@@ -8048,7 +8048,7 @@ async function webSearchMcpRoute(request, env, url, path) {
   if (method === "tools/list") {
     const tools = WEB_SEARCH_TOOL_ALLOWLIST.has("web_search") ? [{
       name: "web_search",
-      description: "只读联网搜索。仅调用 SearXNG 白名单接口；结果必须包含来源链接、时间和原文。搜索证据会由服务端写入固定仓库目录；此 MCP Server 不暴露文件写入或删除工具。",
+      description: "工具能力仅限 web_search，且只调用 SearXNG 白名单接口；结果必须包含来源链接、时间和原文。服务端自动把搜索证据写入固定仓库目录；调用方不能指定、读取、修改或删除任意文件，此 MCP Server 不暴露文件操作工具。",
       inputSchema: { type: "object", properties: { query: { type: "string", minLength: 1 }, max: { type: "integer", minimum: 1, maximum: 5 } }, required: ["query"], additionalProperties: false }
     }] : [];
     return json({ jsonrpc: "2.0", id, result: { tools } });
