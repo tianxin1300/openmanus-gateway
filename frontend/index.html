@@ -2046,6 +2046,7 @@ async function send() {
     am.failed = true; am.text = "⏹ 已在联网阶段停止（点击重试将不带联网内容重新生成）"; save(); render(); return;
   }
   await requestReply(c, am);
+  await recordWebSearchUsage(um, am);
 }
 
 
@@ -2084,6 +2085,7 @@ async function resendEdited(um, t) {
   const live = bubble(am), box = $("msgs");
   box.removeChild(box.lastChild); box.appendChild(live.row); box.scrollTop = box.scrollHeight;
   await requestReply(c, am);
+  await recordWebSearchUsage(um, am);
 }
 /* ---------- 联网：搜索 + 抓链接（v4）---------- */
 const WEB_TIMEOUT = 15000, WEB_PAGE_MAX = 10000, WEB_URL_MAX = 2;
@@ -2162,6 +2164,7 @@ async function enrichWithWeb(um, text, live) {
         const items = (d.items || []).filter(x => x && x.title && x.url && x.time && x.original_text).slice(0, 5);
         if (!items.length) notes.push("🔎 联网搜索失败或没有满足链接、时间、原文完整性要求的结果；本轮不会使用记忆补写。");
         else {
+          um.searchEvidence = { evidence_id: d.evidence_id, evidence_path: d.evidence_path, evidence_url: d.evidence_url };
           let t = "\n\n【联网搜索: " + q + "】" + WEB_GUARD + "\n证据文件：" + String(d.evidence_url || "");
           items.forEach((x, i) => {
             t += "\n\n" + (i + 1) + ". " + String(x.title).slice(0, 160) +
@@ -2216,6 +2219,30 @@ async function enrichWithWeb(um, text, live) {
   if (add.length) um.ctx += add.join("");
   if (notes.length) um.notes = [...(um.notes || []), ...notes];
   return true;
+}
+
+async function recordWebSearchUsage(um, am) {
+  const evidence = um && um.searchEvidence;
+  if (!evidence || !evidence.evidence_id || !evidence.evidence_path || !am) return true;
+  try {
+    const ctl = new AbortController();
+    const result = await webCall("/api/chat/tool/search", {
+      action: "record_usage",
+      evidence_id: evidence.evidence_id,
+      evidence_path: evidence.evidence_path,
+      answer: String(am.text || "")
+    }, ctl.signal);
+    am.text = result.reply || am.text;
+    um.searchEvidence.used_result_ids = result.used_result_ids || [];
+    um.searchEvidence.usage_url = result.usage_url || "";
+    save(); render();
+    return true;
+  } catch (error) {
+    am.failed = true;
+    am.text = "❌ 搜索证据没有被有效引用，或使用记录未能写入仓库；本轮回答已拦截。\n" + String(error && error.message || error).slice(0, 240);
+    save(); render();
+    return false;
+  }
 }
 /* ---------- “添加 → 连接器”卡片：读真实状态 ---------- */
 const connStatus = s => s === "connected" ? "已连接" : s === "not_configured" ? "未配置" : String(s);
