@@ -1641,20 +1641,24 @@ function loadWebSearch(stubs = {}) {
     T: () => undefined,
     rand: () => "abc123",
     rpPrivate: stubs.rpPrivate || (() => false),
-    readPage: stubs.readPage || (async url => ({ ok: true, read_ok: true, url, title: "Original page", content: ("Original source text. ").repeat(20) })),
-    fetch: stubs.fetch || (async () => ({
-      ok: true,
-      async json() {
-        return { results: [{
-          title: "Search result",
-          url: "https://source.example.test/article",
-          content: "SearXNG returned snippet",
-          publishedDate: "2026-11-29T04:00:00Z",
-          engine: "unit-test",
-          score: 1
-        }] };
-      }
-    }))
+    RP_LOGIN: /please log in/i,
+    rpHtml: raw => ({ title: "Original page", desc: "", body: String(raw) }),
+    fetch: stubs.fetch || (async url => {
+      if (String(url).includes("/search?")) return {
+        ok: true,
+        async json() {
+          return { results: [{
+            title: "Search result",
+            url: "https://source.example.test/article",
+            content: "SearXNG returned snippet",
+            publishedDate: "2026-11-29T04:00:00Z",
+            engine: "unit-test",
+            score: 1
+          }] };
+        }
+      };
+      return { ok: true, status: 200, headers: { get: () => "text/plain" }, async text() { return ("Original source text. ").repeat(20); } };
+    })
   };
   vm.runInNewContext(source + String.fromCharCode(10) +
     'globalThis.subject = { WEB_SEARCH_TOOL_ALLOWLIST, WEB_SEARCH_API_ALLOWLIST, webSearchEndpoint, webSearchEvidence, webSearchRecordUsage };',
@@ -1716,7 +1720,13 @@ test('unallowlisted SearXNG origin is never called and the failed attempt is sti
 });
 
 test('a search result without readable original text is rejected, not passed to the model', async () => {
-  const loaded = loadWebSearch({ readPage: async () => ({ ok: true, read_ok: false, content: "" }) });
+  const loaded = loadWebSearch({ fetch: async url => {
+    if (String(url).includes("/search?")) return { ok: true, async json() { return { results: [{
+      title: "Search result", url: "https://source.example.test/article", content: "snippet",
+      publishedDate: "2026-11-29T04:00:00Z"
+    }] }; } };
+    return { ok: true, status: 200, headers: { get: () => "text/plain" }, async text() { return ""; } };
+  } });
   const result = await loaded.subject.webSearchEvidence({
     GH_PAT: "test-write-token",
     CODE_REPOS: "tianxin1300/openmanus-gateway",
