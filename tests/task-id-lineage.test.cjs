@@ -52,3 +52,25 @@ test('TASK-LINEAGE-05: browser creates task_id before chat request and forwards 
   assert.match(frontend, /task_id: activeBranchRecord\.task_id \|\| ""/);
   assert.match(frontend, /task_id: window\.__openmanusActiveTaskId/);
 });
+
+test('TASK-LINEAGE-06: parallel parent and child runs retain the same task_id', () => {
+  assert.match(worker, /const partial = \{ request_id: requestId, task_id: taskId, repo, ref, kind: "both"/);
+  assert.match(worker, /const job = \{ request_id: requestId, task_id: taskId, repo, ref, kind: "both"/);
+  assert.match(worker, /runs\.push\(\{ kind, task_id: taskId, workflow/);
+  assert.match(worker, /task_id: String\(run\.task_id \|\| record\.task_id \|\| ""\), kind:/);
+});
+
+test('TASK-LINEAGE-07: preview and discard audit are bound to the Workbench task', () => {
+  assert.match(worker, /task_id 与当前预览分支不匹配/);
+  assert.match(worker, /task_id 与当前临时分支不匹配，已拒绝丢弃/);
+  assert.match(worker, /id: auditId, task_id: record\.task_id \|\| "", kind: "workbench_discard"/);
+  assert.match(frontend, /branch\/preview[\s\S]{0,180}task_id: activeBranchRecord\.task_id/);
+  assert.match(frontend, /branch\/discard[\s\S]{0,180}task_id: activeBranchRecord\.task_id/);
+});
+
+test('TASK-LINEAGE-08: user messages own stable task ids and edits create a new task identity', () => {
+  assert.match(frontend, /role: "user", task_id: newTaskId\(\), text:/);
+  assert.match(frontend, /um\.task_id = newTaskId\(\)/);
+  assert.match(frontend, /const chatTaskId = \(c\.msgs\[c\.msgs\.indexOf\(am\) - 1\] \|\| \{\}\)\.task_id \|\| newTaskId\(\)/);
+  assert.match(frontend, /function currentChatTaskId\(\)/);
+});

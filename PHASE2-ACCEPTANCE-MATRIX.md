@@ -183,3 +183,12 @@
 - Workbench 临时分支记录保存 task_id；保存、拒绝、合并请求传递 task_id 并校验不匹配。
 - verify、deploy、both 的运行记录携带 task_id；运行索引只显示真实 task_id，不再把 request_id 当作 task_id。
 - 本节仍需完成测试运行、失败修复、Actions 原始日志核验，以及预览/运行日志链路的后续补齐；当前不能据此宣布十二状态已闭环。
+
+
+### 8.4 第一轮验收证据与后续补齐
+
+- 提交 `b0d15df25764b8d13d12b30464b19c2f4a59967b`（PR #114 初始实现）push run [#46181022886](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46181022886)：Node TAP 274/274，0 failed、0 skipped；Build 成功；Pages 隔离预览成功；Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9 四组 Playwright 全部成功。
+- 同一提交 PR run [#46181156088](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46181156088)：Node TAP 274/274；Build、Pages Preview、四组 Playwright、GitHub PR lifecycle E2E、Workbench merge/CAS 真实 GitHub API E2E 全部成功。
+- 独立 Pages Preview run [#46181184799](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46181184799)：测试、Build、Pages 部署、curl HTTP 200、Playwright 页面打开全部成功。
+- 上述证据只适用于提交 `b0d15df...`。随后补充的 task_id 子运行继承、并行任务正常路径、预览/丢弃归属校验及聊天消息任务 ID 持久化，尚待新提交重新执行完整测试。
+- Worker Preview / Durable Object 的本次 task_id 真实部署验证仍未完成；Pages Preview 不能替代该项。

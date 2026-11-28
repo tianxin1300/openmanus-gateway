@@ -1994,6 +1994,7 @@ function renderAtt() {
   });
 }
 /* ---------- 发送 ---------- */
+function newTaskId() { return "task-" + (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12)); }
 async function send() {
   if (busy) { ctrl && ctrl.abort(); return; }
   const text = $("inp").value.trim();
@@ -2026,7 +2027,7 @@ async function send() {
     if (p.kind === "image") { if (useVision) imgs.push(p.url); else notes.push(p.name + ": 已关闭看图，仅作前端预览"); }
   });
 
-  const um = {at: Date.now(), role: "user", text: text || "(仅上传文件)", ctx, files: pending.map(p => ({name: p.name, kind: p.kind, type: p.type, size: p.size, thumb: p.thumb, serverId: p.serverId || null, expiresDays: p.serverExpiresDays || null, uploadWarn: p.uploadWarn || null, transferred: !p.uploadWarn})), notes};
+  const um = {at: Date.now(), role: "user", task_id: newTaskId(), text: text || "(仅上传文件)", ctx, files: pending.map(p => ({name: p.name, kind: p.kind, type: p.type, size: p.size, thumb: p.thumb, serverId: p.serverId || null, expiresDays: p.serverExpiresDays || null, uploadWarn: p.uploadWarn || null, transferred: !p.uploadWarn})), notes};
   if (hardClassify(text) && !pending.length) um.mode = "route";   // 难任务：先出 3 条路线，不出结果
   if (window.__omCtxExtra) { um.ctx = (um.ctx || um.text) + window.__omCtxExtra; window.__omCtxExtra = ""; }   // v71：提取全部链接模式
   c.msgs.push(um);
@@ -2075,6 +2076,7 @@ async function resendEdited(um, t) {
   const base = um.ctx || um.text;
   const rest = oldText && base.startsWith(oldText) ? base.slice(oldText.length) : (oldText ? "" : base.replace(/^请分析我上传的内容。/, ""));
   um.text = t || "(仅上传文件)";
+  um.task_id = newTaskId();
   um.ctx = (t || "请分析我上传的内容。") + rest;
   um.edited = true;
   c.msgs.splice(idx + 1);
@@ -2337,7 +2339,7 @@ async function requestReply(c, am) {
     const OL = window.openmanusLocation;
     if (OL && OL.on && OL.on()) requestLocation = await OL.fix();
   } catch (e) { requestLocation = null; }
-  const chatTaskId = "task-" + (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2));
+  const chatTaskId = (c.msgs[c.msgs.indexOf(am) - 1] || {}).task_id || newTaskId();
   if (codeModeOn()) window.__openmanusActiveTaskId = chatTaskId;
   const post = stream => authFetch(GATEWAY + "/v1/chat/completions", {
     method: "POST", headers: {"Content-Type": "application/json"},
@@ -6176,6 +6178,8 @@ const WORKBENCH_PROJECTS = Object.create(null);
 let activeBranchRecord = null, workbenchFiles = [], workbenchChanges = [];
 const workbenchDecisions = Object.create(null);
 function workbenchRepoFull() { return REPO.owner + "/" + REPO.repo; }
+function currentChatTaskId() { const chat = getChat(); const msg = chat && [...chat.msgs].reverse().find(item => item && item.role === "user" && item.task_id); return msg ? String(msg.task_id) : ""; }
+function workbenchTaskId() { return String((activeBranchRecord && activeBranchRecord.task_id) || currentChatTaskId() || newTaskId()); }
 async function wbApi(path, options = {}) {
   const headers = Object.assign({ "Accept": "application/json" }, options.headers || {});
   if (options.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
@@ -6252,7 +6256,7 @@ async function ensureWorkbenchBranch() {
   if (!record) {
     record = await wbApi("/api/code/branch/create", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ repo, project: REPO.repo, base: "main", task_id: window.__openmanusActiveTaskId || ("task-" + (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2))) })
+      body: JSON.stringify({ repo, project: REPO.repo, base: "main", task_id: currentChatTaskId() || newTaskId() })
     });
   }
   activeBranchRecord = record;
@@ -6421,7 +6425,7 @@ async function discardWorkbenchBranch() {
   else if (!dirty && !confirm("确定删除 " + activeBranchRecord.branch + "？main 不会改变。")) return;
   const button = g("wb-discard"); if (button) button.disabled = true;
   try {
-    const result = await wbApi("/api/code/branch/discard", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), branch: activeBranchRecord.branch }) });
+    const result = await wbApi("/api/code/branch/discard", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), branch: activeBranchRecord.branch, task_id: activeBranchRecord.task_id || "" }) });
     activeBranchRecord = null; REPO.branch = "main"; dirty = false; curSha = null;
     updateWorkbenchBranchUI(); say(result.main_untouched ? "临时分支已删除，main 未改变。" : "临时分支已清理。");
     workbenchChanges = []; Object.keys(workbenchDecisions).forEach(key => delete workbenchDecisions[key]);
@@ -6475,7 +6479,7 @@ async function previewWorkbenchBranch() {
     return;
   }
   try {
-    const result = await wbApi("/api/code/branch/preview", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull() }) });
+    const result = await wbApi("/api/code/branch/preview", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), task_id: activeBranchRecord.task_id || "" }) });
     if (result.preview_url) {
       say("临时预览构建已触发，已返回预览地址：" + result.preview_url);
       window.open(result.preview_url, "_blank", "noopener");
@@ -6959,7 +6963,7 @@ async function runRemoteVerify(retryRecord) {
     try {
       const start = retryRecord && retryRecord.run_id
         ? await authFetch(GATEWAY + "/api/code/retry", {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify({run_id: String(retryRecord.run_id), kind: retryKind}), signal: ctl.signal})
-        : await authFetch(GATEWAY + "/api/code/verify", {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify({ref: REPO.branch, task_id: activeBranchRecord?.task_id || window.__openmanusActiveTaskId || ""}), signal: ctl.signal});
+        : await authFetch(GATEWAY + "/api/code/verify", {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify({ref: REPO.branch, task_id: workbenchTaskId()}), signal: ctl.signal});
       const first = await start.json().catch(() => ({})); if (!start.ok || first.ok === false) throw new Error(first.msg || "无法启动验证");
       renderVerifyResult({...first, deploy: retryingDeploy}); say(retryingDeploy ? "已请求重跑原部署任务，正在等待 GitHub Actions …" : "验证已排队，正在等待 GitHub Actions …"); verifyTimer = setTimeout(poll, 2500);
     } finally { clearTimeout(timeout); if (verifyAbort === ctl) verifyAbort = null; }
