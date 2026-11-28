@@ -135,7 +135,11 @@ async function main() {
       signal: AbortSignal.timeout(8 * 60 * 1000)
     });
     const raw = await response.text();
-    if (!response.ok) throw new Error(`OpenManus backend ${response.status}: ${raw.slice(0, 1200)}`);
+    if (!response.ok) {
+      const error = new Error(`OpenManus backend ${response.status}: ${raw.slice(0, 1200)}`);
+      error.status = response.status;
+      throw error;
+    }
     let payload;
     try { payload = JSON.parse(raw); } catch { throw new Error("OpenManus backend returned non-JSON response"); }
     const answer = String(payload?.choices?.[0]?.message?.content || payload?.reply || "").trim();
@@ -159,7 +163,7 @@ async function main() {
     log("issue_completed", { issue: issue.number });
   } catch (error) {
     const message = String(error?.message || error).slice(0, 1800);
-    const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError" || /timeout|timed out|aborted/i.test(message);
+    const timedOut = [408, 504].includes(Number(error?.status)) || error?.name === "TimeoutError" || error?.name === "AbortError" || /timeout|timed out|aborted/i.test(message);
     if (timedOut) {
       await requeueForModelPool(issue.number, "model_timeout", { error: message });
       return;
