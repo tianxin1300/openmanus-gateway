@@ -2158,14 +2158,17 @@ async function enrichWithWeb(um, text, live) {
     if (q) {
       say("…正在联网搜索");
       try {
-        const d = await webCall("/api/connectors/search/execute", {q}, sig);
-        const items = (d.results || []).filter(x => x && x.title && x.url).slice(0, 6), wiki = d.wiki && d.wiki.extract ? d.wiki : null;
-        if (!items.length && !wiki) notes.push("🔎 联网搜索没有找到结果（搜索源只认词条类查询，可以换成更短的关键词）");
+        const d = await webCall("/api/chat/tool/search", {query:q, max:5}, sig);
+        const items = (d.items || []).filter(x => x && x.title && x.url && x.time && x.original_text).slice(0, 5);
+        if (!items.length) notes.push("🔎 联网搜索失败或没有满足链接、时间、原文完整性要求的结果；本轮不会使用记忆补写。");
         else {
-          let t = "\n\n【联网搜索: " + q + "】" + WEB_GUARD;
-          if (wiki) t += "\n百科《" + wiki.title + "》：" + String(wiki.extract).slice(0, 800);
-          items.forEach((x, i) => { t += "\n" + (i + 1) + ". " + String(x.title).slice(0, 160) + "\n   " + x.url; });
-          add.push(t); notes.push("🔎 已附上搜索结果（" + (items.length + (wiki ? 1 : 0)) + " 条）");
+          let t = "\n\n【联网搜索: " + q + "】" + WEB_GUARD + "\n证据文件：" + String(d.evidence_url || "");
+          items.forEach((x, i) => {
+            t += "\n\n" + (i + 1) + ". " + String(x.title).slice(0, 160) +
+              "\n来源：" + x.url + "\n时间：" + x.time +
+              "\n原文：\n" + String(x.original_text).slice(0, 5000);
+          });
+          add.push(t); notes.push("🔎 已附上 SearXNG 搜索证据（" + items.length + " 条）");
         }
       } catch (e) { if (sig.aborted) throw e; notes.push("🔎 联网搜索失败：" + e.message); }
     }
@@ -2220,7 +2223,7 @@ function connTap(c) {
   if (c.id === "search" && c.status === "connected") { PREFS.webSearch = !PREFS.webSearch; savePrefs(); syncWebUI(); return toast("联网搜索已" + (PREFS.webSearch ? "开启" : "关闭")); }
   if (c.id === "fetch" && c.status === "connected") return toast("消息里的链接会自动读取" + (PREFS.autoFetch === false ? "（目前在功能设置里关着）" : ""));
   if (c.id === "screenshot" && c.status === "connected") return toast("发普通网页链接时，会同时读取文字并附上截图");
-  if (c.id === "wiki" && c.status === "connected") return toast("百科随联网搜索一起使用");
+  if (c.id === "wiki" && c.status === "connected") return toast("百科类网页也通过统一的 SearXNG web_search 检索");
   const need = {github: "GH_PAT", figma: "FIGMA_TOKEN", feishu: "FEISHU_APP_ID 和 FEISHU_APP_SECRET", huggingface: "HF_TOKEN", baidumap: "BAIDU_MAP_AK"}[c.id];
   if (need && c.status === "not_configured") return toast(c.name + " 尚未配置（需要在 Worker 环境变量里设置 " + need + "）");
   if (c.group && c.status === "connected") return toast(c.name + " 已连接：直接问问题就会自动查，回答下方会附“来源：名称 - 链接”" + (c.group === "reference" ? "（网页搜索，非官方数据，只能参考，不能当论文证据）" : ""));
