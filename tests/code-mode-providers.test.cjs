@@ -1926,3 +1926,15 @@ test('edited chat prompts discard stale search evidence and rerun web enrichment
   assert.match(source, /await enrichWithWeb\(um, t, live\)/);
   assert.match(source, /await recordWebSearchUsage\(um, am\)/);
 });
+
+
+test('search feature Pages branch preview routes only to its matching Worker preview', () => {
+  const start = frontendSource.indexOf('const GATEWAY = (() => {');
+  const end = frontendSource.indexOf('})();', start);
+  assert.ok(start >= 0 && end > start, 'GATEWAY selector must exist');
+  const source = frontendSource.slice(start, end);
+  assert.match(source, /const previewHost = "feat-searxng-web-search-evid\.zhineng-et5\.pages\.dev"/);
+  assert.match(source, /const previewGateway = "https:\/\/feat-searxng-web-search-evidence-20261129-openmanus-gateway\.tianxinyuan881\.workers\.dev"/);
+  assert.match(source, /if \(location\.hostname === previewHost\) return previewGateway/);
+  assert.match(source, /return production/);
+});
