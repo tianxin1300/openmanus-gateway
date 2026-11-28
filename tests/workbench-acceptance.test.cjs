@@ -1754,7 +1754,7 @@ test('ACCEPTANCE TASK-ID-02: run summaries never invent task_id from request_id'
 });
 
 test('ACCEPTANCE TASK-ID-03: chat, workbench and Actions requests carry the same task id', () => {
-  assert.match(frontend, /task_id:\s*\(c\.msgs\[c\.msgs\.indexOf\(am\) - 1\] \|\| \{\}\)\.task_id/);
+  assert.match(frontend, /task_id:\s*\(c\.msgs\[c\.msgs\.indexOf\(am\) - 1\] \|\| \{\}\)\.parent_task_id \|\| \(c\.msgs\[c\.msgs\.indexOf\(am\) - 1\] \|\| \{\}\)\.task_id/);
   assert.match(frontend, /task_id: activeBranchRecord\.task_id/);
   assert.match(frontend, /task_id: workbenchTaskId\(\)/);
   assert.match(frontend, /repo: workbenchRepoFull\(\), task_id: workbenchTaskId\(\)/);
@@ -1863,6 +1863,6 @@ test('ACCEPTANCE TASK-ID-11: follow-up turns retain the parent task, new code re
   messages.push({ role: 'assistant', text: '普通聊天回复' });
   messages.push({ role: 'user', task_id: 'ordinary-id', text: '顺便问个普通问题' });
   assert.equal(sandbox.readTaskId(), '');
-  assert.match(frontend, /if \(priorTaskId && !\/\(\?:修改\|改一下\|改\)\s\*聚合体\//);
+  assert.ok(frontend.includes("if (priorTaskId && !/(?:修改|改一下|改)\\s*聚合体/.test(um.text))"));
   assert.match(frontend, /parent_task_id \|\| \(c\.msgs\[c\.msgs\.indexOf\(am\) - 1\] \|\| \{\}\)\.task_id/);
 });
