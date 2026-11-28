@@ -844,6 +844,173 @@ async function codeUpdateFile(env, repo, path, text, message, branch, sha) {   /
   if (!r.ok) return { ok: false, msg: "GitHub 返回 " + r.status + "：" + String(j.message || "").slice(0, 120) };
   return { ok: true, url: (j.commit && j.commit.html_url) || "" };
 }
+
+const WEB_SEARCH_TOOL_ALLOWLIST = new Set(["web_search"]);
+const WEB_SEARCH_API_ALLOWLIST = new Set(["/api/agent/tool/search", "/api/chat/tool/search", "/mcp"]);
+const WEB_SEARCH_EVIDENCE_REPO = "tianxin1300/openmanus-gateway";
+const WEB_SEARCH_EVIDENCE_BRANCH = "code/web-search-evidence";
+function webSearchError(message, status) {
+  return Object.assign(new Error(String(message || "搜索失败")), { status: Number(status) || 502 });
+}
+function webSearchEndpoint(env) {
+  const raw = String(env && env.SEARXNG_URL || "").trim();
+  if (!raw) throw webSearchError("SEARXNG_URL 未配置，搜索已拒绝", 503);
+  let endpoint;
+  try { endpoint = new URL(raw); } catch { throw webSearchError("SEARXNG_URL 不是有效 URL", 503); }
+  if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.search || endpoint.hash || !/\/search\/?$/.test(endpoint.pathname)) {
+    throw webSearchError("SearXNG 地址必须是白名单中的 HTTPS /search 接口", 403);
+  }
+  const allow = getKeys(String(env.WEB_SEARCH_ALLOWED_ORIGINS || "")).map((entry) => {
+    try { const u = new URL(entry); return u.protocol === "https:" ? u.origin : ""; } catch { return ""; }
+  }).filter(Boolean);
+  if (!allow.includes(endpoint.origin)) throw webSearchError("SearXNG 域名不在 WEB_SEARCH_ALLOWED_ORIGINS 白名单中", 403);
+  return endpoint;
+}
+async function webSearchWriteRecord(env, path, record, message) {
+  const repo = WEB_SEARCH_EVIDENCE_REPO, branch = WEB_SEARCH_EVIDENCE_BRANCH;
+  if (!env || !env.GH_PAT) return { ok: false, msg: "GH_PAT 未配置，不能持久化搜索证据" };
+  if (!codeRepoOk(env, repo)) return { ok: false, msg: "搜索证据仓库不在 CODE_REPOS 白名单中：" + repo };
+  if (branch === "main" || branch === "master" || !/^code\/web-search-evidence$/.test(branch)) return { ok: false, msg: "搜索证据分支不符合隔离策略" };
+  if (!codePathOk(path) || !path.startsWith("evidence/web-search/")) return { ok: false, msg: "搜索证据路径不在固定目录白名单中" };
+  const ref = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + branch));
+  if (!ref.ok) return { ok: false, msg: "搜索证据分支不可读或不存在：" + ref.msg };
+  const saved = await codeUpdateFile(env, repo, path, JSON.stringify(record, null, 2), message, branch);
+  if (!saved.ok) return saved;
+  return {
+    ok: true,
+    repo,
+    branch,
+    path,
+    url: "https://github.com/" + repo + "/blob/" + branch + "/" + path,
+    commit_url: saved.url || ""
+  };
+}
+async function webSearchEvidence(env, user, args, mode) {
+  const query = String(args && (args.query || args.q) || "").trim().slice(0, 300);
+  if (!query) throw webSearchError("缺少 query", 400);
+  const max = Math.min(5, Math.max(1, parseInt(args && args.max, 10) || 5));
+  const fetchedAt = new Date().toISOString();
+  const evidenceId = "ws-" + Date.now().toString(36) + "-" + rand(8);
+  const record = {
+    schema_version: 1,
+    evidence_id: evidenceId,
+    mode: String(mode || "unknown"),
+    user: String(user || "anonymous").slice(0, 120),
+    query,
+    searched_at: fetchedAt,
+    provider: "SearXNG",
+    endpoint_origin: "",
+    status: "failed",
+    raw_results: [],
+    results: [],
+    used_result_ids: [],
+    error: ""
+  };
+  let endpoint = null;
+  try {
+    endpoint = webSearchEndpoint(env);
+    record.endpoint_origin = endpoint.origin;
+    const target = new URL(endpoint.toString());
+    target.searchParams.set("q", query);
+    target.searchParams.set("format", "json");
+    target.searchParams.set("language", "all");
+    target.searchParams.set("safesearch", "0");
+    const response = await fetch(target.toString(), { headers: { Accept: "application/json" }, signal: T(15000), redirect: "error" });
+    if (!response.ok) throw webSearchError("SearXNG HTTP " + response.status, 502);
+    const payload = await response.json().catch(() => null);
+    if (!payload || !Array.isArray(payload.results)) throw webSearchError("SearXNG 返回格式无效", 502);
+    const candidates = payload.results.slice(0, Math.min(15, max * 3));
+    record.raw_results = candidates.map((item) => ({
+      title: String(item && item.title || "").slice(0, 500),
+      url: String(item && item.url || "").slice(0, 2000),
+      content: String(item && item.content || "").slice(0, 4000),
+      publishedDate: item && (item.publishedDate || item.date) || null,
+      engine: String(item && item.engine || "").slice(0, 100),
+      score: Number.isFinite(Number(item && item.score)) ? Number(item.score) : null
+    }));
+    for (let index = 0; index < candidates.length && record.results.length < max; index++) {
+      const item = candidates[index] || {};
+      const sourceUrl = String(item.url || "").trim();
+      let parsedUrl;
+      try { parsedUrl = new URL(sourceUrl); } catch { continue; }
+      if (parsedUrl.protocol !== "https:" || parsedUrl.username || parsedUrl.password || rpPrivate(parsedUrl.hostname)) continue;
+      const title = String(item.title || "").trim().slice(0, 300);
+      if (!title) continue;
+      const page = await readPage(sourceUrl);
+      const originalText = String(page && page.content || "").trim().slice(0, 12000);
+      if (!page || page.ok === false || page.read_ok === false || originalText.length < 80) continue;
+      const rawDate = String(item.publishedDate || item.date || item.published_at || "").trim();
+      const parsedDate = rawDate ? Date.parse(rawDate) : NaN;
+      const publishedAt = Number.isFinite(parsedDate) ? new Date(parsedDate).toISOString() : "";
+      const resultId = "r" + String(record.results.length + 1).padStart(2, "0");
+      record.results.push({
+        id: resultId,
+        title,
+        url: sourceUrl,
+        time: publishedAt || fetchedAt,
+        time_kind: publishedAt ? "source_published_at" : "retrieved_at",
+        published_at: publishedAt || null,
+        retrieved_at: fetchedAt,
+        original_text: originalText,
+        engine: String(item.engine || "").slice(0, 100)
+      });
+    }
+    record.status = record.results.length ? "ok" : "failed";
+    if (!record.results.length) record.error = "SearXNG 没有返回可读取的完整来源；缺少链接、时间或原文的结果均已拒绝";
+  } catch (error) {
+    record.status = "failed";
+    record.error = String(error && error.message || error).slice(0, 500);
+  }
+  const datePath = fetchedAt.slice(0, 10).replace(/-/g, "/");
+  const evidencePath = "evidence/web-search/" + datePath + "/" + evidenceId + ".json";
+  const saved = await webSearchWriteRecord(env, evidencePath, record, "audit: record web search evidence " + evidenceId);
+  if (!saved.ok) {
+    throw webSearchError("搜索结果未向模型开放：证据文件写入失败（" + saved.msg + "）", 503);
+  }
+  if (record.status !== "ok") {
+    return { ok: false, query, evidence_id: evidenceId, evidence_path: saved.path, evidence_url: saved.url, commit_url: saved.commit_url, provider: "SearXNG", error: record.error, items: [] };
+  }
+  return {
+    ok: true,
+    query,
+    evidence_id: evidenceId,
+    evidence_path: saved.path,
+    evidence_url: saved.url,
+    commit_url: saved.commit_url,
+    provider: "SearXNG",
+    fetched_at: fetchedAt,
+    items: record.results
+  };
+}
+async function webSearchRecordUsage(env, entries, answer, mode) {
+  const body = String(answer || "");
+  const used = [];
+  for (const entry of (Array.isArray(entries) ? entries : [])) {
+    for (const item of (entry.results || [])) {
+      if (item && item.url && body.includes(item.url)) used.push({ evidence_id: entry.evidence_id, result_id: item.id, title: item.title, url: item.url, time: item.time, original_text: item.original_text });
+    }
+  }
+  const now = new Date().toISOString();
+  const usageId = "use-" + Date.now().toString(36) + "-" + rand(6);
+  const usageRecord = {
+    schema_version: 1,
+    usage_id: usageId,
+    mode: String(mode || "unknown"),
+    recorded_at: now,
+    used_result_ids: used.map((x) => ({ evidence_id: x.evidence_id, result_id: x.result_id })),
+    used_urls: used.map((x) => x.url),
+    answer_excerpt: body.slice(0, 4000)
+  };
+  const day = now.slice(0, 10).replace(/-/g, "/");
+  const saved = await webSearchWriteRecord(env, "evidence/web-search/usage/" + day + "/" + usageId + ".json", usageRecord, "audit: record web search usage " + usageId);
+  if (!saved.ok) return { ok: false, msg: "搜索结果使用记录写入失败：" + saved.msg };
+  if (!used.length) return { ok: false, msg: "搜索证据已保存，但最终回答没有引用任何搜索结果链接；拒绝把它当作已完成的搜索回答", usage_url: saved.url };
+  const sourceBlock = used.map((item) => {
+    const excerpt = String(item.original_text || "").slice(0, 700);
+    return "- [" + item.title + "](" + item.url + ")\n  时间：" + item.time + "\n  原文摘录：\n  > " + excerpt.replace(/\n/g, "\n  > ");
+  }).join("\n\n");
+  return { ok: true, reply: body + "\n\n【搜索来源与原文证据】\n" + sourceBlock, used_result_ids: usageRecord.used_result_ids, usage_url: saved.url };
+}
 function codePathProtected(path) {
   const p = String(path || "");
   return /(^|\/)\.git(?:\/|$)|(^|\/)\.env(?:$|[.\/])|_\.key|_token_|_secret[^/]*$/i.test(p);
