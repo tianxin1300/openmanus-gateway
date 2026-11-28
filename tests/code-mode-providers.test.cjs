@@ -1676,6 +1676,8 @@ test('SearXNG web_search is the sole tool and only chat, Agent and MCP adapters 
   assert.match(workerSource, /blockedSearchIds\.length\) return json\(\{ ok: false,[\s\S]*?\}, 403\)/);
   assert.match(workerSource, /async function webSearchChatRoute[\s\S]*?if \(path !== "\/api\/chat\/tool\/search"\)/);
   assert.match(workerSource, /if \(path === "\/api\/agent\/tool\/search" && request\.method === "POST"\)/);
+  assert.doesNotMatch(workerSource, /async function fsSearch\(env, q\)/);
+  assert.match(workerSource, /async function fsTSearch\(cx, a\)[\s\S]*?webSearchEvidence\(cx\.env/);
   assert.match(frontendSource, /webCall\("\/api\/chat\/tool\/search", \{query:q, max:5\}/);
   assert.match(frontendSource, /action: "record_usage"/);
   assert.match(frontendSource, /searchFailed = false/);
