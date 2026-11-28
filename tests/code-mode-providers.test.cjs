@@ -1873,6 +1873,8 @@ test('chat search API and Agent search adapter use the shared evidence executor'
   const chatSandbox = {
     WEB_SEARCH_API_ALLOWLIST: new Set(["/api/chat/tool/search"]),
     WEB_SEARCH_TOOL_ALLOWLIST: new Set(["web_search"]),
+    WEB_SEARCH_EVIDENCE_REPO: "tianxin1300/openmanus-gateway",
+    WEB_SEARCH_EVIDENCE_BRANCH: "code/web-search-evidence",
     userFromReq: async () => "chat-user",
     json: (body, status = 200) => ({ body, status }),
     webSearchEvidence: async (env, user, args, mode) => ({
