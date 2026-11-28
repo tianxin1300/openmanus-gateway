@@ -103,14 +103,14 @@ function parseSelectedPaths(answer, allowedPaths) {
 function extractIssueTerms(issue) {
   const text = String(issue?.title || "") + "\n" + String(issue?.body || "");
   const terms = new Set();
-  for (const match of text.matchAll(/`([^`]+)`/g)) {
+  const tick = String.fromCharCode(96);
+  const quoted = new RegExp(tick + "([^" + tick + "]+)" + tick, "g");
+  for (const match of text.matchAll(quoted)) {
     const value = match[1].trim();
     if (value.length >= 3 && value.length <= 120 && !/\.(?:js|mjs|cjs|ts|tsx|jsx|html|css|json|md|yml|yaml|toml|sql|py|sh)$/i.test(value)) terms.add(value);
   }
-  for (const match of text.matchAll(/\b[A-Za-z_$][A-Za-z0-9_$]{3,}\b/g)) {
-    const value = match[0];
-    if (/(?:code|worker|api|repo|task|issue|agent|branch|preview)/i.test(value)) terms.add(value);
-  }
+  for (const match of text.matchAll(/\b[a-z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*\b/g)) terms.add(match[0]);
+  for (const match of text.matchAll(/\/api\/[A-Za-z0-9_./-]+/g)) terms.add(match[0]);
   return [...terms].slice(0, 20);
 }
 function extractRelevantSnippets(content, issue) {
@@ -118,16 +118,31 @@ function extractRelevantSnippets(content, issue) {
   const terms = extractIssueTerms(issue);
   const anchors = [];
   const matched = new Set();
-  for (let i = 0; i < lines.length; i++) {
-    for (const term of terms) {
-      if (lines[i].toLowerCase().includes(term.toLowerCase())) {
-        anchors.push(i);
-        matched.add(term);
-        break;
-      }
+  for (const term of terms) {
+    const found = [];
+    for (let i = 0; i < lines.length; i++) {
+      const trimmed = lines[i].trim();
+      if (!trimmed || trimmed.startsWith("//") || trimmed.startsWith("/*") || trimmed.startsWith("*") || trimmed.startsWith("<!--")) continue;
+      if (!lines[i].toLowerCase().includes(term.toLowerCase())) continue;
+      const isDefinition = trimmed.startsWith("async function " + term) ||
+        trimmed.startsWith("function " + term) ||
+        trimmed.startsWith("const " + term + " ") ||
+        trimmed.startsWith("const " + term + "=") ||
+        trimmed.startsWith("let " + term + " ") ||
+        trimmed.startsWith("let " + term + "=");
+      const isRoute = term.startsWith("/api/") && /path\s*===|pathname\s*===|url\.pathname/.test(lines[i]);
+      found.push({ line: i, score: (isDefinition || isRoute ? 100 : 10) + (lines[i].length < 500 ? 2 : 0) });
+    }
+    found.sort((a, b) => b.score - a.score || a.line - b.line);
+    for (const hit of found.slice(0, 4)) {
+      anchors.push(hit.line);
+      matched.add(term);
     }
   }
-  const ranges = anchors.slice(0, 24).map(line => ({ start: Math.max(0, line - 18), end: Math.min(lines.length - 1, line + 28) }));
+  const ranges = [...new Set(anchors)].sort((a, b) => a - b).map(line => ({
+    start: Math.max(0, line - 20),
+    end: Math.min(lines.length - 1, line + 30)
+  }));
   const merged = [];
   for (const range of ranges) {
     const last = merged[merged.length - 1];
@@ -137,7 +152,7 @@ function extractRelevantSnippets(content, issue) {
   if (!merged.length) {
     return { content: lines.slice(0, 80).join("\n"), matchedTerms: [], fallback: true, totalLines: lines.length };
   }
-  const contentText = merged.slice(0, 8).map(range =>
+  const contentText = merged.slice(0, 10).map(range =>
     "[lines " + (range.start + 1) + "-" + (range.end + 1) + "]\n" + lines.slice(range.start, range.end + 1).join("\n")
   ).join("\n\n---\n\n").slice(0, 30000);
   return { content: contentText, matchedTerms: [...matched], fallback: false, totalLines: lines.length };
