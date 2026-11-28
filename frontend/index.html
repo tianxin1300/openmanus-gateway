@@ -2337,9 +2337,11 @@ async function requestReply(c, am) {
     const OL = window.openmanusLocation;
     if (OL && OL.on && OL.on()) requestLocation = await OL.fix();
   } catch (e) { requestLocation = null; }
+  const chatTaskId = "task-" + (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2));
+  if (codeModeOn()) window.__openmanusActiveTaskId = chatTaskId;
   const post = stream => authFetch(GATEWAY + "/v1/chat/completions", {
     method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(Object.assign({model: modelField(), messages, message: (c.msgs[c.msgs.indexOf(am) - 1] || {}).text || "", project_id: projKey(c), location_context: requestLocation}, stream ? {stream: true} : {}, providerField())),
+    body: JSON.stringify(Object.assign({model: modelField(), messages, message: (c.msgs[c.msgs.indexOf(am) - 1] || {}).text || "", project_id: projKey(c), location_context: requestLocation, task_id: chatTaskId}, stream ? {stream: true} : {}, providerField())),
     signal: ctrl.signal
   });
   let reply = "", extra = {};
@@ -6165,7 +6167,7 @@ async function mcpPut(path, content, message, sha) {
   if (!activeBranchRecord || activeBranchRecord.discard_recovery || REPO.branch !== activeBranchRecord.branch || !/^code\//.test(REPO.branch)) throw new Error("当前分支不可保存：请先完成临时分支审计清理，或创建新的临时分支。");
   const result = await wbApi("/api/code/branch/save-file", {
     method: "POST",
-    body: JSON.stringify({ repo: workbenchRepoFull(), branch: REPO.branch, path, content, message, sha })
+    body: JSON.stringify({ repo: workbenchRepoFull(), branch: REPO.branch, task_id: activeBranchRecord.task_id || "", path, content, message, sha })
   });
   return JSON.stringify({ content: { sha: result.sha || "" }, audit_saved: result.audit_saved !== false, audit_warning: result.audit_warning || "" });
 }
@@ -6250,7 +6252,7 @@ async function ensureWorkbenchBranch() {
   if (!record) {
     record = await wbApi("/api/code/branch/create", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ repo, project: REPO.repo, base: "main" })
+      body: JSON.stringify({ repo, project: REPO.repo, base: "main", task_id: window.__openmanusActiveTaskId || ("task-" + (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2))) })
     });
   }
   activeBranchRecord = record;
@@ -6326,7 +6328,7 @@ function renderWorkbenchChanges() {
     reject.addEventListener("click", async () => {
       reject.disabled = true;
       try {
-        await wbApi("/api/code/branch/reject-file", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), branch: activeBranchRecord.branch, path, previous_path: file.previous_path || "" }) });
+        await wbApi("/api/code/branch/reject-file", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), branch: activeBranchRecord.branch, task_id: activeBranchRecord.task_id || "", path, previous_path: file.previous_path || "" }) });
         delete workbenchDecisions[path];
         if (FILE === path) await loadFile();
         await Promise.all([loadWorkbenchChanges(), loadWorkbenchTree()]);
@@ -6374,7 +6376,7 @@ async function mergeWorkbenchBranch() {
   if (!accepted.length && !["merged_cleanup_failed", "merged_history_failed", "merged_record_cleanup_failed"].includes(activeBranchRecord.status)) return say("还没有接受任何文件。请在改动预览里逐个接受文件，或直接丢弃分支。", true);
   const button = g("wb-push"); if (button) button.disabled = true;
   try {
-    const result = await wbApi("/api/code/branch/merge", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), branch: activeBranchRecord.branch, accepted_paths: accepted, summary: "Workbench: " + accepted.length + " files" }) });
+    const result = await wbApi("/api/code/branch/merge", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), branch: activeBranchRecord.branch, task_id: activeBranchRecord.task_id || "", accepted_paths: accepted, summary: "Workbench: " + accepted.length + " files" }) });
     say(result.reply || result.msg || (result.merged ? "已合并到 main" : "没有待合并改动"));
     if (result.branch_deleted === false) {
       const current = await wbApi("/api/code/branch/current?repo=" + encodeURIComponent(workbenchRepoFull()), { cache: "no-store" });
@@ -6957,7 +6959,7 @@ async function runRemoteVerify(retryRecord) {
     try {
       const start = retryRecord && retryRecord.run_id
         ? await authFetch(GATEWAY + "/api/code/retry", {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify({run_id: String(retryRecord.run_id), kind: retryKind}), signal: ctl.signal})
-        : await authFetch(GATEWAY + "/api/code/verify", {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify({ref: REPO.branch}), signal: ctl.signal});
+        : await authFetch(GATEWAY + "/api/code/verify", {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify({ref: REPO.branch, task_id: activeBranchRecord?.task_id || window.__openmanusActiveTaskId || ""}), signal: ctl.signal});
       const first = await start.json().catch(() => ({})); if (!start.ok || first.ok === false) throw new Error(first.msg || "无法启动验证");
       renderVerifyResult({...first, deploy: retryingDeploy}); say(retryingDeploy ? "已请求重跑原部署任务，正在等待 GitHub Actions …" : "验证已排队，正在等待 GitHub Actions …"); verifyTimer = setTimeout(poll, 2500);
     } finally { clearTimeout(timeout); if (verifyAbort === ctl) verifyAbort = null; }
@@ -6969,7 +6971,7 @@ async function runRemoteDeploy() {
   let timer = null, started = Date.now();
   const finish = (bad, text) => { if (timer) clearTimeout(timer); if (btn) { btn.disabled = false; btn.textContent = "部署"; } say(text, bad); };
   try {
-    const start = await authFetch(GATEWAY+"/api/code/deploy", {method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({ref:REPO.branch})});
+    const start = await authFetch(GATEWAY+"/api/code/deploy", {method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({ref:REPO.branch, task_id: activeBranchRecord?.task_id || window.__openmanusActiveTaskId || ""})});
     let d = await start.json().catch(()=>({})); if (!start.ok || d.ok === false) throw new Error(d.msg || "无法启动部署"); renderVerifyResult({...d, state:"queued", deploy:true});
     const poll = async () => { try { if (Date.now()-started > VERIFY_MAX_MS) { finish(true,"部署超时，已恢复按钮"); return; } const r=await authFetch(GATEWAY+"/api/code/deploy",{cache:"no-store",headers:{"Accept":"application/json"}}), j=await r.json().catch(()=>({})); if(!r.ok||j.ok===false) throw new Error(j.msg||"读取部署状态失败"); renderVerifyResult({...j,deploy:true}); if(j.state==="success"){ const health=await probePagesHealth(j.run_id); if(health.state==="ok"&&health.status===200){ renderVerifyResult({...j,deploy:true}); finish(false,"部署完成，线上探活 HTTP 200"); } else { const reason=health.error||"线上探活未取得 HTTP 200"; renderVerifyResult({...j,state:"failure",deploy:true,failed_step:"线上探活",error_lines:[reason]}); finish(true,"部署完成但线上探活失败："+reason); } return; } if(j.state==="failure"){finish(true,"部署失败，已显示日志");return;} timer=setTimeout(poll,3500); } catch(e) { renderVerifyResult({state:"failure",error_lines:[e.message||String(e)],deploy:true}); finish(true,"部署状态读取失败，已恢复按钮"); } }; timer=setTimeout(poll,2500);
   } catch(e) { renderVerifyResult({state:"failure",error_lines:[e.message||String(e)],deploy:true}); finish(true,"部署启动失败，已恢复按钮"); }
@@ -7041,7 +7043,7 @@ async function runBoth() {
     if (front.conclusion === "success" && back.conclusion === "success" && front.run_id) void probePagesHealth(front.run_id);
   };
   try {
-    const start = await authFetch(GATEWAY + "/api/code/both", { method: "POST", headers: { "Content-Type": "application/json", "Accept": "application/json" }, body: JSON.stringify({ ref: REPO.branch }) });
+    const start = await authFetch(GATEWAY + "/api/code/both", { method: "POST", headers: { "Content-Type": "application/json", "Accept": "application/json" }, body: JSON.stringify({ ref: REPO.branch, task_id: activeBranchRecord?.task_id || window.__openmanusActiveTaskId || "" }) });
     let d = await start.json().catch(() => ({})); if (!start.ok || d.ok === false) throw new Error(d.msg || "无法启动并行任务");
     paint({ ...d, state: "queued" });
     const poll = async () => {
