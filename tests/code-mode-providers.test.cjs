@@ -1723,7 +1723,7 @@ test('Code Mode exposes model-directed NEED_SEARCH and requires evidence usage a
   assert.match(source, /webSearchEvidence\(env, user, \{ query, max: 5 \}, "code"\)/);
   assert.match(source, /webSearchRecordUsage\(env, searchEntries, last \|\| "", "code"\)/);
   assert.match(source, /searchCount >= 2/);
-  assert.match(workerSource, /runConnectors\(\["searchpool"\], query, env\)/);
+  assert.match(workerSource, /runConnectors\(\["searchpool"\], query, env, 45000\)/);
 });
 
 test('MCP tools/list exposes only web_search and tools/call rejects every non-allowlisted tool', async () => {
