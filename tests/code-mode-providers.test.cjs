@@ -1638,63 +1638,43 @@ function loadWebSearch(stubs = {}) {
       writes.push({ repo, path, content: JSON.parse(content), message, branch });
       return { ok: true, url: "https://github.com/" + repo + "/commit/test" };
     }),
+    runConnectors: stubs.runConnectors || (async (ids, query) => ({
+      results: [{ id: "searchpool", name: "Search API 主备", items: [{
+        title: "Search result", url: "https://source.example.test/article",
+        extra: "Search snippet", src: "Tavily 搜索"
+      }], note: "" }]
+    })),
     T: () => undefined,
     rand: () => "abc123",
     rpPrivate: stubs.rpPrivate || (() => false),
     RP_LOGIN: /please log in/i,
     rpHtml: raw => ({ title: "Original page", desc: "", body: String(raw) }),
-    fetch: stubs.fetch || (async url => {
-      if (String(url).includes("/search?")) return {
-        ok: true,
-        async json() {
-          return { results: [{
-            title: "Search result",
-            url: "https://source.example.test/article",
-            content: "SearXNG returned snippet",
-            publishedDate: "2026-11-29T04:00:00Z",
-            engine: "unit-test",
-            score: 1
-          }] };
-        }
-      };
-      return { ok: true, status: 200, headers: { get: () => "text/plain" }, async text() { return ("Original source text. ").repeat(20); } };
-    })
+    fetch: stubs.fetch || (async () => ({
+      ok: true, status: 200, headers: { get: () => "text/plain" },
+      async text() { return ("Original source text. ").repeat(20); }
+    }))
   };
   vm.runInNewContext(source + String.fromCharCode(10) +
-    'globalThis.subject = { WEB_SEARCH_TOOL_ALLOWLIST, WEB_SEARCH_API_ALLOWLIST, webSearchEndpoint, webSearchReadSource, webSearchEvidence, webSearchRecordUsage, webSearchRecordPendingUsage };',
+    'globalThis.subject = { WEB_SEARCH_TOOL_ALLOWLIST, WEB_SEARCH_API_ALLOWLIST, webSearchReadSource, webSearchEvidence, webSearchRecordUsage, webSearchRecordPendingUsage };',
     sandbox, { filename: "worker-web-search.vm.js", timeout: 1000 });
   return { subject: sandbox.subject, writes };
 }
 
-test('SearXNG web_search is the sole tool and only chat, Agent and MCP adapters are allowlisted', async () => {
-  const loaded = loadWebSearch();
-  assert.deepEqual(Array.from(loaded.subject.WEB_SEARCH_TOOL_ALLOWLIST), ["web_search"]);
-  assert.deepEqual(Array.from(loaded.subject.WEB_SEARCH_API_ALLOWLIST).sort(),
-    ["/api/agent/tool/search", "/api/chat/tool/search", "/api/mcp"].sort());
-  assert.match(workerSource, /if \(path === "\/api\/connectors\/search\/execute"\) return json\(\{ ok: false,[\s\S]*?\}, 403\)/);
-  assert.match(workerSource, /blockedSearchIds = ids\.filter\(\(id\) => CONNECTORS\[id\] && CONNECTORS\[id\]\.web/);
-  assert.match(workerSource, /blockedSearchIds\.length\) return json\(\{ ok: false,[\s\S]*?\}, 403\)/);
-  assert.match(workerSource, /async function webSearchChatRoute[\s\S]*?if \(path !== "\/api\/chat\/tool\/search"\)/);
-  assert.match(workerSource, /if \(path === "\/api\/agent\/tool\/search" && request\.method === "POST"\)/);
-  assert.doesNotMatch(workerSource, /async function fsSearch\(env, q\)/);
-  assert.match(workerSource, /async function fsTSearch\(cx, a\)[\s\S]*?webSearchEvidence\(cx\.env/);
-  assert.match(frontendSource, /webCall\("\/api\/chat\/tool\/search", \{query:q, max:5\}/);
-  assert.match(frontendSource, /action: "record_usage"/);
-  assert.match(frontendSource, /searchFailed = false/);
-  assert.match(frontendSource, /if \(searchFailed\) \{ save\(\); render\(\); return false; \}/);
-});
-
-test('SearXNG evidence is committed to the fixed non-main evidence branch before results are returned', async () => {
-  const loaded = loadWebSearch();
-  const env = {
-    GH_PAT: "test-write-token",
-    CODE_REPOS: "tianxin1300/openmanus-gateway",
-    SEARXNG_URL: "https://search.example.test/search",
-    WEB_SEARCH_ALLOWED_ORIGINS: "https://search.example.test"
-  };
-  const result = await loaded.subject.webSearchEvidence(env, "user-1", { query: "test query", max: 1 }, "chat");
+test('shared web_search delegates only to the existing read-only Search Pool connector', async () => {
+  const calls = [];
+  const loaded = loadWebSearch({ runConnectors: async (ids, query) => {
+    calls.push({ ids, query });
+    return { results: [{ id: "searchpool", name: "Search API 主备", items: [{
+      title: "Search result", url: "https://source.example.test/article",
+      extra: "Tavily snippet", src: "Tavily 搜索", published_at: "2026-11-29T04:00:00Z"
+    }] }] };
+  }});
+  const result = await loaded.subject.webSearchEvidence({
+    GH_PAT: "test-write-token", CODE_REPOS: "tianxin1300/openmanus-gateway"
+  }, "user-1", { query: "test query", max: 1 }, "chat");
+  assert.deepEqual(calls, [{ ids: ["searchpool"], query: "test query" }]);
   assert.equal(result.ok, true);
-  assert.equal(result.provider, "SearXNG");
+  assert.equal(result.provider, "CONNECTORS_SEARCH_POOL");
   assert.equal(result.items.length, 1);
   assert.equal(result.items[0].url, "https://source.example.test/article");
   assert.equal(result.items[0].time, "2026-11-29T04:00:00.000Z");
@@ -1708,36 +1688,25 @@ test('SearXNG evidence is committed to the fixed non-main evidence branch before
   assert.equal(loaded.writes[0].content.results[0].original_text, result.items[0].original_text);
 });
 
-test('unallowlisted SearXNG origin is never called and the failed attempt is still recorded', async () => {
-  let fetchCount = 0;
-  const loaded = loadWebSearch({ fetch: async () => { fetchCount++; throw new Error("should not fetch"); } });
+test('missing search credentials or empty Search Pool results are recorded as failed evidence', async () => {
+  const loaded = loadWebSearch({ runConnectors: async ids => ({ results: [{
+    id: "searchpool", name: "Search API 主备", items: [], note: "没配置任何搜索 API key"
+  }] }) });
   const result = await loaded.subject.webSearchEvidence({
-    GH_PAT: "test-write-token",
-    CODE_REPOS: "tianxin1300/openmanus-gateway",
-    SEARXNG_URL: "https://blocked.example.test/search",
-    WEB_SEARCH_ALLOWED_ORIGINS: "https://allowed.example.test"
-  }, "user-1", { query: "blocked query" }, "chat");
-  assert.equal(fetchCount, 0);
+    GH_PAT: "test-write-token", CODE_REPOS: "tianxin1300/openmanus-gateway"
+  }, "user-1", { query: "no configured search source" }, "chat");
   assert.equal(result.ok, false);
-  assert.match(result.error, /不在 WEB_SEARCH_ALLOWED_ORIGINS 白名单/);
-  assert.equal(loaded.writes.length, 1);
+  assert.match(result.error, /没配置任何搜索 API key/);
   assert.equal(loaded.writes[0].content.status, "failed");
-  assert.equal(loaded.writes[0].content.query, "blocked query");
+  assert.equal(loaded.writes[0].content.query, "no configured search source");
 });
 
 test('a search result without readable original text is rejected, not passed to the model', async () => {
-  const loaded = loadWebSearch({ fetch: async url => {
-    if (String(url).includes("/search?")) return { ok: true, async json() { return { results: [{
-      title: "Search result", url: "https://source.example.test/article", content: "snippet",
-      publishedDate: "2026-11-29T04:00:00Z"
-    }] }; } };
-    return { ok: true, status: 200, headers: { get: () => "text/plain" }, async text() { return ""; } };
-  } });
+  const loaded = loadWebSearch({ fetch: async () => ({
+    ok: true, status: 200, headers: { get: () => "text/plain" }, async text() { return ""; }
+  }) });
   const result = await loaded.subject.webSearchEvidence({
-    GH_PAT: "test-write-token",
-    CODE_REPOS: "tianxin1300/openmanus-gateway",
-    SEARXNG_URL: "https://search.example.test/search",
-    WEB_SEARCH_ALLOWED_ORIGINS: "https://search.example.test"
+    GH_PAT: "test-write-token", CODE_REPOS: "tianxin1300/openmanus-gateway"
   }, "user-1", { query: "no original text" }, "agent");
   assert.equal(result.ok, false);
   assert.equal(result.items.length, 0);
@@ -1745,23 +1714,16 @@ test('a search result without readable original text is rejected, not passed to 
   assert.match(loaded.writes[0].content.error, /完整来源/);
 });
 
-test('usage audit records exactly the result URLs cited by the final answer and appends time plus original text', async () => {
-  const loaded = loadWebSearch();
-  const results = [
-    { id: "r01", title: "Source A", url: "https://source.example.test/a", time: "2026-11-29T04:00:00.000Z", original_text: "Original text A. ".repeat(20) },
-    { id: "r02", title: "Source B", url: "https://source.example.test/b", time: "2026-11-29T05:00:00.000Z", original_text: "Original text B. ".repeat(20) }
-  ];
-  const usage = await loaded.subject.webSearchRecordUsage({
-    GH_PAT: "test-write-token",
-    CODE_REPOS: "tianxin1300/openmanus-gateway"
-  }, [{ evidence_id: "ws-test", results }], "Answer cites https://source.example.test/b only.", "chat");
-  assert.equal(usage.ok, true);
-  assert.equal(JSON.stringify(usage.used_result_ids), JSON.stringify([{ evidence_id: "ws-test", result_id: "r02" }]));
-  assert.match(usage.reply, /时间：2026-11-29T05:00:00.000Z/);
-  assert.match(usage.reply, /Original text B/);
-  assert.doesNotMatch(usage.reply, /Original text A/);
-  assert.equal(loaded.writes[0].content.used_urls.length, 1);
-  assert.equal(loaded.writes[0].content.used_urls[0], "https://source.example.test/b");
+test('Code Mode exposes model-directed NEED_SEARCH and requires evidence usage audit before preview', () => {
+  const start = workerSource.indexOf('async function codeProject(');
+  const end = workerSource.indexOf('async function codeConfirm(', start);
+  assert.ok(start >= 0 && end > start);
+  const source = workerSource.slice(start, end);
+  assert.match(source, /NEED_SEARCH/);
+  assert.match(source, /webSearchEvidence\(env, user, \{ query, max: 5 \}, "code"\)/);
+  assert.match(source, /webSearchRecordUsage\(env, searchEntries, last \|\| "", "code"\)/);
+  assert.match(source, /searchCount >= 2/);
+  assert.match(workerSource, /runConnectors\(\["searchpool"\], query, env\)/);
 });
 
 test('MCP tools/list exposes only web_search and tools/call rejects every non-allowlisted tool', async () => {
@@ -1808,7 +1770,7 @@ test('worker module syntax is valid before HTTP integration', () => {
 });
 
 
-test('evidence persistence failure blocks the SearXNG result from reaching the caller', async () => {
+test('evidence persistence failure blocks connector search results from reaching the caller', async () => {
   const loaded = loadWebSearch({
     codeUpdateFile: async () => ({ ok: false, msg: "GitHub contents write denied" })
   });
