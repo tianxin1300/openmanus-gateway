@@ -21,6 +21,7 @@ function evaluate(source, expose, globals = {}) {
     setInterval: () => 1, clearInterval: () => {},
     codeGitRefWriteUrl: (repo, ref) => 'https://api.github.com/repos/' + repo + '/git/refs/' + String(ref).split('/').map(encodeURIComponent).join('/'),
     codeTaskId: value => /^[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$/.test(String(value || "")) ? String(value) : "",
+    codeTaskMatches: (stored, supplied) => { const raw = String(stored || "").trim(); if (!raw) return true; const valid = value => /^[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$/.test(String(value || "")); return valid(raw) && valid(supplied) && String(raw) === String(supplied); },
     codeTaskRecord: async () => null
   };
   vm.runInNewContext(source + '\nglobalThis.__out = {' + expose + '};', sandbox);

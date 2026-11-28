@@ -13,7 +13,7 @@ function sourceOf(start, end) {
   return worker.slice(a, b);
 }
 function runFunction(source, name, globals) {
-  const sandbox = { ...globals, URL, Date, Math, JSON, Set, Map, Promise, AbortController, AbortSignal, console, codeWorkbenchLocalLockControllers: globals.codeWorkbenchLocalLockControllers || new Map(), setInterval: globals.setInterval || setInterval, clearInterval: globals.clearInterval || clearInterval, crypto: globals.crypto || require('node:crypto').webcrypto, codeGitRefWriteUrl: globals.codeGitRefWriteUrl || ((repo, ref) => 'https://api.github.com/repos/' + repo + '/git/refs/' + String(ref).split('/').map(encodeURIComponent).join('/')), codeWorkbenchWithLock: globals.codeWorkbenchWithLock || (async (_env, _user, _repo, _operation, run) => run()), codeTaskId: globals.codeTaskId || (value => /^[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$/.test(String(value || "")) ? String(value) : ""), codeTaskRecord: globals.codeTaskRecord || (async () => null) };
+  const sandbox = { ...globals, URL, Date, Math, JSON, Set, Map, Promise, AbortController, AbortSignal, console, codeWorkbenchLocalLockControllers: globals.codeWorkbenchLocalLockControllers || new Map(), setInterval: globals.setInterval || setInterval, clearInterval: globals.clearInterval || clearInterval, crypto: globals.crypto || require('node:crypto').webcrypto, codeGitRefWriteUrl: globals.codeGitRefWriteUrl || ((repo, ref) => 'https://api.github.com/repos/' + repo + '/git/refs/' + String(ref).split('/').map(encodeURIComponent).join('/')), codeWorkbenchWithLock: globals.codeWorkbenchWithLock || (async (_env, _user, _repo, _operation, run) => run()), codeTaskId: globals.codeTaskId || (value => /^[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$/.test(String(value || "")) ? String(value) : ""), codeTaskMatches: globals.codeTaskMatches || ((stored, supplied) => { const raw = String(stored || "").trim(); if (!raw) return true; const valid = value => /^[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$/.test(String(value || "")); return valid(raw) && valid(supplied) && String(raw) === String(supplied); }), codeTaskRecord: globals.codeTaskRecord || (async () => null) };
   vm.runInNewContext(source + '\nglobalThis.__tested = ' + name + ';', sandbox);
   return sandbox.__tested;
 }
@@ -1901,7 +1901,7 @@ test('ACCEPTANCE TASK-ID-12: parallel Actions child runs remain linked to the pa
 
 test('ACCEPTANCE TASK-ID-13: task-bound mutations reject a missing or mismatched task id while legacy records remain compatible', () => {
   const source = sourceOf('function codeTaskId(', 'const codeHistoryKey =');
-  const api = runFunction(source, '({ codeTaskId, codeTaskMatches })');
+  const api = runFunction(source, '({ codeTaskId, codeTaskMatches })', {});
   const stored = '8d51c3f4-4e19-4a27-8e12-3f4f9c9c2210';
   assert.equal(api.codeTaskMatches(stored, stored), true);
   assert.equal(api.codeTaskMatches(stored, ''), false, 'a task-bound record cannot be mutated without task_id');
