@@ -91,20 +91,20 @@
 
 ## 4. 十二状态交付链核对
 
-用户定义的十二状态是目标状态机，不可直接等同于旧版六阶段交付条。当前测试明确覆盖的旧阶段为：已生成、已提交、已验证、部署中、已部署、线上健康。项目识别、临时分支、AI 修改、审核、验收等待、独立预览、合并确认等能力有分散实现和测试，但**尚未证明由同一个 task_id 驱动的十二状态状态机**。
+用户定义的十二状态是目标状态机，不可直接等同于旧版六阶段交付条。当前测试明确覆盖的旧阶段为：已生成、已提交、已验证、部署中、已部署、线上健康。PR #111 已补入按用户/仓库隔离的统一 task_id 实体，并将任务 ID 关联到聊天代码请求、AI 修改与待审核记录、工作台分支、文件审核、提交历史、Pages 预览请求、验证/部署请求、Actions 父子运行与运行记录；任务时间线可按 task_id 查询。**这证明了统一任务标识和事件关联，不等同于十二个业务状态全部已实现、真实模型调用已验收或生产部署链已验收。**
 
 | 用户目标状态 | 当前核查结论 |
 |---|---|
-| 1 任务已创建 | 任务入口存在；统一 task_id 生命周期未证明 |
+| 1 任务已创建 | PR #111：聊天代码任务入口创建 task_id，并写入用户/仓库隔离任务记录；TASK-ID-01/03/07/11 通过 |
 | 2 项目已识别 | 动态 CODE_REPOS 项目列表和项目解析有专属测试 |
 | 3 临时分支已创建 | 分支创建与 main 隔离有专属测试 |
 | 4 AI 已完成修改 | AI 代码入口存在；真实模型修改闭环未验收 |
-| 5 等待代码审核 | 待处理修改和逐文件审核逻辑存在；与 task_id 关联未证明 |
-| 6 已接受并提交 | 接受/合并逻辑和 Git 历史测试存在；同一任务链关联未证明 |
-| 7 自动化验证中 | Actions 运行状态可追踪；任务链关联需补强 |
+| 5 等待代码审核 | PR #111：pending 记录继承 task_id；审核/拒绝校验任务归属，TASK-ID-08/10 通过 |
+| 6 已接受并提交 | PR #111：接受确认与工作台合并历史保存 task_id；TASK-ID-10 与 Merge/CAS GitHub API E2E 通过 |
+| 7 自动化验证中 | PR #111：verify/deploy/both 运行记录及并行子运行关联 task_id；TASK-ID-12 通过 |
 | 8 验证通过 | 测试与构建结果可由 Actions 得出 |
-| 9 独立预览可用 | Pages Preview 已在 test-project 中验证；Worker Preview 未验证 |
-| 10 等待合并确认 | Draft/人工确认流程存在；统一状态事件未证明 |
+| 9 独立预览可用 | PR #111：Pages Preview request 与 task_id 关联；独立 Pages 预览 HTTP 200。Worker Preview/真实 DO 未验证 |
+| 10 等待合并确认 | PR #111：任务时间线记录审核/提交等事件；人工确认仍由 Draft PR/用户决策完成，完整十二态 UI 状态机未验收 |
 | 11 部署中 | 旧交付链测试覆盖活动部署状态；当前生产部署未执行 |
 | 12 线上健康 | 旧链测试覆盖 HTTP 200 逻辑；当前 PR 测试没有生产健康证据 |
 
@@ -132,22 +132,38 @@
 2. ACCEPTANCE.md 的 WORKBENCH-01～17 与 P2-PROJECT/READ/PEND/HISTORY/MEM、PR #102 RUN-ISOLATION 是不同维度；不得把全部编号当作同一测试总数重复相加。
 3. #69/#102 的 test-project 成功包含 Pages Preview 和 GitHub API E2E，但不包含 Worker Preview/生产 DO E2E。另：Cloudflare Workers Builds 外部检查在 #69、#102 和本矩阵 head 上均显示 failure；仓库内 `npm run build` 成功并不能覆盖或解释该外部失败。#69 PR 描述记录该外部失败在其 base commit 上也存在。
 4. #102 修改 `worker.js` 的范围仅限运行记录索引、日志键和查询隔离；后续发现其他 Worker 缺口，必须另行确认授权，不能借此扩大修改范围。
-5. 真实模型调用/自动修复已有 PR #60 隔离 smoke 成功证据（run #46071525169，SHA `00a290b...`），但当前 PR #60 head 的 smoke 被跳过；该结果尚未证明 #69/#102 当前 head 的同一任务链。任务 ID 贯穿十二状态仍是关键未闭环项，静态追踪已进一步确认断点：
-   - 前端主聊天请求 `/v1/chat/completions` 没有提交 `task_id`；代码助手 `/api/code` 的请求入口也没有独立任务 ID。
-   - AI `codeProject()` 在模型调用完成、准备创建临时分支后才生成 `pendingId`；它是待审核修改 ID，不是模型调用前创建并贯穿全程的 task_id。待处理记录保存 `id`，预览只派生 `preview_request_id = preview-{pendingId}`。
-   - 接受/拒绝入口携带 `pending_id`、`version`、`project`、`operation_id`；接受后历史记录另生成 `push-*` ID 并保存 commit SHA。`pending_id`、`operation_id`、历史 ID 各自有用途，当前没有共同 task_id 字段。
-   - 新工作台的 `/api/code/branch/create` 只收 `repo/project/base`；分支 KV 记录没有 task_id。`save-file`、`reject-file`、`merge` 只带 repo/branch/path/accepted_paths 等，未校验任务归属；Pages Preview 另生成 request_id。
-   - `/api/code/verify`、`deploy`、`both` 分别生成独立 request_id；`both` 以 `CODE_REPO` 配置仓库和传入 ref 启动，不从当前工作台 branch record 读取 task_id。Actions 子运行 ID、日志索引因此没有可信的任务主键关联。
-   - PR #102 的 `codeRunIndexSummary` 虽输出 `task_id`，但值为 `record.task_id || record.request_id || ""`；这是兼容性回退，不是任务实体。`frontend/index.html`、`tests/workbench-acceptance.test.cjs`、`tests/workbench-ui.spec.cjs` 当前均没有 task_id/taskId 字段或断言。
-   因此目前能分别追踪 pending、branch、preview request、Actions request/run、commit/history，但不能证明它们属于同一个任务。
+5. 真实模型调用/自动修复已有 PR #60 隔离 smoke 成功证据（run #46071525169，SHA `00a290b...`），但当前 PR #60 head 的 smoke 被跳过；该结果尚未证明 PR #111 当前 head 的真实模型调用。PR #111 已解决此前统一 task_id 缺口并通过 TASK-ID-01～12；仍需区分“任务 ID 全链路关联”与“真实模型调用/Worker Preview/完整十二状态生产闭环”的验收边界：
+   - PR #111 的聊天代码入口在任务开始时创建 task_id，follow-up 轮次沿用原 task_id；新的代码请求创建新 task_id，普通闲聊不复用旧任务 ID（TASK-ID-11）。
+   - AI `codeProject()` 在调用模型前持久化任务记录；模型完成、失败或进入审核时更新事件与阶段。`pending_id` 仍独立存在，并通过 task_id 关联，不被 task_id 替代（TASK-ID-07/10）。
+   - 接受/拒绝、工作台分支创建/保存/文件拒绝/预览/合并/丢弃校验 task_id 与当前任务记录一致；不匹配返回冲突，避免串任务（TASK-ID-04/05/08）。
+   - 提交历史、Pages Preview request、verify/deploy/both 请求和 Actions 父子运行记录均保留 task_id；`request_id`、`pending_id`、`operation_id`、Actions run ID 仍是不同语义的标识（TASK-ID-02/06/09/10/12）。
+   - `/api/code/tasks` 提供用户/仓库授权范围内的任务详情和事件时间线；查询会刷新待完成的 Pages Preview 状态并关联 Actions 链接。任务 key 按 user + repo + task_id 隔离（TASK-ID-01/06/09）。
+   - PR #111 的专项测试 TASK-ID-01～12 全部通过；最新 PR 工作流 run #46185066106 对 SHA `8d61c70...` 完成 282/282 Node 测试、Build、Pages Preview HTTP 200、四组 Playwright、GitHub PR 生命周期 E2E 和 Merge/CAS GitHub API E2E。
+   结论：统一 task_id 的代码关联和任务事件记录已在 PR #111 实现并通过当前隔离 CI 验收；但真实模型调用的当前 head smoke、Worker Preview/真实 Durable Object、生产部署与完整十二状态业务验收仍未完成。
 
 ## 7. 下一步按单缺口闭环
 
 优先顺序：
-1. **任务 ID 全链路关联**：静态追踪已完成并确认上述断点。下一步先定义统一 task_id 生命周期和 API 契约，再补跨阶段测试；由于这会修改 PR #102 既定运行记录隔离范围之外的 Worker 路由/状态结构，必须单独取得用户对该 Worker 扩展范围的明确授权后再改代码。
+1. **任务 ID 全链路关联**：已在独立 Draft PR #111 完成实现；TASK-ID-01～12 和最新 PR 工作流全部通过。下一步审核任务事件语义、旧记录兼容和真实模型/Worker Preview 边界，不合并 main，等待用户审核 PR。
 2. **真实 Worker Preview / DO**：在用户已授权的隔离预览流程内核验项目授权、文件读取、pending claim、历史/运行记录隔离；不接触生产。
 3. **真实模型调用与失败修复闭环**：用隔离任务和可控测试输入证明模型被真实调用、产物写入临时分支、失败日志回流、修复后重新验证。
 4. **修正文档契约漂移**：接口路径和验收文档统一；不改变功能行为。
 5. 每个缺口独立补测试、更新矩阵、执行 test-project 并核对原始 Actions 日志，再进入下一项。
 
 当前不合并 main、不部署生产、不处理真实 Issue、不触碰 PR #32，也不把第三阶段 Cron Agent 计入第二阶段验收。
+
+
+## 8. 统一 task_id 生命周期增量（PR #111）
+
+| 验收点 | 实现/证据 | 结论 |
+|---|---|---|
+| TASK-ID-01 | task record 按 user + repo + task_id 存储；跨用户/仓库读取拒绝 | 通过 |
+| TASK-ID-02 | 运行摘要不再用 request_id 伪造 task_id；旧记录 task_id 留空 | 通过 |
+| TASK-ID-03 | 前端聊天、工作台、Actions 请求沿用同一 task_id | 通过 |
+| TASK-ID-04/05/08 | 分支创建持久化 task_id；预览/审核/丢弃等任务不匹配返回冲突 | 通过 |
+| TASK-ID-06/09 | 任务详情时间线展示事件、Pages Preview 和 Actions 关联 | 通过 |
+| TASK-ID-07 | AI 代码任务开始前创建记录，失败路径写入任务失败事件 | 通过（隔离测试；当前 head 真实模型 smoke 未执行） |
+| TASK-ID-10/11 | follow-up 确认沿用原 task_id；新任务创建新 ID，普通闲聊不复用旧 ID | 通过 |
+| TASK-ID-12 | 并行 Actions 子运行保留父任务关联 | 通过 |
+
+**最新证据：** PR #111 head `8d61c70c95e2989e3e685bd60292ba44bddad6f7`；PR test-project run [#46185066106](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46185066106)，手动完整验证 run [#46185093324](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46185093324)。Node 282 passed / 0 failed / 0 skipped；四组 Playwright 各 10 passed；Build、独立 Pages Preview HTTP 200、GitHub PR lifecycle E2E、Merge/CAS GitHub API E2E 全通过。PR #111 仍 Draft，base 为 PR #102 隔离分支；未合并 main、未部署生产。
