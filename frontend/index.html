@@ -2028,11 +2028,13 @@ async function send() {
   });
 
   const um = {at: Date.now(), role: "user", task_id: newTaskId(), text: text || "(仅上传文件)", ctx, files: pending.map(p => ({name: p.name, kind: p.kind, type: p.type, size: p.size, thumb: p.thumb, serverId: p.serverId || null, expiresDays: p.serverExpiresDays || null, uploadWarn: p.uploadWarn || null, transferred: !p.uploadWarn})), notes};
+  const priorTaskId = currentChatTaskId();
+  if (priorTaskId && !/(?:修改|改一下|改)\s*聚合体/.test(um.text)) um.parent_task_id = priorTaskId;
   if (hardClassify(text) && !pending.length) um.mode = "route";   // 难任务：先出 3 条路线，不出结果
   if (window.__omCtxExtra) { um.ctx = (um.ctx || um.text) + window.__omCtxExtra; window.__omCtxExtra = ""; }   // v71：提取全部链接模式
   c.msgs.push(um);
   if (c.title === "新对话") c.title = (text || pending[0]?.name || "新对话").slice(0, 20);
-  const am = {at: Date.now(), role: "assistant", text: ""};
+  const am = {at: Date.now(), role: "assistant", text: "", task_id: um.parent_task_id || ""};
   c.msgs.push(am);
   pending = []; renderAtt(); $("inp").value = ""; updateInputUI();
   if (PREFS.haptic && navigator.vibrate) navigator.vibrate(8);
@@ -2077,6 +2079,7 @@ async function resendEdited(um, t) {
   const rest = oldText && base.startsWith(oldText) ? base.slice(oldText.length) : (oldText ? "" : base.replace(/^请分析我上传的内容。/, ""));
   um.text = t || "(仅上传文件)";
   um.task_id = newTaskId();
+  delete um.parent_task_id;
   um.ctx = (t || "请分析我上传的内容。") + rest;
   um.edited = true;
   c.msgs.splice(idx + 1);
@@ -2341,7 +2344,7 @@ async function requestReply(c, am) {
   } catch (e) { requestLocation = null; }
   const post = stream => authFetch(GATEWAY + "/v1/chat/completions", {
     method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(Object.assign({model: modelField(), messages, message: (c.msgs[c.msgs.indexOf(am) - 1] || {}).text || "", task_id: (c.msgs[c.msgs.indexOf(am) - 1] || {}).task_id || "", project_id: projKey(c), location_context: requestLocation}, stream ? {stream: true} : {}, providerField())),
+    body: JSON.stringify(Object.assign({model: modelField(), messages, message: (c.msgs[c.msgs.indexOf(am) - 1] || {}).text || "", task_id: (c.msgs[c.msgs.indexOf(am) - 1] || {}).parent_task_id || (c.msgs[c.msgs.indexOf(am) - 1] || {}).task_id || "", project_id: projKey(c), location_context: requestLocation}, stream ? {stream: true} : {}, providerField())),
     signal: ctrl.signal
   });
   let reply = "", extra = {};
@@ -2366,6 +2369,8 @@ async function requestReply(c, am) {
       if (!String(reply).trim()) throw new Error("模型没有返回内容");
     }
     am.text = am.cont ? mergeContinuation(am.cont, reply) : reply;
+    const taskMatch = String(am.text || "").match(/任务 ID：([A-Za-z0-9][A-Za-z0-9._:-]{7,119})/);
+    if (taskMatch) am.task_id = taskMatch[1];
     if (extra.notice) am.notes = [...(am.notes || []), "⚠ " + extra.notice + "（内容可能不完整，可点“重新生成”）"];
     const mt = extra.meta;
     if (mt && mt.requested && !String(mt.from || "").toLowerCase().startsWith(String(mt.requested).toLowerCase())) am.notes = [...(am.notes || []), "ℹ 所选模型暂不可用，本次由 " + mt.from + " 回答"];
@@ -6181,12 +6186,16 @@ function currentChatTaskId() {
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i];
     if (message && message.role === "assistant") {
+      if (message.task_id) return String(message.task_id);
       const match = String(message.text || "").match(/任务 ID：([A-Za-z0-9][A-Za-z0-9._:-]{7,119})/);
       if (match) return match[1];
     }
+    if (message && message.role === "user") {
+      if (message.parent_task_id) return String(message.parent_task_id);
+      return /(?:修改|改一下|改)\s*聚合体/.test(String(message.text || "")) ? String(message.task_id || "") : "";
+    }
   }
-  const userMessage = [...messages].reverse().find(item => item && item.role === "user" && item.task_id);
-  return userMessage ? String(userMessage.task_id) : "";
+  return "";
 }
 function workbenchTaskId() { return String((activeBranchRecord && activeBranchRecord.task_id) || currentChatTaskId() || newTaskId()); }
 async function wbApi(path, options = {}) {

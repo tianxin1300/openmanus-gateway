@@ -1843,3 +1843,26 @@ test('ACCEPTANCE TASK-ID-10: follow-up confirmation keeps the original AI task i
   assert.match(frontend, /function currentChatTaskId\(\)[\s\S]*?message\.role === "assistant"[\s\S]*?任务 ID：\(\[A-Za-z0-9\]/);
   assert.match(frontend, /function workbenchTaskId\(\)[\s\S]*?activeBranchRecord\.task_id[\s\S]*?currentChatTaskId\(\)/);
 });
+
+
+test('ACCEPTANCE TASK-ID-11: follow-up turns retain the parent task, new code requests start a new task, unrelated turns do not reuse stale ids', () => {
+  const start = frontend.indexOf('function currentChatTaskId()');
+  const end = frontend.indexOf('\nfunction workbenchTaskId()', start);
+  assert.ok(start >= 0 && end > start, 'currentChatTaskId source exists');
+  const source = frontend.slice(start, end);
+  const messages = [];
+  const sandbox = { getChat: () => ({ msgs: messages }) };
+  vm.runInNewContext(source + '\nglobalThis.readTaskId = currentChatTaskId;', sandbox);
+  const original = '8d51c3f4-4e19-4a27-8e12-3f4f9c9c2210';
+  messages.push({ role: 'user', task_id: 'followup-user-id', parent_task_id: original, text: '推吧' });
+  assert.equal(sandbox.readTaskId(), original);
+  messages.push({ role: 'assistant', task_id: original, text: '已接受修改' });
+  assert.equal(sandbox.readTaskId(), original);
+  messages.push({ role: 'user', task_id: 'new-task-id', text: '修改聚合体，新增一个功能' });
+  assert.equal(sandbox.readTaskId(), 'new-task-id');
+  messages.push({ role: 'assistant', text: '普通聊天回复' });
+  messages.push({ role: 'user', task_id: 'ordinary-id', text: '顺便问个普通问题' });
+  assert.equal(sandbox.readTaskId(), '');
+  assert.match(frontend, /if \(priorTaskId && !\/\(\?:修改\|改一下\|改\)\s\*聚合体\//);
+  assert.match(frontend, /parent_task_id \|\| \(c\.msgs\[c\.msgs\.indexOf\(am\) - 1\] \|\| \{\}\)\.task_id/);
+});
