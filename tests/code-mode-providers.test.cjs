@@ -1672,7 +1672,7 @@ test('shared web_search delegates only to the existing read-only Search Pool con
   const result = await loaded.subject.webSearchEvidence({
     GH_PAT: "test-write-token", CODE_REPOS: "tianxin1300/openmanus-gateway"
   }, "user-1", { query: "test query", max: 1 }, "chat");
-  assert.deepEqual(calls, [{ ids: ["searchpool"], query: "test query" }]);
+  assert.equal(JSON.stringify(calls), JSON.stringify([{ ids: ["searchpool"], query: "test query" }]));
   assert.equal(result.ok, true);
   assert.equal(result.provider, "CONNECTORS_SEARCH_POOL");
   assert.equal(result.items.length, 1);
