@@ -27,7 +27,7 @@ SearXNG 服务端点还需通过 Worker 的精确 Origin 白名单。传入任�
 
 | 变量 | 示例 / 要求 |
 |---|---|
-| `SEARXNG_URL` | `https://searxng.example.net/search`，必须是 HTTPS 的 SearXNG 搜索接口 |
+| `SEARXNG_URL` | `https://searxng.example.net/search`，必须是 HTTPS 的 SearXNG 搜索接口，并在 SearXNG 配置中启用 JSON 输出格式 |
 | `WEB_SEARCH_ALLOWED_ORIGINS` | `https://searxng.example.net`，逗号分隔的精确 Origin 白名单，不支持通配符 |
 | `GH_PAT` | 现有 GitHub 写入令牌，需能向证据仓库写入 Contents |
 | `CODE_REPOS` | 必须包含 `tianxin1300/openmanus-gateway` |
