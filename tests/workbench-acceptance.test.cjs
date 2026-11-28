@@ -1927,3 +1927,11 @@ test('ACCEPTANCE TASK-ID-14: real Cloudflare Worker runtime E2E uses one task id
   assert.match(runtime, /taskCommitted\.task\.events\.some\(event => event\.type === "committed"\)/);
   assert.match(runtime, /body: \{ repo, branch: tempBranch, task_id: taskId \}/);
 });
+
+
+test('ACCEPTANCE TASK-ID-15: real Cloudflare Worker E2E module passes Node syntax validation', () => {
+  const { spawnSync } = require('node:child_process');
+  const runtimePath = path.join(root, 'tests/workbench-cloudflare-e2e.mjs');
+  const checked = spawnSync(process.execPath, ['--check', runtimePath], { encoding: 'utf8' });
+  assert.equal(checked.status, 0, checked.stderr || checked.stdout || 'Cloudflare runtime E2E syntax check failed');
+});
