@@ -47,10 +47,10 @@ test('TASK-LINEAGE-04: verify/deploy/parallel runs and run index keep task_id di
 });
 
 test('TASK-LINEAGE-05: browser creates task_id before chat request and forwards it to Workbench mutations', () => {
-  assert.match(frontend, /const chatTaskId = "task-"/);
+  assert.match(frontend, /const chatTaskId = \(c\.msgs\[c\.msgs\.indexOf\(am\) - 1\] \|\| \{\}\)\.task_id \|\| newTaskId\(\)/);
   assert.match(frontend, /location_context: requestLocation, task_id: chatTaskId/);
   assert.match(frontend, /task_id: activeBranchRecord\.task_id \|\| ""/);
-  assert.match(frontend, /task_id: window\.__openmanusActiveTaskId/);
+  assert.match(frontend, /task_id: currentChatTaskId\(\) \|\| newTaskId\(\)/);
 });
 
 test('TASK-LINEAGE-06: parallel parent and child runs retain the same task_id', () => {
