@@ -2122,8 +2122,8 @@ function webRoute(u) {
   return {path: "/api/fetch", name: h || u, tag: "网页", icon: "🌐", empty: "（可能是靠脚本渲染的页面）"};
 }
 function searchQuery(text) { return String(text).replace(/https?:\/\/\S+/gi, " ").replace(/\s+/g, " ").trim().slice(0, 80); }
-async function webCall(path, payload, signal) {
-  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), WEB_TIMEOUT), onAbort = () => ctl.abort();
+async function webCall(path, payload, signal, timeoutMs) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), Math.max(1000, Number(timeoutMs) || WEB_TIMEOUT)), onAbort = () => ctl.abort();
   if (signal.aborted) ctl.abort(); else signal.addEventListener("abort", onAbort, {once: true});
   try {
     const r = await authFetch(GATEWAY + path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload), signal: ctl.signal});
@@ -2160,7 +2160,7 @@ async function enrichWithWeb(um, text, live) {
     if (q) {
       say("…正在联网搜索");
       try {
-        const d = await webCall("/api/chat/tool/search", {query:q, max:5}, sig);
+        const d = await webCall("/api/chat/tool/search", {query:q, max:5}, sig, 90000);
         const items = (d.items || []).filter(x => x && x.title && x.url && x.time && x.original_text).slice(0, 5);
         if (!items.length) notes.push("🔎 联网搜索失败或没有满足链接、时间、原文完整性要求的结果；本轮不会使用记忆补写。");
         else {
