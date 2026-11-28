@@ -1629,6 +1629,7 @@ function loadWebSearch(stubs = {}) {
   const writes = [];
   const sandbox = {
     getKeys,
+    URL,
     codeRepoOk: stubs.codeRepoOk || (() => true),
     codePathOk: stubs.codePathOk || (p => /^[A-Za-z0-9._/-]+$/.test(p)),
     codeGhApi: stubs.codeGhApi || (async () => ({ ok: true })),
@@ -1667,7 +1668,7 @@ test('SearXNG web_search is the sole tool and only chat, Agent and MCP adapters 
   assert.deepEqual(Array.from(loaded.subject.WEB_SEARCH_API_ALLOWLIST).sort(),
     ["/api/agent/tool/search", "/api/chat/tool/search", "/mcp"].sort());
   assert.match(workerSource, /if \(path === "\/api\/connectors\/search\/execute"\) return json\(\{ ok: false,[\s\S]*?\}, 403\)/);
-  assert.match(workerSource, /if \(path === "\/api\/chat\/tool\/search"\)/);
+  assert.match(workerSource, /async function webSearchChatRoute[\s\S]*?if \(path !== "\/api\/chat\/tool\/search"\)/);
   assert.match(workerSource, /if \(path === "\/api\/agent\/tool\/search" && request\.method === "POST"\)/);
   assert.match(frontendSource, /webCall\("\/api\/chat\/tool\/search", \{query:q, max:5\}/);
   assert.match(frontendSource, /action: "record_usage"/);
@@ -1739,7 +1740,7 @@ test('usage audit records exactly the result URLs cited by the final answer and 
     CODE_REPOS: "tianxin1300/openmanus-gateway"
   }, [{ evidence_id: "ws-test", results }], "Answer cites https://source.example.test/b only.", "chat");
   assert.equal(usage.ok, true);
-  assert.deepEqual(usage.used_result_ids, [{ evidence_id: "ws-test", result_id: "r02" }]);
+  assert.equal(JSON.stringify(usage.used_result_ids), JSON.stringify([{ evidence_id: "ws-test", result_id: "r02" }]));
   assert.match(usage.reply, /时间：2026-11-29T05:00:00.000Z/);
   assert.match(usage.reply, /Original text B/);
   assert.doesNotMatch(usage.reply, /Original text A/);
