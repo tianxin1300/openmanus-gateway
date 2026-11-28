@@ -846,7 +846,7 @@ async function codeUpdateFile(env, repo, path, text, message, branch, sha) {   /
 }
 
 const WEB_SEARCH_TOOL_ALLOWLIST = new Set(["web_search"]);
-const WEB_SEARCH_API_ALLOWLIST = new Set(["/api/agent/tool/search", "/api/chat/tool/search", "/mcp"]);
+const WEB_SEARCH_API_ALLOWLIST = new Set(["/api/agent/tool/search", "/api/chat/tool/search", "/api/mcp"]);
 const WEB_SEARCH_EVIDENCE_REPO = "tianxin1300/openmanus-gateway";
 const WEB_SEARCH_EVIDENCE_BRANCH = "code/web-search-evidence";
 function webSearchError(message, status) {
@@ -8028,7 +8028,7 @@ async function agMap(env, action, b) {
 }
 
 async function webSearchMcpRoute(request, env, url, path) {
-  if (path !== "/mcp") return null;
+  if (path !== "/api/mcp") return null;
   if (!WEB_SEARCH_API_ALLOWLIST.has(path)) return json({ ok: false, msg: "MCP 接口不在搜索白名单中" }, 403);
   if (request.method !== "POST") return json({ ok: false, msg: "MCP 仅支持 POST" }, 405);
   const body = await request.json().catch(() => ({}));
