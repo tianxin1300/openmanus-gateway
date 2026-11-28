@@ -100,15 +100,57 @@ function parseSelectedPaths(answer, allowedPaths) {
   const paths = Array.isArray(parsed) ? parsed : parsed && Array.isArray(parsed.paths) ? parsed.paths : [];
   return [...new Set(paths.filter(path => typeof path === "string" && allowedPaths.has(path)))].slice(0, 5);
 }
-async function readRepositoryFile(path, ref) {
+function extractIssueTerms(issue) {
+  const text = String(issue?.title || "") + "\n" + String(issue?.body || "");
+  const terms = new Set();
+  for (const match of text.matchAll(/`([^`]+)`/g)) {
+    const value = match[1].trim();
+    if (value.length >= 3 && value.length <= 120 && !/\.(?:js|mjs|cjs|ts|tsx|jsx|html|css|json|md|yml|yaml|toml|sql|py|sh)$/i.test(value)) terms.add(value);
+  }
+  for (const match of text.matchAll(/\b[A-Za-z_$][A-Za-z0-9_$]{3,}\b/g)) {
+    const value = match[0];
+    if (/(?:code|worker|api|repo|task|issue|agent|branch|preview)/i.test(value)) terms.add(value);
+  }
+  return [...terms].slice(0, 20);
+}
+function extractRelevantSnippets(content, issue) {
+  const lines = String(content || "").split(/\r?\n/);
+  const terms = extractIssueTerms(issue);
+  const anchors = [];
+  const matched = new Set();
+  for (let i = 0; i < lines.length; i++) {
+    for (const term of terms) {
+      if (lines[i].toLowerCase().includes(term.toLowerCase())) {
+        anchors.push(i);
+        matched.add(term);
+        break;
+      }
+    }
+  }
+  const ranges = anchors.slice(0, 24).map(line => ({ start: Math.max(0, line - 18), end: Math.min(lines.length - 1, line + 28) }));
+  const merged = [];
+  for (const range of ranges) {
+    const last = merged[merged.length - 1];
+    if (last && range.start <= last.end + 2) last.end = Math.max(last.end, range.end);
+    else merged.push({ ...range });
+  }
+  if (!merged.length) {
+    return { content: lines.slice(0, 80).join("\n"), matchedTerms: [], fallback: true, totalLines: lines.length };
+  }
+  const contentText = merged.slice(0, 8).map(range =>
+    "[lines " + (range.start + 1) + "-" + (range.end + 1) + "]\n" + lines.slice(range.start, range.end + 1).join("\n")
+  ).join("\n\n---\n\n").slice(0, 30000);
+  return { content: contentText, matchedTerms: [...matched], fallback: false, totalLines: lines.length };
+}
+async function readRepositoryFile(path, ref, issue) {
   const encoded = path.split("/").map(encodeURIComponent).join("/");
   const file = await gh("/repos/" + repository + "/contents/" + encoded + "?ref=" + encodeURIComponent(ref));
   if (!file || file.type !== "file" || typeof file.content !== "string" || !file.content) {
     throw new Error("GitHub did not return readable file content for " + path);
   }
   const decoded = Buffer.from(file.content.replace(/\n/g, ""), "base64").toString("utf8");
-  const limit = 10000;
-  return { path, content: decoded.slice(0, limit), truncated: decoded.length > limit };
+  const snippets = extractRelevantSnippets(decoded, issue);
+  return { path, content: snippets.content, matchedTerms: snippets.matchedTerms, fallback: snippets.fallback, totalLines: snippets.totalLines };
 }
 async function requestCodeAssist(prompt, history = [], budgetMs = 300000) {
   const response = await fetch(backend + "/v1/chat/completions", {
@@ -197,16 +239,16 @@ async function main() {
     if (!selectedPaths.length) throw new Error("模型未能从真实仓库文件树中选出相关文件；不把无上下文回复标记为完成");
     const files = [];
     for (const path of selectedPaths) {
-      try { files.push(await readRepositoryFile(path, snapshot.ref)); }
+      try { files.push(await readRepositoryFile(path, snapshot.ref, issue)); }
       catch (error) { log("repo_context_file_skipped", { issue: issue.number, path, error: String(error?.message || error).slice(0, 300) }); }
     }
     if (!files.length) throw new Error("模型选择的仓库文件均无法读取；不把无上下文回复标记为完成");
-    log("repo_context_loaded", { issue: issue.number, ref: snapshot.ref, paths: files.map(file => file.path), truncated: files.filter(file => file.truncated).map(file => file.path) });
+    log("repo_context_loaded", { issue: issue.number, ref: snapshot.ref, paths: files.map(file => file.path), matched_terms: [...new Set(files.flatMap(file => file.matchedTerms))], fallback_files: files.filter(file => file.fallback).map(file => file.path) });
     const contextMessages = [
       { role: "assistant", content: "【GitHub API 只读仓库快照】仓库：" + repository + "；分支：" + snapshot.ref + "；Tree SHA：" + snapshot.treeSha + "。以下文件内容来自 GitHub Contents API，未做模型推测。" },
       ...files.map(file => ({
         role: "assistant",
-        content: "【真实仓库文件：" + file.path + "@" + snapshot.ref + (file.truncated ? "（内容截断）" : "") + "】\n" + file.content
+        content: "【真实仓库文件：" + file.path + "@" + snapshot.ref + (file.fallback ? "（未命中符号，提供文件头部片段）" : "（按 Issue 符号提取相关代码片段）") + "】\n" + file.content
       }))
     ];
     const prompt = [
