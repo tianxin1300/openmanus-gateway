@@ -1622,3 +1622,145 @@ test('workbench history loads on tab open and exposes full both Runner state', (
   assert.ok(!script.includes('else renderVerifyResult({...j,state:j.state||x.state,fromHistory:true})'));
   assert.ok(script.includes('历史记录加载失败'));
 });
+
+
+function loadWebSearch(stubs = {}) {
+  const source = extract(workerSource, 'const WEB_SEARCH_TOOL_ALLOWLIST =', 'function codePathProtected');
+  const writes = [];
+  const sandbox = {
+    getKeys,
+    codeRepoOk: stubs.codeRepoOk || (() => true),
+    codePathOk: stubs.codePathOk || (p => /^[A-Za-z0-9._/-]+$/.test(p)),
+    codeGhApi: stubs.codeGhApi || (async () => ({ ok: true })),
+    codeGitRefUrl: (repo, ref) => "https://api.github.com/repos/" + repo + "/git/ref/" + ref,
+    codeUpdateFile: stubs.codeUpdateFile || (async (env, repo, path, content, message, branch) => {
+      writes.push({ repo, path, content: JSON.parse(content), message, branch });
+      return { ok: true, url: "https://github.com/" + repo + "/commit/test" };
+    }),
+    T: () => undefined,
+    rand: () => "abc123",
+    rpPrivate: stubs.rpPrivate || (() => false),
+    readPage: stubs.readPage || (async url => ({ ok: true, read_ok: true, url, title: "Original page", content: ("Original source text. ").repeat(20) })),
+    fetch: stubs.fetch || (async () => ({
+      ok: true,
+      async json() {
+        return { results: [{
+          title: "Search result",
+          url: "https://source.example.test/article",
+          content: "SearXNG returned snippet",
+          publishedDate: "2026-11-29T04:00:00Z",
+          engine: "unit-test",
+          score: 1
+        }] };
+      }
+    }))
+  };
+  vm.runInNewContext(source + String.fromCharCode(10) +
+    'globalThis.subject = { WEB_SEARCH_TOOL_ALLOWLIST, WEB_SEARCH_API_ALLOWLIST, webSearchEndpoint, webSearchEvidence, webSearchRecordUsage, webSearchMcpRoute };',
+    sandbox, { filename: "worker-web-search.vm.js", timeout: 1000 });
+  return { subject: sandbox.subject, writes };
+}
+
+test('SearXNG web_search is the sole tool and only chat, Agent and MCP adapters are allowlisted', async () => {
+  const loaded = loadWebSearch();
+  assert.deepEqual(Array.from(loaded.subject.WEB_SEARCH_TOOL_ALLOWLIST), ["web_search"]);
+  assert.deepEqual(Array.from(loaded.subject.WEB_SEARCH_API_ALLOWLIST).sort(),
+    ["/api/agent/tool/search", "/api/chat/tool/search", "/mcp"].sort());
+  assert.match(workerSource, /if \(path === "\/api\/connectors\/search\/execute"\) return json\(\{ ok: false,[\s\S]*?\}, 403\)/);
+  assert.match(workerSource, /if \(path === "\/api\/chat\/tool\/search"\)/);
+  assert.match(workerSource, /if \(path === "\/api\/agent\/tool\/search" && request\.method === "POST"\)/);
+  assert.match(frontendSource, /webCall\("\/api\/chat\/tool\/search", \{query:q, max:5\}/);
+  assert.match(frontendSource, /action: "record_usage"/);
+});
+
+test('SearXNG evidence is committed to the fixed non-main evidence branch before results are returned', async () => {
+  const loaded = loadWebSearch();
+  const env = {
+    GH_PAT: "test-write-token",
+    CODE_REPOS: "tianxin1300/openmanus-gateway",
+    SEARXNG_URL: "https://search.example.test/search",
+    WEB_SEARCH_ALLOWED_ORIGINS: "https://search.example.test"
+  };
+  const result = await loaded.subject.webSearchEvidence(env, "user-1", { query: "test query", max: 1 }, "chat");
+  assert.equal(result.ok, true);
+  assert.equal(result.provider, "SearXNG");
+  assert.equal(result.items.length, 1);
+  assert.equal(result.items[0].url, "https://source.example.test/article");
+  assert.equal(result.items[0].time, "2026-11-29T04:00:00.000Z");
+  assert.match(result.items[0].original_text, /Original source text/);
+  assert.equal(loaded.writes.length, 1);
+  assert.equal(loaded.writes[0].branch, "code/web-search-evidence");
+  assert.match(loaded.writes[0].path, /^evidence\/web-search\/\d{4}\/\d{2}\/\d{2}\/ws-/);
+  assert.equal(loaded.writes[0].content.query, "test query");
+  assert.equal(loaded.writes[0].content.status, "ok");
+  assert.equal(loaded.writes[0].content.raw_results[0].url, result.items[0].url);
+  assert.equal(loaded.writes[0].content.results[0].original_text, result.items[0].original_text);
+});
+
+test('unallowlisted SearXNG origin is never called and the failed attempt is still recorded', async () => {
+  let fetchCount = 0;
+  const loaded = loadWebSearch({ fetch: async () => { fetchCount++; throw new Error("should not fetch"); } });
+  const result = await loaded.subject.webSearchEvidence({
+    GH_PAT: "test-write-token",
+    CODE_REPOS: "tianxin1300/openmanus-gateway",
+    SEARXNG_URL: "https://blocked.example.test/search",
+    WEB_SEARCH_ALLOWED_ORIGINS: "https://allowed.example.test"
+  }, "user-1", { query: "blocked query" }, "chat");
+  assert.equal(fetchCount, 0);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /不在 WEB_SEARCH_ALLOWED_ORIGINS 白名单/);
+  assert.equal(loaded.writes.length, 1);
+  assert.equal(loaded.writes[0].content.status, "failed");
+  assert.equal(loaded.writes[0].content.query, "blocked query");
+});
+
+test('a search result without readable original text is rejected, not passed to the model', async () => {
+  const loaded = loadWebSearch({ readPage: async () => ({ ok: true, read_ok: false, content: "" }) });
+  const result = await loaded.subject.webSearchEvidence({
+    GH_PAT: "test-write-token",
+    CODE_REPOS: "tianxin1300/openmanus-gateway",
+    SEARXNG_URL: "https://search.example.test/search",
+    WEB_SEARCH_ALLOWED_ORIGINS: "https://search.example.test"
+  }, "user-1", { query: "no original text" }, "agent");
+  assert.equal(result.ok, false);
+  assert.equal(result.items.length, 0);
+  assert.equal(loaded.writes[0].content.status, "failed");
+  assert.match(loaded.writes[0].content.error, /完整来源/);
+});
+
+test('usage audit records exactly the result URLs cited by the final answer and appends time plus original text', async () => {
+  const loaded = loadWebSearch();
+  const results = [
+    { id: "r01", title: "Source A", url: "https://source.example.test/a", time: "2026-11-29T04:00:00.000Z", original_text: "Original text A. ".repeat(20) },
+    { id: "r02", title: "Source B", url: "https://source.example.test/b", time: "2026-11-29T05:00:00.000Z", original_text: "Original text B. ".repeat(20) }
+  ];
+  const usage = await loaded.subject.webSearchRecordUsage({
+    GH_PAT: "test-write-token",
+    CODE_REPOS: "tianxin1300/openmanus-gateway"
+  }, [{ evidence_id: "ws-test", results }], "Answer cites https://source.example.test/b only.", "chat");
+  assert.equal(usage.ok, true);
+  assert.deepEqual(usage.used_result_ids, [{ evidence_id: "ws-test", result_id: "r02" }]);
+  assert.match(usage.reply, /时间：2026-11-29T05:00:00.000Z/);
+  assert.match(usage.reply, /Original text B/);
+  assert.doesNotMatch(usage.reply, /Original text A/);
+  assert.equal(loaded.writes[0].content.used_urls.length, 1);
+  assert.equal(loaded.writes[0].content.used_urls[0], "https://source.example.test/b");
+});
+
+test('MCP tools/list exposes only web_search and tools/call rejects every non-allowlisted tool', async () => {
+  const source = extract(workerSource, 'async function webSearchMcpRoute(', 'async function webSearchChatRoute(');
+  const sandbox = {
+    WEB_SEARCH_API_ALLOWLIST: new Set(["/mcp"]),
+    WEB_SEARCH_TOOL_ALLOWLIST: new Set(["web_search"]),
+    userFromReq: async () => "user-1",
+    json: (body, status = 200) => ({ body, status }),
+    CORS: {},
+    webSearchEvidence: async () => { throw new Error("must not run for blocked tool"); }
+  };
+  vm.runInNewContext(source + String.fromCharCode(10) + 'globalThis.route = webSearchMcpRoute;', sandbox);
+  const toolsResponse = await sandbox.route({ method: "POST", json: async () => ({ jsonrpc: "2.0", id: 1, method: "tools/list" }) }, { AGENT_USER: "user-1" }, new URL("https://gateway.test/mcp"), "/mcp");
+  assert.equal(toolsResponse.body.result.tools.length, 1);
+  assert.equal(toolsResponse.body.result.tools[0].name, "web_search");
+  const denied = await sandbox.route({ method: "POST", json: async () => ({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "delete_file", arguments: {} } }) }, { AGENT_USER: "user-1" }, new URL("https://gateway.test/mcp"), "/mcp");
+  assert.equal(denied.body.error.code, -32601);
+});
