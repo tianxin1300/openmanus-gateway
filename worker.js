@@ -8090,8 +8090,7 @@ async function webSearchChatRoute(request, env, url, path) {
   }
   const result = await webSearchEvidence(env, user, body, "chat-api");
   if (!result.ok) return json(result, 502);
-  const usage = await webSearchRecordUsage(env, [{ evidence_id: result.evidence_id, results: result.items }], result.items.map((item) => item.url).join("\n"), "chat-context");
-  if (!usage.ok) return json({ ok: false, msg: usage.msg, evidence_url: result.evidence_url }, 503);
+  // Actual usage is recorded only after the final model answer is available.
   return json(result);
 }
 
@@ -8106,11 +8105,8 @@ async function agentRoutes(request, env, url, path) {
   const b = request.method === "POST" ? await request.json().catch(() => ({})) : {};
   try {
     if (path === "/api/agent/tool/search" && request.method === "POST") {
+      // Agent final usage is audited after /api/agent/chat returns its answer.
       const result = await agSearch(env, b, user);
-      if (result.ok) {
-        const usage = await webSearchRecordUsage(env, [{ evidence_id: result.evidence_id, results: result.items }], result.items.map((item) => item.url).join("\n"), "agent-delivery");
-        if (!usage.ok) return json({ ok: false, msg: usage.msg, evidence_url: result.evidence_url }, 503);
-      }
       return json(result);
     }
     let m;
