@@ -1864,3 +1864,48 @@ test('Agent answer without a cited result is rejected and pending evidence is re
   assert.equal(result.hadSearch, true);
   assert.equal(JSON.parse(stored).length, 1);
 });
+
+
+test('chat search API and Agent search adapter use the shared evidence executor', async () => {
+  const agentSource = extract(workerSource, 'async function agSearch(env, b, user)', 'async function agentRoutes(');
+  const agentSandbox = { webSearchEvidence: async (env, user, args, mode) => ({ ok: true, user, args, mode }) };
+  vm.runInNewContext(agentSource + String.fromCharCode(10) + 'globalThis.callAgentSearch = agSearch;', agentSandbox);
+  const agentResult = await agentSandbox.callAgentSearch({}, "agent-user", { query: "agent query" });
+  assert.equal(agentResult.mode, "agent");
+  assert.equal(agentResult.user, "agent-user");
+  assert.equal(agentResult.args.query, "agent query");
+
+  const chatSource = extract(workerSource, 'async function webSearchChatRoute(', 'async function agentRoutes(');
+  const chatSandbox = {
+    WEB_SEARCH_API_ALLOWLIST: new Set(["/api/chat/tool/search"]),
+    WEB_SEARCH_TOOL_ALLOWLIST: new Set(["web_search"]),
+    userFromReq: async () => "chat-user",
+    json: (body, status = 200) => ({ body, status }),
+    webSearchEvidence: async (env, user, args, mode) => ({
+      ok: true, evidence_id: "ws-chat", evidence_path: "evidence/web-search/2026/11/29/ws-chat.json",
+      evidence_url: "https://github.com/tianxin1300/openmanus-gateway/blob/code/web-search-evidence/evidence.json",
+      items: [{ id: "r01", title: "Chat source", url: "https://source.example.test/chat", time: "2026-11-29T04:00:00.000Z", original_text: "Original text. ".repeat(10) }],
+      user, mode, query: args.query
+    }),
+    webSearchRecordUsage: async () => ({ ok: true, used_result_ids: [{ evidence_id: "ws-chat", result_id: "r01" }], usage_url: "https://github.com/usage.json" }),
+    codeGetFile: async () => ({ ok: true, exists: true, text: JSON.stringify({
+      evidence_id: "ws-chat",
+      results: [{ id: "r01", title: "Chat source", url: "https://source.example.test/chat", time: "2026-11-29T04:00:00.000Z", original_text: "Original text. ".repeat(10) }]
+    }) })
+  };
+  vm.runInNewContext(chatSource + String.fromCharCode(10) + 'globalThis.callChatSearch = webSearchChatRoute;', chatSandbox);
+  const request = { method: "POST", json: async () => ({ query: "chat query", max: 1 }) };
+  const chatResult = await chatSandbox.callChatSearch(request, {}, new URL("https://gateway.test/api/chat/tool/search"), "/api/chat/tool/search");
+  assert.equal(chatResult.body.ok, true);
+  assert.equal(chatResult.body.mode, "chat-api");
+  assert.equal(chatResult.body.query, "chat query");
+  const usageRequest = { method: "POST", json: async () => ({
+    action: "record_usage",
+    evidence_id: "ws-chat",
+    evidence_path: "evidence/web-search/2026/11/29/ws-chat.json",
+    answer: "Answer cites https://source.example.test/chat"
+  }) };
+  const usageResult = await chatSandbox.callChatSearch(usageRequest, {}, new URL("https://gateway.test/api/chat/tool/search"), "/api/chat/tool/search");
+  assert.equal(usageResult.body.ok, true);
+  assert.equal(usageResult.body.reply, undefined);
+});
