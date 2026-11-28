@@ -1916,3 +1916,14 @@ test('ACCEPTANCE TASK-ID-13: task-bound mutations reject a missing or mismatched
   assert.match(worker, /if \(!codeTaskMatches\(record\.task_id, body\.task_id\)\)/);
   assert.match(worker, /if \(!codeTaskMatches\(current\.task_id, taskIdValue\)\)/);
 });
+
+
+test('ACCEPTANCE TASK-ID-14: real Cloudflare Worker runtime E2E uses one task id across branch create, task lookup, merge and cleanup', () => {
+  const runtime = fs.readFileSync(path.join(root, 'tests/workbench-cloudflare-e2e.mjs'), 'utf8');
+  assert.match(runtime, /const taskId = `runtime-e2e-\$\{runId\}`/);
+  assert.match(runtime, /body: \{ repo, project: `runtime-e2e-\$\{runId\}`, base: baseBranch, task_id: taskId \}/);
+  assert.match(runtime, /\/api\/code\/tasks\?repo=\$\{encodeURIComponent\(repo\)\}&task_id=\$\{encodeURIComponent\(taskId\)\}/);
+  assert.match(runtime, /body: \{ repo, branch: tempBranch, task_id: taskId, summary:/);
+  assert.match(runtime, /taskCommitted\.task\.events\.some\(event => event\.type === "committed"\)/);
+  assert.match(runtime, /body: \{ repo, branch: tempBranch, task_id: taskId \}/);
+});
