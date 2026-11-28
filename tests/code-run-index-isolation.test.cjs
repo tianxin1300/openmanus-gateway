@@ -12,13 +12,14 @@ function sourceOf(start, end) {
 }
 function loadRunFunctions() {
   const keys = sourceOf('const codeRunLogKey =', 'function codeRunnerNamespace');
+  const taskHelpers = sourceOf('function codeTaskId(', 'const codeHistoryKey =');
   const functions = sourceOf('async function codeRunIndexLoad', 'async function codeWorkflowStatus');
   const sandbox = {
     URL, Date, Math, JSON, Promise,
     codeRepoOk: (env, repo) => String(env.CODE_REPOS || '').split(',').map(x => x.trim().toLowerCase()).includes(String(repo || '').trim().toLowerCase()),
     codeRunnerUpdate: async () => ({ ok: true })
   };
-  vm.runInNewContext(keys + '\n' + functions + '\nglobalThis.out = { codeRunLogKey, codeRunIndexKey, codeRunIndexLoad, codeRunIndexSummary, codeRunIndexSave, codePersistRun, codeRunLogs, codeRuns };', sandbox);
+  vm.runInNewContext(keys + '\n' + taskHelpers + '\n' + functions + '\nglobalThis.out = { codeRunLogKey, codeRunIndexKey, codeRunIndexLoad, codeRunIndexSummary, codeRunIndexSave, codePersistRun, codeRunLogs, codeRuns };', sandbox);
   return sandbox.out;
 }
 function makeEnv() {
