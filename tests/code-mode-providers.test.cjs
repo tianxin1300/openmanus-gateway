@@ -1870,6 +1870,7 @@ test('chat search API and Agent search adapter use the shared evidence executor'
   assert.match(workerSource, /async function agSearch\(env, b, user\) \{\s*return await webSearchEvidence\(env, user, b, "agent"\);\s*\}/);
 
   const chatSource = extract(workerSource, 'async function webSearchChatRoute(', 'async function agentRoutes(');
+  const usageState = { count: 0 };
   const chatSandbox = {
     WEB_SEARCH_API_ALLOWLIST: new Set(["/api/chat/tool/search"]),
     WEB_SEARCH_TOOL_ALLOWLIST: new Set(["web_search"]),
@@ -1883,8 +1884,7 @@ test('chat search API and Agent search adapter use the shared evidence executor'
       items: [{ id: "r01", title: "Chat source", url: "https://source.example.test/chat", time: "2026-11-29T04:00:00.000Z", original_text: "Original text. ".repeat(10) }],
       user, mode, query: args.query
     }),
-    usageCalls: 0,
-    webSearchRecordUsage: async function () { this.usageCalls++; return { ok: true, used_result_ids: [{ evidence_id: "ws-chat", result_id: "r01" }], usage_url: "https://github.com/usage.json" }; },
+    webSearchRecordUsage: async () => { usageState.count++; return { ok: true, used_result_ids: [{ evidence_id: "ws-chat", result_id: "r01" }], usage_url: "https://github.com/usage.json" }; },
     codeGetFile: async () => ({ ok: true, exists: true, text: JSON.stringify({
       evidence_id: "ws-chat",
       results: [{ id: "r01", title: "Chat source", url: "https://source.example.test/chat", time: "2026-11-29T04:00:00.000Z", original_text: "Original text. ".repeat(10) }]
@@ -1896,7 +1896,7 @@ test('chat search API and Agent search adapter use the shared evidence executor'
   assert.equal(chatResult.body.ok, true);
   assert.equal(chatResult.body.mode, "chat-api");
   assert.equal(chatResult.body.query, "chat query");
-  assert.equal(chatSandbox.usageCalls, 0, "search delivery must not be logged as final answer usage");
+  assert.equal(usageState.count, 0, "search delivery must not be logged as final answer usage");
   const usageRequest = { method: "POST", json: async () => ({
     action: "record_usage",
     evidence_id: "ws-chat",
@@ -1906,7 +1906,7 @@ test('chat search API and Agent search adapter use the shared evidence executor'
   const usageResult = await chatSandbox.callChatSearch(usageRequest, {}, new URL("https://gateway.test/api/chat/tool/search"), "/api/chat/tool/search");
   assert.equal(usageResult.body.ok, true);
   assert.equal(usageResult.body.reply, undefined);
-  assert.equal(chatSandbox.usageCalls, 1, "only the final answer audit may create usage");
+  assert.equal(usageState.count, 1, "only the final answer audit may create usage");
   const agentStart = workerSource.indexOf('async function agentRoutes(');
   const agentEnd = workerSource.indexOf('// ---- v92：Dify 自定义工具', agentStart);
   const agentSource = workerSource.slice(agentStart, agentEnd);
