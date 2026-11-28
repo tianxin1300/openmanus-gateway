@@ -42,7 +42,7 @@ test('TASK-LINEAGE-04: verify/deploy/parallel runs and run index keep task_id di
   assert.match(worker, /kind: "verify", workflow: CODE_VERIFY_WORKFLOW/);
   assert.match(worker, /kind: "deploy", workflow: CODE_DEPLOY_WORKFLOW/);
   assert.match(worker, /request_id: requestId, task_id: taskId/);
-  assert.match(worker, /task_id: codeTaskId\(record\.task_id\), project:/);
+  assert.match(worker, /task_id: String\(record\.task_id \|\| ""\), project:/);
   assert.doesNotMatch(worker, /task_id: record\.task_id \|\| record\.request_id/);
 });
 
