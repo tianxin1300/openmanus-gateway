@@ -6398,12 +6398,6 @@ async function fsCalCreate(env, summary, startMs, openId, durMin) {
   return { ok: true, eventId: eid || "", calId: cal, link: (attendeeOk && e && (e.event_url || e.url)) ? String(e.event_url || e.url) : "", attendeeOk, verified, notes };      // 不再返回 app_link：那是机器人日历里的链接，用户不是该日历成员时会打不开（“你不在日程中”）
 }
 // ---------- 搜索 ----------
-async function fsSearch(env, q) {
-  let items = [], src = "", note = "";
-  try { const l = await tavilyNewsList(q, env, 6); items = l.map((n) => ({ title: n.title, url: n.url, extra: n.ago + (n.snippet ? "｜" + n.snippet : "") })); src = "Tavily 新闻（最近 24 小时）"; } catch (e) { note = String(e && e.message || e).slice(0, 80); }
-  if (!items.length) { try { const r = await cTavily(q, env); items = (r.items || []).slice(0, 6).map((x) => ({ title: x.title, url: x.url, extra: x.extra || "" })); src = "Tavily 搜索"; if (r.note) note = r.note; } catch (e) { note = (note ? note + "；" : "") + String(e && e.message || e).slice(0, 80); } }
-  return { items, src, note };
-}
 // ================= v99：真 Agent 循环（没有任何关键词 / if-else 分流）=================
 // 流程：用户一句话 → 把【工具列表 + FEISHU_BITABLE_TABLES 里的表名 + 当前时间】给模型 → 模型输出 JSON（{"tool":..,"args":{..}} 或 {"reply":".."}）
 //      → Worker 真去调飞书 API → 结果喂回模型 → 模型继续调下一个工具，或用 reply 一句话回用户。
