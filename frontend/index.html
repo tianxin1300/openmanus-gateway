@@ -6176,7 +6176,18 @@ const WORKBENCH_PROJECTS = Object.create(null);
 let activeBranchRecord = null, workbenchFiles = [], workbenchChanges = [];
 const workbenchDecisions = Object.create(null);
 function workbenchRepoFull() { return REPO.owner + "/" + REPO.repo; }
-function currentChatTaskId() { const chat = getChat(); const msg = chat && [...chat.msgs].reverse().find(item => item && item.role === "user" && item.task_id); return msg ? String(msg.task_id) : ""; }
+function currentChatTaskId() {
+  const chat = getChat(), messages = chat && Array.isArray(chat.msgs) ? chat.msgs : [];
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (message && message.role === "assistant") {
+      const match = String(message.text || "").match(/任务 ID：([A-Za-z0-9][A-Za-z0-9._:-]{7,119})/);
+      if (match) return match[1];
+    }
+  }
+  const userMessage = [...messages].reverse().find(item => item && item.role === "user" && item.task_id);
+  return userMessage ? String(userMessage.task_id) : "";
+}
 function workbenchTaskId() { return String((activeBranchRecord && activeBranchRecord.task_id) || currentChatTaskId() || newTaskId()); }
 async function wbApi(path, options = {}) {
   const headers = Object.assign({ "Accept": "application/json" }, options.headers || {});

@@ -1837,3 +1837,9 @@ test('ACCEPTANCE TASK-ID-09: task detail reads refresh pending Pages preview and
   assert.match(frontend, /刷新任务记录/);
   assert.match(frontend, /task\.runs/);
 });
+
+
+test('ACCEPTANCE TASK-ID-10: follow-up confirmation keeps the original AI task id for later verification and deployment', () => {
+  assert.match(frontend, /function currentChatTaskId\(\)[\s\S]*?message\.role === "assistant"[\s\S]*?任务 ID：\(\[A-Za-z0-9\]/);
+  assert.match(frontend, /function workbenchTaskId\(\)[\s\S]*?activeBranchRecord\.task_id[\s\S]*?currentChatTaskId\(\)/);
+});
