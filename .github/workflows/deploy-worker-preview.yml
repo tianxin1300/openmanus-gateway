@@ -190,7 +190,7 @@ jobs:
               PREVIEW_TEST_USER: user,
               PREVIEW_TASK_ID: taskId,
               TARGET_REPOSITORY: repo
-            })) fs.appendFileSync(process.env.GITHUB_ENV, `${key}=${value}\\n`);
+            })) fs.appendFileSync(process.env.GITHUB_ENV, `${key}=${value}\n`);
             for (const value of [goodToken, otherToken]) console.log(`::add-mask::${value}`);
             console.log('Seeded short-lived task API fixtures only in this preview-specific KV namespace.');
           })().catch(error => { console.error(error.message); process.exitCode = 1; });
