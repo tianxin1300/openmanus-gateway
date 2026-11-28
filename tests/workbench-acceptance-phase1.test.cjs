@@ -19,7 +19,9 @@ function evaluate(source, expose, globals = {}) {
     AbortSignal, console, crypto: require('node:crypto').webcrypto,
     codeWorkbenchLocalLockControllers: new Map(), rand: () => '12345678', codeWorkbenchWithLock: async (_env,_user,_repo,_operation,run) => run(),
     setInterval: () => 1, clearInterval: () => {},
-    codeGitRefWriteUrl: (repo, ref) => 'https://api.github.com/repos/' + repo + '/git/refs/' + String(ref).split('/').map(encodeURIComponent).join('/')
+    codeGitRefWriteUrl: (repo, ref) => 'https://api.github.com/repos/' + repo + '/git/refs/' + String(ref).split('/').map(encodeURIComponent).join('/'),
+    codeTaskId: value => /^[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$/.test(String(value || "")) ? String(value) : "",
+    codeTaskRecord: async () => null
   };
   vm.runInNewContext(source + '\nglobalThis.__out = {' + expose + '};', sandbox);
   return sandbox.__out;
