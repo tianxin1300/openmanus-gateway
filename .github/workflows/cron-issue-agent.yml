@@ -13,6 +13,7 @@ on:
     branches:
       - code/cron-issue-agent-20261128
       - code/cron-issue-queue-fix-20261129
+      - code/cron-issue-live-test-20261129
 
 permissions:
   contents: read
@@ -24,7 +25,7 @@ concurrency:
 
 jobs:
   preview-smoke:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && github.ref != 'refs/heads/code/cron-issue-live-test-20261129'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -87,7 +88,7 @@ jobs:
           echo "No Issue was claimed, commented on, relabelled, or modified."
 
   poll-and-process:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/code/cron-issue-live-test-20261129'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -115,7 +116,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          ISSUE_NUMBER: ${{ inputs.issue_number }}
+          ISSUE_NUMBER: "131"
           OPENMANUS_API_URL: ${{ secrets.OPENMANUS_API_URL }}
           OPENMANUS_USER_TOKEN: ${{ secrets.OPENMANUS_USER_TOKEN }}
           RUN_ID: ${{ github.run_id }}
