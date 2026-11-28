@@ -9,7 +9,7 @@ id = "b7af651ce05a42049c6da51921ccbcd7"
 
 [[previews.kv_namespaces]]
 binding = "KV"
-id = "b7af651ce05a42049c6da51921ccbcd7"
+id = "4b2d01549bcc4eb89d1a4e5c3d2ebff6"
 
 [[durable_objects.bindings]]
 name = "CODE_CLAIMS"
