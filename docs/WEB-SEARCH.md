@@ -1,60 +1,44 @@
-# 聚合体统一 web_search（SearXNG）
+# 聚合体统一 web_search（复用现有连接器）
 
 ## 工具边界
 
-- MCP Server：`POST /api/mcp`，`tools/list` 只公开 `web_search`，`tools/call` 只接受 `web_search`。
-- 聊天模式接口：`POST /api/chat/tool/search`。
-- Agent 模式接口：`POST /api/agent/tool/search`（Dify OpenAPI 的 `operationId: web_search`）。
-- 三个入口都调用 Worker 内部同一个 `webSearchEvidence()`，没有第二搜索池或供应商回退。
-- 旧的 `/api/connectors/search/execute` 明确返回 HTTP 403，不再调用 DuckDuckGo / Wikipedia 搜索。
-- `/api/connectors/run` 对所有 `web: true` 的非白名单搜索连接器返回 HTTP 403，避免通过连接器面板绕过 SearXNG。非搜索类连接器不在本次范围内。
-- MCP 调用必须提供聚合体登录令牌；不使用匿名/默认 Agent 用户放行。
-- MCP 不公开文件读取、写入、删除、更新等工具。证据文件由服务端固定逻辑自动写入，不接受模型提供的仓库、分支或文件路径。
+- 聊天模式、Agent 模式、MCP 和 Code Mode 共用同一个 `web_search` 证据执行器。
+- 搜索执行器只调用后端已有的只读 `searchpool` 连接器，不开放任意 connector ID、任意 URL 或任意工具调用。
+- Search Pool 复用已有供应商链：Tavily → Exa → Serper → Brave；根据已配置的密钥自动跳过未配置项，并按现有连接器逻辑回退。
+- 不依赖 SearXNG；不要求部署或配置 SearXNG。
+- 搜索功能不获得文件读取、写入、删除或其他连接器操作权限。证据文件由服务端固定逻辑写入，模型不能指定仓库、分支、路径或删除文件。
+- MCP 只公开 `web_search`，并要求已认证用户。聊天与 Agent 仍使用各自的适配接口，但调用同一执行器。
 
-## 白名单
+## Code Mode 工具回合
 
-工具白名单在代码中固定为 `web_search`；接口白名单固定为：
+Code Mode 使用现有模型轮换接口，不依赖所有模型供应商都支持 OpenAI tools 参数。模型需要外部资料时，按协议单独输出：
 
-- `/api/mcp`
-- `/api/chat/tool/search`
-- `/api/agent/tool/search`
+```
+NEED_SEARCH: 具体搜索问题
+```
 
-SearXNG 服务端点还需通过 Worker 的精确 Origin 白名单。传入任意搜索 URL、其他 Host、HTTP、带凭据 URL、非 `/search` 路径都会被拒绝。没有通用 URL 参数可供调用者指定搜索后端。
+Worker 只接受这一种只读搜索请求，最多执行两次；不接受模型选择连接器、URL 或其他工具。搜索成功且证据先写入仓库后，Worker 才把来源结果交回代码模型。模型收到来源后继续分析并生成修改块。若搜索失败、原文不可读取或证据写入失败，本轮停止，不允许模型凭记忆补答。
 
-## Worker 配置
+最终代码说明必须引用实际使用的来源 URL；使用记录写入失败或没有引用任何搜索结果时，不生成修改预览。
 
-在**非生产 Worker Preview 环境**配置以下变量后，才能做真实 SearXNG Preview 验收：
+## 证据完整性与安全
 
-| 变量 | 示例 / 要求 |
-|---|---|
-| `SEARXNG_URL` | `https://searxng.example.net/search`，必须是 HTTPS 的 SearXNG 搜索接口，并在 SearXNG 配置中启用 JSON 输出格式 |
-| `WEB_SEARCH_ALLOWED_ORIGINS` | `https://searxng.example.net`，逗号分隔的精确 Origin 白名单，不支持通配符 |
-| `GH_PAT` | 现有 GitHub 写入令牌，需能向证据仓库写入 Contents |
-| `CODE_REPOS` | 必须包含 `tianxin1300/openmanus-gateway` |
+- 每条交付结果必须有标题、HTTPS 来源 URL、时间值和可读取的来源原文。
+- 来源发布时间存在时记录发布时间；否则明确记录本次抓取时间（`retrieved_at`），不伪装成发布时间。
+- 对来源 URL 和每次重定向执行 HTTPS、凭据和私网地址校验。
+- 搜索原始返回、查询词、模式、来源 URL、时间、完整可读原文、失败原因写入固定路径：
+  `evidence/web-search/YYYY/MM/DD/ws-*.json`
+- 最终回答/代码说明实际引用的来源写入：
+  `evidence/web-search/usage/YYYY/MM/DD/use-*.json`
+- 证据固定存放在 `tianxin1300/openmanus-gateway` 的隔离分支 `code/web-search-evidence`，不写入 `main`。
+- 证据写入依赖现有 `GH_PAT` 的 Contents 写权限，以及 `CODE_REPOS` 对证据仓库的准入。缺少权限、分支不可用或写入失败时，搜索结果不会交给模型。
 
-缺少 SearXNG 地址或 Origin 白名单时，搜索失败关闭；不回退 Tavily、Exa、Serper、Brave、DuckDuckGo 或 Wikipedia。证据仓库不在 `CODE_REPOS` 白名单、GitHub 写入失败或证据分支不存在时，搜索结果不会返回给模型。
+## 隐私提醒
 
-## 证据写入
+当前证据分支位于公开仓库。查询词、搜索返回元数据和抓取的来源原文会对公众可见。不要使用该功能搜索或记录个人隐私、凭据、内部资料或其他敏感内容；需要处理敏感内容时，应先把证据存储迁移到私有仓库并完成权限验证。
 
-> **公开可见性提醒：** 当前证据分支位于公开仓库 `tianxin1300/openmanus-gateway`。搜索查询词、原始结果元数据和抓取的原文都会对公众可见。不要用它搜索或记录个人隐私、凭据、内部资料或其他敏感内容；若需要处理敏感查询，必须先将证据存储迁移到私有仓库并完成权限验证。
+## Preview 验证边界
 
-证据固定写入 `tianxin1300/openmanus-gateway` 的独立分支 `code/web-search-evidence`，不会写入 `main`，也不接受调用方指定其他仓库、分支或路径。
-
-- 搜索记录：`evidence/web-search/YYYY/MM/DD/ws-*.json`
-- 使用记录：`evidence/web-search/usage/YYYY/MM/DD/use-*.json`
-
-搜索记录包含查询词、搜索时间、SearXNG 原始结果元数据、通过验证的来源 URL、来源时间、抓取到的原文、工具模式和失败原因。每条可交付结果必须有 HTTPS 来源链接和可读取原文；`time` 始终有值：优先使用 SearXNG 提供的发布时间，缺少发布时间时明确标注 `time_kind: retrieved_at`，不伪装成发布时间。
-
-聊天前端在模型回答后回传最终答案，服务端按实际引用的 URL 生成使用记录；未引用任何搜索结果链接或使用记录写入失败时，聊天回答会被拦截。Agent 模式先将证据交给 Agent，Agent 对话结束后再按最终答案中的 URL 记录实际使用的结果。MCP 客户端调用则记录交付给客户端的结果集合。
-
-## 执行顺序
-
-1. 检查 SearXNG Endpoint Origin 是否在白名单。
-2. 调用 SearXNG JSON 搜索。
-3. 验证 HTTPS 来源 URL，并读取来源页面原文。
-4. 缺少 URL、时间或可读取原文的结果不交付模型。
-5. 将查询、原始返回和原文证据提交到固定证据分支。
-6. 证据提交成功后，才把结果返回给聊天或 Agent。
-7. 最终回答后，再写使用记录，记录实际引用的结果 ID。
-
-任何一步失败都不会回退到模型记忆生成搜索结论。
+- 本功能复用已有的搜索连接器密钥（例如 Tavily 的现有配置），不需要 `SEARXNG_URL` 或 `WEB_SEARCH_ALLOWED_ORIGINS`。
+- Preview 的真实搜索验收仍需在隔离环境中确认：搜索 API 可用、来源原文可读、证据分支写入成功、聊天/Agent/Code Mode 三条路径都能取得同一格式的证据。
+- 单元测试通过不代表 Preview 环境密钥已配置，也不代表真实搜索供应商已连通。
