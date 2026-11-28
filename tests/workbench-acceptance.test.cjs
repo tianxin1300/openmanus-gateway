@@ -1897,3 +1897,20 @@ test('ACCEPTANCE TASK-ID-12: parallel Actions child runs remain linked to the pa
   assert.equal(workerRun.conclusion, 'failure');
   assert.equal(workerRun.run_url, 'https://github.com/owner/repo/actions/runs/9002');
 });
+
+
+test('ACCEPTANCE TASK-ID-13: task-bound mutations reject a missing or mismatched task id while legacy records remain compatible', () => {
+  const source = sourceOf('function codeTaskId(', 'const codeHistoryKey =');
+  const api = runFunction(source, '({ codeTaskId, codeTaskMatches })');
+  const stored = '8d51c3f4-4e19-4a27-8e12-3f4f9c9c2210';
+  assert.equal(api.codeTaskMatches(stored, stored), true);
+  assert.equal(api.codeTaskMatches(stored, ''), false, 'a task-bound record cannot be mutated without task_id');
+  assert.equal(api.codeTaskMatches(stored, 'different-task-0001'), false, 'a different task cannot mutate the record');
+  assert.equal(api.codeTaskMatches(stored, 'bad'), false, 'malformed supplied task ids are rejected');
+  assert.equal(api.codeTaskMatches('', ''), true, 'legacy records without task_id remain operable');
+  assert.equal(api.codeTaskMatches('corrupt!', ''), false, 'corrupt non-empty task ids fail closed');
+  assert.match(worker, /if \(!codeTaskMatches\(pending\.task_id, input\.task_id\)\)/);
+  assert.match(worker, /if \(!codeTaskMatches\(current\.task_id, body\.task_id\)\)/);
+  assert.match(worker, /if \(!codeTaskMatches\(record\.task_id, body\.task_id\)\)/);
+  assert.match(worker, /if \(!codeTaskMatches\(current\.task_id, taskIdValue\)\)/);
+});

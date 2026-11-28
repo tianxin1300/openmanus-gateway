@@ -645,6 +645,12 @@ function codeTaskId(value) {
   const id = String(value || "").trim();
   return /^[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$/.test(id) ? id : "";
 }
+function codeTaskMatches(storedTaskId, suppliedTaskId) {
+  const rawStored = String(storedTaskId || "").trim();
+  if (!rawStored) return true; // Preserve operations on legacy records that predate task IDs.
+  const stored = codeTaskId(rawStored), supplied = codeTaskId(suppliedTaskId);
+  return !!stored && !!supplied && supplied === stored;
+}
 const codeTaskKey = (user, repo, taskId) => "code:task:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160) + ":" + String(taskId || "").slice(0, 120);
 async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
@@ -792,7 +798,7 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
   if (old && old.branch) {
     const ref = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + old.branch));
     if (ref.ok) {
-      if (body.task_id && old.task_id && codeTaskId(body.task_id) !== codeTaskId(old.task_id)) return { ok: false, conflict: true, status: 409, msg: "当前项目已有其他 task_id 的活动分支，请先完成或丢弃该任务。" };
+      if (!codeTaskMatches(old.task_id, body.task_id)) return { ok: false, conflict: true, status: 409, msg: "当前项目已有其他 task_id 的活动分支，请先完成或丢弃该任务。" };
       if (!codeTaskId(old.task_id)) {
         old.task_id = taskId;
         await env.KV.put(key, JSON.stringify(old), { expirationTtl: 2592000 });
@@ -839,7 +845,7 @@ async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
   if (!codeRepoOk(env, repo) || !codePathOk(path)) return { ok: false, msg: "仓库或文件路径不合法" };
   const current = await codeWorkbenchBranchCurrent(env, user, repo);
   if (!current.ok || !current.active || (body.branch && body.branch !== current.branch)) return { ok: false, msg: "临时分支已变化，请刷新后重试" };
-  if (body.task_id && current.task_id && codeTaskId(body.task_id) !== codeTaskId(current.task_id)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝文件审核。" };
+  if (!codeTaskMatches(current.task_id, body.task_id)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝文件审核。" };
   const guard = codePushGuard(env, user, repo, path);
   if (guard) return { ok: false, msg: guard };
   const paths = [...new Set([String(body.previous_path || ""), path].filter(Boolean))];
@@ -882,7 +888,7 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
   if (!/^[0-9a-f]{40}$/i.test(String(body.sha || ""))) return { ok: false, msg: "缺少有效文件 SHA，请重新读取文件后再保存" };
   const current = await codeWorkbenchBranchCurrent(env, user, repo);
   if (!current.ok || !current.active || current.branch !== branch) return { ok: false, conflict: true, status: 409, msg: "临时分支已变化，请刷新后重新读取文件" };
-  if (body.task_id && current.task_id && codeTaskId(body.task_id) !== codeTaskId(current.task_id)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝保存。" };
+  if (!codeTaskMatches(current.task_id, body.task_id)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝保存。" };
   const file = await codeGetFile(env, repo, path, branch);
   if (!file.ok || !file.exists) return { ok: false, msg: "读取当前临时分支文件失败：" + (file.msg || "文件不存在") };
   if (String(file.sha || "") !== String(body.sha)) return { ok: false, conflict: true, status: 409, current_sha: file.sha || "", msg: "文件已被其他操作修改；为防止覆盖，请重新读取后再保存" };
@@ -914,7 +920,7 @@ async function codeWorkbenchBranchPreviewUnlocked(env, user, repo, taskIdValue) 
   if (!previewConfig) return { ok: false, msg: "该项目仓库尚未配置隔离预览能力" };
   const current = await codeWorkbenchBranchCurrent(env, user, repo);
   if (!current.ok || !current.active) return { ok: false, msg: "当前项目没有活动临时分支" };
-  if (taskIdValue && current.task_id && codeTaskId(taskIdValue) !== codeTaskId(current.task_id)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝预览。" };
+  if (!codeTaskMatches(current.task_id, taskIdValue)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝预览。" };
   if (current.preview_status === "ready" && current.preview_url) {
     return { ok: true, preview_url: current.preview_url, request_id: current.preview_request_id, branch: current.branch, state: "ready", preview_status: "ready" };
   }
@@ -952,7 +958,7 @@ async function codeWorkbenchBranchDiscardUnlocked(env, user, body = {}) {
   const key = codeWorkbenchBranchKey(user, repo), record = await env.KV.get(key, "json").catch(() => null);
   if (!record || !record.branch) return { ok: true, discarded: true, already_absent: true };
   if (body.branch && body.branch !== record.branch) return { ok: false, msg: "临时分支已变化，拒绝删除其他分支" };
-  if (body.task_id && record.task_id && codeTaskId(body.task_id) !== codeTaskId(record.task_id)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝丢弃。" };
+  if (!codeTaskMatches(record.task_id, body.task_id)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝丢弃。" };
   const deleted = await codeDeleteBranch(env, repo, record.branch);
   if (!deleted.ok && deleted.status !== 404) return { ok: false, msg: "GitHub 删除临时分支失败，记录保留：" + deleted.msg };
   const auditId = "workbench-discard-" + record.branch;
@@ -990,7 +996,7 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   const guard = codePushGuard(env, user, repo, "frontend/index.html"); if (guard) return { ok: false, msg: guard };
   const key = codeWorkbenchBranchKey(user, repo), record = await env.KV.get(key, "json").catch(() => null);
   if (!record || !record.branch || (body.branch && body.branch !== record.branch)) return { ok: false, msg: "当前项目没有匹配的临时分支" };
-  if (body.task_id && record.task_id && codeTaskId(body.task_id) !== codeTaskId(record.task_id)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝合并。" };
+  if (!codeTaskMatches(record.task_id, body.task_id)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝合并。" };
   if (String(record.status || "").startsWith("discard_")) return { ok: false, discard_recovery: true, msg: "临时分支已删除，当前仅允许重试丢弃清理，不能保存或合并" };
   if (["merged_cleanup_failed", "merged_history_failed", "merged_record_cleanup_failed"].includes(record.status)) {
     if (record.status === "merged_history_failed" && record.history_row) {
@@ -1925,7 +1931,7 @@ async function codeConfirm(env, user, yes, input = {}) {
   const pending = await codePendingLoad(env, user, scopeRepo);
   if (!pending || !Array.isArray(pending.edits) || !pending.edits.length) return { ok: false, reply: "没有待推送的修改（可能放了超过 1 小时，已经过期）。" };
   const pendingId = String(input.pending_id || ""), project = String(input.project || ""), operationId = String(input.operation_id || ""), version = Number(input.version), taskId = codeTaskId(pending.task_id) || codeTaskId(input.task_id);
-  if (pending.task_id && input.task_id && codeTaskId(input.task_id) !== codeTaskId(pending.task_id)) return { ok: false, conflict: true, msg: "task_id 与待审核任务不匹配，已拒绝操作。" };
+  if (!codeTaskMatches(pending.task_id, input.task_id)) return { ok: false, conflict: true, msg: "task_id 与待审核任务不匹配，已拒绝操作。" };
   if (!pendingId || !project || !operationId || !Number.isInteger(version)) return { ok: false, msg: "确认请求必须带 pending_id、version、project、operation_id" };
   const claim = await codeClaimCall(env, user, scopeRepo, "claim", { pending_id: pendingId, version, project, operation_id: operationId, yes });
   if (claim.replayed && claim.result) return claim.result;
