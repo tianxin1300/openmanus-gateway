@@ -2153,16 +2153,17 @@ async function enrichWithWeb(um, text, live) {
   if (window.__omNoWeb) { window.__omNoWeb = false; return true; }   // v71：链接已由“提取全部链接”逐个抓好，不再走只抓 2 个的老逻辑
   const q = PREFS.webSearch ? searchQuery(text) : "", urls = PREFS.autoFetch === false ? [] : webUrls(text);
   if (!q && !urls.length) return true;
-  if (!authToken) { um.notes = [...(um.notes || []), "🔎 未登录，已跳过联网搜索和链接读取"]; return true; }
+  if (!authToken) { um.notes = [...(um.notes || []), "🔎 未登录，无法执行白名单联网搜索或链接读取"]; save(); render(); return !q; }
   busy = true; ctrl = new AbortController(); $("send").textContent = "停止"; $("send").classList.add("is-stop");
   const sig = ctrl.signal, add = [], notes = [], say = t => { live.b.textContent = t; };
+  let searchFailed = false;
   try {
     if (q) {
       say("…正在联网搜索");
       try {
         const d = await webCall("/api/chat/tool/search", {query:q, max:5}, sig, 90000);
         const items = (d.items || []).filter(x => x && x.title && x.url && x.time && x.original_text).slice(0, 5);
-        if (!items.length) notes.push("🔎 联网搜索失败或没有满足链接、时间、原文完整性要求的结果；本轮不会使用记忆补写。");
+        if (!items.length) { searchFailed = true; notes.push("🔎 联网搜索失败或没有满足链接、时间、原文完整性要求的结果；本轮已阻止模型凭记忆补答。"); }
         else {
           um.searchEvidence = { evidence_id: d.evidence_id, evidence_path: d.evidence_path, evidence_url: d.evidence_url };
           let t = "\n\n【联网搜索: " + q + "】" + WEB_GUARD + "\n证据文件：" + String(d.evidence_url || "");
@@ -2173,7 +2174,7 @@ async function enrichWithWeb(um, text, live) {
           });
           add.push(t); notes.push("🔎 已附上 SearXNG 搜索证据（" + items.length + " 条）");
         }
-      } catch (e) { if (sig.aborted) throw e; notes.push("🔎 联网搜索失败：" + e.message); }
+      } catch (e) { if (sig.aborted) throw e; searchFailed = true; notes.push("🔎 联网搜索失败，本轮已阻止模型凭记忆补答：" + e.message); }
     }
     for (const u of urls) {
       const rt = webRoute(u);
@@ -2218,6 +2219,7 @@ async function enrichWithWeb(um, text, live) {
   } finally { busy = false; ctrl = null; $("send").textContent = "发送"; $("send").classList.remove("is-stop"); }
   if (add.length) um.ctx += add.join("");
   if (notes.length) um.notes = [...(um.notes || []), ...notes];
+  if (searchFailed) { save(); render(); return false; }
   return true;
 }
 
