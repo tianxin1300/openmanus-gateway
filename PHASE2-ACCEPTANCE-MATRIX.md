@@ -200,3 +200,11 @@
 - 同一提交 PR run [#46181985299](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46181985299)：Node TAP 277/277；Build、Pages Preview、四组 Playwright、GitHub PR lifecycle E2E、Workbench merge/CAS GitHub API E2E 全部成功。
 - 上述提交已补齐 `both` 正常路径父记录与 child run 的 task_id、child summary 的 task_id、Workbench preview/discard 的 task 归属检查、前端用户消息持久化 task_id，以及 verify/deploy/both 统一使用 Workbench task id。
 - 新提交 `dd6fbc9...` 之后的补充实现（任务 ID 显示、预览/差异响应回传 task_id、旧消息补写 task_id、预览 task_id 不匹配的动态拒绝测试）尚未验收。
+
+
+### 8.6 第三轮验收与工作流项目归属补齐
+
+- 提交 `8a15e734cc3afea5ffc47c65a6dba1466791b786` push run [#46182562372](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46182562372)：Node TAP 278/278，0 failed、0 skipped；Build、Pages Preview、四组 Playwright 全部成功。
+- 同一提交 PR run [#46182566918](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46182566918)：Node TAP 278/278；Build、Pages Preview、四组 Playwright、GitHub PR lifecycle E2E、Workbench merge/CAS GitHub API E2E 全部成功。
+- 独立 Pages Preview run [#46182010608](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46182010608) 成功，含 HTTP 200 与 Playwright 页面打开验证。
+- 新提交 `8a15e7...` 之后补充的 `codeWorkflowContext` 会从请求 repo/ref 解析项目，并在 ref 对应当前 Workbench 分支时校验 task_id 与用户+repo 分支记录一致；前端 verify/deploy/both 请求显式传 repo。该补充尚待重新执行完整验收。

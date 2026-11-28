@@ -109,3 +109,28 @@ test('TASK-LINEAGE-09: mismatched Workbench task cannot dispatch a preview', asy
   assert.match(result.msg, /task_id/);
   assert.equal(dispatches, 0);
 });
+
+test('TASK-LINEAGE-10: workflow dispatch binds task_id to the authenticated project branch', async () => {
+  const context = loadIsolatedFunction(
+    'async function codeWorkflowContext(',
+    'async function codeVerifyStart(',
+    'codeWorkflowContext',
+    {
+      codeVerifyRepo: () => 'owner/default',
+      codeVerifyRef: value => value || 'main',
+      codeRepoOk: (_env, repo) => repo === 'owner/project',
+      codeWorkbenchBranchKey: () => 'branch-key',
+      codeNewTaskId: () => 'task-generated'
+    }
+  );
+  const record = { branch: 'code/feature', task_id: 'task-expected' };
+  const env = { KV: { get: async () => record, put: async () => {} } };
+  const mismatch = await context(env, 'user', { repo: 'owner/project', ref: 'code/feature', task_id: 'task-other' });
+  assert.equal(mismatch.status, 409);
+  assert.match(mismatch.msg, /task_id/);
+  const matched = await context(env, 'user', { repo: 'owner/project', ref: 'code/feature', task_id: 'task-expected' });
+  assert.equal(matched.ok, true);
+  assert.equal(matched.task_id, 'task-expected');
+  const denied = await context(env, 'user', { repo: 'owner/not-allowlisted', ref: 'code/feature', task_id: 'task-expected' });
+  assert.equal(denied.ok, false);
+});
