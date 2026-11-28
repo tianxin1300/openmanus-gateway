@@ -6893,6 +6893,70 @@ function renderVerifyErrorLocations(lines, headSha) {
   });
   return box;
 }
+function renderTaskRecordDetails(d, parent) {
+  if (!d || !d.task_id || !d.repo || !parent) return;
+  const details = document.createElement("details");
+  details.className = "wb-task-details";
+  details.style.cssText = "margin:8px 0 12px;padding:8px 10px;border:1px solid var(--line,#d8dee8);border-radius:8px;font-size:12px";
+  const summary = document.createElement("summary");
+  summary.textContent = "查看任务全链路记录";
+  summary.style.cssText = "cursor:pointer;font-weight:600";
+  const body = document.createElement("div");
+  body.style.cssText = "margin-top:8px;display:grid;gap:7px;overflow-wrap:anywhere";
+  details.append(summary, body);
+  let loaded = false, loading = false;
+  details.addEventListener("toggle", async () => {
+    if (!details.open || loaded || loading) return;
+    loading = true;
+    body.textContent = "正在读取任务记录…";
+    try {
+      const query = "?repo=" + encodeURIComponent(String(d.repo)) + "&task_id=" + encodeURIComponent(String(d.task_id));
+      const response = await authFetch(GATEWAY + "/api/code/tasks" + query, { cache: "no-store" });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.ok || !payload.task) throw new Error(payload.msg || ("HTTP " + response.status));
+      const task = payload.task;
+      body.textContent = "";
+      const meta = document.createElement("div");
+      meta.textContent = "当前阶段：" + String(task.stage || "未知") + " · 状态：" + String(task.status || "未知") + (task.branch ? " · 分支：" + String(task.branch) : "");
+      body.appendChild(meta);
+      const events = Array.isArray(task.events) ? task.events.slice(-30) : [];
+      if (events.length) {
+        const heading = document.createElement("strong"); heading.textContent = "任务事件"; body.appendChild(heading);
+        events.forEach(event => {
+          const row = document.createElement("div");
+          const at = event.at ? new Date(event.at).toLocaleString() + " · " : "";
+          row.textContent = at + String(event.type || "updated") + (event.branch ? " · " + String(event.branch) : "") + (event.commit_sha ? " · commit " + String(event.commit_sha).slice(0, 12) : "") + (event.error ? " · " + String(event.error) : "");
+          body.appendChild(row);
+        });
+      }
+      const runs = Array.isArray(task.runs) ? task.runs : [];
+      if (runs.length) {
+        const heading = document.createElement("strong"); heading.textContent = "Actions 运行"; body.appendChild(heading);
+        runs.forEach(run => {
+          const row = document.createElement("div");
+          row.textContent = String(run.kind || run.workflow || "run") + " · " + String(run.status || "unknown") + (run.conclusion ? " / " + String(run.conclusion) : "") + (run.run_id ? " · #" + String(run.run_id) : "") + (run.request_id ? " · request " + String(run.request_id) : "");
+          body.appendChild(row);
+          if (/^https:\/\/github\.com\//.test(String(run.run_url || ""))) {
+            const link = document.createElement("a"); link.href = run.run_url; link.target = "_blank"; link.rel = "noopener noreferrer"; link.textContent = "打开此 Actions 运行"; body.appendChild(link);
+          }
+        });
+      }
+      if (!events.length && !runs.length) {
+        const empty = document.createElement("div"); empty.textContent = "任务已创建，尚无更多事件记录。"; body.appendChild(empty);
+      }
+      const refresh = document.createElement("button"); refresh.type = "button"; refresh.className = "sec"; refresh.textContent = "刷新任务记录";
+      refresh.onclick = () => { loaded = false; details.open = false; Promise.resolve().then(() => { details.open = true; }); };
+      body.appendChild(refresh);
+      loaded = true;
+    } catch (error) {
+      body.textContent = "任务记录读取失败：" + String(error && error.message || error);
+      const retry = document.createElement("button"); retry.type = "button"; retry.className = "sec"; retry.textContent = "重试读取";
+      retry.onclick = () => { loaded = false; details.open = false; details.open = true; };
+      body.appendChild(retry);
+    } finally { loading = false; }
+  });
+  parent.appendChild(details);
+}
 function renderVerifyResult(d) {
   const res = g("wb-res"); if (!res) return;
   res.innerHTML = "";
@@ -6901,6 +6965,7 @@ function renderVerifyResult(d) {
   const title = state === "success" ? noun + "完成" : state === "failure" ? noun + "失败" : state === "queued" ? noun + "排队中" : noun + "运行中";
   res.appendChild(renderDeliveryChain(d));
   if (d.task_id) { const task = document.createElement("div"); task.className = "wb-task-id"; task.textContent = "任务 ID · " + d.task_id; task.style.cssText = "font-size:11px;color:#718096;margin:4px 0 8px;word-break:break-all"; res.appendChild(task); }
+  renderTaskRecordDetails(d, res);
   renderChain(d);
   const h = document.createElement("h4"); h.textContent = title; h.style.color = state === "success" ? "#247a43" : state === "failure" ? "#b33b32" : "#8b6b16"; res.appendChild(h);
   if (state === "failure") { const locations = renderVerifyErrorLocations(d.error_lines, d.head_sha); if (locations) res.appendChild(locations); }

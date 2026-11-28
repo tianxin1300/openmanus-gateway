@@ -1801,3 +1801,39 @@ test('ACCEPTANCE TASK-ID-05: preview requests with a different task id are rejec
   assert.equal(result.conflict, true);
   assert.equal(dispatches, 0);
 });
+
+
+test('ACCEPTANCE TASK-ID-06: the workbench exposes persisted task events and Actions links', () => {
+  assert.match(frontend, /function renderTaskRecordDetails\(d, parent\)/);
+  assert.match(frontend, /authFetch\(GATEWAY \+ "\/api\/code\/tasks" \+ query/);
+  assert.match(frontend, /查看任务全链路记录/);
+  assert.match(frontend, /打开此 Actions 运行/);
+  assert.match(frontend, /renderTaskRecordDetails\(d, res\)/);
+});
+
+test('ACCEPTANCE TASK-ID-07: code generation returns its durable task id and all post-create failures are recorded', () => {
+  const codeProjectSource = sourceOf('async function codeProject(env,', 'async function codeConfirm(');
+  assert.match(codeProjectSource, /const failTask = async \(stage, message/);
+  for (const stage of [
+    'repository_tree_read_failed', 'ambiguous_file_path', 'no_editable_target',
+    'protected_file_rejected', 'target_file_read_failed', 'target_files_missing',
+    'branch_staging_read_failed', 'branch_staging_write_failed'
+  ]) assert.ok(codeProjectSource.includes(stage), 'missing task failure stage ' + stage);
+  assert.match(codeProjectSource, /任务 ID：" \+ taskId/);
+});
+
+test('ACCEPTANCE TASK-ID-08: task mismatch conflicts use HTTP 409 on review, preview and discard endpoints', () => {
+  assert.match(worker, /codeWorkbenchBranchRejectFile\(env, user, b\);\s*return json\(r, r\.ok \? 200 : \(r\.conflict \? 409 : 400\)\)/);
+  assert.match(worker, /codeWorkbenchBranchPreview\(env, user, String\(b\.repo \|\| ""\), String\(b\.task_id \|\| ""\)\);\s*return json\(r, r\.ok \? 200 : \(r\.conflict \? 409 : 400\)\)/);
+  assert.match(worker, /codeWorkbenchBranchDiscard\(env, user, b\);\s*return json\(r, r\.ok \? 200 : \(r\.conflict \? 409 : 400\)\)/);
+});
+
+
+test('ACCEPTANCE TASK-ID-09: task detail reads refresh pending Pages preview and link its Actions run', () => {
+  assert.match(worker, /if \(task\.preview_mode === "pages" && task\.preview_status === "pending" && task\.preview_request_id && task\.branch\)/);
+  assert.match(worker, /codeWorkbenchPagesPreviewRefresh\(env, task\)/);
+  assert.match(worker, /kind: "preview", workflow: "deploy-branch-preview\.yml"/);
+  assert.match(worker, /preview_run_id: task\.preview_run_id/);
+  assert.match(frontend, /刷新任务记录/);
+  assert.match(frontend, /task\.runs/);
+});
