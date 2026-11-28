@@ -7,6 +7,8 @@
 - Agent 模式接口：`POST /api/agent/tool/search`（Dify OpenAPI 的 `operationId: web_search`）。
 - 三个入口都调用 Worker 内部同一个 `webSearchEvidence()`，没有第二搜索池或供应商回退。
 - 旧的 `/api/connectors/search/execute` 明确返回 HTTP 403，不再调用 DuckDuckGo / Wikipedia 搜索。
+- `/api/connectors/run` 对所有 `web: true` 的非白名单搜索连接器返回 HTTP 403，避免通过连接器面板绕过 SearXNG。非搜索类连接器不在本次范围内。
+- MCP 调用必须提供聚合体登录令牌；不使用匿名/默认 Agent 用户放行。
 - MCP 不公开文件读取、写入、删除、更新等工具。证据文件由服务端固定逻辑自动写入，不接受模型提供的仓库、分支或文件路径。
 
 ## 白名单
