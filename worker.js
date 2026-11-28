@@ -950,7 +950,7 @@ async function webSearchEvidence(env, user, args, mode) {
   try {
     // Reuse the existing read-only connector registry. Search Pool already handles
     // Tavily -> Exa -> Serper -> Brave; no caller-supplied connector or URL is accepted.
-    const connectorResult = await runConnectors(["searchpool"], query, env);
+    const connectorResult = await runConnectors(["searchpool"], query, env, 45000);
     const pool = (connectorResult.results || []).find((item) => item.id === "searchpool");
     const rawItems = pool && Array.isArray(pool.items) ? pool.items.slice(0, 30) : [];
     record.raw_results = rawItems.map((item) => ({
@@ -3711,13 +3711,13 @@ function routeConnectors(t, env) {
   return ids.slice(0, 8);
 }
 const cGroupName = (g) => (CONN_GROUPS.find((x) => x.id === g) || {}).title || g;
-async function runConnectors(ids, text, env) {
+async function runConnectors(ids, text, env, timeoutMs = 12000) {
   const x = { qEn: text };
   if (cIsCJK(text) && ids.some((i) => CONNECTORS[i] && CONNECTORS[i].academic) && !cDoi(text)) { try { const en = await mtText(env, cKeywords(text), "en"); if (en && en.trim()) x.qEn = cCl(en, 160); } catch {} }
   const out = await Promise.all(ids.filter((i) => CONNECTORS[i]).map(async (id) => {
     const c = CONNECTORS[id], base = { id, name: c.name, group: c.group, web: !!c.web, label: c.label || "", items: [], note: "", error: "" };
     try {
-      const r = await Promise.race([c.run(text, env, x), new Promise((_, no) => setTimeout(() => no(new ConnErr("超时（12 秒没返回）", 504)), 12000))]);
+      const r = await Promise.race([c.run(text, env, x), new Promise((_, no) => setTimeout(() => no(new ConnErr("超时（" + Math.round(Math.max(1000, Math.min(60000, Number(timeoutMs) || 12000)) / 1000) + " 秒没返回）", 504)), Math.max(1000, Math.min(60000, Number(timeoutMs) || 12000))))]);
       base.items = (r.items || []).filter((i) => i && i.title && /^https?:\/\//i.test(String(i.url || ""))).map((i) => ({ ...i, title: cCl(i.title, 200) }));   // 没有链接 = 没查到
       base.note = r.note || "";
     } catch (e) { base.error = String(e && e.message || e).slice(0, 200); }
