@@ -264,7 +264,7 @@ async function main() {
       { role: "assistant", content: "【GitHub API 只读仓库快照】仓库：" + repository + "；分支：" + snapshot.ref + "；Tree SHA：" + snapshot.treeSha + "。以下文件内容来自 GitHub Contents API，未做模型推测。" }
     ];
     for (const file of files) {
-      for (const [index, chunk] of (file.chunks || []).slice(0, 3).entries()) {
+      for (const [index, chunk] of (file.chunks || []).slice(0, 5).entries()) {
         if (contextMessages.length >= 10) break;
         contextMessages.push({
           role: "assistant",
