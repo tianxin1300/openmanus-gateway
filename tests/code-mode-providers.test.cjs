@@ -1661,7 +1661,7 @@ function loadWebSearch(stubs = {}) {
     })
   };
   vm.runInNewContext(source + String.fromCharCode(10) +
-    'globalThis.subject = { WEB_SEARCH_TOOL_ALLOWLIST, WEB_SEARCH_API_ALLOWLIST, webSearchEndpoint, webSearchReadSource, webSearchEvidence, webSearchRecordUsage };',
+    'globalThis.subject = { WEB_SEARCH_TOOL_ALLOWLIST, WEB_SEARCH_API_ALLOWLIST, webSearchEndpoint, webSearchReadSource, webSearchEvidence, webSearchRecordUsage, webSearchRecordPendingUsage };',
     sandbox, { filename: "worker-web-search.vm.js", timeout: 1000 });
   return { subject: sandbox.subject, writes };
 }
@@ -1678,6 +1678,8 @@ test('SearXNG web_search is the sole tool and only chat, Agent and MCP adapters 
   assert.match(workerSource, /if \(path === "\/api\/agent\/tool\/search" && request\.method === "POST"\)/);
   assert.match(frontendSource, /webCall\("\/api\/chat\/tool\/search", \{query:q, max:5\}/);
   assert.match(frontendSource, /action: "record_usage"/);
+  assert.match(frontendSource, /searchFailed = false/);
+  assert.match(frontendSource, /if \(searchFailed\) \{ save\(\); render\(\); return false; \}/);
 });
 
 test('SearXNG evidence is committed to the fixed non-main evidence branch before results are returned', async () => {
@@ -1801,4 +1803,62 @@ test('worker module syntax is valid before HTTP integration', () => {
   const { spawnSync } = require('node:child_process');
   const result = spawnSync(process.execPath, ['--check', path.join(root, 'worker.js')], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr || result.stdout || 'node --check failed');
+});
+
+
+test('evidence persistence failure blocks the SearXNG result from reaching the caller', async () => {
+  const loaded = loadWebSearch({
+    codeUpdateFile: async () => ({ ok: false, msg: "GitHub contents write denied" })
+  });
+  await assert.rejects(() => loaded.subject.webSearchEvidence({
+    GH_PAT: "test-write-token",
+    CODE_REPOS: "tianxin1300/openmanus-gateway",
+    SEARXNG_URL: "https://search.example.test/search",
+    WEB_SEARCH_ALLOWED_ORIGINS: "https://search.example.test"
+  }, "user-1", { query: "must persist first" }, "chat"), /证据文件写入失败/);
+});
+
+test('Agent pending search evidence is finalized against answer citations before the pending record is consumed', async () => {
+  const loaded = loadWebSearch();
+  let stored = JSON.stringify([{
+    evidence_id: "ws-agent",
+    evidence_path: "evidence/web-search/2026/11/29/ws-agent.json",
+    evidence_url: "https://github.com/tianxin1300/openmanus-gateway/blob/code/web-search-evidence/evidence.json",
+    at: 2000,
+    results: [{ id: "r01", title: "Agent source", url: "https://source.example.test/agent", time: "2026-11-29T04:00:00.000Z", original_text: "Agent original source text. ".repeat(10) }]
+  }]);
+  const writes = [];
+  const env = {
+    GH_PAT: "test-write-token",
+    CODE_REPOS: "tianxin1300/openmanus-gateway",
+    KV: {
+      async get() { return JSON.parse(stored); },
+      async put(key, value) { stored = value; }
+    }
+  };
+  const result = await loaded.subject.webSearchRecordPendingUsage(env, "agent-user", "Agent answer cites https://source.example.test/agent", 1000);
+  assert.equal(result.ok, true);
+  assert.equal(result.hadSearch, true);
+  assert.match(result.reply, /Agent original source text/);
+  assert.deepEqual(JSON.parse(stored), []);
+  assert.equal(loaded.writes.length, 1);
+});
+
+test('Agent answer without a cited result is rejected and pending evidence is retained for diagnosis', async () => {
+  const loaded = loadWebSearch();
+  const pending = [{
+    evidence_id: "ws-agent",
+    at: 2000,
+    results: [{ id: "r01", title: "Agent source", url: "https://source.example.test/agent", time: "2026-11-29T04:00:00.000Z", original_text: "Agent original source text. ".repeat(10) }]
+  }];
+  let stored = JSON.stringify(pending);
+  const env = {
+    GH_PAT: "test-write-token",
+    CODE_REPOS: "tianxin1300/openmanus-gateway",
+    KV: { async get() { return JSON.parse(stored); }, async put(key, value) { stored = value; } }
+  };
+  const result = await loaded.subject.webSearchRecordPendingUsage(env, "agent-user", "This answer has no citations.", 1000);
+  assert.equal(result.ok, false);
+  assert.equal(result.hadSearch, true);
+  assert.equal(JSON.parse(stored).length, 1);
 });
