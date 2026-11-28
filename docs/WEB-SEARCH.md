@@ -36,6 +36,8 @@ SearXNG 服务端点还需通过 Worker 的精确 Origin 白名单。传入任�
 
 ## 证据写入
 
+> **公开可见性提醒：** 当前证据分支位于公开仓库 `tianxin1300/openmanus-gateway`。搜索查询词、原始结果元数据和抓取的原文都会对公众可见。不要用它搜索或记录个人隐私、凭据、内部资料或其他敏感内容；若需要处理敏感查询，必须先将证据存储迁移到私有仓库并完成权限验证。
+
 证据固定写入 `tianxin1300/openmanus-gateway` 的独立分支 `code/web-search-evidence`，不会写入 `main`，也不接受调用方指定其他仓库、分支或路径。
 
 - 搜索记录：`evidence/web-search/YYYY/MM/DD/ws-*.json`
