@@ -1656,7 +1656,7 @@ function loadWebSearch(stubs = {}) {
     }))
   };
   vm.runInNewContext(source + String.fromCharCode(10) +
-    'globalThis.subject = { WEB_SEARCH_TOOL_ALLOWLIST, WEB_SEARCH_API_ALLOWLIST, webSearchEndpoint, webSearchEvidence, webSearchRecordUsage, webSearchMcpRoute };',
+    'globalThis.subject = { WEB_SEARCH_TOOL_ALLOWLIST, WEB_SEARCH_API_ALLOWLIST, webSearchEndpoint, webSearchEvidence, webSearchRecordUsage };',
     sandbox, { filename: "worker-web-search.vm.js", timeout: 1000 });
   return { subject: sandbox.subject, writes };
 }
