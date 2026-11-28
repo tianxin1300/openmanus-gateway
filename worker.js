@@ -885,6 +885,48 @@ async function webSearchWriteRecord(env, path, record, message) {
     commit_url: saved.url || ""
   };
 }
+async function webSearchReadSource(target) {
+  let current = String(target || "");
+  for (let hop = 0; hop < 4; hop++) {
+    let url;
+    try { url = new URL(current); } catch { return null; }
+    if (url.protocol !== "https:" || url.username || url.password || rpPrivate(url.hostname)) return null;
+    let response;
+    try {
+      response = await fetch(url.toString(), {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (compatible; OpenManusEvidence/1.0)",
+          Accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",
+          "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.5"
+        },
+        signal: T(8000),
+        redirect: "manual"
+      });
+    } catch { return null; }
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers && response.headers.get("location");
+      if (!location) return null;
+      try { current = new URL(location, url).toString(); } catch { return null; }
+      continue;
+    }
+    if (!response.ok) return null;
+    const contentType = String(response.headers && response.headers.get("content-type") || "");
+    const raw = String(await response.text().catch(() => "")).slice(0, 1500000);
+    const parsed = /text\/plain|json|markdown/i.test(contentType) && !/<html/i.test(raw.slice(0, 500))
+      ? { title: "", desc: "", body: raw.replace(/\s+\n/g, "\n").trim() }
+      : rpHtml(raw);
+    const body = String(parsed && parsed.body || "").trim();
+    if (body.length < 80 || RP_LOGIN.test(body)) return null;
+    return {
+      ok: true,
+      read_ok: true,
+      url: url.toString(),
+      title: String(parsed.title || "").slice(0, 120),
+      content: (parsed.desc && !body.includes(String(parsed.desc).slice(0, 30)) ? "摘要：" + parsed.desc + "\n" : "") + body.slice(0, 12000)
+    };
+  }
+  return null;
+}
 async function webSearchEvidence(env, user, args, mode) {
   const query = String(args && (args.query || args.q) || "").trim().slice(0, 300);
   if (!query) throw webSearchError("缺少 query", 400);
@@ -936,7 +978,7 @@ async function webSearchEvidence(env, user, args, mode) {
           if (parsedUrl.protocol !== "https:" || parsedUrl.username || parsedUrl.password || rpPrivate(parsedUrl.hostname)) return null;
           const title = String(item && item.title || "").trim().slice(0, 300);
           if (!title) return null;
-          const page = await readPage(sourceUrl);
+          const page = await webSearchReadSource(sourceUrl);
           const originalText = String(page && page.content || "").trim().slice(0, 12000);
           if (!page || page.ok === false || page.read_ok === false || originalText.length < 80) return null;
           const rawDate = String(item.publishedDate || item.date || item.published_at || "").trim();
