@@ -961,8 +961,8 @@ async function webSearchEvidence(env, user, args, mode) {
     if (!response.ok) throw webSearchError("SearXNG HTTP " + response.status, 502);
     const payload = await response.json().catch(() => null);
     if (!payload || !Array.isArray(payload.results)) throw webSearchError("SearXNG 返回格式无效", 502);
-    const candidates = payload.results.slice(0, Math.min(8, max + 3));
-    record.raw_results = candidates.map((item) => ({
+    const rawItems = payload.results.slice(0, 30);
+    record.raw_results = rawItems.map((item) => ({
       title: String(item && item.title || "").slice(0, 500),
       url: String(item && item.url || "").slice(0, 2000),
       content: String(item && item.content || "").slice(0, 4000),
@@ -970,6 +970,7 @@ async function webSearchEvidence(env, user, args, mode) {
       engine: String(item && item.engine || "").slice(0, 100),
       score: Number.isFinite(Number(item && item.score)) ? Number(item.score) : null
     }));
+    const candidates = payload.results.slice(0, Math.min(8, max + 3));
     for (let batchStart = 0; batchStart < candidates.length && record.results.length < max; batchStart += 4) {
       const batch = await Promise.all(candidates.slice(batchStart, batchStart + 4).map(async (item) => {
         try {
