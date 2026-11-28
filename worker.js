@@ -7984,8 +7984,68 @@ async function agMap(env, action, b) {
   }
   throw Object.assign(new Error("action 只能是 nearby / route"), { status: 400 });
 }
+
+async function webSearchMcpRoute(request, env, url, path) {
+  if (path !== "/mcp") return null;
+  if (!WEB_SEARCH_API_ALLOWLIST.has(path)) return json({ ok: false, msg: "MCP 接口不在搜索白名单中" }, 403);
+  if (request.method !== "POST") return json({ ok: false, msg: "MCP 仅支持 POST" }, 405);
+  const body = await request.json().catch(() => ({}));
+  const user = await userFromReq(request, env, url, String(body.token || "")).catch(() => null);
+  const effectiveUser = user || (String(env.AGENT_OPEN || "") !== "0" && env.AGENT_USER ? String(env.AGENT_USER) : "");
+  if (!effectiveUser) return json({ ok: false, msg: "MCP 未授权" }, 401);
+  const id = body.id === undefined ? null : body.id;
+  const method = String(body.method || "");
+  if (method === "initialize") {
+    return json({ jsonrpc: "2.0", id, result: {
+      protocolVersion: String(body.params && body.params.protocolVersion || "2025-03-26"),
+      capabilities: { tools: {} },
+      serverInfo: { name: "openmanus-web-search", version: "1.0.0" }
+    } });
+  }
+  if (method === "notifications/initialized") return new Response(null, { status: 202, headers: CORS });
+  if (method === "ping") return json({ jsonrpc: "2.0", id, result: {} });
+  if (method === "tools/list") {
+    const tools = WEB_SEARCH_TOOL_ALLOWLIST.has("web_search") ? [{
+      name: "web_search",
+      description: "只读联网搜索。仅调用 SearXNG 白名单接口；结果必须包含来源链接、时间和原文。搜索证据会由服务端写入固定仓库目录；此 MCP Server 不暴露文件写入或删除工具。",
+      inputSchema: { type: "object", properties: { query: { type: "string", minLength: 1 }, max: { type: "integer", minimum: 1, maximum: 5 } }, required: ["query"], additionalProperties: false }
+    }] : [];
+    return json({ jsonrpc: "2.0", id, result: { tools } });
+  }
+  if (method === "tools/call") {
+    const params = body.params && typeof body.params === "object" ? body.params : {};
+    const name = String(params.name || "");
+    if (!WEB_SEARCH_TOOL_ALLOWLIST.has(name)) return json({ jsonrpc: "2.0", id, error: { code: -32601, message: "工具不在 MCP 白名单中" } }, 404);
+    const result = await webSearchEvidence(env, effectiveUser, params.arguments || {}, "mcp");
+    if (result.ok) {
+      const usage = await webSearchRecordUsage(env, [{ evidence_id: result.evidence_id, results: result.items }], result.items.map((item) => item.url).join("\n"), "mcp-delivery");
+      if (!usage.ok) return json({ jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text: usage.msg }] } }, 503);
+    }
+    return json({ jsonrpc: "2.0", id, result: {
+      isError: !result.ok,
+      structuredContent: result,
+      content: [{ type: "text", text: JSON.stringify(result) }]
+    } });
+  }
+  return json({ jsonrpc: "2.0", id, error: { code: -32601, message: "MCP method not allowed" } }, 404);
+}
+async function webSearchChatRoute(request, env, url, path) {
+  if (path !== "/api/chat/tool/search") return null;
+  if (!WEB_SEARCH_API_ALLOWLIST.has(path) || !WEB_SEARCH_TOOL_ALLOWLIST.has("web_search")) return json({ ok: false, msg: "聊天搜索接口不在白名单中" }, 403);
+  if (request.method !== "POST") return json({ ok: false, msg: "请用 POST" }, 405);
+  const body = await request.json().catch(() => ({}));
+  const user = await userFromReq(request, env, url, String(body.token || "")).catch(() => null);
+  if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+  const result = await webSearchEvidence(env, user, body, "chat-api");
+  if (!result.ok) return json(result, 502);
+  const usage = await webSearchRecordUsage(env, [{ evidence_id: result.evidence_id, results: result.items }], result.items.map((item) => item.url).join("\n"), "chat-context");
+  if (!usage.ok) return json({ ok: false, msg: usage.msg, evidence_url: result.evidence_url }, 503);
+  return json(result);
+}
+
 async function agentRoutes(request, env, url, path) {
   if (!path.startsWith("/api/agent/")) return null;
+  if (/(?:search|web-search)/i.test(path) && !WEB_SEARCH_API_ALLOWLIST.has(path)) return json({ ok: false, msg: "搜索接口不在白名单中" }, 403);
   let user = await userFromReq(request, env, url, "");
   // 按你的要求：/api/agent/tool/* 不再要密钥，直接放行（读写的是 AGENT_USER 的数据）。想重新收紧：Worker 加变量 AGENT_OPEN=0，就恢复成必须带密钥
   if (!user && path.startsWith("/api/agent/tool/") && String(env.AGENT_OPEN || "") !== "0" && env.AGENT_USER) user = String(env.AGENT_USER);
@@ -8001,7 +8061,12 @@ async function agentRoutes(request, env, url, path) {
     if (path === "/api/agent/cron/run" && (request.method === "POST" || request.method === "GET")) return json(await agCronReminders(env, { test: b.test === true || url.searchParams.get("test") === "1" }));   // 手动触发一次（要 AGENT_TOOL_KEY）；test=1 只发一条测试消息
     if (path === "/api/agent/chat" && request.method === "POST") {
       const q = String(b.query || "").trim(); if (!q) return json({ ok: false, msg: "缺少 query" }, 400);
-      return json({ ok: true, ...(await difyChat(env, user, q, b.project_id)) });
+      const startedAt = Date.now();
+      const result = await difyChat(env, user, q, b.project_id);
+      const usage = await webSearchRecordPendingUsage(env, user, result.answer || "", startedAt);
+      if (!usage.ok && usage.hadSearch) return json({ ok: false, msg: usage.msg }, 502);
+      if (usage.hadSearch) result.answer = usage.reply;
+      return json({ ok: true, ...result });
     }
   } catch (e) { return json({ ok: false, msg: String(e && e.message || e).slice(0, 300) }, e && e.status || 502); }
   return json({ ok: false, msg: "没有这个接口" }, 404);
@@ -8344,27 +8409,13 @@ async function handle(request, env, ctx) {
       const res = await runConnectors(ids, q, env);
       return json({ ok: true, ids, results: res.results, translated: res.translated, footer: connFooter(res, q) });
     }
-    // ---- 搜索：DuckDuckGo + Wikipedia，免费不用 Key ----
-    if (path === "/api/connectors/search/execute" && request.method === "POST") {
-      const b = await request.json().catch(()=>({}));
-      const user = await userFromReq(request, env, url, String(b.token||""));
-      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      const q = String(b.q||b.query||"");
-      if (!q) return json({ ok: false, msg: "缺少搜索词" }, 400);
-      try {
-        const r = await fetch(`https://api.duckduckgo.com/?q=${encodeURIComponent(q)}&format=json&no_html=1&skip_disambig=1`, { signal: T(8000) });
-        const j = await r.json().catch(()=>({}));
-        const results = [...(j.RelatedTopics||[]).slice(0,5).map(x=>({title: x.Text||"", url: x.FirstURL||""})), ...(j.Results||[]).slice(0,5).map(x=>({title: x.Text||"", url: x.FirstURL||""}))];
-        let wiki = null;
-        try { const w = await fetch(`https://zh.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(q)}`, { signal: T(8000) }); if (w.ok) { const wj = await w.json(); wiki = { title: wj.title, extract: wj.extract }; } } catch {}
-        return json({ ok: true, query: q, results, wiki });
-      } catch(e) { return json({ ok: false, msg: "搜索失败："+e.message }, 502); }
-    }
+    // Legacy generic search endpoint is intentionally denied; all web searches use the allowlisted SearXNG adapters.
+    if (path === "/api/connectors/search/execute") return json({ ok: false, msg: "此搜索接口已停用；请使用白名单 web_search 接口" }, 403);
     // ---- 连接器列表 ----
     if (path === "/api/connectors" && request.method === "GET") {
       const user = await userFromReq(request, env, url);
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      return json({ ok: true, connectors: [{id:"search", name:"搜索 DuckDuckGo", status:"connected"}, {id:"wiki", name:"百科 Wikipedia", status:"connected"}, {id:"fetch", name:"抓链接", status:"connected"}, {id:"github", name:"GitHub 仓库搜索", status: String(env.GH_PAT||"").trim() ? "connected" : "not_configured"}, {id:"figma", name:"Figma 设计稿", status: String(env.FIGMA_TOKEN||"").trim() ? "connected" : "not_configured"}, {id:"screenshot", name:"网页截图", status:"connected"}, {id:"feishu", name:"飞书文档", status: feishuHasEnv(env) ? "connected" : "not_configured", note: "仅检查变量是否配置，不代表 token 能拿到、文档能读；真实状态看 /debug 里的 feishu"}, ...Object.entries(CONNECTORS).map(([id, c]) => ({ id, name: c.name, group: c.group, status: id === "tencentmap" ? (String(env.TENCENT_MAP_KEY || "").trim() && String(env.TENCENT_MAP_SK || "").trim() ? "connected" : "not_configured") : c.env ? (String(env[c.env] || "").trim() ? "connected" : "not_configured") : "connected", ...(c.remind ? { remind: c.remind } : {}), ...(c.label ? { label: c.label } : c.group === "reference" ? { label: "网页搜索，非官方数据" } : c.web ? { label: "网页搜索，仅限官方域名" } : {}) }))], groups: CONN_GROUPS });
+      return json({ ok: true, connectors: [{id:"search", name:"SearXNG web_search", status:(() => { try { webSearchEndpoint(env); return "connected"; } catch { return "not_configured"; } })()}, {id:"wiki", name:"百科 Wikipedia", status:"connected"}, {id:"fetch", name:"抓链接", status:"connected"}, {id:"github", name:"GitHub 仓库搜索", status: String(env.GH_PAT||"").trim() ? "connected" : "not_configured"}, {id:"figma", name:"Figma 设计稿", status: String(env.FIGMA_TOKEN||"").trim() ? "connected" : "not_configured"}, {id:"screenshot", name:"网页截图", status:"connected"}, {id:"feishu", name:"飞书文档", status: feishuHasEnv(env) ? "connected" : "not_configured", note: "仅检查变量是否配置，不代表 token 能拿到、文档能读；真实状态看 /debug 里的 feishu"}, ...Object.entries(CONNECTORS).map(([id, c]) => ({ id, name: c.name, group: c.group, status: id === "tencentmap" ? (String(env.TENCENT_MAP_KEY || "").trim() && String(env.TENCENT_MAP_SK || "").trim() ? "connected" : "not_configured") : c.env ? (String(env[c.env] || "").trim() ? "connected" : "not_configured") : "connected", ...(c.remind ? { remind: c.remind } : {}), ...(c.label ? { label: c.label } : c.group === "reference" ? { label: "网页搜索，非官方数据" } : c.web ? { label: "网页搜索，仅限官方域名" } : {}) }))], groups: CONN_GROUPS });
     }
 
 
@@ -9015,6 +9066,9 @@ async function handle(request, env, ctx) {
       } catch (e) { return json({ ok: false, msg: String(e.message || e).split(String(env.BAIDU_MAP_AK || "~~")).join("***") }, e.status || 502); }
     }
 
+    // ---- allowlisted SearXNG search adapters: MCP + chat mode ----
+    { const mcp = await webSearchMcpRoute(request, env, url, path); if (mcp) return mcp; }
+    { const chatSearch = await webSearchChatRoute(request, env, url, path); if (chatSearch) return chatSearch; }
     // ---- v90：Dify 主 Agent 工具层 + 到点提醒手动触发 + Dify 对话转发 ----
     { const agr = await agentRoutes(request, env, url, path); if (agr) return agr; }
     // ---- v37 个人知识库：kb:{用户}，论文 / 链接 / 草稿 / 笔记，存在 KV，换手机也在 ----
