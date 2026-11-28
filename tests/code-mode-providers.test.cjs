@@ -1661,7 +1661,7 @@ function loadWebSearch(stubs = {}) {
     })
   };
   vm.runInNewContext(source + String.fromCharCode(10) +
-    'globalThis.subject = { WEB_SEARCH_TOOL_ALLOWLIST, WEB_SEARCH_API_ALLOWLIST, webSearchEndpoint, webSearchEvidence, webSearchRecordUsage };',
+    'globalThis.subject = { WEB_SEARCH_TOOL_ALLOWLIST, WEB_SEARCH_API_ALLOWLIST, webSearchEndpoint, webSearchReadSource, webSearchEvidence, webSearchRecordUsage };',
     sandbox, { filename: "worker-web-search.vm.js", timeout: 1000 });
   return { subject: sandbox.subject, writes };
 }
@@ -1672,6 +1672,8 @@ test('SearXNG web_search is the sole tool and only chat, Agent and MCP adapters 
   assert.deepEqual(Array.from(loaded.subject.WEB_SEARCH_API_ALLOWLIST).sort(),
     ["/api/agent/tool/search", "/api/chat/tool/search", "/mcp"].sort());
   assert.match(workerSource, /if \(path === "\/api\/connectors\/search\/execute"\) return json\(\{ ok: false,[\s\S]*?\}, 403\)/);
+  assert.match(workerSource, /blockedSearchIds = ids\.filter\(\(id\) => CONNECTORS\[id\] && CONNECTORS\[id\]\.web/);
+  assert.match(workerSource, /blockedSearchIds\.length\) return json\(\{ ok: false,[\s\S]*?\}, 403\)/);
   assert.match(workerSource, /async function webSearchChatRoute[\s\S]*?if \(path !== "\/api\/chat\/tool\/search"\)/);
   assert.match(workerSource, /if \(path === "\/api\/agent\/tool\/search" && request\.method === "POST"\)/);
   assert.match(frontendSource, /webCall\("\/api\/chat\/tool\/search", \{query:q, max:5\}/);
@@ -1774,4 +1776,23 @@ test('MCP tools/list exposes only web_search and tools/call rejects every non-al
   assert.equal(toolsResponse.body.result.tools[0].name, "web_search");
   const denied = await sandbox.route({ method: "POST", json: async () => ({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "delete_file", arguments: {} } }) }, { AGENT_USER: "user-1" }, new URL("https://gateway.test/mcp"), "/mcp");
   assert.equal(denied.body.error.code, -32601);
+  sandbox.userFromReq = async () => null;
+  const unauthorized = await sandbox.route({ method: "POST", json: async () => ({ jsonrpc: "2.0", id: 3, method: "tools/list" }) }, { AGENT_USER: "must-not-bypass-auth" }, new URL("https://gateway.test/mcp"), "/mcp");
+  assert.equal(unauthorized.status, 401);
+});
+
+
+test('source reader stops at a redirect into a private address', async () => {
+  const calls = [];
+  const loaded = loadWebSearch({
+    rpPrivate: host => /127\.0\.0\.1/.test(String(host)),
+    fetch: async (url, options) => {
+      calls.push({ url: String(url), redirect: options.redirect });
+      return { ok: false, status: 302, headers: { get: () => "http://127.0.0.1/admin" }, async text() { return ""; } };
+    }
+  });
+  const result = await loaded.subject.webSearchReadSource("https://source.example.test/redirect");
+  assert.equal(result, null);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].redirect, "manual");
 });
