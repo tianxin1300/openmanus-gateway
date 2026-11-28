@@ -132,13 +132,13 @@
 2. ACCEPTANCE.md 的 WORKBENCH-01～17 与 P2-PROJECT/READ/PEND/HISTORY/MEM、PR #102 RUN-ISOLATION 是不同维度；不得把全部编号当作同一测试总数重复相加。
 3. #69/#102 的 test-project 成功包含 Pages Preview 和 GitHub API E2E，但不包含 Worker Preview/生产 DO E2E。另：Cloudflare Workers Builds 外部检查在 #69、#102 和本矩阵 head 上均显示 failure；仓库内 `npm run build` 成功并不能覆盖或解释该外部失败。#69 PR 描述记录该外部失败在其 base commit 上也存在。
 4. #102 修改 `worker.js` 的范围仅限运行记录索引、日志键和查询隔离；后续发现其他 Worker 缺口，必须另行确认授权，不能借此扩大修改范围。
-5. 真实模型调用/自动修复已有 PR #60 隔离 smoke 成功证据（run #46071525169，SHA `00a290b...`），但当前 PR #60 head 的 smoke 被跳过；该结果尚未证明 PR #111 当前 head 的真实模型调用。PR #111 已解决此前统一 task_id 缺口并通过 TASK-ID-01～13；仍需区分“任务 ID 全链路关联”与“真实模型调用/Worker Preview/完整十二状态生产闭环”的验收边界：
+5. 真实模型调用/自动修复已有 PR #60 隔离 smoke 成功证据（run #46071525169，SHA `00a290b...`），但当前 PR #60 head 的 smoke 被跳过；该结果尚未证明 PR #111 当前 head 的真实模型调用。PR #111 已解决此前统一 task_id 缺口并通过 TASK-ID-01～14；仍需区分“任务 ID 全链路关联”与“真实模型调用/Worker Preview/完整十二状态生产闭环”的验收边界：
    - PR #111 的聊天代码入口在任务开始时创建 task_id，follow-up 轮次沿用原 task_id；新的代码请求创建新 task_id，普通闲聊不复用旧任务 ID（TASK-ID-11）。
    - AI `codeProject()` 在调用模型前持久化任务记录；模型完成、失败或进入审核时更新事件与阶段。`pending_id` 仍独立存在，并通过 task_id 关联，不被 task_id 替代（TASK-ID-07/10）。
    - 接受/拒绝、工作台分支创建/保存/文件拒绝/预览/合并/丢弃强制校验 task_id 与当前任务记录一致；缺失、错误或损坏 ID 均拒绝，旧记录保留兼容（TASK-ID-04/05/08/13）。
    - 提交历史、Pages Preview request、verify/deploy/both 请求和 Actions 父子运行记录均保留 task_id；`request_id`、`pending_id`、`operation_id`、Actions run ID 仍是不同语义的标识（TASK-ID-02/06/09/10/12）。
    - `/api/code/tasks` 提供用户/仓库授权范围内的任务详情和事件时间线；查询会刷新待完成的 Pages Preview 状态并关联 Actions 链接。任务 key 按 user + repo + task_id 隔离（TASK-ID-01/06/09）。
-   - PR #111 的专项测试 TASK-ID-01～13 全部通过；最新 PR 工作流 run #46188423208 对 SHA `c681642...` 完成 283/283 Node 测试、Build、Pages Preview HTTP 200、四组 Playwright、GitHub PR 生命周期 E2E 和 Merge/CAS GitHub API E2E。
+   - PR #111 的专项测试 TASK-ID-01～14 全部通过；最新 PR 工作流 run #46189161576 对 SHA `5214313...` 完成 284/284 Node 测试、Build、Pages Preview HTTP 200、四组 Playwright、GitHub PR 生命周期 E2E 和 Merge/CAS GitHub API E2E。TASK-ID-14 目前验证了真实 Cloudflare Worker E2E 脚本的 task_id 传递契约；Cloudflare 临时 Worker/真实 DO 工作流尚未实际派发。
    结论：统一 task_id 的代码关联和任务事件记录已在 PR #111 实现并通过当前隔离 CI 验收；但真实模型调用的当前 head smoke、Worker Preview/真实 Durable Object、生产部署与完整十二状态业务验收仍未完成。
 
 ## 7. 下一步按单缺口闭环
@@ -166,5 +166,6 @@
 | TASK-ID-10/11 | follow-up 确认沿用原 task_id；新任务创建新 ID，普通闲聊不复用旧 ID | 通过 |
 | TASK-ID-12 | 并行 Actions 子运行保留父任务关联 | 通过 |
 | TASK-ID-13 | 新任务记录缺失/错误/损坏 task_id 时拒绝保存、审核、预览、合并、丢弃；无 task_id 的历史记录仍可兼容 | 通过 |
+| TASK-ID-14 | Cloudflare Worker runtime E2E 脚本对真实分支创建/重复创建/任务查询/合并/清理使用同一 task_id，并验证合并后事件 | 脚本契约测试通过；真实 Cloudflare Worker/DO 执行待派发 |
 
-**最新证据：** PR #111 head `c681642927fc6219d46baaec060aa8ed3a19640d`；PR test-project run [#46188423208](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46188423208)，手动隔离 Pages Preview run [#46188434467](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46188434467)。Node 283 passed / 0 failed / 0 skipped；四组 Playwright 各 10 passed；Build、独立 Pages Preview HTTP 200、GitHub PR lifecycle E2E、Merge/CAS GitHub API E2E 全通过。Push run #46188418926 的 Pages 部署步骤仍在执行。PR #111 仍 Draft，base 为 PR #102 隔离分支；未合并 main、未部署生产。
+**最新证据：** PR #111 head `521431334e57b03f2958de85441f1daebad4e8be`；PR test-project run [#46189161576](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46189161576)，Push test-project run [#46189157661](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46189157661)，手动隔离 Pages Preview run [#46188434467](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46188434467)。Node 284 passed / 0 failed / 0 skipped；四组 Playwright 各 10 passed；Build、独立 Pages Preview HTTP 200、GitHub PR lifecycle E2E、Merge/CAS GitHub API E2E 全通过。PR #111 仍 Draft，base 为 PR #102 隔离分支；未合并 main、未部署生产。
