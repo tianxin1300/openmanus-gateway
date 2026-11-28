@@ -74,6 +74,71 @@ function selectQueueIssue(found) {
   const candidate = Array.isArray(found) ? found.find(item => item && !item.pull_request) : found;
   return candidate && !candidate.pull_request && candidate.state === "open" ? candidate : null;
 }
+
+function isAgentTextPath(path) {
+  const value = String(path || "");
+  if (!value || value.length > 200 || /(^|\/)\.git(?:\/|$)|(^|\/)node_modules(?:\/|$)|(^|\/)(?:dist|build|coverage|vendor)(?:\/|$)|(^|\/)\.env(?:$|[.\/])|_token_|_secret/i.test(value)) return false;
+  return /\.(?:js|mjs|cjs|ts|tsx|jsx|html|css|json|md|yml|yaml|toml|sql|py|sh)$/i.test(value);
+}
+async function readRepositorySnapshot() {
+  const repoInfo = await gh("/repos/" + repository);
+  const ref = String(repoInfo.default_branch || "main");
+  const tree = await gh("/repos/" + repository + "/git/trees/" + encodeURIComponent(ref) + "?recursive=1");
+  const paths = (tree.tree || [])
+    .filter(item => item && item.type === "blob" && isAgentTextPath(item.path))
+    .map(item => item.path)
+    .slice(0, 600);
+  if (!paths.length) throw new Error("GitHub repository tree returned no readable source files");
+  return { ref, treeSha: String(tree.sha || ""), paths };
+}
+function parseSelectedPaths(answer, allowedPaths) {
+  const value = String(answer || "");
+  const candidate = value.match(/\{[\s\S]*\}/)?.[0] || value.match(/\[[\s\S]*\]/)?.[0];
+  if (!candidate) return [];
+  let parsed;
+  try { parsed = JSON.parse(candidate); } catch { return []; }
+  const paths = Array.isArray(parsed) ? parsed : parsed && Array.isArray(parsed.paths) ? parsed.paths : [];
+  return [...new Set(paths.filter(path => typeof path === "string" && allowedPaths.has(path)))].slice(0, 5);
+}
+async function readRepositoryFile(path, ref) {
+  const encoded = path.split("/").map(encodeURIComponent).join("/");
+  const file = await gh("/repos/" + repository + "/contents/" + encoded + "?ref=" + encodeURIComponent(ref));
+  if (!file || file.type !== "file" || typeof file.content !== "string" || !file.content) {
+    throw new Error("GitHub did not return readable file content for " + path);
+  }
+  const decoded = Buffer.from(file.content.replace(/\n/g, ""), "base64").toString("utf8");
+  const limit = 10000;
+  return { path, content: decoded.slice(0, limit), truncated: decoded.length > limit };
+}
+async function requestCodeAssist(prompt, history = [], budgetMs = 300000) {
+  const response = await fetch(backend + "/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer " + userToken
+    },
+    body: JSON.stringify({
+      model: "claude-sonnet-4-5",
+      provider: "OpenRouter",
+      stream: false,
+      code_budget_ms: budgetMs,
+      message: prompt,
+      messages: [...history, { role: "user", content: prompt }]
+    }),
+    signal: AbortSignal.timeout(8 * 60 * 1000)
+  });
+  const raw = await response.text();
+  if (!response.ok) {
+    const error = new Error("OpenManus backend " + response.status + ": " + raw.slice(0, 1200));
+    error.status = response.status;
+    throw error;
+  }
+  let payload;
+  try { payload = JSON.parse(raw); } catch { throw new Error("OpenManus backend returned non-JSON response"); }
+  const answer = String(payload?.choices?.[0]?.message?.content || payload?.reply || "").trim();
+  if (!answer) throw new Error("OpenManus code mode returned an empty response");
+  return answer;
+}
 async function main() {
   if (!repository || !token || !backend || !userToken) throw new Error("Missing required environment configuration");
   await fs.mkdir(logDir, { recursive: true });
@@ -108,47 +173,59 @@ async function main() {
   log("issue_claimed", { issue: issue.number, title: issue.title });
 
   try {
+    const snapshot = await readRepositorySnapshot();
+    log("repo_tree_loaded", { issue: issue.number, ref: snapshot.ref, tree_sha: snapshot.treeSha, file_count: snapshot.paths.length });
+    const selectionPrompt = [
+      "你正在为一个 GitHub Issue 选择只读分析所需的仓库文件。",
+      "根据 Issue 标题和正文，从下面真实的 GitHub 文件路径清单中选择最相关的 1 到 5 个文件。",
+      "只输出 JSON：{\"paths\":[\"path/to/file\"],\"reason\":\"简短理由\"}。不要输出代码，不要猜测不存在的路径。",
+      "如果清单里没有相关文件，输出 {\"paths\":[],\"reason\":\"原因\"}。",
+      "仓库：" + repository,
+      "默认分支：" + snapshot.ref,
+      "Issue：#" + issue.number + " " + issue.title,
+      issue.body || "（Issue 没有正文）",
+      "",
+      "真实文件路径清单：",
+      snapshot.paths.join("\n")
+    ].join("\n");
+    const selectionAnswer = await requestCodeAssist(selectionPrompt, [], 90000);
+    if (/代码模型都没接上|没有可用的 OPENROUTER_KEYS|全部限流超时/.test(selectionAnswer)) {
+      await requeueForModelPool(issue.number, "model_pool_exhausted", { detail: selectionAnswer.slice(0, 1400), phase: "file_selection" });
+      return;
+    }
+    const selectedPaths = parseSelectedPaths(selectionAnswer, new Set(snapshot.paths));
+    if (!selectedPaths.length) throw new Error("模型未能从真实仓库文件树中选出相关文件；不把无上下文回复标记为完成");
+    const files = [];
+    for (const path of selectedPaths) {
+      try { files.push(await readRepositoryFile(path, snapshot.ref)); }
+      catch (error) { log("repo_context_file_skipped", { issue: issue.number, path, error: String(error?.message || error).slice(0, 300) }); }
+    }
+    if (!files.length) throw new Error("模型选择的仓库文件均无法读取；不把无上下文回复标记为完成");
+    log("repo_context_loaded", { issue: issue.number, ref: snapshot.ref, paths: files.map(file => file.path), truncated: files.filter(file => file.truncated).map(file => file.path) });
+    const contextMessages = [
+      { role: "assistant", content: "【GitHub API 只读仓库快照】仓库：" + repository + "；分支：" + snapshot.ref + "；Tree SHA：" + snapshot.treeSha + "。以下文件内容来自 GitHub Contents API，未做模型推测。" },
+      ...files.map(file => ({
+        role: "assistant",
+        content: "【真实仓库文件：" + file.path + "@" + snapshot.ref + (file.truncated ? "（内容截断）" : "") + "】\n" + file.content
+      }))
+    ];
     const prompt = [
       "这是由 GitHub Issues 队列提交给聚合体代码模式的自动化任务。",
-      "请先阅读并理解任务要求，给出基于仓库事实的处理结果。",
+      "你已收到通过 GitHub API 实际读取的仓库文件内容；请基于这些文件和 Issue 正文分析，不要声称没有仓库上下文。",
       "本轮自动化只允许分析、定位、给出具体修复方案和验证步骤；不得推送文件、不得创建或合并 PR、不得部署、不得更改 main。",
+      "如果现有文件不足以确认根因，明确列出还缺少哪些文件或证据，不要编造已验证的结论。",
       "如果任务要求直接改代码，请说明需要修改的文件、原因、预期行为和应补的测试，不要声称已经修改。",
-      "只根据你实际能读取到的仓库上下文回答；无法读取的内容明确标注。",
       "",
-      `仓库：${repository}`,
-      `Issue：#${issue.number} ${issue.title}`,
-      `Issue URL：${issue.html_url}`,
+      "仓库：" + repository,
+      "Issue：#" + issue.number + " " + issue.title,
+      "Issue URL：" + issue.html_url,
+      "本轮读取文件：" + files.map(file => file.path).join(", "),
       "",
       issue.body || "（Issue 没有正文，请根据标题说明需要补充的信息。）"
     ].join("\n");
-    const response = await fetch(`${backend}/v1/chat/completions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${userToken}`
-      },
-      body: JSON.stringify({
-        model: "claude-sonnet-4-5",
-        provider: "OpenRouter",
-        stream: false,
-        code_budget_ms: 420000,
-        message: prompt,
-        messages: [{ role: "user", content: prompt }]
-      }),
-      signal: AbortSignal.timeout(8 * 60 * 1000)
-    });
-    const raw = await response.text();
-    if (!response.ok) {
-      const error = new Error(`OpenManus backend ${response.status}: ${raw.slice(0, 1200)}`);
-      error.status = response.status;
-      throw error;
-    }
-    let payload;
-    try { payload = JSON.parse(raw); } catch { throw new Error("OpenManus backend returned non-JSON response"); }
-    const answer = String(payload?.choices?.[0]?.message?.content || payload?.reply || "").trim();
-    if (!answer) throw new Error("OpenManus code mode returned an empty response");
+    const answer = await requestCodeAssist(prompt, contextMessages, 300000);
     if (/代码模型都没接上|没有可用的 OPENROUTER_KEYS|全部限流超时/.test(answer)) {
-      await requeueForModelPool(issue.number, "model_pool_exhausted", { detail: answer.slice(0, 1400) });
+      await requeueForModelPool(issue.number, "model_pool_exhausted", { detail: answer.slice(0, 1400), phase: "analysis" });
       return;
     }
     if (hasUnverifiableRepoContext(answer)) {
