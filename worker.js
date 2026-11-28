@@ -639,6 +639,32 @@ async function codeMergeTempBranch(env, repo, branch, base, message, expectedBas
   if (!moved.ok) return { ok: false, status: moved.status, conflict: true, cas_rejected: true, msg: "目标分支在合并计算期间发生变化；GitHub 拒绝非 fast-forward 更新，未覆盖新提交：" + moved.msg };
   return { ok: true, status: 200, data: { sha: commitSha, commit: { tree: { sha: mergeTreeSha }, parents: [{ sha: expectedBaseSha }, { sha: expectedHeadSha }] } }, cas: true };
 }
+function codeTaskId(value) {
+  const id = String(value || "").trim();
+  return /^[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$/.test(id) ? id : "";
+}
+const codeTaskKey = (user, repo, taskId) => "code:task:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160) + ":" + String(taskId || "").slice(0, 120);
+async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
+  const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
+  if (!env.KV || !taskId || !scope || !codeRepoOk(env, scope)) return null;
+  const key = codeTaskKey(user, scope, taskId), old = await env.KV.get(key, "json").catch(() => null) || {};
+  const { event, run_record, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
+  if (run_record && run_record.request_id) {
+    const item = { request_id: String(run_record.request_id), kind: run_record.kind || "", workflow: run_record.workflow || "", run_id: String(run_record.run_id || ""), status: run_record.status || "", conclusion: run_record.conclusion || null, run_url: run_record.run_url || "", head_sha: run_record.head_sha || "", ref: run_record.ref || run_record.branch || "" };
+    const at = runs.findIndex((x) => x.request_id === item.request_id);
+    if (at >= 0) runs[at] = { ...runs[at], ...item }; else runs.unshift(item);
+  }
+  if (event && typeof event === "object") events.push({ type: String(event.type || fields.stage || fields.status || "updated"), at: new Date().toISOString(), ...event });
+  const record = { ...old, ...fields, task_id: taskId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
+  await env.KV.put(key, JSON.stringify(record), { expirationTtl: 31536000 });
+  return record;
+}
+async function codeTaskLoad(env, user, repo, taskIdValue) {
+  const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
+  if (!taskId || !scope || !codeRepoOk(env, scope)) return null;
+  const item = env.KV ? await env.KV.get(codeTaskKey(user, scope, taskId), "json").catch(() => null) : null;
+  return item && String(item.owner_user || "") === String(user || "") && String(item.repo || "").toLowerCase() === scope.toLowerCase() && String(item.task_id || "") === taskId ? item : null;
+}
 const codeHistoryKey = (user, repo) => "code:history:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160);
 async function codeHistoryLoad(env, user, repo) {
   if (!env.KV || !codeRepoOk(env, repo)) return [];
@@ -1163,32 +1189,6 @@ async function codeRunIndexLoad(env, user, repo) {
   const scope = String(repo || "").trim();
   if (!scope || !codeRepoOk(env, scope) || !env.KV) return [];
   return await env.KV.get(codeRunIndexKey(user, scope), "json").catch(() => []) || [];
-}
-function codeTaskId(value) {
-  const id = String(value || "").trim();
-  return /^[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$/.test(id) ? id : "";
-}
-const codeTaskKey = (user, repo, taskId) => "code:task:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160) + ":" + String(taskId || "").slice(0, 120);
-async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
-  const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
-  if (!env.KV || !taskId || !scope || !codeRepoOk(env, scope)) return null;
-  const key = codeTaskKey(user, scope, taskId), old = await env.KV.get(key, "json").catch(() => null) || {};
-  const { event, run_record, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
-  if (run_record && run_record.request_id) {
-    const item = { request_id: String(run_record.request_id), kind: run_record.kind || "", workflow: run_record.workflow || "", run_id: String(run_record.run_id || ""), status: run_record.status || "", conclusion: run_record.conclusion || null, run_url: run_record.run_url || "", head_sha: run_record.head_sha || "", ref: run_record.ref || run_record.branch || "" };
-    const at = runs.findIndex((x) => x.request_id === item.request_id);
-    if (at >= 0) runs[at] = { ...runs[at], ...item }; else runs.unshift(item);
-  }
-  if (event && typeof event === "object") events.push({ type: String(event.type || fields.stage || fields.status || "updated"), at: new Date().toISOString(), ...event });
-  const record = { ...old, ...fields, task_id: taskId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
-  await env.KV.put(key, JSON.stringify(record), { expirationTtl: 31536000 });
-  return record;
-}
-async function codeTaskLoad(env, user, repo, taskIdValue) {
-  const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
-  if (!taskId || !scope || !codeRepoOk(env, scope)) return null;
-  const item = env.KV ? await env.KV.get(codeTaskKey(user, scope, taskId), "json").catch(() => null) : null;
-  return item && String(item.owner_user || "") === String(user || "") && String(item.repo || "").toLowerCase() === scope.toLowerCase() && String(item.task_id || "") === taskId ? item : null;
 }
 function codeRunIndexSummary(record) {
   const repo = String(record.repo || "").trim();
