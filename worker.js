@@ -6532,10 +6532,17 @@ async function fsTCalDelete(cx, a) {      // 按 event_id 删（一个或多个�
 }
 async function fsTSearch(cx, a) {
   const q = String(a.query || a.q || "").trim(); if (!q) return { ok: false, text: "缺少 query" };
-  const s = await fsSearch(cx.env, q);
-  if (!s.items.length) return { ok: false, text: "没搜到「" + q + "」" + (s.note ? "（" + s.note + "）" : "") + "。不要编链接。" };
-  const text = "搜索「" + q + "」（" + s.src + "）：\n" + s.items.map((x, i) => (i + 1) + ". [" + String(x.title).replace(/[\[\]]/g, " ") + "](" + x.url + ")" + (x.extra ? " " + String(x.extra).slice(0, 120) : "")).join("\n");
-  cx.materials.push(text); return { ok: true, text };
+  const user = String(cx.userId || cx.openId || cx.env.AGENT_USER || "web");
+  const result = await webSearchEvidence(cx.env, user, { query: q, max: a.max }, "chat");
+  if (!result.ok) return { ok: false, text: "联网搜索失败：" + result.error + (result.evidence_url ? "\n失败证据：" + result.evidence_url : ""), evidence_id: result.evidence_id || "" };
+  const text = "【SearXNG 搜索证据】查询：" + q + "\n证据文件：" + result.evidence_url + "\n证据编号：" + result.evidence_id + "\n" +
+    result.items.map((x, i) => (i + 1) + ". [" + x.title + "](" + x.url + ")\n时间：" + x.time + "\n原文：\n" + x.original_text.slice(0, 1600)).join("\n\n");
+  cx.materials.push(text);
+  return {
+    ok: true, text, keep: 16000, links: result.items.map((x) => ({ title: x.title, url: x.url })),
+    evidence_id: result.evidence_id, evidence_path: result.evidence_path, evidence_url: result.evidence_url,
+    search_results: result.items
+  };
 }
 async function fsTTranslate(cx, a) {
   const body = String(a.text || "").trim(); if (!body) return { ok: false, text: "缺少 text" };
@@ -7279,7 +7286,7 @@ const FS_TOOLS = [
   { name: "create_calendar_event", write: true, desc: "在飞书 primary 日历建日程；发消息的人由系统强制加为参与人（他点开能看到、会收到提醒），建完系统会自动查回确认。用户说“约个会 / 开会 / 提醒我…”这类带时间的事都用它。", params: "title: 日程标题（从话里提取，如“开会”；没说清就写“会议”）; time: 开始时间 \"YYYY-MM-DD HH:mm\"（北京时间，你按当前时间换算成绝对时间）; duration_min: 时长分钟，默认 30; attendee: 固定写 \"sender\"（发消息的人，系统会强制加）", run: fsTCalCreate },
   { name: "list_calendar", desc: "查日历里某段时间的日程（应用 primary 日历，即由我建的）。没有默认时间：from / to 都要你填；用户没说哪天，先问，或先查更宽的范围列出来让他确认。", params: "from: \"YYYY-MM-DD HH:mm\" 或 \"YYYY-MM-DD\"（必填）; to: 同上（必填；只给日期则含当天）", run: fsTCalList },
   { name: "delete_calendar_event", write: true, danger: (a) => [...(a && a.event_id ? [a.event_id] : []), ...(a && Array.isArray(a.event_ids) ? a.event_ids : [])].filter(Boolean).length > 0, desc: "删除应用 primary 日历上的日程（参与人会收到取消通知）。先用 list_calendar 查出日程拿到 event_id，再删；删哪几个你按用户的意思从列表里挑。危险操作。", params: "event_id: 单个日程 id; event_ids: 多个日程 id 的数组（一次最多 50）", confirmText: (a, cx) => { const ids = [...(a.event_id ? [a.event_id] : []), ...(Array.isArray(a.event_ids) ? a.event_ids : [])].map(String); const nm = (id) => (cx.evCache && cx.evCache[id]) || id; return "删除 " + new Set(ids).size + " 个日程（" + [...new Set(ids)].slice(0, 12).map(nm).join("；") + (new Set(ids).size > 12 ? "…" : "") + "），删除后不能恢复"; }, run: fsTCalDelete },
-  { name: "search", desc: "联网搜索（新闻 / 资料），返回带链接的结果。", params: "query: 搜索词", run: fsTSearch },
+  { name: "web_search", desc: "唯一联网搜索工具。只能通过白名单 SearXNG 搜索；成功前会把查询、原始返回和完整来源原文写入仓库证据文件。每条结果都必须有来源链接、时间和原文；缺失或证据写入失败即返回失败，禁止凭记忆补答。", params: "query: 搜索词; max: 最多结果数（1–5，默认 5）", run: fsTSearch },
   { name: "translate", desc: "翻译一段话。", params: "text: 要翻译的原文; to: \"en\" | \"zh\" | \"auto\"（auto = 中文翻英文、其他翻中文）", run: fsTTranslate },
   { name: "hotlist", desc: "读今日热榜（微博 / 百度 / 知乎 / 抖音等，来自缓存）。要总结热榜 / 把热榜写进文档，先调它再继续。", params: "limit: 条数，默认 20", run: fsTHot },
   { name: "todo", write: (a) => String(a && a.action || "list").toLowerCase() !== "list", danger: (a) => ["clear", "delete"].includes(String(a && a.action || "").toLowerCase()), desc: "待办清单（KV，用户说“提醒我 / 记个待办 / 我有什么待办”用它；和多维表格无关，写表是 write_tables）：记 / 查 / 完成 / 删除 / 清空；带 when 会到点在群里提醒。清空、删除是危险操作。", params: "action: add | list | done | delete | clear; text: 待办内容（done / delete 时是关键词）; when: 提醒时间 \"YYYY-MM-DD HH:mm\"（可选）; id: 待办 id（可选）", confirmText: (a) => String(a.action).toLowerCase() === "clear" ? "清空全部待办" : "删除待办「" + (a.text || a.id || "") + "」", run: fsTTodo },
@@ -7369,7 +7376,7 @@ async function runWorkChat(o) {
     const tool = FS_TOOLS.find((x) => x.name === d.tool);      // 完整工具表，不筛、不白名单；名字不对才退回
     if (!tool) { msgs.push({ role: "user", content: "[系统] 没有叫「" + d.tool + "」的工具。可用工具见【工具】列表，请重新输出 JSON。" }); continue; }
     const res = await fsAgentExec(cx, tool, d.args, d.confirmed);
-    cx.steps.push({ tool: tool.name, ok: !!res.ok, text: res.text, wikiSpaces: res.wikiSpaces, held: !!res.held, args: d.args || {}, w: fsIsWrite(tool, d.args || {}) });
+    cx.steps.push({ tool: tool.name, ok: !!res.ok, text: res.text, wikiSpaces: res.wikiSpaces, held: !!res.held, args: d.args || {}, w: fsIsWrite(tool, d.args || {}), evidence_id: res.evidence_id || "", evidence_path: res.evidence_path || "", evidence_url: res.evidence_url || "", search_results: Array.isArray(res.search_results) ? res.search_results : [] });
     if (res.held) { reply = cx.confirmQ; awaiting = false; break; }
     if (res.aborted) return { reply: "", direct: false, aborted: true, steps: cx.steps, decided: true };
     if (res.links) for (const l of res.links) if (l && l.url) cx.links.push(l);
@@ -7382,13 +7389,25 @@ async function runWorkChat(o) {
     else if (cx.steps.length) reply = cx.steps.slice(-3).map((s) => (s.ok ? "✅ " : "❌ ") + s.text).join("\n") + (modelFail ? "\n（没来得及总结。回复「继续」我再接着办。）" : "");
     else reply = "❌ 这次没处理成：模型这轮没接上，任务已记下。回复「继续」我再试一次。";
   }
+  const searchSteps = cx.steps.filter((step) => step.tool === "web_search");
+  if (searchSteps.some((step) => !step.ok)) {
+    const failed = searchSteps.filter((step) => !step.ok).slice(-1)[0];
+    reply = "❌ 搜索或证据写入失败，本轮不依据模型记忆回答。" + (failed && failed.evidence_url ? "\n失败证据：" + failed.evidence_url : "");
+    direct = true;
+  } else if (searchSteps.some((step) => step.ok)) {
+    const usage = await webSearchRecordUsage(env, searchSteps.filter((step) => step.ok).map((step) => ({ evidence_id: step.evidence_id, results: step.search_results })), reply, "chat");
+    if (!usage.ok) { reply = "❌ " + usage.msg; direct = true; }
+    else reply = usage.reply;
+  }
   return { reply, direct, awaiting, taskDone, taskNote, taskIntent, modelFail, decided, steps: cx.steps, confirmQ: cx.confirmQ };
 }
 function fsAgentSystem(cx) {
   const now = Date.now(), tom = fsFullStamp(now + 86400e3).slice(0, 10), T = cx.T, N = T.list.length;
   const tn = T.err ? "（配置有误：" + T.err + "）" : T.list.map((x, i) => (i + 1) + "." + x.name + (x.group ? "（组：" + x.group + "）" : "")).join("、");
   const spec = workToolSpec(FS_TOOLS);      // v99y：完整工具表原样给模型，不筛不白名单
+  const searchRules = "【web_search 强制规则】涉及最新信息、外部事实或需要来源核验时，必须调用 web_search。工具返回失败时不得凭记忆补答。工具只在 SearXNG 白名单接口搜索；搜索查询、原始返回、来源原文先写入仓库证据文件，写入失败不向模型提供搜索结果。最终答复必须引用实际使用的来源链接，并展示时间与原文摘录；不得编造、补全或改写来源事实。";
   let s = "你是 OpenManus，前端聊天和飞书群共用这一个脑子：同一份提示词、同一张工具表。用下面的工具替用户办事，选哪个工具由你按用户的意思自己定。系统提示里的规则全部适用（若本轮系统提示只有本段，就按本段执行）；下面【工具】列表就是本轮实际可用的工具契约（<tools> 里列的网关工具以这张表为准，表里没有的就不存在）。\n"
+    + searchRules + "\n" +
     + "【通用规则·最先适用，所有工具一样】用户没给时间、没给表名、没给范围时，不要默认今天 / 默认第一张表 / 默认某一个。二选一：先调只读工具查一个更宽的范围，把查到的列出来问用户确认；或直接问用户是哪个范围。不要自己默认一个小范围就去执行；查到 0 条只说明你猜的范围里没有，不是“没有”。也不要反过来一直向用户要 ID / 编号（ID 由你自己先查出来）。\n"
     + "现在（北京时间）：" + fsFullStamp(now) + " 星期" + fsWd(now) + "；明天=" + tom + "。发消息的人由系统自动识别（建日程时强制加为参与人）。\n"
     + "多维表格共 " + N + " 张（来自 FEISHU_BITABLE_TABLES）：" + tn + "。不要向用户要表 ID；没指定哪张 = 全部（tables:\"all\"，是最宽的范围，不是第一张；清表时系统会把表名列出来让用户确认）。\n\n"
