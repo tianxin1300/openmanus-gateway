@@ -652,9 +652,25 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   const key = codeTaskKey(user, scope, taskId), old = await env.KV.get(key, "json").catch(() => null) || {};
   const { event, run_record, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
   if (run_record && run_record.request_id) {
-    const item = { request_id: String(run_record.request_id), kind: run_record.kind || "", workflow: run_record.workflow || "", run_id: String(run_record.run_id || ""), status: run_record.status || "", conclusion: run_record.conclusion || null, run_url: run_record.run_url || "", log_key: run_record.log_key || "", head_sha: run_record.head_sha || "", ref: run_record.ref || run_record.branch || "" };
-    const at = runs.findIndex((x) => x.request_id === item.request_id);
-    if (at >= 0) runs[at] = { ...runs[at], ...item }; else runs.unshift(item);
+    const linkedRuns = [{
+      request_id: String(run_record.request_id), kind: run_record.kind || "", workflow: run_record.workflow || "",
+      run_id: String(run_record.run_id || ""), status: run_record.status || "", conclusion: run_record.conclusion || null,
+      run_url: run_record.run_url || "", log_key: run_record.log_key || "", head_sha: run_record.head_sha || "",
+      ref: run_record.ref || run_record.branch || ""
+    }];
+    if (Array.isArray(run_record.runs)) run_record.runs.forEach((child) => {
+      const kind = String(child && child.kind || "child");
+      linkedRuns.push({
+        request_id: String(run_record.request_id) + ":child:" + kind, parent_request_id: String(run_record.request_id),
+        kind, workflow: child.workflow || "", run_id: String(child.run_id || ""), status: child.status || "",
+        conclusion: child.conclusion || null, run_url: child.run_url || "", log_key: child.log_key || "",
+        head_sha: child.head_sha || "", ref: child.ref || child.branch || run_record.ref || ""
+      });
+    });
+    linkedRuns.forEach((item) => {
+      const at = runs.findIndex((x) => x.request_id === item.request_id);
+      if (at >= 0) runs[at] = { ...runs[at], ...item }; else runs.unshift(item);
+    });
   }
   if (event && typeof event === "object") events.push({ type: String(event.type || fields.stage || fields.status || "updated"), at: new Date().toISOString(), ...event });
   const record = { ...old, ...fields, task_id: taskId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };

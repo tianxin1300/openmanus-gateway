@@ -1866,3 +1866,34 @@ test('ACCEPTANCE TASK-ID-11: follow-up turns retain the parent task, new code re
   assert.ok(frontend.includes("if (priorTaskId && !/(?:修改|改一下|改)\\s*聚合体/.test(um.text))"));
   assert.match(frontend, /parent_task_id \|\| \(c\.msgs\[c\.msgs\.indexOf\(am\) - 1\] \|\| \{\}\)\.task_id/);
 });
+
+
+test('ACCEPTANCE TASK-ID-12: parallel Actions child runs remain linked to the parent task', async () => {
+  const source = sourceOf('function codeTaskId(', 'function codeRunIndexSummary(');
+  const api = runFunction(source, '({ codeTaskKey, codeTaskRecord, codeTaskLoad })', {
+    codeRepoOk: (_env, repo) => repo === 'owner/repo'
+  });
+  const rows = new Map(), env = { KV: {
+    async get(key) { return rows.get(key) || null; },
+    async put(key, value) { rows.set(key, JSON.parse(value)); }
+  } };
+  const taskId = '8d51c3f4-4e19-4a27-8e12-3f4f9c9c2210';
+  await api.codeTaskRecord(env, 'user-a', 'owner/repo', taskId, {
+    run_record: { request_id: 'both-request-001', kind: 'both', status: 'completed', runs: [
+      { kind: 'deploy', workflow: 'deploy-project.yml', run_id: '9001', status: 'completed', conclusion: 'success', run_url: 'https://github.com/owner/repo/actions/runs/9001' },
+      { kind: 'worker', workflow: 'deploy-worker.yml', run_id: '9002', status: 'completed', conclusion: 'failure', run_url: 'https://github.com/owner/repo/actions/runs/9002' }
+    ] }
+  });
+  const task = await api.codeTaskLoad(env, 'user-a', 'owner/repo', taskId);
+  assert.equal(task.task_id, taskId);
+  const deploy = task.runs.find(run => run.kind === 'deploy');
+  const workerRun = task.runs.find(run => run.kind === 'worker');
+  assert.equal(deploy.parent_request_id, 'both-request-001');
+  assert.equal(deploy.run_id, '9001');
+  assert.equal(deploy.conclusion, 'success');
+  assert.equal(deploy.run_url, 'https://github.com/owner/repo/actions/runs/9001');
+  assert.equal(workerRun.parent_request_id, 'both-request-001');
+  assert.equal(workerRun.run_id, '9002');
+  assert.equal(workerRun.conclusion, 'failure');
+  assert.equal(workerRun.run_url, 'https://github.com/owner/repo/actions/runs/9002');
+});
