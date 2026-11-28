@@ -1765,6 +1765,7 @@ async function runCronIssueAgentMock(mode = 'success', issueNumber = '') {
     if (url.startsWith('https://worker.example/')) {
       assert.equal(options.headers.Authorization, 'Bearer user-secret');
       if (mode === 'timeout') throw Object.assign(new Error('model request timed out'), { name: 'TimeoutError' });
+      if (mode === 'http504') return jsonResponse({ error: 'Gateway error' }, 504);
       const content = mode === 'pool' ? '❌ 代码模型都没接上：全部限流超时' : '基于实际仓库上下文的分析结果。';
       return jsonResponse({ choices: [{ message: { role: 'assistant', content } }] });
     }
@@ -1834,6 +1835,14 @@ test('Cron Issue Agent mock E2E: model timeout restores bot:ready without proces
   assert.ok(result.calls.some(c => c.url.endsWith('/issues/42/labels') && c.method === 'POST' && c.body.labels.includes('bot:ready')));
   assert.ok(result.stdout.includes('"model_pool_exhausted"'));
   assert.ok(!result.stdout.includes('"issue_failed"'));
+});
+
+test('Cron Issue Agent mock E2E: backend HTTP 504 is treated as a timeout and requeues the same Issue', async () => {
+  const result = await runCronIssueAgentMock('http504');
+  assert.equal(result.calls.filter(c => c.url.includes('/issues/42/comments') && c.method === 'POST').length, 0);
+  assert.ok(result.calls.some(c => c.url.endsWith('/issues/42/labels') && c.method === 'POST' && c.body.labels.includes('bot:ready')));
+  assert.ok(!result.stdout.includes('"issue_failed"'));
+  assert.ok(result.stdout.includes('"issue_requeued"'));
 });
 
 test('Cron Issue Agent mock E2E: manually selected closed Issue is rejected before claim or backend call', async () => {
