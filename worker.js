@@ -8037,8 +8037,7 @@ async function webSearchMcpRoute(request, env, url, path) {
   if (!WEB_SEARCH_API_ALLOWLIST.has(path)) return json({ ok: false, msg: "MCP 接口不在搜索白名单中" }, 403);
   if (request.method !== "POST") return json({ ok: false, msg: "MCP 仅支持 POST" }, 405);
   const body = await request.json().catch(() => ({}));
-  const user = await userFromReq(request, env, url, String(body.token || "")).catch(() => null);
-  const effectiveUser = user || (String(env.AGENT_OPEN || "") !== "0" && env.AGENT_USER ? String(env.AGENT_USER) : "");
+  const effectiveUser = await userFromReq(request, env, url, String(body.token || "")).catch(() => null);
   if (!effectiveUser) return json({ ok: false, msg: "MCP 未授权" }, 401);
   const id = body.id === undefined ? null : body.id;
   const method = String(body.method || "");
