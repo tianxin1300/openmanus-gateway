@@ -788,6 +788,10 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
 <script>
 const GATEWAY = (() => {
   const production = "https://openmanus-gateway.tianxinyuan881.workers.dev";
+  const previewHost = "feat-searxng-web-search-evid.zhineng-et5.pages.dev";
+  const previewGateway = "https://feat-searxng-web-search-evidence-20261129-openmanus-gateway.tianxinyuan881.workers.dev";
+  // This branch's Pages Preview must call this branch's Worker Preview, never production.
+  if (location.hostname === previewHost) return previewGateway;
   try {
     const candidate = new URL(new URLSearchParams(location.search).get("gateway") || "");
     const expectedHost = location.hostname.replace(/^3000(?=--|-)/, "8787");
