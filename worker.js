@@ -729,13 +729,6 @@ async function codeWorkbenchBranchCurrent(env, user, repo) {
   const key = codeWorkbenchBranchKey(user, repo);
   const record = await env.KV.get(key, "json").catch(() => null);
   if (!record || !record.branch) return { ok: true, active: false, repo };
-  if (!codeTaskId(record.task_id)) {
-    record.task_id = crypto.randomUUID ? crypto.randomUUID() : "task-" + Date.now().toString(36) + "-" + rand(12);
-    try {
-      await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 });
-      await codeTaskRecord(env, user, repo, record.task_id, { project: record.project || repo, status: "running", stage: "branch_linked", branch: record.branch, base_branch: record.baseBranch || "main", base_sha: record.baseCommit || "", event: { type: "legacy_branch_linked", branch: record.branch } });
-    } catch (error) { return { ok: false, active: false, repo, msg: "为现有临时分支补建 task_id 失败，分支记录已保留：" + (error && error.message || "KV 写入失败") }; }
-  }
   const previewConfig = typeof codePreviewConfig === "function" ? codePreviewConfig(repo) : null;
   if (!record.preview_mode && previewConfig) {
     record.preview_mode = previewConfig.mode;
@@ -749,6 +742,13 @@ async function codeWorkbenchBranchCurrent(env, user, repo) {
       return { ok: true, active: false, repo, stale_branch_record: true };
     }
     return { ok: false, active: false, repo, msg: "GitHub 临时分支状态检查失败，已保留本地分支记录：" + (ref.msg || ("HTTP " + ref.status)) };
+  }
+  if (!codeTaskId(record.task_id)) {
+    record.task_id = crypto.randomUUID ? crypto.randomUUID() : "task-" + Date.now().toString(36) + "-" + rand(12);
+    try {
+      await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 });
+      await codeTaskRecord(env, user, repo, record.task_id, { project: record.project || repo, status: "running", stage: "branch_linked", branch: record.branch, base_branch: record.baseBranch || "main", base_sha: record.baseCommit || "", event: { type: "legacy_branch_linked", branch: record.branch } });
+    } catch (error) { return { ok: false, active: false, repo, msg: "为现有临时分支补建 task_id 失败，分支记录已保留：" + (error && error.message || "KV 写入失败") }; }
   }
   if (record.preview_request_id && record.preview_status === "pending" && record.preview_mode === "pages") {
     const refreshed = await codeWorkbenchPagesPreviewRefresh(env, record);
