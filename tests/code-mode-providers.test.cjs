@@ -1905,3 +1905,15 @@ test('chat search API and Agent search adapter use the shared evidence executor'
   assert.equal(usageResult.body.ok, true);
   assert.equal(usageResult.body.reply, undefined);
 });
+
+
+test('edited chat prompts discard stale search evidence and rerun web enrichment', () => {
+  const start = frontendSource.indexOf('async function resendEdited(');
+  const end = frontendSource.indexOf('/* ---------- 联网：搜索 + 抓链接', start);
+  assert.ok(start >= 0 && end > start, 'resendEdited source must exist');
+  const source = frontendSource.slice(start, end);
+  assert.match(source, /const oldSearchAt = rest\.indexOf\("\\n\\n【联网搜索:"\)/);
+  assert.match(source, /um\.searchEvidence = null/);
+  assert.match(source, /await enrichWithWeb\(um, t, live\)/);
+  assert.match(source, /await recordWebSearchUsage\(um, am\)/);
+});
