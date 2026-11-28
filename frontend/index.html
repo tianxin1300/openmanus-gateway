@@ -2074,7 +2074,11 @@ async function resendEdited(um, t) {
   const idx = c.msgs.indexOf(um); if (idx < 0) return;
   const oldText = um.text === "(仅上传文件)" ? "" : um.text;
   const base = um.ctx || um.text;
-  const rest = oldText && base.startsWith(oldText) ? base.slice(oldText.length) : (oldText ? "" : base.replace(/^请分析我上传的内容。/, ""));
+  let rest = oldText && base.startsWith(oldText) ? base.slice(oldText.length) : (oldText ? "" : base.replace(/^请分析我上传的内容。/, ""));
+  // Edited prompts must not reuse the previous search result or its evidence context.
+  const oldSearchAt = rest.indexOf("\n\n【联网搜索:");
+  if (oldSearchAt >= 0) rest = rest.slice(0, oldSearchAt);
+  um.searchEvidence = null;
   um.text = t || "(仅上传文件)";
   um.ctx = (t || "请分析我上传的内容。") + rest;
   um.edited = true;
@@ -2084,6 +2088,9 @@ async function resendEdited(um, t) {
   save(); render();
   const live = bubble(am), box = $("msgs");
   box.removeChild(box.lastChild); box.appendChild(live.row); box.scrollTop = box.scrollHeight;
+  if (!(await enrichWithWeb(um, t, live))) {
+    am.failed = true; am.text = "⏹ 已在联网阶段停止或搜索证据失败，本轮未调用模型。"; save(); render(); return;
+  }
   await requestReply(c, am);
   await recordWebSearchUsage(um, am);
 }
