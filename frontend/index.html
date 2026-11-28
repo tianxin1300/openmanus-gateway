@@ -2183,7 +2183,7 @@ async function enrichWithWeb(um, text, live) {
               "\n来源：" + x.url + "\n时间：" + x.time +
               "\n原文：\n" + String(x.original_text).slice(0, 5000);
           });
-          add.push(t); notes.push("🔎 已附上 SearXNG 搜索证据（" + items.length + " 条）");
+          add.push(t); notes.push("🔎 已附上统一搜索证据（" + items.length + " 条）");
         }
       } catch (e) { if (sig.aborted) throw e; searchFailed = true; notes.push("🔎 联网搜索失败，本轮已阻止模型凭记忆补答：" + e.message); }
     }
@@ -2263,7 +2263,7 @@ function connTap(c) {
   if (c.id === "search" && c.status === "connected") { PREFS.webSearch = !PREFS.webSearch; savePrefs(); syncWebUI(); return toast("联网搜索已" + (PREFS.webSearch ? "开启" : "关闭")); }
   if (c.id === "fetch" && c.status === "connected") return toast("消息里的链接会自动读取" + (PREFS.autoFetch === false ? "（目前在功能设置里关着）" : ""));
   if (c.id === "screenshot" && c.status === "connected") return toast("发普通网页链接时，会同时读取文字并附上截图");
-  if (c.id === "wiki" && c.status === "connected") return toast("百科类网页也通过统一的 SearXNG web_search 检索");
+  if (c.id === "wiki" && c.status === "connected") return toast("百科类网页也通过统一的 web_search 检索");
   const need = {github: "GH_PAT", figma: "FIGMA_TOKEN", feishu: "FEISHU_APP_ID 和 FEISHU_APP_SECRET", huggingface: "HF_TOKEN", baidumap: "BAIDU_MAP_AK"}[c.id];
   if (need && c.status === "not_configured") return toast(c.name + " 尚未配置（需要在 Worker 环境变量里设置 " + need + "）");
   if (c.group && c.status === "connected") return toast(c.name + " 已连接：直接问问题就会自动查，回答下方会附“来源：名称 - 链接”" + (c.group === "reference" ? "（网页搜索，非官方数据，只能参考，不能当论文证据）" : ""));
