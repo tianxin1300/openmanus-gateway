@@ -8036,6 +8036,17 @@ async function webSearchChatRoute(request, env, url, path) {
   const body = await request.json().catch(() => ({}));
   const user = await userFromReq(request, env, url, String(body.token || "")).catch(() => null);
   if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+  if (body.action === "record_usage") {
+    const evidencePath = String(body.evidence_path || "");
+    if (!/^evidence\/web-search\/\d{4}\/\d{2}\/\d{2}\/ws-[A-Za-z0-9-]+\.json$/.test(evidencePath)) return json({ ok: false, msg: "证据文件路径不合法" }, 400);
+    const file = await codeGetFile(env, WEB_SEARCH_EVIDENCE_REPO, evidencePath, WEB_SEARCH_EVIDENCE_BRANCH);
+    if (!file.ok || !file.exists) return json({ ok: false, msg: "搜索证据文件不存在或不可读" }, 404);
+    let evidence; try { evidence = JSON.parse(file.text); } catch { return json({ ok: false, msg: "搜索证据文件格式损坏" }, 502); }
+    if (evidence.evidence_id !== String(body.evidence_id || "")) return json({ ok: false, msg: "证据编号与文件不匹配" }, 400);
+    const usage = await webSearchRecordUsage(env, [{ evidence_id: evidence.evidence_id, results: evidence.results || [] }], String(body.answer || "").slice(0, 12000), "chat");
+    if (!usage.ok) return json({ ok: false, msg: usage.msg, usage_url: usage.usage_url || "" }, 409);
+    return json({ ok: true, reply: usage.reply, used_result_ids: usage.used_result_ids, usage_url: usage.usage_url });
+  }
   const result = await webSearchEvidence(env, user, body, "chat-api");
   if (!result.ok) return json(result, 502);
   const usage = await webSearchRecordUsage(env, [{ evidence_id: result.evidence_id, results: result.items }], result.items.map((item) => item.url).join("\n"), "chat-context");
@@ -8053,7 +8064,14 @@ async function agentRoutes(request, env, url, path) {
   if (!env.KV) return json({ ok: false, msg: "KV 没有绑定" }, 500);
   const b = request.method === "POST" ? await request.json().catch(() => ({})) : {};
   try {
-    if (path === "/api/agent/tool/search" && request.method === "POST") return json(await agSearch(env, b, user));
+    if (path === "/api/agent/tool/search" && request.method === "POST") {
+      const result = await agSearch(env, b, user);
+      if (result.ok) {
+        const usage = await webSearchRecordUsage(env, [{ evidence_id: result.evidence_id, results: result.items }], result.items.map((item) => item.url).join("\n"), "agent-delivery");
+        if (!usage.ok) return json({ ok: false, msg: usage.msg, evidence_url: result.evidence_url }, 503);
+      }
+      return json(result);
+    }
     let m;
     if ((m = /^\/api\/agent\/tool\/todo\/(add|list|done|delete|clear)$/.exec(path)) && request.method === "POST") return json({ ok: true, ...(await agTodo(env, user, m[1], b)) });
     if ((m = /^\/api\/agent\/tool\/note\/(save|find|delete)$/.exec(path)) && request.method === "POST") return json({ ok: true, ...(await agNote(env, user, m[1], b)) });
