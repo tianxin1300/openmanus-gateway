@@ -970,6 +970,12 @@ async function webSearchEvidence(env, user, args, mode) {
   if (record.status !== "ok") {
     return { ok: false, query, evidence_id: evidenceId, evidence_path: saved.path, evidence_url: saved.url, commit_url: saved.commit_url, provider: "SearXNG", error: record.error, items: [] };
   }
+  if (String(mode || "") === "agent" && env.KV) {
+    const pendingKey = "web-search:pending:" + String(user || "anonymous").slice(0, 120);
+    const pending = await env.KV.get(pendingKey, "json").catch(() => []) || [];
+    pending.push({ evidence_id: evidenceId, evidence_path: saved.path, evidence_url: saved.url, at: Date.now(), results: record.results });
+    await env.KV.put(pendingKey, JSON.stringify(pending.slice(-10)), { expirationTtl: 3600 });
+  }
   return {
     ok: true,
     query,
@@ -1010,6 +1016,19 @@ async function webSearchRecordUsage(env, entries, answer, mode) {
     return "- [" + item.title + "](" + item.url + ")\n  时间：" + item.time + "\n  原文摘录：\n  > " + excerpt.replace(/\n/g, "\n  > ");
   }).join("\n\n");
   return { ok: true, reply: body + "\n\n【搜索来源与原文证据】\n" + sourceBlock, used_result_ids: usageRecord.used_result_ids, usage_url: saved.url };
+}
+
+async function webSearchRecordPendingUsage(env, user, answer, startedAt) {
+  if (!env || !env.KV) return { ok: false, hadSearch: false, msg: "KV 未绑定，无法关联 Agent 搜索证据" };
+  const key = "web-search:pending:" + String(user || "anonymous").slice(0, 120);
+  const pending = await env.KV.get(key, "json").catch(() => []) || [];
+  const selected = pending.filter((entry) => Number(entry.at || 0) >= Number(startedAt || 0) - 1000);
+  if (!selected.length) return { ok: true, hadSearch: false };
+  const usage = await webSearchRecordUsage(env, selected, answer, "agent");
+  if (!usage.ok) return { ok: false, hadSearch: true, msg: usage.msg };
+  const usedIds = new Set(selected.map((entry) => entry.evidence_id));
+  await env.KV.put(key, JSON.stringify(pending.filter((entry) => !usedIds.has(entry.evidence_id))), { expirationTtl: 3600 });
+  return { ok: true, hadSearch: true, reply: usage.reply, usage_url: usage.usage_url };
 }
 function codePathProtected(path) {
   const p = String(path || "");
@@ -5509,45 +5528,8 @@ const agTodoSave = (env, user, a) => env.KV.put("todos:" + user, JSON.stringify(
 const agTodoView = (t) => ({ id: t.id, text: t.text, due: t.due_at ? agFmt(t.due_at) : "", done: !!t.done });
 
 // ---- 联网搜索：新闻走 Tavily 新闻模式（只要最近 24 小时、带发布时间）；行情走免费行情；其余走搜索池（Tavily → Exa → Serper → Brave）----
-async function agSearch(env, b) {
-  const q = String(b.query || "").trim().slice(0, 200); if (!q) throw Object.assign(new Error("缺少 query"), { status: 400 });
-  const max = Math.min(10, Math.max(1, parseInt(b.max, 10) || 10));   // v92：默认 10 条
-  let type = ["web", "news", "quote"].includes(b.type) ? b.type : "";
-  if (!type) type = /金价|黄金|汇率|兑|股价|股票|指数|行情|大盘|A股|港股|沪指|美元|日元|欧元|英镑/.test(q) ? "quote" : /新闻|头条|要闻|快讯|今日|今天发生|最新消息|热点/.test(q) ? "news" : "web";
-  const out = { type, query: q, items: [], quote: [], note: "" };
-  if (type === "quote") {
-    const qq = /金价|黄金|gold/i.test(q) ? "金价" : /汇率|兑|美元|日元|欧元|英镑|港币|换/.test(q) ? q.replace(/汇率|是多少|多少|现在|今天|最新|查一下|查|的|吗|？|\?/g, "").trim() : (/大盘|指数|A股|沪指|行情$/.test(q) && !/\d{5,6}/.test(q) ? "" : q.replace(/股价|股票|行情|是多少|多少|现在|今天|最新|查一下|查|的|吗|？|\?/g, "").trim());
-    try {
-      const r = await infoQuote(qq);
-      for (const blk of r.blocks || []) out.quote.push({ title: blk.title, error: blk.err || "", asof: blk.asof || "", note: blk.note || "", source: blk.source || null, rows: (blk.rows || []).map((x) => ({ name: x.name, price: x.price, change: x.change, pct: x.pct, extra: x.extra })) });
-    } catch (e) { out.note = "行情接口没取到：" + String(e && e.message || e).slice(0, 100); }
-    if (!out.quote.some((x) => x.rows.length)) { type = out.type = "web"; }       // 行情没取到：退回网页搜索
-  }
-  if (type === "news") {
-    try {   // v92：只取最近 24 小时（Tavily time_range=day + 发布时间过滤），按发布时间倒序；不够条数就换个说法再查一次，合并后再去重
-      const base = q.replace(/今天|今日|最新|有什么|有哪些|新闻|的/g, "").trim() || "今日要闻";
-      let list = await tavilyNewsList(base, env, 15);
-      if (list.length < max + 3) {
-        try { const seen = new Set(list.map((n) => n.url)); (await tavilyNewsList(base === "今日要闻" ? "热点 头条" : base + " 热点", env, 15)).forEach((n) => { if (!seen.has(n.url)) { seen.add(n.url); list.push(n); } }); } catch {}
-      }
-      list.sort((x, y) => y.ts - x.ts);
-      out.items = list.map((n) => ({ title: n.title, url: n.url, time: n.ago, snippet: n.snippet }));
-    }
-    catch (e) { out.note = String(e && e.message || e).slice(0, 100); }
-    if (!out.items.length) type = out.type = "web";                              // 24 小时内没有带时间的新闻：退回网页搜索，并写明
-  }
-  if (type === "web") {
-    const r = await cSearchPool(q, env); out.items = (r.items || []).slice(0, Math.min(13, max + 3)).map((x) => ({ title: x.title, url: x.url, snippet: x.extra || "", source: x.src || "" }));
-    if (r.note) out.note = [out.note, r.note].filter(Boolean).join("；");
-  }
-  out.fetched_at = agFmt(Date.now()) + "（北京时间）";
-  out.tip = "回答时只用这里返回的内容；行情要写出时间和来源；没有结果就直说没查到，不要编。";
-  if (out.items.length) out.items = agDedupe(out.items).slice(0, max);   // v92：同站、简繁标题相同的只留一条
-  if (out.items.length) {   // v92：新闻 / 网页结果同时给一份现成的 markdown，每条 = 标题 + 一句话 + [来源名](链接)。模型照抄，比让它自己拼可靠得多
-    out.markdown = out.items.map(agMdLine).join("\n");
-    out.tip = "回答时先写一句总结，然后把 markdown 字段原样贴出来：每条一行，不许改写、不许省略链接、不许把链接改成（域名）或“来源：域名”，也不许写“详情见上述链接”。只用这里返回的内容，不要编。没有链接的那条已经写了“没查到链接”。";
-  }
-  return out;
+async function agSearch(env, b, user) {
+  return await webSearchEvidence(env, user, b, "agent");
 }
 // 网站“废话”：导航 / 下载 / 二维码 / 站点名（搜索结果的标题、摘要里经常夹带）
 const AG_NOISE = /(扫描二维码|下载\s*[\w一-龥]{0,12}\s*APP|[\w一-龥]{0,12}首页|中国游戏门户站|游戏门户站|门户站|更多新闻短片|一贴睇晒|Tweet|Share|分享到|关注我们|立即下载|点击查看|登录|注册)/gi;
@@ -8011,7 +7993,7 @@ async function agentRoutes(request, env, url, path) {
   if (!env.KV) return json({ ok: false, msg: "KV 没有绑定" }, 500);
   const b = request.method === "POST" ? await request.json().catch(() => ({})) : {};
   try {
-    if (path === "/api/agent/tool/search" && request.method === "POST") return json({ ok: true, ...(await agSearch(env, b)) });
+    if (path === "/api/agent/tool/search" && request.method === "POST") return json(await agSearch(env, b, user));
     let m;
     if ((m = /^\/api\/agent\/tool\/todo\/(add|list|done|delete|clear)$/.exec(path)) && request.method === "POST") return json({ ok: true, ...(await agTodo(env, user, m[1], b)) });
     if ((m = /^\/api\/agent\/tool\/note\/(save|find|delete)$/.exec(path)) && request.method === "POST") return json({ ok: true, ...(await agNote(env, user, m[1], b)) });
