@@ -1796,3 +1796,9 @@ test('source reader stops at a redirect into a private address', async () => {
   assert.equal(calls.length, 1);
   assert.equal(calls[0].redirect, "manual");
 });
+
+test('worker module syntax is valid before HTTP integration', () => {
+  const { spawnSync } = require('node:child_process');
+  const result = spawnSync(process.execPath, ['--check', path.join(root, 'worker.js')], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr || result.stdout || 'node --check failed');
+});
