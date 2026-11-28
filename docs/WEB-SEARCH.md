@@ -2,7 +2,7 @@
 
 ## 工具边界
 
-- MCP Server：`POST /mcp`，`tools/list` 只公开 `web_search`，`tools/call` 只接受 `web_search`。
+- MCP Server：`POST /api/mcp`，`tools/list` 只公开 `web_search`，`tools/call` 只接受 `web_search`。
 - 聊天模式接口：`POST /api/chat/tool/search`。
 - Agent 模式接口：`POST /api/agent/tool/search`（Dify OpenAPI 的 `operationId: web_search`）。
 - 三个入口都调用 Worker 内部同一个 `webSearchEvidence()`，没有第二搜索池或供应商回退。
