@@ -919,7 +919,7 @@ async function webSearchEvidence(env, user, args, mode) {
     if (!response.ok) throw webSearchError("SearXNG HTTP " + response.status, 502);
     const payload = await response.json().catch(() => null);
     if (!payload || !Array.isArray(payload.results)) throw webSearchError("SearXNG 返回格式无效", 502);
-    const candidates = payload.results.slice(0, Math.min(15, max * 3));
+    const candidates = payload.results.slice(0, Math.min(8, max + 3));
     record.raw_results = candidates.map((item) => ({
       title: String(item && item.title || "").slice(0, 500),
       url: String(item && item.url || "").slice(0, 2000),
@@ -928,32 +928,37 @@ async function webSearchEvidence(env, user, args, mode) {
       engine: String(item && item.engine || "").slice(0, 100),
       score: Number.isFinite(Number(item && item.score)) ? Number(item.score) : null
     }));
-    for (let index = 0; index < candidates.length && record.results.length < max; index++) {
-      const item = candidates[index] || {};
-      const sourceUrl = String(item.url || "").trim();
-      let parsedUrl;
-      try { parsedUrl = new URL(sourceUrl); } catch { continue; }
-      if (parsedUrl.protocol !== "https:" || parsedUrl.username || parsedUrl.password || rpPrivate(parsedUrl.hostname)) continue;
-      const title = String(item.title || "").trim().slice(0, 300);
-      if (!title) continue;
-      const page = await readPage(sourceUrl);
-      const originalText = String(page && page.content || "").trim().slice(0, 12000);
-      if (!page || page.ok === false || page.read_ok === false || originalText.length < 80) continue;
-      const rawDate = String(item.publishedDate || item.date || item.published_at || "").trim();
-      const parsedDate = rawDate ? Date.parse(rawDate) : NaN;
-      const publishedAt = Number.isFinite(parsedDate) ? new Date(parsedDate).toISOString() : "";
-      const resultId = "r" + String(record.results.length + 1).padStart(2, "0");
-      record.results.push({
-        id: resultId,
-        title,
-        url: sourceUrl,
-        time: publishedAt || fetchedAt,
-        time_kind: publishedAt ? "source_published_at" : "retrieved_at",
-        published_at: publishedAt || null,
-        retrieved_at: fetchedAt,
-        original_text: originalText,
-        engine: String(item.engine || "").slice(0, 100)
-      });
+    for (let batchStart = 0; batchStart < candidates.length && record.results.length < max; batchStart += 4) {
+      const batch = await Promise.all(candidates.slice(batchStart, batchStart + 4).map(async (item) => {
+        try {
+          const sourceUrl = String(item && item.url || "").trim();
+          const parsedUrl = new URL(sourceUrl);
+          if (parsedUrl.protocol !== "https:" || parsedUrl.username || parsedUrl.password || rpPrivate(parsedUrl.hostname)) return null;
+          const title = String(item && item.title || "").trim().slice(0, 300);
+          if (!title) return null;
+          const page = await readPage(sourceUrl);
+          const originalText = String(page && page.content || "").trim().slice(0, 12000);
+          if (!page || page.ok === false || page.read_ok === false || originalText.length < 80) return null;
+          const rawDate = String(item.publishedDate || item.date || item.published_at || "").trim();
+          const parsedDate = rawDate ? Date.parse(rawDate) : NaN;
+          const publishedAt = Number.isFinite(parsedDate) ? new Date(parsedDate).toISOString() : "";
+          return {
+            title,
+            url: sourceUrl,
+            time: publishedAt || fetchedAt,
+            time_kind: publishedAt ? "source_published_at" : "retrieved_at",
+            published_at: publishedAt || null,
+            retrieved_at: fetchedAt,
+            original_text: originalText,
+            engine: String(item.engine || "").slice(0, 100)
+          };
+        } catch { return null; }
+      }));
+      for (const item of batch) {
+        if (!item || record.results.length >= max) continue;
+        item.id = "r" + String(record.results.length + 1).padStart(2, "0");
+        record.results.push(item);
+      }
     }
     record.status = record.results.length ? "ok" : "failed";
     if (!record.results.length) record.error = "SearXNG 没有返回可读取的完整来源；缺少链接、时间或原文的结果均已拒绝";
@@ -7389,7 +7394,7 @@ function fsAgentSystem(cx) {
   const spec = workToolSpec(FS_TOOLS);      // v99y：完整工具表原样给模型，不筛不白名单
   const searchRules = "【web_search 强制规则】涉及最新信息、外部事实或需要来源核验时，必须调用 web_search。工具返回失败时不得凭记忆补答。工具只在 SearXNG 白名单接口搜索；搜索查询、原始返回、来源原文先写入仓库证据文件，写入失败不向模型提供搜索结果。最终答复必须引用实际使用的来源链接，并展示时间与原文摘录；不得编造、补全或改写来源事实。";
   let s = "你是 OpenManus，前端聊天和飞书群共用这一个脑子：同一份提示词、同一张工具表。用下面的工具替用户办事，选哪个工具由你按用户的意思自己定。系统提示里的规则全部适用（若本轮系统提示只有本段，就按本段执行）；下面【工具】列表就是本轮实际可用的工具契约（<tools> 里列的网关工具以这张表为准，表里没有的就不存在）。\n"
-    + searchRules + "\n" +
+    + searchRules + "\n"
     + "【通用规则·最先适用，所有工具一样】用户没给时间、没给表名、没给范围时，不要默认今天 / 默认第一张表 / 默认某一个。二选一：先调只读工具查一个更宽的范围，把查到的列出来问用户确认；或直接问用户是哪个范围。不要自己默认一个小范围就去执行；查到 0 条只说明你猜的范围里没有，不是“没有”。也不要反过来一直向用户要 ID / 编号（ID 由你自己先查出来）。\n"
     + "现在（北京时间）：" + fsFullStamp(now) + " 星期" + fsWd(now) + "；明天=" + tom + "。发消息的人由系统自动识别（建日程时强制加为参与人）。\n"
     + "多维表格共 " + N + " 张（来自 FEISHU_BITABLE_TABLES）：" + tn + "。不要向用户要表 ID；没指定哪张 = 全部（tables:\"all\"，是最宽的范围，不是第一张；清表时系统会把表名列出来让用户确认）。\n\n"
