@@ -1935,3 +1935,12 @@ test('ACCEPTANCE TASK-ID-15: real Cloudflare Worker E2E module passes Node synta
   const checked = spawnSync(process.execPath, ['--check', runtimePath], { encoding: 'utf8' });
   assert.equal(checked.status, 0, checked.stderr || checked.stdout || 'Cloudflare runtime E2E syntax check failed');
 });
+
+
+test('ACCEPTANCE TASK-ID-16: Cloudflare runtime E2E history probe reads the repo-scoped history key', () => {
+  const runtimeWorker = fs.readFileSync(path.join(root, 'tests/workbench-cloudflare-e2e-worker.mjs'), 'utf8');
+  assert.match(runtimeWorker, /const repo = String\(env\.CODE_REPOS \|\| ""\)/);
+  assert.match(runtimeWorker, /const user = String\(env\.CODE_OWNER \|\| "workbench-e2e"\)/);
+  assert.match(runtimeWorker, /"code:history:" \+ user \+ ":" \+ repo\.toLowerCase\(\)\.slice\(0, 160\)/);
+  assert.doesNotMatch(runtimeWorker, /code:history:workbench-e2e["']/);
+});
