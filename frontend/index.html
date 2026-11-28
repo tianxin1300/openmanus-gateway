@@ -2339,7 +2339,8 @@ async function requestReply(c, am) {
     const OL = window.openmanusLocation;
     if (OL && OL.on && OL.on()) requestLocation = await OL.fix();
   } catch (e) { requestLocation = null; }
-  const chatTaskId = (c.msgs[c.msgs.indexOf(am) - 1] || {}).task_id || newTaskId();
+  const taskMessage = c.msgs[c.msgs.indexOf(am) - 1] || {};
+  const chatTaskId = taskMessage.task_id || (taskMessage.task_id = newTaskId());
   if (codeModeOn()) window.__openmanusActiveTaskId = chatTaskId;
   const post = stream => authFetch(GATEWAY + "/v1/chat/completions", {
     method: "POST", headers: {"Content-Type": "application/json"},
@@ -6902,6 +6903,7 @@ function renderVerifyResult(d) {
   const noun = d.deploy ? "部署" : "验证";
   const title = state === "success" ? noun + "完成" : state === "failure" ? noun + "失败" : state === "queued" ? noun + "排队中" : noun + "运行中";
   res.appendChild(renderDeliveryChain(d));
+  if (d.task_id) { const task = document.createElement("div"); task.className = "wb-task-id"; task.textContent = "任务 ID · " + d.task_id; task.style.cssText = "font-size:11px;color:#718096;margin:4px 0 8px;word-break:break-all"; res.appendChild(task); }
   renderChain(d);
   const h = document.createElement("h4"); h.textContent = title; h.style.color = state === "success" ? "#247a43" : state === "failure" ? "#b33b32" : "#8b6b16"; res.appendChild(h);
   if (state === "failure") { const locations = renderVerifyErrorLocations(d.error_lines, d.head_sha); if (locations) res.appendChild(locations); }
@@ -6975,7 +6977,7 @@ async function runRemoteDeploy() {
   let timer = null, started = Date.now();
   const finish = (bad, text) => { if (timer) clearTimeout(timer); if (btn) { btn.disabled = false; btn.textContent = "部署"; } say(text, bad); };
   try {
-    const start = await authFetch(GATEWAY+"/api/code/deploy", {method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({ref:REPO.branch, task_id: activeBranchRecord?.task_id || window.__openmanusActiveTaskId || ""})});
+    const start = await authFetch(GATEWAY+"/api/code/deploy", {method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({ref:REPO.branch, task_id: workbenchTaskId()})});
     let d = await start.json().catch(()=>({})); if (!start.ok || d.ok === false) throw new Error(d.msg || "无法启动部署"); renderVerifyResult({...d, state:"queued", deploy:true});
     const poll = async () => { try { if (Date.now()-started > VERIFY_MAX_MS) { finish(true,"部署超时，已恢复按钮"); return; } const r=await authFetch(GATEWAY+"/api/code/deploy",{cache:"no-store",headers:{"Accept":"application/json"}}), j=await r.json().catch(()=>({})); if(!r.ok||j.ok===false) throw new Error(j.msg||"读取部署状态失败"); renderVerifyResult({...j,deploy:true}); if(j.state==="success"){ const health=await probePagesHealth(j.run_id); if(health.state==="ok"&&health.status===200){ renderVerifyResult({...j,deploy:true}); finish(false,"部署完成，线上探活 HTTP 200"); } else { const reason=health.error||"线上探活未取得 HTTP 200"; renderVerifyResult({...j,state:"failure",deploy:true,failed_step:"线上探活",error_lines:[reason]}); finish(true,"部署完成但线上探活失败："+reason); } return; } if(j.state==="failure"){finish(true,"部署失败，已显示日志");return;} timer=setTimeout(poll,3500); } catch(e) { renderVerifyResult({state:"failure",error_lines:[e.message||String(e)],deploy:true}); finish(true,"部署状态读取失败，已恢复按钮"); } }; timer=setTimeout(poll,2500);
   } catch(e) { renderVerifyResult({state:"failure",error_lines:[e.message||String(e)],deploy:true}); finish(true,"部署启动失败，已恢复按钮"); }
@@ -7047,7 +7049,7 @@ async function runBoth() {
     if (front.conclusion === "success" && back.conclusion === "success" && front.run_id) void probePagesHealth(front.run_id);
   };
   try {
-    const start = await authFetch(GATEWAY + "/api/code/both", { method: "POST", headers: { "Content-Type": "application/json", "Accept": "application/json" }, body: JSON.stringify({ ref: REPO.branch, task_id: activeBranchRecord?.task_id || window.__openmanusActiveTaskId || "" }) });
+    const start = await authFetch(GATEWAY + "/api/code/both", { method: "POST", headers: { "Content-Type": "application/json", "Accept": "application/json" }, body: JSON.stringify({ ref: REPO.branch, task_id: workbenchTaskId() }) });
     let d = await start.json().catch(() => ({})); if (!start.ok || d.ok === false) throw new Error(d.msg || "无法启动并行任务");
     paint({ ...d, state: "queued" });
     const poll = async () => {

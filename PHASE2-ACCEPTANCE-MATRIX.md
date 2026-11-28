@@ -192,3 +192,11 @@
 - 独立 Pages Preview run [#46181184799](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46181184799)：测试、Build、Pages 部署、curl HTTP 200、Playwright 页面打开全部成功。
 - 上述证据只适用于提交 `b0d15df...`。随后补充的 task_id 子运行继承、并行任务正常路径、预览/丢弃归属校验及聊天消息任务 ID 持久化，尚待新提交重新执行完整测试。
 - Worker Preview / Durable Object 的本次 task_id 真实部署验证仍未完成；Pages Preview 不能替代该项。
+
+
+### 8.5 第二轮 task_id 关联补齐验收
+
+- 提交 `3a4dbffc112c7449a368c48709b88acebd8cf2e2` push run [#46181979333](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46181979333)：Node TAP 277/277，0 failed、0 skipped；Build、Pages Preview 和四组移动端 Playwright 全部成功。
+- 同一提交 PR run [#46181985299](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46181985299)：Node TAP 277/277；Build、Pages Preview、四组 Playwright、GitHub PR lifecycle E2E、Workbench merge/CAS GitHub API E2E 全部成功。
+- 上述提交已补齐 `both` 正常路径父记录与 child run 的 task_id、child summary 的 task_id、Workbench preview/discard 的 task 归属检查、前端用户消息持久化 task_id，以及 verify/deploy/both 统一使用 Workbench task id。
+- 新提交 `dd6fbc9...` 之后的补充实现（任务 ID 显示、预览/差异响应回传 task_id、旧消息补写 task_id、预览 task_id 不匹配的动态拒绝测试）尚未验收。

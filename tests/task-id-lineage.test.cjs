@@ -47,10 +47,12 @@ test('TASK-LINEAGE-04: verify/deploy/parallel runs and run index keep task_id di
 });
 
 test('TASK-LINEAGE-05: browser creates task_id before chat request and forwards it to Workbench mutations', () => {
-  assert.match(frontend, /const chatTaskId = \(c\.msgs\[c\.msgs\.indexOf\(am\) - 1\] \|\| \{\}\)\.task_id \|\| newTaskId\(\)/);
+  assert.match(frontend, /const chatTaskId = taskMessage\.task_id \|\| \(taskMessage\.task_id = newTaskId\(\)\)/);
   assert.match(frontend, /location_context: requestLocation, task_id: chatTaskId/);
   assert.match(frontend, /task_id: activeBranchRecord\.task_id \|\| ""/);
   assert.match(frontend, /task_id: currentChatTaskId\(\) \|\| newTaskId\(\)/);
+  assert.match(frontend, /function workbenchTaskId\(\)/);
+  assert.match(frontend, /任务 ID · /);
 });
 
 test('TASK-LINEAGE-06: parallel parent and child runs retain the same task_id', () => {
@@ -71,6 +73,39 @@ test('TASK-LINEAGE-07: preview and discard audit are bound to the Workbench task
 test('TASK-LINEAGE-08: user messages own stable task ids and edits create a new task identity', () => {
   assert.match(frontend, /role: "user", task_id: newTaskId\(\), text:/);
   assert.match(frontend, /um\.task_id = newTaskId\(\)/);
-  assert.match(frontend, /const chatTaskId = \(c\.msgs\[c\.msgs\.indexOf\(am\) - 1\] \|\| \{\}\)\.task_id \|\| newTaskId\(\)/);
+  assert.match(frontend, /const chatTaskId = taskMessage\.task_id \|\| \(taskMessage\.task_id = newTaskId\(\)\)/);
   assert.match(frontend, /function currentChatTaskId\(\)/);
+});
+
+function loadIsolatedFunction(start, end, name, globals = {}) {
+  const a = worker.indexOf(start), b = worker.indexOf(end, a + start.length);
+  assert.ok(a >= 0 && b > a, 'function source markers exist: ' + start);
+  const sandbox = {
+    URL, Date, Math, JSON, Set, Map, Promise, AbortController, AbortSignal, console,
+    crypto: require('node:crypto').webcrypto,
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '',
+    codeNewTaskId: () => 'task-' + require('node:crypto').randomUUID(),
+    ...globals
+  };
+  vm.runInNewContext(worker.slice(a, b) + '\nglobalThis.__tested = ' + name + ';', sandbox);
+  return sandbox.__tested;
+}
+
+test('TASK-LINEAGE-09: mismatched Workbench task cannot dispatch a preview', async () => {
+  let dispatches = 0;
+  const preview = loadIsolatedFunction(
+    'async function codeWorkbenchBranchPreviewUnlocked(',
+    'async function codeWorkbenchBranchPreview(',
+    'codeWorkbenchBranchPreviewUnlocked',
+    {
+      codePushGuard: () => '',
+      codePreviewConfig: () => ({ mode: 'pages' }),
+      codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, task_id: 'task-expected', branch: 'code/task' }),
+      codeGhApi: async () => { dispatches++; return { ok: true }; }
+    }
+  );
+  const result = await preview({ KV: { put: async () => { dispatches++; } } }, 'owner', 'owner/repo', 'task-other');
+  assert.equal(result.status, 409);
+  assert.match(result.msg, /task_id/);
+  assert.equal(dispatches, 0);
 });
