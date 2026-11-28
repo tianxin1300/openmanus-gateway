@@ -1767,7 +1767,7 @@ test('usage audit records exactly the result URLs cited by the final answer and 
 test('MCP tools/list exposes only web_search and tools/call rejects every non-allowlisted tool', async () => {
   const source = extract(workerSource, 'async function webSearchMcpRoute(', 'async function webSearchChatRoute(');
   const sandbox = {
-    WEB_SEARCH_API_ALLOWLIST: new Set(["/mcp"]),
+    WEB_SEARCH_API_ALLOWLIST: new Set(["/api/mcp"]),
     WEB_SEARCH_TOOL_ALLOWLIST: new Set(["web_search"]),
     userFromReq: async () => "user-1",
     json: (body, status = 200) => ({ body, status }),
@@ -1778,10 +1778,10 @@ test('MCP tools/list exposes only web_search and tools/call rejects every non-al
   const toolsResponse = await sandbox.route({ method: "POST", json: async () => ({ jsonrpc: "2.0", id: 1, method: "tools/list" }) }, { AGENT_USER: "user-1" }, new URL("https://gateway.test/api/mcp"), "/api/mcp");
   assert.equal(toolsResponse.body.result.tools.length, 1);
   assert.equal(toolsResponse.body.result.tools[0].name, "web_search");
-  const denied = await sandbox.route({ method: "POST", json: async () => ({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "delete_file", arguments: {} } }) }, { AGENT_USER: "user-1" }, new URL("https://gateway.test/mcp"), "/mcp");
+  const denied = await sandbox.route({ method: "POST", json: async () => ({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "delete_file", arguments: {} } }) }, { AGENT_USER: "user-1" }, new URL("https://gateway.test/api/mcp"), "/api/mcp");
   assert.equal(denied.body.error.code, -32601);
   sandbox.userFromReq = async () => null;
-  const unauthorized = await sandbox.route({ method: "POST", json: async () => ({ jsonrpc: "2.0", id: 3, method: "tools/list" }) }, { AGENT_USER: "must-not-bypass-auth" }, new URL("https://gateway.test/mcp"), "/mcp");
+  const unauthorized = await sandbox.route({ method: "POST", json: async () => ({ jsonrpc: "2.0", id: 3, method: "tools/list" }) }, { AGENT_USER: "must-not-bypass-auth" }, new URL("https://gateway.test/api/mcp"), "/api/mcp");
   assert.equal(unauthorized.status, 401);
 });
 
