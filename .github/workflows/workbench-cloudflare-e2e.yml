@@ -2,7 +2,7 @@ name: workbench-cloudflare-e2e
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, test/workbench-cloudflare-e2e-trigger-base-20261129]
   workflow_dispatch:
 
 permissions:
