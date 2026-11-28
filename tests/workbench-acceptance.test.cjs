@@ -1757,7 +1757,47 @@ test('ACCEPTANCE TASK-ID-03: chat, workbench and Actions requests carry the same
   assert.match(frontend, /task_id:\s*\(c\.msgs\[c\.msgs\.indexOf\(am\) - 1\] \|\| \{\}\)\.task_id/);
   assert.match(frontend, /task_id: activeBranchRecord\.task_id/);
   assert.match(frontend, /task_id: workbenchTaskId\(\)/);
+  assert.match(frontend, /repo: workbenchRepoFull\(\), task_id: workbenchTaskId\(\)/);
+  assert.match(worker, /String\(body && body\.repo \|\| codeVerifyRepo\(env\)\)/);
   assert.match(worker, /codeProject\(env, user, proj, req, history, !!o\.ui, o\.task_id\)/);
   assert.match(worker, /task_id: codeTaskId\(record\.task_id\) \|\| ""/);
   assert.match(worker, /path === "\/api\/code\/tasks"/);
+});
+
+
+test('ACCEPTANCE TASK-ID-04: new workbench branches persist the supplied task id and link a task event', async () => {
+  const events = [], repo = 'owner/repo', taskId = '8d51c3f4-4e19-4a27-8e12-3f4f9c9c2210';
+  let branchRecord = null;
+  const create = runFunction(sourceOf('async function codeWorkbenchBranchCreateUnlocked(', 'async function codeWorkbenchBranchDiff('), 'codeWorkbenchBranchCreateUnlocked', {
+    codeTaskId: value => /^[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$/.test(String(value || '')) ? String(value) : '',
+    codeTaskRecord: async (_env, _user, _repo, id, patch) => { events.push({ id, patch }); },
+    codeRepoOk: () => true, codePushGuard: () => '', codeVerifyRef: value => value,
+    codeWorkbenchBranchKey: () => 'branch-key',
+    codeCreateTempBranch: async () => ({ ok: true, branch: 'code/task-linked', base: 'main', sha: 'a'.repeat(40) }),
+    codePreviewConfig: () => null
+  });
+  const env = { KV: {
+    async get() { return branchRecord; },
+    async put(_key, value) { branchRecord = JSON.parse(value); }
+  } };
+  const result = await create(env, 'user-a', { repo, project: 'p', task_id: taskId });
+  assert.equal(result.ok, true);
+  assert.equal(result.task_id, taskId);
+  assert.equal(branchRecord.task_id, taskId);
+  assert.equal(events[0].id, taskId);
+  assert.equal(events[0].patch.stage, 'branch_created');
+});
+
+test('ACCEPTANCE TASK-ID-05: preview requests with a different task id are rejected before dispatch', async () => {
+  let dispatches = 0;
+  const preview = runFunction(sourceOf('async function codeWorkbenchBranchPreviewUnlocked(', 'async function codeWorkbenchBranchPreview('), 'codeWorkbenchBranchPreviewUnlocked', {
+    codeTaskId: value => /^[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$/.test(String(value || '')) ? String(value) : '',
+    codePushGuard: () => '', codePreviewConfig: () => ({ mode: 'pages' }),
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, task_id: 'task-owner-123', branch: 'code/owner' }),
+    codeGhApi: async () => { dispatches++; return { ok: true }; }
+  });
+  const result = await preview({}, 'user-a', 'owner/repo', 'task-other-456');
+  assert.equal(result.ok, false);
+  assert.equal(result.conflict, true);
+  assert.equal(dispatches, 0);
 });

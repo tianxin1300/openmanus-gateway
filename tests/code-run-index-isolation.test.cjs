@@ -19,7 +19,7 @@ function loadRunFunctions() {
     codeRepoOk: (env, repo) => String(env.CODE_REPOS || '').split(',').map(x => x.trim().toLowerCase()).includes(String(repo || '').trim().toLowerCase()),
     codeRunnerUpdate: async () => ({ ok: true })
   };
-  vm.runInNewContext(keys + '\n' + taskHelpers + '\n' + functions + '\nglobalThis.out = { codeRunLogKey, codeRunIndexKey, codeRunIndexLoad, codeRunIndexSummary, codeRunIndexSave, codePersistRun, codeRunLogs, codeRuns };', sandbox);
+  vm.runInNewContext(keys + '\n' + taskHelpers + '\n' + functions + '\nglobalThis.out = { codeTaskKey, codeRunLogKey, codeRunIndexKey, codeRunIndexLoad, codeRunIndexSummary, codeRunIndexSave, codePersistRun, codeRunLogs, codeRuns };', sandbox);
   return sandbox.out;
 }
 function makeEnv() {
@@ -141,4 +141,24 @@ test('RUN-ISOLATION-07: repo-less records are not persisted into a guessed proje
 test('RUN-ISOLATION-08: Durable Object watcher uses the same repo-scoped index writer', () => {
   assert.match(worker, /await codeRunIndexSave\(this\.env, user, record\)/);
   assert.match(worker, /codeRunLogKey\(runId, user, record\.repo\)/);
+});
+
+
+test('RUN-ISOLATION-12: task history links Actions run IDs and the exact log key without request-id substitution', async () => {
+  const api = loadRunFunctions(), env = makeEnv();
+  const taskId = '8d51c3f4-4e19-4a27-8e12-3f4f9c9c2210';
+  const item = run('owner/alpha', 'feature/task-link', {
+    request_id: 'verify-request-001', task_id: taskId, run_id: '812345',
+    run_url: 'https://github.com/owner/alpha/actions/runs/812345',
+    log_key: api.codeRunLogKey('812345', 'user-a', 'owner/alpha')
+  });
+  await api.codePersistRun(env, 'user-a', item);
+  const task = env.data.get(api.codeTaskKey('user-a', 'owner/alpha', taskId));
+  assert.ok(task);
+  const parsed = JSON.parse(task);
+  assert.equal(parsed.task_id, taskId);
+  assert.equal(parsed.runs[0].request_id, 'verify-request-001');
+  assert.equal(parsed.runs[0].run_id, '812345');
+  assert.equal(parsed.runs[0].log_key, item.log_key);
+  assert.equal(parsed.runs[0].run_url, item.run_url);
 });
