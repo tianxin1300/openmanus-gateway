@@ -2135,7 +2135,7 @@ async function webCall(path, payload, signal, timeoutMs) {
     throw e;   // 用户停止时原样抛出 AbortError
   } finally { clearTimeout(timer); signal.removeEventListener("abort", onAbort); }
 }
-// 返回 false = 用户在联网阶段点了“停止”；联网失败不算失败，只在消息下方留一条备注，照常发给模型
+// 返回 false = 用户停止，或 web_search 证据链失败；搜索失败时禁止把原问题交给模型凭记忆回答
 const LINK_UNREADABLE = "这个链接要登录，读不了，请下载后直接上传";
 const blobDataUrl = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(b); });
 // 图片地址 → 能直接发给模型的 image_url：https 地址原样用；网关里的 /api/files/{id}（需要登录）先取回再转成 data URL
