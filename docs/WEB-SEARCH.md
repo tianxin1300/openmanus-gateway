@@ -15,7 +15,7 @@
 
 工具白名单在代码中固定为 `web_search`；接口白名单固定为：
 
-- `/mcp`
+- `/api/mcp`
 - `/api/chat/tool/search`
 - `/api/agent/tool/search`
 
