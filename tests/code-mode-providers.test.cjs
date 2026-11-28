@@ -1670,7 +1670,7 @@ test('SearXNG web_search is the sole tool and only chat, Agent and MCP adapters 
   const loaded = loadWebSearch();
   assert.deepEqual(Array.from(loaded.subject.WEB_SEARCH_TOOL_ALLOWLIST), ["web_search"]);
   assert.deepEqual(Array.from(loaded.subject.WEB_SEARCH_API_ALLOWLIST).sort(),
-    ["/api/agent/tool/search", "/api/chat/tool/search", "/mcp"].sort());
+    ["/api/agent/tool/search", "/api/chat/tool/search", "/api/mcp"].sort());
   assert.match(workerSource, /if \(path === "\/api\/connectors\/search\/execute"\) return json\(\{ ok: false,[\s\S]*?\}, 403\)/);
   assert.match(workerSource, /blockedSearchIds = ids\.filter\(\(id\) => CONNECTORS\[id\] && CONNECTORS\[id\]\.web/);
   assert.match(workerSource, /blockedSearchIds\.length\) return json\(\{ ok: false,[\s\S]*?\}, 403\)/);
@@ -1775,7 +1775,7 @@ test('MCP tools/list exposes only web_search and tools/call rejects every non-al
     webSearchEvidence: async () => { throw new Error("must not run for blocked tool"); }
   };
   vm.runInNewContext(source + String.fromCharCode(10) + 'globalThis.route = webSearchMcpRoute;', sandbox);
-  const toolsResponse = await sandbox.route({ method: "POST", json: async () => ({ jsonrpc: "2.0", id: 1, method: "tools/list" }) }, { AGENT_USER: "user-1" }, new URL("https://gateway.test/mcp"), "/mcp");
+  const toolsResponse = await sandbox.route({ method: "POST", json: async () => ({ jsonrpc: "2.0", id: 1, method: "tools/list" }) }, { AGENT_USER: "user-1" }, new URL("https://gateway.test/api/mcp"), "/api/mcp");
   assert.equal(toolsResponse.body.result.tools.length, 1);
   assert.equal(toolsResponse.body.result.tools[0].name, "web_search");
   const denied = await sandbox.route({ method: "POST", json: async () => ({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "delete_file", arguments: {} } }) }, { AGENT_USER: "user-1" }, new URL("https://gateway.test/mcp"), "/mcp");
