@@ -1714,3 +1714,50 @@ test('ACCEPTANCE WORKBENCH-PROJECT-02: switching projects clears old branch stat
     ['load-versions', 'owner-b/second-project']
   ]);
 });
+
+
+test('ACCEPTANCE TASK-ID-01: task records preserve one id and enforce user/project ownership', async () => {
+  const source = sourceOf('function codeTaskId(', 'function codeRunIndexSummary(');
+  const api = runFunction(source, '({ codeTaskId, codeTaskRecord, codeTaskLoad })', {
+    codeRepoOk: (_env, repo) => repo === 'owner/repo'
+  });
+  const rows = new Map();
+  const env = { KV: {
+    async get(key) { return rows.get(key) || null; },
+    async put(key, value) { rows.set(key, JSON.parse(value)); }
+  } };
+  const taskId = '8d51c3f4-4e19-4a27-8e12-3f4f9c9c2210';
+  await api.codeTaskRecord(env, 'user-a', 'owner/repo', taskId, {
+    status: 'awaiting_review', stage: 'awaiting_review', branch: 'code/task-a',
+    event: { type: 'branch_created', branch: 'code/task-a' }
+  });
+  const loaded = await api.codeTaskLoad(env, 'user-a', 'owner/repo', taskId);
+  assert.equal(loaded.task_id, taskId);
+  assert.equal(loaded.stage, 'awaiting_review');
+  assert.equal(loaded.branch, 'code/task-a');
+  assert.equal(loaded.events[0].type, 'branch_created');
+  assert.equal(await api.codeTaskLoad(env, 'user-b', 'owner/repo', taskId), null, 'another user cannot read the task');
+  assert.equal(await api.codeTaskLoad(env, 'user-a', 'owner/other', taskId), null, 'another repo cannot read the task');
+  assert.equal(await api.codeTaskLoad(env, 'user-a', 'owner/repo', 'bad'), null, 'malformed task id is rejected');
+});
+
+test('ACCEPTANCE TASK-ID-02: run summaries never invent task_id from request_id', async () => {
+  const source = sourceOf('function codeRunIndexSummary(', 'async function codeRunIndexSave(');
+  const summary = runFunction(source, 'codeRunIndexSummary', {
+    codeTaskId: value => /^[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$/.test(String(value || '')) ? String(value) : ''
+  });
+  const legacy = summary({ repo: 'owner/repo', request_id: 'verify-123', status: 'queued' });
+  assert.equal(legacy.request_id, 'verify-123');
+  assert.equal(legacy.task_id, '', 'request_id is not a substitute for a task entity');
+  const linked = summary({ repo: 'owner/repo', request_id: 'verify-456', task_id: '8d51c3f4-4e19-4a27-8e12-3f4f9c9c2210' });
+  assert.equal(linked.task_id, '8d51c3f4-4e19-4a27-8e12-3f4f9c9c2210');
+});
+
+test('ACCEPTANCE TASK-ID-03: chat, workbench and Actions requests carry the same task id', () => {
+  assert.match(frontend, /task_id:\s*\(c\.msgs\[c\.msgs\.indexOf\(am\) - 1\] \|\| \{\}\)\.task_id/);
+  assert.match(frontend, /task_id: activeBranchRecord\.task_id/);
+  assert.match(frontend, /task_id: workbenchTaskId\(\)/);
+  assert.match(worker, /codeProject\(env, user, proj, req, history, !!o\.ui, o\.task_id\)/);
+  assert.match(worker, /task_id: codeTaskId\(record\.task_id\) \|\| ""/);
+  assert.match(worker, /path === "\/api\/code\/tasks"/);
+});
