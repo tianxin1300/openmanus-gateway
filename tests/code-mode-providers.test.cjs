@@ -1867,13 +1867,7 @@ test('Agent answer without a cited result is rejected and pending evidence is re
 
 
 test('chat search API and Agent search adapter use the shared evidence executor', async () => {
-  const agentSource = extract(workerSource, 'async function agSearch(env, b, user)', 'async function agentRoutes(');
-  const agentSandbox = { webSearchEvidence: async (env, user, args, mode) => ({ ok: true, user, args, mode }) };
-  vm.runInNewContext(agentSource + String.fromCharCode(10) + 'globalThis.callAgentSearch = agSearch;', agentSandbox);
-  const agentResult = await agentSandbox.callAgentSearch({}, "agent-user", { query: "agent query" });
-  assert.equal(agentResult.mode, "agent");
-  assert.equal(agentResult.user, "agent-user");
-  assert.equal(agentResult.args.query, "agent query");
+  assert.match(workerSource, /async function agSearch\(env, b, user\) \{\s*return await webSearchEvidence\(env, user, b, "agent"\);\s*\}/);
 
   const chatSource = extract(workerSource, 'async function webSearchChatRoute(', 'async function agentRoutes(');
   const chatSandbox = {
