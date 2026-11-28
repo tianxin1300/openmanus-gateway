@@ -934,45 +934,36 @@ async function webSearchEvidence(env, user, args, mode) {
   const fetchedAt = new Date().toISOString();
   const evidenceId = "ws-" + Date.now().toString(36) + "-" + rand(8);
   const record = {
-    schema_version: 1,
+    schema_version: 2,
     evidence_id: evidenceId,
     mode: String(mode || "unknown"),
     user: String(user || "anonymous").slice(0, 120),
     query,
     searched_at: fetchedAt,
-    provider: "SearXNG",
-    endpoint_origin: "",
+    provider: "CONNECTORS_SEARCH_POOL",
     status: "failed",
     raw_results: [],
     results: [],
     used_result_ids: [],
     error: ""
   };
-  let endpoint = null;
   try {
-    endpoint = webSearchEndpoint(env);
-    record.endpoint_origin = endpoint.origin;
-    const target = new URL(endpoint.toString());
-    target.searchParams.set("q", query);
-    target.searchParams.set("format", "json");
-    target.searchParams.set("language", "all");
-    target.searchParams.set("safesearch", "0");
-    const response = await fetch(target.toString(), { headers: { Accept: "application/json" }, signal: T(15000), redirect: "error" });
-    if (!response.ok) throw webSearchError("SearXNG HTTP " + response.status, 502);
-    const payload = await response.json().catch(() => null);
-    if (!payload || !Array.isArray(payload.results)) throw webSearchError("SearXNG 返回格式无效", 502);
-    const rawItems = payload.results.slice(0, 30);
+    // Reuse the existing read-only connector registry. Search Pool already handles
+    // Tavily -> Exa -> Serper -> Brave; no caller-supplied connector or URL is accepted.
+    const connectorResult = await runConnectors(["searchpool"], query, env);
+    const pool = (connectorResult.results || []).find((item) => item.id === "searchpool");
+    const rawItems = pool && Array.isArray(pool.items) ? pool.items.slice(0, 30) : [];
     record.raw_results = rawItems.map((item) => ({
       title: String(item && item.title || "").slice(0, 500),
       url: String(item && item.url || "").slice(0, 2000),
-      content: String(item && item.content || "").slice(0, 4000),
-      publishedDate: item && (item.publishedDate || item.date) || null,
-      engine: String(item && item.engine || "").slice(0, 100),
-      score: Number.isFinite(Number(item && item.score)) ? Number(item.score) : null
+      snippet: String(item && item.extra || "").slice(0, 4000),
+      source: String(item && item.src || pool && pool.name || "Search Pool").slice(0, 120),
+      published_at: item && (item.published_at || item.publishedAt || item.date || item.published) || null,
+      timestamp: item && (item.ts || item.timestamp) || null
     }));
-    const candidates = payload.results.slice(0, Math.min(8, max + 3));
-    for (let batchStart = 0; batchStart < candidates.length && record.results.length < max; batchStart += 4) {
-      const batch = await Promise.all(candidates.slice(batchStart, batchStart + 4).map(async (item) => {
+    const candidates = rawItems.slice(0, Math.min(8, max + 3));
+    for (let batchStart = 0; batchStart < candidates.length && record.results.length < max; batchStart += 3) {
+      const batch = await Promise.all(candidates.slice(batchStart, batchStart + 3).map(async (item) => {
         try {
           const sourceUrl = String(item && item.url || "").trim();
           const parsedUrl = new URL(sourceUrl);
@@ -982,18 +973,19 @@ async function webSearchEvidence(env, user, args, mode) {
           const page = await webSearchReadSource(sourceUrl);
           const originalText = String(page && page.content || "").trim().slice(0, 12000);
           if (!page || page.ok === false || page.read_ok === false || originalText.length < 80) return null;
-          const rawDate = String(item.publishedDate || item.date || item.published_at || "").trim();
-          const parsedDate = rawDate ? Date.parse(rawDate) : NaN;
+          const rawDate = String(item.published_at || item.publishedAt || item.date || item.published || "").trim();
+          const rawTs = item.ts || item.timestamp;
+          const parsedDate = rawDate ? Date.parse(rawDate) : (Number.isFinite(Number(rawTs)) ? new Date(Number(rawTs) < 1e12 ? Number(rawTs) * 1000 : Number(rawTs)).getTime() : NaN);
           const publishedAt = Number.isFinite(parsedDate) ? new Date(parsedDate).toISOString() : "";
           return {
             title,
             url: sourceUrl,
+            source: String(item.src || pool && pool.name || "Search Pool").slice(0, 120),
             time: publishedAt || fetchedAt,
             time_kind: publishedAt ? "source_published_at" : "retrieved_at",
             published_at: publishedAt || null,
             retrieved_at: fetchedAt,
-            original_text: originalText,
-            engine: String(item.engine || "").slice(0, 100)
+            original_text: originalText
           };
         } catch { return null; }
       }));
@@ -1004,19 +996,20 @@ async function webSearchEvidence(env, user, args, mode) {
       }
     }
     record.status = record.results.length ? "ok" : "failed";
-    if (!record.results.length) record.error = "SearXNG 没有返回可读取的完整来源；缺少链接、时间或原文的结果均已拒绝";
+    if (!record.results.length) {
+      const reason = pool && (pool.error || pool.note) || "Search Pool 没有返回可读取的完整来源";
+      record.error = String(reason).slice(0, 500) + "；缺少 HTTPS 链接或可读取原文的结果均已拒绝";
+    }
   } catch (error) {
     record.status = "failed";
     record.error = String(error && error.message || error).slice(0, 500);
   }
   const datePath = fetchedAt.slice(0, 10).replace(/-/g, "/");
   const evidencePath = "evidence/web-search/" + datePath + "/" + evidenceId + ".json";
-  const saved = await webSearchWriteRecord(env, evidencePath, record, "audit: record web search evidence " + evidenceId);
-  if (!saved.ok) {
-    throw webSearchError("搜索结果未向模型开放：证据文件写入失败（" + saved.msg + "）", 503);
-  }
+  const saved = await webSearchWriteRecord(env, evidencePath, record, "audit: record connector search evidence " + evidenceId);
+  if (!saved.ok) throw webSearchError("搜索结果未向模型开放：证据文件写入失败（" + saved.msg + "）", 503);
   if (record.status !== "ok") {
-    return { ok: false, query, evidence_id: evidenceId, evidence_path: saved.path, evidence_url: saved.url, commit_url: saved.commit_url, provider: "SearXNG", error: record.error, items: [] };
+    return { ok: false, query, evidence_id: evidenceId, evidence_path: saved.path, evidence_url: saved.url, commit_url: saved.commit_url, provider: "CONNECTORS_SEARCH_POOL", error: record.error, items: [] };
   }
   if (String(mode || "") === "agent" && env.KV) {
     const pendingKey = "web-search:pending:" + String(user || "anonymous").slice(0, 120);
@@ -1031,7 +1024,7 @@ async function webSearchEvidence(env, user, args, mode) {
     evidence_path: saved.path,
     evidence_url: saved.url,
     commit_url: saved.commit_url,
-    provider: "SearXNG",
+    provider: "CONNECTORS_SEARCH_POOL",
     fetched_at: fetchedAt,
     items: record.results
   };
@@ -1348,12 +1341,27 @@ async function codeProject(env, user, proj, req, history, ui) {
   while (turns.length && turns[turns.length - 1].role === "user") turns.pop();   // 末尾的用户话就是当前这句（req 里已有）
   const prior = turns.slice(-6), kwText = [req.slice(0, 300), ...prior.filter((m) => m.role === "user").slice(-2).map((m) => m.content.slice(0, 150))].join(" ");
   const bg = prior.length ? "【之前的对话（背景；你上一轮如果问过问题，我最新这句就是回答）】\n" + prior.map((m) => (m.role === "user" ? "用户：" : "你：") + m.content).join("\n") + "\n\n" : "";
-  const sys = codeEditRules(proj), buildUser = (extra, note) => bg + "需求（最新一句）：" + req + "\n\n【相关片段】\n" + Object.keys(files).map((p) => codeShow(p, files[p], codePick(files[p], codeKeywords(kwText, extra), 16000))).join("\n") + (note || "");
-  let extra = [], msgs = [{ role: "system", content: sys }, { role: "user", content: buildUser(extra) }], good = [], last = null, model = "", more = 0, fixes = 0, nudges = 0, res = { done: [], errs: [], out: files };
+  const sys = codeEditRules(proj) + "\n\n【只读联网检索工具】如确实需要最新资料或外部证据，先单独输出一行 NEED_SEARCH: 搜索问题（最多两次）。系统会通过聚合体现有只读连接器搜索池执行（Tavily 优先，按现有配置回退），并先保存证据文件，再把带来源链接、时间和原文的结果交给你。不得请求其他工具、指定连接器或 URL；收到结果后再继续分析和输出修改块。最终说明必须引用实际使用的来源 URL。", buildUser = (extra, note) => bg + "需求（最新一句）：" + req + "\n\n【相关片段】\n" + Object.keys(files).map((p) => codeShow(p, files[p], codePick(files[p], codeKeywords(kwText, extra), 16000))).join("\n") + (note || "");
+  let searchCount = 0, searchEntries = [], extra = [], msgs = [{ role: "system", content: sys }, { role: "user", content: buildUser(extra) }], good = [], last = null, model = "", more = 0, fixes = 0, nudges = 0, res = { done: [], errs: [], out: files };
   for (let call = 0; call < 7; call++) {
     const r = await codeLLM(env, msgs, deadline - Date.now());
     if (!r.text) return { ok: false, reply: "❌ 代码模型都没接上：" + (r.tried.join("；") || "没有可用的 OPENROUTER_KEYS / GROQ_KEYS") };
     model = r.from; last = r.text;
+    const searchRequest = !codeParseEdits(r.text).length && /^\\s*NEED_SEARCH\\s*[:：]\\s*(.+)\\s*$/im.exec(r.text);
+    if (searchRequest) {
+      if (searchCount >= 2) return { ok: false, reply: "❌ 本轮联网检索已达到两次上限，未继续调用搜索。" };
+      searchCount++;
+      const query = String(searchRequest[1] || "").trim().slice(0, 300);
+      if (!query) return { ok: false, reply: "❌ 搜索请求为空，已停止。" };
+      let found;
+      try { found = await webSearchEvidence(env, user, { query, max: 5 }, "code"); }
+      catch (error) { return { ok: false, reply: "❌ 搜索或证据保存失败，代码模型没有收到搜索结果：" + String(error && error.message || error).slice(0, 300) }; }
+      if (!found.ok) return { ok: false, reply: "❌ 没有取得满足来源完整性要求的搜索证据：" + found.error };
+      searchEntries.push({ evidence_id: found.evidence_id, results: found.items });
+      const evidenceText = found.items.map((item, i) => (i + 1) + ". " + item.title + "\\n来源：" + item.url + "\\n时间：" + item.time + "\\n原文：\\n" + item.original_text.slice(0, 4500)).join("\\n\\n");
+      msgs = msgs.concat([{ role: "assistant", content: r.text }, { role: "user", content: "[只读搜索工具结果；已先写入仓库证据文件 " + found.evidence_url + "]\\n" + evidenceText + "\\n\\n请只依据这些来源继续完成代码分析；如果还需要另一项外部事实，可再输出 NEED_SEARCH: ...（最多一次），否则输出修改块。最终说明引用你实际使用的来源 URL。" }]);
+      continue;
+    }
     const fresh = codeParseEdits(r.text), ask = /(?:^|\n)\s*ASK\s*[:：]\s*([\s\S]+)/i.exec(r.text), need = /NEED_MORE\s*[:：]\s*(.+)/.exec(r.text);
     if (!fresh.length && !good.length && ask) return { ok: true, ask: true, model, reply: "❓ " + codeCut(ask[1].trim(), 700) + "\n\n（还在代码模式里，直接回答就行，我接着改。）" };
     if (!fresh.length && need && more < 2) {   // 片段不够：按它点的名字再找一轮，重新给片段
@@ -1377,6 +1385,7 @@ async function codeProject(env, user, proj, req, history, ui) {
     }
     break;
   }
+  if (searchEntries.length) { const audit = await webSearchRecordUsage(env, searchEntries, last || "", "code"); if (!audit.ok) return { ok: false, reply: "❌ 搜索证据没有被最终代码说明引用，或使用记录未写入；本轮修改未生成预览。 " + audit.msg }; }
   if (!good.length) return { ok: false, reply: "❌ 这次没能生成可用的修改：" + (res.errs.map((e) => e.msg).join("；") || "模型没有给出修改块") + "。换个说法再试一次。" };
   const final = codeApply(files, good), summary = req.replace(/\s+/g, " ").slice(0, 60);
   const warn = [...new Set(final.done.map((d) => d.path))].flatMap((p) => codeBalanceWarn(files[p], final.out[p]).map((w) => p + " 的 " + w + " 数量和原来不一致"));
