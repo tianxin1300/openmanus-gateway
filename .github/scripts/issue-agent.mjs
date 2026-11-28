@@ -150,12 +150,13 @@ function extractRelevantSnippets(content, issue) {
     else merged.push({ ...range });
   }
   if (!merged.length) {
-    return { content: lines.slice(0, 80).join("\n"), matchedTerms: [], fallback: true, totalLines: lines.length };
+    const fallbackChunk = lines.slice(0, 80).join("\n").slice(0, 10000);
+    return { content: fallbackChunk, chunks: [fallbackChunk], matchedTerms: [], fallback: true, totalLines: lines.length };
   }
-  const contentText = merged.slice(0, 10).map(range =>
-    "[lines " + (range.start + 1) + "-" + (range.end + 1) + "]\n" + lines.slice(range.start, range.end + 1).join("\n")
-  ).join("\n\n---\n\n").slice(0, 30000);
-  return { content: contentText, matchedTerms: [...matched], fallback: false, totalLines: lines.length };
+  const chunks = merged.slice(0, 10).map(range =>
+    ("[lines " + (range.start + 1) + "-" + (range.end + 1) + "]\n" + lines.slice(range.start, range.end + 1).join("\n")).slice(0, 10000)
+  );
+  return { content: chunks.join("\n\n---\n\n").slice(0, 30000), chunks, matchedTerms: [...matched], fallback: false, totalLines: lines.length };
 }
 async function readRepositoryFile(path, ref, issue) {
   const encoded = path.split("/").map(encodeURIComponent).join("/");
@@ -165,7 +166,7 @@ async function readRepositoryFile(path, ref, issue) {
   }
   const decoded = Buffer.from(file.content.replace(/\n/g, ""), "base64").toString("utf8");
   const snippets = extractRelevantSnippets(decoded, issue);
-  return { path, content: snippets.content, matchedTerms: snippets.matchedTerms, fallback: snippets.fallback, totalLines: snippets.totalLines };
+  return { path, content: snippets.content, chunks: snippets.chunks, matchedTerms: snippets.matchedTerms, fallback: snippets.fallback, totalLines: snippets.totalLines };
 }
 async function requestCodeAssist(prompt, history = [], budgetMs = 300000) {
   const response = await fetch(backend + "/v1/chat/completions", {
@@ -260,12 +261,18 @@ async function main() {
     if (!files.length) throw new Error("模型选择的仓库文件均无法读取；不把无上下文回复标记为完成");
     log("repo_context_loaded", { issue: issue.number, ref: snapshot.ref, paths: files.map(file => file.path), matched_terms: [...new Set(files.flatMap(file => file.matchedTerms))], fallback_files: files.filter(file => file.fallback).map(file => file.path) });
     const contextMessages = [
-      { role: "assistant", content: "【GitHub API 只读仓库快照】仓库：" + repository + "；分支：" + snapshot.ref + "；Tree SHA：" + snapshot.treeSha + "。以下文件内容来自 GitHub Contents API，未做模型推测。" },
-      ...files.map(file => ({
-        role: "assistant",
-        content: "【真实仓库文件：" + file.path + "@" + snapshot.ref + (file.fallback ? "（未命中符号，提供文件头部片段）" : "（按 Issue 符号提取相关代码片段）") + "】\n" + file.content
-      }))
+      { role: "assistant", content: "【GitHub API 只读仓库快照】仓库：" + repository + "；分支：" + snapshot.ref + "；Tree SHA：" + snapshot.treeSha + "。以下文件内容来自 GitHub Contents API，未做模型推测。" }
     ];
+    for (const file of files) {
+      for (const [index, chunk] of (file.chunks || []).slice(0, 3).entries()) {
+        if (contextMessages.length >= 10) break;
+        contextMessages.push({
+          role: "assistant",
+          content: "【真实仓库文件：" + file.path + "@" + snapshot.ref + " 片段 " + (index + 1) + (file.fallback ? "（未命中符号，提供文件头部片段）" : "（按 Issue 符号提取相关代码片段）") + "】\n" + chunk
+        });
+      }
+      if (contextMessages.length >= 10) break;
+    }
     const prompt = [
       "这是由 GitHub Issues 队列提交给聚合体代码模式的自动化任务。",
       "你已收到通过 GitHub API 实际读取的仓库文件内容；请基于这些文件和 Issue 正文分析，不要声称没有仓库上下文。",
