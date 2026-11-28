@@ -407,7 +407,8 @@ jobs:
             echo "- Ref: ${{ inputs.ref }}"
             echo "- Preview: ${{ inputs.preview_name }}"
             echo "- URL: ${PREVIEW_URL:-not-verified}"
-            echo "- Production KV/DO: not used\n            echo "- Task API auth/owner/repo isolation: verified in preview-only KV""
+            echo "- Production KV/DO: not used"
+            echo "- Task API auth/owner/repo isolation: verified in preview-only KV"
             echo "- Result: ${{ job.status }}"
           } >> "$GITHUB_STEP_SUMMARY"
 
