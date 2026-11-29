@@ -250,6 +250,28 @@ test('RUN-LIFECYCLE-05: cancel requests target only owned active Actions runs an
   assert.equal(saved.status, 'cancelling');
   assert.ok(saved.cancel_requested_at);
 });
+test('RUN-LIFECYCLE-05B: repeated cancel requests are idempotent while GitHub confirmation is pending', async () => {
+  const calls = [];
+  const f = loadRunFunctions(async (url, options) => {
+    calls.push({ url, method: options && options.method || 'GET' });
+    return { ok: true, status: 202 };
+  });
+  const env = makeEnv();
+  await f.codePersistRun(env, 'user-1', run('owner/alpha', 'feature/alpha', {
+    status: 'in_progress', conclusion: null, state: 'running'
+  }));
+  const first = await f.codeCancelRun(env, 'user-1', { repo: 'owner/alpha', run_id: '812345' });
+  const second = await f.codeCancelRun(env, 'user-1', { repo: 'owner/alpha', run_id: '812345' });
+  assert.equal(first.ok, true);
+  assert.equal(second.ok, true);
+  assert.equal(second.cancel_requested, true);
+  assert.equal(second.confirmed_cancelled, false);
+  assert.equal(calls.filter(call => call.method === 'POST').length, 1);
+  const saved = await f.codeRunLogs(env, 'user-1', 'owner/alpha', '812345');
+  assert.equal(saved.status, 'cancelling');
+  assert.ok(saved.cancel_requested_at);
+});
+
 test('RUN-LIFECYCLE-06: cancellation rejects cross-user, unknown and already terminal runs', async () => {
   const calls = [];
   const f = loadRunFunctions(async (url, options) => { calls.push(url); return { ok: true, status: 202 }; });
