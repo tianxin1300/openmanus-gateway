@@ -238,9 +238,10 @@
   }
   function startBoth() {
     if (bothBusy) return;
+    if (!window.confirm("同时启动会触发 Pages + Worker 生产部署到 main，可能更新线上网站和 Worker。临时分支请使用独立 Preview。确认继续？")) return;
     if (bothButton) { bothButton.disabled = true; bothButton.textContent = "启动中…"; }
     bothBusy = true; setBothStatus("正在请求后端启动 Pages + Worker…");
-    api("/api/code/both", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ref: "main" }) })
+    api("/api/code/both", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ref: "main", confirm_production: true }) })
       .then(function (r) { return r.json().catch(function () { return { ok: false, msg: "服务器返回非 JSON 响应（HTTP " + r.status + "）" }; }); })
       .then(function (j) {
         if (!j || !j.ok) {
