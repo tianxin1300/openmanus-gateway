@@ -444,14 +444,14 @@ test('P2-PERM-018: real HTTP merge route rejects missing confirm_merge before lo
   assert.ok(routeStart >= 0 && routeEnd > routeStart, 'public merge route markers exist');
   const routeBlock = worker.slice(routeStart, routeEnd);
   let lockCalls = 0, mergeCalls = 0;
-  const routeSource = `
-    async function route(request, env) {
-      const url = new URL(request.url);
-      const path = url.pathname;
-      ${routeBlock}
-      return new Response("not found", { status: 404 });
-    }
-  `;
+  const routeSource = [
+    'async function route(request, env) {',
+    'const url = new URL(request.url);',
+    'const path = url.pathname;',
+    routeBlock,
+    'return new Response("not found", { status: 404 });',
+    '}'
+  ].join('\\n');
   const handler = load(
     [userSource, mergePolicy, mergeWrapper, routeSource].join('\\n'),
     'route',
