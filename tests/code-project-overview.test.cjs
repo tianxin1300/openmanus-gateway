@@ -11,7 +11,7 @@ const overviewEnd = worker.indexOf('async function codeUpdateFile(', overviewSta
 assert.ok(overviewStart >= 0 && overviewEnd > overviewStart, 'project overview helpers exist');
 
 function loadOverview() {
-  const allowStart = worker.indexOf('const codePathOk =');
+  const allowStart = worker.indexOf('const codeRepoList =');
   const allowEnd = worker.indexOf('const CODE_VERIFY_WORKFLOW', allowStart);
   const guardStart = worker.indexOf('function codePathProtected(');
   const guardEnd = worker.indexOf('function codePushGuard(', guardStart);
