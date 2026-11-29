@@ -185,7 +185,7 @@ console.log('PASS: real Worker saved and reread the edited file on an isolated b
 
 const verification = await api('/api/code/verify', {
   method: 'POST',
-  body: JSON.stringify({ ref: workbench.branch })
+  body: JSON.stringify({ ref: workbench.branch, confirm_command: true })
 });
 if (!verification.ok || !verification.request_id) throw new Error('Workbench could not start verification for the edited branch');
 let verifyState = null;
@@ -201,7 +201,7 @@ console.log('PASS: Workbench editor Run/Verify dispatched GitHub Actions and rec
 
 const workbenchDiscard = await api('/api/code/branch/discard', {
   method: 'POST',
-  body: JSON.stringify({ repo, branch: workbench.branch })
+  body: JSON.stringify({ repo, branch: workbench.branch, confirm_delete: true })
 });
 if (!workbenchDiscard.ok || !workbenchDiscard.discarded || !workbenchDiscard.main_untouched) {
   throw new Error('Workbench temporary editor branch cleanup failed: ' + String(workbenchDiscard.msg || 'unknown response'));
