@@ -16,7 +16,7 @@ function loadFunction(startText, endText, stubs) {
     Date, String, Number, Object, Array, Set, Map, RegExp, JSON, Math,
   };
   vm.runInNewContext(
-    worker.slice(start, end) + '\\nglobalThis.invoke = ' + startText.match(/function\\s+(\\w+)/)[1] + ';',
+    worker.slice(start, end) + '\nglobalThis.invoke = ' + startText.match(/function\s+(\w+)/)[1] + ';',
     sandbox
   );
   return sandbox.invoke;
@@ -61,7 +61,7 @@ function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cle
       ok: true,
       data: { check_runs: diagnostics ? [{
         external_id: 'verify-request-1', conclusion: 'failure',
-        output: { summary: 'not ok 1 - injected assertion\\nAssertionError: expected 2, actual 1' }
+        output: { summary: 'not ok 1 - injected assertion\nAssertionError: expected 2, actual 1' }
       }] : [] }
     };
     if (url.endsWith('/actions/runs/303')) return { ok: true, data: { conclusion: 'success' } };
@@ -85,10 +85,10 @@ function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cle
     };
   };
   const codePendingDiscard = async () => { calls.push(['discard']); return discardResult; };
-  const codeVerifyErrorLines = value => String(value || '').split('\\n').filter(Boolean);
+  const codeVerifyErrorLines = value => String(value || '').split('\n').filter(Boolean);
   const invoke = loadFunction(
     'async function codeAutoDebugTick(',
-    '\\n\\nfunction codePendingView(',
+    '\n\nfunction codePendingView(',
     {
       codeGhApi, codePendingUpdate, codeAutoDebugRepair, codePendingDiscard,
       codeVerifyErrorLines, CODE_VERIFY_WORKFLOW: 'verify-project.yml',
@@ -132,7 +132,7 @@ test('P2-AUTO-RUNTIME-002: successful verification opens approval only after dis
   };
   const invoke = loadFunction(
     'async function codeAutoDebugTick(',
-    '\\n\\nfunction codePendingView(',
+    '\n\nfunction codePendingView(',
     {
       codeGhApi, codePendingUpdate, codeAutoDebugRepair: async () => { throw new Error('repair must not run on success'); },
       codePendingDiscard: async () => { throw new Error('discard must not run on success'); },
@@ -166,7 +166,7 @@ test('P2-AUTO-RUNTIME-004: missing request-matched diagnostics never invokes the
   let repairs = 0;
   const invoke = loadFunction(
     'async function codeAutoDebugTick(',
-    '\\n\\nfunction codePendingView(',
+    '\n\nfunction codePendingView(',
     {
       codeGhApi: async (_env, url) => {
         if (url.includes('/actions/workflows/verify-project.yml/runs?')) return {
