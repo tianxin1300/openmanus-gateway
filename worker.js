@@ -1712,7 +1712,7 @@ async function codeRetryRun(env, user, body = {}) {
       return { ok: false, status: 404, msg: "并行任务记录不匹配，未触发重试" };
     }
     const target = (old.runs || []).find(item => item.kind === targetKind);
-    if (!target || !/^\\d+$/.test(String(target.run_id || ""))) return { ok: false, status: 409, msg: "目标子任务没有真实 Actions run_id，不能重试" };
+    if (!target || !/^\d+$/.test(String(target.run_id || ""))) return { ok: false, status: 409, msg: "目标子任务没有真实 Actions run_id，不能重试" };
     if (target.status !== "completed" || !["failure", "cancelled", "timed_out", "action_required"].includes(String(target.conclusion || ""))) {
       return { ok: false, status: 409, msg: "只能重试已结束且失败/取消/超时的目标子任务" };
     }
