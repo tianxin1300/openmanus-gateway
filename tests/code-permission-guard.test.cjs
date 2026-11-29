@@ -18,7 +18,7 @@ function sourceOf(startText, endText) {
 }
 
 function load(source, name, globals = {}) {
-  const sandbox = { ...globals, Date, String, Number, Object, Array, Set, Map, Promise, JSON, Math };
+  const sandbox = { codeRunnerLockCall: async () => ({ ok: true }), ...globals, Date, String, Number, Object, Array, Set, Map, Promise, JSON, Math };
   vm.runInNewContext(source + '\nglobalThis.__tested = ' + name + ';', sandbox);
   return sandbox.__tested;
 }
