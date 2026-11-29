@@ -575,7 +575,8 @@ test('P0-02/03: expiry and force-clear lock pending before deleting the GitHub b
   assert.match(claimDO, /p\.status !== "discarding"/);
   assert.match(claimDO, /\["applying", "discarding"\]/);
   assert.match(claimDO, /async alarm\(\)/);
-  assert.match(claimDO, /this\.storage\.setAlarm\(now \+ CODE_PENDING_TTL_MS\)/);
+  assert.match(claimDO, /this\.storage\.setAlarm\(now \+ ttl\)/);
+  assert.match(claimDO, /autoVerifying \? 45 \* 60 \* 1000 : CODE_PENDING_TTL_MS/);
   assert.match(claimDO, /GitHub 临时分支删除失败/);
 });
 
