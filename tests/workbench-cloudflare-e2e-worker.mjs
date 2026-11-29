@@ -29,8 +29,14 @@ export default {
       }
       if (url.pathname === "/__e2e/kv/history" && request.method === "GET") {
         if (!env.KV) return json({ ok: false, msg: "KV is not bound" }, 503);
-        const rows = await env.KV.get("code:history:workbench-e2e", "json");
-        return json({ ok: true, rows: rows || [] });
+        const listed = await env.KV.list({ prefix: "code:history" });
+        const rows = [];
+        for (const key of listed.keys || []) {
+          const value = await env.KV.get(key.name, "json");
+          if (Array.isArray(value)) rows.push(...value.map(row => ({ ...row, _kv_key: key.name })));
+          else if (value) rows.push({ _kv_key: key.name, value });
+        }
+        return json({ ok: true, keys: (listed.keys || []).map(key => key.name), rows });
       }
       return json({ ok: false }, 404);
     }
