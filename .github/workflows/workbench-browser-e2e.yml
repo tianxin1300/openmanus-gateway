@@ -108,10 +108,12 @@ jobs:
           echo "FAIL: isolated preview did not return HTTP 200: $PREVIEW_URL" >&2
           exit 1
       - name: Run real Pages browser matrix
-        env:
-          PLAYWRIGHT_BASE_URL: ${{ env.PREVIEW_URL }}
+        shell: bash
         run: |
-          npx playwright test \
+          set -euo pipefail
+          test -n "$PREVIEW_URL" || { echo "::error::Preview URL was not carried into browser step"; exit 1; }
+          echo "Running browser matrix against $PREVIEW_URL"
+          PLAYWRIGHT_BASE_URL="$PREVIEW_URL" npx playwright test \
             --project=chromium-iphone \
             --project=webkit-iphone \
             --project=webkit-iphone13pro \
