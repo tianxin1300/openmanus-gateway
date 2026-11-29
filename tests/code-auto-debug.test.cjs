@@ -3,9 +3,75 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
 const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
 const studio = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'studio.js'), 'utf8');
+
+function loadProjectOverview() {
+  const start = worker.indexOf('function codeProjectContextSafePath(');
+  const end = worker.indexOf('async function codeUpdateFile(', start);
+  assert.ok(start >= 0 && end > start, 'project overview helpers must exist');
+  const sandbox = {
+    codeRepoOk: (_env, repo) => repo === 'owner/app',
+    codePathOk: value => typeof value === 'string' && !!value && !value.startsWith('/') && !value.split('/').includes('..'),
+    codePathProtected: value => /(^|\/)\.env(?:$|[.\/])/.test(String(value || ''))
+  };
+  vm.runInNewContext(worker.slice(start, end) + '\nglobalThis.__overview = codeProjectOverview;', sandbox);
+  return sandbox.__overview;
+}
+
+test('P2-CONTEXT-001: project overview records the full safe tree, purpose, scripts and redacted documentation', async () => {
+  const overview = loadProjectOverview();
+  const docs = {
+    'README.md': '# Demo\n\n这是项目用途说明。\n\nExample token: ghp_123456789012345678901234567890',
+    'package.json': JSON.stringify({ name: 'demo-app', description: 'A small demo application', scripts: { test: 'node --test', build: 'node build.js' }, dependencies: { tiny: '1.0.0' } }),
+    'docs/ARCHITECTURE.md': '# Architecture\n\nAPI_KEY=private-value'
+  };
+  const readCalls = [];
+  const tree = {
+    ok: true, truncated: false, totalFiles: 8,
+    files: ['README.md', 'package.json', 'docs/ARCHITECTURE.md', 'src/index.js', '.env', 'secrets/token.txt', 'keys/deploy.pem', 'tests/app.test.js']
+  };
+  const result = await overview({ CODE_REPOS: 'owner/app' }, 'owner/app', 'feature/context', tree, async (_env, _repo, file, ref) => {
+    readCalls.push({ file, ref });
+    return { ok: true, exists: true, text: docs[file] || '' };
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.path, 'PROJECT_CONTEXT.md');
+  assert.equal(result.ref, 'feature/context');
+  assert.equal(result.fileCount, 5);
+  assert.match(result.purpose, /A small demo application/);
+  assert.match(result.content, /src\/index\.js/);
+  assert.match(result.content, /tests\/app\.test\.js/);
+  assert.match(result.content, /package scripts: build, test/);
+  assert.match(result.content, /\[REDACTED\]/);
+  assert.doesNotMatch(result.content, /ghp_123456789012345678901234567890|private-value|secrets\/token\.txt|keys\/deploy\.pem/);
+  assert.deepEqual(readCalls.map(item => item.file), ['README.md', 'package.json', 'docs/ARCHITECTURE.md']);
+  assert.ok(readCalls.every(item => item.ref === 'feature/context'));
+});
+
+test('P2-CONTEXT-002: incomplete or oversized project trees fail closed instead of giving Agent a partial overview', async () => {
+  const overview = loadProjectOverview();
+  const read = async () => { throw new Error('reader must not run for incomplete trees'); };
+  const truncated = await overview({}, 'owner/app', 'main', { ok: true, truncated: true, files: ['README.md'] }, read);
+  assert.equal(truncated.ok, false);
+  assert.match(truncated.msg, /文件树不完整/);
+  const oversizedFiles = Array.from({ length: 1800 }, (_, index) => 'src/' + 'x'.repeat(28) + index + '.js');
+  const oversized = await overview({}, 'owner/app', 'main', { ok: true, truncated: false, totalFiles: oversizedFiles.length, files: oversizedFiles }, read);
+  assert.equal(oversized.ok, false);
+  assert.match(oversized.msg, /安全上下文上限/);
+});
+
+test('P2-CONTEXT-003: every code project task persists and injects PROJECT_CONTEXT.md before model edits', () => {
+  const start = worker.indexOf('async function codeProject(');
+  const end = worker.indexOf('async function codeConfirm(', start);
+  const project = worker.slice(start, end);
+  assert.match(project, /codeProjectOverview\(env, proj\.repo, branch, tree\)/);
+  assert.match(project, /env\.KV\.put\("code:project-context:"/);
+  assert.match(project, /【项目全景文件：" \+ overview\.path \+ "】/);
+  assert.match(project, /overview\.content/);
+});
 
 test('P2-AUTO-001: project tasks dispatch a real verification workflow before exposing approval', () => {
   const start = worker.indexOf('async function codeProject(');
