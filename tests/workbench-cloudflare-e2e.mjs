@@ -212,25 +212,6 @@ try {
     });
   }
 
-  // 25 multi-project cases: unique Worker-managed branch -> real readback -> discard.
-  for (let i=1;i<=25;i++) {
-    const project="live-project-"+runId+"-"+String(i).padStart(2,"0");
-    await liveCase("WB3-PROJECT-"+String(i).padStart(3,"0"),{repo,project,base:baseBranch},"branch/create -> branch/current -> branch/discard","unique code/ branch is persisted, returned and deleted without moving main","branch identity differs or cleanup fails",async()=>{
-      const createdProject=await worker("/api/code/branch/create",{method:"POST",body:{repo,project,base:baseBranch}});
-      assert.equal(createdProject.ok,true,"project "+i+" create: "+(createdProject.msg||""));
-      const projectBranch=createdProject.branch;
-      assert.ok(projectBranch&&projectBranch.startsWith("code/"));
-      extraBranches.push(projectBranch);
-      const currentProject=await worker("/api/code/branch/current?repo="+encodeURIComponent(repo));
-      assert.equal(currentProject.active,true);
-      assert.equal(currentProject.branch,projectBranch);
-      const discardedProject=await worker("/api/code/branch/discard",{method:"POST",body:{repo,branch:projectBranch}});
-      assert.equal(discardedProject.ok,true,"project "+i+" discard: "+(discardedProject.msg||""));
-      const afterDiscard=await worker("/api/code/branch/current?repo="+encodeURIComponent(repo));
-      assert.equal(afterDiscard.active,false);
-    });
-  }
-
   // 20 real security/permission cases. Denied requests must not create refs.
   const securityInputs=[
     ["missing bearer",null,repo,{repo,project:"sec-"+runId+"-01",base:baseBranch}],
@@ -351,7 +332,16 @@ try {
         assert.ok(historyRecord,"rollback requires a real history row from the prior real merge");
         assert.equal(authenticatedHistory.ok,true,"authenticated history route must respond successfully");
         assert.ok(authenticatedHistoryRecord,"authenticated /api/code/history must expose the same row found in raw KV; visible ids="+JSON.stringify(authenticatedHistoryRows.map(row=>row.id)));
-        const rollback=await worker("/api/code/rollback",{method:"POST",body:{repo,id:historyRecord.id}});
+        const rollbackHistory=await worker("/api/code/history?repo="+encodeURIComponent(repo),{allowStatuses:[400,401,403]});
+        const rollbackRows=Array.isArray(rollbackHistory.history)?rollbackHistory.history:[];
+        const rollbackRecord=rollbackRows.find(row=>row.id===historyRecord.id);
+        const rawHistoryNow=await worker("/__e2e/kv/history",{auth:false,e2e:true});
+        const rawHistoryRecord=(rawHistoryNow.rows||[]).find(row=>row.id===historyRecord.id);
+        console.log("OBSERVED HISTORY BEFORE ROLLBACK: "+JSON.stringify({authenticatedOk:rollbackHistory.ok,authenticatedIds:rollbackRows.map(row=>row.id),rawIds:(rawHistoryNow.rows||[]).map(row=>row.id),recordVisible:!!rollbackRecord,rawRecordVisible:!!rawHistoryRecord}));
+        assert.equal(rollbackHistory.ok,true,"authenticated history must still be readable immediately before rollback");
+        assert.ok(rollbackRecord,"rollback history row must survive preceding audit operations; visible ids="+JSON.stringify(rollbackRows.map(row=>row.id)));
+        assert.ok(rawHistoryRecord,"raw KV must still contain the original rollback row");
+        const rollback=await worker("/api/code/rollback",{method:"POST",body:{repo,id:rollbackRecord.id}});
         assert.equal(rollback.ok,true,"real rollback route: "+(rollback.msg||rollback.reply||""));
         assert.ok(rollback.commit_sha,"rollback must create a new commit");
         const rolledRef=await gh("git/ref/heads/"+baseBranch);
@@ -377,11 +367,31 @@ try {
     });
   }
 
-  assert.equal(liveAttempted,110,"all 110 live Worker/DO cases must be attempted; no skipped or mocked cases");
-  assert.equal(historyActorMatch,true,"real KV history must persist the resulting commit and authenticated actor");
-  console.log("L4 LIVE RESULT: "+livePassed+"/110 passed; "+liveFailed+" failed; "+(110-liveAttempted)+" not attempted.");
+  // 25 multi-project lifecycle checks run after rollback so their audit rows cannot evict the rollback fixture from the 20-entry history window.
+  for (let i=1;i<=25;i++) {
+    const project="live-project-"+runId+"-"+String(i).padStart(2,"0");
+    await liveCase("WB3-PROJECT-"+String(i).padStart(3,"0"),{repo,project,base:baseBranch},"branch/create -> branch/current -> branch/discard","unique code/ branch is persisted, returned and deleted without moving main","branch identity differs or cleanup fails",async()=>{
+      const createdProject=await worker("/api/code/branch/create",{method:"POST",body:{repo,project,base:baseBranch}});
+      assert.equal(createdProject.ok,true,"project "+i+" create: "+(createdProject.msg||""));
+      const projectBranch=createdProject.branch;
+      assert.ok(projectBranch&&projectBranch.startsWith("code/"));
+      extraBranches.push(projectBranch);
+      const currentProject=await worker("/api/code/branch/current?repo="+encodeURIComponent(repo));
+      assert.equal(currentProject.active,true);
+      assert.equal(currentProject.branch,projectBranch);
+      const discardedProject=await worker("/api/code/branch/discard",{method:"POST",body:{repo,branch:projectBranch}});
+      assert.equal(discardedProject.ok,true,"project "+i+" discard: "+(discardedProject.msg||""));
+      const afterDiscard=await worker("/api/code/branch/current?repo="+encodeURIComponent(repo));
+      assert.equal(afterDiscard.active,false);
+    });
+  }
+
+  const expectedLiveAttempts=115;
+  console.log("L4 LIVE RESULT: "+livePassed+"/"+expectedLiveAttempts+" passed; "+liveFailed+" failed; "+(expectedLiveAttempts-liveAttempted)+" not attempted.");
   if (liveFailures.length) console.error("L4 LIVE FAILURES: "+JSON.stringify(liveFailures));
-  assert.equal(liveFailed,0,"all 110 L4 live cases must pass; failures are reported after the full matrix completes");
+  assert.equal(liveAttempted,expectedLiveAttempts,"all 110 planned live cases plus 5 supplemental concurrent checks must be attempted");
+  assert.equal(historyActorMatch,true,"real KV history must persist the resulting commit and authenticated actor");
+  assert.equal(liveFailed,0,"all 110 planned live cases and 5 supplemental concurrent checks must pass; failures are reported after the full matrix completes");
 
   console.log(`PASS: real Worker HTTP routes, SQLite Durable Object lock contention/renew/release, KV branch/history persistence, and isolated GitHub merge verified. commit=${merged.commit_sha}`);
 } finally {
