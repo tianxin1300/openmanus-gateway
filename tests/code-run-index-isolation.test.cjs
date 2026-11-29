@@ -25,7 +25,12 @@ function loadRunFunctions(fetchImpl) {
   };
   sandbox.runnerCalls = [];
   const bothStatus = sourceOf('async function codeBothStatus', 'async function codeVerifyStart');
-  vm.runInNewContext(keys + '\n' + functions + '\n' + bothStatus + '\nglobalThis.out = { codeRunLogKey, codeRunIndexKey, codeRunIndexLoad, codeRunIndexSummary, codeRunIndexSave, codePersistRun, codeRunLogs, codeRuns, codeCancelRun, codeRefreshRun, codeBothStatus, runnerCalls };', sandbox);
+  const retry = sourceOf('async function codeRetryRun', 'async function codeGetFile');
+  sandbox.codeOwnerGuard = () => '';
+  sandbox.codeProductionConfirmation = body => body.confirm_production === true;
+  sandbox.codeCommandConfirmation = body => body.confirm_command === true;
+  sandbox.codeVerifyRepo = () => 'owner/alpha';
+  vm.runInNewContext(keys + '\n' + functions + '\n' + bothStatus + '\n' + retry + '\nglobalThis.out = { codeRunLogKey, codeRunIndexKey, codeRunIndexLoad, codeRunIndexSummary, codeRunIndexSave, codePersistRun, codeRunLogs, codeRuns, codeCancelRun, codeRefreshRun, codeBothStatus, codeRetryRun, runnerCalls };', sandbox);
   return sandbox.out;
 }
 function makeEnv() {
@@ -330,4 +335,38 @@ test('RUN-LIFECYCLE-10: parallel cancellation persists to the both key and refre
   assert.equal(refreshed.phase, 'cancelled');
   assert.ok(f.runnerCalls.some(args => args[2] === 'release'));
   assert.equal(calls.filter(x => x.method === 'POST').length, 1);
+});
+
+
+test('RUN-LIFECYCLE-12: parallel retry reruns only the failed child and preserves its successful sibling', async () => {
+  const calls = [];
+  const f = loadRunFunctions(async (url, options) => {
+    calls.push({ url, method: options && options.method || 'GET' });
+    return { ok: true, status: 201 };
+  });
+  const env = makeEnv();
+  const record = run('owner/alpha', 'main', {
+    request_id: 'both-retry-1', run_id: 'both-retry-1', task_id: 'both-retry-1',
+    kind: 'both', status: 'completed', conclusion: 'failure', state: 'failure',
+    runs: [
+      { kind: 'deploy', workflow: 'deploy-project.yml', run_id: '812345', status: 'completed', conclusion: 'success', state: 'success' },
+      { kind: 'worker', workflow: 'deploy-worker.yml', run_id: '812346', status: 'completed', conclusion: 'failure', state: 'failure', error_lines: ['worker failed'] }
+    ]
+  });
+  await f.codePersistRun(env, 'user-1', record);
+  await env.KV.put('code:verify:user-1:both', JSON.stringify(record));
+  const result = await f.codeRetryRun(env, 'user-1', {
+    kind: 'both', target_kind: 'worker', run_id: 'both-retry-1', confirm_production: true
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.retried_kind, 'worker');
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /actions\/runs\/812346\/rerun-failed-jobs$/);
+  assert.equal(calls[0].method, 'POST');
+  const saved = await env.KV.get('code:verify:user-1:both', 'json');
+  assert.equal(saved.runs.find(x => x.kind === 'deploy').conclusion, 'success');
+  assert.equal(saved.runs.find(x => x.kind === 'deploy').run_id, '812345');
+  assert.equal(saved.runs.find(x => x.kind === 'worker').status, 'queued');
+  assert.equal(saved.runs.find(x => x.kind === 'worker').conclusion, null);
+  assert.equal(saved.runs.find(x => x.kind === 'worker').run_id, '812346');
 });
