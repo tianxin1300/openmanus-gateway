@@ -134,15 +134,15 @@ test('WB3-MOBILE-011: file search control fits the narrow sidebar', async ({ pag
   });
 });
 
-test('WB3-MOBILE-012: editor text area uses wrapping-safe sizing', async ({ page }) => {
-  await mobileCase('WB3-MOBILE-012',{selector:'#wb-editor textarea'},'open workbench and inspect computed editor sizing','textarea width constrained to editor and box sizing border-box','textarea exceeds editor width or is missing',async()=>{
+test('WB3-MOBILE-012: editor host is width-constrained for wrapping-safe content', async ({ page }) => {
+  await mobileCase('WB3-MOBILE-012',{selector:'#wb-editor'},'open workbench and measure editor host constraints','editor host width fits its parent, min-width is zero, and overflow is contained','editor host widens its column or allows horizontal spill',async()=>{
     await openMobileWorkbench(page);
-    const editor=page.locator('#wb-editor textarea');
-    await expect(editor).toHaveCount(1);
-    const metrics=await editor.evaluate(el=>({width:el.getBoundingClientRect().width,parent:el.parentElement.getBoundingClientRect().width,box:getComputedStyle(el).boxSizing,wrap:getComputedStyle(el).whiteSpace}));
+    const editor=page.locator('#wb-editor');
+    await expect(editor).toBeVisible();
+    const metrics=await editor.evaluate(el=>({width:el.getBoundingClientRect().width,parent:el.parentElement.getBoundingClientRect().width,minWidth:getComputedStyle(el).minWidth,overflow:getComputedStyle(el).overflow}));
     expect(metrics.width).toBeLessThanOrEqual(metrics.parent+1);
-    expect(metrics.box).toBe('border-box');
-    expect(metrics.wrap).not.toBe('nowrap');
+    expect(metrics.minWidth).toBe('0px');
+    expect(metrics.overflow).toBe('hidden');
   });
 });
 
@@ -218,11 +218,12 @@ test('WB3-MOBILE-018: terminal output remains inside its own scroll container', 
   });
 });
 
-test('WB3-MOBILE-019: run log disclosure remains reachable in workbench', async ({ page }) => {
-  await mobileCase('WB3-MOBILE-019',{selector:'#wb-runlogs'},'open workbench and inspect run log disclosure bounds','run log disclosure is present and within viewport width','run log disclosure missing or horizontally clipped',async()=>{
+test('WB3-MOBILE-019: run log tab reveals a reachable log panel', async ({ page }) => {
+  await mobileCase('WB3-MOBILE-019',{selector:'#wb-runlogs-tab -> #wb-runlogs'},'open workbench, activate run log tab, and inspect panel bounds','log panel becomes visible and remains within viewport width','tab fails to reveal panel or panel is horizontally clipped',async()=>{
     await openMobileWorkbench(page);
+    await page.locator('#wb-runlogs-tab').click();
     const logs=page.locator('#wb-runlogs');
-    await expect(logs).toHaveCount(1);
+    await expect(logs).toBeVisible();
     const rect=await logs.boundingBox();
     expect(rect).not.toBeNull();
     expect(rect.x).toBeGreaterThanOrEqual(0);
