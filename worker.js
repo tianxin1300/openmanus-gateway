@@ -1817,15 +1817,15 @@ async function codePendingSweep(env) {
 function codeAutoDebugTestIntegrity(beforeFiles, afterFiles) {
   const count = (source, pattern) => (String(source || "").match(pattern) || []).length;
   for (const path of Object.keys(afterFiles || {})) {
-    if (!/(^|\\/)tests\\/.*\\.(?:test|spec)\\.[cm]?[jt]sx?$/i.test(path) && !/\\.(?:test|spec)\\.[cm]?[jt]sx?$/i.test(path)) continue;
+    if (!/(^|\/)tests\/.*\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(path) && !/\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(path)) continue;
     const before = String(beforeFiles && beforeFiles[path] || "");
     const after = String(afterFiles[path] || "");
-    const beforeTests = count(before, /\\b(?:test|it|describe)\\s*\\(/g);
-    const afterTests = count(after, /\\b(?:test|it|describe)\\s*\\(/g);
-    const beforeAssertions = count(before, /\\bassert\\.[A-Za-z_$][\\w$]*\\s*\\(|\\bexpect\\s*\\(/g);
-    const afterAssertions = count(after, /\\bassert\\.[A-Za-z_$][\\w$]*\\s*\\(|\\bexpect\\s*\\(/g);
-    const beforeSkips = count(before, /\\b(?:test|it|describe)\\.(?:skip|todo)\\s*\\(/g);
-    const afterSkips = count(after, /\\b(?:test|it|describe)\\.(?:skip|todo)\\s*\\(/g);
+    const beforeTests = count(before, /\b(?:test|it|describe)\s*\(/g);
+    const afterTests = count(after, /\b(?:test|it|describe)\s*\(/g);
+    const beforeAssertions = count(before, /\bassert\.[A-Za-z_$][\w$]*\s*\(|\bexpect\s*\(/g);
+    const afterAssertions = count(after, /\bassert\.[A-Za-z_$][\w$]*\s*\(|\bexpect\s*\(/g);
+    const beforeSkips = count(before, /\b(?:test|it|describe)\.(?:skip|todo)\s*\(/g);
+    const afterSkips = count(after, /\b(?:test|it|describe)\.(?:skip|todo)\s*\(/g);
     if (afterTests < beforeTests || afterAssertions < beforeAssertions || afterSkips > beforeSkips) {
       return { ok: false, msg: "自动修复安全检查拒绝：不得删除测试或断言，也不得把测试改成 skip/todo；请保留测试结构，只修正失败断言。" };
     }
@@ -1846,7 +1846,7 @@ async function codeAutoDebugRepair(env, user, pending) {
   const context = env.KV ? await env.KV.get("code:project-context:" + repo.toLowerCase(), "json").catch(() => null) : null;
   const auto = pending.auto_debug || {};
   const system = codeEditRules({ names: [pending.project || "项目"], repo }) +
-    "\n现在执行自动调试：只修复下面真实测试/构建日志指出的问题；不要绕过、删除或降低测试，不要修改无关文件。只能修改本次任务已经改动的文件。输出必须使用原有 SEARCH/REPLACE 修改块格式；如果无法安全修复，只回复 ASK: 无法安全定位的唯一原因。";
+    "\n现在执行自动调试：只修复下面真实测试/构建日志指出的问题；必须保留本次任务新增或修改的全部测试用例和断言，不得删除测试、删除断言、skip/todo、条件化绕过或降低测试强度；对失败断言只做最小纠正。不要修改无关文件，只能修改本次任务已经改动的文件。输出必须使用原有 SEARCH/REPLACE 修改块格式；如果无法安全修复，只回复 ASK: 无法安全定位的唯一原因。";
   const userMessage = [
     "项目全景：", context && context.content ? context.content : "（项目全景暂不可用）",
     "\n本次验证失败步骤：" + String(auto.failed_step || "测试/构建"),
