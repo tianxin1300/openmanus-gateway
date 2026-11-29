@@ -90,9 +90,13 @@ jobs:
           name = "TEST_KV"
           class_name = "E2EKV"
 
+          [[durable_objects.bindings]]
+          name = "CODE_RUNNER"
+          class_name = "CodeRunnerDO"
+
           [[migrations]]
           tag = "code-auto-debug-e2e-v1"
-          new_sqlite_classes = ["CodeClaimDO", "E2EKV"]
+          new_sqlite_classes = ["CodeClaimDO", "CodeRunnerDO", "E2EKV"]
           EOF
 
           npx --yes wrangler@4 deploy --config wrangler.code-auto-debug-e2e.toml 2>&1 | tee /tmp/code-auto-debug-worker-deploy.log
@@ -147,7 +151,7 @@ jobs:
 
           [[migrations]]
           tag = "code-auto-debug-e2e-cleanup-v2"
-          deleted_classes = ["CodeClaimDO", "E2EKV"]
+          deleted_classes = ["CodeClaimDO", "CodeRunnerDO", "E2EKV"]
           EOF
               if ! npx --yes wrangler@4 deploy --config wrangler.code-auto-debug-cleanup.toml; then
                 echo "::error::Durable Object cleanup migration failed; preserving the isolated Worker."
@@ -167,7 +171,7 @@ jobs:
             fi
             rm -f wrangler.code-auto-debug-e2e.toml wrangler.code-auto-debug-cleanup.toml
             if [ "$CLEANUP_FAILED" != "0" ]; then exit 1; fi
-            echo "PASS: isolated Worker and both Durable Objects cleanup completed."
+            echo "PASS: isolated Worker and all three Durable Objects cleanup completed."
           fi
 
       - name: Delete disposable E2E trigger branch
