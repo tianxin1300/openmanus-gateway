@@ -1814,20 +1814,20 @@ async function codeRetryRun(env, user, body = {}) {
     await codeRunnerLockCall(env, user, "release", { request_id: retryLockId });
     return { ok: false, status: 409, msg: "任务状态已变化；该运行已被重试或不再符合重试条件" };
   }
-  const rerun = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/actions/runs/" + encodeURIComponent(runId) + "/rerun-failed-jobs", { method: "POST" });
-  if (!rerun.ok) {
+  try {
+    const rerun = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/actions/runs/" + encodeURIComponent(runId) + "/rerun-failed-jobs", { method: "POST" });
+    if (!rerun.ok) return { ok: false, status: rerun.status, msg: "请求 GitHub 重跑失败任务失败：" + rerun.msg };
+    latest.status = "queued"; latest.conclusion = null; latest.state = "queued";
+    latest.phase = kind === "deploy" ? "modifying" : "testing";
+    latest.error_lines = []; latest.logs = []; latest.failed_step = "";
+    latest.retry_count = Number(latest.retry_count || 0) + 1;
+    latest.retry_at = new Date().toISOString(); latest.updated_at = latest.retry_at;
+    if (env.KV) await env.KV.put(key, JSON.stringify(latest), { expirationTtl: 86400 });
+    await codePersistRun(env, user, latest);
+    return { ok: true, ...latest, message: "已请求 GitHub 重跑这次运行中失败的任务，没有创建新的验证任务" };
+  } finally {
     await codeRunnerLockCall(env, user, "release", { request_id: retryLockId });
-    return { ok: false, status: rerun.status, msg: "请求 GitHub 重跑失败任务失败：" + rerun.msg };
   }
-  latest.status = "queued"; latest.conclusion = null; latest.state = "queued";
-  latest.phase = kind === "deploy" ? "modifying" : "testing";
-  latest.error_lines = []; latest.logs = []; latest.failed_step = "";
-  latest.retry_count = Number(latest.retry_count || 0) + 1;
-  latest.retry_at = new Date().toISOString(); latest.updated_at = latest.retry_at;
-  if (env.KV) await env.KV.put(key, JSON.stringify(latest), { expirationTtl: 86400 });
-  await codePersistRun(env, user, latest);
-  await codeRunnerLockCall(env, user, "release", { request_id: retryLockId });
-  return { ok: true, ...latest, message: "已请求 GitHub 重跑这次运行中失败的任务，没有创建新的验证任务" };
 }
 async function codeGetFile(env, repo, path, ref) {   // = MCP get_file
   if (!env.GH_PAT) return { ok: false, msg: "GH_PAT 没有配置" };
