@@ -117,10 +117,23 @@ jobs:
           EOF
 
           TOKEN_KEY="$(python3 -c 'import os,urllib.parse; print(urllib.parse.quote("token:"+os.environ["WORKER_TEST_TOKEN"], safe=""))')"
-          curl -fsS -X PUT "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces/$KV_NAMESPACE_ID/values/$TOKEN_KEY" \
-            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-            -H "Content-Type: text/plain" \
-            --data-binary "$TEST_USER" > /dev/null
+          TOKEN_WRITTEN=false
+          for attempt in 1 2 3 4 5; do
+            TOKEN_STATUS="$(curl -sS -o /tmp/code-auto-debug-kv-token.json -w '%{http_code}' -X PUT "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces/$KV_NAMESPACE_ID/values/$TOKEN_KEY" \
+              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              -H "Content-Type: text/plain" \
+              --data-binary "$TEST_USER")"
+            if [ "$TOKEN_STATUS" = "200" ] || [ "$TOKEN_STATUS" = "201" ]; then TOKEN_WRITTEN=true; break; fi
+            if [ "$TOKEN_STATUS" = "429" ] || [ "$TOKEN_STATUS" -ge 500 ]; then
+              echo "Cloudflare KV token write rate-limited (HTTP $TOKEN_STATUS), attempt $attempt/5."
+              sleep $((attempt * 10))
+              continue
+            fi
+            cat /tmp/code-auto-debug-kv-token.json
+            echo "::error::Cloudflare KV token write failed with HTTP $TOKEN_STATUS."
+            exit 1
+          done
+          test "$TOKEN_WRITTEN" = "true" || { cat /tmp/code-auto-debug-kv-token.json; echo "::error::Cloudflare KV token write exhausted retries."; exit 1; }
 
           npx --yes wrangler@4 deploy --config wrangler.code-auto-debug-e2e.toml 2>&1 | tee /tmp/code-auto-debug-worker-deploy.log
           echo "DO_PROVISIONED=true" >> "$GITHUB_ENV"
