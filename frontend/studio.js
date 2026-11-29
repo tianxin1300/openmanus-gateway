@@ -456,6 +456,9 @@
     if (!p || !(p.pending_id || p.id) || !Number.isInteger(Number(p.version)) || !p.project) {
       busy(false); say("预览信息不完整，请先刷新改动预览再操作。", "om-errc"); return;
     }
+    var selected = yes ? selectedPaths() : [];
+    if (!yes && !window.confirm("不推会删除本次临时分支及其中的未接受改动，main 不会改变。确定拒绝？")) return;
+    if (yes && !selected.length && !window.confirm("没有选择接受任何文件；继续将删除本次临时分支及全部未接受改动。确定继续？")) return;
     var operationId = "studio-" + (window.crypto && typeof window.crypto.randomUUID === "function" ? window.crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2));
     var payload = {
       yes: !!yes,
@@ -464,7 +467,8 @@
       version: Number(p.version),
       project: String(p.project),
       operation_id: operationId,
-      accepted_paths: yes ? selectedPaths() : null,
+      accepted_paths: yes ? selected : null,
+      confirm_delete: !yes || (yes && !selected.length),
       conflict_resolutions: conflictChoices
     };
     busy(true); say(yes ? "正在接受并合并到 " + (p.baseBranch || "main") + "…" : "正在拒绝并删除临时修改…");

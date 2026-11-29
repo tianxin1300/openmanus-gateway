@@ -642,6 +642,9 @@ async function codeMergeTempBranch(env, repo, branch, base, message, expectedBas
 function codeMergeConfirmation(body) {
   return !!(body && body.confirm_merge === true);
 }
+function codeRollbackConfirmation(body) {
+  return !!(body && body.confirm_rollback === true);
+}
 const codeHistoryKey = (user, repo) => "code:history:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160);
 async function codeHistoryLoad(env, user, repo) {
   if (!env.KV || !codeRepoOk(env, repo)) return [];
@@ -1205,6 +1208,7 @@ async function codeRollbackUnlocked(env, user, body) {
 async function codeRollback(env, user, body) {
   const repo = String(body && body.repo || "");
   if (!codeRepoOk(env, repo)) return { ok: false, msg: "回滚仓库不在 CODE_REPOS 授权名单内" };
+  if (!codeRollbackConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, msg: "回滚会修改主分支文件，必须先明确确认。" };
   const rows = await codeHistoryLoad(env, user, repo);
   const item = rows.find((x) => x.id === String(body && body.id || "")) || rows[Number(body && body.index)];
   if (!item || String(item.repo || "").toLowerCase() !== repo.toLowerCase()) return { ok: false, msg: "当前项目没有可回滚的历史记录" };
@@ -1960,6 +1964,8 @@ async function codeAutoDebugRepair(env, user, pending) {
   if (!paths.length) return { ok: false, msg: "待修复任务没有可定位的变更文件" };
   const files = {}, shas = {};
   for (const path of paths) {
+    const guard = codePushGuard(env, user, repo, path);
+    if (guard) return { ok: false, msg: "自动修复写入被权限策略拒绝：" + path + "：" + guard };
     const current = await codeGetFile(env, repo, path, branch);
     if (!current.ok || !current.exists) return { ok: false, msg: "读取临时分支文件失败：" + path + "：" + (current.msg || "文件不存在") };
     files[path] = current.text; shas[path] = current.sha;
@@ -2255,13 +2261,16 @@ async function codeConfirm(env, user, yes, input = {}) {
   const pending = await codePendingLoad(env, user, scopeRepo);
   if (!pending || !Array.isArray(pending.edits) || !pending.edits.length) return { ok: false, reply: "没有待推送的修改（可能放了超过 1 小时，已经过期）。" };
   if (["verifying", "repairing", "rolling_back"].includes(pending.status)) return { ok: false, pending: true, reply: "自动测试/修复尚未完成，当前不能接受或拒绝；请等待自动验证结果。" };
+  if (!yes && !codeDeleteConfirmation(input)) return { ok: false, status: 409, confirmation_required: true, reply: "拒绝待处理修改会删除临时分支及其中的未接受改动，必须先明确确认。" };
+  const selectedPaths = Array.isArray(input.accepted_paths) ? new Set(input.accepted_paths.map(String)) : null;
+  if (yes && selectedPaths && !pending.edits.some((edit) => selectedPaths.has(edit.path)) && !codeDeleteConfirmation(input)) return { ok: false, status: 409, confirmation_required: true, reply: "没有接受的文件将删除临时分支及全部未接受改动，必须先明确确认。" };
   const pendingId = String(input.pending_id || ""), project = String(input.project || ""), operationId = String(input.operation_id || ""), version = Number(input.version);
   if (!pendingId || !project || !operationId || !Number.isInteger(version)) return { ok: false, msg: "确认请求必须带 pending_id、version、project、operation_id" };
   const claim = await codeClaimCall(env, user, scopeRepo, "claim", { pending_id: pendingId, version, project, operation_id: operationId, yes });
   if (claim.replayed && claim.result) return claim.result;
   if (claim.in_progress) return { ok: false, pending: true, busy: true, replayed: true, reply: claim.msg || "相同操作正在处理，请等待第一次请求完成" };
   if (!claim.ok || !claim.claimed) return { ok: false, pending: !!claim.pending, conflict: !!claim.conflict, busy: !!claim.busy, reply: claim.msg || "待推送内容已变化，请刷新预览后再操作。" };
-  const selected = Array.isArray(input.accepted_paths) ? new Set(input.accepted_paths.map(String)) : null;
+  const selected = selectedPaths;
   const pend = selected ? { ...claim.pending, edits: claim.pending.edits.filter((e) => selected.has(e.path)) } : claim.pending;
   const finish = async (status, result, edits) => {
     const done = await codeClaimCall(env, user, scopeRepo, "finish", { pending_id: pendingId, operation_id: operationId, status, result, edits });
@@ -2391,7 +2400,8 @@ async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, rep
     const pendingRepo = selectedProject ? selectedProject.repo : requestedProject;
     const pending = await codePendingLoad(env, user, pendingRepo);
     if (!pending) return null;
-    return await codeConfirm(env, user, !/^\s*(不推|别推|取消)/.test(text), { repo: pendingRepo, pending_id: pending.id, version: pending.version, project: pending.project, operation_id: "chat-" + (crypto.randomUUID ? crypto.randomUUID() : rand(12)) });
+    const yes = !/^\s*(不推|别推|取消)/.test(text);
+    return await codeConfirm(env, user, yes, { repo: pendingRepo, pending_id: pending.id, version: pending.version, project: pending.project, operation_id: "chat-" + (crypto.randomUUID ? crypto.randomUUID() : rand(12)), confirm_delete: !yes });
   }
   if (o.forced || kind === "edit") {   // v105：开了代码模式（forced）就一定进来，不再猜这句话说了什么
     const nm = CODE_EDIT_RE.exec(String(text)), name = nm ? nm[1] : String(o.project || "");
@@ -10277,7 +10287,7 @@ async function handle(request, env, ctx) {
       const yes = b.yes === true || b.yes === "true", no = b.yes === false || b.yes === "false";
       if (!yes && !no) return json({ ok: false, msg: "yes 必须是 true（推）或 false（不推）" }, 400);
       if (!b.pending_id || !Number.isInteger(Number(b.version)) || !b.project || !b.operation_id) return json({ ok: false, msg: "确认请求必须带 pending_id、version、project、operation_id" }, 400);
-      const r = await codeConfirm(env, user, yes, { repo: String(b.repo || ""), pending_id: String(b.pending_id), version: Number(b.version), project: String(b.project), operation_id: String(b.operation_id), accepted_paths: Array.isArray(b.accepted_paths) ? b.accepted_paths.map(String).slice(0, 100) : null, conflict_resolutions: b.conflict_resolutions && typeof b.conflict_resolutions === "object" ? b.conflict_resolutions : {} });
+      const r = await codeConfirm(env, user, yes, { repo: String(b.repo || ""), pending_id: String(b.pending_id), version: Number(b.version), project: String(b.project), operation_id: String(b.operation_id), accepted_paths: Array.isArray(b.accepted_paths) ? b.accepted_paths.map(String).slice(0, 100) : null, confirm_delete: b.confirm_delete === true, conflict_resolutions: b.conflict_resolutions && typeof b.conflict_resolutions === "object" ? b.conflict_resolutions : {} });
       return json(r, r.ok ? 200 : 400);
     }
 
