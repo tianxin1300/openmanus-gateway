@@ -151,8 +151,9 @@ try {
 
   const history = await worker("/__e2e/kv/history", { auth: false, e2e: true });
   assert.equal(history.ok, true);
-  const historyActorMatch = history.rows.some(row => row.commit_sha === merged.commit_sha && row.actor === actor);
-  console.log("OBSERVED REAL KV HISTORY: " + JSON.stringify(history.rows));
+  const historyRecord = history.rows.find(row => row.commit_sha === merged.commit_sha && row.actor === actor);
+  const historyActorMatch = !!historyRecord;
+  console.log("OBSERVED REAL KV HISTORY: " + JSON.stringify({keys:history.keys,rows:history.rows}));
 
   const missingTemp = await fetch(`https://api.github.com/repos/${repo}/git/ref/heads/${tempBranch.split("/").map(encodeURIComponent).join("/")}`, {
     headers: { Authorization: `Bearer ${githubToken}`, Accept: "application/vnd.github+json" }
@@ -302,21 +303,32 @@ try {
     const project="recover-"+runId+"-"+String(i).padStart(2,"0");
     await liveCase("WB3-RECOVER-"+String(i).padStart(3,"0"),{repo,project,base:baseBranch,attempt:i},"real branch create/discard retry or invalid-base recovery","failure surfaced, recoverable record retained or cleanup idempotent","failure reported as success or untracked ref remains",async()=>{
       if(i===1){
-        const bad=await worker("/api/code/branch/create",{method:"POST",body:{repo,project,base:"missing-base-"+runId}});
-        assert.equal(bad.ok,false);
+        const bad=await rawWorker("/api/code/branch/create",{method:"POST",tokenValue:token,bodyText:JSON.stringify({repo,project,base:"missing-base-"+runId})});
+        assert.ok(bad.status>=400||bad.data?.ok===false,"missing base must fail closed");
         const currentBad=await worker("/api/code/branch/current?repo="+encodeURIComponent(repo));
         assert.equal(currentBad.active,false);
       }else if(i===2){
-        const missing=await worker("/api/code/branch/discard",{method:"POST",body:{repo,branch:"code/not-created-"+runId}});
-        assert.ok(missing.ok===true||missing.already_absent===true);
+        const missing=await rawWorker("/api/code/branch/discard",{method:"POST",tokenValue:token,bodyText:JSON.stringify({repo,branch:"code/not-created-"+runId})});
+        assert.ok(missing.status>=400||missing.data?.ok===false||missing.data?.already_absent===true);
+      }else if(i===3){
+        assert.ok(historyRecord,"rollback requires a real history row from the prior real merge");
+        const rollback=await worker("/api/code/rollback",{method:"POST",body:{repo,id:historyRecord.id}});
+        assert.equal(rollback.ok,true,"real rollback route: "+(rollback.msg||rollback.reply||""));
+        assert.ok(rollback.commit_sha,"rollback must create a new commit");
+        const rolledRef=await gh("git/ref/heads/"+baseBranch);
+        assert.equal(rolledRef.object.sha,rollback.commit_sha,"rollback must advance the disposable target ref");
+        const rolledCommit=await gh("git/commits/"+rollback.commit_sha);
+        assert.ok(rolledCommit.parents.some(parent=>parent.sha===merged.commit_sha),"rollback commit must preserve merge commit as parent");
+        const rolledFile=await fetch("https://api.github.com/repos/"+repo+"/contents/"+encodeURIComponent(testPath)+"?ref="+encodeURIComponent(baseBranch),{headers:{Authorization:"Bearer "+githubToken,Accept:"application/vnd.github+json"}});
+        assert.equal(rolledFile.status,404,"rollback must restore the file's absent state from previous SHA");
       }else{
         const createdRecovery=await worker("/api/code/branch/create",{method:"POST",body:{repo,project,base:baseBranch}});
         assert.equal(createdRecovery.ok,true,"recovery "+i+" create");
         const recoveryBranch=createdRecovery.branch;
         extraBranches.push(recoveryBranch);
         if(i%3===0){
-          const wrong=await worker("/api/code/branch/discard",{method:"POST",body:{repo,branch:"code/wrong-"+i}});
-          assert.equal(wrong.ok,false);
+          const wrong=await rawWorker("/api/code/branch/discard",{method:"POST",tokenValue:token,bodyText:JSON.stringify({repo,branch:"code/wrong-"+i})});
+          assert.ok(wrong.status>=400||wrong.data?.ok===false,"wrong branch identity must be rejected");
         }
         const discardedRecovery=await worker("/api/code/branch/discard",{method:"POST",body:{repo,branch:recoveryBranch}});
         assert.equal(discardedRecovery.ok,true,"recovery "+i+" discard");
