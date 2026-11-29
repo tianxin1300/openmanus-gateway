@@ -1142,15 +1142,30 @@ async function codeRollbackUnlocked(env, user, body) {
   if (!target.ok || !targetTree) return { ok: false, msg: "读取回滚目标版本失败：" + (target.msg || "没有 tree SHA") };
   const changedPaths = Array.isArray(item.files) ? [...new Set(item.files.map((p) => String(p || "")).filter(codePathOk))] : [];
   if (!changedPaths.length) return { ok: false, msg: "该历史记录没有可核验的文件清单，拒绝执行整仓库回滚" };
-  const [currentTreeData, targetTreeData] = await Promise.all([
+  if (!/^[0-9a-f]{40}$/i.test(String(item.commit_sha || ""))) {
+    return { ok: false, msg: "历史记录缺少可核验的任务提交 SHA，拒绝覆盖当前文件" };
+  }
+  const appliedCommit = await codeGhApi(env, "https://api.github.com/repos/" + targetRepo + "/git/commits/" + encodeURIComponent(item.commit_sha));
+  const appliedTree = String(appliedCommit.data && appliedCommit.data.tree && appliedCommit.data.tree.sha || "");
+  if (!appliedCommit.ok || !appliedTree) return { ok: false, msg: "读取原任务提交文件树失败：" + (appliedCommit.msg || "没有 tree SHA") };
+  const [currentTreeData, targetTreeData, appliedTreeData] = await Promise.all([
     codeGhApi(env, "https://api.github.com/repos/" + targetRepo + "/git/trees/" + encodeURIComponent(currentTree) + "?recursive=1"),
-    codeGhApi(env, "https://api.github.com/repos/" + targetRepo + "/git/trees/" + encodeURIComponent(targetTree) + "?recursive=1")
+    codeGhApi(env, "https://api.github.com/repos/" + targetRepo + "/git/trees/" + encodeURIComponent(targetTree) + "?recursive=1"),
+    codeGhApi(env, "https://api.github.com/repos/" + targetRepo + "/git/trees/" + encodeURIComponent(appliedTree) + "?recursive=1")
   ]);
-  if (!currentTreeData.ok || !targetTreeData.ok || currentTreeData.data.truncated || targetTreeData.data.truncated) {
+  if (!currentTreeData.ok || !targetTreeData.ok || !appliedTreeData.ok ||
+      currentTreeData.data.truncated || targetTreeData.data.truncated || appliedTreeData.data.truncated) {
     return { ok: false, msg: "读取完整文件树失败或结果被截断，未执行回滚" };
   }
   const currentEntries = new Map((currentTreeData.data.tree || []).filter((x) => x.type === "blob").map((x) => [x.path, x]));
   const targetEntries = new Map((targetTreeData.data.tree || []).filter((x) => x.type === "blob").map((x) => [x.path, x]));
+  const appliedEntries = new Map((appliedTreeData.data.tree || []).filter((x) => x.type === "blob").map((x) => [x.path, x]));
+  const signature = (entry) => entry ? [entry.type, entry.mode, entry.sha].join(":") : "";
+  for (const path of changedPaths) {
+    if (signature(currentEntries.get(path)) !== signature(appliedEntries.get(path))) {
+      return { ok: false, conflict: true, msg: "文件 " + path + " 在该任务提交之后又发生变化，已拒绝回滚以保护后续用户改动；请先人工核对。" };
+    }
+  }
   const treeChanges = [];
   for (const path of changedPaths) {
     const entry = targetEntries.get(path);
