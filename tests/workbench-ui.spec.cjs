@@ -584,18 +584,10 @@ test("mobile editor previews AI completion and inserts it only after explicit ac
 test("profile settings edit personal preferences and project style through the authorized project API", async ({ page }) => {
   const state = fixtures();
   await installApiFixtures(page, state);
+  await page.addInitScript(() => localStorage.setItem("openmanus_token", "playwright-ui-token"));
   await page.goto("/", { waitUntil: "domcontentloaded" });
-  await page.evaluate(() => localStorage.setItem("openmanus_token", "playwright-ui-token"));
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await page.addStyleTag({ content: "#auth-mask { display: none !important; }" });
-  await page.evaluate(() => {
-    const mask = document.getElementById("auth-mask");
-    if (mask) mask.classList.add("hidden");
-    document.body.classList.remove("auth-locked");
-    setAuthToken("playwright-ui-token");
-  });
   await expect(page.locator("#auth-mask")).toBeHidden();
-  if (await page.evaluate(() => window.matchMedia("(max-width: 820px)").matches)) {
+  if (!(await page.locator("#user-settings").isInViewport())) {
     await page.locator("#menu").click();
   }
   await expect(page.locator("#user-settings")).toBeInViewport();
