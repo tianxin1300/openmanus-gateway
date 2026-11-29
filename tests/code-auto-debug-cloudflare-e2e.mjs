@@ -153,3 +153,5 @@ throw new Error('Timed out waiting for real automatic repair; last state=' + JSO
 }));
 
 // Real-chat E2E: route the injected task through POST /v1/chat/completions with code_mode=true.
+
+// Trigger a fresh workflow event after the real-chat endpoint variant was committed.
