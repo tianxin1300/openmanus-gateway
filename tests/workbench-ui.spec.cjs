@@ -584,8 +584,11 @@ test("mobile editor previews AI completion and inserts it only after explicit ac
 test("profile settings edit personal preferences and project style through the authorized project API", async ({ page }) => {
   const state = fixtures();
   await installApiFixtures(page, state);
-  await page.addInitScript(() => localStorage.setItem("openmanus_token", "playwright-ui-token"));
   await page.goto("/", { waitUntil: "domcontentloaded" });
+  // Seed auth storage only after the preview origin is committed, then reload so
+  // the application reads the fixture token during its normal startup path.
+  await page.evaluate(() => localStorage.setItem("openmanus_token", "playwright-ui-token"));
+  await page.reload({ waitUntil: "domcontentloaded" });
   await expect(page.locator("#auth-mask")).toBeHidden();
   if (!(await page.locator("#user-settings").isInViewport())) {
     await page.locator("#menu").click();
