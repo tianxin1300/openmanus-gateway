@@ -149,6 +149,7 @@ test('P2-PERM-005: retrying commands or production deploys repeats the matching 
     codeProductionConfirmation: policy.codeProductionConfirmation,
     codeRepoOk: () => true,
     codeVerifyRepo: () => 'owner/repo',
+    codeRunnerLockCall: async () => ({ ok: true }),
     codeGhApi: async (_env, url, options) => { calls.push({ url, options }); return { ok: true }; },
     codePersistRun: async () => ({ ok: true })
   });
