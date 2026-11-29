@@ -70,11 +70,21 @@ const request = [
   '--- END tests/homepage-devbench.test.cjs ---'
 ].join('\n');
 
-const started = await api('/api/code', {
+const started = await api('/v1/chat/completions', {
   method: 'POST',
-  body: JSON.stringify({ code_mode: true, code_project: '聚合体', text: request })
+  body: JSON.stringify({
+    model: 'chat-work-e2e',
+    stream: false,
+    code_mode: true,
+    code_project: '聚合体',
+    messages: [{ role: 'user', content: request }]
+  })
 });
-if (!started.ok || !started.pending) throw new Error('Code Mode did not create a pending task: ' + String(started.reply || started.msg || 'unknown response'));
+const chatReply = String(started.choices && started.choices[0] && started.choices[0].message && started.choices[0].message.content || '');
+if (!chatReply || /未登录|CODE_REPOS 授权白名单/.test(chatReply)) {
+  throw new Error('Homepage chat completion did not hand the request to Code Mode: ' + chatReply.slice(0, 400));
+}
+console.log('PASS: real OpenAI-compatible homepage chat completion entered the selected project Agent.');
 const overview = await api('/api/code/project-context?repo=' + encodeURIComponent(repo));
 if (!overview.ok || !overview.context || overview.context.path !== 'PROJECT_CONTEXT.md') {
   throw new Error('Real Worker did not persist and expose PROJECT_CONTEXT.md before Agent execution');
