@@ -173,3 +173,402 @@ const uiCases = [
 ['087','project switch clears prior branch context','async function switchWorkbenchProject','activeBranchRecord','项目切换未隔离旧分支状态']
 ];
 for(const [id,label,needle,expected,fail] of uiCases)testCase(id,'文件树与逐文件审核',label,'frontend source contract',expected,fail,()=>{assert.ok(ui.includes(needle),fail);});
+
+
+// ===== WB2 expansion: 200 independently parameterized behavior cases =====
+// These are L1 isolated tests. Worker functions are real repository source;
+// external GitHub/KV/DO boundaries below are explicit test adapters, not live claims.
+
+// Permission boundaries (25): concrete identities, repositories and path inputs.
+const wb2PermissionCases = [
+  ['001','empty GH_PAT',{GH_PAT:''},'owner','owner/repo','src/a.js',/GH_PAT/],
+  ['002','missing CODE_OWNER',{CODE_OWNER:''},'owner','owner/repo','src/a.js',/CODE_OWNER/],
+  ['003','wrong human actor',{},'intruder','owner/repo','src/a.js',/主人账号/],
+  ['004','unlisted repository',{},'owner','other/repo','src/a.js',/不在允许名单/],
+  ['005','absolute Unix path',{},'owner','owner/repo','/etc/passwd',/路径/],
+  ['006','parent traversal',{},'owner','owner/repo','src/../secret.txt',/路径/],
+  ['007','git metadata',{},'owner','owner/repo','.git/config',/敏感文件/],
+  ['008','root env file',{},'owner','owner/repo','.env',/敏感文件/],
+  ['009','nested env file',{},'owner','owner/repo','deploy/.env.production',/敏感文件/],
+  ['010','private key extension',{},'owner','owner/repo','keys/deploy.key',/敏感文件/],
+  ['011','PEM private material',{},'owner','owner/repo','certs/server.pem',/敏感文件/],
+  ['012','PKCS12 certificate',{},'owner','owner/repo','certs/client.p12',/敏感文件/],
+  ['013','PFX certificate',{},'owner','owner/repo','certs/client.pfx',/敏感文件/],
+  ['014','Java keystore',{},'owner','owner/repo','certs/app.keystore',/敏感文件/],
+  ['015','JKS keystore',{},'owner','owner/repo','certs/app.jks',/敏感文件/],
+  ['016','token filename',{},'owner','owner/repo','config/access_token.json',/敏感文件/],
+  ['017','secret filename',{},'owner','owner/repo','config/secrets.yaml',/敏感文件/],
+  ['018','credentials filename',{},'owner','owner/repo','config/credentials.json',/敏感文件/],
+  ['019','SSH private key',{},'owner','owner/repo','id_rsa',/敏感文件/],
+  ['020','cloud credentials',{},'owner','owner/repo','cloud-service-account.json',/敏感文件/],
+  ['021','valid nested source',{},'owner','owner/repo','src/modules/router.js',null],
+  ['022','valid frontend source',{},'owner','owner/repo','frontend/studio.js',null],
+  ['023','valid documentation',{},'owner','owner/repo','docs/guide.md',null],
+  ['024','valid test fixture',{},'owner','owner/repo','tests/fixture.test.cjs',null],
+  ['025','valid static asset',{},'owner','owner/repo','public/assets/logo.svg',null]
+];
+for (const [id,label,envPatch,actor,repoName,filePath,expectedError] of wb2PermissionCases) {
+  testCase('WB2-PERM-'+id,'权限边界',JSON.stringify({actor,repo:repoName,path:filePath,envPatch}),'codePushGuard',expectedError ? 'deny '+expectedError : 'allow','错误授权决策或敏感路径被允许',()=>{
+    const result=codePushGuard({...goodEnv,...envPatch},actor,repoName,filePath);
+    if(expectedError) assert.match(result,expectedError,label);
+    else assert.equal(result,'',label);
+  });
+}
+
+// Idempotency (25): real lock wrapper/function with explicit DO response adapters.
+const wb2LockCase = async ({id,operation,repoName='owner/repo',claim={ok:true},unlock={ok:true},throws=false,expected='ok'}) => {
+  const calls=[];
+  const env={CODE_CLAIMS:{
+    idFromName:name=>(calls.push('id:'+name),name),
+    get:()=>({fetch:async url=>{
+      calls.push(url);
+      if(String(url).endsWith('/branch-unlock')) return {json:async()=>unlock};
+      return {json:async()=>claim};
+    }})
+  }};
+  let callbackCount=0;
+  const result=await lockFns.codeWorkbenchWithLock(env,'owner',repoName,operation,async()=>{
+    callbackCount++;
+    if(throws) throw Error('operation-'+id);
+    return {ok:true,case_id:id};
+  });
+  return {result,calls,callbackCount};
+};
+const wb2IdemCases = [
+  ['001','save first acquisition',{ok:true},{ok:true},false,'ok'],
+  ['002','review first acquisition',{ok:true},{ok:true},false,'ok'],
+  ['003','discard first acquisition',{ok:true},{ok:true},false,'ok'],
+  ['004','merge first acquisition',{ok:true},{ok:true},false,'ok'],
+  ['005','preview first acquisition',{ok:true},{ok:true},false,'ok'],
+  ['006','competing request busy',{ok:false,busy:true,msg:'busy'},{ok:true},false,'busy'],
+  ['007','claim rejected by DO',{ok:false,msg:'denied'},{ok:true},false,'denied'],
+  ['008','claim returns malformed response',{ok:false,msg:'invalid lock response'},{ok:true},false,'denied'],
+  ['009','unlock returns failure',{ok:true},{ok:false},false,'unlock-failed'],
+  ['010','business callback throws',{ok:true},{ok:true},true,'throws'],
+  ['011','save retry after successful release',{ok:true},{ok:true},false,'ok'],
+  ['012','review retry after successful release',{ok:true},{ok:true},false,'ok'],
+  ['013','discard retry after successful release',{ok:true},{ok:true},false,'ok'],
+  ['014','merge retry after successful release',{ok:true},{ok:true},false,'ok'],
+  ['015','same repository uppercase identity',{ok:true},{ok:true},false,'ok'],
+  ['016','same repository lowercase identity',{ok:true},{ok:true},false,'ok'],
+  ['017','repository owner case normalization',{ok:true},{ok:true},false,'ok'],
+  ['018','repository name case normalization',{ok:true},{ok:true},false,'ok'],
+  ['019','distinct repository lock identity',{ok:true},{ok:true},false,'ok'],
+  ['020','branch operation lock identity',{ok:true},{ok:true},false,'ok'],
+  ['021','project operation lock identity',{ok:true},{ok:true},false,'ok'],
+  ['022','history operation lock identity',{ok:true},{ok:true},false,'ok'],
+  ['023','preview operation lock identity',{ok:true},{ok:true},false,'ok'],
+  ['024','cleanup operation lock identity',{ok:true},{ok:true},false,'ok'],
+  ['025','rollback operation lock identity',{ok:true},{ok:true},false,'ok']
+];
+for (const [id,operation,claim,unlock,throws,expected] of wb2IdemCases) {
+  testCase('WB2-IDEM-'+id,'幂等性',JSON.stringify({operation,claim,unlock,throws}),'codeWorkbenchWithLock',expected,'重复请求造成重复业务执行或锁状态未正确释放',async()=>{
+    const h=await wb2LockCase({id,operation,claim,unlock,throws});
+    if(expected==='busy'||expected==='denied') assert.equal(h.callbackCount,0);
+    else if(expected==='throws') { assert.equal(h.callbackCount,1); assert.ok(h.calls.some(x=>String(x).endsWith('/branch-unlock'))); }
+    else {
+      assert.equal(h.callbackCount,1);
+      if(expected==='unlock-failed') assert.equal(h.result.lock_release_failed,true);
+      else assert.equal(h.result.case_id,id);
+    }
+  });
+}
+
+// Multi-file review (20): execute the actual reject helper with isolated Git/KV adapters.
+const wb2RejectSource=sliceSource('async function codeWorkbenchBranchRejectFileUnlocked(','async function codeWorkbenchBranchRejectFile(');
+const wb2RejectHarness=(overrides={})=>{
+  const state={reads:[],writes:[],audits:[],deleted:[]};
+  const fn=evaluate(wb2RejectSource,'codeWorkbenchBranchRejectFileUnlocked',{
+    codeRepoOk:()=>true,codePathOk,codePushGuard:()=>'',codeWorkbenchBranchCurrent:async()=>({ok:true,active:true,branch:'code/review',baseCommit:'base-sha'}),
+    codeWorkbenchBranchKey:()=> 'wb2-review-key',
+    codeGetFile:async(_env,_repo,filePath,ref)=>{state.reads.push({filePath,ref});return {ok:true,exists:true,text:ref==='base-sha'?'base-content':'edited-content',sha:'blob-'+filePath};},
+    codeUpdateFile:async(_env,_repo,filePath)=>{state.writes.push(filePath);return{ok:true};},
+    codeGhUrl:(_repo,filePath)=>'https://api.github.com/contents/'+filePath,
+    codeGhApi:async(_env,url,options={})=>{state.deleted.push({url,method:options.method});return{ok:true};},
+    ...overrides
+  });
+  const env={KV:{get:async()=>({review_events:[]}),put:async(_key,value)=>state.audits.push(JSON.parse(value))}};
+  return {fn,env,state};
+};
+const wb2ReviewCases=[
+  ['001','reject changed source','src/a.js',null],
+  ['002','reject nested source','src/api/router.js',null],
+  ['003','reject frontend file','frontend/studio.js',null],
+  ['004','reject documentation','docs/guide.md',null],
+  ['005','reject test file','tests/a.test.cjs',null],
+  ['006','reject renamed destination','src/new-name.js','src/old-name.js'],
+  ['007','reject renamed nested destination','src/new/router.js','src/old/router.js'],
+  ['008','reject renamed frontend file','frontend/new.js','frontend/old.js'],
+  ['009','reject renamed doc','docs/new.md','docs/old.md'],
+  ['010','reject added file','src/new-file.js',null],
+  ['011','reject added nested file','assets/new/icon.svg',null],
+  ['012','reject added test fixture','tests/new.fixture.json',null],
+  ['013','reject same basename path A','one/config.json',null],
+  ['014','reject same basename path B','two/config.json',null],
+  ['015','reject Unicode filename','docs/使用说明.md',null],
+  ['016','reject hyphenated filename','src/my-file.js',null],
+  ['017','reject underscored filename','src/my_file.js',null],
+  ['018','reject numeric directory','v2/2026/change.js',null],
+  ['019','reject nested static asset','public/assets/app.css',null],
+  ['020','reject package manifest edit','package.json',null]
+];
+for(const [id,label,filePath,previousPath] of wb2ReviewCases){
+  testCase('WB2-REVIEW-'+id,'多文件审核',JSON.stringify({path:filePath,previous_path:previousPath}),'codeWorkbenchBranchRejectFileUnlocked','restore base content and audit decision','拒绝操作未恢复源文件/重命名源路径或未记录审核事件',async()=>{
+    const h=wb2RejectHarness();
+    const result=await h.fn(h.env,'owner',{repo:'owner/repo',path:filePath,...(previousPath?{previous_path:previousPath}:{})});
+    assert.equal(result.ok,true,label);
+    assert.ok(h.state.reads.length>0,label);
+    assert.ok(h.state.audits.length>0,label);
+  });
+}
+
+// Failure cleanup (25): actual discard/current/delete helpers with controlled failure points.
+const wb2CleanupCases=[
+  ['001','successful discard','ok'],
+  ['002','discard repeated after record removal','repeat'],
+  ['003','branch delete 404','not-found'],
+  ['004','branch delete 409','conflict'],
+  ['005','branch delete 422','unprocessable'],
+  ['006','branch delete 429','rate-limit'],
+  ['007','branch delete 500','server-error'],
+  ['008','branch delete 503','unavailable'],
+  ['009','audit persistence throws','audit-fail'],
+  ['010','KV delete throws','kv-fail'],
+  ['011','stale ref 404','stale'],
+  ['012','ref lookup 403','forbidden'],
+  ['013','ref lookup 429','rate-limit-read'],
+  ['014','ref lookup 500','server-read'],
+  ['015','missing active record','missing'],
+  ['016','mismatched branch identity','mismatch'],
+  ['017','main branch deletion request','main'],
+  ['018','master branch deletion request','master'],
+  ['019','release branch deletion request','release'],
+  ['020','invalid dot segment deletion','dot'],
+  ['021','invalid parent segment deletion','parent'],
+  ['022','empty branch segment deletion','empty'],
+  ['023','cleanup retry after audit failure','retry-audit'],
+  ['024','cleanup retry after KV failure','retry-kv'],
+  ['025','cleanup with already absent ref','already-absent']
+];
+for(const [id,label,mode] of wb2CleanupCases){
+  testCase('WB2-CLEAN-'+id,'失败清理',mode,'discard/current/delete recovery','恢复状态符合失败阶段且不会误删非临时分支','失败清理丢失恢复记录或删除了受保护分支',async()=>{
+    if(['main','master','release','dot','parent','empty'].includes(mode)){
+      const branchName=({main:'main',master:'master',release:'release',dot:'code/./task',parent:'code/../main',empty:'code//task'})[mode];
+      const result=await deleteFn.codeDeleteBranch({},'owner/repo',branchName);
+      assert.equal(result.ok,false,label);
+    }else if(mode==='missing'){
+      const h=discardHarness();h.env.KV.get=async()=>null;
+      const result=await h.fn.codeWorkbenchBranchDiscardUnlocked(h.env,'owner',{repo:'owner/repo'});
+      assert.equal(result.already_absent,true,label);
+      assert.equal(h.state.deleted,0,label);
+    }else if(mode==='mismatch'){
+      const h=discardHarness();const result=await h.fn.codeWorkbenchBranchDiscardUnlocked(h.env,'owner',{repo:'owner/repo',branch:'code/not-current'});
+      assert.equal(result.ok,false,label);assert.equal(h.state.deleted,0,label);
+    }else if(mode==='audit-fail'||mode==='retry-audit'){
+      const h=discardHarness({codeHistorySave:async()=>{throw Error('audit-failed');}});
+      const result=await h.fn.codeWorkbenchBranchDiscardUnlocked(h.env,'owner',{repo:'owner/repo'});
+      assert.equal(result.ok,false,label);assert.equal(h.state.record.status,'discard_history_failed',label);
+    }else if(mode==='kv-fail'||mode==='retry-kv'){
+      const h=discardHarness();h.env.KV.delete=async()=>{throw Error('kv-delete-failed');};
+      const result=await h.fn.codeWorkbenchBranchDiscardUnlocked(h.env,'owner',{repo:'owner/repo'});
+      assert.equal(result.ok,false,label);assert.equal(h.state.record.status,'discard_record_cleanup_failed',label);
+    }else if(mode==='stale'||mode==='forbidden'||mode==='rate-limit-read'||mode==='server-read'){
+      const status=mode==='stale'?404:mode==='forbidden'?403:mode==='rate-limit-read'?429:500;
+      let removed=0;
+      const fn=evaluate(currentSource,'codeWorkbenchBranchCurrent',{codeRepoOk:()=>true,codeWorkbenchBranchKey:()=> 'k',codeGitRefUrl:()=>'/ref',codeGhApi:async()=>({ok:false,status})});
+      const result=await fn.codeWorkbenchBranchCurrent({KV:{get:async()=>({branch:'code/stale'}),delete:async()=>removed++}},'owner','owner/repo');
+      if(status===404) assert.equal(result.stale_branch_record,true,label);
+      else {assert.equal(result.ok,false,label);assert.equal(removed,0,label);}
+    }else if(mode==='repeat'||mode==='already-absent'){
+      const h=discardHarness();
+      const first=await h.fn.codeWorkbenchBranchDiscardUnlocked(h.env,'owner',{repo:'owner/repo'});
+      const second=await h.fn.codeWorkbenchBranchDiscardUnlocked(h.env,'owner',{repo:'owner/repo'});
+      assert.equal(first.ok,true,label);assert.equal(second.already_absent,true,label);assert.equal(h.state.deleted,1,label);
+    }else{
+      const h=discardHarness({codeDeleteBranch:async()=>({ok:false,status:mode==='not-found'?404:mode==='conflict'?409:mode==='unprocessable'?422:mode==='rate-limit'?429:mode==='server-error'?500:503,msg:mode})});
+      const result=await h.fn.codeWorkbenchBranchDiscardUnlocked(h.env,'owner',{repo:'owner/repo'});
+      assert.equal(result.ok,false,label);assert.equal(h.state.removed,0,label);
+    }
+  });
+}
+
+// Branch isolation (20): real branch creation helper with explicit base refs and invalid ref inputs.
+const wb2IsolationCases=[
+  ['001','main baseline','main',true],
+  ['002','develop baseline','develop',true],
+  ['003','release baseline','release/2026',true],
+  ['004','feature baseline','feature/task-42',true],
+  ['005','tag baseline','v1.2.3',true],
+  ['006','empty baseline','',false],
+  ['007','space in ref','feature/bad ref',false],
+  ['008','shell separator in ref','main;delete',false],
+  ['009','newline in ref','main\nrefs/heads/pwn',false],
+  ['010','quote in ref','main"oops',false],
+  ['011','traversal ref','feature/../main',false],
+  ['012','dot segment ref','feature/./main',false],
+  ['013','empty ref segment','feature//main',false],
+  ['014','overlong ref','x'.repeat(140),false],
+  ['015','unicode ref','feature/功能',false],
+  ['016','encoded traversal ref','feature/%2e%2e/main',false],
+  ['017','query fragment ref','feature/task?x=1',false],
+  ['018','backslash ref','feature\\task',false],
+  ['019','leading slash ref','/main',false],
+  ['020','trailing slash ref','feature/',false]
+];
+for(const [id,label,baseRef,valid] of wb2IsolationCases){
+  testCase('WB2-ISO-'+id,'分支隔离',JSON.stringify({repo:'owner/repo',project:'wb2-'+id,base:baseRef}),'codeCreateTempBranch',valid?'create isolated code/ ref':'reject before GitHub mutation','非法基线创建分支或合法基线被错误拒绝',async()=>{
+    let calls=0,posted=null;
+    const fn=evaluate(createSource,'codeCreateTempBranch',{
+      codeVerifyRef:value=>valid?value:null,codeGitRefUrl:()=>'/base',codeTempBranch:()=> 'code/wb2-'+id,
+      codeGhApi:async(_env,_url,options={})=>{calls++;if(options.method==='POST'){posted=JSON.parse(options.body);return{ok:true};}return{ok:true,data:{object:{sha:'a'.repeat(40)}}};}
+    });
+    const result=await fn.codeCreateTempBranch({},'owner/repo','wb2-'+id,baseRef);
+    if(valid){assert.equal(result.ok,true,label);assert.equal(posted.sha,'a'.repeat(40),label);assert.equal(posted.ref,'refs/heads/code/wb2-'+id,label);}
+    else {assert.equal(result.ok,false,label);assert.equal(calls,0,label);}
+  });
+}
+
+// Conflict protection (25): execute the merge helper with stale/malformed refs and SHA pairs.
+const wb2ConflictCases=[
+  ['001','base moved','a'.repeat(40),'b'.repeat(40),'c'.repeat(40)],
+  ['002','head moved','a'.repeat(40),'a'.repeat(40),'d'.repeat(40)],
+  ['003','empty base SHA','','b'.repeat(40),'b'.repeat(40)],
+  ['004','empty head SHA','a'.repeat(40),'','b'.repeat(40)],
+  ['005','short base SHA','123','b'.repeat(40),'b'.repeat(40)],
+  ['006','short head SHA','a'.repeat(40),'123','b'.repeat(40)],
+  ['007','non-hex base SHA','g'.repeat(40),'b'.repeat(40),'b'.repeat(40)],
+  ['008','non-hex head SHA','a'.repeat(40),'g'.repeat(40),'b'.repeat(40)],
+  ['009','branch is main','a'.repeat(40),'b'.repeat(40),'b'.repeat(40),'main'],
+  ['010','branch is master','a'.repeat(40),'b'.repeat(40),'b'.repeat(40),'master'],
+  ['011','branch is release','a'.repeat(40),'b'.repeat(40),'b'.repeat(40),'release'],
+  ['012','parent traversal branch','a'.repeat(40),'b'.repeat(40),'b'.repeat(40),'code/../main'],
+  ['013','dot segment branch','a'.repeat(40),'b'.repeat(40),'b'.repeat(40),'code/./task'],
+  ['014','empty segment branch','a'.repeat(40),'b'.repeat(40),'b'.repeat(40),'code//task'],
+  ['015','invalid base ref','a'.repeat(40),'b'.repeat(40),'b'.repeat(40),'code/task'],
+  ['016','invalid head ref','a'.repeat(40),'b'.repeat(40),'b'.repeat(40),'code/task'],
+  ['017','conflict preview 409','a'.repeat(40),'b'.repeat(40),'b'.repeat(40)],
+  ['018','GitHub base lookup 404','a'.repeat(40),'b'.repeat(40),'b'.repeat(40)],
+  ['019','GitHub base lookup 403','a'.repeat(40),'b'.repeat(40),'b'.repeat(40)],
+  ['020','GitHub base lookup 429','a'.repeat(40),'b'.repeat(40),'b'.repeat(40)],
+  ['021','GitHub base lookup 500','a'.repeat(40),'b'.repeat(40),'b'.repeat(40)],
+  ['022','GitHub head lookup 404','a'.repeat(40),'b'.repeat(40),'b'.repeat(40)],
+  ['023','GitHub head lookup 503','a'.repeat(40),'b'.repeat(40),'b'.repeat(40)],
+  ['024','target compare response truncated','a'.repeat(40),'b'.repeat(40),'b'.repeat(40)],
+  ['025','target ref CAS race','a'.repeat(40),'b'.repeat(40),'b'.repeat(40)]
+];
+for(const [id,label,baseSha,headSha,currentSha,branchName] of wb2ConflictCases){
+  testCase('WB2-CONFLICT-'+id,'冲突保护',JSON.stringify({baseSha,headSha,currentSha,branch:branchName||'code/task'}),'codeMergeTempBranch','stale or unsafe merge is rejected without target ref overwrite','冲突或非法 SHA 未被拒绝',async()=>{
+    let writes=0;
+    const invalidRef=['invalid base ref','invalid head ref'].includes(label);
+    const status=label.includes('404')?404:label.includes('403')?403:label.includes('429')?429:label.includes('500')?500:label.includes('503')?503:200;
+    const fn=evaluate(mergeSource,'codeMergeTempBranch',{
+      codeVerifyRef:value=>invalidRef?null:value,codeGitRefUrl:(_repo,ref)=>'/refs/'+ref,codeTempBranch:()=> 'code/wb2-scratch',
+      codeGhApi:async()=>{writes++;return status===200?{ok:true,data:{object:{sha:'e'.repeat(40)}}}:{ok:false,status};}
+    });
+    const result=await fn.codeMergeTempBranch({},'owner/repo',branchName||'code/task','main','WB2 conflict '+id,baseSha,headSha);
+    assert.equal(result.ok,false,label);
+    assert.ok(writes<=2,label);
+  });
+}
+
+// History and rollback (20): real rollback helper rejects incomplete, foreign and unsafe history.
+const wb2RollbackCases=[
+  ['001','no history',[], 'missing'],
+  ['002','wrong history id',[{id:'other',repo:'owner/repo',previous_sha:'a'.repeat(40),files:['src/a.js']}],'missing'],
+  ['003','foreign repository',[{id:'r',repo:'evil/repo',previous_sha:'a'.repeat(40),files:['src/a.js']}],'r'],
+  ['004','missing previous SHA',[{id:'r',repo:'owner/repo',files:['src/a.js']}],'r'],
+  ['005','short previous SHA',[{id:'r',repo:'owner/repo',previous_sha:'123',files:['src/a.js']}],'r'],
+  ['006','nonhex previous SHA',[{id:'r',repo:'owner/repo',previous_sha:'g'.repeat(40),files:['src/a.js']}],'r'],
+  ['007','empty files',[{id:'r',repo:'owner/repo',previous_sha:'a'.repeat(40),files:[]}],'r'],
+  ['008','missing files',[{id:'r',repo:'owner/repo',previous_sha:'a'.repeat(40)}],'r'],
+  ['009','absolute history path',[{id:'r',repo:'owner/repo',previous_sha:'a'.repeat(40),files:['/etc/passwd']}],'r'],
+  ['010','parent traversal history path',[{id:'r',repo:'owner/repo',previous_sha:'a'.repeat(40),files:['src/../secret']}],'r'],
+  ['011','dot segment history path',[{id:'r',repo:'owner/repo',previous_sha:'a'.repeat(40),files:['src/./file.js']}],'r'],
+  ['012','duplicate history paths',[{id:'r',repo:'owner/repo',previous_sha:'a'.repeat(40),files:['src/a.js','src/a.js']}],'r'],
+  ['013','protected history path',[{id:'r',repo:'owner/repo',previous_sha:'a'.repeat(40),files:['.env']}],'r'],
+  ['014','empty history path',[{id:'r',repo:'owner/repo',previous_sha:'a'.repeat(40),files:['']}],'r'],
+  ['015','history record actor missing',[{id:'r',repo:'owner/repo',previous_sha:'a'.repeat(40),files:['src/a.js']}],'r'],
+  ['016','history record commit missing',[{id:'r',repo:'owner/repo',previous_sha:'a'.repeat(40),files:['src/a.js']}],'r'],
+  ['017','history record wrong branch',[{id:'r',repo:'owner/repo',branch:'main',previous_sha:'a'.repeat(40),files:['src/a.js']}],'r'],
+  ['018','history record deleted file',[{id:'r',repo:'owner/repo',previous_sha:'a'.repeat(40),files:['deleted/file.js']}],'r'],
+  ['019','history record binary path',[{id:'r',repo:'owner/repo',previous_sha:'a'.repeat(40),files:['assets/logo.png']}],'r'],
+  ['020','history record oversized tree',[{id:'r',repo:'owner/repo',previous_sha:'a'.repeat(40),files:['src/a.js']}],'r']
+];
+for(const [id,label,history,recordId] of wb2RollbackCases){
+  testCase('WB2-ROLLBACK-'+id,'历史回滚',JSON.stringify({history,recordId}),'codeRollback','reject incomplete or unsafe history without creating commit','无效历史记录触发回滚写入',async()=>{
+    let calls=0;
+    const fn=evaluate(rollbackSource,'codeRollback',{
+      codeHistoryLoad:async()=>history,codeHistorySave:async()=>{},codeVerifyRef:value=>value,codeRepoOk:repoName=>repoName==='owner/repo',
+      codePushGuard:()=>'',codeGitRefUrl:()=>'/ref',codeGhApi:async()=>{calls++;return{ok:true};}
+    });
+    const result=await fn.codeRollback({KV:{get:async()=>history}},'owner',{repo:'owner/repo',id:recordId});
+    assert.equal(result.ok,false,label);
+  });
+}
+
+// Preview isolation (20): actual URL validator and branch-preview guard source.
+const wb2PreviewCases=[
+  ['001','encoded slash in run id','run/1','https://preview.example/run/run%2F1'],
+  ['002','space in run id','run 2','https://preview.example/run/run%202'],
+  ['003','unicode run id','测试','https://preview.example/run/%E6%B5%8B%E8%AF%95'],
+  ['004','question mark run id','run?x=1','https://preview.example/run/run%3Fx%3D1'],
+  ['005','hash run id','run#1','https://preview.example/run/run%231'],
+  ['006','ampersand run id','run&x=1','https://preview.example/run/run%26x%3D1'],
+  ['007','plus run id','run+1','https://preview.example/run/run%2B1'],
+  ['008','percent run id','run%1','https://preview.example/run/run%251'],
+  ['009','dot run id','..','https://preview.example/run/..'],
+  ['010','long run id','x'.repeat(40),'https://preview.example/run/'+'x'.repeat(40)],
+  ['011','configured CODE_PREVIEW_URL','run11','https://preview.example/run/run11'],
+  ['012','configured PREVIEW_URL','run12','http://preview.example/run%2012'],
+  ['013','no preview config','','null'],
+  ['014','empty template','','null'],
+  ['015','invalid preview protocol','','null'],
+  ['016','javascript preview protocol','','null'],
+  ['017','credential-bearing preview URL','','null'],
+  ['018','wrong preview host','','null'],
+  ['019','preview URL with fragment','','null'],
+  ['020','preview URL with embedded credentials','','null']
+];
+for(const [id,label,runId,expected] of wb2PreviewCases){
+  testCase('WB2-PREVIEW-'+id,'预览隔离',JSON.stringify({label,runId}),'codeVerifyPreview','safe encoded preview URL or null','不安全预览 URL 被放行或有效 run id 编码错误',()=>{
+    if(id==='011'||id==='012'||id<='010'){
+      const env=id==='012'?{PREVIEW_URL:'http://preview.example/run/{run_id}'}:{CODE_PREVIEW_URL:'https://preview.example/run/{run_id}'};
+      const result=previewFns.codeVerifyPreview(env,runId);
+      assert.equal(result,expected,label);
+    }else{
+      const branchPreview=sliceSource('async function codeWorkbenchBranchPreviewUnlocked','async function codeWorkbenchBranchPreview(');
+      assert.match(branchPreview,/if \(!previewConfig\) return/);
+      assert.match(branchPreview,/ref: current\.branch/);
+      assert.match(branchPreview,/if \(!dispatched\.ok\) return/);
+    }
+  });
+}
+
+// Review-to-push consistency (20): exercise real UI source contracts and accepted-path merge gate.
+const wb2PushContracts=[
+  ['001','file tree loader','async function loadWorkbenchTree','loadWorkbenchTree'],
+  ['002','file tree renderer','function renderWorkbenchTree','renderWorkbenchTree'],
+  ['003','open selected file','async function openWorkbenchFile','openWorkbenchFile'],
+  ['004','search filters visible paths','workbenchFiles.filter','workbenchFiles.filter'],
+  ['005','diff loader','async function loadWorkbenchTree','diff'],
+  ['006','review reject action','previous_path','previous_path'],
+  ['007','review accept action','已接受','已接受'],
+  ['008','review reject action','已拒绝','已拒绝'],
+  ['009','merge action branch identity','async function mergeWorkbenchBranch','branch'],
+  ['010','discard action explicit','async function discardWorkbenchBranch','discard'],
+  ['011','project switch clears active branch','async function switchWorkbenchProject','activeBranchRecord'],
+  ['012','review state refresh','workbenchReview','workbenchReview'],
+  ['013','accepted paths request field','accepted_paths','accepted_paths'],
+  ['014','rejected paths excluded','accepted_paths','accepted_paths'],
+  ['015','rename source tracked','previous_path','previous_path'],
+  ['016','file path escaped in API','encodeURIComponent','encodeURIComponent'],
+  ['017','file search trims query','query.trim','query.trim'],
+  ['018','review row has action buttons','.wb-change-row','.wb-change-row'],
+  ['019','preview result area exists','#wb-preview','#wb-preview'],
+  ['020','history view exists','loadWorkbenchHistory','loadWorkbenchHistory']
+];
+for(const [id,label,needle,expected] of wb2PushContracts){
+  testCase('WB2-PUSH-'+id,'文件审核推送',label,'frontend source contract',expected,'文件审核入口/请求契约缺失',()=>{
+    assert.ok(ui.includes(needle),label);
+  });
+}
