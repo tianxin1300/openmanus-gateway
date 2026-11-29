@@ -483,3 +483,38 @@ test("discard preserves main, then history rollback creates a new active branch"
   await expect(page.locator("#wb-branch")).toContainText("code/");
   expect(state.createCount).toBe(2);
 });
+
+
+test("mobile workbench opens a file, edits and saves only to its temp branch, then starts verification", async ({ page }) => {
+  const state = fixtures();
+  await installApiFixtures(page, state);
+  await page.route("**/vs/loader.js", route => route.abort());
+  await openWorkbench(page);
+
+  const readme = page.locator("#wb-file-list button").filter({ hasText: "README.md" });
+  await expect(readme).toBeVisible();
+  await readme.click();
+  await expect(page.locator("#wb-file")).toContainText("README.md");
+
+  const editor = page.locator("#wb-editor textarea");
+  await expect(editor).toBeVisible();
+  await expect(editor).toHaveValue("# 聚合体\\n\\n原始说明。\\n");
+  await editor.fill("# 聚合体\\n\\n修改后的说明。\\n");
+  await expect(page.locator("#wb-state")).toContainText("有未保存的修改");
+
+  await page.locator("#wb-save").click();
+  await expect.poll(() => state.savePayload).not.toBeNull();
+  expect(state.savePayload).toMatchObject({
+    repo: REPO,
+    branch: BRANCH,
+    path: "README.md",
+    sha: "fixture-blob-sha",
+    content: "# 聚合体\\n\\n修改后的说明。\\n"
+  });
+  await expect(page.locator("#wb-state")).toContainText("已保存到临时分支");
+
+  await page.locator("#wb-ci").click();
+  await expect.poll(() => state.verifyStartCount).toBe(1);
+  expect(state.verifyPayload.ref).toBe(BRANCH);
+  await expect(page.locator("#wb-state")).toContainText("验证通过", { timeout: 15000 });
+});
