@@ -15,7 +15,7 @@ function sliceSource(start, end) {
 }
 function evaluate(source, expose, globals = {}) {
   const sandbox = {
-    ...globals, URL, Date, Math, JSON, Set, Map, Promise, AbortController,
+    ...globals, codeDeleteConfirmation: globals.codeDeleteConfirmation || (() => true), URL, Date, Math, JSON, Set, Map, Promise, AbortController,
     AbortSignal, console, crypto: require('node:crypto').webcrypto,
     codeWorkbenchLocalLockControllers: new Map(), rand: () => '12345678', codeWorkbenchWithLock: async (_env,_user,_repo,_operation,run) => run(),
     setInterval: () => 1, clearInterval: () => {},
