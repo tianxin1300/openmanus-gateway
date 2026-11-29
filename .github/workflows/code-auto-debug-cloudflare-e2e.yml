@@ -59,11 +59,29 @@ jobs:
         run: |
           set -euo pipefail
           WORKER_NAME="openmanus-code-auto-debug-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          KV_RESPONSE="$(curl -fsS -X POST "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces" \
-            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-            -H "Content-Type: application/json" \
-            --data "$(python3 -c 'import json,os; print(json.dumps({"title":os.environ["KV_TITLE"]}))')")"
-          KV_NAMESPACE_ID="$(printf '%s' "$KV_RESPONSE" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("success"), d.get("errors"); print(d["result"]["id"])')"
+          KV_NAMESPACE_ID=""
+          for attempt in 1 2 3 4 5; do
+            HTTP_STATUS="$(curl -sS -o /tmp/code-auto-debug-kv-create.json -w '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces" \
+              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              -H "Content-Type: application/json" \
+              --data "$(python3 -c 'import json,os; print(json.dumps({"title":os.environ["KV_TITLE"]}))')")"
+            if [ "$HTTP_STATUS" = "200" ]; then
+              KV_NAMESPACE_ID="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["result"]["id"] if d.get("success") and d.get("result") else "")' /tmp/code-auto-debug-kv-create.json)"
+              if [ -n "$KV_NAMESPACE_ID" ]; then break; fi
+              cat /tmp/code-auto-debug-kv-create.json
+              echo "::error::Cloudflare returned HTTP 200 without a KV namespace id."
+              exit 1
+            fi
+            if [ "$HTTP_STATUS" = "429" ] || [ "$HTTP_STATUS" -ge 500 ]; then
+              echo "Cloudflare KV namespace create rate-limited (HTTP $HTTP_STATUS), attempt $attempt/5."
+              sleep $((attempt * 10))
+              continue
+            fi
+            cat /tmp/code-auto-debug-kv-create.json
+            echo "::error::Cloudflare KV namespace creation failed with HTTP $HTTP_STATUS."
+            exit 1
+          done
+          test -n "$KV_NAMESPACE_ID" || { cat /tmp/code-auto-debug-kv-create.json; echo "::error::Cloudflare KV namespace creation exhausted retries."; exit 1; }
           WORKER_TEST_TOKEN="$(openssl rand -hex 32)"
           export WORKER_TEST_TOKEN
           echo "::add-mask::$WORKER_TEST_TOKEN"
