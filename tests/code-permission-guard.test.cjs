@@ -25,7 +25,8 @@ function load(source, name, globals = {}) {
 
 function policyHelpers() {
   const policy = load(sourceOf('function codeOwnerGuard(', 'async function codeDeployStart('), '({ codeOwnerGuard, codeCommandConfirmation, codeProductionConfirmation, codeDeleteConfirmation })');
-  policy.codeMergeConfirmation = load(sourceOf('function codeMergeConfirmation(', 'const codeHistoryKey ='), 'codeMergeConfirmation');
+  const mergePolicies = load(sourceOf('function codeMergeConfirmation(', 'const codeHistoryKey ='), '({ codeMergeConfirmation, codeRollbackConfirmation })');
+  Object.assign(policy, mergePolicies);
   return policy;
 }
 
@@ -354,4 +355,81 @@ test('P2-PERM-013: main merge route wrapper requires explicit confirmation befor
   assert.equal(accepted.ok, true);
   assert.equal(lockCalls, 1);
   assert.equal(mergeCalls, 1);
+});
+
+
+test('P2-PERM-014: history rollback requires confirmation before lock acquisition', async () => {
+  const policy = policyHelpers();
+  let lockCalls = 0, rollbackCalls = 0, historyReads = 0;
+  const rollback = load(sourceOf('async function codeRollback(env, user, body) {', 'const CODE_DEPLOY_WORKFLOW'), 'codeRollback', {
+    codeRepoOk: () => true,
+    codeRollbackConfirmation: policy.codeRollbackConfirmation,
+    codeHistoryLoad: async () => { historyReads++; return [{ id: 'history-1', repo: 'owner/repo' }]; },
+    codeWorkbenchWithLock: async (_env, _user, _repo, _operation, run) => { lockCalls++; return run(); },
+    codeRollbackUnlocked: async () => { rollbackCalls++; return { ok: true }; }
+  });
+  const env = {};
+  const denied = await rollback(env, 'owner', { repo: 'owner/repo', id: 'history-1' });
+  assert.equal(denied.status, 409);
+  assert.equal(denied.confirmation_required, true);
+  assert.equal(historyReads, 0);
+  assert.equal(lockCalls, 0);
+  assert.equal(rollbackCalls, 0);
+  const accepted = await rollback(env, 'owner', { repo: 'owner/repo', id: 'history-1', confirm_rollback: true });
+  assert.equal(accepted.ok, true);
+  assert.equal(lockCalls, 1);
+  assert.equal(rollbackCalls, 1);
+});
+
+test('P2-PERM-015: legacy pending rejection and empty acceptance cannot delete a temporary branch without confirmation', async () => {
+  const policy = policyHelpers();
+  let claims = 0, deletes = 0;
+  const pending = { id: 'pending-1', version: 3, project: '聚合体', repo: 'owner/repo', branch: 'code/task', baseBranch: 'main', edits: [{ path: 'src/app.js' }] };
+  const confirm = load(sourceOf('async function codeConfirm(', 'async function codeChatEntry('), 'codeConfirm', {
+    codePendingRepo: () => 'owner/repo',
+    codePendingLoad: async () => pending,
+    codeDeleteConfirmation: policy.codeDeleteConfirmation,
+    codeClaimCall: async (_env, _user, _repo, action, body) => {
+      if (action === 'claim') { claims++; return { ok: true, claimed: true, pending }; }
+      return { ok: true, result: body.result };
+    },
+    codeDeleteBranch: async () => { deletes++; return { ok: true }; }
+  });
+  const env = {};
+  const common = { repo: 'owner/repo', pending_id: 'pending-1', version: 3, project: '聚合体', operation_id: 'op-1' };
+  const deniedReject = await confirm(env, 'owner', false, common);
+  assert.equal(deniedReject.status, 409);
+  assert.equal(deniedReject.confirmation_required, true);
+  assert.equal(claims, 0);
+  assert.equal(deletes, 0);
+  const deniedEmpty = await confirm(env, 'owner', true, { ...common, accepted_paths: [] });
+  assert.equal(deniedEmpty.status, 409);
+  assert.equal(deniedEmpty.confirmation_required, true);
+  assert.equal(claims, 0, 'empty acceptance must be rejected before claiming the pending operation');
+  assert.equal(deletes, 0);
+  const rejected = await confirm(env, 'owner', false, { ...common, confirm_delete: true });
+  assert.equal(rejected.ok, true);
+  assert.equal(deletes, 1);
+  const emptyAccepted = await confirm(env, 'owner', true, { ...common, accepted_paths: [], confirm_delete: true });
+  assert.equal(emptyAccepted.ok, true);
+  assert.equal(deletes, 2);
+});
+
+test('P2-PERM-016: automatic repair rechecks owner, repository and protected-path policy before reading or writing', async () => {
+  let reads = 0;
+  const repair = load(sourceOf('async function codeAutoDebugRepair(', 'function codePendingView('), 'codeAutoDebugRepair', {
+    codePushGuard: () => '只有主人账号能推送',
+    codeGetFile: async () => { reads++; throw new Error('must not read'); }
+  });
+  const result = await repair({}, 'non-owner', { repo: 'owner/repo', branch: 'code/task', edits: [{ path: 'src/app.js' }] });
+  assert.equal(result.ok, false);
+  assert.match(result.msg, /权限策略拒绝/);
+  assert.equal(reads, 0);
+});
+
+test('P2-PERM-017: legacy UI confirms pending discard and rollback before sending destructive requests', () => {
+  assert.match(studio, /不推会删除本次临时分支及其中的未接受改动/);
+  assert.match(studio, /confirm_delete: !yes \|\| \(yes && !selected\.length\)/);
+  assert.match(frontend, /confirm_rollback: true/);
+  assert.match(worker, /confirm_delete: b\.confirm_delete === true/);
 });
