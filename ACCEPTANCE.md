@@ -836,15 +836,15 @@ npm test
 - 代码祖先提交 `a4bbae2685d7711f7360aee76cd96ef6c739ec08` 的 `test-project #1485`（Run ID `46313537763`）已记录 357/357 Node 测试通过、构建通过，以及四套 Playwright 各 13/13 通过。文档提交 `f8c879c19db5a8419097106a977c2e75d5e2f318` 未触发新的 workflow run；不得把 #1485 说成验证了文档提交本身。
 - 项目偏好测试明确覆盖个人偏好跨项目共享、项目风格按仓库隔离、清空个人偏好和旧键兼容；测试使用内存 KV，不代表生产 KV 迁移已验收。
 - 自动调试测试覆盖项目全景生成、修复次数上限、失败分支回滚、匹配 Check Run 诊断和真实 Worker E2E 工作流契约；其中多数 Node 测试使用隔离 VM/KV/GitHub API 替身。真实 Cloudflare E2E 必须以独立 workflow run 为证。
-- `codeCancelRun` 当前代码在读取记录后直接向 GitHub 发送取消请求，再写入 `cancel_requested_at`；从实现顺序看，两个并发请求可能同时在持久化标记前通过读取并各自请求取消。现有“连续两次取消”测试不覆盖并发竞态。这是待核实的实现风险，不是已复现的失败，也不在本节擅自修复；第 10 项后续代码修改仍按此前暂停边界处理。
-- `codeRetryRun` 的单工作流重试也有新增锁与重读逻辑；此前未获单独修改授权，本轮不扩展其实现。
+- 此处此前识别的 codeCancelRun 并发取消风险已在第 25 节修复：按用户/仓库/run_id 使用独立操作锁，锁内重新读取记录，并在 finally 释放锁；新增 RUN-LIFECYCLE-22 覆盖并发取消。
+- 并行子任务重试此前复用父任务 request_id，导致相同 ID 的幂等 claim 可能允许并发请求同时通过；已改为每次操作独立 token，并使用独立的 per-run retry 锁，避免与全局并行部署锁冲突。新增 RUN-LIFECYCLE-20/21 覆盖并发重复触发和异常释放。
 - PR 描述与 16 文件实际范围不一致；本次完成了文件归属盘点，但尚未重写 PR 描述或改变 PR 状态。
 
 ### 下一步验收原则
 
 1. 以 14 项目标为主索引，将每项拆成“源码入口、专属测试、真实预览/设备证据、未覆盖项”，不按 PR 文件数量推断完成度。
 2. 对项目全景提取、自动修复、偏好存储和手机编辑等非第 10 项目标继续查缺补漏；只在确认真实实现缺陷后提交最小补丁。
-3. 第 10 项取消/重试逻辑维持暂停，不因发现并发风险自行修改；需要重新开启时先单独确认范围。
+3. 第 10 项本轮已针对取消与并行重试的真实并发漏洞完成最小修复；Run #1495 同一代码 SHA 的完整 CI 已通过，后续仅在出现可复现回归或新漏洞时重新打开。
 4. 任何新修复先跑针对性测试，再按必要性跑完整验证；不重复安装浏览器、不盲目重跑已通过工作流。
 5. 每次新增验证记录提交 SHA、Run ID、实际通过/失败数量和测试类型；模拟结果与真实 GitHub/Cloudflare/设备验收分开记录。
 
@@ -862,7 +862,8 @@ npm test
 代码提交：
 - 并行重试锁修复：dcf89257dff67f73ca220c01861faac4b2456de0
 - 取消操作串行化：b7cbe45ee2914bffc1588f2302d3777c1abf3793
+- 并行重试锁与全局部署锁隔离：96d7cd39d3832d15eee4269a859a1a7417a2c05a
 - 并行重试并发/异常清理测试：5b15685b1ff474837dee6d6949f544f18f9dc738
 - 并发取消测试及测试夹具：ec41d98e9ff36d7643e0ec26965e05c27dbc3bf9
 
-验收状态：针对性测试已加入，完整 CI 正在对最新 PR head 执行；在同一最新 SHA 的 Node、Build、四组 Playwright、Preview 与 GitHub E2E 全部通过前，不标记第10项冻结。未合并 PR、未部署生产。
+验收状态：已通过同一代码 SHA `96d7cd39d3832d15eee4269a859a1a7417a2c05a` 的完整 CI。`test-project #1495`（Run ID `46317959820`）：Node TAP 360/360 通过、0 失败；Build 通过；Chromium · iPhone 14、WebKit · iPhone 14、WebKit · iPhone 13 Pro、WebKit · iPad 9th generation 各 13/13 通过；GitHub branch/PR lifecycle E2E 与 Workbench merge transaction GitHub API E2E 均通过。独立 Preview `deploy-branch-preview #247`（Run ID `46318012680`）测试、构建、部署、curl HTTP 200 与 Playwright 打开检查均通过。Playwright 浏览器缓存命中，日志明确显示浏览器二进制下载跳过。未合并 PR、未部署生产。
