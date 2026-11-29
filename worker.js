@@ -1244,14 +1244,33 @@ async function codeRunIndexLoad(env, user, repo) {
   if (!scope || !codeRepoOk(env, scope) || !env.KV) return [];
   return await env.KV.get(codeRunIndexKey(user, scope), "json").catch(() => []) || [];
 }
+function codeTaskPhase(record) {
+  const explicit = String(record && record.phase || "").trim().toLowerCase();
+  const allowed = new Set(["analysis", "modifying", "testing", "repairing", "queued", "completed", "failed", "cancelled"]);
+  if (allowed.has(explicit)) return explicit;
+  const status = String(record && (record.status || record.state) || "").toLowerCase();
+  if (["repairing", "rolling_back"].includes(status)) return "repairing";
+  if (["verifying", "testing"].includes(status)) return "testing";
+  if (["applying", "partial", "awaiting_approval"].includes(status)) return "modifying";
+  if (["success", "completed"].includes(status)) return "completed";
+  if (["failure", "failed"].includes(status)) return "failed";
+  if (["cancelled", "canceled"].includes(status)) return "cancelled";
+  return "queued";
+}
+function codeTaskPhaseLabel(phase) {
+  return ({ analysis: "正在分析", modifying: "正在修改", testing: "正在测试", repairing: "正在修复", queued: "等待执行", completed: "已完成", failed: "失败", cancelled: "已取消" })[phase] || "等待执行";
+}
 function codeRunIndexSummary(record) {
   const repo = String(record.repo || "").trim();
+  const phase = codeTaskPhase(record);
   const ref = String(record.ref || record.branch || "");
   const isShaRef = /^[0-9a-f]{7,64}$/i.test(ref);
   const shaRef = /^[0-9a-f]{40}$/i.test(ref) ? ref : "";
   return {
     run_id: String(record.run_id || record.request_id || ""), request_id: record.request_id,
-    task_id: record.task_id || record.request_id || "", project: record.project || repo, repo,
+    task_id: String(record.task_id || record.request_id || ""), phase, phase_label: codeTaskPhaseLabel(phase),
+    phase_history: Array.isArray(record.phase_history) ? record.phase_history.slice(-30) : [],
+    project: record.project || repo, repo,
     branch: record.branch || (isShaRef ? "" : ref), head_sha: record.head_sha || record.commit_sha || shaRef || "",
     actions_run_id: /^\d+$/.test(String(record.run_id || "")) ? String(record.run_id) : "",
     actions_run_ids: Array.isArray(record.runs) ? record.runs.map((run) => String(run.run_id || "")).filter((id) => /^\d+$/.test(id)) : [],
@@ -1482,7 +1501,8 @@ async function codeVerifyStart(env, user, body) {
   const api = "https://api.github.com/repos/" + repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW + "/dispatches";
   const dispatched = await codeGhApi(env, api, { method: "POST", body: JSON.stringify({ ref, inputs: { request_id: requestId, ref } }), headers: { "Content-Type": "application/json" } });
   if (!dispatched.ok) return { ok: false, msg: "无法启动验证：" + dispatched.msg, status: dispatched.status };
-  const job = { request_id: requestId, repo, ref, kind: "verify", workflow: CODE_VERIFY_WORKFLOW, started_at: new Date().toISOString(), status: "queued", conclusion: null, run_id: null, run_url: "", actions_url: "https://github.com/" + repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW, preview_url: codeVerifyPreview(env, ""), error_lines: [] };
+  const startedAt = new Date().toISOString();
+  const job = { request_id: requestId, task_id: requestId, phase: "testing", phase_history: [{ phase: "testing", at: startedAt }], repo, ref, kind: "verify", workflow: CODE_VERIFY_WORKFLOW, started_at: startedAt, status: "queued", conclusion: null, run_id: null, run_url: "", actions_url: "https://github.com/" + repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW, preview_url: codeVerifyPreview(env, ""), error_lines: [] };
   if (env.KV) await env.KV.put(codeVerifyKey(user), JSON.stringify(job), { expirationTtl: 86400 });
   await codePersistRun(env, user, job);
   return { ok: true, ...job, log_key: codeRunLogKey(requestId, user, repo), message: "验证已排队：checkout → npm install → npm test → npm run build" };
