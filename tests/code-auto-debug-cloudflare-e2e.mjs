@@ -43,12 +43,19 @@ async function waitForPreview(branch, pendingId) {
   return 'not-observed';
 }
 
-const seedResponse = await fetch(workerUrl + '/__e2e/seed', {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json', 'X-E2E-Secret': bootstrapSecret },
-  body: JSON.stringify({ token, user: testUser })
-});
-if (!seedResponse.ok) throw new Error('Could not seed isolated Worker test identity: HTTP ' + seedResponse.status);
+let seedResponse, seedAttempts = 0;
+while (seedAttempts < 12) {
+  seedAttempts++;
+  seedResponse = await fetch(workerUrl + '/__e2e/seed', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-E2E-Secret': bootstrapSecret },
+    body: JSON.stringify({ token, user: testUser })
+  });
+  if (seedResponse.ok || ![403, 404, 500, 502, 503, 504].includes(seedResponse.status)) break;
+  await sleep(1000);
+}
+if (!seedResponse || !seedResponse.ok) throw new Error('Could not seed isolated Worker test identity after ' + seedAttempts + ' attempts: HTTP ' + (seedResponse && seedResponse.status || 'no response'));
+console.log('PASS: isolated Worker bootstrap identity seeded' + (seedAttempts > 1 ? ' after ' + seedAttempts + ' readiness attempts' : '') + '.');
 
 const sourceUrl = new URL('https://api.github.com/repos/' + repo + '/contents/tests/homepage-devbench.test.cjs');
 sourceUrl.searchParams.set('ref', process.env.CODE_BASE_BRANCH || 'main');
