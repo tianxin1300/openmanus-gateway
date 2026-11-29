@@ -244,6 +244,13 @@ try {
     const row=securityInputs[i], label=row[0], tokenValue=row[1], repoValue=row[2], body=row[3];
     await liveCase("WB3-SEC-"+String(i+1).padStart(3,"0"),{label,token:tokenValue===null?"absent":tokenValue==="invalid-token"?"invalid":"provided",repo:repoValue,body},"real Worker HTTP authorization/validation request","request rejected and no unauthorized mutation occurs","request accepted or unauthorized ref created",async()=>{
       let response;
+      let protectedTempBranch="";
+      if(i>=10&&i<=15){
+        const setup=await worker("/api/code/branch/create",{method:"POST",body:{repo,project:"security-protected-"+runId+"-"+i,base:baseBranch}});
+        assert.equal(setup.ok,true,"security test must establish a real active temp branch");
+        protectedTempBranch=setup.branch;
+        extraBranches.push(protectedTempBranch);
+      }
       if(i===18) response=await rawWorker("/__e2e/kv/history",{tokenValue:null});
       else if(i===19) response=await rawWorker("/__e2e/do/not-a-real-action",{tokenValue:null,e2eValue:e2eSecret});
       else if(i===4) response=await rawWorker("/__e2e/do/branch-lock",{method:"POST",tokenValue:null,e2eValue:"wrong-secret",bodyText:JSON.stringify({repo,lock_id:"bad-e2e",token:"x"})});
@@ -255,6 +262,10 @@ try {
       else if(i===9||i===6||i===7||i===8) response=await rawWorker("/api/code/branch/create",{method:"POST",tokenValue,bodyText:JSON.stringify(body)});
       else response=await rawWorker("/api/code/branch/current?repo="+encodeURIComponent(repo),{tokenValue});
       assert.ok(response.status>=400||response.data?.ok===false,label+" must be rejected (HTTP "+response.status+")");
+      if(protectedTempBranch){
+        const cleanup=await worker("/api/code/branch/discard",{method:"POST",body:{repo,branch:protectedTempBranch}});
+        assert.equal(cleanup.ok,true,"protected branch rejection must leave disposable branch recoverable");
+      }
     });
   }
 
