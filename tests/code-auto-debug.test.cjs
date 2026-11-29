@@ -84,3 +84,14 @@ test('P2-AUTO-009: verification workflow captures and redacts command output int
   assert.match(workflow, /OpenManus verification diagnostics/);
   assert.match(workflow, /redact\(fs\.readFileSync/);
 });
+
+
+test('P2-AUTO-010: isolated Worker preview can use its own verified base branch while production defaults to main', () => {
+  const start = worker.indexOf('async function codeProject(');
+  const end = worker.indexOf('async function codeConfirm(', start);
+  const project = worker.slice(start, end);
+  assert.match(project, /const branch = String\(env\.CODE_BASE_BRANCH \|\| "main"\)/);
+  assert.ok(project.includes('codeFileTree(env, proj.repo, branch)'));
+  assert.ok(project.includes('codeProjectOverview(env, proj.repo, branch, tree)'));
+  assert.ok(project.includes('codeCreateTempBranch(env, proj.repo, proj.repo.split("/") .pop(), branch)') || project.includes('codeCreateTempBranch(env, proj.repo, proj.repo.split("/").pop(), branch)'));
+});
