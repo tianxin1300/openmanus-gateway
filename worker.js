@@ -1384,6 +1384,83 @@ async function codeCancelRun(env, user, body = {}) {
   await codePersistRun(env, user, record);
   return { ok: true, cancel_requested: true, confirmed_cancelled: false, results, ...record, message: "已请求 GitHub 取消任务；最终是否取消以 Actions 返回的结论为准" };
 }
+async function codeRefreshRun(env, user, body = {}) {
+  const repo = String(body.repo || "").trim(), runId = String(body.run_id || "").trim();
+  if (!repo || !codeRepoOk(env, repo)) return { ok: false, status: 403, msg: "项目不在 CODE_REPOS 授权名单内" };
+  if (!runId || !/^[-A-Za-z0-9._:]+$/.test(runId)) return { ok: false, status: 400, msg: "run_id 不合法" };
+  const loaded = await codeRunLogs(env, user, repo, runId);
+  if (!loaded.ok) return { ok: false, status: 404, msg: loaded.msg || "没有找到这条任务" };
+  const record = { ...loaded }; delete record.ok; delete record.log_key;
+  const base = "https://api.github.com/repos/" + repo;
+  const refreshOne = async (target, workflow, markerKind) => {
+    if (target.dispatch_error) return { ok: true };
+    let remoteId = String(target.run_id || "");
+    if (!/^\\d+$/.test(remoteId)) {
+      if (!workflow) return { ok: true, queued: true };
+      const listed = await codeGhApi(env, base + "/actions/workflows/" + encodeURIComponent(workflow) + "/runs?event=workflow_dispatch&per_page=30");
+      if (!listed.ok) return { ok: false, msg: "读取 GitHub 工作流列表失败：" + (listed.msg || listed.status || "未知错误") };
+      const prefix = markerKind === "worker" ? "deploy-worker · " : markerKind === "deploy" ? "deploy-project · " : "verify-project · ";
+      const found = (listed.data && listed.data.workflow_runs || []).find(item => String(item.name || "") === prefix + String(record.request_id || ""));
+      if (!found) { target.status = target.status || "queued"; target.conclusion = null; return { ok: true, queued: true }; }
+      remoteId = String(found.id || "");
+      if (!/^\\d+$/.test(remoteId)) return { ok: false, msg: "GitHub 返回的 Actions run ID 不合法" };
+      target.run_id = remoteId; target.run_url = found.html_url || target.run_url || "";
+    }
+    const got = await codeGhApi(env, base + "/actions/runs/" + encodeURIComponent(remoteId));
+    if (!got.ok || !got.data) return { ok: false, msg: "读取 GitHub Actions 运行状态失败：" + (got.msg || got.status || "未知错误") };
+    target.status = String(got.data.status || target.status || "queued");
+    target.conclusion = got.data.conclusion || null;
+    target.run_url = got.data.html_url || target.run_url || "";
+    target.head_sha = got.data.head_sha || target.head_sha || "";
+    target.updated_at = got.data.updated_at || target.updated_at || new Date().toISOString();
+    if (target.conclusion && !["success", "cancelled"].includes(String(target.conclusion))) {
+      const jobs = await codeGhApi(env, base + "/actions/runs/" + encodeURIComponent(remoteId) + "/jobs?per_page=30");
+      const all = jobs.data && jobs.data.jobs || [];
+      const failed = all.find(job => job.conclusion === "failure") || all.find(job => job.conclusion && job.conclusion !== "success");
+      if (failed) {
+        const step = (failed.steps || []).find(item => item.conclusion === "failure");
+        target.failed_step = step && step.name || target.failed_step || "GitHub Actions";
+        const log = await codeGhApi(env, base + "/actions/jobs/" + encodeURIComponent(String(failed.id)) + "/logs", { headers: { Accept: "text/plain" } });
+        target.error_lines = codeVerifyErrorLines(log.text || log.msg || "任务失败，但 GitHub 没有返回日志");
+      }
+    }
+    target.logs = Array.isArray(target.error_lines) ? target.error_lines : [];
+    return { ok: true };
+  };
+  if (Array.isArray(record.runs) && record.runs.length) {
+    for (const child of record.runs) {
+      const workflow = String(child.workflow || (child.kind === "worker" ? CODE_WORKER_DEPLOY_WORKFLOW : CODE_DEPLOY_WORKFLOW));
+      const refreshed = await refreshOne(child, workflow, child.kind);
+      if (!refreshed.ok) return { ok: false, status: 502, msg: refreshed.msg, run_id: runId };
+    }
+    const active = record.runs.some(child => !child.conclusion);
+    const failed = record.runs.find(child => child.dispatch_error || (child.conclusion && !["success", "cancelled"].includes(String(child.conclusion))));
+    const cancelled = !!record.cancel_requested_at && record.runs.some(child => child.conclusion === "cancelled");
+    record.status = active ? "in_progress" : "completed";
+    record.state = active ? "running" : failed ? "failure" : cancelled ? "cancelled" : "success";
+    record.conclusion = active ? null : failed ? "failure" : cancelled ? "cancelled" : "success";
+    record.failed_step = failed ? (failed.failed_step || "部署步骤") : "";
+    record.error_lines = failed ? (failed.error_lines || []) : [];
+    record.logs = record.error_lines;
+  } else {
+    const workflow = String(record.workflow || (record.kind === "deploy" ? CODE_DEPLOY_WORKFLOW : record.kind === "worker" ? CODE_WORKER_DEPLOY_WORKFLOW : CODE_VERIFY_WORKFLOW));
+    const refreshed = await refreshOne(record, workflow, record.kind);
+    if (!refreshed.ok) return { ok: false, status: 502, msg: refreshed.msg, run_id: runId };
+    if (record.conclusion) {
+      record.status = "completed";
+      record.state = record.conclusion === "success" ? "success" : record.conclusion === "cancelled" ? "cancelled" : "failure";
+    } else record.state = record.status === "cancelling" ? "cancelling" : record.status === "queued" ? "queued" : "running";
+  }
+  record.updated_at = new Date().toISOString();
+  await codePersistRun(env, user, record);
+  const stateKey = codeVerifyKey(user) + (record.kind === "deploy" ? ":deploy" : record.kind === "both" ? ":both" : record.kind === "worker" ? ":worker" : "");
+  if (env.KV && stateKey) {
+    const current = await env.KV.get(stateKey, "json").catch(() => null);
+    if (current && String(current.request_id || "") === String(record.request_id || "")) await env.KV.put(stateKey, JSON.stringify(record), { expirationTtl: 86400 });
+  }
+  return { ok: true, ...record, log_key: codeRunLogKey(record.run_id || record.request_id, user, repo), message: "已从 GitHub Actions 刷新任务状态" };
+}
+
 async function codeWorkflowStatus(env, user, keyName, workflow, kind, message) {
   const old = env.KV ? await env.KV.get(keyName, "json") : null;
   if (!old) return { ok: false, msg: "没有找到运行任务，请先启动" };
@@ -10280,6 +10357,13 @@ async function handle(request, env, ctx) {
       const user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const r = await codeCancelRun(env, user, b);
+      return json(r, r.ok ? 200 : (r.status || 400));
+    }
+    if (path === "/api/code/refresh" && request.method === "POST") {
+      const b = await request.json().catch(() => ({}));
+      const user = await userFromReq(request, env, url, String(b.token || ""));
+      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const r = await codeRefreshRun(env, user, b);
       return json(r, r.ok ? 200 : (r.status || 400));
     }
     if (path === "/api/code/logs" && request.method === "GET") {
