@@ -1381,7 +1381,7 @@ async function codeCancelRun(env, user, body = {}) {
   const targets = parallel
     ? record.runs.filter(run => !run.cancel_requested_at && !run.conclusion && !["completed", "cancelled"].includes(String(run.status || "").toLowerCase()))
     : [{ run_id: record.run_id, status: record.status, conclusion: record.conclusion }];
-  const active = targets.filter(run => (parallel || !record.cancel_requested_at) && /^\\d+$/.test(String(run.run_id || "")) && !run.conclusion && !["completed", "cancelled"].includes(String(run.status || "").toLowerCase()));
+  const active = targets.filter(run => (parallel || !record.cancel_requested_at) && /^\d+$/.test(String(run.run_id || "")) && !run.conclusion && !["completed", "cancelled"].includes(String(run.status || "").toLowerCase()));
   if (!active.length) {
     if (hasPendingCancellation) {
       return {
