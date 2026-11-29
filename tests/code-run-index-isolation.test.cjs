@@ -504,7 +504,7 @@ test('RUN-LIFECYCLE-15: single verify retry requires command confirmation and re
   assert.equal(retried.retry_count, 1);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].method, 'POST');
-  assert.match(calls[0].url, /actions\\/runs\\/812345\\/rerun-failed-jobs$/);
+  assert.ok(calls[0].url.endsWith("/actions/runs/812345/rerun-failed-jobs"));
   const saved = await f.codeRunLogs(env, 'user-1', 'owner/alpha', '812345');
   assert.equal(saved.status, 'queued');
   assert.equal(saved.phase, 'testing');
@@ -534,7 +534,7 @@ test('RUN-LIFECYCLE-16: single Pages retry requires production confirmation and 
   assert.equal(retried.retry_count, 3);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].method, 'POST');
-  assert.match(calls[0].url, /actions\\/runs\\/812345\\/rerun-failed-jobs$/);
+  assert.ok(calls[0].url.endsWith("/actions/runs/812345/rerun-failed-jobs"));
   const saved = await f.codeRunLogs(env, 'user-1', 'owner/alpha', '812345');
   assert.equal(saved.status, 'queued');
   assert.equal(saved.phase, 'modifying');
