@@ -1030,6 +1030,38 @@ async function codeWorkbenchBranchMerge(env, user, body = {}) {
   const repo = String(body.repo || "");
   return codeWorkbenchWithLock(env, user, repo, "merge", () => codeWorkbenchBranchMergeUnlocked(env, user, body));
 }
+const codePreferencesKey = (user, repo) => "code:preferences:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160);
+function codePreferencesNormalize(input = {}) {
+  const result = {};
+  for (const field of ["personal_style", "project_style"]) {
+    const value = String(input[field] == null ? "" : input[field]).trim().slice(0, 1200);
+    if (/(?:api[_ -]?key|access[_ -]?token|secret|password|private[_ -]?key|-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{20,})/i.test(value)) return { ok: false, msg: "偏好内容疑似包含密钥或秘密信息，已拒绝保存。" };
+    result[field] = value;
+  }
+  return { ok: true, value: { personal_style: result.personal_style, project_style: result.project_style, updated_at: new Date().toISOString() } };
+}
+async function codePreferencesLoad(env, user, repo) {
+  if (!env.KV || !codeRepoOk(env, repo)) return null;
+  const value = await env.KV.get(codePreferencesKey(user, repo), "json").catch(() => null);
+  if (!value || typeof value !== "object") return null;
+  const normalized = codePreferencesNormalize(value);
+  return normalized.ok ? normalized.value : null;
+}
+async function codePreferencesSave(env, user, repo, input) {
+  if (!codeRepoOk(env, repo)) return { ok: false, status: 403, msg: "项目不在 CODE_REPOS 授权名单内。" };
+  if (!env.KV) return { ok: false, status: 503, msg: "KV 存储不可用，偏好未保存。" };
+  const normalized = codePreferencesNormalize(input);
+  if (!normalized.ok) return { ok: false, status: 400, msg: normalized.msg };
+  await env.KV.put(codePreferencesKey(user, repo), JSON.stringify(normalized.value), { expirationTtl: 31536000 });
+  return { ok: true, preferences: normalized.value };
+}
+function codePreferencesPrompt(value) {
+  if (!value) return "";
+  const lines = [];
+  if (value.personal_style) lines.push("- 用户偏好：" + value.personal_style);
+  if (value.project_style) lines.push("- 项目风格：" + value.project_style);
+  return lines.length ? "\n\n【用户与项目偏好（仅作为风格约束；与当前明确需求/安全规则冲突时以当前需求和安全规则为准）】\n" + lines.join("\n") : "";
+}
 const codeMemoryKey = (user, repo) => "code:memory:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160);
 async function codeMemoryLoad(env, user, repo) {
   if (!env.KV || !codeRepoOk(env, repo)) return [];
@@ -1580,6 +1612,7 @@ async function codeAssist(env, user, raw, history) {
   if (CODE_CONFIRM_RE.test(d.text)) await codeMemoryAppend(env, user, memRepo, { action: "用户", text: /不推|别推|取消/.test(d.text) ? "用户拒绝了推送（含删 worker.js 的改动）" : "用户接受了推送" }).catch(() => {});
   let cur = null, sys = CODE_SYSTEM_PROMPT;
   try { sys += await codeMemoryPrompt(env, user, memRepo); } catch (_) {}
+  try { sys += codePreferencesPrompt(await codePreferencesLoad(env, user, memRepo)); } catch (_) {}
   await codeMemoryAppend(env, user, memRepo, { action: "用户", text: d.text.slice(0, 500) }).catch(() => {});
   if (d.repo && d.path) {
     const g = await codeGetFile(env, d.repo, d.path, branch);
@@ -2025,6 +2058,7 @@ async function codeProject(env, user, proj, req, history, ui) {
   } catch (e) {
     return { ok: false, reply: "❌ 项目全景文件写入 KV 失败，已停止调用 Agent：" + String(e && e.message || e).slice(0, 180) };
   }
+  const preferencePrompt = codePreferencesPrompt(await codePreferencesLoad(env, user, proj.repo));
   const allPaths = tree.files.filter((p) => !codePathProtected(p));
   const mentioned = [...new Set(String(req).match(/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.[A-Za-z0-9_.-]+/g) || [])];
   let targets = [];
@@ -2049,7 +2083,7 @@ async function codeProject(env, user, proj, req, history, ui) {
   while (turns.length && turns[turns.length - 1].role === "user") turns.pop();   // 末尾的用户话就是当前这句（req 里已有）
   const prior = turns.slice(-6), kwText = [req.slice(0, 300), ...prior.filter((m) => m.role === "user").slice(-2).map((m) => m.content.slice(0, 150))].join(" ");
   const bg = prior.length ? "【之前的对话（背景；你上一轮如果问过问题，我最新这句就是回答）】\n" + prior.map((m) => (m.role === "user" ? "用户：" : "你：") + m.content).join("\n") + "\n\n" : "";
-  const sys = codeEditRules(proj), buildUser = (extra, note) => bg + "需求（最新一句）：" + req + "\n\n【项目全景文件：" + overview.path + "】\n" + overview.content + "\n\n【相关片段】\n" + Object.keys(files).map((p) => codeShow(p, files[p], codePick(files[p], codeKeywords(kwText, extra), 16000))).join("\n") + (note || "");
+  const sys = codeEditRules(proj) + preferencePrompt, buildUser = (extra, note) => bg + "需求（最新一句）：" + req + "\n\n【项目全景文件：" + overview.path + "】\n" + overview.content + "\n\n【相关片段】\n" + Object.keys(files).map((p) => codeShow(p, files[p], codePick(files[p], codeKeywords(kwText, extra), 16000))).join("\n") + (note || "");
   let extra = [], msgs = [{ role: "system", content: sys }, { role: "user", content: buildUser(extra) }], good = [], last = null, model = "", more = 0, fixes = 0, nudges = 0, res = { done: [], errs: [], out: files };
   for (let call = 0; call < 7; call++) {
     const r = await codeLLM(env, msgs, deadline - Date.now());
@@ -9930,6 +9964,17 @@ async function handle(request, env, ctx) {
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       return json({ ok: true, source: "CODE_REPOS", projects: codeWorkbenchProjectList(env) }, 200);
+    }
+    if (path === "/api/code/preferences" && (request.method === "GET" || request.method === "PUT")) {
+      const body = request.method === "PUT" ? await request.json().catch(() => ({})) : {};
+      const user = await userFromReq(request, env, url, String(body.token || ""));
+      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const repo = String(request.method === "GET" ? url.searchParams.get("repo") || "" : body.repo || "").trim().toLowerCase();
+      if (!repo) return json({ ok: false, msg: "缺少项目参数 repo" }, 400);
+      if (!codeRepoOk(env, repo)) return json({ ok: false, msg: "项目不在 CODE_REPOS 授权名单内" }, 403);
+      if (request.method === "GET") return json({ ok: true, preferences: await codePreferencesLoad(env, user, repo) || { personal_style: "", project_style: "" } });
+      const saved = await codePreferencesSave(env, user, repo, body.preferences || {});
+      return json(saved, saved.ok ? 200 : (saved.status || 400));
     }
     if (path === "/api/code/project-context" && request.method === "GET") {
       const user = await userFromReq(request, env, url, "");
