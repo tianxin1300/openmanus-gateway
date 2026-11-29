@@ -89,7 +89,7 @@ jobs:
           EOF
 
           KV_VALUE_OK=false
-          for attempt in 1 2 3 4 5; do
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
             KV_VALUE_RESPONSE="$(curl -sS -X PUT "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces/$KV_NAMESPACE_ID/values/$(python3 -c 'import os,urllib.parse; print(urllib.parse.quote("token:"+os.environ["WORKER_TEST_TOKEN"], safe=""))')" \
               -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
               -H "Content-Type: text/plain" \
@@ -98,7 +98,7 @@ jobs:
               KV_VALUE_OK=true
               break
             fi
-            sleep 2
+            sleep 3
           done
           if [ "$KV_VALUE_OK" != "true" ]; then
             printf '%s' "$KV_VALUE_RESPONSE" | python3 -c 'import json,sys; d=json.load(sys.stdin); raise SystemExit("KV value write failed after retries: "+str(d.get("errors")))'
