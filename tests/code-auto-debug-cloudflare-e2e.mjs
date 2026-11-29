@@ -4,9 +4,11 @@ const workerUrl = String(process.env.WORKER_URL || '').replace(/\/$/, '');
 const token = process.env.WORKER_TEST_TOKEN || '';
 const repo = process.env.GITHUB_REPOSITORY || 'tianxin1300/openmanus-gateway';
 const githubToken = process.env.GITHUB_TOKEN || '';
+const bootstrapSecret = process.env.BOOTSTRAP_SECRET || '';
+const testUser = process.env.TEST_USER || '';
 const deadline = Date.now() + 18 * 60 * 1000;
 
-if (!workerUrl || !token || !githubToken) throw new Error('Missing isolated Worker E2E configuration');
+if (!workerUrl || !token || !githubToken || !bootstrapSecret || !testUser) throw new Error('Missing isolated Worker E2E configuration');
 
 const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -40,6 +42,13 @@ async function waitForPreview(branch, pendingId) {
   }
   return 'not-observed';
 }
+
+const seedResponse = await fetch(workerUrl + '/__e2e/seed', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'X-E2E-Secret': bootstrapSecret },
+  body: JSON.stringify({ token, user: testUser })
+});
+if (!seedResponse.ok) throw new Error('Could not seed isolated Worker test identity: HTTP ' + seedResponse.status);
 
 const request = [
   '请只修改 tests/homepage-devbench.test.cjs。',
