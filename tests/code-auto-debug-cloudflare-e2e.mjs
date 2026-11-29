@@ -92,6 +92,20 @@ while (Date.now() < deadline) {
     if (pending.status === 'awaiting_approval' && pending.auto_debug && pending.auto_debug.status === 'passed') {
       if (Number(pending.auto_debug.attempts || 0) < 1) throw new Error('Injected failing test passed without an automatic repair attempt');
       if (pending.baseBranch !== process.env.CODE_BASE_BRANCH) throw new Error('Task branch did not use the isolated E2E base branch');
+      const repairedFileUrl = new URL('https://api.github.com/repos/' + repo + '/contents/tests/homepage-devbench.test.cjs');
+      repairedFileUrl.searchParams.set('ref', pending.branch);
+      const repairedFileResponse = await fetch(repairedFileUrl, {
+        headers: { Authorization: 'Bearer ' + githubToken, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
+      });
+      if (!repairedFileResponse.ok) throw new Error('Could not inspect repaired task branch file: HTTP ' + repairedFileResponse.status);
+      const repairedFileData = await repairedFileResponse.json();
+      const repairedFileText = Buffer.from(repairedFileData.content || '', 'base64').toString('utf8');
+      if (!/test\\(["']temporary auto-debug E2E injection["']/.test(repairedFileText)) {
+        throw new Error('Automatic repair removed the injected test instead of preserving it.');
+      }
+      if (!/assert\\.equal\\(1,\\s*1,\\s*["']temporary failure injection["']\\)/.test(repairedFileText)) {
+        throw new Error('Automatic repair did not correct the failing assertion in place.');
+      }
       const previewConclusion = await waitForPreview(pending.branch, pending.id);
       console.log('Task branch Pages Preview conclusion:', previewConclusion);
       const discarded = await api('/api/code/confirm', {
