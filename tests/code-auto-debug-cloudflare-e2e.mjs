@@ -164,12 +164,12 @@ if (!workbench.ok || !workbench.active || !workbench.branch) {
   throw new Error('Workbench could not create its isolated editor branch: ' + String(workbench.msg || 'unknown response'));
 }
 savePendingBranch(workbench.branch);
-const filePath = 'README.md';
+const filePath = 'frontend/devrun.js';
 const original = await api('/api/code/file?repo=' + encodeURIComponent(repo) + '&path=' + encodeURIComponent(filePath) + '&ref=' + encodeURIComponent(workbench.branch));
 if (!original.ok || !original.exists || !/^[0-9a-f]{40}$/i.test(String(original.sha || ''))) {
   throw new Error('Workbench could not read the file and SHA from its isolated branch');
 }
-const editedContent = String(original.content || '') + '\n\n<!-- mobile workbench editor E2E -->\n';
+const editedContent = String(original.content || '') + '\n\n// mobile workbench editor E2E\n';
 const saved = await api('/api/code/branch/save-file', {
   method: 'POST',
   body: JSON.stringify({ repo, branch: workbench.branch, path: filePath, content: editedContent, sha: original.sha, message: 'E2E: verify mobile workbench editor save' })
