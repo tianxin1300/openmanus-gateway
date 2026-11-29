@@ -325,6 +325,7 @@ test('P2-PERM-012: merge cannot implicitly delete or restore unaccepted files wi
   assert.equal(denied.confirmation_required, true);
   assert.equal(rejected, 0);
   assert.equal(branchDeletes, 0);
+  compareCalls = 0;
   const accepted = await merge(env, 'owner', { repo: 'owner/repo', branch: 'code/task', accepted_paths: [], confirm_delete: true });
   assert.equal(accepted.ok, true);
   assert.equal(rejected, 1);
