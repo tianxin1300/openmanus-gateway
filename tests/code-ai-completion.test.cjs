@@ -20,7 +20,7 @@ function load(overrides = {}) {
   vm.runInNewContext(worker.slice(start, end) + '\nglobalThis.api = { codeCompleteSuggestion };', sandbox);
   return { api: sandbox.api, calls };
 }
-const request = (overrides = {}) => Object.assign({ repo: 'owner/app', path: 'src/app.js', ref: 'code/task-1', content: 'const oldValue = 1;\n', cursor: 22, selection_start: 22, selection_end: 22 }, overrides);
+const request = (overrides = {}) => Object.assign({ repo: 'owner/app', path: 'src/app.js', ref: 'code/task-1', content: 'const oldValue = 1;\n', cursor: 20, selection_start: 20, selection_end: 20 }, overrides);
 test('P2-COMPLETE-001: completion returns a bounded insertion suggestion using surrounding file context', async () => {
   const { api, calls } = load();
   const result = await api.codeCompleteSuggestion({ CODE_REPOS: 'owner/app' }, 'user-a', request());
