@@ -1,4 +1,4 @@
-import worker, { CodeClaimDO } from '../worker.js';
+import worker, { CodeClaimDO, CodeRunnerDO } from '../worker.js';
 
 export class E2EKV {
   constructor(state) {
@@ -30,7 +30,7 @@ export class E2EKV {
   }
 }
 
-export { CodeClaimDO };
+export { CodeClaimDO, CodeRunnerDO };
 
 function createKV(env) {
   const id = env.TEST_KV.idFromName('code-auto-debug-e2e-kv');
