@@ -124,3 +124,23 @@ Run Playwright against the real Pages preview on iPhone 14, iPhone 13 Pro and iP
 - No changes to `worker.js` unless a failing test demonstrates a product defect and the repair is separately scoped and reviewed. This expansion begins as test/verification work.
 - PR #32, #60, #69, #102 and #133 are not modified by this work. PR #133 remains as-is.
 - A case counts as passed only when its operation actually ran and its assertion passed. Skipped, blocked, unconfigured, or unexecuted cases do not count as passed.
+
+## Execution ledger and acceptance status — 2026-11-29
+
+### Evidence actually observed
+
+- **L1 isolated logic:** `test-project` run 46208421126 completed with **469/469 passed, 0 failed, 0 skipped** on commit `e2d68ad1ef0ff88be3a8a596e122ec418d7c59cc`. This includes the 200 Track A cases, but those run with test harnesses/stubs for external services. They are unit/behavior evidence only and are **not** counted as real GitHub or Cloudflare integration.
+- **L2 real Pages preview browser:** the actual branch preview passed **20 distinct Playwright test definitions** on each of Chromium iPhone 14, WebKit iPhone 14, WebKit iPhone 13 Pro, and WebKit iPad 9 (80 executions total). These are 20 unique definitions repeated across four browser profiles, not 80 unique acceptance cases. The 10 mobile definitions check real preview DOM/layout at emulated viewports; they do not prove physical-device keyboard/touch behavior.
+- **L4 isolated Cloudflare runtime:** run 46208421095 provisioned a temporary Worker, KV namespace and SQLite Durable Object and executed real HTTP requests. It passed the initial merge/history setup and a number of live lock, authorization, project and contention requests, but the suite stopped at the rollback acceptance step. The real `/api/code/rollback` request returned HTTP 400 with `当前项目没有可回滚的历史记录` even though the preceding real merge had written a history row. The test therefore correctly remains failed; no rollback success is claimed. The run log confirms the main ref stayed at its pre-run SHA and disposable refs were cleaned.
+- The initial runtime matrix contains repeated lock and branch lifecycle repetitions. Repetition can be useful as a stress check, but **must not be counted as distinct acceptance cases** when only the run ID or project/lock suffix changes. Track B's 120-case target is not yet met.
+- A generated, short-lived `WORKER_TEST_TOKEN` was not masked in the first provisioning run's Actions environment summary. The workflow now masks that ephemeral token before exporting it to the job environment. It was only used by the disposable test Worker, which the cleanup step removed; it was not a Cloudflare or GitHub long-lived credential. The old Actions log entry remains in that run's history.
+
+### Not yet accepted as real coverage
+
+The following Track A categories still need distinct real end-to-end paths, not just L1 helper tests: multi-file review through the browser to the final GitHub tree; accepted/rejected rename and delete propagation; failure cleanup after actual GitHub/Cloudflare failures; cross-project isolation with interleaved real reads/writes; real base/file conflicts and CAS retry; history metadata and rollback; branch preview failure/expiry and production URL isolation; and equality between the UI's accepted-path set and the actual commit diff.
+
+The live rollback failure is a product-level acceptance blocker. No `worker.js` change has been made. The test must remain red until the real route works or the intended rollback contract is clarified; changing the test to accept HTTP 400 would conceal the defect.
+
+### Counting rule reaffirmed
+
+Only a unique scenario with a distinct input/operation/state assertion counts as a separate case. Re-running the same scenario with a different numeric suffix is a stress repetition, not a new acceptance case. A case that is mocked, skipped, blocked, or stops before its assertion is not a real integration pass. Evidence must name the exact commit and workflow run.
