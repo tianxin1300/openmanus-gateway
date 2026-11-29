@@ -1,6 +1,6 @@
 # OpenManus Gateway — 代码自动化验收规程
 
-> 本文件是代码工作台验收索引，区分 Node.js 自动化测试、Playwright UI E2E 和尚未具备专属自动化测试的待验项。当前关键测试源文件静态声明数：`code-mode-providers.test.cjs` 87、`workbench-acceptance.test.cjs` 49、`workbench-project-registry.test.cjs` 9、`workbench-project-read.test.cjs` 4、`code-pending-isolation.test.cjs` 7、`code-history-isolation.test.cjs` 5、`code-memory-isolation.test.cjs` 7。静态声明数不替代运行统计；完整 Node TAP 以 Actions 输出为准。最近一次完整 PR 验收 Run #46158528428（SHA `47a6cf4`）为 258 项通过、0 项失败、0 项跳过。Playwright UI 文件有 10 个场景，分别在 Chromium/iPhone 14 与 WebKit/iPhone 14 项目执行；不计入 Node TAP 项数。
+> 本文件是代码工作台验收索引，区分 Node.js 自动化测试、Playwright UI E2E 和尚未具备专属自动化测试的待验项。静态测试声明数仅用于核对，不替代实际运行统计；完整 Node TAP 以 Actions 输出为准。最近一次已核实的完整 PR 验收为 `test-project #1485`（Run ID `46313537763`，SHA `a4bbae2685d7711f7360aee76cd96ef6c739ec08`）：357 项通过、0 项失败、0 项跳过。Playwright UI 文件当前有 13 个场景，分别在 Chromium · iPhone、WebKit · iPhone、WebKit · iPhone 13 Pro、WebKit · iPad 9th generation 四个项目执行；不计入 Node TAP 项数。
 
 ## 1. 唯一执行入口与判定规则
 
@@ -435,25 +435,27 @@ npm test
 | 合并 CAS 与 Git ref 边界 | `ACCEPTANCE MERGE-CAS-01`～`MERGE-CAS-07`、`ACCEPTANCE GIT-REF-WRITE-01`、`ACCEPTANCE WORKBENCH-CAS-CONFLICT-01` |
 | 多项目切换 | `ACCEPTANCE WORKBENCH-PROJECT-01`、`ACCEPTANCE WORKBENCH-PROJECT-02` |
 
-**计数说明：** 上述分组对应文件内 49 个静态 `test(...)` 声明。实际运行数以 `npm test` 的 TAP 汇总为准；最近一次完整 PR 验收 Run #46158528428 输出 258 项通过、0 项失败、0 项跳过。编号范围表达的是测试名称前缀，不代表每个数字只对应一个测试。特别是 WORKBENCH-15 的 CAS 验收由 7 个用例覆盖，另外还有 Git ref 写入端点和 422 冲突映射两个补充边界用例。
+**计数说明：** 上述分组对应文件内 49 个静态 `test(...)` 声明。实际运行数以 `npm test` 的 TAP 汇总为准；最近一次已核实的完整 PR 验收 `test-project #1485`（Run ID `46313537763`，SHA `a4bbae2685d7711f7360aee76cd96ef6c739ec08`）输出 357 项通过、0 项失败、0 项跳过。编号范围表达的是测试名称前缀，不代表每个数字只对应一个测试。特别是 WORKBENCH-15 的 CAS 验收由 7 个用例覆盖，另外还有 Git ref 写入端点和 422 冲突映射两个补充边界用例。
 
-### 14.2 Playwright UI E2E（10 个场景 × 2 个浏览器项目）
+### 14.2 Playwright UI E2E（13 个场景 × 4 个浏览器/设备项目）
 
 文件：`tests/workbench-ui.spec.cjs`
 
-| 场景 | Chromium · iPhone 14 | WebKit · iPhone 14 |
-|---|---|---|
-| 文件审核：拒绝一个文件、接受另一个文件，只推送接受路径 | 独立执行 | 独立执行 |
-| 文件重命名审核：拒绝时提交 previous_path，确保旧路径可恢复 | 独立执行 | 独立执行 |
-| 重命名拒绝中途失败：源路径已恢复时保留行并允许重试删除目标路径 | 独立执行 | 独立执行 |
-| 重命名拒绝部分失败：旧路径恢复后目标删除失败，保留行并可重试 | 独立执行 | 独立执行 |
-| 丢弃保持 main 不变；历史回滚创建新的活动分支 | 独立执行 | 独立执行 |
-| 终端/运行日志标签页互斥切换；检查移动视口尺寸变化后的布局变量 | 独立执行 | 独立执行 |
-| 文件拒绝接口首次失败后，改动仍保留并允许重试 | 独立执行 | 独立执行 |
-| 合并遇到 409 冲突时保留临时分支和已接受差异 | 独立执行 | 独立执行 |
-| 合并已成功但历史记录失败：刷新后可重试恢复，且不重复 GitHub 合并 | 独立执行 | 独立执行 |
-| 丢弃接口失败时保留活动分支并允许再次操作 | 独立执行 | 独立执行 |
-| 分支已删除但审计/状态清理失败：界面保留重试入口 | 独立执行 | 独立执行 |
+| 场景 | Chromium · iPhone | WebKit · iPhone | WebKit · iPhone 13 Pro | WebKit · iPad 9th generation |
+|---|---|---|---|---|
+| 文件审核：拒绝一个文件、接受另一个文件，只推送接受路径 | 独立执行 | 独立执行 | 独立执行 | 独立执行 |
+| 文件重命名审核：拒绝时提交 previous_path，确保旧路径可恢复 | 独立执行 | 独立执行 | 独立执行 | 独立执行 |
+| 重命名拒绝失败：恢复源路径后保留行并允许重试 | 独立执行 | 独立执行 | 独立执行 | 独立执行 |
+| 终端/运行日志标签页互斥切换；检查移动视口尺寸变化后的布局变量 | 独立执行 | 独立执行 | 独立执行 | 独立执行 |
+| 合并成功但历史记录失败：刷新后可重试恢复，且不重复 GitHub 合并 | 独立执行 | 独立执行 | 独立执行 | 独立执行 |
+| 文件拒绝接口首次失败后，改动仍保留并允许重试 | 独立执行 | 独立执行 | 独立执行 | 独立执行 |
+| 合并遇到 409 冲突时保留临时分支和已接受差异 | 独立执行 | 独立执行 | 独立执行 | 独立执行 |
+| 分支已删除但审计/状态清理失败：界面保留重试入口 | 独立执行 | 独立执行 | 独立执行 | 独立执行 |
+| 丢弃接口失败时保留活动分支并允许再次操作 | 独立执行 | 独立执行 | 独立执行 | 独立执行 |
+| 丢弃保持 main 不变；历史回滚创建新的活动分支 | 独立执行 | 独立执行 | 独立执行 | 独立执行 |
+| 手机工作台打开文件、编辑并只保存到临时分支，然后启动验证 | 独立执行 | 独立执行 | 独立执行 | 独立执行 |
+| AI 补全先预览，只有明确接受后才插入编辑器 | 独立执行 | 独立执行 | 独立执行 | 独立执行 |
+| 个人偏好与项目风格通过授权项目 API 编辑 | 独立执行 | 独立执行 | 独立执行 | 独立执行 |
 
 浏览器缓存与安装约定（对应 `.github/workflows/test-project.yml`）：
 
@@ -467,6 +469,8 @@ npm test
 工作流命令：
 - `npx playwright test --project=chromium-iphone`
 - `npx playwright test --project=webkit-iphone`
+- `npx playwright test --project=webkit-iphone13pro`
+- `npx playwright test --project=webkit-ipad9`
 
 这些场景使用 Playwright API fixtures 模拟后端响应，验证前端交互与请求载荷；它们不是对真实 GitHub 仓库执行分支创建、合并或回滚的生产端到端测试。浏览器项目成功只代表该项目下的 UI 用例通过。
 
@@ -771,3 +775,30 @@ npm test
 **通过条件：** 七项专属测试全部通过；完整测试集与构建成功。
 
 **测试边界：** 使用隔离 KV 模拟验证跨项目、跨用户隔离；不读取生产用户记忆，不写入生产 KV。
+
+
+## 23. 当前推进记录（2026-11-29）
+
+### 最近一次真实 CI 验证
+
+- PR：[#175](https://github.com/tianxin1300/openmanus-gateway/pull/175)，Draft / Open，目标分支 `code/permission-boundaries-20261129`，工作分支 `code/task-lifecycle-20261130`。
+- 验证提交：`a4bbae2685d7711f7360aee76cd96ef6c739ec08`。
+- Actions：`test-project #1485`，Run ID `46313537763`。
+- Node TAP：357 tests，357 pass，0 fail，0 skipped。
+- Build checks：通过。
+- Playwright：Chromium · iPhone 13/13；WebKit · iPhone 13/13；WebKit · iPhone 13 Pro 13/13；WebKit · iPad 9th generation 13/13。
+- GitHub branch / PR lifecycle E2E：通过；Workbench merge transaction GitHub API E2E：通过。
+- 浏览器缓存步骤成功；此记录不要求重新安装或重复下载已有浏览器缓存。
+- 本次 CI 证明该提交在上述自动化测试和隔离 Preview 检查中通过；不代表已合并或已部署生产。
+
+### 失败修复闭环核对
+
+此前相邻失败运行暴露的测试隔离问题（测试沙箱缺少 `codeRunnerLockCall`、`CODE_PROJECT_CONTEXT_PATH`）以及项目全景测试夹具不一致，已在后续提交修正；#1485 原始日志中 `P2-CONTEXT-001`、Actions retry、`ACCEPTANCE RETRY-ROLLBACK-01` 均为 `ok`。因此这些旧失败不应再次重复提交修复。
+
+### PR 范围与阶段边界
+
+- 当前 PR #175 的 GitHub 元数据显示 16 个变更文件、99 个 commits；PR 描述目前写的是第 10 项的三文件最小增量。两者范围描述不一致，必须在后续阶段审查中逐文件核对，不能将整条 PR 自动视为仅包含第 10 项。
+- 第 10 项任务生命周期元数据测试已随 #1485 通过；远端取消与中断恢复的真实运行行为仍不能仅凭模拟测试宣称已完成。
+- 本次没有合并 PR、没有部署生产，也没有修改 `codeRetryRun` 或冻结工作流。
+- 尚未完成：14 项目标的逐项源码盘点、PR #175 的 16 文件归属核验，以及尚无专属测试/真实 Preview 证据的功能验收。未完成项不得标记为通过。
+- 后续推进原则：先对照仓库现有实现和本文件的验收映射查缺补漏；只修复有证据的缺陷；每次修复关联具体测试与验证 run；禁止为追求绿灯删除、跳过或弱化测试。
