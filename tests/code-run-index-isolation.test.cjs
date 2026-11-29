@@ -141,3 +141,45 @@ test('RUN-ISOLATION-08: Durable Object watcher uses the same repo-scoped index w
   assert.match(worker, /await codeRunIndexSave\(this\.env, user, record\)/);
   assert.match(worker, /codeRunLogKey\(runId, user, record\.repo\)/);
 });
+
+test('RUN-LIFECYCLE-01: task history exposes stable task identity and explicit lifecycle phase', async () => {
+  const f = loadRunFunctions(), env = makeEnv();
+  const record = run('owner/alpha', 'feature/alpha', {
+    request_id: 'task-lifecycle-1',
+    task_id: 'task-lifecycle-1',
+    status: 'repairing',
+    phase_history: [
+      { phase: 'testing', at: '2026-11-30T10:00:00.000Z' },
+      { phase: 'repairing', at: '2026-11-30T10:01:00.000Z' }
+    ]
+  });
+  await f.codePersistRun(env, 'user-1', record);
+  const { runs } = await f.codeRuns(env, 'user-1', 'owner/alpha');
+  assert.equal(runs[0].task_id, 'task-lifecycle-1');
+  assert.equal(runs[0].phase, 'repairing');
+  assert.equal(runs[0].phase_label, '正在修复');
+  assert.deepEqual(Array.from(runs[0].phase_history, x => x.phase), ['testing', 'repairing']);
+});
+test('RUN-LIFECYCLE-02: lifecycle phase is derived from existing guarded task states', async () => {
+  const f = loadRunFunctions(), env = makeEnv();
+  const states = [
+    ['awaiting_approval', 'modifying'],
+    ['verifying', 'testing'],
+    ['repairing', 'repairing'],
+    ['rolling_back', 'repairing'],
+    ['completed', 'completed'],
+    ['failure', 'failed']
+  ];
+  for (const [status, phase] of states) {
+    const record = run('owner/alpha', 'feature/alpha', {
+      request_id: 'phase-' + status, run_id: 'run-' + status, status
+    });
+    await f.codePersistRun(env, 'user-1', record);
+  }
+  const { runs } = await f.codeRuns(env, 'user-1', 'owner/alpha');
+  for (const [status, phase] of states) {
+    const found = runs.find(x => x.request_id === 'phase-' + status);
+    assert.ok(found, 'history contains ' + status);
+    assert.equal(found.phase, phase, status + ' maps to ' + phase);
+  }
+});
