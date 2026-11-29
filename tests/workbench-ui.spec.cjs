@@ -595,10 +595,13 @@ test("profile settings edit personal preferences and project style through the a
   await page.locator("#auth-submit").click();
   await expect.poll(() => state.loginCount).toBe(1);
   await expect(page.locator("#auth-mask")).toBeHidden();
-  if (!(await page.locator("#user-settings").isInViewport())) {
-    await page.locator("#menu").click();
-  }
-  await expect(page.locator("#user-settings")).toBeInViewport();
+  const settingsButton = page.locator("#user-settings");
+  const settingsInViewport = await settingsButton.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.right > 0 && rect.top < window.innerHeight && rect.left < window.innerWidth;
+  });
+  if (!settingsInViewport) await page.locator("#menu").click();
+  await expect(settingsButton).toBeInViewport();
   await page.locator("#user-settings").click();
   await page.locator('[data-setting-view="profile"]').click();
   const preferenceRow = page.locator("#settings-detail-content .settings-control").filter({ hasText: "代码助手偏好" });
