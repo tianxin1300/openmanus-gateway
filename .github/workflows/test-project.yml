@@ -4,7 +4,12 @@ on:
   push:
     branches:
       - main
+  # Disposable lifecycle-E2E PRs target e2e/workbench-* base branches.
+  # Exclude them entirely: otherwise each probe PR recursively launches this
+  # full test/build/browser/preview workflow even though its E2E step is skipped.
   pull_request:
+    branches-ignore:
+      - 'e2e/workbench-*'
   workflow_dispatch:
 
 permissions:
