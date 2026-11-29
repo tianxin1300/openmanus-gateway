@@ -802,3 +802,46 @@ npm test
 - 本次没有合并 PR、没有部署生产，也没有修改 `codeRetryRun` 或冻结工作流。
 - 尚未完成：14 项目标的逐项源码盘点、PR #175 的 16 文件归属核验，以及尚无专属测试/真实 Preview 证据的功能验收。未完成项不得标记为通过。
 - 后续推进原则：先对照仓库现有实现和本文件的验收映射查缺补漏；只修复有证据的缺陷；每次修复关联具体测试与验证 run；禁止为追求绿灯删除、跳过或弱化测试。
+
+
+## 24. PR #175 变更范围复核（2026-11-30）
+
+本节按 GitHub PR 文件清单复核，不把 PR 描述当作实际变更清单。
+
+### 16 个变更文件的归属
+
+| 文件 | 实际归属 | 复核边界 |
+|---|---|---|
+| `worker.js` | 个人偏好、任务运行索引/阶段映射、取消/刷新/重试、自动修复上下文、CodeRunnerDO 状态汇总 | 同一文件包含多个目标，不能整体归为第 10 项；取消与重试远端并发语义不能仅凭静态断言验收 |
+| `frontend/index.html` | 工作台/任务生命周期界面接线 | 需结合 UI 测试和真实预览验收，不将 Node 静态契约等同手机实测 |
+| `tests/code-auto-debug.test.cjs` | 项目全景、自动调试静态契约 | 沙箱提取 Worker 函数；不等于真实 GitHub Actions/Cloudflare 运行 |
+| `tests/code-auto-debug-runtime.test.cjs` | 自动调试状态机运行测试 | GitHub API、KV 等由测试替身模拟 |
+| `tests/code-auto-debug-cloudflare-e2e.mjs` | Cloudflare 隔离 Worker E2E 脚本 | 只有对应 workflow run 成功才可记为真实 Preview E2E 通过 |
+| `tests/code-auto-debug-e2e-wrapper.mjs` | Cloudflare E2E Worker 导出包装 | 属于 E2E 支撑，不是独立产品功能 |
+| `.github/workflows/code-auto-debug-cloudflare-e2e.yml` | Cloudflare E2E 自动化流程 | 需单独核对触发记录与真实执行结果 |
+| `tests/code-user-preferences.test.cjs` | 个人偏好/项目风格隔离与兼容测试 | 当前包含 9 项偏好测试；KV 为内存替身 |
+| `tests/code-run-index-isolation.test.cjs` | 任务运行索引隔离与状态摘要测试 | 需区分索引模拟与远端 Actions 状态真实性 |
+| `tests/code-mode-providers.test.cjs` | 既有 Actions 重试行为回归 | #1485 已通过，不重复修复已通过断言 |
+| `tests/code-permission-guard.test.cjs` | 权限/运行锁回归测试 | #1485 已通过，不把旧失败当成当前失败 |
+| `tests/workbench-acceptance.test.cjs` | 工作台验收回归 | #1485 已通过；测试通过不替代设备手工验收 |
+| `tests/workbench-ui.spec.cjs` | 移动端工作台 UI | #1485 四套浏览器/设备各 13 项通过 |
+| `ACCEPTANCE.md` | 验收证据与阶段记录 | 本节为范围盘点记录 |
+| `.github/workflows/test-project.yml` | 测试、构建、浏览器缓存及 E2E 编排 | 浏览器缓存已命中；不得重复安装已有浏览器 |
+| `.github/workflows/deploy-branch-preview.yml` | 独立分支预览部署流程 | 变更涉及预览基础设施，不等于已部署生产 |
+
+### 当前证据与明确缺口
+
+- 代码祖先提交 `a4bbae2685d7711f7360aee76cd96ef6c739ec08` 的 `test-project #1485`（Run ID `46313537763`）已记录 357/357 Node 测试通过、构建通过，以及四套 Playwright 各 13/13 通过。文档提交 `f8c879c19db5a8419097106a977c2e75d5e2f318` 未触发新的 workflow run；不得把 #1485 说成验证了文档提交本身。
+- 项目偏好测试明确覆盖个人偏好跨项目共享、项目风格按仓库隔离、清空个人偏好和旧键兼容；测试使用内存 KV，不代表生产 KV 迁移已验收。
+- 自动调试测试覆盖项目全景生成、修复次数上限、失败分支回滚、匹配 Check Run 诊断和真实 Worker E2E 工作流契约；其中多数 Node 测试使用隔离 VM/KV/GitHub API 替身。真实 Cloudflare E2E 必须以独立 workflow run 为证。
+- `codeCancelRun` 当前代码在读取记录后直接向 GitHub 发送取消请求，再写入 `cancel_requested_at`；从实现顺序看，两个并发请求可能同时在持久化标记前通过读取并各自请求取消。现有“连续两次取消”测试不覆盖并发竞态。这是待核实的实现风险，不是已复现的失败，也不在本节擅自修复；第 10 项后续代码修改仍按此前暂停边界处理。
+- `codeRetryRun` 的单工作流重试也有新增锁与重读逻辑；此前未获单独修改授权，本轮不扩展其实现。
+- PR 描述与 16 文件实际范围不一致；本次完成了文件归属盘点，但尚未重写 PR 描述或改变 PR 状态。
+
+### 下一步验收原则
+
+1. 以 14 项目标为主索引，将每项拆成“源码入口、专属测试、真实预览/设备证据、未覆盖项”，不按 PR 文件数量推断完成度。
+2. 对项目全景提取、自动修复、偏好存储和手机编辑等非第 10 项目标继续查缺补漏；只在确认真实实现缺陷后提交最小补丁。
+3. 第 10 项取消/重试逻辑维持暂停，不因发现并发风险自行修改；需要重新开启时先单独确认范围。
+4. 任何新修复先跑针对性测试，再按必要性跑完整验证；不重复安装浏览器、不盲目重跑已通过工作流。
+5. 每次新增验证记录提交 SHA、Run ID、实际通过/失败数量和测试类型；模拟结果与真实 GitHub/Cloudflare/设备验收分开记录。
