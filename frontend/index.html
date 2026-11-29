@@ -5950,6 +5950,7 @@ const bestPlace = (list, q) => {
     <button id="wb-local-preview" class="sec" type="button" title="在独立页面打开当前编辑器内容">独立预览</button>
     <button id="wb-ci" class="sec" type="button" title="触发 GitHub Actions：checkout → npm install → npm test → npm run build，并把结果回传到开发台">运行 / 验证</button>
     <button id="wb-deploy" class="sec" type="button" title="验证通过后构建并部署到 Cloudflare Pages">部署</button>
+    <button id="wb-complete" class="sec" type="button" title="根据当前文件和光标上下文生成 AI 补全建议；预览后再插入">AI补全</button>
     <button id="wb-lint" type="button" title="代码检测：检查脚本语法、重复 id、$() 引用不到的 id、遗留 console.log" onclick="wbLint()">代码检测</button>
     <button id="wb-close" class="sec" type="button" aria-label="关闭开发台">×</button>
   </div>
@@ -6609,12 +6610,12 @@ async function initEditor() {
     const m = monaco.editor.create(box, {value: "", language: "html", theme: "vs-dark", automaticLayout: true, minimap: {enabled: false}, fontSize: 12, tabSize: 2, scrollBeyondLastLine: false, wordWrap: "on", wrappingStrategy: "advanced", scrollbar: {horizontal: "hidden"}});
     m.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => save());
     m.onDidChangeModelContent(() => cbs.forEach(f => f()));
-    ed = {get: () => m.getValue(), set: v => m.setValue(v), setLanguage: language => monaco.editor.setModelLanguage(m.getModel(), language), revealLine: line => { m.revealLineInCenter(line); m.setPosition({lineNumber: line, column: 1}); m.focus(); }, on: f => cbs.push(f), kind: "monaco"};
+    ed = {get: () => m.getValue(), set: v => m.setValue(v), selection: () => { const model = m.getModel(), sel = m.getSelection(); return sel ? {start: model.getOffsetAt(sel.getStartPosition()), end: model.getOffsetAt(sel.getEndPosition())} : {start: model.getValueLength(), end: model.getValueLength()}; }, setLanguage: language => monaco.editor.setModelLanguage(m.getModel(), language), revealLine: line => { m.revealLineInCenter(line); m.setPosition({lineNumber: line, column: 1}); m.focus(); }, on: f => cbs.push(f), kind: "monaco"};
   } catch (e) {
     const ta = document.createElement("textarea"); ta.spellcheck = false; ta.wrap = "soft"; ta.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;"; box.innerHTML = ""; box.appendChild(ta);
     ta.addEventListener("input", () => cbs.forEach(f => f()));
     ta.addEventListener("keydown", ev => { if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") { ev.preventDefault(); save(); } });
-    ed = {get: () => ta.value, set: v => { ta.value = v; }, setLanguage: () => {}, revealLine: line => { const rows = ta.value.split("\n"); const start = rows.slice(0, Math.max(0, line - 1)).reduce((n, row) => n + row.length + 1, 0); ta.focus(); ta.setSelectionRange(start, start + (rows[line - 1] || "").length); ta.scrollTop = Math.max(0, (line - 1) * 18); }, on: f => cbs.push(f), kind: "textarea"};
+    ed = {get: () => ta.value, set: v => { ta.value = v; }, selection: () => ({start: ta.selectionStart, end: ta.selectionEnd}), setLanguage: () => {}, revealLine: line => { const rows = ta.value.split("\n"); const start = rows.slice(0, Math.max(0, line - 1)).reduce((n, row) => n + row.length + 1, 0); ta.focus(); ta.setSelectionRange(start, start + (rows[line - 1] || "").length); ta.scrollTop = Math.max(0, (line - 1) * 18); }, on: f => cbs.push(f), kind: "textarea"};
     say("Monaco 没加载出来（" + e.message + "），先用普通文本框编辑", true);
   }
   ed.on(() => { dirty = true; if (!/^Monaco|文本框/.test(g("wb-state").textContent)) say("有未保存的修改"); clearTimeout(prevTimer); prevTimer = setTimeout(renderPreview, 900); });
@@ -6672,6 +6673,36 @@ async function loadFile() {
   } catch (error) {
     curSha = null; say("读取失败：" + (error.message || String(error)) + "。没有回退读取 main 或线上页面。", true); return false;
   }
+}
+async function requestAiCompletion() {
+  if (!ed) { say("编辑器尚未准备好。", true); return; }
+  const snapshot = ed.get(), selected = ed.selection ? ed.selection() : { start: snapshot.length, end: snapshot.length };
+  const start = Math.max(0, Math.min(snapshot.length, Number(selected.start) || 0));
+  const end = Math.max(start, Math.min(snapshot.length, Number(selected.end) || start));
+  const button = g("wb-complete");
+  if (!activeBranchRecord || REPO.branch !== activeBranchRecord.branch || !/^code\\//.test(REPO.branch)) { say("请先创建当前项目的临时分支，再使用 AI 补全。", true); return; }
+  button.disabled = true; say("正在根据当前文件上下文生成补全建议…");
+  try {
+    const result = await wbApi("/api/code/complete", {
+      method: "POST",
+      body: JSON.stringify({ repo: workbenchRepoFull(), path: FILE, ref: REPO.branch, content: snapshot, cursor: end, selection_start: start, selection_end: end })
+    });
+    const panel = g("wb-res"); panel.innerHTML = "";
+    const heading = document.createElement("h4"); heading.textContent = "AI 补全建议（尚未写入文件）";
+    const preview = document.createElement("pre"); preview.textContent = result.suggestion || "";
+    const apply = document.createElement("button"); apply.type = "button"; apply.className = "sec"; apply.textContent = "插入补全";
+    apply.addEventListener("click", () => {
+      if (ed.get() !== snapshot) { say("文件内容已变化，这条补全已作废；请重新生成。", true); return; }
+      const updated = snapshot.slice(0, start) + result.suggestion + snapshot.slice(end);
+      ed.set(updated); dirty = true; clearTimeout(prevTimer); prevTimer = setTimeout(renderPreview, 200);
+      say("补全已插入编辑器，尚未保存到临时分支。");
+      apply.disabled = true; apply.textContent = "已插入";
+    });
+    panel.append(heading, preview, apply); showTab("run");
+    say("补全建议已生成；检查后点击“插入补全”。");
+  } catch (error) {
+    say("AI 补全失败：" + (error.message || String(error)), true);
+  } finally { button.disabled = false; }
 }
 let saving = false;
 async function save() {
@@ -7131,6 +7162,7 @@ window.openLocalTaskPreview = openLocalTaskPreview;
 window.addEventListener("open-local-task-preview", () => { try { openLocalTaskPreview(); } catch (error) { say(error.message, true); } });
 g("wb-close").addEventListener("click", closeWb);
 g("wb-save").addEventListener("click", save);
+g("wb-complete").addEventListener("click", requestAiCompletion);
 g("wb-both").addEventListener("click", runBoth);
 g("wb-local-preview").addEventListener("click", () => {
   try { openLocalTaskPreview(); } catch (error) { say(error.message || String(error), true); }
