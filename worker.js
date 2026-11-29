@@ -1321,13 +1321,6 @@ async function codePersistRun(env, user, record) {
       seenHistory.add(key);
       history.push(event);
     }
-    history.sort((a, b) => {
-      const atA = Date.parse(a.at || ""), atB = Date.parse(b.at || "");
-      if (Number.isFinite(atA) && Number.isFinite(atB)) return atA - atB;
-      if (Number.isFinite(atA)) return -1;
-      if (Number.isFinite(atB)) return 1;
-      return 0;
-    });
     const phase = codeTaskPhase(record);
     const last = history[history.length - 1];
     if (!last || last.phase !== phase) history.push({ phase, at: now, status: String(record.status || ""), conclusion: record.conclusion || null });
