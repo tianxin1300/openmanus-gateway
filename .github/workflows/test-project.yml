@@ -66,8 +66,6 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1-browsers-v2
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1
 
       - name: Install Chromium and WebKit for iPhone and iPad emulation
         if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
