@@ -161,6 +161,7 @@ while (Date.now() < deadline) {
       }
       const previewConclusion = await waitForPreview(pending.branch, pending.id);
       console.log('Task branch Pages Preview conclusion:', previewConclusion);
+      if (previewConclusion !== 'success') throw new Error('Task branch Pages Preview did not pass: ' + previewConclusion);
       const discarded = await api('/api/code/confirm', {
         method: 'POST',
         body: JSON.stringify({
