@@ -493,7 +493,7 @@ test("discard preserves main, then history rollback creates a new active branch"
   await expect(rollback).toBeEnabled();
   await rollback.click();
 
-  await expect.poll(() => state.rollbackPayload).toEqual({ id: "history-before-rollback" });
+  await expect.poll(() => state.rollbackPayload).toEqual({ id: "history-before-rollback", confirm_rollback: true });
   await expect(page.locator("#wb-branch")).toContainText("code/");
   expect(state.createCount).toBe(2);
 });
