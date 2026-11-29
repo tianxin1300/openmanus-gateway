@@ -235,10 +235,10 @@ test("WB-REVIEW-04: renamed-file rejection restores the old path and deletes the
   const deletes = [];
   const kv = makeKV({ [branchKey]: { branch, review_events: [] } });
   const files = {
-    "base:src/old.js": { ok: true, exists: true, text: "original old file", sha: "old-base" },
-    "branch:src/old.js": { ok: true, exists: false },
-    "base:src/new.js": { ok: true, exists: false },
-    "branch:src/new.js": { ok: true, exists: true, sha: "new-staged" }
+    [baseSha + ":src/old.js"]: { ok: true, exists: true, text: "original old file", sha: "old-base" },
+    [branch + ":src/old.js"]: { ok: true, exists: false },
+    [baseSha + ":src/new.js"]: { ok: true, exists: false },
+    [branch + ":src/new.js"]: { ok: true, exists: true, sha: "new-staged" }
   };
   const reject = loadFunction("codeWorkbenchBranchRejectFileUnlocked", {
     ...standardGuardDeps(),
@@ -275,6 +275,7 @@ test("WB-REVIEW-05: rejecting a newly added file deletes only the staged file", 
     ...standardGuardDeps(),
     codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch, baseCommit: baseSha }),
     codeWorkbenchBranchKey: () => branchKey,
+    codeGhUrl: (_repo, filePath) => "https://api.github.com/repos/" + repo + "/contents/" + filePath,
     codeGetFile: async (_env, _repo, _path, ref) => ref === baseSha
       ? { ok: true, exists: false }
       : { ok: true, exists: true, sha: headSha },
