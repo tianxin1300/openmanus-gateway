@@ -244,6 +244,7 @@ test("WB-REVIEW-04: renamed-file rejection restores the old path and deletes the
     ...standardGuardDeps(),
     codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch, baseCommit: baseSha }),
     codeWorkbenchBranchKey: () => branchKey,
+    codeGhUrl: (_repo, filePath) => "https://api.github.com/repos/" + repo + "/contents/" + filePath,
     codeGetFile: async (_env, _repo, filePath, ref) => files[ref + ":" + filePath],
     codeUpdateFile: async (_env, _repo, filePath, text, _message, targetBranch, sha) => {
       updates.push({ filePath, text, targetBranch, sha });
