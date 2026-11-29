@@ -323,6 +323,7 @@ jobs:
               codeVerifyRef: value => /^[A-Za-z0-9._/-]{1,120}$/.test(String(value)) ? String(value) : null,
               codeRepoOk: () => true,
               codePushGuard: () => '',
+              codeDeleteConfirmation: body => !!(body && body.confirm_delete === true),
               codeWorkbenchBranchKey: () => 'e2e-workbench-record',
               codeHistoryLoad: async () => history,
               codeHistorySave: async (_env, _user, rows) => { history = rows; },
@@ -360,7 +361,7 @@ jobs:
               } };
               result = await sandbox.__workbenchMerge(
                 workbenchEnv, 'github-actions-e2e',
-                { repo: `${owner}/${repo}`, branch: headBranch, summary: `real Worker workbench merge E2E ${runKey}` }
+                { repo: `${owner}/${repo}`, branch: headBranch, accepted_paths: [filePath], confirm_delete: true, summary: `real Worker workbench merge E2E ${runKey}` }
               );
               if (!result.ok || !result.branch_deleted) throw new Error(`Full Worker workbench merge failed against real GitHub API: ${result.msg}`);
               if (workbenchRecord !== null) throw new Error('Successful workbench merge did not clear its branch record');
