@@ -13,6 +13,7 @@ function loadProjectOverview() {
   const end = worker.indexOf('async function codeUpdateFile(', start);
   assert.ok(start >= 0 && end > start, 'project overview helpers must exist');
   const sandbox = {
+    CODE_PROJECT_CONTEXT_PATH: 'PROJECT_CONTEXT.md',
     codeRepoOk: (_env, repo) => repo === 'owner/app',
     codePathOk: value => typeof value === 'string' && !!value && !value.startsWith('/') && !value.split('/').includes('..'),
     codePathProtected: value => /(^|\/)\.env(?:$|[.\/])/.test(String(value || ''))
