@@ -1,0 +1,140 @@
+name: workbench-browser-e2e
+run-name: workbench browser E2E · ${{ github.event.pull_request.head.ref || github.event.inputs.ref || github.ref_name }}
+
+on:
+  push:
+    branches:
+      - code/workbench-541-expansion-20261129
+  pull_request:
+    branches:
+      - code/run-index-repo-isolation-20261129
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Isolated code/ branch to deploy and test"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workbench-browser-e2e-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+env:
+  DEPLOY_REF: ${{ github.event.inputs.ref || github.event.pull_request.head.ref || github.ref_name }}
+
+jobs:
+  browser:
+    name: deploy isolated Pages preview and run browser matrix
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Validate isolated branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, re
+          ref = os.environ["DEPLOY_REF"]
+          if not ref.startswith("code/"):
+              raise SystemExit("Refused: browser E2E may deploy only a code/ branch, never main or a production ref")
+          if len(ref) > 120 or any(c in ref for c in ["\\r", "\\n", '"', "'", ";", "]", "\\\\", "$", "(", "&"]):
+              raise SystemExit("Invalid isolated branch ref")
+          if not re.fullmatch(r"[A-Za-z0-9._/-]+", ref) or any(p in ("", ".", "..") for p in ref.split("/")):
+              raise SystemExit("Invalid isolated branch ref")
+          PY
+      - name: Checkout isolated branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.DEPLOY_REF }}
+          fetch-depth: 0
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install project dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Run unit and build checks
+        run: |
+          npm test
+          npm run build
+      - name: Install Playwright browsers
+        run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund @playwright/test@1.56.1
+          npx playwright install --with-deps chromium webkit
+      - name: Deploy isolated Cloudflare Pages branch preview
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        working-directory: frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx wrangler pages deploy . --project-name zhineng --branch "$DEPLOY_REF" --commit-dirty=true 2>&1 | tee /tmp/workbench-browser-preview.log
+          DEPLOYMENT_URL="$(sed -nE 's/^.*Take a peek over at (https:\\/\\/[^[:space:]]+).*$/\\1/p' /tmp/workbench-browser-preview.log | tail -n 1)"
+          PREVIEW_URL="$(python3 - <<'PY'
+          import os, re
+          ref = os.environ["DEPLOY_REF"]
+          slug = re.sub(r"[^a-z0-9-]+", "-", ref.lower().replace("/", "-"))
+          slug = re.sub(r"-+", "-", slug).strip("-")[:28].rstrip("-")
+          if not slug:
+              raise SystemExit("Could not derive isolated Pages branch alias")
+          print("https://" + slug + ".zhineng-et5.pages.dev")
+          PY
+          )"
+          echo "DEPLOYMENT_URL=${DEPLOYMENT_URL:-not-reported-by-wrangler}" >> "$GITHUB_ENV"
+          echo "PREVIEW_URL=$PREVIEW_URL" >> "$GITHUB_ENV"
+          echo "Isolated branch preview: $PREVIEW_URL"
+          echo "Wrangler deployment URL: ${DEPLOYMENT_URL:-not-reported-by-wrangler}"
+      - name: Verify isolated preview returns HTTP 200
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 30); do
+            HTTP_CODE="$(curl -s -o /dev/null -w "%{http_code}" "$PREVIEW_URL")"
+            echo "Preview HTTP status (attempt $attempt): $HTTP_CODE"
+            if [ "$HTTP_CODE" = "200" ]; then
+              echo "PASS: isolated Pages preview returned HTTP 200."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "FAIL: isolated preview did not return HTTP 200: $PREVIEW_URL" >&2
+          exit 1
+      - name: Run real Pages browser matrix
+        env:
+          PLAYWRIGHT_BASE_URL: ${{ env.PREVIEW_URL }}
+        run: |
+          npx playwright test \
+            --project=chromium-iphone \
+            --project=webkit-iphone \
+            --project=webkit-iphone13pro \
+            --project=webkit-ipad9
+      - name: Upload browser reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workbench-browser-e2e-${{ github.run_id }}
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## Workbench browser E2E"
+            echo
+            echo "- Isolated ref: $DEPLOY_REF"
+            echo "- Preview URL: ${PREVIEW_URL:-not-verified}"
+            echo "- Wrangler deployment URL: ${DEPLOYMENT_URL:-not-reported}"
+            echo "- Result: ${{ job.status }}"
+            echo "- No Worker deployment or production branch deployment is performed by this workflow."
+          } >> "$GITHUB_STEP_SUMMARY"
