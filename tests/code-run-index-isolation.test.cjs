@@ -384,6 +384,7 @@ test('RUN-LIFECYCLE-13: externally cancelled parallel child is never classified 
   const mixedEnv = makeEnv();
   const mixedFns = loadRunFunctions(async url => {
     if (url.endsWith('/actions/runs/812345')) return { ok: true, status: 200, data: { status: 'completed', conclusion: 'failure' } };
+    if (url.endsWith('/actions/runs/812345/jobs?per_page=20')) return { ok: true, status: 200, data: { jobs: [] } };
     if (url.endsWith('/actions/runs/812346')) return { ok: true, status: 200, data: { status: 'completed', conclusion: 'cancelled' } };
     throw new Error('unexpected GitHub request: ' + url);
   });
