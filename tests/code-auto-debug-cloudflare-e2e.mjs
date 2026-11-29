@@ -57,25 +57,35 @@ while (seedAttempts < 12) {
 if (!seedResponse || !seedResponse.ok) throw new Error('Could not seed isolated Worker test identity after ' + seedAttempts + ' attempts: HTTP ' + (seedResponse && seedResponse.status || 'no response'));
 console.log('PASS: isolated Worker bootstrap identity seeded' + (seedAttempts > 1 ? ' after ' + seedAttempts + ' readiness attempts' : '') + '.');
 
-const sourceUrl = new URL('https://api.github.com/repos/' + repo + '/contents/tests/homepage-devbench.test.cjs');
+const sourceUrl = new URL('https://api.github.com/repos/' + repo + '/contents/frontend/index.html');
 sourceUrl.searchParams.set('ref', process.env.CODE_BASE_BRANCH || 'main');
 const sourceResponse = await fetch(sourceUrl, {
   headers: { Authorization: 'Bearer ' + githubToken, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
 });
-if (!sourceResponse.ok) throw new Error('Could not fetch target test source: HTTP ' + sourceResponse.status);
+if (!sourceResponse.ok) throw new Error('Could not fetch target application source: HTTP ' + sourceResponse.status);
 const sourceData = await sourceResponse.json();
 const sourceText = Buffer.from(sourceData.content || '', 'base64').toString('utf8');
+const testUrl = new URL('https://api.github.com/repos/' + repo + '/contents/tests/homepage-devbench.test.cjs');
+testUrl.searchParams.set('ref', process.env.CODE_BASE_BRANCH || 'main');
+const testResponse = await fetch(testUrl, {
+  headers: { Authorization: 'Bearer ' + githubToken, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
+});
+if (!testResponse.ok) throw new Error('Could not fetch unchanged acceptance test: HTTP ' + testResponse.status);
+const testData = await testResponse.json();
+const openHandler = /g\\(["']wb-open["']\\)\\.addEventListener\\(["']click["']/;
+if (!openHandler.test(sourceText)) throw new Error('The expected wb-open click handler is missing from the base source.');
+if (!testData.sha) throw new Error('Could not capture the baseline acceptance-test SHA.');
 
 const request = [
-  '请只修改 tests/homepage-devbench.test.cjs。',
-  '在文件末尾新增一个独立 node:test 用例，测试名称为 temporary auto-debug E2E injection。',
-  "在该测试中故意加入 assert.equal(1, 2, 'temporary failure injection')，这是本次隔离自动调试验收的故障注入，必须先让 npm test 失败。",
-  '不要改其他文件，不要推送到 main；本次任务必须留在当前临时分支，后续由自动调试 Agent 根据真实失败日志修复这个测试。',
-  '下面附上目标文件完整原文，供你构造一字不差的 SEARCH 块；不要再要求我补充文件上下文。',
-  '--- BEGIN tests/homepage-devbench.test.cjs ---',
+  '请只修改 frontend/index.html，不要修改任何测试文件。',
+  '在 wb-devbench 脚本中，把 wb-open 按钮现有 addEventListener 的事件名从 click 临时改为 dblclick，其他代码保持不变。',
+  '这是隔离自动调试验收的真实产品代码故障注入：现有 tests/homepage-devbench.test.cjs 已经验证该按钮必须使用 click，故意改错后 npm test 必须失败。',
+  '不要新增、删除或修改测试，不要修改其他文件，不要推送到 main；任务只留在当前临时分支，后续自动调试 Agent 必须修复 frontend/index.html 的事件绑定。',
+  '下面附上 frontend/index.html 完整原文，供你构造一字不差的 SEARCH 块。',
+  '--- BEGIN frontend/index.html ---',
   sourceText,
-  '--- END tests/homepage-devbench.test.cjs ---'
-].join('\n');
+  '--- END frontend/index.html ---'
+].join('\\n');
 
 const started = await api('/v1/chat/completions', {
   method: 'POST',
@@ -122,19 +132,29 @@ while (Date.now() < deadline) {
     if (pending.status === 'awaiting_approval' && pending.auto_debug && pending.auto_debug.status === 'passed') {
       if (Number(pending.auto_debug.attempts || 0) < 1) throw new Error('Injected failing test passed without an automatic repair attempt');
       if (pending.baseBranch !== process.env.CODE_BASE_BRANCH) throw new Error('Task branch did not use the isolated E2E base branch');
-      const repairedFileUrl = new URL('https://api.github.com/repos/' + repo + '/contents/tests/homepage-devbench.test.cjs');
+      if (!Array.isArray(pending.edits) || pending.edits.length !== 1 || pending.edits[0].path !== 'frontend/index.html') {
+        throw new Error('The injected task must change only frontend/index.html; refusing a test-file repair.');
+      }
+      const repairedFileUrl = new URL('https://api.github.com/repos/' + repo + '/contents/frontend/index.html');
       repairedFileUrl.searchParams.set('ref', pending.branch);
       const repairedFileResponse = await fetch(repairedFileUrl, {
         headers: { Authorization: 'Bearer ' + githubToken, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
       });
-      if (!repairedFileResponse.ok) throw new Error('Could not inspect repaired task branch file: HTTP ' + repairedFileResponse.status);
+      if (!repairedFileResponse.ok) throw new Error('Could not inspect repaired application file: HTTP ' + repairedFileResponse.status);
       const repairedFileData = await repairedFileResponse.json();
       const repairedFileText = Buffer.from(repairedFileData.content || '', 'base64').toString('utf8');
-      if (!/test\(["']temporary auto-debug E2E injection["']/.test(repairedFileText)) {
-        throw new Error('Automatic repair removed the injected test instead of preserving it.');
+      if (!openHandler.test(repairedFileText)) {
+        throw new Error('Automatic repair did not restore the wb-open click handler in application code.');
       }
-      if (!/assert\.equal\(1,\s*1,\s*["']temporary failure injection["']\)/.test(repairedFileText)) {
-        throw new Error('Automatic repair did not correct the failing assertion in place.');
+      const repairedTestUrl = new URL('https://api.github.com/repos/' + repo + '/contents/tests/homepage-devbench.test.cjs');
+      repairedTestUrl.searchParams.set('ref', pending.branch);
+      const repairedTestResponse = await fetch(repairedTestUrl, {
+        headers: { Authorization: 'Bearer ' + githubToken, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
+      });
+      if (!repairedTestResponse.ok) throw new Error('Could not verify the original acceptance test remained intact: HTTP ' + repairedTestResponse.status);
+      const repairedTestData = await repairedTestResponse.json();
+      if (repairedTestData.sha !== testData.sha) {
+        throw new Error('Automatic repair modified the acceptance test; expected the exact original test blob SHA.');
       }
       const previewConclusion = await waitForPreview(pending.branch, pending.id);
       console.log('Task branch Pages Preview conclusion:', previewConclusion);
@@ -146,7 +166,7 @@ while (Date.now() < deadline) {
         })
       });
       if (!discarded.ok || !discarded.discarded) throw new Error('Could not safely discard the repaired temporary branch: ' + String(discarded.reply || discarded.msg || 'unknown'));
-      console.log('PASS: real Worker + real OpenRouter repair + GitHub verification rerun succeeded; temporary branch discarded.');
+      console.log('PASS: real Worker + real OpenRouter restored the broken wb-open click handler; original acceptance test SHA unchanged; verification rerun succeeded and temporary branch discarded.');
       autoDebugDone = true;
       break;
     }
