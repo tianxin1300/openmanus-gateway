@@ -146,7 +146,7 @@ test('P2-PEND-004: project creation, replacement cleanup, and confirmation pass 
 
 test('P2-PEND-005: pending and force-clear APIs require an explicit repository scope', () => {
   assert.match(worker, /codePendingDiscard\(env, user, String\(b\.repo \|\| ""\)\)/);
-  assert.match(worker, /codePendingLoad\(env, user, String\(url\.searchParams\.get\("repo"\) \|\| ""\)\)/);
+  assert.match(worker, /codePendingLoad\(env, user, repo\)/);
   assert.match(worker, /repo: String\(b\.repo \|\| ""\), pending_id:/);
 });
 
