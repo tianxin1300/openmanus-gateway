@@ -305,6 +305,7 @@ test("WB-REVIEW-07: failure to delete a rejected new file is reported and is not
     ...standardGuardDeps(),
     codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch, baseCommit: baseSha }),
     codeWorkbenchBranchKey: () => branchKey,
+    codeGhUrl: (_repo, filePath) => "https://api.github.com/repos/" + repo + "/contents/" + filePath,
     codeGetFile: async (_env, _repo, _path, ref) => ref === baseSha
       ? { ok: true, exists: false }
       : { ok: true, exists: true, sha: headSha },
