@@ -186,6 +186,7 @@ test('ACCEPTANCE RETRY-ROLLBACK-01: retry reuses failed run and rollback restore
     codeVerifyRef: x => x, codeRepoOk: () => true, codePushGuard: () => '',
     codeWorkbenchWithLock: async (_env, _user, _repo, operation, run) => { assert.equal(operation, 'rollback'); return run(); },
     codePathOk: p => typeof p === 'string' && !!p && !p.includes('..') && !p.startsWith('/'),
+    codePathProtected: p => /(^|\\/)\\.git(?:\\/|$)|(^|\\/)\\.env(?:$|[.\\/])|(^|\\/)(?:secrets?|credentials?|private|certs?|certificates?|keys?|tokens?|backups?)(?:\\/|$)|\\.(?:pem|p12|pfx|key|keystore|jks)$/i.test(String(p || '')),
     codeGitRefUrl: (repo, ref) => 'https://api.github.com/repos/' + repo + '/git/ref/' + ref,
     codeGhApi: async (_env, url, options = {}) => {
       if (url.endsWith('/heads/main') && options.method !== 'PATCH') return { ok: true, data: { object: { sha: 'current-commit' } } };
@@ -1721,4 +1722,45 @@ test('ACCEPTANCE WORKBENCH-PROJECT-02: switching projects clears old branch stat
     ['load-changes', 'owner-b/second-project'],
     ['load-versions', 'owner-b/second-project']
   ]);
+});
+
+
+test('ACCEPTANCE ROLLBACK-PROTECTED-PATH-01: legacy history cannot restore protected files', async () => {
+  const rows = [{
+    id: 'legacy-sensitive-history',
+    repo: 'tianxin1300/openmanus-gateway',
+    baseBranch: 'main',
+    previous_sha: 'target-commit',
+    commit_sha: 'a'.repeat(40),
+    files: ['app.js', '.env.production'],
+    summary: 'legacy record containing a protected path'
+  }];
+  let writeCalls = 0;
+  const rollback = runFunction(sourceOf('async function codeRollbackUnlocked(', 'const CODE_DEPLOY_WORKFLOW'), 'codeRollback', {
+    codeHistoryLoad: async () => rows,
+    codeHistorySave: async () => { throw new Error('history must not be changed'); },
+    codeVerifyRef: x => x,
+    codeRepoOk: () => true,
+    codePushGuard: () => '',
+    codePathOk: p => typeof p === 'string' && !!p && !p.includes('..') && !p.startsWith('/'),
+    codePathProtected: p => /(^|\/)\.git(?:\/|$)|(^|\/)\.env(?:$|[.\/])|(^|\/)(?:secrets?|credentials?|private|certs?|certificates?|keys?|tokens?|backups?)(?:\/|$)|\.(?:pem|p12|pfx|key|keystore|jks)$/i.test(String(p || '')),
+    codeWorkbenchWithLock: async (_env, _user, _repo, operation, run) => { assert.equal(operation, 'rollback'); return run(); },
+    codeGitRefUrl: (repo, ref) => 'https://api.github.com/repos/' + repo + '/git/ref/' + ref,
+    codeGhApi: async (_env, url, options = {}) => {
+      if (options.method === 'POST' || options.method === 'PATCH' || options.method === 'PUT' || options.method === 'DELETE') writeCalls++;
+      if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: 'current-commit' } } };
+      if (url.endsWith('/git/commits/current-commit')) return { ok: true, data: { tree: { sha: 'current-tree' } } };
+      if (url.endsWith('/git/commits/target-commit')) return { ok: true, data: { tree: { sha: 'target-tree' } } };
+      return { ok: false, status: 404, msg: 'unexpected read' };
+    }
+  });
+  const result = await rollback({}, 'owner', {
+    repo: 'tianxin1300/openmanus-gateway',
+    id: 'legacy-sensitive-history',
+    confirm_rollback: true
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+  assert.match(result.msg, /受保护文件路径/);
+  assert.equal(writeCalls, 0, 'protected historical paths must be rejected before GitHub writes');
 });
