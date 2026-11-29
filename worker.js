@@ -1075,6 +1075,8 @@ async function codeCompleteSuggestion(env, user, body = {}) {
   return { ok: true, suggestion, model: result.from || "" };
 }
 const codePreferencesKey = (user, repo) => "code:preferences:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160);
+const codePreferencesPersonalKey = user => "code:preferences:personal:" + String(user || "").slice(0, 120);
+const codePreferencesProjectKey = (user, repo) => "code:preferences:project:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160);
 function codePreferencesNormalize(input = {}) {
   const result = {};
   for (const field of ["personal_style", "project_style"]) {
@@ -1086,17 +1088,36 @@ function codePreferencesNormalize(input = {}) {
 }
 async function codePreferencesLoad(env, user, repo) {
   if (!env.KV || !codeRepoOk(env, repo)) return null;
-  const value = await env.KV.get(codePreferencesKey(user, repo), "json").catch(() => null);
-  if (!value || typeof value !== "object") return null;
-  const normalized = codePreferencesNormalize(value);
-  return normalized.ok ? normalized.value : null;
+  const [personal, project, legacy] = await Promise.all([
+    env.KV.get(codePreferencesPersonalKey(user), "json").catch(() => null),
+    env.KV.get(codePreferencesProjectKey(user, repo), "json").catch(() => null),
+    env.KV.get(codePreferencesKey(user, repo), "json").catch(() => null)
+  ]);
+  const personalStyle = personal && typeof personal === "object"
+    ? personal.personal_style
+    : (legacy && typeof legacy === "object" ? legacy.personal_style : "");
+  const projectStyle = project && typeof project === "object"
+    ? project.project_style
+    : (legacy && typeof legacy === "object" ? legacy.project_style : "");
+  if (!String(personalStyle || "").trim() && !String(projectStyle || "").trim()) return null;
+  const normalized = codePreferencesNormalize({ personal_style: personalStyle, project_style: projectStyle });
+  if (!normalized.ok) return null;
+  const updatedAt = [personal && personal.updated_at, project && project.updated_at, legacy && legacy.updated_at].filter(Boolean).sort().pop();
+  return { ...normalized.value, updated_at: updatedAt || normalized.value.updated_at };
 }
 async function codePreferencesSave(env, user, repo, input) {
   if (!codeRepoOk(env, repo)) return { ok: false, status: 403, msg: "项目不在 CODE_REPOS 授权名单内。" };
   if (!env.KV) return { ok: false, status: 503, msg: "KV 存储不可用，偏好未保存。" };
   const normalized = codePreferencesNormalize(input);
   if (!normalized.ok) return { ok: false, status: 400, msg: normalized.msg };
-  await env.KV.put(codePreferencesKey(user, repo), JSON.stringify(normalized.value), { expirationTtl: 31536000 });
+  const ttl = { expirationTtl: 31536000 };
+  const personal = { personal_style: normalized.value.personal_style, updated_at: normalized.value.updated_at };
+  const project = { project_style: normalized.value.project_style, updated_at: normalized.value.updated_at };
+  await Promise.all([
+    env.KV.put(codePreferencesPersonalKey(user), JSON.stringify(personal), ttl),
+    env.KV.put(codePreferencesProjectKey(user, repo), JSON.stringify(project), ttl),
+    env.KV.put(codePreferencesKey(user, repo), JSON.stringify(normalized.value), ttl)
+  ]);
   return { ok: true, preferences: normalized.value };
 }
 function codePreferencesPrompt(value) {
