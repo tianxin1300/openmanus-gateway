@@ -1774,7 +1774,8 @@ test('ACCEPTANCE DIFF-PROTECTED-PATH-01: compare diffs never expose protected fi
       data: { files: [
         { filename: 'src/app.js', status: 'modified', patch: '@@ safe code @@' },
         { filename: '.env.production', status: 'modified', patch: 'OPENAI_API_KEY=secret-value' },
-        { filename: 'secrets/service.json', status: 'added', patch: '"private_key":"secret-value"' }
+        { filename: 'secrets/service.json', status: 'added', patch: '"private_key":"secret-value"' },
+        { filename: 'src/app.js', previous_filename: '.env.production', status: 'renamed', patch: 'OPENAI_API_KEY=secret-value' }
       ] }
     }),
     codePathOk: p => /^[A-Za-z0-9._\/-]{1,200}$/.test(String(p || '')) && !String(p || '').split('/').some(x => !x || x === '.' || x === '..'),
@@ -1784,4 +1785,31 @@ test('ACCEPTANCE DIFF-PROTECTED-PATH-01: compare diffs never expose protected fi
   assert.equal(result.ok, true);
   assert.deepEqual(result.files.map(file => file.path), ['src/app.js']);
   assert.doesNotMatch(JSON.stringify(result), /secret-value|\\.env\\.production|secrets\\/service\\.json/);
+});
+
+
+test('ACCEPTANCE MERGE-PROTECTED-RENAME-01: renaming a protected source file to a safe name cannot merge its contents', async () => {
+  let writeCalls = 0;
+  const merge = runFunction(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeWorkbenchBranchMerge('), 'codeWorkbenchBranchMergeUnlocked', {
+    codeRepoOk: () => true,
+    codePushGuard: (_env, _user, _repo, path) => path === '.env.production' ? '敏感文件禁止修改' : '',
+    codeWorkbenchBranchKey: () => 'branch-key',
+    codeMergeConfirmation: () => true,
+    codeDeleteConfirmation: () => true,
+    codeGhApi: async (_env, url, options = {}) => {
+      if (options.method && ['POST', 'PATCH', 'PUT', 'DELETE'].includes(options.method)) writeCalls++;
+      if (url.includes('/compare/')) return {
+        ok: true,
+        data: { files: [{ filename: 'src/app.js', previous_filename: '.env.production', status: 'renamed', patch: 'secret-value' }] }
+      };
+      throw new Error('unexpected GitHub API call: ' + url);
+    }
+  });
+  const result = await merge({
+    KV: { get: async () => ({ repo: 'tianxin1300/openmanus-gateway', branch: 'code/task', baseBranch: 'main', baseCommit: 'base-sha', project: 'project' }) }
+  }, 'owner', { repo: 'tianxin1300/openmanus-gateway', branch: 'code/task' });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+  assert.match(result.msg, /受保护文件/);
+  assert.equal(writeCalls, 0);
 });
