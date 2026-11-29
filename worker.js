@@ -1435,7 +1435,7 @@ async function codeRefreshRun(env, user, body = {}) {
     }
     const active = record.runs.some(child => !child.conclusion);
     const failed = record.runs.find(child => child.dispatch_error || (child.conclusion && !["success", "cancelled"].includes(String(child.conclusion))));
-    const cancelled = !!record.cancel_requested_at && record.runs.some(child => child.conclusion === "cancelled");
+    const cancelled = record.runs.some(child => child.conclusion === "cancelled");
     record.status = active ? "in_progress" : "completed";
     record.state = active ? "running" : failed ? "failure" : cancelled ? "cancelled" : "success";
     record.conclusion = active ? null : failed ? "failure" : cancelled ? "cancelled" : "success";
@@ -1611,7 +1611,7 @@ async function codeBothStatus(env, user) {
   }
   const failed = runs.find((r) => r.dispatch_error || (r.conclusion && !["success", "cancelled"].includes(r.conclusion)));
   const running = runs.some((r) => !r.conclusion);
-  const cancelled = !!old.cancel_requested_at && runs.some((r) => r.conclusion === "cancelled");
+  const cancelled = runs.some((r) => r.conclusion === "cancelled");
   // 有一项启动/执行失败，但另一项仍在跑时继续跟踪，不提前结束整个并行任务。
   const state = running ? "running" : failed ? "failure" : cancelled ? "cancelled" : "success";
   old.runs = runs; old.state = state; old.status = state === "running" ? "in_progress" : "completed";
@@ -10999,7 +10999,7 @@ export class CodeRunnerDO {
         run.watch_error = String(error && error.message || error).slice(0, 300);
       }
     }
-    const cancelled = !!record.cancel_requested_at && record.runs.some(run => run.conclusion === "cancelled");
+    const cancelled = record.runs.some(run => run.conclusion === "cancelled");
     const failed = record.runs.some(run => run.dispatch_error || (run.conclusion && !["success", "cancelled"].includes(run.conclusion)));
     const running = record.runs.some(run => !run.conclusion);
     record.state = running ? "running" : cancelled ? "cancelled" : failed ? "failure" : "success";
