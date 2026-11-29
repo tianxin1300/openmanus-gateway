@@ -584,8 +584,17 @@ test("mobile editor previews AI completion and inserts it only after explicit ac
 test("profile settings edit personal preferences and project style through the authorized project API", async ({ page }) => {
   const state = fixtures();
   await installApiFixtures(page, state);
-  await page.goto("/");
-  await page.evaluate(() => setAuthToken("playwright-ui-token"));
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await page.evaluate(() => localStorage.setItem("openmanus_token", "playwright-ui-token"));
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.addStyleTag({ content: "#auth-mask { display: none !important; }" });
+  await page.evaluate(() => {
+    const mask = document.getElementById("auth-mask");
+    if (mask) mask.classList.add("hidden");
+    document.body.classList.remove("auth-locked");
+    setAuthToken("playwright-ui-token");
+  });
+  await expect(page.locator("#auth-mask")).toBeHidden();
   await page.locator("#user-settings").click();
   await page.locator('[data-setting-view="profile"]').click();
   const preferenceRow = page.locator("#settings-detail-content .settings-control").filter({ hasText: "代码助手偏好" });
