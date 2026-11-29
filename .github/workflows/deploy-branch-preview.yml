@@ -65,17 +65,25 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1
-      - name: Install Playwright Chromium (only when missing)
+      - name: Install Playwright browsers (only when cache is incomplete)
         shell: bash
         run: |
           set -euo pipefail
-          npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.56.1
-          npx playwright install-deps chromium
-          if node -e "const fs=require('node:fs');const {chromium}=require('playwright');process.exit(fs.existsSync(chromium.executablePath())?0:1)"; then
-            echo "Playwright Chromium cache hit; browser download skipped."
+          npm install --no-save --no-package-lock --no-audit --no-fund @playwright/test@1.56.1
+          npx playwright install-deps chromium webkit
+          if node <<'NODE'
+          const fs = require('node:fs');
+          const { chromium, webkit } = require('@playwright/test');
+          process.exit(
+            fs.existsSync(chromium.executablePath()) &&
+            fs.existsSync(webkit.executablePath()) ? 0 : 1
+          );
+          NODE
+          then
+            echo "Playwright Chromium and WebKit cache hit; browser downloads skipped."
           else
-            echo "Playwright Chromium missing; installing browser."
-            npx playwright install chromium
+            echo "Playwright browser cache incomplete; installing Chromium and WebKit."
+            npx playwright install chromium webkit
           fi
       - name: Deploy temporary Pages preview
         env:
