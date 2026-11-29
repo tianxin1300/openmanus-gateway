@@ -639,6 +639,9 @@ async function codeMergeTempBranch(env, repo, branch, base, message, expectedBas
   if (!moved.ok) return { ok: false, status: moved.status, conflict: true, cas_rejected: true, msg: "目标分支在合并计算期间发生变化；GitHub 拒绝非 fast-forward 更新，未覆盖新提交：" + moved.msg };
   return { ok: true, status: 200, data: { sha: commitSha, commit: { tree: { sha: mergeTreeSha }, parents: [{ sha: expectedBaseSha }, { sha: expectedHeadSha }] } }, cas: true };
 }
+function codeMergeConfirmation(body) {
+  return !!(body && body.confirm_merge === true);
+}
 const codeHistoryKey = (user, repo) => "code:history:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160);
 async function codeHistoryLoad(env, user, repo) {
   if (!env.KV || !codeRepoOk(env, repo)) return [];
@@ -1343,9 +1346,6 @@ function codeProductionConfirmation(body) {
 }
 function codeDeleteConfirmation(body) {
   return !!(body && body.confirm_delete === true);
-}
-function codeMergeConfirmation(body) {
-  return !!(body && body.confirm_merge === true);
 }
 async function codeDeployStart(env, user, body) {
   const repo = codeVerifyRepo(env), ref = codeVerifyRef(body && body.ref), requestId = "deploy-" + Date.now().toString(36) + "-" + rand(6);
