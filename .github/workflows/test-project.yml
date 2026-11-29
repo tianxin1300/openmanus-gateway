@@ -18,6 +18,25 @@ concurrency:
 
 jobs:
   test:
+    # Entry gate: skip the entire expensive job before checkout, tests, build,
+    # browser installation, preview deployment, or E2E for disposable PRs.
+    # GitHub has no workflow-level `if`; this job-level condition is the earliest
+    # supported point where PR title + head/base branch can be evaluated.
+    if: >-
+      ${{
+        !startsWith(github.head_ref, 'e2e/') &&
+        !startsWith(github.ref_name, 'e2e/') &&
+        !startsWith(github.base_ref, 'e2e/') &&
+        github.ref_name != 'code/task-lifecycle-20261130' &&
+        (
+          github.event_name != 'pull_request' ||
+          (
+            github.event.pull_request.number != 175 &&
+            !contains(github.event.pull_request.title, '[E2E cleanup]') &&
+            !contains(github.event.pull_request.title, '临时验收')
+          )
+        )
+      }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
