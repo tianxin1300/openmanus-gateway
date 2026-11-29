@@ -98,22 +98,22 @@ jobs:
               ['npm run build', '/tmp/verify-build.log']
             ];
             const redact = value => String(value || '')
-              .replace(/Authorization\\s*:\\s*Bearer\\s+[^\\s"'\x60]+/gi, 'Authorization: Bearer [REDACTED]')
-              .replace(/\\bBearer\\s+[A-Za-z0-9._~+\\/-]{12,}/gi, 'Bearer [REDACTED]')
-              .replace(/\\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}\\b/gi, '[REDACTED]')
-              .replace(/\\b(?:sk-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})\\b/gi, '[REDACTED]')
-              .replace(/((?:api[_-]?key|access[_-]?token|client[_-]?secret|password|passwd|secret|token)\\s*[:=]\\s*["']?)[^\\s"' ,;]+/gi, '$1[REDACTED]');
+              .replace(/Authorization\s*:\s*Bearer\s+[^\s"'\x60]+/gi, 'Authorization: Bearer [REDACTED]')
+              .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]{12,}/gi, 'Bearer [REDACTED]')
+              .replace(/\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}\b/gi, '[REDACTED]')
+              .replace(/\b(?:sk-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})\b/gi, '[REDACTED]')
+              .replace(/((?:api[_-]?key|access[_-]?token|client[_-]?secret|password|passwd|secret|token)\s*[:=]\s*["']?)[^\s"' ,;]+/gi, '$1[REDACTED]');
             const body = sections.map(([name, file]) => {
               if (!fs.existsSync(file)) return '';
               const content = redact(fs.readFileSync(file, 'utf8'));
-              return content ? '### ' + name + '\\n\\n' + content.slice(-9000) : '';
-            }).filter(Boolean).join('\\n\\n');
+              return content ? '### ' + name + '\n\n' + content.slice(-9000) : '';
+            }).filter(Boolean).join('\n\n');
             const summary = [
               'Request: ' + process.env.VERIFY_REQUEST_ID,
               'Ref: ' + process.env.VERIFY_REF,
               'Failed verification diagnostics (redacted and truncated):',
               body || 'No captured command output was available.'
-            ].join('\\n\\n').slice(0, 50000);
+            ].join('\n\n').slice(0, 50000);
             await github.rest.checks.create({
               owner: context.repo.owner,
               repo: context.repo.repo,
