@@ -16,7 +16,10 @@ function loadFileReader(fetchImpl) {
   const readerEnd = worker.indexOf('async function codeFileTree(', readerStart);
   assert.ok(allowlistStart >= 0 && allowlistEnd > allowlistStart);
   assert.ok(readerStart >= 0 && readerEnd > readerStart);
-  const source = worker.slice(allowlistStart, allowlistEnd) + worker.slice(readerStart, readerEnd);
+  const protectedStart = worker.indexOf('function codePathProtected(path) {');
+  const protectedEnd = worker.indexOf('function codePushGuard(', protectedStart);
+  assert.ok(protectedStart >= 0 && protectedEnd > protectedStart);
+  const source = worker.slice(allowlistStart, allowlistEnd) + worker.slice(protectedStart, protectedEnd) + worker.slice(readerStart, readerEnd);
   const sandbox = {
     getKeys: value => String(value || '').split(',').map(item => item.trim()).filter(Boolean),
     Set, Map, String, TextDecoder, Uint8Array, atob,
