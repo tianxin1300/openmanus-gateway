@@ -31,8 +31,10 @@ jobs:
         with:
           node-version: 22
 
-      - name: Validate isolated E2E script
-        run: node --check tests/code-auto-debug-cloudflare-e2e.mjs
+      - name: Validate isolated E2E scripts
+        run: |
+          node --check tests/code-auto-debug-cloudflare-e2e.mjs
+          node --check tests/code-auto-debug-e2e-wrapper.mjs
 
       - name: Validate preview credentials
         shell: bash
@@ -46,7 +48,7 @@ jobs:
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Missing CLOUDFLARE_ACCOUNT_ID"; exit 1; }
           test -n "$OPENROUTER_KEYS" || { echo "::error::Missing PR60_PREVIEW_OPENROUTER_KEYS"; exit 1; }
 
-      - name: Provision isolated Worker, KV and Durable Object
+      - name: Provision isolated Worker and Durable Objects
         shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -55,46 +57,23 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           TEST_USER: code-auto-debug-e2e-${{ github.run_id }}
           CODE_BASE_BRANCH: ${{ github.ref_name }}
-          KV_TITLE: ${{ format('openmanus-code-auto-debug-{0}-{1}', github.run_id, github.run_attempt) }}
         run: |
           set -euo pipefail
           WORKER_NAME="openmanus-code-auto-debug-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          KV_NAMESPACE_ID=""
-          for attempt in 1 2 3 4 5; do
-            HTTP_STATUS="$(curl -sS -o /tmp/code-auto-debug-kv-create.json -w '%{http_code}' -X POST "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces" \
-              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-              -H "Content-Type: application/json" \
-              --data "$(python3 -c 'import json,os; print(json.dumps({"title":os.environ["KV_TITLE"]}))')")"
-            if [ "$HTTP_STATUS" = "200" ]; then
-              KV_NAMESPACE_ID="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["result"]["id"] if d.get("success") and d.get("result") else "")' /tmp/code-auto-debug-kv-create.json)"
-              if [ -n "$KV_NAMESPACE_ID" ]; then break; fi
-              cat /tmp/code-auto-debug-kv-create.json
-              echo "::error::Cloudflare returned HTTP 200 without a KV namespace id."
-              exit 1
-            fi
-            if [ "$HTTP_STATUS" = "429" ] || [ "$HTTP_STATUS" -ge 500 ]; then
-              echo "Cloudflare KV namespace create rate-limited (HTTP $HTTP_STATUS), attempt $attempt/5."
-              sleep $((attempt * 10))
-              continue
-            fi
-            cat /tmp/code-auto-debug-kv-create.json
-            echo "::error::Cloudflare KV namespace creation failed with HTTP $HTTP_STATUS."
-            exit 1
-          done
-          test -n "$KV_NAMESPACE_ID" || { cat /tmp/code-auto-debug-kv-create.json; echo "::error::Cloudflare KV namespace creation exhausted retries."; exit 1; }
           WORKER_TEST_TOKEN="$(openssl rand -hex 32)"
-          export WORKER_TEST_TOKEN
+          BOOTSTRAP_SECRET="$(openssl rand -hex 32)"
           echo "::add-mask::$WORKER_TEST_TOKEN"
+          echo "::add-mask::$BOOTSTRAP_SECRET"
           echo "WORKER_NAME=$WORKER_NAME" >> "$GITHUB_ENV"
-          echo "KV_NAMESPACE_ID=$KV_NAMESPACE_ID" >> "$GITHUB_ENV"
           echo "WORKER_TEST_TOKEN=$WORKER_TEST_TOKEN" >> "$GITHUB_ENV"
+          echo "BOOTSTRAP_SECRET=$BOOTSTRAP_SECRET" >> "$GITHUB_ENV"
           echo "TEST_USER=$TEST_USER" >> "$GITHUB_ENV"
           echo "CODE_BASE_BRANCH=$CODE_BASE_BRANCH" >> "$GITHUB_ENV"
           echo "DO_PROVISIONED=false" >> "$GITHUB_ENV"
 
           cat > wrangler.code-auto-debug-e2e.toml <<EOF
           name = "$WORKER_NAME"
-          main = "worker.js"
+          main = "tests/code-auto-debug-e2e-wrapper.mjs"
           compatibility_date = "2025-01-01"
           workers_dev = true
 
@@ -103,53 +82,37 @@ jobs:
           CODE_REPOS = "$GITHUB_REPOSITORY"
           CODE_BASE_BRANCH = "$CODE_BASE_BRANCH"
 
-          [[kv_namespaces]]
-          binding = "KV"
-          id = "$KV_NAMESPACE_ID"
-
           [[durable_objects.bindings]]
           name = "CODE_CLAIMS"
           class_name = "CodeClaimDO"
 
+          [[durable_objects.bindings]]
+          name = "TEST_KV"
+          class_name = "E2EKV"
+
           [[migrations]]
           tag = "code-auto-debug-e2e-v1"
-          new_sqlite_classes = ["CodeClaimDO"]
+          new_sqlite_classes = ["CodeClaimDO", "E2EKV"]
           EOF
-
-          TOKEN_KEY="$(python3 -c 'import os,urllib.parse; print(urllib.parse.quote("token:"+os.environ["WORKER_TEST_TOKEN"], safe=""))')"
-          TOKEN_WRITTEN=false
-          for attempt in 1 2 3 4 5; do
-            TOKEN_STATUS="$(curl -sS -o /tmp/code-auto-debug-kv-token.json -w '%{http_code}' -X PUT "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces/$KV_NAMESPACE_ID/values/$TOKEN_KEY" \
-              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-              -H "Content-Type: text/plain" \
-              --data-binary "$TEST_USER")"
-            if [ "$TOKEN_STATUS" = "200" ] || [ "$TOKEN_STATUS" = "201" ]; then TOKEN_WRITTEN=true; break; fi
-            if [ "$TOKEN_STATUS" = "429" ] || [ "$TOKEN_STATUS" -ge 500 ]; then
-              echo "Cloudflare KV token write rate-limited (HTTP $TOKEN_STATUS), attempt $attempt/5."
-              sleep $((attempt * 10))
-              continue
-            fi
-            cat /tmp/code-auto-debug-kv-token.json
-            echo "::error::Cloudflare KV token write failed with HTTP $TOKEN_STATUS."
-            exit 1
-          done
-          test "$TOKEN_WRITTEN" = "true" || { cat /tmp/code-auto-debug-kv-token.json; echo "::error::Cloudflare KV token write exhausted retries."; exit 1; }
 
           npx --yes wrangler@4 deploy --config wrangler.code-auto-debug-e2e.toml 2>&1 | tee /tmp/code-auto-debug-worker-deploy.log
           echo "DO_PROVISIONED=true" >> "$GITHUB_ENV"
           printf '%s' "$GITHUB_TOKEN" | npx --yes wrangler@4 secret put GH_PAT --config wrangler.code-auto-debug-e2e.toml
           printf '%s' "$OPENROUTER_KEYS" | npx --yes wrangler@4 secret put OPENROUTER_KEYS --config wrangler.code-auto-debug-e2e.toml
+          printf '%s' "$BOOTSTRAP_SECRET" | npx --yes wrangler@4 secret put E2E_BOOTSTRAP_SECRET --config wrangler.code-auto-debug-e2e.toml
           npx --yes wrangler@4 deploy --config wrangler.code-auto-debug-e2e.toml
           sleep 2
           WORKER_URL="$(grep -Eo 'https://[A-Za-z0-9.-]+\.workers\.dev' /tmp/code-auto-debug-worker-deploy.log | tail -n 1)"
           test -n "$WORKER_URL" || { echo "::error::Could not determine isolated Worker URL"; exit 1; }
           echo "WORKER_URL=$WORKER_URL" >> "$GITHUB_ENV"
-          echo "Isolated code-mode Worker deployed."
+          echo "Isolated code-mode Worker deployed with Durable Object-backed test KV."
 
       - name: Run real Worker failure injection, model repair and verification rerun
         env:
           WORKER_URL: ${{ env.WORKER_URL }}
           WORKER_TEST_TOKEN: ${{ env.WORKER_TEST_TOKEN }}
+          BOOTSTRAP_SECRET: ${{ env.BOOTSTRAP_SECRET }}
+          TEST_USER: ${{ env.TEST_USER }}
           CODE_BASE_BRANCH: ${{ env.CODE_BASE_BRANCH }}
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -180,11 +143,11 @@ jobs:
 
           [[migrations]]
           tag = "code-auto-debug-e2e-v1"
-          new_sqlite_classes = ["CodeClaimDO"]
+          new_sqlite_classes = ["CodeClaimDO", "E2EKV"]
 
           [[migrations]]
           tag = "code-auto-debug-e2e-cleanup-v2"
-          deleted_classes = ["CodeClaimDO"]
+          deleted_classes = ["CodeClaimDO", "E2EKV"]
           EOF
               if ! npx --yes wrangler@4 deploy --config wrangler.code-auto-debug-cleanup.toml; then
                 echo "::error::Durable Object cleanup migration failed; preserving the isolated Worker."
@@ -202,14 +165,9 @@ jobs:
                 CLEANUP_FAILED=1
               fi
             fi
-            if [ -n "${KV_NAMESPACE_ID:-}" ]; then
-              curl -fsS -X DELETE "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces/$KV_NAMESPACE_ID" \
-                -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" |
-                python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("success"), d.get("errors")'
-            fi
             rm -f wrangler.code-auto-debug-e2e.toml wrangler.code-auto-debug-cleanup.toml
             if [ "$CLEANUP_FAILED" != "0" ]; then exit 1; fi
-            echo "PASS: isolated Worker, Durable Object and KV cleanup completed."
+            echo "PASS: isolated Worker and both Durable Objects cleanup completed."
           fi
 
       - name: Delete disposable E2E trigger branch
