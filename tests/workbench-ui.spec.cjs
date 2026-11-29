@@ -28,7 +28,16 @@ function fixtures() {
     mergePayload: null,
     discardPayload: null,
     rollbackPayload: null,
-    createCount: 0
+    createCount: 0,
+    fileContents: {
+      "frontend/index.html": "<!doctype html><html><head><title>Workbench fixture</title></head><body>Initial editor content</body></html>",
+      "frontend/studio.js": "/* studio fixture */\\nconsole.log('initial');\\n",
+      "README.md": "# 聚合体\\n\\n原始说明。\\n"
+    },
+    fileSha: "fixture-blob-sha",
+    savePayload: null,
+    verifyStartCount: 0,
+    verifyPayload: null
   };
 }
 
@@ -52,7 +61,22 @@ async function installApiFixtures(page, state) {
       return json({ ok: true, source: "CODE_REPOS", projects: [{ repo: REPO, owner: "tianxin1300", name: "openmanus-gateway", label: "聚合体" }] });
     }
     if (path === "/api/code/file" && method === "GET") {
-      return json({ ok: true, exists: true, repo: REPO, path: url.searchParams.get("path") || "", ref: url.searchParams.get("ref") || "main", sha: "fixture-blob-sha", content: "<!doctype html><html><body>Playwright preview fixture</body></html>" });
+      const filePath = url.searchParams.get("path") || "";
+      return json({ ok: true, exists: true, repo: REPO, path: filePath, ref: url.searchParams.get("ref") || "main", sha: state.fileSha, content: state.fileContents[filePath] || "# Fixture file\\n" });
+    }
+    if (path.endsWith("/branch/save-file") && method === "POST") {
+      state.savePayload = body;
+      state.fileContents[body.path] = body.content;
+      state.fileSha = "fixture-saved-blob-sha";
+      return json({ ok: true, sha: state.fileSha, audit_saved: true });
+    }
+    if (path === "/api/code/verify" && method === "POST") {
+      state.verifyStartCount++;
+      state.verifyPayload = body;
+      return json({ ok: true, state: "queued", status: "queued", request_id: "verify-workbench-fixture", ref: body.ref, runs: [] });
+    }
+    if (path === "/api/code/verify" && method === "GET") {
+      return json({ ok: true, state: "success", status: "completed", conclusion: "success", request_id: "verify-workbench-fixture", runs: [{ kind: "verify", status: "completed", conclusion: "success", run_id: 424242, run_url: "https://github.com/" + REPO + "/actions/runs/424242" }], error_lines: [] });
     }
 
     if (path.endsWith("/repos") && method === "GET") {
