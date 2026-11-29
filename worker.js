@@ -1249,13 +1249,14 @@ function codeTaskPhase(record) {
   const allowed = new Set(["analysis", "modifying", "testing", "repairing", "queued", "completed", "failed", "cancelled"]);
   const status = String(record && (record.status || record.state) || "").toLowerCase();
   const conclusion = String(record && record.conclusion || "").toLowerCase();
-  if (status === "cancelled" || status === "canceled" || conclusion === "cancelled") return "cancelled";
-  if (conclusion === "failure" || conclusion === "timed_out" || conclusion === "action_required" || status === "failure" || status === "failed" || record && record.state === "failure") return "failed";
-  if (conclusion === "success" || status === "success" || status === "completed" || record && record.state === "success") return "completed";
+  if (status === "cancelled" || status === "canceled") return "cancelled";
   if (["repairing", "rolling_back"].includes(status)) return "repairing";
   if (["applying", "partial", "awaiting_approval", "modifying"].includes(status)) return "modifying";
   if (status === "analysis") return "analysis";
   if (["verifying", "testing"].includes(status)) return "testing";
+  if (status === "failure" || status === "failed" || conclusion === "failure" || conclusion === "timed_out" || conclusion === "action_required" || record && record.state === "failure") return "failed";
+  if (status === "completed" || status === "success" || conclusion === "success" || record && record.state === "success") return "completed";
+  if (conclusion === "cancelled") return "cancelled";
   if (allowed.has(explicit)) return explicit;
   if (["in_progress", "running"].includes(status)) return record && record.kind === "verify" ? "testing" : "modifying";
   return "queued";
