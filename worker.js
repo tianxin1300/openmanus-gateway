@@ -1819,6 +1819,17 @@ async function codeProject(env, user, proj, req, history, ui) {
   }
   const tree = await codeFileTree(env, proj.repo, branch);
   if (!tree.ok) return { ok: false, reply: "❌ 读取仓库文件列表失败：" + tree.msg };
+  const overview = await codeProjectOverview(env, proj.repo, branch, tree);
+  if (!overview.ok) return { ok: false, reply: "❌ 生成项目全景失败：" + overview.msg };
+  try {
+    await env.KV.put("code:project-context:" + proj.repo.toLowerCase(), JSON.stringify({
+      path: overview.path, repo: overview.repo, ref: overview.ref,
+      purpose: overview.purpose, file_count: overview.fileCount,
+      content: overview.content, updated_at: Date.now()
+    }));
+  } catch (e) {
+    return { ok: false, reply: "❌ 项目全景文件写入 KV 失败，已停止调用 Agent：" + String(e && e.message || e).slice(0, 180) };
+  }
   const allPaths = tree.files.filter((p) => !codePathProtected(p));
   const mentioned = [...new Set(String(req).match(/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.[A-Za-z0-9_.-]+/g) || [])];
   let targets = [];
@@ -1843,7 +1854,7 @@ async function codeProject(env, user, proj, req, history, ui) {
   while (turns.length && turns[turns.length - 1].role === "user") turns.pop();   // 末尾的用户话就是当前这句（req 里已有）
   const prior = turns.slice(-6), kwText = [req.slice(0, 300), ...prior.filter((m) => m.role === "user").slice(-2).map((m) => m.content.slice(0, 150))].join(" ");
   const bg = prior.length ? "【之前的对话（背景；你上一轮如果问过问题，我最新这句就是回答）】\n" + prior.map((m) => (m.role === "user" ? "用户：" : "你：") + m.content).join("\n") + "\n\n" : "";
-  const sys = codeEditRules(proj), buildUser = (extra, note) => bg + "需求（最新一句）：" + req + "\n\n【相关片段】\n" + Object.keys(files).map((p) => codeShow(p, files[p], codePick(files[p], codeKeywords(kwText, extra), 16000))).join("\n") + (note || "");
+  const sys = codeEditRules(proj), buildUser = (extra, note) => bg + "需求（最新一句）：" + req + "\n\n【项目全景文件：" + overview.path + "】\n" + overview.content + "\n\n【相关片段】\n" + Object.keys(files).map((p) => codeShow(p, files[p], codePick(files[p], codeKeywords(kwText, extra), 16000))).join("\n") + (note || "");
   let extra = [], msgs = [{ role: "system", content: sys }, { role: "user", content: buildUser(extra) }], good = [], last = null, model = "", more = 0, fixes = 0, nudges = 0, res = { done: [], errs: [], out: files };
   for (let call = 0; call < 7; call++) {
     const r = await codeLLM(env, msgs, deadline - Date.now());
@@ -9704,6 +9715,14 @@ async function handle(request, env, ctx) {
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       return json({ ok: true, source: "CODE_REPOS", projects: codeWorkbenchProjectList(env) }, 200);
+    }
+    if (path === "/api/code/project-context" && request.method === "GET") {
+      const user = await userFromReq(request, env, url, "");
+      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const repo = String(url.searchParams.get("repo") || "").trim().toLowerCase();
+      if (!codeRepoOk(env, repo)) return json({ ok: false, msg: "仓库不在 CODE_REPOS 授权名单内" }, 403);
+      const context = env.KV ? await env.KV.get("code:project-context:" + repo, "json") : null;
+      return context ? json({ ok: true, context }) : json({ ok: false, msg: "项目全景文件尚未生成" }, 404);
     }
     if (path === "/api/code" && request.method === "POST") {
       const b = await request.json().catch(() => ({}));
