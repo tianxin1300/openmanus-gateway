@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - 'code/**'
   pull_request:
   workflow_dispatch:
 
@@ -58,11 +57,11 @@ jobs:
           echo "Workflow dispatch accepted by GitHub."
 
       - name: Install Playwright and Wrangler
-        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/code/')) }}
+        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
         run: npm install --no-save --no-package-lock --no-audit --no-fund @playwright/test@1.56.1 wrangler@4 && npx playwright --version
 
       - name: Cache Playwright browsers
-        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/code/')) }}
+        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
@@ -71,11 +70,11 @@ jobs:
             ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1
 
       - name: Install Chromium and WebKit for iPhone and iPad emulation
-        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/code/')) }}
+        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
         run: npx playwright install --with-deps chromium webkit
 
       - name: Deploy isolated Cloudflare Pages PR preview
-        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/code/')) }}
+        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -103,23 +102,23 @@ jobs:
           exit 1
 
       - name: Playwright UI E2E · Chromium · iPhone 14
-        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/code/')) }}
+        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
         run: npx playwright test --project=chromium-iphone
 
       - name: Playwright UI E2E · WebKit · iPhone 14
-        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/code/')) }}
+        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
         run: npx playwright test --project=webkit-iphone
 
       - name: Playwright UI E2E · WebKit · iPhone 13 Pro
-        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/code/')) }}
+        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
         run: npx playwright test --project=webkit-iphone13pro
 
       - name: Playwright UI E2E · WebKit · iPad 9th generation
-        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/code/')) }}
+        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
         run: npx playwright test --project=webkit-ipad9
 
       - name: Upload Playwright reports and screenshots
-        if: ${{ always() && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'e2e/workbench-')) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/code/'))) }}
+        if: ${{ always() && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'e2e/workbench-'))) }}
         uses: actions/upload-artifact@v4
         with:
           name: workbench-playwright-${{ github.run_id }}-${{ github.run_attempt }}
