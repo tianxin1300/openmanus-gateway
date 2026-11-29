@@ -113,7 +113,7 @@ jobs:
               const lines = content.split(/\r?\n/);
               const selected = new Set();
               lines.forEach((line, index) => {
-                if (!/(not ok|error|failed|failure|exception|assertionerror|err_assertion|exit code)/i.test(line)) return;
+                if (!/(^not ok\b|assertionerror|err_assertion|npm ERR!|^\s*(?:error|expected|actual|operator|code):|exit code|syntaxerror)/i.test(line)) return;
                 for (let offset = Math.max(0, index - 3); offset <= Math.min(lines.length - 1, index + 4); offset++) {
                   if (lines[offset]) selected.add(offset);
                 }
