@@ -1247,14 +1247,17 @@ async function codeRunIndexLoad(env, user, repo) {
 function codeTaskPhase(record) {
   const explicit = String(record && record.phase || "").trim().toLowerCase();
   const allowed = new Set(["analysis", "modifying", "testing", "repairing", "queued", "completed", "failed", "cancelled"]);
-  if (allowed.has(explicit)) return explicit;
   const status = String(record && (record.status || record.state) || "").toLowerCase();
+  const conclusion = String(record && record.conclusion || "").toLowerCase();
+  if (status === "cancelled" || status === "canceled" || conclusion === "cancelled") return "cancelled";
+  if (conclusion === "failure" || conclusion === "timed_out" || conclusion === "action_required" || status === "failure" || status === "failed" || record && record.state === "failure") return "failed";
+  if (conclusion === "success" || status === "success" || status === "completed" || record && record.state === "success") return "completed";
   if (["repairing", "rolling_back"].includes(status)) return "repairing";
+  if (["applying", "partial", "awaiting_approval", "modifying"].includes(status)) return "modifying";
+  if (status === "analysis") return "analysis";
   if (["verifying", "testing"].includes(status)) return "testing";
-  if (["applying", "partial", "awaiting_approval"].includes(status)) return "modifying";
-  if (["success", "completed"].includes(status)) return "completed";
-  if (["failure", "failed"].includes(status)) return "failed";
-  if (["cancelled", "canceled"].includes(status)) return "cancelled";
+  if (allowed.has(explicit)) return explicit;
+  if (["in_progress", "running"].includes(status)) return record && record.kind === "verify" ? "testing" : "modifying";
   return "queued";
 }
 function codeTaskPhaseLabel(phase) {
@@ -1300,9 +1303,19 @@ async function codePersistRun(env, user, record) {
   if (!record) return record;
   const runId = String(record.run_id || record.request_id || "");
   const repo = String(record.repo || "").trim();
-  record.run_id = runId; record.owner_user = String(user || ""); record.updated_at = new Date().toISOString();
+  const now = new Date().toISOString();
+  record.run_id = runId; record.owner_user = String(user || ""); record.updated_at = now;
   if (env.KV && runId && repo && codeRepoOk(env, repo)) {
     record.log_key = codeRunLogKey(runId, user, repo);
+    const previous = await env.KV.get(record.log_key, "json").catch(() => null);
+    const history = Array.isArray(record.phase_history) && record.phase_history.length
+      ? record.phase_history.slice()
+      : Array.isArray(previous && previous.phase_history) ? previous.phase_history.slice() : [];
+    const phase = codeTaskPhase(record);
+    const last = history[history.length - 1];
+    if (!last || last.phase !== phase) history.push({ phase, at: now, status: String(record.status || ""), conclusion: record.conclusion || null });
+    record.phase = phase;
+    record.phase_history = history.slice(-30);
     await env.KV.put(record.log_key, JSON.stringify({ ok: true, ...record, logs: Array.isArray(record.logs) ? record.logs : [], error_lines: Array.isArray(record.error_lines) ? record.error_lines : [] }), { expirationTtl: 31536000 });
     await codeRunIndexSave(env, user, record);
   }
@@ -1324,6 +1337,42 @@ async function codeRuns(env, user, repo) {
   const scope = String(repo || "").trim();
   if (!scope || !codeRepoOk(env, scope)) return { ok: false, msg: "项目不在 CODE_REPOS 授权名单内" };
   return { ok: true, runs: (await codeRunIndexLoad(env, user, scope)).filter((x) => String(x.repo || "").toLowerCase() === scope.toLowerCase()) };
+}
+async function codeCancelRun(env, user, body = {}) {
+  const repo = String(body.repo || "").trim(), runId = String(body.run_id || "").trim();
+  if (!repo || !codeRepoOk(env, repo)) return { ok: false, status: 403, msg: "项目不在 CODE_REPOS 授权名单内" };
+  if (!runId || !/^[-A-Za-z0-9._:]+$/.test(runId)) return { ok: false, status: 400, msg: "run_id 不合法" };
+  const record = await codeRunLogs(env, user, repo, runId);
+  if (!record.ok) return { ok: false, status: 404, msg: record.msg || "没有找到这条任务" };
+  const targets = Array.isArray(record.runs) && record.runs.length
+    ? record.runs.filter(run => !run.conclusion && !["completed", "cancelled"].includes(String(run.status || "").toLowerCase()))
+    : [{ run_id: record.run_id, status: record.status, conclusion: record.conclusion }];
+  const active = targets.filter(run => /^\d+$/.test(String(run.run_id || "")) && !run.conclusion && !["completed", "cancelled"].includes(String(run.status || "").toLowerCase()));
+  if (!active.length) return { ok: false, status: 409, msg: "任务没有可取消的活动 GitHub Actions run；请先刷新任务状态" };
+  const base = "https://api.github.com/repos/" + repo;
+  const results = [];
+  for (const run of active) {
+    const id = String(run.run_id);
+    const cancelled = await codeGhApi(env, base + "/actions/runs/" + encodeURIComponent(id) + "/cancel", { method: "POST" });
+    results.push({ run_id: id, ok: !!cancelled.ok, status: cancelled.status || 0, msg: cancelled.msg || "" });
+    if (cancelled.ok) { run.status = "cancelling"; run.state = "cancelling"; run.cancel_requested_at = new Date().toISOString(); }
+  }
+  if (!results.some(result => result.ok)) return { ok: false, status: 502, results, msg: "GitHub 未接受取消请求；任务仍按原状态运行" };
+  const at = new Date().toISOString();
+  record.cancel_requested_at = at;
+  record.status = "cancelling";
+  record.state = "cancelling";
+  record.logs = [...(Array.isArray(record.logs) ? record.logs : []), "已向 GitHub 请求取消；等待 Actions 确认最终状态"];
+  if (env.KV) {
+    const key = codeVerifyKey(user) + (record.kind === "deploy" ? ":deploy" : "");
+    const current = await env.KV.get(key, "json").catch(() => null);
+    if (current && String(current.run_id || current.request_id || "") === String(record.run_id || record.request_id || "")) {
+      current.status = "cancelling"; current.state = "cancelling"; current.cancel_requested_at = at;
+      await env.KV.put(key, JSON.stringify(current), { expirationTtl: 86400 });
+    }
+  }
+  await codePersistRun(env, user, record);
+  return { ok: true, cancel_requested: true, confirmed_cancelled: false, results, ...record, message: "已请求 GitHub 取消任务；最终是否取消以 Actions 返回的结论为准" };
 }
 async function codeWorkflowStatus(env, user, keyName, workflow, kind, message) {
   const old = env.KV ? await env.KV.get(keyName, "json") : null;
@@ -1351,7 +1400,7 @@ async function codeWorkflowStatus(env, user, keyName, workflow, kind, message) {
     }
   }
   old.preview_url = old.preview_url || (kind === "deploy" ? "https://zhineng-et5.pages.dev" : codeVerifyPreview(env, old.run_id));
-  old.state = old.status === "completed" ? (old.conclusion === "success" ? "success" : "failure") : (old.status === "queued" ? "queued" : "running");
+  old.state = old.status === "completed" ? (old.conclusion === "success" ? "success" : old.conclusion === "cancelled" ? "cancelled" : "failure") : (old.status === "cancelling" ? "cancelling" : old.status === "queued" ? "queued" : "running");
   old.message = message; await codePersistRun(env, user, old);
   return { ok: true, ...old, actions_url: old.run_url || ("https://github.com/" + repo + "/actions/workflows/" + workflow) };
 }
@@ -1555,7 +1604,7 @@ async function codeVerifyStatus(env, user) {
   }
   old.logs = Array.isArray(old.error_lines) ? old.error_lines : [];
   old.preview_url = codeVerifyPreview(env, old.run_id);
-  old.state = old.status === "completed" ? (old.conclusion === "success" ? "success" : "failure") : "running";
+  old.state = old.status === "completed" ? (old.conclusion === "success" ? "success" : old.conclusion === "cancelled" ? "cancelled" : "failure") : (old.status === "cancelling" ? "cancelling" : "running");
   if (env.KV) await env.KV.put(codeVerifyKey(user), JSON.stringify(old), { expirationTtl: 86400 });
   await codePersistRun(env, user, old);
   return { ok: true, ...old, log_key: codeRunLogKey(old.run_id || old.request_id, user, old.repo || repo), actions_url: old.run_url || ("https://github.com/" + repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW) };
@@ -10213,6 +10262,13 @@ async function handle(request, env, ctx) {
     if (path === "/api/code/deploy" && request.method === "GET") {
       const user = await userFromReq(request, env, url, ""); if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const r = await codeDeployStatus(env, user); return json(r, r.ok ? 200 : 404);
+    }
+    if (path === "/api/code/cancel" && request.method === "POST") {
+      const b = await request.json().catch(() => ({}));
+      const user = await userFromReq(request, env, url, String(b.token || ""));
+      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const r = await codeCancelRun(env, user, b);
+      return json(r, r.ok ? 200 : (r.status || 400));
     }
     if (path === "/api/code/logs" && request.method === "GET") {
       const user = await userFromReq(request, env, url, ""); if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);

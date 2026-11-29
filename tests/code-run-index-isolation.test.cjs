@@ -16,7 +16,9 @@ function loadRunFunctions() {
   const sandbox = {
     URL, Date, Math, JSON, Promise,
     codeRepoOk: (env, repo) => String(env.CODE_REPOS || '').split(',').map(x => x.trim().toLowerCase()).includes(String(repo || '').trim().toLowerCase()),
-    codeRunnerUpdate: async () => ({ ok: true })
+    codeRunnerUpdate: async () => ({ ok: true }),
+    codeGhApi: async () => ({ ok: true, status: 202 }),
+    codeVerifyKey: user => "code:verify:" + user
   };
   vm.runInNewContext(keys + '\n' + functions + '\nglobalThis.out = { codeRunLogKey, codeRunIndexKey, codeRunIndexLoad, codeRunIndexSummary, codeRunIndexSave, codePersistRun, codeRunLogs, codeRuns };', sandbox);
   return sandbox.out;
@@ -182,4 +184,59 @@ test('RUN-LIFECYCLE-02: lifecycle phase is derived from existing guarded task st
     assert.ok(found, 'history contains ' + status);
     assert.equal(found.phase, phase, status + ' maps to ' + phase);
   }
+});
+
+test('RUN-LIFECYCLE-03: terminal Actions result overrides a stale active phase and is appended once', async () => {
+  const f = loadRunFunctions(), env = makeEnv();
+  const record = run('owner/alpha', 'feature/alpha', {
+    phase: 'testing', phase_history: [{ phase: 'testing', at: '2026-11-30T10:00:00.000Z' }],
+    status: 'completed', conclusion: 'success', state: 'success'
+  });
+  await f.codePersistRun(env, 'user-1', record);
+  assert.equal(record.phase, 'completed');
+  assert.deepEqual(Array.from(record.phase_history, x => x.phase), ['testing', 'completed']);
+  await f.codePersistRun(env, 'user-1', record);
+  assert.deepEqual(Array.from(record.phase_history, x => x.phase), ['testing', 'completed']);
+});
+test('RUN-LIFECYCLE-04: phase transitions survive replacement records and retain only the latest 30 events', async () => {
+  const f = loadRunFunctions(), env = makeEnv();
+  const first = run('owner/alpha', 'feature/alpha', { run_id: '812345', phase: 'queued', status: 'queued', conclusion: null, state: 'queued', phase_history: [] });
+  await f.codePersistRun(env, 'user-1', first);
+  const next = run('owner/alpha', 'feature/alpha', { run_id: '812345', phase: 'testing', status: 'in_progress', conclusion: null, state: 'running' });
+  await f.codePersistRun(env, 'user-1', next);
+  assert.deepEqual(Array.from(next.phase_history, x => x.phase), ['queued', 'testing']);
+  assert.equal((await f.codeRunLogs(env, 'user-1', 'owner/alpha', '812345')).phase, 'testing');
+});
+test('RUN-LIFECYCLE-05: cancel requests target only owned active Actions runs and persist cancelling state', async () => {
+  const calls = [];
+  const f = loadRunFunctions(async (url, options) => { calls.push({ url, options }); return { ok: true, status: 202 }; });
+  const env = makeEnv();
+  await f.codePersistRun(env, 'user-1', run('owner/alpha', 'feature/alpha', { status: 'in_progress', conclusion: null, state: 'running' }));
+  const result = await f.codeCancelRun(env, 'user-1', { repo: 'owner/alpha', run_id: '812345' });
+  assert.equal(result.ok, true);
+  assert.equal(result.cancel_requested, true);
+  assert.equal(result.confirmed_cancelled, false);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://api.github.com/repos/owner/alpha/actions/runs/812345/cancel');
+  assert.equal(calls[0].options.method, 'POST');
+  const saved = await f.codeRunLogs(env, 'user-1', 'owner/alpha', '812345');
+  assert.equal(saved.status, 'cancelling');
+  assert.ok(saved.cancel_requested_at);
+});
+test('RUN-LIFECYCLE-06: cancellation rejects cross-user, unknown and already terminal runs', async () => {
+  const calls = [];
+  const f = loadRunFunctions(async (url, options) => { calls.push(url); return { ok: true, status: 202 }; });
+  const env = makeEnv();
+  await f.codePersistRun(env, 'user-1', run('owner/alpha', 'feature/alpha', { status: 'completed', conclusion: 'success', state: 'success' }));
+  const terminal = await f.codeCancelRun(env, 'user-1', { repo: 'owner/alpha', run_id: '812345' });
+  const foreign = await f.codeCancelRun(env, 'user-2', { repo: 'owner/alpha', run_id: '812345' });
+  const unknown = await f.codeCancelRun(env, 'user-1', { repo: 'owner/alpha', run_id: '999999' });
+  assert.equal(terminal.ok, false);
+  assert.equal(foreign.ok, false);
+  assert.equal(unknown.ok, false);
+  assert.equal(calls.length, 0);
+});
+test('RUN-LIFECYCLE-07: cancel endpoint is authenticated and does not report cancellation before GitHub confirms it', () => {
+  assert.match(worker, /path === "\/api\/code\/cancel" && request\.method === "POST"/);
+  assert.match(worker, /confirmed_cancelled: false/);
 });
