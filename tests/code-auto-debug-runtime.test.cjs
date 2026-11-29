@@ -187,3 +187,59 @@ test('P2-AUTO-RUNTIME-004: missing request-matched diagnostics never invokes the
   assert.equal(result.diagnostics_pending, true);
   assert.equal(repairs, 0);
 });
+
+
+test('P2-AUTO-RUNTIME-005: repair uses the existing model chain, applies only task-owned files, and dispatches a fresh verification', async () => {
+  const pending = failedPending();
+  pending.auto_debug.error_lines = ['not ok 1 - expected 2, actual 1', 'AssertionError: expected 2'];
+  pending.auto_debug.failed_step = 'npm test';
+  const calls = [];
+  const codeGetFile = async (_env, _repo, file, ref) => {
+    calls.push(['read', file, ref]);
+    return { ok: true, exists: true, sha: 'file-sha-1', text: 'const value = 1;\\n' };
+  };
+  const codeLLM = async (_env, messages, timeout) => {
+    calls.push(['model', timeout, messages[1].content]);
+    return { text: 'SEARCH/REPLACE block', from: 'existing-code-model' };
+  };
+  const codeParseEdits = () => [{ path: 'src/app.js', old: 'const value = 1;', new: 'const value = 2;' }];
+  const codeApply = (files, edits) => ({
+    errs: [],
+    done: [{ path: 'src/app.js', old: edits[0].old, new: edits[0].new, line: 1 }],
+    out: { ...files, 'src/app.js': 'const value = 2;\\n' }
+  });
+  const codeUpdateFile = async (_env, _repo, file, text, message, branch, sha) => {
+    calls.push(['write', file, text, branch, sha, message]);
+    return { ok: true };
+  };
+  const codeGhApi = async (_env, url, options = {}) => {
+    calls.push(['github', url, options.method || 'GET']);
+    if (url.includes('/git/ref/heads/')) return { ok: true, data: { object: { sha: 'b'.repeat(40) } } };
+    if (url.includes('/actions/workflows/verify-project.yml/dispatches')) return { ok: true, status: 204 };
+    throw new Error('Unexpected GitHub API request: ' + url);
+  };
+  const codePendingUpdate = async (_env, _user, _repo, current, patch, edits) => {
+    Object.assign(current, patch);
+    if (edits) current.edits = edits;
+    return { ok: true, pending: current };
+  };
+  const invoke = loadFunction(
+    'async function codeAutoDebugRepair(',
+    'async function codeAutoDebugTick(',
+    {
+      codeGetFile, codeLLM, codeParseEdits, codeApply, codeUpdateFile, codeGhApi,
+      codePendingUpdate, codeEditRules: () => 'existing edit rules',
+      codeGitRefUrl: (_repo, ref) => 'https://api.github.com/repos/owner/repo/git/ref/' + ref,
+      codeCut: value => String(value),
+      CODE_BLOCK_RE: /\\x60\\x60\\x60[\\s\\S]*?\\x60\\x60\\x60/g,
+      rand: () => 'repair123'
+    }
+  );
+  const result = await invoke({ KV: { get: async () => ({ content: 'PROJECT_CONTEXT.md' }) } }, 'user-1', pending);
+  assert.equal(result.ok, true);
+  assert.equal(result.pending.auto_debug.request_id, 'repair-pending-1-0-repair123');
+  assert.equal(result.pending.auto_debug.head_sha, 'b'.repeat(40));
+  assert.ok(calls.some(call => call[0] === 'model' && call[1] === 60000 && call[2].includes('AssertionError')));
+  assert.deepEqual(calls.filter(call => call[0] === 'write').map(call => call[1]), ['src/app.js']);
+  assert.ok(calls.some(call => call[0] === 'github' && call[2] === 'POST'));
+});
