@@ -480,3 +480,63 @@ test('RUN-LIFECYCLE-12: parallel retry reruns only the failed child and preserve
   assert.equal(saved.runs.find(x => x.kind === 'worker').conclusion, null);
   assert.equal(saved.runs.find(x => x.kind === 'worker').run_id, '812346');
 });
+test('RUN-LIFECYCLE-15: single verify retry requires command confirmation and reruns the same failed Actions run', async () => {
+  const calls = [];
+  const f = loadRunFunctions(async (url, options) => {
+    calls.push({ url, method: options && options.method || 'GET' });
+    return { ok: true, status: 201 };
+  });
+  const env = makeEnv();
+  const record = run('owner/alpha', 'feature/alpha', {
+    kind: 'verify', workflow: 'verify-project.yml', status: 'completed',
+    conclusion: 'failure', state: 'failure', retry_count: 0
+  });
+  await f.codePersistRun(env, 'user-1', record);
+  await env.KV.put('code:verify:user-1', JSON.stringify(record));
+  const denied = await f.codeRetryRun(env, 'user-1', { kind: 'verify', run_id: '812345' });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.status, 409);
+  assert.equal(calls.length, 0);
+  const retried = await f.codeRetryRun(env, 'user-1', { kind: 'verify', run_id: '812345', confirm_command: true });
+  assert.equal(retried.ok, true);
+  assert.equal(retried.status, 'queued');
+  assert.equal(retried.phase, 'testing');
+  assert.equal(retried.retry_count, 1);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'POST');
+  assert.match(calls[0].url, /actions\\/runs\\/812345\\/rerun-failed-jobs$/);
+  const saved = await f.codeRunLogs(env, 'user-1', 'owner/alpha', '812345');
+  assert.equal(saved.status, 'queued');
+  assert.equal(saved.phase, 'testing');
+});
+
+test('RUN-LIFECYCLE-16: single Pages retry requires production confirmation and reruns only the failed Actions run', async () => {
+  const calls = [];
+  const f = loadRunFunctions(async (url, options) => {
+    calls.push({ url, method: options && options.method || 'GET' });
+    return { ok: true, status: 201 };
+  });
+  const env = makeEnv();
+  const record = run('owner/alpha', 'main', {
+    kind: 'deploy', workflow: 'deploy-project.yml', status: 'completed',
+    conclusion: 'timed_out', state: 'failure', retry_count: 2
+  });
+  await f.codePersistRun(env, 'user-1', record);
+  await env.KV.put('code:verify:user-1:deploy', JSON.stringify(record));
+  const denied = await f.codeRetryRun(env, 'user-1', { kind: 'deploy', run_id: '812345' });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.status, 409);
+  assert.equal(calls.length, 0);
+  const retried = await f.codeRetryRun(env, 'user-1', { kind: 'deploy', run_id: '812345', confirm_production: true });
+  assert.equal(retried.ok, true);
+  assert.equal(retried.status, 'queued');
+  assert.equal(retried.phase, 'modifying');
+  assert.equal(retried.retry_count, 3);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'POST');
+  assert.match(calls[0].url, /actions\\/runs\\/812345\\/rerun-failed-jobs$/);
+  const saved = await f.codeRunLogs(env, 'user-1', 'owner/alpha', '812345');
+  assert.equal(saved.status, 'queued');
+  assert.equal(saved.phase, 'modifying');
+});
+
