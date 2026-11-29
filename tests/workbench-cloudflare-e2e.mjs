@@ -163,11 +163,20 @@ try {
 
   // WB3 live matrix: every operation crosses the deployed temporary Worker HTTP
   // boundary and uses its real SQLite-backed Durable Object/KV/GitHub integration.
-  let livePassed = 0;
+  let livePassed = 0, liveFailed = 0, liveAttempted = 0;
+  const liveFailures = [];
   async function liveCase(id, input, operation, expected, failureRule, run) {
-    await run();
-    livePassed++;
-    console.log("PASS " + id + " | input=" + JSON.stringify(input) + " | operation=" + operation + " | expected=" + expected + " | fail-if=" + failureRule);
+    liveAttempted++;
+    try {
+      await run();
+      livePassed++;
+      console.log("PASS " + id + " | input=" + JSON.stringify(input) + " | operation=" + operation + " | expected=" + expected + " | fail-if=" + failureRule);
+    } catch (error) {
+      liveFailed++;
+      const detail = String(error && error.message || error).slice(0, 1000);
+      liveFailures.push({ id, detail });
+      console.error("FAIL " + id + " | input=" + JSON.stringify(input) + " | operation=" + operation + " | expected=" + expected + " | fail-if=" + failureRule + " | actual=" + detail);
+    }
   }
   async function rawWorker(path, options = {}) {
     const method = options.method || "GET";
@@ -338,9 +347,11 @@ try {
     });
   }
 
-  assert.equal(livePassed,110,"all 110 live Worker/DO cases must execute; no skipped or mocked cases");
+  assert.equal(liveAttempted,110,"all 110 live Worker/DO cases must be attempted; no skipped or mocked cases");
   assert.equal(historyActorMatch,true,"real KV history must persist the resulting commit and authenticated actor");
-  console.log("PASS: "+livePassed+"/110 L4 live Cloudflare Worker + SQLite Durable Object + GitHub-backed cases.");
+  console.log("L4 LIVE RESULT: "+livePassed+"/110 passed; "+liveFailed+" failed; "+(110-liveAttempted)+" not attempted.");
+  if (liveFailures.length) console.error("L4 LIVE FAILURES: "+JSON.stringify(liveFailures));
+  assert.equal(liveFailed,0,"all 110 L4 live cases must pass; failures are reported after the full matrix completes");
 
   console.log(`PASS: real Worker HTTP routes, SQLite Durable Object lock contention/renew/release, KV branch/history persistence, and isolated GitHub merge verified. commit=${merged.commit_sha}`);
 } finally {
