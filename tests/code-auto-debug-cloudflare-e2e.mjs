@@ -75,6 +75,16 @@ const started = await api('/api/code', {
   body: JSON.stringify({ code_mode: true, code_project: '聚合体', text: request })
 });
 if (!started.ok || !started.pending) throw new Error('Code Mode did not create a pending task: ' + String(started.reply || started.msg || 'unknown response'));
+const overview = await api('/api/code/project-context?repo=' + encodeURIComponent(repo));
+if (!overview.ok || !overview.context || overview.context.path !== 'PROJECT_CONTEXT.md') {
+  throw new Error('Real Worker did not persist and expose PROJECT_CONTEXT.md before Agent execution');
+}
+if (!overview.context.content || !overview.context.content.includes('## 项目用途') ||
+    !overview.context.content.includes('## 完整文件结构') ||
+    Number(overview.context.fileCount || 0) < 1) {
+  throw new Error('Project overview content is incomplete or missing the full repository tree');
+}
+console.log('PASS: real Worker generated and exposed the project overview before the Agent task.');
 
 let lastPending = null;
 while (Date.now() < deadline) {
