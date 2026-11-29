@@ -50,36 +50,30 @@ const seedResponse = await fetch(workerUrl + '/__e2e/seed', {
 });
 if (!seedResponse.ok) throw new Error('Could not seed isolated Worker test identity: HTTP ' + seedResponse.status);
 
+const sourceUrl = new URL('https://api.github.com/repos/' + repo + '/contents/tests/homepage-devbench.test.cjs');
+sourceUrl.searchParams.set('ref', process.env.CODE_BASE_BRANCH || 'main');
+const sourceResponse = await fetch(sourceUrl, {
+  headers: { Authorization: 'Bearer ' + githubToken, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
+});
+if (!sourceResponse.ok) throw new Error('Could not fetch target test source: HTTP ' + sourceResponse.status);
+const sourceData = await sourceResponse.json();
+const sourceText = Buffer.from(sourceData.content || '', 'base64').toString('utf8');
+
 const request = [
   '请只修改 tests/homepage-devbench.test.cjs。',
   '在文件末尾新增一个独立 node:test 用例，测试名称为 temporary auto-debug E2E injection。',
   "在该测试中故意加入 assert.equal(1, 2, 'temporary failure injection')，这是本次隔离自动调试验收的故障注入，必须先让 npm test 失败。",
-  '不要改其他文件，不要推送到 main；本次任务必须留在当前临时分支，后续由自动调试 Agent 根据真实失败日志修复这个测试。'
-].join('\n');
+  '不要改其他文件，不要推送到 main；本次任务必须留在当前临时分支，后续由自动调试 Agent 根据真实失败日志修复这个测试。',
+  '下面附上目标文件完整原文，供你构造一字不差的 SEARCH 块；不要再要求我补充文件上下文。',
+  '--- BEGIN tests/homepage-devbench.test.cjs ---',
+  sourceText,
+  '--- END tests/homepage-devbench.test.cjs ---'
+].join('\\n');
 
-let started = await api('/api/code', {
+const started = await api('/api/code', {
   method: 'POST',
   body: JSON.stringify({ code_mode: true, code_project: '聚合体', text: request })
 });
-if (!started.pending && /NEED_MORE/i.test(String(started.reply || started.msg || ''))) {
-  const sourceUrl = new URL('https://api.github.com/repos/' + repo + '/contents/tests/homepage-devbench.test.cjs');
-  sourceUrl.searchParams.set('ref', process.env.CODE_BASE_BRANCH || 'main');
-  const sourceResponse = await fetch(sourceUrl, {
-    headers: { Authorization: 'Bearer ' + githubToken, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
-  });
-  if (!sourceResponse.ok) throw new Error('Could not fetch requested file context: HTTP ' + sourceResponse.status);
-  const sourceData = await sourceResponse.json();
-  const sourceText = Buffer.from(sourceData.content || '', 'base64').toString('utf8');
-  const tail = sourceText.split(/\r?\n/).slice(-8).join('\n');
-  started = await api('/api/code', {
-    method: 'POST',
-    body: JSON.stringify({
-      code_mode: true,
-      code_project: '聚合体',
-      text: '你刚才要求提供 tests/homepage-devbench.test.cjs 文件末尾 3–5 行原文。下面提供末尾 8 行（保留缩进）：\n' + tail + '\n请继续刚才的故障注入任务，仍然只修改这个文件。'
-    })
-  });
-}
 if (!started.ok || !started.pending) throw new Error('Code Mode did not create a pending task: ' + String(started.reply || started.msg || 'unknown response'));
 
 let lastPending = null;
