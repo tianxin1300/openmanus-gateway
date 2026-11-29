@@ -513,6 +513,7 @@ test("mobile workbench opens a file, edits and saves only to its temp branch, th
   });
   await expect(page.locator("#wb-state")).toContainText("已保存到临时分支");
 
+  await page.evaluate(() => setAuthToken("playwright-ui-token"));
   await page.locator("#wb-ci").click();
   await expect.poll(() => state.verifyStartCount).toBe(1);
   expect(state.verifyPayload.ref).toBe(BRANCH);
