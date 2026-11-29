@@ -63,8 +63,6 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1-browsers-v2
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1
       - name: Install Playwright browsers (only when cache is incomplete)
         shell: bash
         run: |
