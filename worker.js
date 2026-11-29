@@ -1324,8 +1324,24 @@ async function codeWorkflowStatus(env, user, keyName, workflow, kind, message) {
   old.message = message; await codePersistRun(env, user, old);
   return { ok: true, ...old, actions_url: old.run_url || ("https://github.com/" + repo + "/actions/workflows/" + workflow) };
 }
+function codeOwnerGuard(env, user, action) {
+  const owner = String(env.CODE_OWNER || env.AGENT_USER || "").trim();
+  if (!owner) return "CODE_OWNER 未配置，已拒绝" + action + "操作";
+  if (String(user || "") !== owner) return "只有主人账号可以" + action;
+  return "";
+}
+function codeCommandConfirmation(body) {
+  return !!(body && body.confirm_command === true);
+}
+function codeProductionConfirmation(body) {
+  return !!(body && body.confirm_production === true);
+}
 async function codeDeployStart(env, user, body) {
   const repo = codeVerifyRepo(env), ref = codeVerifyRef(body && body.ref), requestId = "deploy-" + Date.now().toString(36) + "-" + rand(6);
+  const ownerGuard = codeOwnerGuard(env, user, "启动生产部署");
+  if (ownerGuard) return { ok: false, status: 403, msg: ownerGuard };
+  if (!codeProductionConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, msg: "生产部署需要明确确认：将触发 Pages 生产部署；请确认后重试。" };
+  if (ref !== "main") return { ok: false, status: 400, msg: "该部署工作流固定部署生产 main；临时分支请使用独立 Pages Preview，不允许从此入口部署。" };
   if (!ref) return { ok: false, msg: "ref 不合法：只允许分支名或 7-64 位 commit SHA" };
   if (!codeRepoOk(env, repo)) return { ok: false, msg: "部署仓库不在允许名单里" };
   const api = "https://api.github.com/repos/" + repo + "/actions/workflows/" + CODE_DEPLOY_WORKFLOW + "/dispatches";
@@ -1340,6 +1356,10 @@ async function codeDeployStatus(env, user) { return codeWorkflowStatus(env, user
 // 同时启动：一次触发两个 workflow（前端 build / Worker deploy），并行跑，日志与状态分别回传
 async function codeBothStart(env, user, body) {
   const repo = codeVerifyRepo(env), ref = codeVerifyRef(body && body.ref), requestId = "both-" + Date.now().toString(36) + "-" + rand(6);
+  const ownerGuard = codeOwnerGuard(env, user, "同时启动生产部署");
+  if (ownerGuard) return { ok: false, status: 403, msg: ownerGuard };
+  if (!codeProductionConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, msg: "同时启动会部署 Pages 与 Worker 到生产环境，必须由主人明确确认后执行。" };
+  if (ref !== "main") return { ok: false, status: 400, msg: "该入口会部署生产 Pages + Worker，只允许 main；临时分支请使用独立 Preview。" };
   if (!ref) return { ok: false, msg: "ref 不合法：只允许分支名或 7-64 位 commit SHA" };
   if (!codeRepoOk(env, repo)) return { ok: false, msg: "部署仓库不在允许名单里" };
   const key = codeVerifyKey(user) + ":both";
@@ -1439,6 +1459,9 @@ async function codeBothStatus(env, user) {
 
 async function codeVerifyStart(env, user, body) {
   const repo = codeVerifyRepo(env), ref = codeVerifyRef(body && body.ref), requestId = "verify-" + Date.now().toString(36) + "-" + rand(6);
+  const ownerGuard = codeOwnerGuard(env, user, "运行项目命令");
+  if (ownerGuard) return { ok: false, status: 403, msg: ownerGuard };
+  if (!codeCommandConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, commands: ["npm install --no-audit --no-fund", "npm test", "npm run build"], msg: "验证将执行 npm install、npm test、npm run build（包含项目脚本）；请主人明确确认后重试。" };
   if (!ref) return { ok: false, msg: "ref 不合法：只允许分支名或 7-64 位 commit SHA" };
   if (!codeRepoOk(env, repo)) return { ok: false, msg: "验证仓库不在允许名单里" };
   const api = "https://api.github.com/repos/" + repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW + "/dispatches";
@@ -1504,6 +1527,11 @@ async function codeVerifyStatus(env, user) {
 }
 async function codeRetryRun(env, user, body = {}) {
   const kind = body.kind === "deploy" ? "deploy" : "verify";
+  const ownerGuard = codeOwnerGuard(env, user, kind === "deploy" ? "重试生产部署" : "重试项目命令");
+  if (ownerGuard) return { ok: false, status: 403, msg: ownerGuard };
+  if (kind === "deploy" ? !codeProductionConfirmation(body) : !codeCommandConfirmation(body)) {
+    return { ok: false, status: 409, confirmation_required: true, msg: kind === "deploy" ? "重试会再次触发生产部署，需主人明确确认。" : "重试会再次执行 npm install / test / build，需主人明确确认。" };
+  }
   const key = codeVerifyKey(user) + (kind === "deploy" ? ":deploy" : "");
   const old = env.KV ? await env.KV.get(key, "json").catch(() => null) : null;
   const runId = String(body.run_id || "");
