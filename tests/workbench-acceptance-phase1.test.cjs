@@ -388,8 +388,8 @@ for(const [id,label,mode] of wb2CleanupCases){
     }else{
       const h=discardHarness({codeDeleteBranch:async()=>({ok:false,status:mode==='not-found'?404:mode==='conflict'?409:mode==='unprocessable'?422:mode==='rate-limit'?429:mode==='server-error'?500:503,msg:mode})});
       const result=await h.fn.codeWorkbenchBranchDiscardUnlocked(h.env,'owner',{repo:'owner/repo'});
-      if(mode==='not-found') assert.equal(result.ok,true,label); else assert.equal(result.ok,false,label);
-      assert.equal(h.state.removed,0,label);
+      if(mode==='not-found') { assert.equal(result.ok,true,label); assert.equal(h.state.removed,1,label); }
+      else { assert.equal(result.ok,false,label); assert.equal(h.state.removed,0,label); }
     }
   });
 }
