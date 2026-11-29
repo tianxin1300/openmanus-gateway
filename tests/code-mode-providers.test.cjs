@@ -202,7 +202,7 @@ test('workbench review UI: history, branch tree and per-file decisions are wired
   assert.match(frontendStudioSource, /api\("\/api\/code\/history\?repo=/);
   assert.match(frontendStudioSource, /\/api\/code\/tree\?repo=/);
   assert.match(frontendStudioSource, /p\.branch \|\| p\.baseBranch/);
-  assert.match(frontendStudioSource, /accepted_paths: yes \? selectedPaths\(\) : null/);
+  assert.match(frontendStudioSource, /accepted_paths: yes \? selected : null/);
   assert.match(frontendStudioSource, /conflict_resolutions: conflictChoices/);
   assert.match(frontendStudioSource, /function renderConflicts\(/);
   assert.match(frontendStudioSource, /p\.preview_url/);
