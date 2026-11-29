@@ -532,8 +532,9 @@ test('BUG-08: parallel deploy preserves partial dispatch failures and holds lock
   assert.match(start, /dispatch_error/);
   assert.match(start, /已启动的另一项任务仍在运行/);
   assert.match(status, /if \(r\.dispatch_error\)/);
-  assert.match(status, /const state = running \? "running" : failed \? "failure" : "success"/);
-  assert.match(status, /state === "success" \|\| state === "failure"[\s\S]*"release"/);
+  assert.match(status, /const state = running \? "running" : failed \? "failure" : cancelled \? "cancelled" : "success"/);
+  assert.match(status, /!\["success", "cancelled"\]\.includes\(r\.conclusion\)/);
+  assert.match(status, /\["success", "failure", "cancelled"\]\.includes\(state\)[\s\S]*"release"/);
   assert.match(status, /"touch"/);
 });
 
