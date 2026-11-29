@@ -164,7 +164,7 @@ test('P2-PERM-006: UI asks before command, Pages production deploy and parallel 
   assert.match(frontend, /window\.confirm\(approvalText\)/);
   assert.match(frontend, /confirm_command: true/);
   assert.match(frontend, /confirm_production:true/);
-  assert.match(frontend, /生产 Pages 部署/);
+  assert.match(frontend, /Pages 生产部署/);
   assert.match(frontend, /Pages \+ Worker 生产部署/);
   assert.match(studio, /window\.confirm\("同时启动会触发 Pages \+ Worker 生产部署到 main/);
   assert.match(studio, /confirm_production: true/);
