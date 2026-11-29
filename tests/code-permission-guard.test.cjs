@@ -193,3 +193,54 @@ test('P2-PERM-007: production deploy retry requires owner and fresh production c
   assert.equal(calls.length, 1);
   assert.match(calls[0].url, /rerun-failed-jobs$/);
 });
+
+
+test('P2-PERM-008: file reads require an allowlisted repository and reject sensitive paths before GitHub access', async () => {
+  const protectedPath = load(sourceOf('function codePathProtected(path) {', 'function codePushGuard('), 'codePathProtected');
+  const calls = [];
+  const getFile = load(sourceOf('async function codeGetFile(', 'async function codeFileTree('), 'codeGetFile', {
+    codeRepoOk: (_env, repo) => repo === 'owner/repo',
+    codePathOk: path => !!path && !path.startsWith('/') && !path.split('/').includes('..'),
+    codePathProtected: protectedPath,
+    codeGhUrl: (_repo, path) => 'https://github.test/' + path,
+    codeGhHeaders: () => ({}),
+    T: () => undefined,
+    fetch: async url => { calls.push(url); return { status: 404, ok: false }; },
+    TextDecoder,
+    atob
+  });
+  const env = { GH_PAT: 'test' };
+  assert.equal((await getFile(env, 'other/repo', 'README.md', 'main')).ok, false);
+  assert.match((await getFile(env, 'owner/repo', '.env', 'main')).msg, /敏感文件禁止读取/);
+  assert.match((await getFile(env, 'owner/repo', 'secrets/prod.json', 'main')).msg, /敏感文件禁止读取/);
+  assert.match((await getFile(env, 'owner/repo', 'certs/client.pem', 'main')).msg, /敏感文件禁止读取/);
+  assert.equal(calls.length, 0, 'denied reads must not call GitHub');
+  const missing = await getFile(env, 'owner/repo', 'README.md', 'main');
+  assert.equal(missing.ok, true);
+  assert.equal(missing.exists, false);
+  assert.equal(calls.length, 1);
+});
+
+test('P2-PERM-009: repository tree omits secret, credential, private-key and backup paths', async () => {
+  const protectedPath = load(sourceOf('function codePathProtected(path) {', 'function codePushGuard('), 'codePathProtected');
+  const tree = load(sourceOf('async function codeFileTree(', 'const CODE_PROJECT_CONTEXT_PATH'), 'codeFileTree', {
+    codeRepoOk: (_env, repo) => repo === 'owner/repo',
+    codeVerifyRef: value => value,
+    codeGitRefUrl: () => 'https://github.test/ref',
+    codeGhApi: async (_env, url) => url.includes('/git/trees/')
+      ? { ok: true, data: { tree: [
+          { type: 'blob', path: 'README.md' },
+          { type: 'blob', path: '.env' },
+          { type: 'blob', path: 'secrets/prod.json' },
+          { type: 'blob', path: 'certs/client.pem' },
+          { type: 'blob', path: 'src/app.js' },
+          { type: 'tree', path: 'secrets' }
+        ] } }
+      : { ok: true, data: { object: { sha: 'a'.repeat(40) } } },
+    codePathOk: path => !!path && !path.startsWith('/') && !path.split('/').includes('..'),
+    codePathProtected: protectedPath
+  });
+  const result = await tree({}, 'owner/repo', 'main');
+  assert.equal(result.ok, true);
+  assert.deepEqual(Array.from(result.files), ['README.md', 'src/app.js']);
+});
