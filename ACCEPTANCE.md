@@ -423,6 +423,15 @@ npm test
 | 丢弃接口失败时保留活动分支并允许再次操作 | 独立执行 | 独立执行 |
 | 分支已删除但审计/状态清理失败：界面保留重试入口 | 独立执行 | 独立执行 |
 
+浏览器缓存与安装约定（对应 `.github/workflows/test-project.yml`）：
+
+- Playwright 浏览器二进制缓存目录：`~/.cache/ms-playwright`。
+- 缓存键：`Linux-${runner.arch}-playwright-1.56.1-browsers-v2`（由工作流中的 runner OS、架构和 Playwright 版本共同确定）。
+- 工作流先恢复 Actions 缓存，再检查 Chromium 与 WebKit 的可执行文件是否都存在；**缓存命中且两个浏览器均完整时，跳过 `npx playwright install chromium webkit`，不得重复下载浏览器二进制**。
+- 只有缓存未命中或浏览器文件不完整时，才执行浏览器安装。不能把缓存命中后的测试步骤描述为重新安装浏览器。
+- `npx playwright install-deps chromium webkit` 安装的是 Linux 系统级运行依赖，不是重新下载 Chromium/WebKit 浏览器本体；`npm install ... @playwright/test wrangler` 安装的是 Node 工具包，也不等于安装浏览器。
+- 若日志显示浏览器本体仍被重复下载，应先核对缓存键、缓存恢复步骤和可执行文件检查结果，再处理；不要通过无条件执行 `playwright install` 绕过现有缓存。
+
 工作流命令：
 - `npx playwright test --project=chromium-iphone`
 - `npx playwright test --project=webkit-iphone`
