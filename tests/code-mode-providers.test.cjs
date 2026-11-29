@@ -2066,7 +2066,7 @@ test('chat-to-work: Worker routes forced chat messages to the selected CODE_REPO
   };
   vm.runInNewContext(workerSource.slice(start, end) + '\nglobalThis.testCodeChatEntry = codeChatEntry;', sandbox);
   const result = await sandbox.testCodeChatEntry({}, 'authorized-user', '请修改文件并运行测试', [], {
-    inCode: true, forced: true, project: 'tianxin1300/openmanus-gateway', ui: true
+    inCode: true, forced: true, project: '聚合体', ui: true
   });
   assert.equal(result.pending, true);
   assert.equal(calls.length, 1);
