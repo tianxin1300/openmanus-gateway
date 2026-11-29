@@ -540,3 +540,16 @@ test('RUN-LIFECYCLE-16: single Pages retry requires production confirmation and 
   assert.equal(saved.phase, 'modifying');
 });
 
+test('RUN-LIFECYCLE-17: task detail derives a readable current phase label from the authoritative phase', () => {
+  const detail = frontend.slice(frontend.indexOf('function renderRunnerRecordDetail'), frontend.indexOf('async function loadRunHistory'));
+  assert.match(detail, /const phase=String\(record\.phase\|\|""\)\.toLowerCase\(\)/);
+  assert.match(detail, /analysis:"正在分析"/);
+  assert.match(detail, /modifying:"正在修改"/);
+  assert.match(detail, /testing:"正在测试"/);
+  assert.match(detail, /repairing:"正在修复"/);
+  assert.match(detail, /queued:"等待执行"/);
+  assert.match(detail, /completed:"已完成"/);
+  assert.match(detail, /failed:"失败"/);
+  assert.match(detail, /cancelled:"已取消"/);
+  assert.match(detail, /"当前阶段："\+phaseLabel/);
+});
