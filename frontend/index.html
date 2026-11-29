@@ -6680,7 +6680,7 @@ async function requestAiCompletion() {
   const start = Math.max(0, Math.min(snapshot.length, Number(selected.start) || 0));
   const end = Math.max(start, Math.min(snapshot.length, Number(selected.end) || start));
   const button = g("wb-complete");
-  if (!activeBranchRecord || REPO.branch !== activeBranchRecord.branch || !/^code\\//.test(REPO.branch)) { say("请先创建当前项目的临时分支，再使用 AI 补全。", true); return; }
+  if (!activeBranchRecord || REPO.branch !== activeBranchRecord.branch || !/^code\//.test(REPO.branch)) { say("请先创建当前项目的临时分支，再使用 AI 补全。", true); return; }
   button.disabled = true; say("正在根据当前文件上下文生成补全建议…");
   try {
     const result = await wbApi("/api/code/complete", {
