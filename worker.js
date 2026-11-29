@@ -774,8 +774,12 @@ async function codeWorkbenchBranchDiff(env, user, repo) {
   if (!diff.ok) return { ok: false, msg: "读取分支改动失败：" + diff.msg };
   const files = Array.isArray(diff.data && diff.data.files) ? diff.data.files : [];
   // Compare responses include patch contents. Apply the same sensitive-path
-  // boundary as direct file reads before returning any diff to the browser.
-  const visibleFiles = files.filter((file) => file && codePathOk(file.filename) && !codePathProtected(file.filename));
+  // boundary to both sides of renames before returning any diff to the browser.
+  const visibleFiles = files.filter((file) => {
+    if (!file) return false;
+    const paths = [file.filename, file.previous_filename].filter(Boolean);
+    return paths.length > 0 && paths.every((path) => codePathOk(path) && !codePathProtected(path));
+  });
   return { ok: true, branch: current.branch, baseBranch: current.baseBranch, files: visibleFiles.map((f) => ({ path: f.filename, previous_path: f.previous_filename || "", status: f.status, additions: f.additions, deletions: f.deletions, patch: f.patch || "" })) };
 }
 async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
@@ -969,9 +973,16 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   if (!compared.ok) return { ok: false, msg: "读取待合并改动失败：" + compared.msg };
   let fileChanges = Array.isArray(compared.data && compared.data.files) ? compared.data.files : [];
   let files = fileChanges.map((f) => f.filename);
-  for (const path of files) {
-    const fileGuard = codePushGuard(env, user, repo, path);
-    if (fileGuard) return { ok: false, msg: "文件 " + path + " 不允许合并：" + fileGuard };
+  for (const change of fileChanges) {
+    const path = String(change.filename || "");
+    const previousPath = String(change.previous_filename || "");
+    for (const candidate of [path, previousPath].filter(Boolean)) {
+      if (!codePathOk(candidate) || codePathProtected(candidate)) {
+        return { ok: false, status: 403, msg: "文件 " + candidate + " 不允许合并：路径无效或属于受保护文件" };
+      }
+      const fileGuard = codePushGuard(env, user, repo, candidate);
+      if (fileGuard) return { ok: false, msg: "文件 " + candidate + " 不允许合并：" + fileGuard };
+    }
   }
   if (Array.isArray(body.accepted_paths)) {
     const accepted = new Set(body.accepted_paths.map((p) => String(p)));
