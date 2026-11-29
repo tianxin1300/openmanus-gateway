@@ -435,15 +435,26 @@ test('P2-PERM-017: legacy UI confirms pending discard and rollback before sendin
 });
 
 
-test('P2-PERM-014: real HTTP merge API rejects missing confirm_merge before lock or Git mutation', async () => {
+test('P2-PERM-018: real HTTP merge route rejects missing confirm_merge before lock or Git mutation', async () => {
   const userSource = sourceOf('async function userFromReq(', 'const getKeys =');
   const mergePolicy = sourceOf('function codeMergeConfirmation(', 'const codeHistoryKey =');
   const mergeWrapper = sourceOf('async function codeWorkbenchBranchMerge(', 'async function codeCompleteSuggestion(');
-  const handleSource = sourceOf('async function handle(', 'const WORKER_DEFAULT =');
+  const routeStart = worker.indexOf('if (path === "/api/code/branch/merge" && request.method === "POST")');
+  const routeEnd = worker.indexOf('if (path === "/api/code/branch/discard" && request.method === "POST")', routeStart);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart, 'public merge route markers exist');
+  const routeBlock = worker.slice(routeStart, routeEnd);
   let lockCalls = 0, mergeCalls = 0;
+  const routeSource = `
+    async function route(request, env) {
+      const url = new URL(request.url);
+      const path = url.pathname;
+      ${routeBlock}
+      return new Response("not found", { status: 404 });
+    }
+  `;
   const handler = load(
-    [userSource, mergePolicy, mergeWrapper, handleSource].join('\n'),
-    'handle',
+    [userSource, mergePolicy, mergeWrapper, routeSource].join('\\n'),
+    'route',
     {
       URL, Request, Response,
       json: (value, status = 200) => new Response(JSON.stringify(value), {
@@ -471,7 +482,7 @@ test('P2-PERM-014: real HTTP merge API rejects missing confirm_merge before lock
     body: JSON.stringify({ repo: 'owner/repo', branch: 'code/task', token: 'api-e2e-token', ...body })
   });
 
-  const deniedResponse = await handler(request({}), env, {});
+  const deniedResponse = await handler(request({}), env);
   const denied = await deniedResponse.json();
   assert.equal(deniedResponse.ok, false);
   assert.equal(denied.confirmation_required, true);
@@ -479,7 +490,7 @@ test('P2-PERM-014: real HTTP merge API rejects missing confirm_merge before lock
   assert.equal(lockCalls, 0, 'public API must reject before acquiring the merge lock');
   assert.equal(mergeCalls, 0, 'public API must not reach the internal Git merge');
 
-  const acceptedResponse = await handler(request({ confirm_merge: true }), env, {});
+  const acceptedResponse = await handler(request({ confirm_merge: true }), env);
   const accepted = await acceptedResponse.json();
   assert.equal(acceptedResponse.ok, true);
   assert.equal(accepted.merged, true);
