@@ -1373,61 +1373,77 @@ async function codeCancelRun(env, user, body = {}) {
   const repo = String(body.repo || "").trim(), runId = String(body.run_id || "").trim();
   if (!repo || !codeRepoOk(env, repo)) return { ok: false, status: 403, msg: "项目不在 CODE_REPOS 授权名单内" };
   if (!runId || !/^[-A-Za-z0-9._:]+$/.test(runId)) return { ok: false, status: 400, msg: "run_id 不合法" };
-  const record = await codeRunLogs(env, user, repo, runId);
-  if (!record.ok) return { ok: false, status: 404, msg: record.msg || "没有找到这条任务" };
-  const parallel = Array.isArray(record.runs) && record.runs.length > 0;
-  const hasPendingCancellation = !!record.cancel_requested_at ||
-    (parallel && record.runs.some(run => !!run.cancel_requested_at));
-  const targets = parallel
-    ? record.runs.filter(run => !run.cancel_requested_at && !run.conclusion && !["completed", "cancelled"].includes(String(run.status || "").toLowerCase()))
-    : [{ run_id: record.run_id, status: record.status, conclusion: record.conclusion }];
-  const active = targets.filter(run => (parallel || !record.cancel_requested_at) && /^[0-9]+$/.test(String(run.run_id || "")) && !run.conclusion && !["completed", "cancelled"].includes(String(run.status || "").toLowerCase()));
-  if (!active.length) {
-    if (hasPendingCancellation) {
-      return {
-        ok: true, cancel_requested: true, confirmed_cancelled: false, results: [],
-        ...record,
-        message: "已请求 GitHub 取消任务；仍在等待 Actions 确认最终状态"
-      };
+
+  // Serialize cancellation per user/repository/run without contending with the
+  // separate global parallel-deployment lock.
+  const lockScope = "__cancel__:" + repo.toLowerCase() + ":" + runId;
+  const lockToken = "cancel-operation:" + Date.now() + ":" + Math.random().toString(36).slice(2);
+  const claimed = await codeRunnerCall(env, user, lockScope, "claim", {
+    request_id: lockToken, repo, ref: "", started_at: new Date().toISOString()
+  }).catch(() => null);
+  if (!claimed || !claimed.ok) return { ok: false, status: 409, msg: claimed && claimed.msg || "取消操作正在处理中，请勿重复提交" };
+
+  try {
+    // Read only after taking the operation lock so concurrent requests cannot
+    // both observe the pre-cancellation record and send duplicate GitHub POSTs.
+    const record = await codeRunLogs(env, user, repo, runId);
+    if (!record.ok) return { ok: false, status: 404, msg: record.msg || "没有找到这条任务" };
+    const parallel = Array.isArray(record.runs) && record.runs.length > 0;
+    const hasPendingCancellation = !!record.cancel_requested_at ||
+      (parallel && record.runs.some(run => !!run.cancel_requested_at));
+    const targets = parallel
+      ? record.runs.filter(run => !run.cancel_requested_at && !run.conclusion && !["completed", "cancelled"].includes(String(run.status || "").toLowerCase()))
+      : [{ run_id: record.run_id, status: record.status, conclusion: record.conclusion }];
+    const active = targets.filter(run => (parallel || !record.cancel_requested_at) && /^[0-9]+$/.test(String(run.run_id || "")) && !run.conclusion && !["completed", "cancelled"].includes(String(run.status || "").toLowerCase()));
+    if (!active.length) {
+      if (hasPendingCancellation) {
+        return {
+          ok: true, cancel_requested: true, confirmed_cancelled: false, results: [],
+          ...record,
+          message: "已请求 GitHub 取消任务；仍在等待 Actions 确认最终状态"
+        };
+      }
+      return { ok: false, status: 409, msg: "任务没有可取消的活动 GitHub Actions run；请先刷新任务状态" };
     }
-    return { ok: false, status: 409, msg: "任务没有可取消的活动 GitHub Actions run；请先刷新任务状态" };
-  }
-  const base = "https://api.github.com/repos/" + repo;
-  const results = [];
-  for (const run of active) {
-    const id = String(run.run_id);
-    const cancelled = await codeGhApi(env, base + "/actions/runs/" + encodeURIComponent(id) + "/cancel", { method: "POST" });
-    results.push({ run_id: id, ok: !!cancelled.ok, status: cancelled.status || 0, msg: cancelled.msg || "" });
-    if (cancelled.ok) { run.status = "cancelling"; run.state = "cancelling"; run.cancel_requested_at = new Date().toISOString(); }
-  }
-  if (!results.some(result => result.ok) && !hasPendingCancellation) return { ok: false, status: 502, results, msg: "GitHub 未接受取消请求；任务仍按原状态运行" };
-  const at = new Date().toISOString();
-  record.cancel_requested_at = record.cancel_requested_at || at;
-  record.status = "cancelling";
-  record.state = "cancelling";
-  if (results.some(result => result.ok)) {
-    record.logs = [...(Array.isArray(record.logs) ? record.logs : []), "已向 GitHub 请求取消；等待 Actions 确认最终状态"];
-  }
-  if (env.KV) {
-    const key = codeVerifyKey(user) + (record.kind === "deploy" ? ":deploy" : record.kind === "both" ? ":both" : "");
-    const current = await env.KV.get(key, "json").catch(() => null);
-    if (current && String(current.run_id || current.request_id || "") === String(record.run_id || record.request_id || "")) {
-      current.status = "cancelling"; current.state = "cancelling";
-      current.cancel_requested_at = current.cancel_requested_at || at;
-      if (Array.isArray(current.runs) && parallel) {
-        for (const target of record.runs) {
-          const saved = current.runs.find(item => String(item.run_id || "") === String(target.run_id || ""));
-          if (saved && target.cancel_requested_at) {
-            saved.status = "cancelling"; saved.state = "cancelling";
-            saved.cancel_requested_at = saved.cancel_requested_at || target.cancel_requested_at;
+    const base = "https://api.github.com/repos/" + repo;
+    const results = [];
+    for (const run of active) {
+      const id = String(run.run_id);
+      const cancelled = await codeGhApi(env, base + "/actions/runs/" + encodeURIComponent(id) + "/cancel", { method: "POST" });
+      results.push({ run_id: id, ok: !!cancelled.ok, status: cancelled.status || 0, msg: cancelled.msg || "" });
+      if (cancelled.ok) { run.status = "cancelling"; run.state = "cancelling"; run.cancel_requested_at = new Date().toISOString(); }
+    }
+    if (!results.some(result => result.ok) && !hasPendingCancellation) return { ok: false, status: 502, results, msg: "GitHub 未接受取消请求；任务仍按原状态运行" };
+    const at = new Date().toISOString();
+    record.cancel_requested_at = record.cancel_requested_at || at;
+    record.status = "cancelling";
+    record.state = "cancelling";
+    if (results.some(result => result.ok)) {
+      record.logs = [...(Array.isArray(record.logs) ? record.logs : []), "已向 GitHub 请求取消；等待 Actions 确认最终状态"];
+    }
+    if (env.KV) {
+      const key = codeVerifyKey(user) + (record.kind === "deploy" ? ":deploy" : record.kind === "both" ? ":both" : "");
+      const current = await env.KV.get(key, "json").catch(() => null);
+      if (current && String(current.run_id || current.request_id || "") === String(record.run_id || record.request_id || "")) {
+        current.status = "cancelling"; current.state = "cancelling";
+        current.cancel_requested_at = current.cancel_requested_at || at;
+        if (Array.isArray(current.runs) && parallel) {
+          for (const target of record.runs) {
+            const saved = current.runs.find(item => String(item.run_id || "") === String(target.run_id || ""));
+            if (saved && target.cancel_requested_at) {
+              saved.status = "cancelling"; saved.state = "cancelling";
+              saved.cancel_requested_at = saved.cancel_requested_at || target.cancel_requested_at;
+            }
           }
         }
+        await env.KV.put(key, JSON.stringify(current), { expirationTtl: 86400 });
       }
-      await env.KV.put(key, JSON.stringify(current), { expirationTtl: 86400 });
     }
+    await codePersistRun(env, user, record);
+    return { ok: true, cancel_requested: true, confirmed_cancelled: false, results, ...record, message: "已请求 GitHub 取消任务；最终是否取消以 Actions 返回的结论为准" };
+  } finally {
+    await codeRunnerCall(env, user, lockScope, "release", { request_id: lockToken }).catch(() => null);
   }
-  await codePersistRun(env, user, record);
-  return { ok: true, cancel_requested: true, confirmed_cancelled: false, results, ...record, message: "已请求 GitHub 取消任务；最终是否取消以 Actions 返回的结论为准" };
 }
 async function codeRefreshRun(env, user, body = {}) {
   const repo = String(body.repo || "").trim(), runId = String(body.run_id || "").trim();
