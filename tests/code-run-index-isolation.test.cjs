@@ -11,14 +11,14 @@ function sourceOf(start, end) {
   assert.ok(a >= 0 && b > a, 'source markers exist: ' + start);
   return worker.slice(a, b);
 }
-function loadRunFunctions(fetchImpl) {
+function loadRunFunctions(fetchImpl, lockImpl) {
   const keys = sourceOf('const codeRunLogKey =', 'function codeRunnerNamespace');
   const functions = sourceOf('async function codeRunIndexLoad', 'async function codeWorkflowStatus');
   const sandbox = {
     URL, Date, Math, JSON, Promise,
     codeRepoOk: (env, repo) => String(env.CODE_REPOS || '').split(',').map(x => x.trim().toLowerCase()).includes(String(repo || '').trim().toLowerCase()),
     codeRunnerUpdate: async () => ({ ok: true }),
-    codeRunnerLockCall: async (...args) => { sandbox.runnerCalls.push(args); return { ok: true }; },
+    codeRunnerLockCall: async (...args) => { sandbox.runnerCalls.push(args); return lockImpl ? await lockImpl(...args) : { ok: true }; },
     codeGhApi: async (env, url, options) => fetchImpl ? await fetchImpl(url, options) : ({ ok: true, status: 202 }),
     codeVerifyErrorLines: value => [String(value || "")],
     codeVerifyKey: user => "code:verify:" + user
@@ -538,6 +538,48 @@ test('RUN-LIFECYCLE-16: single Pages retry requires production confirmation and 
   const saved = await f.codeRunLogs(env, 'user-1', 'owner/alpha', '812345');
   assert.equal(saved.status, 'queued');
   assert.equal(saved.phase, 'modifying');
+});
+
+test('RUN-LIFECYCLE-18: concurrent duplicate single-workflow retries dispatch only once', async () => {
+  const calls = [];
+  const active = new Set();
+  const lock = async (_env, _user, action, payload) => {
+    if (action === 'claim') {
+      if (active.size) return { ok: false, msg: '已有任务占用运行锁' };
+      active.add(payload.request_id);
+      return { ok: true };
+    }
+    if (action === 'release') {
+      active.delete(payload.request_id);
+      return { ok: true };
+    }
+    return { ok: true };
+  };
+  const f = loadRunFunctions(async (url, options) => {
+    calls.push({ url, method: options && options.method || 'GET' });
+    await Promise.resolve();
+    return { ok: true, status: 201 };
+  }, lock);
+  const env = makeEnv();
+  const record = run('owner/alpha', 'feature/alpha', {
+    kind: 'verify', workflow: 'verify-project.yml', status: 'completed',
+    conclusion: 'failure', state: 'failure', retry_count: 0
+  });
+  await f.codePersistRun(env, 'user-1', record);
+  await env.KV.put('code:verify:user-1', JSON.stringify(record));
+
+  const requests = await Promise.all([
+    f.codeRetryRun(env, 'user-1', { kind: 'verify', run_id: '812345', confirm_command: true }),
+    f.codeRetryRun(env, 'user-1', { kind: 'verify', run_id: '812345', confirm_command: true })
+  ]);
+  assert.equal(requests.filter(result => result.ok).length, 1);
+  assert.equal(requests.filter(result => !result.ok && result.status === 409).length, 1);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'POST');
+  const saved = await f.codeRunLogs(env, 'user-1', 'owner/alpha', '812345');
+  assert.equal(saved.status, 'queued');
+  assert.equal(saved.retry_count, 1);
+  assert.equal(active.size, 0);
 });
 
 test('RUN-LIFECYCLE-17: task detail derives a readable current phase label from the authoritative phase', () => {
