@@ -452,7 +452,7 @@ test('P2-PERM-018: real HTTP merge route rejects missing confirm_merge before lo
     '}'
   ].join('\n');
   const handler = load(
-    [userSource, mergePolicy, mergeWrapper, routeSource].join('\n'),
+    [mergePolicy, mergeWrapper, routeSource].join('\n'),
     'route',
     {
       URL, Request, Response,
