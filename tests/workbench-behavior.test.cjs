@@ -10,19 +10,19 @@ const root = path.resolve(__dirname, "..");
 const workerSource = fs.readFileSync(path.join(root, "worker.js"), "utf8");
 
 function sourceFor(name) {
-  const marker = new RegExp("^(?:async\\\\s+)?function\\\\s+" + name + "\\\\s*\\\\(", "m");
+  const marker = new RegExp("^(?:async\\s+)?function\\s+" + name + "\\s*\\(", "m");
   const match = marker.exec(workerSource);
   assert.ok(match, "worker function exists: " + name);
   const start = match.index;
   const restStart = start + match[0].length;
   const rest = workerSource.slice(restStart);
-  const next = /\\n(?:async\\s+)?function\\s+[A-Za-z_$][\\w$]*\\s*\\(|\\nexport class\\s+[A-Za-z_$][\\w$]*/.exec(rest);
+  const next = /\n(?:async\s+)?function\s+[A-Za-z_$][\w$]*\s*\(|\nexport class\s+[A-Za-z_$][\w$]*/.exec(rest);
   return workerSource.slice(start, next ? restStart + next.index : workerSource.length);
 }
 
 function loadFunction(name, deps = {}) {
   const sandbox = { URL, Request, Response, Date, console, ...deps };
-  vm.runInNewContext(sourceFor(name) + "\\nglobalThis.subject = " + name + ";", sandbox, {
+  vm.runInNewContext(sourceFor(name) + "\nglobalThis.subject = " + name + ";", sandbox, {
     filename: "worker-" + name + ".vm.js",
     timeout: 1000
   });
@@ -58,9 +58,9 @@ function loadRepoPolicy() {
   assert.ok(start >= 0 && end > start, "repo policy declarations exist");
   const sandbox = {};
   vm.runInNewContext(
-    workerSource.slice(start, end) + "\\n" +
-    sourceFor("codePathProtected") + "\\n" +
-    sourceFor("codePushGuard") + "\\n" +
+    workerSource.slice(start, end) + "\n" +
+    sourceFor("codePathProtected") + "\n" +
+    sourceFor("codePushGuard") + "\n" +
     "globalThis.policy = { codeRepoList, codeRepoOk, codePathOk, codePathProtected, codePushGuard };",
     sandbox,
     { filename: "worker-repo-policy.vm.js", timeout: 1000 }
@@ -125,8 +125,8 @@ test("WB-ISO-01: CODE_REPOS registry deduplicates entries and never adds an unli
   const end = workerSource.indexOf("const CODE_VERIFY_WORKFLOW", start);
   const registrySource = sourceFor("codeProjectRegistry");
   const sandbox = { CODE_PROJECTS: [] };
-  vm.runInNewContext(workerSource.slice(start, end) + "\\n" + registrySource +
-    "\\nglobalThis.list = codeRepoList; globalThis.registry = codeProjectRegistry;", sandbox);
+  vm.runInNewContext(workerSource.slice(start, end) + "\n" + registrySource +
+    "\nglobalThis.list = codeRepoList; globalThis.registry = codeProjectRegistry;", sandbox);
   const env = { CODE_REPOS: "owner/one,owner/two,OWNER/ONE,not a repo" };
   assert.deepEqual(Array.from(sandbox.list(env)), ["owner/one", "owner/two"]);
   assert.deepEqual(Array.from(sandbox.registry(env), item => item.repo), ["owner/one", "owner/two"]);
@@ -601,7 +601,7 @@ function loadClaimDO() {
     codePendingView: value => value,
     Date, URL, Request, Response, console
   };
-  vm.runInNewContext(source + "\\nglobalThis.TestDO = CodeClaimDO;", sandbox);
+  vm.runInNewContext(source + "\nglobalThis.TestDO = CodeClaimDO;", sandbox);
   return sandbox.TestDO;
 }
 
