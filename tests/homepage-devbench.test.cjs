@@ -18,3 +18,7 @@ test("homepage devbench script parses and registers the open button handler", ()
   assert.match(match[1], /g\(["']wb-open["']\)\.addEventListener\(["']click["']/,
     "the development-workbench button must keep its click handler");
 });
+
+test("temporary auto-debug E2E injection", () => {
+  assert.equal(1, 2, "temporary failure injection");
+});
