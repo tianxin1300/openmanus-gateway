@@ -164,6 +164,7 @@ test('ACCEPTANCE RETRY-ROLLBACK-01: retry reuses failed run and rollback restore
   const retry = runFunction(sourceOf('async function codeRetryRun(', 'async function codeGetFile('), 'codeRetryRun', {
     codeVerifyKey: () => key, codeRepoOk: () => true,
     codeOwnerGuard: () => "", codeCommandConfirmation: () => true, codeProductionConfirmation: () => true,
+    codeRunnerLockCall: async () => ({ ok: true }),
     codeGhApi: async (_env, url, options) => {
       assert.match(url, /\/actions\/runs\/12345\/rerun-failed-jobs$/);
       assert.equal(options.method, 'POST');
