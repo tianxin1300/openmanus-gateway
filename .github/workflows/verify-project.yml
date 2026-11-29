@@ -109,7 +109,19 @@ jobs:
             const body = sections.map(([name, file]) => {
               if (!fs.existsSync(file)) return '';
               const content = redact(fs.readFileSync(file, 'utf8'));
-              return content ? '### ' + name + '\n\n' + content.slice(-9000) : '';
+              if (!content) return '';
+              const lines = content.split(/\r?\n/);
+              const selected = new Set();
+              lines.forEach((line, index) => {
+                if (!/(not ok|error|failed|failure|exception|assertionerror|err_assertion|exit code)/i.test(line)) return;
+                for (let offset = Math.max(0, index - 3); offset <= Math.min(lines.length - 1, index + 4); offset++) {
+                  if (lines[offset]) selected.add(offset);
+                }
+              });
+              const excerpt = selected.size
+                ? [...selected].sort((a, b) => a - b).slice(-120).map(index => lines[index]).join('\n')
+                : lines.slice(-80).join('\n');
+              return '### ' + name + '\n\n' + excerpt.slice(-9000);
             }).filter(Boolean).join('\n\n');
             const summary = [
               'Request: ' + process.env.VERIFY_REQUEST_ID,
