@@ -19,6 +19,11 @@ function loadRunFunctions(fetchImpl, lockImpl) {
     codeRepoOk: (env, repo) => String(env.CODE_REPOS || '').split(',').map(x => x.trim().toLowerCase()).includes(String(repo || '').trim().toLowerCase()),
     codeRunnerUpdate: async () => ({ ok: true }),
     codeRunnerLockCall: async (...args) => { sandbox.runnerCalls.push(args); return lockImpl ? await lockImpl(...args) : { ok: true }; },
+    codeRunnerCall: async (_env, _user, lockScope, action, payload) => {
+      const args = [_env, _user, action, { ...payload, lock_scope: lockScope }];
+      sandbox.runnerCalls.push(args);
+      return lockImpl ? await lockImpl(...args) : { ok: true };
+    },
     codeGhApi: async (env, url, options) => fetchImpl ? await fetchImpl(url, options) : ({ ok: true, status: 202 }),
     codeVerifyErrorLines: value => [String(value || "")],
     codeVerifyKey: user => "code:verify:" + user
@@ -694,4 +699,40 @@ test('RUN-LIFECYCLE-21: parallel retry releases its operation lock when persiste
   );
   assert.deepEqual(lockActions.map(item => item.action), ['claim', 'release']);
   assert.equal(lockActions[0].request_id, lockActions[1].request_id);
+});
+
+
+test('RUN-LIFECYCLE-22: concurrent cancellation requests are serialized and send only one GitHub cancel POST', async () => {
+  const calls = [];
+  const lockActions = [];
+  let active = null;
+  const lock = async (_env, _user, action, payload) => {
+    lockActions.push({ action, request_id: payload.request_id, lock_scope: payload.lock_scope });
+    if (action === 'claim') {
+      if (active && active !== payload.request_id) return { ok: false, msg: 'cancel already processing' };
+      active = payload.request_id;
+      return { ok: true };
+    }
+    if (action === 'release' && active === payload.request_id) active = null;
+    return { ok: true };
+  };
+  const f = loadRunFunctions(async (url, options) => {
+    calls.push({ url, method: options && options.method || 'GET' });
+    return { ok: true, status: 202 };
+  }, lock);
+  const env = makeEnv();
+  await f.codePersistRun(env, 'user-1', run('owner/alpha', 'feature/alpha', {
+    status: 'in_progress', conclusion: null, state: 'running'
+  }));
+  const results = await Promise.all([
+    f.codeCancelRun(env, 'user-1', { repo: 'owner/alpha', run_id: '812345' }),
+    f.codeCancelRun(env, 'user-1', { repo: 'owner/alpha', run_id: '812345' })
+  ]);
+  assert.equal(results.filter(item => item.ok).length, 1);
+  assert.equal(results.filter(item => !item.ok && item.status === 409).length, 1);
+  assert.equal(calls.filter(item => item.method === 'POST').length, 1);
+  assert.equal(lockActions.filter(item => item.action === 'claim').length, 2);
+  assert.equal(lockActions.filter(item => item.action === 'release').length, 1);
+  assert.equal(lockActions.find(item => item.action === 'claim').lock_scope, '__cancel__:owner/alpha:812345');
+  assert.equal(active, null);
 });
