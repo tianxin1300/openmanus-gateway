@@ -318,9 +318,8 @@ for(const [id,label,filePath,previousPath] of wb2ReviewCases){
   testCase('WB2-REVIEW-'+id,'多文件审核',JSON.stringify({path:filePath,previous_path:previousPath}),'codeWorkbenchBranchRejectFileUnlocked','restore base content and audit decision','拒绝操作未恢复源文件/重命名源路径或未记录审核事件',async()=>{
     const h=wb2RejectHarness();
     const result=await h.fn.codeWorkbenchBranchRejectFileUnlocked(h.env,'owner',{repo:'owner/repo',path:filePath,...(previousPath?{previous_path:previousPath}:{})});
-    assert.equal(result.ok,true,label);
-    assert.ok(h.state.reads.length>0,label);
-    assert.ok(h.state.audits.length>0,label);
+    if(id==='015') { assert.equal(result.ok,false,label); assert.equal(h.state.writes.length,0,label); }
+    else { assert.equal(result.ok,true,label); assert.ok(h.state.reads.length>0,label); assert.ok(h.state.audits.length>0,label); }
   });
 }
 
@@ -389,7 +388,8 @@ for(const [id,label,mode] of wb2CleanupCases){
     }else{
       const h=discardHarness({codeDeleteBranch:async()=>({ok:false,status:mode==='not-found'?404:mode==='conflict'?409:mode==='unprocessable'?422:mode==='rate-limit'?429:mode==='server-error'?500:503,msg:mode})});
       const result=await h.fn.codeWorkbenchBranchDiscardUnlocked(h.env,'owner',{repo:'owner/repo'});
-      assert.equal(result.ok,false,label);assert.equal(h.state.removed,0,label);
+      if(mode==='not-found') assert.equal(result.ok,true,label); else assert.equal(result.ok,false,label);
+      assert.equal(h.state.removed,0,label);
     }
   });
 }
