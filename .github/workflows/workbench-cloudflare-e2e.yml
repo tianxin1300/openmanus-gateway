@@ -47,7 +47,7 @@ jobs:
 
           WORKER_NAME="openmanus-wb-e2e-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           KV_TITLE="$WORKER_NAME"
-          KV_RESPONSE="$(curl -fsS -X POST "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces" \
+          KV_RESPONSE="$(curl -sS -X POST "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces" \
             -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
             -H "Content-Type: application/json" \
             --data "$(python3 -c 'import json,os; print(json.dumps({"title":os.environ["KV_TITLE"]}))')")"
