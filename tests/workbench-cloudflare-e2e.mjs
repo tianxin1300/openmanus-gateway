@@ -154,6 +154,10 @@ try {
   const historyRecord = history.rows.find(row => row.commit_sha === merged.commit_sha && row.actor === actor);
   const historyActorMatch = !!historyRecord;
   console.log("OBSERVED REAL KV HISTORY: " + JSON.stringify({keys:history.keys,rows:history.rows}));
+  const authenticatedHistory = await worker("/api/code/history?repo=" + encodeURIComponent(repo));
+  const authenticatedHistoryRows = Array.isArray(authenticatedHistory.history) ? authenticatedHistory.history : [];
+  const authenticatedHistoryRecord = authenticatedHistoryRows.find(row => row.id === (historyRecord && historyRecord.id));
+  console.log("OBSERVED AUTHENTICATED HISTORY: " + JSON.stringify({ok:authenticatedHistory.ok,count:authenticatedHistoryRows.length,ids:authenticatedHistoryRows.map(row=>row.id),matched:!!authenticatedHistoryRecord}));
 
   const missingTemp = await fetch(`https://api.github.com/repos/${repo}/git/ref/heads/${tempBranch.split("/").map(encodeURIComponent).join("/")}`, {
     headers: { Authorization: `Bearer ${githubToken}`, Accept: "application/vnd.github+json" }
@@ -307,6 +311,30 @@ try {
     });
   }
 
+  // Supplemental true-concurrency checks: two real HTTP requests are released from one gate.
+  // These are stress/regression checks and are not counted as additional unique acceptance quota.
+  for(let i=1;i<=5;i++){
+    const lockId="simultaneous:"+runId+":"+i;
+    const contenders=["simultaneous-a-"+runId+"-"+i,"simultaneous-b-"+runId+"-"+i];
+    await liveCase("WB3-RACE-CONCURRENT-"+String(i).padStart(3,"0"),{lockId,contenders},"barrier-released Promise.all POST requests to the same SQLite Durable Object lock","exactly one contender acquires; the other receives busy; winner can release","both acquire, neither acquires, loser is not busy, or winner cannot release",async()=>{
+      let releaseGate;
+      const gate=new Promise(resolve=>{releaseGate=resolve;});
+      const started=contenders.map(async contender=>{
+        await gate;
+        return {token:contender,result:await worker("/__e2e/do/branch-lock",{method:"POST",body:{repo,lock_id:lockId,token:contender,operation:"simultaneous-race"},auth:false,e2e:true,allowStatuses:[409]})};
+      });
+      releaseGate();
+      const outcomes=await Promise.all(started);
+      const winners=outcomes.filter(item=>item.result.ok===true);
+      const losers=outcomes.filter(item=>item.result.ok!==true);
+      assert.equal(winners.length,1,"exactly one concurrent lock contender must win");
+      assert.equal(losers.length,1,"exactly one concurrent lock contender must lose");
+      assert.equal(losers[0].result.busy,true,"losing concurrent contender must observe busy lease");
+      const unlocked=await worker("/__e2e/do/branch-unlock",{method:"POST",body:{repo,lock_id:lockId,token:winners[0].token,operation:"simultaneous-race"},auth:false,e2e:true});
+      assert.equal(unlocked.ok,true,"winning concurrent contender must release its lease");
+    });
+  }
+
   // 15 real failure-recovery cases; all refs are disposable and cleaned in finally.
   for(let i=1;i<=15;i++){
     const project="recover-"+runId+"-"+String(i).padStart(2,"0");
@@ -321,6 +349,8 @@ try {
         assert.ok(missing.status>=400||missing.data?.ok===false||missing.data?.already_absent===true);
       }else if(i===3){
         assert.ok(historyRecord,"rollback requires a real history row from the prior real merge");
+        assert.equal(authenticatedHistory.ok,true,"authenticated history route must respond successfully");
+        assert.ok(authenticatedHistoryRecord,"authenticated /api/code/history must expose the same row found in raw KV; visible ids="+JSON.stringify(authenticatedHistoryRows.map(row=>row.id)));
         const rollback=await worker("/api/code/rollback",{method:"POST",body:{repo,id:historyRecord.id}});
         assert.equal(rollback.ok,true,"real rollback route: "+(rollback.msg||rollback.reply||""));
         assert.ok(rollback.commit_sha,"rollback must create a new commit");
