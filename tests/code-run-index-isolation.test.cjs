@@ -25,7 +25,7 @@ function loadRunFunctions(fetchImpl) {
   };
   sandbox.runnerCalls = [];
   const bothStatus = sourceOf('async function codeBothStatus', 'async function codeVerifyStart');
-  vm.runInNewContext(keys + '\n' + functions + '\n' + bothStatus + '\nglobalThis.out = { codeRunLogKey, codeRunIndexKey, codeRunIndexLoad, codeRunIndexSummary, codeRunIndexSave, codePersistRun, codeRunLogs, codeRuns, codeCancelRun, codeBothStatus, runnerCalls };', sandbox);
+  vm.runInNewContext(keys + '\n' + functions + '\n' + bothStatus + '\nglobalThis.out = { codeRunLogKey, codeRunIndexKey, codeRunIndexLoad, codeRunIndexSummary, codeRunIndexSave, codePersistRun, codeRunLogs, codeRuns, codeCancelRun, codeRefreshRun, codeBothStatus, runnerCalls };', sandbox);
   return sandbox.out;
 }
 function makeEnv() {
@@ -274,6 +274,32 @@ test('RUN-LIFECYCLE-09: equal-length replacement history cannot erase previously
   assert.deepEqual(Array.from(replacement.phase_history, x => x.phase), ['queued', 'modifying', 'repairing']);
 });
 
+test('RUN-LIFECYCLE-11: selected history refresh reads the remote Actions result and persists cancellation', async () => {
+  const calls = [];
+  const f = loadRunFunctions(async (url, options) => {
+    calls.push({ url, method: options && options.method || 'GET' });
+    if (url.endsWith('/actions/runs/812345')) return { ok: true, status: 200, data: {
+      status: 'completed', conclusion: 'cancelled', html_url: 'https://github.com/owner/alpha/actions/runs/812345',
+      head_sha: 'd'.repeat(40), updated_at: '2026-11-30T12:00:00.000Z'
+    }};
+    throw new Error('unexpected GitHub request: ' + url);
+  });
+  const env = makeEnv();
+  await f.codePersistRun(env, 'user-1', run('owner/alpha', 'feature/alpha', {
+    status: 'in_progress', state: 'running', conclusion: null, phase: 'testing',
+    phase_history: [{ phase: 'queued', at: '2026-11-30T11:00:00.000Z' }, { phase: 'testing', at: '2026-11-30T11:01:00.000Z' }]
+  }));
+  const refreshed = await f.codeRefreshRun(env, 'user-1', { repo: 'owner/alpha', run_id: '812345' });
+  assert.equal(refreshed.ok, true);
+  assert.equal(refreshed.status, 'completed');
+  assert.equal(refreshed.conclusion, 'cancelled');
+  assert.equal(refreshed.phase, 'cancelled');
+  assert.deepEqual(Array.from(refreshed.phase_history, item => item.phase), ['queued', 'testing', 'cancelled']);
+  assert.ok(calls.some(call => call.url.endsWith('/actions/runs/812345')));
+  const saved = await f.codeRunLogs(env, 'user-1', 'owner/alpha', '812345');
+  assert.equal(saved.conclusion, 'cancelled');
+  assert.equal(saved.phase, 'cancelled');
+});
 test('RUN-LIFECYCLE-10: parallel cancellation persists to the both key and refreshes as cancelled', async () => {
   const calls = [];
   const f = loadRunFunctions(async (url, options) => {
