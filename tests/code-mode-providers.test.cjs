@@ -220,7 +220,7 @@ test('failed Actions retry re-runs failed jobs on the same run instead of dispat
   const retry = workerSource.slice(start, end);
   assert.match(retry, /rerun-failed-jobs/);
   assert.match(retry, /String\(old\.run_id \|\| ""\) !== runId/);
-  assert.match(retry, /old\.retry_count/);
+  assert.match(retry, /latest\.retry_count/);
   assert.match(workerSource, /path === "\/api\/code\/retry"/);
   assert.match(frontendSource, /async function runRemoteVerify\(retryRecord\)/);
   assert.match(frontendSource, /GATEWAY \+ "\/api\/code\/retry"/);
