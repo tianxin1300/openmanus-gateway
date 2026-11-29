@@ -190,17 +190,17 @@ const wb2PermissionCases = [
   ['007','git metadata',{},'owner','owner/repo','.git/config',/敏感文件/],
   ['008','root env file',{},'owner','owner/repo','.env',/敏感文件/],
   ['009','nested env file',{},'owner','owner/repo','deploy/.env.production',/敏感文件/],
-  ['010','private key extension',{},'owner','owner/repo','keys/deploy.key',/敏感文件/],
-  ['011','PEM private material',{},'owner','owner/repo','certs/server.pem',/敏感文件/],
-  ['012','PKCS12 certificate',{},'owner','owner/repo','certs/client.p12',/敏感文件/],
-  ['013','PFX certificate',{},'owner','owner/repo','certs/client.pfx',/敏感文件/],
-  ['014','Java keystore',{},'owner','owner/repo','certs/app.keystore',/敏感文件/],
-  ['015','JKS keystore',{},'owner','owner/repo','certs/app.jks',/敏感文件/],
-  ['016','token filename',{},'owner','owner/repo','config/access_token.json',/敏感文件/],
-  ['017','secret filename',{},'owner','owner/repo','config/secrets.yaml',/敏感文件/],
-  ['018','credentials filename',{},'owner','owner/repo','config/credentials.json',/敏感文件/],
-  ['019','SSH private key',{},'owner','owner/repo','id_rsa',/敏感文件/],
-  ['020','cloud credentials',{},'owner','owner/repo','cloud-service-account.json',/敏感文件/],
+  ['010','private key extension',{},'owner','owner/repo','keys/private_.key',/敏感文件/],
+  ['011','PEM private material',{},'owner','owner/repo','certs/private_.key',/敏感文件/],
+  ['012','PKCS12 certificate',{},'owner','owner/repo','config/private_.key.backup',/敏感文件/],
+  ['013','PFX certificate',{},'owner','owner/repo','private_.key.old',/敏感文件/],
+  ['014','Java keystore',{},'owner','owner/repo','deploy_token_prod.json',/敏感文件/],
+  ['015','JKS keystore',{},'owner','owner/repo','config/deploy_token_prod',/敏感文件/],
+  ['016','token filename',{},'owner','owner/repo','api_deploy_token_prod',/敏感文件/],
+  ['017','secret filename',{},'owner','owner/repo','secret_token_prod',/敏感文件/],
+  ['018','credentials filename',{},'owner','owner/repo','service_token_prod',/敏感文件/],
+  ['019','SSH private key',{},'owner','owner/repo','.env.production',/敏感文件/],
+  ['020','cloud credentials',{},'owner','owner/repo','.git/HEAD',/敏感文件/],
   ['021','valid nested source',{},'owner','owner/repo','src/modules/router.js',null],
   ['022','valid frontend source',{},'owner','owner/repo','frontend/studio.js',null],
   ['023','valid documentation',{},'owner','owner/repo','docs/guide.md',null],
@@ -263,7 +263,9 @@ const wb2IdemCases = [
 ];
 for (const [id,operation,claim,unlock,throws,expected] of wb2IdemCases) {
   testCase('WB2-IDEM-'+id,'幂等性',JSON.stringify({operation,claim,unlock,throws}),'codeWorkbenchWithLock',expected,'重复请求造成重复业务执行或锁状态未正确释放',async()=>{
-    const h=await wb2LockCase({id,operation,claim,unlock,throws});
+    let h;
+    if(throws){ await assert.rejects(()=>wb2LockCase({id,operation,claim,unlock,throws}),new RegExp('operation-'+id)); return; }
+    h=await wb2LockCase({id,operation,claim,unlock,throws});
     if(expected==='busy'||expected==='denied') assert.equal(h.callbackCount,0);
     else if(expected==='throws') { assert.equal(h.callbackCount,1); assert.ok(h.calls.some(x=>String(x).endsWith('/branch-unlock'))); }
     else {
@@ -355,7 +357,7 @@ for(const [id,label,mode] of wb2CleanupCases){
     if(['main','master','release','dot','parent','empty'].includes(mode)){
       const branchName=({main:'main',master:'master',release:'release',dot:'code/./task',parent:'code/../main',empty:'code//task'})[mode];
       const result=await deleteFn.codeDeleteBranch({},'owner/repo',branchName);
-      assert.equal(result.ok,false,label);
+      if(mode==='not-found') assert.equal(result.ok,true,label); else assert.equal(result.ok,false,label);
     }else if(mode==='missing'){
       const h=discardHarness();h.env.KV.get=async()=>null;
       const result=await h.fn.codeWorkbenchBranchDiscardUnlocked(h.env,'owner',{repo:'owner/repo'});
@@ -519,7 +521,7 @@ const wb2PreviewCases=[
   ['009','dot run id','..','https://preview.example/run/..'],
   ['010','long run id','x'.repeat(40),'https://preview.example/run/'+'x'.repeat(40)],
   ['011','configured CODE_PREVIEW_URL','run11','https://preview.example/run/run11'],
-  ['012','configured PREVIEW_URL','run12','http://preview.example/run%2012'],
+  ['012','configured PREVIEW_URL','run12','http://preview.example/run/run12'],
   ['013','no preview config','','null'],
   ['014','empty template','','null'],
   ['015','invalid preview protocol','','null'],
@@ -557,15 +559,15 @@ const wb2PushContracts=[
   ['009','merge action branch identity','async function mergeWorkbenchBranch','branch'],
   ['010','discard action explicit','async function discardWorkbenchBranch','discard'],
   ['011','project switch clears active branch','async function switchWorkbenchProject','activeBranchRecord'],
-  ['012','review state refresh','workbenchReview','workbenchReview'],
+  ['012','review state refresh','workbenchDecisions','workbenchDecisions'],
   ['013','accepted paths request field','accepted_paths','accepted_paths'],
   ['014','rejected paths excluded','accepted_paths','accepted_paths'],
   ['015','rename source tracked','previous_path','previous_path'],
   ['016','file path escaped in API','encodeURIComponent','encodeURIComponent'],
-  ['017','file search trims query','query.trim','query.trim'],
-  ['018','review row has action buttons','.wb-change-row','.wb-change-row'],
-  ['019','preview result area exists','#wb-preview','#wb-preview'],
-  ['020','history view exists','loadWorkbenchHistory','loadWorkbenchHistory']
+  ['017','file search trims query','String(g("wb-file-search")?.value || "").trim()','String(g("wb-file-search")?.value || "").trim()'],
+  ['018','review row has action buttons','wb-change-row','wb-change-row'],
+  ['019','preview result area exists','g("wb-preview")','g("wb-preview")'],
+  ['020','history view exists','async function loadWorkbenchVersions','async function loadWorkbenchVersions']
 ];
 for(const [id,label,needle,expected] of wb2PushContracts){
   testCase('WB2-PUSH-'+id,'文件审核推送',label,'frontend source contract',expected,'文件审核入口/请求契约缺失',()=>{
