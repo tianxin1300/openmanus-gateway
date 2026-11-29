@@ -37,7 +37,9 @@ function fixtures() {
     fileSha: "fixture-blob-sha",
     savePayload: null,
     verifyStartCount: 0,
-    verifyPayload: null
+    verifyPayload: null,
+    completionPayload: null,
+    completionCount: 0
   };
 }
 
@@ -63,6 +65,11 @@ async function installApiFixtures(page, state) {
     if (path === "/api/code/file" && method === "GET") {
       const filePath = url.searchParams.get("path") || "";
       return json({ ok: true, exists: true, repo: REPO, path: filePath, ref: url.searchParams.get("ref") || "main", sha: state.fileSha, content: state.fileContents[filePath] || "# Fixture file\n" });
+    }
+    if (path === "/api/code/complete" && method === "POST") {
+      state.completionPayload = body;
+      state.completionCount++;
+      return json({ ok: true, suggestion: "// AI completion suggestion\\nconst completed = true;", model: "fixture-model" });
     }
     if (path.endsWith("/branch/save-file") && method === "POST") {
       state.savePayload = body;
@@ -517,4 +524,42 @@ test("mobile workbench opens a file, edits and saves only to its temp branch, th
   await expect.poll(() => state.verifyStartCount).toBe(1);
   expect(state.verifyPayload.ref).toBe(BRANCH);
   await expect(page.locator("#wb-state")).toContainText("验证通过", { timeout: 15000 });
+});
+
+
+test("mobile editor previews AI completion and inserts it only after explicit acceptance", async ({ page }) => {
+  const state = fixtures();
+  await installApiFixtures(page, state);
+  await page.route("**/vs/loader.js", route => route.abort());
+  await openWorkbench(page);
+  const readme = page.locator("#wb-file-list button").filter({ hasText: "README.md" });
+  await expect(readme).toBeVisible();
+  await readme.click();
+  const editor = page.locator("#wb-editor textarea");
+  await expect(editor).toBeVisible();
+  await page.evaluate(() => setAuthToken("playwright-ui-token"));
+  const cursor = await editor.evaluate(el => {
+    const at = el.value.indexOf("原始说明");
+    el.setSelectionRange(at, at);
+    return at;
+  });
+  const original = await editor.inputValue();
+  await page.locator("#wb-complete").click();
+  await expect.poll(() => state.completionCount).toBe(1);
+  expect(state.completionPayload).toMatchObject({
+    repo: REPO,
+    path: "README.md",
+    ref: BRANCH,
+    cursor,
+    selection_start: cursor,
+    selection_end: cursor,
+    content: original
+  });
+  await expect(page.locator("#wb-res pre")).toContainText("const completed = true;");
+  await expect(page.locator("#wb-res button").filter({ hasText: "插入补全" })).toBeVisible();
+  expect(state.savePayload).toBeNull();
+  await page.locator("#wb-res button").filter({ hasText: "插入补全" }).click();
+  await expect(editor).toHaveValue(original.slice(0, cursor) + "// AI completion suggestion\\nconst completed = true;" + original.slice(cursor));
+  await expect(page.locator("#wb-state")).toContainText("尚未保存");
+  expect(state.savePayload).toBeNull();
 });
