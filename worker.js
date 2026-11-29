@@ -1172,8 +1172,15 @@ async function codeRollbackUnlocked(env, user, body) {
   const target = await codeGhApi(env, "https://api.github.com/repos/" + targetRepo + "/git/commits/" + encodeURIComponent(item.previous_sha));
   const targetTree = String(target.data && target.data.tree && target.data.tree.sha || "");
   if (!target.ok || !targetTree) return { ok: false, msg: "读取回滚目标版本失败：" + (target.msg || "没有 tree SHA") };
-  const changedPaths = Array.isArray(item.files) ? [...new Set(item.files.map((p) => String(p || "")).filter(codePathOk))] : [];
-  if (!changedPaths.length) return { ok: false, msg: "该历史记录没有可核验的文件清单，拒绝执行整仓库回滚" };
+  const rawPaths = Array.isArray(item.files) ? item.files.map((p) => String(p || "")) : [];
+  if (!rawPaths.length) return { ok: false, msg: "该历史记录没有可核验的文件清单，拒绝执行整仓库回滚" };
+  // Revalidate the historical file list at the write boundary. Older history rows
+  // may predate the sensitive-path guard; never let rollback restore secrets or
+  // Git metadata merely because the original edit path is no longer available.
+  if (rawPaths.some((path) => !codePathOk(path) || codePathProtected(path))) {
+    return { ok: false, status: 403, msg: "历史记录包含非法或受保护文件路径，已拒绝回滚。" };
+  }
+  const changedPaths = [...new Set(rawPaths)];
   if (!/^[0-9a-f]{40}$/i.test(String(item.commit_sha || ""))) {
     return { ok: false, msg: "历史记录缺少可核验的任务提交 SHA，拒绝覆盖当前文件" };
   }
