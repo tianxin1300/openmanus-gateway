@@ -297,6 +297,20 @@ test('RUN-LIFECYCLE-08: workbench exposes remote cancel and persisted phase hist
   assert.match(detail, /阶段历史/);
 });
 
+test('RUN-LIFECYCLE-14: single failed verify and Pages runs expose explicitly confirmed retry actions', () => {
+  const detail = frontend.slice(frontend.indexOf('function renderRunnerRecordDetail'), frontend.indexOf('async function loadRunHistory'));
+  assert.match(detail, /kind !== "both" && \["deploy", "verify"\]\.includes\(kind\)/);
+  assert.match(detail, /record\.status === "completed" && retryableConclusion/);
+  assert.match(detail, /重试失败的 Pages 部署任务/);
+  assert.match(detail, /重试失败的验证任务/);
+  assert.match(detail, /payload\.confirm_production = true/);
+  assert.match(detail, /payload\.confirm_command = true/);
+  assert.match(detail, /\/api\/code\/retry/);
+  assert.match(detail, /重新运行失败的 Pages 部署任务会再次触发生产部署/);
+  assert.match(detail, /重新运行失败的验证任务会再次执行项目命令/);
+  assert.match(detail, /\^\[0-9\]\+\$/);
+});
+
 test('RUN-LIFECYCLE-09: equal-length replacement history cannot erase previously persisted phase events', async () => {
   const f = loadRunFunctions(), env = makeEnv();
   const first = run('owner/alpha', 'feature/alpha', {
