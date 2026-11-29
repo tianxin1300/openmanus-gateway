@@ -582,6 +582,32 @@ test('RUN-LIFECYCLE-18: concurrent duplicate single-workflow retries dispatch on
   assert.equal(active.size, 0);
 });
 
+test('RUN-LIFECYCLE-19: failed single-workflow retry releases its shared lock for a safe later attempt', async () => {
+  const lockActions = [];
+  const lock = async (_env, _user, action, payload) => {
+    lockActions.push({ action, request_id: payload.request_id });
+    return { ok: true };
+  };
+  const f = loadRunFunctions(async () => ({ ok: false, status: 503, msg: 'rate limited' }), lock);
+  const env = makeEnv();
+  const record = run('owner/alpha', 'feature/alpha', {
+    kind: 'verify', workflow: 'verify-project.yml', status: 'completed',
+    conclusion: 'failure', state: 'failure', retry_count: 0
+  });
+  await f.codePersistRun(env, 'user-1', record);
+  await env.KV.put('code:verify:user-1', JSON.stringify(record));
+  const result = await f.codeRetryRun(env, 'user-1', {
+    kind: 'verify', run_id: '812345', confirm_command: true
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 503);
+  assert.deepEqual(lockActions.map(item => item.action), ['claim', 'release']);
+  assert.equal(lockActions[0].request_id, lockActions[1].request_id);
+  const saved = await f.codeRunLogs(env, 'user-1', 'owner/alpha', '812345');
+  assert.equal(saved.status, 'completed');
+  assert.equal(saved.retry_count, 0);
+});
+
 test('RUN-LIFECYCLE-17: task detail derives a readable current phase label from the authoritative phase', () => {
   const detail = frontend.slice(frontend.indexOf('function renderRunnerRecordDetail'), frontend.indexOf('async function loadRunHistory'));
   assert.match(detail, /const phase=String\(record\.phase\|\|""\)\.toLowerCase\(\)/);
