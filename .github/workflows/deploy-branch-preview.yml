@@ -58,11 +58,11 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
-      - name: Cache Playwright Chromium
+      - name: Cache Playwright browsers
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1
+          key: ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1-browsers-v2
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1
       - name: Install Playwright browsers (only when cache is incomplete)
