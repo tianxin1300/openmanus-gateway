@@ -57,7 +57,7 @@ while (seedAttempts < 12) {
 if (!seedResponse || !seedResponse.ok) throw new Error('Could not seed isolated Worker test identity after ' + seedAttempts + ' attempts: HTTP ' + (seedResponse && seedResponse.status || 'no response'));
 console.log('PASS: isolated Worker bootstrap identity seeded' + (seedAttempts > 1 ? ' after ' + seedAttempts + ' readiness attempts' : '') + '.');
 
-const sourceUrl = new URL('https://api.github.com/repos/' + repo + '/contents/frontend/index.html');
+const sourceUrl = new URL('https://api.github.com/repos/' + repo + '/contents/frontend/devrun.js');
 sourceUrl.searchParams.set('ref', process.env.CODE_BASE_BRANCH || 'main');
 const sourceResponse = await fetch(sourceUrl, {
   headers: { Authorization: 'Bearer ' + githubToken, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
@@ -65,28 +65,28 @@ const sourceResponse = await fetch(sourceUrl, {
 if (!sourceResponse.ok) throw new Error('Could not fetch target application source: HTTP ' + sourceResponse.status);
 const sourceData = await sourceResponse.json();
 const sourceText = Buffer.from(sourceData.content || '', 'base64').toString('utf8');
-const testUrl = new URL('https://api.github.com/repos/' + repo + '/contents/tests/homepage-devbench.test.cjs');
+const testUrl = new URL('https://api.github.com/repos/' + repo + '/contents/tests/code-auto-debug.test.cjs');
 testUrl.searchParams.set('ref', process.env.CODE_BASE_BRANCH || 'main');
 const testResponse = await fetch(testUrl, {
   headers: { Authorization: 'Bearer ' + githubToken, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
 });
 if (!testResponse.ok) throw new Error('Could not fetch unchanged acceptance test: HTTP ' + testResponse.status);
 const testData = await testResponse.json();
-const openHandler = /g\(["']wb-open["']\)\.addEventListener\(["']click["']/;
-if (!openHandler.test(sourceText)) throw new Error('The expected wb-open click handler is missing from the base source.');
+const devrunGuard = /if\s*\(window\.__omDev\)\s*return;/;
+if (!devrunGuard.test(sourceText)) throw new Error('The expected devrun idempotency guard is missing from the base source.');
 if (!testData.sha) throw new Error('Could not capture the baseline acceptance-test SHA.');
 
-const handlerLine = sourceText.split('\n').find(line => openHandler.test(line));
-if (!handlerLine) throw new Error('Could not isolate the wb-open handler line for the repair task.');
+const guardLine = sourceText.split('\n').find(line => devrunGuard.test(line));
+if (!guardLine) throw new Error('Could not isolate the devrun guard line for the repair task.');
 const request = [
-  '请只修改 frontend/index.html，不要修改任何测试文件。',
-  '在 wb-devbench 脚本中，把 wb-open 按钮现有 addEventListener 的事件名从 click 临时改为 dblclick，其他代码保持不变。',
-  '这是隔离自动调试验收的真实产品代码故障注入：现有 tests/homepage-devbench.test.cjs 已经验证该按钮必须使用 click，故意改错后 npm test 必须失败。',
-  '不要新增、删除或修改测试，不要修改其他文件，不要推送到 main；任务只留在当前临时分支，后续自动调试 Agent 必须修复 frontend/index.html 的事件绑定。',
+  '请只修改 frontend/devrun.js，不要修改任何测试文件。',
+  '把初始化保护条件 if (window.__omDev) return; 临时改成 if (!window.__omDev) return;，其他代码保持不变。',
+  '这是隔离自动调试验收的真实产品代码故障注入：现有 tests/code-auto-debug.test.cjs 中的 P2-AUTO-E2E-001 明确验证正确的幂等初始化保护，故意改错后 npm test 必须失败。',
+  '不要新增、删除或修改测试，不要修改其他文件，不要推送到 main；任务只留在当前临时分支，后续自动调试 Agent 必须修复 frontend/devrun.js。',
   '下面给出唯一需要替换的原始代码行，SEARCH 块必须逐字匹配该行。',
-  '--- BEGIN exact handler line ---',
-  handlerLine,
-  '--- END exact handler line ---'
+  '--- BEGIN exact guard line ---',
+  guardLine,
+  '--- END exact guard line ---'
 ].join('\n');
 
 const started = await api('/v1/chat/completions', {
@@ -134,26 +134,26 @@ while (Date.now() < deadline) {
     if (pending.status === 'awaiting_approval' && pending.auto_debug && pending.auto_debug.status === 'passed') {
       if (Number(pending.auto_debug.attempts || 0) < 1) throw new Error('Injected application regression passed without an automatic repair attempt');
       if (pending.baseBranch !== process.env.CODE_BASE_BRANCH) throw new Error('Task branch did not use the isolated E2E base branch');
-      if (!Array.isArray(pending.edits) || pending.edits.length !== 1 || pending.edits[0].path !== 'frontend/index.html') {
-        throw new Error('The injected task must change only frontend/index.html; refusing a test-file repair.');
+      if (!Array.isArray(pending.edits) || pending.edits.length !== 1 || pending.edits[0].path !== 'frontend/devrun.js') {
+        throw new Error('The injected task must change only frontend/devrun.js; refusing a test-file repair.');
       }
-      const repairedFileUrl = new URL('https://api.github.com/repos/' + repo + '/contents/frontend/index.html');
+      const repairedFileUrl = new URL('https://api.github.com/repos/' + repo + '/contents/frontend/devrun.js');
       repairedFileUrl.searchParams.set('ref', pending.branch);
       const repairedFileResponse = await fetch(repairedFileUrl, {
         headers: { Authorization: 'Bearer ' + githubToken, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
       });
-      if (!repairedFileResponse.ok) throw new Error('Could not inspect repaired application file: HTTP ' + repairedFileResponse.status);
+      if (!repairedFileResponse.ok) throw new Error('Could not inspect repaired devrun application file: HTTP ' + repairedFileResponse.status);
       const repairedFileData = await repairedFileResponse.json();
       const repairedFileText = Buffer.from(repairedFileData.content || '', 'base64').toString('utf8');
-      if (!openHandler.test(repairedFileText)) {
-        throw new Error('Automatic repair did not restore the wb-open click handler in application code.');
+      if (!devrunGuard.test(repairedFileText)) {
+        throw new Error('Automatic repair did not restore the devrun idempotency guard in application code.');
       }
-      const repairedTestUrl = new URL('https://api.github.com/repos/' + repo + '/contents/tests/homepage-devbench.test.cjs');
+      const repairedTestUrl = new URL('https://api.github.com/repos/' + repo + '/contents/tests/code-auto-debug.test.cjs');
       repairedTestUrl.searchParams.set('ref', pending.branch);
       const repairedTestResponse = await fetch(repairedTestUrl, {
         headers: { Authorization: 'Bearer ' + githubToken, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
       });
-      if (!repairedTestResponse.ok) throw new Error('Could not verify the original acceptance test remained intact: HTTP ' + repairedTestResponse.status);
+      if (!repairedTestResponse.ok) throw new Error('Could not verify the original auto-debug acceptance test remained intact: HTTP ' + repairedTestResponse.status);
       const repairedTestData = await repairedTestResponse.json();
       if (repairedTestData.sha !== testData.sha) {
         throw new Error('Automatic repair modified the acceptance test; expected the exact original test blob SHA.');
@@ -168,7 +168,7 @@ while (Date.now() < deadline) {
         })
       });
       if (!discarded.ok || !discarded.discarded) throw new Error('Could not safely discard the repaired temporary branch: ' + String(discarded.reply || discarded.msg || 'unknown'));
-      console.log('PASS: real Worker + real OpenRouter restored the broken wb-open click handler; original acceptance test SHA unchanged; verification rerun succeeded and temporary branch discarded.');
+      console.log('PASS: real Worker + real OpenRouter restored the broken devrun idempotency guard; original acceptance test SHA unchanged; verification rerun succeeded and temporary branch discarded.');
       autoDebugDone = true;
       break;
     }
