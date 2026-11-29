@@ -231,7 +231,7 @@ test('P2-AUTO-RUNTIME-005: repair uses the existing model chain, applies only ta
       codePendingUpdate, codeEditRules: () => 'existing edit rules',
       codeGitRefUrl: (_repo, ref) => 'https://api.github.com/repos/owner/repo/git/ref/' + ref,
       codeCut: value => String(value),
-      CODE_BLOCK_RE: /\\x60\\x60\\x60[\\s\\S]*?\\x60\\x60\\x60/g,
+      CODE_BLOCK_RE: /$^/g,
       rand: () => 'repair123'
     }
   );
