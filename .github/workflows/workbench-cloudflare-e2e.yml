@@ -71,6 +71,7 @@ jobs:
           [vars]
           CODE_OWNER = "workbench-e2e"
           CODE_REPOS = "$GITHUB_REPOSITORY"
+          CODE_PUSH_BRANCH = "e2e-workbench-runtime-$GITHUB_RUN_ID"
           WORKBENCH_E2E_SECRET = "$WORKBENCH_E2E_SECRET"
 
           [[kv_namespaces]]
