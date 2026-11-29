@@ -41,12 +41,17 @@ function fixtures() {
     completionPayload: null,
     completionCount: 0,
     preferences: { personal_style: "先给结论、少改无关文件", project_style: "沿用现有模块结构" },
-    preferenceSavePayload: null
+    preferenceSavePayload: null,
+    loginCount: 0
   };
 }
 
 async function installApiFixtures(page, state) {
-  await page.route("**/api/history", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, history: [] }) }));
+  await page.route("**/api/login**", async route => {
+    state.loginCount++;
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, token: "playwright-ui-token" }) });
+  });
+  await page.route("**/api/history**", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, history: [] }) }));
 
   await page.route("**/api/code/**", async route => {
     const req = route.request();
@@ -585,10 +590,10 @@ test("profile settings edit personal preferences and project style through the a
   const state = fixtures();
   await installApiFixtures(page, state);
   await page.goto("/", { waitUntil: "domcontentloaded" });
-  // Seed auth storage only after the preview origin is committed, then reload so
-  // the application reads the fixture token during its normal startup path.
-  await page.evaluate(() => localStorage.setItem("openmanus_token", "playwright-ui-token"));
-  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator("#auth-user").fill("playwright@example.test");
+  await page.locator("#auth-pw").fill("playwright-password");
+  await page.locator("#auth-submit").click();
+  await expect.poll(() => state.loginCount).toBe(1);
   await expect(page.locator("#auth-mask")).toBeHidden();
   if (!(await page.locator("#user-settings").isInViewport())) {
     await page.locator("#menu").click();
