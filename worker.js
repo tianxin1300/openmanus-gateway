@@ -2058,21 +2058,28 @@ async function codeProject(env, user, proj, req, history, ui) {
     const staged = await codeUpdateFile(env, proj.repo, path, final.out[path], "OpenManus preview: " + summary, temp.branch, current.sha);
     if (!staged.ok) { await codeDeleteBranch(env, proj.repo, temp.branch); return { ok: false, reply: "❌ 临时分支暂存失败：" + path + "：" + staged.msg + "；临时分支已清理。" }; }
   }
-  const branchHead = await codeGhApi(env, codeGitRefUrl(proj.repo, "heads/" + temp.branch));
-  const headSha = String(branchHead.data && branchHead.data.object && branchHead.data.object.sha || "");
-  if (!branchHead.ok || !/^[0-9a-f]{40}$/i.test(headSha)) { await codeDeleteBranch(env, proj.repo, temp.branch); return { ok: false, reply: "❌ 无法确认临时分支提交 SHA，已清理本次临时分支。" }; }
-  const verifyRequestId = "verify-" + pendingId.replace(/[^A-Za-z0-9._-]/g, "").slice(0, 80);
-  const verifyDispatch = await codeGhApi(env, "https://api.github.com/repos/" + proj.repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW + "/dispatches", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ref: temp.branch, inputs: { request_id: verifyRequestId, ref: temp.branch } })
-  });
-  if (!verifyDispatch.ok) { await codeDeleteBranch(env, proj.repo, temp.branch); return { ok: false, reply: "❌ 自动验证工作流未能启动，本次临时分支已清理：" + verifyDispatch.msg }; }
+  const autoDebugEnabled = proj.repo === "tianxin1300/openmanus-gateway";
+  let autoDebug = null, pendingStatus = "awaiting_approval";
+  if (autoDebugEnabled) {
+    const branchHead = await codeGhApi(env, codeGitRefUrl(proj.repo, "heads/" + temp.branch));
+    const headSha = String(branchHead.data && branchHead.data.object && branchHead.data.object.sha || "");
+    if (!branchHead.ok || !/^[0-9a-f]{40}$/i.test(headSha)) { await codeDeleteBranch(env, proj.repo, temp.branch); return { ok: false, reply: "❌ 无法确认临时分支提交 SHA，已清理本次临时分支。" }; }
+    const verifyRequestId = "verify-" + pendingId.replace(/[^A-Za-z0-9._-]/g, "").slice(0, 80);
+    const verifyDispatch = await codeGhApi(env, "https://api.github.com/repos/" + proj.repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW + "/dispatches", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ref: temp.branch, inputs: { request_id: verifyRequestId, ref: temp.branch } })
+    });
+    if (!verifyDispatch.ok) { await codeDeleteBranch(env, proj.repo, temp.branch); return { ok: false, reply: "❌ 自动验证工作流未能启动，本次临时分支已清理：" + verifyDispatch.msg }; }
+    pendingStatus = "verifying";
+    autoDebug = { status: "verifying", attempts: 0, max_attempts: 2, request_id: verifyRequestId, workflow: CODE_VERIFY_WORKFLOW, head_sha: headSha, run_id: "", run_url: "", error_lines: [], failed_step: "", started_at: Date.now(), repair_started_at: 0 };
+  } else {
+    warn.push("该仓库尚未配置自动测试/自动修复工作流；当前改动仍在临时分支，请人工核验后再决定推送。");
+  }
   const pending = {
     id: pendingId, project: tag, repo: proj.repo, branch: temp.branch,
     baseBranch: temp.base, baseCommit: temp.sha, staged_on_branch: true,
     preview_url: "", preview_error: "", preview_request_id: "", preview_status: "not_started",
-    status: "verifying",
-    auto_debug: { status: "verifying", attempts: 0, max_attempts: 2, request_id: verifyRequestId, workflow: CODE_VERIFY_WORKFLOW, head_sha: headSha, run_id: "", run_url: "", error_lines: [], failed_step: "", started_at: Date.now(), repair_started_at: 0 },
+    status: pendingStatus, auto_debug: autoDebug,
     edits: good.map((g, i) => ({ path: final.done[i] ? final.done[i].path : g.path, line: final.done[i] ? final.done[i].line : 0, old: g.old, new: g.new })),
     baseSha, summary, warn, at: Date.now(), updatedAt: Date.now(), created_at: Date.now()
   };
@@ -2081,8 +2088,11 @@ async function codeProject(env, user, proj, req, history, ui) {
   const explain = String(last).replace(new RegExp(CODE_BLOCK_RE.source, "g"), "").replace(/```[^\n]*\n?/g, "").trim();
   const tail = (warn.length ? "\n\n⚠️ " + warn.join("；") + "（可能是括号写漏了，推之前请留意）" : "") + (res.errs.length ? "\n\n⚠️ 另有 " + res.errs.length + " 处没能应用，已跳过。" : "");
   const head = explain ? codeCut(explain, 300) + "\n\n" : "";
-  if (ui) return { ok: true, pending: true, model, reply: head + "已生成 " + final.done.length + " 处改动（" + tag + "），正在自动测试；失败时 Agent 最多修复 2 次，通过后才开放审核推送。" + tail };
-  return { ok: true, pending: true, model, reply: head + "已生成改动预览（" + tag + "，共 " + final.done.length + " 处），现在先运行测试和构建；若失败，Agent 会读取真实错误日志自动修复，最多 2 次，修复仍失败会清理本次临时分支，不会覆盖原有改动。" + tail };
+  const validationNote = pending.auto_debug
+    ? "正在自动测试；失败时 Agent 最多修复 2 次，通过后才开放审核推送。"
+    : "该仓库尚未配置自动验证/修复流程，请人工核验临时分支后再决定推送。";
+  if (ui) return { ok: true, pending: true, model, reply: head + "已生成 " + final.done.length + " 处改动（" + tag + "）。" + validationNote + tail };
+  return { ok: true, pending: true, model, reply: head + "已生成改动预览（" + tag + "，共 " + final.done.length + " 处）。" + validationNote + tail };
 }
 async function codeConfirm(env, user, yes, input = {}) {
   const scopeRepo = codePendingRepo(env, input.repo);
