@@ -1698,6 +1698,47 @@ async function codeVerifyStatus(env, user) {
   return { ok: true, ...old, log_key: codeRunLogKey(old.run_id || old.request_id, user, old.repo || repo), actions_url: old.run_url || ("https://github.com/" + repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW) };
 }
 async function codeRetryRun(env, user, body = {}) {
+  // Parallel Pages + Worker runs: retry only the failed child; never rerun the successful sibling.
+  if (body.kind === "both") {
+    const targetKind = body.target_kind === "worker" ? "worker" : body.target_kind === "deploy" ? "deploy" : "";
+    if (!targetKind) return { ok: false, status: 400, msg: "并行任务重试必须指定 target_kind: deploy 或 worker" };
+    const ownerGuard = codeOwnerGuard(env, user, "重试并行部署子任务");
+    if (ownerGuard) return { ok: false, status: 403, msg: ownerGuard };
+    if (!codeProductionConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, msg: "重试并行部署子任务会再次触发生产部署，需主人明确确认。" };
+    const key = codeVerifyKey(user) + ":both";
+    const old = env.KV ? await env.KV.get(key, "json").catch(() => null) : null;
+    const runId = String(body.run_id || "");
+    if (!old || old.kind !== "both" || String(old.run_id || old.request_id || "") !== runId || !/^[-A-Za-z0-9._:]+$/.test(runId)) {
+      return { ok: false, status: 404, msg: "并行任务记录不匹配，未触发重试" };
+    }
+    const target = (old.runs || []).find(item => item.kind === targetKind);
+    if (!target || !/^\\d+$/.test(String(target.run_id || ""))) return { ok: false, status: 409, msg: "目标子任务没有真实 Actions run_id，不能重试" };
+    if (target.status !== "completed" || !["failure", "cancelled", "timed_out", "action_required"].includes(String(target.conclusion || ""))) {
+      return { ok: false, status: 409, msg: "只能重试已结束且失败/取消/超时的目标子任务" };
+    }
+    const repo = old.repo || codeVerifyRepo(env);
+    if (!codeRepoOk(env, repo)) return { ok: false, status: 403, msg: "运行仓库不在允许名单里" };
+    const claimed = await codeRunnerLockCall(env, user, "claim", { request_id: old.request_id, repo, ref: old.ref, started_at: old.started_at });
+    if (!claimed || !claimed.ok) return { ok: false, status: 409, msg: claimed && claimed.msg || "并行任务锁不可用，未触发重试" };
+    const rerun = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/actions/runs/" + encodeURIComponent(String(target.run_id)) + "/rerun-failed-jobs", { method: "POST" });
+    if (!rerun.ok) {
+      await codeRunnerLockCall(env, user, "release", { request_id: old.request_id });
+      return { ok: false, status: rerun.status, msg: "请求 GitHub 重跑目标子任务失败：" + rerun.msg };
+    }
+    target.status = "queued"; target.conclusion = null; target.state = "queued";
+    target.error_lines = []; target.logs = []; target.failed_step = ""; target.watch_error = "";
+    target.retry_count = Number(target.retry_count || 0) + 1;
+    target.retry_at = new Date().toISOString();
+    old.status = "in_progress"; old.conclusion = null; old.state = "running";
+    old.phase = "modifying"; old.updated_at = target.retry_at;
+    old.error_lines = []; old.logs = [];
+    old.phase_history = Array.isArray(old.phase_history) ? old.phase_history : [];
+    if (!old.phase_history.length || old.phase_history[old.phase_history.length - 1].phase !== "modifying") old.phase_history.push({ phase: "modifying", at: old.updated_at, status: old.status, conclusion: null });
+    if (env.KV) await env.KV.put(key, JSON.stringify(old), { expirationTtl: 86400 });
+    await codePersistRun(env, user, old);
+    await codeRunnerUpdate(env, user, old);
+    return { ok: true, ...old, retried_kind: targetKind, message: "只重跑了失败的" + (targetKind === "worker" ? " Worker" : " Pages") + "子任务，另一项保持原状态" };
+  }
   const kind = body.kind === "deploy" ? "deploy" : "verify";
   const ownerGuard = codeOwnerGuard(env, user, kind === "deploy" ? "重试生产部署" : "重试项目命令");
   if (ownerGuard) return { ok: false, status: 403, msg: ownerGuard };
