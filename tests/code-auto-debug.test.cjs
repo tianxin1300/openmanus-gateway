@@ -42,7 +42,7 @@ test('P2-CONTEXT-001: project overview records the full safe tree, purpose, scri
   assert.equal(result.path, 'PROJECT_CONTEXT.md');
   assert.equal(result.ref, 'feature/context');
   assert.equal(result.fileCount, 5);
-  assert.match(result.purpose, /Demo app API_KEY=\\[REDACTED\\]/);
+  assert.equal(result.purpose, 'Demo app API_KEY=[REDACTED]');
   assert.match(result.content, /src\/index\.js/);
   assert.match(result.content, /tests\/app\.test\.js/);
   assert.match(result.content, /package scripts: build, test/);
