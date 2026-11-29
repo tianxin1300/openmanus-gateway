@@ -175,7 +175,8 @@ test('ACCEPTANCE RETRY-ROLLBACK-01: retry reuses failed run and rollback restore
   assert.equal(retried.run_id, '12345');
   assert.equal(retried.retry_count, 1);
 
-  const rows = [{ id: 'history-1', repo: 'tianxin1300/openmanus-gateway', baseBranch: 'main', previous_sha: 'target-commit', files: ['app.js'], summary: 'change app' }];
+  const taskCommit = 'a'.repeat(40);
+  const rows = [{ id: 'history-1', repo: 'tianxin1300/openmanus-gateway', baseBranch: 'main', previous_sha: 'target-commit', commit_sha: taskCommit, files: ['app.js'], summary: 'change app' }];
   let createdCommit, movedRef;
   const rollback = runFunction(sourceOf('async function codeRollbackUnlocked(', 'const CODE_DEPLOY_WORKFLOW'), 'codeRollback', {
     codeHistoryLoad: async () => rows,
@@ -188,6 +189,7 @@ test('ACCEPTANCE RETRY-ROLLBACK-01: retry reuses failed run and rollback restore
       if (url.endsWith('/heads/main') && options.method !== 'PATCH') return { ok: true, data: { object: { sha: 'current-commit' } } };
       if (url.endsWith('/git/commits/current-commit')) return { ok: true, data: { tree: { sha: 'current-tree' } } };
       if (url.endsWith('/git/commits/target-commit')) return { ok: true, data: { tree: { sha: 'target-tree' } } };
+      if (url.endsWith('/git/commits/' + taskCommit)) return { ok: true, data: { tree: { sha: 'task-tree' } } };
       if (url.endsWith('/git/trees/current-tree?recursive=1')) return { ok: true, data: { tree: [
         { type: 'blob', path: 'app.js', sha: 'app-new', mode: '100644' },
         { type: 'blob', path: 'other.js', sha: 'other-current', mode: '100644' }
@@ -195,6 +197,10 @@ test('ACCEPTANCE RETRY-ROLLBACK-01: retry reuses failed run and rollback restore
       if (url.endsWith('/git/trees/target-tree?recursive=1')) return { ok: true, data: { tree: [
         { type: 'blob', path: 'app.js', sha: 'app-old', mode: '100644' },
         { type: 'blob', path: 'other.js', sha: 'other-old', mode: '100644' }
+      ] } };
+      if (url.endsWith('/git/trees/task-tree?recursive=1')) return { ok: true, data: { tree: [
+        { type: 'blob', path: 'app.js', sha: 'app-new', mode: '100644' },
+        { type: 'blob', path: 'other.js', sha: 'other-current', mode: '100644' }
       ] } };
       if (url.endsWith('/git/trees') && options.method === 'POST') {
         const body = JSON.parse(options.body);
