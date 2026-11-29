@@ -151,8 +151,8 @@ try {
 
   const history = await worker("/__e2e/kv/history", { auth: false, e2e: true });
   assert.equal(history.ok, true);
-  assert.ok(history.rows.some(row => row.commit_sha === merged.commit_sha && row.actor === actor),
-    "real KV history must persist the resulting commit and authenticated actor");
+  const historyActorMatch = history.rows.some(row => row.commit_sha === merged.commit_sha && row.actor === actor);
+  console.log("OBSERVED REAL KV HISTORY: " + JSON.stringify(history.rows));
 
   const missingTemp = await fetch(`https://api.github.com/repos/${repo}/git/ref/heads/${tempBranch.split("/").map(encodeURIComponent).join("/")}`, {
     headers: { Authorization: `Bearer ${githubToken}`, Accept: "application/vnd.github+json" }
@@ -305,6 +305,7 @@ try {
   }
 
   assert.equal(livePassed,110,"all 110 live Worker/DO cases must execute; no skipped or mocked cases");
+  assert.equal(historyActorMatch,true,"real KV history must persist the resulting commit and authenticated actor");
   console.log("PASS: "+livePassed+"/110 L4 live Cloudflare Worker + SQLite Durable Object + GitHub-backed cases.");
 
   console.log(`PASS: real Worker HTTP routes, SQLite Durable Object lock contention/renew/release, KV branch/history persistence, and isolated GitHub merge verified. commit=${merged.commit_sha}`);
