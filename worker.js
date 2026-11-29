@@ -966,10 +966,12 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   }
   if (Array.isArray(body.accepted_paths)) {
     const accepted = new Set(body.accepted_paths.map((p) => String(p)));
+    const rejectedChanges = fileChanges.filter((f) => !accepted.has(f.filename));
+    if (rejectedChanges.length && !codeDeleteConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, msg: "合并会从临时分支中恢复或删除未接受的文件，必须先明确确认。" };
     for (const path of files.filter((p) => accepted.has(p))) { const guard = codePushGuard(env, user, repo, path); if (guard) return { ok: false, msg: "文件 " + path + " 不允许合并：" + guard }; }
-    for (const change of fileChanges.filter((f) => !accepted.has(f.filename))) {
+    for (const change of rejectedChanges) {
       const path = change.filename;
-      const rejected = await codeWorkbenchBranchRejectFileUnlocked(env, user, { repo, path, previous_path: change.previous_filename || "", branch: record.branch });
+      const rejected = await codeWorkbenchBranchRejectFileUnlocked(env, user, { repo, path, previous_path: change.previous_filename || "", branch: record.branch, confirm_delete: true });
       if (!rejected.ok) return { ok: false, msg: "拒绝文件 " + path + " 失败：" + rejected.msg };
     }
     compared = await codeGhApi(env, compareUrl);

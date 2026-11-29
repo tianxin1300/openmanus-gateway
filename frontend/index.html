@@ -6374,10 +6374,12 @@ async function mergeWorkbenchBranch() {
   if (activeBranchRecord.discard_recovery) return say("当前临时分支已删除，只能重试丢弃审计清理，不能保存或合并。", true);
   if (dirty) { await save(); if (dirty) return; }
   const accepted = workbenchChanges.filter(file => workbenchDecisions[file.path] === true).map(file => file.path);
+  const rejectedFiles = workbenchChanges.filter(file => workbenchDecisions[file.path] !== true);
   if (!accepted.length && !["merged_cleanup_failed", "merged_history_failed", "merged_record_cleanup_failed"].includes(activeBranchRecord.status)) return say("还没有接受任何文件。请在改动预览里逐个接受文件，或直接丢弃分支。", true);
+  if (rejectedFiles.length && !confirm("合并时会保留已接受文件，并从临时分支恢复或删除未接受的文件：\\n" + rejectedFiles.map(file => file.path).join("\\n") + "\\n确定继续？")) return;
   const button = g("wb-push"); if (button) button.disabled = true;
   try {
-    const result = await wbApi("/api/code/branch/merge", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), branch: activeBranchRecord.branch, accepted_paths: accepted, summary: "Workbench: " + accepted.length + " files" }) });
+    const result = await wbApi("/api/code/branch/merge", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), branch: activeBranchRecord.branch, accepted_paths: accepted, confirm_delete: rejectedFiles.length > 0, summary: "Workbench: " + accepted.length + " files" }) });
     say(result.reply || result.msg || (result.merged ? "已合并到 main" : "没有待合并改动"));
     if (result.branch_deleted === false) {
       const current = await wbApi("/api/code/branch/current?repo=" + encodeURIComponent(workbenchRepoFull()), { cache: "no-store" });
