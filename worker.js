@@ -1914,9 +1914,21 @@ async function codeAutoDebugTick(env, user, repo, pending) {
   }
   const jobs = await codeGhApi(env, base + "/actions/runs/" + encodeURIComponent(String(run.id)) + "/jobs?per_page=30");
   const failedJob = (jobs.data && jobs.data.jobs || []).find((job) => job.conclusion === "failure") || (jobs.data && jobs.data.jobs || [])[0];
-  const log = failedJob ? await codeGhApi(env, base + "/actions/jobs/" + encodeURIComponent(String(failedJob.id)) + "/logs", { headers: { Accept: "text/plain" } }) : { ok: false, msg: "GitHub 未返回失败 job" };
-  const errorLines = codeVerifyErrorLines(log.text || log.msg || ("验证工作流结束：" + (conclusion || "unknown")));
   const failedStep = failedJob && (failedJob.steps || []).find((step) => step.conclusion === "failure");
+  // GitHub's job-logs endpoint redirects to a ZIP archive, not plain text.
+  // The verification workflow publishes bounded/redacted diagnostics in a Check Run.
+  const diagnosticSha = String(auto.head_sha || run.head_sha || "");
+  const diagnosticResult = /^[0-9a-f]{40}$/i.test(diagnosticSha)
+    ? await codeGhApi(env, base + "/commits/" + encodeURIComponent(diagnosticSha) + "/check-runs?check_name=" + encodeURIComponent("OpenManus verification diagnostics") + "&per_page=100")
+    : { ok: false, msg: "验证提交 SHA 不可用" };
+  const diagnostic = (diagnosticResult.data && diagnosticResult.data.check_runs || []).find((item) =>
+    String(item.external_id || "") === String(auto.request_id || "") &&
+    item.conclusion === "failure"
+  );
+  if (!diagnostic || !diagnostic.output || !String(diagnostic.output.summary || "").trim()) {
+    return { ok: true, pending, diagnostics_pending: true, msg: "验证失败，但尚未取得对应任务的脱敏诊断 Check Run；暂不调用模型盲修。" };
+  }
+  const errorLines = codeVerifyErrorLines(diagnostic.output.summary);
   if (Number(auto.attempts || 0) >= Number(auto.max_attempts || 2)) {
     const rolling = await codePendingUpdate(env, user, repo, pending, {
       status: "rolling_back",
