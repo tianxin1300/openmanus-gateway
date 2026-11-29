@@ -227,7 +227,7 @@ try {
     ["no e2e secret",token,repo,{repo,project:"sec-"+runId+"-06",base:baseBranch}],
     ["unallowlisted repository",token,"attacker/other-repo",{repo:"attacker/other-repo",project:"sec-"+runId+"-07",base:baseBranch}],
     ["empty repository",token,"",{repo:"",project:"sec-"+runId+"-08",base:baseBranch}],
-    ["empty project",token,repo,{repo,project:"",base:baseBranch}],
+    ["empty project safe fallback",token,repo,{repo,project:"",base:baseBranch}],
     ["missing base ref",token,repo,{repo,project:"sec-"+runId+"-10",base:"no-such-base-"+runId}],
     ["protected main merge",token,repo,{repo,branch:"main"}],
     ["protected master merge",token,repo,{repo,branch:"master"}],
@@ -242,7 +242,7 @@ try {
   ];
   for(let i=0;i<securityInputs.length;i++){
     const row=securityInputs[i], label=row[0], tokenValue=row[1], repoValue=row[2], body=row[3];
-    await liveCase("WB3-SEC-"+String(i+1).padStart(3,"0"),{label,token:tokenValue===null?"absent":tokenValue==="invalid-token"?"invalid":"provided",repo:repoValue,body},"real Worker HTTP authorization/validation request","request rejected and no unauthorized mutation occurs","request accepted or unauthorized ref created",async()=>{
+    await liveCase("WB3-SEC-"+String(i+1).padStart(3,"0"),{label,token:tokenValue===null?"absent":tokenValue==="invalid-token"?"invalid":"provided",repo:repoValue,body},"real Worker HTTP authorization/validation request",i===8?"empty project uses a safe repo-scoped code/ fallback and is cleaned":"request rejected and no unauthorized mutation occurs",i===8?"fallback branch leaves code/ namespace or active KV record leaks":"request accepted or unauthorized ref created",async()=>{
       let response;
       let protectedTempBranch="";
       if(i>=10&&i<=15){
@@ -261,7 +261,18 @@ try {
       else if(i>=13&&i<=15) response=await rawWorker("/api/code/branch/discard",{method:"POST",tokenValue,bodyText:JSON.stringify(body)});
       else if(i===9||i===6||i===7||i===8) response=await rawWorker("/api/code/branch/create",{method:"POST",tokenValue,bodyText:JSON.stringify(body)});
       else response=await rawWorker("/api/code/branch/current?repo="+encodeURIComponent(repo),{tokenValue});
-      assert.ok(response.status>=400||response.data?.ok===false,label+" must be rejected (HTTP "+response.status+")");
+      if(i===8){
+        assert.equal(response.status,200,label+" fallback HTTP status");
+        assert.equal(response.data?.ok,true,label+" must use safe fallback");
+        assert.ok(String(response.data.branch||"").startsWith("code/"),label+" must stay in code/ namespace");
+        extraBranches.push(response.data.branch);
+        const fallbackCurrent=await worker("/api/code/branch/current?repo="+encodeURIComponent(repo));
+        assert.equal(fallbackCurrent.branch,response.data.branch,label+" active branch readback");
+        const fallbackCleanup=await worker("/api/code/branch/discard",{method:"POST",body:{repo,branch:response.data.branch}});
+        assert.equal(fallbackCleanup.ok,true,label+" fallback cleanup");
+      }else{
+        assert.ok(response.status>=400||response.data?.ok===false,label+" must be rejected (HTTP "+response.status+")");
+      }
       if(protectedTempBranch){
         const cleanup=await worker("/api/code/branch/discard",{method:"POST",body:{repo,branch:protectedTempBranch}});
         assert.equal(cleanup.ok,true,"protected branch rejection must leave disposable branch recoverable");
