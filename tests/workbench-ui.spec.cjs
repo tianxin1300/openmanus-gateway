@@ -39,7 +39,9 @@ function fixtures() {
     verifyStartCount: 0,
     verifyPayload: null,
     completionPayload: null,
-    completionCount: 0
+    completionCount: 0,
+    preferences: { personal_style: "先给结论、少改无关文件", project_style: "沿用现有模块结构" },
+    preferenceSavePayload: null
   };
 }
 
@@ -51,7 +53,7 @@ async function installApiFixtures(page, state) {
     const url = new URL(req.url());
     const path = url.pathname;
     const method = req.method();
-    const body = method === "POST" ? (req.postDataJSON() || {}) : {};
+    const body = (method === "POST" || method === "PUT") ? (req.postDataJSON() || {}) : {};
     const json = (data, status = 200) => route.fulfill({
       status,
       contentType: "application/json",
@@ -61,6 +63,14 @@ async function installApiFixtures(page, state) {
 
     if (path === "/api/code/projects" && method === "GET") {
       return json({ ok: true, source: "CODE_REPOS", projects: [{ repo: REPO, owner: "tianxin1300", name: "openmanus-gateway", label: "聚合体" }] });
+    }
+    if (path === "/api/code/preferences" && method === "GET") {
+      return json({ ok: true, preferences: state.preferences });
+    }
+    if (path === "/api/code/preferences" && method === "PUT") {
+      state.preferenceSavePayload = body;
+      state.preferences = body.preferences;
+      return json({ ok: true, preferences: state.preferences });
     }
     if (path === "/api/code/file" && method === "GET") {
       const filePath = url.searchParams.get("path") || "";
@@ -569,4 +579,33 @@ test("mobile editor previews AI completion and inserts it only after explicit ac
   await expect(editor).toHaveValue(original.slice(0, cursor) + "// AI completion suggestion\\nconst completed = true;" + original.slice(cursor));
   await expect(page.locator("#wb-state")).toContainText("尚未保存");
   expect(state.savePayload).toBeNull();
+});
+
+test("profile settings edit personal preferences and project style through the authorized project API", async ({ page }) => {
+  const state = fixtures();
+  await installApiFixtures(page, state);
+  await page.goto("/");
+  await page.evaluate(() => setAuthToken("playwright-ui-token"));
+  await page.locator("#user-settings").click();
+  await page.locator('[data-setting-view="profile"]').click();
+  const preferenceRow = page.locator("#settings-detail-content .settings-control").filter({ hasText: "代码助手偏好" });
+  await preferenceRow.getByRole("button", { name: "管理" }).click();
+
+  const personal = page.getByLabel("个人偏好（跨授权项目共享）");
+  const project = page.getByLabel("当前项目风格");
+  await expect(personal).toHaveValue("先给结论、少改无关文件");
+  await expect(project).toHaveValue("沿用现有模块结构");
+  await personal.fill("先核对仓库现状，先跑测试，再汇报");
+  await project.fill("只做最小补充，不引入新框架");
+
+  await page.getByRole("button", { name: "保存" }).click();
+  await expect.poll(() => state.preferenceSavePayload).not.toBeNull();
+  expect(state.preferenceSavePayload).toMatchObject({
+    repo: REPO,
+    preferences: {
+      personal_style: "先核对仓库现状，先跑测试，再汇报",
+      project_style: "只做最小补充，不引入新框架"
+    }
+  });
+  await expect(page.locator("#settings-detail-content .settings-note").last()).toContainText("已保存");
 });
