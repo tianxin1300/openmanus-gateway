@@ -436,7 +436,6 @@ test('P2-PERM-017: legacy UI confirms pending discard and rollback before sendin
 
 
 test('P2-PERM-018: real HTTP merge route rejects missing confirm_merge before lock or Git mutation', async () => {
-  const userSource = sourceOf('async function userFromReq(', 'const getKeys =');
   const mergePolicy = sourceOf('function codeMergeConfirmation(', 'const codeHistoryKey =');
   const mergeWrapper = sourceOf('async function codeWorkbenchBranchMerge(', 'async function codeCompleteSuggestion(');
   const routeStart = worker.indexOf('if (path === "/api/code/branch/merge" && request.method === "POST")');
@@ -457,6 +456,7 @@ test('P2-PERM-018: real HTTP merge route rejects missing confirm_merge before lo
     'route',
     {
       URL, Request, Response,
+      userFromReq: async () => 'owner',
       json: (value, status = 200) => new Response(JSON.stringify(value), {
         status,
         headers: { 'Content-Type': 'application/json' }
