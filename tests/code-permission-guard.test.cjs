@@ -24,7 +24,7 @@ function load(source, name, globals = {}) {
 }
 
 function policyHelpers() {
-  return load(sourceOf('function codeOwnerGuard(', 'async function codeDeployStart('), '({ codeOwnerGuard, codeCommandConfirmation, codeProductionConfirmation })');
+  return load(sourceOf('function codeOwnerGuard(', 'async function codeDeployStart('), '({ codeOwnerGuard, codeCommandConfirmation, codeProductionConfirmation, codeDeleteConfirmation })');
 }
 
 function baseEnv() {
@@ -243,4 +243,54 @@ test('P2-PERM-009: repository tree omits secret, credential, private-key and bac
   const result = await tree({}, 'owner/repo', 'main');
   assert.equal(result.ok, true);
   assert.deepEqual(Array.from(result.files), ['README.md', 'src/app.js']);
+});
+
+
+test('P2-PERM-010: file rejection is owner-gated and requires explicit delete confirmation', async () => {
+  const policy = policyHelpers();
+  let deletes = 0;
+  const reject = load(sourceOf('async function codeWorkbenchBranchRejectFileUnlocked(', 'async function codeWorkbenchBranchRejectFile('), 'codeWorkbenchBranchRejectFileUnlocked', {
+    codeRepoOk: () => true,
+    codePathOk: path => !!path && !path.startsWith('/') && !path.split('/').includes('..'),
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/task' }),
+    codePushGuard: (_env, user) => user === 'owner' ? '' : '只有主人账号能推送',
+    codeDeleteConfirmation: policy.codeDeleteConfirmation,
+    codeGetFile: async (_env, _repo, _path, ref) => ref === 'base'
+      ? { ok: true, exists: false }
+      : { ok: true, exists: true, sha: 'a'.repeat(40) },
+    codeGhApi: async (_env, _url, options) => { if (options.method === 'DELETE') deletes++; return { ok: true }; },
+    codeHistoryLoad: async () => [],
+    codeHistorySave: async () => {},
+    codeWorkbenchBranchKey: () => 'branch',
+    codeCut: value => value
+  });
+  const env = { KV: { async get() { return { branch: 'code/task' }; }, async put() {} } };
+  assert.equal((await reject(env, 'other', { repo: 'owner/repo', path: 'new.js', branch: 'code/task', confirm_delete: true })).ok, false);
+  assert.equal((await reject(env, 'owner', { repo: 'owner/repo', path: 'new.js', branch: 'code/task' })).confirmation_required, true);
+  assert.equal(deletes, 0, 'no delete may occur before confirmation');
+  const accepted = await reject(env, 'owner', { repo: 'owner/repo', path: 'new.js', branch: 'code/task', confirm_delete: true });
+  assert.equal(accepted.ok, true);
+  assert.equal(deletes, 1);
+});
+
+test('P2-PERM-011: temporary branch discard requires explicit confirmation before deleting the branch', async () => {
+  const policy = policyHelpers();
+  let deleted = 0;
+  const discard = load(sourceOf('async function codeWorkbenchBranchDiscardUnlocked(', 'async function codeWorkbenchBranchDiscard('), 'codeWorkbenchBranchDiscardUnlocked', {
+    codeRepoOk: () => true,
+    codePushGuard: () => '',
+    codeDeleteConfirmation: policy.codeDeleteConfirmation,
+    codeWorkbenchBranchKey: () => 'branch',
+    codeDeleteBranch: async () => { deleted++; return { ok: true }; },
+    codeHistoryLoad: async () => [],
+    codeHistorySave: async () => {},
+    codeWorkbenchBranchDiscard: async () => ({ ok: true })
+  });
+  const record = { branch: 'code/task', repo: 'owner/repo', project: '聚合体' };
+  const env = { KV: { async get() { return record; }, async put() {}, async delete() {} } };
+  assert.equal((await discard(env, 'owner', { repo: 'owner/repo', branch: 'code/task' })).confirmation_required, true);
+  assert.equal(deleted, 0, 'branch must remain intact without confirmation');
+  const accepted = await discard(env, 'owner', { repo: 'owner/repo', branch: 'code/task', confirm_delete: true });
+  assert.equal(accepted.ok, true);
+  assert.equal(deleted, 1);
 });
