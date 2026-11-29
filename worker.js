@@ -11002,7 +11002,7 @@ export class CodeRunnerDO {
     const cancelled = record.runs.some(run => run.conclusion === "cancelled");
     const failed = record.runs.some(run => run.dispatch_error || (run.conclusion && !["success", "cancelled"].includes(run.conclusion)));
     const running = record.runs.some(run => !run.conclusion);
-    record.state = running ? "running" : cancelled ? "cancelled" : failed ? "failure" : "success";
+    record.state = running ? "running" : failed ? "failure" : cancelled ? "cancelled" : "success";
     record.status = running ? "in_progress" : "completed";
     record.conclusion = running ? null : cancelled ? "cancelled" : failed ? "failure" : "success";
     record.updated_at = new Date().toISOString();
