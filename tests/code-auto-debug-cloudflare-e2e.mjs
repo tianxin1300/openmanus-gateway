@@ -132,7 +132,7 @@ while (Date.now() < deadline) {
         method: 'POST',
         body: JSON.stringify({
           repo, pending_id: pending.id, version: pending.version,
-          project: pending.project, operation_id: 'auto-debug-e2e-discard-' + Date.now(), yes: false
+          project: pending.project, operation_id: 'auto-debug-e2e-discard-' + Date.now(), yes: false, confirm_delete: true
         })
       });
       if (!discarded.ok || !discarded.discarded) throw new Error('Could not safely discard the repaired temporary branch: ' + String(discarded.reply || discarded.msg || 'unknown'));
