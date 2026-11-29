@@ -65,13 +65,30 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1
+          key: ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1-browsers-v2
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1
 
       - name: Install Chromium and WebKit for iPhone and iPad emulation
         if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
-        run: npx playwright install --with-deps chromium webkit
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx playwright install-deps chromium webkit
+          if node <<'NODE'
+          const fs = require('node:fs');
+          const { chromium, webkit } = require('@playwright/test');
+          process.exit(
+            fs.existsSync(chromium.executablePath()) &&
+            fs.existsSync(webkit.executablePath()) ? 0 : 1
+          );
+          NODE
+          then
+            echo "Playwright Chromium and WebKit cache hit; browser downloads skipped."
+          else
+            echo "Playwright browser cache incomplete; installing Chromium and WebKit."
+            npx playwright install chromium webkit
+          fi
 
       - name: Deploy isolated Cloudflare Pages PR preview
         if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
