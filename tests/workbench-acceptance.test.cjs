@@ -1764,3 +1764,24 @@ test('ACCEPTANCE ROLLBACK-PROTECTED-PATH-01: legacy history cannot restore prote
   assert.match(result.msg, /受保护文件路径/);
   assert.equal(writeCalls, 0, 'protected historical paths must be rejected before GitHub writes');
 });
+
+
+test('ACCEPTANCE DIFF-PROTECTED-PATH-01: compare diffs never expose protected file patches', async () => {
+  const diff = runFunction(sourceOf('async function codeWorkbenchBranchDiff(', 'async function codeWorkbenchBranchRejectFileUnlocked('), 'codeWorkbenchBranchDiff', {
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/task', baseBranch: 'main' }),
+    codeGhApi: async () => ({
+      ok: true,
+      data: { files: [
+        { filename: 'src/app.js', status: 'modified', patch: '@@ safe code @@' },
+        { filename: '.env.production', status: 'modified', patch: 'OPENAI_API_KEY=secret-value' },
+        { filename: 'secrets/service.json', status: 'added', patch: '"private_key":"secret-value"' }
+      ] }
+    }),
+    codePathOk: p => /^[A-Za-z0-9._\/-]{1,200}$/.test(String(p || '')) && !String(p || '').split('/').some(x => !x || x === '.' || x === '..'),
+    codePathProtected: p => /(^|\/)\.git(?:\/|$)|(^|\/)\.env(?:$|[.\/])|(^|\/)(?:secrets?|credentials?|private|certs?|certificates?|keys?|tokens?|backups?)(?:\/|$)|\.(?:pem|p12|pfx|key|keystore|jks)$/i.test(String(p || ''))
+  });
+  const result = await diff({}, 'user-1', 'tianxin1300/openmanus-gateway');
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.files.map(file => file.path), ['src/app.js']);
+  assert.doesNotMatch(JSON.stringify(result), /secret-value|\\.env\\.production|secrets\\/service\\.json/);
+});
