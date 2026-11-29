@@ -2334,7 +2334,7 @@ async function codeAutoDebugTick(env, user, repo, pending) {
   // The verification workflow publishes bounded/redacted diagnostics in a Check Run.
   const diagnosticSha = String(auto.head_sha || run.head_sha || "");
   const diagnosticResult = /^[0-9a-f]{40}$/i.test(diagnosticSha)
-    ? await codeGhApi(env, base + "/commits/" + encodeURIComponent(diagnosticSha) + "/check-runs?check_name=" + encodeURIComponent("OpenManus verification diagnostics") + "&per_page=100")
+    ? await codeGhApi(env, base + "/commits/" + encodeURIComponent(diagnosticSha) + "/check-runs?check_name=" + encodeURIComponent("OpenManus verification diagnostics") + "&filter=all&per_page=100")
     : { ok: false, msg: "验证提交 SHA 不可用" };
   const diagnostic = (diagnosticResult.data && diagnosticResult.data.check_runs || []).find((item) =>
     String(item.external_id || "") === String(auto.request_id || "") &&
