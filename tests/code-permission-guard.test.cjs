@@ -295,3 +295,38 @@ test('P2-PERM-011: temporary branch discard requires explicit confirmation befor
   assert.equal(accepted.ok, true);
   assert.equal(deleted, 1);
 });
+
+
+test('P2-PERM-012: merge cannot implicitly delete or restore unaccepted files without explicit confirmation', async () => {
+  const policy = policyHelpers();
+  let compareCalls = 0, rejected = 0, branchDeletes = 0;
+  const merge = load(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeWorkbenchBranchMerge('), 'codeWorkbenchBranchMergeUnlocked', {
+    codeRepoOk: () => true,
+    codePushGuard: () => '',
+    codeWorkbenchBranchKey: () => 'branch-key',
+    codeDeleteConfirmation: policy.codeDeleteConfirmation,
+    codeGhApi: async () => {
+      compareCalls++;
+      return compareCalls === 1
+        ? { ok: true, data: { files: [{ filename: 'new.js', status: 'added' }] } }
+        : { ok: true, data: { files: [] } };
+    },
+    codeWorkbenchBranchRejectFileUnlocked: async (_env, _user, body) => {
+      assert.equal(body.confirm_delete, true);
+      rejected++;
+      return { ok: true };
+    },
+    codeDeleteBranch: async () => { branchDeletes++; return { ok: true }; }
+  });
+  const record = { repo: 'owner/repo', branch: 'code/task', baseBranch: 'main', baseCommit: 'a'.repeat(40), status: 'active' };
+  const env = { KV: { async get() { return record; }, async delete() {} } };
+  const denied = await merge(env, 'owner', { repo: 'owner/repo', branch: 'code/task', accepted_paths: [] });
+  assert.equal(denied.status, 409);
+  assert.equal(denied.confirmation_required, true);
+  assert.equal(rejected, 0);
+  assert.equal(branchDeletes, 0);
+  const accepted = await merge(env, 'owner', { repo: 'owner/repo', branch: 'code/task', accepted_paths: [], confirm_delete: true });
+  assert.equal(accepted.ok, true);
+  assert.equal(rejected, 1);
+  assert.equal(branchDeletes, 1);
+});
