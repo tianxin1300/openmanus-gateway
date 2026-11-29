@@ -105,3 +105,8 @@ test('P2-AUTO-011: isolated real Worker E2E provisions and deletes CodeRunnerDO'
   assert.match(workflow, /new_sqlite_classes = \["CodeClaimDO", "CodeRunnerDO", "E2EKV"\]/);
   assert.match(workflow, /deleted_classes = \["CodeClaimDO", "CodeRunnerDO", "E2EKV"\]/);
 });
+
+test('P2-AUTO-E2E-001: devrun bootstrap remains idempotent', () => {
+  const devrun = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'devrun.js'), 'utf8');
+  assert.match(devrun, /if\\s*\\(window\\.__omDev\\)\\s*return;/);
+});
