@@ -31,8 +31,8 @@ function fixtures() {
     createCount: 0,
     fileContents: {
       "frontend/index.html": "<!doctype html><html><head><title>Workbench fixture</title></head><body>Initial editor content</body></html>",
-      "frontend/studio.js": "/* studio fixture */\\nconsole.log('initial');\\n",
-      "README.md": "# 聚合体\\n\\n原始说明。\\n"
+      "frontend/studio.js": "/* studio fixture */\nconsole.log('initial');\n",
+      "README.md": "# 聚合体\n\n原始说明。\n"
     },
     fileSha: "fixture-blob-sha",
     savePayload: null,
@@ -62,7 +62,7 @@ async function installApiFixtures(page, state) {
     }
     if (path === "/api/code/file" && method === "GET") {
       const filePath = url.searchParams.get("path") || "";
-      return json({ ok: true, exists: true, repo: REPO, path: filePath, ref: url.searchParams.get("ref") || "main", sha: state.fileSha, content: state.fileContents[filePath] || "# Fixture file\\n" });
+      return json({ ok: true, exists: true, repo: REPO, path: filePath, ref: url.searchParams.get("ref") || "main", sha: state.fileSha, content: state.fileContents[filePath] || "# Fixture file\n" });
     }
     if (path.endsWith("/branch/save-file") && method === "POST") {
       state.savePayload = body;
