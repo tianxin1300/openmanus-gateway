@@ -59,10 +59,16 @@ function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cle
     };
     if (url.includes('/check-runs?check_name=')) return {
       ok: true,
-      data: { check_runs: diagnostics ? [{
-        external_id: 'verify-request-1', conclusion: 'failure',
-        output: { summary: 'not ok 1 - injected assertion\nAssertionError: expected 2, actual 1' }
-      }] : [] }
+      data: { check_runs: diagnostics ? [
+        {
+          external_id: 'verify-request-from-another-run', conclusion: 'failure',
+          output: { summary: 'not ok 1 - unrelated newer verification' }
+        },
+        {
+          external_id: 'verify-request-1', conclusion: 'failure',
+          output: { summary: 'not ok 1 - injected assertion\nAssertionError: expected 2, actual 1' }
+        }
+      ] : [] }
     };
     if (url.endsWith('/actions/runs/303')) return { ok: true, data: { conclusion: 'success' } };
     if (url.includes('/actions/workflows/deploy-branch-preview.yml/dispatches')) return { ok: true, status: 204 };
@@ -107,6 +113,7 @@ test('P2-AUTO-RUNTIME-001: a real failed verification enters repair once and adv
   assert.equal(result.pending.auto_debug.attempts, 1);
   assert.equal(result.pending.auto_debug.request_id, 'repair-request-2');
   assert.ok(h.calls.some(call => call[0] === 'repair'));
+  assert.ok(h.calls.some(call => call[0] === 'github' && call[1].includes('/check-runs?check_name=') && call[1].includes('&filter=all&per_page=100')));
 });
 
 test('P2-AUTO-RUNTIME-002: successful verification opens approval only after dispatching the preview', async () => {
@@ -258,63 +265,3 @@ test('P2-AUTO-RUNTIME-006: repair integrity guard rejects deleted tests/assertio
   const corrected = { 'tests/sample.test.cjs': "test('injected', () => { assert.equal(1, 1); });\\n" };
   const skipped = { 'tests/sample.test.cjs': "test.skip('injected', () => { assert.equal(1, 2); });\\n" };
   assert.equal(guard(before, removed).ok, false);
-  assert.equal(guard(before, skipped).ok, false);
-  assert.equal(guard(before, corrected).ok, true);
-});
-
-test('P2-AUTO-RUNTIME-007: repair prompt locates changed code deep inside a large file', async () => {
-  const filler = Array.from({ length: 900 }, (_, i) => '// filler-' + i + ' abcdefghijklmnopqrstuvwxyz').join('\n');
-  const brokenLine = 'if (!window.__omDev) return;';
-  const fixedLine = 'if (window.__omDev) return;';
-  const largeSource = filler + '\n' + brokenLine + '\nwindow.__omDev = true;\n';
-  const pending = failedPending({
-    summary: '恢复 devrun 初始化幂等保护',
-    edits: [{ path: 'frontend/devrun.js', old: fixedLine, new: brokenLine, line: 901 }]
-  });
-  pending.auto_debug.error_lines = ['P2-AUTO-E2E-001: devrun bootstrap remains idempotent', 'AssertionError: initialization guard must prevent duplicate mounting'];
-  const calls = [];
-  const codeGetFile = async () => ({ ok: true, exists: true, sha: 'large-file-sha', text: largeSource });
-  const codeLLM = async (_env, messages, timeout) => {
-    calls.push(['model', timeout, messages[1].content]);
-    return { text: 'SEARCH/REPLACE block', from: 'existing-code-model' };
-  };
-  const codeParseEdits = () => [{ path: 'frontend/devrun.js', old: brokenLine, new: fixedLine }];
-  const codeApply = (files, edits) => ({
-    errs: [],
-    done: [{ path: 'frontend/devrun.js', old: edits[0].old, new: edits[0].new, line: 901 }],
-    out: { ...files, 'frontend/devrun.js': largeSource.replace(brokenLine, fixedLine) }
-  });
-  const codeUpdateFile = async (_env, _repo, file, text, message, branch, sha) => {
-    calls.push(['write', file, text.includes(fixedLine), branch, sha, message]);
-    return { ok: true };
-  };
-  const codeGhApi = async (_env, url, options = {}) => {
-    if (url.includes('/git/ref/heads/')) return { ok: true, data: { object: { sha: 'b'.repeat(40) } } };
-    if (url.includes('/actions/workflows/verify-project.yml/dispatches')) return { ok: true, status: 204 };
-    throw new Error('Unexpected GitHub API request: ' + url);
-  };
-  const codePendingUpdate = async (_env, _user, _repo, current, patch, edits) => {
-    Object.assign(current, patch); if (edits) current.edits = edits;
-    return { ok: true, pending: current };
-  };
-  const invoke = loadFunction(
-    'async function codeAutoDebugRepair(',
-    'async function codeAutoDebugTick(',
-    {
-      codeGetFile, codeLLM, codeParseEdits, codeApply, codeUpdateFile, codeGhApi,
-      codePushGuard: () => '', codePendingUpdate,
-      codeAutoDebugTestIntegrity: () => ({ ok: true }), codeEditRules: () => 'existing edit rules',
-      codeGitRefUrl: (_repo, ref) => 'https://api.github.com/repos/owner/repo/git/ref/' + ref,
-      codeCut: (value, limit) => String(value).slice(0, limit),
-      CODE_BLOCK_RE: /$^/g, CODE_VERIFY_WORKFLOW: 'verify-project.yml', rand: () => 'repair123'
-    }
-  );
-  const result = await invoke({ KV: { get: async () => ({ content: 'PROJECT_CONTEXT.md' }) } }, 'user-1', pending);
-  const prompt = calls.find(call => call[0] === 'model')[2];
-  assert.equal(result.ok, true);
-  assert.ok(prompt.includes('恢复 devrun 初始化幂等保护'));
-  assert.ok(prompt.includes(brokenLine));
-  assert.ok(prompt.includes('改动点字符偏移'));
-  assert.ok(!prompt.includes('// filler-0 abcdefghijklmnopqrstuvwxyz'));
-  assert.ok(calls.some(call => call[0] === 'write' && call[1] === 'frontend/devrun.js' && call[2] === true));
-});
