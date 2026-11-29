@@ -70,13 +70,13 @@ if (!started.pending && /NEED_MORE/i.test(String(started.reply || started.msg ||
   if (!sourceResponse.ok) throw new Error('Could not fetch requested file context: HTTP ' + sourceResponse.status);
   const sourceData = await sourceResponse.json();
   const sourceText = Buffer.from(sourceData.content || '', 'base64').toString('utf8');
-  const tail = sourceText.split(/\\r?\\n/).slice(-8).join('\\n');
+  const tail = sourceText.split(/\r?\n/).slice(-8).join('\n');
   started = await api('/api/code', {
     method: 'POST',
     body: JSON.stringify({
       code_mode: true,
       code_project: '聚合体',
-      text: '你刚才要求提供 tests/homepage-devbench.test.cjs 文件末尾 3–5 行原文。下面提供末尾 8 行（保留缩进）：\\n' + tail + '\\n请继续刚才的故障注入任务，仍然只修改这个文件。'
+      text: '你刚才要求提供 tests/homepage-devbench.test.cjs 文件末尾 3–5 行原文。下面提供末尾 8 行（保留缩进）：\n' + tail + '\n请继续刚才的故障注入任务，仍然只修改这个文件。'
     })
   });
 }
