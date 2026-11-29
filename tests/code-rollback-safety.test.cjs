@@ -80,6 +80,7 @@ function rollbackHarness({ currentFileSha, currentFileMode = '100644' }) {
     codeGitRefWriteUrl: (_repo, ref) => 'https://api.github.com/repos/' + repo + '/git/ref/' + ref,
     codeGhApi,
     codePathOk: value => typeof value === 'string' && !value.split('/').includes('..'),
+    codePathProtected: value => /(^|\/)\.git(?:\/|$)|(^|\/)\.env(?:$|[.\/])|(^|\/)(?:secrets?|credentials?|private|certs?|certificates?|keys?|tokens?|backups?)(?:\/|$)|\.(?:pem|p12|pfx|key|keystore|jks)$/i.test(String(value || '')),
     codeHistorySave: async (_env, _user, _repo, rows) => { savedHistory.push(...rows); }
   });
   return { invoke, calls, savedHistory, item };
