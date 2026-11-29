@@ -274,3 +274,30 @@ test('P2-AUTO-RUNTIME-007: failed task-branch cleanup must never be reported as 
   assert.ok(h.calls.some(call => call[0] === 'discard'), 'cleanup must be attempted');
   assert.ok(h.calls.some(call => call[0] === 'kv.put'), 'cleanup failure must remain visible in persisted task state');
 });
+
+
+test('P2-AUTO-RUNTIME-008: branch deletion failure releases the discard lock but preserves the pending record', async () => {
+  const pending = failedPending({ status: 'rolling_back' });
+  const actions = [];
+  const invoke = loadFunction(
+    'async function codePendingDiscard(',
+    '// v108：cron 扫 KV 里遗留的待处理记录',
+    {
+      codePendingRepo: () => pending.repo,
+      codeClaimState: async () => ({ ok: true, pending, version: 4 }),
+      codeClaimCall: async (_env, _user, _repo, action) => {
+        actions.push(action);
+        return { ok: true };
+      },
+      codeDeleteBranch: async () => ({ ok: false, status: 403, msg: 'branch deletion denied' })
+    }
+  );
+  const env = { KV: { delete: async () => actions.push('kv.delete') } };
+  const result = await invoke(env, 'user-1', pending.repo, pending, true);
+  assert.equal(result.ok, false);
+  assert.equal(result.cleared, false);
+  assert.equal(result.branch_deleted, false);
+  assert.deepEqual(actions, ['discard', 'discard-release']);
+  assert.equal(actions.includes('clear'), false);
+  assert.equal(actions.includes('kv.delete'), false);
+});
