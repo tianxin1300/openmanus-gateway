@@ -192,8 +192,8 @@ test('rollback creates a new commit and never force-moves the base branch', () =
   assert.match(rollback, /method: "POST"/);
   assert.match(rollback, /parents: \[currentSha\]/);
   assert.match(rollback, /base_tree: currentTree/);
-  assert.match(rollback, /rawPaths = Array\\.isArray\\(item\\.files\\)/);
-  assert.match(rollback, /codePathOk\\(path\\) \\|\\| codePathProtected\\(path\\)/);
+  assert.match(rollback, /rawPaths = Array\.isArray\(item\.files\)/);
+  assert.match(rollback, /codePathOk\(path\) \|\| codePathProtected\(path\)/);
   assert.match(rollback, /treeChanges\.push\(entry \?/);
   assert.match(rollback, /拒绝执行整仓库回滚/);
   assert.match(rollback, /force: false/);
