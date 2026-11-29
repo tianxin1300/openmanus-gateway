@@ -286,7 +286,7 @@ test('RUN-LIFECYCLE-11: selected history refresh reads the remote Actions result
   });
   const env = makeEnv();
   await f.codePersistRun(env, 'user-1', run('owner/alpha', 'feature/alpha', {
-    status: 'in_progress', state: 'running', conclusion: null, phase: 'testing',
+    run_id: '812345', status: 'in_progress', state: 'running', conclusion: null, phase: 'testing',
     phase_history: [{ phase: 'queued', at: '2026-11-30T11:00:00.000Z' }, { phase: 'testing', at: '2026-11-30T11:01:00.000Z' }]
   }));
   const refreshed = await f.codeRefreshRun(env, 'user-1', { repo: 'owner/alpha', run_id: '812345' });
