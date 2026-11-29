@@ -6792,6 +6792,27 @@ function renderRunnerRecordDetail(record) {
     }catch(error){refresh.disabled=false;refresh.textContent="刷新远端状态";content.textContent+="\n\n刷新失败："+(error.message||String(error));}
   };
   links.appendChild(refresh);
+  if (kind === "both") {
+    childRuns.forEach(run => {
+      if (run.status !== "completed" || !["failure", "cancelled", "timed_out", "action_required"].includes(String(run.conclusion || ""))) return;
+      const targetKind = run.kind === "worker" ? "worker" : "deploy";
+      const retry = document.createElement("button"); retry.type = "button"; retry.className = "sec";
+      retry.textContent = "仅重试失败的" + (targetKind === "worker" ? " Worker" : " Pages") + "子任务";
+      retry.style.cssText = "display:block;margin-top:8px;width:100%;";
+      retry.onclick = async () => {
+        if (!window.confirm("只重跑失败的" + (targetKind === "worker" ? " Worker" : " Pages") + "部署子任务；另一项保持原状态。此操作会再次触发生产部署，确认继续？")) return;
+        retry.disabled = true; retry.textContent = "正在请求重试…";
+        try {
+          const response = await authFetch(GATEWAY + "/api/code/retry", { method: "POST", headers: { "Content-Type": "application/json", "Accept": "application/json" }, body: JSON.stringify({ kind: "both", target_kind: targetKind, run_id: id, confirm_production: true }) });
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok || !result.ok) throw new Error(result.msg || ("重试失败（HTTP " + response.status + "）"));
+          renderRunnerRecordDetail({ ...result, run_id: result.run_id || result.request_id || id });
+          await loadRunHistory();
+        } catch (error) { retry.disabled = false; retry.textContent = "仅重试失败的" + (targetKind === "worker" ? " Worker" : " Pages") + "子任务"; content.textContent += "\n\n重试失败：" + (error.message || String(error)); }
+      };
+      links.appendChild(retry);
+    });
+  }
   if(hasActiveRun){
     const cancel=document.createElement("button"); cancel.type="button"; cancel.className="sec"; cancel.textContent="取消远端任务";
     cancel.style.cssText="display:block;margin-top:8px;width:100%;";
