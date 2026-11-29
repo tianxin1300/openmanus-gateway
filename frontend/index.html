@@ -5948,6 +5948,7 @@ const bestPlace = (list, q) => {
     <button id="wb-branch-preview" class="sec" type="button" title="构建当前临时分支的独立 Pages 预览">临时预览</button>
     <button id="wb-both" class="sec" type="button" title="触发 GitHub Actions：前端 build 与 Worker deploy 并行执行，日志收纳在统一运行日志">同时启动</button>
     <button id="wb-local-preview" class="sec" type="button" title="在独立页面打开当前编辑器内容">独立预览</button>
+    <button id="wb-open-logs" class="sec" type="button" title="一键切换到 Pages / Worker 运行日志">查看日志</button>
     <button id="wb-ci" class="sec" type="button" title="触发 GitHub Actions：checkout → npm install → npm test → npm run build，并把结果回传到开发台">运行 / 验证</button>
     <button id="wb-deploy" class="sec" type="button" title="验证通过后构建并部署到 Cloudflare Pages">部署</button>
     <button id="wb-complete" class="sec" type="button" title="根据当前文件和光标上下文生成 AI 补全建议；预览后再插入">AI补全</button>
@@ -7162,6 +7163,7 @@ window.openLocalTaskPreview = openLocalTaskPreview;
 window.addEventListener("open-local-task-preview", () => { try { openLocalTaskPreview(); } catch (error) { say(error.message, true); } });
 g("wb-close").addEventListener("click", closeWb);
 g("wb-save").addEventListener("click", save);
+g("wb-open-logs").addEventListener("click", () => { setTerminalPanel("logs"); loadRunHistory(); });
 g("wb-complete").addEventListener("click", requestAiCompletion);
 g("wb-both").addEventListener("click", runBoth);
 g("wb-local-preview").addEventListener("click", () => {
