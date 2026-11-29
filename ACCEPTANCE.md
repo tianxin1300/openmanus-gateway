@@ -867,3 +867,27 @@ npm test
 - 并发取消测试及测试夹具：ec41d98e9ff36d7643e0ec26965e05c27dbc3bf9
 
 验收状态：已通过同一代码 SHA `96d7cd39d3832d15eee4269a859a1a7417a2c05a` 的完整 CI。`test-project #1495`（Run ID `46317959820`）：Node TAP 360/360 通过、0 失败；Build 通过；Chromium · iPhone 14、WebKit · iPhone 14、WebKit · iPhone 13 Pro、WebKit · iPad 9th generation 各 13/13 通过；GitHub branch/PR lifecycle E2E 与 Workbench merge transaction GitHub API E2E 均通过。独立 Preview `deploy-branch-preview #247`（Run ID `46318012680`）测试、构建、部署、curl HTTP 200 与 Playwright 打开检查均通过。Playwright 浏览器缓存命中，日志明确显示浏览器二进制下载跳过。\n\n**第10项状态：冻结。** 后续不再进行重复实现或常规重构；只有出现可复现的状态错误、取消/重试竞态、安全漏洞或回归测试失败，才重新打开第10项。未合并 PR、未部署生产。
+
+## 26. 2026-11-30 推进记录补记：第10项冻结与后续失败核查
+
+### 第10项冻结边界
+
+- 第10项（任务状态、阶段、取消/重试生命周期）沿用第25节冻结结论；本补记不把后续安全审查重新归入第10项，也不新增第10项功能或重复执行其专项验收。
+- 2026-11-30 后续提交中，历史回滚受保护路径校验、Diff 敏感文件内容脱敏、重命名前后路径保护，归属第8项 Diff/回滚安全与第9项权限边界；不得记为第10项进度。
+- 当前 PR #175 仍为 Draft / Open，分支 `code/task-lifecycle-20261130`，HEAD：`225a9e70c0cfdcd84e6f1cd2ff4305c9cc7aaba0`。不合并、不部署生产。
+
+### 最新真实 CI 结果（失败，不得标记通过）
+
+- Workflow：`test-project #1505`，Run ID `46319846881`，对应上述 HEAD。
+- Job ID：`141525182224`；`Execute tests` 失败。
+- Node TAP：308 项，305 pass、3 fail、0 skipped；构建/其他步骤状态不能覆盖测试失败结论。
+- 已从该 Job 日志确认的首个明确错误：`tests/workbench-acceptance.test.cjs:1787` 存在非法正则表达式，Node.js 报 `SyntaxError: Invalid regular expression flags`，导致该测试文件无法加载。日志中的表达式为 `/secret-value|\\\\.env\\\\.production|secrets\\\\/service\\\\.json/`；需要在统一检查测试源码与夹具后修正转义，不得删除或弱化安全断言。
+- 该次失败不能归咎于第10项，也不能声称第8/9项已通过验收。修复前不重跑整套工作流；先整体核对受保护路径、Diff 脱敏、rename 两端校验及其测试，再一次性修复并提交。
+- Run #1503（Run ID `46319731078`）此前也失败；其失败原因尚未在本补记中完成日志核实，不作推断。
+
+### 防止重复消耗 CI 的执行约束
+
+1. 第10项保持冻结；除非出现新的、可复现的生命周期状态错误或取消/重试竞态，否则不触碰其实现与专项测试。
+2. 同一安全问题的源码、测试夹具、静态断言和文档必须先整体核对，再作为一个修复批次提交；禁止逐文件拆成多次提交触发重复 CI。
+3. 失败后先读失败 Job 日志，确认具体测试名、文件、行号和实际错误；不得盲目重跑或重复提交尚未修正的文件。
+4. 本节记录的是失败事实和待修复项，不是验收通过声明。只有修复后同一代码 SHA 的验证结果全部通过，才能更新对应第8/9项状态。
