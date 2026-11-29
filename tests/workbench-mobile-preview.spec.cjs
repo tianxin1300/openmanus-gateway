@@ -8,6 +8,22 @@ async function mobileCase(id, input, operation, expected, failureRule, run) {
   await run();
 }
 
+// Layout checks intentionally bypass the login overlay, matching the isolated UI suite.
+// This does not mock Worker APIs or claim to test authentication.
+async function openMobileWorkbench(page) {
+  await page.addInitScript(() => localStorage.setItem('openmanus_token', 'playwright-mobile-token'));
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.addStyleTag({ content: '#auth-mask { display: none !important; }' });
+  await page.evaluate(() => {
+    const mask = document.getElementById('auth-mask');
+    if (mask) mask.classList.add('hidden');
+    document.body.classList.remove('auth-locked');
+  });
+  await expect(page.locator('#auth-mask')).toBeHidden();
+  await page.locator('#wb-open').click();
+  await expect(page.locator('#wb')).toBeVisible();
+}
+
 test('WB3-MOBILE-001: Pages preview serves the real document', async ({ page }) => {
   await mobileCase('WB3-MOBILE-001',{url:'/'},'GET real Pages preview document','HTTP 200 and visible body','preview is not HTTP 200 or body is absent',async()=>{
     const response=await page.goto('/',{waitUntil:'domcontentloaded'});
@@ -108,8 +124,7 @@ test('WB3-MOBILE-010: narrow 320px viewport still has no horizontal overflow', a
 // These assert rendered controls/layout; they do not claim physical-device keyboard behavior.
 test('WB3-MOBILE-011: file search control fits the narrow sidebar', async ({ page }) => {
   await mobileCase('WB3-MOBILE-011',{selector:'#wb-file-search',viewport:'iPhone profile'},'open workbench and measure search input bounds','search input fits its containing sidebar','search input is clipped or wider than sidebar',async()=>{
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.locator('#wb-open').click();
+    await openMobileWorkbench(page);
     const search=page.locator('#wb-file-search');
     await expect(search).toHaveCount(1);
     const rect=await search.boundingBox();
@@ -121,8 +136,7 @@ test('WB3-MOBILE-011: file search control fits the narrow sidebar', async ({ pag
 
 test('WB3-MOBILE-012: editor text area uses wrapping-safe sizing', async ({ page }) => {
   await mobileCase('WB3-MOBILE-012',{selector:'#wb-editor textarea'},'open workbench and inspect computed editor sizing','textarea width constrained to editor and box sizing border-box','textarea exceeds editor width or is missing',async()=>{
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.locator('#wb-open').click();
+    await openMobileWorkbench(page);
     const editor=page.locator('#wb-editor textarea');
     await expect(editor).toHaveCount(1);
     const metrics=await editor.evaluate(el=>({width:el.getBoundingClientRect().width,parent:el.parentElement.getBoundingClientRect().width,box:getComputedStyle(el).boxSizing,wrap:getComputedStyle(el).whiteSpace}));
@@ -134,8 +148,7 @@ test('WB3-MOBILE-012: editor text area uses wrapping-safe sizing', async ({ page
 
 test('WB3-MOBILE-013: project selector remains inside workbench toolbar', async ({ page }) => {
   await mobileCase('WB3-MOBILE-013',{selector:'#wb-project'},'open workbench and compare selector with toolbar bounds','selector contained by toolbar','selector clipped beyond toolbar or absent',async()=>{
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.locator('#wb-open').click();
+    await openMobileWorkbench(page);
     const selector=page.locator('#wb-project');
     await expect(selector).toHaveCount(1);
     const rect=await selector.boundingBox();
@@ -148,8 +161,7 @@ test('WB3-MOBILE-013: project selector remains inside workbench toolbar', async 
 
 test('WB3-MOBILE-014: branch identity truncates rather than widening toolbar', async ({ page }) => {
   await mobileCase('WB3-MOBILE-014',{selector:'#wb-branch'},'open workbench and inspect branch label overflow policy','branch label has bounded width and ellipsis','branch label can expand beyond its toolbar allocation',async()=>{
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.locator('#wb-open').click();
+    await openMobileWorkbench(page);
     const branch=page.locator('#wb-branch');
     await expect(branch).toHaveCount(1);
     const style=await branch.evaluate(el=>({maxWidth:getComputedStyle(el).maxWidth,overflow:getComputedStyle(el).overflow,textOverflow:getComputedStyle(el).textOverflow}));
@@ -161,8 +173,7 @@ test('WB3-MOBILE-014: branch identity truncates rather than widening toolbar', a
 
 test('WB3-MOBILE-015: preview and result panels do not exceed right pane', async ({ page }) => {
   await mobileCase('WB3-MOBILE-015',{selectors:['#wb-preview','#wb-res']},'open workbench and measure both output panels','each output panel width <= right pane width','any output panel expands beyond right pane',async()=>{
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.locator('#wb-open').click();
+    await openMobileWorkbench(page);
     const right=page.locator('#wb-right');
     await expect(right).toHaveCount(1);
     for(const selector of ['#wb-preview','#wb-res']){
@@ -176,8 +187,7 @@ test('WB3-MOBILE-015: preview and result panels do not exceed right pane', async
 
 test('WB3-MOBILE-016: preview refresh control has a visible tap target', async ({ page }) => {
   await mobileCase('WB3-MOBILE-016',{selector:'#wb-prev-refresh'},'open workbench and measure refresh button','visible button at least 28 by 28 CSS px','refresh control is hidden or too small',async()=>{
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.locator('#wb-open').click();
+    await openMobileWorkbench(page);
     const button=page.locator('#wb-prev-refresh');
     await expect(button).toBeVisible();
     const rect=await button.boundingBox();
@@ -189,8 +199,7 @@ test('WB3-MOBILE-016: preview refresh control has a visible tap target', async (
 
 test('WB3-MOBILE-017: run result panel is mounted independently of preview iframe', async ({ page }) => {
   await mobileCase('WB3-MOBILE-017',{selectors:['#wb-preview','#wb-res']},'open workbench and inspect output panel identity','preview iframe and result panel are distinct mounted elements','result area missing or aliases preview iframe',async()=>{
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.locator('#wb-open').click();
+    await openMobileWorkbench(page);
     await expect(page.locator('#wb-preview')).toHaveCount(1);
     await expect(page.locator('#wb-res')).toHaveCount(1);
     const same=await page.evaluate(()=>document.querySelector('#wb-preview')===document.querySelector('#wb-res'));
@@ -200,8 +209,7 @@ test('WB3-MOBILE-017: run result panel is mounted independently of preview ifram
 
 test('WB3-MOBILE-018: terminal output remains inside its own scroll container', async ({ page }) => {
   await mobileCase('WB3-MOBILE-018',{selector:'#wb-terminal'},'open workbench and inspect terminal containment','terminal has bounded height and vertical overflow handling','terminal output can expand page or is missing',async()=>{
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.locator('#wb-open').click();
+    await openMobileWorkbench(page);
     const terminal=page.locator('#wb-terminal');
     await expect(terminal).toHaveCount(1);
     const style=await terminal.evaluate(el=>({height:el.getBoundingClientRect().height,overflow:getComputedStyle(el).overflow,minHeight:getComputedStyle(el).minHeight}));
@@ -212,8 +220,7 @@ test('WB3-MOBILE-018: terminal output remains inside its own scroll container', 
 
 test('WB3-MOBILE-019: run log disclosure remains reachable in workbench', async ({ page }) => {
   await mobileCase('WB3-MOBILE-019',{selector:'#wb-runlogs'},'open workbench and inspect run log disclosure bounds','run log disclosure is present and within viewport width','run log disclosure missing or horizontally clipped',async()=>{
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.locator('#wb-open').click();
+    await openMobileWorkbench(page);
     const logs=page.locator('#wb-runlogs');
     await expect(logs).toHaveCount(1);
     const rect=await logs.boundingBox();
@@ -225,8 +232,7 @@ test('WB3-MOBILE-019: run log disclosure remains reachable in workbench', async 
 
 test('WB3-MOBILE-020: close control remains reachable after opening workbench', async ({ page }) => {
   await mobileCase('WB3-MOBILE-020',{selector:'#wb-close'},'open workbench and measure close control','visible close control inside viewport','close control missing, hidden, or clipped',async()=>{
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.locator('#wb-open').click();
+    await openMobileWorkbench(page);
     const close=page.locator('#wb-close');
     await expect(close).toBeVisible();
     const rect=await close.boundingBox();
