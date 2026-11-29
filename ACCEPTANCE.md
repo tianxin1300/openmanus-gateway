@@ -214,6 +214,20 @@ npm test
 
 测试边界：Node 测试使用隔离 KV 与 GitHub API 模拟验证 Worker 函数；Playwright 验证移动端界面。独立 Preview 验证临时分支页面 HTTP 200 和页面打开。以上不代表生产环境已部署本次代码，也不代表真实生产部署已执行。
 
+### PROJECT-CONTEXT-01～03 — 项目全景生成、脱敏与完整性
+
+自动化测试：`tests/code-auto-debug.test.cjs` 中的 `P2-CONTEXT-001～003`。
+
+测试覆盖：
+- 每次代码项目任务读取授权仓库文件树，读取 README、package.json 和架构/验收文档，生成带用途、脚本、顶层目录及完整安全文件清单的 `PROJECT_CONTEXT.md` 内容。
+- 排除 .env、密钥目录、凭据文件等敏感路径；文档中的 GitHub token、Bearer token、API key 等值必须脱敏。
+- GitHub 文件树被截断或项目结构超过上下文上限时，停止调用 Agent，不允许以残缺结构继续修改。
+- 项目全景内容持久化到用户授权项目对应的 KV 项目上下文记录，并在模型修改前注入任务提示。
+
+实现边界：当前 `PROJECT_CONTEXT.md` 是带文件路径标识的 KV 持久化上下文工件，不是自动提交到 GitHub 仓库根目录的跟踪文件；它不会混入用户代码变更或临时分支合并差异。
+
+通过条件：`P2-CONTEXT-001～003` 全部通过。
+
 ### WORKBENCH-04 — 文件级审核
 
 自动化测试：ACCEPTANCE REVIEW-01: rejected file is absent from the final merge diff
