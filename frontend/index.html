@@ -6888,6 +6888,35 @@ function renderRunnerRecordDetail(record) {
       links.appendChild(retry);
     });
   }
+  const retryableConclusion = ["failure", "cancelled", "timed_out", "action_required"].includes(String(record.conclusion || "").toLowerCase());
+  if (kind !== "both" && ["deploy", "verify"].includes(kind) && record.status === "completed" && retryableConclusion && /^\\d+$/.test(id)) {
+    const retry = document.createElement("button"); retry.type = "button"; retry.className = "sec";
+    retry.textContent = kind === "deploy" ? "重试失败的 Pages 部署任务" : "重试失败的验证任务";
+    retry.style.cssText = "display:block;margin-top:8px;width:100%;";
+    retry.onclick = async () => {
+      const production = kind === "deploy";
+      const message = production
+        ? "重新运行失败的 Pages 部署任务会再次触发生产部署，确认继续？"
+        : "重新运行失败的验证任务会再次执行项目命令（npm install / test / build），确认继续？";
+      if (!window.confirm(message)) return;
+      retry.disabled = true; retry.textContent = "正在请求重试…";
+      try {
+        const payload = { kind, run_id: id };
+        if (production) payload.confirm_production = true;
+        else payload.confirm_command = true;
+        const response = await authFetch(GATEWAY + "/api/code/retry", { method: "POST", headers: { "Content-Type": "application/json", "Accept": "application/json" }, body: JSON.stringify(payload) });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !result.ok) throw new Error(result.msg || ("重试失败（HTTP " + response.status + "）"));
+        renderRunnerRecordDetail({ ...result, run_id: result.run_id || result.request_id || id });
+        await loadRunHistory();
+      } catch (error) {
+        retry.disabled = false;
+        retry.textContent = kind === "deploy" ? "重试失败的 Pages 部署任务" : "重试失败的验证任务";
+        content.textContent += "\n\n重试失败：" + (error.message || String(error));
+      }
+    };
+    links.appendChild(retry);
+  }
   if(hasActiveRun){
     const cancel=document.createElement("button"); cancel.type="button"; cancel.className="sec"; cancel.textContent="取消远端任务";
     cancel.style.cssText="display:block;margin-top:8px;width:100%;";
