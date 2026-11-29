@@ -86,11 +86,21 @@ jobs:
           new_sqlite_classes = ["CodeClaimDO"]
           EOF
 
-          KV_VALUE_RESPONSE="$(curl -sS -X PUT "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces/$KV_NAMESPACE_ID/values/$(python3 -c 'import os,urllib.parse; print(urllib.parse.quote("token:"+os.environ["WORKER_TEST_TOKEN"], safe=""))')" \
-            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-            -H "Content-Type: text/plain" \
-            --data-binary "workbench-e2e")"
-          printf '%s' "$KV_VALUE_RESPONSE" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("success"), ("KV value write failed: "+str(d.get("errors")))'
+          KV_VALUE_OK=false
+          for attempt in 1 2 3 4 5; do
+            KV_VALUE_RESPONSE="$(curl -sS -X PUT "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces/$KV_NAMESPACE_ID/values/$(python3 -c 'import os,urllib.parse; print(urllib.parse.quote("token:"+os.environ["WORKER_TEST_TOKEN"], safe=""))')" \
+              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              -H "Content-Type: text/plain" \
+              --data-binary "workbench-e2e")"
+            if printf '%s' "$KV_VALUE_RESPONSE" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("success") else 1)'; then
+              KV_VALUE_OK=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$KV_VALUE_OK" != "true" ]; then
+            printf '%s' "$KV_VALUE_RESPONSE" | python3 -c 'import json,sys; d=json.load(sys.stdin); raise SystemExit("KV value write failed after retries: "+str(d.get("errors")))'
+          fi
 
           npx --yes wrangler@4 deploy --config wrangler.e2e.toml 2>&1 | tee /tmp/wrangler-e2e-deploy.log
           echo "DO_PROVISIONED=true" >> "$GITHUB_ENV"
