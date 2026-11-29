@@ -1906,7 +1906,7 @@ test('homepage studio exposes a real simultaneous-deploy event button with persi
   assert.match(frontendStudioSource, /id = "om-both-start"/);
   assert.match(frontendStudioSource, /bothBtn\.addEventListener\("click", startBoth\)/);
   assert.match(frontendStudioSource, /api\("\/api\/code\/both", \{ method: "POST"/);
-  assert.match(frontendStudioSource, /body: JSON\.stringify\(\{ ref: "main" \}\)/);
+  assert.match(frontendStudioSource, /body: JSON\.stringify\(\{ ref: "main", confirm_production: true \}\)/);
   assert.match(frontendStudioSource, /api\("\/api\/code\/both", \{ method: "GET"/);
   assert.match(frontendStudioSource, /j\.request_id/);
   assert.match(frontendStudioSource, /j\.state === "success" \|\| j\.state === "failure"/);
