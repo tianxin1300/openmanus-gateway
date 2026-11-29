@@ -68,7 +68,7 @@ const request = [
   '--- BEGIN tests/homepage-devbench.test.cjs ---',
   sourceText,
   '--- END tests/homepage-devbench.test.cjs ---'
-].join('\\n');
+].join('\n');
 
 const started = await api('/api/code', {
   method: 'POST',
