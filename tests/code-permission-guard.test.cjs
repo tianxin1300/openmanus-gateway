@@ -252,7 +252,7 @@ test('P2-PERM-010: file rejection is owner-gated and requires explicit delete co
   const reject = load(sourceOf('async function codeWorkbenchBranchRejectFileUnlocked(', 'async function codeWorkbenchBranchRejectFile('), 'codeWorkbenchBranchRejectFileUnlocked', {
     codeRepoOk: () => true,
     codePathOk: path => !!path && !path.startsWith('/') && !path.split('/').includes('..'),
-    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/task' }),
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/task', baseCommit: 'base' }),
     codePushGuard: (_env, user) => user === 'owner' ? '' : '只有主人账号能推送',
     codeDeleteConfirmation: policy.codeDeleteConfirmation,
     codeGetFile: async (_env, _repo, _path, ref) => ref === 'base'
