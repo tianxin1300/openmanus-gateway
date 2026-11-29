@@ -43,7 +43,7 @@ test('P2-PREF-003: secret-like preferences are rejected instead of stored', asyn
     const result = await api.codePreferencesSave(env, 'user-a', 'owner/app', { personal_style: value });
     assert.equal(result.ok, false); assert.equal(result.status, 400);
   }
-  assert.equal(env.KV.data.size, 0);
+  assert.equal(env.data.size, 0);
 });
 test('P2-PREF-004: preference values are length-bounded and injected as style-only prompt context', async () => {
   const api = load();
