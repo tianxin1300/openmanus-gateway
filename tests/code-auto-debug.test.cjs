@@ -63,3 +63,24 @@ test('P2-AUTO-007: auto-repair only applies edits against files already changed 
   assert.ok(repair.includes('const applied = codeApply(files, edits)'));
   assert.ok(repair.includes('const changedPaths = [...new Set(applied.done.map'));
 });
+
+
+test('P2-AUTO-008: failed verification reads the request-matched structured Check Run, not the ZIP logs endpoint', () => {
+  const start = worker.indexOf('async function codeAutoDebugTick(');
+  const end = worker.indexOf('function codePendingView(', start);
+  const tick = worker.slice(start, end);
+  assert.ok(tick.includes('/check-runs?check_name='));
+  assert.ok(tick.includes('String(item.external_id || "") === String(auto.request_id || "")'));
+  assert.ok(tick.includes('diagnostic.output.summary'));
+  assert.doesNotMatch(tick, /actions\/jobs\/.*\/logs/);
+});
+
+test('P2-AUTO-009: verification workflow captures and redacts command output into a failure Check Run', () => {
+  const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'verify-project.yml'), 'utf8');
+  assert.match(workflow, /checks: write/);
+  assert.match(workflow, /tee \/tmp\/verify-test\.log/);
+  assert.match(workflow, /Publish bounded failure diagnostics/);
+  assert.match(workflow, /external_id: process\.env\.VERIFY_REQUEST_ID/);
+  assert.match(workflow, /OpenManus verification diagnostics/);
+  assert.match(workflow, /redact\(fs\.readFileSync/);
+});
