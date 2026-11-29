@@ -248,3 +248,24 @@ test('RUN-LIFECYCLE-08: workbench exposes remote cancel and persisted phase hist
   assert.match(detail, /\/api\/code\/cancel/);
   assert.match(detail, /阶段历史/);
 });
+
+test('RUN-LIFECYCLE-09: equal-length replacement history cannot erase previously persisted phase events', async () => {
+  const f = loadRunFunctions(), env = makeEnv();
+  const first = run('owner/alpha', 'feature/alpha', {
+    phase: 'modifying', status: 'in_progress', conclusion: null, state: 'running',
+    phase_history: [
+      { phase: 'queued', at: '2026-11-30T10:00:00.000Z' },
+      { phase: 'modifying', at: '2026-11-30T10:01:00.000Z' }
+    ]
+  });
+  await f.codePersistRun(env, 'user-1', first);
+  const replacement = run('owner/alpha', 'feature/alpha', {
+    phase: 'repairing', status: 'repairing', conclusion: null, state: 'repairing',
+    phase_history: [
+      { phase: 'queued', at: '2026-11-30T10:00:00.000Z' },
+      { phase: 'repairing', at: '2026-11-30T10:02:00.000Z' }
+    ]
+  });
+  await f.codePersistRun(env, 'user-1', replacement);
+  assert.deepEqual(Array.from(replacement.phase_history, x => x.phase), ['queued', 'modifying', 'repairing']);
+});

@@ -1312,7 +1312,22 @@ async function codePersistRun(env, user, record) {
     const previous = await env.KV.get(record.log_key, "json").catch(() => null);
     const incomingHistory = Array.isArray(record.phase_history) ? record.phase_history : [];
     const savedHistory = Array.isArray(previous && previous.phase_history) ? previous.phase_history : [];
-    const history = (savedHistory.length > incomingHistory.length ? savedHistory : incomingHistory).slice();
+    const history = [];
+    const seenHistory = new Set();
+    for (const event of [...savedHistory, ...incomingHistory]) {
+      if (!event || typeof event !== "object") continue;
+      const key = [event.phase || "", event.at || "", event.status || "", event.conclusion || ""].join("\\0");
+      if (seenHistory.has(key)) continue;
+      seenHistory.add(key);
+      history.push(event);
+    }
+    history.sort((a, b) => {
+      const atA = Date.parse(a.at || ""), atB = Date.parse(b.at || "");
+      if (Number.isFinite(atA) && Number.isFinite(atB)) return atA - atB;
+      if (Number.isFinite(atA)) return -1;
+      if (Number.isFinite(atB)) return 1;
+      return 0;
+    });
     const phase = codeTaskPhase(record);
     const last = history[history.length - 1];
     if (!last || last.phase !== phase) history.push({ phase, at: now, status: String(record.status || ""), conclusion: record.conclusion || null });
