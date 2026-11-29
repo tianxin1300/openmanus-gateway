@@ -1784,7 +1784,10 @@ test('ACCEPTANCE DIFF-PROTECTED-PATH-01: compare diffs never expose protected fi
   const result = await diff({}, 'user-1', 'tianxin1300/openmanus-gateway');
   assert.equal(result.ok, true);
   assert.deepEqual(result.files.map(file => file.path), ['src/app.js']);
-  assert.doesNotMatch(JSON.stringify(result), /secret-value|\\.env\\.production|secrets\\/service\\.json/);
+  const serialized = JSON.stringify(result);
+  assert.equal(serialized.includes('secret-value'), false);
+  assert.equal(serialized.includes('.env.production'), false);
+  assert.equal(serialized.includes('secrets/service.json'), false);
 });
 
 

@@ -306,6 +306,8 @@ test('P2-PERM-012: merge cannot implicitly delete or restore unaccepted files wi
   let compareCalls = 0, rejected = 0, branchDeletes = 0;
   const merge = load(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeWorkbenchBranchMerge('), 'codeWorkbenchBranchMergeUnlocked', {
     codeRepoOk: () => true,
+    codePathOk: value => typeof value === 'string' && !!value && !value.split('/').includes('..') && !value.startsWith('/'),
+    codePathProtected: value => /(^|\\/)\\.git(?:\\/|$)|(^|\\/)\\.env(?:$|[.\\/])|(^|\\/)(?:secrets?|credentials?|private|certs?|certificates?|keys?|tokens?|backups?)(?:\\/|$)|\\.(?:pem|p12|pfx|key|keystore|jks)$/i.test(String(value || '')),
     codePushGuard: () => '',
     codeWorkbenchBranchKey: () => 'branch-key',
     codeDeleteConfirmation: policy.codeDeleteConfirmation,
