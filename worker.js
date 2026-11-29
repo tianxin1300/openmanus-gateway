@@ -1763,26 +1763,47 @@ async function codeRetryRun(env, user, body = {}) {
     }
     const repo = old.repo || codeVerifyRepo(env);
     if (!codeRepoOk(env, repo)) return { ok: false, status: 403, msg: "运行仓库不在允许名单里" };
-    const claimed = await codeRunnerLockCall(env, user, "claim", { request_id: old.request_id, repo, ref: old.ref, started_at: old.started_at });
-    if (!claimed || !claimed.ok) return { ok: false, status: 409, msg: claimed && claimed.msg || "并行任务锁不可用，未触发重试" };
-    const rerun = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/actions/runs/" + encodeURIComponent(String(target.run_id)) + "/rerun-failed-jobs", { method: "POST" });
-    if (!rerun.ok) {
-      await codeRunnerLockCall(env, user, "release", { request_id: old.request_id });
-      return { ok: false, status: rerun.status, msg: "请求 GitHub 重跑目标子任务失败：" + rerun.msg };
+    // A retry is a distinct operation: never reuse the parent task ID as the lock token.
+    // CodeRunnerDO treats an identical request_id as an idempotent claim, which would let
+    // concurrent retries of the same child pass through together.
+    const retryLockId = "parallel-retry:" + targetKind + ":" + runId + ":" + Date.now() + ":" + Math.random().toString(36).slice(2);
+    const claimed = await codeRunnerLockCall(env, user, "claim", {
+      request_id: retryLockId, repo, ref: old.ref, started_at: old.started_at
+    });
+    if (!claimed || !claimed.ok) return { ok: false, status: 409, msg: claimed && claimed.msg || "并行任务重试锁不可用，未触发重复重跑" };
+    try {
+      // Re-read authoritative state after acquiring the lock; a prior request may have
+      // already accepted this retry while this request was waiting.
+      const latest = env.KV ? await env.KV.get(key, "json").catch(() => null) : old;
+      if (!latest || latest.kind !== "both" || String(latest.run_id || latest.request_id || "") !== runId) {
+        return { ok: false, status: 409, msg: "并行任务状态已变化，未触发重试" };
+      }
+      const latestTarget = (latest.runs || []).find(item => item.kind === targetKind);
+      if (!latestTarget || !/^\d+$/.test(String(latestTarget.run_id || "")) ||
+          latestTarget.status !== "completed" ||
+          !["failure", "cancelled", "timed_out", "action_required"].includes(String(latestTarget.conclusion || ""))) {
+        return { ok: false, status: 409, msg: "目标子任务状态已变化或已被重试，未重复触发" };
+      }
+      const latestRepo = latest.repo || codeVerifyRepo(env);
+      if (!codeRepoOk(env, latestRepo)) return { ok: false, status: 403, msg: "运行仓库不在允许名单里" };
+      const rerun = await codeGhApi(env, "https://api.github.com/repos/" + latestRepo + "/actions/runs/" + encodeURIComponent(String(latestTarget.run_id)) + "/rerun-failed-jobs", { method: "POST" });
+      if (!rerun.ok) return { ok: false, status: rerun.status, msg: "请求 GitHub 重跑目标子任务失败：" + rerun.msg };
+      latestTarget.status = "queued"; latestTarget.conclusion = null; latestTarget.state = "queued";
+      latestTarget.error_lines = []; latestTarget.logs = []; latestTarget.failed_step = ""; latestTarget.watch_error = "";
+      latestTarget.retry_count = Number(latestTarget.retry_count || 0) + 1;
+      latestTarget.retry_at = new Date().toISOString();
+      latest.status = "in_progress"; latest.conclusion = null; latest.state = "running";
+      latest.phase = "modifying"; latest.updated_at = latestTarget.retry_at;
+      latest.error_lines = []; latest.logs = [];
+      latest.phase_history = Array.isArray(latest.phase_history) ? latest.phase_history : [];
+      if (!latest.phase_history.length || latest.phase_history[latest.phase_history.length - 1].phase !== "modifying") latest.phase_history.push({ phase: "modifying", at: latest.updated_at, status: latest.status, conclusion: null });
+      if (env.KV) await env.KV.put(key, JSON.stringify(latest), { expirationTtl: 86400 });
+      await codePersistRun(env, user, latest);
+      await codeRunnerUpdate(env, user, latest);
+      return { ok: true, ...latest, retried_kind: targetKind, message: "只重跑了失败的" + (targetKind === "worker" ? " Worker" : " Pages") + "子任务，另一项保持原状态" };
+    } finally {
+      await codeRunnerLockCall(env, user, "release", { request_id: retryLockId });
     }
-    target.status = "queued"; target.conclusion = null; target.state = "queued";
-    target.error_lines = []; target.logs = []; target.failed_step = ""; target.watch_error = "";
-    target.retry_count = Number(target.retry_count || 0) + 1;
-    target.retry_at = new Date().toISOString();
-    old.status = "in_progress"; old.conclusion = null; old.state = "running";
-    old.phase = "modifying"; old.updated_at = target.retry_at;
-    old.error_lines = []; old.logs = [];
-    old.phase_history = Array.isArray(old.phase_history) ? old.phase_history : [];
-    if (!old.phase_history.length || old.phase_history[old.phase_history.length - 1].phase !== "modifying") old.phase_history.push({ phase: "modifying", at: old.updated_at, status: old.status, conclusion: null });
-    if (env.KV) await env.KV.put(key, JSON.stringify(old), { expirationTtl: 86400 });
-    await codePersistRun(env, user, old);
-    await codeRunnerUpdate(env, user, old);
-    return { ok: true, ...old, retried_kind: targetKind, message: "只重跑了失败的" + (targetKind === "worker" ? " Worker" : " Pages") + "子任务，另一项保持原状态" };
   }
   const kind = body.kind === "deploy" ? "deploy" : "verify";
   const ownerGuard = codeOwnerGuard(env, user, kind === "deploy" ? "重试生产部署" : "重试项目命令");
