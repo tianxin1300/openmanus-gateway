@@ -142,7 +142,7 @@ testCase('066','历史回滚','protected path guard','reject','回滚写入受�
 testCase('067','历史回滚','history files=[]','reject','无文件清单拒绝整仓回滚','缺失路径清单回滚整个仓库',async()=>{let calls=0;const f=evaluate(rollbackSource,'codeRollback',{codeHistoryLoad:async()=>[{id:'x',repo:'owner/repo',previous_sha:'a'.repeat(40),files:[]}],codeVerifyRef:x=>x,codeRepoOk:()=>true,codePushGuard:()=>'',codeGitRefUrl:()=>'/ref',codeGhApi:async()=>{calls++;return{ok:true}}});const r=await f.codeRollback({},'owner',{repo:'owner/repo',id:'x'});assert.equal(r.ok,false);assert.equal(calls,1);});
 testCase('068','历史回滚','truncated Git tree','reject','树结果截断时不创建回滚 commit','不完整文件树仍提交',()=>{assert.match(rollbackSource,/data\.truncated/);assert.match(rollbackSource,/拒绝执行整仓库回滚/);});
 testCase('069','历史回滚','rollback commit parent','append-only','回滚新 commit 以当前 HEAD 为 parent','回滚重写历史指针',()=>{assert.match(rollbackSource,/parents:\s*\[currentSha\]/);});
-testCase('070','历史回滚','rollback path allowlist','path filtered','变更路径先经过 codePathOk','非法历史路径写入回滚树',()=>{assert.match(rollbackSource,/filter\(codePathOk\)/);});
+testCase('070','历史回滚','rollback path allowlist','path and protected-path checked','所有历史路径均通过 codePathOk 且不属于 codePathProtected','非法或敏感历史路径写入回滚树',()=>{assert.match(rollbackSource,/rawPaths\.some\(\(path\) => !codePathOk\(path\) \|\| codePathProtected\(path\)\)/);});
 
 // 8. 预览与环境隔离：只允许配置的 URL 和指定仓库触发预览。
 const previewSource = sliceSource('function codeVerifyPreview', 'const codeWorkbenchLocalLockControllers');
