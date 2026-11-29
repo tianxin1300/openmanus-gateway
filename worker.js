@@ -1374,7 +1374,7 @@ async function codeCancelRun(env, user, body = {}) {
   record.state = "cancelling";
   record.logs = [...(Array.isArray(record.logs) ? record.logs : []), "已向 GitHub 请求取消；等待 Actions 确认最终状态"];
   if (env.KV) {
-    const key = codeVerifyKey(user) + (record.kind === "deploy" ? ":deploy" : "");
+    const key = codeVerifyKey(user) + (record.kind === "deploy" ? ":deploy" : record.kind === "both" ? ":both" : "");
     const current = await env.KV.get(key, "json").catch(() => null);
     if (current && String(current.run_id || current.request_id || "") === String(record.run_id || record.request_id || "")) {
       current.status = "cancelling"; current.state = "cancelling"; current.cancel_requested_at = at;
@@ -1521,7 +1521,7 @@ async function codeBothStatus(env, user) {
     if (!r.run_id) { r.status = r.status || "queued"; continue; }
     const got = await codeGhApi(env, base + "/actions/runs/" + encodeURIComponent(String(r.run_id)));
     if (got.ok && got.data) { r.status = got.data.status || r.status; r.conclusion = got.data.conclusion || null; r.run_url = got.data.html_url || r.run_url; r.head_sha = got.data.head_sha || r.head_sha; }
-    if (r.conclusion && r.conclusion !== "success") {
+    if (r.conclusion && !["success", "cancelled"].includes(r.conclusion)) {
       const jobs = await codeGhApi(env, base + "/actions/runs/" + encodeURIComponent(String(r.run_id)) + "/jobs?per_page=20");
       const all = jobs.data && jobs.data.jobs || [], failed = all.find((x) => x.conclusion === "failure") || all[0];
       if (failed) {
@@ -1532,19 +1532,20 @@ async function codeBothStatus(env, user) {
     }
     r.logs = Array.isArray(r.error_lines) ? r.error_lines : [];
   }
-  const failed = runs.find((r) => r.dispatch_error || (r.conclusion && r.conclusion !== "success"));
+  const failed = runs.find((r) => r.dispatch_error || (r.conclusion && !["success", "cancelled"].includes(r.conclusion)));
   const running = runs.some((r) => !r.conclusion);
+  const cancelled = !!old.cancel_requested_at && runs.some((r) => r.conclusion === "cancelled");
   // 有一项启动/执行失败，但另一项仍在跑时继续跟踪，不提前结束整个并行任务。
-  const state = running ? "running" : failed ? "failure" : "success";
+  const state = running ? "running" : failed ? "failure" : cancelled ? "cancelled" : "success";
   old.runs = runs; old.state = state; old.status = state === "running" ? "in_progress" : "completed";
-  old.conclusion = state === "success" ? "success" : state === "failure" ? "failure" : null;
+  old.conclusion = state === "success" ? "success" : state === "failure" ? "failure" : state === "cancelled" ? "cancelled" : null;
   old.failed_step = failed ? (failed.failed_step || "") : "";
   old.error_lines = failed ? (failed.error_lines || []) : [];
   old.logs = old.error_lines;
   old.updated_at = new Date().toISOString();
   old.preview_url = old.preview_url || "https://zhineng-et5.pages.dev";
   if (env.KV) await env.KV.put(key, JSON.stringify(old), { expirationTtl: 86400 });
-  if (state === "success" || state === "failure") await codeRunnerLockCall(env, user, "release", { request_id: old.request_id });
+  if (["success", "failure", "cancelled"].includes(state)) await codeRunnerLockCall(env, user, "release", { request_id: old.request_id });
   else await codeRunnerLockCall(env, user, "touch", { request_id: old.request_id, updated_at: old.updated_at });
   await codePersistRun(env, user, old);
   return { ok: true, ...old, actions_url: old.run_url || ("https://github.com/" + repo + "/actions") };
@@ -10851,7 +10852,7 @@ export class CodeRunnerDO {
         const live = await response.json();
         run.status = live.status || run.status;
         run.conclusion = live.conclusion || null;
-        run.state = run.conclusion ? (run.conclusion === "success" ? "success" : "failure") : (run.status || "running");
+        run.state = run.conclusion ? (run.conclusion === "success" ? "success" : run.conclusion === "cancelled" ? "cancelled" : "failure") : (run.status || "running");
         run.run_url = live.html_url || run.run_url;
         run.head_sha = live.head_sha || run.head_sha;
         run.watch_error = "";
@@ -10886,7 +10887,7 @@ export class CodeRunnerDO {
     if (!history.length || history[history.length - 1].phase !== phase) history.push({ phase, at: record.updated_at, status: record.status, conclusion: record.conclusion });
     record.phase = phase;
     record.phase_history = history.slice(-30);
-    record.error_lines = record.runs.find(run => run.dispatch_error || (run.conclusion && run.conclusion !== "success"))?.error_lines || [];
+    record.error_lines = record.runs.find(run => run.dispatch_error || (run.conclusion && !["success", "cancelled"].includes(run.conclusion)))?.error_lines || [];
     record.logs = record.error_lines;
     await this.storage.put("runner", record);
     const user = record.owner_user;

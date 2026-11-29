@@ -6739,7 +6739,7 @@ function verifyLink(label, href) {
 }
 function runnerStateLabel(value) {
   const state=String(value||"unknown").toLowerCase();
-  return ({success:"成功",failure:"失败",running:"运行中",queued:"排队中",in_progress:"运行中",completed:"已完成",unknown:"未知"}[state]||String(value||"未知"));
+  return ({success:"成功",failure:"失败",running:"运行中",queued:"排队中",in_progress:"运行中",cancelling:"正在取消",cancelled:"已取消",completed:"已完成",unknown:"未知"}[state]||String(value||"未知"));
 }
 function renderRunnerRecordDetail(record) {
   const content=g("wb-run-detail-content"), links=g("wb-run-detail-links"), title=g("wb-run-detail")?.querySelector(".wb-logtitle");
@@ -6881,8 +6881,8 @@ function renderDeliveryChain(d) {
   const worker = runs.find((r) => r.kind === "worker") || {};
   const verify = runs.find((r) => r.kind === "verify") || (d.kind === "verify" ? d : null);
   const health = pagesHealthFor(deploy);
-  const verifyFailed = !!(verify && verify.conclusion && verify.conclusion !== "success");
-  const failed = (d.state === "failure" && !verifyFailed) || [deploy, worker].some((r) => r.conclusion && r.conclusion !== "success");
+  const verifyFailed = !!(verify && verify.conclusion && !["success", "cancelled"].includes(verify.conclusion));
+  const failed = (d.state === "failure" && !verifyFailed) || [deploy, worker].some((r) => r.conclusion && !["success", "cancelled"].includes(r.conclusion));
   const verified = verify ? verify.conclusion === "success" : (deploy.conclusion === "success" || (!runs.length && d.conclusion === "success"));
   const submitted = !!(d.head_sha || d.submitted || deploy.run_id || worker.run_id || (runs.find((r) => r.kind === "verify") || {}).run_id);
   const deployed = deploy.conclusion === "success" && worker.conclusion === "success";

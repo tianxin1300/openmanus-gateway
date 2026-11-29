@@ -18,10 +18,14 @@ function loadRunFunctions(fetchImpl) {
     URL, Date, Math, JSON, Promise,
     codeRepoOk: (env, repo) => String(env.CODE_REPOS || '').split(',').map(x => x.trim().toLowerCase()).includes(String(repo || '').trim().toLowerCase()),
     codeRunnerUpdate: async () => ({ ok: true }),
+    codeRunnerLockCall: async (...args) => { sandbox.runnerCalls.push(args); return { ok: true }; },
     codeGhApi: async (env, url, options) => fetchImpl ? await fetchImpl(url, options) : ({ ok: true, status: 202 }),
+    codeVerifyErrorLines: value => [String(value || "")],
     codeVerifyKey: user => "code:verify:" + user
   };
-  vm.runInNewContext(keys + '\n' + functions + '\nglobalThis.out = { codeRunLogKey, codeRunIndexKey, codeRunIndexLoad, codeRunIndexSummary, codeRunIndexSave, codePersistRun, codeRunLogs, codeRuns, codeCancelRun };', sandbox);
+  sandbox.runnerCalls = [];
+  const bothStatus = sourceOf('async function codeBothStatus', 'async function codeVerifyStart');
+  vm.runInNewContext(keys + '\n' + functions + '\n' + bothStatus + '\nglobalThis.out = { codeRunLogKey, codeRunIndexKey, codeRunIndexLoad, codeRunIndexSummary, codeRunIndexSave, codePersistRun, codeRunLogs, codeRuns, codeCancelRun, codeBothStatus, runnerCalls };', sandbox);
   return sandbox.out;
 }
 function makeEnv() {
@@ -268,4 +272,36 @@ test('RUN-LIFECYCLE-09: equal-length replacement history cannot erase previously
   });
   await f.codePersistRun(env, 'user-1', replacement);
   assert.deepEqual(Array.from(replacement.phase_history, x => x.phase), ['queued', 'modifying', 'repairing']);
+});
+
+test('RUN-LIFECYCLE-10: parallel cancellation persists to the both key and refreshes as cancelled', async () => {
+  const calls = [];
+  const f = loadRunFunctions(async (url, options) => {
+    calls.push({ url, method: options && options.method || 'GET' });
+    if (options && options.method === 'POST') return { ok: true, status: 202 };
+    if (url.endsWith('/actions/runs/812345')) {
+      return { ok: true, status: 200, data: { status: 'completed', conclusion: 'cancelled', html_url: 'https://github.com/owner/alpha/actions/runs/812345' } };
+    }
+    throw new Error('unexpected GitHub request: ' + url);
+  });
+  const env = makeEnv();
+  const record = run('owner/alpha', 'feature/alpha', {
+    request_id: 'both-task-1', run_id: 'both-task-1', task_id: 'both-task-1',
+    kind: 'both', status: 'in_progress', conclusion: null, state: 'running',
+    runs: [{ kind: 'deploy', workflow: 'deploy-project.yml', run_id: '812345', status: 'in_progress', conclusion: null }]
+  });
+  await f.codePersistRun(env, 'user-1', record);
+  await env.KV.put('code:verify:user-1:both', JSON.stringify(record));
+  const requested = await f.codeCancelRun(env, 'user-1', { repo: 'owner/alpha', run_id: 'both-task-1' });
+  assert.equal(requested.ok, true);
+  const cancelState = await env.KV.get('code:verify:user-1:both', 'json');
+  assert.ok(cancelState.cancel_requested_at);
+  assert.equal(cancelState.status, 'cancelling');
+  const refreshed = await f.codeBothStatus(env, 'user-1');
+  assert.equal(refreshed.state, 'cancelled');
+  assert.equal(refreshed.status, 'completed');
+  assert.equal(refreshed.conclusion, 'cancelled');
+  assert.equal(refreshed.phase, 'cancelled');
+  assert.ok(f.runnerCalls.some(args => args[2] === 'release'));
+  assert.equal(calls.filter(x => x.method === 'POST').length, 1);
 });
