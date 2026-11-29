@@ -52,6 +52,7 @@ jobs:
             -H "Content-Type: application/json" \
             --data "$(python3 -c 'import json,os; print(json.dumps({"title":os.environ["KV_TITLE"]}))')")"
           KV_NAMESPACE_ID="$(printf '%s' "$KV_RESPONSE" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("success"), d.get("errors"); print(d["result"]["id"])')"
+          export KV_NAMESPACE_ID
           WORKER_TEST_TOKEN="$(openssl rand -hex 32)"
           WORKBENCH_E2E_SECRET="$(openssl rand -hex 32)"
           echo "::add-mask::$WORKER_TEST_TOKEN"
