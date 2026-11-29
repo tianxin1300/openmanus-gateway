@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
+const frontend = fs.readFileSync(path.join(__dirname, '..', 'frontend/index.html'), 'utf8');
 function sourceOf(start, end) {
   const a = worker.indexOf(start), b = worker.indexOf(end, a + start.length);
   assert.ok(a >= 0 && b > a, 'source markers exist: ' + start);

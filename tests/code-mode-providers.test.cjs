@@ -70,6 +70,10 @@ function loadCodeRunnerDO(fetchImpl) {
   const end = workerSource.indexOf('export default WORKER_DEFAULT', start);
   assert.ok(start >= 0 && end > start, 'CodeRunnerDO source must exist');
   const classSource = workerSource.slice(start, end).replace(/^export /, '');
+  const phaseStart = workerSource.indexOf('function codeTaskPhase(record) {');
+  const phaseEnd = workerSource.indexOf('\nfunction codeTaskPhaseLabel', phaseStart);
+  assert.ok(phaseStart >= 0 && phaseEnd > phaseStart, 'codeTaskPhase helper must exist');
+  const phaseSource = workerSource.slice(phaseStart, phaseEnd);
   const values = new Map();
   let transactionTail = Promise.resolve();
   let alarmAt = null;
@@ -96,7 +100,7 @@ function loadCodeRunnerDO(fetchImpl) {
     }
   };
   const sandbox = { URL, Response, Request, Date, structuredClone, fetch: fetchImpl || (async () => { throw new Error("unexpected fetch"); }), codeRunLogKey: (id, user, repo) => "log:run:" + user + ":" + String(repo || "").toLowerCase() + ":" + id, codeRunIndexKey: (user, repo) => "code:runs:" + user + ":" + String(repo || "").toLowerCase(), codeRunIndexSave: async (env, user, record) => { const key = "code:runs:" + user + ":" + String(record.repo || "").toLowerCase(); const rows = await env.KV.get(key, "json") || []; const summary = { run_id: record.run_id || record.request_id, request_id: record.request_id, repo: record.repo, project: record.project || record.repo, branch: record.branch || record.ref || "", task_id: record.task_id || record.request_id, head_sha: record.head_sha || "", actions_run_ids: (record.runs || []).map(run => String(run.run_id || "")).filter(id => /^\d+$/.test(id)), head_shas: (record.runs || []).map(run => run.head_sha || "").filter(Boolean), log_key: record.log_key }; await env.KV.put(key, JSON.stringify([summary, ...rows])); return true; }, codeVerifyKey: user => "code:verify:" + user, codeVerifyErrorLines: value => String(value).split(/\r?\n/).filter(Boolean) };
-  vm.runInNewContext(classSource + '\n' + 'globalThis.TestCodeRunnerDO = CodeRunnerDO;', sandbox);
+  vm.runInNewContext(phaseSource + '\n' + classSource + '\n' + 'globalThis.TestCodeRunnerDO = CodeRunnerDO;', sandbox);
   return { Runner: sandbox.TestCodeRunnerDO, storage };
 }
 
