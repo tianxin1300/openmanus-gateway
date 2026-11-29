@@ -1963,7 +1963,7 @@ async function codeAutoDebugTick(env, user, repo, pending) {
       error_lines: errorLines, run_url: run.html_url || "", branch: pending.branch, at: Date.now()
     };
     if (env.KV) await env.KV.put("code:auto-debug-result:" + user + ":" + repo, JSON.stringify(result), { expirationTtl: 86400 }).catch(() => {});
-    return { ok: false, pending: null, rolled_back: true, result };
+    return { ok: false, pending: removed.cleared ? null : (rolling.pending || pending), rolled_back: !!removed.cleared, cleanup_pending: !removed.cleared, result };
   }
   const repairState = {
     ...auto, status: "repairing", attempts: Number(auto.attempts || 0) + 1,
