@@ -27,7 +27,9 @@ test('P2-PREF-001: preferences are saved and loaded only for the authenticated u
   const api = load(), env = memory(); env.CODE_REPOS = 'owner/app';
   const saved = await api.codePreferencesSave(env, 'user-a', 'owner/app', { personal_style: '简洁、先验证再汇报', project_style: '沿用现有组件，不引新框架' });
   assert.equal(saved.ok, true);
-  assert.match([...env.data.keys()][0], /^code:preferences:user-a:owner\/app$/);
+  assert.ok(env.data.has('code:preferences:personal:user-a'));
+  assert.ok(env.data.has('code:preferences:project:user-a:owner/app'));
+  assert.ok(env.data.has('code:preferences:user-a:owner/app')); // legacy compatibility
   const loaded = await api.codePreferencesLoad(env, 'user-a', 'owner/app');
   assert.equal(loaded.personal_style, '简洁、先验证再汇报');
   assert.equal(await api.codePreferencesLoad(env, 'user-b', 'owner/app'), null);
@@ -72,4 +74,36 @@ test('P2-PREF-006: preferences API requires login and CODE_REPOS authorization f
   const route = worker.slice(routeStart, routeEnd);
   assert.ok(route.indexOf('if (!user)') < route.indexOf('codePreferencesLoad'));
   assert.match(route, /if \(!codeRepoOk\(env, repo\)\)/);
+});
+
+test('P2-PREF-007: personal style is shared across projects while project style remains repo-scoped', async () => {
+  const api = load(), env = memory(); env.CODE_REPOS = 'owner/app,owner/other';
+  await api.codePreferencesSave(env, 'user-a', 'owner/app', { personal_style: '简洁、先验证', project_style: 'app 组件约束' });
+  await api.codePreferencesSave(env, 'user-a', 'owner/other', { personal_style: '简洁、先验证', project_style: 'other 项目约束' });
+  const app = await api.codePreferencesLoad(env, 'user-a', 'owner/app');
+  const other = await api.codePreferencesLoad(env, 'user-a', 'owner/other');
+  assert.equal(app.personal_style, other.personal_style);
+  assert.equal(app.personal_style, '简洁、先验证');
+  assert.equal(app.project_style, 'app 组件约束');
+  assert.equal(other.project_style, 'other 项目约束');
+});
+
+test('P2-PREF-008: clearing personal style from one project clears it globally but preserves other project style', async () => {
+  const api = load(), env = memory(); env.CODE_REPOS = 'owner/app,owner/other';
+  await api.codePreferencesSave(env, 'user-a', 'owner/app', { personal_style: '全局偏好', project_style: 'app 风格' });
+  await api.codePreferencesSave(env, 'user-a', 'owner/other', { personal_style: '全局偏好', project_style: 'other 风格' });
+  await api.codePreferencesSave(env, 'user-a', 'owner/app', { personal_style: '', project_style: 'app 风格' });
+  const other = await api.codePreferencesLoad(env, 'user-a', 'owner/other');
+  assert.equal(other.personal_style, '');
+  assert.equal(other.project_style, 'other 风格');
+});
+
+test('P2-PREF-009: legacy per-repository preferences remain readable during migration', async () => {
+  const api = load(), env = memory(); env.CODE_REPOS = 'owner/app';
+  await env.KV.put('code:preferences:user-a:owner/app', JSON.stringify({
+    personal_style: '旧版个人偏好', project_style: '旧版项目风格', updated_at: '2026-11-29T00:00:00.000Z'
+  }));
+  const loaded = await api.codePreferencesLoad(env, 'user-a', 'owner/app');
+  assert.equal(loaded.personal_style, '旧版个人偏好');
+  assert.equal(loaded.project_style, '旧版项目风格');
 });
