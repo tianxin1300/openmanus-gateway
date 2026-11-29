@@ -169,3 +169,27 @@ test('P2-PERM-006: UI asks before command, Pages production deploy and parallel 
   assert.match(studio, /window\.confirm\("同时启动会触发 Pages \+ Worker 生产部署到 main/);
   assert.match(studio, /confirm_production: true/);
 });
+
+test('P2-PERM-007: production deploy retry requires owner and fresh production confirmation', async () => {
+  const policy = policyHelpers();
+  const calls = [];
+  const retry = load(sourceOf('async function codeRetryRun(', 'async function codeGetFile('), 'codeRetryRun', {
+    codeVerifyKey: user => 'verify:' + user,
+    codeOwnerGuard: policy.codeOwnerGuard,
+    codeCommandConfirmation: policy.codeCommandConfirmation,
+    codeProductionConfirmation: policy.codeProductionConfirmation,
+    codeRepoOk: () => true,
+    codeVerifyRepo: () => 'owner/repo',
+    codeGhApi: async (_env, url, options) => { calls.push({ url, options }); return { ok: true }; },
+    codePersistRun: async () => ({ ok: true })
+  });
+  const old = { run_id: '67890', repo: 'owner/repo', status: 'completed', conclusion: 'failure', retry_count: 0, kind: 'deploy' };
+  const env = { CODE_OWNER: 'owner', KV: { async get(key) { assert.equal(key, 'verify:owner:deploy'); return old; }, async put() {} } };
+  assert.equal((await retry(env, 'other', { run_id: '67890', kind: 'deploy', confirm_production: true })).status, 403);
+  assert.equal((await retry(env, 'owner', { run_id: '67890', kind: 'deploy' })).confirmation_required, true);
+  assert.equal(calls.length, 0, 'production retry must not dispatch without fresh confirmation');
+  const accepted = await retry(env, 'owner', { run_id: '67890', kind: 'deploy', confirm_production: true });
+  assert.equal(accepted.ok, true);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /rerun-failed-jobs$/);
+});
