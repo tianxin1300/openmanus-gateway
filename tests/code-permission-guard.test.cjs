@@ -24,7 +24,7 @@ function load(source, name, globals = {}) {
 }
 
 function policyHelpers() {
-  return load(sourceOf('function codeOwnerGuard(', 'async function codeDeployStart('), '({ codeOwnerGuard, codeCommandConfirmation, codeProductionConfirmation, codeDeleteConfirmation })');
+  return load(sourceOf('function codeOwnerGuard(', 'async function codeDeployStart('), '({ codeOwnerGuard, codeCommandConfirmation, codeProductionConfirmation, codeDeleteConfirmation, codeMergeConfirmation })');
 }
 
 function baseEnv() {
@@ -305,6 +305,7 @@ test('P2-PERM-012: merge cannot implicitly delete or restore unaccepted files wi
     codePushGuard: () => '',
     codeWorkbenchBranchKey: () => 'branch-key',
     codeDeleteConfirmation: policy.codeDeleteConfirmation,
+    codeMergeConfirmation: policy.codeMergeConfirmation,
     codeGhApi: async () => {
       compareCalls++;
       return compareCalls === 1
@@ -320,14 +321,33 @@ test('P2-PERM-012: merge cannot implicitly delete or restore unaccepted files wi
   });
   const record = { repo: 'owner/repo', branch: 'code/task', baseBranch: 'main', baseCommit: 'a'.repeat(40), status: 'active' };
   const env = { KV: { async get() { return record; }, async delete() {} } };
-  const denied = await merge(env, 'owner', { repo: 'owner/repo', branch: 'code/task', accepted_paths: [] });
+  const denied = await merge(env, 'owner', { repo: 'owner/repo', branch: 'code/task', accepted_paths: [], confirm_merge: true });
   assert.equal(denied.status, 409);
   assert.equal(denied.confirmation_required, true);
   assert.equal(rejected, 0);
   assert.equal(branchDeletes, 0);
   compareCalls = 0;
-  const accepted = await merge(env, 'owner', { repo: 'owner/repo', branch: 'code/task', accepted_paths: [], confirm_delete: true });
+  const accepted = await merge(env, 'owner', { repo: 'owner/repo', branch: 'code/task', accepted_paths: [], confirm_merge: true, confirm_delete: true });
   assert.equal(accepted.ok, true);
   assert.equal(rejected, 1);
   assert.equal(branchDeletes, 1);
+});
+
+
+test('P2-PERM-013: merging into the main branch requires explicit confirmation before any GitHub operation', async () => {
+  const policy = policyHelpers();
+  let githubCalls = 0;
+  const merge = load(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeWorkbenchBranchMerge('), 'codeWorkbenchBranchMergeUnlocked', {
+    codeRepoOk: () => true,
+    codePushGuard: () => '',
+    codeWorkbenchBranchKey: () => 'branch-key',
+    codeMergeConfirmation: policy.codeMergeConfirmation,
+    codeGhApi: async () => { githubCalls++; return { ok: true, data: { files: [] } }; }
+  });
+  const record = { repo: 'owner/repo', branch: 'code/task', baseBranch: 'main', baseCommit: 'a'.repeat(40), status: 'active' };
+  const env = { KV: { async get() { return record; } } };
+  const denied = await merge(env, 'owner', { repo: 'owner/repo', branch: 'code/task', accepted_paths: ['README.md'] });
+  assert.equal(denied.status, 409);
+  assert.equal(denied.confirmation_required, true);
+  assert.equal(githubCalls, 0, 'no GitHub read or write may occur before merge confirmation');
 });
