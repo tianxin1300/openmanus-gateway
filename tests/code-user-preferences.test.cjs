@@ -27,7 +27,7 @@ test('P2-PREF-001: preferences are saved and loaded only for the authenticated u
   const api = load(), env = memory(); env.CODE_REPOS = 'owner/app';
   const saved = await api.codePreferencesSave(env, 'user-a', 'owner/app', { personal_style: '简洁、先验证再汇报', project_style: '沿用现有组件，不引新框架' });
   assert.equal(saved.ok, true);
-  assert.match([...env.KV.data.keys()][0], /^code:preferences:user-a:owner\/app$/);
+  assert.match([...env.data.keys()][0], /^code:preferences:user-a:owner\/app$/);
   const loaded = await api.codePreferencesLoad(env, 'user-a', 'owner/app');
   assert.equal(loaded.personal_style, '简洁、先验证再汇报');
   assert.equal(await api.codePreferencesLoad(env, 'user-b', 'owner/app'), null);
@@ -35,7 +35,7 @@ test('P2-PREF-001: preferences are saved and loaded only for the authenticated u
 test('P2-PREF-002: preference writes reject repositories outside CODE_REPOS', async () => {
   const api = load(), env = memory(); env.CODE_REPOS = 'owner/allowed';
   const result = await api.codePreferencesSave(env, 'user-a', 'owner/denied', { personal_style: 'concise' });
-  assert.equal(result.ok, false); assert.equal(result.status, 403); assert.equal(env.KV.data.size, 0);
+  assert.equal(result.ok, false); assert.equal(result.status, 403); assert.equal(env.data.size, 0);
 });
 test('P2-PREF-003: secret-like preferences are rejected instead of stored', async () => {
   const api = load(), env = memory(); env.CODE_REPOS = 'owner/app';
