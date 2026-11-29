@@ -6790,7 +6790,7 @@ async function loadRunHistory() {
       const id=String(x.run_id||x.request_id||"");
       const kind=x.kind==="both"?"同时启动":x.kind==="deploy"?"Pages":x.kind==="worker"?"Worker":"验证";
       const b=document.createElement("button"); b.type="button"; b.className="sec"; b.dataset.runId=id;
-      b.textContent=kind+" · "+runnerStateLabel(x.state||x.status||x.conclusion)+" · "+id;
+      b.textContent=kind+" · "+String(x.phase_label||runnerStateLabel(x.state||x.status||x.conclusion))+" · "+id;
       b.style.cssText="display:block;width:100%;max-width:100%;margin:4px 0;text-align:left;overflow-wrap:anywhere;white-space:normal";
       b.onclick=async()=>{
         const detail=g("wb-run-detail-content"); if(detail)detail.textContent="正在读取任务 "+id+" 的持久化记录…";
