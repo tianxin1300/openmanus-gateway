@@ -621,3 +621,77 @@ test('RUN-LIFECYCLE-17: task detail derives a readable current phase label from 
   assert.match(detail, /cancelled:"已取消"/);
   assert.match(detail, /"当前阶段："\+phaseLabel/);
 });
+
+
+test('RUN-LIFECYCLE-20: parallel child retry uses an exclusive operation lock and prevents concurrent duplicate reruns', async () => {
+  const calls = [];
+  const lockActions = [];
+  let active = null;
+  const lock = async (_env, _user, action, payload) => {
+    lockActions.push({ action, request_id: payload.request_id });
+    if (action === 'claim') {
+      if (active && active !== payload.request_id) return { ok: false, msg: 'busy' };
+      active = payload.request_id;
+      return { ok: true };
+    }
+    if (action === 'release' && active === payload.request_id) active = null;
+    return { ok: true };
+  };
+  const f = loadRunFunctions(async (url, options) => {
+    calls.push({ url, method: options && options.method || 'GET' });
+    return { ok: true, status: 201 };
+  }, lock);
+  const env = makeEnv();
+  const record = run('owner/alpha', 'main', {
+    request_id: 'both-retry-concurrent', run_id: 'both-retry-concurrent',
+    kind: 'both', status: 'completed', conclusion: 'failure', state: 'failure',
+    runs: [
+      { kind: 'deploy', run_id: '812345', status: 'completed', conclusion: 'success', state: 'success' },
+      { kind: 'worker', run_id: '812346', status: 'completed', conclusion: 'failure', state: 'failure' }
+    ]
+  });
+  await env.KV.put('code:verify:user-1:both', JSON.stringify(record));
+  const results = await Promise.all([
+    f.codeRetryRun(env, 'user-1', { kind: 'both', target_kind: 'worker', run_id: 'both-retry-concurrent', confirm_production: true }),
+    f.codeRetryRun(env, 'user-1', { kind: 'both', target_kind: 'worker', run_id: 'both-retry-concurrent', confirm_production: true })
+  ]);
+  assert.equal(results.filter(item => item.ok).length, 1);
+  assert.equal(results.filter(item => !item.ok && item.status === 409).length, 1);
+  assert.equal(calls.filter(item => item.method === 'POST').length, 1);
+  const claim = lockActions.find(item => item.action === 'claim');
+  const release = lockActions.find(item => item.action === 'release');
+  assert.ok(claim && release);
+  assert.equal(claim.request_id, release.request_id);
+  assert.notEqual(claim.request_id, 'both-retry-concurrent');
+  assert.equal(active, null);
+});
+
+test('RUN-LIFECYCLE-21: parallel retry releases its operation lock when persistence throws after GitHub accepts', async () => {
+  const lockActions = [];
+  const lock = async (_env, _user, action, payload) => {
+    lockActions.push({ action, request_id: payload.request_id });
+    return { ok: true };
+  };
+  const f = loadRunFunctions(async () => ({ ok: true, status: 201 }), lock);
+  const env = makeEnv();
+  const record = run('owner/alpha', 'main', {
+    request_id: 'both-retry-persist-failure', run_id: 'both-retry-persist-failure',
+    kind: 'both', status: 'completed', conclusion: 'failure', state: 'failure',
+    runs: [
+      { kind: 'deploy', run_id: '812345', status: 'completed', conclusion: 'success', state: 'success' },
+      { kind: 'worker', run_id: '812346', status: 'completed', conclusion: 'failure', state: 'failure' }
+    ]
+  });
+  await env.KV.put('code:verify:user-1:both', JSON.stringify(record));
+  const originalPut = env.KV.put.bind(env.KV);
+  env.KV.put = async (key, value, options) => {
+    if (key === 'code:verify:user-1:both') throw new Error('simulated persistence failure');
+    return originalPut(key, value, options);
+  };
+  await assert.rejects(
+    f.codeRetryRun(env, 'user-1', { kind: 'both', target_kind: 'worker', run_id: 'both-retry-persist-failure', confirm_production: true }),
+    /simulated persistence failure/
+  );
+  assert.deepEqual(lockActions.map(item => item.action), ['claim', 'release']);
+  assert.equal(lockActions[0].request_id, lockActions[1].request_id);
+});
