@@ -1030,6 +1030,39 @@ async function codeWorkbenchBranchMerge(env, user, body = {}) {
   const repo = String(body.repo || "");
   return codeWorkbenchWithLock(env, user, repo, "merge", () => codeWorkbenchBranchMergeUnlocked(env, user, body));
 }
+async function codeCompleteSuggestion(env, user, body = {}) {
+  const repo = String(body.repo || "").trim().toLowerCase();
+  const file = String(body.path || "");
+  const ref = String(body.ref || "");
+  const content = String(body.content || "");
+  const cursor = Number(body.cursor);
+  const selectionStart = Number.isInteger(Number(body.selection_start)) ? Number(body.selection_start) : cursor;
+  const selectionEnd = Number.isInteger(Number(body.selection_end)) ? Number(body.selection_end) : cursor;
+  if (!codeRepoOk(env, repo)) return { ok: false, status: 403, msg: "项目不在 CODE_REPOS 授权名单内。" };
+  if (!file || codePathProtected(file) || file.startsWith("/") || file.split("/").includes("..")) return { ok: false, status: 400, msg: "文件路径无效或属于受保护路径。" };
+  if (!/^code\//.test(ref)) return { ok: false, status: 409, msg: "AI 补全只允许在当前任务临时分支中执行。" };
+  if (!Number.isInteger(cursor) || cursor < 0 || cursor > content.length || content.length > 60000 || selectionStart < 0 || selectionEnd < selectionStart || selectionEnd > content.length || selectionEnd - selectionStart > 4000) {
+    return { ok: false, status: 400, msg: "编辑器上下文范围无效或文件超过补全上限。" };
+  }
+  const current = await codeWorkbenchBranchCurrent(env, user, repo);
+  if (!current || !current.ok || !current.active || current.branch !== ref) return { ok: false, status: 409, msg: "当前临时分支不属于本用户的活动任务，已拒绝补全。" };
+  const start = Math.min(selectionStart, cursor), end = Math.max(selectionEnd, cursor);
+  const prefix = content.slice(Math.max(0, start - 9000), start);
+  const selected = content.slice(start, end);
+  const suffix = content.slice(end, Math.min(content.length, end + 4000));
+  const messages = [
+    { role: "system", content: "你是代码编辑器的局部补全助手。根据当前文件、光标前后文和选区，生成紧接选区/光标处需要插入的最小代码片段。只输出待插入代码，不要 Markdown 代码围栏、解释、重复已有前后文或整文件。遵循文件现有语言、命名、格式和项目风格；不要引入新依赖；不要执行工具、写文件或声称已修改文件。若上下文不足，返回空字符串。" },
+    { role: "user", content: "项目：" + repo + "\n文件：" + file + "\n\n光标前文（尾部）：\n" + prefix + "\n\n当前选区：\n" + selected + "\n\n光标后文：\n" + suffix }
+  ];
+  const result = await codeLLM(env, messages, 25000);
+  if (!result || !result.text) return { ok: false, status: 502, msg: "代码模型暂不可用，未生成补全。" };
+  let suggestion = String(result.text).trim();
+  const fenced = /^\x60\x60\x60[^\n]*\n([\s\S]*?)\n\x60\x60\x60$/.exec(suggestion);
+  if (fenced) suggestion = fenced[1];
+  suggestion = suggestion.slice(0, 12000);
+  if (!suggestion.trim()) return { ok: false, status: 422, msg: "模型没有生成可用补全。" };
+  return { ok: true, suggestion, model: result.from || "" };
+}
 const codePreferencesKey = (user, repo) => "code:preferences:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160);
 function codePreferencesNormalize(input = {}) {
   const result = {};
@@ -9964,6 +9997,13 @@ async function handle(request, env, ctx) {
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       return json({ ok: true, source: "CODE_REPOS", projects: codeWorkbenchProjectList(env) }, 200);
+    }
+    if (path === "/api/code/complete" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const user = await userFromReq(request, env, url, String(body.token || ""));
+      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const result = await codeCompleteSuggestion(env, user, body);
+      return json(result, result.ok ? 200 : (result.status || 400));
     }
     if (path === "/api/code/preferences" && (request.method === "GET" || request.method === "PUT")) {
       const body = request.method === "PUT" ? await request.json().catch(() => ({})) : {};
