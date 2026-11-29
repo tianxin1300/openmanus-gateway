@@ -151,3 +151,5 @@ throw new Error('Timed out waiting for real automatic repair; last state=' + JSO
   attempts: lastPending && lastPending.auto_debug && lastPending.auto_debug.attempts,
   last_error: lastPending && lastPending.auto_debug && lastPending.auto_debug.last_error
 }));
+
+// Real-chat E2E: route the injected task through POST /v1/chat/completions with code_mode=true.
