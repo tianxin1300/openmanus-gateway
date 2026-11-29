@@ -244,3 +244,19 @@ test('P2-AUTO-RUNTIME-005: repair uses the existing model chain, applies only ta
   assert.deepEqual(calls.filter(call => call[0] === 'write').map(call => call[1]), ['src/app.js']);
   assert.ok(calls.some(call => call[0] === 'github' && call[2] === 'POST'));
 });
+
+
+test('P2-AUTO-RUNTIME-006: repair integrity guard rejects deleted tests/assertions and skip/todo bypasses', () => {
+  const guard = loadFunction(
+    'function codeAutoDebugTestIntegrity(',
+    'async function codeAutoDebugRepair(',
+    {}
+  );
+  const before = { 'tests/sample.test.cjs': "test('injected', () => { assert.equal(1, 2); });\\n" };
+  const removed = { 'tests/sample.test.cjs': "test('injected', () => {});\\n" };
+  const corrected = { 'tests/sample.test.cjs': "test('injected', () => { assert.equal(1, 1); });\\n" };
+  const skipped = { 'tests/sample.test.cjs': "test.skip('injected', () => { assert.equal(1, 2); });\\n" };
+  assert.equal(guard(before, removed).ok, false);
+  assert.equal(guard(before, skipped).ok, false);
+  assert.equal(guard(before, corrected).ok, true);
+});
