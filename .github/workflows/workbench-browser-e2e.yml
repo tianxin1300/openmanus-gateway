@@ -76,7 +76,7 @@ jobs:
         run: |
           set -euo pipefail
           npx wrangler pages deploy . --project-name zhineng --branch "$DEPLOY_REF" --commit-dirty=true 2>&1 | tee /tmp/workbench-browser-preview.log
-          DEPLOYMENT_URL="$(sed -nE 's/^.*Take a peek over at (https:\\/\\/[^[:space:]]+).*$/\\1/p' /tmp/workbench-browser-preview.log | tail -n 1)"
+          DEPLOYMENT_URL="$(grep -oE 'https://[[:alnum:]-]+[.]zhineng-et5[.]pages[.]dev' /tmp/workbench-browser-preview.log | head -n 1 || true)"
           PREVIEW_URL="$(grep -oE 'https://[[:alnum:]-]+[.]zhineng-et5[.]pages[.]dev' /tmp/workbench-browser-preview.log | tail -n 1 || true)"
           if [ -z "$PREVIEW_URL" ]; then
             SLUG="$(printf '%s' "$DEPLOY_REF" | tr '[:upper:]' '[:lower:]' | sed -E 's|/|-|g; s/[^a-z0-9-]+/-/g; s/-+/-/g; s/^-+//; s/-+$//' | cut -c1-28 | sed -E 's/-+$//')"
