@@ -6779,6 +6779,19 @@ function renderRunnerRecordDetail(record) {
   childRuns.forEach(run=>{const link=verifyLink((run.kind==="worker"?"Worker":"Pages")+" Actions",run.run_url);if(link)links.appendChild(link);});
   const hasActiveRun=childRuns.some(run=>/^\d+$/.test(String(run.run_id||""))&&!run.conclusion&&!["completed","cancelled"].includes(String(run.status||"").toLowerCase())) ||
     (/^\d+$/.test(String(record.run_id||""))&&!record.conclusion&&!["completed","cancelled"].includes(String(record.status||"").toLowerCase()));
+  const refresh=document.createElement("button"); refresh.type="button"; refresh.className="sec"; refresh.textContent="刷新远端状态";
+  refresh.style.cssText="display:block;margin-top:8px;width:100%;";
+  refresh.onclick=async()=>{
+    refresh.disabled=true; refresh.textContent="正在刷新…";
+    try{
+      const response=await authFetch(GATEWAY+"/api/code/refresh",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({repo:String(record.repo||workbenchRepoFull()),run_id:id})});
+      const result=await response.json().catch(()=>({}));
+      if(!response.ok||!result.ok)throw new Error(result.msg||("刷新失败（HTTP "+response.status+"）"));
+      renderRunnerRecordDetail({...result,run_id:result.run_id||result.request_id||id});
+      await loadRunHistory();
+    }catch(error){refresh.disabled=false;refresh.textContent="刷新远端状态";content.textContent+="\n\n刷新失败："+(error.message||String(error));}
+  };
+  links.appendChild(refresh);
   if(hasActiveRun){
     const cancel=document.createElement("button"); cancel.type="button"; cancel.className="sec"; cancel.textContent="取消远端任务";
     cancel.style.cssText="display:block;margin-top:8px;width:100%;";
