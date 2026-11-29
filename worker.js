@@ -776,6 +776,7 @@ async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
   if (!current.ok || !current.active || (body.branch && body.branch !== current.branch)) return { ok: false, msg: "临时分支已变化，请刷新后重试" };
   const guard = codePushGuard(env, user, repo, path);
   if (guard) return { ok: false, msg: guard };
+  if (!codeDeleteConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, msg: "拒绝文件改动可能恢复或删除文件，必须先明确确认。" };
   const paths = [...new Set([String(body.previous_path || ""), path].filter(Boolean))];
   for (const target of paths) {
     if (!codePathOk(target)) return { ok: false, msg: "文件路径不合法" };
@@ -878,6 +879,7 @@ async function codeWorkbenchBranchDiscardUnlocked(env, user, body = {}) {
   const repo = String(body.repo || "");
   if (!codeRepoOk(env, repo) || !env.KV) return { ok: false, msg: "项目仓库或 KV 配置不可用" };
   const guard = codePushGuard(env, user, repo, "frontend/index.html"); if (guard) return { ok: false, msg: guard };
+  if (!codeDeleteConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, msg: "删除临时分支需要明确确认；该操作会删除分支及未保存改动，不会修改 main。" };
   const key = codeWorkbenchBranchKey(user, repo), record = await env.KV.get(key, "json").catch(() => null);
   if (!record || !record.branch) return { ok: true, discarded: true, already_absent: true };
   if (body.branch && body.branch !== record.branch) return { ok: false, msg: "临时分支已变化，拒绝删除其他分支" };
@@ -1335,6 +1337,9 @@ function codeCommandConfirmation(body) {
 }
 function codeProductionConfirmation(body) {
   return !!(body && body.confirm_production === true);
+}
+function codeDeleteConfirmation(body) {
+  return !!(body && body.confirm_delete === true);
 }
 async function codeDeployStart(env, user, body) {
   const repo = codeVerifyRepo(env), ref = codeVerifyRef(body && body.ref), requestId = "deploy-" + Date.now().toString(36) + "-" + rand(6);

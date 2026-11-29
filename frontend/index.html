@@ -6326,9 +6326,10 @@ function renderWorkbenchChanges() {
     accept.addEventListener("click", () => { workbenchDecisions[path] = true; renderWorkbenchChanges(); });
     const reject = document.createElement("button"); reject.type = "button"; reject.textContent = "拒绝"; reject.className = "reject";
     reject.addEventListener("click", async () => {
+      if (!confirm("拒绝此文件改动会恢复基线内容；如果这是新文件则会删除它。确定继续？")) return;
       reject.disabled = true;
       try {
-        await wbApi("/api/code/branch/reject-file", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), branch: activeBranchRecord.branch, path, previous_path: file.previous_path || "" }) });
+        await wbApi("/api/code/branch/reject-file", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), branch: activeBranchRecord.branch, path, previous_path: file.previous_path || "", confirm_delete: true }) });
         delete workbenchDecisions[path];
         if (FILE === path) await loadFile();
         await Promise.all([loadWorkbenchChanges(), loadWorkbenchTree()]);
@@ -6421,7 +6422,7 @@ async function discardWorkbenchBranch() {
   else if (!dirty && !confirm("确定删除 " + activeBranchRecord.branch + "？main 不会改变。")) return;
   const button = g("wb-discard"); if (button) button.disabled = true;
   try {
-    const result = await wbApi("/api/code/branch/discard", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), branch: activeBranchRecord.branch }) });
+    const result = await wbApi("/api/code/branch/discard", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), branch: activeBranchRecord.branch, confirm_delete: true }) });
     activeBranchRecord = null; REPO.branch = "main"; dirty = false; curSha = null;
     updateWorkbenchBranchUI(); say(result.main_untouched ? "临时分支已删除，main 未改变。" : "临时分支已清理。");
     workbenchChanges = []; Object.keys(workbenchDecisions).forEach(key => delete workbenchDecisions[key]);
