@@ -196,9 +196,9 @@ npm test
 
 通过条件：对应测试通过，且同一 run ID 被重试、回滚只覆盖指定路径。
 
-### RUN-LIFECYCLE-01～17 — 任务身份、阶段、远端取消与失败重试
+### RUN-LIFECYCLE-01～18 — 任务身份、阶段、远端取消与失败重试
 
-自动化测试：`tests/code-run-index-isolation.test.cjs` 中的 `RUN-LIFECYCLE-01～17`。
+自动化测试：`tests/code-run-index-isolation.test.cjs` 中的 `RUN-LIFECYCLE-01～18`。
 
 测试覆盖：
 - 任务历史具备稳定 task_id、明确 phase / phase_label；状态转换追加有界阶段历史，最多保留最新 30 条，旧事件不能被等长替换记录抹掉。
@@ -206,9 +206,10 @@ npm test
 - 取消只对归属当前用户和授权仓库的活动 Actions run 发起；重复取消在 GitHub 确认前保持幂等，不提前显示“已取消”。
 - 刷新任务时读取 GitHub Actions 真实状态并持久化；并行任务中任一子任务取消，不得被错误归类为整体成功；并行重试只重跑失败子任务并保留成功子任务。
 - 单独验证任务和 Pages 部署任务均可从历史详情发起失败重试；验证重试必须明确确认命令执行，Pages 重试必须明确确认再次触发生产部署；两者均复用原 Actions run ID。
+- 单独工作流重试使用共享 Durable Object 运行锁，并在获得锁后重新读取权威 KV 状态；并发重复请求最多只允许一个请求向 GitHub 发送 rerun-failed-jobs。
 - 工作台任务详情展示阶段历史、远端刷新、取消入口，以及符合终态条件的重试入口。
 
-通过条件：`RUN-LIFECYCLE-01～17` 全部通过；`npm test`、`npm run build`、四组移动端 Playwright 和独立 Pages Preview 检查通过。重试只允许针对已结束且失败、取消、超时或 action_required 的真实 Actions run；不得自动触发生产部署。
+通过条件：`RUN-LIFECYCLE-01～18` 全部通过；`npm test`、`npm run build`、四组移动端 Playwright 和独立 Pages Preview 检查通过。重试只允许针对已结束且失败、取消、超时或 action_required 的真实 Actions run；不得自动触发生产部署。
 
 测试边界：Node 测试使用隔离 KV 与 GitHub API 模拟验证 Worker 函数；Playwright 验证移动端界面。独立 Preview 验证临时分支页面 HTTP 200 和页面打开。以上不代表生产环境已部署本次代码，也不代表真实生产部署已执行。
 
