@@ -154,7 +154,7 @@ try {
   const historyRecord = history.rows.find(row => row.commit_sha === merged.commit_sha && row.actor === actor);
   const historyActorMatch = !!historyRecord;
   console.log("OBSERVED REAL KV HISTORY: " + JSON.stringify({keys:history.keys,rows:history.rows}));
-  const authenticatedHistory = await worker("/api/code/history?repo=" + encodeURIComponent(repo));
+  const authenticatedHistory = await worker("/api/code/history?repo=" + encodeURIComponent(repo), { allowStatuses: [400, 401, 403] });
   const authenticatedHistoryRows = Array.isArray(authenticatedHistory.history) ? authenticatedHistory.history : [];
   const authenticatedHistoryRecord = authenticatedHistoryRows.find(row => row.id === (historyRecord && historyRecord.id));
   console.log("OBSERVED AUTHENTICATED HISTORY: " + JSON.stringify({ok:authenticatedHistory.ok,count:authenticatedHistoryRows.length,ids:authenticatedHistoryRows.map(row=>row.id),matched:!!authenticatedHistoryRecord}));
