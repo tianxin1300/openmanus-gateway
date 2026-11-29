@@ -196,7 +196,7 @@ npm test
 
 通过条件：对应测试通过，且同一 run ID 被重试、回滚只覆盖指定路径。
 
-### RUN-LIFECYCLE-01～19 — 任务身份、阶段、远端取消与失败重试
+### RUN-LIFECYCLE-01～22 — 任务身份、阶段、远端取消与失败重试
 
 自动化测试：`tests/code-run-index-isolation.test.cjs` 中的 `RUN-LIFECYCLE-01～19`。
 
@@ -208,6 +208,8 @@ npm test
 - 单独验证任务和 Pages 部署任务均可从历史详情发起失败重试；验证重试必须明确确认命令执行，Pages 重试必须明确确认再次触发生产部署；两者均复用原 Actions run ID。
 - 单独工作流重试使用共享 Durable Object 运行锁，并在获得锁后重新读取权威 KV 状态；并发重复请求最多只允许一个请求向 GitHub 发送 rerun-failed-jobs。
 - 单独工作流重试无论 GitHub 拒绝派发还是本地持久化抛错，都必须释放运行锁；派发失败时保留原失败状态和重试计数。
+- 并行 Pages/Worker 子任务重试使用独立操作锁，获得锁后重新读取权威 KV；并发重复请求最多一个能向 GitHub 发送 rerun-failed-jobs，且 GitHub 已接受后任何本地异常都必须释放锁。
+- 远端取消按用户、仓库、Actions run 独立串行化；锁内重新读取记录，避免并发请求同时通过旧状态检查并重复发送 GitHub cancel；所有返回/异常路径均释放操作锁。
 - 工作台任务详情展示阶段历史、远端刷新、取消入口，以及符合终态条件的重试入口。
 
 通过条件：`RUN-LIFECYCLE-01～19` 全部通过；`npm test`、`npm run build`、四组移动端 Playwright 和独立 Pages Preview 检查通过。重试只允许针对已结束且失败、取消、超时或 action_required 的真实 Actions run；不得自动触发生产部署。
@@ -845,3 +847,22 @@ npm test
 3. 第 10 项取消/重试逻辑维持暂停，不因发现并发风险自行修改；需要重新开启时先单独确认范围。
 4. 任何新修复先跑针对性测试，再按必要性跑完整验证；不重复安装浏览器、不盲目重跑已通过工作流。
 5. 每次新增验证记录提交 SHA、Run ID、实际通过/失败数量和测试类型；模拟结果与真实 GitHub/Cloudflare/设备验收分开记录。
+
+
+## 25. 第10项并发漏洞修复（2026-11-30）
+
+本次针对可复现的并发风险重新打开第10项，仅修复任务取消/重试的操作锁边界：
+
+- 并行 Pages/Worker 子任务重试此前复用父任务 request_id。CodeRunnerDO 对相同 request_id 的 claim 按幂等成功处理，因此两个并发重试可能同时通过锁并重复调用 GitHub rerun-failed-jobs。现改为每次重试使用独立操作 token，获得锁后重新读取 KV 权威状态，并在 finally 中释放锁。
+- 单任务/并行任务取消此前在读取记录后才写入 cancel_requested_at；并发请求可能同时读到未取消状态并重复调用 GitHub cancel。现按用户、仓库、run_id 使用独立 Durable Object 锁，锁内重新读取记录，finally 释放锁；不占用并行部署的全局运行锁。
+- 新增 RUN-LIFECYCLE-20：并行子任务并发重试只允许一个 GitHub rerun 请求。
+- 新增 RUN-LIFECYCLE-21：GitHub 已接受重试但本地持久化异常时，操作锁仍释放。
+- 新增 RUN-LIFECYCLE-22：并发取消请求只允许一个 GitHub cancel 请求。
+
+代码提交：
+- 并行重试锁修复：dcf89257dff67f73ca220c01861faac4b2456de0
+- 取消操作串行化：b7cbe45ee2914bffc1588f2302d3777c1abf3793
+- 并行重试并发/异常清理测试：5b15685b1ff474837dee6d6949f544f18f9dc738
+- 并发取消测试及测试夹具：ec41d98e9ff36d7643e0ec26965e05c27dbc3bf9
+
+验收状态：针对性测试已加入，完整 CI 正在对最新 PR head 执行；在同一最新 SHA 的 Node、Build、四组 Playwright、Preview 与 GitHub E2E 全部通过前，不标记第10项冻结。未合并 PR、未部署生产。
