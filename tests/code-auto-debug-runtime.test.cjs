@@ -228,6 +228,7 @@ test('P2-AUTO-RUNTIME-005: repair uses the existing model chain, applies only ta
     'async function codeAutoDebugTick(',
     {
       codeGetFile, codeLLM, codeParseEdits, codeApply, codeUpdateFile, codeGhApi,
+      codePushGuard: () => '',
       codePendingUpdate, codeAutoDebugTestIntegrity: () => ({ ok: true }), codeEditRules: () => 'existing edit rules',
       codeGitRefUrl: (_repo, ref) => 'https://api.github.com/repos/owner/repo/git/ref/' + ref,
       codeCut: value => String(value),
