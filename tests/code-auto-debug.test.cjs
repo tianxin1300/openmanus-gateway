@@ -101,7 +101,7 @@ test('P2-AUTO-011: isolated real Worker E2E provisions and deletes CodeRunnerDO'
   const wrapper = fs.readFileSync(path.join(__dirname, 'code-auto-debug-e2e-wrapper.mjs'), 'utf8');
   assert.match(wrapper, /import worker, \{ CodeClaimDO, CodeRunnerDO \} from/);
   assert.match(wrapper, /export \{ CodeClaimDO, CodeRunnerDO \}/);
-  assert.match(workflow, /name = "CODE_RUNNER"\\s+class_name = "CodeRunnerDO"/);
+  assert.match(workflow, /name = "CODE_RUNNER"\s+class_name = "CodeRunnerDO"/);
   assert.match(workflow, /new_sqlite_classes = \["CodeClaimDO", "CodeRunnerDO", "E2EKV"\]/);
   assert.match(workflow, /deleted_classes = \["CodeClaimDO", "CodeRunnerDO", "E2EKV"\]/);
 });
