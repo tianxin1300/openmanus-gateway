@@ -1782,10 +1782,11 @@ async function codeRetryRun(env, user, body = {}) {
     // A retry is a distinct operation: never reuse the parent task ID as the lock token.
     // CodeRunnerDO treats an identical request_id as an idempotent claim, which would let
     // concurrent retries of the same child pass through together.
-    const retryLockId = "parallel-retry:" + targetKind + ":" + runId + ":" + Date.now() + ":" + Math.random().toString(36).slice(2);
-    const claimed = await codeRunnerLockCall(env, user, "claim", {
+    const retryLockScope = "__retry__:" + repo.toLowerCase() + ":" + runId + ":" + targetKind;
+    const retryLockId = "parallel-retry:" + Date.now() + ":" + Math.random().toString(36).slice(2);
+    const claimed = await codeRunnerCall(env, user, retryLockScope, "claim", {
       request_id: retryLockId, repo, ref: old.ref, started_at: old.started_at
-    });
+    }).catch(() => null);
     if (!claimed || !claimed.ok) return { ok: false, status: 409, msg: claimed && claimed.msg || "并行任务重试锁不可用，未触发重复重跑" };
     try {
       // Re-read authoritative state after acquiring the lock; a prior request may have
@@ -1818,7 +1819,7 @@ async function codeRetryRun(env, user, body = {}) {
       await codeRunnerUpdate(env, user, latest);
       return { ok: true, ...latest, retried_kind: targetKind, message: "只重跑了失败的" + (targetKind === "worker" ? " Worker" : " Pages") + "子任务，另一项保持原状态" };
     } finally {
-      await codeRunnerLockCall(env, user, "release", { request_id: retryLockId });
+      await codeRunnerCall(env, user, retryLockScope, "release", { request_id: retryLockId }).catch(() => null);
     }
   }
   const kind = body.kind === "deploy" ? "deploy" : "verify";
