@@ -2,6 +2,9 @@ name: verify-project
 run-name: verify-project · ${{ github.event.inputs.request_id || 'manual' }}
 
 on:
+  push:
+    branches:
+      - 'e2e/auto-debug-diagnostics/**'
   workflow_dispatch:
     inputs:
       request_id:
