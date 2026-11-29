@@ -2194,12 +2194,59 @@ async function codeAutoDebugRepair(env, user, pending) {
   const auto = pending.auto_debug || {};
   const system = codeEditRules({ names: [pending.project || "项目"], repo }) +
     "\n现在执行自动调试：只修复下面真实测试/构建日志指出的问题；必须保留本次任务新增或修改的全部测试用例和断言，不得删除测试、删除断言、skip/todo、条件化绕过或降低测试强度；对失败断言只做最小纠正。不要修改无关文件，只能修改本次任务已经改动的文件。输出必须使用原有 SEARCH/REPLACE 修改块格式；如果无法安全修复，只回复 ASK: 无法安全定位的唯一原因。";
+  const fileContexts = paths.map((path) => {
+    const sourceText = String(files[path] || "");
+    const related = (pending.edits || []).filter((edit) => String(edit.path || "") === path);
+    const snippets = [];
+    for (const edit of related.slice(0, 4)) {
+      const candidates = [String(edit.new || "").trim(), String(edit.old || "").trim()];
+      let offset = -1, marker = "";
+      for (const candidate of candidates) {
+        if (!candidate) continue;
+        offset = sourceText.indexOf(candidate);
+        if (offset >= 0) marker = candidate;
+        if (offset < 0) {
+          const candidateLines = candidate.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length >= 12);
+          for (const line of candidateLines) {
+            const found = sourceText.indexOf(line);
+            if (found >= 0) { offset = found; marker = line; break; }
+          }
+        }
+        if (offset >= 0) break;
+      }
+      if (offset >= 0) {
+        const start = Math.max(0, offset - 5000);
+        const end = Math.min(sourceText.length, offset + Math.max(marker.length, 2500) + 5000);
+        snippets.push("改动点字符偏移 " + offset + "：\n" + sourceText.slice(start, end));
+      } else {
+        const lineNumber = Number(edit.line);
+        if (Number.isFinite(lineNumber) && lineNumber > 0) {
+          const rows = sourceText.split(/\r?\n/);
+          const at = Math.max(0, Math.min(rows.length - 1, Math.floor(lineNumber) - 1));
+          const start = Math.max(0, at - 100);
+          const end = Math.min(rows.length, at + 101);
+          snippets.push("改动点行 " + (at + 1) + "：\n" + rows.slice(start, end).join("\n"));
+        }
+      }
+    }
+    const notes = related.slice(0, 4).map((edit) => (
+      "变更行 " + String(edit.line || "未知") +
+      "\n原内容：\n" + String(edit.old || "").trim().slice(0, 2000) +
+      "\n当前内容：\n" + String(edit.new || "").trim().slice(0, 2000)
+    )).join("\n\n");
+    const excerpt = snippets.length
+      ? snippets.join("\n\n--- 同一文件的其他改动位置 ---\n\n")
+      : codeCut(sourceText, 14000);
+    return "\n===== " + path + "（" + sourceText.length + " 字符） =====\n" + notes + "\n" + codeCut(excerpt, 16000);
+  }).join("\n");
   const userMessage = [
     "项目全景：", context && context.content ? context.content : "（项目全景暂不可用）",
+    "\n本次任务原始需求：" + String(pending.summary || "（任务摘要不可用）").slice(0, 1200),
+    "\n本次自动修复次数：" + Number(auto.attempts || 0) + " / " + Number(auto.max_attempts || 2),
     "\n本次验证失败步骤：" + String(auto.failed_step || "测试/构建"),
     "\n失败日志（已脱敏）：", (auto.error_lines || []).join("\n"),
-    "\n本次任务涉及文件：",
-    paths.map((path) => "\n===== " + path + " =====\n" + codeCut(files[path], 14000)).join("\n")
+    "\n本次任务涉及文件及改动位置：",
+    fileContexts
   ].join("\n");
   const response = await codeLLM(env, [{ role: "system", content: system }, { role: "user", content: userMessage }], 60000);
   if (!response.text) return { ok: false, msg: "自动修复模型不可用：" + ((response.tried || []).join("；") || "没有模型返回内容") };
