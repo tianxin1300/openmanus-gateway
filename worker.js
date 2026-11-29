@@ -917,6 +917,7 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   const repo = String(body.repo || "");
   if (!codeRepoOk(env, repo) || !env.KV) return { ok: false, msg: "项目仓库或 KV 配置不可用" };
   const guard = codePushGuard(env, user, repo, "frontend/index.html"); if (guard) return { ok: false, msg: guard };
+  if (!codeMergeConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, msg: "合并到主分支或重试合并清理，需要明确确认后才能执行。" };
   const key = codeWorkbenchBranchKey(user, repo), record = await env.KV.get(key, "json").catch(() => null);
   if (!record || !record.branch || (body.branch && body.branch !== record.branch)) return { ok: false, msg: "当前项目没有匹配的临时分支" };
   if (String(record.status || "").startsWith("discard_")) return { ok: false, discard_recovery: true, msg: "临时分支已删除，当前仅允许重试丢弃清理，不能保存或合并" };
@@ -1342,6 +1343,9 @@ function codeProductionConfirmation(body) {
 }
 function codeDeleteConfirmation(body) {
   return !!(body && body.confirm_delete === true);
+}
+function codeMergeConfirmation(body) {
+  return !!(body && body.confirm_merge === true);
 }
 async function codeDeployStart(env, user, body) {
   const repo = codeVerifyRepo(env), ref = codeVerifyRef(body && body.ref), requestId = "deploy-" + Date.now().toString(36) + "-" + rand(6);
