@@ -1,0 +1,171 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const root = path.resolve(__dirname, '..');
+const worker = fs.readFileSync(path.join(root, 'worker.js'), 'utf8');
+const frontend = fs.readFileSync(path.join(root, 'frontend/index.html'), 'utf8');
+const studio = fs.readFileSync(path.join(root, 'frontend/studio.js'), 'utf8');
+
+function sourceOf(startText, endText) {
+  const start = worker.indexOf(startText);
+  const end = worker.indexOf(endText, start + startText.length);
+  assert.ok(start >= 0 && end > start, 'source markers exist: ' + startText);
+  return worker.slice(start, end);
+}
+
+function load(source, name, globals = {}) {
+  const sandbox = { ...globals, Date, String, Number, Object, Array, Set, Map, Promise, JSON, Math };
+  vm.runInNewContext(source + '\nglobalThis.__tested = ' + name + ';', sandbox);
+  return sandbox.__tested;
+}
+
+function policyHelpers() {
+  return load(sourceOf('function codeOwnerGuard(', 'async function codeDeployStart('), '({ codeOwnerGuard, codeCommandConfirmation, codeProductionConfirmation })');
+}
+
+function baseEnv() {
+  const writes = [];
+  return {
+    writes,
+    env: { CODE_OWNER: 'owner', KV: { async get() { return null; }, async put(key, value) { writes.push({ key, value }); } } }
+  };
+}
+
+test('P2-PERM-001: owner policy is fail-closed and commands require explicit confirmation', () => {
+  const policy = policyHelpers();
+  assert.match(policy.codeOwnerGuard({}, 'owner', '运行项目命令'), /CODE_OWNER 未配置/);
+  assert.match(policy.codeOwnerGuard({ CODE_OWNER: 'owner' }, 'other', '运行项目命令'), /只有主人账号/);
+  assert.equal(policy.codeOwnerGuard({ CODE_OWNER: 'owner' }, 'owner', '运行项目命令'), '');
+  assert.equal(policy.codeCommandConfirmation({ confirm_command: true }), true);
+  assert.equal(policy.codeCommandConfirmation({ confirm_command: 'true' }), false);
+  assert.equal(policy.codeProductionConfirmation({ confirm_production: true }), true);
+  assert.equal(policy.codeProductionConfirmation({ confirm_production: 1 }), false);
+});
+
+test('P2-PERM-002: verification commands are owner-only and confirmation-gated before dispatch', async () => {
+  const policy = policyHelpers();
+  const calls = [];
+  const verify = load(sourceOf('async function codeVerifyStart(', 'function codeVerifyRedact(text)'), 'codeVerifyStart', {
+    codeVerifyRepo: () => 'owner/repo',
+    codeVerifyRef: value => value,
+    codeOwnerGuard: policy.codeOwnerGuard,
+    codeCommandConfirmation: policy.codeCommandConfirmation,
+    codeRepoOk: () => true,
+    CODE_VERIFY_WORKFLOW: 'verify-project.yml',
+    codeGhApi: async (_env, url, options) => { calls.push({ url, options }); return { ok: true }; },
+    codeVerifyKey: user => 'verify:' + user,
+    codeRunLogKey: () => 'run-log',
+    codeVerifyPreview: () => '',
+    codePersistRun: async () => ({ ok: true }),
+    rand: () => 'abc123'
+  });
+  const { env } = baseEnv();
+  const denied = await verify(env, 'other', { ref: 'feature/test', confirm_command: true });
+  assert.equal(denied.status, 403);
+  const needsConfirmation = await verify(env, 'owner', { ref: 'feature/test' });
+  assert.equal(needsConfirmation.status, 409);
+  assert.equal(needsConfirmation.confirmation_required, true);
+  assert.equal(calls.length, 0, 'no workflow may dispatch before confirmation');
+  const accepted = await verify(env, 'owner', { ref: 'feature/test', confirm_command: true });
+  assert.equal(accepted.ok, true);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /verify-project\.yml\/dispatches$/);
+  assert.equal(JSON.parse(calls[0].options.body).ref, 'feature/test');
+});
+
+test('P2-PERM-003: production Pages deploy is owner-only, confirmed, and main-only', async () => {
+  const policy = policyHelpers();
+  const calls = [];
+  const deploy = load(sourceOf('async function codeDeployStart(', 'async function codeDeployStatus('), 'codeDeployStart', {
+    codeVerifyRepo: () => 'owner/repo',
+    codeVerifyRef: value => value,
+    codeOwnerGuard: policy.codeOwnerGuard,
+    codeProductionConfirmation: policy.codeProductionConfirmation,
+    codeRepoOk: () => true,
+    CODE_DEPLOY_WORKFLOW: 'deploy-project.yml',
+    codeGhApi: async (_env, url, options) => { calls.push({ url, options }); return { ok: true }; },
+    codeVerifyKey: user => 'deploy:' + user,
+    codeRunLogKey: () => 'run-log',
+    codePersistRun: async () => ({ ok: true }),
+    rand: () => 'abc123'
+  });
+  const { env } = baseEnv();
+  assert.equal((await deploy(env, 'other', { ref: 'main', confirm_production: true })).status, 403);
+  assert.equal((await deploy(env, 'owner', { ref: 'main' })).confirmation_required, true);
+  assert.equal((await deploy(env, 'owner', { ref: 'feature/preview', confirm_production: true })).status, 400);
+  assert.equal(calls.length, 0, 'rejected production requests must not dispatch');
+  const accepted = await deploy(env, 'owner', { ref: 'main', confirm_production: true });
+  assert.equal(accepted.ok, true);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /deploy-project\.yml\/dispatches$/);
+});
+
+test('P2-PERM-004: parallel Pages and Worker production deploy is owner-only and main-only', async () => {
+  const policy = policyHelpers();
+  const calls = [], lockActions = [];
+  const both = load(sourceOf('async function codeBothStart(', 'async function codeBothStatus('), 'codeBothStart', {
+    codeVerifyRepo: () => 'owner/repo',
+    codeVerifyRef: value => value,
+    codeOwnerGuard: policy.codeOwnerGuard,
+    codeProductionConfirmation: policy.codeProductionConfirmation,
+    codeRepoOk: () => true,
+    codeRunnerLockCall: async (_env, _user, action) => { lockActions.push(action); return { ok: true }; },
+    codeGhApi: async (_env, url, options) => { calls.push({ url, options }); return { ok: true }; },
+    CODE_DEPLOY_WORKFLOW: 'deploy-project.yml',
+    CODE_WORKER_DEPLOY_WORKFLOW: 'deploy-worker.yml',
+    CODE_VERIFY_WORKFLOW: 'verify-project.yml',
+    codeVerifyKey: user => 'both:' + user,
+    codeRunLogKey: () => 'run-log',
+    codePersistRun: async () => ({ ok: true }),
+    rand: () => 'abc123'
+  });
+  const { env } = baseEnv();
+  assert.equal((await both(env, 'other', { ref: 'main', confirm_production: true })).status, 403);
+  assert.equal((await both(env, 'owner', { ref: 'main' })).confirmation_required, true);
+  assert.equal((await both(env, 'owner', { ref: 'feature/preview', confirm_production: true })).status, 400);
+  assert.equal(calls.length, 0);
+  assert.equal(lockActions.length, 0);
+  const accepted = await both(env, 'owner', { ref: 'main', confirm_production: true });
+  assert.equal(accepted.ok, true);
+  assert.equal(calls.length, 2);
+  assert.ok(calls.some(call => call.url.includes('deploy-project.yml/dispatches')));
+  assert.ok(calls.some(call => call.url.includes('deploy-worker.yml/dispatches')));
+});
+
+test('P2-PERM-005: retrying commands or production deploys repeats the matching confirmation gate', async () => {
+  const policy = policyHelpers();
+  const calls = [];
+  const retry = load(sourceOf('async function codeRetryRun(', 'async function codeGetFile('), 'codeRetryRun', {
+    codeVerifyKey: user => 'verify:' + user,
+    codeOwnerGuard: policy.codeOwnerGuard,
+    codeCommandConfirmation: policy.codeCommandConfirmation,
+    codeProductionConfirmation: policy.codeProductionConfirmation,
+    codeRepoOk: () => true,
+    codeVerifyRepo: () => 'owner/repo',
+    codeGhApi: async (_env, url, options) => { calls.push({ url, options }); return { ok: true }; },
+    codePersistRun: async () => ({ ok: true })
+  });
+  const old = { run_id: '12345', repo: 'owner/repo', status: 'completed', conclusion: 'failure', retry_count: 0 };
+  const env = { KV: { async get() { return old; }, async put() {} } };
+  assert.equal((await retry(env, 'other', { run_id: '12345', kind: 'verify', confirm_command: true })).status, 403);
+  assert.equal((await retry(env, 'owner', { run_id: '12345', kind: 'verify' })).confirmation_required, true);
+  assert.equal(calls.length, 0);
+  const accepted = await retry(env, 'owner', { run_id: '12345', kind: 'verify', confirm_command: true });
+  assert.equal(accepted.ok, true);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /rerun-failed-jobs$/);
+});
+
+test('P2-PERM-006: UI asks before command, Pages production deploy and parallel Pages/Worker production deploy', () => {
+  assert.match(frontend, /window\.confirm\(approvalText\)/);
+  assert.match(frontend, /confirm_command: true/);
+  assert.match(frontend, /confirm_production:true/);
+  assert.match(frontend, /生产 Pages 部署/);
+  assert.match(frontend, /Pages \+ Worker 生产部署/);
+  assert.match(studio, /window\.confirm\("同时启动会触发 Pages \+ Worker 生产部署到 main/);
+  assert.match(studio, /confirm_production: true/);
+});
