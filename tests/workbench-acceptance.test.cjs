@@ -163,6 +163,7 @@ test('ACCEPTANCE RETRY-ROLLBACK-01: retry reuses failed run and rollback restore
   const kvValue = { run_id: '12345', repo: 'tianxin1300/openmanus-gateway', status: 'completed', conclusion: 'failure', retry_count: 0 };
   const retry = runFunction(sourceOf('async function codeRetryRun(', 'async function codeGetFile('), 'codeRetryRun', {
     codeVerifyKey: () => key, codeRepoOk: () => true,
+    codeOwnerGuard: () => "", codeCommandConfirmation: () => true, codeProductionConfirmation: () => true,
     codeGhApi: async (_env, url, options) => {
       assert.match(url, /\/actions\/runs\/12345\/rerun-failed-jobs$/);
       assert.equal(options.method, 'POST');
@@ -170,7 +171,7 @@ test('ACCEPTANCE RETRY-ROLLBACK-01: retry reuses failed run and rollback restore
     },
     codePersistRun: async (_env, _user, row) => { Object.assign(kvValue, row); return row; }
   });
-  const retried = await retry({ KV: { get: async () => kvValue, put: async () => {} } }, 'owner', { run_id: '12345', kind: 'verify' });
+  const retried = await retry({ KV: { get: async () => kvValue, put: async () => {} } }, 'owner', { run_id: '12345', kind: 'verify', confirm_command: true });
   assert.equal(retried.ok, true);
   assert.equal(retried.run_id, '12345');
   assert.equal(retried.retry_count, 1);
