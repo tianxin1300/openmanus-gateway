@@ -1395,7 +1395,7 @@ async function codeRefreshRun(env, user, body = {}) {
   const refreshOne = async (target, workflow, markerKind) => {
     if (target.dispatch_error) return { ok: true };
     let remoteId = String(target.run_id || "");
-    if (!/^\\d+$/.test(remoteId)) {
+    if (!/^\d+$/.test(remoteId)) {
       if (!workflow) return { ok: true, queued: true };
       const listed = await codeGhApi(env, base + "/actions/workflows/" + encodeURIComponent(workflow) + "/runs?event=workflow_dispatch&per_page=30");
       if (!listed.ok) return { ok: false, msg: "读取 GitHub 工作流列表失败：" + (listed.msg || listed.status || "未知错误") };
@@ -1403,7 +1403,7 @@ async function codeRefreshRun(env, user, body = {}) {
       const found = (listed.data && listed.data.workflow_runs || []).find(item => String(item.name || "") === prefix + String(record.request_id || ""));
       if (!found) { target.status = target.status || "queued"; target.conclusion = null; return { ok: true, queued: true }; }
       remoteId = String(found.id || "");
-      if (!/^\\d+$/.test(remoteId)) return { ok: false, msg: "GitHub 返回的 Actions run ID 不合法" };
+      if (!/^\d+$/.test(remoteId)) return { ok: false, msg: "GitHub 返回的 Actions run ID 不合法" };
       target.run_id = remoteId; target.run_url = found.html_url || target.run_url || "";
     }
     const got = await codeGhApi(env, base + "/actions/runs/" + encodeURIComponent(remoteId));
