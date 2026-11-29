@@ -282,10 +282,10 @@ test('workbench branch APIs persist project isolation, reject files on branch, a
   assert.match(workerSource, /codeWorkbenchBranchRejectFile/);
   assert.match(workerSource, /accepted_paths/);
   const mergeSource = extract(workerSource, 'async function codeWorkbenchBranchMergeUnlocked(', 'async function codeWorkbenchBranchMerge(');
-  assert.match(mergeSource, /for \\(const change of fileChanges\\)/);
-  assert.match(mergeSource, /for \\(const candidate of \\[path, previousPath\\]\\.filter\\(Boolean\\)\\)/);
-  assert.match(mergeSource, /codePathOk\\(candidate\\).*codePathProtected\\(candidate\\)/);
-  assert.match(mergeSource, /codePushGuard\\(env, user, repo, candidate\\)/);
+  assert.ok(mergeSource.includes('for (const change of fileChanges)'));
+  assert.ok(mergeSource.includes('for (const candidate of [path, previousPath].filter(Boolean))'));
+  assert.ok(mergeSource.includes('!codePathOk(candidate) || codePathProtected(candidate)'));
+  assert.ok(mergeSource.includes('codePushGuard(env, user, repo, candidate)'));
   assert.match(workerSource, /previousSha !== record\.baseCommit/);
   assert.match(workerSource, /base_advanced: true/);
   assert.match(workerSource, /为防止旧基线覆盖新修改，已阻止合并/);

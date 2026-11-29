@@ -1796,7 +1796,14 @@ test('ACCEPTANCE MERGE-PROTECTED-RENAME-01: renaming a protected source file to 
   const merge = runFunction(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeWorkbenchBranchMerge('), 'codeWorkbenchBranchMergeUnlocked', {
     codeRepoOk: () => true,
     codePathOk: p => typeof p === 'string' && !!p && !p.includes('..') && !p.startsWith('/'),
-    codePathProtected: p => /(^|\\/)\\.git(?:\\/|$)|(^|\\/)\\.env(?:$|[.\\/])|(^|\\/)(?:secrets?|credentials?|private|certs?|certificates?|keys?|tokens?|backups?)(?:\\/|$)|\\.(?:pem|p12|pfx|key|keystore|jks)$/i.test(String(p || '')),
+    codePathProtected: p => {
+      const normalized = String(p || '').replaceAll("\\", "/");
+      const parts = normalized.split("/");
+      const protectedNames = ["secrets", "secret", "credentials", "credential", "private", "certs", "certificates", "keys", "tokens", "backups"];
+      const lower = normalized.toLowerCase();
+      return parts.some(part => part === ".git" || part === ".env" || part.startsWith(".env.") || protectedNames.includes(part.toLowerCase()))
+        || [".pem", ".p12", ".pfx", ".key", ".keystore", ".jks"].some(ext => lower.endsWith(ext));
+    }
     codePushGuard: (_env, _user, _repo, path) => path === '.env.production' ? '敏感文件禁止修改' : '',
     codeWorkbenchBranchKey: () => 'branch-key',
     codeMergeConfirmation: () => true,
