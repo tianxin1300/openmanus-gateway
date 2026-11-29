@@ -1628,6 +1628,7 @@ async function codeRetryRun(env, user, body = {}) {
   const rerun = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/actions/runs/" + encodeURIComponent(runId) + "/rerun-failed-jobs", { method: "POST" });
   if (!rerun.ok) return { ok: false, status: rerun.status, msg: "请求 GitHub 重跑失败任务失败：" + rerun.msg };
   old.status = "queued"; old.conclusion = null; old.state = "queued";
+  old.phase = kind === "deploy" ? "modifying" : "testing";
   old.error_lines = []; old.logs = []; old.failed_step = "";
   old.retry_count = Number(old.retry_count || 0) + 1;
   old.retry_at = new Date().toISOString(); old.updated_at = old.retry_at;

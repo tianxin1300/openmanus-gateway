@@ -10,17 +10,17 @@ function sourceOf(start, end) {
   assert.ok(a >= 0 && b > a, 'source markers exist: ' + start);
   return worker.slice(a, b);
 }
-function loadRunFunctions() {
+function loadRunFunctions(fetchImpl) {
   const keys = sourceOf('const codeRunLogKey =', 'function codeRunnerNamespace');
   const functions = sourceOf('async function codeRunIndexLoad', 'async function codeWorkflowStatus');
   const sandbox = {
     URL, Date, Math, JSON, Promise,
     codeRepoOk: (env, repo) => String(env.CODE_REPOS || '').split(',').map(x => x.trim().toLowerCase()).includes(String(repo || '').trim().toLowerCase()),
     codeRunnerUpdate: async () => ({ ok: true }),
-    codeGhApi: async () => ({ ok: true, status: 202 }),
+    codeGhApi: async (env, url, options) => fetchImpl ? await fetchImpl(url, options) : ({ ok: true, status: 202 }),
     codeVerifyKey: user => "code:verify:" + user
   };
-  vm.runInNewContext(keys + '\n' + functions + '\nglobalThis.out = { codeRunLogKey, codeRunIndexKey, codeRunIndexLoad, codeRunIndexSummary, codeRunIndexSave, codePersistRun, codeRunLogs, codeRuns };', sandbox);
+  vm.runInNewContext(keys + '\n' + functions + '\nglobalThis.out = { codeRunLogKey, codeRunIndexKey, codeRunIndexLoad, codeRunIndexSummary, codeRunIndexSave, codePersistRun, codeRunLogs, codeRuns, codeCancelRun };', sandbox);
   return sandbox.out;
 }
 function makeEnv() {
