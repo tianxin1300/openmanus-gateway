@@ -380,6 +380,18 @@ test('RUN-LIFECYCLE-13: externally cancelled parallel child is never classified 
 
   assert.ok(worker.includes('const cancelled = runs.some((r) => r.conclusion === "cancelled");'));
   assert.ok(worker.includes('const cancelled = record.runs.some(run => run.conclusion === "cancelled");'));
+
+  const mixedEnv = makeEnv();
+  const mixedFns = loadRunFunctions(async url => {
+    if (url.endsWith('/actions/runs/812345')) return { ok: true, status: 200, data: { status: 'completed', conclusion: 'failure' } };
+    if (url.endsWith('/actions/runs/812346')) return { ok: true, status: 200, data: { status: 'completed', conclusion: 'cancelled' } };
+    throw new Error('unexpected GitHub request: ' + url);
+  });
+  await mixedEnv.KV.put('code:verify:user-1:both', JSON.stringify(makeParallel()));
+  const mixed = await mixedFns.codeBothStatus(mixedEnv, 'user-1');
+  assert.equal(mixed.state, 'failure');
+  assert.equal(mixed.conclusion, 'failure');
+  assert.ok(worker.includes('record.state = running ? "running" : failed ? "failure" : cancelled ? "cancelled" : "success";'));
 });
 
 test('RUN-LIFECYCLE-12: parallel retry reruns only the failed child and preserves its successful sibling', async () => {
