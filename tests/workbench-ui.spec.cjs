@@ -611,7 +611,7 @@ test("profile settings edit personal preferences and project style through the a
   await personal.fill("先核对仓库现状，先跑测试，再汇报");
   await project.fill("只做最小补充，不引入新框架");
 
-  await page.getByRole("button", { name: "保存" }).click();
+  await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect.poll(() => state.preferenceSavePayload).not.toBeNull();
   expect(state.preferenceSavePayload).toMatchObject({
     repo: REPO,
