@@ -2011,3 +2011,73 @@ test('persistent runner watchdog aggregates mixed child results and releases the
   assert.equal(releaseCalls[0].body.request_id, 'both-mixed');
   assert.equal(await storage.getAlarm(), null);
 });
+
+
+test('chat-to-work: homepage code toggle adds selected project to the actual chat completion request', async () => {
+  const start = frontendStudioSource.indexOf('  /* ---------- 开着代码模式时，聊天请求带上 code_mode ---------- */');
+  const end = frontendStudioSource.indexOf('  /* ---------- 改动预览面板 ---------- */', start);
+  assert.ok(start >= 0 && end > start, 'chat request interceptor must exist');
+  const calls = [];
+  const sandbox = {
+    window: {
+      fetch(input, init) {
+        calls.push({ input, init });
+        return Promise.resolve({ clone() { return { text: () => Promise.resolve('') }; } });
+      }
+    },
+    state: { on: true, project: 'tianxin1300/openmanus-gateway' },
+    panelState: '',
+    hide() {},
+    check() {},
+    setTimeout() {},
+    Promise,
+    JSON
+  };
+  vm.runInNewContext(frontendStudioSource.slice(start, end), sandbox);
+  const body = { model: 'chat-model', messages: [{ role: 'user', content: '修复这个项目的测试' }] };
+  await sandbox.window.fetch('https://gateway.example/v1/chat/completions', { method: 'POST', body: JSON.stringify(body) });
+  assert.equal(calls.length, 1);
+  const sent = JSON.parse(calls[0].init.body);
+  assert.equal(sent.code_mode, true);
+  assert.equal(sent.code_project, 'tianxin1300/openmanus-gateway');
+  assert.equal(sent.messages[0].content, '修复这个项目的测试');
+
+  sandbox.state.on = false;
+  await sandbox.window.fetch('https://gateway.example/v1/chat/completions', { method: 'POST', body: JSON.stringify(body) });
+  assert.equal(calls.length, 2);
+  assert.equal(JSON.parse(calls[1].init.body).code_mode, undefined, 'normal chat stays on the original path');
+});
+
+test('chat-to-work: Worker routes forced chat messages to the selected CODE_REPOS project without keyword guessing', async () => {
+  const start = workerSource.indexOf('async function codeChatEntry(');
+  const end = workerSource.indexOf('// 前端带 stream:true', start);
+  assert.ok(start >= 0 && end > start, 'codeChatEntry implementation must exist');
+  const calls = [];
+  const sandbox = {
+    codeShortcutKind: () => null,
+    codeProjectRegistry: () => [{ repo: 'tianxin1300/openmanus-gateway', names: ['聚合体'] }],
+    codeProject: async (...args) => { calls.push(args); return { ok: true, pending: true, reply: '已生成改动预览' }; },
+    codePendingLoad: async () => null,
+    codeConfirm: async () => ({ ok: true }),
+    codeAssist: async () => ({ ok: true }),
+    CODE_EDIT_RE: /$a/,
+    CODE_TRIGGER_RE: /$a/g,
+    String
+  };
+  vm.runInNewContext(workerSource.slice(start, end) + '\nglobalThis.testCodeChatEntry = codeChatEntry;', sandbox);
+  const result = await sandbox.testCodeChatEntry({}, 'authorized-user', '请修改文件并运行测试', [], {
+    inCode: true, forced: true, project: 'tianxin1300/openmanus-gateway', ui: true
+  });
+  assert.equal(result.pending, true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][1], 'authorized-user');
+  assert.equal(calls[0][2].repo, 'tianxin1300/openmanus-gateway');
+  assert.equal(calls[0][3], '请修改文件并运行测试');
+
+  const denied = await sandbox.testCodeChatEntry({}, 'authorized-user', '请修改文件', [], {
+    inCode: true, forced: true, project: 'not-allowed/repo', ui: true
+  });
+  assert.equal(denied.ok, false);
+  assert.match(denied.reply, /CODE_REPOS/);
+  assert.equal(calls.length, 1, 'unauthorized project must never reach the editing Agent');
+});
