@@ -336,20 +336,22 @@ test('P2-PERM-012: merge cannot implicitly delete or restore unaccepted files wi
 });
 
 
-test('P2-PERM-013: merging into the main branch requires explicit confirmation before any GitHub operation', async () => {
+test('P2-PERM-013: main merge route wrapper requires explicit confirmation before acquiring its lock', async () => {
   const policy = policyHelpers();
-  let githubCalls = 0;
-  const merge = load(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeWorkbenchBranchMerge('), 'codeWorkbenchBranchMergeUnlocked', {
-    codeRepoOk: () => true,
-    codePushGuard: () => '',
-    codeWorkbenchBranchKey: () => 'branch-key',
+  let lockCalls = 0, mergeCalls = 0;
+  const wrapper = load(sourceOf('async function codeWorkbenchBranchMerge(', 'async function codeCompleteSuggestion('), 'codeWorkbenchBranchMerge', {
     codeMergeConfirmation: policy.codeMergeConfirmation,
-    codeGhApi: async () => { githubCalls++; return { ok: true, data: { files: [] } }; }
+    codeWorkbenchWithLock: async (_env, _user, _repo, _operation, run) => { lockCalls++; return run(); },
+    codeWorkbenchBranchMergeUnlocked: async () => { mergeCalls++; return { ok: true }; }
   });
-  const record = { repo: 'owner/repo', branch: 'code/task', baseBranch: 'main', baseCommit: 'a'.repeat(40), status: 'active' };
-  const env = { KV: { async get() { return record; } } };
-  const denied = await merge(env, 'owner', { repo: 'owner/repo', branch: 'code/task', accepted_paths: ['README.md'] });
+  const env = {};
+  const denied = await wrapper(env, 'owner', { repo: 'owner/repo', branch: 'code/task' });
   assert.equal(denied.status, 409);
   assert.equal(denied.confirmation_required, true);
-  assert.equal(githubCalls, 0, 'no GitHub read or write may occur before merge confirmation');
+  assert.equal(lockCalls, 0, 'must reject before acquiring the merge lock');
+  assert.equal(mergeCalls, 0, 'must not invoke the internal merge without confirmation');
+  const accepted = await wrapper(env, 'owner', { repo: 'owner/repo', branch: 'code/task', confirm_merge: true });
+  assert.equal(accepted.ok, true);
+  assert.equal(lockCalls, 1);
+  assert.equal(mergeCalls, 1);
 });
