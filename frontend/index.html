@@ -6824,10 +6824,12 @@ function renderRunnerRecordDetail(record) {
   const parallel=kind==="both"||Array.isArray(record.runs);
   if(title)title.textContent=(kind==="both"?"同时启动":kind==="deploy"?"Pages 部署":kind==="worker"?"Worker 部署":kind==="verify"?"验证任务":"任务")+" · 持久化最终状态 · "+(id||"未知");
   const updated=record.watch_updated_at||record.updated_at||record.started_at||"暂无更新时间";
+  const phase=String(record.phase||"").toLowerCase();
+  const phaseLabel=({analysis:"正在分析",modifying:"正在修改",testing:"正在测试",repairing:"正在修复",queued:"等待执行",completed:"已完成",failed:"失败",cancelled:"已取消"})[phase]||record.phase_label||runnerStateLabel(record.state||record.status);
   const lines=[
     "任务 ID："+(id||"未知"),
     "任务类型："+({both:"同时启动",deploy:"Pages 部署",worker:"Worker 部署",verify:"验证任务"}[kind]||kind),
-    "当前阶段："+String(record.phase_label||runnerStateLabel(record.phase||record.state||record.status)),
+    "当前阶段："+phaseLabel,
     "任务状态："+runnerStateLabel(record.conclusion||record.state||record.status),
     "持久化记录更新时间："+updated,
     "阶段历史："+(Array.isArray(record.phase_history)?record.phase_history.slice(-30).map(x=>String(x.phase||"")+" @ "+String(x.at||"")).join("\n"):"暂无阶段事件"),
