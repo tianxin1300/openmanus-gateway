@@ -100,10 +100,10 @@ while (Date.now() < deadline) {
       if (!repairedFileResponse.ok) throw new Error('Could not inspect repaired task branch file: HTTP ' + repairedFileResponse.status);
       const repairedFileData = await repairedFileResponse.json();
       const repairedFileText = Buffer.from(repairedFileData.content || '', 'base64').toString('utf8');
-      if (!/test\\(["']temporary auto-debug E2E injection["']/.test(repairedFileText)) {
+      if (!/test\(["']temporary auto-debug E2E injection["']/.test(repairedFileText)) {
         throw new Error('Automatic repair removed the injected test instead of preserving it.');
       }
-      if (!/assert\\.equal\\(1,\\s*1,\\s*["']temporary failure injection["']\\)/.test(repairedFileText)) {
+      if (!/assert\.equal\(1,\s*1,\s*["']temporary failure injection["']\)/.test(repairedFileText)) {
         throw new Error('Automatic repair did not correct the failing assertion in place.');
       }
       const previewConclusion = await waitForPreview(pending.branch, pending.id);
