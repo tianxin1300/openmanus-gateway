@@ -72,20 +72,22 @@ const testResponse = await fetch(testUrl, {
 });
 if (!testResponse.ok) throw new Error('Could not fetch unchanged acceptance test: HTTP ' + testResponse.status);
 const testData = await testResponse.json();
-const openHandler = /g\\(["']wb-open["']\\)\\.addEventListener\\(["']click["']/;
+const openHandler = /g\(["']wb-open["']\)\.addEventListener\(["']click["']/;
 if (!openHandler.test(sourceText)) throw new Error('The expected wb-open click handler is missing from the base source.');
 if (!testData.sha) throw new Error('Could not capture the baseline acceptance-test SHA.');
 
+const handlerLine = sourceText.split('\n').find(line => openHandler.test(line));
+if (!handlerLine) throw new Error('Could not isolate the wb-open handler line for the repair task.');
 const request = [
   '请只修改 frontend/index.html，不要修改任何测试文件。',
   '在 wb-devbench 脚本中，把 wb-open 按钮现有 addEventListener 的事件名从 click 临时改为 dblclick，其他代码保持不变。',
   '这是隔离自动调试验收的真实产品代码故障注入：现有 tests/homepage-devbench.test.cjs 已经验证该按钮必须使用 click，故意改错后 npm test 必须失败。',
   '不要新增、删除或修改测试，不要修改其他文件，不要推送到 main；任务只留在当前临时分支，后续自动调试 Agent 必须修复 frontend/index.html 的事件绑定。',
-  '下面附上 frontend/index.html 完整原文，供你构造一字不差的 SEARCH 块。',
-  '--- BEGIN frontend/index.html ---',
-  sourceText,
-  '--- END frontend/index.html ---'
-].join('\\n');
+  '下面给出唯一需要替换的原始代码行，SEARCH 块必须逐字匹配该行。',
+  '--- BEGIN exact handler line ---',
+  handlerLine,
+  '--- END exact handler line ---'
+].join('\n');
 
 const started = await api('/v1/chat/completions', {
   method: 'POST',
@@ -130,7 +132,7 @@ while (Date.now() < deadline) {
       error_lines: pending.auto_debug && Array.isArray(pending.auto_debug.error_lines) ? pending.auto_debug.error_lines.slice(0, 8) : []
     }));
     if (pending.status === 'awaiting_approval' && pending.auto_debug && pending.auto_debug.status === 'passed') {
-      if (Number(pending.auto_debug.attempts || 0) < 1) throw new Error('Injected failing test passed without an automatic repair attempt');
+      if (Number(pending.auto_debug.attempts || 0) < 1) throw new Error('Injected application regression passed without an automatic repair attempt');
       if (pending.baseBranch !== process.env.CODE_BASE_BRANCH) throw new Error('Task branch did not use the isolated E2E base branch');
       if (!Array.isArray(pending.edits) || pending.edits.length !== 1 || pending.edits[0].path !== 'frontend/index.html') {
         throw new Error('The injected task must change only frontend/index.html; refusing a test-file repair.');
