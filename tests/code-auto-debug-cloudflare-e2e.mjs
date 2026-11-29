@@ -134,7 +134,8 @@ while (Date.now() < deadline) {
     if (pending.status === 'awaiting_approval' && pending.auto_debug && pending.auto_debug.status === 'passed') {
       if (Number(pending.auto_debug.attempts || 0) < 1) throw new Error('Injected application regression passed without an automatic repair attempt');
       if (pending.baseBranch !== process.env.CODE_BASE_BRANCH) throw new Error('Task branch did not use the isolated E2E base branch');
-      if (!Array.isArray(pending.edits) || pending.edits.length !== 1 || pending.edits[0].path !== 'frontend/devrun.js') {
+      const changedPaths = [...new Set((pending.edits || []).map(edit => String(edit.path || '')))];
+      if (!Array.isArray(pending.edits) || !pending.edits.length || changedPaths.length !== 1 || changedPaths[0] !== 'frontend/devrun.js') {
         throw new Error('The injected task must change only frontend/devrun.js; refusing a test-file repair.');
       }
       const repairedFileUrl = new URL('https://api.github.com/repos/' + repo + '/contents/frontend/devrun.js');
