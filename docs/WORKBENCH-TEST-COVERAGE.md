@@ -46,3 +46,16 @@ The previous workbench behavior checks were concentrated in `tests/code-mode-pro
 ## Counting rule
 
 Do not inflate totals with repeated assertions or parameter variants that do not represent distinct behavior. Report the repository's complete TAP count from the Actions log, not the number of top-level `test()` declarations. Keep simulated L1 results separate from browser, live GitHub API and deployed DO evidence.
+
+## Verified run on this branch
+
+Run: [test-project #46204908871](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46204908871), commit `7946a02080fc9589bc626d5751fbbb88e544e9a4`.
+
+- Node TAP: **308 passed, 0 failed, 0 skipped** (the prior 269-test stack plus 39 new workbench behavior tests).
+- Worker/frontend build checks: passed.
+- Pages Preview: [`code/workbench-behavior-tests-20261129`](https://code-workbench-behavior-test.zhineng-et5.pages.dev/) deployed; curl returned HTTP 200 and Playwright opened it with HTTP 200. Separate deployment run: [#46204941800](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46204941800).
+- Browser E2E: Chromium iPhone 14, WebKit iPhone 14, WebKit iPhone 13 Pro, and WebKit iPad 9 each passed (10/10 assertions per project).
+- Real GitHub branch/PR lifecycle E2E: passed. It created disposable branches and PR #134, verified it open/unmerged, closed it, deleted disposable refs, and confirmed the `main` SHA was unchanged.
+- Real Worker merge/CAS GitHub API E2E: passed against disposable refs. It verified a merge commit and history record, branch cleanup, rejection of a competing non-fast-forward update, and unchanged `main` SHA.
+- These L2/L3 checks are tied to the exact commit above. They do not prove deployed Worker Preview or real Cloudflare Durable Object concurrency. The added WB-LOCK cases remain L1 tests against an in-memory storage adapter.
+
