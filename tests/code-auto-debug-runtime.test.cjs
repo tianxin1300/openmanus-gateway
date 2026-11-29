@@ -260,3 +260,17 @@ test('P2-AUTO-RUNTIME-006: repair integrity guard rejects deleted tests/assertio
   assert.equal(guard(before, skipped).ok, false);
   assert.equal(guard(before, corrected).ok, true);
 });
+
+
+test('P2-AUTO-RUNTIME-007: failed task-branch cleanup must never be reported as a successful rollback', async () => {
+  const pending = failedPending({
+    auto_debug: { status: 'verifying', attempts: 2, max_attempts: 2, request_id: 'verify-request-1', head_sha: 'a'.repeat(40) }
+  });
+  const h = tickHarness({ discardResult: { ok: false, error: 'branch deletion failed' } });
+  Object.assign(h.pending, pending);
+  const result = await h.invoke(h.env, 'user-1', h.pending.repo, h.pending);
+  assert.notEqual(result.rolled_back, true, 'cleanup failure must not be reported as rolled back');
+  assert.notEqual(result.result && result.result.rolled_back, true, 'persisted result must not claim rollback succeeded');
+  assert.ok(h.calls.some(call => call[0] === 'discard'), 'cleanup must be attempted');
+  assert.ok(h.calls.some(call => call[0] === 'kv.put'), 'cleanup failure must remain visible in persisted task state');
+});
