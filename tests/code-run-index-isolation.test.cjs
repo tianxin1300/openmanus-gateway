@@ -338,6 +338,50 @@ test('RUN-LIFECYCLE-10: parallel cancellation persists to the both key and refre
 });
 
 
+
+test('RUN-LIFECYCLE-13: externally cancelled parallel child is never classified as overall success', async () => {
+  const mock = async url => {
+    if (url.endsWith('/actions/runs/812345')) return { ok: true, status: 200, data: { status: 'completed', conclusion: 'success' } };
+    if (url.endsWith('/actions/runs/812346')) return { ok: true, status: 200, data: { status: 'completed', conclusion: 'cancelled' } };
+    throw new Error('unexpected GitHub request: ' + url);
+  };
+  const makeParallel = () => run('owner/alpha', 'main', {
+    request_id: 'both-external-cancel-1', run_id: 'both-external-cancel-1', task_id: 'both-external-cancel-1',
+    kind: 'both', status: 'in_progress', conclusion: null, state: 'running',
+    runs: [
+      { kind: 'deploy', workflow: 'deploy-project.yml', run_id: '812345', status: 'in_progress', conclusion: null },
+      { kind: 'worker', workflow: 'deploy-worker.yml', run_id: '812346', status: 'in_progress', conclusion: null }
+    ]
+  });
+
+  const statusEnv = makeEnv();
+  const statusFns = loadRunFunctions(mock);
+  const statusRecord = makeParallel();
+  await statusEnv.KV.put('code:verify:user-1:both', JSON.stringify(statusRecord));
+  const polled = await statusFns.codeBothStatus(statusEnv, 'user-1');
+  assert.equal(polled.state, 'cancelled');
+  assert.equal(polled.status, 'completed');
+  assert.equal(polled.conclusion, 'cancelled');
+  assert.ok(statusFns.runnerCalls.some(args => args[2] === 'release'));
+
+  const refreshEnv = makeEnv();
+  const refreshFns = loadRunFunctions(mock);
+  const refreshRecord = makeParallel();
+  await refreshFns.codePersistRun(refreshEnv, 'user-1', refreshRecord);
+  await refreshEnv.KV.put('code:verify:user-1:both', JSON.stringify(refreshRecord));
+  const refreshed = await refreshFns.codeRefreshRun(refreshEnv, 'user-1', {
+    repo: 'owner/alpha', run_id: 'both-external-cancel-1'
+  });
+  assert.equal(refreshed.ok, true);
+  assert.equal(refreshed.state, 'cancelled');
+  assert.equal(refreshed.status, 'completed');
+  assert.equal(refreshed.conclusion, 'cancelled');
+  assert.equal(refreshed.phase, 'cancelled');
+
+  assert.match(worker, /const cancelled = runs\\.some\\(\\(r\\) => r\\.conclusion === "cancelled"\\)/);
+  assert.match(worker, /const cancelled = record\\.runs\\.some\\(run => run\\.conclusion === "cancelled"\\)/);
+});
+
 test('RUN-LIFECYCLE-12: parallel retry reruns only the failed child and preserves its successful sibling', async () => {
   const calls = [];
   const f = loadRunFunctions(async (url, options) => {
