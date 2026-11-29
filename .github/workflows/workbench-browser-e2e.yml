@@ -77,16 +77,16 @@ jobs:
           set -euo pipefail
           npx wrangler pages deploy . --project-name zhineng --branch "$DEPLOY_REF" --commit-dirty=true 2>&1 | tee /tmp/workbench-browser-preview.log
           DEPLOYMENT_URL="$(sed -nE 's/^.*Take a peek over at (https:\\/\\/[^[:space:]]+).*$/\\1/p' /tmp/workbench-browser-preview.log | tail -n 1)"
-          PREVIEW_URL="$(python3 - <<'PY'
-          import os, re
-          ref = os.environ["DEPLOY_REF"]
-          slug = re.sub(r"[^a-z0-9-]+", "-", ref.lower().replace("/", "-"))
-          slug = re.sub(r"-+", "-", slug).strip("-")[:28].rstrip("-")
-          if not slug:
-              raise SystemExit("Could not derive isolated Pages branch alias")
-          print("https://" + slug + ".zhineng-et5.pages.dev")
-          PY
-          )"
+          PREVIEW_URL="$(sed -nE 's/^.*Deployment alias URL: (https:\\/\\/[^[:space:]]+).*$/\\1/p' /tmp/workbench-browser-preview.log | tail -n 1)"
+          if [ -z "$PREVIEW_URL" ]; then
+            SLUG="$(printf '%s' "$DEPLOY_REF" | tr '[:upper:]' '[:lower:]' | sed -E 's|/|-|g; s/[^a-z0-9-]+/-/g; s/-+/-/g; s/^-+//; s/-+$//' | cut -c1-28 | sed -E 's/-+$//')"
+            test -n "$SLUG" || { echo "::error::Could not derive isolated Pages branch alias from $DEPLOY_REF"; exit 1; }
+            PREVIEW_URL="https://$SLUG.zhineng-et5.pages.dev"
+          fi
+          case "$PREVIEW_URL" in
+            https://*.zhineng-et5.pages.dev) ;;
+            *) echo "::error::Refusing unexpected preview URL: $PREVIEW_URL"; exit 1 ;;
+          esac
           echo "DEPLOYMENT_URL=${DEPLOYMENT_URL:-not-reported-by-wrangler}" >> "$GITHUB_ENV"
           echo "PREVIEW_URL=$PREVIEW_URL" >> "$GITHUB_ENV"
           echo "Isolated branch preview: $PREVIEW_URL"
