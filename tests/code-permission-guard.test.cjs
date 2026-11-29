@@ -150,7 +150,7 @@ test('P2-PERM-005: retrying commands or production deploys repeats the matching 
     codePersistRun: async () => ({ ok: true })
   });
   const old = { run_id: '12345', repo: 'owner/repo', status: 'completed', conclusion: 'failure', retry_count: 0 };
-  const env = { KV: { async get() { return old; }, async put() {} } };
+  const env = { CODE_OWNER: 'owner', KV: { async get() { return old; }, async put() {} } };
   assert.equal((await retry(env, 'other', { run_id: '12345', kind: 'verify', confirm_command: true })).status, 403);
   assert.equal((await retry(env, 'owner', { run_id: '12345', kind: 'verify' })).confirmation_required, true);
   assert.equal(calls.length, 0);
