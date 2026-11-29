@@ -1792,6 +1792,8 @@ test('ACCEPTANCE MERGE-PROTECTED-RENAME-01: renaming a protected source file to 
   let writeCalls = 0;
   const merge = runFunction(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeWorkbenchBranchMerge('), 'codeWorkbenchBranchMergeUnlocked', {
     codeRepoOk: () => true,
+    codePathOk: p => typeof p === 'string' && !!p && !p.includes('..') && !p.startsWith('/'),
+    codePathProtected: p => /(^|\\/)\\.git(?:\\/|$)|(^|\\/)\\.env(?:$|[.\\/])|(^|\\/)(?:secrets?|credentials?|private|certs?|certificates?|keys?|tokens?|backups?)(?:\\/|$)|\\.(?:pem|p12|pfx|key|keystore|jks)$/i.test(String(p || '')),
     codePushGuard: (_env, _user, _repo, path) => path === '.env.production' ? '敏感文件禁止修改' : '',
     codeWorkbenchBranchKey: () => 'branch-key',
     codeMergeConfirmation: () => true,
