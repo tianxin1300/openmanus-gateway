@@ -232,6 +232,7 @@ test('P2-AUTO-RUNTIME-005: repair uses the existing model chain, applies only ta
       codeGitRefUrl: (_repo, ref) => 'https://api.github.com/repos/owner/repo/git/ref/' + ref,
       codeCut: value => String(value),
       CODE_BLOCK_RE: /$^/g,
+      CODE_VERIFY_WORKFLOW: 'verify-project.yml',
       rand: () => 'repair123'
     }
   );
