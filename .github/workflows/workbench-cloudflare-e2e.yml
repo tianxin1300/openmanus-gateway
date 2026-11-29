@@ -86,10 +86,11 @@ jobs:
           new_sqlite_classes = ["CodeClaimDO"]
           EOF
 
-          curl -fsS -X PUT "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces/$KV_NAMESPACE_ID/values/$(python3 -c 'import os,urllib.parse; print(urllib.parse.quote("token:"+os.environ["WORKER_TEST_TOKEN"], safe=""))')" \
+          KV_VALUE_RESPONSE="$(curl -sS -X PUT "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces/$KV_NAMESPACE_ID/values/$(python3 -c 'import os,urllib.parse; print(urllib.parse.quote("token:"+os.environ["WORKER_TEST_TOKEN"], safe=""))')" \
             -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
             -H "Content-Type: text/plain" \
-            --data-binary "workbench-e2e" > /dev/null
+            --data-binary "workbench-e2e")"
+          printf '%s' "$KV_VALUE_RESPONSE" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("success"), ("KV value write failed: "+str(d.get("errors")))'
 
           npx --yes wrangler@4 deploy --config wrangler.e2e.toml 2>&1 | tee /tmp/wrangler-e2e-deploy.log
           echo "DO_PROVISIONED=true" >> "$GITHUB_ENV"
