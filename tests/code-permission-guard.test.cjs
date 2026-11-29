@@ -433,3 +433,56 @@ test('P2-PERM-017: legacy UI confirms pending discard and rollback before sendin
   assert.match(frontend, /confirm_rollback: true/);
   assert.match(worker, /confirm_delete: b\.confirm_delete === true/);
 });
+
+
+test('P2-PERM-014: real HTTP merge API rejects missing confirm_merge before lock or Git mutation', async () => {
+  const userSource = sourceOf('async function userFromReq(', 'const getKeys =');
+  const mergePolicy = sourceOf('function codeMergeConfirmation(', 'const codeHistoryKey =');
+  const mergeWrapper = sourceOf('async function codeWorkbenchBranchMerge(', 'async function codeCompleteSuggestion(');
+  const handleSource = sourceOf('async function handle(', 'const WORKER_DEFAULT =');
+  let lockCalls = 0, mergeCalls = 0;
+  const handler = load(
+    [userSource, mergePolicy, mergeWrapper, handleSource].join('\n'),
+    'handle',
+    {
+      URL, Request, Response,
+      json: (value, status = 200) => new Response(JSON.stringify(value), {
+        status,
+        headers: { 'Content-Type': 'application/json' }
+      }),
+      codeWorkbenchWithLock: async (_env, _user, _repo, _operation, run) => {
+        lockCalls++;
+        return run();
+      },
+      codeWorkbenchBranchMergeUnlocked: async () => {
+        mergeCalls++;
+        return { ok: true, merged: true };
+      }
+    }
+  );
+  const env = {
+    KV: {
+      async get(key) { return key === 'token:api-e2e-token' ? 'owner' : null; }
+    }
+  };
+  const request = body => new Request('https://worker.test/api/code/branch/merge', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ repo: 'owner/repo', branch: 'code/task', token: 'api-e2e-token', ...body })
+  });
+
+  const deniedResponse = await handler(request({}), env, {});
+  const denied = await deniedResponse.json();
+  assert.equal(deniedResponse.ok, false);
+  assert.equal(denied.confirmation_required, true);
+  assert.equal(denied.status, 409);
+  assert.equal(lockCalls, 0, 'public API must reject before acquiring the merge lock');
+  assert.equal(mergeCalls, 0, 'public API must not reach the internal Git merge');
+
+  const acceptedResponse = await handler(request({ confirm_merge: true }), env, {});
+  const accepted = await acceptedResponse.json();
+  assert.equal(acceptedResponse.ok, true);
+  assert.equal(accepted.merged, true);
+  assert.equal(lockCalls, 1);
+  assert.equal(mergeCalls, 1);
+});
