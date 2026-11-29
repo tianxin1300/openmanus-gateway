@@ -6889,7 +6889,7 @@ function renderRunnerRecordDetail(record) {
     });
   }
   const retryableConclusion = ["failure", "cancelled", "timed_out", "action_required"].includes(String(record.conclusion || "").toLowerCase());
-  if (kind !== "both" && ["deploy", "verify"].includes(kind) && record.status === "completed" && retryableConclusion && /^\\d+$/.test(id)) {
+  if (kind !== "both" && ["deploy", "verify"].includes(kind) && record.status === "completed" && retryableConclusion && /^[0-9]+$/.test(id)) {
     const retry = document.createElement("button"); retry.type = "button"; retry.className = "sec";
     retry.textContent = kind === "deploy" ? "重试失败的 Pages 部署任务" : "重试失败的验证任务";
     retry.style.cssText = "display:block;margin-top:8px;width:100%;";
