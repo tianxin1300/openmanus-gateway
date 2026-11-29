@@ -107,7 +107,10 @@ while (Date.now() < deadline) {
       status: pending.status,
       attempts: pending.auto_debug && pending.auto_debug.attempts,
       max_attempts: pending.auto_debug && pending.auto_debug.max_attempts,
-      verification: pending.auto_debug && pending.auto_debug.status
+      verification: pending.auto_debug && pending.auto_debug.status,
+      last_error: pending.auto_debug && pending.auto_debug.last_error || "",
+      failed_step: pending.auto_debug && pending.auto_debug.failed_step || "",
+      error_lines: pending.auto_debug && Array.isArray(pending.auto_debug.error_lines) ? pending.auto_debug.error_lines.slice(0, 8) : []
     }));
     if (pending.status === 'awaiting_approval' && pending.auto_debug && pending.auto_debug.status === 'passed') {
       if (Number(pending.auto_debug.attempts || 0) < 1) throw new Error('Injected failing test passed without an automatic repair attempt');
@@ -142,6 +145,11 @@ while (Date.now() < deadline) {
     }
   } else if (state.auto_debug_result) {
     savePendingBranch(state.auto_debug_result.branch);
+    console.log('Auto-debug final failure:', JSON.stringify({
+      message: state.auto_debug_result.message || "",
+      failed_step: state.auto_debug_result.failed_step || "",
+      error_lines: Array.isArray(state.auto_debug_result.error_lines) ? state.auto_debug_result.error_lines.slice(0, 12) : []
+    }));
     throw new Error('Automatic repair ended without a passing verification: ' + String(state.auto_debug_result.message || 'rollback'));
   }
   await sleep(5000);
