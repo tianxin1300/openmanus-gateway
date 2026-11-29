@@ -1249,16 +1249,17 @@ function codeTaskPhase(record) {
   const allowed = new Set(["analysis", "modifying", "testing", "repairing", "queued", "completed", "failed", "cancelled"]);
   const status = String(record && (record.status || record.state) || "").toLowerCase();
   const conclusion = String(record && record.conclusion || "").toLowerCase();
-  if (status === "cancelled" || status === "canceled") return "cancelled";
+  if (status === "cancelled" || status === "canceled" || conclusion === "cancelled") return "cancelled";
   if (["repairing", "rolling_back"].includes(status)) return "repairing";
   if (["applying", "partial", "awaiting_approval", "modifying"].includes(status)) return "modifying";
   if (status === "analysis") return "analysis";
   if (["verifying", "testing"].includes(status)) return "testing";
+  if (["in_progress", "running", "cancelling"].includes(status)) {
+    return allowed.has(explicit) && explicit !== "queued" ? explicit : record && record.kind === "verify" ? "testing" : "modifying";
+  }
   if (status === "failure" || status === "failed" || conclusion === "failure" || conclusion === "timed_out" || conclusion === "action_required" || record && record.state === "failure") return "failed";
   if (status === "completed" || status === "success" || conclusion === "success" || record && record.state === "success") return "completed";
-  if (conclusion === "cancelled") return "cancelled";
   if (allowed.has(explicit)) return explicit;
-  if (["in_progress", "running"].includes(status)) return record && record.kind === "verify" ? "testing" : "modifying";
   return "queued";
 }
 function codeTaskPhaseLabel(phase) {
@@ -1309,9 +1310,9 @@ async function codePersistRun(env, user, record) {
   if (env.KV && runId && repo && codeRepoOk(env, repo)) {
     record.log_key = codeRunLogKey(runId, user, repo);
     const previous = await env.KV.get(record.log_key, "json").catch(() => null);
-    const history = Array.isArray(record.phase_history) && record.phase_history.length
-      ? record.phase_history.slice()
-      : Array.isArray(previous && previous.phase_history) ? previous.phase_history.slice() : [];
+    const incomingHistory = Array.isArray(record.phase_history) ? record.phase_history : [];
+    const savedHistory = Array.isArray(previous && previous.phase_history) ? previous.phase_history : [];
+    const history = (savedHistory.length > incomingHistory.length ? savedHistory : incomingHistory).slice();
     const phase = codeTaskPhase(record);
     const last = history[history.length - 1];
     if (!last || last.phase !== phase) history.push({ phase, at: now, status: String(record.status || ""), conclusion: record.conclusion || null });
@@ -10864,13 +10865,19 @@ export class CodeRunnerDO {
         run.watch_error = String(error && error.message || error).slice(0, 300);
       }
     }
-    const failed = record.runs.some(run => run.dispatch_error || (run.conclusion && run.conclusion !== "success"));
+    const cancelled = !!record.cancel_requested_at && record.runs.some(run => run.conclusion === "cancelled");
+    const failed = record.runs.some(run => run.dispatch_error || (run.conclusion && !["success", "cancelled"].includes(run.conclusion)));
     const running = record.runs.some(run => !run.conclusion);
-    record.state = running ? "running" : failed ? "failure" : "success";
+    record.state = running ? "running" : cancelled ? "cancelled" : failed ? "failure" : "success";
     record.status = running ? "in_progress" : "completed";
-    record.conclusion = running ? null : failed ? "failure" : "success";
+    record.conclusion = running ? null : cancelled ? "cancelled" : failed ? "failure" : "success";
     record.updated_at = new Date().toISOString();
     record.watch_updated_at = record.updated_at;
+    const phase = codeTaskPhase(record);
+    const history = Array.isArray(record.phase_history) ? record.phase_history.slice() : [];
+    if (!history.length || history[history.length - 1].phase !== phase) history.push({ phase, at: record.updated_at, status: record.status, conclusion: record.conclusion });
+    record.phase = phase;
+    record.phase_history = history.slice(-30);
     record.error_lines = record.runs.find(run => run.dispatch_error || (run.conclusion && run.conclusion !== "success"))?.error_lines || [];
     record.logs = record.error_lines;
     await this.storage.put("runner", record);

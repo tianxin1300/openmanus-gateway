@@ -240,3 +240,10 @@ test('RUN-LIFECYCLE-07: cancel endpoint is authenticated and does not report can
   assert.match(worker, /path === "\/api\/code\/cancel" && request\.method === "POST"/);
   assert.match(worker, /confirmed_cancelled: false/);
 });
+
+test('RUN-LIFECYCLE-08: workbench exposes remote cancel and persisted phase history', () => {
+  const detail = frontend.slice(frontend.indexOf('function renderRunnerRecordDetail'), frontend.indexOf('async function loadRunHistory'));
+  assert.match(detail, /取消远端任务/);
+  assert.match(detail, /\/api\/code\/cancel/);
+  assert.match(detail, /阶段历史/);
+});

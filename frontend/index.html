@@ -6752,8 +6752,10 @@ function renderRunnerRecordDetail(record) {
   const lines=[
     "任务 ID："+(id||"未知"),
     "任务类型："+({both:"同时启动",deploy:"Pages 部署",worker:"Worker 部署",verify:"验证任务"}[kind]||kind),
-    "最终状态："+runnerStateLabel(record.conclusion||record.state||record.status),
+    "当前阶段："+String(record.phase_label||runnerStateLabel(record.phase||record.state||record.status)),
+    "任务状态："+runnerStateLabel(record.conclusion||record.state||record.status),
     "持久化记录更新时间："+updated,
+    "阶段历史："+(Array.isArray(record.phase_history)?record.phase_history.slice(-30).map(x=>String(x.phase||"")+" @ "+String(x.at||"")).join("\n"):"暂无阶段事件"),
     "记录来源："+(parallel?"CodeRunnerDO Runner 持久化记录":"任务 KV 持久化记录（此类单工作流任务没有独立的并行 Runner 记录）"),
     "Runner 监控错误："+(record.watch_error||"无"),
     "任务说明："+(record.message||"无")
@@ -6775,6 +6777,26 @@ function renderRunnerRecordDetail(record) {
   links.innerHTML="";
   const mainLink=verifyLink("打开任务 Actions",record.run_url||record.actions_url); if(mainLink)links.appendChild(mainLink);
   childRuns.forEach(run=>{const link=verifyLink((run.kind==="worker"?"Worker":"Pages")+" Actions",run.run_url);if(link)links.appendChild(link);});
+  const hasActiveRun=childRuns.some(run=>/^\d+$/.test(String(run.run_id||""))&&!run.conclusion&&!["completed","cancelled"].includes(String(run.status||"").toLowerCase())) ||
+    (/^\d+$/.test(String(record.run_id||""))&&!record.conclusion&&!["completed","cancelled"].includes(String(record.status||"").toLowerCase()));
+  if(hasActiveRun){
+    const cancel=document.createElement("button"); cancel.type="button"; cancel.className="sec"; cancel.textContent="取消远端任务";
+    cancel.style.cssText="display:block;margin-top:8px;width:100%;";
+    cancel.onclick=async()=>{
+      if(!window.confirm("向 GitHub Actions 请求取消这项任务？已执行的步骤不会自动回滚。"))return;
+      cancel.disabled=true; cancel.textContent="正在请求取消…";
+      try{
+        const response=await authFetch(GATEWAY+"/api/code/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({repo:String(record.repo||workbenchRepoFull()),run_id:id})});
+        const result=await response.json().catch(()=>({}));
+        if(!response.ok||!result.ok)throw new Error(result.msg||("取消请求失败（HTTP "+response.status+"）"));
+        cancel.textContent="已请求取消，等待 GitHub 确认";
+        const q=await authFetch(GATEWAY+"/api/code/logs?repo="+encodeURIComponent(String(record.repo||workbenchRepoFull()))+"&run_id="+encodeURIComponent(id),{cache:"no-store"});
+        const saved=await q.json().catch(()=>({}));
+        if(q.ok&&saved.ok)renderRunnerRecordDetail({...saved,run_id:saved.run_id||saved.request_id||id});
+      }catch(error){cancel.disabled=false;cancel.textContent="取消远端任务";content.textContent+="\n\n取消失败："+(error.message||String(error));}
+    };
+    links.appendChild(cancel);
+  }
 }
 async function loadRunHistory() {
   const history=g("wb-history"), title=g("wb-runlogs-title");
