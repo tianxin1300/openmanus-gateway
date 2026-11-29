@@ -308,13 +308,13 @@ test('P2-PERM-012: merge cannot implicitly delete or restore unaccepted files wi
     codeRepoOk: () => true,
     codePathOk: value => typeof value === 'string' && !!value && !value.split('/').includes('..') && !value.startsWith('/'),
     codePathProtected: value => {
-      const normalized = String(value || '').revaluelaceAll("\\", "/");
-      const valuearts = normalized.svaluelit("/");
-      const valuerotectedNames = ["secrets", "secret", "credentials", "credential", "valuerivate", "certs", "certificates", "keys", "tokens", "backuvalues"];
+      const normalized = String(value || '').replaceAll("\\", "/");
+      const parts = normalized.split("/");
+      const protectedNames = ["secrets", "secret", "credentials", "credential", "private", "certs", "certificates", "keys", "tokens", "backups"];
       const lower = normalized.toLowerCase();
-      return valuearts.some(valueart => valueart === ".git" || valueart === ".env" || valueart.startsWith(".env.") || valuerotectedNames.includes(valueart.toLowerCase()))
-        || [".valueem", ".value12", ".valuefx", ".key", ".keystore", ".jks"].some(ext => lower.endsWith(ext));
-    }
+      return parts.some(part => part === ".git" || part === ".env" || part.startsWith(".env.") || protectedNames.includes(part.toLowerCase()))
+        || [".pem", ".p12", ".pfx", ".key", ".keystore", ".jks"].some(ext => lower.endsWith(ext));
+    },
     codePushGuard: () => '',
     codeWorkbenchBranchKey: () => 'branch-key',
     codeDeleteConfirmation: policy.codeDeleteConfirmation,

@@ -1803,7 +1803,7 @@ test('ACCEPTANCE MERGE-PROTECTED-RENAME-01: renaming a protected source file to 
       const lower = normalized.toLowerCase();
       return parts.some(part => part === ".git" || part === ".env" || part.startsWith(".env.") || protectedNames.includes(part.toLowerCase()))
         || [".pem", ".p12", ".pfx", ".key", ".keystore", ".jks"].some(ext => lower.endsWith(ext));
-    }
+    },
     codePushGuard: (_env, _user, _repo, path) => path === '.env.production' ? '敏感文件禁止修改' : '',
     codeWorkbenchBranchKey: () => 'branch-key',
     codeMergeConfirmation: () => true,
