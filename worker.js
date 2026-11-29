@@ -1555,6 +1555,7 @@ async function codeGetFile(env, repo, path, ref) {   // = MCP get_file
   if (!env.GH_PAT) return { ok: false, msg: "GH_PAT 没有配置" };
   if (!codeRepoOk(env, repo)) return { ok: false, msg: "仓库 " + repo + " 不在允许名单里（Worker 变量 CODE_REPOS，逗号分隔）" };
   if (!codePathOk(path)) return { ok: false, msg: "文件路径不合法" };
+  if (codePathProtected(path)) return { ok: false, msg: "敏感文件禁止读取" };
   const r = await fetch(codeGhUrl(repo, path) + (ref ? "?ref=" + encodeURIComponent(ref) : ""), { headers: codeGhHeaders(env), signal: T(15000) });
   if (r.status === 404) return { ok: true, exists: false };
   if (!r.ok) return { ok: false, msg: "GitHub 返回 " + r.status };
@@ -1570,7 +1571,7 @@ async function codeFileTree(env, repo, ref) {
   if (!head.ok || !sha) return { ok: false, msg: "读取分支失败：" + (head.msg || "没有 commit SHA") };
   const tree = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/git/trees/" + encodeURIComponent(sha) + "?recursive=1");
   if (!tree.ok) return { ok: false, msg: "读取文件树失败：" + tree.msg };
-  const files = (tree.data && tree.data.tree || []).filter((x) => x.type === "blob").map((x) => x.path).filter(codePathOk);
+  const files = (tree.data && tree.data.tree || []).filter((x) => x.type === "blob").map((x) => x.path).filter((path) => codePathOk(path) && !codePathProtected(path));
   return { ok: true, repo, ref: safe, files: files.slice(0, 5000), totalFiles: files.length, truncated: !!(tree.data && tree.data.truncated) || files.length > 5000 };
 }
 
@@ -1661,7 +1662,7 @@ async function codeUpdateFile(env, repo, path, text, message, branch, sha) {   /
 }
 function codePathProtected(path) {
   const p = String(path || "");
-  return /(^|\/)\.git(?:\/|$)|(^|\/)\.env(?:$|[.\/])|_\.key|_token_|_secret[^/]*$/i.test(p);
+  return /(^|\/)\.git(?:\/|$)|(^|\/)\.env(?:$|[.\/])|(^|\/)(?:secrets?|credentials?|private|certs?|certificates?|keys?|tokens?|backups?)(?:\/|$)|(^|\/)(?:id_rsa|id_ed25519|id_ecdsa|credentials\.json|service-account[^/]*\.json)$|\.(?:pem|p12|pfx|key|keystore|jks)$|(^|\/)[^/]*\.(?:secret|token|credentials)(?:\.[^/]*)?$|_\.key|_token_|_secret[^/]*$/i.test(p);
 }
 function codePushGuard(env, user, repo, path) {   // 返回空串 = 允许；否则是不能推的原因
   const owner = String(env.CODE_OWNER || env.AGENT_USER || "").trim();
