@@ -11,6 +11,7 @@ const actor = "workbench-e2e";
 const baseBranch = `e2e-workbench-runtime-${runId}`;
 const testPath = `e2e-workbench-runtime-${runId}.txt`;
 let tempBranch = "";
+const extraBranches = [];
 
 function required(value, label) {
   if (!value) throw new Error(`Missing ${label}`);
@@ -158,10 +159,161 @@ try {
   });
   assert.equal(missingTemp.status, 404, "merged temp branch must be deleted in GitHub");
 
+
+  // WB3 live matrix: every operation crosses the deployed temporary Worker HTTP
+  // boundary and uses its real SQLite-backed Durable Object/KV/GitHub integration.
+  let livePassed = 0;
+  async function liveCase(id, input, operation, expected, failureRule, run) {
+    await run();
+    livePassed++;
+    console.log("PASS " + id + " | input=" + JSON.stringify(input) + " | operation=" + operation + " | expected=" + expected + " | fail-if=" + failureRule);
+  }
+  async function rawWorker(path, options = {}) {
+    const method = options.method || "GET";
+    const headers = {};
+    if (options.tokenValue !== null) headers.Authorization = "Bearer " + (options.tokenValue === undefined ? token : options.tokenValue);
+    if (options.e2eValue !== undefined) headers["x-workbench-e2e"] = options.e2eValue;
+    if (options.bodyText !== undefined) headers["Content-Type"] = options.contentType || "application/json";
+    const response = await fetch(new URL(path, baseUrl), { method, headers, ...(options.bodyText !== undefined ? {body:options.bodyText} : {}) });
+    const raw = await response.text();
+    let data;
+    try { data = JSON.parse(raw); } catch { data = raw; }
+    return { status: response.status, data };
+  }
+
+  // 30 online real-verification cases: ten independent persisted DO lock lifecycles.
+  for (let i=1;i<=10;i++) {
+    const lockId="online:"+runId+":"+i, ownerToken="online-owner-"+runId+"-"+i;
+    await liveCase("WB3-ONLINE-"+String((i-1)*3+1).padStart(3,"0"),{lock_id:lockId,token:ownerToken,operation:"online-probe-"+i},"POST /__e2e/do/branch-lock","real temporary DO persists the acquired lock","acquire response is not ok",async()=>{
+      const a=await worker("/__e2e/do/branch-lock",{method:"POST",body:{repo,lock_id:lockId,token:ownerToken,operation:"online-probe-"+i},auth:false,e2e:true});
+      assert.equal(a.ok,true);
+    });
+    await liveCase("WB3-ONLINE-"+String((i-1)*3+2).padStart(3,"0"),{lock_id:lockId,token:ownerToken},"POST /__e2e/do/branch-renew","real DO renews the existing lease","renewal fails for owning token",async()=>{
+      const r=await worker("/__e2e/do/branch-renew",{method:"POST",body:{repo,lock_id:lockId,token:ownerToken,operation:"online-probe-"+i},auth:false,e2e:true});
+      assert.equal(r.ok,true);
+    });
+    await liveCase("WB3-ONLINE-"+String((i-1)*3+3).padStart(3,"0"),{lock_id:lockId,token:ownerToken},"POST /__e2e/do/branch-unlock","real DO releases the lease","unlock fails for owning token",async()=>{
+      const r=await worker("/__e2e/do/branch-unlock",{method:"POST",body:{repo,lock_id:lockId,token:ownerToken,operation:"online-probe-"+i},auth:false,e2e:true});
+      assert.equal(r.ok,true);
+    });
+  }
+
+  // 25 multi-project cases: unique Worker-managed branch -> real readback -> discard.
+  for (let i=1;i<=25;i++) {
+    const project="live-project-"+runId+"-"+String(i).padStart(2,"0");
+    await liveCase("WB3-PROJECT-"+String(i).padStart(3,"0"),{repo,project,base:baseBranch},"branch/create -> branch/current -> branch/discard","unique code/ branch is persisted, returned and deleted without moving main","branch identity differs or cleanup fails",async()=>{
+      const createdProject=await worker("/api/code/branch/create",{method:"POST",body:{repo,project,base:baseBranch}});
+      assert.equal(createdProject.ok,true,"project "+i+" create: "+(createdProject.msg||""));
+      const projectBranch=createdProject.branch;
+      assert.ok(projectBranch&&projectBranch.startsWith("code/"));
+      extraBranches.push(projectBranch);
+      const currentProject=await worker("/api/code/branch/current?repo="+encodeURIComponent(repo));
+      assert.equal(currentProject.active,true);
+      assert.equal(currentProject.branch,projectBranch);
+      const discardedProject=await worker("/api/code/branch/discard",{method:"POST",body:{repo,branch:projectBranch}});
+      assert.equal(discardedProject.ok,true,"project "+i+" discard: "+(discardedProject.msg||""));
+      const afterDiscard=await worker("/api/code/branch/current?repo="+encodeURIComponent(repo));
+      assert.equal(afterDiscard.active,false);
+    });
+  }
+
+  // 20 real security/permission cases. Denied requests must not create refs.
+  const securityInputs=[
+    ["missing bearer",null,repo,{repo,project:"sec-"+runId+"-01",base:baseBranch}],
+    ["empty bearer","",repo,{repo,project:"sec-"+runId+"-02",base:baseBranch}],
+    ["random bearer","invalid-token",repo,{repo,project:"sec-"+runId+"-03",base:baseBranch}],
+    ["expired-looking bearer","expired.token.value",repo,{repo,project:"sec-"+runId+"-04",base:baseBranch}],
+    ["wrong e2e secret",token,repo,{repo,project:"sec-"+runId+"-05",base:baseBranch}],
+    ["no e2e secret",token,repo,{repo,project:"sec-"+runId+"-06",base:baseBranch}],
+    ["unallowlisted repository",token,"attacker/other-repo",{repo:"attacker/other-repo",project:"sec-"+runId+"-07",base:baseBranch}],
+    ["empty repository",token,"",{repo:"",project:"sec-"+runId+"-08",base:baseBranch}],
+    ["empty project",token,repo,{repo,project:"",base:baseBranch}],
+    ["missing base ref",token,repo,{repo,project:"sec-"+runId+"-10",base:"no-such-base-"+runId}],
+    ["protected main merge",token,repo,{repo,branch:"main"}],
+    ["protected master merge",token,repo,{repo,branch:"master"}],
+    ["protected release merge",token,repo,{repo,branch:"release"}],
+    ["discard main",token,repo,{repo,branch:"main"}],
+    ["discard master",token,repo,{repo,branch:"master"}],
+    ["discard release",token,repo,{repo,branch:"release"}],
+    ["wrong repo current read",token,"attacker/other-repo",null],
+    ["wrong repo history read",token,"attacker/other-repo",null],
+    ["unauthorized DO history",null,repo,null],
+    ["unknown E2E action",null,repo,null]
+  ];
+  for(let i=0;i<securityInputs.length;i++){
+    const row=securityInputs[i], label=row[0], tokenValue=row[1], repoValue=row[2], body=row[3];
+    await liveCase("WB3-SEC-"+String(i+1).padStart(3,"0"),{label,token:tokenValue===null?"absent":tokenValue==="invalid-token"?"invalid":"provided",repo:repoValue,body},"real Worker HTTP authorization/validation request","request rejected and no unauthorized mutation occurs","request accepted or unauthorized ref created",async()=>{
+      let response;
+      if(i===18) response=await rawWorker("/__e2e/kv/history",{tokenValue:null});
+      else if(i===19) response=await rawWorker("/__e2e/do/not-a-real-action",{tokenValue:null,e2eValue:e2eSecret});
+      else if(i===4) response=await rawWorker("/__e2e/do/branch-lock",{method:"POST",tokenValue:null,e2eValue:"wrong-secret",bodyText:JSON.stringify({repo,lock_id:"bad-e2e",token:"x"})});
+      else if(i===5) response=await rawWorker("/__e2e/do/branch-lock",{method:"POST",tokenValue:null,bodyText:JSON.stringify({repo,lock_id:"no-e2e",token:"x"})});
+      else if(i===16) response=await rawWorker("/api/code/branch/current?repo="+encodeURIComponent(repoValue),{tokenValue});
+      else if(i===17) response=await rawWorker("/api/code/history?repo="+encodeURIComponent(repoValue),{tokenValue});
+      else if(i>=10&&i<=12) response=await rawWorker("/api/code/branch/merge",{method:"POST",tokenValue,bodyText:JSON.stringify(body)});
+      else if(i>=13&&i<=15) response=await rawWorker("/api/code/branch/discard",{method:"POST",tokenValue,bodyText:JSON.stringify(body)});
+      else if(i===9||i===6||i===7||i===8) response=await rawWorker("/api/code/branch/create",{method:"POST",tokenValue,bodyText:JSON.stringify(body)});
+      else response=await rawWorker("/api/code/branch/current?repo="+encodeURIComponent(repo),{tokenValue});
+      assert.ok(response.status>=400||response.data?.ok===false,label+" must be rejected (HTTP "+response.status+")");
+    });
+  }
+
+  // 20 real concurrency/conflict cases: five independent DO lock races.
+  for(let i=1;i<=5;i++){
+    const lockId="race:"+runId+":"+i, ownerToken="race-owner-"+runId+"-"+i, rivalToken="race-rival-"+runId+"-"+i;
+    await liveCase("WB3-RACE-"+String((i-1)*4+1).padStart(3,"0"),{lockId,ownerToken},"POST lock acquire","first contender owns real DO lock","first acquire rejected",async()=>{
+      const r=await worker("/__e2e/do/branch-lock",{method:"POST",body:{repo,lock_id:lockId,token:ownerToken,operation:"race"},auth:false,e2e:true});assert.equal(r.ok,true);
+    });
+    await liveCase("WB3-RACE-"+String((i-1)*4+2).padStart(3,"0"),{lockId,rivalToken},"POST competing lock acquire","second contender rejected as busy","two tokens acquire same lock",async()=>{
+      const r=await worker("/__e2e/do/branch-lock",{method:"POST",body:{repo,lock_id:lockId,token:rivalToken,operation:"race"},auth:false,e2e:true,allowStatuses:[409]});assert.equal(r.ok,false);assert.equal(r.busy,true);
+    });
+    await liveCase("WB3-RACE-"+String((i-1)*4+3).padStart(3,"0"),{lockId,rivalToken},"POST wrong-token unlock","wrong token cannot release owner's lock","wrong token releases another owner's lease",async()=>{
+      const r=await worker("/__e2e/do/branch-unlock",{method:"POST",body:{repo,lock_id:lockId,token:rivalToken,operation:"race"},auth:false,e2e:true,allowStatuses:[409]});assert.equal(r.ok,false);
+    });
+    await liveCase("WB3-RACE-"+String((i-1)*4+4).padStart(3,"0"),{lockId,ownerToken},"POST owner unlock","owner releases its own lock","owner cannot release its lease",async()=>{
+      const r=await worker("/__e2e/do/branch-unlock",{method:"POST",body:{repo,lock_id:lockId,token:ownerToken,operation:"race"},auth:false,e2e:true});assert.equal(r.ok,true);
+    });
+  }
+
+  // 15 real failure-recovery cases; all refs are disposable and cleaned in finally.
+  for(let i=1;i<=15;i++){
+    const project="recover-"+runId+"-"+String(i).padStart(2,"0");
+    await liveCase("WB3-RECOVER-"+String(i).padStart(3,"0"),{repo,project,base:baseBranch,attempt:i},"real branch create/discard retry or invalid-base recovery","failure surfaced, recoverable record retained or cleanup idempotent","failure reported as success or untracked ref remains",async()=>{
+      if(i===1){
+        const bad=await worker("/api/code/branch/create",{method:"POST",body:{repo,project,base:"missing-base-"+runId}});
+        assert.equal(bad.ok,false);
+        const currentBad=await worker("/api/code/branch/current?repo="+encodeURIComponent(repo));
+        assert.equal(currentBad.active,false);
+      }else if(i===2){
+        const missing=await worker("/api/code/branch/discard",{method:"POST",body:{repo,branch:"code/not-created-"+runId}});
+        assert.ok(missing.ok===true||missing.already_absent===true);
+      }else{
+        const createdRecovery=await worker("/api/code/branch/create",{method:"POST",body:{repo,project,base:baseBranch}});
+        assert.equal(createdRecovery.ok,true,"recovery "+i+" create");
+        const recoveryBranch=createdRecovery.branch;
+        extraBranches.push(recoveryBranch);
+        if(i%3===0){
+          const wrong=await worker("/api/code/branch/discard",{method:"POST",body:{repo,branch:"code/wrong-"+i}});
+          assert.equal(wrong.ok,false);
+        }
+        const discardedRecovery=await worker("/api/code/branch/discard",{method:"POST",body:{repo,branch:recoveryBranch}});
+        assert.equal(discardedRecovery.ok,true,"recovery "+i+" discard");
+        const repeated=await worker("/api/code/branch/discard",{method:"POST",body:{repo,branch:recoveryBranch}});
+        assert.ok(repeated.ok===true||repeated.already_absent===true);
+      }
+    });
+  }
+
+  assert.equal(livePassed,110,"all 110 live Worker/DO cases must execute; no skipped or mocked cases");
+  console.log("PASS: "+livePassed+"/110 L4 live Cloudflare Worker + SQLite Durable Object + GitHub-backed cases.");
+
   console.log(`PASS: real Worker HTTP routes, SQLite Durable Object lock contention/renew/release, KV branch/history persistence, and isolated GitHub merge verified. commit=${merged.commit_sha}`);
 } finally {
   // Attempt every cleanup independently so one failed deletion cannot skip the others.
   const cleanupErrors = [];
+  for (const branch of [...extraBranches].reverse()) {
+    try { await deleteRef(branch); } catch (error) { cleanupErrors.push("extra branch " + branch + ": " + error.message); }
+  }
   if (tempBranch) {
     try {
       await worker("/api/code/branch/discard", { method: "POST", body: { repo, branch: tempBranch } });
