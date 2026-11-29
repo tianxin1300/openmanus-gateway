@@ -26,7 +26,7 @@ test('P2-CONTEXT-001: project overview records the full safe tree, purpose, scri
   const overview = loadProjectOverview();
   const docs = {
     'README.md': '# Demo\n\n这是项目用途说明。\n\nExample token: ghp_123456789012345678901234567890',
-    'package.json': JSON.stringify({ name: 'demo-app', description: 'A small demo application', scripts: { test: 'node --test', build: 'node build.js' }, dependencies: { tiny: '1.0.0' } }),
+    'package.json': JSON.stringify({ name: 'demo-app', description: 'Demo app API_KEY=private-value', scripts: { test: 'node --test', build: 'node build.js' }, dependencies: { tiny: '1.0.0' } }),
     'docs/ARCHITECTURE.md': '# Architecture\n\nAPI_KEY=private-value'
   };
   const readCalls = [];
@@ -42,7 +42,7 @@ test('P2-CONTEXT-001: project overview records the full safe tree, purpose, scri
   assert.equal(result.path, 'PROJECT_CONTEXT.md');
   assert.equal(result.ref, 'feature/context');
   assert.equal(result.fileCount, 5);
-  assert.match(result.purpose, /A small demo application/);
+  assert.match(result.purpose, /Demo app API_KEY=\\[REDACTED\\]/);
   assert.match(result.content, /src\/index\.js/);
   assert.match(result.content, /tests\/app\.test\.js/);
   assert.match(result.content, /package scripts: build, test/);
