@@ -1462,7 +1462,8 @@ async function codeFileTree(env, repo, ref) {
   if (!head.ok || !sha) return { ok: false, msg: "读取分支失败：" + (head.msg || "没有 commit SHA") };
   const tree = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/git/trees/" + encodeURIComponent(sha) + "?recursive=1");
   if (!tree.ok) return { ok: false, msg: "读取文件树失败：" + tree.msg };
-  return { ok: true, repo, ref: safe, files: (tree.data && tree.data.tree || []).filter((x) => x.type === "blob").map((x) => x.path).filter(codePathOk).slice(0, 5000) };
+  const files = (tree.data && tree.data.tree || []).filter((x) => x.type === "blob").map((x) => x.path).filter(codePathOk);
+  return { ok: true, repo, ref: safe, files: files.slice(0, 5000), totalFiles: files.length, truncated: !!(tree.data && tree.data.truncated) || files.length > 5000 };
 }
 
 const CODE_PROJECT_CONTEXT_PATH = "PROJECT_CONTEXT.md";
@@ -1472,6 +1473,7 @@ function codeProjectContextSafePath(path) {
   if (/(^|\/)(?:secrets?|credentials?|private|certs?|certificates?|keys?|tokens?|backups?)(\/|$)/i.test(value)) return false;
   if (/(^|\/)(?:id_rsa|id_ed25519|id_ecdsa|credentials\.json|service-account[^/]*\.json)$/i.test(value)) return false;
   if (/\.(?:pem|p12|pfx|key|keystore|jks)$/i.test(value)) return false;
+  if (/(^|\/)[^/]*\.(?:secret|token|credentials)(?:\.[^/]*)?$/i.test(value)) return false;
   return true;
 }
 function codeProjectContextRedact(value) {
@@ -1484,6 +1486,7 @@ function codeProjectContextRedact(value) {
 async function codeProjectOverview(env, repo, ref, tree, reader = codeGetFile) {
   if (!codeRepoOk(env, repo)) return { ok: false, msg: "仓库不在 CODE_REPOS 授权名单内" };
   if (!tree || tree.ok !== true || !Array.isArray(tree.files)) return { ok: false, msg: "项目文件树不可用" };
+  if (tree.truncated || (Number.isFinite(tree.totalFiles) && tree.totalFiles > tree.files.length)) return { ok: false, msg: "GitHub 返回的文件树不完整（超过读取上限或 API 已截断），为避免 Agent 基于残缺结构工作，本次任务已停止。" };
   const files = [...new Set(tree.files.map(String).filter(codeProjectContextSafePath))].sort();
   const readCandidates = ["README.md", "README", "readme.md", "package.json", "ACCEPTANCE.md", "docs/README.md", "docs/ARCHITECTURE.md"];
   const docs = {};
@@ -1531,7 +1534,8 @@ async function codeProjectOverview(env, repo, ref, tree, reader = codeGetFile) {
     listed++;
   }
   const omitted = files.length - listed;
-  const content = prefix + (treeText || "（仓库没有可展示的文件）\n") + (omitted > 0 ? "\n- 其余 " + omitted + " 个路径因上下文长度限制未展开；总文件数仍按 " + files.length + " 统计。\n" : "") + "\n## Agent 工作约束\n- 先理解现有实现、测试和工作流，再决定最小改动位置。\n- 不把密钥、令牌、环境变量值、私钥或敏感文件内容写入项目说明。\n- 文件结构是仓库扫描结果；项目用途只引用已读取的说明/元数据，缺少证据时明确标注未知。\n";
+  if (omitted > 0) return { ok: false, msg: "项目文件路径总量超过全景文档的安全上下文上限，无法保证 Agent 读取完整结构（" + omitted + " 个路径未展开）。" };
+  const content = prefix + (treeText || "（仓库没有可展示的文件）\n") + "\n## Agent 工作约束\n- 先理解现有实现、测试和工作流，再决定最小改动位置。\n- 不把密钥、令牌、环境变量值、私钥或敏感文件内容写入项目说明。\n- 文件结构是仓库扫描结果；项目用途只引用已读取的说明/元数据，缺少证据时明确标注未知。\n";
   return { ok: true, path: CODE_PROJECT_CONTEXT_PATH, repo, ref: String(ref || "main"), purpose, fileCount: files.length, content };
 }
 

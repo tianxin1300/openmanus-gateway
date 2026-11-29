@@ -69,6 +69,18 @@ test('P2-OVERVIEW-003: oversized project trees report truncation without losing 
   assert.match(result.content, /其余 \d+ 个路径因上下文长度限制未展开/);
 });
 
+test('P2-OVERVIEW-007: incomplete GitHub trees fail closed before any documentation reads', async () => {
+  const api = loadOverview();
+  let reads = 0;
+  const result = await api.codeProjectOverview(
+    { CODE_REPOS: 'owner/app' }, 'owner/app', 'main', { ok: true, files: ['README.md'], truncated: true },
+    async () => { reads++; return { ok: true, exists: true, text: 'not complete' }; }
+  );
+  assert.equal(result.ok, false);
+  assert.match(result.msg, /文件树不完整/);
+  assert.equal(reads, 0);
+});
+
 test('P2-OVERVIEW-004: repositories outside CODE_REPOS are denied before reading any files', async () => {
   const api = loadOverview();
   let reads = 0;
