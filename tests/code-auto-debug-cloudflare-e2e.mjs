@@ -96,7 +96,7 @@ if (!overview.context.content || !overview.context.content.includes('## 项目�
 }
 console.log('PASS: real Worker generated and exposed the project overview before the Agent task.');
 
-let lastPending = null;
+let lastPending = null, autoDebugDone = false;
 while (Date.now() < deadline) {
   const state = await api('/api/code/pending?repo=' + encodeURIComponent(repo));
   const pending = state.pending;
@@ -137,7 +137,8 @@ while (Date.now() < deadline) {
       });
       if (!discarded.ok || !discarded.discarded) throw new Error('Could not safely discard the repaired temporary branch: ' + String(discarded.reply || discarded.msg || 'unknown'));
       console.log('PASS: real Worker + real OpenRouter repair + GitHub verification rerun succeeded; temporary branch discarded.');
-      process.exit(0);
+      autoDebugDone = true;
+      break;
     }
   } else if (state.auto_debug_result) {
     savePendingBranch(state.auto_debug_result.branch);
@@ -145,9 +146,64 @@ while (Date.now() < deadline) {
   }
   await sleep(5000);
 }
-if (lastPending) savePendingBranch(lastPending.branch);
-throw new Error('Timed out waiting for real automatic repair; last state=' + JSON.stringify({
-  status: lastPending && lastPending.status,
-  attempts: lastPending && lastPending.auto_debug && lastPending.auto_debug.attempts,
-  last_error: lastPending && lastPending.auto_debug && lastPending.auto_debug.last_error
-}));
+if (!autoDebugDone) {
+  if (lastPending) savePendingBranch(lastPending.branch);
+  throw new Error('Timed out waiting for real automatic repair; last state=' + JSON.stringify({
+    status: lastPending && lastPending.status,
+    attempts: lastPending && lastPending.auto_debug && lastPending.auto_debug.attempts,
+    last_error: lastPending && lastPending.auto_debug && lastPending.auto_debug.last_error
+  }));
+}
+
+console.log('Starting real Workbench editor backend acceptance.');
+const workbench = await api('/api/code/branch/create', {
+  method: 'POST',
+  body: JSON.stringify({ repo, project: 'workbench-editor-e2e', base: process.env.CODE_BASE_BRANCH })
+});
+if (!workbench.ok || !workbench.active || !workbench.branch) {
+  throw new Error('Workbench could not create its isolated editor branch: ' + String(workbench.msg || 'unknown response'));
+}
+savePendingBranch(workbench.branch);
+const filePath = 'README.md';
+const original = await api('/api/code/file?repo=' + encodeURIComponent(repo) + '&path=' + encodeURIComponent(filePath) + '&ref=' + encodeURIComponent(workbench.branch));
+if (!original.ok || !original.exists || !/^[0-9a-f]{40}$/i.test(String(original.sha || ''))) {
+  throw new Error('Workbench could not read the file and SHA from its isolated branch');
+}
+const editedContent = String(original.content || '') + '\n\n<!-- mobile workbench editor E2E -->\n';
+const saved = await api('/api/code/branch/save-file', {
+  method: 'POST',
+  body: JSON.stringify({ repo, branch: workbench.branch, path: filePath, content: editedContent, sha: original.sha, message: 'E2E: verify mobile workbench editor save' })
+});
+if (!saved.ok || !saved.saved || !saved.audit_saved || !/^[0-9a-f]{40}$/i.test(String(saved.sha || ''))) {
+  throw new Error('Workbench editor save or operator audit did not complete: ' + String(saved.msg || saved.audit_warning || 'unknown response'));
+}
+const reread = await api('/api/code/file?repo=' + encodeURIComponent(repo) + '&path=' + encodeURIComponent(filePath) + '&ref=' + encodeURIComponent(workbench.branch));
+if (reread.content !== editedContent || reread.sha !== saved.sha) {
+  throw new Error('Workbench saved content did not round-trip on the temporary branch');
+}
+console.log('PASS: real Worker saved and reread the edited file on an isolated branch with operator audit.');
+
+const verification = await api('/api/code/verify', {
+  method: 'POST',
+  body: JSON.stringify({ ref: workbench.branch })
+});
+if (!verification.ok || !verification.request_id) throw new Error('Workbench could not start verification for the edited branch');
+let verifyState = null;
+const verifyDeadline = Date.now() + 10 * 60 * 1000;
+while (Date.now() < verifyDeadline) {
+  verifyState = await api('/api/code/verify');
+  if (verifyState.state === 'success') break;
+  if (verifyState.state === 'failure') throw new Error('Workbench verification failed: ' + (verifyState.error_lines || []).join(' | '));
+  await sleep(5000);
+}
+if (!verifyState || verifyState.state !== 'success') throw new Error('Workbench verification timed out: ' + JSON.stringify(verifyState && { state: verifyState.state, request_id: verifyState.request_id }));
+console.log('PASS: Workbench editor Run/Verify dispatched GitHub Actions and received a real passing result.');
+
+const workbenchDiscard = await api('/api/code/branch/discard', {
+  method: 'POST',
+  body: JSON.stringify({ repo, branch: workbench.branch })
+});
+if (!workbenchDiscard.ok || !workbenchDiscard.discarded || !workbenchDiscard.main_untouched) {
+  throw new Error('Workbench temporary editor branch cleanup failed: ' + String(workbenchDiscard.msg || 'unknown response'));
+}
+console.log('PASS: Workbench editor temporary branch discarded; main remained untouched.');
