@@ -17,7 +17,7 @@ function loadOverview() {
   const guardEnd = worker.indexOf('function codePushGuard(', guardStart);
   assert.ok(allowStart >= 0 && allowEnd > allowStart);
   assert.ok(guardStart >= 0 && guardEnd > guardStart);
-  const sandbox = { Set, Map, String, JSON, RegExp, Object, Array };
+  const sandbox = { Set, Map, String, JSON, RegExp, Object, Array, getKeys: value => String(value || '').split(',').map(item => item.trim()).filter(Boolean) };
   vm.runInNewContext(
     worker.slice(allowStart, allowEnd) +
     worker.slice(guardStart, guardEnd) +
@@ -42,7 +42,7 @@ test('P2-OVERVIEW-001: project overview reads the complete safe file tree and ex
     }
   );
   assert.equal(result.ok, true);
-  assert.equal(result.fileCount, 4);
+  assert.equal(result.fileCount, 5);
   assert.match(result.content, /A project delivery service/);
   assert.match(result.content, /src\/routes\/api\.js/);
   assert.match(result.content, /tests\/app\.test\.js/);
@@ -87,7 +87,7 @@ test('P2-OVERVIEW-005: project task writes the generated overview before calling
   assert.ok(project.indexOf('await codeProjectOverview(') < project.indexOf('await codeLLM('));
   assert.match(project, /code:project-context:/);
   assert.match(project, /【项目全景文件：/);
-  assert.match(worker, /path === "\\/api\\/code\\/project-context" && request\\.method === "GET"/);
+  assert.ok(worker.includes('path === "/api/code/project-context" && request.method === "GET"'));
 });
 
 test('P2-OVERVIEW-006: project overview path filtering excludes sensitive directories and key files', () => {
