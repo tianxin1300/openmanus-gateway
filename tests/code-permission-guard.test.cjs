@@ -24,7 +24,9 @@ function load(source, name, globals = {}) {
 }
 
 function policyHelpers() {
-  return load(sourceOf('function codeOwnerGuard(', 'async function codeDeployStart('), '({ codeOwnerGuard, codeCommandConfirmation, codeProductionConfirmation, codeDeleteConfirmation, codeMergeConfirmation })');
+  const policy = load(sourceOf('function codeOwnerGuard(', 'async function codeDeployStart('), '({ codeOwnerGuard, codeCommandConfirmation, codeProductionConfirmation, codeDeleteConfirmation })');
+  policy.codeMergeConfirmation = load(sourceOf('function codeMergeConfirmation(', 'const codeHistoryKey ='), 'codeMergeConfirmation');
+  return policy;
 }
 
 function baseEnv() {
