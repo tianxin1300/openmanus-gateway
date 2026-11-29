@@ -330,6 +330,7 @@ test("terminal and run-log tabs switch exclusively and follow mobile viewport re
 
   const terminalTab = page.locator("#wb-terminal-tab");
   const logsTab = page.locator("#wb-runlogs-tab");
+  const quickLogs = page.locator("#wb-open-logs");
   const terminal = page.locator("#wb-terminal");
   const logs = page.locator("#wb-runlogs");
 
@@ -338,6 +339,12 @@ test("terminal and run-log tabs switch exclusively and follow mobile viewport re
   await expect(terminal).toBeVisible();
   await expect(logs).toBeHidden();
 
+  await quickLogs.click();
+  await expect(logsTab).toHaveAttribute("aria-selected", "true");
+  await expect(terminal).toBeHidden();
+  await expect(logs).toBeVisible();
+
+  await terminalTab.click();
   await logsTab.click();
   await expect(logsTab).toHaveAttribute("aria-selected", "true");
   await expect(terminalTab).toHaveAttribute("aria-selected", "false");
