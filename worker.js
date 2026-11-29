@@ -1814,6 +1814,25 @@ async function codePendingSweep(env) {
 }
 
 
+function codeAutoDebugTestIntegrity(beforeFiles, afterFiles) {
+  const count = (source, pattern) => (String(source || "").match(pattern) || []).length;
+  for (const path of Object.keys(afterFiles || {})) {
+    if (!/(^|\\/)tests\\/.*\\.(?:test|spec)\\.[cm]?[jt]sx?$/i.test(path) && !/\\.(?:test|spec)\\.[cm]?[jt]sx?$/i.test(path)) continue;
+    const before = String(beforeFiles && beforeFiles[path] || "");
+    const after = String(afterFiles[path] || "");
+    const beforeTests = count(before, /\\b(?:test|it|describe)\\s*\\(/g);
+    const afterTests = count(after, /\\b(?:test|it|describe)\\s*\\(/g);
+    const beforeAssertions = count(before, /\\bassert\\.[A-Za-z_$][\\w$]*\\s*\\(|\\bexpect\\s*\\(/g);
+    const afterAssertions = count(after, /\\bassert\\.[A-Za-z_$][\\w$]*\\s*\\(|\\bexpect\\s*\\(/g);
+    const beforeSkips = count(before, /\\b(?:test|it|describe)\\.(?:skip|todo)\\s*\\(/g);
+    const afterSkips = count(after, /\\b(?:test|it|describe)\\.(?:skip|todo)\\s*\\(/g);
+    if (afterTests < beforeTests || afterAssertions < beforeAssertions || afterSkips > beforeSkips) {
+      return { ok: false, msg: "自动修复安全检查拒绝：不得删除测试或断言，也不得把测试改成 skip/todo；请保留测试结构，只修正失败断言。" };
+    }
+  }
+  return { ok: true };
+}
+
 async function codeAutoDebugRepair(env, user, pending) {
   const repo = pending.repo, branch = pending.branch;
   const paths = [...new Set((pending.edits || []).map((edit) => String(edit.path || "")).filter(Boolean))];
@@ -1841,6 +1860,8 @@ async function codeAutoDebugRepair(env, user, pending) {
   if (!edits.length) return { ok: false, msg: "模型没有返回可应用的 SEARCH/REPLACE 修复块" };
   const applied = codeApply(files, edits);
   if (applied.errs.length || !applied.done.length) return { ok: false, msg: "自动修复块无法安全应用：" + applied.errs.map((item) => item.msg).join("；") };
+  const integrity = codeAutoDebugTestIntegrity(files, applied.out);
+  if (!integrity.ok) return { ok: false, msg: integrity.msg };
   const changedPaths = [...new Set(applied.done.map((item) => item.path))];
   for (const path of changedPaths) {
     const saved = await codeUpdateFile(env, repo, path, applied.out[path], "OpenManus auto-debug repair " + Number(auto.attempts || 0), branch, shas[path]);
