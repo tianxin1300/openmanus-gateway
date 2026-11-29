@@ -255,6 +255,7 @@ test('P2-PERM-010: file rejection is owner-gated and requires explicit delete co
     codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/task', baseCommit: 'base' }),
     codePushGuard: (_env, user) => user === 'owner' ? '' : '只有主人账号能推送',
     codeDeleteConfirmation: policy.codeDeleteConfirmation,
+    codeGhUrl: (_repo, path) => 'https://api.github.test/repos/owner/repo/contents/' + path,
     codeGetFile: async (_env, _repo, _path, ref) => ref === 'base'
       ? { ok: true, exists: false }
       : { ok: true, exists: true, sha: 'a'.repeat(40) },
