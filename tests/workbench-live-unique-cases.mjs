@@ -532,8 +532,8 @@ export async function runRecoveryCases(ctx) {
     extraBranches.push(second.branch);
     assert.equal((await discard(second.branch)).ok, true);
   });
-  await liveCase("WB3-RECOVER-013", { body: { repo } }, "reject branch create with missing project and base fields", "HTTP 400 and no active record", "incomplete branch create creates a branch", async () => {
-    const result = await worker("/api/code/branch/create", { method: "POST", body: { repo }, allowStatuses: [400] });
+  await liveCase("WB3-RECOVER-013", { project: "recover-missing-repo-" + runId }, "reject branch create without repository scope", "HTTP 400/403 and no active record", "request without repository scope creates a branch", async () => {
+    const result = await worker("/api/code/branch/create", { method: "POST", body: { project: "recover-missing-repo-" + runId, base: baseBranch }, allowStatuses: [400, 403] });
     assert.equal(result.ok, false);
     assert.equal((await current()).active, false);
   });

@@ -16,15 +16,20 @@ export default {
       }
       if (url.pathname.startsWith("/__e2e/do/")) {
         const action = url.pathname.slice("/__e2e/do/".length);
-        if (!["branch-lock", "branch-renew", "branch-unlock"].includes(action)) return json({ ok: false }, 404);
-        const body = await request.json().catch(() => ({}));
+        const allowed = ["branch-lock", "branch-renew", "branch-unlock", "create", "claim", "finish", "discard", "discard-release", "clear", "state", "unknown"];
+        if (!allowed.includes(action)) return json({ ok: false }, 404);
+        if (action === "state" && request.method !== "GET") return json({ ok: false, msg: "state requires GET" }, 405);
+        if (action !== "state" && request.method !== "POST") return json({ ok: false, msg: "DO mutation requires POST" }, 405);
+        const body = request.method === "GET" ? {} : await request.json().catch(() => ({}));
         if (!env.CODE_CLAIMS) return json({ ok: false, msg: "CODE_CLAIMS is not bound" }, 503);
-        const id = env.CODE_CLAIMS.idFromName("e2e:" + String(body.repo || "probe").toLowerCase());
+        const scopeRepo = String(body.scope_repo || body.repo || url.searchParams.get("repo") || "probe").toLowerCase();
+        const scope = String(body.scope || url.searchParams.get("scope") || "shared");
+        const id = env.CODE_CLAIMS.idFromName("e2e:" + scopeRepo + ":" + scope);
         const stub = env.CODE_CLAIMS.get(id);
         return stub.fetch("https://workbench-lock/" + action, {
-          method: "POST",
+          method: request.method,
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body)
+          ...(request.method === "GET" ? {} : { body: JSON.stringify(body) })
         });
       }
       if (url.pathname === "/__e2e/kv/history" && request.method === "GET") {

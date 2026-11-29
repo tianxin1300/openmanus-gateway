@@ -2,9 +2,6 @@ name: workbench-browser-e2e
 run-name: workbench browser E2E · ${{ github.event.pull_request.head.ref || github.event.inputs.ref || github.ref_name }}
 
 on:
-  push:
-    branches:
-      - code/workbench-541-expansion-20261129
   pull_request:
     branches:
       - code/run-index-repo-isolation-20261129
