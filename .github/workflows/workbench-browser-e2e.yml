@@ -60,6 +60,11 @@ jobs:
         run: |
           npm test
           npm run build
+      - name: Check live E2E harness syntax
+        run: |
+          node --check tests/workbench-cloudflare-e2e.mjs
+          node --check tests/workbench-cloudflare-e2e-worker.mjs
+          node --check tests/workbench-live-unique-cases.mjs
       - name: Install Playwright browsers
         run: |
           npm install --no-save --no-package-lock --no-audit --no-fund @playwright/test@1.56.1

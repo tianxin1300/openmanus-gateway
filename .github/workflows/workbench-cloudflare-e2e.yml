@@ -1,8 +1,8 @@
 name: workbench-cloudflare-e2e
 
 on:
-  pull_request:
-    branches: [code/run-index-repo-isolation-20261129]
+  # Manual-only while the connected Cloudflare account's daily KV write quota is exhausted.
+  # Re-enable the pull_request trigger after quota reset or when an authorized alternate account is configured.
   workflow_dispatch:
 
 permissions:

@@ -90,21 +90,32 @@ export async function runOnlineCases(ctx) {
     assert.ok(result.history.some((item) => item.id === historyRecord.id && item.actor === "workbench-e2e"));
   });
 
-  let branch = "";
-  const project = "online-file-review-" + runId;
-  await liveCase("WB3-ONLINE-012", { operation: "create temp branch", project, base: baseBranch }, "create a real temporary branch through Worker API", "branch is created under code/ and isolated base is recorded", "branch is absent or escapes code/ namespace", async () => {
+  const createOnlineBranch = async (project) => {
     const result = await worker("/api/code/branch/create", { method: "POST", body: { repo, project, base: baseBranch } });
     assert.equal(result.ok, true);
     assert.ok(result.branch.startsWith("code/"));
-    branch = result.branch;
-    extraBranches.push(branch);
-  });
-  await liveCase("WB3-ONLINE-013", { operation: "duplicate create", project }, "repeat create for the same active project", "same persisted branch is returned idempotently", "duplicate create creates a second branch or changes active branch", async () => {
-    const result = await worker("/api/code/branch/create", { method: "POST", body: { repo, project, base: baseBranch } });
+    extraBranches.push(result.branch);
+    return result.branch;
+  };
+  const discardOnlineBranch = async (branch) => {
+    const result = await worker("/api/code/branch/discard", { method: "POST", body: { repo, branch } });
     assert.equal(result.ok, true);
-    assert.equal(result.branch, branch);
+  };
+  await liveCase("WB3-ONLINE-012", { operation: "create temp branch", project: "online-create-" + runId }, "create and clean one real temporary branch", "branch is created under code/ and deleted after assertion", "branch is absent or cleanup leaks a ref", async () => {
+    const branch = await createOnlineBranch("online-create-" + runId);
+    await discardOnlineBranch(branch);
+    assert.equal((await worker(currentPath(repo))).active, false);
   });
-  await liveCase("WB3-ONLINE-014", { operation: "current + diff", branch }, "read active branch and its initial diff", "active branch matches created ref and initial diff is empty", "current branch mismatches or fresh branch has unexpected diff", async () => {
+  await liveCase("WB3-ONLINE-013", { operation: "duplicate create", project: "online-duplicate-" + runId }, "create the same active project twice in one isolated scenario", "same persisted branch is returned idempotently", "duplicate create creates a second branch or changes active branch", async () => {
+    const project = "online-duplicate-" + runId;
+    const first = await createOnlineBranch(project);
+    const second = await worker("/api/code/branch/create", { method: "POST", body: { repo, project, base: baseBranch } });
+    assert.equal(second.ok, true);
+    assert.equal(second.branch, first);
+    await discardOnlineBranch(first);
+  });
+  await liveCase("WB3-ONLINE-014", { operation: "current + diff", project: "online-diff-" + runId }, "read active branch and its initial diff in an isolated scenario", "active branch matches created ref and initial diff is empty", "current branch mismatches or fresh branch has unexpected diff", async () => {
+    const branch = await createOnlineBranch("online-diff-" + runId);
     const current = await worker(currentPath(repo));
     assert.equal(current.active, true);
     assert.equal(current.branch, branch);
@@ -112,8 +123,10 @@ export async function runOnlineCases(ctx) {
     assert.equal(diff.ok, true);
     assert.ok(Array.isArray(diff.files));
     assert.equal(diff.files.length, 0);
+    await discardOnlineBranch(branch);
   });
-  await liveCase("WB3-ONLINE-015", { operation: "edit then reject file", path: testPath, branch }, "save a real file commit on the temporary branch, reject that file, and verify restoration", "file content returns exactly to the base-branch version and branch diff is empty", "file change remains after rejection or branch cleanup fails", async () => {
+  await liveCase("WB3-ONLINE-015", { operation: "edit then reject file", path: testPath, project: "online-file-review-" + runId }, "save a real file commit on a disposable branch, reject that file, and verify restoration", "file content returns exactly to base-branch version and branch diff is empty", "file change remains after rejection or branch cleanup fails", async () => {
+    const branch = await createOnlineBranch("online-file-review-" + runId);
     const before = await worker(pathFor(repo, branch, testPath));
     assert.equal(before.ok, true);
     assert.equal(before.exists, true);
@@ -129,8 +142,7 @@ export async function runOnlineCases(ctx) {
     const diff = await worker("/api/code/branch/diff?repo=" + q(repo) + "&branch=" + q(branch));
     assert.equal(diff.ok, true);
     assert.equal(diff.files.length, 0);
-    const discarded = await worker("/api/code/branch/discard", { method: "POST", body: { repo, branch } });
-    assert.equal(discarded.ok, true);
+    await discardOnlineBranch(branch);
   });
 
   await liveCase("WB3-ONLINE-016", { do_action: "create", pending: null }, "reject a missing pending payload", "Durable Object returns HTTP 400 and stores nothing", "missing pending payload is accepted", async () => {
