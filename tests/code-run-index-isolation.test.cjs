@@ -216,6 +216,23 @@ test('RUN-LIFECYCLE-04: phase transitions survive replacement records and retain
   await f.codePersistRun(env, 'user-1', next);
   assert.deepEqual(Array.from(next.phase_history, x => x.phase), ['queued', 'testing']);
   assert.equal((await f.codeRunLogs(env, 'user-1', 'owner/alpha', '812345')).phase, 'testing');
+
+  const longHistory = Array.from({ length: 35 }, (_, index) => ({
+    phase: index === 34 ? 'testing' : 'modifying',
+    at: '2026-11-30T10:' + String(index).padStart(2, '0') + ':00.000Z'
+  }));
+  const bounded = run('owner/alpha', 'feature/alpha', {
+    run_id: '812346', request_id: 'task-bounded-history', task_id: 'task-bounded-history',
+    status: 'in_progress', conclusion: null, state: 'running', phase: 'testing',
+    phase_history: longHistory
+  });
+  await f.codePersistRun(env, 'user-1', bounded);
+  assert.equal(bounded.phase_history.length, 30);
+  assert.equal(bounded.phase_history[0].at, longHistory[5].at);
+  const boundedLogs = await f.codeRunLogs(env, 'user-1', 'owner/alpha', '812346');
+  assert.equal(boundedLogs.phase_history.length, 30);
+  const boundedIndex = await f.codeRuns(env, 'user-1', 'owner/alpha');
+  assert.equal(boundedIndex.runs.find(item => item.task_id === 'task-bounded-history').phase_history.length, 30);
 });
 test('RUN-LIFECYCLE-05: cancel requests target only owned active Actions runs and persist cancelling state', async () => {
   const calls = [];
