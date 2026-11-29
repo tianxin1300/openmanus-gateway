@@ -595,6 +595,10 @@ test("profile settings edit personal preferences and project style through the a
     setAuthToken("playwright-ui-token");
   });
   await expect(page.locator("#auth-mask")).toBeHidden();
+  if (await page.evaluate(() => window.matchMedia("(max-width: 820px)").matches)) {
+    await page.locator("#menu").click();
+  }
+  await expect(page.locator("#user-settings")).toBeInViewport();
   await page.locator("#user-settings").click();
   await page.locator('[data-setting-view="profile"]').click();
   const preferenceRow = page.locator("#settings-detail-content .settings-control").filter({ hasText: "代码助手偏好" });
