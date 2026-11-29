@@ -3167,7 +3167,7 @@ $("side-close").onclick = toggleSidebar;
 $("view-all").onclick = () => { $("chat-search").value=""; renderChatList(); toast("已显示全部对话"); };
 $("project-add").onclick = addProject;
 $("library-refresh").onclick=()=>{renderSideLibrary();toast("资料库已刷新");};
-const SETTING_TITLES = {profile: "个人资料", billing: "账单", notifications: "通知", privacy: "隐私", shares: "共享链接", features: "功能", connectors: "连接器", voice: "朗读设置", tasks: "最近的任务", skills: "技能"};
+const SETTING_TITLES = {profile: "个人资料", "code-preferences": "代码助手偏好", billing: "账单", notifications: "通知", privacy: "隐私", shares: "共享链接", features: "功能", connectors: "连接器", voice: "朗读设置", tasks: "最近的任务", skills: "技能"};
 const SKILLS = [
   {n: "做一个网页", d: "生成单文件 HTML，右侧直接预览", p: "请用 artifact 做一个单文件 HTML 网页（含样式和交互）：\n"},
   {n: "React 组件", d: "type: react，右侧实时渲染", p: "请用 type 为 react 的 artifact 写一个 React 组件（export default，hooks 可直接用，样式用 Tailwind 类名或内联样式）：\n"},
@@ -3206,7 +3206,82 @@ function showSettings(view = "main") {
   if (view === "profile") {
     const user = lsGet(OWNER_KEY);
     box.append(setRow("账号", artEl("b", "", user || (authToken ? "已登录" : "未登录"))), setRow("本地对话", artEl("b", "", chats.length + " 个")), setRow("历史同步", artEl("b", "", authToken ? (cloudReady ? "已与云端同步" : "等待同步") : "未登录")));
+    box.appendChild(setRow("代码助手偏好", setBtn("管理", () => showSettings("code-preferences"))));
     box.appendChild(setRow(authToken ? "退出当前账号" : "重新登录", setBtn(authToken ? "退出登录" : "去登录", () => { closeSettings(); logout(authToken ? "已退出登录" : ""); })));
+  } else if (view === "code-preferences") {
+    if (!authToken) { note("请先登录，再管理代码助手的个人偏好和项目风格。"); return; }
+    const projectSelect = document.createElement("select");
+    projectSelect.setAttribute("aria-label", "选择代码项目");
+    projectSelect.disabled = true;
+    box.appendChild(setRow("授权项目", projectSelect));
+    const makePreferenceField = (label, hint) => {
+      const wrap = artEl("div", "settings-note");
+      wrap.style.padding = "8px 10px";
+      const heading = artEl("div", "", label);
+      heading.style.cssText = "margin-bottom:5px;color:#405d45;font-size:12px;font-weight:650";
+      const help = artEl("div", "", hint);
+      help.style.cssText = "margin-bottom:7px;color:#829486;font-size:11px;line-height:1.5";
+      const area = document.createElement("textarea");
+      area.rows = 3; area.maxLength = 1200; area.setAttribute("aria-label", label);
+      area.style.cssText = "display:block;width:100%;box-sizing:border-box;min-height:76px;padding:9px;border:1px solid #dce8da;border-radius:8px;background:#fff;color:#304936;font:12px/1.6 inherit;resize:vertical";
+      wrap.append(heading, help, area); box.appendChild(wrap); return area;
+    };
+    const personalArea = makePreferenceField("个人偏好（跨授权项目共享）", "例如：先给结论、少改无关文件、先跑测试再汇报。最多 1200 字。");
+    const projectArea = makePreferenceField("当前项目风格", "例如：沿用现有模块结构、不引入新框架、保持移动端紧凑布局。最多 1200 字。");
+    const status = artEl("div", "settings-note", "偏好仅作为风格约束，不会覆盖当前明确需求或安全规则。不要填写密钥、令牌或密码。");
+    box.appendChild(status);
+    const savePreferences = async clear => {
+      const repo = projectSelect.value;
+      if (!repo) { status.textContent = "没有可用的授权项目。"; return; }
+      if (clear && !confirm("清空个人偏好和当前项目风格？个人偏好清空后会对所有授权项目生效。")) return;
+      const payload = { repo, preferences: { personal_style: clear ? "" : personalArea.value, project_style: clear ? "" : projectArea.value } };
+      const buttons = box.querySelectorAll("button");
+      buttons.forEach(button => { if (button.textContent === "保存" || button.textContent === "清空当前偏好") button.disabled = true; });
+      status.textContent = "正在保存偏好…";
+      try {
+        const response = await authFetch(GATEWAY + "/api/code/preferences", {
+          method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.ok) throw new Error(data.msg || ("保存失败（HTTP " + response.status + "）"));
+        personalArea.value = data.preferences && data.preferences.personal_style || "";
+        projectArea.value = data.preferences && data.preferences.project_style || "";
+        status.textContent = "已保存。个人偏好跨授权项目共享；项目风格仅应用于当前项目。";
+      } catch (error) {
+        status.textContent = "保存失败：" + String(error.message || error);
+      } finally {
+        buttons.forEach(button => { if (button.textContent === "保存" || button.textContent === "清空当前偏好") button.disabled = false; });
+      }
+    };
+    const actions = artEl("div", "settings-control");
+    actions.style.justifyContent = "flex-end";
+    actions.appendChild(setBtn("清空当前偏好", () => savePreferences(true)));
+    actions.appendChild(setBtn("保存", () => savePreferences(false)));
+    box.appendChild(actions);
+    const loadPreferences = async () => {
+      const repo = projectSelect.value;
+      if (!repo) return;
+      status.textContent = "正在读取偏好…";
+      try {
+        const response = await authFetch(GATEWAY + "/api/code/preferences?repo=" + encodeURIComponent(repo), { cache: "no-store" });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.ok) throw new Error(data.msg || ("读取失败（HTTP " + response.status + "）"));
+        personalArea.value = data.preferences && data.preferences.personal_style || "";
+        projectArea.value = data.preferences && data.preferences.project_style || "";
+        status.textContent = "个人偏好跨授权项目共享；项目风格仅应用于当前项目。";
+      } catch (error) {
+        status.textContent = "读取失败：" + String(error.message || error);
+      }
+    };
+    projectSelect.onchange = () => loadPreferences();
+    authFetch(GATEWAY + "/api/code/projects", { cache: "no-store" }).then(response => response.json()).then(async data => {
+      const projects = (Array.isArray(data.projects) ? data.projects : []).filter(project => project && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(project.repo || "")));
+      projects.forEach(project => projectSelect.appendChild(new Option(String(project.label || project.repo), String(project.repo))));
+      if (!projects.length) { status.textContent = "当前没有可管理的 CODE_REPOS 授权项目。"; return; }
+      projectSelect.disabled = false;
+      projectSelect.value = String(projects[0].repo);
+      await loadPreferences();
+    }).catch(error => { status.textContent = "读取授权项目失败：" + String(error.message || error); });
   } else if (view === "billing") {
     note("当前通过 OpenManus 网关使用免费额度（例如生成图片的次数），前端不展示账单明细。额度用完时会在对应功能里提示。");
   } else if (view === "notifications") {
