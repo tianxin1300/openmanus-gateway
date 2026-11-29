@@ -378,8 +378,8 @@ test('RUN-LIFECYCLE-13: externally cancelled parallel child is never classified 
   assert.equal(refreshed.conclusion, 'cancelled');
   assert.equal(refreshed.phase, 'cancelled');
 
-  assert.match(worker, /const cancelled = runs\\.some\\(\\(r\\) => r\\.conclusion === "cancelled"\\)/);
-  assert.match(worker, /const cancelled = record\\.runs\\.some\\(run => run\\.conclusion === "cancelled"\\)/);
+  assert.ok(worker.includes('const cancelled = runs.some((r) => r.conclusion === "cancelled");'));
+  assert.ok(worker.includes('const cancelled = record.runs.some(run => run.conclusion === "cancelled");'));
 });
 
 test('RUN-LIFECYCLE-12: parallel retry reruns only the failed child and preserves its successful sibling', async () => {
