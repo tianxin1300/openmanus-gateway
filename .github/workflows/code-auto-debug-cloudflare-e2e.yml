@@ -147,7 +147,7 @@ jobs:
 
           [[migrations]]
           tag = "code-auto-debug-e2e-v1"
-          new_sqlite_classes = ["CodeClaimDO", "E2EKV"]
+          new_sqlite_classes = ["CodeClaimDO", "CodeRunnerDO", "E2EKV"]
 
           [[migrations]]
           tag = "code-auto-debug-e2e-cleanup-v2"
