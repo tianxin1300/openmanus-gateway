@@ -320,9 +320,9 @@ test('remote verification: reuses a dispatchable workflow and returns status fie
   assert.match(workflow, /name: verify-project/);
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /actions\/checkout@v4/);
-  assert.match(workflow, /run: npm install/);
-  assert.match(workflow, /run: npm test/);
-  assert.match(workflow, /run: npm run build/);
+  assert.match(workflow, /npm install --no-audit --no-fund 2>&1 \\| tee/);
+  assert.match(workflow, /npm test 2>&1 \\| tee/);
+  assert.match(workflow, /npm run build 2>&1 \\| tee/);
   assert.match(workerSource, /CODE_VERIFY_WORKFLOW = "verify-project\.yml"/);
   assert.match(workerSource, /actions\/workflows\/" \+ CODE_VERIFY_WORKFLOW \+ "\/dispatches/);
   assert.match(workerSource, /error_lines/);
