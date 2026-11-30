@@ -55,7 +55,7 @@ jobs:
           triggers_payload = get_json(f"https://api.cloudflare.com/client/v4/accounts/{account}/builds/workers/{worker_tag}/triggers")
           if triggers_payload.get("success") is not True:
               raise SystemExit("Cloudflare Workers Builds trigger-list API returned an unsuccessful response.")
-          (root / "worker-triggers.json").write_text(json.dumps(clean(triggers_payload) if "clean" in globals() else triggers_payload, indent=2), encoding="utf-8")
+          (root / "worker-triggers.json").write_text(json.dumps([{"trigger_name": x.get("trigger_name"), "trigger_uuid": x.get("trigger_uuid"), "branch_includes": x.get("branch_includes") or [], "branch_excludes": x.get("branch_excludes") or [], "deleted_on": x.get("deleted_on"), "repo_name": (x.get("repo_connection") or {}).get("repo_name")} for x in (triggers_payload.get("result") or [])], indent=2), encoding="utf-8")
           for item in triggers_payload.get("result") or []:
               print("Trigger: " + str(item.get("trigger_name", "unnamed")))
               print("Trigger UUID: " + str(item.get("trigger_uuid", "not reported")))
