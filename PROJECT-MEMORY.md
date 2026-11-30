@@ -82,3 +82,14 @@
 - #153 的验证提交 `cf43d2ae05d85076d0086d1b011b0d2cdce000a0` 已通过完整 test-project 验证（302/302 Node、四端 Playwright 各 11/11、Pages HTTP 200、GitHub 生命周期和真实 Worker merge/CAS E2E 成功）。Cloudflare `Workers Builds: openmanus-gateway` check 仍失败，Cloudflare Pages 和 GitHub Actions 检查成功；失败原因未能从 GitHub check 摘要中定位。
 - 为避免 #153 新增的 README 原始内容断言修复在下游被丢失，已将 #153 验证提交作为第二父提交同步到最终 #175 分支，保留 #175 完整树并恢复 UI 初始内容断言。新 #175 head：`a2996734d732ea1fb00b74645274ae0741444d7f`；`compare` 对 #170 base 显示 ahead 133 / behind 0，PR `mergeable=true`。
 - 新 head 的验证 run `46386175113` 已排队/运行；完成前不合并任何串联 PR。该操作仅更新 Draft 分支，不改 main、不主动部署生产。
+
+
+### 2026-11-30 main + workbench 整合 PR #208 验证
+
+- 建立 Draft PR #208：`integration/workbench-stack-main-20261130` → `main`，head `2b1aff9202b8ad991cd39ab8e94497151d2b0721`。整合提交以 main 为第一父提交、#175 已验证链为第二父提交；main SHA 未变，未部署生产。
+- 保留 main 独有文件：Cron Issue Agent 文档/脚本/定时工作流、受控 workflow dispatch relay、Worker 与 Jiuyibanlv Preview 工作流、手动 Workbench E2E 入口、账号令牌展示测试、Jiuyibanlv Preview 测试、diag/report.txt；前端登录令牌 UI 及对应测试也保留在整合树。
+- 首轮整合测试 377 pass / 1 fail；唯一失败为 P2-MEM-006 测试按旧签名查找 codeAssist，未匹配当前实际的 `async function codeAssist(env, user, raw, history, budgetMs)`。只修正测试定位条件，没有改动 Worker 实现。
+- 将 `workbench-cloudflare-e2e.yml` 从 pull_request + workflow_dispatch 改为仅 workflow_dispatch。原因：首轮 PR 自动触发时，临时 KV 创建成功，但写入测试值返回 HTTP 404；日志确认 KV namespace 随后成功删除，Worker 未部署，DO_PROVISIONED=false。Cloudflare 运行时 E2E 仍保留手动运行能力，避免普通 PR 更新反复创建临时资源。
+- 修正后 test-project run `46391816899` 完整 success：Node TAP 378/378、0 失败；Build checks success；Pages Preview HTTP 200；Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9 各 13/13；GitHub 临时分支/PR 生命周期 E2E 成功（临时 PR #209 已关闭未合并）；Worker merge transaction E2E 验证双父提交、历史/文件落树、临时 ref 清理及 CAS 冲突保护成功，main SHA 未变。
+- PR #208 当前 GitHub 报告 `mergeable=true`、`mergeable_state=unstable`、Draft；不可将其当作已合并或全部检查通过。外部 Cloudflare Workers Builds check 是否仍阻断，尚未获得足够状态证据；先保留 Draft，不合并 main。
+- 后续：检查 #208 所有外部 required checks/Cloudflare Workers Builds 状态；若仍失败，定位真实原因后再处理。Cloudflare Runtime E2E 仅在明确需要时手动触发。不要重复运行已经成功的 test-project run。
