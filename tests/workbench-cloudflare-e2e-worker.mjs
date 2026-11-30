@@ -16,25 +16,32 @@ export default {
       }
       if (url.pathname.startsWith("/__e2e/do/")) {
         const action = url.pathname.slice("/__e2e/do/".length);
-        if (!["branch-lock", "branch-renew", "branch-unlock"].includes(action)) return json({ ok: false }, 404);
-        const body = await request.json().catch(() => ({}));
+        const allowed = ["branch-lock", "branch-renew", "branch-unlock", "create", "claim", "finish", "discard", "discard-release", "clear", "state", "unknown"];
+        if (!allowed.includes(action)) return json({ ok: false }, 404);
+        if (action === "state" && request.method !== "GET") return json({ ok: false, msg: "state requires GET" }, 405);
+        if (action !== "state" && request.method !== "POST") return json({ ok: false, msg: "DO mutation requires POST" }, 405);
+        const body = request.method === "GET" ? {} : await request.json().catch(() => ({}));
         if (!env.CODE_CLAIMS) return json({ ok: false, msg: "CODE_CLAIMS is not bound" }, 503);
-        const id = env.CODE_CLAIMS.idFromName("e2e:" + String(body.repo || "probe").toLowerCase());
+        const scopeRepo = String(body.scope_repo || body.repo || url.searchParams.get("repo") || "probe").toLowerCase();
+        const scope = String(body.scope || url.searchParams.get("scope") || "shared");
+        const id = env.CODE_CLAIMS.idFromName("e2e:" + scopeRepo + ":" + scope);
         const stub = env.CODE_CLAIMS.get(id);
         return stub.fetch("https://workbench-lock/" + action, {
-          method: "POST",
+          method: request.method,
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body)
+          ...(request.method === "GET" ? {} : { body: JSON.stringify(body) })
         });
       }
       if (url.pathname === "/__e2e/kv/history" && request.method === "GET") {
         if (!env.KV) return json({ ok: false, msg: "KV is not bound" }, 503);
-        const repo = String(env.CODE_REPOS || "").split(",").map(value => value.trim()).find(Boolean) || "";
-        const user = String(env.CODE_OWNER || "workbench-e2e").slice(0, 120);
-        if (!repo) return json({ ok: false, msg: "CODE_REPOS is not configured" }, 503);
-        const key = "code:history:" + user + ":" + repo.toLowerCase().slice(0, 160);
-        const rows = await env.KV.get(key, "json");
-        return json({ ok: true, key, rows: rows || [] });
+        const listed = await env.KV.list({ prefix: "code:history" });
+        const rows = [];
+        for (const key of listed.keys || []) {
+          const value = await env.KV.get(key.name, "json");
+          if (Array.isArray(value)) rows.push(...value.map(row => ({ ...row, _kv_key: key.name })));
+          else if (value) rows.push({ _kv_key: key.name, value });
+        }
+        return json({ ok: true, keys: (listed.keys || []).map(key => key.name), rows });
       }
       return json({ ok: false }, 404);
     }

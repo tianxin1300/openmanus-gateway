@@ -29,6 +29,7 @@ jobs:
         run: |
           node --check tests/workbench-cloudflare-e2e-worker.mjs
           node --check tests/workbench-cloudflare-e2e-cleanup-worker.mjs
+          node --check tests/workbench-live-unique-cases.mjs
           node --check tests/workbench-cloudflare-e2e.mjs
 
       - name: Provision isolated Cloudflare Worker and KV

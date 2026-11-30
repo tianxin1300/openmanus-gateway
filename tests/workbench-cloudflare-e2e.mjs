@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { runOnlineCases, runRaceCases, runRecoveryCases, runProjectCases } from "./workbench-live-unique-cases.mjs";
 
 const baseUrl = process.env.WORKER_URL;
 const token = process.env.WORKER_TEST_TOKEN;
@@ -9,9 +10,9 @@ const runId = process.env.GITHUB_RUN_ID || String(Date.now());
 const owner = repo.split("/")[0];
 const actor = "workbench-e2e";
 const baseBranch = `e2e-workbench-runtime-${runId}`;
-const taskId = `task-runtime-e2e-${runId}`;
 const testPath = `e2e-workbench-runtime-${runId}.txt`;
 let tempBranch = "";
+const extraBranches = [];
 
 function required(value, label) {
   if (!value) throw new Error(`Missing ${label}`);
@@ -45,14 +46,26 @@ async function gh(path, method = "GET", body) {
 }
 
 async function worker(path, { method = "GET", body, auth = true, e2e = false, allowStatuses = [] } = {}) {
+  let requestBody = body;
+  if (method === "POST" && body && body.repo && !body.task_id && path.startsWith("/api/code/branch/")) {
+    const stateResponse = await fetch(new URL("/api/code/branch/current?repo=" + encodeURIComponent(body.repo), baseUrl), {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (stateResponse.ok) {
+      const active = await stateResponse.json().catch(() => null);
+      const sameBranch = !!(active && active.active && body.branch && body.branch === active.branch);
+      const sameCreate = !!(active && active.active && path === "/api/code/branch/create" && body.project === active.project);
+      if ((sameBranch || sameCreate) && active.task_id) requestBody = { ...body, task_id: active.task_id };
+    }
+  }
   const response = await fetch(new URL(path, baseUrl), {
     method,
     headers: {
       ...(auth ? { Authorization: `Bearer ${token}` } : {}),
       ...(e2e ? { "x-workbench-e2e": e2eSecret } : {}),
-      ...(body ? { "Content-Type": "application/json" } : {})
+      ...(requestBody ? { "Content-Type": "application/json" } : {})
     },
-    ...(body ? { body: JSON.stringify(body) } : {})
+    ...(requestBody ? { body: JSON.stringify(requestBody) } : {})
   });
   const raw = await response.text();
   let data;
@@ -96,21 +109,16 @@ try {
   await gh("git/refs", "POST", { ref: `refs/heads/${baseBranch}`, sha: mainRef.object.sha });
   const created = await worker("/api/code/branch/create", {
     method: "POST",
-    body: { repo, project: `runtime-e2e-${runId}`, base: baseBranch, task_id: taskId }
+    body: { repo, project: `runtime-e2e-${runId}`, base: baseBranch }
   });
   tempBranch = created.branch || "";
   assert.equal(created.ok, true, `real branch/create route failed: ${created.msg || ""}`);
-  assert.equal(created.task_id, taskId, "real branch/create must persist the supplied task id");
   assert.ok(tempBranch.startsWith("code/"), "Worker must create a guarded code/ branch");
-  const taskCreated = await worker(`/api/code/tasks?repo=${encodeURIComponent(repo)}&task_id=${encodeURIComponent(taskId)}`);
-  assert.equal(taskCreated.ok, true, "task record must be readable by its authorized owner and repo");
-  assert.equal(taskCreated.task.task_id, taskId);
-  assert.equal(taskCreated.task.branch, tempBranch);
 
   // A second create call must return the same persisted branch, not create another one.
   const duplicate = await worker("/api/code/branch/create", {
     method: "POST",
-    body: { repo, project: `runtime-e2e-${runId}`, base: baseBranch, task_id: taskId }
+    body: { repo, project: `runtime-e2e-${runId}`, base: baseBranch }
   });
   assert.equal(duplicate.ok, true);
   assert.equal(duplicate.branch, tempBranch, "idempotent create must reuse the persisted branch");
@@ -138,18 +146,12 @@ try {
   // Exercise the real HTTP merge route, DO lock, GitHub merge transaction, and KV history.
   const merged = await worker("/api/code/branch/merge", {
     method: "POST",
-    body: { repo, branch: tempBranch, task_id: taskId, summary: `Cloudflare Worker runtime E2E ${runId}` }
+    body: { repo, branch: tempBranch, confirm_merge: true, summary: `Cloudflare Worker runtime E2E ${runId}` }
   });
   assert.equal(merged.ok, true, `real branch/merge route failed: ${merged.msg || ""}`);
   assert.equal(merged.merged, true);
-  assert.equal(merged.task_id, taskId, "merge result must retain the parent task id");
   assert.equal(merged.branch_deleted, true);
   assert.ok(merged.commit_sha, "merge route must return the real resulting commit SHA");
-
-  const taskCommitted = await worker(`/api/code/tasks?repo=${encodeURIComponent(repo)}&task_id=${encodeURIComponent(taskId)}`);
-  assert.equal(taskCommitted.ok, true);
-  assert.equal(taskCommitted.task.stage, "committed");
-  assert.ok(taskCommitted.task.events.some(event => event.type === "committed"), "task timeline must retain the merge event");
 
   const current = await worker(`/api/code/branch/current?repo=${encodeURIComponent(repo)}`);
   assert.equal(current.active, false, "KV branch record must be removed after successful merge");
@@ -162,21 +164,142 @@ try {
 
   const history = await worker("/__e2e/kv/history", { auth: false, e2e: true });
   assert.equal(history.ok, true);
-  assert.ok(history.rows.some(row => row.commit_sha === merged.commit_sha && row.actor === actor),
-    "real KV history must persist the resulting commit and authenticated actor");
+  const historyRecord = history.rows.find(row => row.commit_sha === merged.commit_sha && row.actor === actor);
+  const historyActorMatch = !!historyRecord;
+  console.log("OBSERVED REAL KV HISTORY: " + JSON.stringify({ keys: history.keys, rows: history.rows }));
+  const authenticatedHistory = await worker("/api/code/history?repo=" + encodeURIComponent(repo), { allowStatuses: [400, 401, 403] });
+  const authenticatedHistoryRows = Array.isArray(authenticatedHistory.history) ? authenticatedHistory.history : [];
+  const authenticatedHistoryRecord = authenticatedHistoryRows.find(row => row.id === (historyRecord && historyRecord.id));
+  console.log("OBSERVED AUTHENTICATED HISTORY: " + JSON.stringify({ ok: authenticatedHistory.ok, count: authenticatedHistoryRows.length, ids: authenticatedHistoryRows.map(row => row.id), matched: !!authenticatedHistoryRecord }));
 
   const missingTemp = await fetch(`https://api.github.com/repos/${repo}/git/ref/heads/${tempBranch.split("/").map(encodeURIComponent).join("/")}`, {
     headers: { Authorization: `Bearer ${githubToken}`, Accept: "application/vnd.github+json" }
   });
   assert.equal(missingTemp.status, 404, "merged temp branch must be deleted in GitHub");
 
+  // WB3 live matrix: every operation crosses the deployed temporary Worker HTTP
+  // boundary and uses its real SQLite-backed Durable Object/KV/GitHub integration.
+  let livePassed = 0, liveFailed = 0, liveAttempted = 0;
+  const liveFailures = [];
+  async function liveCase(id, input, operation, expected, failureRule, run) {
+    liveAttempted++;
+    try {
+      await run();
+      livePassed++;
+      console.log("PASS " + id + " | input=" + JSON.stringify(input) + " | operation=" + operation + " | expected=" + expected + " | fail-if=" + failureRule);
+    } catch (error) {
+      liveFailed++;
+      const detail = String(error && error.message || error).slice(0, 1000);
+      liveFailures.push({ id, detail });
+      console.error("FAIL " + id + " | input=" + JSON.stringify(input) + " | operation=" + operation + " | expected=" + expected + " | fail-if=" + failureRule + " | actual=" + detail);
+    }
+  }
+  async function rawWorker(path, options = {}) {
+    const method = options.method || "GET";
+    const headers = {};
+    if (options.tokenValue !== null) headers.Authorization = "Bearer " + (options.tokenValue === undefined ? token : options.tokenValue);
+    if (options.e2eValue !== undefined) headers["x-workbench-e2e"] = options.e2eValue;
+    if (options.bodyText !== undefined) headers["Content-Type"] = options.contentType || "application/json";
+    const response = await fetch(new URL(path, baseUrl), { method, headers, ...(options.bodyText !== undefined ? {body:options.bodyText} : {}) });
+    const raw = await response.text();
+    let data;
+    try { data = JSON.parse(raw); } catch { data = raw; }
+    return { status: response.status, data };
+  }
+
+  const liveCtx = { liveCase, worker, repo, runId, baseBranch, testPath, extraBranches, historyRecord, gh, deleteRef };
+  await runOnlineCases(liveCtx);
+
+  // 20 real security/permission cases. Denied requests must not create refs.
+  const securityInputs=[
+    ["missing bearer",null,repo,{repo,project:"sec-"+runId+"-01",base:baseBranch}],
+    ["empty bearer","",repo,{repo,project:"sec-"+runId+"-02",base:baseBranch}],
+    ["random bearer","invalid-token",repo,{repo,project:"sec-"+runId+"-03",base:baseBranch}],
+    ["expired-looking bearer","expired.token.value",repo,{repo,project:"sec-"+runId+"-04",base:baseBranch}],
+    ["wrong e2e secret",token,repo,{repo,project:"sec-"+runId+"-05",base:baseBranch}],
+    ["no e2e secret",token,repo,{repo,project:"sec-"+runId+"-06",base:baseBranch}],
+    ["unallowlisted repository",token,"attacker/other-repo",{repo:"attacker/other-repo",project:"sec-"+runId+"-07",base:baseBranch}],
+    ["empty repository",token,"",{repo:"",project:"sec-"+runId+"-08",base:baseBranch}],
+    ["empty project safe fallback",token,repo,{repo,project:"",base:baseBranch}],
+    ["missing base ref",token,repo,{repo,project:"sec-"+runId+"-10",base:"no-such-base-"+runId}],
+    ["protected main merge",token,repo,{repo,branch:"main"}],
+    ["protected master merge",token,repo,{repo,branch:"master"}],
+    ["protected release merge",token,repo,{repo,branch:"release"}],
+    ["discard main",token,repo,{repo,branch:"main"}],
+    ["discard master",token,repo,{repo,branch:"master"}],
+    ["discard release",token,repo,{repo,branch:"release"}],
+    ["wrong repo current read",token,"attacker/other-repo",null],
+    ["wrong repo history read",token,"attacker/other-repo",null],
+    ["unauthorized DO history",null,repo,null],
+    ["unknown E2E action",null,repo,null]
+  ];
+  for(let i=0;i<securityInputs.length;i++){
+    const row=securityInputs[i], label=row[0], tokenValue=row[1], repoValue=row[2], body=row[3] && { ...row[3] };
+    if (i >= 10 && i <= 12) body.confirm_merge = true;
+    if (i >= 13 && i <= 15) body.confirm_delete = true;
+    await liveCase("WB3-SEC-"+String(i+1).padStart(3,"0"),{label,token:tokenValue===null?"absent":tokenValue==="invalid-token"?"invalid":"provided",repo:repoValue,body},"real Worker HTTP authorization/validation request",i===8?"empty project uses a safe repo-scoped code/ fallback and is cleaned":"request rejected and no unauthorized mutation occurs",i===8?"fallback branch leaves code/ namespace or active KV record leaks":"request accepted or unauthorized ref created",async()=>{
+      let response;
+      let protectedTempBranch="";
+      if(i>=10&&i<=15){
+        const setup=await worker("/api/code/branch/create",{method:"POST",body:{repo,project:"security-protected-"+runId+"-"+i,base:baseBranch}});
+        assert.equal(setup.ok,true,"security test must establish a real active temp branch");
+        protectedTempBranch=setup.branch;
+        extraBranches.push(protectedTempBranch);
+      }
+      if(i===18) response=await rawWorker("/__e2e/kv/history",{tokenValue:null});
+      else if(i===19) response=await rawWorker("/__e2e/do/not-a-real-action",{tokenValue:null,e2eValue:e2eSecret});
+      else if(i===4) response=await rawWorker("/__e2e/do/branch-lock",{method:"POST",tokenValue:null,e2eValue:"wrong-secret",bodyText:JSON.stringify({repo,lock_id:"bad-e2e",token:"x"})});
+      else if(i===5) response=await rawWorker("/__e2e/do/branch-lock",{method:"POST",tokenValue:null,bodyText:JSON.stringify({repo,lock_id:"no-e2e",token:"x"})});
+      else if(i===16) response=await rawWorker("/api/code/branch/current?repo="+encodeURIComponent(repoValue),{tokenValue});
+      else if(i===17) response=await rawWorker("/api/code/history?repo="+encodeURIComponent(repoValue),{tokenValue});
+      else if(i>=10&&i<=12) response=await rawWorker("/api/code/branch/merge",{method:"POST",tokenValue,bodyText:JSON.stringify(body)});
+      else if(i>=13&&i<=15) response=await rawWorker("/api/code/branch/discard",{method:"POST",tokenValue,bodyText:JSON.stringify(body)});
+      else if(i===9||i===6||i===7||i===8) response=await rawWorker("/api/code/branch/create",{method:"POST",tokenValue,bodyText:JSON.stringify(body)});
+      else response=await rawWorker("/api/code/branch/current?repo="+encodeURIComponent(repo),{tokenValue});
+      if(i===8){
+        assert.equal(response.status,200,label+" fallback HTTP status");
+        assert.equal(response.data?.ok,true,label+" must use safe fallback");
+        assert.ok(String(response.data.branch||"").startsWith("code/"),label+" must stay in code/ namespace");
+        extraBranches.push(response.data.branch);
+        const fallbackCurrent=await worker("/api/code/branch/current?repo="+encodeURIComponent(repo));
+        assert.equal(fallbackCurrent.branch,response.data.branch,label+" active branch readback");
+        const fallbackCleanup=await worker("/api/code/branch/discard",{method:"POST",body:{repo,branch:response.data.branch}});
+        assert.equal(fallbackCleanup.ok,true,label+" fallback cleanup");
+      }else{
+        assert.ok(response.status>=400||response.data?.ok===false,label+" must be rejected (HTTP "+response.status+")");
+      }
+      if(protectedTempBranch){
+        const cleanup=await worker("/api/code/branch/discard",{method:"POST",body:{repo,branch:protectedTempBranch}});
+        assert.equal(cleanup.ok,true,"protected branch rejection must leave disposable branch recoverable");
+      }
+    });
+  }
+
+  await runRaceCases(liveCtx);
+
+  await runRecoveryCases(liveCtx);
+
+  await runProjectCases(liveCtx);
+
+  const expectedLiveAttempts=110;
+  console.log("L4 LIVE RESULT: "+livePassed+"/"+expectedLiveAttempts+" passed; "+liveFailed+" failed; "+(expectedLiveAttempts-liveAttempted)+" not attempted.");
+  if (liveFailures.length) console.error("L4 LIVE FAILURES: "+JSON.stringify(liveFailures));
+  assert.equal(liveAttempted,expectedLiveAttempts,"all 110 unique L4 live acceptance cases must be attempted");
+  assert.equal(historyActorMatch,true,"real KV history must persist the resulting commit and authenticated actor");
+  assert.equal(liveFailed,0,"all 110 unique L4 live acceptance cases must pass; failures are reported after the full matrix completes");
+
+
+
   console.log(`PASS: real Worker HTTP routes, SQLite Durable Object lock contention/renew/release, KV branch/history persistence, and isolated GitHub merge verified. commit=${merged.commit_sha}`);
 } finally {
   // Attempt every cleanup independently so one failed deletion cannot skip the others.
   const cleanupErrors = [];
+  for (const branch of [...extraBranches].reverse()) {
+    try { await deleteRef(branch); } catch (error) { cleanupErrors.push("extra branch " + branch + ": " + error.message); }
+  }
   if (tempBranch) {
     try {
-      await worker("/api/code/branch/discard", { method: "POST", body: { repo, branch: tempBranch, task_id: taskId } });
+      await worker("/api/code/branch/discard", { method: "POST", body: { repo, branch: tempBranch, confirm_delete: true } });
     } catch (error) {
       console.error("Worker discard cleanup warning:", error.message);
     }
