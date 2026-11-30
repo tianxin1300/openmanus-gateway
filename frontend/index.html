@@ -2038,9 +2038,9 @@ async function send() {
   });
 
   const priorTask = [...c.msgs].reverse().find(m => m && m.role === "user" && m.task_id);
-  const taskId = newTaskId();
+  const um = {at: Date.now(), role: "user", task_id: newTaskId(), parent_task_id: priorTask ? priorTask.task_id : "", text: text || "(仅上传文件)", ctx, files: pending.map(p => ({name: p.name, kind: p.kind, type: p.type, size: p.size, thumb: p.thumb, serverId: p.serverId || null, expiresDays: p.serverExpiresDays || null, uploadWarn: p.uploadWarn || null, transferred: !p.uploadWarn})), notes};
+  const taskId = um.task_id;
   window.__omActiveTaskId = taskId;
-  const um = {at: Date.now(), role: "user", task_id: taskId, parent_task_id: priorTask ? priorTask.task_id : "", text: text || "(仅上传文件)", ctx, files: pending.map(p => ({name: p.name, kind: p.kind, type: p.type, size: p.size, thumb: p.thumb, serverId: p.serverId || null, expiresDays: p.serverExpiresDays || null, uploadWarn: p.uploadWarn || null, transferred: !p.uploadWarn})), notes};
   if (hardClassify(text) && !pending.length) um.mode = "route";   // 难任务：先出 3 条路线，不出结果
   if (window.__omCtxExtra) { um.ctx = (um.ctx || um.text) + window.__omCtxExtra; window.__omCtxExtra = ""; }   // v71：提取全部链接模式
   c.msgs.push(um);
@@ -2089,6 +2089,7 @@ async function resendEdited(um, t) {
   const base = um.ctx || um.text;
   const rest = oldText && base.startsWith(oldText) ? base.slice(oldText.length) : (oldText ? "" : base.replace(/^请分析我上传的内容。/, ""));
   um.text = t || "(仅上传文件)";
+  um.task_id = newTaskId();
   um.ctx = (t || "请分析我上传的内容。") + rest;
   um.edited = true;
   c.msgs.splice(idx + 1);
@@ -2351,10 +2352,12 @@ async function requestReply(c, am) {
     const OL = window.openmanusLocation;
     if (OL && OL.on && OL.on()) requestLocation = await OL.fix();
   } catch (e) { requestLocation = null; }
-  const userMessage = c.msgs[c.msgs.indexOf(am) - 1] || {};
+  const taskMessage = c.msgs[c.msgs.indexOf(am) - 1] || {};
+  const chatTaskId = taskMessage.task_id || (taskMessage.task_id = newTaskId());
+  if (codeModeOn()) { window.__openmanusActiveTaskId = chatTaskId; window.__omActiveTaskId = chatTaskId; }
   const post = stream => authFetch(GATEWAY + "/v1/chat/completions", {
     method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(Object.assign({model: modelField(), messages, message: userMessage.text || "", project_id: projKey(c), location_context: requestLocation, task_id: userMessage.task_id || "", parent_task_id: userMessage.parent_task_id || ""}, stream ? {stream: true} : {}, providerField())),
+    body: JSON.stringify(Object.assign({model: modelField(), messages, message: taskMessage.text || "", project_id: projKey(c), location_context: requestLocation, task_id: chatTaskId, parent_task_id: taskMessage.parent_task_id || ""}, stream ? {stream: true} : {}, providerField())),
     signal: ctrl.signal
   });
   let reply = "", extra = {};
@@ -6344,7 +6347,7 @@ async function mcpPut(path, content, message, sha) {
   if (!activeBranchRecord || activeBranchRecord.discard_recovery || REPO.branch !== activeBranchRecord.branch || !/^code\//.test(REPO.branch)) throw new Error("当前分支不可保存：请先完成临时分支审计清理，或创建新的临时分支。");
   const result = await wbApi("/api/code/branch/save-file", {
     method: "POST",
-    body: JSON.stringify({ repo: workbenchRepoFull(), branch: REPO.branch, task_id: activeBranchRecord.task_id || window.__omActiveTaskId || "", path, content, message, sha })
+    body: JSON.stringify({ repo: workbenchRepoFull(), branch: REPO.branch, task_id: activeBranchRecord.task_id || "", path, content, message, sha })
   });
   return JSON.stringify({ content: { sha: result.sha || "" }, audit_saved: result.audit_saved !== false, audit_warning: result.audit_warning || "" });
 }
@@ -6353,6 +6356,8 @@ const WORKBENCH_PROJECTS = Object.create(null);
 let activeBranchRecord = null, workbenchFiles = [], workbenchChanges = [];
 const workbenchDecisions = Object.create(null);
 function workbenchRepoFull() { return REPO.owner + "/" + REPO.repo; }
+function currentChatTaskId() { const chat = getChat(); const msg = chat && [...chat.msgs].reverse().find(item => item && item.role === "user" && item.task_id); return msg ? String(msg.task_id) : ""; }
+function workbenchTaskId() { return String((activeBranchRecord && activeBranchRecord.task_id) || currentChatTaskId() || newTaskId()); }
 async function wbApi(path, options = {}) {
   const headers = Object.assign({ "Accept": "application/json" }, options.headers || {});
   if (options.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
@@ -6429,7 +6434,7 @@ async function ensureWorkbenchBranch() {
   if (!record) {
     record = await wbApi("/api/code/branch/create", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ repo, project: REPO.repo, base: "main", task_id: window.__omActiveTaskId || "" })
+      body: JSON.stringify({ repo, project: REPO.repo, base: "main", task_id: currentChatTaskId() || newTaskId() })
     });
   }
   activeBranchRecord = record;
@@ -7195,6 +7200,7 @@ function renderVerifyResult(d) {
   const noun = d.deploy ? "部署" : "验证";
   const title = state === "success" ? noun + "完成" : state === "failure" ? noun + "失败" : state === "queued" ? noun + "排队中" : noun + "运行中";
   res.appendChild(renderDeliveryChain(d));
+  if (d.task_id) { const task = document.createElement("div"); task.className = "wb-task-id"; task.textContent = "任务 ID · " + d.task_id; task.style.cssText = "font-size:11px;color:#718096;margin:4px 0 8px;word-break:break-all"; res.appendChild(task); }
   renderChain(d);
   const h = document.createElement("h4"); h.textContent = title; h.style.color = state === "success" ? "#247a43" : state === "failure" ? "#b33b32" : "#8b6b16"; res.appendChild(h);
   if (state === "failure") { const locations = renderVerifyErrorLocations(d.error_lines, d.head_sha); if (locations) res.appendChild(locations); }
@@ -7260,7 +7266,7 @@ async function runRemoteVerify(retryRecord) {
     try {
       const start = retryRecord && retryRecord.run_id
         ? await authFetch(GATEWAY + "/api/code/retry", {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify({run_id: String(retryRecord.run_id), kind: retryKind, ...(retryingDeploy ? {confirm_production: true} : {confirm_command: true})}), signal: ctl.signal})
-        : await authFetch(GATEWAY + "/api/code/verify", {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify({ref: REPO.branch, task_id: activeBranchRecord && activeBranchRecord.task_id || window.__omActiveTaskId || "", confirm_command: true}), signal: ctl.signal});
+        : await authFetch(GATEWAY + "/api/code/verify", {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify({repo: workbenchRepoFull(), ref: REPO.branch, task_id: workbenchTaskId(), confirm_command: true}), signal: ctl.signal});
       const first = await start.json().catch(() => ({})); if (!start.ok || first.ok === false) throw new Error(first.msg || "无法启动验证");
       renderVerifyResult({...first, deploy: retryingDeploy}); say(retryingDeploy ? "已请求重跑原部署任务，正在等待 GitHub Actions …" : "验证已排队，正在等待 GitHub Actions …"); verifyTimer = setTimeout(poll, 2500);
     } finally { clearTimeout(timeout); if (verifyAbort === ctl) verifyAbort = null; }
@@ -7273,7 +7279,7 @@ async function runRemoteDeploy() {
   let timer = null, started = Date.now();
   const finish = (bad, text) => { if (timer) clearTimeout(timer); if (btn) { btn.disabled = false; btn.textContent = "部署"; } say(text, bad); };
   try {
-    const start = await authFetch(GATEWAY+"/api/code/deploy", {method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({ref:"main",confirm_production:true})});
+    const start = await authFetch(GATEWAY+"/api/code/deploy", {method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({ref:"main",confirm_production:true,task_id:workbenchTaskId()})});
     let d = await start.json().catch(()=>({})); if (!start.ok || d.ok === false) throw new Error(d.msg || "无法启动部署"); renderVerifyResult({...d, state:"queued", deploy:true});
     const poll = async () => { try { if (Date.now()-started > VERIFY_MAX_MS) { finish(true,"部署超时，已恢复按钮"); return; } const r=await authFetch(GATEWAY+"/api/code/deploy",{cache:"no-store",headers:{"Accept":"application/json"}}), j=await r.json().catch(()=>({})); if(!r.ok||j.ok===false) throw new Error(j.msg||"读取部署状态失败"); renderVerifyResult({...j,deploy:true}); if(j.state==="success"){ const health=await probePagesHealth(j.run_id); if(health.state==="ok"&&health.status===200){ renderVerifyResult({...j,deploy:true}); finish(false,"部署完成，线上探活 HTTP 200"); } else { const reason=health.error||"线上探活未取得 HTTP 200"; renderVerifyResult({...j,state:"failure",deploy:true,failed_step:"线上探活",error_lines:[reason]}); finish(true,"部署完成但线上探活失败："+reason); } return; } if(j.state==="failure"){finish(true,"部署失败，已显示日志");return;} timer=setTimeout(poll,3500); } catch(e) { renderVerifyResult({state:"failure",error_lines:[e.message||String(e)],deploy:true}); finish(true,"部署状态读取失败，已恢复按钮"); } }; timer=setTimeout(poll,2500);
   } catch(e) { renderVerifyResult({state:"failure",error_lines:[e.message||String(e)],deploy:true}); finish(true,"部署启动失败，已恢复按钮"); }
@@ -7346,7 +7352,7 @@ async function runBoth() {
     if (front.conclusion === "success" && back.conclusion === "success" && front.run_id) void probePagesHealth(front.run_id);
   };
   try {
-    const start = await authFetch(GATEWAY + "/api/code/both", { method: "POST", headers: { "Content-Type": "application/json", "Accept": "application/json" }, body: JSON.stringify({ ref: "main", confirm_production: true }) });
+    const start = await authFetch(GATEWAY + "/api/code/both", { method: "POST", headers: { "Content-Type": "application/json", "Accept": "application/json" }, body: JSON.stringify({ repo: workbenchRepoFull(), ref: "main", task_id: workbenchTaskId(), confirm_production: true }) });
     let d = await start.json().catch(() => ({})); if (!start.ok || d.ok === false) throw new Error(d.msg || "无法启动并行任务");
     paint({ ...d, state: "queued" });
     const poll = async () => {

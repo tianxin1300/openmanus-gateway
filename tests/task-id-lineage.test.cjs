@@ -1,0 +1,136 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const root = path.resolve(__dirname, '..');
+const worker = fs.readFileSync(path.join(root, 'worker.js'), 'utf8');
+const frontend = fs.readFileSync(path.join(root, 'frontend/index.html'), 'utf8');
+
+test('TASK-LINEAGE-01: task_id is generated/validated before AI code execution', () => {
+  const start = worker.indexOf('const CODE_TASK_ID_RE');
+  const end = worker.indexOf('function codePendingView', start);
+  assert.ok(start >= 0 && end > start, 'task id helpers exist');
+  const sandbox = { crypto: { randomUUID: () => '12345678-1234-4234-9234-123456789abc' }, Date, rand: () => 'fallback' };
+  vm.runInNewContext(worker.slice(start, end) + '\nglobalThis.__task = { codeTaskId, codeNewTaskId };', sandbox);
+  assert.equal(sandbox.__task.codeTaskId('task-12345678-1234-4234-9234-123456789abc'), 'task-12345678-1234-4234-9234-123456789abc');
+  assert.equal(sandbox.__task.codeTaskId('request-12345678'), '');
+  assert.equal(sandbox.__task.codeNewTaskId(), 'task-12345678-1234-4234-9234-123456789abc');
+  const entry = worker.slice(worker.indexOf('async function codeChatEntry'), worker.indexOf('// 前端带 stream:true'));
+  assert.ok(entry.indexOf('const taskId = codeTaskId(o.task_id) || codeNewTaskId()') < entry.indexOf('return await codeProject('), 'task id exists before codeProject/model calls');
+});
+
+test('TASK-LINEAGE-02: AI pending, confirmation and commit history preserve one task_id', () => {
+  assert.match(worker, /const pending = \{ id: pendingId, task_id: taskId,/);
+  assert.match(worker, /task_id: pending\.task_id \|\| ""/);
+  assert.match(worker, /task_id: pend\.task_id \|\| ""/);
+  assert.match(worker, /task_id: codeTaskId\(p\.task_id\)/);
+  assert.match(worker, /task_id 与待审核任务不匹配/);
+});
+
+test('TASK-LINEAGE-03: Workbench branch ownership is bound to task_id', () => {
+  assert.match(worker, /const record = \{ task_id: taskId, project, repo, branch:/);
+  assert.match(worker, /task_id 与当前临时分支不匹配，已拒绝保存/);
+  assert.match(worker, /task_id 与当前临时分支不匹配，已拒绝审核操作/);
+  assert.match(worker, /task_id 与当前临时分支不匹配，已拒绝合并/);
+  assert.match(worker, /task_id: record\.task_id \|\| "", kind: "commit"/);
+});
+
+test('TASK-LINEAGE-04: verify/deploy/parallel runs and run index keep task_id distinct from request_id', () => {
+  assert.match(worker, /kind: "verify", workflow: CODE_VERIFY_WORKFLOW/);
+  assert.match(worker, /kind: "deploy", workflow: CODE_DEPLOY_WORKFLOW/);
+  assert.match(worker, /request_id: requestId, task_id: taskId/);
+  assert.match(worker, /task_id: String\(record\.task_id \|\| ""\), project:/);
+  assert.doesNotMatch(worker, /task_id: record\.task_id \|\| record\.request_id/);
+});
+
+test('TASK-LINEAGE-05: browser creates task_id before chat request and forwards it to Workbench mutations', () => {
+  assert.match(frontend, /const chatTaskId = taskMessage\.task_id \|\| \(taskMessage\.task_id = newTaskId\(\)\)/);
+  assert.match(frontend, /location_context: requestLocation, task_id: chatTaskId/);
+  assert.match(frontend, /task_id: activeBranchRecord\.task_id \|\| ""/);
+  assert.match(frontend, /task_id: currentChatTaskId\(\) \|\| newTaskId\(\)/);
+  assert.match(frontend, /function workbenchTaskId\(\)/);
+  assert.match(frontend, /任务 ID · /);
+});
+
+test('TASK-LINEAGE-06: parallel parent and child runs retain the same task_id', () => {
+  assert.match(worker, /const partial = \{ request_id: requestId, task_id: taskId, repo, ref, kind: "both"/);
+  assert.match(worker, /const job = \{ request_id: requestId, task_id: taskId, repo, ref, kind: "both"/);
+  assert.match(worker, /runs\.push\(\{ kind, task_id: taskId, workflow/);
+  assert.match(worker, /task_id: String\(run\.task_id \|\| record\.task_id \|\| ""\), kind:/);
+});
+
+test('TASK-LINEAGE-07: preview and discard audit are bound to the Workbench task', () => {
+  assert.match(worker, /task_id 与当前预览分支不匹配/);
+  assert.match(worker, /task_id 与当前临时分支不匹配，已拒绝丢弃/);
+  assert.match(worker, /id: auditId, task_id: record\.task_id \|\| "", kind: "workbench_discard"/);
+  assert.match(frontend, /branch\/preview[\s\S]{0,180}task_id: activeBranchRecord\.task_id/);
+  assert.match(frontend, /branch\/discard[\s\S]{0,180}task_id: activeBranchRecord\.task_id/);
+});
+
+test('TASK-LINEAGE-08: user messages own stable task ids and edits create a new task identity', () => {
+  assert.match(frontend, /role: "user", task_id: newTaskId\(\), text:/);
+  assert.match(frontend, /um\.task_id = newTaskId\(\)/);
+  assert.match(frontend, /const chatTaskId = taskMessage\.task_id \|\| \(taskMessage\.task_id = newTaskId\(\)\)/);
+  assert.match(frontend, /function currentChatTaskId\(\)/);
+});
+
+function loadIsolatedFunction(start, end, name, globals = {}) {
+  const a = worker.indexOf(start), b = worker.indexOf(end, a + start.length);
+  assert.ok(a >= 0 && b > a, 'function source markers exist: ' + start);
+  const sandbox = {
+    URL, Date, Math, JSON, Set, Map, Promise, AbortController, AbortSignal, console,
+    crypto: require('node:crypto').webcrypto,
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '',
+    codeNewTaskId: () => 'task-' + require('node:crypto').randomUUID(),
+    ...globals
+  };
+  vm.runInNewContext(worker.slice(a, b) + '\nglobalThis.__tested = ' + name + ';', sandbox);
+  return sandbox.__tested;
+}
+
+test('TASK-LINEAGE-09: mismatched Workbench task cannot dispatch a preview', async () => {
+  let dispatches = 0;
+  const preview = loadIsolatedFunction(
+    'async function codeWorkbenchBranchPreviewUnlocked(',
+    'async function codeWorkbenchBranchPreview(',
+    'codeWorkbenchBranchPreviewUnlocked',
+    {
+      codePushGuard: () => '',
+      codePreviewConfig: () => ({ mode: 'pages' }),
+      codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, task_id: 'task-expected', branch: 'code/task' }),
+      codeGhApi: async () => { dispatches++; return { ok: true }; }
+    }
+  );
+  const result = await preview({ KV: { put: async () => { dispatches++; } } }, 'owner', 'owner/repo', 'task-other');
+  assert.equal(result.status, 409);
+  assert.match(result.msg, /task_id/);
+  assert.equal(dispatches, 0);
+});
+
+test('TASK-LINEAGE-10: workflow dispatch binds task_id to the authenticated project branch', async () => {
+  const context = loadIsolatedFunction(
+    'async function codeWorkflowContext(',
+    'async function codeVerifyStart(',
+    'codeWorkflowContext',
+    {
+      codeVerifyRepo: () => 'owner/default',
+      codeVerifyRef: value => value || 'main',
+      codeRepoOk: (_env, repo) => repo === 'owner/project',
+      codeWorkbenchBranchKey: () => 'branch-key',
+      codeNewTaskId: () => 'task-generated'
+    }
+  );
+  const record = { branch: 'code/feature', task_id: 'task-expected' };
+  const env = { KV: { get: async () => record, put: async () => {} } };
+  const mismatch = await context(env, 'user', { repo: 'owner/project', ref: 'code/feature', task_id: 'task-other-123' });
+  assert.equal(mismatch.status, 409);
+  assert.match(mismatch.msg, /task_id/);
+  const matched = await context(env, 'user', { repo: 'owner/project', ref: 'code/feature', task_id: 'task-expected' });
+  assert.equal(matched.ok, true);
+  assert.equal(matched.task_id, 'task-expected');
+  const denied = await context(env, 'user', { repo: 'owner/not-allowlisted', ref: 'code/feature', task_id: 'task-expected' });
+  assert.equal(denied.ok, false);
+});
