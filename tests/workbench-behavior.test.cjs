@@ -23,9 +23,11 @@ function sourceFor(name) {
 function loadFunction(name, deps = {}) {
   const taskIdDeclaration = /^const CODE_TASK_ID_RE = .*;$/m.exec(workerSource);
   assert.ok(taskIdDeclaration, "production task ID validator exists");
+  const pathOkDeclaration = /^const codePathOk = .*;$/m.exec(workerSource);
+  assert.ok(pathOkDeclaration, "production path validator exists");
   const helperNames = ["codeTaskId", "codeTaskMatches", "codeDeleteConfirmation", "codePathProtected"]
     .filter(helper => helper !== name);
-  const helpers = [taskIdDeclaration[0], ...helperNames.map(sourceFor)].join("\n");
+  const helpers = [taskIdDeclaration[0], pathOkDeclaration[0], ...helperNames.map(sourceFor)].join("\n");
   const sandbox = { URL, Request, Response, Date, console, ...deps };
   vm.runInNewContext(helpers + "\n" + sourceFor(name) + "\nglobalThis.subject = " + name + ";", sandbox, {
     filename: "worker-" + name + ".vm.js",
@@ -261,7 +263,7 @@ test("WB-REVIEW-04: renamed-file rejection restores the old path and deletes the
     }
   });
   const result = await reject({ KV: kv }, user, {
-    repo, branch, path: "src/new.js", previous_path: "src/old.js"
+    repo, branch, path: "src/new.js", confirm_delete: true, previous_path: "src/old.js", confirm_delete: true
   });
   assert.equal(result.ok, true);
   assert.equal(updates.length, 1);
@@ -471,7 +473,7 @@ test("WB-DISCARD-01: a mismatched branch name cannot delete the currently record
     codeWorkbenchBranchKey: () => branchKey,
     codeDeleteBranch: async () => { deletes++; return { ok: true }; }
   });
-  const result = await discard({ KV: kv }, user, { repo, branch: "code/other" });
+  const result = await discard({ KV: kv }, user, { repo, branch: "code/other", confirm_delete: true });
   assert.equal(result.ok, false);
   assert.equal(deletes, 0);
   assert.ok(kv.values.has(branchKey));
@@ -485,7 +487,7 @@ test("WB-DISCARD-02: GitHub branch deletion failure retains the local branch rec
     codeWorkbenchBranchKey: () => branchKey,
     codeDeleteBranch: async () => ({ ok: false, status: 502, msg: "network failure" })
   });
-  const result = await discard({ KV: kv }, user, { repo, branch });
+  const result = await discard({ KV: kv }, user, { repo, branch, confirm_delete: true });
   assert.equal(result.ok, false);
   assert.match(result.msg, /记录保留/);
   assert.ok(kv.values.has(branchKey));
@@ -499,7 +501,7 @@ test("WB-DISCARD-03: repeated discard with no branch record is idempotent", asyn
     codeWorkbenchBranchKey: () => branchKey,
     codeDeleteBranch: async () => { throw new Error("must not delete"); }
   });
-  const result = await discard({ KV: kv }, user, { repo });
+  const result = await discard({ KV: kv }, user, { repo, confirm_delete: true });
   assert.equal(result.ok, true);
   assert.equal(result.already_absent, true);
 });
@@ -525,7 +527,7 @@ test("WB-DISCARD-04: audit failure after branch deletion preserves a recovery re
 function rollbackHarness(options = {}) {
   const calls = { requests: [], treeBody: null, commitBody: null, refBody: null, history: [] };
   const item = options.item || {
-    id: "history-1", repo, baseBranch: "main", previous_sha: "old-commit",
+    id: "history-1", repo, baseBranch: "main", previous_sha: "old-commit", commit_sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     summary: "previous change", files: ["src/app.js"]
   };
   const rollback = loadFunction("codeRollbackUnlocked", {
@@ -541,12 +543,17 @@ function rollbackHarness(options = {}) {
       if (url === "ref:heads/main") return { ok: true, data: { object: { sha: "current-commit" } } };
       if (url.endsWith("/git/commits/current-commit")) return { ok: true, data: { tree: { sha: "current-tree" } } };
       if (url.endsWith("/git/commits/old-commit")) return { ok: true, data: { tree: { sha: "old-tree" } } };
+      if (url.endsWith("/git/commits/" + "a".repeat(40))) return { ok: true, data: { tree: { sha: "applied-tree" } } };
       if (url.endsWith("/git/trees/current-tree?recursive=1")) return { ok: true, data: { truncated: false, tree: [
-        { path: "src/app.js", type: "blob", mode: "100644", sha: "current-file" },
+        { path: "src/app.js", type: "blob", mode: "100644", sha: "new-file" },
         { path: "keep.js", type: "blob", mode: "100644", sha: "keep-file" }
       ] } };
       if (url.endsWith("/git/trees/old-tree?recursive=1")) return { ok: true, data: { truncated: false, tree: [
         { path: "src/app.js", type: "blob", mode: "100644", sha: "old-file" },
+        { path: "keep.js", type: "blob", mode: "100644", sha: "keep-old-file" }
+      ] } };
+      if (url.endsWith("/git/trees/applied-tree?recursive=1")) return { ok: true, data: { truncated: false, tree: [
+        { path: "src/app.js", type: "blob", mode: "100644", sha: "new-file" },
         { path: "keep.js", type: "blob", mode: "100644", sha: "keep-old-file" }
       ] } };
       if (url.endsWith("/git/trees") && request.method === "POST") {
