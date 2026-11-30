@@ -84,6 +84,7 @@ function loadIsolatedFunction(start, end, name, globals = {}) {
     URL, Date, Math, JSON, Set, Map, Promise, AbortController, AbortSignal, console,
     crypto: require('node:crypto').webcrypto,
     codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '',
+    codeTaskMatches: (stored, supplied) => !String(stored || '').trim() || String(stored) === String(supplied),
     codeTaskMatches: (stored, supplied) => !String(stored || '').trim() || (/^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(stored)) && String(stored) === String(supplied)),
     codeNewTaskId: () => 'task-' + require('node:crypto').randomUUID(),
     ...globals

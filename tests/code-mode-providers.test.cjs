@@ -2064,6 +2064,8 @@ test('chat-to-work: Worker routes forced chat messages to the selected CODE_REPO
   assert.ok(start >= 0 && end > start, 'codeChatEntry implementation must exist');
   const calls = [];
   const sandbox = {
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || "")) ? String(value) : "",
+    codeNewTaskId: () => "task-test-generated-12345678",
     codeShortcutKind: () => null,
     codeProjectRegistry: () => [{ repo: 'tianxin1300/openmanus-gateway', names: ['聚合体'] }],
     codeProject: async (...args) => { calls.push(args); return { ok: true, pending: true, reply: '已生成改动预览' }; },
