@@ -142,3 +142,14 @@
 - PR #213 本轮代码已覆盖：DO transaction 原子任务清单、AI生成及待审核更新路径、手动 Workbench 创建/保存/拒绝/合并路径、当前head SHA验证门禁、精确head Preview门禁、显式接受路径检查。所有内容仍以 PR #213 最新 head 和 CI 证据为准，未通过前不合并。
 - PR #214 文档分支已补充全量清单和用户明确的“测试通过、去重/冲突检查通过即可直接合并 main”规则；最新文档 Actions 仍需核验。
 - 统一合并授权：满足去重、冲突、依赖/安全检查及受影响测试全部通过后直接合并 main，不逐个 PR 再问用户；生产发布仍需独立发布门禁。
+
+## 2026-12-01 Open PR 依赖差异初筛
+
+- 22个 Open PR 中，14个分支没有独立 ahead commits，内容已进入 main：#175、#170、#167、#165、#157、#153、#148、#144、#141、#136、#133、#111、#106、#102。这是“已整合去重”，不是冻结或跳过审计。
+- 8个仍有独有增量：#213、#214、#210、#150、#155、#132、#61、#69。完整判断见 `ACCEPTANCE.md` §34。
+- Stacked依赖：#210基于#111（main已包含#111，#210相对base仅3文件增量）；#150基于#148；#155基于#153；#69基于#61。先比较base→head再移植独有增量，不能把累计diff全归因于子PR。
+- PR #210独有文件：`worker.js`、`tests/workbench-acceptance.test.cjs`、`tests/task-id-workflow-context.test.cjs`。与#213改动worker.js交叠，先验收#213，再整合#210。
+- #132 SearXNG实现不整支采用；用户已淘汰只用SearXNG的方案，只审查通用搜索证据能力。
+- PR #69旧Worker/Preview workflow不能整份覆盖main；重点核对60秒模型轮换/一轮耗尽等测试增量。
+- PR #213当前 head `ffc3585cd4acbda39791fa72c4c6f1997da5f1cf`，Actions run `46537715405` Node测试阶段长时间未结束；独立诊断workflow run `46539787325` 正在运行，后续已改为每个测试文件独立矩阵定位。
+- PR #214最新完整测试 run `46538352587`：Node/Build/Pages Preview通过，Chromium iPhone 12 passed、1 failed；失败仍是 `tests/workbench-ui.spec.cjs:618` 保存偏好时被 `#auth-mask` 遮挡。根因是测试未mock `/api/automation-token`；PR #213已加入对应fixture修复，但尚未合并main。PR214必须在#213合并后更新基线并重新跑完整矩阵。
