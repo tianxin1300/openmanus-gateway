@@ -13,11 +13,12 @@
 ### main 任务生命周期与 task_id 链整合（2026-11-30）
 
 - 已从 #175 / #210 的素材中核对并整合任务身份链；PR #175、#210 保持 Draft 状态，没有解冻或合并 PR。
-- main 具备 task- 前缀任务 ID 生成/校验、对话任务身份、临时分支绑定、legacy branch 补链、verify/deploy/both 共享上下文、父任务与 Pages/Worker 子任务关联、run-index 与 durable task record 持久化。
+- main 具备 task- 前缀任务 ID 生成/校验、对话任务身份、编辑重试新 ID、pending/确认/提交历史关联、临时分支绑定、legacy branch 补链、逐文件审核/保存/预览/合并/丢弃审计、verify/deploy/both 共享上下文、父任务与 Pages/Worker 子任务关联、run-index 与 durable task record 持久化。
+- 新增 GET /api/code/tasks，按认证用户与授权 repo 隔离读取 task record，并在查询时刷新待完成 Pages Preview 的运行元数据。
 - 修复 /api/code/both 路由此前只传 ref、丢失 repo/task_id 的问题；现在转发 repo/ref/task_id。前端同时启动请求携带当前工作台任务 ID。生产 Pages 与 Pages+Worker 入口仍只允许 main。
-- 主线最近完整验证：test-project Run 46488376094，代码 SHA d7a82fddeb66683a372cfa36bd8bea61dee8f76e，406/406 Node tests pass、0 fail、0 skipped，Build checks pass。
+- 主线最近完整验证：test-project Run 46489267254，代码 SHA fcdf89eab93d273b5dacf7f9c092013d8476d923，406/406 Node tests pass、0 fail、0 skipped，Build checks pass；main 随后 ref 1b8f8f66... 是 diag-report 自动记录提交。
 - 同一 run 的 Pages Preview、Playwright（iPhone/iPad）、GitHub lifecycle E2E、Workbench merge E2E 均 skipped；Cloudflare Runtime、真实预览和设备验收不能标为通过。
-- 本批代码相关提交：0eac7983、ca401f43、fb56c55c、c1e61f84、6bd94b7f、141baec4、d7a82fdd。
+- 本批代码相关提交：0eac7983、ca401f43、fb56c55c、c1e61f84、6bd94b7f、141baec4、d7a82fdd、86544965、71712523、fcdf89ea。
 
 ### 已合并并验证
 - PR #59：个人资料显示当前登录令牌。合并提交 `c87ccee8e9b30f11483f20f566cd27a26857e5a1`；合并后 test-project run `46326218145` 成功。
