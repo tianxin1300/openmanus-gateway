@@ -19,6 +19,7 @@ function evaluate(source, expose, globals = {}) {
     codeTaskId: taskId, codeTaskMatches: (stored, supplied) => !String(stored || "").trim() || (!!taskId(stored) && taskId(stored) === taskId(supplied)), codeNewTaskId: () => "task-12345678-1234-4123-8123-123456789abc", codeTaskRecord: async () => null,
     codeTaskManifestLoad: async (_env,_user,_repo,id) => ({ task_id: id || "task-12345678-1234-4123-8123-123456789abc", allowed_paths: ["**"] }),
     codeTaskManifestResolvePath: (manifest,path) => manifest && manifest.allowed_paths.includes("**") ? String(path || "") : "",
+    codeWorkbenchPreviewInvalidate: record => { if(record){record.preview_status="idle";record.preview_url="";record.preview_request_id="";record.preview_run_id="";record.preview_run_url="";record.preview_head_sha="";record.preview_requested_head_sha="";record.preview_error="";} },
     ...globals, codeDeleteConfirmation: globals.codeDeleteConfirmation || (() => true), codeMergeConfirmation: globals.codeMergeConfirmation || (() => true), codeRollbackConfirmation: globals.codeRollbackConfirmation || (() => true), URL, Date, Math, JSON, Set, Map, Promise, AbortController,
     AbortSignal, console, crypto: require('node:crypto').webcrypto,
     codeWorkbenchLocalLockControllers: new Map(), rand: () => '12345678', codeWorkbenchWithLock: async (_env,_user,_repo,_operation,run) => run(),
