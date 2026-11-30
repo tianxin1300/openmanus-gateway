@@ -1,0 +1,23 @@
+name: Diagnostic · task manifest targeted tests
+on:
+  push:
+    branches:
+      - diag/task-manifest-targeted-tests-20261201
+permissions:
+  contents: read
+jobs:
+  targeted-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout isolated diagnostic branch
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Run targeted task-manifest and Workbench regressions
+        run: node --test tests/task-manifest.test.cjs tests/workbench-behavior.test.cjs tests/workbench-acceptance.test.cjs tests/workbench-acceptance-phase1.test.cjs tests/code-permission-guard.test.cjs
