@@ -1232,3 +1232,374 @@ npm test
 - **执行记录必须写入仓库文档**：每次整合记录来源分支/PR、原始及目标 SHA、差异/去重结论、冲突处理、测试与 Actions run、合并 SHA、合并后验证结果。没有证据不得标记完成。
 
 **纠错来源**：用户在此前多轮对话中反复强调“分支尽量全部合并、但不要重复合并”“所有分支无论冻结与否都是待补充合并的素材”，并于 2026-11-30 23:00 再次明确：“测试通过后可以直接合并 main；只是不能轻易合，要防重复、防冲突”。此前文档中“保持第10项冻结”“不能合并 main/每个 PR 需另行授权”等表述均属于助手误读，已由本规则取代。后续交接必须引用本规则，不得恢复旧表述。
+
+
+## 33. 完整 GitHub PR 与分支快照（2026-12-01）
+
+本节以 GitHub REST API 全部分页结果为准，取代第32节中最初只取第一页的100条快照。采集基线仍为 main `8cc5c063f2955a1d74b5a24dc486deaed86c18fb`；PR/分支列表于 2026-12-01 UTC 重新分页枚举。
+
+- PR 总数：**213**；Open **22**；Closed **191**；Merged **47**。
+- Draft 标记总数：**33**（Open Draft **22**，Closed Draft **11**）。Draft 标记仅表示审查状态，不是功能冻结或素材排除条件。
+- 分支 refs：**130**（含 main、功能分支、文档分支、临时 E2E/项目分支）。每条分支都要按实际 tree/diff 判断是否有独有价值；不能仅凭名字或状态认定已合并。
+- 这份清单记录每个 PR 的当前 head SHA 和 base，后续差异审计必须以最新 ref 为准；分支若已删除会明确显示 `deleted`，不得猜测代码内容。
+
+### 全部 PR（213）
+
+| PR | 状态 | Draft | 合并 | 标题 | Head 分支 | Head SHA | Base |
+|---:|---|---:|---:|---|---|---|---|
+| #214 | open | 是 | 否 | [Draft] docs: synchronize project acceptance and handoff status | `docs/project-handoff-20261201` | `835d17ca00d41c349398f979829b4ef800fbf078` | `main` |
+| #213 | open | 是 | 否 | [Draft] Enforce immutable atomic task manifests | `workbench/task-manifest-20261201` | `ffc3585cd4acbda39791fa72c4c6f1997da5f1cf` | `main` |
+| #212 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46456884398-2 | `e2e/workbench-46456884398-2-head` | `f53cdc3fd6fd27cc214d264a48612c3615c3fd12` | `e2e/workbench-46456884398-2-base` |
+| #211 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46449687748-2 | `e2e/workbench-46449687748-2-head` | `b2c7d390ae2fdc028ff6d0178f59fc63566d80e8` | `e2e/workbench-46449687748-2-base` |
+| #210 | open | 是 | 否 | [Draft] Consolidate workflow task_id guards onto durable task lifecycle | `integration/task-id-lineage-consolidation-20261130` | `af065a30e5f6d6d39e172cf1a80177f526d121cc` | `code/unified-task-id-lifecycle-phase2-20261129` |
+| #209 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46391816899-1 | `e2e/workbench-46391816899-1-head` | `51964ac4c84c418e7a4d805c610932e036b57384` | `e2e/workbench-46391816899-1-base` |
+| #208 | closed | 是 | 是 | [Draft] Integrate verified workbench stack with main features | `integration/workbench-stack-main-20261130` | `2b1aff9202b8ad991cd39ab8e94497151d2b0721` | `main` |
+| #207 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46386175113-1 | `e2e/workbench-46386175113-1-head` | `e0e49c65a1fd71f74481e0425729c24ba433b83e` | `e2e/workbench-46386175113-1-base` |
+| #206 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46386021616-1 | `e2e/workbench-46386021616-1-head` | `54a72d324f8d11bdc3bd5a1301ea1b383a6c3b7c` | `e2e/workbench-46386021616-1-base` |
+| #205 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46382586769-1 | `e2e/workbench-46382586769-1-head` | `1285ee5b4503405f5591fc6f2ccecd7525d70727` | `e2e/workbench-46382586769-1-base` |
+| #204 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46332057418-1 | `e2e/workbench-46332057418-1-head` | `7970360889fefb4da538a3ddcc86b56622053c77` | `e2e/workbench-46332057418-1-base` |
+| #203 | closed | 是 | 否 | feat: integrate scoped long-lived automation token | `integration/pr60-automation-token-20261130` | `92503a74c1f33b71b78f2905d7143343baa7ef26` | `main` |
+| #202 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46323334124-1 | `e2e/workbench-46323334124-1-head` | `389ecd6e3c7bc0405ec446e5039d39ea8e3255c9` | `e2e/workbench-46323334124-1-base` |
+| #201 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46322241389-1 | `e2e/workbench-46322241389-1-head` | `0584cf054122869446a2067732dceb5e3d602bc6` | `e2e/workbench-46322241389-1-base` |
+| #200 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46321741483-1 | `e2e/workbench-46321741483-1-head` | `6c686f2ad441c3d6df7b132460c8d22bd60e8644` | `e2e/workbench-46321741483-1-base` |
+| #199 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46318543028-1 | `e2e/workbench-46318543028-1-head` | `3eff4272974d93c0248f703bae5958814fef7f9c` | `e2e/workbench-46318543028-1-base` |
+| #198 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46317959820-1 | `e2e/workbench-46317959820-1-head` | `7631a4670c129a94aac01e757559b19e1e069fd5` | `e2e/workbench-46317959820-1-base` |
+| #197 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46316558470-1 | `e2e/workbench-46316558470-1-head` | `c5de09c34ccefe442a10019b87f7f0175e0320e7` | `e2e/workbench-46316558470-1-base` |
+| #196 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46313537763-1 | `e2e/workbench-46313537763-1-head` | `c326fdd4bb8331f41b5d7a38c6980f87f4a2ce88` | `e2e/workbench-46313537763-1-base` |
+| #195 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46312570536-1 | `e2e/workbench-46312570536-1-head` | `ba62666aee9b206703822990ffcd2989496a0c37` | `e2e/workbench-46312570536-1-base` |
+| #194 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46310525516-1 | `e2e/workbench-46310525516-1-head` | `fa749fd838c2aa0899a65fb36c4095eeb05140ab` | `e2e/workbench-46310525516-1-base` |
+| #193 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46309903788-1 | `e2e/workbench-46309903788-1-head` | `1baa5bfd767f1a3816cd2ed080c890003467c6ba` | `e2e/workbench-46309903788-1-base` |
+| #192 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46309323231-1 | `e2e/workbench-46309323231-1-head` | `3098cc9a3ccedeb567e1dd10b1ce97fa62aac373` | `e2e/workbench-46309323231-1-base` |
+| #191 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46308707999-1 | `e2e/workbench-46308707999-1-head` | `527015754cb2ffe288531c54fc485e9216043178` | `e2e/workbench-46308707999-1-base` |
+| #190 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46307583659-1 | `e2e/workbench-46307583659-1-head` | `725c3c54b0b6e16ec42450eb14abf1671cfd5157` | `e2e/workbench-46307583659-1-base` |
+| #189 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46305670098-1 | `e2e/workbench-46305670098-1-head` | `a5f093a8c16d1590c4f80197789a96ac5d4a5b3f` | `e2e/workbench-46305670098-1-base` |
+| #188 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46304805148-1 | `e2e/workbench-46304805148-1-head` | `da2f0eca62ccce53701944dbca2a20048aae8e84` | `e2e/workbench-46304805148-1-base` |
+| #187 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46298719639-1 | `e2e/workbench-46298719639-1-head` | `15cd05c3c9be4d3cde576c766fc358256010e064` | `e2e/workbench-46298719639-1-base` |
+| #186 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46296202102-1 | `e2e/workbench-46296202102-1-head` | `f634786348f130542e29b7844822fc02e773c963` | `e2e/workbench-46296202102-1-base` |
+| #185 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46294165490-1 | `e2e/workbench-46294165490-1-head` | `39b8192cb5bea3463cc136084d4b0c8e8f675146` | `e2e/workbench-46294165490-1-base` |
+| #184 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46292587143-1 | `e2e/workbench-46292587143-1-head` | `1fde8b0400ba510f3ee00cc58dc0b8cf489f5309` | `e2e/workbench-46292587143-1-base` |
+| #183 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46291588886-1 | `e2e/workbench-46291588886-1-head` | `9358de0daea9ab2e9de669b87507dd9e2d79686b` | `e2e/workbench-46291588886-1-base` |
+| #182 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46290967620-1 | `e2e/workbench-46290967620-1-head` | `e3b5eec8213007b3d008e74d93c8b78009f5322c` | `e2e/workbench-46290967620-1-base` |
+| #181 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46288528172-1 | `e2e/workbench-46288528172-1-head` | `d39ffa2ddbfddfdb28de218579f255e4670834e1` | `e2e/workbench-46288528172-1-base` |
+| #180 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46287670984-1 | `e2e/workbench-46287670984-1-head` | `a0951388e768d26c2ec1d8d6df2bf252bfc9753b` | `e2e/workbench-46287670984-1-base` |
+| #179 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46286711123-1 | `e2e/workbench-46286711123-1-head` | `d5cb243229cf5ee008a73c9c4a9613842d3ece40` | `e2e/workbench-46286711123-1-base` |
+| #178 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46284803428-1 | `e2e/workbench-46284803428-1-head` | `8c6a463f6357805f4f1744b398c5dbcb06567b64` | `e2e/workbench-46284803428-1-base` |
+| #177 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46284067073-1 | `e2e/workbench-46284067073-1-head` | `999d0acd9da2786dba25bc9f149fcb182cd5ae05` | `e2e/workbench-46284067073-1-base` |
+| #176 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46283443508-1 | `e2e/workbench-46283443508-1-head` | `bf2a53f7f2dc51d4346dea2ad894a713cf8ddbe0` | `e2e/workbench-46283443508-1-base` |
+| #175 | open | 是 | 否 | [Draft] 第10项：任务生命周期阶段元数据 | `code/task-lifecycle-20261130` | `a2996734d732ea1fb00b74645274ae0741444d7f` | `code/permission-boundaries-20261129` |
+| #174 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46281098932-1 | `e2e/workbench-46281098932-1-head` | `15a98f658fdc6b500a75a729e53d93badbfa88fd` | `e2e/workbench-46281098932-1-base` |
+| #173 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46279301797-1 | `e2e/workbench-46279301797-1-head` | `8eb599c6b10412d118aec7d2fd167ef24483877c` | `e2e/workbench-46279301797-1-base` |
+| #172 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46278391134-1 | `e2e/workbench-46278391134-1-head` | `93e5ef353ec70c1fd6f64712c1a923b096f3afd5` | `e2e/workbench-46278391134-1-base` |
+| #171 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46277692012-1 | `e2e/workbench-46277692012-1-head` | `9192ea316d9747999fd623a7c04913e44878bf12` | `e2e/workbench-46277692012-1-base` |
+| #170 | open | 是 | 否 | [Draft] Enforce sensitive file read boundaries | `code/permission-boundaries-20261129` | `2f915d8484c0ee8bdf9d818b8eca6ec599489356` | `code/workbench-permission-guards-20261129` |
+| #169 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46275969100-1 | `e2e/workbench-46275969100-1-head` | `a25af6d4d94d988942ce2d807ef4fb64906f4d42` | `e2e/workbench-46275969100-1-base` |
+| #168 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46271967181-1 | `e2e/workbench-46271967181-1-head` | `6b3ffabaa40ac3c5736c48b8b82f4e2f6a28439b` | `e2e/workbench-46271967181-1-base` |
+| #167 | open | 是 | 否 | [Draft] Enforce owner and confirmation gates for commands and production deploys | `code/workbench-permission-guards-20261129` | `08934f6c63408a1afdd4792c92d1d43757ced140` | `code/workbench-undo-safety-20261129` |
+| #166 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46270727470-1 | `e2e/workbench-46270727470-1-head` | `bb332316a7ae480f79b3fc940095f96df4366c66` | `e2e/workbench-46270727470-1-base` |
+| #165 | open | 是 | 否 | [Draft] Workbench undo protects later user edits | `code/workbench-undo-safety-20261129` | `ce691e50d727d64687df01a268c79d3462169d7f` | `code/mobile-workbench-quick-actions-20261129` |
+| #164 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46269863802-1 | `e2e/workbench-46269863802-1-head` | `b19584f99efc8d5429a1f07607f29d5b44c8798c` | `e2e/workbench-46269863802-1-base` |
+| #163 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46269397607-1 | `e2e/workbench-46269397607-1-head` | `c167c64ff85620ed0f46015b1ee03d7d13c3567c` | `e2e/workbench-46269397607-1-base` |
+| #162 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46267941705-1 | `e2e/workbench-46267941705-1-head` | `a9506dd4b49912ad5a19ed02273585551172ab9d` | `e2e/workbench-46267941705-1-base` |
+| #161 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46267419582-1 | `e2e/workbench-46267419582-1-head` | `f2886ddda1a874f1b02e47b3545161856f232dfc` | `e2e/workbench-46267419582-1-base` |
+| #160 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46266144926-1 | `e2e/workbench-46266144926-1-head` | `23e7250c4f181050e8cbfdd21ce618692c98fee3` | `e2e/workbench-46266144926-1-base` |
+| #159 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46264966307-1 | `e2e/workbench-46264966307-1-head` | `14ceec038c4fd5fcd8eeb4f137abbc4b5c578b0c` | `e2e/workbench-46264966307-1-base` |
+| #158 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46263945053-1 | `e2e/workbench-46263945053-1-head` | `db109578fefa07390661e7801e636ad8fde7a513` | `e2e/workbench-46263945053-1-base` |
+| #157 | open | 是 | 否 | [Draft] feat: add one-tap mobile workbench log shortcut | `code/mobile-workbench-quick-actions-20261129` | `ff6f4446f9159eaa0a762b7f3df1e0fd9efa4e7f` | `code/editor-ai-completion-20261129` |
+| #156 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46263312101-1 | `e2e/workbench-46263312101-1-head` | `efd06aeb1eea665b5dd04f77767f30980a25036f` | `e2e/workbench-46263312101-1-base` |
+| #155 | open | 是 | 否 | [Draft] feat: add contextual AI completion to mobile workbench editor | `code/editor-ai-completion-20261129` | `2783d9b14383cc431a7f54fa8e2e1ad3ff6edef2` | `code/workbench-user-preferences-20261129` |
+| #154 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46262481502-1 | `e2e/workbench-46262481502-1-head` | `e3006fe9708546b045d1f4591d127fb0d2bf657a` | `e2e/workbench-46262481502-1-base` |
+| #153 | open | 是 | 否 | [Draft] feat: persist user and project style preferences for Code Mode | `code/workbench-user-preferences-20261129` | `cf43d2ae05d85076d0086d1b011b0d2cdce000a0` | `code/mobile-workbench-edit-run-20261129` |
+| #152 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46260367607-1 | `e2e/workbench-46260367607-1-head` | `1d55db9fdb9d338c3c1d235311232df564d5f179` | `e2e/workbench-46260367607-1-base` |
+| #151 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46259814957-1 | `e2e/workbench-46259814957-1-head` | `08c7726e9a6cab0b115512a11faa7325e1417f83` | `e2e/workbench-46259814957-1-base` |
+| #150 | open | 是 | 否 | [Draft] feat: verify mobile workbench file editing and execution | `code/mobile-workbench-edit-run-20261129` | `f78c02736c9dfbb81514212068121d81d44c4967` | `code/chat-work-integration-20261129` |
+| #149 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46258525076-1 | `e2e/workbench-46258525076-1-head` | `889e3885af85fd2e35f6543ab78f48ef10060f15` | `e2e/workbench-46258525076-1-base` |
+| #148 | open | 是 | 否 | [Draft] feat: connect homepage chat to project work mode | `code/chat-work-integration-20261129` | `9a04b6c0c62d0dc4b39974f1c6bdfa75ad0e331f` | `code/auto-debug-item2-20261129` |
+| #147 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46256106037-1 | `e2e/workbench-46256106037-1-head` | `023e3ae816906193367070d2fb61c0cccf7e758d` | `e2e/workbench-46256106037-1-base` |
+| #146 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46255727115-1 | `e2e/workbench-46255727115-1-head` | `9b5f9db0d07dba51a73bd98bf573bd4a1cb41423` | `e2e/workbench-46255727115-1-base` |
+| #145 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46252056661-1 | `e2e/workbench-46252056661-1-head` | `852dd749f551d34a87b74088fe877c56af4924b6` | `e2e/workbench-46252056661-1-base` |
+| #144 | open | 是 | 否 | [Draft] feat: bounded automatic repair after project verification failures | `code/auto-debug-item2-20261129` | `f8794b3fd65d77a1604722d880f8b6ac52150d5d` | `code/project-overview-20261129` |
+| #143 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46218895280-1 | `e2e/workbench-46218895280-1-head` | `c5d74a40d4ff40bad252a42bd96ec7371e313bf6` | `e2e/workbench-46218895280-1-base` |
+| #142 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46217556084-1 | `e2e/workbench-46217556084-1-head` | `72d99e26731888d6f3a3c616b3a7edaa9069816c` | `e2e/workbench-46217556084-1-base` |
+| #141 | open | 是 | 否 | feat: add automatic project overview context | `code/project-overview-20261129` | `32887ca90a5a29cab69a617ec04ed59860ac4dd2` | `code/run-index-repo-isolation-20261129` |
+| #140 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46214329114-1 | `e2e/workbench-46214329114-1-head` | `777b437655f41e6010324b2ceb75249a441fd4c9` | `e2e/workbench-46214329114-1-base` |
+| #139 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46209315394-1 | `e2e/workbench-46209315394-1-head` | `da559029416e3869791cd74563ea2b37534dfe81` | `e2e/workbench-46209315394-1-base` |
+| #138 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46208421126-1 | `e2e/workbench-46208421126-1-head` | `262a5a5f0a4ec20615475f9cc22a58c17eef5f6a` | `e2e/workbench-46208421126-1-base` |
+| #137 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46207887188-1 | `e2e/workbench-46207887188-1-head` | `321b38a4fa454fbc623c7fb2ae835b026d224480` | `e2e/workbench-46207887188-1-base` |
+| #136 | open | 是 | 否 | [Draft] Expand workbench acceptance coverage toward 541 cases | `code/workbench-541-expansion-20261129` | `19320c7cd4feb28fa0e2e40293c094953c5c2e82` | `code/workbench-behavior-tests-20261129` |
+| #135 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46205341386-1 | `e2e/workbench-46205341386-1-head` | `dd152773df15b93bf856e49463ca8e144f9937a4` | `e2e/workbench-46205341386-1-base` |
+| #134 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46204908871-1 | `e2e/workbench-46204908871-1-head` | `5b0d7027a0caa2116eb3755cfad659cc07eb0c0b` | `e2e/workbench-46204908871-1-base` |
+| #133 | open | 是 | 否 | [Draft] Add 39 workbench behavior tests and coverage map | `code/workbench-behavior-tests-20261129` | `64e5c7787d7b949ce4b47e4b6a0364ced5685b2a` | `code/run-index-repo-isolation-20261129` |
+| #132 | open | 是 | 否 | feat: share existing read-only web_search connectors with Code Mode | `feat/searxng-web-search-evidence-20261129` | `abe57e5505a38d457c2a4e341972b9e3b9485d23` | `main` |
+| #130 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46191593654-1 | `e2e/workbench-46191593654-1-head` | `f313d3c0ec2cd4bf0458e810938e951c3d50604f` | `e2e/workbench-46191593654-1-base` |
+| #129 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46190217404-1 | `e2e/workbench-46190217404-1-head` | `20eae2df92bd9165c744d0f5babbd35e044cff4c` | `e2e/workbench-46190217404-1-base` |
+| #128 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46190216186-1 | `e2e/workbench-46190216186-1-head` | `eda3e74d61a03cac2fc335e23f4f057602f91d7a` | `e2e/workbench-46190216186-1-base` |
+| #127 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46189640687-1 | `e2e/workbench-46189640687-1-head` | `664c57fdc545277db6a88d5f05377a08d4edfa0c` | `e2e/workbench-46189640687-1-base` |
+| #126 | closed | 是 | 否 | test: validate task-id lifecycle in isolated Cloudflare Worker runtime | `code/unified-task-id-lifecycle-phase2-20261129` | `1dd06af35f30feb611bea3771793b04fd08bcc62` | `test/workbench-cloudflare-e2e-trigger-base-20261129` |
+| #125 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46189161576-1 | `e2e/workbench-46189161576-1-head` | `4dec21ac9bb37bb8283526bf2ec5afa5a85df8b5` | `e2e/workbench-46189161576-1-base` |
+| #124 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46188884276-1 | `e2e/workbench-46188884276-1-head` | `03fdde61b962f0cdfc1c950e01afe70627a384aa` | `e2e/workbench-46188884276-1-base` |
+| #123 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46188423208-1 | `e2e/workbench-46188423208-1-head` | `d42571754f6d91e5c404cfbe9b12bb7be776fe9b` | `e2e/workbench-46188423208-1-base` |
+| #122 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46187968721-1 | `e2e/workbench-46187968721-1-head` | `1d00a9ecb1a1e013c8d013f2c812d9f5e70fa70a` | `e2e/workbench-46187968721-1-base` |
+| #121 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46185066106-1 | `e2e/workbench-46185066106-1-head` | `d27c6f713ead354689264853bd527a2c91057c63` | `e2e/workbench-46185066106-1-base` |
+| #120 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46184480878-1 | `e2e/workbench-46184480878-1-head` | `25528cf28ce0a56b8cc1deb0ef6d8341dcb8f56d` | `e2e/workbench-46184480878-1-base` |
+| #119 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46183833845-1 | `e2e/workbench-46183833845-1-head` | `ba4a554e87c1aebb42abc0df627b9cc129c09f7d` | `e2e/workbench-46183833845-1-base` |
+| #118 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46182566918-1 | `e2e/workbench-46182566918-1-head` | `978bc2f4f275e6c5d95daa9caaee2e42f8d524ef` | `e2e/workbench-46182566918-1-base` |
+| #117 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46181985299-1 | `e2e/workbench-46181985299-1-head` | `24e946e9039dee38f07dd8c68f65e225fe54a0c9` | `e2e/workbench-46181985299-1-base` |
+| #116 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46181156088-1 | `e2e/workbench-46181156088-1-head` | `3befb0919100947da00e312fb47bbc37582955c3` | `e2e/workbench-46181156088-1-base` |
+| #115 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46180969942-1 | `e2e/workbench-46180969942-1-head` | `baff6b21f1fb827504daa5ccd49cbb0e871de6e8` | `e2e/workbench-46180969942-1-base` |
+| #114 | closed | 是 | 否 | feat(workbench): correlate development lifecycle with task_id | `code/task-id-lineage-phase2-20261129` | `f0f74a730c17cebe09f3f0c7984bdd2f7a3243f2` | `code/run-index-repo-isolation-20261129` |
+| #113 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46179720713-1 | `e2e/workbench-46179720713-1-head` | `8df720309a6e2d824ea77352d31a40408b3eb90c` | `e2e/workbench-46179720713-1-base` |
+| #112 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46179016773-1 | `e2e/workbench-46179016773-1-head` | `04ee2cd913ce299933d9735fdedc5e4239963683` | `e2e/workbench-46179016773-1-base` |
+| #111 | open | 是 | 否 | feat: correlate workbench lifecycle with durable task IDs | `code/unified-task-id-lifecycle-phase2-20261129` | `dd621f4f14615ba99fc90c9924d01d431270f53a` | `code/run-index-repo-isolation-20261129` |
+| #110 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46177013310-1 | `e2e/workbench-46177013310-1-head` | `8e87b958cb5265e3e1dbbec6cc46171dec37c9da` | `e2e/workbench-46177013310-1-base` |
+| #109 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46176094995-1 | `e2e/workbench-46176094995-1-head` | `cd655da28d668fe437bdba4a226fe5537dcdf2b2` | `e2e/workbench-46176094995-1-base` |
+| #108 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46172074496-1 | `e2e/workbench-46172074496-1-head` | `e9e52d916b75422c42491b178f89129c85872abd` | `e2e/workbench-46172074496-1-base` |
+| #107 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46171507437-1 | `e2e/workbench-46171507437-1-head` | `6c6855e8a4f33d2b806cbc4032470f255b9e77e3` | `e2e/workbench-46171507437-1-base` |
+| #106 | open | 是 | 否 | [Draft] Phase 2 acceptance matrix and evidence boundaries | `code/phase2-acceptance-matrix-20261129` | `a9c815195403d91c503170b0e34e9d55a47da96f` | `code/run-index-repo-isolation-20261129` |
+| #105 | closed | 否 | 是 | [Draft] Fix Cron Issue Agent queue selection | `code/cron-issue-queue-fix-20261129` | `97868408d2fe2d483a31f3ac7713a198637e7d8b` | `main` |
+| #104 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46164842866-2 | `e2e/workbench-46164842866-2-head` | `d77395137c14c7ae26909149f41eebcc9fe60b37` | `e2e/workbench-46164842866-2-base` |
+| #103 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46164195261-1 | `e2e/workbench-46164195261-1-head` | `79abcb87caa81f394e6fdbab9dc48289b6728e88` | `e2e/workbench-46164195261-1-base` |
+| #102 | open | 是 | 否 | [Draft] Fix repository-scoped run history and logs | `code/run-index-repo-isolation-20261129` | `74422984bff9d96d42fb08c63700c3600f53cba5` | `code/dynamic-project-registry-preview-phase2-20261128` |
+| #101 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46159210395-1 | `e2e/workbench-46159210395-1-head` | `f41dc618b4fd824efacbfaf70adedcff52f45f79` | `e2e/workbench-46159210395-1-base` |
+| #100 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46158892693-1 | `e2e/workbench-46158892693-1-head` | `686c5c97d36b2eeb64879deab5b6865b7884d1a9` | `e2e/workbench-46158892693-1-base` |
+| #99 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46158528428-1 | `e2e/workbench-46158528428-1-head` | `95cbdeec2c6b4022a3a03c305b5aa2a8061ba5e9` | `e2e/workbench-46158528428-1-base` |
+| #98 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46158155695-1 | `e2e/workbench-46158155695-1-head` | `0d3b16c95a9839a10456e239e9fc982f08015018` | `e2e/workbench-46158155695-1-base` |
+| #97 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46157255162-1 | `e2e/workbench-46157255162-1-head` | `ff5a9b2c0f37eb9bca0e06f56d77dca7ca8727e3` | `e2e/workbench-46157255162-1-base` |
+| #96 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46156967467-1 | `e2e/workbench-46156967467-1-head` | `74fbf3601e169a7a9703f539de049e080d43c989` | `e2e/workbench-46156967467-1-base` |
+| #95 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46155533292-1 | `e2e/workbench-46155533292-1-head` | `84005f07bfa8c5a52c8dde43eabd2cceb087d79b` | `e2e/workbench-46155533292-1-base` |
+| #94 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46152644239-1 | `e2e/workbench-46152644239-1-head` | `c35dda13c1e1b485b4720b8d85480766716fbbbd` | `e2e/workbench-46152644239-1-base` |
+| #93 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46152269243-1 | `e2e/workbench-46152269243-1-head` | `05cd3b55b07786269fa25353f4ea17c9322fd5c9` | `e2e/workbench-46152269243-1-base` |
+| #92 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46149606594-1 | `e2e/workbench-46149606594-1-head` | `73b663c01f6a0e73f6cd33a3dd1d3c278f0773cc` | `e2e/workbench-46149606594-1-base` |
+| #91 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46149191023-1 | `e2e/workbench-46149191023-1-head` | `0c8892f6114be915c67e00864876dbed4730201e` | `e2e/workbench-46149191023-1-base` |
+| #90 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46148165233-1 | `e2e/workbench-46148165233-1-head` | `0f255dd8e868c78aabbed92cf807fa8294cfb751` | `e2e/workbench-46148165233-1-base` |
+| #89 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46147125430-1 | `e2e/workbench-46147125430-1-head` | `75017fb3da2461e3311d3a70e98b584a4b255305` | `e2e/workbench-46147125430-1-base` |
+| #88 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46146888902-1 | `e2e/workbench-46146888902-1-head` | `64e63a8aeff4132d244d2a2976be747f7927c3e5` | `e2e/workbench-46146888902-1-base` |
+| #87 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46146226536-1 | `e2e/workbench-46146226536-1-head` | `5e3514b3ef6a07a4544e0b32e2716e81199c0af1` | `e2e/workbench-46146226536-1-base` |
+| #86 | closed | 是 | 否 | [Draft] Integrate CODE_REPOS authorization into Phase 2 Workbench | `code/phase2-dynamic-project-registry-20261128` | `ee0cb484742e251933cefb76b04c2ab3806abf01` | `code/dynamic-project-registry-preview-phase2-20261128` |
+| #85 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46145513275-1 | `e2e/workbench-46145513275-1-head` | `17525f335fb24c0644cb693cbec02a218ded7b95` | `e2e/workbench-46145513275-1-base` |
+| #84 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46145349433-1 | `e2e/workbench-46145349433-1-head` | `9c8c69bfe5bf2191cfcac3aa62fbb0e5a5fe8d12` | `e2e/workbench-46145349433-1-base` |
+| #83 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46144919418-1 | `e2e/workbench-46144919418-1-head` | `a9991e1826273001122a008f3e84f93a730b6c1f` | `e2e/workbench-46144919418-1-base` |
+| #82 | closed | 否 | 是 | [Draft] Add isolated Worker Preview for jiuyibanlv | `phase2/jiuyibanlv-isolated-preview-20261128` | `c5b182e2d95123b173b4fd85076d3c23b7880403` | `main` |
+| #81 | closed | 否 | 是 | [Draft] Verify inactive Deployment status after cleanup | `fix/deployment-inactive-readback-placement-20261128` | `52ccbdc7d409fc10c34ff70e5c9c71efabb96e8d` | `main` |
+| #80 | closed | 否 | 是 | [Draft] Verify Worker Preview cleanup after deletion | `fix/worker-preview-post-delete-verification-20261128` | `f3c90085072b4e89daf7f6ed78e68c405566c8b6` | `main` |
+| #79 | closed | 否 | 是 | [Draft] Separate workflow dispatch ref from project preview ref | `fix/relay-workflow-ref-vs-project-ref-20261128` | `63f0734f71e5fcbf110641bf681e880c4a5e379d` | `main` |
+| #78 | closed | 否 | 是 | [Draft] Expose safe GitHub dispatch API diagnostics | `fix/dispatch-relay-api-diagnostics-20261128` | `19d2a71ed8cf6a38d83eba378f1a21a592988877` | `main` |
+| #77 | closed | 否 | 是 | [Draft] Add controlled GitHub workflow dispatch relay | `automation/dispatch-relay-20261128` | `fdcfd8d2f9e4c1ed215f39c7a4e23cc8b639abaa` | `main` |
+| #76 | closed | 否 | 是 | [Draft] Fix isolated Worker Preview for openmanus-gateway | `fix/worker-preview-openmanus-isolation-20261128` | `fbc5eddaf9d05df6575841612e50b856f2ddb741` | `main` |
+| #75 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46115333340-1 | `e2e/workbench-46115333340-1-head` | `bf1a8ad1bc8cbc1667c57c61712b14bf3b915c27` | `e2e/workbench-46115333340-1-base` |
+| #74 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46114737627-1 | `e2e/workbench-46114737627-1-head` | `f0b4030d18ef3db3431b16c878546030e1702959` | `e2e/workbench-46114737627-1-base` |
+| #73 | closed | 是 | 否 | [Draft] Phase 2: dynamic CODE_REPOS project registry | `code/phase2-dynamic-project-registry-20261128` | `ee0cb484742e251933cefb76b04c2ab3806abf01` | `code/workbench-acceptance-phase1-20261128` |
+| #72 | closed | 否 | 是 | feat: add isolated Worker Preview workflow | `code/worker-preview-workflow-20261128` | `f2c6aae6da21a83cccc518cf3383d7de4ee3ba92` | `main` |
+| #71 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46087348724-1 | `e2e/workbench-46087348724-1-head` | `89fef8a17f70b0c6b11717a5573a0e9630efa1ca` | `e2e/workbench-46087348724-1-base` |
+| #70 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46086529418-1 | `e2e/workbench-46086529418-1-head` | `eb909c9ce1d9e9244778178cc785ce7779116934` | `e2e/workbench-46086529418-1-base` |
+| #69 | open | 是 | 否 | [Draft] Phase 2: dynamic CODE_REPOS workbench registry | `code/dynamic-project-registry-preview-phase2-20261128` | `b7944cb87988e522400cb64606c49cff52564684` | `code/workbench-acceptance-phase1-20261128` |
+| #68 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46084087756-1 | `e2e/workbench-46084087756-1-head` | `424a3f70a9c6389e3c2d02a129a2007dc7f33662` | `e2e/workbench-46084087756-1-base` |
+| #67 | closed | 是 | 否 | [Draft] Phase 2 workbench capability gap matrix | `code/phase2-gap-matrix-20261128` | `54d409ff48295b1900a1187d67ab76b8300f8ed0` | `code/workbench-acceptance-phase1-20261128` |
+| #66 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46083611287-1 | `e2e/workbench-46083611287-1-head` | `255969c181b5766d6a848a8dd6cc75ceb8bc62cd` | `e2e/workbench-46083611287-1-base` |
+| #65 | closed | 是 | 否 | [Draft] Phase 2: cap code-model requests at 60 seconds | `code/phase2-code-model-timeout-20261128` | `04497d7ce9fecd44b8ac02a1e3a8a3b23936595e` | `code/workbench-acceptance-phase1-20261128` |
+| #64 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 46082172376-1 | `e2e/workbench-46082172376-1-head` | `81a11eb9e7d549909980e97191ffb73579fd2dfc` | `e2e/workbench-46082172376-1-base` |
+| #63 | closed | 否 | 是 | Enable workflow_dispatch for test-project | `code/workbench-e2e-workflow-dispatch-20261128` | `b6698bfd8881818360931116bd351b94d55ba2e3` | `main` |
+| #62 | closed | 否 | 是 | Add manual trigger entry for Workbench E2E | `code/workbench-e2e-trigger-entry-20261128` | `9c0fc74afd27e4a8988254336a048a5b34baf3f4` | `main` |
+| #61 | open | 是 | 否 | [Draft] Phase 1 workbench acceptance E2E verification | `code/workbench-acceptance-phase1-20261128` | `215d2fbd6e5813a4801c224631cd69f83dd6a6a7` | `main` |
+| #60 | closed | 是 | 否 | Add scoped long-lived Cron Issue Agent token | `code/cron-automation-token-20261128` | `10ebd5e6791db793b16c8926f8236cabe1ff64c5` | `main` |
+| #59 | closed | 否 | 是 | Add login token display to account profile | `code/account-token-display-20261128` | `ba39c841db22d50c37c6ae9baef287362bb599b4` | `main` |
+| #58 | closed | 否 | 是 | Add external cron GitHub Issues code-mode agent | `code/cron-issue-agent-20261128` | `91858021842fdd99c197628108dd42d4345e6aac` | `main` |
+| #57 | closed | 是 | 否 | [Temporary validation] renamed-file rejection recovery | `code/validate-rename-reject-20261127-2228` | `2aa845ec0e3b57d1c62bc7c516f70fef621f0ad3` | `main` |
+| #56 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 45999843633-4 | `e2e/workbench-45999843633-4-head` | `bba9f592808dfb0dc18cd9e7431cb3270703ac92` | `e2e/workbench-45999843633-4-base` |
+| #55 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 45999843633-2 | `e2e/workbench-45999843633-2-head` | `f10f3ba9ee311575ba668728c4ae6916130d1359` | `e2e/workbench-45999843633-2-base` |
+| #54 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 45999843633-1 | `e2e/workbench-45999843633-1-head` | `a5488455af1199fbe665d291fbb103e0d751bcef` | `e2e/workbench-45999843633-1-base` |
+| #53 | closed | 否 | 是 | Add branch preview workflow | `code/add-branch-preview-workflow-20261127` | `f566f90bc63264e8d315087c3e4d4ca700c16b52` | `main` |
+| #52 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 45997483813-1 | `e2e/workbench-45997483813-1-head` | `730257c66d932c0bc86193b4c8efbe5b11de605c` | `e2e/workbench-45997483813-1-base` |
+| #51 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 45996607761-1 | `e2e/workbench-45996607761-1-head` | `e4b0abaa326d9836035e9e920efff1e3c683a003` | `e2e/workbench-45996607761-1-base` |
+| #50 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 45994438862-1 | `e2e/workbench-45994438862-1-head` | `b2048d3827ed1ae7d0e26fd430126afe9f04e5db` | `e2e/workbench-45994438862-1-base` |
+| #49 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 45994385174-1 | `e2e/workbench-45994385174-1-head` | `e769b096db87c948a9f2b3a2320016cddf1f2443` | `e2e/workbench-45994385174-1-base` |
+| #48 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 45991519875-1 | `e2e/workbench-45991519875-1-head` | `8da0497c5dfab4ebb3fd7db397053100cc6a828b` | `e2e/workbench-45991519875-1-base` |
+| #47 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 45991255489-1 | `e2e/workbench-45991255489-1-head` | `e85714eff239c796db6cfa404ec67e6768b7976b` | `e2e/workbench-45991255489-1-base` |
+| #46 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 45991141315-1 | `e2e/workbench-45991141315-1-head` | `669bdce95f012215aec83eb692ca5408a173658a` | `e2e/workbench-45991141315-1-base` |
+| #45 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 45990868504-1 | `e2e/workbench-45990868504-1-head` | `a166c88feed6a2868fdabdb55ed02642bf232e63` | `e2e/workbench-45990868504-1-base` |
+| #44 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 45990662749-1 | `e2e/workbench-45990662749-1-head` | `03c610a428eb0755c1f580b4285785259870f370` | `e2e/workbench-45990662749-1-base` |
+| #43 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 45990609580-1 | `e2e/workbench-45990609580-1-head` | `4a8bd5e786d929e4a32a6c1fa5f4cbedfc17d9d0` | `e2e/workbench-45990609580-1-base` |
+| #42 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 45990446378-1 | `e2e/workbench-45990446378-1-head` | `d7c2d277a3cf5921e5710557871dff1816511dd3` | `e2e/workbench-45990446378-1-base` |
+| #41 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 45990400693-1 | `e2e/workbench-45990400693-1-head` | `ceeb4689ab7e387dd44e02d38c32c78c252111aa` | `e2e/workbench-45990400693-1-base` |
+| #40 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 45988601660-1 | `e2e/workbench-45988601660-1-head` | `76c533bf0a0dd2acb8fe86f65d59b25c654291f4` | `e2e/workbench-45988601660-1-base` |
+| #39 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 45988385392-1 | `e2e/workbench-45988385392-1-head` | `d15525f992c0df2b6c358ce824b5fbe0ad3930e9` | `e2e/workbench-45988385392-1-base` |
+| #38 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 45988091547-1 | `e2e/workbench-45988091547-1-head` | `a4f2e6eae7228d1dd3e00ed780caf399a62171f4` | `e2e/workbench-45988091547-1-base` |
+| #37 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 45987634095-1 | `e2e/workbench-45987634095-1-head` | `944c80b61d1c0691460e47b8c08ff10c64f754ff` | `e2e/workbench-45987634095-1-base` |
+| #36 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 45987441179-1 | `e2e/workbench-45987441179-1-head` | `6564e463f4a08d352c8a18aef4893f35adcf44e5` | `e2e/workbench-45987441179-1-base` |
+| #35 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 45987233171-1 | `e2e/workbench-45987233171-1-head` | `da0fa390ebcfaca2a7a37f3b449cd44224dc44b9` | `e2e/workbench-45987233171-1-base` |
+| #34 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 45987156379-1 | `e2e/workbench-45987156379-1-head` | `895955d61333d6e86f9e5e5ebda4bf0bdf930c24` | `e2e/workbench-45987156379-1-base` |
+| #33 | closed | 否 | 否 | [E2E cleanup] workbench GitHub API 45986121933-1 | `e2e/workbench-45986121933-1-head` | `6ff060027c7654b7b0dee742ec94f42c227a8c81` | `e2e/workbench-45986121933-1-base` |
+| #32 | closed | 是 | 是 | Implement safe project-branch workbench workflow | `code/workbench-git-workflow-20261127-0920` | `c154faec9526372589179ca7eede3f4d07f46a85` | `main` |
+| #31 | closed | 否 | 是 | Unify persisted details for every workbench history ID | `fix/workbench-unified-run-history` | `07c3a5ff08ab5615f01fa456991108dc8f31b270` | `main` |
+| #30 | closed | 否 | 是 | Fix developer workbench Runner history | `fix/workbench-runner-history` | `f8f4d637401e15c042d087a0e2c5258f1a9f53eb` | `main` |
+| #29 | closed | 否 | 是 | Mobile-first compact homepage layout | `ui/mobile-first-homepage-density` | `a2bdb168d4a86026fb7ac2f4dc86a2d36aa7ddb7` | `main` |
+| #28 | closed | 否 | 是 | Add homepage simultaneous deploy event button | `feat/homepage-both-event-button` | `0c85b64ada4d6783ff27cd38647aebefd9ccb8ec` | `main` |
+| #27 | closed | 否 | 是 | Make CodeRunnerDO monitor Actions after browser disconnect | `fix/persistent-runner-watchdog` | `18e0caf6cdb202577a7cc8ac3b617af71d415264` | `main` |
+| #26 | closed | 否 | 是 | Normalize terminal toolbar button styling | `fix/terminal-toolbar-button-consistency` | `d7c6348a90def8dbf2e4fbbe119fb634eca6b8ec` | `main` |
+| #25 | closed | 否 | 是 | Fix terminal command input auto-grow | `fix/terminal-command-autogrow` | `84f4f598cce70490932f3f8aca9f3f1234cf33b7` | `main` |
+| #24 | closed | 否 | 是 | Keep terminal shortcut buttons without obscuring output | `fix/terminal-shortcuts-horizontal-toolbar` | `189508cacf66198c74a31e9aadc48fe700f51f99` | `main` |
+| #23 | closed | 否 | 是 | Fix mobile composer growth and keyboard visibility | `fix/mobile-keyboard-composer-terminal` | `0891f726d9b2e2fcd8d1379048d0a64e0e3eb057` | `main` |
+| #22 | closed | 否 | 是 | Fix voice input on iPhone and iPad Safari | `fix/ios-safari-voice-input` | `93fc22c6fe388d08cf17a4c14d42d2914cb267a6` | `main` |
+| #21 | closed | 否 | 是 | Restore terminal touch shortcuts and CTRL modifier | `restore/terminal-pre-pr19` | `115239b80af9592abdb49672155e3a4a4ca31c5b` | `main` |
+| #20 | closed | 否 | 是 | Revert PR #8 homepage visual refresh | `revert/homepage-visual-pr8` | `5fbfda7373259bf7b490e1b7d75bba0b974c8510` | `main` |
+| #19 | closed | 否 | 是 | Revert terminal shortcut UI changes and restore prior input layout | `revert/terminal-shortcut-ui` | `5515a0eb437cf8273541ead1b9af524450b859a3` | `main` |
+| #18 | closed | 否 | 是 | Make terminal CTRL shortcut modifier usable | `fix/terminal-ctrl-modifier-input` | `ee5d2a5e230c08b6a466a9266f6c76827a56b9b1` | `main` |
+| #17 | closed | 否 | 是 | Keep terminal AUTO-04 acceptance status unpassed | `fix/keep-auto04-unpassed` | `cd81608cc6b5aeb52e01c7b519a9fbb2e12a8a1c` | `main` |
+| #16 | closed | 否 | 是 | Restore terminal shortcuts and unify terminal blue styling | `fix/devbench-terminal-shortcuts-blue-theme` | `4840140e4f2a1015c11820d517b324fe8e53d223` | `main` |
+| #15 | closed | 否 | 是 | Restore standalone terminal input and separate Pages/Worker logs | `fix/devbench-terminal-separated-from-runlogs` | `04bdccdf9ae12693a460064340921ade4ca2d4ad` | `main` |
+| #14 | closed | 否 | 是 | Make acceptance summary derive from npm test results | `docs/acceptance-table-auto-result` | `b503dc0afb0d81f98b93c218cfebc2d559dc5737` | `main` |
+| #13 | closed | 否 | 是 | Convert ACCEPTANCE.md to ten executable npm checks | `docs/automated-acceptance-10-items` | `dd9043de31dcfb9de12ab1f481c622bae1c65181` | `main` |
+| #12 | closed | 否 | 是 | Separate devbench run logs from terminal with tabs | `fix/devbench-runlogs-terminal-tabs` | `faf086c2a6da562fe15f975140153591d2ca2807` | `main` |
+| #11 | closed | 否 | 是 | Add strict iPad and delivery-chain acceptance protocol | `docs/strict-acceptance-checklist` | `35e5c328fb18a3eab6331370942234cbd5e5fa35` | `main` |
+| #10 | closed | 否 | 是 | Restore independent preview results and expandable run logs | `fix/devbench-preview-results-and-log-expand` | `698ae8a6e2a3c957c27116c45e63969ee494e402` | `main` |
+| #9 | closed | 否 | 是 | Fix devbench script syntax blocking the open button | `fix/devbench-script-syntax` | `0011acca5adb955a406461a3a0ca8a83f59791b0` | `main` |
+| #8 | closed | 否 | 是 | Refresh homepage layout and responsive visual hierarchy | `ui/homepage-layout-refresh` | `4dc4875655834e4cf2909c4bd40434789cc88c1a` | `main` |
+| #7 | closed | 否 | 是 | Fix deploy-worker short SHA checkout and summary quoting | `fix/deploy-worker-short-sha-ref` | `5258a7bd3d3ca43595020086a7fca1ce46c197b3` | `main` |
+| #6 | closed | 否 | 是 | Remove WebContainer preview and fix iPad editor/terminal layout | `fix/ipad-editor-terminal-layout-remove-webcontainer` | `a99fcf113c7572178e4f4fda214f5eb9175e89d0` | `main` |
+| #5 | closed | 否 | 是 | Fix simultaneous deployment runner lifecycle | `fix/bug-08-parallel-runner-management` | `e7bc8694c22afc3df2c0a21b6eaa2f78d4a83673` | `main` |
+| #4 | closed | 否 | 是 | Fix verification error line navigation | `fix/bug-07-error-line-navigation` | `ee4789948e0c62e67f667e4aad371e960dae5439` | `main` |
+| #3 | closed | 否 | 是 | test: harden live health probe assertions | `fix/test-health-probe-assertions` | `150a034f8ad5c5be35f08183767b1db62b7991ab` | `main` |
+| #2 | closed | 否 | 是 | Globally replace brittle frontend assertions | `test/global-live-frontend-assertions-20261126` | `03f6f0c8a5ed8afd98d6a3407ff7e7f53378eaaa` | `main` |
+| #1 | closed | 否 | 是 | Replace brittle workbench assertions with behavior tests | `test/live-assertions-20261126` | `9d2a1c1f19db3ddde29cb72de17e6199f1932a9b` | `main` |
+
+### 全部远端分支（130）
+
+| 分支 | Head SHA | 保护 |
+|---|---|---:|
+| `automation/dispatch-relay-20261128` | `fdcfd8d2f9e4c1ed215f39c7a4e23cc8b639abaa` | 否 |
+| `backup/main-before-merge-20261201` | `abbe0cdc14497091f1018bfef55108a4569bb944` | 否 |
+| `ci/test-project-entry-guard-20261130` | `d8ba91cebb0a2e7c12069dad782d1d714ca3882e` | 否 |
+| `code/account-token-display-20261128` | `ba39c841db22d50c37c6ae9baef287362bb599b4` | 否 |
+| `code/add-branch-preview-workflow-20261127` | `f566f90bc63264e8d315087c3e4d4ca700c16b52` | 否 |
+| `code/agent-project-overview-20261129` | `f87d36ee0f145c23b32f8015d61023a44091af0c` | 否 |
+| `code/auto-debug-item2-20261129` | `f8794b3fd65d77a1604722d880f8b6ac52150d5d` | 否 |
+| `code/chat-work-integration-20261129` | `9a04b6c0c62d0dc4b39974f1c6bdfa75ad0e331f` | 否 |
+| `code/cron-automation-token-20261128` | `10ebd5e6791db793b16c8926f8236cabe1ff64c5` | 否 |
+| `code/cron-issue-agent-20261128` | `91858021842fdd99c197628108dd42d4345e6aac` | 否 |
+| `code/cron-issue-live-test-20261129` | `64e767c5412e78315e45ffc8f22ebdc71af610a5` | 否 |
+| `code/cron-issue-queue-fix-20261129` | `97868408d2fe2d483a31f3ac7713a198637e7d8b` | 否 |
+| `code/dynamic-project-registry-preview-20261128` | `6e5cf8f16c6a472ae93d1144e1c46a19c2724f88` | 否 |
+| `code/dynamic-project-registry-preview-phase2-20261128` | `b7944cb87988e522400cb64606c49cff52564684` | 否 |
+| `code/e2e-workbench-cas-45991141315-1-head` | `55fccac40da48ed1a655ff853ed0982d52c67409` | 否 |
+| `code/e2e-workbench-cas-46207887188-1-head` | `b82d9c14413dcff69b5bf21e21ee9cd9d08e21ab` | 否 |
+| `code/e2e-workbench-merge-45990400693-1-head` | `22d5f7334ef1b711721d602f2f5781af9026c61e` | 否 |
+| `code/e2e-workbench-merge-45990609580-1-head` | `e2f8367ff1b483581dd18deb5065cb4fc623f957` | 否 |
+| `code/e2e-workbench-merge-45994385174-1-head` | `5055d2459f65f9ffbee9fa5baac1e20fd0e1ee7d` | 否 |
+| `code/e2e-workbench-merge-45994438862-1-head` | `0a695527aaa8221512b94d90ea86cb5b5600270b` | 否 |
+| `code/e2e-workbench-merge-46284067073-1-head` | `9d8efde441944b7b0f0680ddb9d382016b8322c6` | 否 |
+| `code/editor-ai-completion-20261129` | `2783d9b14383cc431a7f54fa8e2e1ad3ff6edef2` | 否 |
+| `code/merge-txn-1795780544124-385174-1` | `be5c3a6822982de2a483ad1faf85877500d95b85` | 否 |
+| `code/merge-txn-1795969871442-067073-1` | `1d4254f9b6bf99aa56b40e13ede2685005eaf468` | 否 |
+| `code/mobile-workbench-edit-run-20261129` | `f78c02736c9dfbb81514212068121d81d44c4967` | 否 |
+| `code/mobile-workbench-quick-actions-20261129` | `ff6f4446f9159eaa0a762b7f3df1e0fd9efa4e7f` | 否 |
+| `code/openmanus-gateway-1795912987256-f36bfee0e69f7f3f` | `786534fef6c37a6c018b111a8b18b806a55f4d60` | 否 |
+| `code/openmanus-gateway-1795913123932-eb3691046b73cbc4` | `f05c0ae27fa21224e40788a1a1c78e75cc882955` | 否 |
+| `code/openmanus-gateway-1795952447358-8321840ec067c5f8` | `2a01633e92834ff7220b26ed7de8ac8fe8494db2` | 否 |
+| `code/permission-boundaries-20261129` | `2f915d8484c0ee8bdf9d818b8eca6ec599489356` | 否 |
+| `code/phase2-acceptance-matrix-20261129` | `a9c815195403d91c503170b0e34e9d55a47da96f` | 否 |
+| `code/phase2-code-model-timeout-20261128` | `04497d7ce9fecd44b8ac02a1e3a8a3b23936595e` | 否 |
+| `code/phase2-dynamic-project-registry-20261128` | `ee0cb484742e251933cefb76b04c2ab3806abf01` | 否 |
+| `code/phase2-gap-matrix-20261128` | `54d409ff48295b1900a1187d67ab76b8300f8ed0` | 否 |
+| `code/project-mwwi03iv-dc5d476889a4884c` | `6fb94c1cedf42e6535ba2b9bde71e4b3d7cab1fd` | 否 |
+| `code/project-mwwlgm0z-6678ec1bc95f8454` | `548251728de3365313c825c7f624b30f48a81dc5` | 否 |
+| `code/project-mwwlttjf-2584e8577b5b84d3` | `d1cf0c3cbd8d8f10b3c266b8e8e587620149c424` | 否 |
+| `code/project-mwwm3tgg-f426bb2a2798c130` | `b5dfe271fc96ff8214cb6cac3bf89c1afd24ace2` | 否 |
+| `code/project-mwwm7211-a1e417eac6a160a2` | `81585d18d711da70a807785793b31390141f02b6` | 否 |
+| `code/project-mwx0tjw5-fe2f23b6eb58da7c` | `6fd96410f662c4562c9b4fbd204e7d5ed90f85b5` | 否 |
+| `code/project-mwx0vfmg-58f52b26e87aac2f` | `6fd96410f662c4562c9b4fbd204e7d5ed90f85b5` | 否 |
+| `code/project-mwx0xg3v-2039e63890817176` | `6fd96410f662c4562c9b4fbd204e7d5ed90f85b5` | 否 |
+| `code/project-mwx0zaya-447f8f0ed0ad8287` | `6fd96410f662c4562c9b4fbd204e7d5ed90f85b5` | 否 |
+| `code/project-mwx3weeg-a66944961305b27a` | `9325a45ff879d68bf66bffeb28c85c722582b717` | 否 |
+| `code/project-mwx10b4r-90748d300bdb63ed` | `6fd96410f662c4562c9b4fbd204e7d5ed90f85b5` | 否 |
+| `code/project-mwx113qe-557a67e2e6356282` | `6fd96410f662c4562c9b4fbd204e7d5ed90f85b5` | 否 |
+| `code/project-mwx1364r-20fa0e22e44f33b0` | `6fd96410f662c4562c9b4fbd204e7d5ed90f85b5` | 否 |
+| `code/project-mwzhlnvf-783066d00048b020` | `3f55aa8bf3b433d2ef5a8d859e7e623532013605` | 否 |
+| `code/project-overview-20261129` | `32887ca90a5a29cab69a617ec04ed59860ac4dd2` | 否 |
+| `code/run-index-repo-isolation-20261129` | `74422984bff9d96d42fb08c63700c3600f53cba5` | 否 |
+| `code/task-id-lineage-phase2-20261129` | `f0f74a730c17cebe09f3f0c7984bdd2f7a3243f2` | 否 |
+| `code/task-lifecycle-20261130` | `a2996734d732ea1fb00b74645274ae0741444d7f` | 否 |
+| `code/test-project-workflow-dispatch-20261128` | `ae82507f9b182ad03b6b0ed5ffb41b0c3cb9a16e` | 否 |
+| `code/unified-task-id-lifecycle-phase2-20261129` | `dd621f4f14615ba99fc90c9924d01d431270f53a` | 否 |
+| `code/validate-rename-reject-20261127-2228` | `2aa845ec0e3b57d1c62bc7c516f70fef621f0ad3` | 否 |
+| `code/verify-phase2-acceptance-20261128` | `a7466d1913f1ae1016b13b4b250fdea74269c29e` | 否 |
+| `code/web-search-evidence` | `1eaa7647296a67ef7b3ec79904257fb5d0c90e49` | 否 |
+| `code/workbench-541-expansion-20261129` | `19320c7cd4feb28fa0e2e40293c094953c5c2e82` | 否 |
+| `code/workbench-acceptance-phase1-20261128` | `215d2fbd6e5813a4801c224631cd69f83dd6a6a7` | 否 |
+| `code/workbench-behavior-tests-20261129` | `64e5c7787d7b949ce4b47e4b6a0364ced5685b2a` | 否 |
+| `code/workbench-e2e-trigger-entry-20261128` | `9c0fc74afd27e4a8988254336a048a5b34baf3f4` | 否 |
+| `code/workbench-e2e-workflow-dispatch-20261128` | `b6698bfd8881818360931116bd351b94d55ba2e3` | 否 |
+| `code/workbench-git-workflow-20261127-0920` | `c154faec9526372589179ca7eede3f4d07f46a85` | 否 |
+| `code/workbench-permission-guards-20261129` | `08934f6c63408a1afdd4792c92d1d43757ced140` | 否 |
+| `code/workbench-undo-safety-20261129` | `ce691e50d727d64687df01a268c79d3462169d7f` | 否 |
+| `code/workbench-user-preferences-20261129` | `cf43d2ae05d85076d0086d1b011b0d2cdce000a0` | 否 |
+| `code/worker-preview-workflow-20261128` | `f2c6aae6da21a83cccc518cf3383d7de4ee3ba92` | 否 |
+| `diagnostic/cloudflare-build-readonly-20261130` | `0e4d88a499548741c33e5d84494ac0c6cf647537` | 否 |
+| `docs/acceptance-table-auto-result` | `b503dc0afb0d81f98b93c218cfebc2d559dc5737` | 否 |
+| `docs/automated-acceptance-10-items` | `73926833428759638807ed1ec3d2b74c9d0707eb` | 否 |
+| `docs/phase-2-workbench-charter-20261201` | `df7def3b3c846d68f9e4e14520888a95f1791035` | 否 |
+| `docs/project-handoff-20261201` | `835d17ca00d41c349398f979829b4ef800fbf078` | 否 |
+| `docs/strict-acceptance-checklist` | `35e5c328fb18a3eab6331370942234cbd5e5fa35` | 否 |
+| `e2e/auto-debug-diagnostics/smoke-20261129` | `34aad5d4f07cbe41afe8b7ece1e14279551e69ee` | 否 |
+| `e2e/code-chat-work/real-chat-api-20261129` | `7611390238baf8117189e8904cacf7e6c79595cf` | 否 |
+| `e2e/workbench-45990589494-1-base` | `70b1c48ee3080375b98a376ce5633886053ed8f5` | 否 |
+| `e2e-workbench-cas-45991141315-1-base` | `a36cd32858a83fe234e0549f2ea84b50a24bc8f3` | 否 |
+| `e2e-workbench-cas-46207887188-1-base` | `80de4ce2d15c99876a7684b062d13910d823d196` | 否 |
+| `e2e-workbench-merge-45990400693-1-base` | `467e589533b86e2614433c6b355ec44ba83a3a4f` | 否 |
+| `e2e-workbench-merge-45990609580-1-base` | `2e735c85e8436f1cd6ca49b0421a6fd54aac9b4a` | 否 |
+| `e2e-workbench-merge-45991141315-1-base` | `1497855528baca54586de6b1b5ba48cbcf6e62e1` | 否 |
+| `e2e-workbench-merge-45994385174-1-base` | `e554d974492f96afd7d2b61c07880a2eb956cf7f` | 否 |
+| `e2e-workbench-merge-45994438862-1-base` | `0a695527aaa8221512b94d90ea86cb5b5600270b` | 否 |
+| `e2e-workbench-merge-46207887188-1-base` | `3f488f0476bb0dfac9197b7db2c918839e58d87d` | 否 |
+| `e2e-workbench-merge-46284067073-1-base` | `fb3f9e43e2b71a601cc67c2ab27234590c99ce08` | 否 |
+| `e2e-workbench-runtime-46208325955` | `6c10b880d3b53c561ae9af17625903d2d8e617aa` | 否 |
+| `feat/homepage-both-event-button` | `0c85b64ada4d6783ff27cd38647aebefd9ccb8ec` | 否 |
+| `feat/searxng-web-search-evidence-20261129` | `abe57e5505a38d457c2a4e341972b9e3b9485d23` | 否 |
+| `fix/bug-07-error-line-navigation` | `ee4789948e0c62e67f667e4aad371e960dae5439` | 否 |
+| `fix/bug-08-parallel-runner-management` | `e7bc8694c22afc3df2c0a21b6eaa2f78d4a83673` | 否 |
+| `fix/cloudflare-e2e-build-cleanup-race-20261130` | `fa77a42a103ca24f30326746036320470b1284f0` | 否 |
+| `fix/deploy-worker-short-sha-ref` | `5258a7bd3d3ca43595020086a7fca1ce46c197b3` | 否 |
+| `fix/deployment-inactive-readback-placement-20261128` | `52ccbdc7d409fc10c34ff70e5c9c71efabb96e8d` | 否 |
+| `fix/devbench-preview-results-and-log-expand` | `698ae8a6e2a3c957c27116c45e63969ee494e402` | 否 |
+| `fix/devbench-runlogs-terminal-tabs` | `faf086c2a6da562fe15f975140153591d2ca2807` | 否 |
+| `fix/devbench-script-syntax` | `0011acca5adb955a406461a3a0ca8a83f59791b0` | 否 |
+| `fix/devbench-terminal-separated-from-runlogs` | `04bdccdf9ae12693a460064340921ade4ca2d4ad` | 否 |
+| `fix/devbench-terminal-shortcuts-blue-theme` | `4840140e4f2a1015c11820d517b324fe8e53d223` | 否 |
+| `fix/dispatch-relay-api-diagnostics-20261128` | `19d2a71ed8cf6a38d83eba378f1a21a592988877` | 否 |
+| `fix/ios-safari-voice-input` | `93fc22c6fe388d08cf17a4c14d42d2914cb267a6` | 否 |
+| `fix/ipad-editor-terminal-layout-remove-webcontainer` | `a99fcf113c7572178e4f4fda214f5eb9175e89d0` | 否 |
+| `fix/keep-auto04-unpassed` | `cd81608cc6b5aeb52e01c7b519a9fbb2e12a8a1c` | 否 |
+| `fix/mobile-keyboard-composer-terminal` | `0891f726d9b2e2fcd8d1379048d0a64e0e3eb057` | 否 |
+| `fix/persistent-runner-watchdog` | `18e0caf6cdb202577a7cc8ac3b617af71d415264` | 否 |
+| `fix/relay-workflow-ref-vs-project-ref-20261128` | `63f0734f71e5fcbf110641bf681e880c4a5e379d` | 否 |
+| `fix/terminal-command-autogrow` | `84f4f598cce70490932f3f8aca9f3f1234cf33b7` | 否 |
+| `fix/terminal-ctrl-modifier-input` | `ee5d2a5e230c08b6a466a9266f6c76827a56b9b1` | 否 |
+| `fix/terminal-shortcuts-horizontal-toolbar` | `189508cacf66198c74a31e9aadc48fe700f51f99` | 否 |
+| `fix/terminal-toolbar-button-consistency` | `d7c6348a90def8dbf2e4fbbe119fb634eca6b8ec` | 否 |
+| `fix/test-health-probe-assertions` | `150a034f8ad5c5be35f08183767b1db62b7991ab` | 否 |
+| `fix/workbench-runner-history` | `f8f4d637401e15c042d087a0e2c5258f1a9f53eb` | 否 |
+| `fix/workbench-unified-run-history` | `07c3a5ff08ab5615f01fa456991108dc8f31b270` | 否 |
+| `fix/worker-preview-openmanus-isolation-20261128` | `fbc5eddaf9d05df6575841612e50b856f2ddb741` | 否 |
+| `fix/worker-preview-post-delete-verification-20261128` | `f3c90085072b4e89daf7f6ed78e68c405566c8b6` | 否 |
+| `integration/branch-consolidation-20261130` | `b0b1dadd9fd417b6b919a9c09f1abe104529090e` | 否 |
+| `integration/pr60-automation-token-20261130` | `92503a74c1f33b71b78f2905d7143343baa7ef26` | 否 |
+| `integration/task-id-lineage-consolidation-20261130` | `af065a30e5f6d6d39e172cf1a80177f526d121cc` | 否 |
+| `integration/workbench-stack-main-20261130` | `2b1aff9202b8ad991cd39ab8e94497151d2b0721` | 否 |
+| `main` | `8cc5c063f2955a1d74b5a24dc486deaed86c18fb` | 是 |
+| `phase2/jiuyibanlv-isolated-preview-20261128` | `c5b182e2d95123b173b4fd85076d3c23b7880403` | 否 |
+| `restore/terminal-pre-pr19` | `115239b80af9592abdb49672155e3a4a4ca31c5b` | 否 |
+| `revert/homepage-visual-pr8` | `5fbfda7373259bf7b490e1b7d75bba0b974c8510` | 否 |
+| `revert/terminal-shortcut-ui` | `5515a0eb437cf8273541ead1b9af524450b859a3` | 否 |
+| `test/global-live-frontend-assertions-20261126` | `03f6f0c8a5ed8afd98d6a3407ff7e7f53378eaaa` | 否 |
+| `test/live-assertions-20261126` | `9d2a1c1f19db3ddde29cb72de17e6199f1932a9b` | 否 |
+| `test/workbench-cloudflare-e2e-trigger-base-20261129` | `92e0fec0e9f290ecfda4f9206615e4aef831f0aa` | 否 |
+| `ui/homepage-layout-refresh` | `4dc4875655834e4cf2909c4bd40434789cc88c1a` | 否 |
+| `ui/mobile-first-homepage-density` | `a2bdb168d4a86026fb7ac2f4dc86a2d36aa7ddb7` | 否 |
+| `validation/task-lineage-preview-20261201` | `09098d7b88759e8fc1a68ccddd0b79fa3556d257` | 否 |
+| `workbench/task-manifest-20261201` | `ffc3585cd4acbda39791fa72c4c6f1997da5f1cf` | 否 |
+
+### 使用规则
+
+1. Open、Draft、Closed、Merged 都进入素材清点；Closed/ Draft 不是排除理由。
+2. 对每个 PR/分支比较 tree/blob 与 main，分类为：main 已有且有验收证据、main 缺失独有功能、重复/过时实现、测试/文档素材、临时 E2E 清理分支、无法读取/需人工风险判断。
+3. 只有确认 main 已有相同实现且有验收证据，才标记去重；旧 Worker/Workflow 不能整份覆盖 main，必须提取增量。
+4. 通过去重、冲突检查和受影响测试后可直接合并 main；不需要逐个 PR 再申请授权。合并记录须含源/目标 SHA、差异结论、测试 run、合并 SHA 和合并后验证。
+5. 此快照是完整枚举，不等于213个PR和130个分支已逐文件审计完成。逐文件差异矩阵仍按功能价值分批推进，不能把“已列入清单”冒充“已审计”。
