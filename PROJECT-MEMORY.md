@@ -48,6 +48,14 @@
 - PR #170：head `2f915d8484c0ee8bdf9d818b8eca6ec599489356`，base 为 `code/workbench-permission-guards-20261129`；PR #175 以 #170 head 为 base，须先核验其权限边界依赖及上游分支，再合并任务生命周期层。
 - 当前临时整合文档分支：`integration/branch-consolidation-20261130`。本次只更新本文件，不改 main、不部署生产。
 
+### #32 与 #69 的重复实现核对
+
+- #32（`code/workbench-git-workflow-20261127-0920`）与 #69（`code/dynamic-project-registry-preview-phase2-20261128`）并非两套完全独立的工作台。对照两条分支的 `worker.js`，`codeCreateTempBranch`、`codeWorkbenchBranchRejectFileUnlocked`、`codeWorkbenchBranchDiscard`、`codeWorkbenchBranchDiff`、`codeWorkbenchBranchCreate`、`codeWorkbenchWithLock` 等函数逐字相同；#69 的 `codeWorkbenchBranchMergeUnlocked` 仅将历史读写进一步按 repo 隔离，`codeWorkbenchBranchCurrent` 额外处理 preview config/刷新状态。
+- #69 的工作台验收、UI 测试、`ACCEPTANCE.md` 均比 #32 对应文件更新/更大；#69 还增加项目注册、历史/记忆/待处理记录隔离测试。因此共享工作台核心以 #69 链为优先候选，不把 #32 整条再叠加一遍。
+- #32 的 `frontend/functions/_middleware.js` 和分支预览路由在 #69 分支中也已存在，不算独有功能；#69 的 `deploy-branch-preview.yml` 是更新版本，应优先保留。
+- #32 仍有独有的 `workbench-cloudflare-e2e.yml` 及 Worker/KV/DO 实际运行测试脚本，价值在于跨真实 Cloudflare 请求验证 Durable Object/KV；但工作流会创建临时 Worker、KV、DO 并使用有写权限的 GitHub token，必须审查失败中断时的清理边界和触发频率，再决定保留/改为手动触发。不得直接把该 workflow 自动带入 main。
+- 暂定整合策略：#69 作为工作台共享核心基线；#32 只抽取经审查后仍独有且有价值的真实 Cloudflare E2E 能力，不重复移植共享 Worker/前端/测试代码。
+
 ## 后续执行顺序
 1. 先处理功能完整且可独立合并的 PR；每次合并后核对 main commit 和 test-project 结果，再继续。
 2. 解决 #60 与当前 main 的分支历史/差异问题，保留其独立自动化令牌设计；不覆盖 main 上后续文件。
