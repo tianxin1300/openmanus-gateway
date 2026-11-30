@@ -517,6 +517,28 @@ test("WB-MERGE-13: accepted-path review exit check requires an explicit accepted
   assert.equal(h.calls.merges.length, 0);
 });
 
+
+test("WB-MERGE-14: a ready Preview for an older branch SHA cannot authorize merge", async () => {
+  const h = mergeHarness({
+    record: { branch, baseBranch: "main", baseCommit: baseSha, project: "project", preview_status: "ready", preview_url: "https://preview.example", preview_head_sha: "c".repeat(40), preview_requested_head_sha: "c".repeat(40) },
+    manifest: { task_id: "task-test-task-12345678", allowed_paths: ["**"], exit_checks: ["preview_ready_before_merge"] }
+  });
+  const result = await h.merge({ KV: h.kv }, user, { repo, branch, accepted_paths: ["src/app.js"] });
+  assert.equal(result.ok, false);
+  assert.equal(result.preview_required, true);
+  assert.equal(h.calls.merges.length, 0);
+});
+
+test("WB-MERGE-15: Preview tied to the exact current branch SHA satisfies the Preview exit check", async () => {
+  const h = mergeHarness({
+    record: { branch, baseBranch: "main", baseCommit: baseSha, project: "project", preview_status: "ready", preview_url: "https://preview.example", preview_head_sha: headSha, preview_requested_head_sha: headSha },
+    manifest: { task_id: "task-test-task-12345678", allowed_paths: ["**"], exit_checks: ["preview_ready_before_merge"] }
+  });
+  const result = await h.merge({ KV: h.kv }, user, { repo, branch, accepted_paths: ["src/app.js"] });
+  assert.equal(result.ok, true);
+  assert.equal(h.calls.merges.length, 1);
+});
+
 test("WB-DISCARD-01: a mismatched branch name cannot delete the currently recorded branch", async () => {
   let deletes = 0;
   const kv = makeKV({ [branchKey]: { branch, baseBranch: "main", project: "project" } });
