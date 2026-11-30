@@ -226,7 +226,9 @@ test('failed Actions retry re-runs failed jobs on the same run instead of dispat
 test('temporary branch preview is built from the staged branch and uses the Pages branch alias', () => {
   assert.match(workerSource, /staged_on_branch: true/);
   assert.match(workerSource, /codeUpdateFile\(env, proj\.repo, path, final\.out\[path\]/);
-  assert.match(workerSource, /previewDispatch/);
+  assert.match(workerSource, /actions\/workflows\/" \+ CODE_VERIFY_WORKFLOW \+ "\/dispatches/);
+  assert.match(workerSource, /deploy-branch-preview\.yml\/dispatches/);
+  assert.match(workerSource, /if \(conclusion === "success"\)/);
   assert.match(workerSource, /claim\.pending\.staged_on_branch/);
   assert.match(workerSource, /OpenManus: reject/);
   assert.match(workerSource, /codeTempPreview\(branch, repo\)/);
@@ -318,9 +320,9 @@ test('remote verification: reuses a dispatchable workflow and returns status fie
   assert.match(workflow, /name: verify-project/);
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /actions\/checkout@v4/);
-  assert.match(workflow, /run: npm install/);
-  assert.match(workflow, /run: npm test/);
-  assert.match(workflow, /run: npm run build/);
+  assert.match(workflow, /npm install --no-audit --no-fund 2>&1 \\| tee/);
+  assert.match(workflow, /npm test 2>&1 \\| tee/);
+  assert.match(workflow, /npm run build 2>&1 \\| tee/);
   assert.match(workerSource, /CODE_VERIFY_WORKFLOW = "verify-project\.yml"/);
   assert.match(workerSource, /actions\/workflows\/" \+ CODE_VERIFY_WORKFLOW \+ "\/dispatches/);
   assert.match(workerSource, /error_lines/);
@@ -573,7 +575,8 @@ test('P0-02/03: expiry and force-clear lock pending before deleting the GitHub b
   assert.match(claimDO, /p\.status !== "discarding"/);
   assert.match(claimDO, /\["applying", "discarding"\]/);
   assert.match(claimDO, /async alarm\(\)/);
-  assert.match(claimDO, /this\.storage\.setAlarm\(now \+ CODE_PENDING_TTL_MS\)/);
+  assert.match(claimDO, /this\.storage\.setAlarm\(now \+ ttl\)/);
+  assert.match(claimDO, /autoVerifying \? 45 \* 60 \* 1000 : CODE_PENDING_TTL_MS/);
   assert.match(claimDO, /GitHub 临时分支删除失败/);
 });
 

@@ -146,7 +146,7 @@ test('P2-PEND-004: project creation, replacement cleanup, and confirmation pass 
 
 test('P2-PEND-005: pending and force-clear APIs require an explicit repository scope', () => {
   assert.match(worker, /codePendingDiscard\(env, user, String\(b\.repo \|\| ""\)\)/);
-  assert.match(worker, /codePendingLoad\(env, user, String\(url\.searchParams\.get\("repo"\) \|\| ""\)\)/);
+  assert.match(worker, /codePendingLoad\(env, user, repo\)/);
   assert.match(worker, /repo: String\(b\.repo \|\| ""\), pending_id:/);
 });
 
@@ -163,4 +163,45 @@ test('P2-PEND-007: discard cleanup deletes only the selected repository pending 
   const discard = worker.slice(discardStart, discardEnd);
   assert.match(discard, /env\.KV\.delete\("code:pend:" \+ user \+ ":" \+ scopeRepo\)/);
   assert.doesNotMatch(discard, /env\.KV\.delete\("code:pend:" \+ user\)/);
+});
+
+
+test('P2-PEND-008: verifying pending records survive the normal ten-minute approval TTL while the verification lease is active', async () => {
+  const DO = claimClassHarness();
+  const storage = createStorage();
+  const instance = new DO({ storage }, {});
+  const now = Date.now();
+  await storage.put('claim', {
+    pending: { id: 'verify-p1', project: 'alpha', repo: 'owner/alpha', branch: 'code/verify-p1', status: 'verifying', created_at: 1, edits: [{ path: 'a.js' }] },
+    created_at: 1, version: 1, claims: {}, results: {}, expires_at: now + 60000
+  });
+  const response = await instance.fetch(new Request('https://code-claims/state'));
+  const state = await response.json();
+  assert.equal(state.pending.id, 'verify-p1');
+  assert.equal(storage.data.has('claim'), true);
+});
+
+test('P2-PEND-009: Durable Object update is compare-and-swap and returns a fresh version', async () => {
+  const DO = claimClassHarness();
+  const storage = createStorage();
+  const instance = new DO({ storage }, {});
+  const created = await instance.fetch(new Request('https://code-claims/create', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ repo: 'owner/alpha', pending: { id: 'verify-p2', project: 'alpha', repo: 'owner/alpha', branch: 'code/verify-p2', status: 'verifying', edits: [{ path: 'a.js', old: 'a', new: 'b' }] } })
+  }));
+  assert.equal((await created.json()).pending.status, 'verifying');
+  const stale = await instance.fetch(new Request('https://code-claims/update', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ repo: 'owner/alpha', pending_id: 'verify-p2', version: 0, patch: { status: 'awaiting_approval' } })
+  }));
+  assert.equal(stale.status, 409);
+  const updated = await instance.fetch(new Request('https://code-claims/update', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ repo: 'owner/alpha', pending_id: 'verify-p2', version: 1, patch: { status: 'awaiting_approval', auto_debug: { status: 'passed' } } })
+  }));
+  const result = await updated.json();
+  assert.equal(result.ok, true);
+  assert.equal(result.version, 2);
+  assert.equal(result.pending.status, 'awaiting_approval');
+  assert.equal(result.pending.auto_debug.status, 'passed');
 });

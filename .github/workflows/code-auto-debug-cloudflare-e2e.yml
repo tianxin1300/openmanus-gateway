@@ -1,0 +1,179 @@
+name: code-auto-debug-cloudflare-e2e
+
+on:
+  push:
+    branches:
+      - 'e2e/code-auto-debug/**'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  checks: write
+  contents: write
+
+concurrency:
+  group: code-auto-debug-cloudflare-e2e-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  real-worker-auto-debug:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout isolated E2E branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Validate isolated E2E scripts
+        run: |
+          node --check tests/code-auto-debug-cloudflare-e2e.mjs
+          node --check tests/code-auto-debug-e2e-wrapper.mjs
+
+      - name: Validate preview credentials
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          OPENROUTER_KEYS: ${{ secrets.PR60_PREVIEW_OPENROUTER_KEYS }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN"; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Missing CLOUDFLARE_ACCOUNT_ID"; exit 1; }
+          test -n "$OPENROUTER_KEYS" || { echo "::error::Missing PR60_PREVIEW_OPENROUTER_KEYS"; exit 1; }
+
+      - name: Provision isolated Worker and Durable Objects
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          OPENROUTER_KEYS: ${{ secrets.PR60_PREVIEW_OPENROUTER_KEYS }}
+          GITHUB_TOKEN: ${{ github.token }}
+          TEST_USER: code-auto-debug-e2e-${{ github.run_id }}
+          CODE_BASE_BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          WORKER_NAME="openmanus-code-auto-debug-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          WORKER_TEST_TOKEN="$(openssl rand -hex 32)"
+          BOOTSTRAP_SECRET="$(openssl rand -hex 32)"
+          echo "::add-mask::$WORKER_TEST_TOKEN"
+          echo "::add-mask::$BOOTSTRAP_SECRET"
+          echo "WORKER_NAME=$WORKER_NAME" >> "$GITHUB_ENV"
+          echo "WORKER_TEST_TOKEN=$WORKER_TEST_TOKEN" >> "$GITHUB_ENV"
+          echo "BOOTSTRAP_SECRET=$BOOTSTRAP_SECRET" >> "$GITHUB_ENV"
+          echo "TEST_USER=$TEST_USER" >> "$GITHUB_ENV"
+          echo "CODE_BASE_BRANCH=$CODE_BASE_BRANCH" >> "$GITHUB_ENV"
+          echo "DO_PROVISIONED=false" >> "$GITHUB_ENV"
+
+          cat > wrangler.code-auto-debug-e2e.toml <<EOF
+          name = "$WORKER_NAME"
+          main = "tests/code-auto-debug-e2e-wrapper.mjs"
+          compatibility_date = "2025-01-01"
+          workers_dev = true
+
+          [vars]
+          CODE_OWNER = "$TEST_USER"
+          CODE_REPOS = "$GITHUB_REPOSITORY"
+          CODE_BASE_BRANCH = "$CODE_BASE_BRANCH"
+
+          [[durable_objects.bindings]]
+          name = "CODE_CLAIMS"
+          class_name = "CodeClaimDO"
+
+          [[durable_objects.bindings]]
+          name = "TEST_KV"
+          class_name = "E2EKV"
+
+          [[migrations]]
+          tag = "code-auto-debug-e2e-v1"
+          new_sqlite_classes = ["CodeClaimDO", "E2EKV"]
+          EOF
+
+          npx --yes wrangler@4 deploy --config wrangler.code-auto-debug-e2e.toml 2>&1 | tee /tmp/code-auto-debug-worker-deploy.log
+          echo "DO_PROVISIONED=true" >> "$GITHUB_ENV"
+          printf '%s' "$GITHUB_TOKEN" | npx --yes wrangler@4 secret put GH_PAT --config wrangler.code-auto-debug-e2e.toml
+          printf '%s' "$OPENROUTER_KEYS" | npx --yes wrangler@4 secret put OPENROUTER_KEYS --config wrangler.code-auto-debug-e2e.toml
+          printf '%s' "$BOOTSTRAP_SECRET" | npx --yes wrangler@4 secret put E2E_BOOTSTRAP_SECRET --config wrangler.code-auto-debug-e2e.toml
+          npx --yes wrangler@4 deploy --config wrangler.code-auto-debug-e2e.toml
+          sleep 2
+          WORKER_URL="$(grep -Eo 'https://[A-Za-z0-9.-]+\.workers\.dev' /tmp/code-auto-debug-worker-deploy.log | tail -n 1)"
+          test -n "$WORKER_URL" || { echo "::error::Could not determine isolated Worker URL"; exit 1; }
+          echo "WORKER_URL=$WORKER_URL" >> "$GITHUB_ENV"
+          echo "Isolated code-mode Worker deployed with Durable Object-backed test KV."
+
+      - name: Run real Worker failure injection, model repair and verification rerun
+        env:
+          WORKER_URL: ${{ env.WORKER_URL }}
+          WORKER_TEST_TOKEN: ${{ env.WORKER_TEST_TOKEN }}
+          BOOTSTRAP_SECRET: ${{ env.BOOTSTRAP_SECRET }}
+          TEST_USER: ${{ env.TEST_USER }}
+          CODE_BASE_BRANCH: ${{ env.CODE_BASE_BRANCH }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node tests/code-auto-debug-cloudflare-e2e.mjs
+
+      - name: Clean task branch and isolated Cloudflare resources
+        if: always()
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ -n "${PENDING_BRANCH:-}" ]; then
+            curl -sS -X DELETE "https://api.github.com/repos/$GITHUB_REPOSITORY/git/refs/heads/$PENDING_BRANCH" \
+              -H "Authorization: Bearer $GITHUB_TOKEN" \
+              -H "Accept: application/vnd.github+json" > /dev/null || true
+          fi
+          if [ -n "${WORKER_NAME:-}" ] && [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            CLEANUP_FAILED=0
+            if [ "${DO_PROVISIONED:-false}" = "true" ]; then
+              cat > wrangler.code-auto-debug-cleanup.toml <<EOF
+          name = "$WORKER_NAME"
+          main = "tests/workbench-cloudflare-e2e-cleanup-worker.mjs"
+          compatibility_date = "2025-01-01"
+          workers_dev = true
+
+          [[migrations]]
+          tag = "code-auto-debug-e2e-v1"
+          new_sqlite_classes = ["CodeClaimDO", "E2EKV"]
+
+          [[migrations]]
+          tag = "code-auto-debug-e2e-cleanup-v2"
+          deleted_classes = ["CodeClaimDO", "E2EKV"]
+          EOF
+              if ! npx --yes wrangler@4 deploy --config wrangler.code-auto-debug-cleanup.toml; then
+                echo "::error::Durable Object cleanup migration failed; preserving the isolated Worker."
+                CLEANUP_FAILED=1
+              fi
+            fi
+            if [ "$CLEANUP_FAILED" = "0" ]; then
+              SCRIPT_STATUS="$(curl -sS -o /tmp/code-auto-debug-worker-check.json -w '%{http_code}' "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$WORKER_NAME" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN")"
+              if [ "$SCRIPT_STATUS" = "200" ]; then
+                curl -fsS -X DELETE "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$WORKER_NAME" \
+                  -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" |
+                  python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("success"), d.get("errors")'
+              elif [ "$SCRIPT_STATUS" != "404" ]; then
+                echo "::error::Could not verify isolated Worker before deletion (HTTP $SCRIPT_STATUS)"
+                CLEANUP_FAILED=1
+              fi
+            fi
+            rm -f wrangler.code-auto-debug-e2e.toml wrangler.code-auto-debug-cleanup.toml
+            if [ "$CLEANUP_FAILED" != "0" ]; then exit 1; fi
+            echo "PASS: isolated Worker and both Durable Objects cleanup completed."
+          fi
+
+      - name: Delete disposable E2E trigger branch
+        if: always() && startsWith(github.ref, 'refs/heads/e2e/code-auto-debug/')
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const ref = context.ref.replace(/^refs\/heads\//, '');
+            await github.rest.git.deleteRef({ owner: context.repo.owner, repo: context.repo.repo, ref: 'heads/' + ref });

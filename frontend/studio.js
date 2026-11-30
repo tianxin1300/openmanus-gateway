@@ -24,6 +24,7 @@
   var KEY_ON = "om_code_mode", KEY_PROJ = "om_code_project", PROJECTS = [];
   var state = { on: false, project: window.OM_CODE_PROJECT || "聚合体" };
   var panelState = "";   // "" | "pending"（等你点推/不推）| "result"（已出结果，等你关掉）
+  var autoDebugTimer = null;
 
   function ls(k, v) {
     try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {}
@@ -292,14 +293,23 @@
     return panel;
   }
   function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
-  function hide() { clearTimeout(closeTimer); clearTimeout(expTimer); if (panel) panel.hidden = true; if (reopenBtn) reopenBtn.classList.remove("on"); panelState = ""; panelCollapsed = false; currentPending = null; }
+  function hide() { clearTimeout(closeTimer); clearTimeout(expTimer); clearTimeout(autoDebugTimer); if (panel) panel.hidden = true; if (reopenBtn) reopenBtn.classList.remove("on"); panelState = ""; panelCollapsed = false; currentPending = null; }
   function collapse() { clearTimeout(closeTimer); if (panel) panel.hidden = true; if (reopenBtn) reopenBtn.classList.add("on"); panelCollapsed = true; }
   function refreshPending(quiet) {
     if (refreshBusy) return Promise.resolve(); refreshBusy = true;
     if (stEl && !quiet) say("正在刷新待处理改动…");
     return api("/api/code/pending?repo=" + encodeURIComponent(state.project), { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
-      if (j && j.ok && j.pending && j.pending.edits && j.pending.edits.length) { currentPending = j.pending; render(j.pending); if (panelCollapsed) { panel.hidden = true; if (reopenBtn) reopenBtn.classList.add("on"); } }
-      else { currentPending = null; hide(); if (!quiet) toast("当前没有待处理的改动"); }
+      if (j && j.ok && j.pending && j.pending.edits && j.pending.edits.length) {
+        currentPending = j.pending; render(j.pending);
+        if (panelCollapsed) { panel.hidden = true; if (reopenBtn) reopenBtn.classList.add("on"); }
+        if (["verifying", "repairing", "rolling_back"].includes(j.pending.status)) {
+          clearTimeout(autoDebugTimer); autoDebugTimer = setTimeout(check, 2500);
+        } else clearTimeout(autoDebugTimer);
+      } else {
+        currentPending = null; hide();
+        if (j && j.auto_debug_result) toast(j.auto_debug_result.message || "自动修复失败，本次临时分支已回滚。");
+        else if (!quiet) toast("当前没有待处理的改动");
+      }
     }).catch(function (e) { if (!quiet) toast("刷新失败：" + (e && e.message || e)); })
       .finally(function () { refreshBusy = false; });
   }
@@ -417,8 +427,18 @@
     noBtn.addEventListener("click", function () { decide(false); }); yesBtn.addEventListener("click", function () { decide(true); });
     footer.appendChild(stEl); footer.appendChild(noBtn); footer.appendChild(yesBtn); root.appendChild(footer);
     root.hidden = !!panelCollapsed; if (reopenBtn) reopenBtn.classList.toggle("on", !!panelCollapsed); body.scrollTop = 0;
-    var left = typeof p.left === "number" ? p.left : 10 * 60 * 1000;
-    expTimer = setTimeout(function () { if (panelState !== "pending") return; hide(); toast("预览超过 10 分钟未处理，已自动丢弃"); clearOnServer().catch(function () {}); }, Math.max(1000, left));
+    if (["verifying", "repairing", "rolling_back"].includes(p.status)) {
+      yesBtn.disabled = true; noBtn.disabled = true;
+      if (p.status === "verifying") say("正在运行测试与构建；通过后才开放推送审核…");
+      else if (p.status === "repairing") say("测试失败，Agent 正在读取错误日志并自动修复（第 " + Number(p.auto_debug && p.auto_debug.attempts || 0) + " / " + Number(p.auto_debug && p.auto_debug.max_attempts || 2) + " 次）…");
+      else say("自动修复已达到上限，正在回滚本次临时分支…");
+    } else if (p.auto_debug && p.auto_debug.status === "passed") {
+      say("测试与构建已通过。请检查下面的 diff，再决定接受哪些文件。", "om-okc");
+    }
+    if (!["verifying", "repairing", "rolling_back"].includes(p.status)) {
+      var left = typeof p.left === "number" ? p.left : 10 * 60 * 1000;
+      expTimer = setTimeout(function () { if (panelState !== "pending") return; hide(); toast("预览超过 10 分钟未处理，已自动丢弃"); clearOnServer().catch(function () {}); }, Math.max(1000, left));
+    }
   }
   function busy(b) { if (yesBtn) yesBtn.disabled = b; if (noBtn) noBtn.disabled = b; if (fcBtn) fcBtn.disabled = b; }
   function say(text, cls) { if (!stEl) return; stEl.className = "om-st" + (cls ? " " + cls : ""); linkify(stEl, text); }

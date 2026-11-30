@@ -1,0 +1,143 @@
+import fs from 'node:fs';
+
+const workerUrl = String(process.env.WORKER_URL || '').replace(/\/$/, '');
+const token = process.env.WORKER_TEST_TOKEN || '';
+const repo = process.env.GITHUB_REPOSITORY || 'tianxin1300/openmanus-gateway';
+const githubToken = process.env.GITHUB_TOKEN || '';
+const bootstrapSecret = process.env.BOOTSTRAP_SECRET || '';
+const testUser = process.env.TEST_USER || '';
+const deadline = Date.now() + 18 * 60 * 1000;
+
+if (!workerUrl || !token || !githubToken || !bootstrapSecret || !testUser) throw new Error('Missing isolated Worker E2E configuration');
+
+const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const api = async (path, options = {}) => {
+  const response = await fetch(workerUrl + path, { ...options, headers: { ...headers, ...(options.headers || {}) } });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error('Worker API ' + path + ' returned HTTP ' + response.status + ': ' + String(body.msg || body.reply || 'request failed').slice(0, 400));
+  return body;
+};
+const savePendingBranch = branch => {
+  if (branch && process.env.GITHUB_ENV) fs.appendFileSync(process.env.GITHUB_ENV, 'PENDING_BRANCH=' + branch + '\n');
+};
+
+async function waitForPreview(branch, pendingId) {
+  const requestId = 'preview-' + String(pendingId).replace(/[^A-Za-z0-9._-]/g, '').slice(0, 80);
+  const end = Date.now() + 10 * 60 * 1000;
+  while (Date.now() < end) {
+    const url = new URL('https://api.github.com/repos/' + repo + '/actions/runs');
+    url.searchParams.set('branch', branch);
+    url.searchParams.set('event', 'workflow_dispatch');
+    url.searchParams.set('per_page', '30');
+    const response = await fetch(url, {
+      headers: { Authorization: 'Bearer ' + githubToken, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
+    });
+    if (response.ok) {
+      const data = await response.json();
+      const run = (data.workflow_runs || []).find(item => String(item.name || '').includes(requestId));
+      if (run && run.status === 'completed') return run.conclusion;
+    }
+    await sleep(5000);
+  }
+  return 'not-observed';
+}
+
+const seedResponse = await fetch(workerUrl + '/__e2e/seed', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'X-E2E-Secret': bootstrapSecret },
+  body: JSON.stringify({ token, user: testUser })
+});
+if (!seedResponse.ok) throw new Error('Could not seed isolated Worker test identity: HTTP ' + seedResponse.status);
+
+const sourceUrl = new URL('https://api.github.com/repos/' + repo + '/contents/tests/homepage-devbench.test.cjs');
+sourceUrl.searchParams.set('ref', process.env.CODE_BASE_BRANCH || 'main');
+const sourceResponse = await fetch(sourceUrl, {
+  headers: { Authorization: 'Bearer ' + githubToken, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
+});
+if (!sourceResponse.ok) throw new Error('Could not fetch target test source: HTTP ' + sourceResponse.status);
+const sourceData = await sourceResponse.json();
+const sourceText = Buffer.from(sourceData.content || '', 'base64').toString('utf8');
+
+const request = [
+  '请只修改 tests/homepage-devbench.test.cjs。',
+  '在文件末尾新增一个独立 node:test 用例，测试名称为 temporary auto-debug E2E injection。',
+  "在该测试中故意加入 assert.equal(1, 2, 'temporary failure injection')，这是本次隔离自动调试验收的故障注入，必须先让 npm test 失败。",
+  '不要改其他文件，不要推送到 main；本次任务必须留在当前临时分支，后续由自动调试 Agent 根据真实失败日志修复这个测试。',
+  '下面附上目标文件完整原文，供你构造一字不差的 SEARCH 块；不要再要求我补充文件上下文。',
+  '--- BEGIN tests/homepage-devbench.test.cjs ---',
+  sourceText,
+  '--- END tests/homepage-devbench.test.cjs ---'
+].join('\n');
+
+const started = await api('/api/code', {
+  method: 'POST',
+  body: JSON.stringify({ code_mode: true, code_project: '聚合体', text: request })
+});
+if (!started.ok || !started.pending) throw new Error('Code Mode did not create a pending task: ' + String(started.reply || started.msg || 'unknown response'));
+const overview = await api('/api/code/project-context?repo=' + encodeURIComponent(repo));
+if (!overview.ok || !overview.context || overview.context.path !== 'PROJECT_CONTEXT.md') {
+  throw new Error('Real Worker did not persist and expose PROJECT_CONTEXT.md before Agent execution');
+}
+if (!overview.context.content || !overview.context.content.includes('## 项目用途') ||
+    !overview.context.content.includes('## 完整文件结构') ||
+    Number(overview.context.fileCount || 0) < 1) {
+  throw new Error('Project overview content is incomplete or missing the full repository tree');
+}
+console.log('PASS: real Worker generated and exposed the project overview before the Agent task.');
+
+let lastPending = null;
+while (Date.now() < deadline) {
+  const state = await api('/api/code/pending?repo=' + encodeURIComponent(repo));
+  const pending = state.pending;
+  if (pending) {
+    lastPending = pending;
+    savePendingBranch(pending.branch);
+    console.log('Auto-debug state:', JSON.stringify({
+      status: pending.status,
+      attempts: pending.auto_debug && pending.auto_debug.attempts,
+      max_attempts: pending.auto_debug && pending.auto_debug.max_attempts,
+      verification: pending.auto_debug && pending.auto_debug.status
+    }));
+    if (pending.status === 'awaiting_approval' && pending.auto_debug && pending.auto_debug.status === 'passed') {
+      if (Number(pending.auto_debug.attempts || 0) < 1) throw new Error('Injected failing test passed without an automatic repair attempt');
+      if (pending.baseBranch !== process.env.CODE_BASE_BRANCH) throw new Error('Task branch did not use the isolated E2E base branch');
+      const repairedFileUrl = new URL('https://api.github.com/repos/' + repo + '/contents/tests/homepage-devbench.test.cjs');
+      repairedFileUrl.searchParams.set('ref', pending.branch);
+      const repairedFileResponse = await fetch(repairedFileUrl, {
+        headers: { Authorization: 'Bearer ' + githubToken, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }
+      });
+      if (!repairedFileResponse.ok) throw new Error('Could not inspect repaired task branch file: HTTP ' + repairedFileResponse.status);
+      const repairedFileData = await repairedFileResponse.json();
+      const repairedFileText = Buffer.from(repairedFileData.content || '', 'base64').toString('utf8');
+      if (!/test\(["']temporary auto-debug E2E injection["']/.test(repairedFileText)) {
+        throw new Error('Automatic repair removed the injected test instead of preserving it.');
+      }
+      if (!/assert\.equal\(1,\s*1,\s*["']temporary failure injection["']\)/.test(repairedFileText)) {
+        throw new Error('Automatic repair did not correct the failing assertion in place.');
+      }
+      const previewConclusion = await waitForPreview(pending.branch, pending.id);
+      console.log('Task branch Pages Preview conclusion:', previewConclusion);
+      const discarded = await api('/api/code/confirm', {
+        method: 'POST',
+        body: JSON.stringify({
+          repo, pending_id: pending.id, version: pending.version,
+          project: pending.project, operation_id: 'auto-debug-e2e-discard-' + Date.now(), yes: false
+        })
+      });
+      if (!discarded.ok || !discarded.discarded) throw new Error('Could not safely discard the repaired temporary branch: ' + String(discarded.reply || discarded.msg || 'unknown'));
+      console.log('PASS: real Worker + real OpenRouter repair + GitHub verification rerun succeeded; temporary branch discarded.');
+      process.exit(0);
+    }
+  } else if (state.auto_debug_result) {
+    savePendingBranch(state.auto_debug_result.branch);
+    throw new Error('Automatic repair ended without a passing verification: ' + String(state.auto_debug_result.message || 'rollback'));
+  }
+  await sleep(5000);
+}
+if (lastPending) savePendingBranch(lastPending.branch);
+throw new Error('Timed out waiting for real automatic repair; last state=' + JSON.stringify({
+  status: lastPending && lastPending.status,
+  attempts: lastPending && lastPending.auto_debug && lastPending.auto_debug.attempts,
+  last_error: lastPending && lastPending.auto_debug && lastPending.auto_debug.last_error
+}));

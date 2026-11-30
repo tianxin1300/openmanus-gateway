@@ -1685,6 +1685,17 @@ function codeApply(files, edits) {   // 在完整文件上逐块替换；SEARCH 
   });
   return { out, errs, done };
 }
+async function codePendingUpdate(env, user, repo, pending, patch, edits) {
+  const scopeRepo = codePendingRepo(env, repo || (pending && pending.repo));
+  if (!scopeRepo || !pending || String(pending.repo || "").toLowerCase() !== scopeRepo) return { ok: false, status: 403, msg: "项目作用域不匹配，拒绝更新待处理记录" };
+  const state = await codeClaimState(env, user, scopeRepo);
+  if (!state.ok) return { ok: false, status: 503, msg: state.msg || "读取待处理版本失败" };
+  if (!state.pending || state.pending.id !== pending.id) return { ok: false, status: 409, conflict: true, msg: "待处理任务已变化" };
+  return await codeClaimCall(env, user, scopeRepo, "update", {
+    pending_id: pending.id, version: Number(state.version), patch: patch || {},
+    ...(Array.isArray(edits) ? { edits } : {})
+  });
+}
 function codePendingRepo(env, repo) {
   const value = String(repo || "").trim().toLowerCase();
   return codeRepoOk(env, value) ? value : "";
@@ -1707,7 +1718,7 @@ async function codeClaimState(env, user, repo) {
   return await r.json().catch(() => ({ ok: false, msg: "Durable Object 返回了无效响应" }));
 }
 function codePendingActive(p) {
-  return p && Array.isArray(p.edits) && p.edits.length && ["awaiting_approval", "applying", "partial", "conflict", "failed"].includes(p.status || "awaiting_approval");
+  return p && Array.isArray(p.edits) && p.edits.length && ["awaiting_approval", "applying", "partial", "conflict", "failed", "verifying", "repairing", "rolling_back"].includes(p.status || "awaiting_approval");
 }
 async function codePendingLoad(env, user, repo) {
   const scopeRepo = codePendingRepo(env, repo);
@@ -1741,12 +1752,13 @@ async function codePendingCreate(env, user, repo, pending) {
 const CODE_PENDING_TTL_MS = 600000;   // v108：待处理改动 10 分钟没点「接受 / 拒绝」就自动过期
 
 // 丢弃采用 DO 原子占位：先锁定 pending（拒绝 applying），再删 GitHub 分支，最后按 id/version 清记录。
-async function codePendingDiscard(env, user, repo, pending) {
+async function codePendingDiscard(env, user, repo, pending, internalAutoDebug = false) {
   const scopeRepo = codePendingRepo(env, repo || (pending && pending.repo));
   if (!scopeRepo) return { ok: false, status: 403, cleared: false, msg: "必须指定 CODE_REPOS 白名单内的项目", reply: "项目授权无效，未清理任何待处理修改。" };
   const p = pending || (await codePendingLoad(env, user, scopeRepo));
   if (!p) return { ok: true, branch_deleted: false, cleared: true, skipped: true };
   if (String(p.repo || "").toLowerCase() !== scopeRepo) return { ok: false, status: 409, cleared: false, msg: "待处理修改不属于当前项目，拒绝清理", reply: "待处理修改属于其他项目，未执行清理。" };
+  if (["verifying", "repairing", "rolling_back"].includes(p.status) && !internalAutoDebug) return { ok: false, status: 409, cleared: false, msg: "自动测试/修复/回滚期间不能手动清理，避免分支被并发删除", reply: "自动测试或修复尚未结束，暂时不能清理这条任务。" };
   const state = await codeClaimState(env, user, scopeRepo);
   if (!state.ok) return { ok: false, status: 503, cleared: false, msg: state.msg || "无法读取待处理状态", reply: "无法确认旧操作状态，已停止清理；原记录保留。" };
   if (!state.pending || state.pending.id !== p.id) return { ok: false, status: 409, cleared: false, msg: "待处理修改已变化，拒绝清理过期快照", reply: "待处理修改状态已变化，未执行清理；请刷新后重试。" };
@@ -1801,19 +1813,198 @@ async function codePendingSweep(env) {
   return { count, checked: names.length, failed };
 }
 
+
+function codeAutoDebugTestIntegrity(beforeFiles, afterFiles) {
+  const count = (source, pattern) => (String(source || "").match(pattern) || []).length;
+  for (const path of Object.keys(afterFiles || {})) {
+    if (!/(^|\/)tests\/.*\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(path) && !/\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(path)) continue;
+    const before = String(beforeFiles && beforeFiles[path] || "");
+    const after = String(afterFiles[path] || "");
+    const beforeTests = count(before, /\b(?:test|it|describe)\s*\(/g);
+    const afterTests = count(after, /\b(?:test|it|describe)\s*\(/g);
+    const beforeAssertions = count(before, /\bassert\.[A-Za-z_$][\w$]*\s*\(|\bexpect\s*\(/g);
+    const afterAssertions = count(after, /\bassert\.[A-Za-z_$][\w$]*\s*\(|\bexpect\s*\(/g);
+    const beforeSkips = count(before, /\b(?:test|it|describe)\.(?:skip|todo)\s*\(/g);
+    const afterSkips = count(after, /\b(?:test|it|describe)\.(?:skip|todo)\s*\(/g);
+    if (afterTests < beforeTests || afterAssertions < beforeAssertions || afterSkips > beforeSkips) {
+      return { ok: false, msg: "自动修复安全检查拒绝：不得删除测试或断言，也不得把测试改成 skip/todo；请保留测试结构，只修正失败断言。" };
+    }
+  }
+  return { ok: true };
+}
+
+async function codeAutoDebugRepair(env, user, pending) {
+  const repo = pending.repo, branch = pending.branch;
+  const paths = [...new Set((pending.edits || []).map((edit) => String(edit.path || "")).filter(Boolean))];
+  if (!paths.length) return { ok: false, msg: "待修复任务没有可定位的变更文件" };
+  const files = {}, shas = {};
+  for (const path of paths) {
+    const current = await codeGetFile(env, repo, path, branch);
+    if (!current.ok || !current.exists) return { ok: false, msg: "读取临时分支文件失败：" + path + "：" + (current.msg || "文件不存在") };
+    files[path] = current.text; shas[path] = current.sha;
+  }
+  const context = env.KV ? await env.KV.get("code:project-context:" + repo.toLowerCase(), "json").catch(() => null) : null;
+  const auto = pending.auto_debug || {};
+  const system = codeEditRules({ names: [pending.project || "项目"], repo }) +
+    "\n现在执行自动调试：只修复下面真实测试/构建日志指出的问题；必须保留本次任务新增或修改的全部测试用例和断言，不得删除测试、删除断言、skip/todo、条件化绕过或降低测试强度；对失败断言只做最小纠正。不要修改无关文件，只能修改本次任务已经改动的文件。输出必须使用原有 SEARCH/REPLACE 修改块格式；如果无法安全修复，只回复 ASK: 无法安全定位的唯一原因。";
+  const userMessage = [
+    "项目全景：", context && context.content ? context.content : "（项目全景暂不可用）",
+    "\n本次验证失败步骤：" + String(auto.failed_step || "测试/构建"),
+    "\n失败日志（已脱敏）：", (auto.error_lines || []).join("\n"),
+    "\n本次任务涉及文件：",
+    paths.map((path) => "\n===== " + path + " =====\n" + codeCut(files[path], 14000)).join("\n")
+  ].join("\n");
+  const response = await codeLLM(env, [{ role: "system", content: system }, { role: "user", content: userMessage }], 60000);
+  if (!response.text) return { ok: false, msg: "自动修复模型不可用：" + ((response.tried || []).join("；") || "没有模型返回内容") };
+  const edits = codeParseEdits(response.text);
+  if (!edits.length) return { ok: false, msg: "模型没有返回可应用的 SEARCH/REPLACE 修复块" };
+  const applied = codeApply(files, edits);
+  if (applied.errs.length || !applied.done.length) return { ok: false, msg: "自动修复块无法安全应用：" + applied.errs.map((item) => item.msg).join("；") };
+  const integrity = codeAutoDebugTestIntegrity(files, applied.out);
+  if (!integrity.ok) return { ok: false, msg: integrity.msg };
+  const changedPaths = [...new Set(applied.done.map((item) => item.path))];
+  for (const path of changedPaths) {
+    const saved = await codeUpdateFile(env, repo, path, applied.out[path], "OpenManus auto-debug repair " + Number(auto.attempts || 0), branch, shas[path]);
+    if (!saved.ok) return { ok: false, msg: "自动修复写入临时分支失败：" + path + "：" + saved.msg };
+  }
+  const ref = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + branch));
+  const headSha = String(ref.data && ref.data.object && ref.data.object.sha || "");
+  if (!ref.ok || !/^[0-9a-f]{40}$/i.test(headSha)) return { ok: false, msg: "自动修复后无法确认临时分支 SHA" };
+  const requestId = "repair-" + String(pending.id).replace(/[^A-Za-z0-9._-]/g, "").slice(0, 40) + "-" + Number(auto.attempts || 0) + "-" + rand(6);
+  const dispatched = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW + "/dispatches", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ref: branch, inputs: { request_id: requestId, ref: branch } })
+  });
+  if (!dispatched.ok) return { ok: false, msg: "修复已写入，但无法重新启动验证：" + dispatched.msg };
+  const nextAuto = {
+    ...auto, status: "verifying", request_id: requestId, run_id: "",
+    run_url: "", head_sha: headSha, last_repair_model: response.from || "",
+    last_repair_summary: String(response.text).replace(new RegExp(CODE_BLOCK_RE.source, "g"), "").slice(0, 500),
+    repair_started_at: 0, last_error: ""
+  };
+  const updated = await codePendingUpdate(env, user, repo, pending, { status: "verifying", auto_debug: nextAuto }, pending.edits.concat(applied.done));
+  if (!updated.ok) return { ok: false, msg: "修复提交已写入，但待处理状态更新失败：" + (updated.msg || "版本冲突") };
+  return { ok: true, pending: updated.pending };
+}
+async function codeAutoDebugTick(env, user, repo, pending) {
+  if (!pending || !pending.auto_debug) return { ok: true, pending };
+  let auto = pending.auto_debug;
+  if (pending.status === "repairing") {
+    if (Date.now() - Number(auto.repair_started_at || 0) < 120000) return { ok: true, pending, working: true };
+    const reset = await codePendingUpdate(env, user, repo, pending, {
+      status: "verifying",
+      auto_debug: { ...auto, status: "verifying", last_error: "自动修复请求超时，重新检查失败日志", repair_started_at: 0 }
+    });
+    return { ok: !!reset.ok, pending: reset.pending || pending, msg: reset.msg || "" };
+  }
+  if (pending.status !== "verifying" || auto.status !== "verifying") return { ok: true, pending };
+  const base = "https://api.github.com/repos/" + repo;
+  const listed = await codeGhApi(env, base + "/actions/workflows/" + CODE_VERIFY_WORKFLOW + "/runs?event=workflow_dispatch&per_page=30");
+  if (!listed.ok) return { ok: false, pending, msg: "读取自动验证状态失败：" + listed.msg };
+  const marker = "verify-project · " + auto.request_id;
+  const run = (listed.data && listed.data.workflow_runs || []).find((item) => String(item.name || "") === marker);
+  if (!run) return { ok: true, pending, queued: true };
+  if (run.status !== "completed") {
+    if (String(auto.run_id || "") !== String(run.id)) {
+      const updated = await codePendingUpdate(env, user, repo, pending, {
+        auto_debug: { ...auto, run_id: String(run.id), run_url: run.html_url || "", status: "verifying" }
+      });
+      return { ok: !!updated.ok, pending: updated.pending || pending, running: true };
+    }
+    return { ok: true, pending, running: true };
+  }
+  const details = await codeGhApi(env, base + "/actions/runs/" + encodeURIComponent(String(run.id)));
+  const conclusion = String(details.data && details.data.conclusion || run.conclusion || "");
+  if (conclusion === "success") {
+    const previewRequestId = "preview-" + String(pending.id).replace(/[^A-Za-z0-9._-]/g, "").slice(0, 80);
+    const preview = await codeGhApi(env, base + "/actions/workflows/deploy-branch-preview.yml/dispatches", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ref: pending.branch, inputs: { request_id: previewRequestId, ref: pending.branch } })
+    });
+    const autoPassed = { ...auto, status: "passed", conclusion: "success", run_id: String(run.id), run_url: run.html_url || "", error_lines: [], failed_step: "" };
+    const updated = await codePendingUpdate(env, user, repo, pending, {
+      status: "awaiting_approval", auto_debug: autoPassed,
+      preview_mode: preview.ok ? "pages" : "",
+      preview_request_id: previewRequestId,
+      preview_url: preview.ok ? codeTempPreview(pending.branch, repo) : "",
+      preview_status: preview.ok ? "pending" : "failed",
+      preview_error: preview.ok ? "" : (preview.msg || "测试通过，但 Pages Preview 未能启动"),
+      warn: preview.ok ? (pending.warn || []) : [...(pending.warn || []), "测试已通过，但预览未能启动：" + (preview.msg || "未知错误")]
+    });
+    return { ok: !!updated.ok, pending: updated.pending || pending, passed: !!updated.ok, msg: updated.msg || "" };
+  }
+  const jobs = await codeGhApi(env, base + "/actions/runs/" + encodeURIComponent(String(run.id)) + "/jobs?per_page=30");
+  const failedJob = (jobs.data && jobs.data.jobs || []).find((job) => job.conclusion === "failure") || (jobs.data && jobs.data.jobs || [])[0];
+  const failedStep = failedJob && (failedJob.steps || []).find((step) => step.conclusion === "failure");
+  // GitHub's job-logs endpoint redirects to a ZIP archive, not plain text.
+  // The verification workflow publishes bounded/redacted diagnostics in a Check Run.
+  const diagnosticSha = String(auto.head_sha || run.head_sha || "");
+  const diagnosticResult = /^[0-9a-f]{40}$/i.test(diagnosticSha)
+    ? await codeGhApi(env, base + "/commits/" + encodeURIComponent(diagnosticSha) + "/check-runs?check_name=" + encodeURIComponent("OpenManus verification diagnostics") + "&per_page=100")
+    : { ok: false, msg: "验证提交 SHA 不可用" };
+  const diagnostic = (diagnosticResult.data && diagnosticResult.data.check_runs || []).find((item) =>
+    String(item.external_id || "") === String(auto.request_id || "") &&
+    item.conclusion === "failure"
+  );
+  if (!diagnostic || !diagnostic.output || !String(diagnostic.output.summary || "").trim()) {
+    return { ok: true, pending, diagnostics_pending: true, msg: "验证失败，但尚未取得对应任务的脱敏诊断 Check Run；暂不调用模型盲修。" };
+  }
+  const errorLines = codeVerifyErrorLines(diagnostic.output.summary);
+  if (Number(auto.attempts || 0) >= Number(auto.max_attempts || 2)) {
+    const rolling = await codePendingUpdate(env, user, repo, pending, {
+      status: "rolling_back",
+      auto_debug: { ...auto, status: "rolling_back", conclusion, run_id: String(run.id), run_url: run.html_url || "", error_lines: errorLines, failed_step: failedStep && failedStep.name || "测试/构建" }
+    });
+    if (!rolling.ok) return { ok: false, pending, msg: "达到修复上限，但无法安全锁定回滚状态：" + (rolling.msg || "版本冲突") };
+    const removed = await codePendingDiscard(env, user, repo, rolling.pending, true);
+    const result = {
+      ok: false, rolled_back: !!removed.cleared,
+      message: removed.cleared ? "自动修复达到上限（" + Number(auto.max_attempts || 2) + " 次），本次临时分支已回滚清理；原基线和用户已有改动未覆盖。" : "自动修复达到上限，但临时分支清理失败，待处理记录保留：" + (removed.msg || "未知错误"),
+      error_lines: errorLines, run_url: run.html_url || "", branch: pending.branch, at: Date.now()
+    };
+    if (env.KV) await env.KV.put("code:auto-debug-result:" + user + ":" + repo, JSON.stringify(result), { expirationTtl: 86400 }).catch(() => {});
+    return { ok: false, pending: removed.cleared ? null : (rolling.pending || pending), rolled_back: !!removed.cleared, cleanup_pending: !removed.cleared, result };
+  }
+  const repairState = {
+    ...auto, status: "repairing", attempts: Number(auto.attempts || 0) + 1,
+    run_id: String(run.id), run_url: run.html_url || "", error_lines: errorLines,
+    failed_step: failedStep && failedStep.name || "测试/构建", repair_started_at: Date.now()
+  };
+  const locked = await codePendingUpdate(env, user, repo, pending, { status: "repairing", auto_debug: repairState });
+  if (!locked.ok) return { ok: false, pending, msg: "自动修复抢占失败：" + (locked.msg || "待处理版本已变化") };
+  const repaired = await codeAutoDebugRepair(env, user, locked.pending);
+  if (!repaired.ok) {
+    const retryState = { ...repairState, status: "verifying", last_error: repaired.msg, repair_started_at: 0 };
+    const reset = await codePendingUpdate(env, user, repo, locked.pending, { status: "verifying", auto_debug: retryState });
+    return { ok: !!reset.ok, pending: reset.pending || locked.pending, repair_error: repaired.msg };
+  }
+  return { ok: true, pending: repaired.pending, repaired: true };
+}
+
 function codePendingView(p) {
-  if (!p || !Array.isArray(p.edits) || !p.edits.length || !["awaiting_approval", "applying", "partial", "conflict", "failed"].includes(p.status || "awaiting_approval")) return null;
-  return { id: p.id || "", pending_id: p.id || "", version: Number(p.version) || 1, project: p.project || "", status: p.status || "awaiting_approval", repo: p.repo, branch: p.branch, baseBranch: p.baseBranch || "main", preview_url: p.preview_url || codeTempPreview(p.branch), summary: p.summary, at: p.at, updatedAt: p.updatedAt || p.at, warn: p.warn || [], edits: p.edits.map((e) => ({ path: e.path, line: e.line || 0, old: codeCut(e.old, 4000), new: codeCut(e.new, 4000) })) };
+  if (!p || !Array.isArray(p.edits) || !p.edits.length || !["awaiting_approval", "applying", "partial", "conflict", "failed", "verifying", "repairing", "rolling_back"].includes(p.status || "awaiting_approval")) return null;
+  return {
+    id: p.id || "", pending_id: p.id || "", version: Number(p.version) || 1,
+    project: p.project || "", status: p.status || "awaiting_approval", repo: p.repo,
+    branch: p.branch, baseBranch: p.baseBranch || "main",
+    preview_url: p.preview_url || "", preview_status: p.preview_status || "",
+    preview_error: p.preview_error || "", auto_debug: p.auto_debug || null,
+    summary: p.summary, at: p.at, updatedAt: p.updatedAt || p.at, warn: p.warn || [],
+    edits: p.edits.map((e) => ({ path: e.path, line: e.line || 0, old: codeCut(e.old, 4000), new: codeCut(e.new, 4000) }))
+  };
 }
 const codeBalanceWarn = (a, b) => ["{}", "()", "[]"].filter((p) => { const d = (t) => t.split(p[0]).length - t.split(p[1]).length; return d(a) !== d(b); });
 const codeCut = (s, n) => { s = String(s); return s.length > n ? s.slice(0, n) + "…（共 " + s.length + " 字）" : s; };
 async function codeProject(env, user, proj, req, history, ui) {
-  const branch = "main", deadline = Date.now() + 170000, tag = proj.names[0], scopeRepo = codePendingRepo(env, proj.repo);
+  const branch = String(env.CODE_BASE_BRANCH || "main"), deadline = Date.now() + 170000, tag = proj.names[0], scopeRepo = codePendingRepo(env, proj.repo);
   if (!scopeRepo) return { ok: false, reply: "当前项目不在 CODE_REPOS 授权名单内，拒绝读取或写入待处理修改。" };
   if (!req) return { ok: false, reply: "想改什么？请说明功能，或给出文件名 / 路径（例如 studio.js、tests/example.test.js）。（你现在在代码模式里，直接说就行。）" };
   if (!env.KV || !env.CODE_CLAIMS) return { ok: false, reply: "❌ 代码推送需要 CODE_CLAIMS Durable Object 绑定，未启用 KV 模拟锁" };
   const previous = await codePendingLoad(env, user, scopeRepo);
   if (codePendingActive(previous)) {
+    if (["verifying", "repairing", "rolling_back"].includes(previous.status)) {
+      return { ok: false, pending: true, reply: "上一项任务正在自动测试、修复或回滚；为避免并发修改同一临时分支，本次新任务暂未启动。" };
+    }
     if ((previous.status || "awaiting_approval") === "applying") {
       return { ok: false, reply: "上一项修改正在执行接受操作，当前操作已保留，没有被新消息丢弃。请等本次执行结束后再提交新的修改需求。" };
     }
@@ -1900,28 +2091,48 @@ async function codeProject(env, user, proj, req, history, ui) {
     const staged = await codeUpdateFile(env, proj.repo, path, final.out[path], "OpenManus preview: " + summary, temp.branch, current.sha);
     if (!staged.ok) { await codeDeleteBranch(env, proj.repo, temp.branch); return { ok: false, reply: "❌ 临时分支暂存失败：" + path + "：" + staged.msg + "；临时分支已清理。" }; }
   }
-  const previewRequestId = "preview-" + pendingId.replace(/[^A-Za-z0-9._-]/g, "").slice(0, 100);
-  const previewDispatch = proj.repo === "tianxin1300/openmanus-gateway"
-    ? await codeGhApi(env, "https://api.github.com/repos/" + proj.repo + "/actions/workflows/deploy-branch-preview.yml/dispatches", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ref: temp.branch, inputs: { request_id: previewRequestId, ref: temp.branch } })
-      })
-    : { ok: false, msg: "该项目仓库尚未配置独立 Pages 预览工作流" };
-  const previewUrl = previewDispatch.ok ? codeTempPreview(temp.branch, proj.repo) : "";
-  const pending = { id: pendingId, project: tag, repo: proj.repo, branch: temp.branch, baseBranch: temp.base, baseCommit: temp.sha, staged_on_branch: true, preview_url: previewUrl, preview_error: previewDispatch.ok ? "" : previewDispatch.msg, preview_request_id: previewRequestId, status: "awaiting_approval", edits: good.map((g, i) => ({ path: final.done[i] ? final.done[i].path : g.path, line: final.done[i] ? final.done[i].line : 0, old: g.old, new: g.new })), baseSha, summary, warn: previewDispatch.ok ? warn : [...warn, "临时预览构建未能启动：" + previewDispatch.msg], at: Date.now(), updatedAt: Date.now(), created_at: Date.now() };
+  const autoDebugEnabled = proj.repo === "tianxin1300/openmanus-gateway";
+  let autoDebug = null, pendingStatus = "awaiting_approval";
+  if (autoDebugEnabled) {
+    const branchHead = await codeGhApi(env, codeGitRefUrl(proj.repo, "heads/" + temp.branch));
+    const headSha = String(branchHead.data && branchHead.data.object && branchHead.data.object.sha || "");
+    if (!branchHead.ok || !/^[0-9a-f]{40}$/i.test(headSha)) { await codeDeleteBranch(env, proj.repo, temp.branch); return { ok: false, reply: "❌ 无法确认临时分支提交 SHA，已清理本次临时分支。" }; }
+    const verifyRequestId = "verify-" + pendingId.replace(/[^A-Za-z0-9._-]/g, "").slice(0, 80);
+    const verifyDispatch = await codeGhApi(env, "https://api.github.com/repos/" + proj.repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW + "/dispatches", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ref: temp.branch, inputs: { request_id: verifyRequestId, ref: temp.branch } })
+    });
+    if (!verifyDispatch.ok) { await codeDeleteBranch(env, proj.repo, temp.branch); return { ok: false, reply: "❌ 自动验证工作流未能启动，本次临时分支已清理：" + verifyDispatch.msg }; }
+    pendingStatus = "verifying";
+    autoDebug = { status: "verifying", attempts: 0, max_attempts: 2, request_id: verifyRequestId, workflow: CODE_VERIFY_WORKFLOW, head_sha: headSha, run_id: "", run_url: "", error_lines: [], failed_step: "", started_at: Date.now(), repair_started_at: 0 };
+  } else {
+    warn.push("该仓库尚未配置自动测试/自动修复工作流；当前改动仍在临时分支，请人工核验后再决定推送。");
+  }
+  const pending = {
+    id: pendingId, project: tag, repo: proj.repo, branch: temp.branch,
+    baseBranch: temp.base, baseCommit: temp.sha, staged_on_branch: true,
+    preview_url: "", preview_error: "", preview_request_id: "", preview_status: "not_started",
+    status: pendingStatus, auto_debug: autoDebug,
+    edits: good.map((g, i) => ({ path: final.done[i] ? final.done[i].path : g.path, line: final.done[i] ? final.done[i].line : 0, old: g.old, new: g.new })),
+    baseSha, summary, warn, at: Date.now(), updatedAt: Date.now(), created_at: Date.now()
+  };
   const created = await codePendingCreate(env, user, scopeRepo, pending);
   if (!created.ok) { await codeDeleteBranch(env, proj.repo, temp.branch); return { ok: false, pending: !!created.pending, reply: created.msg || "已有待推送修改，请先处理完成" }; }
   const explain = String(last).replace(new RegExp(CODE_BLOCK_RE.source, "g"), "").replace(/```[^\n]*\n?/g, "").trim();
   const tail = (warn.length ? "\n\n⚠️ " + warn.join("；") + "（可能是括号写漏了，推之前请留意）" : "") + (res.errs.length ? "\n\n⚠️ 另有 " + res.errs.length + " 处没能应用，已跳过。" : "");
   const head = explain ? codeCut(explain, 300) + "\n\n" : "";
-  if (ui) return { ok: true, pending: true, model, reply: head + "已生成 " + final.done.length + " 处改动（" + tag + "）：\n" + final.done.map((d, i) => (i + 1) + ". " + d.path + " 第 " + d.line + " 行").join("\n") + tail };
-  return { ok: true, pending: true, model, reply: head + "改动预览（" + tag + "，共 " + final.done.length + " 处）：\n" + final.done.map((d, i) => (i + 1) + ". " + d.path + " 第 " + d.line + " 行\n- " + codeCut(d.old, 400).replace(/\n/g, "\n- ") + "\n+ " + codeCut(d.new, 400).replace(/\n/g, "\n+ ")).join("\n\n") + tail + "\n\n要推上去吗？" };
+  const validationNote = pending.auto_debug
+    ? "正在自动测试；失败时 Agent 最多修复 2 次，通过后才开放审核推送。"
+    : "该仓库尚未配置自动验证/修复流程，请人工核验临时分支后再决定推送。";
+  if (ui) return { ok: true, pending: true, model, reply: head + "已生成 " + final.done.length + " 处改动（" + tag + "）。" + validationNote + tail };
+  return { ok: true, pending: true, model, reply: head + "已生成改动预览（" + tag + "，共 " + final.done.length + " 处）。" + validationNote + tail };
 }
 async function codeConfirm(env, user, yes, input = {}) {
   const scopeRepo = codePendingRepo(env, input.repo);
   if (!scopeRepo) return { ok: false, reply: "确认请求缺少有效项目仓库，已拒绝操作。" };
   const pending = await codePendingLoad(env, user, scopeRepo);
   if (!pending || !Array.isArray(pending.edits) || !pending.edits.length) return { ok: false, reply: "没有待推送的修改（可能放了超过 1 小时，已经过期）。" };
+  if (["verifying", "repairing", "rolling_back"].includes(pending.status)) return { ok: false, pending: true, reply: "自动测试/修复尚未完成，当前不能接受或拒绝；请等待自动验证结果。" };
   const pendingId = String(input.pending_id || ""), project = String(input.project || ""), operationId = String(input.operation_id || ""), version = Number(input.version);
   if (!pendingId || !project || !operationId || !Number.isInteger(version)) return { ok: false, msg: "确认请求必须带 pending_id、version、project、operation_id" };
   const claim = await codeClaimCall(env, user, scopeRepo, "claim", { pending_id: pendingId, version, project, operation_id: operationId, yes });
@@ -9901,13 +10112,23 @@ async function handle(request, env, ctx) {
     if (path === "/api/code/pending" && request.method === "GET") {
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      const pend = await codePendingLoad(env, user, String(url.searchParams.get("repo") || ""));
-      // v108：分支在 GitHub 上已经不存在（比如被手动删了）→ 读到即自动丢弃，不留死记录卡死下一次改动
+      const repo = String(url.searchParams.get("repo") || "");
+      let pend = await codePendingLoad(env, user, repo);
+      let autoDebugResult = null;
+      if (pend && ["verifying", "repairing", "rolling_back"].includes(pend.status)) {
+        const tick = await codeAutoDebugTick(env, user, repo, pend);
+        if (tick && tick.pending) pend = tick.pending;
+        else {
+          pend = await codePendingLoad(env, user, repo);
+          autoDebugResult = tick && tick.result || null;
+        }
+      }
       if (codePendingActive(pend) && pend.repo && pend.branch) {
         const alive = await codeGhApi(env, codeGitRefUrl(pend.repo, "heads/" + pend.branch));
-        if (!alive.ok && alive.status === 404) { await codePendingDiscard(env, user, String(url.searchParams.get("repo") || ""), pend); return json({ ok: true, pending: null, expired: true }); }
+        if (!alive.ok && alive.status === 404) { await codePendingDiscard(env, user, repo, pend); return json({ ok: true, pending: null, expired: true }); }
       }
-      return json({ ok: true, pending: codePendingView(pend) });
+      if (!pend && !autoDebugResult && env.KV) autoDebugResult = await env.KV.get("code:auto-debug-result:" + user + ":" + String(repo).toLowerCase(), "json").catch(() => null);
+      return json({ ok: true, pending: codePendingView(pend), auto_debug_result: autoDebugResult });
     }
     if (path === "/api/code/confirm" && request.method === "POST") {
       const b = await request.json().catch(() => ({}));
@@ -10185,7 +10406,8 @@ export class CodeClaimDO {
     const value = await this.storage.get("claim");
     if (!value) return null;
     const createdAt = (value.pending && value.pending.created_at) || value.created_at || 0;
-    if ((value.expires_at && value.expires_at <= Date.now()) || (createdAt && Date.now() - createdAt >= CODE_PENDING_TTL_MS)) {
+    const activeWork = value.pending && ["verifying", "repairing", "rolling_back"].includes(value.pending.status);
+    if ((value.expires_at && value.expires_at <= Date.now()) || (!activeWork && createdAt && Date.now() - createdAt >= CODE_PENDING_TTL_MS)) {
       const p = value.pending;
       if (p && ["applying", "discarding"].includes(p.status)) {
         await this.storage.setAlarm(Date.now() + 60000);
@@ -10263,11 +10485,13 @@ export class CodeClaimDO {
       const current = await this.load(), incoming = body.pending;
       if (!incoming || !incoming.id || !incoming.project || !Array.isArray(incoming.edits) || !incoming.edits.length) return this.response({ ok: false, msg: "缺少有效 pending" }, 400);
       if (!body.repo || String(incoming.repo || "").toLowerCase() !== String(body.repo).toLowerCase()) return this.response({ ok: false, msg: "待处理仓库与 Durable Object 项目作用域不一致" }, 403);
-      if (current && current.pending && ["awaiting_approval", "applying", "discarding", "partial", "conflict", "failed"].includes(current.pending.status || "awaiting_approval")) return this.response({ ok: false, conflict: true, pending: current.pending, msg: "已有待处理修改" }, 409);
-      incoming.status = "awaiting_approval"; incoming.version = 1; incoming.updatedAt = now;
-      if (!incoming.created_at) incoming.created_at = now;   // v108：记录创建时间，10 分钟后自动过期
-      await this.save({ pending: incoming, created_at: now, version: 1, claims: {}, results: {}, expires_at: now + CODE_PENDING_TTL_MS });
-      await this.storage.setAlarm(now + CODE_PENDING_TTL_MS);
+      if (current && current.pending && ["awaiting_approval", "applying", "discarding", "partial", "conflict", "failed", "verifying", "repairing", "rolling_back"].includes(current.pending.status || "awaiting_approval")) return this.response({ ok: false, conflict: true, pending: current.pending, msg: "已有待处理修改" }, 409);
+      const autoVerifying = incoming.status === "verifying";
+      incoming.status = autoVerifying ? "verifying" : "awaiting_approval"; incoming.version = 1; incoming.updatedAt = now;
+      if (!incoming.created_at) incoming.created_at = now;
+      const ttl = autoVerifying ? 45 * 60 * 1000 : CODE_PENDING_TTL_MS;
+      await this.save({ pending: incoming, created_at: now, version: 1, claims: {}, results: {}, expires_at: now + ttl });
+      await this.storage.setAlarm(now + ttl);
       return this.response({ ok: true, pending: incoming, version: 1 });
     }
     if (action === "claim") {
@@ -10282,6 +10506,29 @@ export class CodeClaimDO {
       p.status = "applying"; p.updatedAt = now; p.operation_id = operationId;
       await this.save(current);
       return this.response({ ok: true, claimed: true, pending: p, version: current.version, operation_id: operationId });
+    }
+    if (action === "update") {
+      const current = await this.load(), p = current && current.pending;
+      if (!current || !p || String(p.repo || "").toLowerCase() !== String(body.repo || "").toLowerCase() ||
+          p.id !== String(body.pending_id || "") || Number(current.version) !== Number(body.version)) {
+        return this.response({ ok: false, conflict: true, msg: "待处理修改已变化，自动验证状态更新被拒绝" }, 409);
+      }
+      if (["applying", "discarding"].includes(p.status) || Object.keys(current.claims || {}).length) {
+        return this.response({ ok: false, busy: true, msg: "待处理修改正在执行接受/丢弃操作" }, 409);
+      }
+      const patch = body.patch && typeof body.patch === "object" ? body.patch : {};
+      const allowed = ["status", "auto_debug", "preview_url", "preview_error", "preview_request_id", "preview_run_id", "preview_run_url", "preview_status", "preview_mode", "warn", "summary"];
+      for (const key of allowed) if (Object.prototype.hasOwnProperty.call(patch, key)) p[key] = patch[key];
+      if (Array.isArray(body.edits)) p.edits = body.edits;
+      p.updatedAt = now;
+      current.version = Number(current.version || 0) + 1;
+      p.version = current.version;
+      const activeWork = ["verifying", "repairing", "rolling_back"].includes(p.status);
+      if (activeWork) current.expires_at = now + 45 * 60 * 1000;
+      else { p.created_at = now; current.created_at = now; current.expires_at = now + CODE_PENDING_TTL_MS; }
+      await this.save(current);
+      await this.storage.setAlarm(current.expires_at);
+      return this.response({ ok: true, pending: p, version: current.version });
     }
     if (action === "finish") {
       const current = await this.load(), p = current && current.pending, operationId = String(body.operation_id || "");
@@ -10299,7 +10546,7 @@ export class CodeClaimDO {
       const pendingId = String(body.pending_id || ""), version = Number(body.version);
       if (!current || !p || String(p.repo || "").toLowerCase() !== String(body.repo || "").toLowerCase() || !pendingId || p.id !== pendingId || !Number.isInteger(version) || Number(current.version) !== version) return this.response({ ok: false, conflict: true, msg: "待处理内容已变化或不属于当前项目，拒绝丢弃" }, 409);
       if (p.status === "applying" || Object.keys(current.claims || {}).length) return this.response({ ok: false, busy: true, msg: "这项修改正在执行接受操作，不能自动丢弃" }, 409);
-      if (!["awaiting_approval", "partial", "conflict", "failed"].includes(p.status || "awaiting_approval")) return this.response({ ok: false, busy: true, msg: "当前状态不允许丢弃：" + p.status }, 409);
+      if (!["awaiting_approval", "partial", "conflict", "failed", "rolling_back"].includes(p.status || "awaiting_approval")) return this.response({ ok: false, busy: true, msg: "当前状态不允许丢弃：" + p.status }, 409);
       p.discard_previous_status = p.status || "awaiting_approval";
       p.status = "discarding"; p.updatedAt = now;
       await this.save(current);
