@@ -172,15 +172,27 @@ jobs:
               const deadline = Date.now() + 8 * 60 * 1000;
               let pending = wanted;
               while (Date.now() < deadline) {
-                const response = await fetch(endpoint, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
-                const payload = await response.json();
-                if (!response.ok || payload.success !== true) throw new Error(`Cloudflare Builds API returned HTTP ${response.status}; refusing cleanup`);
                 const buildsByBranch = new Map();
-                for (const build of payload.result || []) {
-                  const branch = build.build_trigger_metadata?.branch;
-                  if (!wanted.includes(branch)) continue;
-                  if (!buildsByBranch.has(branch)) buildsByBranch.set(branch, []);
-                  buildsByBranch.get(branch).push(build);
+                let totalPages = 1;
+                for (let page = 1; page <= totalPages; page += 1) {
+                  const response = await fetch(`${endpoint}?page=${page}&per_page=200`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+                  const payload = await response.json();
+                  if (!response.ok || payload.success !== true || !Array.isArray(payload.result)) {
+                    throw new Error(`Cloudflare Builds API returned HTTP ${response.status}; refusing cleanup`);
+                  }
+                  if (page === 1) {
+                    const reportedPages = Number(payload.result_info?.total_pages || 1);
+                    if (!Number.isInteger(reportedPages) || reportedPages < 1) {
+                      throw new Error('Cloudflare Builds API returned invalid pagination metadata; refusing cleanup');
+                    }
+                    totalPages = reportedPages;
+                  }
+                  for (const build of payload.result) {
+                    const branch = build.build_trigger_metadata?.branch;
+                    if (!wanted.includes(branch)) continue;
+                    if (!buildsByBranch.has(branch)) buildsByBranch.set(branch, []);
+                    buildsByBranch.get(branch).push(build);
+                  }
                 }
                 pending = wanted.filter(branch => !buildsByBranch.has(branch) || buildsByBranch.get(branch).some(build => build.status !== 'stopped'));
                 if (!pending.length) {
@@ -347,15 +359,27 @@ jobs:
               const deadline = Date.now() + 8 * 60 * 1000;
               let pending = wanted;
               while (Date.now() < deadline) {
-                const response = await fetch(endpoint, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
-                const payload = await response.json();
-                if (!response.ok || payload.success !== true) throw new Error(`Cloudflare Builds API returned HTTP ${response.status}; refusing cleanup`);
                 const buildsByBranch = new Map();
-                for (const build of payload.result || []) {
-                  const branch = build.build_trigger_metadata?.branch;
-                  if (!wanted.includes(branch)) continue;
-                  if (!buildsByBranch.has(branch)) buildsByBranch.set(branch, []);
-                  buildsByBranch.get(branch).push(build);
+                let totalPages = 1;
+                for (let page = 1; page <= totalPages; page += 1) {
+                  const response = await fetch(`${endpoint}?page=${page}&per_page=200`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+                  const payload = await response.json();
+                  if (!response.ok || payload.success !== true || !Array.isArray(payload.result)) {
+                    throw new Error(`Cloudflare Builds API returned HTTP ${response.status}; refusing cleanup`);
+                  }
+                  if (page === 1) {
+                    const reportedPages = Number(payload.result_info?.total_pages || 1);
+                    if (!Number.isInteger(reportedPages) || reportedPages < 1) {
+                      throw new Error('Cloudflare Builds API returned invalid pagination metadata; refusing cleanup');
+                    }
+                    totalPages = reportedPages;
+                  }
+                  for (const build of payload.result) {
+                    const branch = build.build_trigger_metadata?.branch;
+                    if (!wanted.includes(branch)) continue;
+                    if (!buildsByBranch.has(branch)) buildsByBranch.set(branch, []);
+                    buildsByBranch.get(branch).push(build);
+                  }
                 }
                 pending = wanted.filter(branch => !buildsByBranch.has(branch) || buildsByBranch.get(branch).some(build => build.status !== 'stopped'));
                 if (!pending.length) {
