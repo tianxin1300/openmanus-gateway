@@ -86,3 +86,24 @@ test('P2-HISTORY-006: legacy three-argument history writer infers repo from the 
   assert.deepEqual(kv.data.get(api.codeHistoryKey('user-1', 'owner/alpha')).map(x => x.id), ['a1']);
   assert.equal(kv.data.has(api.codeHistoryKey('user-1', 'owner/beta')), false);
 });
+
+test('P2-HISTORY-007: operational discard audits cannot evict rollback-capable commit history', async () => {
+  const api = harness(), kv = kvHarness();
+  const env = { KV: kv, CODE_REPOS: 'owner/alpha' };
+  const commit = {
+    id: 'merge-keep', kind: 'commit', repo: 'owner/alpha',
+    commit_sha: 'c'.repeat(40), previous_sha: 'p'.repeat(40), at: '2026-11-30T00:00:00.000Z'
+  };
+  await api.codeHistorySave(env, 'user-1', 'owner/alpha', [commit]);
+  for (let i = 1; i <= 25; i++) {
+    const rows = await api.codeHistoryLoad(env, 'user-1', 'owner/alpha');
+    await api.codeHistorySave(env, 'user-1', 'owner/alpha', [
+      { id: 'discard-' + i, kind: 'workbench_discard', repo: 'owner/alpha', at: '2026-11-30T00:00:' + String(i).padStart(2, '0') + '.000Z' },
+      ...rows
+    ]);
+  }
+  const history = await api.codeHistoryLoad(env, 'user-1', 'owner/alpha');
+  assert.ok(history.some(row => row.id === 'merge-keep' && row.previous_sha === 'p'.repeat(40)));
+  assert.equal(history.filter(row => row.kind === 'workbench_discard').length, 20);
+  assert.equal(history.filter(row => row.kind === 'commit').length, 1);
+});
