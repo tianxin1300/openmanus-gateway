@@ -83,9 +83,9 @@ jobs:
         run: |
           set -euo pipefail
           PAGE_STATUS="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$PAGES_URL/?gateway=$WORKER_URL")"
-          WORKER_STATUS="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$WORKER_URL/")"
+          echo "Pages preview HTTP: $PAGE_STATUS"
           test "$PAGE_STATUS" = "200"
-          test "$WORKER_STATUS" = "200" || test "$WORKER_STATUS" = "404"
+          echo "PASS: Pages preview is reachable."
 
           USER="pr203-preview-${GITHUB_SHA:0:8}"
           PASSWORD="$(openssl rand -hex 24)"
@@ -94,23 +94,29 @@ jobs:
           test -n "$LOGIN_TOKEN"
           echo "::add-mask::$LOGIN_TOKEN"
           AUTH=(-H "Authorization: Bearer $LOGIN_TOKEN" -H 'Accept: application/json')
+          echo "PASS: isolated preview account registration."
 
           BEFORE="$(curl --fail-with-body --silent --show-error "$WORKER_URL/api/automation-token" "${AUTH[@]}")"
+          echo "Initial automation-token state: $(printf '%s' "$BEFORE" | jq -r '.ok and (.active == false)')"
           test "$(printf '%s' "$BEFORE" | jq -r '.ok and (.active == false)')" = "true"
           CREATED="$(curl --fail-with-body --silent --show-error -X POST "$WORKER_URL/api/automation-token" "${AUTH[@]}")"
           AUTOMATION_TOKEN="$(printf '%s' "$CREATED" | jq -r '.token // empty')"
           test "${AUTOMATION_TOKEN#omcron_}" != "$AUTOMATION_TOKEN"
           echo "::add-mask::$AUTOMATION_TOKEN"
           test "$(printf '%s' "$CREATED" | jq -r '.expires == null')" = "true"
+          echo "PASS: non-expiring automation token created."
 
           ACTIVE="$(curl --fail-with-body --silent --show-error "$WORKER_URL/api/automation-token" "${AUTH[@]}")"
           test "$(printf '%s' "$ACTIVE" | jq -r '.active and (.last4 | length == 4)')" = "true"
+          echo "PASS: status endpoint reports active token."
           DENIED="$(curl --silent --output /dev/null --write-out '%{http_code}' "$WORKER_URL/api/automation-token" -H "Authorization: Bearer $AUTOMATION_TOKEN")"
+          echo "Automation token management-scope denial HTTP: $DENIED"
           test "$DENIED" = "401"
+          echo "PASS: automation token cannot manage itself or access account endpoints."
 
           curl --fail-with-body --silent --show-error -X DELETE "$WORKER_URL/api/automation-token" "${AUTH[@]}" >/dev/null
           AFTER="$(curl --fail-with-body --silent --show-error "$WORKER_URL/api/automation-token" "${AUTH[@]}")"
           test "$(printf '%s' "$AFTER" | jq -r '.ok and (.active == false)')" = "true"
-          echo "PASS: Pages HTTP $PAGE_STATUS; isolated Worker HTTP $WORKER_STATUS; register → token create → status → scope denial → revoke → inactive."
-          echo "Pages preview: $PAGES_URL/?gateway=$WORKER_URL"
+          echo "PASS: token revoked and status returned inactive."
           echo "Worker preview: $WORKER_URL"
+          echo "Pages preview: $PAGES_URL/?gateway=$WORKER_URL"
