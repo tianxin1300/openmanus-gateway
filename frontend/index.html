@@ -2004,6 +2004,7 @@ function renderAtt() {
   });
 }
 /* ---------- 发送 ---------- */
+function newTaskId() { return (typeof crypto !== "undefined" && crypto.randomUUID) ? crypto.randomUUID() : "task-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12); }
 async function send() {
   if (busy) { ctrl && ctrl.abort(); return; }
   const text = $("inp").value.trim();
@@ -2036,12 +2037,14 @@ async function send() {
     if (p.kind === "image") { if (useVision) imgs.push(p.url); else notes.push(p.name + ": 已关闭看图，仅作前端预览"); }
   });
 
-  const um = {at: Date.now(), role: "user", text: text || "(仅上传文件)", ctx, files: pending.map(p => ({name: p.name, kind: p.kind, type: p.type, size: p.size, thumb: p.thumb, serverId: p.serverId || null, expiresDays: p.serverExpiresDays || null, uploadWarn: p.uploadWarn || null, transferred: !p.uploadWarn})), notes};
+  const priorTask = [...c.msgs].reverse().find(m => m && m.role === "user" && m.task_id);
+  const taskId = newTaskId();
+  const um = {at: Date.now(), role: "user", task_id: taskId, parent_task_id: priorTask ? priorTask.task_id : "", text: text || "(仅上传文件)", ctx, files: pending.map(p => ({name: p.name, kind: p.kind, type: p.type, size: p.size, thumb: p.thumb, serverId: p.serverId || null, expiresDays: p.serverExpiresDays || null, uploadWarn: p.uploadWarn || null, transferred: !p.uploadWarn})), notes};
   if (hardClassify(text) && !pending.length) um.mode = "route";   // 难任务：先出 3 条路线，不出结果
   if (window.__omCtxExtra) { um.ctx = (um.ctx || um.text) + window.__omCtxExtra; window.__omCtxExtra = ""; }   // v71：提取全部链接模式
   c.msgs.push(um);
   if (c.title === "新对话") c.title = (text || pending[0]?.name || "新对话").slice(0, 20);
-  const am = {at: Date.now(), role: "assistant", text: ""};
+  const am = {at: Date.now(), role: "assistant", task_id: taskId, text: ""};
   c.msgs.push(am);
   pending = []; renderAtt(); $("inp").value = ""; updateInputUI();
   if (PREFS.haptic && navigator.vibrate) navigator.vibrate(8);
@@ -2347,9 +2350,10 @@ async function requestReply(c, am) {
     const OL = window.openmanusLocation;
     if (OL && OL.on && OL.on()) requestLocation = await OL.fix();
   } catch (e) { requestLocation = null; }
+  const userMessage = c.msgs[c.msgs.indexOf(am) - 1] || {};
   const post = stream => authFetch(GATEWAY + "/v1/chat/completions", {
     method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(Object.assign({model: modelField(), messages, message: (c.msgs[c.msgs.indexOf(am) - 1] || {}).text || "", project_id: projKey(c), location_context: requestLocation}, stream ? {stream: true} : {}, providerField())),
+    body: JSON.stringify(Object.assign({model: modelField(), messages, message: userMessage.text || "", project_id: projKey(c), location_context: requestLocation, task_id: userMessage.task_id || "", parent_task_id: userMessage.parent_task_id || ""}, stream ? {stream: true} : {}, providerField())),
     signal: ctrl.signal
   });
   let reply = "", extra = {};

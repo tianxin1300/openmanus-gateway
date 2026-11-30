@@ -645,6 +645,65 @@ function codeMergeConfirmation(body) {
 function codeRollbackConfirmation(body) {
   return !!(body && body.confirm_rollback === true);
 }
+function codeTaskId(value) {
+  const id = String(value || "").trim();
+  return /^[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$/.test(id) ? id : "";
+}
+function codeNewTaskId() {
+  return typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + rand(12);
+}
+function codeTaskMatches(storedTaskId, suppliedTaskId) {
+  const rawStored = String(storedTaskId || "").trim();
+  if (!rawStored) return true;
+  const stored = codeTaskId(rawStored), supplied = codeTaskId(suppliedTaskId);
+  return !!stored && !!supplied && supplied === stored;
+}
+async function codeWorkflowContext(env, user, body = {}) {
+  const repo = String(body && body.repo || codeVerifyRepo(env)).trim(), ref = codeVerifyRef(body && body.ref);
+  if (!ref) return { ok: false, msg: "ref 不合法：只允许分支名或 7-64 位 commit SHA" };
+  if (!codeRepoOk(env, repo)) return { ok: false, msg: "工作流仓库不在 CODE_REPOS 授权名单内" };
+  const requested = String(body && body.task_id || "");
+  if (requested && !codeTaskId(requested)) return { ok: false, msg: "task_id 不合法" };
+  let taskId = codeTaskId(requested);
+  if (env.KV) {
+    const key = codeWorkbenchBranchKey(user, repo), branchRecord = await env.KV.get(key, "json").catch(() => null);
+    if (branchRecord && String(branchRecord.branch || "") === ref) {
+      if (!codeTaskMatches(branchRecord.task_id, taskId)) return { ok: false, status: 409, msg: "task_id 与当前项目临时分支不匹配，已拒绝启动工作流" };
+      taskId = codeTaskId(branchRecord.task_id) || taskId || codeNewTaskId();
+      if (!codeTaskId(branchRecord.task_id)) {
+        branchRecord.task_id = taskId; branchRecord.updated_at = new Date().toISOString();
+        await env.KV.put(key, JSON.stringify(branchRecord), { expirationTtl: 2592000 });
+        await codeTaskRecord(env, user, repo, taskId, { project: branchRecord.project || repo, status: "running", stage: "branch_linked", branch: branchRecord.branch, base_branch: branchRecord.baseBranch || "main", base_sha: branchRecord.baseCommit || "", event: { type: "legacy_branch_linked", branch: branchRecord.branch } });
+      }
+    }
+  }
+  return { ok: true, repo, ref, task_id: taskId || codeNewTaskId() };
+}
+const codeTaskKey = (user, repo, taskId) => "code:task:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160) + ":" + String(taskId || "").slice(0, 120);
+async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
+  const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
+  if (!env.KV || !taskId || !scope || !codeRepoOk(env, scope)) return null;
+  const key = codeTaskKey(user, scope, taskId), old = await env.KV.get(key, "json").catch(() => null) || {};
+  const { event, run_record, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
+  if (run_record && run_record.request_id) {
+    const linkedRuns = [{ request_id: String(run_record.request_id), task_id: String(run_record.task_id || taskId), kind: run_record.kind || "", workflow: run_record.workflow || "", run_id: String(run_record.run_id || ""), status: run_record.status || "", conclusion: run_record.conclusion || null, run_url: run_record.run_url || "", log_key: run_record.log_key || "", head_sha: run_record.head_sha || "", ref: run_record.ref || run_record.branch || "" }];
+    if (Array.isArray(run_record.runs)) run_record.runs.forEach(child => {
+      const kind = String(child && child.kind || "child");
+      linkedRuns.push({ request_id: String(run_record.request_id) + ":child:" + kind, parent_request_id: String(run_record.request_id), task_id: String(child.task_id || run_record.task_id || taskId), kind, workflow: child.workflow || "", run_id: String(child.run_id || ""), status: child.status || "", conclusion: child.conclusion || null, run_url: child.run_url || "", log_key: child.log_key || "", head_sha: child.head_sha || "", ref: child.ref || child.branch || run_record.ref || "" });
+    });
+    linkedRuns.forEach(item => { const at = runs.findIndex(x => x.request_id === item.request_id); if (at >= 0) runs[at] = { ...runs[at], ...item }; else runs.unshift(item); });
+  }
+  if (event && typeof event === "object") events.push({ type: String(event.type || fields.stage || fields.status || "updated"), at: new Date().toISOString(), ...event });
+  const record = { ...old, ...fields, task_id: taskId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
+  await env.KV.put(key, JSON.stringify(record), { expirationTtl: 31536000 });
+  return record;
+}
+async function codeTaskLoad(env, user, repo, taskIdValue) {
+  const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
+  if (!taskId || !scope || !codeRepoOk(env, scope)) return null;
+  const item = env.KV ? await env.KV.get(codeTaskKey(user, scope, taskId), "json").catch(() => null) : null;
+  return item && String(item.owner_user || "") === String(user || "") && String(item.repo || "").toLowerCase() === scope.toLowerCase() && String(item.task_id || "") === taskId ? item : null;
+}
 const codeHistoryKey = (user, repo) => "code:history:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160);
 // Keep rollback-capable commit history separate from high-volume operational audit rows.
 // Branch-discard audits share the repository history list; a single 20-row cap let routine
@@ -1336,7 +1395,7 @@ function codeRunIndexSummary(record) {
     actions_run_ids: Array.isArray(record.runs) ? record.runs.map((run) => String(run.run_id || "")).filter((id) => /^\d+$/.test(id)) : [],
     head_shas: Array.isArray(record.runs) ? record.runs.map((run) => String(run.head_sha || "")).filter((sha) => /^[0-9a-f]{40}$/i.test(sha)) : [],
     child_runs: Array.isArray(record.runs) ? record.runs.map((run) => ({
-      kind: run.kind || "", workflow: run.workflow || "", run_id: String(run.run_id || ""),
+      task_id: String(run.task_id || record.task_id || ""), kind: run.kind || "", workflow: run.workflow || "", run_id: String(run.run_id || ""),
       status: run.status || "", conclusion: run.conclusion || null,
       state: run.dispatch_error || (run.conclusion && run.conclusion !== "success") ? "failure" : run.conclusion === "success" ? "success" : (run.state || run.status || "queued"),
       run_url: run.run_url || "", head_sha: run.head_sha || "", dispatch_error: run.dispatch_error || "", failed_step: run.failed_step || ""
@@ -1383,6 +1442,7 @@ async function codePersistRun(env, user, record) {
     record.phase_history = history.slice(-30);
     await env.KV.put(record.log_key, JSON.stringify({ ok: true, ...record, logs: Array.isArray(record.logs) ? record.logs : [], error_lines: Array.isArray(record.error_lines) ? record.error_lines : [] }), { expirationTtl: 31536000 });
     await codeRunIndexSave(env, user, record);
+    if (codeTaskId(record.task_id)) await codeTaskRecord(env, user, repo, record.task_id, { status: record.status || record.state || "running", stage: record.phase || codeTaskPhase(record), run_record: record });
   }
   await codeRunnerUpdate(env, user, record);
   return record;
@@ -1602,13 +1662,14 @@ function codeDeleteConfirmation(body) {
   return !!(body && body.confirm_delete === true);
 }
 async function codeDeployStart(env, user, body) {
-  const repo = codeVerifyRepo(env), ref = codeVerifyRef(body && body.ref), requestId = "deploy-" + Date.now().toString(36) + "-" + rand(6);
+  const requestId = "deploy-" + Date.now().toString(36) + "-" + rand(6);
   const ownerGuard = codeOwnerGuard(env, user, "启动生产部署");
   if (ownerGuard) return { ok: false, status: 403, msg: ownerGuard };
   if (!codeProductionConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, msg: "生产部署需要明确确认：将触发 Pages 生产部署；请确认后重试。" };
-  if (ref !== "main") return { ok: false, status: 400, msg: "该部署工作流固定部署生产 main；临时分支请使用独立 Pages Preview，不允许从此入口部署。" };
-  if (!ref) return { ok: false, msg: "ref 不合法：只允许分支名或 7-64 位 commit SHA" };
-  if (!codeRepoOk(env, repo)) return { ok: false, msg: "部署仓库不在允许名单里" };
+  const context = await codeWorkflowContext(env, user, body);
+  if (!context.ok) return context;
+  const { repo, ref, task_id: taskId } = context;
+
   const api = "https://api.github.com/repos/" + repo + "/actions/workflows/" + CODE_DEPLOY_WORKFLOW + "/dispatches";
   const dispatched = await codeGhApi(env, api, { method: "POST", body: JSON.stringify({ ref, inputs: { request_id: requestId, ref } }), headers: { "Content-Type": "application/json" } });
   if (!dispatched.ok) return { ok: false, msg: "无法启动部署：" + dispatched.msg, status: dispatched.status };
@@ -1620,13 +1681,14 @@ async function codeDeployStart(env, user, body) {
 async function codeDeployStatus(env, user) { return codeWorkflowStatus(env, user, codeVerifyKey(user) + ":deploy", CODE_DEPLOY_WORKFLOW, "deploy", "部署到 Cloudflare Pages"); }
 // 同时启动：一次触发两个 workflow（前端 build / Worker deploy），并行跑，日志与状态分别回传
 async function codeBothStart(env, user, body) {
-  const repo = codeVerifyRepo(env), ref = codeVerifyRef(body && body.ref), requestId = "both-" + Date.now().toString(36) + "-" + rand(6);
+  const requestId = "both-" + Date.now().toString(36) + "-" + rand(6);
   const ownerGuard = codeOwnerGuard(env, user, "同时启动生产部署");
   if (ownerGuard) return { ok: false, status: 403, msg: ownerGuard };
   if (!codeProductionConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, msg: "同时启动会部署 Pages 与 Worker 到生产环境，必须由主人明确确认后执行。" };
-  if (ref !== "main") return { ok: false, status: 400, msg: "该入口会部署生产 Pages + Worker，只允许 main；临时分支请使用独立 Preview。" };
-  if (!ref) return { ok: false, msg: "ref 不合法：只允许分支名或 7-64 位 commit SHA" };
-  if (!codeRepoOk(env, repo)) return { ok: false, msg: "部署仓库不在允许名单里" };
+  const context = await codeWorkflowContext(env, user, body);
+  if (!context.ok) return context;
+  const { repo, ref, task_id: taskId } = context;
+
   const key = codeVerifyKey(user) + ":both";
   // 先刷新上一次任务；只有明确结束后才允许新任务进入。
   const previous = env.KV ? await env.KV.get(key, "json").catch(() => null) : null;
@@ -1649,19 +1711,19 @@ async function codeBothStart(env, user, body) {
     const dispatched = await codeGhApi(env, api, { method: "POST", body: JSON.stringify({ ref, inputs: { request_id: requestId, ref } }), headers: { "Content-Type": "application/json" } });
     if (!dispatched.ok) {
       const message = "无法启动" + (kind === "worker" ? "Worker deploy" : "Pages deploy") + "：" + dispatched.msg;
-      runs.push({ kind, workflow, run_id: null, run_url: "", status: "completed", conclusion: "failure", head_sha: "", logs: [message], error_lines: [message], failed_step: "启动工作流", dispatch_error: message });
+      runs.push({ kind, task_id: taskId, workflow, run_id: null, run_url: "", status: "completed", conclusion: "failure", head_sha: "", logs: [message], error_lines: [message], failed_step: "启动工作流", dispatch_error: message });
       if (!runs.some((x) => x.status === "queued")) {
         await codeRunnerLockCall(env, user, "release", { request_id: requestId });
         return { ok: false, msg: message, status: dispatched.status };
       }
-      const job = { request_id: requestId, repo, ref, kind: "both", workflow: CODE_VERIFY_WORKFLOW, started_at: now, updated_at: now, status: "in_progress", conclusion: null, run_id: null, run_url: "", actions_url: "https://github.com/" + repo + "/actions", preview_url: "https://zhineng-et5.pages.dev", error_lines: [message], logs: [message], failed_step: "启动工作流", runs };
+      const job = { request_id: requestId, task_id: taskId, repo, ref, kind: "both", workflow: CODE_VERIFY_WORKFLOW, started_at: now, updated_at: now, status: "in_progress", conclusion: null, run_id: null, run_url: "", actions_url: "https://github.com/" + repo + "/actions", preview_url: "https://zhineng-et5.pages.dev", error_lines: [message], logs: [message], failed_step: "启动工作流", runs };
       if (env.KV) await env.KV.put(key, JSON.stringify(job), { expirationTtl: 86400 });
       await codePersistRun(env, user, job);
       return { ok: true, ...job, state: "running", message: message + "；已启动的另一项任务仍在运行，正在继续跟踪" };
     }
     runs.push({ kind, workflow, run_id: null, run_url: "", status: "queued", conclusion: null, head_sha: "", logs: [], error_lines: [], failed_step: "" });
     // 先落盘已成功派发的任务，避免 Worker 第二次 dispatch 失败时丢失 Pages 任务句柄。
-    const partial = { request_id: requestId, repo, ref, kind: "both", workflow: CODE_VERIFY_WORKFLOW, dispatching: true, started_at: now, updated_at: now, status: "queued", conclusion: null, run_id: null, run_url: "", actions_url: "https://github.com/" + repo + "/actions", preview_url: "https://zhineng-et5.pages.dev", error_lines: [], logs: [], runs: [...runs] };
+    const partial = { request_id: requestId, task_id: taskId, repo, ref, kind: "both", workflow: CODE_VERIFY_WORKFLOW, dispatching: true, started_at: now, updated_at: now, status: "queued", conclusion: null, run_id: null, run_url: "", actions_url: "https://github.com/" + repo + "/actions", preview_url: "https://zhineng-et5.pages.dev", error_lines: [], logs: [], runs: [...runs] };
     if (env.KV) await env.KV.put(key, JSON.stringify(partial), { expirationTtl: 86400 });
     await codePersistRun(env, user, partial);
   }
@@ -1724,17 +1786,19 @@ async function codeBothStatus(env, user) {
 }
 
 async function codeVerifyStart(env, user, body) {
-  const repo = codeVerifyRepo(env), ref = codeVerifyRef(body && body.ref), requestId = "verify-" + Date.now().toString(36) + "-" + rand(6);
+  const requestId = "verify-" + Date.now().toString(36) + "-" + rand(6);
   const ownerGuard = codeOwnerGuard(env, user, "运行项目命令");
   if (ownerGuard) return { ok: false, status: 403, msg: ownerGuard };
   if (!codeCommandConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, commands: ["npm install --no-audit --no-fund", "npm test", "npm run build"], msg: "验证将执行 npm install、npm test、npm run build（包含项目脚本）；请主人明确确认后重试。" };
-  if (!ref) return { ok: false, msg: "ref 不合法：只允许分支名或 7-64 位 commit SHA" };
-  if (!codeRepoOk(env, repo)) return { ok: false, msg: "验证仓库不在允许名单里" };
+  const context = await codeWorkflowContext(env, user, body);
+  if (!context.ok) return context;
+  const { repo, ref, task_id: taskId } = context;
+
   const api = "https://api.github.com/repos/" + repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW + "/dispatches";
   const dispatched = await codeGhApi(env, api, { method: "POST", body: JSON.stringify({ ref, inputs: { request_id: requestId, ref } }), headers: { "Content-Type": "application/json" } });
   if (!dispatched.ok) return { ok: false, msg: "无法启动验证：" + dispatched.msg, status: dispatched.status };
   const startedAt = new Date().toISOString();
-  const job = { request_id: requestId, task_id: requestId, phase: "testing", phase_history: [{ phase: "testing", at: startedAt }], repo, ref, kind: "verify", workflow: CODE_VERIFY_WORKFLOW, started_at: startedAt, status: "queued", conclusion: null, run_id: null, run_url: "", actions_url: "https://github.com/" + repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW, preview_url: codeVerifyPreview(env, ""), error_lines: [] };
+  const job = { request_id: requestId, task_id: taskId, phase: "testing", phase_history: [{ phase: "testing", at: startedAt }], repo, ref, kind: "verify", workflow: CODE_VERIFY_WORKFLOW, started_at: startedAt, status: "queued", conclusion: null, run_id: null, run_url: "", actions_url: "https://github.com/" + repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW, preview_url: codeVerifyPreview(env, ""), error_lines: [] };
   if (env.KV) await env.KV.put(codeVerifyKey(user), JSON.stringify(job), { expirationTtl: 86400 });
   await codePersistRun(env, user, job);
   return { ok: true, ...job, log_key: codeRunLogKey(requestId, user, repo), message: "验证已排队：checkout → npm install → npm test → npm run build" };
@@ -2493,7 +2557,7 @@ async function codeAutoDebugTick(env, user, repo, pending) {
 function codePendingView(p) {
   if (!p || !Array.isArray(p.edits) || !p.edits.length || !["awaiting_approval", "applying", "partial", "conflict", "failed", "verifying", "repairing", "rolling_back"].includes(p.status || "awaiting_approval")) return null;
   return {
-    id: p.id || "", pending_id: p.id || "", version: Number(p.version) || 1,
+    id: p.id || "", pending_id: p.id || "", task_id: codeTaskId(p.task_id) || "", version: Number(p.version) || 1,
     project: p.project || "", status: p.status || "awaiting_approval", repo: p.repo,
     branch: p.branch, baseBranch: p.baseBranch || "main",
     preview_url: p.preview_url || "", preview_status: p.preview_status || "",
@@ -2504,11 +2568,13 @@ function codePendingView(p) {
 }
 const codeBalanceWarn = (a, b) => ["{}", "()", "[]"].filter((p) => { const d = (t) => t.split(p[0]).length - t.split(p[1]).length; return d(a) !== d(b); });
 const codeCut = (s, n) => { s = String(s); return s.length > n ? s.slice(0, n) + "…（共 " + s.length + " 字）" : s; };
-async function codeProject(env, user, proj, req, history, ui) {
+async function codeProject(env, user, proj, req, history, ui, taskIdValue, parentTaskIdValue) {
   const branch = String(env.CODE_BASE_BRANCH || "main"), deadline = Date.now() + 170000, tag = proj.names[0], scopeRepo = codePendingRepo(env, proj.repo);
   if (!scopeRepo) return { ok: false, reply: "当前项目不在 CODE_REPOS 授权名单内，拒绝读取或写入待处理修改。" };
   if (!req) return { ok: false, reply: "想改什么？请说明功能，或给出文件名 / 路径（例如 studio.js、tests/example.test.js）。（你现在在代码模式里，直接说就行。）" };
   if (!env.KV || !env.CODE_CLAIMS) return { ok: false, reply: "❌ 代码推送需要 CODE_CLAIMS Durable Object 绑定，未启用 KV 模拟锁" };
+  const taskId = codeTaskId(taskIdValue) || codeNewTaskId(), parentTaskId = codeTaskId(parentTaskIdValue);
+  await codeTaskRecord(env, user, scopeRepo, taskId, { parent_task_id: parentTaskId || "", project: tag, status: "running", stage: "ai_generating", event: { type: "created", project: tag, parent_task_id: parentTaskId || "" } });
   const previous = await codePendingLoad(env, user, scopeRepo);
   if (codePendingActive(previous)) {
     if (["verifying", "repairing", "rolling_back"].includes(previous.status)) {
@@ -2519,6 +2585,7 @@ async function codeProject(env, user, proj, req, history, ui) {
     }
     const discarded = await codePendingDiscard(env, user, scopeRepo, previous);
     if (!discarded.ok) return { ok: false, reply: discarded.reply || discarded.msg || "旧的待处理修改未能安全清理，本次新修改已停止。" };
+    if (codeTaskId(previous.task_id)) await codeTaskRecord(env, user, scopeRepo, previous.task_id, { status: "discarded", stage: "discarded", event: { type: "superseded_by_new_task", replacement_task_id: taskId } });
     console.log("[code] auto-discard on new message", JSON.stringify({ user: String(user).slice(0, 40), branch: previous.branch, branch_deleted: discarded.branch_deleted, branch_already_gone: discarded.branch_already_gone, cleared: discarded.cleared }));
   }
   const tree = await codeFileTree(env, proj.repo, branch);
@@ -2619,7 +2686,7 @@ async function codeProject(env, user, proj, req, history, ui) {
     warn.push("该仓库尚未配置自动测试/自动修复工作流；当前改动仍在临时分支，请人工核验后再决定推送。");
   }
   const pending = {
-    id: pendingId, project: tag, repo: proj.repo, branch: temp.branch,
+    id: pendingId, task_id: taskId, parent_task_id: parentTaskId || "", project: tag, repo: proj.repo, branch: temp.branch,
     baseBranch: temp.base, baseCommit: temp.sha, staged_on_branch: true,
     preview_url: "", preview_error: "", preview_request_id: "", preview_status: "not_started",
     status: pendingStatus, auto_debug: autoDebug,
@@ -2627,21 +2694,24 @@ async function codeProject(env, user, proj, req, history, ui) {
     baseSha, summary, warn, at: Date.now(), updatedAt: Date.now(), created_at: Date.now()
   };
   const created = await codePendingCreate(env, user, scopeRepo, pending);
-  if (!created.ok) { await codeDeleteBranch(env, proj.repo, temp.branch); return { ok: false, pending: !!created.pending, reply: created.msg || "已有待推送修改，请先处理完成" }; }
+  if (!created.ok) { await codeDeleteBranch(env, proj.repo, temp.branch); await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "pending_create_failed", event: { type: "pending_create_failed", error: created.msg || "" } }); return { ok: false, task_id: taskId, pending: !!created.pending, reply: created.msg || "已有待推送修改，请先处理完成" }; }
+  await codeTaskRecord(env, user, scopeRepo, taskId, { status: pendingStatus, stage: "awaiting_review", pending_id: pendingId, branch: temp.branch, model, event: { type: "changes_staged", pending_id: pendingId, branch: temp.branch } });
   const explain = String(last).replace(new RegExp(CODE_BLOCK_RE.source, "g"), "").replace(/```[^\n]*\n?/g, "").trim();
   const tail = (warn.length ? "\n\n⚠️ " + warn.join("；") + "（可能是括号写漏了，推之前请留意）" : "") + (res.errs.length ? "\n\n⚠️ 另有 " + res.errs.length + " 处没能应用，已跳过。" : "");
   const head = explain ? codeCut(explain, 300) + "\n\n" : "";
   const validationNote = pending.auto_debug
     ? "正在自动测试；失败时 Agent 最多修复 2 次，通过后才开放审核推送。"
     : "该仓库尚未配置自动验证/修复流程，请人工核验临时分支后再决定推送。";
-  if (ui) return { ok: true, pending: true, model, reply: head + "已生成 " + final.done.length + " 处改动（" + tag + "）。" + validationNote + tail };
-  return { ok: true, pending: true, model, reply: head + "已生成改动预览（" + tag + "，共 " + final.done.length + " 处）。" + validationNote + tail };
+  if (ui) return { ok: true, pending: true, task_id: taskId, pending_id: pendingId, model, reply: head + "已生成 " + final.done.length + " 处改动（" + tag + "）。" + validationNote + tail };
+  return { ok: true, pending: true, task_id: taskId, pending_id: pendingId, model, reply: head + "已生成改动预览（" + tag + "，共 " + final.done.length + " 处）。" + validationNote + tail };
 }
 async function codeConfirm(env, user, yes, input = {}) {
   const scopeRepo = codePendingRepo(env, input.repo);
   if (!scopeRepo) return { ok: false, reply: "确认请求缺少有效项目仓库，已拒绝操作。" };
   const pending = await codePendingLoad(env, user, scopeRepo);
   if (!pending || !Array.isArray(pending.edits) || !pending.edits.length) return { ok: false, reply: "没有待推送的修改（可能放了超过 1 小时，已经过期）。" };
+  const taskId = codeTaskId(pending.task_id) || codeTaskId(input.task_id);
+  if (!codeTaskMatches(pending.task_id, input.task_id)) return { ok: false, conflict: true, status: 409, reply: "task_id 与待审核任务不匹配，已拒绝操作。" };
   if (["verifying", "repairing", "rolling_back"].includes(pending.status)) return { ok: false, pending: true, reply: "自动测试/修复尚未完成，当前不能接受或拒绝；请等待自动验证结果。" };
   if (!yes && !codeDeleteConfirmation(input)) return { ok: false, status: 409, confirmation_required: true, reply: "拒绝待处理修改会删除临时分支及其中的未接受改动，必须先明确确认。" };
   const selectedPaths = Array.isArray(input.accepted_paths) ? new Set(input.accepted_paths.map(String)) : null;
@@ -2656,7 +2726,9 @@ async function codeConfirm(env, user, yes, input = {}) {
   const pend = selected ? { ...claim.pending, edits: claim.pending.edits.filter((e) => selected.has(e.path)) } : claim.pending;
   const finish = async (status, result, edits) => {
     const done = await codeClaimCall(env, user, scopeRepo, "finish", { pending_id: pendingId, operation_id: operationId, status, result, edits });
-    return done.ok ? (done.result || result) : { ...result, ok: false, pending: true, reply: result.reply + "（状态写入失败，请刷新确认）" };
+    const finalResult = done.ok ? (done.result || result) : { ...result, ok: false, pending: true, reply: result.reply + "（状态写入失败，请刷新确认）" };
+    if (taskId) await codeTaskRecord(env, user, scopeRepo, taskId, { status: status === "applied" ? "committed" : status, stage: status === "applied" ? "committed" : status, pending_id: pendingId, operation_id: operationId, commit_sha: finalResult.commit_sha || "", event: { type: status, pending_id: pendingId, operation_id: operationId, commit_sha: finalResult.commit_sha || "" } }).catch(() => null);
+    return finalResult;
   };
   if (!yes) {
     // v108：丢弃 = 删临时分支（尽力而为，删失败也不把记录留着卡死）→ 一定清掉待处理记录。
@@ -2783,14 +2855,14 @@ async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, rep
     const pending = await codePendingLoad(env, user, pendingRepo);
     if (!pending) return null;
     const yes = !/^\s*(不推|别推|取消)/.test(text);
-    return await codeConfirm(env, user, yes, { repo: pendingRepo, pending_id: pending.id, version: pending.version, project: pending.project, operation_id: "chat-" + (crypto.randomUUID ? crypto.randomUUID() : rand(12)), confirm_delete: !yes });
+    return await codeConfirm(env, user, yes, { repo: pendingRepo, pending_id: pending.id, task_id: pending.task_id || o.task_id, version: pending.version, project: pending.project, operation_id: "chat-" + (crypto.randomUUID ? crypto.randomUUID() : rand(12)), confirm_delete: !yes });
   }
   if (o.forced || kind === "edit") {   // v105：开了代码模式（forced）就一定进来，不再猜这句话说了什么
     const nm = CODE_EDIT_RE.exec(String(text)), name = nm ? nm[1] : String(o.project || "");
     const proj = codeProjectRegistry(env).find((p) => p.names.some((candidate) => candidate.toLowerCase() === name.toLowerCase()));
     if (!proj) return { ok: false, reply: "❌ 当前项目不在 Worker 的 CODE_REPOS 授权白名单内，已拒绝读取或写入。请先由管理员把 owner/repo 加入 CODE_REPOS。" };
     const req = String(text).replace(CODE_TRIGGER_RE, " ").replace(/^[\s,，:：、]+/, "").trim();
-    return await codeProject(env, user, proj, req, history, !!o.ui);
+    return await codeProject(env, user, proj, req, history, !!o.ui, o.task_id, o.parent_task_id);
   }
   return inCode ? await codeAssist(env, user, text, history, o.budgetMs) : null;
 }
@@ -10505,7 +10577,7 @@ async function handle(request, env, ctx) {
       const b = await request.json().catch(() => ({}));
       const user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      const r = await codeChatEntry(env, user, String(b.text == null ? (b.prompt || "") : b.text), b.history, { inCode: true, forced: b.code_mode === true, project: String(b.code_project || ""), ui: b.code_mode === true });
+      const r = await codeChatEntry(env, user, String(b.text == null ? (b.prompt || "") : b.text), b.history, { inCode: true, forced: b.code_mode === true, project: String(b.code_project || ""), ui: b.code_mode === true, task_id: b.task_id, parent_task_id: b.parent_task_id });
       return json(r, r.ok ? 200 : 502);
     }
     if (path === "/api/code/file" && request.method === "GET") {
@@ -10713,7 +10785,7 @@ async function handle(request, env, ctx) {
       const yes = b.yes === true || b.yes === "true", no = b.yes === false || b.yes === "false";
       if (!yes && !no) return json({ ok: false, msg: "yes 必须是 true（推）或 false（不推）" }, 400);
       if (!b.pending_id || !Number.isInteger(Number(b.version)) || !b.project || !b.operation_id) return json({ ok: false, msg: "确认请求必须带 pending_id、version、project、operation_id" }, 400);
-      const r = await codeConfirm(env, user, yes, { repo: String(b.repo || ""), pending_id: String(b.pending_id), version: Number(b.version), project: String(b.project), operation_id: String(b.operation_id), accepted_paths: Array.isArray(b.accepted_paths) ? b.accepted_paths.map(String).slice(0, 100) : null, confirm_delete: b.confirm_delete === true, conflict_resolutions: b.conflict_resolutions && typeof b.conflict_resolutions === "object" ? b.conflict_resolutions : {} });
+      const r = await codeConfirm(env, user, yes, { repo: String(b.repo || ""), pending_id: String(b.pending_id), version: Number(b.version), project: String(b.project), operation_id: String(b.operation_id), task_id: String(b.task_id || ""), accepted_paths: Array.isArray(b.accepted_paths) ? b.accepted_paths.map(String).slice(0, 100) : null, confirm_delete: b.confirm_delete === true, conflict_resolutions: b.conflict_resolutions && typeof b.conflict_resolutions === "object" ? b.conflict_resolutions : {} });
       return json(r, r.ok ? 200 : 400);
     }
 

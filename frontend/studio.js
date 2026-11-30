@@ -466,6 +466,7 @@
       pending_id: String(p.pending_id || p.id),
       version: Number(p.version),
       project: String(p.project),
+      task_id: String(p.task_id || ""),
       operation_id: operationId,
       accepted_paths: yes ? selected : null,
       confirm_delete: !yes || (yes && !selected.length),
