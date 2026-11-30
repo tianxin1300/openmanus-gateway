@@ -920,7 +920,7 @@ npm test
 | 7 | 移动端体验 | 进行中 | PR #157（移动端日志快捷入口）；另有 #150 | 仍 Draft；设备模拟不能代替 iPad/iPhone 实机验收；不得顺手改无关 UI |
 | 8 | 改动预览与撤销 | 进行中 | PR #165（撤销保护后续用户编辑） | 仍 Draft；需验证差异预览、撤销冲突保护和用户后续编辑不被覆盖 |
 | 9 | 执行前确认与权限边界 | 进行中 | PR #167（所有者/确认门禁）、#170（敏感文件读取边界） | 两者均 Draft 且为堆叠依赖；需按真实权限主体、危险命令、敏感路径和拒绝路径验证 |
-| 10 | 任务状态与实时日志 | 冻结/待后续专项验收 | PR #175（阶段元数据）冻结；#111 是 durable task_id 主集成；#114 补充工作流 task_id 绑定与任务/分支冲突校验；#102 提供仓库隔离运行记录 | #111/#114 不是重复 PR；两分支在 worker.js、frontend/index.html 等处有冲突，尚未整合。#175 不解冻；主动刷新、取消最终同步、中断恢复/继续等历史缺口仍未全部证明关闭 |
+| 10 | 任务状态与实时日志 | 冻结/待后续专项验收 | #111 是 durable task_id 主集成；Draft PR #210 将 #114 独有的工作流 task_id 绑定与子运行血缘整合到 #111；#102 提供仓库隔离运行记录；#175 冻结 | #114 已关闭为被 #210 替代；#210 当前 293/293 Node 通过但 Cloudflare Pages/Workers Builds 检查失败，未合并。#175 不解冻；主动刷新、取消最终同步、中断恢复/继续等历史缺口仍未全部证明关闭 |
 | 11 | 测试结果闭环 | 进行中 | #133 行为测试与 #136 扩展验收测试已堆叠为互补测试链；#106 是当前正式验收矩阵；#67 已关闭为被替代的早期能力缺口快照；#208 最近一次 test-project 记录 378/378 Node tests passed | #208 仍 Draft；Cloudflare Worker Build 4b563267-c051-4447-9b4d-9e75339e35ab 实际 cancelled，不能把 Node 378/378 等同整条交付链通过。#136 的 541 目标尚未达到完整独立场景验收，且真实 rollback 缺口仍在测试计划中 |
 | 12 | 项目与个人记忆可编辑 | 进行中 | PR #153（用户/项目偏好记忆） | 仍 Draft；需验证编辑、持久化、删除/更新语义与跨项目隔离 |
 | 13 | 上下文补全 | 进行中 | PR #155（上下文 AI 补全） | 与第 6 项实现存在交叉；避免重复建设两套补全链，统一复用既有 codeLLM() |
@@ -974,3 +974,13 @@ npm test
 - 未关闭 #111、#114、#133、#136；未删除任何分支。
 - #136 堆叠 #133 是 PR base 元数据调整，不代表其代码已经合并或验收完成。
 - #114 task_id 测试 fixture 修复已提交；Node 278/278 是本次真实日志证据，Cloudflare 平台检查仍未通过。
+
+
+### 7.5 PR #60 / #203 / #210 的后续整合结果
+
+- PR #60 已关闭（unmerged），PR 讨论记录了拆分原因。其 automation-token Worker endpoint、前端管理区块和 `tests/automation-token.test.cjs` 与 PR #203 对应内容逐字一致；`tests/account-token-display.test.cjs` 已存在于 main。
+- #60 剩余改动未整体移植：旧版 `frontend/studio.js` 自动修复轮询与 #144 自动调试流程重叠；动态 OpenRouter catalog 会在每次 codeLLM 调用前额外请求模型目录，扩大现有静态 code-mode 模型列表且增加最多 8 秒网络等待；`wrangler.toml` 改为每分钟 cron，不符合本轮约定的 GitHub Issue Agent 30 分钟调度；PR60 专用 smoke workflow 与 #144/#203 的隔离验证链重复。以上均未合并。
+- PR #203 保留为唯一 automation-token 候选：仍 open / Draft，head `92503a74c1f33b71b78f2905d7143343baa7ef26`；test run #46331195418 成功，Pages 检查成功；Workers Builds 外部检查 failure（Build ID `d88aa3f9-c81d-4bbb-a99a-bc954507c2f8`）。未合并、未生产部署。
+- PR #210：Draft，base 为 PR #111 分支 `code/unified-task-id-lifecycle-phase2-20261129`，head `af065a30e5f6d6d39e172cf1a80177f526d121cc`。本轮将 #114 独有的工作流启动 task_id 上下文、无效 task_id 拒绝、子运行 task_id 继承、预览/丢弃审计关联整合进 #111；保留 #111 更严格的 `codeTaskMatches` 规则，未复制 #114 的旧版前端/重复测试/重复验收矩阵。
+- #210 Actions run #46449687748：Node TAP 293/293、0 failed/0 skipped；仓库 Build checks 成功；Pages Preview 部署阶段因 Cloudflare API `/pages/projects/zhineng/upload-token` 失败，导致 Playwright 和 GitHub API E2E 被跳过；Workers Builds 外部 check failure（Build ID `961b7c64-b701-4cc9-b496-08272a960379`）。不得判定整条交付通过。
+- PR #114 已关闭（unmerged），关闭说明指向 #210；其分支保留作为审计来源。PR #60 同样关闭（unmerged）；PR #203 与 #210 仍 Draft。
