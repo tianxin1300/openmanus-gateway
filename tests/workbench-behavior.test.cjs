@@ -153,7 +153,7 @@ test("WB-ISO-02: pending edits cannot be created under a different project repos
 test("WB-ISO-03: pending claims fail closed when Durable Object is missing instead of using KV as a lock", async () => {
   const create = loadFunction("codePendingCreate", {
     codePendingRepo: () => repo,
-    codeTaskLoad: async (_env, _user, _repo, taskId) => ({ manifest: { task_id: taskId, allowed_paths: ["src/app.js"] } }),
+    codeTaskManifestLoad: async (_env, _user, _repo, taskId) => ({ task_id: taskId, allowed_paths: ["src/app.js"] }),
     codeTaskManifestResolvePath: (_manifest, path) => path === "src/app.js" ? path : "",
     codeClaimCall: async () => ({ ok: false, configured: false })
   });
