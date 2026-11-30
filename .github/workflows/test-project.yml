@@ -417,8 +417,7 @@ jobs:
                   core.info(`Injected competing base commit ${raceCommitSha} before the Worker CAS update.`);
                 }
                 if (options.method === 'DELETE') {
-                  const decodedUrl = decodeURIComponent(url);
-                  const deletingBranch = [headBranch, casHeadBranch].find(branch => decodedUrl.endsWith(`/git/refs/heads/${branch}`));
+                  const deletingBranch = [headBranch, casHeadBranch].find(branch => url.endsWith(`/git/refs/heads/${branch}`));
                   if (deletingBranch) {
                     const pending = await waitForCloudflareBuilds([deletingBranch]);
                     if (pending.length) throw new Error(`Refusing to delete ${deletingBranch} while its Cloudflare Build is active`);
