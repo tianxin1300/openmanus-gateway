@@ -37,12 +37,12 @@ test('WORKER-PREVIEW-TASK-03: live preview verifies authorized, cross-user, unau
 
 test('WORKER-PREVIEW-TASK-04: generated shell and GitHub environment values use real line boundaries', () => {
   const seed = workflow.slice(workflow.indexOf('name: Seed isolated preview-only task API fixtures'), workflow.indexOf('name: Generate preview-only Wrangler configuration'));
-  const envLine = seed.split('\\n').find(line => line.includes('fs.appendFileSync(process.env.GITHUB_ENV,'));
+  const envLine = seed.split('\n').find(line => line.includes('fs.appendFileSync(process.env.GITHUB_ENV,'));
   assert.ok(envLine);
   assert.ok(envLine.includes(String.fromCharCode(92) + 'n'), 'GITHUB_ENV writer must append an actual newline escape');
   assert.ok(!envLine.includes(String.fromCharCode(92).repeat(2) + 'n'), 'GITHUB_ENV writer must not append a literal backslash-n');
   const verify = workflow.slice(workflow.indexOf('name: Verify authenticated task API and ownership isolation'), workflow.indexOf('name: Mark GitHub deployment ready'));
-  const continuations = verify.split('\\n').filter(line => /curl -sS|Authorization: Bearer|--data-urlencode/.test(line) && line.trimEnd().endsWith(String.fromCharCode(92)));
+  const continuations = verify.split('\n').filter(line => /curl -sS|Authorization: Bearer|--data-urlencode/.test(line) && line.trimEnd().endsWith(String.fromCharCode(92)));
   assert.ok(continuations.length >= 10, 'curl argument lines must use single-shell backslash continuations');
   for (const line of continuations) assert.ok(!line.trimEnd().endsWith(String.fromCharCode(92).repeat(2)), 'double backslash must not break shell continuation');
 });
