@@ -2633,6 +2633,8 @@ async function codeAutoDebugTick(env, user, repo, pending) {
       preview_request_id: previewRequestId,
       preview_url: preview.ok ? codeTempPreview(pending.branch, repo) : "",
       preview_status: preview.ok ? "pending" : "failed",
+      preview_requested_head_sha: auto.head_sha || "",
+      preview_head_sha: "",
       preview_error: preview.ok ? "" : (preview.msg || "测试通过，但 Pages Preview 未能启动"),
       warn: preview.ok ? (pending.warn || []) : [...(pending.warn || []), "测试已通过，但预览未能启动：" + (preview.msg || "未知错误")]
     });
@@ -2844,7 +2846,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   }
   if (!targets.length) targets = proj.files.filter((p) => allPaths.includes(p));
   targets = [...new Set(targets)].filter((p) => !codePathProtected(p));
-  const manifestResult = await codeTaskManifestCreate(env,user,scopeRepo,taskId,{objective:req,project:tag,base_ref:branch,allowed_paths:targets,expected_outputs:["reviewable_change"],exit_checks:["all_edits_within_allowed_paths","reviewable_change_staged","verification_before_acceptance"]});
+  const manifestResult = await codeTaskManifestCreate(env,user,scopeRepo,taskId,{objective:req,project:tag,base_ref:branch,allowed_paths:targets,expected_outputs:["reviewable_change"],exit_checks:["all_edits_within_allowed_paths","reviewable_change_staged","verification_before_acceptance","preview_ready_before_merge"]});
   if(!manifestResult.ok)return {ok:false,task_id:taskId,reply:"❌ "+manifestResult.msg};
   const taskManifest=manifestResult.manifest;
   if (!targets.length) return { ok: false, reply: "❌ 没有定位到可修改文件。请给出仓库内的完整文件路径；受保护文件不能修改。" };
@@ -2987,6 +2989,13 @@ async function codeConfirm(env, user, yes, input = {}) {
         String(run.ref||"")===String(pending.branch||"")&&String(run.head_sha||"")===verifiedHeadSha
       );
       if(!autoPassed&&!manualPassed)return {ok:false,status:409,verification_required:true,reply:"必须先对当前临时分支的最新 head SHA 完成成功验证；旧 SHA 的测试结果不能作为本次接受证据"};
+    }
+    if(requiredChecks.has("preview_ready_before_merge")){
+      const previewRecord={repo:pending.repo,branch:pending.branch,preview_mode:pending.preview_mode,preview_request_id:pending.preview_request_id,preview_status:pending.preview_status,preview_url:pending.preview_url,preview_head_sha:pending.preview_head_sha,preview_requested_head_sha:pending.preview_requested_head_sha};
+      const refreshed=await codeWorkbenchPagesPreviewRefresh(env,previewRecord);
+      if(!refreshed.ok)return {ok:false,status:502,preview_required:true,reply:"无法查询本次独立 Preview 的真实状态："+(refreshed.msg||"未知错误")};
+      if(previewRecord.preview_status!=="ready"||!previewRecord.preview_url||previewRecord.preview_head_sha!==verifiedHeadSha||previewRecord.preview_requested_head_sha!==verifiedHeadSha)
+        return {ok:false,status:409,preview_required:true,reply:"必须等待与当前临时分支最新 head SHA 完全一致的独立 Preview 通过验证后才能接受修改"};
     }
   }
   if (!yes && !codeDeleteConfirmation(input)) return { ok: false, status: 409, confirmation_required: true, reply: "拒绝待处理修改会删除临时分支及其中的未接受改动，必须先明确确认。" };
@@ -11512,7 +11521,7 @@ export class CodeClaimDO {
         return this.response({ ok: false, busy: true, msg: "待处理修改正在执行接受/丢弃操作" }, 409);
       }
       const patch = body.patch && typeof body.patch === "object" ? body.patch : {};
-      const allowed = ["status", "auto_debug", "preview_url", "preview_error", "preview_request_id", "preview_run_id", "preview_run_url", "preview_status", "preview_mode", "warn", "summary"];
+      const allowed = ["status", "auto_debug", "preview_url", "preview_error", "preview_request_id", "preview_run_id", "preview_run_url", "preview_status", "preview_mode", "preview_head_sha", "preview_requested_head_sha", "warn", "summary"];
       for (const key of allowed) if (Object.prototype.hasOwnProperty.call(patch, key)) p[key] = patch[key];
       if (Array.isArray(body.edits)) p.edits = body.edits;
       p.updatedAt = now;
