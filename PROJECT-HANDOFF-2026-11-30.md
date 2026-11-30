@@ -102,10 +102,10 @@
 
 - 事实源：本节与 `ACCEPTANCE.md` 第32节、`PROJECT-MEMORY.md` 本次补记配套；所有状态以本次 GitHub API/Actions 查询为准，旧节中的 main SHA、PR 数量可能过期。
 - 当前 main base SHA：`8cc5c063f2955a1d74b5a24dc486deaed86c18fb`（来自 PR #213 base）。当前 PR 列表共 100 条 API 记录；Open 20、Closed 80。完整 PR 状态表见 ACCEPTANCE.md 第32节。
-- 14 项进度：见 ACCEPTANCE.md 第32节表格。总原则是已有基础不等于完整验收；第10项保持冻结，其他项按顺序推进。
+- 14 项进度：见 ACCEPTANCE.md 第32节表格。总原则是已有基础不等于完整验收；第10项与其他阶段一样，所有分支素材都必须查缺、去重、测试和整合，不能因冻结标签跳过。
 - 已合并主要 PR：#32/#58/#59/#77/#82/#105/#208；关闭未合并重复项：#203/#65/#67。所有 Open PR 继续待审待整合，不因 Draft/冻结排除。
 - PR #213 当前 Open + Draft，head SHA `e3ccf5bf937d0dd26a89e9aac9ba5bbd1370ce7b`。Run `46527383008` failure；Node/Build/Pages Preview步骤通过，Chromium iPhone 11 pass/1 fail/1 flaky；失败测试为个人偏好设置保存按钮被 auth-mask 拦截，具体行见 ACCEPTANCE.md 第32节。WebKit、iPad、GitHub lifecycle、Workbench merge E2E skipped。
-- 不可重复执行：第10项专项、110/110 Cloudflare Runtime（Run `46505108217`）、已合并功能、Search Pool/provider rotation/task_id基础链/automation-token/浏览器缓存等，除非可复现回归或安全漏洞。
+- 不可重复执行：只禁止重复搬运/重跑已证明完成且未受本次改动影响的相同功能与测试。第10项不冻结，所有分支素材仍须逐项查缺补漏；110/110 Cloudflare Runtime（Run `46505108217`）在未影响该矩阵时不无故重跑；已合并功能只提取 main 缺失增量。
 - 下一步唯一当前任务：先修复或证明 auth-mask 失败的根因；再补 PR #213 manifest 并发原子性、所有手动编辑入口覆盖和 exit_checks 机器门禁；完成完整验证后才可合并该功能单元。随后进入第2项结构化输出。
 - 所有 PR/分支都是功能素材。每个 PR 必须按当前 base/head、文件差异和 main 实现去重；重复部分不搬运，main 缺失的独有功能必须提取、测试、验证。
 - 本次未合并 main、未生产部署。PR #213 保持 Draft。
@@ -114,3 +114,7 @@
 ### 快照后的文档交接 PR
 - 本节 PR 状态表生成后，新建文档同步 PR #214：Open + Draft，head `docs/project-handoff-20261201`，当前 head SHA `9e9fc341f64ea2112542ee3153593f2ee632c838`；仅修改三份 MD（ACCEPTANCE、PROJECT-HANDOFF、PROJECT-MEMORY），3 files changed，186 additions，0 deletions。PR #214 的 `test-project` Run `46530230904` 在记录时仍 in_progress；不得提前标记通过。
 - PR #214 只负责把当前交接状态带回 main，不包含功能代码；PR #213 的功能验收仍独立阻断。
+
+
+### 2026-12-01 用户纠正：第10项及所有分支均为整合素材
+此前“第10项专项保持冻结”是错误的助手判断，不能作为项目约束。第10项与其他13项一样继续推进；所有 PR/分支不论 Draft、Closed、冻结或历史暂停状态，均需审查其代码、测试和工作流，提取 main 尚缺的功能并验证整合。禁止的是重复实现已被 main 实际覆盖且有验收证据的相同功能，不是禁止触碰某个阶段或分支。后续交接必须沿用此规则。
