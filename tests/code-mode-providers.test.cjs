@@ -2067,6 +2067,8 @@ test('chat-to-work: Worker routes forced chat messages to the selected CODE_REPO
     codeShortcutKind: () => null,
     codeProjectRegistry: () => [{ repo: 'tianxin1300/openmanus-gateway', names: ['聚合体'] }],
     codeProject: async (...args) => { calls.push(args); return { ok: true, pending: true, reply: '已生成改动预览' }; },
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '',
+    codeNewTaskId: () => 'task-generated-12345678',
     codePendingLoad: async () => null,
     codeConfirm: async () => ({ ok: true }),
     codeAssist: async () => ({ ok: true }),

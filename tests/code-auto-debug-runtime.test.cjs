@@ -94,7 +94,7 @@ function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cle
   const codeVerifyErrorLines = value => String(value || '').split('\n').filter(Boolean);
   const invoke = loadFunction(
     'async function codeAutoDebugTick(',
-    '\n\nfunction codePendingView(',
+    '\nfunction codePendingView(',
     {
       codeGhApi, codePendingUpdate, codeAutoDebugRepair, codePendingDiscard,
       codeVerifyErrorLines, CODE_VERIFY_WORKFLOW: 'verify-project.yml',
@@ -139,7 +139,7 @@ test('P2-AUTO-RUNTIME-002: successful verification opens approval only after dis
   };
   const invoke = loadFunction(
     'async function codeAutoDebugTick(',
-    '\n\nfunction codePendingView(',
+    '\nfunction codePendingView(',
     {
       codeGhApi, codePendingUpdate, codeAutoDebugRepair: async () => { throw new Error('repair must not run on success'); },
       codePendingDiscard: async () => { throw new Error('discard must not run on success'); },
@@ -173,7 +173,7 @@ test('P2-AUTO-RUNTIME-004: missing request-matched diagnostics never invokes the
   let repairs = 0;
   const invoke = loadFunction(
     'async function codeAutoDebugTick(',
-    '\n\nfunction codePendingView(',
+    '\nfunction codePendingView(',
     {
       codeGhApi: async (_env, url) => {
         if (url.includes('/actions/workflows/verify-project.yml/runs?')) return {
