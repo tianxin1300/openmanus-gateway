@@ -3,7 +3,7 @@
 ## 仓库与主线
 - Repository: tianxin1300/openmanus-gateway
 - Product: 聚合体（AI 驱动的多项目开发、管理、验证与交付工作台）
-- Main code baseline verified in this handoff: fcdf89eab93d273b5dacf7f9c092013d8476d923（随后 main ref 1b8f8f66b590572713283756485ec30335e7cea5 为 diag-report 自动记录提交）
+- Main code baseline verified in this handoff: bedc0f80504421f7316cd0594bd6a1cf92cc4971（随后 main ref 14cf55202387f433ab0e51397bd5debf76ce520f 为 diag-report 自动记录提交）
 - Production deployment: 未执行。main 上代码提交触发的是 GitHub Actions 测试，不等于 Cloudflare 生产部署。
 
 ## 本轮实际整合
@@ -17,13 +17,13 @@
 
 ## 来源 PR 的处理
 - PR #175：仍保持 Draft/冻结，不解冻、不合并。RUN-LIFECYCLE-01～22 的任务阶段、阶段历史、远端取消、状态刷新、失败重试与详情 UI 已在 main；继续搬运会造成重复。
-- PR #210：仍保持 Draft，不合并。提取其 #114 的 task_id workflow binding/child lineage 增量，并与 main 的 durable task lifecycle 接合。
-- 冻结 PR 是功能素材，不是功能排除项；后续仍需检查 #32 等冻结项，确认 main 是否缺少独有能力。
+- PR #210：仍保持 Draft，不合并。其 3 个改动文件（worker.js、task-id-workflow-context.test.cjs、workbench-acceptance.test.cjs）对应的 task_id workflow binding/child lineage 已在 main。
+- PR #32：保持 closed + Draft，不重开、不合并。其 16 个文件已逐项对照：501 个 Worker 函数名全部在 main；49 个 Workbench Node 测试、10 个 Playwright 场景均被 main 覆盖，main 分别扩展为 56 与 13 项。Cloudflare Runtime E2E workflow 保持 manual-only（commit 2b1aff9），这是为避免每个 PR 反复创建/清理 Cloudflare 资源的有意边界。\n- 冻结 PR 是功能素材，不是功能排除项；后续仍按功能差异逐个审计。
 
 ## 最新验证证据
-- Actions test-project Run: 46489267254
-- Tested code SHA: fcdf89eab93d273b5dacf7f9c092013d8476d923
-- Node TAP: 406 tests, 406 pass, 0 fail, 0 skipped
+- Actions test-project Run: 46490827960
+- Tested code SHA: bedc0f80504421f7316cd0594bd6a1cf92cc4971
+- Node TAP: 408 tests, 408 pass, 0 fail, 0 skipped
 - Task lineage suites: `tests/task-id-lineage.test.cjs` 12/12; `tests/task-id-workflow-context.test.cjs` 11/11
 - Build checks: success
 - Pages Preview / Playwright iPhone 14 / iPhone 13 Pro / iPad 9th generation / GitHub lifecycle E2E / Workbench merge E2E: skipped on this main push. These are not passed.
@@ -37,6 +37,6 @@
 5. 每批代码后更新本文件、ACCEPTANCE.md、PROJECT-MEMORY.md，记录精确 commit/run 与 skipped 项。
 
 ## 当前限制
-- 406/406 Node tests 只证明本地隔离模拟与源代码断言通过。
+- 408/408 Node tests 只证明本地隔离模拟与源代码断言通过。
 - 真实 Cloudflare Runtime、Pages Preview、移动端 Safari/WebKit、本地 iPad/iPhone 设备操作均尚未由本次 run 验证。
 - 不要因为 main 测试通过而声称任务生命周期已完成生产级端到端验收。
