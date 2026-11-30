@@ -163,3 +163,37 @@
 - ACCEPTANCE.md 是验收状态依据；本文件是交接/PR/分支/失败记录索引。两者冲突时，以 ACCEPTANCE.md 的验收判定规则为准，并立即修正交接记录。
 - 每次执行必须留下可核验的 GitHub commit、PR 状态、workflow run 或日志；无工具证据时明确标注未执行/未验证。
 
+
+
+## 9. 2026-11-30 最新分支治理结果
+
+### 已完成的 PR 状态调整
+- PR #67：已评论说明其 `PHASE2_GAP_MATRIX.md` 是早期能力缺口快照，被后续基于 #69/#102 的 #106 正式验收矩阵替代；已关闭（unmerged）。不删除其分支，保留审计历史。
+- PR #136：base 已调整为 PR #133 的 head 分支 `code/workbench-behavior-tests-20261129`，形成堆叠关系；GitHub 复核 mergeable=true。未合并到 main。
+- PR #114：尝试把 base 调整为 #111 head 时 GitHub 判定 dirty（冲突），已恢复原 base `code/run-index-repo-isolation-20261129`。不能把它当作 #111 的可直接合并重复分支。
+
+### #111 / #114 决策
+- #111 保留为 durable task_id 主集成线：head `dd621f4f14615ba99fc90c9924d01d431270f53a`；PR test run #46193437591 Node/Build/Pages/Playwright/GitHub lifecycle/Merge-CAS 成功，Worker Runtime run #46191867141 成功；Cloudflare Workers Builds 外部 check failure。
+- #114 保留为补充实现候选：其 `codeWorkflowContext` 为工作流启动校验 repo/ref/task_id，并将 task_id 绑定到当前用户+仓库临时分支；同时增加创建/复用、保存、拒绝、预览等 task_id 冲突保护。#111 head 不含这些特定校验。
+- #114 的 TASK-LINEAGE-10 历史失败已定位为测试 fixture 不合法：`task-other` 长度不符合正则，测试错误期待 409。已改为 `task-other-123`，提交 `f0f74a730c17cebe09f3f0c7984bdd2f7a3243f2`。新 Actions run #46445577390/#46445559621 的 Node TAP 均 278/278、0 failed。
+- #114 当前整体 workflow failure 来自 Cloudflare Pages upload-token API（/pages/projects/zhineng/upload-token）失败及 Workers Builds 外部检查 failure，不是 Node 测试失败。
+- 下一步不是关闭 #114；要基于 #111 创建隔离整合分支，把 #114 的独有代码和测试以三方差异方式整合，再运行受影响测试。不能直接把 PR #114 base 改为 #111，因为 GitHub 已报告 dirty。
+
+### #133 / #136 决策
+- #133 保留：独立 39 个行为场景与覆盖文档；run #46205341386 Node 308/308、Pages、四套 Playwright、GitHub PR lifecycle、Merge/CAS 成功；Workers Builds 外部 check failure。
+- #136 保留并堆叠在 #133：额外 WB2/WB3 场景、移动端浏览器和扩展测试计划；PR run #46214329114 Node 469/469、0 failed/0 skipped，Pages、四套 Playwright、GitHub lifecycle、Merge/CAS 成功。
+- #136 测试计划明确 Track B 的 120 个目标尚未达到，且真实 rollback 失败仍是产品验收 blocker。不能宣称 541-case 全部完成。push run #46214324873 的 Pages branch alias 探测 404 单独记录；PR run #46214329114 的 branch preview 成功。
+- #136 base 已改为 #133 head；下一步在组合分支检查 39 个行为场景与 200 个 WB2 场景是否存在重复，再核对未达到的 Track B 目标和 live rollback。
+
+### #67 / #106 决策
+- #67 已关闭（unmerged），作为早期能力缺口快照归档；#106 保留为正式验收矩阵，仍 Draft。
+- #106 的 Cloudflare Workers Builds 外部 check failure；Node/Pages/Playwright/GitHub E2E 历史通过不能覆盖该外部失败。
+
+## 10. 下一步执行任务（更新）
+1. 先完成 Cloudflare cleanup-race 修复分支的 targeted validation；不得重跑未受影响的 378 项完整 suite，也不改 #208/main/生产。
+2. 在隔离整合分支上处理 #111 + #114：以 #111 为主，三方比较并只移植 #114 独有的 workflow task_id 绑定和冲突校验；解决 worker.js/frontend/index.html/workbench 测试冲突，执行相关测试与 GitHub/Cloudflare 隔离验证。未完成前不关闭任一 PR。
+3. 在 #133 → #136 堆叠链上核查实际唯一测试场景数；不把参数重复或测试计划目标当成已执行通过；修复/验证 live rollback blocker。
+4. 以 #106 为正式验收矩阵；#67 已关闭，不重开。若有独有事实缺失，只补进 #106/ACCEPTANCE.md。
+5. 完成以上后再继续 #69 → #102 → #141 → #144 → #148 → #150 → #153 → #155 → #157 → #165 → #167 → #170 依赖主链的合并前审查。
+6. #32、#175 继续冻结；#208 保持 Draft；不生产部署。
+
