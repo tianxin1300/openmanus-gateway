@@ -2039,6 +2039,7 @@ async function send() {
 
   const priorTask = [...c.msgs].reverse().find(m => m && m.role === "user" && m.task_id);
   const taskId = newTaskId();
+  window.__omActiveTaskId = taskId;
   const um = {at: Date.now(), role: "user", task_id: taskId, parent_task_id: priorTask ? priorTask.task_id : "", text: text || "(仅上传文件)", ctx, files: pending.map(p => ({name: p.name, kind: p.kind, type: p.type, size: p.size, thumb: p.thumb, serverId: p.serverId || null, expiresDays: p.serverExpiresDays || null, uploadWarn: p.uploadWarn || null, transferred: !p.uploadWarn})), notes};
   if (hardClassify(text) && !pending.length) um.mode = "route";   // 难任务：先出 3 条路线，不出结果
   if (window.__omCtxExtra) { um.ctx = (um.ctx || um.text) + window.__omCtxExtra; window.__omCtxExtra = ""; }   // v71：提取全部链接模式
@@ -6343,7 +6344,7 @@ async function mcpPut(path, content, message, sha) {
   if (!activeBranchRecord || activeBranchRecord.discard_recovery || REPO.branch !== activeBranchRecord.branch || !/^code\//.test(REPO.branch)) throw new Error("当前分支不可保存：请先完成临时分支审计清理，或创建新的临时分支。");
   const result = await wbApi("/api/code/branch/save-file", {
     method: "POST",
-    body: JSON.stringify({ repo: workbenchRepoFull(), branch: REPO.branch, path, content, message, sha })
+    body: JSON.stringify({ repo: workbenchRepoFull(), branch: REPO.branch, task_id: activeBranchRecord.task_id || window.__omActiveTaskId || "", path, content, message, sha })
   });
   return JSON.stringify({ content: { sha: result.sha || "" }, audit_saved: result.audit_saved !== false, audit_warning: result.audit_warning || "" });
 }
@@ -6428,7 +6429,7 @@ async function ensureWorkbenchBranch() {
   if (!record) {
     record = await wbApi("/api/code/branch/create", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ repo, project: REPO.repo, base: "main" })
+      body: JSON.stringify({ repo, project: REPO.repo, base: "main", task_id: window.__omActiveTaskId || "" })
     });
   }
   activeBranchRecord = record;
@@ -6505,7 +6506,7 @@ function renderWorkbenchChanges() {
       if (!confirm("拒绝此文件改动会恢复基线内容；如果这是新文件则会删除它。确定继续？")) return;
       reject.disabled = true;
       try {
-        await wbApi("/api/code/branch/reject-file", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), branch: activeBranchRecord.branch, path, previous_path: file.previous_path || "", confirm_delete: true }) });
+        await wbApi("/api/code/branch/reject-file", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), branch: activeBranchRecord.branch, task_id: activeBranchRecord.task_id || "", path, previous_path: file.previous_path || "", confirm_delete: true }) });
         delete workbenchDecisions[path];
         if (FILE === path) await loadFile();
         await Promise.all([loadWorkbenchChanges(), loadWorkbenchTree()]);
@@ -6555,7 +6556,7 @@ async function mergeWorkbenchBranch() {
   if (rejectedFiles.length && !confirm("合并时会保留已接受文件，并从临时分支恢复或删除未接受的文件：\\n" + rejectedFiles.map(file => file.path).join("\\n") + "\\n确定继续？")) return;
   const button = g("wb-push"); if (button) button.disabled = true;
   try {
-    const result = await wbApi("/api/code/branch/merge", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), branch: activeBranchRecord.branch, accepted_paths: accepted, confirm_delete: rejectedFiles.length > 0, summary: "Workbench: " + accepted.length + " files" }) });
+    const result = await wbApi("/api/code/branch/merge", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), branch: activeBranchRecord.branch, task_id: activeBranchRecord.task_id || "", accepted_paths: accepted, confirm_delete: rejectedFiles.length > 0, summary: "Workbench: " + accepted.length + " files" }) });
     say(result.reply || result.msg || (result.merged ? "已合并到 main" : "没有待合并改动"));
     if (result.branch_deleted === false) {
       const current = await wbApi("/api/code/branch/current?repo=" + encodeURIComponent(workbenchRepoFull()), { cache: "no-store" });
@@ -6600,7 +6601,7 @@ async function discardWorkbenchBranch() {
   else if (!dirty && !confirm("确定删除 " + activeBranchRecord.branch + "？main 不会改变。")) return;
   const button = g("wb-discard"); if (button) button.disabled = true;
   try {
-    const result = await wbApi("/api/code/branch/discard", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), branch: activeBranchRecord.branch, confirm_delete: true }) });
+    const result = await wbApi("/api/code/branch/discard", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), branch: activeBranchRecord.branch, task_id: activeBranchRecord.task_id || "", confirm_delete: true }) });
     activeBranchRecord = null; REPO.branch = "main"; dirty = false; curSha = null;
     updateWorkbenchBranchUI(); say(result.main_untouched ? "临时分支已删除，main 未改变。" : "临时分支已清理。");
     workbenchChanges = []; Object.keys(workbenchDecisions).forEach(key => delete workbenchDecisions[key]);
@@ -6654,7 +6655,7 @@ async function previewWorkbenchBranch() {
     return;
   }
   try {
-    const result = await wbApi("/api/code/branch/preview", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull() }) });
+    const result = await wbApi("/api/code/branch/preview", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), task_id: activeBranchRecord.task_id || "" }) });
     if (result.preview_url) {
       say("临时预览构建已触发，已返回预览地址：" + result.preview_url);
       window.open(result.preview_url, "_blank", "noopener");
@@ -7259,7 +7260,7 @@ async function runRemoteVerify(retryRecord) {
     try {
       const start = retryRecord && retryRecord.run_id
         ? await authFetch(GATEWAY + "/api/code/retry", {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify({run_id: String(retryRecord.run_id), kind: retryKind, ...(retryingDeploy ? {confirm_production: true} : {confirm_command: true})}), signal: ctl.signal})
-        : await authFetch(GATEWAY + "/api/code/verify", {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify({ref: REPO.branch, confirm_command: true}), signal: ctl.signal});
+        : await authFetch(GATEWAY + "/api/code/verify", {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify({ref: REPO.branch, task_id: activeBranchRecord && activeBranchRecord.task_id || window.__omActiveTaskId || "", confirm_command: true}), signal: ctl.signal});
       const first = await start.json().catch(() => ({})); if (!start.ok || first.ok === false) throw new Error(first.msg || "无法启动验证");
       renderVerifyResult({...first, deploy: retryingDeploy}); say(retryingDeploy ? "已请求重跑原部署任务，正在等待 GitHub Actions …" : "验证已排队，正在等待 GitHub Actions …"); verifyTimer = setTimeout(poll, 2500);
     } finally { clearTimeout(timeout); if (verifyAbort === ctl) verifyAbort = null; }
