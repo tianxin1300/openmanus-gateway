@@ -15,8 +15,8 @@ test('WB3-CONTRACT-001: live matrix declares 110 cases and all four isolated sui
   assert.match(live, /WB3-ONLINE-030/);
   assert.match(live, /WB3-RACE-020/);
   assert.match(live, /WB3-RECOVER-015/);
-  assert.match(live, /WB3-PROJECT-" \\+ id/);
-  assert.match(live, /\\["025", "foo\\.\\.bar", "", true\\]/);
+  assert.ok(live.includes('liveCase("WB3-PROJECT-" + id'));
+  assert.ok(live.includes('["025", "foo..bar", "", true]'));
 });
 
 test('WB3-CONTRACT-002: destructive live E2E requests carry explicit confirmations', () => {
