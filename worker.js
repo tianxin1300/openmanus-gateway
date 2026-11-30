@@ -646,12 +646,25 @@ function codeRollbackConfirmation(body) {
   return !!(body && body.confirm_rollback === true);
 }
 const codeHistoryKey = (user, repo) => "code:history:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160);
+// Keep rollback-capable commit history separate from high-volume operational audit rows.
+// Branch-discard audits share the repository history list; a single 20-row cap let routine
+// cleanup activity evict the merge commit that a later rollback still needed.
+function codeHistoryRetain(rows, repo) {
+  const normalizedRepo = String(repo || "").trim().toLowerCase();
+  const scoped = (Array.isArray(rows) ? rows : []).filter((row) => row && String(row.repo || "").trim().toLowerCase() === normalizedRepo);
+  const isCommit = (row) => !!(row && (row.commit_sha || row.kind === "commit" || row.rollback === true));
+  const retained = new Set([
+    ...scoped.filter(isCommit).slice(0, 20),
+    ...scoped.filter((row) => !isCommit(row)).slice(0, 20)
+  ]);
+  return scoped.filter((row) => retained.has(row));
+}
 async function codeHistoryLoad(env, user, repo) {
   if (!env.KV || !codeRepoOk(env, repo)) return [];
   const scoped = await env.KV.get(codeHistoryKey(user, repo), "json").catch(() => null);
-  if (Array.isArray(scoped)) return scoped.filter((row) => row && String(row.repo || "").toLowerCase() === String(repo).trim().toLowerCase());
+  if (Array.isArray(scoped)) return codeHistoryRetain(scoped, repo);
   const legacy = await env.KV.get("code:history:" + String(user || "").slice(0, 160), "json").catch(() => null);
-  const migrated = Array.isArray(legacy) ? legacy.filter((row) => row && String(row.repo || "").toLowerCase() === String(repo).trim().toLowerCase()).slice(0, 20) : [];
+  const migrated = codeHistoryRetain(legacy, repo);
   if (migrated.length) await env.KV.put(codeHistoryKey(user, repo), JSON.stringify(migrated), { expirationTtl: 31536000 }).catch(() => {});
   return migrated;
 }
@@ -660,8 +673,8 @@ async function codeHistorySave(env, user, repoOrRows, maybeRows) {
   const firstRepoRow = Array.isArray(rows) ? rows.find((row) => row && row.repo) : null;
   const repo = Array.isArray(repoOrRows) && maybeRows === undefined ? String(firstRepoRow && firstRepoRow.repo || "") : String(repoOrRows || "");
   if (!env.KV || !codeRepoOk(env, repo)) throw new Error("历史记录仓库不在 CODE_REPOS 授权名单内");
-  const scoped = (Array.isArray(rows) ? rows : []).filter((row) => row && String(row.repo || "").toLowerCase() === repo.trim().toLowerCase());
-  await env.KV.put(codeHistoryKey(user, repo), JSON.stringify(scoped.slice(0, 20)), { expirationTtl: 31536000 });
+  const retained = codeHistoryRetain(rows, repo);
+  await env.KV.put(codeHistoryKey(user, repo), JSON.stringify(retained), { expirationTtl: 31536000 });
 }
 const codeWorkbenchBranchKey = (user, repo) => "code:workbench-branch:" + String(user || "").slice(0, 120) + ":" + String(repo || "").slice(0, 120);
 async function codeWorkbenchLockCall(env, repo, action, body) {
