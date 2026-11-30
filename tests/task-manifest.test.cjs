@@ -1,9 +1,60 @@
 'use strict';
-const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const worker=fs.readFileSync(path.join(__dirname,'..','worker.js'),'utf8');
-function between(a,b){const i=worker.indexOf(a),j=worker.indexOf(b,i+a.length);assert.ok(i>=0&&j>i,'source markers: '+a);return worker.slice(i,j);}
-function load(){const ids='const CODE_TASK_ID_RE=/^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/;function codeTaskId(v){v=String(v||"").trim();return CODE_TASK_ID_RE.test(v)?v:"";}';const paths='const codePathOk=p=>/^[A-Za-z0-9._/-]{1,200}$/.test(String(p||""))&&!String(p||"").split("/").some(x=>!x||x==="."||x==="..");function codePathProtected(p){return /(^|\\/)\\.env(?:$|[.\\/])|(^|\\/)(?:secrets?|credentials?)(?:$|[.\\/])/i.test(String(p||""));}';const defs=between('function codeTaskManifestNormalize(','async function codeTaskManifestCreate(')+between('function codeTaskManifestResolvePath(','async function codeTaskManifestCreate(');const box={String,Set,Date,Object,Array,JSON};vm.runInNewContext(ids+paths+defs+'globalThis.h={codeTaskManifestNormalize,codeTaskManifestResolvePath};',box);return box.h;}
-test('TASK-MANIFEST-01 requires objective, allowed paths and exit checks',()=>{const h=load();assert.equal(h.codeTaskManifestNormalize('task-12345678','owner/repo',{objective:'',allowed_paths:['src/a.js']}),null);assert.equal(h.codeTaskManifestNormalize('task-12345678','owner/repo',{objective:'x',allowed_paths:[]}),null);const m=h.codeTaskManifestNormalize('task-12345678','owner/repo',{objective:' fix   bug ',allowed_paths:['src/a.js','src/a.js','../secrets','.env']});assert.equal(m.objective,'fix bug');assert.deepEqual(Array.from(m.allowed_paths),['src/a.js']);assert.ok(m.exit_checks.includes('all_edits_within_allowed_paths'));});
-test('TASK-MANIFEST-02 resolves exact and unique suffix paths only',()=>{const h=load(),m={allowed_paths:['src/a.js','tests/a.test.js']};assert.equal(h.codeTaskManifestResolvePath(m,'src/a.js'),'src/a.js');assert.equal(h.codeTaskManifestResolvePath(m,'a.js'),'src/a.js');assert.equal(h.codeTaskManifestResolvePath(m,'other.js'),'');assert.equal(h.codeTaskManifestResolvePath({allowed_paths:['src/a.js','tests/a.js']},'a.js'),'');});
-test('TASK-MANIFEST-03 locks scope before model generation and rejects out-of-scope edits',()=>{const p=between('async function codeProject(','async function codeConfirm(');assert.ok(p.indexOf('await codeTaskManifestCreate(')<p.indexOf('const r = await codeLLM('));assert.match(p,/codeTaskManifestResolvePath\\(taskManifest,edit\\.path\\)/);assert.match(p,/本轮修改已整体拒绝/);});
-test('TASK-MANIFEST-04 validates pending create and auto-repair updates before DO writes',()=>{const c=between('async function codePendingCreate(','const CODE_PENDING_TTL_MS'),u=between('async function codePendingUpdate(','function codePendingRepo(');assert.match(c,/codeTaskManifestResolvePath\\(manifest,edit&&edit\\.path\\)/);assert.match(u,/codeTaskManifestResolvePath\\(manifest,edit&&edit\\.path\\)/);assert.ok(c.indexOf('codeTaskManifestResolvePath')<c.indexOf('codeClaimCall('));assert.ok(u.indexOf('codeTaskManifestResolvePath')<u.indexOf('codeClaimState('));});
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
+
+function between(start, end) {
+  const a = worker.indexOf(start), b = worker.indexOf(end, a + start.length);
+  assert.ok(a >= 0 && b > a, 'source markers: ' + start);
+  return worker.slice(a, b);
+}
+function loadManifestHelpers() {
+  const ids = 'const CODE_TASK_ID_RE = /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/; function codeTaskId(v) { v = String(v || "").trim(); return CODE_TASK_ID_RE.test(v) ? v : ""; }';
+  const paths = 'const codePathOk = p => /^[A-Za-z0-9._/-]{1,200}$/.test(String(p || "")) && !String(p || "").split("/").some(x => !x || x === "." || x === ".."); function codePathProtected(p) { return /(^|\\/)\\.env(?:$|[.\\/])|(^|\\/)(?:secrets?|credentials?)(?:$|[.\\/])/i.test(String(p || "")); }';
+  const defs = between('function codeTaskManifestNormalize(', 'async function codeTaskManifestCreate(') +
+    between('function codeTaskManifestResolvePath(', 'async function codeTaskManifestCreate(');
+  const sandbox = { String, Set, Date, Object, Array, JSON };
+  vm.runInNewContext(ids + paths + defs + '\nglobalThis.out = { codeTaskManifestNormalize, codeTaskManifestResolvePath };', sandbox);
+  return sandbox.out;
+}
+
+test('TASK-MANIFEST-01 requires objective, allowed paths and exit checks', () => {
+  const h = loadManifestHelpers();
+  assert.equal(h.codeTaskManifestNormalize('task-12345678', 'owner/repo', { objective: '', allowed_paths: ['src/a.js'] }), null);
+  assert.equal(h.codeTaskManifestNormalize('task-12345678', 'owner/repo', { objective: 'x', allowed_paths: [] }), null);
+  const manifest = h.codeTaskManifestNormalize('task-12345678', 'owner/repo', {
+    objective: ' fix   bug ', allowed_paths: ['src/a.js', 'src/a.js', '../secrets', '.env']
+  });
+  assert.equal(manifest.objective, 'fix bug');
+  assert.deepEqual(Array.from(manifest.allowed_paths), ['src/a.js']);
+  assert.ok(manifest.exit_checks.includes('all_edits_within_allowed_paths'));
+});
+
+test('TASK-MANIFEST-02 resolves exact and unique suffix paths only', () => {
+  const h = loadManifestHelpers();
+  const manifest = { allowed_paths: ['src/a.js', 'tests/a.test.js'] };
+  assert.equal(h.codeTaskManifestResolvePath(manifest, 'src/a.js'), 'src/a.js');
+  assert.equal(h.codeTaskManifestResolvePath(manifest, 'a.js'), 'src/a.js');
+  assert.equal(h.codeTaskManifestResolvePath(manifest, 'other.js'), '');
+  assert.equal(h.codeTaskManifestResolvePath(manifest, 'a.test.js'), 'tests/a.test.js');
+  assert.equal(h.codeTaskManifestResolvePath({ allowed_paths: ['src/a.js', 'tests/a.js'] }, 'a.js'), '');
+});
+
+test('TASK-MANIFEST-03 locks scope before model generation and rejects out-of-scope edits', () => {
+  const project = between('async function codeProject(', 'async function codeConfirm(');
+  assert.ok(project.indexOf('await codeTaskManifestCreate(') < project.indexOf('const r = await codeLLM('));
+  assert.ok(project.includes('codeTaskManifestResolvePath(taskManifest,edit.path)'));
+  assert.ok(project.includes('本轮修改已整体拒绝'));
+});
+
+test('TASK-MANIFEST-04 validates pending create and auto-repair updates before DO writes', () => {
+  const create = between('async function codePendingCreate(', 'const CODE_PENDING_TTL_MS');
+  const update = between('async function codePendingUpdate(', 'function codePendingRepo(');
+  assert.ok(create.includes('codeTaskManifestResolvePath(manifest,edit&&edit.path)'));
+  assert.ok(update.includes('codeTaskManifestResolvePath(manifest,edit&&edit.path)'));
+  assert.ok(create.indexOf('codeTaskManifestResolvePath') < create.indexOf('codeClaimCall('));
+  assert.ok(update.indexOf('codeTaskManifestResolvePath') < update.indexOf('codeClaimState('));
+});

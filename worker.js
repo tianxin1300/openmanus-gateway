@@ -1805,7 +1805,7 @@ async function codeTaskLoad(env, user, repo, taskIdValue) {
   return item && String(item.owner_user || "") === String(user || "") && String(item.repo || "").toLowerCase() === scope.toLowerCase() && String(item.task_id || "") === taskId ? item : null;
 }
 function codeTaskManifestNormalize(taskIdValue, repoValue, input = {}) {
- const task_id=codeTaskId(taskIdValue),repo=String(repoValue||"").trim(),objective=String(input.objective||"").replace(/\\s+/g," ").trim().slice(0,1000);
+ const task_id=codeTaskId(taskIdValue),repo=String(repoValue||"").trim(),objective=String(input.objective||"").replace(/\s+/g," ").trim().slice(0,1000);
  const allowed_paths=[...new Set((Array.isArray(input.allowed_paths)?input.allowed_paths:[]).map(path=>String(path||"").trim()).filter(path=>path&&codePathOk(path)&&!codePathProtected(path)))].sort();
  const expected_outputs=[...new Set((Array.isArray(input.expected_outputs)?input.expected_outputs:["reviewable_change"]).map(x=>String(x||"").trim()).filter(Boolean))].slice(0,20);
  const exit_checks=[...new Set((Array.isArray(input.exit_checks)?input.exit_checks:["all_edits_within_allowed_paths","reviewable_change_staged"]).map(x=>String(x||"").trim()).filter(Boolean))].slice(0,20);
