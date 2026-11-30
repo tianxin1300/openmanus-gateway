@@ -1,0 +1,102 @@
+name: Disable auto-build for disposable Workbench E2E previews
+run-name: Disable auto-build on existing disposable E2E previews
+
+on:
+  push:
+    branches:
+      - diagnostic/cloudflare-build-readonly-20261130
+    paths:
+      - .github/workflows/cloudflare-disable-e2e-preview-autobuild.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-e2e-preview-autobuild-guard
+  cancel-in-progress: false
+
+jobs:
+  disable-e2e-preview-auto-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Disable auto-build only for existing disposable Workbench E2E previews
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 09ed899db903b3657d82a62425f6afec
+          CLOUDFLARE_WORKER_TAG: a4e8ab1c59374b49976e9deffd159fb6
+        run: |
+          set -euo pipefail
+          set +x
+          python3 - <<'PY'
+          import json, os, re, urllib.request, urllib.error
+          token = os.environ.get("CLOUDFLARE_API_TOKEN", "")
+          account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
+          worker = os.environ["CLOUDFLARE_WORKER_TAG"]
+          if not token:
+              raise SystemExit("CLOUDFLARE_API_TOKEN secret is missing or empty.")
+          base = f"https://api.cloudflare.com/client/v4/accounts/{account}/builds/workers/{worker}/previews"
+          headers = {"Authorization": "Bearer " + token, "Accept": "application/json", "Content-Type": "application/json"}
+          def request(url, method="GET", body=None):
+              data = json.dumps(body).encode() if body is not None else None
+              req = urllib.request.Request(url, data=data, headers=headers, method=method)
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as response:
+                      return json.loads(response.read().decode())
+              except urllib.error.HTTPError as error:
+                  detail = error.read().decode("utf-8", "replace")
+                  print("Cloudflare API HTTP error: " + str(error.code))
+                  print("Cloudflare API response: " + detail[:1000])
+                  raise
+          patterns = [
+              re.compile(r"^e2e/workbench-[0-9]+-[0-9]+-(?:base|head)$"),
+              re.compile(r"^e2e-workbench-merge-[0-9]+-[0-9]+-base$"),
+              re.compile(r"^code/e2e-workbench-merge-[0-9]+-[0-9]+-head$"),
+              re.compile(r"^e2e-workbench-cas-[0-9]+-[0-9]+-base$"),
+              re.compile(r"^code/e2e-workbench-cas-[0-9]+-[0-9]+-head$"),
+              re.compile(r"^e2e-workbench-runtime-[0-9]+$"),
+              re.compile(r"^test/workbench-cloudflare-e2e-trigger-base-[0-9]{8}$"),
+          ]
+          payload = request(base)
+          if payload.get("success") is not True:
+              raise SystemExit("Could not list Worker Previews.")
+          matches = [p for p in (payload.get("result") or []) if any(rx.fullmatch(p.get("branch", "")) for rx in patterns)]
+          print("Matching existing disposable E2E previews: " + str(len(matches)))
+          changed = 0
+          for preview in matches:
+              branch = preview.get("branch", "")
+              preview_id = preview.get("preview_id")
+              if not preview_id:
+                  raise SystemExit("Matched preview is missing preview_id; refusing partial update.")
+              if preview.get("auto_build") is False:
+                  print("Already disabled: " + branch)
+                  continue
+              result = request(base + "/" + preview_id, method="PATCH", body={"auto_build": False})
+              if result.get("success") is not True:
+                  raise SystemExit("Cloudflare rejected auto_build=false for " + branch)
+              changed += 1
+              print("Disabled auto-build: " + branch)
+          verify = request(base)
+          if verify.get("success") is not True:
+              raise SystemExit("Could not verify Worker Preview settings.")
+          verified = {p.get("branch"): p.get("auto_build") for p in (verify.get("result") or [])}
+          failures = [p.get("branch") for p in matches if verified.get(p.get("branch")) is not False]
+          if failures:
+              raise SystemExit("Auto-build remained enabled for: " + ", ".join(failures))
+          print("Verified auto_build=false for all matched existing E2E previews.")
+          print("Updated preview count: " + str(changed))
+          PY
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Existing Workbench E2E Preview guard"
+            echo
+            echo "- Scope: existing disposable E2E preview branches only"
+            echo "- Change: auto_build=false"
+            echo "- Normal feature previews: unchanged"
+            echo "- Production branch and production settings: unchanged"
+            echo "- API token: GitHub Secret CLOUDFLARE_API_TOKEN; never printed"
+          } >> "$GITHUB_STEP_SUMMARY"
