@@ -69,3 +69,61 @@ test('TASK-MANIFEST-05 uses the user/project Durable Object as the atomic immuta
   assert.ok(doSource.includes('action === "task-manifest-create"'));
   assert.ok(doSource.includes('action === "task-manifest-get"'));
 });
+
+test('TASK-MANIFEST-06 serializes concurrent manifest creation and rejects task scope mutation', async () => {
+  const source = between('export class CodeClaimDO {', 'export class CodeRunnerDO {');
+  const sandbox = { Response, URL, JSON, String, Number, Date, Array, Object, Set, Math, console };
+  vm.runInNewContext(source + '\\nglobalThis.Subject = CodeClaimDO;', sandbox);
+  const values = new Map();
+  let transactionTail = Promise.resolve();
+  const storage = {
+    get: async key => values.get(key),
+    put: async (key, value) => values.set(key, value),
+    delete: async key => values.delete(key),
+    setAlarm: async () => {},
+    transaction: async callback => {
+      const run = transactionTail.then(() => callback({
+        get: async key => values.get(key),
+        put: async (key, value) => values.set(key, value)
+      }));
+      transactionTail = run.then(() => undefined, () => undefined);
+      return run;
+    }
+  };
+  const instance = new sandbox.Subject({ storage }, {});
+  const manifest = {
+    schema_version: 1, task_id: 'task-12345678', repo: 'owner/repo',
+    project: 'repo', base_ref: 'main', objective: 'fix one issue',
+    allowed_paths: ['src/a.js'], expected_outputs: ['reviewable_change'],
+    exit_checks: ['all_edits_within_allowed_paths']
+  };
+  const request = value => new Request('https://code-claims/task-manifest-create', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ repo: 'owner/repo', task_id: manifest.task_id, manifest: value })
+  });
+  const [first, second] = await Promise.all([instance.fetch(request(manifest)), instance.fetch(request(manifest))]);
+  const results = await Promise.all([first.json(), second.json()]);
+  assert.ok(results.every(result => result.ok));
+  assert.equal(results.filter(result => result.existing === false).length, 1);
+  const changed = { ...manifest, objective: 'expand scope' };
+  const conflict = await instance.fetch(request(changed));
+  assert.equal(conflict.status, 409);
+  assert.equal((await conflict.json()).ok, false);
+  const loaded = await instance.fetch(new Request('https://code-claims/task-manifest-get', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ repo: 'owner/repo', task_id: manifest.task_id })
+  }));
+  assert.equal(loaded.status, 200);
+  assert.equal((await loaded.json()).manifest.objective, 'fix one issue');
+});
+
+test('TASK-MANIFEST-07 manual workbench create, save, reject and merge all enforce the same manifest', () => {
+  const create = between('async function codeWorkbenchBranchCreateUnlocked(', 'async function codeWorkbenchBranchCreate(');
+  const save = between('async function codeWorkbenchBranchSaveFileUnlocked(', 'async function codeWorkbenchBranchSaveFile(');
+  const reject = between('async function codeWorkbenchBranchRejectFileUnlocked(', 'async function codeWorkbenchBranchRejectFile(');
+  const merge = between('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeWorkbenchBranchMerge(');
+  assert.ok(create.includes('codeWorkbenchEnsureManifest('));
+  assert.ok(save.includes('codeTaskManifestLoad(') && save.includes('codeTaskManifestResolvePath('));
+  assert.ok(reject.includes('codeTaskManifestLoad(') && reject.includes('codeTaskManifestResolvePath('));
+  assert.ok(merge.includes('codeTaskManifestLoad(') && merge.includes('codeTaskManifestResolvePath('));
+});
