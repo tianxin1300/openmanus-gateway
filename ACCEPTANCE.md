@@ -958,3 +958,36 @@ npm test
 ### 后续
 1. 在受控手动触发中运行 `workbench-cloudflare-e2e.yml`，取得 110 项真实场景的逐项结果，并核对临时 Worker、KV、DO、GitHub refs 全部清理。
 2. 继续按功能差异审计其他 PR；不重复整合 main 已有的 #111/#175/#210 task lineage。
+
+## 29. 真实 Cloudflare Runtime 110/110 验收完成（2026-11-30）
+
+### 本批代码与 CI
+- `tests/workbench-cloudflare-e2e.mjs` 与 `tests/workbench-live-unique-cases.mjs` 的真实运行脚本已按当前任务安全契约修正：破坏性 discard 显式传 `confirm_delete` 和当前分支 `task_id`；恢复套件复用同一安全清理 helper；项目名称矩阵清理也绑定当前 task_id。
+- `WB3-ONLINE-005` 改用仓库实际存在的 `package.json`，不再假设仓库存在 `README.md`。
+- `tests/workbench-cloudflare-task-lineage.test.cjs` 同步更新，静态断言现在检查清理调用同时携带确认参数和 task_id。
+- 质量门禁从 PR #144 的素材提取 `tests/workflow-trigger-contract.test.cjs`，防止 `test-project.yml` 重复声明 `workflow_dispatch`。提交 `e8df2d36`。
+- 运行 `46504828410`（代码 SHA `c037910c6dcd2000ea9f704cc1e90fb9a9d7f21a`）：Node TAP **664/664 pass、0 fail、0 skipped**；Build checks success。Push 触发下 Pages Preview、Playwright、GitHub lifecycle E2E 和 Workbench merge E2E 均 skipped，不计为通过。
+- 运行脚本修复提交：`5523397ed65c0b85d7d69edf1d4be4e3920be465`；静态契约更新提交：`c037910c6dcd2000ea9f704cc1e90fb9a9d7f21a`。
+
+### 真实 L4 Runtime 结果
+- 运行 `46505108217`，工作流 head/main SHA `01b0f83084d8f0dc696e647b26478e0146433ade`，最终 conclusion success。
+- **110/110 个真实 L4 场景通过，0 failed，0 not attempted**：Online 30、Security 20、Race 20、Recovery 15、Project-name 25。
+- 覆盖真实 Worker HTTP 路由、SQLite Durable Object 锁竞争/续租/释放、KV 分支与历史记录、GitHub 临时分支创建/合并/清理。
+- 真实测试产生的合并提交 `0600f8f5621e7986d20811031a14f1a67ba82a60` 位于一次性 E2E 目标分支，不是 main。
+- 日志明确验证 main 在运行前后保持同一 SHA `01b0f83084d8f0dc696e647b26478e0146433ade`；临时 Worker、DO 类、KV namespace 和本次临时 GitHub refs 清理成功。
+- 中间运行 `46503554296` 的 46 项失败是 E2E 测试清理漏传确认参数/task_id 导致活动分支残留，并且一个文件样本不存在；没有通过放宽权限或删除断言来修复。
+- 重试 `46504967709` 在 Cloudflare KV namespace 创建阶段收到 HTTP 404，未进入 Worker 部署；清理步骤确认未创建临时资源。随后 `46505108217` 成功完成全量矩阵。
+- 本批没有生产 Worker 部署或生产 Pages 发布。
+
+### 分支素材去重结论
+- #175/#210/#111/#114 的 task_id/task lineage 核心已在 main；#175 保持 Draft/冻结，不推送、不合并、不作为本轮开发目标。
+- #148/#153/#157/#165/#167/#170 当前 head 相对 main 没有独有提交，不重复搬运。
+- #141/#144 的项目概览与自动修复能力已在 main；#144 仅有一项 main 缺失的 workflow trigger contract test，本批已提取。
+- #136 的 541-case 计划文档与旧移动预览测试不直接移植：旧 Playwright spec 使用 main 当前不存在的选择器（如 `#wb-open`、`#wb-preview`、`#wb-prev-refresh`、`#wb-runlogs-tab`），其独立浏览器 workflow 与现有 `test-project` 预览/Playwright 链重复；main 现有 13 项功能型 UI 测试及 110 项真实 L4 矩阵保留。
+- #132 分支带有 SearXNG 相关 UI 痕迹；main 已通过现有 `runConnectors(["searchpool"])` 使用 Search Pool，不再引入 SearXNG。
+- 发现一个历史取消运行遗留分支：`e2e-workbench-runtime-46208325955`（来源 run `46208325955`，状态 cancelled，无 PR 引用）。本次新运行没有遗留 refs；当前 GitHub connector 没有删除 ref 的写操作，旧分支仍需通过有权限的 GitHub 删除操作清理。
+
+### 仍未验收
+- 本次 Node/Build 成功不代表 Pages Preview 或 iPhone/iPad Playwright 成功；它们在 push 触发时 skipped。
+- 没有进行实体 iPhone/iPad 操作，也没有生产部署。
+- 下一步先处理上述历史 E2E 遗留 ref 的安全清理，再继续审计尚有独有提交的 PR 素材；每次只提取 main 缺少且依赖完整的功能单元。

@@ -60,3 +60,15 @@
 - 最新验证 Run `46498528673` / SHA `f95ac6939e033280c3da1953dcd1acf985d7951a`：624/624 Node tests pass、0 skipped、Build success。
 - Pages Preview、Playwright、GitHub lifecycle E2E、Workbench merge E2E skipped；110 项 Cloudflare Runtime 场景尚未手动执行。无生产部署。
 - 下一步：手动运行隔离 Cloudflare Runtime workflow，验收 110 项逐项结果与资源清理，再继续其他 PR 独有功能审计。
+
+## 2026-11-30 20:25 补记：真实 Cloudflare Runtime 110/110 通过
+
+- 当前 main：`01b0f83084d8f0dc696e647b26478e0146433ade`。
+- 最新 Node/Build：run `46504828410`，代码 SHA `c037910c6dcd2000ea9f704cc1e90fb9a9d7f21a`，664/664 tests pass，0 fail，0 skipped，Build success。该 push run 的 Pages Preview、Playwright、GitHub lifecycle E2E 和 Workbench merge E2E skipped。
+- 真实 Cloudflare Runtime：run `46505108217` success，110/110 L4 live cases pass；真实 Worker HTTP、SQLite DO、KV、GitHub 临时分支创建/合并/清理均通过。
+- Runtime 运行前后 main SHA 保持 `01b0f83084d8f0dc696e647b26478e0146433ade`；一次性合并提交 `0600f8f5621e7986d20811031a14f1a67ba82a60` 不在 main；临时 Worker、DO、KV 与本次 refs 清理成功。
+- 修复了运行脚本漏传 `confirm_delete`/`task_id` 导致的 46 项级联失败，并将 `README.md` 测试样本替换为实际存在的 `package.json`。未放宽业务权限和 task_id 校验。
+- 中间 Cloudflare retry `46504967709` 在创建 KV namespace 时收到 HTTP 404，未部署 Worker、未创建持久资源；后续 `46505108217` 成功。
+- 从 PR #144 提取 workflow trigger contract test；PR #175 保持 Draft/冻结且未修改。#148/#153/#157/#165/#167/#170 无 main 缺失的独有提交；#132 的 SearXNG UI 不移植，main 保持 Search Pool。
+- 仍有一个历史取消运行留下的临时分支 `e2e-workbench-runtime-46208325955`（来源 run `46208325955`，无 PR 引用）；当前 connector 没有删除 ref 操作，需单独清理。当前运行没有留下新的 refs。
+- 下一步：清理历史孤儿 ref；之后继续对有独有提交的 PR 做文件树/依赖审计。Pages Preview、移动端 Playwright 与实体设备验收仍未完成；不部署生产。
