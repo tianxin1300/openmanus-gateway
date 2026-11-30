@@ -15,9 +15,10 @@
 - PR #58：Cron Issue Agent。合并提交 `b50ca6c7df09c42de23ff183473a2e0ac47f7b3b`；合并后 test-project run `46326680292` 成功。
 - PR #58 使用现有 codeLLM() 模型轮换，不维护第二套模型列表；单次模型请求 60 秒上限，全部限流/超时后 Issue 回到 bot:ready，等待下一轮。
 - PR #58 已合并不代表长期自动化令牌功能已合并或真实 Cron 端到端已验收。
+- PR #82：就医伴侣独立 Worker Preview 工作流。合并提交 `ecfef3a7b1c7a51d9ac3c9c45601e3eb54903424`；合并后 test-project run `46327076334` 成功。Preview 使用独立 KV/DO 配置，不部署生产。
 
 ### 仍待处理
-- PR #60：独立长期自动化令牌。仍为 Draft；依赖 PR #59 的旧分支作为 base。将其直接改 base 到当前 main 会出现冲突/额外删除，不能强行合并。其原始 head `45a2294beb5c8601f452f583345e55c5dc69ae58` 的 test-project 曾成功；需基于当前 main 正确重放差异后再验收。不要把尝试性临时 merge commit 当作已完成；PR 分支已恢复到原 head。
+- PR #60：独立长期自动化令牌。仍为 Draft；依赖 PR #59 的旧分支作为 base。将其直接改 base 到当前 main 会出现冲突/额外删除，不能强行合并。其原始 head `45a2294beb5c8601f452f583345e55c5dc69ae58` 的 test-project 曾成功。修复预览清理对 GitHub 422（Reference does not exist）的判断后，commit `ad3ff4954f12524270066e3e860bf9dbe303338a` 的隔离 Worker + Pages Preview run `46326930547` 全部通过；自动修复真实故障烟测步骤仍为 skipped。需基于当前 main 正确重放差异后再合并。
 - PR #132：统一只读 web_search，使用 Search Pool（Tavily → Exa → Serper → Brave），不依赖 SearXNG；CI 曾通过。证据目前写入公开仓库隔离分支，包含查询词、用户标识、来源原文及回答摘录；合并前必须处理/明确接受公开数据暴露风险。
 - PR #150：手机工作台文件编辑与执行，依赖聊天工作模式前置 PR。
 - PR #170：敏感文件读取边界，依赖权限/撤销保护前置 PR #165、#167。
@@ -31,7 +32,8 @@
 - #32：历史冻结项，不擅自重开。
 - #82：jiuyibanlv 独立 Worker Preview，和聚合体主线分开评估，不混入主线功能清理。
 - #61：临时 Phase 1 E2E 验收 PR；确认验收机制已被稳定方案替代后再关闭。
-- #65、#105、#141、#144、#148、#153、#155、#157、#165、#167、#170 等其他 PR，合并前按当前 base/head、代码差异、依赖和最新 CI 重新核验；不要仅凭编号或旧分类自动合并。
+- #65：已由 PR #58 覆盖 60 秒模型超时及对应测试，已关闭为重复项。
+- #105、#141、#144、#148、#153、#155、#157、#165、#167、#170 等其他 PR，合并前按当前 base/head、代码差异、依赖和最新 CI 重新核验；不要仅凭编号或旧分类自动合并。
 
 ## 后续执行顺序
 1. 先处理功能完整且可独立合并的 PR；每次合并后核对 main commit 和 test-project 结果，再继续。
