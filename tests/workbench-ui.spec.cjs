@@ -51,6 +51,12 @@ async function installApiFixtures(page, state) {
     state.loginCount++;
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, token: "playwright-ui-token" }) });
   });
+  // Profile settings reads the independent Cron token; keep this UI test isolated from the real Worker.
+  await page.route("**/api/automation-token**", route => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ ok: true, active: false })
+  }));
   await page.route("**/api/history**", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, history: [] }) }));
 
   await page.route("**/api/code/**", async route => {
