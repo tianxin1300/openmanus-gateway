@@ -1084,7 +1084,7 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
     for (const path of files.filter((p) => accepted.has(p))) { const guard = codePushGuard(env, user, repo, path); if (guard) return { ok: false, msg: "文件 " + path + " 不允许合并：" + guard }; }
     for (const change of rejectedChanges) {
       const path = change.filename;
-      const rejected = await codeWorkbenchBranchRejectFileUnlocked(env, user, { repo, path, previous_path: change.previous_filename || "", branch: record.branch, confirm_delete: true });
+      const rejected = await codeWorkbenchBranchRejectFileUnlocked(env, user, { repo, path, previous_path: change.previous_filename || "", branch: record.branch, task_id: record.task_id || "", confirm_delete: true });
       if (!rejected.ok) return { ok: false, msg: "拒绝文件 " + path + " 失败：" + rejected.msg };
     }
     compared = await codeGhApi(env, compareUrl);

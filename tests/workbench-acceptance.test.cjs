@@ -491,8 +491,9 @@ test('ACCEPTANCE IDEMPOTENCY-01: repeated create reuses one branch and repeated 
     codeTempPreview: () => ''
   });
   const env = { KV: kv };
-  const first = await create(env, 'owner', { repo, project: 'p' });
-  const second = await create(env, 'owner', { repo, project: 'p' });
+  const taskId = 'task-idempotency-0001';
+  const first = await create(env, 'owner', { repo, project: 'p', task_id: taskId });
+  const second = await create(env, 'owner', { repo, project: 'p', task_id: taskId });
   assert.equal(first.ok, true); assert.equal(second.ok, true);
   assert.equal(second.existing, true);
   assert.equal(branchCreates, 1, 'duplicate create must reuse the active branch');
@@ -512,8 +513,8 @@ test('ACCEPTANCE IDEMPOTENCY-01: repeated create reuses one branch and repeated 
   });
   const mergeEnv = { KV: kv };
   const branchName = record.branch;
-  const one = await merge(mergeEnv, 'owner', { repo, branch: branchName });
-  const two = await merge(mergeEnv, 'owner', { repo, branch: branchName });
+  const one = await merge(mergeEnv, 'owner', { repo, branch: branchName, task_id: taskId });
+  const two = await merge(mergeEnv, 'owner', { repo, branch: branchName, task_id: taskId });
   assert.equal(one.ok, true);
   assert.equal(two.ok, false, 'a completed merge replay must not be accepted as a second merge');
   assert.equal(mergeCalls, 1);
@@ -1127,16 +1128,17 @@ test('ACCEPTANCE IDEMPOTENCY-CONCURRENT-CREATE-01: simultaneous duplicate create
     put: async (_key, value) => { record = JSON.parse(value); },
     delete: async () => { record = null; }
   } };
-  const first = create(env, 'owner', { repo: 'owner/repo', project: 'p' });
+  const taskId = 'task-concurrent-create-0001';
+  const first = create(env, 'owner', { repo: 'owner/repo', project: 'p', task_id: taskId });
   await Promise.resolve();
-  const concurrent = await create(env, 'owner', { repo: 'owner/repo', project: 'p' });
+  const concurrent = await create(env, 'owner', { repo: 'owner/repo', project: 'p', task_id: taskId });
   assert.equal(concurrent.ok, false);
   assert.equal(concurrent.busy, true);
   assert.equal(createCalls, 1, 'only one concurrent request reaches GitHub branch creation');
   finishCreate();
   const made = await first;
   assert.equal(made.ok, true);
-  const retry = await create(env, 'owner', { repo: 'owner/repo', project: 'p' });
+  const retry = await create(env, 'owner', { repo: 'owner/repo', project: 'p', task_id: taskId });
   assert.equal(retry.ok, true);
   assert.equal(retry.existing, true, 'retry after lock release reuses the already-created branch');
   assert.equal(createCalls, 1, 'no second branch is created');
