@@ -36,52 +36,84 @@ jobs:
             echo "::error::CLOUDFLARE_API_TOKEN secret is missing or empty."
             exit 1
           fi
-          mkdir -p diagnostic-output
-          base="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/builds/builds/${BUILD_ID}"
-          status_http="$(curl --silent --show-error --output diagnostic-output/build.json --write-out '%{http_code}' --connect-timeout 15 --max-time 45 --header "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" --header 'Accept: application/json' "${base}")"
-          if [[ "${status_http}" != "200" ]]; then
-            echo "::error::Cloudflare Build status API returned HTTP ${status_http}."
-            exit 1
-          fi
-          logs_http="$(curl --silent --show-error --output diagnostic-output/build-logs.txt --write-out '%{http_code}' --connect-timeout 15 --max-time 90 --header "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" --header 'Accept: application/json' "${base}/logs")"
-          if [[ "${logs_http}" != "200" ]]; then
-            echo "::error::Cloudflare Build logs API returned HTTP ${logs_http}."
-            exit 1
-          fi
           python3 - <<'PY'
-          import json, os, pathlib
+          import json, os, pathlib, urllib.parse, urllib.request, datetime
           token = os.environ["CLOUDFLARE_API_TOKEN"]
+          account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
+          build = os.environ["BUILD_ID"]
           root = pathlib.Path("diagnostic-output")
-          for path in root.iterdir():
-              raw = path.read_text(encoding="utf-8", errors="replace")
-              path.write_text(raw.replace(token, "[REDACTED_CLOUDFLARE_API_TOKEN]"), encoding="utf-8")
-          payload = json.loads((root / "build.json").read_text(encoding="utf-8"))
-          if payload.get("success") is not True:
-              errors = payload.get("errors") or []
-              message = "; ".join(str(e.get("message", e)) for e in errors)
-              raise SystemExit("Cloudflare API did not report success: " + message[:500])
-          result = payload.get("result") or {}
+          root.mkdir(exist_ok=True)
+          base = f"https://api.cloudflare.com/client/v4/accounts/{account}/builds/builds/{build}"
+          headers = {"Authorization": "Bearer " + token, "Accept": "application/json"}
+          def get_json(url):
+              request = urllib.request.Request(url, headers=headers, method="GET")
+              with urllib.request.urlopen(request, timeout=45) as response:
+                  return json.loads(response.read().decode("utf-8"))
+          status_payload = get_json(base)
+          if status_payload.get("success") is not True:
+              raise SystemExit("Cloudflare Build status API returned an unsuccessful response.")
+          (root / "build.json").write_text(json.dumps(status_payload, indent=2), encoding="utf-8")
+          all_lines = []
+          cursor = None
+          seen = set()
+          pages = 0
+          truncated = False
+          while True:
+              url = base + "/logs"
+              if cursor:
+                  url += "?" + urllib.parse.urlencode({"cursor": cursor})
+              page = get_json(url)
+              if page.get("success") is not True:
+                  raise SystemExit("Cloudflare Build logs API returned an unsuccessful response.")
+              result = page.get("result") or {}
+              all_lines.extend(result.get("lines") or [])
+              pages += 1
+              truncated = bool(result.get("truncated", False))
+              next_cursor = result.get("cursor")
+              if not next_cursor or next_cursor in seen:
+                  break
+              seen.add(next_cursor)
+              cursor = next_cursor
+              if pages >= 30:
+                  raise SystemExit("Stopped after 30 log pages to prevent unbounded pagination.")
+          def clean(value):
+              if isinstance(value, str):
+                  return value.replace(token, "[REDACTED_CLOUDFLARE_API_TOKEN]")
+              if isinstance(value, list):
+                  return [clean(item) for item in value]
+              if isinstance(value, dict):
+                  return {key: clean(item) for key, item in value.items()}
+              return value
+          safe_lines = clean(all_lines)
+          with (root / "build-logs.txt").open("w", encoding="utf-8") as out:
+              for line in safe_lines:
+                  if isinstance(line, list) and len(line) >= 2 and isinstance(line[0], (int, float)):
+                      stamp = datetime.datetime.fromtimestamp(line[0] / 1000, datetime.timezone.utc).isoformat()
+                      out.write(stamp + " " + str(line[1]) + "\n")
+                  else:
+                      out.write(json.dumps(line, ensure_ascii=False) + "\n")
+          (root / "logs-pagination.json").write_text(json.dumps({"pages": pages, "line_count": len(all_lines), "truncated": truncated, "cursor_exhausted": not bool(cursor)}, indent=2), encoding="utf-8")
+          result = status_payload.get("result") or {}
           status = str(result.get("status", "unknown")).lower()
           outcome = str(result.get("build_outcome", "")).lower()
-          if outcome == "success":
-              label = "Success"
-          elif outcome in {"fail", "failed"}:
-              label = "Failed"
-          elif status in {"queued", "initializing", "running"}:
-              label = "Running"
-          elif outcome in {"cancelled", "terminated", "skipped"}:
-              label = outcome.capitalize()
-          else:
-              label = "Unknown"
+          label = "Success" if outcome == "success" else "Failed" if outcome in {"fail", "failed"} else "Running" if status in {"queued", "initializing", "running"} else outcome.capitalize() if outcome in {"cancelled", "terminated", "skipped"} else "Unknown"
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write("label=" + label + "\n")
               out.write("status=" + status + "\n")
               out.write("outcome=" + outcome + "\n")
-          print("Cloudflare Build API request succeeded.")
-          print("Build status: " + status)
-          print("Build outcome: " + (outcome or "not reported"))
+              out.write("pages=" + str(pages) + "\n")
+              out.write("line_count=" + str(len(all_lines)) + "\n")
+          trigger = result.get("trigger") or {}
+          metadata = result.get("build_trigger_metadata") or {}
+          print("Cloudflare Build status: " + status)
+          print("Cloudflare Build outcome: " + outcome)
           print("Classification: " + label)
-          print("Build logs retrieved and token-redacted; stored as workflow artifact.")
+          print("Log pages retrieved: " + str(pages))
+          print("Log lines retrieved: " + str(len(all_lines)))
+          print("Trigger name: " + str(trigger.get("trigger_name", "not reported")))
+          print("Trigger deleted_on: " + str(trigger.get("deleted_on", "not reported")))
+          print("Source branch: " + str(metadata.get("branch", "not reported")))
+          print("All retrieved logs are token-redacted and stored as an artifact.")
           PY
 
       - name: Publish diagnostic summary
