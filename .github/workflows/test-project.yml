@@ -156,8 +156,45 @@ jobs:
       - name: GitHub branch and pull-request lifecycle E2E
         if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'e2e/workbench-')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/code/workbench-acceptance-phase1-20261128') }}
         uses: actions/github-script@v7
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         with:
           script: |
+            async function waitForCloudflareBuilds(branches) {
+              const wanted = [...new Set(branches)];
+              if (!wanted.length) return [];
+              const token = process.env.CLOUDFLARE_API_TOKEN;
+              const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+              if (!token || !accountId) throw new Error('Cloudflare credentials are unavailable; refusing to delete refs while Builds may still be running');
+              const workerTag = 'a4e8ab1c59374b49976e9deffd159fb6';
+              const endpoint = `https://api.cloudflare.com/client/v4/accounts/${accountId}/builds/workers/${workerTag}/builds`;
+              const deadline = Date.now() + 8 * 60 * 1000;
+              let pending = wanted;
+              while (Date.now() < deadline) {
+                const response = await fetch(endpoint, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+                const payload = await response.json();
+                if (!response.ok || payload.success !== true) throw new Error(`Cloudflare Builds API returned HTTP ${response.status}; refusing cleanup`);
+                const latest = new Map();
+                for (const build of payload.result || []) {
+                  const branch = build.build_trigger_metadata?.branch;
+                  if (!wanted.includes(branch)) continue;
+                  const previous = latest.get(branch);
+                  if (!previous || (Date.parse(build.created_on || '') || 0) > (Date.parse(previous.created_on || '') || 0)) latest.set(branch, build);
+                }
+                pending = wanted.filter(branch => !latest.has(branch) || latest.get(branch).status !== 'stopped');
+                if (!pending.length) {
+                  for (const branch of wanted) {
+                    const build = latest.get(branch);
+                    core.info(`Cloudflare Build finished for ${branch}: ${build.build_outcome || 'outcome unavailable'}`);
+                  }
+                  return [];
+                }
+                core.info(`Waiting for Cloudflare Builds before deleting refs: ${pending.join(', ')}`);
+                await new Promise(resolve => setTimeout(resolve, 5000));
+              }
+              return pending;
+            }
             const owner = context.repo.owner;
             const repo = context.repo.repo;
             const runKey = `${context.runId}-${process.env.GITHUB_RUN_ATTEMPT || '1'}`;
@@ -246,8 +283,16 @@ jobs:
                   core.error(`Failed to close disposable PR #${pullNumber}: ${error.message}`);
                 }
               }
+              const createdBranches = [[headBranch, headCreated], [baseBranch, baseCreated]].filter(([, created]) => created).map(([branch]) => branch);
+              let cloudflarePending = createdBranches;
+              try { cloudflarePending = await waitForCloudflareBuilds(createdBranches); }
+              catch (error) { failure = failure || error; core.error(`Cloudflare build wait failed; preserving refs: ${error.message}`); }
+              if (cloudflarePending.length) {
+                failure = failure || new Error(`Cloudflare Builds did not finish; preserving refs: ${cloudflarePending.join(', ')}`);
+                core.error(`Preserving refs until Cloudflare Builds finish: ${cloudflarePending.join(', ')}`);
+              }
               for (const [branch, created] of [[headBranch, headCreated], [baseBranch, baseCreated]]) {
-                if (!created) continue;
+                if (!created || cloudflarePending.includes(branch)) continue;
                 try {
                   await github.rest.git.deleteRef({ owner, repo, ref: `heads/${branch}` });
                 } catch (error) {
@@ -277,8 +322,45 @@ jobs:
       - name: Workbench merge transaction GitHub API E2E
         if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'e2e/workbench-')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/code/workbench-acceptance-phase1-20261128') }}
         uses: actions/github-script@v7
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         with:
           script: |
+            async function waitForCloudflareBuilds(branches) {
+              const wanted = [...new Set(branches)];
+              if (!wanted.length) return [];
+              const token = process.env.CLOUDFLARE_API_TOKEN;
+              const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+              if (!token || !accountId) throw new Error('Cloudflare credentials are unavailable; refusing to delete refs while Builds may still be running');
+              const workerTag = 'a4e8ab1c59374b49976e9deffd159fb6';
+              const endpoint = `https://api.cloudflare.com/client/v4/accounts/${accountId}/builds/workers/${workerTag}/builds`;
+              const deadline = Date.now() + 8 * 60 * 1000;
+              let pending = wanted;
+              while (Date.now() < deadline) {
+                const response = await fetch(endpoint, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+                const payload = await response.json();
+                if (!response.ok || payload.success !== true) throw new Error(`Cloudflare Builds API returned HTTP ${response.status}; refusing cleanup`);
+                const latest = new Map();
+                for (const build of payload.result || []) {
+                  const branch = build.build_trigger_metadata?.branch;
+                  if (!wanted.includes(branch)) continue;
+                  const previous = latest.get(branch);
+                  if (!previous || (Date.parse(build.created_on || '') || 0) > (Date.parse(previous.created_on || '') || 0)) latest.set(branch, build);
+                }
+                pending = wanted.filter(branch => !latest.has(branch) || latest.get(branch).status !== 'stopped');
+                if (!pending.length) {
+                  for (const branch of wanted) {
+                    const build = latest.get(branch);
+                    core.info(`Cloudflare Build finished for ${branch}: ${build.build_outcome || 'outcome unavailable'}`);
+                  }
+                  return [];
+                }
+                core.info(`Waiting for Cloudflare Builds before deleting refs: ${pending.join(', ')}`);
+                await new Promise(resolve => setTimeout(resolve, 5000));
+              }
+              return pending;
+            }
             const fs = require('node:fs');
             const vm = require('node:vm');
             const runKey = `${context.runId}-${process.env.GITHUB_RUN_ATTEMPT || '1'}`;
@@ -435,8 +517,16 @@ jobs:
             } catch (error) {
               failure = error;
             } finally {
+              const createdBranches = [[headBranch, headCreated], [baseBranch, baseCreated], [casHeadBranch, casHeadCreated], [casBaseBranch, casBaseCreated]].filter(([, created]) => created).map(([branch]) => branch);
+              let cloudflarePending = createdBranches;
+              try { cloudflarePending = await waitForCloudflareBuilds(createdBranches); }
+              catch (error) { failure = failure || error; core.error(`Cloudflare build wait failed; preserving refs: ${error.message}`); }
+              if (cloudflarePending.length) {
+                failure = failure || new Error(`Cloudflare Builds did not finish; preserving refs: ${cloudflarePending.join(', ')}`);
+                core.error(`Preserving refs until Cloudflare Builds finish: ${cloudflarePending.join(', ')}`);
+              }
               for (const [branch, created] of [[headBranch, headCreated], [baseBranch, baseCreated], [casHeadBranch, casHeadCreated], [casBaseBranch, casBaseCreated]]) {
-                if (!created) continue;
+                if (!created || cloudflarePending.includes(branch)) continue;
                 try { await github.rest.git.deleteRef({ owner, repo, ref: `heads/${branch}` }); }
                 catch (error) { if (!(error.status === 404 || (error.status === 422 && /Reference does not exist/i.test(error.message)))) { failure = failure || error; core.error(`Failed to clean ${branch}: ${error.message}`); } }
               }
