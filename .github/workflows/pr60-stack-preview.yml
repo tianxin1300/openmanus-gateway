@@ -53,6 +53,7 @@ jobs:
           BRANCH='code/project-mwzi8bvw-32fd553ee5480148'
           API="https://api.github.com/repos/tianxin1300/openmanus-gateway/git/refs/heads/$BRANCH"
           DELETE_STATUS="$(curl --silent --show-error --output /tmp/pr60-stale-branch-delete.json --write-out '%{http_code}' -X DELETE "$API" -H "Authorization: Bearer $GH_PAT" -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28')"
+          if [[ "$DELETE_STATUS" == "422" ]] && grep -q "Reference does not exist" /tmp/pr60-stale-branch-delete.json; then DELETE_STATUS="404"; fi
           [[ "$DELETE_STATUS" == "204" || "$DELETE_STATUS" == "404" ]] || { echo "::error::Could not delete stale isolated smoke branch (HTTP $DELETE_STATUS)"; cat /tmp/pr60-stale-branch-delete.json; exit 1; }
           GET_STATUS="$(curl --silent --show-error --output /tmp/pr60-stale-branch-check.json --write-out '%{http_code}' "$API" -H "Authorization: Bearer $GH_PAT" -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28')"
           [[ "$GET_STATUS" == "404" ]] || { echo "::error::Stale isolated smoke branch still exists (HTTP $GET_STATUS)"; exit 1; }
