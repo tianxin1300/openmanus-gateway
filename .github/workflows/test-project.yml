@@ -181,7 +181,7 @@ jobs:
                     throw new Error(`Cloudflare Builds API returned HTTP ${response.status}; refusing cleanup`);
                   }
                   if (page === 1) {
-                    const reportedPages = Number(payload.result_info?.total_pages || 1);
+                    const reportedPages = Number(payload.result_info?.total_pages);
                     if (!Number.isInteger(reportedPages) || reportedPages < 1) {
                       throw new Error('Cloudflare Builds API returned invalid pagination metadata; refusing cleanup');
                     }
@@ -368,7 +368,7 @@ jobs:
                     throw new Error(`Cloudflare Builds API returned HTTP ${response.status}; refusing cleanup`);
                   }
                   if (page === 1) {
-                    const reportedPages = Number(payload.result_info?.total_pages || 1);
+                    const reportedPages = Number(payload.result_info?.total_pages);
                     if (!Number.isInteger(reportedPages) || reportedPages < 1) {
                       throw new Error('Cloudflare Builds API returned invalid pagination metadata; refusing cleanup');
                     }
