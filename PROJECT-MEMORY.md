@@ -36,6 +36,17 @@
 - #65：已由 PR #58 覆盖 60 秒模型超时及对应测试，已关闭为重复项。
 - #105、#141、#144、#148、#153、#155、#157、#165、#167、#170 等其他 PR，合并前按当前 base/head、代码差异、依赖和最新 CI 重新核验；不要仅凭编号或旧分类自动合并。
 
+## 重新纳入整合进度（2026-11-30）
+
+- 用户明确同意：#32、#175 均重新纳入整合；此前“冻结”不再作为排除理由。功能范围仍需控制，重复实现只保留一套。
+- PR #175 当前 head：`7197ab3259491b05dad5ec9e8a215241dd3da1ca`；修复 test-project.yml 路径保护正则后，Actions run `46332057418` 完整成功。
+- Run `46332057418`：Node TAP 363/363 通过，0 失败、0 跳过；Playwright Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9 各 13/13 通过；隔离 Pages Preview HTTP 200。
+- 同一轮 GitHub 生命周期 E2E 成功创建并清理临时分支/提交及临时 PR，确认 main SHA 未变化；工作台真实 Worker 合并事务 E2E 验证双父提交、文件进入合并树、清理临时 refs，并验证 CAS 冲突时不会覆盖竞争提交。main SHA 保持不变。
+- 外部 Cloudflare 检查仍有一项 `Workers Builds: openmanus-gateway` failure；Pages 与 GitHub Actions 检查通过。该 Cloudflare 构建失败原因尚未查明，不得把 PR #175 标记为全部检查全绿。
+- PR #32：head `c154faec9526372589179ca7e7ede3f4d07f46a85`，256 commits、16 files、约 4,810 additions；当前对 main 的 `mergeable_state=dirty`。改动覆盖 worker.js、frontend/index.html、studio.js、工作流和工作台验收测试，必须做逐文件三方整合，禁止整文件覆盖 main。
+- PR #170：head `2f915d8484c0ee8bdf9d818b8eca6ec599489356`，base 为 `code/workbench-permission-guards-20261129`；PR #175 以 #170 head 为 base，须先核验其权限边界依赖及上游分支，再合并任务生命周期层。
+- 当前临时整合文档分支：`integration/branch-consolidation-20261130`。本次只更新本文件，不改 main、不部署生产。
+
 ## 后续执行顺序
 1. 先处理功能完整且可独立合并的 PR；每次合并后核对 main commit 和 test-project 结果，再继续。
 2. 解决 #60 与当前 main 的分支历史/差异问题，保留其独立自动化令牌设计；不覆盖 main 上后续文件。
