@@ -1001,3 +1001,34 @@ npm test
 - 失败详情：真实 Worker `POST /api/code/rollback` 返回 HTTP 400，响应 `当前项目没有可回滚的历史记录`。失败发生在真实合并后历史记录回读/回滚路径；不是 Pages 预览失败，也不是模拟测试失败。该次旧版本运行将失败编号记录为 WB3-RECOVER-003；当前脚本版本将真实历史回滚场景编号为 WB3-RECOVER-004，编号变化不代表缺陷已修复。
 - #136 当前 head `2693769ebb09120d1ed1567193037c1841546d37` 相对失败 head 有 17 个提交，但 compare 结果只涉及 workflow、测试脚本和测试计划，没有 `worker.js` 改动。因此不能推断 rollback 产品缺陷已修复；当前 head 仍缺少重新执行 L4 runtime 的证据。
 - #136 的 PR run #46214329114（469/469 Node）及浏览器/Pages 成功不覆盖 L4 runtime rollback 失败。#136 保持 Draft；真实 rollback 仍为产品验收 blocker。下一步须在当前 head 重跑受影响的 L4 runtime 路径，先确认失败仍可复现，再定位 history key/record lookup 与 rollback handler 的实际数据流，最小修复后复测；不得把测试改成接受 HTTP 400。
+
+---
+
+## 6.2 当前实时验收补充（2026-11-30 16:13 UTC）
+
+本节为本时间点后的最新证据补充；若与上方较早快照冲突，以本节的时间戳、提交 SHA 和 Actions 日志为准。局部 Node 测试通过不等于整体验收通过。
+
+### PR #136：回滚历史被审计记录挤出的真实缺陷
+
+- 当前 PR：open、Draft；base code/workbench-behavior-tests-20261129（PR #133 head）；head code/workbench-541-expansion-20261129；当前 head SHA：19320c7cd4feb28fa0e2e40293c094953c5c2e82。
+- 根因：合并提交历史与操作审计共用 20 条保留上限；连续 25 条 workbench_discard 审计记录把早先可回滚 merge commit 从历史列表挤掉，随后 rollback 按 history ID 查询不到该提交并返回 HTTP 400。
+- 修复提交：b065682f4ed17279f4f4e3109f50785c809d8d25（repo 归一化筛选；commit history 与 audit history 分开保留，各最多 20 条；读、写和 legacy migration 共用同一保留函数）；回归测试提交：19320c7cd4feb28fa0e2e40293c094953c5c2e82。
+- 回归测试 P2-HISTORY-007：断言原始 merge commit 与 previous_sha 保留，audit 记录最多 20 条。
+- 当前 head Actions：test-project run 46456884398。日志确认 Node TAP 509/509 passed、0 failed；Build checks success；P2-HISTORY-007 为 ok 7。
+- 整条 Actions 仍 failure：Deploy isolated Cloudflare Pages PR preview 访问 /accounts/***/pages/projects/zhineng/upload-token 返回 Cloudflare Authentication error code 10000（job 141982253643）。四个 Playwright 设备项目、GitHub branch/PR lifecycle E2E、Workbench merge transaction E2E 均 skipped。不能标记为整体验收通过。
+- 旧 L4 Cloudflare Runtime run 46210108075 曾为 109/110，唯一失败是 rollback HTTP 400。修复提交后没有新的 L4 Runtime 运行；当前结论是代码修复已提交、回归单测通过、L4 待复验。
+- Runtime workflow 当前仅 workflow_dispatch；当前连接器没有可用的 workflow dispatch 动作。本轮未擅自改触发器、未消耗 Cloudflare KV 配额。
+
+### Cloudflare Pages 认证阻塞（跨 PR）
+
+- test-project.yml 与 deploy-branch-preview.yml 都从同名仓库 Secrets 读取 CLOUDFLARE_API_TOKEN 和 CLOUDFLARE_ACCOUNT_ID，workflow 变量映射本身一致。
+- run 46456884398（PR #136）与 run 46449687748（PR #210）均在 Wrangler 获取 Pages upload-token 时以 code 10000 失败；对应 job 日志显示 Wrangler 识别到自定义 API Token，但没有足够权限完成该 Pages 操作。
+- 这是 Cloudflare token/account 权限或凭据配置的外部阻塞。当前无法读取 Secret 值，也不能从代码侧修复或宣称凭据已更新；不得在未改变凭据权限前重复运行同一部署步骤。
+
+### 分支去重与依赖规则更新
+
+- #114 已 closed、unmerged；其独有 task_id workflow binding/子任务 lineage 已移植到 #210。#210 基于 #111，保留 #111 更严格的 codeTaskMatches；#114 不再作为独立合并候选。
+- #67 已 closed、unmerged；由 #106 正式验收矩阵替代。
+- #133 与 #136 保持堆叠：#133 行为测试、#136 扩展验收/在线测试与本轮回滚历史修复属于互补层，不按标题或文件重叠简单删除其中一个。
+- #32、#175 继续冻结；#208 保持 Draft，不触碰、不合并、不部署生产。
+- 本时间点 GitHub 查询到 23 个 open PR；全部仍需按 base/head 拓扑审查，不因 mergeable=true 而视为可合并。
