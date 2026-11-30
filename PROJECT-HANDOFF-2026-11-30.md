@@ -96,3 +96,16 @@
 - 当前开放 PR 数量 20；其余所有 Draft/冻结 PR 继续参加素材审计。
 - 文档提交 `6d56b68707926e2dc84cf893b17e7892234ccfa1` 的 test-project Run `46520220977`：664/664 Node pass、0 skipped，Build success；Preview/Playwright/GitHub lifecycle/Workbench E2E skipped。
 - 无生产部署。
+
+
+## 2026-12-01 06:42（UTC+8）新对话交接：真实状态与执行锁定
+
+- 事实源：本节与 `ACCEPTANCE.md` 第32节、`PROJECT-MEMORY.md` 本次补记配套；所有状态以本次 GitHub API/Actions 查询为准，旧节中的 main SHA、PR 数量可能过期。
+- 当前 main base SHA：`8cc5c063f2955a1d74b5a24dc486deaed86c18fb`（来自 PR #213 base）。当前 PR 列表共 100 条 API 记录；Open 20、Closed 80。完整 PR 状态表见 ACCEPTANCE.md 第32节。
+- 14 项进度：见 ACCEPTANCE.md 第32节表格。总原则是已有基础不等于完整验收；第10项保持冻结，其他项按顺序推进。
+- 已合并主要 PR：#32/#58/#59/#77/#82/#105/#208；关闭未合并重复项：#203/#65/#67。所有 Open PR 继续待审待整合，不因 Draft/冻结排除。
+- PR #213 当前 Open + Draft，head SHA `e3ccf5bf937d0dd26a89e9aac9ba5bbd1370ce7b`。Run `46527383008` failure；Node/Build/Pages Preview步骤通过，Chromium iPhone 11 pass/1 fail/1 flaky；失败测试为个人偏好设置保存按钮被 auth-mask 拦截，具体行见 ACCEPTANCE.md 第32节。WebKit、iPad、GitHub lifecycle、Workbench merge E2E skipped。
+- 不可重复执行：第10项专项、110/110 Cloudflare Runtime（Run `46505108217`）、已合并功能、Search Pool/provider rotation/task_id基础链/automation-token/浏览器缓存等，除非可复现回归或安全漏洞。
+- 下一步唯一当前任务：先修复或证明 auth-mask 失败的根因；再补 PR #213 manifest 并发原子性、所有手动编辑入口覆盖和 exit_checks 机器门禁；完成完整验证后才可合并该功能单元。随后进入第2项结构化输出。
+- 所有 PR/分支都是功能素材。每个 PR 必须按当前 base/head、文件差异和 main 实现去重；重复部分不搬运，main 缺失的独有功能必须提取、测试、验证。
+- 本次未合并 main、未生产部署。PR #213 保持 Draft。
