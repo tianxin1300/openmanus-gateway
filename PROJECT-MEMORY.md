@@ -72,3 +72,8 @@
 - #210 head `af065a30e5f6d6d39e172cf1a80177f526d121cc` 的 run #46449687748：Node 293/293、Build checks success；Cloudflare Pages upload-token API 返回 Authentication error code 10000，Playwright/GitHub E2E skipped；Workers Builds 外部检查 failure。阻塞属于 Cloudflare API Token 权限/认证，不是 Node 测试失败。未通过隔离预览/E2E，不得合并。
 - 已在 ACCEPTANCE.md 与 PROJECT-HANDOFF-2026-11-30.md 同步上述状态和阻塞，均位于 `fix/cloudflare-e2e-build-cleanup-race-20261130` 隔离分支；未改 main、未触碰 #208、未生产部署。
 - 下一步：在 Cloudflare 凭证侧恢复 Pages upload-token 所需权限后，只重跑 #210 隔离 Pages/Worker 预览与受影响 E2E；不重跑未受影响的 378 项完整测试。
+
+## 2026-11-30 — #136 真实 Runtime rollback blocker 日志核验
+- L4 Cloudflare Runtime run #46210108075（旧 head `fb396e151dff7569f393f26890b04e687933a4d9`）结果 109/110，唯一失败为 Worker `POST /api/code/rollback` HTTP 400：`当前项目没有可回滚的历史记录`；cleanup 成功且 main SHA 未变。
+- 当前 #136 head `2693769ebb09120d1ed1567193037c1841546d37` 相对失败 head 的 17 个提交不含 worker.js 变更；所以缺陷尚未证明修复，且当前 head 没有新的 L4 runtime 验证。
+- 后续需在当前 head 重新复现，再追查 merge history write/query/rollback lookup 数据流；不改测试来接受 HTTP 400。#136 保持 Draft。
