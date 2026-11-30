@@ -1032,3 +1032,16 @@ npm test
 - #133 与 #136 保持堆叠：#133 行为测试、#136 扩展验收/在线测试与本轮回滚历史修复属于互补层，不按标题或文件重叠简单删除其中一个。
 - #32、#175 继续冻结；#208 保持 Draft，不触碰、不合并、不部署生产。
 - 本时间点 GitHub 查询到 23 个 open PR；全部仍需按 base/head 拓扑审查，不因 mergeable=true 而视为可合并。
+### 6.3 分支祖先一致性核验（2026-11-30 16:20 UTC）
+
+对照 PR head SHA 与父分支 head SHA 的 compare 结果发现：分支名显示为 stacked，不代表当前提交祖先仍同步。以下分支存在明显过期/分叉，未完成重新整合前不得合并：
+
+- #102 当前 head：74422984bff9d96d42fb08c63700c3600f53cba5。
+- #141 head 32887ca90a5a29cab69a617ec04ed59860ac4dd2 相对 #102 当前 head：ahead 8、behind 0；这是目前核对到的项目全景功能 PR 中，与当前 #102 基线保持祖先一致的一条。
+- #111 head dd621f4f14615ba99fc90c9924d01d431270f53a 相对 #102 当前 head：ahead 21、behind 45；#210 虽然准确堆叠在 #111 head（ahead 5、behind 0），但整个 #111/#210 子链仍继承了旧 #102 基线，不能直接并入当前 #102。
+- #133 head 64e5c7787d7b949ce4b47e4b6a0364ced5685b2a 相对 #102 当前 head：ahead 7、behind 45；#136 head 19320c7cd4feb28fa0e2e40293c094953c5c2e82 相对当前 #133 head：ahead 48、behind 7。#133/#136 仍为互补测试层，但需要先把父链最新 45/7 个提交纳入后再做集成验收。
+- #106 head a9c815195403d91c503170b0e34e9d55a47da96f 相对 #102 当前 head：ahead 11、behind 47；验收矩阵内容可保留，但分支不能按当前 #102 子分支直接合并。
+- #210 head af065a30e5f6d6d39e172cf1a80177f526d121cc 相对 #111 head dd621f4f14615ba99fc90c9924d01d431270f53a：ahead 5、behind 0；它与父 PR 本身同步，但父 PR 对 #102 已过期。
+- #60 已 closed、unmerged；#203 是当前 open 的自动化令牌整合候选，base=main。不要继续把 #60 标记为 open，也不要在未比较 #203 与 #60 实际差异前合并 #203。
+
+这组 compare 结果是当前整合顺序的硬门槛：先重建最新父链，再移植测试/功能增量；不能仅凭 PR base 字段或 mergeable=true 判断无重复、无遗漏。当前没有执行 rebase、force-push、合并或分支覆盖。
