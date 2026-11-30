@@ -30,6 +30,10 @@ test('TASK-MANIFEST-01 requires objective, allowed paths and exit checks', () =>
   assert.equal(manifest.objective, 'fix bug');
   assert.deepEqual(Array.from(manifest.allowed_paths), ['src/a.js']);
   assert.ok(manifest.exit_checks.includes('all_edits_within_allowed_paths'));
+  assert.ok(manifest.exit_checks.includes('verification_before_acceptance'));
+  assert.equal(h.codeTaskManifestNormalize('task-12345678', 'owner/repo', {
+    objective: 'x', allowed_paths: ['src/a.js'], exit_checks: ['invented_check']
+  }), null, 'undefined exit checks must fail closed');
 });
 
 test('TASK-MANIFEST-02 resolves exact and unique suffix paths only', () => {
