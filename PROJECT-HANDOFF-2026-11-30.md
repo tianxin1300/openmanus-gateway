@@ -235,3 +235,10 @@
 - 同一提交的 Workers Builds 外部检查 failure，Build ID `961b7c64-b701-4cc9-b496-08272a960379`。
 - 这是 Cloudflare API token 权限/认证阻塞，不能归咎于 task_id 代码测试；不能把 skipped 的 E2E 算通过。当前不改代码规避认证、不合并、不生产部署。
 - 下一步只需在 Cloudflare 凭证侧确认该 GitHub Secret 的 Pages 项目上传权限，再重跑 #210 的隔离预览和受影响 E2E；不重跑未受影响的 378 项测试。
+
+
+## 13. PR #133/#136 最新真实 Runtime 缺陷证据
+- 已复查 #136 的 Cloudflare Runtime run #46210108075，head 为 `fb396e151dff7569f393f26890b04e687933a4d9`。日志最终结果：109/110 L4 live cases passed，1 failed，0 not attempted；临时 Worker、DO、KV cleanup 成功，main SHA 保持不变。
+- 唯一失败是 Worker `POST /api/code/rollback` 返回 HTTP 400：`当前项目没有可回滚的历史记录`。该路径用于回滚刚刚通过真实 Worker/GitHub API merge 建立的历史记录。日志中旧版编号为 WB3-RECOVER-003；当前源文件编号已变为 WB3-RECOVER-004。
+- #136 当前 head `2693769ebb09120d1ed1567193037c1841546d37` 相对失败 head 的 17 个提交只改了 workflow、测试和测试计划，没有修改 `worker.js`。所以 469/469 Node + 浏览器通过不能证明真实 rollback 修复；当前 head 尚未重跑 L4 Runtime。
+- 不要修改测试以容忍 HTTP 400。下一步在 #136 当前 head 重新运行/复现该 L4 路径，再检查历史记录写入、按 repo 查询、rollback id 查找的 key/schema 是否一致，必要时最小修改 Worker 并补回归测试。#136 仍 Draft，不合并。
