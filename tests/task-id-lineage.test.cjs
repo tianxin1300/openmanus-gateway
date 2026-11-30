@@ -71,7 +71,8 @@ test('TASK-LINEAGE-07: preview and discard audit are bound to the Workbench task
 });
 
 test('TASK-LINEAGE-08: user messages own stable task ids and edits create a new task identity', () => {
-  assert.ok(frontend.includes('role: "user", task_id: newTaskId(), parent_task_id: priorTask ? priorTask.task_id : ""'), "new user messages get a fresh task_id and preserve parent_task_id");
+  assert.ok(frontend.includes('role: "user", task_id: newTaskId()'), "new user messages get a fresh task_id");
+  assert.ok(frontend.includes('parent_task_id: priorTask ? priorTask.task_id : ""'), "new messages retain parent_task_id independent of object field order");
   assert.match(frontend, /um\.task_id = newTaskId\(\)/);
   assert.match(frontend, /const chatTaskId = taskMessage\.task_id \|\| \(taskMessage\.task_id = newTaskId\(\)\)/);
   assert.match(frontend, /function currentChatTaskId\(\)/);
@@ -84,7 +85,6 @@ function loadIsolatedFunction(start, end, name, globals = {}) {
     URL, Date, Math, JSON, Set, Map, Promise, AbortController, AbortSignal, console,
     crypto: require('node:crypto').webcrypto,
     codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '',
-    codeTaskMatches: (stored, supplied) => !String(stored || '').trim() || String(stored) === String(supplied),
     codeTaskMatches: (stored, supplied) => !String(stored || '').trim() || (/^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(stored)) && String(stored) === String(supplied)),
     codeNewTaskId: () => 'task-' + require('node:crypto').randomUUID(),
     ...globals
