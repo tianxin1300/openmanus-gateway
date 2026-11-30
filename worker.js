@@ -10769,7 +10769,7 @@ async function handle(request, env, ctx) {
       const b = await request.json().catch(() => ({}));
       const user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      const r = await codeBothStart(env, user, { ref: b.ref });
+      const r = await codeBothStart(env, user, { repo: b.repo, ref: b.ref, task_id: b.task_id });
       return json(r, r.ok ? 200 : 400);
     }
     if (path === "/api/code/both" && request.method === "GET") {
