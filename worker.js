@@ -1350,9 +1350,8 @@ function codeRunIndexSummary(record) {
   const shaRef = /^[0-9a-f]{40}$/i.test(ref) ? ref : "";
   return {
     run_id: String(record.run_id || record.request_id || ""), request_id: record.request_id,
-    task_id: String(record.task_id || ""), phase, phase_label: codeTaskPhaseLabel(phase),
-    phase_history: Array.isArray(record.phase_history) ? record.phase_history.slice(-30) : [],
-    project: record.project || repo, repo,
+    task_id: String(record.task_id || ""), project: record.project || repo, repo,
+    phase, phase_label: codeTaskPhaseLabel(phase), phase_history: Array.isArray(record.phase_history) ? record.phase_history.slice(-30) : [],
     branch: record.branch || (isShaRef ? "" : ref), head_sha: record.head_sha || record.commit_sha || shaRef || "",
     actions_run_id: /^\d+$/.test(String(record.run_id || "")) ? String(record.run_id) : "",
     actions_run_ids: Array.isArray(record.runs) ? record.runs.map((run) => String(run.run_id || "")).filter((id) => /^\d+$/.test(id)) : [],
@@ -1749,6 +1748,63 @@ async function codeBothStatus(env, user) {
   await codePersistRun(env, user, old);
   return { ok: true, ...old, actions_url: old.run_url || ("https://github.com/" + repo + "/actions") };
 }
+
+const CODE_TASK_ID_RE = /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/;
+function codeTaskId(value) { const id = String(value || "").trim(); return CODE_TASK_ID_RE.test(id) ? id : ""; }
+function codeNewTaskId() { return "task-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + rand(16)); }
+function codeTaskMatches(storedTaskId, suppliedTaskId) {
+  const rawStored = String(storedTaskId || "").trim();
+  if (!rawStored) return true;
+  const stored = codeTaskId(rawStored), supplied = codeTaskId(suppliedTaskId);
+  return !!stored && !!supplied && supplied === stored;
+}
+async function codeWorkflowContext(env, user, body = {}) {
+  const repo = String(body && body.repo || codeVerifyRepo(env)).trim(), ref = codeVerifyRef(body && body.ref);
+  if (!ref) return { ok: false, msg: "ref 不合法：只允许分支名或 7-64 位 commit SHA" };
+  if (!codeRepoOk(env, repo)) return { ok: false, msg: "工作流仓库不在 CODE_REPOS 授权名单内" };
+  const requested = String(body && body.task_id || "");
+  if (requested && !codeTaskId(requested)) return { ok: false, msg: "task_id 不合法" };
+  let taskId = codeTaskId(requested);
+  if (env.KV) {
+    const key = codeWorkbenchBranchKey(user, repo), branchRecord = await env.KV.get(key, "json").catch(() => null);
+    if (branchRecord && String(branchRecord.branch || "") === ref) {
+      if (!codeTaskMatches(branchRecord.task_id, taskId)) return { ok: false, status: 409, msg: "task_id 与当前项目临时分支不匹配，已拒绝启动工作流" };
+      taskId = codeTaskId(branchRecord.task_id) || taskId || codeNewTaskId();
+      if (!codeTaskId(branchRecord.task_id)) {
+        branchRecord.task_id = taskId; branchRecord.updated_at = new Date().toISOString();
+        await env.KV.put(key, JSON.stringify(branchRecord), { expirationTtl: 2592000 });
+        await codeTaskRecord(env, user, repo, taskId, { project: branchRecord.project || repo, status: "running", stage: "branch_linked", branch: branchRecord.branch, base_branch: branchRecord.baseBranch || "main", base_sha: branchRecord.baseCommit || "", event: { type: "legacy_branch_linked", branch: branchRecord.branch } });
+      }
+    }
+  }
+  return { ok: true, repo, ref, task_id: taskId || codeNewTaskId() };
+}
+const codeTaskKey = (user, repo, taskId) => "code:task:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160) + ":" + String(taskId || "").slice(0, 120);
+async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
+  const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
+  if (!env.KV || !taskId || !scope || !codeRepoOk(env, scope)) return null;
+  const key = codeTaskKey(user, scope, taskId), old = await env.KV.get(key, "json").catch(() => null) || {};
+  const { event, run_record, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
+  if (run_record && run_record.request_id) {
+    const linkedRuns = [{ request_id: String(run_record.request_id), task_id: String(run_record.task_id || taskId), kind: run_record.kind || "", workflow: run_record.workflow || "", run_id: String(run_record.run_id || ""), status: run_record.status || "", conclusion: run_record.conclusion || null, run_url: run_record.run_url || "", log_key: run_record.log_key || "", head_sha: run_record.head_sha || "", ref: run_record.ref || run_record.branch || "" }];
+    if (Array.isArray(run_record.runs)) run_record.runs.forEach(child => {
+      const kind = String(child && child.kind || "child");
+      linkedRuns.push({ request_id: String(run_record.request_id) + ":child:" + kind, parent_request_id: String(run_record.request_id), task_id: String(child.task_id || run_record.task_id || taskId), kind, workflow: child.workflow || "", run_id: String(child.run_id || ""), status: child.status || "", conclusion: child.conclusion || null, run_url: child.run_url || "", log_key: child.log_key || "", head_sha: child.head_sha || "", ref: child.ref || child.branch || run_record.ref || "" });
+    });
+    linkedRuns.forEach(item => { const at = runs.findIndex(x => x.request_id === item.request_id); if (at >= 0) runs[at] = { ...runs[at], ...item }; else runs.unshift(item); });
+  }
+  if (event && typeof event === "object") events.push({ type: String(event.type || fields.stage || fields.status || "updated"), at: new Date().toISOString(), ...event });
+  const record = { ...old, ...fields, task_id: taskId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
+  await env.KV.put(key, JSON.stringify(record), { expirationTtl: 31536000 });
+  return record;
+}
+async function codeTaskLoad(env, user, repo, taskIdValue) {
+  const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
+  if (!taskId || !scope || !codeRepoOk(env, scope)) return null;
+  const item = env.KV ? await env.KV.get(codeTaskKey(user, scope, taskId), "json").catch(() => null) : null;
+  return item && String(item.owner_user || "") === String(user || "") && String(item.repo || "").toLowerCase() === scope.toLowerCase() && String(item.task_id || "") === taskId ? item : null;
+}
+
 
 async function codeVerifyStart(env, user, body) {
   const requestId = "verify-" + Date.now().toString(36) + "-" + rand(6);
@@ -2519,61 +2575,8 @@ async function codeAutoDebugTick(env, user, repo, pending) {
   return { ok: true, pending: repaired.pending, repaired: true };
 }
 
-const CODE_TASK_ID_RE = /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/;
-function codeTaskId(value) { const id = String(value || "").trim(); return CODE_TASK_ID_RE.test(id) ? id : ""; }
-function codeNewTaskId() { return "task-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + rand(16)); }
-function codeTaskMatches(storedTaskId, suppliedTaskId) {
-  const rawStored = String(storedTaskId || "").trim();
-  if (!rawStored) return true;
-  const stored = codeTaskId(rawStored), supplied = codeTaskId(suppliedTaskId);
-  return !!stored && !!supplied && supplied === stored;
-}
-async function codeWorkflowContext(env, user, body = {}) {
-  const repo = String(body && body.repo || codeVerifyRepo(env)).trim(), ref = codeVerifyRef(body && body.ref);
-  if (!ref) return { ok: false, msg: "ref 不合法：只允许分支名或 7-64 位 commit SHA" };
-  if (!codeRepoOk(env, repo)) return { ok: false, msg: "工作流仓库不在 CODE_REPOS 授权名单内" };
-  const requested = String(body && body.task_id || "");
-  if (requested && !codeTaskId(requested)) return { ok: false, msg: "task_id 不合法" };
-  let taskId = codeTaskId(requested);
-  if (env.KV) {
-    const key = codeWorkbenchBranchKey(user, repo), branchRecord = await env.KV.get(key, "json").catch(() => null);
-    if (branchRecord && String(branchRecord.branch || "") === ref) {
-      if (!codeTaskMatches(branchRecord.task_id, taskId)) return { ok: false, status: 409, msg: "task_id 与当前项目临时分支不匹配，已拒绝启动工作流" };
-      taskId = codeTaskId(branchRecord.task_id) || taskId || codeNewTaskId();
-      if (!codeTaskId(branchRecord.task_id)) {
-        branchRecord.task_id = taskId; branchRecord.updated_at = new Date().toISOString();
-        await env.KV.put(key, JSON.stringify(branchRecord), { expirationTtl: 2592000 });
-        await codeTaskRecord(env, user, repo, taskId, { project: branchRecord.project || repo, status: "running", stage: "branch_linked", branch: branchRecord.branch, base_branch: branchRecord.baseBranch || "main", base_sha: branchRecord.baseCommit || "", event: { type: "legacy_branch_linked", branch: branchRecord.branch } });
-      }
-    }
-  }
-  return { ok: true, repo, ref, task_id: taskId || codeNewTaskId() };
-}
-const codeTaskKey = (user, repo, taskId) => "code:task:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160) + ":" + String(taskId || "").slice(0, 120);
-async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
-  const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
-  if (!env.KV || !taskId || !scope || !codeRepoOk(env, scope)) return null;
-  const key = codeTaskKey(user, scope, taskId), old = await env.KV.get(key, "json").catch(() => null) || {};
-  const { event, run_record, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
-  if (run_record && run_record.request_id) {
-    const linkedRuns = [{ request_id: String(run_record.request_id), task_id: String(run_record.task_id || taskId), kind: run_record.kind || "", workflow: run_record.workflow || "", run_id: String(run_record.run_id || ""), status: run_record.status || "", conclusion: run_record.conclusion || null, run_url: run_record.run_url || "", log_key: run_record.log_key || "", head_sha: run_record.head_sha || "", ref: run_record.ref || run_record.branch || "" }];
-    if (Array.isArray(run_record.runs)) run_record.runs.forEach(child => {
-      const kind = String(child && child.kind || "child");
-      linkedRuns.push({ request_id: String(run_record.request_id) + ":child:" + kind, parent_request_id: String(run_record.request_id), task_id: String(child.task_id || run_record.task_id || taskId), kind, workflow: child.workflow || "", run_id: String(child.run_id || ""), status: child.status || "", conclusion: child.conclusion || null, run_url: child.run_url || "", log_key: child.log_key || "", head_sha: child.head_sha || "", ref: child.ref || child.branch || run_record.ref || "" });
-    });
-    linkedRuns.forEach(item => { const at = runs.findIndex(x => x.request_id === item.request_id); if (at >= 0) runs[at] = { ...runs[at], ...item }; else runs.unshift(item); });
-  }
-  if (event && typeof event === "object") events.push({ type: String(event.type || fields.stage || fields.status || "updated"), at: new Date().toISOString(), ...event });
-  const record = { ...old, ...fields, task_id: taskId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
-  await env.KV.put(key, JSON.stringify(record), { expirationTtl: 31536000 });
-  return record;
-}
-async function codeTaskLoad(env, user, repo, taskIdValue) {
-  const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
-  if (!taskId || !scope || !codeRepoOk(env, scope)) return null;
-  const item = env.KV ? await env.KV.get(codeTaskKey(user, scope, taskId), "json").catch(() => null) : null;
-  return item && String(item.owner_user || "") === String(user || "") && String(item.repo || "").toLowerCase() === scope.toLowerCase() && String(item.task_id || "") === taskId ? item : null;
-}
+
+
 function codePendingView(p) {
   if (!p || !Array.isArray(p.edits) || !p.edits.length || !["awaiting_approval", "applying", "partial", "conflict", "failed", "verifying", "repairing", "rolling_back"].includes(p.status || "awaiting_approval")) return null;
   return {
