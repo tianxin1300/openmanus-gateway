@@ -2038,7 +2038,7 @@ async function send() {
   });
 
   const priorTask = [...c.msgs].reverse().find(m => m && m.role === "user" && m.task_id);
-  const um = {at: Date.now(), role: "user", task_id: newTaskId(), text: text || "(仅上传文件)", parent_task_id: priorTask ? priorTask.task_id : "", ctx, files: pending.map(p => ({name: p.name, kind: p.kind, type: p.type, size: p.size, thumb: p.thumb, serverId: p.serverId || null, expiresDays: p.serverExpiresDays || null, uploadWarn: p.uploadWarn || null, transferred: !p.uploadWarn})), notes};
+  const um = {at: Date.now(), role: "user", task_id: newTaskId(), parent_task_id: priorTask ? priorTask.task_id : "", text: text || "(仅上传文件)", ctx, files: pending.map(p => ({name: p.name, kind: p.kind, type: p.type, size: p.size, thumb: p.thumb, serverId: p.serverId || null, expiresDays: p.serverExpiresDays || null, uploadWarn: p.uploadWarn || null, transferred: !p.uploadWarn})), notes};
   const taskId = um.task_id;
   window.__omActiveTaskId = taskId;
   if (hardClassify(text) && !pending.length) um.mode = "route";   // 难任务：先出 3 条路线，不出结果
