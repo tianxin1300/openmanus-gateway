@@ -57,3 +57,10 @@
 - 局部验证：Node 语法检查通过；模拟同一分支多个 Build、其中一个仍运行的等待测试通过。完整项目测试未重跑；等待下一次受影响 E2E 工作流验证。未改 main、PR #208，未合并或生产部署。
 
 - 2026-11-30 补充修复：Cloudflare Builds 列表 API 有分页；两个 E2E 等待函数现按 `result_info.total_pages` 遍历全部页，每页请求 `per_page=200`，避免只检查第一页漏掉仍运行的 Build。提交 `b49b88f2651831085538e99f7248af74442ca39f`；真实 E2E 验证仍待执行。
+
+## 2026-11-30 — 项目交接与验收状态主记录
+- ACCEPTANCE.md 已增加 14 项阶段目标状态及 Cloudflare cleanup race 验收边界；原有 AUTO-01..04 / CHAIN-01..06 自动验收规则保持不变。阶段状态必须有当前 commit、PR、Actions run 或测试日志支持，Draft/mergeable/旧 head 绿灯不等于已验收。
+- 新增 PROJECT-HANDOFF-2026-11-30.md：记录 14 项目标、GitHub PR 实时状态快照、已合并/待合并/重复/冻结分类、分支盘点、测试与失败记录、下一步任务和不可重复事项。
+- 两份文件目前均提交在 fix/cloudflare-e2e-build-cleanup-race-20261130 隔离分支，尚未合并 main。新对话从 ACCEPTANCE.md 与 PROJECT-HANDOFF-2026-11-30.md 接续。
+- Cloudflare cleanup wait helpers 已加 Builds API 分页（每页 200、按 total_pages 遍历）；分页元数据缺失/非法时 fail closed，避免未知分页被当成第一页。代码提交 b49b88f 与 8c2e24e。真实受影响 E2E 仍未执行，不计最终验收通过。
+- 本次 GitHub PR 状态盘点：25 个 open PR；#59/#58/#105/#82/#53 已合并（#53 的 merge SHA 待后续补查）；#32/#175 冻结；#208 Draft 且 Cloudflare Build cancellation 未解决，不合并。
