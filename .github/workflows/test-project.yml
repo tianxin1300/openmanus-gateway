@@ -61,9 +61,21 @@ jobs:
         if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/code/')) }}
         run: npm install --no-save --no-package-lock --no-audit --no-fund @playwright/test@1.56.1 wrangler@4 && npx playwright --version
 
-      - name: Install Chromium and WebKit for iPhone and iPad emulation
+      - name: Cache Playwright browsers
+        id: playwright-cache
         if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/code/')) }}
-        run: npx playwright install --with-deps chromium webkit
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1
+
+      - name: Install Playwright system dependencies
+        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/code/')) }}
+        run: npx playwright install-deps chromium webkit
+
+      - name: Install Chromium and WebKit for iPhone and iPad emulation
+        if: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/code/'))) && steps.playwright-cache.outputs.cache-hit != 'true' }}
+        run: npx playwright install chromium webkit
 
       - name: Deploy isolated Cloudflare Pages PR preview
         if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/code/')) }}
