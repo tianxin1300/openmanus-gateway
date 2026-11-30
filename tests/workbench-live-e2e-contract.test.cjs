@@ -51,3 +51,12 @@ test('WB3-CONTRACT-005: runtime E2E verifies main SHA and cleans all disposable 
   assert.match(e2e, /for \(const branch of \[\.\.\.extraBranches\]\.reverse\(\)\)/);
   assert.match(e2e, /await deleteRef\(baseBranch\)/);
 });
+
+test('WB3-CONTRACT-006: every generated E2E credential is masked before it is exported to later Actions steps', () => {
+  const tokenMask = workflow.indexOf('echo "::add-mask::$WORKER_TEST_TOKEN"');
+  const secretMask = workflow.indexOf('echo "::add-mask::$WORKBENCH_E2E_SECRET"');
+  const tokenExport = workflow.indexOf('echo "WORKER_TEST_TOKEN=$WORKER_TEST_TOKEN"');
+  const secretExport = workflow.indexOf('echo "WORKBENCH_E2E_SECRET=$WORKBENCH_E2E_SECRET"');
+  assert.ok(tokenMask >= 0 && tokenMask < tokenExport, 'ephemeral Worker test token must be masked before GITHUB_ENV export');
+  assert.ok(secretMask >= 0 && secretMask < secretExport, 'E2E bootstrap secret must be masked before GITHUB_ENV export');
+});
