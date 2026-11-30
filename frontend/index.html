@@ -6357,6 +6357,7 @@ let activeBranchRecord = null, workbenchFiles = [], workbenchChanges = [];
 const workbenchDecisions = Object.create(null);
 function workbenchRepoFull() { return REPO.owner + "/" + REPO.repo; }
 function currentChatTaskId() { const chat = getChat(); const msg = chat && [...chat.msgs].reverse().find(item => item && item.role === "user" && item.task_id); return msg ? String(msg.task_id) : ""; }
+function currentChatTaskObjective() { const chat = getChat(); const msg = chat && [...chat.msgs].reverse().find(item => item && item.role === "user"); return msg ? textOf(msg.content).replace(/\\s+/g, " ").trim().slice(0, 1000) : ("Workbench manual editing: " + workbenchRepoFull()); }
 function workbenchTaskId() { return String((activeBranchRecord && activeBranchRecord.task_id) || currentChatTaskId() || newTaskId()); }
 async function wbApi(path, options = {}) {
   const headers = Object.assign({ "Accept": "application/json" }, options.headers || {});
@@ -6434,7 +6435,7 @@ async function ensureWorkbenchBranch() {
   if (!record) {
     record = await wbApi("/api/code/branch/create", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ repo, project: REPO.repo, base: "main", task_id: currentChatTaskId() || newTaskId() })
+      body: JSON.stringify({ repo, project: REPO.repo, base: "main", task_id: currentChatTaskId() || newTaskId(), objective: currentChatTaskObjective() })
     });
   }
   activeBranchRecord = record;
