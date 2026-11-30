@@ -87,3 +87,10 @@
 - Runtime E2E workflow 当前为 workflow_dispatch only；当前连接器没有可用 dispatch 动作。不要擅自修改 workflow trigger 或在 KV quota 约束下重复触发。
 - #136 修复前旧 Runtime run 46210108075 为 109/110，唯一 rollback HTTP 400；当前修复结论是代码修复已提交、Node 回归通过、L4 待复验，不是运行时已通过。
 - 不重复提交已经通过的 509 项 Node 测试；只验证受影响层。所有状态变化必须对应 commit SHA、run ID 和具体步骤日志。
+## 2026-11-30 16:20 UTC — 父分支 ancestry 检查
+- #102 当前 head 为 74422984bff9d96d42fb08c63700c3600f53cba5。#141 head 32887ca90a5a29cab69a617ec04ed59860ac4dd2 对它 ahead 8 / behind 0，是目前核对到的同步子链候选。
+- #111 head dd621f4f14615ba99fc90c9924d01d431270f53a 对 #102 当前 head ahead 21 / behind 45；#210 head af065a30e5f6d6d39e172cf1a80177f526d121cc 对 #111 head ahead 5 / behind 0，但整个子链继承旧基线。
+- #133 head 64e5c7787d7b949ce4b47e4b6a0364ced5685b2a 对 #102 当前 head ahead 7 / behind 45；#136 head 19320c7cd4feb28fa0e2e40293c094953c5c2e82 对 #133 head ahead 48 / behind 7。#106 head a9c815195403d91c503170b0e34e9d55a47da96f 对 #102 ahead 11 / behind 47。
+- #141 是目前同步到 #102 当前 head 的候选；#111/#210、#133/#136、#106 先解决父分支过期/分叉，再集成。不得仅凭 stacked base 或 mergeable=true 合并。
+- #60 已 closed/unmerged；#203 open/Draft，是当前自动化令牌候选。比较代码差异后再决定去留。
+- 当前没有执行 rebase、force-push、PR retarget 或 merge；未改 main/#208/#32/#175，未生产部署。
