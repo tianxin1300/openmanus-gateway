@@ -920,8 +920,8 @@ npm test
 | 7 | 移动端体验 | 进行中 | PR #157（移动端日志快捷入口）；另有 #150 | 仍 Draft；设备模拟不能代替 iPad/iPhone 实机验收；不得顺手改无关 UI |
 | 8 | 改动预览与撤销 | 进行中 | PR #165（撤销保护后续用户编辑） | 仍 Draft；需验证差异预览、撤销冲突保护和用户后续编辑不被覆盖 |
 | 9 | 执行前确认与权限边界 | 进行中 | PR #167（所有者/确认门禁）、#170（敏感文件读取边界） | 两者均 Draft 且为堆叠依赖；需按真实权限主体、危险命令、敏感路径和拒绝路径验证 |
-| 10 | 任务状态与实时日志 | 冻结/待后续专项验收 | PR #175（阶段元数据）被冻结；#111（durable task_id）较 #114 更完整；#102 提供仓库隔离运行记录 | 不继续扩展 #175、不重复跑整套测试。主动刷新远端状态、取消最终同步、中断恢复/继续等历史缺口未被证明全部关闭；除真实回归/安全漏洞外保持冻结 |
-| 11 | 测试结果闭环 | 进行中 | PR #133 与 #136 测试覆盖重叠；#106 与 #67 验收矩阵文档重叠；PR #208 最近一次 test-project 记录 378/378 Node tests passed | #208 仍 Draft；Cloudflare Worker Build 4b563267-c051-4447-9b4d-9e75339e35ab 实际 cancelled，不能把 Node 378/378 等同整个交付链通过。#133/#136、#106/#67 需去重只保留一套 |
+| 10 | 任务状态与实时日志 | 冻结/待后续专项验收 | PR #175（阶段元数据）冻结；#111 是 durable task_id 主集成；#114 补充工作流 task_id 绑定与任务/分支冲突校验；#102 提供仓库隔离运行记录 | #111/#114 不是重复 PR；两分支在 worker.js、frontend/index.html 等处有冲突，尚未整合。#175 不解冻；主动刷新、取消最终同步、中断恢复/继续等历史缺口仍未全部证明关闭 |
+| 11 | 测试结果闭环 | 进行中 | #133 行为测试与 #136 扩展验收测试已堆叠为互补测试链；#106 是当前正式验收矩阵；#67 已关闭为被替代的早期能力缺口快照；#208 最近一次 test-project 记录 378/378 Node tests passed | #208 仍 Draft；Cloudflare Worker Build 4b563267-c051-4447-9b4d-9e75339e35ab 实际 cancelled，不能把 Node 378/378 等同整条交付链通过。#136 的 541 目标尚未达到完整独立场景验收，且真实 rollback 缺口仍在测试计划中 |
 | 12 | 项目与个人记忆可编辑 | 进行中 | PR #153（用户/项目偏好记忆） | 仍 Draft；需验证编辑、持久化、删除/更新语义与跨项目隔离 |
 | 13 | 上下文补全 | 进行中 | PR #155（上下文 AI 补全） | 与第 6 项实现存在交叉；避免重复建设两套补全链，统一复用既有 codeLLM() |
 | 14 | 手机安全编辑体验 | 进行中 | PR #150、#157；权限前置依赖 #167/#170 | 仍 Draft；需组合验证窄屏编辑、键盘遮挡、长行换行、确认门禁和敏感路径拒绝 |
@@ -942,3 +942,35 @@ npm test
 2. PR 状态以 GitHub 实时状态为准；本文件的阶段状态以当前代码和验收证据为准，两者分开记录。
 3. “已合并”只描述 GitHub PR 状态；“已验收”必须另有合并后/当前 head 的测试与交付证据。
 4. 新对话先读本文件和 PROJECT-HANDOFF-2026-11-30.md，从“下一步执行任务”继续；不得重新实现“不可重复执行事项”。
+
+
+## 7. 2026-11-30 分支整合复核（本轮实时核验）
+
+### 7.1 PR #111 / #114：互补，不得互相关闭
+
+- #111：仍 open / Draft，base `code/run-index-repo-isolation-20261129`，head `dd621f4f14615ba99fc90c9924d01d431270f53a`。PR test run #46193437591 的 Node、Build、Pages Preview、Playwright、GitHub PR lifecycle、Workbench Merge/CAS 均成功；隔离 Worker Runtime run #46191867141 成功。Cloudflare Workers Builds 外部检查仍 failure。
+- #114：仍 open / Draft，当前 base 仍为 `code/run-index-repo-isolation-20261129`，head `f0f74a730c17cebe09f3f0c7984bdd2f7a3243f2`。其独有内容包括 `codeWorkflowContext` 的工作流 task_id 与用户/仓库临时分支绑定、分支创建/复用 task_id 校验、保存/拒绝/预览冲突保护，以及 TASK-LINEAGE-01～10 测试和更细的验收矩阵；#111 当前 head 不包含这些新增校验。
+- #114 历史 test run #46183247605/#46183242458 唯一 Node 失败为 TASK-LINEAGE-10：测试输入 `task-other` 不满足 task_id 正则最小长度，导致先返回无 status 的“task_id 不合法”，而测试错误期待 409。已将该 fixture 改为合法但不匹配的 `task-other-123`，提交 `f0f74a730c17cebe09f3f0c7984bdd2f7a3243f2`；新 run #46445577390 与 #46445559621 均显示 Node TAP 278/278、0 failed。
+- #114 当前 workflow 仍 failure，但日志定位到后续 Cloudflare Pages 上传令牌 API（`/pages/projects/zhineng/upload-token`）失败；Cloudflare Workers Builds 外部检查也 failure。不得把这两项平台失败误记成 Node 测试失败。
+- 曾试将 #114 base 改为 #111 head 分支，GitHub 报 `mergeable_state=dirty`，确认 worker.js、frontend/index.html、workbench 测试存在真实分叉冲突；已恢复 #114 原 base。当前不得关闭 #114，也不得直接合并两者；后续需从差异中提取 #114 的独有校验并在隔离整合分支解决冲突。
+
+### 7.2 PR #133 / #136：保留两套，建立堆叠关系
+
+- #133：open / Draft，head `64e5c7787d7b949ce4b47e4b6a0364ced5685b2a`；增加独立的 Workbench 行为测试与覆盖图（39 个新行为场景）。run #46205341386：Node TAP 308/308、Build、Pages Preview、四组 Playwright、GitHub PR lifecycle 和 Merge/CAS E2E 成功；Cloudflare Workers Builds 外部检查 failure。
+- #136：open / Draft，head `2693769ebb09120d1ed1567193037c1841546d37`；增加 WB2 参数化行为场景、WB3 在线场景、移动端浏览器测试和 541-case 测试计划。PR run #46214329114：Node TAP 469/469、0 failed、0 skipped；Build checks、隔离 Pages Preview、四组 Playwright、GitHub PR lifecycle、Merge/CAS E2E 均成功。另一个 push run #46214324873 的预览 URL 未得到 branch alias，回退 URL 探测返回 404；不能用该失败覆盖 PR run 的成功证据。
+- #136 的测试计划明确承认 Track B 的 120 个目标场景尚未达到；计划还记录真实 rollback 失败为产品验收 blocker。因此“469/469 Node 通过”不等于“541 个独立 Workbench 场景全部通过”，也不等于 rollback 已验收。
+- 已将 #136 base 改为 #133 head 分支 `code/workbench-behavior-tests-20261129`；GitHub 复核 mergeable=true。此为堆叠 PR，未合并代码到 main。下一步须在组合分支上核对唯一场景数和 live rollback 缺口，再决定合并顺序。
+
+### 7.3 PR #67 / #106：早期快照已关闭，正式矩阵保留
+
+- #67 仅新增早期能力缺口文档 `PHASE2_GAP_MATRIX.md`，没有代码改动。
+- #106 是基于 #69/#102 后续代码基线的正式证据分级矩阵 `PHASE2-ACCEPTANCE-MATRIX.md`，涵盖七大模块、证据等级、12 状态交付链、测试清单和后续缺口；信息更完整、基线更新。
+- 已在 #67 添加关闭说明并关闭 PR（closed / unmerged）；没有合并或删除任何实现代码。#106 仍 open / Draft，Cloudflare Workers Builds 外部检查 failure，其他对应测试/Pages 检查成功。
+- 后续以 #106 的矩阵作为第二阶段验收文档主线；如发现 #67 的独有约束，只补入 #106/ACCEPTANCE，不重新打开 #67。
+
+### 7.4 本轮未执行的动作与安全边界
+
+- 未合并 main，未生产部署，未修改 PR #208；#32、#175 继续冻结。
+- 未关闭 #111、#114、#133、#136；未删除任何分支。
+- #136 堆叠 #133 是 PR base 元数据调整，不代表其代码已经合并或验收完成。
+- #114 task_id 测试 fixture 修复已提交；Node 278/278 是本次真实日志证据，Cloudflare 平台检查仍未通过。
