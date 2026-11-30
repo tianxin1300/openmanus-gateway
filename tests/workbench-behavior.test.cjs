@@ -25,7 +25,7 @@ function loadFunction(name, deps = {}) {
   assert.ok(taskIdDeclaration, "production task ID validator exists");
   const pathOkDeclaration = /^const codePathOk = .*;$/m.exec(workerSource);
   assert.ok(pathOkDeclaration, "production path validator exists");
-  const helperNames = ["codeTaskId", "codeTaskMatches", "codeDeleteConfirmation", "codePathProtected"]
+  const helperNames = ["codeTaskId", "codeTaskMatches", "codeDeleteConfirmation", "codePathProtected", "codeWorkbenchPreviewInvalidate"]
     .filter(helper => helper !== name);
   const helpers = [taskIdDeclaration[0], pathOkDeclaration[0], ...helperNames.map(sourceFor)].join("\n");
   const sandbox = { URL, Request, Response, Date, console, CODE_VERIFY_WORKFLOW: "verify-project.yml",
