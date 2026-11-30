@@ -539,6 +539,46 @@ test("WB-MERGE-15: Preview tied to the exact current branch SHA satisfies the Pr
   assert.equal(h.calls.merges.length, 1);
 });
 
+
+test("WB-CONFIRM-01: pending changes cannot be accepted without verification for the current branch head", async () => {
+  const calls = [];
+  const taskId = "task-test-task-12345678";
+  const pending = { id: "pending-1", task_id: taskId, repo, branch, status: "awaiting_approval", edits: [{ path: "src/app.js" }], auto_debug: { status: "disabled" } };
+  const confirm = loadFunction("codeConfirm", {
+    codePendingRepo: () => repo,
+    codePendingLoad: async () => pending,
+    codeTaskManifestLoad: async () => ({ task_id: taskId, allowed_paths: ["src/app.js"], exit_checks: ["all_edits_within_allowed_paths", "verification_before_acceptance"] }),
+    codeTaskManifestResolvePath: (manifest, path) => manifest.allowed_paths.includes(path) ? path : "",
+    codeGitRefUrl: () => "ref:heads/" + branch,
+    codeGhApi: async () => ({ ok: true, data: { object: { sha: headSha } } }),
+    codeTaskLoad: async () => ({ runs: [] }),
+    codeClaimCall: async (...args) => { calls.push(args); return { ok: false, msg: "claim should not run" }; }
+  });
+  const result = await confirm({ KV: makeKV() }, user, true, { repo, task_id: taskId, pending_id: "pending-1", project: "project", operation_id: "op-1", version: 1 });
+  assert.equal(result.verification_required, true);
+  assert.equal(calls.length, 0);
+});
+
+test("WB-CONFIRM-02: a successful verification for the exact pending branch head reaches the atomic approval claim", async () => {
+  const calls = [];
+  const taskId = "task-test-task-12345678";
+  const pending = { id: "pending-1", task_id: taskId, repo, branch, status: "awaiting_approval", edits: [{ path: "src/app.js" }], auto_debug: { status: "disabled" } };
+  const confirm = loadFunction("codeConfirm", {
+    codePendingRepo: () => repo,
+    codePendingLoad: async () => pending,
+    codeTaskManifestLoad: async () => ({ task_id: taskId, allowed_paths: ["src/app.js"], exit_checks: ["all_edits_within_allowed_paths", "verification_before_acceptance"] }),
+    codeTaskManifestResolvePath: (manifest, path) => manifest.allowed_paths.includes(path) ? path : "",
+    codeGitRefUrl: () => "ref:heads/" + branch,
+    codeGhApi: async () => ({ ok: true, data: { object: { sha: headSha } } }),
+    codeTaskLoad: async () => ({ runs: [{ kind: "verify", workflow: "verify-project.yml", status: "completed", conclusion: "success", ref: branch, head_sha: headSha }] }),
+    codeClaimCall: async (...args) => { calls.push(args); return { ok: false, msg: "test stopped after claim" }; }
+  });
+  const result = await confirm({ KV: makeKV() }, user, true, { repo, task_id: taskId, pending_id: "pending-1", project: "project", operation_id: "op-1", version: 1 });
+  assert.equal(result.verification_required, undefined);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][3], "claim");
+});
+
 test("WB-DISCARD-01: a mismatched branch name cannot delete the currently recorded branch", async () => {
   let deletes = 0;
   const kv = makeKV({ [branchKey]: { branch, baseBranch: "main", project: "project" } });
