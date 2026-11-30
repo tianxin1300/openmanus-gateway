@@ -26,6 +26,6 @@ test('TASK-RUNTIME-E2E-02: real Cloudflare runtime preserves task identity throu
 test('TASK-RUNTIME-E2E-03: runtime helper binds active task identity to follow-up branch operations', () => {
   assert.ok(runtime.includes('const sameBranch = !!(active && active.active && body.branch && body.branch === active.branch)'));
   assert.ok(runtime.includes('const sameCreate = !!(active && active.active && path === "/api/code/branch/create" && body.project === active.project)'));
-  assert.ok(runtime.includes('body: { repo, branch: tempBranch, confirm_delete: true }'));
+  assert.match(runtime, /body:\\s*\\{\\s*repo,\\s*branch:\\s*tempBranch,\\s*confirm_delete:\\s*true,\\s*task_id:\\s*active\\.task_id\\s*\\|\\|\\s*""\\s*\\}/);
   assert.ok(wrapper.includes('env.KV.list({ prefix: "code:history" })'));
 });
