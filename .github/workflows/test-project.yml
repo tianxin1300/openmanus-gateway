@@ -175,18 +175,18 @@ jobs:
                 const response = await fetch(endpoint, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
                 const payload = await response.json();
                 if (!response.ok || payload.success !== true) throw new Error(`Cloudflare Builds API returned HTTP ${response.status}; refusing cleanup`);
-                const latest = new Map();
+                const buildsByBranch = new Map();
                 for (const build of payload.result || []) {
                   const branch = build.build_trigger_metadata?.branch;
                   if (!wanted.includes(branch)) continue;
-                  const previous = latest.get(branch);
-                  if (!previous || (Date.parse(build.created_on || '') || 0) > (Date.parse(previous.created_on || '') || 0)) latest.set(branch, build);
+                  if (!buildsByBranch.has(branch)) buildsByBranch.set(branch, []);
+                  buildsByBranch.get(branch).push(build);
                 }
-                pending = wanted.filter(branch => !latest.has(branch) || latest.get(branch).status !== 'stopped');
+                pending = wanted.filter(branch => !buildsByBranch.has(branch) || buildsByBranch.get(branch).some(build => build.status !== 'stopped'));
                 if (!pending.length) {
                   for (const branch of wanted) {
-                    const build = latest.get(branch);
-                    core.info(`Cloudflare Build finished for ${branch}: ${build.build_outcome || 'outcome unavailable'}`);
+                    const builds = buildsByBranch.get(branch);
+                    core.info(`All ${builds.length} Cloudflare Build(s) finished for ${branch}: ${builds.map(build => build.build_outcome || 'outcome unavailable').join(', ')}`);
                   }
                   return [];
                 }
@@ -350,18 +350,18 @@ jobs:
                 const response = await fetch(endpoint, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
                 const payload = await response.json();
                 if (!response.ok || payload.success !== true) throw new Error(`Cloudflare Builds API returned HTTP ${response.status}; refusing cleanup`);
-                const latest = new Map();
+                const buildsByBranch = new Map();
                 for (const build of payload.result || []) {
                   const branch = build.build_trigger_metadata?.branch;
                   if (!wanted.includes(branch)) continue;
-                  const previous = latest.get(branch);
-                  if (!previous || (Date.parse(build.created_on || '') || 0) > (Date.parse(previous.created_on || '') || 0)) latest.set(branch, build);
+                  if (!buildsByBranch.has(branch)) buildsByBranch.set(branch, []);
+                  buildsByBranch.get(branch).push(build);
                 }
-                pending = wanted.filter(branch => !latest.has(branch) || latest.get(branch).status !== 'stopped');
+                pending = wanted.filter(branch => !buildsByBranch.has(branch) || buildsByBranch.get(branch).some(build => build.status !== 'stopped'));
                 if (!pending.length) {
                   for (const branch of wanted) {
-                    const build = latest.get(branch);
-                    core.info(`Cloudflare Build finished for ${branch}: ${build.build_outcome || 'outcome unavailable'}`);
+                    const builds = buildsByBranch.get(branch);
+                    core.info(`All ${builds.length} Cloudflare Build(s) finished for ${branch}: ${builds.map(build => build.build_outcome || 'outcome unavailable').join(', ')}`);
                   }
                   return [];
                 }
