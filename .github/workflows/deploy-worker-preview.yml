@@ -189,7 +189,7 @@ jobs:
               PREVIEW_TEST_USER: user,
               PREVIEW_TASK_ID: taskId,
               TARGET_REPOSITORY: repo
-            })) fs.appendFileSync(process.env.GITHUB_ENV, `${key}=${value}\\n`);
+            })) fs.appendFileSync(process.env.GITHUB_ENV, `${key}=${value}\n`);
             for (const value of [goodToken, otherToken]) console.log(`::add-mask::${value}`);
             console.log('Seeded task API fixtures only in this preview-specific KV namespace.');
           })().catch(error => { console.error(error.message); process.exitCode = 1; });
@@ -305,30 +305,30 @@ jobs:
         run: |
           set -euo pipefail
           TASK_QUERY="$PREVIEW_URL/api/code/tasks"
-          VALID_STATUS="$(curl -sS -o /tmp/task-valid.json -w '%{http_code}' -G "$TASK_QUERY" \\
-            -H "Authorization: Bearer $PREVIEW_TEST_TOKEN" \\
-            --data-urlencode "repo=$TARGET_REPOSITORY" \\
+          VALID_STATUS="$(curl -sS -o /tmp/task-valid.json -w '%{http_code}' -G "$TASK_QUERY" \
+            -H "Authorization: Bearer $PREVIEW_TEST_TOKEN" \
+            --data-urlencode "repo=$TARGET_REPOSITORY" \
             --data-urlencode "task_id=$PREVIEW_TASK_ID")"
           echo "Authenticated task lookup HTTP status: $VALID_STATUS"
           test "$VALID_STATUS" = "200"
           node -e 'const d=require("/tmp/task-valid.json");if(d.ok!==true||d.task?.task_id!==process.env.PREVIEW_TASK_ID||d.task?.owner_user!==process.env.PREVIEW_TEST_USER||d.task?.repo!==process.env.TARGET_REPOSITORY)throw new Error("Task API returned the wrong owner/repo/task record");console.log("PASS: authorized owner can read the matching persisted task.");'
 
-          WRONG_USER_STATUS="$(curl -sS -o /tmp/task-wrong-user.json -w '%{http_code}' -G "$TASK_QUERY" \\
-            -H "Authorization: Bearer $PREVIEW_OTHER_USER_TOKEN" \\
-            --data-urlencode "repo=$TARGET_REPOSITORY" \\
+          WRONG_USER_STATUS="$(curl -sS -o /tmp/task-wrong-user.json -w '%{http_code}' -G "$TASK_QUERY" \
+            -H "Authorization: Bearer $PREVIEW_OTHER_USER_TOKEN" \
+            --data-urlencode "repo=$TARGET_REPOSITORY" \
             --data-urlencode "task_id=$PREVIEW_TASK_ID")"
           echo "Cross-user task lookup HTTP status: $WRONG_USER_STATUS"
           test "$WRONG_USER_STATUS" = "404"
 
-          WRONG_REPO_STATUS="$(curl -sS -o /tmp/task-wrong-repo.json -w '%{http_code}' -G "$TASK_QUERY" \\
-            -H "Authorization: Bearer $PREVIEW_TEST_TOKEN" \\
-            --data-urlencode "repo=another-owner/unauthorized-repo" \\
+          WRONG_REPO_STATUS="$(curl -sS -o /tmp/task-wrong-repo.json -w '%{http_code}' -G "$TASK_QUERY" \
+            -H "Authorization: Bearer $PREVIEW_TEST_TOKEN" \
+            --data-urlencode "repo=another-owner/unauthorized-repo" \
             --data-urlencode "task_id=$PREVIEW_TASK_ID")"
           echo "Unauthorized repository lookup HTTP status: $WRONG_REPO_STATUS"
           test "$WRONG_REPO_STATUS" = "403"
 
-          ANONYMOUS_STATUS="$(curl -sS -o /tmp/task-anonymous.json -w '%{http_code}' -G "$TASK_QUERY" \\
-            --data-urlencode "repo=$TARGET_REPOSITORY" \\
+          ANONYMOUS_STATUS="$(curl -sS -o /tmp/task-anonymous.json -w '%{http_code}' -G "$TASK_QUERY" \
+            --data-urlencode "repo=$TARGET_REPOSITORY" \
             --data-urlencode "task_id=$PREVIEW_TASK_ID")"
           echo "Anonymous task lookup HTTP status: $ANONYMOUS_STATUS"
           test "$ANONYMOUS_STATUS" = "401"
