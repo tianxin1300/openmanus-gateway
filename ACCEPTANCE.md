@@ -1061,3 +1061,8 @@ npm test
 - #170 → #175：ahead 133 / behind 0；#175 仍冻结，不能因 ancestry 同步而解冻。
 
 功能链中 #144/#148、#150/#153、#155/#157 三处必须先重整分支祖先；其余 ahead/behind=0 的堆叠关系可继续做差异与验收审查，但仍不能仅凭同步就合并。
+### 6.5 Cloudflare upload-token 的精确权限要求（2026-11-30 16:30 UTC）
+
+Cloudflare 官方 API 文档对 GET /accounts/{account_id}/pages/projects/{project_name}/upload-token 明确要求至少 Pages Write；Direct Upload CI 指引将其列为 Account → Cloudflare Pages → Edit。当前日志中 “User Details Read / Memberships Read” 是 Wrangler 读取用户资料/成员角色时的提示，不是 upload-token 接口声明的部署权限。修复方向应核对 CLOUDFLARE_API_TOKEN 是否包含目标账户的 Cloudflare Pages:Edit（Pages Write），并确认 CLOUDFLARE_ACCOUNT_ID 对应项目 zhineng 所属账户；无需为此额外授予用户资料读取权限。
+
+官方依据：Cloudflare API Get upload token（Accepted Permissions: Pages Write）与 Pages Direct Upload CI 指引（Account / Cloudflare Pages / Edit）。
