@@ -167,12 +167,144 @@ test('editor delivery: pending work is resumable and deployment state is not ove
 test('project isolation: code edits use a temporary branch before merging to the base branch', () => {
   assert.match(workerSource, /async function codeCreateTempBranch\(env, repo, project, base = "main"\)/);
   assert.match(workerSource, /ref: "refs\/heads\/" \+ branch/);
-  assert.match(workerSource, /async function codeMergeTempBranch\(env, repo, branch, base, message\)/);
+  assert.match(workerSource, /async function codeMergeTempBranch\(env, repo, branch, base, message, expectedBaseSha, expectedHeadSha\)/);
   assert.match(workerSource, /await codeMergeTempBranch\(env, pend\.repo, pend\.branch/);
   assert.match(workerSource, /await codeDeleteBranch\(env, pend\.repo, pend\.branch\)/);
   assert.match(workerSource, /branch_deleted: true/);
   assert.match(workerSource, /baseBranch: temp\.base/);
   assert.doesNotMatch(workerSource, /codeUpdateFile\(env, pend\.repo, path, applied\.out\[path\], [\s\S]{0,160}branch = String\(env\.CODE_PUSH_BRANCH/);
+});
+
+test('rollback creates a new commit and never force-moves the base branch', () => {
+  const implementationStart = workerSource.indexOf('async function codeRollbackUnlocked(');
+  const wrapperStart = workerSource.indexOf('async function codeRollback(', implementationStart);
+  const end = workerSource.indexOf('const CODE_DEPLOY_WORKFLOW', wrapperStart);
+  assert.ok(implementationStart >= 0 && wrapperStart > implementationStart && end > wrapperStart);
+  const wrapper = workerSource.slice(wrapperStart, end);
+  assert.match(wrapper, /codeWorkbenchWithLock/);
+  const rollback = workerSource.slice(implementationStart, wrapperStart);
+  assert.match(rollback, /\/git\/commits\//);
+  assert.match(rollback, /method: "POST"/);
+  assert.match(rollback, /parents: \[currentSha\]/);
+  assert.match(rollback, /base_tree: currentTree/);
+  assert.match(rollback, /changedPaths = Array\.isArray\(item\.files\)/);
+  assert.match(rollback, /treeChanges\.push\(entry \?/);
+  assert.match(rollback, /拒绝执行整仓库回滚/);
+  assert.match(rollback, /force: false/);
+  assert.match(rollback, /codePushGuard\(env, user, repo, "frontend\/index\.html"\)/);
+  assert.doesNotMatch(rollback, /force: true/);
+  assert.doesNotMatch(rollback, /sha: item\.previous_sha, force/);
+});
+
+test('workbench review UI: history, branch tree and per-file decisions are wired to backend actions', () => {
+  assert.match(frontendStudioSource, /function showHistory\(/);
+  assert.match(frontendStudioSource, /api\("\/api\/code\/history"/);
+  assert.match(frontendStudioSource, /\/api\/code\/tree\?repo=/);
+  assert.match(frontendStudioSource, /p\.branch \|\| p\.baseBranch/);
+  assert.match(frontendStudioSource, /accepted_paths: yes \? selectedPaths\(\) : null/);
+  assert.match(frontendStudioSource, /conflict_resolutions: conflictChoices/);
+  assert.match(frontendStudioSource, /function renderConflicts\(/);
+  assert.match(frontendStudioSource, /p\.preview_url/);
+  assert.match(frontendStudioSource, /function selectedPaths\(/);
+});
+
+test('failed Actions retry re-runs failed jobs on the same run instead of dispatching a new workflow', () => {
+  const start = workerSource.indexOf('async function codeRetryRun(');
+  const end = workerSource.indexOf('async function codeGetFile(', start);
+  assert.ok(start >= 0 && end > start);
+  const retry = workerSource.slice(start, end);
+  assert.match(retry, /rerun-failed-jobs/);
+  assert.match(retry, /String\(old\.run_id \|\| ""\) !== runId/);
+  assert.match(retry, /old\.retry_count/);
+  assert.match(workerSource, /path === "\/api\/code\/retry"/);
+  assert.match(frontendSource, /async function runRemoteVerify\(retryRecord\)/);
+  assert.match(frontendSource, /GATEWAY \+ "\/api\/code\/retry"/);
+  assert.match(frontendSource, /retry\.onclick = \(\) => runRemoteVerify\(d\)/);
+});
+
+test('temporary branch preview is built from the staged branch and uses the Pages branch alias', () => {
+  assert.match(workerSource, /staged_on_branch: true/);
+  assert.match(workerSource, /codeUpdateFile\(env, proj\.repo, path, final\.out\[path\]/);
+  assert.match(workerSource, /previewDispatch/);
+  assert.match(workerSource, /claim\.pending\.staged_on_branch/);
+  assert.match(workerSource, /OpenManus: reject/);
+  assert.match(workerSource, /codeTempPreview\(branch, repo\)/);
+  assert.match(workerSource, /zhineng-et5\.pages\.dev\/branch-/);
+  const previewMiddleware = fs.readFileSync(path.join(root, "frontend/functions/_middleware.js"), "utf8");
+  assert.ok(previewMiddleware.includes("branch-(code-[a-z0-9-]+)"));
+  assert.match(previewMiddleware, /branchAlias \+ "\.zhineng\.pages\.dev"/);
+  assert.match(previewMiddleware, /context\.next\(\)/);
+  const deployWorkflow = fs.readFileSync(path.join(root, '.github/workflows/deploy-branch-preview.yml'), 'utf8');
+  assert.match(deployWorkflow, /--branch "\$DEPLOY_REF"/);
+  const frozenDeployWorkflow = fs.readFileSync(path.join(root, '.github/workflows/deploy-project.yml'), 'utf8');
+  assert.match(frozenDeployWorkflow, /--branch main/);
+  assert.doesNotMatch(deployWorkflow, /--branch main/);
+});
+
+test('developer workbench edits only isolated project branches and cannot save directly to main', () => {
+  const script = /<script\b(?=[^>]*\bid=["']wb-devbench["'])[^>]*>([\s\S]*?)<\/script\s*>/i.exec(frontendSource);
+  assert.ok(script);
+  assert.doesNotThrow(() => new vm.Script(script[1]));
+  assert.match(frontendSource, /id="wb-project"/);
+  assert.match(frontendSource, /id="wb-push"/);
+  assert.match(frontendSource, /id="wb-discard"/);
+  assert.match(frontendSource, /id="wb-new-branch"/);
+  assert.match(frontendSource, /id="wb-branch-preview"/);
+  assert.match(frontendSource, /id="wb-file-search"/);
+  assert.match(frontendSource, /id="wb-change-list"/);
+  assert.match(frontendSource, /id="wb-version-list"/);
+  assert.match(frontendSource, /async function ensureWorkbenchBranch\(/);
+  assert.match(frontendSource, /activeBranchRecord\.branch/);
+  assert.match(frontendSource, /只保存到当前项目临时分支/);
+  assert.match(frontendSource, /没有活动临时分支，已阻止写入 main/);
+  assert.match(frontendSource, /activeBranchRecord\.discard_recovery/);
+  assert.match(frontendSource, /REPO\.branch !== activeBranchRecord\.branch/);
+  assert.match(frontendSource, /accepted_paths: accepted/);
+  assert.match(frontendSource, /\/api\/code\/branch\/discard/);
+  assert.match(frontendSource, /\/api\/code\/branch\/merge/);
+});
+
+test('workbench branch APIs persist project isolation, reject files on branch, and record merge history', () => {
+  assert.match(workerSource, /codeWorkbenchBranchKey/);
+  assert.match(workerSource, /codeWorkbenchBranchCreate/);
+  assert.match(workerSource, /codeWorkbenchBranchCurrent/);
+  assert.match(workerSource, /codeWorkbenchBranchDiscard/);
+  assert.match(workerSource, /codeWorkbenchBranchMerge/);
+  assert.match(workerSource, /codeWorkbenchBranchRejectFile/);
+  assert.match(workerSource, /accepted_paths/);
+  assert.match(workerSource, /for \(const path of files\) \{[\s\S]{0,180}codePushGuard\(env, user, repo, path\)/);
+  assert.match(workerSource, /previousSha !== record\.baseCommit/);
+  assert.match(workerSource, /base_advanced: true/);
+  assert.match(workerSource, /为防止旧基线覆盖新修改，已阻止合并/);
+  assert.match(workerSource, /codeHistorySave\(env, user, \[row, \.\.\.history\]\)/);
+  assert.match(workerSource, /main_untouched: true/);
+  assert.match(workerSource, /path === "\/api\/code\/branch\/create"/);
+  assert.match(workerSource, /path === "\/api\/code\/branch\/merge"/);
+  assert.match(workerSource, /path === "\/api\/code\/branch\/discard"/);
+});
+
+test('workbench branch lookup preserves KV records on transient GitHub errors', () => {
+  const current = extract(workerSource, 'async function codeWorkbenchBranchCurrent(', 'async function codeWorkbenchBranchCreate(');
+  assert.match(current, /if \(ref\.status === 404\)\s*\{[\s\S]*?env\.KV\.delete\(key\)/);
+  assert.match(current, /GitHub 临时分支状态检查失败，已保留本地分支记录/);
+  assert.doesNotMatch(current, /if \(!ref\.ok\)\s*\{\s*await env\.KV\.delete\(key\)/);
+  const create = extract(workerSource, 'async function codeWorkbenchBranchCreateUnlocked(', 'async function codeWorkbenchBranchDiff(');
+  assert.match(create, /if \(ref\.status !== 404\) return \{ ok: false, msg:/);
+  assert.match(create, /检查已有临时分支失败，原记录已保留/);
+});
+
+test('project temp branches use readable repo names and decimal timestamps', () => {
+  assert.match(workerSource, /return "code\/" \+ tag \+ "-" \+ Date\.now\(\) \+ "-" \+ rand\(8\)/);
+  assert.match(workerSource, /codeCreateTempBranch\(env, proj\.repo, proj\.repo\.split\("\/"\)\.pop\(\), branch\)/);
+});
+
+test('workbench change review exposes per-file patches and guards branch mutations', () => {
+  assert.match(frontendSource, /function renderWorkbenchChanges\(/);
+  assert.match(frontendSource, /file\.patch/);
+  assert.match(frontendSource, /\/api\/code\/branch\/reject-file/);
+  assert.match(frontendSource, /accepted_paths: accepted/);
+  assert.match(workerSource, /codePushGuard\(env, user, repo, path\)/);
+  assert.match(workerSource, /codePushGuard\(env, user, repo, "frontend\/index\.html"\)/);
 });
 
 test('web workbench: exposes the local preview control', () => {
@@ -290,7 +422,7 @@ test('BUG-03/04/06: push confirmation uses Durable Object atomic claim and idemp
 test('Trae batch 1: isolated branches, history/rollback/preview, and file-level decisions', () => {
   // Worker: temp branch naming, preview, history, rollback, tree APIs
   assert.match(workerSource, /return "code\/" \+ tag \+ "-"/);
-  assert.match(workerSource, /function codeTempPreview\(branch\)/);
+  assert.match(workerSource, /function codeTempPreview\(branch, repo\)/);
   assert.match(workerSource, /codeHistoryKey/);
   assert.match(workerSource, /async function codeRollback/);
   assert.match(workerSource, /path === "\/api\/code\/history"/);
@@ -1395,6 +1527,108 @@ function renderAcceptanceDeliveryChain(data, health = { run_id: '', state: 'idle
   return node.children.map(child => child.textContent);
 }
 
+test('ACCEPTANCE WORKBENCH-PROJECT-01: cancelling a dirty project switch preserves the current branch and edits', async () => {
+  const start = frontendSource.indexOf("async function switchWorkbenchProject(");
+  const end = frontendSource.indexOf('\ng("wb-file-search")', start);
+  assert.ok(start >= 0 && end > start, "project switch handler exists");
+  const state = {
+    WORKBENCH_PROJECTS: { second: { owner: "owner-b", repo: "second-project" } },
+    REPO: { owner: "owner-a", repo: "first-project", branch: "code/first-active" },
+    activeBranchRecord: { branch: "code/first-active" },
+    dirty: true,
+    workbenchDecisions: { "src/app.js": true },
+    FILE: "src/app.js",
+    curSha: "old-sha",
+    select: { value: "second-project" },
+    confirmCalls: 0,
+    branchCalls: 0
+  };
+  const sandbox = {
+    WORKBENCH_PROJECTS: state.WORKBENCH_PROJECTS,
+    REPO: state.REPO,
+    activeBranchRecord: state.activeBranchRecord,
+    dirty: state.dirty,
+    workbenchDecisions: state.workbenchDecisions,
+    FILE: state.FILE,
+    curSha: state.curSha,
+    g: id => id === "wb-project" ? state.select : null,
+    confirm: () => { state.confirmCalls++; return false; },
+    updateWorkbenchBranchUI: () => { throw new Error("cancelled switch must not update branch UI"); },
+    ensureWorkbenchBranch: async () => { state.branchCalls++; }
+  };
+  vm.runInNewContext(frontendSource.slice(start, end) + '\nglobalThis.testSwitchProject = switchWorkbenchProject;', sandbox);
+  await sandbox.testSwitchProject("second");
+  assert.equal(state.confirmCalls, 1);
+  assert.equal(state.select.value, "first-project");
+  assert.equal(state.REPO.repo, "first-project");
+  assert.equal(state.REPO.branch, "code/first-active");
+  assert.equal(state.activeBranchRecord.branch, "code/first-active");
+  assert.deepEqual(state.workbenchDecisions, { "src/app.js": true });
+  assert.equal(state.branchCalls, 0);
+});
+
+test('ACCEPTANCE WORKBENCH-PROJECT-02: switching projects clears old branch state and loads the new project branch', async () => {
+  const start = frontendSource.indexOf("async function switchWorkbenchProject(");
+  const end = frontendSource.indexOf('\ng("wb-file-search")', start);
+  assert.ok(start >= 0 && end > start, "project switch handler exists");
+  const calls = [];
+  const state = {
+    REPO: { owner: "owner-a", repo: "first-project", branch: "code/first-active" },
+    activeBranchRecord: { branch: "code/first-active" },
+    workbenchDecisions: { "old/file.js": true },
+    FILE: "old/file.js",
+    curSha: "old-sha",
+    dirty: false,
+    select: { value: "second-project" },
+    fileLabel: { textContent: "old/file.js" }
+  };
+  const sandbox = {
+    WORKBENCH_PROJECTS: { second: { owner: "owner-b", repo: "second-project" } },
+    REPO: state.REPO,
+    get activeBranchRecord() { return state.activeBranchRecord; },
+    set activeBranchRecord(value) { state.activeBranchRecord = value; },
+    workbenchDecisions: state.workbenchDecisions,
+    get FILE() { return state.FILE; },
+    set FILE(value) { state.FILE = value; },
+    get curSha() { return state.curSha; },
+    set curSha(value) { state.curSha = value; },
+    get dirty() { return state.dirty; },
+    set dirty(value) { state.dirty = value; },
+    g: id => id === "wb-project" ? state.select : id === "wb-file" ? state.fileLabel : null,
+    confirm: () => true,
+    updateWorkbenchBranchUI: () => calls.push("update-ui"),
+    ensureWorkbenchBranch: async () => {
+      calls.push("create-project-branch:" + state.REPO.repo);
+      state.activeBranchRecord = { branch: "code/second-active" };
+      state.REPO.branch = "code/second-active";
+    },
+    loadFile: async () => calls.push("load-file"),
+    loadWorkbenchTree: async () => calls.push("load-tree"),
+    loadWorkbenchChanges: async () => calls.push("load-diff"),
+    loadWorkbenchVersions: async () => calls.push("load-history"),
+    say: message => calls.push("error:" + message)
+  };
+  vm.runInNewContext(frontendSource.slice(start, end) + '\nglobalThis.testSwitchProject = switchWorkbenchProject;', sandbox);
+  await sandbox.testSwitchProject("second");
+  assert.equal(state.REPO.owner, "owner-b");
+  assert.equal(state.REPO.repo, "second-project");
+  assert.equal(state.REPO.branch, "code/second-active");
+  assert.equal(state.activeBranchRecord.branch, "code/second-active");
+  assert.equal(state.FILE, "frontend/index.html");
+  assert.equal(state.fileLabel.textContent, "frontend/index.html");
+  assert.equal(state.curSha, null);
+  assert.equal(state.dirty, false);
+  assert.deepEqual(state.workbenchDecisions, {});
+  assert.deepEqual(calls, [
+    "update-ui",
+    "create-project-branch:second-project",
+    "load-file",
+    "load-tree",
+    "load-diff",
+    "load-history"
+  ]);
+});
+
 test('ACCEPTANCE AUTO-01: independent preview is built from the current editor source', () => {
   const script = /<script\b(?=[^>]*\bid=["']wb-devbench["'])[^>]*>([\s\S]*?)<\/script\s*>/i.exec(frontendSource);
   assert.ok(script, 'devbench script exists');
@@ -1432,7 +1666,92 @@ test('ACCEPTANCE AUTO-03: Monaco and textarea fallback both wrap long lines with
   assert.match(frontendSource, /scrollbar:\s*\{horizontal:\s*"hidden"\}/);
 });
 
-test('terminal panels and viewport behavior remain independently testable; terminal acceptance stays unpassed', () => {
+test('ACCEPTANCE AUTO-04: terminal and run-log tabs switch exclusively and follow visual viewport changes', () => {
+  const script = /<script\b(?=[^>]*\bid=["']wb-devbench["'])[^>]*>([\s\S]*?)<\/script\s*>/i.exec(frontendSource)[1];
+  assert.match(frontendSource, /<div id="wb-term-tabs" role="tablist" aria-label="终端与运行日志">/);
+  assert.match(frontendSource, /<button type="button" id="wb-terminal-tab" role="tab" aria-controls="wb-terminal" aria-selected="true">/);
+  assert.match(frontendSource, /<button type="button" id="wb-runlogs-tab" role="tab" aria-controls="wb-runlogs" aria-selected="false">/);
+  assert.match(frontendSource, /<section id="wb-terminal" aria-label="终端">/);
+  assert.match(frontendSource, /<div id="wb-runlogs" aria-label="Pages 与 Worker 运行日志" hidden>/);
+  assert.match(frontendSource, /<div id="wb-runlogs" aria-label="Pages 与 Worker 运行日志" hidden>/);
+  assert.doesNotMatch(frontendSource, /<details id="wb-runlogs"/);
+  const tabs = script.slice(script.indexOf('function setTerminalPanel(panel)'), script.indexOf('function appendTerminalCommand(', script.indexOf('function setTerminalPanel(panel)')));
+  assert.ok(tabs.includes('g("wb-terminal-tab").addEventListener("click"'));
+  assert.ok(tabs.includes('g("wb-runlogs-tab").addEventListener("click"'));
+
+  const nodes = new Map();
+  for (const id of ["wb-term", "wb-terminal", "wb-runlogs", "wb-terminal-tab", "wb-runlogs-tab"]) {
+    nodes.set(id, {
+      hidden: id === "wb-runlogs",
+      dataset: {},
+      attributes: {},
+      listeners: {},
+      addEventListener(name, callback) { this.listeners[name] = callback; },
+      setAttribute(name, value) { this.attributes[name] = value; }
+    });
+  }
+  let historyLoads = 0;
+  const tabContext = vm.createContext({
+    g: id => nodes.get(id),
+    loadRunHistory: () => { historyLoads++; }
+  });
+  vm.runInContext(tabs, tabContext, { filename: "terminal-tabs.vm.js", timeout: 1000 });
+
+  nodes.get("wb-runlogs-tab").listeners.click();
+  assert.equal(nodes.get("wb-term").dataset.panel, "logs");
+  assert.equal(nodes.get("wb-terminal").hidden, true);
+  assert.equal(nodes.get("wb-runlogs").hidden, false);
+  assert.equal(nodes.get("wb-terminal-tab").attributes["aria-selected"], "false");
+  assert.equal(nodes.get("wb-runlogs-tab").attributes["aria-selected"], "true");
+  assert.equal(historyLoads, 1);
+
+  nodes.get("wb-terminal-tab").listeners.click();
+  assert.equal(nodes.get("wb-term").dataset.panel, "terminal");
+  assert.equal(nodes.get("wb-terminal").hidden, false);
+  assert.equal(nodes.get("wb-runlogs").hidden, true);
+  assert.equal(nodes.get("wb-terminal-tab").attributes["aria-selected"], "true");
+  assert.equal(nodes.get("wb-runlogs-tab").attributes["aria-selected"], "false");
+  assert.equal(historyLoads, 1);
+
+  const viewportStart = script.indexOf("function syncWorkbenchViewport()");
+  const viewportEnd = script.indexOf("/*wb-pure-start*/", viewportStart);
+  assert.ok(viewportStart >= 0 && viewportEnd > viewportStart, "viewport synchronizer exists");
+  const viewportBlock = script.slice(viewportStart, viewportEnd);
+  let viewportHeight = 720, viewportTop = 18;
+  const viewportListeners = {};
+  const windowListeners = {};
+  const css = {};
+  const viewport = {
+    get height() { return viewportHeight; },
+    get offsetTop() { return viewportTop; },
+    addEventListener(name, callback) { viewportListeners[name] = callback; }
+  };
+  const viewportContext = vm.createContext({
+    window: {
+      visualViewport: viewport,
+      innerHeight: 800,
+      addEventListener(name, callback) { windowListeners[name] = callback; }
+    },
+    document: { documentElement: { style: { setProperty(name, value) { css[name] = value; } } } },
+    Math
+  });
+  vm.runInContext(viewportBlock, viewportContext, { filename: "workbench-viewport.vm.js", timeout: 1000 });
+  assert.equal(css["--wb-visual-height"], "720px");
+  assert.equal(css["--wb-visual-top"], "18px");
+  assert.equal(typeof viewportListeners.resize, "function");
+  assert.equal(typeof viewportListeners.scroll, "function");
+  assert.equal(typeof windowListeners.resize, "function");
+
+  viewportHeight = 540;
+  viewportTop = 4;
+  viewportListeners.resize();
+  viewportListeners.scroll();
+  assert.equal(css["--wb-visual-height"], "540px");
+  assert.equal(css["--wb-visual-top"], "4px");
+});
+
+
+test('terminal panels and viewport behavior expose the required independent controls', () => {
   assert.match(frontendSource, /id="wb-term-tabs" role="tablist"/);
   assert.match(frontendSource, /id="wb-terminal-tab" role="tab" aria-controls="wb-terminal" aria-selected="true"/);
   assert.match(frontendSource, /id="wb-runlogs-tab" role="tab" aria-controls="wb-runlogs" aria-selected="false"/);
@@ -1520,12 +1839,7 @@ test('ACCEPTANCE.md: ten code acceptance items each map to an executable npm tes
   const ids = ['AUTO-01', 'AUTO-02', 'AUTO-03', 'AUTO-04', 'CHAIN-01', 'CHAIN-02', 'CHAIN-03', 'CHAIN-04', 'CHAIN-05', 'CHAIN-06'];
   for (const id of ids) {
     assert.ok(doc.includes(id), 'ACCEPTANCE.md must define ' + id);
-    if (id === 'AUTO-04') {
-      const auto04Prefix = 'test(' + "'ACCEPTANCE AUTO-04:";
-      assert.ok(!fs.readFileSync(__filename, 'utf8').includes(auto04Prefix), 'terminal sign-off must remain unpassed in ACCEPTANCE.md');
-    } else {
-      assert.ok(fs.readFileSync(__filename, 'utf8').includes("test('ACCEPTANCE " + id + ":"), 'must have a dedicated Node test for ' + id);
-    }
+    assert.ok(fs.readFileSync(__filename, 'utf8').includes("test('ACCEPTANCE " + id + ":"), 'must have a dedicated Node test for ' + id);
   }
   assert.match(doc, /npm test/);
   assert.ok(doc.includes('- **通过**：该项对应的专属 Node.js 自动化测试本次执行成功'));
