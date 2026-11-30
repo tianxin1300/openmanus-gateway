@@ -2803,9 +2803,9 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
       msgs = msgs.concat([{ role: "assistant", content: r.text }, { role: "user", content: "[只读 Search Pool 结果；证据已保存在用户/项目/任务隔离的私有 KV 中]\n" + evidenceText + "\n\n请依据这些来源继续完成代码分析；如果还需要另一项外部事实，可再输出 NEED_SEARCH: ...（最多一次），否则输出修改块。最终说明引用实际使用的来源 URL。" }]);
       continue;
     }
-    const fresh = codeParseEdits(r.text);
+    const fresh = codeParseEdits(r.text), ask = /(?:^|\n)\s*ASK\s*[:：]\s*([\s\S]+)/i.exec(r.text), need = /NEED_MORE\s*[:：]\s*(.+)/.exec(r.text);
     const outOfScope=fresh.filter(edit=>!codeTaskManifestResolvePath(taskManifest,edit.path));
-    if(outOfScope.length)return {ok:false,task_id:taskId,reply:"❌ 模型提出了任务清单范围外或含糊的文件路径（"+[...new Set(outOfScope.map(edit=>String(edit.path||"(未指定)")))].join("、")+"），本轮修改已整体拒绝；如需扩大范围，请创建新任务。"};, ask = /(?:^|\n)\s*ASK\s*[:：]\s*([\s\S]+)/i.exec(r.text), need = /NEED_MORE\s*[:：]\s*(.+)/.exec(r.text);
+    if(outOfScope.length)return {ok:false,task_id:taskId,reply:"❌ 模型提出了任务清单范围外或含糊的文件路径（"+[...new Set(outOfScope.map(edit=>String(edit.path||"(未指定)")))].join("、")+"），本轮修改已整体拒绝；如需扩大范围，请创建新任务。"};
     if (!fresh.length && !good.length && ask) return { ok: true, ask: true, model, reply: "❓ " + codeCut(ask[1].trim(), 700) + "\n\n（还在代码模式里，直接回答就行，我接着改。）" };
     if (!fresh.length && need && more < 2) {   // 片段不够：按它点的名字再找一轮，重新给片段
       more++; extra = extra.concat(need[1].split(/[,，、;；\s]+/).filter((x) => x.length >= 2).slice(0, 12));
