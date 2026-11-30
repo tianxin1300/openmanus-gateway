@@ -28,7 +28,7 @@ function loadFunction(name, deps = {}) {
   const helperNames = ["codeTaskId", "codeTaskMatches", "codeDeleteConfirmation", "codePathProtected"]
     .filter(helper => helper !== name);
   const helpers = [taskIdDeclaration[0], pathOkDeclaration[0], ...helperNames.map(sourceFor)].join("\n");
-  const sandbox = { URL, Request, Response, Date, console,
+  const sandbox = { URL, Request, Response, Date, console, CODE_VERIFY_WORKFLOW: "verify-project.yml",
     codeTaskManifestLoad: async (_env,_user,_repo,id) => ({ task_id: id || "task-test-task-12345678", allowed_paths: ["**"] }),
     codeTaskManifestResolvePath: (manifest,path) => manifest && manifest.allowed_paths.includes("**") ? String(path || "") : "",
     ...deps };
