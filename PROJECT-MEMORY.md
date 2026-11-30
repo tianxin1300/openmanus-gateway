@@ -94,3 +94,7 @@
 - #141 是目前同步到 #102 当前 head 的候选；#111/#210、#133/#136、#106 先解决父分支过期/分叉，再集成。不得仅凭 stacked base 或 mergeable=true 合并。
 - #60 已 closed/unmerged；#203 open/Draft，是当前自动化令牌候选。比较代码差异后再决定去留。
 - 当前没有执行 rebase、force-push、PR retarget 或 merge；未改 main/#208/#32/#175，未生产部署。
+## 2026-11-30 16:25 UTC — 功能链 ancestry 状态
+- #141→#144 ahead47/behind0；#144→#148 ahead4/behind50（分叉，#148 mergeable=false）；#148→#150 ahead15/behind0；#150→#153 ahead7/behind8；#153→#155 ahead7/behind0；#155→#157 ahead2/behind2；#157→#165 ahead3/behind0；#165→#167 ahead11/behind0；#167→#170 ahead38/behind0；#170→#175 ahead133/behind0（#175仍冻结）。
+- #144/#148、#150/#153、#155/#157 三处先重整祖先关系；成功的子 PR test-project run 不能证明父链已整合。#141/#144 当前 head 没有从 PR-triggered workflow 查询到对应 run，需补充当前 head 证据后再判定。
+- 当前没有执行 rebase、force-push、PR retarget 或 merge。
