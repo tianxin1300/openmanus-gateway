@@ -16,7 +16,7 @@
 7. 保留生产安全边界：codeDeployStart 和 codeBothStart 仍只允许 ref === main。
 
 ## 来源 PR 的处理
-- PR #175：仍保持 Draft/冻结，不解冻、不合并。RUN-LIFECYCLE-01～22 的任务阶段、阶段历史、远端取消、状态刷新、失败重试与详情 UI 已在 main；继续搬运会造成重复。
+- PR #175：当前 Open + Draft。Draft/冻结只描述 PR 流程状态，不排除其代码作为功能素材。main 已有 RUN-LIFECYCLE-01～22 的部分任务阶段/取消/刷新/持久化核心与对应测试标识；不能据此推断其全部 18 个改动文件均已覆盖。必须按当前 base/head 逐文件比较，提取 main 缺失且依赖完整的功能并验证。
 - PR #210：仍保持 Draft，不合并。其 3 个改动文件（worker.js、task-id-workflow-context.test.cjs、workbench-acceptance.test.cjs）对应的 task_id workflow binding/child lineage 已在 main。
 - PR #32：保持 closed + Draft，不重开、不合并。其 16 个文件已逐项对照：501 个 Worker 函数名全部在 main；49 个 Workbench Node 测试、10 个 Playwright 场景均被 main 覆盖，main 分别扩展为 56 与 13 项。Cloudflare Runtime E2E workflow 保持 manual-only（commit 2b1aff9），这是为避免每个 PR 反复创建/清理 Cloudflare 资源的有意边界。\n- 冻结 PR 是功能素材，不是功能排除项；后续仍按功能差异逐个审计。
 
@@ -76,3 +76,14 @@
 ### 文档同步说明
 - 后续 docs-only commit `bfae4ce719cf02ef8f1302d3d79d22d9a24e7dd6` 是当前 main HEAD，仅更新三份项目记录；不改变 Runtime 验收代码。
 - Runtime 验收代码 SHA 为 `01b0f83084d8f0dc696e647b26478e0146433ade`；Node/Build 验收代码 SHA 为 `c037910c6dcd2000ea9f704cc1e90fb9a9d7f21a`。
+
+
+## 2026-12-01 校准补记：Draft / 冻结 PR 的功能整合规则
+
+本补记优先于本文件中任何可能被理解为“冻结 PR 不合并其功能”的旧表述。
+
+- 用户明确要求所有分支和 PR（包括 Draft、关闭、冻结项）都作为功能素材参与整体查重与整合。冻结状态不是功能排除条件；Draft 也不是拒绝审计的理由。
+- 正确区分：不把未经核验的 PR 历史整包覆盖到 main；但必须逐文件审查其功能增量，main 已有则去重，main 缺失且依赖、安全边界、测试条件满足则提取进 main 并验证。
+- main ref（本次读取）：`ea9f4f267e630bfde088df7a527c8076875c49a8`。当前 21 个 Open PR 全部为 Draft，清单与 PR #175 的精确状态见 ACCEPTANCE.md 第30节。
+- PR #175 当前 head `a2996734d732ea1fb00b74645274ae0741444d7f`，base `code/permission-boundaries-20261129`，18 个改动文件均需参与素材审计。main 当前可见任务阶段、取消、刷新、持久化函数和 RUN-LIFECYCLE-01～22 测试标识，仅能证明部分核心已覆盖，不能据此宣布整支 PR 无独有价值。
+- 本次只校准三份项目记录，没有提交功能代码，没有把 PR #175 解冻/合并，也没有生产部署。下一步继续对所有开放 PR 按 base/head SHA、changed files、patch、main 实际实现做功能级去重和提取。

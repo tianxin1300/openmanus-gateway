@@ -874,7 +874,7 @@ npm test
 
 - 第10项（任务状态、阶段、取消/重试生命周期）沿用第25节冻结结论；本补记不把后续安全审查重新归入第10项，也不新增第10项功能或重复执行其专项验收。
 - 2026-11-30 后续提交中，历史回滚受保护路径校验、Diff 敏感文件内容脱敏、重命名前后路径保护，归属第8项 Diff/回滚安全与第9项权限边界；不得记为第10项进度。
-- 当前 PR #175 仍为 Draft / Open，分支 `code/task-lifecycle-20261130`，HEAD：`225a9e70c0cfdcd84e6f1cd2ff4305c9cc7aaba0`。不合并、不部署生产。
+- PR #175 为 Draft / Open 仅是 PR 流程状态，不构成排除其功能素材的理由。其当前 head/base 和逐文件独有差异以文末第30节校准记录为准；已覆盖部分不重复搬运，main 缺失的独有功能仍需提取、验证并整合。
 
 ### 最新真实 CI 结果（失败，不得标记通过）
 
@@ -980,7 +980,7 @@ npm test
 - 本批没有生产 Worker 部署或生产 Pages 发布。
 
 ### 分支素材去重结论
-- #175/#210/#111/#114 的 task_id/task lineage 核心已在 main；#175 保持 Draft/冻结，不推送、不合并、不作为本轮开发目标。
+- #175/#210/#111/#114 的 task_id/task lineage 部分核心已在 main；这只代表对应功能不重复搬运，不代表这些 PR 的其他差异被排除。所有 PR（包括 Draft/冻结项）仍须逐文件审计其 main 缺失的独有功能。
 - #148/#153/#157/#165/#167/#170 当前 head 相对 main 没有独有提交，不重复搬运。
 - #141/#144 的项目概览与自动修复能力已在 main；#144 仅有一项 main 缺失的 workflow trigger contract test，本批已提取。
 - #136 的 541-case 计划文档与旧移动预览测试不直接移植：旧 Playwright spec 使用 main 当前不存在的选择器（如 `#wb-open`、`#wb-preview`、`#wb-prev-refresh`、`#wb-runlogs-tab`），其独立浏览器 workflow 与现有 `test-project` 预览/Playwright 链重复；main 现有 13 项功能型 UI 测试及 110 项真实 L4 矩阵保留。
@@ -995,3 +995,32 @@ npm test
 ### 文档同步说明
 - 当前 main HEAD 为 docs-only commit `bfae4ce719cf02ef8f1302d3d79d22d9a24e7dd6`，仅修改本文件、`PROJECT-HANDOFF-2026-11-30.md`、`PROJECT-MEMORY.md` 三份记录；不改变 Worker、前端或测试代码。
 - 真实 Runtime 验收所用代码 HEAD 仍是 `01b0f83084d8f0dc696e647b26478e0146433ade`；Node/Build 验收代码 SHA 为 `c037910c6dcd2000ea9f704cc1e90fb9a9d7f21a`。
+
+
+## 30. 2026-12-01 当前状态校准：所有 PR 均作为功能素材
+
+> 本节优先于本文档此前任何将 Draft/冻结 PR 描述为“不参与整合”或“不能合并”的旧表述。PR 状态只代表协作/审查状态，不代表功能价值或整合资格。
+
+### 当前 GitHub 状态（读取时间：2026-12-01）
+- main ref：`ea9f4f267e630bfde088df7a527c8076875c49a8`。
+- 当前开放 PR：21 个，全部 Draft。Draft 不能作为跳过审查的理由，也不能直接等同于可整包合并。
+- 开放 PR 清单（编号 / 分支）：#210 `integration/task-id-lineage-consolidation-20261130`；#203 `integration/pr60-automation-token-20261130`；#175 `code/task-lifecycle-20261130`；#170 `code/permission-boundaries-20261129`；#167 `code/workbench-permission-guards-20261129`；#165 `code/workbench-undo-safety-20261129`；#157 `code/mobile-workbench-quick-actions-20261129`；#155 `code/editor-ai-completion-20261129`；#153 `code/workbench-user-preferences-20261129`；#150 `code/mobile-workbench-edit-run-20261129`；#148 `code/chat-work-integration-20261129`；#144 `code/auto-debug-item2-20261129`；#141 `code/project-overview-20261129`；#136 `code/workbench-541-expansion-20261129`；#133 `code/workbench-behavior-tests-20261129`；#132 `feat/searxng-web-search-evidence-20261129`；#111 `code/unified-task-id-lifecycle-phase2-20261129`；#106 `code/phase2-acceptance-matrix-20261129`；#102 `code/run-index-repo-isolation-20261129`；#69 `code/dynamic-project-registry-preview-phase2-20261128`；#61 `code/workbench-acceptance-phase1-20261128`。
+
+### 对 PR #175 的正确处理
+- PR #175 当前为 Open + Draft，head `a2996734d732ea1fb00b74645274ae0741444d7f`，base 为 `code/permission-boundaries-20261129`。它的 18 个改动文件全部属于功能素材审计范围。
+- 当前 main 的 `worker.js` 已存在 `codeTaskPhase`、`codeCancelRun`、`codeRefreshRun`、`codePersistRun`、`codeRunIndexSummary` 等任务阶段/取消/刷新/持久化逻辑；main 的 `tests/code-run-index-isolation.test.cjs` 已包含 RUN-LIFECYCLE-01～22 对应测试标识。这证明部分核心实现已在 main，不能据此推断 PR #175 的 18 个文件全部没有独有价值。
+- 继续审计必须以 PR 的真实 base/head 和逐文件 patch 为准：把已存在的功能标记为“已覆盖”；把 main 缺少的独有功能、测试、修复或文档契约列出，检查依赖和安全边界后提取。若提取后的功能通过验证，就整合进 main；不因 Draft/冻结而排除。
+- 不要求用户解冻 PR #175，也不把“保持 PR 原状态”误写成“不整合其功能”。是否整支合并与是否提取其功能是两件事；优先做可验证的功能级整合，避免把堆叠分支历史整体覆盖到 main。
+
+### 后续统一执行规则
+1. 21 个开放 PR 全部进入素材审计队列；关闭、冻结、Draft PR 以及已合并 PR 的历史差异，也按需用于查漏，不预设排除名单。
+2. 每个 PR 先确认 base/head SHA，再读取完整 changed files / patch；对照 main 的实际代码、测试和工作流，建立“已覆盖 / 独有可整合 / 依赖未满足 / 重复 / 有风险”结论。
+3. 先处理依赖链底层和可独立验证的功能；不得仅凭旧交接记录中的“已覆盖”标签跳过当前代码核验。
+4. 每次功能整合必须对应代码提交和真实验证；Node、Build、Preview、Playwright、Cloudflare Runtime 分开记录，skipped 不算通过。
+5. 第10项不重复造轮子，但其 PR 素材仍参与全局查重和功能补缺；只有发现 main 缺失的独有功能，或出现可复现缺陷，才作针对性修改。
+6. 不做生产部署，除非用户另行明确授权。
+
+### 当前工作状态
+- 本次完成的是事实源校准与规则纠偏，尚未提交任何 PR #175 的新代码增量，也未声称 21 个 PR 已完成审计或整合。
+- 最近一次读取到的 Actions：test-project Run `46506876175` success（head SHA `2d4e3c766d7d6c92fdc433cfb0654e1c2250a82b`）。该 run 的测试数量及各 skipped 步骤须以其 job 日志为准；不能仅凭 workflow conclusion 宣称全部端到端验收通过。
+- 本节记录时 main ref 为 `ea9f4f267e630bfde088df7a527c8076875c49a8`；如 main 再前进，下一次工作必须重新读取 main ref 和 PR head，不沿用本节 SHA。
