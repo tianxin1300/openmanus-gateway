@@ -764,11 +764,15 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
     if (ref.ok) {
       if (!codeTaskMatches(old.task_id, body.task_id)) return { ok: false, conflict: true, status: 409, msg: "当前项目已有其他 task_id 的活动分支，请先完成或丢弃该任务。" };
       if (!codeTaskId(old.task_id)) { old.task_id = taskId; await env.KV.put(key, JSON.stringify(old), { expirationTtl: 2592000 }); await codeTaskRecord(env, user, repo, taskId, { project, status: "running", stage: "branch_linked", branch: old.branch, base_branch: old.baseBranch || "main", base_sha: old.baseCommit || "", event: { type: "legacy_branch_linked", branch: old.branch } }); }
+      const manifestReady=await codeWorkbenchEnsureManifest(env,user,repo,old.task_id||taskId,old.project||project,old.baseBranch||base,body.objective);
+      if(!manifestReady.ok)return {ok:false,status:manifestReady.status||503,msg:manifestReady.msg};
       return { ok: true, active: true, existing: true, ...old };
     }
     if (ref.status !== 404) return { ok: false, msg: "检查已有临时分支失败，原记录已保留：" + (ref.msg || ("HTTP " + ref.status)) };
     await env.KV.delete(key);
   }
+  const manifestReady=await codeWorkbenchEnsureManifest(env,user,repo,taskId,project,base,body.objective);
+  if(!manifestReady.ok)return {ok:false,status:manifestReady.status||503,msg:manifestReady.msg};
   const made = await codeCreateTempBranch(env, repo, project, base);
   if (!made.ok) return made;
   const previewConfig = typeof codePreviewConfig === "function" ? codePreviewConfig(repo) : null;
@@ -813,6 +817,9 @@ async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
   const current = await codeWorkbenchBranchCurrent(env, user, repo);
   if (!current.ok || !current.active || (body.branch && body.branch !== current.branch)) return { ok: false, msg: "临时分支已变化，请刷新后重试" };
   if (!codeTaskMatches(current.task_id, body.task_id)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝审核操作" };
+  const manifest=await codeTaskManifestLoad(env,user,repo,current.task_id);
+  const reviewPaths=[path,String(body.previous_path||"")].filter(Boolean);
+  if(!manifest||reviewPaths.some(candidate=>!codeTaskManifestResolvePath(manifest,candidate)))return {ok:false,status:403,msg:"待审核文件不在当前不可变任务清单范围内，已拒绝操作"};
   const guard = codePushGuard(env, user, repo, path);
   if (guard) return { ok: false, msg: guard };
   if (!codeDeleteConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, msg: "拒绝文件改动可能恢复或删除文件，必须先明确确认。" };
@@ -857,6 +864,8 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
   const current = await codeWorkbenchBranchCurrent(env, user, repo);
   if (!current.ok || !current.active || current.branch !== branch) return { ok: false, conflict: true, status: 409, msg: "临时分支已变化，请刷新后重新读取文件" };
   if (!codeTaskMatches(current.task_id, body.task_id)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝保存。" };
+  const manifest=await codeTaskManifestLoad(env,user,repo,current.task_id);
+  if(!manifest||!codeTaskManifestResolvePath(manifest,path))return {ok:false,status:403,msg:"文件不在当前不可变任务清单范围内，已拒绝保存："+path};
   const file = await codeGetFile(env, repo, path, branch);
   if (!file.ok || !file.exists) return { ok: false, msg: "读取当前临时分支文件失败：" + (file.msg || "文件不存在") };
   if (String(file.sha || "") !== String(body.sha)) return { ok: false, conflict: true, status: 409, current_sha: file.sha || "", msg: "文件已被其他操作修改；为防止覆盖，请重新读取后再保存" };
@@ -966,6 +975,8 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   const key = codeWorkbenchBranchKey(user, repo), record = await env.KV.get(key, "json").catch(() => null);
   if (!record || !record.branch || (body.branch && body.branch !== record.branch)) return { ok: false, msg: "当前项目没有匹配的临时分支" };
   if (!codeTaskMatches(record.task_id, body.task_id)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝合并。" };
+  const manifest=await codeTaskManifestLoad(env,user,repo,record.task_id);
+  if(!manifest)return {ok:false,status:409,msg:"缺少当前任务的不可变任务清单，拒绝合并"};
   if (String(record.status || "").startsWith("discard_")) return { ok: false, discard_recovery: true, msg: "临时分支已删除，当前仅允许重试丢弃清理，不能保存或合并" };
   if (["merged_cleanup_failed", "merged_history_failed", "merged_record_cleanup_failed"].includes(record.status)) {
     if (record.status === "merged_history_failed" && record.history_row) {
@@ -1011,6 +1022,7 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
     const path = String(change.filename || "");
     const previousPath = String(change.previous_filename || "");
     for (const candidate of [path, previousPath].filter(Boolean)) {
+      if(!codeTaskManifestResolvePath(manifest,candidate))return {ok:false,status:403,msg:"待合并文件超出不可变任务清单范围，拒绝合并："+candidate};
       if (!codePathOk(candidate) || codePathProtected(candidate)) {
         return { ok: false, status: 403, msg: "文件 " + candidate + " 不允许合并：路径无效或属于受保护文件" };
       }
@@ -1844,6 +1856,21 @@ async function codeTaskManifestLoad(env,user,repo,taskIdValue) {
  if(!taskId||!scope)return null;
  const result=await codeClaimCall(env,user,scope,"task-manifest-get",{task_id:taskId});
  return result&&result.ok&&result.manifest?result.manifest:null;
+}
+async function codeWorkbenchEnsureManifest(env,user,repo,taskId,project,baseRef,objective) {
+ const existing=await codeTaskManifestLoad(env,user,repo,taskId);
+ if(existing)return {ok:true,manifest:existing,existing:true};
+ const tree=await codeFileTree(env,repo,baseRef);
+ if(!tree.ok)return {ok:false,status:502,msg:"读取工作台任务范围文件树失败："+(tree.msg||"未知错误")};
+ const allowedPaths=(Array.isArray(tree.files)?tree.files:[]).filter(path=>codePathOk(path)&&!codePathProtected(path));
+ if(!allowedPaths.length)return {ok:false,status:409,msg:"工作台任务没有可授权的文件路径，拒绝创建临时分支"};
+ const result=await codeTaskManifestCreate(env,user,repo,taskId,{
+  objective:String(objective||("Workbench manual editing: "+project)).slice(0,1000),
+  project,base_ref:baseRef,allowed_paths:allowedPaths,
+  expected_outputs:["reviewable_change"],
+  exit_checks:["all_edits_within_allowed_paths","reviewable_change_staged","verification_before_acceptance","accepted_paths_reviewed","base_unchanged_before_merge"]
+ });
+ return result.ok?result:{ok:false,status:result.status||503,msg:result.msg||"工作台任务清单创建失败"};
 }
 
 
