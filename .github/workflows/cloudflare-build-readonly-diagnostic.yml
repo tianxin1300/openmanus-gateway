@@ -58,6 +58,7 @@ jobs:
           seen = set()
           pages = 0
           truncated = False
+          cursor_exhausted = False
           while True:
               url = base + "/logs"
               if cursor:
@@ -71,6 +72,7 @@ jobs:
               truncated = bool(result.get("truncated", False))
               next_cursor = result.get("cursor")
               if not next_cursor or next_cursor in seen:
+                  cursor_exhausted = True
                   break
               seen.add(next_cursor)
               cursor = next_cursor
@@ -92,7 +94,7 @@ jobs:
                       out.write(stamp + " " + str(line[1]) + "\n")
                   else:
                       out.write(json.dumps(line, ensure_ascii=False) + "\n")
-          (root / "logs-pagination.json").write_text(json.dumps({"pages": pages, "line_count": len(all_lines), "truncated": truncated, "cursor_exhausted": not bool(cursor)}, indent=2), encoding="utf-8")
+          (root / "logs-pagination.json").write_text(json.dumps({"pages": pages, "line_count": len(all_lines), "truncated": truncated, "cursor_exhausted": cursor_exhausted}, indent=2), encoding="utf-8")
           result = status_payload.get("result") or {}
           status = str(result.get("status", "unknown")).lower()
           outcome = str(result.get("build_outcome", "")).lower()
