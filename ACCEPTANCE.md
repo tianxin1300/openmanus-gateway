@@ -1043,3 +1043,168 @@ npm test
 ### PR 队列校准
 - PR #203 已从开放队列移出，关闭原因是其全部功能增量已存在于 main。
 - 当前开放 PR 数量由 21 降为 20；其余开放 PR 仍全部作为素材，不能因 Draft/冻结而排除。
+
+
+## 32. 2026-12-01 06:42 UTC+8：真实 PR 状态快照与 PR #213 验收阻断
+
+### GitHub 实时事实
+- main base SHA（从 PR #213 base 读取）：`8cc5c063f2955a1d74b5a24dc486deaed86c18fb`。
+- GitHub REST pulls state=all/per_page=100 本次返回 100 条 PR；当前 Open 20 条，Closed 80 条。以下表格逐条记录本次 API 返回的 PR，不将关闭状态误认为已合并。
+- Open：#213 `workbench/task-manifest-20261201` (Draft)、#102 `code/run-index-repo-isolation-20261129` (Draft)、#144 `code/auto-debug-item2-20261129` (Draft)、#61 `code/workbench-acceptance-phase1-20261128` (Draft)、#141 `code/project-overview-20261129` (Draft)、#132 `feat/searxng-web-search-evidence-20261129` (Draft)、#136 `code/workbench-541-expansion-20261129` (Draft)、#210 `integration/task-id-lineage-consolidation-20261130` (Draft)、#69 `code/dynamic-project-registry-preview-phase2-20261128` (Draft)、#111 `code/unified-task-id-lifecycle-phase2-20261129` (Draft)、#175 `code/task-lifecycle-20261130` (Draft)、#155 `code/editor-ai-completion-20261129` (Draft)、#153 `code/workbench-user-preferences-20261129` (Draft)、#170 `code/permission-boundaries-20261129` (Draft)、#167 `code/workbench-permission-guards-20261129` (Draft)、#165 `code/workbench-undo-safety-20261129` (Draft)、#157 `code/mobile-workbench-quick-actions-20261129` (Draft)、#150 `code/mobile-workbench-edit-run-20261129` (Draft)、#148 `code/chat-work-integration-20261129` (Draft)、#133 `code/workbench-behavior-tests-20261129` (Draft)。
+- 已合并（merged_at 非空）：#77、#208、#32、#105、#82、#58、#59。
+- Closed 但未合并：#203、#114、#212、#211、#60、#67、#209、#207、#206、#205、#204、#65、#202、#201、#200、#199、#198、#197、#196、#195、#194、#193、#192、#191、#190、#189、#188、#187、#186、#185、#184、#183、#182、#181、#180、#179、#178、#177、#176、#174、#173、#172、#171、#169、#168、#166、#164、#163、#162、#161、#160、#159、#158、#156、#154、#149、#152、#151、#147、#146、#145、#143、#142、#140、#139、#138、#137、#135、#134、#130、#126、#129、#128。
+
+| PR | GitHub 状态 | head 分支 | base 分支 | head SHA |
+|---|---|---|---|---|
+| #213 | open / Draft | workbench/task-manifest-20261201 | main | e3ccf5bf937d |
+| #203 | closed / Draft | integration/pr60-automation-token-20261130 | main | 92503a74c1f3 |
+| #77 | closed / merged | automation/dispatch-relay-20261128 | main | fdcfd8d2f9e4 |
+| #102 | open / Draft | code/run-index-repo-isolation-20261129 | code/dynamic-project-registry-preview-phase2-20261128 | 74422984bff9 |
+| #114 | closed / Draft | code/task-id-lineage-phase2-20261129 | code/run-index-repo-isolation-20261129 | f0f74a730c17 |
+| #144 | open / Draft | code/auto-debug-item2-20261129 | code/project-overview-20261129 | f8794b3fd65d |
+| #61 | open / Draft | code/workbench-acceptance-phase1-20261128 | main | 215d2fbd6e58 |
+| #141 | open / Draft | code/project-overview-20261129 | code/run-index-repo-isolation-20261129 | 32887ca90a5a |
+| #208 | closed / merged / Draft | integration/workbench-stack-main-20261130 | main | 2b1aff9202b8 |
+| #32 | closed / merged / Draft | code/workbench-git-workflow-20261127-0920 | main | c154faec9526 |
+| #132 | open / Draft | feat/searxng-web-search-evidence-20261129 | main | abe57e5505a3 |
+| #136 | open / Draft | code/workbench-541-expansion-20261129 | code/workbench-behavior-tests-20261129 | 19320c7cd4fe |
+| #210 | open / Draft | integration/task-id-lineage-consolidation-20261130 | code/unified-task-id-lifecycle-phase2-20261129 | af065a30e5f6 |
+| #212 | closed | e2e/workbench-46456884398-2-head | e2e/workbench-46456884398-2-base | f53cdc3fd6fd |
+| #211 | closed | e2e/workbench-46449687748-2-head | e2e/workbench-46449687748-2-base | b2c7d390ae2f |
+| #69 | open / Draft | code/dynamic-project-registry-preview-phase2-20261128 | code/workbench-acceptance-phase1-20261128 | b7944cb87988 |
+| #60 | closed / Draft | code/cron-automation-token-20261128 | main | 10ebd5e6791d |
+| #111 | open / Draft | code/unified-task-id-lifecycle-phase2-20261129 | code/run-index-repo-isolation-20261129 | dd621f4f1461 |
+| #67 | closed / Draft | code/phase2-gap-matrix-20261128 | code/workbench-acceptance-phase1-20261128 | 54d409ff4829 |
+| #209 | closed | e2e/workbench-46391816899-1-head | e2e/workbench-46391816899-1-base | 51964ac4c84c |
+| #175 | open / Draft | code/task-lifecycle-20261130 | code/permission-boundaries-20261129 | a2996734d732 |
+| #155 | open / Draft | code/editor-ai-completion-20261129 | code/workbench-user-preferences-20261129 | 2783d9b14383 |
+| #207 | closed | e2e/workbench-46386175113-1-head | e2e/workbench-46386175113-1-base | e0e49c65a1fd |
+| #206 | closed | e2e/workbench-46386021616-1-head | e2e/workbench-46386021616-1-base | 54a72d324f8d |
+| #153 | open / Draft | code/workbench-user-preferences-20261129 | code/mobile-workbench-edit-run-20261129 | cf43d2ae05d8 |
+| #205 | closed | e2e/workbench-46382586769-1-head | e2e/workbench-46382586769-1-base | 1285ee5b4503 |
+| #204 | closed | e2e/workbench-46332057418-1-head | e2e/workbench-46332057418-1-base | 7970360889fe |
+| #105 | closed / merged | code/cron-issue-queue-fix-20261129 | main | 97868408d2fe |
+| #82 | closed / merged | phase2/jiuyibanlv-isolated-preview-20261128 | main | c5b182e2d951 |
+| #65 | closed / Draft | code/phase2-code-model-timeout-20261128 | code/workbench-acceptance-phase1-20261128 | 04497d7ce9fe |
+| #58 | closed / merged | code/cron-issue-agent-20261128 | main | 91858021842f |
+| #59 | closed / merged | code/account-token-display-20261128 | main | ba39c841db22 |
+| #170 | open / Draft | code/permission-boundaries-20261129 | code/workbench-permission-guards-20261129 | 2f915d8484c0 |
+| #202 | closed | e2e/workbench-46323334124-1-head | e2e/workbench-46323334124-1-base | 389ecd6e3c7b |
+| #201 | closed | e2e/workbench-46322241389-1-head | e2e/workbench-46322241389-1-base | 0584cf054122 |
+| #200 | closed | e2e/workbench-46321741483-1-head | e2e/workbench-46321741483-1-base | 6c686f2ad441 |
+| #199 | closed | e2e/workbench-46318543028-1-head | e2e/workbench-46318543028-1-base | 3eff4272974d |
+| #198 | closed | e2e/workbench-46317959820-1-head | e2e/workbench-46317959820-1-base | 7631a4670c12 |
+| #197 | closed | e2e/workbench-46316558470-1-head | e2e/workbench-46316558470-1-base | c5de09c34cce |
+| #196 | closed | e2e/workbench-46313537763-1-head | e2e/workbench-46313537763-1-base | c326fdd4bb83 |
+| #195 | closed | e2e/workbench-46312570536-1-head | e2e/workbench-46312570536-1-base | ba62666aee9b |
+| #194 | closed | e2e/workbench-46310525516-1-head | e2e/workbench-46310525516-1-base | fa749fd838c2 |
+| #193 | closed | e2e/workbench-46309903788-1-head | e2e/workbench-46309903788-1-base | 1baa5bfd767f |
+| #192 | closed | e2e/workbench-46309323231-1-head | e2e/workbench-46309323231-1-base | 3098cc9a3cce |
+| #191 | closed | e2e/workbench-46308707999-1-head | e2e/workbench-46308707999-1-base | 527015754cb2 |
+| #190 | closed | e2e/workbench-46307583659-1-head | e2e/workbench-46307583659-1-base | 725c3c54b0b6 |
+| #189 | closed | e2e/workbench-46305670098-1-head | e2e/workbench-46305670098-1-base | a5f093a8c16d |
+| #188 | closed | e2e/workbench-46304805148-1-head | e2e/workbench-46304805148-1-base | da2f0eca62cc |
+| #187 | closed | e2e/workbench-46298719639-1-head | e2e/workbench-46298719639-1-base | 15cd05c3c9be |
+| #186 | closed | e2e/workbench-46296202102-1-head | e2e/workbench-46296202102-1-base | f634786348f1 |
+| #185 | closed | e2e/workbench-46294165490-1-head | e2e/workbench-46294165490-1-base | 39b8192cb5be |
+| #184 | closed | e2e/workbench-46292587143-1-head | e2e/workbench-46292587143-1-base | 1fde8b0400ba |
+| #183 | closed | e2e/workbench-46291588886-1-head | e2e/workbench-46291588886-1-base | 9358de0daea9 |
+| #182 | closed | e2e/workbench-46290967620-1-head | e2e/workbench-46290967620-1-base | e3b5eec82130 |
+| #181 | closed | e2e/workbench-46288528172-1-head | e2e/workbench-46288528172-1-base | d39ffa2ddbfd |
+| #180 | closed | e2e/workbench-46287670984-1-head | e2e/workbench-46287670984-1-base | a0951388e768 |
+| #179 | closed | e2e/workbench-46286711123-1-head | e2e/workbench-46286711123-1-base | d5cb243229cf |
+| #178 | closed | e2e/workbench-46284803428-1-head | e2e/workbench-46284803428-1-base | 8c6a463f6357 |
+| #177 | closed | e2e/workbench-46284067073-1-head | e2e/workbench-46284067073-1-base | 999d0acd9da2 |
+| #176 | closed | e2e/workbench-46283443508-1-head | e2e/workbench-46283443508-1-base | bf2a53f7f2dc |
+| #174 | closed | e2e/workbench-46281098932-1-head | e2e/workbench-46281098932-1-base | 15a98f658fdc |
+| #173 | closed | e2e/workbench-46279301797-1-head | e2e/workbench-46279301797-1-base | 8eb599c6b104 |
+| #172 | closed | e2e/workbench-46278391134-1-head | e2e/workbench-46278391134-1-base | 93e5ef353ec7 |
+| #171 | closed | e2e/workbench-46277692012-1-head | e2e/workbench-46277692012-1-base | 9192ea316d97 |
+| #167 | open / Draft | code/workbench-permission-guards-20261129 | code/workbench-undo-safety-20261129 | 08934f6c6340 |
+| #169 | closed | e2e/workbench-46275969100-1-head | e2e/workbench-46275969100-1-base | a25af6d4d94d |
+| #168 | closed | e2e/workbench-46271967181-1-head | e2e/workbench-46271967181-1-base | 6b3ffabaa40a |
+| #165 | open / Draft | code/workbench-undo-safety-20261129 | code/mobile-workbench-quick-actions-20261129 | ce691e50d727 |
+| #166 | closed | e2e/workbench-46270727470-1-head | e2e/workbench-46270727470-1-base | bb332316a7ae |
+| #157 | open / Draft | code/mobile-workbench-quick-actions-20261129 | code/editor-ai-completion-20261129 | ff6f4446f915 |
+| #164 | closed | e2e/workbench-46269863802-1-head | e2e/workbench-46269863802-1-base | b19584f99efc |
+| #163 | closed | e2e/workbench-46269397607-1-head | e2e/workbench-46269397607-1-base | c167c64ff856 |
+| #150 | open / Draft | code/mobile-workbench-edit-run-20261129 | code/chat-work-integration-20261129 | f78c02736c9d |
+| #162 | closed | e2e/workbench-46267941705-1-head | e2e/workbench-46267941705-1-base | a9506dd4b499 |
+| #161 | closed | e2e/workbench-46267419582-1-head | e2e/workbench-46267419582-1-base | f2886ddda1a8 |
+| #160 | closed | e2e/workbench-46266144926-1-head | e2e/workbench-46266144926-1-base | 23e7250c4f18 |
+| #159 | closed | e2e/workbench-46264966307-1-head | e2e/workbench-46264966307-1-base | 14ceec038c4f |
+| #158 | closed | e2e/workbench-46263945053-1-head | e2e/workbench-46263945053-1-base | db109578fefa |
+| #156 | closed | e2e/workbench-46263312101-1-head | e2e/workbench-46263312101-1-base | efd06aeb1eea |
+| #154 | closed | e2e/workbench-46262481502-1-head | e2e/workbench-46262481502-1-base | e3006fe97085 |
+| #149 | closed | e2e/workbench-46258525076-1-head | e2e/workbench-46258525076-1-base | 889e3885af85 |
+| #152 | closed | e2e/workbench-46260367607-1-head | e2e/workbench-46260367607-1-base | 1d55db9fdb9d |
+| #151 | closed | e2e/workbench-46259814957-1-head | e2e/workbench-46259814957-1-base | 08c7726e9a6c |
+| #148 | open / Draft | code/chat-work-integration-20261129 | code/auto-debug-item2-20261129 | 9a04b6c0c62d |
+| #147 | closed | e2e/workbench-46256106037-1-head | e2e/workbench-46256106037-1-base | 023e3ae81690 |
+| #146 | closed | e2e/workbench-46255727115-1-head | e2e/workbench-46255727115-1-base | 9b5f9db0d07d |
+| #145 | closed | e2e/workbench-46252056661-1-head | e2e/workbench-46252056661-1-base | 852dd749f551 |
+| #143 | closed | e2e/workbench-46218895280-1-head | e2e/workbench-46218895280-1-base | c5d74a40d4ff |
+| #142 | closed | e2e/workbench-46217556084-1-head | e2e/workbench-46217556084-1-base | 72d99e267318 |
+| #140 | closed | e2e/workbench-46214329114-1-head | e2e/workbench-46214329114-1-base | 777b437655f4 |
+| #139 | closed | e2e/workbench-46209315394-1-head | e2e/workbench-46209315394-1-base | da559029416e |
+| #138 | closed | e2e/workbench-46208421126-1-head | e2e/workbench-46208421126-1-base | 262a5a5f0a4e |
+| #137 | closed | e2e/workbench-46207887188-1-head | e2e/workbench-46207887188-1-base | 321b38a4fa45 |
+| #133 | open / Draft | code/workbench-behavior-tests-20261129 | code/run-index-repo-isolation-20261129 | 64e5c7787d7b |
+| #135 | closed | e2e/workbench-46205341386-1-head | e2e/workbench-46205341386-1-base | dd152773df15 |
+| #134 | closed | e2e/workbench-46204908871-1-head | e2e/workbench-46204908871-1-base | 5b0d7027a0ca |
+| #130 | closed | e2e/workbench-46191593654-1-head | e2e/workbench-46191593654-1-base | f313d3c0ec2c |
+| #126 | closed / Draft | code/unified-task-id-lifecycle-phase2-20261129 | test/workbench-cloudflare-e2e-trigger-base-20261129 | 1dd06af35f30 |
+| #129 | closed | e2e/workbench-46190217404-1-head | e2e/workbench-46190217404-1-base | 20eae2df92bd |
+| #128 | closed | e2e/workbench-46190216186-1-head | e2e/workbench-46190216186-1-base | eda3e74d61a0 |
+
+### 已合并、待整合、重复素材的当前分类
+- 已合并的主要功能 PR：#32、#58、#59、#77、#82、#105、#208。注意 #208/#32 为 2026-11-30 同一合并时间，需按 merge commit/内容追溯，不能将两个 PR 当成两份独立功能重复计数。
+- 当前待审/待整合：所有 Open PR（见上表），全部继续作为素材；Draft 不排除。必须按每个 PR 当前 base/head、changed files、patch 与 main 代码逐项核对。
+- 已确认关闭的重复项：#203（专用 automation token 功能已在 main，关闭未合并）；#65（60 秒模型超时能力已由 #58/main 覆盖，关闭未合并）；#67（能力差距矩阵与 #106 重复，关闭未合并）。
+- 有重叠、不能直接整支合并：#111/#114/#210（task_id/task lineage 有交叠，已在 main 覆盖的部分不再搬运，但仍要审计剩余独有文件）；#133/#136（Workbench 测试与覆盖计划重叠，保留一套真实有效测试）；#106/#67（矩阵文档重复）。这些是功能级去重提示，不等于相关 PR 所有文件都无价值。
+- E2E cleanup PR（标题为 `[E2E cleanup]`）均为关闭未合并的临时清理记录，不是产品功能分支；不得把它们算作已合并功能。
+
+### 14 项阶段目标当前进度（以 main 实际存在内容 + Open PR 素材为准）
+| 项 | 阶段目标 | 当前判定 | 后续门槛 |
+|---|---|---|---|
+| 1 | 项目全景 | 部分已有；#141 素材待逐文件查缺，PR #213 原子任务 manifest 仅首版 | 补齐所有实际执行入口、不可变并发保护和退出条件机器门禁，完整回归后再标完成 |
+| 2 | 自动调试 | 部分已有；#144 自动修复素材待核验 | 失败分类、有限修复、回滚与真实复测闭环 |
+| 3 | 聊天与干活打通 | 部分已有；#148 待审 | 真实对话请求携带项目上下文并触发受控工作台动作 |
+| 4 | 可工作的文件编辑器 | 部分已有；#150 待审 | 文件读写、保存、执行和错误路径真实验证 |
+| 5 | 记住人（读取偏好） | 有基础；#153 偏好素材待查缺 | 跨会话/授权项目边界与可编辑性验收 |
+| 6 | 编辑器代码补全 | 素材待审；#155 | 上下文、光标/选区、插入与不自动保存验收 |
+| 7 | 手机更顺手 | 部分已有；#157 等素材待查重 | iPhone/iPad WebKit 与实体设备验收，不能用 Chromium 模拟替代 |
+| 8 | 改动预览与撤销 | 部分已有；#165 undo 安全素材待查缺 | 不覆盖后续用户编辑、Diff/回滚真实验收 |
+| 9 | 执行前确认与权限边界 | 部分已有；#167/#170 素材待查缺 | 工具白名单、路径/repo/分支限制、越权拒绝测试 |
+| 10 | 任务状态与实时日志 | 已有主要生命周期实现并有历史专项验收；按冻结规则不重复造轮子 | 仅修可复现回归/安全漏洞；PR 素材继续查缺但不重复跑专项 |
+| 11 | 测试结果闭环 | 有 Node/Build 与 110 项真实 Cloudflare Runtime 证据 | Preview、移动端、GitHub 生命周期和 Workbench merge E2E 分开补验；skipped 不算通过 |
+| 12 | 项目与个人记忆可编辑 | 部分基础/状态文件存在；交互闭环待审 | 用户可查看、编辑、删除/版本化，冲突和权限边界测试 |
+| 13 | 补全尊重上下文 | 与 #155 有关，尚未完整验收 | 不重复第6项引擎，专验上下文相关性、授权路径与范围约束 |
+| 14 | 手机上的安全编辑体验 | 与 #150/#157/#165/#167 有交集，待整体验收 | 手机端保存、撤销、权限提示、键盘布局与真实 Safari/WebKit 验收 |
+
+### PR #213 失败记录（必须先修再谈合并）
+- PR：#213，Open + Draft；head SHA `e3ccf5bf937d0dd26a89e9aac9ba5bbd1370ce7b`；分支 `workbench/task-manifest-20261201`。
+- Actions Run `46527383008` 最终 conclusion=failure；job `142231907749`。
+- Node tests、Build checks、dispatch branch preview、隔离 Pages Preview 部署均通过；Playwright Chromium iPhone：11 passed、1 failed、1 flaky。失败项：`tests/workbench-ui.spec.cjs:590`，测试名 `profile settings edit personal preferences and project style through the authorized project API`。第618行保存按钮点击 60 秒超时，日志显示 `#auth-mask` 拦截 pointer events。该 UI 场景在 PR #213 未改动的文件中，不能归咎于 manifest 实现，也不能忽略。
+- WebKit iPhone 14、WebKit iPhone 13 Pro、iPad 9th generation、GitHub lifecycle E2E、Workbench merge E2E 因前序 Playwright 失败 skipped；未验收。
+- 本次 run 中 Chromium 另有一项 flaky：`merged history recovery remains retryable after reload without a second GitHub merge`。必须单独跟踪，不能算稳定通过。
+- 目前不合并 PR #213，不将此 run 标记为完整验收通过。先检查 auth-mask 在该 UI 测试中的重新出现原因，确认是应用状态回归还是测试登录/fixture时序问题，再做最小修复。
+
+### 下一步执行任务
+1. PR #213：先定位上述 auth-mask 遮挡失败的根因，必要时仅修复真实 UI/fixture 问题；重跑受影响 Playwright，再补齐 WebKit/iPhone/iPad、GitHub lifecycle、Workbench merge E2E。
+2. PR #213 manifest：检查 Worker task manifest 写入是否具备原子并发保护；覆盖 Workbench 手动编辑的 branch create/save/reject/merge 入口；把 exit_checks 变成真实机器门禁，而非只存字段。没有这些证据，第1项不能标完成。
+3. 按第2项路线审计结构化交付输出，先扫 main 和所有 PR 素材，避免新增重复 schema。
+4. 逐 PR 完成 base/head + changed files + patch + main 对照矩阵；优先检查 #69、#102、#111/#114/#210、#133/#136、#141/#144 及依赖链。
+5. 每个功能单元验收完成后同步本文件、PROJECT-HANDOFF、PROJECT-MEMORY；通过后再合并该项并记录 merge SHA，不能围绕已完成项重复实现。
+
+### 不可重复执行清单
+- 第10项任务生命周期专项：保持冻结，除非出现可复现回归或安全漏洞；不要再次执行整套专项或重复提交相同功能。
+- 已通过的 Cloudflare Runtime 110/110（Run `46505108217`）：不得无故重复创建临时 Worker/DO/KV/refs；只有代码变更影响该矩阵或发现回归才重跑。
+- 已合并 PR #32/#58/#59/#77/#82/#105/#208 的功能，不得再次整支搬运；只允许基于差异提取 main 缺失增量。
+- 已在 main 的 Search Pool、codeLLM() provider rotation、automation token 管理、task_id 基础链、项目注册表、浏览器缓存配置不得重造；SearXNG 已淘汰。
+- 已关闭重复 PR #203/#65/#67 不重新打开、不重复实现其功能。
+- 不为追求绿灯删除测试、降低权限断言、把 skipped 记为 passed；失败先查日志并针对根因修复。
+
+### 分支状态说明
+- 当前 main base SHA 取自本次 PR API 快照；分支列表本次仅列出前100个 refs，不能据此宣称全仓库 branch refs 已完整枚举。所有 PR head 分支按上表逐一登记；无 PR 引用的历史临时分支需另行查找并清理。
+- 本次仅做文档状态快照与交接，不修改 Worker/前端功能代码，不合并 main，不生产部署。
