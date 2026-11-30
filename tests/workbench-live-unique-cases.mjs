@@ -54,8 +54,8 @@ export async function runOnlineCases(ctx) {
     assert.equal(result.ok, true);
     assert.ok(Array.isArray(result.files));
   });
-  await liveCase("WB3-ONLINE-005", { route: "/api/code/file", ref: baseBranch, path: "README.md" }, "read an existing file from the isolated base branch", "file exists and includes a Git blob SHA", "existing file cannot be read", async () => {
-    const result = await worker(pathFor(repo, baseBranch, "README.md"));
+  await liveCase("WB3-ONLINE-005", { route: "/api/code/file", ref: baseBranch, path: "package.json" }, "read an existing file from the isolated base branch", "file exists and includes a Git blob SHA", "existing file cannot be read", async () => {
+    const result = await worker(pathFor(repo, baseBranch, "package.json"));
     assert.equal(result.ok, true);
     assert.equal(result.exists, true);
     assert.ok(result.sha);
@@ -433,7 +433,12 @@ export async function runRecoveryCases(ctx) {
   const { liveCase, worker, repo, runId, baseBranch, historyRecord, extraBranches, gh, deleteRef } = ctx;
   const current = () => worker("/api/code/branch/current?repo=" + q(repo));
   const create = (project, base = baseBranch, allowStatuses = [400, 404]) => worker("/api/code/branch/create", { method: "POST", body: { repo, project, base }, allowStatuses });
-  const discard = (branch, allowStatuses = [400, 404]) => worker("/api/code/branch/discard", { method: "POST", body: { repo, branch }, allowStatuses });
+  const discard = async (branch, allowStatuses = [400, 404]) => {
+    const active = await current();
+    const body = { repo, branch, confirm_delete: true };
+    if (active && active.active && active.task_id) body.task_id = active.task_id;
+    return worker("/api/code/branch/discard", { method: "POST", body, allowStatuses });
+  };
   const refPath = (branch) => "git/ref/heads/" + branch.split("/").map(encodeURIComponent).join("/");
   const refExists = async (branch) => {
     try { await gh(refPath(branch)); return true; }
@@ -613,7 +618,7 @@ export async function runProjectCases(ctx) {
       const current = await worker("/api/code/branch/current?repo=" + q(repo));
       assert.equal(current.active, true);
       assert.equal(current.branch, result.branch);
-      const discarded = await worker("/api/code/branch/discard", { method: "POST", body: { repo, branch: result.branch, confirm_delete: true } });
+      const discarded = await worker("/api/code/branch/discard", { method: "POST", body: { repo, branch: result.branch, confirm_delete: true, task_id: current.task_id || "" } });
       assert.equal(discarded.ok, true);
       const after = await worker("/api/code/branch/current?repo=" + q(repo));
       assert.equal(after.active, false);

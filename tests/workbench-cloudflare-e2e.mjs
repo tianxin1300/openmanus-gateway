@@ -276,13 +276,14 @@ try {
         extraBranches.push(response.data.branch);
         const fallbackCurrent=await worker("/api/code/branch/current?repo="+encodeURIComponent(repo));
         assert.equal(fallbackCurrent.branch,response.data.branch,label+" active branch readback");
-        const fallbackCleanup=await worker("/api/code/branch/discard",{method:"POST",body:{repo,branch:response.data.branch}});
+        const fallbackCleanup=await worker("/api/code/branch/discard",{method:"POST",body:{repo,branch:response.data.branch,confirm_delete:true,task_id:fallbackCurrent.task_id||""}});
         assert.equal(fallbackCleanup.ok,true,label+" fallback cleanup");
       }else{
         assert.ok(response.status>=400||response.data?.ok===false,label+" must be rejected (HTTP "+response.status+")");
       }
       if(protectedTempBranch){
-        const cleanup=await worker("/api/code/branch/discard",{method:"POST",body:{repo,branch:protectedTempBranch}});
+        const protectedCurrent=await worker("/api/code/branch/current?repo="+encodeURIComponent(repo));
+        const cleanup=await worker("/api/code/branch/discard",{method:"POST",body:{repo,branch:protectedTempBranch,confirm_delete:true,task_id:protectedCurrent.task_id||""}});
         assert.equal(cleanup.ok,true,"protected branch rejection must leave disposable branch recoverable");
       }
     });
@@ -312,7 +313,8 @@ try {
   }
   if (tempBranch) {
     try {
-      await worker("/api/code/branch/discard", { method: "POST", body: { repo, branch: tempBranch, confirm_delete: true } });
+      const active = await worker("/api/code/branch/current?repo=" + encodeURIComponent(repo));
+      await worker("/api/code/branch/discard", { method: "POST", body: { repo, branch: tempBranch, confirm_delete: true, task_id: active.task_id || "" } });
     } catch (error) {
       console.error("Worker discard cleanup warning:", error.message);
     }
