@@ -71,7 +71,7 @@ test('TASK-MANIFEST-05 uses the user/project Durable Object as the atomic immuta
 });
 
 test('TASK-MANIFEST-06 serializes concurrent manifest creation and rejects task scope mutation', async () => {
-  const source = between('export class CodeClaimDO {', 'export class CodeRunnerDO {');
+  const source = between('export class CodeClaimDO {', 'export class CodeRunnerDO {').replace(/^export class CodeClaimDO/m, 'class CodeClaimDO');
   const sandbox = { Response, URL, JSON, String, Number, Date, Array, Object, Set, Math, console };
   vm.runInNewContext(source + '\\nglobalThis.Subject = CodeClaimDO;', sandbox);
   const values = new Map();
