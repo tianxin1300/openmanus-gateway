@@ -137,10 +137,69 @@ jobs:
           })().catch(error => { console.error(error.message); process.exitCode = 1; });
           NODE
 
+      - name: Seed isolated preview-only task API fixtures
+        working-directory: project
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PREVIEW_KV_NAMESPACE_ID: ${{ steps.kv.outputs.namespace_id }}
+          TARGET_REPOSITORY: ${{ inputs.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require('node:fs');
+          const crypto = require('node:crypto');
+          (async () => {
+            const token = process.env.CLOUDFLARE_API_TOKEN || '';
+            const account = process.env.CLOUDFLARE_ACCOUNT_ID || '';
+            const namespace = process.env.PREVIEW_KV_NAMESPACE_ID || '';
+            const repo = process.env.TARGET_REPOSITORY || '';
+            const user = 'workbench-preview-e2e';
+            const otherUser = 'workbench-preview-other';
+            const taskId = 'task-' + crypto.randomUUID();
+            if (!token || !account || !namespace || repo !== 'tianxin1300/openmanus-gateway' || !/^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(taskId)) {
+              throw new Error('Missing or invalid isolated preview fixture identity');
+            }
+            const goodToken = crypto.randomBytes(32).toString('hex');
+            const otherToken = crypto.randomBytes(32).toString('hex');
+            const base = `https://api.cloudflare.com/client/v4/accounts/${account}/storage/kv/namespaces/${namespace}/values/`;
+            async function put(key, value) {
+              const response = await fetch(base + encodeURIComponent(key), {
+                method: 'PUT',
+                headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'text/plain' },
+                body: value
+              });
+              if (!response.ok) throw new Error(`Could not seed isolated preview KV fixture (HTTP ${response.status})`);
+            }
+            await put(`token:${goodToken}`, user);
+            await put(`token:${otherToken}`, otherUser);
+            const now = new Date().toISOString();
+            const task = {
+              task_id: taskId, owner_user: user, repo,
+              project: 'openmanus-gateway-preview-e2e',
+              status: 'awaiting_review', stage: 'awaiting_review',
+              created_at: now, updated_at: now,
+              runs: [], events: [{ type: 'preview_fixture_seeded', at: now }]
+            };
+            await put(`code:task:${user}:${repo.toLowerCase()}:${taskId}`, JSON.stringify(task));
+            for (const [key, value] of Object.entries({
+              PREVIEW_TEST_TOKEN: goodToken,
+              PREVIEW_OTHER_USER_TOKEN: otherToken,
+              PREVIEW_TEST_USER: user,
+              PREVIEW_TASK_ID: taskId,
+              TARGET_REPOSITORY: repo
+            })) fs.appendFileSync(process.env.GITHUB_ENV, `${key}=${value}\\n`);
+            for (const value of [goodToken, otherToken]) console.log(`::add-mask::${value}`);
+            console.log('Seeded task API fixtures only in this preview-specific KV namespace.');
+          })().catch(error => { console.error(error.message); process.exitCode = 1; });
+          NODE
+
       - name: Generate preview-only Wrangler configuration
         working-directory: project
         env:
           PREVIEW_KV_NAMESPACE_ID: ${{ steps.kv.outputs.namespace_id }}
+          TARGET_REPOSITORY: ${{ inputs.repository }}
         shell: bash
         run: |
           set -euo pipefail
@@ -164,6 +223,7 @@ jobs:
 
           [previews.vars]
           APP_ENV = "preview"
+          CODE_REPOS = "$TARGET_REPOSITORY"
 
           [[previews.kv_namespaces]]
           binding = "KV"
@@ -237,6 +297,42 @@ jobs:
           echo "Worker Preview HTTP status: $HTTP_CODE"
           test "$HTTP_CODE" = "200"
           test -s /tmp/preview-index.html
+
+      - name: Verify authenticated task API and ownership isolation
+        env:
+          TARGET_REPOSITORY: ${{ inputs.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TASK_QUERY="$PREVIEW_URL/api/code/tasks"
+          VALID_STATUS="$(curl -sS -o /tmp/task-valid.json -w '%{http_code}' -G "$TASK_QUERY" \\
+            -H "Authorization: Bearer $PREVIEW_TEST_TOKEN" \\
+            --data-urlencode "repo=$TARGET_REPOSITORY" \\
+            --data-urlencode "task_id=$PREVIEW_TASK_ID")"
+          echo "Authenticated task lookup HTTP status: $VALID_STATUS"
+          test "$VALID_STATUS" = "200"
+          node -e 'const d=require("/tmp/task-valid.json");if(d.ok!==true||d.task?.task_id!==process.env.PREVIEW_TASK_ID||d.task?.owner_user!==process.env.PREVIEW_TEST_USER||d.task?.repo!==process.env.TARGET_REPOSITORY)throw new Error("Task API returned the wrong owner/repo/task record");console.log("PASS: authorized owner can read the matching persisted task.");'
+
+          WRONG_USER_STATUS="$(curl -sS -o /tmp/task-wrong-user.json -w '%{http_code}' -G "$TASK_QUERY" \\
+            -H "Authorization: Bearer $PREVIEW_OTHER_USER_TOKEN" \\
+            --data-urlencode "repo=$TARGET_REPOSITORY" \\
+            --data-urlencode "task_id=$PREVIEW_TASK_ID")"
+          echo "Cross-user task lookup HTTP status: $WRONG_USER_STATUS"
+          test "$WRONG_USER_STATUS" = "404"
+
+          WRONG_REPO_STATUS="$(curl -sS -o /tmp/task-wrong-repo.json -w '%{http_code}' -G "$TASK_QUERY" \\
+            -H "Authorization: Bearer $PREVIEW_TEST_TOKEN" \\
+            --data-urlencode "repo=another-owner/unauthorized-repo" \\
+            --data-urlencode "task_id=$PREVIEW_TASK_ID")"
+          echo "Unauthorized repository lookup HTTP status: $WRONG_REPO_STATUS"
+          test "$WRONG_REPO_STATUS" = "403"
+
+          ANONYMOUS_STATUS="$(curl -sS -o /tmp/task-anonymous.json -w '%{http_code}' -G "$TASK_QUERY" \\
+            --data-urlencode "repo=$TARGET_REPOSITORY" \\
+            --data-urlencode "task_id=$PREVIEW_TASK_ID")"
+          echo "Anonymous task lookup HTTP status: $ANONYMOUS_STATUS"
+          test "$ANONYMOUS_STATUS" = "401"
+          echo "PASS: task API authentication and user/repository isolation verified on the isolated Worker Preview."
 
       - name: Mark GitHub deployment ready
         uses: actions/github-script@v7
