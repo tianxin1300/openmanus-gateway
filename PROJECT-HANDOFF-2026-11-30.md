@@ -129,6 +129,7 @@
 | PR #69 | 历史 Node 258 passed | 旧 head 证据；当前 Draft head 需重验 |
 | Cloudflare Build 4b563267-c051-4447-9b4d-9e75339e35ab | status=stopped，build_outcome=cancelled | npm ci 与 npm run build 成功；停止发生在 wrangler preview 阶段；时间线指向 E2E 清理临时分支竞态 |
 | cleanup race 修复分支 | Node syntax 与 mock 多 Build 等待测试通过；分页读取补丁已提交 | 真实受影响 E2E 未执行；不得标记验收通过 |
+| cleanup race 分页防护 | 两个等待函数按 total_pages 遍历，每页 200 条；分页元数据缺失/非法则 fail closed，保留 refs | 代码提交 b49b88f、8c2e24e；本次新改动尚未运行真实 E2E |
 
 ## 6. 下一步执行任务（严格顺序）
 
