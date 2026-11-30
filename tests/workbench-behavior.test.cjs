@@ -21,8 +21,13 @@ function sourceFor(name) {
 }
 
 function loadFunction(name, deps = {}) {
+  const taskIdDeclaration = /^const CODE_TASK_ID_RE = .*;$/m.exec(workerSource);
+  assert.ok(taskIdDeclaration, "production task ID validator exists");
+  const helperNames = ["codeTaskId", "codeTaskMatches", "codeDeleteConfirmation", "codePathProtected"]
+    .filter(helper => helper !== name);
+  const helpers = [taskIdDeclaration[0], ...helperNames.map(sourceFor)].join("\n");
   const sandbox = { URL, Request, Response, Date, console, ...deps };
-  vm.runInNewContext(sourceFor(name) + "\nglobalThis.subject = " + name + ";", sandbox, {
+  vm.runInNewContext(helpers + "\n" + sourceFor(name) + "\nglobalThis.subject = " + name + ";", sandbox, {
     filename: "worker-" + name + ".vm.js",
     timeout: 1000
   });
