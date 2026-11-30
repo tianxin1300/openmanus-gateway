@@ -1,6 +1,6 @@
 # OpenManus Gateway — 代码自动化验收规程
 
-> 本文件是代码工作台验收索引，区分 Node.js 自动化测试、Playwright UI E2E 和尚未具备专属自动化测试的待验项。静态测试声明数仅用于核对，不替代实际运行统计；完整 Node TAP 以 Actions 输出为准。最近一次已核实的完整 PR 验收为 `test-project #1485`（Run ID `46313537763`，SHA `a4bbae2685d7711f7360aee76cd96ef6c739ec08`）：357 项通过、0 项失败、0 项跳过。Playwright UI 文件当前有 13 个场景，分别在 Chromium · iPhone、WebKit · iPhone、WebKit · iPhone 13 Pro、WebKit · iPad 9th generation 四个项目执行；不计入 Node TAP 项数。
+> 本文件是代码工作台验收索引，区分 Node.js 自动化测试、Playwright UI E2E 和尚未具备专属自动化测试的待验项。最近一次完整 main test-project Run ID 46488376094（代码 SHA d7a82fddeb66683a372cfa36bd8bea61dee8f76e）为 406 项通过、0 项失败、0 项跳过；npm run build 成功。该次 main push 的独立 Pages Preview、四组移动端 Playwright、GitHub lifecycle E2E 与 Workbench merge E2E 均为 skipped，不能算通过。Playwright UI 文件当前有 13 个场景，分别在 Chromium · iPhone、WebKit · iPhone、WebKit · iPhone 13 Pro、WebKit · iPad 9th generation 四个项目执行；不计入 Node TAP 项数。
 
 ## 1. 唯一执行入口与判定规则
 
@@ -891,3 +891,24 @@ npm test
 2. 同一安全问题的源码、测试夹具、静态断言和文档必须先整体核对，再作为一个修复批次提交；禁止逐文件拆成多次提交触发重复 CI。
 3. 失败后先读失败 Job 日志，确认具体测试名、文件、行号和实际错误；不得盲目重跑或重复提交尚未修正的文件。
 4. 本节记录的是失败事实和待修复项，不是验收通过声明。只有修复后同一代码 SHA 的验证结果全部通过，才能更新对应第8/9项状态。
+
+
+## 15. 任务身份与工作流任务链（TASK-LINEAGE / TASK-WORKFLOW）
+
+### TASK-LINEAGE-01～10 — 对话、代码修改与工作台任务身份连续性
+
+自动化测试：tests/task-id-lineage.test.cjs。
+
+覆盖：对话任务在模型执行前生成稳定 task_id，编辑消息生成新 ID；pending、确认、提交历史沿用同一 ID；临时分支创建/保存/审核/合并/预览/丢弃和审计事件绑定任务身份；verify/deploy/both 及 Pages/Worker 子任务共享 task_id，且与 request_id 分离。
+
+通过条件：10 项专属测试全部通过；错配任务不得执行工作台写操作。
+
+### TASK-WORKFLOW-01～11 — 工作流上下文与子任务关联
+
+自动化测试：tests/task-id-workflow-context.test.cjs。
+
+覆盖：task_id 格式和 repo 授权检查；活动分支缺失/错配 task_id 在 dispatch 前拒绝；匹配 ID 原样保留；legacy branch 安全补链；verify/deploy/both 共用 codeWorkflowContext；both 路由转发 repo/ref/task_id；前端同时启动请求携带当前工作台 task ID；父/子 run 与 durable task record 关联；生产部署入口固定 main。
+
+通过条件：11 项专属测试全部通过；错配时不得触发 GitHub Actions dispatch。
+
+**当前验证边界：** test-project Run 46488376094 的 Node TAP 为 406/406、0 fail、0 skipped，Build checks 成功。该次 push 未执行 Pages Preview、Playwright 或真实 Cloudflare Runtime E2E；这些仍为未验收项。

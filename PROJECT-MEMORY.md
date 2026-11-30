@@ -10,6 +10,15 @@
 - SearXNG 已被用户淘汰。搜索能力方向是复用项目现有 Search Pool，不要重新引入 SearXNG。
 
 ## 本轮清理进度（2026-11-30）
+### main 任务生命周期与 task_id 链整合（2026-11-30）
+
+- 已从 #175 / #210 的素材中核对并整合任务身份链；PR #175、#210 保持 Draft 状态，没有解冻或合并 PR。
+- main 具备 task- 前缀任务 ID 生成/校验、对话任务身份、临时分支绑定、legacy branch 补链、verify/deploy/both 共享上下文、父任务与 Pages/Worker 子任务关联、run-index 与 durable task record 持久化。
+- 修复 /api/code/both 路由此前只传 ref、丢失 repo/task_id 的问题；现在转发 repo/ref/task_id。前端同时启动请求携带当前工作台任务 ID。生产 Pages 与 Pages+Worker 入口仍只允许 main。
+- 主线最近完整验证：test-project Run 46488376094，代码 SHA d7a82fddeb66683a372cfa36bd8bea61dee8f76e，406/406 Node tests pass、0 fail、0 skipped，Build checks pass。
+- 同一 run 的 Pages Preview、Playwright（iPhone/iPad）、GitHub lifecycle E2E、Workbench merge E2E 均 skipped；Cloudflare Runtime、真实预览和设备验收不能标为通过。
+- 本批代码相关提交：0eac7983、ca401f43、fb56c55c、c1e61f84、6bd94b7f、141baec4、d7a82fdd。
+
 ### 已合并并验证
 - PR #59：个人资料显示当前登录令牌。合并提交 `c87ccee8e9b30f11483f20f566cd27a26857e5a1`；合并后 test-project run `46326218145` 成功。
 - PR #58：Cron Issue Agent。合并提交 `b50ca6c7df09c42de23ff183473a2e0ac47f7b3b`；合并后 test-project run `46326680292` 成功。
@@ -29,8 +38,8 @@
 - #133 与 #136：工作台行为测试覆盖高度重叠，比较后只保留一套，不要同时维护两套重复测试。
 - #111 与 #114：task_id 生命周期实现重叠，比较后只保留一套。
 - #106 与 #67：第二阶段验收矩阵/能力差距文档重叠，只保留一份主矩阵。
-- #175：第 10 项任务生命周期与元数据已冻结；除非发现真实安全漏洞或回归，不再扩展、不反复触发工作流。
-- #32：历史冻结项，不擅自重开。
+- #175：PR 保持 Draft/冻结状态，不解冻、不重开、不重复触发其原工作流；但其任务生命周期代码必须作为功能素材参与全局查重。已确认 RUN-LIFECYCLE-01～22 对应的阶段、历史、取消、刷新、重试与任务详情实现已在 main，避免再次整支搬运或重复造轮子。
+- #32：历史冻结项，不解冻/重开；其代码仍作为功能素材参与全局对比，只有确认 main 缺少且依赖完整的独有功能才移植。
 - #82：jiuyibanlv 独立 Worker Preview，和聚合体主线分开评估，不混入主线功能清理。
 - #61：临时 Phase 1 E2E 验收 PR；确认验收机制已被稳定方案替代后再关闭。
 - #65：已由 PR #58 覆盖 60 秒模型超时及对应测试，已关闭为重复项。
