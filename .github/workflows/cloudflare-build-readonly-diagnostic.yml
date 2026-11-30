@@ -83,8 +83,6 @@ jobs:
           print("Classification: " + label)
           print("Build logs retrieved and token-redacted; stored as workflow artifact.")
           PY
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
       - name: Publish diagnostic summary
         if: always()
