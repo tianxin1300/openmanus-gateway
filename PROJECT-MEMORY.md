@@ -44,7 +44,7 @@
 - 同一轮 GitHub 生命周期 E2E 成功创建并清理临时分支/提交及临时 PR，确认 main SHA 未变化；工作台真实 Worker 合并事务 E2E 验证双父提交、文件进入合并树、清理临时 refs，并验证 CAS 冲突时不会覆盖竞争提交。main SHA 保持不变。
 - 外部 Cloudflare 检查仍有一项 `Workers Builds: openmanus-gateway` failure；Pages 与 GitHub Actions 检查通过。该 Cloudflare 构建失败原因尚未查明，不得把 PR #175 标记为全部检查全绿。
 - PR #32：head `c154faec9526372589179ca7e7ede3f4d07f46a85`，256 commits、16 files、约 4,810 additions；当前对 main 的 `mergeable_state=dirty`。改动覆盖 worker.js、frontend/index.html、studio.js、工作流和工作台验收测试，必须做逐文件三方整合，禁止整文件覆盖 main。
-- 依赖链已按 PR base/head 核实：#141 → #144 → #148 → #150 → #153 → #155 → #157 → #165 → #167 → #170 → #175；这是串联分支，不可按独立 PR 顺序直接合并。#153 当前 `mergeable_state=dirty`，必须单独解决其冲突；#32 是以 main 为 base 的另一条大型工作台基础分支。
+- 依赖链已按 PR base/head 核实：#61（临时 PR-event E2E 触发器，仅保留验收用途，不合并）→ #69（动态 CODE_REPOS 注册表）→ #102（仓库隔离的 run history/logs）→ #141（项目全景）→ #144（自动修复）→ #148（聊天接入项目工作模式）→ #150（手机工作台编辑/执行）→ #153（用户/项目偏好，当前 dirty）→ #155（编辑器 AI 补全）→ #157（手机快捷日志）→ #165（撤销保护）→ #167（owner/确认门禁）→ #170（敏感文件读取边界）→ #175（任务生命周期）。这是串联分支，不可按独立 PR 顺序直接合并。#153 当前 `mergeable_state=dirty`，必须单独解决其冲突；#32 是以 main 为 base 的另一条大型工作台基础分支。#141 → #144 → #148 → #150 → #153 → #155 → #157 → #165 → #167 → #170 → #175；这是串联分支，不可按独立 PR 顺序直接合并。#153 当前 `mergeable_state=dirty`，必须单独解决其冲突；#32 是以 main 为 base 的另一条大型工作台基础分支。
 - PR #170：head `2f915d8484c0ee8bdf9d818b8eca6ec599489356`，base 为 `code/workbench-permission-guards-20261129`；PR #175 以 #170 head 为 base，须先核验其权限边界依赖及上游分支，再合并任务生命周期层。
 - 当前临时整合文档分支：`integration/branch-consolidation-20261130`。本次只更新本文件，不改 main、不部署生产。
 
