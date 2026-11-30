@@ -993,3 +993,11 @@ npm test
 - #114 关闭原因已记录在 PR 评论：独有任务血缘逻辑已移植至 #210；#114 分支保留审计，不再重复合并。
 - #210 当前 head `af065a30e5f6d6d39e172cf1a80177f526d121cc` 的 Actions run #46449687748 中，Node 293/293、Build checks 成功；Pages 上传令牌 API 返回 Authentication error code 10000，阻断预览部署并跳过后续 Playwright/GitHub E2E。Workers Builds 外部检查亦失败。根因目前指向 GitHub Secret `CLOUDFLARE_API_TOKEN` 对 Pages upload-token API 的权限/认证不足；不应通过修改代码掩盖权限失败，也不应触发生产部署。
 - 当前实际可交付状态：任务血缘代码整合已完成第一轮并有 293/293 Node 证据；隔离 Pages/Worker 端到端验收未完成。下一步先恢复 Cloudflare token 的 Pages 写入/上传令牌权限，再只重跑 #210 的隔离预览与受影响 E2E；不得重跑无关的 378 项完整套件。
+
+
+### 7.7 PR #133 → #136：真实 rollback blocker 的日志级复核
+
+- #136 的 L4 Cloudflare Runtime run #46210108075（head `fb396e151dff7569f393f26890b04e687933a4d9`）实际执行 110 个 live cases，结果为 109/110 passed、1 failed、0 not attempted；临时 Worker/DO/KV 清理成功，日志确认 main SHA 未变。
+- 失败详情：真实 Worker `POST /api/code/rollback` 返回 HTTP 400，响应 `当前项目没有可回滚的历史记录`。失败发生在真实合并后历史记录回读/回滚路径；不是 Pages 预览失败，也不是模拟测试失败。该次旧版本运行将失败编号记录为 WB3-RECOVER-003；当前脚本版本将真实历史回滚场景编号为 WB3-RECOVER-004，编号变化不代表缺陷已修复。
+- #136 当前 head `2693769ebb09120d1ed1567193037c1841546d37` 相对失败 head 有 17 个提交，但 compare 结果只涉及 workflow、测试脚本和测试计划，没有 `worker.js` 改动。因此不能推断 rollback 产品缺陷已修复；当前 head 仍缺少重新执行 L4 runtime 的证据。
+- #136 的 PR run #46214329114（469/469 Node）及浏览器/Pages 成功不覆盖 L4 runtime rollback 失败。#136 保持 Draft；真实 rollback 仍为产品验收 blocker。下一步须在当前 head 重跑受影响的 L4 runtime 路径，先确认失败仍可复现，再定位 history key/record lookup 与 rollback handler 的实际数据流，最小修复后复测；不得把测试改成接受 HTTP 400。
