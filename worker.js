@@ -1350,9 +1350,8 @@ function codeRunIndexSummary(record) {
   const shaRef = /^[0-9a-f]{40}$/i.test(ref) ? ref : "";
   return {
     run_id: String(record.run_id || record.request_id || ""), request_id: record.request_id,
-    task_id: String(record.task_id || ""), phase, phase_label: codeTaskPhaseLabel(phase),
-    phase_history: Array.isArray(record.phase_history) ? record.phase_history.slice(-30) : [],
-    project: record.project || repo, repo,
+    task_id: String(record.task_id || ""), project: record.project || repo, repo,
+    phase, phase_label: codeTaskPhaseLabel(phase), phase_history: Array.isArray(record.phase_history) ? record.phase_history.slice(-30) : [],
     branch: record.branch || (isShaRef ? "" : ref), head_sha: record.head_sha || record.commit_sha || shaRef || "",
     actions_run_id: /^\d+$/.test(String(record.run_id || "")) ? String(record.run_id) : "",
     actions_run_ids: Array.isArray(record.runs) ? record.runs.map((run) => String(run.run_id || "")).filter((id) => /^\d+$/.test(id)) : [],

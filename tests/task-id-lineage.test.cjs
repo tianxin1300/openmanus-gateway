@@ -42,7 +42,7 @@ test('TASK-LINEAGE-04: verify/deploy/parallel runs and run index keep task_id di
   assert.match(worker, /kind: "verify", workflow: CODE_VERIFY_WORKFLOW/);
   assert.match(worker, /kind: "deploy", workflow: CODE_DEPLOY_WORKFLOW/);
   assert.match(worker, /request_id: requestId, task_id: taskId/);
-  assert.match(worker, /task_id: String\(record\.task_id \|\| ""\), phase/);
+  assert.ok(worker.includes('task_id: String(record.task_id || "")'), "run summary exposes task_id");
   assert.doesNotMatch(worker, /task_id: record\.task_id \|\| record\.request_id/);
 });
 
@@ -71,7 +71,7 @@ test('TASK-LINEAGE-07: preview and discard audit are bound to the Workbench task
 });
 
 test('TASK-LINEAGE-08: user messages own stable task ids and edits create a new task identity', () => {
-  assert.match(frontend, /role: "user", task_id: newTaskId\(\), parent_task_id: priorTask \? priorTask\.task_id : "", text:/);
+  assert.ok(frontend.includes('role: "user", task_id: newTaskId(), parent_task_id: priorTask ? priorTask.task_id : ""'), "new user messages get a fresh task_id and preserve parent_task_id");
   assert.match(frontend, /um\.task_id = newTaskId\(\)/);
   assert.match(frontend, /const chatTaskId = taskMessage\.task_id \|\| \(taskMessage\.task_id = newTaskId\(\)\)/);
   assert.match(frontend, /function currentChatTaskId\(\)/);
