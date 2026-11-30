@@ -55,3 +55,5 @@
 - Cloudflare 当前是 Worker Previews 模式（`previews_enabled=true`）；不存在适用于动态分支的全局通配排除。已对 7 个已存在的 Workbench E2E Preview 设置 `auto_build=false` 并 GET 回读验证；正常预览和生产配置未变。
 - 隔离修复分支 `fix/cloudflare-e2e-build-cleanup-race-20261130`：E2E 清理前等待该分支的所有 Cloudflare Builds 进入 stopped 终态；Worker merge helper 内部删除 head ref 也先等待；API 失败或 8 分钟超时则保留 refs，避免再次取消构建。
 - 局部验证：Node 语法检查通过；模拟同一分支多个 Build、其中一个仍运行的等待测试通过。完整项目测试未重跑；等待下一次受影响 E2E 工作流验证。未改 main、PR #208，未合并或生产部署。
+
+- 2026-11-30 补充修复：Cloudflare Builds 列表 API 有分页；两个 E2E 等待函数现按 `result_info.total_pages` 遍历全部页，每页请求 `per_page=200`，避免只检查第一页漏掉仍运行的 Build。提交 `b49b88f2651831085538e99f7248af74442ca39f`；真实 E2E 验证仍待执行。
