@@ -1784,7 +1784,7 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
   if (!env.KV || !taskId || !scope || !codeRepoOk(env, scope)) return null;
   const key = codeTaskKey(user, scope, taskId), old = await env.KV.get(key, "json").catch(() => null) || {};
-  const { event, run_record, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
+  const { event, run_record, manifest: incomingManifest, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
   if (run_record && run_record.request_id) {
     const linkedRuns = [{ request_id: String(run_record.request_id), task_id: String(run_record.task_id || taskId), kind: run_record.kind || "", workflow: run_record.workflow || "", run_id: String(run_record.run_id || ""), status: run_record.status || "", conclusion: run_record.conclusion || null, run_url: run_record.run_url || "", log_key: run_record.log_key || "", head_sha: run_record.head_sha || "", ref: run_record.ref || run_record.branch || "" }];
     if (Array.isArray(run_record.runs)) run_record.runs.forEach(child => {
@@ -1794,7 +1794,7 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
     linkedRuns.forEach(item => { const at = runs.findIndex(x => x.request_id === item.request_id); if (at >= 0) runs[at] = { ...runs[at], ...item }; else runs.unshift(item); });
   }
   if (event && typeof event === "object") events.push({ type: String(event.type || fields.stage || fields.status || "updated"), at: new Date().toISOString(), ...event });
-  const record = { ...old, ...fields, task_id: taskId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
+  const record = { ...old, ...fields, ...(old.manifest ? { manifest: old.manifest } : (incomingManifest ? { manifest: incomingManifest } : {})), task_id: taskId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
   await env.KV.put(key, JSON.stringify(record), { expirationTtl: 31536000 });
   return record;
 }
@@ -1803,6 +1803,32 @@ async function codeTaskLoad(env, user, repo, taskIdValue) {
   if (!taskId || !scope || !codeRepoOk(env, scope)) return null;
   const item = env.KV ? await env.KV.get(codeTaskKey(user, scope, taskId), "json").catch(() => null) : null;
   return item && String(item.owner_user || "") === String(user || "") && String(item.repo || "").toLowerCase() === scope.toLowerCase() && String(item.task_id || "") === taskId ? item : null;
+}
+function codeTaskManifestNormalize(taskIdValue, repoValue, input = {}) {
+ const task_id=codeTaskId(taskIdValue),repo=String(repoValue||"").trim(),objective=String(input.objective||"").replace(/\\s+/g," ").trim().slice(0,1000);
+ const allowed_paths=[...new Set((Array.isArray(input.allowed_paths)?input.allowed_paths:[]).map(path=>String(path||"").trim()).filter(path=>path&&codePathOk(path)&&!codePathProtected(path)))].sort();
+ const expected_outputs=[...new Set((Array.isArray(input.expected_outputs)?input.expected_outputs:["reviewable_change"]).map(x=>String(x||"").trim()).filter(Boolean))].slice(0,20);
+ const exit_checks=[...new Set((Array.isArray(input.exit_checks)?input.exit_checks:["all_edits_within_allowed_paths","reviewable_change_staged"]).map(x=>String(x||"").trim()).filter(Boolean))].slice(0,20);
+ if(!task_id||!repo||!objective||!allowed_paths.length||!expected_outputs.length||!exit_checks.length)return null;
+ return {schema_version:1,task_id,repo,project:String(input.project||repo).slice(0,120),base_ref:String(input.base_ref||"main").slice(0,160),objective,allowed_paths,expected_outputs,exit_checks,created_at:new Date().toISOString()};
+}
+function codeTaskManifestResolvePath(manifest,pathValue) {
+ if(!manifest||!Array.isArray(manifest.allowed_paths))return "";
+ const path=String(pathValue||"").trim();
+ if(!path||!codePathOk(path)||codePathProtected(path))return "";
+ const matches=manifest.allowed_paths.filter(allowed=>allowed===path||allowed.endsWith("/"+path));
+ return matches.length===1?matches[0]:"";
+}
+async function codeTaskManifestCreate(env,user,repo,taskId,input={}) {
+ const manifest=codeTaskManifestNormalize(taskId,repo,input);
+ if(!manifest)return {ok:false,status:400,msg:"任务清单缺少有效目标、项目路径或退出条件，拒绝启动修改"};
+ const existing=await codeTaskLoad(env,user,repo,taskId);
+ if(existing&&existing.manifest){
+  const old=existing.manifest,same=old.objective===manifest.objective&&old.repo===manifest.repo&&JSON.stringify(old.allowed_paths)===JSON.stringify(manifest.allowed_paths)&&JSON.stringify(old.expected_outputs)===JSON.stringify(manifest.expected_outputs)&&JSON.stringify(old.exit_checks)===JSON.stringify(manifest.exit_checks);
+  return same?{ok:true,existing:true,manifest:old}:{ok:false,status:409,msg:"task_id 已绑定不可变任务清单；扩大或修改范围必须创建新的 task_id"};
+ }
+ const saved=await codeTaskRecord(env,user,repo,taskId,{manifest,event:{type:"manifest_locked",allowed_paths:manifest.allowed_paths,objective:manifest.objective}});
+ return saved&&saved.manifest?{ok:true,manifest:saved.manifest}:{ok:false,status:503,msg:"任务清单持久化失败，已拒绝继续"};
 }
 
 
@@ -2233,6 +2259,10 @@ function codeApply(files, edits) {   // 在完整文件上逐块替换；SEARCH 
 async function codePendingUpdate(env, user, repo, pending, patch, edits) {
   const scopeRepo = codePendingRepo(env, repo || (pending && pending.repo));
   if (!scopeRepo || !pending || String(pending.repo || "").toLowerCase() !== scopeRepo) return { ok: false, status: 403, msg: "项目作用域不匹配，拒绝更新待处理记录" };
+  const taskRecord=await codeTaskLoad(env,user,scopeRepo,pending.task_id),manifest=taskRecord&&taskRecord.manifest;
+  const proposedEdits=Array.isArray(edits)?edits:(patch&&Array.isArray(patch.edits)?patch.edits:null);
+  if(!manifest||manifest.task_id!==String(pending.task_id||""))return {ok:false,status:409,msg:"缺少匹配的不可变任务清单，拒绝更新待审核修改"};
+  if(proposedEdits&&proposedEdits.some(edit=>!codeTaskManifestResolvePath(manifest,edit&&edit.path)))return {ok:false,status:403,msg:"自动修复或修改结果超出任务清单允许路径，已拒绝更新"};
   const state = await codeClaimState(env, user, scopeRepo);
   if (!state.ok) return { ok: false, status: 503, msg: state.msg || "读取待处理版本失败" };
   if (!state.pending || state.pending.id !== pending.id) return { ok: false, status: 409, conflict: true, msg: "待处理任务已变化" };
@@ -2290,6 +2320,10 @@ async function codePendingLoad(env, user, repo) {
 async function codePendingCreate(env, user, repo, pending) {
   const scopeRepo = codePendingRepo(env, repo);
   if (!scopeRepo || String(pending && pending.repo || "").toLowerCase() !== scopeRepo) return { ok: false, msg: "待处理修改的仓库与当前白名单项目不一致，已拒绝创建" };
+  const taskRecord=await codeTaskLoad(env,user,scopeRepo,pending&&pending.task_id),manifest=taskRecord&&taskRecord.manifest;
+  if(!manifest||manifest.task_id!==String(pending&&pending.task_id||""))return {ok:false,status:409,msg:"缺少匹配的不可变任务清单，拒绝创建待审核修改"};
+  const outside=(Array.isArray(pending.edits)?pending.edits:[]).filter(edit=>!codeTaskManifestResolvePath(manifest,edit&&edit.path));
+  if(outside.length)return {ok:false,status:403,msg:"修改文件超出任务清单允许路径，拒绝任何 GitHub 写入："+[...new Set(outside.map(edit=>String(edit.path||"")))].join("、")};
   const d = await codeClaimCall(env, user, scopeRepo, "create", { pending });
   if (d.ok) return d;
   return d.configured === false && env.KV ? { ok: false, msg: "必须先部署 CODE_CLAIMS Durable Object，拒绝使用 KV 模拟锁" } : d;
@@ -2733,6 +2767,9 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   }
   if (!targets.length) targets = proj.files.filter((p) => allPaths.includes(p));
   targets = [...new Set(targets)].filter((p) => !codePathProtected(p));
+  const manifestResult = await codeTaskManifestCreate(env,user,scopeRepo,taskId,{objective:req,project:tag,base_ref:branch,allowed_paths:targets,expected_outputs:["reviewable_change"],exit_checks:["all_edits_within_allowed_paths","reviewable_change_staged","verification_before_acceptance"]});
+  if(!manifestResult.ok)return {ok:false,task_id:taskId,reply:"❌ "+manifestResult.msg};
+  const taskManifest=manifestResult.manifest;
   if (!targets.length) return { ok: false, reply: "❌ 没有定位到可修改文件。请给出仓库内的完整文件路径；受保护文件不能修改。" };
   const files = {}, baseSha = {};
   for (const p of targets) {
@@ -2766,7 +2803,9 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
       msgs = msgs.concat([{ role: "assistant", content: r.text }, { role: "user", content: "[只读 Search Pool 结果；证据已保存在用户/项目/任务隔离的私有 KV 中]\n" + evidenceText + "\n\n请依据这些来源继续完成代码分析；如果还需要另一项外部事实，可再输出 NEED_SEARCH: ...（最多一次），否则输出修改块。最终说明引用实际使用的来源 URL。" }]);
       continue;
     }
-    const fresh = codeParseEdits(r.text), ask = /(?:^|\n)\s*ASK\s*[:：]\s*([\s\S]+)/i.exec(r.text), need = /NEED_MORE\s*[:：]\s*(.+)/.exec(r.text);
+    const fresh = codeParseEdits(r.text);
+    const outOfScope=fresh.filter(edit=>!codeTaskManifestResolvePath(taskManifest,edit.path));
+    if(outOfScope.length)return {ok:false,task_id:taskId,reply:"❌ 模型提出了任务清单范围外或含糊的文件路径（"+[...new Set(outOfScope.map(edit=>String(edit.path||"(未指定)")))].join("、")+"），本轮修改已整体拒绝；如需扩大范围，请创建新任务。"};, ask = /(?:^|\n)\s*ASK\s*[:：]\s*([\s\S]+)/i.exec(r.text), need = /NEED_MORE\s*[:：]\s*(.+)/.exec(r.text);
     if (!fresh.length && !good.length && ask) return { ok: true, ask: true, model, reply: "❓ " + codeCut(ask[1].trim(), 700) + "\n\n（还在代码模式里，直接回答就行，我接着改。）" };
     if (!fresh.length && need && more < 2) {   // 片段不够：按它点的名字再找一轮，重新给片段
       more++; extra = extra.concat(need[1].split(/[,，、;；\s]+/).filter((x) => x.length >= 2).slice(0, 12));
