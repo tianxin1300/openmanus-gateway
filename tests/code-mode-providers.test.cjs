@@ -1900,3 +1900,9 @@ test('search feature Pages branch preview routes only to its matching Worker pre
   assert.match(source, /if \(location\.hostname === previewHost\) return previewGateway/);
   assert.match(source, /return production/);
 });
+
+
+test('OpenAPI search schema declares the same provider as the runtime Search Pool', () => {
+  assert.match(workerSource, /provider: \{type: string, enum: \[CONNECTORS_SEARCH_POOL\]\}/);
+  assert.doesNotMatch(workerSource, /provider: \{type: string, enum: \[SearXNG\]\}/);
+});
