@@ -1,5 +1,5 @@
 name: automation-token-isolated-preview
-run-name: automation token preview · \${{ github.sha }}
+run-name: automation token preview · ${{ github.sha }}
 
 on:
   push:
@@ -21,7 +21,7 @@ jobs:
       - name: Checkout exact integration commit
         uses: actions/checkout@v4
         with:
-          ref: \${{ github.sha }}
+          ref: ${{ github.sha }}
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -51,34 +51,34 @@ jobs:
       - name: Deploy isolated Worker preview
         id: worker
         env:
-          CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: \${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         shell: bash
         run: |
           set -euo pipefail
           npx --yes wrangler@4 deploy --config wrangler.pr203-preview.toml 2>&1 | tee /tmp/worker-preview.log
-          URL="$(grep -Eo 'https://[a-zA-Z0-9.-]+\\.workers\\.dev' /tmp/worker-preview.log | tail -n 1)"
+          URL="$(grep -Eo 'https://[a-zA-Z0-9.-]+\.workers\.dev' /tmp/worker-preview.log | tail -n 1)"
           test -n "$URL"
           echo "url=$URL" >> "$GITHUB_OUTPUT"
 
       - name: Deploy Pages preview
         id: pages
         env:
-          CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: \${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         working-directory: frontend
         shell: bash
         run: |
           set -euo pipefail
           npx --yes wrangler@4 pages deploy . --project-name zhineng --branch pr-203-automation-token-preview 2>&1 | tee /tmp/pages-preview.log
-          URL="$(grep -Eo 'https://[a-zA-Z0-9.-]+\\.pages\\.dev' /tmp/pages-preview.log | head -n 1)"
+          URL="$(grep -Eo 'https://[a-zA-Z0-9.-]+\.pages\.dev' /tmp/pages-preview.log | head -n 1)"
           test -n "$URL"
           echo "url=$URL" >> "$GITHUB_OUTPUT"
 
       - name: Verify Pages and Worker previews plus token lifecycle
         env:
-          WORKER_URL: \${{ steps.worker.outputs.url }}
-          PAGES_URL: \${{ steps.pages.outputs.url }}
+          WORKER_URL: ${{ steps.worker.outputs.url }}
+          PAGES_URL: ${{ steps.pages.outputs.url }}
         shell: bash
         run: |
           set -euo pipefail
@@ -87,7 +87,7 @@ jobs:
           test "$PAGE_STATUS" = "200"
           test "$WORKER_STATUS" = "200" || test "$WORKER_STATUS" = "404"
 
-          USER="pr203-preview-\${GITHUB_SHA:0:8}"
+          USER="pr203-preview-${GITHUB_SHA:0:8}"
           PASSWORD="$(openssl rand -hex 24)"
           REGISTER="$(curl --fail-with-body --silent --show-error "$WORKER_URL/api/register" -H 'Content-Type: application/json' -d "$(jq -nc --arg user "$USER" --arg pw "$PASSWORD" '{user:$user,pw:$pw}')")"
           LOGIN_TOKEN="$(printf '%s' "$REGISTER" | jq -r '.token // empty')"
@@ -95,21 +95,21 @@ jobs:
           echo "::add-mask::$LOGIN_TOKEN"
           AUTH=(-H "Authorization: Bearer $LOGIN_TOKEN" -H 'Accept: application/json')
 
-          BEFORE="$(curl --fail-with-body --silent --show-error "$WORKER_URL/api/automation-token" "\${AUTH[@]}")"
+          BEFORE="$(curl --fail-with-body --silent --show-error "$WORKER_URL/api/automation-token" "${AUTH[@]}")"
           test "$(printf '%s' "$BEFORE" | jq -r '.ok and (.active == false)')" = "true"
-          CREATED="$(curl --fail-with-body --silent --show-error -X POST "$WORKER_URL/api/automation-token" "\${AUTH[@]}")"
+          CREATED="$(curl --fail-with-body --silent --show-error -X POST "$WORKER_URL/api/automation-token" "${AUTH[@]}")"
           AUTOMATION_TOKEN="$(printf '%s' "$CREATED" | jq -r '.token // empty')"
-          test "\${AUTOMATION_TOKEN#omcron_}" != "$AUTOMATION_TOKEN"
+          test "${AUTOMATION_TOKEN#omcron_}" != "$AUTOMATION_TOKEN"
           echo "::add-mask::$AUTOMATION_TOKEN"
           test "$(printf '%s' "$CREATED" | jq -r '.expires == null')" = "true"
 
-          ACTIVE="$(curl --fail-with-body --silent --show-error "$WORKER_URL/api/automation-token" "\${AUTH[@]}")"
+          ACTIVE="$(curl --fail-with-body --silent --show-error "$WORKER_URL/api/automation-token" "${AUTH[@]}")"
           test "$(printf '%s' "$ACTIVE" | jq -r '.active and (.last4 | length == 4)')" = "true"
           DENIED="$(curl --silent --output /dev/null --write-out '%{http_code}' "$WORKER_URL/api/automation-token" -H "Authorization: Bearer $AUTOMATION_TOKEN")"
           test "$DENIED" = "401"
 
-          curl --fail-with-body --silent --show-error -X DELETE "$WORKER_URL/api/automation-token" "\${AUTH[@]}" >/dev/null
-          AFTER="$(curl --fail-with-body --silent --show-error "$WORKER_URL/api/automation-token" "\${AUTH[@]}")"
+          curl --fail-with-body --silent --show-error -X DELETE "$WORKER_URL/api/automation-token" "${AUTH[@]}" >/dev/null
+          AFTER="$(curl --fail-with-body --silent --show-error "$WORKER_URL/api/automation-token" "${AUTH[@]}")"
           test "$(printf '%s' "$AFTER" | jq -r '.ok and (.active == false)')" = "true"
           echo "PASS: Pages HTTP $PAGE_STATUS; isolated Worker HTTP $WORKER_STATUS; register → token create → status → scope denial → revoke → inactive."
           echo "Pages preview: $PAGES_URL/?gateway=$WORKER_URL"
