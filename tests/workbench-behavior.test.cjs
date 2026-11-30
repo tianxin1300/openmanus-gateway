@@ -338,6 +338,8 @@ function mergeHarness(options = {}) {
   const compareQueue = (options.compares || [[{ filename: "src/app.js" }]]).slice();
   const calls = { gh: [], rejects: [], merges: [], deletes: [], history: [] };
   const merge = loadFunction("codeWorkbenchBranchMergeUnlocked", {
+    codeTaskManifestLoad: async (_env,_user,_repo,id) => options.manifest || { task_id: id, allowed_paths: ["**"], exit_checks: [] },
+    codeTaskLoad: async () => options.taskRecord || { runs: [] },
     codeRepoOk: () => true,
     codePushGuard: (_env, _user, _repo, filePath) => options.guard && options.guard(filePath) || "",
     codeWorkbenchBranchKey: () => branchKey,
@@ -467,6 +469,52 @@ test("WB-MERGE-08: a no-change branch is cleaned up without creating a merge com
   assert.equal(h.calls.merges.length, 0);
   assert.equal(h.calls.deletes.length, 1);
   assert.equal(h.kv.values.has(branchKey), false);
+});
+
+
+test("WB-MERGE-09: current branch head cannot merge without a successful verification run", async () => {
+  const h = mergeHarness({ manifest: { task_id: "task-test-task-12345678", allowed_paths: ["**"], exit_checks: ["verification_before_acceptance"] } });
+  const result = await h.merge({ KV: h.kv }, user, { repo, branch, accepted_paths: ["src/app.js"] });
+  assert.equal(result.ok, false);
+  assert.equal(result.verification_required, true);
+  assert.equal(h.calls.merges.length, 0);
+});
+
+test("WB-MERGE-10: verification for an older head SHA cannot authorize the current branch", async () => {
+  const h = mergeHarness({
+    manifest: { task_id: "task-test-task-12345678", allowed_paths: ["**"], exit_checks: ["verification_before_acceptance"] },
+    taskRecord: { runs: [{ kind: "verify", workflow: "verify-project.yml", status: "completed", conclusion: "success", ref: branch, head_sha: "c".repeat(40) }] }
+  });
+  const result = await h.merge({ KV: h.kv }, user, { repo, branch, accepted_paths: ["src/app.js"] });
+  assert.equal(result.ok, false);
+  assert.equal(result.verification_required, true);
+  assert.equal(h.calls.merges.length, 0);
+});
+
+test("WB-MERGE-11: matching successful verification and explicit file review satisfy manifest exit checks", async () => {
+  const h = mergeHarness({
+    manifest: { task_id: "task-test-task-12345678", allowed_paths: ["**"], exit_checks: ["verification_before_acceptance", "accepted_paths_reviewed"] },
+    taskRecord: { runs: [{ kind: "verify", workflow: "verify-project.yml", status: "completed", conclusion: "success", ref: branch, head_sha }] }
+  });
+  const result = await h.merge({ KV: h.kv }, user, { repo, branch, accepted_paths: ["src/app.js"] });
+  assert.equal(result.ok, true);
+  assert.equal(h.calls.merges.length, 1);
+});
+
+test("WB-MERGE-12: preview exit check blocks merge until a real ready preview is recorded", async () => {
+  const h = mergeHarness({ manifest: { task_id: "task-test-task-12345678", allowed_paths: ["**"], exit_checks: ["preview_ready_before_merge"] } });
+  const result = await h.merge({ KV: h.kv }, user, { repo, branch, accepted_paths: ["src/app.js"] });
+  assert.equal(result.ok, false);
+  assert.equal(result.preview_required, true);
+  assert.equal(h.calls.merges.length, 0);
+});
+
+test("WB-MERGE-13: accepted-path review exit check requires an explicit accepted_paths array", async () => {
+  const h = mergeHarness({ manifest: { task_id: "task-test-task-12345678", allowed_paths: ["**"], exit_checks: ["accepted_paths_reviewed"] } });
+  const result = await h.merge({ KV: h.kv }, user, { repo, branch });
+  assert.equal(result.ok, false);
+  assert.equal(result.review_required, true);
+  assert.equal(h.calls.merges.length, 0);
 });
 
 test("WB-DISCARD-01: a mismatched branch name cannot delete the currently recorded branch", async () => {
