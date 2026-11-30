@@ -125,7 +125,7 @@ test('TASK-LINEAGE-10: workflow dispatch binds task_id to the authenticated proj
   );
   const record = { branch: 'code/feature', task_id: 'task-expected' };
   const env = { KV: { get: async () => record, put: async () => {} } };
-  const mismatch = await context(env, 'user', { repo: 'owner/project', ref: 'code/feature', task_id: 'task-other' });
+  const mismatch = await context(env, 'user', { repo: 'owner/project', ref: 'code/feature', task_id: 'task-other-123' });
   assert.equal(mismatch.status, 409);
   assert.match(mismatch.msg, /task_id/);
   const matched = await context(env, 'user', { repo: 'owner/project', ref: 'code/feature', task_id: 'task-expected' });
