@@ -73,10 +73,11 @@ test('TASK-WORKFLOW-03: matching task id is returned unchanged for verify/deploy
 });
 
 test('TASK-WORKFLOW-04: legacy branch without task_id is linked before workflow dispatch', async () => {
-  const helpers = loadTaskHelpers({
-    crypto: { randomUUID: () => 'a1b2c3d4-e5f6-4789-8abc-0123456789ab' }
-  });
   let saved = null, recorded = null;
+  const helpers = loadTaskHelpers({
+    crypto: { randomUUID: () => 'a1b2c3d4-e5f6-4789-8abc-0123456789ab' },
+    codeTaskRecord: async (...args) => { recorded = args; return null; }
+  });
   const env = { KV: {
     get: async () => ({ branch: 'code/legacy', project: 'legacy', task_id: '' }),
     put: async (_key, value) => { saved = JSON.parse(value); }
@@ -87,7 +88,8 @@ test('TASK-WORKFLOW-04: legacy branch without task_id is linked before workflow 
   });
   assert.equal(result.ok, true);
   assert.equal(saved.task_id, result.task_id);
-  assert.equal(recorded, null, 'the helper must not invent a task record when the adapter is not provided');
+  assert.equal(recorded[3], result.task_id);
+  assert.equal(recorded[4].event.type, 'legacy_branch_linked');
 });
 
 test('TASK-WORKFLOW-05: malformed task ids and unauthorized repositories fail before dispatch', async () => {
