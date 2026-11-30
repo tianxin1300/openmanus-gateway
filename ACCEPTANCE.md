@@ -1045,3 +1045,19 @@ npm test
 - #60 已 closed、unmerged；#203 是当前 open 的自动化令牌整合候选，base=main。不要继续把 #60 标记为 open，也不要在未比较 #203 与 #60 实际差异前合并 #203。
 
 这组 compare 结果是当前整合顺序的硬门槛：先重建最新父链，再移植测试/功能增量；不能仅凭 PR base 字段或 mergeable=true 判断无重复、无遗漏。当前没有执行 rebase、force-push、合并或分支覆盖。
+### 6.4 功能堆栈祖先同步检查（2026-11-30 16:25 UTC）
+
+以下 compare 结果按父 PR 当前 head → 子 PR 当前 head 核对；ahead/behind 不等同于文件差异数。behind 大于 0 表示子分支缺少父分支后续提交，必须先整合父分支再合并：
+
+- #141 → #144：ahead 47 / behind 0，祖先同步。
+- #144 → #148：ahead 4 / behind 50，明显分叉；#148 当前 mergeable=false，不得合并。
+- #148 → #150：ahead 15 / behind 0，祖先同步。
+- #150 → #153：ahead 7 / behind 8，子分支落后 8 个父提交。
+- #153 → #155：ahead 7 / behind 0，祖先同步。
+- #155 → #157：ahead 2 / behind 2，子分支与父分支分叉。
+- #157 → #165：ahead 3 / behind 0，祖先同步。
+- #165 → #167：ahead 11 / behind 0，祖先同步。
+- #167 → #170：ahead 38 / behind 0，祖先同步。
+- #170 → #175：ahead 133 / behind 0；#175 仍冻结，不能因 ancestry 同步而解冻。
+
+功能链中 #144/#148、#150/#153、#155/#157 三处必须先重整分支祖先；其余 ahead/behind=0 的堆叠关系可继续做差异与验收审查，但仍不能仅凭同步就合并。
