@@ -1066,3 +1066,8 @@ npm test
 Cloudflare 官方 API 文档对 GET /accounts/{account_id}/pages/projects/{project_name}/upload-token 明确要求至少 Pages Write；Direct Upload CI 指引将其列为 Account → Cloudflare Pages → Edit。当前日志中 “User Details Read / Memberships Read” 是 Wrangler 读取用户资料/成员角色时的提示，不是 upload-token 接口声明的部署权限。修复方向应核对 CLOUDFLARE_API_TOKEN 是否包含目标账户的 Cloudflare Pages:Edit（Pages Write），并确认 CLOUDFLARE_ACCOUNT_ID 对应项目 zhineng 所属账户；无需为此额外授予用户资料读取权限。
 
 官方依据：Cloudflare API Get upload token（Accepted Permissions: Pages Write）与 Pages Direct Upload CI 指引（Account / Cloudflare Pages / Edit）。
+## 2026-11-30 16:35 UTC — PR #132 Search Pool API schema correction
+- PR #132 的实际 runtime 已固定调用现有 Search Pool，且 webSearchEvidence 返回 provider CONNECTORS_SEARCH_POOL；但 /openmanus_tools.yaml 的 OpenAPI schema 仍错误声明 enum [SearXNG]。这是实际 API 契约不一致，不是仅分支名陈旧。
+- 已在 PR #132 隔离分支提交最小修复：worker.js 将 provider enum 改为 CONNECTORS_SEARCH_POOL；tests/code-mode-providers.test.cjs 新增 schema/runtime 一致性回归测试。提交 abe57e5505a38d457c2a4e341972b9e3b9485d23。
+- 此提交尚无 Actions run（按 head_sha 查询返回 0）；旧 run 46203863365 对应旧 SHA c50de002932657de354ee0f25dc33e36ec0c18b3，不得拿来证明新修复通过。PR #132 仍 Draft、base=main、mergeable=false；未合并、未改 main。
+- 分支名和测试中的 SEARXNG_URL 负向 fixture 是历史/反向兼容测试标识，不是 runtime provider；后续验收重点是 API schema 现在与 CONNECTORS_SEARCH_POOL 对齐。
