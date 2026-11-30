@@ -991,3 +991,7 @@ npm test
 - 本次 Node/Build 成功不代表 Pages Preview 或 iPhone/iPad Playwright 成功；它们在 push 触发时 skipped。
 - 没有进行实体 iPhone/iPad 操作，也没有生产部署。
 - 下一步先处理上述历史 E2E 遗留 ref 的安全清理，再继续审计尚有独有提交的 PR 素材；每次只提取 main 缺少且依赖完整的功能单元。
+
+### 文档同步说明
+- 当前 main HEAD 为 docs-only commit `bfae4ce719cf02ef8f1302d3d79d22d9a24e7dd6`，仅修改本文件、`PROJECT-HANDOFF-2026-11-30.md`、`PROJECT-MEMORY.md` 三份记录；不改变 Worker、前端或测试代码。
+- 真实 Runtime 验收所用代码 HEAD 仍是 `01b0f83084d8f0dc696e647b26478e0146433ade`；Node/Build 验收代码 SHA 为 `c037910c6dcd2000ea9f704cc1e90fb9a9d7f21a`。

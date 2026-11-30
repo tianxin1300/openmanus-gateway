@@ -72,3 +72,7 @@
 - 从 PR #144 提取 workflow trigger contract test；PR #175 保持 Draft/冻结且未修改。#148/#153/#157/#165/#167/#170 无 main 缺失的独有提交；#132 的 SearXNG UI 不移植，main 保持 Search Pool。
 - 仍有一个历史取消运行留下的临时分支 `e2e-workbench-runtime-46208325955`（来源 run `46208325955`，无 PR 引用）；当前 connector 没有删除 ref 操作，需单独清理。当前运行没有留下新的 refs。
 - 下一步：清理历史孤儿 ref；之后继续对有独有提交的 PR 做文件树/依赖审计。Pages Preview、移动端 Playwright 与实体设备验收仍未完成；不部署生产。
+
+### 文档同步说明
+- 后续 docs-only commit `bfae4ce719cf02ef8f1302d3d79d22d9a24e7dd6` 是当前 main HEAD，仅更新三份项目记录；不改变 Runtime 验收代码。
+- Runtime 验收代码 SHA 为 `01b0f83084d8f0dc696e647b26478e0146433ade`；Node/Build 验收代码 SHA 为 `c037910c6dcd2000ea9f704cc1e90fb9a9d7f21a`。
