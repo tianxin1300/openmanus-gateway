@@ -138,7 +138,7 @@ test('TASK-MANIFEST-07 manual workbench create, save, reject and merge all enfor
   const previewRefresh = between('async function codeWorkbenchPagesPreviewRefresh(', 'function codeTempPreview(');
   assert.ok(previewRefresh.includes('record.preview_head_sha = String(run.head_sha || "")'));
   assert.ok(previewRefresh.includes('record.preview_requested_head_sha'));
-  const confirm = between('async function codeConfirm(', 'async function codeTaskPhase(');
+  const confirm = between('async function codeConfirm(', 'async function codeChatEntry(');
   assert.ok(confirm.includes('codeTaskManifestLoad('));
   assert.ok(confirm.includes('verification_before_acceptance'));
   assert.ok(confirm.includes('verifyCurrentBranchHead'));
