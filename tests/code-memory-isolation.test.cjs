@@ -92,7 +92,7 @@ test('P2-MEM-005: each repository keeps its own newest 20 memory entries', async
 });
 
 test('P2-MEM-006: code-assist routes confirmation, user and AI memory through the resolved project repository', () => {
-  const start = worker.indexOf('async function codeAssist(env, user, raw, history)');
+  const start = worker.indexOf('async function codeAssist(env, user, raw, history');
   const end = worker.indexOf('const CODE_PROJECTS =', start);
   assert.ok(start >= 0 && end > start);
   const codeAssist = worker.slice(start, end);
