@@ -77,3 +77,13 @@
 - L4 Cloudflare Runtime run #46210108075（旧 head `fb396e151dff7569f393f26890b04e687933a4d9`）结果 109/110，唯一失败为 Worker `POST /api/code/rollback` HTTP 400：`当前项目没有可回滚的历史记录`；cleanup 成功且 main SHA 未变。
 - 当前 #136 head `2693769ebb09120d1ed1567193037c1841546d37` 相对失败 head 的 17 个提交不含 worker.js 变更；所以缺陷尚未证明修复，且当前 head 没有新的 L4 runtime 验证。
 - 后续需在当前 head 重新复现，再追查 merge history write/query/rollback lookup 数据流；不改测试来接受 HTTP 400。#136 保持 Draft。
+
+## 2026-11-30 16:13 UTC — 最新仓库状态与不可重复事项
+- GitHub 当前查询到 23 个 open PR。真实堆叠主链之一：#69 → #102 → (#111 → #210)；并行测试链 #102 → #133 → #136；#106 是 #102 的独立正式验收矩阵。功能链 #102 → #141 → #144 → #148 → #150 → #153 → #155 → #157 → #165 → #167 → #170 → #175。#61 是 main 上的 Phase 1 中间验证 PR，不应作为独立功能重复合并。
+- #114 已 closed/unmerged，独有 task_id workflow binding 与 child-run lineage 已移植到 #210；#210 基于 #111 并保留更严格的 codeTaskMatches。#67 已 closed/unmerged，由 #106 替代。#133 与 #136 继续保留为堆叠互补测试层。
+- #32、#175 冻结；#208 保持 Draft，禁止触碰/合并；main 和生产环境保持不动。
+- PR #136 当前 head 19320c7cd4feb28fa0e2e40293c094953c5c2e82 修复了回滚历史被操作审计挤出的根因：commit history 与 audit history 分开保留，各 20 条；新增 P2-HISTORY-007。Actions run 46456884398 的 Node TAP 509/509 passed、Build checks success，但 Pages upload-token 返回 Cloudflare Authentication error code 10000，导致 Playwright 与 GitHub E2E skipped；L4 Runtime 未重跑。不要重跑 Node 509 项或把它写成整体验收通过。
+- PR #210 run 46449687748 同样因 Cloudflare Pages upload-token 认证错误失败。Workflow 对 CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID 的引用一致；不能读取 Secret 值。需要目标 Cloudflare 账户的 Pages 部署权限修复后再跑部署验证。
+- Runtime E2E workflow 当前为 workflow_dispatch only；当前连接器没有可用 dispatch 动作。不要擅自修改 workflow trigger 或在 KV quota 约束下重复触发。
+- #136 修复前旧 Runtime run 46210108075 为 109/110，唯一 rollback HTTP 400；当前修复结论是代码修复已提交、Node 回归通过、L4 待复验，不是运行时已通过。
+- 不重复提交已经通过的 509 项 Node 测试；只验证受影响层。所有状态变化必须对应 commit SHA、run ID 和具体步骤日志。
