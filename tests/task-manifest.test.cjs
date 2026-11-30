@@ -126,4 +126,8 @@ test('TASK-MANIFEST-07 manual workbench create, save, reject and merge all enfor
   assert.ok(save.includes('codeTaskManifestLoad(') && save.includes('codeTaskManifestResolvePath('));
   assert.ok(reject.includes('codeTaskManifestLoad(') && reject.includes('codeTaskManifestResolvePath('));
   assert.ok(merge.includes('codeTaskManifestLoad(') && merge.includes('codeTaskManifestResolvePath('));
+  assert.ok(merge.includes('verification_before_acceptance'));
+  assert.ok(merge.includes('preview_ready_before_merge'));
+  assert.ok(merge.includes('accepted_paths_reviewed'));
+  assert.ok(merge.includes('run.head_sha') && merge.includes('===expectedHeadSha'));
 });
