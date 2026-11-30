@@ -130,4 +130,8 @@ test('TASK-MANIFEST-07 manual workbench create, save, reject and merge all enfor
   assert.ok(merge.includes('preview_ready_before_merge'));
   assert.ok(merge.includes('accepted_paths_reviewed'));
   assert.ok(merge.includes('run.head_sha') && merge.includes('===expectedHeadSha'));
+  assert.ok(merge.includes('preview_head_sha===expectedHeadSha'));
+  const previewRefresh = between('async function codeWorkbenchPagesPreviewRefresh(', 'function codeTempPreview(');
+  assert.ok(previewRefresh.includes('record.preview_head_sha = String(run.head_sha || "")'));
+  assert.ok(previewRefresh.includes('record.preview_requested_head_sha'));
 });
