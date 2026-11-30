@@ -98,3 +98,4 @@
 - #141→#144 ahead47/behind0；#144→#148 ahead4/behind50（分叉，#148 mergeable=false）；#148→#150 ahead15/behind0；#150→#153 ahead7/behind8；#153→#155 ahead7/behind0；#155→#157 ahead2/behind2；#157→#165 ahead3/behind0；#165→#167 ahead11/behind0；#167→#170 ahead38/behind0；#170→#175 ahead133/behind0（#175仍冻结）。
 - #144/#148、#150/#153、#155/#157 三处先重整祖先关系；成功的子 PR test-project run 不能证明父链已整合。#141/#144 当前 head 没有从 PR-triggered workflow 查询到对应 run，需补充当前 head 证据后再判定。
 - 当前没有执行 rebase、force-push、PR retarget 或 merge。
+- Cloudflare 官方 API 文档确认 upload-token GET endpoint 的 Accepted Permissions 是 Pages Write；Direct Upload CI 文档将其对应为 Account → Cloudflare Pages → Edit。下一步只需核对 CLOUDFLARE_API_TOKEN 是否含目标账户 Pages:Edit/Pages Write，且 CLOUDFLARE_ACCOUNT_ID 指向 zhineng 所属账户。Wrangler 的 User Details Read / Memberships Read 提示不是该 endpoint 要求，不要把额外用户资料权限误当修复条件。
