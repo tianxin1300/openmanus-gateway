@@ -334,3 +334,4 @@ Compare 使用明确的提交 SHA，而非 PR 标题或分支名。结果如下�
 当前已有成功 Actions 证据的子分支仍只代表各自 head 的测试，不代表父链已整合：#148 run 46258525076、#150 run 46267941705、#153 run 46382586769、#155 run 46386021616、#157 run 46263945053、#165 run 46270727470、#167 run 46275969100、#170 run 46281098932 均为对应 head 的 test-project success。#141/#144 当前 head 未从 PR-triggered workflow 查询到对应 run；不要用旧提交结果代替当前 head 证据。
 
 这些 compare 结果说明，当前下一步不是盲目合并整个堆栈，而是先解决 #144/#148、#150/#153、#155/#157 三处 ancestry gap，再验证每条分支合入后的整体差异。
+- Cloudflare 官方 API 文档确认 upload-token GET endpoint 的 Accepted Permissions 是 Pages Write；Direct Upload CI 文档将其对应为 Account → Cloudflare Pages → Edit。下一步只需核对 CLOUDFLARE_API_TOKEN 是否含目标账户 Pages:Edit/Pages Write，且 CLOUDFLARE_ACCOUNT_ID 指向 zhineng 所属账户。Wrangler 的 User Details Read / Memberships Read 提示不是该 endpoint 要求，不要把额外用户资料权限误当修复条件。
