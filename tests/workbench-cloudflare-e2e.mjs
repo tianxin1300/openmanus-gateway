@@ -9,6 +9,7 @@ const runId = process.env.GITHUB_RUN_ID || String(Date.now());
 const owner = repo.split("/")[0];
 const actor = "workbench-e2e";
 const baseBranch = `e2e-workbench-runtime-${runId}`;
+const taskId = `task-runtime-e2e-${runId}`;
 const testPath = `e2e-workbench-runtime-${runId}.txt`;
 let tempBranch = "";
 
@@ -95,16 +96,21 @@ try {
   await gh("git/refs", "POST", { ref: `refs/heads/${baseBranch}`, sha: mainRef.object.sha });
   const created = await worker("/api/code/branch/create", {
     method: "POST",
-    body: { repo, project: `runtime-e2e-${runId}`, base: baseBranch }
+    body: { repo, project: `runtime-e2e-${runId}`, base: baseBranch, task_id: taskId }
   });
   tempBranch = created.branch || "";
   assert.equal(created.ok, true, `real branch/create route failed: ${created.msg || ""}`);
+  assert.equal(created.task_id, taskId, "real branch/create must persist the supplied task id");
   assert.ok(tempBranch.startsWith("code/"), "Worker must create a guarded code/ branch");
+  const taskCreated = await worker(`/api/code/tasks?repo=${encodeURIComponent(repo)}&task_id=${encodeURIComponent(taskId)}`);
+  assert.equal(taskCreated.ok, true, "task record must be readable by its authorized owner and repo");
+  assert.equal(taskCreated.task.task_id, taskId);
+  assert.equal(taskCreated.task.branch, tempBranch);
 
   // A second create call must return the same persisted branch, not create another one.
   const duplicate = await worker("/api/code/branch/create", {
     method: "POST",
-    body: { repo, project: `runtime-e2e-${runId}`, base: baseBranch }
+    body: { repo, project: `runtime-e2e-${runId}`, base: baseBranch, task_id: taskId }
   });
   assert.equal(duplicate.ok, true);
   assert.equal(duplicate.branch, tempBranch, "idempotent create must reuse the persisted branch");
@@ -132,12 +138,18 @@ try {
   // Exercise the real HTTP merge route, DO lock, GitHub merge transaction, and KV history.
   const merged = await worker("/api/code/branch/merge", {
     method: "POST",
-    body: { repo, branch: tempBranch, summary: `Cloudflare Worker runtime E2E ${runId}` }
+    body: { repo, branch: tempBranch, task_id: taskId, summary: `Cloudflare Worker runtime E2E ${runId}` }
   });
   assert.equal(merged.ok, true, `real branch/merge route failed: ${merged.msg || ""}`);
   assert.equal(merged.merged, true);
+  assert.equal(merged.task_id, taskId, "merge result must retain the parent task id");
   assert.equal(merged.branch_deleted, true);
   assert.ok(merged.commit_sha, "merge route must return the real resulting commit SHA");
+
+  const taskCommitted = await worker(`/api/code/tasks?repo=${encodeURIComponent(repo)}&task_id=${encodeURIComponent(taskId)}`);
+  assert.equal(taskCommitted.ok, true);
+  assert.equal(taskCommitted.task.stage, "committed");
+  assert.ok(taskCommitted.task.events.some(event => event.type === "committed"), "task timeline must retain the merge event");
 
   const current = await worker(`/api/code/branch/current?repo=${encodeURIComponent(repo)}`);
   assert.equal(current.active, false, "KV branch record must be removed after successful merge");
@@ -164,7 +176,7 @@ try {
   const cleanupErrors = [];
   if (tempBranch) {
     try {
-      await worker("/api/code/branch/discard", { method: "POST", body: { repo, branch: tempBranch } });
+      await worker("/api/code/branch/discard", { method: "POST", body: { repo, branch: tempBranch, task_id: taskId } });
     } catch (error) {
       console.error("Worker discard cleanup warning:", error.message);
     }

@@ -29,8 +29,12 @@ export default {
       }
       if (url.pathname === "/__e2e/kv/history" && request.method === "GET") {
         if (!env.KV) return json({ ok: false, msg: "KV is not bound" }, 503);
-        const rows = await env.KV.get("code:history:workbench-e2e", "json");
-        return json({ ok: true, rows: rows || [] });
+        const repo = String(env.CODE_REPOS || "").split(",").map(value => value.trim()).find(Boolean) || "";
+        const user = String(env.CODE_OWNER || "workbench-e2e").slice(0, 120);
+        if (!repo) return json({ ok: false, msg: "CODE_REPOS is not configured" }, 503);
+        const key = "code:history:" + user + ":" + repo.toLowerCase().slice(0, 160);
+        const rows = await env.KV.get(key, "json");
+        return json({ ok: true, key, rows: rows || [] });
       }
       return json({ ok: false }, 404);
     }
