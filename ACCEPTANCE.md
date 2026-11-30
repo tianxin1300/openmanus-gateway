@@ -1603,3 +1603,45 @@ npm test
 3. 只有确认 main 已有相同实现且有验收证据，才标记去重；旧 Worker/Workflow 不能整份覆盖 main，必须提取增量。
 4. 通过去重、冲突检查和受影响测试后可直接合并 main；不需要逐个 PR 再申请授权。合并记录须含源/目标 SHA、差异结论、测试 run、合并 SHA 和合并后验证。
 5. 此快照是完整枚举，不等于213个PR和130个分支已逐文件审计完成。逐文件差异矩阵仍按功能价值分批推进，不能把“已列入清单”冒充“已审计”。
+
+
+## 34. Open PR 依赖关系与 main 差异初筛（2026-12-01）
+
+本节用两种证据交叉判断，避免把“分支落后 main”误判成待合并删除：
+- PR compare API 的 ahead/behind 与 merge-base 文件列表，用来识别分支提交是否已进入 main。
+- Git tree 对比，用来核对指定路径的 blob SHA；分支树与 main 的整体差异会包含 main 后续新增文件，不能直接把所有缺失路径当成 PR 删除。
+- 对 stacked PR，必须同时比较 PR head 与其 base branch，分离继承的上游内容和该 PR 自己的增量。
+
+### 22 个 Open PR 的第一轮结论
+
+**14 个 PR 没有独立 ahead commits，compare main→head 无新增文件差异**：#175、#170、#167、#165、#157、#153、#148、#144、#141、#136、#133、#111、#106、#102。它们的内容已通过后续合并/后代分支进入 main；不需要重复搬运，但仍保留为历史素材与来源证据。
+
+**8 个 PR 仍有需要继续审计的增量**：
+
+| PR | Base 依赖 | 相对 main 的初筛 | 下一步 |
+|---:|---|---|---|
+| #213 | main | 8个文件，当前原子任务清单实现 | 完成全矩阵测试；通过后 squash 合并 |
+| #214 | main | 3个文档文件 | 当前头 CI 通过后合并；文档含完整 PR/分支清单与用户合并规则 |
+| #210 | #111 分支 | 相对 main 有9个 merge-base 文件差异；但相对 #111 base 自身只有3个文件增量：`worker.js`、`tests/workbench-acceptance.test.cjs`、`tests/task-id-workflow-context.test.cjs` | 与 #213 先后整合，避免 worker.js 冲突；审查 task_id 来源、生命周期继承及E2E |
+| #150 | #148 分支 | 相对 #148 base 有6个文件变化；相对 main 主要剩5个 workflow/测试文件，无新增 frontend/Worker 功能 | 评估移动端测试覆盖与 workflow 改动；不重复搬运 main 已有 UI |
+| #155 | #153 分支 | 相对 main 仅1个独有测试文件变化：`tests/workbench-ui.spec.cjs` | 审查这一条补充断言是否覆盖真实缺口；属于测试增量，不是新编辑器实现 |
+| #132 | main 旧基线 | SearXNG 搜索证据相关分支，Worker/frontend/provider tests/wrangler/README 有差异 | 用户已明确淘汰“只用 SearXNG”；不整支合并，只检查是否有与供应商无关、仍缺失的搜索证据/适配层价值 |
+| #61 | main 旧基线 | 26个 merge-base 文件差异；其中 Cron Issue Agent、账户 token、部分 workflow 文件与 main blob 相同，另有旧 Worker/Preview/workbench 测试差异 | 逐文件提取 main 缺失增量；不以旧版 Worker 或旧 workflow 覆盖 main |
+| #69 | #61 分支 | 累计31个 merge-base 文件差异；相对 #61 base 自身有16个文件增量。Cron Issue Agent 多个核心文件已与 main 相同；PR69 的 Worker/Preview workflow 版本明显旧于 main | 重点核对 codeLLM 60秒轮换/一轮耗尽测试、队列选择、项目注册/历史隔离测试；只提取仍缺的增量，不整支合并 |
+
+### Stacked PR 的正确合并顺序
+
+- #210 依赖 #111；#111 本身已无独立 ahead commits，因此把 #210 的3个独有文件增量移植到最新 main/PR213 后的集成分支，不重复合并 #111。
+- #150 依赖 #148；#148 已在 main，无需重搬 #148，只审查 #150 的移动端测试与 workflow 增量。
+- #155 依赖 #153；#153 已在 main，只审查 #155 的独有 UI 测试断言。
+- #69 依赖 #61；先分别审查 #61 相对 main 的独有增量，再审查 #69 相对 #61 的16文件增量。不能把 #69 的累计差异误认为全是 #69 自己的新功能。
+- #132 是旧 main 基线分支；即使 PR 仍 Open/Draft，也不能直接以旧 Worker 覆盖当前 main。
+
+### 已知文件差异风险
+
+- PR #69 的 `worker.js` 和 Preview workflows 比 main 旧；整文件合并会回退 main 已有功能。
+- PR #150 的 `deploy-branch-preview.yml` 等文件在 base→head 有变化，但最终与 main 内容一致的路径不能重复搬运。
+- PR #210 与 PR #213 都改动 `worker.js` 和 Workbench 测试；先合并 #213，再按 PR #210 的 base-relative 3文件增量移植和回归，避免直接合并产生重复/冲突。
+- PR #132 的 SearXNG 供应商实现不作为目标架构；只允许提取与搜索供应商无关且经验证仍缺失的部分。
+
+**状态声明**：以上是22个 Open PR 的第一轮依赖与差异初筛，不代表其余 Closed PR 已全部逐文件审计。所有 213 个 PR 和 130 条分支仍在完整素材池中；后续按同一套 tree/blob + merge-base 方法继续审计 Closed、Merged 与历史分支。
