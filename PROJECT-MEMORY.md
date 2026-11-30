@@ -104,3 +104,46 @@
 - 已在 PR #132 隔离分支提交最小修复：worker.js 将 provider enum 改为 CONNECTORS_SEARCH_POOL；tests/code-mode-providers.test.cjs 新增 schema/runtime 一致性回归测试。提交 abe57e5505a38d457c2a4e341972b9e3b9485d23。
 - 此提交尚无 Actions run（按 head_sha 查询返回 0）；旧 run 46203863365 对应旧 SHA c50de002932657de354ee0f25dc33e36ec0c18b3，不得拿来证明新修复通过。PR #132 仍 Draft、base=main、mergeable=false；未合并、未改 main。
 - 分支名和测试中的 SEARXNG_URL 负向 fixture 是历史/反向兼容测试标识，不是 runtime provider；后续验收重点是 API schema 现在与 CONNECTORS_SEARCH_POOL 对齐。
+
+## 2026-12-01 Actions 红叉排查与交接更新（01:50 +08:00）
+
+### 本次检查范围（避免把“列表扫描”写成“全部日志已读”）
+- GitHub Actions API 当前报告总计 **2,767** 条 workflow runs。
+- 已分页读取最新 **5 页 / 500 条 run 元数据**，覆盖时间约 2026-11-29 12:58 UTC 至 2026-11-30 16:39 UTC；这只是最新500条，不是全部2,767条。
+- 这500条元数据中状态统计：success 206、failure 132、cancelled 90、skipped 57、action_required 15（同一提交的重复触发/重试均单独计数，不等于132个独立代码缺陷）。
+- **尚未逐一读取132条 failure 的完整 job logs**。不得将当前结果表述为“全部红叉已查完”。下一步应按 workflow、head SHA、失败根因去重，再读取每类代表性日志和仍影响当前 head 的日志。
+- 连接器当前具备 Actions run/job/log 读取能力和失败 job 重试能力；未发现需要用户额外补 GitHub Actions 权限的证据。当前工具接口没有 workflow_dispatch 操作，因此不能通过本连接器手动 dispatch 任意工作流。
+
+### 已读取日志并确认的具体失败
+1. **PR #144 / run 46462734738 / job 142003078739**：test-project 的 Node TAP 为 317 tests、316 pass、1 fail。唯一失败 P2-MEM-006: code-assist routes confirmation, user and AI memory through the resolved project repository，位于 tests/code-memory-isolation.test.cjs:94；断言 assert.ok(start >= 0 && end > start) 在源码中找不到预期区段。待继续核对测试截取逻辑与 Worker 实际路由，不得先改测试绕过。
+2. **PR #141 / run 46431226441 / job 141891230491**：Cloudflare Build 诊断请求返回 HTTP 404、Cloudflare code 12040，信息为该临时 script tag 没有对应 Build configuration。此项是诊断工作流对“配置必然存在”的假设不成立；不是 GitHub Actions 权限错误，也不能直接认定应用部署失败。
+3. **PR #208 / run 46391704098 / job 141755485944**：真实 Worker E2E 在 /api/code/branch/merge 收到 HTTP 400 / status 409，confirmation_required=true，提示合并到 main 或重试清理需要明确确认。日志先证明 main SHA 未变且临时 refs 已清理；cleanup 尾部结果仍需从完整 job log 核对。PR #208 必须保持 Draft，不得修改。
+4. **PR #136 / run 46456873581**：Node tests 与 Build checks 通过，但 Pages Preview 部署阶段因 Cloudflare upload-token API 返回 Authentication error code 10000 失败；不能把整个 workflow 说成全绿。后来用户更新 Cloudflare token 权限后，已对失败任务发起重试；应以重试 attempt 的最新 run/job 状态为准，不能沿用旧失败或旧成功结论。
+5. **PR #136 回滚历史修复**：当前 head 19320c7cd4feb28fa0e2e40293c094953c5c2e82 包含 worker.js 与 tests/code-history-isolation.test.cjs 的最小修复。已确认原故障是 workbench_discard 审计行挤掉旧 commit history；提交类与审计类分开保留，各最多20条。此前 run 46456884398 日志显示 509/509 Node tests passed，但 Cloudflare preview/E2E 状态必须独立判定。
+
+### 最新500条 run 元数据中需优先去重核查的失败簇
+- code/task-lifecycle-20261130：最新100条中有大量连续 test-project 失败、取消和成功运行。很多是同一分支连续提交的历史运行；先按 SHA 和失败测试名去重，不能把每个取消/旧失败都当当前阻塞，也不能重复跑已通过测试。
+- code/auto-debug-item2-20261129：最新列表出现 test-project 失败 run 46462734738、46462715753，以及 deploy-branch-preview 失败 run 46462712172、46462667625；应分别检查 job logs，确认是否是同一 workflow 定义/触发器重复声明修复前后的历史结果。
+- integration/task-id-lineage-consolidation-20261130：run 46448959858、46448624689 为失败；另有 preview run 46449745714。需确认失败是否影响当前 head，以及预览是否针对相同 SHA。
+- diagnostic/cloudflare-build-readonly-20261130：Build diagnostic runs 46431226441、46431139738；优先确认当前诊断 workflow 是否已针对 code 12040 做“未配置”分支处理。
+- integration/workbench-stack-main-20261130：Runtime run 46391704098 已确认存在显式确认缺失的阻塞；保持 PR #208 Draft，不对其进行修改。
+- 较早的 #61、#69、#102 失败记录曾在前一轮列表中被标记待查；本次500条摘要尚未取得它们的完整日志根因，仍列为未完成核查。
+
+### PR 功能链祖先关系（此前已实查，继续有效，非本次重新比较）
+- #141 → #144：ahead 47 / behind 0。
+- #144 → #148：ahead 4 / behind 50，明显分叉；#148 mergeable=false。
+- #148 → #150：ahead 15 / behind 0。
+- #150 → #153：ahead 7 / behind 8，子分支落后父分支8个提交。
+- #153 → #155：ahead 7 / behind 0。
+- #155 → #157：ahead 2 / behind 2，分叉。
+- #157 → #165：ahead 3 / behind 0。
+- #165 → #167：ahead 11 / behind 0。
+- #167 → #170：ahead 38 / behind 0。
+- #170 → #175：ahead 133 / behind 0；#175 仍冻结，不能解冻。
+- #144/#148、#150/#153、#155/#157 三处需先重整祖先；其余 ahead/behind=0 仅表示堆叠关系同步，不代表可直接合并。
+
+### 安全边界与下一步
+- 未修改 main、PR #208、冻结 PR #32/#175；未执行生产部署。
+- 不批量重跑失败 runs；先读取 job logs、按 SHA/测试名/错误指纹去重，区分代码缺陷、测试脆弱、Cloudflare 配置/凭据、预期确认保护、取消/旧历史运行。
+- 先完成 PR #144 P2-MEM-006 根因核对，再查 #61/#69/#102 与最新失败簇；每项记录 run ID、job ID、head SHA、失败测试/日志片段、归因和是否影响当前 head。
+- 本次只完成文档状态更新，不代表失败已修复或全部日志已审完。
