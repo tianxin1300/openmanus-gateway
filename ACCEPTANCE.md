@@ -900,3 +900,5 @@ npm test
 - 隔离修复分支：`fix/cloudflare-e2e-build-cleanup-race-20261130`。两个 GitHub API E2E 清理流程现在先查询 Worker Builds，等待每个临时分支的全部 Build 进入终态后再删除 refs；Workbench Merge helper 内部删除 head ref 的 API 调用也被同一等待保护。API 不可用或 8 分钟内未完成时保留相关 refs，避免再次用清理操作取消构建。
 - 当前验证：等待函数通过 `node --check`；模拟“同一分支有一个已完成 Build、另一个仍运行”的测试通过，确认会等到全部 Build 终态。未重跑完整 `npm test` / 378 项测试，避免重复消耗 Actions 资源；完整 E2E 验证待下一次受影响工作流运行。
 - 范围：未改 main、未改 PR #208、未合并、未部署生产。此项目前属于隔离修复分支上的待验证修复，不计为最终验收通过。
+
+- 2026-11-30 补充修复：Cloudflare Builds 列表 API 有分页；两个 E2E 等待函数现按 `result_info.total_pages` 遍历全部页，每页请求 `per_page=200`，避免只检查第一页漏掉仍运行的 Build。提交 `b49b88f2651831085538e99f7248af74442ca39f`；真实 E2E 验证仍待执行。
