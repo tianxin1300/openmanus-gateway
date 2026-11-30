@@ -299,3 +299,20 @@
 - 不把 Cloudflare Authentication error 归为代码缺陷；workflow 已正确引用 CLOUDFLARE_API_TOKEN 与 CLOUDFLARE_ACCOUNT_ID，日志确认 Wrangler 读到了自定义 token。
 - 不动 main、PR #208、#32、#175；不部署生产。
 - PR 先按父链验证、差异去重，再决定是否保留/合并；Draft/mergeable=true/旧 head 通过都不等于已验收。
+### 9.5 父分支过期/分叉核验（2026-11-30 16:20 UTC）
+
+Compare 使用明确的提交 SHA，而非 PR 标题或分支名。结果如下：
+
+| 比较 | ahead | behind | 判定 |
+|---|---:|---:|---|
+| #141 head 32887ca vs #102 current head 74422984 | 8 | 0 | 祖先同步；可作为当前项目全景链的优先验证候选 |
+| #111 head dd621f4 vs #102 current head 74422984 | 21 | 45 | #111 子链基线明显过期；先整合父链差异 |
+| #210 head af065a3 vs #111 head dd621f4 | 5 | 0 | #210 与 #111 同步，但继承 #111 对 #102 的 45 commits behind |
+| #133 head 64e5c77 vs #102 current head 74422984 | 7 | 45 | #133 测试分支基线过期；先整合 #102 最新提交 |
+| #136 head 19320c7 vs #133 head 64e5c77 | 48 | 7 | #136 比 #133 当前 head 少 7 个父提交；L4 修复测试不能掩盖这个 ancestry gap |
+| #106 head a9c8151 vs #102 current head 74422984 | 11 | 47 | 验收矩阵分支基线过期；内容可移植，旧分支不可直接并入 |
+
+因此，#111/#210、#133/#136、#106 虽然 PR base/head 字段看似堆叠，但当前提交图并非都与 #102 最新 head 同步。任何合并前必须在隔离分支重放/整合父分支新增提交，并重新核对文件差异与受影响测试。当前未做 rebase、force-push、PR retarget 或 merge。
+
+- PR #60 已由 GitHub 实时查询确认 closed、unmerged；PR #203 当前 open、Draft、base=main，是自动化令牌候选。#60/#203 不能只凭历史记录判为完全等价，仍需按实际文件 diff 审查。
+- 这轮没有重跑 Node 测试；只做 GitHub PR 元数据、提交 compare 和 Actions 日志读取。
