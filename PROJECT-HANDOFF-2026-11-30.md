@@ -197,3 +197,25 @@
 5. 完成以上后再继续 #69 → #102 → #141 → #144 → #148 → #150 → #153 → #155 → #157 → #165 → #167 → #170 依赖主链的合并前审查。
 6. #32、#175 继续冻结；#208 保持 Draft；不生产部署。
 
+
+
+## 11. 2026-11-30 最新整合补充
+
+### PR #111 / #114 / #210
+- #111 继续作为 durable task_id 主线。
+- #114 已关闭（unmerged），其独有 workflow task_id 校验和子运行血缘已移植到 Draft PR #210；#114 分支保留作审计来源。
+- #210 base 为 #111 head 分支，head `af065a30e5f6d6d39e172cf1a80177f526d121cc`。整合内容：共享 `codeWorkflowContext` 用于 verify/deploy/both；拒绝无效 task_id；任务绑定分支必须带匹配 task_id；子 Actions run、run-index、durable task run 记录继承父 task_id；preview/discard 记录保留 task_id。保留 #111 更严格的 `codeTaskMatches`，没有覆盖成 #114 较弱的条件判断。
+- #210 首轮 46448624689 暴露旧测试沙箱缺少 `codeNewTaskId` stub，修正后第二轮 Actions run #46449687748：Node 293/293、Build checks success。Pages Preview 阶段因 Cloudflare API `/pages/projects/zhineng/upload-token` 失败，Playwright 与 GitHub E2E 跳过；Workers Builds 外部 check failure（Build ID `961b7c64-b701-4cc9-b496-08272a960379`）。因此 #210 仍 Draft，不合并到 #111，等待平台检查可用后做 targeted preview/E2E。
+- #111 仍 open / Draft；Cloudflare Workers Builds 外部 check failure。#210 尚未合并，#111 不得标记最终完成。
+
+### PR #60 / #203
+- #60 已关闭（unmerged），关闭评论记录原因。Automation-token endpoint、UI 和测试与 #203 完全相同；#203 是唯一保留的 automation-token PR。
+- #60 其余独有改动未合并：旧版 studio 自动修复轮询与 #144 重叠；OpenRouter 动态 catalog 每次 codeLLM 调用额外请求目录，扩大已审核模型集合且增加外部网络延迟；wrangler cron 改成每分钟不符合 Issue Agent 30 分钟计划；PR60 smoke workflow 与专门 E2E 重复。
+- #203 仍 open / Draft；Node test run #46331195418 success、Pages success，但 Workers Builds 外部 check failure（Build ID `d88aa3f9-c81d-4bbb-a99a-bc954507c2f8`）。不得合并/生产部署。
+
+### 当前关闭与堆叠清单
+- 已关闭（unmerged）：#60、#67、#114。关闭原因均已写在 PR 讨论；相关分支没有删除。
+- 保留 Draft：#111、#133、#136、#106、#203、#210。
+- 堆叠：#136 base=#133 head；#210 base=#111 head。
+- 正式验收矩阵：#106；#67 不重开。
+- 冻结：#32、#175；#208 仍 Draft 且不合并。
