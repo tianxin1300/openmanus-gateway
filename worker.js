@@ -1062,6 +1062,17 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   if (!branchHead.ok || !/^[0-9a-f]{40}$/i.test(expectedHeadSha)) {
     return { ok: false, msg: "读取临时分支当前版本失败：" + (branchHead.msg || "缺少有效 head SHA") };
   }
+  const requiredChecks=new Set(Array.isArray(manifest.exit_checks)?manifest.exit_checks:[]);
+  if(requiredChecks.has("accepted_paths_reviewed")&&!Array.isArray(body.accepted_paths))return {ok:false,status:409,review_required:true,msg:"必须逐文件提交接受清单，并明确拒绝未接受文件后才能合并"};
+  if(requiredChecks.has("preview_ready_before_merge")&&(record.preview_status!=="ready"||!record.preview_url))return {ok:false,status:409,preview_required:true,msg:"当前任务的独立 Preview 尚未通过验证，拒绝将任务标记为可交付或合并"};
+  if(requiredChecks.has("verification_before_acceptance")){
+    const taskRecord=await codeTaskLoad(env,user,repo,record.task_id);
+    const verified=(Array.isArray(taskRecord&&taskRecord.runs)?taskRecord.runs:[]).some(run=>
+      run&&run.kind==="verify"&&run.workflow===CODE_VERIFY_WORKFLOW&&run.status==="completed"&&run.conclusion==="success"&&
+      String(run.ref||"")===String(record.branch||"")&&String(run.head_sha||"")===expectedHeadSha
+    );
+    if(!verified)return {ok:false,status:409,verification_required:true,msg:"必须先对当前临时分支的最新 head SHA 完成成功验证；旧 SHA 的测试结果不能作为本次验收证据"};
+  }
   const merged = await codeMergeTempBranch(env, repo, record.branch, record.baseBranch, String(body.summary || "Workbench: merge " + record.project), previousSha, expectedHeadSha);
   if (!merged.ok) return { ok: false, conflict: !!merged.conflict || merged.status === 409, files, msg: "合并失败，临时分支保留：" + merged.msg };
   let commitSha = String(merged.data && merged.data.sha || "");
@@ -1868,7 +1879,7 @@ async function codeWorkbenchEnsureManifest(env,user,repo,taskId,project,baseRef,
   objective:String(objective||("Workbench manual editing: "+project)).slice(0,1000),
   project,base_ref:baseRef,allowed_paths:allowedPaths,
   expected_outputs:["reviewable_change"],
-  exit_checks:["all_edits_within_allowed_paths","reviewable_change_staged","verification_before_acceptance","accepted_paths_reviewed","base_unchanged_before_merge"]
+  exit_checks:["all_edits_within_allowed_paths","reviewable_change_staged","verification_before_acceptance","preview_ready_before_merge","accepted_paths_reviewed","base_unchanged_before_merge"]
  });
  return result.ok?result:{ok:false,status:result.status||503,msg:result.msg||"工作台任务清单创建失败"};
 }
