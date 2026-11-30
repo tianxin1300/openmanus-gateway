@@ -50,6 +50,17 @@ jobs:
               with urllib.request.urlopen(request, timeout=45) as response:
                   return json.loads(response.read().decode("utf-8"))
           status_payload = get_json(base)
+          # Read current Workers Builds triggers for the Worker tag recorded by the historical Build.
+          worker_tag = "a59f2e84ff3c426d9e0ec9430a4e0de1"
+          triggers_payload = get_json(f"https://api.cloudflare.com/client/v4/accounts/{account}/builds/workers/{worker_tag}/triggers")
+          if triggers_payload.get("success") is not True:
+              raise SystemExit("Cloudflare Workers Builds trigger-list API returned an unsuccessful response.")
+          (root / "worker-triggers.json").write_text(json.dumps(clean(triggers_payload) if "clean" in globals() else triggers_payload, indent=2), encoding="utf-8")
+          for item in triggers_payload.get("result") or []:
+              print("Trigger: " + str(item.get("trigger_name", "unnamed")))
+              print("Trigger UUID: " + str(item.get("trigger_uuid", "not reported")))
+              print("Branch includes: " + json.dumps(item.get("branch_includes") or []))
+              print("Branch excludes: " + json.dumps(item.get("branch_excludes") or []))
           if status_payload.get("success") is not True:
               raise SystemExit("Cloudflare Build status API returned an unsuccessful response.")
           (root / "build.json").write_text(json.dumps(status_payload, indent=2), encoding="utf-8")
