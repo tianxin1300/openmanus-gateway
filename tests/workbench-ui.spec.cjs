@@ -527,6 +527,7 @@ test("mobile workbench opens a file, edits and saves only to its temp branch, th
 
   const editor = page.locator("#wb-editor textarea");
   await expect(editor).toBeVisible();
+  await expect(editor).toHaveValue("# 聚合体\n\n原始说明。\n");
   await editor.fill("# 聚合体\n\n修改后的说明。\n");
   await expect(page.locator("#wb-state")).toContainText("有未保存的修改");
 
