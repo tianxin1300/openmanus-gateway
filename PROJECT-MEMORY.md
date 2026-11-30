@@ -108,3 +108,11 @@
 - PR #203 分支落后 main 776 commits，无独有功能；其项目记忆改动带有过期状态。已关闭为未合并重复项，不能把此举误解为移除自动化令牌功能。
 - 开放 PR 数量从 21 降为 20；其余 PR 仍全部参与素材审计。
 - docs commit `6d56b68707926e2dc84cf893b17e7892234ccfa1` 的 test-project Run `46520220977`：664/664 Node pass、0 fail、0 skipped；Build success。Preview/Playwright/GitHub lifecycle/Workbench E2E skipped。
+
+
+## 2026-12-01 06:42 新对话执行状态
+- 当前仓库真实 PR 状态快照、14项进度、PR #213失败证据、下一步任务与不可重复事项以 `ACCEPTANCE.md` 第32节和 `PROJECT-HANDOFF-2026-11-30.md` 本次补记为准；不要沿用更早的过期 PR 数量/SHA。
+- 当前 main base SHA（本次 PR API）：`8cc5c063f2955a1d74b5a24dc486deaed86c18fb`。
+- PR #213 Open + Draft，head `e3ccf5bf937d0dd26a89e9aac9ba5bbd1370ce7b`；Actions Run `46527383008` failure。Playwright个人偏好保存测试被 `#auth-mask` 拦截，11 pass/1 fail/1 flaky；后续 WebKit/iPad/GitHub lifecycle/Workbench merge E2E skipped。禁止称全量验收通过或合并。
+- 第10项保持冻结，不重复专项执行；110/110 Cloudflare Runtime Run `46505108217` 已通过，不无故重跑。所有 PR（Draft/关闭/冻结）仍参加素材去重与独有功能提取。
+- 下一任务：定位 auth-mask 的真实原因；然后补齐 PR #213 manifest 原子并发保护、手动编辑所有写入口与退出条件门禁；验证后再进入第2项。
