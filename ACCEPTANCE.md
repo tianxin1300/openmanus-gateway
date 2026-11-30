@@ -1208,3 +1208,8 @@ npm test
 ### 分支状态说明
 - 当前 main base SHA 取自本次 PR API 快照；分支列表本次仅列出前100个 refs，不能据此宣称全仓库 branch refs 已完整枚举。所有 PR head 分支按上表逐一登记；无 PR 引用的历史临时分支需另行查找并清理。
 - 本次仅做文档状态快照与交接，不修改 Worker/前端功能代码，不合并 main，不生产部署。
+
+
+### 快照后的文档交接 PR
+- 本节 PR 状态表生成后，新建文档同步 PR #214：Open + Draft，head `docs/project-handoff-20261201`，当前 head SHA `9e9fc341f64ea2112542ee3153593f2ee632c838`；仅修改三份 MD（ACCEPTANCE、PROJECT-HANDOFF、PROJECT-MEMORY），3 files changed，186 additions，0 deletions。PR #214 的 `test-project` Run `46530230904` 在记录时仍 in_progress；不得提前标记通过。
+- PR #214 只负责把当前交接状态带回 main，不包含功能代码；PR #213 的功能验收仍独立阻断。
