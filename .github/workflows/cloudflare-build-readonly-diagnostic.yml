@@ -57,7 +57,7 @@ jobs:
                   raise
           status_payload = get_json(base)
           # Read current Workers Builds triggers for the Worker tag recorded by the historical Build.
-          worker_tag = "a59f2e84ff3c426d9e0ec9430a4e0de1"
+          worker_tag = "a4e8ab1c59374b49976e9deffd159fb6"
           scripts_payload = get_json(f"https://api.cloudflare.com/client/v4/accounts/{account}/workers/scripts")
           if scripts_payload.get("success") is not True:
               raise SystemExit("Cloudflare Workers Scripts API returned an unsuccessful response.")
