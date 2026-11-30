@@ -219,3 +219,19 @@
 - 堆叠：#136 base=#133 head；#210 base=#111 head。
 - 正式验收矩阵：#106；#67 不重开。
 - 冻结：#32、#175；#208 仍 Draft 且不合并。
+
+
+## 12. 2026-11-30 15:43 UTC 最新实查补充（以 GitHub 实时状态为准）
+
+### PR 实际治理结果
+- #114 已关闭（unmerged），关闭评论说明其 task_id workflow binding/lineage 独有能力已移植到 #210；旧分支保留，不删除。
+- #67 已关闭（unmerged），其早期单文件 gap snapshot 由 #106 正式证据分级矩阵替代；关闭评论已记录原因。
+- #136 继续堆叠在 #133 上（base=#133 head）；两者功能互补，不关闭任一 PR。
+- #210 继续堆叠在 #111 上（base=#111 head）；#111 保留 durable task lifecycle 主线，#210 提供 workflow task_id guard/lineage 补充。
+
+### #210 当前失败的准确根因
+- 当前 head：`af065a30e5f6d6d39e172cf1a80177f526d121cc`。
+- Actions run #46449687748：Node TAP 293/293、Build checks success；Pages Preview 在 `/accounts/.../pages/projects/zhineng/upload-token` 返回 Cloudflare Authentication error code 10000，Playwright 与 GitHub lifecycle/Merge-CAS E2E 因前置部署失败而 skipped。
+- 同一提交的 Workers Builds 外部检查 failure，Build ID `961b7c64-b701-4cc9-b496-08272a960379`。
+- 这是 Cloudflare API token 权限/认证阻塞，不能归咎于 task_id 代码测试；不能把 skipped 的 E2E 算通过。当前不改代码规避认证、不合并、不生产部署。
+- 下一步只需在 Cloudflare 凭证侧确认该 GitHub Secret 的 Pages 项目上传权限，再重跑 #210 的隔离预览和受影响 E2E；不重跑未受影响的 378 项测试。
