@@ -2967,6 +2967,28 @@ async function codeConfirm(env, user, yes, input = {}) {
   const taskId = codeTaskId(pending.task_id) || codeTaskId(input.task_id);
   if (!codeTaskMatches(pending.task_id, input.task_id)) return { ok: false, conflict: true, status: 409, reply: "task_id 与待审核任务不匹配，已拒绝操作。" };
   if (["verifying", "repairing", "rolling_back"].includes(pending.status)) return { ok: false, pending: true, reply: "自动测试/修复尚未完成，当前不能接受或拒绝；请等待自动验证结果。" };
+  let verifiedHeadSha="";
+  if(yes){
+    const manifest=await codeTaskManifestLoad(env,user,scopeRepo,taskId);
+    if(!manifest)return {ok:false,status:409,verification_required:true,reply:"缺少当前任务的不可变任务清单，拒绝接受修改"};
+    const outside=pending.edits.filter(edit=>!codeTaskManifestResolvePath(manifest,edit&&edit.path));
+    if(outside.length)return {ok:false,status:403,reply:"待接受修改超出不可变任务清单范围，拒绝任何合并："+[...new Set(outside.map(edit=>String(edit.path||"")))].join("、")};
+    const requiredChecks=new Set(Array.isArray(manifest.exit_checks)?manifest.exit_checks:[]);
+    if(requiredChecks.has("verification_before_acceptance")){
+      if(!/^code\/[A-Za-z0-9._/-]+$/.test(String(pending.branch||"")))return {ok:false,status:409,verification_required:true,reply:"当前待接受任务没有可验证的临时分支"};
+      const head=await codeGhApi(env,codeGitRefUrl(scopeRepo,"heads/"+pending.branch));
+      verifiedHeadSha=String(head.data&&head.data.object&&head.data.object.sha||"");
+      if(!head.ok||!/^[0-9a-f]{40}$/i.test(verifiedHeadSha))return {ok:false,status:502,verification_required:true,reply:"无法查询当前临时分支 SHA，拒绝接受修改"};
+      const auto=pending.auto_debug||{};
+      const autoPassed=auto.status==="passed"&&auto.conclusion==="success"&&String(auto.head_sha||"")===verifiedHeadSha;
+      const taskRecord=await codeTaskLoad(env,user,scopeRepo,taskId);
+      const manualPassed=(Array.isArray(taskRecord&&taskRecord.runs)?taskRecord.runs:[]).some(run=>
+        run&&run.kind==="verify"&&run.workflow===CODE_VERIFY_WORKFLOW&&run.status==="completed"&&run.conclusion==="success"&&
+        String(run.ref||"")===String(pending.branch||"")&&String(run.head_sha||"")===verifiedHeadSha
+      );
+      if(!autoPassed&&!manualPassed)return {ok:false,status:409,verification_required:true,reply:"必须先对当前临时分支的最新 head SHA 完成成功验证；旧 SHA 的测试结果不能作为本次接受证据"};
+    }
+  }
   if (!yes && !codeDeleteConfirmation(input)) return { ok: false, status: 409, confirmation_required: true, reply: "拒绝待处理修改会删除临时分支及其中的未接受改动，必须先明确确认。" };
   const selectedPaths = Array.isArray(input.accepted_paths) ? new Set(input.accepted_paths.map(String)) : null;
   if (yes && selectedPaths && !pending.edits.some((edit) => selectedPaths.has(edit.path)) && !codeDeleteConfirmation(input)) return { ok: false, status: 409, confirmation_required: true, reply: "没有接受的文件将删除临时分支及全部未接受改动，必须先明确确认。" };
@@ -2983,6 +3005,12 @@ async function codeConfirm(env, user, yes, input = {}) {
     const finalResult = done.ok ? (done.result || result) : { ...result, ok: false, pending: true, reply: result.reply + "（状态写入失败，请刷新确认）" };
     if (taskId) await codeTaskRecord(env, user, scopeRepo, taskId, { status: status === "applied" ? "committed" : status, stage: status === "applied" ? "committed" : status, pending_id: pendingId, operation_id: operationId, commit_sha: finalResult.commit_sha || "", event: { type: status, pending_id: pendingId, operation_id: operationId, commit_sha: finalResult.commit_sha || "" } }).catch(() => null);
     return finalResult;
+  };
+  const verifyCurrentBranchHead = async () => {
+    if(!verifiedHeadSha)return {ok:true};
+    const latest=await codeGhApi(env,codeGitRefUrl(scopeRepo,"heads/"+pending.branch));
+    const sha=String(latest.data&&latest.data.object&&latest.data.object.sha||"");
+    return latest.ok&&sha===verifiedHeadSha?{ok:true}:{ok:false,sha,msg:latest.msg||"分支内容在验证后发生变化"};
   };
   if (!yes) {
     // v108：丢弃 = 删临时分支（尽力而为，删失败也不把记录留着卡死）→ 一定清掉待处理记录。
@@ -3065,6 +3093,8 @@ async function codeConfirm(env, user, yes, input = {}) {
     editsForApply = pend.edits.filter((e) => !resolved.has(e.path));
     paths = paths.filter((path) => !resolved.has(path));
     if (!paths.length) {
+      const stillVerified=await verifyCurrentBranchHead();
+      if(!stillVerified.ok)return await finish("failed",{ok:false,pending:true,verification_required:true,reply:"接受范围或冲突解决改变了临时分支；请先重新验证最新 SHA 后再接受。"},pend.edits);
       const merged = await codeMergeTempBranch(env, pend.repo, pend.branch, pend.baseBranch || String(env.CODE_PUSH_BRANCH || "main"), "AI: " + pend.summary);
       if (!merged.ok) return await finish("conflict", { ok: false, pending: true, conflict: true, reply: "冲突解决后仍无法合并：" + merged.msg }, pend.edits);
       const rows = await codeHistoryLoad(env, user, pend.repo), record = { id: "push-" + Date.now().toString(36), task_id: pend.task_id || "", repo: pend.repo, project: pend.project, baseBranch: pend.baseBranch || "main", commit_sha: String((merged.data && merged.data.sha) || ""), previous_sha: pend.baseCommit || "", at: new Date().toISOString(), summary: pend.summary, files: Object.keys(files), preview_url: pend.preview_url || codeTempPreview(pend.branch, pend.repo) };
@@ -3086,6 +3116,8 @@ async function codeConfirm(env, user, yes, input = {}) {
       const remaining = pend.edits.filter((e) => failed.includes(e.path));
       return await finish("partial", { ok: false, pending: true, partial: true, pushed: succeeded.length > 0, status: "partial", reply: lines.join("\n") + "\n⚠️ 已保留未成功的文件修改，可以重试。" }, remaining);
     }
+    const stillVerified=await verifyCurrentBranchHead();
+    if(!stillVerified.ok)return await finish("failed",{ok:false,pending:true,verification_required:true,reply:"接受范围或冲突解决改变了临时分支；请先重新验证最新 SHA 后再接受。"},pend.edits);
     const merged = await codeMergeTempBranch(env, pend.repo, pend.branch, pend.baseBranch || String(env.CODE_PUSH_BRANCH || "main"), "AI: " + pend.summary);
     if (!merged.ok) return await finish("conflict", { ok: false, pending: true, conflict: true, status: "conflict", reply: lines.join("\n") + "\n❌ 临时分支未能合并到 " + (pend.baseBranch || "main") + "：" + merged.msg + "。临时分支仍保留，可重试或删除。" }, pend.edits);
     const commitSha = String((merged.data && merged.data.sha) || "");
