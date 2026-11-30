@@ -58,6 +58,20 @@ jobs:
           status_payload = get_json(base)
           # Read current Workers Builds triggers for the Worker tag recorded by the historical Build.
           worker_tag = "a59f2e84ff3c426d9e0ec9430a4e0de1"
+          scripts_payload = get_json(f"https://api.cloudflare.com/client/v4/accounts/{account}/workers/scripts")
+          if scripts_payload.get("success") is not True:
+              raise SystemExit("Cloudflare Workers Scripts API returned an unsuccessful response.")
+          scripts = scripts_payload.get("result") or []
+          matches = [{"id": x.get("id"), "tag": x.get("tag")} for x in scripts if x.get("id") == "openmanus-gateway" or x.get("tag") == worker_tag]
+          print("Matching Worker scripts: " + json.dumps(matches))
+          builds_payload = get_json(f"https://api.cloudflare.com/client/v4/accounts/{account}/builds/workers/{worker_tag}/builds")
+          if builds_payload.get("success") is True:
+              recent = builds_payload.get("result") or []
+              print("Worker-tag build history count: " + str(len(recent)))
+              for build_item in recent[:10]:
+                  print("Build history: branch=" + str((build_item.get("build_trigger_metadata") or {}).get("branch")) + "; status=" + str(build_item.get("status")) + "; outcome=" + str(build_item.get("build_outcome")))
+          else:
+              print("Worker-tag build history API returned errors: " + json.dumps(builds_payload.get("errors") or [])[:1000])
           triggers_payload = get_json(f"https://api.cloudflare.com/client/v4/accounts/{account}/builds/workers/{worker_tag}/triggers")
           settings_payload = get_json(f"https://api.cloudflare.com/client/v4/accounts/{account}/builds/workers/{worker_tag}")
           previews_payload = get_json(f"https://api.cloudflare.com/client/v4/accounts/{account}/builds/workers/{worker_tag}/previews")
