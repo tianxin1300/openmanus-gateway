@@ -1831,7 +1831,10 @@ function codeTaskManifestNormalize(taskIdValue, repoValue, input = {}) {
  const task_id=codeTaskId(taskIdValue),repo=String(repoValue||"").trim(),objective=String(input.objective||"").replace(/\s+/g," ").trim().slice(0,1000);
  const allowed_paths=[...new Set((Array.isArray(input.allowed_paths)?input.allowed_paths:[]).map(path=>String(path||"").trim()).filter(path=>path&&codePathOk(path)&&!codePathProtected(path)))].sort();
  const expected_outputs=[...new Set((Array.isArray(input.expected_outputs)?input.expected_outputs:["reviewable_change"]).map(x=>String(x||"").trim()).filter(Boolean))].slice(0,20);
- const exit_checks=[...new Set((Array.isArray(input.exit_checks)?input.exit_checks:["all_edits_within_allowed_paths","reviewable_change_staged"]).map(x=>String(x||"").trim()).filter(Boolean))].slice(0,20);
+ const knownExitChecks=new Set(["all_edits_within_allowed_paths","reviewable_change_staged","verification_before_acceptance","preview_ready_before_merge","accepted_paths_reviewed","base_unchanged_before_merge"]);
+ const requestedChecks=(Array.isArray(input.exit_checks)?input.exit_checks:["all_edits_within_allowed_paths","reviewable_change_staged"]).map(x=>String(x||"").trim()).filter(Boolean);
+ if(requestedChecks.some(check=>!knownExitChecks.has(check)))return null;
+ const exit_checks=[...new Set(["all_edits_within_allowed_paths","verification_before_acceptance",...requestedChecks])].slice(0,20);
  if(!task_id||!repo||!objective||!allowed_paths.length||!expected_outputs.length||!exit_checks.length)return null;
  return {schema_version:1,task_id,repo,project:String(input.project||repo).slice(0,120),base_ref:String(input.base_ref||"main").slice(0,160),objective,allowed_paths,expected_outputs,exit_checks,created_at:new Date().toISOString()};
 }
@@ -1873,6 +1876,7 @@ async function codeWorkbenchEnsureManifest(env,user,repo,taskId,project,baseRef,
  if(existing)return {ok:true,manifest:existing,existing:true};
  const tree=await codeFileTree(env,repo,baseRef);
  if(!tree.ok)return {ok:false,status:502,msg:"读取工作台任务范围文件树失败："+(tree.msg||"未知错误")};
+ if(tree.truncated)return {ok:false,status:409,msg:"项目文件树超过安全范围上限，无法生成完整任务清单，拒绝创建临时分支"};
  const allowedPaths=(Array.isArray(tree.files)?tree.files:[]).filter(path=>codePathOk(path)&&!codePathProtected(path));
  if(!allowedPaths.length)return {ok:false,status:409,msg:"工作台任务没有可授权的文件路径，拒绝创建临时分支"};
  const result=await codeTaskManifestCreate(env,user,repo,taskId,{
