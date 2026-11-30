@@ -523,10 +523,15 @@ async function codeWorkbenchPagesPreviewRefresh(env, record) {
   if (!run) return { ok: true, changed: false, pending: true };
   record.preview_run_id = String(run.id);
   record.preview_run_url = String(run.html_url || "");
+  record.preview_head_sha = String(run.head_sha || "");
   if (run.status === "completed") {
     if (run.conclusion === "success") {
       const candidate = codeTempPreview(record.branch, record.repo);
-      if (!/^https:\/\/code-[a-z0-9-]{1,28}\.zhineng-et5\.pages\.dev$/.test(candidate)) {
+      if (!/^[0-9a-f]{40}$/i.test(record.preview_head_sha) || (record.preview_requested_head_sha && record.preview_head_sha !== record.preview_requested_head_sha)) {
+        record.preview_status = "failed";
+        record.preview_url = "";
+        record.preview_error = "Pages Preview 成功状态缺少与本次请求匹配的 head SHA";
+      } else if (!/^https:\/\/code-[a-z0-9-]{1,28}\.zhineng-et5\.pages\.dev$/.test(candidate)) {
         record.preview_status = "failed";
         record.preview_url = "";
         record.preview_error = "Pages Preview workflow 已成功，但返回的分支预览地址不合法";
@@ -842,6 +847,7 @@ async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
   }
   const audit = await env.KV.get(codeWorkbenchBranchKey(user, repo), "json").catch(() => null);
   if (audit) {
+    codeWorkbenchPreviewInvalidate(audit);
     audit.last_reviewed_by = String(user);
     audit.review_events = [...(Array.isArray(audit.review_events) ? audit.review_events : []), { action: "reject_file", task_id: current.task_id || "", path, previous_path: String(body.previous_path || ""), actor: String(user), at: new Date().toISOString() }].slice(-100);
     await env.KV.put(codeWorkbenchBranchKey(user, repo), JSON.stringify(audit), { expirationTtl: 2592000 });
@@ -871,6 +877,8 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
   if (String(file.sha || "") !== String(body.sha)) return { ok: false, conflict: true, status: 409, current_sha: file.sha || "", msg: "文件已被其他操作修改；为防止覆盖，请重新读取后再保存" };
   const saved = await codeUpdateFile(env, repo, path, body.content, String(body.message || ("Workbench: update " + path)), branch, file.sha);
   if (!saved.ok) return { ok: false, msg: "保存到临时分支失败：" + (saved.msg || "GitHub 写入失败") };
+  const branchRecordKey=codeWorkbenchBranchKey(user,repo),branchRecord=await env.KV.get(branchRecordKey,"json").catch(()=>null);
+  if(branchRecord&&branchRecord.branch===branch){codeWorkbenchPreviewInvalidate(branchRecord);await env.KV.put(branchRecordKey,JSON.stringify(branchRecord),{expirationTtl:2592000});}
   const updated = await codeGetFile(env, repo, path, branch);
   if (!updated.ok || !updated.exists || !updated.sha) return { ok: true, saved: true, task_id: codeTaskId(current.task_id) || "", sha: "", refresh_required: true, audit_saved: false, msg: "文件已写入；新 SHA 暂时无法确认，请重新读取文件" };
   let auditSaved = false, auditWarning = "";
@@ -898,12 +906,16 @@ async function codeWorkbenchBranchPreviewUnlocked(env, user, repo, taskIdValue) 
   const current = await codeWorkbenchBranchCurrent(env, user, repo);
   if (!current.ok || !current.active) return { ok: false, msg: "当前项目没有活动临时分支" };
   if (!codeTaskMatches(current.task_id, taskIdValue)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前预览分支不匹配" };
-  if (current.preview_status === "ready" && current.preview_url) {
+  const branchHead=await codeGhApi(env,codeGitRefUrl(repo,"heads/"+current.branch));
+  const currentHeadSha=String(branchHead.data&&branchHead.data.object&&branchHead.data.object.sha||"");
+  if(!branchHead.ok||! /^[0-9a-f]{40}$/i.test(currentHeadSha))return {ok:false,status:502,msg:"无法确认当前临时分支 SHA，拒绝复用或启动 Preview"};
+  if (current.preview_status === "ready" && current.preview_url && current.preview_head_sha===currentHeadSha) {
     return { ok: true, task_id: codeTaskId(current.task_id) || "", preview_url: current.preview_url, request_id: current.preview_request_id, branch: current.branch, state: "ready", preview_status: "ready" };
   }
-  if (current.preview_status === "pending") {
+  if (current.preview_status === "pending" && current.preview_requested_head_sha===currentHeadSha) {
     return { ok: true, task_id: codeTaskId(current.task_id) || "", preview_url: "", request_id: current.preview_request_id, branch: current.branch, state: "pending", preview_status: "pending", msg: "Pages Preview 正在部署和验证，请稍后刷新" };
   }
+  codeWorkbenchPreviewInvalidate(current);
   const requestId = "workbench-preview-" + Date.now().toString(36) + "-" + rand(8);
   const dispatched = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/actions/workflows/deploy-branch-preview.yml/dispatches", {
     method: "POST", headers: { "Content-Type": "application/json" },
@@ -912,6 +924,8 @@ async function codeWorkbenchBranchPreviewUnlocked(env, user, repo, taskIdValue) 
   if (!dispatched.ok) return { ok: false, msg: "预览部署启动失败：" + dispatched.msg };
   current.preview_url = "";
   current.preview_request_id = requestId;
+  current.preview_requested_head_sha = currentHeadSha;
+  current.preview_head_sha = "";
   current.preview_status = "pending";
   current.preview_mode = "pages";
   current.preview_supported = true;
@@ -1064,7 +1078,7 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   }
   const requiredChecks=new Set(Array.isArray(manifest.exit_checks)?manifest.exit_checks:[]);
   if(requiredChecks.has("accepted_paths_reviewed")&&!Array.isArray(body.accepted_paths))return {ok:false,status:409,review_required:true,msg:"必须逐文件提交接受清单，并明确拒绝未接受文件后才能合并"};
-  if(requiredChecks.has("preview_ready_before_merge")&&(record.preview_status!=="ready"||!record.preview_url))return {ok:false,status:409,preview_required:true,msg:"当前任务的独立 Preview 尚未通过验证，拒绝将任务标记为可交付或合并"};
+  if(requiredChecks.has("preview_ready_before_merge")&&(record.preview_status!=="ready"||!record.preview_url||record.preview_head_sha!==expectedHeadSha||record.preview_requested_head_sha!==expectedHeadSha))return {ok:false,status:409,preview_required:true,msg:"当前任务的独立 Preview 尚未对最新临时分支 head SHA 通过验证，拒绝合并"};
   if(requiredChecks.has("verification_before_acceptance")){
     const taskRecord=await codeTaskLoad(env,user,repo,record.task_id);
     const verified=(Array.isArray(taskRecord&&taskRecord.runs)?taskRecord.runs:[]).some(run=>
@@ -1870,6 +1884,12 @@ async function codeTaskManifestLoad(env,user,repo,taskIdValue) {
  if(!taskId||!scope)return null;
  const result=await codeClaimCall(env,user,scope,"task-manifest-get",{task_id:taskId});
  return result&&result.ok&&result.manifest?result.manifest:null;
+}
+function codeWorkbenchPreviewInvalidate(record) {
+ if(!record)return;
+ record.preview_status="idle";record.preview_url="";record.preview_request_id="";
+ record.preview_run_id="";record.preview_run_url="";record.preview_head_sha="";
+ record.preview_requested_head_sha="";record.preview_error="";
 }
 async function codeWorkbenchEnsureManifest(env,user,repo,taskId,project,baseRef,objective) {
  const existing=await codeTaskManifestLoad(env,user,repo,taskId);
