@@ -1816,19 +1816,34 @@ function codeTaskManifestResolvePath(manifest,pathValue) {
  if(!manifest||!Array.isArray(manifest.allowed_paths))return "";
  const path=String(pathValue||"").trim();
  if(!path||!codePathOk(path)||codePathProtected(path))return "";
- const matches=manifest.allowed_paths.filter(allowed=>allowed===path||allowed.endsWith("/"+path));
+ if(manifest.allowed_paths.includes(path))return path;
+ const matches=manifest.allowed_paths.filter(allowed=>allowed.endsWith("/"+path));
  return matches.length===1?matches[0]:"";
+}
+function codeTaskManifestSame(a,b) {
+ return !!(a&&b&&a.task_id===b.task_id&&String(a.repo||"").toLowerCase()===String(b.repo||"").toLowerCase()&&
+  a.project===b.project&&a.base_ref===b.base_ref&&a.objective===b.objective&&
+  JSON.stringify(a.allowed_paths)===JSON.stringify(b.allowed_paths)&&
+  JSON.stringify(a.expected_outputs)===JSON.stringify(b.expected_outputs)&&
+  JSON.stringify(a.exit_checks)===JSON.stringify(b.exit_checks));
 }
 async function codeTaskManifestCreate(env,user,repo,taskId,input={}) {
  const manifest=codeTaskManifestNormalize(taskId,repo,input);
  if(!manifest)return {ok:false,status:400,msg:"任务清单缺少有效目标、项目路径或退出条件，拒绝启动修改"};
+ const locked=await codeClaimCall(env,user,repo,"task-manifest-create",{task_id:manifest.task_id,manifest});
+ if(!locked||!locked.ok)return {ok:false,status:locked&&locked.status||503,msg:locked&&locked.msg||"Durable Object 原子锁定任务清单失败，已拒绝启动"};
+ const canonical=locked.manifest;
  const existing=await codeTaskLoad(env,user,repo,taskId);
- if(existing&&existing.manifest){
-  const old=existing.manifest,same=old.objective===manifest.objective&&old.repo===manifest.repo&&JSON.stringify(old.allowed_paths)===JSON.stringify(manifest.allowed_paths)&&JSON.stringify(old.expected_outputs)===JSON.stringify(manifest.expected_outputs)&&JSON.stringify(old.exit_checks)===JSON.stringify(manifest.exit_checks);
-  return same?{ok:true,existing:true,manifest:old}:{ok:false,status:409,msg:"task_id 已绑定不可变任务清单；扩大或修改范围必须创建新的 task_id"};
- }
- const saved=await codeTaskRecord(env,user,repo,taskId,{manifest,event:{type:"manifest_locked",allowed_paths:manifest.allowed_paths,objective:manifest.objective}});
- return saved&&saved.manifest?{ok:true,manifest:saved.manifest}:{ok:false,status:503,msg:"任务清单持久化失败，已拒绝继续"};
+ if(existing&&existing.manifest&&!codeTaskManifestSame(existing.manifest,canonical))return {ok:false,status:409,msg:"KV任务记录与Durable Object中的不可变任务清单不一致，已停止修改"};
+ const saved=await codeTaskRecord(env,user,repo,taskId,{manifest:canonical,event:{type:"manifest_locked",allowed_paths:canonical.allowed_paths,objective:canonical.objective}});
+ if(!saved||!saved.manifest||!codeTaskManifestSame(saved.manifest,canonical))return {ok:false,status:503,msg:"任务清单镜像持久化失败或不一致，已拒绝继续"};
+ return {ok:true,existing:!!locked.existing,manifest:canonical};
+}
+async function codeTaskManifestLoad(env,user,repo,taskIdValue) {
+ const taskId=codeTaskId(taskIdValue),scope=codePendingRepo(env,repo);
+ if(!taskId||!scope)return null;
+ const result=await codeClaimCall(env,user,scope,"task-manifest-get",{task_id:taskId});
+ return result&&result.ok&&result.manifest?result.manifest:null;
 }
 
 
@@ -2259,7 +2274,7 @@ function codeApply(files, edits) {   // 在完整文件上逐块替换；SEARCH 
 async function codePendingUpdate(env, user, repo, pending, patch, edits) {
   const scopeRepo = codePendingRepo(env, repo || (pending && pending.repo));
   if (!scopeRepo || !pending || String(pending.repo || "").toLowerCase() !== scopeRepo) return { ok: false, status: 403, msg: "项目作用域不匹配，拒绝更新待处理记录" };
-  const taskRecord=await codeTaskLoad(env,user,scopeRepo,pending.task_id),manifest=taskRecord&&taskRecord.manifest;
+  const manifest=await codeTaskManifestLoad(env,user,scopeRepo,pending.task_id);
   const proposedEdits=Array.isArray(edits)?edits:(patch&&Array.isArray(patch.edits)?patch.edits:null);
   if(!manifest||manifest.task_id!==String(pending.task_id||""))return {ok:false,status:409,msg:"缺少匹配的不可变任务清单，拒绝更新待审核修改"};
   if(proposedEdits&&proposedEdits.some(edit=>!codeTaskManifestResolvePath(manifest,edit&&edit.path)))return {ok:false,status:403,msg:"自动修复或修改结果超出任务清单允许路径，已拒绝更新"};
@@ -2320,7 +2335,7 @@ async function codePendingLoad(env, user, repo) {
 async function codePendingCreate(env, user, repo, pending) {
   const scopeRepo = codePendingRepo(env, repo);
   if (!scopeRepo || String(pending && pending.repo || "").toLowerCase() !== scopeRepo) return { ok: false, msg: "待处理修改的仓库与当前白名单项目不一致，已拒绝创建" };
-  const taskRecord=await codeTaskLoad(env,user,scopeRepo,pending&&pending.task_id),manifest=taskRecord&&taskRecord.manifest;
+  const manifest=await codeTaskManifestLoad(env,user,scopeRepo,pending&&pending.task_id);
   if(!manifest||manifest.task_id!==String(pending&&pending.task_id||""))return {ok:false,status:409,msg:"缺少匹配的不可变任务清单，拒绝创建待审核修改"};
   const outside=(Array.isArray(pending.edits)?pending.edits:[]).filter(edit=>!codeTaskManifestResolvePath(manifest,edit&&edit.path));
   if(outside.length)return {ok:false,status:403,msg:"修改文件超出任务清单允许路径，拒绝任何 GitHub 写入："+[...new Set(outside.map(edit=>String(edit.path||"")))].join("、")};
@@ -11333,6 +11348,39 @@ export class CodeClaimDO {
         return { ok: true, released: true };
       });
       return this.response(result, result.ok ? 200 : result.busy ? 409 : 409);
+    }
+    if (action === "task-manifest-create") {
+      const taskId = String(body.task_id || ""), manifest = body.manifest;
+      if (!body.repo || !taskId || !manifest || manifest.task_id !== taskId || String(manifest.repo || "").toLowerCase() !== String(body.repo).toLowerCase()) {
+        return this.response({ ok: false, msg: "任务清单与 Durable Object 项目作用域不一致" }, 400);
+      }
+      const result = await this.storage.transaction(async (txn) => {
+        const key = "task-manifest:" + taskId;
+        const existing = await txn.get(key);
+        if (existing) {
+          const same = existing.task_id === manifest.task_id &&
+            String(existing.repo || "").toLowerCase() === String(manifest.repo || "").toLowerCase() &&
+            existing.project === manifest.project && existing.base_ref === manifest.base_ref &&
+            existing.objective === manifest.objective &&
+            JSON.stringify(existing.allowed_paths) === JSON.stringify(manifest.allowed_paths) &&
+            JSON.stringify(existing.expected_outputs) === JSON.stringify(manifest.expected_outputs) &&
+            JSON.stringify(existing.exit_checks) === JSON.stringify(manifest.exit_checks);
+          return same ? { ok: true, existing: true, manifest: existing } :
+            { ok: false, conflict: true, status: 409, msg: "task_id 已绑定不可变任务清单；扩大或修改范围必须创建新的 task_id" };
+        }
+        await txn.put(key, manifest);
+        return { ok: true, existing: false, manifest };
+      });
+      return this.response(result, result.ok ? 200 : 409);
+    }
+    if (action === "task-manifest-get") {
+      const taskId = String(body.task_id || "");
+      if (!body.repo || !taskId) return this.response({ ok: false, msg: "缺少任务或项目作用域" }, 400);
+      const manifest = await this.storage.get("task-manifest:" + taskId);
+      if (!manifest || String(manifest.repo || "").toLowerCase() !== String(body.repo).toLowerCase()) {
+        return this.response({ ok: false, msg: "未找到当前用户/项目的任务清单" }, 404);
+      }
+      return this.response({ ok: true, manifest });
     }
     if (action === "create") {
       const current = await this.load(), incoming = body.pending;
