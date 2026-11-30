@@ -214,8 +214,17 @@ jobs:
               'e2e/workbench-45987441179-1-head',
               'e2e/workbench-45987441179-1-base'
             ]) {
-              try { await github.rest.git.deleteRef({ owner, repo, ref: `heads/${branch}` }); }
-              catch (error) { if (!(error.status === 404 || (error.status === 422 && /Reference does not exist/i.test(error.message)))) throw error; }
+              try {
+                await github.rest.git.getRef({ owner, repo, ref: `heads/${branch}` });
+                const pending = await waitForCloudflareBuilds([branch]);
+                if (pending.length) {
+                  core.warning(`Preserving stale E2E branch until its Cloudflare Build finishes: ${branch}`);
+                  continue;
+                }
+                await github.rest.git.deleteRef({ owner, repo, ref: `heads/${branch}` });
+              } catch (error) {
+                if (!(error.status === 404 || (error.status === 422 && /Reference does not exist/i.test(error.message)))) throw error;
+              }
             }
 
             try {
