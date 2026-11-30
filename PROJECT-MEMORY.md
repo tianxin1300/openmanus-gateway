@@ -48,3 +48,10 @@
 - 不要再次实现已存在的 Search Pool、codeLLM() 模型轮换、项目仓库注册表、浏览器缓存配置或现有验收机制。
 - 不要因为换对话而重复提交已经完成的功能。
 - 不要只汇报计划；每次进度必须对应真实 commit、PR 状态、workflow run 或明确阻塞证据。
+
+
+## 2026-11-30 — Cloudflare E2E Preview 构建取消竞态
+- 已确认 Cloudflare Build `4b563267-c051-4447-9b4d-9e75339e35ab` 不是编译失败：`npm run build` 成功，Build 在 `wrangler preview` 阶段 cancelled。GitHub Workbench Merge E2E 的 `finally` 删除了触发 Build 的临时 base ref，时间线高度吻合。
+- Cloudflare 当前是 Worker Previews 模式（`previews_enabled=true`）；不存在适用于动态分支的全局通配排除。已对 7 个已存在的 Workbench E2E Preview 设置 `auto_build=false` 并 GET 回读验证；正常预览和生产配置未变。
+- 隔离修复分支 `fix/cloudflare-e2e-build-cleanup-race-20261130`：E2E 清理前等待该分支的所有 Cloudflare Builds 进入 stopped 终态；Worker merge helper 内部删除 head ref 也先等待；API 失败或 8 分钟超时则保留 refs，避免再次取消构建。
+- 局部验证：Node 语法检查通过；模拟同一分支多个 Build、其中一个仍运行的等待测试通过。完整项目测试未重跑；等待下一次受影响 E2E 工作流验证。未改 main、PR #208，未合并或生产部署。
