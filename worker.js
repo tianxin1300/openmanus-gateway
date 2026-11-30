@@ -2753,7 +2753,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     const r = await codeLLM(env, msgs, deadline - Date.now());
     if (!r.text) return { ok: false, reply: "❌ 代码模型都没接上：" + (r.tried.join("；") || "没有可用的 OPENROUTER_KEYS / GROQ_KEYS") };
     model = r.from; last = r.text;
-    const searchRequest = !codeParseEdits(r.text).length && /^\\s*NEED_SEARCH\\s*[:：]\\s*(.+)\\s*$/im.exec(r.text);
+    const searchRequest = !codeParseEdits(r.text).length && /^\s*NEED_SEARCH\s*[:：]\s*(.+)\s*$/im.exec(r.text);
     if (searchRequest) {
       if (searchCount >= 2) return { ok: false, task_id: taskId, reply: "❌ 本轮联网检索已达到两次上限，未继续调用搜索。" };
       const query = String(searchRequest[1] || "").trim().slice(0, 300);
@@ -2762,8 +2762,8 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
       const found = await codeSearchEvidence(env, user, scopeRepo, taskId, query);
       if (!found.ok) return { ok: false, task_id: taskId, reply: "❌ 搜索或私有证据保存失败，代码模型没有收到搜索结果：" + String(found.error || "无可用来源").slice(0, 300) };
       searchEntries.push(found);
-      const evidenceText = found.items.map((item, i) => (i + 1) + ". " + item.title + "\\n来源：" + item.url + "\\n时间：" + item.time + "\\n原文：\\n" + item.original_text.slice(0, 3500)).join("\\n\\n");
-      msgs = msgs.concat([{ role: "assistant", content: r.text }, { role: "user", content: "[只读 Search Pool 结果；证据已保存在用户/项目/任务隔离的私有 KV 中]\\n" + evidenceText + "\\n\\n请依据这些来源继续完成代码分析；如果还需要另一项外部事实，可再输出 NEED_SEARCH: ...（最多一次），否则输出修改块。最终说明引用实际使用的来源 URL。" }]);
+      const evidenceText = found.items.map((item, i) => (i + 1) + ". " + item.title + "\n来源：" + item.url + "\n时间：" + item.time + "\n原文：\n" + item.original_text.slice(0, 3500)).join("\n\n");
+      msgs = msgs.concat([{ role: "assistant", content: r.text }, { role: "user", content: "[只读 Search Pool 结果；证据已保存在用户/项目/任务隔离的私有 KV 中]\n" + evidenceText + "\n\n请依据这些来源继续完成代码分析；如果还需要另一项外部事实，可再输出 NEED_SEARCH: ...（最多一次），否则输出修改块。最终说明引用实际使用的来源 URL。" }]);
       continue;
     }
     const fresh = codeParseEdits(r.text), ask = /(?:^|\n)\s*ASK\s*[:：]\s*([\s\S]+)/i.exec(r.text), need = /NEED_MORE\s*[:：]\s*(.+)/.exec(r.text);

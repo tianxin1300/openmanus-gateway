@@ -16,7 +16,7 @@ function loadSearch(stubs = {}) {
     codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '',
     codeRepoOk: stubs.codeRepoOk || (() => true),
     runConnectors: stubs.runConnectors || (async () => ({ results: [{ id: 'searchpool', name: 'Search Pool', items: [{ title: 'Source title', url: 'https://source.example.test/article', extra: 'snippet', src: 'Tavily', published_at: '2026-11-30T10:00:00Z' }] }] })),
-    rpPrivate: stubs.rpPrivate || (host => /localhost|127\\.0\\.0\\.1/.test(String(host))),
+    rpPrivate: stubs.rpPrivate || (host => String(host).includes('localhost') || String(host).includes('127.0.0.1')),
     rpHtml: stubs.rpHtml || (raw => ({ title: 'Source title', desc: '', body: String(raw) })),
     T: () => undefined,
     rand: () => 'abc123',
@@ -37,7 +37,8 @@ test('SEARCH-CODE-01: Code Mode search uses only the existing Search Pool and pe
   assert.equal(result.ok, true);
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [{ ids: ['searchpool'], query: 'external fact' }]);
   assert.equal(loaded.writes.length, 1);
-  assert.match(loaded.writes[0].key, /^code:web-search:evidence:user-1:owner\\/repo:task-12345678:ws-/);
+  assert.ok(loaded.writes[0].key.startsWith('code:web-search:evidence:user-1:'));
+  assert.ok(loaded.writes[0].key.includes('owner/repo:task-12345678:ws-'));
   assert.equal(loaded.writes[0].options.expirationTtl, 2592000);
   assert.equal(loaded.writes[0].value.status, 'ok');
   assert.match(loaded.writes[0].value.items[0].original_text, /Original source text/);
