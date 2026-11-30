@@ -50,3 +50,13 @@
 - 最新验证 Run `46497023573` / SHA `3b050c730ee7e636211a3f416f828a7cfbaa38e5`：616/616 Node tests、0 skipped、Build success。
 - Preview、Playwright、GitHub lifecycle E2E、Workbench merge E2E 在该 main push 上 skipped；Worker Preview 新增真实 API smoke test 尚未手动 dispatch；没有生产部署。
 - 下一步：受控执行 Worker Preview create → 四种 task API 身份隔离检查 → Preview/KV delete → 删除后 HTTP/API 资源不存在验证；然后继续下一个未覆盖的 PR 功能素材。
+
+
+## 2026-11-30 19:45 补记：110 项 Cloudflare Runtime 矩阵
+
+- main 现在将真实 Runtime E2E task ID 与工作台 live matrix 对齐：Worker branch/create 返回自动生成 task ID；E2E helper 在同一活动分支的 duplicate create、merge、discard 请求中继承该 ID；运行脚本读取 task API，断言 committed stage/event。
+- 新增 110 项真实场景矩阵：Online 30、Race 20、Recovery 15、Project 25、Security 20。场景经隔离 Worker HTTP、SQLite-backed DO、专用 KV 和 GitHub API 执行；Workflow 保持手动触发。
+- 静态契约失败的 5 项已按真实脚本/工作流修正，没有删除 live cases。
+- 最新验证 Run `46498528673` / SHA `f95ac6939e033280c3da1953dcd1acf985d7951a`：624/624 Node tests pass、0 skipped、Build success。
+- Pages Preview、Playwright、GitHub lifecycle E2E、Workbench merge E2E skipped；110 项 Cloudflare Runtime 场景尚未手动执行。无生产部署。
+- 下一步：手动运行隔离 Cloudflare Runtime workflow，验收 110 项逐项结果与资源清理，再继续其他 PR 独有功能审计。

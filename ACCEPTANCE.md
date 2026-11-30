@@ -934,3 +934,27 @@ npm test
 1. 在具备受控 Cloudflare Secret 的手动触发条件下运行独立 Worker Preview create，核验四种真实 HTTP 状态；完成后按 deployment metadata 删除 Preview 与专用 KV，并验证资源已消失。
 2. 继续审计其他 PR 的独有功能，不再重复整合 #175/#210 已存在于 main 的任务链。
 3. 每次推进都区分静态测试、Node 模拟、真实 Cloudflare Runtime、Preview、移动设备验收；未执行项不得标记通过。
+
+
+## 28. 真实 Runtime task lineage 与 110 项工作台矩阵（2026-11-30）
+
+### task_id 真实运行链
+- main 的 Worker 在真实分支创建时生成 `task-` 格式 task_id。Runtime E2E 不再自造 ID，而是读取 `branch/create` 返回的 `created.task_id`。
+- Runtime E2E helper 在同一活动分支的重复 create、merge、discard 请求中读取当前分支记录并自动转发 task_id；测试断言重复 create 不改变 ID，merge 返回同一 ID，随后 `GET /api/code/tasks` 能读取 `stage=committed` 和 `committed` 事件。
+- 保留隔离 E2E Worker 的专用 secret 门禁；其 KV 历史检查只访问本次临时 Worker 专用 KV，不访问生产 KV。
+
+### 110 项真实 Cloudflare Runtime 矩阵
+- main 新增 `tests/workbench-live-unique-cases.mjs`，由 `workbench-cloudflare-e2e.mjs` 调用四个独立套件：Online 30、Race 20、Recovery 15、Project-name 25；另有 20 个安全/权限场景，总计 110 项真实 HTTP/DO/KV/GitHub 场景。
+- 新增 `tests/workbench-live-e2e-contract.test.cjs`，验证矩阵套件、危险写操作确认参数、E2E DO/KV 路由 secret 门禁、手动触发和清理、main SHA 不变及临时分支清理契约。
+- 当前 Cloudflare Runtime workflow 保持 `workflow_dispatch` 手动触发；矩阵的 110 项真实场景尚未实际运行。Node 静态契约通过不能替代真实 Worker/DO/KV/GitHub E2E。
+
+### 最新验证
+- task-lineage Runtime E2E 适配与矩阵静态契约修复提交：`6e70e9d966fc0029df1d0861276b4180151c8b3b`、`f95ac6939e033280c3da1953dcd1acf985d7951a`。
+- 最新 test-project Run `46498528673`，代码 SHA `f95ac6939e033280c3da1953dcd1acf985d7951a`：Node TAP 624/624 pass、0 fail、0 skipped；Build checks success。
+- Pages Preview、Playwright（iPhone/iPad）、GitHub lifecycle E2E、Workbench merge E2E 均 skipped；手动 Cloudflare Runtime 110 项矩阵未运行。
+- 中间 Run `46497874893` 为 619 pass / 5 fail：3 项旧 task-lineage 静态断言未适配运行脚本的自动 task_id 继承；2 项矩阵契约断言错误假定项目用例有静态 ID 列表和不存在的 workflow 字段。现已改为检查 Worker 返回 task ID、自动继承逻辑、动态项目用例和实际工作流资源变量，没有删除 110 项 live cases。
+- 本次没有生产部署。
+
+### 后续
+1. 在受控手动触发中运行 `workbench-cloudflare-e2e.yml`，取得 110 项真实场景的逐项结果，并核对临时 Worker、KV、DO、GitHub refs 全部清理。
+2. 继续按功能差异审计其他 PR；不重复整合 main 已有的 #111/#175/#210 task lineage。
