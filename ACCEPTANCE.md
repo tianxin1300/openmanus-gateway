@@ -891,3 +891,12 @@ npm test
 2. 同一安全问题的源码、测试夹具、静态断言和文档必须先整体核对，再作为一个修复批次提交；禁止逐文件拆成多次提交触发重复 CI。
 3. 失败后先读失败 Job 日志，确认具体测试名、文件、行号和实际错误；不得盲目重跑或重复提交尚未修正的文件。
 4. 本节记录的是失败事实和待修复项，不是验收通过声明。只有修复后同一代码 SHA 的验证结果全部通过，才能更新对应第8/9项状态。
+
+
+## Cloudflare Workers Builds — Workbench E2E 临时分支清理竞态
+
+- 故障证据：Cloudflare Build `4b563267-c051-4447-9b4d-9e75339e35ab` 的 `npm run build` 成功，随后在 `wrangler preview` 阶段被标记为 `cancelled`。对应 GitHub Workbench Merge E2E 在 `finally` 中删除临时 base ref，时间线与 Build 取消高度吻合。
+- Cloudflare 当前使用 Worker Previews：`previews_enabled=true`，生产分支为 `main`。当前模型没有适用于动态 E2E 分支名的全局通配排除；预览对象通过各自的 `auto_build` 控制。已将 7 个现存、可明确识别的 Workbench E2E Preview 设置为 `auto_build=false`，并逐项 GET 回读验证；正常功能分支预览及生产配置未改。
+- 隔离修复分支：`fix/cloudflare-e2e-build-cleanup-race-20261130`。两个 GitHub API E2E 清理流程现在先查询 Worker Builds，等待每个临时分支的全部 Build 进入终态后再删除 refs；Workbench Merge helper 内部删除 head ref 的 API 调用也被同一等待保护。API 不可用或 8 分钟内未完成时保留相关 refs，避免再次用清理操作取消构建。
+- 当前验证：等待函数通过 `node --check`；模拟“同一分支有一个已完成 Build、另一个仍运行”的测试通过，确认会等到全部 Build 终态。未重跑完整 `npm test` / 378 项测试，避免重复消耗 Actions 资源；完整 E2E 验证待下一次受影响工作流运行。
+- 范围：未改 main、未改 PR #208、未合并、未部署生产。此项目前属于隔离修复分支上的待验证修复，不计为最终验收通过。
