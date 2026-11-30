@@ -75,3 +75,10 @@
 - 不要再次实现已存在的 Search Pool、codeLLM() 模型轮换、项目仓库注册表、浏览器缓存配置或现有验收机制。
 - 不要因为换对话而重复提交已经完成的功能。
 - 不要只汇报计划；每次进度必须对应真实 commit、PR 状态、workflow run 或明确阻塞证据。
+
+
+### 2026-11-30 串联链最新同步
+
+- #153 的验证提交 `cf43d2ae05d85076d0086d1b011b0d2cdce000a0` 已通过完整 test-project 验证（302/302 Node、四端 Playwright 各 11/11、Pages HTTP 200、GitHub 生命周期和真实 Worker merge/CAS E2E 成功）。Cloudflare `Workers Builds: openmanus-gateway` check 仍失败，Cloudflare Pages 和 GitHub Actions 检查成功；失败原因未能从 GitHub check 摘要中定位。
+- 为避免 #153 新增的 README 原始内容断言修复在下游被丢失，已将 #153 验证提交作为第二父提交同步到最终 #175 分支，保留 #175 完整树并恢复 UI 初始内容断言。新 #175 head：`a2996734d732ea1fb00b74645274ae0741444d7f`；`compare` 对 #170 base 显示 ahead 133 / behind 0，PR `mergeable=true`。
+- 新 head 的验证 run `46386175113` 已排队/运行；完成前不合并任何串联 PR。该操作仅更新 Draft 分支，不改 main、不主动部署生产。
