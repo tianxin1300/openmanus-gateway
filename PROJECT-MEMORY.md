@@ -44,7 +44,7 @@
 - 同一轮 GitHub 生命周期 E2E 成功创建并清理临时分支/提交及临时 PR，确认 main SHA 未变化；工作台真实 Worker 合并事务 E2E 验证双父提交、文件进入合并树、清理临时 refs，并验证 CAS 冲突时不会覆盖竞争提交。main SHA 保持不变。
 - 外部 Cloudflare 检查仍有一项 `Workers Builds: openmanus-gateway` failure；Pages 与 GitHub Actions 检查通过。该 Cloudflare 构建失败原因尚未查明，不得把 PR #175 标记为全部检查全绿。
 - PR #32：head `c154faec9526372589179ca7e7ede3f4d07f46a85`，256 commits、16 files、约 4,810 additions；当前对 main 的 `mergeable_state=dirty`。改动覆盖 worker.js、frontend/index.html、studio.js、工作流和工作台验收测试，必须做逐文件三方整合，禁止整文件覆盖 main。
-- 依赖链已按 PR base/head 核实：#61（临时 PR-event E2E 触发器，仅保留验收用途，不合并）→ #69（动态 CODE_REPOS 注册表）→ #102（仓库隔离的 run history/logs）→ #141（项目全景）→ #144（自动修复）→ #148（聊天接入项目工作模式）→ #150（手机工作台编辑/执行）→ #153（用户/项目偏好，当前 dirty）→ #155（编辑器 AI 补全）→ #157（手机快捷日志）→ #165（撤销保护）→ #167（owner/确认门禁）→ #170（敏感文件读取边界）→ #175（任务生命周期）。这是串联分支，不可按独立 PR 顺序直接合并。#153 当前 `mergeable_state=dirty`，必须单独解决其冲突；#32 是以 main 为 base 的另一条大型工作台基础分支。#141 → #144 → #148 → #150 → #153 → #155 → #157 → #165 → #167 → #170 → #175；这是串联分支，不可按独立 PR 顺序直接合并。#153 当前 `mergeable_state=dirty`，必须单独解决其冲突；#32 是以 main 为 base 的另一条大型工作台基础分支。
+- 依赖链已按 PR base/head 核实：#61（临时 PR-event E2E 触发器，仅保留验收用途，不合并）→ #69（动态 CODE_REPOS 注册表）→ #102（仓库隔离的 run history/logs）→ #141（项目全景）→ #144（自动修复）→ #148（聊天接入项目工作模式）→ #150（手机工作台编辑/执行）→ #153（用户/项目偏好）→ #155（编辑器 AI 补全）→ #157（手机快捷日志）→ #165（撤销保护）→ #167（owner/确认门禁）→ #170（敏感文件读取边界）→ #175（任务生命周期）。这是串联分支，不可按独立 PR 顺序直接合并。#153 原先 dirty 已通过同步 #150 的 5 个上游文件解除，当前 GitHub `mergeable=true`；#155、#157 当前也 `mergeable=true`。#32 是以 main 为 base 的另一条大型工作台基础分支。
 - PR #170：head `2f915d8484c0ee8bdf9d818b8eca6ec599489356`，base 为 `code/workbench-permission-guards-20261129`；PR #175 以 #170 head 为 base，须先核验其权限边界依赖及上游分支，再合并任务生命周期层。
 - 当前临时整合文档分支：`integration/branch-consolidation-20261130`。本次只更新本文件，不改 main、不部署生产。
 
@@ -54,7 +54,14 @@
 - #69 的工作台验收、UI 测试、`ACCEPTANCE.md` 均比 #32 对应文件更新/更大；#69 还增加项目注册、历史/记忆/待处理记录隔离测试。因此共享工作台核心以 #69 链为优先候选，不把 #32 整条再叠加一遍。
 - #32 的 `frontend/functions/_middleware.js` 和分支预览路由在 #69 分支中也已存在，不算独有功能；#69 的 `deploy-branch-preview.yml` 是更新版本，应优先保留。
 - #32 的 16 个改动路径全部出现在 #61 的 17 文件变更集合中；#61 额外增加 `tests/workbench-acceptance-phase1.test.cjs`。#69 以 #61 为 base，因此也继承了 #32 的 `workbench-cloudflare-e2e.yml` 与 Worker/KV/DO E2E 辅助脚本。这些不是 #32 独有能力，而是 #69 规范链的一部分。该 Cloudflare E2E 会创建临时 Worker、KV、DO 并使用有写权限的 GitHub token，合入 main 前仍须审查失败中断时的清理边界与触发频率，必要时改为手动触发。
-- 暂定整合策略：#69 作为工作台共享核心基线；#32 只抽取经审查后仍独有且有价值的真实 Cloudflare E2E 能力，不重复移植共享 Worker/前端/测试代码。
+- 暂定整合策略：#69 作为工作台共享核心基线；#32 不再单独移植共享 Worker/前端/测试代码，等 #69 链合入并验证后再将 #32 标记为被覆盖/重复。
+
+### 2026-11-30 #153 偏好分支验证结果
+
+- #153 head `cf43d2ae05d85076d0086d1b011b0d2cdce000a0`；通过将 #150 最新的 5 个上游文件同步到偏好分支解除 GitHub dirty 状态，保留 `worker.js` 偏好 API 和 `tests/code-user-preferences.test.cjs`，没有整文件覆盖 Worker。
+- Workflow run `46382586769`（`test-project`）总体 success：Node TAP 302 passed / 0 failed；Pages Preview HTTP 200；Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9 各 11/11；GitHub 临时分支/PR 生命周期 E2E 成功，临时 PR #205 已关闭且未合并；真实 Worker merge helper E2E 验证双父提交、历史记录、文件落树、临时 ref 清理及 CAS 并发冲突保护；main SHA 未改变。
+- 同一 commit 的 Cloudflare checks：`Cloudflare Pages` success、GitHub Actions preview/test success；`Workers Builds: openmanus-gateway` failure。失败原因尚未查明，不得宣称所有 checks 全绿。
+- #155 base 已随 #153 head 更新，compare 显示 ahead 6 / behind 0；#155、#157 GitHub API 当前 `mergeable=true`。仍是 Draft 串联 PR，不能独立合并 main。
 
 ## 后续执行顺序
 1. 先处理功能完整且可独立合并的 PR；每次合并后核对 main commit 和 test-project 结果，再继续。
