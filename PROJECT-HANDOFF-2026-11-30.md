@@ -109,3 +109,8 @@
 - 下一步唯一当前任务：先修复或证明 auth-mask 失败的根因；再补 PR #213 manifest 并发原子性、所有手动编辑入口覆盖和 exit_checks 机器门禁；完成完整验证后才可合并该功能单元。随后进入第2项结构化输出。
 - 所有 PR/分支都是功能素材。每个 PR 必须按当前 base/head、文件差异和 main 实现去重；重复部分不搬运，main 缺失的独有功能必须提取、测试、验证。
 - 本次未合并 main、未生产部署。PR #213 保持 Draft。
+
+
+### 快照后的文档交接 PR
+- 本节 PR 状态表生成后，新建文档同步 PR #214：Open + Draft，head `docs/project-handoff-20261201`，当前 head SHA `9e9fc341f64ea2112542ee3153593f2ee632c838`；仅修改三份 MD（ACCEPTANCE、PROJECT-HANDOFF、PROJECT-MEMORY），3 files changed，186 additions，0 deletions。PR #214 的 `test-project` Run `46530230904` 在记录时仍 in_progress；不得提前标记通过。
+- PR #214 只负责把当前交接状态带回 main，不包含功能代码；PR #213 的功能验收仍独立阻断。
