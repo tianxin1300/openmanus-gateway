@@ -15,7 +15,8 @@ test('WB3-CONTRACT-001: live matrix declares 110 cases and all four isolated sui
   assert.match(live, /WB3-ONLINE-030/);
   assert.match(live, /WB3-RACE-020/);
   assert.match(live, /WB3-RECOVER-015/);
-  assert.match(live, /WB3-PROJECT-025/);
+  assert.match(live, /WB3-PROJECT-" \\+ id/);
+  assert.match(live, /\\["025", "foo\\.\\.bar", "", true\\]/);
 });
 
 test('WB3-CONTRACT-002: destructive live E2E requests carry explicit confirmations', () => {
@@ -37,7 +38,10 @@ test('WB3-CONTRACT-004: Cloudflare runtime E2E is manual-only and provisions dis
   assert.match(workflow, /on:\s*workflow_dispatch/);
   assert.doesNotMatch(workflow, /on:\s*\n\s*pull_request/);
   assert.match(workflow, /openmanus-wb-e2e-/);
-  assert.match(workflow, /CODE_PUSH_BRANCH/);
+  assert.match(workflow, /WORKER_NAME="openmanus-wb-e2e-/);
+  assert.match(workflow, /WORKER_TEST_TOKEN=/);
+  assert.match(workflow, /WORKBENCH_E2E_SECRET=/);
+  assert.match(workflow, /KV_NAMESPACE_ID=/);
   assert.match(workflow, /if:\s*always\(\)/);
 });
 

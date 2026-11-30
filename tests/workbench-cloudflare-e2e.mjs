@@ -113,7 +113,13 @@ try {
   });
   tempBranch = created.branch || "";
   assert.equal(created.ok, true, `real branch/create route failed: ${created.msg || ""}`);
+  const taskId = created.task_id;
+  assert.match(taskId, /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/);
   assert.ok(tempBranch.startsWith("code/"), "Worker must create a guarded code/ branch");
+  const taskCreated = await worker(`/api/code/tasks?repo=${encodeURIComponent(repo)}&task_id=${encodeURIComponent(taskId)}`);
+  assert.equal(taskCreated.ok, true, "task record must be readable by its authorized owner and repo");
+  assert.equal(taskCreated.task.task_id, taskId);
+  assert.equal(taskCreated.task.branch, tempBranch);
 
   // A second create call must return the same persisted branch, not create another one.
   const duplicate = await worker("/api/code/branch/create", {
@@ -122,6 +128,7 @@ try {
   });
   assert.equal(duplicate.ok, true);
   assert.equal(duplicate.branch, tempBranch, "idempotent create must reuse the persisted branch");
+  assert.equal(duplicate.task_id, taskId, "idempotent create must preserve task identity");
 
   // Write one test file to the disposable temp branch using real GitHub Git Data APIs.
   const baseCommit = await gh(`git/commits/${mainRef.object.sha}`);
@@ -150,8 +157,14 @@ try {
   });
   assert.equal(merged.ok, true, `real branch/merge route failed: ${merged.msg || ""}`);
   assert.equal(merged.merged, true);
+  assert.equal(merged.task_id, taskId, "worker helper must forward the active task ID into merge");
   assert.equal(merged.branch_deleted, true);
   assert.ok(merged.commit_sha, "merge route must return the real resulting commit SHA");
+
+  const taskCommitted = await worker(`/api/code/tasks?repo=${encodeURIComponent(repo)}&task_id=${encodeURIComponent(taskId)}`);
+  assert.equal(taskCommitted.ok, true);
+  assert.equal(taskCommitted.task.stage, "committed");
+  assert.ok(taskCommitted.task.events.some(event => event.type === "committed"), "task timeline must retain the merge event");
 
   const current = await worker(`/api/code/branch/current?repo=${encodeURIComponent(repo)}`);
   assert.equal(current.active, false, "KV branch record must be removed after successful merge");
