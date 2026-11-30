@@ -1003,8 +1003,8 @@ npm test
 
 ### 当前 GitHub 状态（读取时间：2026-12-01）
 - main ref：`ea9f4f267e630bfde088df7a527c8076875c49a8`。
-- 当前开放 PR：21 个，全部 Draft。Draft 不能作为跳过审查的理由，也不能直接等同于可整包合并。
-- 开放 PR 清单（编号 / 分支）：#210 `integration/task-id-lineage-consolidation-20261130`；#203 `integration/pr60-automation-token-20261130`；#175 `code/task-lifecycle-20261130`；#170 `code/permission-boundaries-20261129`；#167 `code/workbench-permission-guards-20261129`；#165 `code/workbench-undo-safety-20261129`；#157 `code/mobile-workbench-quick-actions-20261129`；#155 `code/editor-ai-completion-20261129`；#153 `code/workbench-user-preferences-20261129`；#150 `code/mobile-workbench-edit-run-20261129`；#148 `code/chat-work-integration-20261129`；#144 `code/auto-debug-item2-20261129`；#141 `code/project-overview-20261129`；#136 `code/workbench-541-expansion-20261129`；#133 `code/workbench-behavior-tests-20261129`；#132 `feat/searxng-web-search-evidence-20261129`；#111 `code/unified-task-id-lifecycle-phase2-20261129`；#106 `code/phase2-acceptance-matrix-20261129`；#102 `code/run-index-repo-isolation-20261129`；#69 `code/dynamic-project-registry-preview-phase2-20261128`；#61 `code/workbench-acceptance-phase1-20261128`。
+- 当前开放 PR：20 个，全部 Draft（PR #203 已因功能完全重复而关闭）。Draft 不能作为跳过审查的理由，也不能直接等同于可整包合并。
+- 开放 PR 清单（编号 / 分支）：#210 `integration/task-id-lineage-consolidation-20261130`；#175 `code/task-lifecycle-20261130`；#170 `code/permission-boundaries-20261129`；#167 `code/workbench-permission-guards-20261129`；#165 `code/workbench-undo-safety-20261129`；#157 `code/mobile-workbench-quick-actions-20261129`；#155 `code/editor-ai-completion-20261129`；#153 `code/workbench-user-preferences-20261129`；#150 `code/mobile-workbench-edit-run-20261129`；#148 `code/chat-work-integration-20261129`；#144 `code/auto-debug-item2-20261129`；#141 `code/project-overview-20261129`；#136 `code/workbench-541-expansion-20261129`；#133 `code/workbench-behavior-tests-20261129`；#132 `feat/searxng-web-search-evidence-20261129`；#111 `code/unified-task-id-lifecycle-phase2-20261129`；#106 `code/phase2-acceptance-matrix-20261129`；#102 `code/run-index-repo-isolation-20261129`；#69 `code/dynamic-project-registry-preview-phase2-20261128`；#61 `code/workbench-acceptance-phase1-20261128`。
 
 ### 对 PR #175 的正确处理
 - PR #175 当前为 Open + Draft，head `a2996734d732ea1fb00b74645274ae0741444d7f`，base 为 `code/permission-boundaries-20261129`。它的 18 个改动文件全部属于功能素材审计范围。
@@ -1024,3 +1024,22 @@ npm test
 - 本次完成的是事实源校准与规则纠偏，尚未提交任何 PR #175 的新代码增量，也未声称 21 个 PR 已完成审计或整合。
 - 最近一次读取到的 Actions：test-project Run `46506876175` success（head SHA `2d4e3c766d7d6c92fdc433cfb0654e1c2250a82b`）。该 run 的测试数量及各 skipped 步骤须以其 job 日志为准；不能仅凭 workflow conclusion 宣称全部端到端验收通过。
 - 本节记录时 main ref 为 `ea9f4f267e630bfde088df7a527c8076875c49a8`；如 main 再前进，下一次工作必须重新读取 main ref 和 PR head，不沿用本节 SHA。
+
+
+## 31. PR #203 去重关闭与文档提交验证（2026-12-01）
+
+### PR #203 的功能级查重结果
+- PR #203 原本改动 5 个文件：`worker.js`、`frontend/index.html`、`package.json`、`tests/automation-token.test.cjs`、`PROJECT-MEMORY.md`。
+- 与当前 main 逐文件核对：main 已有相同的 `/api/automation-token` GET/POST/DELETE 管理路由、`omcron_` Bearer 认证范围限制、个人中心生成/复制/撤销 UI、专用 Preview Worker host 限定；`tests/automation-token.test.cjs` 与 PR 分支 blob SHA 完全相同；main 的 `package.json` 已用 `node --test tests/*.test.cjs` 覆盖该测试。
+- 因此 PR #203 的功能增量已经全部在 main，分支没有需要再次搬运的独有功能。PR 分支相对当时 main 落后 776 commits，且其旧 PROJECT-MEMORY 修改会带回过期的项目状态，不应整包合并。
+- 已将 PR #203 关闭为未合并的重复项（closed，merged=false）。这是去重清理，不是丢弃功能；长期自动化令牌功能仍保留在 main。
+
+### 文档提交的真实验证
+- 文档纠偏提交：`6d56b68707926e2dc84cf893b17e7892234ccfa1`。
+- 对应 test-project Run `46520220977`：Node TAP **664/664 pass、0 fail、0 skipped**；Build checks success。
+- 同一 push 的 Pages Preview、Playwright（iPhone/iPad）、GitHub lifecycle E2E、Workbench merge E2E 均 skipped；不得将其描述为端到端通过。diag-report Run `46520221030` success。
+- 本次没有改动 Worker/前端功能代码，没有生产部署。
+
+### PR 队列校准
+- PR #203 已从开放队列移出，关闭原因是其全部功能增量已存在于 main。
+- 当前开放 PR 数量由 21 降为 20；其余开放 PR 仍全部作为素材，不能因 Draft/冻结而排除。

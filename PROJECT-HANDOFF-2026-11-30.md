@@ -87,3 +87,12 @@
 - main ref（本次读取）：`ea9f4f267e630bfde088df7a527c8076875c49a8`。当前 21 个 Open PR 全部为 Draft，清单与 PR #175 的精确状态见 ACCEPTANCE.md 第30节。
 - PR #175 当前 head `a2996734d732ea1fb00b74645274ae0741444d7f`，base `code/permission-boundaries-20261129`，18 个改动文件均需参与素材审计。main 当前可见任务阶段、取消、刷新、持久化函数和 RUN-LIFECYCLE-01～22 测试标识，仅能证明部分核心已覆盖，不能据此宣布整支 PR 无独有价值。
 - 本次只校准三份项目记录，没有提交功能代码，没有把 PR #175 解冻/合并，也没有生产部署。下一步继续对所有开放 PR 按 base/head SHA、changed files、patch、main 实际实现做功能级去重和提取。
+
+
+## 2026-12-01 补记：PR #203 功能已在 main，按重复项关闭
+
+- 对照 PR #203 的 5 个文件与当前 main：Worker 自动化令牌管理路由、omcron_ 专用认证限制、前端个人中心管理 UI 均已存在；`tests/automation-token.test.cjs` 与 main blob 完全相同；main 的测试脚本已覆盖全部 `tests/*.test.cjs`。
+- PR #203 没有 main 缺失的独有功能；分支落后 main 776 commits，无独有功能；其项目记忆改动带有过期状态。已关闭 PR #203（未合并），功能继续保留在 main。
+- 当前开放 PR 数量 20；其余所有 Draft/冻结 PR 继续参加素材审计。
+- 文档提交 `6d56b68707926e2dc84cf893b17e7892234ccfa1` 的 test-project Run `46520220977`：664/664 Node pass、0 skipped，Build success；Preview/Playwright/GitHub lifecycle/Workbench E2E skipped。
+- 无生产部署。
