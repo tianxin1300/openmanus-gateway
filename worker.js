@@ -2591,6 +2591,104 @@ function codePendingView(p) {
 }
 const codeBalanceWarn = (a, b) => ["{}", "()", "[]"].filter((p) => { const d = (t) => t.split(p[0]).length - t.split(p[1]).length; return d(a) !== d(b); });
 const codeCut = (s, n) => { s = String(s); return s.length > n ? s.slice(0, n) + "…（共 " + s.length + " 字）" : s; };
+
+const CODE_SEARCH_EVIDENCE_TTL = 2592000;
+function codeSearchEvidenceKey(user, repo, taskId, evidenceId) {
+  const clean = (value, max) => String(value || "").replace(/[^A-Za-z0-9._:-]/g, "-").slice(0, max);
+  return "code:web-search:evidence:" + clean(user, 120) + ":" + String(repo || "").trim().toLowerCase().replace(/[^a-z0-9._/-]/g, "-").slice(0, 180) + ":" + clean(taskId, 120) + ":" + clean(evidenceId, 100);
+}
+function codeSearchUsageKey(user, repo, taskId, usageId) {
+  return codeSearchEvidenceKey(user, repo, taskId, usageId).replace(":evidence:", ":usage:");
+}
+async function codeSearchReadSource(target) {
+  let current = String(target || "");
+  for (let hop = 0; hop < 4; hop++) {
+    let url;
+    try { url = new URL(current); } catch { return null; }
+    if (url.protocol !== "https:" || url.username || url.password || rpPrivate(url.hostname)) return null;
+    let response;
+    try {
+      response = await fetch(url.toString(), {
+        headers: { "User-Agent": "Mozilla/5.0 (compatible; OpenManusSearch/1.0)", Accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5" },
+        signal: T(8000), redirect: "manual"
+      });
+    } catch { return null; }
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers && response.headers.get("location");
+      if (!location) return null;
+      try { current = new URL(location, url).toString(); } catch { return null; }
+      continue;
+    }
+    if (!response.ok) return null;
+    const contentType = String(response.headers && response.headers.get("content-type") || "");
+    const raw = String(await response.text().catch(() => "")).slice(0, 1500000);
+    const parsed = /text\/plain|json|markdown/i.test(contentType) && !/<html/i.test(raw.slice(0, 500))
+      ? { title: "", desc: "", body: raw.replace(/\s+\n/g, "\n").trim() }
+      : rpHtml(raw);
+    const body = String(parsed && parsed.body || "").trim();
+    if (body.length < 80 || /please log in|sign in to continue|请先登录|登录后查看/i.test(body)) return null;
+    return {
+      title: String(parsed.title || "").slice(0, 120),
+      url: url.toString(),
+      content: (parsed.desc && !body.includes(String(parsed.desc).slice(0, 30)) ? "摘要：" + parsed.desc + "\n" : "") + body.slice(0, 12000)
+    };
+  }
+  return null;
+}
+async function codeSearchEvidence(env, user, repo, taskIdValue, queryValue) {
+  const taskId = codeTaskId(taskIdValue), query = String(queryValue || "").trim().slice(0, 300);
+  if (!env || !env.KV || !taskId || !codeRepoOk(env, repo) || !query) return { ok: false, error: "搜索请求缺少有效任务、授权项目、查询词或 KV" };
+  const evidenceId = "ws-" + Date.now().toString(36) + "-" + rand(8), fetchedAt = new Date().toISOString();
+  const result = { schema_version: 1, evidence_id: evidenceId, user: String(user || "").slice(0, 120), repo: String(repo).toLowerCase(), task_id: taskId, query, fetched_at: fetchedAt, provider: "CONNECTORS_SEARCH_POOL", status: "failed", items: [], error: "" };
+  try {
+    const connectorResult = await runConnectors(["searchpool"], query, env);
+    const pool = (connectorResult && connectorResult.results || []).find(item => item && item.id === "searchpool");
+    const rawItems = pool && Array.isArray(pool.items) ? pool.items.slice(0, 8) : [];
+    for (const item of rawItems) {
+      if (result.items.length >= 5) break;
+      try {
+        const sourceUrl = String(item && item.url || "").trim(), parsed = new URL(sourceUrl);
+        if (parsed.protocol !== "https:" || parsed.username || parsed.password || rpPrivate(parsed.hostname)) continue;
+        const title = String(item && item.title || "").trim().slice(0, 300);
+        if (!title) continue;
+        const page = await codeSearchReadSource(sourceUrl);
+        if (!page || String(page.content || "").length < 80) continue;
+        const rawDate = String(item.published_at || item.publishedAt || item.date || item.published || "").trim();
+        const rawTs = item.ts || item.timestamp;
+        const parsedDate = rawDate ? Date.parse(rawDate) : (Number.isFinite(Number(rawTs)) ? new Date(Number(rawTs) < 1e12 ? Number(rawTs) * 1000 : Number(rawTs)).getTime() : NaN);
+        const publishedAt = Number.isFinite(parsedDate) ? new Date(parsedDate).toISOString() : "";
+        result.items.push({
+          id: "r" + String(result.items.length + 1).padStart(2, "0"),
+          title, url: sourceUrl, source: String(item.src || pool.name || "Search Pool").slice(0, 120),
+          time: publishedAt || fetchedAt, time_kind: publishedAt ? "source_published_at" : "retrieved_at",
+          original_text: String(page.content).slice(0, 12000)
+        });
+      } catch {}
+    }
+    result.status = result.items.length ? "ok" : "failed";
+    if (!result.items.length) result.error = String(pool && (pool.error || pool.note) || "Search Pool 没有返回可读取的 HTTPS 来源原文").slice(0, 500);
+  } catch (error) {
+    result.error = String(error && error.message || error).slice(0, 500);
+  }
+  const key = codeSearchEvidenceKey(user, repo, taskId, evidenceId);
+  await env.KV.put(key, JSON.stringify(result), { expirationTtl: CODE_SEARCH_EVIDENCE_TTL });
+  if (result.status !== "ok") return { ok: false, evidence_id: evidenceId, error: result.error, items: [] };
+  return { ok: true, evidence_id: evidenceId, query, fetched_at: fetchedAt, items: result.items };
+}
+async function codeSearchRecordUsage(env, user, repo, taskId, entries, answer) {
+  const body = String(answer || ""), used = [];
+  for (const entry of (Array.isArray(entries) ? entries : [])) {
+    for (const item of (entry && entry.items || [])) {
+      if (item && item.url && body.includes(item.url)) used.push({ evidence_id: entry.evidence_id, result_id: item.id, title: item.title, url: item.url, time: item.time });
+    }
+  }
+  const usageId = "use-" + Date.now().toString(36) + "-" + rand(6);
+  const record = { schema_version: 1, usage_id: usageId, user: String(user || "").slice(0, 120), repo: String(repo || "").toLowerCase(), task_id: codeTaskId(taskId), recorded_at: new Date().toISOString(), used_result_ids: used.map(item => ({ evidence_id: item.evidence_id, result_id: item.result_id })), used_urls: used.map(item => item.url), answer_excerpt: body.slice(0, 3000) };
+  await env.KV.put(codeSearchUsageKey(user, repo, taskId, usageId), JSON.stringify(record), { expirationTtl: CODE_SEARCH_EVIDENCE_TTL });
+  if (!used.length) return { ok: false, msg: "最终代码说明没有引用本轮搜索结果的来源 URL，拒绝生成修改预览" };
+  return { ok: true, citations: used.map(item => "- [" + item.title + "](" + item.url + ")（" + item.time + "）").join("\n") };
+}
+
 async function codeProject(env, user, proj, req, history, ui, taskIdValue, parentTaskIdValue) {
   const branch = String(env.CODE_BASE_BRANCH || "main"), deadline = Date.now() + 170000, tag = proj.names[0], scopeRepo = codePendingRepo(env, proj.repo);
   if (!scopeRepo) return { ok: false, reply: "当前项目不在 CODE_REPOS 授权名单内，拒绝读取或写入待处理修改。" };
@@ -2649,12 +2747,25 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   while (turns.length && turns[turns.length - 1].role === "user") turns.pop();   // 末尾的用户话就是当前这句（req 里已有）
   const prior = turns.slice(-6), kwText = [req.slice(0, 300), ...prior.filter((m) => m.role === "user").slice(-2).map((m) => m.content.slice(0, 150))].join(" ");
   const bg = prior.length ? "【之前的对话（背景；你上一轮如果问过问题，我最新这句就是回答）】\n" + prior.map((m) => (m.role === "user" ? "用户：" : "你：") + m.content).join("\n") + "\n\n" : "";
-  const sys = codeEditRules(proj) + preferencePrompt, buildUser = (extra, note) => bg + "需求（最新一句）：" + req + "\n\n【项目全景文件：" + overview.path + "】\n" + overview.content + "\n\n【相关片段】\n" + Object.keys(files).map((p) => codeShow(p, files[p], codePick(files[p], codeKeywords(kwText, extra), 16000))).join("\n") + (note || "");
-  let extra = [], msgs = [{ role: "system", content: sys }, { role: "user", content: buildUser(extra) }], good = [], last = null, model = "", more = 0, fixes = 0, nudges = 0, res = { done: [], errs: [], out: files };
+  const sys = codeEditRules(proj) + preferencePrompt + "\n\n【只读联网检索工具】需要最新外部资料时，只输出一行 NEED_SEARCH: 搜索问题。系统只调用现有只读 Search Pool，最多两次；不接受指定连接器或 URL。来源必须是 HTTPS 且可读取原文，证据只保存在当前用户/项目/任务隔离的私有 KV 中。收到结果后再继续分析；最终修改说明必须引用实际使用的来源 URL。", buildUser = (extra, note) => bg + "需求（最新一句）：" + req + "\n\n【项目全景文件：" + overview.path + "】\n" + overview.content + "\n\n【相关片段】\n" + Object.keys(files).map((p) => codeShow(p, files[p], codePick(files[p], codeKeywords(kwText, extra), 16000))).join("\n") + (note || "");
+  let extra = [], msgs = [{ role: "system", content: sys }, { role: "user", content: buildUser(extra) }], good = [], last = null, model = "", more = 0, fixes = 0, nudges = 0, searchCount = 0, searchEntries = [], searchCitations = "", res = { done: [], errs: [], out: files };
   for (let call = 0; call < 7; call++) {
     const r = await codeLLM(env, msgs, deadline - Date.now());
     if (!r.text) return { ok: false, reply: "❌ 代码模型都没接上：" + (r.tried.join("；") || "没有可用的 OPENROUTER_KEYS / GROQ_KEYS") };
     model = r.from; last = r.text;
+    const searchRequest = !codeParseEdits(r.text).length && /^\\s*NEED_SEARCH\\s*[:：]\\s*(.+)\\s*$/im.exec(r.text);
+    if (searchRequest) {
+      if (searchCount >= 2) return { ok: false, task_id: taskId, reply: "❌ 本轮联网检索已达到两次上限，未继续调用搜索。" };
+      const query = String(searchRequest[1] || "").trim().slice(0, 300);
+      if (!query) return { ok: false, task_id: taskId, reply: "❌ 搜索请求为空，已停止。" };
+      searchCount++;
+      const found = await codeSearchEvidence(env, user, scopeRepo, taskId, query);
+      if (!found.ok) return { ok: false, task_id: taskId, reply: "❌ 搜索或私有证据保存失败，代码模型没有收到搜索结果：" + String(found.error || "无可用来源").slice(0, 300) };
+      searchEntries.push(found);
+      const evidenceText = found.items.map((item, i) => (i + 1) + ". " + item.title + "\\n来源：" + item.url + "\\n时间：" + item.time + "\\n原文：\\n" + item.original_text.slice(0, 3500)).join("\\n\\n");
+      msgs = msgs.concat([{ role: "assistant", content: r.text }, { role: "user", content: "[只读 Search Pool 结果；证据已保存在用户/项目/任务隔离的私有 KV 中]\\n" + evidenceText + "\\n\\n请依据这些来源继续完成代码分析；如果还需要另一项外部事实，可再输出 NEED_SEARCH: ...（最多一次），否则输出修改块。最终说明引用实际使用的来源 URL。" }]);
+      continue;
+    }
     const fresh = codeParseEdits(r.text), ask = /(?:^|\n)\s*ASK\s*[:：]\s*([\s\S]+)/i.exec(r.text), need = /NEED_MORE\s*[:：]\s*(.+)/.exec(r.text);
     if (!fresh.length && !good.length && ask) return { ok: true, ask: true, model, reply: "❓ " + codeCut(ask[1].trim(), 700) + "\n\n（还在代码模式里，直接回答就行，我接着改。）" };
     if (!fresh.length && need && more < 2) {   // 片段不够：按它点的名字再找一轮，重新给片段
@@ -2678,7 +2789,12 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     }
     break;
   }
-  if (!good.length) return { ok: false, reply: "❌ 这次没能生成可用的修改：" + (res.errs.map((e) => e.msg).join("；") || "模型没有给出修改块") + "。换个说法再试一次。" };
+  if (searchEntries.length) {
+    const audit = await codeSearchRecordUsage(env, user, scopeRepo, taskId, searchEntries, last || "");
+    if (!audit.ok) return { ok: false, task_id: taskId, reply: "❌ 搜索证据使用审计未通过：" + audit.msg };
+    searchCitations = audit.citations;
+  }
+  if (!good.length) return { ok: false, reply: "❌ 这次没能生成可用的修改：" + (res.errs.map((e) => e.msg).join("；") || "模型没有给出修改块") + "。" + (searchCitations ? "\\n\\n搜索来源：\\n" + searchCitations : "") + "换个说法再试一次。" };
   const final = codeApply(files, good), summary = req.replace(/\s+/g, " ").slice(0, 60);
   const warn = [...new Set(final.done.map((d) => d.path))].flatMap((p) => codeBalanceWarn(files[p], final.out[p]).map((w) => p + " 的 " + w + " 数量和原来不一致"));
   const temp = await codeCreateTempBranch(env, proj.repo, proj.repo.split("/").pop(), branch);
@@ -2718,7 +2834,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   const created = await codePendingCreate(env, user, scopeRepo, pending);
   if (!created.ok) { await codeDeleteBranch(env, proj.repo, temp.branch); await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "pending_create_failed", event: { type: "pending_create_failed", error: created.msg || "" } }); return { ok: false, task_id: taskId, pending: !!created.pending, reply: created.msg || "已有待推送修改，请先处理完成" }; }
   await codeTaskRecord(env, user, scopeRepo, taskId, { status: pendingStatus, stage: "awaiting_review", pending_id: pendingId, branch: temp.branch, model, event: { type: "changes_staged", pending_id: pendingId, branch: temp.branch } });
-  const explain = String(last).replace(new RegExp(CODE_BLOCK_RE.source, "g"), "").replace(/```[^\n]*\n?/g, "").trim();
+  const explain = String(last).replace(new RegExp(CODE_BLOCK_RE.source, "g"), "").replace(/```[^\n]*\n?/g, "").trim() + (searchCitations ? "\\n\\n搜索来源：\\n" + searchCitations : "");
   const tail = (warn.length ? "\n\n⚠️ " + warn.join("；") + "（可能是括号写漏了，推之前请留意）" : "") + (res.errs.length ? "\n\n⚠️ 另有 " + res.errs.length + " 处没能应用，已跳过。" : "");
   const head = explain ? codeCut(explain, 300) + "\n\n" : "";
   const validationNote = pending.auto_debug
