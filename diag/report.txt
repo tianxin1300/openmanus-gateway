@@ -1,6 +1,8 @@
-诊断时间(UTC): 2026-11-30T18:08:35+00:00
+诊断时间(UTC): 2026-11-30T18:08:49+00:00
 
 == 最近 12 个提交 ==
+e5b17b5 diag: refresh current project report
+6bfcae5 test(auth): cover automation token lifecycle
 1db5fdd feat(settings): manage dedicated Cron automation token
 98df769 feat(auth): add scoped long-lived automation token
 1ff3909 diag: refresh current project report
@@ -11,8 +13,6 @@ b2d6513 diag: refresh current project report
 2b1aff9 ci: make isolated Cloudflare runtime E2E manual-only
 cccce25 test: match codeAssist signature with budget parameter
 97e4232 merge: consolidate verified workbench stack with current main features
-a299673 merge: sync verified preference baseline into lifecycle chain
-cf43d2a merge: sync mobile workbench base updates into preferences branch
 
 == 文件 ==
 .:
@@ -77,10 +77,11 @@ drwxr-xr-x  2 runner runner   4096 Nov 30 18:08 vendor
 -rw-r--r--  1 runner runner     80 Nov 30 18:08 wrangler.toml
 
 tests:
-total 528
+total 532
 drwxr-xr-x  2 runner runner   4096 Nov 30 18:08 .
 drwxr-xr-x 11 runner runner   4096 Nov 30 18:08 ..
 -rw-r--r--  1 runner runner   1744 Nov 30 18:08 account-token-display.test.cjs
+-rw-r--r--  1 runner runner   2647 Nov 30 18:08 automation-token.test.cjs
 -rw-r--r--  1 runner runner   4484 Nov 30 18:08 code-ai-completion.test.cjs
 -rw-r--r--  1 runner runner  15480 Nov 30 18:08 code-auto-debug-cloudflare-e2e.mjs
 -rw-r--r--  1 runner runner   3477 Nov 30 18:08 code-auto-debug-e2e-wrapper.mjs
@@ -94,7 +95,6 @@ drwxr-xr-x 11 runner runner   4096 Nov 30 18:08 ..
 -rw-r--r--  1 runner runner   5838 Nov 30 18:08 code-project-overview.test.cjs
 -rw-r--r--  1 runner runner   5950 Nov 30 18:08 code-rollback-safety.test.cjs
 -rw-r--r--  1 runner runner  39543 Nov 30 18:08 code-run-index-isolation.test.cjs
--rw-r--r--  1 runner runner   7034 Nov 30 18:08 code-user-preferences.test.cjs
 
 == worker.js ==
 1120561 字节, 11299 行, CRLF=False
@@ -331,101 +331,101 @@ crons = ["0 0 * * *"]
 == npm test（node --test tests/*.cjs） ==
 node v22.23.5
 退出码 0
-✔ worker and frontend expose only the requested Groq, OpenRouter and NVIDIA model lists (2.627398ms)
-✔ chat experience: prompt restores natural dialogue and frontend hides routine notes (0.480077ms)
-✔ editor delivery: pending work is resumable and deployment state is not overstated (0.574663ms)
-✔ project isolation: code edits use a temporary branch before merging to the base branch (1.323742ms)
-✔ rollback creates a new commit and never force-moves the base branch (0.254475ms)
-✔ workbench review UI: history, branch tree and per-file decisions are wired to backend actions (0.229588ms)
-✔ failed Actions retry re-runs failed jobs on the same run instead of dispatching a new workflow (0.807288ms)
-✔ temporary branch preview is built from the staged branch and uses the Pages branch alias (0.714795ms)
-✔ developer workbench edits only isolated project branches and cannot save directly to main (5.583038ms)
-✔ workbench branch APIs persist project isolation, reject files on branch, and record merge history (1.264643ms)
-✔ workbench branch lookup preserves KV records on transient GitHub errors (0.323324ms)
-✔ project temp branches use readable repo names and decimal timestamps (0.166381ms)
-✔ workbench change review exposes per-file patches and guards branch mutations (0.873251ms)
-✔ web workbench: exposes the local preview control (0.461533ms)
-✔ remote verification: reuses a dispatchable workflow and returns status fields (0.57815ms)
-✔ BUG-07: verification logs preserve file context and expose exact source-line navigation (4.209974ms)
-✔ remote verification UI: green success, red failures, and no invented preview URL (0.946949ms)
-✔ BUG-01: protected media and files never put the login token in URLs or media bodies (0.948181ms)
-✔ BUG-02 and BUG-05: verification inputs are validated, runs are correlated, and polling cannot hang (0.870576ms)
-✔ BUG-03/04/06: push confirmation uses Durable Object atomic claim and idempotent operation fields (1.709763ms)
-✔ Trae batch 1: isolated branches, history/rollback/preview, and file-level decisions (1.16182ms)
-✔ BUG-08: CodeRunnerDO serializes per-user parallel-run claims and owner-only release (82.730383ms)
-✔ persistent runner watchdog polls GitHub and persists terminal state without browser polling (3.599655ms)
-✔ BUG-08: parallel deploy preserves partial dispatch failures and holds lock until remaining run ends (0.35295ms)
-✔ workbench simultaneous start triggers GitHub Actions and renders the full delivery chain (2.604986ms)
-✔ P0-01: local preview is started from the visible control (0.42314ms)
-✔ P0-02/03: expiry and force-clear lock pending before deleting the GitHub branch (0.92654ms)
-✔ force-clear: GitHub branch deletion failure retains DO/KV records and returns failure (1.360741ms)
+✔ worker and frontend expose only the requested Groq, OpenRouter and NVIDIA model lists (2.609804ms)
+✔ chat experience: prompt restores natural dialogue and frontend hides routine notes (0.468125ms)
+✔ editor delivery: pending work is resumable and deployment state is not overstated (0.566608ms)
+✔ project isolation: code edits use a temporary branch before merging to the base branch (1.337067ms)
+✔ rollback creates a new commit and never force-moves the base branch (0.25738ms)
+✔ workbench review UI: history, branch tree and per-file decisions are wired to backend actions (0.238596ms)
+✔ failed Actions retry re-runs failed jobs on the same run instead of dispatching a new workflow (0.831913ms)
+✔ temporary branch preview is built from the staged branch and uses the Pages branch alias (0.696751ms)
+✔ developer workbench edits only isolated project branches and cannot save directly to main (5.612863ms)
+✔ workbench branch APIs persist project isolation, reject files on branch, and record merge history (1.27448ms)
+✔ workbench branch lookup preserves KV records on transient GitHub errors (0.325768ms)
+✔ project temp branches use readable repo names and decimal timestamps (0.162935ms)
+✔ workbench change review exposes per-file patches and guards branch mutations (0.870736ms)
+✔ web workbench: exposes the local preview control (0.447996ms)
+✔ remote verification: reuses a dispatchable workflow and returns status fields (0.581826ms)
+✔ BUG-07: verification logs preserve file context and expose exact source-line navigation (4.356286ms)
+✔ remote verification UI: green success, red failures, and no invented preview URL (1.064027ms)
+✔ BUG-01: protected media and files never put the login token in URLs or media bodies (1.01213ms)
+✔ BUG-02 and BUG-05: verification inputs are validated, runs are correlated, and polling cannot hang (0.927011ms)
+✔ BUG-03/04/06: push confirmation uses Durable Object atomic claim and idempotent operation fields (1.727075ms)
+✔ Trae batch 1: isolated branches, history/rollback/preview, and file-level decisions (1.176667ms)
+✔ BUG-08: CodeRunnerDO serializes per-user parallel-run claims and owner-only release (48.99299ms)
+✔ persistent runner watchdog polls GitHub and persists terminal state without browser polling (5.520039ms)
+✔ BUG-08: parallel deploy preserves partial dispatch failures and holds lock until remaining run ends (0.408172ms)
+✔ workbench simultaneous start triggers GitHub Actions and renders the full delivery chain (2.935183ms)
+✔ P0-01: local preview is started from the visible control (0.408213ms)
+✔ P0-02/03: expiry and force-clear lock pending before deleting the GitHub branch (0.928895ms)
+✔ force-clear: GitHub branch deletion failure retains DO/KV records and returns failure (1.356844ms)
 [code] pending expiry branch deletion failed; claim retained simulated GitHub failure
-✔ force-clear: frontend keeps preview panel visible and reports failure (28.747067ms)
-✔ CodeClaimDO alarm: expired pending deletes GitHub branch before deleting claim (1.854544ms)
-✔ CodeClaimDO alarm: GitHub deletion failure retains claim and schedules 60-second retry (1.41348ms)
-✔ CodeClaimDO alarm: GitHub 404 is treated as already deleted (1.179743ms)
-✔ codeProject refuses to auto-discard an applying pending operation (0.26763ms)
-✔ CodeClaimDO atomically rejects discard while an accept operation is applying (2.529805ms)
-✔ CodeClaimDO uses a versioned discard lock and only clears the locked pending (1.95906ms)
-✔ persistent runner, KV logs and Pages deployment are wired end to end (2.602251ms)
-✔ codeLLM: only Toter keys produce no fetch calls and no usable reply (1.513978ms)
-✔ codeLLM: OpenRouter code models remain first and Groq models are available as fallback (1.237122ms)
-✔ codeLLM: when both Toter and OpenRouter are configured, call OpenRouter directly (1.036656ms)
-✔ codeLLM: OpenRouter HTTP failures never fall back to Toter (1.018412ms)
-✔ codeLLM: OpenRouter network errors also never fall back to Toter (1.137405ms)
-✔ codeLLM: CODE_MODELS keeps custom-first order and removes duplicates (1.123469ms)
-✔ codeLLM: first usable custom model succeeds without attempting later models (1.005438ms)
-✔ codeLLM: retains the Groq target loop after OpenRouter (1.04912ms)
-✔ ordinary chat: Toter/Toter2 configuration, custom models and endpoints remain available (1.096869ms)
-✔ frontend: without studio initialization, ordinary-chat providers remain available (2.397678ms)
-✔ frontend: code mode shows provider-specific code models and hides Toter aliases (1.287585ms)
-✔ frontend: each legacy blocked selection is repaired to OpenRouter and persisted (3.050318ms)
-✔ frontend: switching off code mode restores buttons and preserves chat model choice (2.78913ms)
-✔ studio.js: syncToggle re-renders providers when code mode changes (1.068856ms)
-✔ studio.js: omStudio state is exposed before eager init (0.992895ms)
-✔ frontend/studio.js: syncToggle re-renders providers when code mode changes (0.998295ms)
-✔ frontend/studio.js: omStudio state is exposed before eager init (0.975341ms)
-✔ local HTTP integration: frontend-style API request reaches the real Worker /api/models route (132.193453ms)
-✔ standalone preview uses the current editor srcdoc without WebContainer (2.849553ms)
-✔ editor wraps long lines and iPad visual viewport resizes the workbench above the keyboard (1.132635ms)
-✔ terminal is a standalone command echo panel and Pages/Worker logs stay separate without WebContainer (3.173257ms)
-✔ devbench exposes one launch button, one run log and a terminal (1.235538ms)
-✔ delivery chain: generated, verified, submitted, deploying, deployed and live-health states stay distinct (6.403231ms)
-✔ delivery chain: real probePagesHealth logic accepts only HTTP 200 and probes each run once (1.807777ms)
-✔ devbench keeps the editor full-width and opens the independent preview in a separate page (1.126224ms)
-✔ devbench standalone preview keeps independent terminal and run-log panels (2.958015ms)
-✔ ACCEPTANCE WORKBENCH-PROJECT-01: cancelling a dirty project switch preserves the current branch and edits (1.011349ms)
-✔ ACCEPTANCE WORKBENCH-PROJECT-02: switching projects clears old branch state and loads the new project branch (1.158223ms)
-✔ ACCEPTANCE AUTO-01: independent preview is built from the current editor source (0.758587ms)
-✔ ACCEPTANCE AUTO-02: independent preview synchronizes results, status chain and run logs (0.52973ms)
-✔ ACCEPTANCE AUTO-03: Monaco and textarea fallback both wrap long lines without horizontal overflow (1.511474ms)
-✔ ACCEPTANCE AUTO-04: terminal and run-log tabs switch exclusively and follow visual viewport changes (2.906048ms)
-✔ terminal panels and viewport behavior expose the required independent controls (2.087319ms)
-✔ ACCEPTANCE CHAIN-01: generated state exists before any downstream delivery state (2.020975ms)
-✔ ACCEPTANCE CHAIN-02: submitted state requires a commit or correlated run identifier (3.979403ms)
-✔ ACCEPTANCE CHAIN-03: verified state follows the verification conclusion only (3.988731ms)
-✔ ACCEPTANCE CHAIN-04: deploying state appears only while deployment runs are active (4.014458ms)
-✔ ACCEPTANCE CHAIN-05: deployed state requires both Pages and Worker deployment success (3.99877ms)
-✔ ACCEPTANCE CHAIN-06: online health requires successful deployment and HTTP 200 for its run (6.708233ms)
-✔ ACCEPTANCE.md: ten code acceptance items each map to an executable npm test and exclude manual iPad sign-off (4.485767ms)
-✔ iOS Safari voice input uses MediaRecorder and authenticated server transcription, not Web Speech Recognition (2.219074ms)
-✔ mobile composer auto-grows and app plus terminal follow the visual viewport above the soft keyboard (0.507679ms)
-✔ terminal navigation and shortcut buttons use consistent dimensions and typography (0.329926ms)
-✔ terminal command input auto-grows, wraps long commands, shrinks after clear, and keeps Enter-to-send (1.336677ms)
-✔ homepage studio exposes a real simultaneous-deploy event button with persisted backend status (0.420626ms)
-✔ homepage mobile layout keeps the header toolbar swipeable and compresses chat cards and composer (0.836894ms)
-✔ workbench history loads on tab open and exposes full both Runner state (0.719625ms)
-✔ dynamic workbench repository registry is sourced only from CODE_REPOS and fails closed (1.893667ms)
-✔ persistent runner watchdog aggregates mixed child results and releases the lock (2.288565ms)
-✔ chat-to-work: homepage code toggle adds selected project to the actual chat completion request (0.927272ms)
-✔ chat-to-work: Worker routes forced chat messages to the selected CODE_REPOS project without keyword guessing (1.085016ms)
-✔ Cron Issue Agent mock E2E: skips a pull request, processes one open Issue, and never exposes tokens (6.752353ms)
-✔ Cron Issue Agent mock E2E: exhausted model pool restores bot:ready without a failure comment (1.823709ms)
-✔ Cron Issue Agent mock E2E: model timeout restores bot:ready without processing another Issue (1.682583ms)
-✔ Cron Issue Agent mock E2E: backend HTTP 504 is treated as a timeout and requeues the same Issue (1.671312ms)
-✔ Cron Issue Agent mock E2E: manually selected closed Issue is rejected before claim or backend call (1.301291ms)
-✔ Cron Issue Agent mock E2E: refuses to mark an ungrounded repository-context response as done (4.777574ms)
-✔ Cron Issue Agent extracts issue-matching code windows beyond the beginning of a large file (2.369085ms)
+✔ force-clear: frontend keeps preview panel visible and reports failure (29.753818ms)
+✔ CodeClaimDO alarm: expired pending deletes GitHub branch before deleting claim (1.92222ms)
+✔ CodeClaimDO alarm: GitHub deletion failure retains claim and schedules 60-second retry (1.38647ms)
+✔ CodeClaimDO alarm: GitHub 404 is treated as already deleted (1.205832ms)
+✔ codeProject refuses to auto-discard an applying pending operation (0.186368ms)
+✔ CodeClaimDO atomically rejects discard while an accept operation is applying (2.806622ms)
+✔ CodeClaimDO uses a versioned discard lock and only clears the locked pending (1.96462ms)
+✔ persistent runner, KV logs and Pages deployment are wired end to end (2.620283ms)
+✔ codeLLM: only Toter keys produce no fetch calls and no usable reply (1.61202ms)
+✔ codeLLM: OpenRouter code models remain first and Groq models are available as fallback (1.23673ms)
+✔ codeLLM: when both Toter and OpenRouter are configured, call OpenRouter directly (1.099915ms)
+✔ codeLLM: OpenRouter HTTP failures never fall back to Toter (1.075468ms)
+✔ codeLLM: OpenRouter network errors also never fall back to Toter (1.24767ms)
+✔ codeLLM: CODE_MODELS keeps custom-first order and removes duplicates (1.122105ms)
+✔ codeLLM: first usable custom model succeeds without attempting later models (1.04415ms)
+✔ codeLLM: retains the Groq target loop after OpenRouter (1.125271ms)
+✔ ordinary chat: Toter/Toter2 configuration, custom models and endpoints remain available (1.207415ms)
+✔ frontend: without studio initialization, ordinary-chat providers remain available (2.499197ms)
+✔ frontend: code mode shows provider-specific code models and hides Toter aliases (1.344861ms)
+✔ frontend: each legacy blocked selection is repaired to OpenRouter and persisted (3.326582ms)
+✔ frontend: switching off code mode restores buttons and preserves chat model choice (3.016914ms)
+✔ studio.js: syncToggle re-renders providers when code mode changes (1.05447ms)
+✔ studio.js: omStudio state is exposed before eager init (1.077583ms)
+✔ frontend/studio.js: syncToggle re-renders providers when code mode changes (0.919036ms)
+✔ frontend/studio.js: omStudio state is exposed before eager init (1.024544ms)
+✔ local HTTP integration: frontend-style API request reaches the real Worker /api/models route (113.905458ms)
+✔ standalone preview uses the current editor srcdoc without WebContainer (2.85929ms)
+✔ editor wraps long lines and iPad visual viewport resizes the workbench above the keyboard (1.261085ms)
+✔ terminal is a standalone command echo panel and Pages/Worker logs stay separate without WebContainer (3.590866ms)
+✔ devbench exposes one launch button, one run log and a terminal (1.653137ms)
+✔ delivery chain: generated, verified, submitted, deploying, deployed and live-health states stay distinct (8.419164ms)
+✔ delivery chain: real probePagesHealth logic accepts only HTTP 200 and probes each run once (2.354989ms)
+✔ devbench keeps the editor full-width and opens the independent preview in a separate page (1.253111ms)
+✔ devbench standalone preview keeps independent terminal and run-log panels (3.664795ms)
+✔ ACCEPTANCE WORKBENCH-PROJECT-01: cancelling a dirty project switch preserves the current branch and edits (1.351584ms)
+✔ ACCEPTANCE WORKBENCH-PROJECT-02: switching projects clears old branch state and loads the new project branch (1.288487ms)
+✔ ACCEPTANCE AUTO-01: independent preview is built from the current editor source (1.007311ms)
+✔ ACCEPTANCE AUTO-02: independent preview synchronizes results, status chain and run logs (0.725595ms)
+✔ ACCEPTANCE AUTO-03: Monaco and textarea fallback both wrap long lines without horizontal overflow (1.722768ms)
+✔ ACCEPTANCE AUTO-04: terminal and run-log tabs switch exclusively and follow visual viewport changes (2.863187ms)
+✔ terminal panels and viewport behavior expose the required independent controls (2.102015ms)
+✔ ACCEPTANCE CHAIN-01: generated state exists before any downstream delivery state (2.03979ms)
+✔ ACCEPTANCE CHAIN-02: submitted state requires a commit or correlated run identifier (4.022082ms)
+✔ ACCEPTANCE CHAIN-03: verified state follows the verification conclusion only (4.124893ms)
+✔ ACCEPTANCE CHAIN-04: deploying state appears only while deployment runs are active (4.108012ms)
+✔ ACCEPTANCE CHAIN-05: deployed state requires both Pages and Worker deployment success (4.376575ms)
+✔ ACCEPTANCE CHAIN-06: online health requires successful deployment and HTTP 200 for its run (7.037211ms)
+✔ ACCEPTANCE.md: ten code acceptance items each map to an executable npm test and exclude manual iPad sign-off (4.490125ms)
+✔ iOS Safari voice input uses MediaRecorder and authenticated server transcription, not Web Speech Recognition (2.319702ms)
+✔ mobile composer auto-grows and app plus terminal follow the visual viewport above the soft keyboard (0.515773ms)
+✔ terminal navigation and shortcut buttons use consistent dimensions and typography (0.376002ms)
+✔ terminal command input auto-grows, wraps long commands, shrinks after clear, and keeps Enter-to-send (1.391629ms)
+✔ homepage studio exposes a real simultaneous-deploy event button with persisted backend status (0.435413ms)
+✔ homepage mobile layout keeps the header toolbar swipeable and compresses chat cards and composer (0.826304ms)
+✔ workbench history loads on tab open and exposes full both Runner state (0.721437ms)
+✔ dynamic workbench repository registry is sourced only from CODE_REPOS and fails closed (1.916269ms)
+✔ persistent runner watchdog aggregates mixed child results and releases the lock (2.360559ms)
+✔ chat-to-work: homepage code toggle adds selected project to the actual chat completion request (0.978057ms)
+✔ chat-to-work: Worker routes forced chat messages to the selected CODE_REPOS project without keyword guessing (1.091318ms)
+✔ Cron Issue Agent mock E2E: skips a pull request, processes one open Issue, and never exposes tokens (6.747692ms)
+✔ Cron Issue Agent mock E2E: exhausted model pool restores bot:ready without a failure comment (1.754606ms)
+✔ Cron Issue Agent mock E2E: model timeout restores bot:ready without processing another Issue (1.669357ms)
+✔ Cron Issue Agent mock E2E: backend HTTP 504 is treated as a timeout and requeues the same Issue (1.585521ms)
+✔ Cron Issue Agent mock E2E: manually selected closed Issue is rejected before claim or backend call (1.332277ms)
+✔ Cron Issue Agent mock E2E: refuses to mark an ungrounded repository-context response as done (4.831964ms)
+✔ Cron Issue Agent extracts issue-matching code windows beyond the beginning of a large file (2.30781ms)
 ℹ tests 94
 ℹ suites 0
 ℹ pass 94
@@ -433,7 +433,7 @@ node v22.23.5
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 530.791311
+ℹ duration_ms 457.517075
 
 == npm run build ==
 退出码 0
