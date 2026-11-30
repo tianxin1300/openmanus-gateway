@@ -1,5 +1,5 @@
 name: deploy-branch-preview
-run-name: branch preview · ${{ github.event.inputs.ref || github.ref_name }}
+run-name: branch preview · ${{ github.event.inputs.ref || github.ref_name }} · ${{ github.event.inputs.request_id || 'manual' }}
 
 on:
   workflow_dispatch:
@@ -23,7 +23,7 @@ env:
 jobs:
   preview:
     name: verify, build and deploy branch preview
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
       - name: Validate deployment inputs
@@ -58,13 +58,98 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1-browsers-v2
+      - name: Install Playwright browsers (only when cache is incomplete)
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --no-save --no-package-lock --no-audit --no-fund @playwright/test@1.56.1
+          npx playwright install-deps chromium webkit
+          if node <<'NODE'
+          const fs = require('node:fs');
+          const { chromium, webkit } = require('@playwright/test');
+          process.exit(
+            fs.existsSync(chromium.executablePath()) &&
+            fs.existsSync(webkit.executablePath()) ? 0 : 1
+          );
+          NODE
+          then
+            echo "Playwright Chromium and WebKit cache hit; browser downloads skipped."
+          else
+            echo "Playwright browser cache incomplete; installing Chromium and WebKit."
+            npx playwright install chromium webkit
+          fi
       - name: Deploy temporary Pages preview
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         working-directory: frontend
-        run: npx wrangler pages deploy . --project-name zhineng --branch "$DEPLOY_REF" --commit-dirty=true
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx wrangler pages deploy . --project-name zhineng --branch "$DEPLOY_REF" --commit-dirty=true 2>&1 | tee /tmp/branch-preview-deploy.log
+          DEPLOYMENT_URL="$(sed -nE 's/^.*Take a peek over at (https:\/\/[^[:space:]]+).*$/\1/p' /tmp/branch-preview-deploy.log | tail -n 1)"
+          PREVIEW_URL="$(python3 - <<'PY'
+          import os, re
+          ref = os.environ["DEPLOY_REF"]
+          slug = re.sub(r"[^a-z0-9-]+", "-", ref.lower().replace("/", "-"))
+          slug = re.sub(r"-+", "-", slug).strip("-")[:28].rstrip("-")
+          if not slug:
+              raise SystemExit("Could not derive a Pages branch alias from DEPLOY_REF")
+          print("https://" + slug + ".zhineng-et5.pages.dev")
+          PY
+          )"
+          echo "DEPLOYMENT_URL=${DEPLOYMENT_URL:-not-reported-by-wrangler}" >> "$GITHUB_ENV"
+          echo "PREVIEW_URL=$PREVIEW_URL" >> "$GITHUB_ENV"
+          echo "Wrangler deployment URL: ${DEPLOYMENT_URL:-not-reported-by-wrangler}"
+          echo "Verified branch alias URL: $PREVIEW_URL"
+      - name: Verify preview HTTP 200 with curl
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 30); do
+            HTTP_CODE="$(curl -s -o /dev/null -w "%{http_code}" "$PREVIEW_URL")"
+            echo "Preview HTTP status (attempt $attempt): $HTTP_CODE"
+            if [ "$HTTP_CODE" = "200" ]; then
+              echo "PASS: preview returned HTTP 200."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "FAIL: preview did not return HTTP 200: $PREVIEW_URL" >&2
+          exit 1
+      - name: Verify preview opens with Playwright
+        env:
+          PREVIEW_URL: ${{ env.PREVIEW_URL }}
+        run: |
+          node <<'NODE'
+          const { chromium } = require('playwright');
+          (async () => {
+            const browser = await chromium.launch({ headless: true });
+            try {
+              const page = await browser.newPage();
+              const response = await page.goto(process.env.PREVIEW_URL, {
+                waitUntil: 'domcontentloaded',
+                timeout: 60000
+              });
+              const status = response ? response.status() : 0;
+              if (status !== 200) {
+                throw new Error(`Playwright navigation failed: HTTP ${status} at ${process.env.PREVIEW_URL}`);
+              }
+              console.log(`PASS: Playwright page.goto opened ${page.url()} with HTTP ${status}`);
+            } finally {
+              await browser.close();
+            }
+          })().catch(error => {
+            console.error(error);
+            process.exitCode = 1;
+          });
+          NODE
       - name: Summary
         if: always()
         run: |
-          { echo "## Temporary Pages preview"; echo; echo "- Ref: $DEPLOY_REF"; echo "- Request: $DEPLOY_REQUEST_ID"; echo "- Result: ${{ job.status }}"; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "## Temporary Pages preview"; echo; echo "- Ref: $DEPLOY_REF"; echo "- Request: $DEPLOY_REQUEST_ID"; echo "- Branch preview URL: ${PREVIEW_URL:-not-verified}"; echo "- Wrangler deployment URL: ${DEPLOYMENT_URL:-not-reported}"; echo "- Result: ${{ job.status }}"; } >> "$GITHUB_STEP_SUMMARY"

@@ -693,10 +693,11 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
   #wb-runlogs .wb-logbox{min-height:0}
   #wb-runlogs pre{max-height:64px;min-height:28px;overflow:auto}
 }
-  .settings-token-section{display:flex;flex-direction:column;gap:10px;margin:16px 0;padding:14px;border:1px solid var(--line,#e5e7eb);border-radius:12px;min-width:0}
+.settings-token-section{display:flex;flex-direction:column;gap:10px;margin:16px 0;padding:14px;border:1px solid var(--line,#e5e7eb);border-radius:12px;min-width:0}
   .settings-token-section>strong{font-size:14px}
   .settings-token-value{display:block;width:100%;min-height:76px;box-sizing:border-box;resize:vertical;overflow-wrap:anywhere;word-break:break-all;padding:10px;border:1px solid var(--line,#d1d5db);border-radius:8px;background:var(--panel,#f8fafc);color:var(--text,#111827);font:12px/1.5 ui-monospace,SFMono-Regular,monospace;-webkit-user-select:text;user-select:text}
   .settings-token-copy{align-self:flex-start;min-height:38px;padding:8px 18px}
+
 </style>
 </head>
 <body>
@@ -3171,7 +3172,7 @@ $("side-close").onclick = toggleSidebar;
 $("view-all").onclick = () => { $("chat-search").value=""; renderChatList(); toast("已显示全部对话"); };
 $("project-add").onclick = addProject;
 $("library-refresh").onclick=()=>{renderSideLibrary();toast("资料库已刷新");};
-const SETTING_TITLES = {profile: "个人资料", billing: "账单", notifications: "通知", privacy: "隐私", shares: "共享链接", features: "功能", connectors: "连接器", voice: "朗读设置", tasks: "最近的任务", skills: "技能"};
+const SETTING_TITLES = {profile: "个人资料", "code-preferences": "代码助手偏好", billing: "账单", notifications: "通知", privacy: "隐私", shares: "共享链接", features: "功能", connectors: "连接器", voice: "朗读设置", tasks: "最近的任务", skills: "技能"};
 const SKILLS = [
   {n: "做一个网页", d: "生成单文件 HTML，右侧直接预览", p: "请用 artifact 做一个单文件 HTML 网页（含样式和交互）：\n"},
   {n: "React 组件", d: "type: react，右侧实时渲染", p: "请用 type 为 react 的 artifact 写一个 React 组件（export default，hooks 可直接用，样式用 Tailwind 类名或内联样式）：\n"},
@@ -3210,7 +3211,7 @@ function showSettings(view = "main") {
   if (view === "profile") {
     const user = lsGet(OWNER_KEY);
     box.append(setRow("账号", artEl("b", "", user || (authToken ? "已登录" : "未登录"))), setRow("本地对话", artEl("b", "", chats.length + " 个")), setRow("历史同步", artEl("b", "", authToken ? (cloudReady ? "已与云端同步" : "等待同步") : "未登录")));
-    const tokenSection = artEl("section", "settings-token-section");
+const tokenSection = artEl("section", "settings-token-section");
     const tokenTitle = artEl("strong", "", "登录令牌");
     tokenSection.appendChild(tokenTitle);
     if (authToken) {
@@ -3225,7 +3226,82 @@ function showSettings(view = "main") {
       tokenSection.appendChild(setBtn("重新登录并生成令牌", () => { closeSettings(); showAuth("请登录当前账号以生成新的登录令牌"); }, "settings-token-copy"));
     }
     box.appendChild(tokenSection);
+    box.appendChild(setRow("代码助手偏好", setBtn("管理", () => showSettings("code-preferences"))));
     box.appendChild(setRow(authToken ? "退出当前账号" : "重新登录", setBtn(authToken ? "退出登录" : "去登录", () => { closeSettings(); logout(authToken ? "已退出登录" : ""); })));
+  } else if (view === "code-preferences") {
+    if (!authToken) { note("请先登录，再管理代码助手的个人偏好和项目风格。"); return; }
+    const projectSelect = document.createElement("select");
+    projectSelect.setAttribute("aria-label", "选择代码项目");
+    projectSelect.disabled = true;
+    box.appendChild(setRow("授权项目", projectSelect));
+    const makePreferenceField = (label, hint) => {
+      const wrap = artEl("div", "settings-note");
+      wrap.style.padding = "8px 10px";
+      const heading = artEl("div", "", label);
+      heading.style.cssText = "margin-bottom:5px;color:#405d45;font-size:12px;font-weight:650";
+      const help = artEl("div", "", hint);
+      help.style.cssText = "margin-bottom:7px;color:#829486;font-size:11px;line-height:1.5";
+      const area = document.createElement("textarea");
+      area.rows = 3; area.maxLength = 1200; area.setAttribute("aria-label", label);
+      area.style.cssText = "display:block;width:100%;box-sizing:border-box;min-height:76px;padding:9px;border:1px solid #dce8da;border-radius:8px;background:#fff;color:#304936;font:12px/1.6 inherit;resize:vertical";
+      wrap.append(heading, help, area); box.appendChild(wrap); return area;
+    };
+    const personalArea = makePreferenceField("个人偏好（跨授权项目共享）", "例如：先给结论、少改无关文件、先跑测试再汇报。最多 1200 字。");
+    const projectArea = makePreferenceField("当前项目风格", "例如：沿用现有模块结构、不引入新框架、保持移动端紧凑布局。最多 1200 字。");
+    const status = artEl("div", "settings-note", "偏好仅作为风格约束，不会覆盖当前明确需求或安全规则。不要填写密钥、令牌或密码。");
+    box.appendChild(status);
+    const savePreferences = async clear => {
+      const repo = projectSelect.value;
+      if (!repo) { status.textContent = "没有可用的授权项目。"; return; }
+      if (clear && !confirm("清空个人偏好和当前项目风格？个人偏好清空后会对所有授权项目生效。")) return;
+      const payload = { repo, preferences: { personal_style: clear ? "" : personalArea.value, project_style: clear ? "" : projectArea.value } };
+      const buttons = box.querySelectorAll("button");
+      buttons.forEach(button => { if (button.textContent === "保存" || button.textContent === "清空当前偏好") button.disabled = true; });
+      status.textContent = "正在保存偏好…";
+      try {
+        const response = await authFetch(GATEWAY + "/api/code/preferences", {
+          method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.ok) throw new Error(data.msg || ("保存失败（HTTP " + response.status + "）"));
+        personalArea.value = data.preferences && data.preferences.personal_style || "";
+        projectArea.value = data.preferences && data.preferences.project_style || "";
+        status.textContent = "已保存。个人偏好跨授权项目共享；项目风格仅应用于当前项目。";
+      } catch (error) {
+        status.textContent = "保存失败：" + String(error.message || error);
+      } finally {
+        buttons.forEach(button => { if (button.textContent === "保存" || button.textContent === "清空当前偏好") button.disabled = false; });
+      }
+    };
+    const actions = artEl("div", "settings-control");
+    actions.style.justifyContent = "flex-end";
+    actions.appendChild(setBtn("清空当前偏好", () => savePreferences(true)));
+    actions.appendChild(setBtn("保存", () => savePreferences(false)));
+    box.appendChild(actions);
+    const loadPreferences = async () => {
+      const repo = projectSelect.value;
+      if (!repo) return;
+      status.textContent = "正在读取偏好…";
+      try {
+        const response = await authFetch(GATEWAY + "/api/code/preferences?repo=" + encodeURIComponent(repo), { cache: "no-store" });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.ok) throw new Error(data.msg || ("读取失败（HTTP " + response.status + "）"));
+        personalArea.value = data.preferences && data.preferences.personal_style || "";
+        projectArea.value = data.preferences && data.preferences.project_style || "";
+        status.textContent = "个人偏好跨授权项目共享；项目风格仅应用于当前项目。";
+      } catch (error) {
+        status.textContent = "读取失败：" + String(error.message || error);
+      }
+    };
+    projectSelect.onchange = () => loadPreferences();
+    authFetch(GATEWAY + "/api/code/projects", { cache: "no-store" }).then(response => response.json()).then(async data => {
+      const projects = (Array.isArray(data.projects) ? data.projects : []).filter(project => project && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(project.repo || "")));
+      projects.forEach(project => projectSelect.appendChild(new Option(String(project.label || project.repo), String(project.repo))));
+      if (!projects.length) { status.textContent = "当前没有可管理的 CODE_REPOS 授权项目。"; return; }
+      projectSelect.disabled = false;
+      projectSelect.value = String(projects[0].repo);
+      await loadPreferences();
+    }).catch(error => { status.textContent = "读取授权项目失败：" + String(error.message || error); });
   } else if (view === "billing") {
     note("当前通过 OpenManus 网关使用免费额度（例如生成图片的次数），前端不展示账单明细。额度用完时会在对应功能里提示。");
   } else if (view === "notifications") {
@@ -5887,8 +5963,8 @@ const bestPlace = (list, q) => {
 }
 
 #wb-bar #wb-local-preview{background:#34465f!important;border-color:#536985!important;color:#f2f6fc!important}
-#wb-right{display:none!important}
-#wb-left{flex:1 1 100%!important;width:100%!important;border-right:0!important;border-bottom:0!important}
+#wb-right{display:flex!important;flex:0 0 25%!important;width:100%!important;min-height:120px!important;max-height:25%!important;overflow:hidden!important;border-left:0!important}
+#wb-left{flex:1 1 0!important;width:100%!important;min-height:0!important;border-right:0!important;border-bottom:0!important}
 #wb-editor textarea{white-space:pre-wrap!important;overflow-wrap:anywhere!important;word-break:break-word!important;overflow-x:hidden!important}
 #wb-terminal-output{display:block;flex:1 1 0;min-height:0;max-height:100%;overflow:auto;margin:0;padding:8px 10px;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;color:#d8e0ec;background:#171c25;font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 #wb{height:var(--wb-visual-height,100dvh)!important;top:var(--wb-visual-top,0px)!important;bottom:auto!important}
@@ -5924,24 +6000,68 @@ const bestPlace = (list, q) => {
 #wb-terminal-shortcuts button:hover,#wb-terminal-shortcuts button[aria-pressed="true"]{background:#35445a;border-color:#58749e;color:#fff}
 #wb-terminal-shortcuts button:focus-visible{outline:2px solid #8db6f4;outline-offset:2px}
 @media(max-width:520px){#wb-terminal-shortcuts{flex-basis:38px;gap:4px;padding:3px 6px}#wb-terminal-shortcuts button{flex-basis:48px;width:48px;min-width:48px;height:30px;min-height:30px;padding:0 4px;font-size:11px}}
+
+#wb-left{display:flex!important;min-width:0}
+#wb-files{flex:0 0 218px;width:218px;min-width:0;display:flex;flex-direction:column;gap:6px;padding:8px;background:#1b2230;border-right:1px solid #354052;overflow:hidden;color:#dce4ef}
+.wb-files-head{font-size:12px;font-weight:750;color:#c9d7ea;padding:2px 3px}
+#wb-file-search{flex:none;width:100%;height:32px;border:1px solid #3b4659;border-radius:7px;background:#252e3d;color:#eef3fb;padding:0 8px;font-size:12px;outline:none}
+#wb-file-list{flex:1 1 0;min-height:80px;overflow:auto;overscroll-behavior:contain}
+#wb-file-list button{display:block;width:100%;padding:6px 7px;margin:1px 0;border:0;border-radius:5px;background:transparent;color:#c3cede;text-align:left;font:11px/1.35 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#wb-file-list button:hover,#wb-file-list button.on{background:#2c3b52;color:#fff}
+#wb-change-details,#wb-version-details{flex:none;max-height:190px;overflow:auto;border-top:1px solid #354052;padding-top:5px}
+#wb-change-details summary,#wb-version-details summary{cursor:pointer;font-size:11px;font-weight:700;color:#cbd7e8;padding:4px}
+#wb-change-list,#wb-version-list{font-size:10px;color:#c1ccdc;overflow-wrap:anywhere}
+.wb-change-row,.wb-version-row{padding:6px 4px;border-top:1px solid #30394a}
+.wb-change-path{font:10px/1.35 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere;color:#e0e8f4}
+.wb-change-meta{font-size:10px;color:#9eabc0;margin:3px 0}
+.wb-change-actions{display:flex;gap:4px}
+.wb-file-diff{margin:4px 0;color:#9eabc0}.wb-file-diff summary{font-size:10px;cursor:pointer}.wb-file-diff pre{max-height:160px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;background:#151b25;padding:6px;border-radius:5px;font:10px/1.45 ui-monospace,monospace;color:#d4deeb}
+.wb-change-actions button,.wb-version-row button{min-height:25px;padding:3px 7px!important;font-size:10px!important;border-radius:5px!important}
+.wb-change-actions .on{background:#285b42!important;border-color:#4b9b70!important;color:#e8fff0!important}
+.wb-change-actions .reject{background:#57333b!important;border-color:#87515c!important;color:#ffe8eb!important}
+#wb-editor{flex:1 1 0;min-width:0;width:auto!important}
+#wb-project{height:30px;max-width:112px;padding:0 6px;border:1px solid #3b4659;border-radius:7px;background:#252e3d;color:#e7edf7;font-size:11px}
+#wb-branch{max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#9fc3f4;font:10px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+#wb-bar #wb-push{background:#426fbd!important;color:#fff!important}
+#wb-bar #wb-discard{background:#57333b!important;color:#ffe8eb!important}
+#wb-bar button:disabled{opacity:.35!important}
+@media(max-width:1100px){#wb-files{flex:0 0 150px;width:150px;padding:6px}#wb-change-details,#wb-version-details{max-height:145px}#wb-branch{max-width:95px}}
+@media(max-width:520px){#wb-files{flex-basis:128px;width:128px}#wb-project{max-width:78px;font-size:10px}#wb-branch{max-width:72px}#wb-bar{overflow-x:auto!important;overflow-y:hidden!important}#wb-bar button{flex:none!important}}
 </style>
 <!-- 开发台：全宽编辑器与统一运行日志；本地预览在独立全屏工作区显示 -->
 <div id="wb" role="dialog" aria-hidden="true" aria-label="开发台">
   <div id="wb-bar">
-    <strong>开发台</strong><span id="wb-file">frontend/index.html</span><span id="wb-state"></span>
+    <strong>开发台</strong>
+    <select id="wb-project" aria-label="选择项目" disabled><option value="">正在读取 CODE_REPOS 授权仓库…</option></select>
+    <span id="wb-file">frontend/index.html</span><span id="wb-branch">尚未创建临时分支</span><span id="wb-state"></span>
     <span class="sp"></span>
     <button id="wb-reload" class="sec" type="button" title="重新从 GitHub 读取 index.html（会丢掉未保存的修改）">重新读取</button>
-    <button id="wb-save" type="button" title="把编辑器里的内容通过 MCP update_file 推到 GitHub main（Ctrl/Cmd+S）">保存到 GitHub</button>
+    <button id="wb-save" type="button" title="只保存到当前项目临时分支（Ctrl/Cmd+S）">保存到临时分支</button>
+    <button id="wb-push" class="sec" type="button" title="把已接受文件合并到 main">推</button>
+    <button id="wb-discard" class="sec" type="button" title="删除当前项目临时分支，不改 main">丢弃</button>
+    <button id="wb-new-branch" class="sec" type="button" title="为当前项目创建新的临时分支" hidden>新建分支</button>
+    <button id="wb-branch-preview" class="sec" type="button" title="构建当前临时分支的独立 Pages 预览">临时预览</button>
     <button id="wb-both" class="sec" type="button" title="触发 GitHub Actions：前端 build 与 Worker deploy 并行执行，日志收纳在统一运行日志">同时启动</button>
     <button id="wb-local-preview" class="sec" type="button" title="在独立页面打开当前编辑器内容">独立预览</button>
+    <button id="wb-open-logs" class="sec" type="button" title="一键切换到 Pages / Worker 运行日志">查看日志</button>
     <button id="wb-ci" class="sec" type="button" title="触发 GitHub Actions：checkout → npm install → npm test → npm run build，并把结果回传到开发台">运行 / 验证</button>
     <button id="wb-deploy" class="sec" type="button" title="验证通过后构建并部署到 Cloudflare Pages">部署</button>
+    <button id="wb-complete" class="sec" type="button" title="根据当前文件和光标上下文生成 AI 补全建议；预览后再插入">AI补全</button>
     <button id="wb-lint" type="button" title="代码检测：检查脚本语法、重复 id、$() 引用不到的 id、遗留 console.log" onclick="wbLint()">代码检测</button>
     <button id="wb-close" class="sec" type="button" aria-label="关闭开发台">×</button>
   </div>
   <div id="wb-chain" aria-label="状态链"></div>
   <div id="wb-main">
-    <div id="wb-left"><div id="wb-editor"></div></div>
+    <div id="wb-left">
+      <aside id="wb-files" aria-label="项目文件与改动">
+        <div class="wb-files-head">文件树</div>
+        <input id="wb-file-search" type="search" placeholder="搜索文件…" aria-label="搜索项目文件">
+        <div id="wb-file-list"></div>
+        <details id="wb-change-details" open><summary>改动预览</summary><div id="wb-change-list">尚无文件改动</div></details>
+        <details id="wb-version-details"><summary>历史版本</summary><div id="wb-version-list">正在读取历史版本…</div></details>
+      </aside>
+      <div id="wb-editor"></div>
+    </div>
     <div id="wb-right">
     <div class="wb-rhead">
         <button class="wb-tab on" type="button" data-wbtab="prev">实时预览</button>
@@ -5989,7 +6109,7 @@ const bestPlace = (list, q) => {
 "use strict";
 const MCP_URL = "https://my-github-mcp.tianxinyuan881.workers.dev/mcp";
 const REPO = {owner: "tianxin1300", repo: "openmanus-gateway", branch: "main"};
-const FILE = "frontend/index.html", DIR = "frontend";
+let FILE = "frontend/index.html"; const DIR = "frontend";
 const MONACO_BASES = [
   "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min",
   "https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.52.2/min",
@@ -6133,15 +6253,362 @@ async function callTool(tool, args) {
   return txt;
 }
 async function mcpGet(path) {
-  const tools = await mcpTools(), t = pickTool(tools, "get_file", /(get|read)_?file/i);
-  if (!t) throw new Error("MCP 里没有 get_file（现有工具：" + tools.map(x => x.name).join("、") + "）");
-  return parseFile(await callTool(t, mkArgs(t, {owner: REPO.owner, repo: REPO.repo, path, branch: REPO.branch})));
+  const result = await wbApi("/api/code/file?repo=" + encodeURIComponent(workbenchRepoFull()) + "&path=" + encodeURIComponent(path) + "&ref=" + encodeURIComponent(REPO.branch || "main"), { cache: "no-store" });
+  if (!result.exists) throw new Error("GitHub 文件不存在：" + path);
+  if (!result.sha) throw new Error("Worker 未返回文件 SHA，已拒绝继续编辑");
+  return { sha: result.sha, text: String(result.content || ""), path };
 }
 async function mcpPut(path, content, message, sha) {
-  const tools = await mcpTools(), t = pickTool(tools, "update_file", /(update|write|put)_?file|create_or_update/i);
-  if (!t) throw new Error("MCP 里没有 update_file（现有工具：" + tools.map(x => x.name).join("、") + "）");
-  return callTool(t, mkArgs(t, {owner: REPO.owner, repo: REPO.repo, path, branch: REPO.branch, content, message, sha}));
+  if (!activeBranchRecord || activeBranchRecord.discard_recovery || REPO.branch !== activeBranchRecord.branch || !/^code\//.test(REPO.branch)) throw new Error("当前分支不可保存：请先完成临时分支审计清理，或创建新的临时分支。");
+  const result = await wbApi("/api/code/branch/save-file", {
+    method: "POST",
+    body: JSON.stringify({ repo: workbenchRepoFull(), branch: REPO.branch, path, content, message, sha })
+  });
+  return JSON.stringify({ content: { sha: result.sha || "" }, audit_saved: result.audit_saved !== false, audit_warning: result.audit_warning || "" });
 }
+
+const WORKBENCH_PROJECTS = Object.create(null);
+let activeBranchRecord = null, workbenchFiles = [], workbenchChanges = [];
+const workbenchDecisions = Object.create(null);
+function workbenchRepoFull() { return REPO.owner + "/" + REPO.repo; }
+async function wbApi(path, options = {}) {
+  const headers = Object.assign({ "Accept": "application/json" }, options.headers || {});
+  if (options.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
+  const response = await authFetch(GATEWAY + path, Object.assign({}, options, { headers }));
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.ok === false) {
+    const error = new Error(data.msg || ("请求失败（HTTP " + response.status + "）"));
+    error.data = data; error.status = response.status; throw error;
+  }
+  return data;
+}
+async function loadWorkbenchProjects() {
+  const data = await wbApi("/api/code/projects", { cache: "no-store" });
+  const items = (Array.isArray(data.projects) ? data.projects : []).filter(project =>
+    project && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(project.repo || ""))
+  );
+  const select = g("wb-project");
+  Object.keys(WORKBENCH_PROJECTS).forEach(key => delete WORKBENCH_PROJECTS[key]);
+  if (select) { select.replaceChildren(); select.disabled = true; }
+  items.forEach(project => {
+    const fullName = String(project.repo), parts = fullName.split("/");
+    const entry = { label: String(project.label || parts[1]), owner: parts[0], repo: parts[1], full_name: fullName };
+    WORKBENCH_PROJECTS[fullName] = entry;
+    if (select) {
+      const option = document.createElement("option");
+      option.value = fullName;
+      option.textContent = entry.label === fullName ? fullName : entry.label + " · " + fullName;
+      select.appendChild(option);
+    }
+  });
+  if (!items.length) {
+    if (select) {
+      const option = document.createElement("option");
+      option.value = ""; option.textContent = "没有授权仓库";
+      select.appendChild(option);
+    }
+    throw new Error("Worker 的 CODE_REPOS 当前没有可用仓库；已按 fail-closed 规则禁止项目写入。");
+  }
+  const currentName = workbenchRepoFull();
+  let selected = items.find(item => String(item.repo).toLowerCase() === currentName.toLowerCase());
+  if (!selected) {
+    if (dirty) throw new Error("当前仓库已不在 CODE_REPOS 白名单中；为避免丢失未保存内容，已停止切换。");
+    selected = items[0];
+    const parts = String(selected.repo).split("/");
+    REPO.owner = parts[0]; REPO.repo = parts[1]; REPO.branch = "main";
+    activeBranchRecord = null; FILE = "frontend/index.html"; curSha = null;
+  }
+  if (select) { select.value = String(selected.repo); select.disabled = false; }
+  return WORKBENCH_PROJECTS[String(selected.repo)];
+}
+function updateWorkbenchBranchUI() {
+  const active = !!(activeBranchRecord && activeBranchRecord.branch);
+  const label = g("wb-branch");
+  const discardRecovery = !!(active && activeBranchRecord.discard_recovery);
+  const mergeRecovery = !!(active && String(activeBranchRecord.status || "").startsWith("merged_"));
+  if (label) { label.textContent = active ? (activeBranchRecord.branch + (discardRecovery ? " · 审计待补写" : (mergeRecovery ? " · 合并后清理待完成" : ""))) : "无活动临时分支"; label.title = active ? activeBranchRecord.branch : ""; }
+  if (g("wb-save")) g("wb-save").disabled = !active || discardRecovery || mergeRecovery;
+  if (g("wb-push")) g("wb-push").disabled = !active || discardRecovery;
+  if (g("wb-discard")) g("wb-discard").disabled = !active || mergeRecovery;
+  if (g("wb-branch-preview")) {
+    const supported = !!(activeBranchRecord && (activeBranchRecord.preview_supported || activeBranchRecord.preview_url));
+    const previewPending = !!(activeBranchRecord && activeBranchRecord.preview_status === "pending");
+    g("wb-branch-preview").disabled = !active || discardRecovery || !supported;
+    g("wb-branch-preview").textContent = previewPending && !activeBranchRecord.preview_url ? "预览部署中…" : (activeBranchRecord && activeBranchRecord.preview_url ? "打开预览" : "临时预览");
+    g("wb-branch-preview").title = discardRecovery ? "当前只允许重试丢弃审计清理" : (previewPending ? "正在等待 Pages Preview 部署与 HTTP 200 验证" : (supported ? "构建或打开当前项目临时分支的 Pages Preview" : "当前仓库尚未配置可验证的预览能力"));
+  }
+  if (g("wb-new-branch")) g("wb-new-branch").hidden = active;
+}
+async function ensureWorkbenchBranch() {
+  const repo = workbenchRepoFull();
+  if (!WORKBENCH_PROJECTS[repo]) throw new Error("当前仓库不在 CODE_REPOS 授权列表中，已阻止创建分支或写入。");
+  const current = await wbApi("/api/code/branch/current?repo=" + encodeURIComponent(repo), { cache: "no-store" });
+  let record = current.active ? current : null;
+  if (!record) {
+    record = await wbApi("/api/code/branch/create", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ repo, project: REPO.repo, base: "main" })
+    });
+  }
+  activeBranchRecord = record;
+  REPO.branch = record.branch;
+  updateWorkbenchBranchUI();
+  return record;
+}
+function workbenchLanguage(path) {
+  const ext = String(path || "").split(".").pop().toLowerCase();
+  return ({html:"html",htm:"html",js:"javascript",mjs:"javascript",cjs:"javascript",ts:"typescript",tsx:"typescript",jsx:"javascript",css:"css",json:"json",md:"markdown",yml:"yaml",yaml:"yaml",xml:"xml",py:"python",sh:"shell",sql:"sql",toml:"ini"})[ext] || "plaintext";
+}
+async function loadWorkbenchTree() {
+  const list = g("wb-file-list"); if (!list) return;
+  list.textContent = "正在读取文件树…";
+  try {
+    const data = await wbApi("/api/code/tree?repo=" + encodeURIComponent(workbenchRepoFull()) + "&ref=" + encodeURIComponent(REPO.branch || "main"), { cache: "no-store" });
+    workbenchFiles = Array.isArray(data.files) ? data.files : [];
+    renderWorkbenchTree();
+  } catch (error) { list.textContent = "文件树读取失败：" + (error.message || String(error)); }
+}
+function renderWorkbenchTree() {
+  const list = g("wb-file-list"); if (!list) return;
+  const query = String(g("wb-file-search")?.value || "").trim().toLowerCase();
+  list.innerHTML = "";
+  const visible = workbenchFiles.filter(path => !query || path.toLowerCase().includes(query)).slice(0, 1500);
+  visible.forEach(path => {
+    const button = document.createElement("button"); button.type = "button";
+    const depth = Math.max(0, path.split("/").length - 1);
+    button.style.paddingLeft = (7 + depth * 8) + "px";
+    button.textContent = path; button.title = path;
+    if (path === FILE) button.classList.add("on");
+    button.addEventListener("click", () => openWorkbenchFile(path));
+    list.appendChild(button);
+  });
+  if (!visible.length) list.textContent = "没有匹配文件";
+}
+async function openWorkbenchFile(path) {
+  if (dirty && !confirm("当前文件有未保存修改，切换文件会丢弃这些修改，继续？")) return;
+  FILE = path; curSha = null;
+  if (g("wb-file")) g("wb-file").textContent = FILE;
+  renderWorkbenchTree();
+  await loadFile();
+}
+async function loadWorkbenchChanges() {
+  const host = g("wb-change-list"); if (!host) return;
+  if (!activeBranchRecord) { host.textContent = "创建临时分支后，这里会逐文件显示改动。"; workbenchChanges = []; return; }
+  host.textContent = "正在读取改动…";
+  try {
+    const data = await wbApi("/api/code/branch/diff?repo=" + encodeURIComponent(workbenchRepoFull()), { cache: "no-store" });
+    workbenchChanges = Array.isArray(data.files) ? data.files : [];
+    renderWorkbenchChanges();
+  } catch (error) { host.textContent = "改动读取失败：" + (error.message || String(error)); }
+}
+function renderWorkbenchChanges() {
+  const host = g("wb-change-list"); if (!host) return;
+  host.innerHTML = "";
+  if (!workbenchChanges.length) { host.textContent = "当前分支没有文件改动"; return; }
+  workbenchChanges.forEach(file => {
+    const path = file.path;
+    if (!(path in workbenchDecisions)) workbenchDecisions[path] = false;
+    const row = document.createElement("div"); row.className = "wb-change-row";
+    const name = document.createElement("div"); name.className = "wb-change-path"; name.textContent = path; row.appendChild(name);
+    const meta = document.createElement("div"); meta.className = "wb-change-meta";
+    meta.textContent = (file.status || "modified") + " · +" + Number(file.additions || 0) + " / -" + Number(file.deletions || 0); row.appendChild(meta);
+    const diff = document.createElement("details"); diff.className = "wb-file-diff";
+    const diffTitle = document.createElement("summary"); diffTitle.textContent = "查看文件差异"; diff.appendChild(diffTitle);
+    const patch = document.createElement("pre"); patch.textContent = file.patch ? String(file.patch).slice(0, 12000) : "GitHub 未提供该文件的文本差异；可从文件树打开文件查看当前内容。";
+    diff.appendChild(patch); row.appendChild(diff);
+    const actions = document.createElement("div"); actions.className = "wb-change-actions";
+    const accept = document.createElement("button"); accept.type = "button"; accept.textContent = workbenchDecisions[path] ? "已接受" : "接受"; if (workbenchDecisions[path]) accept.classList.add("on");
+    accept.addEventListener("click", () => { workbenchDecisions[path] = true; renderWorkbenchChanges(); });
+    const reject = document.createElement("button"); reject.type = "button"; reject.textContent = "拒绝"; reject.className = "reject";
+    reject.addEventListener("click", async () => {
+      if (!confirm("拒绝此文件改动会恢复基线内容；如果这是新文件则会删除它。确定继续？")) return;
+      reject.disabled = true;
+      try {
+        await wbApi("/api/code/branch/reject-file", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), branch: activeBranchRecord.branch, path, previous_path: file.previous_path || "", confirm_delete: true }) });
+        delete workbenchDecisions[path];
+        if (FILE === path) await loadFile();
+        await Promise.all([loadWorkbenchChanges(), loadWorkbenchTree()]);
+        say("已拒绝文件改动并恢复临时分支中的基线版本：" + path);
+      } catch (error) { reject.disabled = false; say("拒绝文件失败：" + (error.message || String(error)), true); }
+    });
+    actions.append(accept, reject); row.appendChild(actions); host.appendChild(row);
+  });
+}
+async function loadWorkbenchVersions() {
+  const host = g("wb-version-list"); if (!host) return;
+  host.textContent = "正在读取历史版本…";
+  try {
+    const data = await wbApi("/api/code/history", { cache: "no-store" });
+    const rows = (data.history || []).filter(row => row && row.repo === workbenchRepoFull() && (row.commit_sha || row.kind === "workbench_discard")).slice(0, 20);
+    host.innerHTML = "";
+    if (!rows.length) { host.textContent = "暂无已合并版本"; return; }
+    rows.forEach(row => {
+      const item = document.createElement("div"); item.className = "wb-version-row";
+      const title = document.createElement("div"); title.className = "wb-change-path"; title.textContent = row.commit_sha ? String(row.commit_sha) : ("操作记录：" + String(row.action || row.kind || "workbench")); item.appendChild(title);
+      const meta = document.createElement("div"); meta.className = "wb-change-meta"; meta.textContent = (row.at || "时间未知") + (row.actor ? " · 操作者 " + row.actor : "") + " · " + (row.summary || (row.kind === "workbench_discard" ? "丢弃临时分支" : "代码提交")); item.appendChild(meta);
+      const files = document.createElement("div"); files.className = "wb-change-meta"; files.textContent = (row.files || []).join(", ") || (row.branch ? "分支 " + row.branch : ""); item.appendChild(files);
+      if (!row.commit_sha) { const audit = document.createElement("div"); audit.className = "wb-change-meta"; audit.textContent = "不可回滚的操作者审计记录"; item.appendChild(audit); host.appendChild(item); return; }
+      const rollback = document.createElement("button"); rollback.type = "button"; rollback.textContent = "回滚"; rollback.disabled = !!activeBranchRecord;
+      rollback.title = activeBranchRecord ? "请先推送或丢弃当前临时分支，再回滚历史版本" : "创建一个新回滚提交，不重写历史";
+      rollback.addEventListener("click", async () => {
+        if (activeBranchRecord) return say("请先推送或丢弃当前临时分支，再回滚历史版本。", true);
+        if (!confirm("确定创建新回滚提交，恢复到这个版本之前的文件内容？不会重写 main 历史。")) return;
+        rollback.disabled = true;
+        try {
+          const result = await wbApi("/api/code/rollback", { method: "POST", body: JSON.stringify({ id: row.id, confirm_rollback: true }) });
+          say(result.reply || "回滚提交已创建");
+          await ensureWorkbenchBranch(); await Promise.all([loadWorkbenchVersions(), loadWorkbenchTree(), loadWorkbenchChanges(), loadFile()]);
+        } catch (error) { rollback.disabled = false; say("回滚失败：" + (error.message || String(error)), true); }
+      });
+      item.appendChild(rollback); host.appendChild(item);
+    });
+  } catch (error) { host.textContent = "历史版本读取失败：" + (error.message || String(error)); }
+}
+async function mergeWorkbenchBranch() {
+  if (!activeBranchRecord) return say("当前没有活动临时分支。", true);
+  if (activeBranchRecord.discard_recovery) return say("当前临时分支已删除，只能重试丢弃审计清理，不能保存或合并。", true);
+  if (dirty) { await save(); if (dirty) return; }
+  const accepted = workbenchChanges.filter(file => workbenchDecisions[file.path] === true).map(file => file.path);
+  const rejectedFiles = workbenchChanges.filter(file => workbenchDecisions[file.path] !== true);
+  if (!accepted.length && !["merged_cleanup_failed", "merged_history_failed", "merged_record_cleanup_failed"].includes(activeBranchRecord.status)) return say("还没有接受任何文件。请在改动预览里逐个接受文件，或直接丢弃分支。", true);
+  if (rejectedFiles.length && !confirm("合并时会保留已接受文件，并从临时分支恢复或删除未接受的文件：\\n" + rejectedFiles.map(file => file.path).join("\\n") + "\\n确定继续？")) return;
+  const button = g("wb-push"); if (button) button.disabled = true;
+  try {
+    const result = await wbApi("/api/code/branch/merge", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), branch: activeBranchRecord.branch, accepted_paths: accepted, confirm_delete: rejectedFiles.length > 0, summary: "Workbench: " + accepted.length + " files" }) });
+    say(result.reply || result.msg || (result.merged ? "已合并到 main" : "没有待合并改动"));
+    if (result.branch_deleted === false) {
+      const current = await wbApi("/api/code/branch/current?repo=" + encodeURIComponent(workbenchRepoFull()), { cache: "no-store" });
+      activeBranchRecord = current.active ? current : null;
+      REPO.branch = activeBranchRecord ? activeBranchRecord.branch : "main";
+    } else { activeBranchRecord = null; REPO.branch = "main"; }
+    updateWorkbenchBranchUI();
+    workbenchChanges = []; Object.keys(workbenchDecisions).forEach(key => delete workbenchDecisions[key]);
+    await Promise.all([loadWorkbenchTree(), loadWorkbenchChanges(), loadWorkbenchVersions(), loadFile()]);
+  } catch (error) {
+    const details = error.data && Array.isArray(error.data.files) ? error.data.files.join("\n") : "";
+    if (error.data && error.data.merged === true) {
+      const branchDeleted = error.data.branch_deleted === true;
+      if (activeBranchRecord && !branchDeleted) activeBranchRecord.status = error.data.history_saved === false ? "merged_history_failed" : "merged_cleanup_failed";
+      const recoveryMessage = "GitHub 已完成合并，但后续历史/清理步骤尚未完成";
+      card("已合并到 main，恢复处理待完成", (error.message || recoveryMessage) + (branchDeleted
+        ? "\n\n临时分支已删除，正在核对并清理本地状态记录。"
+        : "\n\n临时分支与恢复记录已保留。可再次点击「推」完成恢复清理，不会重复创建合并提交。"), true);
+      if (branchDeleted) {
+        try {
+          const current = await wbApi("/api/code/branch/current?repo=" + encodeURIComponent(workbenchRepoFull()), { cache: "no-store" });
+          activeBranchRecord = current.active ? current : null;
+          REPO.branch = activeBranchRecord ? activeBranchRecord.branch : "main";
+          if (!activeBranchRecord) {
+            workbenchChanges = [];
+            Object.keys(workbenchDecisions).forEach(key => delete workbenchDecisions[key]);
+          }
+          updateWorkbenchBranchUI();
+        } catch (refreshError) { say("合并已完成，但状态核对失败：" + (refreshError.message || String(refreshError)), true); }
+      }
+      await Promise.all([loadWorkbenchChanges(), loadWorkbenchVersions(), loadWorkbenchTree()]);
+    } else if (error.status === 409 || (error.data && error.data.conflict)) {
+      card("合并冲突：临时分支已保留", (error.message || "main 与临时分支存在冲突") + "\n\n冲突/改动文件：\n" + details + "\n\n请从左侧文件树打开文件，在临时分支里手动合并并保存，再点「推」。", true);
+      await loadWorkbenchChanges();
+    } else say("推送失败，临时分支保留：" + (error.message || String(error)), true);
+  } finally { if (button) button.disabled = !activeBranchRecord; }
+}
+async function discardWorkbenchBranch() {
+  if (!activeBranchRecord) return;
+  if (activeBranchRecord.discard_recovery) { if (!confirm("临时分支已删除。现在只重试补写操作者审计并清理状态记录，不会修改 main。继续？")) return; }
+  else if (dirty && !confirm("丢弃临时分支会删除当前分支，未保存的编辑也会丢失。继续？")) return;
+  else if (!dirty && !confirm("确定删除 " + activeBranchRecord.branch + "？main 不会改变。")) return;
+  const button = g("wb-discard"); if (button) button.disabled = true;
+  try {
+    const result = await wbApi("/api/code/branch/discard", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull(), branch: activeBranchRecord.branch, confirm_delete: true }) });
+    activeBranchRecord = null; REPO.branch = "main"; dirty = false; curSha = null;
+    updateWorkbenchBranchUI(); say(result.main_untouched ? "临时分支已删除，main 未改变。" : "临时分支已清理。");
+    workbenchChanges = []; Object.keys(workbenchDecisions).forEach(key => delete workbenchDecisions[key]);
+    await Promise.all([loadWorkbenchTree(), loadWorkbenchChanges(), loadWorkbenchVersions(), loadFile()]);
+  } catch (error) {
+    if (error.data && error.data.discarded && error.data.branch_deleted) card("临时分支已删除，审计/状态清理待完成", error.message || "分支已删除，审计记录或本地状态仍待恢复；再次点击「丢弃」可重试清理。", true);
+    else say("删除临时分支失败，记录保留：" + (error.message || String(error)), true);
+  }
+  finally { if (button) button.disabled = !activeBranchRecord; }
+}
+async function createWorkbenchBranch() {
+  try {
+    await ensureWorkbenchBranch();
+    await Promise.all([loadWorkbenchTree(), loadWorkbenchChanges(), loadFile()]);
+    say("已为项目创建独立临时分支：" + REPO.branch);
+  } catch (error) { say("创建临时分支失败：" + (error.message || String(error)), true); }
+}
+async function waitForWorkbenchPreview() {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    const repo = workbenchRepoFull();
+    const current = await wbApi("/api/code/branch/current?repo=" + encodeURIComponent(repo), { cache: "no-store" });
+    if (!current.active) throw new Error("临时分支已不存在，停止等待预览");
+    activeBranchRecord = current;
+    updateWorkbenchBranchUI();
+    if (current.preview_status === "ready" && current.preview_url) {
+      say("独立预览已通过 HTTP 200 验证。再次点击「打开预览」即可查看。");
+      return true;
+    }
+    if (current.preview_status === "failed") {
+      throw new Error(current.preview_error || "预览部署或验证失败");
+    }
+    if (current.preview_status === "deleted") {
+      throw new Error("预览已被清理");
+    }
+  }
+  say("预览仍在部署；稍后再次点击预览按钮可刷新状态。");
+  return false;
+}
+async function previewWorkbenchBranch() {
+  if (!activeBranchRecord) return say("当前没有活动临时分支。", true);
+  if (dirty) { await save(); if (dirty) return; }
+  if (activeBranchRecord.preview_status === "ready" && activeBranchRecord.preview_url) {
+    window.open(activeBranchRecord.preview_url, "_blank", "noopener");
+    return say("已打开通过 HTTP 200 验证的独立预览。");
+  }
+  if (activeBranchRecord.preview_status === "pending") {
+    say("预览部署中，正在等待真实部署和验证结果…");
+    try { await waitForWorkbenchPreview(); }
+    catch (error) { say("预览状态检查失败：" + (error.message || String(error)), true); }
+    return;
+  }
+  try {
+    const result = await wbApi("/api/code/branch/preview", { method: "POST", body: JSON.stringify({ repo: workbenchRepoFull() }) });
+    if (result.preview_url) {
+      say("临时预览构建已触发，已返回预览地址：" + result.preview_url);
+      window.open(result.preview_url, "_blank", "noopener");
+      return;
+    }
+    if (result.preview_status === "pending") {
+      activeBranchRecord = { ...activeBranchRecord, preview_status: "pending", preview_request_id: result.request_id, preview_url: "" };
+      updateWorkbenchBranchUI();
+      say("独立预览已启动，等待部署完成与 HTTP 200 验证…");
+      await waitForWorkbenchPreview();
+      return;
+    }
+    say(result.msg || "预览部署已启动。");
+  } catch (error) { say("临时预览启动失败：" + (error.message || String(error)), true); }
+}
+async function switchWorkbenchProject(repoFullName) {
+  const project = WORKBENCH_PROJECTS[repoFullName];
+  if (!project) return;
+  if (dirty && !confirm("切换项目会丢弃当前文件未保存的修改，继续？")) { g("wb-project").value = REPO.owner + "/" + REPO.repo; return; }
+  REPO.owner = project.owner; REPO.repo = project.repo; REPO.branch = "main";
+  activeBranchRecord = null; Object.keys(workbenchDecisions).forEach(key => delete workbenchDecisions[key]); FILE = "frontend/index.html"; curSha = null; dirty = false;
+  if (g("wb-file")) g("wb-file").textContent = FILE;
+  updateWorkbenchBranchUI();
+  try {
+    await ensureWorkbenchBranch();
+    await Promise.all([loadFile(), loadWorkbenchTree(), loadWorkbenchChanges(), loadWorkbenchVersions()]);
+  } catch (error) { say("切换项目失败：" + (error.message || String(error)), true); }
+}
+g("wb-file-search")?.addEventListener("input", renderWorkbenchTree);
+g("wb-project")?.addEventListener("change", event => switchWorkbenchProject(event.target.value));
+g("wb-push")?.addEventListener("click", mergeWorkbenchBranch);
+g("wb-discard")?.addEventListener("click", discardWorkbenchBranch);
+g("wb-new-branch")?.addEventListener("click", createWorkbenchBranch);
+g("wb-branch-preview")?.addEventListener("click", previewWorkbenchBranch);
+updateWorkbenchBranchUI();
 
 /* ---------------- 任务拆解（Goblin Tools Magic ToDo 风格）：拆 10 个小任务 → 追加写进仓库根目录 TODO.md ---------------- */
 const TODO_FILE = "TODO.md", TODO_STEPS = 10;
@@ -6242,12 +6709,12 @@ async function initEditor() {
     const m = monaco.editor.create(box, {value: "", language: "html", theme: "vs-dark", automaticLayout: true, minimap: {enabled: false}, fontSize: 12, tabSize: 2, scrollBeyondLastLine: false, wordWrap: "on", wrappingStrategy: "advanced", scrollbar: {horizontal: "hidden"}});
     m.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => save());
     m.onDidChangeModelContent(() => cbs.forEach(f => f()));
-    ed = {get: () => m.getValue(), set: v => m.setValue(v), revealLine: line => { m.revealLineInCenter(line); m.setPosition({lineNumber: line, column: 1}); m.focus(); }, on: f => cbs.push(f), kind: "monaco"};
+    ed = {get: () => m.getValue(), set: v => m.setValue(v), selection: () => { const model = m.getModel(), sel = m.getSelection(); return sel ? {start: model.getOffsetAt(sel.getStartPosition()), end: model.getOffsetAt(sel.getEndPosition())} : {start: model.getValueLength(), end: model.getValueLength()}; }, setLanguage: language => monaco.editor.setModelLanguage(m.getModel(), language), revealLine: line => { m.revealLineInCenter(line); m.setPosition({lineNumber: line, column: 1}); m.focus(); }, on: f => cbs.push(f), kind: "monaco"};
   } catch (e) {
     const ta = document.createElement("textarea"); ta.spellcheck = false; ta.wrap = "soft"; ta.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;"; box.innerHTML = ""; box.appendChild(ta);
     ta.addEventListener("input", () => cbs.forEach(f => f()));
     ta.addEventListener("keydown", ev => { if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") { ev.preventDefault(); save(); } });
-    ed = {get: () => ta.value, set: v => { ta.value = v; }, revealLine: line => { const rows = ta.value.split("\n"); const start = rows.slice(0, Math.max(0, line - 1)).reduce((n, row) => n + row.length + 1, 0); ta.focus(); ta.setSelectionRange(start, start + (rows[line - 1] || "").length); ta.scrollTop = Math.max(0, (line - 1) * 18); }, on: f => cbs.push(f), kind: "textarea"};
+    ed = {get: () => ta.value, set: v => { ta.value = v; }, selection: () => ({start: ta.selectionStart, end: ta.selectionEnd}), setLanguage: () => {}, revealLine: line => { const rows = ta.value.split("\n"); const start = rows.slice(0, Math.max(0, line - 1)).reduce((n, row) => n + row.length + 1, 0); ta.focus(); ta.setSelectionRange(start, start + (rows[line - 1] || "").length); ta.scrollTop = Math.max(0, (line - 1) * 18); }, on: f => cbs.push(f), kind: "textarea"};
     say("Monaco 没加载出来（" + e.message + "），先用普通文本框编辑", true);
   }
   ed.on(() => { dirty = true; if (!/^Monaco|文本框/.test(g("wb-state").textContent)) say("有未保存的修改"); clearTimeout(prevTimer); prevTimer = setTimeout(renderPreview, 900); });
@@ -6261,7 +6728,16 @@ function srcdocOf(code) {   // 复用主页面预览用的 ART_PROBE（报错回
   const m = /<head[^>]*>/i.exec(code); if (!m) return probe + code;
   const at = m.index + m[0].length; return code.slice(0, at) + probe + code.slice(at);
 }
-function renderPreview() { if (!ed) return; g("wb-preview").srcdoc = srcdocOf(ed.get()); syncLocalTaskPreview(); }
+function renderPreview() {
+  if (!ed) return;
+  const code = ed.get();
+  if (/\.html?$/i.test(FILE)) g("wb-preview").srcdoc = srcdocOf(code);
+  else {
+    const escaped = code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    g("wb-preview").srcdoc = "<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{margin:0;padding:14px;background:#171c25;color:#e5eaf2}pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font:12px/1.6 ui-monospace,monospace}</style><pre>" + escaped + "</pre>";
+  }
+  syncLocalTaskPreview();
+}
 function showTab(which) {
   document.querySelectorAll("#wb .wb-tab").forEach(b => b.classList.toggle("on", b.dataset.wbtab === which));
   const res = g("wb-res");
@@ -6280,38 +6756,72 @@ window.addEventListener("message", e => {
 
 /* ---------------- 读 / 写 index.html ---------------- */
 async function loadFile() {
-  say("正在通过 MCP 读取 " + FILE + " …");
-  let text = "", how = "";
+  say("正在从 " + REPO.repo + "@" + REPO.branch + " 读取 " + FILE + " …");
   try {
-    const r = await mcpGet(FILE); if (r.list) throw new Error("get_file 返回的是目录");
-    const c = cleanHtml(r.text, r.sha); text = c.text; curSha = c.sha;
-    if (text.length < 1000 || !/<html/i.test(text)) throw new Error("get_file 返回内容不像 index.html（" + text.length + " 字符）");
-    how = "已从 GitHub " + REPO.branch + " 读取";
-  } catch (e) {
-    try {
-      const rr = await fetch(location.href.split("#")[0], {cache: "no-store"}); if (!rr.ok) throw new Error(rr.status);
-      text = await rr.text(); curSha = null;
-      say("MCP 读取失败（" + e.message + "），已改用当前页面源码；保存时拿不到 sha，可能被拒绝", true);
-      how = "";
-    } catch (_) { say("读取失败：" + e.message, true); return false; }
+    const r = await mcpGet(FILE);
+    if (r.list || !r.sha) throw new Error("读取结果不是单文件，或没有文件 SHA");
+    const htmlFile = /\.html?$/i.test(FILE);
+    const c = htmlFile ? cleanHtml(r.text, r.sha) : { text: r.text, sha: r.sha };
+    const text = String(c.text == null ? "" : c.text);
+    if (!text.length || (htmlFile && !/<html|<!doctype/i.test(text))) throw new Error("文件内容为空或 HTML 结构不完整（" + text.length + " 字符）");
+    curSha = c.sha;
+    if (ed.setLanguage) ed.setLanguage(workbenchLanguage(FILE));
+    ed.set(text); clearTimeout(prevTimer); dirty = false;
+    say("已从 GitHub 分支 " + REPO.branch + " 读取 " + FILE + "（" + Math.round(text.length / 1024) + " KB）");
+    renderWorkbenchTree(); renderPreview(); return true;
+  } catch (error) {
+    curSha = null; say("读取失败：" + (error.message || String(error)) + "。没有回退读取 main 或线上页面。", true); return false;
   }
-  ed.set(text); clearTimeout(prevTimer); dirty = false; if (how) say(how + "（" + Math.round(text.length / 1024) + " KB）"); renderPreview(); return true;
+}
+async function requestAiCompletion() {
+  if (!ed) { say("编辑器尚未准备好。", true); return; }
+  const snapshot = ed.get(), selected = ed.selection ? ed.selection() : { start: snapshot.length, end: snapshot.length };
+  const start = Math.max(0, Math.min(snapshot.length, Number(selected.start) || 0));
+  const end = Math.max(start, Math.min(snapshot.length, Number(selected.end) || start));
+  const button = g("wb-complete");
+  if (!activeBranchRecord || REPO.branch !== activeBranchRecord.branch || !/^code\//.test(REPO.branch)) { say("请先创建当前项目的临时分支，再使用 AI 补全。", true); return; }
+  button.disabled = true; say("正在根据当前文件上下文生成补全建议…");
+  try {
+    const result = await wbApi("/api/code/complete", {
+      method: "POST",
+      body: JSON.stringify({ repo: workbenchRepoFull(), path: FILE, ref: REPO.branch, content: snapshot, cursor: end, selection_start: start, selection_end: end })
+    });
+    const panel = g("wb-res"); panel.innerHTML = "";
+    const heading = document.createElement("h4"); heading.textContent = "AI 补全建议（尚未写入文件）";
+    const preview = document.createElement("pre"); preview.textContent = result.suggestion || "";
+    const apply = document.createElement("button"); apply.type = "button"; apply.className = "sec"; apply.textContent = "插入补全";
+    apply.addEventListener("click", () => {
+      if (ed.get() !== snapshot) { say("文件内容已变化，这条补全已作废；请重新生成。", true); return; }
+      const updated = snapshot.slice(0, start) + result.suggestion + snapshot.slice(end);
+      ed.set(updated); dirty = true; clearTimeout(prevTimer); prevTimer = setTimeout(renderPreview, 200);
+      say("补全已插入编辑器，尚未保存到临时分支。");
+      apply.disabled = true; apply.textContent = "已插入";
+    });
+    panel.append(heading, preview, apply); showTab("run");
+    say("补全建议已生成；检查后点击“插入补全”。");
+  } catch (error) {
+    say("AI 补全失败：" + (error.message || String(error)), true);
+  } finally { button.disabled = false; }
 }
 let saving = false;
 async function save() {
   if (!ed || saving) return;
-  const val = ed.get();
-  if (val.length < 2000 || !/<html/i.test(val)) { say("内容看起来不完整（太短或没有 <html>），已拒绝保存", true); return; }
-  if (!curSha) { say("没有拿到文件基线 SHA，为避免覆盖线上改动，请先重新读取后再保存", true); return; }
-  if (!confirm("把编辑器里的内容推送到 " + REPO.owner + "/" + REPO.repo + " 的 " + REPO.branch + "：" + FILE + "？\n大小约 " + Math.round(val.length / 1024) + " KB")) return;
-  saving = true; g("wb-save").disabled = true; say("正在推送到 GitHub …");
+  if (!activeBranchRecord || REPO.branch !== activeBranchRecord.branch || !/^code\//.test(REPO.branch)) { say("没有活动临时分支，已阻止写入 main。请先创建临时分支。", true); return; }
+  const val = ed.get(), htmlFile = /\.html?$/i.test(FILE);
+  if (!val.length || (htmlFile && !/<html|<!doctype/i.test(val))) { say("文件内容为空或 HTML 结构不完整，已拒绝保存", true); return; }
+  if (!curSha) { say("没有拿到当前临时分支的文件 SHA，为避免覆盖，请先重新读取文件。", true); return; }
+  if (!confirm("保存到临时分支 " + REPO.branch + "：" + FILE + "？\n这一步不会修改 main。大小约 " + Math.round(val.length / 1024) + " KB")) return;
+  saving = true; g("wb-save").disabled = true; say("正在保存到临时分支 …");
   try {
     const out = await mcpPut(FILE, val, "workbench: update " + FILE + " (" + new Date().toISOString().slice(0, 16).replace("T", " ") + ")", curSha);
-    let ns = null; try { const j = JSON.parse(out); ns = (j.content && j.content.sha) || j.sha || null; } catch (_) {}
-    if (!ns) { try { const r = await mcpGet(FILE); ns = cleanHtml(r.text || "", r.sha).sha; } catch (_) {} }
-    curSha = ns || curSha; dirty = false; say("已保存到 GitHub " + REPO.branch + "（" + new Date().toLocaleTimeString() + "）"); note("已保存到 GitHub");
+    let ns = null, auditSaved = true, auditWarning = ""; try { const j = JSON.parse(out); ns = (j.content && j.content.sha) || j.sha || null; auditSaved = j.audit_saved !== false; auditWarning = j.audit_warning || ""; } catch (_) {}
+    if (!ns) { try { const r = await mcpGet(FILE); ns = r.sha || null; } catch (_) {} }
+    if (!ns) throw new Error("保存请求已完成，但无法确认新文件 SHA；请重新读取文件后再继续。");
+    curSha = ns; dirty = false;
+    say(auditSaved ? ("已保存到临时分支 " + REPO.branch + "（" + new Date().toLocaleTimeString() + "），main 未改变") : ("文件已保存，但操作者审计记录未同步：" + (auditWarning || "请保留当前状态并重试刷新"))); note(auditSaved ? "已保存到临时分支" : "已保存，但审计记录待补写");
+    await Promise.all([loadWorkbenchChanges(), loadWorkbenchTree()]);
   } catch (e) { say("保存失败：" + e.message, true); }
-  finally { saving = false; g("wb-save").disabled = false; }
+  finally { saving = false; g("wb-save").disabled = !activeBranchRecord; }
 }
 let verifyTimer = null;
 let verifyAbort = null;
@@ -6324,7 +6834,7 @@ function verifyLink(label, href) {
 }
 function runnerStateLabel(value) {
   const state=String(value||"unknown").toLowerCase();
-  return ({success:"成功",failure:"失败",running:"运行中",queued:"排队中",in_progress:"运行中",completed:"已完成",unknown:"未知"}[state]||String(value||"未知"));
+  return ({success:"成功",failure:"失败",running:"运行中",queued:"排队中",in_progress:"运行中",cancelling:"正在取消",cancelled:"已取消",completed:"已完成",unknown:"未知"}[state]||String(value||"未知"));
 }
 function renderRunnerRecordDetail(record) {
   const content=g("wb-run-detail-content"), links=g("wb-run-detail-links"), title=g("wb-run-detail")?.querySelector(".wb-logtitle");
@@ -6334,11 +6844,15 @@ function renderRunnerRecordDetail(record) {
   const parallel=kind==="both"||Array.isArray(record.runs);
   if(title)title.textContent=(kind==="both"?"同时启动":kind==="deploy"?"Pages 部署":kind==="worker"?"Worker 部署":kind==="verify"?"验证任务":"任务")+" · 持久化最终状态 · "+(id||"未知");
   const updated=record.watch_updated_at||record.updated_at||record.started_at||"暂无更新时间";
+  const phase=String(record.phase||"").toLowerCase();
+  const phaseLabel=({analysis:"正在分析",modifying:"正在修改",testing:"正在测试",repairing:"正在修复",queued:"等待执行",completed:"已完成",failed:"失败",cancelled:"已取消"})[phase]||record.phase_label||runnerStateLabel(record.state||record.status);
   const lines=[
     "任务 ID："+(id||"未知"),
     "任务类型："+({both:"同时启动",deploy:"Pages 部署",worker:"Worker 部署",verify:"验证任务"}[kind]||kind),
-    "最终状态："+runnerStateLabel(record.conclusion||record.state||record.status),
+    "当前阶段："+phaseLabel,
+    "任务状态："+runnerStateLabel(record.conclusion||record.state||record.status),
     "持久化记录更新时间："+updated,
+    "阶段历史："+(Array.isArray(record.phase_history)?record.phase_history.slice(-30).map(x=>String(x.phase||"")+" @ "+String(x.at||"")).join("\n"):"暂无阶段事件"),
     "记录来源："+(parallel?"CodeRunnerDO Runner 持久化记录":"任务 KV 持久化记录（此类单工作流任务没有独立的并行 Runner 记录）"),
     "Runner 监控错误："+(record.watch_error||"无"),
     "任务说明："+(record.message||"无")
@@ -6360,13 +6874,97 @@ function renderRunnerRecordDetail(record) {
   links.innerHTML="";
   const mainLink=verifyLink("打开任务 Actions",record.run_url||record.actions_url); if(mainLink)links.appendChild(mainLink);
   childRuns.forEach(run=>{const link=verifyLink((run.kind==="worker"?"Worker":"Pages")+" Actions",run.run_url);if(link)links.appendChild(link);});
+  const hasActiveRun=childRuns.some(run=>/^\d+$/.test(String(run.run_id||""))&&!run.conclusion&&!["completed","cancelled"].includes(String(run.status||"").toLowerCase())) ||
+    (/^\d+$/.test(String(record.run_id||""))&&!record.conclusion&&!["completed","cancelled"].includes(String(record.status||"").toLowerCase()));
+  const refresh=document.createElement("button"); refresh.type="button"; refresh.className="sec"; refresh.textContent="刷新远端状态";
+  refresh.style.cssText="display:block;margin-top:8px;width:100%;";
+  refresh.onclick=async()=>{
+    refresh.disabled=true; refresh.textContent="正在刷新…";
+    try{
+      const response=await authFetch(GATEWAY+"/api/code/refresh",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({repo:String(record.repo||workbenchRepoFull()),run_id:id})});
+      const result=await response.json().catch(()=>({}));
+      if(!response.ok||!result.ok)throw new Error(result.msg||("刷新失败（HTTP "+response.status+"）"));
+      renderRunnerRecordDetail({...result,run_id:result.run_id||result.request_id||id});
+      await loadRunHistory();
+    }catch(error){refresh.disabled=false;refresh.textContent="刷新远端状态";content.textContent+="\n\n刷新失败："+(error.message||String(error));}
+  };
+  links.appendChild(refresh);
+  if (kind === "both") {
+    childRuns.forEach(run => {
+      if (run.status !== "completed" || !["failure", "cancelled", "timed_out", "action_required"].includes(String(run.conclusion || ""))) return;
+      const targetKind = run.kind === "worker" ? "worker" : "deploy";
+      const retry = document.createElement("button"); retry.type = "button"; retry.className = "sec";
+      retry.textContent = "仅重试失败的" + (targetKind === "worker" ? " Worker" : " Pages") + "子任务";
+      retry.style.cssText = "display:block;margin-top:8px;width:100%;";
+      retry.onclick = async () => {
+        if (!window.confirm("只重跑失败的" + (targetKind === "worker" ? " Worker" : " Pages") + "部署子任务；另一项保持原状态。此操作会再次触发生产部署，确认继续？")) return;
+        retry.disabled = true; retry.textContent = "正在请求重试…";
+        try {
+          const response = await authFetch(GATEWAY + "/api/code/retry", { method: "POST", headers: { "Content-Type": "application/json", "Accept": "application/json" }, body: JSON.stringify({ kind: "both", target_kind: targetKind, run_id: id, confirm_production: true }) });
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok || !result.ok) throw new Error(result.msg || ("重试失败（HTTP " + response.status + "）"));
+          renderRunnerRecordDetail({ ...result, run_id: result.run_id || result.request_id || id });
+          await loadRunHistory();
+        } catch (error) { retry.disabled = false; retry.textContent = "仅重试失败的" + (targetKind === "worker" ? " Worker" : " Pages") + "子任务"; content.textContent += "\n\n重试失败：" + (error.message || String(error)); }
+      };
+      links.appendChild(retry);
+    });
+  }
+  const retryableConclusion = ["failure", "cancelled", "timed_out", "action_required"].includes(String(record.conclusion || "").toLowerCase());
+  if (kind !== "both" && ["deploy", "verify"].includes(kind) && record.status === "completed" && retryableConclusion && /^[0-9]+$/.test(id)) {
+    const retry = document.createElement("button"); retry.type = "button"; retry.className = "sec";
+    retry.textContent = kind === "deploy" ? "重试失败的 Pages 部署任务" : "重试失败的验证任务";
+    retry.style.cssText = "display:block;margin-top:8px;width:100%;";
+    retry.onclick = async () => {
+      const production = kind === "deploy";
+      const message = production
+        ? "重新运行失败的 Pages 部署任务会再次触发生产部署，确认继续？"
+        : "重新运行失败的验证任务会再次执行项目命令（npm install / test / build），确认继续？";
+      if (!window.confirm(message)) return;
+      retry.disabled = true; retry.textContent = "正在请求重试…";
+      try {
+        const payload = { kind, run_id: id };
+        if (production) payload.confirm_production = true;
+        else payload.confirm_command = true;
+        const response = await authFetch(GATEWAY + "/api/code/retry", { method: "POST", headers: { "Content-Type": "application/json", "Accept": "application/json" }, body: JSON.stringify(payload) });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !result.ok) throw new Error(result.msg || ("重试失败（HTTP " + response.status + "）"));
+        renderRunnerRecordDetail({ ...result, run_id: result.run_id || result.request_id || id });
+        await loadRunHistory();
+      } catch (error) {
+        retry.disabled = false;
+        retry.textContent = kind === "deploy" ? "重试失败的 Pages 部署任务" : "重试失败的验证任务";
+        content.textContent += "\n\n重试失败：" + (error.message || String(error));
+      }
+    };
+    links.appendChild(retry);
+  }
+  if(hasActiveRun){
+    const cancel=document.createElement("button"); cancel.type="button"; cancel.className="sec"; cancel.textContent="取消远端任务";
+    cancel.style.cssText="display:block;margin-top:8px;width:100%;";
+    cancel.onclick=async()=>{
+      if(!window.confirm("向 GitHub Actions 请求取消这项任务？已执行的步骤不会自动回滚。"))return;
+      cancel.disabled=true; cancel.textContent="正在请求取消…";
+      try{
+        const response=await authFetch(GATEWAY+"/api/code/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({repo:String(record.repo||workbenchRepoFull()),run_id:id})});
+        const result=await response.json().catch(()=>({}));
+        if(!response.ok||!result.ok)throw new Error(result.msg||("取消请求失败（HTTP "+response.status+"）"));
+        cancel.textContent="已请求取消，等待 GitHub 确认";
+        const q=await authFetch(GATEWAY+"/api/code/logs?repo="+encodeURIComponent(String(record.repo||workbenchRepoFull()))+"&run_id="+encodeURIComponent(id),{cache:"no-store"});
+        const saved=await q.json().catch(()=>({}));
+        if(q.ok&&saved.ok)renderRunnerRecordDetail({...saved,run_id:saved.run_id||saved.request_id||id});
+      }catch(error){cancel.disabled=false;cancel.textContent="取消远端任务";content.textContent+="\n\n取消失败："+(error.message||String(error));}
+    };
+    links.appendChild(cancel);
+  }
 }
 async function loadRunHistory() {
   const history=g("wb-history"), title=g("wb-runlogs-title");
   if(!history)return;
   history.textContent="正在读取历史任务…";
   try {
-    const r=await authFetch(GATEWAY+"/api/code/runs",{cache:"no-store"}), d=await r.json().catch(()=>({}));
+    const repo=workbenchRepoFull();
+    const r=await authFetch(GATEWAY+"/api/code/runs?repo="+encodeURIComponent(repo),{cache:"no-store"}), d=await r.json().catch(()=>({}));
     if(!r.ok||!d.ok)throw new Error(d.msg||("读取历史任务失败（HTTP "+r.status+"）"));
     history.innerHTML="";
     const runs=Array.isArray(d.runs)?d.runs:[];
@@ -6374,12 +6972,12 @@ async function loadRunHistory() {
       const id=String(x.run_id||x.request_id||"");
       const kind=x.kind==="both"?"同时启动":x.kind==="deploy"?"Pages":x.kind==="worker"?"Worker":"验证";
       const b=document.createElement("button"); b.type="button"; b.className="sec"; b.dataset.runId=id;
-      b.textContent=kind+" · "+runnerStateLabel(x.state||x.status||x.conclusion)+" · "+id;
+      b.textContent=kind+" · "+String(x.phase_label||runnerStateLabel(x.state||x.status||x.conclusion))+" · "+id;
       b.style.cssText="display:block;width:100%;max-width:100%;margin:4px 0;text-align:left;overflow-wrap:anywhere;white-space:normal";
       b.onclick=async()=>{
         const detail=g("wb-run-detail-content"); if(detail)detail.textContent="正在读取任务 "+id+" 的持久化记录…";
         try{
-          const q=await authFetch(GATEWAY+"/api/code/logs?run_id="+encodeURIComponent(id),{cache:"no-store"}),j=await q.json().catch(()=>({}));
+          const q=await authFetch(GATEWAY+"/api/code/logs?repo="+encodeURIComponent(repo)+"&run_id="+encodeURIComponent(id),{cache:"no-store"}),j=await q.json().catch(()=>({}));
           if(!q.ok||!j.ok)throw new Error(j.msg||("读取任务记录失败（HTTP "+q.status+"）"));
           renderRunnerRecordDetail({...j,run_id:j.run_id||j.request_id||id});
         }catch(error){if(detail)detail.textContent="历史任务读取失败："+(error.message||String(error));}
@@ -6443,8 +7041,8 @@ function renderDeliveryChain(d) {
   const worker = runs.find((r) => r.kind === "worker") || {};
   const verify = runs.find((r) => r.kind === "verify") || (d.kind === "verify" ? d : null);
   const health = pagesHealthFor(deploy);
-  const verifyFailed = !!(verify && verify.conclusion && verify.conclusion !== "success");
-  const failed = (d.state === "failure" && !verifyFailed) || [deploy, worker].some((r) => r.conclusion && r.conclusion !== "success");
+  const verifyFailed = !!(verify && verify.conclusion && !["success", "cancelled"].includes(verify.conclusion));
+  const failed = (d.state === "failure" && !verifyFailed) || [deploy, worker].some((r) => r.conclusion && !["success", "cancelled"].includes(r.conclusion));
   const verified = verify ? verify.conclusion === "success" : (deploy.conclusion === "success" || (!runs.length && d.conclusion === "success"));
   const submitted = !!(d.head_sha || d.submitted || deploy.run_id || worker.run_id || (runs.find((r) => r.kind === "verify") || {}).run_id);
   const deployed = deploy.conclusion === "success" && worker.conclusion === "success";
@@ -6522,18 +7120,26 @@ function renderVerifyResult(d) {
   const links = document.createElement("div");
   const actions = verifyLink("打开 Actions 运行记录", d.actions_url || d.run_url); if (actions) links.appendChild(actions);
   const preview = verifyLink("打开项目预览", d.preview_url); if (preview) links.appendChild(preview);
-  if (state === "failure") { const retry = document.createElement("button"); retry.type = "button"; retry.textContent = "失败重试"; retry.className = "sec"; retry.style.cssText = "margin-top:8px"; retry.onclick = runRemoteVerify; links.appendChild(retry); }
+  if (state === "failure" && d.conclusion && d.conclusion !== "success" && /^\d+$/.test(String(d.run_id || ""))) { const retry = document.createElement("button"); retry.type = "button"; retry.textContent = "失败重试（重跑本次失败任务）"; retry.className = "sec"; retry.style.cssText = "margin-top:8px"; retry.onclick = () => runRemoteVerify(d); links.appendChild(retry); }
   if (state === "success" && !d.preview_url) { const tip = document.createElement("div"); tip.textContent = "验证已通过，但当前没有配置预览地址；可在下方运行日志中打开 Pages / Worker Actions Run。"; tip.style.cssText = "margin-top:10px;color:#7a887d;font-size:12px"; links.appendChild(tip); }
   res.appendChild(links); showTab("run"); syncLocalTaskPreview(); if (!d.fromHistory) loadRunHistory();
 }
-async function runRemoteVerify() {
-  const ciBtn = g("wb-ci");
+async function runRemoteVerify(retryRecord) {
+  const retryKind = retryRecord && retryRecord.deploy ? "deploy" : "verify";
+  const retryingDeploy = retryKind === "deploy" && !!(retryRecord && retryRecord.run_id);
+  const ciBtn = retryingDeploy ? g("wb-deploy") : g("wb-ci");
   if (!authToken) { toast("请先登录"); return; }
+  const approvalText = retryingDeploy
+    ? "这会重跑原生产 Pages 部署任务。只有在你明确要更新线上生产站点时才继续。"
+    : "这会执行 npm install、npm test、npm run build；npm install 和项目脚本可能执行第三方/仓库脚本。确认在授权仓库和当前 ref 上运行？";
+  if (!window.confirm(approvalText)) return;
   if (verifyTimer) { clearTimeout(verifyTimer); verifyTimer = null; }
   if (verifyAbort) { verifyAbort.abort(); verifyAbort = null; }
-  if (ciBtn) { ciBtn.disabled = true; ciBtn.textContent = "验证中…"; }
+  if (ciBtn) { ciBtn.disabled = true; ciBtn.textContent = retryingDeploy ? "部署重试中…" : "验证中…"; }
+  const statusPath = retryRecord && retryRecord.run_id ? (retryKind === "deploy" ? "/api/code/deploy" : "/api/code/verify") : "/api/code/verify";
+  const timeoutLine = retryingDeploy ? "部署超时：10 分钟内未完成，请打开 Actions 查看运行记录。" : "验证超时：10 分钟内未完成，请打开 Actions 查看运行记录。";
   const started = Date.now(); let polls = 0; let stopped = false;
-  const finish = (text, bad = false, label = "运行 / 验证") => {
+  const finish = (text, bad = false, label = retryingDeploy ? "部署" : "运行 / 验证") => {
     stopped = true; if (verifyTimer) { clearTimeout(verifyTimer); verifyTimer = null; }
     if (verifyAbort) { verifyAbort.abort(); verifyAbort = null; }
     say(text, bad); if (ciBtn) { ciBtn.disabled = false; ciBtn.textContent = label; }
@@ -6541,48 +7147,51 @@ async function runRemoteVerify() {
   const poll = async () => {
     if (stopped) return;
     if (Date.now() - started >= VERIFY_MAX_MS || polls >= VERIFY_MAX_POLLS) {
-      renderVerifyResult({state: "failure", error_lines: ["验证超时：10 分钟内未完成，请打开 Actions 查看运行记录。"]});
-      finish("验证超时，已恢复按钮", true, "重新验证"); return;
+      renderVerifyResult({state: "failure", deploy: retryingDeploy, error_lines: [timeoutLine]});
+      finish("任务超时，已恢复按钮", true, retryingDeploy ? "部署" : "重新验证"); return;
     }
     polls++;
     const ctl = new AbortController(); verifyAbort = ctl;
     const timeout = setTimeout(() => ctl.abort(), VERIFY_REQUEST_MS);
     try {
-      const r = await authFetch(GATEWAY + "/api/code/verify", {cache: "no-store", signal: ctl.signal}), d = await r.json().catch(() => ({}));
+      const r = await authFetch(GATEWAY + statusPath, {cache: "no-store", signal: ctl.signal}), d = await r.json().catch(() => ({}));
       if (!r.ok || d.ok === false) throw new Error(d.msg || "读取验证状态失败");
-      renderVerifyResult(d);
-      if (d.state === "success") { finish("验证通过", false, "运行 / 验证"); return; }
-      if (d.state === "failure") { finish("验证失败，已显示报错行", true, "重新验证"); return; }
+      renderVerifyResult({...d, deploy: retryingDeploy || d.deploy});
+      if (d.state === "success") { finish(retryingDeploy ? "部署任务通过" : "验证通过", false, retryingDeploy ? "部署" : "运行 / 验证"); return; }
+      if (d.state === "failure") { finish("任务失败，已显示报错行", true, retryingDeploy ? "部署" : "重新验证"); return; }
       if (Date.now() - started >= VERIFY_MAX_MS || polls >= VERIFY_MAX_POLLS) {
-        renderVerifyResult({...d, state: "failure", error_lines: ["验证超时：10 分钟内未完成，请打开 Actions 查看运行记录。"]});
+        renderVerifyResult({...d, state: "failure", deploy: retryingDeploy, error_lines: ["任务超时：10 分钟内未完成，请打开 Actions 查看运行记录。"]});
         finish("验证超时，已恢复按钮", true, "重新验证"); return;
       }
       verifyTimer = setTimeout(poll, 3500);
     } catch (e) {
       if (e.name === "AbortError" && Date.now() - started < VERIFY_MAX_MS && !stopped) {
-        renderVerifyResult({state: "failure", error_lines: ["读取验证状态超时，请稍后重试。"]});
+        renderVerifyResult({state: "failure", deploy: retryingDeploy, error_lines: ["读取任务状态超时，请稍后重试。"]});
       } else if (!stopped) {
-        renderVerifyResult({state: "failure", error_lines: [e.message || String(e)]});
+        renderVerifyResult({state: "failure", deploy: retryingDeploy, error_lines: [e.message || String(e)]});
       }
-      if (!stopped) finish(e.name === "AbortError" ? "读取验证状态超时，已恢复按钮" : "验证状态读取失败，已恢复按钮", true, "重新验证");
+      if (!stopped) finish(e.name === "AbortError" ? "读取任务状态超时，已恢复按钮" : "任务状态读取失败，已恢复按钮", true, retryingDeploy ? "部署" : "重新验证");
     } finally { clearTimeout(timeout); if (verifyAbort === ctl) verifyAbort = null; }
   };
   try {
     const ctl = new AbortController(); verifyAbort = ctl; const timeout = setTimeout(() => ctl.abort(), VERIFY_REQUEST_MS);
     try {
-      const start = await authFetch(GATEWAY + "/api/code/verify", {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify({ref: REPO.branch}), signal: ctl.signal});
+      const start = retryRecord && retryRecord.run_id
+        ? await authFetch(GATEWAY + "/api/code/retry", {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify({run_id: String(retryRecord.run_id), kind: retryKind, ...(retryingDeploy ? {confirm_production: true} : {confirm_command: true})}), signal: ctl.signal})
+        : await authFetch(GATEWAY + "/api/code/verify", {method: "POST", headers: {"Content-Type": "application/json", "Accept": "application/json"}, body: JSON.stringify({ref: REPO.branch, confirm_command: true}), signal: ctl.signal});
       const first = await start.json().catch(() => ({})); if (!start.ok || first.ok === false) throw new Error(first.msg || "无法启动验证");
-      renderVerifyResult(first); say("验证已排队，正在等待 GitHub Actions …"); verifyTimer = setTimeout(poll, 2500);
+      renderVerifyResult({...first, deploy: retryingDeploy}); say(retryingDeploy ? "已请求重跑原部署任务，正在等待 GitHub Actions …" : "验证已排队，正在等待 GitHub Actions …"); verifyTimer = setTimeout(poll, 2500);
     } finally { clearTimeout(timeout); if (verifyAbort === ctl) verifyAbort = null; }
-  } catch (e) { renderVerifyResult({state: "failure", error_lines: [e.message || String(e)]}); finish("验证启动失败，已恢复按钮", true); }
+  } catch (e) { renderVerifyResult({state: "failure", deploy: retryingDeploy, error_lines: [e.message || String(e)]}); finish("任务启动/重试失败，已恢复按钮", true); }
 }
 async function runRemoteDeploy() {
   const btn = g("wb-deploy"); if (!authToken) { toast("请先登录"); return; }
+  if (!window.confirm("这会触发 Pages 生产部署（deploy-project.yml 固定部署 main），可能更新线上站点。临时分支请使用 Preview。确认继续？")) return;
   if (btn) { btn.disabled = true; btn.textContent = "部署中…"; }
   let timer = null, started = Date.now();
   const finish = (bad, text) => { if (timer) clearTimeout(timer); if (btn) { btn.disabled = false; btn.textContent = "部署"; } say(text, bad); };
   try {
-    const start = await authFetch(GATEWAY+"/api/code/deploy", {method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({ref:REPO.branch})});
+    const start = await authFetch(GATEWAY+"/api/code/deploy", {method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({ref:"main",confirm_production:true})});
     let d = await start.json().catch(()=>({})); if (!start.ok || d.ok === false) throw new Error(d.msg || "无法启动部署"); renderVerifyResult({...d, state:"queued", deploy:true});
     const poll = async () => { try { if (Date.now()-started > VERIFY_MAX_MS) { finish(true,"部署超时，已恢复按钮"); return; } const r=await authFetch(GATEWAY+"/api/code/deploy",{cache:"no-store",headers:{"Accept":"application/json"}}), j=await r.json().catch(()=>({})); if(!r.ok||j.ok===false) throw new Error(j.msg||"读取部署状态失败"); renderVerifyResult({...j,deploy:true}); if(j.state==="success"){ const health=await probePagesHealth(j.run_id); if(health.state==="ok"&&health.status===200){ renderVerifyResult({...j,deploy:true}); finish(false,"部署完成，线上探活 HTTP 200"); } else { const reason=health.error||"线上探活未取得 HTTP 200"; renderVerifyResult({...j,state:"failure",deploy:true,failed_step:"线上探活",error_lines:[reason]}); finish(true,"部署完成但线上探活失败："+reason); } return; } if(j.state==="failure"){finish(true,"部署失败，已显示日志");return;} timer=setTimeout(poll,3500); } catch(e) { renderVerifyResult({state:"failure",error_lines:[e.message||String(e)],deploy:true}); finish(true,"部署状态读取失败，已恢复按钮"); } }; timer=setTimeout(poll,2500);
   } catch(e) { renderVerifyResult({state:"failure",error_lines:[e.message||String(e)],deploy:true}); finish(true,"部署启动失败，已恢复按钮"); }
@@ -6628,6 +7237,7 @@ function renderChain(d) {
 }
 async function runBoth() {
   const btn = g("wb-both"); if (!authToken) { toast("请先登录"); return; }
+  if (!window.confirm("这会同时触发 Pages + Worker 生产部署到 main，可能更新线上网站和 Worker。临时分支请使用独立 Preview。只有你明确要更新生产环境时才继续。")) return;
   if (btn) { btn.disabled = true; btn.textContent = "启动中…"; }
   g("wb-front-log").textContent = ""; g("wb-back-log").textContent = ""; g("wb-terminal-status").textContent = "命令回显就绪";
   setTerminalPanel("logs");
@@ -6654,7 +7264,7 @@ async function runBoth() {
     if (front.conclusion === "success" && back.conclusion === "success" && front.run_id) void probePagesHealth(front.run_id);
   };
   try {
-    const start = await authFetch(GATEWAY + "/api/code/both", { method: "POST", headers: { "Content-Type": "application/json", "Accept": "application/json" }, body: JSON.stringify({ ref: REPO.branch }) });
+    const start = await authFetch(GATEWAY + "/api/code/both", { method: "POST", headers: { "Content-Type": "application/json", "Accept": "application/json" }, body: JSON.stringify({ ref: "main", confirm_production: true }) });
     let d = await start.json().catch(() => ({})); if (!start.ok || d.ok === false) throw new Error(d.msg || "无法启动并行任务");
     paint({ ...d, state: "queued" });
     const poll = async () => {
@@ -6694,10 +7304,12 @@ async function runBoth() {
 /* ---------------- 打开 / 关闭 ---------------- */
 async function openWb() {
   document.body.classList.add("wb-open"); g("wb").setAttribute("aria-hidden", "false"); amdOn();
-  if (inited) return;
-  inited = true; say("正在加载编辑器 …");
-  await initEditor();
-  await loadFile();
+  try {
+    await loadWorkbenchProjects();
+    if (!inited) { inited = true; say("正在加载编辑器 …"); await initEditor(); }
+    await ensureWorkbenchBranch();
+    await Promise.all([loadFile(), loadWorkbenchTree(), loadWorkbenchChanges(), loadWorkbenchVersions()]);
+  } catch (error) { say("开发台初始化失败：" + (error.message || String(error)), true); }
 }
 function closeWb() { document.body.classList.remove("wb-open"); g("wb").setAttribute("aria-hidden", "true"); amdOff(); }
 g("wb-open").addEventListener("click", openWb);
@@ -6742,6 +7354,8 @@ window.openLocalTaskPreview = openLocalTaskPreview;
 window.addEventListener("open-local-task-preview", () => { try { openLocalTaskPreview(); } catch (error) { say(error.message, true); } });
 g("wb-close").addEventListener("click", closeWb);
 g("wb-save").addEventListener("click", save);
+g("wb-open-logs").addEventListener("click", () => { setTerminalPanel("logs"); loadRunHistory(); });
+g("wb-complete").addEventListener("click", requestAiCompletion);
 g("wb-both").addEventListener("click", runBoth);
 g("wb-local-preview").addEventListener("click", () => {
   try { openLocalTaskPreview(); } catch (error) { say(error.message || String(error), true); }

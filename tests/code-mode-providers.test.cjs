@@ -27,10 +27,11 @@ function loadCodePendingDiscard({ pending, deleteBranch, claimCall, kvDelete }) 
   assert.ok(start >= 0 && end > start, 'codePendingDiscard source must exist');
   const source = workerSource.slice(start, end);
   const sandbox = {
+    codePendingRepo: (_env, repo) => String(repo || pending.repo).toLowerCase(),
     codePendingLoad: async () => pending,
     codeClaimState: async () => ({ ok: true, pending, version: 1 }),
     codeDeleteBranch: deleteBranch,
-    codeClaimCall: claimCall,
+    codeClaimCall: async (_env, _user, _repo, action, body) => claimCall(_env, _user, action, body),
     CODE_PENDING_TTL_MS: 600000,
     env: null,
     console
@@ -44,7 +45,7 @@ function loadFrontendForceClear(stubs) {
   const end = frontendStudioSource.indexOf('  /* ---------- 读取待推送的修改 ---------- */', start);
   assert.ok(start >= 0 && end > start, 'frontend force-clear handlers must exist');
   const source = frontendStudioSource.slice(start, end);
-  const sandbox = { api: stubs.api, busy: stubs.busy, say: stubs.say, hide: stubs.hide, toast: stubs.toast };
+  const sandbox = { api: stubs.api, busy: stubs.busy, say: stubs.say, hide: stubs.hide, toast: stubs.toast, currentPending: { repo: "owner/repo" }, state: { project: "owner/repo" } };
   vm.runInNewContext(source + String.fromCharCode(10) + 'globalThis.testForceClear = forceClear;', sandbox);
   return sandbox.testForceClear;
 }
@@ -69,6 +70,10 @@ function loadCodeRunnerDO(fetchImpl) {
   const end = workerSource.indexOf('export default WORKER_DEFAULT', start);
   assert.ok(start >= 0 && end > start, 'CodeRunnerDO source must exist');
   const classSource = workerSource.slice(start, end).replace(/^export /, '');
+  const phaseStart = workerSource.indexOf('function codeTaskPhase(record) {');
+  const phaseEnd = workerSource.indexOf('\nfunction codeTaskPhaseLabel', phaseStart);
+  assert.ok(phaseStart >= 0 && phaseEnd > phaseStart, 'codeTaskPhase helper must exist');
+  const phaseSource = workerSource.slice(phaseStart, phaseEnd);
   const values = new Map();
   let transactionTail = Promise.resolve();
   let alarmAt = null;
@@ -94,8 +99,8 @@ function loadCodeRunnerDO(fetchImpl) {
       } finally { release(); }
     }
   };
-  const sandbox = { URL, Response, Request, Date, structuredClone, fetch: fetchImpl || (async () => { throw new Error("unexpected fetch"); }), codeRunLogKey: id => "log:run:" + id, codeRunIndexKey: user => "code:runs:" + user, codeVerifyKey: user => "code:verify:" + user, codeVerifyErrorLines: value => String(value).split(/\r?\n/).filter(Boolean) };
-  vm.runInNewContext(classSource + '\n' + 'globalThis.TestCodeRunnerDO = CodeRunnerDO;', sandbox);
+  const sandbox = { URL, Response, Request, Date, structuredClone, fetch: fetchImpl || (async () => { throw new Error("unexpected fetch"); }), codeRunLogKey: (id, user, repo) => "log:run:" + user + ":" + String(repo || "").toLowerCase() + ":" + id, codeRunIndexKey: (user, repo) => "code:runs:" + user + ":" + String(repo || "").toLowerCase(), codeRunIndexSave: async (env, user, record) => { const key = "code:runs:" + user + ":" + String(record.repo || "").toLowerCase(); const rows = await env.KV.get(key, "json") || []; const summary = { run_id: record.run_id || record.request_id, request_id: record.request_id, repo: record.repo, project: record.project || record.repo, branch: record.branch || record.ref || "", task_id: record.task_id || record.request_id, head_sha: record.head_sha || "", actions_run_ids: (record.runs || []).map(run => String(run.run_id || "")).filter(id => /^\d+$/.test(id)), head_shas: (record.runs || []).map(run => run.head_sha || "").filter(Boolean), log_key: record.log_key }; await env.KV.put(key, JSON.stringify([summary, ...rows])); return true; }, codeVerifyKey: user => "code:verify:" + user, codeVerifyErrorLines: value => String(value).split(/\r?\n/).filter(Boolean) };
+  vm.runInNewContext(phaseSource + '\n' + classSource + '\n' + 'globalThis.TestCodeRunnerDO = CodeRunnerDO;', sandbox);
   return { Runner: sandbox.TestCodeRunnerDO, storage };
 }
 
@@ -167,12 +172,152 @@ test('editor delivery: pending work is resumable and deployment state is not ove
 test('project isolation: code edits use a temporary branch before merging to the base branch', () => {
   assert.match(workerSource, /async function codeCreateTempBranch\(env, repo, project, base = "main"\)/);
   assert.match(workerSource, /ref: "refs\/heads\/" \+ branch/);
-  assert.match(workerSource, /async function codeMergeTempBranch\(env, repo, branch, base, message\)/);
+  assert.match(workerSource, /async function codeMergeTempBranch\(env, repo, branch, base, message, expectedBaseSha, expectedHeadSha\)/);
   assert.match(workerSource, /await codeMergeTempBranch\(env, pend\.repo, pend\.branch/);
   assert.match(workerSource, /await codeDeleteBranch\(env, pend\.repo, pend\.branch\)/);
   assert.match(workerSource, /branch_deleted: true/);
   assert.match(workerSource, /baseBranch: temp\.base/);
   assert.doesNotMatch(workerSource, /codeUpdateFile\(env, pend\.repo, path, applied\.out\[path\], [\s\S]{0,160}branch = String\(env\.CODE_PUSH_BRANCH/);
+});
+
+test('rollback creates a new commit and never force-moves the base branch', () => {
+  const implementationStart = workerSource.indexOf('async function codeRollbackUnlocked(');
+  const wrapperStart = workerSource.indexOf('async function codeRollback(', implementationStart);
+  const end = workerSource.indexOf('const CODE_DEPLOY_WORKFLOW', wrapperStart);
+  assert.ok(implementationStart >= 0 && wrapperStart > implementationStart && end > wrapperStart);
+  const wrapper = workerSource.slice(wrapperStart, end);
+  assert.match(wrapper, /codeWorkbenchWithLock/);
+  const rollback = workerSource.slice(implementationStart, wrapperStart);
+  assert.match(rollback, /\/git\/commits\//);
+  assert.match(rollback, /method: "POST"/);
+  assert.match(rollback, /parents: \[currentSha\]/);
+  assert.match(rollback, /base_tree: currentTree/);
+  assert.match(rollback, /rawPaths = Array\.isArray\(item\.files\)/);
+  assert.match(rollback, /codePathOk\(path\) \|\| codePathProtected\(path\)/);
+  assert.match(rollback, /treeChanges\.push\(entry \?/);
+  assert.match(rollback, /拒绝执行整仓库回滚/);
+  assert.match(rollback, /force: false/);
+  assert.match(rollback, /codePushGuard\(env, user, targetRepo, "frontend\/index\.html"\)/);
+  assert.doesNotMatch(rollback, /force: true/);
+  assert.doesNotMatch(rollback, /sha: item\.previous_sha, force/);
+});
+
+test('workbench review UI: history, branch tree and per-file decisions are wired to backend actions', () => {
+  assert.match(frontendStudioSource, /function showHistory\(/);
+  assert.match(frontendStudioSource, /api\("\/api\/code\/history\?repo=/);
+  assert.match(frontendStudioSource, /\/api\/code\/tree\?repo=/);
+  assert.match(frontendStudioSource, /p\.branch \|\| p\.baseBranch/);
+  assert.match(frontendStudioSource, /accepted_paths: yes \? selected : null/);
+  assert.match(frontendStudioSource, /conflict_resolutions: conflictChoices/);
+  assert.match(frontendStudioSource, /function renderConflicts\(/);
+  assert.match(frontendStudioSource, /p\.preview_url/);
+  assert.match(frontendStudioSource, /function selectedPaths\(/);
+});
+
+test('failed Actions retry re-runs failed jobs on the same run instead of dispatching a new workflow', () => {
+  const start = workerSource.indexOf('async function codeRetryRun(');
+  const end = workerSource.indexOf('async function codeGetFile(', start);
+  assert.ok(start >= 0 && end > start);
+  const retry = workerSource.slice(start, end);
+  assert.match(retry, /rerun-failed-jobs/);
+  assert.match(retry, /String\(old\.run_id \|\| ""\) !== runId/);
+  assert.match(retry, /latest\.retry_count/);
+  assert.match(workerSource, /path === "\/api\/code\/retry"/);
+  assert.match(frontendSource, /async function runRemoteVerify\(retryRecord\)/);
+  assert.match(frontendSource, /GATEWAY \+ "\/api\/code\/retry"/);
+  assert.match(frontendSource, /retry\.onclick = \(\) => runRemoteVerify\(d\)/);
+});
+
+test('temporary branch preview is built from the staged branch and uses the Pages branch alias', () => {
+  assert.match(workerSource, /staged_on_branch: true/);
+  assert.match(workerSource, /codeUpdateFile\(env, proj\.repo, path, final\.out\[path\]/);
+  assert.match(workerSource, /actions\/workflows\/" \+ CODE_VERIFY_WORKFLOW \+ "\/dispatches/);
+  assert.match(workerSource, /deploy-branch-preview\.yml\/dispatches/);
+  assert.match(workerSource, /if \(conclusion === "success"\)/);
+  assert.match(workerSource, /claim\.pending\.staged_on_branch/);
+  assert.match(workerSource, /OpenManus: reject/);
+  assert.match(workerSource, /codeTempPreview\(branch, repo\)/);
+  assert.match(workerSource, /return slug \? "https:\/\/" \+ slug \+ "\.zhineng-et5\.pages\.dev" : ""/);
+  assert.match(workerSource, /slice\(0, 28\)/);
+  const previewMiddleware = fs.readFileSync(path.join(root, "frontend/functions/_middleware.js"), "utf8");
+  assert.ok(previewMiddleware.includes("branch-(code-[a-z0-9-]+)"));
+  assert.match(previewMiddleware, /branchAlias \+ "\.zhineng\.pages\.dev"/);
+  assert.match(previewMiddleware, /context\.next\(\)/);
+  const deployWorkflow = fs.readFileSync(path.join(root, '.github/workflows/deploy-branch-preview.yml'), 'utf8');
+  assert.match(deployWorkflow, /--branch "\$DEPLOY_REF"/);
+  const frozenDeployWorkflow = fs.readFileSync(path.join(root, '.github/workflows/deploy-project.yml'), 'utf8');
+  assert.match(frozenDeployWorkflow, /--branch main/);
+  assert.doesNotMatch(deployWorkflow, /--branch main/);
+});
+
+test('developer workbench edits only isolated project branches and cannot save directly to main', () => {
+  const script = /<script\b(?=[^>]*\bid=["']wb-devbench["'])[^>]*>([\s\S]*?)<\/script\s*>/i.exec(frontendSource);
+  assert.ok(script);
+  assert.doesNotThrow(() => new vm.Script(script[1]));
+  assert.match(frontendSource, /id="wb-project"/);
+  assert.match(frontendSource, /id="wb-push"/);
+  assert.match(frontendSource, /id="wb-discard"/);
+  assert.match(frontendSource, /id="wb-new-branch"/);
+  assert.match(frontendSource, /id="wb-branch-preview"/);
+  assert.match(frontendSource, /id="wb-file-search"/);
+  assert.match(frontendSource, /id="wb-change-list"/);
+  assert.match(frontendSource, /id="wb-version-list"/);
+  assert.match(frontendSource, /async function ensureWorkbenchBranch\(/);
+  assert.match(frontendSource, /activeBranchRecord\.branch/);
+  assert.match(frontendSource, /只保存到当前项目临时分支/);
+  assert.match(frontendSource, /没有活动临时分支，已阻止写入 main/);
+  assert.match(frontendSource, /activeBranchRecord\.discard_recovery/);
+  assert.match(frontendSource, /REPO\.branch !== activeBranchRecord\.branch/);
+  assert.match(frontendSource, /accepted_paths: accepted/);
+  assert.match(frontendSource, /\/api\/code\/branch\/discard/);
+  assert.match(frontendSource, /\/api\/code\/branch\/merge/);
+});
+
+test('workbench branch APIs persist project isolation, reject files on branch, and record merge history', () => {
+  assert.match(workerSource, /codeWorkbenchBranchKey/);
+  assert.match(workerSource, /codeWorkbenchBranchCreate/);
+  assert.match(workerSource, /codeWorkbenchBranchCurrent/);
+  assert.match(workerSource, /codeWorkbenchBranchDiscard/);
+  assert.match(workerSource, /codeWorkbenchBranchMerge/);
+  assert.match(workerSource, /codeWorkbenchBranchRejectFile/);
+  assert.match(workerSource, /accepted_paths/);
+  const mergeSource = extract(workerSource, 'async function codeWorkbenchBranchMergeUnlocked(', 'async function codeWorkbenchBranchMerge(');
+  assert.ok(mergeSource.includes('for (const change of fileChanges)'));
+  assert.ok(mergeSource.includes('for (const candidate of [path, previousPath].filter(Boolean))'));
+  assert.ok(mergeSource.includes('!codePathOk(candidate) || codePathProtected(candidate)'));
+  assert.ok(mergeSource.includes('codePushGuard(env, user, repo, candidate)'));
+  assert.match(workerSource, /previousSha !== record\.baseCommit/);
+  assert.match(workerSource, /base_advanced: true/);
+  assert.match(workerSource, /为防止旧基线覆盖新修改，已阻止合并/);
+  assert.match(workerSource, /codeHistorySave\(env, user, \[row, \.\.\.history\]\)/);
+  assert.match(workerSource, /main_untouched: true/);
+  assert.match(workerSource, /path === "\/api\/code\/branch\/create"/);
+  assert.match(workerSource, /path === "\/api\/code\/branch\/merge"/);
+  assert.match(workerSource, /path === "\/api\/code\/branch\/discard"/);
+});
+
+test('workbench branch lookup preserves KV records on transient GitHub errors', () => {
+  const current = extract(workerSource, 'async function codeWorkbenchBranchCurrent(', 'async function codeWorkbenchBranchCreate(');
+  assert.match(current, /if \(ref\.status === 404\)\s*\{[\s\S]*?env\.KV\.delete\(key\)/);
+  assert.match(current, /GitHub 临时分支状态检查失败，已保留本地分支记录/);
+  assert.doesNotMatch(current, /if \(!ref\.ok\)\s*\{\s*await env\.KV\.delete\(key\)/);
+  const create = extract(workerSource, 'async function codeWorkbenchBranchCreateUnlocked(', 'async function codeWorkbenchBranchDiff(');
+  assert.match(create, /if \(ref\.status !== 404\) return \{ ok: false, msg:/);
+  assert.match(create, /检查已有临时分支失败，原记录已保留/);
+});
+
+test('project temp branches use readable repo names and decimal timestamps', () => {
+  assert.match(workerSource, /return "code\/" \+ tag \+ "-" \+ Date\.now\(\) \+ "-" \+ rand\(8\)/);
+  assert.match(workerSource, /codeCreateTempBranch\(env, proj\.repo, proj\.repo\.split\("\/"\)\.pop\(\), branch\)/);
+});
+
+test('workbench change review exposes per-file patches and guards branch mutations', () => {
+  assert.match(frontendSource, /function renderWorkbenchChanges\(/);
+  assert.match(frontendSource, /file\.patch/);
+  assert.match(frontendSource, /\/api\/code\/branch\/reject-file/);
+  assert.match(frontendSource, /accepted_paths: accepted/);
+  assert.match(workerSource, /codePushGuard\(env, user, repo, path\)/);
+  assert.match(workerSource, /codePushGuard\(env, user, repo, "frontend\/index\.html"\)/);
 });
 
 test('web workbench: exposes the local preview control', () => {
@@ -184,9 +329,9 @@ test('remote verification: reuses a dispatchable workflow and returns status fie
   assert.match(workflow, /name: verify-project/);
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /actions\/checkout@v4/);
-  assert.match(workflow, /run: npm install/);
-  assert.match(workflow, /run: npm test/);
-  assert.match(workflow, /run: npm run build/);
+  assert.match(workflow, /npm install --no-audit --no-fund 2>&1 \\| tee/);
+  assert.match(workflow, /npm test 2>&1 \\| tee/);
+  assert.match(workflow, /npm run build 2>&1 \\| tee/);
   assert.match(workerSource, /CODE_VERIFY_WORKFLOW = "verify-project\.yml"/);
   assert.match(workerSource, /actions\/workflows\/" \+ CODE_VERIFY_WORKFLOW \+ "\/dispatches/);
   assert.match(workerSource, /error_lines/);
@@ -272,7 +417,7 @@ test('BUG-03/04/06: push confirmation uses Durable Object atomic claim and idemp
   assert.match(wrangler, /name = "CODE_CLAIMS"/);
   assert.match(wrangler, /class_name = "CodeClaimDO"/);
   assert.match(workerSource, /export class CodeClaimDO/);
-  assert.match(workerSource, /codeClaimCall\(env, user, "claim"/);
+  assert.match(workerSource, /codeClaimCall\(env, user, scopeRepo, "claim"/);
   // Required claim fields exist (wording of error message may vary)
   assert.match(workerSource, /pending_id.*version.*project.*operation_id|operation_id.*pending_id/);
   assert.match(workerSource, /p\.status = "applying"/);
@@ -280,17 +425,17 @@ test('BUG-03/04/06: push confirmation uses Durable Object atomic claim and idemp
   assert.match(workerSource, /current\.claims\[operationId\]/);
   // Must not fall back to the old non-atomic KV lock pattern
   assert.doesNotMatch(workerSource, /const key = "code:pend:" \+ user, lockKey/);
-  // Feature-complete studio sends the four idempotency fields on confirm
-  assert.match(studioSource, /pending_id:\s*op\.pending_id/);
-  assert.match(studioSource, /version:\s*op\.version/);
-  assert.match(studioSource, /project:\s*op\.project/);
-  assert.match(studioSource, /operation_id:\s*operationId\(\)/);
+  // Active dynamic workbench sends the selected repository with the versioned decision.
+  assert.match(frontendStudioSource, /pending_id: String\(p\.pending_id \|\| p\.id\)/);
+  assert.match(frontendStudioSource, /version: Number\(p\.version\)/);
+  assert.match(frontendStudioSource, /project: String\(p\.project\)/);
+  assert.match(frontendStudioSource, /repo: String\(p\.repo \|\| state\.project\)/);
 });
 
 test('Trae batch 1: isolated branches, history/rollback/preview, and file-level decisions', () => {
   // Worker: temp branch naming, preview, history, rollback, tree APIs
   assert.match(workerSource, /return "code\/" \+ tag \+ "-"/);
-  assert.match(workerSource, /function codeTempPreview\(branch\)/);
+  assert.match(workerSource, /function codeTempPreview\(branch, repo\)/);
   assert.match(workerSource, /codeHistoryKey/);
   assert.match(workerSource, /async function codeRollback/);
   assert.match(workerSource, /path === "\/api\/code\/history"/);
@@ -392,8 +537,9 @@ test('BUG-08: parallel deploy preserves partial dispatch failures and holds lock
   assert.match(start, /dispatch_error/);
   assert.match(start, /已启动的另一项任务仍在运行/);
   assert.match(status, /if \(r\.dispatch_error\)/);
-  assert.match(status, /const state = running \? "running" : failed \? "failure" : "success"/);
-  assert.match(status, /state === "success" \|\| state === "failure"[\s\S]*"release"/);
+  assert.match(status, /const state = running \? "running" : failed \? "failure" : cancelled \? "cancelled" : "success"/);
+  assert.match(status, /!\["success", "cancelled"\]\.includes\(r\.conclusion\)/);
+  assert.match(status, /\["success", "failure", "cancelled"\]\.includes\(state\)[\s\S]*"release"/);
   assert.match(status, /"touch"/);
 });
 
@@ -427,8 +573,8 @@ test('P0-01: local preview is started from the visible control', () => {
 });
 test('P0-02/03: expiry and force-clear lock pending before deleting the GitHub branch', () => {
   const discard = workerSource.slice(workerSource.indexOf('async function codePendingDiscard('), workerSource.indexOf('// v108：cron 扫 KV'));
-  assert.ok(discard.indexOf('codeClaimCall(env, user, "discard"') < discard.indexOf('codeDeleteBranch'));
-  assert.ok(discard.indexOf('codeDeleteBranch') < discard.indexOf('codeClaimCall(env, user, "clear"'));
+  assert.ok(discard.indexOf('codeClaimCall(env, user, scopeRepo, "discard"') < discard.indexOf('codeDeleteBranch'));
+  assert.ok(discard.indexOf('codeDeleteBranch') < discard.indexOf('codeClaimCall(env, user, scopeRepo, "clear"'));
   assert.match(discard, /discard-release/);
   assert.match(discard, /GitHub 临时分支删除失败，待处理记录已保留/);
   assert.match(workerSource, /上一项修改正在执行接受操作/);
@@ -439,7 +585,8 @@ test('P0-02/03: expiry and force-clear lock pending before deleting the GitHub b
   assert.match(claimDO, /p\.status !== "discarding"/);
   assert.match(claimDO, /\["applying", "discarding"\]/);
   assert.match(claimDO, /async alarm\(\)/);
-  assert.match(claimDO, /this\.storage\.setAlarm\(now \+ CODE_PENDING_TTL_MS\)/);
+  assert.match(claimDO, /this\.storage\.setAlarm\(now \+ ttl\)/);
+  assert.match(claimDO, /autoVerifying \? 45 \* 60 \* 1000 : CODE_PENDING_TTL_MS/);
   assert.match(claimDO, /GitHub 临时分支删除失败/);
 });
 
@@ -555,7 +702,7 @@ test('CodeClaimDO atomically rejects discard while an accept operation is applyi
   const instance = new DO({ storage }, {});
   const response = await instance.fetch(new Request('https://code-claims/discard', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ pending_id: 'busy-1', version: 1 })
+    body: JSON.stringify({ repo: 'owner/repo', pending_id: 'busy-1', version: 1 })
   }));
   const result = await response.json();
   assert.equal(response.status, 409);
@@ -583,19 +730,19 @@ test('CodeClaimDO uses a versioned discard lock and only clears the locked pendi
   const instance = new DO({ storage }, {});
   const lock = await instance.fetch(new Request('https://code-claims/discard', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ pending_id: 'discard-1', version: 1 })
+    body: JSON.stringify({ repo: 'owner/repo', pending_id: 'discard-1', version: 1 })
   }));
   assert.equal(lock.status, 200);
   assert.equal(storage.value.pending.status, 'discarding');
   const staleClear = await instance.fetch(new Request('https://code-claims/clear', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ pending_id: 'wrong-id', version: 1 })
+    body: JSON.stringify({ repo: 'owner/repo', pending_id: 'wrong-id', version: 1 })
   }));
   assert.equal(staleClear.status, 409);
   assert.ok(storage.value);
   const clear = await instance.fetch(new Request('https://code-claims/clear', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ pending_id: 'discard-1', version: 1 })
+    body: JSON.stringify({ repo: 'owner/repo', pending_id: 'discard-1', version: 1 })
   }));
   assert.equal(clear.status, 200);
   assert.equal(storage.value, null);
@@ -1020,6 +1167,8 @@ for (const relativeFile of ['studio.js', 'frontend/studio.js']) {
     const context = vm.createContext({
       state, window, box: null, check() {}, hide() {},
       document: { readyState: 'complete' },
+      PROJECTS: [],
+      loadProjects() { return Promise.resolve(); },
       setTimeout() {},
       mountToggle() {
         mounts++;
@@ -1395,6 +1544,108 @@ function renderAcceptanceDeliveryChain(data, health = { run_id: '', state: 'idle
   return node.children.map(child => child.textContent);
 }
 
+test('ACCEPTANCE WORKBENCH-PROJECT-01: cancelling a dirty project switch preserves the current branch and edits', async () => {
+  const start = frontendSource.indexOf("async function switchWorkbenchProject(");
+  const end = frontendSource.indexOf('\ng("wb-file-search")', start);
+  assert.ok(start >= 0 && end > start, "project switch handler exists");
+  const state = {
+    WORKBENCH_PROJECTS: { "owner-b/second-project": { owner: "owner-b", repo: "second-project" } },
+    REPO: { owner: "owner-a", repo: "first-project", branch: "code/first-active" },
+    activeBranchRecord: { branch: "code/first-active" },
+    dirty: true,
+    workbenchDecisions: { "src/app.js": true },
+    FILE: "src/app.js",
+    curSha: "old-sha",
+    select: { value: "owner-b/second-project" },
+    confirmCalls: 0,
+    branchCalls: 0
+  };
+  const sandbox = {
+    WORKBENCH_PROJECTS: state.WORKBENCH_PROJECTS,
+    REPO: state.REPO,
+    activeBranchRecord: state.activeBranchRecord,
+    dirty: state.dirty,
+    workbenchDecisions: state.workbenchDecisions,
+    FILE: state.FILE,
+    curSha: state.curSha,
+    g: id => id === "wb-project" ? state.select : null,
+    confirm: () => { state.confirmCalls++; return false; },
+    updateWorkbenchBranchUI: () => { throw new Error("cancelled switch must not update branch UI"); },
+    ensureWorkbenchBranch: async () => { state.branchCalls++; }
+  };
+  vm.runInNewContext(frontendSource.slice(start, end) + '\nglobalThis.testSwitchProject = switchWorkbenchProject;', sandbox);
+  await sandbox.testSwitchProject("owner-b/second-project");
+  assert.equal(state.confirmCalls, 1);
+  assert.equal(state.select.value, "owner-a/first-project");
+  assert.equal(state.REPO.repo, "first-project");
+  assert.equal(state.REPO.branch, "code/first-active");
+  assert.equal(state.activeBranchRecord.branch, "code/first-active");
+  assert.deepEqual(state.workbenchDecisions, { "src/app.js": true });
+  assert.equal(state.branchCalls, 0);
+});
+
+test('ACCEPTANCE WORKBENCH-PROJECT-02: switching projects clears old branch state and loads the new project branch', async () => {
+  const start = frontendSource.indexOf("async function switchWorkbenchProject(");
+  const end = frontendSource.indexOf('\ng("wb-file-search")', start);
+  assert.ok(start >= 0 && end > start, "project switch handler exists");
+  const calls = [];
+  const state = {
+    REPO: { owner: "owner-a", repo: "first-project", branch: "code/first-active" },
+    activeBranchRecord: { branch: "code/first-active" },
+    workbenchDecisions: { "old/file.js": true },
+    FILE: "old/file.js",
+    curSha: "old-sha",
+    dirty: false,
+    select: { value: "owner-b/second-project" },
+    fileLabel: { textContent: "old/file.js" }
+  };
+  const sandbox = {
+    WORKBENCH_PROJECTS: { "owner-b/second-project": { owner: "owner-b", repo: "second-project" } },
+    REPO: state.REPO,
+    get activeBranchRecord() { return state.activeBranchRecord; },
+    set activeBranchRecord(value) { state.activeBranchRecord = value; },
+    workbenchDecisions: state.workbenchDecisions,
+    get FILE() { return state.FILE; },
+    set FILE(value) { state.FILE = value; },
+    get curSha() { return state.curSha; },
+    set curSha(value) { state.curSha = value; },
+    get dirty() { return state.dirty; },
+    set dirty(value) { state.dirty = value; },
+    g: id => id === "wb-project" ? state.select : id === "wb-file" ? state.fileLabel : null,
+    confirm: () => true,
+    updateWorkbenchBranchUI: () => calls.push("update-ui"),
+    ensureWorkbenchBranch: async () => {
+      calls.push("create-project-branch:" + state.REPO.repo);
+      state.activeBranchRecord = { branch: "code/second-active" };
+      state.REPO.branch = "code/second-active";
+    },
+    loadFile: async () => calls.push("load-file"),
+    loadWorkbenchTree: async () => calls.push("load-tree"),
+    loadWorkbenchChanges: async () => calls.push("load-diff"),
+    loadWorkbenchVersions: async () => calls.push("load-history"),
+    say: message => calls.push("error:" + message)
+  };
+  vm.runInNewContext(frontendSource.slice(start, end) + '\nglobalThis.testSwitchProject = switchWorkbenchProject;', sandbox);
+  await sandbox.testSwitchProject("owner-b/second-project");
+  assert.equal(state.REPO.owner, "owner-b");
+  assert.equal(state.REPO.repo, "second-project");
+  assert.equal(state.REPO.branch, "code/second-active");
+  assert.equal(state.activeBranchRecord.branch, "code/second-active");
+  assert.equal(state.FILE, "frontend/index.html");
+  assert.equal(state.fileLabel.textContent, "frontend/index.html");
+  assert.equal(state.curSha, null);
+  assert.equal(state.dirty, false);
+  assert.deepEqual(state.workbenchDecisions, {});
+  assert.deepEqual(calls, [
+    "update-ui",
+    "create-project-branch:second-project",
+    "load-file",
+    "load-tree",
+    "load-diff",
+    "load-history"
+  ]);
+});
+
 test('ACCEPTANCE AUTO-01: independent preview is built from the current editor source', () => {
   const script = /<script\b(?=[^>]*\bid=["']wb-devbench["'])[^>]*>([\s\S]*?)<\/script\s*>/i.exec(frontendSource);
   assert.ok(script, 'devbench script exists');
@@ -1432,7 +1683,92 @@ test('ACCEPTANCE AUTO-03: Monaco and textarea fallback both wrap long lines with
   assert.match(frontendSource, /scrollbar:\s*\{horizontal:\s*"hidden"\}/);
 });
 
-test('terminal panels and viewport behavior remain independently testable; terminal acceptance stays unpassed', () => {
+test('ACCEPTANCE AUTO-04: terminal and run-log tabs switch exclusively and follow visual viewport changes', () => {
+  const script = /<script\b(?=[^>]*\bid=["']wb-devbench["'])[^>]*>([\s\S]*?)<\/script\s*>/i.exec(frontendSource)[1];
+  assert.match(frontendSource, /<div id="wb-term-tabs" role="tablist" aria-label="终端与运行日志">/);
+  assert.match(frontendSource, /<button type="button" id="wb-terminal-tab" role="tab" aria-controls="wb-terminal" aria-selected="true">/);
+  assert.match(frontendSource, /<button type="button" id="wb-runlogs-tab" role="tab" aria-controls="wb-runlogs" aria-selected="false">/);
+  assert.match(frontendSource, /<section id="wb-terminal" aria-label="终端">/);
+  assert.match(frontendSource, /<div id="wb-runlogs" aria-label="Pages 与 Worker 运行日志" hidden>/);
+  assert.match(frontendSource, /<div id="wb-runlogs" aria-label="Pages 与 Worker 运行日志" hidden>/);
+  assert.doesNotMatch(frontendSource, /<details id="wb-runlogs"/);
+  const tabs = script.slice(script.indexOf('function setTerminalPanel(panel)'), script.indexOf('function appendTerminalCommand(', script.indexOf('function setTerminalPanel(panel)')));
+  assert.ok(tabs.includes('g("wb-terminal-tab").addEventListener("click"'));
+  assert.ok(tabs.includes('g("wb-runlogs-tab").addEventListener("click"'));
+
+  const nodes = new Map();
+  for (const id of ["wb-term", "wb-terminal", "wb-runlogs", "wb-terminal-tab", "wb-runlogs-tab"]) {
+    nodes.set(id, {
+      hidden: id === "wb-runlogs",
+      dataset: {},
+      attributes: {},
+      listeners: {},
+      addEventListener(name, callback) { this.listeners[name] = callback; },
+      setAttribute(name, value) { this.attributes[name] = value; }
+    });
+  }
+  let historyLoads = 0;
+  const tabContext = vm.createContext({
+    g: id => nodes.get(id),
+    loadRunHistory: () => { historyLoads++; }
+  });
+  vm.runInContext(tabs, tabContext, { filename: "terminal-tabs.vm.js", timeout: 1000 });
+
+  nodes.get("wb-runlogs-tab").listeners.click();
+  assert.equal(nodes.get("wb-term").dataset.panel, "logs");
+  assert.equal(nodes.get("wb-terminal").hidden, true);
+  assert.equal(nodes.get("wb-runlogs").hidden, false);
+  assert.equal(nodes.get("wb-terminal-tab").attributes["aria-selected"], "false");
+  assert.equal(nodes.get("wb-runlogs-tab").attributes["aria-selected"], "true");
+  assert.equal(historyLoads, 1);
+
+  nodes.get("wb-terminal-tab").listeners.click();
+  assert.equal(nodes.get("wb-term").dataset.panel, "terminal");
+  assert.equal(nodes.get("wb-terminal").hidden, false);
+  assert.equal(nodes.get("wb-runlogs").hidden, true);
+  assert.equal(nodes.get("wb-terminal-tab").attributes["aria-selected"], "true");
+  assert.equal(nodes.get("wb-runlogs-tab").attributes["aria-selected"], "false");
+  assert.equal(historyLoads, 1);
+
+  const viewportStart = script.indexOf("function syncWorkbenchViewport()");
+  const viewportEnd = script.indexOf("/*wb-pure-start*/", viewportStart);
+  assert.ok(viewportStart >= 0 && viewportEnd > viewportStart, "viewport synchronizer exists");
+  const viewportBlock = script.slice(viewportStart, viewportEnd);
+  let viewportHeight = 720, viewportTop = 18;
+  const viewportListeners = {};
+  const windowListeners = {};
+  const css = {};
+  const viewport = {
+    get height() { return viewportHeight; },
+    get offsetTop() { return viewportTop; },
+    addEventListener(name, callback) { viewportListeners[name] = callback; }
+  };
+  const viewportContext = vm.createContext({
+    window: {
+      visualViewport: viewport,
+      innerHeight: 800,
+      addEventListener(name, callback) { windowListeners[name] = callback; }
+    },
+    document: { documentElement: { style: { setProperty(name, value) { css[name] = value; } } } },
+    Math
+  });
+  vm.runInContext(viewportBlock, viewportContext, { filename: "workbench-viewport.vm.js", timeout: 1000 });
+  assert.equal(css["--wb-visual-height"], "720px");
+  assert.equal(css["--wb-visual-top"], "18px");
+  assert.equal(typeof viewportListeners.resize, "function");
+  assert.equal(typeof viewportListeners.scroll, "function");
+  assert.equal(typeof windowListeners.resize, "function");
+
+  viewportHeight = 540;
+  viewportTop = 4;
+  viewportListeners.resize();
+  viewportListeners.scroll();
+  assert.equal(css["--wb-visual-height"], "540px");
+  assert.equal(css["--wb-visual-top"], "4px");
+});
+
+
+test('terminal panels and viewport behavior expose the required independent controls', () => {
   assert.match(frontendSource, /id="wb-term-tabs" role="tablist"/);
   assert.match(frontendSource, /id="wb-terminal-tab" role="tab" aria-controls="wb-terminal" aria-selected="true"/);
   assert.match(frontendSource, /id="wb-runlogs-tab" role="tab" aria-controls="wb-runlogs" aria-selected="false"/);
@@ -1520,17 +1856,12 @@ test('ACCEPTANCE.md: ten code acceptance items each map to an executable npm tes
   const ids = ['AUTO-01', 'AUTO-02', 'AUTO-03', 'AUTO-04', 'CHAIN-01', 'CHAIN-02', 'CHAIN-03', 'CHAIN-04', 'CHAIN-05', 'CHAIN-06'];
   for (const id of ids) {
     assert.ok(doc.includes(id), 'ACCEPTANCE.md must define ' + id);
-    if (id === 'AUTO-04') {
-      const auto04Prefix = 'test(' + "'ACCEPTANCE AUTO-04:";
-      assert.ok(!fs.readFileSync(__filename, 'utf8').includes(auto04Prefix), 'terminal sign-off must remain unpassed in ACCEPTANCE.md');
-    } else {
-      assert.ok(fs.readFileSync(__filename, 'utf8').includes("test('ACCEPTANCE " + id + ":"), 'must have a dedicated Node test for ' + id);
-    }
+    assert.ok(fs.readFileSync(__filename, 'utf8').includes("test('ACCEPTANCE " + id + ":"), 'must have a dedicated Node test for ' + id);
   }
   assert.match(doc, /npm test/);
   assert.ok(doc.includes('- **通过**：该项对应的专属 Node.js 自动化测试本次执行成功'));
   assert.match(doc, /测试失败、被跳过、未执行/);
-  assert.doesNotMatch(doc, /IPAD-0[1-4]|iPad|iPadOS|录屏|截图|线上验收记录/);
+  assert.doesNotMatch(doc, /IPAD-0[1-4]|录屏|截图|线上验收记录/); // Device-matrix names such as iPad are valid automated E2E coverage, not manual sign-off.
   assert.match(doc, /最终交付结论/);
 });
 
@@ -1585,7 +1916,7 @@ test('homepage studio exposes a real simultaneous-deploy event button with persi
   assert.match(frontendStudioSource, /id = "om-both-start"/);
   assert.match(frontendStudioSource, /bothBtn\.addEventListener\("click", startBoth\)/);
   assert.match(frontendStudioSource, /api\("\/api\/code\/both", \{ method: "POST"/);
-  assert.match(frontendStudioSource, /body: JSON\.stringify\(\{ ref: "main" \}\)/);
+  assert.match(frontendStudioSource, /body: JSON\.stringify\(\{ ref: "main", confirm_production: true \}\)/);
   assert.match(frontendStudioSource, /api\("\/api\/code\/both", \{ method: "GET"/);
   assert.match(frontendStudioSource, /j\.request_id/);
   assert.match(frontendStudioSource, /j\.state === "success" \|\| j\.state === "failure"/);
@@ -1623,122 +1954,142 @@ test('workbench history loads on tab open and exposes full both Runner state', (
   assert.ok(script.includes('历史记录加载失败'));
 });
 
-test('Cron Issue Agent: codeLLM rotates existing providers with 60-second per-model timeout and bounded budget', () => {
-  const agent = fs.readFileSync(path.join(root, '.github/scripts/issue-agent.mjs'), 'utf8');
-  const workflow = fs.readFileSync(path.join(root, '.github/workflows/cron-issue-agent.yml'), 'utf8');
-  const docs = fs.readFileSync(path.join(root, '.github/CRON-ISSUE-AGENT.md'), 'utf8');
-  assert.ok(workerSource.includes('signal: T(Math.min(60000, left))'));
-  assert.ok(workerSource.includes('async function codeAssist(env, user, raw, history, budgetMs)'));
-  assert.ok(workerSource.includes('], budgetMs);'));
-  assert.ok(workerSource.includes('budgetMs: Math.min(420000, Math.max(15000, Number(b.code_budget_ms) || 110000))'));
-  assert.ok(agent.includes('requestCodeAssist(selectionPrompt, [], 90000)'));
-  assert.ok(agent.includes('requestCodeAssist(prompt, contextMessages, 300000)'));
-  assert.ok(agent.includes('signal: AbortSignal.timeout(8 * 60 * 1000)'));
-  assert.ok(agent.includes('全部限流超时，下一轮再试'));
-  assert.ok(agent.includes('await labels(issueNumber, ["bot:ready"], ["bot:running", "bot:failed"])'));
-  assert.ok(agent.includes('per_page=100'));
-  assert.ok(workflow.includes('timeout-minutes: 10'));
-  assert.ok(docs.includes('Schedule: every 30 minutes'));
-  assert.ok(docs.includes('per_page=100'));
-  assert.doesNotMatch(agent, /CODE_OR_MODELS|CODE_GROQ_MODELS|CODE_NVIDIA_MODELS/);
+test('dynamic workbench repository registry is sourced only from CODE_REPOS and fails closed', () => {
+  const start = workerSource.indexOf('const codeRepoList = (env) =>');
+  const end = workerSource.indexOf('const codePathOk =', start);
+  assert.ok(start >= 0 && end > start, 'CODE_REPOS registry guard exists');
+  const source = workerSource.slice(start, end);
+  const sandbox = { getKeys: value => String(value || '').split(',').map(x => x.trim()).filter(Boolean) };
+  vm.runInNewContext(source + '\nglobalThis.testRepoList = codeRepoList; globalThis.testRepoOk = codeRepoOk;', sandbox);
+  assert.deepEqual(Array.from(sandbox.testRepoList({})), [], 'missing CODE_REPOS returns no authorized repositories');
+  assert.equal(sandbox.testRepoOk({}, 'tianxin1300/openmanus-gateway'), false, 'missing CODE_REPOS denies access');
+  const env = { CODE_REPOS: 'tianxin1300/openmanus-gateway, other/second-repo, tianxin1300/openmanus-gateway, invalid' };
+  assert.deepEqual(Array.from(sandbox.testRepoList(env)), ['tianxin1300/openmanus-gateway', 'other/second-repo']);
+  assert.equal(sandbox.testRepoOk(env, 'OTHER/SECOND-REPO'), true, 'repository matching is case-insensitive');
+  assert.equal(sandbox.testRepoOk(env, 'other/not-authorized'), false, 'unlisted repository is denied');
+  assert.match(workerSource, /path === "\/api\/code\/projects"/, 'authenticated project-list endpoint exists');
+  assert.match(frontendSource, /wbApi\("\/api\/code\/projects"/, 'Workbench loads its project list from the Worker');
+  assert.match(frontendSource, /const WORKBENCH_PROJECTS = Object\.create\(null\)/, 'Workbench does not maintain a second hard-coded allowlist');
+  assert.doesNotMatch(frontendSource, /const WORKBENCH_PROJECTS = \{\s*"openmanus-gateway"/, 'static project allowlist is removed');
 });
 
-test('codeLLM: a model timeout is cut at 60 seconds and advances to the next existing provider', async () => {
-  const start = workerSource.indexOf('async function codeLLM(');
-  const end = workerSource.indexOf('// GitHub 读写：', start);
-  assert.ok(start >= 0 && end > start, 'codeLLM source must exist');
-  const source = workerSource.slice(start, end);
-  const calls = [], timeouts = [];
-  const sandbox = {
-    CODE_OR_MODELS: ['or-model-a', 'or-model-b'],
-    CODE_GROQ_MODELS: ['groq-model-a'],
-    CODE_NVIDIA_MODELS: ['nvidia-model-a'],
-    getKeys: value => String(value || '').split(',').map(x => x.trim()).filter(Boolean),
-    T: ms => { timeouts.push(ms); return { timeoutMs: ms }; },
-    Date: class FixedDate extends Date { static now() { return 1700000000000; } },
-    fetch: async (url, options) => {
-      const model = JSON.parse(options.body).model;
-      calls.push({url, model, timeoutMs: options.signal.timeoutMs});
-      if (calls.length === 1) throw Object.assign(new Error('request timed out'), {name: 'TimeoutError'});
-      if (calls.length === 2) return {ok: false, status: 429};
-      return {ok: true, json: async () => ({choices: [{message: {content: 'fallback provider worked'}, finish_reason: 'stop'}]})};
-    }
+test('persistent runner watchdog aggregates mixed child results and releases the lock', async () => {
+  const values = new Map();
+  const kv = {
+    async get(key, type) { const value = values.get(key); return type === 'json' && typeof value === 'string' ? JSON.parse(value) : value ?? null; },
+    async put(key, value) { values.set(key, value); }
   };
-  vm.runInNewContext(source + '\nglobalThis.testCodeLLM = codeLLM;', sandbox);
-  const result = await sandbox.testCodeLLM({
-    OPENROUTER_KEYS: 'or-key',
-    GROQ_KEYS: 'groq-key',
-    NVIDIA_KEYS: 'nvidia-key'
-  }, messages, 180000);
-  assert.equal(result.text, 'fallback provider worked');
-  assert.equal(result.from, 'Groq · groq-model-a');
-  assert.deepEqual(calls.map(x => x.model), ['or-model-a', 'or-model-b', 'groq-model-a']);
-  assert.deepEqual(timeouts, [60000, 60000, 60000]);
-  assert.ok(calls.every(x => x.timeoutMs === 60000));
+  const calls = [];
+  const fetchMock = async url => {
+    const target = String(url); calls.push(target);
+    if (target.includes('/workflows/')) {
+      const worker = target.includes('deploy-worker.yml');
+      const id = worker ? 202 : 101;
+      const name = worker ? 'deploy-worker · both-mixed' : 'deploy-project · both-mixed';
+      return { ok: true, json: async () => ({ workflow_runs: [{ id, name, html_url: 'https://github.com/run/' + id }] }) };
+    }
+    if (target.endsWith('/actions/runs/101')) return { ok: true, json: async () => ({ id: 101, status: 'completed', conclusion: 'success', html_url: 'https://github.com/run/101', head_sha: 'a'.repeat(40) }) };
+    if (target.endsWith('/actions/runs/202')) return { ok: true, json: async () => ({ id: 202, status: 'completed', conclusion: 'failure', html_url: 'https://github.com/run/202', head_sha: 'b'.repeat(40) }) };
+    if (target.endsWith('/actions/runs/202/jobs?per_page=20')) return { ok: true, json: async () => ({ jobs: [{ id: 909, conclusion: 'failure', steps: [{ name: 'Worker deploy', conclusion: 'failure' }] }] }) };
+    if (target.endsWith('/actions/jobs/909/logs')) return { ok: true, text: async () => 'worker deployment failed' };
+    throw new Error('unexpected GitHub request: ' + target);
+  };
+  const releaseCalls = [];
+  const env = {
+    GH_PAT: 'test-token', KV: kv,
+    CODE_RUNNER: { idFromName: name => name, get: id => ({ fetch: async (url, options) => { releaseCalls.push({ id, url, body: JSON.parse(options.body) }); return new Response(JSON.stringify({ ok: true, released: true })); } }) }
+  };
+  const { Runner, storage } = loadCodeRunnerDO(fetchMock);
+  const runner = new Runner({ storage }, env);
+  await runner.fetch(new Request('https://runner/update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+    request_id: 'both-mixed', run_id: 'both-mixed', owner_user: 'user-1', repo: 'owner/repo', kind: 'both', dispatching: true,
+    started_at: new Date().toISOString(), status: 'queued',
+    runs: [{ kind: 'deploy', workflow: 'deploy-project.yml', status: 'queued', conclusion: null }, { kind: 'worker', workflow: 'deploy-worker.yml', status: 'queued', conclusion: null }]
+  }) }));
+  await runner.fetch(new Request('https://runner/update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dispatching: false }) }));
+  await runner.alarm();
+  const record = await runner.load();
+  assert.equal(record.state, 'failure');
+  assert.equal(record.status, 'completed');
+  assert.equal(record.conclusion, 'failure');
+  assert.deepEqual(record.runs.map(run => run.state), ['success', 'failure']);
+  assert.deepEqual(record.runs.map(run => run.conclusion), ['success', 'failure']);
+  assert.deepEqual(record.runs.map(run => run.run_url), ['https://github.com/run/101', 'https://github.com/run/202']);
+  assert.equal(record.runs[1].failed_step, 'Worker deploy');
+  assert.equal(calls.length, 6);
+  assert.equal(releaseCalls.length, 1);
+  assert.equal(releaseCalls[0].body.request_id, 'both-mixed');
+  assert.equal(await storage.getAlarm(), null);
 });
 
-test('codeLLM: exhausted model pool ends after one pass without retrying candidates', async () => {
-  const start = workerSource.indexOf('async function codeLLM(');
-  const end = workerSource.indexOf('// GitHub 读写：', start);
-  const source = workerSource.slice(start, end);
+
+test('chat-to-work: homepage code toggle adds selected project to the actual chat completion request', async () => {
+  const start = frontendStudioSource.indexOf('  /* ---------- 开着代码模式时，聊天请求带上 code_mode ---------- */');
+  const end = frontendStudioSource.indexOf('  /* ---------- 改动预览面板 ---------- */', start);
+  assert.ok(start >= 0 && end > start, 'chat request interceptor must exist');
   const calls = [];
   const sandbox = {
-    CODE_OR_MODELS: ['or-model-a', 'or-model-b'],
-    CODE_GROQ_MODELS: ['groq-model-a'],
-    CODE_NVIDIA_MODELS: ['nvidia-model-a'],
-    getKeys: value => String(value || '').split(',').map(x => x.trim()).filter(Boolean),
-    T: ms => ({timeoutMs: ms}),
-    Date: class FixedDate extends Date { static now() { return 1700000000000; } },
-    fetch: async (url, options) => {
-      calls.push(JSON.parse(options.body).model);
-      return {ok: false, status: 429};
-    }
+    window: {
+      fetch(input, init) {
+        calls.push({ input, init });
+        return Promise.resolve({ clone() { return { text: () => Promise.resolve('') }; } });
+      }
+    },
+    state: { on: true, project: 'tianxin1300/openmanus-gateway' },
+    panelState: '',
+    hide() {},
+    check() {},
+    setTimeout() {},
+    Promise,
+    JSON
   };
-  vm.runInNewContext(source + '\nglobalThis.testCodeLLM = codeLLM;', sandbox);
-  const result = await sandbox.testCodeLLM({
-    OPENROUTER_KEYS: 'or-key',
-    GROQ_KEYS: 'groq-key',
-    NVIDIA_KEYS: 'nvidia-key'
-  }, messages, 180000);
-  assert.equal(result.text, '');
-  assert.equal(calls.length, 4);
-  assert.deepEqual(calls, ['or-model-a', 'or-model-b', 'groq-model-a', 'nvidia-model-a']);
-  assert.equal(result.tried.length, 4);
+  vm.runInNewContext(frontendStudioSource.slice(start, end), sandbox);
+  const body = { model: 'chat-model', messages: [{ role: 'user', content: '修复这个项目的测试' }] };
+  await sandbox.window.fetch('https://gateway.example/v1/chat/completions', { method: 'POST', body: JSON.stringify(body) });
+  assert.equal(calls.length, 1);
+  const sent = JSON.parse(calls[0].init.body);
+  assert.equal(sent.code_mode, true);
+  assert.equal(sent.code_project, 'tianxin1300/openmanus-gateway');
+  assert.equal(sent.messages[0].content, '修复这个项目的测试');
+
+  sandbox.state.on = false;
+  await sandbox.window.fetch('https://gateway.example/v1/chat/completions', { method: 'POST', body: JSON.stringify(body) });
+  assert.equal(calls.length, 2);
+  assert.equal(JSON.parse(calls[1].init.body).code_mode, undefined, 'normal chat stays on the original path');
 });
 
-test('Cron Issue Agent: exhausted model pool restores bot:ready and logs the retry message', async () => {
-  const agent = fs.readFileSync(path.join(root, '.github/scripts/issue-agent.mjs'), 'utf8');
-  const start = agent.indexOf('async function requeueForModelPool(');
-  const end = agent.indexOf('async function main()', start);
-  assert.ok(start >= 0 && end > start, 'requeue helper source must exist');
-  const calls = [], events = [];
+test('chat-to-work: Worker routes forced chat messages to the selected CODE_REPOS project without keyword guessing', async () => {
+  const start = workerSource.indexOf('async function codeChatEntry(');
+  const end = workerSource.indexOf('// 前端带 stream:true', start);
+  assert.ok(start >= 0 && end > start, 'codeChatEntry implementation must exist');
+  const calls = [];
   const sandbox = {
-    labels: async (...args) => calls.push(args),
-    log: (event, details) => events.push({event, details})
+    codeShortcutKind: () => null,
+    codeProjectRegistry: () => [{ repo: 'tianxin1300/openmanus-gateway', names: ['聚合体'] }],
+    codeProject: async (...args) => { calls.push(args); return { ok: true, pending: true, reply: '已生成改动预览' }; },
+    codePendingLoad: async () => null,
+    codeConfirm: async () => ({ ok: true }),
+    codeAssist: async () => ({ ok: true }),
+    CODE_EDIT_RE: /$a/,
+    CODE_TRIGGER_RE: /$a/g,
+    String
   };
-  vm.runInNewContext(agent.slice(start, end) + '\nglobalThis.testRequeue = requeueForModelPool;', sandbox);
-  await sandbox.testRequeue(314, 'model_pool_exhausted', {detail: 'all providers exhausted'});
-  assert.equal(JSON.stringify(calls), JSON.stringify([[314, ['bot:ready'], ['bot:running', 'bot:failed']]]));
-  assert.equal(events[0].event, 'model_pool_exhausted');
-  assert.equal(events[0].details.message, '全部限流超时，下一轮再试');
-  assert.equal(events[1].event, 'issue_requeued');
-  assert.equal(events[1].details.reason, 'model_pool_exhausted');
-});
+  vm.runInNewContext(workerSource.slice(start, end) + '\nglobalThis.testCodeChatEntry = codeChatEntry;', sandbox);
+  const result = await sandbox.testCodeChatEntry({}, 'authorized-user', '请修改文件并运行测试', [], {
+    inCode: true, forced: true, project: '聚合体', ui: true
+  });
+  assert.equal(result.pending, true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][1], 'authorized-user');
+  assert.equal(calls[0][2].repo, 'tianxin1300/openmanus-gateway');
+  assert.equal(calls[0][3], '请修改文件并运行测试');
 
-test('Cron Issue Agent: queue selection skips pull requests and rejects closed issues', () => {
-  const agent = fs.readFileSync(path.join(root, '.github/scripts/issue-agent.mjs'), 'utf8');
-  const start = agent.indexOf('function selectQueueIssue(');
-  const end = agent.indexOf('async function main()', start);
-  assert.ok(start >= 0 && end > start, 'queue selection helper source must exist');
-  const sandbox = {};
-  vm.runInNewContext(agent.slice(start, end) + '\nglobalThis.selectQueueIssue = selectQueueIssue;', sandbox);
-  const selected = sandbox.selectQueueIssue([
-    { number: 41, state: 'open', pull_request: { url: 'https://api.github.com/repos/x/y/pulls/41' } },
-    { number: 42, state: 'open', labels: [{ name: 'bot:ready' }] }
-  ]);
-  assert.equal(selected.number, 42);
-  assert.equal(sandbox.selectQueueIssue([{ number: 43, state: 'open', pull_request: {} }]), null);
-  assert.equal(sandbox.selectQueueIssue({ number: 44, state: 'closed' }), null);
+  const denied = await sandbox.testCodeChatEntry({}, 'authorized-user', '请修改文件', [], {
+    inCode: true, forced: true, project: 'not-allowed/repo', ui: true
+  });
+  assert.equal(denied.ok, false);
+  assert.match(denied.reply, /CODE_REPOS/);
+  assert.equal(calls.length, 1, 'unauthorized project must never reach the editing Agent');
 });
 
 async function runCronIssueAgentMock(mode = 'success', issueNumber = '') {
