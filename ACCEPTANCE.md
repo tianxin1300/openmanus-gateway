@@ -932,7 +932,7 @@ npm test
 - 时间线与 Workbench Merge E2E 在 finally 删除临时 base ref 高度吻合；结论为有证据支持的根因判断，不宣称 Cloudflare 已明确确认内部取消机制。
 - 当前 Worker Previews 模式不支持动态 E2E 分支的全局通配排除。7 个已存在 E2E Preview 已设置 auto_build=false 并 GET 回读验证；正常功能预览与生产配置未改。
 - 隔离修复分支 fix/cloudflare-e2e-build-cleanup-race-20261130：清理前等待分支所有 Builds 进入 stopped；Cloudflare API 错误/超时则保留 refs；Worker merge helper 内部删除 head ref 也受保护。
-- 2026-11-30 新增分页保护：两个等待函数都遍历 Cloudflare Builds 的 result_info.total_pages，每页 per_page=200，避免只查第一页漏掉活动 Build。提交 b49b88f2651831085538e99f7248af74442ca39f；文档同步提交 a7775d12b3317554a3960ad5c3d66fb7934654d1。
+- 2026-11-30 新增分页保护：两个等待函数都遍历 Cloudflare Builds 的 result_info.total_pages，每页 per_page=200，避免只查第一页漏掉活动 Build；若分页元数据缺失/非法则 fail closed，保留 refs，不把未知分页误判为只有一页。分页提交 b49b88f2651831085538e99f7248af74442ca39f；缺失元数据保护提交 8c2e24e5610ba8f85a3ea83e72c546173d514df0。
 - 已有局部 Node 语法检查和 mock 等待测试通过；**真实受影响 E2E 尚未执行/验证**，因此此修复仍为“待真实 E2E 验证”，不是最终通过。
 - 未改 main、未改 PR #208、未合并、未生产部署；完整 378 项测试未重跑。
 
