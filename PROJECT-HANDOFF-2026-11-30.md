@@ -242,3 +242,60 @@
 - 唯一失败是 Worker `POST /api/code/rollback` 返回 HTTP 400：`当前项目没有可回滚的历史记录`。该路径用于回滚刚刚通过真实 Worker/GitHub API merge 建立的历史记录。日志中旧版编号为 WB3-RECOVER-003；当前源文件编号已变为 WB3-RECOVER-004。
 - #136 当前 head `2693769ebb09120d1ed1567193037c1841546d37` 相对失败 head 的 17 个提交只改了 workflow、测试和测试计划，没有修改 `worker.js`。所以 469/469 Node + 浏览器通过不能证明真实 rollback 修复；当前 head 尚未重跑 L4 Runtime。
 - 不要修改测试以容忍 HTTP 400。下一步在 #136 当前 head 重新运行/复现该 L4 路径，再检查历史记录写入、按 repo 查询、rollback id 查找的 key/schema 是否一致，必要时最小修改 Worker 并补回归测试。#136 仍 Draft，不合并。
+
+## 9. 最新实时快照（2026-11-30 16:13 UTC）
+
+本节覆盖较早的 PR 快照；下一轮必须重新读取 GitHub，不得沿用旧 SHA 或旧状态。
+
+### 9.1 当前 23 个 open PR 的真实 base/head
+
+| PR | Base ← Head | 当前处理原则 |
+|---|---|---|
+| #210 | code/unified-task-id-lifecycle-phase2-20261129 ← integration/task-id-lineage-consolidation-20261130 | 堆叠在 #111；保留 durable task store 与强校验，吸收 #114 独有 workflow task_id lineage；预览认证阻塞 |
+| #208 | main ← integration/workbench-stack-main-20261130 | 用户明确禁止触碰/合并；Draft |
+| #203 | main ← integration/pr60-automation-token-20261130 | 长期自动化令牌整合候选；须比较 #60 差异，不可直接合并 |
+| #175 | code/permission-boundaries-20261129 ← code/task-lifecycle-20261130 | 冻结，不解冻、不扩展 |
+| #170 | code/workbench-permission-guards-20261129 ← code/permission-boundaries-20261129 | 权限链后段，依赖 #167 |
+| #167 | code/workbench-undo-safety-20261129 ← code/workbench-permission-guards-20261129 | owner/确认门禁，依赖 #165 |
+| #165 | code/mobile-workbench-quick-actions-20261129 ← code/workbench-undo-safety-20261129 | 撤销保护，依赖 #157 |
+| #157 | code/editor-ai-completion-20261129 ← code/mobile-workbench-quick-actions-20261129 | 移动端日志快捷入口，依赖 #155 |
+| #155 | code/workbench-user-preferences-20261129 ← code/editor-ai-completion-20261129 | 上下文补全，依赖 #153 |
+| #153 | code/mobile-workbench-edit-run-20261129 ← code/workbench-user-preferences-20261129 | 用户/项目偏好，依赖 #150 |
+| #150 | code/chat-work-integration-20261129 ← code/mobile-workbench-edit-run-20261129 | 移动文件编辑执行，依赖 #148 |
+| #148 | code/auto-debug-item2-20261129 ← code/chat-work-integration-20261129 | 聊天到项目 Agent，依赖 #144；GitHub 当前 mergeable=false |
+| #144 | code/project-overview-20261129 ← code/auto-debug-item2-20261129 | 有界自动修复，依赖 #141 |
+| #141 | code/run-index-repo-isolation-20261129 ← code/project-overview-20261129 | 项目全景，依赖 #102 |
+| #136 | code/workbench-behavior-tests-20261129 ← code/workbench-541-expansion-20261129 | 堆叠 #133；当前 head 已有 rollback history 修复，L4 待复验 |
+| #133 | code/run-index-repo-isolation-20261129 ← code/workbench-behavior-tests-20261129 | 行为测试层；与 #136 互补，先保留两者 |
+| #132 | main ← feat/searxng-web-search-evidence-20261129 | 独立搜索能力；mergeable=false；公开证据隐私风险需先处理；不重新引入 SearXNG |
+| #111 | code/run-index-repo-isolation-20261129 ← code/unified-task-id-lifecycle-phase2-20261129 | durable task_id 主实现；mergeable=false；#210 的父链 |
+| #106 | code/run-index-repo-isolation-20261129 ← code/phase2-acceptance-matrix-20261129 | 当前正式验收矩阵；替代已关闭 #67 |
+| #102 | code/dynamic-project-registry-preview-phase2-20261128 ← code/run-index-repo-isolation-20261129 | 项目仓库注册表后的运行记录隔离基础层 |
+| #69 | code/workbench-acceptance-phase1-20261128 ← code/dynamic-project-registry-preview-phase2-20261128 | 动态 CODE_REPOS 注册表基础层 |
+| #61 | main ← code/workbench-acceptance-phase1-20261128 | Phase 1 中间验证 PR；不作为独立功能重复合并 |
+| #32 | main ← code/workbench-git-workflow-20261127-0920 | 冻结，不解冻；后续链已继承相关代码 |
+
+### 9.2 已关闭未合并的去重结果
+
+- #114：closed、unmerged；独有 workflow task_id binding 与 child-run lineage 已移植至 #210。#210 以 #111 为 base，保留 #111 更严格的 codeTaskMatches。不再把 #114 作为独立合并候选。
+- #67：closed、unmerged；由 #106 正式验收矩阵替代。
+- 两条关闭分支保留审计记录，不删除、不重开。
+- #133/#136 保留为堆叠互补层；不因测试文件/主题相近就删除一方。
+
+### 9.3 本轮真实缺陷修复与 CI 证据
+
+- PR #136 head：19320c7cd4feb28fa0e2e40293c094953c5c2e82；base 为 #133 head branch。
+- 根因从旧 Runtime run #46210108075 复核：commit merge history 与 discard audit 共用 20 条上限；25 条 discard audit 将可回滚 merge commit 挤出历史列表，rollback 因找不到 history ID 返回 HTTP 400。
+- 修复 commit：b065682f4ed17279f4f4e3109f50785c809d8d25；回归测试 commit：19320c7cd4feb28fa0e2e40293c094953c5c2e82。改动仅 worker.js 与 tests/code-history-isolation.test.cjs。
+- 当前 head test-project run #46456884398，job #141982253643：Node TAP 509/509 passed，0 failed；Build checks success；P2-HISTORY-007 通过。
+- 同一 Actions 整体 failure 的唯一失败步骤是 Cloudflare Pages preview deploy，upload-token API 返回 Authentication error code 10000。四个 Playwright 设备项目与 GitHub lifecycle/merge E2E skipped；不可称整体验收通过。
+- PR #210 run #46449687748/job #141956487098 同样在 Pages upload-token 认证失败；不要重跑未修复凭据的部署步骤。
+- #136 L4 Runtime 尚未在修复后重跑。Runtime workflow 是 workflow_dispatch only；本轮可用 GitHub 工具没有 dispatch 动作，且未修改触发器/消耗 KV 配额。当前结论：代码修复已提交、Node 回归通过、Build checks 通过；Pages/Playwright/GitHub E2E 被外部认证阻塞；L4 待验证。
+
+### 9.4 不可重复执行 / 不可越界事项
+
+- 不重复执行 PR #136 的 509 项 Node 测试，除非相关代码再次变化；不以该结果替代预览与 L4 验收。
+- 不在 Cloudflare Token/Account 权限未修复前重跑 Pages 部署；只检查权限配置，不读取或输出 Secret 值。
+- 不把 Cloudflare Authentication error 归为代码缺陷；workflow 已正确引用 CLOUDFLARE_API_TOKEN 与 CLOUDFLARE_ACCOUNT_ID，日志确认 Wrangler 读到了自定义 token。
+- 不动 main、PR #208、#32、#175；不部署生产。
+- PR 先按父链验证、差异去重，再决定是否保留/合并；Draft/mergeable=true/旧 head 通过都不等于已验收。
