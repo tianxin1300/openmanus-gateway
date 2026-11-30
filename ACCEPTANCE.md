@@ -912,3 +912,25 @@ npm test
 通过条件：11 项专属测试全部通过；错配时不得触发 GitHub Actions dispatch。
 
 **当前验证边界：** test-project Run 46489267254（代码 SHA fcdf89eab93d273b5dacf7f9c092013d8476d923）的 Node TAP 为 406/406、0 fail、0 skipped，Build checks 成功。该次 push 未执行 Pages Preview、Playwright 或真实 Cloudflare Runtime E2E；这些仍为未验收项。
+
+
+## 27. Worker Preview 的任务 API 认证与隔离检查（2026-11-30）
+
+### 本次查缺补漏
+- 对照 PR #175（HEAD `a2996734`）与 main：#175 当前分支相对 main 已落后 107 commits，没有需要再次搬运的独有提交；PR 保持 Draft，不解冻、不合并。
+- 对照 PR #210（HEAD `af065a30`）：任务 ID、任务记录、工作流上下文、子任务 run 关联和任务查询 API 的核心实现已经在 main；不重复复制 Worker/frontend。PR #210 保持 Draft，不合并。
+- 找到一处仍缺少的真实验收：main 的 `deploy-worker-preview.yml` 只检查 Worker Preview 首页 HTTP 200，没有验证 `/api/code/tasks` 的认证与用户/仓库隔离；预览配置也没有显式设置该预览唯一授权的 `CODE_REPOS`。
+- 已在 main 的独立 Worker Preview 工作流中补齐：预览配置将 `CODE_REPOS` 限定为输入仓库；在本次独立 KV namespace 内写入两个短期随机测试 token 和一个 `task-` 任务记录；部署后要求任务 API 正常用户 HTTP 200、跨用户 HTTP 404、未授权仓库 HTTP 403、匿名 HTTP 401，全部通过才会标记 Preview deployment ready。
+- 测试 token 只写入临时预览 KV，使用 GitHub Actions mask；不写入生产 KV、不使用生产 Worker、不部署生产。
+
+### 代码与验证证据
+- 主要提交：`7f874f0ac9da062c44e049e0826e6da7484ac2d8`（加入预览任务 API 检查）；`32d98cde173acfa2ffdf13f5ada2e18831f00882`（修正 shell 换行转义）；`3b050c730ee7e636211a3f416f828a7cfbaa38e5`（修正静态测试的换行解析）。
+- 新增 `tests/deploy-worker-preview-task-api.test.cjs`，4 项静态契约检查覆盖预览 repo scope、隔离 KV fixture、四种 API 身份响应以及 shell/GITHUB_ENV 换行边界。
+- 最新完整 Node/Build 验证：`test-project` Run ID `46497023573`，测试代码 SHA `3b050c730ee7e636211a3f416f828a7cfbaa38e5`；Node TAP 616/616 pass、0 fail、0 skipped；Build checks success。
+- 同一 run 的 Pages Preview、Playwright（iPhone/iPad）、GitHub lifecycle E2E、Workbench merge E2E 均 skipped。新增的 Worker Preview 真实 API smoke test 尚未执行，因为 `deploy-worker-preview.yml` 是受控的 workflow_dispatch 流程；静态契约通过不能替代真实 Worker Preview 验收。
+- 本次没有生产部署。上一中间提交 Run `46496779236` 的 615 pass / 1 fail 是新测试把换行符当作字面反斜线解析，已在后续提交修正；没有删除或弱化断言。
+
+### 后续动作
+1. 在具备受控 Cloudflare Secret 的手动触发条件下运行独立 Worker Preview create，核验四种真实 HTTP 状态；完成后按 deployment metadata 删除 Preview 与专用 KV，并验证资源已消失。
+2. 继续审计其他 PR 的独有功能，不再重复整合 #175/#210 已存在于 main 的任务链。
+3. 每次推进都区分静态测试、Node 模拟、真实 Cloudflare Runtime、Preview、移动设备验收；未执行项不得标记通过。

@@ -40,3 +40,13 @@
 - 408/408 Node tests 只证明本地隔离模拟与源代码断言通过。
 - 真实 Cloudflare Runtime、Pages Preview、移动端 Safari/WebKit、本地 iPad/iPhone 设备操作均尚未由本次 run 验证。
 - 不要因为 main 测试通过而声称任务生命周期已完成生产级端到端验收。
+
+
+## 2026-11-30 19:36 补记：Worker Preview task API 隔离验收
+
+- main 当前整合已包含 #175/#210 的任务身份链；#175（HEAD `a2996734`）相对 main behind 107 / ahead 0，#210（HEAD `af065a30`）的 task lineage 核心差异已在 main，不整支合并、不改 Draft 状态。
+- 从 #210 的独立 Worker Preview 测试素材提取出 main 尚缺的真实 API 隔离验收：显式限定 Preview `CODE_REPOS`，使用独立 KV fixture 测试任务 API 的 200/404/403/401。
+- 已更新 `.github/workflows/deploy-worker-preview.yml` 并新增 `tests/deploy-worker-preview-task-api.test.cjs`。提交：`7f874f0a`、`32d98cde`、`3b050c73`。
+- 最新验证 Run `46497023573` / SHA `3b050c730ee7e636211a3f416f828a7cfbaa38e5`：616/616 Node tests、0 skipped、Build success。
+- Preview、Playwright、GitHub lifecycle E2E、Workbench merge E2E 在该 main push 上 skipped；Worker Preview 新增真实 API smoke test 尚未手动 dispatch；没有生产部署。
+- 下一步：受控执行 Worker Preview create → 四种 task API 身份隔离检查 → Preview/KV delete → 删除后 HTTP/API 资源不存在验证；然后继续下一个未覆盖的 PR 功能素材。
