@@ -289,7 +289,7 @@ test("WB-REVIEW-05: rejecting a newly added file deletes only the staged file", 
       : { ok: true, exists: true, sha: headSha },
     codeGhApi: async (_env, _url, options) => { deleted.push(options); return { ok: true }; }
   });
-  const result = await reject({ KV: makeKV() }, user, { repo, branch, path: "src/new.js" });
+  const result = await reject({ KV: makeKV() }, user, { repo, branch, path: "src/new.js", confirm_delete: true });
   assert.equal(result.ok, true);
   assert.equal(deleted.length, 1);
   assert.equal(deleted[0].method, "DELETE");
@@ -319,7 +319,7 @@ test("WB-REVIEW-07: failure to delete a rejected new file is reported and is not
       : { ok: true, exists: true, sha: headSha },
     codeGhApi: async () => ({ ok: false, status: 403, msg: "denied" })
   });
-  const result = await reject({ KV: kv }, user, { repo, branch, path: "src/new.js" });
+  const result = await reject({ KV: kv }, user, { repo, branch, path: "src/new.js", confirm_delete: true });
   assert.equal(result.ok, false);
   assert.match(result.msg, /删除新增文件失败/);
   assert.equal((await kv.get(branchKey, "json")).review_events.length, 0);
@@ -383,7 +383,7 @@ test("WB-MERGE-02: mixed file decisions merge only accepted files after rejected
     ]
   });
   const result = await h.merge({ KV: h.kv }, user, {
-    repo, branch, accepted_paths: ["src/keep.js"], summary: "reviewed selection"
+    repo, branch, accepted_paths: ["src/keep.js"], summary: "reviewed selection", confirm_delete: true
   });
   assert.equal(result.ok, true);
   assert.deepEqual(Array.from(result.files), ["src/keep.js"]);
@@ -401,7 +401,7 @@ test("WB-MERGE-03: one failed file rejection prevents the entire merge", async (
     rejectResult: { ok: false, msg: "restore failed" }
   });
   const result = await h.merge({ KV: h.kv }, user, {
-    repo, branch, accepted_paths: ["src/keep.js"]
+    repo, branch, accepted_paths: ["src/keep.js"], confirm_delete: true
   });
   assert.equal(result.ok, false);
   assert.match(result.msg, /拒绝文件/);
@@ -516,7 +516,7 @@ test("WB-DISCARD-04: audit failure after branch deletion preserves a recovery re
     codeHistoryLoad: async () => [],
     codeHistorySave: async () => { throw new Error("audit unavailable"); }
   });
-  const result = await discard({ KV: kv }, user, { repo, branch });
+  const result = await discard({ KV: kv }, user, { repo, branch, confirm_delete: true });
   assert.equal(result.ok, false);
   assert.equal(result.branch_deleted, true);
   assert.equal(result.audit_saved, false);
