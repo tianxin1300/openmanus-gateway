@@ -20,12 +20,12 @@
 
 
 ### PR #203：长期自动化令牌的干净集成
-- 集成分支：`integration/pr60-automation-token-20261130`；基于 main `abbe0cdc14497091f1018bfef55108a4569bb944`，当前 head `044613b64c6f1b5db2517fd7441b4a41546e5fe3`。
+- 集成分支：`integration/pr60-automation-token-20261130`；基于 main `abbe0cdc14497091f1018bfef55108a4569bb944`，当前 head `79b1a83b16544b6e6c35ef3dbb46a251bfa6f6f8`。
 - 只保留 4 个功能文件：`worker.js`、`frontend/index.html`、`package.json`、`tests/automation-token.test.cjs`。没有移植 PR #60 中动态 OpenRouter 模型目录、自动修复/任务生命周期、工作台、studio.js 或 Cron 变更。
-- test-project run `46330151020` 成功（测试步骤和构建步骤均通过）。
+- test-project run `46330386955` 成功（测试步骤和构建步骤均通过）；当前 head 的 Cloudflare Pages 检查成功，PR 状态 `mergeable_state=clean`。
 - 隔离 Worker + Pages Preview run `46330049202` 成功：Pages HTTP 200；注册测试账号；自动化令牌创建、非过期字段、状态读取、管理接口权限拒绝 HTTP 401、撤销及 inactive 回读全部通过。使用独立 KV `cd314c640091484d9fe3ed2e7799736a`，Worker 名称 `openmanus-gateway-pr60-preview`。
 - Preview 地址：Pages `https://24f8fbf1.zhineng-et5.pages.dev/?gateway=https://openmanus-gateway-pr60-preview.tianxinyuan881.workers.dev`；Worker `https://openmanus-gateway-pr60-preview.tianxinyuan881.workers.dev`。临时 preview workflow 已从 PR 分支删除，未进入最终差异。
-- 当前仍为 Draft，未合并、未触发生产部署。PR head 的 Cloudflare Pages 检查成功，但外部 `Workers Builds: openmanus-gateway` 检查失败；GitHub check 只返回 Cloudflare Dashboard Build ID `2f93566f-7418-47d7-b458-2c2723d4fcab`，没有日志文本。需要先查清该失败原因，再决定合并；不能把它当作绿灯。
+- 当前仍为 Draft，未合并、未触发生产部署。隔离 Worker + Pages Preview run `46330049202` 已通过，且当前 head 的 Pages 与 test 检查通过。代码提交 `044613b64c6f1b5db2517fd7441b4a41546e5fe3` 上曾出现外部 `Workers Builds: openmanus-gateway` 失败；GitHub check 只返回 Cloudflare Dashboard Build ID `2f93566f-7418-47d7-b458-2c2723d4fcab`，没有日志文本。虽然隔离 Worker Preview 已部署成功，但该外部失败原因仍未核实；合并前需要查看 Cloudflare Build 日志，不能把它当作绿灯。
 
 ### 仍待处理
 - PR #60：原始长期自动化令牌 Draft 分支仍保留，未整包合并；其 112 个提交包含动态模型发现、自动修复/任务生命周期等其他堆叠改动，不能与令牌功能混为一体。只将独立自动化令牌增量移植到干净 PR #203。
