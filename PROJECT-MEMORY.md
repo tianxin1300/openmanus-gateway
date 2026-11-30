@@ -64,3 +64,11 @@
 - 两份文件目前均提交在 fix/cloudflare-e2e-build-cleanup-race-20261130 隔离分支，尚未合并 main。新对话从 ACCEPTANCE.md 与 PROJECT-HANDOFF-2026-11-30.md 接续。
 - Cloudflare cleanup wait helpers 已加 Builds API 分页（每页 200、按 total_pages 遍历）；分页元数据缺失/非法时 fail closed，避免未知分页被当成第一页。代码提交 b49b88f 与 8c2e24e。真实受影响 E2E 仍未执行，不计最终验收通过。
 - 本次 GitHub PR 状态盘点：25 个 open PR；#59/#58/#105/#82/#53 已合并（#53 的 merge SHA 待后续补查）；#32/#175 冻结；#208 Draft 且 Cloudflare Build cancellation 未解决，不合并。
+
+
+## 2026-11-30 — 最新 PR 分支治理状态（15:43 UTC）
+- #114 已关闭（unmerged），其独有 task_id workflow binding/lineage 已移植到 Draft PR #210；#67 已关闭（unmerged），早期 gap snapshot 由 #106 正式验收矩阵替代。两个分支均保留作审计，不删除。
+- #136 以 #133 为 base 堆叠；#210 以 #111 为 base 堆叠。#111/#133/#136/#106/#210 仍 open/Draft；#32/#175 冻结；#208 不合并、不生产部署。
+- #210 head `af065a30e5f6d6d39e172cf1a80177f526d121cc` 的 run #46449687748：Node 293/293、Build checks success；Cloudflare Pages upload-token API 返回 Authentication error code 10000，Playwright/GitHub E2E skipped；Workers Builds 外部检查 failure。阻塞属于 Cloudflare API Token 权限/认证，不是 Node 测试失败。未通过隔离预览/E2E，不得合并。
+- 已在 ACCEPTANCE.md 与 PROJECT-HANDOFF-2026-11-30.md 同步上述状态和阻塞，均位于 `fix/cloudflare-e2e-build-cleanup-race-20261130` 隔离分支；未改 main、未触碰 #208、未生产部署。
+- 下一步：在 Cloudflare 凭证侧恢复 Pages upload-token 所需权限后，只重跑 #210 隔离 Pages/Worker 预览与受影响 E2E；不重跑未受影响的 378 项完整测试。
