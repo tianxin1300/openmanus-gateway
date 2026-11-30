@@ -946,13 +946,13 @@ npm test
 
 ## 7. 2026-11-30 分支整合复核（本轮实时核验）
 
-### 7.1 PR #111 / #114：互补，不得互相关闭
+### 7.1 PR #111 / #114 / #210：任务血缘已移植，平台验证仍阻塞
 
-- #111：仍 open / Draft，base `code/run-index-repo-isolation-20261129`，head `dd621f4f14615ba99fc90c9924d01d431270f53a`。PR test run #46193437591 的 Node、Build、Pages Preview、Playwright、GitHub PR lifecycle、Workbench Merge/CAS 均成功；隔离 Worker Runtime run #46191867141 成功。Cloudflare Workers Builds 外部检查仍 failure。
-- #114：仍 open / Draft，当前 base 仍为 `code/run-index-repo-isolation-20261129`，head `f0f74a730c17cebe09f3f0c7984bdd2f7a3243f2`。其独有内容包括 `codeWorkflowContext` 的工作流 task_id 与用户/仓库临时分支绑定、分支创建/复用 task_id 校验、保存/拒绝/预览冲突保护，以及 TASK-LINEAGE-01～10 测试和更细的验收矩阵；#111 当前 head 不包含这些新增校验。
-- #114 历史 test run #46183247605/#46183242458 唯一 Node 失败为 TASK-LINEAGE-10：测试输入 `task-other` 不满足 task_id 正则最小长度，导致先返回无 status 的“task_id 不合法”，而测试错误期待 409。已将该 fixture 改为合法但不匹配的 `task-other-123`，提交 `f0f74a730c17cebe09f3f0c7984bdd2f7a3243f2`；新 run #46445577390 与 #46445559621 均显示 Node TAP 278/278、0 failed。
-- #114 当前 workflow 仍 failure，但日志定位到后续 Cloudflare Pages 上传令牌 API（`/pages/projects/zhineng/upload-token`）失败；Cloudflare Workers Builds 外部检查也 failure。不得把这两项平台失败误记成 Node 测试失败。
-- 曾试将 #114 base 改为 #111 head 分支，GitHub 报 `mergeable_state=dirty`，确认 worker.js、frontend/index.html、workbench 测试存在真实分叉冲突；已恢复 #114 原 base。当前不得关闭 #114，也不得直接合并两者；后续需从差异中提取 #114 的独有校验并在隔离整合分支解决冲突。
+- #111：open / Draft，base `code/run-index-repo-isolation-20261129`，head `dd621f4f14615ba99fc90c9924d01d431270f53a`；作为 durable task_id 主集成线保留。
+- #114：已于 2026-11-30 15:25 UTC 关闭（unmerged），关闭评论明确指向 #210；分支保留作审计来源。其独有的 workflow task_id 绑定、无效 ID 拒绝、子运行继承、preview/discard 审计关联已移植到 #210，不再将 #114 作为待合并 PR。
+- #210：open / Draft，base 为 #111 head 分支 `code/unified-task-id-lifecycle-phase2-20261129`，head `af065a30e5f6d6d39e172cf1a80177f526d121cc`。保留 #111 的严格 `codeTaskMatches`，新增共享 `codeWorkflowContext`（verify/deploy/both）、工作流任务与临时分支绑定、无效 task_id 拒绝、子 Actions run/run-index/durable task 继承父 task_id，以及 preview/discard 审计关联。
+- #210 run #46449687748：Node TAP 293/293、0 failed/0 skipped；Build checks success。Pages Preview 在 Wrangler 请求 `/accounts/.../pages/projects/zhineng/upload-token` 时收到 Cloudflare Authentication error code 10000，导致 Playwright 与 GitHub lifecycle / Merge-CAS E2E 被跳过；Workers Builds 外部 check 也 failure（Build ID `961b7c64-b701-4cc9-b496-08272a960379`）。这是 Cloudflare API Token 权限/认证阻塞，不是 Node 测试失败；在权限恢复并重新验证前，#210 不得合并或标记整体验收通过。
+- #114 历史 TASK-LINEAGE-10 fixture 长度问题已修正；其 278/278 Node 通过属于旧 PR head 的历史证据。最终功能保留以 #210 当前代码与测试为准。
 
 ### 7.2 PR #133 / #136：保留两套，建立堆叠关系
 
@@ -984,3 +984,12 @@ npm test
 - PR #210：Draft，base 为 PR #111 分支 `code/unified-task-id-lifecycle-phase2-20261129`，head `af065a30e5f6d6d39e172cf1a80177f526d121cc`。本轮将 #114 独有的工作流启动 task_id 上下文、无效 task_id 拒绝、子运行 task_id 继承、预览/丢弃审计关联整合进 #111；保留 #111 更严格的 `codeTaskMatches` 规则，未复制 #114 的旧版前端/重复测试/重复验收矩阵。
 - #210 Actions run #46449687748：Node TAP 293/293、0 failed/0 skipped；仓库 Build checks 成功；Pages Preview 部署阶段因 Cloudflare API `/pages/projects/zhineng/upload-token` 失败，导致 Playwright 和 GitHub API E2E 被跳过；Workers Builds 外部 check failure（Build ID `961b7c64-b701-4cc9-b496-08272a960379`）。不得判定整条交付通过。
 - PR #114 已关闭（unmerged），关闭说明指向 #210；其分支保留作为审计来源。PR #60 同样关闭（unmerged）；PR #203 与 #210 仍 Draft。
+
+
+### 7.6 2026-11-30 15:43 UTC：最新分支治理与阻塞复核
+
+- 实时 GitHub 状态：#114 closed/unmerged，#67 closed/unmerged；#111、#133、#136、#106、#210 均 open/Draft。#136 的 base 是 #133 head，#210 的 base 是 #111 head，属于明确堆叠关系。
+- #67 关闭原因已记录在 PR 评论：其单文件早期缺口快照由 #106 的后续证据分级矩阵替代；不删除分支、不丢弃实现代码。
+- #114 关闭原因已记录在 PR 评论：独有任务血缘逻辑已移植至 #210；#114 分支保留审计，不再重复合并。
+- #210 当前 head `af065a30e5f6d6d39e172cf1a80177f526d121cc` 的 Actions run #46449687748 中，Node 293/293、Build checks 成功；Pages 上传令牌 API 返回 Authentication error code 10000，阻断预览部署并跳过后续 Playwright/GitHub E2E。Workers Builds 外部检查亦失败。根因目前指向 GitHub Secret `CLOUDFLARE_API_TOKEN` 对 Pages upload-token API 的权限/认证不足；不应通过修改代码掩盖权限失败，也不应触发生产部署。
+- 当前实际可交付状态：任务血缘代码整合已完成第一轮并有 293/293 Node 证据；隔离 Pages/Worker 端到端验收未完成。下一步先恢复 Cloudflare token 的 Pages 写入/上传令牌权限，再只重跑 #210 的隔离预览与受影响 E2E；不得重跑无关的 378 项完整套件。
