@@ -645,12 +645,52 @@ function codeTaskId(value) {
   const id = String(value || "").trim();
   return /^[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$/.test(id) ? id : "";
 }
+function codeNewTaskId() {
+  return typeof crypto !== "undefined" && crypto.randomUUID
+    ? crypto.randomUUID()
+    : Date.now().toString(36) + "-" + rand(12);
+}
 function codeTaskMatches(storedTaskId, suppliedTaskId) {
   const rawStored = String(storedTaskId || "").trim();
   if (!rawStored) return true; // Preserve operations on legacy records that predate task IDs.
   const stored = codeTaskId(rawStored), supplied = codeTaskId(suppliedTaskId);
   return !!stored && !!supplied && supplied === stored;
 }
+async function codeWorkflowContext(env, user, body = {}) {
+  const repo = String(body && body.repo || codeVerifyRepo(env)).trim();
+  const ref = codeVerifyRef(body && body.ref);
+  if (!ref) return { ok: false, msg: "ref 不合法：只允许分支名或 7-64 位 commit SHA" };
+  if (!codeRepoOk(env, repo)) return { ok: false, msg: "工作流仓库不在 CODE_REPOS 授权名单内" };
+  const requested = String(body && body.task_id || "");
+  if (requested && !codeTaskId(requested)) return { ok: false, msg: "task_id 不合法" };
+  let taskId = codeTaskId(requested);
+  if (env.KV) {
+    const key = codeWorkbenchBranchKey(user, repo);
+    const branchRecord = await env.KV.get(key, "json").catch(() => null);
+    if (branchRecord && String(branchRecord.branch || "") === ref) {
+      if (!codeTaskMatches(branchRecord.task_id, taskId)) {
+        return { ok: false, status: 409, msg: "task_id 与当前项目临时分支不匹配，已拒绝启动工作流" };
+      }
+      taskId = codeTaskId(branchRecord.task_id) || taskId || codeNewTaskId();
+      if (!codeTaskId(branchRecord.task_id)) {
+        branchRecord.task_id = taskId;
+        branchRecord.updated_at = new Date().toISOString();
+        await env.KV.put(key, JSON.stringify(branchRecord), { expirationTtl: 2592000 });
+        await codeTaskRecord(env, user, repo, taskId, {
+          project: branchRecord.project || repo,
+          status: "running",
+          stage: "branch_linked",
+          branch: branchRecord.branch,
+          base_branch: branchRecord.baseBranch || "main",
+          base_sha: branchRecord.baseCommit || "",
+          event: { type: "legacy_branch_linked", branch: branchRecord.branch }
+        });
+      }
+    }
+  }
+  return { ok: true, repo, ref, task_id: taskId || codeNewTaskId() };
+}
+
 const codeTaskKey = (user, repo, taskId) => "code:task:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160) + ":" + String(taskId || "").slice(0, 120);
 async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
@@ -659,7 +699,7 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   const { event, run_record, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
   if (run_record && run_record.request_id) {
     const linkedRuns = [{
-      request_id: String(run_record.request_id), kind: run_record.kind || "", workflow: run_record.workflow || "",
+      request_id: String(run_record.request_id), task_id: String(run_record.task_id || ""), kind: run_record.kind || "", workflow: run_record.workflow || "",
       run_id: String(run_record.run_id || ""), status: run_record.status || "", conclusion: run_record.conclusion || null,
       run_url: run_record.run_url || "", log_key: run_record.log_key || "", head_sha: run_record.head_sha || "",
       ref: run_record.ref || run_record.branch || ""
@@ -668,7 +708,7 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
       const kind = String(child && child.kind || "child");
       linkedRuns.push({
         request_id: String(run_record.request_id) + ":child:" + kind, parent_request_id: String(run_record.request_id),
-        kind, workflow: child.workflow || "", run_id: String(child.run_id || ""), status: child.status || "",
+        task_id: String(child.task_id || run_record.task_id || ""), kind, workflow: child.workflow || "", run_id: String(child.run_id || ""), status: child.status || "",
         conclusion: child.conclusion || null, run_url: child.run_url || "", log_key: child.log_key || "",
         head_sha: child.head_sha || "", ref: child.ref || child.branch || run_record.ref || ""
       });
@@ -789,7 +829,8 @@ async function codeWorkbenchBranchCurrent(env, user, repo) {
 }
 async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
   const repo = String(body.repo || ""), project = String(body.project || repo.split("/").pop() || "project").slice(0, 80);
-  const taskId = codeTaskId(body.task_id) || (crypto.randomUUID ? crypto.randomUUID() : "task-" + Date.now().toString(36) + "-" + rand(12));
+  if (body.task_id && !codeTaskId(body.task_id)) return { ok: false, msg: "task_id 不合法" };
+  const taskId = codeTaskId(body.task_id) || codeNewTaskId();
   const base = codeVerifyRef(body.base || "main");
   if (!env.KV || !codeRepoOk(env, repo) || !base) return { ok: false, msg: "项目仓库、KV 或基线分支不合法" };
   const guard = codePushGuard(env, user, repo, "frontend/index.html"); if (guard) return { ok: false, msg: guard };
@@ -838,7 +879,7 @@ async function codeWorkbenchBranchDiff(env, user, repo) {
   const diff = await codeGhApi(env, url);
   if (!diff.ok) return { ok: false, msg: "读取分支改动失败：" + diff.msg };
   const files = Array.isArray(diff.data && diff.data.files) ? diff.data.files : [];
-  return { ok: true, branch: current.branch, baseBranch: current.baseBranch, files: files.map((f) => ({ path: f.filename, previous_path: f.previous_filename || "", status: f.status, additions: f.additions, deletions: f.deletions, patch: f.patch || "" })) };
+  return { ok: true, task_id: current.task_id || "", branch: current.branch, baseBranch: current.baseBranch, files: files.map((f) => ({ path: f.filename, previous_path: f.previous_filename || "", status: f.status, additions: f.additions, deletions: f.deletions, patch: f.patch || "" })) };
 }
 async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
   const repo = String(body.repo || ""), path = String(body.path || "");
@@ -1246,7 +1287,7 @@ function codeRunIndexSummary(record) {
     actions_run_ids: Array.isArray(record.runs) ? record.runs.map((run) => String(run.run_id || "")).filter((id) => /^\d+$/.test(id)) : [],
     head_shas: Array.isArray(record.runs) ? record.runs.map((run) => String(run.head_sha || "")).filter((sha) => /^[0-9a-f]{40}$/i.test(sha)) : [],
     child_runs: Array.isArray(record.runs) ? record.runs.map((run) => ({
-      kind: run.kind || "", workflow: run.workflow || "", run_id: String(run.run_id || ""),
+      task_id: String(run.task_id || record.task_id || ""), kind: run.kind || "", workflow: run.workflow || "", run_id: String(run.run_id || ""),
       status: run.status || "", conclusion: run.conclusion || null,
       state: run.dispatch_error || (run.conclusion && run.conclusion !== "success") ? "failure" : run.conclusion === "success" ? "success" : (run.state || run.status || "queued"),
       run_url: run.run_url || "", head_sha: run.head_sha || "", dispatch_error: run.dispatch_error || "", failed_step: run.failed_step || ""
@@ -1327,9 +1368,10 @@ async function codeWorkflowStatus(env, user, keyName, workflow, kind, message) {
   return { ok: true, ...old, actions_url: old.run_url || ("https://github.com/" + repo + "/actions/workflows/" + workflow) };
 }
 async function codeDeployStart(env, user, body) {
-  const repo = String(body && body.repo || codeVerifyRepo(env)).trim(), ref = codeVerifyRef(body && body.ref), requestId = "deploy-" + Date.now().toString(36) + "-" + rand(6), taskId = codeTaskId(body && body.task_id);
-  if (!ref) return { ok: false, msg: "ref 不合法：只允许分支名或 7-64 位 commit SHA" };
-  if (!codeRepoOk(env, repo)) return { ok: false, msg: "部署仓库不在允许名单里" };
+  const requestId = "deploy-" + Date.now().toString(36) + "-" + rand(6);
+  const context = await codeWorkflowContext(env, user, body);
+  if (!context.ok) return context;
+  const { repo, ref, task_id: taskId } = context;
   const api = "https://api.github.com/repos/" + repo + "/actions/workflows/" + CODE_DEPLOY_WORKFLOW + "/dispatches";
   const dispatched = await codeGhApi(env, api, { method: "POST", body: JSON.stringify({ ref, inputs: { request_id: requestId, ref } }), headers: { "Content-Type": "application/json" } });
   if (!dispatched.ok) return { ok: false, msg: "无法启动部署：" + dispatched.msg, status: dispatched.status };
@@ -1341,9 +1383,10 @@ async function codeDeployStart(env, user, body) {
 async function codeDeployStatus(env, user) { return codeWorkflowStatus(env, user, codeVerifyKey(user) + ":deploy", CODE_DEPLOY_WORKFLOW, "deploy", "部署到 Cloudflare Pages"); }
 // 同时启动：一次触发两个 workflow（前端 build / Worker deploy），并行跑，日志与状态分别回传
 async function codeBothStart(env, user, body) {
-  const repo = String(body && body.repo || codeVerifyRepo(env)).trim(), ref = codeVerifyRef(body && body.ref), requestId = "both-" + Date.now().toString(36) + "-" + rand(6), taskId = codeTaskId(body && body.task_id);
-  if (!ref) return { ok: false, msg: "ref 不合法：只允许分支名或 7-64 位 commit SHA" };
-  if (!codeRepoOk(env, repo)) return { ok: false, msg: "部署仓库不在允许名单里" };
+  const requestId = "both-" + Date.now().toString(36) + "-" + rand(6);
+  const context = await codeWorkflowContext(env, user, body);
+  if (!context.ok) return context;
+  const { repo, ref, task_id: taskId } = context;
   const key = codeVerifyKey(user) + ":both";
   // 先刷新上一次任务；只有明确结束后才允许新任务进入。
   const previous = env.KV ? await env.KV.get(key, "json").catch(() => null) : null;
@@ -1366,7 +1409,7 @@ async function codeBothStart(env, user, body) {
     const dispatched = await codeGhApi(env, api, { method: "POST", body: JSON.stringify({ ref, inputs: { request_id: requestId, ref } }), headers: { "Content-Type": "application/json" } });
     if (!dispatched.ok) {
       const message = "无法启动" + (kind === "worker" ? "Worker deploy" : "Pages deploy") + "：" + dispatched.msg;
-      runs.push({ kind, workflow, run_id: null, run_url: "", status: "completed", conclusion: "failure", head_sha: "", logs: [message], error_lines: [message], failed_step: "启动工作流", dispatch_error: message });
+      runs.push({ kind, task_id: taskId, workflow, run_id: null, run_url: "", status: "completed", conclusion: "failure", head_sha: "", logs: [message], error_lines: [message], failed_step: "启动工作流", dispatch_error: message });
       if (!runs.some((x) => x.status === "queued")) {
         await codeRunnerLockCall(env, user, "release", { request_id: requestId });
         return { ok: false, msg: message, status: dispatched.status };
@@ -1376,7 +1419,7 @@ async function codeBothStart(env, user, body) {
       await codePersistRun(env, user, job);
       return { ok: true, ...job, state: "running", message: message + "；已启动的另一项任务仍在运行，正在继续跟踪" };
     }
-    runs.push({ kind, workflow, run_id: null, run_url: "", status: "queued", conclusion: null, head_sha: "", logs: [], error_lines: [], failed_step: "" });
+    runs.push({ kind, task_id: taskId, workflow, run_id: null, run_url: "", status: "queued", conclusion: null, head_sha: "", logs: [], error_lines: [], failed_step: "" });
     // 先落盘已成功派发的任务，避免 Worker 第二次 dispatch 失败时丢失 Pages 任务句柄。
     const partial = { request_id: requestId, task_id: taskId, repo, ref, kind: "both", workflow: CODE_VERIFY_WORKFLOW, dispatching: true, started_at: now, updated_at: now, status: "queued", conclusion: null, run_id: null, run_url: "", actions_url: "https://github.com/" + repo + "/actions", preview_url: "https://zhineng-et5.pages.dev", error_lines: [], logs: [], runs: [...runs] };
     if (env.KV) await env.KV.put(key, JSON.stringify(partial), { expirationTtl: 86400 });
@@ -1440,9 +1483,10 @@ async function codeBothStatus(env, user) {
 }
 
 async function codeVerifyStart(env, user, body) {
-  const repo = String(body && body.repo || codeVerifyRepo(env)).trim(), ref = codeVerifyRef(body && body.ref), requestId = "verify-" + Date.now().toString(36) + "-" + rand(6), taskId = codeTaskId(body && body.task_id);
-  if (!ref) return { ok: false, msg: "ref 不合法：只允许分支名或 7-64 位 commit SHA" };
-  if (!codeRepoOk(env, repo)) return { ok: false, msg: "验证仓库不在允许名单里" };
+  const requestId = "verify-" + Date.now().toString(36) + "-" + rand(6);
+  const context = await codeWorkflowContext(env, user, body);
+  if (!context.ok) return context;
+  const { repo, ref, task_id: taskId } = context;
   const api = "https://api.github.com/repos/" + repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW + "/dispatches";
   const dispatched = await codeGhApi(env, api, { method: "POST", body: JSON.stringify({ ref, inputs: { request_id: requestId, ref } }), headers: { "Content-Type": "application/json" } });
   if (!dispatched.ok) return { ok: false, msg: "无法启动验证：" + dispatched.msg, status: dispatched.status };
