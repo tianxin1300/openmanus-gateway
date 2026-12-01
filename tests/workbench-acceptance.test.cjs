@@ -334,7 +334,8 @@ test('ACCEPTANCE WORKBENCH-SAVE-CAS-01: editor saves share the repository lock a
     codePathOk: () => true,
     codePushGuard: () => '',
     codeWorkbenchBranchKey: () => 'key',
-    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/save-test' }),
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/save-test', task_id: 'task-save-cas-0001' }),
+    codeTaskRecord: async () => ({ task_id: 'task-save-cas-0001', checkpoint: { files: {} } }),
     codeGetFile: async () => ({ ok: true, exists: true, sha: currentSha }),
     codeUpdateFile: async (_env, _repo, _path, _content, _message, _branch, sha) => {
       assert.equal(sha, currentSha);
