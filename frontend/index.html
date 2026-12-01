@@ -7047,13 +7047,18 @@ async function requestAiCompletion() {
     const preview = document.createElement("pre"); preview.textContent = result.suggestion || "";
     const apply = document.createElement("button"); apply.type = "button"; apply.className = "sec"; apply.textContent = "插入补全";
     const undo = document.createElement("button"); undo.type = "button"; undo.className = "sec"; undo.textContent = "撤销本次补全"; undo.hidden = true;
+    let pointerSelection = null;
+    apply.addEventListener("pointerdown", () => {
+      pointerSelection = ed.selection ? ed.selection() : { start: snapshot.length, end: snapshot.length };
+    });
     apply.addEventListener("click", () => {
       if (ed.get() !== snapshot) {
         say("文件内容已变化，这条补全已作废；请重新生成。", true);
         apply.disabled = true; apply.textContent = "建议已过期";
         return;
       }
-      const currentSelection = ed.selection ? ed.selection() : { start: snapshot.length, end: snapshot.length };
+      const currentSelection = pointerSelection || (ed.selection ? ed.selection() : { start: snapshot.length, end: snapshot.length });
+      pointerSelection = null;
       if (Number(currentSelection.start) !== start || Number(currentSelection.end) !== end) {
         say("光标或选区已变化，这条补全建议已过期；请重新生成。", true);
         apply.disabled = true; apply.textContent = "建议已过期";

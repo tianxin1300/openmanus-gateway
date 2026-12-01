@@ -319,7 +319,9 @@ test.beforeEach(async ({ page }, testInfo) => {
   if (!testInfo.title.startsWith("profile settings")) {
     await page.addInitScript(() => localStorage.setItem("openmanus_token", "playwright-ui-token"));
   }
-  page.on("dialog", dialog => dialog.accept());
+  if (!testInfo.title.startsWith("profile settings edit personal preferences and project style")) {
+    page.on("dialog", dialog => dialog.accept());
+  }
 });
 
 test("file review, reject one file, accept another, and push only accepted paths", async ({ page }) => {
@@ -651,7 +653,9 @@ test("mobile editor previews, accepts, safely undoes, and shows saved AI complet
   const cursor = selection.start;
   const selectionEnd = selection.end;
   const original = await editor.inputValue();
-  const inserted = original.slice(0, cursor) + "// AI completion suggestion\\nconst completed = true;" + original.slice(selectionEnd);
+  const suggestion = "// AI completion suggestion\\nconst completed = true;";
+  const inserted = original.slice(0, cursor) + suggestion + original.slice(selectionEnd);
+  const cursorInserted = original.slice(0, cursor) + suggestion + original.slice(cursor);
 
   await page.locator("#wb-complete").click();
   await expect.poll(() => state.completionCount).toBe(1);
@@ -669,7 +673,7 @@ test("mobile editor previews, accepts, safely undoes, and shows saved AI complet
   await expect(apply).toBeVisible();
   expect(state.savePayload).toBeNull();
 
-  // A cursor/selection move without changing text must invalidate the old insertion point.
+  // Moving the selection without editing text invalidates the original suggestion.
   const movedCursor = cursor > 0 ? cursor - 1 : Math.min(original.length, 1);
   await editor.evaluate((el, at) => el.setSelectionRange(at, at), movedCursor);
   await apply.click();
@@ -703,8 +707,14 @@ test("mobile editor previews, accepts, safely undoes, and shows saved AI complet
   await editor.evaluate((el, at) => el.setSelectionRange(at, at), cursor);
   await page.locator("#wb-complete").click();
   await expect.poll(() => state.completionCount).toBe(3);
-  await page.locator("#wb-res button").filter({ hasText: "插入补全" }).click();
-  await expect(editor).toHaveValue(inserted);
+  expect(state.completionPayload).toMatchObject({
+    cursor,
+    selection_start: cursor,
+    selection_end: cursor
+  });
+  await expect(apply).toHaveText("插入补全");
+  await apply.click();
+  await expect(editor).toHaveValue(cursorInserted);
   expect(state.savePayload).toBeNull();
 
   await page.locator("#wb-save").click();
@@ -714,7 +724,7 @@ test("mobile editor previews, accepts, safely undoes, and shows saved AI complet
     branch: BRANCH,
     path: "README.md",
     sha: "fixture-blob-sha",
-    content: inserted
+    content: cursorInserted
   });
   await expect(page.locator("#wb-state")).toContainText("已保存到临时分支");
   const diff = page.locator("#wb-change-list .wb-file-diff");
@@ -761,6 +771,24 @@ test("profile settings edit personal preferences and project style through the a
       project_style: "只做最小补充，不引入新框架"
     }
   });
+  await expect(page.locator("#settings-detail-content .settings-note").filter({ hasText: "已保存。个人偏好跨授权项目共享" })).toHaveCount(1);
+
+  // This test owns its confirm dialogs; the global auto-accept listener is disabled for this test.
+  state.preferenceSavePayload = null;
+  const clearButton = page.locator("#settings-detail-content").getByRole("button", { name: "清空当前偏好" });
+  page.once("dialog", dialog => dialog.dismiss());
+  await clearButton.click();
+  await expect.poll(() => state.preferenceSavePayload).toBeNull();
+
+  page.once("dialog", dialog => dialog.accept());
+  await clearButton.click();
+  await expect.poll(() => state.preferenceSavePayload).not.toBeNull();
+  expect(state.preferenceSavePayload).toMatchObject({
+    repo: REPO,
+    preferences: { personal_style: "", project_style: "" }
+  });
+  await expect(personal).toHaveValue("");
+  await expect(project).toHaveValue("");
   await expect(page.locator("#settings-detail-content .settings-note").filter({ hasText: "已保存。个人偏好跨授权项目共享" })).toHaveCount(1);
 });
 
