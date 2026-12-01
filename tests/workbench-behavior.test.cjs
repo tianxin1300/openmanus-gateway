@@ -215,7 +215,8 @@ test("WB-REVIEW-03: successful file save records actor, path and old/new SHA", a
   const kv = makeKV({ [branchKey]: { branch, save_events: [] } });
   const save = loadFunction("codeWorkbenchBranchSaveFileUnlocked", {
     ...standardGuardDeps(),
-    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch }),
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch, task_id: "task-review-save-0001" }),
+    codeTaskRecord: async () => ({ task_id: "task-review-save-0001", checkpoint: { files: { "src/app.js": { base_blob_sha: baseSha } } } }),
     codeWorkbenchBranchKey: () => branchKey,
     codeGetFile: async () => (++reads === 1
       ? { ok: true, exists: true, sha: baseSha }
@@ -230,7 +231,7 @@ test("WB-REVIEW-03: successful file save records actor, path and old/new SHA", a
     repo, branch, path: "src/app.js", sha: baseSha, content: "new edit"
   });
   const audit = await kv.get(branchKey, "json");
-  assert.equal(result.ok, true);
+  assert.equal(result.ok, true, result.msg || result.checkpoint_failed && 'checkpoint_failed');
   assert.equal(result.audit_saved, true);
   assert.equal(audit.last_saved_by, user);
   assert.deepEqual(audit.save_events[0].path, "src/app.js");
