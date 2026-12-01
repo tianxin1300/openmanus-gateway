@@ -13,6 +13,7 @@ function sourceOf(start, end) {
 }
 function loadRunFunctions(fetchImpl, lockImpl) {
   const keys = sourceOf('const codeRunLogKey =', 'function codeRunnerNamespace');
+  const taskHelpers = sourceOf('function codeTaskId(', 'const codeHistoryKey =');
   const functions = sourceOf('async function codeRunIndexLoad', 'async function codeWorkflowStatus');
   const sandbox = {
     URL, Date, Math, JSON, Promise,
@@ -37,7 +38,7 @@ function loadRunFunctions(fetchImpl, lockImpl) {
   sandbox.codeProductionConfirmation = body => body.confirm_production === true;
   sandbox.codeCommandConfirmation = body => body.confirm_command === true;
   sandbox.codeVerifyRepo = () => 'owner/alpha';
-  vm.runInNewContext(keys + '\n' + functions + '\n' + bothStatus + '\n' + retry + '\nglobalThis.out = { codeRunLogKey, codeRunIndexKey, codeRunIndexLoad, codeRunIndexSummary, codeRunIndexSave, codePersistRun, codeRunLogs, codeRuns, codeCancelRun, codeRefreshRun, codeBothStatus, codeRetryRun, runnerCalls };', sandbox);
+  vm.runInNewContext(keys + '\n' + taskHelpers + '\n' + functions + '\n' + bothStatus + '\n' + retry + '\nglobalThis.out = { codeTaskKey, codeTaskRecord, codeRunLogKey, codeRunIndexKey, codeRunIndexLoad, codeRunIndexSummary, codeRunIndexSave, codePersistRun, codeRunLogs, codeRuns, codeCancelRun, codeRefreshRun, codeBothStatus, codeRetryRun, runnerCalls };', sandbox);
   return sandbox.out;
 }
 function makeEnv() {
@@ -737,4 +738,24 @@ test('RUN-LIFECYCLE-22: concurrent cancellation requests are serialized and send
   assert.equal(lockActions.filter(item => item.action === 'release').length, 1);
   assert.equal(lockActions.find(item => item.action === 'claim').lock_scope, '__cancel__:owner/alpha:812345');
   assert.equal(active, null);
+});
+
+
+test('RUN-ISOLATION-12: task history links Actions run IDs and the exact log key without request-id substitution', async () => {
+  const api = loadRunFunctions(), env = makeEnv();
+  const taskId = 'task-8d51c3f4-4e19-4a27-8e12-3f4f9c9c2210';
+  const item = run('owner/alpha', 'feature/task-link', {
+    request_id: 'verify-request-001', task_id: taskId, run_id: '812345',
+    run_url: 'https://github.com/owner/alpha/actions/runs/812345',
+    log_key: api.codeRunLogKey('812345', 'user-1', 'owner/alpha')
+  });
+  await api.codePersistRun(env, 'user-1', item);
+  const task = env.data.get(api.codeTaskKey('user-1', 'owner/alpha', taskId));
+  assert.ok(task);
+  const parsed = JSON.parse(task);
+  assert.equal(parsed.task_id, taskId);
+  assert.equal(parsed.runs[0].request_id, 'verify-request-001');
+  assert.equal(parsed.runs[0].run_id, '812345');
+  assert.equal(parsed.runs[0].log_key, item.log_key);
+  assert.equal(parsed.runs[0].run_url, item.run_url);
 });
