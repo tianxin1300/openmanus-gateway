@@ -699,6 +699,19 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
   .settings-token-copy{align-self:flex-start;min-height:38px;padding:8px 18px}
 
 </style>
+
+<style id="wb-mobile-runlogs-only">
+#wb-term{flex:0 1 min(30vh,180px)!important;flex-shrink:1!important;min-height:100px!important;max-height:45%!important;overflow:hidden!important}
+#wb-runlogs{display:flex!important;flex:1 1 0!important;flex-direction:column!important;gap:7px!important;min-height:0!important;max-height:none!important;overflow:auto!important;padding:8px!important;background:#171c25!important;color:#e5eaf2!important}
+#wb-runlogs-title{flex:0 0 auto!important;position:sticky;top:0;z-index:2}
+#wb-runlogs .wb-logbox{flex:0 0 auto;min-height:0!important}
+#wb-runlogs pre{max-height:120px;min-height:36px;overflow:auto}
+@media(max-width:1100px){
+  #wb-term{flex:0 1 min(30vh,180px)!important;min-height:100px!important;max-height:45%!important}
+  #wb-runlogs{padding:5px 8px!important}
+  #wb-runlogs pre{max-height:64px;min-height:28px;overflow:auto}
+}
+</style>
 </head>
 <body>
 <aside id="side">
@@ -6158,31 +6171,11 @@ const bestPlace = (list, q) => {
       <div id="wb-res" class="wb-pane"></div>
     </div>
   </div>
-  <div id="wb-term" data-panel="terminal">
-    <div id="wb-term-tabs" role="tablist" aria-label="终端与运行日志">
-      <button type="button" id="wb-terminal-tab" role="tab" aria-controls="wb-terminal" aria-selected="true">终端</button>
-      <button type="button" id="wb-runlogs-tab" role="tab" aria-controls="wb-runlogs" aria-selected="false">运行日志</button>
-    </div>
-    <section id="wb-terminal" aria-label="终端">
-      <div class="wb-terminal-head"><span>终端</span><span class="wb-terminal-hint" id="wb-terminal-status" role="status" aria-live="polite">命令回显就绪</span><span class="sp"></span>
-        <button type="button" id="wb-terminal-layout" class="wb-touch-btn" aria-label="切换终端全屏" aria-pressed="false">全屏</button>
-      </div>
-      <div id="wb-terminal-shortcuts" role="toolbar" aria-label="终端快捷键">
-        <button type="button" data-terminal-key="escape">ESC</button><button type="button" data-terminal-key="tab">TAB</button><button type="button" data-terminal-key="ctrl" aria-pressed="false">CTRL</button>
-        <button type="button" data-terminal-key="up" aria-label="上方向键">↑</button><button type="button" data-terminal-key="down" aria-label="下方向键">↓</button><button type="button" data-terminal-key="left" aria-label="左方向键">←</button><button type="button" data-terminal-key="right" aria-label="右方向键">→</button>
-        <button type="button" data-terminal-key="ctrl-c">CTRL+C</button><button type="button" data-terminal-key="ctrl-d">CTRL+D</button><button type="button" data-terminal-key="clear">清屏</button>
-      </div>
-      <pre id="wb-terminal-output" role="log" aria-live="polite">终端已就绪。输入命令后会立即显示在这里。</pre>
-      <form id="wb-terminal-command-form" autocomplete="off">
-        <label class="wb-terminal-sr-only" for="wb-terminal-command">输入命令</label>
-        <textarea id="wb-terminal-command" name="command" rows="1" placeholder="输入命令…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send"></textarea>
-        <button id="wb-terminal-command-send" type="submit">发送</button>
-      </form>
-    </section>
-    <div id="wb-runlogs" aria-label="Pages 与 Worker 运行日志" hidden>
+  <div id="wb-term" aria-label="Pages 与 Worker 运行日志">
+    <div id="wb-runlogs" aria-label="Pages 与 Worker 运行日志">
       <div id="wb-runlogs-title" class="wb-runlogs-title">运行日志（历史记录 · Pages · Worker）</div>
       <div id="wb-history" aria-label="历史运行日志"></div>
-      <section id="wb-run-detail" class="wb-logbox" aria-live="polite" aria-label="任务最终状态"><div class="wb-logtitle">选择一条历史任务查看 Runner 最终状态</div><pre id="wb-run-detail-content">打开「运行日志」后会自动读取历史记录。选择「同时启动」任务可查看 Runner 对 Pages 和 Worker 的分别确认结果。</pre><div id="wb-run-detail-links"></div></section>
+      <section id="wb-run-detail" class="wb-logbox" aria-live="polite" aria-label="任务最终状态"><div class="wb-logtitle">选择一条历史任务查看 Runner 最终状态</div><pre id="wb-run-detail-content">选择一条历史任务查看 Runner 对 Pages 和 Worker 的分别确认结果。</pre><div id="wb-run-detail-links"></div></section>
       <div class="wb-logbox"><div class="wb-logtitle">Pages 前端日志 · <a id="wb-pages-run-link" href="https://github.com/tianxin1300/openmanus-gateway/actions/runs/45809262138" target="_blank" rel="noopener">打开 Pages Actions Run</a></div><pre id="wb-front-log"></pre></div>
       <div class="wb-logbox"><div class="wb-logtitle">Worker 后端日志 · <a id="wb-worker-run-link" href="https://github.com/tianxin1300/openmanus-gateway/actions/runs/45809265485" target="_blank" rel="noopener">打开 Worker Actions Run</a></div><pre id="wb-back-log"></pre></div>
     </div>
@@ -7327,8 +7320,8 @@ async function runBoth() {
   const btn = g("wb-both"); if (!authToken) { toast("请先登录"); return; }
   if (!window.confirm("这会同时触发 Pages + Worker 生产部署到 main，可能更新线上网站和 Worker。临时分支请使用独立 Preview。只有你明确要更新生产环境时才继续。")) return;
   if (btn) { btn.disabled = true; btn.textContent = "启动中…"; }
-  g("wb-front-log").textContent = ""; g("wb-back-log").textContent = ""; g("wb-terminal-status").textContent = "命令回显就绪";
-  setTerminalPanel("logs");
+  g("wb-front-log").textContent = ""; g("wb-back-log").textContent = "";
+  loadRunHistory();
   showTab("run"); renderVerifyResult({ state: "running", submitted: false, local: true });
   renderChain({ started_at: new Date().toISOString(), state: "running", runs: [] });
   say("正在触发 GitHub Actions：前端 build + Worker deploy 并行跑 …");
@@ -7442,7 +7435,7 @@ window.openLocalTaskPreview = openLocalTaskPreview;
 window.addEventListener("open-local-task-preview", () => { try { openLocalTaskPreview(); } catch (error) { say(error.message, true); } });
 g("wb-close").addEventListener("click", closeWb);
 g("wb-save").addEventListener("click", save);
-g("wb-open-logs").addEventListener("click", () => { setTerminalPanel("logs"); loadRunHistory(); });
+g("wb-open-logs").addEventListener("click", () => { showTab("run"); loadRunHistory(); const logs = g("wb-runlogs"); if (logs) logs.scrollIntoView({ block: "nearest", behavior: "smooth" }); });
 g("wb-complete").addEventListener("click", requestAiCompletion);
 g("wb-both").addEventListener("click", runBoth);
 g("wb-local-preview").addEventListener("click", () => {
@@ -7450,100 +7443,6 @@ g("wb-local-preview").addEventListener("click", () => {
 });
 g("wb-reload").addEventListener("click", () => { if (!ed) return; if (dirty && !confirm("重新读取会丢掉未保存的修改，继续？")) return; loadFile(); });
 g("wb-prev-refresh").addEventListener("click", renderPreview);
-function setTerminalPanel(panel) {
-  const showLogs = panel === "logs";
-  g("wb-term").dataset.panel = showLogs ? "logs" : "terminal";
-  g("wb-terminal").hidden = showLogs;
-  g("wb-runlogs").hidden = !showLogs;
-  g("wb-terminal-tab").setAttribute("aria-selected", String(!showLogs));
-  g("wb-runlogs-tab").setAttribute("aria-selected", String(showLogs));
-}
-g("wb-terminal-tab").addEventListener("click", () => setTerminalPanel("terminal"));
-g("wb-runlogs-tab").addEventListener("click", () => { setTerminalPanel("logs"); loadRunHistory(); });
-function appendTerminalCommand(command) {
-  const output = g("wb-terminal-output");
-  if (!output) return;
-  const lines = String(output.textContent || "").split("\n").filter((line, index) => !(index === 0 && line.startsWith("终端已就绪")));
-  lines.push("> " + command);
-  output.textContent = lines.slice(-300).join("\n");
-  output.scrollTop = output.scrollHeight;
-}
-const terminalShortcuts = g("wb-terminal-shortcuts");
-let terminalCtrlPending = false;
-function insertTerminalInput(value) {
-  const input = g("wb-terminal-command");
-  input.focus();
-  const start = Number.isInteger(input.selectionStart) ? input.selectionStart : input.value.length;
-  const end = Number.isInteger(input.selectionEnd) ? input.selectionEnd : start;
-  input.setRangeText(value, start, end, "end");
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-}
-const terminalCommandInput = g("wb-terminal-command");
-function resizeTerminalCommandInput() {
-  terminalCommandInput.style.height = "auto";
-  const height = Math.min(120, Math.max(40, terminalCommandInput.scrollHeight));
-  terminalCommandInput.style.height = height + "px";
-  terminalCommandInput.style.overflowY = terminalCommandInput.scrollHeight > 120 ? "auto" : "hidden";
-}
-terminalCommandInput.addEventListener("input", resizeTerminalCommandInput);
-terminalCommandInput.addEventListener("keydown", event => {
-  if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); g("wb-terminal-command-form").requestSubmit(); return; }
-  if (!terminalCtrlPending || !/^[a-z]$/i.test(event.key)) return;
-  event.preventDefault();
-  terminalCtrlPending = false;
-  terminalShortcuts.querySelector('[data-terminal-key="ctrl"]').setAttribute("aria-pressed", "false");
-  insertTerminalInput(String.fromCharCode(event.key.toUpperCase().charCodeAt(0) & 31));
-  g("wb-terminal-status").textContent = "CTRL+" + event.key.toUpperCase() + " 控制字符已插入";
-});
-terminalShortcuts.addEventListener("click", event => {
-  const button = event.target.closest("button[data-terminal-key]");
-  if (!button) return;
-  const key = button.dataset.terminalKey;
-  const sequences = { escape: "\u001b", tab: "\t", up: "\u001b[A", down: "\u001b[B", right: "\u001b[C", left: "\u001b[D" };
-  if (key === "clear") {
-    g("wb-terminal-output").textContent = "";
-    g("wb-terminal-status").textContent = "终端已清屏";
-    g("wb-terminal-command").focus();
-    return;
-  }
-  if (key === "ctrl") {
-    terminalCtrlPending = !terminalCtrlPending;
-    button.setAttribute("aria-pressed", String(terminalCtrlPending));
-    g("wb-terminal-status").textContent = terminalCtrlPending ? "CTRL 已启用：点选字母发送控制字符" : "CTRL 已关闭";
-    g("wb-terminal-command").focus();
-    return;
-  }
-  if (key === "ctrl-c" || key === "ctrl-d") {
-    insertTerminalInput(key === "ctrl-c" ? "\u0003" : "\u0004");
-    g("wb-terminal-status").textContent = key === "ctrl-c" ? "已插入 CTRL+C 控制字符" : "已插入 CTRL+D 控制字符";
-    return;
-  }
-  if (terminalCtrlPending) {
-    terminalCtrlPending = false;
-    terminalShortcuts.querySelector('[data-terminal-key="ctrl"]').setAttribute("aria-pressed", "false");
-    const char = key === "tab" ? "i" : key === "escape" ? "[" : key.length === 1 ? key : "";
-    if (char) insertTerminalInput(String.fromCharCode(char.toUpperCase().charCodeAt(0) & 31));
-    g("wb-terminal-status").textContent = "CTRL 控制字符已插入";
-    return;
-  }
-  if (Object.prototype.hasOwnProperty.call(sequences, key)) insertTerminalInput(sequences[key]);
-});
-g("wb-terminal-command-form").addEventListener("submit", event => {
-  event.preventDefault();
-  const input = g("wb-terminal-command"), command = String(input.value || "").trim();
-  if (!command) return;
-  appendTerminalCommand(command);
-  input.value = "";
-  resizeTerminalCommandInput();
-  g("wb-terminal-status").textContent = "命令已回显";
-});
-g("wb-terminal-layout").addEventListener("click",()=>{
-  const terminal=g("wb-terminal"),button=g("wb-terminal-layout"),full=terminal.classList.toggle("wb-terminal-fullscreen");
-  button.textContent=full?"分屏":"全屏";
-  button.setAttribute("aria-label",full?"切换日志分屏":"切换日志全屏");
-  button.setAttribute("aria-pressed",String(full));
-});
-
 document.querySelectorAll("#wb .wb-tab").forEach(b => b.addEventListener("click", () => showTab(b.dataset.wbtab)));
 document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s" && document.body.classList.contains("wb-open")) { e.preventDefault(); save(); } });
 /* 登录框加关闭：右上角 × 或点框外都能关（开发台层级也已高于登录遮罩） */
