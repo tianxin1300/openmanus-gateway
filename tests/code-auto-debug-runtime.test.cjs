@@ -104,6 +104,7 @@ function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cle
       codeTaskId: value => String(value || ''),
       codeGitRefUrl: (_repo, ref) => 'https://api.github.com/git/ref/' + ref,
       codeTaskRecord: async (_env, _user, _repo, taskId, patch) => { calls.push(['task.record', taskId, patch.status, patch.stage]); return { task_id: taskId, ...patch }; },
+      codeWorkbenchWithLock: async (_env, _user, _repo, operation, run) => { calls.push(['workbench.lock', operation]); return await run(); },
       codeTempPreview: () => 'https://code-task.zhineng-et5.pages.dev',
       rand: () => 'abc123'
     }
@@ -143,6 +144,10 @@ test('P2-AUTO-RUNTIME-009: later user edits on the task branch prevent automatic
   assert.equal(result.pending.status, 'rollback_failed');
   assert.equal(h.calls.some(call => call[0] === 'discard'), false);
   assert.ok(h.calls.some(call => call[0] === 'task.record' && call[2] === 'rollback_failed'));
+  const lockIndex = h.calls.findIndex(call => call[0] === 'workbench.lock' && call[1] === 'auto_rollback');
+  const branchReadIndex = h.calls.findIndex(call => call[0] === 'github' && String(call[1]).includes('/git/ref/'));
+  assert.ok(lockIndex >= 0);
+  assert.ok(branchReadIndex > lockIndex, 'branch SHA must be checked only after acquiring the same Workbench write lock');
 });
 
 test('P2-AUTO-RUNTIME-010: cancelled verification retains pending branch when cleanup fails', async () => {
