@@ -98,6 +98,8 @@ function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cle
     {
       codeGhApi, codePendingUpdate, codeAutoDebugRepair, codePendingDiscard,
       codeVerifyErrorLines, CODE_VERIFY_WORKFLOW: 'verify-project.yml',
+      codeTaskId: value => String(value || ''),
+      codeTaskRecord: async (_env, _user, _repo, taskId, patch) => ({ task_id: taskId, ...patch }),
       codeTempPreview: () => 'https://code-task.zhineng-et5.pages.dev',
       rand: () => 'abc123'
     }
