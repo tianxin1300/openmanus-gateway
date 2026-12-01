@@ -123,25 +123,27 @@ jobs:
           done
           echo "FAIL: preview did not return HTTP 200: $PREVIEW_URL" >&2
           exit 1
-      - name: Verify preview opens with Playwright
+      - name: Verify preview opens with Playwright readiness probe
         env:
           PREVIEW_URL: ${{ env.PREVIEW_URL }}
         run: |
           node <<'NODE'
           const { chromium } = require('playwright');
           (async () => {
+            const { waitForPagesPreview } = await import('./scripts/pages-preview-readiness.mjs');
             const browser = await chromium.launch({ headless: true });
             try {
               const page = await browser.newPage();
-              const response = await page.goto(process.env.PREVIEW_URL, {
-                waitUntil: 'domcontentloaded',
-                timeout: 60000
+              const result = await waitForPagesPreview(page, process.env.PREVIEW_URL, {
+                attempts: 12,
+                intervalMs: 5000,
+                requiredConsecutiveSuccesses: 2,
+                navigationTimeoutMs: 10000
               });
-              const status = response ? response.status() : 0;
-              if (status !== 200) {
-                throw new Error(`Playwright navigation failed: HTTP ${status} at ${process.env.PREVIEW_URL}`);
+              if (!result.ready) {
+                throw new Error(`Pages Preview did not become stable after ${result.attempts} attempts: ${process.env.PREVIEW_URL}`);
               }
-              console.log(`PASS: Playwright page.goto opened ${page.url()} with HTTP ${status}`);
+              console.log(`PASS: Playwright verified the app entry point and studio.js on ${page.url()} after ${result.attempts} attempts.`);
             } finally {
               await browser.close();
             }

@@ -296,9 +296,21 @@ async function installApiFixtures(page, state) {
 
 async function openWorkbench(page) {
   // beforeEach seeds the fixture token with addInitScript before the first
-  // navigation. Avoid a second reload here: it races the app's auth/bootstrap
-  // requests and can leave the static workbench entry point unavailable.
+  // navigation. Keep the normal path to one navigation; if Cloudflare briefly
+  // serves its Pages placeholder after a reload, reuse the bounded readiness
+  // probe rather than treating that transient 404 as an application failure.
   await page.goto("/", { waitUntil: "domcontentloaded" });
+  if (await page.locator("#wb-open").count() === 0) {
+    const { waitForPagesPreview } = await import("../scripts/pages-preview-readiness.mjs");
+    const ready = await waitForPagesPreview(page, page.url(), {
+      attempts: 12,
+      intervalMs: 5000,
+      requiredConsecutiveSuccesses: 2
+    });
+    if (!ready.ready) {
+      throw new Error(`Pages Preview did not recover after navigation (${ready.attempts} attempts).`);
+    }
+  }
   // Auth is intentionally stubbed in this isolated UI harness; keep the real workbench UI unobstructed.
   await page.addStyleTag({ content: "#auth-mask { display: none !important; }" });
   await page.evaluate(() => {
@@ -644,13 +656,18 @@ test("mobile editor previews, accepts, safely undoes, and shows saved AI complet
   const editor = page.locator("#wb-editor textarea");
   await expect(editor).toBeVisible();
   await page.evaluate(() => setAuthToken("playwright-ui-token"));
-  const cursor = await editor.evaluate(el => {
-    const at = el.value.indexOf("原始说明");
-    el.setSelectionRange(at, at);
-    return at;
+  const selection = await editor.evaluate(el => {
+    const start = el.value.indexOf("原始说明");
+    const end = start + "原始说明".length;
+    el.setSelectionRange(start, end);
+    return { start, end };
   });
+  const cursor = selection.start;
+  const selectionEnd = selection.end;
   const original = await editor.inputValue();
-  const inserted = original.slice(0, cursor) + "// AI completion suggestion\\nconst completed = true;" + original.slice(cursor);
+  const suggestion = "// AI completion suggestion\\nconst completed = true;";
+  const inserted = original.slice(0, cursor) + suggestion + original.slice(selectionEnd);
+  const cursorInserted = original.slice(0, cursor) + suggestion + original.slice(cursor);
 
   await page.locator("#wb-complete").click();
   await expect.poll(() => state.completionCount).toBe(1);
@@ -658,16 +675,30 @@ test("mobile editor previews, accepts, safely undoes, and shows saved AI complet
     repo: REPO,
     path: "README.md",
     ref: BRANCH,
-    cursor,
+    cursor: selectionEnd,
     selection_start: cursor,
-    selection_end: cursor,
+    selection_end: selectionEnd,
     content: original
   });
   await expect(page.locator("#wb-res pre")).toContainText("const completed = true;");
-  await expect(page.locator("#wb-res button").filter({ hasText: "插入补全" })).toBeVisible();
+  const apply = page.locator("#wb-res button").first();
+  await expect(apply).toBeVisible();
   expect(state.savePayload).toBeNull();
 
-  await page.locator("#wb-res button").filter({ hasText: "插入补全" }).click();
+  // Moving the selection without editing text invalidates the original suggestion.
+  const movedCursor = cursor > 0 ? cursor - 1 : Math.min(original.length, 1);
+  await editor.evaluate((el, at) => el.setSelectionRange(at, at), movedCursor);
+  await apply.click();
+  await expect(editor).toHaveValue(original);
+  await expect(apply).toBeDisabled();
+  await expect(apply).toHaveText("建议已过期");
+  await expect(page.locator("#wb-state")).toContainText("光标或选区已变化");
+
+  await editor.evaluate((el, range) => el.setSelectionRange(range.start, range.end), { start: cursor, end: selectionEnd });
+  await page.locator("#wb-complete").click();
+  await expect.poll(() => state.completionCount).toBe(2);
+  await expect(apply).toHaveText("插入补全");
+  await apply.click();
   await expect(editor).toHaveValue(inserted);
   await expect(page.locator("#wb-state")).toContainText("尚未保存");
   expect(state.savePayload).toBeNull();
@@ -685,11 +716,17 @@ test("mobile editor previews, accepts, safely undoes, and shows saved AI complet
   await expect(page.locator("#wb-state")).toContainText("本次 AI 补全已撤销");
   expect(state.savePayload).toBeNull();
 
-  await editor.evaluate((el, at) => el.setSelectionRange(at, at), cursor);
+  await editor.evaluate((el, at) => { el.focus(); el.setSelectionRange(at, at); }, cursor);
   await page.locator("#wb-complete").click();
-  await expect.poll(() => state.completionCount).toBe(2);
-  await page.locator("#wb-res button").filter({ hasText: "插入补全" }).click();
-  await expect(editor).toHaveValue(inserted);
+  await expect.poll(() => state.completionCount).toBe(3);
+  expect(state.completionPayload).toMatchObject({
+    cursor,
+    selection_start: cursor,
+    selection_end: cursor
+  });
+  await expect(apply).toHaveText("插入补全");
+  await apply.click();
+  await expect(editor).toHaveValue(cursorInserted);
   expect(state.savePayload).toBeNull();
 
   await page.locator("#wb-save").click();
@@ -699,7 +736,7 @@ test("mobile editor previews, accepts, safely undoes, and shows saved AI complet
     branch: BRANCH,
     path: "README.md",
     sha: "fixture-blob-sha",
-    content: inserted
+    content: cursorInserted
   });
   await expect(page.locator("#wb-state")).toContainText("已保存到临时分支");
   const diff = page.locator("#wb-change-list .wb-file-diff");
