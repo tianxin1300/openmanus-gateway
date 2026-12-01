@@ -11,16 +11,22 @@ test('diagnostic report labels its single-file smoke test accurately', () => {
   assert.doesNotMatch(script, /sec\("npm test（node --test tests\/\*\.cjs）"\)/);
 });
 
-test('test-project saves the shared Playwright cache before dispatching branch preview', () => {
+test('main push seeds the shared Playwright browser cache for PR and workflow_dispatch runs', () => {
   const testProject = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'test-project.yml'), 'utf8');
   const branchPreview = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'deploy-branch-preview.yml'), 'utf8');
-  const browserCache = testProject.indexOf('key: ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1-browsers-v2');
-  const browserInstall = testProject.indexOf('- name: Install Chromium and WebKit for iPhone and iPad emulation');
-  const cacheSave = testProject.indexOf('uses: actions/cache/save@v4');
-  const previewDispatch = testProject.indexOf('- name: Dispatch branch preview workflow via GitHub API');
-  assert.ok(browserCache >= 0 && browserCache < browserInstall);
-  assert.ok(browserInstall < cacheSave && cacheSave < previewDispatch);
-  assert.match(testProject, /id: playwright-cache/);
-  assert.match(testProject, /steps\.playwright-cache\.outputs\.cache-hit != 'true'/);
-  assert.ok(branchPreview.includes('key: ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1-browsers-v2'));
+  const sharedKey = 'key: ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1-browsers-v2';
+  assert.ok(testProject.includes(sharedKey));
+  assert.ok(branchPreview.includes(sharedKey));
+  for (const step of [
+    'Install Playwright and Wrangler',
+    'Cache Playwright browsers',
+    'Install Chromium and WebKit for iPhone and iPad emulation'
+  ]) {
+    const start = testProject.indexOf('- name: ' + step);
+    assert.ok(start >= 0, step);
+    const end = testProject.indexOf('\n      - name:', start + 1);
+    const block = testProject.slice(start, end < 0 ? undefined : end);
+    assert.match(block, /github\.event_name == 'push'/, step + ' must seed cache on main push');
+  }
+  assert.doesNotMatch(testProject, /Save Playwright browser cache before branch preview dispatch/);
 });
