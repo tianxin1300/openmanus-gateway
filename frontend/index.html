@@ -721,6 +721,9 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
   #wb-bar .sp{display:none!important}
   #wb-bar strong,#wb-bar #wb-file,#wb-bar #wb-state{max-width:112px!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important}
   #wb-bar button{flex:0 0 auto!important;min-height:36px!important;padding:5px 9px!important;font-size:11px!important}
+  /* Keep the close action reachable even when the action row overflows horizontally. */
+  #wb-bar{padding-right:52px!important}
+  #wb-bar #wb-close{position:fixed!important;top:calc(8px + env(safe-area-inset-top,0px))!important;right:8px!important;z-index:400!important;min-width:36px!important;box-shadow:0 0 0 6px #1b2230!important}
 }
 </style>
 </head>
