@@ -704,7 +704,7 @@ test("mobile editor previews, accepts, safely undoes, and shows saved AI complet
   await expect(page.locator("#wb-state")).toContainText("本次 AI 补全已撤销");
   expect(state.savePayload).toBeNull();
 
-  await editor.evaluate((el, at) => el.setSelectionRange(at, at), cursor);
+  await editor.evaluate((el, at) => { el.focus(); el.setSelectionRange(at, at); }, cursor);
   await page.locator("#wb-complete").click();
   await expect.poll(() => state.completionCount).toBe(3);
   expect(state.completionPayload).toMatchObject({
