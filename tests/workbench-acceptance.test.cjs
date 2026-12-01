@@ -1971,5 +1971,7 @@ test('P2-CHECKPOINT-010: isolated Worker E2E waits for stable edge readiness and
   assert.match(e2e, /consecutiveReady >= 3/);
   assert.match(e2e, /attempt <= 20/);
   assert.match(e2e, /<title>Script not found/i);
+  assert.match(e2e, /<title>Page not found/i);
+  assert.match(e2e, /workers\\.cloudflare\\.com\\/favicon\\.ico/i);
   assert.match(e2e, /attempt <= 6/);
 });
