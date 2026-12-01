@@ -63,8 +63,12 @@ jobs:
           d=json.load(open('/tmp/cf-build-logs.json'))
           r=d.get('result')
           if isinstance(r,dict):
-            entries=r.get('logs') or r.get('lines') or r.get('items') or []
-            if not entries: print('Log response fields: '+', '.join(sorted(r.keys())))
+            print('Log result fields: '+', '.join(sorted(r.keys())))
+            for k,v in r.items():
+              if isinstance(v,list):
+                print(f'Field {k}: list length {len(v)}')
+                if v and isinstance(v[0],dict): print(f'First {k} item fields: '+', '.join(sorted(v[0].keys())))
+            entries=r.get('logs') or r.get('lines') or r.get('items') or r.get('data') or []
           elif isinstance(r,list): entries=r
           else: entries=[]
           keep=re.compile(r'error|failed|failure|cancel|npm|wrangler|build|install|exit|timeout|terminated|skip',re.I)
