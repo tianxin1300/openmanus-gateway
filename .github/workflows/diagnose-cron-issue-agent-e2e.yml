@@ -1,0 +1,105 @@
+name: Cron Issue Agent isolated end-to-end diagnostic
+run-name: cron-issue-agent-e2e · ${{ github.run_id }}
+
+on:
+  push:
+    branches:
+      - diagnostics/cloudflare-production-readonly-20261202
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: cron-issue-agent-isolated-e2e
+  cancel-in-progress: false
+
+jobs:
+  isolated-issue:
+    name: Create, process, verify and close one diagnostic Issue
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout diagnostic branch
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Guard preview target and credentials
+        env:
+          OPENMANUS_API_URL: ${{ secrets.OPENMANUS_API_URL }}
+          OPENMANUS_USER_TOKEN: ${{ secrets.OPENMANUS_USER_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$OPENMANUS_API_URL"
+          test -n "$OPENMANUS_USER_TOKEN"
+          python3 - <<'PY'
+          import os, urllib.parse
+          u = urllib.parse.urlparse(os.environ["OPENMANUS_API_URL"].rstrip("/"))
+          host = (u.hostname or "").lower()
+          if u.scheme != "https" or not host.startswith("openmanus-gateway-pr60-preview.") or not host.endswith(".workers.dev"):
+              raise SystemExit("Blocked: only the dedicated PR60 preview Worker is permitted.")
+          if u.path not in ("", "/") or u.query or u.fragment:
+              raise SystemExit("Blocked: API URL must be an origin only.")
+          print("Preview target confirmed; credentials suppressed.")
+          PY
+      - name: Create one isolated diagnostic Issue
+        id: create
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TITLE="[diagnostic] Cron Issue Agent E2E ${RUN_ID}"
+          BODY="这是一次隔离的只读端到端验收 Issue。请检查仓库中 worker.js 的 codeLLM()，重点分析 OpenRouter、Groq、NVIDIA 的模型轮询、单模型 60 秒超时、限流后切换及模型池耗尽时不重复重试的行为。请引用实际读取到的文件路径和代码证据，给出简短结论与验证点。\n\n限制：只读分析；不得修改文件、提交代码、创建 PR、合并或部署。本 Issue 由诊断工作流自动创建，验收后自动关闭。"
+          PAYLOAD="$(jq -nc --arg title "$TITLE" --arg body "$BODY" '{title:$title,body:$body}')"
+          RESPONSE="$(curl --silent --show-error --fail-with-body --max-time 20 https://api.github.com/repos/$GITHUB_REPOSITORY/issues -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' -H 'Content-Type: application/json' --data "$PAYLOAD")"
+          ISSUE_NUMBER="$(printf '%s' "$RESPONSE" | jq -r '.number // empty')"
+          test -n "$ISSUE_NUMBER"
+          echo "issue_number=$ISSUE_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "Created isolated diagnostic Issue #$ISSUE_NUMBER."
+      - name: Run the real Cron Issue Agent against exactly that Issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ steps.create.outputs.issue_number }}
+          OPENMANUS_API_URL: ${{ secrets.OPENMANUS_API_URL }}
+          OPENMANUS_USER_TOKEN: ${{ secrets.OPENMANUS_USER_TOKEN }}
+          RUN_ID: ${{ github.run_id }}
+        run: node .github/scripts/issue-agent.mjs
+      - name: Verify completed Issue state and result comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ steps.create.outputs.issue_number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ISSUE="$(curl --silent --show-error --fail --max-time 20 "https://api.github.com/repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json')"
+          LABELS="$(printf '%s' "$ISSUE" | jq -r '[.labels[].name] | join(",")')"
+          [[ ",$LABELS," == *",bot:done,"* ]] || { echo "Issue did not reach bot:done; labels=$LABELS"; exit 1; }
+          COMMENTS="$(curl --silent --show-error --fail --max-time 20 "https://api.github.com/repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments?per_page=100" -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json')"
+          printf '%s' "$COMMENTS" | jq -e 'any(.[]; (.body // "") | contains("OpenManus 自动化处理结果"))' >/dev/null
+          echo "PASS: real Issue Agent claimed one Issue, read repository context, completed model analysis, posted its result and applied bot:done."
+          echo "Diagnostic Issue #$ISSUE_NUMBER will be closed in cleanup."
+      - name: Close isolated diagnostic Issue
+        if: always() && steps.create.outputs.issue_number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ steps.create.outputs.issue_number }}
+        shell: bash
+        run: |
+          curl --silent --show-error --max-time 20 -X PATCH "https://api.github.com/repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -H 'Content-Type: application/json' --data '{"state":"closed"}' >/dev/null
+          echo "Closed isolated diagnostic Issue #$ISSUE_NUMBER."
+      - name: Upload agent execution log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cron-issue-agent-e2e-log-${{ github.run_id }}
+          path: agent-logs/
+          if-no-files-found: warn
+          retention-days: 14
