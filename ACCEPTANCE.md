@@ -1383,3 +1383,26 @@ PR #267 的完整 CI 是合并前分支证据；当前 main 合并后的完整 t
 ### Playwright 浏览器缓存作用域
 
 GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不同的缓存作用域；同名 key 并不保证这两类事件能读取对方分支写入的缓存。修复方式是在 `main` push 时也执行 Playwright 浏览器缓存恢复/安装步骤，使默认分支成为两类工作流共同可读的缓存来源。两条工作流继续使用相同的操作系统、架构和 Playwright 版本 key；后续 PR 与独立 Pages Preview 应优先恢复默认分支缓存。首次在 main 建立该缓存可能需要一次安装，之后不得每个 PR 重复下载。
+
+
+## 2026-12-01 第11项/第12项重新核验（以 main 实际代码与运行记录为准）
+
+### 第11项：精准相关测试重跑仍缺失
+
+- 已合并 PR #267、#276；PR #276 head run `46674632176` 完整成功（691/691 Node、0 fail/skip、Build、四设备 Playwright、GitHub lifecycle E2E、Workbench merge transaction E2E）。
+- main push run `46676060710` 完整成功（691/691 Node、0 fail/skip、Build）。这证明全量验证通过，不证明精准相关测试重跑已实现。
+- `.github/workflows/verify-project.yml` 仅接收 `request_id` 和 `ref`，每次执行完整 `npm test` 与 `npm run build`；没有 test file/name filter 或失败测试定位输入。自动修复后重新派发的是全量验证。
+- 因此第11项的失败摘要、重试上限、恢复保护已覆盖，但“只重跑相关测试”仍是明确缺口，不能标记全部完成。
+
+### 第12项：现有能力与真实缺口
+
+- P2-PREF-001～009 已覆盖个人偏好 API、授权、敏感值拒绝、长度上限、个人跨项目共享、项目风格 repo 隔离、个人偏好 API 清空与旧版迁移；Workbench UI 有读取/编辑/保存用例，但缺少清空 UI 专项验收。
+- P2-MEM-001～007 已覆盖项目聊天记忆按 user + repo 隔离、白名单、最近 20 条保留、目标仓库读写和与 Workbench history key 隔离；当前是 Agent 自动追加，不具备用户管理 CRUD UI/API。
+- P2-OVERVIEW-001～009 已覆盖项目全景生成、敏感值脱敏、安全路径、完整性、KV 持久化和失败关闭；`/api/code/project-context` 目前只有 GET，项目 `PROJECT_CONTEXT.md` 没有用户编辑/清空 API/UI。
+- 第12项继续保持部分完成；不重复开发已存在的偏好读写和记忆隔离。
+
+### 缓存与诊断报告
+
+- main push run `46676060710` 保存默认分支 Playwright cache key `Linux-X64-playwright-1.56.1-browsers-v2`。
+- branch preview run `46674727833` 明确 cache hit、browser downloads skipped，Pages HTTP 200 与 Playwright open 均通过。
+- `diag/report.txt` 现明确把 91/91 标记为 code-mode-providers 单文件冒烟测试，不再混同完整 npm test。
