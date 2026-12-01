@@ -13,13 +13,13 @@ function sourceOf(start, end) {
 }
 function loadRunFunctions(fetchImpl, lockImpl) {
   const keys = sourceOf('const codeRunLogKey =', 'function codeRunnerNamespace');
-  const taskHelpers = sourceOf('function codeTaskId(', 'const codeHistoryKey =');
+  const taskHelpers = sourceOf('const CODE_TASK_ID_RE =', 'const codeHistoryKey =');
   const functions = sourceOf('async function codeRunIndexLoad', 'async function codeWorkflowStatus');
   const sandbox = {
     URL, Date, Math, JSON, Promise,
     codeRepoOk: (env, repo) => String(env.CODE_REPOS || '').split(',').map(x => x.trim().toLowerCase()).includes(String(repo || '').trim().toLowerCase()),
-    codeTaskId: value => { const id = String(value || '').trim(); return /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(id) ? id : ''; },
-    codeTaskRecord: async () => null,
+    codeTaskPhase: () => 'testing',
+    codeTaskPhaseLabel: () => '测试中',
     codeRunnerUpdate: async () => ({ ok: true }),
     codeRunnerLockCall: async (...args) => { sandbox.runnerCalls.push(args); return lockImpl ? await lockImpl(...args) : { ok: true }; },
     codeRunnerCall: async (_env, _user, lockScope, action, payload) => {
