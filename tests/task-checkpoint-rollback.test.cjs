@@ -28,7 +28,7 @@ function loadTaskRecord() {
     get: async key => rows.get(key) || null,
     put: async (key, value) => rows.set(key, JSON.parse(value))
   }};
-  vm.runInNewContext(worker.slice(start, end) + '\\nglobalThis.record = codeTaskRecord;', sandbox);
+  vm.runInNewContext(worker.slice(start, end) + String.fromCharCode(10) + 'globalThis.record = codeTaskRecord;', sandbox);
   return { record: sandbox.record, env: sandbox.env, rows };
 }
 
@@ -82,7 +82,7 @@ test('P2-CHECKPOINT-003: task checkpoint snapshot only returns requested task-ow
     codePathProtected: () => false,
     String, Array, Set, Object
   };
-  vm.runInNewContext(worker.slice(start, end) + '\\nglobalThis.snapshot = codeTaskCheckpointSnapshot;', sandbox);
+  vm.runInNewContext(worker.slice(start, end) + String.fromCharCode(10) + 'globalThis.snapshot = codeTaskCheckpointSnapshot;', sandbox);
   const selected = await sandbox.snapshot({}, 'user-a', repo, taskId, ['src/app.js']);
   assert.deepEqual(Object.keys(selected.files), ['src/app.js']);
   assert.equal(selected.base_sha, baseSha);
@@ -96,7 +96,7 @@ test('P2-CHECKPOINT-004: rollback phases remain visible as distinct terminal sta
   assert.ok(start >= 0 && end > start);
   const labelEnd = worker.indexOf('function codeRunIndexSummary(', end);
   const sandbox = { Set, String };
-  vm.runInNewContext(worker.slice(start, labelEnd) + '\\nglobalThis.phase = codeTaskPhase; globalThis.label = codeTaskPhaseLabel;', sandbox);
+  vm.runInNewContext(worker.slice(start, labelEnd) + String.fromCharCode(10) + 'globalThis.phase = codeTaskPhase; globalThis.label = codeTaskPhaseLabel;', sandbox);
   assert.equal(sandbox.phase({ status: 'rolling_back' }), 'rolling_back');
   assert.equal(sandbox.phase({ status: 'rolled_back' }), 'rolled_back');
   assert.equal(sandbox.phase({ status: 'rollback_failed' }), 'rollback_failed');
