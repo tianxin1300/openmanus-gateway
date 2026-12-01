@@ -369,17 +369,23 @@ test('P2-PERM-013: main merge route wrapper requires explicit confirmation befor
 });
 
 
-test('P2-PERM-014: history rollback requires confirmation before lock acquisition', async () => {
+test('P2-PERM-014: history rollback is owner-gated and requires confirmation before history reads or lock acquisition', async () => {
   const policy = policyHelpers();
   let lockCalls = 0, rollbackCalls = 0, historyReads = 0;
   const rollback = load(sourceOf('async function codeRollback(env, user, body) {', 'const CODE_DEPLOY_WORKFLOW'), 'codeRollback', {
+    codeOwnerGuard: policy.codeOwnerGuard,
     codeRepoOk: () => true,
     codeRollbackConfirmation: policy.codeRollbackConfirmation,
     codeHistoryLoad: async () => { historyReads++; return [{ id: 'history-1', repo: 'owner/repo' }]; },
     codeWorkbenchWithLock: async (_env, _user, _repo, _operation, run) => { lockCalls++; return run(); },
     codeRollbackUnlocked: async () => { rollbackCalls++; return { ok: true }; }
   });
-  const env = {};
+  const env = { CODE_OWNER: 'owner' };
+  const nonOwner = await rollback(env, 'intruder', { repo: 'owner/repo', id: 'history-1', confirm_rollback: true });
+  assert.equal(nonOwner.status, 403);
+  assert.equal(historyReads, 0, 'non-owner must be rejected before reading rollback history');
+  assert.equal(lockCalls, 0, 'non-owner must be rejected before acquiring the rollback lock');
+  assert.equal(rollbackCalls, 0, 'non-owner must never reach the Git rollback');
   const denied = await rollback(env, 'owner', { repo: 'owner/repo', id: 'history-1' });
   assert.equal(denied.status, 409);
   assert.equal(denied.confirmation_required, true);
@@ -388,6 +394,7 @@ test('P2-PERM-014: history rollback requires confirmation before lock acquisitio
   assert.equal(rollbackCalls, 0);
   const accepted = await rollback(env, 'owner', { repo: 'owner/repo', id: 'history-1', confirm_rollback: true });
   assert.equal(accepted.ok, true);
+  assert.equal(historyReads, 1);
   assert.equal(lockCalls, 1);
   assert.equal(rollbackCalls, 1);
 });
@@ -507,4 +514,72 @@ test('P2-PERM-018: real HTTP merge route rejects missing confirm_merge before lo
   assert.equal(accepted.merged, true);
   assert.equal(lockCalls, 1);
   assert.equal(mergeCalls, 1);
+});
+
+
+test('P2-PERM-019: authenticated execution routes preserve identity and reject non-owner before dispatch', async () => {
+  const authSource = sourceOf('function sameStr(', 'const getKeys =');
+  const ownerSource = sourceOf('function codeOwnerGuard(', 'function codeCommandConfirmation(');
+  const routeBlock = (start, end) => {
+    const a = worker.indexOf(start), b = worker.indexOf(end, a);
+    assert.ok(a >= 0 && b > a, 'route markers exist: ' + start);
+    return worker.slice(a, b);
+  };
+  const routes = [
+    routeBlock('if (path === "/api/code/retry" && request.method === "POST")', 'if (path === "/api/code/verify" && request.method === "POST")'),
+    routeBlock('if (path === "/api/code/verify" && request.method === "POST")', 'if (path === "/api/code/verify" && request.method === "GET")'),
+    routeBlock('if (path === "/api/code/deploy" && request.method === "POST")', 'if (path === "/api/code/deploy" && request.method === "GET")'),
+    routeBlock('if (path === "/api/code/both" && request.method === "POST")', 'if (path === "/api/code/both" && request.method === "GET")'),
+    routeBlock('if (path === "/api/code/branch/merge" && request.method === "POST")', 'if (path === "/api/code/branch/discard" && request.method === "POST")'),
+    routeBlock('if (path === "/api/code/branch/discard" && request.method === "POST")', 'if (path === "/api/code/tree" && request.method === "GET")'),
+    routeBlock('if (path === "/api/code/rollback" && request.method === "POST")', 'if (path === "/api/code/force-clear" && request.method === "POST")')
+  ];
+  const routeSource = [
+    'async function route(request, env) {',
+    'const url = new URL(request.url); const path = url.pathname;',
+    ...routes,
+    'return new Response("not found", { status: 404 });',
+    '}'
+  ].join('\n');
+  const invoked = [];
+  const ownerGuard = policyHelpers().codeOwnerGuard;
+  const guarded = name => async (env, user) => {
+    const denied = ownerGuard(env, user, name);
+    invoked.push({ name, user, denied: !!denied });
+    return denied ? { ok: false, status: 403, msg: denied } : { ok: true, name };
+  };
+  const handler = load(authSource + '\n' + ownerSource + '\n' + routeSource, 'route', {
+    URL, Request, Response, Headers, Date,
+    agentRoutes: async () => null,
+    json: (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } }),
+    codeRetryRun: guarded('retry'), codeVerifyStart: guarded('verify'),
+    codeDeployStart: guarded('deploy'), codeBothStart: guarded('both'),
+    codeWorkbenchBranchMerge: guarded('merge'), codeWorkbenchBranchDiscard: guarded('discard'),
+    codeRollback: guarded('rollback')
+  });
+  const users = new Map([
+    ['token:owner-token', 'owner'],
+    ['token:intruder-token', 'intruder']
+  ]);
+  const env = { CODE_OWNER: 'owner', KV: { get: async key => users.get(key) || null } };
+  const paths = ['/api/code/retry', '/api/code/verify', '/api/code/deploy', '/api/code/both', '/api/code/branch/merge', '/api/code/branch/discard', '/api/code/rollback'];
+  for (const path of paths) {
+    for (const authorization of ['', 'Bearer invalid-token', 'Bearer expired-token']) {
+      const request = new Request('https://worker.test' + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(authorization ? { Authorization: authorization } : {}) }, body: JSON.stringify({ repo: 'owner/repo', ref: 'main', run_id: '12345', id: 'history-1', kind: 'verify' }) });
+      const response = await handler(request, env);
+      assert.equal(response.status, 401, path + ' rejects missing/invalid/expired authentication');
+    }
+    const before = invoked.length;
+    const intruder = new Request('https://worker.test' + path, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer intruder-token' }, body: JSON.stringify({ repo: 'owner/repo', ref: 'main', run_id: '12345', id: 'history-1', kind: 'verify' }) });
+    const denied = await handler(intruder, env);
+    assert.notEqual(denied.status, 200, path + ' rejects an authenticated non-owner');
+    assert.equal(invoked.length, before + 1);
+    assert.equal(invoked[invoked.length - 1].user, 'intruder', path + ' forwards the authenticated identity');
+    assert.equal(invoked[invoked.length - 1].denied, true);
+    const owner = new Request('https://worker.test' + path, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer owner-token' }, body: JSON.stringify({ repo: 'owner/repo', ref: 'main', run_id: '12345', id: 'history-1', kind: 'verify' }) });
+    const accepted = await handler(owner, env);
+    assert.equal(accepted.status, 200, path + ' dispatches for the configured owner');
+    assert.equal(invoked[invoked.length - 1].user, 'owner');
+    assert.equal(invoked[invoked.length - 1].denied, false);
+  }
 });
