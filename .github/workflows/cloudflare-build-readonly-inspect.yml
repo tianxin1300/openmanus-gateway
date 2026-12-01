@@ -30,7 +30,7 @@ jobs:
           set -euo pipefail
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::CLOUDFLARE_API_TOKEN repository secret is unavailable"; exit 1; }
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::CLOUDFLARE_ACCOUNT_ID repository secret is unavailable"; exit 1; }
-          url="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/builds/$BUILD_UUID"
+          url="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/builds/builds/$BUILD_UUID"
           status="$(curl -sS -o /tmp/cf-build.json -w '%{http_code}' "$url" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Accept: application/json")"
           echo "Cloudflare API HTTP status: $status"
           if [ "$status" != "200" ]; then
