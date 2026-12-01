@@ -1,0 +1,110 @@
+# PROJECT HANDOFF — 2026-12-01（权威状态快照）
+
+> 本文件用于跨对话交接。历史讨论只作背景；当前真实状态以本文件记录的 SHA、PR API 状态、Actions run/check 和仓库代码为准。每次继续工作先刷新 main SHA、PR 清单和相关 run，不得沿用过期状态。
+
+## 1. 不可变执行规则
+- 14 项严格按 PHASE-2-WORKBENCH-CHARTER.md 顺序推进。代码、专属测试、完整 test-project、必要真实 Preview/设备/Runtime 证据全部满足后，才可标记完成。
+- 所有 PR、Draft、关闭 PR 和分支都可作为功能素材；状态不等于代码价值。逐文件比较 base/head 与 main，main 已有的功能去重，缺失且安全的功能提取，不整支盲合并。
+- 同一缺口只保留一个权威实现和一套回归测试。已验收项仅在可复现回归或安全漏洞时重开。
+- 红叉必须读取 job/step 原始日志，记录失败测试名、文件、预期/实际、根因和修复后 run；skipped/not run 不算通过。
+- 不添加新框架、不改无关 UI、不重复安装依赖、不重复造已有测试；优先扩展现有测试文件。
+- 主线合并与生产部署按用户当轮最新授权执行。合并后检查 test-project、Pages、Worker build/deploy 与线上健康；没有 HTTP 200 证据不得写线上健康。
+- worker.js 和冻结 workflow 并非禁区，但仅当本轮真实缺口需要时才最小修改。
+- 每次开始先读取本文件、阶段章程、ACCEPTANCE、硬约束审计；发现冲突时以最新用户明确指令和真实 main 状态为准，并同步修正文档旧约束。
+
+## 2. 当前仓库基线与部署事实
+- 本次读取 main ref：c95d41f046953fe2e32031753f332d91e5a1cfeb。
+- PR #224 合并 SHA：0fe259424667712b15bad9074d585585d01e96f2。
+- PR #224 合并后的 test-project run 46570601916：结论 success；Node test job success、Build checks success；该 push run 中 Pages/Playwright/GitHub lifecycle/Workbench merge E2E 步骤均 skipped（不得记为本次 run 通过）。独立 check-runs：Cloudflare Pages success；Workers Builds success，Build ID 0e08e31d-acbd-4e5d-8bfb-a961637c383e；test success。
+- main 后续前进到 c95d41f。该 SHA 的 check-runs：Cloudflare Pages success；Workers Builds failure，Build ID 50f24b82-f580-49a5-b9ce-dfba6543183f。根因尚未诊断；不得猜测，也不得把 PR #224 的成功冒充当前 main 全绿。
+- 当前 main SHA c95d41f 的完整 test-project run 尚未从本次查询证实。run 46570601916 对应 SHA 是 0fe2594，不是当前 main。
+- PR #224 合并后没有独立 Worker HTTP 200 探活证据；Worker Build success 不等于线上健康。
+
+## 3. 14 项阶段目标进度
+| 项 | 目标 | 状态与现有证据 | 尚缺/下一步 |
+|---:|---|---|---|
+| 01 | 项目全景 | 已实现；P2-CONTEXT-001～003、P2-OVERVIEW-008/009；真实 Worker E2E 46544682773 | 不重复实现；仅查回归/安全漏洞 |
+| 02 | 自动调试 | 已实现，失败分支未全闭环；真实 Worker E2E 46544682773 | 核验超时/取消/Preview/push失败与 checkpoint 终态 |
+| 03 | 聊天与干活打通 | 已实现；任务 ID、分支、变更关联；真实 Worker E2E 46544682773 | 只修复复现的关联丢失/权限绕过 |
+| 04 | 可工作的文件编辑器 | 自动化验收通过；真实 Worker 编辑/保存/回读/验证/丢弃；四配置 Playwright 曾通过 | 仍需真实 iPhone/iPad 实机检查；不重写编辑器 |
+| 05 | 个人偏好记忆读取 | 自动化验收通过；P2-PREF-001～009、PR #215 | 不重做；仅回归/安全问题重开 |
+| 06 | 编辑器代码补全 | 已合并 PR #224；P2-COMPLETE-001～006；PR head Node 663/663、四设备各13/13、Pages Preview HTTP 200 | 不重做；合并后 push run 的 Playwright 等 skipped，必要时补当前 main SHA 验证 |
+| 07 | 手机端顺手操作 | 已合并 PR #219；移除 echo-only 假终端、保留真实日志；PR head Node 663/663、四设备各13/13 | 不重做；仅复现回归时修 |
+| 08 | 改动预览与撤销 | 进行中；main 已有 diff、文件级拒绝、后续用户编辑保护、非 force 回滚；#233/#239/#240 候选 | 合并为唯一 checkpoint 实现；检查 fail-closed、失败终态、用户后续编辑保护，完整验证 |
+| 09 | 执行前确认与权限边界 | 部分实现；#167/#170 权限素材，main 已有部分鉴权/路径检查 | 逐入口比较 main，补真实越权缺口 |
+| 10 | 任务状态与实时日志 | 部分实现；task_id、阶段历史、刷新/取消/重试；#175/#111/#210 素材 | 核验真实状态转换、刷新/重连、重复派发和并发 |
+| 11 | 测试结果闭环 | 部分实现；test-project/verify-project、日志诊断、自动修复上限；#144 素材 | 失败摘要定位、相关测试重跑、重试上限和失败恢复 |
+| 12 | 项目与个人记忆可编辑 | 部分实现/待完整盘点；项目上下文与个人偏好读取已有 | 审查查看/编辑/清空、敏感值拒绝、跨用户/项目隔离 |
+| 13 | 上下文安全补全 | 部分实现；#224 已补上下文补全和撤销 | 核验光标/选区、并发编辑、过期建议拒绝和精准写入 |
+| 14 | 手机上的安全编辑体验 | 部分实现/待完整盘点；#219/#150 与现有编辑器/Playwright 有素材 | 核验自动保存/未保存提示、语法高亮、搜索、路径导航、运行中内容保留 |
+
+> 上表不是把历史 run 扩大成当前 main 验收。未完成项目不得提前标记完成。
+
+## 4. 当前 Open PR 真实状态（GitHub API 快照；均 Open + Draft）
+| PR | 分支 | head（短 SHA） | base | 归类 |
+|---:|---|---|---|---|
+| #240 | workbench/task-checkpoint-rollback-20261201-v2 | b9c6c2b4 | main | 第8项主候选；7 commits ahead，worker.js + tests + ACCEPTANCE |
+| #239 | workbench/task-checkpoint-rollback-hardening-20261201 | 9326ca31 | main | 第8项 hardening 素材；worker.js 改动比 #240 更大 |
+| #233 | workbench/task-checkpoint-rollback-20261201 | 854404f3 | main | 第8项较早候选；与 #240 高度重复 |
+| #221 | docs/phase2-handoff-20261201 | a42f9073 | main | 旧文档分支，ahead 8/behind 15 且 diverged，不直接合并 |
+| #210 | integration/task-id-lineage-consolidation-20261130 | af065a30 | code/unified-task-id-lifecycle-phase2-20261129 | 第10项素材，非 main base |
+| #175 | code/task-lifecycle-20261130 | a2996734 | code/permission-boundaries-20261129 | 第10项素材 |
+| #170 | code/permission-boundaries-20261129 | 2f915d84 | code/workbench-permission-guards-20261129 | 第9项权限素材 |
+| #167 | code/workbench-permission-guards-20261129 | 08934f6c | code/workbench-undo-safety-20261129 | 第9项权限素材 |
+| #165 | code/workbench-undo-safety-20261129 | ce691e50 | code/mobile-workbench-quick-actions-20261129 | 第8项早期素材；部分回滚测试已在 main |
+| #157 | code/mobile-workbench-quick-actions-20261129 | ff6f4446 | code/editor-ai-completion-20261129 | 第7项素材，查独有差异 |
+| #155 | code/editor-ai-completion-20261129 | 2783d9b1 | code/workbench-user-preferences-20261129 | 第6/13项素材，防重复 |
+| #150 | code/mobile-workbench-edit-run-20261129 | f78c0273 | code/chat-work-integration-20261129 | 第4/14项素材 |
+| #148 | code/chat-work-integration-20261129 | 9a04b6c0 | code/auto-debug-item2-20261129 | 第3项素材，查遗漏 |
+| #144 | code/auto-debug-item2-20261129 | f8794b3f | code/project-overview-20261129 | 第2/11项自动修复素材 |
+| #141 | code/project-overview-20261129 | 32887ca9 | code/run-index-repo-isolation-20261129 | 第1/12项素材 |
+| #136 | code/workbench-541-expansion-20261129 | 19320c7c | code/workbench-behavior-tests-20261129 | 测试素材，不以数量代替缺口 |
+| #133 | code/workbench-behavior-tests-20261129 | 64e5c778 | code/run-index-repo-isolation-20261129 | 行为测试素材 |
+| #132 | feat/searxng-web-search-evidence-20261129 | abe57e550 | main | 搜索素材；用户已淘汰 SearXNG，不移植供应商专属功能 |
+| #111 | code/unified-task-id-lifecycle-phase2-20261129 | dd621f4f | code/run-index-repo-isolation-20261129 | 第10项 task_id 素材 |
+| #106 | code/phase2-acceptance-matrix-20261129 | a9c81519 | code/run-index-repo-isolation-20261129 | 验收文档素材 |
+| #102 | code/run-index-repo-isolation-20261129 | 74422984 | code/dynamic-project-registry-preview-phase2-20261128 | 第10项任务历史隔离素材 |
+| #69 | code/dynamic-project-registry-preview-phase2-20261128 | b7944cb8 | code/workbench-acceptance-phase1-20261128 | 多项目注册素材 |
+| #61 | code/workbench-acceptance-phase1-20261128 | 215d2fbd | main | E2E/验收素材 |
+
+## 5. 已合并、关闭和重复分支
+- 已合并：#219（第7项）、#224（第6项）、#215（第1–5项整合）、#208/#32（Workbench 基础）、#105/#82/#58/#59/#77（队列、隔离 Worker Preview、Cron Agent、登录令牌显示、受控 workflow dispatch）。
+- #230：Closed + unmerged；其 head SHA 当前等于 main SHA c95d41f，故其代码基线已进入 main，但 PR 本身不是 merged。禁止再次搬运 #230 的同一提交。
+- #233/#239/#240：均 Open + Draft，都是第8项候选，不得三支分别合并。#239 worker.js +182/-21；#240 worker.js +89/-13；先逐函数比较，再选一个唯一候选。
+- #221：旧文档分支已落后 main，本文档作为新交接快照替代；不可直接合并其过期文档。
+- #244/#243/#242/#241/#238/#237/#236/#235/#234/#232/#231/#229/#228/#227/#226/#225/#223/#222/#220 及 #218/#217/#212/#211/#209/#207/#206/#205/#204/#202/#201/#200/#199/#198/#197/#196/#195/#194/#193/#192/#191/#190/#189/#188/#187/#186/#185/#184/#183/#182/#181/#180/#179/#178/#177/#176/#174/#173/#172/#171/#169/#168/#166：Closed + unmerged E2E cleanup PR，不是产品功能分支，不应合并。
+- 其他已关闭未合并 PR（如 #213/#214/#203/#153/#114/#67/#60/#65）需按 main 文件差异判断，不得将 closed 误记 merged；#203/#153 等已有实现重复的素材不再搬运。
+
+## 6. 测试与失败记录
+- PR #224 head caa239cb：run 46568023791，663/663 Node、0 fail、0 skipped；四设备 Playwright 各13/13；GitHub lifecycle、Workbench merge/CAS E2E；独立 Pages Preview run 46568068415 HTTP 200。
+- PR #219 head 7b4f85fb：run 46563150000，663/663 Node；四设备 Playwright 各13/13；GitHub lifecycle 与 Workbench merge E2E 通过。
+- PR #240 旧 head 82677f7b：run 46620759074，669/669 Node，Build、四设备 Playwright、GitHub lifecycle、Workbench merge/CAS E2E 通过；独立 Pages Preview run 46620823980 HTTP 200。当前 head 已更新为 b9c6c2b4，旧 SHA 成功不代表当前 head 验收。
+- PR #233 旧 head 0421b36：run 46575624341，668/668 Node，四设备 Playwright、GitHub lifecycle、Workbench merge E2E 通过；Pages Preview run 46575679479 HTTP 200。不能替代 #239/#240 当前 head。
+- 已修失败：#233 run 46567965542 正则语法错误；#240 run 46617644196 KV fixture 空 env、46619083851 测试沙箱漏 helper、46620596784 Workbench fixture 漏 checkpoint helper。分别在后续 run 修复。
+- 当前 main SHA c95d41f 的 Workers Builds failure：Build ID 50f24b82-f580-49a5-b9ce-dfba6543183f，根因未诊断。必须先读日志，不能猜测。
+- #239/#240 最新 head 的全量 CI 尚未证实；不得复用旧 head 结果。
+
+## 7. 下一步执行顺序
+1. 只读调查 main Workers Build ID 50f24b82-f580-49a5-b9ce-dfba6543183f，确认 source ref、trigger、状态、失败 step；只 GET，不改 Cloudflare 资源。
+2. 比较 #239 与 #240 的完整 worker.js/测试差异，确定是否存在包含关系；提取唯一实现分支，去重 #233，不合并三份。
+3. 验证 checkpoint 创建、手动首次写入、后续写入不覆盖、自动修复失败、超时、取消、push/verify/preview failure、用户后续编辑、清理失败；只补缺失用例。
+4. 唯一候选跑完整 test-project：Node、Build、四设备 Playwright、GitHub lifecycle、Workbench merge/CAS、独立 Pages Preview HTTP 200。
+5. 单独验证 Cloudflare Worker Preview 真实候选分支；不得把 E2E 临时 trigger 被清理的 cancelled check 当作候选 Preview 通过，不得把生产 KV 用作 Preview KV。
+6. 完整验收后更新 ACCEPTANCE、阶段章程和本 handoff，记录精确 SHA/run/失败修复；再按用户授权合并并核验部署/HTTP 200。
+7. 第8项关闭后推进第9项，沿用同一验收门槛。
+
+## 8. 不可重复执行事项
+- 不重新实现项目全景（01）、自动调试器（02）、聊天任务入口（03）、文件编辑器（04）、偏好读取（05）、AI 补全（06）、手机运行日志（07）。
+- 不重复实现 task_id/task lifecycle 主链；#175/#111/#210 只作为缺口素材。
+- 不重新搬运 #230（head 已等于 main）；不重复合并 #233/#239/#240 同类 checkpoint 代码。
+- 不新增第二个 rollback engine、第二个 task record schema、第二套自动修复轮询器。
+- 不重新添加 echo-only terminal；保留真实 Pages/Worker/任务日志。
+- 不重复安装 Playwright/浏览器；复用项目缓存和现有工作流。
+- 不把 closed PR 标成 merged；不把 E2E cleanup PR 合入产品代码。
+- 不把旧 SHA 测试成功当作当前 SHA 成功；不把 skipped 当通过；不把 Build success 当 HTTP 200。
+- 用户已明确所有分支都参与素材审查，历史 charter 中冻结 #32/#60 的旧约束已过期；#32 已 merged，#60 closed unmerged，但不重复搬运其已有功能。
+
+## 9. 快照元数据
+- GitHub API 快照时间：2026-12-01；main SHA c95d41f046953fe2e32031753f332d91e5a1cfeb。
+- 本次 API 返回的最近 100 个 PR 中有 24 个 Open（全部 Draft）；后续开始工作必须重新分页查询全部 PR，不得把本快照当永久实时数据。
+- 原对话负责历史；本文件负责当前进度。每次推进后更新，不要只口头汇报。
