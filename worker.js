@@ -736,10 +736,25 @@ async function codeWorkbenchBranchCurrent(env, user, repo) {
     }
     return { ok: false, active: false, repo, msg: "GitHub 临时分支状态检查失败，已保留本地分支记录：" + (ref.msg || ("HTTP " + ref.status)) };
   }
+  if (record.status === "checkpoint_cleanup_required") {
+    return { ok: false, active: false, repo, branch: record.branch, checkpoint_failed: true, msg: "该临时分支的任务检查点未能持久化，已禁止继续写入；请先清理该分支。" };
+  }
   if (!codeTaskId(record.task_id)) {
-    record.task_id = codeNewTaskId();
-    try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); await codeTaskRecord(env, user, repo, record.task_id, { project: record.project || repo, status: "running", stage: "branch_linked", branch: record.branch, base_branch: record.baseBranch || "main", base_sha: record.baseCommit || "", event: { type: "legacy_branch_linked", branch: record.branch } }); }
-    catch (error) { return { ok: false, active: false, repo, msg: "为现有临时分支补建 task_id 失败，分支记录已保留：" + (error && error.message || "KV 写入失败") }; }
+    const linkedTaskId = codeNewTaskId(), baseSha = String(record.baseCommit || "");
+    if (!/^[0-9a-f]{40}$/i.test(baseSha)) return { ok: false, active: false, repo, branch: record.branch, checkpoint_failed: true, msg: "现有临时分支缺少有效基线 SHA，无法建立安全检查点；请重新创建任务分支。" };
+    try {
+      const checkpointRecord = await codeTaskRecord(env, user, repo, linkedTaskId, {
+        project: record.project || repo, status: "running", stage: "branch_linked", branch: record.branch,
+        base_branch: record.baseBranch || "main", base_sha: baseSha,
+        checkpoint: { base_ref: record.baseBranch || "main", base_sha: baseSha, branch: record.branch, files: {} },
+        event: { type: "legacy_branch_linked", branch: record.branch }
+      });
+      if (!checkpointRecord || !checkpointRecord.checkpoint) throw new Error("任务检查点未能持久化");
+      record.task_id = linkedTaskId;
+      await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 });
+    } catch (error) {
+      return { ok: false, active: false, repo, branch: record.branch, checkpoint_failed: true, msg: "为现有临时分支补建任务检查点失败，已阻止后续写入：" + (error && error.message || "KV 写入失败") };
+    }
   }
   if (record.preview_request_id && record.preview_status === "pending" && record.preview_mode === "pages") {
     const refreshed = await codeWorkbenchPagesPreviewRefresh(env, record);
@@ -762,12 +777,34 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
   if (old && old.branch) {
     const ref = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + old.branch));
     if (ref.ok) {
-      if (!codeTaskMatches(old.task_id, body.task_id)) return { ok: false, conflict: true, status: 409, msg: "当前项目已有其他 task_id 的活动分支，请先完成或丢弃该任务。" };
-      if (!codeTaskId(old.task_id)) { old.task_id = taskId; await env.KV.put(key, JSON.stringify(old), { expirationTtl: 2592000 }); await codeTaskRecord(env, user, repo, taskId, { project, status: "running", stage: "branch_linked", branch: old.branch, base_branch: old.baseBranch || "main", base_sha: old.baseCommit || "", checkpoint: { base_ref: old.baseBranch || "main", base_sha: old.baseCommit || "", branch: old.branch, files: {} }, event: { type: "legacy_branch_linked", branch: old.branch } }); }
-      return { ok: true, active: true, existing: true, ...old };
+      if (old.status === "checkpoint_cleanup_required") {
+        const removed = await codeDeleteBranch(env, repo, old.branch).catch(() => ({ ok: false, msg: "GitHub 清理请求异常" }));
+        if (!removed.ok && removed.status !== 404) return { ok: false, checkpoint_failed: true, branch: old.branch, msg: "上一次检查点失败后的临时分支仍未清理：" + (removed.msg || "未知错误") };
+        await env.KV.delete(key);
+      } else {
+        if (!codeTaskMatches(old.task_id, body.task_id)) return { ok: false, conflict: true, status: 409, msg: "当前项目已有其他 task_id 的活动分支，请先完成或丢弃该任务。" };
+        if (!codeTaskId(old.task_id)) {
+          const baseSha = String(old.baseCommit || "");
+          if (!/^[0-9a-f]{40}$/i.test(baseSha)) return { ok: false, checkpoint_failed: true, branch: old.branch, msg: "现有临时分支缺少有效基线 SHA，无法建立安全检查点；请先清理后重新创建。" };
+          const checkpointRecord = await codeTaskRecord(env, user, repo, taskId, {
+            project, status: "running", stage: "branch_linked", branch: old.branch,
+            base_branch: old.baseBranch || "main", base_sha: baseSha,
+            checkpoint: { base_ref: old.baseBranch || "main", base_sha: baseSha, branch: old.branch, files: {} },
+            event: { type: "legacy_branch_linked", branch: old.branch }
+          }).catch(() => null);
+          if (!checkpointRecord || !checkpointRecord.checkpoint) return { ok: false, checkpoint_failed: true, branch: old.branch, msg: "现有临时分支的任务检查点无法持久化，已拒绝继续使用。" };
+          old.task_id = taskId;
+          await env.KV.put(key, JSON.stringify(old), { expirationTtl: 2592000 });
+        } else {
+          const existingTask = await codeTaskRecord(env, user, repo, old.task_id, {}).catch(() => null);
+          if (!existingTask || !existingTask.checkpoint) return { ok: false, checkpoint_failed: true, branch: old.branch, msg: "现有任务缺少有效检查点，已拒绝继续使用该临时分支。" };
+        }
+        return { ok: true, active: true, existing: true, ...old };
+      }
+    } else {
+      if (ref.status !== 404) return { ok: false, msg: "检查已有临时分支失败，原记录已保留：" + (ref.msg || ("HTTP " + ref.status)) };
+      await env.KV.delete(key);
     }
-    if (ref.status !== 404) return { ok: false, msg: "检查已有临时分支失败，原记录已保留：" + (ref.msg || ("HTTP " + ref.status)) };
-    await env.KV.delete(key);
   }
   const made = await codeCreateTempBranch(env, repo, project, base);
   if (!made.ok) return made;
@@ -784,7 +821,24 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
     }
     return { ok: false, orphaned: false, branch: made.branch, msg: "临时分支记录保存失败，已清理刚创建的 GitHub 分支：" + (error && error.message || "KV 写入失败") };
   }
-  await codeTaskRecord(env, user, repo, taskId, { project, status: "running", stage: "branch_created", branch: record.branch, base_branch: record.baseBranch, base_sha: record.baseCommit, checkpoint: { base_ref: record.baseBranch, base_sha: record.baseCommit, branch: record.branch, files: {} }, event: { type: "branch_created", branch: record.branch, base_sha: record.baseCommit, checkpoint: true } });
+  try {
+    const checkpointRecord = await codeTaskRecord(env, user, repo, taskId, {
+      project, status: "running", stage: "branch_created", branch: record.branch,
+      base_branch: record.baseBranch, base_sha: record.baseCommit,
+      checkpoint: { base_ref: record.baseBranch, base_sha: record.baseCommit, branch: record.branch, files: {} },
+      event: { type: "branch_created", branch: record.branch, base_sha: record.baseCommit, checkpoint: true }
+    });
+    if (!checkpointRecord || !checkpointRecord.checkpoint) throw new Error("任务检查点未能持久化");
+  } catch (checkpointError) {
+    const removed = await codeDeleteBranch(env, repo, made.branch).catch((error) => ({ ok: false, msg: error && error.message || "GitHub 清理请求异常" }));
+    if (removed.ok || removed.status === 404) {
+      await env.KV.delete(key).catch(() => null);
+      return { ok: false, checkpoint_failed: true, branch_deleted: true, branch: made.branch, msg: "任务检查点保存失败，已清理临时分支并停止后续写入：" + (checkpointError && checkpointError.message || "KV 写入失败") };
+    }
+    record.status = "checkpoint_cleanup_required";
+    await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }).catch(() => null);
+    return { ok: false, checkpoint_failed: true, orphaned: true, branch: made.branch, msg: "任务检查点保存失败；临时分支清理也失败，已标记为禁止写入的待清理分支：" + (removed.msg || "未知错误") };
+  }
   return { ok: true, active: true, ...record };
 }
 async function codeWorkbenchBranchCreate(env, user, body = {}) {
@@ -860,6 +914,21 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
   const file = await codeGetFile(env, repo, path, branch);
   if (!file.ok || !file.exists) return { ok: false, msg: "读取当前临时分支文件失败：" + (file.msg || "文件不存在") };
   if (String(file.sha || "") !== String(body.sha)) return { ok: false, conflict: true, status: 409, current_sha: file.sha || "", msg: "文件已被其他操作修改；为防止覆盖，请重新读取后再保存" };
+  const taskId = codeTaskId(current.task_id);
+  if (!taskId) return { ok: false, checkpoint_failed: true, msg: "当前临时分支缺少有效 task_id，已拒绝写入。" };
+  let checkpointRecord;
+  try {
+    checkpointRecord = await codeTaskRecord(env, user, repo, taskId, {
+      status: "running", stage: "editing", branch,
+      checkpoint_files: [{ path, base_blob_sha: file.sha }],
+      event: { type: "file_checkpointed", path, base_blob_sha: file.sha, actor: String(user) }
+    });
+  } catch (checkpointError) {
+    return { ok: false, checkpoint_failed: true, msg: "文件原始版本检查点保存失败，未写入文件：" + (checkpointError && checkpointError.message || "KV 写入失败") };
+  }
+  if (!checkpointRecord || !checkpointRecord.checkpoint || !Object.prototype.hasOwnProperty.call(checkpointRecord.checkpoint.files || {}, path)) {
+    return { ok: false, checkpoint_failed: true, msg: "文件原始版本检查点未能持久化，未写入文件。" };
+  }
   const saved = await codeUpdateFile(env, repo, path, body.content, String(body.message || ("Workbench: update " + path)), branch, file.sha);
   if (!saved.ok) return { ok: false, msg: "保存到临时分支失败：" + (saved.msg || "GitHub 写入失败") };
   const updated = await codeGetFile(env, repo, path, branch);
@@ -875,8 +944,18 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
       auditSaved = true;
     } else auditWarning = "临时分支记录已变化，未能确认操作者审计记录";
   } catch (auditError) { auditWarning = String(auditError && auditError.message || auditError).slice(0, 160); }
-  if (codeTaskId(current.task_id)) await codeTaskRecord(env, user, repo, current.task_id, { status: "running", stage: "editing", branch, checkpoint_files: [{ path, base_blob_sha: file.sha }], event: { type: "file_saved", path, previous_sha: file.sha, new_sha: updated.sha, actor: String(user), audit_saved: auditSaved } });
-  return { ok: true, saved: true, task_id: codeTaskId(current.task_id) || "", sha: updated.sha, url: saved.url || "", audit_saved: auditSaved, audit_warning: auditWarning };
+  let taskEventSaved = true, taskWarning = "";
+  try {
+    const taskEvent = await codeTaskRecord(env, user, repo, taskId, {
+      status: "running", stage: "editing", branch,
+      event: { type: "file_saved", path, previous_sha: file.sha, new_sha: updated.sha, actor: String(user), audit_saved: auditSaved }
+    });
+    if (!taskEvent) { taskEventSaved = false; taskWarning = "文件已保存，但任务事件记录未能更新；原始版本检查点已保留。"; }
+  } catch (taskError) {
+    taskEventSaved = false;
+    taskWarning = "文件已保存，但任务事件记录更新失败；原始版本检查点已保留。";
+  }
+  return { ok: true, saved: true, task_id: taskId, sha: updated.sha, url: saved.url || "", audit_saved: auditSaved, audit_warning: [auditWarning, taskWarning].filter(Boolean).join("；"), task_event_saved: taskEventSaved };
 }
 async function codeWorkbenchBranchSaveFile(env, user, body = {}) {
   const repo = String(body.repo || "");
