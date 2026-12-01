@@ -25,6 +25,7 @@ function loadFunction(startText, endText, stubs) {
 function failedPending(overrides = {}) {
   return {
     id: 'pending-1',
+    task_id: 'task-12345678',
     project: '聚合体',
     repo: 'tianxin1300/openmanus-gateway',
     branch: 'code/task-1',
@@ -99,7 +100,7 @@ function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cle
     '\nfunction codePendingView(',
     {
       codeGhApi, codePendingUpdate, codeAutoDebugRepair, codePendingDiscard,
-      codeVerifyErrorLines, codeTaskRecord, CODE_VERIFY_WORKFLOW: 'verify-project.yml',
+      codeVerifyErrorLines, codeTaskRecord, codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '', CODE_VERIFY_WORKFLOW: 'verify-project.yml',
       codeTempPreview: () => 'https://code-task.zhineng-et5.pages.dev',
       rand: () => 'abc123'
     }
@@ -347,7 +348,7 @@ test('P2-AUTO-RUNTIME-008: failed branch cleanup is recorded as rollback_failed 
 test('P2-UNDO-003: task checkpoint is persisted once and cannot be replaced by a later task update', async () => {
   const invoke = loadFunction(
     'async function codeTaskRecord(',
-    '\\nasync function codeTaskLoad(',
+    '\nasync function codeTaskLoad(',
     {
       codeTaskId: value => /^task-[a-z0-9-]+$/.test(String(value || '')) ? String(value) : '',
       codeRepoOk: () => true,
@@ -377,7 +378,7 @@ test('P2-UNDO-003: task checkpoint is persisted once and cannot be replaced by a
 test('P2-UNDO-004: checkpoint rejects protected paths and malformed baseline SHAs', async () => {
   const invoke = loadFunction(
     'async function codeTaskRecord(',
-    '\\nasync function codeTaskLoad(',
+    '\nasync function codeTaskLoad(',
     {
       codeTaskId: value => String(value || ''),
       codeRepoOk: () => true,
