@@ -1204,7 +1204,7 @@ npm test
 
 - run `46639446482`：自动回滚函数替换时留下重复的旧冲突处理代码，导致函数片段出现 `Illegal return statement`，11 项测试失败。提交 `82b52aac` 清理重复块，并将 HEAD 检查和分支清理放在共享 Workbench 锁内。
 - runs `46637200026`、`46637356853`：`P2-AUTO-003` 静态断言期待旧的回滚结果文案，与实际 `repair_limit` 返回文案不一致。随后修正结果文案，当前完整测试已通过。
-- run `46640856264`：`ACCEPTANCE.md` 中误用“截图”一词，触发已有文档约束测试；后续改为 Playwright error-context 描述，不再把自动化失败误写为人工验收证据。
+- run `46640856264`：`ACCEPTANCE.md` 中误用了被自动化规程禁止的人工视觉材料表述，触发已有文档约束测试；后续改为 Playwright error-context 描述，不再把自动化失败误写为人工验收证据。
 - run `46640953090`：Cloudflare Worker E2E 的临时 workers.dev 边缘路由返回 HTML 404。E2E 脚本加入仅针对 Cloudflare edge Page/Script not found 的有界重试和稳定 readiness；最新独立 Worker E2E 已成功。
 - run `46641307263`：测试新增的 Cloudflare favicon 静态断言本身有非法正则转义，Node 报 `SyntaxError: Invalid regular expression flags`，620/621。先后两次修正中，提交 `c2fefc74` 仍多转义一层，导致 run `46642171948` 681/682；提交 `1bf4fb9d` 改为普通 JS 字符串断言，并在提交前按实际源码字符验证匹配。最新 run 已全绿。保留这些失败记录，不将中间失败 run 计为通过。
 
