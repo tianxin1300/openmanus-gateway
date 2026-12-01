@@ -1352,7 +1352,7 @@ npm test
 
 This section supersedes earlier entries in this file that state PR #259 remained open/Draft and that no production deployment occurred.
 
-- PR #259 was automatically merged at 2026-12-01 14:34:01 UTC as `ae657f02d034682998bda62c3b93ede488691ce4`; main subsequently advanced to `f87b8b38a5e7f5478b338186a64102338962a40e`.
+- PR #259 was merged at 2026-12-01 14:34:01 UTC as `ae657f02d034682998bda62c3b93ede488691ce4`; main subsequently advanced to `f87b8b38a5e7f5478b338186a64102338962a40e`.
 - The merge followed an unintended Draft-to-Ready state change during a PR description update. Repository auto-merge was enabled. No merge action was invoked by the assistant. This was an operational error; the PR is now closed/merged.
 - Full PR-head test-project run `46665841572` (rerun attempt) passed: 685/685 Node tests, Build checks, Chromium iPhone 14, WebKit iPhone 14, WebKit iPhone 13 Pro, WebKit iPad 9, GitHub branch/PR lifecycle E2E, and Workbench merge transaction E2E.
 - Independent Pages Preview run `46665886877` passed, including HTTP 200 and Playwright open. Main post-merge test-project run `46668868054` completed success for the main-push Node/Build checks.
