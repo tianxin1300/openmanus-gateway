@@ -2004,13 +2004,13 @@ function codeVerifyRedact(text) {
 }
 function codeVerifyErrorLines(text) {
   const lines = String(text || "").split(/\r?\n/).map((x) => x.trimEnd());
-  const errorPattern = /(not ok \\d+ -|npm ERR!|error|failed|failure|exception|syntaxerror|exit code|✖|✗)/i;
-  const locationPattern = /(?:^|[\\s("'(/])(?:\\.{0,2}\\/)?[\\w@.-]+(?:\\/[\\w@.-]+)*\\.(?:[cm]?[jt]sx?|html?|css|json|ya?ml|py|sh)(?::\\d+){1,2}\\b|File ["'][^"']+["'], line \\d+/i;
+  const errorPattern = /(not ok \d+ -|npm ERR!|error|failed|failure|exception|syntaxerror|exit code|✖|✗)/i;
+  const locationPattern = /(?:^|[\s("'(/])(?:\.{0,2}\/)?[\w@.-]+(?:\/[\w@.-]+)*\.(?:[cm]?[jt]sx?|html?|css|json|ya?ml|py|sh)(?::\d+){1,2}\b|File ["'][^"']+["'], line \d+/i;
   const selected = new Set();
   lines.forEach((line, index) => {
     if (!line || (!errorPattern.test(line) && !locationPattern.test(line))) return;
-    const before = /^\\s*not ok \\d+ - /.test(line) ? 12 : 3;
-    const after = /^\\s*not ok \\d+ - /.test(line) ? 10 : 4;
+    const before = /^\s*not ok \d+ - /.test(line) ? 12 : 3;
+    const after = /^\s*not ok \d+ - /.test(line) ? 10 : 4;
     for (let n = Math.max(0, index - before); n <= Math.min(lines.length - 1, index + after); n++) {
       if (lines[n]) selected.add(n);
     }
@@ -2019,19 +2019,19 @@ function codeVerifyErrorLines(text) {
   return indexes.slice(-120).map((i) => codeVerifyRedact(lines[i]).slice(0, 1000));
 }
 function codeVerifyFailureTargets(value) {
-  const lines = String(value || "").split(/\\r?\\n/);
+  const lines = String(value || "").split(/\r?\n/);
   const failures = [];
   for (let index = 0; index < lines.length; index++) {
-    const match = lines[index].match(/^\\s*not ok \\d+ - (.+?)\\s*$/);
+    const match = lines[index].match(/^\s*not ok \d+ - (.+?)\s*$/);
     if (!match) continue;
     const name = match[1].trim();
-    if (!name || name.length > 240 || /[\\r\\n\\u0000-\\u001f]/.test(name)) return null;
+    if (!name || name.length > 240 || /[\r\n\u0000-\u001f]/.test(name)) return null;
     let file = "";
     for (let next = index + 1; next < Math.min(lines.length, index + 13); next++) {
-      if (/^\\s*not ok \\d+ - /.test(lines[next])) break;
-      const location = lines[next].match(/\\blocation:\\s*['"]?([^'"]+?)['"]?\\s*$/);
+      if (/^\s*not ok \d+ - /.test(lines[next])) break;
+      const location = lines[next].match(/\blocation:\s*['"]?([^'"]+?)['"]?\s*$/);
       if (!location) continue;
-      const found = location[1].match(/(?:^|\\/)(tests\\/[A-Za-z0-9._/-]+\\.test\\.cjs):\\d+:\\d+/);
+      const found = location[1].match(/(?:^|\/)(tests\/[A-Za-z0-9._/-]+\.test\.cjs):\d+:\d+/);
       if (found) file = found[1];
       break;
     }
@@ -2665,7 +2665,7 @@ async function codeAutoDebugRepair(env, user, pending) {
   const headSha = String(ref.data && ref.data.object && ref.data.object.sha || "");
   if (!ref.ok || !/^[0-9a-f]{40}$/i.test(headSha)) return { ok: false, msg: "自动修复后无法确认临时分支 SHA" };
   const requestId = "repair-" + String(pending.id).replace(/[^A-Za-z0-9._-]/g, "").slice(0, 40) + "-" + Number(auto.attempts || 0) + "-" + rand(6);
-  const targets = codeVerifyFailureTargets((auto.error_lines || []).join("\\n"));
+  const targets = codeVerifyFailureTargets((auto.error_lines || []).join("\n"));
   const dispatched = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW + "/dispatches", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -2673,8 +2673,8 @@ async function codeAutoDebugRepair(env, user, pending) {
       inputs: {
         request_id: requestId,
         ref: branch,
-        test_files: targets ? targets.files.join("\\n") : "",
-        test_names: targets ? targets.names.join("\\n") : ""
+        test_files: targets ? targets.files.join("\n") : "",
+        test_names: targets ? targets.names.join("\n") : ""
       }
     })
   });
