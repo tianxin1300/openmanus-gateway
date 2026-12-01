@@ -42,7 +42,9 @@ function failedPending(overrides = {}) {
 function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cleared: true } } = {}) {
   const pending = failedPending();
   const calls = [];
+  const taskRecords = [];
   const env = { KV: { put: async (...args) => calls.push(['kv.put', ...args]) } };
+  const codeTaskRecord = async (_env, _user, _repo, taskId, patch) => { taskRecords.push({ taskId, ...patch }); return patch; };
   const codeGhApi = async (_env, url, options = {}) => {
     calls.push(['github', url, options.method || 'GET']);
     if (url.includes('/actions/workflows/verify-project.yml/runs?')) return {
@@ -97,12 +99,12 @@ function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cle
     '\nfunction codePendingView(',
     {
       codeGhApi, codePendingUpdate, codeAutoDebugRepair, codePendingDiscard,
-      codeVerifyErrorLines, CODE_VERIFY_WORKFLOW: 'verify-project.yml',
+      codeVerifyErrorLines, codeTaskRecord, CODE_VERIFY_WORKFLOW: 'verify-project.yml',
       codeTempPreview: () => 'https://code-task.zhineng-et5.pages.dev',
       rand: () => 'abc123'
     }
   );
-  return { invoke, pending, calls, env };
+  return { invoke, pending, calls, env, taskRecords };
 }
 
 test('P2-AUTO-RUNTIME-001: a real failed verification enters repair once and advances to a new verification request', async () => {
@@ -166,6 +168,8 @@ test('P2-AUTO-RUNTIME-003: exhausted repair attempts roll back only the task bra
   assert.match(result.result.message, /原基线和用户已有改动未覆盖/);
   assert.ok(h.calls.some(call => call[0] === 'discard'));
   assert.ok(h.calls.some(call => call[0] === 'kv.put'));
+  assert.equal(h.taskRecords.at(-1).status, 'rolled_back');
+  assert.equal(h.taskRecords.at(-1).event.type, 'rolled_back');
 });
 
 test('P2-AUTO-RUNTIME-004: missing request-matched diagnostics never invokes the model blindly', async () => {
@@ -324,4 +328,70 @@ test('P2-AUTO-RUNTIME-007: repair prompt locates changed code deep inside a larg
   assert.ok(prompt.includes('改动点字符偏移'));
   assert.ok(!prompt.includes('// filler-0 abcdefghijklmnopqrstuvwxyz'));
   assert.ok(calls.some(call => call[0] === 'write' && call[1] === 'frontend/devrun.js' && call[2] === true));
+});
+
+
+test('P2-AUTO-RUNTIME-008: failed branch cleanup is recorded as rollback_failed and is not reported as rolled back', async () => {
+  const h = tickHarness({ discardResult: { ok: false, cleared: false, msg: 'branch delete failed' } });
+  h.pending.auto_debug.attempts = 2;
+  h.pending.auto_debug.max_attempts = 2;
+  const result = await h.invoke(h.env, 'user-1', h.pending.repo, h.pending);
+  assert.equal(result.rolled_back, false);
+  assert.equal(result.result.rolled_back, false);
+  assert.equal(result.result.status, 'rollback_failed');
+  assert.equal(result.pending.status, 'rolling_back');
+  assert.equal(h.taskRecords.at(-1).status, 'rollback_failed');
+  assert.match(result.result.message, /branch delete failed/);
+});
+
+test('P2-UNDO-003: task checkpoint is persisted once and cannot be replaced by a later task update', async () => {
+  const invoke = loadFunction(
+    'async function codeTaskRecord(',
+    '\\nasync function codeTaskLoad(',
+    {
+      codeTaskId: value => /^task-[a-z0-9-]+$/.test(String(value || '')) ? String(value) : '',
+      codeRepoOk: () => true,
+      codeVerifyRef: value => /^[A-Za-z0-9._/-]+$/.test(String(value || '')) ? String(value) : '',
+      codePathOk: value => /^[A-Za-z0-9._/-]+$/.test(String(value || '')) && !String(value).split('/').includes('..'),
+      codePathProtected: value => /(^|\\/)\\.env(?:$|[.\\/])|\\.(?:pem|key)$/i.test(String(value || ''))
+    }
+  );
+  const stored = new Map();
+  const env = { KV: {
+    get: async key => stored.has(key) ? JSON.parse(stored.get(key)) : null,
+    put: async (key, value) => stored.set(key, value)
+  } };
+  const checkpoint = {
+    task_id: 'task-1', repo: 'tianxin1300/openmanus-gateway', branch: 'code/task-1',
+    base_branch: 'main', base_sha: '1'.repeat(40), task_head_sha: '2'.repeat(40),
+    files: [{ path: 'src/app.js', base_blob_sha: '3'.repeat(40), task_blob_sha: '4'.repeat(40) }]
+  };
+  await invoke(env, 'user-1', checkpoint.repo, 'task-1', { status: 'running', checkpoint });
+  const replacement = { ...checkpoint, base_sha: '5'.repeat(40), files: [{ ...checkpoint.files[0], base_blob_sha: '6'.repeat(40) }] };
+  const record = await invoke(env, 'user-1', checkpoint.repo, 'task-1', { status: 'repairing', checkpoint: replacement });
+  assert.equal(record.checkpoint.base_sha, '1'.repeat(40));
+  assert.equal(record.checkpoint.files[0].base_blob_sha, '3'.repeat(40));
+  assert.equal(record.status, 'repairing');
+});
+
+test('P2-UNDO-004: checkpoint rejects protected paths and malformed baseline SHAs', async () => {
+  const invoke = loadFunction(
+    'async function codeTaskRecord(',
+    '\\nasync function codeTaskLoad(',
+    {
+      codeTaskId: value => String(value || ''),
+      codeRepoOk: () => true,
+      codeVerifyRef: value => String(value || ''),
+      codePathOk: () => true,
+      codePathProtected: value => String(value || '').startsWith('.env')
+    }
+  );
+  const env = { KV: { get: async () => null, put: async () => {} } };
+  await assert.rejects(() => invoke(env, 'user-1', 'tianxin1300/openmanus-gateway', 'task-1', {
+    checkpoint: {
+      task_id: 'task-1', repo: 'tianxin1300/openmanus-gateway', branch: 'code/task-1',
+      base_branch: 'main', base_sha: 'invalid', task_head_sha: '2'.repeat(40),
+      files: [{ path: '.env', base_blob_sha: '3'.repeat(40), task_blob_sha: '4'.repeat(40) }]
+    }
+  }), /检查点字段无效/);
 });
