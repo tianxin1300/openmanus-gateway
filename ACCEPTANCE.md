@@ -1332,3 +1332,17 @@ npm test
 - 同一 commit 的独立 branch preview run `46659660203` completed / success：测试、Build、临时 Pages Preview 部署、curl HTTP 200、Playwright 打开检查均通过；Cloudflare Pages check success。
 - Cloudflare Workers Builds 外部 check Build ID `e8c272ba-9b01-4372-8895-7c18a0716c8c` completed / failure。已知根因仍为 Wrangler Preview 缺少独立 `previews.kv_namespaces`；之前只读诊断 run `46656761233` 已证明 Wrangler 建议的 KV ID 与生产 KV ID相同，禁止复用。该外部 check 不计为通过；没有 Cloudflare 资源/生产配置变更。
 - PR #259 仍 Open + Draft，未合并；本次没有 main 修改或生产部署。
+
+
+## 2026-12-01 14:04 UTC — 第9项最终复验与第10项最小测试提取合入
+
+- PR #259 最新代码/文档 head `136575e1e05e3830b7f6f9f0b2fd4ade716a4e50`，test-project run `46661172002` completed / success：684/684 Node tests passed、0 failed；Build checks passed；四设备 Playwright（Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9）全部 passed；GitHub branch/PR lifecycle E2E 与 Workbench merge transaction E2E passed。
+- 同一 head 的独立 branch preview run `46661211793` completed / success：Node tests、Build、临时 Pages deploy、curl HTTP 200、Playwright 打开检查全部 passed。
+- 之前文档 head `0de762b` 的一次失败由新增验收措辞触发既有文档 guard；在 `136575e` 修正文案后，上述完整复验通过。没有代码回归。
+- 从 #111 提取的唯一明确测试覆盖差异通过 PR #262 合入：merge commit `d09bccbea014d00969d81a07692f846eac5e157d`，仅修改 `tests/code-run-index-isolation.test.cjs`，新增 RUN-ISOLATION-12，分别断言 durable task history 保留 `request_id`、Actions `run_id`、scope-bound `log_key` 和 `run_url`。
+- main post-merge test-project run `46663063558` completed / success：684/684 tests passed、0 failed，Build checks passed。该 push run 的移动端 Playwright 与 GitHub/Workbench E2E 按工作流配置 skipped；它们在 PR #262 的完整 run `46661680016` 中全部 passed。
+- PR #262 的独立 branch preview run `46661752182` completed / success，包含 curl HTTP 200 与 Playwright 打开检查。
+- main 的 diag-report run `46663063677` completed / success，自动生成提交 `a4ba4554ba47aed0a6ad7f1c7ae1cba1aa36a7c1` 仅修改 `diag/report.txt`（164 additions / 164 deletions），不涉及产品代码；本次未观察到该自动提交继续触发 diag-report 循环。
+- PR #111 与 #210 已在逐项去重后关闭（未合并）；其任务身份/工作流上下文功能已在 main，唯一 RUN-ISOLATION-12 覆盖差异已由 PR #262 提取并合入。不得重新合并这两个旧栈。
+- Cloudflare Workers Builds 外部 Preview check 仍因缺少独立 `previews.kv_namespaces` 而失败；禁止复用生产 KV ID。未创建 Preview KV、未修改生产配置。
+- PR #259 保持 Open + Draft；没有合并或生产部署。Worker Preview 外部配置阻塞仍未解决。
