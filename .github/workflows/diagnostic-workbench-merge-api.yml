@@ -1,5 +1,5 @@
 name: Workbench Merge API Diagnostic (isolated refs only)
-run-name: Workbench Merge API diagnostic \${{ github.run_id }}
+run-name: Workbench Merge API diagnostic ${{ github.run_id }}
 
 on:
   push:
@@ -19,7 +19,7 @@ jobs:
       - name: Reproduce GitHub merge endpoint and capture raw response
         uses: actions/github-script@v7
         env:
-          RAW_GITHUB_TOKEN: \${{ github.token }}
+          RAW_GITHUB_TOKEN: ${{ github.token }}
         with:
           script: |
             const owner = context.repo.owner;
