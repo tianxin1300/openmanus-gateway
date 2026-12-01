@@ -73,7 +73,11 @@ async function worker(path, { method = "GET", body, auth = true, e2e = false, al
     try { data = JSON.parse(raw); } catch { data = raw; }
     // Cloudflare can briefly return its edge-level "Script not found" page after a successful deploy.
     // Retry only that propagation response; real Worker/API 4xx/5xx errors remain visible immediately.
-    if (response.status === 500 && /<title>Script not found/i.test(raw) && attempt < 6) {
+    const edgeScriptNotFound = response.status === 500 && /<title>Script not found/i.test(raw);
+    const edgePageNotFound = response.status === 404 &&
+      /<title>Page not found/i.test(raw) &&
+      /workers\.cloudflare\.com\/favicon\.ico/i.test(raw);
+    if ((edgeScriptNotFound || edgePageNotFound) && attempt < 6) {
       await new Promise(resolve => setTimeout(resolve, 2000));
       continue;
     }
