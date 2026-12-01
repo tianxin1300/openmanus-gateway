@@ -1262,3 +1262,24 @@ npm test
 - #255 head test-project `46649313532` 和 Pages Preview `46649391892` 均 success；合并后 main test-project `46650685433` success。
 - #255 分支 Cloudflare Workers Builds 的失败根因由只读诊断 run `46650630389` 查明：`npm run build` 成功，`npx wrangler preview` 缺少独立 `previews.kv_namespaces` 配置。不可使用生产 KV ID。合并 SHA 的 Workers Builds 状态仍须记录最终结论。
 - 手动 Cloudflare runtime E2E `46649244062` 的隔离 KV namespace 404 是单独的测试环境问题；未修改生产 Cloudflare 资源。
+
+
+## 2026-12-01 13:02 UTC：权威交接同步（覆盖此前快照状态）
+
+### 当前主线与验证
+- PR #257（权威交接文档）已合并；merge SHA：`54e3f9c4b9c2b24ffc25b9d2e528bed00a84ab5e`。
+- 该合并后的 main 验证 run `46651677063` 已完成，结论 `success`，验证 SHA 为上述 merge SHA。
+- 随后 main HEAD 已前进到 `afd045d9091ccdc0d01bee0a877d9c2f77b12b12`；后续验证和 PR 比对以实时 main HEAD 为准，不把旧 SHA 当作当前 HEAD。
+- PR #239（第8项检查点主实现）与 #255（KV 读取异常 fail-closed）均已合并；合并后 main test-project run #46650685433 success。第8项不再重复开发/合并 #233/#240 同类实现。
+
+### PR 去重与状态修正
+- PR #221 已添加 superseded 说明并关闭；旧交接内容由 #257 合并后的 `ACCEPTANCE.md` 与 `PROJECT-HANDOFF-2026-12-01.md` 取代。
+- PR #245、#167、#170、#175 在本次核验时均已是 closed + unmerged；没有把 closed 误记为 merged。
+- PR #257 已 merged；#239、#255、#224、#219、#215、#208 等已合并成果按各自 merge SHA 记录，不重复搬运。
+- PR #111 与 #210 仍 open + Draft。#111 head `dd621f4f14615ba99fc90c9924d01d431270f53a` 相对当前 main 有 21 个独有提交；#210 head `af065a30e5f6d6d39e172cf1a80177f526d121cc` 在 #111 head 上再增加 5 个提交。#210 的增量触及 `worker.js` 与任务工作流测试；#111/#210 的分支历史还包含旧 Preview workflow 和前端改动。
+- 不允许把 #111 或 #210 整支直接合入 main。先逐文件核验 main 缺失的行为，提取最小独立功能单元，确认现有测试/真实运行覆盖后再决定是否补丁。尤其不为“合并分支”而整包覆盖 `worker.js` 或旧 Preview workflow。
+
+### 当前执行边界
+- 第8项已完成；第9项权限边界素材 #167/#170 已关闭且不能重复搬运其旧分支；仍需从 main 当前入口核查真实权限缺口。
+- 第10项任务生命周期仍为部分实现。优先核对 #111 的 durable task identity/lifecycle 与 #210 的 workflow task_id binding 增量，覆盖重复派发、分支归属、刷新/重连、取消/重试及子运行 lineage；模拟测试不能替代真实 Worker/Actions 验证。
+- 所有状态以最新 GitHub PR 元数据、main SHA 和实际 workflow run 为准；本文件历史段落保留作时间线，不得将其中旧的“未合并/待合并”快照覆盖本节最新结论。
