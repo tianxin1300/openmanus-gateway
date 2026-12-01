@@ -2519,13 +2519,35 @@ async function codeAutoDebugRepair(env, user, pending) {
 async function codeAutoDebugTick(env, user, repo, pending) {
   if (!pending || !pending.auto_debug) return { ok: true, pending };
   let auto = pending.auto_debug;
+  const rollbackTask = async (conclusion, run, errorLines, failedStep, reason) => {
+    const runId = String(run && run.id || auto.run_id || "");
+    const runUrl = String(run && run.html_url || auto.run_url || "");
+    const rolling = await codePendingUpdate(env, user, repo, pending, {
+      status: "rolling_back",
+      auto_debug: { ...auto, status: "rolling_back", conclusion, run_id: runId, run_url: runUrl, error_lines: errorLines, failed_step: failedStep || "验证终止" }
+    });
+    if (!rolling.ok) return { ok: false, pending, msg: "无法安全锁定回滚状态：" + (rolling.msg || "版本冲突") };
+    const removed = await codePendingDiscard(env, user, repo, rolling.pending, true);
+    const rollbackOk = !!removed.cleared;
+    const result = {
+      ok: false, rolled_back: rollbackOk, status: rollbackOk ? "rolled_back" : "rollback_failed",
+      message: rollbackOk ? reason + "；临时分支已回滚清理，原基线和用户已有改动未覆盖。" : reason + "；但临时分支清理失败，待处理记录保留：" + (removed.msg || "未知错误"),
+      error_lines: errorLines, run_url: runUrl, branch: pending.branch, at: Date.now()
+    };
+    if (codeTaskId(pending.task_id)) await codeTaskRecord(env, user, repo, pending.task_id, {
+      status: result.status, stage: result.status, rollback: { status: result.status, branch: pending.branch, run_url: result.run_url, error_lines: errorLines },
+      event: { type: result.status, branch: pending.branch, run_url: result.run_url, cleanup_ok: rollbackOk, error: rollbackOk ? "" : String(removed.msg || "cleanup failed").slice(0, 200) }
+    }).catch(() => null);
+    if (env.KV) await env.KV.put("code:auto-debug-result:" + user + ":" + repo, JSON.stringify(result), { expirationTtl: 86400 }).catch(() => {});
+    return { ok: false, pending: rollbackOk ? null : (removed.pending || rolling.pending), rolled_back: rollbackOk, result };
+  };
   if (pending.status === "repairing") {
     if (Date.now() - Number(auto.repair_started_at || 0) < 120000) return { ok: true, pending, working: true };
     const reset = await codePendingUpdate(env, user, repo, pending, {
       status: "verifying",
-      auto_debug: { ...auto, status: "verifying", last_error: "自动修复请求超时，重新检查失败日志", repair_started_at: 0 }
+      auto_debug: { ...auto, status: "verifying", attempts: Number(auto.attempts || 0) + 1, repair_timeout_count: Number(auto.repair_timeout_count || 0) + 1, last_error: "自动修复请求超时，计入一次失败尝试并重新检查失败日志", repair_started_at: 0 }
     });
-    return { ok: !!reset.ok, pending: reset.pending || pending, msg: reset.msg || "" };
+    return { ok: !!reset.ok, pending: reset.pending || pending, repair_timed_out: true, msg: reset.msg || "" };
   }
   if (pending.status !== "verifying" || auto.status !== "verifying") return { ok: true, pending };
   const base = "https://api.github.com/repos/" + repo;
@@ -2545,6 +2567,10 @@ async function codeAutoDebugTick(env, user, repo, pending) {
   }
   const details = await codeGhApi(env, base + "/actions/runs/" + encodeURIComponent(String(run.id)));
   const conclusion = String(details.data && details.data.conclusion || run.conclusion || "");
+  if (["cancelled", "timed_out", "startup_failure", "action_required", "stale"].includes(conclusion)) {
+    const reason = conclusion === "cancelled" ? "验证工作流被取消" : conclusion === "timed_out" ? "验证工作流超时" : "验证工作流异常终止（" + conclusion + "）";
+    return await rollbackTask(conclusion, run, [reason], "验证工作流终止", reason + "，本次停止自动修复");
+  }
   if (conclusion === "success") {
     const previewRequestId = "preview-" + String(pending.id).replace(/[^A-Za-z0-9._-]/g, "").slice(0, 80);
     const preview = await codeGhApi(env, base + "/actions/workflows/deploy-branch-preview.yml/dispatches", {
@@ -2577,28 +2603,20 @@ async function codeAutoDebugTick(env, user, repo, pending) {
     item.conclusion === "failure"
   );
   if (!diagnostic || !diagnostic.output || !String(diagnostic.output.summary || "").trim()) {
-    return { ok: true, pending, diagnostics_pending: true, msg: "验证失败，但尚未取得对应任务的脱敏诊断 Check Run；暂不调用模型盲修。" };
+    const waitStarted = Number(auto.diagnostics_wait_started_at || Date.now());
+    if (Date.now() - waitStarted >= 120000) {
+      return await rollbackTask(conclusion, run, ["等待任务匹配的脱敏诊断 Check Run 超时"], failedStep && failedStep.name || "验证诊断", "验证失败且诊断等待超时");
+    }
+    if (!auto.diagnostics_wait_started_at) {
+      const waiting = await codePendingUpdate(env, user, repo, pending, { auto_debug: { ...auto, diagnostics_wait_started_at: waitStarted } });
+      if (!waiting.ok) return { ok: false, pending, msg: "记录诊断等待状态失败：" + (waiting.msg || "版本冲突") };
+      return { ok: true, pending: waiting.pending || pending, diagnostics_pending: true, msg: "验证失败，但尚未取得对应任务的脱敏诊断 Check Run；暂不调用模型盲修。" };
+    }
+    return { ok: true, pending, diagnostics_pending: true, msg: "验证失败，仍在等待任务匹配的脱敏诊断 Check Run；暂不调用模型盲修。" };
   }
   const errorLines = codeVerifyErrorLines(diagnostic.output.summary);
   if (Number(auto.attempts || 0) >= Number(auto.max_attempts || 2)) {
-    const rolling = await codePendingUpdate(env, user, repo, pending, {
-      status: "rolling_back",
-      auto_debug: { ...auto, status: "rolling_back", conclusion, run_id: String(run.id), run_url: run.html_url || "", error_lines: errorLines, failed_step: failedStep && failedStep.name || "测试/构建" }
-    });
-    if (!rolling.ok) return { ok: false, pending, msg: "达到修复上限，但无法安全锁定回滚状态：" + (rolling.msg || "版本冲突") };
-    const removed = await codePendingDiscard(env, user, repo, rolling.pending, true);
-    const rollbackOk = !!removed.cleared;
-    const result = {
-      ok: false, rolled_back: rollbackOk, status: rollbackOk ? "rolled_back" : "rollback_failed",
-      message: rollbackOk ? "自动修复达到上限（" + Number(auto.max_attempts || 2) + " 次），本次临时分支已回滚清理；原基线和用户已有改动未覆盖。" : "自动修复达到上限，但临时分支清理失败，待处理记录保留：" + (removed.msg || "未知错误"),
-      error_lines: errorLines, run_url: run.html_url || "", branch: pending.branch, at: Date.now()
-    };
-    if (codeTaskId(pending.task_id)) await codeTaskRecord(env, user, repo, pending.task_id, {
-      status: result.status, stage: result.status, rollback: { status: result.status, branch: pending.branch, run_url: result.run_url, error_lines: errorLines },
-      event: { type: result.status, branch: pending.branch, run_url: result.run_url, cleanup_ok: rollbackOk, error: rollbackOk ? "" : String(removed.msg || "cleanup failed").slice(0, 200) }
-    }).catch(() => null);
-    if (env.KV) await env.KV.put("code:auto-debug-result:" + user + ":" + repo, JSON.stringify(result), { expirationTtl: 86400 }).catch(() => {});
-    return { ok: false, pending: rollbackOk ? null : (removed.pending || rolling.pending), rolled_back: rollbackOk, result };
+    return await rollbackTask(conclusion, run, errorLines, failedStep && failedStep.name || "测试/构建", "自动修复达到上限（" + Number(auto.max_attempts || 2) + " 次）");
   }
   const repairState = {
     ...auto, status: "repairing", attempts: Number(auto.attempts || 0) + 1,

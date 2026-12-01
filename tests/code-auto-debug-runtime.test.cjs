@@ -52,11 +52,11 @@ function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cle
       ok: true,
       data: { workflow_runs: runs || [{
         id: 101, name: 'verify-project · verify-request-1',
-        status: 'completed', conclusion: 'failure', html_url: 'https://github.com/run/101',
+        status: 'completed', conclusion, html_url: 'https://github.com/run/101',
         head_sha: 'a'.repeat(40)
       }] }
     };
-    if (url.endsWith('/actions/runs/101')) return { ok: true, data: { conclusion: 'failure' } };
+    if (url.endsWith('/actions/runs/101')) return { ok: true, data: { conclusion } };
     if (url.endsWith('/actions/runs/101/jobs?per_page=30')) return {
       ok: true, data: { jobs: [{ id: 202, conclusion: 'failure', steps: [{ name: 'npm test', conclusion: 'failure' }] }] }
     };
@@ -398,4 +398,37 @@ test('P2-UNDO-004: checkpoint rejects protected paths and malformed baseline SHA
       files: [{ path: '.env', base_blob_sha: '3'.repeat(40), task_blob_sha: '4'.repeat(40) }]
     }
   }), /检查点字段无效/);
+});
+
+
+test('P2-AUTO-RUNTIME-009: cancelled verification rolls back without invoking the repair model', async () => {
+  const h = tickHarness({ conclusion: 'cancelled' });
+  const result = await h.invoke(h.env, 'user-1', h.pending.repo, h.pending);
+  assert.equal(result.rolled_back, true);
+  assert.equal(result.result.status, 'rolled_back');
+  assert.match(result.result.message, /验证工作流被取消/);
+  assert.equal(h.calls.some(call => call[0] === 'repair'), false);
+  assert.equal(h.taskRecords.at(-1).status, 'rolled_back');
+});
+
+test('P2-AUTO-RUNTIME-010: repair timeout consumes an attempt instead of retrying indefinitely', async () => {
+  const h = tickHarness();
+  h.pending.status = 'repairing';
+  h.pending.auto_debug = { ...h.pending.auto_debug, status: 'repairing', attempts: 1, repair_started_at: 1 };
+  const result = await h.invoke(h.env, 'user-1', h.pending.repo, h.pending);
+  assert.equal(result.repair_timed_out, true);
+  assert.equal(result.pending.status, 'verifying');
+  assert.equal(result.pending.auto_debug.attempts, 2);
+  assert.equal(result.pending.auto_debug.repair_timeout_count, 1);
+  assert.equal(h.calls.some(call => call[0] === 'repair'), false);
+});
+
+test('P2-AUTO-RUNTIME-011: missing diagnostics time out to rollback instead of leaving a permanent pending task', async () => {
+  const h = tickHarness({ diagnostics: false });
+  h.pending.auto_debug.diagnostics_wait_started_at = 1;
+  const result = await h.invoke(h.env, 'user-1', h.pending.repo, h.pending);
+  assert.equal(result.rolled_back, true);
+  assert.equal(result.result.status, 'rolled_back');
+  assert.match(result.result.message, /诊断等待超时/);
+  assert.equal(h.calls.some(call => call[0] === 'repair'), false);
 });
