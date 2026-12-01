@@ -21,12 +21,24 @@ function load(overrides = {}) {
   return { api: sandbox.api, calls };
 }
 const request = (overrides = {}) => Object.assign({ repo: 'owner/app', path: 'src/app.js', ref: 'code/task-1', content: 'const oldValue = 1;\n', cursor: 20, selection_start: 20, selection_end: 20 }, overrides);
-test('P2-COMPLETE-001: completion returns a bounded insertion suggestion using surrounding file context', async () => {
+test('P2-COMPLETE-001: completion returns a bounded insertion suggestion with exact prefix, selection, and suffix context', async () => {
   const { api, calls } = load();
-  const result = await api.codeCompleteSuggestion({ CODE_REPOS: 'owner/app' }, 'user-a', request());
+  const content = 'const beforeContext = 1;\\nselectedContextValue\\nconst afterContext = 3;\\n';
+  const selectionStart = content.indexOf('selectedContextValue');
+  const selectionEnd = selectionStart + 'selectedContextValue'.length;
+  const result = await api.codeCompleteSuggestion(
+    { CODE_REPOS: 'owner/app' },
+    'user-a',
+    request({ content, cursor: selectionEnd, selection_start: selectionStart, selection_end: selectionEnd })
+  );
   assert.equal(result.ok, true); assert.equal(result.suggestion, 'const nextValue = 42;'); assert.equal(result.model, 'test-model');
-  assert.match(calls.model[0].messages[1].content, /src\/app\.js/);
-  assert.match(calls.model[0].messages[1].content, /光标前文/);
+  const prompt = calls.model[0].messages[1].content;
+  assert.match(prompt, /src\\/app\\.js/);
+  assert.match(prompt, /光标前文/);
+  assert.match(prompt, /光标后文/);
+  assert.ok(prompt.includes('const beforeContext = 1;'));
+  assert.ok(prompt.includes('selectedContextValue'));
+  assert.ok(prompt.includes('const afterContext = 3;'));
   assert.equal(calls.model[0].budget, 25000);
 });
 test('P2-COMPLETE-002: completion denies repositories outside CODE_REPOS and never calls the model', async () => {
