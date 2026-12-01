@@ -174,3 +174,56 @@
 - 前一个 Build `c083d411` 来自临时 E2E 分支，也遇到同一缺少 Preview KV 配置问题；但不能把它与当前 PR 分支 Build 混为一谈。当前 PR Build `446ab2a4` 已明确证明 PR 分支自身的 Cloudflare Preview 配置缺口。
 - 当前没有修改 Cloudflare 资源、生产 Worker、生产 KV 或 `wrangler.toml`。安全修复需要先建立独立 Preview KV namespace 并将其绑定到 `previews.kv_namespaces`，或明确排除该 PR 分支 Worker Preview 自动构建；需要用户授权 Cloudflare 资源/配置写操作后才能实施。
 - 结论：PR #239 的仓库测试、Pages Preview、真实 Worker runtime 已通过；**Cloudflare Workers Builds 外部 check 仍 failure，PR 继续 Draft，不合并、不生产部署。**
+
+
+## 2026-12-01 12:31 UTC 最新交接增量（本节覆盖旧快照中的 PR/第8项状态）
+
+### 当前仓库与 PR 队列
+- 当前 main SHA：c95d41f046953fe2e32031753f332d91e5a1cfeb。
+- GitHub 搜索 repo:tianxin1300/openmanus-gateway is:open 返回 20 个 Open PR；逐一 fetch 核对后，20 个全部为 Open + Draft + merged=false。精确清单：#245、#240、#239、#233、#221、#210、#175、#170、#167、#165、#157、#155、#150、#148、#144、#141、#136、#133、#132、#111。
+- base=main 的开放 PR：#245（交接文档）、#240（第8项 checkpoint）、#239（第8项 hardening）、#233（第8项早期实现）、#221（旧交接文档）、#132（SearXNG 搜索素材）。其余 PR 为堆叠分支，base 并非 main，不可直接合并。
+- 第8项重复素材关系：#233 是较早 checkpoint 实现；#240 是第一批 checkpoint；#239 在其上补强 fail-closed、锁内 HEAD/cleanup 与失败终态。当前只保留 #239 为 hardening 候选；#233/#240 不作为并行合并目标，最终须对照完整 diff 后关闭重复项或提取唯一缺口。
+- #245 是新的权威交接文档 PR，Open + Draft；#221 是旧交接文档 PR，不与 #245 同时合并。
+- 其余 PR 仍按第3～14项素材队列逐文件对照 main；PR 状态不等于代码是否有价值。#132 的 SearXNG 专属实现已被用户淘汰，不移植该供应商专属功能。
+- 已合并事实沿用本文件前文：#215、#219、#224、#208、#32 等；closed/unmerged 不得记为 merged。E2E cleanup PR #234～#238 属一次性测试清理项，不合并产品代码。
+
+### 14 项阶段目标当前状态
+- 01 项目全景：已实现并有真实 E2E 证据；不重做。
+- 02 自动调试：主链已实现；失败终态/超时取消的边界随第8项补强；不另造调试器。
+- 03 聊天与干活打通：已实现并有真实聊天到项目 Agent 的 E2E；不重做。
+- 04 文件编辑器：自动化浏览器/真实 Worker 保存验证链有证据；实体设备验收仍未完成。
+- 05 个人偏好读取：已实现，P2-PREF 专属测试通过；不重做。
+- 06 AI 补全：PR #224 已合并，P2-COMPLETE-001～006 已验收；不重做。
+- 07 手机端顺手操作：PR #219 已合并；真实 Pages/Worker/任务日志替代 echo 假终端；不重做。
+- 08 改动预览与撤销：进行中；#239 当前 head 通过仓库完整 CI 和 Pages Preview，真实 Worker E2E 110/110 对应相同 worker.js blob 已通过；Cloudflare Worker Preview 外部 check 因缺独立 Preview KV 配置失败，故暂不标记完成/合并。
+- 09 执行前确认与权限边界：部分实现；#167/#170 素材待按 main 逐入口查缺。
+- 10 任务状态与实时日志：部分实现；task_id/阶段记录已有，#175/#111/#210 素材待核对取消/恢复/重连/并发。
+- 11 测试结果闭环：部分实现；测试、日志诊断和有限自动修复已有，待检查真实失败定位/重试恢复缺口。
+- 12 项目与个人记忆可编辑：部分实现；偏好读取和项目上下文已有，查看/编辑/清空/隔离仍待完整核对。
+- 13 上下文安全补全：部分实现；#224 已提供补全/撤销，待核对并发编辑、过期建议和精确插入。
+- 14 手机上的安全编辑体验：部分实现；#150/#157/#165 等素材待查自动保存、未保存提示、搜索/导航、运行中内容保留的真实缺口。
+- 不得将“有分支/有测试文件”当成阶段完成；以 ACCEPTANCE 的专属行为证据与当前 SHA 完整验收为准。
+
+### PR #239 最新证据与失败记录
+- 当前 head：83ae3aee82dae831d154304f3d0d8fbc5cf4aa3b，Open + Draft，未合并；main 仍为 c95d41f046953fe2e32031753f332d91e5a1cfeb。
+- 最新完整 test-project run [46645624507](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46645624507)：682/682 Node pass、0 fail、0 skipped；Build、Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9、GitHub lifecycle E2E、Workbench merge/CAS E2E 全成功。
+- 同一 SHA Pages branch preview run [46645653736](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46645653736)：部署成功、curl HTTP 200、Playwright HTTP 200。
+- 当前 PR Worker blob 8a5fdb50d86fa092464c6903b6f2e573597b5071 与真实 Worker runtime E2E run [46641378762](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46641378762) 使用的 Worker blob 完全一致；110/110 live checks 通过，临时 Worker/DO/KV 清理成功，main 未变。说明当前 Worker 代码已通过真实 runtime；不是对当前 docs/test-only head 重新部署。
+- 最近失败 run [46643933958](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46643933958)：第132项验收测试因 ACCEPTANCE 文档命中禁止词正则失败；修复后最新 head 682/682 通过。
+- 前序失败记录保留：46641307263 的正则语法错误、46642171948 的正则转义层级错误、46640953090 的 Cloudflare edge 页面传播 404；均不能算成功，后续修复有新的成功 run 证明。
+- Cloudflare Worker Preview 外部 check Build ID 446ab2a4-634f-4e29-a579-6aece100efa9 仍失败；诊断 run [46645364036](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46645364036) 确认 Build/Node 成功、wrangler preview 因缺少 previews.kv_namespaces 失败。生产 KV 不得复用；未改 Cloudflare 资源或生产配置。
+- PR #239 不合并、不部署生产；需先确认 Cloudflare Worker Preview 的隔离 KV 策略/是否该外部 check 为非阻断，并对照 #240/#233 做最终去重。
+
+### 下一步执行任务
+1. 只读确认 Cloudflare Workers Builds 当前 PR preview 是否为仓库合并门槛；若要修复，先确认/创建独立 Preview KV，不接触生产 KV。
+2. 完成 #239/#240/#233 逐文件差异比较，只保留一份 checkpoint/rollback 实现；对照回滚安全、锁竞争、用户后续编辑、超时/取消/验证失败/预览失败/push 失败。
+3. 审核 #239 真实 Worker E2E 覆盖是否与当前 Worker blob 一致（已确认 blob 一致），不要为重复覆盖再新增 110 个测试或重跑无变化代码。
+4. 第8项结论明确后关闭/标记重复素材，再按路线进入第9项权限边界。
+5. 每次只在确认根因和最小差异后提交；复用 Playwright cache，不新增无关测试文件、不重复执行整套工作流。
+
+### 不可重复执行事项（增补）
+- 不重复实现 #239 已覆盖的不可变 task checkpoint、文件原始 blob first-write-wins、fail-closed branch gate、rollback terminal states、共享 DO 锁内 HEAD 校验/清理。
+- 不重复对相同 Worker blob 运行 110 项真实 runtime E2E；除非 Worker blob 变化或可复现运行时回归。
+- 不重复为第132项文档禁词失败做逐字试错；当前最新 head 已完整通过。
+- 不把 Cloudflare Workers Builds Preview 配置失败误称为 npm/build 编译失败；不把生产 KV 写入 Preview。
+- 不重复搬运 #233/#240 已由 #239 覆盖的功能；只提取经 diff 证明的独有缺口。
