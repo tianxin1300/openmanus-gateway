@@ -20,6 +20,7 @@ function loadTaskRecord() {
     codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '',
     codeTaskKey: (user, scope, id) => 'task:' + user + ':' + scope + ':' + id,
     codeRepoOk: (_env, value) => value === repo,
+    codeVerifyRef: value => typeof value === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(value) && !value.includes('..'),
     codePathOk: value => typeof value === 'string' && !!value && !value.startsWith('/') && !value.split('/').some(part => !part || part === '.' || part === '..'),
     codePathProtected: value => String(value || '').includes('.env') || String(value || '').includes('secrets/'),
     Date, String, Object, Array, Set, Map, JSON
@@ -66,6 +67,20 @@ test('P2-CHECKPOINT-002: checkpoint base and first original blob are immutable a
   assert.equal(updated.checkpoint.base_sha, baseSha);
   assert.equal(updated.checkpoint.files['src/app.js'].base_blob_sha, originalBlob);
   assert.equal(updated.checkpoint.files['src/new.js'].base_blob_sha, null);
+});
+
+test('P2-CHECKPOINT-008: checkpoint base ref is immutable even when branch and base SHA are unchanged', async () => {
+  const h = loadTaskRecord();
+  const first = await h.record(h.env, 'user-a', repo, taskId, {
+    checkpoint: { base_ref: 'main', base_sha: baseSha, branch: 'code/task-checkpoint', files: {} }
+  });
+  assert.equal(first.checkpoint.base_ref, 'main');
+  const changedRef = await h.record(h.env, 'user-a', repo, taskId, {
+    checkpoint: { base_ref: 'release/stable', base_sha: baseSha, branch: 'code/task-checkpoint', files: {} }
+  });
+  assert.equal(changedRef, null);
+  const stored = await h.record(h.env, 'user-a', repo, taskId, { stage: 'still_running' });
+  assert.equal(stored.checkpoint.base_ref, 'main');
 });
 
 test('P2-CHECKPOINT-003: task checkpoint snapshot only returns requested task-owned files', async () => {
