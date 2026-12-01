@@ -221,3 +221,33 @@
 2. 核对 PR #259 最新 head 与外部 Workers Builds check；如仍为同一 Preview KV 缺失，不重复诊断、不复用生产 KV、不自行创建资源。
 3. 在 PR #259 的 Cloudflare Preview 环境阻塞有明确处理结论前，保持 Draft；不擅自合并或部署生产。
 4. 第9项完成合并评估后，继续按14项路线推进下一项；优先核对 #111/#210 的 task_id lineage 独有增量，不整包合并旧分支，不重复第8项实现。
+
+
+## 2026-12-01 13:50 UTC — 第9项文档 head 最终验收与第10项旧分支去重审查
+
+### PR #259 最新验证状态
+- PR #259 仍 Open + Draft，base `main`；本节开始时 head 为 `5451e4cdab918ce3bf1d35929ead247da532cadd`，本次仅追加验收/交接文档，代码无变化。
+- 最新文档 head `test-project` run `46659674384` completed / success，job `142685633263` 全部步骤 completed / success：Node tests、Build checks、隔离 Pages Preview、四设备 Playwright（Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9）、GitHub branch/PR lifecycle E2E、Workbench merge transaction E2E。
+- Node TAP 684/684 pass、0 fail；Playwright artifact `workbench-playwright-46659674384-1`（ID `15492888996`）。
+- 独立 branch Preview run `46659660203` completed / success，包含 curl HTTP 200 和 Playwright 打开检查。
+- Cloudflare Pages check success；Cloudflare Workers Builds check Build ID `e8c272ba-9b01-4372-8895-7c18a0716c8c` failure。根因仍是缺少独立 `previews.kv_namespaces`；只读诊断 `46656761233` 已确认不能把生产 KV ID 复制给 Preview。未创建资源、未改生产配置。
+- 结论：PR #259 的仓库 CI、四设备模拟、GitHub/Workbench E2E 和 Pages Preview 已全通过；独立 Worker Preview 外部配置仍未解决，因此 PR 保持 Draft，不擅自合并/生产部署。
+
+### #111 / #210 第10项素材逐项核对（与 main 当前实现比较）
+- 当前 main SHA：`1c229899977692dfaba71d65b79fabb64209d8ee`。#111 head `dd621f4f14615ba99fc90c9924d01d431270f53a`，相对 main ahead 21 / behind 519；#210 head `af065a30e5f6d6d39e172cf1a80177f526d121cc`，ahead 26 / behind 519。两者均为旧基线栈，禁止整支合并。
+- #111 的核心行为（生成 task_id、聊天/父任务身份、WorkBench 分支与任务绑定、持久化任务记录、按用户/仓库/任务读取、任务详情、Pages Preview 状态刷新）在 main 已有对应实现；当前主线将工作台前端模块拆入 `frontend/studio.js`，不是旧分支 `frontend/index.html` 的旧布局。
+- main 的专属测试证据：`tests/task-id-lineage.test.cjs` 当前 14 项，覆盖任务身份生成、pending/commit、分支归属、verify/deploy/parallel run lineage、前端任务 ID、父子任务、preview/discard、编辑生成新 task、workflow 绑定、用户/仓库隔离任务读取及任务详情路由；`tests/code-run-index-isolation.test.cjs` 当前覆盖 RUN-LIFECYCLE-01～22；`tests/task-id-workflow-context.test.cjs` 当前 11 项。
+- #210 的共享 `codeWorkflowContext`、verify/deploy/both 的 task_id 校验、错配拒绝、legacy branch 补链和 child-run lineage 已在 main 实现；main 的 `TASK-WORKFLOW-01～11` 比 #210 分支中的 7 项测试更完整，另验证生产 deploy 固定 main、both route 转发 task_id、both 错配时不 dispatch、前端携带当前 task identity。
+- #111 引入的 `.github/workflows/deploy-worker-preview.yml` 同路径已在 main 存在更新版本（main blob `c937807a4f9552099b7c2d54c3cc13b12f52c2fd`；#111 blob `6954126b1d1a7fbb9065b7f427795f4316000523`）。main 版本用 `task- + crypto.randomUUID()` 生成预览任务 ID；旧 #111 版本把输入 `REQUEST_ID` 直接当 task ID。main 另有 `tests/deploy-worker-preview-task-api.test.cjs` 的 4 项验证，覆盖仅注入授权 repo、独立 KV fixture、200/404/403/401 用户/仓库隔离以及 shell 环境换行边界。旧工作流不可覆盖 main。
+- 当前未发现需要从 #111/#210 整包提取的独有产品功能；两者的主功能已被 main 的更完整实现取代。
+- 仍保留一个值得补强的测试差异：#111 的 `RUN-ISOLATION-12` 专门断言 durable task record 中 Actions `run_id`、`log_key`、`run_url` 与 `request_id` 分别保留。main 已有 task record/child-run task_id 测试，但目前 `code-run-index-isolation.test.cjs` 没有这一条完全等价的显式 log-key assertion。它是一个可独立提取的测试覆盖点，不构成把 #111 整支合并的理由；如后续补强，只增加针对现有 main 实现的最小测试。
+- #111 / #210 当前仍 Open + Draft；本次只读核对，没有关闭、改动或合并它们。下一步先在独立测试分支补强/验证上述 run-log lineage 断言，再根据结果关闭已被 main 完全取代的旧 PR；不复制旧 Worker Preview workflow，不整文件覆盖 `worker.js`。
+
+### 下一步执行顺序
+1. PR #259：保持 Draft；若要解除 Workers Builds 阻塞，必须先通过授权方式准备独立 Preview KV namespace 或明确接受该外部 check 限制；绝不复用生产 KV ID。
+2. 第10项：不重复实现已有 task_id、workflow context、任务查询、阶段历史、取消/重试锁；只补查缺的 run_id/log_key/run_url durable linkage 测试，并核实实际 run/log 读取链。
+3. 随后按14项路线推进下一项；每次先扫 main 和所有候选分支，按行为去重，不按 PR 数量盲合并。
+
+### 保护边界
+- main 未修改；没有生产部署；没有 Cloudflare 资源/配置写操作。
+- PR #32、#175、#208 未改动；PR #259 仍 Draft。
