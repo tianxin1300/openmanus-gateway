@@ -2039,12 +2039,12 @@ async function runCronIssueAgentMock(mode = 'success', issueNumber = '') {
       ]
     });
     if (parsed.pathname === '/repos/owner/repo/git/blobs/' + 'b'.repeat(40) && method === 'GET') {
-      const fixtureSource = '/* filler line */\\n'.repeat(900) +
-        'async function codeAssist(env, user, raw, history) { return codeGetFile(env, user); }\\n' +
-        '/* filler line */\\n'.repeat(100) +
-        'async function codeGetFile(env, repo, path, ref) { return { ok: true, path, ref }; }\\n' +
-        '/* filler line */\\n'.repeat(100) +
-        'if (path === "/api/code/file" && request.method === "GET") { return codeGetFile(env, repo, path, ref); }\\n';
+      const fixtureSource = '/* filler line */\n'.repeat(900) +
+        'async function codeAssist(env, user, raw, history) { return codeGetFile(env, user); }\n' +
+        '/* filler line */\n'.repeat(100) +
+        'async function codeGetFile(env, repo, path, ref) { return { ok: true, path, ref }; }\n' +
+        '/* filler line */\n'.repeat(100) +
+        'if (path === "/api/code/file" && request.method === "GET") { return codeGetFile(env, repo, path, ref); }\n';
       return jsonResponse({ encoding: 'base64', size: Buffer.byteLength(fixtureSource), content: Buffer.from(fixtureSource).toString('base64') });
     }
     if (parsed.pathname === '/repos/owner/repo/labels' && method === 'POST') return jsonResponse({ name: body.name }, 201);
