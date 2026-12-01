@@ -40,6 +40,7 @@ function fixtures() {
     verifyPayload: null,
     completionPayload: null,
     completionCount: 0,
+    completionDelay: 0,
     preferences: { personal_style: "先给结论、少改无关文件", project_style: "沿用现有模块结构" },
     preferenceSavePayload: null,
     projectContext: { path: "PROJECT_CONTEXT.md", repo: REPO, content: "# 聚合体\n原项目说明。" },
@@ -144,6 +145,7 @@ async function installApiFixtures(page, state) {
     if (path === "/api/code/complete" && method === "POST") {
       state.completionPayload = body;
       state.completionCount++;
+      if (state.completionDelay) await new Promise(resolve => setTimeout(resolve, state.completionDelay));
       return json({ ok: true, suggestion: "// AI completion suggestion\\nconst completed = true;", model: "fixture-model" });
     }
     if (path.endsWith("/branch/save-file") && method === "POST") {
@@ -856,4 +858,67 @@ test("profile settings manage project context and project chat memories through 
   await expect.poll(() => state.memoryClearCount).toBe(1);
   expect(state.memories).toEqual([]);
   await expect(page.locator("#settings-detail-content")).toContainText("当前项目暂无记忆");
+});
+
+
+test("mobile file search filters paths and an unsaved file switch is cancelled without losing edits", async ({ page }) => {
+  const state = fixtures();
+  await installApiFixtures(page, state);
+  await page.route("**/vs/loader.js", route => route.abort());
+  await openWorkbench(page);
+
+  const search = page.locator("#wb-file-search");
+  await expect(search).toBeVisible();
+  await search.fill("studio.js");
+  const visibleFiles = page.locator("#wb-file-list button");
+  await expect(visibleFiles).toHaveCount(1);
+  await expect(visibleFiles.first()).toHaveText("frontend/studio.js");
+
+  await search.fill("");
+  const readme = page.locator("#wb-file-list button").filter({ hasText: "README.md" });
+  await readme.click();
+  const editor = page.locator("#wb-editor textarea");
+  const edited = "# 聚合体\\n\\n尚未保存的移动端修改。\\n";
+  await editor.fill(edited);
+  await expect(page.locator("#wb-state")).toContainText("有未保存的修改");
+
+  let dialogMessage = "";
+  page.once("dialog", async dialog => {
+    dialogMessage = dialog.message();
+    await dialog.dismiss();
+  });
+  await page.locator("#wb-file-list button").filter({ hasText: "frontend/studio.js" }).click();
+  await expect.poll(() => dialogMessage).toContain("未保存修改");
+  await expect(page.locator("#wb-file")).toContainText("README.md");
+  await expect(editor).toHaveValue(edited);
+  expect(state.savePayload).toBeNull();
+});
+
+test("mobile AI completion is rejected when the file changes while the model request is pending", async ({ page }) => {
+  const state = fixtures();
+  state.completionDelay = 1500;
+  await installApiFixtures(page, state);
+  await page.route("**/vs/loader.js", route => route.abort());
+  await openWorkbench(page);
+  await page.locator("#wb-file-list button").filter({ hasText: "README.md" }).click();
+  await page.evaluate(() => setAuthToken("playwright-ui-token"));
+
+  const editor = page.locator("#wb-editor textarea");
+  const original = await editor.inputValue();
+  await editor.evaluate(el => el.setSelectionRange(0, 0));
+  await page.locator("#wb-complete").click();
+  await expect.poll(() => state.completionCount).toBe(1);
+
+  const concurrentEdit = original + "// edited while AI completion was in flight\\n";
+  await editor.fill(concurrentEdit);
+  await expect(page.locator("#wb-res pre")).toContainText("const completed = true;");
+
+  const apply = page.locator("#wb-res button").first();
+  await expect(apply).toBeEnabled();
+  await apply.click();
+  await expect(editor).toHaveValue(concurrentEdit);
+  await expect(apply).toBeDisabled();
+  await expect(apply).toHaveText("建议已过期");
+  await expect(page.locator("#wb-state")).toContainText("文件内容已变化");
+  expect(state.savePayload).toBeNull();
 });
