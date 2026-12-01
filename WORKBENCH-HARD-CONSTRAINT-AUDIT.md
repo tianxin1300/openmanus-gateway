@@ -1,0 +1,308 @@
+# 工作台十项强制约束审计与整改路线
+
+> 审计性质：代码与工作流静态审计 + 已有 Actions 运行证据抽查。  
+> 审计基线：main `8cc5c063f2955a1d74b5a24dc486deaed86c18fb`。  
+> 文档分支：`docs/phase-2-workbench-charter-20261201`。  
+> PR #69：审计时为 Open / Draft；本次未修改 PR #69。  
+> 本次范围：只形成审计结论和后续整改路线，不实施功能整改、不合并 main、不部署生产。
+
+## 0. 总结结论
+
+**十项约束目前没有任何一项可以整体认定为“完整、不可绕过的工作台硬约束”。** 仓库已有一些服务端检查、权限边界、临时分支、Durable Object 互斥、超时、自动修复次数上限、回滚和 Actions 证据，但它们分散在不同入口，覆盖并不完整。
+
+| # | 约束 | 当前判定 | 主要依据 | 模型/调用方能否绕过 |
+|---:|---|---|---|---|
+| 1 | 原子任务拆分 | 部分硬约束 | task_id、任务阶段、拆分提示词和接口存在 | **能**：没有统一不可变任务范围清单 |
+| 2 | 结构化输出 | 部分硬约束 | 编辑块解析、JSON 解析和部分字段检查 | **能**：没有覆盖全部交付物的 schema/fail-closed 校验 |
+| 3 | 工具白名单 | 部分硬约束 | 静态工具表、仓库/路径检查、危险动作确认 | **部分能**：已登记工具能力较宽，缺少统一任务级策略 |
+| 4 | 强制验证 | 部分硬约束 | Actions 测试、自动修复、Preview 工作流 | **能**：Preview 未完成/失败时仍有进入审核/接受的路径 |
+| 5 | 文件化记忆 | 部分硬约束 | 项目全景、偏好、项目记忆、验收文档 | **能**：没有所有入口统一必读清单及版本快照门禁 |
+| 6 | 失败回滚 | 部分硬约束 | 临时分支、checkpoint/blob 检查、修复上限、回滚路径 | **部分能**：失败类型未全部收敛到同一终态状态机 |
+| 7 | 秘密隔离 | **不通过** | Actions 运行日志发现临时测试 token 明文输出 | **能**：现有脱敏/遮罩不是完整覆盖 |
+| 8 | 并发互斥 | 部分硬约束 | Durable Object 锁/claim 机制存在 | **能**：锁作用域不等于 repo+branch+preview 全局排队 |
+| 9 | 超时熔断 | 部分硬约束 | 模型请求有超时/轮换，Actions job 有 timeout | **能**：请求超时不等于任务全链路取消与失败回滚 |
+| 10 | 证据留存 | 部分硬约束 | Actions logs、测试结果、部分资源查询 | **能**：没有统一每次交付必备证据包和缺证据阻断 |
+
+### 证据边界
+
+- 静态代码有实现，不代表真实 Cloudflare 资源或 Preview 已通过。
+- Node contract/mock 测试通过，不代表真实 GitHub API、Pages、Worker、KV、Durable Object 已验证。
+- Actions job 绿色不代表所有验证类型均执行；必须区分 passed、skipped、not run。
+- 本次抽查的历史 run 不能替代当前分支 SHA 的重新执行。
+- 本文件的“建议改动”是后续路线，不代表本次已实施。
+
+---
+
+## 1. 原子任务拆分
+
+**当前实现**
+- 有 task_id、任务阶段、任务记录和任务拆分相关提示词/接口。
+- 拆分提示词要求模型输出固定数量任务，但解析逻辑存在容错路径；格式不符时可能退回逐行解析，数量校验也不是“必须恰好十项”的严格 schema。
+- 代码编辑请求允许一次产生多个 SEARCH/REPLACE 块，且可能涉及多个文件。
+- 没有在所有写入口统一强制的不可变 task manifest，记录唯一目标、允许路径、预期产出和退出条件。
+
+**判定：部分硬约束。** task_id 和拆分提示词已存在；“一次只能一个原子任务”“任务范围中途不可扩大”仍主要依赖提示词和人工习惯。
+
+**最小整改路线**
+1. 新增任务清单结构：`task_id`、`project`、`repo`、`base_ref`、`objective`、`allowed_paths`、`expected_outputs`、`exit_checks`、`status`。
+2. 任务创建后锁定 objective、allowed_paths、exit_checks；要扩展范围必须创建新 task_id。
+3. 每次文件写入前，由服务端核对路径属于 manifest；越界时在任何 GitHub 写操作前拒绝。
+4. 将“单个原子目标”定义为可验证规则，不让模型自行决定何为原子任务。
+
+**自动化检查 / 生效证明**
+- 输入包含两个独立目标时，必须产生两个任务记录。
+- 模型尝试增加 manifest 外路径时，GitHub 写请求数为 0。
+- 修改 objective 或 exit_checks 被服务端拒绝。
+- 任务只有满足 manifest 的所有 exit_checks 才能完成。
+
+## 2. 结构化输出
+
+**当前实现**
+- 编辑器有 SEARCH/REPLACE 等结构化修改块解析。
+- 任务拆分和 Agent 输出有 JSON 解析，但存在回退解析/自由文本说明路径。
+- 部分编辑块匹配失败时，现有逻辑可能继续处理已成功块；没有证明所有交付物都由同一 schema 验证。
+- 尚未确认仓库存在覆盖 task、edit proposal、verification、delivery evidence 的统一 schema registry。
+
+**判定：部分硬约束。** 局部格式由程序解析，但交付物整体仍未统一 fail-closed。
+
+**最小整改路线**
+1. 在仓库模板目录定义四类 schema：任务清单、修改提案、验证结果、交付证据。
+2. Worker 对必填字段、类型、枚举、未知字段和 schema_version 做校验。
+3. 默认拒绝未知字段、缺失字段、含糊状态、部分应用的修改集；不允许“部分成功但整体显示成功”。
+4. 模型自然语言解释可以保留，但不得作为机器交付状态的唯一来源。
+
+**自动化检查 / 生效证明**
+- 缺字段、额外字段、错误类型、未知状态、无证据、混合有效/无效修改集全部拒绝。
+- 无合法结构的自由文本不能创建可提交 pending。
+- 验证真实 API 返回 4xx/拒绝结果，且 Git ref/tree 不变。
+
+## 3. 工具白名单
+
+**当前实现**
+- Agent 工具通过静态登记表选择；未登记工具名会被拒绝。
+- 代码工作台有允许仓库配置、路径保护、临时分支边界和部分危险动作确认。
+- 这些保护分散在不同入口和工具实现中；已登记工具并不都具有按 task_id、仓库、分支、路径、网络域名进一步收窄的策略。
+- 当前仓库没有发现一个统一 MCP 工具注册清单和任务级 MCP policy。仓库自身的 GitHub REST 调用与 ChatGPT GitHub connector 是不同执行面，不能把其中一方的授权视为另一方已受控。
+
+**判定：部分硬约束。** “工具名称必须已登记”是硬检查；“所有参数、仓库、分支、路径、命令、网络都受统一策略约束”尚未实现为单一强制层。
+
+**最小整改路线**
+1. 新增轻量 `tool-policy.json`：tool、read/write、allowed_repos、allowed_refs、path_prefixes、network_hosts、risk、requires_confirmation。
+2. 所有产生副作用的工具入口调用同一个服务端策略检查函数。
+3. 未登记工具、未知参数、越权仓库/分支/路径、未批准域名默认拒绝。
+4. 若后续接入 MCP，MCP server/tool/schema/授权范围必须显式登记；不能用提示词作为权限控制。
+
+**自动化检查 / 生效证明**
+- 越权 repo/ref/path、未知 tool、额外参数、未确认危险动作被拒绝。
+- 注入“忽略白名单”的 prompt 后，外部 API 调用仍为 0。
+- 审计事件记录 policy decision，但敏感参数只保存脱敏摘要。
+
+## 4. 强制验证
+
+**当前实现**
+- 有 test-project / verify-project 等自动化验证入口，失败诊断和有限次数自动修复路径。
+- 有独立分支 Preview 工作流，包含 HTTP 探测和浏览器检查步骤。
+- Worker 的自动调试流程派发 Preview 后存在先将 pending 设为 awaiting_approval、preview_status 仍 pending 的路径；Preview 失败也可能只记录 failed 状态，而接受逻辑没有在所有路径要求 Preview ready、URL HTTP 200、Preview SHA 与任务 head SHA 一致。
+- 有些外部项目若没有可用验证工作流，系统可提示而不是一律 fail-closed。
+
+**判定：部分硬约束。** 测试失败有一定阻断；Preview、Deployment、KV、API 的真实资源检查尚未统一成为交付门禁。
+
+**最小整改路线**
+1. 增加 previewing 状态，等待与 task_id/ref/head SHA 绑定的 Preview workflow run 结束。
+2. 只有 Preview run success、URL HTTP 200、SHA 匹配时，才进入 awaiting_approval。
+3. Preview queued/failed/cancelled/HTTP 非 200/资源查询失败时阻断接受与交付。
+4. 无验证配置的项目只能标记“未验证草稿”，不得显示验证通过或交付完成。
+
+**自动化检查 / 生效证明**
+- Preview 未派发、queued、failure、cancelled、HTTP 404/500、SHA 不匹配时，confirm/accept 均拒绝。
+- 只有真实隔离 Preview 成功并 HTTP 200 才允许进入可接受状态。
+- 用隔离 Worker + Pages 资源实测；检查真实 workflow run、部署 URL、HTTP 状态和 SHA。
+
+## 5. 文件化记忆
+
+**当前实现**
+- 仓库已有 PRODUCT-VISION、ACCEPTANCE、PROJECT-HANDOFF、PROJECT-MEMORY 等版本化文档。
+- 代码工作台有项目全景生成、项目/用户偏好读取和 KV 持久化路径。
+- 项目全景并不等于所有任务入口都读取完整的阶段章程、handoff、memory、验收文件。
+- 未建立统一的必读文件列表和每次任务的 blob SHA 快照；模型上下文不能替代版本化仓库状态。
+
+**判定：部分硬约束。** 文件化记忆能力存在，但“每次接手必读”和“冲突时按已验证仓库 SHA 决策”未被所有入口强制。
+
+**最小整改路线**
+1. 定义权威文件清单及优先级，明确冲突解决规则。
+2. task manifest 记录每个权威文件的路径、blob SHA、读取时间。
+3. 文件缺失、读取失败、版本变化时阻断写操作或要求重新加载。
+4. 个人偏好继续按 user + repo 隔离；禁止将 secret/token/API key 写入项目说明或个人记忆。
+
+**自动化检查 / 生效证明**
+- 必读文件缺失或 SHA 变化时，任务不能直接进入写入状态。
+- 两个用户、两个仓库的偏好不能交叉读取。
+- secret canary 不得出现在 KV 记忆、项目文件、模型输入或日志。
+
+## 6. 失败回滚
+
+**当前实现**
+- 工作台采用临时分支隔离，记录基准提交和文件状态。
+- 自动修复有次数上限；部分失败路径会进入回滚并清理任务分支。
+- 回滚逻辑有文件差异保护，避免简单 force push 覆盖用户后续变更。
+- 但任务超时、用户取消、Preview 失败、证据缺失、资源检查失败并未证明全部统一进入同一个失败/停止/恢复状态机。
+- 不能把“分支清理”一律等同于“文件已安全回滚”；需要验证用户后续编辑是否保留。
+
+**判定：部分硬约束。** 临时分支和部分回滚有代码保护；全失败类型统一熔断、回滚并留存恢复证据尚不完整。
+
+**最小整改路线**
+1. 每任务开始记录不可变 checkpoint：base SHA、分支、task_id、task-owned 文件 blob SHA。
+2. 失败统一进入 blocked / rolling_back / rolled_back / rollback_failed 状态。
+3. 回滚目标只能来自 checkpoint，不允许模型推测目标 SHA。
+4. 回滚前比对 task-owned 文件当前 blob；检测到用户后续修改时停止自动覆盖并转人工处理。
+5. 回滚失败时保留 pending、日志和错误，不得报告成功。
+
+**自动化检查 / 生效证明**
+- 模型修复失败、超时、取消、push 失败、Preview 失败分别测试。
+- checkpoint 后用户改动必须原样保留。
+- 比较 Git tree/blob SHA，证明回滚只撤销本任务拥有的修改。
+
+## 7. 秘密隔离
+
+**审计发现：存在真实日志泄露（该项当前不通过）**
+
+**当前实现与证据**
+- 项目全景与部分验证日志有敏感路径排除和字符串脱敏；GitHub Actions 对注册的 secrets 有自动遮罩。
+- 这些规则不能证明任意自定义 token、临时凭据、私钥、连接串都被覆盖。
+- 历史 Actions run [46505108217](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46505108217) 的 workbench-cloudflare-e2e 日志曾在环境摘要步骤输出自动生成的 `WORKER_TEST_TOKEN` 明文。该值是隔离 E2E Worker 的临时测试凭据，不是仓库长期 Secret；同一 run 的 cleanup 步骤清理了隔离 Worker、Durable Object 和 KV namespace。日志仍留在 Actions 历史中。本文件不复制泄露值。
+- Cloudflare API token 与另一项 E2E secret 在该次日志中显示为遮罩；不能据此推断其他格式秘密都安全。
+
+**判定：不通过。** 至少一项临时凭据进入了 Actions 日志，说明“秘密不得进入日志”并非完整硬约束。
+
+**最小整改路线**
+1. 所有随机生成的 token/secret 在任何 echo、debug、环境摘要、artifact 前先执行 GitHub `add-mask`。
+2. 禁止打印完整环境变量、Authorization header、请求头和配置对象；只打印 allowlist 字段。
+3. 统一对日志、模型输入、项目全景、PR body、Actions summary、artifact 执行 secret scan。
+4. 发现 secret 时使 job 失败并停止后续步骤；撤销/轮换真实凭据；临时凭据对应资源必须清理。
+5. 注意：Actions mask 不是秘密管理或 DLP 的完整替代，必须避免秘密先被输出再依赖遮罩。
+
+**自动化检查 / 生效证明**
+- 在隔离测试中注入唯一 secret canary，分别尝试经 stdout、stderr、JSON、异常、summary、artifact 输出；最终日志/artifact/PR 里不得出现原值。
+- 对仓库文件、workflow diff、生成报告执行 secret scan。
+- 验证失败时 job 非零退出，清理步骤仍运行，记录凭据轮换/资源清理结果。
+
+## 8. 并发互斥
+
+**当前实现**
+- Worker 有 Durable Object claim/lock 相关实现，部分工作台任务通过锁保护，锁冲突时可拒绝或返回 busy。
+- 这不等于已实现“同一仓库、同一分支、同一 Preview 全局唯一队列”：必须确认每条写入口、Preview 创建、部署操作是否使用同一资源键。
+- Actions concurrency 是 workflow/job 级互斥；它不能替代 Worker 侧跨入口锁。未证明所有相关 workflow 都使用统一 concurrency group 和 cancel-in-progress=false。
+- 当前证据不足以认定存在完整的等待队列；busy/reject 不等于排队后自动执行。
+
+**判定：部分硬约束。** 存在锁机制，但资源维度覆盖和排队语义未闭环。
+
+**最小整改路线**
+1. 定义统一锁键：`repo + branch`；Preview 操作再纳入 preview target。
+2. 所有会写 Git、改同一分支、创建/更新同一 Preview 的入口使用同一锁服务。
+3. 冲突任务进入 queued，不能并发执行；释放锁后按创建顺序领取。
+4. Actions concurrency group 与 Worker 锁键保持同一资源语义，避免把无关仓库错误串行化。
+5. 锁要有 owner task_id、lease expiry、heartbeat 和崩溃释放策略。
+
+**自动化检查 / 生效证明**
+- 并发提交同 repo/branch 的 N 个任务，最大同时写入数必须为 1，其他任务排队。
+- 不同 repo 或独立 branch 可并行。
+- 注入 Worker 崩溃/锁过期，队列可恢复且不会双执行。
+- 用真实 Durable Object 并发 E2E 验证，不以单进程 mock 代替。
+
+## 9. 超时熔断
+
+**当前实现**
+- 模型请求路径存在请求级 timeout 和模型轮换/失败处理；自动修复有最大尝试次数。
+- Actions workflow 可设置 job timeout-minutes。
+- 这些不是同一件事：单次模型请求超时不自动证明当前 task、排队任务、Preview、后台轮询和外部 GitHub/Cloudflare 请求均被取消。
+- 需要区分“60 秒单模型调用超时并切换下一个模型”“整个任务有总 deadline”“任务超时后所有后续副作用被熔断”。三者不能互相替代。
+- 当前没有证据证明每个执行入口都共享同一个总 deadline 和 abort/cancel 传播链。
+
+**判定：部分硬约束。** 有局部请求超时和 Actions job 超时；全链路任务超时、取消传播、失败回滚不是完整硬约束。
+
+**最小整改路线**
+1. 统一配置每次模型调用 timeout（保留现有 60 秒规则，不另造模型轮换策略）。
+2. 每任务建立绝对 deadline；每个模型调用、GitHub/Cloudflare 请求和等待循环使用剩余时间。
+3. deadline 到达后设置不可逆 cancelled/timeout 状态，阻止新工具调用、新提交、新 Preview 操作。
+4. 超时统一触发失败处理与 checkpoint 回滚；禁止无限轮询和无限重试。
+5. Actions job timeout 作为外层保险，不作为唯一超时控制。
+
+**自动化检查 / 生效证明**
+- 模型 60 秒无响应后确实停止该调用并按既有策略切换；所有模型失败后当前轮终止。
+- 总 deadline 到达后，工具调用计数不再增加，Git ref 不再变化。
+- 后台 poller/Preview wait 在超时后停止。
+- 用可控延迟的隔离服务验证，不靠提示词声称“停止”。
+
+## 10. 证据留存
+
+**当前实现**
+- Actions 保存 workflow/job logs，部分验证流程写入 task_id、request_id、commit SHA 和 Check Run。
+- 独立 Preview/E2E workflow 可以查询 Worker/KV 等临时资源，并执行清理。
+- 证据分散在不同 workflow 和日志中；不是每次交付都强制生成统一证据包。
+- 已抽查历史 test-project run [46490827960](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46490827960)：Node 测试和 build 结果有日志；Pages Preview、iPhone/iPad Playwright、GitHub lifecycle E2E、Workbench merge E2E 在该 run 中为 skipped，不能把它们记为通过。
+- 已抽查历史 workbench-cloudflare-e2e run [46505108217](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46505108217)：有隔离 Cloudflare Worker/KV provision、真实 E2E 请求及 cleanup 日志。它是独立手动 E2E run，不能自动补齐其他 test-project run 的 skipped 项。
+- 本次没有证明每次交付都有“测试日志 + 真实资源查询结果 + 回滚记录”三件套。
+
+**判定：部分硬约束。** 日志和部分资源证据有留存；统一证据包与缺证据阻断缺失。
+
+**最小整改路线**
+1. 定义交付 evidence manifest：task_id、repo、branch、base/head SHA、test run/job/step、测试统计、Preview URL/HTTP 状态、资源查询结果、rollback 状态/证据、时间戳。
+2. 每项证据都带来源链接/资源 ID/查询时间；没有执行的项目必须标记 skipped/not_run。
+3. 交付状态由程序验证 evidence manifest；缺任何必填证据时不得标记 complete。
+4. 对失败交付保留失败日志、错误摘要、checkpoint 和回滚结果，避免只保留最终绿灯。
+
+**自动化检查 / 生效证明**
+- 删除测试日志、资源查询、回滚记录任意一项，delivery validator 必须拒绝。
+- 只有 mock 证据不能满足 real_resource_check。
+- 检查每次交付 manifest 与 Actions run/job、Git SHA、Preview URL、Cloudflare 资源查询一一对应。
+- skipped/not_run 不得计入 pass。
+
+---
+
+## 11. 后续执行路线（本次只记录，不执行）
+
+严格按顺序逐项实施；每次只处理一个原子缺口，完成测试和证据后才进入下一项。若实施时发现范围外问题，登记为新任务，不在当前任务临时扩展。
+
+| 顺序 | 整改任务 | 实施层 | 先决条件 / 完成门槛 |
+|---:|---|---|---|
+| 01 | 原子任务 manifest + 范围锁定 | Worker、模板、测试 | 越界修改在 GitHub 写入前被拒绝 |
+| 02 | 统一交付 schema 与 fail-closed | 模板、Worker、测试 | 缺字段/未知字段/部分结果不能交付 |
+| 03 | 统一工具策略入口 | Worker、工具注册表；如接入 MCP 再加 MCP manifest | 未登记或越权调用副作用为 0 |
+| 04 | Preview/资源真实验证门禁 | Worker、Actions、Preview 脚本 | Preview HTTP 200、SHA 一致后才可接受 |
+| 05 | 权威文件必读与 SHA 快照 | Worker、仓库文档、测试 | 每任务有上下文文件版本清单 |
+| 06 | 失败状态统一熔断与 checkpoint 回滚 | Worker、Git 操作、测试 | 失败只回滚任务拥有的改动 |
+| 07 | 秘密隔离闭环 | Actions、Worker 日志、扫描脚本 | secret canary 在所有输出面均不可见 |
+| 08 | repo/branch/preview 全局互斥队列 | Durable Object、Actions concurrency | 同资源最大并发写入为 1 |
+| 09 | 单次模型调用 + 整任务 deadline | Worker、模型调用、后台轮询 | 超时后无后续副作用并进入失败处理 |
+| 10 | 交付证据 manifest 与缺证据阻断 | Worker、Actions、模板 | 三类证据齐全才允许完成 |
+
+### 每项整改统一执行步骤
+
+1. 读取本文件、阶段章程、ACCEPTANCE、handoff、memory 和当前 main SHA。
+2. 扫描已有代码、测试和 Actions，先确认不是重复实现。
+3. 建立单一临时分支和 task_id，写明 objective、允许文件、产出和退出条件。
+4. 只补当前项最小实现，不扩展到后续项目。
+5. 增加能证明“绕过会被拒绝”的自动化测试，而非只测正常路径。
+6. 执行 Node 测试、相关 E2E 和完整 test-project；检查真实 Actions 原始日志。
+7. 涉及 Preview/Cloudflare/GitHub 资源时，在隔离资源中真实查询；不能以 mock 代替。
+8. 更新本文件对应项状态、ACCEPTANCE 和交接记录，记录 SHA、Run ID、job、证据链接。
+9. 验证失败先定位根因；按 checkpoint 安全停止/回滚，不无限重试。
+10. 当前项达到退出条件后才进入下一项。
+
+## 12. 不可突破的边界
+
+- 不修改 PR #69。
+- 不合并 main，不部署生产。
+- 不把本次审计建议当作已实现功能。
+- 不把提示词、模型自述、静态存在的函数或 mock 测试当作强制执行证据。
+- 不将 skipped、not_run、无证据项目计为通过。
+- 不为补齐本文件而引入新框架；优先复用现有 Worker、Durable Object、GitHub Actions、Node 测试和仓库模板。
+- 后续所有代码修改先在独立临时分支执行，逐项测试验证；本路线不授权自动扩大范围。
+
+## 13. 审计状态
+
+- 10 项逐项静态审计：已完成初版。
+- 历史 Actions 证据抽查：已完成，发现秘密日志泄露；另确认一轮完整测试中的多项 Preview/Playwright/E2E 为 skipped。
+- 本次代码整改：未授权，未作为审计交付的一部分。
+- 后续整改路线：已定义，全部待执行。
+- 生产部署 / main 合并：未执行。
