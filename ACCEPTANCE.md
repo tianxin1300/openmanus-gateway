@@ -1406,3 +1406,11 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - main push run `46676060710` 保存默认分支 Playwright cache key `Linux-X64-playwright-1.56.1-browsers-v2`。
 - branch preview run `46674727833` 明确 cache hit、browser downloads skipped，Pages HTTP 200 与 Playwright open 均通过。
 - `diag/report.txt` 现明确把 91/91 标记为 code-mode-providers 单文件冒烟测试，不再混同完整 npm test。
+
+
+## 2026-12-01 — 前后端修改授权与路线范围规则
+
+- 用户明确授权：现在及以后，助手均可修改前端和后端代码；只要改动属于聚合体已经约定的项目路线规划/14项阶段目标及其必要的修复、测试、验收、文档，就不需要再逐次单独询问前后端文件修改许可。
+- 授权覆盖 `worker.js`、前端文件、API/路由、工作流、测试及配套文档；仍必须先检查 main 与现有分支，优先最小差异，避免重复实现，不引入路线外功能或新框架。
+- 执行规则：在临时分支实施；补充针对性回归测试；运行相关测试及项目要求的完整验证；检查失败日志并修复；CI/预览验收通过后再按既定流程合并 main。未经明确要求，不直接改 main、不做生产部署、不写入生产密钥或资源。
+- 该授权不等于允许扩大功能范围；每项改动必须能对应路线目标、已确认缺口或修复测试所需的最小变更。若遇到不可逆外部操作、生产资源变更或超出路线范围的功能，仍需另行确认。
