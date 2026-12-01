@@ -5,7 +5,7 @@ const { defaultBrowserType: _ipadDefault, ...ipad9 } = devices["iPad (gen 7)"];
 
 module.exports = defineConfig({
   testDir: "./tests",
-  testMatch: "workbench-ui.spec.cjs",
+  testMatch: /workbench-(ui|mobile-preview)\\.spec\\.cjs/,
   fullyParallel: false,
   workers: 1,
   timeout: 60000,
