@@ -251,3 +251,44 @@
 ### 保护边界
 - main 未修改；没有生产部署；没有 Cloudflare 资源/配置写操作。
 - PR #32、#175、#208 未改动；PR #259 仍 Draft。
+
+
+## 2026-12-01 14:04 UTC — 本轮收口：第9项复验、第10项去重补测与 PR 清理
+
+### PR #259（权限边界，第9项）
+- 最新 head 在本次交接更新前为 `136575e1e05e3830b7f6f9f0b2fd4ade716a4e50`；PR 仍 Open + Draft，base main。当前分支随后只增加本节文档提交。
+- test-project run `46661172002` completed / success：Node 684/684 pass、Build pass、四设备 Playwright pass、GitHub lifecycle E2E pass、Workbench merge transaction E2E pass。
+- 独立 branch preview run `46661211793` completed / success：测试、Build、临时 Pages deploy、curl HTTP 200、Playwright open 全部通过。
+- 0de762b 文档 head 曾因新加的验收措辞触发 ACCEPTANCE.md guard test 132；只修正文案到 `136575e`，最新完整 test-project 已 684/684 通过。不要重复引入触发 guard 的措辞。
+- Cloudflare Workers Builds 最新外部 check Build ID `0f6bca4f-d6f6-44c5-a2a8-2b1e8cdd74b3` 仍 failure。根因是 Wrangler Preview 缺少独立 `previews.kv_namespaces`；只读诊断 `46656761233` 已确认建议 ID 是生产 KV ID，禁止复制。没有创建资源或改生产配置。
+- 因外部 Worker Preview 环境阻塞仍未解决，PR #259 保持 Draft，不合并、不生产部署。
+
+### PR #262（第10项测试覆盖提取）
+- 从旧 #111 只提取 RUN-ISOLATION-12 一条测试，未搬运 Worker、前端或 workflow 代码。
+- PR #262 已 squash merge，merge commit `d09bccbea014d00969d81a07692f846eac5e157d`；唯一变更文件 `tests/code-run-index-isolation.test.cjs`。
+- 新测试验证 durable task history 将 `request_id`、Actions `run_id`、用户/仓库 scope 下的 `log_key`、`run_url` 分别保留，不把 request_id 误当 run id 或 log key。
+- PR #262 最终 test-project run `46661680016` completed / success：Node tests 684/684、Build、四设备 Playwright、GitHub lifecycle E2E、Workbench merge transaction E2E 全部 passed。
+- 独立 branch preview run `46661752182` completed / success，含 curl HTTP 200 与 Playwright open。
+- main post-merge test-project run `46663063558` completed / success：684/684 tests、Build pass。该 main push run 的四设备 UI、GitHub lifecycle 和 Workbench E2E 按 workflow 触发条件 skipped；不要把 skipped 误记成 main push run 通过，但它们已在 PR #262 完整 run 通过。
+- Cloudflare Pages check success；Workers Builds 外部 Preview 仍有同一已知 KV 配置失败。PR #262 只改测试，不改 Worker/生产配置。
+
+### #111 / #210 去重处理
+- #111 和 #210 均已评论审查结论并关闭，均未合并。
+- #111 的 task id、task-bound branch、持久化任务记录/查询、任务详情 UI、workflow task identity、Worker Preview workflow 已在 main 由更新实现覆盖；main 的任务 lineage/workflow tests 更完整。
+- #210 的 `codeWorkflowContext` 和 verify/deploy/both task_id 绑定/错配拒绝已在 main；main `tests/task-id-workflow-context.test.cjs` 有 11 项覆盖，比旧分支 7 项更完整。
+- #111 唯一确认缺口 RUN-ISOLATION-12 已经由 PR #262 提取并合入。不得重新打开或整支合并 #111/#210。
+
+### main 自动诊断报告
+- main 在 PR #262 merge 后先到 `d09bccb`，随后 diag-report run `46663063677` 自动提交 `a4ba4554ba47aed0a6ad7f1c7ae1cba1aa36a7c1`，只改 `diag/report.txt`（164 additions / 164 deletions）。
+- 该 diag-report run success；当前没有观察到 bot 自动提交继续触发 diag-report 自循环。该报告提交不算产品功能提交。
+
+### 第10项当前状态与下一步
+- 不再重做已经在 main 的 task_id 生成/校验、任务记录/读取、workflow context、child-run lineage、phase history、cancel/retry lock。
+- RUN-ISOLATION-12 已补足 durable Actions run/log 元数据写入断言，PR #262 已合入并经 PR 完整验收及 main post-merge Node/Build 验证。
+- 第10项的自动化回归覆盖已补齐；如继续查缺，只针对实际缺少的 run/log 读取链或 live runtime 行为做证据化验证，不再重复构建 task identity 或任务 API。
+- 下一步回到14项路线中尚未完成的下一项；先扫当前 main 与所有仍 Open 的 PR，按实际功能差异去重。PR #259 的 Worker Preview 环境阻塞单独跟踪，不阻塞测试-only lineage 覆盖的合入。
+
+### 仓库边界
+- main 当前 head（本节写入前）：`a4ba4554ba47aed0a6ad7f1c7ae1cba1aa36a7c1`。
+- PR #259 仍 Draft；PR #262 merged；PR #111/#210 closed superseded。
+- PR #32、#175、#208 未改动；未创建 Cloudflare KV；未修改 Worker 生产配置；未生产部署。
