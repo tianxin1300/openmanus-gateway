@@ -58,25 +58,35 @@ async function worker(path, { method = "GET", body, auth = true, e2e = false, al
       if ((sameBranch || sameCreate) && active.task_id) requestBody = { ...body, task_id: active.task_id };
     }
   }
-  const response = await fetch(new URL(path, baseUrl), {
-    method,
-    headers: {
-      ...(auth ? { Authorization: `Bearer ${token}` } : {}),
-      ...(e2e ? { "x-workbench-e2e": e2eSecret } : {}),
-      ...(requestBody ? { "Content-Type": "application/json" } : {})
-    },
-    ...(requestBody ? { body: JSON.stringify(requestBody) } : {})
-  });
-  const raw = await response.text();
-  let data;
-  try { data = JSON.parse(raw); } catch { data = raw; }
+  let response, raw, data;
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    response = await fetch(new URL(path, baseUrl), {
+      method,
+      headers: {
+        ...(auth ? { Authorization: `Bearer ${token}` } : {}),
+        ...(e2e ? { "x-workbench-e2e": e2eSecret } : {}),
+        ...(requestBody ? { "Content-Type": "application/json" } : {})
+      },
+      ...(requestBody ? { body: JSON.stringify(requestBody) } : {})
+    });
+    raw = await response.text();
+    try { data = JSON.parse(raw); } catch { data = raw; }
+    // Cloudflare can briefly return its edge-level "Script not found" page after a successful deploy.
+    // Retry only that propagation response; real Worker/API 4xx/5xx errors remain visible immediately.
+    if (response.status === 500 && /<title>Script not found/i.test(raw) && attempt < 6) {
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      continue;
+    }
+    break;
+  }
   if (!response.ok && !allowStatuses.includes(response.status)) throw new Error(`Worker ${method} ${path}: HTTP ${response.status} ${JSON.stringify(data).slice(0, 700)}`);
   return data;
 }
 
 async function waitForWorkerReady() {
   let last = "Worker has not responded yet";
-  for (let attempt = 1; attempt <= 15; attempt++) {
+  let consecutiveReady = 0;
+  for (let attempt = 1; attempt <= 20; attempt++) {
     try {
       const response = await fetch(new URL("/__e2e/do/state", baseUrl), {
         headers: { "x-workbench-e2e": e2eSecret },
@@ -85,14 +95,20 @@ async function waitForWorkerReady() {
       const raw = await response.text();
       let data;
       try { data = JSON.parse(raw); } catch { data = raw; }
-      if (response.ok && data && data.ok === true) return;
-      last = "HTTP " + response.status + " " + JSON.stringify(data).slice(0, 300);
+      if (response.ok && data && data.ok === true) {
+        consecutiveReady++;
+        if (consecutiveReady >= 3) return;
+      } else {
+        consecutiveReady = 0;
+        last = "HTTP " + response.status + " " + JSON.stringify(data).slice(0, 300);
+      }
     } catch (error) {
+      consecutiveReady = 0;
       last = String(error && error.message || error).slice(0, 300);
     }
     await new Promise(resolve => setTimeout(resolve, 2000));
   }
-  throw new Error("Isolated Cloudflare Worker did not become ready after 30 seconds: " + last);
+  throw new Error("Isolated Cloudflare Worker did not become consistently ready after 40 seconds: " + last);
 }
 
 async function deleteRef(branch) {
