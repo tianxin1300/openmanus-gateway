@@ -213,12 +213,12 @@ jobs:
               builds = builds_result if isinstance(builds_result, list) else (builds_result.get("builds", []) if isinstance(builds_result, dict) else [])
               recent_builds = [{
                   "build_id": item.get("build_uuid") or item.get("id"),
-                  "branch": item.get("branch"),
-                  "commit_hash": item.get("commit_hash"),
+                  "branch": (item.get("build_trigger_metadata") or {}).get("branch"),
+                  "commit_hash": item.get("commit_hash") or (item.get("build_trigger_metadata") or {}).get("commit_hash"),
                   "status": item.get("status"),
                   "build_outcome": item.get("build_outcome"),
                   "created_on": item.get("created_on")
-              } for item in builds if "46732115728" in str(item.get("branch") or "")]
+              } for item in builds if "46732115728" in str((item.get("build_trigger_metadata") or {}).get("branch") or "")]
           worker_path = f"/accounts/{account}/workers/scripts/{worker_name}/deployments?per_page=10&page=1"
           worker_result = get(worker_path)
           worker_deployments = worker_result.get("deployments", []) if isinstance(worker_result, dict) else worker_result or []
@@ -245,11 +245,13 @@ jobs:
                   "source": deployment.get("source"),
                   "versions": version_details
               })
-          pages_path = f"/accounts/{account}/pages/projects/{os.environ['PAGES_PROJECT']}/deployments?per_page=10&page=1"
+          pages_path = f"/accounts/{account}/pages/projects/{os.environ['PAGES_PROJECT']}/deployments?per_page=100&page=1"
           pages_result = get(pages_path)
           pages_deployments = pages_result if isinstance(pages_result, list) else (pages_result.get("deployments", []) if isinstance(pages_result, dict) else [])
+          production_pages = [item for item in pages_deployments if item.get("environment") == "production"]
+          preview_pages = [item for item in pages_deployments if item.get("environment") == "preview"]
           pages_summary = []
-          for deployment in pages_deployments[:10]:
+          for deployment in production_pages[:10] + preview_pages[:5]:
               trigger = deployment.get("deployment_trigger") or {}
               metadata = trigger.get("metadata") or {}
               stage = deployment.get("latest_stage") or {}
@@ -263,8 +265,8 @@ jobs:
                   "latest_stage_status": stage.get("status")
               })
           direct_pages_checks = []
-          for deployment in pages_deployments[:10]:
-              if deployment.get("environment") != "production" or not deployment.get("url"):
+          for deployment in production_pages[:3]:
+              if not deployment.get("url"):
                   continue
               deployment_url = deployment["url"]
               if not deployment_url.startswith("http"):
