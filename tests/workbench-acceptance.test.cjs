@@ -14,7 +14,14 @@ function sourceOf(start, end) {
 }
 function runFunction(source, name, globals) {
   const taskId = value => { const id = String(value || "").trim(); return /^[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$/.test(id) ? id : ""; };
-  const sandbox = { codeTaskId: taskId, codeTaskMatches: (stored, supplied) => !String(stored || "").trim() || (!!taskId(stored) && taskId(stored) === taskId(supplied)), codeNewTaskId: () => "task-12345678-1234-4123-8123-123456789abc", codeTaskRecord: async () => null, codeTaskCheckpointSnapshot: async () => null, codeDeleteConfirmation: () => true, codeMergeConfirmation: () => true, codeRollbackConfirmation: () => true, codePathOk: path => typeof path === 'string' && !!path && !path.startsWith('/') && !path.split('/').some(part => !part || part === '.' || part === '..'), codePathProtected: () => false, codeRunnerLockCall: async () => ({ ok: true }), ...globals, URL, Date, Math, JSON, Set, Map, Promise, AbortController, AbortSignal, console, codeWorkbenchLocalLockControllers: globals.codeWorkbenchLocalLockControllers || new Map(), setInterval: globals.setInterval || setInterval, clearInterval: globals.clearInterval || clearInterval, crypto: globals.crypto || require('node:crypto').webcrypto, codeGitRefWriteUrl: globals.codeGitRefWriteUrl || ((repo, ref) => 'https://api.github.com/repos/' + repo + '/git/refs/' + String(ref).split('/').map(encodeURIComponent).join('/')), codeWorkbenchWithLock: globals.codeWorkbenchWithLock || (async (_env, _user, _repo, _operation, run) => run()) };
+  const sandbox = { codeTaskId: taskId, codeTaskMatches: (stored, supplied) => !String(stored || "").trim() || (!!taskId(stored) && taskId(stored) === taskId(supplied)), codeNewTaskId: () => "task-12345678-1234-4123-8123-123456789abc", codeTaskRecord: async (_env, _user, _repo, taskId, patch = {}) => ({
+    task_id: taskId,
+    ...patch,
+    checkpoint: patch.checkpoint || {
+      version: 1, base_ref: patch.base_branch || "main", base_sha: patch.base_sha || "a".repeat(40),
+      branch: patch.branch || "code/test", files: Object.fromEntries((patch.checkpoint_files || []).map(item => [item.path, { base_blob_sha: item.base_blob_sha }]))
+    }
+  }), codeTaskCheckpointSnapshot: async () => null, codeDeleteConfirmation: () => true, codeMergeConfirmation: () => true, codeRollbackConfirmation: () => true, codePathOk: path => typeof path === 'string' && !!path && !path.startsWith('/') && !path.split('/').some(part => !part || part === '.' || part === '..'), codePathProtected: () => false, codeRunnerLockCall: async () => ({ ok: true }), ...globals, URL, Date, Math, JSON, Set, Map, Promise, AbortController, AbortSignal, console, codeWorkbenchLocalLockControllers: globals.codeWorkbenchLocalLockControllers || new Map(), setInterval: globals.setInterval || setInterval, clearInterval: globals.clearInterval || clearInterval, crypto: globals.crypto || require('node:crypto').webcrypto, codeGitRefWriteUrl: globals.codeGitRefWriteUrl || ((repo, ref) => 'https://api.github.com/repos/' + repo + '/git/refs/' + String(ref).split('/').map(encodeURIComponent).join('/')), codeWorkbenchWithLock: globals.codeWorkbenchWithLock || (async (_env, _user, _repo, _operation, run) => run()) };
   vm.runInNewContext(source + '\nglobalThis.__tested = ' + name + ';', sandbox);
   return sandbox.__tested;
 }
@@ -1827,4 +1834,50 @@ test('ACCEPTANCE MERGE-PROTECTED-RENAME-01: renaming a protected source file to 
   assert.equal(result.status, 403);
   assert.match(result.msg, /受保护文件/);
   assert.equal(writeCalls, 0);
+});
+
+
+test('P2-CHECKPOINT-005: branch creation cleans up when its task checkpoint cannot be persisted', async () => {
+  const repo = 'tianxin1300/openmanus-gateway';
+  let branchRecord = null, branchDeletes = 0;
+  const create = runFunction(sourceOf('async function codeWorkbenchBranchCreateUnlocked(', 'async function codeWorkbenchBranchDiff('), 'codeWorkbenchBranchCreateUnlocked', {
+    codeRepoOk: () => true, codePushGuard: () => '', codeVerifyRef: value => value,
+    codeWorkbenchBranchKey: () => 'branch-key',
+    codeCreateTempBranch: async () => ({ ok: true, branch: 'code/checkpoint-fail', base: 'main', sha: 'a'.repeat(40) }),
+    codePreviewConfig: () => null,
+    codeTaskRecord: async () => null,
+    codeDeleteBranch: async () => { branchDeletes++; return { ok: true }; }
+  });
+  const env = { KV: {
+    get: async () => null,
+    put: async (_key, value) => { branchRecord = JSON.parse(value); },
+    delete: async () => { branchRecord = null; }
+  } };
+  const result = await create(env, 'owner', { repo, project: 'checkpoint-fail' });
+  assert.equal(result.ok, false);
+  assert.equal(result.checkpoint_failed, true);
+  assert.equal(result.branch_deleted, true);
+  assert.equal(branchDeletes, 1);
+  assert.equal(branchRecord, null, 'an uncheckpointed branch must not remain active in KV');
+});
+
+test('P2-CHECKPOINT-006: manual file save is blocked before GitHub write if original blob checkpoint fails', async () => {
+  const repo = 'tianxin1300/openmanus-gateway';
+  const taskId = 'task-checkpoint-save-0001';
+  let writes = 0, checkpointAttempts = 0;
+  const save = runFunction(sourceOf('async function codeWorkbenchBranchSaveFileUnlocked(', 'async function codeWorkbenchBranchPreview('), 'codeWorkbenchBranchSaveFileUnlocked', {
+    codeRepoOk: () => true, codePathOk: () => true, codePushGuard: () => '',
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/save', task_id: taskId }),
+    codeGetFile: async () => ({ ok: true, exists: true, text: 'before', sha: 'b'.repeat(40) }),
+    codeTaskRecord: async () => { checkpointAttempts++; return null; },
+    codeUpdateFile: async () => { writes++; return { ok: true }; }
+  });
+  const result = await save({}, 'owner', {
+    repo, branch: 'code/save', task_id: taskId, path: 'src/app.js',
+    content: 'after', sha: 'b'.repeat(40)
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.checkpoint_failed, true);
+  assert.equal(checkpointAttempts, 1);
+  assert.equal(writes, 0, 'GitHub must not be written before the original blob SHA is durable');
 });
