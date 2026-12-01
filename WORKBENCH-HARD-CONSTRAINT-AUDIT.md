@@ -315,3 +315,10 @@
 - PR run [46764226040](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46764226040)：Node tests、build、四设备 UI E2E、GitHub PR lifecycle E2E success；Workbench merge transaction E2E 因运行期间 main SHA 从 `6924365...` 变化为 `7968759...` 而失败。该失败是并发基线变化，不能作为秘密隔离测试失败，也不能将整条 PR CI 记为通过。
 - 同一 PR 的 Cloudflare Workers Build UUID `b5bbf101-da9c-4b55-be75-ccdc0a20c32b` 为 failure，尚未通过 Cloudflare API 取详情/日志；状态未定性。
 - **第7项仍判定未完成。** 仍需检查其它 workflow（尤其 `.github/workflows/code-auto-debug-cloudflare-e2e.yml`）以及 stdout、stderr、JSON、异常、summary、artifact、PR 等输出面；需要唯一 canary 的端到端扫描、失败阻断、cleanup 证明和真实隔离 E2E。
+
+
+### PR #319 Cloudflare Preview Build 复核（2026-12-01 23:12 UTC）
+
+- Build `b5bbf101-da9c-4b55-be75-ccdc0a20c32b`：Cloudflare API `stopped/cancelled`；build command `npm run build` success，deploy command `npx wrangler preview` 在 deploying 阶段结束。
+- 元数据 branch/SHA 为 `e2e-workbench-merge-46764226040-1-base` / `490b1e16ae1f9df24a41b98ec7b639c24e1eea6e`。同一 PR Workbench merge E2E 在 23:02:16 记录 disposable merge + cleanup 完成；Cloudflare build 在 23:02:06 创建、23:02:19 开始 deploying、23:02:40 停止。高度吻合 E2E 临时分支清理导致 Preview build 被取消；没有 Cloudflare 提供的取消者审计记录。
+- 该 Cloudflare 红叉不代表秘密隔离代码编译失败。PR #319 仍 Draft，#7 未完成：静态测试并不能替代 canary 全输出面扫描与真实隔离 E2E。
