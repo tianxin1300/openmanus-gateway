@@ -1385,6 +1385,8 @@ async function codeRollbackUnlocked(env, user, body) {
   return { ok: true, ...rec, reply: "已创建回滚提交并恢复到目标版本内容：" + newSha.slice(0, 12) };
 }
 async function codeRollback(env, user, body) {
+  const ownerGuard = codeOwnerGuard(env, user, "执行历史回滚");
+  if (ownerGuard) return { ok: false, status: 403, msg: ownerGuard };
   const repo = String(body && body.repo || "");
   if (!codeRepoOk(env, repo)) return { ok: false, msg: "回滚仓库不在 CODE_REPOS 授权名单内" };
   if (!codeRollbackConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, msg: "回滚会修改主分支文件，必须先明确确认。" };
