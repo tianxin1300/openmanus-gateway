@@ -1346,3 +1346,31 @@ npm test
 - PR #111 与 #210 已在逐项去重后关闭（未合并）；其任务身份/工作流上下文功能已在 main，唯一 RUN-ISOLATION-12 覆盖差异已由 PR #262 提取并合入。不得重新合并这两个旧栈。
 - Cloudflare Workers Builds 外部 Preview check 仍因缺少独立 `previews.kv_namespaces` 而失败；禁止复用生产 KV ID。未创建 Preview KV、未修改生产配置。
 - PR #259 保持 Open + Draft；没有合并或生产部署。Worker Preview 外部配置阻塞仍未解决。
+
+
+## 2026-12-01 14:43 UTC — Superseding post-merge status and production verification
+
+This section supersedes earlier entries in this file that state PR #259 remained open/Draft and that no production deployment occurred.
+
+- PR #259 was automatically merged at 2026-12-01 14:34:01 UTC as `ae657f02d034682998bda62c3b93ede488691ce4`; main subsequently advanced to `f87b8b38a5e7f5478b338186a64102338962a40e`.
+- The merge followed an unintended Draft-to-Ready state change during a PR description update. Repository auto-merge was enabled. No merge action was invoked by the assistant. This was an operational error; the PR is now closed/merged.
+- Full PR-head test-project run `46665841572` (rerun attempt) passed: 685/685 Node tests, Build checks, Chromium iPhone 14, WebKit iPhone 14, WebKit iPhone 13 Pro, WebKit iPad 9, GitHub branch/PR lifecycle E2E, and Workbench merge transaction E2E.
+- Independent Pages Preview run `46665886877` passed, including HTTP 200 and Playwright open. Main post-merge test-project run `46668868054` completed success for the main-push Node/Build checks.
+- Cloudflare Pages deployment `8dfe6d4b-5e0e-44c0-a2e6-b1b38e72dd7f` explicitly reports `environment=production`, branch `main`, commit `ae657f02`, deploy stage success, URL `https://8dfe6d4b.zhineng-et5.pages.dev`.
+- Cloudflare Workers Build `bb8c530d-1099-4372-a5e1-a52d392f8bcf` reports success for main commit `ae657f02`. Worker deployment record `4f4e3cf6-da09-4b16-a97f-4f12b0717542` routes 100% traffic to version `bcead765-b164-487d-8fad-559d91327c43` (version 614), created at 14:35:39 UTC.
+- Read-only health run `46670277217` verified HTTP 200 for both `https://8dfe6d4b.zhineng-et5.pages.dev/` and `https://zhineng-et5.pages.dev/`; Worker version metadata confirmed version 614 and source `wrangler`.
+- No rollback was performed. Production is healthy by the read-only Pages HTTP probes, but the decision to keep or roll back the deployment is pending explicit user instruction.
+- The PR-branch Worker Preview failure remains separate: Wrangler Preview configuration lacks an independent `previews` block/Preview KV binding. Never copy the production KV ID into Preview. No Cloudflare resource or configuration writes were made during diagnostics.
+
+### PR #267 — automatic-debug failure-path regression coverage
+
+- Draft PR #267 adds only three tests to `tests/code-auto-debug-runtime.test.cjs`: P2-AUTO-RUNTIME-013 (task-branch write failure), P2-AUTO-RUNTIME-014 (verification redispatch failure), and P2-AUTO-RUNTIME-015 (Pages preview dispatch failure). No Worker implementation, UI, workflow, dependency, or Wrangler config changes.
+- Run `46666935232` attempt 2 passed: 687/687 Node tests, Build, all four device Playwright projects, GitHub branch/PR lifecycle E2E, and Workbench merge transaction E2E. Independent branch preview run `46667020732` passed.
+- First attempt of run `46666935232` had a transient `POST /merges` empty-JSON parsing error; isolated raw GitHub API diagnostic run `46669078811` returned HTTP 201 with a valid merge response, and the full rerun passed. The first attempt also had one Chromium flaky retry; the rerun had no Playwright retry/failure.
+- Cloudflare Pages check passed. Cloudflare Workers Builds check failed for PR #267 build `63cb3226-6373-403d-9232-b17b68adcabb`; exact build cause has not yet been independently diagnosed. PR #267 remains Draft and has not been merged.
+
+### Operational boundaries
+
+- PR #259 production deployment occurred through automatic merge after the unintended Ready transition; this must not be described as a preview-only merge.
+- No further PR merge, production deployment, or rollback is authorized by this acceptance record. Wait for explicit user direction.
+- Diagnostic workflows `46666693164`, `46670010871`, and `46670277217` used Cloudflare GET-only API requests. The GitHub merge API diagnostic used disposable Git refs and removed them; main remained unchanged during that diagnostic.
