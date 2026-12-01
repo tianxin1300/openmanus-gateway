@@ -99,6 +99,12 @@ function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cle
       codeGhApi, codePendingUpdate, codeAutoDebugRepair, codePendingDiscard,
       codeVerifyErrorLines, CODE_VERIFY_WORKFLOW: 'verify-project.yml',
       codeTempPreview: () => 'https://code-task.zhineng-et5.pages.dev',
+      codeRollbackTerminalState: removed => {
+        const rolledBack = !!(removed && removed.cleared);
+        return { status: rolledBack ? 'rolled_back' : 'rollback_failed', stage: rolledBack ? 'rolled_back' : 'rollback_failed', rolled_back: rolledBack, rollback_failed: !rolledBack };
+      },
+      codeTaskId: value => String(value || ''),
+      codeTaskRecord: async (_env, _user, _repo, taskId, patch) => calls.push(['task.record', taskId, patch.status, patch.stage]),
       rand: () => 'abc123'
     }
   );
@@ -324,4 +330,20 @@ test('P2-AUTO-RUNTIME-007: repair prompt locates changed code deep inside a larg
   assert.ok(prompt.includes('改动点字符偏移'));
   assert.ok(!prompt.includes('// filler-0 abcdefghijklmnopqrstuvwxyz'));
   assert.ok(calls.some(call => call[0] === 'write' && call[1] === 'frontend/devrun.js' && call[2] === true));
+});
+
+test('P2-AUTO-RUNTIME-006: failed rollback cleanup is not reported as rolled back and records rollback_failed', async () => {
+  const pending = failedPending({
+    task_id: 'task-rollback',
+    auto_debug: { status: 'verifying', attempts: 2, max_attempts: 2, request_id: 'verify-request-1', head_sha: 'a'.repeat(40) }
+  });
+  const h = tickHarness({ discardResult: { ok: false, cleared: false, msg: 'GitHub branch deletion failed' } });
+  Object.assign(h.pending, pending);
+  const result = await h.invoke(h.env, 'user-1', h.pending.repo, h.pending);
+  assert.equal(result.rolled_back, false);
+  assert.equal(result.rollback_failed, true);
+  assert.equal(result.result.rolled_back, false);
+  assert.equal(result.result.rollback_failed, true);
+  assert.ok(h.calls.some(call => call[0] === 'task.record' && call[1] === 'task-rollback' && call[2] === 'rollback_failed'));
+  assert.ok(result.pending, 'failed cleanup must retain the pending recovery record');
 });
