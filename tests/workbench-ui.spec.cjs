@@ -333,7 +333,8 @@ test.beforeEach(async ({ page }, testInfo) => {
   if (!testInfo.title.startsWith("profile settings")) {
     await page.addInitScript(() => localStorage.setItem("openmanus_token", "playwright-ui-token"));
   }
-  if (!testInfo.title.startsWith("profile settings edit personal preferences and project style")) {
+  if (!testInfo.title.startsWith("profile settings edit personal preferences and project style")
+      && !testInfo.title.startsWith("mobile file search filters paths")) {
     page.on("dialog", dialog => dialog.accept());
   }
 });
