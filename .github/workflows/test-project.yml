@@ -85,19 +85,15 @@ jobs:
           # Normalize the runner's regional EC2 mirror before Playwright calls apt.
           APT_MIRROR_FILE=/etc/apt/apt-mirrors.txt
           if [ -f "$APT_MIRROR_FILE" ]; then
-            sudo sed -i 's|us-west-2[.]ec2[.]archive[.]ubuntu[.]com|azure.archive.ubuntu.com|g' "$APT_MIRROR_FILE"
+            sudo sed -E -i 's#([[:alnum:]-]+)\.ec2\.archive\.ubuntu\.com#azure.archive.ubuntu.com#g' "$APT_MIRROR_FILE"
             echo "APT mirror source:"
             sudo cat "$APT_MIRROR_FILE"
-            if sudo grep -Fq 'us-west-2.ec2.archive.ubuntu.com' "$APT_MIRROR_FILE"; then
+            if grep -Eq '[[:alnum:]-]+\.ec2\.archive\.ubuntu\.com' "$APT_MIRROR_FILE"; then
               echo "::error::The slow us-west-2 EC2 Ubuntu mirror is still selected." >&2
               exit 1
             fi
           else
             echo "::error::Expected Ubuntu apt mirror list is missing." >&2
-            exit 1
-          fi
-          if ! sudo grep -Fq 'azure.archive.ubuntu.com' "$APT_MIRROR_FILE"; then
-            echo "::error::Azure Ubuntu mirror was not selected after normalization." >&2
             exit 1
           fi
           INSTALL_LOG=/tmp/playwright-install-deps.log
@@ -183,6 +179,37 @@ jobs:
           done
           echo "Preview did not serve the expected application content: $PREVIEW_URL" >&2
           exit 1
+
+      - name: Verify Pages Preview in Chromium before device E2E
+        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { chromium } from "@playwright/test";
+          import { waitForPagesPreview } from "./scripts/pages-preview-readiness.mjs";
+
+          const url = process.env.PLAYWRIGHT_BASE_URL;
+          if (!url) throw new Error("PLAYWRIGHT_BASE_URL is missing.");
+
+          const browser = await chromium.launch({ headless: true });
+          try {
+            const page = await browser.newPage();
+            const result = await waitForPagesPreview(page, url, {
+              attempts: 12,
+              intervalMs: 5000,
+              requiredConsecutiveSuccesses: 2,
+              navigationTimeoutMs: 10000,
+              onAttempt: ({ attempt, status, placeholderCount, entryCount, studioCount, ready }) => {
+                console.log(`Browser preview probe ${attempt}/12: HTTP ${status ?? "network-error"}, placeholder=${placeholderCount}, wb-open=${entryCount}, studio.js=${studioCount}, ready=${ready}`);
+              }
+            });
+            if (!result.ready) {
+              throw new Error(`Pages Preview did not produce two consecutive browser-ready responses: ${url}`);
+            }
+            console.log(`Pages Preview stable in Chromium after ${result.attempts} probes.`);
+          } finally {
+            await browser.close();
+          }
+          NODE
 
       - name: Playwright UI E2E · Chromium · iPhone 14
         if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}

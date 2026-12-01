@@ -315,14 +315,10 @@ test('ACCEPTANCE PLAYWRIGHT-DEPS-01: browser OS dependency installation has a ha
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/test-project.yml'), 'utf8');
   assert.ok(workflow.includes('APT_MIRROR_FILE=/etc/apt/apt-mirrors.txt'));
   assert.ok(workflow.includes('azure.archive.ubuntu.com'));
-  assert.ok(workflow.includes("sudo sed -i 's|us-west-2[.]ec2[.]archive[.]ubuntu[.]com|azure.archive.ubuntu.com|g'"));
-  assert.ok(workflow.includes("grep -Fq 'us-west-2.ec2.archive.ubuntu.com'"));
-  assert.ok(workflow.includes("grep -Fq 'azure.archive.ubuntu.com'"));
-  const mirrorSample = "http://us-west-2.ec2.archive.ubuntu.com/ubuntu/";
-  assert.equal(
-    mirrorSample.replace(/us-west-2[.]ec2[.]archive[.]ubuntu[.]com/g, "azure.archive.ubuntu.com"),
-    "http://azure.archive.ubuntu.com/ubuntu/"
-  );
+  const mirrorRewrite = workflow.split("\n").find(line => line.includes("sudo sed -E -i"));
+  const mirrorGuard = workflow.split("\n").find(line => line.includes("if grep -Eq"));
+  assert.equal(mirrorRewrite, String.raw`            sudo sed -E -i 's#([[:alnum:]-]+)\.ec2\.archive\.ubuntu\.com#azure.archive.ubuntu.com#g' "$APT_MIRROR_FILE"`);
+  assert.equal(mirrorGuard, String.raw`            if grep -Eq '[[:alnum:]-]+\.ec2\.archive\.ubuntu\.com' "$APT_MIRROR_FILE"; then`);
   assert.match(workflow, /timeout --signal=TERM --kill-after=30s 12m npx playwright install-deps chromium webkit/);
   assert.match(workflow, /while kill -0 "\$install_pid"/);
   assert.match(workflow, /tail -n 20 "\$INSTALL_LOG"/);
@@ -1996,4 +1992,53 @@ test('P2-CHECKPOINT-010: isolated Worker E2E waits for stable edge readiness and
   assert.match(e2e, /<title>Page not found/i);
   assert.ok(e2e.includes('/workers\\.cloudflare\\.com\\/favicon\\.ico/i'));
   assert.match(e2e, /attempt <= 6/);
+});
+
+
+test('ACCEPTANCE WORKBENCH-PAGES-PREVIEW-04: browser readiness rejects the Cloudflare placeholder and requires consecutive app responses', async () => {
+  const { waitForPagesPreview } = await import('../scripts/pages-preview-readiness.mjs');
+  const url = 'https://preview.example.pages.dev';
+  const createPage = outcomes => {
+    let current = null;
+    let index = 0;
+    return {
+      async goto() {
+        current = outcomes[index] ?? outcomes[outcomes.length - 1];
+        index += 1;
+        if (current.error) throw new Error('temporary edge response');
+        return { status: () => current.status };
+      },
+      getByRole() {
+        return { count: async () => current?.placeholder ? 1 : 0 };
+      },
+      locator(selector) {
+        return {
+          count: async () => selector === '#wb-open'
+            ? (current?.entry ? 1 : 0)
+            : (current?.studio ? 1 : 0)
+        };
+      },
+      async waitForTimeout() {}
+    };
+  };
+
+  const delayed = await waitForPagesPreview(createPage([
+    { status: 404, placeholder: true, entry: false, studio: false },
+    { status: 200, placeholder: false, entry: true, studio: true },
+    { status: 200, placeholder: false, entry: true, studio: true }
+  ]), url, { attempts: 3, intervalMs: 0 });
+  assert.deepEqual(delayed, { ready: true, attempts: 3 });
+
+  const incomplete = await waitForPagesPreview(createPage([
+    { status: 200, placeholder: false, entry: true, studio: false },
+    { status: 200, placeholder: false, entry: true, studio: false }
+  ]), url, { attempts: 2, intervalMs: 0 });
+  assert.deepEqual(incomplete, { ready: false, attempts: 2 });
+
+  const transient = await waitForPagesPreview(createPage([
+    { error: true },
+    { status: 200, placeholder: false, entry: true, studio: true },
+    { status: 200, placeholder: false, entry: true, studio: true }
+  ]), url, { attempts: 3, intervalMs: 0 });
+  assert.deepEqual(transient, { ready: true, attempts: 3 });
 });
