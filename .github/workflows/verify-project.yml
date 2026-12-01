@@ -65,9 +65,9 @@ jobs:
               if len(set(files)) != len(files) or len(set(names)) != len(names):
                   raise SystemExit("Targeted rerun inputs must be unique")
               for item in files:
-                  if not re.fullmatch(r"tests/[A-Za-z0-9._/-]+\\.test\\.cjs", item):
+                  if not re.fullmatch(r"tests/[A-Za-z0-9._/-]+\.test\.cjs", item):
                       raise SystemExit("Invalid targeted test file path")
-                  if any(part in ("", ".", "..") for part in item.split("/")) or not os.path.isfile(item):
+                  if any(part in ("", ".", "..") for part in item.split("/")):
                       raise SystemExit("Targeted test file does not exist or has an unsafe path")
               for item in names:
                   if not item or len(item) > 240 or any(ord(char) < 32 for char in item):
@@ -89,6 +89,15 @@ jobs:
         with:
           ref: ${{ env.VERIFY_REF }}
           fetch-depth: 0
+
+      - name: Validate targeted test files after checkout
+        if: env.VERIFY_TEST_FILES != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r item; do
+            [[ -f "$item" ]] || { echo "Targeted test file does not exist: $item" >&2; exit 1; }
+          done <<< "$VERIFY_TEST_FILES"
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
