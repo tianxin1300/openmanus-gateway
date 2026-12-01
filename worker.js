@@ -1283,13 +1283,13 @@ async function codeMemoryAppend(env, user, repo, row) {   // 代码模式上下�
 }
 async function codeMemoryPrompt(env, user, repo) {   // 只注入当前仓库的最近 20 条记忆
   const rows = (await codeMemoryLoad(env, user, repo)).filter((x) => x && x.kind === "chat" && String(x.repo || "").toLowerCase() === String(repo || "").trim().toLowerCase()).slice(0, 20);
-  const hist = rows.length ? rows.map((x) => "- [" + (x.action || "对话") + "] " + String(x.text || "").replace(/\\s+/g, " ").slice(0, 200)).join("\\n") : "（还没有历史）";
+  const hist = rows.length ? rows.map((x) => "- [" + (x.action || "对话") + "] " + String(x.text || "").replace(/\\s+/g, " ").slice(0, 200)).join("\n") : "（还没有历史）";
   let commits = "（读不到）", files = "（读不到）";
   if (repo && codeRepoOk(env, repo)) {
     const c = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/commits?per_page=5");
-    if (c.ok && Array.isArray(c.data)) commits = c.data.map((x) => "- " + String(x.sha || "").slice(0, 8) + " " + String((x.commit && x.commit.message) || "").split("\\n")[0].slice(0, 80)).join("\\n") || "（没有 commit）";
+    if (c.ok && Array.isArray(c.data)) commits = c.data.map((x) => "- " + String(x.sha || "").slice(0, 8) + " " + String((x.commit && x.commit.message) || "").split("\\n")[0].slice(0, 80)).join("\n") || "（没有 commit）";
     const t = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/git/trees/" + encodeURIComponent(String(env.CODE_PUSH_BRANCH || "main")) + "?recursive=1");
-    if (t.ok && t.data && Array.isArray(t.data.tree)) files = t.data.tree.filter((x) => x.type === "blob").map((x) => x.path).slice(0, 200).join("\\n") || "（空仓库）";
+    if (t.ok && t.data && Array.isArray(t.data.tree)) files = t.data.tree.filter((x) => x.type === "blob").map((x) => x.path).slice(0, 200).join("\n") || "（空仓库）";
   }
   return "\\n\\n【上下文记忆：当前仓库最近 20 条对话 / 接受 / 拒绝】\\n" + hist + "\\n\\n【最近 5 个 commit】\\n" + commits + "\\n\\n【仓库文件列表】\\n" + files + "\\n\\n硬规则：你上一次已经拒绝过删 worker.js，不要再生成删 worker.js 的改动；也不要再重复用户已经拒绝过的改法。";
 }
@@ -2004,17 +2004,46 @@ function codeVerifyRedact(text) {
 }
 function codeVerifyErrorLines(text) {
   const lines = String(text || "").split(/\r?\n/).map((x) => x.trimEnd());
-  const errorPattern = /(npm ERR!|error|failed|failure|exception|syntaxerror|exit code|✖|✗)/i;
-  const locationPattern = /(?:^|[\s("'(/])(?:\.{0,2}\/)?[\w@.-]+(?:\/[\w@.-]+)*\.(?:[cm]?[jt]sx?|html?|css|json|ya?ml|py|sh)(?::\d+){1,2}\b|File ["'][^"']+["'], line \d+/i;
+  const errorPattern = /(not ok \d+ -|npm ERR!|error|failed|failure|exception|syntaxerror|exit code|✖|✗)/i;
+  const locationPattern = /(?:^|[\s("'(])(?:[A-Za-z0-9_.@-]+\/)*[A-Za-z0-9_.@-]+\.(?:[cm]?[jt]sx?|html?|css|json|ya?ml|py|sh)(?::\d+){1,2}\b|File ["'][^"']+["'], line \d+/i;
   const selected = new Set();
   lines.forEach((line, index) => {
     if (!line || (!errorPattern.test(line) && !locationPattern.test(line))) return;
-    for (let n = Math.max(0, index - 2); n <= Math.min(lines.length - 1, index + 2); n++) {
+    const before = /^\s*not ok \d+ - /.test(line) ? 12 : 3;
+    const after = /^\s*not ok \d+ - /.test(line) ? 10 : 4;
+    for (let n = Math.max(0, index - before); n <= Math.min(lines.length - 1, index + after); n++) {
       if (lines[n]) selected.add(n);
     }
   });
   const indexes = selected.size ? [...selected].sort((a, b) => a - b) : lines.map((_, i) => i);
-  return indexes.slice(-60).map((i) => codeVerifyRedact(lines[i]).slice(0, 1000));
+  return indexes.slice(-120).map((i) => codeVerifyRedact(lines[i]).slice(0, 1000));
+}
+function codeVerifyFailureTargets(value) {
+  const lines = String(value || "").split(/\r?\n/);
+  const failures = [];
+  for (let index = 0; index < lines.length; index++) {
+    const match = lines[index].match(/^\s*not ok \d+ - (.+?)\s*$/);
+    if (!match) continue;
+    const name = match[1].trim();
+    if (!name || name.length > 240 || /[\r\n\u0000-\u001f]/.test(name)) return null;
+    let file = "";
+    for (let next = index + 1; next < Math.min(lines.length, index + 13); next++) {
+      if (/^\s*not ok \d+ - /.test(lines[next])) break;
+      const location = lines[next].match(/\blocation:\s*['"]?([^'"]+?)['"]?\s*$/);
+      if (!location) continue;
+      const found = location[1].match(/(?:^|\/)(tests\/[A-Za-z0-9._/-]+\.test\.cjs):\d+:\d+/);
+      if (found) file = found[1];
+      break;
+    }
+    if (!file || file.split("/").some((part) => !part || part === "." || part === "..")) return null;
+    failures.push({ file, name });
+    if (failures.length > 10) return null;
+  }
+  if (!failures.length) return null;
+  return {
+    files: [...new Set(failures.map((item) => item.file))],
+    names: [...new Set(failures.map((item) => item.name))]
+  };
 }
 async function codeVerifyStatus(env, user) {
   const old = env.KV ? await env.KV.get(codeVerifyKey(user), "json") : null;
@@ -2254,6 +2283,80 @@ async function codeProjectOverview(env, repo, ref, tree, reader = codeGetFile) {
   return { ok: true, path: CODE_PROJECT_CONTEXT_PATH, repo, ref: String(ref || "main"), purpose, fileCount: files.length, content };
 }
 
+function codeProjectContextHasSecret(value) {
+  const text = String(value || "");
+  return codeProjectContextRedact(text) !== text;
+}
+async function codeProjectContextUpdate(env, repo, body = {}) {
+  const key = "code:project-context:" + String(repo || "").trim().toLowerCase();
+  const content = String(body.content == null ? "" : body.content);
+  if (!env.KV || typeof env.KV.get !== "function" || typeof env.KV.put !== "function") return { ok: false, status: 503, msg: "项目上下文存储暂不可用" };
+  if (!content.trim() || content.length > 32000 || content.includes("\u0000")) return { ok: false, status: 400, msg: "项目说明不能为空，且不得超过 32000 字符" };
+  if (codeProjectContextHasSecret(content)) return { ok: false, status: 400, msg: "项目说明疑似包含密钥、令牌或密码；请移除敏感值后再保存" };
+  let existing = null;
+  try { existing = await env.KV.get(key, "json"); }
+  catch { return { ok: false, status: 503, msg: "读取现有项目说明失败，为避免覆盖数据，本次未保存" }; }
+  const context = {
+    ...(existing && typeof existing === "object" ? existing : {}),
+    path: CODE_PROJECT_CONTEXT_PATH, repo: String(repo || "").trim().toLowerCase(),
+    content, edited: true, updated_at: new Date().toISOString()
+  };
+  try { await env.KV.put(key, JSON.stringify(context), { expirationTtl: 31536000 }); }
+  catch { return { ok: false, status: 503, msg: "保存项目说明失败" }; }
+  return { ok: true, context };
+}
+async function codeProjectContextClear(env, repo) {
+  const key = "code:project-context:" + String(repo || "").trim().toLowerCase();
+  if (!env.KV || typeof env.KV.delete !== "function") return { ok: false, status: 503, msg: "项目上下文存储暂不可用" };
+  try { await env.KV.delete(key); return { ok: true, cleared: true }; }
+  catch { return { ok: false, status: 503, msg: "清空项目说明失败" }; }
+}
+async function codeMemoryManage(env, user, repo, method, body = {}) {
+  const normalizedRepo = String(repo || "").trim().toLowerCase();
+  if (!env.KV || typeof env.KV.get !== "function" || typeof env.KV.put !== "function") return { ok: false, status: 503, msg: "项目记忆存储暂不可用" };
+  const key = codeMemoryKey(user, normalizedRepo);
+  let stored;
+  try { stored = await env.KV.get(key, "json"); }
+  catch { return { ok: false, status: 503, msg: "读取项目记忆失败，为避免覆盖数据，本次未修改" }; }
+  if (stored != null && !Array.isArray(stored)) return { ok: false, status: 503, msg: "项目记忆数据格式异常，已拒绝修改" };
+  const rows = (Array.isArray(stored) ? stored : []).filter(row =>
+    row && typeof row === "object" && typeof row.id === "string" &&
+    typeof row.text === "string" && String(row.repo || "").trim().toLowerCase() === normalizedRepo
+  ).slice(0, 20);
+  if (method === "GET") return { ok: true, memories: rows };
+  if (method === "DELETE" && body.clear === true) {
+    if (typeof env.KV.delete !== "function") return { ok: false, status: 503, msg: "项目记忆存储不支持清空" };
+    try { await env.KV.delete(key); return { ok: true, cleared: true, memories: [] }; }
+    catch { return { ok: false, status: 503, msg: "清空项目记忆失败" }; }
+  }
+  const text = String(body.text == null ? "" : body.text).trim();
+  if (method === "POST" || method === "PUT") {
+    if (!text || text.length > 1200 || text.includes("\u0000")) return { ok: false, status: 400, msg: "记忆内容不能为空，且不得超过 1200 字符" };
+    if (codeProjectContextHasSecret(text)) return { ok: false, status: 400, msg: "项目记忆疑似包含密钥、令牌或密码；请移除敏感值后再保存" };
+  }
+  let next = rows;
+  if (method === "POST") {
+    const action = String(body.action || "用户记忆").trim().slice(0, 80) || "用户记忆";
+    next = [{
+      id: "user-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8),
+      kind: "chat", repo: normalizedRepo, action, text,
+      at: new Date().toISOString(), source: "user"
+    }, ...rows].slice(0, 20);
+  } else if (method === "PUT") {
+    const id = String(body.id || ""), index = rows.findIndex(row => row.id === id);
+    if (!id || index < 0) return { ok: false, status: 404, msg: "没有找到要编辑的项目记忆" };
+    next = rows.map((row, rowIndex) => rowIndex === index ? { ...row, text, updated_at: new Date().toISOString() } : row);
+  } else if (method === "DELETE") {
+    const id = String(body.id || "");
+    if (!id) return { ok: false, status: 400, msg: "删除项目记忆需要提供记忆 ID" };
+    next = rows.filter(row => row.id !== id);
+    if (next.length === rows.length) return { ok: false, status: 404, msg: "没有找到要删除的项目记忆" };
+  } else return { ok: false, status: 405, msg: "不支持的项目记忆操作" };
+  try {
+    await env.KV.put(key, JSON.stringify(next.slice(0, 20)), { expirationTtl: 31536000 });
+    return { ok: true, memories: next.slice(0, 20) };
+  } catch { return { ok: false, status: 503, msg: "保存项目记忆失败" }; }
+}
 async function codeUpdateFile(env, repo, path, text, message, branch, sha) {   // = MCP update_file（文件不存在就新建）
   const bytes = new TextEncoder().encode(text); let s = "";
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
@@ -2636,16 +2739,28 @@ async function codeAutoDebugRepair(env, user, pending) {
   const headSha = String(ref.data && ref.data.object && ref.data.object.sha || "");
   if (!ref.ok || !/^[0-9a-f]{40}$/i.test(headSha)) return { ok: false, msg: "自动修复后无法确认临时分支 SHA" };
   const requestId = "repair-" + String(pending.id).replace(/[^A-Za-z0-9._-]/g, "").slice(0, 40) + "-" + Number(auto.attempts || 0) + "-" + rand(6);
+  const targets = codeVerifyFailureTargets((auto.error_lines || []).join("\n"));
   const dispatched = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW + "/dispatches", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ref: branch, inputs: { request_id: requestId, ref: branch } })
+    body: JSON.stringify({
+      ref: branch,
+      inputs: {
+        request_id: requestId,
+        ref: branch,
+        test_files: targets ? targets.files.join("\n") : "",
+        test_names: targets ? targets.names.join("\n") : ""
+      }
+    })
   });
   if (!dispatched.ok) return { ok: false, msg: "修复已写入，但无法重新启动验证：" + dispatched.msg };
   const nextAuto = {
     ...auto, status: "verifying", request_id: requestId, run_id: "",
     run_url: "", head_sha: headSha, last_repair_model: response.from || "",
     last_repair_summary: String(response.text).replace(new RegExp(CODE_BLOCK_RE.source, "g"), "").slice(0, 500),
-    repair_started_at: 0, last_error: ""
+    repair_started_at: 0, last_error: "",
+    targeted_rerun: !!targets,
+    targeted_test_files: targets ? targets.files : [],
+    targeted_test_names: targets ? targets.names : []
   };
   const updated = await codePendingUpdate(env, user, repo, pending, { status: "verifying", auto_debug: nextAuto }, pending.edits.concat(applied.done));
   if (!updated.ok) return { ok: false, msg: "修复提交已写入，但待处理状态更新失败：" + (updated.msg || "版本冲突") };
@@ -10998,8 +11113,30 @@ async function handle(request, env, ctx) {
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const repo = String(url.searchParams.get("repo") || "").trim().toLowerCase();
       if (!codeRepoOk(env, repo)) return json({ ok: false, msg: "仓库不在 CODE_REPOS 授权名单内" }, 403);
-      const context = env.KV ? await env.KV.get("code:project-context:" + repo, "json") : null;
-      return context ? json({ ok: true, context }) : json({ ok: false, msg: "项目全景文件尚未生成" }, 404);
+      try {
+        const context = env.KV ? await env.KV.get("code:project-context:" + repo, "json") : null;
+        return context ? json({ ok: true, context }) : json({ ok: false, msg: "项目全景文件尚未生成" }, 404);
+      } catch {
+        return json({ ok: false, msg: "读取项目说明失败" }, 503);
+      }
+    }
+    if (path === "/api/code/project-context" && (request.method === "PUT" || request.method === "DELETE")) {
+      const body = await request.json().catch(() => ({}));
+      const user = await userFromReq(request, env, url, String(body.token || ""));
+      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const repo = String(body.repo || "").trim().toLowerCase();
+      if (!codeRepoOk(env, repo)) return json({ ok: false, msg: "仓库不在 CODE_REPOS 授权名单内" }, 403);
+      const result = request.method === "PUT" ? await codeProjectContextUpdate(env, repo, body) : await codeProjectContextClear(env, repo);
+      return json(result, result.ok ? 200 : (result.status || 400));
+    }
+    if (path === "/api/code/memory" && ["GET", "POST", "PUT", "DELETE"].includes(request.method)) {
+      const body = request.method === "GET" ? {} : await request.json().catch(() => ({}));
+      const user = await userFromReq(request, env, url, String(body.token || ""));
+      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const repo = String(request.method === "GET" ? url.searchParams.get("repo") || "" : body.repo || "").trim().toLowerCase();
+      if (!codeRepoOk(env, repo)) return json({ ok: false, msg: "仓库不在 CODE_REPOS 授权名单内" }, 403);
+      const result = await codeMemoryManage(env, user, repo, request.method, body);
+      return json(result, result.ok ? 200 : (result.status || 400));
     }
     if (path === "/api/code" && request.method === "POST") {
       const b = await request.json().catch(() => ({}));

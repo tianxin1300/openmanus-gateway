@@ -13,6 +13,7 @@ function loadFunction(startText, endText, stubs) {
   assert.ok(start >= 0 && end > start, 'expected Worker function source exists');
   const sandbox = {
     ...stubs,
+    codeVerifyFailureTargets: stubs.codeVerifyFailureTargets || (() => null),
     Date, String, Number, Object, Array, Set, Map, RegExp, JSON, Math,
   };
   vm.runInNewContext(
@@ -417,4 +418,120 @@ test('P2-AUTO-RUNTIME-012: automatic rollback fails closed when the shared Workb
   assert.ok(result.pending);
   assert.equal(h.calls.some(call => call[0] === 'github' && String(call[1]).includes('/git/ref/')), false);
   assert.equal(h.calls.some(call => call[0] === 'discard'), false);
+});
+
+
+test('P2-AUTO-RUNTIME-013: a failed task-branch file write never dispatches verification', async () => {
+  const pending = failedPending();
+  const calls = [];
+  const invoke = loadFunction(
+    'async function codeAutoDebugRepair(',
+    'async function codeAutoDebugTick(',
+    {
+      codeGetFile: async (_env, _repo, file, ref) => ({ ok: true, exists: true, sha: 'file-sha-1', text: 'const value = 1;\n' }),
+      codeLLM: async () => ({ text: 'SEARCH/REPLACE block', from: 'existing-code-model' }),
+      codeParseEdits: () => [{ path: 'src/app.js', old: 'const value = 1;', new: 'const value = 2;' }],
+      codeApply: files => ({ errs: [], done: [{ path: 'src/app.js', old: 'const value = 1;', new: 'const value = 2;', line: 1 }], out: { ...files, 'src/app.js': 'const value = 2;\n' } }),
+      codeUpdateFile: async (_env, _repo, file) => {
+        calls.push(['write', file]);
+        return { ok: false, msg: 'simulated GitHub Contents API failure' };
+      },
+      codeGhApi: async (_env, url, options = {}) => { calls.push(['github', url, options.method || 'GET']); throw new Error('GitHub API must not be called after a failed file write'); },
+      codePushGuard: () => '',
+      codePendingUpdate: async () => { calls.push(['pending.update']); return { ok: true, pending }; },
+      codeAutoDebugTestIntegrity: () => ({ ok: true }),
+      codeEditRules: () => 'existing edit rules',
+      codeGitRefUrl: (_repo, ref) => 'https://api.github.com/repos/owner/repo/git/ref/' + ref,
+      codeCut: value => String(value),
+      CODE_BLOCK_RE: /$^/g,
+      CODE_VERIFY_WORKFLOW: 'verify-project.yml',
+      rand: () => 'repair123'
+    }
+  );
+  const result = await invoke({ KV: { get: async () => ({ content: 'PROJECT_CONTEXT.md' }) } }, 'user-1', pending);
+  assert.equal(result.ok, false);
+  assert.match(result.msg, /自动修复写入临时分支失败：src\/app\.js/);
+  assert.deepEqual(calls.filter(call => call[0] === 'write'), [['write', 'src/app.js']]);
+  assert.equal(calls.some(call => call[0] === 'github'), false);
+  assert.equal(calls.some(call => call[0] === 'pending.update'), false);
+});
+
+test('P2-AUTO-RUNTIME-014: a failed verification redispatch is reported after the repair write and does not claim success', async () => {
+  const pending = failedPending();
+  const calls = [];
+  const invoke = loadFunction(
+    'async function codeAutoDebugRepair(',
+    'async function codeAutoDebugTick(',
+    {
+      codeGetFile: async () => ({ ok: true, exists: true, sha: 'file-sha-1', text: 'const value = 1;\n' }),
+      codeLLM: async () => ({ text: 'SEARCH/REPLACE block', from: 'existing-code-model' }),
+      codeParseEdits: () => [{ path: 'src/app.js', old: 'const value = 1;', new: 'const value = 2;' }],
+      codeApply: files => ({ errs: [], done: [{ path: 'src/app.js', old: 'const value = 1;', new: 'const value = 2;', line: 1 }], out: { ...files, 'src/app.js': 'const value = 2;\n' } }),
+      codeUpdateFile: async (_env, _repo, file) => { calls.push(['write', file]); return { ok: true }; },
+      codeGhApi: async (_env, url, options = {}) => {
+        calls.push(['github', url, options.method || 'GET']);
+        if (url.includes('/git/ref/heads/')) return { ok: true, data: { object: { sha: 'b'.repeat(40) } } };
+        if (url.includes('/actions/workflows/verify-project.yml/dispatches')) return { ok: false, msg: 'simulated workflow dispatch failure' };
+        throw new Error('Unexpected GitHub API request: ' + url);
+      },
+      codePushGuard: () => '',
+      codePendingUpdate: async () => { calls.push(['pending.update']); return { ok: true, pending }; },
+      codeAutoDebugTestIntegrity: () => ({ ok: true }),
+      codeEditRules: () => 'existing edit rules',
+      codeGitRefUrl: (_repo, ref) => 'https://api.github.com/repos/owner/repo/git/ref/' + ref,
+      codeCut: value => String(value),
+      CODE_BLOCK_RE: /$^/g,
+      CODE_VERIFY_WORKFLOW: 'verify-project.yml',
+      rand: () => 'repair123'
+    }
+  );
+  const result = await invoke({ KV: { get: async () => ({ content: 'PROJECT_CONTEXT.md' }) } }, 'user-1', pending);
+  assert.equal(result.ok, false);
+  assert.match(result.msg, /修复已写入，但无法重新启动验证/);
+  assert.deepEqual(calls.filter(call => call[0] === 'write'), [['write', 'src/app.js']]);
+  assert.ok(calls.some(call => call[0] === 'github' && call[2] === 'POST'));
+  assert.equal(calls.some(call => call[0] === 'pending.update'), false);
+});
+
+test('P2-AUTO-RUNTIME-015: a failed Pages preview dispatch is persisted as a warning, not a false preview success', async () => {
+  const pending = failedPending({
+    auto_debug: { status: 'verifying', attempts: 1, max_attempts: 2, request_id: 'verify-request-1', head_sha: 'a'.repeat(40) }
+  });
+  const calls = [];
+  const codeGhApi = async (_env, url, options = {}) => {
+    calls.push([url, options.method || 'GET']);
+    if (url.includes('/actions/workflows/verify-project.yml/runs?')) return {
+      ok: true, data: { workflow_runs: [{
+        id: 303, name: 'verify-project · verify-request-1', status: 'completed',
+        conclusion: 'success', html_url: 'https://github.com/run/303'
+      }] }
+    };
+    if (url.endsWith('/actions/runs/303')) return { ok: true, data: { conclusion: 'success' } };
+    if (url.includes('/actions/workflows/deploy-branch-preview.yml/dispatches')) return { ok: false, msg: 'simulated Pages dispatch failure' };
+    throw new Error('Unexpected GitHub API request: ' + url);
+  };
+  const codePendingUpdate = async (_env, _user, _repo, current, patch) => {
+    Object.assign(current, patch);
+    return { ok: true, pending: current };
+  };
+  const invoke = loadFunction(
+    'async function codeAutoDebugTick(',
+    '\nfunction codePendingView(',
+    {
+      codeGhApi, codePendingUpdate,
+      codeAutoDebugRepair: async () => { throw new Error('repair must not run on success'); },
+      codePendingDiscard: async () => { throw new Error('discard must not run on success'); },
+      codeVerifyErrorLines: String, CODE_VERIFY_WORKFLOW: 'verify-project.yml',
+      codeTempPreview: () => 'https://code-task.zhineng-et5.pages.dev'
+    }
+  );
+  const result = await invoke({}, 'user-1', pending.repo, pending);
+  assert.equal(result.ok, true);
+  assert.equal(result.pending.status, 'awaiting_approval');
+  assert.equal(result.pending.auto_debug.status, 'passed');
+  assert.equal(result.pending.preview_status, 'failed');
+  assert.equal(result.pending.preview_url, '');
+  assert.match(result.pending.preview_error, /simulated Pages dispatch failure/);
+  assert.ok(result.pending.warn.some(item => item.includes('预览未能启动')));
+  assert.ok(calls.some(call => call[0].includes('/deploy-branch-preview.yml/dispatches')));
 });

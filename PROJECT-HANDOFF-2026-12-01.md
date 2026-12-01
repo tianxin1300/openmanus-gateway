@@ -39,8 +39,8 @@
 | 08 | 改动预览与撤销 | **已合并 #239 + #255**；immutable task checkpoint、文件原始 blob 基线、回滚安全、KV 读取失败关闭已入 main | 不再重复实现 #233/#240 的同类功能；只修复新复现回归/安全漏洞 |
 | 09 | 执行前确认与权限边界 | **已合并 #259**；rollback owner gate 前置；P2-PERM-014/P2-PERM-019；PR head 完整 CI 与四设备/生命周期 E2E 通过 | 不重做；Cloudflare Worker Preview 独立 KV 配置为外部环境事项，不复用生产 KV |
 | 10 | 任务状态与实时日志 | **实现与自动化验收已完成**；稳定 task_id、任务记录/查询、phase_history、Actions run/log lineage、刷新、取消、重试、并发锁；RUN-LIFECYCLE-01～22（含05B）及 RUN-ISOLATION-12 已在 main | 不重复实现；仅对真实线上运行新发现的状态/日志缺陷开修复 |
-| 11 | 测试结果闭环 | 部分实现；test-project/verify-project、日志诊断、自动修复上限已有 | 核对失败摘要、相关测试重跑、重试上限、失败恢复 |
-| 12 | 项目与个人记忆可编辑 | 部分实现；项目上下文与个人偏好读取已有 | 核对查看/编辑/清空、敏感值拒绝、跨用户/项目隔离 |
+| 11 | 测试结果闭环 | 部分完成；失败摘要、request_id 关联、修复后重新验证、2 次上限和失败恢复已有测试；PR #267/#276 已合并，main 691/691 | 补齐失败测试/相关文件定位与精准重跑；verify-project 当前每次仍执行全量 npm test，不得标记精准重跑完成 |
+| 12 | 项目与个人记忆可编辑 | 部分完成；个人偏好 GET/PUT、编辑 UI、API 清空、敏感值拒绝、用户/项目隔离和项目全景生成/脱敏已有 | 项目 PROJECT_CONTEXT.md 仍只有自动生成与 GET，缺少编辑/清空 API/UI；项目聊天记忆无用户 CRUD；补 UI 清空验收 |
 | 13 | 上下文安全补全 | 部分实现；#224 已补上下文补全和撤销 | 核对光标/选区、并发编辑、过期建议拒绝、精准写入 |
 | 14 | 手机上的安全编辑体验 | 部分实现；#219/#150 与现有编辑器/Playwright 有素材 | 核对自动保存/未保存提示、语法高亮、搜索、路径导航、运行中内容保留 |
 
@@ -318,3 +318,72 @@
 - #32 已合并，不是冻结中的待处理 PR。
 - #175 是已被 main 覆盖的旧第10项分支素材；与 main compare 为 ahead 0、无独有文件差异，不应整支重复合并。
 - #208 是 Draft 整合 PR；此前对它的限制是针对当时用户授权的只读诊断范围，不应写成永久冻结规则。仍按逐文件差异和验收证据决定是否提取。
+
+
+## 2026-12-01 — PR #270 文档合并与第11项测试结果闭环核对
+
+### 第9/10项文档状态
+
+- PR #270 已合并：merge SHA `48ee8fec1b24d48b8a7f805dfdb91fb69043ee76`。
+- CI run `46669481568` completed/success；Node tests、Build、浏览器缓存/安装、独立 Pages Preview、四设备 Playwright、GitHub lifecycle E2E、Workbench merge transaction E2E 全部成功。
+- 第9项 PR #259（`ae657f02`）与第10项 PR #262（`d09bccbe`）均已在 main；不重做、不再列为待合并。
+
+### 第11项证据与补强
+
+- PR #267 仅修改 `tests/code-auto-debug-runtime.test.cjs`，新增 P2-AUTO-RUNTIME-013～015；已 squash merge，merge SHA `f9a0508c59262b6b66e9472aad88c79421dd0bb7`。
+- PR #267 合并前 test-project run `46666935232` completed/success：687/687 Node tests、0 failed、0 skipped；Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9 各 13/13；GitHub branch/PR lifecycle E2E 与 Workbench merge transaction E2E success。日志中浏览器缓存命中，未重新下载 Chromium/WebKit。
+- `verify-project.yml` 的失败 Check Run 使用 request_id 关联、敏感值脱敏和有界摘要；修复后派发新的验证请求；既有测试覆盖 2 次修复上限、取消/超时回滚、用户后续编辑冲突保护、清理失败和锁失败恢复。
+- 诊断脚本口径问题：`diag_v110.py` 的报告标题曾写“npm test”，实际只执行 `tests/code-mode-providers.test.cjs`。因此 diag/report.txt 中的 91/91 是单文件冒烟结果，不是全量测试。当前分支将修正标题并新增静态回归测试，禁止将其计作完整 npm test。
+- 第11项目前标记为“主链与自动化覆盖已具备，主支后验收待核”；在取得 PR #267 合并后 main 的完整 test-project run 前，不标记最终完成。
+
+### 本轮 main 与边界
+
+- PR #267 merge commit：`f9a0508c59262b6b66e9472aad88c79421dd0bb7`。
+- 随后的 main 自动诊断报告提交：`82df80d989aa638f76825a6797bf03763666674a`，仅更新 `diag/report.txt`；其 91/91 是单文件冒烟测试，不能替代完整测试。
+- 本轮未修改 `worker.js`、生产 Cloudflare 资源或生产配置；未执行生产部署。
+- 下一步：完成本分支的诊断标签修正和静态回归测试，CI 通过后合并；随后核实 main post-merge 完整 test-project 结果，再决定第11项是否关闭并进入第12项。
+
+
+### Playwright 浏览器缓存作用域核实
+
+- PR #276 首次 run 的独立 branch-preview run `46673345437` 日志明确记录：`Linux-X64-playwright-1.56.1-browsers-v2` cache miss，下载 Chromium、Chromium Headless Shell、FFMPEG 和 WebKit；Pages HTTP 200 与 Playwright open 仍成功。
+- 同一 key 在不同 GitHub Actions event/ref scope 之间不自动共享：`pull_request` 与功能分支 `workflow_dispatch` 不能把彼此写入的分支缓存视为共同缓存。
+- PR #276 因此让 `test-project` 的 main push 也恢复/安装并保存 Playwright 浏览器缓存，作为默认分支共享缓存来源。PR 与 branch-preview 两条 workflow 使用相同 key。
+- 新增 `tests/workflow-cache-coordination.test.cjs`，断言 main push 会启用 Playwright 安装/缓存步骤，且两条 workflow 使用相同缓存 key。
+- PR #276 当前 CI 将验证工作流变更；首次 main push 建立默认分支缓存可能需要一次安装。只有在后续 PR/Preview 日志确认 cache hit、browser downloads skipped 后，才能宣称重复下载问题已解决。
+
+
+## 2026-12-01 — 第11项主支复核与第12项缺口盘点
+
+### 第11项：测试结果闭环（仍为部分完成）
+
+- PR #267 已合并，merge SHA `f9a0508c59262b6b66e9472aad88c79421dd0bb7`；补充 P2-AUTO-RUNTIME-013～015 三种写入/派发失败回归。
+- PR #276 已合并，merge SHA `d00f81cce70820014131192530570fcd04e1aa4f`；修正诊断报告将单文件 smoke test 误标为 npm test，并在 main push 建立默认分支 Playwright 浏览器缓存。
+- PR #276 head test-project run `46674632176` success：691/691 Node tests、0 failed、0 skipped；Build success；Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9 全部成功；GitHub branch/PR lifecycle E2E 与 Workbench merge transaction GitHub API E2E 均 success。
+- 同一 PR head 的独立 branch preview run `46674727833` success：缓存 hit，明确输出 `Playwright Chromium and WebKit cache hit; browser downloads skipped.`；Pages preview curl HTTP 200，Playwright 打开预览 HTTP 200。
+- 合并后 main push test-project run `46676060710` success：691/691 Node tests、0 failed、0 skipped，Build success；push 事件下 PR 专属预览和四设备 E2E 按条件 skipped，不冒充主支实机验收。
+- main push 首次建立默认分支浏览器缓存：`Cache saved with key: Linux-X64-playwright-1.56.1-browsers-v2`。之后 PR 与 branch-preview 可从 default branch 恢复共同缓存。
+- 诊断报告修正已由 main commit `39b028135a95f59095bdc699d1b2757561b136f1` 更新；标题明确为“聚焦冒烟测试（仅 tests/code-mode-providers.test.cjs；不是完整 npm test）”。
+- **尚缺精准重跑：** `.github/workflows/verify-project.yml` 目前仅接受 `request_id` 与 `ref`，失败后仍执行完整 `npm test` 与 `npm run build`；没有 `test_file`、`test_name_pattern` 或失败测试定位输入。当前实现完成的是重新派发全量验证，不等同于“只重跑相关测试”。第11项保持部分完成。
+
+### 第12项：项目与个人记忆可编辑（已有实现与缺口）
+
+- **个人偏好：** `/api/code/preferences` 有授权 GET/PUT；`tests/code-user-preferences.test.cjs` 的 P2-PREF-001～009 覆盖用户/项目作用域、白名单、secret-like 内容拒绝、长度限制、style-only prompt、个人偏好跨授权项目共享、项目风格按 repo 隔离、清空个人偏好 API 和旧键迁移。
+- **UI：** `tests/workbench-ui.spec.cjs` 已有个人偏好与当前项目风格的读取、编辑、保存用例；当前没有独立的 UI 清空/删除行为用例，不能把 API 清空测试说成 UI 清空验收。
+- **项目聊天记忆：** `tests/code-memory-isolation.test.cjs` 的 P2-MEM-001～007 覆盖 user + normalized repo key、跨项目/跨用户隔离、CODE_REPOS 授权、最近 20 条保留、按目标 repo 读写和与 Workbench history key 隔离。该层仍是 Agent 自动追加记忆，没有用户 CRUD API/UI。
+- **项目说明/全景：** `codeProjectOverview` 生成 `PROJECT_CONTEXT.md` 并写入 `code:project-context:<repo>` KV；`/api/code/project-context` 当前仅有 GET。P2-OVERVIEW-001～009 覆盖安全路径、敏感值脱敏、树完整性、授权、先持久化再调用模型和 KV 失败关闭；没有项目说明的 PUT/DELETE，也没有编辑/清空 UI。
+- **因此第12项不能关闭：** 真实缺口是项目说明编辑/清空 API/UI、项目记忆用户 CRUD，以及个人偏好 UI 清空验收。现有个人偏好、隔离和项目全景生成能力不得重复开发。
+- 最小补充若要支持项目说明编辑/清空，需要扩展 `worker.js` 的 `/api/code/project-context` 路由并增加对应 UI/测试。本轮未修改 `worker.js`；执行前需遵守用户此前关于 Worker 文件的修改边界。
+
+### 下一步
+
+1. 第11项：设计失败测试名/文件的安全提取与精准重跑契约，区分 targeted rerun 和最终 full verification；不把全量 npm test 误记成精准重跑。
+2. 第12项：先补 UI 清空用例与项目说明 CRUD 方案；在未获得 Worker 修改授权前不改 `worker.js`。
+
+
+## 2026-12-01 — 前后端修改授权与路线范围规则
+
+- 用户明确授权：现在及以后，助手均可修改前端和后端代码；只要改动属于聚合体已经约定的项目路线规划/14项阶段目标及其必要的修复、测试、验收、文档，就不需要再逐次单独询问前后端文件修改许可。
+- 授权覆盖 `worker.js`、前端文件、API/路由、工作流、测试及配套文档；仍必须先检查 main 与现有分支，优先最小差异，避免重复实现，不引入路线外功能或新框架。
+- 执行规则：在临时分支实施；补充针对性回归测试；运行相关测试及项目要求的完整验证；检查失败日志并修复；CI/预览验收通过后再按既定流程合并 main。未经明确要求，不直接改 main、不做生产部署、不写入生产密钥或资源。
+- 该授权不等于允许扩大功能范围；每项改动必须能对应路线目标、已确认缺口或修复测试所需的最小变更。若遇到不可逆外部操作、生产资源变更或超出路线范围的功能，仍需另行确认。

@@ -1353,3 +1353,64 @@ npm test
 - 专属回归：`tests/code-run-index-isolation.test.cjs` 中 RUN-LIFECYCLE-01～22（含 05B 幂等取消）与 RUN-ISOLATION-12；`tests/task-id-workflow-context.test.cjs` 中 TASK-WORKFLOW-01～11。
 - 覆盖重点：终态覆盖陈旧活动阶段、刷新读取远端 Actions 状态、取消未获 GitHub 确认前不报已取消、并行任务仅重跑失败 child、成功 child 保留、重复取消/重试只派发一次、持久化异常后锁释放、request_id/run_id/log_key/run_url 不混用。
 - 判定：第10项实现及自动化验收已完成。仅当真实运行中出现可复现的新状态/日志缺陷时重开；不重复建设 task_id 或生命周期基础设施。
+
+
+## 第11项专项验收补充：测试结果闭环
+
+### 当前已具备的闭环行为
+
+- **失败摘要：** `.github/workflows/verify-project.yml` 在 install/test/build 失败时生成 `OpenManus verification diagnostics` Check Run；按 `request_id` 写入 `external_id`，对 Bearer、GitHub token、API key 等敏感值脱敏，并限制摘要长度与日志片段数量。
+- **关联测试重跑：** 自动修复写入任务临时分支后，使用新的 request_id 重新派发 `verify-project.yml`；`codeAutoDebugTick` 只读取与当前 request_id 对应的诊断 Check Run，不能误用其他任务的旧摘要。
+- **重试上限：** 自动修复最多 2 次；达到上限后进入任务分支回滚/终态处理，不继续无限循环。
+- **失败恢复：** 取消/超时可触发安全回滚；若分支 head 已被用户后续修改则保留分支并记录冲突；清理或锁获取失败时保留可恢复状态，不误报回滚成功。
+- **派发失败闭环：** PR #267 增加 P2-AUTO-RUNTIME-013～015，验证文件写入失败不会继续派发验证、验证重派失败不会误报修复成功、Pages 预览派发失败会持久化 failed 状态和用户警告。
+
+### 专属测试映射
+
+- `tests/code-auto-debug.test.cjs`：P2-AUTO-002/003/004/008/009/012，覆盖失败摘要读取、修复次数上限、成功验证后才开放审批、request_id 关联诊断和 Check Run 脱敏输出。
+- `tests/code-auto-debug-runtime.test.cjs`：P2-AUTO-RUNTIME-001～015，覆盖失败后修复并重新验证、预览顺序、达到上限回滚、诊断缺失时不盲目调用模型、取消/超时、用户后续编辑保护、清理失败、回滚锁失败，以及 PR #267 新增的三种派发/写入失败。
+- PR #267 已 squash merge：`f9a0508c59262b6b66e9472aad88c79421dd0bb7`。合并前 test-project run `46666935232` completed/success：687/687 Node tests、0 failed、0 skipped；四组 Playwright 各 13/13；GitHub branch/PR lifecycle E2E 与 Workbench merge transaction E2E 均通过。
+
+### 诊断报告口径纠正
+
+`diag_v110.py` 原先把单文件命令 `node --test --test-reporter=spec tests/code-mode-providers.test.cjs` 标题写成“npm test（node --test tests/*.cjs）”。其 91/91 结果只是 code-mode-providers 单文件冒烟测试，不是完整测试集。修正后必须明确显示“聚焦冒烟测试”，不得用于替代 `npm test` 全量结果。本节对应的静态回归测试确保报告标题与实际命令一致。
+
+### 尚未宣告完成的边界
+
+PR #267 的完整 CI 是合并前分支证据；当前 main 合并后的完整 test-project run 尚需单独核实。diag/report.txt 的 91/91 单文件冒烟结果不计作 main 全量测试通过。在 main post-merge 全量测试结果确认前，第11项保持“主链与自动化覆盖已具备，主支后验收待核”，不提前标记完成。
+
+
+### Playwright 浏览器缓存作用域
+
+GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不同的缓存作用域；同名 key 并不保证这两类事件能读取对方分支写入的缓存。修复方式是在 `main` push 时也执行 Playwright 浏览器缓存恢复/安装步骤，使默认分支成为两类工作流共同可读的缓存来源。两条工作流继续使用相同的操作系统、架构和 Playwright 版本 key；后续 PR 与独立 Pages Preview 应优先恢复默认分支缓存。首次在 main 建立该缓存可能需要一次安装，之后不得每个 PR 重复下载。
+
+
+## 2026-12-01 第11项/第12项重新核验（以 main 实际代码与运行记录为准）
+
+### 第11项：精准相关测试重跑仍缺失
+
+- 已合并 PR #267、#276；PR #276 head run `46674632176` 完整成功（691/691 Node、0 fail/skip、Build、四设备 Playwright、GitHub lifecycle E2E、Workbench merge transaction E2E）。
+- main push run `46676060710` 完整成功（691/691 Node、0 fail/skip、Build）。这证明全量验证通过，不证明精准相关测试重跑已实现。
+- `.github/workflows/verify-project.yml` 仅接收 `request_id` 和 `ref`，每次执行完整 `npm test` 与 `npm run build`；没有 test file/name filter 或失败测试定位输入。自动修复后重新派发的是全量验证。
+- 因此第11项的失败摘要、重试上限、恢复保护已覆盖，但“只重跑相关测试”仍是明确缺口，不能标记全部完成。
+
+### 第12项：现有能力与真实缺口
+
+- P2-PREF-001～009 已覆盖个人偏好 API、授权、敏感值拒绝、长度上限、个人跨项目共享、项目风格 repo 隔离、个人偏好 API 清空与旧版迁移；Workbench UI 有读取/编辑/保存用例，但缺少清空 UI 专项验收。
+- P2-MEM-001～007 已覆盖项目聊天记忆按 user + repo 隔离、白名单、最近 20 条保留、目标仓库读写和与 Workbench history key 隔离；当前是 Agent 自动追加，不具备用户管理 CRUD UI/API。
+- P2-OVERVIEW-001～009 已覆盖项目全景生成、敏感值脱敏、安全路径、完整性、KV 持久化和失败关闭；`/api/code/project-context` 目前只有 GET，项目 `PROJECT_CONTEXT.md` 没有用户编辑/清空 API/UI。
+- 第12项继续保持部分完成；不重复开发已存在的偏好读写和记忆隔离。
+
+### 缓存与诊断报告
+
+- main push run `46676060710` 保存默认分支 Playwright cache key `Linux-X64-playwright-1.56.1-browsers-v2`。
+- branch preview run `46674727833` 明确 cache hit、browser downloads skipped，Pages HTTP 200 与 Playwright open 均通过。
+- `diag/report.txt` 现明确把 91/91 标记为 code-mode-providers 单文件冒烟测试，不再混同完整 npm test。
+
+
+## 2026-12-01 — 前后端修改授权与路线范围规则
+
+- 用户明确授权：现在及以后，助手均可修改前端和后端代码；只要改动属于聚合体已经约定的项目路线规划/14项阶段目标及其必要的修复、测试、验收、文档，就不需要再逐次单独询问前后端文件修改许可。
+- 授权覆盖 `worker.js`、前端文件、API/路由、工作流、测试及配套文档；仍必须先检查 main 与现有分支，优先最小差异，避免重复实现，不引入路线外功能或新框架。
+- 执行规则：在临时分支实施；补充针对性回归测试；运行相关测试及项目要求的完整验证；检查失败日志并修复；CI/预览验收通过后再按既定流程合并 main。未经明确要求，不直接改 main、不做生产部署、不写入生产密钥或资源。
+- 该授权不等于允许扩大功能范围；每项改动必须能对应路线目标、已确认缺口或修复测试所需的最小变更。若遇到不可逆外部操作、生产资源变更或超出路线范围的功能，仍需另行确认。

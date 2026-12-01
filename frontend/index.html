@@ -2433,7 +2433,7 @@ function toast(t) {
   let el = document.getElementById("toast");
   if (!el) {
     el = document.createElement("div"); el.id = "toast";
-    el.style.cssText = "position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:#333;color:#fff;padding:8px 14px;border-radius:20px;font-size:13px;z-index:9999;max-width:85%;text-align:center";
+    el.style.cssText = "position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:#333;color:#fff;padding:8px 14px;border-radius:20px;font-size:13px;z-index:9999;max-width:85%;text-align:center;pointer-events:none";
     document.body.appendChild(el);
   }
   el.textContent = t; el.style.display = "block";
@@ -3387,6 +3387,171 @@ const tokenSection = artEl("section", "settings-token-section");
     actions.appendChild(setBtn("清空当前偏好", () => savePreferences(true)));
     actions.appendChild(setBtn("保存", () => savePreferences(false)));
     box.appendChild(actions);
+    const contextSection = artEl("div", "settings-note");
+    contextSection.style.padding = "10px";
+    const contextHeading = artEl("div", "", "项目说明（PROJECT_CONTEXT.md）");
+    contextHeading.style.cssText = "margin-bottom:5px;color:#405d45;font-size:12px;font-weight:650";
+    const contextHint = artEl("small", "settings-note", "这是 Agent 每次任务读取的项目说明，可直接编辑或清空。最多 32000 字符；不要写入密钥、令牌或密码。");
+    const contextArea = document.createElement("textarea");
+    contextArea.rows = 8; contextArea.maxLength = 32000;
+    contextArea.setAttribute("aria-label", "项目说明（PROJECT_CONTEXT.md）");
+    contextArea.style.cssText = "display:block;width:100%;box-sizing:border-box;min-height:150px;margin:8px 0;padding:9px;border:1px solid #dce8da;border-radius:8px;background:#fff;color:#304936;font:12px/1.6 inherit;resize:vertical";
+    const contextStatus = artEl("div", "settings-note", "正在读取项目说明…");
+    const contextActions = artEl("div", "settings-control");
+    contextActions.style.justifyContent = "flex-end";
+    const contextSave = setBtn("保存项目说明", async () => {
+      const repo = projectSelect.value;
+      if (!repo) return;
+      contextSave.disabled = true; contextClear.disabled = true;
+      contextStatus.textContent = "正在保存项目说明…";
+      try {
+        const response = await authFetch(GATEWAY + "/api/code/project-context", {
+          method: "PUT", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ repo, content: contextArea.value })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.ok) throw new Error(data.msg || ("保存失败（HTTP " + response.status + "）"));
+        contextArea.value = data.context && data.context.content || "";
+        contextStatus.textContent = "项目说明已保存；后续项目任务将读取最新内容。";
+      } catch (error) { contextStatus.textContent = "保存失败：" + String(error.message || error); }
+      finally { contextSave.disabled = false; contextClear.disabled = false; }
+    });
+    const contextClear = setBtn("清空项目说明", async () => {
+      const repo = projectSelect.value;
+      if (!repo || !confirm("清空当前项目的 PROJECT_CONTEXT.md？Agent 后续将不再读取这份项目说明。")) return;
+      contextSave.disabled = true; contextClear.disabled = true;
+      contextStatus.textContent = "正在清空项目说明…";
+      try {
+        const response = await authFetch(GATEWAY + "/api/code/project-context", {
+          method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repo })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.ok) throw new Error(data.msg || ("清空失败（HTTP " + response.status + "）"));
+        contextArea.value = "";
+        contextStatus.textContent = "当前项目说明已清空。";
+      } catch (error) { contextStatus.textContent = "清空失败：" + String(error.message || error); }
+      finally { contextSave.disabled = false; contextClear.disabled = false; }
+    });
+    contextActions.append(contextClear, contextSave);
+    contextSection.append(contextHeading, contextHint, contextArea, contextActions, contextStatus);
+    box.appendChild(contextSection);
+
+    const memorySection = artEl("div", "settings-note");
+    memorySection.style.padding = "10px";
+    const memoryHeading = artEl("div", "", "项目聊天记忆");
+    memoryHeading.style.cssText = "margin-bottom:5px;color:#405d45;font-size:12px;font-weight:650";
+    const memoryHint = artEl("small", "settings-note", "查看、修改或删除 Agent 为当前项目积累的记忆；最多保留 20 条。不同用户和项目彼此隔离。");
+    const memoryList = artEl("div", "");
+    const memoryStatus = artEl("div", "settings-note", "正在读取项目记忆…");
+    const memoryNew = document.createElement("textarea");
+    memoryNew.rows = 3; memoryNew.maxLength = 1200;
+    memoryNew.setAttribute("aria-label", "新增项目记忆");
+    memoryNew.placeholder = "添加一条需要 Agent 记住的项目事实或约束…";
+    memoryNew.style.cssText = "display:block;width:100%;box-sizing:border-box;min-height:76px;margin:8px 0;padding:9px;border:1px solid #dce8da;border-radius:8px;background:#fff;color:#304936;font:12px/1.6 inherit;resize:vertical";
+    let projectMemories = [];
+    const renderProjectMemories = () => {
+      memoryList.replaceChildren();
+      if (!projectMemories.length) { memoryList.textContent = "当前项目暂无记忆。"; return; }
+      projectMemories.forEach((entry, index) => {
+        const row = artEl("div", "settings-note");
+        row.style.cssText = "margin:8px 0;padding:8px;border:1px solid #e4ece2;border-radius:8px";
+        const label = artEl("small", "settings-note", String(entry.action || "项目记忆") + (entry.at ? " · " + String(entry.at).slice(0, 10) : ""));
+        const area = document.createElement("textarea");
+        area.rows = 3; area.maxLength = 1200; area.value = String(entry.text || "");
+        area.setAttribute("aria-label", "项目记忆 " + (index + 1));
+        area.style.cssText = "display:block;width:100%;box-sizing:border-box;min-height:70px;margin:6px 0;padding:8px;border:1px solid #dce8da;border-radius:7px;background:#fff;color:#304936;font:12px/1.6 inherit;resize:vertical";
+        const actions = artEl("div", "settings-control");
+        actions.style.justifyContent = "flex-end";
+        actions.appendChild(setBtn("删除记忆 " + (index + 1), async () => {
+          if (!confirm("删除这条项目记忆？")) return;
+          try {
+            const response = await authFetch(GATEWAY + "/api/code/memory", {
+              method: "DELETE", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ repo: projectSelect.value, id: entry.id })
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || !data.ok) throw new Error(data.msg || "删除失败");
+            projectMemories = Array.isArray(data.memories) ? data.memories : [];
+            renderProjectMemories(); memoryStatus.textContent = "记忆已删除。";
+          } catch (error) { memoryStatus.textContent = "删除失败：" + String(error.message || error); }
+        }));
+        actions.appendChild(setBtn("保存记忆 " + (index + 1), async () => {
+          try {
+            const response = await authFetch(GATEWAY + "/api/code/memory", {
+              method: "PUT", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ repo: projectSelect.value, id: entry.id, text: area.value })
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || !data.ok) throw new Error(data.msg || "保存失败");
+            projectMemories = Array.isArray(data.memories) ? data.memories : [];
+            renderProjectMemories(); memoryStatus.textContent = "记忆已更新。";
+          } catch (error) { memoryStatus.textContent = "保存失败：" + String(error.message || error); }
+        }));
+        row.append(label, area, actions); memoryList.appendChild(row);
+      });
+    };
+    const loadProjectContext = async () => {
+      const repo = projectSelect.value;
+      if (!repo) return;
+      contextStatus.textContent = "正在读取项目说明…";
+      try {
+        const response = await authFetch(GATEWAY + "/api/code/project-context?repo=" + encodeURIComponent(repo), { cache: "no-store" });
+        const data = await response.json().catch(() => ({}));
+        if (response.status === 404) {
+          contextArea.value = "";
+          contextStatus.textContent = "尚未生成项目说明；你可以在这里新建并保存。";
+          return;
+        }
+        if (!response.ok || !data.ok) throw new Error(data.msg || "读取失败");
+        contextArea.value = data.context && data.context.content || "";
+        contextStatus.textContent = "已读取当前项目说明。";
+      } catch (error) { contextStatus.textContent = "读取失败：" + String(error.message || error); }
+    };
+    const loadProjectMemory = async () => {
+      const repo = projectSelect.value;
+      if (!repo) return;
+      memoryStatus.textContent = "正在读取项目记忆…";
+      try {
+        const response = await authFetch(GATEWAY + "/api/code/memory?repo=" + encodeURIComponent(repo), { cache: "no-store" });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.ok) throw new Error(data.msg || "读取失败");
+        projectMemories = Array.isArray(data.memories) ? data.memories : [];
+        renderProjectMemories();
+        memoryStatus.textContent = projectMemories.length ? "已读取 " + projectMemories.length + " 条项目记忆。" : "当前项目暂无记忆。";
+      } catch (error) { memoryStatus.textContent = "读取失败：" + String(error.message || error); }
+    };
+    const memoryActions = artEl("div", "settings-control");
+    memoryActions.style.justifyContent = "flex-end";
+    memoryActions.appendChild(setBtn("清空项目记忆", async () => {
+      const repo = projectSelect.value;
+      if (!repo || !confirm("清空当前项目的全部聊天记忆？此操作不会清空其他项目或个人偏好。")) return;
+      try {
+        const response = await authFetch(GATEWAY + "/api/code/memory", {
+          method: "DELETE", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ repo, clear: true })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.ok) throw new Error(data.msg || "清空失败");
+        projectMemories = []; renderProjectMemories(); memoryStatus.textContent = "当前项目的聊天记忆已清空。";
+      } catch (error) { memoryStatus.textContent = "清空失败：" + String(error.message || error); }
+    }));
+    memoryActions.appendChild(setBtn("添加项目记忆", async () => {
+      const repo = projectSelect.value, text = memoryNew.value.trim();
+      if (!repo || !text) { memoryStatus.textContent = "先输入需要保存的项目记忆。"; return; }
+      try {
+        const response = await authFetch(GATEWAY + "/api/code/memory", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ repo, text })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.ok) throw new Error(data.msg || "添加失败");
+        projectMemories = Array.isArray(data.memories) ? data.memories : [];
+        memoryNew.value = ""; renderProjectMemories(); memoryStatus.textContent = "项目记忆已添加。";
+      } catch (error) { memoryStatus.textContent = "添加失败：" + String(error.message || error); }
+    }));
+    memorySection.append(memoryHeading, memoryHint, memoryList, memoryNew, memoryActions, memoryStatus);
+    box.appendChild(memorySection);
+
     const loadPreferences = async () => {
       const repo = projectSelect.value;
       if (!repo) return;
@@ -3402,14 +3567,14 @@ const tokenSection = artEl("section", "settings-token-section");
         status.textContent = "读取失败：" + String(error.message || error);
       }
     };
-    projectSelect.onchange = () => loadPreferences();
+    projectSelect.onchange = () => { loadPreferences(); loadProjectContext(); loadProjectMemory(); };
     authFetch(GATEWAY + "/api/code/projects", { cache: "no-store" }).then(response => response.json()).then(async data => {
       const projects = (Array.isArray(data.projects) ? data.projects : []).filter(project => project && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(String(project.repo || "")));
       projects.forEach(project => projectSelect.appendChild(new Option(String(project.label || project.repo), String(project.repo))));
       if (!projects.length) { status.textContent = "当前没有可管理的 CODE_REPOS 授权项目。"; return; }
       projectSelect.disabled = false;
       projectSelect.value = String(projects[0].repo);
-      await loadPreferences();
+      await Promise.all([loadPreferences(), loadProjectContext(), loadProjectMemory()]);
     }).catch(error => { status.textContent = "读取授权项目失败：" + String(error.message || error); });
   } else if (view === "billing") {
     note("当前通过 OpenManus 网关使用免费额度（例如生成图片的次数），前端不展示账单明细。额度用完时会在对应功能里提示。");

@@ -6,6 +6,10 @@ keep_vars = true
 binding = "KV"
 id = "b7af651ce05a42049c6da51921ccbcd7"
 
+[[previews.kv_namespaces]]
+binding = "KV"
+id = "64c76b72f3a24a8a9d0d209e11a154c6"
+
 [[durable_objects.bindings]]
 name = "CODE_CLAIMS"
 class_name = "CodeClaimDO"
