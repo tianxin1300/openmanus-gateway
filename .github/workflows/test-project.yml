@@ -108,11 +108,21 @@ jobs:
           test "$PREVIEW_BRANCH" != "main"
           echo "PREVIEW_BRANCH=$PREVIEW_BRANCH" >> "$GITHUB_ENV"
           npx wrangler pages deploy . --project-name zhineng --branch "$PREVIEW_BRANCH" --commit-dirty=true 2>&1 | tee /tmp/pages-preview-deploy.log
-          PREVIEW_URL="$(grep -Eo 'https://[^[:space:]]+\.pages\.dev' /tmp/pages-preview-deploy.log | grep -F "$PREVIEW_BRANCH" | tail -n 1 || true)"
-          if [ -z "$PREVIEW_URL" ]; then PREVIEW_URL="https://${PREVIEW_BRANCH}.zhineng.pages.dev"; fi
+          # Wrangler prints both a unique deployment URL ("Take a peek over at")
+          # and a branch alias URL. Use the immutable deployment URL for E2E:
+          # the branch alias can transiently return Cloudflare's Deployment Not Found
+          # page even immediately after the deploy command reports success.
+          DEPLOYMENT_URL="$(sed -nE 's/.*Take a peek over at (https:\/\/[^[:space:]]+\.pages\.dev).*/\1/p' /tmp/pages-preview-deploy.log | tail -n 1)"
+          BRANCH_ALIAS_URL="$(sed -nE 's/.*Deployment alias URL: (https:\/\/[^[:space:]]+\.pages\.dev).*/\1/p' /tmp/pages-preview-deploy.log | tail -n 1)"
+          if [ -z "$DEPLOYMENT_URL" ]; then
+            echo "Wrangler did not report a unique deployment URL." >&2
+            exit 1
+          fi
+          PREVIEW_URL="$DEPLOYMENT_URL"
           echo "PLAYWRIGHT_BASE_URL=$PREVIEW_URL" >> "$GITHUB_ENV"
           echo "Preview branch: $PREVIEW_BRANCH"
-          echo "Preview URL: $PREVIEW_URL"
+          echo "Preview deployment URL: $PREVIEW_URL"
+          echo "Preview branch alias (diagnostic only): ${BRANCH_ALIAS_URL:-not-reported}"
           for attempt in $(seq 1 60); do
             if curl --fail --silent --show-error --max-time 10 "$PREVIEW_URL" -o /tmp/pages-preview-index.html \
               && grep -q 'id="wb-open"' /tmp/pages-preview-index.html \
