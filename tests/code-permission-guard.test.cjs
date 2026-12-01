@@ -535,8 +535,9 @@ test('P2-PERM-019: authenticated execution routes preserve identity and reject n
     '}'
   ].join('\\n');
   const invoked = [];
+  const ownerGuard = policyHelpers().codeOwnerGuard;
   const guarded = name => async (env, user) => {
-    const denied = codeOwnerGuard(env, user, name);
+    const denied = ownerGuard(env, user, name);
     invoked.push({ name, user, denied: !!denied });
     return denied ? { ok: false, status: 403, msg: denied } : { ok: true, name };
   };
