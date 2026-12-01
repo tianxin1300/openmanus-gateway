@@ -177,3 +177,20 @@ test('P2-AUTO-E2E-001: devrun bootstrap remains idempotent', () => {
   const devrun = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'devrun.js'), 'utf8');
   assert.match(devrun, /if\s*\(window\.__omDev\)\s*return;/);
 });
+
+
+test('P2-AUTO-012: exhausted auto-repair records rollback_failed when cleanup fails and persists rolled_back only after terminal task state', () => {
+  const start = worker.indexOf('async function codeAutoDebugTick(');
+  const end = worker.indexOf('function codePendingView(', start);
+  const tick = worker.slice(start, end);
+  assert.ok(tick.includes('status: "rollback_failed", stage: "rollback_lock_failed"'));
+  assert.ok(tick.includes('status: rolledBack ? "rolled_back" : "rollback_failed"'));
+  assert.ok(tick.includes('terminalSaved = !!terminal'));
+  assert.ok(tick.includes('rollback_state_pending: !terminalSaved'));
+  assert.ok(tick.includes('pending: rolledBack && terminalSaved ? null : rolling.pending'));
+  assert.ok(tick.includes('status: "rollback_failed",\n        auto_debug: { ...auto, status: "rollback_failed"'));
+  const pendingViewStart = worker.indexOf('function codePendingView(');
+  const pendingViewEnd = worker.indexOf('const codeBalanceWarn', pendingViewStart);
+  const pendingView = worker.slice(pendingViewStart, pendingViewEnd);
+  assert.ok(pendingView.includes('"rollback_failed"'));
+});
