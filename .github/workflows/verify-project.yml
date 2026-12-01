@@ -65,7 +65,7 @@ jobs:
               if len(set(files)) != len(files) or len(set(names)) != len(names):
                   raise SystemExit("Targeted rerun inputs must be unique")
               for item in files:
-                  if not re.fullmatch(r"tests/[A-Za-z0-9._/-]+\\.test\\.cjs", item):
+                  if not re.fullmatch(r"tests/[A-Za-z0-9._/-]+\.test\.cjs", item):
                       raise SystemExit("Invalid targeted test file path")
                   if any(part in ("", ".", "..") for part in item.split("/")) or not os.path.isfile(item):
                       raise SystemExit("Targeted test file does not exist or has an unsafe path")
@@ -110,14 +110,14 @@ jobs:
           set -euo pipefail
           mapfile -t test_files <<< "$VERIFY_TEST_FILES"
           pattern="$(node - <<'NODE'
-          const names = process.env.VERIFY_TEST_NAMES.split(/\\r?\\n/);
-          const escape = value => value.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\      - name: npm test
-        shell: bash
+          const names = process.env.VERIFY_TEST_NAMES.split(/\r?\n/);
+          const specials = '\\^$.*+?()[]{}|';
+          const escape = value => [...value].map(char => specials.includes(char) ? '\\' + char : char).join('');
+          process.stdout.write('^(?:' + names.map(escape).join('|') + ')        shell: bash
         run: |
           set -o pipefail
           npm test 2>&1 | tee /tmp/verify-test.log
-');
-          process.stdout.write('^(?:' + names.map(escape).join('|') + ')
+
       - name: npm run build
         shell: bash
         run: |
