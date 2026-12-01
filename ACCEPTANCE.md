@@ -1253,3 +1253,10 @@ npm test
 - 当前 PR #239 变更 12 个文件，核心 Worker 代码与真实 runtime 成功版本一致；当前完整仓库 CI 和独立 Pages Preview 已在最新 head 通过。
 - Cloudflare Workers Builds 外部 Preview check 仍 failure：PR 分支 Build ID 446ab2a4-634f-4e29-a579-6aece100efa9；只读诊断 run [46645364036](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46645364036) 确认 npm run build 成功，npx wrangler preview 因缺少独立 previews.kv_namespaces 配置失败。现有 KV ID 属生产绑定，不得复用；没有修改 Cloudflare 资源/生产配置。此项是单独的 Preview 配置阻塞，不得记为通过。
 - 结论：PR #239 仓库完整 CI、四设备 Playwright、GitHub/Workbench E2E、Pages HTTP 200 和相同 Worker blob 的真实 runtime 110/110 均有证据；外部 Cloudflare Worker Preview check 仍失败。PR 继续 Draft，不合并、不生产部署，直到 Preview 隔离配置问题按安全方式解决或明确豁免其非阻断属性。
+
+
+## 2026-12-01 第8项补充：任务检查点 KV 读取失败关闭
+
+- 已修复 `codeTaskRecord` 将 KV 读取异常误当成任务不存在的问题：KV 读取抛错时立即返回失败，不写入新任务记录，也不接受替换检查点。
+- 在现有 `tests/task-checkpoint-rollback.test.cjs` 增加 `P2-CHECKPOINT-010`：先保存基线检查点，再模拟 KV 读取异常，断言返回 null、KV 写入次数为 0、原记录保持不变。
+- 当前代码提交：`e205aec5d716a24f4f31eb650cd2346739f16147`；本项等待该提交的完整 test-project 与真实 Worker E2E 验证，尚未合并。
