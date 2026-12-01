@@ -83,6 +83,19 @@ test('P2-CHECKPOINT-008: checkpoint base ref is immutable even when branch and b
   assert.equal(stored.checkpoint.base_ref, 'main');
 });
 
+test('P2-CHECKPOINT-010: task record fails closed when KV read throws and performs no write', async () => {
+  const h = loadTaskRecord();
+  let writes = 0;
+  h.env.KV.get = async () => { throw new Error('simulated KV read outage'); };
+  h.env.KV.put = async () => { writes++; };
+  const result = await h.record(h.env, 'user-a', repo, taskId, {
+    status: 'running',
+    checkpoint: { base_ref: 'main', base_sha: baseSha, branch: 'code/task-checkpoint', files: {} }
+  });
+  assert.equal(result, null);
+  assert.equal(writes, 0);
+});
+
 test('P2-CHECKPOINT-003: task checkpoint snapshot only returns requested task-owned files', async () => {
   const start = worker.indexOf('async function codeTaskCheckpointSnapshot(');
   const end = worker.indexOf('async function codeTaskLoad(', start);
