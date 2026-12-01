@@ -84,12 +84,12 @@ async function readRepositorySnapshot() {
   const repoInfo = await gh("/repos/" + repository);
   const ref = String(repoInfo.default_branch || "main");
   const tree = await gh("/repos/" + repository + "/git/trees/" + encodeURIComponent(ref) + "?recursive=1");
-  const paths = (tree.tree || [])
+  const entries = (tree.tree || [])
     .filter(item => item && item.type === "blob" && isAgentTextPath(item.path))
-    .map(item => item.path)
-    .slice(0, 600);
-  if (!paths.length) throw new Error("GitHub repository tree returned no readable source files");
-  return { ref, treeSha: String(tree.sha || ""), paths };
+    .slice(0, 600)
+    .map(item => ({ path: item.path, sha: String(item.sha || ""), size: Number(item.size || 0) }));
+  if (!entries.length) throw new Error("GitHub repository tree returned no readable source files");
+  return { ref, treeSha: String(tree.sha || ""), entries, paths: entries.map(item => item.path) };
 }
 function parseSelectedPaths(answer, allowedPaths) {
   const value = String(answer || "");
@@ -158,13 +158,17 @@ function extractRelevantSnippets(content, issue) {
   );
   return { content: chunks.join("\n\n---\n\n").slice(0, 30000), chunks, matchedTerms: [...matched], fallback: false, totalLines: lines.length };
 }
-async function readRepositoryFile(path, ref, issue) {
-  const encoded = path.split("/").map(encodeURIComponent).join("/");
-  const file = await gh("/repos/" + repository + "/contents/" + encoded + "?ref=" + encodeURIComponent(ref));
-  if (!file || file.type !== "file" || typeof file.content !== "string" || !file.content) {
-    throw new Error("GitHub did not return readable file content for " + path);
+async function readRepositoryFile(path, blobSha, issue) {
+  if (!/^[a-f0-9]{40}$/i.test(String(blobSha || ""))) {
+    throw new Error("Git tree did not provide a valid blob SHA for " + path);
   }
-  const decoded = Buffer.from(file.content.replace(/\n/g, ""), "base64").toString("utf8");
+  // Contents API omits inline content for larger files. Read the exact blob
+  // selected by the repository tree so large source files remain inspectable.
+  const blob = await gh("/repos/" + repository + "/git/blobs/" + encodeURIComponent(blobSha));
+  if (!blob || blob.encoding !== "base64" || typeof blob.content !== "string" || !blob.content) {
+    throw new Error("GitHub Git Blob API did not return readable content for " + path);
+  }
+  const decoded = Buffer.from(blob.content.replace(/\n/g, ""), "base64").toString("utf8");
   const snippets = extractRelevantSnippets(decoded, issue);
   return { path, content: snippets.content, chunks: snippets.chunks, matchedTerms: snippets.matchedTerms, fallback: snippets.fallback, totalLines: snippets.totalLines };
 }
@@ -251,17 +255,29 @@ async function main() {
       await requeueForModelPool(issue.number, "model_pool_exhausted", { detail: selectionAnswer.slice(0, 1400), phase: "file_selection" });
       return;
     }
-    const selectedPaths = parseSelectedPaths(selectionAnswer, new Set(snapshot.paths));
+    const selectedByModel = parseSelectedPaths(selectionAnswer, new Set(snapshot.paths));
+    const issueText = String(issue.title || "") + "\n" + String(issue.body || "");
+    const requiredEntries = snapshot.entries.filter(entry => issueText.includes(entry.path));
+    const selectedPaths = [...new Set([...requiredEntries.map(entry => entry.path), ...selectedByModel])].slice(0, 5);
     if (!selectedPaths.length) throw new Error("模型未能从真实仓库文件树中选出相关文件；不把无上下文回复标记为完成");
+    const entryByPath = new Map(snapshot.entries.map(entry => [entry.path, entry]));
     const files = [];
+    const failedPaths = [];
     for (const path of selectedPaths) {
-      try { files.push(await readRepositoryFile(path, snapshot.ref, issue)); }
-      catch (error) { log("repo_context_file_skipped", { issue: issue.number, path, error: String(error?.message || error).slice(0, 300) }); }
+      try { files.push(await readRepositoryFile(path, entryByPath.get(path)?.sha, issue)); }
+      catch (error) {
+        failedPaths.push(path);
+        log("repo_context_file_skipped", { issue: issue.number, path, error: String(error?.message || error).slice(0, 300) });
+      }
+    }
+    const missingRequired = requiredEntries.filter(entry => !files.some(file => file.path === entry.path));
+    if (missingRequired.length) {
+      throw new Error("Issue 明确要求的核心文件未能读取：" + missingRequired.map(entry => entry.path).join(", ") + "；不允许使用不完整上下文标记为完成");
     }
     if (!files.length) throw new Error("模型选择的仓库文件均无法读取；不把无上下文回复标记为完成");
     log("repo_context_loaded", { issue: issue.number, ref: snapshot.ref, paths: files.map(file => file.path), matched_terms: [...new Set(files.flatMap(file => file.matchedTerms))], fallback_files: files.filter(file => file.fallback).map(file => file.path) });
     const contextMessages = [
-      { role: "assistant", content: "【GitHub API 只读仓库快照】仓库：" + repository + "；分支：" + snapshot.ref + "；Tree SHA：" + snapshot.treeSha + "。以下文件内容来自 GitHub Contents API，未做模型推测。" }
+      { role: "assistant", content: "【GitHub API 只读仓库快照】仓库：" + repository + "；分支：" + snapshot.ref + "；Tree SHA：" + snapshot.treeSha + "。以下文件内容来自 GitHub Git Blobs API，按 tree 中的 blob SHA 精确读取，未做模型推测。" }
     ];
     for (const file of files) {
       for (const [index, chunk] of (file.chunks || []).slice(0, 5).entries()) {
@@ -330,7 +346,7 @@ async function main() {
       return;
     }
     log("issue_failed", { issue: issue.number, error: message });
-    await comment(issue.number, `### OpenManus 自动化处理失败\n\n${message}\n\n请查看 Actions 运行日志；修复配置后可重新添加 \`bot:ready\` 标签重试。\n\n运行：${runId}`).catch(commentError => log("failure_comment_error", { error: String(commentError) }));
+    await comment(issue.number, `### OpenManus 自动化处理未完成\n\n${message}\n\n请查看 Actions 运行日志；修复配置后可重新添加 \`bot:ready\` 标签重试。\n\n运行：${runId}`).catch(commentError => log("failure_comment_error", { error: String(commentError) }));
     await labels(issue.number, ["bot:failed"], ["bot:running"]);
     throw error;
   } finally {
