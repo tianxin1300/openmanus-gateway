@@ -1137,3 +1137,11 @@ npm test
 - 该 Build 的来源分支是临时 E2E 分支 `e2e/workbench-46572099484-1-base`，对应临时 trigger `e2e/workbench-46572099484-1-base`；trigger 在 E2E cleanup 时于 `2026-12-01T04:01:44.369Z` 被删除。因此这是临时 E2E trigger 被清理导致的取消，不是 PR #230 的 Worker 代码构建失败。
 - Cloudflare Worker Preview 设置显示 PR 分支 `workbench/task-checkpoint-rollback-20261201` 已注册且 `auto_build=true`；但本次读取的最近 50 条 Worker-tag build history 中未找到该精确分支的 build 记录。因此不能声称该 PR 分支的 Worker Preview 已成功。
 - PR #230 的仓库 Node/Build、四设备 Playwright、GitHub lifecycle E2E、Workbench merge/CAS E2E 和独立 Pages Preview HTTP 200 均已通过；Cloudflare Worker Preview 仍单独标记为未验证。PR 保持 Draft，不合并、不生产部署。
+
+### 第 8 项补充：检查点持久化失败关闭（本轮修复）
+
+- `P2-CHECKPOINT-005`：新建 Workbench 临时分支后，如果任务检查点无法持久化，必须清理刚创建的 GitHub 分支并删除活动分支记录；清理失败时标记为 `checkpoint_cleanup_required`，后续读取/写入必须失败关闭。
+- `P2-CHECKPOINT-006`：手动保存文件前，先把该路径首次读取到的原始 blob SHA 写入任务检查点；检查点写入失败时，GitHub 文件写入调用次数必须为 0。
+- 重复保存不得覆盖首次记录的原始 blob SHA。保存后的任务事件若写入失败，不得丢失已持久化的原始检查点；结果需明确区分文件保存和事件记录状态。
+- 本轮针对原始实现的两个真实缺口：分支创建路径未检查 `codeTaskRecord` 返回值；手动保存路径在 GitHub 文件写入之后才尝试记录检查点。
+- PR #230 已关闭且未合并；其分支代码和测试继续作为素材。本轮在独立 hardening 分支修复，不复用关闭 PR 的状态作为验收结论。
