@@ -1473,3 +1473,11 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - main Cloudflare Pages check success；本轮未手动触发 Worker/Pages 生产部署。PR #314 的 Cloudflare Workers Build 红叉对应 UUID `de245cc5-16a5-4e7c-8480-5c59f127a765`。通过仓库 Secret `CLOUDFLARE_API_TOKEN` 在 GitHub Actions 中只读查询 Cloudflare Builds API（不输出令牌）确认：`status=stopped`、`build_outcome=cancelled`；build metadata 对应临时分支 `e2e-workbench-merge-46763064065-1-base` 与 PR #314 head SHA，build 命令 `npm run build` 成功，随后执行 `npx wrangler preview` 并在 deploying 阶段结束时被取消。日志没有记录取消发起方/明确原因，因此只能定性为 Preview deploy 阶段 cancelled，不能推断是源码构建错误，也不能断言取消由临时分支清理触发。
 - 只读诊断临时 PR [#323](https://github.com/tianxin1300/openmanus-gateway/pull/323) 已关闭且未合并；其一次性诊断 workflow 已从诊断分支删除。诊断分支 Pages 自动预览不是生产部署。
 - PR #314 的代码交付已合并；Cloudflare Preview cancelled 记录已查明阶段，但取消发起方仍未知。此项不要求修改 PR #314 业务代码。
+
+
+### PR #319 Cloudflare Workers Build 复核补记（2026-12-01 23:12 UTC）
+
+- Build UUID `b5bbf101-da9c-4b55-be75-ccdc0a20c32b` 经仓库 Secret 只读查询 Cloudflare API 确认为 `stopped / cancelled`，不是 `npm run build` 失败。
+- 元数据指向临时分支 `e2e-workbench-merge-46764226040-1-base`、SHA `490b1e16ae1f9df24a41b98ec7b639c24e1eea6e`；`npm run build` 成功，随后 `npx wrangler preview` 在 deploying 阶段被取消。
+- PR #319 Workbench merge E2E 日志记录 23:02:16 已完成 disposable merge 与 cleanup；Cloudflare Build 于 23:02:06 创建、23:02:19 进入 deploying、23:02:40 停止。时间、临时分支名与 SHA 相符，强烈支持 Cloudflare 对已清理 E2E 临时分支的 Preview 构建自动取消这一解释；Cloudflare 没有提供取消发起者字段，故不声称已获得取消发起方的直接审计记录。
+- 因此 PR #319 的两个红叉分别为：Workbench E2E 检测到 main 并发变化；Cloudflare Workers Preview 对 disposable E2E branch 的构建被取消。两者都不是 PR #319 新增 secret mask / Wrangler secret 注入静态回归断言失败。PR #319 仍需解决真实秘密隔离覆盖缺口后再验收。
