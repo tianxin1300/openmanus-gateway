@@ -183,3 +183,13 @@
 - `test-project` run `46655462197` 在该代码/测试 head 上 Node tests 与 Build checks success；独立 Pages Preview run `46655495995` success，curl HTTP 200 与 Playwright 打开检查 success。四设备 Playwright 和 GitHub/Workbench E2E 当时仍运行中；Workers Builds 外部 check 仍 pending。
 - 不得将 PR #259 记为已合并或第9项全部完成；main 与生产环境未修改。
 - 下一步：等待该 head 完成四设备 Playwright、GitHub lifecycle E2E、Workbench merge transaction E2E 和 Workers Builds；对失败项读日志修复。通过后更新最终验收记录，再评估合并。
+
+
+## 2026-12-01 13:29 UTC — Cloudflare Worker Preview Build 根因已只读确认
+
+- PR #259 head `1a462b0981ae748ba91f8b90506b15e388779413` 的 Workers Builds Build ID `393eea59-9010-42e5-946f-c9ef53e16aeb` 最终 `stopped / fail`。
+- 已在独立诊断分支 `diagnostic/cloudflare-build-393eea59-readonly-20261201` 运行只读工作流，run [46656761233](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46656761233)，artifact `cloudflare-build-393eea59-readonly-diagnostic`。仅执行 Cloudflare Build metadata/logs GET 请求，未执行 Cloudflare 写操作。
+- 日志证明 `npm run build` 成功；失败发生在 `npx wrangler preview`，错误为缺少 `previews.kv_namespaces`。
+- Wrangler 提示的 KV ID `b7af651ce05a42049c6da51921ccbcd7` 与当前 `wrangler.toml` 的生产 `[[kv_namespaces]]` ID 相同。禁止把生产 KV ID 复制到 Preview；本次没有创建 KV namespace、改 Worker 配置或改生产资源。
+- 当前 PR #259 的 Cloudflare Pages Preview 独立流程 `46656035428` success，curl HTTP 200 与 Playwright 打开 success。`test-project` run `46655954654` Node tests / Build checks success；PR 内部的 Pages 部署曾遇到 Cloudflare `Unknown internal error occurred`，已重跑失败 job，四设备 Playwright 尚未最终验收。
+- 第9项回滚权限修复本身仍在 PR #259 Draft；Workers Preview Build 因缺少独立 Preview KV namespace 未通过，不能将该外部 check 标成成功，也不能用生产 KV ID 绕过。
