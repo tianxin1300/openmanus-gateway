@@ -211,6 +211,13 @@ jobs:
           if worker_tag:
               builds_result = get(f"/accounts/{account}/builds/workers/{worker_tag}/builds?per_page=100&page=1")
               builds = builds_result if isinstance(builds_result, list) else (builds_result.get("builds", []) if isinstance(builds_result, dict) else [])
+              builds_shape = {
+                  "result_type": type(builds_result).__name__,
+                  "result_keys": list(builds_result.keys()) if isinstance(builds_result, dict) else [],
+                  "build_count": len(builds),
+                  "first_build_keys": list(builds[0].keys()) if builds else [],
+                  "first_build_sample": {key: builds[0].get(key) for key in ["id", "build_uuid", "branch", "status", "build_outcome", "commit_hash", "build_trigger_metadata", "created_on", "updated_on"] if key in builds[0]} if builds else None
+              }
               recent_builds = [{
                   "build_id": item.get("build_uuid") or item.get("id"),
                   "branch": (item.get("build_trigger_metadata") or {}).get("branch"),
@@ -286,6 +293,7 @@ jobs:
                       raise
           summary = {
               "worker_tag": worker_tag,
+              "builds_api_shape": builds_shape if worker_tag else None,
               "recent_e2e_builds_for_run_46732115728": recent_builds,
               "worker_deployments": worker_summary,
               "pages_deployments": pages_summary,
