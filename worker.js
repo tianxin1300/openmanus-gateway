@@ -2706,11 +2706,10 @@ async function codeAutoDebugTick(env, user, repo, pending) {
   };
   if (pending.status === "repairing") {
     if (Date.now() - Number(auto.repair_started_at || 0) < 120000) return { ok: true, pending, working: true };
-    const reset = await codePendingUpdate(env, user, repo, pending, {
-      status: "verifying",
-      auto_debug: { ...auto, status: "verifying", last_error: "自动修复请求超时，重新检查失败日志", repair_started_at: 0 }
-    });
-    return { ok: !!reset.ok, pending: reset.pending || pending, msg: reset.msg || "" };
+    return await rollback("repair_timeout", "timed_out", {
+      id: auto.run_id || "repair-timeout",
+      html_url: auto.run_url || ""
+    }, auto.error_lines || [], "AI 修复调用超过 120 秒");
   }
   if (pending.status !== "verifying" || auto.status !== "verifying") return { ok: true, pending };
   const base = "https://api.github.com/repos/" + repo;
@@ -2753,6 +2752,9 @@ async function codeAutoDebugTick(env, user, repo, pending) {
   const failedStep = failedJob && (failedJob.steps || []).find((step) => step.conclusion === "failure");
   // GitHub's job-logs endpoint redirects to a ZIP archive, not plain text.
   // The verification workflow publishes bounded/redacted diagnostics in a Check Run.
+  if (["cancelled", "timed_out", "startup_failure", "action_required", "stale"].includes(conclusion)) {
+    return await rollback("verification_" + conclusion, conclusion, run, [], failedStep && failedStep.name || "验证工作流未正常完成");
+  }
   const diagnosticSha = String(auto.head_sha || run.head_sha || "");
   const diagnosticResult = /^[0-9a-f]{40}$/i.test(diagnosticSha)
     ? await codeGhApi(env, base + "/commits/" + encodeURIComponent(diagnosticSha) + "/check-runs?check_name=" + encodeURIComponent("OpenManus verification diagnostics") + "&filter=all&per_page=100")
@@ -2765,9 +2767,6 @@ async function codeAutoDebugTick(env, user, repo, pending) {
     return { ok: true, pending, diagnostics_pending: true, msg: "验证失败，但尚未取得对应任务的脱敏诊断 Check Run；暂不调用模型盲修。" };
   }
   const errorLines = codeVerifyErrorLines(diagnostic.output.summary);
-  if (["cancelled", "timed_out", "startup_failure", "action_required", "stale"].includes(conclusion)) {
-    return await rollback("verification_" + conclusion, conclusion, run, [], failedStep && failedStep.name || "验证工作流未正常完成");
-  }
   if (Number(auto.attempts || 0) >= Number(auto.max_attempts || 2)) {
     return await rollback("repair_limit", conclusion, run, errorLines, failedStep && failedStep.name || "测试/构建");
   }
