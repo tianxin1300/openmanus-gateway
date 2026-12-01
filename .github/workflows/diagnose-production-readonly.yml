@@ -169,5 +169,30 @@ jobs:
 
           public_probe("Pages root", "https://zhineng-et5.pages.dev")
           public_probe("Worker /api/models", "https://openmanus-gateway.tianxinyuan881.workers.dev/api/models")
+
+          # Exercise the same cross-origin GET a Pages browser client needs.
+          origin = "https://zhineng-et5.pages.dev"
+          api_url = "https://openmanus-gateway.tianxinyuan881.workers.dev/api/models"
+          req = urllib.request.Request(api_url, headers={
+              "Origin": origin,
+              "Accept": "application/json",
+              "User-Agent": "openmanus-readonly-diagnostic/1.0"
+          }, method="GET")
+          try:
+              with urllib.request.urlopen(req, timeout=15) as res:
+                  body = res.read(65536)
+                  allow_origin = res.headers.get("Access-Control-Allow-Origin")
+                  try:
+                      payload = json.loads(body.decode("utf-8"))
+                      shape = sorted(payload.keys()) if isinstance(payload, dict) else type(payload).__name__
+                  except Exception:
+                      shape = "non-json"
+                  cors_ok = allow_origin in ("*", origin)
+                  print(f"Pages-to-Worker CORS GET: HTTP {res.status} allow_origin={allow_origin} cors_ok={cors_ok} response_shape={shape}")
+          except urllib.error.HTTPError as e:
+              print(f"Pages-to-Worker CORS GET: HTTP {e.code}; response body suppressed")
+          except Exception as e:
+              print(f"Pages-to-Worker CORS GET: unavailable ({type(e).__name__})")
+
           print("## End diagnostics. No deployment, resource, setting, KV value or Durable Object data was changed.")
           PY
