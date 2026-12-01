@@ -111,3 +111,126 @@ test('P2-OVERVIEW-006: project overview path filtering excludes sensitive direct
     assert.equal(api.codeProjectContextSafePath(file), true, file);
   }
 });
+
+
+function loadProjectTask(stubs) {
+  const start = worker.indexOf('async function codeProject(');
+  const end = worker.indexOf('async function codeConfirm(', start);
+  assert.ok(start >= 0 && end > start, 'project task implementation exists');
+  const sandbox = {
+    ...stubs,
+    Date, String, Number, Object, Array, Set, Map, RegExp, JSON, Math,
+  };
+  vm.runInNewContext(
+    worker.slice(start, end) + '\nglobalThis.invoke = codeProject;',
+    sandbox
+  );
+  return sandbox.invoke;
+}
+
+function projectTaskHarness(overrides = {}) {
+  const calls = [];
+  const overviewContent = '# PROJECT_CONTEXT.md\n\nUNIQUE_PROJECT_OVERVIEW_FOR_MODEL\n\n## 完整文件结构\n- src/main.js\n';
+  const env = {
+    CODE_CLAIMS: {},
+    KV: {
+      put: async (key, value) => {
+        calls.push(['kv.put', key, JSON.parse(value)]);
+        if (overrides.kvError) throw new Error('KV write denied');
+      }
+    }
+  };
+  const stubs = {
+    codePendingRepo: (_env, repo) => repo,
+    codeTaskId: value => /^task-[a-z0-9-]+$/.test(String(value || '')) ? String(value) : '',
+    codeNewTaskId: () => 'task-generated-fallback',
+    codeTaskRecord: async (...args) => { calls.push(['task.record', ...args]); return { ok: true }; },
+    codePendingLoad: async () => null,
+    codePendingActive: () => false,
+    codeFileTree: async (_env, repo, ref) => {
+      calls.push(['tree', repo, ref]);
+      return overrides.tree || { ok: true, files: ['README.md', 'package.json', 'src/main.js'], totalFiles: 3, truncated: false };
+    },
+    codeProjectOverview: async (_env, repo, ref, tree) => {
+      calls.push(['overview', repo, ref, tree.files.length]);
+      return overrides.overview || {
+        ok: true, path: 'PROJECT_CONTEXT.md', repo, ref, purpose: 'A test project',
+        fileCount: tree.files.length, content: overviewContent
+      };
+    },
+    codePreferencesLoad: async () => ({}),
+    codePreferencesPrompt: () => '',
+    codePathProtected: path => String(path).startsWith('.env'),
+    codePushGuard: () => '',
+    codeGetFile: async (_env, repo, path, ref) => {
+      calls.push(['read.file', repo, path, ref]);
+      return { ok: true, exists: true, sha: 'a'.repeat(40), text: 'export const value = 1;\n' };
+    },
+    textOf: value => String(value || ''),
+    codeEditRules: () => 'existing edit rules',
+    codeKeywords: () => [],
+    codePick: value => value,
+    codeShow: (path, content) => '### ' + path + '\n' + content,
+    codeLLM: async (_env, messages) => {
+      calls.push(['model', messages]);
+      return { text: 'ASK: Which behavior should be prioritized?', from: 'test-model' };
+    },
+    codeParseEdits: () => [],
+    codeCut: value => String(value)
+  };
+  return {
+    calls, env, overviewContent,
+    invoke: loadProjectTask(stubs)
+  };
+}
+
+test('P2-OVERVIEW-008: project task persists the generated overview and sends its exact content to the model before editing', async () => {
+  const h = projectTaskHarness();
+  const result = await h.invoke(
+    h.env, 'user-1',
+    { names: ['Demo'], repo: 'owner/app', files: ['src/main.js'] },
+    'Please update src/main.js after understanding the project',
+    [], false, 'task-project-context-001'
+  );
+
+  assert.equal(result.ok, true);
+  assert.equal(result.ask, true);
+  const names = h.calls.map(call => call[0]);
+  assert.ok(names.indexOf('tree') >= 0);
+  assert.ok(names.indexOf('overview') > names.indexOf('tree'));
+  assert.ok(names.indexOf('kv.put') > names.indexOf('overview'));
+  assert.ok(names.indexOf('model') > names.indexOf('kv.put'));
+
+  const stored = h.calls.find(call => call[0] === 'kv.put');
+  assert.equal(stored[1], 'code:project-context:owner/app');
+  assert.equal(stored[2].path, 'PROJECT_CONTEXT.md');
+  assert.equal(stored[2].content, h.overviewContent);
+
+  const modelCall = h.calls.find(call => call[0] === 'model');
+  assert.match(modelCall[1][1].content, /【项目全景文件：PROJECT_CONTEXT\.md】/);
+  assert.ok(modelCall[1][1].content.includes(h.overviewContent));
+});
+
+test('P2-OVERVIEW-009: incomplete overview or failed KV persistence stops before any model call', async () => {
+  const failedOverview = projectTaskHarness({
+    overview: { ok: false, msg: 'GitHub tree incomplete' }
+  });
+  const overviewResult = await failedOverview.invoke(
+    failedOverview.env, 'user-1',
+    { names: ['Demo'], repo: 'owner/app', files: ['src/main.js'] },
+    'Update src/main.js', [], false, 'task-project-context-002'
+  );
+  assert.equal(overviewResult.ok, false);
+  assert.equal(failedOverview.calls.some(call => call[0] === 'model'), false);
+  assert.equal(failedOverview.calls.some(call => call[0] === 'kv.put'), false);
+
+  const failedKV = projectTaskHarness({ kvError: true });
+  const kvResult = await failedKV.invoke(
+    failedKV.env, 'user-1',
+    { names: ['Demo'], repo: 'owner/app', files: ['src/main.js'] },
+    'Update src/main.js', [], false, 'task-project-context-003'
+  );
+  assert.equal(kvResult.ok, false);
+  assert.match(kvResult.reply, /项目全景文件写入 KV 失败/);
+  assert.equal(failedKV.calls.some(call => call[0] === 'model'), false);
+});

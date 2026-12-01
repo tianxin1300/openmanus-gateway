@@ -1043,3 +1043,50 @@ npm test
 ### PR 队列校准
 - PR #203 已从开放队列移出，关闭原因是其全部功能增量已存在于 main。
 - 当前开放 PR 数量由 21 降为 20；其余开放 PR 仍全部作为素材，不能因 Draft/冻结而排除。
+
+
+## 2026-12-01 第二阶段重启：第 1–3 项真实验收记录
+
+- 工作分支：`restart/phase2-roadmap-20261201`，从 main 基线 `8cc5c063f2955a1d74b5a24dc486deaed86c18fb` 建立；本节记录不代表已经合并 main。
+- 第 1 项「项目全景」：复用 main 已有 `codeProjectOverview`、安全路径过滤、凭据脱敏、截断/超限 fail-closed、KV 持久化和模型调用前注入。Node/Build run `46521259563`（SHA `ec23c202bbf8edb4b40026c2fe5032e818ffc3b9`）664/664 tests pass，0 fail；其中 `P2-CONTEXT-001～003` 与 `P2-OVERVIEW-001～007` 全部为 ok。真实 Worker E2E run `46544682773` 再次验证主页 Code Mode 任务在 Agent 执行前生成并读取 `PROJECT_CONTEXT.md`。该文件是用户/仓库作用域的 KV 上下文工件，不写入项目 Git 工作树。
+- 第 2 项「自动调试」：同一真实隔离 E2E 对 `frontend/devrun.js` 注入初始化保护回归；真实 `verify-project` 首次失败，现有模型链在 1 次修复后恢复产品代码，原验收测试 blob SHA 保持不变；验证重跑通过，任务分支 Pages Preview 成功，随后临时分支被丢弃。修复上限仍为 2 次，没有新增模型列表或框架。
+- 第 3 项「聊天与干活打通」：同一 E2E 通过真实 OpenAI-compatible `POST /v1/chat/completions`、`code_mode=true` 进入所选项目 Agent，并成功创建项目任务；不是直接调用内部代码任务 API 的 mock。
+- 第 4 项「可工作的文件编辑器」目前仅确认后端闭环部分：真实临时分支创建、文件读取、保存、回读、Actions 验证和丢弃均通过；手机端文件树/编辑器 UI 的 iPhone/iPad Playwright 与实体设备验收尚未完成，不标记为完成。
+- 最终真实 E2E：run `46544682773` success。日志明确包含项目全景生成、真实聊天交接、自动修复、原测试不变、Pages Preview success、工作台文件保存/回读、Run/Verify success、分支丢弃和 Worker/三个 Durable Objects 清理成功。触发分支已自动删除；main SHA 前后保持 `8cc5c063f2955a1d74b5a24dc486deaed86c18fb`。
+- 测试脚本修复：前两次真实 E2E 暴露 `/api/code/confirm` 和 Workbench save/verify/discard 调用漏传 `task_id`。已只在重启分支的 `tests/code-auto-debug-cloudflare-e2e.mjs` 中修复，后续 run `46544682773` 完整通过；未修改 Worker 生产逻辑。
+- 仍未合并 main、未部署生产。下一步按 14 项顺序进入第 4 项，先核对现有移动端文件树/编辑器实现和 Playwright 素材，再只补真实缺口。
+
+
+## 2026-12-01 第 4–5 项盘点与验收更新
+
+### 第 4 项：可工作的文件编辑器
+
+- 当前 main 已有文件树、编辑器、软换行 fallback、临时分支保存和 Run/Verify；没有重复新增编辑器框架。
+- PR #150 的历史 test-project run `46260367607`：296 tests pass、0 fail、Build pass；Playwright 四个配置（Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9）各 11/11，共 44/44。该 PR 仅保留工作流/测试素材，不应整包合并；main 与该分支的编辑器产品源码无差异。
+- 当前 main 的 PR #214 test-project run `46541665667` 中，Chromium iPhone 14 的 13 项里 12 项通过，包含“移动端打开文件、编辑、保存到临时分支并启动验证”；失败的是偏好设置用例，不是编辑器用例，因此 WebKit 后续步骤被 workflow 顺序跳过。
+- 真实 Worker E2E run `46544682773` 另行验证了临时分支创建、文件读取、保存、回读、Actions 验证和丢弃。
+- 结论：第 4 项的代码与四配置 Playwright 验收已有通过证据；仍未完成实体 iPhone 13 Pro / iPad 9 的人工设备验收，不将浏览器模拟写成实体设备验收。
+
+### 第 5 项：记住人（读取偏好）
+
+- main 已有个人偏好与项目风格的 user/repo scoped KV、授权 GET/PUT API、敏感值拒绝、长度上限、模型提示注入；`tests/code-user-preferences.test.cjs` 的 `P2-PREF-001～009` 在 main test-project run `46521259563` 全部 ok；该运行 664/664 tests pass、0 fail，Build pass。
+- PR #153 分支与 main 对比 ahead=0、behind=343、无差异文件，已关闭为重复项（merged=false），保留分支作为素材；没有把已在 main 的功能重复合并。
+- UI 偏好设置用例在 run `46541665667` 失败。Playwright artifact 的 network trace 证明，测试使用合成登录令牌，却没有 mock `/api/automation-token` 和 `/api/location`；真实 Worker 对这两个请求返回 401，页面按预期重新显示登录失效遮罩，导致“保存”按钮不可点击。这是测试隔离缺口，不是偏好 API 或保存按钮的已证实产品缺陷。
+- 已在重启分支的 `tests/workbench-ui.spec.cjs` 补上这两个认证端点的成功 fixture，避免合成令牌请求真实 Worker；需要本分支下一次完整 test-project / 四浏览器验证确认修复。
+- 第 12 项“偏好可编辑、清空和删除”的完整交互仍按原顺序留待后续阶段，不提前宣称完成。
+
+### 当前工作分支差异边界
+
+- `restart/phase2-roadmap-20261201` 相对 main 只包含路线/审计文档、项目全景行为测试、真实 E2E 脚本 task_id 修正和移动端偏好 UI fixture 修正；未修改 `worker.js`，未改 main，未生产部署。
+- 项目全景新增行为测试 `P2-OVERVIEW-008～009`：断言上下文先持久化再进入模型提示；项目树/概览不完整或 KV 写入失败时必须在模型调用前停止。
+- 下一步先用一个完整 PR CI 验证当前批量改动；通过后整合，再进入第 6 项之前先按顺序处理第 5 项 UI 验收。
+
+
+## 2026-12-01 PR #215 完整验证通过
+
+- 最新 head `9c8dc0e2d303bc6bcf13e271a578a7ba8c1ec357` 的 test-project run `46548623753`：成功；Node 测试 666/666、0 fail，Build 通过。
+- P2-OVERVIEW-008/009 与 P2-PREF-001～009 均在该 run 中逐项通过。
+- 四套 Playwright：Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9 均完成；之前三组成功、该轮最终 iPad 9 也完成且整个 job success。
+- 真实 GitHub API Worker merge E2E 通过：临时目标分支生成正确双 parent merge commit、历史记录正确、目标 ref 指向合并提交、临时分支/记录清理；CAS 并发冲突被拒绝且保留竞争提交；main SHA 未变化。
+- 同一 head 的 branch preview workflow_dispatch run `46548647124` 成功。此前 run `46547594372` 的失败根因是测试沙箱未注入 `codeTaskMatches`；已修正依赖装载并由新 run 实证通过。
+- PR #215 当前仅改工作流、测试和路线/交接文档，未改 `worker.js`；main 尚未合并，未生产部署。

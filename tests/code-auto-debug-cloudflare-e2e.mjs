@@ -162,10 +162,11 @@ while (Date.now() < deadline) {
       const previewConclusion = await waitForPreview(pending.branch, pending.id);
       console.log('Task branch Pages Preview conclusion:', previewConclusion);
       if (previewConclusion !== 'success') throw new Error('Task branch Pages Preview did not pass: ' + previewConclusion);
+      if (!pending.task_id) throw new Error('Auto-debug pending task did not expose its task_id; refusing an unbound discard.');
       const discarded = await api('/api/code/confirm', {
         method: 'POST',
         body: JSON.stringify({
-          repo, pending_id: pending.id, version: pending.version,
+          repo, task_id: pending.task_id, pending_id: pending.id, version: pending.version,
           project: pending.project, operation_id: 'auto-debug-e2e-discard-' + Date.now(), yes: false, confirm_delete: true
         })
       });
@@ -203,6 +204,11 @@ if (!workbench.ok || !workbench.active || !workbench.branch) {
   throw new Error('Workbench could not create its isolated editor branch: ' + String(workbench.msg || 'unknown response'));
 }
 savePendingBranch(workbench.branch);
+const workbenchState = await api('/api/code/branch/current?repo=' + encodeURIComponent(repo));
+if (!workbenchState.active || workbenchState.branch !== workbench.branch || !workbenchState.task_id) {
+  throw new Error('Workbench branch did not expose its bound task_id; refusing unbound file operations.');
+}
+const workbenchTaskId = workbenchState.task_id;
 const filePath = 'frontend/devrun.js';
 const original = await api('/api/code/file?repo=' + encodeURIComponent(repo) + '&path=' + encodeURIComponent(filePath) + '&ref=' + encodeURIComponent(workbench.branch));
 if (!original.ok || !original.exists || !/^[0-9a-f]{40}$/i.test(String(original.sha || ''))) {
@@ -211,7 +217,7 @@ if (!original.ok || !original.exists || !/^[0-9a-f]{40}$/i.test(String(original.
 const editedContent = String(original.content || '') + '\n\n// mobile workbench editor E2E\n';
 const saved = await api('/api/code/branch/save-file', {
   method: 'POST',
-  body: JSON.stringify({ repo, branch: workbench.branch, path: filePath, content: editedContent, sha: original.sha, message: 'E2E: verify mobile workbench editor save' })
+  body: JSON.stringify({ repo, branch: workbench.branch, task_id: workbenchTaskId, path: filePath, content: editedContent, sha: original.sha, message: 'E2E: verify mobile workbench editor save' })
 });
 if (!saved.ok || !saved.saved || !saved.audit_saved || !/^[0-9a-f]{40}$/i.test(String(saved.sha || ''))) {
   throw new Error('Workbench editor save or operator audit did not complete: ' + String(saved.msg || saved.audit_warning || 'unknown response'));
@@ -224,7 +230,7 @@ console.log('PASS: real Worker saved and reread the edited file on an isolated b
 
 const verification = await api('/api/code/verify', {
   method: 'POST',
-  body: JSON.stringify({ ref: workbench.branch, confirm_command: true })
+  body: JSON.stringify({ repo, ref: workbench.branch, task_id: workbenchTaskId, confirm_command: true })
 });
 if (!verification.ok || !verification.request_id) throw new Error('Workbench could not start verification for the edited branch');
 let verifyState = null;
@@ -240,7 +246,7 @@ console.log('PASS: Workbench editor Run/Verify dispatched GitHub Actions and rec
 
 const workbenchDiscard = await api('/api/code/branch/discard', {
   method: 'POST',
-  body: JSON.stringify({ repo, branch: workbench.branch, confirm_delete: true })
+  body: JSON.stringify({ repo, branch: workbench.branch, task_id: workbenchTaskId, confirm_delete: true })
 });
 if (!workbenchDiscard.ok || !workbenchDiscard.discarded || !workbenchDiscard.main_untouched) {
   throw new Error('Workbench temporary editor branch cleanup failed: ' + String(workbenchDiscard.msg || 'unknown response'));

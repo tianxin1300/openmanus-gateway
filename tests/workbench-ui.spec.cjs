@@ -52,6 +52,15 @@ async function installApiFixtures(page, state) {
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, token: "playwright-ui-token" }) });
   });
   await page.route("**/api/history**", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, history: [] }) }));
+  // Settings also loads these authenticated endpoints. The UI fixture uses a
+  // synthetic login token, so keep them inside the fixture instead of letting
+  // the real Worker return 401 and re-open the login dialog mid-test.
+  await page.route("**/api/automation-token**", route => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, exists: false })
+  }));
+  await page.route("**/api/location**", route => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, enabled: false })
+  }));
 
   await page.route("**/api/code/**", async route => {
     const req = route.request();
@@ -247,8 +256,12 @@ async function openWorkbench(page) {
   await expect(page.locator("#wb-branch")).toContainText("code/");
 }
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("openmanus_token", "playwright-ui-token"));
+test.beforeEach(async ({ page }, testInfo) => {
+  // The profile-preferences test exercises the real login flow with a fixture
+  // token; other workbench tests start with a pre-authenticated fixture token.
+  if (!testInfo.title.startsWith("profile settings")) {
+    await page.addInitScript(() => localStorage.setItem("openmanus_token", "playwright-ui-token"));
+  }
   page.on("dialog", dialog => dialog.accept());
 });
 
