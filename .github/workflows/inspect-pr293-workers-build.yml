@@ -1,4 +1,4 @@
-name: Inspect PR136 Workers build (read-only)
+name: Inspect PR298 Workers build (read-only)
 
 on:
   push:
@@ -21,7 +21,7 @@ jobs:
           set -euo pipefail
           test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo "::error::Missing CLOUDFLARE_API_TOKEN"; exit 1; }
           ACCOUNT_ID="09ed899db903b3657d82a62425f6afec"
-          BUILD_ID="2d98a542-cf31-47f9-aa73-d90b6d50ef12"
+          BUILD_ID="a3bd0ae4-33cb-4b7a-b55e-645d98084371"
           BASE="https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/builds/builds/$BUILD_ID"
           META="$(curl --fail-with-body --silent --show-error --max-time 30 "$BASE" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN")"
           printf '%s' "$META" | node -e '
