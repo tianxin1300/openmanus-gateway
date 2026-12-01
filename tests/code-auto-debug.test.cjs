@@ -194,3 +194,53 @@ test('P2-AUTO-012: exhausted auto-repair records rollback_failed when cleanup fa
   const pendingView = worker.slice(pendingViewStart, pendingViewEnd);
   assert.ok(pendingView.includes('"rollback_failed"'));
 });
+
+
+test('P2-TEST-CLOSURE-001: verification diagnostics publish the failing TAP test and redact secrets in a bounded Check Run', async () => {
+  const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'verify-project.yml'), 'utf8');
+  const stepStart = workflow.indexOf('- name: Publish bounded failure diagnostics');
+  const scriptMarker = workflow.indexOf('script: |', stepStart);
+  const scriptStart = workflow.indexOf('\\n', scriptMarker) + 1;
+  const scriptEnd = workflow.indexOf('\\n      - name: Write verification summary', scriptStart);
+  assert.ok(stepStart >= 0 && scriptMarker > stepStart && scriptEnd > scriptStart, 'diagnostic script block must exist');
+  const script = workflow.slice(scriptStart, scriptEnd)
+    .split(/\\r?\\n/)
+    .map(line => line.startsWith('            ') ? line.slice(12) : line)
+    .join('\\n');
+  const commandLogs = {
+    '/tmp/verify-install.log': '',
+    '/tmp/verify-test.log': [
+      'TAP version 13',
+      'ok 1 - existing test passes',
+      'not ok 2 - P2-AUTO-RUNTIME-004: named failing test',
+      '  location: tests/example.test.cjs:42:1',
+      '  error: Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456',
+      '  expected: 2',
+      '  actual: 3'
+    ].join('\\n'),
+    '/tmp/verify-build.log': ''
+  };
+  const created = [];
+  await vm.runInNewContext('(async () => {\\n' + script + '\\n})()', {
+    require: name => {
+      assert.equal(name, 'node:fs');
+      return {
+        existsSync: file => Object.prototype.hasOwnProperty.call(commandLogs, file),
+        readFileSync: file => commandLogs[file] || ''
+      };
+    },
+    process: { env: { VERIFY_REQUEST_ID: 'verify-req-001', VERIFY_REF: 'code/test-branch' } },
+    github: { rest: { checks: { create: async payload => { created.push(payload); return { data: { id: 1 } }; } } } },
+    context: { repo: { owner: 'tianxin1300', repo: 'openmanus-gateway' }, sha: 'a'.repeat(40) },
+    core: { info: () => {} }
+  });
+  assert.equal(created.length, 1);
+  assert.equal(created[0].name, 'OpenManus verification diagnostics');
+  assert.equal(created[0].external_id, 'verify-req-001');
+  assert.equal(created[0].conclusion, 'failure');
+  assert.match(created[0].output.summary, /not ok 2 - P2-AUTO-RUNTIME-004: named failing test/);
+  assert.match(created[0].output.summary, /tests\\/example\\.test\\.cjs:42:1/);
+  assert.match(created[0].output.summary, /Bearer \\[REDACTED\\]/);
+  assert.doesNotMatch(created[0].output.summary, /abcdefghijklmnopqrstuvwxyz123456/);
+  assert.ok(created[0].output.summary.length <= 50000);
+});
