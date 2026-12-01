@@ -373,10 +373,26 @@ jobs:
                   await github.rest.git.updateRef({ owner, repo, ref: `heads/${casBaseBranch}`, sha: raceCommitSha, force: false });
                   core.info(`Injected competing base commit ${raceCommitSha} before the Worker CAS update.`);
                 }
+                const method = options.method || 'GET';
+                // Octokit's generic request encoder treats the Git ref as one
+                // path parameter and rewrites heads/code/... to heads%2Fcode%2F...
+                // Route ref operations through the typed Git Data methods instead.
+                const refMatch = url.match(/\\/git\\/refs?\\/(.+)$/);
+                if (refMatch && method === 'PATCH') {
+                  const ref = decodeURIComponent(refMatch[1]);
+                  const body = JSON.parse(options.body || '{}');
+                  const response = await github.rest.git.updateRef({
+                    owner, repo, ref, sha: body.sha, force: body.force === true
+                  });
+                  return { ok: true, status: response.status, data: response.data };
+                }
+                if (refMatch && method === 'GET') {
+                  const ref = decodeURIComponent(refMatch[1]);
+                  const response = await github.rest.git.getRef({ owner, repo, ref });
+                  return { ok: true, status: response.status, data: response.data };
+                }
                 const response = await github.request({
-                  method: options.method || 'GET',
-                  url,
-                  headers: options.headers || {},
+                  method, url, headers: options.headers || {},
                   ...(options.body ? { data: JSON.parse(options.body) } : {})
                 });
                 return { ok: true, status: response.status, data: response.data };
