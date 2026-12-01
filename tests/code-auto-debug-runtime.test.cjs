@@ -25,6 +25,7 @@ function loadFunction(startText, endText, stubs) {
 function failedPending(overrides = {}) {
   return {
     id: 'pending-1',
+    task_id: 'task-12345678-1234-4234-9234-123456789abc',
     project: '聚合体',
     repo: 'tianxin1300/openmanus-gateway',
     branch: 'code/task-1',
@@ -39,8 +40,9 @@ function failedPending(overrides = {}) {
   };
 }
 
-function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cleared: true } } = {}) {
+function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cleared: true }, branchHeadSha = '', workbenchLockResult = null } = {}) {
   const pending = failedPending();
+  const verificationRun = (runs || [{ id: 101, name: 'verify-project · verify-request-1', status: 'completed', conclusion: 'failure', html_url: 'https://github.com/run/101', head_sha: 'a'.repeat(40) }])[0];
   const calls = [];
   const env = { KV: { put: async (...args) => calls.push(['kv.put', ...args]) } };
   const codeGhApi = async (_env, url, options = {}) => {
@@ -53,7 +55,8 @@ function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cle
         head_sha: 'a'.repeat(40)
       }] }
     };
-    if (url.endsWith('/actions/runs/101')) return { ok: true, data: { conclusion: 'failure' } };
+    if (url.endsWith('/actions/runs/101')) return { ok: true, data: { conclusion: verificationRun.conclusion || 'failure' } };
+    if (url.includes('/git/ref/')) return { ok: true, data: { object: { sha: branchHeadSha || verificationRun.head_sha || 'a'.repeat(40) } } };
     if (url.endsWith('/actions/runs/101/jobs?per_page=30')) return {
       ok: true, data: { jobs: [{ id: 202, conclusion: 'failure', steps: [{ name: 'npm test', conclusion: 'failure' }] }] }
     };
@@ -98,12 +101,69 @@ function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cle
     {
       codeGhApi, codePendingUpdate, codeAutoDebugRepair, codePendingDiscard,
       codeVerifyErrorLines, CODE_VERIFY_WORKFLOW: 'verify-project.yml',
+      codeTaskId: value => String(value || ''),
+      codeGitRefUrl: (_repo, ref) => 'https://api.github.com/git/ref/' + ref,
+      codeTaskRecord: async (_env, _user, _repo, taskId, patch) => { calls.push(['task.record', taskId, patch.status, patch.stage]); return { task_id: taskId, ...patch }; },
+      codeWorkbenchWithLock: async (_env, _user, _repo, operation, run) => { calls.push(['workbench.lock', operation]); return workbenchLockResult || await run(); },
       codeTempPreview: () => 'https://code-task.zhineng-et5.pages.dev',
       rand: () => 'abc123'
     }
   );
   return { invoke, pending, calls, env };
 }
+
+test('P2-AUTO-RUNTIME-008: cancelled or timed-out verification safely rolls back without waiting for diagnostics', async () => {
+  for (const conclusion of ['cancelled', 'timed_out']) {
+    const h = tickHarness({ runs: [{
+      id: 101, name: 'verify-project · verify-request-1', status: 'completed',
+      conclusion, html_url: 'https://github.com/run/101', head_sha: 'a'.repeat(40)
+    }], diagnostics: false });
+    const result = await h.invoke(h.env, 'user-1', h.pending.repo, h.pending);
+    assert.equal(result.rolled_back, true, conclusion);
+    assert.equal(result.rollback_failed, false, conclusion);
+    assert.equal(result.pending, null, conclusion);
+    assert.ok(h.calls.some(call => call[0] === 'discard'), conclusion);
+    assert.ok(h.calls.some(call => call[0] === 'kv.put' && String(call[1]).includes('code:auto-debug-result:')), conclusion);
+  }
+});
+
+test('P2-AUTO-RUNTIME-009: later user edits on the task branch prevent automatic rollback deletion', async () => {
+  const h = tickHarness({
+    diagnostics: false,
+    branchHeadSha: 'c'.repeat(40),
+    runs: [{
+      id: 101, name: 'verify-project · verify-request-1', status: 'completed',
+      conclusion: 'cancelled', html_url: 'https://github.com/run/101', head_sha: 'a'.repeat(40)
+    }]
+  });
+  const result = await h.invoke(h.env, 'user-1', h.pending.repo, h.pending);
+  assert.equal(result.rolled_back, false);
+  assert.equal(result.rollback_failed, true);
+  assert.equal(result.rollback_conflict, true);
+  assert.ok(result.pending);
+  assert.equal(result.pending.status, 'rollback_failed');
+  assert.equal(h.calls.some(call => call[0] === 'discard'), false);
+  assert.ok(h.calls.some(call => call[0] === 'task.record' && call[2] === 'rollback_failed'));
+  const lockIndex = h.calls.findIndex(call => call[0] === 'workbench.lock' && call[1] === 'auto_rollback');
+  const branchReadIndex = h.calls.findIndex(call => call[0] === 'github' && String(call[1]).includes('/git/ref/'));
+  assert.ok(lockIndex >= 0);
+  assert.ok(branchReadIndex > lockIndex, 'branch SHA must be checked only after acquiring the same Workbench write lock');
+});
+
+test('P2-AUTO-RUNTIME-010: cancelled verification retains pending branch when cleanup fails', async () => {
+  const h = tickHarness({
+    runs: [{
+      id: 101, name: 'verify-project · verify-request-1', status: 'completed',
+      conclusion: 'cancelled', html_url: 'https://github.com/run/101', head_sha: 'a'.repeat(40)
+    }],
+    discardResult: { ok: false, cleared: false, msg: 'simulated branch cleanup failure' }
+  });
+  const result = await h.invoke(h.env, 'user-1', h.pending.repo, h.pending);
+  assert.equal(result.rolled_back, false);
+  assert.equal(result.rollback_failed, true);
+  assert.ok(result.pending);
+  assert.equal(result.pending.status, 'rollback_failed');
+});
 
 test('P2-AUTO-RUNTIME-001: a real failed verification enters repair once and advances to a new verification request', async () => {
   const h = tickHarness();
@@ -324,4 +384,37 @@ test('P2-AUTO-RUNTIME-007: repair prompt locates changed code deep inside a larg
   assert.ok(prompt.includes('改动点字符偏移'));
   assert.ok(!prompt.includes('// filler-0 abcdefghijklmnopqrstuvwxyz'));
   assert.ok(calls.some(call => call[0] === 'write' && call[1] === 'frontend/devrun.js' && call[2] === true));
+});
+
+
+test('P2-AUTO-RUNTIME-011: an abandoned model repair rolls back after the bounded repair deadline', async () => {
+  const h = tickHarness();
+  h.pending.status = 'repairing';
+  h.pending.auto_debug.status = 'repairing';
+  h.pending.auto_debug.repair_started_at = Date.now() - 120001;
+  h.pending.auto_debug.run_id = '101';
+  const result = await h.invoke(h.env, 'user-1', h.pending.repo, h.pending);
+  assert.equal(result.rolled_back, true);
+  assert.equal(result.rollback_failed, false);
+  assert.equal(result.pending, null);
+  assert.ok(h.calls.some(call => call[0] === 'discard'));
+  assert.ok(h.calls.some(call => call[0] === 'kv.put' && String(call[1]).includes('code:auto-debug-result:')));
+});
+
+
+test('P2-AUTO-RUNTIME-012: automatic rollback fails closed when the shared Workbench write lock is unavailable', async () => {
+  const h = tickHarness({
+    diagnostics: false,
+    runs: [{
+      id: 101, name: 'verify-project · verify-request-1', status: 'completed',
+      conclusion: 'cancelled', html_url: 'https://github.com/run/101', head_sha: 'a'.repeat(40)
+    }],
+    workbenchLockResult: { ok: false, busy: true, msg: 'simulated Workbench lock contention' }
+  });
+  const result = await h.invoke(h.env, 'user-1', h.pending.repo, h.pending);
+  assert.equal(result.rolled_back, false);
+  assert.equal(result.rollback_failed, true);
+  assert.ok(result.pending);
+  assert.equal(h.calls.some(call => call[0] === 'github' && String(call[1]).includes('/git/ref/')), false);
+  assert.equal(h.calls.some(call => call[0] === 'discard'), false);
 });

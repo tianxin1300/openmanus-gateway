@@ -1100,3 +1100,156 @@ npm test
 - 合并后 Pages Preview check 成功；diag-report run 46557515334 成功并生成诊断报告提交 86b337b。
 - 第 1～5 项的专属证据已记录于阶段章程；第 6 项代码补全仍在盘点/正式验收前，不标记完成。
 - Cloudflare Workers Build 外部 check 在 PR head 上长期 pending；未声称通过。它不在当前可见活动 ruleset 中，branch protection 读取接口受限（403）。
+
+## 2026-12-01 第 6 项合并与第 8 项任务检查点实施记录
+
+### 第 6 项：编辑器代码补全撤销（PR #224）
+
+- PR #224 已合并，merge commit：`0fe259424667712b15bad9074d585585d01e96f2`。
+- 合并后 main 的 test-project run `46570601916` success；Node 测试、Build checks 成功。
+- Cloudflare Pages 生产部署 check success。
+- Cloudflare Workers 生产 Build `0e08e31d-acbd-4e5d-8bfb-a961637c383e` success，部署版本 ID：`fd286f38-37c7-4dff-ac86-43ccab130f34`。
+- 本次只涉及前端和测试，没有改 `worker.js`。生产 Worker 构建/部署已由 Cloudflare check 确认成功；本记录没有独立的生产 Worker HTTP 200 探活证据，不将其写成已完成线上探活。
+
+### 第 8 项：任务级不可变检查点与显式回滚状态（PR #230 已关闭未合并；唯一 hardening 候选为 PR #239）
+
+- 分支：`workbench/task-checkpoint-rollback-20261201`。
+- 最新已完整验证的代码 head：`9a6fc3c701a3e9fbec6c9fda37ca2711688a9d6e`。
+- 为 AI 临时分支持久化任务检查点：基准 ref/SHA、任务分支、任务文件原始 blob SHA；手动 Workbench 文件在首次保存时记录原始 blob SHA，后续保存不得覆盖该值。
+- 接受修改写入历史时携带检查点；回滚时校验检查点基准 SHA、文件路径和基线 blob SHA，校验不一致则在任何 GitHub 写入前拒绝。
+- 显式回滚状态为 `rolling_back`、`rolled_back`、`rollback_failed`。开始状态无法持久化时不执行回滚；回滚结果终态无法保存时不得报告成功。
+- 旧历史记录仍保留原回滚路径；不把缺少检查点的历史伪装成新格式。
+- 本次尚未把模型超时、取消、验证失败、预览失败等所有失败类型自动接入回滚；这些触发器仍是后续独立工作，不标记已完成。
+
+### PR #230 验收证据
+
+- test-project run `46572099484` success：Node TAP **668/668 pass、0 fail、0 skipped**；Build checks success；Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9 四组 Playwright 均通过；GitHub branch/PR lifecycle E2E 和 Workbench merge transaction GitHub API E2E 均通过。
+- 同一代码 head 的 branch preview run `46572138010` success：临时 Pages Preview 部署成功、curl HTTP 200、Playwright 打开预览成功。
+- Cloudflare Pages PR Preview check success。
+- Cloudflare Workers Builds 外部 Preview check 与仓库自己的 Build checks 分开记录；在确认其最终状态/原因前，不把它记为通过。
+- PR #230 已 Closed + unmerged，其实现仅作为素材；不得重复搬运。当前唯一 hardening 候选是 PR #239，待本节当前 head 的验收记录与合并决策。
+
+
+### Cloudflare Worker Preview 外部检查归因（只读诊断，2026-12-01）
+
+- 只读诊断工作流 run `46573086558` 检查 Build ID `eeead3dc-a6e7-477c-8cc6-67ddc9319831`，artifact 为 `cloudflare-build-eeead3dc-readonly-diagnostic`。
+- Cloudflare 返回 `status=stopped`、`build_outcome=cancelled`。日志证明 `npm run build` 成功，随后开始执行 `npx wrangler preview`；没有看到编译失败，也没有生产部署。
+- 该 Build 的来源分支是临时 E2E 分支 `e2e/workbench-46572099484-1-base`，对应临时 trigger `e2e/workbench-46572099484-1-base`；trigger 在 E2E cleanup 时于 `2026-12-01T04:01:44.369Z` 被删除。因此这是临时 E2E trigger 被清理导致的取消，不是 PR #230 的 Worker 代码构建失败。
+- Cloudflare Worker Preview 设置显示 PR 分支 `workbench/task-checkpoint-rollback-20261201` 已注册且 `auto_build=true`；但本次读取的最近 50 条 Worker-tag build history 中未找到该精确分支的 build 记录。因此不能声称该 PR 分支的 Worker Preview 已成功。
+- PR #230 的仓库 Node/Build、四设备 Playwright、GitHub lifecycle E2E、Workbench merge/CAS E2E 和独立 Pages Preview HTTP 200 均已通过；Cloudflare Worker Preview 仍单独标记为未验证。PR 保持 Draft，不合并、不生产部署。
+
+### 第 8 项补充：检查点持久化失败关闭（本轮修复）
+
+- `P2-CHECKPOINT-005`：新建 Workbench 临时分支后，如果任务检查点无法持久化，必须清理刚创建的 GitHub 分支并删除活动分支记录；清理失败时标记为 `checkpoint_cleanup_required`，后续读取/写入必须失败关闭。
+- `P2-CHECKPOINT-006`：手动保存文件前，先把该路径首次读取到的原始 blob SHA 写入任务检查点；检查点写入失败时，GitHub 文件写入调用次数必须为 0。
+- `P2-CHECKPOINT-007`：成功保存的调用顺序必须是“持久化原始 blob 检查点 → GitHub 文件写入 → 保存事件记录”；首个 blob SHA 在后续保存中保持不变。
+- 重复保存不得覆盖首次记录的原始 blob SHA。保存后的任务事件若写入失败，不得丢失已持久化的原始检查点；结果需明确区分文件保存和事件记录状态。
+- 本轮针对原始实现的两个真实缺口：分支创建路径未检查 `codeTaskRecord` 返回值；手动保存路径在 GitHub 文件写入之后才尝试记录检查点。
+- PR #230 已关闭且未合并；其分支代码和测试继续作为素材。本轮在独立 hardening 分支修复，不复用关闭 PR 的状态作为验收结论。
+
+
+## 2026-12-01 第 8 项 hardening 权威验收状态（PR #239）
+
+### 当前代码与分支
+
+- PR：[#239](https://github.com/tianxin1300/openmanus-gateway/pull/239)，Open + Draft，尚未合并。
+- 当前 PR head：`b122758b7142b91f215e886a20e65ba11d56612a`。
+- 当前 Worker 逻辑最近提交：`82b52aac5b9e3d9ba95a290b6379e92c0419ad89`；之后的提交只扩展 E2E readiness/回归测试。
+- PR #230 已 Closed + unmerged；#233、#240 是同一检查点/撤销目标的重复素材，不分别合并。#239 是唯一 hardening 候选。
+
+### 实际修复
+
+- Workbench 分支创建后必须先持久化不可变任务检查点；持久化失败时拒绝继续，必要时保留 `checkpoint_cleanup_required` 状态。
+- 活动分支读取、审核、预览、保存入口统一核对 checkpoint version、branch、base ref、base SHA；缺失或错配时 fail closed。
+- 手动保存文件前记录第一次观察到的原始 blob SHA；后续保存不覆盖初始值。
+- 回滚逐文件核验任务检查点和当前 blob SHA；用户后续编辑不被自动覆盖。
+- 自动修复达到上限、验证 workflow cancelled/timed_out、模型修复停留 repairing 超过 120 秒时进入回滚状态；任务终态明确区分 `rolling_back`、`rolled_back`、`rollback_failed`。
+- 自动回滚的分支 HEAD 校验和分支清理放在与 Workbench 文件保存共用的 `codeWorkbenchWithLock` 锁内，避免检查 SHA 与删除分支之间的并发保存竞态。锁不可用时 fail closed，不读取后续 HEAD、不删除分支。
+- 清理失败保留 pending；任务终态持久化失败不报告回滚成功；检测到分支在验证后变化时保留分支并记录 `rollback_conflict`。
+- 现有 Cloudflare Worker E2E 初始化加入 KV 创建后 HTTP 404 有界重试；Worker 部署后连续 3 次 readiness 成功才开始测试，并只对 Cloudflare edge 的 `Script not found` 做有限重试。没有使用生产 KV。
+
+### 最新验证证据
+
+- 当前 head test-project run [46640188979](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46640188979)：Node **682/682 pass、0 fail、0 skipped**；Build checks success；但该 run 在 Cloudflare Pages PR Preview deploy 步骤收到 `Unknown internal error occurred`，因此四设备 Playwright 和后续 E2E 步骤未运行。不能把该 run 标记为完整通过。
+- 当前 head 独立 Pages branch preview run [46640238806](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46640238806) success：Build、临时 Pages Preview 部署、curl HTTP 200、Playwright 打开预览全部 success。
+- Worker 逻辑 head `82b52aac` 的真实 Cloudflare Worker runtime E2E run [46640010376](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46640010376) success：**110/110 unique L4 live cases pass、0 fail**；真实 Worker HTTP routes、SQLite Durable Object 锁竞争/续租/释放、KV 分支/历史持久化、真实 GitHub merge/rollback 通过；main SHA 保持 `c95d41f046953fe2e32031753f332d91e5a1cfeb`；临时 Worker、DO、KV 和 Git refs 清理成功。
+- 较早完整 UI 验收 run [46635623413](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46635623413) success：674/674 Node、Build、四设备 Playwright、GitHub lifecycle E2E、Workbench merge/CAS E2E 全部成功。其后未改前端 UI；后续变更集中在 Worker 自动回滚安全和 E2E harness。
+- 当前 head branch preview 已由 run `46640238806` 独立验证；不要把旧 SHA 的完整 Playwright 结果写成当前 head 的新结果。
+
+### 失败与修复记录（保留，不抹除）
+
+- run `46639446482`：Node tests 669 pass / 11 fail。根因是自动回滚锁代码块替换时遗留旧分支冲突处理代码，造成测试抽取的 Worker 函数片段出现非法 return；已由后续提交清除重复代码块，并在当前 head 重新通过 681/681。
+- run `46639106132`：真实 Worker E2E 在首次 Durable Object 请求时遇到 Cloudflare edge 的 `Script not found`；临时资源清理成功。现已给 E2E 脚本加入稳定 readiness 和有界重试；当前 head 的 Node tests / Build 已验证脚本语法和静态约束，仍需最新 head 的真实 Worker E2E 再跑一次确认。
+- run `46640188979`：Node/Build 成功，Pages preview deploy 返回 Cloudflare `Unknown internal error occurred`；不是应用编译错误。当前 head 的独立 branch preview run `46640238806` 已成功，但完整 test-project 仍需一次完整通过记录。
+- run `46639616535` 被后续提交取消；取消前 Chromium 的一个 UI 用例因页面显示 Cloudflare Pages “Nothing is here yet” 而等待 `#wb-open` 超时。该Playwright error-context 显示当时 Preview edge 未提供应用内容，不能归类为产品代码断言失败，也不能算完整 Playwright 通过。
+- Cloudflare Workers Builds 外部 Preview check Build ID `1d0cfef2-ccc7-4fc5-b6f4-4d11f74fec59` 仍失败。只读诊断 run [46636049660](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46636049660) 确认 `npm run build` 成功，失败在 Cloudflare Git Preview 的 `npx wrangler preview`：缺少 `previews.kv_namespaces`。现有 KV ID 是生产 KV，明确不复用；没有修改生产配置。真实 Worker E2E 使用隔离 KV 通过，不代表这个外部 check 已通过。
+
+### 当前验收结论与下一步
+
+- 检查点持久化、分支访问 fail-closed、用户后续编辑保护、自动修复失败/取消/超时终态、共享 Workbench 锁等核心逻辑已落地；Node/Build 当前 head 通过。
+- 当前 head 独立 Pages Preview 通过；真实 Worker 110/110 已在 Worker 逻辑 head `82b52aac` 通过。
+- **第 8 项仍未标记完成、未合并。** 合并门槛：最新 head 的 test-project 完整成功（四设备 Playwright、GitHub lifecycle、Workbench merge/CAS E2E）；最新 head 的真实 Worker E2E 再通过一次。Cloudflare Git Preview 的独立 KV 配置限制作为已归因的外部基础设施问题保留，不得把生产 KV 用作预览。
+- 完整验收后合并 PR #239；合并后核验 main test-project、生产 Worker Build/部署和线上 HTTP 200，再在本文件及项目交接记录写入真实 merge SHA 并明确标记“已合并”。未取得 HTTP 200 前不标记线上健康。
+
+
+## 2026-12-01 12:12 UTC：PR #239 失败根因核对与最新验收
+
+### 当前已核验代码
+
+- PR #239 当前 head：`1bf4fb9d3de069a74e1e5ebb284a6548135c6178`，仍为 Open + Draft，未合并。
+- main 保持 `c95d41f046953fe2e32031753f332d91e5a1cfeb`。
+- 当前 head 的 `worker.js` blob 与真实 Worker E2E 成功验证的 head `0e020373cc69a92a27f089a8c2e567d7011f0a7a` 完全相同：`8a5fdb50d86fa092464c6903b6f2e573597b5071`。之后仅修正测试静态断言，没有再改 Worker 业务代码。
+
+### 已确认的失败原因和修复
+
+- run `46639446482`：自动回滚函数替换时留下重复的旧冲突处理代码，导致函数片段出现 `Illegal return statement`，11 项测试失败。提交 `82b52aac` 清理重复块，并将 HEAD 检查和分支清理放在共享 Workbench 锁内。
+- runs `46637200026`、`46637356853`：`P2-AUTO-003` 静态断言期待旧的回滚结果文案，与实际 `repair_limit` 返回文案不一致。随后修正结果文案，当前完整测试已通过。
+- run `46640856264`：`ACCEPTANCE.md` 中误用了被自动化规程禁止的人工视觉材料表述，触发已有文档约束测试；后续改为 Playwright error-context 描述，不再把自动化失败误写为人工验收证据。
+- run `46640953090`：Cloudflare Worker E2E 的临时 workers.dev 边缘路由返回 HTML 404。E2E 脚本加入仅针对 Cloudflare edge Page/Script not found 的有界重试和稳定 readiness；最新独立 Worker E2E 已成功。
+- run `46641307263`：测试新增的 Cloudflare favicon 静态断言本身有非法正则转义，Node 报 `SyntaxError: Invalid regular expression flags`，620/621。先后两次修正中，提交 `c2fefc74` 仍多转义一层，导致 run `46642171948` 681/682；提交 `1bf4fb9d` 改为普通 JS 字符串断言，并在提交前按实际源码字符验证匹配。最新 run 已全绿。保留这些失败记录，不将中间失败 run 计为通过。
+
+### 最新完整验证
+
+- test-project run [46642496373](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46642496373)，head `1bf4fb9d`：**682/682 Node tests pass，0 fail，0 skipped**；Build checks success；Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9 四组 Playwright success；GitHub branch/PR lifecycle E2E success；Workbench merge/CAS E2E success。
+- branch preview run [46642534367](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46642534367)：Pages Preview 部署 success，curl HTTP 200，Playwright page.goto HTTP 200。
+- 真实 Cloudflare Worker runtime E2E run [46641378762](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46641378762)，Worker blob 与当前 head 完全相同：**110/110 unique L4 live cases pass，0 fail**；真实 Worker HTTP routes、SQLite Durable Object 锁竞争/续租/释放、KV 分支/历史持久化、隔离 GitHub merge 均通过；main SHA 未变，临时 Worker、DO、KV 和 Git refs 清理成功。
+- Cloudflare Pages 外部 check success。
+
+### Cloudflare Workers Builds 外部失败的只读归因
+
+- 当前 head 外部 Workers Builds check 对应 Build ID `c083d411-d1ad-4da0-b66f-a092a4820d39`。只读诊断 run [46643622942](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46643622942)，artifact `cloudflare-build-c083d411-readonly-diagnostic`。
+- Build metadata 显示来源分支是临时 E2E 分支 `e2e-workbench-merge-46642496373-1-base`，commit 是当前 PR head `1bf4fb9d`；对应临时 trigger 在 E2E cleanup 时删除。
+- Cloudflare 日志明确：`npm run build` 成功；失败发生在 `npx wrangler preview`，因为配置缺少 `previews.kv_namespaces`。Cloudflare 错误输出了 KV ID `b7af651ce05a42049c6da51921ccbcd7`。Build API 最终显示 `stopped/cancelled`，同时 trigger 的 `deleted_on` 与 E2E 临时分支清理时间吻合。
+- Worker Preview 列表中 PR 分支已登记且 `auto_build=true`，但本次 Worker-tag build history 没有 PR 分支本身的匹配记录；本次失败 build 来自 E2E 临时分支，不是 PR 分支独立 Worker Build。
+- **不得把上述 KV ID 直接写入 Preview 配置**：它可能是现有生产 KV；没有确认隔离 namespace 前，不得把生产数据绑定给 Preview。当前没有修改 Cloudflare 配置、生产 Worker 或生产 KV。
+- 结论：该外部 check 的失败根因是 Cloudflare Git Preview 缺少独立 KV preview binding，且触发来源是临时 E2E 分支；不是 `npm run build` 或 PR Worker 代码语法失败。该外部 check 仍标记 failure，不得伪报通过。
+
+### 当前结论
+
+- PR #239 的仓库 Node/Build、四设备 Playwright、Pages Preview HTTP 200、真实 Worker 110/110 E2E 均通过。
+- Cloudflare Workers Builds 外部 check 仍失败，已归因但未修复其 Preview KV 配置；没有把生产 KV 用作预览。
+- PR #239 继续 Draft，不合并、不生产部署；main 未改变。后续若要修 Cloudflare Preview，必须先建立/确认独立 Preview KV namespace 或明确排除临时 E2E 分支自动构建，不能复用生产 KV。
+
+
+### Cloudflare Workers Builds 进一步复核（2026-12-01 12:22 UTC）
+
+- 当前 PR 分支的最新 Workers Builds check 对应 Build ID `446ab2a4-634f-4e29-a579-6aece100efa9`；只读诊断 run [46645364036](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46645364036)，artifact `cloudflare-build-446ab2a4-readonly-diagnostic`。
+- 与此前临时 E2E Build `c083d411` 不同，这次 Cloudflare Build metadata 明确显示 source branch 为 `workbench/task-checkpoint-rollback-hardening-20261201`，trigger 未删除，属于 PR 分支本身的 Worker Preview 构建。
+- 日志再次确认 `npm run build` 成功；失败发生在 `npx wrangler preview`：缺少 `previews.kv_namespaces` block。
+- 已比较 PR 分支与 main 的 `wrangler.toml`：blob SHA 完全相同，文件没有 `[previews]` / `[[previews.kv_namespaces]]` 配置；现有 `[[kv_namespaces]]` 的 ID 为 `b7af651ce05a42049c6da51921ccbcd7`。这是当前生产 Worker 配置引用的 KV ID，不能复制到 Preview。
+- 因此，当前外部 Worker Preview check 失败的确定根因是：**PR 分支没有绑定独立的 Preview KV namespace**。不是 Worker JS 编译错误，也不只是临时 E2E trigger 清理。
+- 修复选项需要 Cloudflare 资源/配置变更：建立独立 Preview KV namespace 并在 `wrangler.toml` 配置 `previews.kv_namespaces`，或明确关闭/排除此 PR 的 Cloudflare Worker Preview 自动构建。当前没有执行任何 Cloudflare 写操作，也没有改生产 KV/Worker。
+- 当前 PR #239 仓库 test-project 仍为 682/682、四设备 Playwright、GitHub lifecycle、Workbench merge/CAS E2E 全通过；Pages Preview HTTP 200；真实 Worker runtime E2E 110/110。**但 Workers Builds 外部 check 仍 failure，PR 继续 Draft，不合并。**
+
+
+## 2026-12-01 12:31 UTC：PR #239 当前 head 最终复核（以本节覆盖旧 head 状态）
+
+- PR #239 当前 head：83ae3aee82dae831d154304f3d0d8fbc5cf4aa3b，Open + Draft，base main，未合并。
+- main SHA：c95d41f046953fe2e32031753f332d91e5a1cfeb，本轮未变。
+- 当前 head 完整 test-project run [46645624507](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46645624507)：682/682 Node tests pass，0 fail，0 skipped；Build checks success；Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9 四组 Playwright success；GitHub branch/PR lifecycle E2E success；Workbench merge transaction GitHub API E2E success。
+- 同一 head 独立 Pages Preview run [46645653736](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46645653736)：Build、临时 Pages Preview 部署、curl HTTP 200、Playwright 导航 HTTP 200 均 success。
+- 当前 head 的 worker.js blob SHA 为 8a5fdb50d86fa092464c6903b6f2e573597b5071，与真实 Cloudflare Worker runtime E2E 成功 run [46641378762](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46641378762) 所验证的 Worker blob 完全相同；该 runtime run 110/110 live checks pass，覆盖真实 Worker routes、KV、Durable Object 锁竞争/续租/释放及隔离 GitHub merge，临时 Worker/DO/KV 清理成功，main SHA 未变。该证据覆盖相同 Worker 代码，但不是对文档/测试文件变更的重新 runtime 部署。
+- 最近失败 run [46643933958](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46643933958)：Node 测试第 132 项 ACCEPTANCE.md: ten code acceptance items each map to an executable npm test and exclude manual iPad sign-off 失败；根因是验收文档内容触发既有人工设备证据约束正则，不是 Worker 功能回归。该文档断言问题在后续文档提交修正，当前 46645624507 的完整 682 项通过证明修正有效。
+- 当前 PR #239 变更 12 个文件，核心 Worker 代码与真实 runtime 成功版本一致；当前完整仓库 CI 和独立 Pages Preview 已在最新 head 通过。
+- Cloudflare Workers Builds 外部 Preview check 仍 failure：PR 分支 Build ID 446ab2a4-634f-4e29-a579-6aece100efa9；只读诊断 run [46645364036](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46645364036) 确认 npm run build 成功，npx wrangler preview 因缺少独立 previews.kv_namespaces 配置失败。现有 KV ID 属生产绑定，不得复用；没有修改 Cloudflare 资源/生产配置。此项是单独的 Preview 配置阻塞，不得记为通过。
+- 结论：PR #239 仓库完整 CI、四设备 Playwright、GitHub/Workbench E2E、Pages HTTP 200 和相同 Worker blob 的真实 runtime 110/110 均有证据；外部 Cloudflare Worker Preview check 仍失败。PR 继续 Draft，不合并、不生产部署，直到 Preview 隔离配置问题按安全方式解决或明确豁免其非阻断属性。

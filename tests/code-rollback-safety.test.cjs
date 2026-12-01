@@ -49,13 +49,21 @@ function rollbackHarness({ currentFileSha, currentFileMode = '100644' }) {
   };
   const item = {
     id: 'push-task-1',
+    task_id: 'task-12345678-1234-4234-9234-123456789abc',
     repo,
     project: '聚合体',
     baseBranch: 'main',
     previous_sha: previousSha,
     commit_sha: taskSha,
     summary: 'update app',
-    files: ['src/app.js']
+    files: ['src/app.js'],
+    checkpoint: {
+      version: 1,
+      base_ref: 'main',
+      base_sha: previousSha,
+      branch: 'code/task-1',
+      files: { 'src/app.js': { base_blob_sha: 'before-task' } }
+    }
   };
   const codeGhApi = async (_env, url, options = {}) => {
     calls.push({ url, method: options.method || 'GET', body: options.body || '' });
@@ -114,4 +122,15 @@ test('P2-UNDO-002: rollback only task-owned paths on current HEAD and preserve u
   assert.ok(updateCall, 'base ref must be updated with a fast-forward-only patch');
   assert.equal(JSON.parse(updateCall.body).force, false);
   assert.ok(h.savedHistory.some(row => row.rollback === true));
+});
+
+test('P2-UNDO-003: reject rollback when the immutable checkpoint blob does not match its base commit', async () => {
+  const h = rollbackHarness({ currentFileSha: 'after-task' });
+  h.item.checkpoint.files['src/app.js'].base_blob_sha = 'different-base-blob';
+  const result = await h.invoke({}, 'user-1', { repo, id: 'push-task-1' });
+  assert.equal(result.ok, false);
+  assert.equal(result.conflict, true);
+  assert.match(result.msg, /检查点中的原始文件 SHA/);
+  assert.equal(h.calls.some(call => call.method === 'POST' || call.method === 'PATCH'), false);
+  assert.equal(h.savedHistory.length, 0);
 });

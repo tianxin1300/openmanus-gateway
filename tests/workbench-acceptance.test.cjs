@@ -14,7 +14,14 @@ function sourceOf(start, end) {
 }
 function runFunction(source, name, globals) {
   const taskId = value => { const id = String(value || "").trim(); return /^[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$/.test(id) ? id : ""; };
-  const sandbox = { codeTaskId: taskId, codeTaskMatches: (stored, supplied) => !String(stored || "").trim() || (!!taskId(stored) && taskId(stored) === taskId(supplied)), codeNewTaskId: () => "task-12345678-1234-4123-8123-123456789abc", codeTaskRecord: async () => null, codeDeleteConfirmation: () => true, codeMergeConfirmation: () => true, codeRollbackConfirmation: () => true, codePathOk: path => typeof path === 'string' && !!path && !path.startsWith('/') && !path.split('/').some(part => !part || part === '.' || part === '..'), codePathProtected: () => false, codeRunnerLockCall: async () => ({ ok: true }), ...globals, URL, Date, Math, JSON, Set, Map, Promise, AbortController, AbortSignal, console, codeWorkbenchLocalLockControllers: globals.codeWorkbenchLocalLockControllers || new Map(), setInterval: globals.setInterval || setInterval, clearInterval: globals.clearInterval || clearInterval, crypto: globals.crypto || require('node:crypto').webcrypto, codeGitRefWriteUrl: globals.codeGitRefWriteUrl || ((repo, ref) => 'https://api.github.com/repos/' + repo + '/git/refs/' + String(ref).split('/').map(encodeURIComponent).join('/')), codeWorkbenchWithLock: globals.codeWorkbenchWithLock || (async (_env, _user, _repo, _operation, run) => run()) };
+  const sandbox = { codeTaskId: taskId, codeTaskMatches: (stored, supplied) => !String(stored || "").trim() || (!!taskId(stored) && taskId(stored) === taskId(supplied)), codeNewTaskId: () => "task-12345678-1234-4123-8123-123456789abc", codeTaskRecord: async (_env, _user, _repo, taskId, patch = {}) => ({
+    task_id: taskId,
+    ...patch,
+    checkpoint: patch.checkpoint || {
+      version: 1, base_ref: patch.base_branch || "main", base_sha: patch.base_sha || "a".repeat(40),
+      branch: patch.branch || "code/test", files: Object.fromEntries((patch.checkpoint_files || []).map(item => [item.path, { base_blob_sha: item.base_blob_sha }]))
+    }
+  }), codeTaskCheckpointSnapshot: async () => null, codeDeleteConfirmation: () => true, codeMergeConfirmation: () => true, codeRollbackConfirmation: () => true, codePathOk: path => typeof path === 'string' && !!path && !path.startsWith('/') && !path.split('/').some(part => !part || part === '.' || part === '..'), codePathProtected: () => false, codeRunnerLockCall: async () => ({ ok: true }), ...globals, URL, Date, Math, JSON, Set, Map, Promise, AbortController, AbortSignal, console, codeWorkbenchLocalLockControllers: globals.codeWorkbenchLocalLockControllers || new Map(), setInterval: globals.setInterval || setInterval, clearInterval: globals.clearInterval || clearInterval, crypto: globals.crypto || require('node:crypto').webcrypto, codeGitRefWriteUrl: globals.codeGitRefWriteUrl || ((repo, ref) => 'https://api.github.com/repos/' + repo + '/git/refs/' + String(ref).split('/').map(encodeURIComponent).join('/')), codeWorkbenchWithLock: globals.codeWorkbenchWithLock || (async (_env, _user, _repo, _operation, run) => run()) };
   vm.runInNewContext(source + '\nglobalThis.__tested = ' + name + ';', sandbox);
   return sandbox.__tested;
 }
@@ -327,7 +334,8 @@ test('ACCEPTANCE WORKBENCH-SAVE-CAS-01: editor saves share the repository lock a
     codePathOk: () => true,
     codePushGuard: () => '',
     codeWorkbenchBranchKey: () => 'key',
-    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/save-test' }),
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/save-test', task_id: 'task-save-cas-0001' }),
+    codeTaskRecord: async () => ({ task_id: 'task-save-cas-0001', checkpoint: { files: { 'app.js': { base_blob_sha: 'a'.repeat(40) } } } }),
     codeGetFile: async () => ({ ok: true, exists: true, sha: currentSha }),
     codeUpdateFile: async (_env, _repo, _path, _content, _message, _branch, sha) => {
       assert.equal(sha, currentSha);
@@ -343,8 +351,8 @@ test('ACCEPTANCE WORKBENCH-SAVE-CAS-01: editor saves share the repository lock a
   assert.equal(stale.conflict, true);
   assert.equal(writes, 0, 'stale editor state must not write to GitHub');
 
-  const saved = await save(env, 'owner', { repo: 'owner/repo', branch: 'code/save-test', path: 'app.js', content: 'fresh', sha: 'a'.repeat(40) });
-  assert.equal(saved.ok, true);
+  const saved = await save(env, 'owner', { repo: 'owner/repo', branch: 'code/save-test', task_id: 'task-save-cas-0001', path: 'app.js', content: 'fresh', sha: 'a'.repeat(40) });
+  assert.equal(saved.ok, true, saved.msg || saved.checkpoint_failed && 'checkpoint_failed');
   assert.equal(saved.sha, 'b'.repeat(40));
   assert.equal(writes, 1);
   assert.equal(auditRecord.last_saved_by, 'owner');
@@ -1827,4 +1835,143 @@ test('ACCEPTANCE MERGE-PROTECTED-RENAME-01: renaming a protected source file to 
   assert.equal(result.status, 403);
   assert.match(result.msg, /受保护文件/);
   assert.equal(writeCalls, 0);
+});
+
+
+test('P2-CHECKPOINT-005: branch creation cleans up when its task checkpoint cannot be persisted', async () => {
+  const repo = 'tianxin1300/openmanus-gateway';
+  let branchRecord = null, branchDeletes = 0;
+  const create = runFunction(sourceOf('async function codeWorkbenchBranchCreateUnlocked(', 'async function codeWorkbenchBranchDiff('), 'codeWorkbenchBranchCreateUnlocked', {
+    codeRepoOk: () => true, codePushGuard: () => '', codeVerifyRef: value => value,
+    codeWorkbenchBranchKey: () => 'branch-key',
+    codeCreateTempBranch: async () => ({ ok: true, branch: 'code/checkpoint-fail', base: 'main', sha: 'a'.repeat(40) }),
+    codePreviewConfig: () => null,
+    codeTaskRecord: async () => null,
+    codeDeleteBranch: async () => { branchDeletes++; return { ok: true }; }
+  });
+  const env = { KV: {
+    get: async () => null,
+    put: async (_key, value) => { branchRecord = JSON.parse(value); },
+    delete: async () => { branchRecord = null; }
+  } };
+  const result = await create(env, 'owner', { repo, project: 'checkpoint-fail' });
+  assert.equal(result.ok, false);
+  assert.equal(result.checkpoint_failed, true);
+  assert.equal(result.branch_deleted, true);
+  assert.equal(branchDeletes, 1);
+  assert.equal(branchRecord, null, 'an uncheckpointed branch must not remain active in KV');
+});
+
+test('P2-CHECKPOINT-006: manual file save is blocked before GitHub write if original blob checkpoint fails', async () => {
+  const repo = 'tianxin1300/openmanus-gateway';
+  const taskId = 'task-checkpoint-save-0001';
+  let writes = 0, checkpointAttempts = 0;
+  const save = runFunction(sourceOf('async function codeWorkbenchBranchSaveFileUnlocked(', 'async function codeWorkbenchBranchPreview('), 'codeWorkbenchBranchSaveFileUnlocked', {
+    codeRepoOk: () => true, codePathOk: () => true, codePushGuard: () => '',
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/save', task_id: taskId }),
+    codeGetFile: async () => ({ ok: true, exists: true, text: 'before', sha: 'b'.repeat(40) }),
+    codeTaskRecord: async () => { checkpointAttempts++; return null; },
+    codeUpdateFile: async () => { writes++; return { ok: true }; }
+  });
+  const result = await save({}, 'owner', {
+    repo, branch: 'code/save', task_id: taskId, path: 'src/app.js',
+    content: 'after', sha: 'b'.repeat(40)
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.checkpoint_failed, true);
+  assert.equal(checkpointAttempts, 1);
+  assert.equal(writes, 0, 'GitHub must not be written before the original blob SHA is durable');
+});
+
+
+test('P2-CHECKPOINT-007: first original blob checkpoint is durable before manual branch write', async () => {
+  const repo = 'tianxin1300/openmanus-gateway';
+  const taskId = 'task-checkpoint-save-0002';
+  const order = [];
+  let reads = 0;
+  const originalSha = 'c'.repeat(40);
+  const updatedSha = 'd'.repeat(40);
+  const save = runFunction(sourceOf('async function codeWorkbenchBranchSaveFileUnlocked(', 'async function codeWorkbenchBranchPreview('), 'codeWorkbenchBranchSaveFileUnlocked', {
+    codeRepoOk: () => true, codePathOk: () => true, codePushGuard: () => '',
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/save', task_id: taskId }),
+    codeGetFile: async () => (++reads === 1
+      ? { ok: true, exists: true, text: 'before', sha: originalSha }
+      : { ok: true, exists: true, text: 'after', sha: updatedSha }),
+    codeTaskRecord: async (_env, _user, _repo, id, patch) => {
+      order.push(patch.checkpoint_files ? 'checkpoint' : 'event');
+      return { task_id: id, checkpoint: { version: 1, files: { 'src/app.js': { base_blob_sha: originalSha } } } };
+    },
+    codeUpdateFile: async () => { order.push('write'); return { ok: true, url: 'https://github.com/example/commit/1' }; }
+  });
+  const env = { KV: {
+    get: async () => ({ save_events: [] }),
+    put: async () => {}
+  } };
+  const result = await save(env, 'owner', {
+    repo, branch: 'code/save', task_id: taskId, path: 'src/app.js',
+    content: 'after', sha: originalSha
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.saved, true);
+  assert.equal(result.task_event_saved, true);
+  assert.deepEqual(order, ['checkpoint', 'write', 'event']);
+});
+
+
+test('P2-CHECKPOINT-008: branch access fails closed when task checkpoint is missing or no longer matches branch base', async () => {
+  const repo = 'tianxin1300/openmanus-gateway';
+  const branch = 'code/checkpoint-guard';
+  const record = { branch, task_id: 'task-checkpoint-guard-0001', baseBranch: 'main', baseCommit: 'a'.repeat(40) };
+  const current = runFunction(
+    sourceOf('async function codeWorkbenchBranchCurrent(', 'async function codeWorkbenchBranchCreateUnlocked('),
+    'codeWorkbenchBranchCurrent',
+    {
+      codeRepoOk: () => true,
+      codeWorkbenchBranchKey: () => 'branch-key',
+      codeGitRefUrl: () => 'https://api.github.com/repos/' + repo + '/git/ref/heads/' + branch,
+      codeGhApi: async () => ({ ok: true, data: {} }),
+      codeTaskLoad: async () => null
+    }
+  );
+  const env = { KV: { get: async () => record, put: async () => {}, delete: async () => {} } };
+  const missing = await current(env, 'owner', repo);
+  assert.equal(missing.ok, false);
+  assert.equal(missing.active, false);
+  assert.equal(missing.checkpoint_failed, true);
+
+  const mismatchCurrent = runFunction(
+    sourceOf('async function codeWorkbenchBranchCurrent(', 'async function codeWorkbenchBranchCreateUnlocked('),
+    'codeWorkbenchBranchCurrent',
+    {
+      codeRepoOk: () => true,
+      codeWorkbenchBranchKey: () => 'branch-key',
+      codeGitRefUrl: () => 'https://api.github.com/repos/' + repo + '/git/ref/heads/' + branch,
+      codeGhApi: async () => ({ ok: true, data: {} }),
+      codeTaskLoad: async () => ({ checkpoint: { version: 1, branch, base_ref: 'main', base_sha: 'b'.repeat(40) } })
+    }
+  );
+  const mismatch = await mismatchCurrent(env, 'owner', repo);
+  assert.equal(mismatch.ok, false);
+  assert.equal(mismatch.checkpoint_failed, true);
+});
+
+
+test('P2-CHECKPOINT-009: isolated Worker E2E retries transient KV namespace visibility and reports permanent API errors', () => {
+  const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'workbench-cloudflare-e2e.yml'), 'utf8');
+  assert.match(workflow, /for attempt in 1 2 3 4 5/);
+  assert.match(workflow, /KV_WRITE_STATUS.*curl -sS -o \/tmp\/workbench-e2e-kv-put\.json/);
+  assert.match(workflow, /KV_WRITE_STATUS.*!= "404"/);
+  assert.match(workflow, /sleep 2/);
+  assert.match(workflow, /Writing the isolated E2E KV probe failed/);
+});
+
+
+test('P2-CHECKPOINT-010: isolated Worker E2E waits for stable edge readiness and retries only Script not found propagation', () => {
+  const e2e = fs.readFileSync(path.join(__dirname, 'workbench-cloudflare-e2e.mjs'), 'utf8');
+  assert.match(e2e, /consecutiveReady >= 3/);
+  assert.match(e2e, /attempt <= 20/);
+  assert.match(e2e, /<title>Script not found/i);
+  assert.match(e2e, /<title>Page not found/i);
+  assert.ok(e2e.includes('/workers\\.cloudflare\\.com\\/favicon\\.ico/i'));
+  assert.match(e2e, /attempt <= 6/);
 });
