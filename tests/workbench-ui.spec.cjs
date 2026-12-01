@@ -102,6 +102,13 @@ async function installApiFixtures(page, state) {
       state.savePayload = body;
       state.fileContents[body.path] = body.content;
       state.fileSha = "fixture-saved-blob-sha";
+      state.changes = [{
+        path: body.path,
+        status: "modified",
+        additions: 1,
+        deletions: 0,
+        patch: "@@ -1 +1 @@\\n+Saved temp-branch content:\\n+" + body.content
+      }];
       return json({ ok: true, sha: state.fileSha, audit_saved: true });
     }
     if (path === "/api/code/verify" && method === "POST") {
@@ -577,7 +584,7 @@ test("mobile workbench opens a file, edits and saves only to its temp branch, th
 });
 
 
-test("mobile editor previews AI completion and inserts it only after explicit acceptance", async ({ page }) => {
+test("mobile editor previews, accepts, safely undoes, and shows saved AI completion diff", async ({ page }) => {
   const state = fixtures();
   await installApiFixtures(page, state);
   await page.route("**/vs/loader.js", route => route.abort());
@@ -594,6 +601,8 @@ test("mobile editor previews AI completion and inserts it only after explicit ac
     return at;
   });
   const original = await editor.inputValue();
+  const inserted = original.slice(0, cursor) + "// AI completion suggestion\\nconst completed = true;" + original.slice(cursor);
+
   await page.locator("#wb-complete").click();
   await expect.poll(() => state.completionCount).toBe(1);
   expect(state.completionPayload).toMatchObject({
@@ -608,10 +617,46 @@ test("mobile editor previews AI completion and inserts it only after explicit ac
   await expect(page.locator("#wb-res pre")).toContainText("const completed = true;");
   await expect(page.locator("#wb-res button").filter({ hasText: "插入补全" })).toBeVisible();
   expect(state.savePayload).toBeNull();
+
   await page.locator("#wb-res button").filter({ hasText: "插入补全" }).click();
-  await expect(editor).toHaveValue(original.slice(0, cursor) + "// AI completion suggestion\\nconst completed = true;" + original.slice(cursor));
+  await expect(editor).toHaveValue(inserted);
   await expect(page.locator("#wb-state")).toContainText("尚未保存");
   expect(state.savePayload).toBeNull();
+
+  const undo = page.locator("#wb-res button").filter({ hasText: "撤销本次补全" });
+  await expect(undo).toBeVisible();
+  await editor.fill(inserted + "\\n// user edit after completion");
+  await undo.click();
+  await expect(editor).toHaveValue(inserted + "\\n// user edit after completion");
+  await expect(page.locator("#wb-state")).toContainText("已阻止整段撤销");
+
+  await editor.fill(inserted);
+  await undo.click();
+  await expect(editor).toHaveValue(original);
+  await expect(page.locator("#wb-state")).toContainText("本次 AI 补全已撤销");
+  expect(state.savePayload).toBeNull();
+
+  await editor.evaluate((el, at) => el.setSelectionRange(at, at), cursor);
+  await page.locator("#wb-complete").click();
+  await expect.poll(() => state.completionCount).toBe(2);
+  await page.locator("#wb-res button").filter({ hasText: "插入补全" }).click();
+  await expect(editor).toHaveValue(inserted);
+  expect(state.savePayload).toBeNull();
+
+  await page.locator("#wb-save").click();
+  await expect.poll(() => state.savePayload).not.toBeNull();
+  expect(state.savePayload).toMatchObject({
+    repo: REPO,
+    branch: BRANCH,
+    path: "README.md",
+    sha: "fixture-blob-sha",
+    content: inserted
+  });
+  await expect(page.locator("#wb-state")).toContainText("已保存到临时分支");
+  const diff = page.locator("#wb-change-list .wb-file-diff");
+  await expect(diff).toHaveCount(1);
+  await diff.locator("summary").click();
+  await expect(diff.locator("pre")).toContainText("const completed = true;");
 });
 
 test("profile settings edit personal preferences and project style through the authorized project API", async ({ page }) => {
