@@ -1425,7 +1425,7 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 ### 当前基线
 - 仓库：`tianxin1300/openmanus-gateway`
 - main 基线：`ec563c7eed32bf5a5d0df775e5c47427c1a77ea1`（本次文档分支从此 SHA 创建）
-- 本次状态快照：2026-12-02 UTC；PR #293 已合并；本增量文档 PR #296 最新检查通过，待合并。
+- 本次状态快照：2026-12-02 UTC；PR #293 已合并；本增量文档 PR #296 最新 head `ac49d89` 已更新 PR 全量清点与 #298 证据；对应检查 run `46742490264` 已排队，尚未完成。
 - 本轮未发起生产部署或 Cloudflare 写操作。历史上 PR #259 于 2026-12-01 意外自动合并后，确实发生了 main 的 Pages 生产部署与 Worker 100% 流量版本切换；只读 run `46670277217` 的日志明确记录 Worker version `614`（`bcead765-b164-487d-8fad-559d91327c43`）和两个 Pages URL HTTP 200。该事件不是本轮操作；不得再写“从未发生生产部署”。任何回滚或后续生产变更须等待用户明确授权。
 
 ### 14 项阶段目标：当前权威状态
@@ -1453,8 +1453,8 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - Closed 未合并 231 个：其中 194 个为标题以 `[E2E cleanup]` 开头的一次性测试清理 PR，不是产品分支，不重开、不合并；其余 37 个功能/文档候选为：
   `#57 #60 #61 #65 #67 #69 #73 #86 #102 #106 #111 #114 #126 #132 #133 #136 #141 #144 #148 #150 #153 #155 #157 #165 #167 #170 #175 #203 #210 #213 #214 #221 #230 #233 #240 #245 #272`。
 - 当前 Open PR（3）：
-  - #296 — 本权威验收/交接文档 PR，base main；最新完整检查已通过，待合并。
-  - #297 — 第14项手机端布局回归测试 PR，base main；包含16项从旧 #136 提取的唯一布局断言，修复关闭按钮越界后最新head `6430466` 的四设备完整验收正在运行；上一head四设备全通过。
+  - #296 — 本权威验收/交接文档 PR，base main；最新 head `ac49d89` 更新了 PR 全量清点及 #298 证据，run `46742490264` pending，尚未合并。
+  - #297 — 第14项手机端布局回归测试 PR，base main；包含16项从旧 #136 提取的唯一布局断言，修复关闭按钮越界后最新head `6430466` 的四设备完整验收正在运行；最新可见步骤为 iPhone 14 Chromium passed、iPhone 14 WebKit in progress；上一head四设备全通过。
   - #298 — 从已关闭 PR #144 提取的 `codeLLM()` 超时/Provider 轮换/有限遍历测试，test-only，base main；完整 `test-project` run `46739971155` 成功（Node 706/706、Build、Pages Preview、四设备各14/14、GitHub lifecycle E2E、Workbench merge E2E）；Cloudflare Workers Builds check 对应临时 E2E 分支构建被清理流程取消，非编译错误，按 cancelled 记录，待单独核实后决定合并。
 - #136（旧 stacked 测试扩展）和 #272（旧交接文档）均已 closed、未合并；#272 的未经证实生产叙述已由只读部署记录校正，不再作为当前事实来源。
   - #136 — 已于 2026-12-01 closed、未合并。差异审计确认其 worker history 实现、P2-HISTORY-007、WB2/WB3 live cases 均已在 main；仅 `tests/workbench-mobile-preview.spec.cjs` 有独特布局断言，已抽取16项到新 PR #297。其余 L1/L2/L4 资料保留作历史素材；L4 的 KV setup HTTP 404 与110项真实运行测试仍未获有效验收，不移植未验证实现。
