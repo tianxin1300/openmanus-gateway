@@ -452,3 +452,11 @@
 - Cloudflare Build UUID `b5bbf101-da9c-4b55-be75-ccdc0a20c32b` 已通过仓库 Secret 只读查询，记录为 `stopped/cancelled`。`npm run build` 成功，随后 `npx wrangler preview` 在 deploying 阶段停止。
 - Build branch/SHA：`e2e-workbench-merge-46764226040-1-base` / `490b1e16ae1f9df24a41b98ec7b639c24e1eea6e`。对应 Workbench merge E2E 于 23:02:16 报告 disposable merge 与 cleanup 完成；Cloudflare build 23:02:06 创建、23:02:19 进入 deploying、23:02:40 cancelled。证据强烈支持 E2E 临时分支清理导致 Preview Build 被 Cloudflare 自动取消；API 未提供取消发起者的直接记录。
 - PR #319 的 Cloudflare 红叉不是源码构建错误。其另一红叉为 Workbench E2E 在 main 并发变化时按保护规则失败。秘密隔离第7项仍未销项，PR 不得合并。
+
+
+### 2026-12-01 23:14 UTC — 第7项扩大到 Preview Fixture Token
+
+- 全仓 Actions workflow 扫描另发现 `.github/workflows/deploy-worker-preview.yml` 的 `goodToken` / `otherToken` 先进入 KV 与 `GITHUB_ENV`，后执行 mask。
+- PR #319 已扩围修复：在 token 生成后立即 mask，先于 KV 写入及 `GITHUB_ENV`；新增静态顺序回归测试。
+- `.github/workflows/code-auto-debug-cloudflare-e2e.yml` 已核实 `WORKER_TEST_TOKEN` / `BOOTSTRAP_SECRET` 的 mask 顺序在环境持久化之前；OpenRouter、GitHub token 通过 Wrangler secret stdin 注入。
+- 新 head `c2ca08a668959e482bb7911da3b1e853d0fee63d` 的 run [46767869132](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46767869132) Node tests/build success，Playwright 与 E2E 正在执行。第7项仍未销项，仍缺 canary 全输出面扫描与真实 Cloudflare runtime E2E。
