@@ -114,7 +114,7 @@ test('P2-AUTO-RUNTIME-004: cancelled or timed-out verification safely rolls back
     const h = tickHarness({ runs: [{
       id: 101, name: 'verify-project · verify-request-1', status: 'completed',
       conclusion, html_url: 'https://github.com/run/101', head_sha: 'a'.repeat(40)
-    }] });
+    }], diagnostics: false });
     const result = await h.invoke(h.env, 'user-1', h.pending.repo, h.pending);
     assert.equal(result.rolled_back, true, conclusion);
     assert.equal(result.rollback_failed, false, conclusion);
@@ -358,4 +358,19 @@ test('P2-AUTO-RUNTIME-007: repair prompt locates changed code deep inside a larg
   assert.ok(prompt.includes('改动点字符偏移'));
   assert.ok(!prompt.includes('// filler-0 abcdefghijklmnopqrstuvwxyz'));
   assert.ok(calls.some(call => call[0] === 'write' && call[1] === 'frontend/devrun.js' && call[2] === true));
+});
+
+
+test('P2-AUTO-RUNTIME-006: an abandoned model repair rolls back after the bounded repair deadline', async () => {
+  const h = tickHarness();
+  h.pending.status = 'repairing';
+  h.pending.auto_debug.status = 'repairing';
+  h.pending.auto_debug.repair_started_at = Date.now() - 120001;
+  h.pending.auto_debug.run_id = '101';
+  const result = await h.invoke(h.env, 'user-1', h.pending.repo, h.pending);
+  assert.equal(result.rolled_back, true);
+  assert.equal(result.rollback_failed, false);
+  assert.equal(result.pending, null);
+  assert.ok(h.calls.some(call => call[0] === 'discard'));
+  assert.ok(h.calls.some(call => call[0] === 'kv.put' && String(call[1]).includes('code:auto-debug-result:')));
 });
