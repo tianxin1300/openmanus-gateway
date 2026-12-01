@@ -319,7 +319,9 @@ test.beforeEach(async ({ page }, testInfo) => {
   if (!testInfo.title.startsWith("profile settings")) {
     await page.addInitScript(() => localStorage.setItem("openmanus_token", "playwright-ui-token"));
   }
-  page.on("dialog", dialog => dialog.accept());
+  if (!testInfo.title.startsWith("profile settings edit personal preferences and project style")) {
+    page.on("dialog", dialog => dialog.accept());
+  }
 });
 
 test("file review, reject one file, accept another, and push only accepted paths", async ({ page }) => {
@@ -744,6 +746,24 @@ test("profile settings edit personal preferences and project style through the a
       project_style: "只做最小补充，不引入新框架"
     }
   });
+  await expect(page.locator("#settings-detail-content .settings-note").filter({ hasText: "已保存。个人偏好跨授权项目共享" })).toHaveCount(1);
+
+  // This test owns its confirm dialogs; the global auto-accept listener is disabled for this test.
+  state.preferenceSavePayload = null;
+  const clearButton = page.locator("#settings-detail-content").getByRole("button", { name: "清空当前偏好" });
+  page.once("dialog", dialog => dialog.dismiss());
+  await clearButton.click();
+  await expect.poll(() => state.preferenceSavePayload).toBeNull();
+
+  page.once("dialog", dialog => dialog.accept());
+  await clearButton.click();
+  await expect.poll(() => state.preferenceSavePayload).not.toBeNull();
+  expect(state.preferenceSavePayload).toMatchObject({
+    repo: REPO,
+    preferences: { personal_style: "", project_style: "" }
+  });
+  await expect(personal).toHaveValue("");
+  await expect(project).toHaveValue("");
   await expect(page.locator("#settings-detail-content .settings-note").filter({ hasText: "已保存。个人偏好跨授权项目共享" })).toHaveCount(1);
 });
 
