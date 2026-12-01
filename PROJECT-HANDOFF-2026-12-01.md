@@ -109,3 +109,13 @@
 - GitHub API 快照时间：2026-12-01；main SHA c95d41f046953fe2e32031753f332d91e5a1cfeb。
 - 本次 API 返回的最近 100 个 PR 中有 24 个 Open（全部 Draft）；后续开始工作必须重新分页查询全部 PR，不得把本快照当永久实时数据。
 - 原对话负责历史；本文件负责当前进度。每次推进后更新，不要只口头汇报。
+
+## 2026-12-01 11:27 UTC 执行增量（PR #239 第 8 项）
+
+- #239 最新 head：`f3f2d4ede9149237abbb8f06bc90e99b78584162`，Open + Draft，base main；未合并。
+- 最新 test-project run `46635623413`：674/674 Node tests，0 fail/0 skipped；Build checks、四设备 Playwright、GitHub lifecycle E2E、Workbench merge/CAS E2E 均通过。
+- 同 SHA Pages branch preview run `46635671018` success（curl HTTP 200 + Playwright）；Cloudflare isolated Worker runtime run `46635655264` success（110/110 live checks，真实 HTTP routes、DO lock contention/renew/release、KV persistence、isolated GitHub merge，测试资源清理完成，main SHA unchanged）。
+- 已实现的新增 hardening：自动修复达到上限后的明确 rollback terminal state；清理失败保留 pending 并记 `rollback_failed`；终态持久化失败不谎报回滚完成；活动分支必须有与 branch/base SHA 对齐的任务检查点，否则所有后续工作台访问失败关闭。
+- #239 当前仍不是第 8 项最终可合并候选：Cloudflare Workers Builds 外部 check failure，Build ID `2f09d76a-00e0-48c9-bdc0-8b65a60da140`，需只读查日志/来源/触发器。Cloudflare Pages check 在最近读取时仍 in_progress。未把这两项写成成功。
+- main 仍为 `c95d41f046953fe2e32031753f332d91e5a1cfeb`；本轮未合并、未生产部署。
+- 下一步：只读诊断该 Cloudflare Workers Build；同时补全第 8 项失败触发器矩阵（验证失败/超时/取消/预览失败/push 失败）与用户后续编辑保护的自动化证据。然后比较 #239/#240，去重后只保留一个最终候选。
