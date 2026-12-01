@@ -2029,23 +2029,23 @@ async function runCronIssueAgentMock(mode = 'success', issueNumber = '') {
     if (parsed.pathname === '/repos/owner/repo/git/trees/main' && method === 'GET') return jsonResponse({
       sha: 'tree-fixture-sha',
       tree: [
-        { type: 'blob', path: 'README.md' },
-        { type: 'blob', path: 'src/index.js' },
-        { type: 'blob', path: '.env' },
-        { type: 'blob', path: 'node_modules/ignored.js' },
-        { type: 'blob', path: 'secrets/credentials.json' },
-        { type: 'blob', path: 'config/token.json' },
-        { type: 'blob', path: 'keys/id_rsa' }
+        { type: 'blob', path: 'README.md', sha: 'a'.repeat(40), size: 20 },
+        { type: 'blob', path: 'src/index.js', sha: 'b'.repeat(40), size: 50000 },
+        { type: 'blob', path: '.env', sha: 'c'.repeat(40), size: 10 },
+        { type: 'blob', path: 'node_modules/ignored.js', sha: 'd'.repeat(40), size: 10 },
+        { type: 'blob', path: 'secrets/credentials.json', sha: 'e'.repeat(40), size: 10 },
+        { type: 'blob', path: 'config/token.json', sha: 'f'.repeat(40), size: 10 },
+        { type: 'blob', path: 'keys/id_rsa', sha: '1'.repeat(40), size: 10 }
       ]
     });
-    if (parsed.pathname === '/repos/owner/repo/contents/src/index.js' && method === 'GET') {
-      const fixtureSource = '/* filler line */\n'.repeat(900) +
-        'async function codeAssist(env, user, raw, history) { return codeGetFile(env, user); }\n' +
-        '/* filler line */\n'.repeat(100) +
-        'async function codeGetFile(env, repo, path, ref) { return { ok: true, path, ref }; }\n' +
-        '/* filler line */\n'.repeat(100) +
-        'if (path === "/api/code/file" && request.method === "GET") { return codeGetFile(env, repo, path, ref); }\n';
-      return jsonResponse({ type: 'file', size: Buffer.byteLength(fixtureSource), content: Buffer.from(fixtureSource).toString('base64') });
+    if (parsed.pathname === '/repos/owner/repo/git/blobs/' + 'b'.repeat(40) && method === 'GET') {
+      const fixtureSource = '/* filler line */\\n'.repeat(900) +
+        'async function codeAssist(env, user, raw, history) { return codeGetFile(env, user); }\\n' +
+        '/* filler line */\\n'.repeat(100) +
+        'async function codeGetFile(env, repo, path, ref) { return { ok: true, path, ref }; }\\n' +
+        '/* filler line */\\n'.repeat(100) +
+        'if (path === "/api/code/file" && request.method === "GET") { return codeGetFile(env, repo, path, ref); }\\n';
+      return jsonResponse({ encoding: 'base64', size: Buffer.byteLength(fixtureSource), content: Buffer.from(fixtureSource).toString('base64') });
     }
     if (parsed.pathname === '/repos/owner/repo/labels' && method === 'POST') return jsonResponse({ name: body.name }, 201);
     if (parsed.pathname === '/repos/owner/repo/issues' && method === 'GET') {
