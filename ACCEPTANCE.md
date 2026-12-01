@@ -1306,3 +1306,15 @@ npm test
 ### 后续
 - 等待四设备 Playwright、GitHub lifecycle E2E、Workbench merge transaction E2E 和 Cloudflare Workers Builds 的最终状态。
 - 如最终 head 全部必需检查通过，再由本 PR 进入第9项合并评估；未通过则先读取具体失败日志修复。
+
+
+## 2026-12-01 13:39 UTC — PR #259 第9项完整设备与工作台 E2E 结果
+
+- 验证对象：PR #259 分支 `fix/permission-bound-confirmation-20261201`，代码 head `27d9c969f700106a62bd08ff8e633a89e28ae961`。
+- `test-project` run `46657097581`：job `142676580228` completed / success。Node `Execute tests`、`Build checks`、Playwright 浏览器安装与缓存、独立 Pages PR Preview 部署均 success。
+- 四组移动端 UI E2E 全部 success：Chromium · iPhone 14、WebKit · iPhone 14、WebKit · iPhone 13 Pro、WebKit · iPad 9th generation。
+- GitHub branch and pull-request lifecycle E2E success；Workbench merge transaction GitHub API E2E success。
+- 此 run 的全部 job steps 均 completed / success；不是仅 Node 测试通过。Node suite 报告为 684 tests / 684 passed / 0 failed（该数字只代表 Node TAP，不包含 Playwright 场景数）。
+- 本结果是 PR 分支的自动化与设备模拟验收，不等同于真实 iPhone/iPad 人工验收，也不代表生产部署。
+- Cloudflare Workers Builds 外部 Preview check 仍有独立已知阻塞：`npm run build` 成功，但 Wrangler Preview 缺少独立 `previews.kv_namespaces`；生产 KV ID 不可复用。未创建 KV、未改生产资源/配置。该外部 check 不得标成通过。
+- PR #259 仍 Open + Draft；main 未修改，未生产部署。第9项代码与本次 GitHub/Pages 自动化验收通过，但在独立 Worker Preview 环境阻塞解决/经授权接受前，不宣称全部交付完成。
