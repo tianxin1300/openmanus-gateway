@@ -3028,7 +3028,20 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   const stagedPaths = [...new Set(final.done.map((d) => d.path))];
   for (const path of stagedPaths) {
     const current = await codeGetFile(env, proj.repo, path, temp.branch);
-    if (!current.ok || !current.exists) { await codeDeleteBranch(env, proj.repo, temp.branch); return { ok: false, reply: "❌ 临时分支暂存失败，无法读取 " + path + "；临时分支已清理。" }; }
+    if (!current.ok || !current.exists) {
+      await codeDeleteBranch(env, proj.repo, temp.branch);
+      await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "checkpoint_file_missing", event: { type: "checkpoint_file_missing", path } }).catch(() => null);
+      return { ok: false, task_id: taskId, reply: "❌ 临时分支暂存失败，无法读取 " + path + "；临时分支已清理。" };
+    }
+    const expectedBlob = checkpointFiles[path] && checkpointFiles[path].base_blob_sha;
+    if (!expectedBlob || current.sha !== expectedBlob) {
+      await codeDeleteBranch(env, proj.repo, temp.branch);
+      await codeTaskRecord(env, user, scopeRepo, taskId, {
+        status: "failure", stage: "checkpoint_conflict",
+        event: { type: "checkpoint_conflict", path, expected_blob_sha: expectedBlob || "", actual_blob_sha: current.sha || "" }
+      }).catch(() => null);
+      return { ok: false, task_id: taskId, conflict: true, reply: "❌ 仓库文件在任务分析后发生变化（" + path + "），与不可变检查点不一致；已清理临时分支，避免覆盖新改动。" };
+    }
     const staged = await codeUpdateFile(env, proj.repo, path, final.out[path], "OpenManus preview: " + summary, temp.branch, current.sha);
     if (!staged.ok) { await codeDeleteBranch(env, proj.repo, temp.branch); return { ok: false, reply: "❌ 临时分支暂存失败：" + path + "：" + staged.msg + "；临时分支已清理。" }; }
   }
