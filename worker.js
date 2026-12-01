@@ -1795,6 +1795,10 @@ function codeTaskCheckpoint(input = {}) {
   files.sort((a, b) => a.path.localeCompare(b.path));
   return { schema_version: 1, task_id: taskId, repo, branch, base_branch: baseBranch, base_sha: baseSha, files, created_at: new Date().toISOString() };
 }
+function codeRollbackTerminalState(removed) {
+  const rolledBack = !!(removed && removed.cleared);
+  return { status: rolledBack ? "rolled_back" : "rollback_failed", stage: rolledBack ? "rolled_back" : "rollback_failed", rolled_back: rolledBack, rollback_failed: !rolledBack };
+}
 async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
   if (!env.KV || !taskId || !scope || !codeRepoOk(env, scope)) return null;
@@ -2566,15 +2570,26 @@ async function codeAutoDebugTick(env, user, repo, pending) {
       status: "rolling_back",
       auto_debug: { ...auto, status: "rolling_back", conclusion, run_id: String(run.id), run_url: run.html_url || "", error_lines: errorLines, failed_step: failedStep && failedStep.name || "测试/构建" }
     });
-    if (!rolling.ok) return { ok: false, pending, msg: "达到修复上限，但无法安全锁定回滚状态：" + (rolling.msg || "版本冲突") };
+    if (!rolling.ok) {
+      const taskId = codeTaskId(pending.task_id);
+      if (taskId) await codeTaskRecord(env, user, repo, taskId, { status: "rollback_failed", stage: "rollback_lock_failed", event: { type: "rollback_lock_failed", error: rolling.msg || "待处理版本冲突" } });
+      return { ok: false, pending, rollback_failed: true, msg: "达到修复上限，但无法安全锁定回滚状态：" + (rolling.msg || "版本冲突") };
+    }
     const removed = await codePendingDiscard(env, user, repo, rolling.pending, true);
+    const rollbackState = codeRollbackTerminalState(removed);
+    const taskId = codeTaskId(rolling.pending.task_id || pending.task_id);
+    if (taskId) await codeTaskRecord(env, user, repo, taskId, {
+      status: rollbackState.status, stage: rollbackState.stage,
+      pending_id: pending.id, branch: pending.branch,
+      event: { type: rollbackState.status, branch: pending.branch, run_id: String(run.id), cleanup_error: rollbackState.rollback_failed ? String(removed.msg || "临时分支或待处理记录清理未确认").slice(0, 500) : "" }
+    });
     const result = {
-      ok: false, rolled_back: !!removed.cleared,
-      message: removed.cleared ? "自动修复达到上限（" + Number(auto.max_attempts || 2) + " 次），本次临时分支已回滚清理；原基线和用户已有改动未覆盖。" : "自动修复达到上限，但临时分支清理失败，待处理记录保留：" + (removed.msg || "未知错误"),
+      ok: false, rolled_back: rollbackState.rolled_back, rollback_failed: rollbackState.rollback_failed,
+      message: rollbackState.rolled_back ? "自动修复达到上限（" + Number(auto.max_attempts || 2) + " 次），本次临时分支已回滚清理；原基线和用户已有改动未覆盖。" : "自动修复达到上限，但临时分支清理失败，待处理记录保留：" + (removed.msg || "未知错误"),
       error_lines: errorLines, run_url: run.html_url || "", branch: pending.branch, at: Date.now()
     };
     if (env.KV) await env.KV.put("code:auto-debug-result:" + user + ":" + repo, JSON.stringify(result), { expirationTtl: 86400 }).catch(() => {});
-    return { ok: false, pending: null, rolled_back: true, result };
+    return { ok: false, pending: rollbackState.rolled_back ? null : rolling.pending, rolled_back: rollbackState.rolled_back, rollback_failed: rollbackState.rollback_failed, result };
   }
   const repairState = {
     ...auto, status: "repairing", attempts: Number(auto.attempts || 0) + 1,

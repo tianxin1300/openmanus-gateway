@@ -26,7 +26,7 @@ function loadCheckpointAndRecord(kv) {
   vm.runInNewContext(
     worker.slice(helperStart, helperEnd) + '\n' +
     worker.slice(recordStart, recordEnd) +
-    '\nglobalThis.makeCheckpoint = codeTaskCheckpoint; globalThis.recordTask = codeTaskRecord;',
+    '\nglobalThis.makeCheckpoint = codeTaskCheckpoint; globalThis.recordTask = codeTaskRecord; globalThis.rollbackTerminalState = codeRollbackTerminalState;',
     sandbox
   );
   return sandbox;
@@ -80,4 +80,23 @@ test('P2-UNDO-005: later task updates cannot replace the first persisted checkpo
   assert.equal(saved.checkpoint.base_sha, sha(1));
   assert.equal(saved.checkpoint.files[0].blob_sha, sha(2));
   assert.equal(saved.events.length, 1);
+});
+
+test('P2-UNDO-006: rollback terminal state distinguishes cleanup success from failure', async () => {
+  const store = new Map();
+  const kv = {
+    get: async key => store.has(key) ? JSON.parse(store.get(key)) : null,
+    put: async (key, value) => store.set(key, value)
+  };
+  const h = loadCheckpointAndRecord(kv);
+  const success = h.rollbackTerminalState({ cleared: true });
+  const failure = h.rollbackTerminalState({ cleared: false, msg: 'branch deletion failed' });
+  assert.equal(success.status, 'rolled_back');
+  assert.equal(success.rollback_failed, false);
+  assert.equal(failure.status, 'rollback_failed');
+  assert.equal(failure.rolled_back, false);
+  await h.recordTask(h.env, 'user-1', 'tianxin1300/openmanus-gateway', 'task-success', { status: success.status, stage: success.stage });
+  await h.recordTask(h.env, 'user-1', 'tianxin1300/openmanus-gateway', 'task-failure', { status: failure.status, stage: failure.stage });
+  assert.equal(JSON.parse(store.get('task:user-1:tianxin1300/openmanus-gateway:task-success')).status, 'rolled_back');
+  assert.equal(JSON.parse(store.get('task:user-1:tianxin1300/openmanus-gateway:task-failure')).status, 'rollback_failed');
 });
