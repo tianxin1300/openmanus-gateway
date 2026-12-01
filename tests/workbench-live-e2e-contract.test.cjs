@@ -46,6 +46,10 @@ test('WB3-CONTRACT-004: Cloudflare runtime E2E is manual-only and provisions dis
   const firstTokenUse = workflow.indexOf('export WORKER_TEST_TOKEN');
   assert.ok(workerTokenMask >= 0 && e2eSecretMask >= 0, "both generated credentials must be registered for masking");
   assert.ok(workerTokenMask < firstTokenUse && e2eSecretMask < firstTokenUse, "credentials must be masked before export or downstream commands");
+  assert.doesNotMatch(workflow, /WORKBENCH_E2E_SECRET\s*=\s*["']\$WORKBENCH_E2E_SECRET["']/,
+    "the E2E secret must not be stored in plaintext Wrangler vars");
+  assert.match(workflow, /secret put WORKBENCH_E2E_SECRET/);
+  assert.match(workflow, /secret put GH_PAT/);
   assert.match(workflow, /KV_NAMESPACE_ID=/);
   assert.match(workflow, /if:\s*always\(\)/);
 });
