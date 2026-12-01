@@ -163,6 +163,8 @@ jobs:
             }
             const goodToken = crypto.randomBytes(32).toString('hex');
             const otherToken = crypto.randomBytes(32).toString('hex');
+            // Mask generated bearer tokens before KV writes, env persistence, or any tool output.
+            for (const value of [goodToken, otherToken]) console.log(`::add-mask::${value}`);
             const base = `https://api.cloudflare.com/client/v4/accounts/${account}/storage/kv/namespaces/${namespace}/values/`;
             async function put(key, value) {
               const response = await fetch(base + encodeURIComponent(key), {
@@ -190,7 +192,6 @@ jobs:
               PREVIEW_TASK_ID: taskId,
               TARGET_REPOSITORY: repo
             })) fs.appendFileSync(process.env.GITHUB_ENV, `${key}=${value}\n`);
-            for (const value of [goodToken, otherToken]) console.log(`::add-mask::${value}`);
             console.log('Seeded task API fixtures only in this preview-specific KV namespace.');
           })().catch(error => { console.error(error.message); process.exitCode = 1; });
           NODE
