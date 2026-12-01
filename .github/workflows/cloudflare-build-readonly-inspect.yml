@@ -1,0 +1,59 @@
+name: cloudflare-build-readonly-inspect
+
+on:
+  push:
+    branches:
+      - diagnostics/cloudflare-build-inspect-de245cc5-20261202
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-build-inspect-de245cc5
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read Cloudflare Build metadata (read-only)
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BUILD_UUID: de245cc5-16a5-4e7c-8480-5c59f127a765
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::CLOUDFLARE_API_TOKEN repository secret is unavailable"; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::CLOUDFLARE_ACCOUNT_ID repository secret is unavailable"; exit 1; }
+          url="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/builds/$BUILD_UUID"
+          status="$(curl -sS -o /tmp/cf-build.json -w '%{http_code}' "$url" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Accept: application/json")"
+          echo "Cloudflare API HTTP status: $status"
+          if [ "$status" != "200" ]; then
+            python3 - "$status" <<'PY'
+          import json,sys
+          try:
+            d=json.load(open('/tmp/cf-build.json'))
+            print(json.dumps({"http_status":sys.argv[1],"success":d.get("success"),"errors":d.get("errors")},ensure_ascii=False))
+          except Exception:
+            print("Cloudflare API returned a non-JSON response; body intentionally suppressed.")
+          PY
+            exit 1
+          fi
+          python3 - <<'PY' | tee /tmp/cf-build-summary.json
+          import json
+          d=json.load(open('/tmp/cf-build.json'))
+          r=d.get("result") or {}
+          keys=("id","status","build_outcome","created_on","modified_on","started_on","ended_on","environment","source","build_command","deployment_uuid","build_uuid")
+          out={k:r.get(k) for k in keys if k in r}
+          out["api_success"]=d.get("success")
+          out["errors"]=d.get("errors") or []
+          print(json.dumps(out,ensure_ascii=False,indent=2))
+          PY
+          {
+            echo "## Cloudflare Build read-only inspection"
+            echo "- Build UUID: $BUILD_UUID"
+            echo "- API HTTP: $status"
+            cat /tmp/cf-build-summary.json
+          } >> "$GITHUB_STEP_SUMMARY"
