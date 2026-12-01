@@ -1,0 +1,62 @@
+name: Read-only Cloudflare Workers build diagnostics
+
+on:
+  push:
+    branches:
+      - diagnostics/cloudflare-workers-build-fbfa7a97-20261202
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch failed Workers Build metadata and logs (read-only)
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN secret is not configured."
+            exit 1
+          fi
+          ACCOUNT_ID="09ed899db903b3657d82a62425f6afec"
+          BUILD_ID="fbfa7a97-6383-4e6a-a917-069c54dc35d7"
+          BASE="https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/builds/builds/$BUILD_ID"
+          echo "=== Build metadata ==="
+          META=$(curl --fail-with-body --silent --show-error --max-time 30 "$BASE" \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN")
+          printf '%s' "$META" | node -e '
+            let s=""; process.stdin.on("data",d=>s+=d).on("end",()=>{
+              const x=JSON.parse(s);
+              if (!x.success) { console.error(JSON.stringify(x.errors||x.messages||x)); process.exit(1); }
+              const r=x.result||{};
+              console.log(JSON.stringify({
+                build_uuid:r.build_uuid, build_outcome:r.build_outcome,
+                status:r.status, commit_hash:r.build_trigger_metadata?.commit_hash,
+                branch:r.build_trigger_metadata?.branch,
+                build_command:r.build_trigger_metadata?.build_command,
+                deploy_command:r.build_trigger_metadata?.deploy_command,
+                root_directory:r.build_trigger_metadata?.root_directory,
+                trigger_source:r.build_trigger_metadata?.build_trigger_source,
+                created_on:r.created_on, stopped_on:r.stopped_on
+              },null,2));
+            });'
+          echo "=== Build log lines ==="
+          LOGS=$(curl --fail-with-body --silent --show-error --max-time 60 "$BASE/logs" \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN")
+          printf '%s' "$LOGS" | node -e '
+            let s=""; process.stdin.on("data",d=>s+=d).on("end",()=>{
+              const x=JSON.parse(s);
+              if (!x.success) { console.error(JSON.stringify(x.errors||x.messages||x)); process.exit(1); }
+              for (const row of (x.result?.lines||[])) {
+                if (Array.isArray(row)) console.log(row.map(v=>String(v)).join(" "));
+                else console.log(String(row));
+              }
+              console.log("truncated="+String(x.result?.truncated===true));
+              if (x.result?.cursor) console.log("MORE_LOGS_AVAILABLE=true");
+            });'
