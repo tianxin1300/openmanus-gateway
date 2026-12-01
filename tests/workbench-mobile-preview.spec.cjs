@@ -13,6 +13,20 @@ async function mobileCase(id, input, operation, expected, failureRule, run) {
 async function openMobileWorkbench(page) {
   await page.addInitScript(() => localStorage.setItem('openmanus_token', 'playwright-mobile-token'));
   await page.goto('/', { waitUntil: 'domcontentloaded' });
+  // Cloudflare Pages can briefly serve its deployment placeholder on a fresh preview.
+  // Reuse the same bounded readiness probe as the main Workbench UI suite.
+  if (await page.locator('#wb-open').count() === 0) {
+    const { waitForPagesPreview } = await import('../scripts/pages-preview-readiness.mjs');
+    const ready = await waitForPagesPreview(page, page.url(), {
+      attempts: 12,
+      intervalMs: 5000,
+      requiredConsecutiveSuccesses: 2
+    });
+    if (!ready.ready) {
+      throw new Error(`Pages Preview did not recover after navigation (${ready.attempts} attempts).`);
+    }
+  }
+  await expect(page.locator('#wb-open')).toBeAttached();
   await page.addStyleTag({ content: '#auth-mask { display: none !important; }' });
   await page.evaluate(() => {
     const mask = document.getElementById('auth-mask');
