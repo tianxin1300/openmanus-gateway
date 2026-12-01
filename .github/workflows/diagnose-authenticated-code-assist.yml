@@ -1,0 +1,67 @@
+name: Authenticated code-assist preview smoke test
+run-name: authenticated-code-assist-preview · ${{ github.run_id }}
+
+on:
+  push:
+    branches:
+      - diagnostics/cloudflare-production-readonly-20261202
+
+permissions:
+  contents: read
+
+concurrency:
+  group: authenticated-code-assist-preview-smoke
+  cancel-in-progress: false
+
+jobs:
+  authenticated-smoke:
+    name: Verify stored token against PR60 preview Worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Validate preview-only target and stored credentials
+        env:
+          OPENMANUS_API_URL: ${{ secrets.OPENMANUS_API_URL }}
+          OPENMANUS_USER_TOKEN: ${{ secrets.OPENMANUS_USER_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$OPENMANUS_API_URL" || { echo "::error::OPENMANUS_API_URL is missing"; exit 1; }
+          test -n "$OPENMANUS_USER_TOKEN" || { echo "::error::OPENMANUS_USER_TOKEN is missing"; exit 1; }
+          python3 - <<'PY'
+          import os, urllib.parse
+          u = urllib.parse.urlparse(os.environ["OPENMANUS_API_URL"].rstrip("/"))
+          host = (u.hostname or "").lower()
+          if u.scheme != "https" or not host.startswith("openmanus-gateway-pr60-preview.") or not host.endswith(".workers.dev"):
+              raise SystemExit("Blocked: configured API target is not the dedicated PR60 preview Worker; no request was sent.")
+          if u.path not in ("", "/") or u.query or u.fragment:
+              raise SystemExit("Blocked: API URL must be a Worker origin without path/query/fragment; no request was sent.")
+          print("Target guard: dedicated PR60 preview Worker confirmed; URL and token values suppressed.")
+          PY
+
+      - name: Make one bounded authenticated, read-only completion request
+        env:
+          OPENMANUS_API_URL: ${{ secrets.OPENMANUS_API_URL }}
+          OPENMANUS_USER_TOKEN: ${{ secrets.OPENMANUS_USER_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          API_URL="${OPENMANUS_API_URL%/}"
+          PROMPT="只做认证与模型连通性验收。请只回复固定文本 CRON_AGENT_PREVIEW_OK。不要读取仓库文件，不要调用工具，不要修改文件，不要创建或修改 Issue、PR、分支或部署。"
+          BODY="$(jq -nc --arg prompt "$PROMPT" '{model:"claude-sonnet-4-5",provider:"OpenRouter",stream:false,message:$prompt,messages:[{role:"user",content:$prompt}]}')"
+          STATUS="$(curl --silent --show-error --max-time 90 --output /tmp/auth-smoke-response.json --write-out '%{http_code}' "$API_URL/v1/chat/completions" -H 'Content-Type: application/json' -H "Authorization: Bearer $OPENMANUS_USER_TOKEN" --data "$BODY")"
+          if [ "$STATUS" != "200" ]; then
+            echo "Authenticated preview request returned HTTP $STATUS; response body suppressed."
+            exit 1
+          fi
+          ANSWER="$(jq -r '.choices[0].message.content // .reply // empty' /tmp/auth-smoke-response.json)"
+          if [[ "$ANSWER" == *"CRON_AGENT_PREVIEW_OK"* ]]; then
+            echo "PASS: stored token authenticated and code-assist returned the expected marker."
+            exit 0
+          fi
+          if [[ "$ANSWER" == *"代码模型都没接上"* ]]; then
+            echo "AUTH PASS, MODEL POOL UNAVAILABLE: request reached code-assist, but all configured model candidates were unavailable/rate-limited/timed out."
+            exit 2
+          fi
+          echo "Request returned HTTP 200 but the expected marker was absent; response content suppressed."
+          exit 1
