@@ -1180,3 +1180,15 @@ npm test
 - Cloudflare Git Preview 自动构建仍因缺少独立 Preview KV namespace 配置而失败；未使用生产 KV，也未改生产配置。
 - 当前候选具备进入合并流程的功能验收证据；合并后仍须检查 main test-project、生产 Worker Build/部署和线上 HTTP 健康。未拿到线上 HTTP 200 前，不标记线上健康。
 - 本项只有在 PR #239 合并后，补写实际 merge SHA 并标记“已合并”；在此之前保持“候选验收通过，待合并”。
+
+
+## 2026-12-01 第 8 项 hardening 分支最新验收记录（PR #239）
+
+- 当前 PR #239 head：`f3f2d4ede9149237abbb8f06bc90e99b78584162`；PR 仍为 Draft / Open，未合并 main。
+- test-project run `46635623413`：**674/674 Node tests pass、0 fail、0 skipped**；Build checks success；独立 Pages Preview 部署 success；Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9 四组 Playwright success；GitHub branch/PR lifecycle E2E success；Workbench merge transaction GitHub API E2E success。
+- 同一 SHA 的 branch preview run `46635671018` success：部署隔离 Pages Preview，curl HTTP 200、Playwright 打开预览成功。
+- 同一 SHA 的独立 Worker runtime E2E run `46635655264` success：**110/110 live checks passed**，真实 Worker HTTP routes、SQLite Durable Object 锁竞争/续租/释放、KV 分支/历史持久化、隔离 GitHub merge；临时 Worker、DO classes、KV namespace 已清理；日志明确 main 保持 `c95d41f046953fe2e32031753f332d91e5a1cfeb`。
+- 本轮新增/修正：自动修复达到上限后，失败锁定、分支清理失败和任务终态持久化失败均有显式状态；清理未确认不报告 `rolled_back`；活动 Workbench 分支在读取/审核/预览/写入前必须具有与 branch/base ref/base SHA 匹配的任务检查点。
+- 失败修复记录：run `46634738398` 曾 670/672，失败分别为 runtime harness 未注入 `codeTaskId`、静态断言错误检查 pending-view 源码范围；已在后续 head 修复，并由 `46635623413` 674/674 通过。不得把失败 run 隐去。
+- Cloudflare Workers Builds 外部 check 在该 head 上仍显示 failure，Build ID `2f09d76a-00e0-48c9-bdc0-8b65a60da140`；Cloudflare Pages check 当时仍 in_progress。仓库自身 Build、隔离 Worker runtime E2E 和 Pages branch preview 已通过，但不能替代该 Cloudflare Workers Builds 外部检查。根因尚未读取，不得猜测或声称通过。
+- 结论：#239 的仓库 CI / Pages Preview / 独立 Worker runtime 验证已通过；Cloudflare Workers Builds 外部检查待只读诊断，PR 继续 Draft，不合并、不触发生产部署。
