@@ -37,8 +37,8 @@
 | 06 | 编辑器代码补全 | 已合并 #224；P2-COMPLETE-001～006；PR head Node 663/663、四设备各13/13、Pages HTTP 200 | 不重做；仅回归/安全问题重开 |
 | 07 | 手机端顺手操作 | 已合并 #219；移除 echo-only 假终端、保留真实日志 | 不重做；仅回归/安全问题重开 |
 | 08 | 改动预览与撤销 | **已合并 #239 + #255**；immutable task checkpoint、文件原始 blob 基线、回滚安全、KV 读取失败关闭已入 main | 不再重复实现 #233/#240 的同类功能；只修复新复现回归/安全漏洞 |
-| 09 | 执行前确认与权限边界 | 部分实现；#167/#170 为候选素材 | 逐入口比较 main，提取真实越权缺口 |
-| 10 | 任务状态与实时日志 | 部分实现；task_id、阶段历史、刷新/取消/重试已有素材 | 核验真实状态转换、刷新/重连、重复派发和并发 |
+| 09 | 执行前确认与权限边界 | **已合并 #259**；rollback owner gate 前置；P2-PERM-014/P2-PERM-019；PR head 完整 CI 与四设备/生命周期 E2E 通过 | 不重做；Cloudflare Worker Preview 独立 KV 配置为外部环境事项，不复用生产 KV |
+| 10 | 任务状态与实时日志 | **实现与自动化验收已完成**；稳定 task_id、任务记录/查询、phase_history、Actions run/log lineage、刷新、取消、重试、并发锁；RUN-LIFECYCLE-01～22（含05B）及 RUN-ISOLATION-12 已在 main | 不重复实现；仅对真实线上运行新发现的状态/日志缺陷开修复 |
 | 11 | 测试结果闭环 | 部分实现；test-project/verify-project、日志诊断、自动修复上限已有 | 核对失败摘要、相关测试重跑、重试上限、失败恢复 |
 | 12 | 项目与个人记忆可编辑 | 部分实现；项目上下文与个人偏好读取已有 | 核对查看/编辑/清空、敏感值拒绝、跨用户/项目隔离 |
 | 13 | 上下文安全补全 | 部分实现；#224 已补上下文补全和撤销 | 核对光标/选区、并发编辑、过期建议拒绝、精准写入 |
@@ -292,3 +292,29 @@
 - main 当前 head（本节写入前）：`a4ba4554ba47aed0a6ad7f1c7ae1cba1aa36a7c1`。
 - PR #259 仍 Draft；PR #262 merged；PR #111/#210 closed superseded。
 - PR #32、#175、#208 未改动；未创建 Cloudflare KV；未修改 Worker 生产配置；未生产部署。
+
+
+## 2026-12-01 14:36 UTC — PR #259 合并与第9/10项状态纠正
+
+### main 与 PR #259
+- PR #259 已于本轮 squash merge，merge SHA：`ae657f02d034682998bda62c3b93ede488691ce4`。
+- 当前 main ref：`f87b8b38a5e7f5478b338186a64102338962a40e`；与 #259 merge SHA 比较，main 仅领先 1 个 `diag/report.txt` 自动报告提交，产品文件无额外差异。
+- 合并前 PR head `961b0ffd0fcc33c8bc7b7e6134d4382e4801e3ba` 的 test-project run `46665841572` 最终 completed / success：Node tests、Build、独立 Pages Preview、Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9、GitHub branch/PR lifecycle E2E、Workbench merge transaction E2E 全部 success。
+- 同一 head 的独立 Pages Preview run `46665886877` 已 success（临时 Pages deploy、curl HTTP 200、Playwright open）。Cloudflare Workers Builds 对应 Preview 仍因缺少独立 `previews.kv_namespaces` 配置失败；这是外部 Preview 配置问题，不是 npm build 失败。未复制生产 KV ID、未创建 KV、未修改生产 Cloudflare 配置。
+- 本次没有生产部署声明；真实 iPhone/iPad 人工验收仍与 Playwright 模拟分开记录。
+
+### 第9项
+- 第9项已通过 PR #259 合并进入 main；不再列为待开发。修复点为 `codeRollback` 在历史读取、任务状态写入、锁和 GitHub 操作之前先执行 `codeOwnerGuard`。
+- P2-PERM-014 补足副作用前拒绝断言；P2-PERM-019 覆盖 verify/deploy/both/retry/branch merge/branch discard/rollback 七个入口的身份传递。
+- Cloudflare Worker Preview KV 配置问题单独跟踪，不倒退第9项代码完成状态。
+
+### 第10项
+- 复核 main 的 `tests/code-run-index-isolation.test.cjs`：已有 RUN-LIFECYCLE-01～22（另含 RUN-LIFECYCLE-05B 幂等取消用例），覆盖稳定 task identity/phase、终态覆盖、phase history 有界保留、取消确认、刷新远端 Actions 结果、parallel child 取消/重试、失败 child 单独重试、并发重试/取消锁与锁释放。
+- RUN-ISOLATION-12 已由 PR #262 合并，验证 durable task history 分别保留 `request_id`、Actions `run_id`、scope-bound `log_key` 和 `run_url`。
+- `tests/task-id-workflow-context.test.cjs` 的 TASK-WORKFLOW-01～11 覆盖 task_id 与活动分支绑定、缺失/错配拒绝、legacy branch 补链、child-run lineage、verify/deploy/both 共用上下文及 both mismatch 不派发。
+- 据此将第10项从“部分实现”纠正为“实现与自动化验收已完成”；只在真实线上运行发现新缺陷时重开，不再重做 task_id、任务 API、phase history、取消/重试基础设施。
+
+### PR 边界纠正
+- #32 已合并，不是冻结中的待处理 PR。
+- #175 是已被 main 覆盖的旧第10项分支素材；与 main compare 为 ahead 0、无独有文件差异，不应整支重复合并。
+- #208 是 Draft 整合 PR；此前对它的限制是针对当时用户授权的只读诊断范围，不应写成永久冻结规则。仍按逐文件差异和验收证据决定是否提取。
