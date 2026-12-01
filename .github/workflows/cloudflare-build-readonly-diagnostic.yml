@@ -28,10 +28,10 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 09ed899db903b3657d82a62425f6afec
-          BUILD_ID: c083d411-d1ad-4da0-b66f-a092a4820d39
+          BUILD_ID: 446ab2a4-634f-4e29-a579-6aece100efa9
           TARGET_BRANCH: workbench/task-checkpoint-rollback-hardening-20261201
           PAGES_PROJECT_NAME: zhineng
-          PAGES_DEPLOYMENT_ID: 9ed00283-dcd2-4593-a24b-0458001802f3
+          PAGES_DEPLOYMENT_ID: 4104c127-b4c3-4793-8f72-5aa53f265721
         run: |
           set -euo pipefail
           set +x
@@ -226,7 +226,7 @@ jobs:
           {
             echo "## Cloudflare Build read-only diagnostic"
             echo
-            echo "- Build ID: c083d411-d1ad-4da0-b66f-a092a4820d39"
+            echo "- Build ID: 446ab2a4-634f-4e29-a579-6aece100efa9"
             echo "- Classification: ${LABEL:-Unavailable}"
             echo "- Cloudflare status: ${BUILD_STATUS:-Unavailable}"
             echo "- Build outcome: ${BUILD_OUTCOME:-Unavailable}"
@@ -240,7 +240,7 @@ jobs:
         if: always() && hashFiles('diagnostic-output/**') != ''
         uses: actions/upload-artifact@v4
         with:
-          name: cloudflare-build-c083d411-readonly-diagnostic
+          name: cloudflare-build-446ab2a4-readonly-diagnostic
           path: diagnostic-output/
           if-no-files-found: warn
           retention-days: 3
