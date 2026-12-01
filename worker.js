@@ -1210,6 +1210,17 @@ async function codeRollbackUnlocked(env, user, body) {
   const targetRepo = String(item.repo || "").trim().toLowerCase(), base = codeVerifyRef(item.baseBranch || "main");
   if (!targetRepo || targetRepo !== String(repo).trim().toLowerCase() || !codeRepoOk(env, targetRepo) || !base) return { ok: false, msg: "回滚目标不合法" };
   const guard = codePushGuard(env, user, targetRepo, "frontend/index.html"); if (guard) return { ok: false, msg: guard };
+  const taskId = codeTaskId(item.task_id);
+  const taskRecord = taskId ? await codeTaskLoad(env, user, targetRepo, taskId) : null;
+  const checkpoint = taskRecord && taskRecord.checkpoint;
+  if (checkpoint && (
+      String(checkpoint.task_id || "") !== taskId ||
+      String(checkpoint.repo || "").toLowerCase() !== targetRepo ||
+      String(checkpoint.base_branch || "") !== base ||
+      String(checkpoint.base_sha || "") !== String(item.previous_sha || "") ||
+      !Array.isArray(checkpoint.files) || !checkpoint.files.length
+  )) return { ok: false, conflict: true, msg: "任务检查点与历史回滚记录不一致，已拒绝回滚。" };
+  const rollbackBaseSha = checkpoint ? String(checkpoint.base_sha) : String(item.previous_sha);
 
   // 回滚不移动/重写历史指针：用目标旧版本的 tree 创建一个以当前 HEAD 为父提交的新 commit。
   const head = await codeGhApi(env, codeGitRefUrl(targetRepo, "heads/" + base));
@@ -1218,10 +1229,10 @@ async function codeRollbackUnlocked(env, user, body) {
   const currentCommit = await codeGhApi(env, "https://api.github.com/repos/" + targetRepo + "/git/commits/" + encodeURIComponent(currentSha));
   const currentTree = String(currentCommit.data && currentCommit.data.tree && currentCommit.data.tree.sha || "");
   if (!currentCommit.ok || !currentTree) return { ok: false, msg: "读取当前文件树失败：" + (currentCommit.msg || "没有 tree SHA") };
-  const target = await codeGhApi(env, "https://api.github.com/repos/" + targetRepo + "/git/commits/" + encodeURIComponent(item.previous_sha));
+  const target = await codeGhApi(env, "https://api.github.com/repos/" + targetRepo + "/git/commits/" + encodeURIComponent(rollbackBaseSha));
   const targetTree = String(target.data && target.data.tree && target.data.tree.sha || "");
   if (!target.ok || !targetTree) return { ok: false, msg: "读取回滚目标版本失败：" + (target.msg || "没有 tree SHA") };
-  const rawPaths = Array.isArray(item.files) ? item.files.map((p) => String(p || "")) : [];
+  const rawPaths = checkpoint ? checkpoint.files.map(file => String(file && file.path || "")) : (Array.isArray(item.files) ? item.files.map((p) => String(p || "")) : []);
   if (!rawPaths.length) return { ok: false, msg: "该历史记录没有可核验的文件清单，拒绝执行整仓库回滚" };
   // Revalidate the historical file list at the write boundary. Older history rows
   // may predate the sensitive-path guard; never let rollback restore secrets or

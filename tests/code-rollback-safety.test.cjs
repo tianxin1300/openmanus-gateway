@@ -30,7 +30,7 @@ const currentSha = '1'.repeat(40);
 const previousSha = '2'.repeat(40);
 const taskSha = '3'.repeat(40);
 
-function rollbackHarness({ currentFileSha, currentFileMode = '100644' }) {
+function rollbackHarness({ currentFileSha, currentFileMode = '100644', taskRecord = null }) {
   const calls = [];
   const savedHistory = [];
   const entries = {
@@ -49,6 +49,7 @@ function rollbackHarness({ currentFileSha, currentFileMode = '100644' }) {
   };
   const item = {
     id: 'push-task-1',
+    task_id: 'task-12345678',
     repo,
     project: '聚合体',
     baseBranch: 'main',
@@ -73,6 +74,8 @@ function rollbackHarness({ currentFileSha, currentFileMode = '100644' }) {
   };
   const invoke = loadRollback({
     codeHistoryLoad: async () => [item],
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '',
+    codeTaskLoad: async () => taskRecord,
     codeRepoOk: () => true,
     codeVerifyRef: value => value,
     codePushGuard: () => '',
@@ -114,4 +117,34 @@ test('P2-UNDO-002: rollback only task-owned paths on current HEAD and preserve u
   assert.ok(updateCall, 'base ref must be updated with a fast-forward-only patch');
   assert.equal(JSON.parse(updateCall.body).force, false);
   assert.ok(h.savedHistory.some(row => row.rollback === true));
+});
+
+
+test('P2-UNDO-003: rollback uses the immutable task checkpoint file list instead of a mutable history list', async () => {
+  const checkpoint = {
+    task_id: 'task-12345678', repo, base_branch: 'main', base_sha: previousSha,
+    files: [{ path: 'src/app.js', base_blob_sha: 'before-task', task_blob_sha: 'after-task' }]
+  };
+  const h = rollbackHarness({ currentFileSha: 'after-task', taskRecord: { checkpoint } });
+  h.item.files = ['README.md'];
+  const result = await h.invoke({}, 'user-1', { repo, id: 'push-task-1' });
+  assert.equal(result.ok, true);
+  const treeCall = h.calls.find(call => call.method === 'POST' && call.url.endsWith('/git/trees'));
+  assert.ok(treeCall);
+  const treeBody = JSON.parse(treeCall.body);
+  assert.deepEqual(treeBody.tree.map(entry => entry.path), ['src/app.js']);
+  assert.equal(treeBody.tree[0].sha, 'before-task');
+});
+
+test('P2-UNDO-004: rollback rejects a checkpoint whose base SHA disagrees with the history row', async () => {
+  const checkpoint = {
+    task_id: 'task-12345678', repo, base_branch: 'main', base_sha: '9'.repeat(40),
+    files: [{ path: 'src/app.js', base_blob_sha: 'before-task', task_blob_sha: 'after-task' }]
+  };
+  const h = rollbackHarness({ currentFileSha: 'after-task', taskRecord: { checkpoint } });
+  const result = await h.invoke({}, 'user-1', { repo, id: 'push-task-1' });
+  assert.equal(result.ok, false);
+  assert.equal(result.conflict, true);
+  assert.match(result.msg, /检查点与历史回滚记录不一致/);
+  assert.equal(h.calls.some(call => call.method === 'POST' || call.method === 'PATCH'), false);
 });
