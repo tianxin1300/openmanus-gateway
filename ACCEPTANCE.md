@@ -1378,3 +1378,8 @@ npm test
 ### 尚未宣告完成的边界
 
 PR #267 的完整 CI 是合并前分支证据；当前 main 合并后的完整 test-project run 尚需单独核实。diag/report.txt 的 91/91 单文件冒烟结果不计作 main 全量测试通过。在 main post-merge 全量测试结果确认前，第11项保持“主链与自动化覆盖已具备，主支后验收待核”，不提前标记完成。
+
+
+### Playwright 浏览器缓存作用域
+
+GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不同的缓存作用域；同名 key 并不保证这两类事件能读取对方分支写入的缓存。修复方式是在 `main` push 时也执行 Playwright 浏览器缓存恢复/安装步骤，使默认分支成为两类工作流共同可读的缓存来源。两条工作流继续使用相同的操作系统、架构和 Playwright 版本 key；后续 PR 与独立 Pages Preview 应优先恢复默认分支缓存。首次在 main 建立该缓存可能需要一次安装，之后不得每个 PR 重复下载。
