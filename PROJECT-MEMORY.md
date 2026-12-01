@@ -150,7 +150,7 @@
 ## 2026-12-01 交接事实源与最新状态
 
 - 当前项目交接总记录：[`PROJECT-HANDOFF-2026-12-01.md`](./PROJECT-HANDOFF-2026-12-01.md)。新对话先读该文件，再读 `PHASE-2-WORKBENCH-CHARTER.md`、`ACCEPTANCE.md`、`WORKBENCH-HARD-CONSTRAINT-AUDIT.md`。
-- 14项阶段目标严格按1→14推进。第1～5项已有实现/验收证据；第6项已有补全API、UI和P2-COMPLETE-001～006，但仍需完成插入后保存的Git diff可见性与后续编辑保护负向测试。PR #224补上明确撤销入口，四设备CI通过，仍Open + Draft、未生产部署。第7项PR #219已按用户明确授权合并，merge commit `d9c428f6654914b28da707390b0f2dcf6add8f8a`；合并后test-project与Cloudflare Pages/Workers生产Build均成功。当前先收口第6项剩余验收，再进入第8项，不重复第7项。
+- 14项阶段目标严格按1→14推进。第1～5项已有实现/验收证据；第6项在PR #224分支完成候选验收（P2-COMPLETE-001～006、精确前文/选区/后文、建议预览、显式接受、安全撤销、后续编辑保护、保存到临时分支后的Git diff可见、四设备13/13），最新run `46568023791` 全绿，但PR仍Open + Draft、未进入main。合并main会触发生产Worker部署，需用户单独授权。第7项PR #219已按用户明确授权合并，merge commit `d9c428f6654914b28da707390b0f2dcf6add8f8a`；合并后test-project与Cloudflare Pages/Workers生产Build均成功。第6项合并后再进入第8项，不重复第7项。
 - GitHub PR 状态快照：218 total；20 open（全部Draft）、48 merged、150 closed unmerged。PR #153、#203已确认重复；PR #213关闭保留素材；PR #175仍open并继续作为第10项素材审计。
 - 所有分支均是功能素材；Closed/Draft/冻结不自动排除。必须按 base/head SHA、patch、main当前实现和真实验收证据查重，只提取main缺失的独有增量。
 - 不重复实现已验收功能；仅可复现回归或安全漏洞允许重新开工。不要重复执行已通过的四设备Playwright和GitHub E2E，除非代码相关变更或出现回归。
@@ -158,10 +158,11 @@
 
 
 ## 2026-12-01 PR #224 / PR #219 最新事实
-
 - PR #219 已合并：`d9c428f6654914b28da707390b0f2dcf6add8f8a`。合并后 test-project run `46565480000` success，Cloudflare Pages success，Cloudflare Workers production Build `4bbd05a9-da04-4f01-aa2c-7175c19f4c9d` success。该次生产部署有用户明确授权。
-- PR #224（`workbench/completion-undo-20261201`）head `7948bac29d901645c9aee884f2463e013df50cc4`，Open + Draft。run `46566054467`：663/663 Node、0 skipped、Build、四组 Playwright 各 13/13、GitHub lifecycle E2E、Workbench merge/CAS E2E 全部成功；Pages Preview run `46566075179` 成功并 HTTP 200。
-- PR #224 的 Cloudflare Workers Builds 外部失败 Build ID `7ccbe785-669c-4623-a6ea-ea3f3d2e5eea`：只读诊断 run `46566500687` 证实 `npm run build` 成功，`wrangler preview` 因缺少 `previews.kv_namespaces` 配置失败。根目录现有 KV namespace 是生产资源，禁止将其复用作 Preview KV。未修改 Cloudflare 配置/资源、未部署生产。
-- 第6项当前剩余：补全插入后保存到临时分支时 Git diff 可见性验证；插入后用户继续编辑时撤销拒绝并保留新编辑的负向测试。完成前不标记第6项最终完成。
+- PR #224 最新 head `caa239cb31eb121ee2a90078be744b74da0b4b02`，Open + Draft，3 个文件改动，无 `worker.js`。run `46568023791`：663/663 Node、0 skipped、Build、四组 Playwright 各 13/13、GitHub lifecycle E2E、Workbench merge/CAS E2E 全部成功；Pages branch preview run `46568068415` 成功并 HTTP 200。
+- PR #224 完成候选验收：补全上下文实际包含前文、选中内容、后文；UI 预览后需显式接受；接受后可安全撤销；若用户后续编辑则拒绝覆盖；再次插入并保存到临时分支后，Git diff 可见。
+- PR #224 Cloudflare Workers Build 最新 ID `b3be3457-2081-4863-b754-ed5fe8a5da0d` 仍 failure。此前两个 Build ID `7ccbe785-669c-4623-a6ea-ea3f3d2e5eea`、`fe3d33ef-c994-487c-948c-68e282d45568` 的只读诊断 runs `46566500687`、`46567335260` 确认 `npm run build` 成功、`wrangler preview` 因缺少 `previews.kv_namespaces` 失败；根配置 KV 是生产 namespace，不能复用给 Preview。未修改 Cloudflare 配置/资源。
+- 中间 run `46567965542` 的正则语法失败已由提交 `caa239c` 修正，最新 run 全绿。
+- PR #224 尚未合并；合并 main 会触发生产 Worker trigger `npx wrangler deploy`，需用户单独授权。
 - PR #155 只有一项独有的 README 初始内容断言，没有独有 AI 补全实现；作为第4项测试素材保留。
 - PR #221 是文档更新分支，仍 Open + Draft；本轮文档同步不改 main。任何 PR 合并 main 仍会触发 Cloudflare 生产 Worker trigger，须独立授权。
