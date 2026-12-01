@@ -1111,3 +1111,10 @@ npm test
 - Cloudflare Workers Builds 外部检查在 PR head failure；在 PR base main SHA `af81d82cd8f19a1594aec5612ca400dde67052e1` 也 failure，且 PR 没改 Worker。此检查没有提供失败原因，不算通过。Cloudflare GitHub App 的 Worker 检查路径属于 production build；PR 暂不合并，直到确认不会触发未授权生产 Worker 部署或取得相应授权。
 - 本次不标记“已合并”，不标记“已部署”，不做生产部署。第7项项目自有自动化测试已全部通过；合并状态仍待处理外部部署门槛。
 - 当前完整交接和 PR/分支清单见 [PROJECT-HANDOFF-2026-12-01.md](./PROJECT-HANDOFF-2026-12-01.md)。
+
+
+## 2026-12-01 Cloudflare Workers Build 根因（PR #219）
+
+- Cloudflare check Build ID `cbc4adb8-dd03-4479-9a94-693c1b163c98` 已通过仓库 Secret `CLOUDFLARE_API_TOKEN` 的只读 API 诊断确认：Cloudflare status=`stopped`、outcome=`cancelled`；触发源是 `e2e-workbench-merge-46563150000-1-base` 临时 E2E 分支，build command `npm run build` success，deploy command `npx wrangler preview`，临时 trigger 后续被删除。它不是 main 生产构建失败，也不是 PR #219 的 Worker 编译错误；GitHub App 将取消状态显示为 failure。
+- 持久 Cloudflare Worker trigger 只包含 `main`，命令为 `npm run build` + `npx wrangler deploy`。合并 PR 到 main 会触发生产 Worker 部署。未取得用户对该生产动作的明确授权前，不合并 PR #219。
+- 诊断工作流仅使用 Cloudflare API GET；没有输出 token，没有部署或修改资源。

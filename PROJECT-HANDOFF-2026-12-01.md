@@ -195,3 +195,12 @@ PR 编号：#33–#52、#54–#57、#60、#64–#68、#70–#71、#73–#75、#8
 - 当前 main branch protection API 显示 required status checks enforcement=off；唯一活动 ruleset 为 Copilot review，不含 required status checks。Cloudflare Workers Builds 是独立外部检查，不能写成通过。
 - Cloudflare GitHub App 的 check 详情路径指向 Worker `production/builds`，该 App 描述说明 merge PR 会触发 Cloudflare 部署。因为用户未另行授权生产 Worker 部署，PR #219 暂不合并；先确认 Cloudflare Worker production side-effect 的处理边界。此暂停不代表项目自有测试失败。
 - 下一步：只处理 Cloudflare Worker Build/生产触发这一门槛；不得再重做第7项功能或重复跑已通过的四套测试。确认可在不触发未授权生产部署的前提下合并后，合并 PR #219 并记录 merge SHA；否则先由用户决定是否授权该外部生产动作。
+
+
+## 11. Cloudflare Workers Build 根因诊断（2026-12-01T03:00Z）
+
+- 使用 GitHub Secret `CLOUDFLARE_API_TOKEN` 在隔离诊断分支执行 Cloudflare API GET-only 工作流；令牌未读取、未打印。诊断 Run `46565008123` success，后续读取触发器配置的 Run `46565118812` success。
+- PR #219 的 Cloudflare check external_id/Build ID：`cbc4adb8-dd03-4479-9a94-693c1b163c98`。Cloudflare API 原始响应：status=`stopped`，build_outcome=`cancelled`；触发分支为 `e2e-workbench-merge-46563150000-1-base`，trigger name 同名；build command `npm run build` 成功，deploy command 是 `npx wrangler preview`，随后临时 trigger 被删除。该 Build 对应 GitHub 合并事务 E2E 临时分支预览清理，不是 main production Worker 部署，也不是代码编译失败。GitHub Cloudflare check 将这次取消显示为 failure；该状态不得误报成 Worker 编译失败或 PR 代码故障。
+- Cloudflare 当前持久 Worker trigger：branch includes `main`；build command `npm run build`；deploy command `npx wrangler deploy`。因此**合并到 main 会触发生产 Worker 部署**。这与 PR check 的取消原因是两个不同问题。
+- Cloudflare Worker 设置：production branch=`main`，Previews enabled=true。诊断仅调用 GET，无部署、配置修改或资源删除动作。
+- PR #219 的项目自有测试已全绿；Cloudflare 外部 failure 是 E2E preview cancellation。是否将 PR #219 合并 main 仍需用户明确授权生产部署，因为 main trigger 明确配置为 `npx wrangler deploy`。在授权前不合并、不触发生产部署。
