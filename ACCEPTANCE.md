@@ -1100,3 +1100,31 @@ npm test
 - 合并后 Pages Preview check 成功；diag-report run 46557515334 成功并生成诊断报告提交 86b337b。
 - 第 1～5 项的专属证据已记录于阶段章程；第 6 项代码补全仍在盘点/正式验收前，不标记完成。
 - Cloudflare Workers Build 外部 check 在 PR head 上长期 pending；未声称通过。它不在当前可见活动 ruleset 中，branch protection 读取接口受限（403）。
+
+## 2026-12-01 第 6 项合并与第 8 项任务检查点实施记录
+
+### 第 6 项：编辑器代码补全撤销（PR #224）
+
+- PR #224 已合并，merge commit：`0fe259424667712b15bad9074d585585d01e96f2`。
+- 合并后 main 的 test-project run `46570601916` success；Node 测试、Build checks 成功。
+- Cloudflare Pages 生产部署 check success。
+- Cloudflare Workers 生产 Build `0e08e31d-acbd-4e5d-8bfb-a961637c383e` success，部署版本 ID：`fd286f38-37c7-4dff-ac86-43ccab130f34`。
+- 本次只涉及前端和测试，没有改 `worker.js`。生产 Worker 构建/部署已由 Cloudflare check 确认成功；本记录没有独立的生产 Worker HTTP 200 探活证据，不将其写成已完成线上探活。
+
+### 第 8 项：任务级不可变检查点与显式回滚状态（PR #230，仍在 Draft）
+
+- 分支：`workbench/task-checkpoint-rollback-20261201`。
+- 最新已完整验证的代码 head：`9a6fc3c701a3e9fbec6c9fda37ca2711688a9d6e`。
+- 为 AI 临时分支持久化任务检查点：基准 ref/SHA、任务分支、任务文件原始 blob SHA；手动 Workbench 文件在首次保存时记录原始 blob SHA，后续保存不得覆盖该值。
+- 接受修改写入历史时携带检查点；回滚时校验检查点基准 SHA、文件路径和基线 blob SHA，校验不一致则在任何 GitHub 写入前拒绝。
+- 显式回滚状态为 `rolling_back`、`rolled_back`、`rollback_failed`。开始状态无法持久化时不执行回滚；回滚结果终态无法保存时不得报告成功。
+- 旧历史记录仍保留原回滚路径；不把缺少检查点的历史伪装成新格式。
+- 本次尚未把模型超时、取消、验证失败、预览失败等所有失败类型自动接入回滚；这些触发器仍是后续独立工作，不标记已完成。
+
+### PR #230 验收证据
+
+- test-project run `46572099484` success：Node TAP **668/668 pass、0 fail、0 skipped**；Build checks success；Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9 四组 Playwright 均通过；GitHub branch/PR lifecycle E2E 和 Workbench merge transaction GitHub API E2E 均通过。
+- 同一代码 head 的 branch preview run `46572138010` success：临时 Pages Preview 部署成功、curl HTTP 200、Playwright 打开预览成功。
+- Cloudflare Pages PR Preview check success。
+- Cloudflare Workers Builds 外部 Preview check 与仓库自己的 Build checks 分开记录；在确认其最终状态/原因前，不把它记为通过。
+- PR #230 仍为 Draft，未合并 main，未生产部署。合并该 PR 会修改 `worker.js` 并触发生产 Worker 部署；必须完成外部 Preview 检查归因和发布门禁后再处理。
