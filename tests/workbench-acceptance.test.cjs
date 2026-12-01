@@ -311,6 +311,16 @@ test('ACCEPTANCE WORKBENCH-PREVIEW-SCOPE-01: Workbench only exposes this reposit
 });
 
 
+test('ACCEPTANCE PLAYWRIGHT-DEPS-01: browser OS dependency installation has a hard timeout and emits periodic diagnostics', () => {
+  const workflow = fs.readFileSync(path.join(root, '.github/workflows/test-project.yml'), 'utf8');
+  assert.match(workflow, /timeout --signal=TERM --kill-after=30s 12m npx playwright install-deps chromium webkit/);
+  assert.match(workflow, /while kill -0 "\$install_pid"/);
+  assert.match(workflow, /tail -n 20 "\$INSTALL_LOG"/);
+  assert.match(workflow, /APT\/dpkg process snapshot/);
+  assert.match(workflow, /\/var\/log\/apt\/term\.log/);
+  assert.match(workflow, /Playwright OS dependency installation failed or exceeded 12 minutes/);
+});
+
 test('ACCEPTANCE WORKBENCH-PAGES-PREVIEW-03: Pages workflow verifies the immutable deployment URL and retains a bounded branch alias for diagnostics', () => {
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/deploy-branch-preview.yml'), 'utf8');
   assert.match(workflow, /github\.event\.inputs\.request_id/);

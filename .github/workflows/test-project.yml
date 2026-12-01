@@ -74,12 +74,39 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1-browsers-v2
 
-      - name: Install Chromium and WebKit for iPhone and iPad emulation
+      - name: Install Chromium and WebKit system dependencies with diagnostics
         if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
         shell: bash
         run: |
           set -euo pipefail
-          npx playwright install-deps chromium webkit
+          INSTALL_LOG=/tmp/playwright-install-deps.log
+          echo "Starting Playwright Chromium + WebKit OS dependency installation (12-minute hard limit)."
+          timeout --signal=TERM --kill-after=30s 12m npx playwright install-deps chromium webkit >"$INSTALL_LOG" 2>&1 &
+          install_pid=$!
+          while kill -0 "$install_pid" 2>/dev/null; do
+            sleep 60
+            if kill -0 "$install_pid" 2>/dev/null; then
+              echo "::notice::Playwright OS dependency installation is still running; latest output:"
+              tail -n 20 "$INSTALL_LOG" || true
+              echo "::notice::APT/dpkg process snapshot:"
+              ps -eo pid,etime,stat,comm,args | grep -E '[a]pt-get|[d]pkg|[p]laywright' | tail -n 12 || true
+            fi
+          done
+          set +e
+          wait "$install_pid"
+          install_status=$?
+          set -e
+          cat "$INSTALL_LOG"
+          if [ "$install_status" -ne 0 ]; then
+            echo "::error::Playwright OS dependency installation failed or exceeded 12 minutes (exit $install_status)."
+            echo "APT history tail:"
+            tail -n 80 /var/log/apt/history.log 2>/dev/null || true
+            echo "APT terminal log tail:"
+            tail -n 120 /var/log/apt/term.log 2>/dev/null || true
+            echo "Package-manager process snapshot:"
+            ps -eo pid,etime,stat,comm,args | grep -E '[a]pt-get|[d]pkg|[u]nattended' || true
+            exit "$install_status"
+          fi
           if node <<'NODE'
           const fs = require('node:fs');
           const { chromium, webkit } = require('@playwright/test');
@@ -89,7 +116,7 @@ jobs:
           );
           NODE
           then
-            echo "Playwright Chromium and WebKit cache hit; browser downloads skipped."
+            echo "Playwright Chromium and WebKit browser cache hit; browser downloads skipped."
           else
             echo "Playwright browser cache incomplete; installing Chromium and WebKit."
             npx playwright install chromium webkit
