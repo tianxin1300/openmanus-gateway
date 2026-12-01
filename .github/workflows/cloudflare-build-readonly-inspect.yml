@@ -61,6 +61,24 @@ jobs:
           logs_status="$(curl -sS -o /tmp/cf-build-logs.json -w '%{http_code}' "$logs_url" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Accept: application/json")"
           echo "Cloudflare logs API HTTP status: $logs_status"
           if [ "$logs_status" = "200" ]; then
+            cursor="$(python3 -c 'import json; d=json.load(open("/tmp/cf-build-logs.json")); print((d.get("result") or {}).get("cursor") or "")')"
+            truncated="$(python3 -c 'import json; d=json.load(open("/tmp/cf-build-logs.json")); print(str((d.get("result") or {}).get("truncated", "unknown")))')"
+            echo "Cloudflare log page truncated: $truncated; next cursor present: $([ -n "$cursor" ] && echo yes || echo no)"
+            if [ -n "$cursor" ]; then
+              curl -sS --get --data-urlencode "cursor=$cursor" -o /tmp/cf-build-logs-next.json "$logs_url" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Accept: application/json"
+              python3 - <<'PY' | tee /tmp/cf-build-log-next-extract.txt
+          import json,re
+          d=json.load(open('/tmp/cf-build-logs-next.json'))
+          r=d.get('result') or {}
+          lines=r.get('lines') or []
+          redactions=[(re.compile(r'(?i)(authorization\\s*:\\s*bearer\\s+)\\S+'),r'\\1[REDACTED]'),(re.compile(r'(?i)(token|secret|password|api[_-]?key)(\\s*[:=]\\s*)[^\\s,;]+'),r'\\1\\2[REDACTED]'),(re.compile(r'\\b[A-Fa-f0-9]{32,}\\b'),'[REDACTED_HEX]')]
+          for item in lines:
+            line=' '.join(str(x) for x in item) if isinstance(item,list) else str(item)
+            for rx,repl in redactions: line=rx.sub(repl,line)
+            print(line[:1200])
+          print('Next page line count:',len(lines),'truncated:',r.get('truncated'))
+          PY
+            fi
             python3 - <<'PY' | tee /tmp/cf-build-log-extract.txt
           import json,re
           d=json.load(open('/tmp/cf-build-logs.json'))
