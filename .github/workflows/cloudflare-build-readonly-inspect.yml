@@ -54,6 +54,33 @@ jobs:
           out["errors"]=d.get("errors") or []
           print(json.dumps(out,ensure_ascii=False,indent=2))
           PY
+          logs_url="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/builds/builds/$BUILD_UUID/logs"
+          logs_status="$(curl -sS -o /tmp/cf-build-logs.json -w '%{http_code}' "$logs_url" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Accept: application/json")"
+          echo "Cloudflare logs API HTTP status: $logs_status"
+          if [ "$logs_status" = "200" ]; then
+            python3 - <<'PY' | tee /tmp/cf-build-log-extract.txt
+          import json,re
+          d=json.load(open('/tmp/cf-build-logs.json'))
+          r=d.get('result')
+          if isinstance(r,dict):
+            entries=r.get('logs') or r.get('lines') or r.get('items') or []
+            if not entries: print('Log response fields: '+', '.join(sorted(r.keys())))
+          elif isinstance(r,list): entries=r
+          else: entries=[]
+          keep=re.compile(r'error|failed|failure|cancel|npm|wrangler|build|install|exit|timeout|terminated|skip',re.I)
+          redactions=[(re.compile(r'(?i)(authorization\\s*:\\s*bearer\\s+)\\S+'),r'\\1[REDACTED]'),(re.compile(r'(?i)(token|secret|password|api[_-]?key)(\\s*[:=]\\s*)[^\\s,;]+'),r'\\1\\2[REDACTED]'),(re.compile(r'\\b[A-Fa-f0-9]{32,}\\b'),'[REDACTED_HEX]')]
+          count=0
+          for e in entries:
+            line=e if isinstance(e,str) else str(e.get('message') or e.get('line') or e.get('text') or e.get('log') or '') if isinstance(e,dict) else ''
+            if not keep.search(line): continue
+            for rx,repl in redactions: line=rx.sub(repl,line)
+            print(line[:1200]); count+=1
+            if count>=100: break
+          if count==0: print('No matching diagnostic log lines in first returned page.')
+          PY
+          else
+            echo "Build logs unavailable through this token/API (HTTP $logs_status); response body suppressed." | tee /tmp/cf-build-log-extract.txt
+          fi
           {
             echo "## Cloudflare Build read-only inspection"
             echo "- Build UUID: $BUILD_UUID"
