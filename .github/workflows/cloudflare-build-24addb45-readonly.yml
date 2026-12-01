@@ -50,7 +50,47 @@ jobs:
                   print('Cloudflare API HTTP error:', error.code)
                   print('Cloudflare API response:', detail[:1200].replace(token, '[REDACTED]'))
                   raise
-          payload = get_json(base)
+          try:
+              payload = get_json(base)
+          except urllib.error.HTTPError as error:
+              if error.code != 404:
+                  raise
+              listing_url = f'https://api.cloudflare.com/client/v4/accounts/{account}/builds/workers/{os.environ["WORKER_TAG"]}/builds?per_page=100&page=1'
+              listing = get_json(listing_url)
+              if listing.get('success') is not True:
+                  raise SystemExit('Cloudflare Worker build listing API returned errors: ' + json.dumps(listing.get('errors') or [])[:1200])
+              raw = listing.get('result') or []
+              entries = raw if isinstance(raw, list) else raw.get('builds', []) if isinstance(raw, dict) else []
+              def meta(item): return item.get('build_trigger_metadata') or {}
+              candidates = [item for item in entries if str(item.get('build_uuid') or item.get('id') or '') == build_id or str(meta(item).get('commit_hash') or '') == os.environ['TARGET_COMMIT']]
+              print('Exact Build UUID was not found; listed Worker builds:', len(entries))
+              for item in candidates[:10]:
+                  print('MATCH:', json.dumps({
+                      'build_uuid': item.get('build_uuid') or item.get('id'),
+                      'status': item.get('status'),
+                      'build_outcome': item.get('build_outcome'),
+                      'branch': meta(item).get('branch'),
+                      'commit_hash': meta(item).get('commit_hash')
+                  }, ensure_ascii=False))
+              if not candidates:
+                  summary = [
+                      '## Cloudflare Build read-only diagnostic',
+                      '',
+                      f'- Check Build ID: `{build_id}`',
+                      '- Exact Build UUID lookup: HTTP 404 (not found)',
+                      f'- Worker tag queried: `{os.environ["WORKER_TAG"]}`',
+                      f'- Listed builds returned: `{len(entries)}`',
+                      f'- Target commit match: `0`',
+                      '- API operations: GET build metadata + GET Worker build list only',
+                      '- Cloudflare deploy/resource mutation: none'
+                  ]
+                  pathlib.Path(os.environ['GITHUB_STEP_SUMMARY']).write_text('\\n'.join(summary) + '\\n', encoding='utf-8')
+                  (out / 'build-list.json').write_text(json.dumps(entries, indent=2), encoding='utf-8')
+                  raise SystemExit(0)
+              result = candidates[0]
+              build_id = str(result.get('build_uuid') or result.get('id') or build_id)
+              base = f'https://api.cloudflare.com/client/v4/accounts/{account}/builds/builds/{build_id}'
+              payload = {'success': True, 'result': result}
           if payload.get('success') is not True:
               raise SystemExit('Cloudflare Build status API returned errors: ' + json.dumps(payload.get('errors') or [])[:1200])
           result = payload.get('result') or {}
