@@ -1426,7 +1426,7 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 仓库：`tianxin1300/openmanus-gateway`
 - main 基线：`ec563c7eed32bf5a5d0df775e5c47427c1a77ea1`（本次文档分支从此 SHA 创建）
 - 本次状态快照：2026-12-02 UTC；PR #293 已合并，文档更新本身尚待独立 PR 验收。
-- 不进行生产部署；本次只更新文档与进行只读 GitHub/Cloudflare 构建诊断。
+- 本轮未发起生产部署或 Cloudflare 写操作。历史上 PR #259 于 2026-12-01 意外自动合并后，确实发生了 main 的 Pages 生产部署与 Worker 100% 流量版本切换；只读 run `46670277217` 的日志明确记录 Worker version `614`（`bcead765-b164-487d-8fad-559d91327c43`）和两个 Pages URL HTTP 200。该事件不是本轮操作；不得再写“从未发生生产部署”。任何回滚或后续生产变更须等待用户明确授权。
 
 ### 14 项阶段目标：当前权威状态
 
