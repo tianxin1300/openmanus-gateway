@@ -96,3 +96,12 @@
 - 当前开放 PR 数量 20；其余所有 Draft/冻结 PR 继续参加素材审计。
 - 文档提交 `6d56b68707926e2dc84cf893b17e7892234ccfa1` 的 test-project Run `46520220977`：664/664 Node pass、0 skipped，Build success；Preview/Playwright/GitHub lifecycle/Workbench E2E skipped。
 - 无生产部署。
+
+
+## 2026-12-01 重启分支最新进度（真实 Actions 证据）
+
+- main 基线仍为 `8cc5c063f2955a1d74b5a24dc486deaed86c18fb`；工作分支 `restart/phase2-roadmap-20261201` 当前包含阶段章程、十项硬约束审计，以及 E2E task_id 契约修复。
+- 14 项顺序中的第 1 项项目全景、第 2 项自动调试、第 3 项聊天到项目 Agent 交接，已由真实隔离 Worker E2E run `46544682773` 验证通过；Node/Build run `46521259563` 为 664/664 pass、0 fail。
+- 第 4 项仅后端文件读写/验证/清理通过，移动端 UI 与 iPhone/iPad Playwright 仍待验收。
+- E2E 期间发现测试脚本漏传 task_id，已修测试脚本而非放宽 Worker 任务身份校验。隔离 Worker、DO、临时分支清理成功；main 未变，无生产部署。
+- 下一步：按顺序盘点第 4 项现有 UI/文件树/编辑器与 Playwright 测试，确认差异后再实施最小补充。
