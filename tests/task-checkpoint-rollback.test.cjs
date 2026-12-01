@@ -118,3 +118,19 @@ test('P2-CHECKPOINT-004: rollback phases remain visible as distinct terminal sta
   assert.equal(sandbox.label('rolled_back'), '已回滚');
   assert.equal(sandbox.label('rollback_failed'), '回滚失败');
 });
+
+
+test('P2-CHECKPOINT-009: AI task persists the base checkpoint before staging and rejects stale branch blobs', () => {
+  const start = worker.indexOf('async function codeProject(');
+  const end = worker.indexOf('async function codeConfirm(', start);
+  assert.ok(start >= 0 && end > start);
+  const project = worker.slice(start, end);
+  const checkpoint = project.indexOf('const checkpointFiles = Object.fromEntries');
+  const persisted = project.indexOf('await codeTaskRecord(env, user, scopeRepo, taskId', checkpoint);
+  const read = project.indexOf('await codeGetFile(env, proj.repo, path, temp.branch)', persisted);
+  const compare = project.indexOf('current.sha !== expectedBlob', read);
+  const write = project.indexOf('await codeUpdateFile(env, proj.repo, path, final.out[path]', compare);
+  assert.ok(checkpoint >= 0 && persisted > checkpoint);
+  assert.ok(read > persisted && compare > read && write > compare);
+  assert.match(project.slice(compare, write), /checkpoint_conflict/);
+});
