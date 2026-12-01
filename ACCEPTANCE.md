@@ -1414,3 +1414,80 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 授权覆盖 `worker.js`、前端文件、API/路由、工作流、测试及配套文档；仍必须先检查 main 与现有分支，优先最小差异，避免重复实现，不引入路线外功能或新框架。
 - 执行规则：在临时分支实施；补充针对性回归测试；运行相关测试及项目要求的完整验证；检查失败日志并修复；CI/预览验收通过后再按既定流程合并 main。未经明确要求，不直接改 main、不做生产部署、不写入生产密钥或资源。
 - 该授权不等于允许扩大功能范围；每项改动必须能对应路线目标、已确认缺口或修复测试所需的最小变更。若遇到不可逆外部操作、生产资源变更或超出路线范围的功能，仍需另行确认。
+
+
+---
+
+## 2026-12-02 UTC — 权威状态增量：14 项路线、PR 全量清点与不可重复清单
+
+> 本节是本文件前面历史状态的 superseding snapshot。保留所有历史验收记录，不回写抹除旧失败；当前状态以本节记录的 main SHA、PR API 和 run 为准。下次续作先刷新 GitHub API。
+
+### 当前基线
+- 仓库：`tianxin1300/openmanus-gateway`
+- main 基线：`ec563c7eed32bf5a5d0df775e5c47427c1a77ea1`（本次文档分支从此 SHA 创建）
+- 本次状态快照：2026-12-02 UTC；PR #293 已合并，文档更新本身尚待独立 PR 验收。
+- 不进行生产部署；本次只更新文档与进行只读 GitHub/Cloudflare 构建诊断。
+
+### 14 项阶段目标：当前权威状态
+
+| 项 | 阶段目标 | 当前状态 | 已合并依据 / 下一步 |
+|---:|---|---|---|
+| 01 | 项目全景 | 已完成 | PR #215 已合并；P2-CONTEXT / P2-OVERVIEW 测试覆盖已在 main。只对新回归或安全漏洞重开。 |
+| 02 | 自动调试 | 主链已实现，仍保留边界验收 | main 已有失败诊断、修复、重验、次数上限、回滚/恢复保护；不另造调试器。仅补可复现缺口。 |
+| 03 | 聊天与干活打通 | 已完成 | PR #215 等已合并；task_id、项目/分支关联已在 main。只修复关联丢失回归。 |
+| 04 | 可工作的文件编辑器 | 自动化覆盖已具备；实机验收待用户设备 | Monaco/textarea fallback、文件树、保存、预览/运行链已有；Playwright 模拟不等于 iPhone/iPad 实机验收。 |
+| 05 | 个人偏好记忆读取 | 已完成 | PR #215；P2-PREF 覆盖读取、编辑、隔离等。不可重复实现偏好存储。 |
+| 06 | 编辑器代码补全 | 已完成 | PR #224 合并；PR #293 又修复陈旧光标/选区插入。只对新回归重开。 |
+| 07 | 手机端顺手操作 | 已完成 | PR #219 合并；保留真实运行日志，不恢复 echo-only 假终端。 |
+| 08 | 改动预览与撤销 | 已完成 | PR #239、#255 合并；不可变任务检查点、文件 blob 基线、KV 读取失败关闭均在 main。 |
+| 09 | 执行前确认与权限边界 | 已完成 | PR #259 合并；owner gate 前置和敏感操作权限测试在 main。 |
+| 10 | 任务状态与实时日志 | 已完成 | PR #262 等已合并；RUN-LIFECYCLE-01～22、TASK-WORKFLOW-01～11 与 RUN-ISOLATION-12 在 main。不得重做 task_id/phase/log lineage。 |
+| 11 | 测试结果闭环与精准相关测试重跑 | 已合并实现，按新回归维护 | PR #267/#276/#281 已合并；失败诊断、request_id 关联、重试上限、相关测试选择/验证链已进入 main。全量 CI 与 targeted rerun 是不同证据，不能混称。 |
+| 12 | 项目上下文与聊天记忆 CRUD | 已完成 | PR #283 合并：项目上下文编辑/清空、项目聊天记忆管理 UI/API、个人偏好清空等已纳入；Preview KV 独立配置已提交。只修复新回归。 |
+| 13 | 上下文安全补全 | 已完成 | PR #293 合并，SHA `1f122ed55a8d10265da08302613b87af30e715b3`；光标/选区变化后拒绝旧建议插入，并有移动端回归。 |
+| 14 | 手机上的安全编辑体验 | 部分完成，待提取剩余唯一差异 | main 已有移动端编辑器、软换行 fallback、保存/预览与日志布局；PR #150 已关闭未合并，不能整支合并。PR #136 是测试扩展素材，不是产品功能。先核对 main 缺口和 #136/#150 独有测试，再只补真实缺口；实机确认单列。 |
+
+### PR 全量真实状态（GitHub API 全量分页）
+- 本次读取并去重：294 个 PR；Open 2、Merged 66、Closed 未合并 226。
+- 已合并 PR（66）：`1–32, 53, 58, 59, 62, 63, 72, 76–82, 105, 208, 215, 219, 224, 239, 255, 257, 259, 262, 266, 267, 270, 275, 276, 279, 280, 281, 283, 290, 293`。以 GitHub 的 merged_at 为准，不以分支是否仍存在判定。
+- Closed 未合并 226 个：其中 191 个为标题以 `[E2E cleanup]` 开头的一次性测试清理 PR，不是产品分支，不重开、不合并；其余 35 个功能/文档候选为：
+  `#57 #60 #65 #67 #73 #86 #111 #114 #126 #132 #141 #144 #148 #150 #153 #155 #157 #165 #167 #170 #175 #203 #210 #213 #214 #221 #230 #233 #240 #245`。
+- 当前唯一 Open PR：
+  - #272 — `docs/handoff-postmerge-incident-20261201`，Draft，base main，head `9c7cbf6810095cd486814e0b53585c068596595e`。其正文声称生产 Pages/Worker 部署和 100% 流量已验证，但这些内容不能由该 PR 的文档差异证明；不直接合并，当前权威文档分支将以 main 实际状态重新记录。
+  - #136 — `code/workbench-541-expansion-20261129`，Draft，base `code/workbench-behavior-tests-20261129`（不是 main），head `19320c7cd4feb28fa0e2e40293c094953c5c2e82`。11 个文件、约 1,777 additions；包含 L1 VM 测试、L2 Pages mobile checks、L4 临时 Worker/KV/SQLite DO 运行测试和计划文档。PR 自身声明 L4 曾在 KV value setup 返回 HTTP 404，未证明 110 项真实运行测试通过。作为测试素材保留，先拆分与 main 的差异，不整支合并。
+- 最近关闭但未合并的素材：
+  - #155 AI completion 原始实现、#150 mobile edit/run UI 流程：均已关闭未合并。#293 的光标位置修复已合并；不得重复引入整套 AI completion 或编辑器。仅在 main 实际缺少且可证明的用例时提取。
+  - #272 仍 open；#136 仍 open。所有关闭 PR 和其分支仍可作为历史素材，但不能将 closed 误记为 merged。
+
+### 已合并与重复分支清单
+- 已合并功能基线：#215（第1–5项整合）、#219（移动端操作）、#224（代码补全基础）、#239/#255（任务检查点与 KV fail-closed）、#259（权限边界）、#262（任务 lineage 测试）、#267/#276/#281（测试闭环）、#283（项目/聊天记忆 CRUD）、#293（陈旧光标插入保护）。
+- 已被 main 覆盖或应作为差异素材的分支：#111/#114/#126/#175/#210（任务 lineage/lifecycle）；#230/#233/#240（检查点/回滚）；#150/#155（编辑器与补全）；#153（偏好记忆）；#141（项目全景）。除非 compare main 证明独有且未覆盖，不再整支合并。
+- 用户明确淘汰的 SearXNG 供应商方案 #132：不移植，不把它当作第14项或搜索能力的必选实现。
+- 不将 PR #272 的生产部署叙述当成事实来源；必须使用 Cloudflare/Pages/Worker 当前真实检查和可核验部署记录。
+
+### 测试与失败记录（保留失败，不抹除）
+- PR #281：完整验收 run `46685976217` 成功，Node/Build/四设备 Playwright/GitHub lifecycle/Workbench merge transaction E2E 通过；合并后 main push run `46690133112` 成功，但其中按工作流配置跳过的四设备与 GitHub E2E 不得记为 post-merge 重跑。
+- PR #283：最终完整验收成功；Node 701/701，Build、四设备 Playwright、GitHub lifecycle、Workbench merge transaction、Pages Preview HTTP 200、Worker Preview Build 均成功。APT 镜像停滞的失败 run `46707453239` 已由 PR #283 提交 `16443ee` 修复；原 12 分钟安装硬限制保留，成功 Azure 镜像下载约 9 秒。Preview 使用独立 KV `openmanus-gateway-pr-preview`，不得改用生产 KV。
+- PR #293：旧 head run `46728098836` 中 `tests/workbench-ui.spec.cjs:717` AI completion 用例失败（预期当前光标位置插入，实际未变）；后续修复后最新完整 run `46732115728` 的 Node、Build、Pages Preview、四设备 Playwright、GitHub lifecycle、Workbench merge transaction 全部通过。PR #293 已 squash merge，merge SHA `1f122ed55a8d10265da08302613b87af30e715b3`。
+- PR #293 Cloudflare Workers Builds 的 Build ID `80f70354-9297-4ca9-924d-6549f52ec389` outcome 为 cancelled；只读诊断显示其对应 Workbench E2E 临时分支构建，在 E2E 清理临时分支时被取消；不是 PR #293 编译错误。独立 Worker Preview Build 成功。不能把 cancelled 记作 success，也不能误报为代码失败。
+- PR #293 合并后 main SHA 当前快照 `ec563c7eed32bf5a5d0df775e5c47427c1a77ea1`；main check-runs：Cloudflare Pages success、Cloudflare Workers Builds success；另有 `Validate and dispatch one authorized phase workflow` skipped，skip 不是通过也不是失败。
+- PR #283 之前 Worker Build 缺失 `previews` block 的旧错误 Build `4bca49ac-6f1e-46a2-b74f-b20eb4569eff` 已被 PR #283 修复；不得重复追查旧错误。
+- 真实 iPhone/iPad 实机验收未由 Playwright 模拟替代；仍需用户在设备上按既定四项清单确认。
+
+### 下一步执行任务
+1. 完成当前文档 PR：校验本增量文档没有覆盖历史记录、没有未经核实的生产部署表述；运行文档 guard、Node、Build、四设备 Playwright、GitHub lifecycle 与 Workbench merge E2E、Pages Preview HTTP 200。通过后合并并核验 main。
+2. 对 PR #136 做文件级/用例级差异审计：将其 L1/L2/L4 测试逐一与 main 现有测试和 110 项 Runtime matrix 去重；尤其查明 KV setup HTTP 404 的确切 API 响应/权限/资源原因。只提取真正缺失的测试，不直接合并 48-commit stacked branch。
+3. 对第14项只做真实缺口：核对手机端保存/未保存提示、编辑状态保留、搜索/路径导航和运行日志布局在 main 的现状；不因 PR #150/#136 存在就重做 UI。
+4. 逐个处理关闭 PR 素材时，始终遵循“历史验收 → main 实现 → 所有相关 PR → 唯一差异 → 测试 → 合并 → 文档”；不以 PR 数量为目标，不重复提交相同失败文件。
+
+### 不可重复执行事项
+- 不重复实现第1–10项已合并能力；第11–13项只对真实回归/安全漏洞重开；第12项项目上下文 CRUD 不重复开发。
+- 不整支合并落后 main 的堆叠 PR；不把 closed 当 merged；不因分支仍存在就再次合并。
+- 不重装 Playwright 浏览器；先命中 main cache `Linux-X64-playwright-1.56.1-browsers-v2`。
+- 保留 Playwright/系统依赖安装 12 分钟硬限制，不通过延长 timeout 掩盖镜像停滞。
+- 不复用生产 KV；PR Preview KV 与生产 KV 必须分离。
+- 不执行生产 Pages/Worker 部署，不修改生产 Cloudflare 资源/流量，除非用户明确授权。
+- 不把 Pages HTTP 200 等同 Worker Preview 成功；不把 Cloudflare cancelled/skipped 状态写成 success。
+- 不将 Playwright 仿真称为实体 iPhone/iPad 验收。
+- 不恢复 echo-only 假终端、不引入新框架、不改无关 UI、不引入被用户淘汰的 SearXNG 方案。
+- 真实设备/iPad验收项目：6阶段链绿、本地预览可见、编辑器自动换行、键盘不遮挡终端；只记录用户实际确认结果。
