@@ -93,7 +93,7 @@ jobs:
           except Exception as e:
               print("GitHub deployment workflow history: unavailable (" + type(e).__name__ + ")")
 
-          pages = get_json("Pages deployment history", f"/accounts/{account}/pages/projects/zhineng/deployments?per_page=20")
+          pages = get_json("Pages deployment history", f"/accounts/{account}/pages/projects/zhineng/deployments?env=production&per_page=20")
           if isinstance(pages, list):
               prod = [d for d in pages if d.get("environment") == "production"]
               prev = [d for d in pages if d.get("environment") != "production"]
