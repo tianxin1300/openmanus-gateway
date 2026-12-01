@@ -1913,9 +1913,16 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   let savedCheckpoint = old.checkpoint && typeof old.checkpoint === "object" ? old.checkpoint : null;
   if (checkpoint && typeof checkpoint === "object") {
     const incomingBase = String(checkpoint.base_sha || ""), incomingBranch = String(checkpoint.branch || "");
-    if (savedCheckpoint && (String(savedCheckpoint.base_sha || "") !== incomingBase || String(savedCheckpoint.branch || "") !== incomingBranch)) return null;
-    if (!savedCheckpoint && /^[0-9a-f]{40}$/i.test(incomingBase) && /^code\/[A-Za-z0-9._/-]+$/.test(incomingBranch)) {
-      savedCheckpoint = { version: 1, base_ref: String(checkpoint.base_ref || "main"), base_sha: incomingBase, branch: incomingBranch, created_at: String(checkpoint.created_at || new Date().toISOString()), files: {} };
+    const incomingBaseRef = String(checkpoint.base_ref || "main");
+    if (checkpoint.version != null && Number(checkpoint.version) !== 1) return null;
+    if (savedCheckpoint && (
+      Number(savedCheckpoint.version) !== 1 ||
+      String(savedCheckpoint.base_sha || "") !== incomingBase ||
+      String(savedCheckpoint.base_ref || "main") !== incomingBaseRef ||
+      String(savedCheckpoint.branch || "") !== incomingBranch
+    )) return null;
+    if (!savedCheckpoint && /^[0-9a-f]{40}$/i.test(incomingBase) && codeVerifyRef(incomingBaseRef) && /^code\/[A-Za-z0-9._/-]+$/.test(incomingBranch)) {
+      savedCheckpoint = { version: 1, base_ref: incomingBaseRef, base_sha: incomingBase, branch: incomingBranch, created_at: String(checkpoint.created_at || new Date().toISOString()), files: {} };
       const initialFiles = checkpoint.files && typeof checkpoint.files === "object" ? checkpoint.files : {};
       for (const [path, entry] of Object.entries(initialFiles)) {
         if (!codePathOk(path) || codePathProtected(path) || !entry || typeof entry !== "object") continue;
