@@ -435,3 +435,13 @@
 - 因此这条 Workers Builds 红叉是 E2E 临时分支的取消记录，不是 PR #314 代码构建错误；不应改业务代码或生产配置来处理它。
 - PR #314 当前 head `9391e067911ed1d627fb9c6e0f597fe19c84b7e0`，Open + Draft、mergeable=true。该 head 的 test-project run [46762444774](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46762444774) 当时 Node/Build/Pages preview/readiness 已成功，四设备 Playwright 仍运行中；待最终状态确认。
 - 未改 main、未合并、未触发生产部署。若要减少此类噪音，后续需单独协调 Workbench E2E 临时 refs 清理与 Cloudflare Builds 自动触发，不属于本次 Issue Agent 修复范围。
+
+
+## 2026-12-01 23:09 UTC — PR #314 收口 / PR #319 继续状态
+
+- PR #314 已合并：`d106010978df0667327077f36f098dff29e9d2ff`。合并后 main test run [46765839905](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46765839905) 为 709/709 Node tests、0 fail，build success；report [46765839794](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46765839794) success。main push run 中设备 Playwright / Preview / GitHub lifecycle / Workbench E2E 是 skipped，不能冒充已跑。
+- Cloudflare Workers Build `de245cc5-16a5-4e7c-8480-5c59f127a765` 通过仓库 `CLOUDFLARE_API_TOKEN` 只读查询确认 `stopped/cancelled`。`npm run build` 成功，取消发生于 `npx wrangler preview` deploy 阶段；Cloudflare 未提供取消发起方/明确原因。未触发生产 Worker 部署。
+- 临时只读诊断 PR #323 已关闭未合并，诊断 workflow 已从其分支删除；PR #69 未修改。
+- PR #319（秘密隔离）保持 Draft、未合并。Run [46764226040](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46764226040)：Node tests/build success，iPhone 14 Chromium、iPhone 14/iPhone 13 Pro/iPad 9 WebKit E2E success，GitHub PR lifecycle E2E success；Workbench merge transaction E2E 失败的根因是测试期间 main 从 `6924365...` 变为 `7968759...`（PR #314 合并及随后诊断报告提交），属于并发基线变化，不是秘密隔离断言失败。
+- PR #319 的 Cloudflare Workers Build UUID `b5bbf101-da9c-4b55-be75-ccdc0a20c32b` 仍为 failure，尚未读取其 Cloudflare 详情/日志，不能归类。PR #319 当前不得合并。
+- 第7项秘密隔离仍未销项：当前 PR 只覆盖 Workbench E2E 的两个凭据路径与静态回归断言；还需核查 `.github/workflows/code-auto-debug-cloudflare-e2e.yml` 等其它 workflow、stdout/stderr/JSON/异常/summary/artifact/PR 的 canary 扫描与失败阻断，并取得隔离 Cloudflare E2E 证据。
