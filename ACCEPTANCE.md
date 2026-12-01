@@ -1481,3 +1481,11 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 元数据指向临时分支 `e2e-workbench-merge-46764226040-1-base`、SHA `490b1e16ae1f9df24a41b98ec7b639c24e1eea6e`；`npm run build` 成功，随后 `npx wrangler preview` 在 deploying 阶段被取消。
 - PR #319 Workbench merge E2E 日志记录 23:02:16 已完成 disposable merge 与 cleanup；Cloudflare Build 于 23:02:06 创建、23:02:19 进入 deploying、23:02:40 停止。时间、临时分支名与 SHA 相符，强烈支持 Cloudflare 对已清理 E2E 临时分支的 Preview 构建自动取消这一解释；Cloudflare 没有提供取消发起者字段，故不声称已获得取消发起方的直接审计记录。
 - 因此 PR #319 的两个红叉分别为：Workbench E2E 检测到 main 并发变化；Cloudflare Workers Preview 对 disposable E2E branch 的构建被取消。两者都不是 PR #319 新增 secret mask / Wrangler secret 注入静态回归断言失败。PR #319 仍需解决真实秘密隔离覆盖缺口后再验收。
+
+
+### 第7项新增缺口与 PR #319 扩围（2026-12-01 23:14 UTC）
+
+- 全仓 14 个 Actions workflow 静态扫描发现 `.github/workflows/deploy-worker-preview.yml` 也生成 `goodToken` / `otherToken`，但旧顺序是先写 Cloudflare KV、再写 `GITHUB_ENV`，最后才注册 `add-mask`。
+- 已在 PR #319 临时分支将两个 token 的 `add-mask` 移到生成后、首次 KV 写入及 GITHUB_ENV 持久化之前；扩展 `tests/workbench-secret-isolation.test.cjs`，增加顺序回归断言。
+- 最新 head `c2ca08a668959e482bb7911da3b1e853d0fee63d` 的 test-project run [46767869132](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46767869132) 已完成 Node tests 与 Build checks；Playwright/后续 E2E 仍执行中，最终结果待定。
+- `.github/workflows/code-auto-debug-cloudflare-e2e.yml` 已静态核对：`WORKER_TEST_TOKEN` 与 `BOOTSTRAP_SECRET` 均在写入 `GITHUB_ENV` 前 mask，OpenRouter/GitHub 凭据通过 Wrangler secret stdin 注入；本次未发现同类 mask 顺序缺口。但这不替代完整 canary 输出面扫描。
