@@ -784,7 +784,13 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
     }
     return { ok: false, orphaned: false, branch: made.branch, msg: "临时分支记录保存失败，已清理刚创建的 GitHub 分支：" + (error && error.message || "KV 写入失败") };
   }
-  await codeTaskRecord(env, user, repo, taskId, { project, status: "running", stage: "branch_created", branch: record.branch, base_branch: record.baseBranch, base_sha: record.baseCommit, event: { type: "branch_created", branch: record.branch, base_sha: record.baseCommit } });
+  const checkpoint = codeTaskCheckpoint({ task_id: taskId, repo, branch: record.branch, base_branch: record.baseBranch, base_sha: record.baseCommit, files: [], allow_empty_files: true });
+  if (!checkpoint) {
+    await codeDeleteBranch(env, repo, record.branch);
+    await env.KV.delete(key).catch(() => null);
+    return { ok: false, branch: record.branch, msg: "临时分支基线 SHA 无效，已清理分支并拒绝创建任务检查点。" };
+  }
+  await codeTaskRecord(env, user, repo, taskId, { project, status: "running", stage: "branch_created", branch: record.branch, base_branch: record.baseBranch, base_sha: record.baseCommit, checkpoint, event: { type: "branch_created", branch: record.branch, base_sha: record.baseCommit } });
   return { ok: true, active: true, ...record };
 }
 async function codeWorkbenchBranchCreate(env, user, body = {}) {
@@ -875,7 +881,7 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
       auditSaved = true;
     } else auditWarning = "临时分支记录已变化，未能确认操作者审计记录";
   } catch (auditError) { auditWarning = String(auditError && auditError.message || auditError).slice(0, 160); }
-  if (codeTaskId(current.task_id)) await codeTaskRecord(env, user, repo, current.task_id, { status: "running", stage: "editing", branch, event: { type: "file_saved", path, previous_sha: file.sha, new_sha: updated.sha, actor: String(user), audit_saved: auditSaved } });
+  if (codeTaskId(current.task_id)) await codeTaskRecord(env, user, repo, current.task_id, { status: "running", stage: "editing", branch, checkpoint_file: { path, blob_sha: file.sha }, event: { type: "file_saved", path, previous_sha: file.sha, new_sha: updated.sha, actor: String(user), audit_saved: auditSaved } });
   return { ok: true, saved: true, task_id: codeTaskId(current.task_id) || "", sha: updated.sha, url: saved.url || "", audit_saved: auditSaved, audit_warning: auditWarning };
 }
 async function codeWorkbenchBranchSaveFile(env, user, body = {}) {
@@ -1791,7 +1797,7 @@ function codeTaskCheckpoint(input = {}) {
     if (!path || !codePathOk(path) || codePathProtected(path) || !/^[0-9a-f]{40}$/i.test(blobSha) || seen.has(path)) return null;
     seen.add(path); files.push({ path, blob_sha: blobSha });
   }
-  if (!files.length) return null;
+  if (!files.length && !input.allow_empty_files) return null;
   files.sort((a, b) => a.path.localeCompare(b.path));
   return { schema_version: 1, task_id: taskId, repo, branch, base_branch: baseBranch, base_sha: baseSha, files, created_at: new Date().toISOString() };
 }
@@ -1803,7 +1809,7 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
   if (!env.KV || !taskId || !scope || !codeRepoOk(env, scope)) return null;
   const key = codeTaskKey(user, scope, taskId), old = await env.KV.get(key, "json").catch(() => null) || {};
-  const { event, run_record, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
+  const { event, run_record, checkpoint_file, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
   if (run_record && run_record.request_id) {
     const linkedRuns = [{ request_id: String(run_record.request_id), task_id: String(run_record.task_id || taskId), kind: run_record.kind || "", workflow: run_record.workflow || "", run_id: String(run_record.run_id || ""), status: run_record.status || "", conclusion: run_record.conclusion || null, run_url: run_record.run_url || "", log_key: run_record.log_key || "", head_sha: run_record.head_sha || "", ref: run_record.ref || run_record.branch || "" }];
     if (Array.isArray(run_record.runs)) run_record.runs.forEach(child => {
@@ -1814,7 +1820,15 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   }
   if (event && typeof event === "object") events.push({ type: String(event.type || fields.stage || fields.status || "updated"), at: new Date().toISOString(), ...event });
   // A task checkpoint is write-once: later lifecycle updates may add status/events but cannot replace its baseline.
-  const checkpoint = old.checkpoint && typeof old.checkpoint === "object" ? old.checkpoint : (fields.checkpoint && typeof fields.checkpoint === "object" ? fields.checkpoint : null);
+  const checkpointBase = old.checkpoint && typeof old.checkpoint === "object" ? old.checkpoint : (fields.checkpoint && typeof fields.checkpoint === "object" ? fields.checkpoint : null);
+  const checkpointFiles = checkpointBase && Array.isArray(checkpointBase.files) ? [...checkpointBase.files] : [];
+  if (checkpointBase && checkpoint_file && typeof checkpoint_file === "object") {
+    const path = String(checkpoint_file.path || "").trim(), blobSha = String(checkpoint_file.blob_sha || "").trim();
+    if (path && codePathOk(path) && !codePathProtected(path) && /^[0-9a-f]{40}$/i.test(blobSha) && !checkpointFiles.some(file => file && file.path === path)) {
+      checkpointFiles.push({ path, blob_sha: blobSha });
+    }
+  }
+  const checkpoint = checkpointBase ? { ...checkpointBase, files: checkpointFiles } : null;
   const record = { ...old, ...fields, ...(checkpoint ? { checkpoint } : {}), task_id: taskId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
   await env.KV.put(key, JSON.stringify(record), { expirationTtl: 31536000 });
   return record;

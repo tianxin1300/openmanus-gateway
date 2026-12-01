@@ -100,3 +100,26 @@ test('P2-UNDO-006: rollback terminal state distinguishes cleanup success from fa
   assert.equal(JSON.parse(store.get('task:user-1:tianxin1300/openmanus-gateway:task-success')).status, 'rolled_back');
   assert.equal(JSON.parse(store.get('task:user-1:tianxin1300/openmanus-gateway:task-failure')).status, 'rollback_failed');
 });
+
+test('P2-UNDO-007: Workbench file baselines append once and keep the first blob SHA per path', async () => {
+  const store = new Map();
+  const kv = {
+    get: async key => store.has(key) ? JSON.parse(store.get(key)) : null,
+    put: async (key, value) => store.set(key, value)
+  };
+  const h = loadCheckpointAndRecord(kv);
+  const checkpoint = h.makeCheckpoint({
+    task_id: 'manual-task', repo: 'tianxin1300/openmanus-gateway', branch: 'code/manual-task',
+    base_branch: 'main', base_sha: sha(1), files: [], allow_empty_files: true
+  });
+  await h.recordTask(h.env, 'user-1', 'tianxin1300/openmanus-gateway', 'manual-task', { status: 'running', checkpoint });
+  await h.recordTask(h.env, 'user-1', 'tianxin1300/openmanus-gateway', 'manual-task', { checkpoint_file: { path: 'src/app.js', blob_sha: sha(2) } });
+  await h.recordTask(h.env, 'user-1', 'tianxin1300/openmanus-gateway', 'manual-task', { checkpoint_file: { path: 'src/app.js', blob_sha: sha(3) } });
+  await h.recordTask(h.env, 'user-1', 'tianxin1300/openmanus-gateway', 'manual-task', { checkpoint_file: { path: 'README.md', blob_sha: sha(4) } });
+  const saved = JSON.parse(store.get('task:user-1:tianxin1300/openmanus-gateway:manual-task'));
+  assert.equal(saved.checkpoint.base_sha, sha(1));
+  assert.deepEqual(JSON.parse(JSON.stringify(saved.checkpoint.files)), [
+    { path: 'src/app.js', blob_sha: sha(2) },
+    { path: 'README.md', blob_sha: sha(4) }
+  ]);
+});
