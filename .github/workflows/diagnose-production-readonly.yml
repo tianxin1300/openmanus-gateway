@@ -129,6 +129,27 @@ jobs:
               else:
                   print("Active Worker version metadata: unavailable.")
 
+              builds = get_json("Cloudflare build by live Worker version", f"/accounts/{account}/builds/builds?version_ids={active_version}")
+              build_map = builds.get("builds", {}) if isinstance(builds, dict) else {}
+              build = build_map.get(active_version) if isinstance(build_map, dict) else None
+              if isinstance(build, dict):
+                  trigger = build.get("build_trigger_metadata") or {}
+                  print("LIVE WORKER BUILD:", json.dumps({
+                      "build_uuid": build.get("build_uuid"),
+                      "build_outcome": build.get("build_outcome"),
+                      "status": build.get("status"),
+                      "created_on": build.get("created_on"),
+                      "branch": trigger.get("branch"),
+                      "commit_hash": trigger.get("commit_hash"),
+                      "commit_message": trigger.get("commit_message"),
+                      "repo_name": trigger.get("repo_name"),
+                      "provider_type": trigger.get("provider_type")
+                  }, ensure_ascii=False))
+                  live_sha = trigger.get("commit_hash")
+                  print("Worker live build matches main:", bool(main_commit and live_sha and live_sha == main_commit))
+              else:
+                  print("LIVE WORKER BUILD: no build record for active version (endpoint may require Workers CI Read permission or version may not originate from Workers Builds).")
+
           settings = get_json("Worker settings and bindings", f"/accounts/{account}/workers/scripts/openmanus-gateway/settings")
           bindings = (settings or {}).get("bindings", []) if isinstance(settings, dict) else []
           safe_bindings = []
