@@ -311,13 +311,14 @@ test('ACCEPTANCE WORKBENCH-PREVIEW-SCOPE-01: Workbench only exposes this reposit
 });
 
 
-test('ACCEPTANCE WORKBENCH-PAGES-PREVIEW-03: Pages workflow verifies the immutable deployment URL, not a mutable branch alias', () => {
+test('ACCEPTANCE WORKBENCH-PAGES-PREVIEW-03: Pages workflow verifies the immutable deployment URL and retains the bounded branch alias for diagnostics', () => {
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/deploy-branch-preview.yml'), 'utf8');
   assert.match(workflow, /github\.event\.inputs\.request_id/);
+  assert.match(workflow, /slug\.slice|strip\("-"\)\[:28\]/);
   assert.match(workflow, /DEPLOYMENT_URL=.*Take a peek over at/);
   assert.match(workflow, /PREVIEW_URL="\$DEPLOYMENT_URL"/);
-  assert.match(workflow, /BRANCH_ALIAS_URL=.*Deployment alias URL/);
-  assert.match(workflow, /Branch alias \(diagnostic only\)/);
+  assert.match(workflow, /Workbench branch alias \(diagnostic\)/);
+  assert.doesNotMatch(workflow, /PREVIEW_URL="\$BRANCH_ALIAS_URL"/);
   assert.match(workflow, /Verify preview HTTP 200 with curl/);
   assert.match(workflow, /Verify preview opens with Playwright/);
 });
