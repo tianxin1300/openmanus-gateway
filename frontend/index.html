@@ -7412,10 +7412,23 @@ async function runRemoteVerify(retryRecord) {
   const retryingDeploy = retryKind === "deploy" && !!(retryRecord && retryRecord.run_id);
   const ciBtn = retryingDeploy ? g("wb-deploy") : g("wb-ci");
   if (!authToken) { toast("请先登录"); return; }
+  if (retryRecord && retryRecord.run_id && dirty) {
+    say("当前编辑器有未保存修改；重跑原 Actions run 不会包含这些修改。请先保存，再启动新的验证。", true);
+    return;
+  }
   const approvalText = retryingDeploy
     ? "这会重跑原生产 Pages 部署任务。只有在你明确要更新线上生产站点时才继续。"
     : "这会执行 npm install、npm test、npm run build；npm install 和项目脚本可能执行第三方/仓库脚本。确认在授权仓库和当前 ref 上运行？";
   if (!window.confirm(approvalText)) return;
+  if (!(retryRecord && retryRecord.run_id) && dirty) {
+    if (ciBtn) { ciBtn.disabled = true; ciBtn.textContent = "保存编辑中…"; }
+    await save();
+    if (dirty) {
+      if (ciBtn) { ciBtn.disabled = false; ciBtn.textContent = "运行 / 验证"; }
+      say("当前编辑内容未保存，已取消验证。", true);
+      return;
+    }
+  }
   if (verifyTimer) { clearTimeout(verifyTimer); verifyTimer = null; }
   if (verifyAbort) { verifyAbort.abort(); verifyAbort = null; }
   if (ciBtn) { ciBtn.disabled = true; ciBtn.textContent = retryingDeploy ? "部署重试中…" : "验证中…"; }
