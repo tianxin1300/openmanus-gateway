@@ -1055,3 +1055,28 @@ npm test
 - 最终真实 E2E：run `46544682773` success。日志明确包含项目全景生成、真实聊天交接、自动修复、原测试不变、Pages Preview success、工作台文件保存/回读、Run/Verify success、分支丢弃和 Worker/三个 Durable Objects 清理成功。触发分支已自动删除；main SHA 前后保持 `8cc5c063f2955a1d74b5a24dc486deaed86c18fb`。
 - 测试脚本修复：前两次真实 E2E 暴露 `/api/code/confirm` 和 Workbench save/verify/discard 调用漏传 `task_id`。已只在重启分支的 `tests/code-auto-debug-cloudflare-e2e.mjs` 中修复，后续 run `46544682773` 完整通过；未修改 Worker 生产逻辑。
 - 仍未合并 main、未部署生产。下一步按 14 项顺序进入第 4 项，先核对现有移动端文件树/编辑器实现和 Playwright 素材，再只补真实缺口。
+
+
+## 2026-12-01 第 4–5 项盘点与验收更新
+
+### 第 4 项：可工作的文件编辑器
+
+- 当前 main 已有文件树、编辑器、软换行 fallback、临时分支保存和 Run/Verify；没有重复新增编辑器框架。
+- PR #150 的历史 test-project run `46260367607`：296 tests pass、0 fail、Build pass；Playwright 四个配置（Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9）各 11/11，共 44/44。该 PR 仅保留工作流/测试素材，不应整包合并；main 与该分支的编辑器产品源码无差异。
+- 当前 main 的 PR #214 test-project run `46541665667` 中，Chromium iPhone 14 的 13 项里 12 项通过，包含“移动端打开文件、编辑、保存到临时分支并启动验证”；失败的是偏好设置用例，不是编辑器用例，因此 WebKit 后续步骤被 workflow 顺序跳过。
+- 真实 Worker E2E run `46544682773` 另行验证了临时分支创建、文件读取、保存、回读、Actions 验证和丢弃。
+- 结论：第 4 项的代码与四配置 Playwright 验收已有通过证据；仍未完成实体 iPhone 13 Pro / iPad 9 的人工设备验收，不将浏览器模拟写成实体设备验收。
+
+### 第 5 项：记住人（读取偏好）
+
+- main 已有个人偏好与项目风格的 user/repo scoped KV、授权 GET/PUT API、敏感值拒绝、长度上限、模型提示注入；`tests/code-user-preferences.test.cjs` 的 `P2-PREF-001～009` 在 main test-project run `46521259563` 全部 ok；该运行 664/664 tests pass、0 fail，Build pass。
+- PR #153 分支与 main 对比 ahead=0、behind=343、无差异文件，已关闭为重复项（merged=false），保留分支作为素材；没有把已在 main 的功能重复合并。
+- UI 偏好设置用例在 run `46541665667` 失败。Playwright artifact 的 network trace 证明，测试使用合成登录令牌，却没有 mock `/api/automation-token` 和 `/api/location`；真实 Worker 对这两个请求返回 401，页面按预期重新显示登录失效遮罩，导致“保存”按钮不可点击。这是测试隔离缺口，不是偏好 API 或保存按钮的已证实产品缺陷。
+- 已在重启分支的 `tests/workbench-ui.spec.cjs` 补上这两个认证端点的成功 fixture，避免合成令牌请求真实 Worker；需要本分支下一次完整 test-project / 四浏览器验证确认修复。
+- 第 12 项“偏好可编辑、清空和删除”的完整交互仍按原顺序留待后续阶段，不提前宣称完成。
+
+### 当前工作分支差异边界
+
+- `restart/phase2-roadmap-20261201` 相对 main 只包含路线/审计文档、项目全景行为测试、真实 E2E 脚本 task_id 修正和移动端偏好 UI fixture 修正；未修改 `worker.js`，未改 main，未生产部署。
+- 项目全景新增行为测试 `P2-OVERVIEW-008～009`：断言上下文先持久化再进入模型提示；项目树/概览不完整或 KV 写入失败时必须在模型调用前停止。
+- 下一步先用一个完整 PR CI 验证当前批量改动；通过后整合，再进入第 6 项之前先按顺序处理第 5 项 UI 验收。
