@@ -711,6 +711,17 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
   #wb-runlogs{padding:5px 8px!important}
   #wb-runlogs pre{max-height:64px;min-height:28px;overflow:auto}
 }
+
+/* Keep the workbench action bar to one horizontally scrollable row on phones.
+   Wrapping it into three rows consumes the editor height when the keyboard opens. */
+@media(max-width:1100px){
+  #wb-bar{flex-wrap:nowrap!important;overflow-x:auto!important;overflow-y:hidden!important;white-space:nowrap!important;align-items:center!important;min-height:48px!important;max-height:56px!important;padding:6px 8px!important;gap:6px!important;scrollbar-width:none}
+  #wb-bar::-webkit-scrollbar{display:none}
+  #wb-bar>*{flex:0 0 auto!important}
+  #wb-bar .sp{display:none!important}
+  #wb-bar strong,#wb-bar #wb-file,#wb-bar #wb-state{max-width:112px!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important}
+  #wb-bar button{flex:0 0 auto!important;min-height:36px!important;padding:5px 9px!important;font-size:11px!important}
+}
 </style>
 </head>
 <body>

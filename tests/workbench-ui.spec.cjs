@@ -75,6 +75,9 @@ async function installApiFixtures(page, state) {
       body: JSON.stringify(data)
     });
 
+    if (path === "/api/code/runs" && method === "GET") {
+      return json({ ok: true, runs: [] });
+    }
     if (path === "/api/code/projects" && method === "GET") {
       return json({ ok: true, source: "CODE_REPOS", projects: [{ repo: REPO, owner: "tianxin1300", name: "openmanus-gateway", label: "聚合体" }] });
     }
@@ -371,6 +374,7 @@ test("mobile workbench shows Pages and Worker logs without a fake terminal and k
   const before = historyRequests;
   await page.locator("#wb-open-logs").click();
   await expect.poll(() => historyRequests).toBeGreaterThan(before);
+  await expect(page.locator("#wb-history")).toContainText("暂无历史任务记录");
 
   const fitsViewport = async () => page.evaluate(() => {
     const wb = document.querySelector("#wb");
