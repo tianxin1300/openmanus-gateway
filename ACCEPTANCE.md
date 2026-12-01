@@ -1181,7 +1181,7 @@ npm test
 - run `46639446482`：Node tests 669 pass / 11 fail。根因是自动回滚锁代码块替换时遗留旧分支冲突处理代码，造成测试抽取的 Worker 函数片段出现非法 return；已由后续提交清除重复代码块，并在当前 head 重新通过 681/681。
 - run `46639106132`：真实 Worker E2E 在首次 Durable Object 请求时遇到 Cloudflare edge 的 `Script not found`；临时资源清理成功。现已给 E2E 脚本加入稳定 readiness 和有界重试；当前 head 的 Node tests / Build 已验证脚本语法和静态约束，仍需最新 head 的真实 Worker E2E 再跑一次确认。
 - run `46640188979`：Node/Build 成功，Pages preview deploy 返回 Cloudflare `Unknown internal error occurred`；不是应用编译错误。当前 head 的独立 branch preview run `46640238806` 已成功，但完整 test-project 仍需一次完整通过记录。
-- run `46639616535` 被后续提交取消；取消前 Chromium 的一个 UI 用例因页面显示 Cloudflare Pages “Nothing is here yet” 而等待 `#wb-open` 超时。该截图证明当时 Preview edge 未提供应用内容，不能归类为产品代码断言失败，也不能算完整 Playwright 通过。
+- run `46639616535` 被后续提交取消；取消前 Chromium 的一个 UI 用例因页面显示 Cloudflare Pages “Nothing is here yet” 而等待 `#wb-open` 超时。该Playwright error-context 显示当时 Preview edge 未提供应用内容，不能归类为产品代码断言失败，也不能算完整 Playwright 通过。
 - Cloudflare Workers Builds 外部 Preview check Build ID `1d0cfef2-ccc7-4fc5-b6f4-4d11f74fec59` 仍失败。只读诊断 run [46636049660](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46636049660) 确认 `npm run build` 成功，失败在 Cloudflare Git Preview 的 `npx wrangler preview`：缺少 `previews.kv_namespaces`。现有 KV ID 是生产 KV，明确不复用；没有修改生产配置。真实 Worker E2E 使用隔离 KV 通过，不代表这个外部 check 已通过。
 
 ### 当前验收结论与下一步
