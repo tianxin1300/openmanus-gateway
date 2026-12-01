@@ -533,7 +533,7 @@ test('P2-PERM-019: authenticated execution routes preserve identity and reject n
     ...routes,
     'return new Response("not found", { status: 404 });',
     '}'
-  ].join('\\n');
+  ].join('\n');
   const invoked = [];
   const ownerGuard = policyHelpers().codeOwnerGuard;
   const guarded = name => async (env, user) => {
@@ -541,7 +541,7 @@ test('P2-PERM-019: authenticated execution routes preserve identity and reject n
     invoked.push({ name, user, denied: !!denied });
     return denied ? { ok: false, status: 403, msg: denied } : { ok: true, name };
   };
-  const handler = load(authSource + '\\n' + ownerSource + '\\n' + routeSource, 'route', {
+  const handler = load(authSource + '\n' + ownerSource + '\n' + routeSource, 'route', {
     URL, Request, Response, Headers, Date,
     json: (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } }),
     codeRetryRun: guarded('retry'), codeVerifyStart: guarded('verify'),
