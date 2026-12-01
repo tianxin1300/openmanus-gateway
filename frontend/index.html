@@ -7477,5 +7477,23 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
   #wb-bar strong,#wb-bar #wb-file,#wb-bar #wb-state{max-width:112px!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important}
   #wb-bar button{flex:0 0 auto!important;min-height:36px!important;padding:5px 9px!important;font-size:11px!important}
 }
+
+<style id="wb-short-viewport-layout">
+/* 在矮屏手机上保留预览结果区，但降低其固定占高，避免挤压编辑器。 */
+@media (max-width: 1100px) and (max-height: 420px) {
+  #wb-right {
+    flex: 0 0 72px !important;
+    min-height: 72px !important;
+    max-height: 72px !important;
+  }
+  #wb-left {
+    flex: 1 1 0 !important;
+    min-height: 80px !important;
+  }
+  #wb-editor {
+    min-height: 80px !important;
+  }
+}
+</style>
 </style>
 </body></html>
