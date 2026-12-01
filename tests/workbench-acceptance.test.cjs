@@ -1964,3 +1964,12 @@ test('P2-CHECKPOINT-009: isolated Worker E2E retries transient KV namespace visi
   assert.match(workflow, /sleep 2/);
   assert.match(workflow, /Writing the isolated E2E KV probe failed/);
 });
+
+
+test('P2-CHECKPOINT-010: isolated Worker E2E waits for stable edge readiness and retries only Script not found propagation', () => {
+  const e2e = fs.readFileSync(path.join(__dirname, 'workbench-cloudflare-e2e.mjs'), 'utf8');
+  assert.match(e2e, /consecutiveReady >= 3/);
+  assert.match(e2e, /attempt <= 20/);
+  assert.match(e2e, /<title>Script not found/i);
+  assert.match(e2e, /attempt <= 6/);
+});
