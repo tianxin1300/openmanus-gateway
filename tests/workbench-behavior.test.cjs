@@ -28,7 +28,7 @@ function loadFunction(name, deps = {}) {
   const helperNames = ["codeTaskId", "codeTaskMatches", "codeDeleteConfirmation", "codePathProtected"]
     .filter(helper => helper !== name);
   const helpers = [taskIdDeclaration[0], pathOkDeclaration[0], ...helperNames.map(sourceFor)].join("\n");
-  const sandbox = { URL, Request, Response, Date, console, ...deps };
+  const sandbox = { URL, Request, Response, Date, console, codeTaskCheckpointSnapshot: async () => null, ...deps };
   vm.runInNewContext(helpers + "\n" + sourceFor(name) + "\nglobalThis.subject = " + name + ";", sandbox, {
     filename: "worker-" + name + ".vm.js",
     timeout: 1000

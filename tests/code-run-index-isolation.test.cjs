@@ -185,7 +185,7 @@ test('RUN-LIFECYCLE-02: lifecycle phase is derived from existing guarded task st
     ['awaiting_approval', 'modifying'],
     ['verifying', 'testing'],
     ['repairing', 'repairing'],
-    ['rolling_back', 'repairing'],
+    ['rolling_back', 'rolling_back'],
     ['completed', 'completed'],
     ['failure', 'failed']
   ];

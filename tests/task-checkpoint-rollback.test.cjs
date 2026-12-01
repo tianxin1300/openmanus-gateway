@@ -21,7 +21,7 @@ function loadTaskRecord() {
     codeTaskKey: (user, scope, id) => 'task:' + user + ':' + scope + ':' + id,
     codeRepoOk: (_env, value) => value === repo,
     codePathOk: value => typeof value === 'string' && !!value && !value.startsWith('/') && !value.split('/').some(part => !part || part === '.' || part === '..'),
-    codePathProtected: value => /(^|\\/)\\.env(?:$|[.\\/])|(^|\\/)secrets?(?:\\/|$)/i.test(String(value || '')),
+    codePathProtected: value => String(value || '').includes('.env') || String(value || '').includes('secrets/'),
     Date, String, Object, Array, Set, Map, JSON
   };
   sandbox.env = { KV: {
