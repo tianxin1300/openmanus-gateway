@@ -1,0 +1,104 @@
+name: Cloudflare main deployment read-only verification
+run-name: Cloudflare main deployment read-only verification
+
+on:
+  push:
+    branches:
+      - diagnostic/cloudflare-build-bb8c530d-readonly-20261201
+    paths:
+      - .github/workflows/cloudflare-main-deployment-readonly-v3.yml
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Inspect Worker active deployments and Pages deployment metadata (GET only)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT_ID: 09ed899db903b3657d82a62425f6afec
+          WORKER_NAME: openmanus-gateway
+          BUILD_ID: bb8c530d-1099-4372-a5e1-a52d392f8bcf
+          TARGET_COMMIT: ae657f02d034682998bda62c3b93ede488691ce4
+          PAGES_PROJECT: zhineng
+          PAGES_DEPLOYMENT_ID: 8dfe6d4b-5e0e-44c0-a2e6-b1b38e72dd7f
+        run: |
+          python - <<'PY'
+          import os, json, urllib.request, urllib.error, urllib.parse
+          account = os.environ["ACCOUNT_ID"]
+          token = os.environ["CLOUDFLARE_API_TOKEN"]
+          headers = {"Authorization": "Bearer " + token, "Accept": "application/json"}
+          def get(path):
+              req = urllib.request.Request("https://api.cloudflare.com/client/v4" + path, headers=headers, method="GET")
+              try:
+                  with urllib.request.urlopen(req, timeout=40) as response:
+                      data = json.loads(response.read().decode("utf-8"))
+              except urllib.error.HTTPError as error:
+                  raw = error.read().decode("utf-8", "replace")
+                  print("GET failed:", path, "HTTP", error.code, raw[:1200].replace(token, "[REDACTED]"))
+                  return None
+              if data.get("success") is not True:
+                  print("Cloudflare API errors:", path, json.dumps(data.get("errors") or [])[:1200])
+                  return None
+              return data.get("result")
+          # Resolve the immutable Worker tag, then correlate the exact Build record.
+          scripts = get("/accounts/" + account + "/workers/scripts") or []
+          script = next((item for item in scripts if item.get("id") == os.environ["WORKER_NAME"]), None)
+          worker_tag = script.get("tag") if script else None
+          print("Worker script:", script.get("id") if script else "NOT FOUND")
+          print("Worker immutable tag:", worker_tag or "NOT FOUND")
+          if worker_tag:
+              builds = get("/accounts/" + account + "/builds/workers/" + worker_tag + "/builds?per_page=100&page=1") or []
+              if isinstance(builds, dict):
+                  builds = builds.get("builds", [])
+              matches = [item for item in builds if str(item.get("build_uuid") or item.get("id") or "") == os.environ["BUILD_ID"] or str((item.get("build_trigger_metadata") or {}).get("commit_hash") or "") == os.environ["TARGET_COMMIT"]]
+              print("Matching Worker build records:", len(matches))
+              for item in matches[:5]:
+                  meta = item.get("build_trigger_metadata") or {}
+                  print("WORKER_BUILD:", json.dumps({
+                      "build_uuid": item.get("build_uuid") or item.get("id"),
+                      "status": item.get("status"),
+                      "build_outcome": item.get("build_outcome"),
+                      "branch": meta.get("branch"),
+                      "commit_hash": meta.get("commit_hash"),
+                      "created_on": item.get("created_on"),
+                      "finished_on": item.get("finished_on")
+                  }, ensure_ascii=False))
+          # The first listed deployment is the latest deployment actively serving traffic.
+          deployments = get("/accounts/" + account + "/workers/scripts/" + urllib.parse.quote(os.environ["WORKER_NAME"], safe="") + "/deployments?per_page=10") or {}
+          items = deployments.get("deployments", []) if isinstance(deployments, dict) else []
+          print("Worker active deployment records:", len(items))
+          for item in items[:5]:
+              print("WORKER_DEPLOYMENT:", json.dumps({
+                  "id": item.get("id"),
+                  "created_on": item.get("created_on"),
+                  "source": item.get("source"),
+                  "strategy": item.get("strategy"),
+                  "versions": item.get("versions"),
+                  "annotations": item.get("annotations"),
+                  "author_email": item.get("author_email")
+              }, ensure_ascii=False))
+          # Pages deployment metadata explicitly distinguishes preview from production.
+          page_path = "/accounts/" + account + "/pages/projects/" + urllib.parse.quote(os.environ["PAGES_PROJECT"], safe="") + "/deployments/" + urllib.parse.quote(os.environ["PAGES_DEPLOYMENT_ID"], safe="")
+          page = get(page_path)
+          if page:
+              trigger = page.get("deployment_trigger") or {}
+              meta = trigger.get("metadata") or {}
+              stage = page.get("latest_stage") or {}
+              print("PAGES_DEPLOYMENT:", json.dumps({
+                  "id": page.get("id"),
+                  "environment": page.get("environment"),
+                  "is_skipped": page.get("is_skipped"),
+                  "branch": meta.get("branch"),
+                  "commit_hash": meta.get("commit_hash"),
+                  "commit_message": meta.get("commit_message"),
+                  "trigger_type": trigger.get("type"),
+                  "latest_stage": stage,
+                  "url": page.get("url"),
+                  "aliases": page.get("aliases")
+              }, ensure_ascii=False))
+          print("READ_ONLY_VERIFICATION_COMPLETE: no Cloudflare write methods were called.")
+          PY
