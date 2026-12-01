@@ -163,6 +163,16 @@
 - PR #224 完成候选验收：补全上下文实际包含前文、选中内容、后文；UI 预览后需显式接受；接受后可安全撤销；若用户后续编辑则拒绝覆盖；再次插入并保存到临时分支后，Git diff 可见。
 - PR #224 Cloudflare Workers Build 最新 ID `b3be3457-2081-4863-b754-ed5fe8a5da0d` 仍 failure。此前两个 Build ID `7ccbe785-669c-4623-a6ea-ea3f3d2e5eea`、`fe3d33ef-c994-487c-948c-68e282d45568` 的只读诊断 runs `46566500687`、`46567335260` 确认 `npm run build` 成功、`wrangler preview` 因缺少 `previews.kv_namespaces` 失败；根配置 KV 是生产 namespace，不能复用给 Preview。未修改 Cloudflare 配置/资源。
 - 中间 run `46567965542` 的正则语法失败已由提交 `caa239c` 修正，最新 run 全绿。
-- PR #224 尚未合并；合并 main 会触发生产 Worker trigger `npx wrangler deploy`，需用户单独授权。
+- PR #224 已于 2026-12-01 合并（merge commit `0fe259424667712b15bad9074d585585d01e96f2`）；其合并前授权已明确，不应继续标记为待合并。后续 PR 合并到 main 仍会触发当前 Cloudflare Worker 生产 trigger `npx wrangler deploy`，每次生产发布边界仍须单独确认。
 - PR #155 只有一项独有的 README 初始内容断言，没有独有 AI 补全实现；作为第4项测试素材保留。
 - PR #221 是文档更新分支，仍 Open + Draft；本轮文档同步不改 main。任何 PR 合并 main 仍会触发 Cloudflare 生产 Worker trigger，须独立授权。
+
+
+## 2026-12-01 04:32 UTC：第8项任务检查点与回滚闭环进展
+
+- PR #224 已于 `0fe259424667712b15bad9074d585585d01e96f2` 合并到 main；PR #219 已合并。第6项补全撤销能力已进入 main，第7项移动端日志布局已进入 main。
+- 第8项当前验收候选为 PR #233：`workbench/task-checkpoint-rollback-20261201`，最新 head `0421b36e0e6309d96a4e102465a1606906d949ab`，Open + Draft，尚未合并、未生产部署。
+- PR #233 在任务暂存后保存不可变检查点（task/repo/branch/base branch/base SHA/task head SHA/逐文件 base blob SHA 与 task blob SHA）；状态更新不能覆盖检查点。正式回滚优先使用检查点的基线 SHA 和文件清单；检查点与历史记录不一致时拒绝写入。自动修复终态根据真实清理结果区分 `rolled_back` / `rollback_failed`。
+- 最新 `test-project` run `46575624341`：668/668 Node tests，0 failed、0 skipped；Build、Pages Preview、iPhone 14 Chromium、iPhone 14 WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit、GitHub branch/PR lifecycle E2E、Workbench merge transaction E2E 全部成功。独立分支预览 run `46575679479` 成功，Playwright 打开 `https://workbench-task-checkpoint-ro.zhineng-et5.pages.dev/` 返回 HTTP 200。
+- Cloudflare Workers Builds 外部 check Build ID `5676b91b-fbca-4d0e-a297-91ff0e047d29` 为 E2E 临时 Preview 触发器检查：只读诊断 run `46576367378` 确认触发分支 `e2e-workbench-merge-46575624341-1-base`，触发器在 E2E 清理时已删除；`npm run build` 成功，Build 结果 stopped/cancelled，Preview 命令未完成。之前 Build `a1665eeb-81f0-4716-8908-317f5b9d905b` 日志还明确显示 `wrangler preview` 缺少隔离的 `previews.kv_namespaces` 配置。不得使用生产 KV ID填充 Preview；没有修改 Cloudflare 生产资源。
+- 第8项仍是验收候选，不得将 PR #233 外部 Workers Builds 红叉说成通过，也不得把项目自有 test-project 通过扩大成生产部署完成。下一步继续核验失败/超时/取消等回滚路径，再评估是否达到合并门槛。
