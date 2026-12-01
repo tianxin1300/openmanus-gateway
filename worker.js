@@ -2777,7 +2777,7 @@ async function codeAutoDebugTick(env, user, repo, pending) {
 
 
 function codePendingView(p) {
-  if (!p || !Array.isArray(p.edits) || !p.edits.length || !["awaiting_approval", "applying", "partial", "conflict", "failed", "verifying", "repairing", "rolling_back"].includes(p.status || "awaiting_approval")) return null;
+  if (!p || !Array.isArray(p.edits) || !p.edits.length || !["awaiting_approval", "applying", "partial", "conflict", "failed", "verifying", "repairing", "rolling_back", "rollback_failed"].includes(p.status || "awaiting_approval")) return null;
   return {
     id: p.id || "", pending_id: p.id || "", task_id: codeTaskId(p.task_id), version: Number(p.version) || 1,
     project: p.project || "", status: p.status || "awaiting_approval", repo: p.repo,
