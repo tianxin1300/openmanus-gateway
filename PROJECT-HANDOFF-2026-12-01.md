@@ -298,7 +298,7 @@
 
 ### Current repository state
 - main head: `f87b8b38a5e7f5478b338186a64102338962a40e`.
-- PR #259: closed/merged automatically at 14:34:01 UTC; merge commit `ae657f02d034682998bda62c3b93ede488691ce4`.
+- PR #259: closed/merged at 14:34:01 UTC; merge commit `ae657f02d034682998bda62c3b93ede488691ce4`.
 - PR #262: merged; merge commit `d09bccbea014d00969d81a07692f846eac5e157d`.
 - PR #267: Open + Draft; test-only auto-debug failure-path coverage; no merge.
 - PR #111 and #210: closed as superseded, not merged.
@@ -309,7 +309,7 @@
 - PR #259 contains the owner check at the start of `codeRollback`, before rollback history reads, task-state writes, lock acquisition, or GitHub operations; P2-PERM-014 and P2-PERM-019 cover the refusal boundary and seven public routes.
 - Full test-project run `46665841572` rerun attempt passed: 685/685 Node tests, Build, four device Playwright projects, GitHub lifecycle E2E, Workbench merge transaction E2E. The initial attempt failed only because Ubuntu package download of `fonts-ipafont-gothic` timed out during Playwright OS dependency installation; the failed job was rerun and passed.
 - Branch preview run `46665886877` passed HTTP 200 and Playwright open.
-- PR description update unexpectedly moved PR #259 from Draft to Ready for review. With repository auto-merge enabled, GitHub merged it. No explicit merge tool was invoked. This was an operator error and caused the following production deployment.
+- PR description update moved PR #259 from Draft to Ready for review at 14:33:50 UTC (timeline actor: tianxin1300). GitHub records the merge at 14:34:01 UTC under the same account. No explicit merge tool was invoked; the timeline does not establish whether the final merge was a manual click or auto-merge. Causing the Ready transition was an operator error and preceded the production deployment.
 - Cloudflare Pages confirms production environment, main branch, commit `ae657f02`, deploy stage success, deployment URL `https://8dfe6d4b.zhineng-et5.pages.dev`.
 - Cloudflare Workers Build `bb8c530d-1099-4372-a5e1-a52d392f8bcf` succeeded for main commit `ae657f02`; active Worker deployment record `4f4e3cf6-da09-4b16-a97f-4f12b0717542` assigns 100% traffic to version `bcead765-b164-487d-8fad-559d91327c43` (version 614).
 - Read-only health run `46670277217` returned HTTP 200 for both the deployment URL and main Pages URL. Version metadata confirms Worker version 614 was created at 14:35:39 UTC by Wrangler.
