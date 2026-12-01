@@ -260,3 +260,16 @@
 - 随后的 diag-report run 46557515334 成功，自动生成并推送诊断报告提交 86b337b（仅 diag/report.txt）。
 - 第 6 项编辑器代码补全：main 已有 API、前端主动请求交互和专属测试；已完成盘点，尚未完成本轮正式验收。下一步只验证上下文相关性、建议预览、接受前不写入及接受后 diff，不重复造轮子。
 - PR #215 的 Cloudflare Workers Build 外部检查曾长期 pending；它不在当前可见的活动 ruleset（Copilot review）中，GitHub API 的 branch protection 读取返回 403。该外部检查未被宣称通过。
+
+## 2026-12-01 最新进度校准（PR #219 / PR #224）
+
+- 第 1～5 项的既有实现与验收证据继续有效；不重复开发。
+- 第 6 项代码补全：main 已有 `/api/code/complete`、文件/光标/选区上下文、授权仓库和活动临时分支校验、建议预览及用户显式插入；P2-COMPLETE-001～006 在 PR #224 验证 run `46566054467` 中通过。该 run 的 Node 测试为 663/663、0 failed、0 skipped；Build 通过；四组 Playwright（Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9）各 13/13；GitHub branch/PR lifecycle E2E 和 Workbench merge/CAS E2E 均通过。
+- 第 6 项发现并补充了一个真实缺口：接受 AI 补全后缺少明确撤销入口。PR #224（`workbench/completion-undo-20261201`，head `7948bac29d901645c9aee884f2463e013df50cc4`）只改 `frontend/index.html` 与 `tests/workbench-ui.spec.cjs`，新增“撤销本次补全”；撤销前要求当前文件仍与本次插入结果完全一致，若用户随后编辑则拒绝整段撤销，避免覆盖用户工作。Playwright 已在四设备配置执行通过；测试证明插入与撤销均未调用保存接口。
+- PR #224 Pages Preview run `46566075179` 成功，curl HTTP 200 且 Playwright 可打开；PR #224 仍 Open + Draft，尚未合并、未生产部署。
+- PR #224 的 Cloudflare Workers Builds 外部 check（Build ID `7ccbe785-669c-4623-a6ea-ea3f3d2e5eea`）经只读诊断 run `46566500687` 确认：`npm run build` 成功，失败发生在 `npx wrangler preview`，原因是根目录 `wrangler.toml` 缺少 `previews.kv_namespaces`。现有 `KV` ID 是生产命名空间，不能复制到 Preview 配置中，否则预览会触及生产数据。没有修改 Cloudflare 配置或资源；此 check 是 Worker Preview 配置问题，不是 PR #224 源码编译失败。PR #224 未改 `worker.js`。
+- PR #219 已按用户明确授权合并：merge commit `d9c428f6654914b28da707390b0f2dcf6add8f8a`。合并后 main `test-project` run `46565480000` success；Cloudflare Pages 成功，Cloudflare Workers 生产 Build `4bbd05a9-da04-4f01-aa2c-7175c19f4c9d` success。PR #219 原外部 Build `cbc4adb8-dd03-4479-9a94-693c1b163c98` 的红叉经只读诊断 run `46565118812` 确认是 E2E 临时 Preview trigger 被清理取消，build command 成功，并非 Worker 编译失败。
+- 第 7 项移动端运行日志改进已随 PR #219 合并；PR head run `46563150000` 的 663/663 Node、四组 Playwright 各 13/13、GitHub E2E 均通过。由于第 7 项先于第 6 项剩余验收收口进入 main，当前仍先完成第 6 项剩余差距，再进入第 8 项；不重复实施第 7 项。
+- 第 6 项尚待：补全建议插入后保存到临时分支时，确认 Git diff 中能看到准确变更；补充“插入后用户继续编辑，撤销必须拒绝且保留后续编辑”的负向 UI 测试。上述两项完成前，不把第 6 项整体标记为最终完成。
+- PR #155 素材核验：其相对 main 仅有一项独有改动，是移动端编辑器打开 README 后断言初始文件内容正确；没有新增 AI 补全实现。该断言作为第 4 项测试素材保留，不把 PR #155 标题误判为 main 缺失整套补全功能。
+- PR #221 文档分支仍 Open + Draft；本次文档更新只发生在该分支，不改 main。合并任何 PR 到 main 仍会触发当前 Cloudflare main trigger（`npm run build` + `npx wrangler deploy`），生产部署须单独取得用户明确授权。

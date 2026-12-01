@@ -150,8 +150,18 @@
 ## 2026-12-01 交接事实源与最新状态
 
 - 当前项目交接总记录：[`PROJECT-HANDOFF-2026-12-01.md`](./PROJECT-HANDOFF-2026-12-01.md)。新对话先读该文件，再读 `PHASE-2-WORKBENCH-CHARTER.md`、`ACCEPTANCE.md`、`WORKBENCH-HARD-CONSTRAINT-AUDIT.md`。
-- 14项阶段目标必须按1→14推进。第1～6项已有合并/验收证据，不因对话切换重做；第7项 PR #219 的项目自有测试已全绿（663/663 Node、四设备52/52、两项GitHub E2E、Pages Preview），但因 Cloudflare Workers production build 外部检查失败且部署副作用未确认，仍未合并。
+- 14项阶段目标严格按1→14推进。第1～5项已有实现/验收证据；第6项已有补全API、UI和P2-COMPLETE-001～006，但仍需完成插入后保存的Git diff可见性与后续编辑保护负向测试。PR #224补上明确撤销入口，四设备CI通过，仍Open + Draft、未生产部署。第7项PR #219已按用户明确授权合并，merge commit `d9c428f6654914b28da707390b0f2dcf6add8f8a`；合并后test-project与Cloudflare Pages/Workers生产Build均成功。当前先收口第6项剩余验收，再进入第8项，不重复第7项。
 - GitHub PR 状态快照：218 total；20 open（全部Draft）、48 merged、150 closed unmerged。PR #153、#203已确认重复；PR #213关闭保留素材；PR #175仍open并继续作为第10项素材审计。
 - 所有分支均是功能素材；Closed/Draft/冻结不自动排除。必须按 base/head SHA、patch、main当前实现和真实验收证据查重，只提取main缺失的独有增量。
 - 不重复实现已验收功能；仅可复现回归或安全漏洞允许重新开工。不要重复执行已通过的四设备Playwright和GitHub E2E，除非代码相关变更或出现回归。
 - 生产部署与代码合并是不同动作；本轮没有生产部署。Cloudflare Worker check 的 production 路径和 merge-trigger side effect 需先确认，不得默默触发生产。
+
+
+## 2026-12-01 PR #224 / PR #219 最新事实
+
+- PR #219 已合并：`d9c428f6654914b28da707390b0f2dcf6add8f8a`。合并后 test-project run `46565480000` success，Cloudflare Pages success，Cloudflare Workers production Build `4bbd05a9-da04-4f01-aa2c-7175c19f4c9d` success。该次生产部署有用户明确授权。
+- PR #224（`workbench/completion-undo-20261201`）head `7948bac29d901645c9aee884f2463e013df50cc4`，Open + Draft。run `46566054467`：663/663 Node、0 skipped、Build、四组 Playwright 各 13/13、GitHub lifecycle E2E、Workbench merge/CAS E2E 全部成功；Pages Preview run `46566075179` 成功并 HTTP 200。
+- PR #224 的 Cloudflare Workers Builds 外部失败 Build ID `7ccbe785-669c-4623-a6ea-ea3f3d2e5eea`：只读诊断 run `46566500687` 证实 `npm run build` 成功，`wrangler preview` 因缺少 `previews.kv_namespaces` 配置失败。根目录现有 KV namespace 是生产资源，禁止将其复用作 Preview KV。未修改 Cloudflare 配置/资源、未部署生产。
+- 第6项当前剩余：补全插入后保存到临时分支时 Git diff 可见性验证；插入后用户继续编辑时撤销拒绝并保留新编辑的负向测试。完成前不标记第6项最终完成。
+- PR #155 只有一项独有的 README 初始内容断言，没有独有 AI 补全实现；作为第4项测试素材保留。
+- PR #221 是文档更新分支，仍 Open + Draft；本轮文档同步不改 main。任何 PR 合并 main 仍会触发 Cloudflare 生产 Worker trigger，须独立授权。
