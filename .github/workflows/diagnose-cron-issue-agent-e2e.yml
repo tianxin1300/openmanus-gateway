@@ -83,7 +83,9 @@ jobs:
           [[ ",$LABELS," == *",bot:done,"* ]] || { echo "Issue did not reach bot:done; labels=$LABELS"; exit 1; }
           COMMENTS="$(curl --silent --show-error --fail --max-time 20 "https://api.github.com/repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/comments?per_page=100" -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json')"
           printf '%s' "$COMMENTS" | jq -e 'any(.[]; (.body // "") | contains("OpenManus 自动化处理结果"))' >/dev/null
-          echo "PASS: real Issue Agent claimed one Issue, read repository context, completed model analysis, posted its result and applied bot:done."
+          jq -e 'select(.event == "repo_context_loaded") | (.paths | index("worker.js") != null)' agent-logs/issue-agent-${{ github.run_id }}.log >/dev/null
+  printf '%s' "$COMMENTS" | jq -e 'any(.[]; (.body // "") | contains("worker.js") and contains("codeLLM"))' >/dev/null
+  echo "PASS: real Issue Agent loaded the explicitly requested worker.js blob, completed analysis, posted source-grounded result and applied bot:done."
           echo "Diagnostic Issue #$ISSUE_NUMBER will be closed in cleanup."
       - name: Close isolated diagnostic Issue
         if: always() && steps.create.outputs.issue_number != ''
