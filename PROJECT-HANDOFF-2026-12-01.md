@@ -445,3 +445,10 @@
 - PR #319（秘密隔离）保持 Draft、未合并。Run [46764226040](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46764226040)：Node tests/build success，iPhone 14 Chromium、iPhone 14/iPhone 13 Pro/iPad 9 WebKit E2E success，GitHub PR lifecycle E2E success；Workbench merge transaction E2E 失败的根因是测试期间 main 从 `6924365...` 变为 `7968759...`（PR #314 合并及随后诊断报告提交），属于并发基线变化，不是秘密隔离断言失败。
 - PR #319 的 Cloudflare Workers Build UUID `b5bbf101-da9c-4b55-be75-ccdc0a20c32b` 仍为 failure，尚未读取其 Cloudflare 详情/日志，不能归类。PR #319 当前不得合并。
 - 第7项秘密隔离仍未销项：当前 PR 只覆盖 Workbench E2E 的两个凭据路径与静态回归断言；还需核查 `.github/workflows/code-auto-debug-cloudflare-e2e.yml` 等其它 workflow、stdout/stderr/JSON/异常/summary/artifact/PR 的 canary 扫描与失败阻断，并取得隔离 Cloudflare E2E 证据。
+
+
+### 2026-12-01 23:12 UTC — PR #319 Cloudflare Build 定性
+
+- Cloudflare Build UUID `b5bbf101-da9c-4b55-be75-ccdc0a20c32b` 已通过仓库 Secret 只读查询，记录为 `stopped/cancelled`。`npm run build` 成功，随后 `npx wrangler preview` 在 deploying 阶段停止。
+- Build branch/SHA：`e2e-workbench-merge-46764226040-1-base` / `490b1e16ae1f9df24a41b98ec7b639c24e1eea6e`。对应 Workbench merge E2E 于 23:02:16 报告 disposable merge 与 cleanup 完成；Cloudflare build 23:02:06 创建、23:02:19 进入 deploying、23:02:40 cancelled。证据强烈支持 E2E 临时分支清理导致 Preview Build 被 Cloudflare 自动取消；API 未提供取消发起者的直接记录。
+- PR #319 的 Cloudflare 红叉不是源码构建错误。其另一红叉为 Workbench E2E 在 main 并发变化时按保护规则失败。秘密隔离第7项仍未销项，PR 不得合并。
