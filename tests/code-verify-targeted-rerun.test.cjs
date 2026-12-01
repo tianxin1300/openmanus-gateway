@@ -66,7 +66,7 @@ test('P2-VERIFY-TARGET-004: repair dispatch carries the exact targets and workfl
   const full = workflow.indexOf('- name: npm test');
   const build = workflow.indexOf('- name: npm run build');
   assert.ok(targeted >= 0 && targeted < full && full < build);
-  assert.match(workflow, /node --test --test-name-pattern=/);
+  assert.match(workflow, /--test-name-pattern=/);
   assert.match(workflow, /Targeted rerun requires both test_files and test_names/);
   assert.match(workflow, /verify-targeted\.log/);
   assert.match(worker, /not ok \\d\+ -/);

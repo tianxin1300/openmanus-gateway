@@ -65,7 +65,7 @@ jobs:
               if len(set(files)) != len(files) or len(set(names)) != len(names):
                   raise SystemExit("Targeted rerun inputs must be unique")
               for item in files:
-                  if not re.fullmatch(r"tests/[A-Za-z0-9._/-]+\.test\.cjs", item):
+                  if not re.fullmatch(r"tests/[A-Za-z0-9._/-]+\\.test\\.cjs", item):
                       raise SystemExit("Invalid targeted test file path")
                   if any(part in ("", ".", "..") for part in item.split("/")) or not os.path.isfile(item):
                       raise SystemExit("Targeted test file does not exist or has an unsafe path")
@@ -108,17 +108,97 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node - 2>&1 <<'NODE' | tee /tmp/verify-targeted.log
-          const { spawnSync } = require('node:child_process');
-          const files = process.env.VERIFY_TEST_FILES.split(/\r?\n/);
-          const names = process.env.VERIFY_TEST_NAMES.split(/\r?\n/);
-          const meta = ".*+?^" + String.fromCharCode(36) + "{}()|[]\\";
-          const escape = value => [...value].map(char => meta.includes(char) ? "\\" + char : char).join("");
-          const pattern = "^(?:" + names.map(escape).join("|") + ")$";
-          const result = spawnSync(process.execPath, ["--test", "--test-name-pattern=" + pattern, ...files], { stdio: "inherit" });
-          if (result.error) throw result.error;
-          process.exit(result.status == null ? 1 : result.status);
+          mapfile -t test_files <<< "$VERIFY_TEST_FILES"
+          pattern="$(node - <<'NODE'
+          const names = process.env.VERIFY_TEST_NAMES.split(/\\r?\\n/);
+          const escape = value => value.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\      - name: npm test
+        shell: bash
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee /tmp/verify-test.log
+');
+          process.stdout.write('^(?:' + names.map(escape).join('|') + ')
+      - name: npm run build
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run build 2>&1 | tee /tmp/verify-build.log
+
+      - name: Publish bounded failure diagnostics
+        if: failure()
+        uses: actions/github-script@v7
+        env:
+          VERIFY_REQUEST_ID: ${{ env.VERIFY_REQUEST_ID }}
+          VERIFY_REF: ${{ env.VERIFY_REF }}
+        with:
+          script: |
+            const fs = require('node:fs');
+            const sections = [
+              ['npm install', '/tmp/verify-install.log'],
+              ['Targeted test rerun', '/tmp/verify-targeted.log'],
+              ['npm test', '/tmp/verify-test.log'],
+              ['npm run build', '/tmp/verify-build.log']
+            ];
+            const redact = value => String(value || '')
+              .replace(/Authorization\s*:\s*Bearer\s+[^\s"'\x60]+/gi, 'Authorization: Bearer [REDACTED]')
+              .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]{12,}/gi, 'Bearer [REDACTED]')
+              .replace(/\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}\b/gi, '[REDACTED]')
+              .replace(/\b(?:sk-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})\b/gi, '[REDACTED]')
+              .replace(/((?:api[_-]?key|access[_-]?token|client[_-]?secret|password|passwd|secret|token)\s*[:=]\s*["']?)[^\s"' ,;]+/gi, '$1[REDACTED]');
+            const body = sections.map(([name, file]) => {
+              if (!fs.existsSync(file)) return '';
+              const content = redact(fs.readFileSync(file, 'utf8'));
+              if (!content) return '';
+              const lines = content.split(/\r?\n/);
+              const selected = new Set();
+              lines.forEach((line, index) => {
+                if (!/(^not ok\b|assertionerror|err_assertion|npm ERR!|^\s*(?:error|expected|actual|operator|code):|exit code|syntaxerror)/i.test(line)) return;
+                for (let offset = Math.max(0, index - 3); offset <= Math.min(lines.length - 1, index + 4); offset++) {
+                  if (lines[offset]) selected.add(offset);
+                }
+              });
+              const excerpt = selected.size
+                ? [...selected].sort((a, b) => a - b).slice(-120).map(index => lines[index]).join('\n')
+                : lines.slice(-80).join('\n');
+              return '### ' + name + '\n\n' + excerpt.slice(-9000);
+            }).filter(Boolean).join('\n\n');
+            const summary = [
+              'Request: ' + process.env.VERIFY_REQUEST_ID,
+              'Ref: ' + process.env.VERIFY_REF,
+              'Failed verification diagnostics (redacted and truncated):',
+              body || 'No captured command output was available.'
+            ].join('\n\n').slice(0, 50000);
+            await github.rest.checks.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              name: 'OpenManus verification diagnostics',
+              head_sha: context.sha,
+              external_id: process.env.VERIFY_REQUEST_ID,
+              status: 'completed',
+              conclusion: 'failure',
+              output: {
+                title: 'Project verification failed',
+                summary
+              }
+            });
+            core.info('Published bounded, redacted failure diagnostics as a Check Run.');
+
+      - name: Write verification summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## OpenManus project verification"
+            echo
+            echo "- Ref: $VERIFY_REF"
+            echo "- Request: $VERIFY_REQUEST_ID"
+            echo "- Result: ${{ job.status }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+);
           NODE
+          )"
+          set -o pipefail
+          node --test --test-name-pattern="$pattern" "${test_files[@]}" 2>&1 | tee /tmp/verify-targeted.log
 
       - name: npm test
         shell: bash
@@ -143,7 +223,6 @@ jobs:
             const fs = require('node:fs');
             const sections = [
               ['npm install', '/tmp/verify-install.log'],
-              ['Targeted test rerun', '/tmp/verify-targeted.log'],
               ['npm test', '/tmp/verify-test.log'],
               ['npm run build', '/tmp/verify-build.log']
             ];
