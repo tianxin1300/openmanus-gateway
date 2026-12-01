@@ -26,9 +26,9 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 09ed899db903b3657d82a62425f6afec
-          BUILD_ID: bb8c530d-021e-47aa-8b04-e9839076f679
+          BUILD_ID: 4bca49ac-6f1e-46a2-b74f-b20eb4569eff
           SCRIPT_NAME: openmanus-gateway
-          TARGET_COMMIT: ae657f02d034682998bda62c3b93ede488691ce4
+          TARGET_COMMIT: ce64a076a67be98f1266affdb1441aba87202684
         run: |
           set -euo pipefail
           set +x
