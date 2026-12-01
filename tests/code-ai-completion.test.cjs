@@ -23,7 +23,7 @@ function load(overrides = {}) {
 const request = (overrides = {}) => Object.assign({ repo: 'owner/app', path: 'src/app.js', ref: 'code/task-1', content: 'const oldValue = 1;\n', cursor: 20, selection_start: 20, selection_end: 20 }, overrides);
 test('P2-COMPLETE-001: completion returns a bounded insertion suggestion with exact prefix, selection, and suffix context', async () => {
   const { api, calls } = load();
-  const content = 'const beforeContext = 1;\\nselectedContextValue\\nconst afterContext = 3;\\n';
+  const content = ['const beforeContext = 1;', 'selectedContextValue', 'const afterContext = 3;', ''].join(String.fromCharCode(10));
   const selectionStart = content.indexOf('selectedContextValue');
   const selectionEnd = selectionStart + 'selectedContextValue'.length;
   const result = await api.codeCompleteSuggestion(
@@ -33,9 +33,9 @@ test('P2-COMPLETE-001: completion returns a bounded insertion suggestion with ex
   );
   assert.equal(result.ok, true); assert.equal(result.suggestion, 'const nextValue = 42;'); assert.equal(result.model, 'test-model');
   const prompt = calls.model[0].messages[1].content;
-  assert.match(prompt, /src\\/app\\.js/);
-  assert.match(prompt, /光标前文/);
-  assert.match(prompt, /光标后文/);
+  assert.ok(prompt.includes('src/app.js'));
+  assert.ok(prompt.includes('光标前文'));
+  assert.ok(prompt.includes('光标后文'));
   assert.ok(prompt.includes('const beforeContext = 1;'));
   assert.ok(prompt.includes('selectedContextValue'));
   assert.ok(prompt.includes('const afterContext = 3;'));
