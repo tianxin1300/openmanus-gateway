@@ -227,3 +227,83 @@
 - 不重复为第132项文档禁词失败做逐字试错；当前最新 head 已完整通过。
 - 不把 Cloudflare Workers Builds Preview 配置失败误称为 npm/build 编译失败；不把生产 KV 写入 Preview。
 - 不重复搬运 #233/#240 已由 #239 覆盖的功能；只提取经 diff 证明的独有缺口。
+
+
+## 最新权威快照（本轮重新读取 GitHub API；覆盖前文旧 PR 数量、SHA 与运行状态）
+
+### 仓库与 PR 总盘点
+- main 当前 SHA：`c95d41f046953fe2e32031753f332d91e5a1cfeb`。本轮没有合并 PR，也没有生产部署。
+- GitHub REST API 分页读取全部 251 个 PR（page 1–3，去重后）：**24 Open、50 Merged、177 Closed + unmerged**。Closed 不等于 Merged。
+- 50 个已合并 PR 编号：`#1–#32、#53、#58、#59、#62、#63、#72、#76、#77、#78、#79、#80、#81、#82、#105、#208、#215、#219、#224`。
+- 177 个关闭未合并 PR：其中 164 个是一次性 E2E cleanup PR（编号：`#33–#52、#54–#56、#64、#66、#68、#70–#71、#74–#75、#83–#85、#87–#101、#103–#104、#107–#110、#112–#113、#115–#125、#127–#130、#134–#135、#137–#140、#142–#143、#145–#147、#149、#151–#152、#154、#156、#158–#164、#166、#168–#169、#171–#174、#176–#202、#204–#207、#209、#211–#212、#216–#218、#220、#222–#223、#225–#229、#231–#232、#234–#238、#241–#244、#246–#252`）；另 13 个关闭未合并功能/文档 PR：`#57、#60、#65、#67、#73、#86、#114、#126、#153、#203、#213、#214、#230`。
+- 不得重新合并任何 closed/unmerged PR；只从中提取经 main 对比证明仍缺失的独有实现。E2E cleanup PR 不是产品功能分支。
+
+### 全部 24 个 Open PR（当前真实 head/base）
+| PR | head branch | head SHA | base | 处理分类 |
+|---:|---|---|---|---|
+| #245 | docs/authoritative-phase2-handoff-20261201 | c8eaf1d8522983e7595d1d15a422e913e22788b0 | main | 当前交接文档；保留为唯一权威交接 PR |
+| #240 | workbench/task-checkpoint-rollback-20261201-v2 | b9c6c2b4b774bc15042a0db896e71f6d1b4fa87d | main | 第8项重复实现素材；不与 #239 并行合并 |
+| #239 | workbench/task-checkpoint-rollback-hardening-20261201 | 9390fbcbfcf30b4d282a1b5e8e455140f3ceac67 | main | 第8项当前主候选；等待最新 run 完整结束及最后安全审查 |
+| #233 | workbench/task-checkpoint-rollback-20261201 | 854404f3fb66f80effbe89242f1e7a1ef1c56687 | main | 第8项早期重复素材；只提取独有差异 |
+| #221 | docs/phase2-handoff-20261201 | a42f907368e3338c9da1ef0e1334f8d668e90783 | main | 旧交接文档；由 #245 取代，不合并 |
+| #210 | integration/task-id-lineage-consolidation-20261130 | af065a30e5f6d6d39e172cf1a80177f526d121cc | code/unified-task-id-lifecycle-phase2-20261129 | 第10项堆叠素材 |
+| #175 | code/task-lifecycle-20261130 | a2996734d732ea1fb00b74645274ae0741444d7f | code/permission-boundaries-20261129 | 第10项素材 |
+| #170 | code/permission-boundaries-20261129 | 2f915d8484c0ee8bdf9d818b8eca6ec599489356 | code/workbench-permission-guards-20261129 | 第9项素材 |
+| #167 | code/workbench-permission-guards-20261129 | 08934f6c63408a1afdd4792c92d1d43757ced140 | code/workbench-undo-safety-20261129 | 第9项素材 |
+| #165 | code/workbench-undo-safety-20261129 | ce691e50d727d64687df01a268c79d3462169d7f | code/mobile-workbench-quick-actions-20261129 | 第8项早期素材；与 main 比较已知部分内容已合入 |
+| #157 | code/mobile-workbench-quick-actions-20261129 | ff6f4446f9159eaa0a762b7f3df1e0fd9efa4e7f | code/editor-ai-completion-20261129 | 第7项素材 |
+| #155 | code/editor-ai-completion-20261129 | 2783d9b14383cc431a7f54fa8e2e1ad3ff6edef2 | code/workbench-user-preferences-20261129 | 第6/13项素材；与已合并 #224 去重 |
+| #150 | code/mobile-workbench-edit-run-20261129 | f78c02736c9dfbb81514212068121d81d44c4967 | code/chat-work-integration-20261129 | 第4/14项素材 |
+| #148 | code/chat-work-integration-20261129 | 9a04b6c0c62d0dc4b39974f1c6bdfa75ad0e331f | code/auto-debug-item2-20261129 | 第3项素材 |
+| #144 | code/auto-debug-item2-20261129 | f8794b3fd65d77a1604722d880f8b6ac52150d5d | code/project-overview-20261129 | 第2/11项素材 |
+| #141 | code/project-overview-20261129 | 32887ca90a5a29cab69a617ec04ed59860ac4dd2 | code/run-index-repo-isolation-20261129 | 第1/12项素材 |
+| #136 | code/workbench-541-expansion-20261129 | 19320c7cd4feb28fa0e2e40293c094953c5c2e82 | code/workbench-behavior-tests-20261129 | 测试素材；不以测试数量作为功能缺口 |
+| #133 | code/workbench-behavior-tests-20261129 | 64e5c7787d7b949ce4b47e4b6a0364ced5685b2a | code/run-index-repo-isolation-20261129 | 行为测试素材 |
+| #132 | feat/searxng-web-search-evidence-20261129 | abe57e5505a38d457c2a4e341972b9e3b9485d23 | main | 用户已淘汰 SearXNG；不移植供应商专属功能 |
+| #111 | code/unified-task-id-lifecycle-phase2-20261129 | dd621f4f14615ba99fc90c9924d01d431270f53a | code/run-index-repo-isolation-20261129 | 第10项 task_id 素材 |
+| #106 | code/phase2-acceptance-matrix-20261129 | a9c815195403d91c503170b0e34e9d55a47da96f | code/run-index-repo-isolation-20261129 | 验收矩阵素材 |
+| #102 | code/run-index-repo-isolation-20261129 | 74422984bff9d96d42fb08c63700c3600f53cba5 | code/dynamic-project-registry-preview-phase2-20261128 | 第10项任务历史隔离素材 |
+| #69 | code/dynamic-project-registry-preview-phase2-20261128 | b7944cb87988e522400cb64606c49cff52564684 | code/workbench-acceptance-phase1-20261128 | 多项目注册素材 |
+| #61 | code/workbench-acceptance-phase1-20261128 | 215d2fbd6e5813a4801c224631cd69f83dd6a6a7 | main | Phase 1 验收素材 |
+
+### 14 项路线进度（当前唯一状态口径）
+| 项 | 状态 | 不重复执行边界 / 下一步 |
+|---:|---|---|
+| 01 项目全景 | 已实现 | 已有项目概览与真实 E2E；只因回归/安全漏洞重开 |
+| 02 自动调试 | 主链已实现，失败终态边界仍在第8项收口 | 不另造调试器；补齐超时/取消/验证失败与检查点终态连接 |
+| 03 聊天与干活打通 | 已实现 | 任务 ID、分支、变更关联已有；不重做 |
+| 04 可工作的文件编辑器 | 自动化验收通过；真实设备手工验收未完成 | 不重写编辑器；保留 iPhone/iPad 实机检查 |
+| 05 个人偏好记忆读取 | 已实现 | P2-PREF-001～009 已有；不重做 |
+| 06 编辑器代码补全 | 已合并 #224 | 不重做；仅回归/安全问题重开 |
+| 07 手机端顺手操作 | 已合并 #219 | 不重做；仅回归/安全问题重开 |
+| 08 改动预览与撤销 | 进行中，唯一主候选 #239 | 修复确认的 KV 读取错误 fail-open；完整 CI 后核对 Worker Preview 外部 check，再决定合并 |
+| 09 执行前确认与权限边界 | 部分实现 | 从 #167/#170 提取相对 main 仍缺失的真实越权防护 |
+| 10 任务状态与实时日志 | 部分实现 | 从 #111/#175/#210 提取任务恢复、刷新/重连、重复派发和并发缺口 |
+| 11 测试结果闭环 | 部分实现 | 从 #144 等素材核对错误摘要、相关测试重跑、重试上限和失败恢复 |
+| 12 项目与个人记忆可编辑 | 部分实现 | 核对查看/编辑/清空、敏感值拒绝及跨用户/项目隔离 |
+| 13 上下文安全补全 | 部分实现 | #224 已提供补全/撤销；只核对光标/选区、并发编辑、过期建议拒绝 |
+| 14 手机上的安全编辑体验 | 部分实现 | 核对自动保存/未保存提示、语法高亮、搜索、路径导航、运行中内容保留 |
+
+### 第8项当前验证与失败账本（精确到当前 head）
+- PR #239 当前 head：`9390fbcbfcf30b4d282a1b5e8e455140f3ceac67`；PR Open + Draft，base main；Worker blob SHA `8a5fdb50d86fa092464c6903b6f2e573597b5071`。最新 head 相比前一个 head `8e64d347` 的提交只修订 ACCEPTANCE 文案；Worker blob 未变化。
+- 前一 run [46647415441](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46647415441) 失败：682 项中 681 pass、1 fail。失败测试为 `ACCEPTANCE.md: ten code acceptance items each map to an executable npm test and exclude manual iPad sign-off`，位置 `tests/code-mode-providers.test.cjs:1757`。正则 `/IPAD-0[1-4]|录屏|截图|线上验收记录/` 命中了 ACCEPTANCE.md 中的手工验收说明；这是验收文档词汇与静态测试约束冲突，不是 Worker 逻辑失败。
+- 当前 head run [46647508242](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46647508242)：已确认 Execute tests 通过（682/682）且 Build checks 通过；截至本次快照，四设备 Playwright、GitHub lifecycle E2E、Workbench merge/CAS E2E 尚在执行，不能提前记为完整通过。关联 Pages branch preview run [46647536920](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46647536920) 尚在执行。
+- 最近更早失败记录：run `46641307263` 是新增断言正则语法错误；run `46642171948` 是同一断言转义层级错误；run `46640953090` 是 Cloudflare Worker 部署后边缘路由短暂返回 404。后者通过只针对 Cloudflare edge Page/Script not found 的有界 readiness 重试修复；真实 Worker E2E run [46641378762](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46641378762) 110/110 live checks 成功。失败记录保留，不把中间失败 run 计为通过。
+- 当前 PR Worker Preview 外部 check Build ID `446ab2a4-634f-4e29-a579-6aece100efa9` 仍失败；诊断 run [46645364036](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46645364036) 证明 npm build 成功，Wrangler Preview 因缺少 `previews.kv_namespaces` 配置失败。生产 KV ID 不得复制到 Preview；没有修改 Cloudflare 资源/生产配置。
+- 已确认的下一处代码缺口（尚未提交）：`codeTaskRecord` 当前把 `env.KV.get(key, "json")` 的异常 `.catch(() => null)` 当成“记录不存在”。当 KV 读取暂时失败时，函数可能把旧任务当新任务并接受新的 checkpoint，从而破坏 write-once 基线保证。计划仅修改此读取错误分支为 fail-closed（返回 null、不写 KV），并在现有 `tests/task-checkpoint-rollback.test.cjs` 增加一个回归用例；先等当前 head 完整 CI 结束，再一次性提交两文件，不重复触发多轮夹具试错。
+
+### 下一步执行任务
+1. 等待 PR #239 当前 run `46647508242` 与 Pages Preview `46647536920` 完整结束；如果出现红叉，读取对应 job 日志，确认失败名、文件、预期/实际、根因后再修改。
+2. 一次性修复 `codeTaskRecord` KV 读取异常被吞掉的 fail-open 缺口；在既有 checkpoint 测试文件添加回归，不再创建新的测试文件。
+3. 在同一最终 Worker blob 上复用已有真实 Worker E2E `46641378762` 证据；仅当 Worker blob 变化后才重跑 110 项真实 E2E。
+4. 比较 #239/#240/#233 的 Worker 与测试独有差异；当前 #239 包含 branch fail-closed、手动保存前原始 blob 持久化、task checkpoint write-once、自动回滚锁内 HEAD 检查和显式终态。#240/#233 不得并行合并。
+5. 核对 Cloudflare Worker Preview 外部 check 的门槛及独立 KV 绑定策略；没有独立 Preview KV ID/授权时，不改 Cloudflare 资源，不把生产 KV 用作预览。
+6. 第8项完整验收并合并后，立刻在 ACCEPTANCE.md 与本文件标记已合并（附 merge SHA、main 后验收 run）；然后继续第9项，不再反复打转第8项。
+
+### 不可重复执行事项
+- 不重复实现 #239 已覆盖的 immutable task checkpoint、文件原始 blob first-write-wins、branch fail-closed gate、自动/手动 rollback terminal states、共享 DO 锁内 HEAD 校验和后续用户编辑保护。
+- 不重复对相同 Worker blob 运行 110 项真实 Worker E2E；Worker blob 未变化且无复现回归时，复用 run `46641378762`。
+- 不重新尝试已定位的 ACCEPTANCE 禁词逐字试错；run `46647415441` 的具体失败原因已确定，当前 head 已改文案并正在验证。
+- 不把 Cloudflare Worker Preview 缺少独立 KV 配置说成 npm build 失败；不复制生产 KV ID。
+- 不重复合并 #233/#240；只从它们提取经代码差异证实的独有缺口。
+- 不把 closed PR 标记为 merged；不重新打开或合并 E2E cleanup PR。
