@@ -40,7 +40,7 @@ function failedPending(overrides = {}) {
   };
 }
 
-function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cleared: true }, branchHeadSha = '' } = {}) {
+function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cleared: true }, branchHeadSha = '', workbenchLockResult = null } = {}) {
   const pending = failedPending();
   const verificationRun = (runs || [{ id: 101, name: 'verify-project · verify-request-1', status: 'completed', conclusion: 'failure', html_url: 'https://github.com/run/101', head_sha: 'a'.repeat(40) }])[0];
   const calls = [];
@@ -104,7 +104,7 @@ function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cle
       codeTaskId: value => String(value || ''),
       codeGitRefUrl: (_repo, ref) => 'https://api.github.com/git/ref/' + ref,
       codeTaskRecord: async (_env, _user, _repo, taskId, patch) => { calls.push(['task.record', taskId, patch.status, patch.stage]); return { task_id: taskId, ...patch }; },
-      codeWorkbenchWithLock: async (_env, _user, _repo, operation, run) => { calls.push(['workbench.lock', operation]); return await run(); },
+      codeWorkbenchWithLock: async (_env, _user, _repo, operation, run) => { calls.push(['workbench.lock', operation]); return workbenchLockResult || await run(); },
       codeTempPreview: () => 'https://code-task.zhineng-et5.pages.dev',
       rand: () => 'abc123'
     }
@@ -399,4 +399,22 @@ test('P2-AUTO-RUNTIME-011: an abandoned model repair rolls back after the bounde
   assert.equal(result.pending, null);
   assert.ok(h.calls.some(call => call[0] === 'discard'));
   assert.ok(h.calls.some(call => call[0] === 'kv.put' && String(call[1]).includes('code:auto-debug-result:')));
+});
+
+
+test('P2-AUTO-RUNTIME-012: automatic rollback fails closed when the shared Workbench write lock is unavailable', async () => {
+  const h = tickHarness({
+    diagnostics: false,
+    runs: [{
+      id: 101, name: 'verify-project · verify-request-1', status: 'completed',
+      conclusion: 'cancelled', html_url: 'https://github.com/run/101', head_sha: 'a'.repeat(40)
+    }],
+    workbenchLockResult: { ok: false, busy: true, msg: 'simulated Workbench lock contention' }
+  });
+  const result = await h.invoke(h.env, 'user-1', h.pending.repo, h.pending);
+  assert.equal(result.rolled_back, false);
+  assert.equal(result.rollback_failed, true);
+  assert.ok(result.pending);
+  assert.equal(h.calls.some(call => call[0] === 'github' && String(call[1]).includes('/git/ref/')), false);
+  assert.equal(h.calls.some(call => call[0] === 'discard'), false);
 });
