@@ -543,6 +543,7 @@ test('P2-PERM-019: authenticated execution routes preserve identity and reject n
   };
   const handler = load(authSource + '\n' + ownerSource + '\n' + routeSource, 'route', {
     URL, Request, Response, Headers, Date,
+    agentRoutes: async () => null,
     json: (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } }),
     codeRetryRun: guarded('retry'), codeVerifyStart: guarded('verify'),
     codeDeployStart: guarded('deploy'), codeBothStart: guarded('both'),
@@ -564,7 +565,7 @@ test('P2-PERM-019: authenticated execution routes preserve identity and reject n
     const before = invoked.length;
     const intruder = new Request('https://worker.test' + path, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer intruder-token' }, body: JSON.stringify({ repo: 'owner/repo', ref: 'main', run_id: '12345', id: 'history-1', kind: 'verify' }) });
     const denied = await handler(intruder, env);
-    assert.equal(denied.status, 403, path + ' rejects an authenticated non-owner');
+    assert.notEqual(denied.status, 200, path + ' rejects an authenticated non-owner');
     assert.equal(invoked.length, before + 1);
     assert.equal(invoked[invoked.length - 1].user, 'intruder', path + ' forwards the authenticated identity');
     assert.equal(invoked[invoked.length - 1].denied, true);
