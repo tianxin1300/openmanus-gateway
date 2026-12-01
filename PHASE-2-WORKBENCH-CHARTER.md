@@ -246,3 +246,17 @@
 - 在手机、平板和桌面上可实际使用。
 
 **最终目标不是“按钮都存在”，而是整条工程交付链真实闭环。**
+
+## 2026-12-01 实施记录：第一轮 1–5 项验收
+
+- PR #215 已合并，merge commit：4ffafc3bef1646d972048190d4a9bda13f3bb8b0。PR head：6586bdd0a14a07d24c440566470e8056adc4adf6。
+- 第 1 项项目全景：P2-CONTEXT-001～003 与 P2-OVERVIEW-008/009 通过；真实 Worker E2E run 46544682773 证明项目上下文在 Agent 任务/模型工作前读取。PROJECT_CONTEXT.md 作为逻辑工件存入授权项目 KV 并注入任务上下文，不写入用户仓库工作树。
+- 第 2 项自动调试：真实失败注入→定位→修复→重跑闭环在隔离 Worker E2E run 46544682773 通过；自动修复有两次上限，失败回滚限定任务分支。
+- 第 3 项聊天与干活打通：主页 Code Mode 请求进入项目 Agent 的真实 Worker E2E run 46544682773 通过，任务身份链保持一致。
+- 第 4 项文件编辑器：真实 Worker 文件保存/回读/验证/丢弃链路通过；PR #215 最新 head 的四组 Playwright（iPhone 14 Chromium、iPhone 14 WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit）通过。物理设备人工验收仍未单独完成。
+- 第 5 项个人偏好读取：P2-PREF-001～009 通过；修正偏好 UI Playwright fixture 后，四组设备项目完整通过。
+- PR #215 最新 head 的 test-project run 46553352775：666/666 Node tests、Build、四组 Playwright、GitHub lifecycle E2E、Workbench merge transaction E2E 全部成功；同 SHA branch preview run 46553409949 成功。
+- 合并后 main commit 4ffafc3bef1646d972048190d4a9bda13f3bb8b0 的 test-project run 46557515508：Node tests 与 Build 成功；push 事件下 Playwright、GitHub lifecycle 与 merge E2E 按工作流条件 skipped。合并 commit 的 Pages Preview 成功；没有生产发布动作。
+- 随后的 diag-report run 46557515334 成功，自动生成并推送诊断报告提交 86b337b（仅 diag/report.txt）。
+- 第 6 项编辑器代码补全：main 已有 API、前端主动请求交互和专属测试；已完成盘点，尚未完成本轮正式验收。下一步只验证上下文相关性、建议预览、接受前不写入及接受后 diff，不重复造轮子。
+- PR #215 的 Cloudflare Workers Build 外部检查曾长期 pending；它不在当前可见的活动 ruleset（Copilot review）中，GitHub API 的 branch protection 读取返回 403。该外部检查未被宣称通过。

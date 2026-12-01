@@ -1090,3 +1090,13 @@ npm test
 - 真实 GitHub API Worker merge E2E 通过：临时目标分支生成正确双 parent merge commit、历史记录正确、目标 ref 指向合并提交、临时分支/记录清理；CAS 并发冲突被拒绝且保留竞争提交；main SHA 未变化。
 - 同一 head 的 branch preview workflow_dispatch run `46548647124` 成功。此前 run `46547594372` 的失败根因是测试沙箱未注入 `codeTaskMatches`；已修正依赖装载并由新 run 实证通过。
 - PR #215 当前仅改工作流、测试和路线/交接文档，未改 `worker.js`；main 尚未合并，未生产部署。
+
+## 2026-12-01 第二阶段重启验收记录（PR #215）
+
+- PR #215 已合并：merge commit 4ffafc3bef1646d972048190d4a9bda13f3bb8b0；PR head 6586bdd0a14a07d24c440566470e8056adc4adf6。
+- PR head test-project run 46553352775：666/666 Node tests、Build、四组 Playwright（Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9）、GitHub branch/PR lifecycle E2E、Workbench merge transaction GitHub API E2E 全部成功。
+- 同一 SHA 的 branch preview workflow_dispatch run 46553409949 成功；Pages Preview 已部署到独立预览地址。没有生产部署。
+- 合并后 main run 46557515508：Node tests 与 Build 成功；push 事件条件下 Playwright、GitHub lifecycle 和 Workbench merge E2E 为 skipped，明确不计为本次合并后通过；PR head 上述全套 E2E 已通过。
+- 合并后 Pages Preview check 成功；diag-report run 46557515334 成功并生成诊断报告提交 86b337b。
+- 第 1～5 项的专属证据已记录于阶段章程；第 6 项代码补全仍在盘点/正式验收前，不标记完成。
+- Cloudflare Workers Build 外部 check 在 PR head 上长期 pending；未声称通过。它不在当前可见活动 ruleset 中，branch protection 读取接口受限（403）。

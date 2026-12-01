@@ -122,3 +122,17 @@
 - 同 head preview workflow_dispatch run `46548647124` 成功。
 - 前一 run `46547594372` 失败是 E2E 沙箱漏注入 `codeTaskMatches`，不是产品合并代码故障；已修复并在后续 run 通过。
 - PR #215 的改动边界是测试、工作流和文档，未改 worker.js。该 PR 尚未合并，生产未部署；合并前仍需确认 PR 状态及保护规则。
+
+## 2026-12-01 PR #215 合并与 1–5 项状态更新
+
+- PR #215 已合并：4ffafc3bef1646d972048190d4a9bda13f3bb8b0；PR head 6586bdd0a14a07d24c440566470e8056adc4adf6。
+- 最新 PR head test-project run 46553352775 全部成功：666/666 Node tests、Build、iPhone 14 Chromium、iPhone 14 WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit、GitHub lifecycle E2E、Workbench merge transaction E2E。
+- 同 SHA preview dispatch run 46553409949 成功。合并后 main test-project run 46557515508 的 Node tests 与 Build 成功；移动端及 GitHub E2E 因 push 触发条件 skipped，不算合并后 E2E 通过。合并后的 Pages Preview check 成功；没有生产部署。
+- 第 1 项项目全景：P2-CONTEXT-001～003、P2-OVERVIEW-008/009 通过；真实 Worker E2E 46544682773 证明任务前上下文读取。工件以 KV 持久化的 PROJECT_CONTEXT.md 注入，不写入用户代码树。
+- 第 2 项自动调试：真实失败注入、定位、修复、重跑在隔离 Worker E2E 46544682773 通过。
+- 第 3 项聊天与干活打通：Code Mode 到项目 Agent 的真实 Worker E2E 46544682773 通过。
+- 第 4 项文件编辑器：真实 Worker 保存/回读/验证/丢弃通过；四组移动端 Playwright 通过。真实物理 iPhone/iPad 人工检查仍待进行。
+- 第 5 项偏好读取：P2-PREF-001～009 与修正后的偏好 UI fixture 在四组 Playwright 中通过。
+- 第 6 项代码补全：已有实现和专属测试，当前只做差距验收，不重新实现。
+- diag-report run 46557515334 自动推送诊断报告提交 86b337b，仅更新 diag/report.txt。
+- Cloudflare Workers Build 外部检查在 PR head 长时间 pending；未宣称通过。当前可见 ruleset 仅为默认分支 Copilot review；branch protection API 读取 403。PR 在项目自有验证和预览成功后合并。
