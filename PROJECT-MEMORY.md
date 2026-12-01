@@ -146,3 +146,12 @@
 - 第 6 项编辑器补全已存在 API、前端交互和专属测试；正式验收尚未完成，先核验上下文相关性、建议预览、接受门禁和 diff，不重复造轮子。
 - diag-report run 46557515334 自动推送 86b337b，只更新 diag/report.txt。
 - Cloudflare Workers Build 外部 check 在 PR head 长时间 pending，未标记通过；项目自有验证均通过，PR 已合并。
+
+## 2026-12-01 交接事实源与最新状态
+
+- 当前项目交接总记录：[`PROJECT-HANDOFF-2026-12-01.md`](./PROJECT-HANDOFF-2026-12-01.md)。新对话先读该文件，再读 `PHASE-2-WORKBENCH-CHARTER.md`、`ACCEPTANCE.md`、`WORKBENCH-HARD-CONSTRAINT-AUDIT.md`。
+- 14项阶段目标必须按1→14推进。第1～6项已有合并/验收证据，不因对话切换重做；第7项 PR #219 的项目自有测试已全绿（663/663 Node、四设备52/52、两项GitHub E2E、Pages Preview），但因 Cloudflare Workers production build 外部检查失败且部署副作用未确认，仍未合并。
+- GitHub PR 状态快照：218 total；20 open（全部Draft）、48 merged、150 closed unmerged。PR #153、#203已确认重复；PR #213关闭保留素材；PR #175仍open并继续作为第10项素材审计。
+- 所有分支均是功能素材；Closed/Draft/冻结不自动排除。必须按 base/head SHA、patch、main当前实现和真实验收证据查重，只提取main缺失的独有增量。
+- 不重复实现已验收功能；仅可复现回归或安全漏洞允许重新开工。不要重复执行已通过的四设备Playwright和GitHub E2E，除非代码相关变更或出现回归。
+- 生产部署与代码合并是不同动作；本轮没有生产部署。Cloudflare Worker check 的 production 路径和 merge-trigger side effect 需先确认，不得默默触发生产。
