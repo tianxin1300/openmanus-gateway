@@ -41,6 +41,11 @@ test('WB3-CONTRACT-004: Cloudflare runtime E2E is manual-only and provisions dis
   assert.match(workflow, /WORKER_NAME="openmanus-wb-e2e-/);
   assert.match(workflow, /WORKER_TEST_TOKEN=/);
   assert.match(workflow, /WORKBENCH_E2E_SECRET=/);
+  const workerTokenMask = workflow.indexOf('echo "::add-mask::$WORKER_TEST_TOKEN"');
+  const e2eSecretMask = workflow.indexOf('echo "::add-mask::$WORKBENCH_E2E_SECRET"');
+  const firstTokenUse = workflow.indexOf('export WORKER_TEST_TOKEN');
+  assert.ok(workerTokenMask >= 0 && e2eSecretMask >= 0, "both generated credentials must be registered for masking");
+  assert.ok(workerTokenMask < firstTokenUse && e2eSecretMask < firstTokenUse, "credentials must be masked before export or downstream commands");
   assert.match(workflow, /KV_NAMESPACE_ID=/);
   assert.match(workflow, /if:\s*always\(\)/);
 });
