@@ -35,17 +35,17 @@ jobs:
           account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
           if not token or not account:
               raise SystemExit("Required Cloudflare repository secrets are missing; values were not printed.")
-
           headers = {"Authorization": "Bearer " + token, "Accept": "application/json"}
           base = "https://api.cloudflare.com/client/v4"
+
           def get_json(label, path):
               req = urllib.request.Request(base + path, headers=headers, method="GET")
               try:
                   with urllib.request.urlopen(req, timeout=20) as res:
                       data = json.loads(res.read().decode("utf-8"))
                       if not data.get("success", False):
-                          errors = [str(x.get("code", "unknown")) for x in data.get("errors", [])]
-                          print(f"{label}: API returned success=false; error_codes={','.join(errors) or 'not-provided'}")
+                          codes = [str(x.get("code", "unknown")) for x in data.get("errors", [])]
+                          print(f"{label}: API success=false; error_codes={','.join(codes) or 'not-provided'}")
                           return None
                       print(f"{label}: HTTP {res.status} / API success")
                       return data.get("result")
@@ -69,12 +69,9 @@ jobs:
                   print(f"{label}: unavailable ({type(e).__name__})")
                   return None
 
-          def short(value):
-              return value if isinstance(value, str) else None
-
           print("## Cloudflare read-only production diagnostics")
           print("Checked at UTC:", datetime.now(timezone.utc).isoformat())
-          print("All Cloudflare API requests in this job use GET only.")
+          print("Cloudflare API operations: GET only.")
 
           try:
               with urllib.request.urlopen("https://api.github.com/repos/tianxin1300/openmanus-gateway/commits/main", timeout=15) as res:
@@ -83,61 +80,60 @@ jobs:
               main_commit = None
           print("GitHub main SHA:", main_commit or "unavailable")
 
-          pages = get_json("Pages deployments", f"/accounts/{account}/pages/projects/zhineng/deployments?per_page=5")
-          if isinstance(pages, list) and pages:
-              for i, d in enumerate(pages[:5], 1):
-                  trigger = d.get("deployment_trigger") or {}
-                  meta = trigger.get("metadata") or {}
+          pages = get_json("Pages deployment history", f"/accounts/{account}/pages/projects/zhineng/deployments?per_page=100")
+          if isinstance(pages, list):
+              prod = [d for d in pages if d.get("environment") == "production"]
+              prev = [d for d in pages if d.get("environment") != "production"]
+              print(f"Pages deployment records returned={len(pages)} production={len(prod)} preview={len(prev)}")
+              for label, rows in (("LATEST PRODUCTION", prod[:1]), ("LATEST PREVIEW", prev[:1])):
+                  if not rows:
+                      print(f"Pages {label}: no record in returned page")
+                      continue
+                  d = rows[0]
+                  meta = (d.get("deployment_trigger") or {}).get("metadata") or {}
                   stage = d.get("latest_stage") or {}
                   sha = meta.get("commit_hash") or meta.get("commit_hash_full")
-                  print(f"Pages[{i}]: id={d.get('id')} env={d.get('environment')} branch={meta.get('branch')} sha={sha} matches_main={bool(main_commit and sha and sha.startswith(main_commit[:7]))} status={stage.get('status')} created={d.get('created_on')} url={d.get('url')}")
+                  print(f"Pages {label}: id={d.get('id')} branch={meta.get('branch')} sha={sha} matches_main={bool(main_commit and sha and sha.startswith(main_commit[:7]))} status={stage.get('status')} created={d.get('created_on')} url={d.get('url')}")
           else:
-              print("Pages deployments: no deployment records returned.")
+              print("Pages deployment history: unavailable.")
 
           deployments = get_json("Worker deployments", f"/accounts/{account}/workers/scripts/openmanus-gateway/deployments")
-          if isinstance(deployments, dict):
-              rows = deployments.get("deployments") or []
-          elif isinstance(deployments, list):
-              rows = deployments
-          else:
-              rows = []
-          if rows:
-              for i, d in enumerate(rows[:5], 1):
-                  versions = d.get("versions") or []
-                  version_summary = [
-                      {"version_id": v.get("version_id"), "percentage": v.get("percentage"), "metadata": {
-                          k: (v.get("metadata") or {}).get(k)
-                          for k in ("source", "tag", "author", "build_id", "commit_hash", "branch")
-                          if (v.get("metadata") or {}).get(k) is not None
-                      }} for v in versions[:5]
-                  ]
-                  print(f"Worker deployment[{i}]: id={d.get('id')} created={d.get('created_on')} strategy={d.get('strategy')} versions={json.dumps(version_summary, ensure_ascii=False)}")
-          else:
-              print("Worker deployments: no deployment records returned.")
+          rows = deployments.get("deployments", []) if isinstance(deployments, dict) else (deployments if isinstance(deployments, list) else [])
+          print("Worker deployment records returned:", len(rows))
+          active_version = None
+          for i, d in enumerate(rows[:5], 1):
+              versions = d.get("versions") or []
+              if i == 1 and versions:
+                  active_version = versions[0].get("version_id")
+              print(f"Worker deployment[{i}]: id={d.get('id')} created={d.get('created_on')} strategy={d.get('strategy')} versions={json.dumps(versions[:3], ensure_ascii=False)}")
 
-          settings = get_json("Worker script settings/bindings", f"/accounts/{account}/workers/scripts/openmanus-gateway/settings")
+          if active_version:
+              detail = get_json("Active Worker version details", f"/accounts/{account}/workers/scripts/openmanus-gateway/versions/{active_version}")
+              if isinstance(detail, dict):
+                  metadata = detail.get("metadata") or {}
+                  safe = {k: metadata.get(k) for k in ("source", "tag", "author", "build_id", "commit_hash", "branch", "created_on") if metadata.get(k) is not None}
+                  print("Active Worker version:", detail.get("id") or active_version, "metadata=", json.dumps(safe, ensure_ascii=False))
+              else:
+                  print("Active Worker version metadata: unavailable.")
+
+          settings = get_json("Worker settings and bindings", f"/accounts/{account}/workers/scripts/openmanus-gateway/settings")
           bindings = (settings or {}).get("bindings", []) if isinstance(settings, dict) else []
-          if bindings:
-              safe_bindings = []
-              for b in bindings:
-                  item = {"name": b.get("name"), "type": b.get("type")}
-                  for k in ("namespace_id", "class_name", "script_name", "environment"):
-                      if b.get(k) is not None:
-                          item[k] = b.get(k)
-                  safe_bindings.append(item)
-              print("Worker bindings:", json.dumps(safe_bindings, ensure_ascii=False))
-          else:
-              print("Worker bindings: unavailable or empty.")
+          safe_bindings = []
+          for b in bindings:
+              item = {"name": b.get("name"), "type": b.get("type")}
+              for k in ("namespace_id", "class_name", "script_name", "environment"):
+                  if b.get(k) is not None:
+                      item[k] = b.get(k)
+              safe_bindings.append(item)
+          print("Worker bindings:", json.dumps(safe_bindings, ensure_ascii=False) if safe_bindings else "unavailable or empty")
 
           kv = get_json("KV namespaces", f"/accounts/{account}/storage/kv/namespaces?per_page=100")
           kv_rows = kv if isinstance(kv, list) else []
           kv_ids = {x.get("id") for x in kv_rows}
-          configured_prod = "b7af651ce05a42049c6da51921ccbcd7"
-          configured_preview = "64c76b72f3a24a8a9d0d209e11a154c6"
-          print("KV production namespace exists:", configured_prod in kv_ids)
-          print("KV preview namespace exists:", configured_preview in kv_ids)
+          print("Configured production KV exists:", "b7af651ce05a42049c6da51921ccbcd7" in kv_ids)
+          print("Configured preview KV exists:", "64c76b72f3a24a8a9d0d209e11a154c6" in kv_ids)
 
-          print("Pages public endpoint:", public_probe("Pages root", "https://zhineng-et5.pages.dev"))
-          print("Worker API endpoint:", public_probe("Worker /api/models", "https://openmanus-gateway.tianxinyuan881.workers.dev/api/models"))
+          public_probe("Pages root", "https://zhineng-et5.pages.dev")
+          public_probe("Worker /api/models", "https://openmanus-gateway.tianxinyuan881.workers.dev/api/models")
           print("## End diagnostics. No deployment, resource, setting, KV value or Durable Object data was changed.")
           PY
