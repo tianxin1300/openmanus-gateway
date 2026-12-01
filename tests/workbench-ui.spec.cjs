@@ -296,9 +296,21 @@ async function installApiFixtures(page, state) {
 
 async function openWorkbench(page) {
   // beforeEach seeds the fixture token with addInitScript before the first
-  // navigation. Avoid a second reload here: it races the app's auth/bootstrap
-  // requests and can leave the static workbench entry point unavailable.
+  // navigation. Keep the normal path to one navigation; if Cloudflare briefly
+  // serves its Pages placeholder after a reload, reuse the bounded readiness
+  // probe rather than treating that transient 404 as an application failure.
   await page.goto("/", { waitUntil: "domcontentloaded" });
+  if (await page.locator("#wb-open").count() === 0) {
+    const { waitForPagesPreview } = await import("../scripts/pages-preview-readiness.mjs");
+    const ready = await waitForPagesPreview(page, page.url(), {
+      attempts: 12,
+      intervalMs: 5000,
+      requiredConsecutiveSuccesses: 2
+    });
+    if (!ready.ready) {
+      throw new Error(`Pages Preview did not recover after navigation (${ready.attempts} attempts).`);
+    }
+  }
   // Auth is intentionally stubbed in this isolated UI harness; keep the real workbench UI unobstructed.
   await page.addStyleTag({ content: "#auth-mask { display: none !important; }" });
   await page.evaluate(() => {
