@@ -2661,6 +2661,29 @@ async function codeAutoDebugTick(env, user, repo, pending) {
       }).catch(() => null);
       return { ok: false, pending, rollback_failed: true, msg: "无法安全锁定回滚状态：" + (rolling.msg || "版本冲突") };
     }
+    const expectedHead = String(run.head_sha || auto.head_sha || "");
+    const branchRef = /^[0-9a-f]{40}$/i.test(expectedHead)
+      ? await codeGhApi(env, codeGitRefUrl(repo, "heads/" + pending.branch))
+      : { ok: false, msg: "验证任务没有可核验的提交 SHA" };
+    const actualHead = String(branchRef.data && branchRef.data.object && branchRef.data.object.sha || "");
+    if (!branchRef.ok || !/^[0-9a-f]{40}$/i.test(actualHead) || actualHead !== expectedHead) {
+      const reasonText = "临时分支在本次验证后发生变化，或无法核验当前 HEAD；为保护用户后续编辑，拒绝自动删除分支。";
+      const retained = await codePendingUpdate(env, user, repo, rolling.pending, {
+        status: "rollback_failed",
+        auto_debug: { ...auto, status: "rollback_failed", conclusion, run_id: String(run.id), run_url: run.html_url || "", rollback_reason: reasonText }
+      });
+      const taskId = codeTaskId(rolling.pending.task_id || pending.task_id);
+      if (taskId) await codeTaskRecord(env, user, repo, taskId, {
+        status: "rollback_failed", stage: "rollback_conflict",
+        event: { type: "rollback_failed", reason: "branch_head_changed", expected_head: expectedHead, actual_head: actualHead, message: reasonText }
+      }).catch(() => null);
+      const result = {
+        ok: false, rolled_back: false, rollback_failed: true, rollback_conflict: true,
+        message: reasonText, branch: pending.branch, run_url: run.html_url || "", at: Date.now()
+      };
+      if (env.KV) await env.KV.put("code:auto-debug-result:" + user + ":" + repo, JSON.stringify(result), { expirationTtl: 86400 }).catch(() => {});
+      return { ok: false, pending: retained.pending || rolling.pending, rollback_failed: true, rollback_conflict: true, result };
+    }
     const removed = await codePendingDiscard(env, user, repo, rolling.pending, true);
     const rolledBack = !!(removed && removed.cleared);
     const taskId = codeTaskId(rolling.pending.task_id || pending.task_id);
