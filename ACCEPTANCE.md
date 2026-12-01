@@ -1100,3 +1100,14 @@ npm test
 - 合并后 Pages Preview check 成功；diag-report run 46557515334 成功并生成诊断报告提交 86b337b。
 - 第 1～5 项的专属证据已记录于阶段章程；第 6 项代码补全仍在盘点/正式验收前，不标记完成。
 - Cloudflare Workers Build 外部 check 在 PR head 上长期 pending；未声称通过。它不在当前可见活动 ruleset 中，branch protection 读取接口受限（403）。
+
+## 2026-12-01 PR #219 第7项移动端体验验收结果
+
+- PR #219 head：`7b4f85fbaabbb9b975f085ab50d1a4336e375110`；分支 `workbench/mobile-runlogs-only-20261201`；当前 Open + Draft、未合并。
+- test-project Run `46563150000`：663/663 Node tests pass、0 fail；Build success；Pages PR Preview success；四套 Playwright 各13/13通过（iPhone 14 Chromium、iPhone 14 WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit）；GitHub branch/PR lifecycle E2E 与 Workbench merge transaction GitHub API E2E 均 success。
+- 同 SHA branch preview Run `46563212160` success。
+- PR #219 只修改 `frontend/index.html`、`tests/code-mode-providers.test.cjs`、`tests/workbench-ui.spec.cjs`，未修改 `worker.js`。改动移除 echo-only 假终端命令界面，保留 Pages/Worker 真实日志和历史任务入口，移动端操作栏单行横向滚动。
+- 历史失败：Runs `46558570308`、`46559108502`、`46559518453` 的移动视口场景失败；最后一轮日志显示 390×360 resize 后 fitsViewport=false。最新 SHA 的 Chromium iPhone 14 已通过，且四套设备均通过，旧失败保留为历史，不再重复修复相同问题。
+- Cloudflare Workers Builds 外部检查在 PR head failure；在 PR base main SHA `af81d82cd8f19a1594aec5612ca400dde67052e1` 也 failure，且 PR 没改 Worker。此检查没有提供失败原因，不算通过。Cloudflare GitHub App 的 Worker 检查路径属于 production build；PR 暂不合并，直到确认不会触发未授权生产 Worker 部署或取得相应授权。
+- 本次不标记“已合并”，不标记“已部署”，不做生产部署。第7项项目自有自动化测试已全部通过；合并状态仍待处理外部部署门槛。
+- 当前完整交接和 PR/分支清单见 [PROJECT-HANDOFF-2026-12-01.md](./PROJECT-HANDOFF-2026-12-01.md)。
