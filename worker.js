@@ -2531,7 +2531,7 @@ async function codeAutoDebugTick(env, user, repo, pending) {
     const rollbackOk = !!removed.cleared;
     const result = {
       ok: false, rolled_back: rollbackOk, status: rollbackOk ? "rolled_back" : "rollback_failed",
-      message: rollbackOk ? reason + "；临时分支已回滚清理，原基线和用户已有改动未覆盖。" : reason + "；但临时分支清理失败，待处理记录保留：" + (removed.msg || "未知错误"),
+      message: rollbackOk ? reason + "；本次临时分支已回滚清理；原基线和用户已有改动未覆盖。" : reason + "；但临时分支清理失败，待处理记录保留：" + (removed.msg || "未知错误"),
       error_lines: errorLines, run_url: runUrl, branch: pending.branch, at: Date.now()
     };
     if (codeTaskId(pending.task_id)) await codeTaskRecord(env, user, repo, pending.task_id, {

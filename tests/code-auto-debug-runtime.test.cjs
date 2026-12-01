@@ -40,7 +40,7 @@ function failedPending(overrides = {}) {
   };
 }
 
-function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cleared: true } } = {}) {
+function tickHarness({ runs, diagnostics = true, conclusion = 'failure', discardResult = { ok: true, cleared: true } } = {}) {
   const pending = failedPending();
   const calls = [];
   const taskRecords = [];
