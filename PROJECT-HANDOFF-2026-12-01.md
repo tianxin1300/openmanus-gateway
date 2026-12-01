@@ -307,3 +307,27 @@
 - 不把 Cloudflare Worker Preview 缺少独立 KV 配置说成 npm build 失败；不复制生产 KV ID。
 - 不重复合并 #233/#240；只从它们提取经代码差异证实的独有缺口。
 - 不把 closed PR 标记为 merged；不重新打开或合并 E2E cleanup PR。
+
+
+## 2026-12-01 12:50 UTC 执行增量：第8项已合并，后续修复拆分跟进
+
+### 合并事实
+- PR #239 已于 2026-12-01 12:41:19 UTC 合并，merge commit：`897139675a5917665a26a623826857ca903985e6`。PR 原 head：`9390fbcbfcf30b4d282a1b5e8e455140f3ceac67`。
+- PR #239 合并后 main 的 `test-project` run `46648634538` 成功，main SHA 为上述 merge commit。第8项主实现（不可变任务检查点、文件原始 blob 基线、回滚路径/终态保护）状态改为**已合并**，不再继续把 #233/#240 当成可并行合并候选。
+- PR #239 后续同一工作分支上又产生了额外 KV 读取失败关闭修复提交；它不属于 #239 的已合并 head，不能误记为随 #239 合并。
+
+### 新发现的独立安全修复 PR
+- PR #255：`fix/task-checkpoint-kv-read-fail-closed-20261201`，head `646f07cee743a06000ce2e07f5c14129f51fa27d`，Open + Draft，base main。仅改 `worker.js` 与现有 `tests/task-checkpoint-rollback.test.cjs`。
+- 问题：`codeTaskRecord` 曾把 KV `get` 异常 catch 后当成“任务不存在”，可能在暂时读取失败时将既有任务误判为新任务并尝试重建检查点。修复改为 fail-closed：读取异常返回 null，不写 KV；新增 P2-CHECKPOINT-010 验证旧记录保持不变且写入次数为 0。
+- PR #255 run `46649313532` 截至本记录：Execute tests 与 Build checks 均成功；四设备 Playwright 安装阶段仍在运行，尚不能合并。
+- PR #255 的 Pages Preview 后续 run 需核对是否由 test-project 自动派发；不重复手工触发相同检查。
+
+### 独立 E2E 环境失败，不归咎于产品代码
+- 手动 Cloudflare runtime E2E run `46649244062` 失败，日志明确为 Cloudflare API 对隔离 E2E KV namespace 写入返回 HTTP 404：`namespace not found`。这属于 E2E 隔离 namespace/Secret 配置缺失或不匹配；没有修改生产 KV、DO 或 Cloudflare 资源。
+- 同一轮 PR #239 代码的 `test-project` run `46649240162` 成功，独立 Pages branch preview run `46649239030` 成功。不能把 Cloudflare namespace 404 记成 Worker 功能回归，也不能把它记成 runtime E2E 通过。
+
+### PR 全局状态刷新
+- 最新分页读取：254 个 PR，24 Open、51 Merged、179 Closed + unmerged。PR #239 从 Open 转为 Merged；新增 #255 为 Open。Closed + unmerged 仍不得重新合并。
+- 当前 main：`897139675a5917665a26a623826857ca903985e6`。
+- #245 是当前唯一权威交接文档 PR；#221 为旧文档，不合并。#233/#240 是第8项重复候选，主实现已由 #239 合并，除非对 main diff 证明有独有且仍缺失的真实功能，否则不再推进它们。
+- 当前执行顺序：先完成 #255 的全量 CI/Preview；通过后立即合并并更新 ACCEPTANCE 与本交接记录；再逐个处理 #245 文档 PR 与第9项素材，不同时堆多个已验收 PR。
