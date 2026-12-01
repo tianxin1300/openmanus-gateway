@@ -1,6 +1,6 @@
 # OpenManus Gateway — 代码自动化验收规程
 
-> 本文件是代码工作台验收索引，区分 Node.js 自动化测试、Playwright UI E2E 和尚未具备专属自动化测试的待验项。最近一次完整 main test-project Run ID 46490827960（代码 SHA bedc0f80504421f7316cd0594bd6a1cf92cc4971）为 408 项通过、0 项失败、0 项跳过；npm run build 成功。该次 main push 的独立 Pages Preview、四组移动端 Playwright、GitHub lifecycle E2E 与 Workbench merge E2E 均为 skipped，不能算通过。Playwright UI 文件当前有 13 个场景，分别在 Chromium · iPhone、WebKit · iPhone、WebKit · iPhone 13 Pro、WebKit · iPad 9th generation 四个项目执行；不计入 Node TAP 项数。
+> 本文件是代码工作台验收索引，区分 Node.js 自动化测试、Playwright UI E2E 和尚未具备专属自动化测试的待验项。最新完整 PR head 验收为 PR #307 的 test-project Run `46748745892`（head `3cf25ac74b4e2a311614e4fc35df3278cd6307f1`）：Node TAP 706/706、0 failed、0 skipped；Build、独立 Pages Preview HTTP 200、四设备 Playwright（每组 33/33）、GitHub branch/PR lifecycle E2E、Workbench merge/CAS E2E 全部成功。PR #307 已合并，merge SHA `cd5389edd57bb0840af6e90feeefea59d1fd87bb`；当前 main `6924365321b0c630ca5635408c4e723c8b849743` 仅比该 merge 多一个 `diag/report.txt` 自动刷新提交，尚无该 merge SHA 的独立 post-merge test-project run 证据。Playwright UI 文件当前有 17 个场景，分别在 Chromium · iPhone、WebKit · iPhone、WebKit · iPhone 13 Pro、WebKit · iPad 9th generation 四个项目执行；不计入 Node TAP 项数。
 
 ## 1. 唯一执行入口与判定规则
 
@@ -439,7 +439,7 @@ npm test
 
 **计数说明：** 上述分组对应文件内 49 个静态 `test(...)` 声明。实际运行数以 `npm test` 的 TAP 汇总为准；最近一次已核实的完整 PR 验收 `test-project #1485`（Run ID `46313537763`，SHA `a4bbae2685d7711f7360aee76cd96ef6c739ec08`）输出 357 项通过、0 项失败、0 项跳过。编号范围表达的是测试名称前缀，不代表每个数字只对应一个测试。特别是 WORKBENCH-15 的 CAS 验收由 7 个用例覆盖，另外还有 Git ref 写入端点和 422 冲突映射两个补充边界用例。
 
-### 14.2 Playwright UI E2E（13 个场景 × 4 个浏览器/设备项目）
+### 14.2 Playwright UI E2E（17 个场景 × 4 个浏览器/设备项目）
 
 文件：`tests/workbench-ui.spec.cjs`
 
@@ -458,6 +458,10 @@ npm test
 | 手机工作台打开文件、编辑并只保存到临时分支，然后启动验证 | 独立执行 | 独立执行 | 独立执行 | 独立执行 |
 | AI 补全先预览，只有明确接受后才插入编辑器 | 独立执行 | 独立执行 | 独立执行 | 独立执行 |
 | 个人偏好与项目风格通过授权项目 API 编辑 | 独立执行 | 独立执行 | 独立执行 | 独立执行 |
+| 项目说明与项目聊天记忆通过作用域 API 管理 | 独立执行 | 独立执行 | 独立执行 | 独立执行 |
+| 手机文件搜索筛选路径；未保存时取消切换不丢编辑 | 独立执行 | 独立执行 | 独立执行 | 独立执行 |
+| AI 补全请求期间文件内容变化时拒绝插入过期建议 | 独立执行 | 独立执行 | 独立执行 | 独立执行 |
+| 手机端编辑后直接运行：先保存成功再派发验证；取消保存不派发 | 独立执行 | 独立执行 | 独立执行 | 独立执行 |
 
 浏览器缓存与安装约定（对应 `.github/workflows/test-project.yml`）：
 
@@ -1414,3 +1418,37 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 授权覆盖 `worker.js`、前端文件、API/路由、工作流、测试及配套文档；仍必须先检查 main 与现有分支，优先最小差异，避免重复实现，不引入路线外功能或新框架。
 - 执行规则：在临时分支实施；补充针对性回归测试；运行相关测试及项目要求的完整验证；检查失败日志并修复；CI/预览验收通过后再按既定流程合并 main。未经明确要求，不直接改 main、不做生产部署、不写入生产密钥或资源。
 - 该授权不等于允许扩大功能范围；每项改动必须能对应路线目标、已确认缺口或修复测试所需的最小变更。若遇到不可逆外部操作、生产资源变更或超出路线范围的功能，仍需另行确认。
+
+
+## 2026-12-02 — 第13/14项与最新 main/PR 验收快照
+
+### 当前代码基线
+- main HEAD：`6924365321b0c630ca5635408c4e723c8b849743`。
+- PR #307 merge SHA：`cd5389edd57bb0840af6e90feeefea59d1fd87bb`；main 相对该 merge 仅多一个自动更新 `diag/report.txt` 的提交。
+- 本次未生产部署；Pages PR Preview 是独立预览，不等于生产发布。
+- GitHub PR 分页去重统计：307 个 PR，70 merged、1 open（PR #296 文档同步）、236 closed-unmerged；其中 199 个是一次性 E2E cleanup PR，不作为产品实现候选。Closed 不等于 merged。
+
+### 第13项：上下文安全补全
+- PR #224 已提供 AI 上下文补全、预览、接受与撤销主链。
+- PR #293 merge SHA：`1f122ed55a8d10265da08302613b87af30e715b3`。修复建议插入前的上下文有效性检查：文件内容变化或光标/选区变化时，将建议标记过期并拒绝插入；补全请求携带准确 selection_start/selection_end，插入后仍可撤销。
+- PR #293 test-project Run `46732115728` success：Node 703/703、0 failed/skip；四设备各 14/14；独立 Pages Preview HTTP 200；GitHub lifecycle 与 Workbench merge/CAS E2E success。
+- **第13项判定：实现与自动化验收通过。** 不重复开发补全主链；只有新复现的上下文错位或回归才重开。
+
+### 第14项：手机端安全编辑体验
+- PR #297 merge SHA：`dc51d92d00a1fd04618619a105c6e256919c0c22`。增加 16 项独立移动端布局回归断言，并修复关闭按钮越界；Run `46741722661` success：Node 703/703、四设备各 30/30、Pages Preview HTTP 200、两个 GitHub E2E success。
+- PR #304 merge SHA：`3e51e2280f2b8444ddf22fd0c634c81e4cb82242`。补强移动编辑/运行边界回归；Run `46746503950` success：Node 706/706、四设备各 32/32、Pages Preview 最终就绪 HTTP 200、两个 GitHub E2E success。
+- PR #307 merge SHA：`cd5389edd57bb0840af6e90feeefea59d1fd87bb`。编辑器存在未保存修改时，新验证必须先保存；保存取消/失败即停止派发；重跑旧 Actions run 时若编辑器 dirty 则拒绝，避免把旧代码的验证结果误当作当前编辑内容。Run `46748745892` success：Node 706/706、四设备各 33/33、Pages Preview HTTP 200、GitHub lifecycle E2E、Workbench merge/CAS E2E success。
+- #297/#304/#307 均已合并 main；浏览器缓存命中，日志明确跳过 Chromium/WebKit 浏览器二进制下载。
+- **第14项判定：仍部分完成。** 已具备手机编辑、文件搜索、未保存切换保护、补全预览/撤销、保存后验证、布局和失败恢复自动化；真实 iPhone/iPad 人工验收仍未完成，且不得用 Playwright 代替实机签字。继续核对语法高亮/编辑体验和运行期间编辑内容保留，不重复已合并的布局及保存前验证保护。
+
+### 近期 PR 验收记录
+| PR | 内容 | merge SHA | test-project Run | Node | 四设备 Playwright |
+|---:|---|---|---:|---:|---:|
+| #290 | 稳定 Playwright 依赖与 Pages Preview readiness | `a50c7c1333c16d414de1137406b496c83f85c8b6` | `46721966529` | 703/703 | 14/14 each |
+| #293 | AI 补全拒绝过期插入点 | `1f122ed55a8d10265da08302613b87af30e715b3` | `46732115728` | 703/703 | 14/14 each |
+| #297 | 移动端布局独立回归断言 | `dc51d92d00a1fd04618619a105c6e256919c0c22` | `46741722661` | 703/703 | 30/30 each |
+| #298 | codeLLM 超时/Provider 轮换/有界遍历测试 | `048194e43f862a71ebe0d64928ac6b953144223b` | `46739971155` | 706/706 | 30/30 each |
+| #304 | 移动编辑安全边界回归 | `3e51e2280f2b8444ddf22fd0c634c81e4cb82242` | `46746503950` | 706/706 | 32/32 each |
+| #307 | 保存未保存编辑后才启动验证 | `cd5389edd57bb0840af6e90feeefea59d1fd87bb` | `46748745892` | 706/706 | 33/33 each |
+
+注：以上均为 PR head 的完整验收记录，不将其伪装成 merge 后 main run。#298 的临时 Cloudflare E2E branch Build 在清理时被取消，状态是 cancelled，不计为通过或编译失败；该 PR 仅改测试文件。
