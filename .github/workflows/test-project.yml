@@ -79,9 +79,26 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Run 46707453239 spent almost the full 12-minute limit waiting on
+          # us-west-2.ec2.archive.ubuntu.com; the successful run used Azure's
+          # mirror and fetched the same 138 MB dependency set in 9 seconds.
+          # Normalize the runner's regional EC2 mirror before Playwright calls apt.
+          APT_MIRROR_FILE=/etc/apt/apt-mirrors.txt
+          if [ -f "$APT_MIRROR_FILE" ]; then
+            sudo sed -i 's/us-west-2\\.ec2\\.archive\\.ubuntu\\.com/azure.archive.ubuntu.com/g' "$APT_MIRROR_FILE"
+            echo "APT mirror source:"
+            sudo cat "$APT_MIRROR_FILE"
+            if grep -q 'us-west-2\\.ec2\\.archive\\.ubuntu\\.com' "$APT_MIRROR_FILE"; then
+              echo "::error::The slow us-west-2 EC2 Ubuntu mirror is still selected." >&2
+              exit 1
+            fi
+          else
+            echo "::error::Expected Ubuntu apt mirror list is missing." >&2
+            exit 1
+          fi
           INSTALL_LOG=/tmp/playwright-install-deps.log
-          echo "Starting Playwright Chromium + WebKit OS dependency installation (25-minute hard limit)."
-          timeout --signal=TERM --kill-after=30s 25m npx playwright install-deps chromium webkit >"$INSTALL_LOG" 2>&1 &
+          echo "Starting Playwright Chromium + WebKit OS dependency installation (12-minute hard limit)."
+          timeout --signal=TERM --kill-after=30s 12m npx playwright install-deps chromium webkit >"$INSTALL_LOG" 2>&1 &
           install_pid=$!
           while kill -0 "$install_pid" 2>/dev/null; do
             sleep 60
@@ -98,7 +115,7 @@ jobs:
           set -e
           cat "$INSTALL_LOG"
           if [ "$install_status" -ne 0 ]; then
-            echo "::error::Playwright OS dependency installation failed or exceeded 25 minutes (exit $install_status)."
+            echo "::error::Playwright OS dependency installation failed or exceeded 12 minutes (exit $install_status)."
             echo "APT history tail:"
             tail -n 80 /var/log/apt/history.log 2>/dev/null || true
             echo "APT terminal log tail:"
