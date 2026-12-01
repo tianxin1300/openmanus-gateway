@@ -1916,3 +1916,41 @@ test('P2-CHECKPOINT-007: first original blob checkpoint is durable before manual
   assert.equal(result.task_event_saved, true);
   assert.deepEqual(order, ['checkpoint', 'write', 'event']);
 });
+
+
+test('P2-CHECKPOINT-008: branch access fails closed when task checkpoint is missing or no longer matches branch base', async () => {
+  const repo = 'tianxin1300/openmanus-gateway';
+  const branch = 'code/checkpoint-guard';
+  const record = { branch, task_id: 'task-checkpoint-guard-0001', baseBranch: 'main', baseCommit: 'a'.repeat(40) };
+  const current = runFunction(
+    sourceOf('async function codeWorkbenchBranchCurrent(', 'async function codeWorkbenchBranchCreateUnlocked('),
+    'codeWorkbenchBranchCurrent',
+    {
+      codeRepoOk: () => true,
+      codeWorkbenchBranchKey: () => 'branch-key',
+      codeGitRefUrl: () => 'https://api.github.com/repos/' + repo + '/git/ref/heads/' + branch,
+      codeGhApi: async () => ({ ok: true, data: {} }),
+      codeTaskLoad: async () => null
+    }
+  );
+  const env = { KV: { get: async () => record, put: async () => {}, delete: async () => {} } };
+  const missing = await current(env, 'owner', repo);
+  assert.equal(missing.ok, false);
+  assert.equal(missing.active, false);
+  assert.equal(missing.checkpoint_failed, true);
+
+  const mismatchCurrent = runFunction(
+    sourceOf('async function codeWorkbenchBranchCurrent(', 'async function codeWorkbenchBranchCreateUnlocked('),
+    'codeWorkbenchBranchCurrent',
+    {
+      codeRepoOk: () => true,
+      codeWorkbenchBranchKey: () => 'branch-key',
+      codeGitRefUrl: () => 'https://api.github.com/repos/' + repo + '/git/ref/heads/' + branch,
+      codeGhApi: async () => ({ ok: true, data: {} }),
+      codeTaskLoad: async () => ({ checkpoint: { version: 1, branch, base_ref: 'main', base_sha: 'b'.repeat(40) } })
+    }
+  );
+  const mismatch = await mismatchCurrent(env, 'owner', repo);
+  assert.equal(mismatch.ok, false);
+  assert.equal(mismatch.checkpoint_failed, true);
+});
