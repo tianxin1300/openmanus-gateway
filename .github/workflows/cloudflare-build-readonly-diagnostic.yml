@@ -28,7 +28,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 09ed899db903b3657d82a62425f6afec
-          BUILD_ID: a1665eeb-81f0-4716-8908-317f5b9d905b
+          BUILD_ID: 5676b91b-fbca-4d0e-a297-91ff0e047d29
           TARGET_BRANCH: workbench/task-checkpoint-rollback-20261201
         run: |
           set -euo pipefail
