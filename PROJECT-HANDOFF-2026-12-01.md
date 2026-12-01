@@ -397,7 +397,7 @@
 - main：`ec563c7eed32bf5a5d0df775e5c47427c1a77ea1`。
 - PR #293 已合并：`1f122ed55a8d10265da08302613b87af30e715b3`；修复 AI completion 旧 selection/cursor 插入问题。四设备 Playwright、Node、Build、Pages Preview、GitHub lifecycle E2E、Workbench merge transaction E2E 均通过。
 - 当前 main checks：Cloudflare Pages success、Cloudflare Workers Builds success；授权阶段 workflow check skipped，不能算通过或失败。
-- 本次文档工作从上述 main SHA 建立独立分支，不直接写 main；没有生产部署。
+- 本次文档工作从上述 main SHA 建立独立分支，不直接写 main；本轮未发起生产部署或 Cloudflare 写操作。历史 PR #259 自动合并后的生产部署事件由只读 run `46670277217` 确认：Pages deployment `8dfe6d4b-5e0e-44c0-a2e6-b1b38e72dd7f` 和 Worker version 614（100% 流量部署记录 `4f4e3cf6-da09-4b16-a97f-4f12b0717542`）；两个 Pages URL HTTP 200。是否回滚/进一步变更仍须用户明确授权。
 
 ### 14 项阶段目标进度（当前唯一状态表）
 | 项 | 当前状态 | 交接结论 |
