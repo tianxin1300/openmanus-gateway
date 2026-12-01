@@ -41,8 +41,8 @@
 | 10 | 任务状态与实时日志 | **实现与自动化验收已完成**；稳定 task_id、任务记录/查询、phase_history、Actions run/log lineage、刷新、取消、重试、并发锁；RUN-LIFECYCLE-01～22（含05B）及 RUN-ISOLATION-12 已在 main | 不重复实现；仅对真实线上运行新发现的状态/日志缺陷开修复 |
 | 11 | 测试结果闭环 | 部分完成；失败摘要、request_id 关联、修复后重新验证、2 次上限和失败恢复已有测试；PR #267/#276 已合并，main 691/691 | 补齐失败测试/相关文件定位与精准重跑；verify-project 当前每次仍执行全量 npm test，不得标记精准重跑完成 |
 | 12 | 项目与个人记忆可编辑 | 部分完成；个人偏好 GET/PUT、编辑 UI、API 清空、敏感值拒绝、用户/项目隔离和项目全景生成/脱敏已有 | 项目 PROJECT_CONTEXT.md 仍只有自动生成与 GET，缺少编辑/清空 API/UI；项目聊天记忆无用户 CRUD；补 UI 清空验收 |
-| 13 | 上下文安全补全 | 部分实现；#224 已补上下文补全和撤销 | 核对光标/选区、并发编辑、过期建议拒绝、精准写入 |
-| 14 | 手机上的安全编辑体验 | 部分实现；#219/#150 与现有编辑器/Playwright 有素材 | 核对自动保存/未保存提示、语法高亮、搜索、路径导航、运行中内容保留 |
+| 13 | 上下文安全补全 | **实现与自动化验收通过**；#224 补全主链，#293 修复文件内容/光标/选区变化导致的过期建议插入；Run 46732115728 Node 703/703、四设备各14/14 | 不重复补全主链；仅对新复现的上下文错位/回归修复 |
+| 14 | 手机上的安全编辑体验 | **部分完成且自动化持续补强**；#297 16项布局断言、#304 编辑安全回归、#307 保存成功后才验证；最新 Run 46748745892 Node 706/706、四设备各33/33 | 真实 iPhone/iPad 实机验收仍待完成；继续核对语法高亮与运行期间编辑内容保留，不重复布局/保存前验证保护 |
 
 ## 4. 全部 PR 真实状态（本轮 GitHub API 全量分页）
 
@@ -387,3 +387,49 @@
 - 授权覆盖 `worker.js`、前端文件、API/路由、工作流、测试及配套文档；仍必须先检查 main 与现有分支，优先最小差异，避免重复实现，不引入路线外功能或新框架。
 - 执行规则：在临时分支实施；补充针对性回归测试；运行相关测试及项目要求的完整验证；检查失败日志并修复；CI/预览验收通过后再按既定流程合并 main。未经明确要求，不直接改 main、不做生产部署、不写入生产密钥或资源。
 - 该授权不等于允许扩大功能范围；每项改动必须能对应路线目标、已确认缺口或修复测试所需的最小变更。若遇到不可逆外部操作、生产资源变更或超出路线范围的功能，仍需另行确认。
+
+
+## 2026-12-02 — 最新权威交接快照（以 GitHub 实际状态覆盖旧快照）
+
+### 当前 main 与 PR 统计
+- main HEAD：`6924365321b0c630ca5635408c4e723c8b849743`。
+- 最近产品合并：PR #307，merge SHA `cd5389edd57bb0840af6e90feeefea59d1fd87bb`。main 相对该 SHA 仅多一个 `diag/report.txt` 自动报告刷新提交，不涉及产品代码。
+- 全量 PR API 分页去重：307 个 PR，70 merged、1 open（PR #296）、236 closed-unmerged；其中 199 个是一次性 `[E2E cleanup]` PR。Closed 不等于 merged。
+- #296 文档 PR 已从最新 main 重置，重建当前快照；本节所列检查以该 PR 新 head 为准，不能沿用重置前旧 head 的通过结论。
+- #32 已 merged；#208 已 merged；#175 closed-unmerged，但其 head `a2996734d732ea1fb00b74645274ae0741444d7f` 是 main 祖先，compare main...#175 ahead_by=0，无独有提交；无需重开或重复合并。
+
+### 14 项路线当前判定
+| 项 | 目标 | 状态 | 已确认事实 / 下一步 |
+|---:|---|---|---|
+| 01 | 项目全景 | 已实现 | 项目结构安全扫描、敏感值脱敏、完整性 fail-closed、KV 持久化和模型调用前注入已有专属测试；不重做 |
+| 02 | 自动调试 | 主链已实现，部分边界仍需实测 | 失败诊断、修复上限、重试/回滚和派发失败保护已有；仅对真实复现的状态缺口补强 |
+| 03 | 聊天与干活打通 | 已实现 | task_id、任务/分支关联和 workflow context 已在 main；不重建 |
+| 04 | 可工作的文件编辑器 | 自动化通过；实机待确认 | 文件读取、编辑、临时分支保存和验证已有；Playwright 通过不等于 iPhone/iPad 实机签字 |
+| 05 | 个人偏好记忆读取 | 已实现 | 个人偏好与项目风格授权 API、隔离、敏感值拒绝和模型提示注入已有 |
+| 06 | 编辑器代码补全 | 已实现 | #224 主链；#293 增加内容/光标/选区有效性保护，过期建议不插入 |
+| 07 | 手机端顺手操作 | 已实现 | #219 已移除 echo-only 假终端并保留真实运行日志 |
+| 08 | 改动预览与撤销 | 已实现 | #239/#255 检查点、原始 blob 基线、局部回滚和 KV 读取 fail-closed 已合并 |
+| 09 | 执行前确认与权限边界 | 已实现 | #259 owner guard 在副作用前执行；P2-PERM-014/019 已覆盖 |
+| 10 | 任务状态与实时日志 | 已实现 | RUN-LIFECYCLE-01～22、RUN-ISOLATION-12、TASK-WORKFLOW-01～11 覆盖稳定身份、阶段、run/log lineage、刷新、取消/重试锁 |
+| 11 | 测试结果闭环 | 部分完成 | 失败摘要、request_id 关联、自动修复有界重试和恢复已有；精准失败测试名/文件定位与 targeted rerun 仍缺失，当前仍是全量 npm test |
+| 12 | 项目与个人记忆可编辑 | 部分完成 | 个人偏好 GET/PUT/清空 API 已有；项目上下文仅生成/GET，项目聊天记忆缺少用户 CRUD，个人偏好 UI 清空专项验收也缺失 |
+| 13 | 上下文安全补全 | **实现与自动化验收通过** | #224 主链 + #293 过期上下文保护；PR #293 Run 46732115728 Node 703/703、四设备各14/14、Pages Preview HTTP 200 |
+| 14 | 手机上的安全编辑体验 | **部分完成** | #297 16项移动布局断言；#304 编辑安全回归；#307 保存成功后才派发验证、取消保存不派发、旧 run dirty 时拒绝重跑。最新 Run 46748745892 Node 706/706、四设备各33/33；实机验收与运行期间编辑内容保留仍待核 |
+
+### 最新合并与验证证据
+- PR #290：merge SHA `a50c7c1333c16d414de1137406b496c83f85c8b6`；Run `46721966529` success，Node 703/703、四设备各14/14、Pages Preview HTTP 200；Playwright 浏览器缓存命中。
+- PR #293：merge SHA `1f122ed55a8d10265da08302613b87af30e715b3`；Run `46732115728` success，Node 703/703、四设备各14/14、Pages Preview HTTP 200、GitHub lifecycle 与 Workbench E2E success。
+- PR #297：merge SHA `dc51d92d00a1fd04618619a105c6e256919c0c22`；Run `46741722661` success，Node 703/703、四设备各30/30、Pages Preview HTTP 200、两个 GitHub E2E success。
+- PR #298：merge SHA `048194e43f862a71ebe0d64928ac6b953144223b`；Run `46739971155` success，Node 706/706、四设备各30/30、Pages Preview HTTP 200、两个 GitHub E2E success。Cloudflare 临时 E2E branch Build 在清理时 cancelled，明确不是 pass，也不是编译失败；PR 只改测试。
+- PR #304：merge SHA `3e51e2280f2b8444ddf22fd0c634c81e4cb82242`；Run `46746503950` success，Node 706/706、四设备各32/32、Pages Preview 最终就绪 HTTP 200、两个 GitHub E2E success。
+- PR #307：merge SHA `cd5389edd57bb0840af6e90feeefea59d1fd87bb`；Run `46748745892` success，Node 706/706、四设备各33/33、Pages Preview HTTP 200、GitHub branch/PR lifecycle E2E、Workbench merge/CAS E2E success。缓存命中，浏览器二进制下载跳过。
+- 以上是 PR head 完整验证，不冒充 main post-merge run。PR #307 merge SHA 之后 main 只多一个 `diag/report.txt` 自动刷新提交；当前尚无该 merge SHA 的独立 post-merge test-project 记录。
+- 本轮未生产部署；PR Pages Preview 与生产站点严格区分。
+
+### 下一步执行顺序
+1. 继续完成 PR #296 最新文档 head 的完整 test-project：Node、Build、Pages Preview、四设备、GitHub lifecycle、Workbench merge/CAS E2E；通过后合并并再次确认 main 文档 SHA。
+2. 第11项：实现有界、可审计的失败测试名/文件提取与 targeted rerun；最终仍执行全量验证，不把 targeted rerun 伪装成全量验收。
+3. 第12项：补个人偏好 UI 清空用例；实现项目上下文编辑/清空 API/UI 与项目聊天记忆用户 CRUD，并增加用户/仓库隔离及敏感内容测试。
+4. 第14项：继续验证运行期间编辑内容保护和语法高亮/移动编辑体验；安排真实 iPhone/iPad 人工验收。不得重复 #297/#304/#307 已合并的功能。
+5. 每项继续按“历史验收 → main 实现 → 全部相关 PR → 唯一缺口 → 定向回归 → 完整 CI → 合并 → 更新本文件”闭环；不做生产部署。
+
