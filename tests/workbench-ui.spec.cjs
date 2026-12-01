@@ -38,6 +38,7 @@ function fixtures() {
     savePayload: null,
     verifyStartCount: 0,
     verifyPayload: null,
+    operationOrder: [],
     completionPayload: null,
     completionCount: 0,
     completionDelay: 0,
@@ -149,6 +150,7 @@ async function installApiFixtures(page, state) {
       return json({ ok: true, suggestion: "// AI completion suggestion\\nconst completed = true;", model: "fixture-model" });
     }
     if (path.endsWith("/branch/save-file") && method === "POST") {
+      state.operationOrder.push("save");
       state.savePayload = body;
       state.fileContents[body.path] = body.content;
       state.fileSha = "fixture-saved-blob-sha";
@@ -162,6 +164,7 @@ async function installApiFixtures(page, state) {
       return json({ ok: true, sha: state.fileSha, audit_saved: true });
     }
     if (path === "/api/code/verify" && method === "POST") {
+      state.operationOrder.push("verify");
       state.verifyStartCount++;
       state.verifyPayload = body;
       return json({ ok: true, state: "queued", status: "queued", request_id: "verify-workbench-fixture", ref: body.ref, runs: [] });
@@ -334,7 +337,8 @@ test.beforeEach(async ({ page }, testInfo) => {
     await page.addInitScript(() => localStorage.setItem("openmanus_token", "playwright-ui-token"));
   }
   if (!testInfo.title.startsWith("profile settings edit personal preferences and project style")
-      && !testInfo.title.startsWith("mobile file search filters paths")) {
+      && !testInfo.title.startsWith("mobile file search filters paths")
+      && !testInfo.title.startsWith("mobile run verification stops when saving is cancelled")) {
     page.on("dialog", dialog => dialog.accept());
   }
 });
@@ -629,7 +633,9 @@ test("mobile workbench opens a file, edits and saves only to its temp branch, th
   await editor.fill("# 聚合体\n\n修改后的说明。\n");
   await expect(page.locator("#wb-state")).toContainText("有未保存的修改");
 
-  await page.locator("#wb-save").click();
+  await page.evaluate(() => setAuthToken("playwright-ui-token"));
+  await page.locator("#wb-ci").click();
+  await expect.poll(() => state.verifyStartCount).toBe(1);
   await expect.poll(() => state.savePayload).not.toBeNull();
   expect(state.savePayload).toMatchObject({
     repo: REPO,
@@ -638,11 +644,7 @@ test("mobile workbench opens a file, edits and saves only to its temp branch, th
     sha: "fixture-blob-sha",
     content: "# 聚合体\n\n修改后的说明。\n"
   });
-  await expect(page.locator("#wb-state")).toContainText("已保存到临时分支");
-
-  await page.evaluate(() => setAuthToken("playwright-ui-token"));
-  await page.locator("#wb-ci").click();
-  await expect.poll(() => state.verifyStartCount).toBe(1);
+  expect(state.operationOrder).toEqual(["save", "verify"]);
   expect(state.verifyPayload.ref).toBe(BRANCH);
   await expect(page.locator("#wb-state")).toContainText("验证通过", { timeout: 15000 });
 });
@@ -922,4 +924,34 @@ test("mobile AI completion is rejected when the file changes while the model req
   await expect(apply).toHaveText("建议已过期");
   await expect(page.locator("#wb-state")).toContainText("文件内容已变化");
   expect(state.savePayload).toBeNull();
+});
+
+
+test("mobile run verification stops when saving is cancelled", async ({ page }) => {
+  const state = fixtures();
+  await installApiFixtures(page, state);
+  await page.route("**/vs/loader.js", route => route.abort());
+  await openWorkbench(page);
+  await page.locator("#wb-file-list button").filter({ hasText: "README.md" }).click();
+
+  const editor = page.locator("#wb-editor textarea");
+  const edited = "# 聚合体\n\n本次修改尚未保存。\n";
+  await editor.fill(edited);
+  await page.evaluate(() => setAuthToken("playwright-ui-token"));
+
+  let dialogCount = 0;
+  page.on("dialog", async dialog => {
+    dialogCount++;
+    if (dialogCount === 1) await dialog.accept();
+    else await dialog.dismiss();
+  });
+  await page.locator("#wb-ci").click();
+
+  await expect.poll(() => dialogCount).toBe(2);
+  await expect.poll(() => state.verifyStartCount).toBe(0);
+  expect(state.operationOrder).toEqual([]);
+  expect(state.savePayload).toBeNull();
+  await expect(editor).toHaveValue(edited);
+  await expect(page.locator("#wb-state")).toContainText("当前编辑内容未保存，已取消验证");
+  await expect(page.locator("#wb-ci")).toBeEnabled();
 });
