@@ -103,7 +103,7 @@ function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cle
       codeVerifyErrorLines, CODE_VERIFY_WORKFLOW: 'verify-project.yml',
       codeTaskId: value => String(value || ''),
       codeGitRefUrl: (_repo, ref) => 'https://api.github.com/git/ref/' + ref,
-      codeTaskRecord: async (_env, _user, _repo, taskId, patch) => ({ task_id: taskId, ...patch }),
+      codeTaskRecord: async (_env, _user, _repo, taskId, patch) => { calls.push(['task.record', taskId, patch.status, patch.stage]); return { task_id: taskId, ...patch }; },
       codeTempPreview: () => 'https://code-task.zhineng-et5.pages.dev',
       rand: () => 'abc123'
     }
