@@ -1993,3 +1993,52 @@ test('P2-CHECKPOINT-010: isolated Worker E2E waits for stable edge readiness and
   assert.ok(e2e.includes('/workers\\.cloudflare\\.com\\/favicon\\.ico/i'));
   assert.match(e2e, /attempt <= 6/);
 });
+
+
+test('ACCEPTANCE WORKBENCH-PAGES-PREVIEW-04: browser readiness rejects the Cloudflare placeholder and requires consecutive app responses', async () => {
+  const { waitForPagesPreview } = await import('../scripts/pages-preview-readiness.mjs');
+  const url = 'https://preview.example.pages.dev';
+  const createPage = outcomes => {
+    let current = null;
+    let index = 0;
+    return {
+      async goto() {
+        current = outcomes[index] ?? outcomes[outcomes.length - 1];
+        index += 1;
+        if (current.error) throw new Error('temporary edge response');
+        return { status: () => current.status };
+      },
+      getByRole() {
+        return { count: async () => current?.placeholder ? 1 : 0 };
+      },
+      locator(selector) {
+        return {
+          count: async () => selector === '#wb-open'
+            ? (current?.entry ? 1 : 0)
+            : (current?.studio ? 1 : 0)
+        };
+      },
+      async waitForTimeout() {}
+    };
+  };
+
+  const delayed = await waitForPagesPreview(createPage([
+    { status: 404, placeholder: true, entry: false, studio: false },
+    { status: 200, placeholder: false, entry: true, studio: true },
+    { status: 200, placeholder: false, entry: true, studio: true }
+  ]), url, { attempts: 3, intervalMs: 0 });
+  assert.deepEqual(delayed, { ready: true, attempts: 3 });
+
+  const incomplete = await waitForPagesPreview(createPage([
+    { status: 200, placeholder: false, entry: true, studio: false },
+    { status: 200, placeholder: false, entry: true, studio: false }
+  ]), url, { attempts: 2, intervalMs: 0 });
+  assert.deepEqual(incomplete, { ready: false, attempts: 2 });
+
+  const transient = await waitForPagesPreview(createPage([
+    { error: true },
+    { status: 200, placeholder: false, entry: true, studio: true },
+    { status: 200, placeholder: false, entry: true, studio: true }
+  ]), url, { attempts: 3, intervalMs: 0 });
+  assert.deepEqual(transient, { ready: true, attempts: 3 });
+});
