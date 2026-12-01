@@ -322,3 +322,11 @@
 - Build `b5bbf101-da9c-4b55-be75-ccdc0a20c32b`：Cloudflare API `stopped/cancelled`；build command `npm run build` success，deploy command `npx wrangler preview` 在 deploying 阶段结束。
 - 元数据 branch/SHA 为 `e2e-workbench-merge-46764226040-1-base` / `490b1e16ae1f9df24a41b98ec7b639c24e1eea6e`。同一 PR Workbench merge E2E 在 23:02:16 记录 disposable merge + cleanup 完成；Cloudflare build 在 23:02:06 创建、23:02:19 开始 deploying、23:02:40 停止。高度吻合 E2E 临时分支清理导致 Preview build 被取消；没有 Cloudflare 提供的取消者审计记录。
 - 该 Cloudflare 红叉不代表秘密隔离代码编译失败。PR #319 仍 Draft，#7 未完成：静态测试并不能替代 canary 全输出面扫描与真实隔离 E2E。
+
+
+### 2026-12-01 23:14 UTC — Preview fixture token mask 顺序缺口
+
+- 全仓 workflow 扫描发现 `.github/workflows/deploy-worker-preview.yml` 原先将 `goodToken` / `otherToken` 写入 KV 与 `GITHUB_ENV` 后才执行 `add-mask`，属于实际秘密暴露顺序缺口。
+- PR #319 已扩围将 mask 移至 token 生成后、首次 KV 写入与环境持久化前，并新增静态回归测试。
+- `.github/workflows/code-auto-debug-cloudflare-e2e.yml` 的 `WORKER_TEST_TOKEN` / `BOOTSTRAP_SECRET` 已确认在 GITHUB_ENV 前 mask；Wrangler secret 使用 stdin 注入。此项仅为静态核对，不构成全输出面 canary 验证。
+- 新 PR #319 head 的 run [46767869132](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46767869132) Node tests/build success，剩余 E2E 尚未终结。第7项仍保持未完成。
