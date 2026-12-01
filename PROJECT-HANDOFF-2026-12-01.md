@@ -134,3 +134,41 @@
 - 不重新打开/合并 167 个 E2E cleanup PR；不把 180 个 closed/unmerged PR 标记成 merged。
 - 不移植用户已淘汰的 SearXNG 专属供应商功能。
 - 不把 Playwright 设备模拟当成真实 iPhone/iPad 手工验收。
+
+
+## 2026-12-01 13:02 UTC：本轮权威交接增量（覆盖前文旧快照）
+
+### 当前 Git 状态
+- PR #257 已合并，merge SHA `54e3f9c4b9c2b24ffc25b9d2e528bed00a84ab5e`；它把 `ACCEPTANCE.md` 与本交接文件确立为当前权威记录。
+- 合并后 main 验证 run `46651677063`：completed / success，验证 SHA 为 `54e3f9c4b9c2b24ffc25b9d2e528bed00a84ab5e`。
+- 随后 main HEAD 前进至 `afd045d9091ccdc0d01bee0a877d9c2f77b12b12`。之后的文档提交以最新 main 为基准；不要将 PR #257 merge SHA误写为当前 HEAD。
+- PR #239 merge SHA `897139675a5917665a26a623826857ca903985e6`；PR #255 merge SHA `d71e282cdeff5e9f29dd0cdb87ddba74390099af`。第8项主实现与 KV fail-closed hardening 均已进入 main。
+
+### 本轮 PR 状态去重
+| PR | 本轮核验状态 | 处理/边界 |
+|---:|---|---|
+| #257 | merged | 当前权威交接文档来源 |
+| #221 | closed, unmerged | 已评论说明由 #257 取代并关闭，不合并旧文档分支 |
+| #245 | closed, unmerged | 旧文档分支，不重复维护 |
+| #167 / #170 | closed, unmerged | 旧权限素材；不得整支重复合并 |
+| #175 | closed, unmerged | 第10项旧素材，逐行为核验，不整支搬运 |
+| #111 | open, Draft | head `dd621f4f14615ba99fc90c9924d01d431270f53a`，相对 main 有 21 个独有提交 |
+| #210 | open, Draft | head `af065a30e5f6d6d39e172cf1a80177f526d121cc`，基于 #111 再增加 5 个提交 |
+
+#111 与 #210 的分支文件差异涉及 `worker.js`、`frontend/index.html`、旧版 `.github/workflows/deploy-worker-preview.yml` 和测试。#210 的五个增量提交包括新增 `tests/task-id-workflow-context.test.cjs`、修改任务 lineage 测试及 `worker.js` 的 workflow task_id 绑定。由于这些分支来自旧基线，且旧 Preview workflow 与 main 当前配置可能冲突，禁止整支合并。下一步须逐入口比较 main 当前代码，确认真实缺失后只提取最小行为；对 worker 变更做单独审查和测试，不允许整文件覆盖。
+
+### 第10项执行状态与下一步
+- 第10项“任务状态与实时日志”仍标记为部分实现；已有 task_id、任务记录、阶段历史、刷新/取消/重试等代码素材，但不据此宣称端到端完成。
+- 下一步先核对 main 当前任务创建/持久化入口、verify/deploy/both workflow dispatch、子运行 run-index 与 task record 更新、取消/重试锁和刷新重连行为。
+- 重点验收：任务身份是否跨请求稳定；任务 ID 是否与用户/仓库/活动分支绑定；缺失/格式错误/跨分支 task_id 是否 fail-closed；verify/deploy/both 是否共享校验；子运行是否保留 parent task_id；重复派发、并发重试、取消和中断恢复是否有明确终态。
+- 先运行现有相关测试并检查覆盖范围；只有真实缺口才补最小测试/代码。每个变更必须在临时分支验证 Node、Build、四设备 Playwright、GitHub lifecycle 与相关真实 E2E；通过后尽快合并，不积压已验收 PR。
+
+### 不可重复执行 / 安全边界
+- 不重复实现第8项 immutable checkpoint、first-write-wins 原始 blob 基线、rollback protection 和 KV read fail-closed。
+- 不重新打开已关闭的 #221/#245 文档分支，不重复合并已关闭的 #167/#170/#175。
+- 不整包合并 #111/#210；不复制旧 Preview workflow；不因任务生命周期审查而无差别改写 `worker.js`。
+- 不把 Cloudflare Worker Preview 的 `previews.kv_namespaces` 配置失败误报成 Worker JS 编译失败；不得将生产 KV ID用于预览。
+- 不把模拟 KV/GitHub 测试写成真实 Worker E2E；不把 Pages Preview 通过写成生产部署或线上 HTTP 200。
+
+### 文档维护规则
+本节为 2026-12-01 13:02 UTC 状态增量，优先于本文较早的快照。下一次推进后同步更新本文件与 `ACCEPTANCE.md`：记录准确 main SHA、PR 状态、workflow run ID/结论、失败根因和下一项未完成工作。历史段落保留作时间线，不删除历史失败证据。
