@@ -13,7 +13,7 @@ function sourceOf(start, end) {
 }
 function loadRunFunctions(fetchImpl, lockImpl) {
   const keys = sourceOf('const codeRunLogKey =', 'function codeRunnerNamespace');
-  const taskHelpers = sourceOf('const CODE_TASK_ID_RE =', 'const codeHistoryKey =');
+  const taskHelpers = sourceOf('const CODE_TASK_ID_RE =', 'async function codeTaskCheckpointSnapshot(');
   const functions = sourceOf('async function codeRunIndexLoad', 'async function codeWorkflowStatus');
   const sandbox = {
     URL, Date, Math, JSON, Promise,
