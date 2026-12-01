@@ -181,3 +181,17 @@ PR 编号：#33–#52、#54–#57、#60、#64–#68、#70–#71、#73–#75、#8
 - “已部署”必须有部署成功证据。
 - “线上健康”必须有真实 HTTP 健康检查证据。
 - 当前第7项 PR #219 仍在验收中；不得写成已合并、已部署或已完成。
+
+
+## 10. PR #219 最新 SHA 最终测试结果（2026-12-01T02:49Z）
+
+- 最新 head 仍为 `7b4f85fbaabbb9b975f085ab50d1a4336e375110`；PR #219 Open + Draft、未合并。
+- test-project Run `46563150000` success：Node TAP **663/663 pass、0 fail**；Build checks success；独立 Pages PR Preview success。
+- 四套 Playwright 配置均成功，每套 13/13：Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9；共 52/52。
+- GitHub branch and pull-request lifecycle E2E success；Workbench merge transaction GitHub API E2E success；job cleanup steps 全部 success。
+- 同一 SHA branch preview workflow_dispatch Run `46563212160` success。
+- 因此 PR #219 的项目自有 test-project 全部步骤已通过；前述旧失败仍保留为历史记录，不被删除。
+- 外部 Cloudflare Workers Builds check 对 PR head 仍为 failure，Build ID `cbc4adb8-dd03-4479-9a94-693c1b163c98`，没有 annotations/失败原因。相同 Workers Builds check 在 PR base main SHA `af81d82cd8f19a1594aec5612ca400dde67052e1` 也为 failure（Build ID `5f8bc8d0-3a71-492e-aedf-24beed82573e`），且 PR #219 没有修改 `worker.js`，所以这是已存在于基线的外部失败，不是本 PR 引入的代码失败。
+- 当前 main branch protection API 显示 required status checks enforcement=off；唯一活动 ruleset 为 Copilot review，不含 required status checks。Cloudflare Workers Builds 是独立外部检查，不能写成通过。
+- Cloudflare GitHub App 的 check 详情路径指向 Worker `production/builds`，该 App 描述说明 merge PR 会触发 Cloudflare 部署。因为用户未另行授权生产 Worker 部署，PR #219 暂不合并；先确认 Cloudflare Worker production side-effect 的处理边界。此暂停不代表项目自有测试失败。
+- 下一步：只处理 Cloudflare Worker Build/生产触发这一门槛；不得再重做第7项功能或重复跑已通过的四套测试。确认可在不触发未授权生产部署的前提下合并后，合并 PR #219 并记录 merge SHA；否则先由用户决定是否授权该外部生产动作。
