@@ -13,7 +13,6 @@ function sourceOf(start, end) {
 }
 function loadRunFunctions(fetchImpl, lockImpl) {
   const keys = sourceOf('const codeRunLogKey =', 'function codeRunnerNamespace');
-  const taskHelpers = sourceOf('const CODE_TASK_ID_RE =', 'async function codeTaskCheckpointSnapshot(');
   const functions = sourceOf('async function codeRunIndexLoad', 'async function codeWorkflowStatus');
   const sandbox = {
     URL, Date, Math, JSON, Promise,
@@ -38,7 +37,7 @@ function loadRunFunctions(fetchImpl, lockImpl) {
   sandbox.codeProductionConfirmation = body => body.confirm_production === true;
   sandbox.codeCommandConfirmation = body => body.confirm_command === true;
   sandbox.codeVerifyRepo = () => 'owner/alpha';
-  vm.runInNewContext(keys + '\n' + taskHelpers + '\n' + functions + '\n' + bothStatus + '\n' + retry + '\nglobalThis.out = { codeTaskKey, codeTaskRecord, codeRunLogKey, codeRunIndexKey, codeRunIndexLoad, codeRunIndexSummary, codeRunIndexSave, codePersistRun, codeRunLogs, codeRuns, codeCancelRun, codeRefreshRun, codeBothStatus, codeRetryRun, runnerCalls };', sandbox);
+  vm.runInNewContext(keys + '\n' + functions + '\n' + bothStatus + '\n' + retry + '\nglobalThis.out = { codeTaskKey, codeTaskRecord, codeRunLogKey, codeRunIndexKey, codeRunIndexLoad, codeRunIndexSummary, codeRunIndexSave, codePersistRun, codeRunLogs, codeRuns, codeCancelRun, codeRefreshRun, codeBothStatus, codeRetryRun, runnerCalls };', sandbox);
   return sandbox.out;
 }
 function makeEnv() {
