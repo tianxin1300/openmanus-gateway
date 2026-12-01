@@ -1452,3 +1452,14 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 同一 PR head 的 Cloudflare Pages check success，但 **Cloudflare Workers Builds check failure**，构建 UUID 为 `4f7e645b-eb24-4506-98f1-e666d8bf5c23`。此项尚未取得构建日志并查明原因，不能记为通过；需要只读查询该 build 的状态/日志后再判断是否为 PR Preview 构建配置问题或外部构建失败。
 - 当前 PR #314 仍 Open + Draft，mergeable=true；main 未变更。GitHub test-project 与 branch preview 通过不覆盖 Cloudflare Workers Builds 红叉。
 - 下一步：只读获取 Cloudflare build UUID 对应的构建详情和日志；确认失败原因后，若属 PR preview 配置则最小修复并复测。不得触发生产部署。
+
+
+### 2026-12-01 22:44 UTC — Cloudflare Workers Builds 红叉根因核查更正
+
+- 只读 Cloudflare Builds API 已成功返回 build UUID `4f7e645b-eb24-4506-98f1-e666d8bf5c23` 的详情和完整日志。
+- 该 build 的 `build_outcome=cancelled`、`status=stopped`，不是代码构建失败；`npm run build` 明确输出 `Success: Build command completed`。之后才进入 `npx wrangler preview`，日志停在临时安装 `wrangler@4.170.0`。
+- Cloudflare build 元数据明确指向临时分支 `e2e-workbench-merge-46760610394-1-base`、提交 `6e1321c9fd165b937df1d0d7175672a1d989646e`，并非 PR #314 head。
+- GitHub test-project run [46760610394](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46760610394) 的 Workbench merge transaction E2E 日志确认：该测试创建 disposable base/head refs，在验证合并与 CAS 后于 22:40:19 清理这些 refs；Cloudflare build 于 22:39:52 开始、22:40:22 被标记 cancelled。时间顺序与临时分支在 Cloudflare preview 构建完成前被清理相吻合。
+- **结论：该红叉是 Cloudflare 对 Workbench E2E 临时分支构建的取消记录，不是 PR #314 的源码构建失败，也不能视为 PR #314 的 Workers Preview 验收失败。** 这是基于 build branch/SHA、构建日志和 E2E cleanup 日志的证据判断；没有证据表明需要改 PR 代码或生产配置。
+- PR #314 当前 head 为 `9391e067911ed1d627fb9c6e0f597fe19c84b7e0`，base 为 `6924365321b0c630ca5635408c4e723c8b849743`，保持 Open + Draft、mergeable=true。针对该最新 head 的 test-project run [46762444774](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46762444774) 已通过 Node tests 与 Build checks、Pages preview 和 readiness probe；四设备 Playwright 当时仍在执行，必须等完整 run 结束后再记最终结果。
+- 不改代码、不触发生产部署、不合并 PR。临时 E2E 分支的 Cloudflare build 取消不应通过改业务代码“修复”；如需后续消除噪音，应在专门工作项中调整 E2E 临时分支与 Cloudflare Builds 的触发/清理协调。
