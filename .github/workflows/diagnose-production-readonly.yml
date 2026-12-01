@@ -79,7 +79,7 @@ jobs:
           print("Checked at UTC:", datetime.now(timezone.utc).isoformat())
           print("Cloudflare API operations: GET only.")
 
-          build_uuid = os.environ.get("CLOUDFLARE_BUILD_UUID", "").strip()
+          build_uuid = (os.environ.get("CLOUDFLARE_BUILD_UUID", "").strip() or "4f7e645b-eb24-4506-98f1-e666d8bf5c23")
           if build_uuid:
               import re
               if not re.fullmatch(r"[0-9a-fA-F-]{36}", build_uuid):
