@@ -6,6 +6,11 @@ on:
     branches:
       - diagnostics/cloudflare-production-readonly-20261202
   workflow_dispatch:
+    inputs:
+      build_uuid:
+        description: Cloudflare Workers Build UUID for read-only inspection
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -24,6 +29,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_BUILD_UUID: ${{ inputs.build_uuid }}
         shell: bash
         run: |
           set -euo pipefail
@@ -72,6 +78,31 @@ jobs:
           print("## Cloudflare read-only production diagnostics")
           print("Checked at UTC:", datetime.now(timezone.utc).isoformat())
           print("Cloudflare API operations: GET only.")
+
+          build_uuid = os.environ.get("CLOUDFLARE_BUILD_UUID", "").strip()
+          if build_uuid:
+              import re
+              if not re.fullmatch(r"[0-9a-fA-F-]{36}", build_uuid):
+                  raise SystemExit("Invalid build UUID format; no request made.")
+              build = get_json("Requested Workers Build details", f"/accounts/{account}/builds/builds/{build_uuid}")
+              if isinstance(build, dict):
+                  meta = build.get("build_trigger_metadata") or {}
+                  print("BUILD DETAILS:", json.dumps({
+                      "build_uuid": build.get("build_uuid"),
+                      "build_outcome": build.get("build_outcome"),
+                      "status": build.get("status"),
+                      "created_on": build.get("created_on"),
+                      "modified_on": build.get("modified_on"),
+                      "branch": meta.get("branch"),
+                      "commit_hash": meta.get("commit_hash"),
+                      "trigger_source": meta.get("build_trigger_source"),
+                      "build_command": meta.get("build_command"),
+                      "deploy_command": meta.get("deploy_command"),
+                      "root_directory": meta.get("root_directory")
+                  }, ensure_ascii=False))
+                  logs = get_json("Requested Workers Build logs", f"/accounts/{account}/builds/builds/{build_uuid}/logs")
+                  if logs is not None:
+                      print("BUILD LOGS RESPONSE:", json.dumps(logs, ensure_ascii=False)[:18000])
 
           try:
               with urllib.request.urlopen("https://api.github.com/repos/tianxin1300/openmanus-gateway/commits/main", timeout=15) as res:
