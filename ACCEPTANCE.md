@@ -1346,3 +1346,10 @@ npm test
 - PR #111 与 #210 已在逐项去重后关闭（未合并）；其任务身份/工作流上下文功能已在 main，唯一 RUN-ISOLATION-12 覆盖差异已由 PR #262 提取并合入。不得重新合并这两个旧栈。
 - Cloudflare Workers Builds 外部 Preview check 仍因缺少独立 `previews.kv_namespaces` 而失败；禁止复用生产 KV ID。未创建 Preview KV、未修改生产配置。
 - PR #259 保持 Open + Draft；没有合并或生产部署。Worker Preview 外部配置阻塞仍未解决。
+
+
+## 第10项 — 任务状态与实时日志（main 当前实现覆盖）
+- 主实现包括稳定 task_id、用户/仓库/任务隔离的持久化记录、阶段标签与有界 phase_history、Actions 子运行 lineage、远端刷新、取消确认、失败任务重试及并发操作锁。
+- 专属回归：`tests/code-run-index-isolation.test.cjs` 中 RUN-LIFECYCLE-01～22（含 05B 幂等取消）与 RUN-ISOLATION-12；`tests/task-id-workflow-context.test.cjs` 中 TASK-WORKFLOW-01～11。
+- 覆盖重点：终态覆盖陈旧活动阶段、刷新读取远端 Actions 状态、取消未获 GitHub 确认前不报已取消、并行任务仅重跑失败 child、成功 child 保留、重复取消/重试只派发一次、持久化异常后锁释放、request_id/run_id/log_key/run_url 不混用。
+- 判定：第10项实现及自动化验收已完成。仅当真实运行中出现可复现的新状态/日志缺陷时重开；不重复建设 task_id 或生命周期基础设施。
