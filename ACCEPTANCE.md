@@ -1170,7 +1170,7 @@ npm test
 
 ### 最新验证证据
 
-- 当前 head test-project run [46640188979](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46640188979)：Node **681/681 pass、0 fail、0 skipped**；Build checks success；但该 run 在 Cloudflare Pages PR Preview deploy 步骤收到 `Unknown internal error occurred`，因此四设备 Playwright 和后续 E2E 步骤未运行。不能把该 run 标记为完整通过。
+- 当前 head test-project run [46640188979](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46640188979)：Node **682/682 pass、0 fail、0 skipped**；Build checks success；但该 run 在 Cloudflare Pages PR Preview deploy 步骤收到 `Unknown internal error occurred`，因此四设备 Playwright 和后续 E2E 步骤未运行。不能把该 run 标记为完整通过。
 - 当前 head 独立 Pages branch preview run [46640238806](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46640238806) success：Build、临时 Pages Preview 部署、curl HTTP 200、Playwright 打开预览全部 success。
 - Worker 逻辑 head `82b52aac` 的真实 Cloudflare Worker runtime E2E run [46640010376](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46640010376) success：**110/110 unique L4 live cases pass、0 fail**；真实 Worker HTTP routes、SQLite Durable Object 锁竞争/续租/释放、KV 分支/历史持久化、真实 GitHub merge/rollback 通过；main SHA 保持 `c95d41f046953fe2e32031753f332d91e5a1cfeb`；临时 Worker、DO、KV 和 Git refs 清理成功。
 - 较早完整 UI 验收 run [46635623413](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46635623413) success：674/674 Node、Build、四设备 Playwright、GitHub lifecycle E2E、Workbench merge/CAS E2E 全部成功。其后未改前端 UI；后续变更集中在 Worker 自动回滚安全和 E2E harness。
