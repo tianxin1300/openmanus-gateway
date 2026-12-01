@@ -13,6 +13,7 @@ function loadFunction(startText, endText, stubs) {
   assert.ok(start >= 0 && end > start, 'expected Worker function source exists');
   const sandbox = {
     ...stubs,
+    codeVerifyFailureTargets: stubs.codeVerifyFailureTargets || (() => null),
     Date, String, Number, Object, Array, Set, Map, RegExp, JSON, Math,
   };
   vm.runInNewContext(

@@ -16,6 +16,14 @@ on:
         required: false
         default: main
         type: string
+      test_files:
+        description: "Optional newline-separated failing test files under tests/"
+        required: false
+        type: string
+      test_names:
+        description: "Optional newline-separated exact failing TAP test names"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -28,6 +36,8 @@ concurrency:
 env:
   VERIFY_REF: ${{ github.event.inputs.ref || github.ref_name }}
   VERIFY_REQUEST_ID: ${{ github.event.inputs.request_id || 'manual' }}
+  VERIFY_TEST_FILES: ${{ github.event.inputs.test_files || '' }}
+  VERIFY_TEST_NAMES: ${{ github.event.inputs.test_names || '' }}
 
 jobs:
   verify:
@@ -43,6 +53,25 @@ jobs:
           import os, re, sys
           ref = os.environ["VERIFY_REF"]
           request_id = os.environ["VERIFY_REQUEST_ID"]
+          test_files = os.environ.get("VERIFY_TEST_FILES", "")
+          test_names = os.environ.get("VERIFY_TEST_NAMES", "")
+          if bool(test_files) != bool(test_names):
+              raise SystemExit("Targeted rerun requires both test_files and test_names")
+          if test_files:
+              files = test_files.splitlines()
+              names = test_names.splitlines()
+              if not 1 <= len(files) <= 10 or not 1 <= len(names) <= 10:
+                  raise SystemExit("Targeted rerun is limited to 1-10 files and 1-10 test names")
+              if len(set(files)) != len(files) or len(set(names)) != len(names):
+                  raise SystemExit("Targeted rerun inputs must be unique")
+              for item in files:
+                  if not re.fullmatch(r"tests/[A-Za-z0-9._/-]+\.test\.cjs", item):
+                      raise SystemExit("Invalid targeted test file path")
+                  if any(part in ("", ".", "..") for part in item.split("/")):
+                      raise SystemExit("Targeted test file does not exist or has an unsafe path")
+              for item in names:
+                  if not item or len(item) > 240 or any(ord(char) < 32 for char in item):
+                      raise SystemExit("Invalid targeted test name")
           if not 1 <= len(ref) <= 120 or ref != ref.strip():
               raise SystemExit("Invalid ref length or whitespace")
           if re.search(r"[\r\n'\"`;]|\$\(|&&", ref):
@@ -61,6 +90,15 @@ jobs:
           ref: ${{ env.VERIFY_REF }}
           fetch-depth: 0
 
+      - name: Validate targeted test files after checkout
+        if: env.VERIFY_TEST_FILES != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r item; do
+            [[ -f "$item" ]] || { echo "Targeted test file does not exist: $item" >&2; exit 1; }
+          done <<< "$VERIFY_TEST_FILES"
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -73,6 +111,23 @@ jobs:
         run: |
           set -o pipefail
           npm install --no-audit --no-fund 2>&1 | tee /tmp/verify-install.log
+
+      - name: Targeted test rerun
+        if: env.VERIFY_TEST_FILES != '' && env.VERIFY_TEST_NAMES != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t test_files <<< "$VERIFY_TEST_FILES"
+          pattern="$(node - <<'NODE'
+          const names = process.env.VERIFY_TEST_NAMES.split(/\r?\n/);
+          const specials = '\\^$.*+?()[]{}|';
+          const escape = value => [...value].map(char => specials.includes(char) ? '\\' + char : char).join('');
+          const pattern = '^(?:' + names.map(escape).join('|') + ')' + String.fromCharCode(36);
+          process.stdout.write(pattern);
+          NODE
+          )"
+          set -o pipefail
+          node --test --test-name-pattern="$pattern" "${test_files[@]}" 2>&1 | tee /tmp/verify-targeted.log
 
       - name: npm test
         shell: bash
@@ -97,6 +152,7 @@ jobs:
             const fs = require('node:fs');
             const sections = [
               ['npm install', '/tmp/verify-install.log'],
+              ['Targeted test rerun', '/tmp/verify-targeted.log'],
               ['npm test', '/tmp/verify-test.log'],
               ['npm run build', '/tmp/verify-build.log']
             ];

@@ -1283,13 +1283,13 @@ async function codeMemoryAppend(env, user, repo, row) {   // 代码模式上下�
 }
 async function codeMemoryPrompt(env, user, repo) {   // 只注入当前仓库的最近 20 条记忆
   const rows = (await codeMemoryLoad(env, user, repo)).filter((x) => x && x.kind === "chat" && String(x.repo || "").toLowerCase() === String(repo || "").trim().toLowerCase()).slice(0, 20);
-  const hist = rows.length ? rows.map((x) => "- [" + (x.action || "对话") + "] " + String(x.text || "").replace(/\\s+/g, " ").slice(0, 200)).join("\\n") : "（还没有历史）";
+  const hist = rows.length ? rows.map((x) => "- [" + (x.action || "对话") + "] " + String(x.text || "").replace(/\\s+/g, " ").slice(0, 200)).join("\n") : "（还没有历史）";
   let commits = "（读不到）", files = "（读不到）";
   if (repo && codeRepoOk(env, repo)) {
     const c = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/commits?per_page=5");
-    if (c.ok && Array.isArray(c.data)) commits = c.data.map((x) => "- " + String(x.sha || "").slice(0, 8) + " " + String((x.commit && x.commit.message) || "").split("\\n")[0].slice(0, 80)).join("\\n") || "（没有 commit）";
+    if (c.ok && Array.isArray(c.data)) commits = c.data.map((x) => "- " + String(x.sha || "").slice(0, 8) + " " + String((x.commit && x.commit.message) || "").split("\\n")[0].slice(0, 80)).join("\n") || "（没有 commit）";
     const t = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/git/trees/" + encodeURIComponent(String(env.CODE_PUSH_BRANCH || "main")) + "?recursive=1");
-    if (t.ok && t.data && Array.isArray(t.data.tree)) files = t.data.tree.filter((x) => x.type === "blob").map((x) => x.path).slice(0, 200).join("\\n") || "（空仓库）";
+    if (t.ok && t.data && Array.isArray(t.data.tree)) files = t.data.tree.filter((x) => x.type === "blob").map((x) => x.path).slice(0, 200).join("\n") || "（空仓库）";
   }
   return "\\n\\n【上下文记忆：当前仓库最近 20 条对话 / 接受 / 拒绝】\\n" + hist + "\\n\\n【最近 5 个 commit】\\n" + commits + "\\n\\n【仓库文件列表】\\n" + files + "\\n\\n硬规则：你上一次已经拒绝过删 worker.js，不要再生成删 worker.js 的改动；也不要再重复用户已经拒绝过的改法。";
 }
@@ -2004,17 +2004,46 @@ function codeVerifyRedact(text) {
 }
 function codeVerifyErrorLines(text) {
   const lines = String(text || "").split(/\r?\n/).map((x) => x.trimEnd());
-  const errorPattern = /(npm ERR!|error|failed|failure|exception|syntaxerror|exit code|✖|✗)/i;
-  const locationPattern = /(?:^|[\s("'(/])(?:\.{0,2}\/)?[\w@.-]+(?:\/[\w@.-]+)*\.(?:[cm]?[jt]sx?|html?|css|json|ya?ml|py|sh)(?::\d+){1,2}\b|File ["'][^"']+["'], line \d+/i;
+  const errorPattern = /(not ok \d+ -|npm ERR!|error|failed|failure|exception|syntaxerror|exit code|✖|✗)/i;
+  const locationPattern = /(?:^|[\s("'(])(?:[A-Za-z0-9_.@-]+\/)*[A-Za-z0-9_.@-]+\.(?:[cm]?[jt]sx?|html?|css|json|ya?ml|py|sh)(?::\d+){1,2}\b|File ["'][^"']+["'], line \d+/i;
   const selected = new Set();
   lines.forEach((line, index) => {
     if (!line || (!errorPattern.test(line) && !locationPattern.test(line))) return;
-    for (let n = Math.max(0, index - 2); n <= Math.min(lines.length - 1, index + 2); n++) {
+    const before = /^\s*not ok \d+ - /.test(line) ? 12 : 3;
+    const after = /^\s*not ok \d+ - /.test(line) ? 10 : 4;
+    for (let n = Math.max(0, index - before); n <= Math.min(lines.length - 1, index + after); n++) {
       if (lines[n]) selected.add(n);
     }
   });
   const indexes = selected.size ? [...selected].sort((a, b) => a - b) : lines.map((_, i) => i);
-  return indexes.slice(-60).map((i) => codeVerifyRedact(lines[i]).slice(0, 1000));
+  return indexes.slice(-120).map((i) => codeVerifyRedact(lines[i]).slice(0, 1000));
+}
+function codeVerifyFailureTargets(value) {
+  const lines = String(value || "").split(/\r?\n/);
+  const failures = [];
+  for (let index = 0; index < lines.length; index++) {
+    const match = lines[index].match(/^\s*not ok \d+ - (.+?)\s*$/);
+    if (!match) continue;
+    const name = match[1].trim();
+    if (!name || name.length > 240 || /[\r\n\u0000-\u001f]/.test(name)) return null;
+    let file = "";
+    for (let next = index + 1; next < Math.min(lines.length, index + 13); next++) {
+      if (/^\s*not ok \d+ - /.test(lines[next])) break;
+      const location = lines[next].match(/\blocation:\s*['"]?([^'"]+?)['"]?\s*$/);
+      if (!location) continue;
+      const found = location[1].match(/(?:^|\/)(tests\/[A-Za-z0-9._/-]+\.test\.cjs):\d+:\d+/);
+      if (found) file = found[1];
+      break;
+    }
+    if (!file || file.split("/").some((part) => !part || part === "." || part === "..")) return null;
+    failures.push({ file, name });
+    if (failures.length > 10) return null;
+  }
+  if (!failures.length) return null;
+  return {
+    files: [...new Set(failures.map((item) => item.file))],
+    names: [...new Set(failures.map((item) => item.name))]
+  };
 }
 async function codeVerifyStatus(env, user) {
   const old = env.KV ? await env.KV.get(codeVerifyKey(user), "json") : null;
@@ -2636,16 +2665,28 @@ async function codeAutoDebugRepair(env, user, pending) {
   const headSha = String(ref.data && ref.data.object && ref.data.object.sha || "");
   if (!ref.ok || !/^[0-9a-f]{40}$/i.test(headSha)) return { ok: false, msg: "自动修复后无法确认临时分支 SHA" };
   const requestId = "repair-" + String(pending.id).replace(/[^A-Za-z0-9._-]/g, "").slice(0, 40) + "-" + Number(auto.attempts || 0) + "-" + rand(6);
+  const targets = codeVerifyFailureTargets((auto.error_lines || []).join("\n"));
   const dispatched = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW + "/dispatches", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ref: branch, inputs: { request_id: requestId, ref: branch } })
+    body: JSON.stringify({
+      ref: branch,
+      inputs: {
+        request_id: requestId,
+        ref: branch,
+        test_files: targets ? targets.files.join("\n") : "",
+        test_names: targets ? targets.names.join("\n") : ""
+      }
+    })
   });
   if (!dispatched.ok) return { ok: false, msg: "修复已写入，但无法重新启动验证：" + dispatched.msg };
   const nextAuto = {
     ...auto, status: "verifying", request_id: requestId, run_id: "",
     run_url: "", head_sha: headSha, last_repair_model: response.from || "",
     last_repair_summary: String(response.text).replace(new RegExp(CODE_BLOCK_RE.source, "g"), "").slice(0, 500),
-    repair_started_at: 0, last_error: ""
+    repair_started_at: 0, last_error: "",
+    targeted_rerun: !!targets,
+    targeted_test_files: targets ? targets.files : [],
+    targeted_test_names: targets ? targets.names : []
   };
   const updated = await codePendingUpdate(env, user, repo, pending, { status: "verifying", auto_debug: nextAuto }, pending.edits.concat(applied.done));
   if (!updated.ok) return { ok: false, msg: "修复提交已写入，但待处理状态更新失败：" + (updated.msg || "版本冲突") };
