@@ -1908,7 +1908,15 @@ const codeTaskKey = (user, repo, taskId) => "code:task:" + String(user || "").sl
 async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
   if (!env.KV || !taskId || !scope || !codeRepoOk(env, scope)) return null;
-  const key = codeTaskKey(user, scope, taskId), old = await env.KV.get(key, "json").catch(() => null) || {};
+  const key = codeTaskKey(user, scope, taskId);
+  let old;
+  try {
+    old = await env.KV.get(key, "json");
+  } catch {
+    // A failed KV read is not proof that the task is new; never reset its immutable checkpoint.
+    return null;
+  }
+  old = old || {};
   const { event, run_record, checkpoint, checkpoint_files, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
   let savedCheckpoint = old.checkpoint && typeof old.checkpoint === "object" ? old.checkpoint : null;
   if (checkpoint && typeof checkpoint === "object") {

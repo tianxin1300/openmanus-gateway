@@ -69,6 +69,25 @@ test('P2-CHECKPOINT-002: checkpoint base and first original blob are immutable a
   assert.equal(updated.checkpoint.files['src/new.js'].base_blob_sha, null);
 });
 
+test('P2-CHECKPOINT-010: transient KV read errors do not reset or replace the immutable task checkpoint', async () => {
+  const h = loadTaskRecord();
+  const initial = await h.record(h.env, 'user-a', repo, taskId, {
+    checkpoint: { base_ref: 'main', base_sha: baseSha, branch: 'code/task-checkpoint', files: {} }
+  });
+  assert.ok(initial && initial.checkpoint);
+  const key = 'task:user-a:' + repo + ':' + taskId;
+  const before = h.rows.get(key);
+  let writes = 0;
+  h.env.KV.get = async () => { throw new Error('KV read unavailable'); };
+  h.env.KV.put = async () => { writes++; };
+  const failed = await h.record(h.env, 'user-a', repo, taskId, {
+    checkpoint: { base_ref: 'main', base_sha: 'c'.repeat(40), branch: 'code/replacement', files: {} }
+  });
+  assert.equal(failed, null);
+  assert.equal(writes, 0);
+  assert.equal(h.rows.get(key), before);
+});
+
 test('P2-CHECKPOINT-008: checkpoint base ref is immutable even when branch and base SHA are unchanged', async () => {
   const h = loadTaskRecord();
   const first = await h.record(h.env, 'user-a', repo, taskId, {
