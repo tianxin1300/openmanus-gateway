@@ -181,7 +181,7 @@ test("WB-REVIEW-01: saving refuses a stale file SHA and does not overwrite the n
   const save = loadFunction("codeWorkbenchBranchSaveFileUnlocked", {
     ...standardGuardDeps(),
     codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch, task_id: "task-review-save-0001" }),
-    codeTaskRecord: async () => ({ task_id: "task-review-save-0001", checkpoint: { files: {} } }),
+    codeTaskRecord: async () => ({ task_id: "task-review-save-0001", checkpoint: { files: { "src/app.js": { base_blob_sha: baseSha } } } }),
     codeGetFile: async () => ({ ok: true, exists: true, sha: headSha }),
     codeUpdateFile: async () => { writes++; return { ok: true }; }
   });
