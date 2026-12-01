@@ -1,6 +1,9 @@
 name: cloudflare-build-readonly-inspect
 
 on:
+  pull_request:
+    branches:
+      - main
   push:
     branches:
       - diagnostics/cloudflare-build-inspect-de245cc5-20261202
