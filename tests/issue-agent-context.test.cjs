@@ -9,7 +9,7 @@ const agent = fs.readFileSync(path.join(__dirname, '../.github/scripts/issue-age
 
 test('Issue Agent reads large source files through exact Git blob SHA', () => {
   assert.match(agent, /\/git\/blobs\//);
-  assert.match(agent, /blob\.encoding === "base64"/);
+  assert.match(agent, /blob\.encoding !== "base64"/);
   assert.match(agent, /entry\.sha/);
   assert.doesNotMatch(agent, /\/contents\/[" ]?\s*\+ encoded/);
 });
