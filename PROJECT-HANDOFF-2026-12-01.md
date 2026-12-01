@@ -342,3 +342,12 @@
 - 随后的 main 自动诊断报告提交：`82df80d989aa638f76825a6797bf03763666674a`，仅更新 `diag/report.txt`；其 91/91 是单文件冒烟测试，不能替代完整测试。
 - 本轮未修改 `worker.js`、生产 Cloudflare 资源或生产配置；未执行生产部署。
 - 下一步：完成本分支的诊断标签修正和静态回归测试，CI 通过后合并；随后核实 main post-merge 完整 test-project 结果，再决定第11项是否关闭并进入第12项。
+
+
+### Playwright 浏览器缓存作用域核实
+
+- PR #276 首次 run 的独立 branch-preview run `46673345437` 日志明确记录：`Linux-X64-playwright-1.56.1-browsers-v2` cache miss，下载 Chromium、Chromium Headless Shell、FFMPEG 和 WebKit；Pages HTTP 200 与 Playwright open 仍成功。
+- 同一 key 在不同 GitHub Actions event/ref scope 之间不自动共享：`pull_request` 与功能分支 `workflow_dispatch` 不能把彼此写入的分支缓存视为共同缓存。
+- PR #276 因此让 `test-project` 的 main push 也恢复/安装并保存 Playwright 浏览器缓存，作为默认分支共享缓存来源。PR 与 branch-preview 两条 workflow 使用相同 key。
+- 新增 `tests/workflow-cache-coordination.test.cjs`，断言 main push 会启用 Playwright 安装/缓存步骤，且两条 workflow 使用相同缓存 key。
+- PR #276 当前 CI 将验证工作流变更；首次 main push 建立默认分支缓存可能需要一次安装。只有在后续 PR/Preview 日志确认 cache hit、browser downloads skipped 后，才能宣称重复下载问题已解决。
