@@ -4,7 +4,7 @@ run-name: Cloudflare Build 24addb45 read-only diagnostic
 on:
   push:
     branches:
-      - diagnostic/cloudflare-build-24addb45-readonly-v2-20261201
+      - diagnostic/cloudflare-build-24addb45-readonly-20261201
     paths:
       - .github/workflows/cloudflare-build-24addb45-readonly-v2.yml
   workflow_dispatch:
