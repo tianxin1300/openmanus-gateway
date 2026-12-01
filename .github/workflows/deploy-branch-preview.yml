@@ -94,7 +94,16 @@ jobs:
           set -euo pipefail
           npx wrangler pages deploy . --project-name zhineng --branch "$DEPLOY_REF" --commit-dirty=true 2>&1 | tee /tmp/branch-preview-deploy.log
           DEPLOYMENT_URL="$(sed -nE 's/^.*Take a peek over at (https:\/\/[^[:space:]]+\.pages\.dev).*$/\1/p' /tmp/branch-preview-deploy.log | tail -n 1)"
-          BRANCH_ALIAS_URL="$(sed -nE 's/^.*Deployment alias URL: (https:\/\/[^[:space:]]+\.pages\.dev).*$/\1/p' /tmp/branch-preview-deploy.log | tail -n 1)"
+          BRANCH_ALIAS_URL="$(python3 - <<'PY'
+          import os, re
+          ref = os.environ["DEPLOY_REF"]
+          slug = re.sub(r"[^a-z0-9-]+", "-", ref.lower().replace("/", "-"))
+          slug = re.sub(r"-+", "-", slug).strip("-")[:28].rstrip("-")
+          if not slug:
+              raise SystemExit("Could not derive a Pages branch alias from DEPLOY_REF")
+          print("https://" + slug + ".zhineng-et5.pages.dev")
+          PY
+          )"
           if [ -z "$DEPLOYMENT_URL" ]; then
             echo "Wrangler did not report a unique deployment URL." >&2
             exit 1
@@ -107,7 +116,7 @@ jobs:
           echo "PREVIEW_URL=$PREVIEW_URL" >> "$GITHUB_ENV"
           echo "Wrangler deployment URL: $DEPLOYMENT_URL"
           echo "Preview URL used for verification: $PREVIEW_URL"
-          echo "Branch alias (diagnostic only): ${BRANCH_ALIAS_URL:-not-reported}"
+          echo "Workbench branch alias (diagnostic): $BRANCH_ALIAS_URL"
       - name: Verify preview HTTP 200 with curl
         shell: bash
         run: |
