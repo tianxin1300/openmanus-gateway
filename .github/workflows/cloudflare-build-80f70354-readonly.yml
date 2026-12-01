@@ -177,14 +177,6 @@ jobs:
           ]
           pathlib.Path(os.environ['GITHUB_STEP_SUMMARY']).write_text('\n'.join(summary) + '\n', encoding='utf-8')
           PY
-      - name: Upload redacted diagnostic output
-        if: always() && hashFiles('diagnostic-output/**') != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: cloudflare-build-80f70354-readonly-diagnostic
-          path: diagnostic-output/
-          if-no-files-found: warn
-          retention-days: 3
 
       - name: Inspect active Worker and Pages deployments (GET only)
         shell: bash
@@ -211,17 +203,35 @@ jobs:
               if payload.get("success") is not True:
                   raise SystemExit("Cloudflare read-only API error: " + json.dumps(payload.get("errors") or [])[:1200])
               return payload.get("result")
-          worker_path = f"/accounts/{account}/workers/scripts/{os.environ['WORKER_NAME']}/deployments?per_page=10&page=1"
+          worker_name = os.environ["WORKER_NAME"]
+          scripts = get(f"/accounts/{account}/workers/scripts")
+          script = next((item for item in (scripts or []) if item.get("id") == worker_name), None)
+          worker_tag = script.get("tag") if script else None
+          worker_path = f"/accounts/{account}/workers/scripts/{worker_name}/deployments?per_page=10&page=1"
           worker_result = get(worker_path)
           worker_deployments = worker_result.get("deployments", []) if isinstance(worker_result, dict) else worker_result or []
           worker_summary = []
           for deployment in worker_deployments[:10]:
               versions = deployment.get("versions") or []
+              version_details = []
+              for item in versions:
+                  version_id = item.get("version_id")
+                  detail = get(f"/accounts/{account}/workers/scripts/{worker_name}/versions/{version_id}") if version_id else {}
+                  metadata = (detail or {}).get("metadata") or {}
+                  version_details.append({
+                      "version_id": version_id,
+                      "percentage": item.get("percentage"),
+                      "number": (detail or {}).get("number"),
+                      "created_on": metadata.get("created_on"),
+                      "source": metadata.get("source"),
+                      "author_email": metadata.get("author_email"),
+                      "annotations": metadata.get("annotations")
+                  })
               worker_summary.append({
                   "deployment_id": deployment.get("id"),
                   "created_on": deployment.get("created_on"),
                   "source": deployment.get("source"),
-                  "versions": [{"version_id": v.get("version_id"), "percentage": v.get("percentage")} for v in versions]
+                  "versions": version_details
               })
           pages_path = f"/accounts/{account}/pages/projects/{os.environ['PAGES_PROJECT']}/deployments?per_page=10&page=1"
           pages_result = get(pages_path)
@@ -229,17 +239,19 @@ jobs:
           pages_summary = []
           for deployment in pages_deployments[:10]:
               trigger = deployment.get("deployment_trigger") or {}
+              metadata = trigger.get("metadata") or {}
               stage = deployment.get("latest_stage") or {}
               pages_summary.append({
                   "id": deployment.get("id"),
                   "environment": deployment.get("environment"),
-                  "branch": deployment.get("deployment_trigger", {}).get("metadata", {}).get("branch") if isinstance(deployment.get("deployment_trigger"), dict) else None,
+                  "branch": metadata.get("branch"),
                   "url": deployment.get("url"),
                   "created_on": deployment.get("created_on"),
-                  "commit_hash": trigger.get("metadata", {}).get("commit_hash") if isinstance(trigger.get("metadata"), dict) else None,
+                  "commit_hash": metadata.get("commit_hash"),
                   "latest_stage_status": stage.get("status")
               })
           summary = {
+              "worker_tag": worker_tag,
               "worker_deployments": worker_summary,
               "pages_deployments": pages_summary,
               "api_methods": "GET only",
@@ -253,8 +265,35 @@ jobs:
           req = urllib.request.Request(url, headers={"Cache-Control": "no-cache"}, method="GET")
           try:
               with urllib.request.urlopen(req, timeout=30) as response:
+                  http_status = response.status
                   print("PAGES_PRODUCTION_HTTP:", response.status, response.geturl())
           except urllib.error.HTTPError as error:
+              http_status = error.code
               print("PAGES_PRODUCTION_HTTP:", error.code, url)
-              raise
+              if error.code not in (401, 403):
+                  raise
+          summary["pages_production_http_status_from_runner"] = http_status
+          summary["pages_production_health_interpretation"] = "403/401 means runner access is denied; it is not proof of origin outage or healthy user access"
+          (out / "active-deployments.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+          step_summary = [
+              "## Read-only production deployment snapshot",
+              "",
+              f"- Worker tag: `{worker_tag or 'not resolved'}`",
+              f"- Worker deployments listed: `{len(worker_summary)}`",
+              f"- Pages deployments listed: `{len(pages_summary)}`",
+              f"- Production Pages HTTP from runner: `{http_status}`",
+              "- All Cloudflare API requests: GET only",
+              "- Resource mutations: none",
+              "- HTTP 401/403 is recorded as access-denied, not treated as an origin-health verdict"
+          ]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+              handle.write("\\n".join(step_summary) + "\\n")
           PY
+      - name: Upload redacted diagnostic output
+        if: always() && hashFiles('diagnostic-output/**') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloudflare-build-80f70354-readonly-diagnostic
+          path: diagnostic-output/
+          if-no-files-found: warn
+          retention-days: 3
