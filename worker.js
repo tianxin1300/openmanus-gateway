@@ -2641,6 +2641,62 @@ async function codeAutoDebugRepair(env, user, pending) {
 async function codeAutoDebugTick(env, user, repo, pending) {
   if (!pending || !pending.auto_debug) return { ok: true, pending };
   let auto = pending.auto_debug;
+  const rollback = async (reason, conclusion, run, errorLines, failedStep) => {
+    const rolling = await codePendingUpdate(env, user, repo, pending, {
+      status: "rolling_back",
+      auto_debug: { ...auto, status: "rolling_back", conclusion, run_id: String(run.id), run_url: run.html_url || "", error_lines: errorLines || [], failed_step: failedStep || reason }
+    });
+    if (!rolling.ok) {
+      const taskId = codeTaskId(pending.task_id);
+      if (taskId) await codeTaskRecord(env, user, repo, taskId, {
+        status: "rollback_failed", stage: "rollback_lock_failed",
+        event: { type: "rollback_lock_failed", reason, error: rolling.msg || "待处理版本冲突" }
+      }).catch(() => null);
+      return { ok: false, pending, rollback_failed: true, msg: "无法安全锁定回滚状态：" + (rolling.msg || "版本冲突") };
+    }
+    const removed = await codePendingDiscard(env, user, repo, rolling.pending, true);
+    const rolledBack = !!(removed && removed.cleared);
+    const taskId = codeTaskId(rolling.pending.task_id || pending.task_id);
+    let terminalSaved = true;
+    if (taskId) {
+      try {
+        const terminal = await codeTaskRecord(env, user, repo, taskId, {
+          status: rolledBack ? "rolled_back" : "rollback_failed",
+          stage: rolledBack ? "rolled_back" : "rollback_failed",
+          pending_id: pending.id, branch: pending.branch,
+          event: {
+            type: rolledBack ? "rollback_succeeded" : "rollback_failed",
+            reason, branch: pending.branch, run_id: String(run.id),
+            cleanup_error: rolledBack ? "" : String(removed && removed.msg || "临时分支或待处理记录清理未确认").slice(0, 500)
+          }
+        });
+        terminalSaved = !!terminal;
+      } catch { terminalSaved = false; }
+    }
+    if (!rolledBack) {
+      await codePendingUpdate(env, user, repo, rolling.pending, {
+        status: "rollback_failed",
+        auto_debug: { ...auto, status: "rollback_failed", conclusion, run_id: String(run.id), run_url: run.html_url || "", error_lines: errorLines || [], failed_step: failedStep || reason }
+      }).catch(() => null);
+    }
+    const rollbackFailed = !rolledBack;
+    const result = {
+      ok: false, rolled_back: rolledBack && terminalSaved, rollback_failed: rollbackFailed,
+      rollback_state_pending: !terminalSaved,
+      message: rolledBack
+        ? (terminalSaved
+          ? "任务失败（" + reason + "），临时分支已安全清理；原基线和用户已有改动未覆盖。"
+          : "临时分支已清理，但任务回滚终态未能持久化；请刷新核对任务记录，不能报告回滚完成。")
+        : "任务失败（" + reason + "），临时分支清理失败，待处理记录保留：" + (removed && removed.msg || "未知错误"),
+      error_lines: errorLines || [], run_url: run.html_url || "", branch: pending.branch, reason, at: Date.now()
+    };
+    if (env.KV) await env.KV.put("code:auto-debug-result:" + user + ":" + repo, JSON.stringify(result), { expirationTtl: 86400 }).catch(() => {});
+    return {
+      ok: false, pending: rolledBack && terminalSaved ? null : rolling.pending,
+      rolled_back: rolledBack && terminalSaved, rollback_failed: rollbackFailed,
+      rollback_state_pending: !terminalSaved, result
+    };
+  };
   if (pending.status === "repairing") {
     if (Date.now() - Number(auto.repair_started_at || 0) < 120000) return { ok: true, pending, working: true };
     const reset = await codePendingUpdate(env, user, repo, pending, {
@@ -2702,61 +2758,11 @@ async function codeAutoDebugTick(env, user, repo, pending) {
     return { ok: true, pending, diagnostics_pending: true, msg: "验证失败，但尚未取得对应任务的脱敏诊断 Check Run；暂不调用模型盲修。" };
   }
   const errorLines = codeVerifyErrorLines(diagnostic.output.summary);
+  if (["cancelled", "timed_out", "startup_failure", "action_required", "stale"].includes(conclusion)) {
+    return await rollback("verification_" + conclusion, conclusion, run, [], failedStep && failedStep.name || "验证工作流未正常完成");
+  }
   if (Number(auto.attempts || 0) >= Number(auto.max_attempts || 2)) {
-    const rolling = await codePendingUpdate(env, user, repo, pending, {
-      status: "rolling_back",
-      auto_debug: { ...auto, status: "rolling_back", conclusion, run_id: String(run.id), run_url: run.html_url || "", error_lines: errorLines, failed_step: failedStep && failedStep.name || "测试/构建" }
-    });
-    if (!rolling.ok) {
-      const taskId = codeTaskId(pending.task_id);
-      if (taskId) await codeTaskRecord(env, user, repo, taskId, {
-        status: "rollback_failed", stage: "rollback_lock_failed",
-        event: { type: "rollback_lock_failed", error: rolling.msg || "待处理版本冲突" }
-      }).catch(() => null);
-      return { ok: false, pending, rollback_failed: true, msg: "达到修复上限，但无法安全锁定回滚状态：" + (rolling.msg || "版本冲突") };
-    }
-    const removed = await codePendingDiscard(env, user, repo, rolling.pending, true);
-    const rolledBack = !!(removed && removed.cleared);
-    const taskId = codeTaskId(rolling.pending.task_id || pending.task_id);
-    let terminalSaved = true;
-    if (taskId) {
-      try {
-        const terminal = await codeTaskRecord(env, user, repo, taskId, {
-          status: rolledBack ? "rolled_back" : "rollback_failed",
-          stage: rolledBack ? "rolled_back" : "rollback_failed",
-          pending_id: pending.id, branch: pending.branch,
-          event: {
-            type: rolledBack ? "rollback_succeeded" : "rollback_failed",
-            branch: pending.branch, run_id: String(run.id),
-            cleanup_error: rolledBack ? "" : String(removed && removed.msg || "临时分支或待处理记录清理未确认").slice(0, 500)
-          }
-        });
-        terminalSaved = !!terminal;
-      } catch { terminalSaved = false; }
-    }
-    if (!rolledBack) {
-      await codePendingUpdate(env, user, repo, rolling.pending, {
-        status: "rollback_failed",
-        auto_debug: { ...auto, status: "rollback_failed", conclusion, run_id: String(run.id), run_url: run.html_url || "", error_lines: errorLines, failed_step: failedStep && failedStep.name || "测试/构建" }
-      }).catch(() => null);
-    }
-    const rollbackFailed = !rolledBack;
-    const result = {
-      ok: false, rolled_back: rolledBack && terminalSaved, rollback_failed: rollbackFailed,
-      rollback_state_pending: !terminalSaved,
-      message: rolledBack
-        ? (terminalSaved
-          ? "自动修复达到上限（" + Number(auto.max_attempts || 2) + " 次），本次临时分支已回滚清理；原基线和用户已有改动未覆盖。"
-          : "临时分支已清理，但任务回滚终态未能持久化；请刷新核对任务记录，不能报告回滚完成。")
-        : "自动修复达到上限，但临时分支清理失败，待处理记录保留：" + (removed && removed.msg || "未知错误"),
-      error_lines: errorLines, run_url: run.html_url || "", branch: pending.branch, at: Date.now()
-    };
-    if (env.KV) await env.KV.put("code:auto-debug-result:" + user + ":" + repo, JSON.stringify(result), { expirationTtl: 86400 }).catch(() => {});
-    return {
-      ok: false, pending: rolledBack && terminalSaved ? null : rolling.pending,
-      rolled_back: rolledBack && terminalSaved, rollback_failed: rollbackFailed,
-      rollback_state_pending: !terminalSaved, result
-    };
+    return await rollback("repair_limit", conclusion, run, errorLines, failedStep && failedStep.name || "测试/构建");
   }
   const repairState = {
     ...auto, status: "repairing", attempts: Number(auto.attempts || 0) + 1,
