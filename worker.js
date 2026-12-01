@@ -756,6 +756,15 @@ async function codeWorkbenchBranchCurrent(env, user, repo) {
       return { ok: false, active: false, repo, branch: record.branch, checkpoint_failed: true, msg: "为现有临时分支补建任务检查点失败，已阻止后续写入：" + (error && error.message || "KV 写入失败") };
     }
   }
+  const taskRecord = await codeTaskLoad(env, user, repo, record.task_id).catch(() => null);
+  const checkpoint = taskRecord && taskRecord.checkpoint;
+  if (!checkpoint || checkpoint.version !== 1 ||
+      String(checkpoint.branch || "") !== String(record.branch || "") ||
+      String(checkpoint.base_sha || "") !== String(record.baseCommit || "") ||
+      String(checkpoint.base_ref || "main") !== String(record.baseBranch || "main")) {
+    return { ok: false, active: false, repo, branch: record.branch, task_id: codeTaskId(record.task_id), checkpoint_failed: true,
+      msg: "当前临时分支没有与分支基线一致的持久化任务检查点，已拒绝继续读取、审核、预览或写入；请清理后重新创建任务。" };
+  }
   if (record.preview_request_id && record.preview_status === "pending" && record.preview_mode === "pages") {
     const refreshed = await codeWorkbenchPagesPreviewRefresh(env, record);
     if (refreshed.ok && refreshed.changed) {
