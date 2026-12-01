@@ -1954,3 +1954,13 @@ test('P2-CHECKPOINT-008: branch access fails closed when task checkpoint is miss
   assert.equal(mismatch.ok, false);
   assert.equal(mismatch.checkpoint_failed, true);
 });
+
+
+test('P2-CHECKPOINT-009: isolated Worker E2E retries transient KV namespace visibility and reports permanent API errors', () => {
+  const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'workbench-cloudflare-e2e.yml'), 'utf8');
+  assert.match(workflow, /for attempt in 1 2 3 4 5/);
+  assert.match(workflow, /KV_WRITE_STATUS.*curl -sS -o \/tmp\/workbench-e2e-kv-put\.json/);
+  assert.match(workflow, /KV_WRITE_STATUS.*!= "404"/);
+  assert.match(workflow, /sleep 2/);
+  assert.match(workflow, /Writing the isolated E2E KV probe failed/);
+});
