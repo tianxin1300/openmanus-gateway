@@ -69,6 +69,10 @@ jobs:
                 print(f'Field {k}: list length {len(v)}')
                 if v and isinstance(v[0],dict): print(f'First {k} item fields: '+', '.join(sorted(v[0].keys())))
             entries=r.get('logs') or r.get('lines') or r.get('items') or r.get('data') or []
+          for idx,item in enumerate(entries[:5]):
+            print(f'Line item {idx} type: {type(item).__name__}')
+            if isinstance(item,dict): print('Line item fields: '+', '.join(sorted(item.keys())))
+            elif isinstance(item,list): print(f'Nested list length: {len(item)}')
           elif isinstance(r,list): entries=r
           else: entries=[]
           redactions=[(re.compile(r'(?i)(authorization\\s*:\\s*bearer\\s+)\\S+'),r'\\1[REDACTED]'),(re.compile(r'(?i)(token|secret|password|api[_-]?key)(\\s*[:=]\\s*)[^\\s,;]+'),r'\\1\\2[REDACTED]'),(re.compile(r'\\b[A-Fa-f0-9]{32,}\\b'),'[REDACTED_HEX]')]
