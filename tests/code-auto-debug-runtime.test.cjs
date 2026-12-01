@@ -101,6 +101,7 @@ function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cle
     {
       codeGhApi, codePendingUpdate, codeAutoDebugRepair, codePendingDiscard,
       codeVerifyErrorLines, codeTaskRecord, codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '', CODE_VERIFY_WORKFLOW: 'verify-project.yml',
+      codeTaskKey: (user, repo, taskId) => 'code:task:' + user + ':' + repo.toLowerCase() + ':' + taskId,
       codeTempPreview: () => 'https://code-task.zhineng-et5.pages.dev',
       rand: () => 'abc123'
     }
@@ -351,6 +352,7 @@ test('P2-UNDO-003: task checkpoint is persisted once and cannot be replaced by a
     '\nasync function codeTaskLoad(',
     {
       codeTaskId: value => /^task-[a-z0-9-]+$/.test(String(value || '')) ? String(value) : '',
+      codeTaskKey: (user, repo, taskId) => 'code:task:' + user + ':' + repo.toLowerCase() + ':' + taskId,
       codeRepoOk: () => true,
       codeVerifyRef: value => /^[A-Za-z0-9._/-]+$/.test(String(value || '')) ? String(value) : '',
       codePathOk: value => /^[A-Za-z0-9._/-]+$/.test(String(value || '')) && !String(value).split('/').includes('..'),
@@ -381,6 +383,7 @@ test('P2-UNDO-004: checkpoint rejects protected paths and malformed baseline SHA
     '\nasync function codeTaskLoad(',
     {
       codeTaskId: value => String(value || ''),
+      codeTaskKey: (user, repo, taskId) => 'code:task:' + user + ':' + repo.toLowerCase() + ':' + taskId,
       codeRepoOk: () => true,
       codeVerifyRef: value => String(value || ''),
       codePathOk: () => true,
