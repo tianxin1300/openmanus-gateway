@@ -2412,7 +2412,7 @@ async function codeClaimState(env, user, repo) {
   return await r.json().catch(() => ({ ok: false, msg: "Durable Object 返回了无效响应" }));
 }
 function codePendingActive(p) {
-  return p && Array.isArray(p.edits) && p.edits.length && ["awaiting_approval", "applying", "partial", "conflict", "failed", "verifying", "repairing", "rolling_back"].includes(p.status || "awaiting_approval");
+  return p && Array.isArray(p.edits) && p.edits.length && ["awaiting_approval", "applying", "partial", "conflict", "failed", "verifying", "repairing", "rolling_back", "rollback_failed"].includes(p.status || "awaiting_approval");
 }
 async function codePendingLoad(env, user, repo) {
   const scopeRepo = codePendingRepo(env, repo);
@@ -2698,15 +2698,56 @@ async function codeAutoDebugTick(env, user, repo, pending) {
       status: "rolling_back",
       auto_debug: { ...auto, status: "rolling_back", conclusion, run_id: String(run.id), run_url: run.html_url || "", error_lines: errorLines, failed_step: failedStep && failedStep.name || "测试/构建" }
     });
-    if (!rolling.ok) return { ok: false, pending, msg: "达到修复上限，但无法安全锁定回滚状态：" + (rolling.msg || "版本冲突") };
+    if (!rolling.ok) {
+      const taskId = codeTaskId(pending.task_id);
+      if (taskId) await codeTaskRecord(env, user, repo, taskId, {
+        status: "rollback_failed", stage: "rollback_lock_failed",
+        event: { type: "rollback_lock_failed", error: rolling.msg || "待处理版本冲突" }
+      }).catch(() => null);
+      return { ok: false, pending, rollback_failed: true, msg: "达到修复上限，但无法安全锁定回滚状态：" + (rolling.msg || "版本冲突") };
+    }
     const removed = await codePendingDiscard(env, user, repo, rolling.pending, true);
+    const rolledBack = !!(removed && removed.cleared);
+    const taskId = codeTaskId(rolling.pending.task_id || pending.task_id);
+    let terminalSaved = true;
+    if (taskId) {
+      try {
+        const terminal = await codeTaskRecord(env, user, repo, taskId, {
+          status: rolledBack ? "rolled_back" : "rollback_failed",
+          stage: rolledBack ? "rolled_back" : "rollback_failed",
+          pending_id: pending.id, branch: pending.branch,
+          event: {
+            type: rolledBack ? "rollback_succeeded" : "rollback_failed",
+            branch: pending.branch, run_id: String(run.id),
+            cleanup_error: rolledBack ? "" : String(removed && removed.msg || "临时分支或待处理记录清理未确认").slice(0, 500)
+          }
+        });
+        terminalSaved = !!terminal;
+      } catch { terminalSaved = false; }
+    }
+    if (!rolledBack) {
+      await codePendingUpdate(env, user, repo, rolling.pending, {
+        status: "rollback_failed",
+        auto_debug: { ...auto, status: "rollback_failed", conclusion, run_id: String(run.id), run_url: run.html_url || "", error_lines: errorLines, failed_step: failedStep && failedStep.name || "测试/构建" }
+      }).catch(() => null);
+    }
+    const rollbackFailed = !rolledBack;
     const result = {
-      ok: false, rolled_back: !!removed.cleared,
-      message: removed.cleared ? "自动修复达到上限（" + Number(auto.max_attempts || 2) + " 次），本次临时分支已回滚清理；原基线和用户已有改动未覆盖。" : "自动修复达到上限，但临时分支清理失败，待处理记录保留：" + (removed.msg || "未知错误"),
+      ok: false, rolled_back: rolledBack && terminalSaved, rollback_failed: rollbackFailed,
+      rollback_state_pending: !terminalSaved,
+      message: rolledBack
+        ? (terminalSaved
+          ? "自动修复达到上限（" + Number(auto.max_attempts || 2) + " 次），本次临时分支已回滚清理；原基线和用户已有改动未覆盖。"
+          : "临时分支已清理，但任务回滚终态未能持久化；请刷新核对任务记录，不能报告回滚完成。")
+        : "自动修复达到上限，但临时分支清理失败，待处理记录保留：" + (removed && removed.msg || "未知错误"),
       error_lines: errorLines, run_url: run.html_url || "", branch: pending.branch, at: Date.now()
     };
     if (env.KV) await env.KV.put("code:auto-debug-result:" + user + ":" + repo, JSON.stringify(result), { expirationTtl: 86400 }).catch(() => {});
-    return { ok: false, pending: null, rolled_back: true, result };
+    return {
+      ok: false, pending: rolledBack && terminalSaved ? null : rolling.pending,
+      rolled_back: rolledBack && terminalSaved, rollback_failed: rollbackFailed,
+      rollback_state_pending: !terminalSaved, result
+    };
   }
   const repairState = {
     ...auto, status: "repairing", attempts: Number(auto.attempts || 0) + 1,
