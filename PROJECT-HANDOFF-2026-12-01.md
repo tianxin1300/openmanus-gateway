@@ -193,3 +193,31 @@
 - Wrangler 提示的 KV ID `b7af651ce05a42049c6da51921ccbcd7` 与当前 `wrangler.toml` 的生产 `[[kv_namespaces]]` ID 相同。禁止把生产 KV ID 复制到 Preview；本次没有创建 KV namespace、改 Worker 配置或改生产资源。
 - 当前 PR #259 的 Cloudflare Pages Preview 独立流程 `46656035428` success，curl HTTP 200 与 Playwright 打开 success。`test-project` run `46655954654` Node tests / Build checks success；PR 内部的 Pages 部署曾遇到 Cloudflare `Unknown internal error occurred`，已重跑失败 job，四设备 Playwright 尚未最终验收。
 - 第9项回滚权限修复本身仍在 PR #259 Draft；Workers Preview Build 因缺少独立 Preview KV namespace 未通过，不能将该外部 check 标成成功，也不能用生产 KV ID 绕过。
+
+
+## 2026-12-01 13:39 UTC — 第9项设备与生命周期验收完成，文档已同步
+
+### 本轮最终验证（以本节覆盖前述仍在运行的历史快照）
+- PR #259：Open + Draft，base `main`，head branch `fix/permission-bound-confirmation-20261201`。代码 head `27d9c969f700106a62bd08ff8e633a89e28ae961`；本节文档提交随后推进分支 head，需以最新 PR 元数据为准。
+- `test-project` run `46657097581`，job `142676580228`：completed / success。Node tests、Build checks、Playwright 浏览器安装/缓存、独立 Pages PR Preview deploy 全部 success。
+- Playwright 四组均 success：Chromium · iPhone 14；WebKit · iPhone 14；WebKit · iPhone 13 Pro；WebKit · iPad 9th generation。
+- GitHub branch and pull-request lifecycle E2E success；Workbench merge transaction GitHub API E2E success。该 run 的全部步骤均 completed / success。
+- Node TAP：684 tests / 684 passed / 0 failed。此数字不含 Playwright UI 场景，避免混算。
+- 独立 Pages Preview workflow run `46657224281`：Node tests、Build、临时 Pages deploy、curl HTTP 200、Playwright 打开预览均 success；cleanup step 当时仍在结束阶段，但所有实质验证步骤已 success。
+
+### 当前结论与未解除阻塞
+- 第9项发现的 rollback owner guard 时序漏洞已在 PR #259 修复；回归测试覆盖非主人请求在历史读取、任务状态写入、锁及 GitHub 回滚之前被拒绝。
+- PR #259 分支的 Node/Build、四设备 Playwright、GitHub lifecycle、Workbench merge transaction 和 Pages Preview 验证均通过。
+- Cloudflare Workers Builds 外部 Preview 仍是独立环境阻塞：只读诊断 run `46656761233` 确认 `npm run build` 成功，`npx wrangler preview` 因缺少独立 `previews.kv_namespaces` 而失败。Wrangler 建议 ID 与生产 KV ID 相同，绝不可复制到 Preview；没有创建资源或修改生产配置。
+- 因此不把 Cloudflare Worker Preview 外部 check 标成通过，也不宣称第9项整体生产交付完成。PR #259 保持 Draft，等待独立 Preview KV 配置由授权流程解决或明确接受该环境限制后再评估合并。
+
+### 仓库与保护边界
+- 本轮仅在 PR #259 临时分支提交代码/验收文档；main 未修改、未生产部署。
+- 未改 PR #32、#175、#208，也未改 Cloudflare Worker/KV 生产资源。
+- 已同步 `ACCEPTANCE.md` 与本交接文件；文档提交会触发新一轮 CI，必须继续核验最新 head 的 Node/Build/Pages Preview 结果，不得把旧 head 的绿色状态直接套用到新 head。
+
+### 下一步执行顺序
+1. Poll 文档提交触发的最新 `test-project` 与 branch Preview runs；如失败，读取失败 job 日志定位具体测试/步骤后最小修复。
+2. 核对 PR #259 最新 head 与外部 Workers Builds check；如仍为同一 Preview KV 缺失，不重复诊断、不复用生产 KV、不自行创建资源。
+3. 在 PR #259 的 Cloudflare Preview 环境阻塞有明确处理结论前，保持 Draft；不擅自合并或部署生产。
+4. 第9项完成合并评估后，继续按14项路线推进下一项；优先核对 #111/#210 的 task_id lineage 独有增量，不整包合并旧分支，不重复第8项实现。
