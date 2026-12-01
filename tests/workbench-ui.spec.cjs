@@ -662,7 +662,7 @@ test("mobile editor previews, accepts, safely undoes, and shows saved AI complet
     content: original
   });
   await expect(page.locator("#wb-res pre")).toContainText("const completed = true;");
-  const apply = page.locator("#wb-res button").filter({ hasText: "插入补全" });
+  const apply = page.locator("#wb-res button").first();
   await expect(apply).toBeVisible();
   expect(state.savePayload).toBeNull();
 
@@ -672,13 +672,14 @@ test("mobile editor previews, accepts, safely undoes, and shows saved AI complet
   await apply.click();
   await expect(editor).toHaveValue(original);
   await expect(apply).toBeDisabled();
+  await expect(apply).toHaveText("建议已过期");
   await expect(page.locator("#wb-state")).toContainText("光标或选区已变化");
 
   await editor.evaluate((el, at) => el.setSelectionRange(at, at), cursor);
   await page.locator("#wb-complete").click();
   await expect.poll(() => state.completionCount).toBe(2);
-  await expect(page.locator("#wb-res button").filter({ hasText: "插入补全" })).toBeVisible();
-  await page.locator("#wb-res button").filter({ hasText: "插入补全" }).click();
+  await expect(apply).toHaveText("插入补全");
+  await apply.click();
   await expect(editor).toHaveValue(inserted);
   await expect(page.locator("#wb-state")).toContainText("尚未保存");
   expect(state.savePayload).toBeNull();
