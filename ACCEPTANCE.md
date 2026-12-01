@@ -1456,10 +1456,10 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
   - #296 — 本权威验收/交接文档 PR，base main；待完整验收后合并。
   - #297 — 第14项手机端布局回归测试 PR，base main；包含16项从旧 #136 提取的唯一布局断言，当前有一个真实关闭按钮越界问题修复，等待四设备完整验收。
 - #136（旧 stacked 测试扩展）和 #272（旧交接文档）均已 closed、未合并；#272 的未经证实生产叙述已由只读部署记录校正，不再作为当前事实来源。
-  - #136 — `code/workbench-541-expansion-20261129`，Draft，base `code/workbench-behavior-tests-20261129`（不是 main），head `19320c7cd4feb28fa0e2e40293c094953c5c2e82`。11 个文件、约 1,777 additions；包含 L1 VM 测试、L2 Pages mobile checks、L4 临时 Worker/KV/SQLite DO 运行测试和计划文档。PR 自身声明 L4 曾在 KV value setup 返回 HTTP 404，未证明 110 项真实运行测试通过。作为测试素材保留，先拆分与 main 的差异，不整支合并。
+  - #136 — 已于 2026-12-01 closed、未合并。差异审计确认其 worker history 实现、P2-HISTORY-007、WB2/WB3 live cases 均已在 main；仅 `tests/workbench-mobile-preview.spec.cjs` 有独特布局断言，已抽取16项到新 PR #297。其余 L1/L2/L4 资料保留作历史素材；L4 的 KV setup HTTP 404 与110项真实运行测试仍未获有效验收，不移植未验证实现。
 - 最近关闭但未合并的素材：
   - #155 AI completion 原始实现、#150 mobile edit/run UI 流程：均已关闭未合并。#293 的光标位置修复已合并；不得重复引入整套 AI completion 或编辑器。仅在 main 实际缺少且可证明的用例时提取。
-  - #272 仍 open；#136 仍 open。所有关闭 PR 和其分支仍可作为历史素材，但不能将 closed 误记为 merged。
+  - #272 已于 2026-12-01 closed、未合并；#136 同样 closed、未合并。所有关闭 PR 和其分支仍可作为历史素材，但不能将 closed 误记为 merged。
 
 ### 已合并与重复分支清单
 - 已合并功能基线：#215（第1–5项整合）、#219（移动端操作）、#224（代码补全基础）、#239/#255（任务检查点与 KV fail-closed）、#259（权限边界）、#262（任务 lineage 测试）、#267/#276/#281（测试闭环）、#283（项目/聊天记忆 CRUD）、#293（陈旧光标插入保护）。
@@ -1478,7 +1478,7 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 
 ### 下一步执行任务
 1. 完成当前文档 PR：校验本增量文档没有覆盖历史记录、没有未经核实的生产部署表述；运行文档 guard、Node、Build、四设备 Playwright、GitHub lifecycle 与 Workbench merge E2E、Pages Preview HTTP 200。通过后合并并核验 main。
-2. 对 PR #136 做文件级/用例级差异审计：将其 L1/L2/L4 测试逐一与 main 现有测试和 110 项 Runtime matrix 去重；尤其查明 KV setup HTTP 404 的确切 API 响应/权限/资源原因。只提取真正缺失的测试，不直接合并 48-commit stacked branch。
+2. PR #136 已完成差异审计并关闭；独特移动端布局测试已抽取到 #297。下一步只验证 #297 四设备完整运行，不重新审计或移植 #136 已覆盖的 history/live-case 实现。
 3. 对第14项只做真实缺口：核对手机端保存/未保存提示、编辑状态保留、搜索/路径导航和运行日志布局在 main 的现状；不因 PR #150/#136 存在就重做 UI。
 4. 逐个处理关闭 PR 素材时，始终遵循“历史验收 → main 实现 → 所有相关 PR → 唯一差异 → 测试 → 合并 → 文档”；不以 PR 数量为目标，不重复提交相同失败文件。
 
