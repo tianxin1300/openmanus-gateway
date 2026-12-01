@@ -1,0 +1,136 @@
+# PROJECT HANDOFF — 2026-12-01（权威当前状态）
+
+> 本文为当前唯一权威交接快照。旧对话只作历史；所有状态以本文件中的 GitHub PR 状态、SHA、Actions run 和实际 main 文件为准。每次续作先刷新 main 与 PR API。已完成项只有在可复现回归或安全漏洞时重开。
+
+## 1. 不可变执行规则与固定验收门槛
+
+- 所有 PR、Draft、closed PR 和分支都可作为候选素材；状态不代表代码价值。先逐文件比较与 main 的差异，再提取唯一实现；不盲目合并整支。
+- 每个真实缺口只保留一个权威实现和一套可执行回归。验收通过后立即合并 main，不堆积已通过 PR。
+- 不得把“提交已发生”说成“功能已实现”；不编造 run、测试结果、HTTP 200 或生产健康。
+- 红叉必须读取 job 日志，记录失败测试名、文件、预期/实际、根因与修复后的 run。测试夹具无效时先追生产函数与真实依赖，不连续猜测性提交。
+- 不引入新框架、不改无关 UI、不重复安装依赖、不重复造已有功能；优先复用现有代码和测试文件。
+- 允许修改 worker.js 和任何 workflow，但仅限本轮真实缺口所需的最小差异。
+- 合并门槛：Node 测试、Build、四设备 Playwright（Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9）、GitHub branch/PR lifecycle E2E、Workbench merge/CAS E2E、独立 Pages Preview HTTP 200。Worker Build/Preview 外部检查必须记录真实结论；预览不得复用生产 KV。真实设备人工验收另行标记，不从 Playwright 推断。
+- PR 完整验收通过后立即合并；合并后记录 merge SHA、main 后验收 run、Pages/Workers checks。若某外部非阻断检查因预览环境配置失败，必须查清根因并明确区分，不冒充通过。
+- 生产 Cloudflare 资源只在明确授权后变更。诊断工作流仅允许 GET 查询；本轮未修改 Cloudflare 生产资源。
+
+## 2. 当前仓库基线与已完成合并
+
+- 当前 main ref：`4ea346762bb7dae231ca6c3dea5ab8bec2f5fcb8`。
+- 当前 main 最近提交：`diag: refresh current project report`；其父提交为 PR #255 merge SHA `d71e282cdeff5e9f29dd0cdb87ddba74390099af`。该后续提交仅刷新 `diag/report.txt`，不是额外产品功能。
+- PR #239 于 2026-12-01 12:41:19 UTC 合并，merge SHA `897139675a5917665a26a623826857ca903985e6`。它将第8项不可变任务检查点、文件原始 blob 基线、任务回滚保护等主实现并入 main。
+- PR #255 于 2026-12-01 12:53:31 UTC 合并，merge SHA `d71e282cdeff5e9f29dd0cdb87ddba74390099af`。它修复 `codeTaskRecord` 将 KV 读取异常误当成任务不存在的 fail-open 缺口；KV 读取异常时返回 null，不写 KV、不替换检查点。
+- PR #239 合并后 main test-project run `46648634538` success。
+- PR #255 head test-project run `46649313532` success（22/22 steps，含四设备 Playwright、GitHub lifecycle、Workbench merge/CAS E2E）；独立 Pages branch preview run `46649391892` success。
+- PR #255 合并后 main test-project run `46650685433` success，SHA `d71e282cdeff5e9f29dd0cdb87ddba74390099af`。Cloudflare Pages check success。Cloudflare Workers Builds check 在本快照时仍为 in_progress，必须继续核对其最终状态。
+- main 当前 SHA `4ea346762bb7dae231ca6c3dea5ab8bec2f5fcb8` 相比 PR #255 merge SHA 仅多一个 `diag/report.txt` 报告刷新提交。
+
+## 3. 14 项阶段目标进度
+
+| 项 | 目标 | 当前状态 | 下一步 / 不重复边界 |
+|---:|---|---|---|
+| 01 | 项目全景 | 已实现；P2-CONTEXT-001～003、P2-OVERVIEW-008/009，真实 Worker E2E 有记录 | 不重做；仅回归/安全漏洞重开 |
+| 02 | 自动调试 | 主链已实现，部分失败终态与检查点流程已由第8项补强 | 核验超时/取消/Preview/push失败的状态闭环，不另造调试器 |
+| 03 | 聊天与干活打通 | 已实现；task_id、分支、变更关联已有 | 不重做；只修复复现的关联丢失/权限绕过 |
+| 04 | 可工作的文件编辑器 | 自动化验收通过；真实 iPhone/iPad 实机检查未完成 | 不重写编辑器；保留人工设备验收 |
+| 05 | 个人偏好记忆读取 | 已实现；P2-PREF-001～009、PR #215 | 不重做；仅回归/安全问题重开 |
+| 06 | 编辑器代码补全 | 已合并 #224；P2-COMPLETE-001～006；PR head Node 663/663、四设备各13/13、Pages HTTP 200 | 不重做；仅回归/安全问题重开 |
+| 07 | 手机端顺手操作 | 已合并 #219；移除 echo-only 假终端、保留真实日志 | 不重做；仅回归/安全问题重开 |
+| 08 | 改动预览与撤销 | **已合并 #239 + #255**；immutable task checkpoint、文件原始 blob 基线、回滚安全、KV 读取失败关闭已入 main | 不再重复实现 #233/#240 的同类功能；只修复新复现回归/安全漏洞 |
+| 09 | 执行前确认与权限边界 | 部分实现；#167/#170 为候选素材 | 逐入口比较 main，提取真实越权缺口 |
+| 10 | 任务状态与实时日志 | 部分实现；task_id、阶段历史、刷新/取消/重试已有素材 | 核验真实状态转换、刷新/重连、重复派发和并发 |
+| 11 | 测试结果闭环 | 部分实现；test-project/verify-project、日志诊断、自动修复上限已有 | 核对失败摘要、相关测试重跑、重试上限、失败恢复 |
+| 12 | 项目与个人记忆可编辑 | 部分实现；项目上下文与个人偏好读取已有 | 核对查看/编辑/清空、敏感值拒绝、跨用户/项目隔离 |
+| 13 | 上下文安全补全 | 部分实现；#224 已补上下文补全和撤销 | 核对光标/选区、并发编辑、过期建议拒绝、精准写入 |
+| 14 | 手机上的安全编辑体验 | 部分实现；#219/#150 与现有编辑器/Playwright 有素材 | 核对自动保存/未保存提示、语法高亮、搜索、路径导航、运行中内容保留 |
+
+## 4. 全部 PR 真实状态（本轮 GitHub API 全量分页）
+
+- 共读取并去重 **255 个 PR**：**22 Open、52 Merged、181 Closed + unmerged**。Closed 不等于 Merged。
+- 已合并 PR 编号：`1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 53, 58, 59, 62, 63, 72, 76, 77, 78, 79, 80, 81, 82, 105, 208, 215, 219, 224, 239, 255`。
+- 关闭未合并的一次性 E2E cleanup PR：167 个，编号：`33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 54, 55, 56, 64, 66, 68, 70, 71, 74, 75, 83, 84, 85, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 103, 104, 107, 108, 109, 110, 112, 113, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 127, 128, 129, 130, 134, 135, 137, 138, 139, 140, 142, 143, 145, 146, 147, 149, 151, 152, 154, 156, 158, 159, 160, 161, 162, 163, 164, 166, 168, 169, 171, 172, 173, 174, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 196, 197, 198, 199, 200, 201, 202, 204, 205, 206, 207, 209, 211, 212, 216, 217, 218, 220, 222, 223, 225, 226, 227, 228, 229, 231, 232, 234, 235, 236, 237, 238, 241, 242, 243, 244, 246, 247, 248, 249, 250, 251, 252, 253, 254, 256`。它们是测试清理分支，不是待合并产品实现，不重新打开/合并。
+- 关闭未合并的功能/文档 PR：14 个：
+- #57 — [Temporary validation] renamed-file rejection recovery; branch `code/validate-rename-reject-20261127-2228`, base `main`。关闭未合并；只提取经 main 差异证明仍缺失的独有实现。
+- #60 — Add scoped long-lived Cron Issue Agent token; branch `code/cron-automation-token-20261128`, base `main`。关闭未合并；只提取经 main 差异证明仍缺失的独有实现。
+- #65 — [Draft] Phase 2: cap code-model requests at 60 seconds; branch `code/phase2-code-model-timeout-20261128`, base `code/workbench-acceptance-phase1-20261128`。关闭未合并；只提取经 main 差异证明仍缺失的独有实现。
+- #67 — [Draft] Phase 2 workbench capability gap matrix; branch `code/phase2-gap-matrix-20261128`, base `code/workbench-acceptance-phase1-20261128`。关闭未合并；只提取经 main 差异证明仍缺失的独有实现。
+- #73 — [Draft] Phase 2: dynamic CODE_REPOS project registry; branch `code/phase2-dynamic-project-registry-20261128`, base `code/workbench-acceptance-phase1-20261128`。关闭未合并；只提取经 main 差异证明仍缺失的独有实现。
+- #86 — [Draft] Integrate CODE_REPOS authorization into Phase 2 Workbench; branch `code/phase2-dynamic-project-registry-20261128`, base `code/dynamic-project-registry-preview-phase2-20261128`。关闭未合并；只提取经 main 差异证明仍缺失的独有实现。
+- #114 — feat(workbench): correlate development lifecycle with task_id; branch `code/task-id-lineage-phase2-20261129`, base `code/run-index-repo-isolation-20261129`。关闭未合并；只提取经 main 差异证明仍缺失的独有实现。
+- #126 — test: validate task-id lifecycle in isolated Cloudflare Worker runtime; branch `code/unified-task-id-lifecycle-phase2-20261129`, base `test/workbench-cloudflare-e2e-trigger-base-20261129`。关闭未合并；只提取经 main 差异证明仍缺失的独有实现。
+- #153 — [Draft] feat: persist user and project style preferences for Code Mode; branch `code/workbench-user-preferences-20261129`, base `code/mobile-workbench-edit-run-20261129`。关闭未合并；只提取经 main 差异证明仍缺失的独有实现。
+- #203 — feat: integrate scoped long-lived automation token; branch `integration/pr60-automation-token-20261130`, base `main`。关闭未合并；只提取经 main 差异证明仍缺失的独有实现。
+- #213 — [Draft] Enforce immutable atomic task manifests; branch `workbench/task-manifest-20261201`, base `main`。关闭未合并；只提取经 main 差异证明仍缺失的独有实现。
+- #214 — [Draft] docs: synchronize project acceptance and handoff status; branch `docs/project-handoff-20261201`, base `main`。关闭未合并；只提取经 main 差异证明仍缺失的独有实现。
+- #230 — Workbench: persist task checkpoints for safe rollback; branch `workbench/task-checkpoint-rollback-20261201`, base `main`。关闭未合并；只提取经 main 差异证明仍缺失的独有实现。
+- #233 — feat(workbench): persist task checkpoints and rollback outcomes; branch `workbench/task-checkpoint-rollback-20261201`, base `main`。关闭未合并；只提取经 main 差异证明仍缺失的独有实现。
+- 当前全部 Open PR（含 Draft、head SHA、base）：
+
+| PR | head branch | head SHA（前12位） | base | 状态 | 标题 |
+|---:|---|---|---|---|---|
+| #61 | code/workbench-acceptance-phase1-20261128 | 215d2fbd6e58 | main | Draft | [Draft] Phase 1 workbench acceptance E2E verification |
+| #69 | code/dynamic-project-registry-preview-phase2-20261128 | b7944cb87988 | code/workbench-acceptance-phase1-20261128 | Draft | [Draft] Phase 2: dynamic CODE_REPOS workbench registry |
+| #102 | code/run-index-repo-isolation-20261129 | 74422984bff9 | code/dynamic-project-registry-preview-phase2-20261128 | Draft | [Draft] Fix repository-scoped run history and logs |
+| #106 | code/phase2-acceptance-matrix-20261129 | a9c815195403 | code/run-index-repo-isolation-20261129 | Draft | [Draft] Phase 2 acceptance matrix and evidence boundaries |
+| #111 | code/unified-task-id-lifecycle-phase2-20261129 | dd621f4f1461 | code/run-index-repo-isolation-20261129 | Draft | feat: correlate workbench lifecycle with durable task IDs |
+| #132 | feat/searxng-web-search-evidence-20261129 | abe57e5505a3 | main | Draft | feat: share existing read-only web_search connectors with Code Mode |
+| #133 | code/workbench-behavior-tests-20261129 | 64e5c7787d7b | code/run-index-repo-isolation-20261129 | Draft | [Draft] Add 39 workbench behavior tests and coverage map |
+| #136 | code/workbench-541-expansion-20261129 | 19320c7cd4fe | code/workbench-behavior-tests-20261129 | Draft | [Draft] Expand workbench acceptance coverage toward 541 cases |
+| #141 | code/project-overview-20261129 | 32887ca90a5a | code/run-index-repo-isolation-20261129 | Draft | feat: add automatic project overview context |
+| #144 | code/auto-debug-item2-20261129 | f8794b3fd65d | code/project-overview-20261129 | Draft | [Draft] feat: bounded automatic repair after project verification failures |
+| #148 | code/chat-work-integration-20261129 | 9a04b6c0c62d | code/auto-debug-item2-20261129 | Draft | [Draft] feat: connect homepage chat to project work mode |
+| #150 | code/mobile-workbench-edit-run-20261129 | f78c02736c9d | code/chat-work-integration-20261129 | Draft | [Draft] feat: verify mobile workbench file editing and execution |
+| #155 | code/editor-ai-completion-20261129 | 2783d9b14383 | code/workbench-user-preferences-20261129 | Draft | [Draft] feat: add contextual AI completion to mobile workbench editor |
+| #157 | code/mobile-workbench-quick-actions-20261129 | ff6f4446f915 | code/editor-ai-completion-20261129 | Draft | [Draft] feat: add one-tap mobile workbench log shortcut |
+| #165 | code/workbench-undo-safety-20261129 | ce691e50d727 | code/mobile-workbench-quick-actions-20261129 | Draft | [Draft] Workbench undo protects later user edits |
+| #167 | code/workbench-permission-guards-20261129 | 08934f6c6340 | code/workbench-undo-safety-20261129 | Draft | [Draft] Enforce owner and confirmation gates for commands and production deploys |
+| #170 | code/permission-boundaries-20261129 | 2f915d8484c0 | code/workbench-permission-guards-20261129 | Draft | [Draft] Enforce sensitive file read boundaries |
+| #175 | code/task-lifecycle-20261130 | a2996734d732 | code/permission-boundaries-20261129 | Draft | [Draft] 第10项：任务生命周期阶段元数据 |
+| #210 | integration/task-id-lineage-consolidation-20261130 | af065a30e5f6 | code/unified-task-id-lifecycle-phase2-20261129 | Draft | [Draft] Consolidate workflow task_id guards onto durable task lifecycle |
+| #221 | docs/phase2-handoff-20261201 | a42f907368e3 | main | Draft | docs: add authoritative Phase 2 handoff and PR inventory |
+| #240 | workbench/task-checkpoint-rollback-20261201-v2 | b9c6c2b4b774 | main | Draft | Workbench: persist immutable task checkpoints |
+| #245 | docs/authoritative-phase2-handoff-20261201 | 32a1a21fa248 | main | Draft | docs: add authoritative Phase 2 execution handoff |
+
+## 5. 分支合并与去重结论
+
+- **已合并并入 main**：#239（第8项主实现）、#255（第8项 KV 读取 fail-closed 修复）、#224（第6项）、#219（第7项）、#215（第1～5项整合）、#208/#32 等历史 Workbench 基础。已合并功能不得重新实现。
+- **第8项重复候选**：#233、#240。#239 已把主实现合并；#233/#240 仅作为差异素材，不整支合并。只在对比 main 后证明存在未覆盖的独有安全行为时才提取。
+- **旧交接文档**：#221 由当前权威交接文档替代；#245 的分支因落后 main 66 commits、与已合并 ACCEPTANCE 内容冲突而 dirty，不可合并。当前文件将从最新 main 重新建干净文档 PR，避免带入旧分支历史。
+- **搜索供应商**：#132 SearXNG 是用户明确淘汰的供应商专属方案，不移植。
+- **分层功能候选**：#61/#69/#102/#106/#111/#133/#136/#141/#144/#148/#150/#155/#157/#165/#167/#170/#175/#210 等分支均作为素材。逐个按功能对 main 比较，按 14 项路线提取独有缺口，禁止将堆叠分支盲目合并。
+- 关闭未合并 PR（包括历史 E2E cleanup）不可被误记为已合并；不得重复提交 main 已有代码。
+
+## 6. 测试与失败记录
+
+| Run | 对象 | 结果 | 事实 / 根因 |
+|---|---|---|---|
+| `46647508242` | #239 test-project | success | 682/682 Node tests、Build、四设备 Playwright、GitHub lifecycle、Workbench merge/CAS 均通过；Pages Preview `46647536920` success |
+| `46648634538` | #239 合并后 main | success | main post-merge test-project |
+| `46649313532` | #255 test-project | success | 22/22 steps；Node/Build、四设备 Playwright、GitHub lifecycle、Workbench merge/CAS 全通过 |
+| `46649391892` | #255 Pages branch preview | success | 独立 Pages Preview 部署验证成功 |
+| `46650685433` | #255 合并后 main | success | main post-merge test-project；SHA 为 PR #255 merge commit |
+| `46650630389` | Cloudflare Build 只读诊断 | success | 诊断目标 Build `9477eb07-8b83-4b7b-8a88-f590560cd033`；`npm run build` 成功，`npx wrangler preview` 失败，根因是 Wrangler 配置缺少 `previews.kv_namespaces`；不是 Worker 源码构建错误。诊断只执行 Cloudflare GET，无资源变更 |
+| `46649244062` | 手动 Cloudflare runtime E2E | failure | 隔离 E2E KV namespace 写入 HTTP 404 `namespace not found`；属测试资源可见性/配置问题，不是 Worker 业务测试失败；未改生产 KV/DO |
+| `46647415441` | #239 早期 test-project | failure | 681/682；静态验收测试把 ACCEPTANCE 文档的人工设备说明误命中禁词正则；修正文案后 `46647508242` 全通过 |
+| `46641307263` / `46642171948` | #239 早期测试 | failure | 新增断言正则语法/转义错误；已修复，后续完整 run 通过 |
+| `46640953090` | #239 Pages Preview | failure | Cloudflare edge 初次探测 404；增加有界 readiness 重试后后续 Preview 成功 |
+- #255 PR head 的 Cloudflare Workers Builds 外部检查曾失败，Build ID `9477eb07-8b83-4b7b-8a88-f590560cd033`。只读诊断确认：`npm run build` success；`npx wrangler preview` 因缺少 `previews.kv_namespaces` 失败。Cloudflare Preview 需要独立 KV namespace；不能复制生产 KV ID。PR #255 仍已通过完整 GitHub test-project + Pages Preview 并合并，合并后的 main test-project success；合并 SHA 的 Workers Builds 最终状态须继续跟踪并记录。
+- Cloudflare runtime E2E 的 namespace 404 与 Wrangler preview 缺失 previews block 是两个不同问题，不得混为一谈。
+
+## 7. 下一步执行任务
+
+1. 核对 PR #255 merge SHA `d71e282cdeff5e9f29dd0cdb87ddba74390099af` 的 Cloudflare Workers Builds 最终状态；若失败，读取该 Build 日志，确认是否仍是 Preview 配置问题。
+2. 从最新 main SHA `4ea346762bb7dae231ca6c3dea5ab8bec2f5fcb8` 建立一条干净的文档分支，提交本文件与 ACCEPTANCE 同步，跑一次 test-project + Pages Preview；通过后立即合并，关闭旧 dirty 文档 PR #245（closed/unmerged，不误标 merged）。
+3. 第9项：对 #167/#170 与 main 做逐入口差异审查，定位实际权限漏洞；只提取缺失实现并用既有测试覆盖。不要盲合并整支。
+4. 然后依次推进第10、11、12、13、14项；每项完成验收即合并，更新本文和 ACCEPTANCE，再进入下一项。
+
+## 8. 不可重复执行事项
+
+- 不重复实现第8项 immutable task checkpoint、first-write-wins 文件原始 blob 基线、rollback terminal state、后续用户编辑保护、KV 读取异常 fail-closed；除非出现新的可复现回归/漏洞。
+- 不重复合并 #233/#240；不重复执行与同一 Worker blob 相同的 110 项真实 Worker E2E，除非 Worker blob 变化。
+- 不重复测试已定位的 ACCEPTANCE 禁词正则失败；修复后的完整 run `46647508242` 是有效证据。
+- 不把 Cloudflare Worker Preview 缺少独立 KV 绑定说成 npm build 失败；不复制生产 KV ID。
+- 不把 Cloudflare runtime E2E 的 KV namespace 404 误报为 Worker 代码故障。
+- 不重新打开/合并 167 个 E2E cleanup PR；不把 180 个 closed/unmerged PR 标记成 merged。
+- 不移植用户已淘汰的 SearXNG 专属供应商功能。
+- 不把 Playwright 设备模拟当成真实 iPhone/iPad 手工验收。
