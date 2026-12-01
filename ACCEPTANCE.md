@@ -1414,3 +1414,30 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 授权覆盖 `worker.js`、前端文件、API/路由、工作流、测试及配套文档；仍必须先检查 main 与现有分支，优先最小差异，避免重复实现，不引入路线外功能或新框架。
 - 执行规则：在临时分支实施；补充针对性回归测试；运行相关测试及项目要求的完整验证；检查失败日志并修复；CI/预览验收通过后再按既定流程合并 main。未经明确要求，不直接改 main、不做生产部署、不写入生产密钥或资源。
 - 该授权不等于允许扩大功能范围；每项改动必须能对应路线目标、已确认缺口或修复测试所需的最小变更。若遇到不可逆外部操作、生产资源变更或超出路线范围的功能，仍需另行确认。
+
+
+## 2026-12-02 — 最新权威状态快照（覆盖此前 PR 清单快照）
+
+### 已合并与验收
+
+- GitHub PR 全量分页去重：**300 个 PR**；**68 merged、1 open、231 closed-unmerged**（其中 194 个 `[E2E cleanup]` 一次性清理 PR，不作为产品功能候选）。
+- PR #297 已 squash merge，merge SHA：`dc51d92d00a1fd04618619a105c6e256919c0c22`。16 项移动端布局回归断言及关闭按钮越界修复进入 main；Node、Build、Pages Preview、四设备 Playwright、GitHub lifecycle E2E、Workbench merge transaction E2E 均通过。
+- PR #298 已 squash merge，merge SHA：`048194e43f862a71ebe0d64928ac6b953144223b`。只提取 `codeLLM()` 超时、Provider 轮换和有界遍历测试，不复制后端实现；test-project 706/706、Build、Pages Preview、四设备及两个 E2E 均通过。Cloudflare 临时 E2E 分支 Build 被清理流程取消，明确记录为 cancelled（不是 pass，也不是编译失败）。
+- 当前 main HEAD：`048194e43f862a71ebe0d64928ac6b953144223b`。未生产部署；未修改 PR #32、#175、#208。
+
+### 当前唯一开放 PR
+
+- **PR #296** — `docs/authoritative-14-phase-handoff-20261202`，仅更新 `ACCEPTANCE.md` 与 `PROJECT-HANDOFF-2026-12-01.md`。旧 head 基于合并前 main，已将该分支重置到当前 main，并在其上重建权威文档快照；必须以重建后最新 head 的检查结果为准。
+- 旧 head `423254e` 的 test-project run `46742598894` 已 success：Node、Build、Pages 独立预览、Workers Builds、四设备 Playwright（含 iPad 9 WebKit）、GitHub lifecycle E2E、Workbench merge transaction E2E 全部成功。Cloudflare Pages Preview URL：`https://c23f3539.zhineng-et5.pages.dev`。但该 run 验证的是旧 head，不替代重建文档提交后的检查。
+- 该 PR 旧 head 曾落后 main 3 个提交；本次文档重建后须重新检查 CI 与合并状态，禁止沿用旧 head 的通过结论作为新 head 的完整验收。
+
+### 14 项路线进度修正
+
+- 第14项：16 项独特移动端布局回归断言已合并 main；自动化四设备验收通过。真实 iPhone/iPad 实机人工确认仍单列，不将模拟器验收等同实机签字。
+- `codeLLM()` Provider 轮换/超时/有限遍历回归测试已合并 main；不重复从旧 PR #144/#298 移植。
+
+### 执行约束与下一步
+
+1. 只处理 PR #296 最新 head：检查完整 Node、Build、Pages/Workers Preview、四设备、GitHub lifecycle、Workbench transaction 结果；所有必需检查通过且分支与 main 同步后才 squash merge。
+2. 合并后确认 main 文件包含本快照，更新准确 merge SHA；不再重复提交同一快照或重新开发 #297/#298 已覆盖内容。
+3. 所有旧 PR 状态表均为历史记录；本节是当前状态的覆盖快照。
