@@ -2659,8 +2659,10 @@ async function codeAutoDebugTick(env, user, repo, pending) {
         status: "rollback_failed", stage: "rollback_lock_failed",
         event: { type: "rollback_lock_failed", reason, error: rolling.msg || "待处理版本冲突" }
       }).catch(() => null);
-      return { ok: false, pending, rollback_failed: true, msg: "无法安全锁定回滚状态：" + (rolling.msg || "版本冲突") };
+      return { ok: false, pending, rolled_back: false, rollback_failed: true, msg: "无法安全锁定回滚状态：" + (rolling.msg || "版本冲突") };
     }
+
+    // Serialize the HEAD check and branch deletion with Workbench file saves.
     const expectedHead = String(run.head_sha || auto.head_sha || "");
     let guarded;
     try {
@@ -2700,23 +2702,10 @@ async function codeAutoDebugTick(env, user, repo, pending) {
       if (env.KV) await env.KV.put("code:auto-debug-result:" + user + ":" + repo, JSON.stringify(result), { expirationTtl: 86400 }).catch(() => {});
       return { ok: false, pending: retained.pending || rolling.pending, rolled_back: false, rollback_failed: true, rollback_conflict: true, result };
     }
+
     const removed = operation && operation.removed
       ? operation.removed
       : { ok: false, cleared: false, msg: guarded && guarded.msg || "自动回滚工作台锁未获取，分支未清理" };
-    const rolledBack = !!(removed && removed.cleared);
-    const taskId = codeTaskId(rolling.pending.task_id || pending.task_id);
-      if (taskId) await codeTaskRecord(env, user, repo, taskId, {
-        status: "rollback_failed", stage: "rollback_conflict",
-        event: { type: "rollback_failed", reason: "branch_head_changed", expected_head: expectedHead, actual_head: actualHead, message: reasonText }
-      }).catch(() => null);
-      const result = {
-        ok: false, rolled_back: false, rollback_failed: true, rollback_conflict: true,
-        message: reasonText, branch: pending.branch, run_url: run.html_url || "", at: Date.now()
-      };
-      if (env.KV) await env.KV.put("code:auto-debug-result:" + user + ":" + repo, JSON.stringify(result), { expirationTtl: 86400 }).catch(() => {});
-      return { ok: false, pending: retained.pending || rolling.pending, rolled_back: false, rollback_failed: true, rollback_conflict: true, result };
-    }
-    const removed = await codePendingDiscard(env, user, repo, rolling.pending, true);
     const rolledBack = !!(removed && removed.cleared);
     const taskId = codeTaskId(rolling.pending.task_id || pending.task_id);
     let terminalSaved = true;
