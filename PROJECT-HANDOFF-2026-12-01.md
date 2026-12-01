@@ -387,3 +387,72 @@
 - 授权覆盖 `worker.js`、前端文件、API/路由、工作流、测试及配套文档；仍必须先检查 main 与现有分支，优先最小差异，避免重复实现，不引入路线外功能或新框架。
 - 执行规则：在临时分支实施；补充针对性回归测试；运行相关测试及项目要求的完整验证；检查失败日志并修复；CI/预览验收通过后再按既定流程合并 main。未经明确要求，不直接改 main、不做生产部署、不写入生产密钥或资源。
 - 该授权不等于允许扩大功能范围；每项改动必须能对应路线目标、已确认缺口或修复测试所需的最小变更。若遇到不可逆外部操作、生产资源变更或超出路线范围的功能，仍需另行确认。
+
+
+---
+
+## 2026-12-02 UTC — 权威项目交接增量（覆盖前文旧快照）
+
+### 当前仓库状态
+- main：`ec563c7eed32bf5a5d0df775e5c47427c1a77ea1`。
+- PR #293 已合并：`1f122ed55a8d10265da08302613b87af30e715b3`；修复 AI completion 旧 selection/cursor 插入问题。四设备 Playwright、Node、Build、Pages Preview、GitHub lifecycle E2E、Workbench merge transaction E2E 均通过。
+- 当前 main checks：Cloudflare Pages success、Cloudflare Workers Builds success；授权阶段 workflow check skipped，不能算通过或失败。
+- 本次文档工作从上述 main SHA 建立独立分支，不直接写 main；没有生产部署。
+
+### 14 项阶段目标进度（当前唯一状态表）
+| 项 | 当前状态 | 交接结论 |
+|---:|---|---|
+| 01 项目全景 | 已完成 | #215 已合并；不重做。 |
+| 02 自动调试 | 主链已实现，按缺口维护 | 失败诊断、自动修复、重验、次数上限和恢复保护已有；不另造调试器。 |
+| 03 聊天与干活打通 | 已完成 | task_id/项目/分支关联已在 main；不重做。 |
+| 04 可工作的文件编辑器 | 自动化覆盖具备；实机待确认 | 编辑器、文件树、保存、预览/运行已有；Playwright不替代真实设备。 |
+| 05 个人偏好记忆读取 | 已完成 | #215 和 P2-PREF；不重做。 |
+| 06 编辑器代码补全 | 已完成 | #224；陈旧光标修复由 #293 合并。 |
+| 07 手机端顺手操作 | 已完成 | #219；保留真实日志，不恢复假终端。 |
+| 08 改动预览与撤销 | 已完成 | #239/#255；检查点、blob 基线、KV fail-closed 已合并。 |
+| 09 执行前确认与权限边界 | 已完成 | #259 已合并。 |
+| 10 任务状态与实时日志 | 已完成 | #262 等；生命周期、lineage、取消/重试、锁均在 main。 |
+| 11 测试结果闭环与精准相关测试重跑 | 已合并实现 | #267/#276/#281；区别精准重跑与最终全量验证。 |
+| 12 项目上下文与聊天记忆 CRUD | 已完成 | #283；上下文编辑/清空和聊天记忆 CRUD 已合并。 |
+| 13 上下文安全补全 | 已完成 | #293；selection/cursor 变化后拒绝旧建议。 |
+| 14 手机上的安全编辑体验 | 部分完成 | main 有移动编辑/保存/预览基础；#150 不整支合并，#136 仅作测试素材；核对真实缺口及实机确认。 |
+
+### 所有 PR 真实状态
+- GitHub API 全量分页 294 个唯一 PR：66 merged、2 open、226 closed-unmerged（其中 191 个 E2E cleanup PR）。
+- Merged 编号：`1–32, 53, 58, 59, 62, 63, 72, 76–82, 105, 208, 215, 219, 224, 239, 255, 257, 259, 262, 266, 267, 270, 275, 276, 279, 280, 281, 283, 290, 293`。
+- Open PR：
+  - #272 Draft 文档 PR，base main；正文包含未经当前 main/本轮检查证实的生产部署描述，不可直接合并。
+  - #136 Draft 测试扩展 PR，base 是另一个旧 PR 分支而不是 main；有 541 测试计划和 L1/L2/L4 素材，L4 曾遇 KV setup HTTP 404，未证明 110 项真实 Runtime case 通过。
+- Closed-unmerged 功能/文档候选：`#57 #60 #65 #67 #73 #86 #111 #114 #126 #132 #141 #144 #148 #150 #153 #155 #157 #165 #167 #170 #175 #203 #210 #213 #214 #221 #230 #233 #240 #245`。191 个 E2E cleanup PR 不属于待合并产品代码。
+- #155/#150 已关闭未合并；#293 已在 main 处理补全陈旧光标安全问题。不得重新引入相同功能，只可提取证明缺失的独有测试/行为。
+- #111/#114/#126/#175/#210 是 task lineage/lifecycle 素材，main 已实现；#230/#233/#240 是 checkpoint/rollback 素材，#239/#255 已覆盖主功能；均不整支合并。
+- #132 SearXNG 是用户已淘汰供应商专属方案，不移植。
+- #272 的生产部署/流量叙述不能作为事实；只按实际部署检查和 Cloudflare 数据记录。
+
+### 测试与失败历史
+- #281 完整 PR run `46685976217` success；main push run `46690133112` success，但后者跳过的 E2E 不算 post-merge 复跑。
+- #283 最终 Node 701/701、Build、四设备 Playwright、GitHub lifecycle、Workbench merge、Pages HTTP 200、Worker Preview Build 均通过。APT 镜像失败 run `46707453239` 由 `16443ee` 改为已验证 Azure 镜像修复；12 分钟硬限制保留。
+- #293 旧 head run `46728098836`：`tests/workbench-ui.spec.cjs:717` 失败，光标移动后旧建议没有在当前光标处插入；随后已修复并通过完整 run `46732115728`。合并 SHA `1f122ed55a8d10265da08302613b87af30e715b3`。
+- #293 Cloudflare Build `80f70354-9297-4ca9-924d-6549f52ec389` 为 cancelled：关联 Workbench E2E 临时分支在测试清理时被删除，Build 随之取消；不是代码编译失败。独立 Worker Preview 成功。Cancelled 不等于 success。
+- 当前 main Pages 和 Workers Build checks 均 success；授权阶段 workflow check skipped。
+- 实机 iPhone/iPad 验收仍未由自动化仿真替代。
+
+### 下一步执行任务
+1. 对当前文档分支跑文档 guard、Node、Build、四设备 Playwright、GitHub lifecycle、Workbench merge E2E 和 Pages Preview HTTP 200；通过后合并并记录 SHA。
+2. 审核 #136 具体新增用例与 main 的重复率，定位 KV setup HTTP 404 的真实 Cloudflare API response；只提取独有测试，不能整支合并。
+3. 对第14项做代码级缺口审计（未保存状态、编辑保留、搜索/路径导航、日志布局），只修复可复现缺口。
+4. 完成一项后立即更新本文件与 ACCEPTANCE.md，不再重复围绕已合并项目打转。
+
+### 不可重复执行事项
+- 不重做 #215/#219/#224/#239/#255/#259/#262/#267/#276/#281/#283/#293 已合并能力；仅回归/安全漏洞重开。
+- 不整支合并 stacked/落后 main 的旧 PR；关闭 PR 仍可作素材，但必须逐文件比较。
+- 不重复下载 Playwright 浏览器；优先恢复 main cache `Linux-X64-playwright-1.56.1-browsers-v2`。
+- 不延长依赖安装 12 分钟硬限制掩盖镜像故障。
+- 不复用生产 KV、不改生产 Cloudflare 资源、不生产部署。
+- 不把 skipped/cancelled 记为 success，不把 Pages 200 当作 Worker Build 成功。
+- 不把 Playwright 仿真当作真实设备验收。
+- 不恢复 echo-only 假终端、不加新框架、不改路线外 UI、不移植 SearXNG。
+- 第14项真实设备验收清单：6阶段链绿、本地预览可见、编辑器自动换行、键盘不遮挡终端。
+
+### 历史记录保留规则
+本增量只覆盖“当前状态”，不删除前文历史。所有历史失败、旧 head、修复提交与当时状态均保留，用于追溯；若历史状态已被后续 PR 覆盖，必须在后续增量明确标注“旧快照，不代表当前状态”。
