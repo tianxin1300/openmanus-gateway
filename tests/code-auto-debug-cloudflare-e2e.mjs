@@ -162,10 +162,11 @@ while (Date.now() < deadline) {
       const previewConclusion = await waitForPreview(pending.branch, pending.id);
       console.log('Task branch Pages Preview conclusion:', previewConclusion);
       if (previewConclusion !== 'success') throw new Error('Task branch Pages Preview did not pass: ' + previewConclusion);
+      if (!pending.task_id) throw new Error('Auto-debug pending task did not expose its task_id; refusing an unbound discard.');
       const discarded = await api('/api/code/confirm', {
         method: 'POST',
         body: JSON.stringify({
-          repo, pending_id: pending.id, version: pending.version,
+          repo, task_id: pending.task_id, pending_id: pending.id, version: pending.version,
           project: pending.project, operation_id: 'auto-debug-e2e-discard-' + Date.now(), yes: false, confirm_delete: true
         })
       });
