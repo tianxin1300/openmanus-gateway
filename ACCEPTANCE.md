@@ -1111,7 +1111,7 @@ npm test
 - Cloudflare Workers 生产 Build `0e08e31d-acbd-4e5d-8bfb-a961637c383e` success，部署版本 ID：`fd286f38-37c7-4dff-ac86-43ccab130f34`。
 - 本次只涉及前端和测试，没有改 `worker.js`。生产 Worker 构建/部署已由 Cloudflare check 确认成功；本记录没有独立的生产 Worker HTTP 200 探活证据，不将其写成已完成线上探活。
 
-### 第 8 项：任务级不可变检查点与显式回滚状态（PR #230，仍在 Draft）
+### 第 8 项：任务级不可变检查点与显式回滚状态（PR #230 已关闭未合并；唯一 hardening 候选为 PR #239）
 
 - 分支：`workbench/task-checkpoint-rollback-20261201`。
 - 最新已完整验证的代码 head：`9a6fc3c701a3e9fbec6c9fda37ca2711688a9d6e`。
@@ -1127,7 +1127,7 @@ npm test
 - 同一代码 head 的 branch preview run `46572138010` success：临时 Pages Preview 部署成功、curl HTTP 200、Playwright 打开预览成功。
 - Cloudflare Pages PR Preview check success。
 - Cloudflare Workers Builds 外部 Preview check 与仓库自己的 Build checks 分开记录；在确认其最终状态/原因前，不把它记为通过。
-- PR #230 仍为 Draft，未合并 main，未生产部署。合并该 PR 会修改 `worker.js` 并触发生产 Worker 部署；必须完成外部 Preview 检查归因和发布门禁后再处理。
+- PR #230 已 Closed + unmerged，其实现仅作为素材；不得重复搬运。当前唯一 hardening 候选是 PR #239，待本节当前 head 的验收记录与合并决策。
 
 
 ### Cloudflare Worker Preview 外部检查归因（只读诊断，2026-12-01）
@@ -1146,3 +1146,37 @@ npm test
 - 重复保存不得覆盖首次记录的原始 blob SHA。保存后的任务事件若写入失败，不得丢失已持久化的原始检查点；结果需明确区分文件保存和事件记录状态。
 - 本轮针对原始实现的两个真实缺口：分支创建路径未检查 `codeTaskRecord` 返回值；手动保存路径在 GitHub 文件写入之后才尝试记录检查点。
 - PR #230 已关闭且未合并；其分支代码和测试继续作为素材。本轮在独立 hardening 分支修复，不复用关闭 PR 的状态作为验收结论。
+
+
+## 2026-12-01 第 8 项 hardening 当前 head 验收记录（PR #239）
+
+### 代码状态
+
+- 当前分支：`workbench/task-checkpoint-rollback-hardening-20261201`
+- 已验证代码 head：`f3f2d4ede9149237abbb8f06bc90e99b78584162`
+- PR #239：Open，Draft；本节记录该 head 的验证结果，不把旧 head 的结果冒充当前结果。
+- 当前唯一实现候选选择 PR #239；PR #233、#240 为相同检查点/撤销目标的重复素材，不分别合并。
+
+### 修复内容
+
+- 创建 Workbench 分支后，必须成功持久化任务检查点；失败时清理分支，清理失败则标记 `checkpoint_cleanup_required` 并禁止后续操作。
+- 活动分支读取、审核、预览、保存等入口现在统一校验任务检查点存在，且 checkpoint version、branch、base ref、base SHA 与活动分支记录一致；缺失或错配时 fail closed。
+- 手动保存文件前记录该路径第一次观察到的原始 blob SHA；后续保存不覆盖初始值。
+- 回滚按任务检查点的文件路径和原始 blob SHA 验证；与基线或当前文件不匹配时，在 GitHub 写入前拒绝。
+- 自动修复达到上限后，明确写入 `rolling_back`、`rolled_back` 或 `rollback_failed`；清理失败保留 pending，终态持久化失败时不报告回滚成功。
+- 修复现有 Cloudflare Worker E2E 初始化竞态：临时 KV namespace 创建后，对短暂 HTTP 404 做有界重试；非 404 或最终失败输出响应体并失败退出。未触碰生产 KV。
+
+### 完整验证证据
+
+- test-project run [46635623413](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46635623413) success：Node TAP **674/674 pass、0 fail、0 skipped**；Build checks success；Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9 四组 Playwright 均 success；GitHub branch/PR lifecycle E2E success；Workbench merge transaction GitHub API E2E success。
+- Pages branch preview run [46635671018](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46635671018) success：临时 Pages Preview 部署成功、curl HTTP 200、Playwright 打开预览成功。
+- 真实 Cloudflare Worker runtime E2E run [46635655264](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46635655264) success：独立 Worker + 隔离 KV + SQLite Durable Object 实际部署；110/110 unique L4 live cases pass、0 fail；真实分支创建/保存/拒绝文件/合并/回滚、鉴权隔离、并发锁和恢复场景通过；main SHA 保持 `c95d41f046953fe2e32031753f332d91e5a1cfeb` 未变化；临时 Worker、KV、DO 和 Git refs 清理成功。
+- Cloudflare Worker E2E 第一次运行 [46635421813](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46635421813) 曾在 KV namespace 创建后立即写入时 HTTP 404；定位为初始化可见性竞态，加入 5 次、每次间隔 2 秒的有界重试后，run 46635655264 全部成功。该失败已修复并保留记录。
+- Cloudflare Workers Builds 外部 Preview check Build ID `1d0cfef2-ccc7-4fc5-b6f4-4d11f74fec59` 仍为 fail；只读诊断 run [46636049660](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46636049660) 取得完整日志：`npm run build` 成功，失败发生在 Cloudflare Git Preview 的 `npx wrangler preview`，原因是 wrangler.toml 缺少 `previews.kv_namespaces`。现有 wrangler.toml 中的 KV ID 是生产 KV，明确不复制到 Preview。真实 Worker E2E 已使用独立临时 KV 验证当前代码，因此该外部 Git Preview 配置问题不代表 Worker 代码构建失败；仍作为独立基础设施限制记录，不能标记该外部 check 为 success。
+
+### 当前验收结论
+
+- 第 8 项核心代码、Node/Build、四设备 Playwright、Pages HTTP 200、真实 Worker 110/110 live E2E 均通过。
+- Cloudflare Git Preview 自动构建仍因缺少独立 Preview KV namespace 配置而失败；未使用生产 KV，也未改生产配置。
+- 当前候选具备进入合并流程的功能验收证据；合并后仍须检查 main test-project、生产 Worker Build/部署和线上 HTTP 健康。未拿到线上 HTTP 200 前，不标记线上健康。
+- 本项只有在 PR #239 合并后，补写实际 merge SHA 并标记“已合并”；在此之前保持“候选验收通过，待合并”。
