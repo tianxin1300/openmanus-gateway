@@ -1318,3 +1318,17 @@ npm test
 - 本结果是 PR 分支的自动化与设备模拟验收，不等同于真实 iPhone/iPad 人工验收，也不代表生产部署。
 - Cloudflare Workers Builds 外部 Preview check 仍有独立已知阻塞：`npm run build` 成功，但 Wrangler Preview 缺少独立 `previews.kv_namespaces`；生产 KV ID 不可复用。未创建 KV、未改生产资源/配置。该外部 check 不得标成通过。
 - PR #259 仍 Open + Draft；main 未修改，未生产部署。第9项代码与本次 GitHub/Pages 自动化验收通过，但在独立 Worker Preview 环境阻塞解决/经授权接受前，不宣称全部交付完成。
+
+
+## 2026-12-01 13:50 UTC — PR #259 文档 head 全量 CI 最终结果
+
+- 验证 commit：`5451e4cdab918ce3bf1d35929ead247da532cadd`（仅更新验收/交接文档，Worker 代码与前一已验收代码 head 相同）。
+- `test-project` run `46659674384`：completed / success，job `142685633263` 的全部步骤 completed / success。
+- Node `Execute tests`、`Build checks`、隔离 Pages PR Preview deploy 全部 success。
+- 四组 Playwright UI E2E 全部 success：Chromium · iPhone 14、WebKit · iPhone 14、WebKit · iPhone 13 Pro、WebKit · iPad 9th generation。
+- GitHub branch and pull-request lifecycle E2E success；Workbench merge transaction GitHub API E2E success。
+- Node TAP 684/684 passed、0 failed；该数字不含 Playwright UI E2E。
+- Playwright 报告/截图 artifact：`workbench-playwright-46659674384-1`（artifact ID `15492888996`）。
+- 同一 commit 的独立 branch preview run `46659660203` completed / success：测试、Build、临时 Pages Preview 部署、curl HTTP 200、Playwright 打开检查均通过；Cloudflare Pages check success。
+- Cloudflare Workers Builds 外部 check Build ID `e8c272ba-9b01-4372-8895-7c18a0716c8c` completed / failure。已知根因仍为 Wrangler Preview 缺少独立 `previews.kv_namespaces`；之前只读诊断 run `46656761233` 已证明 Wrangler 建议的 KV ID 与生产 KV ID相同，禁止复用。该外部 check 不计为通过；没有 Cloudflare 资源/生产配置变更。
+- PR #259 仍 Open + Draft，未合并；本次没有 main 修改或生产部署。
