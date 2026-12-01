@@ -73,8 +73,8 @@ test('P2-UNDO-005: later task updates cannot replace the first persisted checkpo
     task_id: 'task-1', repo: 'tianxin1300/openmanus-gateway', branch: 'work/task-1',
     base_branch: 'main', base_sha: sha(4), files: [{ path: 'src/a.js', blob_sha: sha(5) }]
   });
-  await h.recordTask({}, 'user-1', 'tianxin1300/openmanus-gateway', 'task-1', { status: 'running', checkpoint: first });
-  await h.recordTask({}, 'user-1', 'tianxin1300/openmanus-gateway', 'task-1', { status: 'failure', checkpoint: replacement, event: { type: 'failed' } });
+  await h.recordTask(h.env, 'user-1', 'tianxin1300/openmanus-gateway', 'task-1', { status: 'running', checkpoint: first });
+  await h.recordTask(h.env, 'user-1', 'tianxin1300/openmanus-gateway', 'task-1', { status: 'failure', checkpoint: replacement, event: { type: 'failed' } });
   const saved = JSON.parse(store.get('task:user-1:tianxin1300/openmanus-gateway:task-1'));
   assert.equal(saved.status, 'failure');
   assert.equal(saved.checkpoint.base_sha, sha(1));
