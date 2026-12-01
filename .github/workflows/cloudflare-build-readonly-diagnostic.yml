@@ -28,7 +28,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 09ed899db903b3657d82a62425f6afec
-          BUILD_ID: cbc4adb8-dd03-4479-9a94-693c1b163c98
+          BUILD_ID: 7ccbe785-669c-4623-a6ea-ea3f3d2e5eea
         run: |
           set -euo pipefail
           set +x
@@ -173,7 +173,7 @@ jobs:
           {
             echo "## Cloudflare Build read-only diagnostic"
             echo
-            echo "- Build ID: cbc4adb8-dd03-4479-9a94-693c1b163c98"
+            echo "- Build ID: 7ccbe785-669c-4623-a6ea-ea3f3d2e5eea"
             echo "- Classification: ${LABEL:-Unavailable}"
             echo "- Cloudflare status: ${BUILD_STATUS:-Unavailable}"
             echo "- Build outcome: ${BUILD_OUTCOME:-Unavailable}"
@@ -187,7 +187,7 @@ jobs:
         if: always() && hashFiles('diagnostic-output/**') != ''
         uses: actions/upload-artifact@v4
         with:
-          name: cloudflare-build-cbc4adb8-readonly-diagnostic
+          name: cloudflare-build-7ccbe785-readonly-diagnostic
           path: diagnostic-output/
           if-no-files-found: warn
           retention-days: 3
