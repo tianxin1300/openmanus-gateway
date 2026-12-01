@@ -1100,3 +1100,16 @@ npm test
 - 合并后 Pages Preview check 成功；diag-report run 46557515334 成功并生成诊断报告提交 86b337b。
 - 第 1～5 项的专属证据已记录于阶段章程；第 6 项代码补全仍在盘点/正式验收前，不标记完成。
 - Cloudflare Workers Build 外部 check 在 PR head 上长期 pending；未声称通过。它不在当前可见活动 ruleset 中，branch protection 读取接口受限（403）。
+
+## 2026-12-01 第 8 项：任务检查点与失败回滚首批实现（PR #240）
+
+- 实施分支：`workbench/task-checkpoint-rollback-20261201-v2`；当前 head：`82677f7b273b8a6085e0df54d8ed74a29c7d98a0`；PR #240 保持 Draft。
+- AI 代码任务：在临时分支创建后保存 write-once 检查点，包含 task_id、repo、branch、base_branch、base commit SHA 和任务文件原始 blob SHA；暂存前再次核对 blob SHA，不匹配则停止并清理临时分支。
+- 手动 Workbench：创建分支时保存基准 commit；每个文件首次保存时追加原始 blob SHA，同一路径的后续保存不会覆盖第一次记录。
+- 自动修复耗尽：修正回滚结果状态；分支/待处理清理确认成功时记为 `rolled_back`，清理失败时记为 `rollback_failed`，保留恢复记录，不再无条件报告成功。
+- 新增/扩展行为用例：`P2-UNDO-003～007`、`P2-AUTO-RUNTIME-006`；并为既有 Workbench 集成测试隔离沙箱注入检查点 helper。
+- 最新完整验证：test-project run `46620759074` success；Node TAP `669/669`、0 failed；Build checks success；四套 Playwright（Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9）各 `13/13`；GitHub branch/PR lifecycle E2E 和 Workbench merge/CAS GitHub API E2E success。
+- 同一 head 的独立 Pages Preview run `46620823980` success；curl HTTP 200、Playwright 打开成功。Cloudflare Pages check success。
+- Cloudflare Workers Builds 外部 check failure，Build ID `5d166e73-3fbc-446c-8430-e2d50fcaf8c4`；该 ID 尚未完成只读诊断，原因未知，不记为通过。
+- 本轮修复过的失败：run `46617644196` 是新测试 KV fixture 传空 env；run `46619083851` 是旧自动调试测试沙箱未注入新增回滚状态 helper；run `46620596784` 是既有 Workbench 测试沙箱未注入新增检查点 helper。分别修复后，最终 run `46620759074` 全部通过。
+- 当前状态：第 8 项首批实现候选的仓库 Node/Build、四设备 Playwright、GitHub lifecycle、Workbench merge/CAS 和独立 Pages Preview 均通过；Cloudflare Worker 外部 Preview check 尚未完成只读归因。PR #240 未合并 main，未生产部署；本记录不代表第 8 项全部验收完成。
