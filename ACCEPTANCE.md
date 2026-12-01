@@ -1128,3 +1128,12 @@ npm test
 - Cloudflare Pages PR Preview check success。
 - Cloudflare Workers Builds 外部 Preview check 与仓库自己的 Build checks 分开记录；在确认其最终状态/原因前，不把它记为通过。
 - PR #230 仍为 Draft，未合并 main，未生产部署。合并该 PR 会修改 `worker.js` 并触发生产 Worker 部署；必须完成外部 Preview 检查归因和发布门禁后再处理。
+
+
+### Cloudflare Worker Preview 外部检查归因（只读诊断，2026-12-01）
+
+- 只读诊断工作流 run `46573086558` 检查 Build ID `eeead3dc-a6e7-477c-8cc6-67ddc9319831`，artifact 为 `cloudflare-build-eeead3dc-readonly-diagnostic`。
+- Cloudflare 返回 `status=stopped`、`build_outcome=cancelled`。日志证明 `npm run build` 成功，随后开始执行 `npx wrangler preview`；没有看到编译失败，也没有生产部署。
+- 该 Build 的来源分支是临时 E2E 分支 `e2e/workbench-46572099484-1-base`，对应临时 trigger `e2e/workbench-46572099484-1-base`；trigger 在 E2E cleanup 时于 `2026-12-01T04:01:44.369Z` 被删除。因此这是临时 E2E trigger 被清理导致的取消，不是 PR #230 的 Worker 代码构建失败。
+- Cloudflare Worker Preview 设置显示 PR 分支 `workbench/task-checkpoint-rollback-20261201` 已注册且 `auto_build=true`；但本次读取的最近 50 条 Worker-tag build history 中未找到该精确分支的 build 记录。因此不能声称该 PR 分支的 Worker Preview 已成功。
+- PR #230 的仓库 Node/Build、四设备 Playwright、GitHub lifecycle E2E、Workbench merge/CAS E2E 和独立 Pages Preview HTTP 200 均已通过；Cloudflare Worker Preview 仍单独标记为未验证。PR 保持 Draft，不合并、不生产部署。
