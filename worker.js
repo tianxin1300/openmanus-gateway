@@ -2692,7 +2692,9 @@ async function codeAutoDebugTick(env, user, repo, pending) {
       rollback_state_pending: !terminalSaved,
       message: rolledBack
         ? (terminalSaved
-          ? "任务失败（" + reason + "），临时分支已安全清理；原基线和用户已有改动未覆盖。"
+          ? (reason === "repair_limit"
+            ? "自动修复达到上限（" + Number(auto.max_attempts || 2) + " 次），本次临时分支已回滚清理；原基线和用户已有改动未覆盖。"
+            : "任务失败（" + reason + "），临时分支已安全清理；原基线和用户已有改动未覆盖。")
           : "临时分支已清理，但任务回滚终态未能持久化；请刷新核对任务记录，不能报告回滚完成。")
         : "任务失败（" + reason + "），临时分支清理失败，待处理记录保留：" + (removed && removed.msg || "未知错误"),
       error_lines: errorLines || [], run_url: run.html_url || "", branch: pending.branch, reason, at: Date.now()
