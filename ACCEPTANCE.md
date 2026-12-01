@@ -1441,3 +1441,14 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 截至本记录：PR 保持 Open + Draft；PR test-project run [46759702885](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46759702885) 仍 in_progress。Node Execute tests 与 Build checks 已 success；Playwright/后续 GitHub 与 Workbench E2E 尚未完成。
 - 同一 PR head 的 Cloudflare Pages Preview 与 Cloudflare Workers Preview checks 均已报告 success；这是隔离 PR Preview，不是 production 部署。
 - main 未修改，PR 未合并，未执行生产部署。PR 全部必需检查通过前不得将此修复记为合并或交付完成。
+
+
+
+### 2026-12-01 22:41 UTC — PR #314 全量 CI 复核补记
+
+- 最新完整 test-project run [46760610394](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46760610394)：**709 tests / 709 pass / 0 fail**。
+- Node 执行、Build checks、Playwright Chromium iPhone 14、WebKit iPhone 14 / iPhone 13 Pro / iPad 9th generation、GitHub PR 生命周期 E2E、Workbench merge transaction E2E 全部 success。
+- Pages 临时预览 HTTP 200、Playwright readiness probe success；对应独立 branch preview run [46760701152](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46760701152) success。
+- 同一 PR head 的 Cloudflare Pages check success，但 **Cloudflare Workers Builds check failure**，构建 UUID 为 `4f7e645b-eb24-4506-98f1-e666d8bf5c23`。此项尚未取得构建日志并查明原因，不能记为通过；需要只读查询该 build 的状态/日志后再判断是否为 PR Preview 构建配置问题或外部构建失败。
+- 当前 PR #314 仍 Open + Draft，mergeable=true；main 未变更。GitHub test-project 与 branch preview 通过不覆盖 Cloudflare Workers Builds 红叉。
+- 下一步：只读获取 Cloudflare build UUID 对应的构建详情和日志；确认失败原因后，若属 PR preview 配置则最小修复并复测。不得触发生产部署。
