@@ -352,7 +352,7 @@ test('ACCEPTANCE WORKBENCH-SAVE-CAS-01: editor saves share the repository lock a
   assert.equal(writes, 0, 'stale editor state must not write to GitHub');
 
   const saved = await save(env, 'owner', { repo: 'owner/repo', branch: 'code/save-test', path: 'app.js', content: 'fresh', sha: 'a'.repeat(40) });
-  assert.equal(saved.ok, true);
+  assert.equal(saved.ok, true, saved.msg || saved.checkpoint_failed && 'checkpoint_failed');
   assert.equal(saved.sha, 'b'.repeat(40));
   assert.equal(writes, 1);
   assert.equal(auditRecord.last_saved_by, 'owner');
