@@ -6881,14 +6881,22 @@ async function requestAiCompletion() {
     const heading = document.createElement("h4"); heading.textContent = "AI 补全建议（尚未写入文件）";
     const preview = document.createElement("pre"); preview.textContent = result.suggestion || "";
     const apply = document.createElement("button"); apply.type = "button"; apply.className = "sec"; apply.textContent = "插入补全";
+    const undo = document.createElement("button"); undo.type = "button"; undo.className = "sec"; undo.textContent = "撤销本次补全"; undo.hidden = true;
     apply.addEventListener("click", () => {
       if (ed.get() !== snapshot) { say("文件内容已变化，这条补全已作废；请重新生成。", true); return; }
       const updated = snapshot.slice(0, start) + result.suggestion + snapshot.slice(end);
       ed.set(updated); dirty = true; clearTimeout(prevTimer); prevTimer = setTimeout(renderPreview, 200);
       say("补全已插入编辑器，尚未保存到临时分支。");
-      apply.disabled = true; apply.textContent = "已插入";
+      apply.disabled = true; apply.textContent = "已插入"; undo.hidden = false;
     });
-    panel.append(heading, preview, apply); showTab("run");
+    undo.addEventListener("click", () => {
+      const updated = snapshot.slice(0, start) + result.suggestion + snapshot.slice(end);
+      if (ed.get() !== updated) { say("补全后文件已有其他编辑，已阻止整段撤销以免覆盖新内容。", true); return; }
+      ed.set(snapshot); dirty = true; clearTimeout(prevTimer); prevTimer = setTimeout(renderPreview, 200);
+      undo.disabled = true; undo.textContent = "已撤销";
+      say("本次 AI 补全已撤销；文件仍未保存到临时分支。");
+    });
+    panel.append(heading, preview, apply, undo); showTab("run");
     say("补全建议已生成；检查后点击“插入补全”。");
   } catch (error) {
     say("AI 补全失败：" + (error.message || String(error)), true);
