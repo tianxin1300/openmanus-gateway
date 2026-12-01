@@ -85,10 +85,10 @@ jobs:
           # Normalize the runner's regional EC2 mirror before Playwright calls apt.
           APT_MIRROR_FILE=/etc/apt/apt-mirrors.txt
           if [ -f "$APT_MIRROR_FILE" ]; then
-            sudo sed -i 's/us-west-2\\.ec2\\.archive\\.ubuntu\\.com/azure.archive.ubuntu.com/g' "$APT_MIRROR_FILE"
+            sudo sed -E -i 's#([[:alnum:]-]+)\.ec2\.archive\.ubuntu\.com#azure.archive.ubuntu.com#g' "$APT_MIRROR_FILE"
             echo "APT mirror source:"
             sudo cat "$APT_MIRROR_FILE"
-            if grep -q 'us-west-2\\.ec2\\.archive\\.ubuntu\\.com' "$APT_MIRROR_FILE"; then
+            if grep -Eq '[[:alnum:]-]+\.ec2\.archive\.ubuntu\.com' "$APT_MIRROR_FILE"; then
               echo "::error::The slow us-west-2 EC2 Ubuntu mirror is still selected." >&2
               exit 1
             fi

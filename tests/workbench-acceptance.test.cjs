@@ -315,7 +315,10 @@ test('ACCEPTANCE PLAYWRIGHT-DEPS-01: browser OS dependency installation has a ha
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/test-project.yml'), 'utf8');
   assert.ok(workflow.includes('APT_MIRROR_FILE=/etc/apt/apt-mirrors.txt'));
   assert.ok(workflow.includes('azure.archive.ubuntu.com'));
-  assert.ok(workflow.includes('sudo sed -i'));
+  const mirrorRewrite = workflow.split("\n").find(line => line.includes("sudo sed -E -i"));
+  const mirrorGuard = workflow.split("\n").find(line => line.includes("if grep -Eq"));
+  assert.equal(mirrorRewrite, String.raw`            sudo sed -E -i 's#([[:alnum:]-]+)\.ec2\.archive\.ubuntu\.com#azure.archive.ubuntu.com#g' "$APT_MIRROR_FILE"`);
+  assert.equal(mirrorGuard, String.raw`            if grep -Eq '[[:alnum:]-]+\.ec2\.archive\.ubuntu\.com' "$APT_MIRROR_FILE"; then`);
   assert.match(workflow, /timeout --signal=TERM --kill-after=30s 12m npx playwright install-deps chromium webkit/);
   assert.match(workflow, /while kill -0 "\$install_pid"/);
   assert.match(workflow, /tail -n 20 "\$INSTALL_LOG"/);
