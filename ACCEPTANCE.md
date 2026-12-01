@@ -1463,3 +1463,13 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - **结论：该红叉是 Cloudflare 对 Workbench E2E 临时分支构建的取消记录，不是 PR #314 的源码构建失败，也不能视为 PR #314 的 Workers Preview 验收失败。** 这是基于 build branch/SHA、构建日志和 E2E cleanup 日志的证据判断；没有证据表明需要改 PR 代码或生产配置。
 - PR #314 当前 head 为 `9391e067911ed1d627fb9c6e0f597fe19c84b7e0`，base 为 `6924365321b0c630ca5635408c4e723c8b849743`，保持 Open + Draft、mergeable=true。针对该最新 head 的 test-project run [46762444774](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46762444774) 已通过 Node tests 与 Build checks、Pages preview 和 readiness probe；四设备 Playwright 当时仍在执行，必须等完整 run 结束后再记最终结果。
 - 不改代码、不触发生产部署、不合并 PR。临时 E2E 分支的 Cloudflare build 取消不应通过改业务代码“修复”；如需后续消除噪音，应在专门工作项中调整 E2E 临时分支与 Cloudflare Builds 的触发/清理协调。
+
+
+## 2026-12-01 23:09 UTC — PR #314 合并后验收与 Cloudflare Build 只读诊断
+
+- PR [#314](https://github.com/tianxin1300/openmanus-gateway/pull/314) 已于 2026-12-01 合并，Squash merge commit：`d106010978df0667327077f36f098dff29e9d2ff`。PR head：`f5df876a7e3a89fec32ab17f238dbf969ac91f17`。
+- 合并后的 main 后续由诊断报告工作流生成提交 `796875966c049e8ad1b7c0e34f33389445e03123`（父提交为上述 PR #314 merge commit）；该报告提交不改变 PR #314 的代码结论。
+- 合并后 main test run [46765839905](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46765839905)：Node 测试 **709/709 pass、0 fail**，build checks success；report run [46765839794](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46765839794) success。注意 main push 事件中 Pages preview、四设备 Playwright、GitHub lifecycle E2E、Workbench merge E2E 均为 skipped，不能将本次 main run描述为完整设备 E2E 验收。
+- main Cloudflare Pages check success；本轮未手动触发 Worker/Pages 生产部署。PR #314 的 Cloudflare Workers Build 红叉对应 UUID `de245cc5-16a5-4e7c-8480-5c59f127a765`。通过仓库 Secret `CLOUDFLARE_API_TOKEN` 在 GitHub Actions 中只读查询 Cloudflare Builds API（不输出令牌）确认：`status=stopped`、`build_outcome=cancelled`；build metadata 对应临时分支 `e2e-workbench-merge-46763064065-1-base` 与 PR #314 head SHA，build 命令 `npm run build` 成功，随后执行 `npx wrangler preview` 并在 deploying 阶段结束时被取消。日志没有记录取消发起方/明确原因，因此只能定性为 Preview deploy 阶段 cancelled，不能推断是源码构建错误，也不能断言取消由临时分支清理触发。
+- 只读诊断临时 PR [#323](https://github.com/tianxin1300/openmanus-gateway/pull/323) 已关闭且未合并；其一次性诊断 workflow 已从诊断分支删除。诊断分支 Pages 自动预览不是生产部署。
+- PR #314 的代码交付已合并；Cloudflare Preview cancelled 记录已查明阶段，但取消发起方仍未知。此项不要求修改 PR #314 业务代码。
