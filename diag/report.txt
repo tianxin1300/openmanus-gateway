@@ -1,6 +1,8 @@
-诊断时间(UTC): 2026-12-01T21:24:18+00:00
+诊断时间(UTC): 2026-12-01T21:36:26+00:00
 
 == 最近 12 个提交 ==
+cd5389e fix: save dirty workbench content before verification
+b0d600c diag: refresh current project report
 3e51e22 test: cover mobile editor safety edge cases
 bb49a5e diag: refresh current project report
 048194e test: cover code model timeout and bounded provider rotation
@@ -11,90 +13,88 @@ ec563c7 diag: refresh current project report
 03f820c diag: refresh current project report
 510ec3d test: cover confirmed preference clearing in profile UI
 763f94c diag: refresh current project report
-a50c7c1 ci: stabilize Playwright dependencies and Pages preview readiness
-2f53e9a diag: refresh current project report
 
 == 文件 ==
 .:
 total 1556
-drwxr-xr-x 12 runner runner    4096 Dec  1 21:24 .
-drwxr-xr-x  3 runner runner    4096 Dec  1 21:24 ..
-drwxr-xr-x  7 runner runner    4096 Dec  1 21:24 .git
-drwxr-xr-x  4 runner runner    4096 Dec  1 21:24 .github
--rw-r--r--  1 runner runner  138919 Dec  1 21:24 ACCEPTANCE.md
--rw-r--r--  1 runner runner   25763 Dec  1 21:24 PHASE-2-WORKBENCH-CHARTER.md
--rw-r--r--  1 runner runner   11007 Dec  1 21:24 PRODUCT-VISION.md
--rw-r--r--  1 runner runner   15662 Dec  1 21:24 PROJECT-HANDOFF-2026-11-30.md
--rw-r--r--  1 runner runner   52117 Dec  1 21:24 PROJECT-HANDOFF-2026-12-01.md
--rw-r--r--  1 runner runner   17680 Dec  1 21:24 PROJECT-MEMORY.md
--rw-r--r--  1 runner runner   22624 Dec  1 21:24 WORKBENCH-HARD-CONSTRAINT-AUDIT.md
--rw-r--r--  1 runner runner     724 Dec  1 21:24 apply_v106.py
--rw-r--r--  1 runner runner    2686 Dec  1 21:24 apply_v107.py
--rw-r--r--  1 runner runner    4017 Dec  1 21:24 apply_v108.py
--rw-r--r--  1 runner runner    4249 Dec  1 21:24 apply_v109.py
--rw-r--r--  1 runner runner    2497 Dec  1 21:24 dev-run.yml
-drwxr-xr-x  2 runner runner    4096 Dec  1 21:24 diag
--rw-r--r--  1 runner runner    7099 Dec  1 21:24 diag_v110.py
-drwxr-xr-x  4 runner runner    4096 Dec  1 21:24 frontend
--rw-r--r--  1 runner runner     197 Dec  1 21:24 package-lock.json
--rw-r--r--  1 runner runner     320 Dec  1 21:24 package.json
--rw-r--r--  1 runner runner    1138 Dec  1 21:24 playwright.config.cjs
-drwxr-xr-x  2 runner runner    4096 Dec  1 21:24 scripts
--rw-r--r--  1 runner runner   23105 Dec  1 21:24 studio.js
-drwxr-xr-x  2 runner runner    4096 Dec  1 21:24 tests
-drwxr-xr-x  2 runner runner    4096 Dec  1 21:24 v106
-drwxr-xr-x  2 runner runner    4096 Dec  1 21:24 v107
-drwxr-xr-x  2 runner runner    4096 Dec  1 21:24 v108
-drwxr-xr-x  2 runner runner    4096 Dec  1 21:24 v109
--rw-r--r--  1 runner runner 1172018 Dec  1 21:24 worker.js
--rw-r--r--  1 runner runner     595 Dec  1 21:24 wrangler.toml
+drwxr-xr-x 12 runner runner    4096 Dec  1 21:36 .
+drwxr-xr-x  3 runner runner    4096 Dec  1 21:36 ..
+drwxr-xr-x  7 runner runner    4096 Dec  1 21:36 .git
+drwxr-xr-x  4 runner runner    4096 Dec  1 21:36 .github
+-rw-r--r--  1 runner runner  138919 Dec  1 21:36 ACCEPTANCE.md
+-rw-r--r--  1 runner runner   25763 Dec  1 21:36 PHASE-2-WORKBENCH-CHARTER.md
+-rw-r--r--  1 runner runner   11007 Dec  1 21:36 PRODUCT-VISION.md
+-rw-r--r--  1 runner runner   15662 Dec  1 21:36 PROJECT-HANDOFF-2026-11-30.md
+-rw-r--r--  1 runner runner   52117 Dec  1 21:36 PROJECT-HANDOFF-2026-12-01.md
+-rw-r--r--  1 runner runner   17680 Dec  1 21:36 PROJECT-MEMORY.md
+-rw-r--r--  1 runner runner   22624 Dec  1 21:36 WORKBENCH-HARD-CONSTRAINT-AUDIT.md
+-rw-r--r--  1 runner runner     724 Dec  1 21:36 apply_v106.py
+-rw-r--r--  1 runner runner    2686 Dec  1 21:36 apply_v107.py
+-rw-r--r--  1 runner runner    4017 Dec  1 21:36 apply_v108.py
+-rw-r--r--  1 runner runner    4249 Dec  1 21:36 apply_v109.py
+-rw-r--r--  1 runner runner    2497 Dec  1 21:36 dev-run.yml
+drwxr-xr-x  2 runner runner    4096 Dec  1 21:36 diag
+-rw-r--r--  1 runner runner    7099 Dec  1 21:36 diag_v110.py
+drwxr-xr-x  4 runner runner    4096 Dec  1 21:36 frontend
+-rw-r--r--  1 runner runner     197 Dec  1 21:36 package-lock.json
+-rw-r--r--  1 runner runner     320 Dec  1 21:36 package.json
+-rw-r--r--  1 runner runner    1138 Dec  1 21:36 playwright.config.cjs
+drwxr-xr-x  2 runner runner    4096 Dec  1 21:36 scripts
+-rw-r--r--  1 runner runner   23105 Dec  1 21:36 studio.js
+drwxr-xr-x  2 runner runner    4096 Dec  1 21:36 tests
+drwxr-xr-x  2 runner runner    4096 Dec  1 21:36 v106
+drwxr-xr-x  2 runner runner    4096 Dec  1 21:36 v107
+drwxr-xr-x  2 runner runner    4096 Dec  1 21:36 v108
+drwxr-xr-x  2 runner runner    4096 Dec  1 21:36 v109
+-rw-r--r--  1 runner runner 1172018 Dec  1 21:36 worker.js
+-rw-r--r--  1 runner runner     595 Dec  1 21:36 wrangler.toml
 
 .github/workflows:
 total 192
-drwxr-xr-x 2 runner runner  4096 Dec  1 21:24 .
-drwxr-xr-x 4 runner runner  4096 Dec  1 21:24 ..
--rw-r--r-- 1 runner runner  2454 Dec  1 21:24 apply-v105.yml
--rw-r--r-- 1 runner runner  8241 Dec  1 21:24 code-auto-debug-cloudflare-e2e.yml
--rw-r--r-- 1 runner runner 13537 Dec  1 21:24 controlled-workflow-dispatch-relay.yml
--rw-r--r-- 1 runner runner  6355 Dec  1 21:24 cron-issue-agent.yml
--rw-r--r-- 1 runner runner  6886 Dec  1 21:24 deploy-branch-preview.yml
--rw-r--r-- 1 runner runner 25292 Dec  1 21:24 deploy-jiuyibanlv-preview.yml
--rw-r--r-- 1 runner runner  2724 Dec  1 21:24 deploy-project.yml
--rw-r--r-- 1 runner runner 31742 Dec  1 21:24 deploy-worker-preview.yml
--rw-r--r-- 1 runner runner  4081 Dec  1 21:24 deploy-worker.yml
--rw-r--r-- 1 runner runner  1295 Dec  1 21:24 diag-report.yml
--rw-r--r-- 1 runner runner 33220 Dec  1 21:24 test-project.yml
--rw-r--r-- 1 runner runner  8836 Dec  1 21:24 verify-project.yml
--rw-r--r-- 1 runner runner  8643 Dec  1 21:24 workbench-cloudflare-e2e.yml
--rw-r--r-- 1 runner runner  1022 Dec  1 21:24 workbench-e2e-manual-trigger.yml
+drwxr-xr-x 2 runner runner  4096 Dec  1 21:36 .
+drwxr-xr-x 4 runner runner  4096 Dec  1 21:36 ..
+-rw-r--r-- 1 runner runner  2454 Dec  1 21:36 apply-v105.yml
+-rw-r--r-- 1 runner runner  8241 Dec  1 21:36 code-auto-debug-cloudflare-e2e.yml
+-rw-r--r-- 1 runner runner 13537 Dec  1 21:36 controlled-workflow-dispatch-relay.yml
+-rw-r--r-- 1 runner runner  6355 Dec  1 21:36 cron-issue-agent.yml
+-rw-r--r-- 1 runner runner  6886 Dec  1 21:36 deploy-branch-preview.yml
+-rw-r--r-- 1 runner runner 25292 Dec  1 21:36 deploy-jiuyibanlv-preview.yml
+-rw-r--r-- 1 runner runner  2724 Dec  1 21:36 deploy-project.yml
+-rw-r--r-- 1 runner runner 31742 Dec  1 21:36 deploy-worker-preview.yml
+-rw-r--r-- 1 runner runner  4081 Dec  1 21:36 deploy-worker.yml
+-rw-r--r-- 1 runner runner  1295 Dec  1 21:36 diag-report.yml
+-rw-r--r-- 1 runner runner 33220 Dec  1 21:36 test-project.yml
+-rw-r--r-- 1 runner runner  8836 Dec  1 21:36 verify-project.yml
+-rw-r--r-- 1 runner runner  8643 Dec  1 21:36 workbench-cloudflare-e2e.yml
+-rw-r--r-- 1 runner runner  1022 Dec  1 21:36 workbench-e2e-manual-trigger.yml
 
 frontend:
 total 948
-drwxr-xr-x  4 runner runner   4096 Dec  1 21:24 .
-drwxr-xr-x 12 runner runner   4096 Dec  1 21:24 ..
--rw-r--r--  1 runner runner     90 Dec  1 21:24 _headers
--rw-r--r--  1 runner runner  20601 Dec  1 21:24 devrun.js
-drwxr-xr-x  2 runner runner   4096 Dec  1 21:24 functions
--rw-r--r--  1 runner runner 697535 Dec  1 21:24 index.html
--rw-r--r--  1 runner runner 161913 Dec  1 21:24 openmanus_frontend_file_v99l 2.zip
--rw-r--r--  1 runner runner  38423 Dec  1 21:24 studio.js
--rw-r--r--  1 runner runner  12533 Dec  1 21:24 tasks.js
-drwxr-xr-x  2 runner runner   4096 Dec  1 21:24 vendor
--rw-r--r--  1 runner runner     80 Dec  1 21:24 wrangler.toml
+drwxr-xr-x  4 runner runner   4096 Dec  1 21:36 .
+drwxr-xr-x 12 runner runner   4096 Dec  1 21:36 ..
+-rw-r--r--  1 runner runner     90 Dec  1 21:36 _headers
+-rw-r--r--  1 runner runner  20601 Dec  1 21:36 devrun.js
+drwxr-xr-x  2 runner runner   4096 Dec  1 21:36 functions
+-rw-r--r--  1 runner runner 698097 Dec  1 21:36 index.html
+-rw-r--r--  1 runner runner 161913 Dec  1 21:36 openmanus_frontend_file_v99l 2.zip
+-rw-r--r--  1 runner runner  38423 Dec  1 21:36 studio.js
+-rw-r--r--  1 runner runner  12533 Dec  1 21:36 tasks.js
+drwxr-xr-x  2 runner runner   4096 Dec  1 21:36 vendor
+-rw-r--r--  1 runner runner     80 Dec  1 21:36 wrangler.toml
 
 tests:
 total 796
-drwxr-xr-x  2 runner runner   4096 Dec  1 21:24 .
-drwxr-xr-x 12 runner runner   4096 Dec  1 21:24 ..
--rw-r--r--  1 runner runner   1744 Dec  1 21:24 account-token-display.test.cjs
--rw-r--r--  1 runner runner   2647 Dec  1 21:24 automation-token.test.cjs
--rw-r--r--  1 runner runner   5105 Dec  1 21:24 code-ai-completion.test.cjs
--rw-r--r--  1 runner runner  16074 Dec  1 21:24 code-auto-debug-cloudflare-e2e.mjs
--rw-r--r--  1 runner runner   3477 Dec  1 21:24 code-auto-debug-e2e-wrapper.mjs
--rw-r--r--  1 runner runner  28394 Dec  1 21:24 code-auto-debug-runtime.test.cjs
--rw-r--r--  1 runner runner  14575 Dec  1 21:24 code-auto-debug.test.cjs
--rw-r--r--  1 runner runner   5709 Dec  1 21:24 code-history-isolation.test.cjs
--rw-r--r--  1 runner runner   5406 Dec  1 21:24 code-memory-isolation.test.cjs
+drwxr-xr-x  2 runner runner   4096 Dec  1 21:36 .
+drwxr-xr-x 12 runner runner   4096 Dec  1 21:36 ..
+-rw-r--r--  1 runner runner   1744 Dec  1 21:36 account-token-display.test.cjs
+-rw-r--r--  1 runner runner   2647 Dec  1 21:36 automation-token.test.cjs
+-rw-r--r--  1 runner runner   5105 Dec  1 21:36 code-ai-completion.test.cjs
+-rw-r--r--  1 runner runner  16074 Dec  1 21:36 code-auto-debug-cloudflare-e2e.mjs
+-rw-r--r--  1 runner runner   3477 Dec  1 21:36 code-auto-debug-e2e-wrapper.mjs
+-rw-r--r--  1 runner runner  28394 Dec  1 21:36 code-auto-debug-runtime.test.cjs
+-rw-r--r--  1 runner runner  14575 Dec  1 21:36 code-auto-debug.test.cjs
+-rw-r--r--  1 runner runner   5709 Dec  1 21:36 code-history-isolation.test.cjs
+-rw-r--r--  1 runner runner   5406 Dec  1 21:36 code-memory-isolation.test.cjs
 
 == worker.js ==
 1172018 字节, 11960 行, CRLF=False
@@ -264,7 +264,7 @@ async function codeConfirm(env, user, yes, input = {}) {
 2614: const page = await env.KV.list({ prefix: "code:pend:", cursor });
 
 == frontend/index.html ==
-697535 字节, 7689 行, CRLF=False
+698097 字节, 7702 行, CRLF=False
 -- <script src=…> --
 <script src="https://cdn.tailwindcss.com">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js">
@@ -277,9 +277,9 @@ async function codeConfirm(env, user, yes, input = {}) {
 wb-back-log wb-bar wb-both wb-branch wb-branch-preview wb-chain wb-change-details wb-change-list wb-ci wb-close wb-complete wb-deploy wb-devbench wb-discard wb-editor wb-file wb-file-list wb-file-search wb-files wb-front-log wb-history wb-left wb-lint wb-local-preview wb-main wb-mobile-runlogs-final wb-mobile-runlogs-only wb-new-branch wb-open wb-open-logs wb-pages-run-link wb-prev-refresh wb-preview wb-professional-theme wb-project wb-push wb-reload wb-res wb-right wb-run-detail wb-run-detail-content wb-run-detail-links wb-runlogs wb-runlogs-title wb-save wb-state wb-term wb-terminal-separated-panels wb-version-details wb-version-list wb-worker-run-link
 开发台                     15 处，行号 [630, 752, 6067, 6132, 6166, 6180, 6308, 6309]
 renderDeliveryChain      2 处，行号 [7319, 7397]
-wb-both                  5 处，行号 [6189, 6190, 6321, 7522, 7642]
-/api/code/verify         2 处，行号 [7422, 7464]
-/api/code/deploy         3 处，行号 [7422, 7477, 7479]
+wb-both                  5 处，行号 [6189, 6190, 6321, 7535, 7655]
+/api/code/verify         2 处，行号 [7435, 7477]
+/api/code/deploy         3 处，行号 [7435, 7490, 7492]
 /api/code/logs           2 处，行号 [7235, 7262]
 om-code-bar              0 处，行号 []
 composer-inner           4 处，行号 [110, 430, 785, 4546]
@@ -335,101 +335,101 @@ crons = ["0 0 * * *"]
 == 聚焦冒烟测试（仅 tests/code-mode-providers.test.cjs；不是完整 npm test） ==
 node v22.23.5
 退出码 0
-✔ worker and frontend expose only the requested Groq, OpenRouter and NVIDIA model lists (2.082288ms)
-✔ chat experience: prompt restores natural dialogue and frontend hides routine notes (0.356038ms)
-✔ editor delivery: pending work is resumable and deployment state is not overstated (0.518629ms)
-✔ project isolation: code edits use a temporary branch before merging to the base branch (1.147802ms)
-✔ rollback creates a new commit and never force-moves the base branch (0.207358ms)
-✔ workbench review UI: history, branch tree and per-file decisions are wired to backend actions (0.176862ms)
-✔ failed Actions retry re-runs failed jobs on the same run instead of dispatching a new workflow (0.723993ms)
-✔ temporary branch preview is built from the staged branch and uses the Pages branch alias (0.673909ms)
-✔ developer workbench edits only isolated project branches and cannot save directly to main (4.74068ms)
-✔ workbench branch APIs persist project isolation, reject files on branch, and record merge history (1.14013ms)
-✔ workbench branch lookup preserves KV records on transient GitHub errors (0.248308ms)
-✔ project temp branches use readable repo names and decimal timestamps (0.135712ms)
-✔ workbench change review exposes per-file patches and guards branch mutations (0.776471ms)
-✔ web workbench: exposes the local preview control (0.392752ms)
-✔ remote verification: reuses a dispatchable workflow and returns status fields (0.531388ms)
-✔ BUG-07: verification logs preserve file context and expose exact source-line navigation (3.577725ms)
-✔ remote verification UI: green success, red failures, and no invented preview URL (0.823051ms)
-✔ BUG-01: protected media and files never put the login token in URLs or media bodies (0.845053ms)
-✔ BUG-02 and BUG-05: verification inputs are validated, runs are correlated, and polling cannot hang (0.81617ms)
-✔ BUG-03/04/06: push confirmation uses Durable Object atomic claim and idempotent operation fields (1.615365ms)
-✔ Trae batch 1: isolated branches, history/rollback/preview, and file-level decisions (1.083647ms)
-✔ BUG-08: CodeRunnerDO serializes per-user parallel-run claims and owner-only release (34.261193ms)
-✔ persistent runner watchdog polls GitHub and persists terminal state without browser polling (2.890065ms)
-✔ BUG-08: parallel deploy preserves partial dispatch failures and holds lock until remaining run ends (0.29664ms)
-✔ workbench simultaneous start triggers GitHub Actions and renders the full delivery chain (2.284537ms)
-✔ P0-01: local preview is started from the visible control (0.341496ms)
-✔ P0-02/03: expiry and force-clear lock pending before deleting the GitHub branch (0.838263ms)
-✔ force-clear: GitHub branch deletion failure retains DO/KV records and returns failure (1.111127ms)
+✔ worker and frontend expose only the requested Groq, OpenRouter and NVIDIA model lists (2.589958ms)
+✔ chat experience: prompt restores natural dialogue and frontend hides routine notes (0.461956ms)
+✔ editor delivery: pending work is resumable and deployment state is not overstated (0.676165ms)
+✔ project isolation: code edits use a temporary branch before merging to the base branch (1.585976ms)
+✔ rollback creates a new commit and never force-moves the base branch (0.273175ms)
+✔ workbench review UI: history, branch tree and per-file decisions are wired to backend actions (0.229611ms)
+✔ failed Actions retry re-runs failed jobs on the same run instead of dispatching a new workflow (0.941118ms)
+✔ temporary branch preview is built from the staged branch and uses the Pages branch alias (0.819968ms)
+✔ developer workbench edits only isolated project branches and cannot save directly to main (6.105411ms)
+✔ workbench branch APIs persist project isolation, reject files on branch, and record merge history (1.485607ms)
+✔ workbench branch lookup preserves KV records on transient GitHub errors (0.310201ms)
+✔ project temp branches use readable repo names and decimal timestamps (0.189412ms)
+✔ workbench change review exposes per-file patches and guards branch mutations (0.988458ms)
+✔ web workbench: exposes the local preview control (0.4982ms)
+✔ remote verification: reuses a dispatchable workflow and returns status fields (0.737126ms)
+✔ BUG-07: verification logs preserve file context and expose exact source-line navigation (4.476241ms)
+✔ remote verification UI: green success, red failures, and no invented preview URL (1.078743ms)
+✔ BUG-01: protected media and files never put the login token in URLs or media bodies (1.089169ms)
+✔ BUG-02 and BUG-05: verification inputs are validated, runs are correlated, and polling cannot hang (1.018984ms)
+✔ BUG-03/04/06: push confirmation uses Durable Object atomic claim and idempotent operation fields (2.051768ms)
+✔ Trae batch 1: isolated branches, history/rollback/preview, and file-level decisions (1.371799ms)
+✔ BUG-08: CodeRunnerDO serializes per-user parallel-run claims and owner-only release (31.519581ms)
+✔ persistent runner watchdog polls GitHub and persists terminal state without browser polling (3.499569ms)
+✔ BUG-08: parallel deploy preserves partial dispatch failures and holds lock until remaining run ends (0.393425ms)
+✔ workbench simultaneous start triggers GitHub Actions and renders the full delivery chain (2.947359ms)
+✔ P0-01: local preview is started from the visible control (0.423048ms)
+✔ P0-02/03: expiry and force-clear lock pending before deleting the GitHub branch (1.071973ms)
+✔ force-clear: GitHub branch deletion failure retains DO/KV records and returns failure (1.382715ms)
 [code] pending expiry branch deletion failed; claim retained simulated GitHub failure
-✔ force-clear: frontend keeps preview panel visible and reports failure (20.303957ms)
-✔ CodeClaimDO alarm: expired pending deletes GitHub branch before deleting claim (1.648754ms)
-✔ CodeClaimDO alarm: GitHub deletion failure retains claim and schedules 60-second retry (1.300378ms)
-✔ CodeClaimDO alarm: GitHub 404 is treated as already deleted (1.033072ms)
-✔ codeProject refuses to auto-discard an applying pending operation (0.220036ms)
-✔ CodeClaimDO atomically rejects discard while an accept operation is applying (2.210107ms)
-✔ CodeClaimDO uses a versioned discard lock and only clears the locked pending (1.605571ms)
-✔ persistent runner, KV logs and Pages deployment are wired end to end (2.396033ms)
-✔ codeLLM: only Toter keys produce no fetch calls and no usable reply (1.349902ms)
-✔ codeLLM: OpenRouter code models remain first and Groq models are available as fallback (1.052231ms)
-✔ codeLLM: when both Toter and OpenRouter are configured, call OpenRouter directly (0.866174ms)
-✔ codeLLM: OpenRouter HTTP failures never fall back to Toter (0.825845ms)
-✔ codeLLM: OpenRouter network errors also never fall back to Toter (0.988976ms)
-✔ codeLLM: CODE_MODELS keeps custom-first order and removes duplicates (0.885473ms)
-✔ codeLLM: first usable custom model succeeds without attempting later models (0.87032ms)
-✔ codeLLM: retains the Groq target loop after OpenRouter (0.941556ms)
-✔ ordinary chat: Toter/Toter2 configuration, custom models and endpoints remain available (0.95102ms)
-✔ frontend: without studio initialization, ordinary-chat providers remain available (1.952055ms)
-✔ frontend: code mode shows provider-specific code models and hides Toter aliases (1.147241ms)
-✔ frontend: each legacy blocked selection is repaired to OpenRouter and persisted (2.719943ms)
-✔ frontend: switching off code mode restores buttons and preserves chat model choice (3.012026ms)
-✔ studio.js: syncToggle re-renders providers when code mode changes (0.956588ms)
-✔ studio.js: omStudio state is exposed before eager init (0.860767ms)
-✔ frontend/studio.js: syncToggle re-renders providers when code mode changes (0.776151ms)
-✔ frontend/studio.js: omStudio state is exposed before eager init (0.834267ms)
-✔ local HTTP integration: frontend-style API request reaches the real Worker /api/models route (104.865027ms)
-✔ standalone preview uses the current editor srcdoc without WebContainer (2.392618ms)
-✔ editor wraps long lines and iPad visual viewport resizes the workbench above the keyboard (1.215493ms)
-✔ workbench exposes one Pages/Worker log panel and no fake terminal command UI (4.288489ms)
-✔ delivery chain: generated, verified, submitted, deploying, deployed and live-health states stay distinct (6.503744ms)
-✔ delivery chain: real probePagesHealth logic accepts only HTTP 200 and probes each run once (1.580894ms)
-✔ devbench keeps the editor full-width and opens the independent preview in a separate page (1.014565ms)
-✔ devbench standalone preview keeps independent preview/result and the Pages/Worker run-log panel (1.614624ms)
-✔ ACCEPTANCE WORKBENCH-PROJECT-01: cancelling a dirty project switch preserves the current branch and edits (1.086972ms)
-✔ ACCEPTANCE WORKBENCH-PROJECT-02: switching projects clears old branch state and loads the new project branch (1.235351ms)
-✔ ACCEPTANCE AUTO-01: independent preview is built from the current editor source (0.875899ms)
-✔ ACCEPTANCE AUTO-02: independent preview synchronizes results, status chain and run logs (0.569094ms)
-✔ ACCEPTANCE AUTO-03: Monaco and textarea fallback both wrap long lines without horizontal overflow (1.678368ms)
-✔ ACCEPTANCE AUTO-04: run-log quick action loads history and visual viewport changes update workbench bounds (1.811656ms)
-✔ ACCEPTANCE CHAIN-01: generated state exists before any downstream delivery state (2.07041ms)
-✔ ACCEPTANCE CHAIN-02: submitted state requires a commit or correlated run identifier (4.16758ms)
-✔ ACCEPTANCE CHAIN-03: verified state follows the verification conclusion only (3.848537ms)
-✔ ACCEPTANCE CHAIN-04: deploying state appears only while deployment runs are active (3.227877ms)
-✔ ACCEPTANCE CHAIN-05: deployed state requires both Pages and Worker deployment success (3.322878ms)
-✔ ACCEPTANCE CHAIN-06: online health requires successful deployment and HTTP 200 for its run (5.702887ms)
-✔ ACCEPTANCE.md: ten code acceptance items each map to an executable npm test and exclude manual iPad sign-off (4.308609ms)
-✔ iOS Safari voice input uses MediaRecorder and authenticated server transcription, not Web Speech Recognition (2.042258ms)
-✔ mobile composer auto-grows and app plus terminal follow the visual viewport above the soft keyboard (0.424299ms)
-✔ terminal navigation and shortcut buttons use consistent dimensions and typography (0.300676ms)
-✔ homepage studio exposes a real simultaneous-deploy event button with persisted backend status (0.366573ms)
-✔ homepage mobile layout keeps the header toolbar swipeable and compresses chat cards and composer (0.753958ms)
-✔ workbench history loads on tab open and exposes full both Runner state (0.606098ms)
-✔ dynamic workbench repository registry is sourced only from CODE_REPOS and fails closed (1.679089ms)
-✔ persistent runner watchdog aggregates mixed child results and releases the lock (1.929792ms)
-✔ chat-to-work: homepage code toggle adds selected project to the actual chat completion request (0.74837ms)
-✔ chat-to-work: Worker routes forced chat messages to the selected CODE_REPOS project without keyword guessing (0.919784ms)
-✔ Cron Issue Agent mock E2E: skips a pull request, processes one open Issue, and never exposes tokens (5.347459ms)
-✔ Cron Issue Agent mock E2E: exhausted model pool restores bot:ready without a failure comment (1.42948ms)
-✔ Cron Issue Agent mock E2E: model timeout restores bot:ready without processing another Issue (1.298706ms)
-✔ Cron Issue Agent mock E2E: backend HTTP 504 is treated as a timeout and requeues the same Issue (1.253389ms)
-✔ Cron Issue Agent mock E2E: manually selected closed Issue is rejected before claim or backend call (1.033182ms)
-✔ Cron Issue Agent mock E2E: refuses to mark an ungrounded repository-context response as done (4.148552ms)
-✔ Cron Issue Agent extracts issue-matching code windows beyond the beginning of a large file (1.93566ms)
-✔ Cron Issue Agent: codeLLM rotates existing providers with 60-second per-model timeout and bounded budget (0.552959ms)
-✔ codeLLM: a model timeout is cut at 60 seconds and advances to the next existing provider (1.036797ms)
-✔ codeLLM: exhausted model pool ends after one pass without retrying candidates (0.689853ms)
+✔ force-clear: frontend keeps preview panel visible and reports failure (21.3426ms)
+✔ CodeClaimDO alarm: expired pending deletes GitHub branch before deleting claim (1.697983ms)
+✔ CodeClaimDO alarm: GitHub deletion failure retains claim and schedules 60-second retry (1.407952ms)
+✔ CodeClaimDO alarm: GitHub 404 is treated as already deleted (1.247804ms)
+✔ codeProject refuses to auto-discard an applying pending operation (0.283521ms)
+✔ CodeClaimDO atomically rejects discard while an accept operation is applying (2.670017ms)
+✔ CodeClaimDO uses a versioned discard lock and only clears the locked pending (1.988354ms)
+✔ persistent runner, KV logs and Pages deployment are wired end to end (3.065585ms)
+✔ codeLLM: only Toter keys produce no fetch calls and no usable reply (1.550133ms)
+✔ codeLLM: OpenRouter code models remain first and Groq models are available as fallback (1.274524ms)
+✔ codeLLM: when both Toter and OpenRouter are configured, call OpenRouter directly (1.128046ms)
+✔ codeLLM: OpenRouter HTTP failures never fall back to Toter (1.036931ms)
+✔ codeLLM: OpenRouter network errors also never fall back to Toter (1.196378ms)
+✔ codeLLM: CODE_MODELS keeps custom-first order and removes duplicates (1.088627ms)
+✔ codeLLM: first usable custom model succeeds without attempting later models (1.004162ms)
+✔ codeLLM: retains the Groq target loop after OpenRouter (1.068317ms)
+✔ ordinary chat: Toter/Toter2 configuration, custom models and endpoints remain available (1.122457ms)
+✔ frontend: without studio initialization, ordinary-chat providers remain available (2.405154ms)
+✔ frontend: code mode shows provider-specific code models and hides Toter aliases (1.343536ms)
+✔ frontend: each legacy blocked selection is repaired to OpenRouter and persisted (3.814648ms)
+✔ frontend: switching off code mode restores buttons and preserves chat model choice (3.04886ms)
+✔ studio.js: syncToggle re-renders providers when code mode changes (1.119823ms)
+✔ studio.js: omStudio state is exposed before eager init (1.094556ms)
+✔ frontend/studio.js: syncToggle re-renders providers when code mode changes (1.032073ms)
+✔ frontend/studio.js: omStudio state is exposed before eager init (1.074897ms)
+✔ local HTTP integration: frontend-style API request reaches the real Worker /api/models route (72.862507ms)
+✔ standalone preview uses the current editor srcdoc without WebContainer (2.858367ms)
+✔ editor wraps long lines and iPad visual viewport resizes the workbench above the keyboard (2.171547ms)
+✔ workbench exposes one Pages/Worker log panel and no fake terminal command UI (6.486497ms)
+✔ delivery chain: generated, verified, submitted, deploying, deployed and live-health states stay distinct (11.189846ms)
+✔ delivery chain: real probePagesHealth logic accepts only HTTP 200 and probes each run once (1.942446ms)
+✔ devbench keeps the editor full-width and opens the independent preview in a separate page (1.331628ms)
+✔ devbench standalone preview keeps independent preview/result and the Pages/Worker run-log panel (1.93822ms)
+✔ ACCEPTANCE WORKBENCH-PROJECT-01: cancelling a dirty project switch preserves the current branch and edits (1.120685ms)
+✔ ACCEPTANCE WORKBENCH-PROJECT-02: switching projects clears old branch state and loads the new project branch (1.270918ms)
+✔ ACCEPTANCE AUTO-01: independent preview is built from the current editor source (2.943394ms)
+✔ ACCEPTANCE AUTO-02: independent preview synchronizes results, status chain and run logs (0.789423ms)
+✔ ACCEPTANCE AUTO-03: Monaco and textarea fallback both wrap long lines without horizontal overflow (2.725329ms)
+✔ ACCEPTANCE AUTO-04: run-log quick action loads history and visual viewport changes update workbench bounds (4.146611ms)
+✔ ACCEPTANCE CHAIN-01: generated state exists before any downstream delivery state (2.724949ms)
+✔ ACCEPTANCE CHAIN-02: submitted state requires a commit or correlated run identifier (5.514483ms)
+✔ ACCEPTANCE CHAIN-03: verified state follows the verification conclusion only (6.596931ms)
+✔ ACCEPTANCE CHAIN-04: deploying state appears only while deployment runs are active (6.343054ms)
+✔ ACCEPTANCE CHAIN-05: deployed state requires both Pages and Worker deployment success (6.829597ms)
+✔ ACCEPTANCE CHAIN-06: online health requires successful deployment and HTTP 200 for its run (11.28076ms)
+✔ ACCEPTANCE.md: ten code acceptance items each map to an executable npm test and exclude manual iPad sign-off (5.373684ms)
+✔ iOS Safari voice input uses MediaRecorder and authenticated server transcription, not Web Speech Recognition (2.60482ms)
+✔ mobile composer auto-grows and app plus terminal follow the visual viewport above the soft keyboard (0.583868ms)
+✔ terminal navigation and shortcut buttons use consistent dimensions and typography (0.367365ms)
+✔ homepage studio exposes a real simultaneous-deploy event button with persisted backend status (0.495676ms)
+✔ homepage mobile layout keeps the header toolbar swipeable and compresses chat cards and composer (0.950693ms)
+✔ workbench history loads on tab open and exposes full both Runner state (0.799197ms)
+✔ dynamic workbench repository registry is sourced only from CODE_REPOS and fails closed (2.104327ms)
+✔ persistent runner watchdog aggregates mixed child results and releases the lock (2.38929ms)
+✔ chat-to-work: homepage code toggle adds selected project to the actual chat completion request (1.023361ms)
+✔ chat-to-work: Worker routes forced chat messages to the selected CODE_REPOS project without keyword guessing (1.175847ms)
+✔ Cron Issue Agent mock E2E: skips a pull request, processes one open Issue, and never exposes tokens (6.862676ms)
+✔ Cron Issue Agent mock E2E: exhausted model pool restores bot:ready without a failure comment (1.835347ms)
+✔ Cron Issue Agent mock E2E: model timeout restores bot:ready without processing another Issue (1.916978ms)
+✔ Cron Issue Agent mock E2E: backend HTTP 504 is treated as a timeout and requeues the same Issue (1.698545ms)
+✔ Cron Issue Agent mock E2E: manually selected closed Issue is rejected before claim or backend call (1.377576ms)
+✔ Cron Issue Agent mock E2E: refuses to mark an ungrounded repository-context response as done (5.109031ms)
+✔ Cron Issue Agent extracts issue-matching code windows beyond the beginning of a large file (2.412925ms)
+✔ Cron Issue Agent: codeLLM rotates existing providers with 60-second per-model timeout and bounded budget (0.642044ms)
+✔ codeLLM: a model timeout is cut at 60 seconds and advances to the next existing provider (1.316936ms)
+✔ codeLLM: exhausted model pool ends after one pass without retrying candidates (0.855762ms)
 ℹ tests 94
 ℹ suites 0
 ℹ pass 94
@@ -437,7 +437,7 @@ node v22.23.5
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 379.180249
+ℹ duration_ms 423.710544
 
 == npm run build ==
 退出码 0
