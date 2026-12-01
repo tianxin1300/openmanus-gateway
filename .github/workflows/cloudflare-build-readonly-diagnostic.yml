@@ -29,6 +29,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 09ed899db903b3657d82a62425f6afec
           BUILD_ID: eeead3dc-a6e7-477c-8cc6-67ddc9319831
+          TARGET_BRANCH: workbench/task-checkpoint-rollback-20261201
         run: |
           set -euo pipefail
           set +x
@@ -67,9 +68,28 @@ jobs:
           builds_payload = get_json(f"https://api.cloudflare.com/client/v4/accounts/{account}/builds/workers/{worker_tag}/builds")
           if builds_payload.get("success") is True:
               recent = builds_payload.get("result") or []
+              target_branch = os.environ.get("TARGET_BRANCH", "")
               print("Worker-tag build history count: " + str(len(recent)))
-              for build_item in recent[:10]:
-                  print("Build history: branch=" + str((build_item.get("build_trigger_metadata") or {}).get("branch")) + "; status=" + str(build_item.get("status")) + "; outcome=" + str(build_item.get("build_outcome")))
+              target_matches = []
+              for build_item in recent:
+                  metadata = build_item.get("build_trigger_metadata") or {}
+                  branch = str(metadata.get("branch") or "")
+                  safe_item = {
+                      "build_uuid": build_item.get("build_uuid") or build_item.get("id"),
+                      "status": build_item.get("status"),
+                      "build_outcome": build_item.get("build_outcome"),
+                      "branch": branch,
+                      "commit_hash": metadata.get("commit_hash"),
+                      "build_command": metadata.get("build_command"),
+                      "deploy_command": metadata.get("deploy_command"),
+                      "trigger_name": (build_item.get("trigger") or {}).get("trigger_name"),
+                      "trigger_deleted_on": (build_item.get("trigger") or {}).get("deleted_on")
+                  }
+                  if branch == target_branch:
+                      target_matches.append(safe_item)
+                      print("Target branch build: " + json.dumps(safe_item))
+              print("Target branch build count: " + str(len(target_matches)))
+              (root / "worker-build-history.json").write_text(json.dumps({"target_branch": target_branch, "matches": target_matches}, indent=2), encoding="utf-8")
           else:
               print("Worker-tag build history API returned errors: " + json.dumps(builds_payload.get("errors") or [])[:1000])
           triggers_payload = get_json(f"https://api.cloudflare.com/client/v4/accounts/{account}/builds/workers/{worker_tag}/triggers")
