@@ -1,0 +1,105 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
+const repo = 'tianxin1300/openmanus-gateway';
+const taskId = 'task-12345678-1234-4234-9234-123456789abc';
+const baseSha = 'a'.repeat(40);
+const originalBlob = 'b'.repeat(40);
+
+function loadTaskRecord() {
+  const start = worker.indexOf('async function codeTaskRecord(');
+  const end = worker.indexOf('async function codeTaskCheckpointSnapshot(', start);
+  assert.ok(start >= 0 && end > start);
+  const rows = new Map();
+  const sandbox = {
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '',
+    codeTaskKey: (user, scope, id) => 'task:' + user + ':' + scope + ':' + id,
+    codeRepoOk: (_env, value) => value === repo,
+    codePathOk: value => typeof value === 'string' && !!value && !value.startsWith('/') && !value.split('/').some(part => !part || part === '.' || part === '..'),
+    codePathProtected: value => /(^|\\/)\\.env(?:$|[.\\/])|(^|\\/)secrets?(?:\\/|$)/i.test(String(value || '')),
+    Date, String, Object, Array, Set, Map, JSON
+  };
+  sandbox.env = { KV: {
+    get: async key => rows.get(key) || null,
+    put: async (key, value) => rows.set(key, JSON.parse(value))
+  }};
+  vm.runInNewContext(worker.slice(start, end) + '\\nglobalThis.record = codeTaskRecord;', sandbox);
+  return { record: sandbox.record, env: sandbox.env, rows };
+}
+
+test('P2-CHECKPOINT-001: first task checkpoint is persisted with base SHA and original file blobs', async () => {
+  const h = loadTaskRecord();
+  const row = await h.record(h.env, 'user-a', repo, taskId, {
+    status: 'running',
+    checkpoint: {
+      base_ref: 'main', base_sha: baseSha, branch: 'code/task-checkpoint',
+      files: { 'src/app.js': { base_blob_sha: originalBlob }, '../.env': { base_blob_sha: originalBlob } }
+    }
+  });
+  assert.equal(row.checkpoint.base_sha, baseSha);
+  assert.equal(row.checkpoint.base_ref, 'main');
+  assert.equal(row.checkpoint.branch, 'code/task-checkpoint');
+  assert.deepEqual(Object.keys(row.checkpoint.files), ['src/app.js']);
+  assert.equal(row.checkpoint.files['src/app.js'].base_blob_sha, originalBlob);
+});
+
+test('P2-CHECKPOINT-002: checkpoint base and first original blob are immutable across later updates', async () => {
+  const h = loadTaskRecord();
+  await h.record(h.env, 'user-a', repo, taskId, {
+    checkpoint: { base_ref: 'main', base_sha: baseSha, branch: 'code/task-checkpoint', files: { 'src/app.js': { base_blob_sha: originalBlob } } }
+  });
+  const conflict = await h.record(h.env, 'user-a', repo, taskId, {
+    checkpoint: { base_ref: 'main', base_sha: 'c'.repeat(40), branch: 'code/other', files: {} }
+  });
+  assert.equal(conflict, null);
+  const updated = await h.record(h.env, 'user-a', repo, taskId, {
+    checkpoint_files: [
+      { path: 'src/app.js', base_blob_sha: 'd'.repeat(40) },
+      { path: 'src/new.js', base_blob_sha: null }
+    ]
+  });
+  assert.equal(updated.checkpoint.base_sha, baseSha);
+  assert.equal(updated.checkpoint.files['src/app.js'].base_blob_sha, originalBlob);
+  assert.equal(updated.checkpoint.files['src/new.js'].base_blob_sha, null);
+});
+
+test('P2-CHECKPOINT-003: task checkpoint snapshot only returns requested task-owned files', async () => {
+  const start = worker.indexOf('async function codeTaskCheckpointSnapshot(');
+  const end = worker.indexOf('async function codeTaskLoad(', start);
+  assert.ok(start >= 0 && end > start);
+  const checkpoint = {
+    version: 1, base_ref: 'main', base_sha: baseSha, branch: 'code/task-checkpoint',
+    files: { 'src/app.js': { base_blob_sha: originalBlob }, 'src/other.js': { base_blob_sha: 'e'.repeat(40) } }
+  };
+  const sandbox = {
+    codeTaskLoad: async () => ({ checkpoint }),
+    codePathOk: value => typeof value === 'string' && !!value && !value.split('/').some(part => !part || part === '.' || part === '..'),
+    codePathProtected: () => false,
+    String, Array, Set, Object
+  };
+  vm.runInNewContext(worker.slice(start, end) + '\\nglobalThis.snapshot = codeTaskCheckpointSnapshot;', sandbox);
+  const selected = await sandbox.snapshot({}, 'user-a', repo, taskId, ['src/app.js']);
+  assert.deepEqual(Object.keys(selected.files), ['src/app.js']);
+  assert.equal(selected.base_sha, baseSha);
+  const unknown = await sandbox.snapshot({}, 'user-a', repo, taskId, ['src/not-owned.js']);
+  assert.equal(unknown, null);
+});
+
+test('P2-CHECKPOINT-004: rollback phases remain visible as distinct terminal states', () => {
+  const start = worker.indexOf('function codeTaskPhase(record)');
+  const end = worker.indexOf('function codeTaskPhaseLabel(', start);
+  assert.ok(start >= 0 && end > start);
+  const labelEnd = worker.indexOf('function codeRunIndexSummary(', end);
+  const sandbox = { Set, String };
+  vm.runInNewContext(worker.slice(start, labelEnd) + '\\nglobalThis.phase = codeTaskPhase; globalThis.label = codeTaskPhaseLabel;', sandbox);
+  assert.equal(sandbox.phase({ status: 'rolling_back' }), 'rolling_back');
+  assert.equal(sandbox.phase({ status: 'rolled_back' }), 'rolled_back');
+  assert.equal(sandbox.phase({ status: 'rollback_failed' }), 'rollback_failed');
+  assert.equal(sandbox.label('rolled_back'), '已回滚');
+  assert.equal(sandbox.label('rollback_failed'), '回滚失败');
+});

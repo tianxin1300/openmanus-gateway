@@ -763,7 +763,7 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
     const ref = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + old.branch));
     if (ref.ok) {
       if (!codeTaskMatches(old.task_id, body.task_id)) return { ok: false, conflict: true, status: 409, msg: "当前项目已有其他 task_id 的活动分支，请先完成或丢弃该任务。" };
-      if (!codeTaskId(old.task_id)) { old.task_id = taskId; await env.KV.put(key, JSON.stringify(old), { expirationTtl: 2592000 }); await codeTaskRecord(env, user, repo, taskId, { project, status: "running", stage: "branch_linked", branch: old.branch, base_branch: old.baseBranch || "main", base_sha: old.baseCommit || "", event: { type: "legacy_branch_linked", branch: old.branch } }); }
+      if (!codeTaskId(old.task_id)) { old.task_id = taskId; await env.KV.put(key, JSON.stringify(old), { expirationTtl: 2592000 }); await codeTaskRecord(env, user, repo, taskId, { project, status: "running", stage: "branch_linked", branch: old.branch, base_branch: old.baseBranch || "main", base_sha: old.baseCommit || "", checkpoint: { base_ref: old.baseBranch || "main", base_sha: old.baseCommit || "", branch: old.branch, files: {} }, event: { type: "legacy_branch_linked", branch: old.branch } }); }
       return { ok: true, active: true, existing: true, ...old };
     }
     if (ref.status !== 404) return { ok: false, msg: "检查已有临时分支失败，原记录已保留：" + (ref.msg || ("HTTP " + ref.status)) };
@@ -784,7 +784,7 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
     }
     return { ok: false, orphaned: false, branch: made.branch, msg: "临时分支记录保存失败，已清理刚创建的 GitHub 分支：" + (error && error.message || "KV 写入失败") };
   }
-  await codeTaskRecord(env, user, repo, taskId, { project, status: "running", stage: "branch_created", branch: record.branch, base_branch: record.baseBranch, base_sha: record.baseCommit, event: { type: "branch_created", branch: record.branch, base_sha: record.baseCommit } });
+  await codeTaskRecord(env, user, repo, taskId, { project, status: "running", stage: "branch_created", branch: record.branch, base_branch: record.baseBranch, base_sha: record.baseCommit, checkpoint: { base_ref: record.baseBranch, base_sha: record.baseCommit, branch: record.branch, files: {} }, event: { type: "branch_created", branch: record.branch, base_sha: record.baseCommit, checkpoint: true } });
   return { ok: true, active: true, ...record };
 }
 async function codeWorkbenchBranchCreate(env, user, body = {}) {
@@ -875,7 +875,7 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
       auditSaved = true;
     } else auditWarning = "临时分支记录已变化，未能确认操作者审计记录";
   } catch (auditError) { auditWarning = String(auditError && auditError.message || auditError).slice(0, 160); }
-  if (codeTaskId(current.task_id)) await codeTaskRecord(env, user, repo, current.task_id, { status: "running", stage: "editing", branch, event: { type: "file_saved", path, previous_sha: file.sha, new_sha: updated.sha, actor: String(user), audit_saved: auditSaved } });
+  if (codeTaskId(current.task_id)) await codeTaskRecord(env, user, repo, current.task_id, { status: "running", stage: "editing", branch, checkpoint_files: [{ path, base_blob_sha: file.sha }], event: { type: "file_saved", path, previous_sha: file.sha, new_sha: updated.sha, actor: String(user), audit_saved: auditSaved } });
   return { ok: true, saved: true, task_id: codeTaskId(current.task_id) || "", sha: updated.sha, url: saved.url || "", audit_saved: auditSaved, audit_warning: auditWarning };
 }
 async function codeWorkbenchBranchSaveFile(env, user, body = {}) {
@@ -1059,7 +1059,8 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   }
   if (!commitSha) return { ok: false, merged: true, msg: "GitHub 已合并，但读取合并提交 SHA 失败；临时分支保留，需人工核对。" };
   const history = await codeHistoryLoad(env, user, repo);
-  const row = { id: "workbench-" + Date.now().toString(36), task_id: record.task_id || "", kind: "commit", actor: String(user), repo, project: record.project, baseBranch: record.baseBranch, commit_sha: commitSha, previous_sha: previousSha, at: new Date().toISOString(), summary: String(body.summary || "开发台推送"), files, preview_url: record.preview_url || "" };
+  const checkpoint = await codeTaskCheckpointSnapshot(env, user, repo, record.task_id, files);
+  const row = { id: "workbench-" + Date.now().toString(36), task_id: record.task_id || "", kind: "commit", actor: String(user), repo, project: record.project, baseBranch: record.baseBranch, commit_sha: commitSha, previous_sha: previousSha, checkpoint, at: new Date().toISOString(), summary: String(body.summary || "开发台推送"), files, preview_url: record.preview_url || "" };
   try {
     await codeHistorySave(env, user, [row, ...history]);
   } catch (historyError) {
@@ -1221,7 +1222,11 @@ async function codeRollbackUnlocked(env, user, body) {
   const target = await codeGhApi(env, "https://api.github.com/repos/" + targetRepo + "/git/commits/" + encodeURIComponent(item.previous_sha));
   const targetTree = String(target.data && target.data.tree && target.data.tree.sha || "");
   if (!target.ok || !targetTree) return { ok: false, msg: "读取回滚目标版本失败：" + (target.msg || "没有 tree SHA") };
-  const rawPaths = Array.isArray(item.files) ? item.files.map((p) => String(p || "")) : [];
+  const checkpoint = item.checkpoint && item.checkpoint.version === 1 ? item.checkpoint : null;
+  if (checkpoint && (String(checkpoint.base_sha || "") !== String(item.previous_sha || "") || String(checkpoint.base_ref || "") !== base)) {
+    return { ok: false, status: 409, msg: "任务检查点与历史回滚基线不一致，已拒绝回滚。" };
+  }
+  const rawPaths = checkpoint ? Object.keys(checkpoint.files || {}) : (Array.isArray(item.files) ? item.files.map((p) => String(p || "")) : []);
   if (!rawPaths.length) return { ok: false, msg: "该历史记录没有可核验的文件清单，拒绝执行整仓库回滚" };
   // Revalidate the historical file list at the write boundary. Older history rows
   // may predate the sensitive-path guard; never let rollback restore secrets or
@@ -1249,6 +1254,15 @@ async function codeRollbackUnlocked(env, user, body) {
   const targetEntries = new Map((targetTreeData.data.tree || []).filter((x) => x.type === "blob").map((x) => [x.path, x]));
   const appliedEntries = new Map((appliedTreeData.data.tree || []).filter((x) => x.type === "blob").map((x) => [x.path, x]));
   const signature = (entry) => entry ? [entry.type, entry.mode, entry.sha].join(":") : "";
+  if (checkpoint) {
+    for (const path of changedPaths) {
+      const expected = checkpoint.files[path] && checkpoint.files[path].base_blob_sha;
+      const actual = targetEntries.get(path) ? targetEntries.get(path).sha : null;
+      if ((expected == null ? null : String(expected)) !== (actual == null ? null : String(actual))) {
+        return { ok: false, conflict: true, status: 409, msg: "任务检查点中的原始文件 SHA 与回滚基线不一致：" + path + "；未执行回滚。" };
+      }
+    }
+  }
   for (const path of changedPaths) {
     if (signature(currentEntries.get(path)) !== signature(appliedEntries.get(path))) {
       return { ok: false, conflict: true, msg: "文件 " + path + " 在该任务提交之后又发生变化，已拒绝回滚以保护后续用户改动；请先人工核对。" };
@@ -1289,8 +1303,28 @@ async function codeRollback(env, user, body) {
   const rows = await codeHistoryLoad(env, user, repo);
   const item = rows.find((x) => x.id === String(body && body.id || "")) || rows[Number(body && body.index)];
   if (!item || String(item.repo || "").toLowerCase() !== repo.toLowerCase()) return { ok: false, msg: "当前项目没有可回滚的历史记录" };
+  const taskId = codeTaskId(item.task_id);
+  if (taskId) {
+    const started = await codeTaskRecord(env, user, repo, taskId, { status: "rolling_back", stage: "rolling_back", event: { type: "rollback_started", history_id: item.id } }).catch(() => null);
+    if (!started) return { ok: false, pending: true, status: 503, msg: "无法持久化回滚开始状态，已停止回滚。" };
+  }
   const resolvedBody = { ...(body || {}), repo, id: item.id };
-  return codeWorkbenchWithLock(env, user, repo, "rollback", () => codeRollbackUnlocked(env, user, resolvedBody));
+  let result;
+  try { result = await codeWorkbenchWithLock(env, user, repo, "rollback", () => codeRollbackUnlocked(env, user, resolvedBody)); }
+  catch (error) { result = { ok: false, msg: String(error && error.message || error).slice(0, 300) }; }
+  if (taskId) {
+    try {
+      const finalRecord = await codeTaskRecord(env, user, repo, taskId, {
+        status: result.ok ? "rolled_back" : "rollback_failed", stage: result.ok ? "rolled_back" : "rollback_failed",
+        rollback_commit_sha: result.commit_sha || "", rollback_error: result.ok ? "" : String(result.msg || "rollback failed").slice(0, 300),
+        event: { type: result.ok ? "rollback_succeeded" : "rollback_failed", rollback_commit_sha: result.commit_sha || "", error: result.ok ? "" : String(result.msg || "rollback failed").slice(0, 300) }
+      });
+      if (!finalRecord) throw new Error("rollback result state not saved");
+    } catch (stateError) {
+      return { ...result, ok: false, pending: true, rollback_committed: !!result.ok, msg: "回滚结果已产生，但任务终态保存失败；请刷新核对任务记录，不能报告回滚完成。" };
+    }
+  }
+  return result;
 }
 const CODE_DEPLOY_WORKFLOW = "deploy-project.yml";
 const CODE_WORKER_DEPLOY_WORKFLOW = "deploy-worker.yml";
@@ -1323,11 +1357,14 @@ async function codeRunIndexLoad(env, user, repo) {
 }
 function codeTaskPhase(record) {
   const explicit = String(record && record.phase || "").trim().toLowerCase();
-  const allowed = new Set(["analysis", "modifying", "testing", "repairing", "queued", "completed", "failed", "cancelled"]);
+  const allowed = new Set(["analysis", "modifying", "testing", "repairing", "queued", "completed", "failed", "cancelled", "rolling_back", "rolled_back", "rollback_failed"]);
   const status = String(record && (record.status || record.state) || "").toLowerCase();
   const conclusion = String(record && record.conclusion || "").toLowerCase();
   if (status === "cancelled" || status === "canceled" || conclusion === "cancelled") return "cancelled";
-  if (["repairing", "rolling_back"].includes(status)) return "repairing";
+  if (status === "rolling_back") return "rolling_back";
+  if (status === "rolled_back") return "rolled_back";
+  if (status === "rollback_failed") return "rollback_failed";
+  if (status === "repairing") return "repairing";
   if (["applying", "partial", "awaiting_approval", "modifying"].includes(status)) return "modifying";
   if (status === "analysis") return "analysis";
   if (["verifying", "testing"].includes(status)) return "testing";
@@ -1340,7 +1377,7 @@ function codeTaskPhase(record) {
   return "queued";
 }
 function codeTaskPhaseLabel(phase) {
-  return ({ analysis: "正在分析", modifying: "正在修改", testing: "正在测试", repairing: "正在修复", queued: "等待执行", completed: "已完成", failed: "失败", cancelled: "已取消" })[phase] || "等待执行";
+  return ({ analysis: "正在分析", modifying: "正在修改", testing: "正在测试", repairing: "正在修复", rolling_back: "正在回滚", rolled_back: "已回滚", rollback_failed: "回滚失败", queued: "等待执行", completed: "已完成", failed: "失败", cancelled: "已取消" })[phase] || "等待执行";
 }
 function codeRunIndexSummary(record) {
   const repo = String(record.repo || "").trim();
@@ -1784,7 +1821,30 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
   if (!env.KV || !taskId || !scope || !codeRepoOk(env, scope)) return null;
   const key = codeTaskKey(user, scope, taskId), old = await env.KV.get(key, "json").catch(() => null) || {};
-  const { event, run_record, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
+  const { event, run_record, checkpoint, checkpoint_files, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
+  let savedCheckpoint = old.checkpoint && typeof old.checkpoint === "object" ? old.checkpoint : null;
+  if (checkpoint && typeof checkpoint === "object") {
+    const incomingBase = String(checkpoint.base_sha || ""), incomingBranch = String(checkpoint.branch || "");
+    if (savedCheckpoint && (String(savedCheckpoint.base_sha || "") !== incomingBase || String(savedCheckpoint.branch || "") !== incomingBranch)) return null;
+    if (!savedCheckpoint && /^[0-9a-f]{40}$/i.test(incomingBase) && /^code\/[A-Za-z0-9._/-]+$/.test(incomingBranch)) {
+      savedCheckpoint = { version: 1, base_ref: String(checkpoint.base_ref || "main"), base_sha: incomingBase, branch: incomingBranch, created_at: String(checkpoint.created_at || new Date().toISOString()), files: {} };
+      const initialFiles = checkpoint.files && typeof checkpoint.files === "object" ? checkpoint.files : {};
+      for (const [path, entry] of Object.entries(initialFiles)) {
+        if (!codePathOk(path) || codePathProtected(path) || !entry || typeof entry !== "object") continue;
+        const blob = entry.base_blob_sha == null ? null : String(entry.base_blob_sha);
+        if (blob === null || /^[0-9a-f]{40}$/i.test(blob)) savedCheckpoint.files[path] = { base_blob_sha: blob };
+      }
+    }
+  }
+  if (savedCheckpoint && Array.isArray(checkpoint_files)) {
+    const files = { ...(savedCheckpoint.files || {}) };
+    for (const entry of checkpoint_files) {
+      const path = String(entry && entry.path || ""), blob = entry && entry.base_blob_sha;
+      if (!codePathOk(path) || codePathProtected(path) || (blob != null && !/^[0-9a-f]{40}$/i.test(String(blob)))) continue;
+      if (!Object.prototype.hasOwnProperty.call(files, path)) files[path] = { base_blob_sha: blob == null ? null : String(blob) };
+    }
+    savedCheckpoint = { ...savedCheckpoint, files };
+  }
   if (run_record && run_record.request_id) {
     const linkedRuns = [{ request_id: String(run_record.request_id), task_id: String(run_record.task_id || taskId), kind: run_record.kind || "", workflow: run_record.workflow || "", run_id: String(run_record.run_id || ""), status: run_record.status || "", conclusion: run_record.conclusion || null, run_url: run_record.run_url || "", log_key: run_record.log_key || "", head_sha: run_record.head_sha || "", ref: run_record.ref || run_record.branch || "" }];
     if (Array.isArray(run_record.runs)) run_record.runs.forEach(child => {
@@ -1794,9 +1854,19 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
     linkedRuns.forEach(item => { const at = runs.findIndex(x => x.request_id === item.request_id); if (at >= 0) runs[at] = { ...runs[at], ...item }; else runs.unshift(item); });
   }
   if (event && typeof event === "object") events.push({ type: String(event.type || fields.stage || fields.status || "updated"), at: new Date().toISOString(), ...event });
-  const record = { ...old, ...fields, task_id: taskId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
+  const record = { ...old, ...fields, ...(savedCheckpoint ? { checkpoint: savedCheckpoint } : {}), task_id: taskId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
   await env.KV.put(key, JSON.stringify(record), { expirationTtl: 31536000 });
   return record;
+}
+async function codeTaskCheckpointSnapshot(env, user, repo, taskIdValue, paths) {
+  const task = await codeTaskLoad(env, user, repo, taskIdValue), checkpoint = task && task.checkpoint;
+  if (!checkpoint || checkpoint.version !== 1 || !Array.isArray(paths)) return null;
+  const files = {};
+  for (const rawPath of [...new Set(paths.map(value => String(value || "")))]) {
+    if (!codePathOk(rawPath) || codePathProtected(rawPath) || !Object.prototype.hasOwnProperty.call(checkpoint.files || {}, rawPath)) return null;
+    files[rawPath] = checkpoint.files[rawPath];
+  }
+  return { version: 1, base_ref: checkpoint.base_ref, base_sha: checkpoint.base_sha, branch: checkpoint.branch, created_at: checkpoint.created_at, files };
 }
 async function codeTaskLoad(env, user, repo, taskIdValue) {
   const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
@@ -2799,6 +2869,18 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   const warn = [...new Set(final.done.map((d) => d.path))].flatMap((p) => codeBalanceWarn(files[p], final.out[p]).map((w) => p + " 的 " + w + " 数量和原来不一致"));
   const temp = await codeCreateTempBranch(env, proj.repo, proj.repo.split("/").pop(), branch);
   if (!temp.ok) return { ok: false, reply: "❌ 不能为「" + tag + "」创建独立临时分支：" + temp.msg };
+  const checkpointFiles = Object.fromEntries([...new Set(final.done.map((d) => d.path))].map((path) => [path, { base_blob_sha: baseSha[path] || null }]));
+  try {
+    const checkpointRecord = await codeTaskRecord(env, user, scopeRepo, taskId, {
+      status: "running", stage: "checkpoint_created", branch: temp.branch, base_branch: temp.base, base_sha: temp.sha,
+      checkpoint: { base_ref: temp.base, base_sha: temp.sha, branch: temp.branch, files: checkpointFiles },
+      event: { type: "checkpoint_created", base_ref: temp.base, base_sha: temp.sha, branch: temp.branch, paths: Object.keys(checkpointFiles) }
+    });
+    if (!checkpointRecord || !checkpointRecord.checkpoint) throw new Error("任务检查点未能持久化");
+  } catch (checkpointError) {
+    const removed = await codeDeleteBranch(env, proj.repo, temp.branch).catch(() => ({ ok: false }));
+    return { ok: false, task_id: taskId, checkpoint_failed: true, branch_deleted: !!removed.ok, reply: "❌ 任务检查点保存失败，已停止暂存和后续写入" + (removed.ok ? "并清理临时分支。" : "；临时分支清理也未确认，请人工核对。") };
+  }
   const pendingId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + "-" + Math.random().toString(36).slice(2));
   const stagedPaths = [...new Set(final.done.map((d) => d.path))];
   for (const path of stagedPaths) {
@@ -2951,7 +3033,7 @@ async function codeConfirm(env, user, yes, input = {}) {
     if (!paths.length) {
       const merged = await codeMergeTempBranch(env, pend.repo, pend.branch, pend.baseBranch || String(env.CODE_PUSH_BRANCH || "main"), "AI: " + pend.summary);
       if (!merged.ok) return await finish("conflict", { ok: false, pending: true, conflict: true, reply: "冲突解决后仍无法合并：" + merged.msg }, pend.edits);
-      const rows = await codeHistoryLoad(env, user, pend.repo), record = { id: "push-" + Date.now().toString(36), task_id: pend.task_id || "", repo: pend.repo, project: pend.project, baseBranch: pend.baseBranch || "main", commit_sha: String((merged.data && merged.data.sha) || ""), previous_sha: pend.baseCommit || "", at: new Date().toISOString(), summary: pend.summary, files: Object.keys(files), preview_url: pend.preview_url || codeTempPreview(pend.branch, pend.repo) };
+      const rows = await codeHistoryLoad(env, user, pend.repo), checkpoint = await codeTaskCheckpointSnapshot(env, user, pend.repo, pend.task_id, Object.keys(files)), record = { id: "push-" + Date.now().toString(36), task_id: pend.task_id || "", repo: pend.repo, project: pend.project, baseBranch: pend.baseBranch || "main", commit_sha: String((merged.data && merged.data.sha) || ""), previous_sha: pend.baseCommit || "", checkpoint, at: new Date().toISOString(), summary: pend.summary, files: Object.keys(files), preview_url: pend.preview_url || codeTempPreview(pend.branch, pend.repo) };
       await codeHistorySave(env, user, pend.repo, [record, ...rows]);
       const removed = await codeDeleteBranch(env, pend.repo, pend.branch);
       return await finish("applied", { ok: true, pushed: true, consumed: true, status: "applied", merged: true, commit_sha: record.commit_sha, branch_deleted: !!removed.ok, history_id: record.id, reply: "✅ 冲突已解决并合并到 " + (pend.baseBranch || "main") }, []);
@@ -2974,7 +3056,7 @@ async function codeConfirm(env, user, yes, input = {}) {
     if (!merged.ok) return await finish("conflict", { ok: false, pending: true, conflict: true, status: "conflict", reply: lines.join("\n") + "\n❌ 临时分支未能合并到 " + (pend.baseBranch || "main") + "：" + merged.msg + "。临时分支仍保留，可重试或删除。" }, pend.edits);
     const commitSha = String((merged.data && merged.data.sha) || "");
     const rows = await codeHistoryLoad(env, user, pend.repo);
-    const record = { id: "push-" + Date.now().toString(36), task_id: pend.task_id || "", actor: String(user), repo: pend.repo, project: pend.project, baseBranch: pend.baseBranch || "main", commit_sha: commitSha, previous_sha: pend.baseCommit || "", at: new Date().toISOString(), summary: pend.summary, files: paths, preview_url: pend.preview_url || codeTempPreview(pend.branch, pend.repo) };
+    const checkpoint = await codeTaskCheckpointSnapshot(env, user, pend.repo, pend.task_id, paths), record = { id: "push-" + Date.now().toString(36), task_id: pend.task_id || "", actor: String(user), repo: pend.repo, project: pend.project, baseBranch: pend.baseBranch || "main", commit_sha: commitSha, previous_sha: pend.baseCommit || "", checkpoint, at: new Date().toISOString(), summary: pend.summary, files: paths, preview_url: pend.preview_url || codeTempPreview(pend.branch, pend.repo) };
     await codeHistorySave(env, user, pend.repo, [record, ...rows]);
     const removed = await codeDeleteBranch(env, pend.repo, pend.branch);
     return await finish("applied", { ok: true, pushed: true, consumed: true, status: "applied", merged: true, commit_sha: commitSha, branch_deleted: !!removed.ok, history_id: record.id, reply: lines.join("\n") + "\n✅ 已合并到 " + (pend.baseBranch || "main") + (removed.ok ? "，临时分支已删除。" : "；临时分支删除失败，请稍后清理：" + removed.msg) }, []);
