@@ -1100,3 +1100,10 @@ npm test
 - 合并后 Pages Preview check 成功；diag-report run 46557515334 成功并生成诊断报告提交 86b337b。
 - 第 1～5 项的专属证据已记录于阶段章程；第 6 项代码补全仍在盘点/正式验收前，不标记完成。
 - Cloudflare Workers Build 外部 check 在 PR head 上长期 pending；未声称通过。它不在当前可见活动 ruleset 中，branch protection 读取接口受限（403）。
+
+## 2026-12-01 合并状态更新
+- 第8项主实现已随 PR #239 合并到 main，merge SHA：`897139675a5917665a26a623826857ca903985e6`（2026-12-01 12:41:19 UTC）。
+- 合并后 main test-project run：`46648634538`，success。
+- 不可变任务检查点与回滚保护的主功能不再重复实现；PR #233/#240 仅作为差异审查素材。
+- 独立安全修复 PR #255（KV 读取异常 fail-closed）仍在验收中，不能提前标记完成或合并。
+- 手动 Cloudflare runtime E2E run `46649244062` 因隔离 KV namespace API 返回 HTTP 404 `namespace not found` 失败；这是测试环境绑定问题，不是产品功能通过证据。生产 Cloudflare 资源未修改。
