@@ -369,17 +369,23 @@ test('P2-PERM-013: main merge route wrapper requires explicit confirmation befor
 });
 
 
-test('P2-PERM-014: history rollback requires confirmation before lock acquisition', async () => {
+test('P2-PERM-014: history rollback is owner-gated and requires confirmation before history reads or lock acquisition', async () => {
   const policy = policyHelpers();
   let lockCalls = 0, rollbackCalls = 0, historyReads = 0;
   const rollback = load(sourceOf('async function codeRollback(env, user, body) {', 'const CODE_DEPLOY_WORKFLOW'), 'codeRollback', {
+    codeOwnerGuard: policy.codeOwnerGuard,
     codeRepoOk: () => true,
     codeRollbackConfirmation: policy.codeRollbackConfirmation,
     codeHistoryLoad: async () => { historyReads++; return [{ id: 'history-1', repo: 'owner/repo' }]; },
     codeWorkbenchWithLock: async (_env, _user, _repo, _operation, run) => { lockCalls++; return run(); },
     codeRollbackUnlocked: async () => { rollbackCalls++; return { ok: true }; }
   });
-  const env = {};
+  const env = { CODE_OWNER: 'owner' };
+  const nonOwner = await rollback(env, 'intruder', { repo: 'owner/repo', id: 'history-1', confirm_rollback: true });
+  assert.equal(nonOwner.status, 403);
+  assert.equal(historyReads, 0, 'non-owner must be rejected before reading rollback history');
+  assert.equal(lockCalls, 0, 'non-owner must be rejected before acquiring the rollback lock');
+  assert.equal(rollbackCalls, 0, 'non-owner must never reach the Git rollback');
   const denied = await rollback(env, 'owner', { repo: 'owner/repo', id: 'history-1' });
   assert.equal(denied.status, 409);
   assert.equal(denied.confirmation_required, true);
@@ -388,6 +394,7 @@ test('P2-PERM-014: history rollback requires confirmation before lock acquisitio
   assert.equal(rollbackCalls, 0);
   const accepted = await rollback(env, 'owner', { repo: 'owner/repo', id: 'history-1', confirm_rollback: true });
   assert.equal(accepted.ok, true);
+  assert.equal(historyReads, 1);
   assert.equal(lockCalls, 1);
   assert.equal(rollbackCalls, 1);
 });
