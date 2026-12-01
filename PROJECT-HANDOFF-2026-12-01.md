@@ -119,3 +119,44 @@
 - #239 当前仍不是第 8 项最终可合并候选：Cloudflare Workers Builds 外部 check failure，Build ID `2f09d76a-00e0-48c9-bdc0-8b65a60da140`，需只读查日志/来源/触发器。Cloudflare Pages check 在最近读取时仍 in_progress。未把这两项写成成功。
 - main 仍为 `c95d41f046953fe2e32031753f332d91e5a1cfeb`；本轮未合并、未生产部署。
 - 下一步：只读诊断该 Cloudflare Workers Build；同时补全第 8 项失败触发器矩阵（验证失败/超时/取消/预览失败/push 失败）与用户后续编辑保护的自动化证据。然后比较 #239/#240，去重后只保留一个最终候选。
+
+
+## 2026-12-01 12:12 UTC 续接更新：PR #239 失败根因已核实
+
+### PR #239 当前状态
+
+- 当前 head：`1bf4fb9d3de069a74e1e5ebb284a6548135c6178`，Open + Draft，未合并。
+- main SHA：`c95d41f046953fe2e32031753f332d91e5a1cfeb`，本轮未变。
+- 当前 Worker blob：`8a5fdb50d86fa092464c6903b6f2e573597b5071`，与真实 Worker E2E 成功验证的 `0e020373cc69a92a27f089a8c2e567d7011f0a7a` 相同；之后只修复测试断言和更新文档。
+
+### 最近失败不是同一个根因
+
+- `46639446482`：自动回滚函数替换留下重复旧代码，测试抽取出现 `Illegal return statement`；`82b52aac` 已清理重复块并在共享 Workbench 锁内串行化 HEAD 检查和分支清理。
+- `46637200026`、`46637356853`：自动回滚结果文案与静态断言不一致；已修正。
+- `46640856264`：验收文档误用了“截图”一词，触发文档约束测试；后续已改写。
+- `46640953090`：Cloudflare edge HTML 404 使独立 Worker E2E 失败；增加有界 edge retry/readiness 后，最新 Worker E2E 通过。
+- `46641307263`：新增静态断言存在非法正则转义；`c2fefc74` 第一次修正仍过度转义，导致 `46642171948` 仍 1 项失败；`1bf4fb9d` 最终按真实源字符串修正。
+- 不得把以上中间失败 run 记作成功，也不要继续对同一行做未经本地验证的逐次提交。
+
+### 最新验证
+
+- [test-project run 46642496373](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46642496373)：**682/682 Node tests**，0 fail/0 skipped；Build success；四设备 Playwright 全部通过；GitHub lifecycle E2E 和 Workbench merge/CAS E2E success。
+- [Pages branch preview run 46642534367](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46642534367)：curl HTTP 200 + Playwright HTTP 200。
+- [Cloudflare Worker runtime E2E run 46641378762](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46641378762)：**110/110 live checks**；真实 Worker routes、DO lock contention/renew/release、KV persistence、isolated GitHub merge 通过；main SHA 未变，临时资源清理完成。其 Worker blob 与当前 PR head 相同。
+- Cloudflare Pages external check success。
+
+### Cloudflare Workers Builds check 只读诊断
+
+- 当前 head 外部 check Build ID：`c083d411-d1ad-4da0-b66f-a092a4820d39`。
+- 只读诊断 run [46643622942](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46643622942)，artifact `cloudflare-build-c083d411-readonly-diagnostic`。
+- Build 来源是临时 E2E 分支 `e2e-workbench-merge-46642496373-1-base`，不是 PR 分支自身的 Worker preview build；其临时 trigger 在 E2E cleanup 时删除。
+- Cloudflare 日志：`npm run build` 成功，`npx wrangler preview` 因缺少 `previews.kv_namespaces` 失败；Cloudflare 最终状态 `stopped/cancelled`。输出中的 KV ID `b7af651ce05a42049c6da51921ccbcd7` 未确认是隔离 namespace，禁止直接复用，避免生产 KV 暴露给 Preview。
+- Worker Preview 列表已登记 PR 分支且 auto_build=true；本次失败是临时 E2E 分支的 Preview KV 配置缺失。未修改生产配置或生产资源。
+- 该外部 check 仍标记 failure；不许将其说成通过。若后续要修，先建立/确认独立 Preview KV namespace，或排除临时 E2E 分支自动构建。
+
+### 下一步边界
+
+1. PR #239 保持 Draft，不合并、不生产部署；当前仓库 CI / Pages / Worker runtime 证据已齐。
+2. 先处理 Cloudflare Preview 的隔离 KV 配置策略；不能使用生产 KV ID。
+3. 随后回到 14 项路线继续做 PR/分支去重、缺口验证；不得重复第 8 项已验证的 Worker 代码修复。
+4. 新提交前先读失败日志、确认根因、审阅整组 diff，并在本地/针对性测试验证后一次性提交；不要逐次修正单个断言触发重复 CI。
