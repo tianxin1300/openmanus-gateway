@@ -40,7 +40,7 @@ function failedPending(overrides = {}) {
   };
 }
 
-function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cleared: true } } = {}) {
+function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cleared: true }, branchHeadSha = '' } = {}) {
   const pending = failedPending();
   const verificationRun = (runs || [{ id: 101, name: 'verify-project · verify-request-1', status: 'completed', conclusion: 'failure', html_url: 'https://github.com/run/101', head_sha: 'a'.repeat(40) }])[0];
   const calls = [];
@@ -56,6 +56,7 @@ function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cle
       }] }
     };
     if (url.endsWith('/actions/runs/101')) return { ok: true, data: { conclusion: verificationRun.conclusion || 'failure' } };
+    if (url.includes('/git/ref/')) return { ok: true, data: { object: { sha: branchHeadSha || verificationRun.head_sha || 'a'.repeat(40) } } };
     if (url.endsWith('/actions/runs/101/jobs?per_page=30')) return {
       ok: true, data: { jobs: [{ id: 202, conclusion: 'failure', steps: [{ name: 'npm test', conclusion: 'failure' }] }] }
     };
@@ -101,6 +102,7 @@ function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cle
       codeGhApi, codePendingUpdate, codeAutoDebugRepair, codePendingDiscard,
       codeVerifyErrorLines, CODE_VERIFY_WORKFLOW: 'verify-project.yml',
       codeTaskId: value => String(value || ''),
+      codeGitRefUrl: (_repo, ref) => 'https://api.github.com/git/ref/' + ref,
       codeTaskRecord: async (_env, _user, _repo, taskId, patch) => ({ task_id: taskId, ...patch }),
       codeTempPreview: () => 'https://code-task.zhineng-et5.pages.dev',
       rand: () => 'abc123'
@@ -122,6 +124,25 @@ test('P2-AUTO-RUNTIME-004: cancelled or timed-out verification safely rolls back
     assert.ok(h.calls.some(call => call[0] === 'discard'), conclusion);
     assert.ok(h.calls.some(call => call[0] === 'kv.put' && String(call[1]).includes('code:auto-debug-result:')), conclusion);
   }
+});
+
+test('P2-AUTO-RUNTIME-006: later user edits on the task branch prevent automatic rollback deletion', async () => {
+  const h = tickHarness({
+    diagnostics: false,
+    branchHeadSha: 'c'.repeat(40),
+    runs: [{
+      id: 101, name: 'verify-project · verify-request-1', status: 'completed',
+      conclusion: 'cancelled', html_url: 'https://github.com/run/101', head_sha: 'a'.repeat(40)
+    }]
+  });
+  const result = await h.invoke(h.env, 'user-1', h.pending.repo, h.pending);
+  assert.equal(result.rolled_back, undefined);
+  assert.equal(result.rollback_failed, true);
+  assert.equal(result.rollback_conflict, true);
+  assert.ok(result.pending);
+  assert.equal(result.pending.status, 'rollback_failed');
+  assert.equal(h.calls.some(call => call[0] === 'discard'), false);
+  assert.ok(h.calls.some(call => call[0] === 'task.record' && call[2] === 'rollback_failed'));
 });
 
 test('P2-AUTO-RUNTIME-005: cancelled verification retains pending branch when cleanup fails', async () => {
