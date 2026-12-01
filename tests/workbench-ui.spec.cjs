@@ -642,13 +642,16 @@ test("mobile editor previews, accepts, safely undoes, and shows saved AI complet
   const editor = page.locator("#wb-editor textarea");
   await expect(editor).toBeVisible();
   await page.evaluate(() => setAuthToken("playwright-ui-token"));
-  const cursor = await editor.evaluate(el => {
-    const at = el.value.indexOf("原始说明");
-    el.setSelectionRange(at, at);
-    return at;
+  const selection = await editor.evaluate(el => {
+    const start = el.value.indexOf("原始说明");
+    const end = start + "原始说明".length;
+    el.setSelectionRange(start, end);
+    return { start, end };
   });
+  const cursor = selection.start;
+  const selectionEnd = selection.end;
   const original = await editor.inputValue();
-  const inserted = original.slice(0, cursor) + "// AI completion suggestion\\nconst completed = true;" + original.slice(cursor);
+  const inserted = original.slice(0, cursor) + "// AI completion suggestion\\nconst completed = true;" + original.slice(selectionEnd);
 
   await page.locator("#wb-complete").click();
   await expect.poll(() => state.completionCount).toBe(1);
@@ -656,9 +659,9 @@ test("mobile editor previews, accepts, safely undoes, and shows saved AI complet
     repo: REPO,
     path: "README.md",
     ref: BRANCH,
-    cursor,
+    cursor: selectionEnd,
     selection_start: cursor,
-    selection_end: cursor,
+    selection_end: selectionEnd,
     content: original
   });
   await expect(page.locator("#wb-res pre")).toContainText("const completed = true;");
@@ -675,7 +678,7 @@ test("mobile editor previews, accepts, safely undoes, and shows saved AI complet
   await expect(apply).toHaveText("建议已过期");
   await expect(page.locator("#wb-state")).toContainText("光标或选区已变化");
 
-  await editor.evaluate((el, at) => el.setSelectionRange(at, at), cursor);
+  await editor.evaluate((el, range) => el.setSelectionRange(range.start, range.end), { start: cursor, end: selectionEnd });
   await page.locator("#wb-complete").click();
   await expect.poll(() => state.completionCount).toBe(2);
   await expect(apply).toHaveText("插入补全");
