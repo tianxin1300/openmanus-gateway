@@ -48,8 +48,11 @@ jobs:
           import json
           d=json.load(open('/tmp/cf-build.json'))
           r=d.get("result") or {}
-          keys=("id","status","build_outcome","created_on","modified_on","started_on","ended_on","environment","source","build_command","deployment_uuid","build_uuid")
+          keys=("build_uuid","status","build_outcome","created_on","modified_on","initializing_on","running_on","stopped_on")
           out={k:r.get(k) for k in keys if k in r}
+          m=r.get("build_trigger_metadata") or {}
+          meta_keys=("branch","commit_hash","commit_message","build_command","deploy_command","build_trigger_source","provider_type","repo_name","root_directory")
+          out["build_trigger_metadata"]={k:m.get(k) for k in meta_keys if k in m}
           out["api_success"]=d.get("success")
           out["errors"]=d.get("errors") or []
           print(json.dumps(out,ensure_ascii=False,indent=2))
