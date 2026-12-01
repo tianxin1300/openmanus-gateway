@@ -74,7 +74,6 @@ jobs:
           [vars]
           CODE_OWNER = "workbench-e2e"
           CODE_REPOS = "$GITHUB_REPOSITORY"
-          WORKBENCH_E2E_SECRET = "$WORKBENCH_E2E_SECRET"
 
           [[kv_namespaces]]
           binding = "KV"
@@ -111,8 +110,10 @@ jobs:
 
           npx --yes wrangler@4 deploy --config wrangler.e2e.toml 2>&1 | tee /tmp/wrangler-e2e-deploy.log
           echo "DO_PROVISIONED=true" >> "$GITHUB_ENV"
+          # Store credentials as Worker secrets, never as plaintext Wrangler vars.
+          printf '%s' "$WORKBENCH_E2E_SECRET" | npx --yes wrangler@4 secret put WORKBENCH_E2E_SECRET --config wrangler.e2e.toml
           printf '%s' "$GITHUB_TOKEN" | npx --yes wrangler@4 secret put GH_PAT --config wrangler.e2e.toml
-          # Publish once more so the active Worker version includes the newly uploaded GH_PAT secret.
+          # Publish once so the active Worker version includes both uploaded secrets.
           npx --yes wrangler@4 deploy --config wrangler.e2e.toml
           sleep 2
           WORKER_URL="$(grep -Eo 'https://[A-Za-z0-9.-]+\.workers\.dev' /tmp/wrangler-e2e-deploy.log | tail -n 1)"
