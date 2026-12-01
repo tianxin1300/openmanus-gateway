@@ -306,3 +306,12 @@
 - 本次代码整改：未授权，未作为审计交付的一部分。
 - 后续整改路线：已定义，全部待执行。
 - 生产部署 / main 合并：未执行。
+
+
+## 2026-12-01 23:09 UTC — 第7项秘密隔离整改进度（PR #319）
+
+- PR [#319](https://github.com/tianxin1300/openmanus-gateway/pull/319) 在临时分支 `hardening/secret-isolation-20261202`，Draft / 未合并。
+- 已有最小修复：`workbench-cloudflare-e2e.yml` 中生成的 `WORKER_TEST_TOKEN` 与 `WORKBENCH_E2E_SECRET` 在 export / GITHUB_ENV / 工具暴露前立即 mask；删除将 `WORKBENCH_E2E_SECRET` 写入 Wrangler 明文 `[vars]` 的配置，改为 stdin 传给 `wrangler secret put`。新增 3 个静态回归测试。
+- PR run [46764226040](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46764226040)：Node tests、build、四设备 UI E2E、GitHub PR lifecycle E2E success；Workbench merge transaction E2E 因运行期间 main SHA 从 `6924365...` 变化为 `7968759...` 而失败。该失败是并发基线变化，不能作为秘密隔离测试失败，也不能将整条 PR CI 记为通过。
+- 同一 PR 的 Cloudflare Workers Build UUID `b5bbf101-da9c-4b55-be75-ccdc0a20c32b` 为 failure，尚未通过 Cloudflare API 取详情/日志；状态未定性。
+- **第7项仍判定未完成。** 仍需检查其它 workflow（尤其 `.github/workflows/code-auto-debug-cloudflare-e2e.yml`）以及 stdout、stderr、JSON、异常、summary、artifact、PR 等输出面；需要唯一 canary 的端到端扫描、失败阻断、cleanup 证明和真实隔离 E2E。
