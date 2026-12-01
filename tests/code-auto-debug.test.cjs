@@ -196,17 +196,18 @@ test('P2-AUTO-012: exhausted auto-repair records rollback_failed when cleanup fa
 });
 
 
+
 test('P2-TEST-CLOSURE-001: verification diagnostics publish the failing TAP test and redact secrets in a bounded Check Run', async () => {
   const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'verify-project.yml'), 'utf8');
   const stepStart = workflow.indexOf('- name: Publish bounded failure diagnostics');
   const scriptMarker = workflow.indexOf('script: |', stepStart);
-  const scriptStart = workflow.indexOf('\\n', scriptMarker) + 1;
-  const scriptEnd = workflow.indexOf('\\n      - name: Write verification summary', scriptStart);
+  const scriptStart = workflow.indexOf('\n', scriptMarker) + 1;
+  const scriptEnd = workflow.indexOf('\n      - name: Write verification summary', scriptStart);
   assert.ok(stepStart >= 0 && scriptMarker > stepStart && scriptEnd > scriptStart, 'diagnostic script block must exist');
   const script = workflow.slice(scriptStart, scriptEnd)
-    .split(/\\r?\\n/)
+    .split(/\r?\n/)
     .map(line => line.startsWith('            ') ? line.slice(12) : line)
-    .join('\\n');
+    .join('\n');
   const commandLogs = {
     '/tmp/verify-install.log': '',
     '/tmp/verify-test.log': [
@@ -217,11 +218,11 @@ test('P2-TEST-CLOSURE-001: verification diagnostics publish the failing TAP test
       '  error: Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456',
       '  expected: 2',
       '  actual: 3'
-    ].join('\\n'),
+    ].join('\n'),
     '/tmp/verify-build.log': ''
   };
   const created = [];
-  await vm.runInNewContext('(async () => {\\n' + script + '\\n})()', {
+  await vm.runInNewContext('(async () => {\n' + script + '\n})()', {
     require: name => {
       assert.equal(name, 'node:fs');
       return {
@@ -239,8 +240,8 @@ test('P2-TEST-CLOSURE-001: verification diagnostics publish the failing TAP test
   assert.equal(created[0].external_id, 'verify-req-001');
   assert.equal(created[0].conclusion, 'failure');
   assert.match(created[0].output.summary, /not ok 2 - P2-AUTO-RUNTIME-004: named failing test/);
-  assert.match(created[0].output.summary, /tests\\/example\\.test\\.cjs:42:1/);
-  assert.match(created[0].output.summary, /Bearer \\[REDACTED\\]/);
+  assert.match(created[0].output.summary, /tests\/example\.test\.cjs:42:1/);
+  assert.match(created[0].output.summary, /Bearer \[REDACTED\]/);
   assert.doesNotMatch(created[0].output.summary, /abcdefghijklmnopqrstuvwxyz123456/);
   assert.ok(created[0].output.summary.length <= 50000);
 });
