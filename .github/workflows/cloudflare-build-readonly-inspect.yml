@@ -1,0 +1,51 @@
+name: cloudflare-build-readonly-inspect-pr319
+on:
+  push:
+    branches:
+      - diagnostics/cloudflare-build-inspect-b5bb-20261202
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect Cloudflare Workers Build using repository secrets
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BUILD_UUID: b5bbf101-da9c-4b55-be75-ccdc0a20c32b
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/builds/builds/$BUILD_UUID"
+          code="$(curl -sS -o /tmp/build.json -w '%{http_code}' "$base" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN")"
+          echo "Build API HTTP: $code"
+          test "$code" = 200
+          python3 - <<'PY'
+          import json
+          d=json.load(open('/tmp/build.json')); r=d.get('result') or {}; m=r.get('build_trigger_metadata') or {}
+          keys=('build_uuid','status','build_outcome','created_on','modified_on','initializing_on','running_on','stopped_on')
+          meta=('branch','commit_hash','commit_message','build_command','deploy_command','build_trigger_source','provider_type','repo_name')
+          print(json.dumps({**{k:r.get(k) for k in keys if k in r},'metadata':{k:m.get(k) for k in meta if k in m},'api_errors':d.get('errors') or []},ensure_ascii=False,indent=2))
+          PY
+          code="$(curl -sS -o /tmp/logs.json -w '%{http_code}' "$base/logs" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN")"
+          echo "Logs API HTTP: $code"
+          if [ "$code" = 200 ]; then
+            python3 - <<'PY' | tee /tmp/log-extract.txt
+          import json,re
+          d=json.load(open('/tmp/logs.json')); r=d.get('result') or {}; lines=r.get('lines') or []
+          redactions=[(re.compile(r'(?i)(authorization\\s*:\\s*bearer\\s+)\\S+'),r'\\1[REDACTED]'),(re.compile(r'(?i)(token|secret|password|api[_-]?key)(\\s*[:=]\\s*)[^\\s,;]+'),r'\\1\\2[REDACTED]'),(re.compile(r'\\b[A-Fa-f0-9]{32,}\\b'),'[REDACTED_HEX]')]
+          for item in lines:
+            line=' '.join(map(str,item)) if isinstance(item,list) else str(item)
+            for rx,repl in redactions: line=rx.sub(repl,line)
+            print(line[:1200])
+          for e in r.get('events') or []:
+            print('EVENT '+json.dumps({k:e.get(k) for k in ('type','started_on','ended_on') if k in e},ensure_ascii=False))
+          print('truncated:',r.get('truncated'),'cursor_present:',bool(r.get('cursor')))
+          PY
+          else
+            echo "Build log endpoint returned HTTP $code; body suppressed."
+          fi
