@@ -82,7 +82,8 @@
 - PR #233 旧 head 0421b36：run 46575624341，668/668 Node，四设备 Playwright、GitHub lifecycle、Workbench merge E2E 通过；Pages Preview run 46575679479 HTTP 200。不能替代 #239/#240 当前 head。
 - 已修失败：#233 run 46567965542 正则语法错误；#240 run 46617644196 KV fixture 空 env、46619083851 测试沙箱漏 helper、46620596784 Workbench fixture 漏 checkpoint helper。分别在后续 run 修复。
 - 当前 main SHA c95d41f 的 Workers Builds failure：Build ID 50f24b82-f580-49a5-b9ce-dfba6543183f，根因未诊断。必须先读日志，不能猜测。
-- #239/#240 最新 head 的全量 CI 尚未证实；不得复用旧 head 结果。
+- PR #239 head 9326ca31 的 test-project run 46615839621 failure：671 tests，669 pass、2 fail、0 skipped。失败名已从原始日志定位：`ACCEPTANCE WORKBENCH-SAVE-CAS-01: editor saves share the repository lock and reject stale file SHA`（tests/workbench-acceptance.test.cjs:354，实际 false、预期 true）；`WB-REVIEW-03: successful file save records actor, path and old/new SHA`（tests/workbench-behavior.test.cjs:232，实际 false、预期 true）。失败均发生在 Execute tests，Build/Preview/Playwright 被 skipped；不得合并 #239 当前版本。
+- PR #240 当前 head b9c6c2b4 的 test-project run 46622047300 success：669/669 Node tests、0 fail、0 skipped；Build、Pages Preview、四设备 Playwright、GitHub lifecycle E2E、Workbench merge/CAS E2E 全部 success。独立 Pages Preview run 46622072354 success，curl/Playwright HTTP 200。该证据与当前 head SHA 一致。
 
 ## 7. 下一步执行顺序
 1. 只读调查 main Workers Build ID 50f24b82-f580-49a5-b9ce-dfba6543183f，确认 source ref、trigger、状态、失败 step；只 GET，不改 Cloudflare 资源。
