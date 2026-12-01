@@ -160,3 +160,17 @@
 2. 先处理 Cloudflare Preview 的隔离 KV 配置策略；不能使用生产 KV ID。
 3. 随后回到 14 项路线继续做 PR/分支去重、缺口验证；不得重复第 8 项已验证的 Worker 代码修复。
 4. 新提交前先读失败日志、确认根因、审阅整组 diff，并在本地/针对性测试验证后一次性提交；不要逐次修正单个断言触发重复 CI。
+
+
+## 2026-12-01 12:22 UTC：PR #239 Cloudflare Worker Preview 根因最终确认
+
+- 最新 PR #239 head（截至本节记录前）：`fc41a0075e933af400f77edc8e8e141f7be3319a`；PR Open + Draft，未合并；main 仍为 `c95d41f046953fe2e32031753f332d91e5a1cfeb`。
+- 当前 head test-project run [46644091190](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46644091190)：**682/682 Node tests**，0 fail/0 skipped；Build、四设备 Playwright、GitHub lifecycle E2E、Workbench merge/CAS E2E 全成功。
+- 同一 head Pages branch preview run [46644162310](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46644162310)：curl HTTP 200 + Playwright HTTP 200。
+- 当前 Worker blob 与独立 runtime E2E 成功 head 相同；真实 Worker run [46641378762](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46641378762)：110/110 live checks，main 未变，临时资源清理完成。
+- 最新 Cloudflare Workers Builds check Build ID：`446ab2a4-634f-4e29-a579-6aece100efa9`；只读诊断 run [46645364036](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46645364036)，artifact `cloudflare-build-446ab2a4-readonly-diagnostic`。
+- 这次 Build metadata 的 source branch 是 PR 分支 `workbench/task-checkpoint-rollback-hardening-20261201`，trigger 未删除。日志明确 `npm run build` 成功，`npx wrangler preview` 因缺少 `previews.kv_namespaces` block 失败。
+- PR 分支与 main 的 `wrangler.toml` blob SHA 相同，均没有 Preview KV block；现有 `[[kv_namespaces]]` ID `b7af651ce05a42049c6da51921ccbcd7` 是生产配置引用，禁止直接复用到 Preview。
+- 前一个 Build `c083d411` 来自临时 E2E 分支，也遇到同一缺少 Preview KV 配置问题；但不能把它与当前 PR 分支 Build 混为一谈。当前 PR Build `446ab2a4` 已明确证明 PR 分支自身的 Cloudflare Preview 配置缺口。
+- 当前没有修改 Cloudflare 资源、生产 Worker、生产 KV 或 `wrangler.toml`。安全修复需要先建立独立 Preview KV namespace 并将其绑定到 `previews.kv_namespaces`，或明确排除该 PR 分支 Worker Preview 自动构建；需要用户授权 Cloudflare 资源/配置写操作后才能实施。
+- 结论：PR #239 的仓库测试、Pages Preview、真实 Worker runtime 已通过；**Cloudflare Workers Builds 外部 check 仍 failure，PR 继续 Draft，不合并、不生产部署。**
