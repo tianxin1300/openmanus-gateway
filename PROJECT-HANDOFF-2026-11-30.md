@@ -113,3 +113,12 @@
 - 第 5 项：偏好 API/隔离/脱敏/提示注入的 `P2-PREF-001～009` 已通过，main run `46521259563` 664/664。PR #153 与 main 无独有差异，已关闭未合并。
 - 偏好 UI Playwright 失败根因已定位为 fixture 漏 mock `/api/automation-token` 与 `/api/location`；假 token 请求真实 Worker 得到 401，导致登录遮罩重开。已在 restart 分支补 fixture；尚待完整 CI 复验。
 - 当前 restart 分支已从 main 基线带入阶段章程、硬约束审计、E2E task_id 修复和 P2-OVERVIEW-008/009 行为测试。下一步创建一个完整验证 PR，集中跑一次全量 CI；通过后再合并，不要逐个文件触发 Actions。
+
+
+## 2026-12-01 PR #215 验证结果与后续
+
+- PR #215 head `9c8dc0e2d303bc6bcf13e271a578a7ba8c1ec357` 的 test-project run `46548623753` 成功：666/666 Node tests、0 fail、Build 成功；四组手机/平板 Playwright 全部通过。
+- 真实 Worker GitHub API 合并事务与 CAS 冲突 E2E 通过；日志确认 main SHA 未变化、所有 disposable refs 清理。
+- 同 head preview workflow_dispatch run `46548647124` 成功。
+- 前一 run `46547594372` 失败是 E2E 沙箱漏注入 `codeTaskMatches`，不是产品合并代码故障；已修复并在后续 run 通过。
+- PR #215 的改动边界是测试、工作流和文档，未改 worker.js。该 PR 尚未合并，生产未部署；合并前仍需确认 PR 状态及保护规则。

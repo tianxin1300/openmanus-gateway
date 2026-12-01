@@ -1080,3 +1080,13 @@ npm test
 - `restart/phase2-roadmap-20261201` 相对 main 只包含路线/审计文档、项目全景行为测试、真实 E2E 脚本 task_id 修正和移动端偏好 UI fixture 修正；未修改 `worker.js`，未改 main，未生产部署。
 - 项目全景新增行为测试 `P2-OVERVIEW-008～009`：断言上下文先持久化再进入模型提示；项目树/概览不完整或 KV 写入失败时必须在模型调用前停止。
 - 下一步先用一个完整 PR CI 验证当前批量改动；通过后整合，再进入第 6 项之前先按顺序处理第 5 项 UI 验收。
+
+
+## 2026-12-01 PR #215 完整验证通过
+
+- 最新 head `9c8dc0e2d303bc6bcf13e271a578a7ba8c1ec357` 的 test-project run `46548623753`：成功；Node 测试 666/666、0 fail，Build 通过。
+- P2-OVERVIEW-008/009 与 P2-PREF-001～009 均在该 run 中逐项通过。
+- 四套 Playwright：Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9 均完成；之前三组成功、该轮最终 iPad 9 也完成且整个 job success。
+- 真实 GitHub API Worker merge E2E 通过：临时目标分支生成正确双 parent merge commit、历史记录正确、目标 ref 指向合并提交、临时分支/记录清理；CAS 并发冲突被拒绝且保留竞争提交；main SHA 未变化。
+- 同一 head 的 branch preview workflow_dispatch run `46548647124` 成功。此前 run `46547594372` 的失败根因是测试沙箱未注入 `codeTaskMatches`；已修正依赖装载并由新 run 实证通过。
+- PR #215 当前仅改工作流、测试和路线/交接文档，未改 `worker.js`；main 尚未合并，未生产部署。
