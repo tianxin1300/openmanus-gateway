@@ -1,0 +1,42 @@
+name: Inspect PR293 Workers build (read-only)
+
+on:
+  push:
+    branches:
+      - diagnostics/cloudflare-workers-build-fbfa7a97-20261202
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read Cloudflare build metadata and logs
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo "::error::Missing CLOUDFLARE_API_TOKEN"; exit 1; }
+          ACCOUNT_ID="09ed899db903b3657d82a62425f6afec"
+          BUILD_ID="80f70354-9297-4ca9-924d-6549f52ec389"
+          BASE="https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/builds/builds/$BUILD_ID"
+          META="$(curl --fail-with-body --silent --show-error --max-time 30 "$BASE" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN")"
+          printf '%s' "$META" | node -e '
+            let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{
+              const x=JSON.parse(s);
+              if(!x.success){console.error(JSON.stringify(x.errors||x.messages||x));process.exit(1)}
+              const r=x.result||{},m=r.build_trigger_metadata||{};
+              console.log(JSON.stringify({build_uuid:r.build_uuid,build_outcome:r.build_outcome,status:r.status,commit_hash:m.commit_hash,branch:m.branch,build_command:m.build_command,deploy_command:m.deploy_command,root_directory:m.root_directory,trigger_source:m.build_trigger_source,created_on:r.created_on,stopped_on:r.stopped_on},null,2));
+            });'
+          LOGS="$(curl --fail-with-body --silent --show-error --max-time 60 "$BASE/logs" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN")"
+          printf '%s' "$LOGS" | node -e '
+            let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{
+              const x=JSON.parse(s);
+              if(!x.success){console.error(JSON.stringify(x.errors||x.messages||x));process.exit(1)}
+              for(const row of (x.result?.lines||[])) console.log(Array.isArray(row)?row.map(String).join(" "):String(row));
+              console.log("truncated="+String(x.result?.truncated===true));
+              if(x.result?.cursor) console.log("MORE_LOGS_AVAILABLE=true");
+            });'
