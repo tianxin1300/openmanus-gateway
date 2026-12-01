@@ -111,7 +111,7 @@ function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cle
   return { invoke, pending, calls, env };
 }
 
-test('P2-AUTO-RUNTIME-004: cancelled or timed-out verification safely rolls back without waiting for diagnostics', async () => {
+test('P2-AUTO-RUNTIME-008: cancelled or timed-out verification safely rolls back without waiting for diagnostics', async () => {
   for (const conclusion of ['cancelled', 'timed_out']) {
     const h = tickHarness({ runs: [{
       id: 101, name: 'verify-project · verify-request-1', status: 'completed',
@@ -126,7 +126,7 @@ test('P2-AUTO-RUNTIME-004: cancelled or timed-out verification safely rolls back
   }
 });
 
-test('P2-AUTO-RUNTIME-006: later user edits on the task branch prevent automatic rollback deletion', async () => {
+test('P2-AUTO-RUNTIME-009: later user edits on the task branch prevent automatic rollback deletion', async () => {
   const h = tickHarness({
     diagnostics: false,
     branchHeadSha: 'c'.repeat(40),
@@ -145,7 +145,7 @@ test('P2-AUTO-RUNTIME-006: later user edits on the task branch prevent automatic
   assert.ok(h.calls.some(call => call[0] === 'task.record' && call[2] === 'rollback_failed'));
 });
 
-test('P2-AUTO-RUNTIME-005: cancelled verification retains pending branch when cleanup fails', async () => {
+test('P2-AUTO-RUNTIME-010: cancelled verification retains pending branch when cleanup fails', async () => {
   const h = tickHarness({
     runs: [{
       id: 101, name: 'verify-project · verify-request-1', status: 'completed',
@@ -382,7 +382,7 @@ test('P2-AUTO-RUNTIME-007: repair prompt locates changed code deep inside a larg
 });
 
 
-test('P2-AUTO-RUNTIME-006: an abandoned model repair rolls back after the bounded repair deadline', async () => {
+test('P2-AUTO-RUNTIME-011: an abandoned model repair rolls back after the bounded repair deadline', async () => {
   const h = tickHarness();
   h.pending.status = 'repairing';
   h.pending.auto_debug.status = 'repairing';
