@@ -79,8 +79,21 @@ jobs:
           except Exception:
               main_commit = None
           print("GitHub main SHA:", main_commit or "unavailable")
+          try:
+              with urllib.request.urlopen("https://api.github.com/repos/tianxin1300/openmanus-gateway/actions/runs?branch=main&event=workflow_dispatch&per_page=100", timeout=15) as res:
+                  action_runs = json.loads(res.read().decode("utf-8")).get("workflow_runs", [])
+              deploy_runs = [r for r in action_runs if r.get("path") in (".github/workflows/deploy-project.yml", ".github/workflows/deploy-worker.yml")]
+              for workflow_path in (".github/workflows/deploy-project.yml", ".github/workflows/deploy-worker.yml"):
+                  matches = [r for r in deploy_runs if r.get("path") == workflow_path]
+                  if matches:
+                      r = matches[0]
+                      print(f"Latest GitHub {workflow_path}: run={r.get('id')} sha={r.get('head_sha')} status={r.get('status')} conclusion={r.get('conclusion')} created={r.get('created_at')}")
+                  else:
+                      print(f"Latest GitHub {workflow_path}: no run in recent workflow_dispatch page")
+          except Exception as e:
+              print("GitHub deployment workflow history: unavailable (" + type(e).__name__ + ")")
 
-          pages = get_json("Pages deployment history", f"/accounts/{account}/pages/projects/zhineng/deployments?per_page=100")
+          pages = get_json("Pages deployment history", f"/accounts/{account}/pages/projects/zhineng/deployments?per_page=20")
           if isinstance(pages, list):
               prod = [d for d in pages if d.get("environment") == "production"]
               prev = [d for d in pages if d.get("environment") != "production"]
