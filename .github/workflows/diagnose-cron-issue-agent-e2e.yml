@@ -26,6 +26,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Run focused Issue Agent context regression tests
+        run: node --test tests/issue-agent-context.test.cjs
       - name: Guard preview target and credentials
         env:
           OPENMANUS_API_URL: ${{ secrets.OPENMANUS_API_URL }}
