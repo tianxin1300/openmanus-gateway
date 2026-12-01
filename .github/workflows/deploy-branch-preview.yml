@@ -68,7 +68,8 @@ jobs:
         run: |
           set -euo pipefail
           npm install --no-save --no-package-lock --no-audit --no-fund @playwright/test@1.56.1
-          npx playwright install-deps chromium webkit
+          # This workflow only opens the preview in Chromium; WebKit is covered by test-project.yml.
+          npx playwright install-deps chromium
           if node <<'NODE'
           const fs = require('node:fs');
           const { chromium, webkit } = require('@playwright/test');
@@ -92,21 +93,21 @@ jobs:
         run: |
           set -euo pipefail
           npx wrangler pages deploy . --project-name zhineng --branch "$DEPLOY_REF" --commit-dirty=true 2>&1 | tee /tmp/branch-preview-deploy.log
-          DEPLOYMENT_URL="$(sed -nE 's/^.*Take a peek over at (https:\/\/[^[:space:]]+).*$/\1/p' /tmp/branch-preview-deploy.log | tail -n 1)"
-          PREVIEW_URL="$(python3 - <<'PY'
-          import os, re
-          ref = os.environ["DEPLOY_REF"]
-          slug = re.sub(r"[^a-z0-9-]+", "-", ref.lower().replace("/", "-"))
-          slug = re.sub(r"-+", "-", slug).strip("-")[:28].rstrip("-")
-          if not slug:
-              raise SystemExit("Could not derive a Pages branch alias from DEPLOY_REF")
-          print("https://" + slug + ".zhineng-et5.pages.dev")
-          PY
-          )"
-          echo "DEPLOYMENT_URL=${DEPLOYMENT_URL:-not-reported-by-wrangler}" >> "$GITHUB_ENV"
+          DEPLOYMENT_URL="$(sed -nE 's/^.*Take a peek over at (https:\/\/[^[:space:]]+\.pages\.dev).*$/\1/p' /tmp/branch-preview-deploy.log | tail -n 1)"
+          BRANCH_ALIAS_URL="$(sed -nE 's/^.*Deployment alias URL: (https:\/\/[^[:space:]]+\.pages\.dev).*$/\1/p' /tmp/branch-preview-deploy.log | tail -n 1)"
+          if [ -z "$DEPLOYMENT_URL" ]; then
+            echo "Wrangler did not report a unique deployment URL." >&2
+            exit 1
+          fi
+          # Verify the immutable deployment URL; keep the bounded branch alias
+          # visible for Workbench diagnostics because Cloudflare may briefly
+          # return Deployment Not Found from a freshly assigned alias.
+          PREVIEW_URL="$DEPLOYMENT_URL"
+          echo "DEPLOYMENT_URL=$DEPLOYMENT_URL" >> "$GITHUB_ENV"
           echo "PREVIEW_URL=$PREVIEW_URL" >> "$GITHUB_ENV"
-          echo "Wrangler deployment URL: ${DEPLOYMENT_URL:-not-reported-by-wrangler}"
-          echo "Verified branch alias URL: $PREVIEW_URL"
+          echo "Wrangler deployment URL: $DEPLOYMENT_URL"
+          echo "Preview URL used for verification: $PREVIEW_URL"
+          echo "Branch alias (diagnostic only): ${BRANCH_ALIAS_URL:-not-reported}"
       - name: Verify preview HTTP 200 with curl
         shell: bash
         run: |

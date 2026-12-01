@@ -42,6 +42,16 @@ function fixtures() {
     completionCount: 0,
     preferences: { personal_style: "先给结论、少改无关文件", project_style: "沿用现有模块结构" },
     preferenceSavePayload: null,
+    projectContext: { path: "PROJECT_CONTEXT.md", repo: REPO, content: "# 聚合体\n原项目说明。" },
+    projectContextSavePayload: null,
+    projectContextClearCount: 0,
+    memories: [
+      { id: "memory-1", repo: REPO, action: "项目约束", text: "保留现有模块结构", at: "2026-12-01T10:00:00Z" },
+      { id: "memory-2", repo: REPO, action: "项目事实", text: "移动端优先", at: "2026-12-01T11:00:00Z" }
+    ],
+    memorySavePayload: null,
+    memoryDeletePayload: null,
+    memoryClearCount: 0,
     loginCount: 0
   };
 }
@@ -67,7 +77,7 @@ async function installApiFixtures(page, state) {
     const url = new URL(req.url());
     const path = url.pathname;
     const method = req.method();
-    const body = (method === "POST" || method === "PUT") ? (req.postDataJSON() || {}) : {};
+    const body = (method === "POST" || method === "PUT" || method === "DELETE") ? (req.postDataJSON() || {}) : {};
     const json = (data, status = 200) => route.fulfill({
       status,
       contentType: "application/json",
@@ -80,6 +90,44 @@ async function installApiFixtures(page, state) {
     }
     if (path === "/api/code/projects" && method === "GET") {
       return json({ ok: true, source: "CODE_REPOS", projects: [{ repo: REPO, owner: "tianxin1300", name: "openmanus-gateway", label: "聚合体" }] });
+    }
+    if (path === "/api/code/project-context" && method === "GET") {
+      return state.projectContext
+        ? json({ ok: true, context: state.projectContext })
+        : json({ ok: false, msg: "not found" }, 404);
+    }
+    if (path === "/api/code/project-context" && method === "PUT") {
+      state.projectContextSavePayload = body;
+      state.projectContext = { path: "PROJECT_CONTEXT.md", repo: body.repo, content: body.content };
+      return json({ ok: true, context: state.projectContext });
+    }
+    if (path === "/api/code/project-context" && method === "DELETE") {
+      state.projectContextClearCount++;
+      state.projectContext = null;
+      return json({ ok: true, cleared: true });
+    }
+    if (path === "/api/code/memory" && method === "GET") {
+      return json({ ok: true, memories: state.memories });
+    }
+    if (path === "/api/code/memory" && method === "POST") {
+      state.memorySavePayload = body;
+      state.memories.unshift({ id: "memory-new", repo: body.repo, action: "用户记忆", text: body.text });
+      return json({ ok: true, memories: state.memories });
+    }
+    if (path === "/api/code/memory" && method === "PUT") {
+      state.memorySavePayload = body;
+      state.memories = state.memories.map(item => item.id === body.id ? { ...item, text: body.text } : item);
+      return json({ ok: true, memories: state.memories });
+    }
+    if (path === "/api/code/memory" && method === "DELETE") {
+      if (body.clear) {
+        state.memoryClearCount++;
+        state.memories = [];
+      } else {
+        state.memoryDeletePayload = body;
+        state.memories = state.memories.filter(item => item.id !== body.id);
+      }
+      return json({ ok: true, memories: state.memories, cleared: !!body.clear });
     }
     if (path === "/api/code/preferences" && method === "GET") {
       return json({ ok: true, preferences: state.preferences });
@@ -247,19 +295,18 @@ async function installApiFixtures(page, state) {
 }
 
 async function openWorkbench(page) {
+  // beforeEach seeds the fixture token with addInitScript before the first
+  // navigation. Avoid a second reload here: it races the app's auth/bootstrap
+  // requests and can leave the static workbench entry point unavailable.
   await page.goto("/", { waitUntil: "domcontentloaded" });
-  await page.evaluate(() => localStorage.setItem("openmanus_token", "playwright-ui-token"));
-  await page.reload({ waitUntil: "domcontentloaded" });
   // Auth is intentionally stubbed in this isolated UI harness; keep the real workbench UI unobstructed.
-  // Keep auth out of this isolated workbench UI suite. WebKit can complete
-  // the page's auth initialization after the evaluate() callback, so enforce
-  // the harness-only hidden state with a page style instead of racing its class.
   await page.addStyleTag({ content: "#auth-mask { display: none !important; }" });
   await page.evaluate(() => {
     const mask = document.getElementById("auth-mask");
     if (mask) mask.classList.add("hidden");
     document.body.classList.remove("auth-locked");
   });
+  await expect(page.locator("#wb-open")).toBeAttached();
   await expect(page.locator("#auth-mask")).toBeHidden();
   await page.locator("#wb-open").click();
   await expect(page.locator("#wb")).toBeVisible();
@@ -668,6 +715,7 @@ test("profile settings edit personal preferences and project style through the a
   await page.locator("#auth-submit").click();
   await expect.poll(() => state.loginCount).toBe(1);
   await expect(page.locator("#auth-mask")).toBeHidden();
+  await expect(page.locator("#toast")).toHaveCSS("pointer-events", "none");
   const settingsButton = page.locator("#user-settings");
   const settingsInViewport = await settingsButton.evaluate(el => {
     const rect = el.getBoundingClientRect();
@@ -696,5 +744,59 @@ test("profile settings edit personal preferences and project style through the a
       project_style: "只做最小补充，不引入新框架"
     }
   });
-  await expect(page.locator("#settings-detail-content .settings-note").last()).toContainText("已保存");
+  await expect(page.locator("#settings-detail-content .settings-note").filter({ hasText: "已保存。个人偏好跨授权项目共享" })).toHaveCount(1);
+});
+
+
+test("profile settings manage project context and project chat memories through scoped APIs", async ({ page }) => {
+  const state = fixtures();
+  await installApiFixtures(page, state);
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await page.locator("#auth-user").fill("playwright@example.test");
+  await page.locator("#auth-pw").fill("playwright-password");
+  await page.locator("#auth-submit").click();
+  await expect.poll(() => state.loginCount).toBe(1);
+  await expect(page.locator("#auth-mask")).toBeHidden();
+  await expect(page.locator("#toast")).toBeHidden();
+  const settingsButton = page.locator("#user-settings");
+  const visible = await settingsButton.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.right > 0 && rect.top < window.innerHeight && rect.left < window.innerWidth;
+  });
+  if (!visible) await page.locator("#menu").click();
+  await page.locator("#user-settings").click();
+  await page.locator('[data-setting-view="profile"]').click();
+  const preferenceRow = page.locator("#settings-detail-content .settings-control").filter({ hasText: "代码助手偏好" });
+  await preferenceRow.getByRole("button", { name: "管理" }).click();
+
+  const context = page.getByLabel("项目说明（PROJECT_CONTEXT.md）");
+  await expect(context).toHaveValue("# 聚合体\n原项目说明。");
+  await context.fill("# 聚合体\n修改后的项目说明。");
+  await page.getByRole("button", { name: "保存项目说明" }).click();
+  await expect.poll(() => state.projectContextSavePayload).not.toBeNull();
+  expect(state.projectContextSavePayload).toMatchObject({ repo: REPO, content: "# 聚合体\n修改后的项目说明。" });
+  await page.getByRole("button", { name: "清空项目说明" }).click();
+  await expect.poll(() => state.projectContextClearCount).toBe(1);
+  await expect(context).toHaveValue("");
+
+  const firstMemory = page.getByLabel("项目记忆 1");
+  await expect(firstMemory).toHaveValue("保留现有模块结构");
+  await firstMemory.fill("继续复用当前模块结构");
+  await page.getByRole("button", { name: "保存记忆 1" }).click();
+  await expect.poll(() => state.memorySavePayload && state.memorySavePayload.id).toBe("memory-1");
+  expect(state.memorySavePayload.text).toBe("继续复用当前模块结构");
+
+  await page.getByRole("button", { name: "删除记忆 2" }).click();
+  await expect.poll(() => state.memoryDeletePayload).toMatchObject({ repo: REPO, id: "memory-2" });
+  expect(state.memories.some(item => item.id === "memory-2")).toBe(false);
+
+  await page.getByLabel("新增项目记忆").fill("所有修改先经过回归测试");
+  await page.getByRole("button", { name: "添加项目记忆" }).click();
+  await expect.poll(() => state.memorySavePayload && state.memorySavePayload.text).toBe("所有修改先经过回归测试");
+  await expect(page.getByLabel("项目记忆 1")).toHaveValue("所有修改先经过回归测试");
+
+  await page.getByRole("button", { name: "清空项目记忆" }).click();
+  await expect.poll(() => state.memoryClearCount).toBe(1);
+  expect(state.memories).toEqual([]);
+  await expect(page.locator("#settings-detail-content")).toContainText("当前项目暂无记忆");
 });

@@ -311,14 +311,29 @@ test('ACCEPTANCE WORKBENCH-PREVIEW-SCOPE-01: Workbench only exposes this reposit
 });
 
 
-test('ACCEPTANCE WORKBENCH-PAGES-PREVIEW-03: Pages workflow verifies the same bounded branch alias exposed by Workbench', () => {
+test('ACCEPTANCE PLAYWRIGHT-DEPS-01: browser OS dependency installation has a hard timeout and emits periodic diagnostics', () => {
+  const workflow = fs.readFileSync(path.join(root, '.github/workflows/test-project.yml'), 'utf8');
+  assert.ok(workflow.includes('APT_MIRROR_FILE=/etc/apt/apt-mirrors.txt'));
+  assert.ok(workflow.includes('azure.archive.ubuntu.com'));
+  assert.ok(workflow.includes('sudo sed -i'));
+  assert.match(workflow, /timeout --signal=TERM --kill-after=30s 12m npx playwright install-deps chromium webkit/);
+  assert.match(workflow, /while kill -0 "\$install_pid"/);
+  assert.match(workflow, /tail -n 20 "\$INSTALL_LOG"/);
+  assert.match(workflow, /APT\/dpkg process snapshot/);
+  assert.match(workflow, /\/var\/log\/apt\/term\.log/);
+  assert.match(workflow, /Playwright OS dependency installation failed or exceeded 12 minutes/);
+});
+
+test('ACCEPTANCE WORKBENCH-PAGES-PREVIEW-03: Pages workflow verifies the immutable deployment URL and retains a bounded branch alias for diagnostics', () => {
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/deploy-branch-preview.yml'), 'utf8');
   assert.match(workflow, /github\.event\.inputs\.request_id/);
-  assert.match(workflow, /slug\.slice|strip\("-"\)\[:28\]/);
-  assert.match(workflow, /zhineng-et5\.pages\.dev/);
+  assert.match(workflow, /DEPLOYMENT_URL=.*Take a peek over at/);
+  assert.match(workflow, /PREVIEW_URL="\$DEPLOYMENT_URL"/);
+  assert.match(workflow, /slug\.slice|strip\("-"\)\[:28\]|Deployment alias URL/);
+  assert.match(workflow, /Workbench branch alias \(diagnostic\)|Branch alias \(diagnostic only\)/);
+  assert.doesNotMatch(workflow, /PREVIEW_URL="\$BRANCH_ALIAS_URL"/);
   assert.match(workflow, /Verify preview HTTP 200 with curl/);
   assert.match(workflow, /Verify preview opens with Playwright/);
-  assert.match(workflow, /Take a peek over at/);
 });
 
 

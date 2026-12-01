@@ -20,7 +20,7 @@ test('main push seeds the shared Playwright browser cache for PR and workflow_di
   for (const step of [
     'Install Playwright and Wrangler',
     'Cache Playwright browsers',
-    'Install Chromium and WebKit for iPhone and iPad emulation'
+    'Install Chromium and WebKit system dependencies with diagnostics'
   ]) {
     const start = testProject.indexOf('- name: ' + step);
     assert.ok(start >= 0, step);

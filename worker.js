@@ -2283,6 +2283,80 @@ async function codeProjectOverview(env, repo, ref, tree, reader = codeGetFile) {
   return { ok: true, path: CODE_PROJECT_CONTEXT_PATH, repo, ref: String(ref || "main"), purpose, fileCount: files.length, content };
 }
 
+function codeProjectContextHasSecret(value) {
+  const text = String(value || "");
+  return codeProjectContextRedact(text) !== text;
+}
+async function codeProjectContextUpdate(env, repo, body = {}) {
+  const key = "code:project-context:" + String(repo || "").trim().toLowerCase();
+  const content = String(body.content == null ? "" : body.content);
+  if (!env.KV || typeof env.KV.get !== "function" || typeof env.KV.put !== "function") return { ok: false, status: 503, msg: "项目上下文存储暂不可用" };
+  if (!content.trim() || content.length > 32000 || content.includes("\u0000")) return { ok: false, status: 400, msg: "项目说明不能为空，且不得超过 32000 字符" };
+  if (codeProjectContextHasSecret(content)) return { ok: false, status: 400, msg: "项目说明疑似包含密钥、令牌或密码；请移除敏感值后再保存" };
+  let existing = null;
+  try { existing = await env.KV.get(key, "json"); }
+  catch { return { ok: false, status: 503, msg: "读取现有项目说明失败，为避免覆盖数据，本次未保存" }; }
+  const context = {
+    ...(existing && typeof existing === "object" ? existing : {}),
+    path: CODE_PROJECT_CONTEXT_PATH, repo: String(repo || "").trim().toLowerCase(),
+    content, edited: true, updated_at: new Date().toISOString()
+  };
+  try { await env.KV.put(key, JSON.stringify(context), { expirationTtl: 31536000 }); }
+  catch { return { ok: false, status: 503, msg: "保存项目说明失败" }; }
+  return { ok: true, context };
+}
+async function codeProjectContextClear(env, repo) {
+  const key = "code:project-context:" + String(repo || "").trim().toLowerCase();
+  if (!env.KV || typeof env.KV.delete !== "function") return { ok: false, status: 503, msg: "项目上下文存储暂不可用" };
+  try { await env.KV.delete(key); return { ok: true, cleared: true }; }
+  catch { return { ok: false, status: 503, msg: "清空项目说明失败" }; }
+}
+async function codeMemoryManage(env, user, repo, method, body = {}) {
+  const normalizedRepo = String(repo || "").trim().toLowerCase();
+  if (!env.KV || typeof env.KV.get !== "function" || typeof env.KV.put !== "function") return { ok: false, status: 503, msg: "项目记忆存储暂不可用" };
+  const key = codeMemoryKey(user, normalizedRepo);
+  let stored;
+  try { stored = await env.KV.get(key, "json"); }
+  catch { return { ok: false, status: 503, msg: "读取项目记忆失败，为避免覆盖数据，本次未修改" }; }
+  if (stored != null && !Array.isArray(stored)) return { ok: false, status: 503, msg: "项目记忆数据格式异常，已拒绝修改" };
+  const rows = (Array.isArray(stored) ? stored : []).filter(row =>
+    row && typeof row === "object" && typeof row.id === "string" &&
+    typeof row.text === "string" && String(row.repo || "").trim().toLowerCase() === normalizedRepo
+  ).slice(0, 20);
+  if (method === "GET") return { ok: true, memories: rows };
+  if (method === "DELETE" && body.clear === true) {
+    if (typeof env.KV.delete !== "function") return { ok: false, status: 503, msg: "项目记忆存储不支持清空" };
+    try { await env.KV.delete(key); return { ok: true, cleared: true, memories: [] }; }
+    catch { return { ok: false, status: 503, msg: "清空项目记忆失败" }; }
+  }
+  const text = String(body.text == null ? "" : body.text).trim();
+  if (method === "POST" || method === "PUT") {
+    if (!text || text.length > 1200 || text.includes("\u0000")) return { ok: false, status: 400, msg: "记忆内容不能为空，且不得超过 1200 字符" };
+    if (codeProjectContextHasSecret(text)) return { ok: false, status: 400, msg: "项目记忆疑似包含密钥、令牌或密码；请移除敏感值后再保存" };
+  }
+  let next = rows;
+  if (method === "POST") {
+    const action = String(body.action || "用户记忆").trim().slice(0, 80) || "用户记忆";
+    next = [{
+      id: "user-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8),
+      kind: "chat", repo: normalizedRepo, action, text,
+      at: new Date().toISOString(), source: "user"
+    }, ...rows].slice(0, 20);
+  } else if (method === "PUT") {
+    const id = String(body.id || ""), index = rows.findIndex(row => row.id === id);
+    if (!id || index < 0) return { ok: false, status: 404, msg: "没有找到要编辑的项目记忆" };
+    next = rows.map((row, rowIndex) => rowIndex === index ? { ...row, text, updated_at: new Date().toISOString() } : row);
+  } else if (method === "DELETE") {
+    const id = String(body.id || "");
+    if (!id) return { ok: false, status: 400, msg: "删除项目记忆需要提供记忆 ID" };
+    next = rows.filter(row => row.id !== id);
+    if (next.length === rows.length) return { ok: false, status: 404, msg: "没有找到要删除的项目记忆" };
+  } else return { ok: false, status: 405, msg: "不支持的项目记忆操作" };
+  try {
+    await env.KV.put(key, JSON.stringify(next.slice(0, 20)), { expirationTtl: 31536000 });
+    return { ok: true, memories: next.slice(0, 20) };
+  } catch { return { ok: false, status: 503, msg: "保存项目记忆失败" }; }
+}
 async function codeUpdateFile(env, repo, path, text, message, branch, sha) {   // = MCP update_file（文件不存在就新建）
   const bytes = new TextEncoder().encode(text); let s = "";
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
@@ -11039,8 +11113,30 @@ async function handle(request, env, ctx) {
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const repo = String(url.searchParams.get("repo") || "").trim().toLowerCase();
       if (!codeRepoOk(env, repo)) return json({ ok: false, msg: "仓库不在 CODE_REPOS 授权名单内" }, 403);
-      const context = env.KV ? await env.KV.get("code:project-context:" + repo, "json") : null;
-      return context ? json({ ok: true, context }) : json({ ok: false, msg: "项目全景文件尚未生成" }, 404);
+      try {
+        const context = env.KV ? await env.KV.get("code:project-context:" + repo, "json") : null;
+        return context ? json({ ok: true, context }) : json({ ok: false, msg: "项目全景文件尚未生成" }, 404);
+      } catch {
+        return json({ ok: false, msg: "读取项目说明失败" }, 503);
+      }
+    }
+    if (path === "/api/code/project-context" && (request.method === "PUT" || request.method === "DELETE")) {
+      const body = await request.json().catch(() => ({}));
+      const user = await userFromReq(request, env, url, String(body.token || ""));
+      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const repo = String(body.repo || "").trim().toLowerCase();
+      if (!codeRepoOk(env, repo)) return json({ ok: false, msg: "仓库不在 CODE_REPOS 授权名单内" }, 403);
+      const result = request.method === "PUT" ? await codeProjectContextUpdate(env, repo, body) : await codeProjectContextClear(env, repo);
+      return json(result, result.ok ? 200 : (result.status || 400));
+    }
+    if (path === "/api/code/memory" && ["GET", "POST", "PUT", "DELETE"].includes(request.method)) {
+      const body = request.method === "GET" ? {} : await request.json().catch(() => ({}));
+      const user = await userFromReq(request, env, url, String(body.token || ""));
+      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const repo = String(request.method === "GET" ? url.searchParams.get("repo") || "" : body.repo || "").trim().toLowerCase();
+      if (!codeRepoOk(env, repo)) return json({ ok: false, msg: "仓库不在 CODE_REPOS 授权名单内" }, 403);
+      const result = await codeMemoryManage(env, user, repo, request.method, body);
+      return json(result, result.ok ? 200 : (result.status || 400));
     }
     if (path === "/api/code" && request.method === "POST") {
       const b = await request.json().catch(() => ({}));
