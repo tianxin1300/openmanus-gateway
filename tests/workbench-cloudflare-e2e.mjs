@@ -74,6 +74,27 @@ async function worker(path, { method = "GET", body, auth = true, e2e = false, al
   return data;
 }
 
+async function waitForWorkerReady() {
+  let last = "Worker has not responded yet";
+  for (let attempt = 1; attempt <= 15; attempt++) {
+    try {
+      const response = await fetch(new URL("/__e2e/do/state", baseUrl), {
+        headers: { "x-workbench-e2e": e2eSecret },
+        cache: "no-store"
+      });
+      const raw = await response.text();
+      let data;
+      try { data = JSON.parse(raw); } catch { data = raw; }
+      if (response.ok && data && data.ok === true) return;
+      last = "HTTP " + response.status + " " + JSON.stringify(data).slice(0, 300);
+    } catch (error) {
+      last = String(error && error.message || error).slice(0, 300);
+    }
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+  throw new Error("Isolated Cloudflare Worker did not become ready after 30 seconds: " + last);
+}
+
 async function deleteRef(branch) {
   if (!branch) return;
   try {
@@ -83,6 +104,7 @@ async function deleteRef(branch) {
   }
 }
 
+await waitForWorkerReady();
 const mainBefore = (await gh("git/ref/heads/main")).object.sha;
 try {
   // Exercise a real SQLite-backed Durable Object across separate Worker requests.
