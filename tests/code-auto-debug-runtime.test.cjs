@@ -136,7 +136,7 @@ test('P2-AUTO-RUNTIME-006: later user edits on the task branch prevent automatic
     }]
   });
   const result = await h.invoke(h.env, 'user-1', h.pending.repo, h.pending);
-  assert.equal(result.rolled_back, undefined);
+  assert.equal(result.rolled_back, false);
   assert.equal(result.rollback_failed, true);
   assert.equal(result.rollback_conflict, true);
   assert.ok(result.pending);
