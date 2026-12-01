@@ -69,4 +69,6 @@ test('P2-VERIFY-TARGET-004: repair dispatch carries the exact targets and workfl
   assert.match(workflow, /node --test --test-name-pattern=/);
   assert.match(workflow, /Targeted rerun requires both test_files and test_names/);
   assert.match(workflow, /verify-targeted\.log/);
+  assert.match(worker, /not ok \\d\+ -/);
+  assert.match(worker, /test_files: targets \? targets\.files\.join/);
 });
