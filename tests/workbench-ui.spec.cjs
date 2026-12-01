@@ -256,8 +256,12 @@ async function openWorkbench(page) {
   await expect(page.locator("#wb-branch")).toContainText("code/");
 }
 
-test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("openmanus_token", "playwright-ui-token"));
+test.beforeEach(async ({ page }, testInfo) => {
+  // The profile-preferences test exercises the real login flow with a fixture
+  // token; other workbench tests start with a pre-authenticated fixture token.
+  if (!testInfo.title.startsWith("profile settings")) {
+    await page.addInitScript(() => localStorage.setItem("openmanus_token", "playwright-ui-token"));
+  }
   page.on("dialog", dialog => dialog.accept());
 });
 
