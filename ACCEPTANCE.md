@@ -1283,3 +1283,26 @@ npm test
 - 第8项已完成；第9项权限边界素材 #167/#170 已关闭且不能重复搬运其旧分支；仍需从 main 当前入口核查真实权限缺口。
 - 第10项任务生命周期仍为部分实现。优先核对 #111 的 durable task identity/lifecycle 与 #210 的 workflow task_id binding 增量，覆盖重复派发、分支归属、刷新/重连、取消/重试及子运行 lineage；模拟测试不能替代真实 Worker/Actions 验证。
 - 所有状态以最新 GitHub PR 元数据、main SHA 和实际 workflow run 为准；本文件历史段落保留作时间线，不得将其中旧的“未合并/待合并”快照覆盖本节最新结论。
+
+
+## 32. 2026-12-01 第9项权限边界补强：历史回滚前置授权
+
+### 查出的真实缺口
+- `codeRollback` 包装函数此前先读取用户的回滚历史，并可能先写入任务 `rolling_back` 事件，之后才进入 `codeRollbackUnlocked`；主人权限校验只在更深层的写入保护中执行。
+- 这导致已登录但非主人的请求虽然最终不能完成 Git 回滚，却可能在被拒绝前触发历史读取和任务状态写入，违反“拒绝必须发生在任何副作用之前”的权限边界。
+
+### 修复与测试
+- 在 `codeRollback` 的第一段加入 `codeOwnerGuard`；非主人立即返回 HTTP 403，不读取历史、不写任务状态、不获取项目锁、不调用 GitHub。
+- 扩展 `P2-PERM-014`：非主人请求携带回滚确认仍须在 history read / lock / rollback 之前被拒绝；主人请求缺少确认时仍在 history read 前返回 409。
+- 新增 `P2-PERM-019`：从真实 `userFromReq` 与公开路由分支验证 verify、deploy、both、retry、branch merge、branch discard、rollback 七个入口的缺失/无效/过期令牌拒绝，以及认证用户身份向权限处理函数的传递。
+- 测试夹具增加 `codeOwnerGuard` 默认依赖，保持只测试底层回滚算法的既有用例隔离；专门权限测试使用 Worker 的真实 guard。
+
+### 验证状态（代码 head `52ceac03b800097a0e34253471f05c9a3411243d`）
+- `test-project` Run `46655462197`：Node `Execute tests` 与 `Build checks` 已 success；四设备 Playwright 与后续 E2E 步骤仍在运行，未提前记为全流程通过。
+- 独立 Pages Preview Run `46655495995`：测试、构建、临时 Pages Preview 部署、curl HTTP 200、Playwright 打开检查均 success。
+- Cloudflare Workers Builds 外部检查 Build ID `a3fd7130-5efb-43a4-a0b1-459851b03f0d` 当时仍在运行；未将其记为通过。
+- PR #259 保持 Open + Draft；本次未改 main、未执行生产部署、未改生产 Worker/KV/Cloudflare 配置。
+
+### 后续
+- 等待四设备 Playwright、GitHub lifecycle E2E、Workbench merge transaction E2E 和 Cloudflare Workers Builds 的最终状态。
+- 如最终 head 全部必需检查通过，再由本 PR 进入第9项合并评估；未通过则先读取具体失败日志修复。

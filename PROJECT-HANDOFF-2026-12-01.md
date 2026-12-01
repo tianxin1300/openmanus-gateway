@@ -172,3 +172,14 @@
 
 ### 文档维护规则
 本节为 2026-12-01 13:02 UTC 状态增量，优先于本文较早的快照。下一次推进后同步更新本文件与 `ACCEPTANCE.md`：记录准确 main SHA、PR 状态、workflow run ID/结论、失败根因和下一项未完成工作。历史段落保留作时间线，不删除历史失败证据。
+
+
+## 2026-12-01 13:22 UTC — 第9项权限边界回滚入口修复（PR #259）
+
+- 新发现：`codeRollback` wrapper 在进入 `codeRollbackUnlocked` 的底层 `codePushGuard` 前，会先读取回滚历史，并可能写入任务 `rolling_back` 状态。非主人虽然最终会被底层拒绝，但拒绝前已有 KV 读写副作用。
+- 已在临时分支 `fix/permission-bound-confirmation-20261201` 修复：`codeOwnerGuard` 移至 `codeRollback` 第一项检查，拒绝优先于历史读取、任务状态写入、锁和 GitHub 请求。
+- 已扩展 `P2-PERM-014`，新增 `P2-PERM-019`（七个执行/写入 HTTP 路由的认证身份传递测试）。另修复两个测试 harness 的 guard 依赖，未删除或放宽既有断言。
+- PR #259：Open + Draft，base `main`，当前代码提交 `b6aaa7204f0da49e751c2622c118c3b15d11a2c9`，文档前验证 head `52ceac03b800097a0e34253471f05c9a3411243d`。
+- `test-project` run `46655462197` 在该代码/测试 head 上 Node tests 与 Build checks success；独立 Pages Preview run `46655495995` success，curl HTTP 200 与 Playwright 打开检查 success。四设备 Playwright 和 GitHub/Workbench E2E 当时仍运行中；Workers Builds 外部 check 仍 pending。
+- 不得将 PR #259 记为已合并或第9项全部完成；main 与生产环境未修改。
+- 下一步：等待该 head 完成四设备 Playwright、GitHub lifecycle E2E、Workbench merge transaction E2E 和 Workers Builds；对失败项读日志修复。通过后更新最终验收记录，再评估合并。
