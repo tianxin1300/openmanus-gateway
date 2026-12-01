@@ -1,0 +1,96 @@
+name: Workbench Merge API Diagnostic (isolated refs only)
+run-name: Workbench Merge API diagnostic \${{ github.run_id }}
+
+on:
+  push:
+    branches:
+      - diagnostic/workbench-merge-api-20261201
+    paths:
+      - .github/workflows/diagnostic-workbench-merge-api.yml
+
+permissions:
+  contents: write
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Reproduce GitHub merge endpoint and capture raw response
+        uses: actions/github-script@v7
+        env:
+          RAW_GITHUB_TOKEN: \${{ github.token }}
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const runKey = String(context.runId);
+            const base = "e2e-merge-api-" + runKey + "-base";
+            const head = "code/e2e-merge-api-" + runKey + "-head";
+            const scratch = "e2e-merge-api-" + runKey + "-scratch";
+            const token = process.env.RAW_GITHUB_TOKEN;
+            const created = [];
+            const mainBefore = (await github.rest.git.getRef({ owner, repo, ref: "heads/main" })).data.object.sha;
+            const rawRequest = async (url, body) => {
+              const response = await fetch(url, {
+                method: "POST",
+                headers: {
+                  Authorization: "Bearer " + token,
+                  Accept: "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  "Content-Type": "application/json"
+                },
+                body: JSON.stringify(body)
+              });
+              const raw = await response.text();
+              core.info(JSON.stringify({
+                endpoint: url.split("/").slice(-2).join("/"),
+                status: response.status,
+                contentType: response.headers.get("content-type"),
+                requestId: response.headers.get("x-github-request-id"),
+                rateLimitRemaining: response.headers.get("x-ratelimit-remaining"),
+                bodyLength: raw.length,
+                bodyPreview: raw.slice(0, 2500)
+              }));
+              return { status: response.status, raw };
+            };
+            try {
+              await github.rest.git.createRef({ owner, repo, ref: "refs/heads/" + base, sha: mainBefore });
+              created.push(base);
+              await github.rest.git.createRef({ owner, repo, ref: "refs/heads/" + head, sha: mainBefore });
+              created.push(head);
+              const source = await github.rest.git.getCommit({ owner, repo, commit_sha: mainBefore });
+              const blob = await github.rest.git.createBlob({ owner, repo, content: "merge API diagnostic " + runKey + "\n", encoding: "utf-8" });
+              const tree = await github.rest.git.createTree({
+                owner, repo, base_tree: source.data.tree.sha,
+                tree: [{ path: "merge-api-diagnostic-" + runKey + ".txt", mode: "100644", type: "blob", sha: blob.data.sha }]
+              });
+              const commit = await github.rest.git.createCommit({
+                owner, repo, message: "test: merge API diagnostic " + runKey,
+                tree: tree.data.sha, parents: [mainBefore]
+              });
+              await github.rest.git.updateRef({ owner, repo, ref: "heads/" + head, sha: commit.data.sha, force: false });
+              await github.rest.git.createRef({ owner, repo, ref: "refs/heads/" + scratch, sha: mainBefore });
+              created.push(scratch);
+              const comparison = await github.rest.repos.compareCommits({ owner, repo, base: scratch, head: commit.data.sha });
+              core.info("Compare before merge: status=" + comparison.data.status + ", ahead_by=" + comparison.data.ahead_by + ", files=" + (comparison.data.files?.length || 0) + ", base=" + mainBefore + ", head=" + commit.data.sha);
+              const outcome = await rawRequest("https://api.github.com/repos/" + owner + "/" + repo + "/merges", {
+                base: scratch, head: commit.data.sha, commit_message: "diagnostic merge " + runKey
+              });
+              if (outcome.status === 201) {
+                const parsed = JSON.parse(outcome.raw);
+                core.info("Merge endpoint created commit " + parsed.sha);
+              } else if (outcome.status === 204) {
+                core.warning("Merge endpoint returned 204 (already merged); inspect compare and scratch ref state above.");
+              } else {
+                core.warning("Merge endpoint returned HTTP " + outcome.status + "; raw response captured above.");
+              }
+            } finally {
+              for (const ref of created.reverse()) {
+                try { await github.rest.git.deleteRef({ owner, repo, ref: "heads/" + ref }); }
+                catch (error) { if (!(error.status === 404 || (error.status === 422 && /Reference does not exist/i.test(error.message)))) throw error; }
+              }
+              const mainAfter = (await github.rest.git.getRef({ owner, repo, ref: "heads/main" })).data.object.sha;
+              if (mainAfter !== mainBefore) throw new Error("main changed during diagnostic: " + mainBefore + " -> " + mainAfter);
+              core.info("Cleanup verified; main remains " + mainAfter + ".");
+            }
