@@ -25,6 +25,7 @@ function loadFunction(startText, endText, stubs) {
 function failedPending(overrides = {}) {
   return {
     id: 'pending-1',
+    task_id: 'task-12345678-1234-4234-9234-123456789abc',
     project: '聚合体',
     repo: 'tianxin1300/openmanus-gateway',
     branch: 'code/task-1',
@@ -41,6 +42,7 @@ function failedPending(overrides = {}) {
 
 function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cleared: true } } = {}) {
   const pending = failedPending();
+  const verificationRun = (runs || [{ id: 101, name: 'verify-project · verify-request-1', status: 'completed', conclusion: 'failure', html_url: 'https://github.com/run/101', head_sha: 'a'.repeat(40) }])[0];
   const calls = [];
   const env = { KV: { put: async (...args) => calls.push(['kv.put', ...args]) } };
   const codeGhApi = async (_env, url, options = {}) => {
@@ -53,7 +55,7 @@ function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cle
         head_sha: 'a'.repeat(40)
       }] }
     };
-    if (url.endsWith('/actions/runs/101')) return { ok: true, data: { conclusion: 'failure' } };
+    if (url.endsWith('/actions/runs/101')) return { ok: true, data: { conclusion: verificationRun.conclusion || 'failure' } };
     if (url.endsWith('/actions/runs/101/jobs?per_page=30')) return {
       ok: true, data: { jobs: [{ id: 202, conclusion: 'failure', steps: [{ name: 'npm test', conclusion: 'failure' }] }] }
     };
@@ -106,6 +108,36 @@ function tickHarness({ runs, diagnostics = true, discardResult = { ok: true, cle
   );
   return { invoke, pending, calls, env };
 }
+
+test('P2-AUTO-RUNTIME-004: cancelled or timed-out verification safely rolls back without waiting for diagnostics', async () => {
+  for (const conclusion of ['cancelled', 'timed_out']) {
+    const h = tickHarness({ runs: [{
+      id: 101, name: 'verify-project · verify-request-1', status: 'completed',
+      conclusion, html_url: 'https://github.com/run/101', head_sha: 'a'.repeat(40)
+    }] });
+    const result = await h.invoke(h.env, 'user-1', h.pending.repo, h.pending);
+    assert.equal(result.rolled_back, true, conclusion);
+    assert.equal(result.rollback_failed, false, conclusion);
+    assert.equal(result.pending, null, conclusion);
+    assert.ok(h.calls.some(call => call[0] === 'discard'), conclusion);
+    assert.ok(h.calls.some(call => call[0] === 'kv.put' && String(call[1]).includes('code:auto-debug-result:')), conclusion);
+  }
+});
+
+test('P2-AUTO-RUNTIME-005: cancelled verification retains pending branch when cleanup fails', async () => {
+  const h = tickHarness({
+    runs: [{
+      id: 101, name: 'verify-project · verify-request-1', status: 'completed',
+      conclusion: 'cancelled', html_url: 'https://github.com/run/101', head_sha: 'a'.repeat(40)
+    }],
+    discardResult: { ok: false, cleared: false, msg: 'simulated branch cleanup failure' }
+  });
+  const result = await h.invoke(h.env, 'user-1', h.pending.repo, h.pending);
+  assert.equal(result.rolled_back, false);
+  assert.equal(result.rollback_failed, true);
+  assert.ok(result.pending);
+  assert.equal(result.pending.status, 'rollback_failed');
+});
 
 test('P2-AUTO-RUNTIME-001: a real failed verification enters repair once and advances to a new verification request', async () => {
   const h = tickHarness();
