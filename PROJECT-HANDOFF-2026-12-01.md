@@ -39,7 +39,7 @@
 | 08 | 改动预览与撤销 | **已合并 #239 + #255**；immutable task checkpoint、文件原始 blob 基线、回滚安全、KV 读取失败关闭已入 main | 不再重复实现 #233/#240 的同类功能；只修复新复现回归/安全漏洞 |
 | 09 | 执行前确认与权限边界 | **已合并 #259**；rollback owner gate 前置；P2-PERM-014/P2-PERM-019；PR head 完整 CI 与四设备/生命周期 E2E 通过 | 不重做；Cloudflare Worker Preview 独立 KV 配置为外部环境事项，不复用生产 KV |
 | 10 | 任务状态与实时日志 | **实现与自动化验收已完成**；稳定 task_id、任务记录/查询、phase_history、Actions run/log lineage、刷新、取消、重试、并发锁；RUN-LIFECYCLE-01～22（含05B）及 RUN-ISOLATION-12 已在 main | 不重复实现；仅对真实线上运行新发现的状态/日志缺陷开修复 |
-| 11 | 测试结果闭环 | 部分实现；test-project/verify-project、日志诊断、自动修复上限已有 | 核对失败摘要、相关测试重跑、重试上限、失败恢复 |
+| 11 | 测试结果闭环 | 主链与自动化覆盖已具备；request_id 关联脱敏失败摘要、修复后重新验证、2 次上限、取消/超时回滚与失败恢复均有测试；PR #267 已合并 | 核实 main 合并后的完整 test-project 结果；修正诊断脚本把单文件冒烟测试误标成 npm test |
 | 12 | 项目与个人记忆可编辑 | 部分实现；项目上下文与个人偏好读取已有 | 核对查看/编辑/清空、敏感值拒绝、跨用户/项目隔离 |
 | 13 | 上下文安全补全 | 部分实现；#224 已补上下文补全和撤销 | 核对光标/选区、并发编辑、过期建议拒绝、精准写入 |
 | 14 | 手机上的安全编辑体验 | 部分实现；#219/#150 与现有编辑器/Playwright 有素材 | 核对自动保存/未保存提示、语法高亮、搜索、路径导航、运行中内容保留 |
@@ -318,3 +318,36 @@
 - #32 已合并，不是冻结中的待处理 PR。
 - #175 是已被 main 覆盖的旧第10项分支素材；与 main compare 为 ahead 0、无独有文件差异，不应整支重复合并。
 - #208 是 Draft 整合 PR；此前对它的限制是针对当时用户授权的只读诊断范围，不应写成永久冻结规则。仍按逐文件差异和验收证据决定是否提取。
+
+
+## 2026-12-01 — PR #270 文档合并与第11项测试结果闭环核对
+
+### 第9/10项文档状态
+
+- PR #270 已合并：merge SHA `48ee8fec1b24d48b8a7f805dfdb91fb69043ee76`。
+- CI run `46669481568` completed/success；Node tests、Build、浏览器缓存/安装、独立 Pages Preview、四设备 Playwright、GitHub lifecycle E2E、Workbench merge transaction E2E 全部成功。
+- 第9项 PR #259（`ae657f02`）与第10项 PR #262（`d09bccbe`）均已在 main；不重做、不再列为待合并。
+
+### 第11项证据与补强
+
+- PR #267 仅修改 `tests/code-auto-debug-runtime.test.cjs`，新增 P2-AUTO-RUNTIME-013～015；已 squash merge，merge SHA `f9a0508c59262b6b66e9472aad88c79421dd0bb7`。
+- PR #267 合并前 test-project run `46666935232` completed/success：687/687 Node tests、0 failed、0 skipped；Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9 各 13/13；GitHub branch/PR lifecycle E2E 与 Workbench merge transaction E2E success。日志中浏览器缓存命中，未重新下载 Chromium/WebKit。
+- `verify-project.yml` 的失败 Check Run 使用 request_id 关联、敏感值脱敏和有界摘要；修复后派发新的验证请求；既有测试覆盖 2 次修复上限、取消/超时回滚、用户后续编辑冲突保护、清理失败和锁失败恢复。
+- 诊断脚本口径问题：`diag_v110.py` 的报告标题曾写“npm test”，实际只执行 `tests/code-mode-providers.test.cjs`。因此 diag/report.txt 中的 91/91 是单文件冒烟结果，不是全量测试。当前分支将修正标题并新增静态回归测试，禁止将其计作完整 npm test。
+- 第11项目前标记为“主链与自动化覆盖已具备，主支后验收待核”；在取得 PR #267 合并后 main 的完整 test-project run 前，不标记最终完成。
+
+### 本轮 main 与边界
+
+- PR #267 merge commit：`f9a0508c59262b6b66e9472aad88c79421dd0bb7`。
+- 随后的 main 自动诊断报告提交：`82df80d989aa638f76825a6797bf03763666674a`，仅更新 `diag/report.txt`；其 91/91 是单文件冒烟测试，不能替代完整测试。
+- 本轮未修改 `worker.js`、生产 Cloudflare 资源或生产配置；未执行生产部署。
+- 下一步：完成本分支的诊断标签修正和静态回归测试，CI 通过后合并；随后核实 main post-merge 完整 test-project 结果，再决定第11项是否关闭并进入第12项。
+
+
+### Playwright 浏览器缓存作用域核实
+
+- PR #276 首次 run 的独立 branch-preview run `46673345437` 日志明确记录：`Linux-X64-playwright-1.56.1-browsers-v2` cache miss，下载 Chromium、Chromium Headless Shell、FFMPEG 和 WebKit；Pages HTTP 200 与 Playwright open 仍成功。
+- 同一 key 在不同 GitHub Actions event/ref scope 之间不自动共享：`pull_request` 与功能分支 `workflow_dispatch` 不能把彼此写入的分支缓存视为共同缓存。
+- PR #276 因此让 `test-project` 的 main push 也恢复/安装并保存 Playwright 浏览器缓存，作为默认分支共享缓存来源。PR 与 branch-preview 两条 workflow 使用相同 key。
+- 新增 `tests/workflow-cache-coordination.test.cjs`，断言 main push 会启用 Playwright 安装/缓存步骤，且两条 workflow 使用相同缓存 key。
+- PR #276 当前 CI 将验证工作流变更；首次 main push 建立默认分支缓存可能需要一次安装。只有在后续 PR/Preview 日志确认 cache hit、browser downloads skipped 后，才能宣称重复下载问题已解决。

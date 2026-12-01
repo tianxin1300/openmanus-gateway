@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# diag_v110.py —— 只读诊断：把 worker.js / frontend/index.html / wrangler.toml 的现状、npm test / npm run build 的结果
+# diag_v110.py —— 只读诊断：把 worker.js / frontend/index.html / wrangler.toml 的现状、单文件冒烟测试 / npm run build 的结果
 # 写进 diag/report.txt 并推回 main（用 checkout 带的 GITHUB_TOKEN，不用任何自定义 secrets）。不改任何别的文件。
 import os, re, subprocess, sys, datetime
 
@@ -108,7 +108,7 @@ else:
 sec("wrangler.toml"); out.append((rd("wrangler.toml") or "读不到").strip())
 sec("package.json"); out.append((rd("package.json") or "读不到").strip())
 
-sec("npm test（node --test tests/*.cjs）")
+sec("聚焦冒烟测试（仅 tests/code-mode-providers.test.cjs；不是完整 npm test）")
 if os.path.isdir(os.path.join(HERE, "tests")):
     rc, txt = sh("node", "--version")
     out.append("node " + txt.strip())

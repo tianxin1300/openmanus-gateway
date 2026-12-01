@@ -1353,3 +1353,33 @@ npm test
 - 专属回归：`tests/code-run-index-isolation.test.cjs` 中 RUN-LIFECYCLE-01～22（含 05B 幂等取消）与 RUN-ISOLATION-12；`tests/task-id-workflow-context.test.cjs` 中 TASK-WORKFLOW-01～11。
 - 覆盖重点：终态覆盖陈旧活动阶段、刷新读取远端 Actions 状态、取消未获 GitHub 确认前不报已取消、并行任务仅重跑失败 child、成功 child 保留、重复取消/重试只派发一次、持久化异常后锁释放、request_id/run_id/log_key/run_url 不混用。
 - 判定：第10项实现及自动化验收已完成。仅当真实运行中出现可复现的新状态/日志缺陷时重开；不重复建设 task_id 或生命周期基础设施。
+
+
+## 第11项专项验收补充：测试结果闭环
+
+### 当前已具备的闭环行为
+
+- **失败摘要：** `.github/workflows/verify-project.yml` 在 install/test/build 失败时生成 `OpenManus verification diagnostics` Check Run；按 `request_id` 写入 `external_id`，对 Bearer、GitHub token、API key 等敏感值脱敏，并限制摘要长度与日志片段数量。
+- **关联测试重跑：** 自动修复写入任务临时分支后，使用新的 request_id 重新派发 `verify-project.yml`；`codeAutoDebugTick` 只读取与当前 request_id 对应的诊断 Check Run，不能误用其他任务的旧摘要。
+- **重试上限：** 自动修复最多 2 次；达到上限后进入任务分支回滚/终态处理，不继续无限循环。
+- **失败恢复：** 取消/超时可触发安全回滚；若分支 head 已被用户后续修改则保留分支并记录冲突；清理或锁获取失败时保留可恢复状态，不误报回滚成功。
+- **派发失败闭环：** PR #267 增加 P2-AUTO-RUNTIME-013～015，验证文件写入失败不会继续派发验证、验证重派失败不会误报修复成功、Pages 预览派发失败会持久化 failed 状态和用户警告。
+
+### 专属测试映射
+
+- `tests/code-auto-debug.test.cjs`：P2-AUTO-002/003/004/008/009/012，覆盖失败摘要读取、修复次数上限、成功验证后才开放审批、request_id 关联诊断和 Check Run 脱敏输出。
+- `tests/code-auto-debug-runtime.test.cjs`：P2-AUTO-RUNTIME-001～015，覆盖失败后修复并重新验证、预览顺序、达到上限回滚、诊断缺失时不盲目调用模型、取消/超时、用户后续编辑保护、清理失败、回滚锁失败，以及 PR #267 新增的三种派发/写入失败。
+- PR #267 已 squash merge：`f9a0508c59262b6b66e9472aad88c79421dd0bb7`。合并前 test-project run `46666935232` completed/success：687/687 Node tests、0 failed、0 skipped；四组 Playwright 各 13/13；GitHub branch/PR lifecycle E2E 与 Workbench merge transaction E2E 均通过。
+
+### 诊断报告口径纠正
+
+`diag_v110.py` 原先把单文件命令 `node --test --test-reporter=spec tests/code-mode-providers.test.cjs` 标题写成“npm test（node --test tests/*.cjs）”。其 91/91 结果只是 code-mode-providers 单文件冒烟测试，不是完整测试集。修正后必须明确显示“聚焦冒烟测试”，不得用于替代 `npm test` 全量结果。本节对应的静态回归测试确保报告标题与实际命令一致。
+
+### 尚未宣告完成的边界
+
+PR #267 的完整 CI 是合并前分支证据；当前 main 合并后的完整 test-project run 尚需单独核实。diag/report.txt 的 91/91 单文件冒烟结果不计作 main 全量测试通过。在 main post-merge 全量测试结果确认前，第11项保持“主链与自动化覆盖已具备，主支后验收待核”，不提前标记完成。
+
+
+### Playwright 浏览器缓存作用域
+
+GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不同的缓存作用域；同名 key 并不保证这两类事件能读取对方分支写入的缓存。修复方式是在 `main` push 时也执行 Playwright 浏览器缓存恢复/安装步骤，使默认分支成为两类工作流共同可读的缓存来源。两条工作流继续使用相同的操作系统、架构和 Playwright 版本 key；后续 PR 与独立 Pages Preview 应优先恢复默认分支缓存。首次在 main 建立该缓存可能需要一次安装，之后不得每个 PR 重复下载。
