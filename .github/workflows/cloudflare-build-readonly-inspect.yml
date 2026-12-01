@@ -71,16 +71,16 @@ jobs:
             entries=r.get('logs') or r.get('lines') or r.get('items') or r.get('data') or []
           elif isinstance(r,list): entries=r
           else: entries=[]
-          keep=re.compile(r'error|failed|failure|cancel|npm|wrangler|build|install|exit|timeout|terminated|skip',re.I)
           redactions=[(re.compile(r'(?i)(authorization\\s*:\\s*bearer\\s+)\\S+'),r'\\1[REDACTED]'),(re.compile(r'(?i)(token|secret|password|api[_-]?key)(\\s*[:=]\\s*)[^\\s,;]+'),r'\\1\\2[REDACTED]'),(re.compile(r'\\b[A-Fa-f0-9]{32,}\\b'),'[REDACTED_HEX]')]
           count=0
           for e in entries:
             line=e if isinstance(e,str) else str(e.get('message') or e.get('line') or e.get('text') or e.get('log') or '') if isinstance(e,dict) else ''
-            if not keep.search(line): continue
             for rx,repl in redactions: line=rx.sub(repl,line)
-            print(line[:1200]); count+=1
+            if line: print(line[:1200]); count+=1
             if count>=100: break
-          if count==0: print('No matching diagnostic log lines in first returned page.')
+          for event in (r.get('events') or []) if isinstance(r,dict) else []:
+            if isinstance(event,dict): print('EVENT '+json.dumps({k:event.get(k) for k in ('type','started_on','ended_on') if k in event},ensure_ascii=False))
+          if count==0: print('No textual log lines were returned.')
           PY
           else
             echo "Build logs unavailable through this token/API (HTTP $logs_status); response body suppressed." | tee /tmp/cf-build-log-extract.txt
