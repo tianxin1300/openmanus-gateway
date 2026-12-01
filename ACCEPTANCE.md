@@ -1253,3 +1253,12 @@ npm test
 - 当前 PR #239 变更 12 个文件，核心 Worker 代码与真实 runtime 成功版本一致；当前完整仓库 CI 和独立 Pages Preview 已在最新 head 通过。
 - Cloudflare Workers Builds 外部 Preview check 仍 failure：PR 分支 Build ID 446ab2a4-634f-4e29-a579-6aece100efa9；只读诊断 run [46645364036](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46645364036) 确认 npm run build 成功，npx wrangler preview 因缺少独立 previews.kv_namespaces 配置失败。现有 KV ID 属生产绑定，不得复用；没有修改 Cloudflare 资源/生产配置。此项是单独的 Preview 配置阻塞，不得记为通过。
 - 结论：PR #239 仓库完整 CI、四设备 Playwright、GitHub/Workbench E2E、Pages HTTP 200 和相同 Worker blob 的真实 runtime 110/110 均有证据；外部 Cloudflare Worker Preview check 仍失败。PR 继续 Draft，不合并、不生产部署，直到 Preview 隔离配置问题按安全方式解决或明确豁免其非阻断属性。
+
+
+## 2026-12-01 第8项最终合并记录（覆盖此前尚未合并的旧状态文字）
+- PR #239 已于 12:41:19 UTC 合并，merge SHA `897139675a5917665a26a623826857ca903985e6`。
+- PR #255 已于 12:53:31 UTC 合并，merge SHA `d71e282cdeff5e9f29dd0cdb87ddba74390099af`。
+- 第8项 immutable task checkpoint、rollback safeguards、KV read fail-closed 已进入 main；不再重复开发或合并 #233/#240 的同类功能。
+- #255 head test-project `46649313532` 和 Pages Preview `46649391892` 均 success；合并后 main test-project `46650685433` success。
+- #255 分支 Cloudflare Workers Builds 的失败根因由只读诊断 run `46650630389` 查明：`npm run build` 成功，`npx wrangler preview` 缺少独立 `previews.kv_namespaces` 配置。不可使用生产 KV ID。合并 SHA 的 Workers Builds 状态仍须记录最终结论。
+- 手动 Cloudflare runtime E2E `46649244062` 的隔离 KV namespace 404 是单独的测试环境问题；未修改生产 Cloudflare 资源。
