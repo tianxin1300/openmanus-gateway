@@ -228,7 +228,7 @@ test("WB-REVIEW-03: successful file save records actor, path and old/new SHA", a
     }
   });
   const result = await save({ GH_PAT: "token", KV: kv }, user, {
-    repo, branch, path: "src/app.js", sha: baseSha, content: "new edit"
+    repo, branch, task_id: "task-review-save-0001", path: "src/app.js", sha: baseSha, content: "new edit"
   });
   const audit = await kv.get(branchKey, "json");
   assert.equal(result.ok, true, result.msg || result.checkpoint_failed && 'checkpoint_failed');
