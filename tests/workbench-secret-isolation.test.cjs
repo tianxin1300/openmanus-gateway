@@ -42,3 +42,20 @@ test('the workflow does not dump process environments or print generated credent
   assert.doesNotMatch(workflow, /echo\s+["']?\$WORKBENCH_E2E_SECRET/);
   assert.doesNotMatch(workflow, /cat\s+wrangler\.e2e\.toml/);
 });
+
+
+test('deploy-worker-preview masks both fixture bearer tokens before KV or GITHUB_ENV exposure', () => {
+  const previewWorkflow = fs.readFileSync(
+    path.join(__dirname, '..', '.github', 'workflows', 'deploy-worker-preview.yml'),
+    'utf8'
+  );
+  const goodCreated = previewWorkflow.indexOf("const goodToken = crypto.randomBytes(32).toString('hex')");
+  const otherCreated = previewWorkflow.indexOf("const otherToken = crypto.randomBytes(32).toString('hex')");
+  const masked = previewWorkflow.indexOf('for (const value of [goodToken, otherToken]) console.log(`::add-mask::${value}`)');
+  const firstKvWrite = previewWorkflow.indexOf('await put(`token:${goodToken}`');
+  const envPersist = previewWorkflow.indexOf('process.env.GITHUB_ENV, `${key}=${value}\\n`');
+  assert.ok(goodCreated >= 0 && otherCreated > goodCreated, 'both fixture tokens must be generated');
+  assert.ok(masked > otherCreated, 'both tokens must be masked immediately after generation');
+  assert.ok(firstKvWrite > masked, 'tokens must be masked before they are written to preview KV');
+  assert.ok(envPersist > masked, 'tokens must be masked before they are persisted to GITHUB_ENV');
+});
