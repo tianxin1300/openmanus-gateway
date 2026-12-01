@@ -421,11 +421,11 @@
 - GitHub API 全量分页 300 个唯一 PR：66 merged、3 open、231 closed-unmerged（其中 194 个 E2E cleanup PR）。
 - Merged 编号：`1–32, 53, 58, 59, 62, 63, 72, 76–82, 105, 208, 215, 219, 224, 239, 255, 257, 259, 262, 266, 267, 270, 275, 276, 279, 280, 281, 283, 290, 293`。
 - Open PR：
-  - #296 文档验收与交接 PR，base main，最新 head `23b0e50` 的 Node/Build/Pages Preview/Workers Build/branch preview 检查全部成功。
-  - #297 第14项移动端布局测试 PR，base main，16项唯一布局断言；上一head `cde6d9e` 四设备、GitHub lifecycle、Workbench merge E2E 全通过；最新head `6430466` 正在重跑四设备。
+  - #296 文档验收与交接 PR，base main，最新 head `ac49d89` 已更新全量 PR 盘点与 #298 证据；对应 run `46742490264` pending，尚无新检查结论。
+  - #297 第14项移动端布局测试 PR，base main，16项唯一布局断言；上一head `cde6d9e` 四设备、GitHub lifecycle、Workbench merge E2E 全通过；最新head `6430466` 正在重跑四设备（iPhone 14 Chromium passed，iPhone 14 WebKit in progress）。
   - #298 `codeLLM()` 超时与有界 Provider 轮换回归测试，test-only；完整 test-project run `46739971155` 成功，Node 706/706、Build、Pages Preview、四设备各14/14、GitHub lifecycle 与 Workbench merge E2E 通过；Cloudflare Workers Builds 临时 E2E 分支构建被清理流程取消，非编译失败，单独记录 cancelled。
 - #136（旧 stacked 测试扩展）与 #272（旧交接文档）均已 closed-unmerged；#272 的生产部署叙述已由实际只读部署记录校正。
-- Closed-unmerged 功能/文档候选：`#57 #60 #61 #65 #67 #69 #73 #86 #102 #106 #111 #114 #126 #132 #133 #136 #141 #144 #148 #150 #153 #155 #157 #165 #167 #170 #175 #203 #210 #213 #214 #221 #230 #233 #240 #245 #272`。191 个 E2E cleanup PR 不属于待合并产品代码。
+- Closed-unmerged 功能/文档候选：`#57 #60 #61 #65 #67 #69 #73 #86 #102 #106 #111 #114 #126 #132 #133 #136 #141 #144 #148 #150 #153 #155 #157 #165 #167 #170 #175 #203 #210 #213 #214 #221 #230 #233 #240 #245 #272`。194 个 E2E cleanup PR 不属于待合并产品代码。
 - #155/#150 已关闭未合并；#293 已在 main 处理补全陈旧光标安全问题。不得重新引入相同功能，只可提取证明缺失的独有测试/行为。
 - #111/#114/#126/#175/#210 是 task lineage/lifecycle 素材，main 已实现；#230/#233/#240 是 checkpoint/rollback 素材，#239/#255 已覆盖主功能；均不整支合并。
 - #132 SearXNG 是用户已淘汰供应商专属方案，不移植。
@@ -440,7 +440,7 @@
 - 实机 iPhone/iPad 验收仍未由自动化仿真替代。
 
 ### 下一步执行任务
-1. 对PR #296 最新 head 的 Node/Build/Pages Preview/Workers Build/branch preview 已全部成功，下一步合并并记录 SHA；PR #297 最新 head 四设备复验通过后再合并。
+1. 等 PR #297 最新 head 四设备与 GitHub/Workbench E2E 全部通过；等 PR #296 最新文档 head `ac49d89` 的完整检查结束。PR #298 的 706/706 与四设备 E2E 已通过，Cloudflare 临时构建为 cancelled，完成原因核实后再决定合并。
 2. #136 已关闭并完成 main 差异审计；只跟进 PR #297 中抽取的16项独有移动端布局断言，禁止重复引入 #136 已在 main 的功能和测试。
 3. 对第14项做代码级缺口审计（未保存状态、编辑保留、搜索/路径导航、日志布局），只修复可复现缺口。
 4. 完成一项后立即更新本文件与 ACCEPTANCE.md，不再重复围绕已合并项目打转。
