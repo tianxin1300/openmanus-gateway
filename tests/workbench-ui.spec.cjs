@@ -612,6 +612,12 @@ test("mobile editor previews AI completion and inserts it only after explicit ac
   await expect(editor).toHaveValue(original.slice(0, cursor) + "// AI completion suggestion\\nconst completed = true;" + original.slice(cursor));
   await expect(page.locator("#wb-state")).toContainText("尚未保存");
   expect(state.savePayload).toBeNull();
+  const undo = page.locator("#wb-res button").filter({ hasText: "撤销本次补全" });
+  await expect(undo).toBeVisible();
+  await undo.click();
+  await expect(editor).toHaveValue(original);
+  await expect(page.locator("#wb-state")).toContainText("本次 AI 补全已撤销");
+  expect(state.savePayload).toBeNull();
 });
 
 test("profile settings edit personal preferences and project style through the authorized project API", async ({ page }) => {
