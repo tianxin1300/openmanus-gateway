@@ -1881,3 +1881,37 @@ test('P2-CHECKPOINT-006: manual file save is blocked before GitHub write if orig
   assert.equal(checkpointAttempts, 1);
   assert.equal(writes, 0, 'GitHub must not be written before the original blob SHA is durable');
 });
+
+
+test('P2-CHECKPOINT-007: first original blob checkpoint is durable before manual branch write', async () => {
+  const repo = 'tianxin1300/openmanus-gateway';
+  const taskId = 'task-checkpoint-save-0002';
+  const order = [];
+  let reads = 0;
+  const originalSha = 'c'.repeat(40);
+  const updatedSha = 'd'.repeat(40);
+  const save = runFunction(sourceOf('async function codeWorkbenchBranchSaveFileUnlocked(', 'async function codeWorkbenchBranchPreview('), 'codeWorkbenchBranchSaveFileUnlocked', {
+    codeRepoOk: () => true, codePathOk: () => true, codePushGuard: () => '',
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/save', task_id: taskId }),
+    codeGetFile: async () => (++reads === 1
+      ? { ok: true, exists: true, text: 'before', sha: originalSha }
+      : { ok: true, exists: true, text: 'after', sha: updatedSha }),
+    codeTaskRecord: async (_env, _user, _repo, id, patch) => {
+      order.push(patch.checkpoint_files ? 'checkpoint' : 'event');
+      return { task_id: id, checkpoint: { version: 1, files: { 'src/app.js': { base_blob_sha: originalSha } } } };
+    },
+    codeUpdateFile: async () => { order.push('write'); return { ok: true, url: 'https://github.com/example/commit/1' }; }
+  });
+  const env = { KV: {
+    get: async () => ({ save_events: [] }),
+    put: async () => {}
+  } };
+  const result = await save(env, 'owner', {
+    repo, branch: 'code/save', task_id: taskId, path: 'src/app.js',
+    content: 'after', sha: originalSha
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.saved, true);
+  assert.equal(result.task_event_saved, true);
+  assert.deepEqual(order, ['checkpoint', 'write', 'event']);
+});
