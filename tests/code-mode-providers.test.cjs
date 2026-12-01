@@ -1253,25 +1253,20 @@ test('editor wraps long lines and iPad visual viewport resizes the workbench abo
   assert.match(frontendSource, /--wb-visual-top/);
 });
 
-test('terminal is a standalone command echo panel and Pages/Worker logs stay separate without WebContainer', () => {
-  assert.match(frontendSource, /<section id="wb-terminal" aria-label="终端">[\s\S]*?<pre id="wb-terminal-output"/);
-  assert.match(frontendSource, /<form id="wb-terminal-command-form"[\s\S]*?<textarea id="wb-terminal-command"/);
-  assert.match(frontendSource, /<div id="wb-runlogs" aria-label="Pages 与 Worker 运行日志" hidden>[\s\S]*?id="wb-front-log"[\s\S]*?id="wb-back-log"/);
-  assert.match(frontendSource, /data-terminal-key="ctrl-c"/);
-  assert.match(frontendSource, /data-terminal-key="escape"/);
-  assert.doesNotMatch(frontendSource, /id="wb-terminal-input"|initInteractiveTerminal|spawn\("jsh"/);
-  assert.doesNotMatch(frontendSource, /xterm\.js|xterm\.css|WebContainer|WC_MODULES|localWc/);
-});
-
-test('devbench exposes one launch button, one run log and a terminal', () => {
+test('workbench exposes one Pages/Worker log panel and no fake terminal command UI', () => {
   const launchButtons = [...frontendSource.matchAll(/<button\b(?=[^>]*\bid="wb-both")[^>]*>/g)];
   assert.equal(launchButtons.length, 1);
-
   const runLogs = [...frontendSource.matchAll(/<div\b(?=[^>]*\bid="wb-runlogs")[^>]*>/g)];
   assert.equal(runLogs.length, 1);
-
-  const terminals = [...frontendSource.matchAll(/<(?:section|div)\b(?=[^>]*\bid="wb-terminal")[^>]*>/g)];
-  assert.equal(terminals.length, 1);
+  assert.match(frontendSource, /id="wb-runlogs" aria-label="Pages 与 Worker 运行日志"/);
+  assert.match(frontendSource, /id="wb-front-log"/);
+  assert.match(frontendSource, /id="wb-back-log"/);
+  assert.match(frontendSource, /id="wb-pages-run-link"/);
+  assert.match(frontendSource, /id="wb-worker-run-link"/);
+  assert.match(frontendSource, /id="wb-open-logs"/);
+  assert.doesNotMatch(frontendSource, /id="wb-terminal-command-form"|id="wb-terminal-command"|id="wb-terminal-tab"|id="wb-terminal-shortcuts"|id="wb-terminal-output"/);
+  assert.doesNotMatch(frontendSource, /function appendTerminalCommand|function setTerminalPanel|terminalCommandInput/);
+  assert.doesNotMatch(frontendSource, /xterm\.js|xterm\.css|WebContainer|WC_MODULES|localWc/);
 });
 
 test('delivery chain: generated, verified, submitted, deploying, deployed and live-health states stay distinct', () => {
@@ -1498,37 +1493,19 @@ test('devbench keeps the editor full-width and opens the independent preview in 
 
 
 
-test("devbench standalone preview keeps independent terminal and run-log panels", () => {
+test("devbench standalone preview keeps independent preview/result and the Pages/Worker run-log panel", () => {
   const match = /<script\b(?=[^>]*\bid=["']wb-devbench["'])[^>]*>([\s\S]*?)<\/script\s*>/i.exec(frontendSource);
   assert.ok(match, "the wb-devbench script must exist");
   assert.doesNotThrow(() => new vm.Script(match[1]), "the devbench script must parse");
   assert.match(match[1], /local-preview-frame/);
   assert.match(match[1], /local-run-result-content/);
   assert.match(match[1], /syncLocalTaskPreview\(\)/);
-  assert.match(frontendSource, /<section id="wb-terminal" aria-label="终端">[\s\S]*?<pre id="wb-terminal-output"/);
-  assert.match(frontendSource, /<form id="wb-terminal-command-form"[\s\S]*?<textarea id="wb-terminal-command"[^>]*placeholder="输入命令[\s\S]*?<\/textarea>/);
-  assert.match(frontendSource, /<div id="wb-runlogs" aria-label="Pages 与 Worker 运行日志" hidden>[\s\S]*?id="wb-front-log"[\s\S]*?id="wb-back-log"/);
-  assert.doesNotMatch(frontendSource, /<details id="wb-runlogs"/);
-  assert.match(frontendSource, /id="wb-term-tabs" role="tablist"/);
-  assert.match(frontendSource, /id="wb-terminal-tab" role="tab" aria-controls="wb-terminal" aria-selected="true"/);
-  assert.match(frontendSource, /id="wb-runlogs-tab" role="tab" aria-controls="wb-runlogs" aria-selected="false"/);
-  assert.match(match[1], /function setTerminalPanel\(panel\)/);
-  assert.match(match[1], /g\("wb-terminal"\)\.hidden = showLogs/);
-  assert.match(match[1], /g\("wb-runlogs"\)\.hidden = !showLogs/);
-  assert.match(match[1], /function appendTerminalCommand\(command\)/);
-  assert.match(match[1], /g\("wb-terminal-command-form"\)\.addEventListener\("submit"/);
-  assert.match(match[1], /appendTerminalCommand\(command\)/);
-  const runBoth = match[1].slice(match[1].indexOf("async function runBoth()"), match[1].indexOf("/* ---------------- 打开 / 关闭", match[1].indexOf("async function runBoth()")));
-  assert.doesNotMatch(runBoth, /wb-terminal-output|terminalOutput/);
-  assert.match(frontendSource, /#wb-terminal-command-form\{display:flex;flex:0 0 auto/);
-  assert.match(frontendSource, /#wb-terminal-shortcuts\{display:flex;flex:0 0 40px;flex-wrap:nowrap/);
-  assert.match(frontendSource, /overflow-x:auto;overflow-y:hidden;white-space:nowrap/);
-  assert.match(frontendSource, /id="wb-terminal-shortcuts"[\s\S]*?<pre id="wb-terminal-output"/);
-  assert.match(frontendSource, /data-terminal-key="clear">清屏/);
-  assert.match(match[1], /window\.visualViewport\.addEventListener\("resize"/);
-  assert.match(match[1], /window\.visualViewport\.addEventListener\("scroll"/);
+  assert.match(frontendSource, /id="wb-preview"/);
+  assert.match(frontendSource, /id="wb-res"/);
+  assert.match(frontendSource, /id="wb-runlogs" aria-label="Pages 与 Worker 运行日志"/);
+  assert.equal(frontendSource.includes('id="wb-runframe"'), false);
+  assert.doesNotMatch(frontendSource, /id="wb-terminal-command-form"|id="wb-terminal-tab"|id="wb-terminal-output"/);
 });
-
 
 function renderAcceptanceDeliveryChain(data, health = { run_id: '', state: 'idle', status: null, error: '', promise: null }) {
   const block = extract(frontendSource, 'let pagesHealthProbe', 'function renderVerifyResult');
@@ -1683,114 +1660,40 @@ test('ACCEPTANCE AUTO-03: Monaco and textarea fallback both wrap long lines with
   assert.match(frontendSource, /scrollbar:\s*\{horizontal:\s*"hidden"\}/);
 });
 
-test('ACCEPTANCE AUTO-04: terminal and run-log tabs switch exclusively and follow visual viewport changes', () => {
+test('ACCEPTANCE AUTO-04: run-log quick action loads history and visual viewport changes update workbench bounds', () => {
   const script = /<script\b(?=[^>]*\bid=["']wb-devbench["'])[^>]*>([\s\S]*?)<\/script\s*>/i.exec(frontendSource)[1];
-  assert.match(frontendSource, /<div id="wb-term-tabs" role="tablist" aria-label="终端与运行日志">/);
-  assert.match(frontendSource, /<button type="button" id="wb-terminal-tab" role="tab" aria-controls="wb-terminal" aria-selected="true">/);
-  assert.match(frontendSource, /<button type="button" id="wb-runlogs-tab" role="tab" aria-controls="wb-runlogs" aria-selected="false">/);
-  assert.match(frontendSource, /<section id="wb-terminal" aria-label="终端">/);
-  assert.match(frontendSource, /<div id="wb-runlogs" aria-label="Pages 与 Worker 运行日志" hidden>/);
-  assert.match(frontendSource, /<div id="wb-runlogs" aria-label="Pages 与 Worker 运行日志" hidden>/);
-  assert.doesNotMatch(frontendSource, /<details id="wb-runlogs"/);
-  const tabs = script.slice(script.indexOf('function setTerminalPanel(panel)'), script.indexOf('function appendTerminalCommand(', script.indexOf('function setTerminalPanel(panel)')));
-  assert.ok(tabs.includes('g("wb-terminal-tab").addEventListener("click"'));
-  assert.ok(tabs.includes('g("wb-runlogs-tab").addEventListener("click"'));
-
-  const nodes = new Map();
-  for (const id of ["wb-term", "wb-terminal", "wb-runlogs", "wb-terminal-tab", "wb-runlogs-tab"]) {
-    nodes.set(id, {
-      hidden: id === "wb-runlogs",
-      dataset: {},
-      attributes: {},
-      listeners: {},
-      addEventListener(name, callback) { this.listeners[name] = callback; },
-      setAttribute(name, value) { this.attributes[name] = value; }
-    });
-  }
-  let historyLoads = 0;
-  const tabContext = vm.createContext({
-    g: id => nodes.get(id),
-    loadRunHistory: () => { historyLoads++; }
-  });
-  vm.runInContext(tabs, tabContext, { filename: "terminal-tabs.vm.js", timeout: 1000 });
-
-  nodes.get("wb-runlogs-tab").listeners.click();
-  assert.equal(nodes.get("wb-term").dataset.panel, "logs");
-  assert.equal(nodes.get("wb-terminal").hidden, true);
-  assert.equal(nodes.get("wb-runlogs").hidden, false);
-  assert.equal(nodes.get("wb-terminal-tab").attributes["aria-selected"], "false");
-  assert.equal(nodes.get("wb-runlogs-tab").attributes["aria-selected"], "true");
-  assert.equal(historyLoads, 1);
-
-  nodes.get("wb-terminal-tab").listeners.click();
-  assert.equal(nodes.get("wb-term").dataset.panel, "terminal");
-  assert.equal(nodes.get("wb-terminal").hidden, false);
-  assert.equal(nodes.get("wb-runlogs").hidden, true);
-  assert.equal(nodes.get("wb-terminal-tab").attributes["aria-selected"], "true");
-  assert.equal(nodes.get("wb-runlogs-tab").attributes["aria-selected"], "false");
-  assert.equal(historyLoads, 1);
+  assert.match(script, /g\("wb-open-logs"\)\.addEventListener\("click"/);
+  assert.match(script, /showTab\("run"\); loadRunHistory\(\)/);
+  assert.match(frontendSource, /#wb-runlogs\{display:flex!important;[^}]*overflow:auto!important/);
+  assert.match(frontendSource, /#wb-term\{flex:0 1 min\(30vh,180px\)!important/);
+  assert.doesNotMatch(script, /setTerminalPanel|appendTerminalCommand|terminalCommandInput/);
 
   const viewportStart = script.indexOf("function syncWorkbenchViewport()");
   const viewportEnd = script.indexOf("/*wb-pure-start*/", viewportStart);
   assert.ok(viewportStart >= 0 && viewportEnd > viewportStart, "viewport synchronizer exists");
   const viewportBlock = script.slice(viewportStart, viewportEnd);
   let viewportHeight = 720, viewportTop = 18;
-  const viewportListeners = {};
-  const windowListeners = {};
-  const css = {};
+  const viewportListeners = {}, windowListeners = {}, css = {};
   const viewport = {
     get height() { return viewportHeight; },
     get offsetTop() { return viewportTop; },
     addEventListener(name, callback) { viewportListeners[name] = callback; }
   };
-  const viewportContext = vm.createContext({
-    window: {
-      visualViewport: viewport,
-      innerHeight: 800,
-      addEventListener(name, callback) { windowListeners[name] = callback; }
-    },
+  const context = vm.createContext({
+    window: { visualViewport: viewport, innerHeight: 800, addEventListener(name, callback) { windowListeners[name] = callback; } },
     document: { documentElement: { style: { setProperty(name, value) { css[name] = value; } } } },
     Math
   });
-  vm.runInContext(viewportBlock, viewportContext, { filename: "workbench-viewport.vm.js", timeout: 1000 });
+  vm.runInContext(viewportBlock, context, { filename: "workbench-viewport.vm.js", timeout: 1000 });
   assert.equal(css["--wb-visual-height"], "720px");
   assert.equal(css["--wb-visual-top"], "18px");
   assert.equal(typeof viewportListeners.resize, "function");
   assert.equal(typeof viewportListeners.scroll, "function");
   assert.equal(typeof windowListeners.resize, "function");
-
-  viewportHeight = 540;
-  viewportTop = 4;
-  viewportListeners.resize();
-  viewportListeners.scroll();
-  assert.equal(css["--wb-visual-height"], "540px");
-  assert.equal(css["--wb-visual-top"], "4px");
-});
-
-
-test('terminal panels and viewport behavior expose the required independent controls', () => {
-  assert.match(frontendSource, /id="wb-term-tabs" role="tablist"/);
-  assert.match(frontendSource, /id="wb-terminal-tab" role="tab" aria-controls="wb-terminal" aria-selected="true"/);
-  assert.match(frontendSource, /id="wb-runlogs-tab" role="tab" aria-controls="wb-runlogs" aria-selected="false"/);
-  assert.match(frontendSource, /<section id="wb-terminal" aria-label="终端">[\s\S]*?<pre id="wb-terminal-output"/);
-  assert.match(frontendSource, /<form id="wb-terminal-command-form"[\s\S]*?<textarea id="wb-terminal-command"/);
-  assert.match(frontendSource, /<div id="wb-runlogs" aria-label="Pages 与 Worker 运行日志" hidden>[\s\S]*?id="wb-front-log"[\s\S]*?id="wb-back-log"/);
-  const script = /<script\b(?=[^>]*\bid=["']wb-devbench["'])[^>]*>([\s\S]*?)<\/script\s*>/i.exec(frontendSource)[1];
-  assert.match(script, /function setTerminalPanel\(panel\)/);
-  assert.match(script, /g\("wb-terminal"\)\.hidden = showLogs/);
-  assert.match(script, /g\("wb-runlogs"\)\.hidden = !showLogs/);
-  assert.match(script, /function appendTerminalCommand\(command\)/);
-  assert.match(script, /g\("wb-terminal-command-form"\)\.addEventListener\("submit"/);
-  assert.match(script, /appendTerminalCommand\(command\)/);
-  assert.doesNotMatch(script, /g\("wb-runlogs"\)\.addEventListener\("toggle"/);
-  const verifyResult = script.slice(script.indexOf("function renderVerifyResult"), script.indexOf("async function runRemoteVerify"));
-  assert.doesNotMatch(verifyResult, /wb-terminal-output/);
-  const runBoth = script.slice(script.indexOf("async function runBoth()"), script.indexOf("/* ---------------- 打开 / 关闭", script.indexOf("async function runBoth()")));
-  assert.doesNotMatch(runBoth, /wb-terminal-output|terminalOutput/);
-  assert.match(frontendSource, /#wb-terminal-command-form\{display:flex;flex:0 0 auto/);
-  assert.match(script, /window\.visualViewport\.addEventListener\("resize"/);
-  assert.match(script, /window\.visualViewport\.addEventListener\("scroll"/);
-
+  viewportHeight = 360; viewportTop = 0;
+  viewportListeners.resize(); viewportListeners.scroll();
+  assert.equal(css["--wb-visual-height"], "360px");
+  assert.equal(css["--wb-visual-top"], "0px");
 });
 
 test('ACCEPTANCE CHAIN-01: generated state exists before any downstream delivery state', () => {
@@ -1900,17 +1803,6 @@ test('terminal navigation and shortcut buttons use consistent dimensions and typ
   assert.ok(frontendSource.includes('font:600 11px/1 system-ui'));
   assert.ok(frontendSource.includes('@media(max-width:520px){#wb-terminal-shortcuts{flex-basis:38px;gap:4px;padding:3px 6px}#wb-terminal-shortcuts button{flex-basis:48px;width:48px;min-width:48px;height:30px;min-height:30px;'));
 });
-
-test('terminal command input auto-grows, wraps long commands, shrinks after clear, and keeps Enter-to-send', () => {
-  assert.match(frontendSource, /<textarea id="wb-terminal-command"[^>]*rows="1"/);
-  assert.match(frontendSource, /#wb-terminal-command\{[^}]*max-height:120px;[^}]*resize:none;[^}]*overflow-y:hidden;[^}]*white-space:pre-wrap/s);
-  assert.match(frontendSource, /function resizeTerminalCommandInput\(\)/);
-  assert.match(frontendSource, /Math\.min\(120, Math\.max\(40, terminalCommandInput\.scrollHeight\)\)/);
-  assert.match(frontendSource, /terminalCommandInput\.addEventListener\("input", resizeTerminalCommandInput\)/);
-  assert.match(frontendSource, /event\.key === "Enter" && !event\.shiftKey/);
-  assert.match(frontendSource, /resizeTerminalCommandInput\(\);[\s\S]*?命令已回显/);
-});
-
 
 test('homepage studio exposes a real simultaneous-deploy event button with persisted backend status', () => {
   assert.match(frontendStudioSource, /id = "om-both-start"/);
