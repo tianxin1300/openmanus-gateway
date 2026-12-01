@@ -1043,3 +1043,15 @@ npm test
 ### PR 队列校准
 - PR #203 已从开放队列移出，关闭原因是其全部功能增量已存在于 main。
 - 当前开放 PR 数量由 21 降为 20；其余开放 PR 仍全部作为素材，不能因 Draft/冻结而排除。
+
+
+## 2026-12-01 第二阶段重启：第 1–3 项真实验收记录
+
+- 工作分支：`restart/phase2-roadmap-20261201`，从 main 基线 `8cc5c063f2955a1d74b5a24dc486deaed86c18fb` 建立；本节记录不代表已经合并 main。
+- 第 1 项「项目全景」：复用 main 已有 `codeProjectOverview`、安全路径过滤、凭据脱敏、截断/超限 fail-closed、KV 持久化和模型调用前注入。Node/Build run `46521259563`（SHA `ec23c202bbf8edb4b40026c2fe5032e818ffc3b9`）664/664 tests pass，0 fail；其中 `P2-CONTEXT-001～003` 与 `P2-OVERVIEW-001～007` 全部为 ok。真实 Worker E2E run `46544682773` 再次验证主页 Code Mode 任务在 Agent 执行前生成并读取 `PROJECT_CONTEXT.md`。该文件是用户/仓库作用域的 KV 上下文工件，不写入项目 Git 工作树。
+- 第 2 项「自动调试」：同一真实隔离 E2E 对 `frontend/devrun.js` 注入初始化保护回归；真实 `verify-project` 首次失败，现有模型链在 1 次修复后恢复产品代码，原验收测试 blob SHA 保持不变；验证重跑通过，任务分支 Pages Preview 成功，随后临时分支被丢弃。修复上限仍为 2 次，没有新增模型列表或框架。
+- 第 3 项「聊天与干活打通」：同一 E2E 通过真实 OpenAI-compatible `POST /v1/chat/completions`、`code_mode=true` 进入所选项目 Agent，并成功创建项目任务；不是直接调用内部代码任务 API 的 mock。
+- 第 4 项「可工作的文件编辑器」目前仅确认后端闭环部分：真实临时分支创建、文件读取、保存、回读、Actions 验证和丢弃均通过；手机端文件树/编辑器 UI 的 iPhone/iPad Playwright 与实体设备验收尚未完成，不标记为完成。
+- 最终真实 E2E：run `46544682773` success。日志明确包含项目全景生成、真实聊天交接、自动修复、原测试不变、Pages Preview success、工作台文件保存/回读、Run/Verify success、分支丢弃和 Worker/三个 Durable Objects 清理成功。触发分支已自动删除；main SHA 前后保持 `8cc5c063f2955a1d74b5a24dc486deaed86c18fb`。
+- 测试脚本修复：前两次真实 E2E 暴露 `/api/code/confirm` 和 Workbench save/verify/discard 调用漏传 `task_id`。已只在重启分支的 `tests/code-auto-debug-cloudflare-e2e.mjs` 中修复，后续 run `46544682773` 完整通过；未修改 Worker 生产逻辑。
+- 仍未合并 main、未部署生产。下一步按 14 项顺序进入第 4 项，先核对现有移动端文件树/编辑器实现和 Playwright 素材，再只补真实缺口。
