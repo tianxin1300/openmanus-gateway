@@ -309,7 +309,13 @@ jobs:
             const end = worker.indexOf('const codeHistoryKey =', start);
             const mergeStart = worker.indexOf('async function codeWorkbenchBranchMergeUnlocked(');
             const mergeEnd = worker.indexOf('async function codeMemoryAppend(', mergeStart);
-            if (start < 0 || end <= start || mergeStart < 0 || mergeEnd <= mergeStart) throw new Error('Could not isolate Worker merge source');
+            // Merge now enforces task ownership. Include its real Worker helper
+            // declarations in the VM sandbox rather than stubbing or weakening them.
+            const taskHelpersStart = worker.indexOf('const CODE_TASK_ID_RE =');
+            const taskHelpersEnd = worker.indexOf('const codeTaskKey =', taskHelpersStart);
+            if (start < 0 || end <= start || mergeStart < 0 || mergeEnd <= mergeStart || taskHelpersStart < 0 || taskHelpersEnd <= taskHelpersStart) {
+              throw new Error('Could not isolate Worker merge source and task identity helpers');
+            }
             const ghApi = async (_env, url, options = {}) => {
               try {
                 if (injectRace && options.method === 'PATCH' && url.endsWith(`/git/refs/heads/${casBaseBranch}`)) {
@@ -357,7 +363,8 @@ jobs:
               codeGitRefWriteUrl: (r, ref) => `https://api.github.com/repos/${r}/git/refs/${String(ref).split('/').map(encodeURIComponent).join('/')}`
             };
             vm.runInNewContext(
-              worker.slice(start, end) + '\n' + worker.slice(mergeStart, mergeEnd) +
+              worker.slice(start, end) + '\n' + worker.slice(taskHelpersStart, taskHelpersEnd) +
+              '\n' + worker.slice(mergeStart, mergeEnd) +
               '\nglobalThis.__merge = codeMergeTempBranch; globalThis.__workbenchMerge = codeWorkbenchBranchMergeUnlocked;',
               sandbox
             );
