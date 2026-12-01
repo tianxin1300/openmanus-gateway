@@ -353,7 +353,7 @@ test('P2-UNDO-003: task checkpoint is persisted once and cannot be replaced by a
       codeRepoOk: () => true,
       codeVerifyRef: value => /^[A-Za-z0-9._/-]+$/.test(String(value || '')) ? String(value) : '',
       codePathOk: value => /^[A-Za-z0-9._/-]+$/.test(String(value || '')) && !String(value).split('/').includes('..'),
-      codePathProtected: value => /(^|\\/)\\.env(?:$|[.\\/])|\\.(?:pem|key)$/i.test(String(value || ''))
+      codePathProtected: value => String(value || '').startsWith('.env') || /\.(?:pem|key)$/i.test(String(value || ''))
     }
   );
   const stored = new Map();
