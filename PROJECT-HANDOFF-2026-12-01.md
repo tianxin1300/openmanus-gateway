@@ -292,3 +292,47 @@
 - main 当前 head（本节写入前）：`a4ba4554ba47aed0a6ad7f1c7ae1cba1aa36a7c1`。
 - PR #259 仍 Draft；PR #262 merged；PR #111/#210 closed superseded。
 - PR #32、#175、#208 未改动；未创建 Cloudflare KV；未修改 Worker 生产配置；未生产部署。
+
+
+## 2026-12-01 14:43 UTC — Handoff superseding state
+
+### Current repository state
+- main head: `f87b8b38a5e7f5478b338186a64102338962a40e`.
+- PR #259: closed/merged automatically at 14:34:01 UTC; merge commit `ae657f02d034682998bda62c3b93ede488691ce4`.
+- PR #262: merged; merge commit `d09bccbea014d00969d81a07692f846eac5e157d`.
+- PR #267: Open + Draft; test-only auto-debug failure-path coverage; no merge.
+- PR #111 and #210: closed as superseded, not merged.
+- PR #32, #175, #208: untouched.
+- Earlier entries saying PR #259 is Open + Draft or that no production deployment occurred are superseded by this section.
+
+### PR #259 result and production incident
+- PR #259 contains the owner check at the start of `codeRollback`, before rollback history reads, task-state writes, lock acquisition, or GitHub operations; P2-PERM-014 and P2-PERM-019 cover the refusal boundary and seven public routes.
+- Full test-project run `46665841572` rerun attempt passed: 685/685 Node tests, Build, four device Playwright projects, GitHub lifecycle E2E, Workbench merge transaction E2E. The initial attempt failed only because Ubuntu package download of `fonts-ipafont-gothic` timed out during Playwright OS dependency installation; the failed job was rerun and passed.
+- Branch preview run `46665886877` passed HTTP 200 and Playwright open.
+- PR description update unexpectedly moved PR #259 from Draft to Ready for review. With repository auto-merge enabled, GitHub merged it. No explicit merge tool was invoked. This was an operator error and caused the following production deployment.
+- Cloudflare Pages confirms production environment, main branch, commit `ae657f02`, deploy stage success, deployment URL `https://8dfe6d4b.zhineng-et5.pages.dev`.
+- Cloudflare Workers Build `bb8c530d-1099-4372-a5e1-a52d392f8bcf` succeeded for main commit `ae657f02`; active Worker deployment record `4f4e3cf6-da09-4b16-a97f-4f12b0717542` assigns 100% traffic to version `bcead765-b164-487d-8fad-559d91327c43` (version 614).
+- Read-only health run `46670277217` returned HTTP 200 for both the deployment URL and main Pages URL. Version metadata confirms Worker version 614 was created at 14:35:39 UTC by Wrangler.
+- No rollback has been executed. Production health is currently HTTP 200 on the two Pages URLs. **Ask the user whether to keep this production deployment or authorize a rollback before any rollback/write operation.**
+
+### Cloudflare Preview blocker
+- PR-branch Worker Preview Build `24addb45-021e-47aa-8b04-e9839076f679` failed with Wrangler configuration missing a `previews` block; previous diagnostics identify missing independent Preview KV binding.
+- Production Worker build succeeded on main after merge; do not conflate the production build with the failed PR Preview build.
+- Do not copy the production KV namespace ID into Preview. Creating a dedicated Preview KV namespace requires explicit authorization. No Cloudflare resource/config writes have been made.
+
+### Phase 2 item 02 — automatic debugging
+- Main already contains the automatic-debug implementation, timeout/cancel handling, bounded retries, file ownership restrictions, rollback and cleanup paths. Do not reimplement the feature.
+- Draft PR #267 adds three missing failure-path regression tests only:
+  - P2-AUTO-RUNTIME-013: failed task-branch write prevents verification dispatch.
+  - P2-AUTO-RUNTIME-014: failed verification redispatch is returned as an explicit repair error.
+  - P2-AUTO-RUNTIME-015: failed Pages Preview dispatch persists failure state, error and warning.
+- Run `46666935232` attempt 2 passed 687/687 Node tests, Build, four device Playwright, GitHub lifecycle E2E, and Workbench merge transaction E2E. Branch preview `46667020732` passed.
+- Attempt 1 had a transient empty-JSON parsing error during the GitHub `POST /merges` call and one flaky Chromium retry. The raw merge API diagnostic `46669078811` returned HTTP 201 with valid JSON; PR #259's same Workbench E2E passed; PR #267 full rerun passed without retry/failure. The failed attempt's disposable refs were deleted and main remained unchanged.
+- Cloudflare Pages check passed. PR #267 Worker Build `63cb3226-6373-403d-9232-b17b68adcabb` failed; exact cause not yet diagnosed. PR #267 remains Draft.
+
+### Next actions and safety gates
+1. Wait for explicit user decision on whether to keep or roll back the PR #259 production deployment. Do not perform rollback or another production deploy autonomously.
+2. Keep PR #267 Draft until the user decides whether test-only changes may merge after the known external Worker Preview limitation.
+3. If the user authorizes further Cloudflare Preview work, create a dedicated Preview KV namespace and bind only that Preview resource; never reuse production KV.
+4. Keep `ACCEPTANCE.md` and this handoff as the single source of truth; do not claim PR #259 remains Draft or that production was untouched.
+5. No more PR merges until the user confirms the production-deployment incident response.
