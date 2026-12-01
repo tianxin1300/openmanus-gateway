@@ -2682,7 +2682,7 @@ async function codeAutoDebugTick(env, user, repo, pending) {
         message: reasonText, branch: pending.branch, run_url: run.html_url || "", at: Date.now()
       };
       if (env.KV) await env.KV.put("code:auto-debug-result:" + user + ":" + repo, JSON.stringify(result), { expirationTtl: 86400 }).catch(() => {});
-      return { ok: false, pending: retained.pending || rolling.pending, rollback_failed: true, rollback_conflict: true, result };
+      return { ok: false, pending: retained.pending || rolling.pending, rolled_back: false, rollback_failed: true, rollback_conflict: true, result };
     }
     const removed = await codePendingDiscard(env, user, repo, rolling.pending, true);
     const rolledBack = !!(removed && removed.cleared);
