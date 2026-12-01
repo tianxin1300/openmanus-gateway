@@ -78,7 +78,7 @@ jobs:
           redactions=[(re.compile(r'(?i)(authorization\\s*:\\s*bearer\\s+)\\S+'),r'\\1[REDACTED]'),(re.compile(r'(?i)(token|secret|password|api[_-]?key)(\\s*[:=]\\s*)[^\\s,;]+'),r'\\1\\2[REDACTED]'),(re.compile(r'\\b[A-Fa-f0-9]{32,}\\b'),'[REDACTED_HEX]')]
           count=0
           for e in entries:
-            line=e if isinstance(e,str) else str(e.get('message') or e.get('line') or e.get('text') or e.get('log') or '') if isinstance(e,dict) else ''
+            line=e if isinstance(e,str) else ' '.join(str(x) for x in e) if isinstance(e,list) else str(e.get('message') or e.get('line') or e.get('text') or e.get('log') or '') if isinstance(e,dict) else ''
             for rx,repl in redactions: line=rx.sub(repl,line)
             if line: print(line[:1200]); count+=1
             if count>=100: break
