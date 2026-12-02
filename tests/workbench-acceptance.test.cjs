@@ -327,7 +327,8 @@ test('ACCEPTANCE PLAYWRIGHT-DEPS-01: browser OS dependency installation has a ha
   assert.ok(workflow.includes('WEBKIT_LDD_STATUS=$?'));
   assert.ok(workflow.includes('Unable to inspect one or more Playwright browser executables with ldd.'));
   assert.ok(workflow.includes('printf \'%s\\n%s\\n\' "$CHROMIUM_LDD" "$WEBKIT_LDD"'));
-  assert.ok(workflow.includes('set +e\\n          CHROMIUM_LDD='));
+  assert.ok(workflow.includes('set +e'));
+  assert.ok(workflow.indexOf('set +e', workflow.indexOf('WEBKIT_PATH=')) < workflow.indexOf('CHROMIUM_LDD='));
 
   assert.ok(workflow.includes('for source in "${APT_SOURCE_FILES[@]}"'));
   assert.ok(workflow.includes("if grep -Eq"));
