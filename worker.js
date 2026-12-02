@@ -1357,7 +1357,10 @@ async function codeMemoryPrompt(env, user, repo) {   // 只注入当前仓库的
     const t = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/git/trees/" + encodeURIComponent(String(env.CODE_PUSH_BRANCH || "main")) + "?recursive=1");
     if (t.ok && t.data && Array.isArray(t.data.tree)) files = t.data.tree.filter((x) => x.type === "blob").map((x) => x.path).slice(0, 200).join("\n") || "（空仓库）";
   }
-  return "\\n\\n【上下文记忆：当前仓库最近 20 条对话 / 接受 / 拒绝】\\n" + hist + "\\n\\n【最近 5 个 commit】\\n" + commits + "\\n\\n【仓库文件列表】\\n" + files + "\\n\\n硬规则：你上一次已经拒绝过删 worker.js，不要再生成删 worker.js 的改动；也不要再重复用户已经拒绝过的改法。";
+  const repoGuard = String(repo || "").trim().toLowerCase() === "tianxin1300/openmanus-gateway"
+    ? "\\n\\n项目约束：不要生成删除 worker.js 的改动；若用户明确授权修改 worker.js，以当前明确授权为准。也不要重复用户已经拒绝过的改法。"
+    : "";
+  return "\\n\\n【上下文记忆：当前仓库最近 20 条对话 / 接受 / 拒绝】\\n" + hist + "\\n\\n【最近 5 个 commit】\\n" + commits + "\\n\\n【仓库文件列表】\\n" + files + repoGuard;
 }
 async function codeRollbackUnlocked(env, user, body) {
   const repo = String(body && body.repo || ""), rows = await codeHistoryLoad(env, user, repo), item = rows.find((x) => x.id === String(body && body.id || "")) || rows[Number(body && body.index)];
