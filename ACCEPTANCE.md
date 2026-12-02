@@ -1803,3 +1803,5 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 
 - Run `46989977493` / Job `143853994331` 的唯一测试失败为 `TOOL-POLICY-007`：`fsAgentExec is not defined`。根因是测试夹具错误地从 executor 函数内部查找实际位于其前面的 `const fsIsWrite` helper，造成 VM 代码切片起点为 -1。Worker 业务代码并非此次失败原因。
 - 已修正测试夹具切片边界和 VM stub；待新 head CI 验证。失败 SHA 不重跑。
+
+- 第二轮新 head CI 暴露出修复提交本身的转义错误：VM 拼接字符串写成双反斜线 `'\\n'`，导致 `Invalid or unexpected token`。已定位为测试源码转义问题，继续只修测试夹具，不动 Worker 业务逻辑。

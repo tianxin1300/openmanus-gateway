@@ -790,3 +790,5 @@
 - Run `46989977493` job `143853994331`：810/811 通过，唯一失败 `TOOL-POLICY-007`，错误 `fsAgentExec is not defined`。
 - 原因：测试 harness 定位 `const fsIsWrite` 时从 executor 函数内部搜索，实际 helper 在函数之前，切片范围错误导致 VM 未定义 fsAgentExec。
 - 已仅修测试 harness，改为从 helper 的文件级位置截取至 `fsAgentRun` 前，并注入 pending storage stub。不要重跑旧 SHA；以修复后的新 head 执行测试。
+
+- 第二轮新 head CI 暴露出修复提交本身的转义错误：VM 拼接字符串写成双反斜线 `'\\n'`，导致 `Invalid or unexpected token`。已定位为测试源码转义问题，继续只修测试夹具，不动 Worker 业务逻辑。

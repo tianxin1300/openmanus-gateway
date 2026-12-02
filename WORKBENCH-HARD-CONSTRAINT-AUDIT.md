@@ -583,3 +583,5 @@
 - 当前 head `7f4d72e2f13115a65a0828ba1ba82bc496b3c85b` 的 test-project run `46989977493` 失败，Job `143853994331`。读取完整 job log 后，唯一失败为 `TOOL-POLICY-007` 测试夹具：`ReferenceError: fsAgentExec is not defined`。根因是测试按 executor 函数内部定位 `const fsIsWrite`，但该 helper 实际定义在 executor 之前，导致 VM slice 从 `-1` 开始，未包含函数声明；不是 Worker 运行时失败。
 - 最小修复：测试从文件级定位 helper 起点，断言 helper 位于 executor 前，并把 helper + 完整 executor 函数片段装载到 VM；补齐 pend storage stub。没有重试旧失败 SHA，没有改业务执行逻辑。
 - 修复后的测试需在新 head 重新跑；本记录不将其标记为通过。
+
+- 第二轮新 head CI 暴露出修复提交本身的转义错误：VM 拼接字符串写成双反斜线 `'\\n'`，导致 `Invalid or unexpected token`。已定位为测试源码转义问题，继续只修测试夹具，不动 Worker 业务逻辑。

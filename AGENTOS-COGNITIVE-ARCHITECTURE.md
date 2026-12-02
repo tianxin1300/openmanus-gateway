@@ -285,3 +285,5 @@ Memory / Task Writers（受控写入）
 ### 2026-12-03 验证记录：工具策略测试夹具
 
 PR #385 的首次完整测试在 `TOOL-POLICY-007` 失败，原因定位为测试 VM 切片边界错误（`fsIsWrite` helper 在 `fsAgentExec` 之前），不是工具策略运行时逻辑失败。已修复测试装载范围，需新 head CI 验证后方可记录通过。
+
+- 第二轮新 head CI 暴露出修复提交本身的转义错误：VM 拼接字符串写成双反斜线 `'\\n'`，导致 `Invalid or unexpected token`。已定位为测试源码转义问题，继续只修测试夹具，不动 Worker 业务逻辑。

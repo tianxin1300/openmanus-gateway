@@ -73,7 +73,7 @@ test('TOOL-POLICY-007: runtime executor blocks side effects for malformed and un
     fsPendSet: async () => {}, fsPendDel: async () => {},
     Date, String, Object, Array, Math, JSON
   };
-  vm.runInNewContext(worker.slice(start, end) + '\\n' + worker.slice(fsWriteStart, execEnd) + '\\nglobalThis.exec = fsAgentExec;', sandbox);
+  vm.runInNewContext(worker.slice(start, end) + '\n' + worker.slice(fsWriteStart, execEnd) + '\\nglobalThis.exec = fsAgentExec;', sandbox);
   const cx = {};
   const extra = await sandbox.exec(cx, registered, { value: 'x', bypass: true }, false);
   assert.equal(extra.ok, false);
