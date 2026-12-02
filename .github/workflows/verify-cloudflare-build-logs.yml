@@ -58,11 +58,7 @@ jobs:
           print(f"--- BUILD LOG {build_uuid}; line_count={len(lines)}; truncated={logs.get('truncated', False)} ---")
           for line in lines:
               print(" ".join(str(v) for v in line) if isinstance(line, list) else str(line))
-          cursor = logs.get("cursor")
-          while cursor:
-              more = get(f"/accounts/{account}/builds/builds/{build_uuid}/logs?cursor={quote(str(cursor), safe='')}").get("result", {})
-              for line in more.get("lines", []):
-                  print(" ".join(str(v) for v in line) if isinstance(line, list) else str(line))
-              cursor = more.get("cursor")
+          if logs.get("cursor"):
+              print("NOTE: additional paginated log lines exist; first page captured to avoid unbounded polling.")
           print(f"--- END BUILD LOG {build_uuid} ---")
           PY
