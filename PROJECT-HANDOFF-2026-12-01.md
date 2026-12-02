@@ -453,3 +453,11 @@
 - 进一步审计发现 Cron preview-smoke 会把远端 Worker 的错误正文、原始 JSON 和模型回复片段打印到 Actions 日志。未确认实际凭据泄露；该输出面仍应关闭。
 - 本批次移除响应正文输出，只保留状态码/字节数/字符数，并增加回归测试；工作流、测试、审计/验收/交接文档必须一个原子 commit 提交。
 - 该修复不改变模型调用、认证、Issue 状态或生产资源；不代表第 7 项整体完成，Cloudflare runtime 仍需恢复后验证。
+
+
+## 2026-12-02 — Chromium iPhone 未保存状态失败修复
+
+- PR #333 的提交 `06eb99a` 完整 CI 失败于 Chromium iPhone UI E2E（run [46803050713](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46803050713)）；独立 Branch Preview [46803072865](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46803072865) success。
+- 根因：Monaco 失败后的 textarea 降级提示会保留在 `#wb-state`，编辑事件回调因此不更新“有未保存的修改”状态，导致用户无法从状态栏判断内容是否已变更。
+- 已做最小修复计划：状态栏保留 Monaco 降级诊断并追加 dirty 状态；修正测试输入换行；在验证测试中显式等待 dirty 状态。
+- 前端、测试和文档必须一个原子提交。重新跑完整四设备 CI，未绿不合并。

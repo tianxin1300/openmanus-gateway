@@ -341,3 +341,11 @@
 - 本次修复将工作流、回归测试和三份权威文档合并为单一 Git commit；不得拆成逐文件提交。修复提交后只运行一轮完整必需 CI。
 - 修复前基线：PR #333 head `086390fdf85fe8481a445cd94199f5525067b034` 的 test-project run [46801480485](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46801480485) 25 步全部成功；对应 Branch Preview run [46801509853](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46801509853) success。
 - 此项是第 7 项秘密隔离的输出面补强，不代表第 7 项整体验收通过；真实 Cloudflare runtime 仍受配额/服务阻断，需独立恢复验证。
+
+
+## 2026-12-02 — iPhone Chromium 回归失败定位与修复
+
+- PR #333 head `06eb99a8241ff50bc1b1a533c6d6be00a0ea2038` 的 test-project run [46803050713](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46803050713) 失败，失败步骤为 Chromium iPhone 14 Playwright UI E2E；Branch Preview [46803072865](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46803072865) 成功。
+- 日志定位到 `tests/workbench-ui.spec.cjs:867` 与 `:930` 两个未保存编辑状态测试。检查 `frontend/index.html` 后确认：Monaco 加载失败并切换普通文本框时，初始状态提示以“Monaco”开头；编辑器变更回调因保留该提示而没有显示“有未保存的修改”，导致状态不可见，后续保存确认行为也缺少明确的测试前置断言。
+- 最小修复：保留 Monaco 降级诊断，同时在其后追加“有未保存的修改”；将第一条 UI 测试输入改为真正的换行文本；第二条验证测试在触发验证前显式等待未保存状态。没有删除测试、降低断言或改动 Worker。
+- 本次前端、测试和三份权威 MD 在一个原子提交内更新；完整 CI 必须重跑，未通过前不合并 main。

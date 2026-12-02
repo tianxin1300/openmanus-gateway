@@ -1483,3 +1483,11 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 已增加静态回归测试，防止重新引入原始响应打印。
 - 修复前基线 PR #333 head `086390f`：test-project [46801480485](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46801480485) 25 步 success；Branch Preview [46801509853](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46801509853) success。
 - 此项只关闭一个已识别的输出面风险；第 7 项整体仍待真实 Cloudflare runtime 验证。
+
+
+## 2026-12-02 — 移动端未保存状态回归修复
+
+- 最新 CI run [46803050713](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46803050713) 的 Chromium iPhone 14 UI E2E 失败；Branch Preview [46803072865](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46803072865) 成功。
+- 修复 Monaco 降级到普通文本框时未保存状态提示被降级诊断遮蔽的问题；保留原诊断并追加“有未保存的修改”。
+- Playwright 测试改为真实换行输入，并在验证测试中先确认未保存状态；保留原有确认次数、取消后不启动验证等行为断言。
+- 仅在完整 CI 全绿后才允许合并 main；当前尚未合并。
