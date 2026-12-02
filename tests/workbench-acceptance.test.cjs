@@ -14,7 +14,7 @@ function sourceOf(start, end) {
 }
 function runFunction(source, name, globals) {
   const taskId = value => { const id = String(value || "").trim(); return /^[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$/.test(id) ? id : ""; };
-  const sandbox = { codeTaskId: taskId, codeTaskMatches: (stored, supplied) => !String(stored || "").trim() || (!!taskId(stored) && taskId(stored) === taskId(supplied)), codeNewTaskId: () => "task-12345678-1234-4123-8123-123456789abc", codeTaskRecord: async (_env, _user, _repo, taskId, patch = {}) => ({
+  const sandbox = { codeTaskManifestNormalize: value => value && value.objective && Array.isArray(value.allowed_paths) && value.allowed_paths.length ? { ...value, allowed_paths: [...value.allowed_paths].sort() } : null, codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target), codeTaskLoad: async () => ({ task_manifest: { version: 1, objective: "test scope", base_ref: "main", allowed_paths: ["app.js", "keep.js", "new-name.js", "old-name.js", "src/app.js", "src/new.js", "src/old.js"], expected_outputs: ["test"], exit_checks: ["test"] } }), codeTaskId: taskId, codeTaskMatches: (stored, supplied) => !String(stored || "").trim() || (!!taskId(stored) && taskId(stored) === taskId(supplied)), codeNewTaskId: () => "task-12345678-1234-4123-8123-123456789abc", codeTaskRecord: async (_env, _user, _repo, taskId, patch = {}) => ({
     task_id: taskId,
     ...patch,
     checkpoint: patch.checkpoint || {
@@ -1155,7 +1155,8 @@ test('ACCEPTANCE IDEMPOTENCY-CONCURRENT-CREATE-01: simultaneous duplicate create
     delete: async () => { record = null; }
   } };
   const taskId = 'task-concurrent-create-0001';
-  const first = create(env, 'owner', { repo: 'owner/repo', project: 'p', task_id: taskId });
+  const task_manifest = { version: 1, objective: 'concurrent create test', base_ref: 'main', allowed_paths: ['app.js'], expected_outputs: ['branch'], exit_checks: ['checkpoint'] };
+  const first = create(env, 'owner', { repo: 'owner/repo', project: 'p', task_id: taskId, task_manifest });
   await Promise.resolve();
   const concurrent = await create(env, 'owner', { repo: 'owner/repo', project: 'p', task_id: taskId });
   assert.equal(concurrent.ok, false);
@@ -1164,7 +1165,7 @@ test('ACCEPTANCE IDEMPOTENCY-CONCURRENT-CREATE-01: simultaneous duplicate create
   finishCreate();
   const made = await first;
   assert.equal(made.ok, true);
-  const retry = await create(env, 'owner', { repo: 'owner/repo', project: 'p', task_id: taskId });
+  const retry = await create(env, 'owner', { repo: 'owner/repo', project: 'p', task_id: taskId, task_manifest });
   assert.equal(retry.ok, true);
   assert.equal(retry.existing, true, 'retry after lock release reuses the already-created branch');
   assert.equal(createCalls, 1, 'no second branch is created');
@@ -1910,7 +1911,7 @@ test('P2-CHECKPOINT-005: branch creation cleans up when its task checkpoint cann
     put: async (_key, value) => { branchRecord = JSON.parse(value); },
     delete: async () => { branchRecord = null; }
   } };
-  const result = await create(env, 'owner', { repo, project: 'checkpoint-fail' });
+  const result = await create(env, 'owner', { repo, project: 'checkpoint-fail', task_manifest: { version: 1, objective: 'checkpoint failure test', base_ref: 'main', allowed_paths: ['worker.js'], expected_outputs: ['branch'], exit_checks: ['checkpoint'] } });
   assert.equal(result.ok, false);
   assert.equal(result.checkpoint_failed, true);
   assert.equal(result.branch_deleted, true);

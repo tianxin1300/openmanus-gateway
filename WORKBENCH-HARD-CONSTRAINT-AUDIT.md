@@ -405,3 +405,5 @@
 - 本记录当前为实现与测试阶段；待同一提交的 Node、Build、四设备 Playwright、秘密扫描、独立 Preview 与 HTTP 200 readiness 全部完成后，再更新最终验收证据。未通过前不合并、不部署生产。
 
 - 首轮 Run 46891231858 的 Node 测试发现 3 个既有 Workbench 拒绝文件单测 harness 未提供新范围检查依赖（codeTaskLoad / manifest helper），导致测试环境 ReferenceError；不是生产路径运行失败。已定位到 tests/workbench-behavior.test.cjs 的 WB-REVIEW-04/05/07，并补齐真实 manifest 依赖及允许路径；同时为 WB-REVIEW-01/03 的保存成功/冲突测试补上任务清单，避免旧测试绕过新门禁。修复后等待同一 PR 新 SHA 的完整 CI。
+
+- 第二轮 Run 46891464358 又暴露了接受测试层的相同隔离依赖缺失：RENAME-REJECT-MERGE-01 的拒绝函数 harness 未提供任务加载/范围校验；并发分支创建和 P2-CHECKPOINT-005 未传入新强制 manifest。已定位到 tests/workbench-acceptance.test.cjs 的通用 runFunction 测试夹具及两个创建场景，正在补齐测试专用依赖和显式 manifest。此轮失败未计通过。
