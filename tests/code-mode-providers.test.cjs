@@ -455,7 +455,47 @@ test('Trae batch 1: isolated branches, history/rollback/preview, and file-level 
   assert.match(frontendSource, /失败重试/);
 });
 
-test('BUG-08: CodeRunnerDO serializes per-user parallel-run claims and owner-only release', async () => {
+test('CONCURRENCY-DO-01: CodeRunnerDO rejects live leases and recovers expired leases', async () => {
+  const { Runner, storage } = loadCodeRunnerDO();
+  const runner = new Runner({ storage });
+  const call = async (action, body) => {
+    const response = await runner.fetch(new Request('https://runner/' + action, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    }));
+    return response.json();
+  };
+  const first = await call('claim', { request_id: 'task-a', repo: 'owner/repo', ref: 'feature/a' });
+  assert.equal(first.ok, true);
+  assert.ok(first.active.lease_expires_at > Date.now());
+  const blocked = await call('claim', { request_id: 'task-b', repo: 'owner/repo', ref: 'feature/a' });
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.active.request_id, 'task-a');
+  const touched = await call('touch', { request_id: 'task-a', stage: 'running' });
+  assert.equal(touched.ok, true);
+  assert.ok(touched.active.lease_expires_at > Date.now());
+  await storage.put('active', { request_id: 'stale-task', lease_expires_at: Date.now() - 1 });
+  const recovered = await call('claim', { request_id: 'task-b', repo: 'owner/repo', ref: 'feature/a' });
+  assert.equal(recovered.ok, true);
+  assert.equal(recovered.active.request_id, 'task-b');
+  const wrongRelease = await call('release', { request_id: 'task-a' });
+  assert.equal(wrongRelease.ok, false);
+  const released = await call('release', { request_id: 'task-b' });
+  assert.equal(released.ok, true);
+});
+
+test('CONCURRENCY-DO-02: runner lock identity is shared by repository and ref, not user-wide', () => {
+  const helperStart = workerSource.indexOf('async function codeRunnerLockCall(');
+  const helperEnd = workerSource.indexOf('async function codeRunIndexLoad(', helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  const helper = workerSource.slice(helperStart, helperEnd);
+  assert.ok(helper.includes("payload && payload.repo"));
+  assert.ok(helper.includes("payload.ref || payload.branch"));
+  assert.ok(helper.includes('"__repo_scope__"'));
+  assert.ok(helper.includes('"__parallel_active__:" + repo + ":" + ref'));
+  assert.ok(helper.includes("if (!repo || !ref"));
+});
+
+test('BUG-08: CodeRunnerDO serializes per-scope parallel-run claims and owner-only release', async () => {
   const { Runner, storage } = loadCodeRunnerDO();
   const runner = new Runner({ storage });
   const call = async (action, body) => {
