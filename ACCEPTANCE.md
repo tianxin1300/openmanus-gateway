@@ -1677,3 +1677,12 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - Agent Tool Call 进一步拒绝重复 call ID 和未知 envelope 字段；上下文转换时丢弃没有对应 assistant tool_call 声明的孤立 tool 消息，避免把损坏的工具往返交给模型。
 - 新增测试覆盖重复 call ID、交付 PR 证据的未知字段等边界。
 - 当前最新分支 head：`57d26c6cab9ca1c9cfbf993b817f2cab723bbf70`。以上新增测试尚未由此 head 的 GitHub Actions 执行；必须以最新 head 的 Run 结果为验收依据。
+
+## 2026-12-03 — 第 2 项结构化契约最新 head 复验（Node/Build 通过，完整 E2E 待补）
+
+- 最新 head：`9d005c7246badc06c789da77c5777c282ab0494f`。为修复 Delivery Evidence 新增逻辑对应的 Workbench VM harness 缺少真实 `codeDeliveryEvidenceNormalize` 依赖问题，测试 harness 现在从同一份 Worker 源码提取并注入该 normalizer；没有用宽松 stub 替代生产逻辑。
+- 受控 relay Run [46939031139](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46939031139) success；精确 SHA 的 test-project Run [46939067354](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46939067354) success。
+- Run 46939067354 的 Execute tests：763 项，763 pass、0 fail、0 skipped；Build checks success；secret canary 扫描通过（8 个输出文件未发现 canary）。
+- 本次事件为 `workflow_dispatch`：Pages Preview 部署步骤、Chromium readiness、iPhone 14 Chromium/WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit、GitHub branch/PR lifecycle E2E、Workbench merge transaction E2E 均 skipped。不能将本次 Node/Build 通过记为设备或 GitHub 生命周期验收通过。
+- Cloudflare Pages 自动分支预览评论报告最新提交 `9d005c7` 部署成功：`https://fix-structured-output-contra.zhineng-et5.pages.dev`。这只证明 Pages branch preview 部署成功；本轮 test-project 没有对该 URL 执行浏览器 readiness 或设备 E2E。
+- **当前判定：结构化契约相关代码已在最新 head 通过 763 项 Node 测试与 Build；完整 Pages 浏览器/四设备/GitHub 生命周期/Workbench 合并事务验收仍待补。** PR #376 仍开放，未合并 main，未部署生产。
