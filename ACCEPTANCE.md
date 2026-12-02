@@ -1730,3 +1730,30 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 合并后交接文档提交 `1c5a2a8df7b9bb54de1dffdcd69dbc1bbc271343` 的 main push test-project Run [46958170058](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46958170058) success：763/763 Node tests、0 fail、0 skipped；Build checks success；secret canary 扫描 11 个输出文件通过。该 push 事件不执行 PR-only 四设备与 GitHub lifecycle/Workbench transaction E2E；这些 E2E 已由 PR head `d8f6b80` 的 Run [46941760724](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46941760724) 完整通过。
 - 同一交接文档提交 `1c5a2a8`：Cloudflare Pages check success（`https://addda698.zhineng-et5.pages.dev`）；Cloudflare Workers Builds check success，Build ID `b1f116f5-805a-4db9-8c04-344c1b6cf9ea`，Version ID `73083b41-a570-423f-ae46-03283d8905b1`。
 - 以上记录区分 PR 完整 E2E、main push Node/Build 与 Cloudflare 构建检查；不把 push 事件下 skipped 的设备测试写成 passed，也不把 Pages 预览 URL 当作生产健康探测。
+
+
+---
+
+## ### PR #346 — KV polling write amplification（2026-12-03）
+
+**状态：已验收、已 squash 合并；主支代码检查通过。**
+
+- PR: [#346](https://github.com/tianxin1300/openmanus-gateway/pull/346)
+- PR head: `d926e26b121f608828df829a52f0e3b6bb7a79fb`
+- squash merge: `b131e498b1b589bcf04add0fdd5e96390a9b4411`
+- 当前 main 后续诊断报告提交：`93b8ac392d84ddc7df4b7a6c76bc5eae6d1f1eaa`（仅更新 `diag/report.txt`）
+- 完整 PR 验收 run: [46970757226](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46970757226) — **success**
+  - Node tests：764/764，0 failed
+  - Build checks：success
+  - Chromium 与 WebKit headless 实际启动及 data URL 页面导航：均 PASS
+  - 独立 Pages Preview：部署成功；HTTP 200 与 Chromium readiness probe 通过
+  - Playwright：Chromium · iPhone 14、WebKit · iPhone 14、WebKit · iPhone 13 Pro、WebKit · iPad 9；每组 33/33 passed
+  - GitHub branch/PR lifecycle E2E：临时分支、提交和 PR 创建/清理通过；main SHA 未被测试改动
+  - Workbench merge transaction E2E：真实临时目标分支合并、双父提交历史、非快进 CAS 拒绝及资源清理均 PASS；main SHA 未被测试改动
+  - secret-canary：22 个输出文件扫描通过
+- 同 SHA 分支预览 run: [46970793795](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46970793795) — success；HTTP 200 与 Playwright readiness probe 通过
+- 合并后 main push run: [46972890660](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46972890660) — success；764/764 Node tests、Build、浏览器真实启动均通过。该 push 事件按触发条件跳过 PR-only 设备 E2E、GitHub lifecycle 和 Workbench merge transaction；这些项目已由上面的完整 PR run 验收，不将 skipped 记作 passed。
+- Cloudflare Workers Builds check：success；Build ID `db44156d-7391-4b03-8865-0f0a6ea7f5d9`，Version ID `f1c50fa3-8b7f-4fd9-ac60-be92365b9859`。此 Build check 不等于独立 HTTP 200 健康探测；本记录不把它写成线上健康 HTTP 200。
+- 失败修复记录：较早 run [46970581992](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46970581992) 的 2 个失败是旧测试仍断言 `ldd` 检查实现；按实际 headless 浏览器启动路径改为 Chromium/WebKit 真实 smoke test，并同步更新两处测试契约后，最终 run 764/764 通过。
+
+**防重复结论：** PR #346 已销项。后续不重新实现、不重复跑这项已通过的 PR-only E2E；只有出现新的可复现缺口或相关代码发生变化时才重新开启。下一项先检查本记录、当前 main 和相关 PR，验收通过立即合并，不积压已通过 PR。
