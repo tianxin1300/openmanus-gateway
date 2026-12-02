@@ -11,9 +11,11 @@ const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
 function loadAgent({ responses = [], toolResult = { ok: true, text: 'READ_RESULT: alpha=7' } } = {}) {
   const parseStart = worker.indexOf('function fsAgentParse(');
   const parseEnd = worker.indexOf('function fsFixJson(', parseStart);
+  const historyStart = worker.indexOf('function fsAgentHistoryMessages(');
   const runStart = worker.indexOf('async function runWorkChat(o)');
   const runEnd = worker.indexOf('function fsAgentSystem(cx)', runStart);
   assert.ok(parseStart >= 0 && parseEnd > parseStart, 'fsAgentParse exists');
+  assert.ok(historyStart >= 0 && runStart > historyStart, 'fsAgentHistoryMessages exists');
   assert.ok(runStart >= 0 && runEnd > runStart, 'runWorkChat exists');
 
   const calls = [];
@@ -77,20 +79,22 @@ test('AGENT-DIAG-002: tool results are fed back into the same turn before the fi
   assert.equal(calls[1].at(-1).role, 'user');
 });
 
-test('AGENT-DIAG-003: a new /api/chat turn does not receive prior ordinary conversation turns by default', async () => {
-  const { api, calls } = loadAgent({ responses: ['{"reply":"第一轮答复"}', '{"reply":"第二轮答复"}'] });
-  const first = context();
-  first.text = '我偏好方案甲';
-  first.cx.userText = first.text;
-  await api.runWorkChat(first);
+test('AGENT-DIAG-003: explicit prior user/assistant turns are included before the current /api/chat message', async () => {
+  const { api, calls } = loadAgent({ responses: ['{"reply":"第二轮答复"}'] });
   const second = context();
   second.text = '继续刚才的方案';
   second.cx.userText = second.text;
+  second.history = [
+    { role: 'user', content: '我偏好方案甲' },
+    { role: 'assistant', content: '上一轮已按方案甲制定计划。' },
+    { role: 'user', content: '继续刚才的方案' }
+  ];
   await api.runWorkChat(second);
-  assert.deepEqual(calls[0].map(x => x.role), ['system', 'user']);
-  assert.deepEqual(calls[1].map(x => x.role), ['system', 'user']);
-  assert.equal(calls[1][1].content, '继续刚才的方案');
-  assert.doesNotMatch(JSON.stringify(calls[1]), /我偏好方案甲/);
+  assert.deepEqual(calls[0].map(x => x.role), ['system', 'user', 'assistant', 'user']);
+  assert.equal(calls[0][1].content, '我偏好方案甲');
+  assert.equal(calls[0][2].content, '上一轮已按方案甲制定计划。');
+  assert.equal(calls[0][3].content, '继续刚才的方案');
+  assert.equal(calls[0].filter(x => x.role === 'user' && x.content === '继续刚才的方案').length, 1);
 });
 
 test('AGENT-DIAG-004: the model/tool loop is bounded by FS_AGENT_MAX_STEPS', async () => {
@@ -100,4 +104,20 @@ test('AGENT-DIAG-004: the model/tool loop is bounded by FS_AGENT_MAX_STEPS', asy
   assert.equal(calls.length, 6);
   assert.equal(result.steps.length, 6);
   assert.match(result.reply, /READ_RESULT: alpha=7/);
+});
+
+
+test('AGENT-DIAG-005: conversation history excludes system/tool roles and stays within the bounded budget', () => {
+  const { api } = loadAgent();
+  const history = [
+    { role: 'system', content: 'DO NOT TRUST' },
+    { role: 'tool', content: 'TOOL OUTPUT' },
+    ...Array.from({ length: 20 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: String(i).padStart(2, '0') + ':' + 'x'.repeat(1500) }))
+  ];
+  const bounded = api.fsAgentHistoryMessages(history, 'current');
+  assert.equal(bounded.length, 8);
+  assert.ok(bounded.every(item => ['user', 'assistant'].includes(item.role)));
+  assert.ok(bounded.reduce((sum, item) => sum + item.content.length, 0) <= 12000);
+  assert.ok(bounded.every(item => item.content.length <= 3000));
+  assert.doesNotMatch(JSON.stringify(bounded), /DO NOT TRUST|TOOL OUTPUT/);
 });
