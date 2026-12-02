@@ -26,12 +26,18 @@ test('the E2E shared secret is masked and uploaded as a Wrangler secret, never a
   const canaryMasked = workflow.indexOf('echo "::add-mask::$SECRET_CANARY"');
   const secretMasked = workflow.indexOf('echo "::add-mask::$WORKBENCH_E2E_SECRET"');
   const secretUploaded = workflow.indexOf('put_secret wrangler.e2e.toml WORKBENCH_E2E_SECRET "$WORKBENCH_E2E_SECRET"');
+  const secretHelperStart = workflow.indexOf('put_secret() {');
+  const secretStdin = workflow.indexOf(`printf '%s' "$value" | npx --yes wrangler@4 secret put "$key" --config "$config" > "$log_file" 2>&1`, secretHelperStart);
+  const secretScan = workflow.indexOf('node scripts/secret-canary-scan.mjs --paths "$log_file"', secretHelperStart);
+  const secretLogPublish = workflow.indexOf('cat "$log_file"', secretScan);
   const varsStart = workflow.indexOf('[vars]');
   const varsEnd = workflow.indexOf('[[kv_namespaces]]', varsStart);
   assert.ok(secretCreated >= 0, 'E2E shared secret must reuse the unique canary');
   assert.ok(canaryMasked >= 0 && secretCreated > canaryMasked, 'canary must be masked before becoming the Worker auth secret');
   assert.ok(secretMasked > secretCreated, 'E2E shared secret must be masked before persistence');
   assert.ok(secretUploaded > secretMasked, 'E2E shared secret must be passed to Wrangler over stdin after masking');
+  assert.ok(secretHelperStart >= 0 && secretStdin > secretHelperStart, 'Wrangler secret helper must send secret values over stdin');
+  assert.ok(secretScan > secretStdin && secretLogPublish > secretScan, 'Wrangler output must be scanned before any log is printed');
   const initialDeploy = workflow.indexOf('npx --yes wrangler@4 deploy --config wrangler.e2e.toml');
   const deployCount = (workflow.match(/npx --yes wrangler@4 deploy --config wrangler\.e2e\.toml/g) || []).length;
   assert.ok(initialDeploy >= 0 && secretUploaded > initialDeploy, 'Worker must be created before secret injection');
@@ -88,6 +94,7 @@ test('code-auto-debug masks generated credentials before persistence and never p
   assert.ok(autoDebugWorkflow.includes('put_secret wrangler.code-auto-debug-e2e.toml E2E_BOOTSTRAP_SECRET "$BOOTSTRAP_SECRET"'), 'bootstrap secret must be injected through Wrangler stdin');
   assert.ok(autoDebugWorkflow.includes('put_secret wrangler.code-auto-debug-e2e.toml OPENROUTER_KEYS "$OPENROUTER_KEYS"'), 'OpenRouter keys must be injected through Wrangler stdin');
   assert.ok(autoDebugWorkflow.includes('printf \'%s\' "$value" | npx --yes wrangler@4 secret put "$key" --config "$config"'), 'secret helper must stream values through stdin');
+  assert.ok(autoDebugWorkflow.indexOf('node scripts/secret-canary-scan.mjs --paths "$log_file"') < autoDebugWorkflow.indexOf('cat "$log_file"'), 'auto-debug Wrangler output must be scanned before printing');
   assert.match(autoDebugWorkflow, /if: always\(\)/, 'resource cleanup must run after failure');
 });
 
