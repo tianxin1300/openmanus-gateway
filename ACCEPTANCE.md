@@ -1558,3 +1558,10 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 当前这一轮新增的前端历史传递、Preview 专用模型密钥注入和真实模型评测，必须等待最新 PR head 的 Actions 完整终态后才能记录为通过。
 - **当前状态：进行中；未合并 main，未部署生产。**
 - 只有真实模型评测、全套仓库 CI、Pages/Worker Preview HTTP 200 与验收清单均通过后，才将 PR #353 合并 main 并执行生产 Worker 部署；部署后必须再验证线上 HTTP 200 与模型 API 健康。
+
+
+### 隔离 Preview 首次运行故障记录（2026-12-02）
+- Worker Preview 首次创建 run [46893369134](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46893369134)：独立 KV namespace 创建成功，但既有 Workbench 测试 fixture 写入返回 Cloudflare HTTP 429；真实模型步骤因此未执行。
+- 失败清理流程已删除本次创建的隔离 KV namespace；没有创建 Worker Preview、没有写入生产 KV，也没有调用模型。
+- 根因不是 Agent 代码：本轮 AgentOS 真实模型测试不需要 Workbench 认证 fixture。已调整 Preview workflow：request_id 以 `agentos-` 开头时跳过 Workbench fixture seed/API ownership 测试，使用独立 chat/who 标识运行只读 Agent 对话评测；其他 Worker Preview 仍保留原有 fixture 与认证隔离测试。
+- 该调整不是忽略 HTTP 429：只移除本次不相关的 fixture 写入，AgentOS 真实评测仍必须通过实际 Worker Preview 与真实模型请求。

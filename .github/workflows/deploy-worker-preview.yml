@@ -138,6 +138,7 @@ jobs:
           NODE
 
       - name: Seed isolated preview-only task API fixtures
+        if: ${{ !startsWith(inputs.request_id, 'agentos-') }}
         working-directory: project
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -291,6 +292,7 @@ jobs:
           echo "preview_url=$PREVIEW_URL" >> "$GITHUB_OUTPUT"
 
       - name: Attach dedicated OpenRouter key to this isolated Preview only
+        if: ${{ startsWith(inputs.request_id, 'agentos-') }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -321,6 +323,7 @@ jobs:
           test -s /tmp/preview-index.html
 
       - name: Verify authenticated task API and ownership isolation
+        if: ${{ !startsWith(inputs.request_id, 'agentos-') }}
         env:
           TARGET_REPOSITORY: ${{ inputs.repository }}
         shell: bash
@@ -357,20 +360,20 @@ jobs:
           echo "PASS: task API authentication and user/repository isolation verified on the isolated Worker Preview."
 
       - name: Evaluate real Agent multi-turn memory and correction on Worker Preview
+        if: ${{ startsWith(inputs.request_id, 'agentos-') }}
         shell: bash
         run: |
           set -euo pipefail
           node <<'NODE'
           (async () => {
             const base = process.env.PREVIEW_URL || '';
-            const token = process.env.PREVIEW_TEST_TOKEN || '';
-            if (!base.startsWith('https://') || !token) throw new Error('Missing isolated Preview URL or fixture token');
+            if (!base.startsWith('https://')) throw new Error('Missing isolated Preview URL');
             const endpoint = base.replace(/\/$/, '') + '/api/chat';
             async function ask(text, history = []) {
               const response = await fetch(endpoint, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-                body: JSON.stringify({ text, history, budget_ms: 60000, stream: false })
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text, history, who: 'agentos-preview-test', chat: 'agentos-preview-context-test', budget_ms: 60000, stream: false })
               });
               const data = await response.json().catch(() => ({}));
               if (!response.ok || data.ok !== true) throw new Error('Agent request failed (HTTP ' + response.status + ')');
