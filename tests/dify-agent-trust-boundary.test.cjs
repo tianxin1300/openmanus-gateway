@@ -112,6 +112,8 @@ test('DIFY-BOUNDARY-010: translate rejects anonymous and body-token fallback', (
   const source = worker.slice(start, end);
   assert.match(source, /Authorization/);
   assert.match(source, /userFromReq\(request, env, url, ""\)/);
+  assert.match(source, /const b = await request\.json\(\)/);
+  assert.match(source, /const text = String\(b\.text/);
   assert.doesNotMatch(source, /AGENT_OPEN|const anon|b\.token/);
 });
 test('DIFY-BOUNDARY-011: service principal can use only explicitly granted external-send capability', async () => {

@@ -10546,7 +10546,7 @@ async function agentRoutes(request, env, url, path) {
     if ((m = /^\/api\/agent\/tool\/todo\/(add|list|done|delete|clear)$/.exec(path)) && request.method === "POST") return json({ ok: true, ...(await agTodo(env, user, m[1], b)) });
     if ((m = /^\/api\/agent\/tool\/note\/(save|find|delete)$/.exec(path)) && request.method === "POST") return json({ ok: true, ...(await agNote(env, user, m[1], b)) });
     if ((m = /^\/api\/agent\/tool\/map\/(nearby|route)$/.exec(path)) && request.method === "POST") return json({ ok: true, ...(await agMap(env, m[1], b)) });
-    if (path === "/api/agent/cron/run" && (request.method === "POST" || request.method === "GET")) return json(await agCronReminders(env, { test: b.test === true || url.searchParams.get("test") === "1" }));   // 手动触发一次（要 AGENT_TOOL_KEY）；test=1 只发一条测试消息
+    if (path === "/api/agent/cron/run" && request.method === "POST") return json(await agCronReminders(env, { test: b.test === true || url.searchParams.get("test") === "1" }));   // 手动触发一次（要 AGENT_TOOL_KEY）；test=1 只发一条测试消息
     if (path === "/api/agent/chat" && request.method === "POST") {
       const q = String(b.query || "").trim(); if (!q) return json({ ok: false, msg: "缺少 query" }, 400);
       return json({ ok: true, ...(await difyChat(env, user, q, b.project_id)) });
@@ -11490,7 +11490,8 @@ async function handle(request, env, ctx) {
       if (!/^Bearer\s+\S+$/.test(authorization)) return json({ ok: false, msg: "Dify 翻译工具必须通过 Authorization Bearer 认证" }, 401);
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录或服务密钥不正确" }, 401);
-      const text = String((await request.json().catch(() => ({}))).text || "").trim().slice(0, 12000);
+      const b = await request.json().catch(() => ({}));
+      const text = String(b.text || "").trim().slice(0, 12000);
       if (!text) return json({ ok: false, msg: "没有要翻译的内容" }, 400);
       const to = b.to === "en" ? "en" : b.to === "zh" ? "zh" : (cjkRatio(text) >= 0.5 ? "en" : "zh");
       try {
