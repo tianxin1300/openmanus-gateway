@@ -7,7 +7,7 @@
  */
 (function () {
   "use strict";
-  if (window.__omDev) return;
+  if (!window.__omDev) return;
   window.__omDev = true;
 
   function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; }
