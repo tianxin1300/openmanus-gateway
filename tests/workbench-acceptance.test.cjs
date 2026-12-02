@@ -992,16 +992,17 @@ test('ACCEPTANCE CREATE-CLEANUP-01: KV persistence failure cleans the new branch
     }
   });
   const env = { KV: { get: async () => null, put: async () => { throw new Error('KV unavailable'); } } };
-  const cleaned = await makeCreate(true)(env, 'owner', { repo: 'owner/repo', project: 'p' });
+  const task_manifest = { version: 1, objective: 'cleanup failure test', base_ref: 'main', allowed_paths: ['worker.js'], expected_outputs: ['branch'], exit_checks: ['cleanup'] };
+  const cleaned = await makeCreate(true)(env, 'owner', { repo: 'owner/repo', project: 'p', task_manifest });
   assert.equal(cleaned.ok, false);
   assert.equal(cleaned.orphaned, false);
   assert.match(cleaned.msg, /已清理/);
-  const orphaned = await makeCreate(false)(env, 'owner', { repo: 'owner/repo', project: 'p' });
+  const orphaned = await makeCreate(false)(env, 'owner', { repo: 'owner/repo', project: 'p', task_manifest });
   assert.equal(orphaned.ok, false);
   assert.equal(orphaned.orphaned, true);
   assert.equal(orphaned.branch, 'code/persist-failure');
   assert.match(orphaned.msg, /清理失败/);
-  const thrown = await makeCreate(false, true)(env, 'owner', { repo: 'owner/repo', project: 'p' });
+  const thrown = await makeCreate(false, true)(env, 'owner', { repo: 'owner/repo', project: 'p', task_manifest });
   assert.equal(thrown.ok, false);
   assert.equal(thrown.orphaned, true);
   assert.match(thrown.msg, /network dropped/);

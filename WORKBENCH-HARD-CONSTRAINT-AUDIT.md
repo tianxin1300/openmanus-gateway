@@ -409,3 +409,5 @@
 - 第二轮 Run 46891464358 又暴露了接受测试层的相同隔离依赖缺失：RENAME-REJECT-MERGE-01 的拒绝函数 harness 未提供任务加载/范围校验；并发分支创建和 P2-CHECKPOINT-005 未传入新强制 manifest。已定位到 tests/workbench-acceptance.test.cjs 的通用 runFunction 测试夹具及两个创建场景，正在补齐测试专用依赖和显式 manifest。此轮失败未计通过。
 
 - 第三轮 Run 46891721448 将失败缩小到并发创建测试的 KV/任务记录 mock：新任务清单首次保存成功，但测试夹具在重试时没有模拟持久化任务记录，导致把真实运行中应可读回的 manifest 丢掉。已定位到 ACCEPTANCE IDEMPOTENCY-CONCURRENT-CREATE-01，修正为持久化 task record 的测试夹具；本轮其他新增/既有相关测试通过。等待新 SHA 完整重跑。
+
+- 第四轮 Run 46891873637 只剩 1 个失败：旧的 branch cleanup/orphan recovery 验收测试未携带新必填 manifest，导致测试在进入 KV/分支清理故障注入前即被请求校验拒绝。已定位至 tests/workbench-acceptance.test.cjs 的 cleanup failure 场景，给其补上合法 task_manifest；前几轮的 harness 缺失问题已不再出现。继续以新 SHA 验证。
