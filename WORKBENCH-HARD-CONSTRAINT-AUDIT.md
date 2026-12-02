@@ -403,3 +403,5 @@
 - 当前状态：代码与测试已提交到独立分支，等待同一 SHA 的完整 CI 和独立 Preview；第 1 项仍未整体销项，手动 Workbench 任务创建时的 manifest 生成/锁定缺口仍待后续批次。
 
 - 首轮 PR #367 Node CI（Run 46913255135）751 项中 750 通过、1 项失败。唯一失败为 ACCEPTANCE IDEMPOTENCY-01：测试隔离环境未模拟新合并门禁读取的既有任务记录，导致非 AI 手动任务测试被误判为“任务记录缺失”。生产逻辑按设计 fail-closed；已在该测试 harness 中补入真实语义的普通 Workbench 任务记录 stub，不放宽生产门禁。等待新 SHA 全量重跑。
+
+- 第二轮 Run 46913537471 仍为 750/751，失败仍是 ACCEPTANCE IDEMPOTENCY-01。复查发现上一次自动文本补丁命中了更早的同形 merge harness，而不是目标测试（第 503 行）。现已撤销错误位置的 stub，并精确补到幂等测试自己的 merge harness；其他测试夹具不变。
