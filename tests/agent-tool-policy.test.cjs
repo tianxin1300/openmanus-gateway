@@ -12,8 +12,8 @@ const end = worker.indexOf('const fsIsWrite =', start);
 assert.ok(start >= 0 && end > start, 'server-side tool policy helper exists');
 const source = worker.slice(start, end);
 
-function policyFor(tool, args) {
-  const sandbox = { FS_TOOLS: [tool], Set, Array, Object, String };
+function policyFor(tool, args, registry = [tool]) {
+  const sandbox = { FS_TOOLS: registry, Set, Array, Object, String };
   vm.runInNewContext(source + '\nglobalThis.check = fsToolPolicyCheck;', sandbox);
   return sandbox.check(tool, args);
 }
@@ -22,7 +22,7 @@ test('TOOL-POLICY-001: only the exact registered tool object is accepted', () =>
   const registered = { name: 'read_data', params: 'query: search text' };
   assert.equal(policyFor(registered, { query: 'x' }).ok, true);
   const foreign = { name: 'read_data', params: 'query: search text' };
-  assert.equal(policyFor(foreign, { query: 'x' }).reason, 'tool_not_registered');
+  assert.equal(policyFor(foreign, { query: 'x' }, [registered]).reason, 'tool_not_registered');
 });
 
 test('TOOL-POLICY-002: malformed argument containers fail closed', () => {
