@@ -105,7 +105,16 @@ jobs:
           new_sqlite_classes = ["CodeClaimDO", "CodeRunnerDO", "E2EKV"]
           EOF
 
-          npx --yes wrangler@4 deploy --config wrangler.code-auto-debug-e2e.toml 2>&1 | tee /tmp/code-auto-debug-worker-deploy.log
+          set +e
+          npx --yes wrangler@4 deploy --config wrangler.code-auto-debug-e2e.toml > /tmp/code-auto-debug-worker-deploy.log 2>&1
+          DEPLOY_STATUS=$?
+          set -e
+          if ! node scripts/secret-canary-scan.mjs --paths /tmp/code-auto-debug-worker-deploy.log; then
+            echo "::error::Initial Worker deploy output failed secret-canary inspection; captured output was withheld."
+            exit 1
+          fi
+          cat /tmp/code-auto-debug-worker-deploy.log
+          if [ "$DEPLOY_STATUS" -ne 0 ]; then exit "$DEPLOY_STATUS"; fi
           echo "DO_PROVISIONED=true" >> "$GITHUB_ENV"
           put_secret() {
             local config="$1" key="$2" value="$3"
@@ -198,9 +207,19 @@ jobs:
           tag = "code-auto-debug-e2e-cleanup-v2"
           deleted_classes = ["CodeClaimDO", "CodeRunnerDO", "E2EKV"]
           EOF
-              if ! npx --yes wrangler@4 deploy --config wrangler.code-auto-debug-cleanup.toml; then
-                echo "::error::Durable Object cleanup migration failed; preserving the isolated Worker."
+              set +e
+              npx --yes wrangler@4 deploy --config wrangler.code-auto-debug-cleanup.toml > /tmp/code-auto-debug-cleanup.log 2>&1
+              CLEANUP_DEPLOY_STATUS=$?
+              set -e
+              if ! node scripts/secret-canary-scan.mjs --paths /tmp/code-auto-debug-cleanup.log; then
+                echo "::error::Cleanup deploy output failed secret-canary inspection; captured output was withheld."
                 CLEANUP_FAILED=1
+              else
+                cat /tmp/code-auto-debug-cleanup.log
+                if [ "$CLEANUP_DEPLOY_STATUS" -ne 0 ]; then
+                  echo "::error::Durable Object cleanup migration failed; preserving the isolated Worker."
+                  CLEANUP_FAILED=1
+                fi
               fi
             fi
             if [ "$CLEANUP_FAILED" = "0" ]; then
