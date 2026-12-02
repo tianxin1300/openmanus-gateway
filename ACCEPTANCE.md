@@ -1630,3 +1630,11 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 诊断工作流 run [46935169445](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46935169445) 虽 success，但其脚本固定查询旧 UUID，因此没有诊断当前 SHA 的失败构建。已将唯一只读诊断工作流目标更新为当前 UUID，并从 `test-project.yml` 删除重复的旧诊断步骤，避免双重入口与过期目标。
 - 当前 Build UUID `11b35f41-c50d-4f4f-8900-4fc33c023b07` 的日志仍待最新诊断 run 实际读取；在此之前根因状态为 **待确认**。不因 Pages Preview 成功或旧 build 的额度错误推断当前 Worker check 已通过。
 - 本次变更只修正只读诊断工作流与验收记录，不改 Worker 业务逻辑、不创建/删除 Cloudflare 资源、不部署生产 Worker、不写生产 KV。
+
+
+## 2026-12-03 — AgentOS 分支 CI 触发补强
+
+- 复核 PR #377 的提交 `49947dd9b8cf8c20cab3533e6f2ee920f726176c`：GitHub Actions 查询该 SHA 的 workflow runs 返回 0；该 SHA 只看到只读 Cloudflare 日志诊断 job，未看到 `test-project` 的 Node/Build/设备验收运行。
+- 为避免通过 GitHub App 更新临时分支时缺少可追踪的主 CI 证据，`test-project.yml` 的 push 触发范围增加 AgentOS 临时分支 `feat/agentos-unified-cognitive-kernel-20261203`。后续该分支每次 push 将直接触发 Node tests、Build 与既有验收步骤；不依赖 PR synchronize 事件是否被触发。
+- 当前只提交这一项触发补强，等待本次新 SHA 的完整 workflow 终态；不能把触发已发生写成测试通过。
+- 同时确认当前 Worker Build 的真实失败为 `10067`：账户 Workers Free 的 Durable Object namespace 数量已达 100。`npm run build` 成功，失败发生在 `npx wrangler preview` 资源创建阶段；当前 PR 的 Worker Preview 仍受账户额度阻塞，不得改成生产部署来绕过。

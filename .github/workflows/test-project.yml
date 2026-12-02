@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - feat/agentos-unified-cognitive-kernel-20261203
   # Disposable lifecycle-E2E PRs target e2e/workbench-* base branches.
   # Exclude them entirely: otherwise each probe PR recursively launches this
   # full test/build/browser/preview workflow even though its E2E step is skipped.
