@@ -14,18 +14,18 @@
 
 ## 源码基线发现
 
-### 1. 普通聊天跨轮历史没有进入模型 messages
+### 1. Agent 对话历史缺口与本轮最小修复
 
-`/api/chat` 路由读取本次请求的 `text`，构建 `cx`（包含待确认状态、上一轮 awaiting 状态、结构化未完成任务等），随后调用 `runWorkChat({ env, request, ctx, text, cx })`。
+基线时，`/api/chat` 路由只把本次 `text` 交给 `runWorkChat()`；模型 messages 只有 system prompt 和当前 user 消息。已有的 `cx.last`、`cx.pend`、`cx.task` 是有限状态，不等价于普通对话历史。
 
-`runWorkChat()` 每次调用时重新构造：
+本轮在 `worker.js` 做了最小修复：
 
-- system：`WORK_SYSTEM_PROMPT + workRuntime() + fsAgentSystem(cx)`
-- user：当前这一条 `text`
+- `/api/chat` 接受可选的 `history` 数组，并传给 `runWorkChat()`。
+- `fsAgentHistoryMessages()` 只保留 `user` / `assistant` 字符串消息，过滤 `system` / `tool` 角色，避免调用方把额外 system 指令混入历史。
+- 限制最近 12 条、每条最多 3,000 字符、总计最多 12,000 字符；当前 user 消息如已出现在 history 末尾会去重。
+- 历史仅由请求方显式传入，本轮没有新增服务端持久化，也没有改变用户身份、聊天 ID 或 KV key 规则。
 
-当前这段路径没有把普通聊天完整的历史 messages 注入本轮。因此，单靠 `runWorkChat()` 本身不能保证用户说“继续刚才的方案”时能回忆普通对话中的完整方案。它已有的 `cx.last`、`cx.pend`、`cx.task` 是有限状态，不等价于完整对话历史。
-
-注意：代码工作台另有项目级记忆/历史机制；本结论针对普通 `/api/chat` 这条路径，不应泛化成“整个项目没有记忆”。
+**范围边界：**聚合体主聊天页面目前走 `/v1/chat/completions`，并已把前端对话消息列表传给模型；`runWorkChat()` 主要服务于 `/api/chat` 与飞书入口。此次修复只补齐 `/api/chat` 的显式历史注入，不代表主聊天页面、飞书入口、项目记忆和代码工作台已经统一为同一套长期记忆。
 
 ### 2. 单轮工具循环已存在，但上限固定
 
@@ -52,6 +52,7 @@
 - AGENT-DIAG-002：同一轮工具结果是否回灌给模型。
 - AGENT-DIAG-003：显式传入的上一轮 user/assistant 对话是否进入当前 Agent messages，且当前消息不重复。
 - AGENT-DIAG-004：工具循环是否受六步上限约束。
+- AGENT-DIAG-005：历史是否过滤 system/tool 角色并遵守条数与字符预算。
 - AGENT-DIAG-005：历史是否过滤 system/tool 角色并遵守条数与字符预算。
 
 这些测试使用受控 stub，不调用外部模型、不访问线上服务、不执行真实工具副作用。它们只验证历史注入和裁剪机制，不验证真实模型能否正确理解历史，也不验证跨请求自动持久化。
