@@ -1927,19 +1927,60 @@ async function codeBothStatus(env, user) {
 const CODE_TASK_ID_RE = /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/;
 function codeTaskId(value) { const id = String(value || "").trim(); return CODE_TASK_ID_RE.test(id) ? id : ""; }
 function codeNewTaskId() { return "task-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + rand(16)); }
-function codeTaskManifestNormalize(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value) || Number(value.version || 1) !== 1) return null;
-  const objective = String(value.objective || "").replace(/\s+/g, " ").trim();
-  const allowed = Array.isArray(value.allowed_paths) ? value.allowed_paths.map(path => String(path || "").trim()) : [];
-  const outputs = Array.isArray(value.expected_outputs) ? value.expected_outputs.map(item => String(item || "").trim()).filter(Boolean) : [];
-  const checks = Array.isArray(value.exit_checks) ? value.exit_checks.map(item => String(item || "").trim()).filter(Boolean) : [];
-  const baseRef = codeVerifyRef(value.base_ref || "main");
-  if (!objective || objective.length > 500 || !baseRef || !allowed.length || allowed.length > 80 || new Set(allowed).size !== allowed.length || allowed.some(path => !codePathOk(path) || codePathProtected(path)) || !outputs.length || outputs.length > 20 || outputs.some(item => item.length > 300) || !checks.length || checks.length > 20 || checks.some(item => item.length > 300)) return null;
-  return { version: 1, objective, base_ref: baseRef, allowed_paths: [...allowed].sort(), expected_outputs: outputs, exit_checks: checks };
+function codeTaskManifestNormalize(taskIdValue, repoValue, input = {}) {
+  const task_id = codeTaskId(taskIdValue), repo = String(repoValue || "").trim().toLowerCase();
+  const project = String(input.project || repo.split("/").pop() || "").trim().slice(0, 120);
+  const objective = String(input.objective || "").replace(/\s+/g, " ").trim().slice(0, 1000);
+  const base_ref = codeVerifyRef(input.base_ref || "main");
+  const rawPaths = Array.isArray(input.allowed_paths) ? input.allowed_paths.map(path => String(path || "").trim()) : [];
+  const allowed_paths = [...new Set(rawPaths)].sort();
+  const expected_outputs = [...new Set((Array.isArray(input.expected_outputs) ? input.expected_outputs : ["reviewable_change"]).map(item => String(item || "").trim()).filter(Boolean))].slice(0, 20);
+  const knownExitChecks = new Set(["all_edits_within_allowed_paths", "reviewable_change_staged", "verification_before_acceptance", "preview_ready_before_merge", "accepted_paths_reviewed", "base_unchanged_before_merge"]);
+  const requestedChecks = (Array.isArray(input.exit_checks) ? input.exit_checks : ["all_edits_within_allowed_paths", "reviewable_change_staged", "verification_before_acceptance"]).map(item => String(item || "").trim()).filter(Boolean);
+  if (!task_id || !repo || !project || !objective || !base_ref || !rawPaths.length || rawPaths.length > 80 ||
+      rawPaths.some(path => !path || !codePathOk(path) || codePathProtected(path)) ||
+      !allowed_paths.length || !expected_outputs.length || expected_outputs.some(item => item.length > 300) ||
+      !requestedChecks.length || requestedChecks.some(check => !knownExitChecks.has(check))) return null;
+  const exit_checks = [...new Set(["all_edits_within_allowed_paths", "verification_before_acceptance", ...requestedChecks])].slice(0, 20);
+  return { schema_version: 1, task_id, repo, project, base_ref, objective, allowed_paths, expected_outputs, exit_checks,
+    created_at: String(input.created_at || new Date().toISOString()) };
 }
-function codeTaskManifestAllowsPath(manifest, path) {
-  const normalized = codeTaskManifestNormalize(manifest), target = String(path || "");
-  return !!normalized && codePathOk(target) && !codePathProtected(target) && normalized.allowed_paths.includes(target);
+function codeTaskManifestResolvePath(manifest, pathValue) {
+  if (!manifest || !Array.isArray(manifest.allowed_paths)) return "";
+  const path = String(pathValue || "").trim();
+  if (!path || !codePathOk(path) || codePathProtected(path)) return "";
+  if (manifest.allowed_paths.includes(path)) return path;
+  const matches = manifest.allowed_paths.filter(allowed => allowed.endsWith("/" + path));
+  return matches.length === 1 ? matches[0] : "";
+}
+function codeTaskManifestSame(a, b) {
+  return !!(a && b && a.task_id === b.task_id && String(a.repo || "").toLowerCase() === String(b.repo || "").toLowerCase() &&
+    a.project === b.project && a.base_ref === b.base_ref && a.objective === b.objective &&
+    JSON.stringify(a.allowed_paths) === JSON.stringify(b.allowed_paths) &&
+    JSON.stringify(a.expected_outputs) === JSON.stringify(b.expected_outputs) &&
+    JSON.stringify(a.exit_checks) === JSON.stringify(b.exit_checks));
+}
+function codeTaskManifestAllowsPath(manifest, path) { return !!codeTaskManifestResolvePath(manifest, path); }
+async function codeTaskManifestCreate(env, user, repo, taskId, input = {}) {
+  const scope = codePendingRepo(env, repo), manifest = codeTaskManifestNormalize(taskId, scope, input);
+  if (!scope || !manifest) return { ok: false, status: 400, msg: "任务清单缺少有效目标、项目路径或退出条件，拒绝启动修改" };
+  const locked = await codeClaimCall(env, user, scope, "task-manifest-create", { task_id: manifest.task_id, manifest });
+  if (!locked || !locked.ok || !locked.manifest) return { ok: false, status: locked && locked.status || 503, msg: locked && locked.msg || "Durable Object 原子锁定任务清单失败，已拒绝启动" };
+  const canonical = locked.manifest, existing = await codeTaskLoad(env, user, scope, taskId);
+  if (existing && existing.task_manifest && !codeTaskManifestSame(codeTaskManifestNormalize(taskId, scope, existing.task_manifest), canonical)) return { ok: false, status: 409, msg: "KV任务记录与Durable Object中的不可变任务清单不一致，已停止修改" };
+  const saved = await codeTaskRecord(env, user, scope, taskId, { task_manifest: canonical, event: { type: "task_manifest_locked", allowed_paths: canonical.allowed_paths, objective: canonical.objective } });
+  if (!saved || !saved.task_manifest || !codeTaskManifestSame(codeTaskManifestNormalize(taskId, scope, saved.task_manifest), canonical)) return { ok: false, status: 503, msg: "任务清单镜像持久化失败或不一致，已拒绝继续" };
+  return { ok: true, existing: !!locked.existing, manifest: canonical };
+}
+async function codeTaskManifestLoad(env, user, repo, taskIdValue) {
+  const taskId = codeTaskId(taskIdValue), scope = codePendingRepo(env, repo);
+  if (!taskId || !scope) return null;
+  const result = await codeClaimCall(env, user, scope, "task-manifest-get", { task_id: taskId });
+  if (!result || !result.ok || !result.manifest) return null;
+  const record = await codeTaskLoad(env, user, scope, taskId);
+  if (!record || !record.task_manifest) return null;
+  const mirror = codeTaskManifestNormalize(taskId, scope, record.task_manifest);
+  return codeTaskManifestSame(mirror, result.manifest) ? result.manifest : null;
 }
 function codeTaskMatches(storedTaskId, suppliedTaskId) {
   const rawStored = String(storedTaskId || "").trim();
@@ -1980,9 +2021,9 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   const { event, run_record, checkpoint, checkpoint_files, task_manifest, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
   let savedManifest = old.task_manifest && typeof old.task_manifest === "object" ? old.task_manifest : null;
   if (task_manifest !== undefined) {
-    const incomingManifest = codeTaskManifestNormalize(task_manifest);
+    const incomingManifest = codeTaskManifestNormalize(taskId, scope, task_manifest);
     if (!incomingManifest) return null;
-    if (savedManifest) { const existingManifest = codeTaskManifestNormalize(savedManifest); if (!existingManifest || JSON.stringify(existingManifest) !== JSON.stringify(incomingManifest)) return null; }
+    if (savedManifest) { const existingManifest = codeTaskManifestNormalize(taskId, scope, savedManifest); if (!existingManifest || !codeTaskManifestSame(existingManifest, incomingManifest)) return null; }
     else savedManifest = { ...incomingManifest, created_at: new Date().toISOString() };
   }
   let savedCheckpoint = old.checkpoint && typeof old.checkpoint === "object" ? old.checkpoint : null;
@@ -11787,6 +11828,27 @@ export class CodeClaimDO {
       return this.response({ ok: true, pending: current && current.pending || null, version: current && current.version || 0, result: current && current.result || null });
     }
     const body = await request.json().catch(() => ({})), now = Date.now();
+    if (action === "task-manifest-create") {
+      const taskId = codeTaskId(body.task_id), repo = String(body.repo || "").trim().toLowerCase();
+      const manifest = codeTaskManifestNormalize(taskId, repo, body.manifest || {});
+      if (!taskId || !repo || !manifest || !codeTaskManifestSame(manifest, body.manifest)) return this.response({ ok: false, msg: "任务清单格式或作用域无效" }, 400);
+      const result = await this.storage.transaction(async (txn) => {
+        const key = "task-manifest:" + taskId, existing = await txn.get(key);
+        if (existing) return codeTaskManifestSame(existing, manifest)
+          ? { ok: true, existing: true, manifest: existing }
+          : { ok: false, status: 409, msg: "task_id 已绑定不可变任务清单，拒绝修改目标或允许路径" };
+        await txn.put(key, manifest);
+        return { ok: true, existing: false, manifest };
+      });
+      return this.response(result, result.ok ? 200 : 409);
+    }
+    if (action === "task-manifest-get") {
+      const taskId = codeTaskId(body.task_id), repo = String(body.repo || "").trim().toLowerCase();
+      if (!taskId || !repo) return this.response({ ok: false, msg: "任务或项目作用域无效" }, 400);
+      const manifest = await this.storage.get("task-manifest:" + taskId);
+      if (!manifest || String(manifest.repo || "").toLowerCase() !== repo) return this.response({ ok: false, status: 404, msg: "未找到该任务的持久化范围清单" }, 404);
+      return this.response({ ok: true, manifest });
+    }
     if (["branch-lock", "branch-renew", "branch-unlock"].includes(action)) {
       const lockId = String(body.lock_id || ""), token = String(body.token || "");
       if (!lockId || !token || lockId.length > 240 || token.length > 240) return this.response({ ok: false, msg: "无效的工作台锁参数" }, 400);
