@@ -1463,3 +1463,14 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - **结论：该红叉是 Cloudflare 对 Workbench E2E 临时分支构建的取消记录，不是 PR #314 的源码构建失败，也不能视为 PR #314 的 Workers Preview 验收失败。** 这是基于 build branch/SHA、构建日志和 E2E cleanup 日志的证据判断；没有证据表明需要改 PR 代码或生产配置。
 - PR #314 当前 head 为 `9391e067911ed1d627fb9c6e0f597fe19c84b7e0`，base 为 `6924365321b0c630ca5635408c4e723c8b849743`，保持 Open + Draft、mergeable=true。针对该最新 head 的 test-project run [46762444774](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46762444774) 已通过 Node tests 与 Build checks、Pages preview 和 readiness probe；四设备 Playwright 当时仍在执行，必须等完整 run 结束后再记最终结果。
 - 不改代码、不触发生产部署、不合并 PR。临时 E2E 分支的 Cloudflare build 取消不应通过改业务代码“修复”；如需后续消除噪音，应在专门工作项中调整 E2E 临时分支与 Cloudflare Builds 的触发/清理协调。
+
+
+## 2026-12-02 00:54 UTC — GitHub Actions 受控 workflow_dispatch 通道实测
+
+- 已确认当前 ChatGPT GitHub Connector 没有直接的 workflow_dispatch/HTTP POST 动作；其 fetch 能力是 GET 查询，不能直接当作 POST API 使用。
+- 仓库 main 已有受控中继工作流 `.github/workflows/controlled-workflow-dispatch-relay.yml`（对应 PR #77），可通过 PR 评论接收受限命令；中继校验请求后，在 Actions runner 内使用仓库 Secret `DISPATCH_TOKEN` 调用 GitHub REST API 的 workflow dispatch endpoint。
+- 本次通过 GitHub Connector 在 PR #77 添加一次受控测试评论，触发 relay run [46782823422](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46782823422)。日志确认 workflow inventory 校验成功，API 返回 HTTP 204；中继 job success。
+- 中继实际派发了 `verify-project.yml` 的 `workflow_dispatch`，目标 ref 为 `main`，request_id 为 `chat-relay-probe-20261202`。下游 run [46782835180](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46782835180) completed / success；日志确认 `npm test` 为 709/709 passed、0 failed，`npm run build` 成功。
+- 本次没有触发生产部署工作流，没有改动生产资源或生产密钥。中继白名单与参数验证仍是安全边界；不能把本次一次成功测试扩大解释为任意 workflow/任意 inputs 均可触发。
+- 结论：**当前可通过“GitHub Connector 写入受控 PR 评论 → 仓库 Actions relay → GitHub REST workflow_dispatch”实现真实 workflow_dispatch，不需要 YepCode。** 这是现有仓库工作流的受控替代调用通道，不是 ChatGPT Connector 原生增加了 dispatch 工具，也不是新建的通用连接器。
+- 后续应继续核对 workflow allowlist、ref/input schema、评论作者/PR 来源限制、token 最小权限与审计日志；在完成安全边界审查前，不应将它扩展为任意命令执行入口。

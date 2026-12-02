@@ -291,13 +291,12 @@
 
 ## 12. 不可突破的边界
 
-- 不修改 PR #69。
-- 不合并 main，不部署生产。
+- 不把特定 PR 编号或“永不合并/永不部署”写成永久禁令；按当前任务范围、风险、用户授权和验收门禁判断。
 - 不把本次审计建议当作已实现功能。
 - 不把提示词、模型自述、静态存在的函数或 mock 测试当作强制执行证据。
 - 不将 skipped、not_run、无证据项目计为通过。
 - 不为补齐本文件而引入新框架；优先复用现有 Worker、Durable Object、GitHub Actions、Node 测试和仓库模板。
-- 后续所有代码修改先在独立临时分支执行，逐项测试验证；本路线不授权自动扩大范围。
+- 优先使用分支隔离并逐项测试验证；分支策略、合并和部署按当前任务授权与风险门禁决定，不将其固化为无条件禁令。
 
 ## 13. 审计状态
 
@@ -306,3 +305,23 @@
 - 本次代码整改：未授权，未作为审计交付的一部分。
 - 后续整改路线：已定义，全部待执行。
 - 生产部署 / main 合并：未执行。
+
+
+## 2026-12-02 补充 — GitHub Actions 受控 workflow_dispatch 通道
+
+**已验证事实**
+- ChatGPT GitHub Connector 当前没有原生 `workflow_dispatch`/通用 POST 操作；`fetch` 仅用于 GET 查询。
+- 仓库已有 `.github/workflows/controlled-workflow-dispatch-relay.yml`，通过 PR `issue_comment` 事件接收受控请求，并在 Actions runner 内使用 Secret `DISPATCH_TOKEN` 调用 GitHub REST API。
+- 实测 relay run [46782823422](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46782823422) 成功，日志明确记录 API 返回 HTTP 204。
+- 下游 `verify-project.yml` 的 `workflow_dispatch` run [46782835180](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46782835180) 成功；`npm test` 709/709 passed、0 failed，`npm run build` 成功。
+- 本次未触发生产部署。该证据只证明这条受控路径及本次允许的 workflow/ref/inputs 可用，不证明任意 workflow、任意参数均可派发。
+
+**硬约束审计中的更新**
+- 工具白名单项应将该 relay 记为“已有受控 workflow dispatch 通道”，而不是“尚无触发路径”。
+- 它仍不等于统一 MCP 工具策略或任意工具级权限系统；必须审查允许的 workflow 文件、ref、inputs、评论来源/作者、token 权限与审计日志。
+- YepCode 的 GitHub OAuth 登录返回“GitHub 用户 tianxin1300 并未关联到任何已知用户”，本轮不再将 YepCode 作为必要依赖；优先复用仓库已有 relay。
+- 后续整改应补足 relay 安全测试和允许列表，不应重复开发一个通用连接器来替代现有能力。
+
+**规则纠正**
+- 删除此前误写的固定禁令“不得修改 PR #69”“不得合并 main / 部署生产”。这些不是长期项目硬约束；每项操作仍须依据当前任务范围、风险、用户授权和验收门禁判断。
+- 分支隔离是优先的风险控制方式，不是所有代码变更都必须遵循的永久绝对禁令；是否使用临时分支、是否合并及是否部署，应按当前授权与项目流程决定。

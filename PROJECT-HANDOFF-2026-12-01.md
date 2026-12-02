@@ -435,3 +435,21 @@
 - 因此这条 Workers Builds 红叉是 E2E 临时分支的取消记录，不是 PR #314 代码构建错误；不应改业务代码或生产配置来处理它。
 - PR #314 当前 head `9391e067911ed1d627fb9c6e0f597fe19c84b7e0`，Open + Draft、mergeable=true。该 head 的 test-project run [46762444774](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46762444774) 当时 Node/Build/Pages preview/readiness 已成功，四设备 Playwright 仍运行中；待最终状态确认。
 - 未改 main、未合并、未触发生产部署。若要减少此类噪音，后续需单独协调 Workbench E2E 临时 refs 清理与 Cloudflare Builds 自动触发，不属于本次 Issue Agent 修复范围。
+
+
+## 2026-12-02 00:54 UTC — GitHub Actions 受控触发通道已实测
+
+### 本次确认的能力与限制
+
+- ChatGPT 当前 GitHub Connector 没有直接的 `workflow_dispatch` 动作；`fetch` 是 GET 查询，不能用于 POST。
+- 仓库已经有 `.github/workflows/controlled-workflow-dispatch-relay.yml`，由 PR 评论事件触发。它会解析并校验受控请求、核对仓库 Actions workflow inventory 和目标 workflow 路径，再使用 runner 环境中的仓库 Secret `DISPATCH_TOKEN` 调用 GitHub REST API。
+- 这意味着当前可以通过 GitHub Connector 添加受控 PR 评论来间接触发真正的 `workflow_dispatch`；不需要 YepCode，也不需要把 GitHub Token 交给 ChatGPT 或放入评论正文。
+- 本次实测：relay run [46782823422](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46782823422) success，日志确认 GitHub API HTTP 204；下游 `verify-project.yml` run [46782835180](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46782835180) success，Node tests 709/709、0 failed，build success。
+- 测试 request_id：`chat-relay-probe-20261202`；目标 ref：`main`。本次没有触发生产部署。
+
+### 认知更新与后续边界
+
+- YepCode 登录页报错“GitHub 用户 tianxin1300 并未关联到任何已知用户”，因此本轮不再依赖 YepCode 作为触发前置条件；无需反复重发邀请。
+- 当前成功路径是“GitHub Connector → PR 评论 → 受控 Actions relay → GitHub REST workflow_dispatch”，不是 Connector 原生 dispatch 能力，也不是任意 API POST 通道。
+- 下一步先审查 relay 的 workflow 白名单、ref/inputs 校验、评论作者/来源限制、DISPATCH_TOKEN 最小权限及日志脱敏；仅允许经过审查的 workflow 和参数。不得将该通道当成任意命令执行接口。
+- 后续调用优先复用该现有中继，不重复造连接器；如果需要新的 workflow 或 inputs，先核对 allowlist/schema，再按现有规则扩展并加回归测试。
