@@ -119,6 +119,7 @@ function loadProjectTask(stubs) {
   assert.ok(start >= 0 && end > start, 'project task implementation exists');
   const sandbox = {
     ...stubs,
+    codeEditProposalNormalize: stubs.codeEditProposalNormalize || (() => null),
     Date, String, Number, Object, Array, Set, Map, RegExp, JSON, Math,
   };
   vm.runInNewContext(
