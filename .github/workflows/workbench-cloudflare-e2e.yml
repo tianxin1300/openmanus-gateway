@@ -94,7 +94,7 @@ jobs:
 
           KV_VALUE_URL="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces/$KV_NAMESPACE_ID/values/$(python3 -c 'import os,urllib.parse; print(urllib.parse.quote("token:"+os.environ["WORKER_TEST_TOKEN"], safe=""))')"
           KV_WRITE_STATUS=""
-          for attempt in 1 2 3 4 5; do
+          for attempt in {1..30}; do
             KV_WRITE_STATUS="$(curl -sS -o /tmp/workbench-e2e-kv-put.json -w '%{http_code}' -X PUT "$KV_VALUE_URL" \
               -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
               -H "Content-Type: text/plain" \
@@ -107,7 +107,7 @@ jobs:
               cat /tmp/workbench-e2e-kv-put.json
               exit 1
             fi
-            echo "KV namespace is not visible yet (HTTP 404); retry $attempt/5."
+            echo "KV namespace is not visible yet (HTTP 404); retry $attempt/30."
             sleep 2
           done
           test "$KV_WRITE_STATUS" != "404"
@@ -117,7 +117,7 @@ jobs:
           put_secret() {
             local config="$1" key="$2" value="$3"
             local log_file="/tmp/wrangler-secret-${key}.log" status=1
-            for attempt in 1 2 3 4 5; do
+            for attempt in {1..30}; do
               set +e
               printf '%s' "$value" | npx --yes wrangler@4 secret put "$key" --config "$config" > "$log_file" 2>&1
               status=$?
@@ -134,11 +134,11 @@ jobs:
                 cat "$log_file"
                 return "$status"
               fi
-              echo "Cloudflare has not registered the Worker for secret upload yet (10007); retry $attempt/5."
+              echo "Cloudflare has not registered the Worker for secret upload yet (10007); retry $attempt/30."
               sleep 2
             done
             cat "$log_file"
-            echo "::error::Worker secret endpoint did not become available after five attempts."
+            echo "::error::Worker secret endpoint did not become available after 30 attempts."
             return 1
           }
           put_secret wrangler.e2e.toml GH_PAT "$GITHUB_TOKEN"
