@@ -39,8 +39,29 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      - name: Create masked output-scan canary
+        shell: bash
+        run: |
+          set -euo pipefail
+          SECRET_CANARY="$(openssl rand -hex 32)"
+          echo "::add-mask::$SECRET_CANARY"
+          printf 'SECRET_CANARY=%s\\n' "$SECRET_CANARY" >> "$GITHUB_ENV"
+
       - name: Execute tests
-        run: npm test
+        shell: bash
+        run: |
+          set -euo pipefail
+          TEST_OUTPUT=/tmp/openmanus-npm-test-output.log
+          set +e
+          npm test > "$TEST_OUTPUT" 2>&1
+          TEST_STATUS=$?
+          set -e
+          if ! node scripts/secret-canary-scan.mjs --paths "$TEST_OUTPUT"; then
+            echo "::error::Test output failed secret-canary inspection; captured output was withheld."
+            exit 1
+          fi
+          cat "$TEST_OUTPUT"
+          exit "$TEST_STATUS"
 
       - name: Build checks
         run: npm run build
@@ -227,8 +248,25 @@ jobs:
         if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
         run: npx playwright test --project=webkit-ipad9
 
+      - name: Scan summaries, Playwright outputs and preview logs before artifact publication
+        id: scan-artifacts
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          SCAN_PATHS=(test-results playwright-report /tmp/pages-preview-deploy.log)
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            SCAN_PATHS+=("$GITHUB_STEP_SUMMARY")
+          fi
+          SUMMARY_DIR="$(dirname "${GITHUB_STEP_SUMMARY:-$RUNNER_TEMP/summary}")"
+          if [ -d "$SUMMARY_DIR/_runner_file_commands" ]; then
+            SCAN_PATHS+=("$SUMMARY_DIR/_runner_file_commands")
+          fi
+          node scripts/secret-canary-scan.mjs --paths "${SCAN_PATHS[@]}"
+          echo "safe=true" >> "$GITHUB_OUTPUT"
+
       - name: Upload Playwright reports and screenshots
-        if: ${{ always() && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'e2e/workbench-'))) }}
+        if: ${{ always() && steps.scan-artifacts.outputs.safe == 'true' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'e2e/workbench-'))) }}
         uses: actions/upload-artifact@v4
         with:
           name: workbench-playwright-${{ github.run_id }}-${{ github.run_attempt }}
