@@ -9417,6 +9417,30 @@ function workToolSpec(list) {
   const arr = Array.isArray(list) ? list : FS_TOOLS;
   return arr.map((t) => "- " + t.name + (t.danger ? "【危险，需确认】" : "") + "：" + t.desc + " 参数：" + t.params).join("\n");
 }
+// 普通 Agent 对话上下文：只接收调用方显式传入的 user/assistant 历史；不接受 system/tool 角色。
+// 最近 12 条、总计最多 12,000 字符，每条最多 3,000 字符；当前 user 消息由 runWorkChat 单独追加。
+function fsAgentHistoryMessages(history, currentText) {
+  if (!Array.isArray(history)) return [];
+  const rows = [];
+  for (const item of history) {
+    if (!item || (item.role !== "user" && item.role !== "assistant")) continue;
+    if (typeof item.content !== "string" || !item.content.trim()) continue;
+    rows.push({ role: item.role, content: item.content.trim() });
+  }
+  const last = rows[rows.length - 1];
+  if (last && last.role === "user" && last.content === String(currentText == null ? "" : currentText).trim()) rows.pop();
+  const recent = rows.slice(-12).map((item) => ({ role: item.role, content: item.content.slice(-3000) }));
+  let budget = 12000;
+  const kept = [];
+  for (let i = recent.length - 1; i >= 0 && budget > 0; i--) {
+    const item = recent[i];
+    const content = item.content.length > budget ? item.content.slice(-budget) : item.content;
+    kept.push({ role: item.role, content });
+    budget -= content.length;
+  }
+  return kept.reverse();
+}
+
 // ===== 唯一的聊天核心：前端 /api/chat 和飞书都调它 =====
 // o = { env, request, ctx, text, cx }；cx 里有 chat / openId / T / deadline / pend / last / task 这些会话态
 async function runWorkChat(o) {
@@ -9424,7 +9448,7 @@ async function runWorkChat(o) {
   cx.userText = text;
   cx.T = cx.T || fsTables(env);
   // v99z：system = 静态提示词（M1-M8 / file_analysis / output 契约）+ 运行时时间 + 本轮 agent 规则。之前只给 fsAgentSystem，模型收到的交付规则是残缺的， fsAgentSystem 里引用的 <file_analysis> 协议根本不在场。
-  const msgs = [{ role: "system", content: WORK_SYSTEM_PROMPT + workRuntime() + "\n\n" + fsAgentSystem(cx) }, { role: "user", content: text }];
+  const msgs = [{ role: "system", content: WORK_SYSTEM_PROMPT + workRuntime() + "\n\n" + fsAgentSystem(cx) }, ...fsAgentHistoryMessages(o.history, text), { role: "user", content: text }];
   let reply = "", direct = false, decided = false, awaiting = false, taskDone = false, taskNote = "", taskIntent = null, modelFail = "", bad = 0;
   for (let step = 0; step < FS_AGENT_MAX_STEPS; step++) {
     const left = cx.deadline - Date.now(); if (left < 3500) { modelFail = modelFail || "时间用完了"; break; }
@@ -11161,7 +11185,8 @@ async function handle(request, env, ctx) {
       const who = String(user || b.who || "web"), chat = String(b.chat || b.chat_id || ("web:" + who));
       const pkey = fsPendKey(chat, who), tkey = fsTurnKey(chat, who);
       const cx = { request, env, ctx, chat, tag: "", msg: {}, openId: String(b.open_id || ""), userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: await fsTurnGet(env, tkey), pend: await fsPendGet(env, pkey), task: await fsTaskGet(env, fsTaskKey(chat, who)), taskKey: fsTaskKey(chat, who), wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
-      let r; try { r = await runWorkChat({ env, request, ctx, text, cx }); } catch (e) { return json({ ok: false, msg: "聊天核心出错：" + String(e && e.message || e).slice(0, 200) }, 500); }
+      const history = Array.isArray(b.history) ? b.history : [];
+      let r; try { r = await runWorkChat({ env, request, ctx, text, cx, history }); } catch (e) { return json({ ok: false, msg: "聊天核心出错：" + String(e && e.message || e).slice(0, 200) }, 500); }
       if (r.awaiting && r.reply) await fsTurnSet(env, tkey, { user: text, reply: String(r.reply).slice(0, 400), at: Date.now() });
       return json({ ok: true, build: FS_BUILD, reply: r.reply || "", awaiting: !!r.awaiting, confirm: r.confirmQ || "", tools: (r.steps || []).map((x) => x.tool), steps: (r.steps || []).map((x) => ({ tool: x.tool, ok: !!x.ok, held: !!x.held, text: String(x.text || "").slice(0, 1200) })) });
     }
