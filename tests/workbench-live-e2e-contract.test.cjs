@@ -87,7 +87,7 @@ test('WB3-CONTRACT-011: every mobile preview root navigation waits for the real 
 
 test('WB3-CONTRACT-009: Code Auto Debug retries transient chat-route readiness and redacts response bodies', () => {
   assert.match(autoDebugE2E, /retryTransient = false/);
-  assert.match(autoDebugE2E, /maxAttempts = retryTransient \? 12 : 1/);
+  assert.match(autoDebugE2E, /maxAttempts = retryTransient \? 60 : 1/);
   assert.match(autoDebugE2E, /retryTransient: true/);
   assert.match(autoDebugE2E, /response\.text\(\)/);
   assert.match(autoDebugE2E, /replaceAll\(secret, '\[redacted-'/);
