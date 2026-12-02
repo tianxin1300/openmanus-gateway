@@ -2,8 +2,8 @@
 'use strict';
 import fs from 'node:fs';
 import path from 'node:path';
-const canary = process.env.SECRET_CANARY;
-if (!canary || canary.length < 32) {
+const canaries = [...new Set([process.env.SECRET_CANARY, process.env.OPENMANUS_USER_TOKEN, process.env.GH_TOKEN].filter(value => typeof value === 'string' && value.length >= 16))];
+if (!canaries.length) {
   console.error('FAIL: SECRET_CANARY is missing or too short; refusing to publish outputs.');
   process.exit(2);
 }
@@ -13,7 +13,7 @@ if (marker < 0 || marker === args.length - 1) {
   console.error('FAIL: --paths requires at least one path; refusing to publish outputs.');
   process.exit(2);
 }
-const needle = Buffer.from(canary, 'utf8');
+const needles = canaries.map(value => Buffer.from(value, 'utf8'));
 const leaks = [];
 let scanned = 0;
 function scanFile(file) {
@@ -21,7 +21,7 @@ function scanFile(file) {
   try { data = fs.readFileSync(file); }
   catch (error) { if (error.code === 'ENOENT') return; throw error; }
   scanned += 1;
-  if (data.indexOf(needle) !== -1) leaks.push(file);
+  if (needles.some(needle => data.indexOf(needle) !== -1)) leaks.push(file);
 }
 function walk(target) {
   let stat;
