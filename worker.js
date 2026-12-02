@@ -777,7 +777,7 @@ async function codeWorkbenchBranchCurrent(env, user, repo) {
         checkpoint: { base_ref: record.baseBranch || "main", base_sha: baseSha, branch: record.branch, files: {} },
         event: { type: "legacy_branch_linked", branch: record.branch }
       });
-      if (!checkpointRecord || !checkpointRecord.checkpoint) throw new Error("任务检查点未能持久化");
+      if (!checkpointRecord || !checkpointRecord.checkpoint || !checkpointRecord.task_manifest) throw new Error("任务检查点或不可变范围清单未能持久化");
       record.task_id = linkedTaskId;
       await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 });
     } catch (error) {
@@ -792,6 +792,10 @@ async function codeWorkbenchBranchCurrent(env, user, repo) {
       String(checkpoint.base_ref || "main") !== String(record.baseBranch || "main")) {
     return { ok: false, active: false, repo, branch: record.branch, task_id: codeTaskId(record.task_id), checkpoint_failed: true,
       msg: "当前临时分支没有与分支基线一致的持久化任务检查点，已拒绝继续读取、审核、预览或写入；请清理后重新创建任务。" };
+  }
+  if (!taskRecord.task_manifest || !codeTaskManifestNormalize(taskRecord.task_manifest)) {
+    return { ok: false, active: false, repo, branch: record.branch, task_id: codeTaskId(record.task_id), checkpoint_failed: true, manifest_violation: true,
+      msg: "当前 Workbench 任务缺少有效的创建时锁定范围清单，已拒绝继续读取、审核、预览或写入；请清理后重新创建任务。" };
   }
   if (record.preview_request_id && record.preview_status === "pending" && record.preview_mode === "pages") {
     const refreshed = await codeWorkbenchPagesPreviewRefresh(env, record);
@@ -808,6 +812,12 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
   const taskId = codeTaskId(body.task_id) || codeNewTaskId();
   const base = codeVerifyRef(body.base || "main");
   if (!env.KV || !codeRepoOk(env, repo) || !base) return { ok: false, msg: "项目仓库、KV 或基线分支不合法" };
+  const objective = String(body.task_objective || "").replace(/\\s+/g, " ").trim();
+  const allowedPaths = Array.isArray(body.allowed_paths) ? body.allowed_paths.map(path => String(path || "").trim()) : [];
+  const taskManifest = codeTaskManifestNormalize({ version: 1, objective, base_ref: base, allowed_paths: allowedPaths,
+    expected_outputs: allowedPaths.map(path => "仅在任务范围内完成：" + path),
+    exit_checks: ["所有新增、修改、删除和重命名路径均属于创建时锁定的 allowed_paths", "任务目标与验收条件完成后才允许合并"] });
+  if (!taskManifest) return { ok: false, status: 400, manifest_violation: true, msg: "创建任务必须提供明确目标和至少一个合法、非敏感的允许文件路径；任务范围不能留空。" };
   const guard = codePushGuard(env, user, repo, "frontend/index.html"); if (guard) return { ok: false, msg: guard };
   const key = codeWorkbenchBranchKey(user, repo);
   const old = await env.KV.get(key, "json").catch(() => null);
@@ -827,14 +837,16 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
             project, status: "running", stage: "branch_linked", branch: old.branch,
             base_branch: old.baseBranch || "main", base_sha: baseSha,
             checkpoint: { base_ref: old.baseBranch || "main", base_sha: baseSha, branch: old.branch, files: {} },
-            event: { type: "legacy_branch_linked", branch: old.branch }
+            task_manifest: taskManifest,
+            event: { type: "legacy_branch_linked", branch: old.branch, manifest_version: taskManifest.version }
           }).catch(() => null);
-          if (!checkpointRecord || !checkpointRecord.checkpoint) return { ok: false, checkpoint_failed: true, branch: old.branch, msg: "现有临时分支的任务检查点无法持久化，已拒绝继续使用。" };
+          if (!checkpointRecord || !checkpointRecord.checkpoint || !checkpointRecord.task_manifest) return { ok: false, checkpoint_failed: true, branch: old.branch, msg: "现有临时分支的任务检查点或不可变范围清单无法持久化，已拒绝继续使用。" };
           old.task_id = taskId;
           await env.KV.put(key, JSON.stringify(old), { expirationTtl: 2592000 });
         } else {
           const existingTask = await codeTaskRecord(env, user, repo, old.task_id, {}).catch(() => null);
           if (!existingTask || !existingTask.checkpoint) return { ok: false, checkpoint_failed: true, branch: old.branch, msg: "现有任务缺少有效检查点，已拒绝继续使用该临时分支。" };
+          if (!existingTask.task_manifest || JSON.stringify(codeTaskManifestNormalize(existingTask.task_manifest)) !== JSON.stringify(taskManifest)) return { ok: false, status: 409, manifest_violation: true, msg: "现有任务的锁定清单与本次请求不一致；不得复用或替换任务范围，请先结束当前任务。" };
         }
         return { ok: true, active: true, existing: true, ...old };
       }
@@ -863,7 +875,8 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
       project, status: "running", stage: "branch_created", branch: record.branch,
       base_branch: record.baseBranch, base_sha: record.baseCommit,
       checkpoint: { base_ref: record.baseBranch, base_sha: record.baseCommit, branch: record.branch, files: {} },
-      event: { type: "branch_created", branch: record.branch, base_sha: record.baseCommit, checkpoint: true }
+      task_manifest: taskManifest,
+      event: { type: "branch_created", branch: record.branch, base_sha: record.baseCommit, checkpoint: true, manifest_version: taskManifest.version }
     });
     if (!checkpointRecord || !checkpointRecord.checkpoint) throw new Error("任务检查点未能持久化");
   } catch (checkpointError) {
@@ -948,11 +961,15 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
   const current = await codeWorkbenchBranchCurrent(env, user, repo);
   if (!current.ok || !current.active || current.branch !== branch) return { ok: false, conflict: true, status: 409, msg: "临时分支已变化，请刷新后重新读取文件" };
   if (!codeTaskMatches(current.task_id, body.task_id)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝保存。" };
+  const taskId = codeTaskId(current.task_id);
+  if (!taskId) return { ok: false, checkpoint_failed: true, msg: "当前临时分支缺少有效 task_id，已拒绝写入。" };
+  let taskRecord;
+  try { taskRecord = await codeTaskLoad(env, user, repo, taskId); }
+  catch { return { ok: false, checkpoint_failed: true, msg: "任务范围清单读取失败，已拒绝保存。" }; }
+  if (!taskRecord || !taskRecord.task_manifest || !codeTaskManifestAllowsPath(taskRecord.task_manifest, path)) return { ok: false, status: 403, manifest_violation: true, msg: "文件路径不在该任务创建时锁定的 allowed_paths 中，或任务缺少有效范围清单；已在 GitHub 写入前拒绝。" };
   const file = await codeGetFile(env, repo, path, branch);
   if (!file.ok || !file.exists) return { ok: false, msg: "读取当前临时分支文件失败：" + (file.msg || "文件不存在") };
   if (String(file.sha || "") !== String(body.sha)) return { ok: false, conflict: true, status: 409, current_sha: file.sha || "", msg: "文件已被其他操作修改；为防止覆盖，请重新读取后再保存" };
-  const taskId = codeTaskId(current.task_id);
-  if (!taskId) return { ok: false, checkpoint_failed: true, msg: "当前临时分支缺少有效 task_id，已拒绝写入。" };
   let checkpointRecord;
   try {
     checkpointRecord = await codeTaskRecord(env, user, repo, taskId, {
@@ -1118,6 +1135,17 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
     }
     return { ok: true, merged: true, branch_deleted: true, branch: record.branch, cleanup_retry: true };
   }
+  const taskId = codeTaskId(record.task_id);
+  let taskRecord = null;
+  if (taskId) {
+    try { taskRecord = await codeTaskLoad(env, user, repo, taskId); }
+    catch { return { ok: false, status: 403, manifest_violation: true, msg: "任务范围清单读取失败，已阻止合并。" }; }
+    if (!taskRecord) return { ok: false, status: 403, manifest_violation: true, msg: "当前临时分支缺少可验证的任务记录，已阻止合并。" };
+  }
+  if (taskId && (!taskRecord || !taskRecord.task_manifest || !codeTaskManifestNormalize(taskRecord.task_manifest))) {
+    return { ok: false, status: 403, manifest_violation: true, msg: "Workbench 任务缺少创建时锁定的有效范围清单，已阻止合并。" };
+  }
+  const enforceManifest = !!(taskRecord && taskRecord.task_manifest);
   const compareUrl = "https://api.github.com/repos/" + repo + "/compare/" + encodeURIComponent(record.baseBranch) + "..." + encodeURIComponent(record.branch);
   let compared = await codeGhApi(env, compareUrl);
   if (!compared.ok) return { ok: false, msg: "读取待合并改动失败：" + compared.msg };
@@ -1132,6 +1160,9 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
       }
       const fileGuard = codePushGuard(env, user, repo, candidate);
       if (fileGuard) return { ok: false, msg: "文件 " + candidate + " 不允许合并：" + fileGuard };
+      if (enforceManifest && !codeTaskManifestAllowsPath(taskRecord.task_manifest, candidate)) {
+        return { ok: false, status: 403, manifest_violation: true, msg: "文件 " + candidate + " 不属于任务创建时锁定的 allowed_paths，已阻止合并。" };
+      }
     }
   }
   if (Array.isArray(body.accepted_paths)) {
@@ -1148,6 +1179,13 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
     if (!compared.ok) return { ok: false, msg: "重新读取待合并改动失败：" + compared.msg };
     fileChanges = Array.isArray(compared.data && compared.data.files) ? compared.data.files : [];
     files = fileChanges.map((f) => f.filename);
+    if (enforceManifest) {
+      for (const change of fileChanges) {
+        for (const candidate of [String(change.filename || ""), String(change.previous_filename || "")].filter(Boolean)) {
+          if (!codeTaskManifestAllowsPath(taskRecord.task_manifest, candidate)) return { ok: false, status: 403, manifest_violation: true, msg: "重新审核后发现任务范围外文件，已阻止合并：" + candidate };
+        }
+      }
+    }
   }
   if (!files.length) {
     const deleted = await codeDeleteBranch(env, repo, record.branch);
@@ -1199,7 +1237,15 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
     try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); } catch (_) {}
     return { ok: false, merged: true, branch_deleted: true, record_cleanup_failed: true, commit_sha: commitSha, files, msg: "临时分支已删除，但本地状态记录清理失败；可重试清理记录：" + (recordError && recordError.message || "KV 删除失败") };
   }
-  if (codeTaskId(record.task_id)) await codeTaskRecord(env, user, repo, record.task_id, { status: "committed", stage: "committed", branch: record.branch, commit_sha: commitSha, event: { type: "committed", commit_sha: commitSha, branch: record.branch } });
+  if (codeTaskId(record.task_id)) {
+    const verificationRunIds = (Array.isArray(taskRecord && taskRecord.runs) ? taskRecord.runs : []).filter(item => item && (item.kind === "verify" || String(item.workflow || "").includes("verify"))).map(item => String(item.run_id || "")).filter(id => /^\\d{1,24}$/.test(id));
+    const deliveryEvidence = codeDeliveryEvidenceNormalize({ version: 1, task_id: record.task_id, repo, branch: record.branch, commit_sha: commitSha,
+      preview: { status: record.preview_status || (record.preview_url ? "ready" : "skipped"), url: record.preview_url || "", run_id: record.preview_run_id || "" },
+      verification_run_ids: verificationRunIds, recorded_at: new Date().toISOString() });
+    await codeTaskRecord(env, user, repo, record.task_id, { status: "committed", stage: "committed", branch: record.branch, commit_sha: commitSha,
+      ...(deliveryEvidence ? { delivery_evidence: deliveryEvidence } : {}),
+      event: { type: "committed", commit_sha: commitSha, branch: record.branch, delivery_evidence: !!deliveryEvidence } });
+  }
   return { ok: true, merged: true, branch_deleted: true, commit_sha: commitSha, files, task_id: codeTaskId(record.task_id) || "", history_id: row.id, preview_url: row.preview_url, reply: "已合并到 " + record.baseBranch + "，临时分支已删除。" };
 }
 async function codeWorkbenchBranchMerge(env, user, body = {}) {
@@ -1561,9 +1607,21 @@ async function codePersistRun(env, user, record) {
     if (!last || last.phase !== phase) history.push({ phase, at: now, status: String(record.status || ""), conclusion: record.conclusion || null });
     record.phase = phase;
     record.phase_history = history.slice(-30);
+    if (!record.verification_result && Array.isArray(record.runs)) {
+      const childVerification = record.runs.find(child => child && child.verification_result);
+      if (childVerification) record.verification_result = childVerification.verification_result;
+    }
+    if (record.verification_result) {
+      const normalizedVerification = codeVerificationResultNormalize(record.verification_result);
+      if (!normalizedVerification) throw new Error("Verification Result schema 不合法，拒绝持久化");
+      record.verification_result = normalizedVerification;
+    } else if (record.kind === "verify" || String(record.workflow || "").includes("verify")) {
+      const normalizedVerification = codeVerificationResultNormalize({ version: 1, run_id: /^\\d+$/.test(runId) ? runId : "", workflow: record.workflow || "", ref: record.ref || record.branch || "", head_sha: record.head_sha || "", status: record.status || "", conclusion: record.conclusion || null, run_url: record.run_url || "", updated_at: record.updated_at || now, failed_step: record.failed_step || "", jobs: [] });
+      if (normalizedVerification) record.verification_result = normalizedVerification;
+    }
     await env.KV.put(record.log_key, JSON.stringify({ ok: true, ...record, logs: Array.isArray(record.logs) ? record.logs : [], error_lines: Array.isArray(record.error_lines) ? record.error_lines : [] }), { expirationTtl: 31536000 });
     await codeRunIndexSave(env, user, record);
-    if (codeTaskId(record.task_id)) await codeTaskRecord(env, user, repo, record.task_id, { status: record.status || record.state || "running", stage: record.phase || codeTaskPhase(record), run_record: record });
+    if (codeTaskId(record.task_id)) await codeTaskRecord(env, user, repo, record.task_id, { status: record.status || record.state || "running", stage: record.phase || codeTaskPhase(record), run_record: record, ...(record.verification_result ? { verification_result: record.verification_result } : {}), ...(record.delivery_evidence ? { delivery_evidence: record.delivery_evidence } : {}) });
   }
   await codeRunnerUpdate(env, user, record);
   return record;
@@ -1701,6 +1759,10 @@ async function codeRefreshRun(env, user, body = {}) {
       }
     }
     target.logs = Array.isArray(target.error_lines) ? target.error_lines : [];
+    if (markerKind === "verify" || String(workflow || "").includes("verify")) {
+      const normalized = codeVerificationResultNormalize({ version: 1, run_id: target.run_id, workflow, ref: target.ref || record.ref || record.branch || "", head_sha: target.head_sha || "", status: target.status, conclusion: target.conclusion, run_url: target.run_url || "", updated_at: target.updated_at || new Date().toISOString(), failed_step: target.failed_step || "", jobs: [] });
+      if (normalized) target.verification_result = normalized;
+    }
     return { ok: true };
   };
   if (Array.isArray(record.runs) && record.runs.length) {
@@ -1926,6 +1988,140 @@ async function codeBothStatus(env, user) {
 const CODE_TASK_ID_RE = /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/;
 function codeTaskId(value) { const id = String(value || "").trim(); return CODE_TASK_ID_RE.test(id) ? id : ""; }
 function codeNewTaskId() { return "task-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + rand(16)); }
+function codeTaskManifestNormalize(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || value.version !== 1) return null;
+  const allowedKeys = new Set(["version", "objective", "base_ref", "allowed_paths", "expected_outputs", "exit_checks", "created_at"]);
+  if (Object.keys(value).some(key => !allowedKeys.has(key))) return null;
+  if (typeof value.objective !== "string" || typeof value.base_ref !== "string" ||
+      !Array.isArray(value.allowed_paths) || value.allowed_paths.some(path => typeof path !== "string") ||
+      !Array.isArray(value.expected_outputs) || value.expected_outputs.some(item => typeof item !== "string") ||
+      !Array.isArray(value.exit_checks) || value.exit_checks.some(item => typeof item !== "string")) return null;
+  if (value.created_at !== undefined && (typeof value.created_at !== "string" || !Number.isFinite(Date.parse(value.created_at)))) return null;
+  const objective = value.objective.replace(/\s+/g, " ").trim();
+  const allowed = value.allowed_paths.map(path => path.trim());
+  const outputs = value.expected_outputs.map(item => item.trim()).filter(Boolean);
+  const checks = value.exit_checks.map(item => item.trim()).filter(Boolean);
+  const baseRef = codeVerifyRef(value.base_ref);
+  if (!objective || objective.length > 500 || !baseRef || !allowed.length || allowed.length > 80 || new Set(allowed).size !== allowed.length || allowed.some(path => !codePathOk(path) || codePathProtected(path)) || !outputs.length || outputs.length > 20 || outputs.some(item => item.length > 300) || !checks.length || checks.length > 20 || checks.some(item => item.length > 300)) return null;
+  return { version: 1, objective, base_ref: baseRef, allowed_paths: [...allowed].sort(), expected_outputs: outputs, exit_checks: checks };
+}
+function codeVerificationResultNormalize(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || value.version !== 1) return null;
+  const allowed = new Set(["version", "run_id", "workflow", "ref", "head_sha", "status", "conclusion", "run_url", "updated_at", "failed_step", "jobs"]);
+  if (Object.keys(value).some(key => !allowed.has(key))) return null;
+  const statuses = new Set(["queued", "in_progress", "completed", "requested", "waiting", "pending"]);
+  const conclusions = new Set(["success", "failure", "cancelled", "timed_out", "action_required", "neutral", "skipped", "stale", "startup_failure"]);
+  const runId = String(value.run_id || ""), status = String(value.status || "");
+  const conclusion = value.conclusion == null ? null : String(value.conclusion);
+  const headSha = String(value.head_sha || "");
+  if (!/^\d{1,24}$/.test(runId) || !statuses.has(status) ||
+      (conclusion !== null && !conclusions.has(conclusion)) ||
+      (headSha && !/^[0-9a-f]{40}$/i.test(headSha))) return null;
+  const text = (input, max) => typeof input === "string" && input.length <= max ? input : "";
+  for (const key of ["workflow", "ref", "failed_step"]) if (value[key] != null && typeof value[key] !== "string") return null;
+  const runUrl = value.run_url == null ? "" : text(value.run_url, 500);
+  if (value.run_url != null && (!runUrl || !/^https:\/\//i.test(runUrl))) return null;
+  if (value.updated_at != null && (typeof value.updated_at !== "string" || !Number.isFinite(Date.parse(value.updated_at)))) return null;
+  if (value.jobs != null && (!Array.isArray(value.jobs) || value.jobs.length > 50)) return null;
+  const jobs = (value.jobs || []).map(job => {
+    if (!job || typeof job !== "object" || Array.isArray(job)) return null;
+    const jobStatus = String(job.status || "");
+    const jobConclusion = job.conclusion == null ? null : String(job.conclusion);
+    const id = String(job.id || "");
+    if (!/^\d{1,24}$/.test(id) || !text(job.name, 200) || !statuses.has(jobStatus) ||
+        (jobConclusion !== null && !conclusions.has(jobConclusion))) return null;
+    return { id, name: job.name, status: jobStatus, conclusion: jobConclusion,
+      failed_step: job.failed_step == null ? "" : text(job.failed_step, 200) };
+  });
+  if (jobs.some(job => !job)) return null;
+  return { version: 1, run_id: runId, workflow: text(value.workflow || "", 200),
+    ref: text(value.ref || "", 240), head_sha: headSha, status, conclusion,
+    run_url: runUrl, updated_at: text(value.updated_at || "", 40),
+    failed_step: text(value.failed_step || "", 200), jobs };
+}
+function codeDeliveryEvidenceNormalize(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || value.version !== 1) return null;
+  const allowed = new Set(["version", "task_id", "repo", "branch", "commit_sha", "preview", "pull_request", "verification_run_ids", "recorded_at"]);
+  if (Object.keys(value).some(key => !allowed.has(key))) return null;
+  const taskId = codeTaskId(value.task_id), repo = String(value.repo || "").trim();
+  const branch = String(value.branch || ""), commitSha = String(value.commit_sha || "");
+  if (!taskId || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) ||
+      !/^code\/[A-Za-z0-9._/-]{1,180}$/.test(branch) || !/^[0-9a-f]{40}$/i.test(commitSha)) return null;
+  let preview = null;
+  if (value.preview != null) {
+    const p = value.preview, allowedPreview = new Set(["status", "url", "run_id"]);
+    if (!p || typeof p !== "object" || Array.isArray(p) || Object.keys(p).some(key => !allowedPreview.has(key)) ||
+        !["pending", "ready", "failed", "skipped"].includes(String(p.status || ""))) return null;
+    const url = p.url == null ? "" : String(p.url);
+    const runId = p.run_id == null ? "" : String(p.run_id);
+    if ((url && (!/^https:\/\//i.test(url) || url.length > 500)) || (runId && !/^\d{1,24}$/.test(runId))) return null;
+    preview = { status: String(p.status), url, run_id: runId };
+  }
+  let pullRequest = null;
+  if (value.pull_request != null) {
+    const pr = value.pull_request, url = String(pr && pr.url || ""), number = Number(pr && pr.number);
+    if (!pr || typeof pr !== "object" || Array.isArray(pr) || Object.keys(pr).some(key => !["number", "url"].includes(key)) ||
+        !Number.isSafeInteger(number) || number < 1 || !/^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+$/i.test(url)) return null;
+    pullRequest = { number, url };
+  }
+  const ids = value.verification_run_ids == null ? [] : value.verification_run_ids;
+  if (!Array.isArray(ids) || ids.length > 30 || ids.some(id => !/^\d{1,24}$/.test(String(id)))) return null;
+  if (value.recorded_at != null && (typeof value.recorded_at !== "string" || !Number.isFinite(Date.parse(value.recorded_at)))) return null;
+  return { version: 1, task_id: taskId, repo, branch, commit_sha: commitSha, preview, pull_request: pullRequest,
+    verification_run_ids: [...new Set(ids.map(String))], recorded_at: String(value.recorded_at || new Date().toISOString()) };
+}
+function agToolCallNormalize(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const id = String(value.id || ""), type = String(value.type || ""), fn = value.function;
+  if (Object.keys(value).some(key => !["id", "type", "function"].includes(key)) ||
+      !/^[A-Za-z0-9_-]{1,128}$/.test(id) || type !== "function" || !fn || typeof fn !== "object" || Array.isArray(fn) ||
+      Object.keys(fn).some(key => !["name", "arguments"].includes(key))) return null;
+  const name = String(fn.name || "");
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(name)) return null;
+  let args;
+  try {
+    args = typeof fn.arguments === "string" ? JSON.parse(fn.arguments) : fn.arguments;
+    if (!args || typeof args !== "object" || Array.isArray(args)) return null;
+    const serialized = JSON.stringify(args);
+    if (serialized.length > 16000) return null;
+    return { id, type: "function", function: { name, arguments: serialized } };
+  } catch { return null; }
+}
+function agToolCallsNormalize(value) {
+  if (!Array.isArray(value) || !value.length || value.length > 16) return null;
+  const calls = value.map(agToolCallNormalize);
+  if (calls.some(call => !call) || new Set(calls.map(call => call.id)).size !== calls.length) return null;
+  return calls;
+}
+function agToolDefinitionsNormalize(value) {
+  if (!Array.isArray(value) || !value.length || value.length > 64) return null;
+  const names = new Set(), out = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item) || item.type !== "function") return null;
+    const fn = item.function, name = String(fn && fn.name || ""), params = fn && fn.parameters;
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(name) || names.has(name) || !params ||
+        typeof params !== "object" || Array.isArray(params) || params.type !== "object" ||
+        !params.properties || typeof params.properties !== "object" || Array.isArray(params.properties)) return null;
+    const required = params.required == null ? [] : params.required;
+    if (!Array.isArray(required) || required.some(key => typeof key !== "string" || !Object.prototype.hasOwnProperty.call(params.properties, key))) return null;
+    let copy;
+    try { copy = JSON.parse(JSON.stringify(item)); } catch { return null; }
+    if (copy.function.description != null && (typeof copy.function.description !== "string" || copy.function.description.length > 1000)) return null;
+    names.add(name); out.push(copy);
+  }
+  return out;
+}
+function agToolChoiceNormalize(value, tools) {
+  if (value == null) return value;
+  if (["auto", "none", "required"].includes(value)) return value;
+  if (!value || typeof value !== "object" || Array.isArray(value) || value.type !== "function") return null;
+  const name = String(value.function && value.function.name || "");
+  return tools.some(tool => tool.function.name === name) ? { type: "function", function: { name } } : null;
+}
+function codeTaskManifestAllowsPath(manifest, path) {
+  const normalized = codeTaskManifestNormalize(manifest), target = String(path || "");
+  return !!normalized && codePathOk(target) && !codePathProtected(target) && normalized.allowed_paths.includes(target);
+}
 function codeTaskMatches(storedTaskId, suppliedTaskId) {
   const rawStored = String(storedTaskId || "").trim();
   if (!rawStored) return true;
@@ -1962,7 +2158,20 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   try { old = await env.KV.get(key, "json"); } catch { return null; }
   if (old == null) old = {};
   if (typeof old !== "object" || Array.isArray(old)) return null;
-  const { event, run_record, checkpoint, checkpoint_files, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
+  const { event, run_record, checkpoint, checkpoint_files, task_manifest, verification_result, delivery_evidence, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
+  let savedManifest = old.task_manifest && typeof old.task_manifest === "object" ? old.task_manifest : null;
+  if (task_manifest !== undefined) {
+    const incomingManifest = codeTaskManifestNormalize(task_manifest);
+    if (!incomingManifest) return null;
+    if (savedManifest) { const existingManifest = codeTaskManifestNormalize(savedManifest); if (!existingManifest || JSON.stringify(existingManifest) !== JSON.stringify(incomingManifest)) return null; }
+    else savedManifest = { ...incomingManifest, created_at: new Date().toISOString() };
+  }
+  let savedVerification = old.verification_result ? codeVerificationResultNormalize(old.verification_result) : null;
+  if (old.verification_result && !savedVerification) return null;
+  if (verification_result !== undefined) { savedVerification = codeVerificationResultNormalize(verification_result); if (!savedVerification) return null; }
+  let savedDelivery = old.delivery_evidence ? codeDeliveryEvidenceNormalize(old.delivery_evidence) : null;
+  if (old.delivery_evidence && !savedDelivery) return null;
+  if (delivery_evidence !== undefined) { savedDelivery = codeDeliveryEvidenceNormalize(delivery_evidence); if (!savedDelivery) return null; }
   let savedCheckpoint = old.checkpoint && typeof old.checkpoint === "object" ? old.checkpoint : null;
   if (checkpoint && typeof checkpoint === "object") {
     const incomingBase = String(checkpoint.base_sha || ""), incomingBranch = String(checkpoint.branch || "");
@@ -2002,7 +2211,7 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
     linkedRuns.forEach(item => { const at = runs.findIndex(x => x.request_id === item.request_id); if (at >= 0) runs[at] = { ...runs[at], ...item }; else runs.unshift(item); });
   }
   if (event && typeof event === "object") events.push({ type: String(event.type || fields.stage || fields.status || "updated"), at: new Date().toISOString(), ...event });
-  const record = { ...old, ...fields, ...(savedCheckpoint ? { checkpoint: savedCheckpoint } : {}), task_id: taskId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
+  const record = { ...old, ...fields, ...(savedCheckpoint ? { checkpoint: savedCheckpoint } : {}), ...(savedManifest ? { task_manifest: savedManifest } : {}), ...(savedVerification ? { verification_result: savedVerification } : {}), ...(savedDelivery ? { delivery_evidence: savedDelivery } : {}), task_id: taskId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
   await env.KV.put(key, JSON.stringify(record), { expirationTtl: 31536000 });
   return record;
 }
@@ -2538,8 +2747,18 @@ function codeShow(path, text, pk) {
   if (!pk.picked.length) return "【" + path + "】（没有匹配到相关片段）\n";
   return "【" + path + "】\n" + pk.picked.map((i) => { const [s, e] = pk.chunks[i]; return "── 第 " + codeLineAt(text, s) + " 行附近 ──\n" + text.slice(s, Math.min(e, s + 4500)); }).join("\n") + "\n";
 }
-const CODE_BLOCK_RE = /<{5,9} SEARCH[ \t]*(\S*)[ \t]*\r?\n([\s\S]*?)\r?\n={5,9}[ \t]*\r?\n([\s\S]*?)\r?\n?>{5,9} REPLACE/g;
+const CODE_BLOCK_RE = /(?<!<)<{5,9}(?!<) SEARCH[ \t]*(\S*)[ \t]*\r?\n([\s\S]*?)\r?\n(?<![=])={5,9}(?![=])[ \t]*\r?\n([\s\S]*?)\r?\n?(?<!>)>{5,9}(?!>) REPLACE/g;
 function codeParseEdits(reply) { const out = []; let m; const re = new RegExp(CODE_BLOCK_RE.source, "g"); while ((m = re.exec(String(reply)))) out.push({ path: m[1] || "", old: m[2], new: m[3] }); return out; }
+function codeEditProposalNormalize(reply) {
+  const text = String(reply || ""), edits = codeParseEdits(text);
+  const starts = text.match(/^(?<!<)<{5,9}(?!<) SEARCH[ \t]*\S+[ \t]*\r?$/gm) || [];
+  const separators = text.match(/^(?<![=])={5,9}(?![=])[ \t]*\r?$/gm) || [];
+  const ends = text.match(/^(?<!>)>{5,9}(?!>) REPLACE[ \t]*\r?$/gm) || [];
+  if (!edits.length || starts.length !== edits.length || separators.length !== edits.length || ends.length !== edits.length) return null;
+  const normalized = edits.map(edit => ({ path: String(edit.path || "").replace(/^\.\//, "").trim(), old: String(edit.old || ""), new: String(edit.new == null ? "" : edit.new) }));
+  if (normalized.some(edit => !edit.path || !codePathOk(edit.path) || codePathProtected(edit.path) || !edit.old.trim())) return null;
+  return { schema_version: 1, edits: normalized };
+}
 function codeApply(files, edits) {   // 在完整文件上逐块替换；SEARCH 必须找得到且唯一，否则这一块算失败
   const out = { ...files }, errs = [], done = [], paths = Object.keys(out);
   edits.forEach((ed, i) => {
@@ -2782,8 +3001,9 @@ async function codeAutoDebugRepair(env, user, pending) {
     ].join("\n");
     const response = await codeLLM(env, [{ role: "system", content: system }, { role: "user", content: userMessage }], 60000);
     if (!response.text) return { ok: false, msg: "自动修复模型不可用：" + ((response.tried || []).join("；") || "没有模型返回内容") };
-    const edits = codeParseEdits(response.text);
-    if (!edits.length) return { ok: false, msg: "模型没有返回可应用的 SEARCH/REPLACE 修复块" };
+    const proposal = codeEditProposalNormalize(response.text);
+    if (!proposal) return { ok: false, msg: "模型没有返回符合 schema_version=1 的完整 SEARCH/REPLACE 修复提案" };
+    const edits = proposal.edits;
     const applied = codeApply(files, edits);
     if (applied.errs.length || !applied.done.length) return { ok: false, msg: "自动修复块无法安全应用：" + applied.errs.map((item) => item.msg).join("；") };
     const integrity = codeAutoDebugTestIntegrity(files, applied.out);
@@ -3181,6 +3401,11 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     if (g.exists) { files[p] = g.text; baseSha[p] = g.sha || ""; }
   }
   if (!Object.keys(files).length) return { ok: false, reply: "❌ 在 " + proj.repo + "@main 里没找到目标文件：" + targets.join(" / ") };
+  const taskManifest = { version: 1, objective: req, base_ref: branch, allowed_paths: Object.keys(files).sort(),
+    expected_outputs: ["仅修改任务允许路径内的文件，并在临时分支生成可审查改动"],
+    exit_checks: ["所有修改路径均属于 allowed_paths", "每个 SEARCH 原文必须精确匹配基线文件", "临时分支文件检查点必须先于写入持久化", "自动验证工作流必须针对本任务临时分支运行"] };
+  const manifestSaved = await codeTaskRecord(env, user, scopeRepo, taskId, { execution_mode: "ai_code", task_manifest: taskManifest, status: "running", stage: "manifest_locked", event: { type: "task_manifest_locked", allowed_paths: taskManifest.allowed_paths, base_ref: branch } }).catch(() => null);
+  if (!manifestSaved || !manifestSaved.task_manifest) return { ok: false, task_id: taskId, reply: "❌ 任务范围清单未能持久化或已与既有清单冲突，已停止模型调用。" };
   const turns = (Array.isArray(history) ? history : []).filter((m) => m && (m.role === "user" || m.role === "assistant")).map((m) => ({ role: m.role, content: textOf(m.content).replace(/\s+/g, " ").trim().slice(0, 1200) })).filter((m) => m.content);
   while (turns.length && turns[turns.length - 1].role === "user") turns.pop();   // 末尾的用户话就是当前这句（req 里已有）
   const prior = turns.slice(-6), kwText = [req.slice(0, 300), ...prior.filter((m) => m.role === "user").slice(-2).map((m) => m.content.slice(0, 150))].join(" ");
@@ -3191,7 +3416,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     const r = await codeLLM(env, msgs, deadline - Date.now());
     if (!r.text) return { ok: false, reply: "❌ 代码模型都没接上：" + (r.tried.join("；") || "没有可用的 OPENROUTER_KEYS / GROQ_KEYS") };
     model = r.from; last = r.text;
-    const searchRequest = !codeParseEdits(r.text).length && /^\s*NEED_SEARCH\s*[:：]\s*(.+)\s*$/im.exec(r.text);
+    const searchRequest = !/[<=>]{5,}/.test(r.text) && !codeParseEdits(r.text).length && /^\s*NEED_SEARCH\s*[:：]\s*(.+)\s*$/im.exec(r.text);
     if (searchRequest) {
       if (searchCount >= 2) return { ok: false, task_id: taskId, reply: "❌ 本轮联网检索已达到两次上限，未继续调用搜索。" };
       const query = String(searchRequest[1] || "").trim().slice(0, 300);
@@ -3204,7 +3429,10 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
       msgs = msgs.concat([{ role: "assistant", content: r.text }, { role: "user", content: "[只读 Search Pool 结果；证据已保存在用户/项目/任务隔离的私有 KV 中]\n" + evidenceText + "\n\n请依据这些来源继续完成代码分析；如果还需要另一项外部事实，可再输出 NEED_SEARCH: ...（最多一次），否则输出修改块。最终说明引用实际使用的来源 URL。" }]);
       continue;
     }
-    const fresh = codeParseEdits(r.text), ask = /(?:^|\n)\s*ASK\s*[:：]\s*([\s\S]+)/i.exec(r.text), need = /NEED_MORE\s*[:：]\s*(.+)/.exec(r.text);
+    const proposal = codeEditProposalNormalize(r.text), fresh = proposal ? proposal.edits : [], malformedEditProposal = /[<=>]{5,}/.test(r.text) && !proposal;
+    const ask = /(?:^|\n)\s*ASK\s*[:：]\s*([\s\S]+)/i.exec(r.text), need = /NEED_MORE\s*[:：]\s*(.+)/.exec(r.text);
+    if (malformedEditProposal) return { ok: false, task_id: taskId, partial: false, reply: "❌ 修改提案结构不完整或包含非法路径；本轮未创建临时分支、未写入文件，请重新生成完整修改块。" };
+    if (!proposal && good.length && res.errs.length) return { ok: false, task_id: taskId, partial: false, reply: "❌ 修改提案未能修复全部失败块；为避免部分交付，本轮全部拒绝，未创建临时分支或待处理记录。" };
     if (!fresh.length && !good.length && ask) return { ok: true, ask: true, model, reply: "❓ " + codeCut(ask[1].trim(), 700) + "\n\n（还在代码模式里，直接回答就行，我接着改。）" };
     if (!fresh.length && need && more < 2) {   // 片段不够：按它点的名字再找一轮，重新给片段
       more++; extra = extra.concat(need[1].split(/[,，、;；\s]+/).filter((x) => x.length >= 2).slice(0, 12));
@@ -3225,6 +3453,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
       msgs = msgs.concat([{ role: "assistant", content: r.text }, { role: "user", content: "有 " + res.errs.length + " 个修改块没能应用：\n" + res.errs.map((e) => "- 第 " + (e.i + 1) + " 块：" + e.msg).join("\n") + "\n其余块已经成功，不用重发。请只重新给出失败的那几块（SEARCH 要从下面的原文里一字不差地复制）。\n\n" + buildUser(extra.concat(ex2)) }]);
       continue;
     }
+    if (res.errs.length) return { ok: false, task_id: taskId, partial: false, reply: "❌ 仍有 " + res.errs.length + " 个修改块无法安全匹配；本轮全部拒绝，未创建临时分支或待处理记录。" };
     break;
   }
   if (searchEntries.length) {
@@ -3234,6 +3463,11 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   }
   if (!good.length) return { ok: false, reply: "❌ 这次没能生成可用的修改：" + (res.errs.map((e) => e.msg).join("；") || "模型没有给出修改块") + "。" + (searchCitations ? "\\n\\n搜索来源：\\n" + searchCitations : "") + "换个说法再试一次。" };
   const final = codeApply(files, good), summary = req.replace(/\s+/g, " ").slice(0, 60);
+  const manifestPaths = new Set(taskManifest.allowed_paths);
+  if (final.done.some(item => !manifestPaths.has(String(item.path || "")))) {
+    await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "manifest_path_violation", event: { type: "manifest_path_violation", paths: final.done.map(item => item.path).filter(path => !manifestPaths.has(String(path || ""))) } }).catch(() => null);
+    return { ok: false, task_id: taskId, reply: "❌ 模型修改超出不可变任务范围，已拒绝创建临时分支或写入。" };
+  }
   const warn = [...new Set(final.done.map((d) => d.path))].flatMap((p) => codeBalanceWarn(files[p], final.out[p]).map((w) => p + " 的 " + w + " 数量和原来不一致"));
   const temp = await codeCreateTempBranch(env, proj.repo, proj.repo.split("/").pop(), branch);
   if (!temp.ok) return { ok: false, reply: "❌ 不能为「" + tag + "」创建独立临时分支：" + temp.msg };
@@ -9385,6 +9619,30 @@ function workToolSpec(list) {
   const arr = Array.isArray(list) ? list : FS_TOOLS;
   return arr.map((t) => "- " + t.name + (t.danger ? "【危险，需确认】" : "") + "：" + t.desc + " 参数：" + t.params).join("\n");
 }
+// 普通 Agent 对话上下文：只接收调用方显式传入的 user/assistant 历史；不接受 system/tool 角色。
+// 最近 12 条、总计最多 12,000 字符，每条最多 3,000 字符；当前 user 消息由 runWorkChat 单独追加。
+function fsAgentHistoryMessages(history, currentText) {
+  if (!Array.isArray(history)) return [];
+  const rows = [];
+  for (const item of history) {
+    if (!item || (item.role !== "user" && item.role !== "assistant")) continue;
+    if (typeof item.content !== "string" || !item.content.trim()) continue;
+    rows.push({ role: item.role, content: item.content.trim() });
+  }
+  const last = rows[rows.length - 1];
+  if (last && last.role === "user" && last.content === String(currentText == null ? "" : currentText).trim()) rows.pop();
+  const recent = rows.slice(-12).map((item) => ({ role: item.role, content: item.content.slice(-3000) }));
+  let budget = 12000;
+  const kept = [];
+  for (let i = recent.length - 1; i >= 0 && budget > 0; i--) {
+    const item = recent[i];
+    const content = item.content.length > budget ? item.content.slice(-budget) : item.content;
+    kept.push({ role: item.role, content });
+    budget -= content.length;
+  }
+  return kept.reverse();
+}
+
 // ===== 唯一的聊天核心：前端 /api/chat 和飞书都调它 =====
 // o = { env, request, ctx, text, cx }；cx 里有 chat / openId / T / deadline / pend / last / task 这些会话态
 async function runWorkChat(o) {
@@ -9392,13 +9650,13 @@ async function runWorkChat(o) {
   cx.userText = text;
   cx.T = cx.T || fsTables(env);
   // v99z：system = 静态提示词（M1-M8 / file_analysis / output 契约）+ 运行时时间 + 本轮 agent 规则。之前只给 fsAgentSystem，模型收到的交付规则是残缺的， fsAgentSystem 里引用的 <file_analysis> 协议根本不在场。
-  const msgs = [{ role: "system", content: WORK_SYSTEM_PROMPT + workRuntime() + "\n\n" + fsAgentSystem(cx) }, { role: "user", content: text }];
+  const msgs = [{ role: "system", content: WORK_SYSTEM_PROMPT + workRuntime() + "\n\n" + fsAgentSystem(cx) }, ...fsAgentHistoryMessages(o.history, text), { role: "user", content: text }];
   let reply = "", direct = false, decided = false, awaiting = false, taskDone = false, taskNote = "", taskIntent = null, modelFail = "", bad = 0;
   for (let step = 0; step < FS_AGENT_MAX_STEPS; step++) {
     const left = cx.deadline - Date.now(); if (left < 3500) { modelFail = modelFail || "时间用完了"; break; }
     const info = {}; let raw = await fsLLMMsgs(env, msgs, info, Math.min(18000, left - 5000), (x) => !!fsAgentParse(x));
     if (!raw && !cx.steps.length && cx.deadline - Date.now() > 4000) {      // v99z：全体模型都没回出有效 JSON → 用最小 system（时间 + 工具表，不带长静态提示词）再试一次：大提示词压垮小模型、全员空回复时的兑底
-      const info2 = {}, raw2 = await fsLLMMsgs(env, [{ role: "system", content: fsAgentSystem(cx) }, { role: "user", content: text }], info2, Math.min(9000, cx.deadline - Date.now() - 1500), (x) => !!fsAgentParse(x));
+      const info2 = {}, fallbackMsgs = [{ role: "system", content: fsAgentSystem(cx) }, ...fsAgentHistoryMessages(o.history, text), { role: "user", content: text }], raw2 = await fsLLMMsgs(env, fallbackMsgs, info2, Math.min(9000, cx.deadline - Date.now() - 1500), (x) => !!fsAgentParse(x));
       if (raw2) { raw = raw2; info.tried = info2.tried; info.from = info2.from; }
     }
     if (!raw) { modelFail = "模型没接上（" + (info.tried || []).join("；") + "）"; console.error("[llm] agent 全部模型没接上：" + modelFail); break; }
@@ -9892,13 +10150,19 @@ function toolMsgs(raw) {
   const a = (Array.isArray(raw) ? raw : []).filter((m) => m && ["system", "user", "assistant", "tool"].includes(m.role)).slice(-40);
   const sys = a.filter((m) => m.role === "system"), rest = a.filter((m) => m.role !== "system");
   while (rest.length && rest[0].role === "tool") rest.shift();   // 截断后开头不能是孤立的 tool 消息
-  return [...sys, ...rest].map((m) => {
+  const mapped = [...sys, ...rest].map((m) => {
     if (m.role === "tool") return { role: "tool", tool_call_id: String(m.tool_call_id || ""), content: typeof m.content === "string" ? m.content : (textOf(m.content) || JSON.stringify(m.content ?? "")) };
-    if (m.role === "assistant" && Array.isArray(m.tool_calls) && m.tool_calls.length) return { role: "assistant", content: textOf(m.content) || null, tool_calls: m.tool_calls.map((c) => ({ id: String(c.id || ""), type: "function", function: { name: String(c.function && c.function.name || ""), arguments: typeof (c.function && c.function.arguments) === "string" ? c.function.arguments : JSON.stringify(c.function && c.function.arguments || {}) } })) };
+    if (m.role === "assistant" && Array.isArray(m.tool_calls) && m.tool_calls.length) { const calls = agToolCallsNormalize(m.tool_calls); return calls ? { role: "assistant", content: textOf(m.content) || null, tool_calls: calls } : { role: "assistant", content: textOf(m.content) || "" }; }
     return { role: m.role, content: typeof m.content === "string" ? m.content : keepMultimodal([m])[0].content };
   });
+  const declaredCallIds = new Set(mapped.filter(message => message.role === "assistant" && Array.isArray(message.tool_calls)).flatMap(message => message.tool_calls.map(call => call.id)));
+  return mapped.filter(message => message.role !== "tool" || declaredCallIds.has(message.tool_call_id));
 }
 async function agToolChat(env, messages, tools, toolChoice) {
+  const normalizedTools = agToolDefinitionsNormalize(tools);
+  if (!normalizedTools) return null;
+  const normalizedChoice = agToolChoiceNormalize(toolChoice, normalizedTools);
+  if (toolChoice != null && !normalizedChoice) return null;
   const url = "https://api.groq.com/openai/v1/chat/completions";
   const t0 = Date.now();                                           // 整个工具轮最多 20 秒，免得 3 个 Groq 模型都慢时拖到 Dify 超时
   for (let pass = 0; pass < 2; pass++) {                           // 第 2 轮无视熔断：只有“全在冷却、一个都没试”时才会走到
@@ -9909,13 +10173,15 @@ async function agToolChat(env, messages, tools, toolChoice) {
       if (pass === 0 && cbDown(ck)) { skipped = true; continue; }
       tried = true;
       try {
-        const body = groqBody(model, messages, { tools, temperature: 0.3, max_tokens: 4096 });
-        if (toolChoice !== undefined && toolChoice !== null) body.tool_choice = toolChoice;
+        const body = groqBody(model, messages, { tools: normalizedTools, temperature: 0.3, max_tokens: 4096 });
+        if (toolChoice !== undefined && toolChoice !== null) body.tool_choice = normalizedChoice;
         const res = await chatOpenAI(url, key, body, {}, Math.min(10000, left));
         if (!res.ok) { cbMark(ck); continue; }
         const m = (((await res.json()).choices || [])[0] || {}).message || {};
         if (Array.isArray(m.tool_calls) && m.tool_calls.length) {
-          return { from: "Groq:" + model, tool_calls: m.tool_calls.map((c) => ({ id: String(c.id || "call_" + rand(8)), type: "function", function: { name: String(c.function && c.function.name || ""), arguments: typeof (c.function && c.function.arguments) === "string" ? c.function.arguments : JSON.stringify(c.function && c.function.arguments || {}) } })) };
+          const normalizedCalls = agToolCallsNormalize(m.tool_calls);
+          if (!normalizedCalls) { cbMark(ck); continue; }
+          return { from: "Groq:" + model, tool_calls: normalizedCalls };
         }
         const txt = String(m.content || "").trim();
         if (txt) return { from: "Groq:" + model, text: txt };
@@ -11129,9 +11395,16 @@ async function handle(request, env, ctx) {
       const who = String(user || b.who || "web"), chat = String(b.chat || b.chat_id || ("web:" + who));
       const pkey = fsPendKey(chat, who), tkey = fsTurnKey(chat, who);
       const cx = { request, env, ctx, chat, tag: "", msg: {}, openId: String(b.open_id || ""), userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: await fsTurnGet(env, tkey), pend: await fsPendGet(env, pkey), task: await fsTaskGet(env, fsTaskKey(chat, who)), taskKey: fsTaskKey(chat, who), wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
-      let r; try { r = await runWorkChat({ env, request, ctx, text, cx }); } catch (e) { return json({ ok: false, msg: "聊天核心出错：" + String(e && e.message || e).slice(0, 200) }, 500); }
+      const history = Array.isArray(b.history) ? b.history : [];
+      let r; try { r = await runWorkChat({ env, request, ctx, text, cx, history }); } catch (e) { return json({ ok: false, msg: "聊天核心出错：" + String(e && e.message || e).slice(0, 200) }, 500); }
       if (r.awaiting && r.reply) await fsTurnSet(env, tkey, { user: text, reply: String(r.reply).slice(0, 400), at: Date.now() });
-      return json({ ok: true, build: FS_BUILD, reply: r.reply || "", awaiting: !!r.awaiting, confirm: r.confirmQ || "", tools: (r.steps || []).map((x) => x.tool), steps: (r.steps || []).map((x) => ({ tool: x.tool, ok: !!x.ok, held: !!x.held, text: String(x.text || "").slice(0, 1200) })) });
+      const payload = { ok: true, build: FS_BUILD, reply: r.reply || "", awaiting: !!r.awaiting, confirm: r.confirmQ || "", tools: (r.steps || []).map((x) => x.tool), steps: (r.steps || []).map((x) => ({ tool: x.tool, ok: !!x.ok, held: !!x.held, text: String(x.text || "").slice(0, 1200) })) };
+      if (String(env.APP_ENV || "") === "preview") {
+        const failure = String(r.modelFail || "");
+        const failureClass = !failure ? "" : /(?:429|限流|rate.?limit)/i.test(failure) ? "rate_limited" : /(?:超时|timeout|超过 .*秒)/i.test(failure) ? "timeout" : /(?:没配置密钥|401|403|unauthorized|forbidden|api.?key)/i.test(failure) ? "credential_or_access" : /(?:合法 JSON|JSON)/i.test(failure) ? "invalid_model_output" : "provider_failure";
+        payload.model_diagnostic = { failure_class: failureClass, decided: !!r.decided, tool_count: (r.steps || []).length };
+      }
+      return json(payload);
     }
 
     // ---- v100/v101：代码助手 HTTP 接口（要登录）：POST /api/code {text, token?, history?}（text 可以直接写“改聚合体 …”/“推”/“不推”）；GET /api/code/file?repo=&path=&ref= ----

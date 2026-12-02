@@ -25,10 +25,10 @@ function loadFunction(name, deps = {}) {
   assert.ok(taskIdDeclaration, "production task ID validator exists");
   const pathOkDeclaration = /^const codePathOk = .*;$/m.exec(workerSource);
   assert.ok(pathOkDeclaration, "production path validator exists");
-  const helperNames = ["codeTaskId", "codeTaskMatches", "codeDeleteConfirmation", "codePathProtected"]
+  const helperNames = ["codeTaskId", "codeTaskMatches", "codeDeleteConfirmation", "codePathProtected", "codeTaskManifestNormalize"]
     .filter(helper => helper !== name);
   const helpers = [taskIdDeclaration[0], pathOkDeclaration[0], ...helperNames.map(sourceFor)].join("\n");
-  const sandbox = { URL, Request, Response, Date, console, codeTaskCheckpointSnapshot: async () => null, ...deps };
+  const sandbox = { URL, Request, Response, Date, console, codeTaskLoad: async () => ({ task_manifest: { version: 1, objective: "test task", base_ref: "main", allowed_paths: ["app.js", "src/app.js", "src/allowed.js", "src/escape.js", "a.js"], expected_outputs: ["test output"], exit_checks: ["scope is enforced"] } }), codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target), codeTaskCheckpointSnapshot: async () => null, ...deps };
   vm.runInNewContext(helpers + "\n" + sourceFor(name) + "\nglobalThis.subject = " + name + ";", sandbox, {
     filename: "worker-" + name + ".vm.js",
     timeout: 1000
@@ -82,6 +82,56 @@ const baseSha = "a".repeat(40);
 const headSha = "b".repeat(40);
 const mergeSha = "c".repeat(40);
 const branchKey = "branch-record";
+
+test("WB-MANIFEST-CREATE-01: manual Workbench creation persists a server-normalized immutable scope manifest", async () => {
+  const writes = { branches: 0, taskPatch: null };
+  const create = loadFunction("codeWorkbenchBranchCreateUnlocked", {
+    codeVerifyRef: value => value === "main" ? "main" : "",
+    codeRepoOk: () => true,
+    codePushGuard: () => "",
+    codeWorkbenchBranchKey: () => branchKey,
+    codeCreateTempBranch: async () => { writes.branches++; return { ok: true, branch, base: "main", sha: baseSha }; },
+    codePreviewConfig: () => null,
+    codeTaskRecord: async (_env, _user, _repo, taskId, patch) => {
+      writes.taskPatch = clone(patch);
+      return { task_id: taskId, ...patch, task_manifest: patch.task_manifest, checkpoint: patch.checkpoint };
+    }
+  });
+  const kv = makeKV();
+  const result = await create({ KV: kv }, user, {
+    repo, project: "project", base: "main", task_id: "task-12345678",
+    task_objective: "修复 Workbench 文件保存越界问题",
+    allowed_paths: ["src/workbench.js"]
+  });
+  assert.equal(result.ok, true);
+  assert.equal(writes.branches, 1);
+  assert.equal(writes.taskPatch.task_manifest.objective, "修复 Workbench 文件保存越界问题");
+  assert.deepEqual(Array.from(writes.taskPatch.task_manifest.allowed_paths), ["src/workbench.js"]);
+  assert.equal(writes.taskPatch.task_manifest.base_ref, "main");
+  assert.ok(writes.taskPatch.task_manifest.expected_outputs.length);
+  assert.ok(writes.taskPatch.task_manifest.exit_checks.length);
+  assert.equal(result.task_manifest, undefined, "branch response must not expose internal manifest data");
+});
+
+test("WB-MANIFEST-CREATE-02: manual Workbench creation rejects missing objective or empty/unsafe scope before branch creation", async () => {
+  let branchCreates = 0;
+  const create = loadFunction("codeWorkbenchBranchCreateUnlocked", {
+    codeVerifyRef: value => value === "main" ? "main" : "",
+    codeRepoOk: () => true,
+    codePushGuard: () => "",
+    codeWorkbenchBranchKey: () => branchKey,
+    codeCreateTempBranch: async () => { branchCreates++; return { ok: true, branch, base: "main", sha: baseSha }; },
+    codePreviewConfig: () => null
+  });
+  const env = { KV: makeKV() };
+  const missingObjective = await create(env, user, { repo, project: "project", task_id: "task-12345678", allowed_paths: ["src/a.js"] });
+  const emptyScope = await create(env, user, { repo, project: "project", task_id: "task-12345678", task_objective: "目标" });
+  const unsafeScope = await create(env, user, { repo, project: "project", task_id: "task-12345678", task_objective: "目标", allowed_paths: ["../worker.js"] });
+  assert.equal(missingObjective.ok, false);
+  assert.equal(emptyScope.ok, false);
+  assert.equal(unsafeScope.ok, false);
+  assert.equal(branchCreates, 0);
+});
 
 function standardGuardDeps() {
   return {
@@ -338,6 +388,9 @@ function mergeHarness(options = {}) {
     codeRepoOk: () => true,
     codePushGuard: (_env, _user, _repo, filePath) => options.guard && options.guard(filePath) || "",
     codeWorkbenchBranchKey: () => branchKey,
+    codeTaskLoad: async () => options.taskRecord || null,
+    codeVerifyRef: value => value || "main",
+    codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target),
     codeGitRefUrl: (_repo, ref) => "ref:" + ref,
     codeGhApi: async (_env, url) => {
       calls.gh.push(url);
@@ -366,6 +419,115 @@ function mergeHarness(options = {}) {
   });
   return { merge, kv, calls, record };
 }
+
+test("WB-MERGE-MANIFEST-01: AI task merge rejects files outside its locked manifest", async () => {
+  const h = mergeHarness({
+    record: { task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha },
+    taskRecord: { execution_mode: "ai_code", task_manifest: { version: 1, objective: "only edit the approved file", base_ref: "main", allowed_paths: ["src/allowed.js"], expected_outputs: ["src/allowed.js updated"], exit_checks: ["diff stays within allowed paths"] } },
+    compares: [[{ filename: "src/escape.js" }]]
+  });
+  const result = await h.merge({ KV: h.kv }, user, { repo, branch, task_id: "task-12345678" });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+  assert.equal(result.manifest_violation, true);
+  assert.equal(h.calls.merges.length, 0);
+});
+
+test("WB-MERGE-MANIFEST-02: renamed paths must both remain inside the locked manifest", async () => {
+  const h = mergeHarness({
+    record: { task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha },
+    taskRecord: { execution_mode: "ai_code", task_manifest: { version: 1, objective: "rename within scope", base_ref: "main", allowed_paths: ["src/new.js"], expected_outputs: ["src/new.js"], exit_checks: ["both rename paths stay within scope"] } },
+    compares: [[{ filename: "src/new.js", previous_filename: "src/outside.js" }]]
+  });
+  const result = await h.merge({ KV: h.kv }, user, { repo, branch, task_id: "task-12345678" });
+  assert.equal(result.ok, false);
+  assert.equal(result.manifest_violation, true);
+  assert.equal(h.calls.merges.length, 0);
+});
+
+test("WB-MERGE-MANIFEST-03: a changed compare diff is rechecked after file rejection", async () => {
+  const h = mergeHarness({
+    record: { task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha },
+    taskRecord: { execution_mode: "ai_code", task_manifest: { version: 1, objective: "keep only reviewed files", base_ref: "main", allowed_paths: ["src/keep.js", "src/reject.js"], expected_outputs: ["reviewed files only"], exit_checks: ["diff remains within scope"] } },
+    compares: [
+      [{ filename: "src/keep.js" }, { filename: "src/reject.js" }],
+      [{ filename: "src/keep.js" }, { filename: "src/injected.js" }]
+    ]
+  });
+  const result = await h.merge({ KV: h.kv }, user, {
+    repo, branch, task_id: "task-12345678", accepted_paths: ["src/keep.js"], confirm_delete: true
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.manifest_violation, true);
+  assert.equal(h.calls.rejects.length, 1);
+  assert.equal(h.calls.merges.length, 0);
+});
+
+test("WB-SAVE-MANIFEST-01: manual Workbench save rejects an out-of-scope path before reading or writing GitHub", async () => {
+  let reads = 0, writes = 0;
+  const save = loadFunction("codeWorkbenchBranchSaveFileUnlocked", {
+    codeRepoOk: () => true,
+    codePathOk: candidate => typeof candidate === "string" && !!candidate && !candidate.startsWith("/") && !candidate.split("/").some(part => !part || part === "." || part === ".."),
+    codePushGuard: () => "",
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch, task_id: "task-12345678" }),
+    codeTaskLoad: async () => ({ task_manifest: { version: 1, objective: "edit one file", base_ref: "main", allowed_paths: ["src/allowed.js"], expected_outputs: ["src/allowed.js"], exit_checks: ["scope"] } }),
+    codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target),
+    codeGetFile: async () => { reads++; return { ok: true, exists: true, sha: baseSha }; },
+    codeUpdateFile: async () => { writes++; return { ok: true }; }
+  });
+  const result = await save({ KV: makeKV() }, user, {
+    repo, branch, task_id: "task-12345678", path: "src/escape.js", content: "x", sha: baseSha
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.manifest_violation, true);
+  assert.equal(reads, 0);
+  assert.equal(writes, 0);
+});
+
+test("WB-SAVE-MANIFEST-02: manual Workbench save fails closed when the durable task manifest is missing", async () => {
+  let reads = 0, writes = 0;
+  const save = loadFunction("codeWorkbenchBranchSaveFileUnlocked", {
+    codeRepoOk: () => true,
+    codePathOk: () => true,
+    codePushGuard: () => "",
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch, task_id: "task-12345678" }),
+    codeTaskLoad: async () => null,
+    codeTaskManifestAllowsPath: () => false,
+    codeGetFile: async () => { reads++; return { ok: true, exists: true, sha: baseSha }; },
+    codeUpdateFile: async () => { writes++; return { ok: true }; }
+  });
+  const result = await save({ KV: makeKV() }, user, {
+    repo, branch, task_id: "task-12345678", path: "src/allowed.js", content: "x", sha: baseSha
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.manifest_violation, true);
+  assert.equal(reads, 0);
+  assert.equal(writes, 0);
+});
+
+test("WB-MERGE-MANIFEST-05: a manual Workbench task without a persisted manifest also fails closed", async () => {
+  const h = mergeHarness({
+    record: { task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha },
+    taskRecord: { execution_mode: "manual" }
+  });
+  const result = await h.merge({ KV: h.kv }, user, { repo, branch, task_id: "task-12345678" });
+  assert.equal(result.ok, false);
+  assert.equal(result.manifest_violation, true);
+  assert.equal(h.calls.gh.length, 0);
+  assert.equal(h.calls.merges.length, 0);
+});
+
+test("WB-MERGE-MANIFEST-04: an AI task without a persisted manifest fails closed", async () => {
+  const h = mergeHarness({
+    record: { task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha },
+    taskRecord: { execution_mode: "ai_code" }
+  });
+  const result = await h.merge({ KV: h.kv }, user, { repo, branch, task_id: "task-12345678" });
+  assert.equal(result.ok, false);
+  assert.equal(result.manifest_violation, true);
+  assert.equal(h.calls.gh.length, 0);
+  assert.equal(h.calls.merges.length, 0);
+});
 
 test("WB-MERGE-01: a base branch advanced after branch creation blocks merge", async () => {
   const h = mergeHarness({ currentBaseSha: "d".repeat(40) });

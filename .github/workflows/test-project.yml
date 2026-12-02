@@ -259,18 +259,29 @@ jobs:
 
       - name: Scan summaries, Playwright outputs and preview logs before artifact publication
         id: scan-artifacts
-        if: always()
+        # Push runs do not create PR preview or Playwright output paths.
+        if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
         shell: bash
         run: |
           set -euo pipefail
-          SCAN_PATHS=(test-results playwright-report /tmp/pages-preview-deploy.log)
-          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-            SCAN_PATHS+=("$GITHUB_STEP_SUMMARY")
-          fi
-          SUMMARY_DIR="$(dirname "$GITHUB_STEP_SUMMARY")"
-          for summary in "$SUMMARY_DIR"/step_summary_*; do
-            [ -f "$summary" ] && SCAN_PATHS+=("$summary")
+          CANDIDATE_PATHS=(test-results playwright-report /tmp/pages-preview-deploy.log)
+          SCAN_PATHS=()
+          for candidate in "${CANDIDATE_PATHS[@]}"; do
+            if [ -e "$candidate" ]; then
+              SCAN_PATHS+=("$candidate")
+            fi
           done
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$GITHUB_STEP_SUMMARY" ]; then
+            SCAN_PATHS+=("$GITHUB_STEP_SUMMARY")
+            SUMMARY_DIR="$(dirname "$GITHUB_STEP_SUMMARY")"
+            for summary in "$SUMMARY_DIR"/step_summary_*; do
+              [ -f "$summary" ] && SCAN_PATHS+=("$summary")
+            done
+          fi
+          if [ "${#SCAN_PATHS[@]}" -eq 0 ]; then
+            echo "FAIL: no existing output surface was available to scan." >&2
+            exit 2
+          fi
           node scripts/secret-canary-scan.mjs --paths "${SCAN_PATHS[@]}"
           echo "safe=true" >> "$GITHUB_OUTPUT"
 

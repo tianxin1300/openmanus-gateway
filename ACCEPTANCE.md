@@ -1,8 +1,71 @@
+# 🚨 永久协作规则：GitHub Connector 与受控 Workflow Relay（必须遵守）
+
+## 名称、位置与职责边界（不要混淆）
+
+### 1. GitHub Connector 是什么、在哪里
+- **GitHub Connector** 指 ChatGPT 中连接用户 GitHub 账号/仓库的连接器（也可在 ChatGPT 产品界面中归类为 GitHub App/Connector）。它属于 ChatGPT 的连接能力，不是本仓库的 npm 依赖、源码目录、GitHub Actions workflow，也不是用户需要部署到 Cloudflare 的服务。
+- **入口位置：** 在 ChatGPT 的设置中进入 **Apps / Connectors（应用/连接器）**，查找 GitHub 并完成账号授权；具体菜单名称可能随 ChatGPT 客户端版本调整。连接后，当前对话可通过 GitHub Connector 提供的工具读取和操作该授权账号有权访问的仓库。
+- **权限范围：** 以用户在 GitHub 授权/安装时授予的权限及仓库访问范围为准。连接器可用操作由当前会话实际提供的工具决定；不能假定拥有未授予的权限，也不能把“能读取”推断成“能写入”或“能触发任意 workflow”。
+- **在本项目中的用途：** 读取仓库文件、分支、提交、PR、Issue、评论和 Actions 运行信息；在权限允许且用户授权的范围内，创建/更新分支文件、提交、PR 元数据和评论等。实际操作前应检查目标分支、文件 SHA、PR head SHA 和授权边界。
+
+### 2. 仓库里的受控 Relay 是什么
+- 仓库路径：`.github/workflows/controlled-workflow-dispatch-relay.yml`。
+- 它是项目自身的 GitHub Actions 工作流，不是 GitHub Connector。它监听 PR 的 `issue_comment` 事件，识别并校验约定格式的 `/dispatch` 评论、目标 workflow 白名单、目标分支及参数，再使用仓库 Secret `DISPATCH_TOKEN` 请求 GitHub API 发起真正的 `workflow_dispatch`。
+- PR #77 是本项目已验证的调度入口 PR。助手通过 GitHub Connector 在 PR #77 创建顶层评论，Relay 收到事件后才执行调度。Relay 不会因为助手在聊天里写出一段命令就自动运行。
+
+### 3. GitHub Actions 是什么
+- GitHub Actions 是 GitHub 托管的自动化执行环境；真正的测试、构建、预览和验证任务在这里运行。
+- Connector 创建评论只是发出触发事件；Relay 成功校验并调用 API（预期 HTTP 204）后，目标 workflow 才会启动。评论成功 ≠ Relay 成功 ≠ 目标 workflow 成功，必须逐层核实。
+
+## 🚨 永久操作规则：必须由助手执行 Connector → Relay → Actions
+> **不要再要求用户手动发布调度评论，也不要因为 Connector 没有原生 `workflow_dispatch` 动作就判断无法调度。历史已验证：助手可以通过 GitHub Connector 创建 PR 评论，触发仓库内的受控中继工作流。**
+
+**标准执行链：**
+1. 先读取目标 PR 的最新 head branch 与完整 head SHA，并确认目标 workflow 在白名单中。
+2. 使用 GitHub Connector 的 `mcp__GitHub__add_comment_to_issue`，向专用中继 PR **#77** 创建顶层评论，格式为：
+   `/dispatch {"workflow":"test-project.yml","ref":"目标分支名","inputs":{}}`
+   workflow、ref 和 inputs 必须替换为本次真实目标；不得猜测。
+3. 记录 Connector 返回的 comment ID，并重新读取 PR #77 评论，确认评论确实创建且内容准确。
+4. 查询 Actions，确认该评论触发 `controlled-workflow-dispatch-relay.yml` 的 `issue_comment` Run；检查 relay 日志中的校验结果及 GitHub API `workflow_dispatch` 成功响应（HTTP 204）。
+5. 再确认目标 workflow Run 已启动，并核对其 `event=workflow_dispatch`、目标分支和 `head_sha` 与第 1 步记录的最新 SHA 完全一致。只报告实际查证到的状态。
+6. 若评论已创建但 relay 尚未出现，继续查询和排查事件延迟/过滤条件；**在查清第一条评论是否被处理前，不得重复发评论**，防止重复消耗 Actions。
+7. 若 relay 或目标 Run 失败，读取 Jobs/Logs，定位原因，在隔离分支最小修复，再按同一链路重新调度。
+
+**硬性边界：** 不要求用户代发评论；不把“评论创建成功”说成“workflow 已启动”；不把旧 SHA 的成功 Run 当作新 head 的验证；不把 skipped 当作 passed；未获明确授权不合并、不改 main、不部署生产。若 Connector 动作或 relay 确实不可用，先给出具体错误证据，再说明阻塞点，不得凭记忆否认已验证能力。
+
+**已验证的历史依据：** PR #77 的 Connector 评论曾成功触发 relay Run `46782823422`（成功，HTTP 204），随后触发 `verify-project` Run `46782835180`（成功，709/709 测试及构建通过）。这条机制是项目既定操作路径，换对话也必须继续遵守。
+
+---
+
 # OpenManus Gateway — 代码自动化验收规程
 
 > 本文件是代码工作台验收索引，区分 Node.js 自动化测试、Playwright UI E2E 和尚未具备专属自动化测试的待验项。最近一次完整 main test-project Run ID 46490827960（代码 SHA bedc0f80504421f7316cd0594bd6a1cf92cc4971）为 408 项通过、0 项失败、0 项跳过；npm run build 成功。该次 main push 的独立 Pages Preview、四组移动端 Playwright、GitHub lifecycle E2E 与 Workbench merge E2E 均为 skipped，不能算通过。Playwright UI 文件当前有 13 个场景，分别在 Chromium · iPhone、WebKit · iPhone、WebKit · iPhone 13 Pro、WebKit · iPad 9th generation 四个项目执行；不计入 Node TAP 项数。
 
-## 1. 唯一执行入口与判定规则
+## AgentOS 大脑能力验收基线（独立于工作台 14 项）
+
+**产品：聚合体 AgentOS — 多模型智能协作与自主交付平台。** Agent 大脑按五层验收：理解与记忆、推理与规划、行动与协作、反思与恢复、持续学习与交付。不得将工作台按钮/状态机、部署门禁或单纯 CI 通过算作智能能力通过。
+
+### 已有真实模型证据
+
+- PR #353 已合并，merge SHA `5e6f7c72660d81e3ffa11464b9583354efb8c34d`。
+- Preview Run `46894526125`：四次真实模型请求通过初始信息记忆、多轮回忆、接受用户纠正、下一轮保持纠正后的信息；三步只读规划通过；不访问生产环境。
+- CI Run `46895039615`：746/746 tests、build、四设备 E2E、Pages Preview、GitHub 生命周期与 Workbench merge E2E 成功。
+- 已验证范围：`/api/chat` / `runWorkChat()` 的有界多轮历史（最近 12 条、单条 3,000 字符、总计 12,000 字符，过滤 system/tool 消息）及任务拆解入口的当前活动对话历史。
+- 未验证/不得宣称完成：所有聊天与 Code Mode 入口统一、长期记忆跨会话策略、跨项目隔离的完整真实模型验证、复杂规划质量、Agent 自主工具选择、写操作授权闭环、跨工具失败反思与恢复。
+
+### 后续 AgentOS 专项验收矩阵
+
+| 能力层 | 核心验收场景 | 当前状态 | 通过证据要求 |
+|---|---|---|---|
+| 理解与记忆 | 多轮回忆、纠正后更新、下一轮保持；会话/个人/项目记忆分层与隔离 | 基础对话上下文已验证；全入口与长期记忆待核验 | 隔离 Preview 真实模型对话 + 跨用户/项目边界测试 |
+| 推理与规划 | 复杂目标拆解、约束保留、依赖排序、只读计划不产生写操作 | 三步只读规划已通过；复杂任务和跨入口约束待验证 | 真实模型计划质量评测 + 只读副作用检查 |
+| 行动与协作 | 选择已有模型/工具、关联项目与 task_id、按授权执行 | 工作台执行基础已存在；Agent 统一工具策略待核验 | 真实工具调用、权限拒绝/允许测试、任务与提交关联 |
+| 反思与恢复 | 模型限流/超时、工具错误、测试失败后的分类、有限重试与安全停止 | 工作台自动调试/检查点部分具备；Agent 层待核验 | 失败注入 + 原始日志 + 限次恢复 + 检查点/回滚证据 |
+| 持续学习与交付 | 用户反馈安全写入可编辑记忆，验证结果形成可追溯交付 | 个人偏好和项目全景已有；项目记忆 CRUD 等待补齐 | 记忆编辑/清空/隔离测试 + 完整交付证据链 |
+
+**执行约束：**先审计现有 `worker.js`、模型路由、记忆 API、工具调用和测试；复用已有 `codeLLM()` / provider 路由，不另建模型清单；先确认真实缺口再改代码。真实模型行为必须在隔离 Preview 验收，禁止 mock、静态文案或 skipped 项替代 PASS。每次只推进一个可复现缺口，并同步本矩阵、权威交接文档和对应测试记录。
+
+## 1. 唯一执行入口与判定规则## 1. 唯一执行入口与判定规则
 
 在仓库根目录执行：
 
@@ -1523,3 +1586,147 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - `ACCEPTANCE WORKBENCH-RUNNER-LOCK-01`：验证 Workbench 写操作以活动临时分支作为 Runner lock ref，并在执行后释放同一 request_id。
 - `ACCEPTANCE WORKBENCH-RUNNER-LOCK-02`：同 repo/ref 已有 workflow Runner lock 时，Workbench 操作不得进入回调或触发 CODE_CLAIMS 锁。
 - auto-debug repair 通过既有 Workbench 锁 wrapper 执行；`tests/code-auto-debug-runtime.test.cjs` 为隔离单测提供透明的 lock stub，实际行为由 Workbench 锁专项测试覆盖。
+
+
+# 项目正式名称与阶段进度
+
+## 项目名称：聚合体 AgentOS
+
+**定位：多模型智能协作与自主交付平台。**
+
+“聚合体”作为产品品牌保留；“AgentOS”描述其核心方向：统一理解用户目标与项目上下文，复用现有模型池和工具体系，完成任务规划、执行、失败恢复、测试验证与交付。不是另起一个独立框架，也不是单纯聊天模型聚合器。
+
+## 2026-12-02 — AgentOS 第一阶段：对话上下文闭环（进行中）
+
+### 本阶段目标
+让 Agent 在任务拆解与 Work Agent 路径中获得有界、可信的多轮上下文，并通过真实模型验证“记忆—纠正—后续保持”。
+
+### 已完成的代码工作
+- 独立分支：`code/agent-conversation-capability-20261202`。
+- Draft PR：[#353 Agent 对话上下文注入与预算保护](https://github.com/tianxin1300/openmanus-gateway/pull/353)。
+- `worker.js`：`/api/chat` 显式接收 history；只保留 user/assistant；最近 12 条、单条 3,000 字符、总计 12,000 字符；去重当前 user；完整提示词和短提示词兜底均注入历史。
+- `frontend/index.html`：任务拆解入口从当前活动对话提取最近 12 条 user/assistant 消息传给 `/api/chat`，避免后端新增参数但前端调用方不传历史的空修复。
+- `tests/agent-conversation-capability.test.cjs`：覆盖 Agent parser、同轮工具结果回灌、跨轮历史注入、六步上限、角色过滤/预算、兜底路径和前端任务拆解历史传递。
+- 保留原模型池轮换、工具执行、危险操作确认和任务权限边界；未修改主聊天 `/v1/chat/completions` 的模型供应商顺序。
+
+### 隔离真实模型验收
+- 使用现有专用 GitHub Secret `PR60_PREVIEW_OPENROUTER_KEYS`，仅写入命名 Worker Preview 的 `OPENROUTER_KEYS`；通过 `wrangler preview secret list` 只核对 secret 名称存在，不读取或打印密钥值。
+- Worker Preview 使用独立 KV namespace 与 Cloudflare Preview 隔离资源。AgentOS 测试 profile 使用合成 `who/chat` 标识，不写入 Workbench 测试 fixture，不访问生产 KV/DO。
+- 真实评测覆盖：多轮回忆、用户纠正、下一轮保持纠正值，以及在只读/不访问生产/不提交代码约束下的三步规划。
+- 最新成功 run [46894526125](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46894526125)：Worker Preview HTTP 200、Preview 专用密钥名称验证、4 次真实模型请求全部通过；Actions 输出 PASS 与请求数，不输出模型原始回复或密钥。
+- Preview URL：`https://wb-agentos-ctx4-20261202-openmanus-gateway.tianxinyuan881.workers.dev`（测试完成后已删除）。
+- 清理 run [46894791922](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46894791922) success：Worker Preview 删除、独立 KV namespace 删除、Cloudflare 资源 HTTP 404 复核、GitHub Deployment 状态 inactive 全部通过。
+
+### 验收边界与状态
+- 初始 stub/构建验证 run [46890966914](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46890966914) success；对应 Pages branch preview run [46891035503](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46891035503) success。它们只覆盖当时的代码 SHA，不等于后续改动或真实模型通过。
+- 真实模型评测已通过 run [46894526125](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46894526125)，隔离资源清理已通过 run [46894791922](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46894791922)。最新完整仓库 CI / 四设备 E2E 仍待本 PR 最新 head 的 Actions 终态。
+- **当前状态：真实模型对话验收通过；完整仓库 CI / 四设备 E2E 待验收；未合并 main，未部署生产。**
+- 只有真实模型评测、全套仓库 CI、Pages/Worker Preview HTTP 200 与验收清单均通过后，才将 PR #353 合并 main 并执行生产 Worker 部署；部署后必须再验证线上 HTTP 200 与模型 API 健康。
+
+
+### 隔离 Preview 首次运行故障记录（2026-12-02）
+- Worker Preview 首次创建 run [46893369134](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46893369134)：独立 KV namespace 创建成功，但既有 Workbench 测试 fixture 写入返回 Cloudflare HTTP 429；真实模型步骤因此未执行。
+- 失败清理流程已删除本次创建的隔离 KV namespace；没有创建 Worker Preview、没有写入生产 KV，也没有调用模型。
+- 根因不是 Agent 代码：本轮 AgentOS 真实模型测试不需要 Workbench 认证 fixture。已调整 Preview workflow：request_id 以 `agentos-` 开头时跳过 Workbench fixture seed/API ownership 测试，使用独立 chat/who 标识运行只读 Agent 对话评测；其他 Worker Preview 仍保留原有 fixture 与认证隔离测试。
+- 该调整不是忽略 HTTP 429：只移除本次不相关的 fixture 写入，AgentOS 真实评测仍必须通过实际 Worker Preview 与真实模型请求。
+
+
+### 真实模型第一次有效对话评测记录（2026-12-02）
+- Worker Preview run [46893717756](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46893717756)：Worker Preview 创建、专用密钥注入、密钥名称验证与 HTTP 200 均通过；Preview/KV 在失败后清理成功。
+- 同一轮 Agent 真实模型评测中，多轮回忆、用户纠正、下一轮保持纠正值的四轮对话已通过；第五个独立规划请求超时（安全诊断分类 `timeout`，未执行工具）。
+- 因为第五个请求超时，整组评测仍判失败，不能记为整体通过。已将规划约束合并到首轮记忆请求，减少一次模型调用；仍保留对三步格式、只读约束和不访问生产约束的断言。
+
+
+### AgentOS 真实模型验收最终通过（2026-12-02）
+- Worker Preview 创建与真实模型验收：[46894526125](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46894526125) success。
+- 专用 Preview 密钥存在性核验通过；Worker HTTP 200；真实模型 4 次请求通过多轮回忆、纠正、下一轮保持纠正值、三步只读规划。
+- 此前 run [46893717756](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46893717756) 中，前四轮回忆/纠正通过，但第五次独立规划请求超时；因此将规划约束合并到首轮提示，减少一次模型调用后通过。失败尝试保留为证据，不覆盖为成功。
+- Worker Preview 与 KV 清理：[46894791922](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46894791922) success；Cloudflare 资源已删除并复核，Deployment 状态 inactive。
+- 本次只验证 `/api/chat` / `runWorkChat()` 的显式历史注入，不宣称整个主聊天、飞书、项目记忆和代码工作台已经统一为单一长期记忆系统。
+
+## 2026-12-03 — 第 2 项首批回归失败分析与修复（待复验）
+
+- 首轮完整 test-project 在旧 head 45b4969ce72ab89a1d147f9608476808da64f691 失败：Run [46928281172](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46928281172) 与后续受控 dispatch Run [46928960415](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46928960415)。Node 测试报告为 759 项、752 通过、7 失败；失败发生在 Execute tests，Build/Preview/设备 E2E 未执行。秘密扫描通过。
+- 失败原因已定位：自动修复与项目任务测试的 VM harness 未注入新 codeEditProposalNormalize；TASK-MANIFEST-05 测试夹具把换行符多转义一层；P2-STRUCTURED-001 暴露出 10 字符分隔符可能被 5–9 字符正则从中间截取。
+- 后续分支提交已修正两个测试 harness 和 Manifest 测试夹具；提交 cd193b9bf114e127211ebebadd1e0317f52a3202 为 SEARCH/REPLACE 起始、分隔、结束标记增加边界约束，并补充超长分隔符回归断言。
+- **当前判定：修复已提交，尚未复验。** 旧 head 的失败不能覆盖新 head；必须对最新分支 head 重新运行完整 Node/Build/Preview/四设备 E2E 后再判断。未合并 main，未部署生产。
+
+
+## 2026-12-03 — 第 2 项首批修复复验（代码测试通过，完整验收待补）
+
+- 用户于 2026-12-02T16:55:37Z 在 PR #77 发布受控调度评论；Dispatch relay 成功识别并启动 `test-project`，Run [46929561420](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46929561420) 对应 PR #376 分支 `fix/structured-output-contracts-20261202` 的精确 head `69786240037a1dda517bb41ae3f87059c2c16c81`。
+- Run 结果 success：Execute tests 共 759 项，759 pass、0 fail；Build checks success；秘密扫描通过。
+- 本次事件为 `workflow_dispatch`，因此独立 Pages Preview、Chromium 预检、iPhone 14 Chromium/WebKit、iPhone 13 Pro、iPad 9 WebKit、GitHub branch/PR lifecycle E2E、Workbench merge transaction E2E 均 skipped。不能将其记为完整设备/预览验收通过。
+- 本次确认旧 head 上 7 个失败已在最新代码 head 上清零；Node 测试与构建门禁通过。剩余完整 Preview/设备 E2E 需通过受控调度器的 PR 事件路径补验。
+- 第 2 项剩余结构化契约仍未完成：Verification Result、Delivery Evidence、General Agent Tool Call schema。已检查现有实现：验证运行记录目前直接保存 GitHub Actions 状态字段，运行日志/phase_history 有持久化但无独立版本化验证结果 normalizer；交付历史目前是通用记录行；Agent Function Calling 已有 OpenAI 格式兼容映射，但未见统一严格 tool-call schema。后续必须在现有逻辑上最小补齐，不新建重复执行框架。
+- PR #376 仍未合并；未改 main，未部署生产。
+
+## 2026-12-03 — 第 2 项剩余三类结构化契约实现（待 CI 验证）
+
+- 在现有 `worker.js` 任务记录、GitHub Actions 状态刷新和 Groq Function Calling 路径上增加严格 schema normalizer，没有引入新框架或新的执行循环。
+- Verification Result：版本化 `version: 1` schema，校验 Actions run ID、workflow/ref、40 位 head SHA、状态/结论、HTTPS run URL、更新时间和有界 Job 列表；运行刷新后写入运行记录，并同步到对应任务记录。
+- Delivery Evidence：版本化 `version: 1` schema，绑定 task_id、repo、Workbench 临时分支和 40 位合并 commit SHA，可记录预览状态/链接、PR 链接及验证 run IDs；Workbench 合并成功后写入任务记录。历史证据在后续任务更新时也会重新校验。
+- General Agent Tool Call：校验 OpenAI 兼容工具定义、参数 schema、tool_choice、工具调用 ID/函数名和 JSON object arguments；无效模型调用不再返回给上游。
+- 新增 `tests/structured-output-contracts.test.cjs`，覆盖三类 schema 的合法、非法、越界、未知字段和未声明工具等情况。
+- 当前实现提交：`b261814`、`c9edd6a`、`1f6417f`、`687d231`；测试文件提交：`7550bf0`。上述新测试及 Worker 改动尚未由最新 head 的 CI 运行验证，不计为通过。
+- 本次仍仅修改 PR #376 分支；未合并 main，未部署生产。
+
+### 2026-12-03 补充：契约边界加固
+
+- Verification Result 状态枚举补齐 GitHub Actions 的 requested/waiting/pending 等生命周期状态；历史任务记录中的既有 verification_result / delivery_evidence 在每次更新时也会重新严格校验。
+- Agent Tool Call 进一步拒绝重复 call ID 和未知 envelope 字段；上下文转换时丢弃没有对应 assistant tool_call 声明的孤立 tool 消息，避免把损坏的工具往返交给模型。
+- 新增测试覆盖重复 call ID、交付 PR 证据的未知字段等边界。
+- 当前最新分支 head：`57d26c6cab9ca1c9cfbf993b817f2cab723bbf70`。以上新增测试尚未由此 head 的 GitHub Actions 执行；必须以最新 head 的 Run 结果为验收依据。
+
+## 2026-12-03 — 第 2 项结构化契约最新 head 复验（Node/Build 通过，完整 E2E 待补）
+
+- 最新 head：`9d005c7246badc06c789da77c5777c282ab0494f`。为修复 Delivery Evidence 新增逻辑对应的 Workbench VM harness 缺少真实 `codeDeliveryEvidenceNormalize` 依赖问题，测试 harness 现在从同一份 Worker 源码提取并注入该 normalizer；没有用宽松 stub 替代生产逻辑。
+- 受控 relay Run [46939031139](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46939031139) success；精确 SHA 的 test-project Run [46939067354](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46939067354) success。
+- Run 46939067354 的 Execute tests：763 项，763 pass、0 fail、0 skipped；Build checks success；secret canary 扫描通过（8 个输出文件未发现 canary）。
+- 本次事件为 `workflow_dispatch`：Pages Preview 部署步骤、Chromium readiness、iPhone 14 Chromium/WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit、GitHub branch/PR lifecycle E2E、Workbench merge transaction E2E 均 skipped。不能将本次 Node/Build 通过记为设备或 GitHub 生命周期验收通过。
+- Cloudflare Pages 自动分支预览评论报告最新提交 `9d005c7` 部署成功：`https://fix-structured-output-contra.zhineng-et5.pages.dev`。这只证明 Pages branch preview 部署成功；本轮 test-project 没有对该 URL 执行浏览器 readiness 或设备 E2E。
+- **当前判定：结构化契约相关代码已在最新 head 通过 763 项 Node 测试与 Build；完整 Pages 浏览器/四设备/GitHub 生命周期/Workbench 合并事务验收仍待补。** PR #376 仍开放，未合并 main，未部署生产。
+
+
+## 2026-12-03 — 第 2 项结构化输出契约：完整 PR 验收通过，准备合并
+
+- 验收对象：PR #376，分支 `fix/structured-output-contracts-20261202`，测试 head `d8f6b80d5d6628e3c70f151e66e72505f39a6d76`；main 基线 `84b68614f22fac57f03f40ef39d712d88e9e126f`。
+- PR 事件 test-project Run [46941760724](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46941760724) success。21 个主要步骤全部 success：Execute tests、Build、独立 Pages Preview 部署与 Chromium readiness、iPhone 14 Chromium、iPhone 14 WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit、secret canary 输出扫描、GitHub branch/PR lifecycle E2E、Workbench merge transaction E2E。
+- GitHub lifecycle E2E 确认临时分支/提交创建并清理、临时 PR 创建后关闭且未合并、main SHA 不变。Workbench merge E2E 使用真实 GitHub API 验证 Worker 合并 helper、双 parent merge commit、历史记录、文件落树、临时 ref 清理；并验证 CAS 并发冲突被拒绝且竞争提交未被覆盖，main SHA 不变。
+- 同一代码 head 的独立 Pages Preview Run [46941896254](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46941896254) success；预览 URL `https://bedf044d.zhineng-et5.pages.dev/` HTTP 200，Playwright Chromium readiness 连续两次通过。
+- 本次是 PR 事件完整验收；四组设备、GitHub 生命周期和 Workbench merge transaction 均实际执行并通过。早先 763/763 的 workflow_dispatch 结果仅作为较早 head 的独立测试证据，不替代本次完整 PR head 验收。
+- **结论：第 2 项结构化输出契约实现已在该 head 完成完整 PR 验收，具备合并条件。** 本记录写入时 PR 尚未合并；合并后补记 main merge SHA 与合并后状态，不得把预览部署称为生产部署。
+
+
+## 仓库统一工作规则（当前有效）
+
+所有功能项固定按以下顺序执行，禁止重复造轮子、重复验收或长期停留在已通过事项：
+1. 检查历史验收记录：先查 `ACCEPTANCE.md`、交接文档、历史 PR/Actions 结果，提取已有实现、测试证据、失败原因和未完成边界。
+2. 检查 main 实现：确认主支已有代码、入口、测试和文档，避免重复实现。
+3. 检查所有相关 PR/分支：比较文件差异与提交关系，识别可复用实现、重复实现、冲突和冻结项；不重复合并同一改动。
+4. 只补真实缺口：仅对证据证明缺失或不符合验收条件的部分做最小修改，不为了“推进”而增加重复功能。
+5. 测试通过即合并：在目标 PR 最新 head 上完成适用的测试、构建、预览和端到端验收；失败则读日志、修复后复验。验收通过后立即合并进 main，不继续围绕已完成项打转，不把已通过事项留作 Draft/待合并堆积。
+6. 更新交接文档：合并后核对 main 的合并提交和状态，将完成清单、证据链接、未完成项及下一项同步到权威文档。
+
+**记录原则：** `ACCEPTANCE.md` 是逐项完成状态与验收证据的唯一权威清单；其他 Markdown 保留本规则，并链接/引用权威清单，不另造互相冲突的进度表。历史记录不删除，但必须用最新带 SHA 的验收记录明确覆盖旧的“待验收/未合并”状态。冻结 PR 不因本规则自动解冻；合并前仍须核对范围、最新 head 和测试结果。
+
+
+## 2026-12-03 — 第 2 项结构化输出契约已合并 main
+
+- **状态：完成并已合并。** PR #376 已于 2026-12-02T19:57:08Z squash merge；main merge SHA：`5d75fcc4965e00cfc5814788b4e8a812edd3ae3c`；PR head：`ba5311cfa6488559b7137dfd1e31e21474a19be3`。
+- 代码验收 head `d8f6b80d5d6628e3c70f151e66e72505f39a6d76` 的 PR 事件 Run [46941760724](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46941760724) success：21 个主要步骤全部通过，包括 Node tests、Build、Pages Preview、Chromium readiness、iPhone 14 Chromium/WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit、secret canary、GitHub branch/PR lifecycle E2E 和 Workbench merge transaction E2E。
+- 合并前最后一个提交 `ba5311c` 仅改动 9 个 Markdown 文件，没有改动源码或测试实现。该 head 的分支预览 Run [46956344429](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46956344429) success：763/763 Node tests、Build、独立 Pages Preview HTTP 200、Playwright readiness 连续两次通过；预览：`https://82a0f70c.zhineng-et5.pages.dev/`。
+- 因 `ba5311c` 相对完整 E2E 验收 head `d8f6b80` 的差异严格限于 Markdown 文档，四设备、GitHub lifecycle 与 Workbench merge transaction 证据仍适用于相同源码。针对文档提交自动启动的重复 PR E2E Run [46956306843](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46956306843) 在合并时仍处于 in_progress；不把它记为通过，也不让这次重复运行阻止已完成源码项进入 main。
+- **已整合的结构化契约范围：** Task Manifest（Stage 1，PR #367）已在 main；本次 PR #376 完成 Edit Proposal、Versioned Verification Result、Delivery Evidence、Agent Tool Definition / tool_choice / Tool Call schema 及其持久化/调用路径约束。没有另建模型列表或引入新框架。
+- **外部检查说明：** Cloudflare Workers Builds check 在 `d8f6b80` 和文档提交 `ba5311c` 上均显示 failure，Cloudflare GitHub App 摘要只给出 Build ID、无 annotations/失败原因；它不是仓库 test-project 的 Build 步骤，也不在当前读取到的 main ruleset 必需检查列表中。未把它伪报为通过；仓库自身 Build、Pages Preview 与完整 PR E2E 均有独立成功证据。
+- 本次合并只表示代码进入 main；不记录为已手动执行 Worker 生产部署。合并后的主支 Actions/Cloudflare 自动部署状态需按实际结果另行记录。
+
+**防重复规则：** 本项已销项。后续只在发现新的、可复现的真实缺口时重开，不重复实现、不重复跑已完成验收；下一项开始前先检查本清单、main 和相关 PR。
+
+
+### 合并后主支验证补充（2026-12-03）
+
+- 合并 SHA `5d75fcc4965e00cfc5814788b4e8a812edd3ae3c`：Cloudflare Pages check success（预览 `https://1fe18201.zhineng-et5.pages.dev`）；Cloudflare Workers Builds check success，Build ID `cfb351f1-5d51-4077-a1f7-b344427cd762`，Version ID `f77f5abc-879a-4f4b-ba0d-99d4433215f5`。
+- 合并后交接文档提交 `1c5a2a8df7b9bb54de1dffdcd69dbc1bbc271343` 的 main push test-project Run [46958170058](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46958170058) success：763/763 Node tests、0 fail、0 skipped；Build checks success；secret canary 扫描 11 个输出文件通过。该 push 事件不执行 PR-only 四设备与 GitHub lifecycle/Workbench transaction E2E；这些 E2E 已由 PR head `d8f6b80` 的 Run [46941760724](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46941760724) 完整通过。
+- 同一交接文档提交 `1c5a2a8`：Cloudflare Pages check success（`https://addda698.zhineng-et5.pages.dev`）；Cloudflare Workers Builds check success，Build ID `b1f116f5-805a-4db9-8c04-344c1b6cf9ea`，Version ID `73083b41-a570-423f-ae46-03283d8905b1`。
+- 以上记录区分 PR 完整 E2E、main push Node/Build 与 Cloudflare 构建检查；不把 push 事件下 skipped 的设备测试写成 passed，也不把 Pages 预览 URL 当作生产健康探测。

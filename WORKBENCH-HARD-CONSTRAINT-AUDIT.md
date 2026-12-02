@@ -1,10 +1,49 @@
+# 🚨 永久协作规则：GitHub Connector 与受控 Workflow Relay（必须遵守）
+
+## 名称、位置与职责边界（不要混淆）
+
+### 1. GitHub Connector 是什么、在哪里
+- **GitHub Connector** 指 ChatGPT 中连接用户 GitHub 账号/仓库的连接器（也可在 ChatGPT 产品界面中归类为 GitHub App/Connector）。它属于 ChatGPT 的连接能力，不是本仓库的 npm 依赖、源码目录、GitHub Actions workflow，也不是用户需要部署到 Cloudflare 的服务。
+- **入口位置：** 在 ChatGPT 的设置中进入 **Apps / Connectors（应用/连接器）**，查找 GitHub 并完成账号授权；具体菜单名称可能随 ChatGPT 客户端版本调整。连接后，当前对话可通过 GitHub Connector 提供的工具读取和操作该授权账号有权访问的仓库。
+- **权限范围：** 以用户在 GitHub 授权/安装时授予的权限及仓库访问范围为准。连接器可用操作由当前会话实际提供的工具决定；不能假定拥有未授予的权限，也不能把“能读取”推断成“能写入”或“能触发任意 workflow”。
+- **在本项目中的用途：** 读取仓库文件、分支、提交、PR、Issue、评论和 Actions 运行信息；在权限允许且用户授权的范围内，创建/更新分支文件、提交、PR 元数据和评论等。实际操作前应检查目标分支、文件 SHA、PR head SHA 和授权边界。
+
+### 2. 仓库里的受控 Relay 是什么
+- 仓库路径：`.github/workflows/controlled-workflow-dispatch-relay.yml`。
+- 它是项目自身的 GitHub Actions 工作流，不是 GitHub Connector。它监听 PR 的 `issue_comment` 事件，识别并校验约定格式的 `/dispatch` 评论、目标 workflow 白名单、目标分支及参数，再使用仓库 Secret `DISPATCH_TOKEN` 请求 GitHub API 发起真正的 `workflow_dispatch`。
+- PR #77 是本项目已验证的调度入口 PR。助手通过 GitHub Connector 在 PR #77 创建顶层评论，Relay 收到事件后才执行调度。Relay 不会因为助手在聊天里写出一段命令就自动运行。
+
+### 3. GitHub Actions 是什么
+- GitHub Actions 是 GitHub 托管的自动化执行环境；真正的测试、构建、预览和验证任务在这里运行。
+- Connector 创建评论只是发出触发事件；Relay 成功校验并调用 API（预期 HTTP 204）后，目标 workflow 才会启动。评论成功 ≠ Relay 成功 ≠ 目标 workflow 成功，必须逐层核实。
+
+## 🚨 永久操作规则：必须由助手执行 Connector → Relay → Actions
+> **不要再要求用户手动发布调度评论，也不要因为 Connector 没有原生 `workflow_dispatch` 动作就判断无法调度。历史已验证：助手可以通过 GitHub Connector 创建 PR 评论，触发仓库内的受控中继工作流。**
+
+**标准执行链：**
+1. 先读取目标 PR 的最新 head branch 与完整 head SHA，并确认目标 workflow 在白名单中。
+2. 使用 GitHub Connector 的 `mcp__GitHub__add_comment_to_issue`，向专用中继 PR **#77** 创建顶层评论，格式为：
+   `/dispatch {"workflow":"test-project.yml","ref":"目标分支名","inputs":{}}`
+   workflow、ref 和 inputs 必须替换为本次真实目标；不得猜测。
+3. 记录 Connector 返回的 comment ID，并重新读取 PR #77 评论，确认评论确实创建且内容准确。
+4. 查询 Actions，确认该评论触发 `controlled-workflow-dispatch-relay.yml` 的 `issue_comment` Run；检查 relay 日志中的校验结果及 GitHub API `workflow_dispatch` 成功响应（HTTP 204）。
+5. 再确认目标 workflow Run 已启动，并核对其 `event=workflow_dispatch`、目标分支和 `head_sha` 与第 1 步记录的最新 SHA 完全一致。只报告实际查证到的状态。
+6. 若评论已创建但 relay 尚未出现，继续查询和排查事件延迟/过滤条件；**在查清第一条评论是否被处理前，不得重复发评论**，防止重复消耗 Actions。
+7. 若 relay 或目标 Run 失败，读取 Jobs/Logs，定位原因，在隔离分支最小修复，再按同一链路重新调度。
+
+**硬性边界：** 不要求用户代发评论；不把“评论创建成功”说成“workflow 已启动”；不把旧 SHA 的成功 Run 当作新 head 的验证；不把 skipped 当作 passed；未获明确授权不合并、不改 main、不部署生产。若 Connector 动作或 relay 确实不可用，先给出具体错误证据，再说明阻塞点，不得凭记忆否认已验证能力。
+
+**已验证的历史依据：** PR #77 的 Connector 评论曾成功触发 relay Run `46782823422`（成功，HTTP 204），随后触发 `verify-project` Run `46782835180`（成功，709/709 测试及构建通过）。这条机制是项目既定操作路径，换对话也必须继续遵守。
+
+---
+
 # 工作台十项强制约束审计与整改路线
 
 > 审计性质：代码与工作流静态审计 + 已有 Actions 运行证据抽查。  
-> 审计基线：main `8cc5c063f2955a1d74b5a24dc486deaed86c18fb`。  
-> 文档分支：`docs/phase-2-workbench-charter-20261201`。  
-> PR #69：审计时为 Open / Draft；本次未修改 PR #69。  
-> 本次范围：只形成审计结论和后续整改路线，不实施功能整改、不合并 main、不部署生产。
+> 审计基线：main `c6956564a85342a39775a4b875e5fc25aaee7500`（PR #367 合并后）。  
+> 文档维护：main；本轮第 1 项整改由 PR #367 合并。  
+> PR #367：已于 2026-12-02 squash merge，merge SHA `c6956564a85342a39775a4b875e5fc25aaee7500`。  
+> 本次范围：完成第 1 项中本轮约定的 Manifest 三项硬约束整改、完整验收并合并 main；未手动派发 Worker 生产部署。
 
 ## 0. 总结结论
 
@@ -12,8 +51,8 @@
 
 | # | 约束 | 当前判定 | 主要依据 | 模型/调用方能否绕过 |
 |---:|---|---|---|---|
-| 1 | 原子任务拆分 | 部分硬约束 | task_id、任务阶段、拆分提示词和接口存在 | **能**：没有统一不可变任务范围清单 |
-| 2 | 结构化输出 | 部分硬约束 | 编辑块解析、JSON 解析和部分字段检查 | **能**：没有覆盖全部交付物的 schema/fail-closed 校验 |
+| 1 | 原子任务拆分 / 不可变任务范围 Manifest | **本轮约定的 Manifest 验收通过，已合并 main** | task_id、服务端任务清单、allowed_paths 保存/合并门禁、完整 E2E | **本轮范围内不可绕过**；任务拆分 schema 的进一步强化仍属后续结构化输出工作 |
+| 2 | 结构化输出 | **进行中：Manifest + Edit Proposal 首批已实现，待验收** | 严格 Manifest schema、Edit Proposal schema_version=1、修改集全有或全无 | **仍有缺口**：Verification Result / Delivery Evidence schema 待补齐 |
 | 3 | 工具白名单 | 部分硬约束 | 静态工具表、仓库/路径检查、危险动作确认 | **部分能**：已登记工具能力较宽，缺少统一任务级策略 |
 | 4 | 强制验证 | 部分硬约束 | Actions 测试、自动修复、Preview 工作流 | **能**：Preview 未完成/失败时仍有进入审核/接受的路径 |
 | 5 | 文件化记忆 | 部分硬约束 | 项目全景、偏好、项目记忆、验收文档 | **能**：没有所有入口统一必读清单及版本快照门禁 |
@@ -36,12 +75,12 @@
 ## 1. 原子任务拆分
 
 **当前实现**
-- 有 task_id、任务阶段、任务记录和任务拆分相关提示词/接口。
-- 拆分提示词要求模型输出固定数量任务，但解析逻辑存在容错路径；格式不符时可能退回逐行解析，数量校验也不是“必须恰好十项”的严格 schema。
-- 代码编辑请求允许一次产生多个 SEARCH/REPLACE 块，且可能涉及多个文件。
-- 没有在所有写入口统一强制的不可变 task manifest，记录唯一目标、允许路径、预期产出和退出条件。
+- 有 task_id、任务阶段、任务记录和任务拆分相关提示词/接口；手动 Workbench 创建入口已在服务端创建并持久化版本化 task_manifest。
+- 手动任务 objective 来自当前用户任务文本，allowed_paths 来自创建时当前选中的文件路径；服务端校验路径并生成 expected_outputs、exit_checks。任务拆分提示词的自由文本回退/严格 schema 问题仍留待第 2 项结构化输出处理。
+- 手动 Workbench 任务当前按创建时选中的单个文件锁定范围；已有任务不得追加路径。AI 编辑请求仍可能包含多个修改块，实际写入路径受同一 Manifest 和服务端保存/合并门禁约束。
+- task_manifest 已在任务记录创建时持久化 objective、allowed_paths、expected_outputs、exit_checks 和创建时间；current/save-file/merge 入口均 fail-closed，合并前校验 filename 与 previous_filename。
 
-**判定：部分硬约束。** task_id 和拆分提示词已存在；“一次只能一个原子任务”“任务范围中途不可扩大”仍主要依赖提示词和人工习惯。
+**判定：本轮约定的 Manifest 三项验收已通过并合并 main。** 手动 Workbench 创建时，服务端生成并持久化 objective、allowed_paths、expected_outputs、exit_checks；清单不可替换/扩大；当前状态、保存和合并入口均 fail-closed。更广义的多目标拆分 schema 将在第 2 项结构化输出约束中继续强化，不把它冒充为本轮已完成内容。
 
 **最小整改路线**
 1. 新增任务清单结构：`task_id`、`project`、`repo`、`base_ref`、`objective`、`allowed_paths`、`expected_outputs`、`exit_checks`、`status`。
@@ -58,12 +97,13 @@
 ## 2. 结构化输出
 
 **当前实现**
-- 编辑器有 SEARCH/REPLACE 等结构化修改块解析。
-- 任务拆分和 Agent 输出有 JSON 解析，但存在回退解析/自由文本说明路径。
-- 部分编辑块匹配失败时，现有逻辑可能继续处理已成功块；没有证明所有交付物都由同一 schema 验证。
-- 尚未确认仓库存在覆盖 task、edit proposal、verification、delivery evidence 的统一 schema registry。
+- 编辑器有 SEARCH/REPLACE 结构化块解析，但旧 parser 会忽略不完整块；codeApply 同时返回 done 与 errs。
+- 旧 codeProject 在有限重试耗尽后，可能只保留 good 修改块继续创建临时分支和 pending，形成“部分成功”。
+- 旧 task manifest normalizer 会把非字符串字段强制 String()，缺省 version 默认为 1，并接受未知字段。
+- Verification 依赖 GitHub workflow run / Check Run 字段；Delivery history 仅按 repo 过滤保留，尚无严格版本化 schema。
+- FS Agent JSON 解析仍有 fsFixJson、数组/calls/扁平参数兼容回退；这属于另一执行面，尚未纳入本批修改提案 schema。
 
-**判定：部分硬约束。** 局部格式由程序解析，但交付物整体仍未统一 fail-closed。
+**判定：部分硬约束。** 本批先收紧 Workbench task manifest 与 edit proposal；verification result、delivery evidence 和通用 Agent tool-call schema 仍待补齐。
 
 **最小整改路线**
 1. 在仓库模板目录定义四类 schema：任务清单、修改提案、验证结果、交付证据。
@@ -383,3 +423,101 @@
 
 - 第二批跨入口接入：`codeWorkbenchWithLock` 在既有 CODE_CLAIMS 项目锁之外，再获取共享 Runner 的 repo/ref 锁；心跳同时续租两把锁，任一续租失败即 abort；释放任一锁未确认都报告不确定状态。auto-debug repair 的文件读取/模型生成/写入/重新验证派发全过程包在同一 Workbench 锁内，防止与同分支 verify/deploy/save 竞态。
 - 当前仍未实现 FIFO 队列；互斥冲突仍 409。Preview workflow 的完整部署生命周期仍未被 Runner 锁覆盖；本批只覆盖 Preview dispatch 调用期间。
+
+
+## 2026-12-02 — 第 1 项 AI 任务清单首批验收与合并；修复合并后 CI 扫描边界
+
+- PR #348（`fix/atomic-task-manifest-20261202`）提交 SHA：`788a48710e14469ed481bf37738d6fc21d9aba14`；已 squash 合并，merge SHA：`c115c893cb82dd9d2c98b02146c33acac4a246a9`。
+- PR 完整验收 Run [46882319083](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46882319083)：Node 测试 739/739 通过、Build 成功；Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9 E2E 全部成功；秘密输出扫描和 Artifact 上传成功；GitHub 生命周期 E2E、Workbench merge transaction E2E 成功。
+- 独立 Branch Preview Run [46882374518](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46882374518)：临时 Pages 部署成功；部署 URL `https://56612088.zhineng-et5.pages.dev`，curl 首次 404 后第二次 HTTP 200；Playwright readiness 连续稳定通过。分支诊断别名 `https://fix-atomic-task-manifest-202.zhineng-et5.pages.dev`。
+- PR check：Cloudflare Pages、Workers Build、test-project、branch-preview 均 success。Playwright artifact：`workbench-playwright-46882319083-1`（239296 bytes）。
+- 首轮 Run [46882083628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46882083628) 失败的 7 个测试已从原始日志定位：任务清单新增逻辑的测试 harness 未模拟 task_manifest、isolated Workbench tests 缺 codeTaskLoad stub、测试 VM 提取 async 函数时漏掉 async 关键字、路径门禁顺序断言未跟随实际入口。修复后最终 PR Run 全绿；失败 run 不计通过。
+- 合并后 main Run [46884195456](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46884195456) 的 739/739 Node 测试和 Build 均成功，但 post-test secret artifact scan 因 push 事件跳过 PR-only Preview/E2E 后，仍把不存在的 test-results / playwright-report / Preview log 作为扫描输入而失败（ENOENT）。这不是秘密泄露或测试失败；本修复 PR 对扫描器输入改为只扫描实际存在的输出，同时始终扫描 GitHub Step Summary，并保留无任何可扫描输出时 fail-closed。
+- **第 1 项仍未整体销项：**PR #348 只覆盖 AI 代码编辑任务的 manifest；手动 Workbench 分支任务还没有明确 objective/allowed_paths 的创建与锁定入口，仍需下一批补齐。当前审计状态继续标记为部分完成。
+
+## 2026-12-02 — 第 1 项补强：AI 任务合并入口强制执行 Manifest（待 CI 验收）
+
+- 复核 PR #348 合并后的 main 发现：AI 任务的 manifest 已在创建时持久化，保存接口也检查 allowed_paths，但最终 merge coordinator 没有读取任务记录并复核 GitHub compare diff。若绕过保存接口直接向临时分支提交文件，越界文件仍可能进入合并。
+- 本批在独立分支 fix/task-manifest-merge-enforcement-20261202 补上服务端合并门禁：按 branch record 的 task_id 读取同一用户/仓库任务记录；任务记录缺失时 fail-closed；AI 任务缺少 manifest 时 fail-closed；对首次 compare diff 的 filename 与 previous_filename 双侧检查；用户拒绝文件后重新读取 compare diff 时再次检查，防止两次读取间出现越界文件。
+- 新增四个行为测试：越界文件直达临时分支、rename 来源路径越界、拒绝文件后的 diff 注入、AI 任务 manifest 缺失。没有放宽现有路径/受保护文件检查，也没有改变普通非 AI Workbench 任务的现有行为。
+- 当前状态：代码与测试已提交到独立分支，等待同一 SHA 的完整 CI 和独立 Preview；第 1 项仍未整体销项，手动 Workbench 任务创建时的 manifest 生成/锁定缺口仍待后续批次。
+
+- 首轮 PR #367 Node CI（Run 46913255135）751 项中 750 通过、1 项失败。唯一失败为 ACCEPTANCE IDEMPOTENCY-01：测试隔离环境未模拟新合并门禁读取的既有任务记录，导致非 AI 手动任务测试被误判为“任务记录缺失”。生产逻辑按设计 fail-closed；已在该测试 harness 中补入真实语义的普通 Workbench 任务记录 stub，不放宽生产门禁。等待新 SHA 全量重跑。
+
+- 第二轮 Run 46913537471 仍为 750/751，失败仍是 ACCEPTANCE IDEMPOTENCY-01。复查发现上一次自动文本补丁命中了更早的同形 merge harness，而不是目标测试（第 503 行）。现已撤销错误位置的 stub，并精确补到幂等测试自己的 merge harness；其他测试夹具不变。
+
+
+## 2026-12-02 — 第 1 项补强：手动 Workbench 任务创建时锁定 Manifest（待完整验收）
+
+- 手动 Workbench 分支创建入口现要求明确的任务目标和至少一个明确选中的文件路径；前端从当前用户任务文本与当前选中的编辑文件传入创建意图，服务端执行规范化、路径/敏感文件校验，并生成验收输出与退出检查条件。
+- 服务端在创建临时分支的同一任务记录写入中持久化 task_manifest（版本、目标、基线 ref、排序后的 allowed_paths、expected_outputs、exit_checks 和创建时间）；检查点或清单持久化失败时清理新分支，清理失败则标记待清理并禁止继续写入。
+- 已有活动任务只能复用与本次请求完全一致的已持久化清单；不得通过再次调用创建接口替换或扩大范围。缺少清单的旧任务不再允许按普通手动任务继续流转。
+- 新增 WB-MANIFEST-CREATE-01/02 回归测试，覆盖合法手动任务清单持久化，以及缺少目标、空范围、越界路径在创建分支前 fail-closed。
+- 当前只完成创建入口与清单持久化的代码批次；还需验证真实保存入口、直连 GitHub 提交/重命名绕过、merge compare diff 双侧路径门禁、清单篡改拒绝，以及完整 Node/Build/四设备 E2E/独立 Preview。未合并 PR #367，未修改 main 或生产环境。
+
+
+- 首次接入手动任务 Manifest 的 CI Run [46918209799](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46918209799) 暴露 6 个旧 Workbench 测试夹具未提供新建任务必需的 objective/allowed_paths，日志同时显示测试 VM 未注入 codeTaskManifestNormalize。新增创建行为测试本身通过（WB-MANIFEST-CREATE-01/02）；失败不是运行时服务异常。已将既有验收夹具改为明确任务输入，并补齐测试 VM 的 Manifest 规范化/路径判定依赖，等待下一 SHA 重跑。
+- 随后将清单门禁扩展到所有 Workbench 任务（不仅 ai_code）：当前分支读取必须验证持久化 Manifest；手动保存接口在任何 GitHub 文件读取/写入前要求任务记录与清单存在且目标路径在 allowed_paths；最终合并入口对所有带 task_id 的 Workbench 任务 fail-closed，比较 filename 与 previous_filename。新增手动任务缺失清单合并拒绝、越界保存拒绝、缺失清单保存拒绝测试。
+- 目前最新修复仍在 PR #367 独立分支，未合并；本批尚未取得全量 CI/四设备 E2E/独立 Preview 通过证据，不能关闭第 1 项。
+
+- 第二轮 Run [46919426318](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46919426318) 从 747/753 通过收敛到 4 个测试失败：1 个保存 CAS 夹具未把 app.js 纳入测试清单，1 个既有 merge 幂等夹具仍返回空任务记录，1 个并发创建测试 harness 的任务记录/manifest fixture 未对齐，1 个旧保存行为测试缺少 codeTaskLoad 依赖。新增的 MANIFEST-CREATE 与 MANIFEST-MERGE/手动保存安全测试均通过。现已按失败日志修正测试夹具，未放宽生产门禁，等待最新 SHA 的完整回归。
+
+- 第三轮 Run [46920018841](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46920018841) 已收敛到 2 个失败，均为旧幂等测试的测试 VM 在重复调用 codeTaskRecord 时未持久化首次创建的 task_manifest，导致第二次创建被正确地拒绝。生产 fail-closed 行为符合预期；现将验收 harness 改为按 task_id 保存任务记录和不可变清单，确保重复创建复用同一条持久化任务，而不是通过放宽生产逻辑通过测试。
+
+
+## 2026-12-02 — 第 1 项 Manifest 验收结论（PR #367 已合并 main）
+
+- **合并状态：** PR #367（`fix: enforce immutable manifest across Workbench task lifecycle`）已 squash merge；merge SHA：`c6956564a85342a39775a4b875e5fc25aaee7500`。本次只修改 `worker.js`、`frontend/index.html`、两份 Workbench 测试文件和本审计文件；未触碰冻结 PR #32 / #175。
+- **验收点 1：** 手动 Workbench 创建入口将当前用户任务文本作为 objective、当前选中文件作为显式范围输入；服务端校验路径并生成版本化 Manifest，持久化 objective、allowed_paths、expected_outputs、exit_checks 和创建时间。缺少目标、空范围、非法/受保护路径在创建分支前拒绝。
+- **验收点 2：** 已有任务清单不可替换或扩大；重复创建只能复用已持久化且一致的清单。当前分支读取、保存和合并都要求存在有效清单；缺失清单 fail-closed。
+- **验收点 3：** 保存接口在任何 GitHub 文件读取/写入前核对 allowed_paths；最终合并比较 GitHub compare diff 的 filename 与 previous_filename，并在拒绝文件恢复后再次检查 diff，阻断绕过保存接口直接推送越界文件和越界重命名。
+- **PR 完整验收：** Run [46920346687](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46920346687) success。Node 测试 756/756；Build success；iPhone 14 Chromium、iPhone 14 WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit 全部 success；secret canary 扫描 21 个输出文件通过；GitHub branch/PR lifecycle E2E 通过；Workbench merge transaction GitHub API E2E 通过（真实隔离目标分支合并、history/双 parent/文件校验、CAS 并发拒绝、隔离 ref 清理，main SHA 保持不变）。Playwright artifact：`workbench-playwright-46920346687-1`，Artifact ID `15629101004`。
+- **独立 Preview：** Run [46920429617](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46920429617) success；756/756 Node、Build、Preview HTTP 200、Playwright readiness 通过；浏览器缓存命中，未重新下载。
+- **main 验证：** merge SHA `c6956564a85342a39775a4b875e5fc25aaee7500` 的 main push test-project Run [46922767843](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46922767843) success。该 push workflow 按设计跳过 PR-only device E2E；设备 E2E 已在合并前的 PR head SHA `7721be2586e473ced188a22ffaa98c623dceb05a` 上全部通过。
+- **外部 Cloudflare 限制：** Cloudflare Workers Builds check 在 PR 初始 head `4751de8` 已失败，后续 head 仍失败；Cloudflare bot 对此前失败 build 的状态为 `Not deployed`。GitHub check 摘要未提供具体构建错误，因此不推断根因、不重复触发 Worker 部署；这不是本轮 Node/Build/Preview/E2E 的失败。本轮没有手动派发 Worker 生产部署。
+- **范围说明：** 手动任务当前锁定创建入口时编辑器选中的单个文件路径；任务运行中不允许追加其他路径。需要扩大范围时必须创建新 task_id（多文件选择 UI 可作为后续改进，不得通过补丁扩张既有 Manifest）。
+- **结论：** 第 1 项本轮约定的三个 Manifest 验收点通过，已合并 main。下一项按十项路线进入第 2 项“结构化输出”，不回头重复运行第 1 项测试。
+
+
+## 2026-12-02 — 第 2 项首批整改（Edit Proposal / Manifest schema，待完整验收）
+
+- `codeTaskManifestNormalize` 现在要求 `version === 1`、明确字符串 objective/base_ref、字符串数组 allowed_paths/expected_outputs/exit_checks；拒绝未知字段、错误类型、无效 created_at、空值、重复路径和受保护路径。持久化时允许 created_at，比较时仍忽略创建时间本身。
+- 新增 `codeEditProposalNormalize`（schema_version=1）：所有 SEARCH/REPLACE 起始标记、分隔标记和结束标记数量必须一致；每块必须有明确合法路径和非空 SEARCH；受保护路径拒绝。
+- `codeProject` 在模型重试耗尽后若仍有任一修改块无法匹配，整组拒绝，不再只保留成功块创建临时分支/pending；结构不完整的修改提案也在分支创建前拒绝。`codeAutoDebugRepair` 复用同一严格解析器。
+- 新增 P2-STRUCTURED-001/002 和 TASK-MANIFEST-05 回归测试，覆盖完整/截断/混合修改块、缺路径、受保护路径、未知字段和错误类型。
+- **未完成项：** 尚未建立 Versioned Verification Result、Delivery Evidence 和通用 Agent Tool Call schema；这些完成前，第 2 项仍标记为进行中，不提前销项。
+- 本分支 `fix/structured-output-contracts-20261202` / PR #376；当前代码头 SHA `dfabcba03196d11c1cab9a6f1b5a04cbadcd6646`，等待完整 Node/Build/设备 E2E/独立 Preview 验证。未合并 main，未部署生产。
+
+
+## 仓库统一工作规则（当前有效）
+
+所有功能项固定按以下顺序执行，禁止重复造轮子、重复验收或长期停留在已通过事项：
+1. 检查历史验收记录：先查 `ACCEPTANCE.md`、交接文档、历史 PR/Actions 结果，提取已有实现、测试证据、失败原因和未完成边界。
+2. 检查 main 实现：确认主支已有代码、入口、测试和文档，避免重复实现。
+3. 检查所有相关 PR/分支：比较文件差异与提交关系，识别可复用实现、重复实现、冲突和冻结项；不重复合并同一改动。
+4. 只补真实缺口：仅对证据证明缺失或不符合验收条件的部分做最小修改，不为了“推进”而增加重复功能。
+5. 测试通过即合并：在目标 PR 最新 head 上完成适用的测试、构建、预览和端到端验收；失败则读日志、修复后复验。验收通过后立即合并进 main，不继续围绕已完成项打转，不把已通过事项留作 Draft/待合并堆积。
+6. 更新交接文档：合并后核对 main 的合并提交和状态，将完成清单、证据链接、未完成项及下一项同步到权威文档。
+
+**记录原则：** `ACCEPTANCE.md` 是逐项完成状态与验收证据的唯一权威清单；其他 Markdown 保留本规则，并链接/引用权威清单，不另造互相冲突的进度表。历史记录不删除，但必须用最新带 SHA 的验收记录明确覆盖旧的“待验收/未合并”状态。冻结 PR 不因本规则自动解冻；合并前仍须核对范围、最新 head 和测试结果。
+
+
+## 2026-12-03 — 第 2 项结构化输出契约已合并 main
+
+- **状态：完成并已合并。** PR #376 已于 2026-12-02T19:57:08Z squash merge；main merge SHA：`5d75fcc4965e00cfc5814788b4e8a812edd3ae3c`；PR head：`ba5311cfa6488559b7137dfd1e31e21474a19be3`。
+- 代码验收 head `d8f6b80d5d6628e3c70f151e66e72505f39a6d76` 的 PR 事件 Run [46941760724](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46941760724) success：21 个主要步骤全部通过，包括 Node tests、Build、Pages Preview、Chromium readiness、iPhone 14 Chromium/WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit、secret canary、GitHub branch/PR lifecycle E2E 和 Workbench merge transaction E2E。
+- 合并前最后一个提交 `ba5311c` 仅改动 9 个 Markdown 文件，没有改动源码或测试实现。该 head 的分支预览 Run [46956344429](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46956344429) success：763/763 Node tests、Build、独立 Pages Preview HTTP 200、Playwright readiness 连续两次通过；预览：`https://82a0f70c.zhineng-et5.pages.dev/`。
+- 因 `ba5311c` 相对完整 E2E 验收 head `d8f6b80` 的差异严格限于 Markdown 文档，四设备、GitHub lifecycle 与 Workbench merge transaction 证据仍适用于相同源码。针对文档提交自动启动的重复 PR E2E Run [46956306843](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46956306843) 在合并时仍处于 in_progress；不把它记为通过，也不让这次重复运行阻止已完成源码项进入 main。
+- **已整合的结构化契约范围：** Task Manifest（Stage 1，PR #367）已在 main；本次 PR #376 完成 Edit Proposal、Versioned Verification Result、Delivery Evidence、Agent Tool Definition / tool_choice / Tool Call schema 及其持久化/调用路径约束。没有另建模型列表或引入新框架。
+- **外部检查说明：** Cloudflare Workers Builds check 在 `d8f6b80` 和文档提交 `ba5311c` 上均显示 failure，Cloudflare GitHub App 摘要只给出 Build ID、无 annotations/失败原因；它不是仓库 test-project 的 Build 步骤，也不在当前读取到的 main ruleset 必需检查列表中。未把它伪报为通过；仓库自身 Build、Pages Preview 与完整 PR E2E 均有独立成功证据。
+- 本次合并只表示代码进入 main；不记录为已手动执行 Worker 生产部署。合并后的主支 Actions/Cloudflare 自动部署状态需按实际结果另行记录。
+
+**防重复规则：** 本项已销项。后续只在发现新的、可复现的真实缺口时重开，不重复实现、不重复跑已完成验收；下一项开始前先检查本清单、main 和相关 PR。
+
+
+### 合并后主支验证补充（2026-12-03）
+
+- 合并 SHA `5d75fcc4965e00cfc5814788b4e8a812edd3ae3c`：Cloudflare Pages check success（预览 `https://1fe18201.zhineng-et5.pages.dev`）；Cloudflare Workers Builds check success，Build ID `cfb351f1-5d51-4077-a1f7-b344427cd762`，Version ID `f77f5abc-879a-4f4b-ba0d-99d4433215f5`。
+- 合并后交接文档提交 `1c5a2a8df7b9bb54de1dffdcd69dbc1bbc271343` 的 main push test-project Run [46958170058](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46958170058) success：763/763 Node tests、0 fail、0 skipped；Build checks success；secret canary 扫描 11 个输出文件通过。该 push 事件不执行 PR-only 四设备与 GitHub lifecycle/Workbench transaction E2E；这些 E2E 已由 PR head `d8f6b80` 的 Run [46941760724](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46941760724) 完整通过。
+- 同一交接文档提交 `1c5a2a8`：Cloudflare Pages check success（`https://addda698.zhineng-et5.pages.dev`）；Cloudflare Workers Builds check success，Build ID `b1f116f5-805a-4db9-8c04-344c1b6cf9ea`，Version ID `73083b41-a570-423f-ae46-03283d8905b1`。
+- 以上记录区分 PR 完整 E2E、main push Node/Build 与 Cloudflare 构建检查；不把 push 事件下 skipped 的设备测试写成 passed，也不把 Pages 预览 URL 当作生产健康探测。

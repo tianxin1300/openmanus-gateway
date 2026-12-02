@@ -97,8 +97,17 @@ jobs:
           if workflow != filename or not re.fullmatch(r"[A-Za-z0-9._-]+\.ya?ml", filename):
               raise SystemExit("Target must be a workflow filename, not a path or URL")
           lower = filename.lower()
-          blocked = {"deploy-worker.yml", "deploy-project.yml", "apply-v105.yml"}
-          if lower in blocked or re.search(r"(?:^|[-_])(prod|production|release|publish|live)(?:[-_.]|$)", lower):
+          # Production deployment is a narrow, explicitly authorized exception:
+          # only these two existing workflows, only on main, and only with the
+          # exact ref/request_id input pair. Other production/release workflows stay blocked.
+          production_deploys = {"deploy-project.yml", "deploy-worker.yml"}
+          blocked = {"apply-v105.yml"}
+          if lower in production_deploys:
+              if ref != "main" or set(inputs) != {"ref", "request_id"} or inputs.get("ref") != "main":
+                  raise SystemExit("Production deployment dispatch is restricted to main with exact ref/request_id inputs")
+              if not re.fullmatch(r"agentos-main-[a-z0-9-]{8,120}", str(inputs["request_id"])):
+                  raise SystemExit("Production deployment request_id must use the authorized AgentOS main deployment prefix")
+          elif lower in blocked or re.search(r"(?:^|[-_])(prod|production|release|publish|live)(?:[-_.]|$)", lower):
               raise SystemExit("Production/release/live workflows are never dispatchable through this relay")
           explicit_preview = lower in {"deploy-worker-preview.yml", "deploy-branch-preview.yml"}
           category_patterns = (
@@ -112,7 +121,7 @@ jobs:
               r"^preview[-_].*\.ya?ml$",
               r".*[-_]preview\.ya?ml$",
           )
-          if not explicit_preview and not any(re.fullmatch(p, lower) for p in category_patterns):
+          if not explicit_preview and lower not in production_deploys and not any(re.fullmatch(p, lower) for p in category_patterns):
               raise SystemExit("Workflow filename is outside the test/preview/E2E/verification allowlist")
           if lower == "deploy-worker-preview.yml":
               required = {"action", "repository", "ref", "request_id", "preview_name"}

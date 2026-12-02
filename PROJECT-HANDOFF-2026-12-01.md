@@ -1,8 +1,87 @@
+# 🚨 永久协作规则：GitHub Connector 与受控 Workflow Relay（必须遵守）
+
+## 名称、位置与职责边界（不要混淆）
+
+### 1. GitHub Connector 是什么、在哪里
+- **GitHub Connector** 指 ChatGPT 中连接用户 GitHub 账号/仓库的连接器（也可在 ChatGPT 产品界面中归类为 GitHub App/Connector）。它属于 ChatGPT 的连接能力，不是本仓库的 npm 依赖、源码目录、GitHub Actions workflow，也不是用户需要部署到 Cloudflare 的服务。
+- **入口位置：** 在 ChatGPT 的设置中进入 **Apps / Connectors（应用/连接器）**，查找 GitHub 并完成账号授权；具体菜单名称可能随 ChatGPT 客户端版本调整。连接后，当前对话可通过 GitHub Connector 提供的工具读取和操作该授权账号有权访问的仓库。
+- **权限范围：** 以用户在 GitHub 授权/安装时授予的权限及仓库访问范围为准。连接器可用操作由当前会话实际提供的工具决定；不能假定拥有未授予的权限，也不能把“能读取”推断成“能写入”或“能触发任意 workflow”。
+- **在本项目中的用途：** 读取仓库文件、分支、提交、PR、Issue、评论和 Actions 运行信息；在权限允许且用户授权的范围内，创建/更新分支文件、提交、PR 元数据和评论等。实际操作前应检查目标分支、文件 SHA、PR head SHA 和授权边界。
+
+### 2. 仓库里的受控 Relay 是什么
+- 仓库路径：`.github/workflows/controlled-workflow-dispatch-relay.yml`。
+- 它是项目自身的 GitHub Actions 工作流，不是 GitHub Connector。它监听 PR 的 `issue_comment` 事件，识别并校验约定格式的 `/dispatch` 评论、目标 workflow 白名单、目标分支及参数，再使用仓库 Secret `DISPATCH_TOKEN` 请求 GitHub API 发起真正的 `workflow_dispatch`。
+- PR #77 是本项目已验证的调度入口 PR。助手通过 GitHub Connector 在 PR #77 创建顶层评论，Relay 收到事件后才执行调度。Relay 不会因为助手在聊天里写出一段命令就自动运行。
+
+### 3. GitHub Actions 是什么
+- GitHub Actions 是 GitHub 托管的自动化执行环境；真正的测试、构建、预览和验证任务在这里运行。
+- Connector 创建评论只是发出触发事件；Relay 成功校验并调用 API（预期 HTTP 204）后，目标 workflow 才会启动。评论成功 ≠ Relay 成功 ≠ 目标 workflow 成功，必须逐层核实。
+
+## 🚨 永久操作规则：必须由助手执行 Connector → Relay → Actions
+> **不要再要求用户手动发布调度评论，也不要因为 Connector 没有原生 `workflow_dispatch` 动作就判断无法调度。历史已验证：助手可以通过 GitHub Connector 创建 PR 评论，触发仓库内的受控中继工作流。**
+
+**标准执行链：**
+1. 先读取目标 PR 的最新 head branch 与完整 head SHA，并确认目标 workflow 在白名单中。
+2. 使用 GitHub Connector 的 `mcp__GitHub__add_comment_to_issue`，向专用中继 PR **#77** 创建顶层评论，格式为：
+   `/dispatch {"workflow":"test-project.yml","ref":"目标分支名","inputs":{}}`
+   workflow、ref 和 inputs 必须替换为本次真实目标；不得猜测。
+3. 记录 Connector 返回的 comment ID，并重新读取 PR #77 评论，确认评论确实创建且内容准确。
+4. 查询 Actions，确认该评论触发 `controlled-workflow-dispatch-relay.yml` 的 `issue_comment` Run；检查 relay 日志中的校验结果及 GitHub API `workflow_dispatch` 成功响应（HTTP 204）。
+5. 再确认目标 workflow Run 已启动，并核对其 `event=workflow_dispatch`、目标分支和 `head_sha` 与第 1 步记录的最新 SHA 完全一致。只报告实际查证到的状态。
+6. 若评论已创建但 relay 尚未出现，继续查询和排查事件延迟/过滤条件；**在查清第一条评论是否被处理前，不得重复发评论**，防止重复消耗 Actions。
+7. 若 relay 或目标 Run 失败，读取 Jobs/Logs，定位原因，在隔离分支最小修复，再按同一链路重新调度。
+
+**硬性边界：** 不要求用户代发评论；不把“评论创建成功”说成“workflow 已启动”；不把旧 SHA 的成功 Run 当作新 head 的验证；不把 skipped 当作 passed；未获明确授权不合并、不改 main、不部署生产。若 Connector 动作或 relay 确实不可用，先给出具体错误证据，再说明阻塞点，不得凭记忆否认已验证能力。
+
+**已验证的历史依据：** PR #77 的 Connector 评论曾成功触发 relay Run `46782823422`（成功，HTTP 204），随后触发 `verify-project` Run `46782835180`（成功，709/709 测试及构建通过）。这条机制是项目既定操作路径，换对话也必须继续遵守。
+
+---
+
 # PROJECT HANDOFF — 2026-12-01（权威当前状态）
 
 > 本文为当前唯一权威交接快照。旧对话只作历史；所有状态以本文件中的 GitHub PR 状态、SHA、Actions run 和实际 main 文件为准。每次续作先刷新 main 与 PR API。已完成项只有在可复现回归或安全漏洞时重开。
 
-## 1. 不可变执行规则与固定验收门槛
+## AgentOS 大脑升级路线（2026-12-02 起的统一认知）
+
+> **产品定位：聚合体 AgentOS — 多模型智能协作与自主交付平台。** 本节定义 Agent 的智能能力路线，与第二阶段 14 项工作台交付能力并行关联，但不是同一份进度表。工作台功能已完成，不自动代表 Agent 的理解、推理或自主行动能力已完成。
+
+### 两条路线必须分开记账
+
+1. **AgentOS 大脑升级路线**：让 Agent 能持续理解对话、记住有效信息、接受纠正、形成计划、选择工具、在授权范围内执行，并在失败后反思恢复。
+2. **第二阶段 14 项工作台路线**：提供项目全景、编辑器、偏好、补全、权限、任务状态、测试闭环、记忆管理和移动端安全编辑等工程承载能力。14 项状态仍以本文件第 3 节及各项验收证据为准，不能把工作台按钮、状态机或部署门禁算作 Agent 智能提升。
+
+### AgentOS 大脑的五层能力模型
+
+| 层 | 能力目标 | 必须证明的行为 | 当前证据 / 缺口 |
+|---|---|---|---|
+| 1. 理解与记忆 | 理解当前意图，保留有用的多轮上下文，识别并接受用户纠正；区分短期对话上下文、个人偏好和项目记忆 | 多轮回忆、纠正后更新、下一轮持续采用；跨会话/项目读取有边界且不串用户 | **已有阶段性证据**：PR #353 合并；真实模型 Preview 验收通过多轮回忆、接受纠正、下一轮保持纠正值。当前实现有界历史仅覆盖已声明的 /api/chat 与 runWorkChat 路径，不代表所有入口、长期记忆已统一 |
+| 2. 推理与规划 | 把复杂目标拆成有序步骤，识别依赖、约束、风险和不确定性；必要时先澄清而不是猜测 | 复杂目标形成可追踪计划；保留用户限制；只读规划不触发写操作；计划与后续任务保持一致 | **初步通过**：PR #353 真实模型验收通过三步只读规划；跨入口约束继承、复杂任务计划质量仍需专门验收 |
+| 3. 行动与协作 | 基于项目真实上下文选择模型与工具，按授权读写文件、调用 GitHub/测试/预览，并把结果带回对话 | 工具选择有依据；读/写/命令权限分离；动作与 task_id、项目、分支、SHA 关联；未经确认不执行高风险动作 | **部分具备**：工作台已有项目任务和权限边界；仍需核验 Agent 入口是否共享统一上下文/工具策略，避免仅有聊天规划而未真正执行 |
+| 4. 反思与恢复 | 识别工具错误、模型限流、超时和测试失败；保留现场，有限重试，修复后验证，失败时安全停止 | 错误分类、原因归纳、有限重试、上下文保留、检查点保护；达到上限明确停止，不死循环、不伪报成功 | **部分具备**：工作台第 2/8/11 项已有自动调试、检查点和测试闭环素材；Agent 层的跨工具反思、恢复决策与真实模型验证仍需补齐 |
+| 5. 持续学习与交付 | 从用户明确反馈中更新可编辑偏好/项目知识；把计划、动作、验证与最终交付连成可审计闭环 | 记忆可查看/编辑/清空且隔离；反馈更新可追踪；交付结果有测试和运行证据；不把临时上下文误写成永久记忆 | **部分具备**：个人偏好与项目全景已有实现；项目记忆 CRUD、跨入口长期记忆策略及反馈写入边界仍有缺口 |
+
+### 当前基线：PR #353（已合并）
+
+- PR：[#353 — AgentOS 对话上下文与真实模型验收](https://github.com/tianxin1300/openmanus-gateway/pull/353)
+- Merge SHA：`5e6f7c72660d81e3ffa11464b9583354efb8c34d`。
+- 已实现：`/api/chat` / `runWorkChat()` 注入有界多轮历史；前端任务拆解入口传入当前活动对话历史；最近 12 条、单条 3,000 字符、总计 12,000 字符；过滤 system/tool 消息；短提示词兜底保留历史。
+- 真实模型 Preview Run `46894526125`：四次真实模型请求覆盖初始代号记忆、多轮回忆、接受纠正、下一轮保持更正后的代号；另验证三步只读规划与不访问生产环境，结果 PASS。
+- 完整 CI Run `46895039615`：746/746 tests、build、四设备 E2E、Pages Preview、GitHub 生命周期和 Workbench merge E2E 成功；Preview cleanup Run `46894791922` 成功。
+- 边界：这证明已接入路径的多轮上下文和基础规划，不证明所有聊天/Code Mode/任务执行入口已共享同一上下文，也不证明长期记忆、工具自主选择、失败反思恢复全部完成。
+
+### 下一步审计顺序（先查现有代码，再决定最小补充）
+
+1. **入口统一性**：逐个核对普通聊天、Code Mode、任务拆解、自动调试等入口，确认历史、用户纠正、项目上下文是否以一致且有界的方式进入模型；不重复复制多套上下文拼接逻辑。
+2. **记忆分层与隔离**：区分会话历史、个人偏好、项目全景/项目记忆；核对读取时机、写入授权、用户/项目隔离、过期与清理；禁止将密钥或敏感信息写入记忆。
+3. **推理计划到行动**：核对计划是否绑定目标、约束、task_id 和工具调用；只读规划不得产生写入；授权动作是否使用已有权限门禁。
+4. **工具选择与模型回退**：复用项目现有模型列表与 `codeLLM()` / provider 路由；检查超时、限流、错误分类和回退上限，不另建重复模型清单，不无限重试。
+5. **反思与恢复**：把失败原因、相关日志、检查点和剩余重试预算交给 Agent；只允许有限修复与重验，失败后安全停止。
+6. **真实模型评测**：在隔离 Preview 建立可复现对话集，覆盖记忆、纠正、约束保持、跨入口、项目隔离、计划质量、只读工具边界、获准写入、失败恢复；记录模型请求、PASS/FAIL、SHA 和 Run。不得用 mock 或文案断言代替真实模型行为。
+7. **同步证据**：每个真实缺口只做一项最小修改；更新本路线、14 项工作台状态和 `ACCEPTANCE.md`，不得把未执行/跳过标记为通过。
+
+**当前判断：AgentOS 大脑已完成“多轮上下文 + 接受纠正 + 基础只读规划”的第一块真实模型闭环；下一阶段重点不是再堆工作台功能，而是审计入口统一、记忆分层、计划到工具执行、有限反思恢复，并用真实模型测试证明。**
+
+## 1. 不可变执行规则与固定验收门槛## 1. 不可变执行规则与固定验收门槛
 
 - 所有 PR、Draft、closed PR 和分支都可作为候选素材；状态不代表代码价值。先逐文件比较与 main 的差异，再提取唯一实现；不盲目合并整支。
 - 每个真实缺口只保留一个权威实现和一套可执行回归。验收通过后立即合并 main，不堆积已通过 PR。
@@ -495,3 +574,37 @@
 
 - 第二批跨入口锁已加入临时分支：Workbench 写操作与 verify/deploy 共用 repo/ref Runner 锁；Heartbeat 同时续租 Runner 与原 CODE_CLAIMS 锁，任一失败 abort；auto-debug repair 全流程纳入 Workbench lock。新增 WORKBENCH-RUNNER-LOCK-01/02。
 - 仍未完成 FIFO 持久化队列与 Preview 全生命周期锁；冲突请求仍 409。不可将第 8 项标记通过。
+
+
+## 仓库统一工作规则（当前有效）
+
+所有功能项固定按以下顺序执行，禁止重复造轮子、重复验收或长期停留在已通过事项：
+1. 检查历史验收记录：先查 `ACCEPTANCE.md`、交接文档、历史 PR/Actions 结果，提取已有实现、测试证据、失败原因和未完成边界。
+2. 检查 main 实现：确认主支已有代码、入口、测试和文档，避免重复实现。
+3. 检查所有相关 PR/分支：比较文件差异与提交关系，识别可复用实现、重复实现、冲突和冻结项；不重复合并同一改动。
+4. 只补真实缺口：仅对证据证明缺失或不符合验收条件的部分做最小修改，不为了“推进”而增加重复功能。
+5. 测试通过即合并：在目标 PR 最新 head 上完成适用的测试、构建、预览和端到端验收；失败则读日志、修复后复验。验收通过后立即合并进 main，不继续围绕已完成项打转，不把已通过事项留作 Draft/待合并堆积。
+6. 更新交接文档：合并后核对 main 的合并提交和状态，将完成清单、证据链接、未完成项及下一项同步到权威文档。
+
+**记录原则：** `ACCEPTANCE.md` 是逐项完成状态与验收证据的唯一权威清单；其他 Markdown 保留本规则，并链接/引用权威清单，不另造互相冲突的进度表。历史记录不删除，但必须用最新带 SHA 的验收记录明确覆盖旧的“待验收/未合并”状态。冻结 PR 不因本规则自动解冻；合并前仍须核对范围、最新 head 和测试结果。
+
+
+## 2026-12-03 — 第 2 项结构化输出契约已合并 main
+
+- **状态：完成并已合并。** PR #376 已于 2026-12-02T19:57:08Z squash merge；main merge SHA：`5d75fcc4965e00cfc5814788b4e8a812edd3ae3c`；PR head：`ba5311cfa6488559b7137dfd1e31e21474a19be3`。
+- 代码验收 head `d8f6b80d5d6628e3c70f151e66e72505f39a6d76` 的 PR 事件 Run [46941760724](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46941760724) success：21 个主要步骤全部通过，包括 Node tests、Build、Pages Preview、Chromium readiness、iPhone 14 Chromium/WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit、secret canary、GitHub branch/PR lifecycle E2E 和 Workbench merge transaction E2E。
+- 合并前最后一个提交 `ba5311c` 仅改动 9 个 Markdown 文件，没有改动源码或测试实现。该 head 的分支预览 Run [46956344429](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46956344429) success：763/763 Node tests、Build、独立 Pages Preview HTTP 200、Playwright readiness 连续两次通过；预览：`https://82a0f70c.zhineng-et5.pages.dev/`。
+- 因 `ba5311c` 相对完整 E2E 验收 head `d8f6b80` 的差异严格限于 Markdown 文档，四设备、GitHub lifecycle 与 Workbench merge transaction 证据仍适用于相同源码。针对文档提交自动启动的重复 PR E2E Run [46956306843](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46956306843) 在合并时仍处于 in_progress；不把它记为通过，也不让这次重复运行阻止已完成源码项进入 main。
+- **已整合的结构化契约范围：** Task Manifest（Stage 1，PR #367）已在 main；本次 PR #376 完成 Edit Proposal、Versioned Verification Result、Delivery Evidence、Agent Tool Definition / tool_choice / Tool Call schema 及其持久化/调用路径约束。没有另建模型列表或引入新框架。
+- **外部检查说明：** Cloudflare Workers Builds check 在 `d8f6b80` 和文档提交 `ba5311c` 上均显示 failure，Cloudflare GitHub App 摘要只给出 Build ID、无 annotations/失败原因；它不是仓库 test-project 的 Build 步骤，也不在当前读取到的 main ruleset 必需检查列表中。未把它伪报为通过；仓库自身 Build、Pages Preview 与完整 PR E2E 均有独立成功证据。
+- 本次合并只表示代码进入 main；不记录为已手动执行 Worker 生产部署。合并后的主支 Actions/Cloudflare 自动部署状态需按实际结果另行记录。
+
+**防重复规则：** 本项已销项。后续只在发现新的、可复现的真实缺口时重开，不重复实现、不重复跑已完成验收；下一项开始前先检查本清单、main 和相关 PR。
+
+
+### 合并后主支验证补充（2026-12-03）
+
+- 合并 SHA `5d75fcc4965e00cfc5814788b4e8a812edd3ae3c`：Cloudflare Pages check success（预览 `https://1fe18201.zhineng-et5.pages.dev`）；Cloudflare Workers Builds check success，Build ID `cfb351f1-5d51-4077-a1f7-b344427cd762`，Version ID `f77f5abc-879a-4f4b-ba0d-99d4433215f5`。
+- 合并后交接文档提交 `1c5a2a8df7b9bb54de1dffdcd69dbc1bbc271343` 的 main push test-project Run [46958170058](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46958170058) success：763/763 Node tests、0 fail、0 skipped；Build checks success；secret canary 扫描 11 个输出文件通过。该 push 事件不执行 PR-only 四设备与 GitHub lifecycle/Workbench transaction E2E；这些 E2E 已由 PR head `d8f6b80` 的 Run [46941760724](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46941760724) 完整通过。
+- 同一交接文档提交 `1c5a2a8`：Cloudflare Pages check success（`https://addda698.zhineng-et5.pages.dev`）；Cloudflare Workers Builds check success，Build ID `b1f116f5-805a-4db9-8c04-344c1b6cf9ea`，Version ID `73083b41-a570-423f-ae46-03283d8905b1`。
+- 以上记录区分 PR 完整 E2E、main push Node/Build 与 Cloudflare 构建检查；不把 push 事件下 skipped 的设备测试写成 passed，也不把 Pages 预览 URL 当作生产健康探测。

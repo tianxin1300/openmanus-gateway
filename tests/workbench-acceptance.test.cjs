@@ -12,17 +12,26 @@ function sourceOf(start, end) {
   assert.ok(a >= 0 && b > a, 'source markers exist: ' + start);
   return worker.slice(a, b);
 }
+const deliveryEvidenceNormalizeSource = sourceOf('function codeDeliveryEvidenceNormalize(', '\nfunction agToolCallNormalize(');
+
 function runFunction(source, name, globals) {
   const taskId = value => { const id = String(value || "").trim(); return /^[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$/.test(id) ? id : ""; };
-  const sandbox = { codeTaskId: taskId, codeTaskMatches: (stored, supplied) => !String(stored || "").trim() || (!!taskId(stored) && taskId(stored) === taskId(supplied)), codeNewTaskId: () => "task-12345678-1234-4123-8123-123456789abc", codeTaskRecord: async (_env, _user, _repo, taskId, patch = {}) => ({
-    task_id: taskId,
-    ...patch,
-    checkpoint: patch.checkpoint || {
+  const taskRecords = new Map();
+  const sandbox = { codeTaskId: taskId, codeTaskMatches: (stored, supplied) => !String(stored || "").trim() || (!!taskId(stored) && taskId(stored) === taskId(supplied)), codeNewTaskId: () => "task-12345678-1234-4123-8123-123456789abc", codeTaskManifestNormalize: value => {
+    if (!value || typeof value !== "object" || !String(value.objective || "").trim() || !Array.isArray(value.allowed_paths) || !value.allowed_paths.length || !Array.isArray(value.expected_outputs) || !value.expected_outputs.length || !Array.isArray(value.exit_checks) || !value.exit_checks.length) return null;
+    return { version: 1, objective: String(value.objective).trim(), base_ref: value.base_ref || "main", allowed_paths: [...value.allowed_paths].sort(), expected_outputs: value.expected_outputs, exit_checks: value.exit_checks };
+  }, codeTaskRecord: async (_env, _user, _repo, id, patch = {}) => {
+    const old = taskRecords.get(id) || {};
+    if (patch.task_manifest && old.task_manifest && JSON.stringify({ ...old.task_manifest, created_at: undefined }) !== JSON.stringify({ ...patch.task_manifest, created_at: undefined })) return null;
+    const checkpoint = patch.checkpoint || old.checkpoint || {
       version: 1, base_ref: patch.base_branch || "main", base_sha: patch.base_sha || "a".repeat(40),
       branch: patch.branch || "code/test", files: Object.fromEntries((patch.checkpoint_files || []).map(item => [item.path, { base_blob_sha: item.base_blob_sha }]))
-    }
-  }), codeTaskCheckpointSnapshot: async () => null, codeOwnerGuard: () => "", codeDeleteConfirmation: () => true, codeMergeConfirmation: () => true, codeRollbackConfirmation: () => true, codePathOk: path => typeof path === 'string' && !!path && !path.startsWith('/') && !path.split('/').some(part => !part || part === '.' || part === '..'), codePathProtected: () => false, codeRunnerLockCall: async () => ({ ok: true }), ...globals, URL, Date, Math, JSON, Set, Map, Promise, AbortController, AbortSignal, console, codeWorkbenchLocalLockControllers: globals.codeWorkbenchLocalLockControllers || new Map(), setInterval: globals.setInterval || setInterval, clearInterval: globals.clearInterval || clearInterval, crypto: globals.crypto || require('node:crypto').webcrypto, codeGitRefWriteUrl: globals.codeGitRefWriteUrl || ((repo, ref) => 'https://api.github.com/repos/' + repo + '/git/refs/' + String(ref).split('/').map(encodeURIComponent).join('/')), codeWorkbenchWithLock: globals.codeWorkbenchWithLock || (async (_env, _user, _repo, _operation, run) => run()) };
-  vm.runInNewContext(source + '\nglobalThis.__tested = ' + name + ';', sandbox);
+    };
+    const next = { ...old, ...patch, task_id: id, task_manifest: patch.task_manifest || old.task_manifest || null, checkpoint };
+    taskRecords.set(id, next);
+    return next;
+  }, codeTaskLoad: async (_env, _user, _repo, id) => taskRecords.get(id) || ({ task_manifest: { version: 1, objective: "test task", base_ref: "main", allowed_paths: ["a.js", "app.js", "src/app.js", "src/allowed.js", "src/cleanup.js", "src/next.js", "src/concurrent.js", "src/checkpoint.js"], expected_outputs: ["test output"], exit_checks: ["scope is enforced"] } }), codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target), codeTaskCheckpointSnapshot: async () => null, codeOwnerGuard: () => "", codeDeleteConfirmation: () => true, codeMergeConfirmation: () => true, codeRollbackConfirmation: () => true, codePathOk: path => typeof path === 'string' && !!path && !path.startsWith('/') && !path.split('/').some(part => !part || part === '.' || part === '..'), codePathProtected: () => false, codeRunnerLockCall: async () => ({ ok: true }), ...globals, URL, Date, Math, JSON, Set, Map, Promise, AbortController, AbortSignal, console, codeWorkbenchLocalLockControllers: globals.codeWorkbenchLocalLockControllers || new Map(), setInterval: globals.setInterval || setInterval, clearInterval: globals.clearInterval || clearInterval, crypto: globals.crypto || require('node:crypto').webcrypto, codeGitRefWriteUrl: globals.codeGitRefWriteUrl || ((repo, ref) => 'https://api.github.com/repos/' + repo + '/git/refs/' + String(ref).split('/').map(encodeURIComponent).join('/')), codeWorkbenchWithLock: globals.codeWorkbenchWithLock || (async (_env, _user, _repo, _operation, run) => run()) };
+  vm.runInNewContext(deliveryEvidenceNormalizeSource + '\n' + source + '\nglobalThis.__tested = ' + name + ';', sandbox);
   return sandbox.__tested;
 }
 function sourceOfFrontend(source, start, end) {
@@ -476,7 +485,7 @@ test('ACCEPTANCE PERMISSION-01: unauthorized identities cannot create, save, rev
     codeTempPreview: () => '', codeGitRefUrl: () => '', codeGhApi: async () => ({ ok: true }),
   });
   const authorizedEnv = { ...env, KV: createdKV };
-  const made = await authorizedCreate(authorizedEnv, 'owner', { repo, project: 'p' });
+  const made = await authorizedCreate(authorizedEnv, 'owner', { repo, project: 'p', task_id: 'task-authorized-0001', task_objective: 'authorized task', allowed_paths: ['src/allowed.js'] });
   assert.equal(made.ok, true);
   assert.equal(createdKV.value.created_by, 'owner', 'branch creation audit records the authenticated actor');
 
@@ -518,14 +527,16 @@ test('ACCEPTANCE IDEMPOTENCY-01: repeated create reuses one branch and repeated 
   });
   const env = { KV: kv };
   const taskId = 'task-idempotency-0001';
-  const first = await create(env, 'owner', { repo, project: 'p', task_id: taskId });
-  const second = await create(env, 'owner', { repo, project: 'p', task_id: taskId });
+  const taskInput = { repo, project: 'p', task_id: taskId, task_objective: 'idempotent Workbench task', allowed_paths: ['src/allowed.js'] };
+  const first = await create(env, 'owner', taskInput);
+  const second = await create(env, 'owner', taskInput);
   assert.equal(first.ok, true); assert.equal(second.ok, true);
   assert.equal(second.existing, true);
   assert.equal(branchCreates, 1, 'duplicate create must reuse the active branch');
 
   const merge = runFunction(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeMemoryAppend('), 'codeWorkbenchBranchMerge', {
     codeRepoOk: () => true, codePushGuard: () => '', codeWorkbenchBranchKey: () => 'key',
+    codeTaskLoad: async () => ({ task_manifest: { version: 1, objective: "idempotent merge task", base_ref: "main", allowed_paths: ["a.js"], expected_outputs: ["a.js"], exit_checks: ["scope"] } }),
     codeGhApi: async (_env, url) => {
       if (url.includes('/compare/')) return { ok: true, data: { files: [{ filename: 'a.js' }] } };
       if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: 'base' } } };
@@ -648,7 +659,7 @@ test('ACCEPTANCE CLEANUP-01: failed deletion retains recoverable state; successf
     codeWorkbenchBranchKey: () => 'key', codeCreateTempBranch: async () => ({ ok: true, branch: 'code/next-task', base: 'main', sha: 'base2' }),
     codeTempPreview: () => '', codeGitRefUrl: () => '', codeGhApi: async () => ({ ok: true })
   });
-  const next = await create(env, 'owner', { repo, project: 'next-task' });
+  const next = await create(env, 'owner', { repo, project: 'next-task', task_id: 'task-next-task-0001', task_objective: 'next manual task', allowed_paths: ['src/next.js'] });
   assert.equal(next.ok, true);
   assert.equal(next.branch, 'code/next-task');
 });
@@ -992,16 +1003,17 @@ test('ACCEPTANCE CREATE-CLEANUP-01: KV persistence failure cleans the new branch
     }
   });
   const env = { KV: { get: async () => null, put: async () => { throw new Error('KV unavailable'); } } };
-  const cleaned = await makeCreate(true)(env, 'owner', { repo: 'owner/repo', project: 'p' });
+  const createInput = { repo: 'owner/repo', project: 'p', task_id: 'task-cleanup-0001', task_objective: 'cleanup task', allowed_paths: ['src/cleanup.js'] };
+  const cleaned = await makeCreate(true)(env, 'owner', createInput);
   assert.equal(cleaned.ok, false);
   assert.equal(cleaned.orphaned, false);
   assert.match(cleaned.msg, /已清理/);
-  const orphaned = await makeCreate(false)(env, 'owner', { repo: 'owner/repo', project: 'p' });
+  const orphaned = await makeCreate(false)(env, 'owner', createInput);
   assert.equal(orphaned.ok, false);
   assert.equal(orphaned.orphaned, true);
   assert.equal(orphaned.branch, 'code/persist-failure');
   assert.match(orphaned.msg, /清理失败/);
-  const thrown = await makeCreate(false, true)(env, 'owner', { repo: 'owner/repo', project: 'p' });
+  const thrown = await makeCreate(false, true)(env, 'owner', createInput);
   assert.equal(thrown.ok, false);
   assert.equal(thrown.orphaned, true);
   assert.match(thrown.msg, /network dropped/);
@@ -1155,16 +1167,17 @@ test('ACCEPTANCE IDEMPOTENCY-CONCURRENT-CREATE-01: simultaneous duplicate create
     delete: async () => { record = null; }
   } };
   const taskId = 'task-concurrent-create-0001';
-  const first = create(env, 'owner', { repo: 'owner/repo', project: 'p', task_id: taskId });
+  const taskInput = { repo: 'owner/repo', project: 'p', task_id: taskId, task_objective: 'concurrent manual task', allowed_paths: ['src/concurrent.js'] };
+  const first = create(env, 'owner', taskInput);
   await Promise.resolve();
-  const concurrent = await create(env, 'owner', { repo: 'owner/repo', project: 'p', task_id: taskId });
+  const concurrent = await create(env, 'owner', taskInput);
   assert.equal(concurrent.ok, false);
   assert.equal(concurrent.busy, true);
   assert.equal(createCalls, 1, 'only one concurrent request reaches GitHub branch creation');
   finishCreate();
   const made = await first;
   assert.equal(made.ok, true);
-  const retry = await create(env, 'owner', { repo: 'owner/repo', project: 'p', task_id: taskId });
+  const retry = await create(env, 'owner', taskInput);
   assert.equal(retry.ok, true);
   assert.equal(retry.existing, true, 'retry after lock release reuses the already-created branch');
   assert.equal(createCalls, 1, 'no second branch is created');
@@ -1910,7 +1923,7 @@ test('P2-CHECKPOINT-005: branch creation cleans up when its task checkpoint cann
     put: async (_key, value) => { branchRecord = JSON.parse(value); },
     delete: async () => { branchRecord = null; }
   } };
-  const result = await create(env, 'owner', { repo, project: 'checkpoint-fail' });
+  const result = await create(env, 'owner', { repo, project: 'checkpoint-fail', task_id: 'task-checkpoint-fail-0001', task_objective: 'checkpoint failure test', allowed_paths: ['src/checkpoint.js'] });
   assert.equal(result.ok, false);
   assert.equal(result.checkpoint_failed, true);
   assert.equal(result.branch_deleted, true);

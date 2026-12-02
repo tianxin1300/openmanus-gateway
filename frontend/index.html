@@ -6529,6 +6529,7 @@ let activeBranchRecord = null, workbenchFiles = [], workbenchChanges = [];
 const workbenchDecisions = Object.create(null);
 function workbenchRepoFull() { return REPO.owner + "/" + REPO.repo; }
 function currentChatTaskId() { const chat = getChat(); const msg = chat && [...chat.msgs].reverse().find(item => item && item.role === "user" && item.task_id); return msg ? String(msg.task_id) : ""; }
+function currentChatTaskObjective() { const chat = getChat(); const msg = chat && [...chat.msgs].reverse().find(item => item && item.role === "user" && item.task_id); return String(msg && msg.text || "").trim(); }
 function workbenchTaskId() { return String((activeBranchRecord && activeBranchRecord.task_id) || currentChatTaskId() || newTaskId()); }
 async function wbApi(path, options = {}) {
   const headers = Object.assign({ "Accept": "application/json" }, options.headers || {});
@@ -6606,7 +6607,7 @@ async function ensureWorkbenchBranch() {
   if (!record) {
     record = await wbApi("/api/code/branch/create", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ repo, project: REPO.repo, base: "main", task_id: currentChatTaskId() || newTaskId() })
+      body: JSON.stringify({ repo, project: REPO.repo, base: "main", task_id: currentChatTaskId() || newTaskId(), task_objective: currentChatTaskObjective(), allowed_paths: [FILE] })
     });
   }
   activeBranchRecord = record;
@@ -6887,7 +6888,14 @@ function todoParse(text) {
 async function todoAsk(prompt) {
   let raw = "";
   try {
-    const r = await fetch("/api/chat", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({message: prompt, stream: false})});
+    const activeChat = getChat();
+    const history = activeChat && Array.isArray(activeChat.msgs)
+      ? activeChat.msgs
+          .filter(m => m && (m.role === "user" || m.role === "assistant") && typeof m.text === "string" && m.text.trim())
+          .slice(-12)
+          .map(m => ({ role: m.role, content: m.text.trim().slice(-3000) }))
+      : [];
+    const r = await fetch("/api/chat", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({message: prompt, history, stream: false})});
     raw = await r.text();
   } catch (_) { raw = ""; }
   let t = String(raw || "").trim();
