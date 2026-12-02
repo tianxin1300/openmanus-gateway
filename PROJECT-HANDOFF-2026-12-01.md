@@ -637,3 +637,11 @@
 - 代码验收基线 `db27dce835c2f8e672485eddf9c597dec3a5d9c1` 的完整 PR workflow [46936760925](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46936760925)：Node 766/766、Playwright 131/131，Pages Preview、GitHub lifecycle、Workbench real GitHub API E2E 全通过。
 - 后续 head `8df01e74a7690639eb356dd79622c0ad86abf5da` 仅包含诊断 workflow/文档变更，尚无该 head 的 CI 运行记录；本次 UCK-CTX-008 加入后需要重新执行 Node/PR workflow。
 - Cloudflare Worker Build 对代码基线 `db27dce` 失败，UUID `9ac9ea2e-2d03-4b0e-b9cb-3fc5723f8283` 的当前构建日志待取证。诊断 workflow 已改为按当前 SHA 动态解析 check/run，不再硬编码旧 Build UUID；必须以实际运行结果确认修复。
+
+
+## 2026-12-03 — Cron Issue Agent 30 分钟调度接入
+
+- Issue Agent 现状审计：`.github/scripts/issue-agent.mjs` 通过 automation/login token 调用 Worker `/v1/chat/completions`，因 OpenAI-compatible 入口已接入 `agentContextBuild()`，可复用同一用户长期记忆；仓库 tree/blob 快照由脚本只读读取，模型只分析，不直接写代码。
+- 每轮只 claim 一个最早的 `bot:ready` Issue；限流/超时会回到 `bot:ready`，仓库上下文不完整时不会标记 done。
+- PR 分支已增加 `schedule: */30 * * * *`，并将 schedule 事件路由到同一单 Issue job。Schedule 仅在默认分支执行，因此 PR 合并前不会自动触碰真实 Issue；保留 concurrency 防止并发轮次。
+- 新增 workflow contract test，需在最新 PR CI 中验证；Issue Agent 仍待补统一 task_id/checkpoint/trace/预算元数据，不能宣称完整 AgentOS 生命周期已完成。

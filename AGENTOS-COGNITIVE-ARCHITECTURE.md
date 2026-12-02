@@ -234,3 +234,11 @@ Memory / Task Writers（受控写入）
 - Dify：仍是外部 Agent adapter，不应把外部会话上下文直接当作内部可信记忆；需补充能力声明、用户映射和工具授权边界。
 - Issue/Cron Agent：仍待确认是否通过共享 AgentRequest/task lifecycle 执行；不可仅因存在 Cron 或 Issue workflow 就认定完成接入。
 - 最新完整验收基线 `db27dce`：Node 766/766、Playwright 131/131，GitHub lifecycle 与 Workbench merge transaction E2E 全通过；当前 Worker Build check 仍失败，UUID `9ac9ea2e-2d03-4b0e-b9cb-3fc5723f8283` 日志待读取。
+
+
+## 2026-12-03 — Issue/Cron Agent 接入校正
+
+- 已存在的 Issue Agent 并非完全独立脑子：`.github/scripts/issue-agent.mjs` 使用 `OPENMANUS_USER_TOKEN` 调用 Worker `/v1/chat/completions`；Worker OpenAI-compatible 入口已调用共享 ContextBuilder，因此 automation/login token 对应的用户记忆会进入模型上下文。
+- Issue Agent 自己通过 GitHub API 读取 repo tree 和精确 blob SHA，并把只读快照显式作为 messages 传入；它只分析，不推送代码/创建 PR/合并/部署。每轮选择一个最早的 `bot:ready` Issue；模型池耗尽回队列，仓库证据不足不标记完成。
+- PR 分支新增 `*/30 * * * *` schedule，并将 schedule 事件接入现有单 Issue job；GitHub schedule 仅在默认分支运行，所以合并前不会触发真实定时处理。Concurrency group 继续防止轮次重叠。
+- 尚未统一：Issue/task id 与 PR/SHA 的结构化 AgentRequest、checkpoint、步骤级 trace、统一预算与恢复状态。当前属于“共享用户记忆 + 显式仓库快照”的部分接入，不是完整 AgentOS lifecycle。

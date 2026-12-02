@@ -1670,3 +1670,12 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 入口阶段状态：Web Chat 已接入；Feishu 因缺少 open_id→账号 user_id 显式绑定仍隔离持久记忆；Code Mode/Code Assist 已接入；OpenAI-compatible API 与 Scheduled Tasks 已接入共享用户上下文，但完整 AgentRequest/预算/工具策略/trace 尚未统一；Dify 保留外部 Agent 边界待补适配声明；Issue/Cron Agent 待接入共享任务契约。
 - 当前 PR head `8df01e74a7690639eb356dd79622c0ad86abf5da` 为诊断工作流与文档更新；其代码测试基线是 `db27dce835c2f8e672485eddf9c597dec3a5d9c1`。新诊断工作流尚未获得本次提交的运行记录。
 - Cloudflare Worker Build 对 `db27dce` 仍失败，Build UUID `9ac9ea2e-2d03-4b0e-b9cb-3fc5723f8283`；当前 Build 原始日志尚未读出，失败根因待取证。旧 Build 的 100 Durable Object namespace 错误不可直接推定为当前 Build 原因。
+
+
+## 2026-12-03 — Cron Issue Agent 与 AgentOS 接入边界
+
+- 已核对 `.github/scripts/issue-agent.mjs`：Issue Agent 通过 `OPENMANUS_USER_TOKEN` 调用 `/v1/chat/completions`；该入口在 Worker 内通过 automation/login token 解析用户，并复用共享 `agentContextBuild()` 的用户记忆上下文。Issue Agent 自身读取 GitHub tree 与精确 blob SHA，按 Issue 选择 1–5 个文件，只做只读分析，不提交/合并/部署。
+- 当前脚本每次只选择一个最早的 `bot:ready` Issue；模型池限流/超时会恢复 `bot:ready` 并记录“全部限流超时，下一轮再试”；仓库上下文无法核验不会标记 `bot:done`。
+- 已在 PR 分支为 `cron-issue-agent.yml` 增加每 30 分钟 schedule（`*/30 * * * *`），并让 schedule 与 workflow_dispatch 共用单 Issue 处理 job。GitHub schedule 只会在默认分支执行，因此本 PR 合并前不会自动处理真实 Issue；现有 concurrency 仍防止同仓库重叠运行。
+- 新增工作流契约测试，核对 schedule、job 条件和单 Issue 处理约束；该测试需随最新 PR CI 实际运行后才能记 PASS。
+- Issue/Cron Agent 仍未完全统一 task_id/checkpoint/budget/trace 契约；当前通过 OpenAI-compatible adapter 获得共享用户记忆，仓库快照则由 Issue Agent 独立读取并作为显式消息上下文传入。
