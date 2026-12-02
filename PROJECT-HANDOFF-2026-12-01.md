@@ -628,3 +628,12 @@
 - 同一 SHA 的 Cloudflare Workers Build check 仍 failure，Build UUID `9ac9ea2e-2d03-4b0e-b9cb-3fc5723f8283`；当前 UUID 原始日志待读取。旧 build 的 100 Durable Object namespace 错误不可直接推定为当前失败原因。
 - 已修复只读日志诊断 workflow 的证据绑定：按当前 `github.sha` 查询 Workers Builds check，校验 SHA 后解析 Build UUID 并读日志，不再硬编码旧 build。该修改提交后需再检查一次诊断 job 输出。
 - 当前阻塞是 Cloudflare Worker Build check，不是 Node/Pages/E2E。保持 PR 不合并、不生产部署，直到当前 Worker Build 原始日志和部署策略明确；不删除 DO/KV 或变更付费计划。冻结 PR #32/#175 不触碰。
+
+## 2026-12-03 — AgentOS 入口接入进展与测试计数
+
+- `agentContextBuild()` 当前已用于 Web Chat、Code Mode、Code Assist、OpenAI-compatible `/v1/chat/completions`（tool_calls + plain-text）、Scheduled Tasks。
+- Scheduled Tasks 通过 KV key `tasks:<user>` 解析 task owner，并传入 `execTaskPrompt(t, env, taskUser)`；新增 UCK-CTX-008 动态 VM 测试，验证 alice/bob 两个任务只读取各自用户上下文，不交叉注入。
+- 入口剩余工作：Feishu 身份显式映射；Dify 外部 Agent adapter 的 trust/capability contract；Issue/Cron Agent 的共享 task/context/budget/checkpoint/trace 接入。
+- 代码验收基线 `db27dce835c2f8e672485eddf9c597dec3a5d9c1` 的完整 PR workflow [46936760925](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46936760925)：Node 766/766、Playwright 131/131，Pages Preview、GitHub lifecycle、Workbench real GitHub API E2E 全通过。
+- 后续 head `8df01e74a7690639eb356dd79622c0ad86abf5da` 仅包含诊断 workflow/文档变更，尚无该 head 的 CI 运行记录；本次 UCK-CTX-008 加入后需要重新执行 Node/PR workflow。
+- Cloudflare Worker Build 对代码基线 `db27dce` 失败，UUID `9ac9ea2e-2d03-4b0e-b9cb-3fc5723f8283` 的当前构建日志待取证。诊断 workflow 已改为按当前 SHA 动态解析 check/run，不再硬编码旧 Build UUID；必须以实际运行结果确认修复。

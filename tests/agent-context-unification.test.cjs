@@ -121,3 +121,60 @@ test('UCK-CTX-007: scheduled tasks resolve their owner from the storage key and 
   assert.match(due, /const taskUser = String\(k\.name \|\| ""\)\.startsWith\("tasks:"\)/);
   assert.match(due, /execTaskPrompt\(t, env, taskUser\)/);
 });
+
+
+test('UCK-CTX-008: scheduled task owner is passed through to the shared memory context without cross-user mixing', async () => {
+  const promptStart = worker.indexOf('async function execTaskPrompt(t, env, user)');
+  const promptEnd = worker.indexOf('async function runDueTasks', promptStart);
+  const dueStart = promptEnd;
+  const dueEnd = worker.indexOf('/* ===== EXP_CORE', dueStart);
+  assert.ok(promptStart >= 0 && promptEnd > promptStart && dueEnd > dueStart);
+
+  const contextCalls = [];
+  const modelCalls = [];
+  const records = new Map([
+    ['tasks:alice', [{ id: 'alice-task', prompt: 'Give me a concise reminder', enabled: true, repeat: 'daily', timezone: 'UTC', last_run_day: '' }]],
+    ['tasks:bob', [{ id: 'bob-task', prompt: 'Give me a concise reminder', enabled: true, repeat: 'daily', timezone: 'UTC', last_run_day: '' }]]
+  ]);
+  const sandbox = {
+    String, Array, RegExp, JSON, Date, Number, Math,
+    routeConnectors: () => [],
+    agentContextBuild: async (_env, input) => {
+      contextCalls.push(input);
+      return { systemPrompt: 'MEMORY_CONTEXT_FOR:' + input.user };
+    },
+    mergeSys: (messages, system) => [{ role: 'system', content: system }, ...messages],
+    tryAllFree: async (messages) => {
+      modelCalls.push(messages);
+      return { text: 'scheduled response' };
+    },
+    stripApiLinks: (text) => ({ text, links: [] }),
+    taskIsDue: () => true,
+    validTz: (value) => value || 'UTC',
+    nowIn: () => ({ day: '2026-12-03' }),
+    nextRunOf: () => Date.now() + 86400000
+  };
+  vm.runInNewContext(
+    worker.slice(promptStart, promptEnd) + '\\n' + worker.slice(dueStart, dueEnd) +
+    '\\nglobalThis.run = runDueTasks;',
+    sandbox
+  );
+  const env = {
+    KV: {
+      list: async () => ({ keys: [{ name: 'tasks:alice' }, { name: 'tasks:bob' }] }),
+      get: async (key) => JSON.parse(JSON.stringify(records.get(key) || [])),
+      put: async (key, value) => records.set(key, JSON.parse(value))
+    }
+  };
+
+  const ran = await sandbox.run(env);
+  assert.equal(ran, 2);
+  assert.deepEqual(contextCalls.map((item) => item.user), ['alice', 'bob']);
+  assert.ok(contextCalls.every((item) => item.channel === 'schedule' && item.includeProjectMemory === false));
+  assert.match(modelCalls[0][0].content, /MEMORY_CONTEXT_FOR:alice/);
+  assert.match(modelCalls[1][0].content, /MEMORY_CONTEXT_FOR:bob/);
+  assert.doesNotMatch(modelCalls[0][0].content, /MEMORY_CONTEXT_FOR:bob/);
+  assert.doesNotMatch(modelCalls[1][0].content, /MEMORY_CONTEXT_FOR:alice/);
+  assert.equal(records.get('tasks:alice')[0].last_status, 'ok');
+  assert.equal(records.get('tasks:bob')[0].last_status, 'ok');
+});

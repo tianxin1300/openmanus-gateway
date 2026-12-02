@@ -193,7 +193,7 @@ Memory / Task Writers（受控写入）
 - **PR 状态**：PR #371 已关闭并由 PR #377 替代。PR #377 当前 head `af4b631a74f7ca8d8175a3f924dc85eef79dda61`，base 为 main `84b68614f22fac57f03f40ef39d712d88e9e126f`，当前 mergeable=true，尚未合并。
 - **当前验证证据**：PR #377 最新 head 的 Cloudflare Pages Preview 成功；Cloudflare Workers Builds check 失败，但同一 Worker Builds check 在基线 main SHA `84b68614f22fac57f03f40ef39d712d88e9e126f` 也失败，因此是已存在的基线红项，不能据此认定本次代码引入回归；该检查没有暴露可读构建日志。当前分支的 Worker 与测试文件已做 JS 语法检查，并在执行环境中对共享上下文 helper 做了动态隔离/预算/脱敏验证；完整 `test-project` Node/Playwright workflow 尚未在该分支实际运行，不能记为 PASS。
 - **真实模型验收限制**：此前 Worker Preview HTTP 200 不等于模型验收通过；真实模型未通过记忆代号用例，隔离 fixture 写入遇 Cloudflare 429。该项为 INCONCLUSIVE/FAIL，不记 PASS。
-- **下一步**：将 OpenAI 兼容 API 入口接入同一 `agentContextBuild()`，并统一其历史过滤与模型预算契约；随后设计 Feishu open_id 到账户 user_id 的显式绑定，再接入 Schedule、Dify 与 Issue/Cron Agent。工具执行与 Code Mode 审批/检查点链继续保留各自的确定性门禁。
+- **下一步**：OpenAI-compatible API 与 Scheduled Tasks 的共享用户上下文接入已实现；下一阶段优先完成 Feishu open_id→账号 user_id 的显式绑定与跨入口纠正验收，再完成 Dify external-agent trust/capability adapter、Issue/Cron Agent 的共享 task/context/budget/checkpoint/trace 接入。工具执行与 Code Mode 审批/检查点链继续保留各自的确定性门禁。
 
 ## 11. 不可违反的实施约束
 
@@ -224,3 +224,13 @@ Memory / Task Writers（受控写入）
 - 诊断工作流现改为按当前 commit SHA 查找并校验 Cloudflare Worker check，再解析 Build UUID 读取日志，避免旧 Build ID 污染当前验收证据。
 - 目前认知内核已在 Web Chat、Code Mode、Code Assist 有限接入；OpenAI-compatible API、Scheduled Tasks、Dify、Issue/Cron Agent 等后续入口仍按架构文档阶段顺序推进，不能宣称统一接入完成。
 - 不以 Pages/Node/E2E 成功覆盖 Worker Build 失败；PR 仍未合并、生产未部署。
+
+## 2026-12-03 — 入口接入范围校正
+
+- Web Chat：已接入共享 ContextBuilder；Feishu 与其共用 `runWorkChat()`，但因尚无 open_id→账号 user_id 映射，Feishu 持久用户记忆继续 fail-closed 隔离。
+- Code Mode / Code Assist：已接入共享 ContextBuilder；代码专属项目历史、仓库文件与写操作审批继续由代码工作流负责，后续需统一 trace/budget 契约。
+- OpenAI-compatible API：`/v1/chat/completions` 的 Function Calling/tool_calls 分支与普通文本分支均使用共享 ContextBuilder；保留 OpenAI 协议和既有 tool_calls 响应形状。
+- Scheduled Tasks：`runDueTasks()` 从 `tasks:<user>` KV key 解析 owner，并传入 `execTaskPrompt()`；任务提示词通过共享 ContextBuilder 读取该用户上下文。新增动态 UCK-CTX-008 测试覆盖两个 owner 的隔离。
+- Dify：仍是外部 Agent adapter，不应把外部会话上下文直接当作内部可信记忆；需补充能力声明、用户映射和工具授权边界。
+- Issue/Cron Agent：仍待确认是否通过共享 AgentRequest/task lifecycle 执行；不可仅因存在 Cron 或 Issue workflow 就认定完成接入。
+- 最新完整验收基线 `db27dce`：Node 766/766、Playwright 131/131，GitHub lifecycle 与 Workbench merge transaction E2E 全通过；当前 Worker Build check 仍失败，UUID `9ac9ea2e-2d03-4b0e-b9cb-3fc5723f8283` 日志待读取。

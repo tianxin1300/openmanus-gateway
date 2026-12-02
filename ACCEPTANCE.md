@@ -1658,3 +1658,12 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 旧 build `11b35f41-c50d-4f4f-8900-4fc33c023b07` 对应旧 commit `5ec88de`，其 `npm run build` 成功但 `wrangler preview` 因 Workers Free 100 Durable Object namespaces 限额失败（code 10067）。这只适用于旧 build，不可直接归因当前 UUID。
 - 修复只读诊断工作流：不再硬编码旧 commit/Build UUID；对本次 `github.sha` 查询同 SHA 的 `Workers Builds:` check，校验 `head_sha` 后从 check details URL 提取 Build UUID，再读取 Cloudflare metadata/logs。只读查询，不创建 Worker/DO/KV 资源。
 - PR 未合并、生产未部署；不删除 Durable Object，不改生产资源，不触碰冻结 PR #32/#175。
+
+## 2026-12-03 — AgentOS 阶段进展补充（PR #377）
+
+- 本轮完整 PR 验收 run `46936760925`：Node `npm test` 为 **766/766**；四组移动端 Playwright 为 **131/131**（iPhone 14 Chromium 32、iPhone 14 WebKit 33、iPhone 13 Pro WebKit 33、iPad 9 WebKit 33）；Pages Preview HTTP 200 且 Chromium 连续两次 ready。
+- 同一轮 GitHub lifecycle 与 Workbench merge transaction E2E 均通过；Workbench 验证真实 GitHub API 成功合并、CAS 并发冲突拒绝、main SHA 不变、临时 refs 清理。
+- 共享 ContextBuilder 接入范围不止 Web/Code：OpenAI-compatible `/v1/chat/completions` 的 tool_calls 和 plain-text 两条路径均调用它；Scheduled Tasks 从 `tasks:<user>` key 提取 owner，再将该用户传入 `execTaskPrompt`，并注入对应用户上下文。新增 UCK-CTX-008 动态隔离测试覆盖两名任务 owner 不串记忆。
+- 入口阶段状态：Web Chat 已接入；Feishu 因缺少 open_id→账号 user_id 显式绑定仍隔离持久记忆；Code Mode/Code Assist 已接入；OpenAI-compatible API 与 Scheduled Tasks 已接入共享用户上下文，但完整 AgentRequest/预算/工具策略/trace 尚未统一；Dify 保留外部 Agent 边界待补适配声明；Issue/Cron Agent 待接入共享任务契约。
+- 当前 PR head `8df01e74a7690639eb356dd79622c0ad86abf5da` 为诊断工作流与文档更新；其代码测试基线是 `db27dce835c2f8e672485eddf9c597dec3a5d9c1`。新诊断工作流尚未获得本次提交的运行记录。
+- Cloudflare Worker Build 对 `db27dce` 仍失败，Build UUID `9ac9ea2e-2d03-4b0e-b9cb-3fc5723f8283`；当前 Build 原始日志尚未读出，失败根因待取证。旧 Build 的 100 Durable Object namespace 错误不可直接推定为当前 Build 原因。
