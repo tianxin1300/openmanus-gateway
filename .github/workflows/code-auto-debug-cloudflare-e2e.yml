@@ -109,13 +109,13 @@ jobs:
           npx --yes wrangler@4 deploy --config wrangler.code-auto-debug-e2e.toml > /tmp/code-auto-debug-worker-deploy.log 2>&1
           DEPLOY_STATUS=$?
           set -e
+          if [ "$DEPLOY_STATUS" -eq 0 ]; then echo "DO_PROVISIONED=true" >> "$GITHUB_ENV"; fi
           if ! node scripts/secret-canary-scan.mjs --paths /tmp/code-auto-debug-worker-deploy.log; then
             echo "::error::Initial Worker deploy output failed secret-canary inspection; captured output was withheld."
             exit 1
           fi
           cat /tmp/code-auto-debug-worker-deploy.log
           if [ "$DEPLOY_STATUS" -ne 0 ]; then exit "$DEPLOY_STATUS"; fi
-          echo "DO_PROVISIONED=true" >> "$GITHUB_ENV"
           put_secret() {
             local config="$1" key="$2" value="$3"
             local log_file="/tmp/wrangler-secret-${key}.log" status=1
@@ -192,6 +192,7 @@ jobs:
           fi
           if [ -n "${WORKER_NAME:-}" ] && [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
             CLEANUP_FAILED=0
+            CLEANUP_OUTPUT_UNSAFE=0
             if [ "${DO_PROVISIONED:-false}" = "true" ]; then
               cat > wrangler.code-auto-debug-cleanup.toml <<EOF
           name = "$WORKER_NAME"
@@ -213,13 +214,13 @@ jobs:
               set -e
               if ! node scripts/secret-canary-scan.mjs --paths /tmp/code-auto-debug-cleanup.log; then
                 echo "::error::Cleanup deploy output failed secret-canary inspection; captured output was withheld."
-                CLEANUP_FAILED=1
+                CLEANUP_OUTPUT_UNSAFE=1
               else
                 cat /tmp/code-auto-debug-cleanup.log
-                if [ "$CLEANUP_DEPLOY_STATUS" -ne 0 ]; then
-                  echo "::error::Durable Object cleanup migration failed; preserving the isolated Worker."
-                  CLEANUP_FAILED=1
-                fi
+              fi
+              if [ "$CLEANUP_DEPLOY_STATUS" -ne 0 ]; then
+                echo "::error::Durable Object cleanup migration failed; preserving the isolated Worker."
+                CLEANUP_FAILED=1
               fi
             fi
             if [ "$CLEANUP_FAILED" = "0" ]; then
@@ -234,6 +235,7 @@ jobs:
               fi
             fi
             rm -f wrangler.code-auto-debug-e2e.toml wrangler.code-auto-debug-cleanup.toml
+            if [ "$CLEANUP_OUTPUT_UNSAFE" != "0" ]; then CLEANUP_FAILED=1; fi
             if [ "$CLEANUP_FAILED" != "0" ]; then exit 1; fi
             echo "PASS: isolated Worker and all three Durable Objects cleanup completed."
           fi
