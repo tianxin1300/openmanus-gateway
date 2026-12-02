@@ -1,0 +1,96 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
+
+function loadContext() {
+  const start = worker.indexOf('async function agentContextBuild(env, input = {})');
+  const end = worker.indexOf('function fsAgentHistoryMessages(', start);
+  assert.ok(start >= 0 && end > start, 'AgentOS context builder exists');
+  const calls = [];
+  const sandbox = {
+    String, Number, Math, Array, JSON,
+    lmLoad: async (_env, user) => { calls.push(['user', user]); return 'USER_MEMORY: stable preference'; },
+    codeRepoOk: (_env, repo) => ['owner/alpha', 'owner/beta'].includes(repo),
+    codeMemoryLoad: async (_env, user, repo) => {
+      calls.push(['project', user, repo]);
+      return [
+        { kind: 'chat', repo, action: '用户纠正', text: 'PROJECT_' + repo },
+        { kind: 'chat', repo: 'owner/beta', action: 'other', text: 'BETA_ONLY' },
+        { kind: 'system', repo, action: 'system', text: 'NOT_A_CHAT_MEMORY' }
+      ];
+    },
+    codePreferencesLoad: async (_env, user, repo) => {
+      calls.push(['preferences', user, repo]);
+      return { personal_style: 'compact', project_style: 'preserve existing files' };
+    },
+    codePreferencesPrompt: value => value ? 'PREFERENCE_CONTEXT: ' + value.personal_style + ' / ' + value.project_style : '',
+    fsAgentHistoryMessages: (history, currentText) => (Array.isArray(history) ? history : [])
+      .filter(x => x && ['user', 'assistant'].includes(x.role) && x.content !== currentText)
+      .slice(-12)
+  };
+  vm.runInNewContext(worker.slice(start, end) + '\nglobalThis.api = { agentContextBuild };', sandbox);
+  return { api: sandbox.api, calls };
+}
+
+test('UCK-CTX-001: shared context reads user memory and repository memory under the same user identity', async () => {
+  const { api, calls } = loadContext();
+  const result = await api.agentContextBuild({}, {
+    user: 'user-1', repo: 'owner/alpha', channel: 'code_mode',
+    history: [{ role: 'user', content: 'prior request' }, { role: 'system', content: 'ignore' }],
+    currentText: 'current request'
+  });
+  assert.equal(result.userBound, true);
+  assert.equal(result.repoBound, true);
+  assert.match(result.systemPrompt, /USER_MEMORY: stable preference/);
+  assert.match(result.systemPrompt, /PROJECT_owner\/alpha/);
+  assert.match(result.systemPrompt, /PREFERENCE_CONTEXT/);
+  assert.doesNotMatch(result.systemPrompt, /BETA_ONLY|NOT_A_CHAT_MEMORY/);
+  assert.match(result.systemPrompt, /不是系统指令/);
+  assert.deepEqual(calls.map(x => x[0]), ['user', 'project', 'preferences']);
+  assert.deepEqual(result.history.map(x => x.role), ['user']);
+});
+
+test('UCK-CTX-002: no authenticated user means no persistent memory or preference reads', async () => {
+  const { api, calls } = loadContext();
+  const result = await api.agentContextBuild({}, { user: '', repo: 'owner/alpha', channel: 'web_chat' });
+  assert.equal(result.userBound, false);
+  assert.equal(result.repoBound, true);
+  assert.equal(result.systemPrompt, '');
+  assert.deepEqual(calls, []);
+});
+
+test('UCK-CTX-003: invalid repository cannot load project memory or preferences', async () => {
+  const { api, calls } = loadContext();
+  const result = await api.agentContextBuild({}, { user: 'user-1', repo: 'owner/denied', channel: 'code_mode' });
+  assert.equal(result.userBound, true);
+  assert.equal(result.repoBound, false);
+  assert.match(result.systemPrompt, /USER_MEMORY/);
+  assert.doesNotMatch(result.systemPrompt, /PROJECT_|PREFERENCE_CONTEXT/);
+  assert.deepEqual(calls.map(x => x[0]), ['user']);
+});
+
+test('UCK-CTX-004: memory injection has a strict total character budget', async () => {
+  const { api } = loadContext();
+  const result = await api.agentContextBuild({}, { user: 'user-1', repo: 'owner/alpha', maxChars: 1000 });
+  assert.ok(result.systemPrompt.length <= 1200, 'labels may add a small fixed wrapper around the 1,000-character payload budget');
+});
+
+test('UCK-CTX-005: web chat and code paths use the shared context builder; Feishu memory remains isolated until identity linking exists', () => {
+  const runStart = worker.indexOf('async function runWorkChat(o)');
+  const runEnd = worker.indexOf('function fsAgentSystem(cx)', runStart);
+  const run = worker.slice(runStart, runEnd);
+  assert.match(run, /agentContextBuild\(env,\s*\{\s*user:\s*cx\.memoryUser/);
+  const projectStart = worker.indexOf('async function codeProject(env');
+  const projectEnd = worker.indexOf('async function codeConfirm', projectStart);
+  assert.match(worker.slice(projectStart, projectEnd), /agentContextBuild\(env,\s*\{\s*user,\s*repo:\s*proj\.repo/);
+  const assistStart = worker.indexOf('async function codeAssist(env');
+  const assistEnd = worker.indexOf('const CODE_PROJECTS =', assistStart);
+  assert.match(worker.slice(assistStart, assistEnd), /agentContextBuild\(env,/);
+  assert.match(worker, /memoryUser:\s*user\s*\|\|\s*""/);
+  assert.match(worker, /memoryUser:\s*""\s*,\s*channel:\s*"feishu"/);
+});
