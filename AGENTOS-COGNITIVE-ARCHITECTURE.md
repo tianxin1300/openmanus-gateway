@@ -5,7 +5,7 @@
 
 
 > 更新时间：2026-12-03  
-> 审计基线：`main` = `84b68614f22fac57f03f40ef39d712d88e9e126f`  
+> 审计基线：`main` = `ce241bed0fe19a09eae59665aef47efc9c77e6c5`（2026-12-03 当前核对）  
 > 目标：让聚合体的不同入口共享一致的上下文、记忆、规划、工具策略、执行状态与恢复能力。  
 > 本文是架构目标与当前代码审计记录，不把规划写成已实现，也不把 CI 通过写成真实模型验收通过。
 
@@ -17,25 +17,25 @@
 
 统一的是认知与安全契约，不是强迫所有入口使用同一个 HTTP endpoint，也不是把所有工具权限合并成一张无差别工具表。入口适配器可以不同；身份、上下文格式、记忆规则、模型调用约束、工具授权、任务状态和评测标准必须一致。
 
-## 2. 当前入口审计（main 基线）
+## 2. 当前入口审计（main 基线 ce241bed）
 
-| 入口 | 当前调用链 | 已有能力 | 与统一认知链的差距 |
+| 入口 | 当前调用链 | 已有能力 | 当前缺口 / 边界 |
 |---|---|---|---|
-| 网页主聊天 `/api/chat` | HTTP handler → `runWorkChat()` → `fsLLMMsgs()` + `FS_TOOLS` | 有界多轮 history；多步工具循环；任务/待确认状态 | main 基线中未统一注入 `lmLoad()` 用户长期记忆；项目上下文需要显式绑定 |
-| 飞书消息 | `fsAgentRun()` → `runWorkChat()` | 与网页主聊天共用提示词、模型轮换和工具表；独立飞书身份/消息适配 | 会话身份映射与网页 user ID 的长期记忆归属需要显式定义，不能把 open_id 直接当作全局用户 ID |
-| Code Mode 项目修改 | `codeChatEntry()` → `codeProject()` → 专用代码生成/验证/预览链 | 项目白名单、任务 ID、项目全景、权限、审核、检查点和验证链 | 不调用 `runWorkChat()`；自己的上下文拼装、模型循环和工具流程，需要共享认知上下文与安全契约 |
-| Code Assist | `codeChatEntry()` → `codeAssist()` → `codeLLM()` | 用户+仓库隔离的代码记忆、偏好、最近历史 | 与主聊天模型/工具循环分离；是单独代码生成路径，不继承统一计划/任务状态 |
-| OpenAI 兼容聊天 API | `/v1/chat/completions` → `lmUserOf()` → `agentContextBuild()` → `agToolChat()` / `tryAllFree()` | 已复用统一用户记忆读取与脱敏上下文；保留 OpenAI 协议、tool calling、模型回退和连接器路由 | 已共享记忆读取层，但消息/工具循环仍为协议适配器；项目记忆需显式 repo scope，任务 checkpoint/反思恢复未统一 |
-| Dify Agent 工具入口 | `agentRoutes()` → `difyChat()` | 外部 Dify 会话与工具应用 | 把认知委托给外部 Dify；需明确这是外部 Agent 适配器，不应伪装成内部共享内核已覆盖 |
-| 定时任务 | `execTaskPrompt()` → `agentContextBuild(channel=schedule)` → `tryAllFree()` | 已复用统一用户记忆读取（关闭项目记忆/偏好），保留定时触发、连接器增强和结果归档 | 当前仍是单轮任务执行器；没有完整会话历史、共享计划/工具循环和 checkpoint 恢复 |
-| Issue/Cron 自动化 | GitHub Actions / Issue Agent 工作流与脚本 | 可按 Issue 调度任务、日志和重试策略（以当前工作流代码为准） | 需要确认它是否调用 Worker 统一 Agent API；未证明前按独立执行器记账，不宣称已共享内核 |
+| 网页主聊天 | /api/chat → runWorkChat() → agentContextBuild() → FS_TOOLS | 共享用户记忆、项目记忆、偏好与有界历史；多步工具循环 | KV 读取失败仍有静默降级；记忆 append 必须防止读失败后覆盖旧数据 |
+| 飞书消息 | fsAgentRun() → runWorkChat() | 与网页共享认知上下文和工具循环；PR #389 已完成 open_id 到稳定账号 user_id 显式绑定 | 跨入口真实模型纠正等价性待验；群会话与账号记忆继续按隔离边界处理 |
+| Code Mode / Code Assist | codeChatEntry() → codeProject() / codeAssist() | 已接入 ContextBuilder；项目白名单、task_id、Manifest、审核、checkpoint、Preview/验证链 | 专用执行器保留；计划/trace/budget 与其他入口尚未统一 |
+| OpenAI 兼容 API | /v1/chat/completions → agentContextBuild() → agToolChat()/tryAllFree() | tool_calls 与 plain-text 共用用户上下文；保留 OpenAI 协议和既有模型回退 | 项目 scope、task checkpoint、统一 trace/recovery 尚未闭环 |
+| Dify 工具适配 | agentRoutes() /api/translate | PR #385 第一轮加入能力表、Bearer 身份边界、固定 AGENT_USER 服务主体 | Dify 最终用户没有动态映射；Worker 真实运行时反绕过、完整类型 schema、任务级 scope 和一次性破坏性审批仍待验收 |
+| Scheduled Tasks | execTaskPrompt() → agentContextBuild(channel=schedule) | 使用任务 owner 读取用户上下文；关闭项目记忆/偏好；有任务结果归档 | 仍是单轮执行器；共享计划、工具策略和 checkpoint 恢复不完整 |
+| Issue/Cron Agent | GitHub Actions → issue-agent.mjs → /v1/chat/completions | 复用用户上下文；GitHub tree/blob 只读快照；每轮一个 Issue | 尚无统一 task_id/checkpoint/step trace；直接 HTTP 429 尚未进入回队列路径 |
 
 ### 2.1 关键结论
 
-1. **网页主聊天与飞书已经共享 `runWorkChat()`**，这是现有可复用的多步工具 Agent 核心。
-2. **统一认知内核不要求所有入口走 `runWorkChat()`**：OpenAI 兼容 API 与定时任务已接入共享 `agentContextBuild()`；Code Mode / Code Assist 本批接入；它们仍保留协议/执行器专用循环。Dify 与 Issue/Cron Agent 尚未证明接入。
-3. **记忆目前是分域存在的**：`lmLoad()` 的用户聊天/待办/笔记记忆、`codeMemoryLoad()` 的用户+仓库记忆、Code Preferences、项目全景、任务 checkpoint 各有不同键和用途。不能简单把这些数据拼成一段 system prompt。
-4. 统一内核必须先统一“上下文协议、策略边界和执行状态”，再逐入口接入；不应第一步就把 Code Mode 的专用审核/提交工作流改写成普通聊天工具循环。
+1. PR #377 统一认知上下文已合并进入 main：Web Chat、Code Mode、Code Assist、OpenAI-compatible API 和 Scheduled Tasks 复用 agentContextBuild()；Feishu 与 Web Chat 共用 runWorkChat()。
+2. PR #389 Feishu 身份绑定已合并：稳定账号映射由服务端维护；不再把缺少 open_id 到 user_id 映射当作当前阻塞。
+3. Dify 仍是 external-agent adapter，不等于内部统一 Agent：PR #385 正在补服务端工具能力和身份边界；服务密钥固定映射到 AGENT_USER，不代表 Dify 最终用户。
+4. Issue/Cron 已部分复用共享用户上下文，但任务生命周期未统一：只读仓库快照与单 Issue 队列已有实现；task_id、checkpoint、trace、预算与恢复仍需补齐。
+5. 五层能力是现有 UCK-01～12 的归类视图，不增加新的 14 项工作台目标，也不替代 UCK 验收标准。
 
 ## 3. 目标架构
 
@@ -183,17 +183,29 @@ Memory / Task Writers（受控写入）
 - 真实模型评测：记忆、纠正、计划质量、工具选择、失败恢复；记录模型来源、请求摘要、结果、SHA、Run ID。模型未按期望行为执行就记 FAIL/INCONCLUSIVE，不得由 mock 代替。
 - 外部 Preview：优先用现有 Pages Preview；Cloudflare Worker Preview 如遇 Free 额度/DO 绑定限制，不重复创建资源，不写生产 KV。
 
-## 10. 当前实施状态
+## 10. 当前实施状态（2026-12-03 快照）
 
-- **已验证**：网页主聊天与飞书消息共用 `runWorkChat()`；PR #353 已完成多轮历史与真实模型基础验收（见项目交接记录）。
-- **已存在但分散**：用户级 `lmLoad()`、代码用户+仓库记忆、偏好、项目全景、任务 checkpoint、不同入口的模型调用。
-- **部分统一**：Web Chat/Feishu 的共享 `runWorkChat()`；Code Mode/Code Assist、OpenAI API、Schedule 已复用共享 ContextBuilder，但入口身份、项目 scope、模型预算、工具策略、任务 checkpoint 与 trace 尚未完全统一。Dify 与 Issue/Cron Agent 尚未接入。
-- **第一条共享上下文垂直切片已实现于 PR #377 分支**：`agentContextBuild()` 已接入 `runWorkChat()`、`codeProject()` 和 `codeAssist()`。同一已认证 user ID 下可读取用户长期记忆；项目执行可额外读取当前 user+repo 项目记忆与偏好；总上下文预算上限 8,000 字符；记忆内容经 secret redaction 并以“不可信历史数据”边界注入；该 helper 不写 KV、不新增记忆键、不新增模型列表。
-- **身份隔离边界**：网页 `/api/chat` 仅使用服务端认证用户作为 memoryUser，匿名请求的 `who` 不作为持久身份。飞书入口暂不读取用户长期记忆，避免将群内多个 open_id 错误合并到 `AGENT_USER`；需先实现显式身份绑定，才能安全共享到网页账号。
-- **PR 状态**：PR #371 已关闭并由 PR #377 替代。PR #377 当前 head `af4b631a74f7ca8d8175a3f924dc85eef79dda61`，base 为 main `84b68614f22fac57f03f40ef39d712d88e9e126f`，当前 mergeable=true，尚未合并。
-- **当前验证证据**：PR #377 最新 head 的 Cloudflare Pages Preview 成功；Cloudflare Workers Builds check 失败，但同一 Worker Builds check 在基线 main SHA `84b68614f22fac57f03f40ef39d712d88e9e126f` 也失败，因此是已存在的基线红项，不能据此认定本次代码引入回归；该检查没有暴露可读构建日志。当前分支的 Worker 与测试文件已做 JS 语法检查，并在执行环境中对共享上下文 helper 做了动态隔离/预算/脱敏验证；完整 `test-project` Node/Playwright workflow 尚未在该分支实际运行，不能记为 PASS。
-- **真实模型验收限制**：此前 Worker Preview HTTP 200 不等于模型验收通过；真实模型未通过记忆代号用例，隔离 fixture 写入遇 Cloudflare 429。该项为 INCONCLUSIVE/FAIL，不记 PASS。
-- **下一步**：OpenAI-compatible API 与 Scheduled Tasks 的共享用户上下文接入已实现；下一阶段优先完成 Feishu open_id→账号 user_id 的显式绑定与跨入口纠正验收，再完成 Dify external-agent trust/capability adapter、Issue/Cron Agent 的共享 task/context/budget/checkpoint/trace 接入。工具执行与 Code Mode 审批/检查点链继续保留各自的确定性门禁。
+| 五层能力 | 当前状态 | 已有实现 / 证据 | 尚未闭环 |
+|---|---|---|---|
+| 1. 理解与记忆 | 部分完成 | PR #377 ContextBuilder 已合并；PR #389 Feishu 身份绑定已合并；PR #353 隔离真实模型 4 次请求通过记忆、纠正、下一轮保持 | KV 读取失败静默降级；lmSaveChat()/codeMemoryAppend() 可能在读取失败后覆盖旧记忆；跨入口真实模型等价性待验 |
+| 2. 推理与规划 | 部分完成 | PR #353 真实模型三步只读规划通过；runWorkChat() 多步工具循环；Code Mode task Manifest 与约束 | 尚无跨入口统一 Plan/依赖/风险/状态契约；复杂任务质量评测待做 |
+| 3. 行动与协作 | 整改中 | Code Mode 已有项目白名单、审核、checkpoint；PR #385 增加 FS_TOOLS 执行门禁、Dify capability table 与固定服务身份 | PR #385 上一 SHA 完整 E2E 已通过，但 Worker Builds 外部检查失败且日志不可读；真实 Worker 反绕过、完整参数 schema、任务级 scope/审批仍待验证 |
+| 4. 反思与恢复 | 部分完成 | Code Mode 有限调试、checkpoint/rollback；模型调用有 deadline/步数上限；Issue Agent 有超时/池耗尽回队列 | Issue Agent 对直接 HTTP 429 尚未回队列；跨入口错误分类、重试预算和恢复状态未统一 |
+| 5. 持续学习与交付 | 部分完成 | 用户记忆、项目记忆、偏好、task_id、Verification Result、Delivery Evidence 和 Workbench 交付链已存在 | 记忆读取失败保护；Issue/Cron task_id/checkpoint/trace/预算生命周期；反馈更新与记忆编辑闭环 |
+
+### 五层与现有 UCK 验收项的对应关系
+
+| 能力层 | 对应现有 UCK |
+|---|---|
+| 理解与记忆 | UCK-01～04、UCK-10 |
+| 推理与规划 | UCK-05～06 |
+| 行动与协作 | UCK-07、UCK-12 |
+| 反思与恢复 | UCK-08～09、UCK-11 |
+| 持续学习与交付 | UCK-09～11 |
+
+最新证据：PR #377 已合并（merge SHA 90e5113ef83fc1264dfae59f3e9ce7f21c60431a）；PR #389 已合并（merge SHA d9478757eb752efb511f172945d2da39bb0ae8fe）。PR #385 上一完整验收 head cba938259ec02f3a51a82a0a816484cef855cd2b 的 test-project Run 46994682516 通过 815/815 Node tests、Build、四设备 Playwright、GitHub lifecycle、Workbench merge transaction 与 secret-canary；Pages Preview https://35f721e7.zhineng-et5.pages.dev HTTP 200。该 head 的 Cloudflare Workers Builds check Build UUID 60c19dec-82b2-421c-8dae-e6cf185e17ac 为 failure，GitHub 摘要未提供原始错误日志，根因未确认；因此不得记为 Worker runtime 已验收，也未合并/生产部署。当前后续修复提交尚待重新验收。
+
+下一步顺序：先修 PR #385 的参数别名兼容与非对象请求体 fail-closed，再对最新 head 重新验收；随后修复记忆 KV 读取失败后的静默降级与覆盖风险，再补 Issue Agent 429 回队列和统一 task lifecycle。工作台 14 项和其他独立审计清单不得并入 AgentOS 五层完成度。
 
 ## 11. 不可违反的实施约束
 

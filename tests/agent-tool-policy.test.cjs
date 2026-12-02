@@ -89,3 +89,14 @@ test('TOOL-POLICY-007: runtime executor blocks side effects for malformed and un
   assert.equal(valid.ok, true);
   assert.equal(calls, 1);
 });
+
+
+test('TOOL-POLICY-008: real search_messages contract preserves chat_id as a valid alias', () => {
+  assert.match(worker, /name: "search_messages"[\s\S]{0,1200}params: "keyword:[^"]*chat \/ chat_id:/);
+  const tool = {
+    name: 'search_messages',
+    params: 'keyword: search term; chat / chat_id: group name or group id; from / to: date range'
+  };
+  assert.equal(policyFor(tool, { keyword: '报销', chat_id: 'oc_123' }).ok, true);
+  assert.equal(policyFor(tool, { keyword: '报销', chat: '项目群' }).ok, true);
+});

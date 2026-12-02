@@ -9597,7 +9597,7 @@ const FS_TOOLS = [
   { name: "read_minutes", slow: true, ack: "…正在读会议妙记", desc: "读会议妙记的文字记录，用来总结会议 / 提取待办。用户没给妙记链接就不填：工具会在当前群最近的消息里找妙记链接，找到多个会列出来让你问用户。", params: "url: 妙记链接（可选）; minute_token: 妙记 token（可选，链接里 /minutes/ 后面那段）", run: fsTMinutes },
   { name: "create_group", write: true, slow: true, ack: "…正在建群", danger: (a) => (Array.isArray(a && a.members) && a.members.length ? a.members : ["sender"]).every((x) => FS_MEMBER_RE.test(String(x).trim())), desc: "建一个飞书群并把人拉进去（发消息的人默认在里面）。危险操作。", params: "name: 群名（没说就自己起一个，如“临时群”）; members: 成员数组，发消息的人写 \"sender\"，别人写 open_id（先用 find_person 查；不给 = [\"sender\"]）; description: 群描述（可选）", confirmText: (a, cx) => { if (!String(a.name || "").trim()) a.name = "临时群 " + fsFullStamp(Date.now()).slice(5); const ids = fsMemberIds(cx, Array.isArray(a.members) && a.members.length ? a.members : ["sender"]); return "建群「" + String(a.name).slice(0, 40) + "」，成员：" + (ids.err ? "（成员有问题）" : ids.disp.join("、")); }, run: fsTGroupCreate },
   { name: "add_to_group", write: true, danger: (a) => !!(a && String(a.chat_id || a.chat || a.chat_name || "").trim()) && Array.isArray(a.members) && a.members.length > 0 && a.members.every((x) => FS_MEMBER_RE.test(String(x).trim())), desc: "把人拉进已有的群（机器人要在那个群里）。危险操作。", params: "chat: 群名（或 chat_id: oc_ 开头）; members: 成员数组，发消息的人写 \"sender\"，别人写 open_id（先用 find_person 查）", confirmText: (a, cx) => { const ids = fsMemberIds(cx, a.members); return "把 " + (ids.err ? "这些人" : ids.disp.join("、")) + " 拉进群「" + (fsSafeOut({ title: a.chat || a.chat_name }).title || "所选群") + "」"; }, run: fsTGroupAdd },
-  { name: "search_messages", desc: "搜群聊天记录：在一个群里按关键词找历史消息（机器人要在那个群里）。keyword 必须是用户话里要找的具体词（如“报销”“会议时间”）；用户没说找什么词，就问“搜哪个关键词？”，不准拿“搜聊天记录”这类指令用语本身当 keyword。没指定群 = 当前这个群；时间不给就往回翻最近 200 条，结果里会写明查到哪天为止。", params: "keyword: 关键词（用户要找的具体词，不是指令原话）. 必填; chat: 群名（可选）或 chat_id; from / to: 时间范围 \"YYYY-MM-DD\"（可选）", run: fsTSearchMsgs },
+  { name: "search_messages", desc: "搜群聊天记录：在一个群里按关键词找历史消息（机器人要在那个群里）。keyword 必须是用户话里要找的具体词（如“报销”“会议时间”）；用户没说找什么词，就问“搜哪个关键词？”，不准拿“搜聊天记录”这类指令用语本身当 keyword。没指定群 = 当前这个群；时间不给就往回翻最近 200 条，结果里会写明查到哪天为止。", params: "keyword: 关键词（用户要找的具体词，不是指令原话）. 必填; chat / chat_id: 群名或群 ID（可选）; from / to: 时间范围 \"YYYY-MM-DD\"（可选）", run: fsTSearchMsgs },
   { name: "read_drive_file", slow: true, ack: "…正在读文件", desc: "读云盘文件 / 在线文档的内容（Word / PDF / Excel / 文本 / docx 文档 / 知识库页面）。token 来自 search_drive / search_docs，不要向用户要。读完后回复里必须带该文件的链接（工具结果里接口返回的那个，写成 标题+链接）；接口没返回链接就明说，不许说“可点击”却不给链接。", params: "file_token: 文件 token（来自搜索结果）; type: 搜索结果里的类型（file / docx / wiki 等）; url: 或直接给飞书链接", run: fsTReadFile },
   { name: "upload_drive_file", write: true, slow: true, ack: "…正在上传文件", desc: "把一段文字内容存成云盘里的文件（txt / md / csv 等），传完授权给发消息的人。只能传文字内容。", params: "name: 文件名（带扩展名，如 会议纪要.md）; content: 文本内容; folder_token: 文件夹 token（可选，不给 = 应用的默认文件夹）", run: fsTUpload },
   { name: "delete_drive_file", write: true, danger: (a) => !!(a && String(a.file_token || a.token || "").trim()), desc: "删除云盘文件。危险操作。先 search_drive 找到、把要删的列给用户，用户选定后再删；token 来自搜索结果。", params: "file_token: 文件 token; type: 类型（file / docx / sheet / bitable / folder 等，默认 file；用搜索结果里的类型）; name: 文件名（仅用于确认问句）", confirmText: (a) => "删除云盘" + (String(a.type).toLowerCase() === "folder" ? "文件夹" : "文件") + "「" + (fsSafeOut({ file_name: a.name }).file_name || "所选文件") + "」，删除后不一定能恢复", run: fsTDelFile },
@@ -9755,7 +9755,7 @@ async function runWorkChat(o) {
     const d = fsAgentParse(raw); msgs.push({ role: "assistant", content: raw }); decided = true;
     if (!d) { if (++bad > 1) break; msgs.push({ role: "user", content: "[系统] 你的输出不是合法 JSON。只输出一个 JSON 对象：{\"tool\":..,\"args\":{..}} 或 {\"reply\":\"..\"}。" }); continue; }
     if (!d.tool) { reply = d.reply; awaiting = !!d.awaiting; taskDone = !!d.taskDone; taskNote = d.task || ""; taskIntent = d.intent && typeof d.intent === "object" ? d.intent : null; break; }
-    const tool = FS_TOOLS.find((x) => x.name === d.tool);      // 完整工具表，不筛、不白名单；名字不对才退回
+    const tool = FS_TOOLS.find((x) => x.name === d.tool);      // 模型可见完整工具表；执行前由 fsToolPolicyCheck 做服务端登记/参数校验
     if (!tool) { msgs.push({ role: "user", content: "[系统] 没有叫「" + d.tool + "」的工具。可用工具见【工具】列表，请重新输出 JSON。" }); continue; }
     const res = await fsAgentExec(cx, tool, d.args, d.confirmed);
     cx.steps.push({ tool: tool.name, ok: !!res.ok, text: res.text, wikiSpaces: res.wikiSpaces, held: !!res.held, args: d.args || {}, w: fsIsWrite(tool, d.args || {}) });
@@ -9776,7 +9776,7 @@ async function runWorkChat(o) {
 function fsAgentSystem(cx) {
   const now = Date.now(), tom = fsFullStamp(now + 86400e3).slice(0, 10), T = cx.T, N = T.list.length;
   const tn = T.err ? "（配置有误：" + T.err + "）" : T.list.map((x, i) => (i + 1) + "." + x.name + (x.group ? "（组：" + x.group + "）" : "")).join("、");
-  const spec = workToolSpec(FS_TOOLS);      // v99y：完整工具表原样给模型，不筛不白名单
+  const spec = workToolSpec(FS_TOOLS);      // 模型可见完整工具表；执行端由 fsToolPolicyCheck 二次门禁
   let s = "你是 OpenManus，前端聊天和飞书群共用这一个脑子：同一份提示词、同一张工具表。用下面的工具替用户办事，选哪个工具由你按用户的意思自己定。系统提示里的规则全部适用（若本轮系统提示只有本段，就按本段执行）；下面【工具】列表就是本轮实际可用的工具契约（<tools> 里列的网关工具以这张表为准，表里没有的就不存在）。\n"
     + "【通用规则·最先适用，所有工具一样】用户没给时间、没给表名、没给范围时，不要默认今天 / 默认第一张表 / 默认某一个。二选一：先调只读工具查一个更宽的范围，把查到的列出来问用户确认；或直接问用户是哪个范围。不要自己默认一个小范围就去执行；查到 0 条只说明你猜的范围里没有，不是“没有”。也不要反过来一直向用户要 ID / 编号（ID 由你自己先查出来）。\n"
     + "现在（北京时间）：" + fsFullStamp(now) + " 星期" + fsWd(now) + "；明天=" + tom + "。发消息的人由系统自动识别（建日程时强制加为参与人）。\n"
@@ -10560,7 +10560,8 @@ async function agentRoutes(request, env, url, path) {
   if (!user) return json({ ok: false, msg: "未登录或服务密钥不正确" }, 401);
   if (servicePrincipal && capability.startsWith("account:")) return json({ ok: false, msg: "当前 Dify 工具服务身份没有此操作的账号级权限" }, 403);
   if (!env.KV) return json({ ok: false, msg: "KV 没有绑定" }, 500);
-  const b = await request.json().catch(() => ({}));
+  const b = await request.json().catch(() => null);
+  if (!b || typeof b !== "object" || Array.isArray(b)) return json({ ok: false, msg: "请求体必须是 JSON 对象" }, 400);
   if (["user_id", "account_id", "owner_id"].some((key) => Object.prototype.hasOwnProperty.call(b, key))) {
     return json({ ok: false, msg: "账号身份由 Bearer 凭据确定，不接受请求体中的身份字段" }, 400);
   }
@@ -11514,7 +11515,8 @@ async function handle(request, env, ctx) {
       if (!/^Bearer\s+\S+$/.test(authorization)) return json({ ok: false, msg: "Dify 翻译工具必须通过 Authorization Bearer 认证" }, 401);
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录或服务密钥不正确" }, 401);
-      const b = await request.json().catch(() => ({}));
+      const b = await request.json().catch(() => null);
+      if (!b || typeof b !== "object" || Array.isArray(b)) return json({ ok: false, msg: "请求体必须是 JSON 对象" }, 400);
       if (["user_id", "account_id", "owner_id"].some((key) => Object.prototype.hasOwnProperty.call(b, key))) return json({ ok: false, msg: "账号身份由 Bearer 凭据确定，不接受请求体中的身份字段" }, 400);
       const text = String(b.text || "").trim().slice(0, 12000);
       if (!text) return json({ ok: false, msg: "没有要翻译的内容" }, 400);

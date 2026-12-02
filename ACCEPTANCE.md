@@ -43,27 +43,36 @@
 
 ## AgentOS 大脑能力验收基线（独立于工作台 14 项）
 
-**产品：聚合体 AgentOS — 多模型智能协作与自主交付平台。** Agent 大脑按五层验收：理解与记忆、推理与规划、行动与协作、反思与恢复、持续学习与交付。不得将工作台按钮/状态机、部署门禁或单纯 CI 通过算作智能能力通过。
+**产品：聚合体 AgentOS — 多模型智能协作与自主交付平台。** 五层能力是对现有 UCK-01～12 的归类，不新增第二阶段 14 项工作台目标，也不以工作台按钮、状态机、部署门禁或单纯 CI 通过替代真实智能能力验收。
 
-### 已有真实模型证据
+### 当前主支快照（2026-12-03，main ce241bed0fe19a09eae59665aef47efc9c77e6c5）
 
-- PR #353 已合并，merge SHA `5e6f7c72660d81e3ffa11464b9583354efb8c34d`。
-- Preview Run `46894526125`：四次真实模型请求通过初始信息记忆、多轮回忆、接受用户纠正、下一轮保持纠正后的信息；三步只读规划通过；不访问生产环境。
-- CI Run `46895039615`：746/746 tests、build、四设备 E2E、Pages Preview、GitHub 生命周期与 Workbench merge E2E 成功。
-- 已验证范围：`/api/chat` / `runWorkChat()` 的有界多轮历史（最近 12 条、单条 3,000 字符、总计 12,000 字符，过滤 system/tool 消息）及任务拆解入口的当前活动对话历史。
-- 未验证/不得宣称完成：所有聊天与 Code Mode 入口统一、长期记忆跨会话策略、跨项目隔离的完整真实模型验证、复杂规划质量、Agent 自主工具选择、写操作授权闭环、跨工具失败反思与恢复。
+- PR #377 统一认知内核已合并，merge SHA 90e5113ef83fc1264dfae59f3e9ce7f21c60431a。完整验收 Run 46976555366：776/776 tests、Build、四设备、GitHub lifecycle、Workbench merge transaction 通过。该项完成共享 ContextBuilder，不代表五层全部完成。
+- PR #389 Feishu 身份绑定已合并，merge SHA d9478757eb752efb511f172945d2da39bb0ae8fe。完整验收 Run 46986315583：793/793 tests、Build、四设备、GitHub lifecycle、Workbench merge transaction 通过。
+- PR #353 隔离真实模型 Preview Run 46894526125 的 4 次请求通过初始信息记忆、多轮回忆、接受纠正、下一轮保持纠正值与三步只读规划；只证明当时验收的 /api/chat 与 runWorkChat 路径，不外推为所有入口都已通过真实模型验收。
+- PR #385 Dify/工具策略仍开放、未合并。上一完整验收 head cba938259ec02f3a51a82a0a816484cef855cd2b 的 test-project Run 46994682516：815/815 tests、Build、Pages Preview、iPhone 14 Chromium/WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit、GitHub lifecycle、Workbench merge transaction、secret-canary 均通过。Preview https://35f721e7.zhineng-et5.pages.dev HTTP 200。
+- PR #385 Workers Builds Build UUID 60c19dec-82b2-421c-8dae-e6cf185e17ac 为 failure；GitHub 摘要没有可读错误日志，根因未确认。不得推测为 DO 配额，也不得记为 Worker runtime 或生产健康通过。当前追加的参数契约与请求体修复提交尚待重新验收。
+- 未验证/不得宣称完成：全入口真实模型等价性、复杂规划质量、Dify 最终用户动态身份映射、完整工具类型 schema/任务级 scope/一次性破坏性审批、记忆 KV 读取失败恢复、Issue Agent 429 回队列、统一 task/checkpoint/trace/recovery 生命周期。
 
-### 后续 AgentOS 专项验收矩阵
+### 五层能力进度
 
-| 能力层 | 核心验收场景 | 当前状态 | 通过证据要求 |
+| 能力层 | 当前状态 | 已有实现 / 证据 | 下一缺口 |
 |---|---|---|---|
-| 理解与记忆 | 多轮回忆、纠正后更新、下一轮保持；会话/个人/项目记忆分层与隔离 | 基础对话上下文已验证；全入口与长期记忆待核验 | 隔离 Preview 真实模型对话 + 跨用户/项目边界测试 |
-| 推理与规划 | 复杂目标拆解、约束保留、依赖排序、只读计划不产生写操作 | 三步只读规划已通过；复杂任务和跨入口约束待验证 | 真实模型计划质量评测 + 只读副作用检查 |
-| 行动与协作 | 选择已有模型/工具、关联项目与 task_id、按授权执行 | 工作台执行基础已存在；Agent 统一工具策略待核验 | 真实工具调用、权限拒绝/允许测试、任务与提交关联 |
-| 反思与恢复 | 模型限流/超时、工具错误、测试失败后的分类、有限重试与安全停止 | 工作台自动调试/检查点部分具备；Agent 层待核验 | 失败注入 + 原始日志 + 限次恢复 + 检查点/回滚证据 |
-| 持续学习与交付 | 用户反馈安全写入可编辑记忆，验证结果形成可追溯交付 | 个人偏好和项目全景已有；项目记忆 CRUD 等待补齐 | 记忆编辑/清空/隔离测试 + 完整交付证据链 |
+| 1. 理解与记忆 | 部分完成 | PR #377 ContextBuilder；PR #389 Feishu 身份绑定；PR #353 真实模型记忆/纠正验收 | KV 读取失败静默降级；记忆 append 可能在读失败后覆盖旧数据；跨入口真实模型等价性 |
+| 2. 推理与规划 | 部分完成 | 三步真实模型只读规划；多步工具循环；Code Mode task Manifest | 跨入口统一计划、依赖、风险和状态契约；复杂任务评测 |
+| 3. 行动与协作 | 整改中 | Code Mode 项目权限/审批/checkpoint；PR #385 工具登记门禁、Dify Bearer 与 capability 边界 | Worker runtime 反绕过、参数别名兼容、类型 schema、任务 scope 与审批 |
+| 4. 反思与恢复 | 部分完成 | 有界模型循环、超时/池耗尽处理、Code Mode checkpoint/rollback | Issue Agent 直接 HTTP 429 回队列；统一错误分类、重试预算和恢复状态 |
+| 5. 持续学习与交付 | 部分完成 | 用户/项目记忆、偏好、task_id、Verification Result、Delivery Evidence 与交付链 | 记忆读取/写入故障保护；Issue/Cron 统一任务生命周期；可编辑记忆反馈闭环 |
 
-**执行约束：**先审计现有 `worker.js`、模型路由、记忆 API、工具调用和测试；复用已有 `codeLLM()` / provider 路由，不另建模型清单；先确认真实缺口再改代码。真实模型行为必须在隔离 Preview 验收，禁止 mock、静态文案或 skipped 项替代 PASS。每次只推进一个可复现缺口，并同步本矩阵、权威交接文档和对应测试记录。
+### 现有 UCK 对应关系（不新增验收编号）
+
+- 理解与记忆：UCK-01～04、UCK-10。
+- 推理与规划：UCK-05～06。
+- 行动与协作：UCK-07、UCK-12。
+- 反思与恢复：UCK-08～09、UCK-11。
+- 持续学习与交付：UCK-09～11。
+
+**执行约束：**先检查历史验收、main、相关 PR 与现有测试；只补可复现缺口；真实模型行为必须在隔离 Preview 验收；失败/未运行/skipped 不得记为 PASS；每项通过后按既定门槛合并并同步本权威清单。其他独立审计十项不属于 AgentOS 五层进度。
 
 ## 1. 唯一执行入口与判定规则## 1. 唯一执行入口与判定规则
 

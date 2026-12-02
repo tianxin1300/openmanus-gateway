@@ -123,3 +123,21 @@ test('DIFY-BOUNDARY-011: service principal can use only explicitly granted exter
   const res = await call(route, env, '/api/agent/cron/run', 'POST', 'service-secret', {});
   assert.equal(res.status, 200); assert.equal(calls[0].kind, 'cron');
 });
+
+
+test('DIFY-BOUNDARY-012: non-object JSON bodies fail closed before tool side effects', async () => {
+  for (const body of [null, [], 'not-an-object', 7]) {
+    const { route, env, calls } = loadAgentRoutes();
+    const res = await call(route, env, '/api/agent/tool/todo/add', 'POST', 'service-secret', body);
+    assert.equal(res.status, 400);
+    assert.equal(calls.length, 0);
+  }
+});
+test('DIFY-BOUNDARY-013: translate rejects non-object JSON bodies before model calls', () => {
+  const start = worker.indexOf('if (path === "/api/translate" && request.method === "POST")');
+  const end = worker.indexOf('// ---- v29', start);
+  assert.ok(start >= 0 && end > start);
+  const source = worker.slice(start, end);
+  assert.match(source, /const b = await request\.json\(\)\.catch\(\(\) => null\)/);
+  assert.match(source, /if \(!b \|\| typeof b !== "object" \|\| Array\.isArray\(b\)\)/);
+});
