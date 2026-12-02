@@ -339,3 +339,16 @@
 - **第7项仍未完成、PR #319 仍 Draft 未合并**：缺唯一随机 canary 对 stdout/stderr/JSON/异常/step summary/artifact/PR 输出面的自动扫描与失败阻断证据；缺 workflow_dispatch 触发的真实 Cloudflare Worker + KV + Durable Object runtime E2E 与资源清理证据。
 - PR #324 的旧 test-project run [46767504337](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46767504337) 结论为 cancelled，不能算通过；本次文档更新后须以新 head 的检查结果重新验收。
 - 用户已澄清：先前复制粘贴带入的“PR #69 不动 / 不做生产部署”不是本轮约束，不应继续作为项目硬边界；是否修改 PR 或部署须按具体任务授权、风险和验证结果决定。此前审计文档中对应两条固定禁令已删除，保留先验证、再按需操作的正常门槛。
+
+## 2026-12-02 02:10 UTC — PR #319 随机 canary 输出面与真实运行验证进展
+
+- PR #319 当前 head：`547539b8ed5571b409454692eb5aa87003416473`，仍为 Draft、未合并；本轮没有生产部署，也没有修改 `worker.js`。
+- 每次隔离运行生成唯一高熵 canary；在注册 mask 后才 export。WorkBench 的 `WORKBENCH_E2E_SECRET` 与 Code Auto Debug 的 `BOOTSTRAP_SECRET` 直接使用该 canary，使它同时是真实隔离 Worker 的认证凭据，而非只存在于测试 fixture 的标记。
+- 新增扫描器对捕获的 npm/E2E stdout+stderr、Step Summary、Playwright/preview artifacts、`/tmp/pages-preview-deploy.log` 和 PR title/body 发布前检查。Wrangler `secret put` 输出先写隔离日志文件，扫描通过后才允许打印；secret 值经 stdin 传递，不写入明文 vars。
+- 随机 canary 测试 fixture 覆盖 stdout、stderr、JSON、异常、summary、artifact、PR 输出；扫描器只报告命中文件路径/数量，不回显匹配内容。测试项目 workflow 的一次完整输出扫描在 run [46788315488](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46788315488) 扫描 208 个文件后通过，Artifact 上传通过。该 run 后续因分支继续提交而取消，不能算完整设备验收。
+- Workbench workflow 加入有意注入 canary 的失败探针：扫描器必须拒绝；探针步骤按预期失败，`if: always()` cleanup 必须成功，最终断言 fixture 已删除。run [46788644810](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46788644810) 的 110/110 Worker/KV/DO runtime matrix、canary rejection 和 cleanup 证明均通过。
+- Code Auto Debug 真实隔离 E2E run [46790995940](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46790995940) 成功：Worker bootstrap、主页 chat/Agent handoff、项目全景生成、注入 `frontend/devrun.js` 幂等缺陷、真实 OpenRouter 修复、验证重跑、Workbench editor save/Run/Verify/discard 与资源清理均完成；实际 bootstrap canary 未出现在捕获的 E2E 输出中。
+- 期间定位并修正的测试/环境问题：`.mjs` scanner 改用 ESM import；Cloudflare Preview 的重复 deploy 移除；Pages mobile tests 每次导航先等待真实应用标记，避免把 Cloudflare “Nothing is here yet” 占位页误判为应用；WorkBench runtime readiness 现检查真实 KV put/get/delete、通用 E2E DO 和业务真实使用的 `workbench:<repo>` DO；branch-state 断言轮询 KV 可见性；Cloudflare edge/bootstrap/chat/project-context transient 404 有界重试至 120 秒。
+- 当前 head 的完整 `test-project` run [46792162282](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46792162282)：Node tests、Build、Pages Preview deploy/readiness 已通过，Chromium iPhone 14 E2E 正在运行；WebKit iPhone 14、iPhone 13 Pro、iPad 9、最终 artifact scan/upload、GitHub lifecycle、Workbench merge transaction 尚未终结。当前 head 的 Workbench 与 Code Auto Debug runtime reruns 也已排队/运行。
+- **第7项仍保持 OPEN。** 已有真实 canary 认证凭据、失败阻断、cleanup、Workbench 110/110 与 Code Auto Debug 真实修复证据；仍须等待当前 head 全部 workflow 终结，并复核剩余输出面。GitHub Actions 已实时输出且未经过捕获包装的 stdout 无法事后撤回；对此只能最小化输出并依赖平台 mask，不能声称扫描了所有已流出的 Actions 日志。
+
