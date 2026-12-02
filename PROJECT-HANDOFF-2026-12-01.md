@@ -70,7 +70,7 @@
 - main 基线：ce241bed0fe19a09eae59665aef47efc9c77e6c5。
 - PR #377 统一认知内核已合并：90e5113ef83fc1264dfae59f3e9ce7f21c60431a。
 - PR #389 Feishu 身份绑定已合并：d9478757eb752efb511f172945d2da39bb0ae8fe。
-- PR #385 Dify 工具身份/权限边界仍开放：上一完整验收 head cba938259ec02f3a51a82a0a816484cef855cd2b；完整验收 Run 46994682516 通过 815/815 Node tests、Build、四设备 Playwright、GitHub lifecycle、Workbench merge transaction 和 secret-canary；Pages Preview https://35f721e7.zhineng-et5.pages.dev HTTP 200。Workers Builds Build UUID 60c19dec-82b2-421c-8dae-e6cf185e17ac 失败且没有原始错误日志，根因未确认；PR 未合并，未生产部署。当前补丁加入参数别名与请求体校验，需以新 head 重新验收。
+- PR #385 Dify 工具身份/权限边界仍开放：当前 head 5cd0a98475256ce9eac620f7fb415af3f8c57ac5；完整验收 Run 46996760865 通过 818/818 tests、四设备、GitHub lifecycle、Workbench merge transaction 与 secret-canary；Pages Preview https://5aac705c.zhineng-et5.pages.dev HTTP 200。Cloudflare Worker Build 失败根因已由只读诊断 Run 46997369585 确认：npm build 成功，wrangler preview 在远程部署阶段因 Workers Free 每账户 100 个 Durable Object namespace 上限返回 10067；不是 KV 配额。诊断未创建远程资源。远程 Worker Preview 暂不可用；本地 Workerd runtime E2E 正在独立分支执行。PR 未合并，未生产部署。
 
 ### AgentOS 大脑五层能力模型与进度
 

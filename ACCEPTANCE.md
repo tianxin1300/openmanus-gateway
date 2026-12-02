@@ -50,8 +50,8 @@
 - PR #377 统一认知内核已合并，merge SHA 90e5113ef83fc1264dfae59f3e9ce7f21c60431a。完整验收 Run 46976555366：776/776 tests、Build、四设备、GitHub lifecycle、Workbench merge transaction 通过。该项完成共享 ContextBuilder，不代表五层全部完成。
 - PR #389 Feishu 身份绑定已合并，merge SHA d9478757eb752efb511f172945d2da39bb0ae8fe。完整验收 Run 46986315583：793/793 tests、Build、四设备、GitHub lifecycle、Workbench merge transaction 通过。
 - PR #353 隔离真实模型 Preview Run 46894526125 的 4 次请求通过初始信息记忆、多轮回忆、接受纠正、下一轮保持纠正值与三步只读规划；只证明当时验收的 /api/chat 与 runWorkChat 路径，不外推为所有入口都已通过真实模型验收。
-- PR #385 Dify/工具策略仍开放、未合并。上一完整验收 head cba938259ec02f3a51a82a0a816484cef855cd2b 的 test-project Run 46994682516：815/815 tests、Build、Pages Preview、iPhone 14 Chromium/WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit、GitHub lifecycle、Workbench merge transaction、secret-canary 均通过。Preview https://35f721e7.zhineng-et5.pages.dev HTTP 200。
-- PR #385 Workers Builds Build UUID 60c19dec-82b2-421c-8dae-e6cf185e17ac 为 failure；GitHub 摘要没有可读错误日志，根因未确认。不得推测为 DO 配额，也不得记为 Worker runtime 或生产健康通过。当前追加的参数契约与请求体修复提交尚待重新验收。
+- PR #385 Dify/工具策略仍开放、未合并。当前 head 5cd0a98475256ce9eac620f7fb415af3f8c57ac5 的 test-project Run 46996760865：818/818 tests、0 fail、0 skipped；Build、Pages Preview、iPhone 14 Chromium/WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit、GitHub lifecycle、Workbench merge transaction、22 个输出文件 secret-canary 均通过。Preview https://5aac705c.zhineng-et5.pages.dev HTTP 200。
+- Workers Builds Build UUID 4a42e2da-abbb-427d-8e25-1863d0947dcc 与上一 head 60c19dec-82b2-421c-8dae-e6cf185e17ac 均在 npx wrangler preview 远程部署阶段失败。只读诊断 Run 46997369585 确认 npm run build 成功，错误码 10067 是 Workers Free 每账户 100 个 Durable Object namespace 上限；不是 JavaScript 编译错误，也不是 KV 配额。诊断仅使用 Cloudflare API GET，没有创建远程资源。远程 Worker Preview 受平台配额阻塞；本地 Workerd runtime E2E 尚待完成，不能记为远程 Worker runtime 已验收或生产健康通过。
 - 未验证/不得宣称完成：全入口真实模型等价性、复杂规划质量、Dify 最终用户动态身份映射、完整工具类型 schema/任务级 scope/一次性破坏性审批、记忆 KV 读取失败恢复、Issue Agent 429 回队列、统一 task/checkpoint/trace/recovery 生命周期。
 
 ### 五层能力进度

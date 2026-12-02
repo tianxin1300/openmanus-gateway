@@ -1,6 +1,8 @@
 # AgentOS 统一认知内核（Unified Cognitive Kernel）
 ## Cloudflare Actions 权限：**已授权**
 
+> 本文第 2 节与第 10 节是 2026-12-03 当前状态权威快照；其余设计与阶段记录保留历史语境，旧入口状态不得覆盖当前快照。
+
 > # **仓库已授权 GitHub Actions 使用 Cloudflare API Token 与 Account ID Secrets，且 Cloudflare 构建权限已授权。** 凭据位于 GitHub → Settings → Secrets and variables → Actions，由指定工作流按步骤注入；Token 明文不得进入源码或日志。工作流位置、用途和作用范围统一见 [CLOUDFLARE-ACTIONS-AUTHORIZATION.md](./CLOUDFLARE-ACTIONS-AUTHORIZATION.md)。
 
 
@@ -203,7 +205,7 @@ Memory / Task Writers（受控写入）
 | 反思与恢复 | UCK-08～09、UCK-11 |
 | 持续学习与交付 | UCK-09～11 |
 
-最新证据：PR #377 已合并（merge SHA 90e5113ef83fc1264dfae59f3e9ce7f21c60431a）；PR #389 已合并（merge SHA d9478757eb752efb511f172945d2da39bb0ae8fe）。PR #385 上一完整验收 head cba938259ec02f3a51a82a0a816484cef855cd2b 的 test-project Run 46994682516 通过 815/815 Node tests、Build、四设备 Playwright、GitHub lifecycle、Workbench merge transaction 与 secret-canary；Pages Preview https://35f721e7.zhineng-et5.pages.dev HTTP 200。该 head 的 Cloudflare Workers Builds check Build UUID 60c19dec-82b2-421c-8dae-e6cf185e17ac 为 failure，GitHub 摘要未提供原始错误日志，根因未确认；因此不得记为 Worker runtime 已验收，也未合并/生产部署。当前后续修复提交尚待重新验收。
+最新证据：PR #377 已合并（merge SHA 90e5113ef83fc1264dfae59f3e9ce7f21c60431a）；PR #389 已合并（merge SHA d9478757eb752efb511f172945d2da39bb0ae8fe）。PR #385 当前 head 5cd0a98475256ce9eac620f7fb415af3f8c57ac5 的 test-project Run 46996760865 通过 818/818 Node tests（0 fail、0 skipped）、Build、四设备 Playwright、GitHub lifecycle、Workbench merge transaction 与 22 个 secret-canary 输出文件扫描；Pages Preview https://5aac705c.zhineng-et5.pages.dev HTTP 200。Cloudflare Workers Builds 当前 Build UUID 4a42e2da-abbb-427d-8e25-1863d0947dcc 与上一 head Build UUID 60c19dec-82b2-421c-8dae-e6cf185e17ac 均在远程 Preview 部署阶段失败；只读诊断 Run 46997369585 已确认 npm run build 成功，而 npx wrangler preview 因 Workers Free 每账户 100 个 Durable Object namespace 上限返回错误 10067。该失败不是 JS 编译错误，也不是 KV 配额错误；诊断只使用 Cloudflare API GET，没有创建远程资源。远程 Worker Preview 受平台配额阻塞；本地 Workerd runtime E2E 正在独立诊断分支执行，尚未验收。
 
 下一步顺序：先修 PR #385 的参数别名兼容与非对象请求体 fail-closed，再对最新 head 重新验收；随后修复记忆 KV 读取失败后的静默降级与覆盖风险，再补 Issue Agent 429 回队列和统一 task lifecycle。工作台 14 项和其他独立审计清单不得并入 AgentOS 五层完成度。
 
