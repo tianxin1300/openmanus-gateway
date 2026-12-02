@@ -1500,3 +1500,15 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - **第7项仍未完成、PR #319 仍 Draft 未合并**：缺唯一随机 canary 对 stdout/stderr/JSON/异常/step summary/artifact/PR 输出面的自动扫描与失败阻断证据；缺 workflow_dispatch 触发的真实 Cloudflare Worker + KV + Durable Object runtime E2E 与资源清理证据。
 - PR #324 的旧 test-project run [46767504337](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46767504337) 结论为 cancelled，不能算通过；本次文档更新后须以新 head 的检查结果重新验收。
 - 用户已澄清：先前复制粘贴带入的“PR #69 不动 / 不做生产部署”不是本轮约束，不应继续作为项目硬边界；是否修改 PR 或部署须按具体任务授权、风险和验证结果决定。此前审计文档中对应两条固定禁令已删除，保留先验证、再按需操作的正常门槛。
+
+## 2026-12-02 02:10 UTC — PR #319 秘密隔离闭环补记
+
+- PR #319 head `547539b8ed5571b409454692eb5aa87003416473`，Draft 未合并；无生产部署、无 `worker.js` 变更。
+- 当前实现以每次运行的随机高熵 canary 同时作为 Workbench auth secret / Code Auto Debug bootstrap secret；mask 后 export，Wrangler secret 经 stdin 注入，Wrangler 输出缓冲并先扫描再打印。
+- canary scanner 与 fixtures 覆盖 stdout、stderr、JSON、异常、Step Summary、Playwright/preview artifacts、PR payload；发布路径扫描通过前不上传 Artifact、不发布 PR 内容。Run [46788315488](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46788315488) 已扫描 208 个文件并通过，Artifact upload 成功；后续 run 因继续提交而取消，不能计为完整设备验收。
+- Workbench run [46788644810](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46788644810)：真实 Worker/KV/DO 110/110，通过；同一 run 的 intentional canary leak rejection、expected-failure probe、`if: always()` cleanup 与 fixture removal 验证通过。
+- Code Auto Debug run [46790995940](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46790995940)：真实 OpenRouter-backed auto-debug 修复、verification rerun、Workbench editor save/Run/Verify/discard 与临时资源 cleanup 通过；实际 bootstrap canary 未出现在捕获输出。
+- 当前 head `test-project` run [46792162282](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46792162282)：Node tests / Build / Pages Preview deploy / readiness success；Chromium iPhone 14 运行中，WebKit 三设备、artifact scan/upload、GitHub lifecycle、Workbench merge transaction 尚待结果。
+- 当前 head 另有 Workbench / Code Auto Debug runtime rerun；WorkBench readiness 额外探测业务实际使用的 `workbench:<repo>` Durable Object 与真实 KV，避免只预热测试专用 DO。第7项仍 OPEN，待当前 head 全部验收证据齐备后再销项。
+- 边界：未捕获且已实时输出的其它 Actions stdout 无法事后撤回；不能声称扫描了全部历史/已流出的 runner 日志。
+
