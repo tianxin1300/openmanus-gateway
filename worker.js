@@ -1607,6 +1607,10 @@ async function codePersistRun(env, user, record) {
     if (!last || last.phase !== phase) history.push({ phase, at: now, status: String(record.status || ""), conclusion: record.conclusion || null });
     record.phase = phase;
     record.phase_history = history.slice(-30);
+    if (!record.verification_result && Array.isArray(record.runs)) {
+      const childVerification = record.runs.find(child => child && child.verification_result);
+      if (childVerification) record.verification_result = childVerification.verification_result;
+    }
     if (record.verification_result) {
       const normalizedVerification = codeVerificationResultNormalize(record.verification_result);
       if (!normalizedVerification) throw new Error("Verification Result schema 不合法，拒绝持久化");
@@ -2153,10 +2157,12 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
     if (savedManifest) { const existingManifest = codeTaskManifestNormalize(savedManifest); if (!existingManifest || JSON.stringify(existingManifest) !== JSON.stringify(incomingManifest)) return null; }
     else savedManifest = { ...incomingManifest, created_at: new Date().toISOString() };
   }
-  let savedVerification = verification_result === undefined ? old.verification_result || null : codeVerificationResultNormalize(verification_result);
-  if (verification_result !== undefined && !savedVerification) return null;
-  let savedDelivery = delivery_evidence === undefined ? old.delivery_evidence || null : codeDeliveryEvidenceNormalize(delivery_evidence);
-  if (delivery_evidence !== undefined && !savedDelivery) return null;
+  let savedVerification = old.verification_result ? codeVerificationResultNormalize(old.verification_result) : null;
+  if (old.verification_result && !savedVerification) return null;
+  if (verification_result !== undefined) { savedVerification = codeVerificationResultNormalize(verification_result); if (!savedVerification) return null; }
+  let savedDelivery = old.delivery_evidence ? codeDeliveryEvidenceNormalize(old.delivery_evidence) : null;
+  if (old.delivery_evidence && !savedDelivery) return null;
+  if (delivery_evidence !== undefined) { savedDelivery = codeDeliveryEvidenceNormalize(delivery_evidence); if (!savedDelivery) return null; }
   let savedCheckpoint = old.checkpoint && typeof old.checkpoint === "object" ? old.checkpoint : null;
   if (checkpoint && typeof checkpoint === "object") {
     const incomingBase = String(checkpoint.base_sha || ""), incomingBranch = String(checkpoint.branch || "");
