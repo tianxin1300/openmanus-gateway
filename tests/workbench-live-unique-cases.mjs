@@ -3,6 +3,18 @@ import assert from "node:assert/strict";
 const q = (value) => encodeURIComponent(String(value));
 const pathFor = (repo, ref, file) => "/api/code/file?repo=" + q(repo) + "&ref=" + q(ref) + "&path=" + q(file);
 const currentPath = (repo) => "/api/code/branch/current?repo=" + q(repo);
+
+async function waitForCurrent(worker, repo, predicate, description, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  let latest = null;
+  while (Date.now() < deadline) {
+    latest = await worker(currentPath(repo));
+    if (predicate(latest)) return latest;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error("Timed out waiting for branch state: " + description + "; last=" +
+    JSON.stringify({ ok: latest && latest.ok, active: latest && latest.active, branch: latest && latest.branch }));
+}
 const pendingFixture = (repo, runId, scope, overrides = {}) => ({
   id: "pending-" + runId + "-" + scope,
   repo,
@@ -530,24 +542,29 @@ export async function runRecoveryCases(ctx) {
     const created = await create("recover-wrong-discard-" + runId);
     assert.equal(created.ok, true);
     extraBranches.push(created.branch);
+    await waitForCurrent(worker, repo, (state) => state.active && state.branch === created.branch, "wrong-discard fixture branch to become visible");
     const wrong = await discard("code/wrong-" + runId, [400]);
     assert.equal(wrong.ok, false);
-    const active = await current();
-    assert.equal(active.active, true);
+    const active = await waitForCurrent(worker, repo, (state) => state.active && state.branch === created.branch, "wrong branch discard to preserve the actual active branch");
     assert.equal(active.branch, created.branch);
     assert.equal((await discard(created.branch)).ok, true);
+    await waitForCurrent(worker, repo, (state) => !state.active, "correctly discarded branch to become inactive");
   });
   await liveCase("WB3-RECOVER-012", { recovery: "recreate after discard", project: "recover-recreate-" + runId }, "recreate the same project after a successful discard", "new branch ref differs from the deleted ref", "stale deleted ref is returned as active", async () => {
     const project = "recover-recreate-" + runId;
     const first = await create(project);
     assert.equal(first.ok, true);
     extraBranches.push(first.branch);
+    await waitForCurrent(worker, repo, (state) => state.active && state.branch === first.branch, "first recreate fixture branch to become visible");
     assert.equal((await discard(first.branch)).ok, true);
+    await waitForCurrent(worker, repo, (state) => !state.active, "first recreated project branch to be discarded");
     const second = await create(project);
     assert.equal(second.ok, true);
     assert.notEqual(second.branch, first.branch);
     extraBranches.push(second.branch);
+    await waitForCurrent(worker, repo, (state) => state.active && state.branch === second.branch, "replacement project branch to become visible");
     assert.equal((await discard(second.branch)).ok, true);
+    await waitForCurrent(worker, repo, (state) => !state.active, "replacement project branch to be discarded");
   });
   await liveCase("WB3-RECOVER-013", { project: "recover-missing-repo-" + runId }, "reject branch create without repository scope", "HTTP 400/403 and no active record", "request without repository scope creates a branch", async () => {
     const result = await worker("/api/code/branch/create", { method: "POST", body: { project: "recover-missing-repo-" + runId, base: baseBranch }, allowStatuses: [400, 403] });
@@ -615,13 +632,10 @@ export async function runProjectCases(ctx) {
       assert.equal(result.ok, true);
       assert.ok(result.branch.startsWith("code/" + expectedSlug + "-"), "branch name must begin with sanitized project slug");
       extraBranches.push(result.branch);
-      const current = await worker("/api/code/branch/current?repo=" + q(repo));
-      assert.equal(current.active, true);
-      assert.equal(current.branch, result.branch);
-      const discarded = await worker("/api/code/branch/discard", { method: "POST", body: { repo, branch: result.branch, confirm_delete: true, task_id: current.task_id || "" } });
+      const active = await waitForCurrent(worker, repo, (state) => state.active && state.branch === result.branch, "project branch " + id + " to become visible");
+      const discarded = await worker("/api/code/branch/discard", { method: "POST", body: { repo, branch: result.branch, confirm_delete: true, task_id: active.task_id || "" } });
       assert.equal(discarded.ok, true);
-      const after = await worker("/api/code/branch/current?repo=" + q(repo));
-      assert.equal(after.active, false);
+      await waitForCurrent(worker, repo, (state) => !state.active, "project branch " + id + " to be discarded");
     });
   }
 }
