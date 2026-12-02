@@ -45,7 +45,7 @@ test('FEISHU-ADMIN-001: diagnostic auth requires a bearer token and configured o
 test('FEISHU-ADMIN-002: Feishu diagnostic routes authenticate before reading logs, tables or running plans', () => {
   const targets = [
     ['async function feishuLogs(', 'async function feishuRelayLog(', 'fsLogList'],
-    ['async function feishuToolCheck(', 'async function feishuLogs(', 'fsTables'],
+    ['async function feishuToolCheck(', 'async function feishuBindStart(', 'fsTables'],
     ['async function feishuSelfTest(', 'async function handle(request, env, ctx)', 'fsEncryptText'],
     ['async function feishuAgentPlan(', '// ---------- 只读自检', 'fsLLMMsgs']
   ];
