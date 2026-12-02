@@ -559,3 +559,9 @@
 - Pages Preview 对先前 head `70be3d4` 已成功；该结果不替代最新 head 的构建和端到端验收。
 - 真实模型跨入口记忆验收未完成；Cloudflare Worker Preview 真实记忆 fixture 曾遇 HTTP 429，不继续写生产 KV 或重复创建 Preview 资源。
 - 当前不合并、不部署生产；PR #32/#175 冻结状态不变。
+
+
+- 17:06 UTC 后续复核：确认 OpenAI 兼容 API（tool calling / plain text）和定时任务在该分支也已接入 `agentContextBuild()`；已修正架构文档/ACCEPTANCE 对入口覆盖的描述，避免误报为未接入。
+- 进一步收紧上下文预算：现在标题/信任边界 wrapper 也计入总字符上限；项目记忆 action 元数据和偏好提示同样脱敏。新增精确预算断言。
+- 因 PR 分支提交由 GitHub App 写入，当前可见最新 test-project 仍是旧 head `0613b1c` 的失败结果；失败项已定位并修正（测试 harness 缺少共享 builder stub、偏好测试仍要求旧的直接读取调用）。新 head 尚无 Node test run，不能声称修复后通过。
+- 当前最新代码 head：`0ca3cb2c3b967303868ecda9b25db02e3722aa86`。PR #377 mergeable 状态需以最新 GitHub 检查为准；保持不合并、不部署。
