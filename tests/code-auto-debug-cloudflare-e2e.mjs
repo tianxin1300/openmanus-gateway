@@ -43,7 +43,7 @@ async function waitForPreview(branch, pendingId) {
   return 'not-observed';
 }
 
-let seedResponse, seedAttempts = 0;
+let seedResponse, seedAttempts = 0, seedFailureBody = '';
 while (seedAttempts < 12) {
   seedAttempts++;
   seedResponse = await fetch(workerUrl + '/__e2e/seed', {
@@ -51,10 +51,19 @@ while (seedAttempts < 12) {
     headers: { 'Content-Type': 'application/json', 'X-E2E-Secret': bootstrapSecret },
     body: JSON.stringify({ token, user: testUser })
   });
+  if (!seedResponse.ok) seedFailureBody = await seedResponse.clone().text().catch(() => '');
   if (seedResponse.ok || ![403, 404, 500, 502, 503, 504].includes(seedResponse.status)) break;
   await sleep(1000);
 }
-if (!seedResponse || !seedResponse.ok) throw new Error('Could not seed isolated Worker test identity after ' + seedAttempts + ' attempts: HTTP ' + (seedResponse && seedResponse.status || 'no response'));
+if (!seedResponse || !seedResponse.ok) {
+  const safeBody = seedFailureBody
+    .replaceAll(token, '[redacted-token]')
+    .replaceAll(bootstrapSecret, '[redacted-bootstrap-secret]')
+    .replaceAll(githubToken, '[redacted-github-token]')
+    .slice(0, 400);
+  throw new Error('Could not seed isolated Worker test identity after ' + seedAttempts + ' attempts: HTTP ' +
+    (seedResponse && seedResponse.status || 'no response') + (safeBody ? '; response=' + safeBody : ''));
+}
 console.log('PASS: isolated Worker bootstrap identity seeded' + (seedAttempts > 1 ? ' after ' + seedAttempts + ' readiness attempts' : '') + '.');
 
 const sourceUrl = new URL('https://api.github.com/repos/' + repo + '/contents/frontend/devrun.js');
