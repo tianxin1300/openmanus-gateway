@@ -331,8 +331,8 @@ test('ACCEPTANCE PLAYWRIGHT-DEPS-01: browser OS dependency installation has a ha
   assert.match(workflow, /timeout --signal=TERM --kill-after=30s 12m npx playwright install-deps chromium webkit/);
   assert.match(workflow, /while kill -0 "\$install_pid"/);
   assert.match(workflow, /tail -n 20 "\$INSTALL_LOG"/);
-  assert.match(workflow, /APT\/dpkg process snapshot/);
-  assert.match(workflow, /\/var\/log\/apt\/term\.log/);
+  assert.ok(workflow.includes('APT/dpkg process snapshot'));
+  assert.ok(workflow.includes('/var/log/apt/term.log'));
   assert.match(workflow, /Playwright OS dependency installation failed or exceeded 12 minutes/);
 });
 

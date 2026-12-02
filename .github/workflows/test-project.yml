@@ -151,6 +151,7 @@ jobs:
               tail -n 20 "$INSTALL_LOG" || true
               echo "::notice::APT/dpkg process snapshot:"
               ps -eo pid,etime,stat,comm,args | grep -E '[a]pt-get|[d]pkg|[p]laywright' | tail -n 12 || true
+              tail -n 40 /var/log/apt/term.log || true
             fi
           done
           set +e
