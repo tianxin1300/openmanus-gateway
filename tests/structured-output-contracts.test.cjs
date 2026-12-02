@@ -54,6 +54,7 @@ test('P2-STRUCTURED-DELIVERY-01: delivery evidence binds task, repository, branc
   assert.equal(box.delivery({ ...valid, branch: 'main' }), null);
   assert.equal(box.delivery({ ...valid, preview: { status: 'ready', url: 'javascript:alert(1)' } }), null);
   assert.equal(box.delivery({ ...valid, unknown: 'field' }), null);
+  assert.equal(box.delivery({ ...valid, pull_request: { number: 12, url: 'https://github.com/owner/repo/pull/12', extra: true } }), null);
 });
 
 test('P2-STRUCTURED-TOOL-01: agent tool calls require valid names and JSON object arguments', () => {
@@ -65,6 +66,7 @@ test('P2-STRUCTURED-TOOL-01: agent tool calls require valid names and JSON objec
   assert.equal(box.toolCall({ ...valid, function: { ...valid.function, name: '../write' } }), null);
   assert.equal(box.toolCall({ ...valid, function: { ...valid.function, arguments: '[]' } }), null);
   assert.equal(box.toolCalls([valid, { ...valid, id: '' }]), null);
+  assert.equal(box.toolCalls([valid, { ...valid, id: 'call_123' }]), null);
   assert.equal(box.toolCalls(Array(17).fill(valid)), null);
 });
 
