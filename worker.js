@@ -3819,6 +3819,16 @@ async function userFromReq(request, env, url, bodyToken) {
   const token = (m && m[1]) || bodyToken || (request.method === "GET" ? url.searchParams.get("token") : "") || "";
   return token ? await env.KV.get("token:" + token) : null;
 }
+async function feishuAdminAuth(request, env, url) {
+  const expected = String(env.AGENT_USER || "").trim();
+  const authorization = String(request.headers.get("Authorization") || "");
+  if (!/^Bearer\\s+\\S+$/.test(authorization)) return { ok: false, status: 401, msg: "需要管理员账号 Bearer 认证" };
+  if (!expected) return { ok: false, status: 503, msg: "未配置 Feishu 管理账号" };
+  const user = await userFromReq(request, env, url || new URL(request.url), "");
+  if (!user || !sameStr(user, expected)) return { ok: false, status: 403, msg: "仅配置的 Feishu 管理账号可访问" };
+  return { ok: true, user };
+}
+
 
 const getKeys = (s) => String(s || "").split(",").map((x) => x.trim()).filter(Boolean);
 function keepMultimodal(msgs) {
@@ -9898,6 +9908,8 @@ async function fsAgentRun(request, env, ctx, chat, tag, p, sid, msg, rec) {     
   return { err: await fsReply(env, chat, tag + fsUserClean(reply)) };      // 出群前统一过滤内部话术，一次只发这一条
 }
 async function feishuAgentPlan(request, env, ctx, url) {      // /api/feishu/agent-plan?text=明天3点再约个会（按意思测）：和群里同一套提示词、同一个循环；读类工具（查日历 / 查待办 / 搜索 / 热榜…）真执行并把结果喂回模型，直到模型给出 reply 或要调写类工具；写类工具（建日程 / 写表 / 清表 / 建文档 / 改待办）只记下“会这样调”，不执行、不发飞书消息
+  const auth = await feishuAdminAuth(request, env, url);
+  if (!auth.ok) return json({ ok: false, msg: auth.msg }, auth.status);
   const text = String(url.searchParams.get("text") || "").trim(); if (!text) return json({ ok: false, msg: "加 ?text=你想测的话，例如 ?text=明天3点再约个会" });
   const t0 = Date.now(), cx = { request, ctx, env, T: fsTables(env), pend: null, last: null, userText: text, openId: "plan-test", chat: "", tag: "", msg: {}, deadline: t0 + 55000, materials: [], links: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
   const msgs = [{ role: "system", content: WORK_SYSTEM_PROMPT + workRuntime() + "\n\n" + fsAgentSystem(cx) }, { role: "user", content: text }], trace = []; let final = null, stopped = "";
@@ -9909,8 +9921,11 @@ async function feishuAgentPlan(request, env, ctx, url) {      // /api/feishu/age
     if (!d.tool) { final = d; break; }
     const tool = FS_TOOLS.find((x) => x.name === d.tool);
     if (!tool) { item.error = "没有这个工具"; msgs.push({ role: "user", content: "[系统] 没有叫 " + d.tool + " 的工具。可用：" + FS_TOOLS.map((x) => x.name).join(" / ") }); continue; }
-    if (fsIsWrite(tool, d.args)) { item.executed = false; item.note = "写类工具：agent-plan 只记录会这样调，不执行" + ((typeof tool.danger === "function" ? tool.danger(d.args) : tool.danger) ? "（危险操作，真实对话里会先问确认）" : ""); stopped = "停在写类工具 " + tool.name; break; }
-    let res; try { res = await tool.run(cx, d.args || {}); } catch (e) { res = { ok: false, text: "出错：" + String(e && e.message || e).slice(0, 200) }; }
+    const args = d.args || {};
+    const policy = fsToolPolicyCheck(tool, args);
+    if (!policy.ok) { item.executed = false; item.error = "工具参数策略拒绝：" + policy.reason; stopped = "工具参数策略拒绝"; break; }
+    if (fsIsWrite(tool, args)) { item.executed = false; item.note = "写类工具：agent-plan 只记录会这样调，不执行" + ((typeof tool.danger === "function" ? tool.danger(d.args) : tool.danger) ? "（危险操作，真实对话里会先问确认）" : ""); stopped = "停在写类工具 " + tool.name; break; }
+    let res; try { res = await tool.run(cx, args); } catch (e) { res = { ok: false, text: "出错：" + String(e && e.message || e).slice(0, 200) }; }
     item.executed = true; item.result = { ok: !!res.ok, text: String(res.text).slice(0, 1500) };
     if (res.direct && res.ok) { final = { reply: res.text }; break; }
     msgs.push({ role: "user", content: "[工具结果] " + tool.name + "：" + (res.ok ? "成功" : "失败") + "\n" + String(res.text).slice(0, res.keep || 2500) + (res.links && res.links.length ? "\n可用链接（回复时用 Markdown 链接，自行决定标题，不要裸 URL）：" + res.links.map((l) => String(l.url || "")).filter(Boolean).join("\n") : "") + "\n（请继续：调下一个工具，或输出 {\"reply\":\"…\"} 回用户。）" });
@@ -9920,6 +9935,8 @@ async function feishuAgentPlan(request, env, ctx, url) {      // /api/feishu/age
 }
 // ---------- 只读自检：/api/feishu/toolcheck（不创建任何东西；看每个工具的配置、各张表的结构、日历是否通）----------
 async function feishuToolCheck(env, request) {
+  const auth = await feishuAdminAuth(request, env, new URL(request.url));
+  if (!auth.ok) return json({ ok: false, msg: auth.msg }, auth.status);
   const T = fsTables(env);
   const out = { build: FS_BUILD, agent_tools: FS_TOOLS.map((x) => x.name + (x.danger ? "（需确认）" : "")), config: { app_id_secret: feishuHasEnv(env), bitable_tables: T.err ? "配置有误：" + T.err : T.list.map((x) => (x.group ? x.group + "/" : "") + x.name), calendar_id: fsCfg(env, "CALENDAR_ID") || "primary", agent_user: !!String(env.AGENT_USER || "").trim(), tavily_key: !!String(env.TAVILY_KEY || "").trim(), llm_plan: fsLlmPlan(env).filter((n) => fsHasKey(env, n)) } };
   if (!feishuHasEnv(env)) return json({ ok: false, ...out, msg: "没配置 FEISHU_APP_ID / FEISHU_APP_SECRET" });
@@ -10180,6 +10197,8 @@ function fsLogPage(env, items, relays) {
     + '</body></html>';
 }
 async function feishuLogs(request, env, url) {
+  const auth = await feishuAdminAuth(request, env, url);
+  if (!auth.ok) return json({ ok: false, msg: auth.msg }, auth.status);
   const n = Math.min(20, Math.max(1, parseInt(url.searchParams.get("n") || "5", 10) || 5));
   const items = await fsLogList(env, n);
   let relays = [];
@@ -10193,7 +10212,9 @@ async function feishuRelayLog(request, env) {
   await fsRelayLogPut(env, { t: new Date().toISOString(), ok: !!b.ok, status: Number(b.status || 0), ms: Number(b.ms || 0), msg: String(b.msg || "").slice(0, 160), via: String(b.via || "relay").slice(0, 20) });
   return json({ ok: true });
 }
-async function feishuSelfTest(env) {
+async function feishuSelfTest(request, env) {
+  const auth = await feishuAdminAuth(request, env, new URL(request.url));
+  if (!auth.ok) return json({ ok: false, msg: auth.msg }, auth.status);
   const out = [], key = String(env.FEISHU_ENCRYPT_KEY || "").trim();
   if (key) {
     const enc = await fsEncryptText(key, JSON.stringify({ type: "url_verification", challenge: "selftest-123", token: "x" }));
@@ -10574,7 +10595,7 @@ async function handle(request, env, ctx) {
     if (path === "/api/feishu/toolcheck" && request.method === "GET") return await feishuToolCheck(env, request);      // v98e-tools：只读自检（各张表结构 / 日历），不创建任何东西
     if (path === "/api/feishu/oauth/start" && request.method === "GET") return await feishuOAuthStart(request, env);      // v99i：用户授权入口（链接由机器人发给用户，10 分钟有效）
     if (path === "/api/feishu/oauth/callback" && request.method === "GET") return await feishuOAuthCallback(request, env, ctx);      // v99i：授权回调（开放平台“重定向 URL”要登记这个地址）
-    if (path === "/api/feishu/selftest" && request.method === "GET") return await feishuSelfTest(env);      // v96：不用去群里试，直接自检解密 + @ 清洗
+    if (path === "/api/feishu/selftest" && request.method === "GET") return await feishuSelfTest(request, env);      // v96：不用去群里试，直接自检解密 + @ 清洗
     if (path === "/api/debug/llmprobe" && request.method === "GET") return await llmProbeReport(env, url);      // v99z 模型探针：逐源试“在线?”，要 ?token=REG_TOKEN
     if ((path === "/openmanus_tools.yaml" || path === "/openmanus_tools.yml") && (request.method === "GET" || request.method === "HEAD")) return new Response(request.method === "HEAD" ? null : OPENMANUS_TOOLS_YAML, { headers: { "Content-Type": "text/yaml; charset=utf-8", "Content-Disposition": "inline; filename=\"openmanus_tools.yaml\"", "Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*" } });
 
