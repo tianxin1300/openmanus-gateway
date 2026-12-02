@@ -1686,3 +1686,26 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 本次事件为 `workflow_dispatch`：Pages Preview 部署步骤、Chromium readiness、iPhone 14 Chromium/WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit、GitHub branch/PR lifecycle E2E、Workbench merge transaction E2E 均 skipped。不能将本次 Node/Build 通过记为设备或 GitHub 生命周期验收通过。
 - Cloudflare Pages 自动分支预览评论报告最新提交 `9d005c7` 部署成功：`https://fix-structured-output-contra.zhineng-et5.pages.dev`。这只证明 Pages branch preview 部署成功；本轮 test-project 没有对该 URL 执行浏览器 readiness 或设备 E2E。
 - **当前判定：结构化契约相关代码已在最新 head 通过 763 项 Node 测试与 Build；完整 Pages 浏览器/四设备/GitHub 生命周期/Workbench 合并事务验收仍待补。** PR #376 仍开放，未合并 main，未部署生产。
+
+
+## 2026-12-03 — 第 2 项结构化输出契约：完整 PR 验收通过，准备合并
+
+- 验收对象：PR #376，分支 `fix/structured-output-contracts-20261202`，测试 head `d8f6b80d5d6628e3c70f151e66e72505f39a6d76`；main 基线 `84b68614f22fac57f03f40ef39d712d88e9e126f`。
+- PR 事件 test-project Run [46941760724](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46941760724) success。21 个主要步骤全部 success：Execute tests、Build、独立 Pages Preview 部署与 Chromium readiness、iPhone 14 Chromium、iPhone 14 WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit、secret canary 输出扫描、GitHub branch/PR lifecycle E2E、Workbench merge transaction E2E。
+- GitHub lifecycle E2E 确认临时分支/提交创建并清理、临时 PR 创建后关闭且未合并、main SHA 不变。Workbench merge E2E 使用真实 GitHub API 验证 Worker 合并 helper、双 parent merge commit、历史记录、文件落树、临时 ref 清理；并验证 CAS 并发冲突被拒绝且竞争提交未被覆盖，main SHA 不变。
+- 同一代码 head 的独立 Pages Preview Run [46941896254](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46941896254) success；预览 URL `https://bedf044d.zhineng-et5.pages.dev/` HTTP 200，Playwright Chromium readiness 连续两次通过。
+- 本次是 PR 事件完整验收；四组设备、GitHub 生命周期和 Workbench merge transaction 均实际执行并通过。早先 763/763 的 workflow_dispatch 结果仅作为较早 head 的独立测试证据，不替代本次完整 PR head 验收。
+- **结论：第 2 项结构化输出契约实现已在该 head 完成完整 PR 验收，具备合并条件。** 本记录写入时 PR 尚未合并；合并后补记 main merge SHA 与合并后状态，不得把预览部署称为生产部署。
+
+
+## 仓库统一工作规则（当前有效）
+
+所有功能项固定按以下顺序执行，禁止重复造轮子、重复验收或长期停留在已通过事项：
+1. 检查历史验收记录：先查 `ACCEPTANCE.md`、交接文档、历史 PR/Actions 结果，提取已有实现、测试证据、失败原因和未完成边界。
+2. 检查 main 实现：确认主支已有代码、入口、测试和文档，避免重复实现。
+3. 检查所有相关 PR/分支：比较文件差异与提交关系，识别可复用实现、重复实现、冲突和冻结项；不重复合并同一改动。
+4. 只补真实缺口：仅对证据证明缺失或不符合验收条件的部分做最小修改，不为了“推进”而增加重复功能。
+5. 测试通过即合并：在目标 PR 最新 head 上完成适用的测试、构建、预览和端到端验收；失败则读日志、修复后复验。验收通过后立即合并进 main，不继续围绕已完成项打转，不把已通过事项留作 Draft/待合并堆积。
+6. 更新交接文档：合并后核对 main 的合并提交和状态，将完成清单、证据链接、未完成项及下一项同步到权威文档。
+
+**记录原则：** `ACCEPTANCE.md` 是逐项完成状态与验收证据的唯一权威清单；其他 Markdown 保留本规则，并链接/引用权威清单，不另造互相冲突的进度表。历史记录不删除，但必须用最新带 SHA 的验收记录明确覆盖旧的“待验收/未合并”状态。冻结 PR 不因本规则自动解冻；合并前仍须核对范围、最新 head 和测试结果。
