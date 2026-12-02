@@ -28,14 +28,14 @@ test('production deployment dispatch is restricted to the two existing main-only
 test('AgentOS production runtime health workflow is main-only and read-only', () => {
   const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/verify-main-runtime.yml'), 'utf8');
   assert.match(workflow, /^name: verify-main-runtime$/m);
-  assert.match(workflow, /CHECK_REF.*github\\.event\\.inputs\\.ref/);
-  assert.match(workflow, /os\\.environ\\.get\\("CHECK_REF"\\) != "main"/);
-  assert.match(workflow, /agentos-main-health-\\[0-9\\]\\{8\\}/);
-  assert.match(workflow, /https:\\/\\/zhineng-et5\\.pages\\.dev\\//);
-  assert.match(workflow, /https:\\/\\/openmanus-gateway\\.tianxinyuan881\\.workers\\.dev\\/api\\/models/);
-  assert.match(workflow, /pages\\.status !== 200/);
-  assert.match(workflow, /worker\\.status !== 200/);
-  assert.match(workflow, /data\\.ok !== true/);
+  assert.match(workflow, /CHECK_REF.*github\.event\.inputs\.ref/);
+  assert.match(workflow, /os\.environ\.get\("CHECK_REF"\) != "main"/);
+  assert.match(workflow, /agentos-main-health-\[0-9\]\{8\}/);
+  assert.match(workflow, /https:\/\/zhineng-et5\.pages\.dev\//);
+  assert.match(workflow, /https:\/\/openmanus-gateway\.tianxinyuan881\.workers\.dev\/api\/models/);
+  assert.match(workflow, /pages\.status !== 200/);
+  assert.match(workflow, /worker\.status !== 200/);
+  assert.match(workflow, /data\.ok !== true/);
   assert.match(workflow, /method: 'GET'/);
-  assert.doesNotMatch(workflow, /method: 'POST'|\\.put\\(|\\.delete\\(/);
+  assert.doesNotMatch(workflow, /method: 'POST'|\.put\(|\.delete\(/);
 });
