@@ -155,7 +155,7 @@ test('UCK-CTX-008: scheduled task owner is passed through to the shared memory c
     nextRunOf: () => Date.now() + 86400000
   };
   vm.runInNewContext(
-    worker.slice(promptStart, promptEnd) + '\\n' + worker.slice(dueStart, dueEnd) +
+    worker.slice(promptStart, promptEnd) + '\n' + worker.slice(dueStart, dueEnd) +
     '\\nglobalThis.run = runDueTasks;',
     sandbox
   );
