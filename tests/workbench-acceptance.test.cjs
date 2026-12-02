@@ -325,7 +325,7 @@ test('ACCEPTANCE PLAYWRIGHT-DEPS-01: browser OS dependency installation has a ha
   assert.ok(workflow.includes("APT_SOURCE_FILES=()"));
   assert.ok(workflow.includes("/etc/apt/sources.list.d/*.sources"));
   assert.ok(workflow.includes("/etc/apt/apt-mirrors.txt"));
-  assert.ok(workflow.includes("ec2.archive.ubuntu.com"));
+  assert.ok(workflow.includes("ec2\\.archive\\.ubuntu\\.com"));
   assert.ok(workflow.includes("azure.archive.ubuntu.com"));
   assert.ok(workflow.includes("No apt source file found to normalize"));
   assert.match(workflow, /timeout --signal=TERM --kill-after=30s 12m npx playwright install-deps chromium webkit/);
