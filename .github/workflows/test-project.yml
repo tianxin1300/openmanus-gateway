@@ -129,16 +129,20 @@ jobs:
           fi
           echo "Missing browser runtime libraries:"
           printf '%s\n' "$MISSING_LIBS"
-          APT_MIRROR_FILE=/etc/apt/apt-mirrors.txt
-          if [ -f "$APT_MIRROR_FILE" ]; then
-            sudo sed -E -i 's#([[:alnum:]-]+)\.ec2\.archive\.ubuntu\.com#azure.archive.ubuntu.com#g' "$APT_MIRROR_FILE"
-            if grep -Eq '[[:alnum:]-]+\.ec2\.archive\.ubuntu\.com' "$APT_MIRROR_FILE"; then
+          APT_SOURCE_FILES=()
+          [ -f /etc/apt/apt-mirrors.txt ] && APT_SOURCE_FILES+=(/etc/apt/apt-mirrors.txt)
+          [ -f /etc/apt/sources.list ] && APT_SOURCE_FILES+=(/etc/apt/sources.list)
+          for source in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+            [ -f "$source" ] && APT_SOURCE_FILES+=("$source")
+          done
+          if [ "${#APT_SOURCE_FILES[@]}" -gt 0 ]; then
+            sudo sed -E -i 's#([[:alnum:]-]+)\.ec2\.archive\.ubuntu\.com#azure.archive.ubuntu.com#g' "${APT_SOURCE_FILES[@]}"
+            if grep -Eq '[[:alnum:]-]+\.ec2\.archive\.ubuntu\.com' "${APT_SOURCE_FILES[@]}"; then
               echo "::error::The slow EC2 Ubuntu mirror is still selected." >&2
               exit 1
             fi
           else
-            echo "::error::Expected Ubuntu apt mirror list is missing." >&2
-            exit 1
+            echo "::notice::No apt source file found to normalize; using runner-provided apt configuration."
           fi
           INSTALL_LOG=/tmp/playwright-install-deps.log
           echo "Installing only missing Chromium + WebKit OS dependencies (12-minute hard limit)."
