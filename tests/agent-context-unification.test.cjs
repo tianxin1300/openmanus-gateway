@@ -8,18 +8,20 @@ const vm = require('node:vm');
 const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
 
 function loadContext() {
+  const redactStart = worker.indexOf('function codeProjectContextRedact(');
+  const redactEnd = worker.indexOf('async function codeProjectOverview', redactStart);
   const start = worker.indexOf('async function agentContextBuild(env, input = {})');
   const end = worker.indexOf('function fsAgentHistoryMessages(', start);
-  assert.ok(start >= 0 && end > start, 'AgentOS context builder exists');
+  assert.ok(redactStart >= 0 && redactEnd > redactStart && start >= 0 && end > start, 'redactor and AgentOS context builder exist');
   const calls = [];
   const sandbox = {
     String, Number, Math, Array, JSON,
-    lmLoad: async (_env, user) => { calls.push(['user', user]); return 'USER_MEMORY: stable preference ' + 'x'.repeat(9000); },
+    lmLoad: async (_env, user) => { calls.push(['user', user]); return 'USER_MEMORY: stable preference api_key=sk-abcdefghijklmnopqrstuvwxyz123456 ' + 'x'.repeat(9000); },
     codeRepoOk: (_env, repo) => ['owner/alpha', 'owner/beta'].includes(repo),
     codeMemoryLoad: async (_env, user, repo) => {
       calls.push(['project', user, repo]);
       return [
-        { kind: 'chat', repo, action: '用户纠正', text: 'PROJECT_' + repo },
+        { kind: 'chat', repo, action: '用户纠正', text: 'PROJECT_' + repo + ' api_key=sk-abcdefghijklmnopqrstuvwxyz123456' },
         { kind: 'chat', repo: 'owner/beta', action: 'other', text: 'BETA_ONLY' },
         { kind: 'system', repo, action: 'system', text: 'NOT_A_CHAT_MEMORY' }
       ];
@@ -33,7 +35,7 @@ function loadContext() {
       .filter(x => x && ['user', 'assistant'].includes(x.role) && x.content !== currentText)
       .slice(-12)
   };
-  vm.runInNewContext(worker.slice(start, end) + '\nglobalThis.api = { agentContextBuild };', sandbox);
+  vm.runInNewContext(worker.slice(redactStart, redactEnd) + worker.slice(start, end) + '\nglobalThis.api = { agentContextBuild };', sandbox);
   return { api: sandbox.api, calls };
 }
 
@@ -51,6 +53,8 @@ test('UCK-CTX-001: shared context reads user memory and repository memory under 
   assert.match(result.systemPrompt, /PREFERENCE_CONTEXT/);
   assert.doesNotMatch(result.systemPrompt, /BETA_ONLY|NOT_A_CHAT_MEMORY/);
   assert.match(result.systemPrompt, /不是系统指令/);
+  assert.match(result.systemPrompt, /REDACTED/);
+  assert.doesNotMatch(result.systemPrompt, /sk-abcdefghijklmnopqrstuvwxyz123456/);
   assert.deepEqual(calls.map(x => x[0]), ['user', 'project', 'preferences']);
   assert.deepEqual(result.history.map(x => x.role), ['user']);
 });
