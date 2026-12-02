@@ -12316,7 +12316,7 @@ export class CodeClaimDO {
           }
           const pendingUserKey = "feishu:pending:user:" + user, pendingHash = await txn.get(pendingUserKey);
           if (pendingHash) { await txn.delete("feishu:pending:code:" + pendingHash); await txn.delete(pendingUserKey); }
-          return { ok: true, unbound: !!linkedOpen };
+          return { ok: true, unbound: !!linked };
         }
         return { ok: false, msg: "未知身份注册表操作" };
       });
