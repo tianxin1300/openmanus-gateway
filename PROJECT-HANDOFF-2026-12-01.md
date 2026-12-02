@@ -483,3 +483,14 @@
 - Workbench 测试 harness 现同时预热 `e2e:<repo>:shared` 与真实写路径使用的 `workbench:<repo>` DO，并验证真实 KV put/get/delete；branch state 在 create/discard 后轮询，避免 KV read-after-write 假设。Code Auto Debug Worker/bootstrap/chat/project-context readiness 采用有界 120 秒重试。
 - 第7项仍 OPEN；完成当前 head 所有设备、artifact、PR lifecycle、Workbench runtime 和 Code Auto Debug runtime 验证后再销项。实时流出的未捕获 Actions stdout 无法事后扫描/撤回，不得扩大声称范围。
 
+
+
+## 2026-12-02 02:30 UTC — PR #319 最新 head 验收状态
+
+- main 已包含 PR #314（merge SHA `d106010978df0667327077f36f098dff29e9d2ff`）；PR #314 不再是待合并项。
+- 本轮十项硬约束整改的 PR #319 仍 Open / Draft，最新 head `b34b73399ce5fea2b82f26e566dc48391841e5fc`，没有合并。
+- 最新 head test-project [46794694806](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46794694806) 当前状态 in_progress：Node、Build、Pages preview/readiness、Chromium iPhone 14、WebKit iPhone 14 已通过；WebKit iPhone 13 Pro 正在运行；iPad 9、Artifact 输出扫描、GitHub lifecycle 和 Workbench merge E2E 尚未完成。branch preview [46794767710](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46794767710) success。
+- 真实 Workbench E2E [46794538131](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46794538131) 因 Cloudflare KV API HTTP 429 / error 10048（当日免费操作额度耗尽）阻断；cleanup success，canary probe skipped。不可把它计为真实运行通过。
+- 真实 Code Auto Debug E2E [46794541437](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46794541437) 已证明模型分析、项目全景生成、修复验证与 awaiting_approval 状态流程可运行；但后续任务分支 Pages Preview 的 Functions 发布收到 Cloudflare `Unknown internal error occurred`，所以整体 E2E failure，HTTP 200 未验证。临时 Worker/DO cleanup success。不可把它计为通过。
+- 不对 Cloudflare 429 或 Functions publish internal error 做猜测性业务代码修改；待配额恢复/Cloudflare 服务端错误可重试时再做一次有边界的真实验证。PR #319 完整 CI 结束前不合并。
+- 已核对 PR #77（受控 workflow dispatch relay）和 PR #314 已合并；两者分别属于调度能力和 Cron Issue Agent 上下文修复，不能折算为十项硬约束已完成。PR #324 仍为 Draft 文档 PR。
