@@ -471,3 +471,15 @@
 - **第7项仍未完成、PR #319 仍 Draft 未合并**：缺唯一随机 canary 对 stdout/stderr/JSON/异常/step summary/artifact/PR 输出面的自动扫描与失败阻断证据；缺 workflow_dispatch 触发的真实 Cloudflare Worker + KV + Durable Object runtime E2E 与资源清理证据。
 - PR #324 的旧 test-project run [46767504337](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46767504337) 结论为 cancelled，不能算通过；本次文档更新后须以新 head 的检查结果重新验收。
 - 用户已澄清：先前复制粘贴带入的“PR #69 不动 / 不做生产部署”不是本轮约束，不应继续作为项目硬边界；是否修改 PR 或部署须按具体任务授权、风险和验证结果决定。此前审计文档中对应两条固定禁令已删除，保留先验证、再按需操作的正常门槛。
+
+## 2026-12-02 02:10 UTC — PR #319 当前秘密隔离进展
+
+- PR #319 head `547539b8ed5571b409454692eb5aa87003416473`，Draft、未合并；未部署生产；未修改 `worker.js`。
+- 随机 canary 已成为真实隔离 Workbench auth secret 与 Code Auto Debug bootstrap secret；mask 后 export，Wrangler secret 走 stdin，Wrangler 输出先缓冲/扫描再打印。
+- 输出扫描覆盖捕获 stdout/stderr、JSON/异常 fixtures、Step Summary、Playwright/preview artifacts、PR payload；run [46788315488](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46788315488) 的 208 文件扫描与 Artifact 上传通过。
+- Workbench runtime run [46788644810](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46788644810) 110/110 通过；intentional canary leak 被阻断，失败探针后 cleanup 成功，fixture 删除断言通过。
+- Code Auto Debug runtime run [46790995940](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46790995940) 通过真实 OpenRouter 自动修复、验证重跑、Workbench 编辑器验收和隔离资源清理。
+- 当前 head 完整 PR run [46792162282](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46792162282)：Node/Build/Pages Preview readiness 通过，Chromium iPhone 14 运行中；WebKit iPhone 14 / iPhone 13 Pro / iPad 9、artifact scan/upload、GitHub lifecycle 与 Workbench merge transaction 未终结。当前 head 的 Workbench/Code Auto Debug runtime 重跑已排队或运行。
+- Workbench 测试 harness 现同时预热 `e2e:<repo>:shared` 与真实写路径使用的 `workbench:<repo>` DO，并验证真实 KV put/get/delete；branch state 在 create/discard 后轮询，避免 KV read-after-write 假设。Code Auto Debug Worker/bootstrap/chat/project-context readiness 采用有界 120 秒重试。
+- 第7项仍 OPEN；完成当前 head 所有设备、artifact、PR lifecycle、Workbench runtime 和 Code Auto Debug runtime 验证后再销项。实时流出的未捕获 Actions stdout 无法事后扫描/撤回，不得扩大声称范围。
+
