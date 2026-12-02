@@ -46,3 +46,41 @@ test('TOOL-POLICY-004: the policy gate runs before confirmation, ownership check
   const runAt = worker.indexOf('return await tool.run(cx, args)', execAt);
   assert.ok(execAt >= 0 && gateAt > execAt && dangerAt > gateAt && runAt > dangerAt);
 });
+
+
+test('TOOL-POLICY-005: slash-separated parameter aliases are all declared', () => {
+  const tool = { name: 'search_messages', params: 'keyword: query; chat: group; from / to: date range' };
+  assert.equal(policyFor(tool, { keyword: 'x', chat: 'team', from: '2026-01-01', to: '2026-01-02' }).ok, true);
+});
+
+test('TOOL-POLICY-006: full-width separators and explicit aliases are parsed', () => {
+  const wiki = { name: 'create_wiki_page', params: 'space_id: id；title: title；content: body；parent_node_token: parent' };
+  assert.equal(policyFor(wiki, { space_id: '12345', title: 'T', content: 'C' }).ok, true);
+  const group = { name: 'add_to_group', params: 'chat: group（或 chat_id: oc_ id）; members: ids' };
+  assert.equal(policyFor(group, { chat_id: 'oc_123', members: ['ou_123'] }).ok, true);
+});
+
+test('TOOL-POLICY-007: runtime executor blocks side effects for malformed and undeclared arguments', async () => {
+  const registered = { name: 'safe_write', params: 'value: text', write: false, run: async () => { calls++; return { ok: true }; } };
+  let calls = 0;
+  const execStart = worker.indexOf('async function fsAgentExec(');
+  const execEnd = worker.indexOf('\\nasync function fsAgentRun(', execStart);
+  assert.ok(execStart >= 0 && execEnd > execStart);
+  const fsWriteStart = worker.indexOf('const fsIsWrite =', execStart);
+  const sandbox = { FS_TOOLS: [registered], FS_MAX_WRITES: 5 };
+  vm.runInNewContext(source + '\\n' + worker.slice(fsWriteStart, execEnd) + '\\nglobalThis.exec = fsAgentExec;', sandbox);
+  const cx = {};
+  const extra = await sandbox.exec(cx, registered, { value: 'x', bypass: true }, false);
+  assert.equal(extra.ok, false);
+  assert.equal(calls, 0);
+  const malformed = await sandbox.exec(cx, registered, ['x'], false);
+  assert.equal(malformed.ok, false);
+  assert.equal(calls, 0);
+  const foreign = { ...registered };
+  const cloned = await sandbox.exec(cx, foreign, { value: 'x' }, false);
+  assert.equal(cloned.ok, false);
+  assert.equal(calls, 0);
+  const valid = await sandbox.exec(cx, registered, { value: 'x' }, false);
+  assert.equal(valid.ok, true);
+  assert.equal(calls, 1);
+});
