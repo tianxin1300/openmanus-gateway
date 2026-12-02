@@ -21,7 +21,7 @@ const redact = value => {
 };
 const api = async (path, options = {}) => {
   const { retryTransient = false, ...fetchOptions } = options;
-  const maxAttempts = retryTransient ? 60 : 1;
+  const maxAttempts = 60;
   let response = null, raw = '', body = {};
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
@@ -33,8 +33,11 @@ const api = async (path, options = {}) => {
       throw new Error('Worker API ' + path + ' transport failure after ' + attempt + ' attempt(s): ' + redact(error && error.message));
     }
     if (response.ok) return body;
-    if (retryTransient && [404, 500, 502, 503, 504].includes(response.status) && attempt < maxAttempts) {
-      await sleep(1000);
+    const isEdgeHtml404 = response.status === 404 &&
+      ((response.headers.get("content-type") || "").includes("text/html") || /^\\s*<!doctype html/i.test(raw));
+    const shouldRetry = isEdgeHtml404 || (retryTransient && [404, 500, 502, 503, 504].includes(response.status));
+    if (shouldRetry && attempt < maxAttempts) {
+      await sleep(2000);
       continue;
     }
     throw new Error('Worker API ' + path + ' returned HTTP ' + response.status + ' after ' + attempt + ' attempt(s): ' + redact(body.msg || body.reply || raw || 'empty response'));
