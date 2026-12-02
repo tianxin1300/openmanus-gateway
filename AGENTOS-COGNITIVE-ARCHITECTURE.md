@@ -260,3 +260,14 @@ Memory / Task Writers（受控写入）
 - **合并后主支验证**：main push run [46979098198](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46979098198) success；Node tests、Build checks、Chromium/WebKit 浏览器真实启动 smoke 通过。push 事件跳过 PR-only 四设备与 GitHub API E2E，不能把 skipped 记作 passed。
 - **Cloudflare 边界**：PR head 的 Workers Builds check failure（Build UUID `aaedd5cc-6af3-465a-8ca1-a49772e98fde`）；较早 #377 诊断日志曾确认 Free 账户 100 DO namespaces 限额错误码 `10067`，但当前失败 build 的原始日志未再次取得。合并后 main Worker Builds check success，Build ID `b8eb45ca-8e5f-4533-94f4-503b0f70c8ec`，Version ID `0353c54d-faaf-426b-a78c-3db1d085470b`。merge commit 的 Cloudflare Pages 检查当时仍 in_progress；未完成独立线上 HTTP 探测前，不宣称 Pages/Worker 线上健康。
 - **下一阶段顺序**：① Feishu open_id→稳定账号 user_id 显式映射及跨入口纠正；② Dify external-agent adapter 的 trust/capability/user mapping/工具授权边界；③ Issue/Cron Agent 的结构化 task_id/checkpoint/budget/trace/有限恢复。每项先查历史验收、main、相关 PR，只补真实缺口，测试通过即合并并更新交接。
+
+
+## 2026-12-03 — Feishu 身份映射已合并，入口接入进度更新
+
+- PR #389 已 squash merge 至 main：`d9478757eb752efb511f172945d2da39bb0ae8fe`；验收 head `44d562ca7a29029e9e47482eaf4f30efc4704b0c`。
+- Feishu 现在通过已登录聚合体账号生成 5 分钟一次性绑定码，在飞书私聊中兑换；映射记录复用 `CODE_CLAIMS` Durable Object transaction，绑定码仅存 SHA-256 hash，不增加 DO namespace/KV 绑定记录。
+- 双向唯一性、并发抢占、过期/重放、解绑、未绑定记忆隔离、DO 故障 fail-closed、私聊命令与日志脱敏、Bearer-only API 均有 FEISHU-ID-001～009 覆盖。
+- 完整验收 Run [46986315583](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46986315583)：793/793 Node tests、Build、secret scan、Pages Preview readiness、四组设备 E2E、GitHub lifecycle E2E、Workbench merge transaction E2E 全部成功。独立 Preview Run [46986352825](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46986352825) HTTP 200。
+- Workers Builds check 对 PR head 失败，Build UUID `69633f93-1260-48f9-86eb-b43eb327e465`；当前可读 GitHub 摘要没有根因。此项保持外部检查待诊断，不冒充通过；本轮不宣称生产 Worker 已健康部署。
+- **入口阶段状态：** Web Chat / Code Mode / Code Assist / OpenAI-compatible API / Scheduled Tasks 已使用共享 ContextBuilder；Feishu 显式身份映射已合并；Dify external-agent trust/capability/user mapping 仍待实施；Issue/Cron Agent 的 task/checkpoint/budget/trace 生命周期仍待统一。
+- **下一项唯一焦点：Dify adapter trust boundary。** 先审查现有 Dify 调用路径、工具入口、用户映射和相关 PR，再只补缺失的服务端强制策略；不新建平行工具注册表，不把 Dify 自报的身份/权限当作可信授权。

@@ -1775,3 +1775,16 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - Cloudflare Pages 对 merge commit `90e5113` 的生产构建检查在本记录生成时仍为 in_progress；没有取得该 Pages 部署的独立 HTTP 200 探测，也没有取得 Worker 独立 HTTP 健康探测。因此只记录 Worker Build check success，不宣称 Pages/Worker 已完成线上健康验收。
 - 认知入口状态：Web Chat、Code Mode、Code Assist、OpenAI-compatible `/v1/chat/completions`（tool_calls 与 plain-text）、Scheduled Tasks 已复用共享 ContextBuilder；Issue/Cron Agent 通过 OpenAI-compatible API 复用用户上下文并附带只读仓库快照，但结构化 task/checkpoint/budget/trace 生命周期仍未统一；Feishu 因缺少 open_id→稳定账号 user_id 显式映射继续 fail-closed；Dify 仍是外部 Agent adapter。
 - **防重复结论：** PR #377 已销项，不重开、不重复实现 ContextBuilder。下一阶段依架构顺序处理 Feishu 身份映射与跨入口纠正，再处理 Dify trust/capability/user mapping，最后统一 Issue/Cron Agent task/checkpoint/budget/trace 生命周期。每项先查历史验收、main 和相关 PR，只补真实缺口；通过即合并并同步文档。
+
+
+## 2026-12-03 — AgentOS Feishu 身份绑定（PR #389）已合并
+
+- **状态：完成并已合并 main。** PR [#389](https://github.com/tianxin1300/openmanus-gateway/pull/389) squash merge commit：`d9478757eb752efb511f172945d2da39bb0ae8fe`；验收代码 head：`44d562ca7a29029e9e47482eaf4f30efc4704b0c`；main 合并前基线：`9526ad329e6ab1e564a769715a48ccffe26d1e70`。
+- **完整 PR 验收：** test-project Run [46986315583](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46986315583) success。Node TAP：793/793 pass、0 fail、0 skipped；Build checks success；secret canary 扫描通过；Pages Preview 部署及 Chromium readiness 成功；iPhone 14 Chromium、iPhone 14 WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit 全部 success；GitHub branch/PR lifecycle E2E 与 Workbench merge transaction GitHub API E2E success。
+- 独立分支预览 Run [46986352825](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46986352825) success；Preview `https://876d6af4.zhineng-et5.pages.dev`，HTTP 200，Playwright readiness 通过。
+- **合并后状态：** main push test-project Run [46988519519](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46988519519) 在记录时仍运行；Execute tests 与 Build checks 已成功，PR-only Preview/四设备/lifecycle 阶段按 push 事件条件跳过或尚未运行，不将 skipped 计为 passed。diag-report Run [46988519529](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46988519529) 也在运行。
+- **Cloudflare 外部检查：** PR head 的 Workers Builds check [Build UUID 69633f93-1260-48f9-86eb-b43eb327e465](https://dash.cloudflare.com/09ed899db903b3657d82a62425f6afec/workers/services/view/openmanus-gateway/production/builds/69633f93-1260-48f9-86eb-b43eb327e465) 为 failure；GitHub check 摘要仅提供 Build ID，没有具体错误日志，根因未确认。PR head Pages check 当时仍 in_progress；独立 Pages Preview 已成功。不得把 Workers Build failure 推断为 DO namespace 配额，也不得宣称 Worker/Pages 生产线上健康已验证。
+- **实现范围：** Profile 一次性 5 分钟绑定码；只存 SHA-256 hash；复用现有 `CODE_CLAIMS` Durable Object transaction 原子维护 open_id↔user_id 双向唯一关系；冲突/过期/重放/解绑/DO 不可用 fail-closed；飞书绑定命令仅接受私聊，群聊绑定码作废；绑定码日志脱敏；Feishu 仅在显式验证绑定后才共享稳定账号长期记忆，短期会话继续隔离；绑定 API 仅接受 Authorization Bearer。
+- **下一项：** Dify external-agent adapter 的 trust boundary、capability declaration、user mapping 与 Worker-side tool authorization。开始前检查 main 与所有相关 PR，复用现有策略入口；不把外部 Dify 的上下文或工具权限直接信任为内部权限。
+
+**防重复结论：** PR #389 已销项；不重做 Feishu identity mapping。仅在出现新可复现缺陷时重开。

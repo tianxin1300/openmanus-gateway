@@ -746,3 +746,22 @@
 - 下一阶段不是重做共享 ContextBuilder：先补 Feishu open_id→稳定账号 user_id 显式映射和跨入口纠正验收；随后处理 Dify external-agent trust/capability/user mapping；最后补 Issue/Cron Agent 的结构化 task_id/checkpoint/budget/trace 生命周期。每项先查历史验收、main、相关 PR，再补真实缺口；通过后立即合并并更新文档。
 - PR #346 已销项；不重跑其 PR-only E2E，除非出现新的可复现缺口或相关代码变化。
 
+
+
+## 2026-12-03 — AgentOS 交接：PR #389 Feishu 身份绑定完成
+
+### 已完成
+- PR #389 `feat/feishu-identity-binding-20261203` 已 squash merge，main commit `d9478757eb752efb511f172945d2da39bb0ae8fe`。
+- 验收 head `44d562ca7a29029e9e47482eaf4f30efc4704b0c`；完整 test-project Run [46986315583](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46986315583) success：793/793 Node tests、Build、secret canary、Pages Preview readiness、iPhone 14 Chromium/WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit、GitHub lifecycle E2E、Workbench merge transaction E2E 全部成功。
+- 独立 Pages Preview Run [46986352825](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46986352825) success，`https://876d6af4.zhineng-et5.pages.dev` HTTP 200。
+- Feishu binding 复用现有 `CODE_CLAIMS` DO，不新增 namespace/KV；单次哈希绑定码、DO transaction 双向唯一、私聊 redeem、解绑、过期/重放/冲突 fail-closed、未绑定时长期记忆隔离、Bearer-only API 和日志脱敏均已实现。
+
+### 未完成/需如实保留
+- PR head Workers Builds check failure，Build UUID `69633f93-1260-48f9-86eb-b43eb327e465`；GitHub 摘要无具体错误日志，根因未确认。不可直接归因为历史 DO namespace 限额。
+- PR head Pages check 在当时仍 in_progress，但独立 Pages Preview 已通过；main push test-project Run [46988519519](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46988519519) 在记录时仍运行，Node/Build 已过，后续状态需再查。
+- 未取得 Worker/Pages 生产独立 HTTP 健康探测；合并不等于生产健康验收通过。
+
+### 下一项
+- 聚焦 Dify external-agent adapter：先查 main 实现和相关 PR，再确定 trust boundary、capability declaration、用户身份映射、工具授权与失败隔离的真实缺口；沿用 Worker 现有工具策略，不新增平行工具系统。
+- Dify 完成后再推进 Issue/Cron Agent 的统一 task_id、checkpoint、budget、trace 与幂等恢复契约。
+- 遵守固定闭环：历史验收 → main → 相关 PR → 最小修复 → 测试/预览/真实验证 → 通过即合并 → 文档同步。失败先查原始日志；同一批次原子提交，禁止逐文件制造重复 Actions。
