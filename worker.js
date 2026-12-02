@@ -11638,7 +11638,8 @@ async function handle(request, env, ctx) {
           const lmUser = await lmUserOf(request, env, url, b.token);
           if (Array.isArray(b.tools) && b.tools.length && b.tool_choice !== "none") {
             let tmsgs = toolMsgs(b.messages);
-            const lm0 = await lmLoad(env, lmUser); if (lm0) tmsgs = mergeSys(tmsgs, lm0);
+            const cognitive = await agentContextBuild(env, { user: lmUser, channel: "openai_api", includeProjectMemory: false, includePreferences: false });
+            if (cognitive.systemPrompt) tmsgs = mergeSys(tmsgs, cognitive.systemPrompt);
             const tr = await agToolChat(env, tmsgs, b.tools, b.tool_choice);
             if (tr && tr.tool_calls) {
               await lmSaveTurn(env, lmUser, b, "");
@@ -11824,7 +11825,7 @@ async function handle(request, env, ctx) {
               }
             }
           } catch {}
-          { const lm1 = await lmLoad(env, lmUser); if (lm1) msgs2 = mergeSys(msgs2, lm1); }   // v91：长期记忆（昨天说过的话 / 未完成待办 / 笔记）放进 system 最前面
+          { const cognitive = await agentContextBuild(env, { user: lmUser, channel: "openai_api", includeProjectMemory: false, includePreferences: false }); if (cognitive.systemPrompt) msgs2 = mergeSys(msgs2, cognitive.systemPrompt); }   // 统一上下文构建器：OpenAI 协议保留原始消息/工具结构，记忆读取与其他入口同源
           // v93：口令“测试备用[ Poe|Coze|火山]：你好”——不走前面的来源，直接测 Poe / Coze / 火山豆包，回答里写明是谁答的
           const tm = lastText.match(/^\s*测试备用\s*(poe|coze|火山豆包|火山|豆包|volcano|toter2|toter|肖恩ai备用|肖恩ai|肖恩)?\s*[:：]?\s*/i);
           if (tm) msgs2 = stripLastUser(msgs2, tm[0], lastText.slice(tm[0].length).trim() ? "" : "你好");
