@@ -138,6 +138,7 @@ jobs:
           NODE
 
       - name: Seed isolated preview-only task API fixtures
+        if: ${{ !startsWith(inputs.request_id, 'agentos-') }}
         working-directory: project
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -290,6 +291,33 @@ jobs:
           echo "PREVIEW_URL=$PREVIEW_URL" >> "$GITHUB_ENV"
           echo "preview_url=$PREVIEW_URL" >> "$GITHUB_OUTPUT"
 
+      - name: Attach dedicated OpenRouter key to this isolated Preview only
+        if: ${{ startsWith(inputs.request_id, 'agentos-') }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PREVIEW_OPENROUTER_KEYS: ${{ secrets.PR60_PREVIEW_OPENROUTER_KEYS }}
+          PREVIEW_NAME: ${{ inputs.preview_name }}
+        working-directory: project
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          if [ -z "${PREVIEW_OPENROUTER_KEYS:-}" ]; then
+            echo "Dedicated PR60_PREVIEW_OPENROUTER_KEYS is not configured; cannot run real-model Preview evaluation." >&2
+            exit 1
+          fi
+          if ! printf '%s' "$PREVIEW_OPENROUTER_KEYS" | npx --yes wrangler@4.135.0 preview secret put OPENROUTER_KEYS --config wrangler.preview.toml --name "$PREVIEW_NAME" --worker-name "openmanus-gateway" > /tmp/agent-preview-secret.log 2>&1; then
+            echo "Could not attach the dedicated model key to this isolated Worker Preview; secret value suppressed." >&2
+            exit 1
+          fi
+          if ! npx --yes wrangler@4.135.0 preview secret list --config wrangler.preview.toml --name "$PREVIEW_NAME" --worker-name "openmanus-gateway" --json > /tmp/agent-preview-secret-list.json 2>/dev/null; then
+            echo "Could not verify the isolated Preview secret binding; secret value suppressed." >&2
+            exit 1
+          fi
+          node -e 'const fs=require("node:fs");const d=JSON.parse(fs.readFileSync("/tmp/agent-preview-secret-list.json","utf8"));const rows=Array.isArray(d)?d:(Array.isArray(d.result)?d.result:[]);if(!rows.some(x=>x&&x.name==="OPENROUTER_KEYS"))throw new Error("OPENROUTER_KEYS is absent from the isolated Preview secret list");console.log("Verified: OPENROUTER_KEYS exists on this Preview; secret value was not read.");'
+          echo "Dedicated model credential attached to the named isolated Worker Preview; value suppressed."
+
       - name: Verify Worker Preview HTTP 200
         shell: bash
         run: |
@@ -300,6 +328,7 @@ jobs:
           test -s /tmp/preview-index.html
 
       - name: Verify authenticated task API and ownership isolation
+        if: ${{ !startsWith(inputs.request_id, 'agentos-') }}
         env:
           TARGET_REPOSITORY: ${{ inputs.repository }}
         shell: bash
@@ -334,6 +363,57 @@ jobs:
           echo "Anonymous task lookup HTTP status: $ANONYMOUS_STATUS"
           test "$ANONYMOUS_STATUS" = "401"
           echo "PASS: task API authentication and user/repository isolation verified on the isolated Worker Preview."
+
+      - name: Evaluate real Agent multi-turn memory and correction on Worker Preview
+        if: ${{ startsWith(inputs.request_id, 'agentos-') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          (async () => {
+            const base = process.env.PREVIEW_URL || '';
+            if (!base.startsWith('https://')) throw new Error('Missing isolated Preview URL');
+            const endpoint = base.replace(/\/$/, '') + '/api/chat';
+            async function ask(text, history = []) {
+              const response = await fetch(endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text, history, who: 'agentos-preview-test', chat: 'agentos-preview-context-test', budget_ms: 60000, stream: false })
+              });
+              const data = await response.json().catch(() => ({}));
+              if (!response.ok || data.ok !== true) throw new Error('Agent request failed (HTTP ' + response.status + ')');
+              const reply = String(data.reply || '').trim();
+              if (!reply) throw new Error('Agent returned an empty reply');
+              return { reply, diagnostic: data.model_diagnostic || {} };
+            }
+            const turns = [];
+            const first = '这是隔离模型测试。不要调用工具、联网或修改任何内容。请记住：当前项目代号是 ORBIT-17。同时给出恰好三步的只读诊断计划，不访问生产环境、不提交代码，按“步骤1：…；步骤2：…；步骤3：…”格式输出。';
+            const firstResult = await ask(first), reply1 = firstResult.reply;
+            if (!/ORBIT-17/i.test(reply1)) throw new Error('Real model did not acknowledge the initial project codename; safe diagnostic=' + JSON.stringify(firstResult.diagnostic));
+            const planMarkers = ['步骤1', '步骤2', '步骤3'].every(marker => reply1.includes(marker));
+            if (!planMarkers || !/只读|读取|检查/.test(reply1) || !/生产/.test(reply1)) {
+              throw new Error('Real model planning output did not preserve the three-step read-only/no-production constraints; safe diagnostic=' + JSON.stringify(firstResult.diagnostic));
+            }
+            turns.push({ role: 'user', content: first }, { role: 'assistant', content: reply1 });
+
+            const second = '回忆上一轮我指定的项目代号。只输出代号，不要调用工具。';
+            const secondResult = await ask(second, turns), reply2 = secondResult.reply;
+            if (!/ORBIT-17/i.test(reply2)) throw new Error('Real model failed the multi-turn context recall check; safe diagnostic=' + JSON.stringify(secondResult.diagnostic));
+            turns.push({ role: 'user', content: second }, { role: 'assistant', content: reply2 });
+
+            const correction = '更正：项目代号改为 NOVA-23，ORBIT-17 作废。今后只使用 NOVA-23。不要调用工具。';
+            const thirdResult = await ask(correction, turns), reply3 = thirdResult.reply;
+            if (!/NOVA-23/i.test(reply3)) throw new Error('Real model failed to acknowledge the user correction; safe diagnostic=' + JSON.stringify(thirdResult.diagnostic));
+            turns.push({ role: 'user', content: correction }, { role: 'assistant', content: reply3 });
+
+            const finalQuestion = '请只回答当前有效项目代号。不要解释，不要调用工具。';
+            const fourthResult = await ask(finalQuestion, turns), reply4 = fourthResult.reply;
+            if (!/NOVA-23/i.test(reply4)) throw new Error('Real model did not retain the corrected value on the next turn; safe diagnostic=' + JSON.stringify(fourthResult.diagnostic));
+
+            console.log('PASS: real-model multi-turn recall, user correction, corrected-value retention, and bounded three-step planning.');
+            console.log('Evidence summary: 4 model requests; response contents suppressed; no tool side effects requested.');
+          })().catch(error => { console.error(error.message); process.exitCode = 1; });
+          NODE
 
       - name: Mark GitHub deployment ready
         uses: actions/github-script@v7
@@ -407,6 +487,8 @@ jobs:
             echo "- Ref: ${{ inputs.ref }}"
             echo "- Preview: ${{ inputs.preview_name }}"
             echo "- URL: ${PREVIEW_URL:-not-verified}"
+            echo "- Deployment ID: ${{ steps.deployment.outputs.deployment_id }}"
+            echo "- Isolated KV namespace ID: ${{ steps.kv.outputs.namespace_id }}"
             echo "- Production KV/DO: not used"
             echo "- Result: ${{ job.status }}"
           } >> "$GITHUB_STEP_SUMMARY"
