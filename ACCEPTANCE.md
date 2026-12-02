@@ -1604,3 +1604,15 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 此前 run [46893717756](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46893717756) 中，前四轮回忆/纠正通过，但第五次独立规划请求超时；因此将规划约束合并到首轮提示，减少一次模型调用后通过。失败尝试保留为证据，不覆盖为成功。
 - Worker Preview 与 KV 清理：[46894791922](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46894791922) success；Cloudflare 资源已删除并复核，Deployment 状态 inactive。
 - 本次只验证 `/api/chat` / `runWorkChat()` 的显式历史注入，不宣称整个主聊天、飞书、项目记忆和代码工作台已经统一为单一长期记忆系统。
+
+
+## AgentOS 统一认知内核（2026-12-03，待验收）
+
+- 架构目标与入口审计见 [AGENTOS-COGNITIVE-ARCHITECTURE.md](./AGENTOS-COGNITIVE-ARCHITECTURE.md)。
+- 当前实现切片：新增有界 `agentContextBuild()`，复用现有用户记忆、用户+仓库代码记忆和偏好读取；不新增模型清单或独立记忆存储，不执行 KV 写入。
+- 已接入：网页主聊天/飞书共用的 `runWorkChat()`（网页聊天带认证用户记忆；飞书暂不注入长期用户记忆，待安全身份映射）；Code Mode 项目修改；Code Assist（用户记忆共享，保留其专用项目记忆/偏好读取链）。
+- 信任边界：记忆作为不可信背景数据注入；项目记忆按用户+仓库过滤；复用脱敏；限制上下文长度；不让历史记忆覆盖当前要求或服务端授权。
+- 新增跨入口上下文契约测试 `tests/agent-context-unification.test.cjs`，并扩展聊天上下文测试。
+- **状态：未验收、未合并。** 当前仅在临时分支 `feat/agentos-unified-cognitive-kernel-20261203`。必须等待完整 Node 测试、Build、Pages Preview、移动端 E2E、GitHub 生命周期和 Workbench merge E2E。真实模型跨入口记忆验收单独记录，不以 mock/HTTP 200 代替。
+- 暂未接入：OpenAI 兼容 API、Dify、定时任务、Issue/Cron Agent。飞书长期记忆需先完成安全的外部身份到内部 user ID 映射。
+- 不进行生产部署；不写生产 KV；不触碰冻结 PR #32/#175。
