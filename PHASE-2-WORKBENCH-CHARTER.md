@@ -1,4 +1,8 @@
 # 第二阶段：AI 驱动的多项目开发、管理、验证与交付工作台
+## Cloudflare Actions 权限：**已授权**
+
+> # **仓库已授权 GitHub Actions 使用 Cloudflare API Token 与 Account ID Secrets，且 Cloudflare 构建权限已授权。** 凭据位于 GitHub → Settings → Secrets and variables → Actions，由指定工作流按步骤注入；Token 明文不得进入源码或日志。工作流位置、用途和作用范围统一见 [CLOUDFLARE-ACTIONS-AUTHORIZATION.md](./CLOUDFLARE-ACTIONS-AUTHORIZATION.md)。
+
 
 > **本文件是第二阶段的正式目标与推进约束。** 后续需求分析、代码修改、PR 素材整合、测试和验收都必须以本文件为方向基准。它定义目标和验收方法，不代表其中列出的能力已经实现。实际状态必须由代码、测试日志、GitHub 操作记录、预览和部署健康检查证明。
 
