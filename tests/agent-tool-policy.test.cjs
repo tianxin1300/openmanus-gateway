@@ -64,11 +64,11 @@ test('TOOL-POLICY-007: runtime executor blocks side effects for malformed and un
   const registered = { name: 'safe_write', params: 'value: text', write: false, run: async () => { calls++; return { ok: true }; } };
   let calls = 0;
   const execStart = worker.indexOf('async function fsAgentExec(');
-  const execEnd = worker.indexOf('\\nasync function fsAgentRun(', execStart);
+  const execEnd = worker.indexOf('\nasync function fsAgentRun(', execStart);
   assert.ok(execStart >= 0 && execEnd > execStart);
   const fsWriteStart = worker.indexOf('const fsIsWrite =', execStart);
   const sandbox = { FS_TOOLS: [registered], FS_MAX_WRITES: 5 };
-  vm.runInNewContext(source + '\\n' + worker.slice(fsWriteStart, execEnd) + '\\nglobalThis.exec = fsAgentExec;', sandbox);
+  vm.runInNewContext(source + '\n' + worker.slice(fsWriteStart, execEnd) + '\nglobalThis.exec = fsAgentExec;', sandbox);
   const cx = {};
   const extra = await sandbox.exec(cx, registered, { value: 'x', bypass: true }, false);
   assert.equal(extra.ok, false);
