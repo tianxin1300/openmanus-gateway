@@ -463,6 +463,48 @@ test("WB-MERGE-MANIFEST-03: a changed compare diff is rechecked after file rejec
   assert.equal(h.calls.merges.length, 0);
 });
 
+test("WB-SAVE-MANIFEST-01: manual Workbench save rejects an out-of-scope path before reading or writing GitHub", async () => {
+  let reads = 0, writes = 0;
+  const save = loadFunction("codeWorkbenchBranchSaveFileUnlocked", {
+    codeRepoOk: () => true,
+    codePathOk: candidate => typeof candidate === "string" && !!candidate && !candidate.startsWith("/") && !candidate.split("/").some(part => !part || part === "." || part === ".."),
+    codePushGuard: () => "",
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch, task_id: "task-12345678" }),
+    codeTaskLoad: async () => ({ task_manifest: { version: 1, objective: "edit one file", base_ref: "main", allowed_paths: ["src/allowed.js"], expected_outputs: ["src/allowed.js"], exit_checks: ["scope"] } }),
+    codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target),
+    codeGetFile: async () => { reads++; return { ok: true, exists: true, sha: baseSha }; },
+    codeUpdateFile: async () => { writes++; return { ok: true }; }
+  });
+  const result = await save({ KV: makeKV() }, user, {
+    repo, branch, task_id: "task-12345678", path: "src/escape.js", content: "x", sha: baseSha
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.manifest_violation, true);
+  assert.equal(reads, 0);
+  assert.equal(writes, 0);
+});
+
+test("WB-SAVE-MANIFEST-02: manual Workbench save fails closed when the durable task manifest is missing", async () => {
+  let reads = 0, writes = 0;
+  const save = loadFunction("codeWorkbenchBranchSaveFileUnlocked", {
+    codeRepoOk: () => true,
+    codePathOk: () => true,
+    codePushGuard: () => "",
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch, task_id: "task-12345678" }),
+    codeTaskLoad: async () => null,
+    codeTaskManifestAllowsPath: () => false,
+    codeGetFile: async () => { reads++; return { ok: true, exists: true, sha: baseSha }; },
+    codeUpdateFile: async () => { writes++; return { ok: true }; }
+  });
+  const result = await save({ KV: makeKV() }, user, {
+    repo, branch, task_id: "task-12345678", path: "src/allowed.js", content: "x", sha: baseSha
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.manifest_violation, true);
+  assert.equal(reads, 0);
+  assert.equal(writes, 0);
+});
+
 test("WB-MERGE-MANIFEST-05: a manual Workbench task without a persisted manifest also fails closed", async () => {
   const h = mergeHarness({
     record: { task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha },
