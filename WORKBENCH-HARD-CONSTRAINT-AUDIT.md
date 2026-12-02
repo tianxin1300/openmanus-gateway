@@ -576,3 +576,10 @@
 - **已有通用工具门禁：** PR #385 的 `fsToolPolicyCheck()` 要求工具对象必须是 `FS_TOOLS` 中的原始对象、参数必须是 object、拒绝未声明顶层字段，并在危险操作确认/副作用之前执行。该实现仍未覆盖嵌套 schema 类型、任务级 repo/ref/path/network-host 约束，故第 3 项不销项。
 - **新增测试：** `tests/dify-agent-trust-boundary.test.cjs` 覆盖匿名/URL/body token 拒绝、GET side effect 拒绝、服务主体身份固定、破坏性操作隔离、Dify Chat 账号绑定、未知路由拒绝、OpenAPI Bearer 声明和翻译匿名回退关闭。测试必须在当前 PR head 上真实运行后才能记录 PASS。
 - **当前状态：** PR #385 仍是隔离分支，未合并、未生产部署；完整 Actions、Preview、真实 Worker 生效证据尚待本轮验证。已核消仍为 2/10；第 3 项继续标记整改中。
+
+
+### 2026-12-03 CI 失败日志核销
+
+- 当前 head `7f4d72e2f13115a65a0828ba1ba82bc496b3c85b` 的 test-project run `46989977493` 失败，Job `143853994331`。读取完整 job log 后，唯一失败为 `TOOL-POLICY-007` 测试夹具：`ReferenceError: fsAgentExec is not defined`。根因是测试按 executor 函数内部定位 `const fsIsWrite`，但该 helper 实际定义在 executor 之前，导致 VM slice 从 `-1` 开始，未包含函数声明；不是 Worker 运行时失败。
+- 最小修复：测试从文件级定位 helper 起点，断言 helper 位于 executor 前，并把 helper + 完整 executor 函数片段装载到 VM；补齐 pend storage stub。没有重试旧失败 SHA，没有改业务执行逻辑。
+- 修复后的测试需在新 head 重新跑；本记录不将其标记为通过。

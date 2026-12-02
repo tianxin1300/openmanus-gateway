@@ -66,9 +66,14 @@ test('TOOL-POLICY-007: runtime executor blocks side effects for malformed and un
   const execStart = worker.indexOf('async function fsAgentExec(');
   const execEnd = worker.indexOf('\nasync function fsAgentRun(', execStart);
   assert.ok(execStart >= 0 && execEnd > execStart);
-  const fsWriteStart = worker.indexOf('const fsIsWrite =', execStart);
-  const sandbox = { FS_TOOLS: [registered], FS_MAX_WRITES: 5 };
-  vm.runInNewContext(source + '\n' + worker.slice(fsWriteStart, execEnd) + '\nglobalThis.exec = fsAgentExec;', sandbox);
+  const fsWriteStart = worker.indexOf('const fsIsWrite =');
+  assert.ok(fsWriteStart >= 0 && fsWriteStart < execStart, 'write policy helper precedes executor');
+  const sandbox = {
+    FS_TOOLS: [registered], FS_MAX_WRITES: 5,
+    fsPendSet: async () => {}, fsPendDel: async () => {},
+    Date, String, Object, Array, Math, JSON
+  };
+  vm.runInNewContext(worker.slice(start, end) + '\\n' + worker.slice(fsWriteStart, execEnd) + '\\nglobalThis.exec = fsAgentExec;', sandbox);
   const cx = {};
   const extra = await sandbox.exec(cx, registered, { value: 'x', bypass: true }, false);
   assert.equal(extra.ok, false);

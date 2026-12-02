@@ -783,3 +783,10 @@
 ### 继续执行
 - 当前 PR #385 分支需与最新 main 衔接后执行完整测试；失败必须读取对应 job 日志修复，禁止重复派发相同 SHA 的失败 workflow。
 - 通过后合并并在 ACCEPTANCE / AgentOS 架构 / 本交接文档记录最终 SHA、测试数量、Preview 和 Worker 实际状态。第 3 项只有任务级 repo/ref/path/network policy 与反绕过证据齐备才可核消；当前仍为整改中。
+
+
+### PR #385 — CI 失败根因已定位
+
+- Run `46989977493` job `143853994331`：810/811 通过，唯一失败 `TOOL-POLICY-007`，错误 `fsAgentExec is not defined`。
+- 原因：测试 harness 定位 `const fsIsWrite` 时从 executor 函数内部搜索，实际 helper 在函数之前，切片范围错误导致 VM 未定义 fsAgentExec。
+- 已仅修测试 harness，改为从 helper 的文件级位置截取至 `fsAgentRun` 前，并注入 pending storage stub。不要重跑旧 SHA；以修复后的新 head 执行测试。

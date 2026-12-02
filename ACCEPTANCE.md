@@ -1797,3 +1797,9 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - Dify 的 `AGENT_TOOL_KEY` 是固定服务主体凭据，不代表 Dify 最终用户；Dify Chat 入口使用聚合体账号 Bearer，服务端身份决定 conversation scope。不得从 body 的 `user_id` 选择账户。
 - 新增 `tests/dify-agent-trust-boundary.test.cjs`（11 个场景）；当前 PR head 的 Actions 尚待触发和验证。此处只记录代码整改范围，不记录测试通过、Preview 通过或生产 Worker 已部署。
 - **状态：** 十项约束已核消 2/10；第 3 项工具白名单仍整改中。验收门槛：当前 head Node tests/Build、独立 Preview、真实 Worker 未授权拒绝/服务身份验证；通过后合并并更新最终 SHA/Run 证据。
+
+
+### 2026-12-03 — PR #385 首轮 CI 失败根因与修复
+
+- Run `46989977493` / Job `143853994331` 的唯一测试失败为 `TOOL-POLICY-007`：`fsAgentExec is not defined`。根因是测试夹具错误地从 executor 函数内部查找实际位于其前面的 `const fsIsWrite` helper，造成 VM 代码切片起点为 -1。Worker 业务代码并非此次失败原因。
+- 已修正测试夹具切片边界和 VM stub；待新 head CI 验证。失败 SHA 不重跑。

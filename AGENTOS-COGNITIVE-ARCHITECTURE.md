@@ -280,3 +280,8 @@ Memory / Task Writers（受控写入）
 - 所有 `/api/agent/*` 工具路由限定 POST + Bearer；移除 `AGENT_OPEN` 匿名回退；todo/note 删除和清空等 destructive capability 不向服务主体开放；OpenAPI 导入文件声明 HTTP Bearer；翻译接口也移除匿名及 body token 回退。
 - Dify 最终用户与聚合体账号之间尚无动态映射协议；服务主体模式只代表配置的 AGENT_USER。多用户 Dify 必须使用各账号自己的认证凭据，不能把 Dify 的 user 字段当作已验证身份。
 - PR #385 的验证仍待执行；本节记录审计发现与分支整改，不代表真实 Worker 已验证或生产已部署。
+
+
+### 2026-12-03 验证记录：工具策略测试夹具
+
+PR #385 的首次完整测试在 `TOOL-POLICY-007` 失败，原因定位为测试 VM 切片边界错误（`fsIsWrite` helper 在 `fsAgentExec` 之前），不是工具策略运行时逻辑失败。已修复测试装载范围，需新 head CI 验证后方可记录通过。
