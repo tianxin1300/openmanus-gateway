@@ -73,6 +73,12 @@ async function installApiFixtures(page, state) {
   await page.route("**/api/location**", route => route.fulfill({
     status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, enabled: false })
   }));
+  await page.route("**/api/connectors**", route => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, connectors: [], groups: [] })
+  }));
+  await page.route("**/api/feishu/bind", route => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, bound: false })
+  }));
 
   await page.route("**/api/code/**", async route => {
     const req = route.request();
@@ -753,6 +759,8 @@ test("mobile editor previews, accepts, safely undoes, and shows saved AI complet
 test("profile settings edit personal preferences and project style through the authorized project API", async ({ page }) => {
   const state = fixtures();
   await installApiFixtures(page, state);
+  const unauthorizedResponses = [];
+  page.on("response", response => { if (response.status() === 401) unauthorizedResponses.push(response.url()); });
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await page.locator("#auth-user").fill("playwright@example.test");
   await page.locator("#auth-pw").fill("playwright-password");
@@ -807,6 +815,7 @@ test("profile settings edit personal preferences and project style through the a
   await expect(personal).toHaveValue("");
   await expect(project).toHaveValue("");
   await expect(page.locator("#settings-detail-content .settings-note").filter({ hasText: "已保存。个人偏好跨授权项目共享" })).toHaveCount(1);
+  expect(unauthorizedResponses).toEqual([]);
 });
 
 
