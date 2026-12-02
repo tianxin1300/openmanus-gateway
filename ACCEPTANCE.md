@@ -1611,3 +1611,13 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 失败原因已定位：自动修复与项目任务测试的 VM harness 未注入新 codeEditProposalNormalize；TASK-MANIFEST-05 测试夹具把换行符多转义一层；P2-STRUCTURED-001 暴露出 10 字符分隔符可能被 5–9 字符正则从中间截取。
 - 后续分支提交已修正两个测试 harness 和 Manifest 测试夹具；提交 cd193b9bf114e127211ebebadd1e0317f52a3202 为 SEARCH/REPLACE 起始、分隔、结束标记增加边界约束，并补充超长分隔符回归断言。
 - **当前判定：修复已提交，尚未复验。** 旧 head 的失败不能覆盖新 head；必须对最新分支 head 重新运行完整 Node/Build/Preview/四设备 E2E 后再判断。未合并 main，未部署生产。
+
+
+## 2026-12-03 — 第 2 项首批修复复验（代码测试通过，完整验收待补）
+
+- 用户于 2026-12-02T16:55:37Z 在 PR #77 发布受控调度评论；Dispatch relay 成功识别并启动 `test-project`，Run [46929561420](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46929561420) 对应 PR #376 分支 `fix/structured-output-contracts-20261202` 的精确 head `69786240037a1dda517bb41ae3f87059c2c16c81`。
+- Run 结果 success：Execute tests 共 759 项，759 pass、0 fail；Build checks success；秘密扫描通过。
+- 本次事件为 `workflow_dispatch`，因此独立 Pages Preview、Chromium 预检、iPhone 14 Chromium/WebKit、iPhone 13 Pro、iPad 9 WebKit、GitHub branch/PR lifecycle E2E、Workbench merge transaction E2E 均 skipped。不能将其记为完整设备/预览验收通过。
+- 本次确认旧 head 上 7 个失败已在最新代码 head 上清零；Node 测试与构建门禁通过。剩余完整 Preview/设备 E2E 需通过受控调度器的 PR 事件路径补验。
+- 第 2 项剩余结构化契约仍未完成：Verification Result、Delivery Evidence、General Agent Tool Call schema。已检查现有实现：验证运行记录目前直接保存 GitHub Actions 状态字段，运行日志/phase_history 有持久化但无独立版本化验证结果 normalizer；交付历史目前是通用记录行；Agent Function Calling 已有 OpenAI 格式兼容映射，但未见统一严格 tool-call schema。后续必须在现有逻辑上最小补齐，不新建重复执行框架。
+- PR #376 仍未合并；未改 main，未部署生产。
