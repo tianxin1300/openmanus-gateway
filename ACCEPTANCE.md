@@ -1512,3 +1512,12 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 当前 head 另有 Workbench / Code Auto Debug runtime rerun；WorkBench readiness 额外探测业务实际使用的 `workbench:<repo>` Durable Object 与真实 KV，避免只预热测试专用 DO。第7项仍 OPEN，待当前 head 全部验收证据齐备后再销项。
 - 边界：未捕获且已实时输出的其它 Actions stdout 无法事后撤回；不能声称扫描了全部历史/已流出的 runner 日志。
 
+
+
+## 2026-12-02 — PR #319 最新真实验收状态
+
+- PR #319 当前 head：`b34b73399ce5fea2b82f26e566dc48391841e5fc`；仍 Open / Draft，未合并。
+- 最新 test-project run [46794694806](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46794694806) 尚在执行。已通过：Node tests、Build、Pages preview/readiness、Chromium iPhone 14、WebKit iPhone 14。WebKit iPhone 13 Pro 正在执行；iPad 9、输出扫描/Artifact、GitHub lifecycle、Workbench merge E2E 尚未完成。branch preview [46794767710](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46794767710) success。
+- 真实 Workbench Cloudflare E2E [46794538131](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46794538131)：Cloudflare KV 创建/写入受 HTTP 429 error 10048 当日免费额度限制，cleanup success，canary probe skipped；不是通过。
+- 真实 Code Auto Debug [46794541437](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46794541437)：Agent 修复验证已完成，但任务分支 Pages Functions 发布收到 Cloudflare Unknown internal error，导致 Preview HTTP 检查 skipped、整体失败；隔离 Worker/DO cleanup success。
+- 第7项秘密隔离不得标记完成：静态测试和部分输出扫描有进展，但两条真实 Cloudflare 运行仍分别被配额和 Pages Functions 发布错误阻断，尚未完成真实 canary 闭环验收。
