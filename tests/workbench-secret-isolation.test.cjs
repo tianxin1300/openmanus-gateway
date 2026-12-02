@@ -194,5 +194,7 @@ test('Cron Issue Agent scans canary and real credentials before artifact publica
   assert.ok(scan > agentRun && upload > scan, 'agent artifact scan must precede upload');
   assert.match(cron.slice(upload, upload + 350), /steps\.scan-agent-artifact\.outputs\.safe == 'true'/);
   assert.match(agent, /if \(containsCredential\(record\)\)/, 'credential-bearing log records must be blocked before stdout');
+  assert.match(agent, /credentialOutputBlocked = true/);
+  assert.match(agent, /if \(credentialOutputBlocked\) throw new Error/, 'any credential-bearing log must prevent later Issue publication');
   assert.match(agent, /if \(containsCredential\(body\)\) throw new Error/, 'credential-bearing Issue comments must be blocked before publication');
 });
