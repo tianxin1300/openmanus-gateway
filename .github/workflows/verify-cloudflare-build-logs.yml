@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: verify-cloudflare-build-logs-agentos
+  group: verify-cloudflare-build-logs-agentos-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
