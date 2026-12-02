@@ -108,7 +108,7 @@ jobs:
           put_secret() {
             local config="$1" key="$2" value="$3"
             local log_file="/tmp/wrangler-secret-${key}.log" status=1
-            for attempt in 1 2 3 4 5; do
+            for attempt in {1..30}; do
               set +e
               printf '%s' "$value" | npx --yes wrangler@4 secret put "$key" --config "$config" > "$log_file" 2>&1
               status=$?
@@ -125,11 +125,11 @@ jobs:
                 cat "$log_file"
                 return "$status"
               fi
-              echo "Cloudflare has not registered the Worker for secret upload yet (10007); retry $attempt/5."
+              echo "Cloudflare has not registered the Worker for secret upload yet (10007); retry $attempt/30."
               sleep 2
             done
             cat "$log_file"
-            echo "::error::Worker secret endpoint did not become available after five attempts."
+            echo "::error::Worker secret endpoint did not become available after 30 attempts."
             return 1
           }
           put_secret wrangler.code-auto-debug-e2e.toml GH_PAT "$GITHUB_TOKEN"
