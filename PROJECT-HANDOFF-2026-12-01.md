@@ -461,3 +461,13 @@
 - 根因：Monaco 失败后的 textarea 降级提示会保留在 `#wb-state`，编辑事件回调因此不更新“有未保存的修改”状态，导致用户无法从状态栏判断内容是否已变更。
 - 已做最小修复计划：状态栏保留 Monaco 降级诊断并追加 dirty 状态；修正测试输入换行；在验证测试中显式等待 dirty 状态。
 - 前端、测试和文档必须一个原子提交。重新跑完整四设备 CI，未绿不合并。
+
+
+## 2026-12-02 — PR #333 合并完成与后续边界
+
+- PR #333（秘密隔离集成验证）head `b67074b` 的 test-project [46852361800](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46852361800) 完整 success；四设备 UI、秘密输出扫描、GitHub 生命周期 E2E、Workbench merge transaction E2E 全部通过。
+- Branch Preview [46852400248](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46852400248) success，临时 Pages 预览 HTTP 200 / readiness 通过。
+- 按用户要求在上述验证通过后合并 PR #333；squash merge commit：`5c19f6d7279f2dd24d062d6c6fd6b24e98801923`。GitHub 已确认 PR merged，main HEAD 已核实为同一 SHA。
+- 这次只合并秘密隔离集成批次；没有生产部署，也没有修改 `worker.js` 或 PR #69。
+- Cloudflare 真实 Workbench/Code Auto Debug runtime 验证仍受外部 KV 配额与 Preview 服务阻断，需恢复后单独补证；不得将第 7 项标为整体完成。
+- 后续按批次集中修改、单 commit、单轮完整验证；禁止逐文件连续提交和无差异重复触发 Actions。

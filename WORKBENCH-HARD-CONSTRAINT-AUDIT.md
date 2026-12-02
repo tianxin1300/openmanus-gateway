@@ -349,3 +349,14 @@
 - 日志定位到 `tests/workbench-ui.spec.cjs:867` 与 `:930` 两个未保存编辑状态测试。检查 `frontend/index.html` 后确认：Monaco 加载失败并切换普通文本框时，初始状态提示以“Monaco”开头；编辑器变更回调因保留该提示而没有显示“有未保存的修改”，导致状态不可见，后续保存确认行为也缺少明确的测试前置断言。
 - 最小修复：保留 Monaco 降级诊断，同时在其后追加“有未保存的修改”；将第一条 UI 测试输入改为真正的换行文本；第二条验证测试在触发验证前显式等待未保存状态。没有删除测试、降低断言或改动 Worker。
 - 本次前端、测试和三份权威 MD 在一个原子提交内更新；完整 CI 必须重跑，未通过前不合并 main。
+
+
+## 2026-12-02 — PR #333 秘密隔离集成验收与合并
+
+- PR #333 head `b67074b0ae0f6c5def289b6b5a49cd1ee10f0d3d` 基于当时最新 main `796875966c049e8ad1b7c0e34f33389445e03123`，无 behind commits；22 个变更路径集中验证。
+- 完整 test-project run [46852361800](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46852361800) 最终 success：Node tests、Build、独立 Pages Preview readiness、Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9、秘密输出扫描、Artifact 上传、GitHub 生命周期 E2E、Workbench 合并事务 GitHub API E2E 全部成功。
+- Branch Preview run [46852400248](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46852400248) success，包含测试/构建、临时 Pages 部署、HTTP 200 与 Playwright readiness。
+- Playwright 报告 artifact：`workbench-playwright-46852361800-1`，263146 bytes，未过期。
+- PR #333 已按用户要求在完整 CI 与独立预览均成功后合并；squash merge SHA：`5c19f6d7279f2dd24d062d6c6fd6b24e98801923`。合并前 head SHA 已校验为 `b67074b0ae0f6c5def289b6b5a49cd1ee10f0d3d`，main 更新到该 merge SHA。
+- **限制仍保留：**真实 Cloudflare Workbench/Code Auto Debug runtime 先前受 KV 429 配额耗尽与 Cloudflare Preview 服务异常阻断；本轮 CI 成功不代表这些真实 runtime 已通过，第 7 项秘密隔离整体仍须补齐外部 runtime 证据后才能关闭。
+- 本记录须与 ACCEPTANCE.md、PROJECT-HANDOFF 同批次单一原子 commit 同步；不拆成逐文件提交。

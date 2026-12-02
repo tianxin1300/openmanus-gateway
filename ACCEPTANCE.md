@@ -1491,3 +1491,12 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 修复 Monaco 降级到普通文本框时未保存状态提示被降级诊断遮蔽的问题；保留原诊断并追加“有未保存的修改”。
 - Playwright 测试改为真实换行输入，并在验证测试中先确认未保存状态；保留原有确认次数、取消后不启动验证等行为断言。
 - 仅在完整 CI 全绿后才允许合并 main；当前尚未合并。
+
+
+## 2026-12-02 — PR #333 秘密隔离集成合并验收
+
+- 完整 CI：[46852361800](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46852361800)，最终 success；设备测试覆盖 iPhone 14 Chromium、iPhone 14 WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit，均通过；秘密输出扫描、GitHub 生命周期 E2E、Workbench 合并事务 E2E 均通过。
+- 独立 Branch Preview：[46852400248](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46852400248) success，HTTP 200 与页面 readiness 均通过。
+- Playwright artifact `workbench-playwright-46852361800-1` 已成功上传，263146 bytes。
+- PR #333 已合并至 main，squash merge SHA：`5c19f6d7279f2dd24d062d6c6fd6b24e98801923`；main 当前基线以该 SHA 为准。
+- 真实 Cloudflare runtime 仍因此前 KV 配额 429 / Preview 服务异常未完成验证；第 7 项不可仅凭本轮 GitHub CI 绿灯宣告整体验收通过。
