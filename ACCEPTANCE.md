@@ -1661,6 +1661,9 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 
 ## 2026-12-03 — AgentOS 阶段进展补充（PR #377）
 
+- UCK-CTX-008 为本轮新增的动态 VM 集成测试：执行两位不同 owner 的到期任务，验证 owner 从 KV key 贯穿到共享记忆读取与模型消息，断言彼此上下文不串线；等待本次 PR CI 实际运行后再标记 PASS。
+
+
 - 本轮完整 PR 验收 run `46936760925`：Node `npm test` 为 **766/766**；四组移动端 Playwright 为 **131/131**（iPhone 14 Chromium 32、iPhone 14 WebKit 33、iPhone 13 Pro WebKit 33、iPad 9 WebKit 33）；Pages Preview HTTP 200 且 Chromium 连续两次 ready。
 - 同一轮 GitHub lifecycle 与 Workbench merge transaction E2E 均通过；Workbench 验证真实 GitHub API 成功合并、CAS 并发冲突拒绝、main SHA 不变、临时 refs 清理。
 - 共享 ContextBuilder 接入范围不止 Web/Code：OpenAI-compatible `/v1/chat/completions` 的 tool_calls 和 plain-text 两条路径均调用它；Scheduled Tasks 从 `tasks:<user>` key 提取 owner，再将该用户传入 `execTaskPrompt`，并注入对应用户上下文。新增 UCK-CTX-008 动态隔离测试覆盖两名任务 owner 不串记忆。
