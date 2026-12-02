@@ -21,15 +21,15 @@
 | 飞书消息 | `fsAgentRun()` → `runWorkChat()` | 与网页主聊天共用提示词、模型轮换和工具表；独立飞书身份/消息适配 | 会话身份映射与网页 user ID 的长期记忆归属需要显式定义，不能把 open_id 直接当作全局用户 ID |
 | Code Mode 项目修改 | `codeChatEntry()` → `codeProject()` → 专用代码生成/验证/预览链 | 项目白名单、任务 ID、项目全景、权限、审核、检查点和验证链 | 不调用 `runWorkChat()`；自己的上下文拼装、模型循环和工具流程，需要共享认知上下文与安全契约 |
 | Code Assist | `codeChatEntry()` → `codeAssist()` → `codeLLM()` | 用户+仓库隔离的代码记忆、偏好、最近历史 | 与主聊天模型/工具循环分离；是单独代码生成路径，不继承统一计划/任务状态 |
-| OpenAI 兼容聊天 API | `/v1/chat/completions` → `lmLoad()`、`agToolChat()`、`tryAllFree()`、连接器路由 | 用户级长期记忆、可选 tool calling、模型回退、连接器结果 | 另一套消息处理和模型循环；与 `runWorkChat()` 的记忆、工具授权和任务恢复不一致 |
+| OpenAI 兼容聊天 API | `/v1/chat/completions` → `lmUserOf()` → `agentContextBuild()` → `agToolChat()` / `tryAllFree()` | 已复用统一用户记忆读取与脱敏上下文；保留 OpenAI 协议、tool calling、模型回退和连接器路由 | 已共享记忆读取层，但消息/工具循环仍为协议适配器；项目记忆需显式 repo scope，任务 checkpoint/反思恢复未统一 |
 | Dify Agent 工具入口 | `agentRoutes()` → `difyChat()` | 外部 Dify 会话与工具应用 | 把认知委托给外部 Dify；需明确这是外部 Agent 适配器，不应伪装成内部共享内核已覆盖 |
-| 定时任务 | `execTaskPrompt()` → 连接器（可选）→ `tryAllFree()` | 定时触发、连接器增强、结果归档 | 当前主要是单轮提示词调用，没有完整共享的会话记忆、计划、工具循环和反思恢复 |
+| 定时任务 | `execTaskPrompt()` → `agentContextBuild(channel=schedule)` → `tryAllFree()` | 已复用统一用户记忆读取（关闭项目记忆/偏好），保留定时触发、连接器增强和结果归档 | 当前仍是单轮任务执行器；没有完整会话历史、共享计划/工具循环和 checkpoint 恢复 |
 | Issue/Cron 自动化 | GitHub Actions / Issue Agent 工作流与脚本 | 可按 Issue 调度任务、日志和重试策略（以当前工作流代码为准） | 需要确认它是否调用 Worker 统一 Agent API；未证明前按独立执行器记账，不宣称已共享内核 |
 
 ### 2.1 关键结论
 
 1. **网页主聊天与飞书已经共享 `runWorkChat()`**，这是现有可复用的多步工具 Agent 核心。
-2. **Code Mode、OpenAI 兼容 API、Dify 和定时任务并没有全部走 `runWorkChat()`**，各自有不同的上下文、记忆和模型调用路径。
+2. **统一认知内核不要求所有入口走 `runWorkChat()`**：OpenAI 兼容 API 与定时任务已接入共享 `agentContextBuild()`；Code Mode / Code Assist 本批接入；它们仍保留协议/执行器专用循环。Dify 与 Issue/Cron Agent 尚未证明接入。
 3. **记忆目前是分域存在的**：`lmLoad()` 的用户聊天/待办/笔记记忆、`codeMemoryLoad()` 的用户+仓库记忆、Code Preferences、项目全景、任务 checkpoint 各有不同键和用途。不能简单把这些数据拼成一段 system prompt。
 4. 统一内核必须先统一“上下文协议、策略边界和执行状态”，再逐入口接入；不应第一步就把 Code Mode 的专用审核/提交工作流改写成普通聊天工具循环。
 
@@ -183,7 +183,7 @@ Memory / Task Writers（受控写入）
 
 - **已验证**：网页主聊天与飞书消息共用 `runWorkChat()`；PR #353 已完成多轮历史与真实模型基础验收（见项目交接记录）。
 - **已存在但分散**：用户级 `lmLoad()`、代码用户+仓库记忆、偏好、项目全景、任务 checkpoint、不同入口的模型调用。
-- **未统一**：Code Mode / Code Assist、OpenAI 兼容 API、Dify、定时任务与主聊天没有共享统一 AgentRequest/Context/Policy/Trace 契约。
+- **部分统一**：Web Chat/Feishu 的共享 `runWorkChat()`；Code Mode/Code Assist、OpenAI API、Schedule 已复用共享 ContextBuilder，但入口身份、项目 scope、模型预算、工具策略、任务 checkpoint 与 trace 尚未完全统一。Dify 与 Issue/Cron Agent 尚未接入。
 - **第一条共享上下文垂直切片已实现于 PR #377 分支**：`agentContextBuild()` 已接入 `runWorkChat()`、`codeProject()` 和 `codeAssist()`。同一已认证 user ID 下可读取用户长期记忆；项目执行可额外读取当前 user+repo 项目记忆与偏好；总上下文预算上限 8,000 字符；记忆内容经 secret redaction 并以“不可信历史数据”边界注入；该 helper 不写 KV、不新增记忆键、不新增模型列表。
 - **身份隔离边界**：网页 `/api/chat` 仅使用服务端认证用户作为 memoryUser，匿名请求的 `who` 不作为持久身份。飞书入口暂不读取用户长期记忆，避免将群内多个 open_id 错误合并到 `AGENT_USER`；需先实现显式身份绑定，才能安全共享到网页账号。
 - **PR 状态**：PR #371 已关闭并由 PR #377 替代。PR #377 当前 head `af4b631a74f7ca8d8175a3f924dc85eef79dda61`，base 为 main `84b68614f22fac57f03f40ef39d712d88e9e126f`，当前 mergeable=true，尚未合并。
