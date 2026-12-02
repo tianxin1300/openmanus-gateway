@@ -1315,17 +1315,30 @@ async function codeMemoryAppend(env, user, repo, row) {   // 代码模式上下�
   await codeMemorySave(env, user, repo, [rec, ...rows]);
   return rec;
 }
-async function codeMemoryPrompt(env, user, repo) {   // 只注入当前仓库的最近 20 条记忆
-  const rows = (await codeMemoryLoad(env, user, repo)).filter((x) => x && x.kind === "chat" && String(x.repo || "").toLowerCase() === String(repo || "").trim().toLowerCase()).slice(0, 20);
-  const hist = rows.length ? rows.map((x) => "- [" + (x.action || "对话") + "] " + String(x.text || "").replace(/\\s+/g, " ").slice(0, 200)).join("\n") : "（还没有历史）";
+async function codeMemoryRowsPrompt(env, user, repo) {   // 只读取当前用户 + 当前仓库的最近 20 条记忆
+  const normalizedRepo = String(repo || "").trim().toLowerCase();
+  const rows = (await codeMemoryLoad(env, user, normalizedRepo)).filter((x) =>
+    x && x.kind === "chat" && String(x.repo || "").trim().toLowerCase() === normalizedRepo
+  ).slice(0, 20);
+  const hist = rows.length
+    ? rows.map((x) => "- [" + (x.action || "对话") + "] " + String(x.text || "").replace(/\\s+/g, " ").slice(0, 200)).join("\\n")
+    : "（还没有历史）";
+  return "\\n\\n【上下文记忆：当前仓库最近 20 条对话 / 接受 / 拒绝】\\n" + hist;
+}
+async function codeMemoryPrompt(env, user, repo) {   // code-assist 的附加项目元数据；记忆本体由共享 helper 提供
+  const normalizedRepo = String(repo || "").trim().toLowerCase();
+  const memoryPrompt = await codeMemoryRowsPrompt(env, user, normalizedRepo);
   let commits = "（读不到）", files = "（读不到）";
-  if (repo && codeRepoOk(env, repo)) {
-    const c = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/commits?per_page=5");
-    if (c.ok && Array.isArray(c.data)) commits = c.data.map((x) => "- " + String(x.sha || "").slice(0, 8) + " " + String((x.commit && x.commit.message) || "").split("\\n")[0].slice(0, 80)).join("\n") || "（没有 commit）";
-    const t = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/git/trees/" + encodeURIComponent(String(env.CODE_PUSH_BRANCH || "main")) + "?recursive=1");
-    if (t.ok && t.data && Array.isArray(t.data.tree)) files = t.data.tree.filter((x) => x.type === "blob").map((x) => x.path).slice(0, 200).join("\n") || "（空仓库）";
+  if (normalizedRepo && codeRepoOk(env, normalizedRepo)) {
+    const c = await codeGhApi(env, "https://api.github.com/repos/" + normalizedRepo + "/commits?per_page=5");
+    if (c.ok && Array.isArray(c.data)) commits = c.data.map((x) => "- " + String(x.sha || "").slice(0, 8) + " " + String((x.commit && x.commit.message) || "").split("\\n")[0].slice(0, 80)).join("\\n") || "（没有 commit）";
+    const t = await codeGhApi(env, "https://api.github.com/repos/" + normalizedRepo + "/git/trees/" + encodeURIComponent(String(env.CODE_PUSH_BRANCH || "main")) + "?recursive=1");
+    if (t.ok && t.data && Array.isArray(t.data.tree)) files = t.data.tree.filter((x) => x.type === "blob").map((x) => x.path).slice(0, 200).join("\\n") || "（空仓库）";
   }
-  return "\\n\\n【上下文记忆：当前仓库最近 20 条对话 / 接受 / 拒绝】\\n" + hist + "\\n\\n【最近 5 个 commit】\\n" + commits + "\\n\\n【仓库文件列表】\\n" + files + "\\n\\n硬规则：你上一次已经拒绝过删 worker.js，不要再生成删 worker.js 的改动；也不要再重复用户已经拒绝过的改法。";
+  const repoGuard = normalizedRepo === "tianxin1300/openmanus-gateway"
+    ? "\\n\\n项目约束：不要生成删除 worker.js 的改动；若用户明确授权修改 worker.js，以当前明确授权为准。也不要重复用户已经拒绝过的改法。"
+    : "";
+  return memoryPrompt + "\\n\\n【最近 5 个 commit】\\n" + commits + "\\n\\n【仓库文件列表】\\n" + files + repoGuard;
 }
 async function codeRollbackUnlocked(env, user, body) {
   const repo = String(body && body.repo || ""), rows = await codeHistoryLoad(env, user, repo), item = rows.find((x) => x.id === String(body && body.id || "")) || rows[Number(body && body.index)];
@@ -3183,6 +3196,9 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     return { ok: false, reply: "❌ 项目全景文件写入 KV 失败，已停止调用 Agent：" + String(e && e.message || e).slice(0, 180) };
   }
   const preferencePrompt = codePreferencesPrompt(await codePreferencesLoad(env, user, proj.repo));
+  let projectMemoryPrompt = "";
+  try { projectMemoryPrompt = await codeMemoryRowsPrompt(env, user, proj.repo); }
+  catch { warn.push("读取当前项目记忆失败，本轮未注入历史项目记忆。"); }
   const allPaths = tree.files.filter((p) => !codePathProtected(p));
   const mentioned = [...new Set(String(req).match(/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.[A-Za-z0-9_.-]+/g) || [])];
   let targets = [];
@@ -3212,7 +3228,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   while (turns.length && turns[turns.length - 1].role === "user") turns.pop();   // 末尾的用户话就是当前这句（req 里已有）
   const prior = turns.slice(-6), kwText = [req.slice(0, 300), ...prior.filter((m) => m.role === "user").slice(-2).map((m) => m.content.slice(0, 150))].join(" ");
   const bg = prior.length ? "【之前的对话（背景；你上一轮如果问过问题，我最新这句就是回答）】\n" + prior.map((m) => (m.role === "user" ? "用户：" : "你：") + m.content).join("\n") + "\n\n" : "";
-  const sys = codeEditRules(proj) + preferencePrompt + "\n\n【只读联网检索工具】需要最新外部资料时，只输出一行 NEED_SEARCH: 搜索问题。系统只调用现有只读 Search Pool，最多两次；不接受指定连接器或 URL。来源必须是 HTTPS 且可读取原文，证据只保存在当前用户/项目/任务隔离的私有 KV 中。收到结果后再继续分析；最终修改说明必须引用实际使用的来源 URL。", buildUser = (extra, note) => bg + "需求（最新一句）：" + req + "\n\n【项目全景文件：" + overview.path + "】\n" + overview.content + "\n\n【相关片段】\n" + Object.keys(files).map((p) => codeShow(p, files[p], codePick(files[p], codeKeywords(kwText, extra), 16000))).join("\n") + (note || "");
+  const sys = codeEditRules(proj) + preferencePrompt + projectMemoryPrompt + "\n\n【只读联网检索工具】需要最新外部资料时，只输出一行 NEED_SEARCH: 搜索问题。系统只调用现有只读 Search Pool，最多两次；不接受指定连接器或 URL。来源必须是 HTTPS 且可读取原文，证据只保存在当前用户/项目/任务隔离的私有 KV 中。收到结果后再继续分析；最终修改说明必须引用实际使用的来源 URL。", buildUser = (extra, note) => bg + "需求（最新一句）：" + req + "\n\n【项目全景文件：" + overview.path + "】\n" + overview.content + "\n\n【相关片段】\n" + Object.keys(files).map((p) => codeShow(p, files[p], codePick(files[p], codeKeywords(kwText, extra), 16000))).join("\n") + (note || "");
   let extra = [], msgs = [{ role: "system", content: sys }, { role: "user", content: buildUser(extra) }], good = [], last = null, model = "", more = 0, fixes = 0, nudges = 0, searchCount = 0, searchEntries = [], searchCitations = "", res = { done: [], errs: [], out: files };
   for (let call = 0; call < 7; call++) {
     const r = await codeLLM(env, msgs, deadline - Date.now());
