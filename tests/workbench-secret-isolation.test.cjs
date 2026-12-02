@@ -76,8 +76,8 @@ test('code-auto-debug masks generated credentials before persistence and never p
     assert.ok(masked > created, `${name} must be masked after generation`);
     assert.ok(persisted > masked, `${name} must be masked before GITHUB_ENV persistence`);
   }
-  assert.doesNotMatch(autoDebugWorkflow, /(?:^|\\n)\\s*(?:env|printenv)\\s*(?:\\n|$)/);
-  assert.match(autoDebugWorkflow, /printf '%s' "\$BOOTSTRAP_SECRET" \\| npx --yes wrangler@4 secret put E2E_BOOTSTRAP_SECRET/);
-  assert.match(autoDebugWorkflow, /printf '%s' "\$OPENROUTER_KEYS" \\| npx --yes wrangler@4 secret put OPENROUTER_KEYS/);
-  assert.match(autoDebugWorkflow, /if: always\\(\\)/, 'resource cleanup must run after failure');
+  assert.doesNotMatch(autoDebugWorkflow, /^\s*(?:env|printenv)\s*$/m);
+  assert.ok(autoDebugWorkflow.includes(`printf '%s' "$BOOTSTRAP_SECRET" | npx --yes wrangler@4 secret put E2E_BOOTSTRAP_SECRET`), 'bootstrap secret must be injected through Wrangler stdin');
+  assert.ok(autoDebugWorkflow.includes(`printf '%s' "$OPENROUTER_KEYS" | npx --yes wrangler@4 secret put OPENROUTER_KEYS`), 'OpenRouter keys must be injected through Wrangler stdin');
+  assert.match(autoDebugWorkflow, /if: always\(\)/, 'resource cleanup must run after failure');
 });
