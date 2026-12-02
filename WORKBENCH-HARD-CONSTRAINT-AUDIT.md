@@ -403,3 +403,5 @@
 - 手动 Workbench 前端在创建分支前收集任务目标和允许路径；默认当前文件路径，允许用户明确输入多个路径；空目标、空路径或超限路径拒绝创建。
 - save-file 与 reject-file 均在 GitHub 文件读取/写入前执行任务范围检查；缺少任务记录或 manifest 时 fail-closed。AI 编辑任务继续使用既有 manifest 机制。
 - 本记录当前为实现与测试阶段；待同一提交的 Node、Build、四设备 Playwright、秘密扫描、独立 Preview 与 HTTP 200 readiness 全部完成后，再更新最终验收证据。未通过前不合并、不部署生产。
+
+- 首轮 Run 46891231858 的 Node 测试发现 3 个既有 Workbench 拒绝文件单测 harness 未提供新范围检查依赖（codeTaskLoad / manifest helper），导致测试环境 ReferenceError；不是生产路径运行失败。已定位到 tests/workbench-behavior.test.cjs 的 WB-REVIEW-04/05/07，并补齐真实 manifest 依赖及允许路径；同时为 WB-REVIEW-01/03 的保存成功/冲突测试补上任务清单，避免旧测试绕过新门禁。修复后等待同一 PR 新 SHA 的完整 CI。
