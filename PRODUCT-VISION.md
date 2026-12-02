@@ -38,6 +38,10 @@
 ---
 
 # 聚合体产品定位与能力蓝图
+## Cloudflare Actions 权限：**已授权**
+
+> # **仓库已授权 GitHub Actions 使用 Cloudflare API Token 与 Account ID Secrets，且 Cloudflare 构建权限已授权。** 凭据位于 GitHub → Settings → Secrets and variables → Actions，由指定工作流按步骤注入；Token 明文不得进入源码或日志。工作流位置、用途和作用范围统一见 [CLOUDFLARE-ACTIONS-AUTHORIZATION.md](./CLOUDFLARE-ACTIONS-AUTHORIZATION.md)。
+
 
 > 本文定义 OpenManus Gateway 的产品定位、目标使用流程、适用项目范围和能力边界。它描述产品方向，不替代 `ACCEPTANCE.md` 中的代码级验收证据。凡标注“已有基础”“进行中”或“待验收”的能力，都必须以当前代码、自动化测试和真实预览/部署结果为准，不得仅凭规划文字认定完成。
 

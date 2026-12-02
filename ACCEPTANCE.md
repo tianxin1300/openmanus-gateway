@@ -38,6 +38,10 @@
 ---
 
 # OpenManus Gateway — 代码自动化验收规程
+## Cloudflare Actions 权限：**已授权**
+
+> # **仓库已授权 GitHub Actions 使用 Cloudflare API Token 与 Account ID Secrets，且 Cloudflare 构建权限已授权。** 凭据位于 GitHub → Settings → Secrets and variables → Actions，由指定工作流按步骤注入；Token 明文不得进入源码或日志。工作流位置、用途和作用范围统一见 [CLOUDFLARE-ACTIONS-AUTHORIZATION.md](./CLOUDFLARE-ACTIONS-AUTHORIZATION.md)。
+
 
 > 本文件是代码工作台验收索引，区分 Node.js 自动化测试、Playwright UI E2E 和尚未具备专属自动化测试的待验项。最近一次完整 main test-project Run ID 46490827960（代码 SHA bedc0f80504421f7316cd0594bd6a1cf92cc4971）为 408 项通过、0 项失败、0 项跳过；npm run build 成功。该次 main push 的独立 Pages Preview、四组移动端 Playwright、GitHub lifecycle E2E 与 Workbench merge E2E 均为 skipped，不能算通过。Playwright UI 文件当前有 13 个场景，分别在 Chromium · iPhone、WebKit · iPhone、WebKit · iPhone 13 Pro、WebKit · iPad 9th generation 四个项目执行；不计入 Node TAP 项数。
 
@@ -1644,6 +1648,86 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - Worker Preview 与 KV 清理：[46894791922](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46894791922) success；Cloudflare 资源已删除并复核，Deployment 状态 inactive。
 - 本次只验证 `/api/chat` / `runWorkChat()` 的显式历史注入，不宣称整个主聊天、飞书、项目记忆和代码工作台已经统一为单一长期记忆系统。
 
+
+## AgentOS 统一认知内核（2026-12-03，待验收）
+
+- 架构目标与入口审计见 [AGENTOS-COGNITIVE-ARCHITECTURE.md](./AGENTOS-COGNITIVE-ARCHITECTURE.md)。
+- 当前实现切片：新增有界 `agentContextBuild()`，复用现有用户记忆、用户+仓库代码记忆和偏好读取；不新增模型清单或独立记忆存储，不执行 KV 写入。
+- 已接入：网页主聊天/飞书共用的 `runWorkChat()`（网页聊天带认证用户记忆；飞书暂不注入长期用户记忆，待安全身份映射）；Code Mode 项目修改；Code Assist；OpenAI 兼容 API（tool/plain-text 两条路径）；定时任务（仅用户记忆，不读取项目记忆/偏好）。
+- 信任边界：记忆作为不可信背景数据注入；项目记忆按用户+仓库过滤；复用脱敏；限制上下文长度；不让历史记忆覆盖当前要求或服务端授权。
+- 新增跨入口上下文契约测试 `tests/agent-context-unification.test.cjs`，并扩展聊天上下文测试。
+- **状态：未验收、未合并。** 当前仅在临时分支 `feat/agentos-unified-cognitive-kernel-20261203`。必须等待完整 Node 测试、Build、Pages Preview、移动端 E2E、GitHub 生命周期和 Workbench merge E2E。真实模型跨入口记忆验收单独记录，不以 mock/HTTP 200 代替。
+- 暂未接入：Dify 与 Issue/Cron Agent。OpenAI API 和定时任务虽已共享上下文读取，但仍未共享统一工具策略、任务状态/恢复和完整 trace。飞书长期记忆需先完成安全的外部身份到内部 user ID 映射。
+- 不进行生产部署；不写生产 KV；不触碰冻结 PR #32/#175。
+
+
+## 2026-12-03 — PR #377 Cloudflare Worker Build 诊断校正
+
+- 当前复核 head：`5ec88de9e701264a4711433c65d37f28bb94aa1d`；PR #377 仍 Open、非 Draft、未合并。
+- 同一 SHA 的 Cloudflare Pages Preview check `143654787139` 为 success；Cloudflare Workers Builds check `143654875906` 为 failure，对应 Cloudflare Build UUID `11b35f41-c50d-4f4f-8900-4fc33c023b07`。
+- 已取回旧 Build UUID `63fbd2bd-8a85-4574-932b-0a22b637fe42` 的真实日志：`npm run build` 明确成功；失败发生在 `npx wrangler preview`，Cloudflare API 返回错误码 `10067`，账户达到 Workers Free 的 100 个 Durable Object namespace 上限。该证据只解释旧 build，不可直接当作当前 UUID 的最终根因。
+- 诊断工作流 run [46935169445](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46935169445) 虽 success，但其脚本固定查询旧 UUID，因此没有诊断当前 SHA 的失败构建。已将唯一只读诊断工作流目标更新为当前 UUID，并从 `test-project.yml` 删除重复的旧诊断步骤，避免双重入口与过期目标。
+- 当前 Build UUID `11b35f41-c50d-4f4f-8900-4fc33c023b07` 的日志仍待最新诊断 run 实际读取；在此之前根因状态为 **待确认**。不因 Pages Preview 成功或旧 build 的额度错误推断当前 Worker check 已通过。
+- 本次变更只修正只读诊断工作流与验收记录，不改 Worker 业务逻辑、不创建/删除 Cloudflare 资源、不部署生产 Worker、不写生产 KV。
+
+
+## 2026-12-03 — AgentOS 分支 CI 触发补强
+
+- 复核 PR #377 的提交 `49947dd9b8cf8c20cab3533e6f2ee920f726176c`：GitHub Actions 查询该 SHA 的 workflow runs 返回 0；该 SHA 只看到只读 Cloudflare 日志诊断 job，未看到 `test-project` 的 Node/Build/设备验收运行。
+- 为避免通过 GitHub App 更新临时分支时缺少可追踪的主 CI 证据，`test-project.yml` 的 push 触发范围增加 AgentOS 临时分支 `feat/agentos-unified-cognitive-kernel-20261203`。后续该分支每次 push 将直接触发 Node tests、Build 与既有验收步骤；不依赖 PR synchronize 事件是否被触发。
+- 当前只提交这一项触发补强，等待本次新 SHA 的完整 workflow 终态；不能把触发已发生写成测试通过。
+- 同时确认当前 Worker Build 的真实失败为 `10067`：账户 Workers Free 的 Durable Object namespace 数量已达 100。`npm run build` 成功，失败发生在 `npx wrangler preview` 资源创建阶段；当前 PR 的 Worker Preview 仍受账户额度阻塞，不得改成生产部署来绕过。
+
+
+## 2026-12-03 — PR #377 最新提交与 Cloudflare 日志证据校正
+
+- 最新复核 PR #377：Open、非 Draft、未合并；head 为 `49947dd9b8cf8c20cab3533e6f2ee920f726176c`，base 为 main。不得将旧 SHA 的 Worker Build 结果冒充最新 head 的结果。
+- 最新 head 的 GitHub Check Runs：Cloudflare Pages `143655948555` success，Preview 为 `https://b618d7ce.zhineng-et5.pages.dev`；只读诊断 job `143655918126` success。当前 head 未见独立 Worker Build check，也未查到该 SHA 对应的 Node/Playwright workflow run。
+- 只读诊断 job [46935491446](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46935491446) 实际读取的 Build UUID 为 `11b35f41-c50d-4f4f-8900-4fc33c023b07`，其 Cloudflare metadata 的 commit 是 `5ec88de9e701264a4711433c65d37f28bb94aa1d`，不是当前 head。该 build 的 `npm run build` 成功，随后 `npx wrangler preview` 因 Cloudflare Workers Free 账户达到 100 个 Durable Object namespaces 上限而失败（API code `10067`）。
+- 因此：语法构建成功仅对该旧 build 的日志成立；100 namespace 是该旧 build 的 Preview 部署阻塞原因。当前 head 的 Worker build 与完整 Node 测试状态仍为 **未取得证据 / 待验证**，不得记 PASS 或将旧 build 错误归因到最新 SHA。
+- 后续验证优先使用只读 Cloudflare Builds API 查询与现有 Pages Preview；不重复创建 Worker Preview、Durable Object 或 KV namespace，不写生产 KV，不以生产部署绕过免费额度限制。
+- PR #377 保持未合并、未生产部署；冻结 PR #32/#175 不触碰。
+
+## 2026-12-03 — PR #377 完整 E2E 验收与 Worker Build 阻塞
+
+- 当前 PR #377 head：`db27dce835c2f8e672485eddf9c597dec3a5d9c1`；PR 仍 Open、非 Draft、未合并，mergeable=true。
+- 当前 head 的完整 `pull_request` 工作流 [46936760925](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46936760925) 已完成且 conclusion=success：`npm test`、`npm run build)、Pages Preview 部署、Chromium 预检、iPhone 14 Chromium/WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit、GitHub branch/PR lifecycle E2E、Workbench merge transaction E2E 全部成功。
+- Workbench 真实 GitHub API E2E 日志明确记录：Worker 合并辅助函数成功创建临时合并提交；并发 base 更新被 CAS 正确拒绝且竞争提交未被覆盖；main SHA 未变化；临时 refs 已清理。
+- 同一 SHA 的 Cloudflare Pages check success，GitHub test job success；但 Cloudflare `Workers Builds: openmanus-gateway` check 仍 failure，Build UUID `9ac9ea2e-2d03-4b0e-b9cb-3fc5723f8283`。该 UUID 对应的原始日志尚未读取，因此当前 Worker Build 的具体失败原因 **待取证**。
+- 旧 build `11b35f41-c50d-4f4f-8900-4fc33c023b07` 对应旧 commit `5ec88de`，其 `npm run build` 成功但 `wrangler preview` 因 Workers Free 100 Durable Object namespaces 限额失败（code 10067）。这只适用于旧 build，不可直接归因当前 UUID。
+- 修复只读诊断工作流：不再硬编码旧 commit/Build UUID；对本次 `github.sha` 查询同 SHA 的 `Workers Builds:` check，校验 `head_sha` 后从 check details URL 提取 Build UUID，再读取 Cloudflare metadata/logs。只读查询，不创建 Worker/DO/KV 资源。
+- PR 未合并、生产未部署；不删除 Durable Object，不改生产资源，不触碰冻结 PR #32/#175。
+
+## 2026-12-03 — AgentOS 阶段进展补充（PR #377）
+
+- UCK-CTX-008 为本轮新增的动态 VM 集成测试：执行两位不同 owner 的到期任务，验证 owner 从 KV key 贯穿到共享记忆读取与模型消息，断言彼此上下文不串线；等待本次 PR CI 实际运行后再标记 PASS。
+
+
+- 本轮完整 PR 验收 run `46936760925`：Node `npm test` 为 **766/766**；四组移动端 Playwright 为 **131/131**（iPhone 14 Chromium 32、iPhone 14 WebKit 33、iPhone 13 Pro WebKit 33、iPad 9 WebKit 33）；Pages Preview HTTP 200 且 Chromium 连续两次 ready。
+- 同一轮 GitHub lifecycle 与 Workbench merge transaction E2E 均通过；Workbench 验证真实 GitHub API 成功合并、CAS 并发冲突拒绝、main SHA 不变、临时 refs 清理。
+- 共享 ContextBuilder 接入范围不止 Web/Code：OpenAI-compatible `/v1/chat/completions` 的 tool_calls 和 plain-text 两条路径均调用它；Scheduled Tasks 从 `tasks:<user>` key 提取 owner，再将该用户传入 `execTaskPrompt`，并注入对应用户上下文。新增 UCK-CTX-008 动态隔离测试覆盖两名任务 owner 不串记忆。
+- 入口阶段状态：Web Chat 已接入；Feishu 因缺少 open_id→账号 user_id 显式绑定仍隔离持久记忆；Code Mode/Code Assist 已接入；OpenAI-compatible API 与 Scheduled Tasks 已接入共享用户上下文，但完整 AgentRequest/预算/工具策略/trace 尚未统一；Dify 保留外部 Agent 边界待补适配声明；Issue/Cron Agent 待接入共享任务契约。
+- 当前 PR head `8df01e74a7690639eb356dd79622c0ad86abf5da` 为诊断工作流与文档更新；其代码测试基线是 `db27dce835c2f8e672485eddf9c597dec3a5d9c1`。新诊断工作流尚未获得本次提交的运行记录。
+- Cloudflare Worker Build 对 `db27dce` 仍失败，Build UUID `9ac9ea2e-2d03-4b0e-b9cb-3fc5723f8283`；当前 Build 原始日志尚未读出，失败根因待取证。旧 Build 的 100 Durable Object namespace 错误不可直接推定为当前 Build 原因。
+
+
+## 2026-12-03 — Cron Issue Agent 与 AgentOS 接入边界
+
+- 已核对 `.github/scripts/issue-agent.mjs`：Issue Agent 通过 `OPENMANUS_USER_TOKEN` 调用 `/v1/chat/completions`；该入口在 Worker 内通过 automation/login token 解析用户，并复用共享 `agentContextBuild()` 的用户记忆上下文。Issue Agent 自身读取 GitHub tree 与精确 blob SHA，按 Issue 选择 1–5 个文件，只做只读分析，不提交/合并/部署。
+- 当前脚本每次只选择一个最早的 `bot:ready` Issue；模型池限流/超时会恢复 `bot:ready` 并记录“全部限流超时，下一轮再试”；仓库上下文无法核验不会标记 `bot:done`。
+- 已在 PR 分支为 `cron-issue-agent.yml` 增加每 30 分钟 schedule（`*/30 * * * *`），并让 schedule 与 workflow_dispatch 共用单 Issue 处理 job。GitHub schedule 只会在默认分支执行，因此本 PR 合并前不会自动处理真实 Issue；现有 concurrency 仍防止同仓库重叠运行。
+- 新增工作流契约测试，核对 schedule、job 条件和单 Issue 处理约束；该测试需随最新 PR CI 实际运行后才能记 PASS。
+- Issue/Cron Agent 仍未完全统一 task_id/checkpoint/budget/trace 契约；当前通过 OpenAI-compatible adapter 获得共享用户记忆，仓库快照则由 Issue Agent 独立读取并作为显式消息上下文传入。
+
+
+## 2026-12-03 — PR #377 当前 head `cb4dd256` 测试与 Preview 验收
+- 用户授权后，通过 PR #77 受控 relay 对分支 `feat/agentos-unified-cognitive-kernel-20261203` 调度 `test-project.yml`；调度评论 ID `7356467098`。
+- 最新受控 dispatch run [46954087093](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46954087093)：Node TAP **768/768 通过、0 失败、0 跳过**；`npm run build` 步骤成功。关键新增用例 UCK-CTX-008、Cron Issue Agent 30 分钟 schedule/单 Issue contract、限流与超时恢复用例均通过。
+- 同一 head 的完整 PR workflow [46947503644](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46947503644)：四组 Playwright（Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9）各 33/33，通过合计 **132/132**；Pages Preview HTTP 200，Chromium 连续两次 ready；GitHub lifecycle E2E 与 Workbench merge transaction E2E 均通过。独立 branch preview run [46947607812](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46947607812) success。
+- Pages check success，Preview URL `https://d9bd1f31.zhineng-et5.pages.dev`。
+- Cloudflare Worker Build 最新 check 当时仍为 in_progress，Build UUID `3ce77e10-c27d-4682-b14f-94a5b52c9306`，不能标记 Worker build 通过。只读诊断已取得前一 Build UUID `60d34552-9781-4fa3-8a97-84f30880ccce` 的日志：`npm run build` 成功，失败发生在 `npx wrangler preview`，Cloudflare API code `10067`（Workers Free 账户 100 Durable Object namespaces 上限）。这条错误只适用于该 Build，不推断当前 UUID。
+- PR #377 保持 Open、非 Draft、未合并；未部署生产；未触碰冻结 PR #32/#175；未执行真实模型重复验收。
+
 ## 2026-12-03 — 第 2 项首批回归失败分析与修复（待复验）
 
 - 首轮完整 test-project 在旧 head 45b4969ce72ab89a1d147f9608476808da64f691 失败：Run [46928281172](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46928281172) 与后续受控 dispatch Run [46928960415](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46928960415)。Node 测试报告为 759 项、752 通过、7 失败；失败发生在 Execute tests，Build/Preview/设备 E2E 未执行。秘密扫描通过。
@@ -1722,3 +1806,11 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 本次合并只表示代码进入 main；不记录为已手动执行 Worker 生产部署。合并后的主支 Actions/Cloudflare 自动部署状态需按实际结果另行记录。
 
 **防重复规则：** 本项已销项。后续只在发现新的、可复现的真实缺口时重开，不重复实现、不重复跑已完成验收；下一项开始前先检查本清单、main 和相关 PR。
+
+
+### 合并后主支验证补充（2026-12-03）
+
+- 合并 SHA `5d75fcc4965e00cfc5814788b4e8a812edd3ae3c`：Cloudflare Pages check success（预览 `https://1fe18201.zhineng-et5.pages.dev`）；Cloudflare Workers Builds check success，Build ID `cfb351f1-5d51-4077-a1f7-b344427cd762`，Version ID `f77f5abc-879a-4f4b-ba0d-99d4433215f5`。
+- 合并后交接文档提交 `1c5a2a8df7b9bb54de1dffdcd69dbc1bbc271343` 的 main push test-project Run [46958170058](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46958170058) success：763/763 Node tests、0 fail、0 skipped；Build checks success；secret canary 扫描 11 个输出文件通过。该 push 事件不执行 PR-only 四设备与 GitHub lifecycle/Workbench transaction E2E；这些 E2E 已由 PR head `d8f6b80` 的 Run [46941760724](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46941760724) 完整通过。
+- 同一交接文档提交 `1c5a2a8`：Cloudflare Pages check success（`https://addda698.zhineng-et5.pages.dev`）；Cloudflare Workers Builds check success，Build ID `b1f116f5-805a-4db9-8c04-344c1b6cf9ea`，Version ID `73083b41-a570-423f-ae46-03283d8905b1`。
+- 以上记录区分 PR 完整 E2E、main push Node/Build 与 Cloudflare 构建检查；不把 push 事件下 skipped 的设备测试写成 passed，也不把 Pages 预览 URL 当作生产健康探测。
