@@ -95,22 +95,45 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1-browsers-v2
 
+      - name: Ensure Chromium and WebKit browsers are cached
+        if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if node <<'NODE'
+          const fs = require('node:fs');
+          const { chromium, webkit } = require('@playwright/test');
+          process.exit(fs.existsSync(chromium.executablePath()) && fs.existsSync(webkit.executablePath()) ? 0 : 1);
+          NODE
+          then
+            echo "Full Chromium + WebKit browser cache hit; downloads skipped."
+          else
+            echo "Full E2E browser cache incomplete; installing Chromium and WebKit."
+            npx playwright install chromium webkit
+          fi
+
       - name: Install Chromium and WebKit system dependencies with diagnostics
         if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
         shell: bash
         run: |
           set -euo pipefail
-          # Run 46707453239 spent almost the full 12-minute limit waiting on
-          # us-west-2.ec2.archive.ubuntu.com; the successful run used Azure's
-          # mirror and fetched the same 138 MB dependency set in 9 seconds.
-          # Normalize the runner's regional EC2 mirror before Playwright calls apt.
+          CHROMIUM_PATH="$(node -e "process.stdout.write(require('@playwright/test').chromium.executablePath())")"
+          WEBKIT_PATH="$(node -e "process.stdout.write(require('@playwright/test').webkit.executablePath())")"
+          MISSING_LIBS="$(
+            { ldd "$CHROMIUM_PATH" 2>/dev/null; ldd "$WEBKIT_PATH" 2>/dev/null; } |
+              awk '/not found/ { print $1 }' | sort -u
+          )"
+          if [ -z "$MISSING_LIBS" ]; then
+            echo "Chromium and WebKit runtime libraries are already available; apt installation skipped."
+            exit 0
+          fi
+          echo "Missing browser runtime libraries:"
+          printf '%s\n' "$MISSING_LIBS"
           APT_MIRROR_FILE=/etc/apt/apt-mirrors.txt
           if [ -f "$APT_MIRROR_FILE" ]; then
             sudo sed -E -i 's#([[:alnum:]-]+)\.ec2\.archive\.ubuntu\.com#azure.archive.ubuntu.com#g' "$APT_MIRROR_FILE"
-            echo "APT mirror source:"
-            sudo cat "$APT_MIRROR_FILE"
             if grep -Eq '[[:alnum:]-]+\.ec2\.archive\.ubuntu\.com' "$APT_MIRROR_FILE"; then
-              echo "::error::The slow us-west-2 EC2 Ubuntu mirror is still selected." >&2
+              echo "::error::The slow EC2 Ubuntu mirror is still selected." >&2
               exit 1
             fi
           else
@@ -118,7 +141,7 @@ jobs:
             exit 1
           fi
           INSTALL_LOG=/tmp/playwright-install-deps.log
-          echo "Starting Playwright Chromium + WebKit OS dependency installation (12-minute hard limit)."
+          echo "Installing only missing Chromium + WebKit OS dependencies (12-minute hard limit)."
           timeout --signal=TERM --kill-after=30s 12m npx playwright install-deps chromium webkit >"$INSTALL_LOG" 2>&1 &
           install_pid=$!
           while kill -0 "$install_pid" 2>/dev/null; do
@@ -126,8 +149,6 @@ jobs:
             if kill -0 "$install_pid" 2>/dev/null; then
               echo "::notice::Playwright OS dependency installation is still running; latest output:"
               tail -n 20 "$INSTALL_LOG" || true
-              echo "::notice::APT/dpkg process snapshot:"
-              ps -eo pid,etime,stat,comm,args | grep -E '[a]pt-get|[d]pkg|[p]laywright' | tail -n 12 || true
             fi
           done
           set +e
@@ -136,29 +157,19 @@ jobs:
           set -e
           cat "$INSTALL_LOG"
           if [ "$install_status" -ne 0 ]; then
-            echo "::error::Playwright OS dependency installation failed or exceeded 12 minutes (exit $install_status)."
-            echo "APT history tail:"
-            tail -n 80 /var/log/apt/history.log 2>/dev/null || true
-            echo "APT terminal log tail:"
-            tail -n 120 /var/log/apt/term.log 2>/dev/null || true
-            echo "Package-manager process snapshot:"
-            ps -eo pid,etime,stat,comm,args | grep -E '[a]pt-get|[d]pkg|[u]nattended' || true
+            echo "::error::Playwright OS dependency installation failed or exceeded 12 minutes (exit $install_status)." >&2
             exit "$install_status"
           fi
-          if node <<'NODE'
-          const fs = require('node:fs');
-          const { chromium, webkit } = require('@playwright/test');
-          process.exit(
-            fs.existsSync(chromium.executablePath()) &&
-            fs.existsSync(webkit.executablePath()) ? 0 : 1
-          );
-          NODE
-          then
-            echo "Playwright Chromium and WebKit browser cache hit; browser downloads skipped."
-          else
-            echo "Playwright browser cache incomplete; installing Chromium and WebKit."
-            npx playwright install chromium webkit
+          MISSING_LIBS="$(
+            { ldd "$CHROMIUM_PATH" 2>/dev/null; ldd "$WEBKIT_PATH" 2>/dev/null; } |
+              awk '/not found/ { print $1 }' | sort -u
+          )"
+          if [ -n "$MISSING_LIBS" ]; then
+            echo "::error::Browser runtime libraries remain missing after installation:" >&2
+            printf '%s\n' "$MISSING_LIBS" >&2
+            exit 1
           fi
+          echo "PASS: Chromium and WebKit runtime dependencies verified."
 
       - name: Deploy isolated Cloudflare Pages PR preview
         if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}

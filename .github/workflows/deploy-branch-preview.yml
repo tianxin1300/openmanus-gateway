@@ -68,7 +68,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1-browsers-v2
+          key: ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1-chromium-only-v1
       - name: Prepare Chromium runtime only when required
         shell: bash
         run: |
