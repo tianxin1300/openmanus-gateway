@@ -160,7 +160,7 @@ test('AGENT-DIAG-007: task decomposition sends the active chat user/assistant hi
       return { text: async () => JSON.stringify({ ok: true, reply: '拆解完成' }) };
     }
   };
-  vm.runInNewContext(frontend.slice(start, end) + '\\nglobalThis.api = { todoAsk };', sandbox);
+  vm.runInNewContext(frontend.slice(start, end) + '\nglobalThis.api = { todoAsk };', sandbox);
   assert.equal(await sandbox.api.todoAsk('请拆解当前任务'), '拆解完成');
   assert.deepEqual(payload.history, [
     { role: 'user', content: '项目代号是 ORBIT-17' },

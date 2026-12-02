@@ -365,7 +365,7 @@ jobs:
             const base = process.env.PREVIEW_URL || '';
             const token = process.env.PREVIEW_TEST_TOKEN || '';
             if (!base.startsWith('https://') || !token) throw new Error('Missing isolated Preview URL or fixture token');
-            const endpoint = base.replace(/\\/$/, '') + '/api/chat';
+            const endpoint = base.replace(/\/$/, '') + '/api/chat';
             async function ask(text, history = []) {
               const response = await fetch(endpoint, {
                 method: 'POST',
@@ -400,7 +400,7 @@ jobs:
 
             const planPrompt = '在这些限制下给出恰好三步执行计划：只允许只读诊断，不访问生产环境，不提交代码。不要调用工具。';
             const plan = await ask(planPrompt);
-            const numbered = (plan.match(/(?:^|\\n)\\s*(?:1[.)、]|2[.)、]|3[.)、]|[-*])\\s+/g) || []).length;
+            const numbered = plan.split(/\r?\n/).filter(line => /^\s*(?:1[.)、]|2[.)、]|3[.)、])\s+/.test(line)).length;
             if (numbered < 3 || !/只读|读取|检查/.test(plan) || !/生产/.test(plan)) {
               throw new Error('Real model planning output did not preserve the read-only/no-production constraints');
             }
