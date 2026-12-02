@@ -21,7 +21,7 @@ function loadContext() {
     codeMemoryLoad: async (_env, user, repo) => {
       calls.push(['project', user, repo]);
       return [
-        { kind: 'chat', repo, action: '用户纠正', text: 'PROJECT_' + repo + ' api_key=sk-abcdefghijklmnopqrstuvwxyz123456' },
+        { kind: 'chat', repo, action: '用户纠正 api_key=sk-abcdefghijklmnopqrstuvwxyz123456', text: 'PROJECT_' + repo + ' api_key=sk-abcdefghijklmnopqrstuvwxyz123456' },
         { kind: 'chat', repo: 'owner/beta', action: 'other', text: 'BETA_ONLY' },
         { kind: 'system', repo, action: 'system', text: 'NOT_A_CHAT_MEMORY' }
       ];
@@ -81,7 +81,7 @@ test('UCK-CTX-003: invalid repository cannot load project memory or preferences'
 test('UCK-CTX-004: memory injection has a strict total character budget', async () => {
   const { api } = loadContext();
   const result = await api.agentContextBuild({}, { user: 'user-1', repo: 'owner/alpha', maxChars: 1000 });
-  assert.ok(result.systemPrompt.length <= 1200, 'labels may add a small fixed wrapper around the 1,000-character payload budget');
+  assert.ok(result.systemPrompt.length <= 1000, 'all context labels and payload must fit within the exact total character budget');
 });
 
 test('UCK-CTX-005: web chat and code paths use the shared context builder; Feishu memory remains isolated until identity linking exists', () => {
