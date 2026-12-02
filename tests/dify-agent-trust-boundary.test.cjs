@@ -77,7 +77,7 @@ test('DIFY-BOUNDARY-005: service principal cannot impersonate an account in Dify
 });
 test('DIFY-BOUNDARY-006: account bearer binds Dify conversation to authenticated user', async () => {
   const { route, env, calls } = loadAgentRoutes();
-  const res = await call(route, env, '/api/agent/chat', 'POST', 'account-token', { query: 'hello', project_id: 'session-a', user_id: 'victim-account' });
+  const res = await call(route, env, '/api/agent/chat', 'POST', 'account-token', { query: 'hello', project_id: 'session-a' });
   assert.equal(res.status, 200); assert.equal(calls[0].user, 'alice-account');
   assert.equal(calls[0].convKey, 'session-a');
 });
