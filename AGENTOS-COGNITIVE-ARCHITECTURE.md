@@ -242,3 +242,10 @@ Memory / Task Writers（受控写入）
 - Issue Agent 自己通过 GitHub API 读取 repo tree 和精确 blob SHA，并把只读快照显式作为 messages 传入；它只分析，不推送代码/创建 PR/合并/部署。每轮选择一个最早的 `bot:ready` Issue；模型池耗尽回队列，仓库证据不足不标记完成。
 - PR 分支新增 `*/30 * * * *` schedule，并将 schedule 事件接入现有单 Issue job；GitHub schedule 仅在默认分支运行，所以合并前不会触发真实定时处理。Concurrency group 继续防止轮次重叠。
 - 尚未统一：Issue/task id 与 PR/SHA 的结构化 AgentRequest、checkpoint、步骤级 trace、统一预算与恢复状态。当前属于“共享用户记忆 + 显式仓库快照”的部分接入，不是完整 AgentOS lifecycle。
+
+
+## 2026-12-03 — PR #377 当前 head `cb4dd256` 测试与 Preview 验收
+- 最新验证 head `cb4dd25618d927515f7dd1224d11199849c7c750` 的共享认知上下文实现通过 Node tests 768/768（0 fail/skip），包括用户/仓库隔离、总字符预算、OpenAI-compatible tool/plain-text 接入、Scheduled Tasks owner 隔离 UCK-CTX-008。
+- Cron Issue Agent 30 分钟默认分支调度 contract、每轮只处理一个 Issue，以及模型池耗尽/超时后回到 `bot:ready` 的模拟回归均通过。
+- 同 SHA 四组移动端 Playwright 共 132/132 通过；Pages Preview HTTP 200 和连续两次 browser-ready；GitHub lifecycle 与 Workbench merge transaction E2E 通过。真实模型跨入口验收未因此自动通过。
+- Worker Build 是独立阻塞门：最新 UUID `3ce77e10-c27d-4682-b14f-94a5b52c9306` 当时仍在运行；前一 UUID `60d34552-9781-4fa3-8a97-84f30880ccce` 的日志显示代码 build 成功、`wrangler preview` 因 Cloudflare Free 100 DO namespaces 限额失败（10067）。待当前 Build 终态和日志，不改业务代码绕过配额。

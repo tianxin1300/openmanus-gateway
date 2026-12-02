@@ -1679,3 +1679,12 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 已在 PR 分支为 `cron-issue-agent.yml` 增加每 30 分钟 schedule（`*/30 * * * *`），并让 schedule 与 workflow_dispatch 共用单 Issue 处理 job。GitHub schedule 只会在默认分支执行，因此本 PR 合并前不会自动处理真实 Issue；现有 concurrency 仍防止同仓库重叠运行。
 - 新增工作流契约测试，核对 schedule、job 条件和单 Issue 处理约束；该测试需随最新 PR CI 实际运行后才能记 PASS。
 - Issue/Cron Agent 仍未完全统一 task_id/checkpoint/budget/trace 契约；当前通过 OpenAI-compatible adapter 获得共享用户记忆，仓库快照则由 Issue Agent 独立读取并作为显式消息上下文传入。
+
+
+## 2026-12-03 — PR #377 当前 head `cb4dd256` 测试与 Preview 验收
+- 用户授权后，通过 PR #77 受控 relay 对分支 `feat/agentos-unified-cognitive-kernel-20261203` 调度 `test-project.yml`；调度评论 ID `7356467098`。
+- 最新受控 dispatch run [46954087093](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46954087093)：Node TAP **768/768 通过、0 失败、0 跳过**；`npm run build` 步骤成功。关键新增用例 UCK-CTX-008、Cron Issue Agent 30 分钟 schedule/单 Issue contract、限流与超时恢复用例均通过。
+- 同一 head 的完整 PR workflow [46947503644](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46947503644)：四组 Playwright（Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9）各 33/33，通过合计 **132/132**；Pages Preview HTTP 200，Chromium 连续两次 ready；GitHub lifecycle E2E 与 Workbench merge transaction E2E 均通过。独立 branch preview run [46947607812](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46947607812) success。
+- Pages check success，Preview URL `https://d9bd1f31.zhineng-et5.pages.dev`。
+- Cloudflare Worker Build 最新 check 当时仍为 in_progress，Build UUID `3ce77e10-c27d-4682-b14f-94a5b52c9306`，不能标记 Worker build 通过。只读诊断已取得前一 Build UUID `60d34552-9781-4fa3-8a97-84f30880ccce` 的日志：`npm run build` 成功，失败发生在 `npx wrangler preview`，Cloudflare API code `10067`（Workers Free 账户 100 Durable Object namespaces 上限）。这条错误只适用于该 Build，不推断当前 UUID。
+- PR #377 保持 Open、非 Draft、未合并；未部署生产；未触碰冻结 PR #32/#175；未执行真实模型重复验收。

@@ -645,3 +645,11 @@
 - 每轮只 claim 一个最早的 `bot:ready` Issue；限流/超时会回到 `bot:ready`，仓库上下文不完整时不会标记 done。
 - PR 分支已增加 `schedule: */30 * * * *`，并将 schedule 事件路由到同一单 Issue job。Schedule 仅在默认分支执行，因此 PR 合并前不会自动触碰真实 Issue；保留 concurrency 防止并发轮次。
 - 新增 workflow contract test，需在最新 PR CI 中验证；Issue Agent 仍待补统一 task_id/checkpoint/trace/预算元数据，不能宣称完整 AgentOS 生命周期已完成。
+
+
+## 2026-12-03 — PR #377 当前 head `cb4dd256` 测试与 Preview 验收
+- 用户同意通过已合并启用的 PR #77 controlled relay 调度当前 PR #377 head `cb4dd25618d927515f7dd1224d11199849c7c750`；评论 ID `7356467098`，只触发测试工作流，不含生产部署。
+- Relay dispatch run [46954087093](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46954087093) success：768/768 Node tests、0 fail、0 skipped；`npm run build` success。UCK-CTX-008 动态 owner 隔离与 Cron schedule/单 Issue/失败回队列回归均 PASS。
+- 同一 head 的 PR workflow [46947503644](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46947503644) success：四设备 Playwright 132/132，Pages Preview HTTP 200 + 连续两次 ready，GitHub lifecycle E2E 与真实 GitHub API Workbench merge transaction E2E 均通过。Branch Preview run [46947607812](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46947607812) success。
+- Pages preview `https://d9bd1f31.zhineng-et5.pages.dev` success。Worker Build 当前 UUID `3ce77e10-c27d-4682-b14f-94a5b52c9306` 尚在 in_progress；前一 Build `60d34552-9781-4fa3-8a97-84f30880ccce` 已取到日志，`npm run build` 成功但 `npx wrangler preview` 因 Cloudflare Free 100 Durable Object namespace 限额（10067）失败。不得把前一 Build 的结果套用到当前 Build。
+- PR #377 仍 Open/非 Draft/未合并；无生产部署；真实模型跨入口验收未重复执行；冻结 PR #32/#175 未修改。
