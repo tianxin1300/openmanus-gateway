@@ -297,13 +297,13 @@
 - 不把提示词、模型自述、静态存在的函数或 mock 测试当作强制执行证据。
 - 不将 skipped、not_run、无证据项目计为通过。
 - 不为补齐本文件而引入新框架；优先复用现有 Worker、Durable Object、GitHub Actions、Node 测试和仓库模板。
-- 后续所有代码修改先在独立临时分支执行，逐项测试验证；本路线不授权自动扩大范围。
+- 后续所有代码修改先在独立临时分支执行，逐项测试验证；用户已于 2026-12-02 明确授权：凡属于聚合体既定项目路线/阶段目标及其必要修复，可按任务需要修改前端、后端（含 `worker.js`）、API、工作流、测试与配套文档，无需逐文件重复申请。不得借此增加路线外功能。
 
 ## 13. 审计状态
 
 - 10 项逐项静态审计：已完成初版。
 - 历史 Actions 证据抽查：已完成，发现秘密日志泄露；另确认一轮完整测试中的多项 Preview/Playwright/E2E 为 skipped。
-- 本次代码整改：未授权，未作为审计交付的一部分。
+- 本次代码整改：2026-12-02 已获用户明确授权，正在独立临时分支实施；历史“未授权”仅描述初始审计时点，不再构成当前限制。
 - 后续整改路线：已定义，全部待执行。
 - 生产部署 / main 合并：未执行。
 
@@ -360,3 +360,26 @@
 - PR #333 已按用户要求在完整 CI 与独立预览均成功后合并；squash merge SHA：`5c19f6d7279f2dd24d062d6c6fd6b24e98801923`。合并前 head SHA 已校验为 `b67074b0ae0f6c5def289b6b5a49cd1ee10f0d3d`，main 更新到该 merge SHA。
 - **限制仍保留：**真实 Cloudflare Workbench/Code Auto Debug runtime 先前受 KV 429 配额耗尽与 Cloudflare Preview 服务异常阻断；本轮 CI 成功不代表这些真实 runtime 已通过，第 7 项秘密隔离整体仍须补齐外部 runtime 证据后才能关闭。
 - 本记录须与 ACCEPTANCE.md、PROJECT-HANDOFF 同批次单一原子 commit 同步；不拆成逐文件提交。
+
+
+## 2026-12-02 — 前后端修改授权纠偏与第 8 项并发锁第一批修复
+
+### 权限与认知文档统一
+- 用户于 2026-12-02 明确确认：以后在聚合体既定项目路线规划和阶段目标范围内，可按任务需要修改前端、后端（包括 `worker.js`）、API、工作流、测试和配套文档，不需要每次单独询问文件层面的许可。
+- 该授权仅覆盖既定路线目标、已确认缺口及其必要修复/测试/验收；不允许借机增加路线外功能。
+- 仍然遵守独立临时分支、先扫描现有实现、最小差异、完整测试、失败查日志、证据留存；不直接改 main、不做生产部署，除非用户另行明确要求。
+- 本次发现的文档冲突已纠正：第 12 节旧句“本路线不授权自动扩大范围”被替换为当前授权规则；初始审计“未授权”状态明确标记为历史状态。交接文件此前已有允许修改 worker.js 的条款，现与本文件统一。
+
+### 第 8 项并发互斥：第一批代码变更（尚未验收）
+- 分支：`fix/concurrency-fifo-and-charter-20261202`。
+- 已将原按用户共享的 Runner 锁调整为按 `repo + ref` 共享锁键，避免不同项目被同一用户全局串行化，并使同一仓库分支跨用户使用同一互斥资源。
+- Runner 锁新增 50 分钟 lease；claim/touch 续租，Durable Object alarm 在租约过期后清理 stale active 锁；释放时清除 alarm。
+- 验证、Pages 部署入口与原有并行 Pages/Worker 入口接入该锁；派发失败释放锁，状态轮询在终态释放、运行中续租。
+- 新增 `CONCURRENCY-DO-01/02` 回归测试，覆盖活动锁拒绝、租约续期、过期锁恢复和 repo/ref 锁键契约。
+- **尚未完成 FIFO 等待队列。** 当前冲突请求仍返回 409，不会假称“已排队”；同分支 Preview、Workbench 写入、auto-debug repair 与 Actions 全生命周期统一互斥仍需继续接入。
+- 本批未部署生产，未修改 main；验收以本分支同一 SHA 的完整测试和独立 Preview 证据为准。
+
+- 补充后台 watchdog 释放路径：并行任务在没有浏览器轮询时终态完成，必须释放与 `codeRunnerLockCall` 相同的 repo/ref Durable Object 锁；对应断言加入既有 persistent runner watchdog 测试。此项随本批 CI 验证。
+
+- 第二批跨入口接入：`codeWorkbenchWithLock` 在既有 CODE_CLAIMS 项目锁之外，再获取共享 Runner 的 repo/ref 锁；心跳同时续租两把锁，任一续租失败即 abort；释放任一锁未确认都报告不确定状态。auto-debug repair 的文件读取/模型生成/写入/重新验证派发全过程包在同一 Workbench 锁内，防止与同分支 verify/deploy/save 竞态。
+- 当前仍未实现 FIFO 队列；互斥冲突仍 409。Preview workflow 的完整部署生命周期仍未被 Runner 锁覆盖；本批只覆盖 Preview dispatch 调用期间。

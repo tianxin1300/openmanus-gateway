@@ -19,7 +19,7 @@ function sourceOf(startText, endText) {
 
 function load(source, name, globals = {}) {
   const taskId = value => { const id = String(value || "").trim(); return /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(id) ? id : ""; };
-  const sandbox = { codeRunnerLockCall: async () => ({ ok: true }), codeTaskId: taskId, codeTaskMatches: (stored, supplied) => !String(stored || "").trim() || (!!taskId(stored) && taskId(stored) === taskId(supplied)), codeWorkflowContext: async (_env, _user, body = {}) => ({ ok: true, repo: body.repo || "owner/repo", ref: body.ref, task_id: taskId(body.task_id) || "task-test-task-12345678" }), ...globals, Date, String, Number, Object, Array, Set, Map, Promise, JSON, Math };
+  const sandbox = { codeRunnerLockCall: async () => ({ ok: true }), codeWorkbenchWithLock: async (_env, _user, _repo, _operation, run) => run(), codeTaskId: taskId, codeTaskMatches: (stored, supplied) => !String(stored || "").trim() || (!!taskId(stored) && taskId(stored) === taskId(supplied)), codeWorkflowContext: async (_env, _user, body = {}) => ({ ok: true, repo: body.repo || "owner/repo", ref: body.ref, task_id: taskId(body.task_id) || "task-test-task-12345678" }), ...globals, Date, String, Number, Object, Array, Set, Map, Promise, JSON, Math };
   vm.runInNewContext(source + '\nglobalThis.__tested = ' + name + ';', sandbox);
   return sandbox.__tested;
 }
