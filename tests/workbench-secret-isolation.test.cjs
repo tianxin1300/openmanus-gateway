@@ -81,3 +81,36 @@ test('code-auto-debug masks generated credentials before persistence and never p
   assert.ok(autoDebugWorkflow.includes(`printf '%s' "$OPENROUTER_KEYS" | npx --yes wrangler@4 secret put OPENROUTER_KEYS`), 'OpenRouter keys must be injected through Wrangler stdin');
   assert.match(autoDebugWorkflow, /if: always\(\)/, 'resource cleanup must run after failure');
 });
+
+
+test('real E2E workflows scan captured output before publishing logs and preserve always-run cleanup', () => {
+  for (const [file, runMarker] of [
+    ['workbench-cloudflare-e2e.yml', 'Run real Cloudflare Worker route, KV, and Durable Object E2E'],
+    ['code-auto-debug-cloudflare-e2e.yml', 'Run real Worker failure injection, model repair and verification rerun']
+  ]) {
+    const source = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', file), 'utf8');
+    assert.match(source, /SECRET_CANARY="\$\(openssl rand -hex 32\)"/, file + ' must generate a unique canary');
+    assert.match(source, /echo "::add-mask::\$SECRET_CANARY"/, file + ' must mask the canary immediately');
+    assert.match(source, /echo "SECRET_CANARY=\$SECRET_CANARY" >> "\$GITHUB_ENV"/, file + ' must pass canary to the scanner');
+    const run = source.indexOf('- name: ' + runMarker);
+    const scan = source.indexOf('node scripts/secret-canary-scan.mjs --paths "$E2E_OUTPUT"', run);
+    const publish = source.indexOf('cat "$E2E_OUTPUT"', scan);
+    assert.ok(run >= 0 && scan > run && publish > scan, file + ' must scan captured output before printing it');
+    assert.match(source, /if: always\(\)/, file + ' must retain cleanup after scan failure');
+  }
+});
+
+test('test-project gates artifact upload and generated PR content on the canary scan', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'test-project.yml'), 'utf8');
+  const artifactScan = source.indexOf('Scan summaries, Playwright outputs and preview logs before artifact publication');
+  const upload = source.indexOf('- name: Upload Playwright reports and screenshots');
+  assert.ok(artifactScan >= 0 && upload > artifactScan, 'artifact scan must precede upload');
+  assert.match(source.slice(upload, upload + 500), /steps\.scan-artifacts\.outputs\.safe == 'true'/);
+  const prCheck = source.indexOf('prTitle.includes(canary) || prBody.includes(canary)');
+  const prCreate = source.indexOf('github.rest.pulls.create', prCheck);
+  assert.ok(prCheck >= 0 && prCreate > prCheck, 'generated PR title/body must be scanned before API publication');
+  const testCapture = source.indexOf('npm test > "$TEST_OUTPUT" 2>&1');
+  const testScan = source.indexOf('node scripts/secret-canary-scan.mjs --paths "$TEST_OUTPUT"', testCapture);
+  const testPrint = source.indexOf('cat "$TEST_OUTPUT"', testScan);
+  assert.ok(testCapture >= 0 && testScan > testCapture && testPrint > testScan, 'test stdout/stderr must be scanned before printing');
+});
