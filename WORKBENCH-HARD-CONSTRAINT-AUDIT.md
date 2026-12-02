@@ -1,4 +1,8 @@
 # 工作台十项强制约束审计与整改路线
+## Cloudflare Actions 权限：**已授权**
+
+> # **仓库已授权 GitHub Actions 使用 Cloudflare API Token 与 Account ID Secrets，且 Cloudflare 构建权限已授权。** 凭据位于 GitHub → Settings → Secrets and variables → Actions，由指定工作流按步骤注入；Token 明文不得进入源码或日志。工作流位置、用途和作用范围统一见 [CLOUDFLARE-ACTIONS-AUTHORIZATION.md](./CLOUDFLARE-ACTIONS-AUTHORIZATION.md)。
+
 
 > 审计性质：代码与工作流静态审计 + 已有 Actions 运行证据抽查。  
 > 审计基线：main `c6956564a85342a39775a4b875e5fc25aaee7500`（PR #367 合并后）。  
