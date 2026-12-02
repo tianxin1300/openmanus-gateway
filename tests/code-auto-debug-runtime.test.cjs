@@ -559,6 +559,8 @@ test("P2-STRUCTURED-001: edit proposal schema rejects missing paths, truncated b
   assert.equal(accepted.edits[0].path, "src/app.js");
   assert.equal(normalize(valid + "\n<<<<<<< SEARCH src/other.js\nconst x = 1;\n=======\nconst x = 2;"), null);
   assert.equal(normalize(valid.replace("<<<<<<< SEARCH", "<<<<<<<<<< SEARCH")), null);
+  assert.equal(normalize(valid.replace("=======", "==========")), null);
+  assert.equal(normalize(valid.replace(">>>>>>> REPLACE", ">>>>>>>>>> REPLACE")), null);
   assert.equal(normalize("<<<<<<< SEARCH\nconst x = 1;\n=======\nconst x = 2;\n>>>>>>> REPLACE"), null);
   assert.equal(normalize("<<<<<<< SEARCH .env\nSECRET=1\n=======\nSECRET=2\n>>>>>>> REPLACE"), null);
 });
