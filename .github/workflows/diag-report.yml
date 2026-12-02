@@ -62,9 +62,13 @@ jobs:
           BUILD_ID="6ea2b572-1f4a-46f1-8b36-d3c52f3ee92d"
           META="/tmp/cloudflare-build-meta.json"
           LOG_FILES=()
+          BUILD_LIST="/tmp/cloudflare-worker-build-list.json"
           META_HTTP="$(curl --silent --show-error --output "$META" --write-out "%{http_code}" \
             --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
             "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/builds/builds/$BUILD_ID")"
+          LIST_HTTP="$(curl --silent --show-error --output "$BUILD_LIST" --write-out "%{http_code}" \
+            --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/builds/workers/openmanus-gateway/builds")"
           CURSOR=""
           LOGS_HTTP="000"
           for page in $(seq 1 100); do
@@ -89,8 +93,9 @@ jobs:
             CURSOR="$NEXT_CURSOR"
           done
           if [ -n "$CURSOR" ]; then echo "Cloudflare log pagination stopped with a remaining cursor after ${#LOG_FILES[@]} pages."; fi
-          node scripts/secret-canary-scan.mjs --paths "$META" "${LOG_FILES[@]}"
+          node scripts/secret-canary-scan.mjs --paths "$META" "$BUILD_LIST" "${LOG_FILES[@]}"
           echo "Cloudflare build metadata HTTP: $META_HTTP"
+          echo "Cloudflare build list HTTP: $LIST_HTTP"
           echo "Cloudflare build logs HTTP (last page): $LOGS_HTTP"
           echo "Cloudflare build log pages scanned: ${#LOG_FILES[@]}"
           node --input-type=module <<'NODE'
@@ -100,8 +105,19 @@ jobs:
             success: meta.success, errors: meta.errors, messages: meta.messages,
             build_uuid: meta.result?.build_uuid, status: meta.result?.status,
             build_outcome: meta.result?.build_outcome, commit_hash: meta.result?.commit_hash,
+            created_on: meta.result?.created_on, running_on: meta.result?.running_on, stopped_on: meta.result?.stopped_on,
+            branch: meta.result?.build_trigger_metadata?.branch, build_trigger_source: meta.result?.build_trigger_metadata?.build_trigger_source,
             build_command: meta.result?.build_trigger_metadata?.build_command,
             deploy_command: meta.result?.build_trigger_metadata?.deploy_command
+          }));
+          const buildList = JSON.parse(fs.readFileSync('/tmp/cloudflare-worker-build-list.json', 'utf8'));
+          console.log('RECENT WORKER BUILDS:', JSON.stringify({
+            success: buildList.success, errors: buildList.errors,
+            builds: (buildList.result || []).slice(0, 20).map(build => ({
+              build_uuid: build.build_uuid, status: build.status, build_outcome: build.build_outcome,
+              commit_hash: build.commit_hash, created_on: build.created_on, stopped_on: build.stopped_on,
+              branch: build.build_trigger_metadata?.branch, source: build.build_trigger_metadata?.build_trigger_source
+            }))
           }));
           console.log('BUILD LOG LINES:');
           for (let page = 1; page <= 100; page++) {
