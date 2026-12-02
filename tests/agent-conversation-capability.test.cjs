@@ -7,6 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
+const frontend = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'index.html'), 'utf8');
 
 function loadAgent({ responses = [], toolResult = { ok: true, text: 'READ_RESULT: alpha=7' } } = {}) {
   const parseStart = worker.indexOf('function fsAgentParse(');
@@ -139,4 +140,30 @@ test('AGENT-DIAG-006: compact-prompt fallback retains prior conversation context
   assert.equal(calls[1][1].content, '我选择方案甲');
   assert.equal(calls[1][2].content, '方案甲的核心是先完成诊断。');
   assert.equal(calls[1][3].content, '继续');
+});
+
+
+test('AGENT-DIAG-007: task decomposition sends the active chat user/assistant history to /api/chat', async () => {
+  const start = frontend.indexOf('async function todoAsk(prompt) {');
+  const end = frontend.indexOf('async function todoAskUI(prompt)', start);
+  assert.ok(start >= 0 && end > start, 'todoAsk exists');
+  let payload = null;
+  const sandbox = {
+    getChat: () => ({ msgs: [
+      { role: 'user', text: '项目代号是 ORBIT-17' },
+      { role: 'assistant', text: '已记住 ORBIT-17' },
+      { role: 'system', text: 'must not be forwarded' }
+    ] }),
+    fetch: async (url, options) => {
+      assert.equal(url, '/api/chat');
+      payload = JSON.parse(options.body);
+      return { text: async () => JSON.stringify({ ok: true, reply: '拆解完成' }) };
+    }
+  };
+  vm.runInNewContext(frontend.slice(start, end) + '\\nglobalThis.api = { todoAsk };', sandbox);
+  assert.equal(await sandbox.api.todoAsk('请拆解当前任务'), '拆解完成');
+  assert.deepEqual(payload.history, [
+    { role: 'user', content: '项目代号是 ORBIT-17' },
+    { role: 'assistant', content: '已记住 ORBIT-17' }
+  ]);
 });

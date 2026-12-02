@@ -1523,3 +1523,38 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - `ACCEPTANCE WORKBENCH-RUNNER-LOCK-01`：验证 Workbench 写操作以活动临时分支作为 Runner lock ref，并在执行后释放同一 request_id。
 - `ACCEPTANCE WORKBENCH-RUNNER-LOCK-02`：同 repo/ref 已有 workflow Runner lock 时，Workbench 操作不得进入回调或触发 CODE_CLAIMS 锁。
 - auto-debug repair 通过既有 Workbench 锁 wrapper 执行；`tests/code-auto-debug-runtime.test.cjs` 为隔离单测提供透明的 lock stub，实际行为由 Workbench 锁专项测试覆盖。
+
+
+# 项目正式名称与阶段进度
+
+## 项目名称：聚合体 AgentOS
+
+**定位：多模型智能协作与自主交付平台。**
+
+“聚合体”作为产品品牌保留；“AgentOS”描述其核心方向：统一理解用户目标与项目上下文，复用现有模型池和工具体系，完成任务规划、执行、失败恢复、测试验证与交付。不是另起一个独立框架，也不是单纯聊天模型聚合器。
+
+## 2026-12-02 — AgentOS 第一阶段：对话上下文闭环（进行中）
+
+### 本阶段目标
+让 Agent 在任务拆解与 Work Agent 路径中获得有界、可信的多轮上下文，并通过真实模型验证“记忆—纠正—后续保持”。
+
+### 已完成的代码工作
+- 独立分支：`code/agent-conversation-capability-20261202`。
+- Draft PR：[#353 Agent 对话上下文注入与预算保护](https://github.com/tianxin1300/openmanus-gateway/pull/353)。
+- `worker.js`：`/api/chat` 显式接收 history；只保留 user/assistant；最近 12 条、单条 3,000 字符、总计 12,000 字符；去重当前 user；完整提示词和短提示词兜底均注入历史。
+- `frontend/index.html`：任务拆解入口从当前活动对话提取最近 12 条 user/assistant 消息传给 `/api/chat`，避免后端新增参数但前端调用方不传历史的空修复。
+- `tests/agent-conversation-capability.test.cjs`：覆盖 Agent parser、同轮工具结果回灌、跨轮历史注入、六步上限、角色过滤/预算、兜底路径和前端任务拆解历史传递。
+- 保留原模型池轮换、工具执行、危险操作确认和任务权限边界；未修改主聊天 `/v1/chat/completions` 的模型供应商顺序。
+
+### 隔离真实模型验收
+- 使用现有专用 GitHub Secret `PR60_PREVIEW_OPENROUTER_KEYS`，仅写入命名 Worker Preview 的 `OPENROUTER_KEYS`，不复制到生产 Worker。
+- Worker Preview 使用独立 KV namespace 和 Cloudflare Preview 隔离资源；测试 token/fixture 仅写入该 Preview KV。
+- 真实评测覆盖：多轮回忆、用户纠正、下一轮保持纠正值、遵守只读/不访问生产约束的三步规划。
+- Actions 日志只输出 PASS/FAIL 和请求数量，不输出密钥或模型原始回复。
+- 测试完成后按 deployment ID 和 KV namespace ID 校验身份并清理临时 Worker Preview 与 KV。
+
+### 验收边界与状态
+- 初始 stub/构建验证 run [46890966914](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46890966914) success；对应 Pages branch preview run [46891035503](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46891035503) success。它们只覆盖当时的代码 SHA，不等于后续改动或真实模型通过。
+- 当前这一轮新增的前端历史传递、Preview 专用模型密钥注入和真实模型评测，必须等待最新 PR head 的 Actions 完整终态后才能记录为通过。
+- **当前状态：进行中；未合并 main，未部署生产。**
+- 只有真实模型评测、全套仓库 CI、Pages/Worker Preview HTTP 200 与验收清单均通过后，才将 PR #353 合并 main 并执行生产 Worker 部署；部署后必须再验证线上 HTTP 200 与模型 API 健康。
