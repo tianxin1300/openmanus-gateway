@@ -262,7 +262,6 @@ jobs:
           for summary in "$SUMMARY_DIR"/step_summary_*; do
             [ -f "$summary" ] && SCAN_PATHS+=("$summary")
           done
-          fi
           node scripts/secret-canary-scan.mjs --paths "${SCAN_PATHS[@]}"
           echo "safe=true" >> "$GITHUB_OUTPUT"
 
@@ -339,12 +338,19 @@ jobs:
               });
 
               try {
+                const canary = process.env.SECRET_CANARY;
+                if (!canary || canary.length < 32) throw new Error('Secret canary missing; refusing PR publication.');
+                const prTitle = `[E2E cleanup] workbench GitHub API ${runKey}`;
+                const prBody = 'Disposable integration-test PR. This PR is created and closed by the workflow; it must never be merged.';
+                if (prTitle.includes(canary) || prBody.includes(canary)) {
+                  throw new Error('Secret canary detected in PR title/body; refusing PR publication.');
+                }
                 const pull = await github.rest.pulls.create({
                   owner, repo,
-                  title: `[E2E cleanup] workbench GitHub API ${runKey}`,
+                  title: prTitle,
                   head: headBranch,
                   base: baseBranch,
-                  body: 'Disposable integration-test PR. This PR is created and closed by the workflow; it must never be merged.'
+                  body: prBody
                 });
                 pullNumber = pull.data.number;
                 core.info(`Created disposable PR #${pullNumber} between ${headBranch} and ${baseBranch}`);
