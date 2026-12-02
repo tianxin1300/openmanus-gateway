@@ -90,6 +90,8 @@ test('WB3-CONTRACT-009: Code Auto Debug retries transient chat-route readiness a
   assert.match(autoDebugE2E, /maxAttempts = retryTransient \? 60 : 1/);
   assert.match(autoDebugE2E, /retryTransient: true/);
   assert.match(autoDebugE2E, /response\.text\(\)/);
+  assert.match(autoDebugE2E, /const isEdgeHtml404 = response\.status === 404/);
+  assert.match(autoDebugE2E, /const shouldRetry = isEdgeHtml404/);
   assert.match(autoDebugE2E, /replaceAll\(secret, '\[redacted-'/);
   assert.match(autoDebugE2E, /Worker API ' \+ path \+ ' returned HTTP/);
 });
