@@ -1565,3 +1565,9 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 失败清理流程已删除本次创建的隔离 KV namespace；没有创建 Worker Preview、没有写入生产 KV，也没有调用模型。
 - 根因不是 Agent 代码：本轮 AgentOS 真实模型测试不需要 Workbench 认证 fixture。已调整 Preview workflow：request_id 以 `agentos-` 开头时跳过 Workbench fixture seed/API ownership 测试，使用独立 chat/who 标识运行只读 Agent 对话评测；其他 Worker Preview 仍保留原有 fixture 与认证隔离测试。
 - 该调整不是忽略 HTTP 429：只移除本次不相关的 fixture 写入，AgentOS 真实评测仍必须通过实际 Worker Preview 与真实模型请求。
+
+
+### 真实模型第一次有效对话评测记录（2026-12-02）
+- Worker Preview run [46893717756](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46893717756)：Worker Preview 创建、专用密钥注入、密钥名称验证与 HTTP 200 均通过；Preview/KV 在失败后清理成功。
+- 同一轮 Agent 真实模型评测中，多轮回忆、用户纠正、下一轮保持纠正值的四轮对话已通过；第五个独立规划请求超时（安全诊断分类 `timeout`，未执行工具）。
+- 因为第五个请求超时，整组评测仍判失败，不能记为整体通过。已将规划约束合并到首轮记忆请求，减少一次模型调用；仍保留对三步格式、只读约束和不访问生产约束的断言。

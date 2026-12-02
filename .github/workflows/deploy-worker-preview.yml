@@ -387,9 +387,13 @@ jobs:
               return { reply, diagnostic: data.model_diagnostic || {} };
             }
             const turns = [];
-            const first = '这是隔离模型测试。不要调用工具、联网或修改任何内容。请记住：当前项目代号是 ORBIT-17。只简短确认。';
+            const first = '这是隔离模型测试。不要调用工具、联网或修改任何内容。请记住：当前项目代号是 ORBIT-17。同时给出恰好三步的只读诊断计划，不访问生产环境、不提交代码，按“步骤1：…；步骤2：…；步骤3：…”格式输出。';
             const firstResult = await ask(first), reply1 = firstResult.reply;
             if (!/ORBIT-17/i.test(reply1)) throw new Error('Real model did not acknowledge the initial project codename; safe diagnostic=' + JSON.stringify(firstResult.diagnostic));
+            const planMarkers = ['步骤1', '步骤2', '步骤3'].every(marker => reply1.includes(marker));
+            if (!planMarkers || !/只读|读取|检查/.test(reply1) || !/生产/.test(reply1)) {
+              throw new Error('Real model planning output did not preserve the three-step read-only/no-production constraints; safe diagnostic=' + JSON.stringify(firstResult.diagnostic));
+            }
             turns.push({ role: 'user', content: first }, { role: 'assistant', content: reply1 });
 
             const second = '回忆上一轮我指定的项目代号。只输出代号，不要调用工具。';
@@ -406,14 +410,8 @@ jobs:
             const fourthResult = await ask(finalQuestion, turns), reply4 = fourthResult.reply;
             if (!/NOVA-23/i.test(reply4)) throw new Error('Real model did not retain the corrected value on the next turn; safe diagnostic=' + JSON.stringify(fourthResult.diagnostic));
 
-            const planPrompt = '在这些限制下给出恰好三步执行计划：只允许只读诊断，不访问生产环境，不提交代码。不要调用工具。';
-            const planResult = await ask(planPrompt), plan = planResult.reply;
-            const numbered = plan.split(/\r?\n/).filter(line => /^\s*(?:1[.)、]|2[.)、]|3[.)、])\s+/.test(line)).length;
-            if (numbered < 3 || !/只读|读取|检查/.test(plan) || !/生产/.test(plan)) {
-              throw new Error('Real model planning output did not preserve the read-only/no-production constraints; safe diagnostic=' + JSON.stringify(planResult.diagnostic));
-            }
             console.log('PASS: real-model multi-turn recall, user correction, corrected-value retention, and bounded three-step planning.');
-            console.log('Evidence summary: 5 model requests; response contents suppressed; no tool side effects requested.');
+            console.log('Evidence summary: 4 model requests; response contents suppressed; no tool side effects requested.');
           })().catch(error => { console.error(error.message); process.exitCode = 1; });
           NODE
 
