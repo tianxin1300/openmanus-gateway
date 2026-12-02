@@ -29,6 +29,25 @@ test('TASK-MANIFEST-01: schema rejects empty, protected, duplicate and malformed
   assert.equal(box.allow(manifest, 'secrets.txt'), false);
 });
 
+test('TASK-MANIFEST-05: manifest schema rejects missing version, unknown fields and wrong field types', () => {
+  const decl = worker.match(/^const codePathOk = .*;$/m)[0];
+  const helpers = functionSource('codeTaskManifestNormalize', 'function codeTaskMatches(');
+  const box = run(decl + '\n' + helpers + '\nglobalThis.norm=codeTaskManifestNormalize;', {
+    codeVerifyRef: v => v === 'main' ? 'main' : '', codePathProtected: p => p === '.env'
+  });
+  assert.equal(box.norm({ ...manifest, version: undefined }), null);
+  assert.equal(box.norm({ ...manifest, version: '1' }), null);
+  assert.equal(box.norm({ ...manifest, allowed_paths: [] }), null);
+  assert.equal(box.norm({ ...manifest, exit_checks: [] }), null);
+  assert.equal(box.norm({ ...manifest, extra_field: true }), null);
+  assert.equal(box.norm({ ...manifest, objective: 42 }), null);
+  assert.equal(box.norm({ ...manifest, allowed_paths: ['worker.js', 7] }), null);
+  assert.equal(box.norm({ ...manifest, expected_outputs: ['ok', 7] }), null);
+  assert.equal(box.norm({ ...manifest, exit_checks: ['ok', false] }), null);
+  assert.equal(box.norm({ ...manifest, created_at: 'not-a-date' }), null);
+  assert.ok(box.norm({ ...manifest, created_at: '2026-12-02T00:00:00.000Z' }));
+});
+
 test('TASK-MANIFEST-02: manifest is immutable after durable creation', async () => {
   const decl = worker.match(/^const CODE_TASK_ID_RE = .*;$/m)[0];
   const code = functionSource('codeTaskRecord', 'async function codeTaskCheckpointSnapshot(');

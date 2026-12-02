@@ -13,6 +13,7 @@ function loadFunction(startText, endText, stubs) {
   assert.ok(start >= 0 && end > start, 'expected Worker function source exists');
   const sandbox = {
     ...stubs,
+    codeEditProposalNormalize: stubs.codeEditProposalNormalize || (reply => { const edits = typeof stubs.codeParseEdits === 'function' ? stubs.codeParseEdits(reply) : []; return edits.length ? { schema_version: 1, edits } : null; }),
     codeWorkbenchWithLock: stubs.codeWorkbenchWithLock || (async (_env, _user, _repo, _operation, run) => run()),
     codeVerifyFailureTargets: stubs.codeVerifyFailureTargets || (() => null),
     Date, String, Number, Object, Array, Set, Map, RegExp, JSON, Math,
@@ -535,4 +536,31 @@ test('P2-AUTO-RUNTIME-015: a failed Pages preview dispatch is persisted as a war
   assert.match(result.pending.preview_error, /simulated Pages dispatch failure/);
   assert.ok(result.pending.warn.some(item => item.includes('预览未能启动')));
   assert.ok(calls.some(call => call[0].includes('/deploy-branch-preview.yml/dispatches')));
+});
+
+function loadEditProposalNormalize() {
+  const start = worker.indexOf("const CODE_BLOCK_RE =");
+  const end = worker.indexOf("function codeApply(", start);
+  assert.ok(start >= 0 && end > start, "edit proposal parser source exists");
+  const sandbox = {
+    codePathOk: value => typeof value === "string" && !!value && !value.startsWith("/") && !value.split("/").some(part => !part || part === "." || part === ".."),
+    codePathProtected: value => String(value || "") === ".env" || String(value || "").startsWith(".env/")
+  };
+  vm.runInNewContext(worker.slice(start, end) + "\nglobalThis.normalize = codeEditProposalNormalize;", sandbox);
+  return sandbox.normalize;
+}
+
+test("P2-STRUCTURED-001: edit proposal schema rejects missing paths, truncated blocks and mixed valid/invalid structures", () => {
+  const normalize = loadEditProposalNormalize();
+  const valid = "<<<<<<< SEARCH src/app.js\nconst value = 1;\n=======\nconst value = 2;\n>>>>>>> REPLACE";
+  const accepted = normalize(valid);
+  assert.equal(accepted.schema_version, 1);
+  assert.equal(accepted.edits.length, 1);
+  assert.equal(accepted.edits[0].path, "src/app.js");
+  assert.equal(normalize(valid + "\n<<<<<<< SEARCH src/other.js\nconst x = 1;\n=======\nconst x = 2;"), null);
+  assert.equal(normalize(valid.replace("<<<<<<< SEARCH", "<<<<<<<<<< SEARCH")), null);
+  assert.equal(normalize(valid.replace("=======", "==========")), null);
+  assert.equal(normalize(valid.replace(">>>>>>> REPLACE", ">>>>>>>>>> REPLACE")), null);
+  assert.equal(normalize("<<<<<<< SEARCH\nconst x = 1;\n=======\nconst x = 2;\n>>>>>>> REPLACE"), null);
+  assert.equal(normalize("<<<<<<< SEARCH .env\nSECRET=1\n=======\nSECRET=2\n>>>>>>> REPLACE"), null);
 });

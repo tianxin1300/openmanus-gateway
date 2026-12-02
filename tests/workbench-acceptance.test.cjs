@@ -12,6 +12,8 @@ function sourceOf(start, end) {
   assert.ok(a >= 0 && b > a, 'source markers exist: ' + start);
   return worker.slice(a, b);
 }
+const deliveryEvidenceNormalizeSource = sourceOf('function codeDeliveryEvidenceNormalize(', '\nfunction agToolCallNormalize(');
+
 function runFunction(source, name, globals) {
   const taskId = value => { const id = String(value || "").trim(); return /^[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$/.test(id) ? id : ""; };
   const taskRecords = new Map();
@@ -29,7 +31,7 @@ function runFunction(source, name, globals) {
     taskRecords.set(id, next);
     return next;
   }, codeTaskLoad: async (_env, _user, _repo, id) => taskRecords.get(id) || ({ task_manifest: { version: 1, objective: "test task", base_ref: "main", allowed_paths: ["a.js", "app.js", "src/app.js", "src/allowed.js", "src/cleanup.js", "src/next.js", "src/concurrent.js", "src/checkpoint.js"], expected_outputs: ["test output"], exit_checks: ["scope is enforced"] } }), codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target), codeTaskCheckpointSnapshot: async () => null, codeOwnerGuard: () => "", codeDeleteConfirmation: () => true, codeMergeConfirmation: () => true, codeRollbackConfirmation: () => true, codePathOk: path => typeof path === 'string' && !!path && !path.startsWith('/') && !path.split('/').some(part => !part || part === '.' || part === '..'), codePathProtected: () => false, codeRunnerLockCall: async () => ({ ok: true }), ...globals, URL, Date, Math, JSON, Set, Map, Promise, AbortController, AbortSignal, console, codeWorkbenchLocalLockControllers: globals.codeWorkbenchLocalLockControllers || new Map(), setInterval: globals.setInterval || setInterval, clearInterval: globals.clearInterval || clearInterval, crypto: globals.crypto || require('node:crypto').webcrypto, codeGitRefWriteUrl: globals.codeGitRefWriteUrl || ((repo, ref) => 'https://api.github.com/repos/' + repo + '/git/refs/' + String(ref).split('/').map(encodeURIComponent).join('/')), codeWorkbenchWithLock: globals.codeWorkbenchWithLock || (async (_env, _user, _repo, _operation, run) => run()) };
-  vm.runInNewContext(source + '\nglobalThis.__tested = ' + name + ';', sandbox);
+  vm.runInNewContext(deliveryEvidenceNormalizeSource + '\n' + source + '\nglobalThis.__tested = ' + name + ';', sandbox);
   return sandbox.__tested;
 }
 function sourceOfFrontend(source, start, end) {
