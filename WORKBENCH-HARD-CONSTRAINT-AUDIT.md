@@ -585,3 +585,11 @@
 - 修复后的测试需在新 head 重新跑；本记录不将其标记为通过。
 
 - 第二轮新 head CI 暴露出修复提交本身的转义错误：VM 拼接字符串写成双反斜线 `'\\n'`，导致 `Invalid or unexpected token`。已定位为测试源码转义问题，继续只修测试夹具，不动 Worker 业务逻辑。
+
+
+### 2026-12-03 — PR #385 第三轮 CI 失败根因与修复
+
+- 当前 PR head `e3af1883320e36f99f2c8c62d9a823b3ae89d2e5` 对应 test-project Run [46990740633](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46990740633)，Job [143856712102](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46990740633/job/143856712102)：811 项中 810 PASS、1 FAIL、0 skipped。
+- 完整日志确认唯一失败仍为 `TOOL-POLICY-007`，错误 `SyntaxError: Invalid or unexpected token`，发生在 `tests/agent-tool-policy.test.cjs:76` 的 `vm.runInNewContext`。根因是测试夹具拼接 VM 源码时写成 `'\\\\n'`，实际注入字面量反斜线+n，而不是换行，Worker 业务代码不是失败根因。
+- 已只修测试夹具为真实换行拼接，提交 `a79b4717601de7bdd2d871ee0da44ab03c51fbef`；未重跑旧失败 SHA，未改 Worker 业务逻辑。新 head 的完整 Actions 必须重新验证，当前不得记 PASS。
+- PR #385 当前仍未合并；本轮仍未完成任务级 repo/ref/path/network-host 策略与真实 Worker 反绕过证明。第 3 项保持整改中，十项基线仍为 2/10 已核消、8/10 整改中。
