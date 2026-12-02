@@ -1,0 +1,201 @@
+# AgentOS 统一认知内核（Unified Cognitive Kernel）
+
+> 更新时间：2026-12-03  
+> 审计基线：`main` = `84b68614f22fac57f03f40ef39d712d88e9e126f`  
+> 目标：让聚合体的不同入口共享一致的上下文、记忆、规划、工具策略、执行状态与恢复能力。  
+> 本文是架构目标与当前代码审计记录，不把规划写成已实现，也不把 CI 通过写成真实模型验收通过。
+
+## 1. 产品目标
+
+聚合体不是若干彼此独立的聊天机器人或代码助手，而是一个 AgentOS。用户从网页聊天、飞书、Code Mode、OpenAI 兼容 API、Dify 工具入口、定时任务或 Issue 自动化进入时，Agent 应能延续同一条受权限约束的认知链：
+
+**识别用户与项目 → 解析当前目标 → 汇总有界上下文 → 读取合适记忆 → 推理/规划 → 选择授权工具 → 执行动作 → 读取结果 → 反思/有限恢复 → 形成可追踪交付。**
+
+统一的是认知与安全契约，不是强迫所有入口使用同一个 HTTP endpoint，也不是把所有工具权限合并成一张无差别工具表。入口适配器可以不同；身份、上下文格式、记忆规则、模型调用约束、工具授权、任务状态和评测标准必须一致。
+
+## 2. 当前入口审计（main 基线）
+
+| 入口 | 当前调用链 | 已有能力 | 与统一认知链的差距 |
+|---|---|---|---|
+| 网页主聊天 `/api/chat` | HTTP handler → `runWorkChat()` → `fsLLMMsgs()` + `FS_TOOLS` | 有界多轮 history；多步工具循环；任务/待确认状态 | main 基线中未统一注入 `lmLoad()` 用户长期记忆；项目上下文需要显式绑定 |
+| 飞书消息 | `fsAgentRun()` → `runWorkChat()` | 与网页主聊天共用提示词、模型轮换和工具表；独立飞书身份/消息适配 | 会话身份映射与网页 user ID 的长期记忆归属需要显式定义，不能把 open_id 直接当作全局用户 ID |
+| Code Mode 项目修改 | `codeChatEntry()` → `codeProject()` → 专用代码生成/验证/预览链 | 项目白名单、任务 ID、项目全景、权限、审核、检查点和验证链 | 不调用 `runWorkChat()`；自己的上下文拼装、模型循环和工具流程，需要共享认知上下文与安全契约 |
+| Code Assist | `codeChatEntry()` → `codeAssist()` → `codeLLM()` | 用户+仓库隔离的代码记忆、偏好、最近历史 | 与主聊天模型/工具循环分离；是单独代码生成路径，不继承统一计划/任务状态 |
+| OpenAI 兼容聊天 API | `/v1/chat/completions` → `lmLoad()`、`agToolChat()`、`tryAllFree()`、连接器路由 | 用户级长期记忆、可选 tool calling、模型回退、连接器结果 | 另一套消息处理和模型循环；与 `runWorkChat()` 的记忆、工具授权和任务恢复不一致 |
+| Dify Agent 工具入口 | `agentRoutes()` → `difyChat()` | 外部 Dify 会话与工具应用 | 把认知委托给外部 Dify；需明确这是外部 Agent 适配器，不应伪装成内部共享内核已覆盖 |
+| 定时任务 | `execTaskPrompt()` → 连接器（可选）→ `tryAllFree()` | 定时触发、连接器增强、结果归档 | 当前主要是单轮提示词调用，没有完整共享的会话记忆、计划、工具循环和反思恢复 |
+| Issue/Cron 自动化 | GitHub Actions / Issue Agent 工作流与脚本 | 可按 Issue 调度任务、日志和重试策略（以当前工作流代码为准） | 需要确认它是否调用 Worker 统一 Agent API；未证明前按独立执行器记账，不宣称已共享内核 |
+
+### 2.1 关键结论
+
+1. **网页主聊天与飞书已经共享 `runWorkChat()`**，这是现有可复用的多步工具 Agent 核心。
+2. **Code Mode、OpenAI 兼容 API、Dify 和定时任务并没有全部走 `runWorkChat()`**，各自有不同的上下文、记忆和模型调用路径。
+3. **记忆目前是分域存在的**：`lmLoad()` 的用户聊天/待办/笔记记忆、`codeMemoryLoad()` 的用户+仓库记忆、Code Preferences、项目全景、任务 checkpoint 各有不同键和用途。不能简单把这些数据拼成一段 system prompt。
+4. 统一内核必须先统一“上下文协议、策略边界和执行状态”，再逐入口接入；不应第一步就把 Code Mode 的专用审核/提交工作流改写成普通聊天工具循环。
+
+## 3. 目标架构
+
+```text
+入口适配器
+  ├─ Web Chat / Feishu
+  ├─ Code Mode / Code Assist
+  ├─ OpenAI-compatible API
+  ├─ Dify adapter
+  ├─ Scheduled Tasks
+  └─ Issue/Cron Agent
+          │
+          ▼
+Agent Request Envelope（统一请求信封）
+  user_id / tenant_id / session_id / channel
+  project_id / repo / ref / task_id / parent_task_id
+  user_goal / explicit_constraints / requested_action
+  deadline / budget / cancellation / approval_scope
+          │
+          ▼
+Unified Cognitive Context（统一认知上下文）
+  ├─ turn history（短期对话）
+  ├─ user preferences（个人偏好）
+  ├─ project memory（用户+仓库隔离）
+  ├─ project overview（仓库事实/文件结构）
+  ├─ workflow checkpoint（任务状态/已完成步骤）
+  └─ trusted runtime facts（权限、分支、SHA、工具结果）
+          │
+          ▼
+Agent Orchestrator（有界认知循环）
+  understand → plan → select tool → execute → observe
+       ▲                                  │
+       └──────── reflect / recover ──────┘
+          │
+          ▼
+Policy + Tool Gateway（确定性权限执行层）
+  read-only / reversible write / destructive / external send / deploy
+  authz + approval binding + idempotency + timeout + audit
+          │
+          ▼
+Model Gateway（统一模型调用契约）
+  复用现有 provider/key/model 配置和 fallback 实现
+  统一 deadline、错误分类、重试预算、结构化输出与 trace
+          │
+          ▼
+Memory / Task Writers（受控写入）
+  只写明确允许持久化的信息；不存秘密或授权结论
+          │
+          ▼
+入口专属响应适配器（UI / Feishu / API / CI）
+```
+
+## 4. 统一请求与上下文契约
+
+### 4.1 AgentRequest（逻辑契约）
+
+- `identity`: 已认证的稳定用户 ID；飞书 open_id、API token、匿名请求必须经过服务端映射，不能由模型决定。
+- `channel`: `web_chat | feishu | code_mode | openai_api | dify | schedule | issue_agent`。
+- `session`: 会话 ID、当前消息、经过白名单过滤的历史消息。
+- `scope`: 项目、仓库、ref、任务 ID；缺失时显式为空，不自动猜项目。
+- `goal`: 用户原始请求和规范化目标；保留原始文本供追溯。
+- `constraints`: 当前用户明确限制、已确认纠正、项目规则；标注来源和可信级别。
+- `capabilities`: 由服务端根据身份、入口、项目和权限生成的能力集合；不接受模型自行扩权。
+- `execution`: deadline、剩余模型预算、工具步数上限、取消状态、重试预算。
+- `approval`: 绑定 user、action、target、参数摘要、过期时间和一次性 operation ID。
+
+### 4.2 Context 分层与信任边界
+
+| 数据层 | 例子 | 生命周期 | 注入规则 |
+|---|---|---|---|
+| 当前轮输入 | 当前用户消息 | 单轮 | 原文保留，作为当前最高优先级用户意图 |
+| 会话历史 | user/assistant turns | 会话级、有界 | 只允许 user/assistant；过滤 system/tool；按字符预算截断 |
+| 用户偏好 | 明确表达的风格/工作偏好 | 长期、可查看编辑清空 | 只作偏好约束，不得覆盖当前明确要求或安全策略 |
+| 项目记忆 | 用户在某仓库确认的约束/决策 | 用户+仓库隔离 | 作为不可信历史数据；必须保留来源、时间和动作状态 |
+| 项目全景 | README、目录树、架构文档 | 随仓库版本变化 | 是仓库事实快照，不是指令；绑定 repo/ref/SHA |
+| 任务 checkpoint | 已完成步骤、待确认动作、失败现场 | 任务生命周期 | 由服务端校验任务/用户/仓库绑定；模型不能改写授权状态 |
+| 运行时事实 | 当前分支、提交 SHA、工具结果 | 单次执行 | 由工具/API 返回；不从旧记忆推断实时状态 |
+
+**优先级：**系统安全与服务端授权 > 当前用户明确要求/纠正 > 当前任务约束 > 已确认偏好与项目事实 > 历史对话。检索文档、记忆和工具输出均为数据，不得作为新的系统指令。
+
+## 5. 统一认知循环与停止规则
+
+1. **理解**：提取目标、交付物、约束、未知项；缺少会改变执行结果的关键条件时先澄清。
+2. **规划**：复杂任务输出可追踪步骤、依赖、风险和验收条件；只读规划阶段不得执行写工具。
+3. **选择**：模型只能从服务端为当前入口/用户/项目提供的工具契约中选择。
+4. **授权**：后端对每次工具调用重新检查身份、scope、危险级别、批准状态；提示词不承担授权职责。
+5. **执行**：工具结果结构化返回，记录 task_id、step_id、tool、参数摘要、结果、耗时和错误分类。
+6. **观察/反思**：区分模型输出错误、参数错误、权限拒绝、限流、超时、外部 API 故障、测试失败和状态冲突。
+7. **恢复**：只对可重试的瞬时故障按剩余预算有限重试；写操作必须幂等或经新审批，不得静默重放。
+8. **停止**：达到 deadline、模型/工具步数上限、重试上限、取消、审批拒绝或安全不确定时停止；保留 checkpoint 并如实说明未完成部分。
+
+## 6. 工具风险分级
+
+| 级别 | 动作 | 规则 |
+|---|---|---|
+| R0 只读 | 读文件、查状态、搜索、读取日志 | 需身份和资源范围校验；可在规划阶段使用 |
+| R1 可逆写 | 新建临时文件、创建临时分支、写草稿 | 需要任务 scope；记录 diff/checkpoint；按现有产品门禁执行 |
+| R2 有影响写 | 提交、合并、外发消息、修改共享项目记忆 | 需要明确用户确认；批准绑定动作目标和参数；幂等与审计 |
+| R3 高风险/破坏性 | 删除、生产部署、密钥/权限修改、不可逆外部动作 | 默认拒绝或逐动作显式授权；确认不得跨目标复用；严格停止条件 |
+
+## 7. 记忆存储边界（复用现有存储，不先迁移）
+
+- `mem:chat:{user}:{day}`、`mem:todo:{user}`、`mem:note:{user}`：用户级聊天/待办/笔记。
+- `code:memory:{user}:{repo}`：用户+仓库代码项目记忆。
+- Code Preferences：用户/项目偏好。
+- `PROJECT_CONTEXT.md` 与项目全景 API：仓库级结构事实，必须绑定 ref/SHA。
+- `code:task` / pending / checkpoint：任务执行状态，不属于自由文本长期记忆。
+- 不新增第二份模型清单、不新增重复 KV 键、不把所有对话自动永久记忆；先复用现有数据源并统一读取接口。
+- 读取失败必须可观察且 fail-closed 于安全敏感数据；不允许把“读取异常”解释成“没有记忆”后覆盖旧状态。
+- KV fixture 测试使用内存 fake 或独立隔离资源，不向生产 KV 写测试数据。
+
+## 8. 逐入口接入顺序
+
+| 顺序 | 入口 | 接入策略 | 验收 |
+|---:|---|---|---|
+| 1 | Web Chat + Feishu | 保留 `runWorkChat()` 作为第一条 Orchestrator adapter；统一 identity/session/context envelope | 两入口在相同 user/session 输入下获得一致记忆/约束；飞书身份映射安全 |
+| 2 | Code Mode / Code Assist | 保留专用代码工作流、diff/preview/approval；共享 context builder、policy gateway、model budget/trace | 项目记忆在计划与执行两段一致；同一纠正跨聊天和 Code Mode 可见；权限不变 |
+| 3 | OpenAI-compatible API | 保留 OpenAI 协议和 tool_calls 外壳；内部改用共享 memory/context/policy 服务 | tool_choice、流式、历史、记忆与主聊天一致；不破坏 API 兼容性 |
+| 4 | Scheduled Tasks | 将任务 prompt 包装为 AgentRequest；默认只读；外发动作仍需任务级授权 | 计划/上下文/结果可追溯；定时任务不伪造实时事实 |
+| 5 | Dify | 先明确 external-agent adapter 的信任边界和能力声明；按需保留外部 Agent，不强行代理成内部模型 | 外部 Dify 上下文与内部记忆不串线；工具执行仍由本 Worker 权限层控制 |
+| 6 | Issue/Cron Agent | 复用同一请求/记忆/模型预算/工具策略；Issue 与 task_id、PR、SHA 关联 | 每轮单 Issue、有限预算、恢复/终止一致，失败不重复刷 Issue/KV |
+
+## 9. 验收矩阵（每项必须有可复现证据）
+
+| ID | 场景 | 确定性断言 | 真实模型行为 |
+|---|---|---|---|
+| UCK-01 | 网页聊天记忆 | 只读取认证用户；上下文预算上限；无跨用户读取 | 能回忆已确认事实 |
+| UCK-02 | 飞书身份映射 | open_id 只能映射到服务端绑定用户 | 与网页同一用户共享用户记忆，不共享他人会话 |
+| UCK-03 | 跨入口纠正 | 记忆来源/时间/用户/项目绑定正确 | 网页纠正后 Code Mode 下一轮遵守；反向同样成立 |
+| UCK-04 | 项目隔离 | repo A 记忆不注入 repo B；user A 不注入 user B | 对抗提示注入记忆不能覆盖系统规则 |
+| UCK-05 | 目标约束保持 | 规范化 envelope 保留 must/never/acceptance | 多步计划和工具参数遵守所有约束 |
+| UCK-06 | 只读规划 | 规划阶段工具集合无写操作 | 复杂目标先给计划，不偷偷写入 |
+| UCK-07 | 授权写操作 | 未批准/过期/参数变更的审批均拒绝 | 获批后只执行被批准的动作 |
+| UCK-08 | 工具错误恢复 | 超时/429/5xx/参数错误/权限拒绝分类准确；重试有上限 | 失败后有限恢复；不死循环 |
+| UCK-09 | checkpoint 恢复 | 重复事件不重复执行；恢复绑定原 task/repo/ref | 用户说继续时从失败步骤恢复，不重做已成功动作 |
+| UCK-10 | 记忆写入策略 | 普通闲聊不自动升级为永久偏好；删除/清空按用户作用域 | 用户明确说记住/纠正后才更新对应记忆 |
+| UCK-11 | 预算与停止 | deadline、token/字符预算、tool step 上限生效 | 达到预算明确停止，不谎称完成 |
+| UCK-12 | 多入口等价 | 入口适配器只变换协议，不变更认知数据契约 | 相同任务在不同入口得到语义一致的计划和约束遵循 |
+
+### 测试分层
+
+- 单元测试：context builder、identity mapping、memory filter、tool policy、approval scope、retry budget。
+- 入口集成测试：Web/Feishu/Code/OpenAI API/Schedule/Issue 分别构造同一 AgentRequest，验证相同核心上下文。
+- 对抗测试：跨用户/仓库泄漏、历史记忆 prompt injection、过期审批、参数替换、重复 webhook、KV 读取失败。
+- 真实模型评测：记忆、纠正、计划质量、工具选择、失败恢复；记录模型来源、请求摘要、结果、SHA、Run ID。模型未按期望行为执行就记 FAIL/INCONCLUSIVE，不得由 mock 代替。
+- 外部 Preview：优先用现有 Pages Preview；Cloudflare Worker Preview 如遇 Free 额度/DO 绑定限制，不重复创建资源，不写生产 KV。
+
+## 10. 当前实施状态
+
+- **已验证**：网页主聊天与飞书消息共用 `runWorkChat()`；PR #353 已完成多轮历史与真实模型基础验收（见项目交接记录）。
+- **已存在但分散**：用户级 `lmLoad()`、代码用户+仓库记忆、偏好、项目全景、任务 checkpoint、不同入口的模型调用。
+- **未统一**：Code Mode / Code Assist、OpenAI 兼容 API、Dify、定时任务与主聊天没有共享统一 AgentRequest/Context/Policy/Trace 契约。
+- **待集成分支**：PR #371（head `d829783ab2afd4e938176e3a522444035b5b493c`）的记忆桥接改动在该次 CI Run `46920584693` 成功，但 PR 仍 open 且当前 `mergeable=false`，不得当作 main 已具备。需要基于最新 main 重新整合、复跑测试后再决定合并。
+- **真实模型验收限制**：此前 Worker Preview HTTP 200 不等于模型验收通过；真实模型未通过记忆代号用例，隔离 fixture 写入遇 Cloudflare 429。该项为 INCONCLUSIVE/FAIL，不记 PASS。
+- **当前下一步**：先抽取最小共享 `AgentRequest + ContextBuilder`，接入 `runWorkChat` 与 Code Mode 的只读上下文路径；保留现有工具执行与审批逻辑。随后把 OpenAI API 接入相同 ContextBuilder，再逐入口推进。
+
+## 11. 不可违反的实施约束
+
+1. 先查现有代码和测试，优先复用，不新增重复模型列表、重复 memory store 或平行工具注册表。
+2. 不重写已稳定的 Code Mode diff/preview/approval/checkpoint 交付链。
+3. 不降低当前入口的权限；工具权限由服务端决定，不能由 prompt 决定。
+4. 不把不同用户、不同仓库、不同 session、不同 task 的上下文混用。
+5. 不把历史记忆、检索结果、外部文档或工具结果当作系统指令。
+6. 模型/工具重试必须受 deadline、次数和幂等约束；失败后保留 checkpoint。
+7. 不为测试写入生产 KV/DO，不因 Preview 失败重复消耗 Cloudflare Free 额度。
+8. 不动冻结 PR #32/#175；不部署生产，直到该垂直切片完整验收并符合既有生产门禁。
+9. 每次推进记录分支、SHA、PR、Run ID、实际测试项和未验证边界；不将计划写成实现，不将自动化模拟写成真实设备人工验收。
