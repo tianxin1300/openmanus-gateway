@@ -543,7 +543,7 @@ function loadEditProposalNormalize() {
   assert.ok(start >= 0 && end > start, "edit proposal parser source exists");
   const sandbox = {
     codePathOk: value => typeof value === "string" && !!value && !value.startsWith("/") && !value.split("/").some(part => !part || part === "." || part === ".."),
-    codePathProtected: value => /(^|\\/)\\.env(?:$|[.\\/])/.test(String(value || ""))
+    codePathProtected: value => String(value || "") === ".env" || String(value || "").startsWith(".env/")
   };
   vm.runInNewContext(worker.slice(start, end) + "\nglobalThis.normalize = codeEditProposalNormalize;", sandbox);
   return sandbox.normalize;
@@ -551,13 +551,12 @@ function loadEditProposalNormalize() {
 
 test("P2-STRUCTURED-001: edit proposal schema rejects missing paths, truncated blocks and mixed valid/invalid structures", () => {
   const normalize = loadEditProposalNormalize();
-  const valid = "<<<<<<< SEARCH src/app.js\\nconst value = 1;\\n=======\\nconst value = 2;\\n>>>>>>> REPLACE";
+  const valid = "<<<<<<< SEARCH src/app.js\nconst value = 1;\n=======\nconst value = 2;\n>>>>>>> REPLACE";
   const accepted = normalize(valid);
   assert.equal(accepted.schema_version, 1);
   assert.equal(accepted.edits.length, 1);
   assert.equal(accepted.edits[0].path, "src/app.js");
-  assert.equal(normalize(valid + "\\n<<<<<<< SEARCH src/other.js\\nconst x = 1;\\n=======\\nconst x = 2;"), null);
-  assert.equal(normalize("<<<<<<< SEARCH\\nconst x = 1;\\n=======\\nconst x = 2;\\n>>>>>>> REPLACE"), null);
-  assert.equal(normalize("<<<<<<< SEARCH .env\\nSECRET=1\\n=======\\nSECRET=2\\n>>>>>>> REPLACE"), null);
+  assert.equal(normalize(valid + "\n<<<<<<< SEARCH src/other.js\nconst x = 1;\n=======\nconst x = 2;"), null);
+  assert.equal(normalize("<<<<<<< SEARCH\nconst x = 1;\n=======\nconst x = 2;\n>>>>>>> REPLACE"), null);
+  assert.equal(normalize("<<<<<<< SEARCH .env\nSECRET=1\n=======\nSECRET=2\n>>>>>>> REPLACE"), null);
 });
-
