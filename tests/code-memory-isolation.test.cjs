@@ -111,3 +111,22 @@ test('P2-MEM-007: project chat memory no longer reads or writes the shared workb
   assert.match(memory, /codeMemorySave\(env, user, repo,/);
   assert.doesNotMatch(memory, /codeHistoryLoad|codeHistorySave/);
 });
+
+
+test('P2-MEM-008: repository-specific worker.js constraint never leaks into other repositories', async () => {
+  const { api, env } = createMemoryHarness();
+  const own = await api.codeMemoryPrompt(env, 'user-1', 'tianxin1300/openmanus-gateway');
+  const other = await api.codeMemoryPrompt(env, 'user-1', 'owner/alpha');
+  assert.match(own, /不要生成删除 worker\\.js/);
+  assert.match(own, /当前明确授权为准/);
+  assert.doesNotMatch(other, /worker\\.js/);
+});
+
+test('P2-MEM-009: project execution uses the same cognitive context builder as work chat', () => {
+  const start = worker.indexOf('async function codeProject(env');
+  const end = worker.indexOf('async function codeConfirm', start);
+  const project = worker.slice(start, end);
+  assert.match(project, /agentContextBuild\\(env, \\{/);
+  assert.match(project, /user, repo: proj\\.repo/);
+  assert.match(project, /const preferencePrompt = cognitive\\.systemPrompt/);
+});
