@@ -97,9 +97,29 @@ jobs:
           if workflow != filename or not re.fullmatch(r"[A-Za-z0-9._-]+\.ya?ml", filename):
               raise SystemExit("Target must be a workflow filename, not a path or URL")
           lower = filename.lower()
-          blocked = {"deploy-worker.yml", "deploy-project.yml", "apply-v105.yml"}
-          if lower in blocked or re.search(r"(?:^|[-_])(prod|production|release|publish|live)(?:[-_.]|$)", lower):
+          # One narrowly-scoped production rollout path: only an authorized comment on relay PR #77,
+          # only the two existing production deployment workflows, only ref=main, and only the
+          # explicit AgentOS rollout request ID. Manual workflow_dispatch cannot use this exception.
+          agentos_production_rollout = (
+              lower in {"deploy-worker.yml", "deploy-project.yml"}
+              and os.environ["EVENT_NAME"] == "issue_comment"
+              and ref == "main"
+              and set(inputs) == {"request_id", "ref"}
+              and inputs.get("ref") == "main"
+              and isinstance(inputs.get("request_id"), str)
+              and re.fullmatch(r"agentos-rollout-[0-9]{8}(?:-[a-z0-9-]{1,48})?", inputs["request_id"])
+          )
+          if agentos_production_rollout and (
+              os.environ.get("COMMENT_NUMBER") != "77"
+              or os.environ.get("COMMENT_IS_PULL_REQUEST") != "true"
+              or os.environ.get("COMMENT_ASSOCIATION") not in {"OWNER", "MEMBER", "COLLABORATOR"}
+          ):
+              raise SystemExit("AgentOS production rollout requires the authorized relay PR comment")
+          blocked = {"apply-v105.yml"}
+          if (lower in blocked or re.search(r"(?:^|[-_])(prod|production|release|publish|live)(?:[-_.]|$)", lower)) and not agentos_production_rollout:
               raise SystemExit("Production/release/live workflows are never dispatchable through this relay")
+          if lower in {"deploy-worker.yml", "deploy-project.yml"} and not agentos_production_rollout:
+              raise SystemExit("Production deploy requires the explicit AgentOS main rollout request")
           explicit_preview = lower in {"deploy-worker-preview.yml", "deploy-branch-preview.yml"}
           category_patterns = (
               r"^test[-_].*\.ya?ml$",
@@ -112,7 +132,7 @@ jobs:
               r"^preview[-_].*\.ya?ml$",
               r".*[-_]preview\.ya?ml$",
           )
-          if not explicit_preview and not any(re.fullmatch(p, lower) for p in category_patterns):
+          if not agentos_production_rollout and not explicit_preview and not any(re.fullmatch(p, lower) for p in category_patterns):
               raise SystemExit("Workflow filename is outside the test/preview/E2E/verification allowlist")
           if lower == "deploy-worker-preview.yml":
               required = {"action", "repository", "ref", "request_id", "preview_name"}
