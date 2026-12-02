@@ -577,3 +577,13 @@
 - 已核对 PR 分支的 `package.json`：`build` 脚本执行 Worker、studio.js、studio.js 的 Node 语法检查；`test` 脚本为 `node --test tests/*.test.cjs`。已核对 `wrangler.toml` 指向 `worker.js`，配置含 KV/Preview KV 与两个 Durable Object 类。
 - 当前不能据此推断是 JS 语法错误、Wrangler 配置错误或 Cloudflare 账户配置错误；未拿到失败日志前不做猜测性代码修改，也不重跑真实模型验收。
 - 下一步：取得上述 Cloudflare Build ID 的构建日志（Cloudflare Dashboard/Cloudflare API 授权路径），按真实错误定位；随后在 PR 分支执行 `npm test` 与 `npm run build`，记录结果。PR #377 仍未合并，未触发生产部署。
+
+
+### 复核提交 `5d3ea81` 的自动检查结果
+
+- 仅追加本交接记录后的新 head：`5d3ea81ef40a510946f2c7d0de890a502433bbba`。
+- Cloudflare Pages：`success`，预览 `https://073d8938.zhineng-et5.pages.dev`。
+- Workers Builds：仍为 `failure`，新 Build ID `4b8e5288-90da-4e08-a7d1-39c00aee38ea`；GitHub Check Run 元数据仍无错误文本、无 annotations，失败详情只能定位到 Cloudflare Dashboard。
+- GitHub Actions `pull_request` workflow runs 查询仍返回 0 条；因此目前没有由该 PR 自动执行的 Node 测试结果，不能把 Pages Preview 成功等同于 Node 测试通过。
+- PR #377 仍 open、非 Draft、未合并；本次读取时 `mergeable=true`。没有合并或生产部署。
+- 结论：Worker 红叉在追加纯文档提交后仍复现，不能用这次结果判断是 Worker 代码还是 Cloudflare Build 配置导致。必须先拿到 Build ID 对应的 Cloudflare 构建日志；目前 GitHub 连接器接口没有返回该日志，Cloudflare Dashboard 页面也无法通过当前可用读取通道访问。不要为消红叉盲目改业务代码。
