@@ -2004,7 +2004,7 @@ function codeVerificationResultNormalize(value) {
   if (!value || typeof value !== "object" || Array.isArray(value) || value.version !== 1) return null;
   const allowed = new Set(["version", "run_id", "workflow", "ref", "head_sha", "status", "conclusion", "run_url", "updated_at", "failed_step", "jobs"]);
   if (Object.keys(value).some(key => !allowed.has(key))) return null;
-  const statuses = new Set(["queued", "in_progress", "completed"]);
+  const statuses = new Set(["queued", "in_progress", "completed", "requested", "waiting", "pending"]);
   const conclusions = new Set(["success", "failure", "cancelled", "timed_out", "action_required", "neutral", "skipped", "stale", "startup_failure"]);
   const runId = String(value.run_id || ""), status = String(value.status || "");
   const conclusion = value.conclusion == null ? null : String(value.conclusion);
