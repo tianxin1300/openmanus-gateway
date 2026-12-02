@@ -104,6 +104,22 @@ test('real E2E workflows scan captured output before publishing logs and preserv
   }
 });
 
+test('real Worker canary rejection failure still executes and verifies cleanup', () => {
+  const source = fs.readFileSync(
+    path.join(__dirname, '..', '.github', 'workflows', 'workbench-cloudflare-e2e.yml'),
+    'utf8'
+  );
+  assert.match(source, /id: canary-failure-probe[\s\S]*?continue-on-error: true/);
+  assert.match(source, /node scripts\/secret-canary-scan\.mjs --paths "\$PROBE_DIR"/);
+  assert.match(source, /# Deliberately fail this step[\s\S]*?exit 1/);
+  assert.match(source, /id: cleanup[\s\S]*?if: always\(\)/);
+  assert.match(source, /rm -rf "\$RUNNER_TEMP\/secret-canary-failure-probe"/);
+  assert.match(source, /CANARY_PROBE_OUTCOME: \$\{\{ steps\.canary-failure-probe\.outcome \}\}/);
+  assert.match(source, /CLEANUP_OUTCOME: \$\{\{ steps\.cleanup\.outcome \}\}/);
+  assert.match(source, /test "\$CANARY_PROBE_OUTCOME" = "failure"/);
+  assert.match(source, /test "\$CLEANUP_OUTCOME" = "success"/);
+});
+
 test('test-project gates artifact upload and generated PR content on the canary scan', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'test-project.yml'), 'utf8');
   const artifactScan = source.indexOf('Scan summaries, Playwright outputs and preview logs before artifact publication');
