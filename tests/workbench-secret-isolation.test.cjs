@@ -179,3 +179,20 @@ test('both Cloudflare E2E workflows wait/retry transient secret registration and
   }
   assert.match(workflow, /CANARY_PROBE_OUTCOME:-skipped/);
 });
+
+test('Cron Issue Agent scans canary and real credentials before artifact publication', () => {
+  const cron = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'cron-issue-agent.yml'), 'utf8');
+  const agent = fs.readFileSync(path.join(__dirname, '..', '.github', 'scripts', 'issue-agent.mjs'), 'utf8');
+  const scanner = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'secret-canary-scan.mjs'), 'utf8');
+  assert.match(scanner, /SECRET_CANARY, process\.env\.OPENMANUS_USER_TOKEN, process\.env\.GH_TOKEN/);
+  const canaryCreate = cron.indexOf('SECRET_CANARY="$(openssl rand -hex 32)"');
+  const canaryMask = cron.indexOf('echo "::add-mask::$SECRET_CANARY"');
+  const agentRun = cron.indexOf('run: node .github/scripts/issue-agent.mjs');
+  const scan = cron.indexOf('Scan Issue Agent logs before artifact publication');
+  const upload = cron.indexOf('- name: Upload execution log');
+  assert.ok(canaryCreate >= 0 && canaryMask > canaryCreate && agentRun > canaryMask, 'Cron canary must be masked before the agent runs');
+  assert.ok(scan > agentRun && upload > scan, 'agent artifact scan must precede upload');
+  assert.match(cron.slice(upload, upload + 350), /steps\.scan-agent-artifact\.outputs\.safe == 'true'/);
+  assert.match(agent, /if \(containsCredential\(record\)\)/, 'credential-bearing log records must be blocked before stdout');
+  assert.match(agent, /if \(containsCredential\(body\)\) throw new Error/, 'credential-bearing Issue comments must be blocked before publication');
+});
