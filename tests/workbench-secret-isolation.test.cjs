@@ -138,3 +138,29 @@ test('test-project gates artifact upload and generated PR content on the canary 
   const testPrint = source.indexOf('cat "$TEST_OUTPUT"', testScan);
   assert.ok(testCapture >= 0 && testScan > testCapture && testPrint > testScan, 'test stdout/stderr must be scanned before printing');
 });
+
+
+test('both Cloudflare E2E workflows wait/retry transient secret registration and avoid a redundant deploy', () => {
+  const autoDebugWorkflow = fs.readFileSync(
+    path.join(__dirname, '..', '.github', 'workflows', 'code-auto-debug-cloudflare-e2e.yml'),
+    'utf8'
+  );
+  for (const [source, config] of [
+    [workflow, 'wrangler.e2e.toml'],
+    [autoDebugWorkflow, 'wrangler.code-auto-debug-e2e.toml']
+  ]) {
+    const deployCommand = 'npx --yes wrangler@4 deploy --config ' + config;
+    const secretCommand = 'npx --yes wrangler@4 secret put';
+    const deployAt = source.indexOf(deployCommand);
+    const secretAt = source.indexOf(secretCommand);
+    const deployCount = source.split(deployCommand).length - 1;
+    assert.ok(deployAt >= 0 && secretAt > deployAt, config + ' must create the Worker before secret injection');
+    assert.equal(deployCount, 1, config + ' must not perform a redundant deploy after secret put');
+    assert.ok(source.includes('for attempt in 1 2 3 4 5; do'), config + ' must use bounded retries');
+    assert.ok(source.includes('10007|This Worker does not exist on your account'), config + ' must retry only the transient missing-Worker error');
+    const scanAt = source.indexOf('node scripts/secret-canary-scan.mjs --paths "$log_file"');
+    const catAt = source.indexOf('cat "$log_file"', scanAt);
+    assert.ok(scanAt >= 0 && catAt > scanAt, config + ' secret command output must be scanned before printing');
+  }
+  assert.match(workflow, /CANARY_PROBE_OUTCOME:-skipped/);
+});
