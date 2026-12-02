@@ -733,3 +733,14 @@
 - 合并后交接文档提交 `1c5a2a8df7b9bb54de1dffdcd69dbc1bbc271343` 的 main push test-project Run [46958170058](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46958170058) success：763/763 Node tests、0 fail、0 skipped；Build checks success；secret canary 扫描 11 个输出文件通过。该 push 事件不执行 PR-only 四设备与 GitHub lifecycle/Workbench transaction E2E；这些 E2E 已由 PR head `d8f6b80` 的 Run [46941760724](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46941760724) 完整通过。
 - 同一交接文档提交 `1c5a2a8`：Cloudflare Pages check success（`https://addda698.zhineng-et5.pages.dev`）；Cloudflare Workers Builds check success，Build ID `b1f116f5-805a-4db9-8c04-344c1b6cf9ea`，Version ID `73083b41-a570-423f-ae46-03283d8905b1`。
 - 以上记录区分 PR 完整 E2E、main push Node/Build 与 Cloudflare 构建检查；不把 push 事件下 skipped 的设备测试写成 passed，也不把 Pages 预览 URL 当作生产健康探测。
+
+
+## 2026-12-03 — AgentOS PR #377 合并交接
+
+- PR #377 已合并至 main：merge commit `90e5113ef83fc1264dfae59f3e9ce7f21c60431a`，合并时间 `2026-12-02T21:51:21Z`。不再将 #377 作为待合并 PR，也不另开重复分支。
+- 完整 PR 验收 run [46959616591](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46959616591) success：775/775 Node tests、Build success、iPhone 14 Chromium/WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit 四组 E2E 全过；secret/output scan、GitHub lifecycle E2E、Workbench merge transaction E2E 全过。
+- 独立 Pages Preview run [46959663996](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46959663996) success，HTTP 200 与 Chromium readiness probe 通过。
+- 合并后 main push run [46978846039](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46978846039) 的 Node tests 与 Build checks 已通过；浏览器 smoke 在记录时仍运行中。push 事件跳过 PR-only 的四设备和 GitHub API E2E，这些使用 PR head 的完整成功 run 作为证据；待 push run 终态补录。
+- Worker Build UUID `b8eb45ca-8e5f-4533-94f4-503b0f70c8ec` 当时仍 in_progress；Cloudflare Free 100 Durable Object namespaces（错误码 10067）是此前 Preview 的已知外部限制。未取得当前合并 SHA 的 Worker Build 终态和线上 HTTP 健康证据前，不声称 Worker 生产部署完成。
+- 下一阶段不是重做共享 ContextBuilder：按 `AGENTOS-COGNITIVE-ARCHITECTURE.md`，先补 Feishu open_id→服务端账号 user_id 显式映射及跨入口纠正验收；随后处理 Dify external-agent trust/capability/user mapping，再补 Issue/Cron Agent 的结构化 task_id/checkpoint/budget/trace 生命周期。每项必须先检查历史验收、main、相关 PR，再补真实缺口；通过后立即合并并更新文档。
+- PR #346 与本次 AgentOS 路线无关，按用户要求排除，不纳入当前任务。
