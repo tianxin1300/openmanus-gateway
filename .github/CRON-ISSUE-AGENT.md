@@ -1,4 +1,8 @@
 # Cron Issue Agent
+## Cloudflare Actions 权限：**已授权**
+
+> # **仓库已授权 GitHub Actions 使用 Cloudflare API Token 与 Account ID Secrets，且 Cloudflare 构建权限已授权。** 凭据位于 GitHub → Settings → Secrets and variables → Actions，由指定工作流按步骤注入；Token 明文不得进入源码或日志。Cloudflare Secret 的具体工作流、用途和作用范围见仓库根目录 [CLOUDFLARE-ACTIONS-AUTHORIZATION.md](../CLOUDFLARE-ACTIONS-AUTHORIZATION.md)。本 Cron Issue Agent 自身仍按本文件定义的 GitHub Actions / Issue 权限运行，不因该 Cloudflare 授权而自动获得 Cloudflare 写操作权限。
+
 
 This workflow is an external-cron-triggered queue worker for GitHub Issues.
 
