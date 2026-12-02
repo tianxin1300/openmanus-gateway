@@ -84,7 +84,7 @@ jobs:
 
       - name: Install Playwright and Wrangler
         if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
-        run: npm install --no-save --no-package-lock --no-audit --no-fund @playwright/test@1.56.1 wrangler@4 && npx playwright --version
+        run: npm install --no-save --no-package-lock --no-audit --no-fund --prefer-offline --fetch-retries=5 --fetch-timeout=300000 --fetch-retry-mintimeout=10000 --fetch-retry-maxtimeout=120000 @playwright/test@1.56.1 wrangler@4 && npx playwright --version
 
       # Default-branch cache is shared across PR and workflow_dispatch cache scopes.
       # Seed it on main pushes so feature branches can restore the same browser binaries.
@@ -95,30 +95,47 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1-browsers-v2
 
-      - name: Install Chromium and WebKit system dependencies with diagnostics
+      - name: Ensure Chromium and WebKit browsers are cached
         if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
         shell: bash
         run: |
           set -euo pipefail
-          # Run 46707453239 spent almost the full 12-minute limit waiting on
-          # us-west-2.ec2.archive.ubuntu.com; the successful run used Azure's
-          # mirror and fetched the same 138 MB dependency set in 9 seconds.
-          # Normalize the runner's regional EC2 mirror before Playwright calls apt.
-          APT_MIRROR_FILE=/etc/apt/apt-mirrors.txt
-          if [ -f "$APT_MIRROR_FILE" ]; then
-            sudo sed -E -i 's#([[:alnum:]-]+)\.ec2\.archive\.ubuntu\.com#azure.archive.ubuntu.com#g' "$APT_MIRROR_FILE"
-            echo "APT mirror source:"
-            sudo cat "$APT_MIRROR_FILE"
-            if grep -Eq '[[:alnum:]-]+\.ec2\.archive\.ubuntu\.com' "$APT_MIRROR_FILE"; then
-              echo "::error::The slow us-west-2 EC2 Ubuntu mirror is still selected." >&2
-              exit 1
-            fi
+          if node <<'NODE'
+          const fs = require('node:fs');
+          const { chromium, webkit } = require('@playwright/test');
+          process.exit(fs.existsSync(chromium.executablePath()) && fs.existsSync(webkit.executablePath()) ? 0 : 1);
+          NODE
+          then
+            echo "Full Chromium + WebKit browser cache hit; downloads skipped."
           else
-            echo "::error::Expected Ubuntu apt mirror list is missing." >&2
-            exit 1
+            echo "Full E2E browser cache incomplete; installing Chromium and WebKit."
+            npx playwright install chromium webkit
           fi
+
+      - name: Install browser system dependencies and verify real launch
+        if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APT_SOURCE_FILES=()
+          if [ -f /etc/apt/apt-mirrors.txt ]; then APT_SOURCE_FILES+=(/etc/apt/apt-mirrors.txt); fi
+          if [ -f /etc/apt/sources.list ]; then APT_SOURCE_FILES+=(/etc/apt/sources.list); fi
+          for source in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+            if [ -f "$source" ]; then APT_SOURCE_FILES+=("$source"); fi
+          done
+          for source in "${APT_SOURCE_FILES[@]}"; do
+            if grep -Eq '[[:alnum:]-]+\.ec2\.archive\.ubuntu\.com' "$source"; then
+              echo "Replacing slow EC2 mirror in $source"
+              sudo sed -E -i 's#([[:alnum:]-]+)\.ec2\.archive\.ubuntu\.com#azure.archive.ubuntu.com#g' "$source"
+              if grep -Eq '[[:alnum:]-]+\.ec2\.archive\.ubuntu\.com' "$source"; then
+                echo "::error::The slow EC2 Ubuntu mirror is still selected in $source." >&2
+                exit 1
+              fi
+            fi
+          done
+
           INSTALL_LOG=/tmp/playwright-install-deps.log
-          echo "Starting Playwright Chromium + WebKit OS dependency installation (12-minute hard limit)."
+          echo "Installing Playwright Chromium + WebKit OS dependencies (12-minute hard limit)."
           timeout --signal=TERM --kill-after=30s 12m npx playwright install-deps chromium webkit >"$INSTALL_LOG" 2>&1 &
           install_pid=$!
           while kill -0 "$install_pid" 2>/dev/null; do
@@ -128,6 +145,7 @@ jobs:
               tail -n 20 "$INSTALL_LOG" || true
               echo "::notice::APT/dpkg process snapshot:"
               ps -eo pid,etime,stat,comm,args | grep -E '[a]pt-get|[d]pkg|[p]laywright' | tail -n 12 || true
+              tail -n 40 /var/log/apt/term.log || true
             fi
           done
           set +e
@@ -136,29 +154,38 @@ jobs:
           set -e
           cat "$INSTALL_LOG"
           if [ "$install_status" -ne 0 ]; then
-            echo "::error::Playwright OS dependency installation failed or exceeded 12 minutes (exit $install_status)."
-            echo "APT history tail:"
-            tail -n 80 /var/log/apt/history.log 2>/dev/null || true
-            echo "APT terminal log tail:"
-            tail -n 120 /var/log/apt/term.log 2>/dev/null || true
-            echo "Package-manager process snapshot:"
-            ps -eo pid,etime,stat,comm,args | grep -E '[a]pt-get|[d]pkg|[u]nattended' || true
+            echo "::error::Playwright OS dependency installation failed or exceeded 12 minutes (exit $install_status)." >&2
             exit "$install_status"
           fi
-          if node <<'NODE'
-          const fs = require('node:fs');
-          const { chromium, webkit } = require('@playwright/test');
-          process.exit(
-            fs.existsSync(chromium.executablePath()) &&
-            fs.existsSync(webkit.executablePath()) ? 0 : 1
-          );
+
+          # Do not infer runtime readiness from ldd on every bundled MiniBrowser.
+          # Playwright 1.56.1's pw_run.sh selects a backend from its launch args;
+          # its headless path selects WPE. Verify the same real headless launch
+          # that the CI projects use instead of checking unused GTK/WPE binaries.
+          node --input-type=module <<'NODE'
+          import { chromium, webkit } from "@playwright/test";
+
+          for (const [name, browserType] of [["Chromium", chromium], ["WebKit", webkit]]) {
+            let browser;
+            try {
+              browser = await browserType.launch({ headless: true });
+              const page = await browser.newPage();
+              await page.goto("data:text/html,<title>playwright-smoke</title>");
+              if (await page.title() !== "playwright-smoke") {
+                throw new Error("Browser launched but the smoke page did not load correctly.");
+              }
+              console.log(`PASS: ${name} headless launch and page navigation.`);
+            } catch (error) {
+              console.error(`FAIL: ${name} headless launch smoke test.`);
+              console.error(error?.stack || error);
+              process.exitCode = 1;
+            } finally {
+              if (browser) await browser.close().catch(() => {});
+            }
+            if (process.exitCode) break;
+          }
+          if (process.exitCode) process.exit(process.exitCode);
           NODE
-          then
-            echo "Playwright Chromium and WebKit browser cache hit; browser downloads skipped."
-          else
-            echo "Playwright browser cache incomplete; installing Chromium and WebKit."
-            npx playwright install chromium webkit
-          fi
 
       - name: Deploy isolated Cloudflare Pages PR preview
         if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}

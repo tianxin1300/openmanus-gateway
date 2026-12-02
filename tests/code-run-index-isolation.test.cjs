@@ -42,8 +42,10 @@ function loadRunFunctions(fetchImpl, lockImpl) {
 }
 function makeEnv() {
   const data = new Map();
+  let writeCount = 0;
   return {
     CODE_REPOS: 'owner/alpha,owner/beta',
+    get writeCount() { return writeCount; },
     KV: {
       async get(key, type) {
         const value = data.get(key);
@@ -51,7 +53,7 @@ function makeEnv() {
         if (type === 'json') { try { return JSON.parse(value); } catch { return null; } }
         return value;
       },
-      async put(key, value) { data.set(key, String(value)); },
+      async put(key, value) { writeCount += 1; data.set(key, String(value)); },
       async delete(key) { data.delete(key); }
     },
     data
@@ -739,6 +741,22 @@ test('RUN-LIFECYCLE-22: concurrent cancellation requests are serialized and send
   assert.equal(active, null);
 });
 
+
+test('RUN-ISOLATION-11: unchanged /api/code/both polling does not write KV repeatedly', async () => {
+  const response = { ok: true, status: 200, data: { status: 'in_progress', conclusion: null, html_url: 'https://github.com/run/812345', head_sha: 'a'.repeat(40) } };
+  const f = loadRunFunctions(async () => response), env = makeEnv();
+  await env.KV.put('code:verify:user-1:both', JSON.stringify({
+    request_id: 'task-alpha', task_id: 'task-alpha', repo: 'owner/alpha', ref: 'feature/alpha',
+    kind: 'both', status: 'in_progress', state: 'running', conclusion: null,
+    runs: [{ kind: 'worker', workflow: 'deploy-worker.yml', run_id: '812345', status: 'in_progress', conclusion: null, run_url: response.data.html_url, head_sha: response.data.head_sha }]
+  }));
+  const afterSeed = env.writeCount;
+  await f.codeBothStatus(env, 'user-1');
+  const afterFirstRefresh = env.writeCount;
+  await f.codeBothStatus(env, 'user-1');
+  assert.equal(afterFirstRefresh, afterSeed + 3, 'first status snapshot persists the changed status and run history records');
+  assert.equal(env.writeCount, afterFirstRefresh, 'identical follow-up poll performs no KV writes');
+});
 
 test('RUN-ISOLATION-12: task history links Actions run IDs and the exact log key without request-id substitution', async () => {
   const api = loadRunFunctions(), env = makeEnv();
