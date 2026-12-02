@@ -323,6 +323,9 @@ test('ACCEPTANCE WORKBENCH-PREVIEW-SCOPE-01: Workbench only exposes this reposit
 test('ACCEPTANCE PLAYWRIGHT-DEPS-01: browser OS dependency installation has a hard timeout and emits periodic diagnostics', () => {
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/test-project.yml'), 'utf8');
   assert.ok(workflow.includes("APT_SOURCE_FILES=()"));
+  assert.ok(workflow.includes('for source in "${APT_SOURCE_FILES[@]}"'));
+  assert.ok(workflow.includes("if grep -Eq"));
+  assert.ok(workflow.includes("sudo sed -E -i"));
   assert.ok(workflow.includes("/etc/apt/sources.list.d/*.sources"));
   assert.ok(workflow.includes("/etc/apt/apt-mirrors.txt"));
   assert.ok(workflow.includes("ec2\\.archive\\.ubuntu\\.com"));

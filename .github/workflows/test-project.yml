@@ -136,11 +136,17 @@ jobs:
             if [ -f "$source" ]; then APT_SOURCE_FILES+=("$source"); fi
           done
           if [ "${#APT_SOURCE_FILES[@]}" -gt 0 ]; then
-            sudo sed -E -i 's#([[:alnum:]-]+)\.ec2\.archive\.ubuntu\.com#azure.archive.ubuntu.com#g' "${APT_SOURCE_FILES[@]}"
-            if grep -Eq '[[:alnum:]-]+\.ec2\.archive\.ubuntu\.com' "${APT_SOURCE_FILES[@]}"; then
-              echo "::error::The slow EC2 Ubuntu mirror is still selected." >&2
-              exit 1
-            fi
+            echo "APT source files detected: ${#APT_SOURCE_FILES[@]}"
+            for source in "${APT_SOURCE_FILES[@]}"; do
+              if grep -Eq '[[:alnum:]-]+\.ec2\.archive\.ubuntu\.com' "$source"; then
+                echo "Replacing slow EC2 mirror in $source"
+                sudo sed -E -i 's#([[:alnum:]-]+)\.ec2\.archive\.ubuntu\.com#azure.archive.ubuntu.com#g' "$source"
+                if grep -Eq '[[:alnum:]-]+\.ec2\.archive\.ubuntu\.com' "$source"; then
+                  echo "::error::The slow EC2 Ubuntu mirror is still selected in $source." >&2
+                  exit 1
+                fi
+              fi
+            done
           else
             echo "::notice::No apt source file found to normalize; using runner-provided apt configuration."
           fi
