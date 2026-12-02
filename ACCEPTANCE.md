@@ -1812,3 +1812,12 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - head `6127278d659a3e292eb20f50c048db8c5b273dcf` 的 Node suite **811/811 pass、0 fail、0 skipped**，Build checks success（Run [46990919167](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46990919167)）。但同一完整 PR workflow 随后因分支新提交被取消，系统依赖安装阶段取消；Pages/device/lifecycle E2E 为 skipped，不构成完整验收。
 - 并行 branch preview Run [46990991333](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46990991333) 已完成 Pages 部署及 curl HTTP 200，Playwright readiness probe 当时仍在运行。
 - 审查 11 个 Dify 测试后，额外拒绝请求体中的 `user_id` / `account_id` / `owner_id`，避免即使业务函数当前忽略身份字段，未来也产生身份混淆。此补强的新 head 尚待完整测试，不能把 811/811 继承为新 head 通过。
+
+
+### 2026-12-03 — PR #385 当前 SHA 验证进展（第 3 项仍整改中）
+
+- 被测代码 SHA：`6529436f33237865df9fe306b244c237785d1301`。通过受控 Relay Run [46991598257](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46991598257) 派发 `test-project.yml`；目标 Run [46991616137](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46991616137) success：Node **811/811 pass、0 fail、0 skipped**，Build checks success，secret-canary 检查通过。
+- 同一 SHA 的独立 Pages Preview Run [46991615509](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46991615509) success：部署 URL `https://9bb9d1c9.zhineng-et5.pages.dev`，curl HTTP 200，Playwright readiness probe 通过（2 次尝试）。该 URL 是临时 Pages 预览，不是 Worker 生产部署。
+- 失败闭环：前一 SHA `de049fc092810f0d3795fcd6655a247c28150d4b` 的 Run [46991395828](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46991395828) 为 810/811，唯一失败 DIFY-BOUNDARY-006。日志证实测试夹具仍携带已被新策略拒绝的 body.user_id；已移除该字段，伪造身份仍由 DIFY-BOUNDARY-003 单独验证为 400 且无副作用。新 SHA 的 811/811 通过覆盖了该修复。
+- **未执行 / 不得记为通过：** 本次 `workflow_dispatch` 下 test-project 的四设备 E2E、GitHub lifecycle E2E、Workbench merge transaction E2E 均 skipped；Pages Preview 不是 Worker API 运行时验证。真实隔离 Worker 对 Dify 未授权拒绝、服务主体身份及越权调用的运行时验证仍未完成。
+- **状态：** 第 3 项仍为整改中；任务级 repo/ref/path/network-host policy、嵌套参数 schema、破坏性动作独立一次性批准和真实 Worker 反绕过证据仍未齐备。当前 PR #385 未合并、未生产部署。
