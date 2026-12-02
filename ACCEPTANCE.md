@@ -1463,3 +1463,31 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - **结论：该红叉是 Cloudflare 对 Workbench E2E 临时分支构建的取消记录，不是 PR #314 的源码构建失败，也不能视为 PR #314 的 Workers Preview 验收失败。** 这是基于 build branch/SHA、构建日志和 E2E cleanup 日志的证据判断；没有证据表明需要改 PR 代码或生产配置。
 - PR #314 当前 head 为 `9391e067911ed1d627fb9c6e0f597fe19c84b7e0`，base 为 `6924365321b0c630ca5635408c4e723c8b849743`，保持 Open + Draft、mergeable=true。针对该最新 head 的 test-project run [46762444774](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46762444774) 已通过 Node tests 与 Build checks、Pages preview 和 readiness probe；四设备 Playwright 当时仍在执行，必须等完整 run 结束后再记最终结果。
 - 不改代码、不触发生产部署、不合并 PR。临时 E2E 分支的 Cloudflare build 取消不应通过改业务代码“修复”；如需后续消除噪音，应在专门工作项中调整 E2E 临时分支与 Cloudflare Builds 的触发/清理协调。
+
+
+## 2026-12-02 — 防止重复提交与重复 Actions 消耗（强制执行）
+
+- PR #333 本轮出现逐文件连续提交；每个 commit 触发 `pull_request synchronize`，导致 test-project 多次启动、中间 SHA runs 被取消，并反复触发 branch-preview。该做法是执行错误，不是有效的增量验证。
+- **禁止**同一修复批次逐文件提交、每次保存即 commit、在 CI 运行期间为同一目标连续追加小 commit，或重复 dispatch 已有验证。
+- 多文件修改必须先全部读取、一次性完成 patch 与差异审查，再使用单个 Git tree / 单个 commit 原子提交。
+- 每个提交 SHA 只启动并等待一轮必需验证；先等该 SHA 的必需 checks 终态。失败先查原始日志，按根因集中修复，再提交一个修复批次。
+- 不重跑已成功 job；不把 cancelled run 当失败或成功；不为制造进度重复创建 PR/Issue/Preview。
+- 提交前检查净差异，内容已存在或无差异时不提交。每批记录唯一 commit SHA、workflow run ID 和终态。
+- 本轮最终 head `79f9af81a45ce78b9443c11e47badbe9a7e0fe02`：test-project [46799786446](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46799786446) success；branch-preview [46799820755](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46799820755) success。中间 SHA 的取消运行不计入验收。
+
+
+## 2026-12-02 — Cron 预览响应禁止写入 Actions 日志
+
+- 复核发现 Cron `preview-smoke` 原先会打印 HTTP 错误响应正文、成功原始 JSON 和意外模型回复片段。未确认发生实际凭据泄露，但这些远端响应不应直接发布到 Actions 日志。
+- 修复为仅记录 HTTP 状态、响应字节数、回复字符数；响应内容只在 runner 临时文件/进程内用于判定，不输出、不上传 artifact、不写入 Issue。
+- 已增加静态回归测试，防止重新引入原始响应打印。
+- 修复前基线 PR #333 head `086390f`：test-project [46801480485](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46801480485) 25 步 success；Branch Preview [46801509853](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46801509853) success。
+- 此项只关闭一个已识别的输出面风险；第 7 项整体仍待真实 Cloudflare runtime 验证。
+
+
+## 2026-12-02 — 移动端未保存状态回归修复
+
+- 最新 CI run [46803050713](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46803050713) 的 Chromium iPhone 14 UI E2E 失败；Branch Preview [46803072865](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46803072865) 成功。
+- 修复 Monaco 降级到普通文本框时未保存状态提示被降级诊断遮蔽的问题；保留原诊断并追加“有未保存的修改”。
+- Playwright 测试改为真实换行输入，并在验证测试中先确认未保存状态；保留原有确认次数、取消后不启动验证等行为断言。
+- 仅在完整 CI 全绿后才允许合并 main；当前尚未合并。

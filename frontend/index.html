@@ -6976,7 +6976,7 @@ async function initEditor() {
     ed = {get: () => ta.value, set: v => { ta.value = v; }, selection: () => ({start: ta.selectionStart, end: ta.selectionEnd}), setLanguage: () => {}, revealLine: line => { const rows = ta.value.split("\n"); const start = rows.slice(0, Math.max(0, line - 1)).reduce((n, row) => n + row.length + 1, 0); ta.focus(); ta.setSelectionRange(start, start + (rows[line - 1] || "").length); ta.scrollTop = Math.max(0, (line - 1) * 18); }, on: f => cbs.push(f), kind: "textarea"};
     say("Monaco 没加载出来（" + e.message + "），先用普通文本框编辑", true);
   }
-  ed.on(() => { dirty = true; if (!/^Monaco|文本框/.test(g("wb-state").textContent)) say("有未保存的修改"); clearTimeout(prevTimer); prevTimer = setTimeout(renderPreview, 900); });
+  ed.on(() => { dirty = true; const currentState = g("wb-state").textContent; if (/^Monaco/.test(currentState)) say(currentState + " · 有未保存的修改", true); else if (!/^文本框/.test(currentState)) say("有未保存的修改"); clearTimeout(prevTimer); prevTimer = setTimeout(renderPreview, 900); });
   return ed;
 }
 

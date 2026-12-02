@@ -11,8 +11,21 @@ const runId = String(process.env.RUN_ID || "local");
 const logDir = "agent-logs";
 const logFile = path.join(logDir, `issue-agent-${runId}.log`);
 const logLines = [];
+const credentialValues = [token, userToken, process.env.SECRET_CANARY].filter(value => typeof value === "string" && value.length >= 16);
+let credentialOutputBlocked = false;
+function containsCredential(value) {
+  const text = typeof value === "string" ? value : JSON.stringify(value);
+  return credentialValues.some(secret => text.includes(secret));
+}
 const log = (event, details = {}) => {
-  const line = JSON.stringify({ at: new Date().toISOString(), event, ...details });
+  const record = { at: new Date().toISOString(), event, ...details };
+  if (containsCredential(record)) {
+    credentialOutputBlocked = true;
+    process.exitCode = 1;
+    logLines.push(JSON.stringify({ at: new Date().toISOString(), event: "credential_output_blocked" }));
+    return;
+  }
+  const line = JSON.stringify(record);
   logLines.push(line);
   process.stdout.write(line + "\n");
 };
@@ -57,6 +70,8 @@ async function labels(issueNumber, add, remove = []) {
   }
 }
 async function comment(issueNumber, body) {
+  if (credentialOutputBlocked) throw new Error("Credential-bearing output was detected; Issue publication blocked");
+  if (containsCredential(body)) throw new Error("Issue comment contains a credential; publication blocked");
   await gh(`/repos/${repository}/issues/${issueNumber}/comments`, {
     method: "POST", body: JSON.stringify({ body })
   });
@@ -346,7 +361,7 @@ async function main() {
       return;
     }
     log("issue_failed", { issue: issue.number, error: message });
-    await comment(issue.number, `### OpenManus 自动化处理未完成\n\n${message}\n\n请查看 Actions 运行日志；修复配置后可重新添加 \`bot:ready\` 标签重试。\n\n运行：${runId}`).catch(commentError => log("failure_comment_error", { error: String(commentError) }));
+    await comment(issue.number, `### OpenManus 自动化处理失败\n\n${message}\n\n请查看 Actions 运行日志；修复配置后可重新添加 \`bot:ready\` 标签重试。\n\n运行：${runId}`).catch(commentError => log("failure_comment_error", { error: String(commentError) }));
     await labels(issue.number, ["bot:failed"], ["bot:running"]);
     throw error;
   } finally {

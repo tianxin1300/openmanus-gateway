@@ -61,9 +61,15 @@ jobs:
           set -euo pipefail
           WORKER_NAME="openmanus-code-auto-debug-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           WORKER_TEST_TOKEN="$(openssl rand -hex 32)"
-          BOOTSTRAP_SECRET="$(openssl rand -hex 32)"
+          SECRET_CANARY="$(openssl rand -hex 32)"
+          echo "::add-mask::$SECRET_CANARY"
+          export SECRET_CANARY
+          # Reuse the unique canary as the isolated bootstrap secret so the real credential is scanned.
+          BOOTSTRAP_SECRET="$SECRET_CANARY"
           echo "::add-mask::$WORKER_TEST_TOKEN"
           echo "::add-mask::$BOOTSTRAP_SECRET"
+          export WORKER_TEST_TOKEN BOOTSTRAP_SECRET
+          echo "SECRET_CANARY=$SECRET_CANARY" >> "$GITHUB_ENV"
           echo "WORKER_NAME=$WORKER_NAME" >> "$GITHUB_ENV"
           echo "WORKER_TEST_TOKEN=$WORKER_TEST_TOKEN" >> "$GITHUB_ENV"
           echo "BOOTSTRAP_SECRET=$BOOTSTRAP_SECRET" >> "$GITHUB_ENV"
@@ -99,12 +105,47 @@ jobs:
           new_sqlite_classes = ["CodeClaimDO", "CodeRunnerDO", "E2EKV"]
           EOF
 
-          npx --yes wrangler@4 deploy --config wrangler.code-auto-debug-e2e.toml 2>&1 | tee /tmp/code-auto-debug-worker-deploy.log
-          echo "DO_PROVISIONED=true" >> "$GITHUB_ENV"
-          printf '%s' "$GITHUB_TOKEN" | npx --yes wrangler@4 secret put GH_PAT --config wrangler.code-auto-debug-e2e.toml
-          printf '%s' "$OPENROUTER_KEYS" | npx --yes wrangler@4 secret put OPENROUTER_KEYS --config wrangler.code-auto-debug-e2e.toml
-          printf '%s' "$BOOTSTRAP_SECRET" | npx --yes wrangler@4 secret put E2E_BOOTSTRAP_SECRET --config wrangler.code-auto-debug-e2e.toml
-          npx --yes wrangler@4 deploy --config wrangler.code-auto-debug-e2e.toml
+          set +e
+          npx --yes wrangler@4 deploy --config wrangler.code-auto-debug-e2e.toml > /tmp/code-auto-debug-worker-deploy.log 2>&1
+          DEPLOY_STATUS=$?
+          set -e
+          if [ "$DEPLOY_STATUS" -eq 0 ]; then echo "DO_PROVISIONED=true" >> "$GITHUB_ENV"; fi
+          if ! node scripts/secret-canary-scan.mjs --paths /tmp/code-auto-debug-worker-deploy.log; then
+            echo "::error::Initial Worker deploy output failed secret-canary inspection; captured output was withheld."
+            exit 1
+          fi
+          cat /tmp/code-auto-debug-worker-deploy.log
+          if [ "$DEPLOY_STATUS" -ne 0 ]; then exit "$DEPLOY_STATUS"; fi
+          put_secret() {
+            local config="$1" key="$2" value="$3"
+            local log_file="/tmp/wrangler-secret-${key}.log" status=1
+            for attempt in {1..30}; do
+              set +e
+              printf '%s' "$value" | npx --yes wrangler@4 secret put "$key" --config "$config" > "$log_file" 2>&1
+              status=$?
+              set -e
+              if ! node scripts/secret-canary-scan.mjs --paths "$log_file"; then
+                echo "::error::Wrangler secret output failed canary inspection; captured output was withheld."
+                return 1
+              fi
+              if [ "$status" = "0" ]; then
+                cat "$log_file"
+                return 0
+              fi
+              if ! grep -Eq '10007|This Worker does not exist on your account' "$log_file"; then
+                cat "$log_file"
+                return "$status"
+              fi
+              echo "Cloudflare has not registered the Worker for secret upload yet (10007); retry $attempt/30."
+              sleep 2
+            done
+            cat "$log_file"
+            echo "::error::Worker secret endpoint did not become available after 30 attempts."
+            return 1
+          }
+          put_secret wrangler.code-auto-debug-e2e.toml GH_PAT "$GITHUB_TOKEN"
+          put_secret wrangler.code-auto-debug-e2e.toml OPENROUTER_KEYS "$OPENROUTER_KEYS"
+          put_secret wrangler.code-auto-debug-e2e.toml E2E_BOOTSTRAP_SECRET "$BOOTSTRAP_SECRET"
           sleep 2
           WORKER_URL="$(grep -Eo 'https://[A-Za-z0-9.-]+\.workers\.dev' /tmp/code-auto-debug-worker-deploy.log | tail -n 1)"
           test -n "$WORKER_URL" || { echo "::error::Could not determine isolated Worker URL"; exit 1; }
@@ -120,7 +161,20 @@ jobs:
           CODE_BASE_BRANCH: ${{ env.CODE_BASE_BRANCH }}
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-        run: node tests/code-auto-debug-cloudflare-e2e.mjs
+        shell: bash
+        run: |
+          set -euo pipefail
+          E2E_OUTPUT=/tmp/secret-canary-e2e-output.log
+          set +e
+          node tests/code-auto-debug-cloudflare-e2e.mjs > "$E2E_OUTPUT" 2>&1
+          E2E_STATUS=$?
+          set -e
+          if ! node scripts/secret-canary-scan.mjs --paths "$E2E_OUTPUT"; then
+            echo "::error::E2E output failed secret-canary inspection; captured output was withheld."
+            exit 1
+          fi
+          cat "$E2E_OUTPUT"
+          exit "$E2E_STATUS"
 
       - name: Clean task branch and isolated Cloudflare resources
         if: always()
@@ -138,6 +192,7 @@ jobs:
           fi
           if [ -n "${WORKER_NAME:-}" ] && [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
             CLEANUP_FAILED=0
+            CLEANUP_OUTPUT_UNSAFE=0
             if [ "${DO_PROVISIONED:-false}" = "true" ]; then
               cat > wrangler.code-auto-debug-cleanup.toml <<EOF
           name = "$WORKER_NAME"
@@ -153,7 +208,17 @@ jobs:
           tag = "code-auto-debug-e2e-cleanup-v2"
           deleted_classes = ["CodeClaimDO", "CodeRunnerDO", "E2EKV"]
           EOF
-              if ! npx --yes wrangler@4 deploy --config wrangler.code-auto-debug-cleanup.toml; then
+              set +e
+              npx --yes wrangler@4 deploy --config wrangler.code-auto-debug-cleanup.toml > /tmp/code-auto-debug-cleanup.log 2>&1
+              CLEANUP_DEPLOY_STATUS=$?
+              set -e
+              if ! node scripts/secret-canary-scan.mjs --paths /tmp/code-auto-debug-cleanup.log; then
+                echo "::error::Cleanup deploy output failed secret-canary inspection; captured output was withheld."
+                CLEANUP_OUTPUT_UNSAFE=1
+              else
+                cat /tmp/code-auto-debug-cleanup.log
+              fi
+              if [ "$CLEANUP_DEPLOY_STATUS" -ne 0 ]; then
                 echo "::error::Durable Object cleanup migration failed; preserving the isolated Worker."
                 CLEANUP_FAILED=1
               fi
@@ -170,6 +235,7 @@ jobs:
               fi
             fi
             rm -f wrangler.code-auto-debug-e2e.toml wrangler.code-auto-debug-cleanup.toml
+            if [ "$CLEANUP_OUTPUT_UNSAFE" != "0" ]; then CLEANUP_FAILED=1; fi
             if [ "$CLEANUP_FAILED" != "0" ]; then exit 1; fi
             echo "PASS: isolated Worker and all three Durable Objects cleanup completed."
           fi

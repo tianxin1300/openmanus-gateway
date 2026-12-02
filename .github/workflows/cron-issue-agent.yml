@@ -63,12 +63,10 @@ jobs:
           STATUS="$(curl --silent --show-error --max-time 180 --output /tmp/cron-agent-preview.json --write-out '%{http_code}' "$API_URL/v1/chat/completions" -H 'Content-Type: application/json' -H "Authorization: Bearer $OPENMANUS_USER_TOKEN" --data "$BODY")"
           if [ "$STATUS" != "200" ]; then
             echo "::error::Preview Worker returned HTTP $STATUS"
-            jq -r '.error // .choices[0].message.content // "No error details returned"' /tmp/cron-agent-preview.json | head -c 1000
+            echo "Preview response bytes: $(wc -c < /tmp/cron-agent-preview.json)"
             exit 1
           fi
           echo "Preview response bytes: $(wc -c < /tmp/cron-agent-preview.json)"
-          head -c 1000 /tmp/cron-agent-preview.json
-          echo
           ANSWER="$(jq -r '.choices[0].message.content // .reply // empty' /tmp/cron-agent-preview.json)"
           test -n "$ANSWER" || { echo "::error::Preview Worker returned an empty completion"; exit 1; }
           if [[ "$ANSWER" == *"代码模型都没接上"* ]]; then
@@ -79,7 +77,7 @@ jobs:
           fi
           if [[ "$ANSWER" != *"CRON_AGENT_PREVIEW_OK"* ]]; then
             echo "::error::The code-assist route did not return the expected smoke-test marker or model-pool fallback."
-            printf '%s' "$ANSWER" | head -c 800
+            echo "Preview response characters: ${#ANSWER}"
             exit 1
           fi
           echo "PASS: Cron automation token authenticated and read-only code-assist returned the expected marker."
@@ -110,6 +108,14 @@ jobs:
       - name: Check worker syntax
         run: node --check .github/scripts/issue-agent.mjs
 
+      - name: Create and mask output canary
+        shell: bash
+        run: |
+          set -euo pipefail
+          SECRET_CANARY="$(openssl rand -hex 32)"
+          echo "::add-mask::$SECRET_CANARY"
+          echo "SECRET_CANARY=$SECRET_CANARY" >> "$GITHUB_ENV"
+
       - name: Poll one issue and call code-mode backend
         id: agent
         env:
@@ -121,8 +127,21 @@ jobs:
           RUN_ID: ${{ github.run_id }}
         run: node .github/scripts/issue-agent.mjs
 
-      - name: Upload execution log
+      - name: Scan Issue Agent logs before artifact publication
+        id: scan-agent-artifact
         if: always()
+        env:
+          SECRET_CANARY: ${{ env.SECRET_CANARY }}
+          OPENMANUS_USER_TOKEN: ${{ secrets.OPENMANUS_USER_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/secret-canary-scan.mjs --paths agent-logs
+          echo "safe=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload execution log
+        if: ${{ always() && steps.scan-agent-artifact.outputs.safe == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: cron-issue-agent-log-${{ github.run_id }}
