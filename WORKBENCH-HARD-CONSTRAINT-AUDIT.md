@@ -352,3 +352,13 @@
 - 当前 head 的完整 `test-project` run [46792162282](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46792162282)：Node tests、Build、Pages Preview deploy/readiness 已通过，Chromium iPhone 14 E2E 正在运行；WebKit iPhone 14、iPhone 13 Pro、iPad 9、最终 artifact scan/upload、GitHub lifecycle、Workbench merge transaction 尚未终结。当前 head 的 Workbench 与 Code Auto Debug runtime reruns 也已排队/运行。
 - **第7项仍保持 OPEN。** 已有真实 canary 认证凭据、失败阻断、cleanup、Workbench 110/110 与 Code Auto Debug 真实修复证据；仍须等待当前 head 全部 workflow 终结，并复核剩余输出面。GitHub Actions 已实时输出且未经过捕获包装的 stdout 无法事后撤回；对此只能最小化输出并依赖平台 mask，不能声称扫描了所有已流出的 Actions 日志。
 
+
+
+## 2026-12-02 02:30 UTC — PR #319 真实运行证据复核
+
+- 当前 PR [#319](https://github.com/tianxin1300/openmanus-gateway/pull/319) 仍为 Open / Draft，head `b34b73399ce5fea2b82f26e566dc48391841e5fc`，未合并。
+- 最新 head 的 test-project run [46794694806](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46794694806) 仍在执行；Node tests、Build、Pages preview/readiness、Chromium iPhone 14、WebKit iPhone 14 已 success；WebKit iPhone 13 Pro 进行中，iPad 9、输出扫描/Artifact、GitHub lifecycle、Workbench merge E2E 尚未执行完成。不得提前记为全量通过。
+- 同一 head 的 branch preview run [46794767710](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46794767710) success。
+- 真实 Workbench Cloudflare E2E run [46794538131](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46794538131) 失败原因已由日志确认：Cloudflare KV 写入 HTTP 429 / error 10048，账户当天免费操作额度已达上限；隔离资源 cleanup success，canary probe 因 provision 未成功而 skipped。此结果是外部配额阻断，不是代码通过，也不能计入真实 canary 闭环成功。
+- 真实 Code Auto Debug run [46794541437](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46794541437) 失败原因已由日志确认：真实模型修复流程和隔离 Worker 部署成功，任务验证成功并进入 awaiting_approval；随后其任务分支 Pages Preview 部署阶段 Cloudflare 返回 `Failed to publish your Function. Got error: Unknown internal error occurred.`，HTTP 验证被跳过，E2E 因 preview conclusion=failure 正确阻断。临时 Worker 与 Durable Objects cleanup success。该证据指向 Cloudflare Pages Functions 发布的外部内部错误；没有依据修改业务代码或重复提交同一修复。
+- 本轮未合并 PR #319、未改 main、未触发生产部署。第7项仍未达到全输出面 canary 与真实失败阻断/清理完整验收；其他九项也不能因本轮 secret PR 而改记完成。
