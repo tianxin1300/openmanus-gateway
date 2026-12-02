@@ -3338,6 +3338,67 @@ const tokenSection = artEl("section", "settings-token-section");
     const automationHint = artEl("small", "settings-note", "此令牌与正常登录令牌分开保存，不设自动过期；仅授权 POST /v1/chat/completions。生成或更换不会改变正常登录状态。");
     automationSection.appendChild(automationHint);
 
+    const feishuSection = artEl("section", "settings-token-section");
+    feishuSection.appendChild(artEl("strong", "", "飞书账号绑定"));
+    const feishuStatus = artEl("div", "settings-note", "正在读取飞书绑定状态…");
+    feishuSection.appendChild(feishuStatus);
+    const feishuActions = artEl("div", "");
+    feishuActions.style.display = "flex"; feishuActions.style.flexWrap = "wrap"; feishuActions.style.gap = "8px";
+    const feishuReveal = artEl("div", "");
+    const feishuGenerate = setBtn("生成一次性绑定码", async () => {
+      if (feishuGenerate.disabled || !authToken) return;
+      feishuGenerate.disabled = true;
+      try {
+        const response = await authFetch(GATEWAY + "/api/feishu/bind/start", { method: "POST", headers: { "Accept": "application/json" } });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.ok || !data.code) throw new Error(data.msg || "生成飞书绑定码失败");
+        feishuStatus.textContent = "等待飞书私聊确认 · 5 分钟有效";
+        feishuReveal.replaceChildren();
+        const value = artEl("textarea", "settings-token-value");
+        value.value = data.code; value.readOnly = true; value.setAttribute("aria-label", "一次性飞书绑定码"); value.setAttribute("autocomplete", "off"); value.setAttribute("autocapitalize", "off"); value.spellcheck = false;
+        feishuReveal.appendChild(value);
+        feishuReveal.appendChild(setBtn("复制绑定码", () => copy(data.code), "settings-token-copy"));
+        feishuReveal.appendChild(artEl("small", "settings-note", "请在 5 分钟内打开飞书，与机器人私聊并发送：绑定 <上方绑定码>。不要把绑定码发到群聊；每个聚合体账号只允许绑定一个飞书账号。"));
+        feishuGenerate.disabled = false;
+        toast("绑定码已生成，请只在飞书私聊中使用");
+      } catch (error) {
+        toast(error.message || "生成飞书绑定码失败");
+        feishuGenerate.disabled = false;
+      }
+    }, "settings-token-copy");
+    const feishuUnbind = setBtn("解除飞书绑定", async () => {
+      if (!authToken || feishuUnbind.disabled || !window.confirm("解除后，飞书消息将不再读取当前聚合体账号的长期记忆；飞书 OAuth 授权令牌不会被删除。确定解除？")) return;
+      feishuUnbind.disabled = true;
+      try {
+        const response = await authFetch(GATEWAY + "/api/feishu/bind", { method: "DELETE", headers: { "Content-Type": "application/json", "Accept": "application/json" }, body: JSON.stringify({ confirm: true }) });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.ok) throw new Error(data.msg || "解除飞书绑定失败");
+        feishuStatus.textContent = "尚未绑定";
+        feishuGenerate.disabled = false;
+        feishuReveal.replaceChildren();
+        feishuUnbind.hidden = true;
+        toast(data.unbound ? "飞书账号已解除绑定" : "当前没有飞书绑定");
+      } catch (error) { toast(error.message || "解除飞书绑定失败"); }
+      finally { feishuUnbind.disabled = false; }
+    }, "settings-token-copy");
+    feishuUnbind.hidden = true;
+    feishuActions.append(feishuGenerate, feishuUnbind);
+    feishuSection.append(feishuActions, feishuReveal);
+    box.appendChild(feishuSection);
+    const refreshFeishuBinding = async () => {
+      if (!authToken) { feishuStatus.textContent = "请先登录当前聚合体账号，再绑定飞书。"; feishuGenerate.disabled = true; return; }
+      try {
+        const response = await authFetch(GATEWAY + "/api/feishu/bind", { cache: "no-store", headers: { "Accept": "application/json" } });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.ok) throw new Error(data.msg || "读取失败");
+        feishuStatus.textContent = data.bound ? "已绑定 · 飞书账号尾号 " + data.open_id_suffix : "尚未绑定";
+        feishuGenerate.disabled = !!data.bound;
+        feishuUnbind.hidden = !data.bound;
+      } catch (error) { feishuStatus.textContent = "绑定状态读取失败：" + (error.message || "未知错误"); }
+    };
+    feishuActions.appendChild(setBtn("刷新绑定状态", refreshFeishuBinding));
+    refreshFeishuBinding();
+
     box.appendChild(setRow("代码助手偏好", setBtn("管理", () => showSettings("code-preferences"))));
     box.appendChild(setRow(authToken ? "退出当前账号" : "重新登录", setBtn(authToken ? "退出登录" : "去登录", () => { closeSettings(); logout(authToken ? "已退出登录" : ""); })));
   } else if (view === "code-preferences") {

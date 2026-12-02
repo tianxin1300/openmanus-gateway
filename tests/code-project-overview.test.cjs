@@ -160,6 +160,10 @@ function projectTaskHarness(overrides = {}) {
       };
     },
     codePreferencesLoad: async () => ({}),
+    agentContextBuild: async (_env, input) => {
+      calls.push(['cognitive', input.user, input.repo, input.channel]);
+      return { systemPrompt: 'shared cognitive context' };
+    },
     codePreferencesPrompt: () => '',
     codePathProtected: path => String(path).startsWith('.env'),
     codePushGuard: () => '',

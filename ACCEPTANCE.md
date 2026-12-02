@@ -1757,3 +1757,43 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 失败修复记录：较早 run [46970581992](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46970581992) 的 2 个失败是旧测试仍断言 `ldd` 检查实现；按实际 headless 浏览器启动路径改为 Chromium/WebKit 真实 smoke test，并同步更新两处测试契约后，最终 run 764/764 通过。
 
 **防重复结论：** PR #346 已销项。后续不重新实现、不重复跑这项已通过的 PR-only E2E；只有出现新的可复现缺口或相关代码发生变化时才重新开启。下一项先检查本记录、当前 main 和相关 PR，验收通过立即合并，不积压已通过 PR。
+
+
+## 2026-12-03 — AgentOS 统一认知内核 PR #377 最新验收与合并记录
+
+- PR：[#377](https://github.com/tianxin1300/openmanus-gateway/pull/377)，已合并；最终验收 head `4119319d1366baf58164052f544c731561c679f3`，squash merge commit `90e5113ef83fc1264dfae59f3e9ce7f21c60431a`。
+- 完整 PR 验收 run [46976555366](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46976555366)：**success**。
+  - Node tests：776/776，0 fail、0 skipped；Build checks success。
+  - Chromium · iPhone 14、WebKit · iPhone 14、WebKit · iPhone 13 Pro、WebKit · iPad 9：每组 33/33 passed。
+  - GitHub branch/PR lifecycle E2E：success。
+  - Workbench merge transaction GitHub API E2E：success；真实临时分支合并、双父历史、非快进 CAS 拒绝和资源清理均通过，main SHA 未被 E2E 修改。
+  - Secret-canary：22 个输出文件扫描通过。
+- 独立分支 Pages Preview run [46976594896](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46976594896)：**success**；Preview `https://7acd92f7.zhineng-et5.pages.dev`，HTTP 200，Playwright readiness probe 通过。
+- PR head Cloudflare checks：Pages success；Workers Builds check failure（Build UUID `aaedd5cc-6af3-465a-8ca1-a49772e98fde`）。较早 PR #377 诊断 run [46959616591](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46959616591) 曾确认 Cloudflare Free 100 Durable Object namespaces 错误码 `10067`；当前该 PR preview build 的完整原始日志未重新取得，因此不把当前失败根因写成已再次确认。
+- 合并后 main commit `90e5113ef83fc1264dfae59f3e9ce7f21c60431a` 的 Workers Builds check：**success**；Build ID `b8eb45ca-8e5f-4533-94f4-503b0f70c8ec`，Version ID `0353c54d-faaf-426b-a78c-3db1d085470b`。
+- 合并后 main push run [46979098198](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46979098198)：**success**；Node tests、Build checks、Chromium/WebKit 真实启动 smoke 均通过。该 push 事件按条件跳过 PR-only 四设备 E2E、GitHub lifecycle 和 Workbench transaction；这些项目以同一 PR head 的完整 run [46976555366](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46976555366) 为验收证据，不能把 skipped 写成 passed。
+- Cloudflare Pages 对 merge commit `90e5113` 的生产构建检查在本记录生成时仍为 in_progress；没有取得该 Pages 部署的独立 HTTP 200 探测，也没有取得 Worker 独立 HTTP 健康探测。因此只记录 Worker Build check success，不宣称 Pages/Worker 已完成线上健康验收。
+- 认知入口状态：Web Chat、Code Mode、Code Assist、OpenAI-compatible `/v1/chat/completions`（tool_calls 与 plain-text）、Scheduled Tasks 已复用共享 ContextBuilder；Issue/Cron Agent 通过 OpenAI-compatible API 复用用户上下文并附带只读仓库快照，但结构化 task/checkpoint/budget/trace 生命周期仍未统一；Feishu 因缺少 open_id→稳定账号 user_id 显式映射继续 fail-closed；Dify 仍是外部 Agent adapter。
+- **防重复结论：** PR #377 已销项，不重开、不重复实现 ContextBuilder。下一阶段依架构顺序处理 Feishu 身份映射与跨入口纠正，再处理 Dify trust/capability/user mapping，最后统一 Issue/Cron Agent task/checkpoint/budget/trace 生命周期。每项先查历史验收、main 和相关 PR，只补真实缺口；通过即合并并同步文档。
+
+
+## 2026-12-03 — AgentOS Feishu 身份绑定（PR #389）已合并
+
+- **状态：完成并已合并 main。** PR [#389](https://github.com/tianxin1300/openmanus-gateway/pull/389) squash merge commit：`d9478757eb752efb511f172945d2da39bb0ae8fe`；验收代码 head：`44d562ca7a29029e9e47482eaf4f30efc4704b0c`；main 合并前基线：`9526ad329e6ab1e564a769715a48ccffe26d1e70`。
+- **完整 PR 验收：** test-project Run [46986315583](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46986315583) success。Node TAP：793/793 pass、0 fail、0 skipped；Build checks success；secret canary 扫描通过；Pages Preview 部署及 Chromium readiness 成功；iPhone 14 Chromium、iPhone 14 WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit 全部 success；GitHub branch/PR lifecycle E2E 与 Workbench merge transaction GitHub API E2E success。
+- 独立分支预览 Run [46986352825](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46986352825) success；Preview `https://876d6af4.zhineng-et5.pages.dev`，HTTP 200，Playwright readiness 通过。
+- **合并后状态：** main push test-project Run [46988519519](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46988519519) 在记录时仍运行；Execute tests 与 Build checks 已成功，PR-only Preview/四设备/lifecycle 阶段按 push 事件条件跳过或尚未运行，不将 skipped 计为 passed。diag-report Run [46988519529](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46988519529) 也在运行。
+- **Cloudflare 外部检查：** PR head 的 Workers Builds check [Build UUID 69633f93-1260-48f9-86eb-b43eb327e465](https://dash.cloudflare.com/09ed899db903b3657d82a62425f6afec/workers/services/view/openmanus-gateway/production/builds/69633f93-1260-48f9-86eb-b43eb327e465) 为 failure；GitHub check 摘要仅提供 Build ID，没有具体错误日志，根因未确认。PR head Pages check 当时仍 in_progress；独立 Pages Preview 已成功。不得把 Workers Build failure 推断为 DO namespace 配额，也不得宣称 Worker/Pages 生产线上健康已验证。
+- **实现范围：** Profile 一次性 5 分钟绑定码；只存 SHA-256 hash；复用现有 `CODE_CLAIMS` Durable Object transaction 原子维护 open_id↔user_id 双向唯一关系；冲突/过期/重放/解绑/DO 不可用 fail-closed；飞书绑定命令仅接受私聊，群聊绑定码作废；绑定码日志脱敏；Feishu 仅在显式验证绑定后才共享稳定账号长期记忆，短期会话继续隔离；绑定 API 仅接受 Authorization Bearer。
+- **下一项：** Dify external-agent adapter 的 trust boundary、capability declaration、user mapping 与 Worker-side tool authorization。开始前检查 main 与所有相关 PR，复用现有策略入口；不把外部 Dify 的上下文或工具权限直接信任为内部权限。
+
+**防重复结论：** PR #389 已销项；不重做 Feishu identity mapping。仅在出现新可复现缺陷时重开。
+
+
+## 2026-12-03 — Dify 外部 Agent 信任边界整改（PR #385，待验收）
+
+- 代码审计 main `ce241bed0fe19a09eae59665aef47efc9c77e6c5` 确认：旧 `/api/agent/tool/*` 在 `AGENT_OPEN` 未设为 `0` 且配置 `AGENT_USER` 时存在匿名固定账号回退；`/api/translate` 也存在匿名 2000 字回退；旧 Agent route 允许 GET cron/run。该问题属于 Dify 外部工具的认证/身份/能力边界，不是新增功能需求。
+- PR #385 `audit/tool-allowlist-hardening-20261203` 正在合并通用 FS_TOOLS 参数门禁与 Dify 适配器加固：精确工具对象与参数字段校验、显式 route capability map、Bearer-only、移除匿名回退、固定服务主体 `AGENT_USER`、账号级 destructive 限制、OpenAPI Bearer 安全声明。
+- Dify 的 `AGENT_TOOL_KEY` 是固定服务主体凭据，不代表 Dify 最终用户；Dify Chat 入口使用聚合体账号 Bearer，服务端身份决定 conversation scope。不得从 body 的 `user_id` 选择账户。
+- 新增 `tests/dify-agent-trust-boundary.test.cjs`（11 个场景）；当前 PR head 的 Actions 尚待触发和验证。此处只记录代码整改范围，不记录测试通过、Preview 通过或生产 Worker 已部署。
+- **状态：** 十项约束已核消 2/10；第 3 项工具白名单仍整改中。验收门槛：当前 head Node tests/Build、独立 Preview、真实 Worker 未授权拒绝/服务身份验证；通过后合并并更新最终 SHA/Run 证据。

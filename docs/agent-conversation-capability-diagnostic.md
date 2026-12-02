@@ -38,6 +38,10 @@
 ---
 
 # Agent 对话能力专项诊断与最小修复
+## Cloudflare Actions 权限：**已授权**
+
+> # **仓库已授权 GitHub Actions 使用 Cloudflare API Token 与 Account ID Secrets，且 Cloudflare 构建权限已授权。** 凭据位于 GitHub → Settings → Secrets and variables → Actions，由指定工作流按步骤注入；Token 明文不得进入源码或日志。工作流位置、用途和作用范围统一见 [CLOUDFLARE-ACTIONS-AUTHORIZATION.md](../CLOUDFLARE-ACTIONS-AUTHORIZATION.md)。
+
 
 日期：2026-12-02  
 基线：`main`，commit `9ec7f3d97c1e584da61a94c700d42d36ec007865`  

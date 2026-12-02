@@ -40,10 +40,10 @@
 # 工作台十项强制约束审计与整改路线
 
 > 审计性质：代码与工作流静态审计 + 已有 Actions 运行证据抽查。  
-> 审计基线：main `f833309f39f18da83753c4f3ff2a370e4605e7e2`（2026-12-03 本轮核对）。  
+> 审计基线：main `ce241bed0fe19a09eae59665aef47efc9c77e6c5`（已合并 PR #389 后的当前基线）。
 > 文档维护：main；本轮第 1 项整改由 PR #367 合并。  
 > PR #367：已于 2026-12-02 squash merge，merge SHA `c6956564a85342a39775a4b875e5fc25aaee7500`。  
-> 本次范围：完成第 1 项中本轮约定的 Manifest 三项硬约束整改、完整验收并合并 main；未手动派发 Worker 生产部署。
+> 本轮范围：第 3 项工具白名单的第一轮服务端门禁与 Dify 外部 Agent 信任边界；不宣称十项全部完成。
 
 ## 0. 总结结论
 
@@ -53,7 +53,7 @@
 |---:|---|---|---|---|
 | 1 | 原子任务拆分 / 不可变任务范围 Manifest | **本轮约定的 Manifest 验收通过，已合并 main** | task_id、服务端任务清单、allowed_paths 保存/合并门禁、完整 E2E | **本轮范围内不可绕过**；任务拆分 schema 的进一步强化仍属后续结构化输出工作 |
 | 2 | 结构化输出 | **已核消：PR #376 合并 main** | Manifest、Edit Proposal、Verification Result、Delivery Evidence、Agent Tool Definition / Tool Call 契约及 PR E2E | **本轮范围通过**；出现新缺口时按证据重开 |
-| 3 | 工具白名单 | 部分硬约束 | 静态工具表、仓库/路径检查、危险动作确认 | **部分能**：已登记工具能力较宽，缺少统一任务级策略 |
+| 3 | 工具白名单 | **整改中：PR #385 扩展中** | FS_TOOLS 参数门禁 + Dify 路由能力表、Bearer 身份与服务主体隔离 | **仍有缺口**：任务级 repo/ref/path/network-host 策略与真实 Worker 绕过证明待完成 |
 | 4 | 强制验证 | 部分硬约束 | Actions 测试、自动修复、Preview 工作流 | **能**：Preview 未完成/失败时仍有进入审核/接受的路径 |
 | 5 | 文件化记忆 | 部分硬约束 | 项目全景、偏好、项目记忆、验收文档 | **能**：没有所有入口统一必读清单及版本快照门禁 |
 | 6 | 失败回滚 | 部分硬约束 | 临时分支、checkpoint/blob 检查、修复上限、回滚路径 | **部分能**：失败类型未全部收敛到同一终态状态机 |
@@ -565,4 +565,14 @@
 - 已核对 main f833309f39f18da83753c4f3ff2a370e4605e7e2：FS_TOOLS 是静态登记表；runWorkChat 使用 FS_TOOLS.find(x => x.name === d.tool)，未登记名称会被拒绝；fsAgentExec 负责危险操作确认、写次数上限和消息所有权检查。
 - 目前未发现覆盖所有工具执行面的统一策略层，尤其缺少任务级 allowed tool / args / repo / ref / path / network host 约束；提示词中的“只能调用工具表”不能作为安全边界。
 - 本轮只针对第 3 项；先建立可测试的服务端策略入口与拒绝路径，再逐步接入副作用调用点。不得借机扩展功能或重构 Agent；不触碰冻结 workflow，不改生产配置。
-- 当前分支从 main f833309f39f18da83753c4f3ff2a370e4605e7e2 隔离；尚未实施代码修改、尚未运行测试、尚未创建 PR、未合并、未部署。
+- PR #385 `audit/tool-allowlist-hardening-20261203` 已有 FS_TOOLS 精确对象/参数字段门禁；本轮将其与最新 main 衔接，并扩展 Dify API 的 capability table、Bearer 强制认证和服务主体隔离。完整测试尚待当前 head 执行，不得提前标记通过。
+
+
+### 2026-12-03 — 第 3 项扩展：Dify 外部 Agent 信任边界（PR #385 持续整改）
+
+- **历史代码缺口（已由 main 源码确认）：** `/api/agent/tool/*` 在 `AGENT_OPEN` 未设为 `0` 且配置了 `AGENT_USER` 时允许无 Authorization 请求直接以固定账号执行；`/api/translate` 也存在匿名 2000 字回退。前者覆盖待办/笔记写操作，且旧路由允许 GET 调用 cron/run。
+- **身份边界：** `AGENT_TOOL_KEY` 只代表固定服务主体 `AGENT_USER`，不是 Dify 的最终用户身份；请求 body 中的 `user_id` 不得选择账号。真正的 Dify Chat 入口必须使用聚合体账号 Bearer，按认证用户隔离 Dify conversation key。
+- **本轮最小整改：** 新增精确 `AGENT_TOOL_CAPABILITIES` 路由表；Agent API 只接受 POST + Authorization Bearer；移除匿名 `AGENT_OPEN` fallback；Dify 服务主体可调用声明为 account_or_service 的能力，但删除/清空等 destructive 操作及 Agent Chat 需要账号级身份；`/api/translate` 移除匿名与 body-token fallback；公开 OpenAPI 导入文件声明 HTTP Bearer security。
+- **已有通用工具门禁：** PR #385 的 `fsToolPolicyCheck()` 要求工具对象必须是 `FS_TOOLS` 中的原始对象、参数必须是 object、拒绝未声明顶层字段，并在危险操作确认/副作用之前执行。该实现仍未覆盖嵌套 schema 类型、任务级 repo/ref/path/network-host 约束，故第 3 项不销项。
+- **新增测试：** `tests/dify-agent-trust-boundary.test.cjs` 覆盖匿名/URL/body token 拒绝、GET side effect 拒绝、服务主体身份固定、破坏性操作隔离、Dify Chat 账号绑定、未知路由拒绝、OpenAPI Bearer 声明和翻译匿名回退关闭。测试必须在当前 PR head 上真实运行后才能记录 PASS。
+- **当前状态：** PR #385 仍是隔离分支，未合并、未生产部署；完整 Actions、Preview、真实 Worker 生效证据尚待本轮验证。已核消仍为 2/10；第 3 项继续标记整改中。

@@ -59,7 +59,9 @@ test('P2-PREF-005: project task and legacy code-assist both load preference cont
   const projectStart = worker.indexOf('async function codeProject(');
   const projectEnd = worker.indexOf('async function codeConfirm(', projectStart);
   const project = worker.slice(projectStart, projectEnd);
-  assert.match(project, /codePreferencesLoad\(env, user, proj\.repo\)/);
+  assert.match(project, /agentContextBuild\(env,/);
+  assert.match(project, /user, repo: proj\.repo, history, currentText: req, channel: "code_mode"/);
+  assert.match(project, /const preferencePrompt = cognitive\.systemPrompt/);
   assert.match(project, /codeEditRules\(proj\) \+ preferencePrompt/);
   const assistStart = worker.indexOf('async function codeAssist(');
   const assistEnd = worker.indexOf('// ===== v101', assistStart);
