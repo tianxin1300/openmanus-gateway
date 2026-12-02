@@ -9734,8 +9734,19 @@ function fsAgentSystem(cx) {
   }
   return s;
 }
+function fsToolPolicyCheck(tool, args) {
+  // 服务端第二道门：模型只能调用登记表中的原始工具对象，且参数键必须在工具契约中声明。
+  if (!Array.isArray(FS_TOOLS) || !FS_TOOLS.includes(tool)) return { ok: false, reason: "tool_not_registered" };
+  if (!args || typeof args !== "object" || Array.isArray(args)) return { ok: false, reason: "args_not_object" };
+  const declared = new Set([...String(tool.params || "").matchAll(/(?:^|;)\\s*([a-z][a-z0-9_]*)\\s*:/gi)].map((m) => m[1]));
+  const extra = Object.keys(args).filter((key) => !declared.has(key));
+  if (extra.length) return { ok: false, reason: "unknown_args", fields: extra.slice(0, 12) };
+  return { ok: true };
+}
 const fsIsWrite = (t, a) => typeof t.write === "function" ? !!t.write(a) : !!t.write;
 async function fsAgentExec(cx, tool, args, confirmed) {      // → { ok, text, links?, direct?, held?, aborted? }
+  const policy = fsToolPolicyCheck(tool, args);
+  if (!policy.ok) return { ok: false, text: "策略拒绝：工具未登记、参数结构无效或包含未声明字段（" + policy.reason + (policy.fields ? ": " + policy.fields.join(",") : "") + "）" };
   args = args && typeof args === "object" ? args : {};
   const danger = (typeof tool.danger === "function" ? !!tool.danger(args) : !!tool.danger) || !!(confirmed && cx.pend && cx.pend.tool === tool.name);      // v99t：用户已确认且有被拦下的那一条 → 一定走“被拦下时的参数”，模型这次只带 confirmed 也不会丢内容
   if (danger) {
