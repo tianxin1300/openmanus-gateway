@@ -82,12 +82,12 @@ jobs:
             MISSING_LIBS="$(ldd "$CHROMIUM_PATH" 2>/dev/null | awk '/not found/ { print $1 }')"
             if [ -n "$MISSING_LIBS" ]; then
               echo "Chromium cache hit, but runtime libraries are missing:"
-              printf '%s\\n' "$MISSING_LIBS"
+              printf '%s\n' "$MISSING_LIBS"
               npx playwright install-deps chromium
               MISSING_LIBS="$(ldd "$CHROMIUM_PATH" 2>/dev/null | awk '/not found/ { print $1 }')"
               if [ -n "$MISSING_LIBS" ]; then
                 echo "::error::Chromium still has unresolved runtime libraries after dependency installation."
-                printf '%s\\n' "$MISSING_LIBS"
+                printf '%s\n' "$MISSING_LIBS"
                 exit 1
               fi
             else
