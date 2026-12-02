@@ -611,3 +611,12 @@
 - 当前 head `de049fc092810f0d3795fcd6655a247c28150d4b` 的 Run [46991395828](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46991395828) 失败：811 项中 810 通过，唯一失败 `DIFY-BOUNDARY-006`，实际返回 400、测试预期 200。
 - 根因是该测试仍在正常账号 Bearer 请求中附带 `user_id`，与新增“请求体不得携带 user_id/account_id/owner_id”服务端拒绝规则冲突；这是测试夹具未同步新约束，不是生产代码拒绝合法的无身份字段请求。
 - 已从正常账号聊天用例移除 `user_id`，保留 `DIFY-BOUNDARY-003` 专门验证伪造 user_id 在副作用前返回 400。以新 head 重新跑，不重跑失败 SHA。
+
+
+### 2026-12-03 — 第 3 项当前 head 验证（非销项）
+
+- 代码 SHA `6529436f33237865df9fe306b244c237785d1301`：受控 Relay [46991598257](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46991598257) → test-project [46991616137](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46991616137)，Node 811/811、0 fail、0 skipped，Build success，secret-canary pass。
+- 同 SHA Pages Preview [46991615509](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46991615509)：`https://9bb9d1c9.zhineng-et5.pages.dev` HTTP 200，Playwright readiness 通过。该证据只证明 Pages 前端预览，不证明 Worker API 路由真实生效。
+- Run [46991395828](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46991395828) 的 DIFY-BOUNDARY-006 失败已按日志修复：测试请求仍附带被新规则禁止的 `user_id`，修复后新 SHA 811/811 通过；不重跑旧失败 SHA。
+- workflow_dispatch 没有执行 PR-only 四设备、GitHub lifecycle、Workbench transaction E2E；这些状态均为 skipped。真实 Worker runtime、任务级 repo/ref/path/network-host 策略仍待完成。
+- 第 3 项继续标记 **整改中**，不得销项、合并或部署生产，直到剩余强制门槛全部满足。
