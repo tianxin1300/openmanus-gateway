@@ -1604,3 +1604,10 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 此前 run [46893717756](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46893717756) 中，前四轮回忆/纠正通过，但第五次独立规划请求超时；因此将规划约束合并到首轮提示，减少一次模型调用后通过。失败尝试保留为证据，不覆盖为成功。
 - Worker Preview 与 KV 清理：[46894791922](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46894791922) success；Cloudflare 资源已删除并复核，Deployment 状态 inactive。
 - 本次只验证 `/api/chat` / `runWorkChat()` 的显式历史注入，不宣称整个主聊天、飞书、项目记忆和代码工作台已经统一为单一长期记忆系统。
+
+## 2026-12-03 — 第 2 项首批回归失败分析与修复（待复验）
+
+- 首轮完整 test-project 在旧 head 45b4969ce72ab89a1d147f9608476808da64f691 失败：Run [46928281172](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46928281172) 与后续受控 dispatch Run [46928960415](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46928960415)。Node 测试报告为 759 项、752 通过、7 失败；失败发生在 Execute tests，Build/Preview/设备 E2E 未执行。秘密扫描通过。
+- 失败原因已定位：自动修复与项目任务测试的 VM harness 未注入新 codeEditProposalNormalize；TASK-MANIFEST-05 测试夹具把换行符多转义一层；P2-STRUCTURED-001 暴露出 10 字符分隔符可能被 5–9 字符正则从中间截取。
+- 后续分支提交已修正两个测试 harness 和 Manifest 测试夹具；提交 cd193b9bf114e127211ebebadd1e0317f52a3202 为 SEARCH/REPLACE 起始、分隔、结束标记增加边界约束，并补充超长分隔符回归断言。
+- **当前判定：修复已提交，尚未复验。** 旧 head 的失败不能覆盖新 head；必须对最新分支 head 重新运行完整 Node/Build/Preview/四设备 E2E 后再判断。未合并 main，未部署生产。
