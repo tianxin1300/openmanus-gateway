@@ -50,8 +50,10 @@ test('WB3-CONTRACT-004: Cloudflare runtime E2E is manual-only and provisions dis
 
 test('WB3-CONTRACT-008: live runtime readiness verifies both Durable Objects and real KV', () => {
   assert.match(wrapper, /\/__e2e\/kv\/probe/);
+  assert.match(wrapper, /\/__e2e\/do\/workbench-state/);
   assert.match(e2e, /\/__e2e\/kv\/probe/);
-  assert.match(e2e, /doResponse\.ok[\s\S]*?kvResponse\.ok/);
+  assert.match(e2e, /\/__e2e\/do\/workbench-state\?repo=/);
+  assert.match(e2e, /doResponse\.ok[\s\S]*?workbenchResponse\.ok[\s\S]*?kvResponse\.ok/);
 });
 
 test('WB3-CONTRACT-007: Cloudflare Worker readiness allows edge deployment propagation', () => {
