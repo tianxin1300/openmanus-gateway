@@ -13,7 +13,7 @@
 | # | 约束 | 当前判定 | 主要依据 | 模型/调用方能否绕过 |
 |---:|---|---|---|---|
 | 1 | 原子任务拆分 / 不可变任务范围 Manifest | **本轮约定的 Manifest 验收通过，已合并 main** | task_id、服务端任务清单、allowed_paths 保存/合并门禁、完整 E2E | **本轮范围内不可绕过**；任务拆分 schema 的进一步强化仍属后续结构化输出工作 |
-| 2 | 结构化输出 | 部分硬约束 | 编辑块解析、JSON 解析和部分字段检查 | **能**：没有覆盖全部交付物的 schema/fail-closed 校验 |
+| 2 | 结构化输出 | **进行中：Manifest + Edit Proposal 首批已实现，待验收** | 严格 Manifest schema、Edit Proposal schema_version=1、修改集全有或全无 | **仍有缺口**：Verification Result / Delivery Evidence schema 待补齐 |
 | 3 | 工具白名单 | 部分硬约束 | 静态工具表、仓库/路径检查、危险动作确认 | **部分能**：已登记工具能力较宽，缺少统一任务级策略 |
 | 4 | 强制验证 | 部分硬约束 | Actions 测试、自动修复、Preview 工作流 | **能**：Preview 未完成/失败时仍有进入审核/接受的路径 |
 | 5 | 文件化记忆 | 部分硬约束 | 项目全景、偏好、项目记忆、验收文档 | **能**：没有所有入口统一必读清单及版本快照门禁 |
@@ -58,12 +58,13 @@
 ## 2. 结构化输出
 
 **当前实现**
-- 编辑器有 SEARCH/REPLACE 等结构化修改块解析。
-- 任务拆分和 Agent 输出有 JSON 解析，但存在回退解析/自由文本说明路径。
-- 部分编辑块匹配失败时，现有逻辑可能继续处理已成功块；没有证明所有交付物都由同一 schema 验证。
-- 尚未确认仓库存在覆盖 task、edit proposal、verification、delivery evidence 的统一 schema registry。
+- 编辑器有 SEARCH/REPLACE 结构化块解析，但旧 parser 会忽略不完整块；codeApply 同时返回 done 与 errs。
+- 旧 codeProject 在有限重试耗尽后，可能只保留 good 修改块继续创建临时分支和 pending，形成“部分成功”。
+- 旧 task manifest normalizer 会把非字符串字段强制 String()，缺省 version 默认为 1，并接受未知字段。
+- Verification 依赖 GitHub workflow run / Check Run 字段；Delivery history 仅按 repo 过滤保留，尚无严格版本化 schema。
+- FS Agent JSON 解析仍有 fsFixJson、数组/calls/扁平参数兼容回退；这属于另一执行面，尚未纳入本批修改提案 schema。
 
-**判定：部分硬约束。** 局部格式由程序解析，但交付物整体仍未统一 fail-closed。
+**判定：部分硬约束。** 本批先收紧 Workbench task manifest 与 edit proposal；verification result、delivery evidence 和通用 Agent tool-call schema 仍待补齐。
 
 **最小整改路线**
 1. 在仓库模板目录定义四类 schema：任务清单、修改提案、验证结果、交付证据。
@@ -437,3 +438,13 @@
 - **外部 Cloudflare 限制：** Cloudflare Workers Builds check 在 PR 初始 head `4751de8` 已失败，后续 head 仍失败；Cloudflare bot 对此前失败 build 的状态为 `Not deployed`。GitHub check 摘要未提供具体构建错误，因此不推断根因、不重复触发 Worker 部署；这不是本轮 Node/Build/Preview/E2E 的失败。本轮没有手动派发 Worker 生产部署。
 - **范围说明：** 手动任务当前锁定创建入口时编辑器选中的单个文件路径；任务运行中不允许追加其他路径。需要扩大范围时必须创建新 task_id（多文件选择 UI 可作为后续改进，不得通过补丁扩张既有 Manifest）。
 - **结论：** 第 1 项本轮约定的三个 Manifest 验收点通过，已合并 main。下一项按十项路线进入第 2 项“结构化输出”，不回头重复运行第 1 项测试。
+
+
+## 2026-12-02 — 第 2 项首批整改（Edit Proposal / Manifest schema，待完整验收）
+
+- `codeTaskManifestNormalize` 现在要求 `version === 1`、明确字符串 objective/base_ref、字符串数组 allowed_paths/expected_outputs/exit_checks；拒绝未知字段、错误类型、无效 created_at、空值、重复路径和受保护路径。持久化时允许 created_at，比较时仍忽略创建时间本身。
+- 新增 `codeEditProposalNormalize`（schema_version=1）：所有 SEARCH/REPLACE 起始标记、分隔标记和结束标记数量必须一致；每块必须有明确合法路径和非空 SEARCH；受保护路径拒绝。
+- `codeProject` 在模型重试耗尽后若仍有任一修改块无法匹配，整组拒绝，不再只保留成功块创建临时分支/pending；结构不完整的修改提案也在分支创建前拒绝。`codeAutoDebugRepair` 复用同一严格解析器。
+- 新增 P2-STRUCTURED-001/002 和 TASK-MANIFEST-05 回归测试，覆盖完整/截断/混合修改块、缺路径、受保护路径、未知字段和错误类型。
+- **未完成项：** 尚未建立 Versioned Verification Result、Delivery Evidence 和通用 Agent Tool Call schema；这些完成前，第 2 项仍标记为进行中，不提前销项。
+- 本分支 `fix/structured-output-contracts-20261202` / PR #376；当前代码头 SHA `dfabcba03196d11c1cab9a6f1b5a04cbadcd6646`，等待完整 Node/Build/设备 E2E/独立 Preview 验证。未合并 main，未部署生产。
