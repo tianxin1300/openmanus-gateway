@@ -94,6 +94,12 @@ test('WB3-CONTRACT-009: Code Auto Debug retries transient chat-route readiness a
   assert.match(autoDebugE2E, /Worker API ' \+ path \+ ' returned HTTP/);
 });
 
+test('WB3-CONTRACT-013: isolated Worker bootstrap and transient API retries cover edge propagation', () => {
+  assert.match(autoDebugE2E, /const maxAttempts = retryTransient \? 60 : 1/);
+  assert.match(autoDebugE2E, /while \(seedAttempts < 60\)/);
+  assert.match(autoDebugE2E, /after up to 120 seconds/);
+});
+
 test('WB3-CONTRACT-012: project overview readiness retries transient generation responses', () => {
   assert.match(autoDebugE2E, /api\('\/api\/code\/project-context\?repo=' \+ encodeURIComponent\(repo\), \{ retryTransient: true \}\)/);
 });
