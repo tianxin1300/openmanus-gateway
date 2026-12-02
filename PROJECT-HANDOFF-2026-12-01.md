@@ -591,3 +591,13 @@
 - GitHub Actions `pull_request` workflow runs 查询仍返回 0 条；因此目前没有由该 PR 自动执行的 Node 测试结果，不能把 Pages Preview 成功等同于 Node 测试通过。
 - PR #377 仍 open、非 Draft、未合并；本次读取时 `mergeable=true`。没有合并或生产部署。
 - 结论：Worker 红叉在追加纯文档提交后仍复现，不能用这次结果判断是 Worker 代码还是 Cloudflare Build 配置导致。必须先拿到 Build ID 对应的 Cloudflare 构建日志；目前 GitHub 连接器接口没有返回该日志，Cloudflare Dashboard 页面也无法通过当前可用读取通道访问。不要为消红叉盲目改业务代码。
+
+
+## 2026-12-03 — PR #377 Cloudflare Worker Build 诊断校正
+
+- 当前复核 head：`5ec88de9e701264a4711433c65d37f28bb94aa1d`；PR #377 仍 Open、非 Draft、未合并。
+- 同一 SHA 的 Cloudflare Pages Preview check `143654787139` 为 success；Cloudflare Workers Builds check `143654875906` 为 failure，对应 Cloudflare Build UUID `11b35f41-c50d-4f4f-8900-4fc33c023b07`。
+- 已取回旧 Build UUID `63fbd2bd-8a85-4574-932b-0a22b637fe42` 的真实日志：`npm run build` 明确成功；失败发生在 `npx wrangler preview`，Cloudflare API 返回错误码 `10067`，账户达到 Workers Free 的 100 个 Durable Object namespace 上限。该证据只解释旧 build，不可直接当作当前 UUID 的最终根因。
+- 诊断工作流 run [46935169445](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46935169445) 虽 success，但其脚本固定查询旧 UUID，因此没有诊断当前 SHA 的失败构建。已将唯一只读诊断工作流目标更新为当前 UUID，并从 `test-project.yml` 删除重复的旧诊断步骤，避免双重入口与过期目标。
+- 当前 Build UUID `11b35f41-c50d-4f4f-8900-4fc33c023b07` 的日志仍待最新诊断 run 实际读取；在此之前根因状态为 **待确认**。不因 Pages Preview 成功或旧 build 的额度错误推断当前 Worker check 已通过。
+- 本次变更只修正只读诊断工作流与验收记录，不改 Worker 业务逻辑、不创建/删除 Cloudflare 资源、不部署生产 Worker、不写生产 KV。

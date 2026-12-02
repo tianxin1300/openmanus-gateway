@@ -21,8 +21,9 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          TARGET_COMMIT: 58b98ac9ee7ac327375d6a25f6972dc9a3974fbc
+          TARGET_COMMIT: 5ec88de9e701264a4711433c65d37f28bb94aa1d
           TARGET_BRANCH: feat/agentos-unified-cognitive-kernel-20261203
+          TARGET_BUILD_UUID: 11b35f41-c50d-4f4f-8900-4fc33c023b07
         shell: bash
         run: |
           set -euo pipefail
@@ -30,7 +31,7 @@ jobs:
           test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo "::error::CLOUDFLARE_API_TOKEN secret unavailable"; exit 1; }
           test -n "${CLOUDFLARE_ACCOUNT_ID:-}" || { echo "::error::CLOUDFLARE_ACCOUNT_ID secret unavailable"; exit 1; }
           echo "::add-mask::$CLOUDFLARE_API_TOKEN"
-          export CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID TARGET_COMMIT TARGET_BRANCH
+          export CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID TARGET_COMMIT TARGET_BRANCH TARGET_BUILD_UUID
           python3 <<'PY'
           import json, os, sys, urllib.request, urllib.error
           from urllib.parse import quote
@@ -50,7 +51,7 @@ jobs:
                   print("Cloudflare API success=false:", json.dumps(data.get("errors", []))[:2000], file=sys.stderr)
                   raise SystemExit(21)
               return data
-          build_uuid = "63fbd2bd-8a85-4574-932b-0a22b637fe42"
+          build_uuid = os.environ["TARGET_BUILD_UUID"]
           build = get(f"/accounts/{account}/builds/builds/{build_uuid}").get("result", {})
           print("BUILD METADATA", json.dumps({k:build.get(k) for k in ("build_uuid","status","build_outcome","created_on","modified_on","initializing_on","running_on","stopped_on","build_command","deploy_command","root_directory","provider_type","repo_name","preview_url")}, ensure_ascii=True))
           logs = get(f"/accounts/{account}/builds/builds/{build_uuid}/logs").get("result", {})
