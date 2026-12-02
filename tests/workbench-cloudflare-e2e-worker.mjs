@@ -21,6 +21,18 @@ export default {
         }));
         return new Response("Not found", { status: 404 });
       }
+      if (url.pathname === "/__e2e/kv/probe" && request.method === "GET") {
+        if (!env.KV) return json({ ok: false, code: "kv_unbound" }, 503);
+        const key = "__e2e_probe:" + Date.now() + ":" + Math.random().toString(36).slice(2);
+        try {
+          await env.KV.put(key, "ready", { expirationTtl: 60 });
+          const value = await env.KV.get(key);
+          await env.KV.delete(key);
+          return json({ ok: value === "ready" });
+        } catch (_) {
+          return json({ ok: false, code: "kv_unavailable" }, 503);
+        }
+      }
       if (url.pathname.startsWith("/__e2e/do/")) {
         const action = url.pathname.slice("/__e2e/do/".length);
         const allowed = ["branch-lock", "branch-renew", "branch-unlock", "create", "claim", "finish", "discard", "discard-release", "clear", "state", "unknown"];
