@@ -547,3 +547,15 @@
 
 - 第二批跨入口锁已加入临时分支：Workbench 写操作与 verify/deploy 共用 repo/ref Runner 锁；Heartbeat 同时续租 Runner 与原 CODE_CLAIMS 锁，任一失败 abort；auto-debug repair 全流程纳入 Workbench lock。新增 WORKBENCH-RUNNER-LOCK-01/02。
 - 仍未完成 FIFO 持久化队列与 Preview 全生命周期锁；冲突请求仍 409。不可将第 8 项标记通过。
+
+
+## 2026-12-02 17:05 UTC — AgentOS 统一上下文垂直切片（PR #377）
+
+- 当前工作分支：`feat/agentos-unified-cognitive-kernel-20261203`；最新 head（本记录提交前）：`800c23f240dfe7fbc69d36d4af2dc2c3abd26ad0`；PR #377 open，未合并。
+- 架构与入口盘点已同步至 `AGENTOS-COGNITIVE-ARCHITECTURE.md`；验收状态同步至 `ACCEPTANCE.md`。
+- 共享 builder `agentContextBuild()` 已接入：Web Chat 的 `runWorkChat()`、Code Mode、Code Assist、OpenAI 兼容 API（tool/plain-text 两条路径）、定时任务（仅用户记忆）。Feishu 与 Web Chat 共用 `runWorkChat()`，但 Feishu 长期记忆仍关闭，等待可靠的外部身份映射。
+- Dify 与 Issue/Cron Agent 尚未接入。当前只统一了上下文读取层，不宣称统一了所有入口的工具策略、模型预算、任务状态/恢复和 trace。
+- 初次完整 test-project run `46930518452` 在 `0613b1c` 失败：新增上下文测试通过；失败项为旧测试 harness 未注入新 builder（`P2-OVERVIEW-008`）及旧断言仍要求 Code Mode 直接调用偏好读取（`P2-PREF-005`）。已修正两个测试 harness/断言，后续必须在最新 head 重跑完整 Node tests。
+- Pages Preview 对先前 head `70be3d4` 已成功；该结果不替代最新 head 的构建和端到端验收。
+- 真实模型跨入口记忆验收未完成；Cloudflare Worker Preview 真实记忆 fixture 曾遇 HTTP 429，不继续写生产 KV 或重复创建 Preview 资源。
+- 当前不合并、不部署生产；PR #32/#175 冻结状态不变。
