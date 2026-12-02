@@ -14,10 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Checkout diagnostic scripts
-        uses: actions/checkout@v4
-
-      - name: Fetch build metadata and logs using GET only
+      - uses: actions/checkout@v4
+      - name: Fetch metadata and logs using GET only
         shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -26,74 +24,10 @@ jobs:
           set -euo pipefail
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN"; exit 1; }
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Missing CLOUDFLARE_ACCOUNT_ID"; exit 1; }
-
-          SECRET_CANARY="$(openssl rand -hex 32)"
+          export SECRET_CANARY="$(openssl rand -hex 32)"
           echo "::add-mask::$SECRET_CANARY"
-          export SECRET_CANARY
-echo "SECRET_CANARY=$SECRET_CANARY" >> "$GITHUB_ENV"
-
           OUT_DIR="$RUNNER_TEMP/cf-build-diagnostics"
           mkdir -p "$OUT_DIR"
-          SUMMARY="$OUT_DIR/summary.txt"
-          : > "$SUMMARY"
-
-          for BUILD_UUID in \
-            "4a42e2da-abbb-427d-8e25-1863d0947dcc" \
-            "60c19dec-82b2-421c-8dae-e6cf185e17ac"; do
-            META="$OUT_DIR/meta-$BUILD_UUID.json"
-            LOGS="$OUT_DIR/logs-$BUILD_UUID.json"
-
-            META_HTTP="$(curl -sS --max-time 30 -o "$META" -w '%{http_code}' \
-              "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/builds/builds/$BUILD_UUID" \
-              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN")"
-            LOGS_HTTP="$(curl -sS --max-time 30 -o "$LOGS" -w '%{http_code}' \
-              "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/builds/builds/$BUILD_UUID/logs" \
-              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN")"
-
-            python3 - "$BUILD_UUID" "$META_HTTP" "$LOGS_HTTP" "$META" "$LOGS" "$SUMMARY" <<'PY'
-          import json, re, sys
-          build_id, meta_http, logs_http, meta_path, logs_path, summary_path = sys.argv[1:]
-          def load(path):
-              try:
-                  with open(path, encoding="utf-8") as f:
-                      return json.load(f)
-              except Exception:
-                  return {}
-          meta = load(meta_path)
-          logs = load(logs_path)
-          with open(summary_path, "a", encoding="utf-8") as out:
-              print(f"BUILD {build_id}", file=out)
-              print(f"metadata_http={meta_http} logs_http={logs_http}", file=out)
-              result = meta.get("result") or {}
-              if meta.get("success"):
-                  trigger = result.get("build_trigger_metadata") or {}
-                  for key in ("build_outcome", "status", "commit_hash", "created_on", "modified_on", "running_on", "stopped_on"):
-                      if result.get(key) is not None:
-                          print(f"{key}={result[key]}", file=out)
-                  for key in ("branch", "build_command", "build_trigger_source", "author"):
-                      if trigger.get(key) is not None:
-                          print(f"trigger.{key}={trigger[key]}", file=out)
-              else:
-                  for error in meta.get("errors", []):
-                      print("metadata_error=" + str(error.get("message", "unknown")), file=out)
-              if logs.get("success"):
-                  lr = logs.get("result") or {}
-                  print(f"logs_truncated={lr.get('truncated', False)}", file=out)
-                  for row in lr.get("lines", []):
-                      message = row[-1] if isinstance(row, list) and row else row
-                      message = str(message)
-                      if not re.search(r"error|failed|failure|exit|10067|10069|quota|limit|namespace|worker|wrangler|npm|node|build", message, re.I):
-                          continue
-                      message = re.sub(r"(?i)Bearer\s+\S+", "Bearer [REDACTED]", message)
-                      message = re.sub(r"(?i)(token|secret|password|api[_-]?key)(\s*[:=]\s*)[^\s,;]+", r"\1\2[REDACTED]", message)
-                      message = re.sub(r"\b[A-Fa-f0-9]{64,}\b", "[LONG_HEX_REDACTED]", message)
-                      print("log=" + message[:1200], file=out)
-              else:
-                  for error in logs.get("errors", []):
-                      print("logs_error=" + str(error.get("message", "unknown")), file=out)
-              print("", file=out)
-          PY
-          done
-
+          python3 scripts/diagnose-worker-build-logs.py "$OUT_DIR"
           node scripts/secret-canary-scan.mjs --paths "$OUT_DIR"
-          cat "$SUMMARY"
+          cat "$OUT_DIR/summary.txt"
