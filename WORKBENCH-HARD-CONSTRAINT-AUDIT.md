@@ -394,3 +394,32 @@
 - 首轮 Run [46882083628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46882083628) 失败的 7 个测试已从原始日志定位：任务清单新增逻辑的测试 harness 未模拟 task_manifest、isolated Workbench tests 缺 codeTaskLoad stub、测试 VM 提取 async 函数时漏掉 async 关键字、路径门禁顺序断言未跟随实际入口。修复后最终 PR Run 全绿；失败 run 不计通过。
 - 合并后 main Run [46884195456](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46884195456) 的 739/739 Node 测试和 Build 均成功，但 post-test secret artifact scan 因 push 事件跳过 PR-only Preview/E2E 后，仍把不存在的 test-results / playwright-report / Preview log 作为扫描输入而失败（ENOENT）。这不是秘密泄露或测试失败；本修复 PR 对扫描器输入改为只扫描实际存在的输出，同时始终扫描 GitHub Step Summary，并保留无任何可扫描输出时 fail-closed。
 - **第 1 项仍未整体销项：**PR #348 只覆盖 AI 代码编辑任务的 manifest；手动 Workbench 分支任务还没有明确 objective/allowed_paths 的创建与锁定入口，仍需下一批补齐。当前审计状态继续标记为部分完成。
+
+## 2026-12-02 — 第 1 项补强：AI 任务合并入口强制执行 Manifest（待 CI 验收）
+
+- 复核 PR #348 合并后的 main 发现：AI 任务的 manifest 已在创建时持久化，保存接口也检查 allowed_paths，但最终 merge coordinator 没有读取任务记录并复核 GitHub compare diff。若绕过保存接口直接向临时分支提交文件，越界文件仍可能进入合并。
+- 本批在独立分支 fix/task-manifest-merge-enforcement-20261202 补上服务端合并门禁：按 branch record 的 task_id 读取同一用户/仓库任务记录；任务记录缺失时 fail-closed；AI 任务缺少 manifest 时 fail-closed；对首次 compare diff 的 filename 与 previous_filename 双侧检查；用户拒绝文件后重新读取 compare diff 时再次检查，防止两次读取间出现越界文件。
+- 新增四个行为测试：越界文件直达临时分支、rename 来源路径越界、拒绝文件后的 diff 注入、AI 任务 manifest 缺失。没有放宽现有路径/受保护文件检查，也没有改变普通非 AI Workbench 任务的现有行为。
+- 当前状态：代码与测试已提交到独立分支，等待同一 SHA 的完整 CI 和独立 Preview；第 1 项仍未整体销项，手动 Workbench 任务创建时的 manifest 生成/锁定缺口仍待后续批次。
+
+- 首轮 PR #367 Node CI（Run 46913255135）751 项中 750 通过、1 项失败。唯一失败为 ACCEPTANCE IDEMPOTENCY-01：测试隔离环境未模拟新合并门禁读取的既有任务记录，导致非 AI 手动任务测试被误判为“任务记录缺失”。生产逻辑按设计 fail-closed；已在该测试 harness 中补入真实语义的普通 Workbench 任务记录 stub，不放宽生产门禁。等待新 SHA 全量重跑。
+
+- 第二轮 Run 46913537471 仍为 750/751，失败仍是 ACCEPTANCE IDEMPOTENCY-01。复查发现上一次自动文本补丁命中了更早的同形 merge harness，而不是目标测试（第 503 行）。现已撤销错误位置的 stub，并精确补到幂等测试自己的 merge harness；其他测试夹具不变。
+
+
+## 2026-12-02 — 第 1 项补强：手动 Workbench 任务创建时锁定 Manifest（待完整验收）
+
+- 手动 Workbench 分支创建入口现要求明确的任务目标和至少一个明确选中的文件路径；前端从当前用户任务文本与当前选中的编辑文件传入创建意图，服务端执行规范化、路径/敏感文件校验，并生成验收输出与退出检查条件。
+- 服务端在创建临时分支的同一任务记录写入中持久化 task_manifest（版本、目标、基线 ref、排序后的 allowed_paths、expected_outputs、exit_checks 和创建时间）；检查点或清单持久化失败时清理新分支，清理失败则标记待清理并禁止继续写入。
+- 已有活动任务只能复用与本次请求完全一致的已持久化清单；不得通过再次调用创建接口替换或扩大范围。缺少清单的旧任务不再允许按普通手动任务继续流转。
+- 新增 WB-MANIFEST-CREATE-01/02 回归测试，覆盖合法手动任务清单持久化，以及缺少目标、空范围、越界路径在创建分支前 fail-closed。
+- 当前只完成创建入口与清单持久化的代码批次；还需验证真实保存入口、直连 GitHub 提交/重命名绕过、merge compare diff 双侧路径门禁、清单篡改拒绝，以及完整 Node/Build/四设备 E2E/独立 Preview。未合并 PR #367，未修改 main 或生产环境。
+
+
+- 首次接入手动任务 Manifest 的 CI Run [46918209799](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46918209799) 暴露 6 个旧 Workbench 测试夹具未提供新建任务必需的 objective/allowed_paths，日志同时显示测试 VM 未注入 codeTaskManifestNormalize。新增创建行为测试本身通过（WB-MANIFEST-CREATE-01/02）；失败不是运行时服务异常。已将既有验收夹具改为明确任务输入，并补齐测试 VM 的 Manifest 规范化/路径判定依赖，等待下一 SHA 重跑。
+- 随后将清单门禁扩展到所有 Workbench 任务（不仅 ai_code）：当前分支读取必须验证持久化 Manifest；手动保存接口在任何 GitHub 文件读取/写入前要求任务记录与清单存在且目标路径在 allowed_paths；最终合并入口对所有带 task_id 的 Workbench 任务 fail-closed，比较 filename 与 previous_filename。新增手动任务缺失清单合并拒绝、越界保存拒绝、缺失清单保存拒绝测试。
+- 目前最新修复仍在 PR #367 独立分支，未合并；本批尚未取得全量 CI/四设备 E2E/独立 Preview 通过证据，不能关闭第 1 项。
+
+- 第二轮 Run [46919426318](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46919426318) 从 747/753 通过收敛到 4 个测试失败：1 个保存 CAS 夹具未把 app.js 纳入测试清单，1 个既有 merge 幂等夹具仍返回空任务记录，1 个并发创建测试 harness 的任务记录/manifest fixture 未对齐，1 个旧保存行为测试缺少 codeTaskLoad 依赖。新增的 MANIFEST-CREATE 与 MANIFEST-MERGE/手动保存安全测试均通过。现已按失败日志修正测试夹具，未放宽生产门禁，等待最新 SHA 的完整回归。
+
+- 第三轮 Run [46920018841](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46920018841) 已收敛到 2 个失败，均为旧幂等测试的测试 VM 在重复调用 codeTaskRecord 时未持久化首次创建的 task_manifest，导致第二次创建被正确地拒绝。生产 fail-closed 行为符合预期；现将验收 harness 改为按 task_id 保存任务记录和不可变清单，确保重复创建复用同一条持久化任务，而不是通过放宽生产逻辑通过测试。
