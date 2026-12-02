@@ -9,6 +9,7 @@ const e2e = fs.readFileSync(path.join(__dirname, 'workbench-cloudflare-e2e.mjs')
 const wrapper = fs.readFileSync(path.join(__dirname, 'workbench-cloudflare-e2e-worker.mjs'), 'utf8');
 const workflow = fs.readFileSync(path.join(root, '.github/workflows/workbench-cloudflare-e2e.yml'), 'utf8');
 const mobile = fs.readFileSync(path.join(__dirname, 'workbench-mobile-preview.spec.cjs'), 'utf8');
+const autoDebugE2E = fs.readFileSync(path.join(__dirname, 'code-auto-debug-cloudflare-e2e.mjs'), 'utf8');
 
 test('WB3-CONTRACT-001: live matrix declares 110 cases and all four isolated suites', () => {
   for (const name of ['runOnlineCases', 'runRaceCases', 'runRecoveryCases', 'runProjectCases']) assert.ok(e2e.includes('await ' + name + '(liveCtx)'));
@@ -73,4 +74,14 @@ test('WB3-CONTRACT-008: every mobile preview root navigation waits for the real 
   assert.match(mobile, /requiredConsecutiveSuccesses:\s*2/);
   assert.match(mobile, /await gotoReadyPreview\(page\)/);
   assert.doesNotMatch(mobile, /page\.goto\(['"]\/['"]/);
+});
+
+
+test('WB3-CONTRACT-009: Code Auto Debug retries transient chat-route readiness and redacts response bodies', () => {
+  assert.match(autoDebugE2E, /retryTransient = false/);
+  assert.match(autoDebugE2E, /maxAttempts = retryTransient \? 12 : 1/);
+  assert.match(autoDebugE2E, /retryTransient: true/);
+  assert.match(autoDebugE2E, /response\.text\(\)/);
+  assert.match(autoDebugE2E, /replaceAll\(secret, '\[redacted-'/);
+  assert.match(autoDebugE2E, /Worker API ' \+ path \+ ' returned HTTP/);
 });
