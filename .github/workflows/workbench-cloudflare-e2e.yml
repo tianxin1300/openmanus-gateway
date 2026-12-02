@@ -114,9 +114,35 @@ jobs:
 
           npx --yes wrangler@4 deploy --config wrangler.e2e.toml 2>&1 | tee /tmp/wrangler-e2e-deploy.log
           echo "DO_PROVISIONED=true" >> "$GITHUB_ENV"
-          printf '%s' "$GITHUB_TOKEN" | npx --yes wrangler@4 secret put GH_PAT --config wrangler.e2e.toml
-          printf '%s' "$WORKBENCH_E2E_SECRET" | npx --yes wrangler@4 secret put WORKBENCH_E2E_SECRET --config wrangler.e2e.toml
-          # Each wrangler secret put publishes a new Worker version; the last upload is already active.
+          put_secret() {
+            local config="$1" key="$2" value="$3"
+            local log_file="/tmp/wrangler-secret-${key}.log" status=1
+            for attempt in 1 2 3 4 5; do
+              set +e
+              printf '%s' "$value" | npx --yes wrangler@4 secret put "$key" --config "$config" > "$log_file" 2>&1
+              status=$?
+              set -e
+              if ! node scripts/secret-canary-scan.mjs --paths "$log_file"; then
+                echo "::error::Wrangler secret output failed canary inspection; captured output was withheld."
+                return 1
+              fi
+              if [ "$status" = "0" ]; then
+                cat "$log_file"
+                return 0
+              fi
+              if ! grep -Eq '10007|This Worker does not exist on your account' "$log_file"; then
+                cat "$log_file"
+                return "$status"
+              fi
+              echo "Cloudflare has not registered the Worker for secret upload yet (10007); retry $attempt/5."
+              sleep 2
+            done
+            cat "$log_file"
+            echo "::error::Worker secret endpoint did not become available after five attempts."
+            return 1
+          }
+          put_secret wrangler.e2e.toml GH_PAT "$GITHUB_TOKEN"
+          put_secret wrangler.e2e.toml WORKBENCH_E2E_SECRET "$WORKBENCH_E2E_SECRET"
           sleep 2
           WORKER_URL="$(grep -Eo 'https://[A-Za-z0-9.-]+\.workers\.dev' /tmp/wrangler-e2e-deploy.log | tail -n 1)"
           test -n "$WORKER_URL" || { echo "::error::Could not determine isolated workers.dev URL"; exit 1; }
@@ -235,6 +261,10 @@ jobs:
           CLEANUP_OUTCOME: ${{ steps.cleanup.outcome }}
         run: |
           set -euo pipefail
+          if [ "${CANARY_PROBE_OUTCOME:-skipped}" = "skipped" ]; then
+            echo "Canary probe was not reached because provisioning failed; the provisioning failure remains authoritative."
+            exit 0
+          fi
           test "$CANARY_BLOCKED" = "true"
           test "$CANARY_PROBE_OUTCOME" = "failure"
           test "$CLEANUP_OUTCOME" = "success"
