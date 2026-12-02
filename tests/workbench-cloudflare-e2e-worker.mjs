@@ -33,6 +33,14 @@ export default {
           return json({ ok: false, code: "kv_unavailable" }, 503);
         }
       }
+      if (url.pathname === "/__e2e/do/workbench-state" && request.method === "GET") {
+        if (!env.CODE_CLAIMS) return json({ ok: false, code: "claims_unbound" }, 503);
+        const scopeRepo = String(url.searchParams.get("repo") || "").toLowerCase();
+        if (!scopeRepo) return json({ ok: false, code: "repo_missing" }, 400);
+        const id = env.CODE_CLAIMS.idFromName("workbench:" + scopeRepo);
+        const stub = env.CODE_CLAIMS.get(id);
+        return stub.fetch("https://workbench-lock/state", { method: "GET", headers: { "Content-Type": "application/json" } });
+      }
       if (url.pathname.startsWith("/__e2e/do/")) {
         const action = url.pathname.slice("/__e2e/do/".length);
         const allowed = ["branch-lock", "branch-renew", "branch-unlock", "create", "claim", "finish", "discard", "discard-release", "clear", "state", "unknown"];
