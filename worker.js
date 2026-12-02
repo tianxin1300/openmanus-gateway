@@ -8135,7 +8135,8 @@ async function fsMemoryUser(cx) {
   const openId = String(cx && cx.openId || "").trim();
   const appId = String(cx && cx.env && cx.env.FEISHU_APP_ID || "").trim();
   if (!openId || !appId) return "";
-  // open_id 是飞书应用作用域身份，不等同于聚合体登录 user_id；哈希后仅作为独立 channel identity key。
+  const linked = await fsIdentityCall(cx.env, "lookup-open", { app_id: appId, open_id: openId });
+  if (linked && linked.ok && linked.bound && linked.user_id) return String(linked.user_id);
   return "feishu:" + await sha256Hex("openmanus-feishu-memory:v1:" + appId + ":" + openId);
 }
 async function fsAsk(request, env, ctx, q, sys, memoryUser) {      // 走 Worker 自己的聊天接口（和网页聊天同一条链路：连接器 / 记忆 / 模型轮换），进程内调用，不走外网；v98：可传 sys 换掉默认的群聊 system（建文档写正文用）
@@ -9977,10 +9978,7 @@ async function fsIdentityCall(env, action, body) {
   }
 }
 async function fsFeishuMemoryUser(env, openId) {
-  const open = String(openId || "").trim();
-  if (!open) return "";
-  const result = await fsIdentityCall(env, "lookup-open", { open_id: open });
-  return result && result.ok && result.bound && result.user_id ? String(result.user_id) : "";
+  return await fsMemoryUser({ env, openId });
 }
 function fsBindingCommand(raw, mentions) {
   const text = fsStripAt(raw, mentions || []).trim();
@@ -10006,7 +10004,9 @@ async function fsBindingRedeem(env, openId, code) {
   if (!/^ou_[A-Za-z0-9_-]{6,128}$/.test(open)) return { ok: false, status: 400, message: "飞书事件没有提供有效 open_id，未完成绑定。" };
   const codeHash = await fsBindingCodeHash(code);
   if (!codeHash) return { ok: false, status: 400, message: "绑定码格式不正确，请回网页重新生成。" };
-  const result = await fsIdentityCall(env, "redeem", { open_id: open, code_hash: codeHash });
+  const appId = String(env && env.FEISHU_APP_ID || "").trim();
+  if (!appId || appId.length > 160 || !/^[A-Za-z0-9_-]+$/.test(appId)) return { ok: false, status: 503, message: "飞书应用身份未配置，未完成绑定。" };
+  const result = await fsIdentityCall(env, "redeem", { app_id: appId, open_id: open, code_hash: codeHash });
   if (result.ok) return { ok: true, message: "飞书账号绑定成功。此后飞书与网页会共享当前聚合体账号的长期记忆；不同飞书聊天的短期对话仍相互隔离。" };
   if (result.expired) return { ok: false, status: 410, message: "绑定码已过期或已使用，请回网页重新生成。" };
   if (result.conflict === "open_id_bound") return { ok: false, status: 409, message: "这个飞书账号已绑定其他聚合体账号，请先在原账号解除绑定。" };
@@ -12235,6 +12235,7 @@ export class CodeClaimDO {
       const body = await request.json().catch(() => ({})), now = Date.now();
       const user = String(body.user_id || "").trim(), open = String(body.open_id || "").trim(), hash = String(body.code_hash || "").trim().toLowerCase();
       const validUser = value => !!value && value.length <= 240 && !Array.from(value).some(ch => ch.charCodeAt(0) < 32);
+      const validApp = value => !!value && value.length <= 160 && /^[A-Za-z0-9_-]+$/.test(value);
       const validOpen = value => /^ou_[A-Za-z0-9_-]{6,128}$/.test(value);
       const validHash = value => /^[a-f0-9]{64}$/.test(value);
       const result = await this.storage.transaction(async (txn) => {
@@ -12259,21 +12260,24 @@ export class CodeClaimDO {
           return { ok: true, revoked: true };
         }
         if (action === "feishu-identity-lookup-open") {
-          if (!validOpen(open)) return { ok: false, msg: "飞书 open_id 无效" };
-          const owner = await txn.get("feishu:open:" + open);
+          const appId = String(body.app_id || "").trim();
+          if (!validApp(appId) || !validOpen(open)) return { ok: false, msg: "飞书 app_id/open_id 无效" };
+          const owner = await txn.get("feishu:open:" + appId + ":" + open);
           if (!owner) return { ok: true, bound: false, user_id: "" };
-          if (await txn.get("feishu:user:" + owner) !== open) return { ok: false, conflict: true, msg: "身份映射不一致，已拒绝读取" };
+          const reverse = await txn.get("feishu:user:" + owner);
+          if (!reverse || reverse.app_id !== appId || reverse.open_id !== open) return { ok: false, conflict: true, msg: "身份映射不一致，已拒绝读取" };
           return { ok: true, bound: true, user_id: String(owner) };
         }
         if (action === "feishu-identity-lookup-user") {
           if (!validUser(user)) return { ok: false, msg: "聚合体账号无效" };
-          const linkedOpen = await txn.get("feishu:user:" + user);
-          if (!linkedOpen) return { ok: true, bound: false, open_id: "" };
-          if (await txn.get("feishu:open:" + linkedOpen) !== user) return { ok: false, conflict: true, msg: "身份映射不一致，已拒绝读取" };
-          return { ok: true, bound: true, open_id: String(linkedOpen) };
+          const linked = await txn.get("feishu:user:" + user);
+          if (!linked) return { ok: true, bound: false, open_id: "", app_id: "" };
+          if (!validApp(String(linked.app_id || "")) || !validOpen(String(linked.open_id || "")) || await txn.get("feishu:open:" + linked.app_id + ":" + linked.open_id) !== user) return { ok: false, conflict: true, msg: "身份映射不一致，已拒绝读取" };
+          return { ok: true, bound: true, open_id: String(linked.open_id), app_id: String(linked.app_id) };
         }
         if (action === "feishu-identity-redeem") {
-          if (!validOpen(open) || !validHash(hash)) return { ok: false, msg: "绑定请求无效" };
+          const appId = String(body.app_id || "").trim();
+          if (!validApp(appId) || !validOpen(open) || !validHash(hash)) return { ok: false, msg: "绑定请求无效" };
           const pendingCodeKey = "feishu:pending:code:" + hash, challenge = await txn.get(pendingCodeKey);
           if (!challenge || Number(challenge.expires_at || 0) <= now) {
             if (challenge) {
@@ -12285,28 +12289,29 @@ export class CodeClaimDO {
           }
           const challengeUser = String(challenge.user_id || ""), pendingUserKey = "feishu:pending:user:" + challengeUser;
           if (!validUser(challengeUser) || await txn.get(pendingUserKey) !== hash) return { ok: false, expired: true, msg: "绑定码已失效" };
-          const openKey = "feishu:open:" + open, userKey = "feishu:user:" + challengeUser;
+          const openKey = "feishu:open:" + appId + ":" + open, userKey = "feishu:user:" + challengeUser;
           const byOpen = await txn.get(openKey), byUser = await txn.get(userKey);
           if (byOpen && byOpen !== challengeUser) {
             await txn.delete(pendingCodeKey); await txn.delete(pendingUserKey);
             return { ok: false, conflict: "open_id_bound", msg: "飞书账号已绑定其他聚合体账号" };
           }
-          if (byUser && byUser !== open) {
+          if (byUser && (byUser.app_id !== appId || byUser.open_id !== open)) {
             await txn.delete(pendingCodeKey); await txn.delete(pendingUserKey);
             return { ok: false, conflict: "user_bound", msg: "聚合体账号已绑定其他飞书账号" };
           }
           await txn.put(openKey, challengeUser);
-          await txn.put(userKey, open);
+          await txn.put(userKey, { app_id: appId, open_id: open });
           await txn.delete(pendingCodeKey);
           await txn.delete(pendingUserKey);
           return { ok: true, bound: true, already: byOpen === challengeUser && byUser === open };
         }
         if (action === "feishu-identity-unbind") {
           if (!validUser(user)) return { ok: false, msg: "聚合体账号无效" };
-          const userKey = "feishu:user:" + user, linkedOpen = await txn.get(userKey);
-          if (linkedOpen) {
-            if (await txn.get("feishu:open:" + linkedOpen) !== user) return { ok: false, conflict: true, msg: "身份映射不一致，拒绝解除" };
-            await txn.delete("feishu:open:" + linkedOpen);
+          const userKey = "feishu:user:" + user, linked = await txn.get(userKey);
+          if (linked) {
+            const appId = String(linked.app_id || ""), linkedOpen = String(linked.open_id || "");
+            if (!validApp(appId) || !validOpen(linkedOpen) || await txn.get("feishu:open:" + appId + ":" + linkedOpen) !== user) return { ok: false, conflict: true, msg: "身份映射不一致，拒绝解除" };
+            await txn.delete("feishu:open:" + appId + ":" + linkedOpen);
             await txn.delete(userKey);
           }
           const pendingUserKey = "feishu:pending:user:" + user, pendingHash = await txn.get(pendingUserKey);
