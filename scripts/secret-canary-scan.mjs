@@ -2,7 +2,7 @@
 'use strict';
 import fs from 'node:fs';
 import path from 'node:path';
-const canaries = [...new Set([process.env.SECRET_CANARY, process.env.OPENMANUS_USER_TOKEN, process.env.GH_TOKEN].filter(value => typeof value === 'string' && value.length >= 16))];
+const canaries = [...new Set([process.env.SECRET_CANARY, process.env.OPENMANUS_USER_TOKEN, process.env.GH_TOKEN, process.env.OPENROUTER_KEYS, process.env.WORKBENCH_E2E_SECRET, process.env.WORKER_TEST_TOKEN, process.env.BOOTSTRAP_SECRET].filter(value => typeof value === 'string' && value.length >= 16))];
 if (!canaries.length) {
   console.error('FAIL: SECRET_CANARY is missing or too short; refusing to publish outputs.');
   process.exit(2);
