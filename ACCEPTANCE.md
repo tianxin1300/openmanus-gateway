@@ -1532,3 +1532,8 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 因此第7项仍 OPEN，PR #319 仍 Draft / 未合并；不把自动化主流程 success 扩大解释为秘密隔离完整验收。
 - PR #324 最新 head `08639b46151023aafd27ea1cba40be2083ee28d9` 的 test-project [46795746336](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46795746336) 查询时仍 in_progress；其分支预览 [46795774344](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46795774344) 在 Wrangler Pages 部署调用收到 Cloudflare HTTP 503 `no healthy upstream`，部署后的 HTTP/Playwright 检查 skipped。此为 Cloudflare API 服务端可用性阻断，不是代码 Build 失败；最新 head 不可记为完整验收通过。
 - 本轮无 main 合并、无生产部署、无 `worker.js` 修改。
+
+
+## 2026-12-02 02:38 UTC — PR #319 最新 main 集成门禁
+
+PR #319 当前 base SHA 为 `6924365321b0c630ca5635408c4e723c8b849743`，当前 main 为 `796875966c049e8ad1b7c0e34f33389445e03123`，相差两个 main commits：PR #314 的 `d106010` 和诊断提交 `7968759`。PR #319 与 PR #314 都改动 `.github/scripts/issue-agent.mjs` 和 `tests/code-mode-providers.test.cjs`；PR #319 分支的 Issue Agent 仍为旧 Contents API 读取实现，main 已包含 Git Blob SHA 读取大文件的修复。因此 Run [46794694806](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46794694806) 的 success 仅对旧 base 成立，不能代表最新 main 集成后验收。必须先同步 main、解决重叠文件差异并重跑完整 CI，再判断秘密隔离 PR 是否具备合并条件。当前不合并 PR #319、不改 main、不部署生产。
