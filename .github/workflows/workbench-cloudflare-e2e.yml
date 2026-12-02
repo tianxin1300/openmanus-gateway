@@ -124,6 +124,28 @@ jobs:
           echo "WORKER_URL=$WORKER_URL" >> "$GITHUB_ENV"
           echo "Isolated Worker deployed: $WORKER_URL"
 
+      - name: Prove canary leak rejection before output publication
+        id: canary-failure-probe
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PROBE_DIR="$RUNNER_TEMP/secret-canary-failure-probe"
+          mkdir -p "$PROBE_DIR"
+          printf '%s' "$SECRET_CANARY" > "$PROBE_DIR/intentional-leak.fixture"
+          set +e
+          node scripts/secret-canary-scan.mjs --paths "$PROBE_DIR" > /tmp/secret-canary-probe.log 2>&1
+          SCAN_STATUS=$?
+          set -e
+          if [ "$SCAN_STATUS" -ne 1 ]; then
+            echo "::error::Canary scanner did not reject the intentional leak with exit 1."
+            exit 2
+          fi
+          echo "blocked=true" >> "$GITHUB_OUTPUT"
+          echo "::notice::Canary scanner correctly blocked the intentional leak; fixture contents were withheld."
+          # Deliberately fail this step so the always-run cleanup path is exercised.
+          exit 1
+
       - name: Run real Cloudflare Worker route, KV, and Durable Object E2E
         env:
           WORKER_URL: ${{ env.WORKER_URL }}
@@ -148,6 +170,7 @@ jobs:
           exit "$E2E_STATUS"
 
       - name: Clean isolated Worker, Durable Objects, and KV
+        id: cleanup
         if: always()
         shell: bash
         env:
@@ -155,6 +178,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
+          rm -rf "$RUNNER_TEMP/secret-canary-failure-probe"
           if [ -z "${WORKER_NAME:-}" ]; then
             echo "No temporary Cloudflare resources were created."
             exit 0
@@ -202,3 +226,18 @@ jobs:
           rm -f wrangler.e2e.toml wrangler.e2e-cleanup.toml
           if [ "$CLEANUP_FAILED" != "0" ]; then exit 1; fi
           echo "PASS: isolated Worker, Durable Object classes, and KV namespace cleanup completed."
+
+      - name: Verify canary rejection and cleanup after the intentional failure
+        if: always()
+        shell: bash
+        env:
+          CANARY_BLOCKED: ${{ steps.canary-failure-probe.outputs.blocked }}
+          CANARY_PROBE_OUTCOME: ${{ steps.canary-failure-probe.outcome }}
+          CLEANUP_OUTCOME: ${{ steps.cleanup.outcome }}
+        run: |
+          set -euo pipefail
+          test "$CANARY_BLOCKED" = "true"
+          test "$CANARY_PROBE_OUTCOME" = "failure"
+          test "$CLEANUP_OUTCOME" = "success"
+          test ! -e "$RUNNER_TEMP/secret-canary-failure-probe"
+          echo "PASS: canary leak was blocked, cleanup ran after the intentional failed step, and fixture was removed."
