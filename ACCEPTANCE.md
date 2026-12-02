@@ -1580,3 +1580,12 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 此前 run [46893717756](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46893717756) 中，前四轮回忆/纠正通过，但第五次独立规划请求超时；因此将规划约束合并到首轮提示，减少一次模型调用后通过。失败尝试保留为证据，不覆盖为成功。
 - Worker Preview 与 KV 清理：[46894791922](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46894791922) success；Cloudflare 资源已删除并复核，Deployment 状态 inactive。
 - 本次只验证 `/api/chat` / `runWorkChat()` 的显式历史注入，不宣称整个主聊天、飞书、项目记忆和代码工作台已经统一为单一长期记忆系统。
+
+
+### 生产部署授权入口（2026-12-02）
+- 新增独立工作流 `.github/workflows/authorize-production-deploy.yml`，仅监听 PR #77 的评论；只有仓库所有者本人发送精确格式 `/deploy-production <40位main SHA> CONFIRM` 才会继续。
+- 工作流实时核对 SHA 必须等于当前 `main` HEAD，并要求 `test-project` 对完全相同 SHA 有成功的 push 或 workflow_dispatch 记录；任一条件不满足即拒绝。
+- 通过后只调用既有 `deploy-project.yml` 与 `deploy-worker.yml`，两者均固定传入同一个已验收 SHA，不部署浮动的 main 分支。
+- 使用现有 `DISPATCH_TOKEN` Secret；不读取、不打印 Token。不会改变既有受保护的生产工作流，也不放宽通用 dispatch relay 的权限。
+- 此入口只负责授权并触发部署；部署后仍须单独检查 Pages 与 Worker 的运行结果和线上 HTTP 健康状态。PR 合并和工作流通过之前，不代表生产已部署。
+- 验收方式：非 owner、错误确认格式、非当前 main SHA、缺少同 SHA 成功 CI 均应拒绝；owner + 当前 main SHA + 同 SHA CI 成功才可 dispatch 两个既有生产工作流。
