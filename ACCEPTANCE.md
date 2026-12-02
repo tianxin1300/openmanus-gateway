@@ -1621,3 +1621,13 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 本次确认旧 head 上 7 个失败已在最新代码 head 上清零；Node 测试与构建门禁通过。剩余完整 Preview/设备 E2E 需通过受控调度器的 PR 事件路径补验。
 - 第 2 项剩余结构化契约仍未完成：Verification Result、Delivery Evidence、General Agent Tool Call schema。已检查现有实现：验证运行记录目前直接保存 GitHub Actions 状态字段，运行日志/phase_history 有持久化但无独立版本化验证结果 normalizer；交付历史目前是通用记录行；Agent Function Calling 已有 OpenAI 格式兼容映射，但未见统一严格 tool-call schema。后续必须在现有逻辑上最小补齐，不新建重复执行框架。
 - PR #376 仍未合并；未改 main，未部署生产。
+
+## 2026-12-03 — 第 2 项剩余三类结构化契约实现（待 CI 验证）
+
+- 在现有 `worker.js` 任务记录、GitHub Actions 状态刷新和 Groq Function Calling 路径上增加严格 schema normalizer，没有引入新框架或新的执行循环。
+- Verification Result：版本化 `version: 1` schema，校验 Actions run ID、workflow/ref、40 位 head SHA、状态/结论、HTTPS run URL、更新时间和有界 Job 列表；运行刷新后写入运行记录，并同步到对应任务记录。
+- Delivery Evidence：版本化 `version: 1` schema，绑定 task_id、repo、Workbench 临时分支和 40 位合并 commit SHA，可记录预览状态/链接、PR 链接及验证 run IDs；Workbench 合并成功后写入任务记录。历史证据在后续任务更新时也会重新校验。
+- General Agent Tool Call：校验 OpenAI 兼容工具定义、参数 schema、tool_choice、工具调用 ID/函数名和 JSON object arguments；无效模型调用不再返回给上游。
+- 新增 `tests/structured-output-contracts.test.cjs`，覆盖三类 schema 的合法、非法、越界、未知字段和未声明工具等情况。
+- 当前实现提交：`b261814`、`c9edd6a`、`1f6417f`、`687d231`；测试文件提交：`7550bf0`。上述新测试及 Worker 改动尚未由最新 head 的 CI 运行验证，不计为通过。
+- 本次仍仅修改 PR #376 分支；未合并 main，未部署生产。
