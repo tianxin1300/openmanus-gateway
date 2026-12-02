@@ -383,3 +383,14 @@
 
 - 第二批跨入口接入：`codeWorkbenchWithLock` 在既有 CODE_CLAIMS 项目锁之外，再获取共享 Runner 的 repo/ref 锁；心跳同时续租两把锁，任一续租失败即 abort；释放任一锁未确认都报告不确定状态。auto-debug repair 的文件读取/模型生成/写入/重新验证派发全过程包在同一 Workbench 锁内，防止与同分支 verify/deploy/save 竞态。
 - 当前仍未实现 FIFO 队列；互斥冲突仍 409。Preview workflow 的完整部署生命周期仍未被 Runner 锁覆盖；本批只覆盖 Preview dispatch 调用期间。
+
+
+## 2026-12-02 — 第 1 项 AI 任务清单首批验收与合并；修复合并后 CI 扫描边界
+
+- PR #348（`fix/atomic-task-manifest-20261202`）提交 SHA：`788a48710e14469ed481bf37738d6fc21d9aba14`；已 squash 合并，merge SHA：`c115c893cb82dd9d2c98b02146c33acac4a246a9`。
+- PR 完整验收 Run [46882319083](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46882319083)：Node 测试 739/739 通过、Build 成功；Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9 E2E 全部成功；秘密输出扫描和 Artifact 上传成功；GitHub 生命周期 E2E、Workbench merge transaction E2E 成功。
+- 独立 Branch Preview Run [46882374518](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46882374518)：临时 Pages 部署成功；部署 URL `https://56612088.zhineng-et5.pages.dev`，curl 首次 404 后第二次 HTTP 200；Playwright readiness 连续稳定通过。分支诊断别名 `https://fix-atomic-task-manifest-202.zhineng-et5.pages.dev`。
+- PR check：Cloudflare Pages、Workers Build、test-project、branch-preview 均 success。Playwright artifact：`workbench-playwright-46882319083-1`（239296 bytes）。
+- 首轮 Run [46882083628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46882083628) 失败的 7 个测试已从原始日志定位：任务清单新增逻辑的测试 harness 未模拟 task_manifest、isolated Workbench tests 缺 codeTaskLoad stub、测试 VM 提取 async 函数时漏掉 async 关键字、路径门禁顺序断言未跟随实际入口。修复后最终 PR Run 全绿；失败 run 不计通过。
+- 合并后 main Run [46884195456](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46884195456) 的 739/739 Node 测试和 Build 均成功，但 post-test secret artifact scan 因 push 事件跳过 PR-only Preview/E2E 后，仍把不存在的 test-results / playwright-report / Preview log 作为扫描输入而失败（ENOENT）。这不是秘密泄露或测试失败；本修复 PR 对扫描器输入改为只扫描实际存在的输出，同时始终扫描 GitHub Step Summary，并保留无任何可扫描输出时 fail-closed。
+- **第 1 项仍未整体销项：**PR #348 只覆盖 AI 代码编辑任务的 manifest；手动 Workbench 分支任务还没有明确 objective/allowed_paths 的创建与锁定入口，仍需下一批补齐。当前审计状态继续标记为部分完成。
