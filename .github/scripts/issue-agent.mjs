@@ -292,7 +292,7 @@ async function main() {
     if (!files.length) throw new Error("模型选择的仓库文件均无法读取；不把无上下文回复标记为完成");
     log("repo_context_loaded", { issue: issue.number, ref: snapshot.ref, paths: files.map(file => file.path), matched_terms: [...new Set(files.flatMap(file => file.matchedTerms))], fallback_files: files.filter(file => file.fallback).map(file => file.path) });
     const contextMessages = [
-      { role: "assistant", content: "【GitHub API 只读仓库快照】仓库：" + repository + "；分支：" + snapshot.ref + "；Tree SHA：" + snapshot.treeSha + "。以下文件内容来自 GitHub Contents API，未做模型推测。" }
+      { role: "assistant", content: "【GitHub API 只读仓库快照】仓库：" + repository + "；分支：" + snapshot.ref + "；Tree SHA：" + snapshot.treeSha + "。以下文件内容来自 GitHub Git Blobs API，按 tree 中的 blob SHA 精确读取，未做模型推测。" }
     ];
     for (const file of files) {
       for (const [index, chunk] of (file.chunks || []).slice(0, 5).entries()) {
