@@ -53,9 +53,10 @@ jobs:
             --data "$(python3 -c 'import json,os; print(json.dumps({"title":os.environ["KV_TITLE"]}))')")"
           KV_NAMESPACE_ID="$(printf '%s' "$KV_RESPONSE" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("success"), d.get("errors"); print(d["result"]["id"])')"
           WORKER_TEST_TOKEN="$(openssl rand -hex 32)"
-          WORKBENCH_E2E_SECRET="$(openssl rand -hex 32)"
           SECRET_CANARY="$(openssl rand -hex 32)"
           echo "::add-mask::$SECRET_CANARY"
+          # Reuse the unique canary as the isolated Workbench auth secret so the real credential is scanned.
+          WORKBENCH_E2E_SECRET="$SECRET_CANARY"
           # Register both generated credentials with the runner before they can
           # enter GITHUB_ENV, process environments, or any tool output.
           echo "::add-mask::$WORKER_TEST_TOKEN"
