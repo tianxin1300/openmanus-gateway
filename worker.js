@@ -1124,6 +1124,17 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
     }
     return { ok: true, merged: true, branch_deleted: true, branch: record.branch, cleanup_retry: true };
   }
+  const taskId = codeTaskId(record.task_id);
+  let taskRecord = null;
+  if (taskId) {
+    try { taskRecord = await codeTaskLoad(env, user, repo, taskId); }
+    catch { return { ok: false, status: 403, manifest_violation: true, msg: "任务范围清单读取失败，已阻止合并。" }; }
+    if (!taskRecord) return { ok: false, status: 403, manifest_violation: true, msg: "当前临时分支缺少可验证的任务记录，已阻止合并。" };
+  }
+  const enforceManifest = !!(taskRecord && (taskRecord.execution_mode === "ai_code" || taskRecord.task_manifest));
+  if (taskRecord && taskRecord.execution_mode === "ai_code" && !taskRecord.task_manifest) {
+    return { ok: false, status: 403, manifest_violation: true, msg: "AI 代码任务缺少创建时锁定的范围清单，已阻止合并。" };
+  }
   const compareUrl = "https://api.github.com/repos/" + repo + "/compare/" + encodeURIComponent(record.baseBranch) + "..." + encodeURIComponent(record.branch);
   let compared = await codeGhApi(env, compareUrl);
   if (!compared.ok) return { ok: false, msg: "读取待合并改动失败：" + compared.msg };
@@ -1138,6 +1149,9 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
       }
       const fileGuard = codePushGuard(env, user, repo, candidate);
       if (fileGuard) return { ok: false, msg: "文件 " + candidate + " 不允许合并：" + fileGuard };
+      if (enforceManifest && !codeTaskManifestAllowsPath(taskRecord.task_manifest, candidate)) {
+        return { ok: false, status: 403, manifest_violation: true, msg: "文件 " + candidate + " 不属于任务创建时锁定的 allowed_paths，已阻止合并。" };
+      }
     }
   }
   if (Array.isArray(body.accepted_paths)) {
@@ -1154,6 +1168,13 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
     if (!compared.ok) return { ok: false, msg: "重新读取待合并改动失败：" + compared.msg };
     fileChanges = Array.isArray(compared.data && compared.data.files) ? compared.data.files : [];
     files = fileChanges.map((f) => f.filename);
+    if (enforceManifest) {
+      for (const change of fileChanges) {
+        for (const candidate of [String(change.filename || ""), String(change.previous_filename || "")].filter(Boolean)) {
+          if (!codeTaskManifestAllowsPath(taskRecord.task_manifest, candidate)) return { ok: false, status: 403, manifest_violation: true, msg: "重新审核后发现任务范围外文件，已阻止合并：" + candidate };
+        }
+      }
+    }
   }
   if (!files.length) {
     const deleted = await codeDeleteBranch(env, repo, record.branch);

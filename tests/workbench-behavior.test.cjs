@@ -338,6 +338,8 @@ function mergeHarness(options = {}) {
     codeRepoOk: () => true,
     codePushGuard: (_env, _user, _repo, filePath) => options.guard && options.guard(filePath) || "",
     codeWorkbenchBranchKey: () => branchKey,
+    codeTaskLoad: async () => options.taskRecord || null,
+    codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target),
     codeGitRefUrl: (_repo, ref) => "ref:" + ref,
     codeGhApi: async (_env, url) => {
       calls.gh.push(url);
@@ -366,6 +368,61 @@ function mergeHarness(options = {}) {
   });
   return { merge, kv, calls, record };
 }
+
+test("WB-MERGE-MANIFEST-01: AI task merge rejects files outside its locked manifest", async () => {
+  const h = mergeHarness({
+    record: { task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha },
+    taskRecord: { execution_mode: "ai_code", task_manifest: { allowed_paths: ["src/allowed.js"] } },
+    compares: [[{ filename: "src/escape.js" }]]
+  });
+  const result = await h.merge({ KV: h.kv }, user, { repo, branch, task_id: "task-12345678" });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+  assert.equal(result.manifest_violation, true);
+  assert.equal(h.calls.merges.length, 0);
+});
+
+test("WB-MERGE-MANIFEST-02: renamed paths must both remain inside the locked manifest", async () => {
+  const h = mergeHarness({
+    record: { task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha },
+    taskRecord: { execution_mode: "ai_code", task_manifest: { allowed_paths: ["src/new.js"] } },
+    compares: [[{ filename: "src/new.js", previous_filename: "src/outside.js" }]]
+  });
+  const result = await h.merge({ KV: h.kv }, user, { repo, branch, task_id: "task-12345678" });
+  assert.equal(result.ok, false);
+  assert.equal(result.manifest_violation, true);
+  assert.equal(h.calls.merges.length, 0);
+});
+
+test("WB-MERGE-MANIFEST-03: a changed compare diff is rechecked after file rejection", async () => {
+  const h = mergeHarness({
+    record: { task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha },
+    taskRecord: { execution_mode: "ai_code", task_manifest: { allowed_paths: ["src/keep.js", "src/reject.js"] } },
+    compares: [
+      [{ filename: "src/keep.js" }, { filename: "src/reject.js" }],
+      [{ filename: "src/keep.js" }, { filename: "src/injected.js" }]
+    ]
+  });
+  const result = await h.merge({ KV: h.kv }, user, {
+    repo, branch, task_id: "task-12345678", accepted_paths: ["src/keep.js"], confirm_delete: true
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.manifest_violation, true);
+  assert.equal(h.calls.rejects.length, 1);
+  assert.equal(h.calls.merges.length, 0);
+});
+
+test("WB-MERGE-MANIFEST-04: an AI task without a persisted manifest fails closed", async () => {
+  const h = mergeHarness({
+    record: { task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha },
+    taskRecord: { execution_mode: "ai_code" }
+  });
+  const result = await h.merge({ KV: h.kv }, user, { repo, branch, task_id: "task-12345678" });
+  assert.equal(result.ok, false);
+  assert.equal(result.manifest_violation, true);
+  assert.equal(h.calls.gh.length, 0);
+  assert.equal(h.calls.merges.length, 0);
+});
 
 test("WB-MERGE-01: a base branch advanced after branch creation blocks merge", async () => {
   const h = mergeHarness({ currentBaseSha: "d".repeat(40) });
