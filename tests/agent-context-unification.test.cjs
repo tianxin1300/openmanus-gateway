@@ -107,3 +107,17 @@ test('UCK-CTX-006: OpenAI-compatible chat uses the same context builder for tool
   assert.doesNotMatch(worker, /lm1 = await lmLoad\(env, lmUser\)/);
   assert.match(worker, /lmSaveTurn\(env, lmUser,/);
 });
+
+
+test('UCK-CTX-007: scheduled tasks resolve their owner from the storage key and use shared user context', () => {
+  const promptStart = worker.indexOf('async function execTaskPrompt(t, env, user)');
+  const promptEnd = worker.indexOf('async function runDueTasks', promptStart);
+  const dueStart = promptEnd;
+  const dueEnd = worker.indexOf('/* ===== EXP_CORE', dueStart);
+  assert.ok(promptStart >= 0 && promptEnd > promptStart && dueEnd > dueStart);
+  const prompt = worker.slice(promptStart, promptEnd);
+  const due = worker.slice(dueStart, dueEnd);
+  assert.match(prompt, /agentContextBuild\\(env, \\{ user, channel: "schedule"/);
+  assert.match(due, /const taskUser = String\\(k\\.name \\|\\| ""\\)\\.startsWith\\("tasks:"\\)/);
+  assert.match(due, /execTaskPrompt\\(t, env, taskUser\\)/);
+});
