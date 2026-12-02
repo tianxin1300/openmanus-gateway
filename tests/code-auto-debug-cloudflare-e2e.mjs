@@ -137,7 +137,7 @@ if (!chatReply || /未登录|CODE_REPOS 授权白名单/.test(chatReply)) {
   throw new Error('Homepage chat completion did not hand the request to Code Mode: ' + chatReply.slice(0, 400));
 }
 console.log('PASS: real OpenAI-compatible homepage chat completion entered the selected project Agent.');
-const overview = await api('/api/code/project-context?repo=' + encodeURIComponent(repo));
+const overview = await api('/api/code/project-context?repo=' + encodeURIComponent(repo), { retryTransient: true });
 if (!overview.ok || !overview.context || overview.context.path !== 'PROJECT_CONTEXT.md') {
   throw new Error('Real Worker did not persist and expose PROJECT_CONTEXT.md before Agent execution');
 }
