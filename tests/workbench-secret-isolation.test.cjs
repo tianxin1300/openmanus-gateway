@@ -22,13 +22,15 @@ test('generated Worker test credentials are masked before any environment or too
 });
 
 test('the E2E shared secret is masked and uploaded as a Wrangler secret, never a plaintext Worker var', () => {
-  const secretCreated = workflow.indexOf('WORKBENCH_E2E_SECRET="$(openssl rand -hex 32)"');
+  const secretCreated = workflow.indexOf('WORKBENCH_E2E_SECRET="$SECRET_CANARY"');
+  const canaryMasked = workflow.indexOf('echo "::add-mask::$SECRET_CANARY"');
   const secretMasked = workflow.indexOf('echo "::add-mask::$WORKBENCH_E2E_SECRET"');
   const secretUploaded = workflow.indexOf('printf \'%s\' "$WORKBENCH_E2E_SECRET" | npx --yes wrangler@4 secret put WORKBENCH_E2E_SECRET --config wrangler.e2e.toml');
   const varsStart = workflow.indexOf('[vars]');
   const varsEnd = workflow.indexOf('[[kv_namespaces]]', varsStart);
-  assert.ok(secretCreated >= 0, 'E2E shared secret must be generated');
-  assert.ok(secretMasked > secretCreated, 'E2E shared secret must be masked immediately after generation');
+  assert.ok(secretCreated >= 0, 'E2E shared secret must reuse the unique canary');
+  assert.ok(canaryMasked >= 0 && secretCreated > canaryMasked, 'canary must be masked before becoming the Worker auth secret');
+  assert.ok(secretMasked > secretCreated, 'E2E shared secret must be masked before persistence');
   assert.ok(secretUploaded > secretMasked, 'E2E shared secret must be passed to Wrangler over stdin after masking');
   assert.ok(varsStart >= 0 && varsEnd > varsStart, 'Worker vars block must exist');
   assert.doesNotMatch(workflow.slice(varsStart, varsEnd), /WORKBENCH_E2E_SECRET\s*=/,
@@ -69,7 +71,9 @@ test('code-auto-debug masks generated credentials before persistence and never p
     ['Worker bearer token', 'WORKER_TEST_TOKEN'],
     ['bootstrap secret', 'BOOTSTRAP_SECRET']
   ]) {
-    const created = autoDebugWorkflow.indexOf(`${variable}="$(openssl rand -hex 32)"`);
+    const created = variable === 'BOOTSTRAP_SECRET'
+      ? autoDebugWorkflow.indexOf('BOOTSTRAP_SECRET="$SECRET_CANARY"')
+      : autoDebugWorkflow.indexOf(`${variable}="$(openssl rand -hex 32)"`);
     const masked = autoDebugWorkflow.indexOf(`echo "::add-mask::$${variable}"`);
     const persisted = autoDebugWorkflow.indexOf(`echo "${variable}=$${variable}" >> "$GITHUB_ENV"`);
     assert.ok(created >= 0, `${name} must be generated`);
