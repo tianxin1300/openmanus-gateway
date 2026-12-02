@@ -419,3 +419,5 @@
 - 首次接入手动任务 Manifest 的 CI Run [46918209799](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46918209799) 暴露 6 个旧 Workbench 测试夹具未提供新建任务必需的 objective/allowed_paths，日志同时显示测试 VM 未注入 codeTaskManifestNormalize。新增创建行为测试本身通过（WB-MANIFEST-CREATE-01/02）；失败不是运行时服务异常。已将既有验收夹具改为明确任务输入，并补齐测试 VM 的 Manifest 规范化/路径判定依赖，等待下一 SHA 重跑。
 - 随后将清单门禁扩展到所有 Workbench 任务（不仅 ai_code）：当前分支读取必须验证持久化 Manifest；手动保存接口在任何 GitHub 文件读取/写入前要求任务记录与清单存在且目标路径在 allowed_paths；最终合并入口对所有带 task_id 的 Workbench 任务 fail-closed，比较 filename 与 previous_filename。新增手动任务缺失清单合并拒绝、越界保存拒绝、缺失清单保存拒绝测试。
 - 目前最新修复仍在 PR #367 独立分支，未合并；本批尚未取得全量 CI/四设备 E2E/独立 Preview 通过证据，不能关闭第 1 项。
+
+- 第二轮 Run [46919426318](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46919426318) 从 747/753 通过收敛到 4 个测试失败：1 个保存 CAS 夹具未把 app.js 纳入测试清单，1 个既有 merge 幂等夹具仍返回空任务记录，1 个并发创建测试 harness 的任务记录/manifest fixture 未对齐，1 个旧保存行为测试缺少 codeTaskLoad 依赖。新增的 MANIFEST-CREATE 与 MANIFEST-MERGE/手动保存安全测试均通过。现已按失败日志修正测试夹具，未放宽生产门禁，等待最新 SHA 的完整回归。
