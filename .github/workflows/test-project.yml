@@ -258,9 +258,10 @@ jobs:
           if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
             SCAN_PATHS+=("$GITHUB_STEP_SUMMARY")
           fi
-          SUMMARY_DIR="$(dirname "${GITHUB_STEP_SUMMARY:-$RUNNER_TEMP/summary}")"
-          if [ -d "$SUMMARY_DIR/_runner_file_commands" ]; then
-            SCAN_PATHS+=("$SUMMARY_DIR/_runner_file_commands")
+          SUMMARY_DIR="$(dirname "$GITHUB_STEP_SUMMARY")"
+          for summary in "$SUMMARY_DIR"/step_summary_*; do
+            [ -f "$summary" ] && SCAN_PATHS+=("$summary")
+          done
           fi
           node scripts/secret-canary-scan.mjs --paths "${SCAN_PATHS[@]}"
           echo "safe=true" >> "$GITHUB_OUTPUT"
