@@ -1,4 +1,8 @@
 # AgentOS 统一认知内核（Unified Cognitive Kernel）
+## Cloudflare Actions 权限：**已授权**
+
+> # **仓库已授权 GitHub Actions 使用 Cloudflare API Token 与 Account ID Secrets，且 Cloudflare 构建权限已授权。** 凭据位于 GitHub → Settings → Secrets and variables → Actions，由指定工作流按步骤注入；Token 明文不得进入源码或日志。工作流位置、用途和作用范围统一见 [CLOUDFLARE-ACTIONS-AUTHORIZATION.md](./CLOUDFLARE-ACTIONS-AUTHORIZATION.md)。
+
 
 > 更新时间：2026-12-03  
 > 审计基线：`main` = `84b68614f22fac57f03f40ef39d712d88e9e126f`  
