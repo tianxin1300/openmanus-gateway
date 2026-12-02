@@ -1500,3 +1500,20 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - Playwright artifact `workbench-playwright-46852361800-1` 已成功上传，263146 bytes。
 - PR #333 已合并至 main，squash merge SHA：`5c19f6d7279f2dd24d062d6c6fd6b24e98801923`；main 当前基线以该 SHA 为准。
 - 真实 Cloudflare runtime 仍因此前 KV 配额 429 / Preview 服务异常未完成验证；第 7 项不可仅凭本轮 GitHub CI 绿灯宣告整体验收通过。
+
+
+## 2026-12-02 — 第 8 项并发互斥新增验收契约（进行中）
+
+### CONCURRENCY-DO-01 — Durable Object lease 过期恢复
+自动化测试：`tests/code-mode-providers.test.cjs` — `CONCURRENCY-DO-01: CodeRunnerDO rejects live leases and recovers expired leases`。
+
+覆盖：同一 scope 的有效 lease 阻止第二个 claim；touch 更新 lease；过期 lease 不再阻止新任务；非 owner request_id 不能释放当前锁。
+
+### CONCURRENCY-DO-02 — repo/ref 作用域
+自动化测试：`tests/code-mode-providers.test.cjs` — `CONCURRENCY-DO-02: runner lock identity is shared by repository and ref, not user-wide`。
+
+覆盖：锁身份以规范化 repo 与 ref 构造，不再仅按用户共享；缺少 repo/ref 的请求 fail closed。
+
+**当前限制：** 这两项只验收第一批锁粒度和租约恢复，不代表 FIFO 排队、Workbench/Preview/auto-debug 跨入口互斥或真实 Durable Object 并发 E2E 已完成。相关缺口仍为未通过/未验收。
+
+- CONCURRENCY-DO-03（追加到 persistent runner watchdog 测试）：后台 watchdog 在不依赖浏览器轮询的情况下，必须释放与 repo/ref 作用域一致的 Runner DO 锁；断言核对 DO ID 与 request_id。

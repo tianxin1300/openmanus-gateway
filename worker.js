@@ -1438,7 +1438,11 @@ async function codeRunnerUpdate(env, user, record) {
   return result;
 }
 async function codeRunnerLockCall(env, user, action, payload) {
-  return await codeRunnerCall(env, user, "__parallel_active__", action, payload).catch(() => null);
+  const repo = String(payload && payload.repo || "").trim().toLowerCase();
+  const ref = String(payload && (payload.ref || payload.branch) || "main").trim();
+  if (!repo || !ref || repo.length > 200 || ref.length > 240) return null;
+  // Share the lock across users; serialize only the same repository/ref pair.
+  return await codeRunnerCall(env, "__repo_scope__", "__parallel_active__:" + repo + ":" + ref, action, payload).catch(() => null);
 }
 async function codeRunIndexLoad(env, user, repo) {
   const scope = String(repo || "").trim();
@@ -1733,6 +1737,11 @@ async function codeWorkflowStatus(env, user, keyName, workflow, kind, message) {
   old.preview_url = old.preview_url || (kind === "deploy" ? "https://zhineng-et5.pages.dev" : codeVerifyPreview(env, old.run_id));
   old.state = old.status === "completed" ? (old.conclusion === "success" ? "success" : old.conclusion === "cancelled" ? "cancelled" : "failure") : (old.status === "cancelling" ? "cancelling" : old.status === "queued" ? "queued" : "running");
   old.message = message; await codePersistRun(env, user, old);
+  if (["success", "failure", "cancelled"].includes(old.state)) {
+    await codeRunnerLockCall(env, user, "release", { request_id: old.request_id, repo, ref: old.ref || "main" });
+  } else {
+    await codeRunnerLockCall(env, user, "touch", { request_id: old.request_id, repo, ref: old.ref || "main", updated_at: new Date().toISOString() });
+  }
   return { ok: true, ...old, actions_url: old.run_url || ("https://github.com/" + repo + "/actions/workflows/" + workflow) };
 }
 function codeOwnerGuard(env, user, action) {
@@ -1760,9 +1769,14 @@ async function codeDeployStart(env, user, body) {
   const { repo, ref, task_id: taskId } = context;
   if (ref !== "main") return { ok: false, status: 400, msg: "该部署工作流固定部署生产 main；临时分支请使用独立 Pages Preview，不允许从此入口部署。" };
 
+  const lock = await codeRunnerLockCall(env, user, "claim", { request_id: requestId, repo, ref, started_at: new Date().toISOString(), operation: "deploy" });
+  if (!lock || !lock.ok) return { ok: false, status: 409, msg: lock && lock.msg || "同一仓库分支已有任务，部署未启动", active_request_id: lock && lock.active && lock.active.request_id };
   const api = "https://api.github.com/repos/" + repo + "/actions/workflows/" + CODE_DEPLOY_WORKFLOW + "/dispatches";
   const dispatched = await codeGhApi(env, api, { method: "POST", body: JSON.stringify({ ref, inputs: { request_id: requestId, ref } }), headers: { "Content-Type": "application/json" } });
-  if (!dispatched.ok) return { ok: false, msg: "无法启动部署：" + dispatched.msg, status: dispatched.status };
+  if (!dispatched.ok) {
+    await codeRunnerLockCall(env, user, "release", { request_id: requestId, repo, ref });
+    return { ok: false, msg: "无法启动部署：" + dispatched.msg, status: dispatched.status };
+  }
   const job = { request_id: requestId, task_id: taskId, repo, ref, kind: "deploy", workflow: CODE_DEPLOY_WORKFLOW, started_at: new Date().toISOString(), updated_at: new Date().toISOString(), status: "queued", conclusion: null, run_id: null, run_url: "", actions_url: "https://github.com/" + repo + "/actions/workflows/" + CODE_DEPLOY_WORKFLOW, preview_url: "https://zhineng-et5.pages.dev", error_lines: [], logs: [] };
   if (env.KV) await env.KV.put(codeVerifyKey(user) + ":deploy", JSON.stringify(job), { expirationTtl: 86400 });
   await codePersistRun(env, user, job);
@@ -1804,7 +1818,7 @@ async function codeBothStart(env, user, body) {
       const message = "无法启动" + (kind === "worker" ? "Worker deploy" : "Pages deploy") + "：" + dispatched.msg;
       runs.push({ kind, task_id: taskId, workflow, run_id: null, run_url: "", status: "completed", conclusion: "failure", head_sha: "", logs: [message], error_lines: [message], failed_step: "启动工作流", dispatch_error: message });
       if (!runs.some((x) => x.status === "queued")) {
-        await codeRunnerLockCall(env, user, "release", { request_id: requestId });
+        await codeRunnerLockCall(env, user, "release", { request_id: requestId, repo, ref });
         return { ok: false, msg: message, status: dispatched.status };
       }
       const job = { request_id: requestId, task_id: taskId, repo, ref, kind: "both", workflow: CODE_VERIFY_WORKFLOW, started_at: now, updated_at: now, status: "in_progress", conclusion: null, run_id: null, run_url: "", actions_url: "https://github.com/" + repo + "/actions", preview_url: "https://zhineng-et5.pages.dev", error_lines: [message], logs: [message], failed_step: "启动工作流", runs };
@@ -1870,8 +1884,8 @@ async function codeBothStatus(env, user) {
   old.updated_at = new Date().toISOString();
   old.preview_url = old.preview_url || "https://zhineng-et5.pages.dev";
   if (env.KV) await env.KV.put(key, JSON.stringify(old), { expirationTtl: 86400 });
-  if (["success", "failure", "cancelled"].includes(state)) await codeRunnerLockCall(env, user, "release", { request_id: old.request_id });
-  else await codeRunnerLockCall(env, user, "touch", { request_id: old.request_id, updated_at: old.updated_at });
+  if (["success", "failure", "cancelled"].includes(state)) await codeRunnerLockCall(env, user, "release", { request_id: old.request_id, repo, ref: old.ref || "main" });
+  else await codeRunnerLockCall(env, user, "touch", { request_id: old.request_id, repo, ref: old.ref || "main", updated_at: old.updated_at });
   await codePersistRun(env, user, old);
   return { ok: true, ...old, actions_url: old.run_url || ("https://github.com/" + repo + "/actions") };
 }
@@ -1986,9 +2000,14 @@ async function codeVerifyStart(env, user, body) {
   if (!context.ok) return context;
   const { repo, ref, task_id: taskId } = context;
 
+  const lock = await codeRunnerLockCall(env, user, "claim", { request_id: requestId, repo, ref, started_at: new Date().toISOString(), operation: "verify" });
+  if (!lock || !lock.ok) return { ok: false, status: 409, msg: lock && lock.msg || "同一仓库分支已有任务，验证未启动", active_request_id: lock && lock.active && lock.active.request_id };
   const api = "https://api.github.com/repos/" + repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW + "/dispatches";
   const dispatched = await codeGhApi(env, api, { method: "POST", body: JSON.stringify({ ref, inputs: { request_id: requestId, ref } }), headers: { "Content-Type": "application/json" } });
-  if (!dispatched.ok) return { ok: false, msg: "无法启动验证：" + dispatched.msg, status: dispatched.status };
+  if (!dispatched.ok) {
+    await codeRunnerLockCall(env, user, "release", { request_id: requestId, repo, ref });
+    return { ok: false, msg: "无法启动验证：" + dispatched.msg, status: dispatched.status };
+  }
   const startedAt = new Date().toISOString();
   const job = { request_id: requestId, task_id: taskId, phase: "testing", phase_history: [{ phase: "testing", at: startedAt }], repo, ref, kind: "verify", workflow: CODE_VERIFY_WORKFLOW, started_at: startedAt, status: "queued", conclusion: null, run_id: null, run_url: "", actions_url: "https://github.com/" + repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW, preview_url: codeVerifyPreview(env, ""), error_lines: [] };
   if (env.KV) await env.KV.put(codeVerifyKey(user), JSON.stringify(job), { expirationTtl: 86400 });
@@ -2075,6 +2094,11 @@ async function codeVerifyStatus(env, user) {
   old.state = old.status === "completed" ? (old.conclusion === "success" ? "success" : old.conclusion === "cancelled" ? "cancelled" : "failure") : (old.status === "cancelling" ? "cancelling" : "running");
   if (env.KV) await env.KV.put(codeVerifyKey(user), JSON.stringify(old), { expirationTtl: 86400 });
   await codePersistRun(env, user, old);
+  if (["success", "failure", "cancelled"].includes(old.state)) {
+    await codeRunnerLockCall(env, user, "release", { request_id: old.request_id, repo, ref: old.ref || "main" });
+  } else {
+    await codeRunnerLockCall(env, user, "touch", { request_id: old.request_id, repo, ref: old.ref || "main", updated_at: new Date().toISOString() });
+  }
   return { ok: true, ...old, log_key: codeRunLogKey(old.run_id || old.request_id, user, old.repo || repo), actions_url: old.run_url || ("https://github.com/" + repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW) };
 }
 async function codeRetryRun(env, user, body = {}) {
@@ -2168,7 +2192,7 @@ async function codeRetryRun(env, user, body = {}) {
   const latest = env.KV ? await env.KV.get(key, "json").catch(() => null) : old;
   if (!latest || String(latest.run_id || "") !== runId || latest.status !== "completed" ||
       !["failure", "cancelled", "timed_out", "action_required"].includes(String(latest.conclusion || ""))) {
-    await codeRunnerLockCall(env, user, "release", { request_id: retryLockId });
+    await codeRunnerLockCall(env, user, "release", { request_id: retryLockId, repo, ref: old.ref || "main" });
     return { ok: false, status: 409, msg: "任务状态已变化；该运行已被重试或不再符合重试条件" };
   }
   try {
@@ -2183,7 +2207,7 @@ async function codeRetryRun(env, user, body = {}) {
     await codePersistRun(env, user, latest);
     return { ok: true, ...latest, message: "已请求 GitHub 重跑这次运行中失败的任务，没有创建新的验证任务" };
   } finally {
-    await codeRunnerLockCall(env, user, "release", { request_id: retryLockId });
+    await codeRunnerLockCall(env, user, "release", { request_id: retryLockId, repo, ref: old.ref || "main" });
   }
 }
 async function codeGetFile(env, repo, path, ref) {   // = MCP get_file
@@ -11822,6 +11846,12 @@ export class CodeRunnerDO {
     if (this.state && this.state.storage && this.state.storage.setAlarm) await this.state.storage.setAlarm(Date.now() + 15000);
   }
   async alarm() {
+    const active = await this.storage.get("active");
+    if (active && Number(active.lease_expires_at || 0) <= Date.now()) {
+      await this.storage.delete("active");
+    } else if (active && Number(active.lease_expires_at || 0) > Date.now()) {
+      await this.storage.setAlarm(Number(active.lease_expires_at));
+    }
     const record = await this.load();
     if (!record || record.kind !== "both" || !record.owner_user || !record.repo || !Array.isArray(record.runs)) return;
     if (record.dispatching && Date.now() - Date.parse(record.started_at || 0) < 60000) { await this.scheduleWatch(); return; }
@@ -11902,8 +11932,10 @@ export class CodeRunnerDO {
     if (running) {
       await this.scheduleWatch();
     } else if (this.env.CODE_RUNNER) {
-      const lockId = this.env.CODE_RUNNER.idFromName("runner:" + user + ":__parallel_active__");
-      await this.env.CODE_RUNNER.get(lockId).fetch("https://runner/release", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ request_id: record.request_id }) });
+      const lockRepo = String(record.repo || "").trim().toLowerCase();
+      const lockRef = String(record.ref || "main").trim();
+      const lockId = this.env.CODE_RUNNER.idFromName("runner:__repo_scope__:__parallel_active__:" + lockRepo + ":" + lockRef);
+      await this.env.CODE_RUNNER.get(lockId).fetch("https://runner/release", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ request_id: record.request_id, repo: lockRepo, ref: lockRef }) });
       if (this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
     }
   }
@@ -11912,20 +11944,22 @@ export class CodeRunnerDO {
     if (request.method === "GET" || action === "state") return this.response({ ok: true, runner: await this.load() });
     const body = await request.json().catch(() => ({}));
     if (action === "claim") {
+      const now = Date.now();
       const result = await this.storage.transaction(async (txn) => {
         const active = await txn.get("active");
-        if (active && active.request_id !== body.request_id) return { ok: false, msg: "已有并行任务占用运行锁", active };
-        const next = { ...body, claimed_at: active && active.claimed_at || new Date().toISOString(), updated_at: new Date().toISOString() };
+        if (active && Number(active.lease_expires_at || 0) > now && active.request_id !== body.request_id) return { ok: false, msg: "同一仓库分支已有任务占用运行锁", active };
+        const next = { ...body, claimed_at: active && active.request_id === body.request_id && active.claimed_at || new Date().toISOString(), updated_at: new Date().toISOString(), lease_expires_at: now + 50 * 60 * 1000 };
         await txn.put("active", next);
         return { ok: true, active: next };
       });
+      if (result.ok) await this.scheduleWatch();
       return this.response(result, result.ok ? 200 : 409);
     }
     if (action === "touch") {
       const result = await this.storage.transaction(async (txn) => {
         const active = await txn.get("active");
         if (!active || active.request_id !== body.request_id) return { ok: false, msg: "运行锁不属于当前任务" };
-        const next = { ...active, ...body, updated_at: new Date().toISOString() };
+        const next = { ...active, ...body, updated_at: new Date().toISOString(), lease_expires_at: Date.now() + 50 * 60 * 1000 };
         await txn.put("active", next);
         return { ok: true, active: next };
       });
@@ -11939,6 +11973,7 @@ export class CodeRunnerDO {
         await txn.delete("active");
         return { ok: true, released: true };
       });
+      if (result.ok && result.released && this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
       return this.response(result, result.ok ? 200 : 409);
     }
     if (action === "update") {

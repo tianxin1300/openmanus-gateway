@@ -471,3 +471,24 @@
 - 这次只合并秘密隔离集成批次；没有生产部署，也没有修改 `worker.js` 或 PR #69。
 - Cloudflare 真实 Workbench/Code Auto Debug runtime 验证仍受外部 KV 配额与 Preview 服务阻断，需恢复后单独补证；不得将第 7 项标为整体完成。
 - 后续按批次集中修改、单 commit、单轮完整验证；禁止逐文件连续提交和无差异重复触发 Actions。
+
+
+## 2026-12-02 10:42 UTC — 当前执行授权与第 8 项并发整改接手点
+
+### 长期修改权限（覆盖旧交接冲突）
+- 用户已明确授权：在聚合体既定项目路线/阶段目标内，助手可按任务需要修改前端、后端（包括 `worker.js`）、API、工作流、测试和配套文档；不需要逐次询问文件层面许可。
+- 只允许为既定路线目标、已确认缺口和必要修复实施，不得引入路线外功能。
+- 所有修改先在临时分支；先扫描已有实现和所有相关入口；最小差异；补回归测试；完整验证；失败读日志修复；同步权威 MD。
+- 不直接改 main、不做生产部署、不写入生产资源，除非用户另行明确授权。
+- 这条规则优先于历史对话中对 worker.js 的旧冻结要求。旧冻结记录仅作历史背景，不再是当前权限限制。
+
+### 当前工作分支与第 8 项进度
+- main 基线：`f88a2df7662fe462d890ba95158376407ffc4430`。
+- 临时分支：`fix/concurrency-fifo-and-charter-20261202`。
+- 第一批实现目标：Runner lock 从 user-wide 改为 repo/ref scope；加入 50 分钟 lease、touch 续租和过期 alarm 清理；verify/deploy/both 入口共享该锁。
+- 新增回归：`CONCURRENCY-DO-01/02`。
+- 尚未完成：持久化 FIFO 队列；Workbench branch lock 与 Runner lock 统一；Preview workflow 全生命周期锁；auto-debug repair 写入锁；Actions concurrency 的 scope/backstop；真实 Durable Object 并发 E2E。
+- 第 8 项仍判定为部分实现，不得因第一批代码提交而标记完成。
+- PR #338 Workers Builds check 的 failure 是 Cloudflare 外部构建检查；Pages check 与独立 branch preview 成功。先核对外部失败原因是否为既有 Preview KV 环境配置限制，不能冒充通过或把与本 PR 无关的外部失败误归因于本次扫描修复。
+
+- 后台 watchdog 释放路径已同步到 repo/ref 锁键，并在 `persistent runner watchdog polls GitHub and persists terminal state without browser polling` 增加 DO ID 断言；必须以本次完整 CI 结果确认。
