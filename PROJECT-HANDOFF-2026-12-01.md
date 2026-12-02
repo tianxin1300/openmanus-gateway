@@ -445,3 +445,11 @@
 - 提交前必须检查净差异；无变化不提交。取消的中间 SHA run 不算通过或失败，只记录为重复触发造成的取消。
 - PR #333 当前分支 `integration/secret-isolation-mainline-20261202`，最终 head `79f9af81a45ce78b9443c11e47badbe9a7e0fe02`；test-project run [46799786446](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46799786446) success，branch-preview run [46799820755](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46799820755) success。PR 仍 Draft/Open，未合并；main 和生产环境未修改。
 - 后续工作必须以有效差异、唯一提交和可复核验收证据衡量，不以提交数量或重复 workflow 数量衡量。
+
+
+## 2026-12-02 — Cron preview-smoke 输出面最小修复
+
+- PR #333 基线 head `086390f` 的 test-project 25 步全部成功（run [46801480485](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46801480485)），Branch Preview success（run [46801509853](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46801509853)）。
+- 进一步审计发现 Cron preview-smoke 会把远端 Worker 的错误正文、原始 JSON 和模型回复片段打印到 Actions 日志。未确认实际凭据泄露；该输出面仍应关闭。
+- 本批次移除响应正文输出，只保留状态码/字节数/字符数，并增加回归测试；工作流、测试、审计/验收/交接文档必须一个原子 commit 提交。
+- 该修复不改变模型调用、认证、Issue 状态或生产资源；不代表第 7 项整体完成，Cloudflare runtime 仍需恢复后验证。

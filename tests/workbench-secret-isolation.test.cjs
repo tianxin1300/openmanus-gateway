@@ -243,3 +243,20 @@ test('branch preview workflow scans deployment output before publishing it', () 
   const publish = source.indexOf('cat /tmp/branch-preview-deploy.log', scan);
   assert.ok(capture >= 0 && scan > capture && publish > scan, 'branch preview deploy output must be scanned before printing');
 });
+
+
+test('Cron preview smoke never publishes raw backend response or model content to Actions logs', () => {
+  const cron = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'cron-issue-agent.yml'), 'utf8');
+  const start = cron.indexOf('- name: Verify Cron token can call code-mode endpoint');
+  const end = cron.indexOf('  poll-and-process:', start);
+  assert.ok(start >= 0 && end > start, 'Cron preview smoke step must exist');
+  const smoke = cron.slice(start, end);
+  assert.doesNotMatch(smoke, /jq -r '\.error \/\/ \.choices\[0\]\.message\.content/,
+    'HTTP error response bodies must not be printed to Actions logs');
+  assert.doesNotMatch(smoke, /head -c 1000 \/tmp\/cron-agent-preview\.json/,
+    'successful raw JSON response must not be printed to Actions logs');
+  assert.doesNotMatch(smoke, /printf '%s' "\$ANSWER"/,
+    'unexpected model response content must not be printed to Actions logs');
+  assert.match(smoke, /Preview response bytes:/, 'diagnostics may report response size');
+  assert.match(smoke, /Response characters:/, 'diagnostics may report answer length only');
+});

@@ -330,3 +330,14 @@
 - 中间 SHA 产生的取消运行只作为重复触发的反面证据，不得计入验收次数或作为继续提交的理由。
 - 本规则优先于“持续推进”的速度要求：推进必须以有效差异和单次闭环为单位，不以 commit 数、workflow 数或重复同步记录衡量。
 - 本规则适用于后续所有 PR、临时分支、文档和代码修改；除非用户明确要求拆分独立交付，不得自行拆成多次提交。
+
+
+## 2026-12-02 — Cron 预览联调响应输出面补强
+
+- 对 `.github/workflows/cron-issue-agent.yml` 的 `preview-smoke` 做逐行复核，发现该只读联调步骤会在 HTTP 非 200 时打印响应错误正文、成功时打印原始 JSON，并在意外模型回复时打印回复片段。
+- 这不是已确认的凭据泄露事件；但响应正文来自远端 Worker / 模型服务，不应作为诊断内容直接发布到 Actions 日志。原步骤也没有调用仓库 Secret Canary 扫描器，不能把 GitHub 自动遮罩当成充分保证。
+- 最小修复：保留 HTTP 状态、响应字节数和回复字符数；移除原始响应 JSON、错误正文和模型回复片段的日志输出。响应仍保存在 runner 临时文件并只用于本步骤内的 JSON 解析和固定标记判定，不上传 artifact、不写入 Issue。
+- 新增回归测试，约束 Cron smoke step 不得输出原始 JSON、错误正文或模型回复内容。
+- 本次修复将工作流、回归测试和三份权威文档合并为单一 Git commit；不得拆成逐文件提交。修复提交后只运行一轮完整必需 CI。
+- 修复前基线：PR #333 head `086390fdf85fe8481a445cd94199f5525067b034` 的 test-project run [46801480485](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46801480485) 25 步全部成功；对应 Branch Preview run [46801509853](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46801509853) success。
+- 此项是第 7 项秘密隔离的输出面补强，不代表第 7 项整体验收通过；真实 Cloudflare runtime 仍受配额/服务阻断，需独立恢复验证。

@@ -1474,3 +1474,12 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 不重跑已成功 job；不把 cancelled run 当失败或成功；不为制造进度重复创建 PR/Issue/Preview。
 - 提交前检查净差异，内容已存在或无差异时不提交。每批记录唯一 commit SHA、workflow run ID 和终态。
 - 本轮最终 head `79f9af81a45ce78b9443c11e47badbe9a7e0fe02`：test-project [46799786446](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46799786446) success；branch-preview [46799820755](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46799820755) success。中间 SHA 的取消运行不计入验收。
+
+
+## 2026-12-02 — Cron 预览响应禁止写入 Actions 日志
+
+- 复核发现 Cron `preview-smoke` 原先会打印 HTTP 错误响应正文、成功原始 JSON 和意外模型回复片段。未确认发生实际凭据泄露，但这些远端响应不应直接发布到 Actions 日志。
+- 修复为仅记录 HTTP 状态、响应字节数、回复字符数；响应内容只在 runner 临时文件/进程内用于判定，不输出、不上传 artifact、不写入 Issue。
+- 已增加静态回归测试，防止重新引入原始响应打印。
+- 修复前基线 PR #333 head `086390f`：test-project [46801480485](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46801480485) 25 步 success；Branch Preview [46801509853](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46801509853) success。
+- 此项只关闭一个已识别的输出面风险；第 7 项整体仍待真实 Cloudflare runtime 验证。
