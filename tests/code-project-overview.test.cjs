@@ -144,7 +144,7 @@ function projectTaskHarness(overrides = {}) {
     codePendingRepo: (_env, repo) => repo,
     codeTaskId: value => /^task-[a-z0-9-]+$/.test(String(value || '')) ? String(value) : '',
     codeNewTaskId: () => 'task-generated-fallback',
-    codeTaskRecord: async (...args) => { calls.push(['task.record', ...args]); return { ok: true }; },
+    codeTaskRecord: async (...args) => { calls.push(['task.record', ...args]); const patch = args[4] || {}; return { ok: true, task_manifest: patch.task_manifest || undefined }; },
     codePendingLoad: async () => null,
     codePendingActive: () => false,
     codeFileTree: async (_env, repo, ref) => {
