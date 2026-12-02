@@ -85,3 +85,11 @@ test('WB3-CONTRACT-009: Code Auto Debug retries transient chat-route readiness a
   assert.match(autoDebugE2E, /replaceAll\(secret, '\[redacted-'/);
   assert.match(autoDebugE2E, /Worker API ' \+ path \+ ' returned HTTP/);
 });
+
+test('WB3-CONTRACT-010: branch API retries only the transient Durable Object Worker-not-found response', () => {
+  assert.ok(e2e.includes('const transientDurableObjectWorkerNotFound = response.status === 500'));
+  assert.ok(e2e.includes("path.startsWith('/api/code/branch/')"));
+  assert.ok(e2e.includes('/Worker not found/i.test'));
+  assert.ok(e2e.includes('edgeScriptNotFound || edgePageNotFound || transientDurableObjectWorkerNotFound'));
+  assert.ok(e2e.includes('attempt < 6'));
+});
