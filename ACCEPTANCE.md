@@ -1556,9 +1556,9 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 
 ### 验收边界与状态
 - 初始 stub/构建验证 run [46890966914](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46890966914) success；对应 Pages branch preview run [46891035503](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46891035503) success。它们只覆盖当时的代码 SHA，不等于后续改动或真实模型通过。
-- 真实模型评测已通过 run [46894526125](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46894526125)，隔离资源清理已通过 run [46894791922](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46894791922)。最新完整仓库 CI / 四设备 E2E 仍待本 PR 最新 head 的 Actions 终态。
-- **当前状态：真实模型对话验收通过；完整仓库 CI / 四设备 E2E 待验收；未合并 main，未部署生产。**
-- 只有真实模型评测、全套仓库 CI、Pages/Worker Preview HTTP 200 与验收清单均通过后，才将 PR #353 合并 main 并执行生产 Worker 部署；部署后必须再验证线上 HTTP 200 与模型 API 健康。
+- 真实模型评测已通过 run [46894526125](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46894526125)，隔离资源清理已通过 run [46894791922](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46894791922)。完整仓库 CI / 四设备 E2E 已通过 run [46895039615](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46895039615)，Pages branch preview 已通过 run [46895111254](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46895111254)。
+- **当前状态：PR #353 已合并 main（merge SHA `5e6f7c72660d81e3ffa11464b9583354efb8c34d`）；真实模型验收、746 项单测、构建、四设备 E2E 和 Pages Preview 均通过；生产部署待受限发布通道 PR #354 合并后执行。**
+- PR #353 已完成代码合并。生产 Worker 与 Pages 部署仍需经过 PR #354 的显式授权发布通道；部署后必须再验证线上 HTTP 200 与模型 API 健康。
 
 
 ### 隔离 Preview 首次运行故障记录（2026-12-02）
@@ -1580,3 +1580,13 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 此前 run [46893717756](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46893717756) 中，前四轮回忆/纠正通过，但第五次独立规划请求超时；因此将规划约束合并到首轮提示，减少一次模型调用后通过。失败尝试保留为证据，不覆盖为成功。
 - Worker Preview 与 KV 清理：[46894791922](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46894791922) success；Cloudflare 资源已删除并复核，Deployment 状态 inactive。
 - 本次只验证 `/api/chat` / `runWorkChat()` 的显式历史注入，不宣称整个主聊天、飞书、项目记忆和代码工作台已经统一为单一长期记忆系统。
+
+
+## 2026-12-02 — AgentOS 第一阶段完整 CI 验收通过
+- PR #353 最新代码 head `1c080f31b49d1b89ff1e07449db612df74d5843b) 的完整 CI run [46895039615](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46895039615) success。
+- Node tests：746/746 通过，0 failed、0 skipped；AGENT-DIAG-001..007 全部通过；Build checks success。
+- 设备 E2E：Chromium iPhone 14 在一次 flaky retry 后通过（最终 33 passed）；WebKit iPhone 14 33 passed；WebKit iPhone 13 Pro 33 passed；WebKit iPad 9th generation 33 passed。
+- GitHub branch/PR lifecycle E2E、Workbench merge transaction E2E、output scan、Playwright artifacts upload 均通过。
+- Pages branch preview run [46895111254](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46895111254) success；首轮探测短暂 HTTP 404 后重试返回 HTTP 200，Chromium readiness 通过。
+- PR #353 已 squash merge，merge SHA：`5e6f7c72660d81e3ffa11464b9583354efb8c34d`。
+- 生产发布通道仍保持保护：PR #354 将仅允许经授权 relay PR #77 评论、请求 ID `agentos-rollout-YYYYMMDD`、目标 ref `main` 的 Worker/Pages 部署派发；其他生产派发继续拒绝。
