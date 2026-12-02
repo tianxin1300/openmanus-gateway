@@ -460,3 +460,14 @@
 - PR #319 已扩围修复：在 token 生成后立即 mask，先于 KV 写入及 `GITHUB_ENV`；新增静态顺序回归测试。
 - `.github/workflows/code-auto-debug-cloudflare-e2e.yml` 已核实 `WORKER_TEST_TOKEN` / `BOOTSTRAP_SECRET` 的 mask 顺序在环境持久化之前；OpenRouter、GitHub token 通过 Wrangler secret stdin 注入。
 - 新 head `c2ca08a668959e482bb7911da3b1e853d0fee63d` 的 run [46767869132](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46767869132) Node tests/build success，Playwright 与 E2E 正在执行。第7项仍未销项，仍缺 canary 全输出面扫描与真实 Cloudflare runtime E2E。
+
+
+## 2026-12-02 00:14 UTC — PR #319 完整 CI 重验与秘密隔离状态
+
+- PR [#319](https://github.com/tianxin1300/openmanus-gateway/pull/319) 当前 head `c2ca08a668959e482bb7911da3b1e853d0fee63d`。test-project run [46767869132](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46767869132) 已完成且 job success：Node tests、Build checks、独立 Pages Preview HTTP 验证、Chromium iPhone 14、WebKit iPhone 14 / iPhone 13 Pro / iPad 9、GitHub PR lifecycle E2E、Workbench merge transaction E2E 均 success；不再沿用前一次 run 的 pending/skipped 状态。
+- Workbench merge transaction 原始日志证明：临时目标分支合并成功、双 parent/文件树/历史记录校验成功；CAS 并发冲突被拒绝且竞争提交未被覆盖；main SHA 未变化，临时 refs 已清理。
+- Cloudflare Pages PR Preview 成功；Cloudflare Workers PR Preview 评论记录该 head 已部署到独立 preview URL（非生产服务）。这不等于生产部署，也不代替 workflow_dispatch 的真实 Cloudflare runtime E2E。
+- 已复核 main 的 `.github/workflows/code-auto-debug-cloudflare-e2e.yml`：`WORKER_TEST_TOKEN` 与 `BOOTSTRAP_SECRET` 在写入 GITHUB_ENV 前 mask；Wrangler secret 经 stdin 注入。已复核 PR #319 分支的 `deploy-worker-preview.yml`：`goodToken` / `otherToken` 在 KV 写入及 GITHUB_ENV 前 mask。以上仍是静态路径核对，不是完整 canary 输出面扫描。
+- **第7项仍未完成、PR #319 仍 Draft 未合并**：缺唯一随机 canary 对 stdout/stderr/JSON/异常/step summary/artifact/PR 输出面的自动扫描与失败阻断证据；缺 workflow_dispatch 触发的真实 Cloudflare Worker + KV + Durable Object runtime E2E 与资源清理证据。
+- PR #324 的旧 test-project run [46767504337](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46767504337) 结论为 cancelled，不能算通过；本次文档更新后须以新 head 的检查结果重新验收。
+- 用户已澄清：先前复制粘贴带入的“PR #69 不动 / 不做生产部署”不是本轮约束，不应继续作为项目硬边界；是否修改 PR 或部署须按具体任务授权、风险和验证结果决定。此前审计文档中对应两条固定禁令已删除，保留先验证、再按需操作的正常门槛。
