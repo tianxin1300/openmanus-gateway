@@ -46,6 +46,11 @@ test('WB3-CONTRACT-004: Cloudflare runtime E2E is manual-only and provisions dis
   assert.match(workflow, /if:\s*always\(\)/);
 });
 
+test('WB3-CONTRACT-007: Cloudflare Worker readiness allows edge deployment propagation', () => {
+  assert.match(e2e, /attempt <= 60/);
+  assert.match(e2e, /after 120 seconds/);
+});
+
 test('WB3-CONTRACT-006: live KV branch-state assertions wait for propagation after create and discard', () => {
   assert.match(live, /async function waitForCurrent\(worker, repo, predicate, description, timeoutMs = 15000\)/);
   assert.match(live, /waitForCurrent\(worker, repo, \(state\) => state\.active && state\.branch === created\.branch/);
