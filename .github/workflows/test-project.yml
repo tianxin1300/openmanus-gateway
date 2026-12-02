@@ -45,7 +45,7 @@ jobs:
           set -euo pipefail
           SECRET_CANARY="$(openssl rand -hex 32)"
           echo "::add-mask::$SECRET_CANARY"
-          printf 'SECRET_CANARY=%s\\n' "$SECRET_CANARY" >> "$GITHUB_ENV"
+          printf 'SECRET_CANARY=%s\n' "$SECRET_CANARY" >> "$GITHUB_ENV"
 
       - name: Execute tests
         shell: bash
