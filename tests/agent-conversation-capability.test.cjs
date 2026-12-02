@@ -1,0 +1,103 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
+
+function loadAgent({ responses = [], toolResult = { ok: true, text: 'READ_RESULT: alpha=7' } } = {}) {
+  const parseStart = worker.indexOf('function fsAgentParse(');
+  const parseEnd = worker.indexOf('function fsFixJson(', parseStart);
+  const runStart = worker.indexOf('async function runWorkChat(o)');
+  const runEnd = worker.indexOf('function fsAgentSystem(cx)', runStart);
+  assert.ok(parseStart >= 0 && parseEnd > parseStart, 'fsAgentParse exists');
+  assert.ok(runStart >= 0 && runEnd > runStart, 'runWorkChat exists');
+
+  const calls = [];
+  let cursor = 0;
+  const tool = { name: 'read_probe', desc: 'Read-only diagnostic tool', params: '', run: async () => toolResult };
+  const sandbox = {
+    Date, String, Number, Math, JSON, Object, Array, Set, Map, RegExp,
+    WORK_SYSTEM_PROMPT: 'BASE_SYSTEM_PROMPT',
+    FS_AGENT_MAX_STEPS: 6,
+    FS_TOOLS: [tool],
+    fsTables: () => ({ list: [] }),
+    workRuntime: () => 'RUNTIME_CONTEXT',
+    fsAgentSystem: () => 'AGENT_RULES',
+    fsIsWrite: () => false,
+    fsAgentExec: async () => toolResult,
+    fsFixJson: source => source,
+    fsLLMMsgs: async (_env, messages, info, _budget, accept) => {
+      calls.push(JSON.parse(JSON.stringify(messages)));
+      const raw = responses[cursor++] ?? '';
+      if (raw && accept) assert.equal(accept(raw), true, 'test model response must satisfy the production parser contract');
+      info.tried = [];
+      info.from = raw ? 'test-model' : '';
+      return raw;
+    }
+  };
+  vm.runInNewContext(
+    worker.slice(parseStart, parseEnd) +
+    worker.slice(runStart, runEnd) +
+    '\nglobalThis.api = { fsAgentParse, runWorkChat };',
+    sandbox
+  );
+  return { api: sandbox.api, calls, tool };
+}
+
+function context() {
+  return {
+    env: {}, text: '请读取数据并总结', cx: {
+      userText: '请读取数据并总结',
+      deadline: Date.now() + 60000,
+      steps: [], materials: [], links: [], left: () => 60000
+    }
+  };
+}
+
+test('AGENT-DIAG-001: parser accepts tool calls and final replies, including fenced JSON', () => {
+  const { api } = loadAgent();
+  assert.equal(api.fsAgentParse('```json\n{"tool":"read_probe","args":{"q":"alpha"}}\n```').tool, 'read_probe');
+  assert.equal(api.fsAgentParse('{"reply":"完成","task_done":true}').reply, '完成');
+  assert.equal(api.fsAgentParse('not-json { broken').reply, 'not-json { broken');
+});
+
+test('AGENT-DIAG-002: tool results are fed back into the same turn before the final answer', async () => {
+  const { api, calls } = loadAgent({ responses: [
+    '{"tool":"read_probe","args":{"q":"alpha"}}',
+    '{"reply":"读取到 alpha=7。","task_done":true}'
+  ] });
+  const result = await api.runWorkChat(context());
+  assert.equal(result.reply, '读取到 alpha=7。');
+  assert.equal(calls.length, 2);
+  assert.match(calls[1].at(-1).content, /READ_RESULT: alpha=7/);
+  assert.equal(calls[1].at(-1).role, 'user');
+});
+
+test('AGENT-DIAG-003: a new /api/chat turn does not receive prior ordinary conversation turns by default', async () => {
+  const { api, calls } = loadAgent({ responses: ['{"reply":"第一轮答复"}', '{"reply":"第二轮答复"}'] });
+  const first = context();
+  first.text = '我偏好方案甲';
+  first.cx.userText = first.text;
+  await api.runWorkChat(first);
+  const second = context();
+  second.text = '继续刚才的方案';
+  second.cx.userText = second.text;
+  await api.runWorkChat(second);
+  assert.deepEqual(calls[0].map(x => x.role), ['system', 'user']);
+  assert.deepEqual(calls[1].map(x => x.role), ['system', 'user']);
+  assert.equal(calls[1][1].content, '继续刚才的方案');
+  assert.doesNotMatch(JSON.stringify(calls[1]), /我偏好方案甲/);
+});
+
+test('AGENT-DIAG-004: the model/tool loop is bounded by FS_AGENT_MAX_STEPS', async () => {
+  const responses = Array.from({ length: 6 }, () => '{"tool":"read_probe","args":{}}');
+  const { api, calls } = loadAgent({ responses });
+  const result = await api.runWorkChat(context());
+  assert.equal(calls.length, 6);
+  assert.equal(result.steps.length, 6);
+  assert.match(result.reply, /READ_RESULT: alpha=7/);
+});
