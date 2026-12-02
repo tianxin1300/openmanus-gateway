@@ -96,7 +96,8 @@ test('UCK-CTX-005: web and code paths share context; Feishu uses the explicit bi
   const assistEnd = worker.indexOf('const CODE_PROJECTS =', assistStart);
   assert.match(worker.slice(assistStart, assistEnd), /agentContextBuild\(env,/);
   assert.match(worker, /memoryUser:\s*user\s*\|\|\s*""/);
-  assert.match(worker, /const memoryUser = await fsFeishuMemoryUser\(env, openId\)/);\n  assert.match(worker, /openId, memoryUser, channel: "feishu"/);
+  assert.match(worker, /const memoryUser = await fsFeishuMemoryUser\(env, openId\)/);
+  assert.match(worker, /openId, memoryUser, channel: "feishu"/);
 });
 
 
