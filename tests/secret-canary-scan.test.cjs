@@ -48,3 +48,55 @@ test('scanner detects canary in stdout, stderr, JSON, exceptions, summaries, art
     fs.writeFileSync(file, 'safe output');
   }
 });
+
+
+test('scanner fails closed for missing paths, empty directories, and symbolic links', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'secret-canary-paths-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const canary = 'c'.repeat(64);
+  const missing = path.join(root, 'does-not-exist');
+  const missingResult = spawnSync(process.execPath, [scanner, '--paths', missing], {
+    encoding: 'utf8', env: { ...process.env, SECRET_CANARY: canary }
+  });
+  assert.equal(missingResult.status, 2);
+  assert.match(missingResult.stderr, /refusing to publish outputs/);
+
+  const empty = path.join(root, 'empty');
+  fs.mkdirSync(empty);
+  const emptyResult = spawnSync(process.execPath, [scanner, '--paths', empty], {
+    encoding: 'utf8', env: { ...process.env, SECRET_CANARY: canary }
+  });
+  assert.equal(emptyResult.status, 2);
+  assert.match(emptyResult.stderr, /refusing to publish outputs/);
+
+  const target = path.join(root, 'target.log');
+  const link = path.join(root, 'link.log');
+  fs.writeFileSync(target, 'safe output');
+  fs.symlinkSync(target, link);
+  const linkResult = spawnSync(process.execPath, [scanner, '--paths', root], {
+    encoding: 'utf8', env: { ...process.env, SECRET_CANARY: canary }
+  });
+  assert.equal(linkResult.status, 2);
+  assert.match(linkResult.stderr, /refusing to publish outputs/);
+});
+
+test('scanner checks GitHub and Cloudflare tokens and each comma-separated OpenRouter key', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'secret-canary-credentials-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const cases = [
+    { name: 'github-token.log', secret: 'g'.repeat(64), env: { GITHUB_TOKEN: 'g'.repeat(64) } },
+    { name: 'cloudflare-token.log', secret: 'f'.repeat(64), env: { CLOUDFLARE_API_TOKEN: 'f'.repeat(64) } },
+    { name: 'openrouter-key.log', secret: 'o'.repeat(64), env: { OPENROUTER_KEYS: 'first-key-' + 'a'.repeat(48) + ',' + 'o'.repeat(64) } }
+  ];
+  for (const item of cases) {
+    const file = path.join(root, item.name);
+    fs.writeFileSync(file, item.secret);
+    const result = spawnSync(process.execPath, [scanner, '--paths', file], {
+      encoding: 'utf8',
+      env: { ...process.env, SECRET_CANARY: 'c'.repeat(64), ...item.env }
+    });
+    assert.equal(result.status, 1, 'scanner did not block ' + item.name);
+    assert.match(result.stderr, /publication blocked/);
+    assert.doesNotMatch(result.stderr, new RegExp(item.secret));
+  }
+});
