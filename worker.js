@@ -777,7 +777,7 @@ async function codeWorkbenchBranchCurrent(env, user, repo) {
         checkpoint: { base_ref: record.baseBranch || "main", base_sha: baseSha, branch: record.branch, files: {} },
         event: { type: "legacy_branch_linked", branch: record.branch }
       });
-      if (!checkpointRecord || !checkpointRecord.checkpoint) throw new Error("任务检查点未能持久化");
+      if (!checkpointRecord || !checkpointRecord.checkpoint || !checkpointRecord.task_manifest) throw new Error("任务检查点或不可变范围清单未能持久化");
       record.task_id = linkedTaskId;
       await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 });
     } catch (error) {
@@ -808,6 +808,12 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
   const taskId = codeTaskId(body.task_id) || codeNewTaskId();
   const base = codeVerifyRef(body.base || "main");
   if (!env.KV || !codeRepoOk(env, repo) || !base) return { ok: false, msg: "项目仓库、KV 或基线分支不合法" };
+  const objective = String(body.task_objective || "").replace(/\\s+/g, " ").trim();
+  const allowedPaths = Array.isArray(body.allowed_paths) ? body.allowed_paths.map(path => String(path || "").trim()) : [];
+  const taskManifest = codeTaskManifestNormalize({ version: 1, objective, base_ref: base, allowed_paths: allowedPaths,
+    expected_outputs: allowedPaths.map(path => "仅在任务范围内完成：" + path),
+    exit_checks: ["所有新增、修改、删除和重命名路径均属于创建时锁定的 allowed_paths", "任务目标与验收条件完成后才允许合并"] });
+  if (!taskManifest) return { ok: false, status: 400, manifest_violation: true, msg: "创建任务必须提供明确目标和至少一个合法、非敏感的允许文件路径；任务范围不能留空。" };
   const guard = codePushGuard(env, user, repo, "frontend/index.html"); if (guard) return { ok: false, msg: guard };
   const key = codeWorkbenchBranchKey(user, repo);
   const old = await env.KV.get(key, "json").catch(() => null);
@@ -827,14 +833,16 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
             project, status: "running", stage: "branch_linked", branch: old.branch,
             base_branch: old.baseBranch || "main", base_sha: baseSha,
             checkpoint: { base_ref: old.baseBranch || "main", base_sha: baseSha, branch: old.branch, files: {} },
-            event: { type: "legacy_branch_linked", branch: old.branch }
+            task_manifest: taskManifest,
+            event: { type: "legacy_branch_linked", branch: old.branch, manifest_version: taskManifest.version }
           }).catch(() => null);
-          if (!checkpointRecord || !checkpointRecord.checkpoint) return { ok: false, checkpoint_failed: true, branch: old.branch, msg: "现有临时分支的任务检查点无法持久化，已拒绝继续使用。" };
+          if (!checkpointRecord || !checkpointRecord.checkpoint || !checkpointRecord.task_manifest) return { ok: false, checkpoint_failed: true, branch: old.branch, msg: "现有临时分支的任务检查点或不可变范围清单无法持久化，已拒绝继续使用。" };
           old.task_id = taskId;
           await env.KV.put(key, JSON.stringify(old), { expirationTtl: 2592000 });
         } else {
           const existingTask = await codeTaskRecord(env, user, repo, old.task_id, {}).catch(() => null);
           if (!existingTask || !existingTask.checkpoint) return { ok: false, checkpoint_failed: true, branch: old.branch, msg: "现有任务缺少有效检查点，已拒绝继续使用该临时分支。" };
+          if (!existingTask.task_manifest || JSON.stringify(codeTaskManifestNormalize(existingTask.task_manifest)) !== JSON.stringify(taskManifest)) return { ok: false, status: 409, manifest_violation: true, msg: "现有任务的锁定清单与本次请求不一致；不得复用或替换任务范围，请先结束当前任务。" };
         }
         return { ok: true, active: true, existing: true, ...old };
       }
@@ -863,7 +871,8 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
       project, status: "running", stage: "branch_created", branch: record.branch,
       base_branch: record.baseBranch, base_sha: record.baseCommit,
       checkpoint: { base_ref: record.baseBranch, base_sha: record.baseCommit, branch: record.branch, files: {} },
-      event: { type: "branch_created", branch: record.branch, base_sha: record.baseCommit, checkpoint: true }
+      task_manifest: taskManifest,
+      event: { type: "branch_created", branch: record.branch, base_sha: record.baseCommit, checkpoint: true, manifest_version: taskManifest.version }
     });
     if (!checkpointRecord || !checkpointRecord.checkpoint) throw new Error("任务检查点未能持久化");
   } catch (checkpointError) {

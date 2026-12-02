@@ -25,7 +25,7 @@ function loadFunction(name, deps = {}) {
   assert.ok(taskIdDeclaration, "production task ID validator exists");
   const pathOkDeclaration = /^const codePathOk = .*;$/m.exec(workerSource);
   assert.ok(pathOkDeclaration, "production path validator exists");
-  const helperNames = ["codeTaskId", "codeTaskMatches", "codeDeleteConfirmation", "codePathProtected"]
+  const helperNames = ["codeTaskId", "codeTaskMatches", "codeDeleteConfirmation", "codePathProtected", "codeTaskManifestNormalize"]
     .filter(helper => helper !== name);
   const helpers = [taskIdDeclaration[0], pathOkDeclaration[0], ...helperNames.map(sourceFor)].join("\n");
   const sandbox = { URL, Request, Response, Date, console, codeTaskCheckpointSnapshot: async () => null, ...deps };
@@ -82,6 +82,56 @@ const baseSha = "a".repeat(40);
 const headSha = "b".repeat(40);
 const mergeSha = "c".repeat(40);
 const branchKey = "branch-record";
+
+test("WB-MANIFEST-CREATE-01: manual Workbench creation persists a server-normalized immutable scope manifest", async () => {
+  const writes = { branches: 0, taskPatch: null };
+  const create = loadFunction("codeWorkbenchBranchCreateUnlocked", {
+    codeVerifyRef: value => value === "main" ? "main" : "",
+    codeRepoOk: () => true,
+    codePushGuard: () => "",
+    codeWorkbenchBranchKey: () => branchKey,
+    codeCreateTempBranch: async () => { writes.branches++; return { ok: true, branch, base: "main", sha: baseSha }; },
+    codePreviewConfig: () => null,
+    codeTaskRecord: async (_env, _user, _repo, taskId, patch) => {
+      writes.taskPatch = clone(patch);
+      return { task_id: taskId, ...patch, task_manifest: patch.task_manifest, checkpoint: patch.checkpoint };
+    }
+  });
+  const kv = makeKV();
+  const result = await create({ KV: kv }, user, {
+    repo, project: "project", base: "main", task_id: "task-12345678",
+    task_objective: "修复 Workbench 文件保存越界问题",
+    allowed_paths: ["src/workbench.js"]
+  });
+  assert.equal(result.ok, true);
+  assert.equal(writes.branches, 1);
+  assert.equal(writes.taskPatch.task_manifest.objective, "修复 Workbench 文件保存越界问题");
+  assert.deepEqual(Array.from(writes.taskPatch.task_manifest.allowed_paths), ["src/workbench.js"]);
+  assert.equal(writes.taskPatch.task_manifest.base_ref, "main");
+  assert.ok(writes.taskPatch.task_manifest.expected_outputs.length);
+  assert.ok(writes.taskPatch.task_manifest.exit_checks.length);
+  assert.equal(result.task_manifest, undefined, "branch response must not expose internal manifest data");
+});
+
+test("WB-MANIFEST-CREATE-02: manual Workbench creation rejects missing objective or empty/unsafe scope before branch creation", async () => {
+  let branchCreates = 0;
+  const create = loadFunction("codeWorkbenchBranchCreateUnlocked", {
+    codeVerifyRef: value => value === "main" ? "main" : "",
+    codeRepoOk: () => true,
+    codePushGuard: () => "",
+    codeWorkbenchBranchKey: () => branchKey,
+    codeCreateTempBranch: async () => { branchCreates++; return { ok: true, branch, base: "main", sha: baseSha }; },
+    codePreviewConfig: () => null
+  });
+  const env = { KV: makeKV() };
+  const missingObjective = await create(env, user, { repo, project: "project", task_id: "task-12345678", allowed_paths: ["src/a.js"] });
+  const emptyScope = await create(env, user, { repo, project: "project", task_id: "task-12345678", task_objective: "目标" });
+  const unsafeScope = await create(env, user, { repo, project: "project", task_id: "task-12345678", task_objective: "目标", allowed_paths: ["../worker.js"] });
+  assert.equal(missingObjective.ok, false);
+  assert.equal(emptyScope.ok, false);
+  assert.equal(unsafeScope.ok, false);
+  assert.equal(branchCreates, 0);
+});
 
 function standardGuardDeps() {
   return {
