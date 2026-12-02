@@ -120,10 +120,19 @@ test('real E2E workflows scan captured output before publishing logs and preserv
     assert.match(source, /SECRET_CANARY="\$\(openssl rand -hex 32\)"/, file + ' must generate a unique canary');
     assert.match(source, /echo "::add-mask::\$SECRET_CANARY"/, file + ' must mask the canary immediately');
     assert.match(source, /echo "SECRET_CANARY=\$SECRET_CANARY" >> "\$GITHUB_ENV"/, file + ' must pass canary to the scanner');
+    const deployCapture = source.indexOf('> ' + (file === 'workbench-cloudflare-e2e.yml' ? '/tmp/wrangler-e2e-deploy.log' : '/tmp/code-auto-debug-worker-deploy.log') + ' 2>&1');
+    const deployLog = file === 'workbench-cloudflare-e2e.yml' ? '/tmp/wrangler-e2e-deploy.log' : '/tmp/code-auto-debug-worker-deploy.log';
+    const deployScan = source.indexOf('node scripts/secret-canary-scan.mjs --paths ' + deployLog);
+    const deployPrint = source.indexOf('cat ' + deployLog, deployScan);
+    assert.ok(deployCapture >= 0 && deployScan > deployCapture && deployPrint > deployScan, file + ' must scan initial Worker deploy output before printing it');
     const run = source.indexOf('- name: ' + runMarker);
     const scan = source.indexOf('node scripts/secret-canary-scan.mjs --paths "$E2E_OUTPUT"', run);
     const publish = source.indexOf('cat "$E2E_OUTPUT"', scan);
     assert.ok(run >= 0 && scan > run && publish > scan, file + ' must scan captured output before printing it');
+    const cleanupLog = file === 'workbench-cloudflare-e2e.yml' ? '/tmp/wrangler-e2e-cleanup.log' : '/tmp/code-auto-debug-cleanup.log';
+    const cleanupScan = source.indexOf('node scripts/secret-canary-scan.mjs --paths ' + cleanupLog);
+    const cleanupPrint = source.indexOf('cat ' + cleanupLog, cleanupScan);
+    assert.ok(cleanupScan >= 0 && cleanupPrint > cleanupScan, file + ' must scan cleanup deploy output before printing it');
     assert.match(source, /if: always\(\)/, file + ' must retain cleanup after scan failure');
   }
 });
@@ -157,6 +166,11 @@ test('test-project gates artifact upload and generated PR content on the canary 
   const testScan = source.indexOf('node scripts/secret-canary-scan.mjs --paths "$TEST_OUTPUT"', testCapture);
   const testPrint = source.indexOf('cat "$TEST_OUTPUT"', testScan);
   assert.ok(testCapture >= 0 && testScan > testCapture && testPrint > testScan, 'test stdout/stderr must be scanned before printing');
+  const pagesDeployCapture = source.indexOf('> /tmp/pages-preview-deploy.log 2>&1');
+  const pagesDeployScan = source.indexOf('node ../scripts/secret-canary-scan.mjs --paths /tmp/pages-preview-deploy.log');
+  const pagesDeployPrint = source.indexOf('cat /tmp/pages-preview-deploy.log', pagesDeployScan);
+  assert.ok(pagesDeployCapture >= 0 && pagesDeployScan > pagesDeployCapture && pagesDeployPrint > pagesDeployScan,
+    'Pages preview deploy output must be scanned before printing');
 });
 
 
@@ -212,4 +226,14 @@ test('Cron Issue Agent scans canary and real credentials before artifact publica
   assert.match(agent, /credentialOutputBlocked = true/);
   assert.match(agent, /if \(credentialOutputBlocked\) throw new Error/, 'any credential-bearing log must prevent later Issue publication');
   assert.match(agent, /if \(containsCredential\(body\)\) throw new Error/, 'credential-bearing Issue comments must be blocked before publication');
+});
+
+test('branch preview workflow scans deployment output before publishing it', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'deploy-branch-preview.yml'), 'utf8');
+  assert.match(source, /SECRET_CANARY="\$\(openssl rand -hex 32\)"/);
+  assert.match(source, /echo "::add-mask::\$SECRET_CANARY"/);
+  const capture = source.indexOf('> /tmp/branch-preview-deploy.log 2>&1');
+  const scan = source.indexOf('node ../scripts/secret-canary-scan.mjs --paths /tmp/branch-preview-deploy.log');
+  const publish = source.indexOf('cat /tmp/branch-preview-deploy.log', scan);
+  assert.ok(capture >= 0 && scan > capture && publish > scan, 'branch preview deploy output must be scanned before printing');
 });
