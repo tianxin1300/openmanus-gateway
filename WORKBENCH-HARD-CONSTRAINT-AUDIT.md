@@ -604,3 +604,10 @@
 - 同一 Run 后续因 PR 新提交而被 GitHub cancel，取消点在安装 Playwright Chromium/WebKit 系统依赖阶段；Pages Preview、四设备 E2E、GitHub lifecycle 和 Workbench transaction E2E 均 skipped，不能记为完整 PR 验收通过。其并行 branch preview Run [46990991333](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46990991333) 的 Pages deploy 与 curl HTTP 200 已成功，Playwright readiness probe 尚在运行中。
 - 复核测试时发现 DIFY-BOUNDARY-003 仅证明 user_id 不改变后端 user 参数，但 body.user_id 仍被透传到业务函数。虽然当前 agTodo/agNote 的数据 owner 由独立 user 参数决定，仍应拒绝身份选择字段，避免未来工具误用。新增 guard：Agent tool 与 translate 请求体出现 user_id/account_id/owner_id 即 400；测试改为断言副作用未发生，并验证不带身份字段时只使用 Bearer 解析出的固定服务主体。
 - 上述身份字段拒绝补强已加入当前 PR 分支，必须以新 head 重新跑 Node/Build/Preview；不将旧 head 811/811 当作新 head 结果。
+
+
+### 2026-12-03 — Dify 身份字段拒绝测试夹具修复
+
+- 当前 head `de049fc092810f0d3795fcd6655a247c28150d4b` 的 Run [46991395828](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46991395828) 失败：811 项中 810 通过，唯一失败 `DIFY-BOUNDARY-006`，实际返回 400、测试预期 200。
+- 根因是该测试仍在正常账号 Bearer 请求中附带 `user_id`，与新增“请求体不得携带 user_id/account_id/owner_id”服务端拒绝规则冲突；这是测试夹具未同步新约束，不是生产代码拒绝合法的无身份字段请求。
+- 已从正常账号聊天用例移除 `user_id`，保留 `DIFY-BOUNDARY-003` 专门验证伪造 user_id 在副作用前返回 400。以新 head 重新跑，不重跑失败 SHA。
