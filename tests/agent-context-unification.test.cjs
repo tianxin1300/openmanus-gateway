@@ -117,7 +117,7 @@ test('UCK-CTX-007: scheduled tasks resolve their owner from the storage key and 
   assert.ok(promptStart >= 0 && promptEnd > promptStart && dueEnd > dueStart);
   const prompt = worker.slice(promptStart, promptEnd);
   const due = worker.slice(dueStart, dueEnd);
-  assert.match(prompt, /agentContextBuild\\(env, \\{ user, channel: "schedule"/);
-  assert.match(due, /const taskUser = String\\(k\\.name \\|\\| ""\\)\\.startsWith\\("tasks:"\\)/);
-  assert.match(due, /execTaskPrompt\\(t, env, taskUser\\)/);
+  assert.match(prompt, /agentContextBuild\(env, \{ user, channel: "schedule"/);
+  assert.match(due, /const taskUser = String\(k\.name \|\| ""\)\.startsWith\("tasks:"\)/);
+  assert.match(due, /execTaskPrompt\(t, env, taskUser\)/);
 });
