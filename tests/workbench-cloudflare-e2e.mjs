@@ -90,7 +90,7 @@ async function worker(path, { method = "GET", body, auth = true, e2e = false, al
 async function waitForWorkerReady() {
   let last = "Worker has not responded yet";
   let consecutiveReady = 0;
-  for (let attempt = 1; attempt <= 20; attempt++) {
+  for (let attempt = 1; attempt <= 60; attempt++) {
     try {
       const response = await fetch(new URL("/__e2e/do/state", baseUrl), {
         headers: { "x-workbench-e2e": e2eSecret },
@@ -112,7 +112,7 @@ async function waitForWorkerReady() {
     }
     await new Promise(resolve => setTimeout(resolve, 2000));
   }
-  throw new Error("Isolated Cloudflare Worker did not become consistently ready after 40 seconds: " + last);
+  throw new Error("Isolated Cloudflare Worker did not become consistently ready after 120 seconds: " + last);
 }
 
 async function deleteRef(branch) {
