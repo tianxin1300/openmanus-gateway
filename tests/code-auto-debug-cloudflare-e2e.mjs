@@ -12,11 +12,34 @@ if (!workerUrl || !token || !githubToken || !bootstrapSecret || !testUser) throw
 
 const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const redact = value => {
+  let text = String(value || '');
+  for (const [secret, label] of [[token, 'worker-token'], [bootstrapSecret, 'bootstrap-secret'], [githubToken, 'github-token'], [process.env.OPENROUTER_KEYS || '', 'openrouter-keys']]) {
+    if (secret) text = text.replaceAll(secret, '[redacted-' + label + ']');
+  }
+  return text.slice(0, 400);
+};
 const api = async (path, options = {}) => {
-  const response = await fetch(workerUrl + path, { ...options, headers: { ...headers, ...(options.headers || {}) } });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error('Worker API ' + path + ' returned HTTP ' + response.status + ': ' + String(body.msg || body.reply || 'request failed').slice(0, 400));
-  return body;
+  const { retryTransient = false, ...fetchOptions } = options;
+  const maxAttempts = retryTransient ? 12 : 1;
+  let response = null, raw = '', body = {};
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      response = await fetch(workerUrl + path, { ...fetchOptions, headers: { ...headers, ...(fetchOptions.headers || {}) } });
+      raw = await response.text().catch(() => '');
+      try { body = JSON.parse(raw); } catch { body = {}; }
+    } catch (error) {
+      if (retryTransient && attempt < maxAttempts) { await sleep(1000); continue; }
+      throw new Error('Worker API ' + path + ' transport failure after ' + attempt + ' attempt(s): ' + redact(error && error.message));
+    }
+    if (response.ok) return body;
+    if (retryTransient && [404, 500, 502, 503, 504].includes(response.status) && attempt < maxAttempts) {
+      await sleep(1000);
+      continue;
+    }
+    throw new Error('Worker API ' + path + ' returned HTTP ' + response.status + ' after ' + attempt + ' attempt(s): ' + redact(body.msg || body.reply || raw || 'empty response'));
+  }
+  throw new Error('Worker API ' + path + ' did not return a response after ' + maxAttempts + ' attempts.');
 };
 const savePendingBranch = branch => {
   if (branch && process.env.GITHUB_ENV) fs.appendFileSync(process.env.GITHUB_ENV, 'PENDING_BRANCH=' + branch + '\n');
@@ -100,6 +123,7 @@ const request = [
 
 const started = await api('/v1/chat/completions', {
   method: 'POST',
+  retryTransient: true,
   body: JSON.stringify({
     model: 'chat-work-e2e',
     stream: false,
