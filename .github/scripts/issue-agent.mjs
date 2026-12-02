@@ -12,6 +12,7 @@ const logDir = "agent-logs";
 const logFile = path.join(logDir, `issue-agent-${runId}.log`);
 const logLines = [];
 const credentialValues = [token, userToken, process.env.SECRET_CANARY].filter(value => typeof value === "string" && value.length >= 16);
+let credentialOutputBlocked = false;
 function containsCredential(value) {
   const text = typeof value === "string" ? value : JSON.stringify(value);
   return credentialValues.some(secret => text.includes(secret));
@@ -19,6 +20,7 @@ function containsCredential(value) {
 const log = (event, details = {}) => {
   const record = { at: new Date().toISOString(), event, ...details };
   if (containsCredential(record)) {
+    credentialOutputBlocked = true;
     process.exitCode = 1;
     logLines.push(JSON.stringify({ at: new Date().toISOString(), event: "credential_output_blocked" }));
     return;
@@ -68,6 +70,7 @@ async function labels(issueNumber, add, remove = []) {
   }
 }
 async function comment(issueNumber, body) {
+  if (credentialOutputBlocked) throw new Error("Credential-bearing output was detected; Issue publication blocked");
   if (containsCredential(body)) throw new Error("Issue comment contains a credential; publication blocked");
   await gh(`/repos/${repository}/issues/${issueNumber}/comments`, {
     method: "POST", body: JSON.stringify({ body })
