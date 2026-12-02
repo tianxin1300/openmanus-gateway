@@ -685,20 +685,44 @@ async function codeWorkbenchLockCall(env, repo, action, body) {
   });
   return response.json().catch(() => ({ ok: false, msg: "Durable Object 返回了无效锁响应" }));
 }
-async function codeWorkbenchWithLock(env, user, repo, operation, run) {
+async function codeWorkbenchWithLock(env, user, repo, operation, run, scopeRefValue) {
   if (!env.CODE_CLAIMS) return { ok: false, msg: "CODE_CLAIMS Durable Object 未绑定，拒绝无锁执行工作台写操作" };
-  const lockId = "workbench:" + String(repo).trim().toLowerCase();
+  let branchState = null;
+  if (typeof codeWorkbenchBranchCurrent === "function") {
+    branchState = await codeWorkbenchBranchCurrent(env, user, repo);
+    if (!branchState || branchState.ok !== true) return { ok: false, status: 409, msg: branchState && branchState.msg || "无法确认当前工作分支，已拒绝无统一锁执行" };
+  }
+  const activeRef = branchState && branchState.active ? String(branchState.branch || "") : "main";
+  const scopeRef = String(scopeRefValue || activeRef || "main").trim();
+  if (!scopeRef || (branchState && branchState.active && scopeRef !== String(branchState.branch || ""))) {
+    return { ok: false, status: 409, conflict: true, msg: "请求分支与当前工作台活动分支不一致，已拒绝并发写入" };
+  }
+  const normalizedRepo = String(repo).trim().toLowerCase();
+  const lockId = "workbench:" + normalizedRepo;
   const token = (typeof crypto !== "undefined" && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()) + "-" + String(Math.random()).slice(2);
+  const runnerRequestId = "workbench:" + token;
+  const runnerClaim = await codeRunnerLockCall(env, user, "claim", {
+    request_id: runnerRequestId, repo: normalizedRepo, ref: scopeRef, operation: "workbench:" + String(operation)
+  });
+  if (!runnerClaim || !runnerClaim.ok) return { ok: false, busy: true, status: 409, msg: runnerClaim && runnerClaim.msg || "同一仓库分支已有任务占用统一互斥锁" };
   const lockBody = { lock_id: lockId, token, operation: String(operation) };
   const acquired = await codeWorkbenchLockCall(env, repo, "branch-lock", lockBody);
-  if (!acquired || !acquired.ok) return { ok: false, busy: !!(acquired && acquired.busy), msg: acquired && acquired.msg || "工作台操作锁获取失败" };
+  if (!acquired || !acquired.ok) {
+    const released = await codeRunnerLockCall(env, user, "release", { request_id: runnerRequestId, repo: normalizedRepo, ref: scopeRef });
+    return { ok: false, busy: !!(acquired && acquired.busy), lock_release_failed: !released || !released.ok, msg: acquired && acquired.msg || "工作台操作锁获取失败" };
+  }
   const controller = new AbortController();
   codeWorkbenchLocalLockControllers.set(lockId, controller);
   let renewalFailed = false, releaseFailed = false, result, runError = null, heartbeatPromise = Promise.resolve();
   const heartbeat = setInterval(() => {
-    heartbeatPromise = codeWorkbenchLockCall(env, repo, "branch-renew", lockBody).then((renewed) => {
-      if (!renewed || !renewed.ok) { renewalFailed = true; controller.abort(); }
-    }).catch(() => { renewalFailed = true; controller.abort(); });
+    heartbeatPromise = Promise.all([
+      codeWorkbenchLockCall(env, repo, "branch-renew", lockBody).then((renewed) => {
+        if (!renewed || !renewed.ok) { renewalFailed = true; controller.abort(); }
+      }),
+      codeRunnerLockCall(env, user, "touch", { request_id: runnerRequestId, repo: normalizedRepo, ref: scopeRef, operation: "workbench:" + String(operation) }).then((renewed) => {
+        if (!renewed || !renewed.ok) { renewalFailed = true; controller.abort(); }
+      })
+    ]).catch(() => { renewalFailed = true; controller.abort(); });
   }, 60000);
   try {
     try { result = await run(); }
@@ -710,11 +734,15 @@ async function codeWorkbenchWithLock(env, user, repo, operation, run) {
       const released = await codeWorkbenchLockCall(env, repo, "branch-unlock", { lock_id: lockId, token });
       if (!released || !released.ok) releaseFailed = true;
     } catch (_) { releaseFailed = true; }
+    try {
+      const released = await codeRunnerLockCall(env, user, "release", { request_id: runnerRequestId, repo: normalizedRepo, ref: scopeRef });
+      if (!released || !released.ok) releaseFailed = true;
+    } catch (_) { releaseFailed = true; }
     if (codeWorkbenchLocalLockControllers.get(lockId) === controller) codeWorkbenchLocalLockControllers.delete(lockId);
   }
-  if (renewalFailed) return { ok: false, lock_renewal_failed: true, operation_aborted: controller.signal.aborted, operation_result: result || null, msg: "工作台锁续期失败，已中止后续 GitHub 请求；请核对 GitHub 实际结果后再重试，避免重复提交。" };
+  if (renewalFailed) return { ok: false, lock_renewal_failed: true, operation_aborted: controller.signal.aborted, operation_result: result || null, msg: "统一工作台锁续期失败，已中止后续 GitHub 请求；请核对 GitHub 实际结果后再重试，避免重复提交。" };
   if (runError) throw runError;
-  if (releaseFailed) return { ok: false, lock_release_failed: true, operation_result: result || null, msg: "工作台操作已执行，但锁释放未确认；请稍后核对状态再重试。" };
+  if (releaseFailed) return { ok: false, lock_release_failed: true, operation_result: result || null, msg: "工作台操作已执行，但统一锁释放未确认；请稍后核对状态再重试。" };
   return result;
 }
 async function codeWorkbenchBranchCurrent(env, user, repo) {
@@ -1438,7 +1466,11 @@ async function codeRunnerUpdate(env, user, record) {
   return result;
 }
 async function codeRunnerLockCall(env, user, action, payload) {
-  return await codeRunnerCall(env, user, "__parallel_active__", action, payload).catch(() => null);
+  const repo = String(payload && payload.repo || "").trim().toLowerCase();
+  const ref = String(payload && (payload.ref || payload.branch) || "main").trim();
+  if (!repo || !ref || repo.length > 200 || ref.length > 240) return null;
+  // Share the lock across users; serialize only the same repository/ref pair.
+  return await codeRunnerCall(env, "__repo_scope__", "__parallel_active__:" + repo + ":" + ref, action, payload).catch(() => null);
 }
 async function codeRunIndexLoad(env, user, repo) {
   const scope = String(repo || "").trim();
@@ -1733,6 +1765,11 @@ async function codeWorkflowStatus(env, user, keyName, workflow, kind, message) {
   old.preview_url = old.preview_url || (kind === "deploy" ? "https://zhineng-et5.pages.dev" : codeVerifyPreview(env, old.run_id));
   old.state = old.status === "completed" ? (old.conclusion === "success" ? "success" : old.conclusion === "cancelled" ? "cancelled" : "failure") : (old.status === "cancelling" ? "cancelling" : old.status === "queued" ? "queued" : "running");
   old.message = message; await codePersistRun(env, user, old);
+  if (["success", "failure", "cancelled"].includes(old.state)) {
+    await codeRunnerLockCall(env, user, "release", { request_id: old.request_id, repo, ref: old.ref || "main" });
+  } else {
+    await codeRunnerLockCall(env, user, "touch", { request_id: old.request_id, repo, ref: old.ref || "main", updated_at: new Date().toISOString() });
+  }
   return { ok: true, ...old, actions_url: old.run_url || ("https://github.com/" + repo + "/actions/workflows/" + workflow) };
 }
 function codeOwnerGuard(env, user, action) {
@@ -1760,9 +1797,14 @@ async function codeDeployStart(env, user, body) {
   const { repo, ref, task_id: taskId } = context;
   if (ref !== "main") return { ok: false, status: 400, msg: "该部署工作流固定部署生产 main；临时分支请使用独立 Pages Preview，不允许从此入口部署。" };
 
+  const lock = await codeRunnerLockCall(env, user, "claim", { request_id: requestId, repo, ref, started_at: new Date().toISOString(), operation: "deploy" });
+  if (!lock || !lock.ok) return { ok: false, status: 409, msg: lock && lock.msg || "同一仓库分支已有任务，部署未启动", active_request_id: lock && lock.active && lock.active.request_id };
   const api = "https://api.github.com/repos/" + repo + "/actions/workflows/" + CODE_DEPLOY_WORKFLOW + "/dispatches";
   const dispatched = await codeGhApi(env, api, { method: "POST", body: JSON.stringify({ ref, inputs: { request_id: requestId, ref } }), headers: { "Content-Type": "application/json" } });
-  if (!dispatched.ok) return { ok: false, msg: "无法启动部署：" + dispatched.msg, status: dispatched.status };
+  if (!dispatched.ok) {
+    await codeRunnerLockCall(env, user, "release", { request_id: requestId, repo, ref });
+    return { ok: false, msg: "无法启动部署：" + dispatched.msg, status: dispatched.status };
+  }
   const job = { request_id: requestId, task_id: taskId, repo, ref, kind: "deploy", workflow: CODE_DEPLOY_WORKFLOW, started_at: new Date().toISOString(), updated_at: new Date().toISOString(), status: "queued", conclusion: null, run_id: null, run_url: "", actions_url: "https://github.com/" + repo + "/actions/workflows/" + CODE_DEPLOY_WORKFLOW, preview_url: "https://zhineng-et5.pages.dev", error_lines: [], logs: [] };
   if (env.KV) await env.KV.put(codeVerifyKey(user) + ":deploy", JSON.stringify(job), { expirationTtl: 86400 });
   await codePersistRun(env, user, job);
@@ -1804,7 +1846,7 @@ async function codeBothStart(env, user, body) {
       const message = "无法启动" + (kind === "worker" ? "Worker deploy" : "Pages deploy") + "：" + dispatched.msg;
       runs.push({ kind, task_id: taskId, workflow, run_id: null, run_url: "", status: "completed", conclusion: "failure", head_sha: "", logs: [message], error_lines: [message], failed_step: "启动工作流", dispatch_error: message });
       if (!runs.some((x) => x.status === "queued")) {
-        await codeRunnerLockCall(env, user, "release", { request_id: requestId });
+        await codeRunnerLockCall(env, user, "release", { request_id: requestId, repo, ref });
         return { ok: false, msg: message, status: dispatched.status };
       }
       const job = { request_id: requestId, task_id: taskId, repo, ref, kind: "both", workflow: CODE_VERIFY_WORKFLOW, started_at: now, updated_at: now, status: "in_progress", conclusion: null, run_id: null, run_url: "", actions_url: "https://github.com/" + repo + "/actions", preview_url: "https://zhineng-et5.pages.dev", error_lines: [message], logs: [message], failed_step: "启动工作流", runs };
@@ -1870,8 +1912,8 @@ async function codeBothStatus(env, user) {
   old.updated_at = new Date().toISOString();
   old.preview_url = old.preview_url || "https://zhineng-et5.pages.dev";
   if (env.KV) await env.KV.put(key, JSON.stringify(old), { expirationTtl: 86400 });
-  if (["success", "failure", "cancelled"].includes(state)) await codeRunnerLockCall(env, user, "release", { request_id: old.request_id });
-  else await codeRunnerLockCall(env, user, "touch", { request_id: old.request_id, updated_at: old.updated_at });
+  if (["success", "failure", "cancelled"].includes(state)) await codeRunnerLockCall(env, user, "release", { request_id: old.request_id, repo, ref: old.ref || "main" });
+  else await codeRunnerLockCall(env, user, "touch", { request_id: old.request_id, repo, ref: old.ref || "main", updated_at: old.updated_at });
   await codePersistRun(env, user, old);
   return { ok: true, ...old, actions_url: old.run_url || ("https://github.com/" + repo + "/actions") };
 }
@@ -1986,9 +2028,14 @@ async function codeVerifyStart(env, user, body) {
   if (!context.ok) return context;
   const { repo, ref, task_id: taskId } = context;
 
+  const lock = await codeRunnerLockCall(env, user, "claim", { request_id: requestId, repo, ref, started_at: new Date().toISOString(), operation: "verify" });
+  if (!lock || !lock.ok) return { ok: false, status: 409, msg: lock && lock.msg || "同一仓库分支已有任务，验证未启动", active_request_id: lock && lock.active && lock.active.request_id };
   const api = "https://api.github.com/repos/" + repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW + "/dispatches";
   const dispatched = await codeGhApi(env, api, { method: "POST", body: JSON.stringify({ ref, inputs: { request_id: requestId, ref } }), headers: { "Content-Type": "application/json" } });
-  if (!dispatched.ok) return { ok: false, msg: "无法启动验证：" + dispatched.msg, status: dispatched.status };
+  if (!dispatched.ok) {
+    await codeRunnerLockCall(env, user, "release", { request_id: requestId, repo, ref });
+    return { ok: false, msg: "无法启动验证：" + dispatched.msg, status: dispatched.status };
+  }
   const startedAt = new Date().toISOString();
   const job = { request_id: requestId, task_id: taskId, phase: "testing", phase_history: [{ phase: "testing", at: startedAt }], repo, ref, kind: "verify", workflow: CODE_VERIFY_WORKFLOW, started_at: startedAt, status: "queued", conclusion: null, run_id: null, run_url: "", actions_url: "https://github.com/" + repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW, preview_url: codeVerifyPreview(env, ""), error_lines: [] };
   if (env.KV) await env.KV.put(codeVerifyKey(user), JSON.stringify(job), { expirationTtl: 86400 });
@@ -2075,6 +2122,11 @@ async function codeVerifyStatus(env, user) {
   old.state = old.status === "completed" ? (old.conclusion === "success" ? "success" : old.conclusion === "cancelled" ? "cancelled" : "failure") : (old.status === "cancelling" ? "cancelling" : "running");
   if (env.KV) await env.KV.put(codeVerifyKey(user), JSON.stringify(old), { expirationTtl: 86400 });
   await codePersistRun(env, user, old);
+  if (["success", "failure", "cancelled"].includes(old.state)) {
+    await codeRunnerLockCall(env, user, "release", { request_id: old.request_id, repo, ref: old.ref || "main" });
+  } else {
+    await codeRunnerLockCall(env, user, "touch", { request_id: old.request_id, repo, ref: old.ref || "main", updated_at: new Date().toISOString() });
+  }
   return { ok: true, ...old, log_key: codeRunLogKey(old.run_id || old.request_id, user, old.repo || repo), actions_url: old.run_url || ("https://github.com/" + repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW) };
 }
 async function codeRetryRun(env, user, body = {}) {
@@ -2168,7 +2220,7 @@ async function codeRetryRun(env, user, body = {}) {
   const latest = env.KV ? await env.KV.get(key, "json").catch(() => null) : old;
   if (!latest || String(latest.run_id || "") !== runId || latest.status !== "completed" ||
       !["failure", "cancelled", "timed_out", "action_required"].includes(String(latest.conclusion || ""))) {
-    await codeRunnerLockCall(env, user, "release", { request_id: retryLockId });
+    await codeRunnerLockCall(env, user, "release", { request_id: retryLockId, repo, ref: old.ref || "main" });
     return { ok: false, status: 409, msg: "任务状态已变化；该运行已被重试或不再符合重试条件" };
   }
   try {
@@ -2183,7 +2235,7 @@ async function codeRetryRun(env, user, body = {}) {
     await codePersistRun(env, user, latest);
     return { ok: true, ...latest, message: "已请求 GitHub 重跑这次运行中失败的任务，没有创建新的验证任务" };
   } finally {
-    await codeRunnerLockCall(env, user, "release", { request_id: retryLockId });
+    await codeRunnerLockCall(env, user, "release", { request_id: retryLockId, repo, ref: old.ref || "main" });
   }
 }
 async function codeGetFile(env, repo, path, ref) {   // = MCP get_file
@@ -2654,118 +2706,121 @@ function codeAutoDebugTestIntegrity(beforeFiles, afterFiles) {
 
 async function codeAutoDebugRepair(env, user, pending) {
   const repo = pending.repo, branch = pending.branch;
-  const paths = [...new Set((pending.edits || []).map((edit) => String(edit.path || "")).filter(Boolean))];
-  if (!paths.length) return { ok: false, msg: "待修复任务没有可定位的变更文件" };
-  const files = {}, shas = {};
-  for (const path of paths) {
-    const guard = codePushGuard(env, user, repo, path);
-    if (guard) return { ok: false, msg: "自动修复写入被权限策略拒绝：" + path + "：" + guard };
-    const current = await codeGetFile(env, repo, path, branch);
-    if (!current.ok || !current.exists) return { ok: false, msg: "读取临时分支文件失败：" + path + "：" + (current.msg || "文件不存在") };
-    files[path] = current.text; shas[path] = current.sha;
-  }
-  const context = env.KV ? await env.KV.get("code:project-context:" + repo.toLowerCase(), "json").catch(() => null) : null;
-  const auto = pending.auto_debug || {};
-  const system = codeEditRules({ names: [pending.project || "项目"], repo }) +
-    "\n现在执行自动调试：只修复下面真实测试/构建日志指出的问题；必须保留本次任务新增或修改的全部测试用例和断言，不得删除测试、删除断言、skip/todo、条件化绕过或降低测试强度；对失败断言只做最小纠正。不要修改无关文件，只能修改本次任务已经改动的文件。输出必须使用原有 SEARCH/REPLACE 修改块格式；如果无法安全修复，只回复 ASK: 无法安全定位的唯一原因。";
-  const fileContexts = paths.map((path) => {
-    const sourceText = String(files[path] || "");
-    const related = (pending.edits || []).filter((edit) => String(edit.path || "") === path);
-    const snippets = [];
-    for (const edit of related.slice(0, 4)) {
-      const candidates = [String(edit.new || "").trim(), String(edit.old || "").trim()];
-      let offset = -1, marker = "";
-      for (const candidate of candidates) {
-        if (!candidate) continue;
-        offset = sourceText.indexOf(candidate);
-        if (offset >= 0) marker = candidate;
-        if (offset < 0) {
-          const candidateLines = candidate.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length >= 12);
-          for (const line of candidateLines) {
-            const found = sourceText.indexOf(line);
-            if (found >= 0) { offset = found; marker = line; break; }
+  return await codeWorkbenchWithLock(env, user, repo, "auto-debug-repair", async () => {
+    const paths = [...new Set((pending.edits || []).map((edit) => String(edit.path || "")).filter(Boolean))];
+    if (!paths.length) return { ok: false, msg: "待修复任务没有可定位的变更文件" };
+    const files = {}, shas = {};
+    for (const path of paths) {
+      const guard = codePushGuard(env, user, repo, path);
+      if (guard) return { ok: false, msg: "自动修复写入被权限策略拒绝：" + path + "：" + guard };
+      const current = await codeGetFile(env, repo, path, branch);
+      if (!current.ok || !current.exists) return { ok: false, msg: "读取临时分支文件失败：" + path + "：" + (current.msg || "文件不存在") };
+      files[path] = current.text; shas[path] = current.sha;
+    }
+    const context = env.KV ? await env.KV.get("code:project-context:" + repo.toLowerCase(), "json").catch(() => null) : null;
+    const auto = pending.auto_debug || {};
+    const system = codeEditRules({ names: [pending.project || "项目"], repo }) +
+      "\n现在执行自动调试：只修复下面真实测试/构建日志指出的问题；必须保留本次任务新增或修改的全部测试用例和断言，不得删除测试、删除断言、skip/todo、条件化绕过或降低测试强度；对失败断言只做最小纠正。不要修改无关文件，只能修改本次任务已经改动的文件。输出必须使用原有 SEARCH/REPLACE 修改块格式；如果无法安全修复，只回复 ASK: 无法安全定位的唯一原因。";
+    const fileContexts = paths.map((path) => {
+      const sourceText = String(files[path] || "");
+      const related = (pending.edits || []).filter((edit) => String(edit.path || "") === path);
+      const snippets = [];
+      for (const edit of related.slice(0, 4)) {
+        const candidates = [String(edit.new || "").trim(), String(edit.old || "").trim()];
+        let offset = -1, marker = "";
+        for (const candidate of candidates) {
+          if (!candidate) continue;
+          offset = sourceText.indexOf(candidate);
+          if (offset >= 0) marker = candidate;
+          if (offset < 0) {
+            const candidateLines = candidate.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length >= 12);
+            for (const line of candidateLines) {
+              const found = sourceText.indexOf(line);
+              if (found >= 0) { offset = found; marker = line; break; }
+            }
+          }
+          if (offset >= 0) break;
+        }
+        if (offset >= 0) {
+          const start = Math.max(0, offset - 5000);
+          const end = Math.min(sourceText.length, offset + Math.max(marker.length, 2500) + 5000);
+          snippets.push("改动点字符偏移 " + offset + "：\n" + sourceText.slice(start, end));
+        } else {
+          const lineNumber = Number(edit.line);
+          if (Number.isFinite(lineNumber) && lineNumber > 0) {
+            const rows = sourceText.split(/\r?\n/);
+            const at = Math.max(0, Math.min(rows.length - 1, Math.floor(lineNumber) - 1));
+            const start = Math.max(0, at - 100);
+            const end = Math.min(rows.length, at + 101);
+            snippets.push("改动点行 " + (at + 1) + "：\n" + rows.slice(start, end).join("\n"));
           }
         }
-        if (offset >= 0) break;
       }
-      if (offset >= 0) {
-        const start = Math.max(0, offset - 5000);
-        const end = Math.min(sourceText.length, offset + Math.max(marker.length, 2500) + 5000);
-        snippets.push("改动点字符偏移 " + offset + "：\n" + sourceText.slice(start, end));
-      } else {
-        const lineNumber = Number(edit.line);
-        if (Number.isFinite(lineNumber) && lineNumber > 0) {
-          const rows = sourceText.split(/\r?\n/);
-          const at = Math.max(0, Math.min(rows.length - 1, Math.floor(lineNumber) - 1));
-          const start = Math.max(0, at - 100);
-          const end = Math.min(rows.length, at + 101);
-          snippets.push("改动点行 " + (at + 1) + "：\n" + rows.slice(start, end).join("\n"));
-        }
-      }
+      const notes = related.slice(0, 4).map((edit) => (
+        "变更行 " + String(edit.line || "未知") +
+        "\n原内容：\n" + String(edit.old || "").trim().slice(0, 2000) +
+        "\n当前内容：\n" + String(edit.new || "").trim().slice(0, 2000)
+      )).join("\n\n");
+      const excerpt = snippets.length
+        ? snippets.join("\n\n--- 同一文件的其他改动位置 ---\n\n")
+        : codeCut(sourceText, 14000);
+      return "\n===== " + path + "（" + sourceText.length + " 字符） =====\n" + notes + "\n" + codeCut(excerpt, 16000);
+    }).join("\n");
+    const userMessage = [
+      "项目全景：", context && context.content ? context.content : "（项目全景暂不可用）",
+      "\n本次任务原始需求：" + String(pending.summary || "（任务摘要不可用）").slice(0, 1200),
+      "\n本次自动修复次数：" + Number(auto.attempts || 0) + " / " + Number(auto.max_attempts || 2),
+      "\n本次验证失败步骤：" + String(auto.failed_step || "测试/构建"),
+      "\n失败日志（已脱敏）：", (auto.error_lines || []).join("\n"),
+      "\n本次任务涉及文件及改动位置：",
+      fileContexts
+    ].join("\n");
+    const response = await codeLLM(env, [{ role: "system", content: system }, { role: "user", content: userMessage }], 60000);
+    if (!response.text) return { ok: false, msg: "自动修复模型不可用：" + ((response.tried || []).join("；") || "没有模型返回内容") };
+    const edits = codeParseEdits(response.text);
+    if (!edits.length) return { ok: false, msg: "模型没有返回可应用的 SEARCH/REPLACE 修复块" };
+    const applied = codeApply(files, edits);
+    if (applied.errs.length || !applied.done.length) return { ok: false, msg: "自动修复块无法安全应用：" + applied.errs.map((item) => item.msg).join("；") };
+    const integrity = codeAutoDebugTestIntegrity(files, applied.out);
+    if (!integrity.ok) return { ok: false, msg: integrity.msg };
+    const changedPaths = [...new Set(applied.done.map((item) => item.path))];
+    for (const path of changedPaths) {
+      const saved = await codeUpdateFile(env, repo, path, applied.out[path], "OpenManus auto-debug repair " + Number(auto.attempts || 0), branch, shas[path]);
+      if (!saved.ok) return { ok: false, msg: "自动修复写入临时分支失败：" + path + "：" + saved.msg };
     }
-    const notes = related.slice(0, 4).map((edit) => (
-      "变更行 " + String(edit.line || "未知") +
-      "\n原内容：\n" + String(edit.old || "").trim().slice(0, 2000) +
-      "\n当前内容：\n" + String(edit.new || "").trim().slice(0, 2000)
-    )).join("\n\n");
-    const excerpt = snippets.length
-      ? snippets.join("\n\n--- 同一文件的其他改动位置 ---\n\n")
-      : codeCut(sourceText, 14000);
-    return "\n===== " + path + "（" + sourceText.length + " 字符） =====\n" + notes + "\n" + codeCut(excerpt, 16000);
-  }).join("\n");
-  const userMessage = [
-    "项目全景：", context && context.content ? context.content : "（项目全景暂不可用）",
-    "\n本次任务原始需求：" + String(pending.summary || "（任务摘要不可用）").slice(0, 1200),
-    "\n本次自动修复次数：" + Number(auto.attempts || 0) + " / " + Number(auto.max_attempts || 2),
-    "\n本次验证失败步骤：" + String(auto.failed_step || "测试/构建"),
-    "\n失败日志（已脱敏）：", (auto.error_lines || []).join("\n"),
-    "\n本次任务涉及文件及改动位置：",
-    fileContexts
-  ].join("\n");
-  const response = await codeLLM(env, [{ role: "system", content: system }, { role: "user", content: userMessage }], 60000);
-  if (!response.text) return { ok: false, msg: "自动修复模型不可用：" + ((response.tried || []).join("；") || "没有模型返回内容") };
-  const edits = codeParseEdits(response.text);
-  if (!edits.length) return { ok: false, msg: "模型没有返回可应用的 SEARCH/REPLACE 修复块" };
-  const applied = codeApply(files, edits);
-  if (applied.errs.length || !applied.done.length) return { ok: false, msg: "自动修复块无法安全应用：" + applied.errs.map((item) => item.msg).join("；") };
-  const integrity = codeAutoDebugTestIntegrity(files, applied.out);
-  if (!integrity.ok) return { ok: false, msg: integrity.msg };
-  const changedPaths = [...new Set(applied.done.map((item) => item.path))];
-  for (const path of changedPaths) {
-    const saved = await codeUpdateFile(env, repo, path, applied.out[path], "OpenManus auto-debug repair " + Number(auto.attempts || 0), branch, shas[path]);
-    if (!saved.ok) return { ok: false, msg: "自动修复写入临时分支失败：" + path + "：" + saved.msg };
-  }
-  const ref = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + branch));
-  const headSha = String(ref.data && ref.data.object && ref.data.object.sha || "");
-  if (!ref.ok || !/^[0-9a-f]{40}$/i.test(headSha)) return { ok: false, msg: "自动修复后无法确认临时分支 SHA" };
-  const requestId = "repair-" + String(pending.id).replace(/[^A-Za-z0-9._-]/g, "").slice(0, 40) + "-" + Number(auto.attempts || 0) + "-" + rand(6);
-  const targets = codeVerifyFailureTargets((auto.error_lines || []).join("\n"));
-  const dispatched = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW + "/dispatches", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      ref: branch,
-      inputs: {
-        request_id: requestId,
+    const ref = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + branch));
+    const headSha = String(ref.data && ref.data.object && ref.data.object.sha || "");
+    if (!ref.ok || !/^[0-9a-f]{40}$/i.test(headSha)) return { ok: false, msg: "自动修复后无法确认临时分支 SHA" };
+    const requestId = "repair-" + String(pending.id).replace(/[^A-Za-z0-9._-]/g, "").slice(0, 40) + "-" + Number(auto.attempts || 0) + "-" + rand(6);
+    const targets = codeVerifyFailureTargets((auto.error_lines || []).join("\n"));
+    const dispatched = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW + "/dispatches", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
         ref: branch,
-        test_files: targets ? targets.files.join("\n") : "",
-        test_names: targets ? targets.names.join("\n") : ""
-      }
-    })
-  });
-  if (!dispatched.ok) return { ok: false, msg: "修复已写入，但无法重新启动验证：" + dispatched.msg };
-  const nextAuto = {
-    ...auto, status: "verifying", request_id: requestId, run_id: "",
-    run_url: "", head_sha: headSha, last_repair_model: response.from || "",
-    last_repair_summary: String(response.text).replace(new RegExp(CODE_BLOCK_RE.source, "g"), "").slice(0, 500),
-    repair_started_at: 0, last_error: "",
-    targeted_rerun: !!targets,
-    targeted_test_files: targets ? targets.files : [],
-    targeted_test_names: targets ? targets.names : []
-  };
-  const updated = await codePendingUpdate(env, user, repo, pending, { status: "verifying", auto_debug: nextAuto }, pending.edits.concat(applied.done));
-  if (!updated.ok) return { ok: false, msg: "修复提交已写入，但待处理状态更新失败：" + (updated.msg || "版本冲突") };
-  return { ok: true, pending: updated.pending };
+        inputs: {
+          request_id: requestId,
+          ref: branch,
+          test_files: targets ? targets.files.join("\n") : "",
+          test_names: targets ? targets.names.join("\n") : ""
+        }
+      })
+    });
+    if (!dispatched.ok) return { ok: false, msg: "修复已写入，但无法重新启动验证：" + dispatched.msg };
+    const nextAuto = {
+      ...auto, status: "verifying", request_id: requestId, run_id: "",
+      run_url: "", head_sha: headSha, last_repair_model: response.from || "",
+      last_repair_summary: String(response.text).replace(new RegExp(CODE_BLOCK_RE.source, "g"), "").slice(0, 500),
+      repair_started_at: 0, last_error: "",
+      targeted_rerun: !!targets,
+      targeted_test_files: targets ? targets.files : [],
+      targeted_test_names: targets ? targets.names : []
+    };
+    const updated = await codePendingUpdate(env, user, repo, pending, { status: "verifying", auto_debug: nextAuto }, pending.edits.concat(applied.done));
+    if (!updated.ok) return { ok: false, msg: "修复提交已写入，但待处理状态更新失败：" + (updated.msg || "版本冲突") };
+    return { ok: true, pending: updated.pending };
+  }, branch);
 }
+
 async function codeAutoDebugTick(env, user, repo, pending) {
   if (!pending || !pending.auto_debug) return { ok: true, pending };
   let auto = pending.auto_debug;
@@ -11822,6 +11877,12 @@ export class CodeRunnerDO {
     if (this.state && this.state.storage && this.state.storage.setAlarm) await this.state.storage.setAlarm(Date.now() + 15000);
   }
   async alarm() {
+    const active = await this.storage.get("active");
+    if (active && Number(active.lease_expires_at || 0) <= Date.now()) {
+      await this.storage.delete("active");
+    } else if (active && Number(active.lease_expires_at || 0) > Date.now()) {
+      await this.storage.setAlarm(Number(active.lease_expires_at));
+    }
     const record = await this.load();
     if (!record || record.kind !== "both" || !record.owner_user || !record.repo || !Array.isArray(record.runs)) return;
     if (record.dispatching && Date.now() - Date.parse(record.started_at || 0) < 60000) { await this.scheduleWatch(); return; }
@@ -11902,8 +11963,10 @@ export class CodeRunnerDO {
     if (running) {
       await this.scheduleWatch();
     } else if (this.env.CODE_RUNNER) {
-      const lockId = this.env.CODE_RUNNER.idFromName("runner:" + user + ":__parallel_active__");
-      await this.env.CODE_RUNNER.get(lockId).fetch("https://runner/release", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ request_id: record.request_id }) });
+      const lockRepo = String(record.repo || "").trim().toLowerCase();
+      const lockRef = String(record.ref || "main").trim();
+      const lockId = this.env.CODE_RUNNER.idFromName("runner:__repo_scope__:__parallel_active__:" + lockRepo + ":" + lockRef);
+      await this.env.CODE_RUNNER.get(lockId).fetch("https://runner/release", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ request_id: record.request_id, repo: lockRepo, ref: lockRef }) });
       if (this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
     }
   }
@@ -11912,20 +11975,22 @@ export class CodeRunnerDO {
     if (request.method === "GET" || action === "state") return this.response({ ok: true, runner: await this.load() });
     const body = await request.json().catch(() => ({}));
     if (action === "claim") {
+      const now = Date.now();
       const result = await this.storage.transaction(async (txn) => {
         const active = await txn.get("active");
-        if (active && active.request_id !== body.request_id) return { ok: false, msg: "已有并行任务占用运行锁", active };
-        const next = { ...body, claimed_at: active && active.claimed_at || new Date().toISOString(), updated_at: new Date().toISOString() };
+        if (active && Number(active.lease_expires_at || 0) > now && active.request_id !== body.request_id) return { ok: false, msg: "同一仓库分支已有任务占用运行锁", active };
+        const next = { ...body, claimed_at: active && active.request_id === body.request_id && active.claimed_at || new Date().toISOString(), updated_at: new Date().toISOString(), lease_expires_at: now + 50 * 60 * 1000 };
         await txn.put("active", next);
         return { ok: true, active: next };
       });
+      if (result.ok) await this.scheduleWatch();
       return this.response(result, result.ok ? 200 : 409);
     }
     if (action === "touch") {
       const result = await this.storage.transaction(async (txn) => {
         const active = await txn.get("active");
         if (!active || active.request_id !== body.request_id) return { ok: false, msg: "运行锁不属于当前任务" };
-        const next = { ...active, ...body, updated_at: new Date().toISOString() };
+        const next = { ...active, ...body, updated_at: new Date().toISOString(), lease_expires_at: Date.now() + 50 * 60 * 1000 };
         await txn.put("active", next);
         return { ok: true, active: next };
       });
@@ -11939,6 +12004,7 @@ export class CodeRunnerDO {
         await txn.delete("active");
         return { ok: true, released: true };
       });
+      if (result.ok && result.released && this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
       return this.response(result, result.ok ? 200 : 409);
     }
     if (action === "update") {

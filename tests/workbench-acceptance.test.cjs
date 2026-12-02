@@ -1365,6 +1365,44 @@ test('ACCEPTANCE MERGE-CAS-04: failed scratch cleanup prevents target ref mutati
 });
 
 
+test('ACCEPTANCE WORKBENCH-RUNNER-LOCK-01: Workbench writes share the repo/ref Runner lock with verify and deploy', async () => {
+  const helper = sourceOf('async function codeWorkbenchWithLock(', 'async function codeWorkbenchBranchCurrent(');
+  const runnerCalls = [], claimCalls = [];
+  const wrapped = runFunction(helper, 'codeWorkbenchWithLock', {
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/active-task' }),
+    codeRunnerLockCall: async (_env, _user, action, payload) => {
+      runnerCalls.push({ action, payload });
+      return { ok: true, active: { request_id: payload.request_id } };
+    },
+    codeWorkbenchLockCall: async (_env, _repo, action) => { claimCalls.push(action); return { ok: true }; }
+  });
+  const result = await wrapped({ CODE_CLAIMS: {} }, 'owner', 'owner/repo', 'save', async () => ({ ok: true, saved: true }));
+  assert.equal(result.ok, true);
+  assert.deepEqual(runnerCalls.map(x => x.action), ['claim', 'release']);
+  assert.equal(runnerCalls[0].payload.repo, 'owner/repo');
+  assert.equal(runnerCalls[0].payload.ref, 'code/active-task');
+  assert.equal(runnerCalls[1].payload.request_id, runnerCalls[0].payload.request_id);
+  assert.deepEqual(claimCalls, ['branch-lock', 'branch-unlock']);
+});
+
+test('ACCEPTANCE WORKBENCH-RUNNER-LOCK-02: Workbench refuses to enter while a same-ref workflow owns the Runner lock', async () => {
+  const helper = sourceOf('async function codeWorkbenchWithLock(', 'async function codeWorkbenchBranchCurrent(');
+  let entered = false, claimCalls = 0;
+  const wrapped = runFunction(helper, 'codeWorkbenchWithLock', {
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/active-task' }),
+    codeRunnerLockCall: async (_env, _user, action) => {
+      if (action === 'claim') return { ok: false, msg: 'workflow owns the lock' };
+      return { ok: true };
+    },
+    codeWorkbenchLockCall: async () => { claimCalls++; return { ok: true }; }
+  });
+  const result = await wrapped({ CODE_CLAIMS: {} }, 'owner', 'owner/repo', 'save', async () => { entered = true; return { ok: true }; });
+  assert.equal(result.ok, false);
+  assert.equal(result.busy, true);
+  assert.equal(entered, false);
+  assert.equal(claimCalls, 0);
+});
+
 test('ACCEPTANCE WORKBENCH-LOCK-HEARTBEAT-01: long-running workbench operation renews and then releases its lock', async () => {
   const calls = [];
   let tick = null, cleared = false;
