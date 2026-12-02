@@ -2627,6 +2627,10 @@ function codeApply(files, edits) {   // 在完整文件上逐块替换；SEARCH 
 async function codePendingUpdate(env, user, repo, pending, patch, edits) {
   const scopeRepo = codePendingRepo(env, repo || (pending && pending.repo));
   if (!scopeRepo || !pending || String(pending.repo || "").toLowerCase() !== scopeRepo) return { ok: false, status: 403, msg: "项目作用域不匹配，拒绝更新待处理记录" };
+  const taskId = codeTaskId(pending.task_id), manifest = await codeTaskManifestLoad(env, user, scopeRepo, taskId);
+  if (!manifest) return { ok: false, status: 503, msg: "待处理任务的不可变范围清单不可读取，已拒绝状态更新" };
+  const nextEdits = Array.isArray(edits) ? edits : (Array.isArray(patch && patch.edits) ? patch.edits : pending.edits);
+  if (!Array.isArray(nextEdits) || nextEdits.some(edit => !codeTaskManifestResolvePath(manifest, edit && edit.path))) return { ok: false, status: 403, msg: "自动修复或待处理更新超出任务允许路径，已拒绝写入" };
   const state = await codeClaimState(env, user, scopeRepo);
   if (!state.ok) return { ok: false, status: 503, msg: state.msg || "读取待处理版本失败" };
   if (!state.pending || state.pending.id !== pending.id) return { ok: false, status: 409, conflict: true, msg: "待处理任务已变化" };
@@ -2684,6 +2688,10 @@ async function codePendingLoad(env, user, repo) {
 async function codePendingCreate(env, user, repo, pending) {
   const scopeRepo = codePendingRepo(env, repo);
   if (!scopeRepo || String(pending && pending.repo || "").toLowerCase() !== scopeRepo) return { ok: false, msg: "待处理修改的仓库与当前白名单项目不一致，已拒绝创建" };
+  const taskId = codeTaskId(pending && pending.task_id), manifest = await codeTaskManifestLoad(env, user, scopeRepo, taskId);
+  if (!manifest) return { ok: false, status: 503, msg: "待处理修改缺少可核验的不可变任务范围清单，已拒绝创建" };
+  const edits = Array.isArray(pending.edits) ? pending.edits : [];
+  if (!edits.length || edits.some(edit => !codeTaskManifestResolvePath(manifest, edit && edit.path))) return { ok: false, status: 403, msg: "待处理修改包含任务范围外的文件，已在 Durable Object 写入前拒绝" };
   const d = await codeClaimCall(env, user, scopeRepo, "create", { pending });
   if (d.ok) return d;
   return d.configured === false && env.KV ? { ok: false, msg: "必须先部署 CODE_CLAIMS Durable Object，拒绝使用 KV 模拟锁" } : d;
@@ -3244,11 +3252,14 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     if (g.exists) { files[p] = g.text; baseSha[p] = g.sha || ""; }
   }
   if (!Object.keys(files).length) return { ok: false, reply: "❌ 在 " + proj.repo + "@main 里没找到目标文件：" + targets.join(" / ") };
-  const taskManifest = { version: 1, objective: req, base_ref: branch, allowed_paths: Object.keys(files).sort(),
-    expected_outputs: ["仅修改任务允许路径内的文件，并在临时分支生成可审查改动"],
-    exit_checks: ["所有修改路径均属于 allowed_paths", "每个 SEARCH 原文必须精确匹配基线文件", "临时分支文件检查点必须先于写入持久化", "自动验证工作流必须针对本任务临时分支运行"] };
-  const manifestSaved = await codeTaskRecord(env, user, scopeRepo, taskId, { execution_mode: "ai_code", task_manifest: taskManifest, status: "running", stage: "manifest_locked", event: { type: "task_manifest_locked", allowed_paths: taskManifest.allowed_paths, base_ref: branch } }).catch(() => null);
-  if (!manifestSaved || !manifestSaved.task_manifest) return { ok: false, task_id: taskId, reply: "❌ 任务范围清单未能持久化或已与既有清单冲突，已停止模型调用。" };
+  const manifestResult = await codeTaskManifestCreate(env, user, scopeRepo, taskId, {
+    project: String(proj.repo || "").split("/").pop(), objective: req, base_ref: branch, allowed_paths: Object.keys(files).sort(),
+    expected_outputs: ["reviewable_change"],
+    exit_checks: ["all_edits_within_allowed_paths", "reviewable_change_staged", "verification_before_acceptance", "preview_ready_before_merge", "accepted_paths_reviewed", "base_unchanged_before_merge"]
+  });
+  if (!manifestResult.ok) return { ok: false, task_id: taskId, reply: "❌ 任务范围清单未能原子锁定，已停止模型调用：" + (manifestResult.msg || "未知错误") };
+  const taskManifest = manifestResult.manifest;
+  await codeTaskRecord(env, user, scopeRepo, taskId, { execution_mode: "ai_code", status: "running", stage: "manifest_locked", event: { type: "task_manifest_locked", allowed_paths: taskManifest.allowed_paths, base_ref: branch } }).catch(() => null);
   const turns = (Array.isArray(history) ? history : []).filter((m) => m && (m.role === "user" || m.role === "assistant")).map((m) => ({ role: m.role, content: textOf(m.content).replace(/\s+/g, " ").trim().slice(0, 1200) })).filter((m) => m.content);
   while (turns.length && turns[turns.length - 1].role === "user") turns.pop();   // 末尾的用户话就是当前这句（req 里已有）
   const prior = turns.slice(-6), kwText = [req.slice(0, 300), ...prior.filter((m) => m.role === "user").slice(-2).map((m) => m.content.slice(0, 150))].join(" ");
@@ -3272,7 +3283,12 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
       msgs = msgs.concat([{ role: "assistant", content: r.text }, { role: "user", content: "[只读 Search Pool 结果；证据已保存在用户/项目/任务隔离的私有 KV 中]\n" + evidenceText + "\n\n请依据这些来源继续完成代码分析；如果还需要另一项外部事实，可再输出 NEED_SEARCH: ...（最多一次），否则输出修改块。最终说明引用实际使用的来源 URL。" }]);
       continue;
     }
-    const fresh = codeParseEdits(r.text), ask = /(?:^|\n)\s*ASK\s*[:：]\s*([\s\S]+)/i.exec(r.text), need = /NEED_MORE\s*[:：]\s*(.+)/.exec(r.text);
+    const parsedFresh = codeParseEdits(r.text), fresh = parsedFresh.map(edit => ({ ...edit, path: codeTaskManifestResolvePath(taskManifest, edit.path) })),
+      ask = /(?:^|\n)\s*ASK\s*[:：]\s*([\s\S]+)/i.exec(r.text), need = /NEED_MORE\s*[:：]\s*(.+)/.exec(r.text);
+    if (parsedFresh.some((edit, index) => !fresh[index].path)) {
+      await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "manifest_path_violation", event: { type: "manifest_path_violation", paths: parsedFresh.filter((edit, index) => !fresh[index].path).map(edit => String(edit.path || "")) } }).catch(() => null);
+      return { ok: false, task_id: taskId, reply: "❌ 本轮修改包含任务范围外的文件路径，已整体拒绝，未创建临时分支或写入。" };
+    }
     if (!fresh.length && !good.length && ask) return { ok: true, ask: true, model, reply: "❓ " + codeCut(ask[1].trim(), 700) + "\n\n（还在代码模式里，直接回答就行，我接着改。）" };
     if (!fresh.length && need && more < 2) {   // 片段不够：按它点的名字再找一轮，重新给片段
       more++; extra = extra.concat(need[1].split(/[,，、;；\s]+/).filter((x) => x.length >= 2).slice(0, 12));
@@ -3386,9 +3402,12 @@ async function codeConfirm(env, user, yes, input = {}) {
   if (!pending || !Array.isArray(pending.edits) || !pending.edits.length) return { ok: false, reply: "没有待推送的修改（可能放了超过 1 小时，已经过期）。" };
   const taskId = codeTaskId(pending.task_id) || codeTaskId(input.task_id);
   if (!codeTaskMatches(pending.task_id, input.task_id)) return { ok: false, conflict: true, status: 409, reply: "task_id 与待审核任务不匹配，已拒绝操作。" };
+  const manifest = await codeTaskManifestLoad(env, user, scopeRepo, taskId);
+  if (!manifest || pending.edits.some(edit => !codeTaskManifestResolvePath(manifest, edit && edit.path))) return { ok: false, status: 503, reply: "待审核任务的不可变范围清单缺失或不一致，已拒绝接受。" };
   if (["verifying", "repairing", "rolling_back"].includes(pending.status)) return { ok: false, pending: true, reply: "自动测试/修复尚未完成，当前不能接受或拒绝；请等待自动验证结果。" };
   if (!yes && !codeDeleteConfirmation(input)) return { ok: false, status: 409, confirmation_required: true, reply: "拒绝待处理修改会删除临时分支及其中的未接受改动，必须先明确确认。" };
   const selectedPaths = Array.isArray(input.accepted_paths) ? new Set(input.accepted_paths.map(String)) : null;
+  if (selectedPaths && [...selectedPaths].some(path => !codeTaskManifestResolvePath(manifest, path))) return { ok: false, status: 403, reply: "接受文件列表包含任务范围外的路径，已拒绝操作。" };
   if (yes && selectedPaths && !pending.edits.some((edit) => selectedPaths.has(edit.path)) && !codeDeleteConfirmation(input)) return { ok: false, status: 409, confirmation_required: true, reply: "没有接受的文件将删除临时分支及全部未接受改动，必须先明确确认。" };
   const pendingId = String(input.pending_id || ""), project = String(input.project || ""), operationId = String(input.operation_id || ""), version = Number(input.version);
   if (!pendingId || !project || !operationId || !Number.isInteger(version)) return { ok: false, msg: "确认请求必须带 pending_id、version、project、operation_id" };
