@@ -1237,7 +1237,15 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
     try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); } catch (_) {}
     return { ok: false, merged: true, branch_deleted: true, record_cleanup_failed: true, commit_sha: commitSha, files, msg: "临时分支已删除，但本地状态记录清理失败；可重试清理记录：" + (recordError && recordError.message || "KV 删除失败") };
   }
-  if (codeTaskId(record.task_id)) await codeTaskRecord(env, user, repo, record.task_id, { status: "committed", stage: "committed", branch: record.branch, commit_sha: commitSha, event: { type: "committed", commit_sha: commitSha, branch: record.branch } });
+  if (codeTaskId(record.task_id)) {
+    const verificationRunIds = (Array.isArray(taskRecord && taskRecord.runs) ? taskRecord.runs : []).filter(item => item && (item.kind === "verify" || String(item.workflow || "").includes("verify"))).map(item => String(item.run_id || "")).filter(id => /^\\d{1,24}$/.test(id));
+    const deliveryEvidence = codeDeliveryEvidenceNormalize({ version: 1, task_id: record.task_id, repo, branch: record.branch, commit_sha: commitSha,
+      preview: { status: record.preview_status || (record.preview_url ? "ready" : "skipped"), url: record.preview_url || "", run_id: record.preview_run_id || "" },
+      verification_run_ids: verificationRunIds, recorded_at: new Date().toISOString() });
+    await codeTaskRecord(env, user, repo, record.task_id, { status: "committed", stage: "committed", branch: record.branch, commit_sha: commitSha,
+      ...(deliveryEvidence ? { delivery_evidence: deliveryEvidence } : {}),
+      event: { type: "committed", commit_sha: commitSha, branch: record.branch, delivery_evidence: !!deliveryEvidence } });
+  }
   return { ok: true, merged: true, branch_deleted: true, commit_sha: commitSha, files, task_id: codeTaskId(record.task_id) || "", history_id: row.id, preview_url: row.preview_url, reply: "已合并到 " + record.baseBranch + "，临时分支已删除。" };
 }
 async function codeWorkbenchBranchMerge(env, user, body = {}) {
@@ -1997,12 +2005,12 @@ function codeVerificationResultNormalize(value) {
   const runId = String(value.run_id || ""), status = String(value.status || "");
   const conclusion = value.conclusion == null ? null : String(value.conclusion);
   const headSha = String(value.head_sha || "");
-  if (!/^\\d{1,24}$/.test(runId) || !statuses.has(status) ||
+  if (!/^\d{1,24}$/.test(runId) || !statuses.has(status) ||
       (conclusion !== null && !conclusions.has(conclusion)) ||
       (headSha && !/^[0-9a-f]{40}$/i.test(headSha))) return null;
   const text = (input, max) => typeof input === "string" && input.length <= max ? input : "";
   const runUrl = value.run_url == null ? "" : text(value.run_url, 500);
-  if (value.run_url != null && (!runUrl || !/^https:\\/\\//i.test(runUrl))) return null;
+  if (value.run_url != null && (!runUrl || !/^https:\/\//i.test(runUrl))) return null;
   if (value.updated_at != null && (typeof value.updated_at !== "string" || !Number.isFinite(Date.parse(value.updated_at)))) return null;
   if (value.jobs != null && (!Array.isArray(value.jobs) || value.jobs.length > 50)) return null;
   const jobs = (value.jobs || []).map(job => {
@@ -2010,7 +2018,7 @@ function codeVerificationResultNormalize(value) {
     const jobStatus = String(job.status || "");
     const jobConclusion = job.conclusion == null ? null : String(job.conclusion);
     const id = String(job.id || "");
-    if (!/^\\d{1,24}$/.test(id) || !text(job.name, 200) || !statuses.has(jobStatus) ||
+    if (!/^\d{1,24}$/.test(id) || !text(job.name, 200) || !statuses.has(jobStatus) ||
         (jobConclusion !== null && !conclusions.has(jobConclusion))) return null;
     return { id, name: job.name, status: jobStatus, conclusion: jobConclusion,
       failed_step: job.failed_step == null ? "" : text(job.failed_step, 200) };
@@ -2027,8 +2035,8 @@ function codeDeliveryEvidenceNormalize(value) {
   if (Object.keys(value).some(key => !allowed.has(key))) return null;
   const taskId = codeTaskId(value.task_id), repo = String(value.repo || "").trim();
   const branch = String(value.branch || ""), commitSha = String(value.commit_sha || "");
-  if (!taskId || !/^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$/.test(repo) ||
-      !/^code\\/[A-Za-z0-9._/-]{1,180}$/.test(branch) || !/^[0-9a-f]{40}$/i.test(commitSha)) return null;
+  if (!taskId || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) ||
+      !/^code\/[A-Za-z0-9._/-]{1,180}$/.test(branch) || !/^[0-9a-f]{40}$/i.test(commitSha)) return null;
   let preview = null;
   if (value.preview != null) {
     const p = value.preview, allowedPreview = new Set(["status", "url", "run_id"]);
@@ -2036,18 +2044,18 @@ function codeDeliveryEvidenceNormalize(value) {
         !["pending", "ready", "failed", "skipped"].includes(String(p.status || ""))) return null;
     const url = p.url == null ? "" : String(p.url);
     const runId = p.run_id == null ? "" : String(p.run_id);
-    if ((url && (!/^https:\\/\\//i.test(url) || url.length > 500)) || (runId && !/^\\d{1,24}$/.test(runId))) return null;
+    if ((url && (!/^https:\/\//i.test(url) || url.length > 500)) || (runId && !/^\d{1,24}$/.test(runId))) return null;
     preview = { status: String(p.status), url, run_id: runId };
   }
   let pullRequest = null;
   if (value.pull_request != null) {
     const pr = value.pull_request, url = String(pr && pr.url || ""), number = Number(pr && pr.number);
     if (!pr || typeof pr !== "object" || !Number.isSafeInteger(number) || number < 1 ||
-        !/^https:\\/\\/github\\.com\\/[^/]+\\/[^/]+\\/pull\\/\\d+$/i.test(url)) return null;
+        !/^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+$/i.test(url)) return null;
     pullRequest = { number, url };
   }
   const ids = value.verification_run_ids == null ? [] : value.verification_run_ids;
-  if (!Array.isArray(ids) || ids.length > 30 || ids.some(id => !/^\\d{1,24}$/.test(String(id)))) return null;
+  if (!Array.isArray(ids) || ids.length > 30 || ids.some(id => !/^\d{1,24}$/.test(String(id)))) return null;
   if (value.recorded_at != null && (typeof value.recorded_at !== "string" || !Number.isFinite(Date.parse(value.recorded_at)))) return null;
   return { version: 1, task_id: taskId, repo, branch, commit_sha: commitSha, preview, pull_request: pullRequest,
     verification_run_ids: [...new Set(ids.map(String))], recorded_at: String(value.recorded_at || new Date().toISOString()) };
