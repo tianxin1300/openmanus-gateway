@@ -95,19 +95,23 @@ async function waitForWorkerReady() {
   let consecutiveReady = 0;
   for (let attempt = 1; attempt <= 60; attempt++) {
     try {
-      const response = await fetch(new URL("/__e2e/do/state", baseUrl), {
-        headers: { "x-workbench-e2e": e2eSecret },
-        cache: "no-store"
-      });
-      const raw = await response.text();
-      let data;
-      try { data = JSON.parse(raw); } catch { data = raw; }
-      if (response.ok && data && data.ok === true) {
+      const headers = { "x-workbench-e2e": e2eSecret };
+      const [doResponse, kvResponse] = await Promise.all([
+        fetch(new URL("/__e2e/do/state", baseUrl), { headers, cache: "no-store" }),
+        fetch(new URL("/__e2e/kv/probe", baseUrl), { headers, cache: "no-store" })
+      ]);
+      const doRaw = await doResponse.text();
+      const kvRaw = await kvResponse.text();
+      let doData, kvData;
+      try { doData = JSON.parse(doRaw); } catch { doData = doRaw; }
+      try { kvData = JSON.parse(kvRaw); } catch { kvData = kvRaw; }
+      if (doResponse.ok && doData && doData.ok === true && kvResponse.ok && kvData && kvData.ok === true) {
         consecutiveReady++;
         if (consecutiveReady >= 3) return;
       } else {
         consecutiveReady = 0;
-        last = "HTTP " + response.status + " " + JSON.stringify(data).slice(0, 300);
+        last = "DO HTTP " + doResponse.status + " " + JSON.stringify(doData).slice(0, 160) +
+          "; KV HTTP " + kvResponse.status + " " + JSON.stringify(kvData).slice(0, 160);
       }
     } catch (error) {
       consecutiveReady = 0;
