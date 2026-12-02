@@ -25,6 +25,7 @@ test('the E2E shared secret is masked and uploaded as a Wrangler secret, never a
   const secretCreated = workflow.indexOf('WORKBENCH_E2E_SECRET="$SECRET_CANARY"');
   const canaryMasked = workflow.indexOf('echo "::add-mask::$SECRET_CANARY"');
   const secretMasked = workflow.indexOf('echo "::add-mask::$WORKBENCH_E2E_SECRET"');
+  const canaryExported = workflow.indexOf('export SECRET_CANARY');
   const secretUploaded = workflow.indexOf('put_secret wrangler.e2e.toml WORKBENCH_E2E_SECRET "$WORKBENCH_E2E_SECRET"');
   const secretHelperStart = workflow.indexOf('put_secret() {');
   const secretStdin = workflow.indexOf(`printf '%s' "$value" | npx --yes wrangler@4 secret put "$key" --config "$config" > "$log_file" 2>&1`, secretHelperStart);
@@ -34,6 +35,7 @@ test('the E2E shared secret is masked and uploaded as a Wrangler secret, never a
   const varsEnd = workflow.indexOf('[[kv_namespaces]]', varsStart);
   assert.ok(secretCreated >= 0, 'E2E shared secret must reuse the unique canary');
   assert.ok(canaryMasked >= 0 && secretCreated > canaryMasked, 'canary must be masked before becoming the Worker auth secret');
+  assert.ok(canaryExported > canaryMasked && secretUploaded > canaryExported, 'canary must be exported only after masking so in-step scanners can read it');
   assert.ok(secretMasked > secretCreated, 'E2E shared secret must be masked before persistence');
   assert.ok(secretUploaded > secretMasked, 'E2E shared secret must be passed to Wrangler over stdin after masking');
   assert.ok(secretHelperStart >= 0 && secretStdin > secretHelperStart, 'Wrangler secret helper must send secret values over stdin');
@@ -91,6 +93,7 @@ test('code-auto-debug masks generated credentials before persistence and never p
     assert.ok(persisted > masked, `${name} must be masked before GITHUB_ENV persistence`);
   }
   assert.doesNotMatch(autoDebugWorkflow, /^\s*(?:env|printenv)\s*$/m);
+  assert.ok(autoDebugWorkflow.indexOf('export SECRET_CANARY') > autoDebugWorkflow.indexOf('echo "::add-mask::$SECRET_CANARY"'), 'auto-debug canary must be exported only after masking for in-step scanners');
   assert.ok(autoDebugWorkflow.includes('put_secret wrangler.code-auto-debug-e2e.toml E2E_BOOTSTRAP_SECRET "$BOOTSTRAP_SECRET"'), 'bootstrap secret must be injected through Wrangler stdin');
   assert.ok(autoDebugWorkflow.includes('put_secret wrangler.code-auto-debug-e2e.toml OPENROUTER_KEYS "$OPENROUTER_KEYS"'), 'OpenRouter keys must be injected through Wrangler stdin');
   assert.ok(autoDebugWorkflow.includes('printf \'%s\' "$value" | npx --yes wrangler@4 secret put "$key" --config "$config"'), 'secret helper must stream values through stdin');
