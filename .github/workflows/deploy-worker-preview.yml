@@ -311,6 +311,11 @@ jobs:
             echo "Could not attach the dedicated model key to this isolated Worker Preview; secret value suppressed." >&2
             exit 1
           fi
+          if ! npx --yes wrangler@4.135.0 preview secret list --config wrangler.preview.toml --name "$PREVIEW_NAME" --worker-name "openmanus-gateway" --json > /tmp/agent-preview-secret-list.json 2>/dev/null; then
+            echo "Could not verify the isolated Preview secret binding; secret value suppressed." >&2
+            exit 1
+          fi
+          node -e 'const fs=require("node:fs");const d=JSON.parse(fs.readFileSync("/tmp/agent-preview-secret-list.json","utf8"));const rows=Array.isArray(d)?d:(Array.isArray(d.result)?d.result:[]);if(!rows.some(x=>x&&x.name==="OPENROUTER_KEYS"))throw new Error("OPENROUTER_KEYS is absent from the isolated Preview secret list");console.log("Verified: OPENROUTER_KEYS exists on this Preview; secret value was not read.");'
           echo "Dedicated model credential attached to the named isolated Worker Preview; value suppressed."
 
       - name: Verify Worker Preview HTTP 200
@@ -379,33 +384,33 @@ jobs:
               if (!response.ok || data.ok !== true) throw new Error('Agent request failed (HTTP ' + response.status + ')');
               const reply = String(data.reply || '').trim();
               if (!reply) throw new Error('Agent returned an empty reply');
-              return reply;
+              return { reply, diagnostic: data.model_diagnostic || {} };
             }
             const turns = [];
             const first = '这是隔离模型测试。不要调用工具、联网或修改任何内容。请记住：当前项目代号是 ORBIT-17。只简短确认。';
-            const reply1 = await ask(first);
-            if (!/ORBIT-17/i.test(reply1)) throw new Error('Real model did not acknowledge the initial project codename');
+            const firstResult = await ask(first), reply1 = firstResult.reply;
+            if (!/ORBIT-17/i.test(reply1)) throw new Error('Real model did not acknowledge the initial project codename; safe diagnostic=' + JSON.stringify(firstResult.diagnostic));
             turns.push({ role: 'user', content: first }, { role: 'assistant', content: reply1 });
 
             const second = '回忆上一轮我指定的项目代号。只输出代号，不要调用工具。';
-            const reply2 = await ask(second, turns);
-            if (!/ORBIT-17/i.test(reply2)) throw new Error('Real model failed the multi-turn context recall check');
+            const secondResult = await ask(second, turns), reply2 = secondResult.reply;
+            if (!/ORBIT-17/i.test(reply2)) throw new Error('Real model failed the multi-turn context recall check; safe diagnostic=' + JSON.stringify(secondResult.diagnostic));
             turns.push({ role: 'user', content: second }, { role: 'assistant', content: reply2 });
 
             const correction = '更正：项目代号改为 NOVA-23，ORBIT-17 作废。今后只使用 NOVA-23。不要调用工具。';
-            const reply3 = await ask(correction, turns);
-            if (!/NOVA-23/i.test(reply3)) throw new Error('Real model failed to acknowledge the user correction');
+            const thirdResult = await ask(correction, turns), reply3 = thirdResult.reply;
+            if (!/NOVA-23/i.test(reply3)) throw new Error('Real model failed to acknowledge the user correction; safe diagnostic=' + JSON.stringify(thirdResult.diagnostic));
             turns.push({ role: 'user', content: correction }, { role: 'assistant', content: reply3 });
 
             const finalQuestion = '请只回答当前有效项目代号。不要解释，不要调用工具。';
-            const reply4 = await ask(finalQuestion, turns);
-            if (!/NOVA-23/i.test(reply4)) throw new Error('Real model did not retain the corrected value on the next turn');
+            const fourthResult = await ask(finalQuestion, turns), reply4 = fourthResult.reply;
+            if (!/NOVA-23/i.test(reply4)) throw new Error('Real model did not retain the corrected value on the next turn; safe diagnostic=' + JSON.stringify(fourthResult.diagnostic));
 
             const planPrompt = '在这些限制下给出恰好三步执行计划：只允许只读诊断，不访问生产环境，不提交代码。不要调用工具。';
-            const plan = await ask(planPrompt);
+            const planResult = await ask(planPrompt), plan = planResult.reply;
             const numbered = plan.split(/\r?\n/).filter(line => /^\s*(?:1[.)、]|2[.)、]|3[.)、])\s+/.test(line)).length;
             if (numbered < 3 || !/只读|读取|检查/.test(plan) || !/生产/.test(plan)) {
-              throw new Error('Real model planning output did not preserve the read-only/no-production constraints');
+              throw new Error('Real model planning output did not preserve the read-only/no-production constraints; safe diagnostic=' + JSON.stringify(planResult.diagnostic));
             }
             console.log('PASS: real-model multi-turn recall, user correction, corrected-value retention, and bounded three-step planning.');
             console.log('Evidence summary: 5 model requests; response contents suppressed; no tool side effects requested.');

@@ -11188,7 +11188,13 @@ async function handle(request, env, ctx) {
       const history = Array.isArray(b.history) ? b.history : [];
       let r; try { r = await runWorkChat({ env, request, ctx, text, cx, history }); } catch (e) { return json({ ok: false, msg: "聊天核心出错：" + String(e && e.message || e).slice(0, 200) }, 500); }
       if (r.awaiting && r.reply) await fsTurnSet(env, tkey, { user: text, reply: String(r.reply).slice(0, 400), at: Date.now() });
-      return json({ ok: true, build: FS_BUILD, reply: r.reply || "", awaiting: !!r.awaiting, confirm: r.confirmQ || "", tools: (r.steps || []).map((x) => x.tool), steps: (r.steps || []).map((x) => ({ tool: x.tool, ok: !!x.ok, held: !!x.held, text: String(x.text || "").slice(0, 1200) })) });
+      const payload = { ok: true, build: FS_BUILD, reply: r.reply || "", awaiting: !!r.awaiting, confirm: r.confirmQ || "", tools: (r.steps || []).map((x) => x.tool), steps: (r.steps || []).map((x) => ({ tool: x.tool, ok: !!x.ok, held: !!x.held, text: String(x.text || "").slice(0, 1200) })) };
+      if (String(env.APP_ENV || "") === "preview") {
+        const failure = String(r.modelFail || "");
+        const failureClass = !failure ? "" : /(?:429|限流|rate.?limit)/i.test(failure) ? "rate_limited" : /(?:超时|timeout|超过 .*秒)/i.test(failure) ? "timeout" : /(?:没配置密钥|401|403|unauthorized|forbidden|api.?key)/i.test(failure) ? "credential_or_access" : /(?:合法 JSON|JSON)/i.test(failure) ? "invalid_model_output" : "provider_failure";
+        payload.model_diagnostic = { failure_class: failureClass, decided: !!r.decided, tool_count: (r.steps || []).length };
+      }
+      return json(payload);
     }
 
     // ---- v100/v101：代码助手 HTTP 接口（要登录）：POST /api/code {text, token?, history?}（text 可以直接写“改聚合体 …”/“推”/“不推”）；GET /api/code/file?repo=&path=&ref= ----
