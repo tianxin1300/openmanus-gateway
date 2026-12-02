@@ -8131,9 +8131,16 @@ async function fsReply(env, chatId, text) {                  // 回答用卡片�
   const err = await fsSend(env, chatId, "interactive", { config: { wide_screen_mode: true }, elements: [{ tag: "div", text: { tag: "lark_md", content: md } }] });
   return err ? await fsSend(env, chatId, "text", { text: t }) : "";
 }
-async function fsAsk(request, env, ctx, q, sys) {      // 走 Worker 自己的聊天接口（和网页聊天同一条链路：连接器 / 记忆 / 模型轮换），进程内调用，不走外网；v98：可传 sys 换掉默认的群聊 system（建文档写正文用）
+async function fsMemoryUser(cx) {
+  const openId = String(cx && cx.openId || "").trim();
+  const appId = String(cx && cx.env && cx.env.FEISHU_APP_ID || "").trim();
+  if (!openId || !appId) return "";
+  // open_id 是飞书应用作用域身份，不等同于聚合体登录 user_id；哈希后仅作为独立 channel identity key。
+  return "feishu:" + await sha256Hex("openmanus-feishu-memory:v1:" + appId + ":" + openId);
+}
+async function fsAsk(request, env, ctx, q, sys, memoryUser) {      // 走 Worker 自己的聊天接口（和网页聊天同一条链路：连接器 / 记忆 / 模型轮换），进程内调用，不走外网；v98：可传 sys 换掉默认的群聊 system（建文档写正文用）
   const req = new Request(new URL("/v1/chat/completions", request.url).href, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stream: false, provider: "zhipu", messages: [{ role: "system", content: sys || FS_SYS }, { role: "user", content: q }] }) });
-  const res = await Promise.race([handle(req, { ...env, REQUIRE_LOGIN: "0" }, ctx), new Promise((r) => setTimeout(() => r(null), 25000))]);   // 事件处理在 waitUntil 里，最多再跑 30 秒，所以 25 秒没回就放弃
+  const res = await Promise.race([handle(req, { ...env, REQUIRE_LOGIN: "0", __OPENMANUS_FEISHU_MEMORY_USER: String(memoryUser || "") }, ctx), new Promise((r) => setTimeout(() => r(null), 25000))]);   // 事件处理在 waitUntil 里，最多再跑 30 秒，所以 25 秒没回就放弃
   if (!res) return "";
   let j = null; try { j = JSON.parse((await res.text()).trim()); } catch {}
   return String(j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content || "").trim();
@@ -8845,7 +8852,8 @@ async function fsTTodo(cx, a) {
 async function fsTListTables(cx) { if (!feishuHasEnv(cx.env)) return { ok: false, text: FS_NOFS }; return { ok: true, text: await fsTablesReply(cx.env) }; }
 async function fsTAsk(cx, a) {
   const q = String(a.question || a.text || "").trim() || cx.userText;
-  const ans = await Promise.race([fsAsk(cx.request, cx.env, cx.ctx, q), new Promise((r) => setTimeout(() => r(""), Math.max(4000, cx.deadline - Date.now() - 1500)))]).catch(() => "");
+  const memoryUser = await fsMemoryUser(cx);
+  const ans = await Promise.race([fsAsk(cx.request, cx.env, cx.ctx, q, undefined, memoryUser), new Promise((r) => setTimeout(() => r(""), Math.max(4000, cx.deadline - Date.now() - 1500)))]).catch(() => "");
   return ans ? { ok: true, text: ans, direct: true } : { ok: false, text: "这次没想出来（模型都没接上或超时）。" };
 }
 
@@ -10272,7 +10280,10 @@ const lmDay = (ms) => { const p = agParts(ms); return p.y + "-" + agPad(p.mo) + 
 const lmGet = async (env, k) => { try { return await env.KV.get(k, "json"); } catch { return null; } };
 async function lmUserOf(request, env, url, token) {
   let u = null; try { u = await userFromReq(request, env, url, String(token || "")); } catch {}
-  return u || String(env.AGENT_USER || "").trim() || "";
+  if (u) return u;
+  // 仅由 Worker 内部飞书事件调用注入；必须允许空值，防止缺失 open_id 时回退到全局 AGENT_USER。
+  if (Object.prototype.hasOwnProperty.call(env, "__OPENMANUS_FEISHU_MEMORY_USER")) return String(env.__OPENMANUS_FEISHU_MEMORY_USER || "").trim();
+  return String(env.AGENT_USER || "").trim() || "";
 }
 async function lmLoad(env, user) {
   try {
