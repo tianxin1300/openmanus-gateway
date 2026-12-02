@@ -62,7 +62,7 @@ jobs:
             echo "Playwright 1.56.1 already present; package installation skipped."
           else
             echo "Pinned Playwright package missing or mismatched; installing 1.56.1."
-            npm install --no-save --no-package-lock --no-audit --no-fund @playwright/test@1.56.1
+            npm install --no-save --no-package-lock --no-audit --no-fund --prefer-offline --fetch-retries=5 --fetch-timeout=300000 --fetch-retry-mintimeout=10000 --fetch-retry-maxtimeout=120000 @playwright/test@1.56.1
           fi
       - name: Cache Playwright browsers
         uses: actions/cache@v4

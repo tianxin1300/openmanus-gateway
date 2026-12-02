@@ -22,6 +22,8 @@ test('test-project caches both browsers while branch preview uses a separate Chr
   assert.doesNotMatch(branchPreview, /browsers-v2/);
   assert.match(testProject, /Ensure Chromium and WebKit browsers are cached/);
   assert.match(testProject, /npx playwright install chromium webkit/);
+  assert.match(testProject, /--prefer-offline --fetch-retries=5/);
+  assert.match(branchPreview, /--prefer-offline --fetch-retries=5/);
   assert.ok(testProject.includes('ldd "$CHROMIUM_PATH"'));
   assert.ok(testProject.includes('ldd "$WEBKIT_PATH"'));
   assert.match(testProject, /apt installation skipped/);
