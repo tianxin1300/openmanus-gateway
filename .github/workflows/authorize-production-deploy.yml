@@ -1,0 +1,98 @@
+name: authorize-production-deploy
+run-name: Production deploy authorization · ${{ github.event.comment.id || 'comment' }}
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-deploy-authorization
+  cancel-in-progress: false
+
+jobs:
+  authorize-and-dispatch:
+    if: >-
+      github.repository == 'tianxin1300/openmanus-gateway' &&
+      github.event.issue.number == 77 &&
+      github.event.issue.pull_request != null &&
+      github.actor == github.repository_owner &&
+      startsWith(github.event.comment.body, '/deploy-production ')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Validate owner confirmation, exact main SHA and successful CI
+        id: validated
+        env:
+          GH_TOKEN: ${{ secrets.DISPATCH_TOKEN }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          COMMENT_AUTHOR: ${{ github.actor }}
+          REPOSITORY_OWNER: ${{ github.repository_owner }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          python3 <<'PY'
+          import json, os, re, urllib.request
+          repo = "tianxin1300/openmanus-gateway"
+          token = os.environ.get("GH_TOKEN", "")
+          if not token:
+              raise SystemExit("DISPATCH_TOKEN is not configured.")
+          if os.environ.get("COMMENT_AUTHOR", "").lower() != os.environ.get("REPOSITORY_OWNER", "").lower():
+              raise SystemExit("Only the repository owner can authorize production deployment.")
+          match = re.fullmatch(r"/deploy-production ([0-9a-f]{40}) CONFIRM", os.environ.get("COMMENT_BODY", "").strip())
+          if not match:
+              raise SystemExit("Expected exact command: /deploy-production <40-character-main-SHA> CONFIRM")
+          sha = match.group(1)
+          headers = {"Accept":"application/vnd.github+json","Authorization":"Bearer "+token,"X-GitHub-Api-Version":"2022-11-28","User-Agent":"openmanus-production-deploy-owner-gate"}
+          def get(path):
+              req=urllib.request.Request("https://api.github.com/repos/"+repo+path,headers=headers)
+              with urllib.request.urlopen(req,timeout=20) as response: return json.loads(response.read())
+          current=get("/git/ref/heads/main").get("object",{}).get("sha","")
+          if sha != current: raise SystemExit("Refusing deployment: confirmation SHA is not the current main HEAD.")
+          runs=get("/actions/workflows/test-project.yml/runs?branch=main&per_page=100").get("workflow_runs",[])
+          valid=[r for r in runs if r.get("head_sha")==sha and r.get("head_branch")=="main" and r.get("name")=="test-project" and r.get("status")=="completed" and r.get("conclusion")=="success" and r.get("event") in ("push","workflow_dispatch")]
+          if not valid: raise SystemExit("Refusing deployment: no successful test-project run exists for this exact main SHA.")
+          request_id="agentos-main-"+sha[:12]+"-20261202"
+          with open(os.environ["GITHUB_OUTPUT"],"a") as out:
+              out.write("sha="+sha+"\n")
+              out.write("request_id="+request_id+"\n")
+          print("Owner confirmation, current main SHA and exact-SHA test-project success verified.")
+          print("Deployment target SHA: "+sha)
+          PY
+
+      - name: Dispatch Pages and Worker deployment for the verified SHA
+        env:
+          GH_TOKEN: ${{ secrets.DISPATCH_TOKEN }}
+          DEPLOY_SHA: ${{ steps.validated.outputs.sha }}
+          REQUEST_ID: ${{ steps.validated.outputs.request_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          test -n "$DEPLOY_SHA"
+          test -n "$REQUEST_ID"
+          for workflow in deploy-project.yml deploy-worker.yml; do
+            gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow}/dispatches" \
+              -f ref=main \
+              -f "inputs[ref]=${DEPLOY_SHA}" \
+              -f "inputs[request_id]=${REQUEST_ID}"
+            echo "GitHub accepted ${workflow} for verified main SHA ${DEPLOY_SHA}."
+          done
+
+      - name: Authorization summary
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+          SHA: ${{ steps.validated.outputs.sha }}
+        run: |
+          {
+            echo "## Owner-authorized production deployment"
+            echo
+            echo "- Result: $RESULT"
+            echo "- Verified main SHA: ${SHA:-not-validated}"
+            echo "- Scope: existing Pages and Worker deployment workflows only"
+            echo "- Production credentials: read from DISPATCH_TOKEN; never printed"
+          } >> "$GITHUB_STEP_SUMMARY"
