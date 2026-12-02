@@ -117,13 +117,13 @@ jobs:
           npx --yes wrangler@4 deploy --config wrangler.e2e.toml > /tmp/wrangler-e2e-deploy.log 2>&1
           DEPLOY_STATUS=$?
           set -e
+          if [ "$DEPLOY_STATUS" -eq 0 ]; then echo "DO_PROVISIONED=true" >> "$GITHUB_ENV"; fi
           if ! node scripts/secret-canary-scan.mjs --paths /tmp/wrangler-e2e-deploy.log; then
             echo "::error::Initial Worker deploy output failed secret-canary inspection; captured output was withheld."
             exit 1
           fi
           cat /tmp/wrangler-e2e-deploy.log
           if [ "$DEPLOY_STATUS" -ne 0 ]; then exit "$DEPLOY_STATUS"; fi
-          echo "DO_PROVISIONED=true" >> "$GITHUB_ENV"
           put_secret() {
             local config="$1" key="$2" value="$3"
             local log_file="/tmp/wrangler-secret-${key}.log" status=1
@@ -220,6 +220,7 @@ jobs:
           fi
 
           CLEANUP_FAILED=0
+          CLEANUP_OUTPUT_UNSAFE=0
           if [ "${DO_PROVISIONED:-false}" = "true" ]; then
             cat > wrangler.e2e-cleanup.toml <<EOF
           name = "$WORKER_NAME"
@@ -241,13 +242,13 @@ jobs:
             set -e
             if ! node scripts/secret-canary-scan.mjs --paths /tmp/wrangler-e2e-cleanup.log; then
               echo "::error::Cleanup deploy output failed secret-canary inspection; captured output was withheld."
-              CLEANUP_FAILED=1
+              CLEANUP_OUTPUT_UNSAFE=1
             else
               cat /tmp/wrangler-e2e-cleanup.log
-              if [ "$CLEANUP_DEPLOY_STATUS" -ne 0 ]; then
-                echo "::error::Durable Object namespace cleanup migration failed; preserving the Worker for safe manual cleanup."
-                CLEANUP_FAILED=1
-              fi
+            fi
+            if [ "$CLEANUP_DEPLOY_STATUS" -ne 0 ]; then
+              echo "::error::Durable Object namespace cleanup migration failed; preserving the Worker for safe manual cleanup."
+              CLEANUP_FAILED=1
             fi
           fi
 
@@ -269,6 +270,7 @@ jobs:
               python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("success"), d.get("errors")'
           fi
           rm -f wrangler.e2e.toml wrangler.e2e-cleanup.toml
+          if [ "$CLEANUP_OUTPUT_UNSAFE" != "0" ]; then CLEANUP_FAILED=1; fi
           if [ "$CLEANUP_FAILED" != "0" ]; then exit 1; fi
           echo "PASS: isolated Worker, Durable Object classes, and KV namespace cleanup completed."
 
