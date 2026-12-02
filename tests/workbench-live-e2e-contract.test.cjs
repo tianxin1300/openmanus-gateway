@@ -29,7 +29,8 @@ test('WB3-CONTRACT-002: destructive live E2E requests carry explicit confirmatio
 
 test('WB3-CONTRACT-003: E2E-only DO and KV inspection routes require the ephemeral secret', () => {
   assert.ok(wrapper.includes('url.pathname.startsWith("/__e2e/")'));
-  assert.ok(wrapper.includes('request.headers.get("x-workbench-e2e") !== env.WORKBENCH_E2E_SECRET'));
+  assert.ok(wrapper.includes('const providedSecret = request.headers.get("x-workbench-e2e") || ""'));
+  assert.ok(wrapper.includes('providedSecret !== env.WORKBENCH_E2E_SECRET'));
   assert.ok(wrapper.includes('env.CODE_CLAIMS.idFromName("e2e:" + scopeRepo + ":" + scope)'));
   assert.ok(wrapper.includes('env.KV.list({ prefix: "code:history" })'));
 });
