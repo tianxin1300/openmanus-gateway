@@ -62,7 +62,7 @@ test('AGENT-DIAG-001: parser accepts tool calls and final replies, including fen
   const { api } = loadAgent();
   assert.equal(api.fsAgentParse('```json\n{"tool":"read_probe","args":{"q":"alpha"}}\n```').tool, 'read_probe');
   assert.equal(api.fsAgentParse('{"reply":"完成","task_done":true}').reply, '完成');
-  assert.equal(api.fsAgentParse('not-json { broken').reply, 'not-json { broken');
+  assert.equal(api.fsAgentParse('not-json { broken'), null);
 });
 
 test('AGENT-DIAG-002: tool results are fed back into the same turn before the final answer', async () => {
