@@ -259,7 +259,9 @@ jobs:
 
       - name: Scan summaries, Playwright outputs and preview logs before artifact publication
         id: scan-artifacts
-        if: always()
+        # These output surfaces are produced only by same-repository PR E2E steps.
+        # On push/workflow_dispatch there are no preview artifacts to inspect.
+        if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
         shell: bash
         run: |
           set -euo pipefail
