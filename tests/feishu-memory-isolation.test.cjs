@@ -98,5 +98,5 @@ test('FEISHU-MEM-007: explicit Feishu account binding overrides the isolated sen
   });
   const value = await memoryUser({ openId: 'ou-user-a', env: { FEISHU_APP_ID: 'app-a' } });
   assert.equal(value, 'web-account-42');
-  assert.deepEqual(calls, [['lookup-open', { app_id: 'app-a', open_id: 'ou-user-a' }]]);
+  assert.equal(JSON.stringify(calls), JSON.stringify([['lookup-open', { app_id: 'app-a', open_id: 'ou-user-a' }]]));
 });

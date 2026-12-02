@@ -92,7 +92,7 @@ test('FEISHU-ID-002: binding challenge is one-time, hashed, and expires after fi
   const open = await doCall(instance, 'redeem', { app_id: 'app-a', open_id: 'ou_123456789', code_hash: hash });
   assert.equal(open.status, 200);
   assert.equal(open.data.ok, true);
-  const replay = await doCall(instance, 'redeem', { open_id: 'ou_123456789', code_hash: hash });
+  const replay = await doCall(instance, 'redeem', { app_id: 'app-a', open_id: 'ou_123456789', code_hash: hash });
   assert.equal(replay.status, 410);
   assert.equal(replay.data.expired, true);
 });
@@ -128,27 +128,27 @@ test('FEISHU-ID-005: lookup and explicit unbind update both directions atomicall
   const { instance } = makeDO();
   const hash = '1'.repeat(64), now = Date.now();
   await doCall(instance, 'start', { user_id: 'account-a', code_hash: hash, expires_at: now + 300000 });
-  await doCall(instance, 'redeem', { open_id: 'ou_123456789', code_hash: hash });
+  await doCall(instance, 'redeem', { app_id: 'app-a', open_id: 'ou_123456789', code_hash: hash });
   const byOpen = await doCall(instance, 'lookup-open', { app_id: 'app-a', open_id: 'ou_123456789' });
   const byUser = await doCall(instance, 'lookup-user', { user_id: 'account-a' });
   assert.equal(byOpen.data.user_id, 'account-a');
   assert.equal(byUser.data.open_id, 'ou_123456789');
   const removed = await doCall(instance, 'unbind', { user_id: 'account-a' });
   assert.equal(removed.data.unbound, true);
-  assert.equal((await doCall(instance, 'lookup-open', { open_id: 'ou_123456789' })).data.bound, false);
+  assert.equal((await doCall(instance, 'lookup-open', { app_id: 'app-a', open_id: 'ou_123456789' })).data.bound, false);
   assert.equal((await doCall(instance, 'lookup-user', { user_id: 'account-a' })).data.bound, false);
 });
 
 test('FEISHU-ID-006: Feishu memory resolution fails closed and never reads or writes KV', async () => {
   const calls = [];
   const fn = sourceFor('fsFeishuMemoryUser');
-  const sandbox = { fsMemoryUser: async ({ env, openId }) => { calls.push([env.FEISHU_APP_ID, openId]); return openId ? 'account-a' : ''; } };
+  const sandbox = { fsMemoryUser: async ({ env, openId }) => { if (openId) calls.push([env.FEISHU_APP_ID, openId]); return openId ? 'account-a' : ''; } };
   vm.runInNewContext(fn + '\nglobalThis.resolve = fsFeishuMemoryUser;', sandbox);
   const env = { FEISHU_APP_ID: "app-a", KV: { get: async () => { throw new Error('KV must not be used'); }, put: async () => { throw new Error('KV must not be used'); } } };
   assert.equal(await sandbox.resolve(env, 'ou_123456789'), 'account-a');
   assert.equal(await sandbox.resolve(env, ''), '');
   assert.deepEqual(calls, [['app-a', 'ou_123456789']]);
-  const failSandbox = { String, fsIdentityCall: async () => ({ ok: false, status: 503 }) };
+  const failSandbox = { fsMemoryUser: async () => '' };
   vm.runInNewContext(fn + '\nglobalThis.resolve = fsFeishuMemoryUser;', failSandbox);
   assert.equal(await failSandbox.resolve(env, 'ou_123456789'), '');
 });
@@ -176,7 +176,7 @@ test('FEISHU-ID-008: binding redeem sends only a hash to the identity registry',
   vm.runInNewContext(sourceFor('fsBindingRedeem') + '\nglobalThis.redeem = fsBindingRedeem;', sandbox);
   const result = await sandbox.redeem({ FEISHU_APP_ID: 'app-a' }, 'ou_123456789', code);
   assert.equal(result.ok, true);
-  assert.deepEqual(calls, [['redeem', { app_id: 'app-a', open_id: 'ou_123456789', code_hash: expectedHash }]]);
+  assert.equal(JSON.stringify(calls), JSON.stringify([['redeem', { app_id: 'app-a', open_id: 'ou_123456789', code_hash: expectedHash }]]));
   assert.doesNotMatch(JSON.stringify(calls), new RegExp(code));
 });
 

@@ -84,7 +84,7 @@ test('UCK-CTX-004: memory injection has a strict total character budget', async 
   assert.ok(result.systemPrompt.length <= 1000, 'all context labels and payload must fit within the exact total character budget');
 });
 
-test('UCK-CTX-005: web chat and code paths use the shared context builder; Feishu memory remains isolated until identity linking exists', () => {
+test('UCK-CTX-005: web and code paths share context; Feishu uses the explicit binding or isolated sender identity', () => {
   const runStart = worker.indexOf('async function runWorkChat(o)');
   const runEnd = worker.indexOf('function fsAgentSystem(cx)', runStart);
   const run = worker.slice(runStart, runEnd);
