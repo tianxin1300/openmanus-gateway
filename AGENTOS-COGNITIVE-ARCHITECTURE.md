@@ -249,3 +249,14 @@ Memory / Task Writers（受控写入）
 - Cron Issue Agent 30 分钟默认分支调度 contract、每轮只处理一个 Issue，以及模型池耗尽/超时后回到 `bot:ready` 的模拟回归均通过。
 - 同 SHA 四组移动端 Playwright 共 132/132 通过；Pages Preview HTTP 200 和连续两次 browser-ready；GitHub lifecycle 与 Workbench merge transaction E2E 通过。真实模型跨入口验收未因此自动通过。
 - Worker Build 是独立阻塞门：最新 UUID `3ce77e10-c27d-4682-b14f-94a5b52c9306` 当时仍在运行；前一 UUID `60d34552-9781-4fa3-8a97-84f30880ccce` 的日志显示代码 build 成功、`wrangler preview` 因 Cloudflare Free 100 DO namespaces 限额失败（10067）。待当前 Build 终态和日志，不改业务代码绕过配额。
+
+
+## 2026-12-03 — PR #377 合并后权威状态（覆盖本文较早的分支状态记录）
+
+- **PR #377 已合并**：merge commit `90e5113ef83fc1264dfae59f3e9ce7f21c60431a`，已进入 `main`。本文前面早期记录中“PR #377 尚未合并”“head 为 cb4dd256”等内容是历史快照，不再代表当前状态。
+- **已合并的共享上下文垂直切片**：`agentContextBuild()` 统一读取有界的用户长期记忆、符合 user+repo 精确绑定的项目聊天记忆和偏好；历史消息经过清洗；注入内容明确标注为不可信历史数据；服务端身份和权限规则优先。此 helper 不写 KV、不新增记忆键、不引入第二份模型清单。
+- **当前已接入入口**：Web Chat；Code Mode / Code Assist；OpenAI-compatible `/v1/chat/completions` 的 tool_calls 与 plain-text 两条路径；Scheduled Tasks。Issue/Cron Agent 通过 OpenAI-compatible API 复用用户记忆，并附加只读仓库 tree/blob 快照，属于部分接入而非完整任务生命周期统一。
+- **明确未完成**：Feishu 缺少 open_id→稳定账号 user_id 的服务端显式映射，因此继续 fail-closed，不共享用户持久记忆；Dify 仍是外部 Agent adapter，需明确 trust/capability/user mapping/工具授权边界；Issue/Cron Agent 仍需统一 task_id、checkpoint、步骤 trace、预算和有限恢复契约。
+- **PR 验收证据**：run [46959616591](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46959616591) success；Node 775/775、Build success、iPhone 14 Chromium/WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit 四组 Playwright、输出扫描、GitHub lifecycle E2E、Workbench merge transaction E2E 均通过。独立 Pages Preview run [46959663996](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46959663996) success，HTTP 200。
+- **Worker 部署边界**：PR 分支 Workers Build 曾因 Cloudflare Free 100 Durable Object namespaces 限额报错 `10067`。合并后的 Worker Build UUID `b8eb45ca-8e5f-4533-94f4-503b0f70c8ec` 在写入本记录时仍在执行；未取得终态及线上健康 HTTP 探测前，不得宣称 Worker 生产部署或 AgentOS 全链路上线。
+- **下一阶段顺序**：① Feishu 身份映射与跨入口纠正；② Dify external-agent adapter 的信任与能力边界；③ Issue/Cron Agent 的统一 task/checkpoint/budget/trace 生命周期。每一项执行固定流程：历史验收 → main 实现 → 所有相关 PR → 只补真实缺口 → 测试 → 合并 → 更新交接文档。已通过项目不得重复造轮子或长期堆积 PR。
