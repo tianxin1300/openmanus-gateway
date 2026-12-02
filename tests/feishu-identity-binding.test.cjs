@@ -144,7 +144,7 @@ test('FEISHU-ID-006: Feishu memory resolution fails closed and never reads or wr
   const fn = sourceFor('fsFeishuMemoryUser');
   const sandbox = { fsMemoryUser: async ({ env, openId }) => { calls.push([env.FEISHU_APP_ID, openId]); return openId ? 'account-a' : ''; } };
   vm.runInNewContext(fn + '\nglobalThis.resolve = fsFeishuMemoryUser;', sandbox);
-  const env = { KV: { get: async () => { throw new Error('KV must not be used'); }, put: async () => { throw new Error('KV must not be used'); } } };
+  const env = { FEISHU_APP_ID: "app-a", KV: { get: async () => { throw new Error('KV must not be used'); }, put: async () => { throw new Error('KV must not be used'); } } };
   assert.equal(await sandbox.resolve(env, 'ou_123456789'), 'account-a');
   assert.equal(await sandbox.resolve(env, ''), '');
   assert.deepEqual(calls, [['app-a', 'ou_123456789']]);
