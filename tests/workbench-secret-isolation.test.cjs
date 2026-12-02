@@ -59,3 +59,25 @@ test('deploy-worker-preview masks both fixture bearer tokens before KV or GITHUB
   assert.ok(firstKvWrite > masked, 'tokens must be masked before they are written to preview KV');
   assert.ok(envPersist > masked, 'tokens must be masked before they are persisted to GITHUB_ENV');
 });
+
+test('code-auto-debug masks generated credentials before persistence and never places them in plaintext vars', () => {
+  const autoDebugWorkflow = fs.readFileSync(
+    path.join(__dirname, '..', '.github', 'workflows', 'code-auto-debug-cloudflare-e2e.yml'),
+    'utf8'
+  );
+  for (const [name, variable] of [
+    ['Worker bearer token', 'WORKER_TEST_TOKEN'],
+    ['bootstrap secret', 'BOOTSTRAP_SECRET']
+  ]) {
+    const created = autoDebugWorkflow.indexOf(`${variable}="$(openssl rand -hex 32)"`);
+    const masked = autoDebugWorkflow.indexOf(`echo "::add-mask::$${variable}"`);
+    const persisted = autoDebugWorkflow.indexOf(`echo "${variable}=$${variable}" >> "$GITHUB_ENV"`);
+    assert.ok(created >= 0, `${name} must be generated`);
+    assert.ok(masked > created, `${name} must be masked after generation`);
+    assert.ok(persisted > masked, `${name} must be masked before GITHUB_ENV persistence`);
+  }
+  assert.doesNotMatch(autoDebugWorkflow, /(?:^|\\n)\\s*(?:env|printenv)\\s*(?:\\n|$)/);
+  assert.match(autoDebugWorkflow, /printf '%s' "\$BOOTSTRAP_SECRET" \\| npx --yes wrangler@4 secret put E2E_BOOTSTRAP_SECRET/);
+  assert.match(autoDebugWorkflow, /printf '%s' "\$OPENROUTER_KEYS" \\| npx --yes wrangler@4 secret put OPENROUTER_KEYS/);
+  assert.match(autoDebugWorkflow, /if: always\\(\\)/, 'resource cleanup must run after failure');
+});
