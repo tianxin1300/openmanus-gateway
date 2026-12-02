@@ -213,10 +213,22 @@ jobs:
             echo "::error::Playwright OS dependency installation failed or exceeded 12 minutes (exit $install_status)." >&2
             exit "$install_status"
           fi
-          MISSING_LIBS="$(
-            { ldd "$CHROMIUM_PATH" 2>/dev/null; ldd "$WEBKIT_PATH" 2>/dev/null; } |
-              awk '/not found/ { print $1 }' | sort -u
-          )"
+          POST_INSTALL_LDD_FILE=/tmp/playwright-post-install-ldd.log
+          : > "$POST_INSTALL_LDD_FILE"
+          POST_INSTALL_LDD_STATUS=0
+          for browser_path in "$CHROMIUM_PATH" "${WEBKIT_BINARIES[@]}"; do
+            set +e
+            ldd "$browser_path" >> "$POST_INSTALL_LDD_FILE" 2>&1
+            browser_ldd_status=$?
+            set -e
+            if [ "$browser_ldd_status" -ne 0 ]; then POST_INSTALL_LDD_STATUS=$browser_ldd_status; fi
+          done
+          if [ "$POST_INSTALL_LDD_STATUS" -ne 0 ]; then
+            echo "::error::Post-install ldd inspection failed for a browser binary." >&2
+            cat "$POST_INSTALL_LDD_FILE" >&2
+            exit 1
+          fi
+          MISSING_LIBS="$(awk '/not found/ { print $1 }' "$POST_INSTALL_LDD_FILE" | sort -u)"
           if [ -n "$MISSING_LIBS" ]; then
             echo "::error::Browser runtime libraries remain missing after installation:" >&2
             printf '%s\n' "$MISSING_LIBS" >&2
