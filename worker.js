@@ -2603,9 +2603,9 @@ const CODE_BLOCK_RE = /<{5,9} SEARCH[ \t]*(\S*)[ \t]*\r?\n([\s\S]*?)\r?\n={5,9}[
 function codeParseEdits(reply) { const out = []; let m; const re = new RegExp(CODE_BLOCK_RE.source, "g"); while ((m = re.exec(String(reply)))) out.push({ path: m[1] || "", old: m[2], new: m[3] }); return out; }
 function codeEditProposalNormalize(reply) {
   const text = String(reply || ""), edits = codeParseEdits(text);
-  const starts = text.match(/^<{5,9} SEARCH[ \t]*\S+[ \t]*\r?$/gm) || [];
-  const separators = text.match(/^={5,9}[ \t]*\r?$/gm) || [];
-  const ends = text.match(/^>{5,9} REPLACE[ \t]*\r?$/gm) || [];
+  const starts = text.match(/^<{5,} SEARCH[ \t]*\S+[ \t]*\r?$/gm) || [];
+  const separators = text.match(/^={5,}[ \t]*\r?$/gm) || [];
+  const ends = text.match(/^>{5,} REPLACE[ \t]*\r?$/gm) || [];
   if (!edits.length || starts.length !== edits.length || separators.length !== edits.length || ends.length !== edits.length) return null;
   const normalized = edits.map(edit => ({ path: String(edit.path || "").replace(/^\.\//, "").trim(), old: String(edit.old || ""), new: String(edit.new == null ? "" : edit.new) }));
   if (normalized.some(edit => !edit.path || !codePathOk(edit.path) || codePathProtected(edit.path) || !edit.old.trim())) return null;
