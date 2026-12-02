@@ -47,7 +47,8 @@ function loadAgent({ responses = [], toolResult = { ok: true, text: 'READ_RESULT
     worker.slice(runStart, runEnd) +
     '\nglobalThis.api = { fsAgentParse, fsAgentHistoryMessages, runWorkChat };',
     sandbox
-  );  return { api: sandbox.api, calls, tool };
+  );
+  return { api: sandbox.api, calls, tool };
 }
 
 function context() {
