@@ -14,7 +14,7 @@ function loadContext() {
   const calls = [];
   const sandbox = {
     String, Number, Math, Array, JSON,
-    lmLoad: async (_env, user) => { calls.push(['user', user]); return 'USER_MEMORY: stable preference'; },
+    lmLoad: async (_env, user) => { calls.push(['user', user]); return 'USER_MEMORY: stable preference ' + 'x'.repeat(9000); },
     codeRepoOk: (_env, repo) => ['owner/alpha', 'owner/beta'].includes(repo),
     codeMemoryLoad: async (_env, user, repo) => {
       calls.push(['project', user, repo]);
