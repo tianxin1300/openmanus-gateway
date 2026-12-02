@@ -1648,3 +1648,13 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 因此：语法构建成功仅对该旧 build 的日志成立；100 namespace 是该旧 build 的 Preview 部署阻塞原因。当前 head 的 Worker build 与完整 Node 测试状态仍为 **未取得证据 / 待验证**，不得记 PASS 或将旧 build 错误归因到最新 SHA。
 - 后续验证优先使用只读 Cloudflare Builds API 查询与现有 Pages Preview；不重复创建 Worker Preview、Durable Object 或 KV namespace，不写生产 KV，不以生产部署绕过免费额度限制。
 - PR #377 保持未合并、未生产部署；冻结 PR #32/#175 不触碰。
+
+## 2026-12-03 — PR #377 完整 E2E 验收与 Worker Build 阻塞
+
+- 当前 PR #377 head：`db27dce835c2f8e672485eddf9c597dec3a5d9c1`；PR 仍 Open、非 Draft、未合并，mergeable=true。
+- 当前 head 的完整 `pull_request` 工作流 [46936760925](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46936760925) 已完成且 conclusion=success：`npm test`、`npm run build)、Pages Preview 部署、Chromium 预检、iPhone 14 Chromium/WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit、GitHub branch/PR lifecycle E2E、Workbench merge transaction E2E 全部成功。
+- Workbench 真实 GitHub API E2E 日志明确记录：Worker 合并辅助函数成功创建临时合并提交；并发 base 更新被 CAS 正确拒绝且竞争提交未被覆盖；main SHA 未变化；临时 refs 已清理。
+- 同一 SHA 的 Cloudflare Pages check success，GitHub test job success；但 Cloudflare `Workers Builds: openmanus-gateway` check 仍 failure，Build UUID `9ac9ea2e-2d03-4b0e-b9cb-3fc5723f8283`。该 UUID 对应的原始日志尚未读取，因此当前 Worker Build 的具体失败原因 **待取证**。
+- 旧 build `11b35f41-c50d-4f4f-8900-4fc33c023b07` 对应旧 commit `5ec88de`，其 `npm run build` 成功但 `wrangler preview` 因 Workers Free 100 Durable Object namespaces 限额失败（code 10067）。这只适用于旧 build，不可直接归因当前 UUID。
+- 修复只读诊断工作流：不再硬编码旧 commit/Build UUID；对本次 `github.sha` 查询同 SHA 的 `Workers Builds:` check，校验 `head_sha` 后从 check details URL 提取 Build UUID，再读取 Cloudflare metadata/logs。只读查询，不创建 Worker/DO/KV 资源。
+- PR 未合并、生产未部署；不删除 Durable Object，不改生产资源，不触碰冻结 PR #32/#175。

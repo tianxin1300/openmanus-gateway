@@ -215,3 +215,12 @@ Memory / Task Writers（受控写入）
 - 该历史 Build 的 `npm run build` 通过；Preview 部署因 Cloudflare Workers Free 的 100 Durable Object namespaces 限额（API code `10067`）失败。该证据只说明旧 build 的外部资源限制，不说明当前 head 的代码构建状态。
 - 当前 head 尚未取得可核验的完整 Node/Playwright 测试结果或独立 Worker Build 终态。不能将 Pages 成功、历史 build 的语法检查或只读诊断 job success 等同于 AgentOS 验收通过。
 - 验证原则补充：在 Cloudflare Free 资源上限已触及时，只允许读取现有 build/部署元数据与日志、使用现有 Pages Preview；不重复创建 Worker Preview、DO 或 KV namespace，不通过生产部署规避额度限制。
+
+## 2026-12-03 — AgentOS 当前分支验收状态
+
+- PR #377 的统一上下文内核已通过完整 GitHub PR 验收链：Node tests、构建、独立 Pages Preview、Chromium/WebKit 的 iPhone 14、iPhone 13 Pro、iPad 9 浏览器 E2E，以及 GitHub lifecycle / Workbench real GitHub API merge transaction E2E 均成功（run `46936760925`，head `db27dce835c2f8e672485eddf9c597dec3a5d9c1`）。
+- Workbench E2E 同时验证 CAS 并发冲突保护和 main 不变；这些是任务工作台底层能力的验证，不等同于所有认知入口均已完成接入。
+- Cloudflare Pages check 成功；Cloudflare Worker Build check 对同一 SHA 失败，Build UUID `9ac9ea2e-2d03-4b0e-b9cb-3fc5723f8283` 的原始日志待读取。之前旧 build 的 100 Durable Object namespace 错误不能直接当作当前失败根因。
+- 诊断工作流现改为按当前 commit SHA 查找并校验 Cloudflare Worker check，再解析 Build UUID 读取日志，避免旧 Build ID 污染当前验收证据。
+- 目前认知内核已在 Web Chat、Code Mode、Code Assist 有限接入；OpenAI-compatible API、Scheduled Tasks、Dify、Issue/Cron Agent 等后续入口仍按架构文档阶段顺序推进，不能宣称统一接入完成。
+- 不以 Pages/Node/E2E 成功覆盖 Worker Build 失败；PR 仍未合并、生产未部署。

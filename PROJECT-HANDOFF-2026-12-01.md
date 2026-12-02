@@ -619,3 +619,12 @@
 - 不可混淆：旧 build 的语法构建成功和资源额度错误，不代表当前 head 的 Worker build 结果；当前 head 尚无可核验的 Node/Playwright 运行结果，也未看到独立 Worker Build check。保留为待验证。
 - 下一步：只读定位当前 head 对应的 Cloudflare Worker Build（若存在），并获取该 SHA 的 Node/Build workflow 终态；不再创建 Worker Preview/DO/KV 资源，不触碰生产环境。若账户额度限制持续存在，记录为外部环境阻塞，不能盲改业务代码。
 - 生产部署：未执行；PR 未合并；不触碰冻结 PR #32/#175。
+
+## 2026-12-03 — PR #377 完整验收与后续阻塞
+
+- 最新已验收代码 head `db27dce835c2f8e672485eddf9c597dec3a5d9c1`。PR #377 Open、非 Draft、未合并。
+- 完整 PR workflow [46936760925](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46936760925) conclusion=success；Node tests、build、Pages Preview、Chromium + WebKit 的 iPhone 14 / iPhone 13 Pro / iPad 9 E2E、GitHub lifecycle E2E、Workbench real GitHub API merge transaction E2E 均通过。
+- Workbench E2E 日志验证真实 Worker merge helper 的成功合并路径、CAS 并发冲突保护、main SHA 不变及临时分支清理。
+- 同一 SHA 的 Cloudflare Workers Build check 仍 failure，Build UUID `9ac9ea2e-2d03-4b0e-b9cb-3fc5723f8283`；当前 UUID 原始日志待读取。旧 build 的 100 Durable Object namespace 错误不可直接推定为当前失败原因。
+- 已修复只读日志诊断 workflow 的证据绑定：按当前 `github.sha` 查询 Workers Builds check，校验 SHA 后解析 Build UUID 并读日志，不再硬编码旧 build。该修改提交后需再检查一次诊断 job 输出。
+- 当前阻塞是 Cloudflare Worker Build check，不是 Node/Pages/E2E。保持 PR 不合并、不生产部署，直到当前 Worker Build 原始日志和部署策略明确；不删除 DO/KV 或变更付费计划。冻结 PR #32/#175 不触碰。
