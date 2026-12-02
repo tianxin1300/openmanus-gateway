@@ -609,3 +609,13 @@
 - 为避免通过 GitHub App 更新临时分支时缺少可追踪的主 CI 证据，`test-project.yml` 的 push 触发范围增加 AgentOS 临时分支 `feat/agentos-unified-cognitive-kernel-20261203`。后续该分支每次 push 将直接触发 Node tests、Build 与既有验收步骤；不依赖 PR synchronize 事件是否被触发。
 - 当前只提交这一项触发补强，等待本次新 SHA 的完整 workflow 终态；不能把触发已发生写成测试通过。
 - 同时确认当前 Worker Build 的真实失败为 `10067`：账户 Workers Free 的 Durable Object namespace 数量已达 100。`npm run build` 成功，失败发生在 `npx wrangler preview` 资源创建阶段；当前 PR 的 Worker Preview 仍受账户额度阻塞，不得改成生产部署来绕过。
+
+
+## 2026-12-03 — PR #377 当前状态交接（head 49947dd）
+
+- PR #377：Open、非 Draft、未合并；当前 head `49947dd9b8cf8c20cab3533e6f2ee920f726176c`，分支 `feat/agentos-unified-cognitive-kernel-20261203`。
+- 当前 head 的 Pages check `143655948555` success，预览 `https://b618d7ce.zhineng-et5.pages.dev`；只读诊断 Actions job `143655918126` success。该诊断 job run [46935491446](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46935491446) 并非测试 job。
+- 诊断 job 读取的 Cloudflare Build UUID `11b35f41-c50d-4f4f-8900-4fc33c023b07` 对应 commit `5ec88de9e701264a4711433c65d37f28bb94aa1d`，不是当前 PR head。该 build 日志显示 `npm run build` 成功，`npx wrangler preview` 失败，Cloudflare API code `10067`：Workers Free 账户达到 100 个 Durable Object namespaces 上限。
+- 不可混淆：旧 build 的语法构建成功和资源额度错误，不代表当前 head 的 Worker build 结果；当前 head 尚无可核验的 Node/Playwright 运行结果，也未看到独立 Worker Build check。保留为待验证。
+- 下一步：只读定位当前 head 对应的 Cloudflare Worker Build（若存在），并获取该 SHA 的 Node/Build workflow 终态；不再创建 Worker Preview/DO/KV 资源，不触碰生产环境。若账户额度限制持续存在，记录为外部环境阻塞，不能盲改业务代码。
+- 生产部署：未执行；PR 未合并；不触碰冻结 PR #32/#175。
