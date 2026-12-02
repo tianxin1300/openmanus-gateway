@@ -82,6 +82,80 @@ jobs:
             -f "inputs[request_id]=${REQUEST_ID}"
           echo "Workflow dispatch accepted by GitHub."
 
+      - name: Diagnose Cloudflare Workers build for AgentOS PR head (read-only)
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TARGET_COMMIT: 58b98ac9ee7ac327375d6a25f6972dc9a3974fbc
+          TARGET_BRANCH: feat/agentos-unified-cognitive-kernel-20261203
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          test -n "${CLOUDFLARE_API_TOKEN:-}" || { echo "CLOUDFLARE_API_TOKEN is unavailable to this workflow."; exit 1; }
+          test -n "${CLOUDFLARE_ACCOUNT_ID:-}" || { echo "CLOUDFLARE_ACCOUNT_ID is unavailable to this workflow."; exit 1; }
+          echo "::add-mask::$CLOUDFLARE_API_TOKEN"
+          export CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID TARGET_COMMIT TARGET_BRANCH
+          python3 <<'PY'
+          import json, os, sys, urllib.request, urllib.error
+          base = "https://api.cloudflare.com/client/v4"
+          headers = {"Authorization": "Bearer " + os.environ["CLOUDFLARE_API_TOKEN"], "Accept": "application/json"}
+          account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
+          def get(path):
+              req = urllib.request.Request(base + path, headers=headers)
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as r:
+                      data = json.loads(r.read().decode())
+              except urllib.error.HTTPError as e:
+                  detail = e.read().decode("utf-8", "replace")[:2000]
+                  print(f"Cloudflare API HTTP {e.code}: {detail}", file=sys.stderr)
+                  raise SystemExit(20)
+              if not data.get("success"):
+                  print("Cloudflare API returned success=false:", json.dumps(data.get("errors", []))[:2000], file=sys.stderr)
+                  raise SystemExit(21)
+              return data
+          scripts = get(f"/accounts/{account}/workers/scripts").get("result", [])
+          worker = next((x for x in scripts if x.get("id") == "openmanus-gateway"), None)
+          if not worker or not worker.get("tag"):
+              print("Worker openmanus-gateway not found or script tag unavailable.", file=sys.stderr)
+              raise SystemExit(22)
+          tag = worker["tag"]
+          print(f"Cloudflare Worker located: openmanus-gateway; tag={tag}")
+          builds = get(f"/accounts/{account}/builds/workers/{tag}/builds?per_page=200").get("result", [])
+          target = os.environ["TARGET_COMMIT"].lower()
+          branch = os.environ["TARGET_BRANCH"]
+          matches = [b for b in builds if str(b.get("commit_hash", "")).lower() == target or (b.get("build_trigger_metadata", {}).get("branch") == branch and str(b.get("commit_hash", "")).lower().startswith(target[:12]))]
+          if not matches:
+              print(f"No Cloudflare Workers build found for commit {target} / branch {branch} in first page ({len(builds)} builds).")
+              print("Recent build inventory:")
+              for b in builds[:20]:
+                  meta=b.get("build_trigger_metadata") or {}
+                  print(json.dumps({k:b.get(k) for k in ("build_uuid","status","build_outcome","created_on","modified_on")} | {"branch":meta.get("branch"),"commit_hash":meta.get("commit_hash"),"trigger_source":meta.get("build_trigger_source")}, ensure_ascii=True))
+              raise SystemExit(23)
+          matches.sort(key=lambda b: b.get("created_on", ""), reverse=True)
+          for b in matches:
+              print("MATCH:", json.dumps({"build_uuid":b.get("build_uuid"),"status":b.get("status"),"build_outcome":b.get("build_outcome"),"created_on":b.get("created_on"),"modified_on":b.get("modified_on"),"branch":(b.get("build_trigger_metadata") or {}).get("branch"),"commit_hash":b.get("commit_hash")}, ensure_ascii=True))
+              uuid=b.get("build_uuid")
+              if not uuid: continue
+              logs=get(f"/accounts/{account}/builds/builds/{uuid}/logs").get("result", {})
+              lines=logs.get("lines", [])
+              print(f"--- BUILD LOG {uuid} (lines={len(lines)}, truncated={logs.get('truncated', False)}) ---")
+              for line in lines:
+                  if isinstance(line, list):
+                      print(" ".join(str(v) for v in line))
+                  else:
+                      print(str(line))
+              cursor=logs.get("cursor")
+              while cursor:
+                  from urllib.parse import quote
+                  more=get(f"/accounts/{account}/builds/builds/{uuid}/logs?cursor={quote(str(cursor), safe='')}").get("result", {})
+                  for line in more.get("lines", []):
+                      print(" ".join(str(v) for v in line) if isinstance(line,list) else str(line))
+                  cursor=more.get("cursor")
+              print(f"--- END BUILD LOG {uuid} ---")
+          PY
+
       - name: Install Playwright and Wrangler
         if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
         run: npm install --no-save --no-package-lock --no-audit --no-fund @playwright/test@1.56.1 wrangler@4 && npx playwright --version
