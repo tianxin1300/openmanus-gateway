@@ -1547,16 +1547,17 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 保留原模型池轮换、工具执行、危险操作确认和任务权限边界；未修改主聊天 `/v1/chat/completions` 的模型供应商顺序。
 
 ### 隔离真实模型验收
-- 使用现有专用 GitHub Secret `PR60_PREVIEW_OPENROUTER_KEYS`，仅写入命名 Worker Preview 的 `OPENROUTER_KEYS`，不复制到生产 Worker。
-- Worker Preview 使用独立 KV namespace 和 Cloudflare Preview 隔离资源；测试 token/fixture 仅写入该 Preview KV。
-- 真实评测覆盖：多轮回忆、用户纠正、下一轮保持纠正值、遵守只读/不访问生产约束的三步规划。
-- Actions 日志只输出 PASS/FAIL 和请求数量，不输出密钥或模型原始回复。
-- 测试完成后按 deployment ID 和 KV namespace ID 校验身份并清理临时 Worker Preview 与 KV。
+- 使用现有专用 GitHub Secret `PR60_PREVIEW_OPENROUTER_KEYS`，仅写入命名 Worker Preview 的 `OPENROUTER_KEYS`；通过 `wrangler preview secret list` 只核对 secret 名称存在，不读取或打印密钥值。
+- Worker Preview 使用独立 KV namespace 与 Cloudflare Preview 隔离资源。AgentOS 测试 profile 使用合成 `who/chat` 标识，不写入 Workbench 测试 fixture，不访问生产 KV/DO。
+- 真实评测覆盖：多轮回忆、用户纠正、下一轮保持纠正值，以及在只读/不访问生产/不提交代码约束下的三步规划。
+- 最新成功 run [46894526125](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46894526125)：Worker Preview HTTP 200、Preview 专用密钥名称验证、4 次真实模型请求全部通过；Actions 输出 PASS 与请求数，不输出模型原始回复或密钥。
+- Preview URL：`https://wb-agentos-ctx4-20261202-openmanus-gateway.tianxinyuan881.workers.dev`（测试完成后已删除）。
+- 清理 run [46894791922](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46894791922) success：Worker Preview 删除、独立 KV namespace 删除、Cloudflare 资源 HTTP 404 复核、GitHub Deployment 状态 inactive 全部通过。
 
 ### 验收边界与状态
 - 初始 stub/构建验证 run [46890966914](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46890966914) success；对应 Pages branch preview run [46891035503](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46891035503) success。它们只覆盖当时的代码 SHA，不等于后续改动或真实模型通过。
-- 当前这一轮新增的前端历史传递、Preview 专用模型密钥注入和真实模型评测，必须等待最新 PR head 的 Actions 完整终态后才能记录为通过。
-- **当前状态：进行中；未合并 main，未部署生产。**
+- 真实模型评测已通过 run [46894526125](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46894526125)，隔离资源清理已通过 run [46894791922](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46894791922)。最新完整仓库 CI / 四设备 E2E 仍待本 PR 最新 head 的 Actions 终态。
+- **当前状态：真实模型对话验收通过；完整仓库 CI / 四设备 E2E 待验收；未合并 main，未部署生产。**
 - 只有真实模型评测、全套仓库 CI、Pages/Worker Preview HTTP 200 与验收清单均通过后，才将 PR #353 合并 main 并执行生产 Worker 部署；部署后必须再验证线上 HTTP 200 与模型 API 健康。
 
 
@@ -1571,3 +1572,11 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - Worker Preview run [46893717756](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46893717756)：Worker Preview 创建、专用密钥注入、密钥名称验证与 HTTP 200 均通过；Preview/KV 在失败后清理成功。
 - 同一轮 Agent 真实模型评测中，多轮回忆、用户纠正、下一轮保持纠正值的四轮对话已通过；第五个独立规划请求超时（安全诊断分类 `timeout`，未执行工具）。
 - 因为第五个请求超时，整组评测仍判失败，不能记为整体通过。已将规划约束合并到首轮记忆请求，减少一次模型调用；仍保留对三步格式、只读约束和不访问生产约束的断言。
+
+
+### AgentOS 真实模型验收最终通过（2026-12-02）
+- Worker Preview 创建与真实模型验收：[46894526125](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46894526125) success。
+- 专用 Preview 密钥存在性核验通过；Worker HTTP 200；真实模型 4 次请求通过多轮回忆、纠正、下一轮保持纠正值、三步只读规划。
+- 此前 run [46893717756](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46893717756) 中，前四轮回忆/纠正通过，但第五次独立规划请求超时；因此将规划约束合并到首轮提示，减少一次模型调用后通过。失败尝试保留为证据，不覆盖为成功。
+- Worker Preview 与 KV 清理：[46894791922](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46894791922) success；Cloudflare 资源已删除并复核，Deployment 状态 inactive。
+- 本次只验证 `/api/chat` / `runWorkChat()` 的显式历史注入，不宣称整个主聊天、飞书、项目记忆和代码工作台已经统一为单一长期记忆系统。
