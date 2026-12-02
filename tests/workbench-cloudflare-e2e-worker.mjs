@@ -11,7 +11,14 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/__e2e/")) {
-      if (!env.WORKBENCH_E2E_SECRET || request.headers.get("x-workbench-e2e") !== env.WORKBENCH_E2E_SECRET) {
+      const providedSecret = request.headers.get("x-workbench-e2e") || "";
+      if (!env.WORKBENCH_E2E_SECRET || providedSecret !== env.WORKBENCH_E2E_SECRET) {
+        // Diagnostic contains only presence/match booleans; never log either secret value.
+        console.log("[E2E] secret gate rejected request", JSON.stringify({
+          path: url.pathname,
+          secretConfigured: !!env.WORKBENCH_E2E_SECRET,
+          headerPresent: !!providedSecret
+        }));
         return new Response("Not found", { status: 404 });
       }
       if (url.pathname.startsWith("/__e2e/do/")) {
@@ -26,11 +33,15 @@ export default {
         const scope = String(body.scope || url.searchParams.get("scope") || "shared");
         const id = env.CODE_CLAIMS.idFromName("e2e:" + scopeRepo + ":" + scope);
         const stub = env.CODE_CLAIMS.get(id);
-        return stub.fetch("https://workbench-lock/" + action, {
+        const response = await stub.fetch("https://workbench-lock/" + action, {
           method: request.method,
           headers: { "Content-Type": "application/json" },
           ...(request.method === "GET" ? {} : { body: JSON.stringify(body) })
         });
+        if (response.status === 404) {
+          console.log("[E2E] Durable Object action returned 404", JSON.stringify({ action, method: request.method }));
+        }
+        return response;
       }
       if (url.pathname === "/__e2e/kv/history" && request.method === "GET") {
         if (!env.KV) return json({ ok: false, msg: "KV is not bound" }, 503);
