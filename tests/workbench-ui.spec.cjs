@@ -301,27 +301,7 @@ async function installApiFixtures(page, state) {
   });
 }
 
-function answerWorkbenchTaskManifestPrompts(page) {
-  let promptCount = 0;
-  const handler = async dialog => {
-    if (dialog.type() === "prompt") {
-      const value = dialog.message().includes("允许修改")
-        ? "README.md,frontend/index.html,frontend/studio.js"
-        : "Playwright fixture task";
-      await dialog.accept(value);
-      promptCount++;
-      if (promptCount >= 2) page.off("dialog", handler);
-    } else if (dialog.type() === "confirm") {
-      await dialog.accept();
-    } else {
-      await dialog.accept();
-    }
-  };
-  page.on("dialog", handler);
-}
-
 async function openWorkbench(page) {
-  answerWorkbenchTaskManifestPrompts(page);
   // beforeEach seeds the fixture token with addInitScript before the first
   // navigation. Keep the normal path to one navigation; if Cloudflare briefly
   // serves its Pages placeholder after a reload, reuse the bounded readiness
@@ -358,11 +338,23 @@ test.beforeEach(async ({ page }, testInfo) => {
   if (!testInfo.title.startsWith("profile settings")) {
     await page.addInitScript(() => localStorage.setItem("openmanus_token", "playwright-ui-token"));
   }
-  if (!testInfo.title.startsWith("profile settings edit personal preferences and project style")
-      && !testInfo.title.startsWith("mobile file search filters paths")
-      && !testInfo.title.startsWith("mobile run verification stops when saving is cancelled")) {
-    page.on("dialog", dialog => dialog.accept());
-  }
+  const customDialogs = testInfo.title.startsWith("profile settings edit personal preferences and project style")
+    || testInfo.title.startsWith("mobile file search filters paths")
+    || testInfo.title.startsWith("mobile run verification stops when saving is cancelled");
+  let manifestPrompts = 0;
+  const dialogHandler = async dialog => {
+    if (dialog.type() === "prompt") {
+      const value = dialog.message().includes("允许修改")
+        ? "README.md,frontend/index.html,frontend/studio.js"
+        : "Playwright fixture task";
+      await dialog.accept(value);
+      manifestPrompts++;
+      if (customDialogs && manifestPrompts >= 2) page.off("dialog", dialogHandler);
+    } else if (!customDialogs) {
+      await dialog.accept();
+    }
+  };
+  page.on("dialog", dialogHandler);
 });
 
 test("file review, reject one file, accept another, and push only accepted paths", async ({ page }) => {
@@ -630,7 +622,6 @@ test("discard preserves main, then history rollback creates a new active branch"
   await expect(version).toBeVisible();
   const rollback = version.getByRole("button", { name: "回滚" });
   await expect(rollback).toBeEnabled();
-  answerWorkbenchTaskManifestPrompts(page);
   await rollback.click();
 
   await expect.poll(() => state.rollbackPayload).toEqual({ id: "history-before-rollback", confirm_rollback: true });

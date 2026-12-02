@@ -425,3 +425,5 @@
 - Playwright UI fixture 也需要反映新的手动任务创建契约：旧 fixture 的 branch/current 与 branch/create 响应不带 task_manifest，且没有处理原生 prompt。已在 tests/workbench-ui.spec.cjs 中加入显式测试任务 manifest、分支 API 回传 manifest，以及对目标/路径提示的确定性输入；测试范围允许 README 与两个前端文件，覆盖现有移动端编辑、保存、验证流程。此为 UI 契约适配，未改变产品路径。
 
 - 第八轮 Run 46895397419 的 15 个设备 E2E 失败根因已定位：通用 Playwright dialog handler 在创建任务时正确处理了两次 prompt，但之后仍然截获测试自身的 confirm/dismiss handler，造成“dialog already handled”并使分支状态断言失败。已改为只处理创建任务所需的两个 prompt 后立即解绑；历史回滚重新创建任务时单独安装同一确定性 handler。测试专属 confirm/dismiss 对话框重新由各用例自己控制。
+
+- 第九轮 Run 46896484460 仍失败，日志进一步明确了真正的测试夹具冲突：beforeEach 原本为大多数用例注册了全局自动 accept；新增 openWorkbench handler 与它同时处理同一 prompt，因此出现重复 accept。现已将任务 prompt 处理统一收敛到 beforeEach 单一 handler：先回答创建任务的两个 prompt；对有自定义 dialog 的三个测试，在两个 prompt 后解绑，让各自 dismiss/accept handler 接管后续对话框；其他用例继续由同一 handler 自动处理 confirm。移除了 openWorkbench 的第二套 handler 和回滚用例重复 handler。
