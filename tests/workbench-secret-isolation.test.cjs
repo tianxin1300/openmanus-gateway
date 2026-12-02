@@ -125,6 +125,9 @@ test('real E2E workflows scan captured output before publishing logs and preserv
     const deployScan = source.indexOf('node scripts/secret-canary-scan.mjs --paths ' + deployLog);
     const deployPrint = source.indexOf('cat ' + deployLog, deployScan);
     assert.ok(deployCapture >= 0 && deployScan > deployCapture && deployPrint > deployScan, file + ' must scan initial Worker deploy output before printing it');
+    const provisionFlag = source.indexOf('echo "DO_PROVISIONED=true" >> "$GITHUB_ENV"');
+    assert.ok(provisionFlag > deployCapture && provisionFlag < deployScan,
+      file + ' must record successful provisioning before a scan failure can trigger cleanup');
     const run = source.indexOf('- name: ' + runMarker);
     const scan = source.indexOf('node scripts/secret-canary-scan.mjs --paths "$E2E_OUTPUT"', run);
     const publish = source.indexOf('cat "$E2E_OUTPUT"', scan);
@@ -133,6 +136,9 @@ test('real E2E workflows scan captured output before publishing logs and preserv
     const cleanupScan = source.indexOf('node scripts/secret-canary-scan.mjs --paths ' + cleanupLog);
     const cleanupPrint = source.indexOf('cat ' + cleanupLog, cleanupScan);
     assert.ok(cleanupScan >= 0 && cleanupPrint > cleanupScan, file + ' must scan cleanup deploy output before printing it');
+    assert.match(source, /CLEANUP_OUTPUT_UNSAFE=1/, file + ' must record unsafe cleanup output without skipping resource deletion');
+    const resourceDelete = source.indexOf('SCRIPT_STATUS=', cleanupScan);
+    assert.ok(resourceDelete > cleanupScan, file + ' must continue resource cleanup after withholding unsafe output');
     assert.match(source, /if: always\(\)/, file + ' must retain cleanup after scan failure');
   }
 });
