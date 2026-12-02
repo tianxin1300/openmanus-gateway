@@ -124,10 +124,10 @@ jobs:
             if [ -f "$source" ]; then APT_SOURCE_FILES+=("$source"); fi
           done
           for source in "${APT_SOURCE_FILES[@]}"; do
-            if grep -Eq '[[:alnum:]-]+\\.ec2\\.archive\\.ubuntu\\.com' "$source"; then
+            if grep -Eq '[[:alnum:]-]+\.ec2\.archive\.ubuntu\.com' "$source"; then
               echo "Replacing slow EC2 mirror in $source"
-              sudo sed -E -i 's#([[:alnum:]-]+)\\.ec2\\.archive\\.ubuntu\\.com#azure.archive.ubuntu.com#g' "$source"
-              if grep -Eq '[[:alnum:]-]+\\.ec2\\.archive\\.ubuntu\\.com' "$source"; then
+              sudo sed -E -i 's#([[:alnum:]-]+)\.ec2\.archive\.ubuntu\.com#azure.archive.ubuntu.com#g' "$source"
+              if grep -Eq '[[:alnum:]-]+\.ec2\.archive\.ubuntu\.com' "$source"; then
                 echo "::error::The slow EC2 Ubuntu mirror is still selected in $source." >&2
                 exit 1
               fi
