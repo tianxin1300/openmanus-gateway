@@ -73,6 +73,13 @@ async function installApiFixtures(page, state) {
   await page.route("**/api/location**", route => route.fulfill({
     status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, enabled: false })
   }));
+
+  await page.route("**/api/feishu/bind/start", route => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, code: "fixture-bind-code" })
+  }));
+  await page.route("**/api/feishu/bind", route => route.fulfill({
+    status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, bound: false, open_id_suffix: "" })
+  }));
   await page.route("**/api/connectors**", route => route.fulfill({
     status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, connectors: [], groups: [] })
   }));
@@ -93,6 +100,9 @@ async function installApiFixtures(page, state) {
       body: JSON.stringify(data)
     });
 
+    if (path === "/api/code/both" && method === "GET") {
+      return json({ ok: true, state: "idle", runs: [] });
+    }
     if (path === "/api/code/runs" && method === "GET") {
       return json({ ok: true, runs: [] });
     }
