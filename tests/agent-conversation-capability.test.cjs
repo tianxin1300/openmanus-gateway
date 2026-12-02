@@ -43,11 +43,11 @@ function loadAgent({ responses = [], toolResult = { ok: true, text: 'READ_RESULT
   };
   vm.runInNewContext(
     worker.slice(parseStart, parseEnd) +
+    worker.slice(historyStart, runStart) +
     worker.slice(runStart, runEnd) +
-    '\nglobalThis.api = { fsAgentParse, runWorkChat };',
+    '\nglobalThis.api = { fsAgentParse, fsAgentHistoryMessages, runWorkChat };',
     sandbox
-  );
-  return { api: sandbox.api, calls, tool };
+  );  return { api: sandbox.api, calls, tool };
 }
 
 function context() {
