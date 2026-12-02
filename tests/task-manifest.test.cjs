@@ -36,6 +36,9 @@ test('TASK-MANIFEST-05: manifest schema rejects missing version, unknown fields 
     codeVerifyRef: v => v === 'main' ? 'main' : '', codePathProtected: p => p === '.env'
   });
   assert.equal(box.norm({ ...manifest, version: undefined }), null);
+  assert.equal(box.norm({ ...manifest, version: '1' }), null);
+  assert.equal(box.norm({ ...manifest, allowed_paths: [] }), null);
+  assert.equal(box.norm({ ...manifest, exit_checks: [] }), null);
   assert.equal(box.norm({ ...manifest, extra_field: true }), null);
   assert.equal(box.norm({ ...manifest, objective: 42 }), null);
   assert.equal(box.norm({ ...manifest, allowed_paths: ['worker.js', 7] }), null);
