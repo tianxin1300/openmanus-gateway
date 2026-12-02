@@ -21,7 +21,7 @@ const redact = value => {
 };
 const api = async (path, options = {}) => {
   const { retryTransient = false, ...fetchOptions } = options;
-  const maxAttempts = retryTransient ? 12 : 1;
+  const maxAttempts = retryTransient ? 60 : 1;
   let response = null, raw = '', body = {};
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
@@ -29,7 +29,7 @@ const api = async (path, options = {}) => {
       raw = await response.text().catch(() => '');
       try { body = JSON.parse(raw); } catch { body = {}; }
     } catch (error) {
-      if (retryTransient && attempt < maxAttempts) { await sleep(1000); continue; }
+      if (retryTransient && attempt < maxAttempts) { await sleep(2000); continue; }
       throw new Error('Worker API ' + path + ' transport failure after ' + attempt + ' attempt(s): ' + redact(error && error.message));
     }
     if (response.ok) return body;
@@ -67,7 +67,7 @@ async function waitForPreview(branch, pendingId) {
 }
 
 let seedResponse, seedAttempts = 0, seedFailureBody = '';
-while (seedAttempts < 12) {
+while (seedAttempts < 60) {
   seedAttempts++;
   seedResponse = await fetch(workerUrl + '/__e2e/seed', {
     method: 'POST',
@@ -84,7 +84,7 @@ if (!seedResponse || !seedResponse.ok) {
     .replaceAll(bootstrapSecret, '[redacted-bootstrap-secret]')
     .replaceAll(githubToken, '[redacted-github-token]')
     .slice(0, 400);
-  throw new Error('Could not seed isolated Worker test identity after ' + seedAttempts + ' attempts: HTTP ' +
+  throw new Error('Could not seed isolated Worker test identity after up to 120 seconds (' + seedAttempts + ' attempts): HTTP ' +
     (seedResponse && seedResponse.status || 'no response') + (safeBody ? '; response=' + safeBody : ''));
 }
 console.log('PASS: isolated Worker bootstrap identity seeded' + (seedAttempts > 1 ? ' after ' + seedAttempts + ' readiness attempts' : '') + '.');
