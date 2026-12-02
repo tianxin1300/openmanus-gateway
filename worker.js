@@ -10540,6 +10540,9 @@ async function agentRoutes(request, env, url, path) {
   if (servicePrincipal && capability.startsWith("account:")) return json({ ok: false, msg: "当前 Dify 工具服务身份没有此操作的账号级权限" }, 403);
   if (!env.KV) return json({ ok: false, msg: "KV 没有绑定" }, 500);
   const b = await request.json().catch(() => ({}));
+  if (["user_id", "account_id", "owner_id"].some((key) => Object.prototype.hasOwnProperty.call(b, key))) {
+    return json({ ok: false, msg: "账号身份由 Bearer 凭据确定，不接受请求体中的身份字段" }, 400);
+  }
   try {
     if (path === "/api/agent/tool/search" && request.method === "POST") return json({ ok: true, ...(await agSearch(env, b)) });
     let m;
@@ -11491,6 +11494,7 @@ async function handle(request, env, ctx) {
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录或服务密钥不正确" }, 401);
       const b = await request.json().catch(() => ({}));
+      if (["user_id", "account_id", "owner_id"].some((key) => Object.prototype.hasOwnProperty.call(b, key))) return json({ ok: false, msg: "账号身份由 Bearer 凭据确定，不接受请求体中的身份字段" }, 400);
       const text = String(b.text || "").trim().slice(0, 12000);
       if (!text) return json({ ok: false, msg: "没有要翻译的内容" }, 400);
       const to = b.to === "en" ? "en" : b.to === "zh" ? "zh" : (cjkRatio(text) >= 0.5 ? "en" : "zh");

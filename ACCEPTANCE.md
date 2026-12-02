@@ -1805,3 +1805,10 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 已修正测试夹具切片边界和 VM stub；待新 head CI 验证。失败 SHA 不重跑。
 
 - 第二轮新 head CI 暴露出修复提交本身的转义错误：VM 拼接字符串写成双反斜线 `'\\n'`，导致 `Invalid or unexpected token`。已定位为测试源码转义问题，继续只修测试夹具，不动 Worker 业务逻辑。
+
+
+### 2026-12-03 — PR #385 中间验收与身份字段补强
+
+- head `6127278d659a3e292eb20f50c048db8c5b273dcf` 的 Node suite **811/811 pass、0 fail、0 skipped**，Build checks success（Run [46990919167](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46990919167)）。但同一完整 PR workflow 随后因分支新提交被取消，系统依赖安装阶段取消；Pages/device/lifecycle E2E 为 skipped，不构成完整验收。
+- 并行 branch preview Run [46990991333](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46990991333) 已完成 Pages 部署及 curl HTTP 200，Playwright readiness probe 当时仍在运行。
+- 审查 11 个 Dify 测试后，额外拒绝请求体中的 `user_id` / `account_id` / `owner_id`，避免即使业务函数当前忽略身份字段，未来也产生身份混淆。此补强的新 head 尚待完整测试，不能把 811/811 继承为新 head 通过。

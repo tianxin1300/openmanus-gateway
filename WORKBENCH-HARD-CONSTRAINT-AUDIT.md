@@ -596,3 +596,11 @@
 
 
 - 第二轮新 head CI（Run `46990740633`，Job `143856712102`）仍在 `TOOL-POLICY-007` 失败，错误为 `SyntaxError: Invalid or unexpected token`；810/811 通过、0 skipped。检查当前测试源码后，不能将其归因于转义字符（分隔符实际为单个 `\\n`）。已将 VM 装载改为从策略 helper 到 executor 结束的一段连续源码，去掉人为拼接两个切片的边界；本次只改测试 harness，不动 Worker 业务逻辑。待新 SHA 重跑确认，旧 SHA 不重跑。
+
+
+### 2026-12-03 — 第 3 项 Dify 身份字段拒绝补强
+
+- 当前 head `6127278d659a3e292eb20f50c048db8c5b273dcf` 的 Node 测试与 Build checks 均已通过：Run [46990919167](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46990919167) 的 Execute tests / Build checks 为 success；TAP 811/811、0 fail、0 skipped；TOOL-POLICY-001..007 与 DIFY-BOUNDARY-001..011 全部通过。
+- 同一 Run 后续因 PR 新提交而被 GitHub cancel，取消点在安装 Playwright Chromium/WebKit 系统依赖阶段；Pages Preview、四设备 E2E、GitHub lifecycle 和 Workbench transaction E2E 均 skipped，不能记为完整 PR 验收通过。其并行 branch preview Run [46990991333](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46990991333) 的 Pages deploy 与 curl HTTP 200 已成功，Playwright readiness probe 尚在运行中。
+- 复核测试时发现 DIFY-BOUNDARY-003 仅证明 user_id 不改变后端 user 参数，但 body.user_id 仍被透传到业务函数。虽然当前 agTodo/agNote 的数据 owner 由独立 user 参数决定，仍应拒绝身份选择字段，避免未来工具误用。新增 guard：Agent tool 与 translate 请求体出现 user_id/account_id/owner_id 即 400；测试改为断言副作用未发生，并验证不带身份字段时只使用 Bearer 解析出的固定服务主体。
+- 上述身份字段拒绝补强已加入当前 PR 分支，必须以新 head 重新跑 Node/Build/Preview；不将旧 head 811/811 当作新 head 结果。

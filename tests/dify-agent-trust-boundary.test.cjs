@@ -59,9 +59,11 @@ test('DIFY-BOUNDARY-002: query/body tokens and GET cannot invoke Agent side effe
 });
 test('DIFY-BOUNDARY-003: service bearer maps to fixed AGENT_USER, not caller-supplied user_id', async () => {
   const { route, env, calls } = loadAgentRoutes();
-  const res = await call(route, env, '/api/agent/tool/todo/add', 'POST', 'service-secret', { text: 'x', user_id: 'victim-account' });
+  const spoof = await call(route, env, '/api/agent/tool/todo/add', 'POST', 'service-secret', { text: 'x', user_id: 'victim-account' });
+  assert.equal(spoof.status, 400); assert.equal(calls.length, 0);
+  const res = await call(route, env, '/api/agent/tool/todo/add', 'POST', 'service-secret', { text: 'x' });
   assert.equal(res.status, 200); assert.equal(calls[0].user, 'owner-account');
-  assert.equal(calls[0].body.user_id, 'victim-account');
+  assert.equal(Object.hasOwn(calls[0].body, 'user_id'), false);
 });
 test('DIFY-BOUNDARY-004: service principal cannot invoke destructive account-only tools', async () => {
   const { route, env, calls } = loadAgentRoutes();

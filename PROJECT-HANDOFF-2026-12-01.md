@@ -792,3 +792,10 @@
 - 已仅修测试 harness，改为从 helper 的文件级位置截取至 `fsAgentRun` 前，并注入 pending storage stub。不要重跑旧 SHA；以修复后的新 head 执行测试。
 
 - 第二轮新 head CI 暴露出修复提交本身的转义错误：VM 拼接字符串写成双反斜线 `'\\n'`，导致 `Invalid or unexpected token`。已定位为测试源码转义问题，继续只修测试夹具，不动 Worker 业务逻辑。
+
+
+## 2026-12-03 — PR #385 身份字段补强与中间 CI 证据
+
+- `6127278d659a3e292eb20f50c048db8c5b273dcf` 的 Node 测试 811/811、0 fail、0 skipped，Build checks success；Run [46990919167](https://github.com/tianxinyuan881/openmanus-gateway/actions/runs/46990919167)。该完整 PR workflow 后因 PR 更新被取消，设备/lifecycle E2E skipped，不可标记完整通过。
+- 并行 Pages Preview Run [46990991333](https://github.com/tianxinyuan881/openmanus-gateway/actions/runs/46990991333) 已 deploy success 且 curl HTTP 200，Playwright readiness probe 尚未完成。
+- 随后发现测试 DIFY-BOUNDARY-003 允许把 user_id 放在请求体中但仅验证业务函数接收的 owner 参数。已在 PR 分支加强：Agent tool 与 translate 对 user_id/account_id/owner_id 一律 400；测试确保拒绝先于副作用。该新 head 的测试与预览必须重新执行。
