@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - diag/cloudflare-build-6ea2b572-20261202
     paths-ignore:
       - diag/report.txt
   workflow_run:
@@ -15,7 +16,7 @@ on:
       - completed
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: diag-report-main
@@ -41,10 +42,51 @@ jobs:
           cache-dependency-path: package-lock.json
 
       - name: Install
+        if: github.ref == 'refs/heads/main'
         run: npm install --no-audit --no-fund
 
       - name: Run diagnostic and refresh report
+        if: github.ref == 'refs/heads/main'
         run: python3 diag_v110.py
+
+      - name: Read-only Cloudflare Workers Build diagnosis
+        if: github.ref == 'refs/heads/diag/cloudflare-build-6ea2b572-20261202'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${CLOUDFLARE_API_TOKEN:?CLOUDFLARE_API_TOKEN secret is required}"
+          export SECRET_CANARY="$(openssl rand -hex 32)"
+          ACCOUNT_ID="09ed899db903b3657d82a62425f6afec"
+          BUILD_ID="6ea2b572-1f4a-46f1-8b36-d3c52f3ee92d"
+          META="/tmp/cloudflare-build-meta.json"
+          LOGS="/tmp/cloudflare-build-logs.json"
+          META_HTTP="$(curl --silent --show-error --output "$META" --write-out "%{http_code}" \
+            --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/builds/builds/$BUILD_ID")"
+          LOGS_HTTP="$(curl --silent --show-error --output "$LOGS" --write-out "%{http_code}" \
+            --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/builds/builds/$BUILD_ID/logs")"
+          node scripts/secret-canary-scan.mjs --paths "$META" "$LOGS"
+          echo "Cloudflare build metadata HTTP: $META_HTTP"
+          echo "Cloudflare build logs HTTP: $LOGS_HTTP"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const meta = JSON.parse(fs.readFileSync('/tmp/cloudflare-build-meta.json', 'utf8'));
+          const logs = JSON.parse(fs.readFileSync('/tmp/cloudflare-build-logs.json', 'utf8'));
+          console.log('BUILD METADATA:', JSON.stringify({
+            success: meta.success, errors: meta.errors, messages: meta.messages,
+            build_uuid: meta.result?.build_uuid, status: meta.result?.status,
+            build_outcome: meta.result?.build_outcome, commit_hash: meta.result?.commit_hash,
+            build_command: meta.result?.build_trigger_metadata?.build_command,
+            deploy_command: meta.result?.build_trigger_metadata?.deploy_command
+          }));
+          console.log('BUILD LOG LINES:');
+          for (const line of logs.result?.lines || []) console.log(Array.isArray(line) ? line.join(' ') : String(line));
+          if (logs.result?.cursor) console.log('MORE_LOGS_CURSOR_PRESENT=true');
+          if (!logs.success) console.log('LOG_API_ERRORS:', JSON.stringify(logs.errors || []));
+          NODE
 
       - name: Report summary
         if: always()
