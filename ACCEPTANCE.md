@@ -1759,13 +1759,19 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 **防重复结论：** PR #346 已销项。后续不重新实现、不重复跑这项已通过的 PR-only E2E；只有出现新的可复现缺口或相关代码发生变化时才重新开启。下一项先检查本记录、当前 main 和相关 PR，验收通过立即合并，不积压已通过 PR。
 
 
-## 2026-12-03 — AgentOS 统一认知内核 PR #377 合并记录
+## 2026-12-03 — AgentOS 统一认知内核 PR #377 最新验收与合并记录
 
-- PR：[#377](https://github.com/tianxin1300/openmanus-gateway/pull/377)，标题 `feat(agentos): share cognitive context across chat and code`。
-- 状态：已合并；合并时间 `2026-12-02T21:51:21Z`；merge commit `90e5113ef83fc1264dfae59f3e9ce7f21c60431a`。该提交进入 `main`，合并后 main 曾继续前进一个仅修改 `diag/report.txt` 的诊断提交；不要把诊断提交算作 AgentOS 功能变更。
-- PR head 完整验收 run [46959616591](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46959616591)：success。Node tests 775/775、`npm run build` success；四组设备 Playwright（iPhone 14 Chromium、iPhone 14 WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit）全部通过；输出扫描、GitHub lifecycle E2E、Workbench merge transaction GitHub API E2E 均通过。
-- 独立 Pages Preview run [46959663996](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46959663996)：success；HTTP 200，Chromium readiness probe 成功。
-- 合并后 main push run [46978846039](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46978846039)：在记录时 Node tests 与 Build checks 已成功，浏览器真实启动 smoke 正在执行；PR-only 设备 E2E 与 GitHub lifecycle/Workbench E2E 不由 push 事件重复执行，沿用同一 PR head 的完整 E2E 证据。此 run 最终结论待补录。
-- Cloudflare Workers Build UUID `b8eb45ca-8e5f-4533-94f4-503b0f70c8ec` 在合并后检查时仍为 in_progress；此前分支 Worker Preview 曾因 Cloudflare Free 账户 100 Durable Object namespaces 限额报错 `10067`。当前合并后的 Worker Build 终态/生产健康 HTTP 探测尚未取得，不能写成 Worker 已部署或线上健康。
-- 认知入口状态：Web Chat、Code Mode、Code Assist、OpenAI-compatible `/v1/chat/completions`（tool_calls 与 plain-text）、Scheduled Tasks 已复用共享 ContextBuilder；Feishu 因缺少 open_id→稳定账号 user_id 显式绑定仍 fail-closed；Dify 仍为外部 Agent adapter；Issue/Cron Agent 复用 OpenAI-compatible 用户记忆并带只读仓库快照，但 task/checkpoint/budget/trace 生命周期尚未统一。
-- 防重复：PR #377 已销项，不再重开或重复实现共享 ContextBuilder。下一阶段按架构顺序先处理 Feishu 身份映射与跨入口纠正；每项先查历史验收、main、相关 PR，只补真实缺口，测试通过即合并并更新交接。
+- PR：[#377](https://github.com/tianxin1300/openmanus-gateway/pull/377)，已合并；最终验收 head `4119319d1366baf58164052f544c731561c679f3`，squash merge commit `90e5113ef83fc1264dfae59f3e9ce7f21c60431a`。
+- 完整 PR 验收 run [46976555366](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46976555366)：**success**。
+  - Node tests：776/776，0 fail、0 skipped；Build checks success。
+  - Chromium · iPhone 14、WebKit · iPhone 14、WebKit · iPhone 13 Pro、WebKit · iPad 9：每组 33/33 passed。
+  - GitHub branch/PR lifecycle E2E：success。
+  - Workbench merge transaction GitHub API E2E：success；真实临时分支合并、双父历史、非快进 CAS 拒绝和资源清理均通过，main SHA 未被 E2E 修改。
+  - Secret-canary：22 个输出文件扫描通过。
+- 独立分支 Pages Preview run [46976594896](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46976594896)：**success**；Preview `https://7acd92f7.zhineng-et5.pages.dev`，HTTP 200，Playwright readiness probe 通过。
+- PR head Cloudflare checks：Pages success；Workers Builds check failure（Build UUID `aaedd5cc-6af3-465a-8ca1-a49772e98fde`）。较早 PR #377 诊断 run [46959616591](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46959616591) 曾确认 Cloudflare Free 100 Durable Object namespaces 错误码 `10067`；当前该 PR preview build 的完整原始日志未重新取得，因此不把当前失败根因写成已再次确认。
+- 合并后 main commit `90e5113ef83fc1264dfae59f3e9ce7f21c60431a` 的 Workers Builds check：**success**；Build ID `b8eb45ca-8e5f-4533-94f4-503b0f70c8ec`，Version ID `0353c54d-faaf-426b-a78c-3db1d085470b`。
+- 合并后 main push run [46979098198](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46979098198)：**success**；Node tests、Build checks、Chromium/WebKit 真实启动 smoke 均通过。该 push 事件按条件跳过 PR-only 四设备 E2E、GitHub lifecycle 和 Workbench transaction；这些项目以同一 PR head 的完整 run [46976555366](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46976555366) 为验收证据，不能把 skipped 写成 passed。
+- Cloudflare Pages 对 merge commit `90e5113` 的生产构建检查在本记录生成时仍为 in_progress；没有取得该 Pages 部署的独立 HTTP 200 探测，也没有取得 Worker 独立 HTTP 健康探测。因此只记录 Worker Build check success，不宣称 Pages/Worker 已完成线上健康验收。
+- 认知入口状态：Web Chat、Code Mode、Code Assist、OpenAI-compatible `/v1/chat/completions`（tool_calls 与 plain-text）、Scheduled Tasks 已复用共享 ContextBuilder；Issue/Cron Agent 通过 OpenAI-compatible API 复用用户上下文并附带只读仓库快照，但结构化 task/checkpoint/budget/trace 生命周期仍未统一；Feishu 因缺少 open_id→稳定账号 user_id 显式映射继续 fail-closed；Dify 仍是外部 Agent adapter。
+- **防重复结论：** PR #377 已销项，不重开、不重复实现 ContextBuilder。下一阶段依架构顺序处理 Feishu 身份映射与跨入口纠正，再处理 Dify trust/capability/user mapping，最后统一 Issue/Cron Agent task/checkpoint/budget/trace 生命周期。每项先查历史验收、main 和相关 PR，只补真实缺口；通过即合并并同步文档。
