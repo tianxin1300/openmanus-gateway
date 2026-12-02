@@ -202,6 +202,7 @@ jobs:
         env:
           PREVIEW_KV_NAMESPACE_ID: ${{ steps.kv.outputs.namespace_id }}
           TARGET_REPOSITORY: ${{ inputs.repository }}
+          REQUEST_ID: ${{ inputs.request_id }}
         shell: bash
         run: |
           set -euo pipefail
@@ -211,13 +212,6 @@ jobs:
           main = "worker.js"
           compatibility_date = "2024-11-01"
           workers_dev = true
-
-          [[migrations]]
-          tag = "code-claims-v1"
-          new_sqlite_classes = ["CodeClaimDO"]
-          [[migrations]]
-          tag = "code-runner-v1"
-          new_sqlite_classes = ["CodeRunnerDO"]
 
           [assets]
           directory = "./frontend"
@@ -230,6 +224,18 @@ jobs:
           [[previews.kv_namespaces]]
           binding = "KV"
           id = "$PREVIEW_KV_NAMESPACE_ID"
+          EOF
+          # AgentOS conversation previews exercise /api/chat only; omit unused DO bindings
+          # so free-plan preview checks do not allocate additional Durable Object namespaces.
+          if [[ "$REQUEST_ID" != agentos-* ]]; then
+            cat >> wrangler.preview.toml <<EOF
+
+          [[migrations]]
+          tag = "code-claims-v1"
+          new_sqlite_classes = ["CodeClaimDO"]
+          [[migrations]]
+          tag = "code-runner-v1"
+          new_sqlite_classes = ["CodeRunnerDO"]
 
           [[previews.durable_objects.bindings]]
           name = "CODE_CLAIMS"
@@ -239,6 +245,9 @@ jobs:
           name = "CODE_RUNNER"
           class_name = "CodeRunnerDO"
           EOF
+          else
+            echo "AgentOS Preview profile: no Durable Object bindings requested."
+          fi
 
       - name: Create GitHub deployment record
         id: deployment
