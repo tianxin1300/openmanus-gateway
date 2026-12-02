@@ -79,6 +79,11 @@ test('TASK-MANIFEST-06: manual Workbench save and reject paths fail closed outsi
   const r = worker.indexOf('async function codeWorkbenchBranchRejectFileUnlocked(');
   const e = worker.indexOf('async function codeWorkbenchBranchRejectFile(', r);
   assert.ok(worker.slice(r, e).includes('paths.some(target => !codeTaskManifestAllowsPath'));
+  const m = worker.indexOf('async function codeWorkbenchBranchMergeUnlocked(');
+  const me = worker.indexOf('async function codeWorkbenchBranchMerge(', m);
+  const merge = worker.slice(m, me);
+  assert.ok(merge.includes('!taskRecord || !taskRecord.task_manifest'));
+  assert.ok(merge.includes('!codeTaskManifestAllowsPath(taskManifest, candidate)'));
 });
 
 test('TASK-MANIFEST-07: manual Workbench UI captures objective and explicit paths before branch creation', () => {

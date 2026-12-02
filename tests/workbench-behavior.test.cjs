@@ -28,7 +28,7 @@ function loadFunction(name, deps = {}) {
   const helperNames = ["codeTaskId", "codeTaskMatches", "codeDeleteConfirmation", "codePathProtected", "codeTaskManifestNormalize", "codeTaskManifestAllowsPath"]
     .filter(helper => helper !== name);
   const helpers = [taskIdDeclaration[0], pathOkDeclaration[0], ...helperNames.map(sourceFor)].join("\n");
-  const sandbox = { URL, Request, Response, Date, console, codeTaskCheckpointSnapshot: async () => null, ...deps };
+  const sandbox = { URL, Request, Response, Date, console, codeTaskManifestAllowsPath: (manifest, target) => !!manifest && (manifest.allowed_paths.includes("*") || manifest.allowed_paths.includes(target)), codeTaskLoad: async () => ({ task_manifest: { version: 1, objective: "test scope", base_ref: "main", allowed_paths: ["*"], expected_outputs: ["test"], exit_checks: ["test"] } }), codeTaskCheckpointSnapshot: async () => null, ...deps };
   vm.runInNewContext(helpers + "\n" + sourceFor(name) + "\nglobalThis.subject = " + name + ";", sandbox, {
     filename: "worker-" + name + ".vm.js",
     timeout: 1000

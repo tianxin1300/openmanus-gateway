@@ -415,3 +415,5 @@
 - 第五轮 Run 46892047058 的日志显示剩余失败集中在多套旧隔离测试 harness：P2-PERM-010、P1-WB2-REVIEW-*、ACCEPTANCE PERMISSION-01、ACCEPTANCE IDEMPOTENCY-01 等。它们抽取生产函数单独执行，却没有提供新加入的任务读取/范围校验依赖；部分创建场景也未传入强制 manifest，幂等重试 mock 未持久化任务记录。已按测试层职责修正三个既有 harness：一般集成夹具显式提供测试 manifest/路径策略；专门创建场景传入有效 manifest 并持久化任务记录。生产策略仍由 TASK-MANIFEST 专项测试验证，不通过宽松 harness 替代。
 
 - 第六轮 Run 46892359985 的唯一失败为 ACCEPTANCE CLEANUP-01：测试在成功丢弃旧分支后创建“下一任务”时仍使用旧 API 参数，未提供新强制 manifest。已定位至该测试最后的 fresh-task create 调用并补齐清单；本轮此前报告的多套 harness 依赖缺失已消除。继续等待新 SHA。
+
+- 进一步审查发现仅锁定 save/reject 路径仍不足以防止绕过：如果有人绕过 Workbench API，直接向 GitHub 临时分支提交任务清单之外的文件，原 merge coordinator 仍可能合并该文件。本批已在合并前读取任务 manifest，并对 compare diff 的 filename 与 previous_filename 双侧强制校验；审核拒绝后重新读取 diff 时再次检查，范围外改动 fail-closed。新增专项静态回归断言；相关隔离测试 harness 补入范围策略 stub。此项修复是第 1 项闭环所必需，不扩大功能范围。
