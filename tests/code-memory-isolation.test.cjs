@@ -35,7 +35,7 @@ function createMemoryHarness() {
   vm.runInNewContext(
     worker.slice(allowStart, allowEnd) +
     worker.slice(memoryStart, memoryEnd) +
-    '\nglobalThis.api = { codeMemoryKey, codeMemoryLoad, codeMemorySave, codeMemoryAppend, codeMemoryPrompt };',
+    '\nglobalThis.api = { codeMemoryKey, codeMemoryLoad, codeMemorySave, codeMemoryAppend, codeMemoryRowsPrompt, codeMemoryPrompt };',
     sandbox
   );
   return { api: sandbox.api, env, data, writes };
@@ -110,4 +110,24 @@ test('P2-MEM-007: project chat memory no longer reads or writes the shared workb
   assert.match(memory, /codeMemoryLoad\(env, user, repo\)/);
   assert.match(memory, /codeMemorySave\(env, user, repo,/);
   assert.doesNotMatch(memory, /codeHistoryLoad|codeHistorySave/);
+});
+
+
+test('P2-MEM-008: codeProject injects the selected user/repository memory without duplicating repository metadata reads', () => {
+  const start = worker.indexOf('async function codeProject(');
+  const end = worker.indexOf('async function codeConfirm(', start);
+  assert.ok(start >= 0 && end > start);
+  const project = worker.slice(start, end);
+  assert.match(project, /codeMemoryRowsPrompt\(env, user, proj\.repo\)/);
+  assert.match(project, /codeEditRules\(proj\) \+ preferencePrompt \+ projectMemoryPrompt/);
+  assert.ok(project.indexOf('codeMemoryRowsPrompt') < project.indexOf('codeLLM(env, msgs'));
+  assert.doesNotMatch(project, /codeMemoryPrompt\(env, user, proj\.repo\)/);
+});
+
+test('P2-MEM-009: the worker.js no-delete constraint is scoped to its own repository', async () => {
+  const { api, env } = createMemoryHarness();
+  const own = await api.codeMemoryPrompt(env, 'user-1', 'tianxin1300/openmanus-gateway');
+  const other = await api.codeMemoryPrompt(env, 'user-1', 'owner/alpha');
+  assert.match(own, /不要生成删除 worker\.js/);
+  assert.doesNotMatch(other, /worker\.js/);
 });
