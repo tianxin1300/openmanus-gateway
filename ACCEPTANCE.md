@@ -1631,3 +1631,10 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 新增 `tests/structured-output-contracts.test.cjs`，覆盖三类 schema 的合法、非法、越界、未知字段和未声明工具等情况。
 - 当前实现提交：`b261814`、`c9edd6a`、`1f6417f`、`687d231`；测试文件提交：`7550bf0`。上述新测试及 Worker 改动尚未由最新 head 的 CI 运行验证，不计为通过。
 - 本次仍仅修改 PR #376 分支；未合并 main，未部署生产。
+
+### 2026-12-03 补充：契约边界加固
+
+- Verification Result 状态枚举补齐 GitHub Actions 的 requested/waiting/pending 等生命周期状态；历史任务记录中的既有 verification_result / delivery_evidence 在每次更新时也会重新严格校验。
+- Agent Tool Call 进一步拒绝重复 call ID 和未知 envelope 字段；上下文转换时丢弃没有对应 assistant tool_call 声明的孤立 tool 消息，避免把损坏的工具往返交给模型。
+- 新增测试覆盖重复 call ID、交付 PR 证据的未知字段等边界。
+- 当前最新分支 head：`57d26c6cab9ca1c9cfbf993b817f2cab723bbf70`。以上新增测试尚未由此 head 的 GitHub Actions 执行；必须以最新 head 的 Run 结果为验收依据。
