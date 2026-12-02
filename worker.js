@@ -800,14 +800,16 @@ async function codeWorkbenchBranchCurrent(env, user, repo) {
     }
   }
 
-  return { ok: true, active: true, ...record };
+  return { ok: true, active: true, ...record, task_manifest: taskRecord.task_manifest || null };
 }
 async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
   const repo = String(body.repo || ""), project = String(body.project || repo.split("/").pop() || "project").slice(0, 80);
   if (body.task_id && !codeTaskId(body.task_id)) return { ok: false, msg: "task_id 不合法" };
+  const taskManifest = codeTaskManifestNormalize(body.task_manifest);
   const taskId = codeTaskId(body.task_id) || codeNewTaskId();
   const base = codeVerifyRef(body.base || "main");
   if (!env.KV || !codeRepoOk(env, repo) || !base) return { ok: false, msg: "项目仓库、KV 或基线分支不合法" };
+  if (!taskManifest || taskManifest.base_ref !== base) return { ok: false, status: 400, manifest_required: true, msg: "创建临时分支前必须提交有效任务清单，且 base_ref 必须与分支基线一致。" };
   const guard = codePushGuard(env, user, repo, "frontend/index.html"); if (guard) return { ok: false, msg: guard };
   const key = codeWorkbenchBranchKey(user, repo);
   const old = await env.KV.get(key, "json").catch(() => null);
@@ -835,6 +837,8 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
         } else {
           const existingTask = await codeTaskRecord(env, user, repo, old.task_id, {}).catch(() => null);
           if (!existingTask || !existingTask.checkpoint) return { ok: false, checkpoint_failed: true, branch: old.branch, msg: "现有任务缺少有效检查点，已拒绝继续使用该临时分支。" };
+          if (!existingTask.task_manifest) return { ok: false, status: 409, manifest_required: true, branch: old.branch, msg: "现有临时分支没有创建时锁定的任务范围清单；请先丢弃旧任务，再创建带目标和允许路径的新任务。" };
+          if (JSON.stringify(codeTaskManifestNormalize(existingTask.task_manifest)) !== JSON.stringify(taskManifest)) return { ok: false, status: 409, manifest_conflict: true, branch: old.branch, msg: "当前任务范围清单不可修改；需要增加路径或改变目标时，请结束当前任务并创建新任务。" };
         }
         return { ok: true, active: true, existing: true, ...old };
       }
@@ -846,7 +850,7 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
   const made = await codeCreateTempBranch(env, repo, project, base);
   if (!made.ok) return made;
   const previewConfig = typeof codePreviewConfig === "function" ? codePreviewConfig(repo) : null;
-  const record = { task_id: taskId, project, repo, branch: made.branch, baseBranch: made.base, baseCommit: made.sha, created_by: String(user), created_at: new Date().toISOString(), updated_at: new Date().toISOString(), status: "active", preview_mode: previewConfig ? previewConfig.mode : "none", preview_supported: !!previewConfig, preview_status: "idle", preview_url: "" };
+  const record = { task_id: taskId, project, repo, branch: made.branch, baseBranch: made.base, baseCommit: made.sha, task_manifest: taskManifest, created_by: String(user), created_at: new Date().toISOString(), updated_at: new Date().toISOString(), status: "active", preview_mode: previewConfig ? previewConfig.mode : "none", preview_supported: !!previewConfig, preview_status: "idle", preview_url: "" };
   try {
     await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 });
   } catch (error) {
@@ -860,10 +864,10 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
   }
   try {
     const checkpointRecord = await codeTaskRecord(env, user, repo, taskId, {
-      project, status: "running", stage: "branch_created", branch: record.branch,
+      project, execution_mode: "workbench", task_manifest: taskManifest, status: "running", stage: "manifest_locked", branch: record.branch,
       base_branch: record.baseBranch, base_sha: record.baseCommit,
       checkpoint: { base_ref: record.baseBranch, base_sha: record.baseCommit, branch: record.branch, files: {} },
-      event: { type: "branch_created", branch: record.branch, base_sha: record.baseCommit, checkpoint: true }
+      event: { type: "task_manifest_locked", source: "workbench", allowed_paths: taskManifest.allowed_paths, branch: record.branch, base_sha: record.baseCommit, checkpoint: true }
     });
     if (!checkpointRecord || !checkpointRecord.checkpoint) throw new Error("任务检查点未能持久化");
   } catch (checkpointError) {
@@ -907,7 +911,9 @@ async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
   const guard = codePushGuard(env, user, repo, path);
   if (guard) return { ok: false, msg: guard };
   if (!codeDeleteConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, msg: "拒绝文件改动可能恢复或删除文件，必须先明确确认。" };
+  const taskRecord = await codeTaskLoad(env, user, repo, current.task_id).catch(() => null);
   const paths = [...new Set([String(body.previous_path || ""), path].filter(Boolean))];
+  if (!taskRecord || !taskRecord.task_manifest || paths.some(target => !codeTaskManifestAllowsPath(taskRecord.task_manifest, target))) return { ok: false, status: 403, manifest_violation: true, msg: "拒绝操作涉及任务允许范围之外的文件，已阻止修改。" };
   for (const target of paths) {
     if (!codePathOk(target)) return { ok: false, msg: "文件路径不合法" };
     const pathGuard = codePushGuard(env, user, repo, target);
@@ -954,7 +960,7 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
     let taskRecord;
     try { taskRecord = await codeTaskLoad(env, user, repo, taskId); }
     catch { return { ok: false, checkpoint_failed: true, msg: "任务范围清单读取失败，已拒绝保存。" }; }
-    if (taskRecord && taskRecord.execution_mode === "ai_code" && !codeTaskManifestAllowsPath(taskRecord.task_manifest, path)) return { ok: false, status: 403, manifest_violation: true, msg: "文件路径不在该任务创建时锁定的 allowed_paths 中，已在 GitHub 写入前拒绝。" };
+    if (!taskRecord || !taskRecord.task_manifest || !codeTaskManifestAllowsPath(taskRecord.task_manifest, path)) return { ok: false, status: 403, manifest_violation: true, msg: "文件路径不在该任务创建时锁定的 allowed_paths 中，或任务缺少范围清单；已在 GitHub 写入前拒绝。" };
   }
   const file = await codeGetFile(env, repo, path, branch);
   if (!file.ok || !file.exists) return { ok: false, msg: "读取当前临时分支文件失败：" + (file.msg || "文件不存在") };
@@ -1124,6 +1130,9 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
     }
     return { ok: true, merged: true, branch_deleted: true, branch: record.branch, cleanup_retry: true };
   }
+  const taskRecord = await codeTaskLoad(env, user, repo, record.task_id).catch(() => null);
+  if (!taskRecord || !taskRecord.task_manifest) return { ok: false, status: 403, manifest_violation: true, msg: "当前任务缺少创建时锁定的范围清单，已阻止合并。" };
+  const taskManifest = taskRecord.task_manifest;
   const compareUrl = "https://api.github.com/repos/" + repo + "/compare/" + encodeURIComponent(record.baseBranch) + "..." + encodeURIComponent(record.branch);
   let compared = await codeGhApi(env, compareUrl);
   if (!compared.ok) return { ok: false, msg: "读取待合并改动失败：" + compared.msg };
@@ -1136,6 +1145,7 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
       if (!codePathOk(candidate) || codePathProtected(candidate)) {
         return { ok: false, status: 403, msg: "文件 " + candidate + " 不允许合并：路径无效或属于受保护文件" };
       }
+      if (!codeTaskManifestAllowsPath(taskManifest, candidate)) return { ok: false, status: 403, manifest_violation: true, msg: "文件 " + candidate + " 不属于任务创建时锁定的 allowed_paths，已阻止合并。" };
       const fileGuard = codePushGuard(env, user, repo, candidate);
       if (fileGuard) return { ok: false, msg: "文件 " + candidate + " 不允许合并：" + fileGuard };
     }
@@ -1154,6 +1164,11 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
     if (!compared.ok) return { ok: false, msg: "重新读取待合并改动失败：" + compared.msg };
     fileChanges = Array.isArray(compared.data && compared.data.files) ? compared.data.files : [];
     files = fileChanges.map((f) => f.filename);
+    for (const change of fileChanges) {
+      for (const candidate of [String(change.filename || ""), String(change.previous_filename || "")].filter(Boolean)) {
+        if (!codeTaskManifestAllowsPath(taskManifest, candidate)) return { ok: false, status: 403, manifest_violation: true, msg: "重新审核后发现任务范围外文件，已阻止合并：" + candidate };
+      }
+    }
   }
   if (!files.length) {
     const deleted = await codeDeleteBranch(env, repo, record.branch);

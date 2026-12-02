@@ -28,7 +28,7 @@ function loadFunction(name, deps = {}) {
   const helperNames = ["codeTaskId", "codeTaskMatches", "codeDeleteConfirmation", "codePathProtected"]
     .filter(helper => helper !== name);
   const helpers = [taskIdDeclaration[0], pathOkDeclaration[0], ...helperNames.map(sourceFor)].join("\n");
-  const sandbox = { URL, Request, Response, Date, console, codeTaskCheckpointSnapshot: async () => null, ...deps };
+  const sandbox = { URL, Request, Response, Date, console, codeVerifyRef: candidate => candidate === "main" ? "main" : "", codeTaskManifestAllowsPath: (manifest, target) => !!manifest && (manifest.allowed_paths.includes("*") || manifest.allowed_paths.includes(target)), codeTaskLoad: async () => ({ task_manifest: { version: 1, objective: "test scope", base_ref: "main", allowed_paths: ["*"], expected_outputs: ["test"], exit_checks: ["test"] } }), codeTaskCheckpointSnapshot: async () => null, ...deps };
   vm.runInNewContext(helpers + "\n" + sourceFor(name) + "\nglobalThis.subject = " + name + ";", sandbox, {
     filename: "worker-" + name + ".vm.js",
     timeout: 1000
@@ -87,6 +87,7 @@ function standardGuardDeps() {
   return {
     codeRepoOk: (_env, candidate) => candidate.toLowerCase() === repo,
     codePathOk: candidate => /^[A-Za-z0-9._/-]{1,200}$/.test(candidate) && !candidate.split("/").some(part => !part || part === "." || part === ".."),
+    codeVerifyRef: candidate => candidate === "main" ? "main" : "",
     codePushGuard: () => ""
   };
 }
@@ -179,6 +180,7 @@ test("WB-ISO-04: pending discard rejects a snapshot belonging to another reposit
 test("WB-REVIEW-01: saving refuses a stale file SHA and does not overwrite the newer file", async () => {
   let writes = 0;
   const save = loadFunction("codeWorkbenchBranchSaveFileUnlocked", {
+    codeTaskLoad: async () => ({ task_manifest: { version: 1, objective: "save", base_ref: "main", allowed_paths: ["src/app.js"], expected_outputs: ["save"], exit_checks: ["save"] } }),
     ...standardGuardDeps(),
     codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch, task_id: "task-review-save-0001" }),
     codeTaskRecord: async () => ({ task_id: "task-review-save-0001", checkpoint: { files: { "src/app.js": { base_blob_sha: baseSha } } } }),
@@ -214,6 +216,7 @@ test("WB-REVIEW-03: successful file save records actor, path and old/new SHA", a
   let reads = 0;
   const kv = makeKV({ [branchKey]: { branch, save_events: [] } });
   const save = loadFunction("codeWorkbenchBranchSaveFileUnlocked", {
+    codeTaskLoad: async () => ({ task_manifest: { version: 1, objective: "save", base_ref: "main", allowed_paths: ["src/app.js"], expected_outputs: ["save"], exit_checks: ["save"] } }),
     ...standardGuardDeps(),
     codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch, task_id: "task-review-save-0001" }),
     codeTaskRecord: async () => ({ task_id: "task-review-save-0001", checkpoint: { files: { "src/app.js": { base_blob_sha: baseSha } } } }),
@@ -250,6 +253,7 @@ test("WB-REVIEW-04: renamed-file rejection restores the old path and deletes the
     [branch + ":src/new.js"]: { ok: true, exists: true, sha: "new-staged" }
   };
   const reject = loadFunction("codeWorkbenchBranchRejectFileUnlocked", {
+    codeTaskLoad: async () => ({ task_manifest: { version: 1, objective: "review", base_ref: "main", allowed_paths: ["src/old.js", "src/new.js"], expected_outputs: ["review"], exit_checks: ["review"] } }),
     ...standardGuardDeps(),
     codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch, baseCommit: baseSha }),
     codeWorkbenchBranchKey: () => branchKey,
@@ -282,6 +286,7 @@ test("WB-REVIEW-04: renamed-file rejection restores the old path and deletes the
 test("WB-REVIEW-05: rejecting a newly added file deletes only the staged file", async () => {
   const deleted = [];
   const reject = loadFunction("codeWorkbenchBranchRejectFileUnlocked", {
+    codeTaskLoad: async () => ({ task_manifest: { version: 1, objective: "review", base_ref: "main", allowed_paths: ["src/old.js", "src/new.js"], expected_outputs: ["review"], exit_checks: ["review"] } }),
     ...standardGuardDeps(),
     codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch, baseCommit: baseSha }),
     codeWorkbenchBranchKey: () => branchKey,
@@ -312,6 +317,7 @@ test("WB-REVIEW-06: rejecting an unsafe path stops before reading or writing Git
 test("WB-REVIEW-07: failure to delete a rejected new file is reported and is not audited as complete", async () => {
   const kv = makeKV({ [branchKey]: { branch, review_events: [] } });
   const reject = loadFunction("codeWorkbenchBranchRejectFileUnlocked", {
+    codeTaskLoad: async () => ({ task_manifest: { version: 1, objective: "review", base_ref: "main", allowed_paths: ["src/old.js", "src/new.js"], expected_outputs: ["review"], exit_checks: ["review"] } }),
     ...standardGuardDeps(),
     codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch, baseCommit: baseSha }),
     codeWorkbenchBranchKey: () => branchKey,

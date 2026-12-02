@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
+const frontend = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'index.html'), 'utf8');
 const manifest = { version: 1, objective: '修复任务范围', base_ref: 'main', allowed_paths: ['worker.js', 'tests/a.test.cjs'], expected_outputs: ['仅修改范围内文件'], exit_checks: ['测试通过', '路径不越界'] };
 function functionSource(name, endMarker) {
   const start = Math.max(0, worker.lastIndexOf('\nasync ', worker.indexOf('function ' + name + '('))) || worker.indexOf('function ' + name + '(');
@@ -58,4 +59,39 @@ test('TASK-MANIFEST-04: out-of-scope Workbench save is denied before GitHub file
   assert.ok(check >= 0);
   assert.ok(check < body.indexOf('codeGetFile(env, repo, path, branch)'));
   assert.ok(check < body.indexOf('codeUpdateFile(env, repo, path'));
+});
+test('TASK-MANIFEST-05: manual Workbench branch creation requires a normalized immutable manifest', () => {
+  const a = worker.indexOf('async function codeWorkbenchBranchCreateUnlocked(');
+  const b = worker.indexOf('async function codeWorkbenchBranchCreate(', a);
+  const body = worker.slice(a, b);
+  assert.ok(body.indexOf('codeTaskManifestNormalize(body.task_manifest)') < body.indexOf('codeCreateTempBranch('));
+  assert.ok(body.includes('taskManifest.base_ref !== base'));
+  assert.ok(body.includes('task_manifest: taskManifest'));
+  assert.ok(body.includes('execution_mode: "workbench"'));
+  assert.ok(body.includes('existingTask.task_manifest'));
+  assert.ok(body.includes('manifest_conflict'));
+});
+
+test('TASK-MANIFEST-06: manual Workbench save and reject paths fail closed outside locked scope', () => {
+  const a = worker.indexOf('async function codeWorkbenchBranchSaveFileUnlocked(');
+  const b = worker.indexOf('async function codeWorkbenchBranchSaveFile(', a);
+  assert.ok(worker.slice(a, b).includes('!taskRecord || !taskRecord.task_manifest || !codeTaskManifestAllowsPath'));
+  const r = worker.indexOf('async function codeWorkbenchBranchRejectFileUnlocked(');
+  const e = worker.indexOf('async function codeWorkbenchBranchRejectFile(', r);
+  assert.ok(worker.slice(r, e).includes('paths.some(target => !codeTaskManifestAllowsPath'));
+  const m = worker.indexOf('async function codeWorkbenchBranchMergeUnlocked(');
+  const me = worker.indexOf('async function codeWorkbenchBranchMerge(', m);
+  const merge = worker.slice(m, me);
+  assert.ok(merge.includes('!taskRecord || !taskRecord.task_manifest'));
+  assert.ok(merge.includes('!codeTaskManifestAllowsPath(taskManifest, candidate)'));
+});
+
+test('TASK-MANIFEST-07: manual Workbench UI captures objective and explicit paths before branch creation', () => {
+  const a = frontend.indexOf('async function ensureWorkbenchBranch()');
+  const b = frontend.indexOf('function workbenchLanguage(', a);
+  const body = frontend.slice(a, b);
+  assert.ok(body.indexOf('prompt("请描述本次 Workbench 任务目标') < body.indexOf('/api/code/branch/create'));
+  assert.ok(body.includes('allowed_paths: allowedPaths'));
+  assert.ok(body.includes('task_manifest: taskManifest'));
+  assert.ok(body.includes('当前临时分支没有任务范围清单'));
 });

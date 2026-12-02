@@ -7,6 +7,7 @@ const MCP_URL = "https://my-github-mcp.tianxinyuan881.workers.dev/mcp";
 function fixtures() {
   return {
     active: false,
+    taskManifest: { version: 1, objective: "Playwright fixture task", base_ref: "main", allowed_paths: ["README.md", "frontend/index.html", "frontend/studio.js"], expected_outputs: ["fixture output"], exit_checks: ["fixture check"] },
     changes: [
       { path: "frontend/studio.js", status: "modified", additions: 3, deletions: 1, patch: "@@ -1 +1 @@\n-old\n+new" },
       { path: "README.md", status: "modified", additions: 2, deletions: 0, patch: "@@ -1 +1 @@\n-old\n+new" }
@@ -178,13 +179,14 @@ async function installApiFixtures(page, state) {
     }
     if (path.endsWith("/branch/current")) {
       return json(state.active || state.discardRecovery
-        ? { ok: true, active: true, repo: REPO, branch: BRANCH, baseBranch: "main", baseCommit: "base-sha", project: "openmanus-gateway", status: state.discardRecovery ? "discard_history_failed" : state.branchStatus, discard_recovery: state.discardRecovery, branch_deleted: state.discardRecovery }
+        ? { ok: true, active: true, repo: REPO, branch: BRANCH, baseBranch: "main", baseCommit: "base-sha", project: "openmanus-gateway", task_manifest: state.taskManifest, status: state.discardRecovery ? "discard_history_failed" : state.branchStatus, discard_recovery: state.discardRecovery, branch_deleted: state.discardRecovery }
         : { ok: true, active: false });
     }
     if (path.endsWith("/branch/create") && method === "POST") {
       state.active = true;
       state.createCount++;
-      return json({ ok: true, active: true, repo: REPO, branch: BRANCH, baseBranch: "main", baseCommit: "base-sha", project: "openmanus-gateway" });
+      state.taskManifest = body.task_manifest || state.taskManifest;
+      return json({ ok: true, active: true, repo: REPO, branch: BRANCH, baseBranch: "main", baseCommit: "base-sha", project: "openmanus-gateway", task_manifest: state.taskManifest });
     }
     if (path.endsWith("/tree")) {
       return json({ ok: true, files: ["frontend/index.html", "frontend/studio.js", "README.md"] });
@@ -336,11 +338,23 @@ test.beforeEach(async ({ page }, testInfo) => {
   if (!testInfo.title.startsWith("profile settings")) {
     await page.addInitScript(() => localStorage.setItem("openmanus_token", "playwright-ui-token"));
   }
-  if (!testInfo.title.startsWith("profile settings edit personal preferences and project style")
-      && !testInfo.title.startsWith("mobile file search filters paths")
-      && !testInfo.title.startsWith("mobile run verification stops when saving is cancelled")) {
-    page.on("dialog", dialog => dialog.accept());
-  }
+  const customDialogs = testInfo.title.startsWith("profile settings edit personal preferences and project style")
+    || testInfo.title.startsWith("mobile file search filters paths")
+    || testInfo.title.startsWith("mobile run verification stops when saving is cancelled");
+  let manifestPrompts = 0;
+  const dialogHandler = async dialog => {
+    if (dialog.type() === "prompt") {
+      const value = dialog.message().includes("允许修改")
+        ? "README.md,frontend/index.html,frontend/studio.js"
+        : "Playwright fixture task";
+      await dialog.accept(value);
+      manifestPrompts++;
+      if (customDialogs && manifestPrompts >= 2) page.off("dialog", dialogHandler);
+    } else if (!customDialogs) {
+      await dialog.accept();
+    }
+  };
+  page.on("dialog", dialogHandler);
 });
 
 test("file review, reject one file, accept another, and push only accepted paths", async ({ page }) => {

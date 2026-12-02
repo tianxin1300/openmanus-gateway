@@ -394,3 +394,36 @@
 - 首轮 Run [46882083628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46882083628) 失败的 7 个测试已从原始日志定位：任务清单新增逻辑的测试 harness 未模拟 task_manifest、isolated Workbench tests 缺 codeTaskLoad stub、测试 VM 提取 async 函数时漏掉 async 关键字、路径门禁顺序断言未跟随实际入口。修复后最终 PR Run 全绿；失败 run 不计通过。
 - 合并后 main Run [46884195456](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46884195456) 的 739/739 Node 测试和 Build 均成功，但 post-test secret artifact scan 因 push 事件跳过 PR-only Preview/E2E 后，仍把不存在的 test-results / playwright-report / Preview log 作为扫描输入而失败（ENOENT）。这不是秘密泄露或测试失败；本修复 PR 对扫描器输入改为只扫描实际存在的输出，同时始终扫描 GitHub Step Summary，并保留无任何可扫描输出时 fail-closed。
 - **第 1 项仍未整体销项：**PR #348 只覆盖 AI 代码编辑任务的 manifest；手动 Workbench 分支任务还没有明确 objective/allowed_paths 的创建与锁定入口，仍需下一批补齐。当前审计状态继续标记为部分完成。
+
+## 2026-12-02 — 第 1 项原子任务拆分：手动 Workbench 任务范围锁定（整改进行中）
+
+- 用户确认手动 Workbench 采用“创建任务前明确目标与允许文件路径；创建后不可扩展；需要增加路径或改变目标时结束旧任务并创建新任务”的边界。
+- 本批补齐手动 Workbench 入口：创建临时分支 API 强制要求结构化 task_manifest，校验 base_ref 与真实分支基线一致；任务清单与任务检查点在同一任务记录中持久化。
+- 活动分支复用时要求已有任务记录包含清单，并拒绝目标/路径清单变更；旧的无 manifest 活动分支不能继续写入，需先安全丢弃再新建。
+- 手动 Workbench 前端在创建分支前收集任务目标和允许路径；默认当前文件路径，允许用户明确输入多个路径；空目标、空路径或超限路径拒绝创建。
+- save-file 与 reject-file 均在 GitHub 文件读取/写入前执行任务范围检查；缺少任务记录或 manifest 时 fail-closed。AI 编辑任务继续使用既有 manifest 机制。
+- 本记录当前为实现与测试阶段；待同一提交的 Node、Build、四设备 Playwright、秘密扫描、独立 Preview 与 HTTP 200 readiness 全部完成后，再更新最终验收证据。未通过前不合并、不部署生产。
+
+- 首轮 Run 46891231858 的 Node 测试发现 3 个既有 Workbench 拒绝文件单测 harness 未提供新范围检查依赖（codeTaskLoad / manifest helper），导致测试环境 ReferenceError；不是生产路径运行失败。已定位到 tests/workbench-behavior.test.cjs 的 WB-REVIEW-04/05/07，并补齐真实 manifest 依赖及允许路径；同时为 WB-REVIEW-01/03 的保存成功/冲突测试补上任务清单，避免旧测试绕过新门禁。修复后等待同一 PR 新 SHA 的完整 CI。
+
+- 第二轮 Run 46891464358 又暴露了接受测试层的相同隔离依赖缺失：RENAME-REJECT-MERGE-01 的拒绝函数 harness 未提供任务加载/范围校验；并发分支创建和 P2-CHECKPOINT-005 未传入新强制 manifest。已定位到 tests/workbench-acceptance.test.cjs 的通用 runFunction 测试夹具及两个创建场景，正在补齐测试专用依赖和显式 manifest。此轮失败未计通过。
+
+- 第三轮 Run 46891721448 将失败缩小到并发创建测试的 KV/任务记录 mock：新任务清单首次保存成功，但测试夹具在重试时没有模拟持久化任务记录，导致把真实运行中应可读回的 manifest 丢掉。已定位到 ACCEPTANCE IDEMPOTENCY-CONCURRENT-CREATE-01，修正为持久化 task record 的测试夹具；本轮其他新增/既有相关测试通过。等待新 SHA 完整重跑。
+
+- 第四轮 Run 46891873637 只剩 1 个失败：旧的 branch cleanup/orphan recovery 验收测试未携带新必填 manifest，导致测试在进入 KV/分支清理故障注入前即被请求校验拒绝。已定位至 tests/workbench-acceptance.test.cjs 的 cleanup failure 场景，给其补上合法 task_manifest；前几轮的 harness 缺失问题已不再出现。继续以新 SHA 验证。
+
+- 第五轮 Run 46892047058 的日志显示剩余失败集中在多套旧隔离测试 harness：P2-PERM-010、P1-WB2-REVIEW-*、ACCEPTANCE PERMISSION-01、ACCEPTANCE IDEMPOTENCY-01 等。它们抽取生产函数单独执行，却没有提供新加入的任务读取/范围校验依赖；部分创建场景也未传入强制 manifest，幂等重试 mock 未持久化任务记录。已按测试层职责修正三个既有 harness：一般集成夹具显式提供测试 manifest/路径策略；专门创建场景传入有效 manifest 并持久化任务记录。生产策略仍由 TASK-MANIFEST 专项测试验证，不通过宽松 harness 替代。
+
+- 第六轮 Run 46892359985 的唯一失败为 ACCEPTANCE CLEANUP-01：测试在成功丢弃旧分支后创建“下一任务”时仍使用旧 API 参数，未提供新强制 manifest。已定位至该测试最后的 fresh-task create 调用并补齐清单；本轮此前报告的多套 harness 依赖缺失已消除。继续等待新 SHA。
+
+- 进一步审查发现仅锁定 save/reject 路径仍不足以防止绕过：如果有人绕过 Workbench API，直接向 GitHub 临时分支提交任务清单之外的文件，原 merge coordinator 仍可能合并该文件。本批已在合并前读取任务 manifest，并对 compare diff 的 filename 与 previous_filename 双侧强制校验；审核拒绝后重新读取 diff 时再次检查，范围外改动 fail-closed。新增专项静态回归断言；相关隔离测试 harness 补入范围策略 stub。此项修复是第 1 项闭环所必需，不扩大功能范围。
+
+- 第七轮 Run 46893113810 的新失败集中在 WB-MERGE-01/02/03/05/06 的隔离 harness：manifest helper 已加载，但 helper 的 codeVerifyRef 依赖未注入，导致 ReferenceError。已定位为 tests/workbench-behavior.test.cjs 的通用 loadFunction sandbox 缺少 codeVerifyRef；补齐该依赖后重新跑同一完整工作流。生产 Worker 构建未报告错误。
+
+- 进一步收紧测试隔离：Workbench behavior 测试只验证其业务行为，不应把真实 manifest schema helper 再次嵌入每个单测 VM；manifest schema 和路径匹配已有 TASK-MANIFEST 专项真实 helper 测试。已将通用行为 harness 改为使用显式 scope stub，避免把测试 fixture 的 codeVerifyRef 依赖混入无关行为用例；不改变生产逻辑。
+
+- Playwright UI fixture 也需要反映新的手动任务创建契约：旧 fixture 的 branch/current 与 branch/create 响应不带 task_manifest，且没有处理原生 prompt。已在 tests/workbench-ui.spec.cjs 中加入显式测试任务 manifest、分支 API 回传 manifest，以及对目标/路径提示的确定性输入；测试范围允许 README 与两个前端文件，覆盖现有移动端编辑、保存、验证流程。此为 UI 契约适配，未改变产品路径。
+
+- 第八轮 Run 46895397419 的 15 个设备 E2E 失败根因已定位：通用 Playwright dialog handler 在创建任务时正确处理了两次 prompt，但之后仍然截获测试自身的 confirm/dismiss handler，造成“dialog already handled”并使分支状态断言失败。已改为只处理创建任务所需的两个 prompt 后立即解绑；历史回滚重新创建任务时单独安装同一确定性 handler。测试专属 confirm/dismiss 对话框重新由各用例自己控制。
+
+- 第九轮 Run 46896484460 仍失败，日志进一步明确了真正的测试夹具冲突：beforeEach 原本为大多数用例注册了全局自动 accept；新增 openWorkbench handler 与它同时处理同一 prompt，因此出现重复 accept。现已将任务 prompt 处理统一收敛到 beforeEach 单一 handler：先回答创建任务的两个 prompt；对有自定义 dialog 的三个测试，在两个 prompt 后解绑，让各自 dismiss/accept handler 接管后续对话框；其他用例继续由同一 handler 自动处理 confirm。移除了 openWorkbench 的第二套 handler 和回滚用例重复 handler。
