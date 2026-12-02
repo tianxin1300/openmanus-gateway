@@ -3196,9 +3196,9 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     return { ok: false, reply: "❌ 项目全景文件写入 KV 失败，已停止调用 Agent：" + String(e && e.message || e).slice(0, 180) };
   }
   const preferencePrompt = codePreferencesPrompt(await codePreferencesLoad(env, user, proj.repo));
-  let projectMemoryPrompt = "";
+  let projectMemoryPrompt = "", memoryWarning = "";
   try { projectMemoryPrompt = await codeMemoryRowsPrompt(env, user, proj.repo); }
-  catch { warn.push("读取当前项目记忆失败，本轮未注入历史项目记忆。"); }
+  catch { memoryWarning = "读取当前项目记忆失败，本轮未注入历史项目记忆。"; }
   const allPaths = tree.files.filter((p) => !codePathProtected(p));
   const mentioned = [...new Set(String(req).match(/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*\.[A-Za-z0-9_.-]+/g) || [])];
   let targets = [];
@@ -3283,6 +3283,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     return { ok: false, task_id: taskId, reply: "❌ 模型修改超出不可变任务范围，已拒绝创建临时分支或写入。" };
   }
   const warn = [...new Set(final.done.map((d) => d.path))].flatMap((p) => codeBalanceWarn(files[p], final.out[p]).map((w) => p + " 的 " + w + " 数量和原来不一致"));
+  if (memoryWarning) warn.push(memoryWarning);
   const temp = await codeCreateTempBranch(env, proj.repo, proj.repo.split("/").pop(), branch);
   if (!temp.ok) return { ok: false, reply: "❌ 不能为「" + tag + "」创建独立临时分支：" + temp.msg };
   const checkpointFiles = Object.fromEntries([...new Set(final.done.map((d) => d.path))].map((path) => [path, { base_blob_sha: baseSha[path] || null }]));
