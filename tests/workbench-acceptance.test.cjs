@@ -1130,7 +1130,7 @@ test('ACCEPTANCE MERGE-RECORD-CLEANUP-01: KV record deletion failure does not re
 
 
 test('ACCEPTANCE IDEMPOTENCY-CONCURRENT-CREATE-01: simultaneous duplicate creates produce one branch and retry reuses it', async () => {
-  let held = false, createCalls = 0, record = null, finishCreate;
+  let held = false, createCalls = 0, record = null, finishCreate, savedTask = null;
   const wait = new Promise(resolve => { finishCreate = resolve; });
   const helper = sourceOf('async function codeWorkbenchLockCall(', 'async function codeWorkbenchBranchCurrent(');
   const createBlock = sourceOf('async function codeWorkbenchBranchCreateUnlocked(', 'async function codeWorkbenchBranchDiff(');
@@ -1145,6 +1145,10 @@ test('ACCEPTANCE IDEMPOTENCY-CONCURRENT-CREATE-01: simultaneous duplicate create
   const create = runFunction(helper + '\n' + createBlock, 'codeWorkbenchBranchCreate', {
     codeVerifyRef: x => x, codeRepoOk: () => true, codePushGuard: () => '',
     codeWorkbenchBranchKey: () => 'branch-key', codeTempPreview: () => '',
+    codeTaskRecord: async (_env, _user, _repo, id, patch = {}) => {
+      savedTask = { ...(savedTask || {}), ...patch, task_id: id, checkpoint: patch.checkpoint || (savedTask && savedTask.checkpoint) || { version: 1, base_ref: 'main', base_sha: 'base-sha', branch: 'code/p-once', files: {} } };
+      return savedTask;
+    },
     codeCreateTempBranch: async () => { createCalls++; await wait; return { ok: true, branch: 'code/p-once', base: 'main', sha: 'base-sha' }; },
     codeGitRefUrl: (_repo, ref) => 'https://api.github.com/heads/' + ref,
     codeGhApi: async () => ({ ok: true, data: { object: { sha: 'base-sha' } } })
