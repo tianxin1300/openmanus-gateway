@@ -8135,7 +8135,8 @@ async function fsMemoryUser(cx) {
   const openId = String(cx && cx.openId || "").trim();
   const appId = String(cx && cx.env && cx.env.FEISHU_APP_ID || "").trim();
   if (!openId || !appId) return "";
-  // open_id 是飞书应用作用域身份，不等同于聚合体登录 user_id；哈希后仅作为独立 channel identity key。
+  const linked = await fsIdentityCall(cx.env, "lookup-open", { app_id: appId, open_id: openId });
+  if (linked && linked.ok && linked.bound && linked.user_id) return String(linked.user_id);
   return "feishu:" + await sha256Hex("openmanus-feishu-memory:v1:" + appId + ":" + openId);
 }
 async function fsAsk(request, env, ctx, q, sys, memoryUser) {      // 走 Worker 自己的聊天接口（和网页聊天同一条链路：连接器 / 记忆 / 模型轮换），进程内调用，不走外网；v98：可传 sys 换掉默认的群聊 system（建文档写正文用）
@@ -9842,8 +9843,10 @@ async function fsAgentExec(cx, tool, args, confirmed) {      // → { ok, text, 
 }
 async function fsAgentRun(request, env, ctx, chat, tag, p, sid, msg, rec) {      // → { err }（"" = 已发出）
   const t0 = Date.now(), openId = String(sid.open_id || "").trim(), who = openId || String(sid.user_id || "") || "anon", T = fsTables(env), pkey = fsPendKey(chat, who);
+  const memoryUser = await fsFeishuMemoryUser(env, openId);
+  rec.memory_binding = memoryUser ? "bound" : "unbound";
   rec.tools = [];
-  const cx = { request, env, ctx, chat, tag, msg, openId, memoryUser: "", channel: "feishu", T, userText: p.text, deadline: t0 + FS_AGENT_TOTAL_MS, materials: [], links: [], pkey, tkey: fsTurnKey(chat, who), last: await fsTurnGet(env, fsTurnKey(chat, who)), pend: await fsPendGet(env, pkey), task: await fsTaskGet(env, fsTaskKey(chat, who)), taskKey: fsTaskKey(chat, who), wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
+  const cx = { request, env, ctx, chat, tag, msg, openId, memoryUser, channel: "feishu", T, userText: p.text, deadline: t0 + FS_AGENT_TOTAL_MS, materials: [], links: [], pkey, tkey: fsTurnKey(chat, who), last: await fsTurnGet(env, fsTurnKey(chat, who)), pend: await fsPendGet(env, pkey), task: await fsTaskGet(env, fsTaskKey(chat, who)), taskKey: fsTaskKey(chat, who), wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
   for (const st of ((cx.task && cx.task.steps) || []).slice().reverse()) if (Array.isArray(st.wikiSpaces) && st.wikiSpaces.length) { cx.wikiSpaces = st.wikiSpaces.map((x) => ({ id: fsWikiSid(x.id), name: String(x.name || ""), desc: String(x.desc || "") })); break; }
   try {      // 读文件按来源分流：先看这条消息里有没有飞书链接（走云盘接口），没有再看聊天里有没有上传的文件（走聊天接口）；不看关键词
     cx.link = null; for (const u of (String(p.text || "").match(/https?:\/\/[^\s)）\]>"']+/g) || [])) { const f0 = feishuParse(u); if (f0) { cx.link = f0; cx.linkUrl = u; break; } }
@@ -9952,6 +9955,97 @@ async function fsEncryptText(k, plain) {             // 只给自检用：随机
   } catch { return ""; }
 }
 async function fsSha256Hex(s) { const b = new Uint8Array(await crypto.subtle.digest("SHA-256", fsEnc.encode(String(s)))); return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join(""); }
+
+function fsIdentityStub(env) {
+  const ns = env && env.CODE_CLAIMS;
+  if (!ns || typeof ns.idFromName !== "function" || typeof ns.get !== "function") return null;
+  try { return ns.get(ns.idFromName("feishu:identity-registry")); } catch { return null; }
+}
+async function fsIdentityCall(env, action, body) {
+  if (!["start", "redeem", "revoke-code", "lookup-open", "lookup-user", "unbind"].includes(action)) return { ok: false, status: 400, msg: "未知身份绑定操作" };
+  const stub = fsIdentityStub(env);
+  if (!stub) return { ok: false, configured: false, status: 503, msg: "CODE_CLAIMS Durable Object 未绑定" };
+  try {
+    const res = await stub.fetch("https://code-claims/feishu-identity-" + action, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body || {})
+    });
+    const data = await res.json().catch(() => ({ ok: false, msg: "身份注册表返回无效响应" }));
+    return { ...data, status: res.status };
+  } catch (e) {
+    return { ok: false, status: 503, msg: "身份注册表暂不可用：" + String(e && e.message || e).slice(0, 100) };
+  }
+}
+async function fsFeishuMemoryUser(env, openId) {
+  return await fsMemoryUser({ env, openId });
+}
+function fsBindingCommand(raw, mentions) {
+  const text = fsStripAt(raw, mentions || []).trim();
+  const exact = /^(?:绑定|bind)(?:\s+(\S+))?\s*$/i.exec(text);
+  if (exact) return { code: exact[1] || "", malformed: false };
+  const loose = /(?:^|\s)(?:绑定|bind)\s+([a-f0-9]{48})\b/i.exec(text);
+  return loose ? { code: loose[1], malformed: true } : null;
+}
+function fsRedactBindingText(raw) {
+  return String(raw || "").replace(/((?:绑定|bind)\s+)\S+/ig, "$1[redacted]");
+}
+async function fsBindingCodeHash(code) {
+  const value = String(code || "").trim().toLowerCase();
+  return /^[a-f0-9]{48}$/.test(value) ? await sha256Hex("feishu-bind-v1:" + value) : "";
+}
+async function fsBindingCodeRevoke(env, code) {
+  const codeHash = await fsBindingCodeHash(code);
+  if (!codeHash) return { ok: false, revoked: false };
+  return await fsIdentityCall(env, "revoke-code", { code_hash: codeHash });
+}
+async function fsBindingRedeem(env, openId, code) {
+  const open = String(openId || "").trim();
+  if (!/^ou_[A-Za-z0-9_-]{6,128}$/.test(open)) return { ok: false, status: 400, message: "飞书事件没有提供有效 open_id，未完成绑定。" };
+  const codeHash = await fsBindingCodeHash(code);
+  if (!codeHash) return { ok: false, status: 400, message: "绑定码格式不正确，请回网页重新生成。" };
+  const appId = String(env && env.FEISHU_APP_ID || "").trim();
+  if (!appId || appId.length > 160 || !/^[A-Za-z0-9_-]+$/.test(appId)) return { ok: false, status: 503, message: "飞书应用身份未配置，未完成绑定。" };
+  const result = await fsIdentityCall(env, "redeem", { app_id: appId, open_id: open, code_hash: codeHash });
+  if (result.ok) return { ok: true, message: "飞书账号绑定成功。此后飞书与网页会共享当前聚合体账号的长期记忆；不同飞书聊天的短期对话仍相互隔离。" };
+  if (result.expired) return { ok: false, status: 410, message: "绑定码已过期或已使用，请回网页重新生成。" };
+  if (result.conflict === "open_id_bound") return { ok: false, status: 409, message: "这个飞书账号已绑定其他聚合体账号，请先在原账号解除绑定。" };
+  if (result.conflict === "user_bound") return { ok: false, status: 409, message: "当前聚合体账号已绑定另一个飞书账号，请先解除绑定后再换绑。" };
+  return { ok: false, status: result.status || 503, message: "身份绑定服务暂不可用，未完成绑定；请稍后重试。" };
+}
+async function fsBindingAuthUser(request, env, url) {
+  const authorization = String(request.headers.get("Authorization") || "");
+  if (!/^Bearer\s+\S+$/.test(authorization)) return "";
+  return String(await userFromReq(request, env, url) || "");
+}
+async function feishuBindStart(request, env, url) {
+  const user = await fsBindingAuthUser(request, env, url);
+  if (!user) return json({ ok: false, msg: "请先登录当前聚合体账号。" }, 401);
+  const current = await fsIdentityCall(env, "lookup-user", { user_id: user });
+  if (!current.ok) return json({ ok: false, msg: "身份绑定服务暂不可用，请稍后重试。" }, current.status || 503);
+  if (current.bound) return json({ ok: false, bound: true, open_id_suffix: String(current.open_id || "").slice(-4), msg: "当前账号已绑定飞书；请先解除绑定再换绑。" }, 409);
+  const code = rand(24), codeHash = await fsBindingCodeHash(code), expiresAt = Date.now() + 5 * 60 * 1000;
+  const started = await fsIdentityCall(env, "start", { user_id: user, code_hash: codeHash, expires_at: expiresAt });
+  if (!started.ok) return json({ ok: false, msg: started.conflict === "user_bound" ? "当前账号已绑定飞书，请先解除绑定。" : (started.msg || "生成绑定码失败") }, started.status || 503);
+  return json({ ok: true, code, expires_at: expiresAt, expires_in: 300 });
+}
+async function feishuBindStatus(request, env, url) {
+  const user = await fsBindingAuthUser(request, env, url);
+  if (!user) return json({ ok: false, msg: "请先登录当前聚合体账号。" }, 401);
+  const current = await fsIdentityCall(env, "lookup-user", { user_id: user });
+  if (!current.ok) return json({ ok: false, msg: "身份绑定状态暂不可用。" }, current.status || 503);
+  return json({ ok: true, bound: !!current.bound, open_id_suffix: current.bound ? String(current.open_id || "").slice(-4) : "" });
+}
+async function feishuBindRemove(request, env, url) {
+  const user = await fsBindingAuthUser(request, env, url);
+  if (!user) return json({ ok: false, msg: "请先登录当前聚合体账号。" }, 401);
+  const body = await request.json().catch(() => ({}));
+  if (body.confirm !== true) return json({ ok: false, msg: "解除绑定需要显式确认。" }, 400);
+  const result = await fsIdentityCall(env, "unbind", { user_id: user });
+  if (!result.ok) return json({ ok: false, msg: "解除绑定失败，请稍后重试。" }, result.status || 503);
+  return json({ ok: true, unbound: !!result.unbound });
+}
+
 function fsStripAt(text, mentions) {                 // 去掉所有 @：mention 占位 / @_user_1 / @机器人名 / 任意 @xxx
   let t = String(text || "");
   const names = [];
@@ -10127,9 +10221,32 @@ async function fsHandleMessage(request, env, ctx, ev) {
       return await fsLogPut(env, rec);
     }
     if (msg.message_type !== "text" && msg.message_type !== "post") { rec.action = "跳过：不是文本（" + rec.msg_type + "）"; return await fsLogPut(env, rec); }
-    const raw = fsMsgText(msg); rec.raw = raw.slice(0, 300);
+    const raw = fsMsgText(msg), bindCmd = fsBindingCommand(raw, msg.mentions || []);
+    rec.raw = bindCmd ? "绑定 [redacted]" : fsRedactBindingText(raw).slice(0, 300);
+    if (bindCmd) {
+      rec.text = "绑定 [redacted]"; rec.is_test = false; rec.at_bot = String(msg.chat_type || "") === "p2p"; rec.build = FS_BUILD;
+      const code = String(bindCmd.code || "").trim();
+      let reply = "";
+      if (String(msg.chat_type || "") !== "p2p") {
+        if (code) await fsBindingCodeRevoke(env, code);
+        reply = "为保护账号，绑定码只能在飞书私聊机器人中使用。群聊里的绑定码已作废，请回网页重新生成后私聊发送。";
+        rec.action = "绑定拒绝：非私聊";
+      } else if (bindCmd.malformed || !code) {
+        if (code) await fsBindingCodeRevoke(env, code);
+        reply = "绑定命令格式不正确。请在飞书私聊机器人发送：绑定 <网页生成的绑定码>。";
+        rec.action = "绑定未完成：命令格式不正确";
+      } else {
+        const result = await fsBindingRedeem(env, String(sid.open_id || ""), code);
+        reply = result.message;
+        rec.action = result.ok ? "账号绑定成功" : "账号绑定未完成";
+      }
+      const sendErr = await fsReply(env, msg.chat_id, reply);
+      rec.reply = sendErr ? "没发出去：" + sendErr : "已发送";
+      rec.ms = Date.now() - t0;
+      return await fsLogPut(env, rec);
+    }
     const p = fsParseCmd(raw, msg.mentions || []);
-    const at = await fsAtInfo(env, msg, raw); p.atBot = at.atBot; rec.mentions = at.brief.slice(0, 6); rec.at_detail = at.detail; rec.text = p.text.slice(0, 300); rec.is_test = p.isTest; rec.at_bot = p.atBot; rec.build = FS_BUILD;
+    const at = await fsAtInfo(env, msg, raw); p.atBot = at.atBot; rec.mentions = at.brief.slice(0, 6); rec.at_detail = at.detail; rec.text = fsRedactBindingText(p.text).slice(0, 300); rec.is_test = p.isTest; rec.at_bot = p.atBot; rec.build = FS_BUILD;
     if (!p.isTest && !p.atBot) { rec.action = "跳过：" + at.reason; rec.reply = at.detail; return await fsLogPut(env, rec); }
     if (String(msg.chat_type || "") === "p2p" && msg.chat_id && env.KV) { try { await env.KV.put("fsmychat", String(msg.chat_id), { expirationTtl: 30 * 86400 }); } catch {} }      // v99k：记住和机器人的私聊，早报主动推这里（不用你先说话）
     if (msg.message_id) {      // v98g：按 message_id 去重（内存 + KV 存 5 分钟）；第 2 次直接跳过；KV 出错就当没去重继续处理，不让请求失败
@@ -10401,6 +10518,9 @@ async function handle(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
     if (request.method === "OPTIONS") return new Response("", { headers: CORS });
+    if (path === "/api/feishu/bind/start" && request.method === "POST") return await feishuBindStart(request, env, url);
+    if (path === "/api/feishu/bind" && request.method === "GET") return await feishuBindStatus(request, env, url);
+    if (path === "/api/feishu/bind" && request.method === "DELETE") return await feishuBindRemove(request, env, url);
     if (path === "/api/feishu/event" && (request.method === "POST" || request.method === "GET")) return await feishuEvent(request, env, ctx);   // v95：飞书事件订阅回调（自己校验 token，不走登录）
     if (path === "/api/feishu/relaylog" && request.method === "POST") return await feishuRelayLog(request, env);      // v96：relay 把“转给 Worker 成没成”回写到这里
     if ((path === "/api/feishu/logs" || path === "/feishu/logs" || path === "/feishu/logs/") && request.method === "GET") return await feishuLogs(request, env, url);      // v96：调试页 /feishu/logs（最近 5 条收到的消息）
@@ -12109,6 +12229,99 @@ export class CodeClaimDO {
   async fetch(request) {
     try {
     const action = new URL(request.url).pathname.replace(/^\//, "") || "state";
+    const identityActions = ["feishu-identity-start", "feishu-identity-redeem", "feishu-identity-revoke-code", "feishu-identity-lookup-open", "feishu-identity-lookup-user", "feishu-identity-unbind"];
+    if (identityActions.includes(action)) {
+      if (request.method !== "POST") return this.response({ ok: false, msg: "身份注册表只接受 POST" }, 405);
+      const body = await request.json().catch(() => ({})), now = Date.now();
+      const user = String(body.user_id || "").trim(), open = String(body.open_id || "").trim(), hash = String(body.code_hash || "").trim().toLowerCase();
+      const validUser = value => !!value && value.length <= 240 && !Array.from(value).some(ch => ch.charCodeAt(0) < 32);
+      const validApp = value => !!value && value.length <= 160 && /^[A-Za-z0-9_-]+$/.test(value);
+      const validOpen = value => /^ou_[A-Za-z0-9_-]{6,128}$/.test(value);
+      const validHash = value => /^[a-f0-9]{64}$/.test(value);
+      const result = await this.storage.transaction(async (txn) => {
+        if (action === "feishu-identity-start") {
+          if (!validUser(user) || !validHash(hash) || !Number.isFinite(Number(body.expires_at)) || Number(body.expires_at) <= now || Number(body.expires_at) > now + 310000) return { ok: false, msg: "绑定挑战参数无效" };
+          if (await txn.get("feishu:user:" + user)) return { ok: false, conflict: "user_bound", msg: "账号已绑定飞书" };
+          const pendingUserKey = "feishu:pending:user:" + user, oldHash = await txn.get(pendingUserKey);
+          if (oldHash) await txn.delete("feishu:pending:code:" + oldHash);
+          const pendingCodeKey = "feishu:pending:code:" + hash, existing = await txn.get(pendingCodeKey);
+          if (existing && String(existing.user_id || "") !== user) return { ok: false, conflict: "code_collision", msg: "绑定挑战冲突" };
+          await txn.put(pendingCodeKey, { user_id: user, expires_at: Number(body.expires_at) });
+          await txn.put(pendingUserKey, hash);
+          return { ok: true, expires_at: Number(body.expires_at) };
+        }
+        if (action === "feishu-identity-revoke-code") {
+          if (!validHash(hash)) return { ok: false, msg: "绑定码无效" };
+          const pendingCodeKey = "feishu:pending:code:" + hash, challenge = await txn.get(pendingCodeKey);
+          if (!challenge) return { ok: true, revoked: false };
+          await txn.delete(pendingCodeKey);
+          const pendingUserKey = "feishu:pending:user:" + String(challenge.user_id || "");
+          if (await txn.get(pendingUserKey) === hash) await txn.delete(pendingUserKey);
+          return { ok: true, revoked: true };
+        }
+        if (action === "feishu-identity-lookup-open") {
+          const appId = String(body.app_id || "").trim();
+          if (!validApp(appId) || !validOpen(open)) return { ok: false, msg: "飞书 app_id/open_id 无效" };
+          const owner = await txn.get("feishu:open:" + appId + ":" + open);
+          if (!owner) return { ok: true, bound: false, user_id: "" };
+          const reverse = await txn.get("feishu:user:" + owner);
+          if (!reverse || reverse.app_id !== appId || reverse.open_id !== open) return { ok: false, conflict: true, msg: "身份映射不一致，已拒绝读取" };
+          return { ok: true, bound: true, user_id: String(owner) };
+        }
+        if (action === "feishu-identity-lookup-user") {
+          if (!validUser(user)) return { ok: false, msg: "聚合体账号无效" };
+          const linked = await txn.get("feishu:user:" + user);
+          if (!linked) return { ok: true, bound: false, open_id: "", app_id: "" };
+          if (!validApp(String(linked.app_id || "")) || !validOpen(String(linked.open_id || "")) || await txn.get("feishu:open:" + linked.app_id + ":" + linked.open_id) !== user) return { ok: false, conflict: true, msg: "身份映射不一致，已拒绝读取" };
+          return { ok: true, bound: true, open_id: String(linked.open_id), app_id: String(linked.app_id) };
+        }
+        if (action === "feishu-identity-redeem") {
+          const appId = String(body.app_id || "").trim();
+          if (!validApp(appId) || !validOpen(open) || !validHash(hash)) return { ok: false, msg: "绑定请求无效" };
+          const pendingCodeKey = "feishu:pending:code:" + hash, challenge = await txn.get(pendingCodeKey);
+          if (!challenge || Number(challenge.expires_at || 0) <= now) {
+            if (challenge) {
+              await txn.delete(pendingCodeKey);
+              const pendingUserKey = "feishu:pending:user:" + String(challenge.user_id || "");
+              if (await txn.get(pendingUserKey) === hash) await txn.delete(pendingUserKey);
+            }
+            return { ok: false, expired: true, msg: "绑定码已过期或已使用" };
+          }
+          const challengeUser = String(challenge.user_id || ""), pendingUserKey = "feishu:pending:user:" + challengeUser;
+          if (!validUser(challengeUser) || await txn.get(pendingUserKey) !== hash) return { ok: false, expired: true, msg: "绑定码已失效" };
+          const openKey = "feishu:open:" + appId + ":" + open, userKey = "feishu:user:" + challengeUser;
+          const byOpen = await txn.get(openKey), byUser = await txn.get(userKey);
+          if (byOpen && byOpen !== challengeUser) {
+            await txn.delete(pendingCodeKey); await txn.delete(pendingUserKey);
+            return { ok: false, conflict: "open_id_bound", msg: "飞书账号已绑定其他聚合体账号" };
+          }
+          if (byUser && (byUser.app_id !== appId || byUser.open_id !== open)) {
+            await txn.delete(pendingCodeKey); await txn.delete(pendingUserKey);
+            return { ok: false, conflict: "user_bound", msg: "聚合体账号已绑定其他飞书账号" };
+          }
+          await txn.put(openKey, challengeUser);
+          await txn.put(userKey, { app_id: appId, open_id: open });
+          await txn.delete(pendingCodeKey);
+          await txn.delete(pendingUserKey);
+          return { ok: true, bound: true, already: byOpen === challengeUser && byUser === open };
+        }
+        if (action === "feishu-identity-unbind") {
+          if (!validUser(user)) return { ok: false, msg: "聚合体账号无效" };
+          const userKey = "feishu:user:" + user, linked = await txn.get(userKey);
+          if (linked) {
+            const appId = String(linked.app_id || ""), linkedOpen = String(linked.open_id || "");
+            if (!validApp(appId) || !validOpen(linkedOpen) || await txn.get("feishu:open:" + appId + ":" + linkedOpen) !== user) return { ok: false, conflict: true, msg: "身份映射不一致，拒绝解除" };
+            await txn.delete("feishu:open:" + appId + ":" + linkedOpen);
+            await txn.delete(userKey);
+          }
+          const pendingUserKey = "feishu:pending:user:" + user, pendingHash = await txn.get(pendingUserKey);
+          if (pendingHash) { await txn.delete("feishu:pending:code:" + pendingHash); await txn.delete(pendingUserKey); }
+          return { ok: true, unbound: !!linked };
+        }
+        return { ok: false, msg: "未知身份注册表操作" };
+      });
+      return this.response(result, result.ok ? 200 : result.expired ? 410 : result.conflict ? 409 : 400);
+    }
     if (request.method === "GET" || action === "state") {
       const current = await this.load();
       return this.response({ ok: true, pending: current && current.pending || null, version: current && current.version || 0, result: current && current.result || null });

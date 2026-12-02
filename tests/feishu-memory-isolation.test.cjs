@@ -17,7 +17,7 @@ function loadLmUserOf(userFromReq = async () => null) {
   return sandbox.resolveUser;
 }
 
-function loadFsMemoryUser() {
+function loadFsMemoryUser(identityCall = async () => ({ ok: true, bound: false })) {
   const start = worker.indexOf('async function fsMemoryUser(');
   const end = worker.indexOf('async function fsAsk(', start);
   assert.ok(start >= 0 && end > start, 'fsMemoryUser exists');
@@ -27,7 +27,8 @@ function loadFsMemoryUser() {
       let hash = 2166136261;
       for (let i = 0; i < value.length; i++) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619) >>> 0;
       return hash.toString(16);
-    }
+    },
+    fsIdentityCall: identityCall
   };
   vm.runInNewContext(worker.slice(start, end) + '\nglobalThis.memoryUser = fsMemoryUser;', sandbox);
   return sandbox.memoryUser;
@@ -87,4 +88,15 @@ test('FEISHU-MEM-006: Feishu ask path passes an explicit internal identity, incl
   const task = worker.slice(taskStart, taskEnd);
   assert.match(task, /const memoryUser = await fsMemoryUser\(cx\)/);
   assert.match(task, /fsAsk\(cx\.request, cx\.env, cx\.ctx, q, undefined, memoryUser\)/);
+});
+
+test('FEISHU-MEM-007: explicit Feishu account binding overrides the isolated sender hash', async () => {
+  const calls = [];
+  const memoryUser = loadFsMemoryUser(async (_env, action, body) => {
+    calls.push([action, body]);
+    return { ok: true, bound: true, user_id: 'web-account-42' };
+  });
+  const value = await memoryUser({ openId: 'ou-user-a', env: { FEISHU_APP_ID: 'app-a' } });
+  assert.equal(value, 'web-account-42');
+  assert.equal(JSON.stringify(calls), JSON.stringify([['lookup-open', { app_id: 'app-a', open_id: 'ou-user-a' }]]));
 });
