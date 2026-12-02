@@ -98,6 +98,11 @@ test('code-auto-debug masks generated credentials before persistence and never p
   }
   assert.doesNotMatch(autoDebugWorkflow, /^\s*(?:env|printenv)\s*$/m);
   assert.ok(autoDebugWorkflow.indexOf('export SECRET_CANARY') > autoDebugWorkflow.indexOf('echo "::add-mask::$SECRET_CANARY"'), 'auto-debug canary must be exported only after masking for in-step scanners');
+  const workerTokenMaskedAt = autoDebugWorkflow.indexOf('echo "::add-mask::$WORKER_TEST_TOKEN"');
+  const workerTokenExportedAt = autoDebugWorkflow.indexOf('export WORKER_TEST_TOKEN BOOTSTRAP_SECRET');
+  const firstSecretUploadAt = autoDebugWorkflow.indexOf('put_secret wrangler.code-auto-debug-e2e.toml GH_PAT');
+  assert.ok(workerTokenExportedAt > workerTokenMaskedAt && workerTokenExportedAt < firstSecretUploadAt,
+    'auto-debug scanner subprocesses must inherit generated credentials only after masking');
   assert.ok(autoDebugWorkflow.includes('put_secret wrangler.code-auto-debug-e2e.toml E2E_BOOTSTRAP_SECRET "$BOOTSTRAP_SECRET"'), 'bootstrap secret must be injected through Wrangler stdin');
   assert.ok(autoDebugWorkflow.includes('put_secret wrangler.code-auto-debug-e2e.toml OPENROUTER_KEYS "$OPENROUTER_KEYS"'), 'OpenRouter keys must be injected through Wrangler stdin');
   assert.ok(autoDebugWorkflow.includes('printf \'%s\' "$value" | npx --yes wrangler@4 secret put "$key" --config "$config"'), 'secret helper must stream values through stdin');
@@ -184,7 +189,17 @@ test('Cron Issue Agent scans canary and real credentials before artifact publica
   const cron = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'cron-issue-agent.yml'), 'utf8');
   const agent = fs.readFileSync(path.join(__dirname, '..', '.github', 'scripts', 'issue-agent.mjs'), 'utf8');
   const scanner = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'secret-canary-scan.mjs'), 'utf8');
-  assert.match(scanner, /SECRET_CANARY, process\.env\.OPENMANUS_USER_TOKEN, process\.env\.GH_TOKEN, process\.env\.OPENROUTER_KEYS, process\.env\.WORKBENCH_E2E_SECRET, process\.env\.WORKER_TEST_TOKEN, process\.env\.BOOTSTRAP_SECRET/);
+  for (const credential of [
+    'process.env.SECRET_CANARY',
+    'process.env.OPENMANUS_USER_TOKEN',
+    'process.env.GH_TOKEN',
+    'process.env.GITHUB_TOKEN',
+    'process.env.CLOUDFLARE_API_TOKEN',
+    'process.env.OPENROUTER_KEYS',
+    'process.env.WORKBENCH_E2E_SECRET',
+    'process.env.WORKER_TEST_TOKEN',
+    'process.env.BOOTSTRAP_SECRET'
+  ]) assert.ok(scanner.includes(credential), 'scanner must inspect ' + credential);
   const canaryCreate = cron.indexOf('SECRET_CANARY="$(openssl rand -hex 32)"');
   const canaryMask = cron.indexOf('echo "::add-mask::$SECRET_CANARY"');
   const agentRun = cron.indexOf('run: node .github/scripts/issue-agent.mjs');
