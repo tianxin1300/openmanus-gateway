@@ -2013,6 +2013,7 @@ function codeVerificationResultNormalize(value) {
       (conclusion !== null && !conclusions.has(conclusion)) ||
       (headSha && !/^[0-9a-f]{40}$/i.test(headSha))) return null;
   const text = (input, max) => typeof input === "string" && input.length <= max ? input : "";
+  for (const key of ["workflow", "ref", "failed_step"]) if (value[key] != null && typeof value[key] !== "string") return null;
   const runUrl = value.run_url == null ? "" : text(value.run_url, 500);
   if (value.run_url != null && (!runUrl || !/^https:\/\//i.test(runUrl))) return null;
   if (value.updated_at != null && (typeof value.updated_at !== "string" || !Number.isFinite(Date.parse(value.updated_at)))) return null;
@@ -2054,8 +2055,8 @@ function codeDeliveryEvidenceNormalize(value) {
   let pullRequest = null;
   if (value.pull_request != null) {
     const pr = value.pull_request, url = String(pr && pr.url || ""), number = Number(pr && pr.number);
-    if (!pr || typeof pr !== "object" || !Number.isSafeInteger(number) || number < 1 ||
-        !/^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+$/i.test(url)) return null;
+    if (!pr || typeof pr !== "object" || Array.isArray(pr) || Object.keys(pr).some(key => !["number", "url"].includes(key)) ||
+        !Number.isSafeInteger(number) || number < 1 || !/^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+$/i.test(url)) return null;
     pullRequest = { number, url };
   }
   const ids = value.verification_run_ids == null ? [] : value.verification_run_ids;
@@ -2084,7 +2085,8 @@ function agToolCallNormalize(value) {
 function agToolCallsNormalize(value) {
   if (!Array.isArray(value) || !value.length || value.length > 16) return null;
   const calls = value.map(agToolCallNormalize);
-  return calls.some(call => !call) ? null : calls;
+  if (calls.some(call => !call) || new Set(calls.map(call => call.id)).size !== calls.length) return null;
+  return calls;
 }
 function agToolDefinitionsNormalize(value) {
   if (!Array.isArray(value) || !value.length || value.length > 64) return null;
@@ -10143,11 +10145,13 @@ function toolMsgs(raw) {
   const a = (Array.isArray(raw) ? raw : []).filter((m) => m && ["system", "user", "assistant", "tool"].includes(m.role)).slice(-40);
   const sys = a.filter((m) => m.role === "system"), rest = a.filter((m) => m.role !== "system");
   while (rest.length && rest[0].role === "tool") rest.shift();   // 截断后开头不能是孤立的 tool 消息
-  return [...sys, ...rest].map((m) => {
+  const mapped = [...sys, ...rest].map((m) => {
     if (m.role === "tool") return { role: "tool", tool_call_id: String(m.tool_call_id || ""), content: typeof m.content === "string" ? m.content : (textOf(m.content) || JSON.stringify(m.content ?? "")) };
     if (m.role === "assistant" && Array.isArray(m.tool_calls) && m.tool_calls.length) { const calls = agToolCallsNormalize(m.tool_calls); return calls ? { role: "assistant", content: textOf(m.content) || null, tool_calls: calls } : { role: "assistant", content: textOf(m.content) || "" }; }
     return { role: m.role, content: typeof m.content === "string" ? m.content : keepMultimodal([m])[0].content };
   });
+  const declaredCallIds = new Set(mapped.filter(message => message.role === "assistant" && Array.isArray(message.tool_calls)).flatMap(message => message.tool_calls.map(call => call.id)));
+  return mapped.filter(message => message.role !== "tool" || declaredCallIds.has(message.tool_call_id));
 }
 async function agToolChat(env, messages, tools, toolChoice) {
   const normalizedTools = agToolDefinitionsNormalize(tools);
