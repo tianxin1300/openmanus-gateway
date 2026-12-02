@@ -536,3 +536,28 @@ test('P2-AUTO-RUNTIME-015: a failed Pages preview dispatch is persisted as a war
   assert.ok(result.pending.warn.some(item => item.includes('预览未能启动')));
   assert.ok(calls.some(call => call[0].includes('/deploy-branch-preview.yml/dispatches')));
 });
+
+function loadEditProposalNormalize() {
+  const start = worker.indexOf("const CODE_BLOCK_RE =");
+  const end = worker.indexOf("function codeApply(", start);
+  assert.ok(start >= 0 && end > start, "edit proposal parser source exists");
+  const sandbox = {
+    codePathOk: value => typeof value === "string" && !!value && !value.startsWith("/") && !value.split("/").some(part => !part || part === "." || part === ".."),
+    codePathProtected: value => /(^|\\/)\\.env(?:$|[.\\/])/.test(String(value || ""))
+  };
+  vm.runInNewContext(worker.slice(start, end) + "\nglobalThis.normalize = codeEditProposalNormalize;", sandbox);
+  return sandbox.normalize;
+}
+
+test("P2-STRUCTURED-001: edit proposal schema rejects missing paths, truncated blocks and mixed valid/invalid structures", () => {
+  const normalize = loadEditProposalNormalize();
+  const valid = "<<<<<<< SEARCH src/app.js\\nconst value = 1;\\n=======\\nconst value = 2;\\n>>>>>>> REPLACE";
+  const accepted = normalize(valid);
+  assert.equal(accepted.schema_version, 1);
+  assert.equal(accepted.edits.length, 1);
+  assert.equal(accepted.edits[0].path, "src/app.js");
+  assert.equal(normalize(valid + "\\n<<<<<<< SEARCH src/other.js\\nconst x = 1;\\n=======\\nconst x = 2;"), null);
+  assert.equal(normalize("<<<<<<< SEARCH\\nconst x = 1;\\n=======\\nconst x = 2;\\n>>>>>>> REPLACE"), null);
+  assert.equal(normalize("<<<<<<< SEARCH .env\\nSECRET=1\\n=======\\nSECRET=2\\n>>>>>>> REPLACE"), null);
+});
+

@@ -245,3 +245,15 @@ test('P2-TEST-CLOSURE-001: verification diagnostics publish the failing TAP test
   assert.doesNotMatch(created[0].output.summary, /abcdefghijklmnopqrstuvwxyz123456/);
   assert.ok(created[0].output.summary.length <= 50000);
 });
+
+test('P2-STRUCTURED-002: code tasks reject the entire edit set when any block remains unmatched after bounded retries', () => {
+  const start = worker.indexOf('async function codeProject(');
+  const end = worker.indexOf('async function codeConfirm(', start);
+  const project = worker.slice(start, end);
+  assert.ok(project.includes('codeEditProposalNormalize(r.text)'));
+  assert.match(project, /if \(res\.errs\.length\) return \{ ok: false, task_id: taskId, partial: false/);
+  assert.ok(project.indexOf('if (res.errs.length) return') < project.indexOf('codeCreateTempBranch('));
+  const repairStart = worker.indexOf('async function codeAutoDebugRepair(');
+  const repairEnd = worker.indexOf('async function codeAutoDebugTick(', repairStart);
+  assert.ok(worker.slice(repairStart, repairEnd).includes('codeEditProposalNormalize(response.text)'));
+});
