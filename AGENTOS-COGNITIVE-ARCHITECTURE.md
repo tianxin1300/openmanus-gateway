@@ -184,9 +184,12 @@ Memory / Task Writers（受控写入）
 - **已验证**：网页主聊天与飞书消息共用 `runWorkChat()`；PR #353 已完成多轮历史与真实模型基础验收（见项目交接记录）。
 - **已存在但分散**：用户级 `lmLoad()`、代码用户+仓库记忆、偏好、项目全景、任务 checkpoint、不同入口的模型调用。
 - **未统一**：Code Mode / Code Assist、OpenAI 兼容 API、Dify、定时任务与主聊天没有共享统一 AgentRequest/Context/Policy/Trace 契约。
-- **待集成分支**：PR #371（head `d829783ab2afd4e938176e3a522444035b5b493c`）的记忆桥接改动在该次 CI Run `46920584693` 成功，但 PR 仍 open 且当前 `mergeable=false`，不得当作 main 已具备。需要基于最新 main 重新整合、复跑测试后再决定合并。
+- **第一条共享上下文垂直切片已实现于 PR #377 分支**：`agentContextBuild()` 已接入 `runWorkChat()`、`codeProject()` 和 `codeAssist()`。同一已认证 user ID 下可读取用户长期记忆；项目执行可额外读取当前 user+repo 项目记忆与偏好；总上下文预算上限 8,000 字符；记忆内容经 secret redaction 并以“不可信历史数据”边界注入；该 helper 不写 KV、不新增记忆键、不新增模型列表。
+- **身份隔离边界**：网页 `/api/chat` 仅使用服务端认证用户作为 memoryUser，匿名请求的 `who` 不作为持久身份。飞书入口暂不读取用户长期记忆，避免将群内多个 open_id 错误合并到 `AGENT_USER`；需先实现显式身份绑定，才能安全共享到网页账号。
+- **PR 状态**：PR #371 已关闭并由 PR #377 替代。PR #377 当前 head `af4b631a74f7ca8d8175a3f924dc85eef79dda61`，base 为 main `84b68614f22fac57f03f40ef39d712d88e9e126f`，当前 mergeable=true，尚未合并。
+- **当前验证证据**：PR #377 最新 head 的 Cloudflare Pages Preview 成功；Cloudflare Workers Builds check 失败，但同一 Worker Builds check 在基线 main SHA `84b68614f22fac57f03f40ef39d712d88e9e126f` 也失败，因此是已存在的基线红项，不能据此认定本次代码引入回归；该检查没有暴露可读构建日志。当前分支的 Worker 与测试文件已做 JS 语法检查，并在执行环境中对共享上下文 helper 做了动态隔离/预算/脱敏验证；完整 `test-project` Node/Playwright workflow 尚未在该分支实际运行，不能记为 PASS。
 - **真实模型验收限制**：此前 Worker Preview HTTP 200 不等于模型验收通过；真实模型未通过记忆代号用例，隔离 fixture 写入遇 Cloudflare 429。该项为 INCONCLUSIVE/FAIL，不记 PASS。
-- **当前下一步**：先抽取最小共享 `AgentRequest + ContextBuilder`，接入 `runWorkChat` 与 Code Mode 的只读上下文路径；保留现有工具执行与审批逻辑。随后把 OpenAI API 接入相同 ContextBuilder，再逐入口推进。
+- **下一步**：将 OpenAI 兼容 API 入口接入同一 `agentContextBuild()`，并统一其历史过滤与模型预算契约；随后设计 Feishu open_id 到账户 user_id 的显式绑定，再接入 Schedule、Dify 与 Issue/Cron Agent。工具执行与 Code Mode 审批/检查点链继续保留各自的确定性门禁。
 
 ## 11. 不可违反的实施约束
 
