@@ -112,86 +112,30 @@ jobs:
             npx playwright install chromium webkit
           fi
 
-      - name: Install Chromium and WebKit system dependencies with diagnostics
+      - name: Install browser system dependencies and verify real launch
         if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
         shell: bash
         run: |
           set -euo pipefail
-          CHROMIUM_PATH="$(node -e "process.stdout.write(require('@playwright/test').chromium.executablePath())")"
-          WEBKIT_PATH="$(node -e "process.stdout.write(require('@playwright/test').webkit.executablePath())")"
-          if [ ! -x "$CHROMIUM_PATH" ] || [ ! -x "$WEBKIT_PATH" ]; then
-            echo "::error::A Playwright browser launcher is missing or not executable." >&2
-            echo "Chromium: $CHROMIUM_PATH"
-            echo "WebKit launcher: $WEBKIT_PATH"
-            exit 1
-          fi
-          # WebKit executablePath() returns pw_run.sh; ldd must inspect the MiniBrowser binaries.
-          WEBKIT_DIR="$(dirname "$WEBKIT_PATH")"
-          WEBKIT_BINARIES=()
-          for candidate in "$WEBKIT_DIR/minibrowser-wpe/bin/MiniBrowser" "$WEBKIT_DIR/minibrowser-gtk/bin/MiniBrowser" "$WEBKIT_DIR/MiniBrowser"; do
-            if [ -x "$candidate" ]; then WEBKIT_BINARIES+=("$candidate"); fi
-          done
-          if [ "${#WEBKIT_BINARIES[@]}" -eq 0 ]; then
-            echo "::error::No executable WebKit MiniBrowser binary was found beside pw_run.sh." >&2
-            find "$WEBKIT_DIR" -maxdepth 4 -type f -name MiniBrowser -print >&2 || true
-            exit 1
-          fi
-          set +e
-          CHROMIUM_LDD="$(ldd "$CHROMIUM_PATH" 2>&1)"
-          CHROMIUM_LDD_STATUS=$?
-          set -e
-          WEBKIT_LDD_FILE=/tmp/playwright-webkit-ldd.log
-          : > "$WEBKIT_LDD_FILE"
-          WEBKIT_LDD_STATUS=0
-          for browser_path in "${WEBKIT_BINARIES[@]}"; do
-            set +e
-            ldd "$browser_path" >> "$WEBKIT_LDD_FILE" 2>&1
-            browser_ldd_status=$?
-            set -e
-            echo "WebKit binary: $browser_path (ldd exit $browser_ldd_status)"
-            if [ "$browser_ldd_status" -ne 0 ]; then WEBKIT_LDD_STATUS=$browser_ldd_status; fi
-          done
-          WEBKIT_LDD="$(cat "$WEBKIT_LDD_FILE")"
-          echo "Chromium executable: $CHROMIUM_PATH (ldd exit $CHROMIUM_LDD_STATUS)"
-          printf '%s\n' "$CHROMIUM_LDD"
-          if [ "$CHROMIUM_LDD_STATUS" -ne 0 ] || [ "$WEBKIT_LDD_STATUS" -ne 0 ]; then
-            echo "::error::Unable to inspect one or more Playwright browser binaries with ldd." >&2
-            printf '%s\n' "$WEBKIT_LDD" >&2
-            exit 1
-          fi
-          MISSING_LIBS="$(
-            printf '%s\n%s\n' "$CHROMIUM_LDD" "$WEBKIT_LDD" |
-              awk '/not found/ { print $1 }' | sort -u
-          )"
-          if [ -z "$MISSING_LIBS" ]; then
-            echo "Chromium and WebKit runtime libraries are already available; apt installation skipped."
-            exit 0
-          fi
-          echo "Missing browser runtime libraries:"
-          printf '%s\n' "$MISSING_LIBS"
           APT_SOURCE_FILES=()
           if [ -f /etc/apt/apt-mirrors.txt ]; then APT_SOURCE_FILES+=(/etc/apt/apt-mirrors.txt); fi
           if [ -f /etc/apt/sources.list ]; then APT_SOURCE_FILES+=(/etc/apt/sources.list); fi
           for source in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
             if [ -f "$source" ]; then APT_SOURCE_FILES+=("$source"); fi
           done
-          if [ "${#APT_SOURCE_FILES[@]}" -gt 0 ]; then
-            echo "APT source files detected: ${#APT_SOURCE_FILES[@]}"
-            for source in "${APT_SOURCE_FILES[@]}"; do
-              if grep -Eq '[[:alnum:]-]+\.ec2\.archive\.ubuntu\.com' "$source"; then
-                echo "Replacing slow EC2 mirror in $source"
-                sudo sed -E -i 's#([[:alnum:]-]+)\.ec2\.archive\.ubuntu\.com#azure.archive.ubuntu.com#g' "$source"
-                if grep -Eq '[[:alnum:]-]+\.ec2\.archive\.ubuntu\.com' "$source"; then
-                  echo "::error::The slow EC2 Ubuntu mirror is still selected in $source." >&2
-                  exit 1
-                fi
+          for source in "${APT_SOURCE_FILES[@]}"; do
+            if grep -Eq '[[:alnum:]-]+\\.ec2\\.archive\\.ubuntu\\.com' "$source"; then
+              echo "Replacing slow EC2 mirror in $source"
+              sudo sed -E -i 's#([[:alnum:]-]+)\\.ec2\\.archive\\.ubuntu\\.com#azure.archive.ubuntu.com#g' "$source"
+              if grep -Eq '[[:alnum:]-]+\\.ec2\\.archive\\.ubuntu\\.com' "$source"; then
+                echo "::error::The slow EC2 Ubuntu mirror is still selected in $source." >&2
+                exit 1
               fi
-            done
-          else
-            echo "::notice::No apt source file found to normalize; using runner-provided apt configuration."
-          fi
+            fi
+          done
+
           INSTALL_LOG=/tmp/playwright-install-deps.log
-          echo "Installing only missing Chromium + WebKit OS dependencies (12-minute hard limit)."
+          echo "Installing Playwright Chromium + WebKit OS dependencies (12-minute hard limit)."
           timeout --signal=TERM --kill-after=30s 12m npx playwright install-deps chromium webkit >"$INSTALL_LOG" 2>&1 &
           install_pid=$!
           while kill -0 "$install_pid" 2>/dev/null; do
@@ -213,28 +157,35 @@ jobs:
             echo "::error::Playwright OS dependency installation failed or exceeded 12 minutes (exit $install_status)." >&2
             exit "$install_status"
           fi
-          POST_INSTALL_LDD_FILE=/tmp/playwright-post-install-ldd.log
-          : > "$POST_INSTALL_LDD_FILE"
-          POST_INSTALL_LDD_STATUS=0
-          for browser_path in "$CHROMIUM_PATH" "${WEBKIT_BINARIES[@]}"; do
-            set +e
-            ldd "$browser_path" >> "$POST_INSTALL_LDD_FILE" 2>&1
-            browser_ldd_status=$?
-            set -e
-            if [ "$browser_ldd_status" -ne 0 ]; then POST_INSTALL_LDD_STATUS=$browser_ldd_status; fi
-          done
-          if [ "$POST_INSTALL_LDD_STATUS" -ne 0 ]; then
-            echo "::error::Post-install ldd inspection failed for a browser binary." >&2
-            cat "$POST_INSTALL_LDD_FILE" >&2
-            exit 1
-          fi
-          MISSING_LIBS="$(awk '/not found/ { print $1 }' "$POST_INSTALL_LDD_FILE" | sort -u)"
-          if [ -n "$MISSING_LIBS" ]; then
-            echo "::error::Browser runtime libraries remain missing after installation:" >&2
-            printf '%s\n' "$MISSING_LIBS" >&2
-            exit 1
-          fi
-          echo "PASS: Chromium and WebKit runtime dependencies verified."
+
+          # Do not infer runtime readiness from ldd on every bundled MiniBrowser.
+          # Playwright 1.56.1's pw_run.sh selects a backend from its launch args;
+          # its headless path selects WPE. Verify the same real headless launch
+          # that the CI projects use instead of checking unused GTK/WPE binaries.
+          node --input-type=module <<'NODE'
+          import { chromium, webkit } from "@playwright/test";
+
+          for (const [name, browserType] of [["Chromium", chromium], ["WebKit", webkit]]) {
+            let browser;
+            try {
+              browser = await browserType.launch({ headless: true });
+              const page = await browser.newPage();
+              await page.goto("data:text/html,<title>playwright-smoke</title>");
+              if (await page.title() !== "playwright-smoke") {
+                throw new Error("Browser launched but the smoke page did not load correctly.");
+              }
+              console.log(`PASS: ${name} headless launch and page navigation.`);
+            } catch (error) {
+              console.error(`FAIL: ${name} headless launch smoke test.`);
+              console.error(error?.stack || error);
+              process.exitCode = 1;
+            } finally {
+              if (browser) await browser.close().catch(() => {});
+            }
+            if (process.exitCode) break;
+          }
+          if (process.exitCode) process.exit(process.exitCode);
+          NODE
 
       - name: Deploy isolated Cloudflare Pages PR preview
         if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
