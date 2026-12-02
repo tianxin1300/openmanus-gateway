@@ -8,6 +8,7 @@ const live = fs.readFileSync(path.join(__dirname, 'workbench-live-unique-cases.m
 const e2e = fs.readFileSync(path.join(__dirname, 'workbench-cloudflare-e2e.mjs'), 'utf8');
 const wrapper = fs.readFileSync(path.join(__dirname, 'workbench-cloudflare-e2e-worker.mjs'), 'utf8');
 const workflow = fs.readFileSync(path.join(root, '.github/workflows/workbench-cloudflare-e2e.yml'), 'utf8');
+const mobile = fs.readFileSync(path.join(__dirname, 'workbench-mobile-preview.spec.cjs'), 'utf8');
 
 test('WB3-CONTRACT-001: live matrix declares 110 cases and all four isolated suites', () => {
   for (const name of ['runOnlineCases', 'runRaceCases', 'runRecoveryCases', 'runProjectCases']) assert.ok(e2e.includes('await ' + name + '(liveCtx)'));
@@ -62,4 +63,14 @@ test('WB3-CONTRACT-005: runtime E2E verifies main SHA and cleans all disposable 
   assert.match(e2e, /assert\.equal\(mainAfter, mainBefore/);
   assert.match(e2e, /for \(const branch of \[\.\.\.extraBranches\]\.reverse\(\)\)/);
   assert.match(e2e, /await deleteRef\(baseBranch\)/);
+});
+
+
+test('WB3-CONTRACT-008: every mobile preview root navigation waits for the real Pages app', () => {
+  assert.match(mobile, /async function gotoReadyPreview\(page\)/);
+  assert.match(mobile, /waitForPagesPreview\(page, baseUrl/);
+  assert.match(mobile, /attempts:\s*60/);
+  assert.match(mobile, /requiredConsecutiveSuccesses:\s*2/);
+  assert.match(mobile, /await gotoReadyPreview\(page\)/);
+  assert.doesNotMatch(mobile, /page\.goto\(['"]\/['"]/);
 });
