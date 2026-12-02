@@ -61,20 +61,39 @@ jobs:
           ACCOUNT_ID="09ed899db903b3657d82a62425f6afec"
           BUILD_ID="6ea2b572-1f4a-46f1-8b36-d3c52f3ee92d"
           META="/tmp/cloudflare-build-meta.json"
-          LOGS="/tmp/cloudflare-build-logs.json"
+          LOG_FILES=()
           META_HTTP="$(curl --silent --show-error --output "$META" --write-out "%{http_code}" \
             --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
             "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/builds/builds/$BUILD_ID")"
-          LOGS_HTTP="$(curl --silent --show-error --output "$LOGS" --write-out "%{http_code}" \
-            --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-            "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/builds/builds/$BUILD_ID/logs")"
-          node scripts/secret-canary-scan.mjs --paths "$META" "$LOGS"
+          CURSOR=""
+          LOGS_HTTP="000"
+          for page in $(seq 1 10); do
+            LOG_FILE="/tmp/cloudflare-build-logs-$page.json"
+            if [ -n "$CURSOR" ]; then
+              LOGS_HTTP="$(curl --silent --show-error --get --output "$LOG_FILE" --write-out "%{http_code}" \
+                --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+                --data-urlencode "cursor=$CURSOR" \
+                "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/builds/builds/$BUILD_ID/logs")"
+            else
+              LOGS_HTTP="$(curl --silent --show-error --output "$LOG_FILE" --write-out "%{http_code}" \
+                --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+                "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/builds/builds/$BUILD_ID/logs")"
+            fi
+            LOG_FILES+=("$LOG_FILE")
+            CURSOR="$(node -e 'const fs=require("node:fs");const d=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));process.stdout.write(String(d.result?.cursor||""));' "$LOG_FILE")"
+            [ -z "$CURSOR" ] && break
+          done
+          if [ -n "$CURSOR" ]; then
+            echo "FAIL: Cloudflare build logs exceed the 10-page diagnostic cap." >&2
+            exit 2
+          fi
+          node scripts/secret-canary-scan.mjs --paths "$META" "${LOG_FILES[@]}"
           echo "Cloudflare build metadata HTTP: $META_HTTP"
-          echo "Cloudflare build logs HTTP: $LOGS_HTTP"
+          echo "Cloudflare build logs HTTP (last page): $LOGS_HTTP"
+          echo "Cloudflare build log pages scanned: ${#LOG_FILES[@]}"
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
           const meta = JSON.parse(fs.readFileSync('/tmp/cloudflare-build-meta.json', 'utf8'));
-          const logs = JSON.parse(fs.readFileSync('/tmp/cloudflare-build-logs.json', 'utf8'));
           console.log('BUILD METADATA:', JSON.stringify({
             success: meta.success, errors: meta.errors, messages: meta.messages,
             build_uuid: meta.result?.build_uuid, status: meta.result?.status,
@@ -83,9 +102,13 @@ jobs:
             deploy_command: meta.result?.build_trigger_metadata?.deploy_command
           }));
           console.log('BUILD LOG LINES:');
-          for (const line of logs.result?.lines || []) console.log(Array.isArray(line) ? line.join(' ') : String(line));
-          if (logs.result?.cursor) console.log('MORE_LOGS_CURSOR_PRESENT=true');
-          if (!logs.success) console.log('LOG_API_ERRORS:', JSON.stringify(logs.errors || []));
+          for (let page = 1; page <= 10; page++) {
+            const file = `/tmp/cloudflare-build-logs-${page}.json`;
+            if (!fs.existsSync(file)) break;
+            const logs = JSON.parse(fs.readFileSync(file, 'utf8'));
+            for (const line of logs.result?.lines || []) console.log(Array.isArray(line) ? line.join(' ') : String(line));
+            if (!logs.success) console.log('LOG_API_ERRORS:', JSON.stringify(logs.errors || []));
+          }
           NODE
 
       - name: Report summary
