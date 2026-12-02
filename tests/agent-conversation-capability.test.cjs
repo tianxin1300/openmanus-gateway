@@ -27,6 +27,7 @@ function loadAgent({ responses = [], toolResult = { ok: true, text: 'READ_RESULT
     Date, String, Number, Math, JSON, Object, Array, Set, Map, RegExp,
     WORK_SYSTEM_PROMPT: 'BASE_SYSTEM_PROMPT',
     lmLoad: async (_env, user) => user ? 'USER_MEMORY_CONTEXT' : '',
+    codeProjectContextRedact: value => String(value || ''),
     codeRepoOk: (_env, repo) => repo === 'owner/alpha',
     codeMemoryLoad: async () => [],
     codePreferencesLoad: async () => null,
