@@ -40,7 +40,7 @@
 # 工作台十项强制约束审计与整改路线
 
 > 审计性质：代码与工作流静态审计 + 已有 Actions 运行证据抽查。  
-> 审计基线：main `c6956564a85342a39775a4b875e5fc25aaee7500`（PR #367 合并后）。  
+> 审计基线：main `f833309f39f18da83753c4f3ff2a370e4605e7e2`（2026-12-03 本轮核对）。  
 > 文档维护：main；本轮第 1 项整改由 PR #367 合并。  
 > PR #367：已于 2026-12-02 squash merge，merge SHA `c6956564a85342a39775a4b875e5fc25aaee7500`。  
 > 本次范围：完成第 1 项中本轮约定的 Manifest 三项硬约束整改、完整验收并合并 main；未手动派发 Worker 生产部署。
@@ -52,7 +52,7 @@
 | # | 约束 | 当前判定 | 主要依据 | 模型/调用方能否绕过 |
 |---:|---|---|---|---|
 | 1 | 原子任务拆分 / 不可变任务范围 Manifest | **本轮约定的 Manifest 验收通过，已合并 main** | task_id、服务端任务清单、allowed_paths 保存/合并门禁、完整 E2E | **本轮范围内不可绕过**；任务拆分 schema 的进一步强化仍属后续结构化输出工作 |
-| 2 | 结构化输出 | **进行中：Manifest + Edit Proposal 首批已实现，待验收** | 严格 Manifest schema、Edit Proposal schema_version=1、修改集全有或全无 | **仍有缺口**：Verification Result / Delivery Evidence schema 待补齐 |
+| 2 | 结构化输出 | **已核消：PR #376 合并 main** | Manifest、Edit Proposal、Verification Result、Delivery Evidence、Agent Tool Definition / Tool Call 契约及 PR E2E | **本轮范围通过**；出现新缺口时按证据重开 |
 | 3 | 工具白名单 | 部分硬约束 | 静态工具表、仓库/路径检查、危险动作确认 | **部分能**：已登记工具能力较宽，缺少统一任务级策略 |
 | 4 | 强制验证 | 部分硬约束 | Actions 测试、自动修复、Preview 工作流 | **能**：Preview 未完成/失败时仍有进入审核/接受的路径 |
 | 5 | 文件化记忆 | 部分硬约束 | 项目全景、偏好、项目记忆、验收文档 | **能**：没有所有入口统一必读清单及版本快照门禁 |
@@ -103,7 +103,7 @@
 - Verification 依赖 GitHub workflow run / Check Run 字段；Delivery history 仅按 repo 过滤保留，尚无严格版本化 schema。
 - FS Agent JSON 解析仍有 fsFixJson、数组/calls/扁平参数兼容回退；这属于另一执行面，尚未纳入本批修改提案 schema。
 
-**判定：部分硬约束。** 本批先收紧 Workbench task manifest 与 edit proposal；verification result、delivery evidence 和通用 Agent tool-call schema 仍待补齐。
+**判定：已核消（PR #376）。** Manifest、Edit Proposal、Verification Result、Delivery Evidence 与 Agent Tool Definition / Tool Call 的版本化契约及对应调用/持久化路径已合并；本项不重复实现。
 
 **最小整改路线**
 1. 在仓库模板目录定义四类 schema：任务清单、修改提案、验证结果、交付证据。
@@ -521,3 +521,48 @@
 - 合并后交接文档提交 `1c5a2a8df7b9bb54de1dffdcd69dbc1bbc271343` 的 main push test-project Run [46958170058](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46958170058) success：763/763 Node tests、0 fail、0 skipped；Build checks success；secret canary 扫描 11 个输出文件通过。该 push 事件不执行 PR-only 四设备与 GitHub lifecycle/Workbench transaction E2E；这些 E2E 已由 PR head `d8f6b80` 的 Run [46941760724](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46941760724) 完整通过。
 - 同一交接文档提交 `1c5a2a8`：Cloudflare Pages check success（`https://addda698.zhineng-et5.pages.dev`）；Cloudflare Workers Builds check success，Build ID `b1f116f5-805a-4db9-8c04-344c1b6cf9ea`，Version ID `73083b41-a570-423f-ae46-03283d8905b1`。
 - 以上记录区分 PR 完整 E2E、main push Node/Build 与 Cloudflare 构建检查；不把 push 事件下 skipped 的设备测试写成 passed，也不把 Pages 预览 URL 当作生产健康探测。
+
+---
+
+## 2026-12-03：十项审计核消标准统一（本轮执行基准）
+
+### 核消定义（适用于全部十项）
+
+一项约束只有同时满足以下条件，才允许从“整改中”改为“已核消”：
+
+1. **代码落点明确**：指出服务端强制执行的入口、策略函数及所有会产生副作用的调用路径；仅有提示词、文档约定、静态登记表或 UI 限制不算。
+2. **默认拒绝**：缺字段、未知工具/参数、越权 repo/ref/path/host、状态不明、策略读取失败等情况必须 fail-closed；不能依赖模型自觉遵守。
+3. **反绕过测试**：覆盖正常调用、未知项、额外参数、越权范围、提示注入要求绕过、替代入口/直接 API 调用；断言拒绝发生在任何外部写请求之前。
+4. **实际生效证据**：适用时必须有隔离 Worker / Pages / GitHub API / KV / Durable Object 等真实运行证据；纯 mock、静态扫描或单元测试不能代替真实生效证明。
+5. **版本与证据可追溯**：记录被测完整 commit SHA、Actions Run URL、测试数量与通过/失败/跳过情况、关键日志/HTTP 状态、资源清理结果；不得把 skipped/not run 写成 passed。
+6. **交付闭环**：满足验收后合并 main，核对 merge SHA 与合并后验证；同步权威 MD。未通过则保留整改中和具体阻塞，不得提前销项。
+
+### 状态定义与当前基线
+
+- **未开始**：尚未形成该项的专项最小整改与验收。
+- **整改中**：已有部分实现或已开始补缺，但未满足上述全部核消条件。
+- **已核消**：上述六类条件均有可追溯证据，且已合并 main。
+- “有代码”“有测试”“PR 已合并”均不自动等于核消；必须验证反绕过与实际生效。
+- 每项开始前检查历史验收记录、main 实现、所有相关 PR/分支；只补真实缺口。测试通过即合并，不在已完成事项上重复消耗 Actions。
+
+| # | 约束 | 2026-12-03 核对状态 | 已有进展 / 未核消原因 |
+|---:|---|---|---|
+| 1 | 原子任务拆分 / Manifest | **已核消** | PR #367/#348 已合并；#367 完整 E2E 证据及后续 main 记录见上文。 |
+| 2 | 结构化输出 | **已核消** | PR #376 已合并；Run [46941760724](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46941760724) 21 个主要步骤通过，合并后 Node/Build 与 Cloudflare 构建证据见上文。 |
+| 3 | 工具白名单 | **整改中** | 静态 FS_TOOLS 注册表和未登记工具拒绝已存在；但 runWorkChat 仅按名称从完整表中查找，缺少统一的任务级参数/repo/ref/path/network policy 与反绕过证明。代码审计已定位 worker.js 的 FS_TOOLS、fsAgentExec、runWorkChat、fsAgentSystem。 |
+| 4 | 强制验证 | **整改中** | 已有 Actions/Preview；Preview 状态、URL HTTP 200、SHA 与 accept/merge 门禁的完整 fail-closed 证据仍需补齐。 |
+| 5 | 文件化记忆 | **整改中** | 已有项目文档、概览和偏好读取；所有入口强制必读与 blob SHA 快照门禁仍缺完整证明。 |
+| 6 | 失败回滚 | **整改中** | 已有局部 checkpoint/rollback；所有失败类型统一状态机及用户后续编辑保护仍需完整反绕过验收。 |
+| 7 | 秘密隔离 | **整改中** | PR #333 的历史整改不能销项；必须完成 secret-canary 多通道日志/artifact/summary 扫描与真实失败阻断证据。 |
+| 8 | 并发互斥 | **整改中** | PR #340 的共享锁基础不能销项；FIFO 和 repo+branch+preview 全入口并发互斥证据仍缺。 |
+| 9 | 超时熔断 | **整改中** | 已有模型请求级 timeout / Actions job timeout；任务 deadline、取消传播、工具中止和失败恢复闭环仍缺。 |
+| 10 | 证据留存 | **整改中** | PR #376 的 Delivery Evidence schema 已合并；真实证据包、资源状态/回滚证据及缺证据阻断仍缺。 |
+
+**本轮计数：已核消 2/10；整改中 8/10；未开始 0/10。** “整改中”表示已有基础或审计已明确缺口，不表示整改已完成。第 3 项按顺序作为当前活动项；第 1、2 项不重复实施或重复验收，除非出现新的可复现缺口。
+
+### 第 3 项工具白名单：本轮代码核对与整改边界
+
+- 已核对 main f833309f39f18da83753c4f3ff2a370e4605e7e2：FS_TOOLS 是静态登记表；runWorkChat 使用 FS_TOOLS.find(x => x.name === d.tool)，未登记名称会被拒绝；fsAgentExec 负责危险操作确认、写次数上限和消息所有权检查。
+- 目前未发现覆盖所有工具执行面的统一策略层，尤其缺少任务级 allowed tool / args / repo / ref / path / network host 约束；提示词中的“只能调用工具表”不能作为安全边界。
+- 本轮只针对第 3 项；先建立可测试的服务端策略入口与拒绝路径，再逐步接入副作用调用点。不得借机扩展功能或重构 Agent；不触碰冻结 workflow，不改生产配置。
+- 当前分支从 main f833309f39f18da83753c4f3ff2a370e4605e7e2 隔离；尚未实施代码修改、尚未运行测试、尚未创建 PR、未合并、未部署。
