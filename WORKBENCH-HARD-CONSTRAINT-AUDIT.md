@@ -411,3 +411,5 @@
 - 第三轮 Run 46891721448 将失败缩小到并发创建测试的 KV/任务记录 mock：新任务清单首次保存成功，但测试夹具在重试时没有模拟持久化任务记录，导致把真实运行中应可读回的 manifest 丢掉。已定位到 ACCEPTANCE IDEMPOTENCY-CONCURRENT-CREATE-01，修正为持久化 task record 的测试夹具；本轮其他新增/既有相关测试通过。等待新 SHA 完整重跑。
 
 - 第四轮 Run 46891873637 只剩 1 个失败：旧的 branch cleanup/orphan recovery 验收测试未携带新必填 manifest，导致测试在进入 KV/分支清理故障注入前即被请求校验拒绝。已定位至 tests/workbench-acceptance.test.cjs 的 cleanup failure 场景，给其补上合法 task_manifest；前几轮的 harness 缺失问题已不再出现。继续以新 SHA 验证。
+
+- 第五轮 Run 46892047058 的日志显示剩余失败集中在多套旧隔离测试 harness：P2-PERM-010、P1-WB2-REVIEW-*、ACCEPTANCE PERMISSION-01、ACCEPTANCE IDEMPOTENCY-01 等。它们抽取生产函数单独执行，却没有提供新加入的任务读取/范围校验依赖；部分创建场景也未传入强制 manifest，幂等重试 mock 未持久化任务记录。已按测试层职责修正三个既有 harness：一般集成夹具显式提供测试 manifest/路径策略；专门创建场景传入有效 manifest 并持久化任务记录。生产策略仍由 TASK-MANIFEST 专项测试验证，不通过宽松 harness 替代。
