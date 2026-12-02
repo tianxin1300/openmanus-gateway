@@ -12,11 +12,37 @@ if (!workerUrl || !token || !githubToken || !bootstrapSecret || !testUser) throw
 
 const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const redact = value => {
+  let text = String(value || '');
+  for (const [secret, label] of [[token, 'worker-token'], [bootstrapSecret, 'bootstrap-secret'], [githubToken, 'github-token'], [process.env.OPENROUTER_KEYS || '', 'openrouter-keys']]) {
+    if (secret) text = text.replaceAll(secret, '[redacted-' + label + ']');
+  }
+  return text.slice(0, 400);
+};
 const api = async (path, options = {}) => {
-  const response = await fetch(workerUrl + path, { ...options, headers: { ...headers, ...(options.headers || {}) } });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error('Worker API ' + path + ' returned HTTP ' + response.status + ': ' + String(body.msg || body.reply || 'request failed').slice(0, 400));
-  return body;
+  const { retryTransient = false, ...fetchOptions } = options;
+  const maxAttempts = 60;
+  let response = null, raw = '', body = {};
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      response = await fetch(workerUrl + path, { ...fetchOptions, headers: { ...headers, ...(fetchOptions.headers || {}) } });
+      raw = await response.text().catch(() => '');
+      try { body = JSON.parse(raw); } catch { body = {}; }
+    } catch (error) {
+      if (retryTransient && attempt < maxAttempts) { await sleep(2000); continue; }
+      throw new Error('Worker API ' + path + ' transport failure after ' + attempt + ' attempt(s): ' + redact(error && error.message));
+    }
+    if (response.ok) return body;
+    const isEdgeHtml404 = response.status === 404 &&
+      ((response.headers.get("content-type") || "").includes("text/html") || /^\\s*<!doctype html/i.test(raw));
+    const shouldRetry = isEdgeHtml404 || (retryTransient && [404, 500, 502, 503, 504].includes(response.status));
+    if (shouldRetry && attempt < maxAttempts) {
+      await sleep(2000);
+      continue;
+    }
+    throw new Error('Worker API ' + path + ' returned HTTP ' + response.status + ' after ' + attempt + ' attempt(s): ' + redact(body.msg || body.reply || raw || 'empty response'));
+  }
+  throw new Error('Worker API ' + path + ' did not return a response after ' + maxAttempts + ' attempts.');
 };
 const savePendingBranch = branch => {
   if (branch && process.env.GITHUB_ENV) fs.appendFileSync(process.env.GITHUB_ENV, 'PENDING_BRANCH=' + branch + '\n');
@@ -43,18 +69,27 @@ async function waitForPreview(branch, pendingId) {
   return 'not-observed';
 }
 
-let seedResponse, seedAttempts = 0;
-while (seedAttempts < 12) {
+let seedResponse, seedAttempts = 0, seedFailureBody = '';
+while (seedAttempts < 60) {
   seedAttempts++;
   seedResponse = await fetch(workerUrl + '/__e2e/seed', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-E2E-Secret': bootstrapSecret },
     body: JSON.stringify({ token, user: testUser })
   });
+  if (!seedResponse.ok) seedFailureBody = await seedResponse.clone().text().catch(() => '');
   if (seedResponse.ok || ![403, 404, 500, 502, 503, 504].includes(seedResponse.status)) break;
   await sleep(1000);
 }
-if (!seedResponse || !seedResponse.ok) throw new Error('Could not seed isolated Worker test identity after ' + seedAttempts + ' attempts: HTTP ' + (seedResponse && seedResponse.status || 'no response'));
+if (!seedResponse || !seedResponse.ok) {
+  const safeBody = seedFailureBody
+    .replaceAll(token, '[redacted-token]')
+    .replaceAll(bootstrapSecret, '[redacted-bootstrap-secret]')
+    .replaceAll(githubToken, '[redacted-github-token]')
+    .slice(0, 400);
+  throw new Error('Could not seed isolated Worker test identity after up to 120 seconds (' + seedAttempts + ' attempts): HTTP ' +
+    (seedResponse && seedResponse.status || 'no response') + (safeBody ? '; response=' + safeBody : ''));
+}
 console.log('PASS: isolated Worker bootstrap identity seeded' + (seedAttempts > 1 ? ' after ' + seedAttempts + ' readiness attempts' : '') + '.');
 
 const sourceUrl = new URL('https://api.github.com/repos/' + repo + '/contents/frontend/devrun.js');
@@ -91,6 +126,7 @@ const request = [
 
 const started = await api('/v1/chat/completions', {
   method: 'POST',
+  retryTransient: true,
   body: JSON.stringify({
     model: 'chat-work-e2e',
     stream: false,
@@ -104,7 +140,7 @@ if (!chatReply || /未登录|CODE_REPOS 授权白名单/.test(chatReply)) {
   throw new Error('Homepage chat completion did not hand the request to Code Mode: ' + chatReply.slice(0, 400));
 }
 console.log('PASS: real OpenAI-compatible homepage chat completion entered the selected project Agent.');
-const overview = await api('/api/code/project-context?repo=' + encodeURIComponent(repo));
+const overview = await api('/api/code/project-context?repo=' + encodeURIComponent(repo), { retryTransient: true });
 if (!overview.ok || !overview.context || overview.context.path !== 'PROJECT_CONTEXT.md') {
   throw new Error('Real Worker did not persist and expose PROJECT_CONTEXT.md before Agent execution');
 }

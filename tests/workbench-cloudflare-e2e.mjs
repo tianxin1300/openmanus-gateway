@@ -77,7 +77,10 @@ async function worker(path, { method = "GET", body, auth = true, e2e = false, al
     const edgePageNotFound = response.status === 404 &&
       /<title>Page not found/i.test(raw) &&
       /workers\.cloudflare\.com\/favicon\.ico/i.test(raw);
-    if ((edgeScriptNotFound || edgePageNotFound) && attempt < 6) {
+    const transientDurableObjectWorkerNotFound = response.status === 500 &&
+      path.startsWith('/api/code/branch/') &&
+      /Worker not found/i.test(typeof data === 'string' ? data : JSON.stringify(data));
+    if ((edgeScriptNotFound || edgePageNotFound || transientDurableObjectWorkerNotFound) && attempt < 6) {
       await new Promise(resolve => setTimeout(resolve, 2000));
       continue;
     }
@@ -90,21 +93,31 @@ async function worker(path, { method = "GET", body, auth = true, e2e = false, al
 async function waitForWorkerReady() {
   let last = "Worker has not responded yet";
   let consecutiveReady = 0;
-  for (let attempt = 1; attempt <= 20; attempt++) {
+  for (let attempt = 1; attempt <= 60; attempt++) {
     try {
-      const response = await fetch(new URL("/__e2e/do/state", baseUrl), {
-        headers: { "x-workbench-e2e": e2eSecret },
-        cache: "no-store"
-      });
-      const raw = await response.text();
-      let data;
-      try { data = JSON.parse(raw); } catch { data = raw; }
-      if (response.ok && data && data.ok === true) {
+      const headers = { "x-workbench-e2e": e2eSecret };
+      const [doResponse, workbenchResponse, kvResponse] = await Promise.all([
+        fetch(new URL("/__e2e/do/state", baseUrl), { headers, cache: "no-store" }),
+        fetch(new URL("/__e2e/do/workbench-state?repo=" + encodeURIComponent(repo), baseUrl), { headers, cache: "no-store" }),
+        fetch(new URL("/__e2e/kv/probe", baseUrl), { headers, cache: "no-store" })
+      ]);
+      const doRaw = await doResponse.text();
+      const workbenchRaw = await workbenchResponse.text();
+      const kvRaw = await kvResponse.text();
+      let doData, workbenchData, kvData;
+      try { doData = JSON.parse(doRaw); } catch { doData = doRaw; }
+      try { workbenchData = JSON.parse(workbenchRaw); } catch { workbenchData = workbenchRaw; }
+      try { kvData = JSON.parse(kvRaw); } catch { kvData = kvRaw; }
+      if (doResponse.ok && doData && doData.ok === true &&
+          workbenchResponse.ok && workbenchData && workbenchData.ok === true &&
+          kvResponse.ok && kvData && kvData.ok === true) {
         consecutiveReady++;
         if (consecutiveReady >= 3) return;
       } else {
         consecutiveReady = 0;
-        last = "HTTP " + response.status + " " + JSON.stringify(data).slice(0, 300);
+        last = "E2E DO HTTP " + doResponse.status + " " + JSON.stringify(doData).slice(0, 120) +
+          "; Workbench DO HTTP " + workbenchResponse.status + " " + JSON.stringify(workbenchData).slice(0, 120) +
+          "; KV HTTP " + kvResponse.status + " " + JSON.stringify(kvData).slice(0, 120);
       }
     } catch (error) {
       consecutiveReady = 0;
@@ -112,7 +125,7 @@ async function waitForWorkerReady() {
     }
     await new Promise(resolve => setTimeout(resolve, 2000));
   }
-  throw new Error("Isolated Cloudflare Worker did not become consistently ready after 40 seconds: " + last);
+  throw new Error("Isolated Cloudflare Worker did not become consistently ready after 120 seconds: " + last);
 }
 
 async function deleteRef(branch) {

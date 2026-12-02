@@ -53,9 +53,17 @@ jobs:
             --data "$(python3 -c 'import json,os; print(json.dumps({"title":os.environ["KV_TITLE"]}))')")"
           KV_NAMESPACE_ID="$(printf '%s' "$KV_RESPONSE" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("success"), d.get("errors"); print(d["result"]["id"])')"
           WORKER_TEST_TOKEN="$(openssl rand -hex 32)"
-          WORKBENCH_E2E_SECRET="$(openssl rand -hex 32)"
-          export WORKER_TEST_TOKEN
+          SECRET_CANARY="$(openssl rand -hex 32)"
+          echo "::add-mask::$SECRET_CANARY"
+          export SECRET_CANARY
+          # Reuse the unique canary as the isolated Workbench auth secret so the real credential is scanned.
+          WORKBENCH_E2E_SECRET="$SECRET_CANARY"
+          # Register both generated credentials with the runner before they can
+          # enter GITHUB_ENV, process environments, or any tool output.
+          echo "::add-mask::$WORKER_TEST_TOKEN"
           echo "::add-mask::$WORKBENCH_E2E_SECRET"
+          export WORKER_TEST_TOKEN
+          echo "SECRET_CANARY=$SECRET_CANARY" >> "$GITHUB_ENV"
           echo "WORKER_NAME=$WORKER_NAME" >> "$GITHUB_ENV"
           echo "KV_NAMESPACE_ID=$KV_NAMESPACE_ID" >> "$GITHUB_ENV"
           echo "WORKER_TEST_TOKEN=$WORKER_TEST_TOKEN" >> "$GITHUB_ENV"
@@ -71,7 +79,6 @@ jobs:
           [vars]
           CODE_OWNER = "workbench-e2e"
           CODE_REPOS = "$GITHUB_REPOSITORY"
-          WORKBENCH_E2E_SECRET = "$WORKBENCH_E2E_SECRET"
 
           [[kv_namespaces]]
           binding = "KV"
@@ -88,7 +95,7 @@ jobs:
 
           KV_VALUE_URL="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces/$KV_NAMESPACE_ID/values/$(python3 -c 'import os,urllib.parse; print(urllib.parse.quote("token:"+os.environ["WORKER_TEST_TOKEN"], safe=""))')"
           KV_WRITE_STATUS=""
-          for attempt in 1 2 3 4 5; do
+          for attempt in {1..30}; do
             KV_WRITE_STATUS="$(curl -sS -o /tmp/workbench-e2e-kv-put.json -w '%{http_code}' -X PUT "$KV_VALUE_URL" \
               -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
               -H "Content-Type: text/plain" \
@@ -96,26 +103,74 @@ jobs:
             if [[ "$KV_WRITE_STATUS" =~ ^2[0-9][0-9]$ ]]; then
               break
             fi
-            if [ "$KV_WRITE_STATUS" != "404" ] || [ "$attempt" = "5" ]; then
+            if [ "$KV_WRITE_STATUS" != "404" ] || [ "$attempt" = "30" ]; then
               echo "::error::Writing the isolated E2E KV probe failed (HTTP $KV_WRITE_STATUS)."
               cat /tmp/workbench-e2e-kv-put.json
               exit 1
             fi
-            echo "KV namespace is not visible yet (HTTP 404); retry $attempt/5."
+            echo "KV namespace is not visible yet (HTTP 404); retry $attempt/30."
             sleep 2
           done
           test "$KV_WRITE_STATUS" != "404"
 
           npx --yes wrangler@4 deploy --config wrangler.e2e.toml 2>&1 | tee /tmp/wrangler-e2e-deploy.log
           echo "DO_PROVISIONED=true" >> "$GITHUB_ENV"
-          printf '%s' "$GITHUB_TOKEN" | npx --yes wrangler@4 secret put GH_PAT --config wrangler.e2e.toml
-          # Publish once more so the active Worker version includes the newly uploaded GH_PAT secret.
-          npx --yes wrangler@4 deploy --config wrangler.e2e.toml
+          put_secret() {
+            local config="$1" key="$2" value="$3"
+            local log_file="/tmp/wrangler-secret-${key}.log" status=1
+            for attempt in {1..30}; do
+              set +e
+              printf '%s' "$value" | npx --yes wrangler@4 secret put "$key" --config "$config" > "$log_file" 2>&1
+              status=$?
+              set -e
+              if ! node scripts/secret-canary-scan.mjs --paths "$log_file"; then
+                echo "::error::Wrangler secret output failed canary inspection; captured output was withheld."
+                return 1
+              fi
+              if [ "$status" = "0" ]; then
+                cat "$log_file"
+                return 0
+              fi
+              if ! grep -Eq '10007|This Worker does not exist on your account' "$log_file"; then
+                cat "$log_file"
+                return "$status"
+              fi
+              echo "Cloudflare has not registered the Worker for secret upload yet (10007); retry $attempt/30."
+              sleep 2
+            done
+            cat "$log_file"
+            echo "::error::Worker secret endpoint did not become available after 30 attempts."
+            return 1
+          }
+          put_secret wrangler.e2e.toml GH_PAT "$GITHUB_TOKEN"
+          put_secret wrangler.e2e.toml WORKBENCH_E2E_SECRET "$WORKBENCH_E2E_SECRET"
           sleep 2
           WORKER_URL="$(grep -Eo 'https://[A-Za-z0-9.-]+\.workers\.dev' /tmp/wrangler-e2e-deploy.log | tail -n 1)"
           test -n "$WORKER_URL" || { echo "::error::Could not determine isolated workers.dev URL"; exit 1; }
           echo "WORKER_URL=$WORKER_URL" >> "$GITHUB_ENV"
           echo "Isolated Worker deployed: $WORKER_URL"
+
+      - name: Prove canary leak rejection before output publication
+        id: canary-failure-probe
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          PROBE_DIR="$RUNNER_TEMP/secret-canary-failure-probe"
+          mkdir -p "$PROBE_DIR"
+          printf '%s' "$SECRET_CANARY" > "$PROBE_DIR/intentional-leak.fixture"
+          set +e
+          node scripts/secret-canary-scan.mjs --paths "$PROBE_DIR" > /tmp/secret-canary-probe.log 2>&1
+          SCAN_STATUS=$?
+          set -e
+          if [ "$SCAN_STATUS" -ne 1 ]; then
+            echo "::error::Canary scanner did not reject the intentional leak with exit 1."
+            exit 2
+          fi
+          echo "blocked=true" >> "$GITHUB_OUTPUT"
+          echo "::notice::Canary scanner correctly blocked the intentional leak; fixture contents were withheld."
+          # Deliberately fail this step so the always-run cleanup path is exercised.
+          exit 1
 
       - name: Run real Cloudflare Worker route, KV, and Durable Object E2E
         env:
@@ -125,9 +180,23 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
-        run: node tests/workbench-cloudflare-e2e.mjs
+        shell: bash
+        run: |
+          set -euo pipefail
+          E2E_OUTPUT=/tmp/secret-canary-e2e-output.log
+          set +e
+          node tests/workbench-cloudflare-e2e.mjs > "$E2E_OUTPUT" 2>&1
+          E2E_STATUS=$?
+          set -e
+          if ! node scripts/secret-canary-scan.mjs --paths "$E2E_OUTPUT"; then
+            echo "::error::E2E output failed secret-canary inspection; captured output was withheld."
+            exit 1
+          fi
+          cat "$E2E_OUTPUT"
+          exit "$E2E_STATUS"
 
       - name: Clean isolated Worker, Durable Objects, and KV
+        id: cleanup
         if: always()
         shell: bash
         env:
@@ -135,6 +204,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
+          rm -rf "$RUNNER_TEMP/secret-canary-failure-probe"
           if [ -z "${WORKER_NAME:-}" ]; then
             echo "No temporary Cloudflare resources were created."
             exit 0
@@ -182,3 +252,22 @@ jobs:
           rm -f wrangler.e2e.toml wrangler.e2e-cleanup.toml
           if [ "$CLEANUP_FAILED" != "0" ]; then exit 1; fi
           echo "PASS: isolated Worker, Durable Object classes, and KV namespace cleanup completed."
+
+      - name: Verify canary rejection and cleanup after the intentional failure
+        if: always()
+        shell: bash
+        env:
+          CANARY_BLOCKED: ${{ steps.canary-failure-probe.outputs.blocked }}
+          CANARY_PROBE_OUTCOME: ${{ steps.canary-failure-probe.outcome }}
+          CLEANUP_OUTCOME: ${{ steps.cleanup.outcome }}
+        run: |
+          set -euo pipefail
+          if [ "${CANARY_PROBE_OUTCOME:-skipped}" = "skipped" ]; then
+            echo "Canary probe was not reached because provisioning failed; the provisioning failure remains authoritative."
+            exit 0
+          fi
+          test "$CANARY_BLOCKED" = "true"
+          test "$CANARY_PROBE_OUTCOME" = "failure"
+          test "$CLEANUP_OUTCOME" = "success"
+          test ! -e "$RUNNER_TEMP/secret-canary-failure-probe"
+          echo "PASS: canary leak was blocked, cleanup ran after the intentional failed step, and fixture was removed."

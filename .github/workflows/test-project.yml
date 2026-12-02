@@ -39,8 +39,29 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      - name: Create masked output-scan canary
+        shell: bash
+        run: |
+          set -euo pipefail
+          SECRET_CANARY="$(openssl rand -hex 32)"
+          echo "::add-mask::$SECRET_CANARY"
+          printf 'SECRET_CANARY=%s\n' "$SECRET_CANARY" >> "$GITHUB_ENV"
+
       - name: Execute tests
-        run: npm test
+        shell: bash
+        run: |
+          set -euo pipefail
+          TEST_OUTPUT=/tmp/openmanus-npm-test-output.log
+          set +e
+          npm test > "$TEST_OUTPUT" 2>&1
+          TEST_STATUS=$?
+          set -e
+          if ! node scripts/secret-canary-scan.mjs --paths "$TEST_OUTPUT"; then
+            echo "::error::Test output failed secret-canary inspection; captured output was withheld."
+            exit 1
+          fi
+          cat "$TEST_OUTPUT"
+          exit "$TEST_STATUS"
 
       - name: Build checks
         run: npm run build
@@ -227,8 +248,25 @@ jobs:
         if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
         run: npx playwright test --project=webkit-ipad9
 
+      - name: Scan summaries, Playwright outputs and preview logs before artifact publication
+        id: scan-artifacts
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          SCAN_PATHS=(test-results playwright-report /tmp/pages-preview-deploy.log)
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            SCAN_PATHS+=("$GITHUB_STEP_SUMMARY")
+          fi
+          SUMMARY_DIR="$(dirname "$GITHUB_STEP_SUMMARY")"
+          for summary in "$SUMMARY_DIR"/step_summary_*; do
+            [ -f "$summary" ] && SCAN_PATHS+=("$summary")
+          done
+          node scripts/secret-canary-scan.mjs --paths "${SCAN_PATHS[@]}"
+          echo "safe=true" >> "$GITHUB_OUTPUT"
+
       - name: Upload Playwright reports and screenshots
-        if: ${{ always() && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'e2e/workbench-'))) }}
+        if: ${{ always() && steps.scan-artifacts.outputs.safe == 'true' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'e2e/workbench-'))) }}
         uses: actions/upload-artifact@v4
         with:
           name: workbench-playwright-${{ github.run_id }}-${{ github.run_attempt }}
@@ -300,12 +338,19 @@ jobs:
               });
 
               try {
+                const canary = process.env.SECRET_CANARY;
+                if (!canary || canary.length < 32) throw new Error('Secret canary missing; refusing PR publication.');
+                const prTitle = `[E2E cleanup] workbench GitHub API ${runKey}`;
+                const prBody = 'Disposable integration-test PR. This PR is created and closed by the workflow; it must never be merged.';
+                if (prTitle.includes(canary) || prBody.includes(canary)) {
+                  throw new Error('Secret canary detected in PR title/body; refusing PR publication.');
+                }
                 const pull = await github.rest.pulls.create({
                   owner, repo,
-                  title: `[E2E cleanup] workbench GitHub API ${runKey}`,
+                  title: prTitle,
                   head: headBranch,
                   base: baseBranch,
-                  body: 'Disposable integration-test PR. This PR is created and closed by the workflow; it must never be merged.'
+                  body: prBody
                 });
                 pullNumber = pull.data.number;
                 core.info(`Created disposable PR #${pullNumber} between ${headBranch} and ${baseBranch}`);
