@@ -565,3 +565,15 @@
 - 进一步收紧上下文预算：现在标题/信任边界 wrapper 也计入总字符上限；项目记忆 action 元数据和偏好提示同样脱敏。新增精确预算断言。
 - 因 PR 分支提交由 GitHub App 写入，当前可见最新 test-project 仍是旧 head `0613b1c` 的失败结果；失败项已定位并修正（测试 harness 缺少共享 builder stub、偏好测试仍要求旧的直接读取调用）。新 head 尚无 Node test run，不能声称修复后通过。
 - 当前最新代码 head：`0ca3cb2c3b967303868ecda9b25db02e3722aa86`。PR #377 mergeable 状态需以最新 GitHub 检查为准；保持不合并、不部署。
+
+
+## 2026-12-03 PR #377 Worker Build 阻塞复核
+
+- 复核对象：PR #377 head `58b98ac9ee7ac327375d6a25f6972dc9a3974fbc`，Cloudflare Workers check `143643187491`。
+- 已确认该 ID 是 GitHub **Check Run ID**，不是 GitHub Actions Workflow Run ID。此前对 `/actions/runs/143643187491` 和 workflow jobs 接口的 404，是对象类型用错，不能据此判断日志不存在。
+- Check Run 元数据确认：Cloudflare Workers and Pages App 创建，状态 `completed/failure`，起止时间均为 `2026-12-02T17:09:56Z`，持续时间显示为 0 秒；`output.text=null`、`annotations_count=0`。失败详情链接指向 Cloudflare Dashboard build：`https://dash.cloudflare.com/09ed899db903b3657d82a62425f6afec/workers/services/view/openmanus-gateway/production/builds/63fbd2bd-8a85-4574-932b-0a22b637fe42`。
+- Pages Check Run `143642480449` 对同一 SHA 成功，Preview URL 为 `https://430d0f8f.zhineng-et5.pages.dev`。
+- 仓库连接器的 GitHub Actions Workflow Runs 查询对该 SHA 返回 0 条；将 Check Run ID 传入 Actions workflow run/jobs 接口会返回 404，这是预期的资源类型不匹配。Cloudflare Dashboard build 详情不属于 GitHub Actions 日志，当前 GitHub 连接器未返回其编译日志。
+- 已核对 PR 分支的 `package.json`：`build` 脚本执行 Worker、studio.js、studio.js 的 Node 语法检查；`test` 脚本为 `node --test tests/*.test.cjs`。已核对 `wrangler.toml` 指向 `worker.js`，配置含 KV/Preview KV 与两个 Durable Object 类。
+- 当前不能据此推断是 JS 语法错误、Wrangler 配置错误或 Cloudflare 账户配置错误；未拿到失败日志前不做猜测性代码修改，也不重跑真实模型验收。
+- 下一步：取得上述 Cloudflare Build ID 的构建日志（Cloudflare Dashboard/Cloudflare API 授权路径），按真实错误定位；随后在 PR 分支执行 `npm test` 与 `npm run build`，记录结果。PR #377 仍未合并，未触发生产部署。
