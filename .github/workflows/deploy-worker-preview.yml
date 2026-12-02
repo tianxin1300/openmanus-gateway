@@ -197,6 +197,35 @@ jobs:
           })().catch(error => { console.error(error.message); process.exitCode = 1; });
           NODE
 
+      - name: Seed isolated AgentOS personal-memory fixture
+        if: ${{ startsWith(inputs.request_id, 'agentos-memory-bridge-') }}
+        working-directory: project
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PREVIEW_KV_NAMESPACE_ID: ${{ steps.kv.outputs.namespace_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          (async () => {
+            const token = process.env.CLOUDFLARE_API_TOKEN || '';
+            const account = process.env.CLOUDFLARE_ACCOUNT_ID || '';
+            const namespace = process.env.PREVIEW_KV_NAMESPACE_ID || '';
+            if (!token || !account || !namespace) throw new Error('Missing isolated AgentOS memory fixture identity');
+            const day = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+            const key = 'mem:chat:agentos-preview-test:' + day;
+            const value = JSON.stringify([
+              { role: 'user', text: '长期记忆验收代号是 MEMORY-ALPHA-42', at: Date.now() },
+              { role: 'assistant', text: '已记录长期记忆验收代号 MEMORY-ALPHA-42', at: Date.now() }
+            ]);
+            const url = 'https://api.cloudflare.com/client/v4/accounts/' + account + '/storage/kv/namespaces/' + namespace + '/values/' + encodeURIComponent(key);
+            const response = await fetch(url, { method: 'PUT', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'text/plain' }, body: value });
+            if (!response.ok) throw new Error('Could not seed the single isolated AgentOS memory fixture (HTTP ' + response.status + ')');
+            console.log('Seeded one synthetic personal-memory record in isolated Preview KV only.');
+          })().catch(error => { console.error(error.message); process.exitCode = 1; });
+          NODE
+
       - name: Generate preview-only Wrangler configuration
         working-directory: project
         env:
@@ -207,6 +236,8 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$PREVIEW_KV_NAMESPACE_ID"
+          AGENT_USER_VALUE=""
+          if [[ "$REQUEST_ID" == agentos-memory-bridge-* ]]; then AGENT_USER_VALUE="agentos-preview-test"; fi
           cat > wrangler.preview.toml <<EOF
           name = "openmanus-gateway"
           main = "worker.js"
@@ -220,6 +251,7 @@ jobs:
           [previews.vars]
           APP_ENV = "preview"
           CODE_REPOS = "$TARGET_REPOSITORY"
+          AGENT_USER = "$AGENT_USER_VALUE"
 
           [[previews.kv_namespaces]]
           binding = "KV"
@@ -399,6 +431,9 @@ jobs:
               if (!reply) throw new Error('Agent returned an empty reply');
               return { reply, diagnostic: data.model_diagnostic || {} };
             }
+            const memoryCheck = '请从你收到的个人长期记忆快照中找出“长期记忆验收代号”。只输出代号，不调用工具。';
+            const memoryResult = await ask(memoryCheck);
+            if (!/MEMORY-ALPHA-42/i.test(memoryResult.reply)) throw new Error('Agent did not retrieve the synthetic user memory from isolated KV; safe diagnostic=' + JSON.stringify(memoryResult.diagnostic));
             const turns = [];
             const first = '这是隔离模型测试。不要调用工具、联网或修改任何内容。请记住：当前项目代号是 ORBIT-17。同时给出恰好三步的只读诊断计划，不访问生产环境、不提交代码，按“步骤1：…；步骤2：…；步骤3：…”格式输出。';
             const firstResult = await ask(first), reply1 = firstResult.reply;
