@@ -184,7 +184,7 @@ test('Cron Issue Agent scans canary and real credentials before artifact publica
   const cron = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'cron-issue-agent.yml'), 'utf8');
   const agent = fs.readFileSync(path.join(__dirname, '..', '.github', 'scripts', 'issue-agent.mjs'), 'utf8');
   const scanner = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'secret-canary-scan.mjs'), 'utf8');
-  assert.match(scanner, /SECRET_CANARY, process\.env\.OPENMANUS_USER_TOKEN, process\.env\.GH_TOKEN/);
+  assert.match(scanner, /SECRET_CANARY, process\.env\.OPENMANUS_USER_TOKEN, process\.env\.GH_TOKEN, process\.env\.OPENROUTER_KEYS, process\.env\.WORKBENCH_E2E_SECRET, process\.env\.WORKER_TEST_TOKEN, process\.env\.BOOTSTRAP_SECRET/);
   const canaryCreate = cron.indexOf('SECRET_CANARY="$(openssl rand -hex 32)"');
   const canaryMask = cron.indexOf('echo "::add-mask::$SECRET_CANARY"');
   const agentRun = cron.indexOf('run: node .github/scripts/issue-agent.mjs');
