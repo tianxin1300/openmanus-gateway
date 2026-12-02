@@ -105,10 +105,36 @@ jobs:
 
           npx --yes wrangler@4 deploy --config wrangler.code-auto-debug-e2e.toml 2>&1 | tee /tmp/code-auto-debug-worker-deploy.log
           echo "DO_PROVISIONED=true" >> "$GITHUB_ENV"
-          printf '%s' "$GITHUB_TOKEN" | npx --yes wrangler@4 secret put GH_PAT --config wrangler.code-auto-debug-e2e.toml
-          printf '%s' "$OPENROUTER_KEYS" | npx --yes wrangler@4 secret put OPENROUTER_KEYS --config wrangler.code-auto-debug-e2e.toml
-          printf '%s' "$BOOTSTRAP_SECRET" | npx --yes wrangler@4 secret put E2E_BOOTSTRAP_SECRET --config wrangler.code-auto-debug-e2e.toml
-          npx --yes wrangler@4 deploy --config wrangler.code-auto-debug-e2e.toml
+          put_secret() {
+            local config="$1" key="$2" value="$3"
+            local log_file="/tmp/wrangler-secret-${key}.log" status=1
+            for attempt in 1 2 3 4 5; do
+              set +e
+              printf '%s' "$value" | npx --yes wrangler@4 secret put "$key" --config "$config" > "$log_file" 2>&1
+              status=$?
+              set -e
+              if ! node scripts/secret-canary-scan.mjs --paths "$log_file"; then
+                echo "::error::Wrangler secret output failed canary inspection; captured output was withheld."
+                return 1
+              fi
+              if [ "$status" = "0" ]; then
+                cat "$log_file"
+                return 0
+              fi
+              if ! grep -Eq '10007|This Worker does not exist on your account' "$log_file"; then
+                cat "$log_file"
+                return "$status"
+              fi
+              echo "Cloudflare has not registered the Worker for secret upload yet (10007); retry $attempt/5."
+              sleep 2
+            done
+            cat "$log_file"
+            echo "::error::Worker secret endpoint did not become available after five attempts."
+            return 1
+          }
+          put_secret wrangler.code-auto-debug-e2e.toml GH_PAT "$GITHUB_TOKEN"
+          put_secret wrangler.code-auto-debug-e2e.toml OPENROUTER_KEYS "$OPENROUTER_KEYS"
+          put_secret wrangler.code-auto-debug-e2e.toml E2E_BOOTSTRAP_SECRET "$BOOTSTRAP_SECRET"
           sleep 2
           WORKER_URL="$(grep -Eo 'https://[A-Za-z0-9.-]+\.workers\.dev' /tmp/code-auto-debug-worker-deploy.log | tail -n 1)"
           test -n "$WORKER_URL" || { echo "::error::Could not determine isolated Worker URL"; exit 1; }
