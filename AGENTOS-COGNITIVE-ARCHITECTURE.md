@@ -206,3 +206,12 @@ Memory / Task Writers（受控写入）
 7. 不为测试写入生产 KV/DO，不因 Preview 失败重复消耗 Cloudflare Free 额度。
 8. 不动冻结 PR #32/#175；不部署生产，直到该垂直切片完整验收并符合既有生产门禁。
 9. 每次推进记录分支、SHA、PR、Run ID、实际测试项和未验证边界；不将计划写成实现，不将自动化模拟写成真实设备人工验收。
+
+
+## 2026-12-03 实施状态复核（PR #377）
+
+- 当前实现仍处于临时分支 PR #377，head `49947dd9b8cf8c20cab3533e6f2ee920f726176c`；PR Open、非 Draft、未合并。架构目标和阶段顺序不变。
+- 当前 head 的 Pages Preview 已成功（`https://b618d7ce.zhineng-et5.pages.dev`）；只读 Cloudflare 诊断 job 成功读取了一条历史 Worker Build，但其构建 commit 为 `5ec88de9e701264a4711433c65d37f28bb94aa1d`，并非当前 head。
+- 该历史 Build 的 `npm run build` 通过；Preview 部署因 Cloudflare Workers Free 的 100 Durable Object namespaces 限额（API code `10067`）失败。该证据只说明旧 build 的外部资源限制，不说明当前 head 的代码构建状态。
+- 当前 head 尚未取得可核验的完整 Node/Playwright 测试结果或独立 Worker Build 终态。不能将 Pages 成功、历史 build 的语法检查或只读诊断 job success 等同于 AgentOS 验收通过。
+- 验证原则补充：在 Cloudflare Free 资源上限已触及时，只允许读取现有 build/部署元数据与日志、使用现有 Pages Preview；不重复创建 Worker Preview、DO 或 KV namespace，不通过生产部署规避额度限制。
