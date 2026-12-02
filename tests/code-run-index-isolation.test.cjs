@@ -42,9 +42,10 @@ function loadRunFunctions(fetchImpl, lockImpl) {
 }
 function makeEnv() {
   const data = new Map();
+  let writeCount = 0;
   return {
     CODE_REPOS: 'owner/alpha,owner/beta',
-    writeCount: 0,
+    get writeCount() { return writeCount; },
     KV: {
       async get(key, type) {
         const value = data.get(key);
@@ -52,7 +53,7 @@ function makeEnv() {
         if (type === 'json') { try { return JSON.parse(value); } catch { return null; } }
         return value;
       },
-      async put(key, value) { this.writeCount += 1; data.set(key, String(value)); },
+      async put(key, value) { writeCount += 1; data.set(key, String(value)); },
       async delete(key) { data.delete(key); }
     },
     data
