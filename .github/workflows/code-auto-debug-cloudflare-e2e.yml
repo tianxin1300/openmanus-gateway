@@ -68,6 +68,7 @@ jobs:
           BOOTSTRAP_SECRET="$SECRET_CANARY"
           echo "::add-mask::$WORKER_TEST_TOKEN"
           echo "::add-mask::$BOOTSTRAP_SECRET"
+          export WORKER_TEST_TOKEN BOOTSTRAP_SECRET
           echo "SECRET_CANARY=$SECRET_CANARY" >> "$GITHUB_ENV"
           echo "WORKER_NAME=$WORKER_NAME" >> "$GITHUB_ENV"
           echo "WORKER_TEST_TOKEN=$WORKER_TEST_TOKEN" >> "$GITHUB_ENV"
