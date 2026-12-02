@@ -77,7 +77,10 @@ async function worker(path, { method = "GET", body, auth = true, e2e = false, al
     const edgePageNotFound = response.status === 404 &&
       /<title>Page not found/i.test(raw) &&
       /workers\.cloudflare\.com\/favicon\.ico/i.test(raw);
-    if ((edgeScriptNotFound || edgePageNotFound) && attempt < 6) {
+    const transientDurableObjectWorkerNotFound = response.status === 500 &&
+      path.startsWith('/api/code/branch/') &&
+      /Worker not found/i.test(typeof data === 'string' ? data : JSON.stringify(data));
+    if ((edgeScriptNotFound || edgePageNotFound || transientDurableObjectWorkerNotFound) && attempt < 6) {
       await new Promise(resolve => setTimeout(resolve, 2000));
       continue;
     }
