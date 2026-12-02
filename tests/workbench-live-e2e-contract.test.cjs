@@ -87,7 +87,7 @@ test('WB3-CONTRACT-011: every mobile preview root navigation waits for the real 
 
 test('WB3-CONTRACT-009: Code Auto Debug retries transient chat-route readiness and redacts response bodies', () => {
   assert.match(autoDebugE2E, /retryTransient = false/);
-  assert.match(autoDebugE2E, /maxAttempts = retryTransient \? 60 : 1/);
+  assert.match(autoDebugE2E, /const maxAttempts = 60/);
   assert.match(autoDebugE2E, /retryTransient: true/);
   assert.match(autoDebugE2E, /response\.text\(\)/);
   assert.match(autoDebugE2E, /const isEdgeHtml404 = response\.status === 404/);
@@ -97,7 +97,7 @@ test('WB3-CONTRACT-009: Code Auto Debug retries transient chat-route readiness a
 });
 
 test('WB3-CONTRACT-013: isolated Worker bootstrap and transient API retries cover edge propagation', () => {
-  assert.match(autoDebugE2E, /const maxAttempts = retryTransient \? 60 : 1/);
+  assert.match(autoDebugE2E, /const maxAttempts = 60/);
   assert.match(autoDebugE2E, /while \(seedAttempts < 60\)/);
   assert.match(autoDebugE2E, /after up to 120 seconds/);
 });
