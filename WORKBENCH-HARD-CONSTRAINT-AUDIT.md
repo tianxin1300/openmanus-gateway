@@ -1,10 +1,10 @@
 # 工作台十项强制约束审计与整改路线
 
 > 审计性质：代码与工作流静态审计 + 已有 Actions 运行证据抽查。  
-> 审计基线：main `8cc5c063f2955a1d74b5a24dc486deaed86c18fb`。  
-> 文档分支：`docs/phase-2-workbench-charter-20261201`。  
-> PR #69：审计时为 Open / Draft；本次未修改 PR #69。  
-> 本次范围：只形成审计结论和后续整改路线，不实施功能整改、不合并 main、不部署生产。
+> 审计基线：main `c6956564a85342a39775a4b875e5fc25aaee7500`（PR #367 合并后）。  
+> 文档维护：main；本轮第 1 项整改由 PR #367 合并。  
+> PR #367：已于 2026-12-02 squash merge，merge SHA `c6956564a85342a39775a4b875e5fc25aaee7500`。  
+> 本次范围：完成第 1 项中本轮约定的 Manifest 三项硬约束整改、完整验收并合并 main；未手动派发 Worker 生产部署。
 
 ## 0. 总结结论
 
@@ -12,7 +12,7 @@
 
 | # | 约束 | 当前判定 | 主要依据 | 模型/调用方能否绕过 |
 |---:|---|---|---|---|
-| 1 | 原子任务拆分 | 部分硬约束 | task_id、任务阶段、拆分提示词和接口存在 | **能**：没有统一不可变任务范围清单 |
+| 1 | 原子任务拆分 / 不可变任务范围 Manifest | **本轮约定的 Manifest 验收通过，已合并 main** | task_id、服务端任务清单、allowed_paths 保存/合并门禁、完整 E2E | **本轮范围内不可绕过**；任务拆分 schema 的进一步强化仍属后续结构化输出工作 |
 | 2 | 结构化输出 | 部分硬约束 | 编辑块解析、JSON 解析和部分字段检查 | **能**：没有覆盖全部交付物的 schema/fail-closed 校验 |
 | 3 | 工具白名单 | 部分硬约束 | 静态工具表、仓库/路径检查、危险动作确认 | **部分能**：已登记工具能力较宽，缺少统一任务级策略 |
 | 4 | 强制验证 | 部分硬约束 | Actions 测试、自动修复、Preview 工作流 | **能**：Preview 未完成/失败时仍有进入审核/接受的路径 |
@@ -36,12 +36,12 @@
 ## 1. 原子任务拆分
 
 **当前实现**
-- 有 task_id、任务阶段、任务记录和任务拆分相关提示词/接口。
-- 拆分提示词要求模型输出固定数量任务，但解析逻辑存在容错路径；格式不符时可能退回逐行解析，数量校验也不是“必须恰好十项”的严格 schema。
-- 代码编辑请求允许一次产生多个 SEARCH/REPLACE 块，且可能涉及多个文件。
-- 没有在所有写入口统一强制的不可变 task manifest，记录唯一目标、允许路径、预期产出和退出条件。
+- 有 task_id、任务阶段、任务记录和任务拆分相关提示词/接口；手动 Workbench 创建入口已在服务端创建并持久化版本化 task_manifest。
+- 手动任务 objective 来自当前用户任务文本，allowed_paths 来自创建时当前选中的文件路径；服务端校验路径并生成 expected_outputs、exit_checks。任务拆分提示词的自由文本回退/严格 schema 问题仍留待第 2 项结构化输出处理。
+- 手动 Workbench 任务当前按创建时选中的单个文件锁定范围；已有任务不得追加路径。AI 编辑请求仍可能包含多个修改块，实际写入路径受同一 Manifest 和服务端保存/合并门禁约束。
+- task_manifest 已在任务记录创建时持久化 objective、allowed_paths、expected_outputs、exit_checks 和创建时间；current/save-file/merge 入口均 fail-closed，合并前校验 filename 与 previous_filename。
 
-**判定：部分硬约束。** task_id 和拆分提示词已存在；“一次只能一个原子任务”“任务范围中途不可扩大”仍主要依赖提示词和人工习惯。
+**判定：本轮约定的 Manifest 三项验收已通过并合并 main。** 手动 Workbench 创建时，服务端生成并持久化 objective、allowed_paths、expected_outputs、exit_checks；清单不可替换/扩大；当前状态、保存和合并入口均 fail-closed。更广义的多目标拆分 schema 将在第 2 项结构化输出约束中继续强化，不把它冒充为本轮已完成内容。
 
 **最小整改路线**
 1. 新增任务清单结构：`task_id`、`project`、`repo`、`base_ref`、`objective`、`allowed_paths`、`expected_outputs`、`exit_checks`、`status`。
@@ -423,3 +423,17 @@
 - 第二轮 Run [46919426318](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46919426318) 从 747/753 通过收敛到 4 个测试失败：1 个保存 CAS 夹具未把 app.js 纳入测试清单，1 个既有 merge 幂等夹具仍返回空任务记录，1 个并发创建测试 harness 的任务记录/manifest fixture 未对齐，1 个旧保存行为测试缺少 codeTaskLoad 依赖。新增的 MANIFEST-CREATE 与 MANIFEST-MERGE/手动保存安全测试均通过。现已按失败日志修正测试夹具，未放宽生产门禁，等待最新 SHA 的完整回归。
 
 - 第三轮 Run [46920018841](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46920018841) 已收敛到 2 个失败，均为旧幂等测试的测试 VM 在重复调用 codeTaskRecord 时未持久化首次创建的 task_manifest，导致第二次创建被正确地拒绝。生产 fail-closed 行为符合预期；现将验收 harness 改为按 task_id 保存任务记录和不可变清单，确保重复创建复用同一条持久化任务，而不是通过放宽生产逻辑通过测试。
+
+
+## 2026-12-02 — 第 1 项 Manifest 验收结论（PR #367 已合并 main）
+
+- **合并状态：** PR #367（`fix: enforce immutable manifest across Workbench task lifecycle`）已 squash merge；merge SHA：`c6956564a85342a39775a4b875e5fc25aaee7500`。本次只修改 `worker.js`、`frontend/index.html`、两份 Workbench 测试文件和本审计文件；未触碰冻结 PR #32 / #175。
+- **验收点 1：** 手动 Workbench 创建入口将当前用户任务文本作为 objective、当前选中文件作为显式范围输入；服务端校验路径并生成版本化 Manifest，持久化 objective、allowed_paths、expected_outputs、exit_checks 和创建时间。缺少目标、空范围、非法/受保护路径在创建分支前拒绝。
+- **验收点 2：** 已有任务清单不可替换或扩大；重复创建只能复用已持久化且一致的清单。当前分支读取、保存和合并都要求存在有效清单；缺失清单 fail-closed。
+- **验收点 3：** 保存接口在任何 GitHub 文件读取/写入前核对 allowed_paths；最终合并比较 GitHub compare diff 的 filename 与 previous_filename，并在拒绝文件恢复后再次检查 diff，阻断绕过保存接口直接推送越界文件和越界重命名。
+- **PR 完整验收：** Run [46920346687](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46920346687) success。Node 测试 756/756；Build success；iPhone 14 Chromium、iPhone 14 WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit 全部 success；secret canary 扫描 21 个输出文件通过；GitHub branch/PR lifecycle E2E 通过；Workbench merge transaction GitHub API E2E 通过（真实隔离目标分支合并、history/双 parent/文件校验、CAS 并发拒绝、隔离 ref 清理，main SHA 保持不变）。Playwright artifact：`workbench-playwright-46920346687-1`，Artifact ID `15629101004`。
+- **独立 Preview：** Run [46920429617](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46920429617) success；756/756 Node、Build、Preview HTTP 200、Playwright readiness 通过；浏览器缓存命中，未重新下载。
+- **main 验证：** merge SHA `c6956564a85342a39775a4b875e5fc25aaee7500` 的 main push test-project Run [46922767843](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46922767843) success。该 push workflow 按设计跳过 PR-only device E2E；设备 E2E 已在合并前的 PR head SHA `7721be2586e473ced188a22ffaa98c623dceb05a` 上全部通过。
+- **外部 Cloudflare 限制：** Cloudflare Workers Builds check 在 PR 初始 head `4751de8` 已失败，后续 head 仍失败；Cloudflare bot 对此前失败 build 的状态为 `Not deployed`。GitHub check 摘要未提供具体构建错误，因此不推断根因、不重复触发 Worker 部署；这不是本轮 Node/Build/Preview/E2E 的失败。本轮没有手动派发 Worker 生产部署。
+- **范围说明：** 手动任务当前锁定创建入口时编辑器选中的单个文件路径；任务运行中不允许追加其他路径。需要扩大范围时必须创建新 task_id（多文件选择 UI 可作为后续改进，不得通过补丁扩张既有 Manifest）。
+- **结论：** 第 1 项本轮约定的三个 Manifest 验收点通过，已合并 main。下一项按十项路线进入第 2 项“结构化输出”，不回头重复运行第 1 项测试。
