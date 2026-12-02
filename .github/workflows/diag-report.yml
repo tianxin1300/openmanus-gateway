@@ -108,6 +108,9 @@ jobs:
             const file = `/tmp/cloudflare-build-logs-${page}.json`;
             if (!fs.existsSync(file)) break;
             const logs = JSON.parse(fs.readFileSync(file, 'utf8'));
+            const cursor = String(logs.result?.cursor || '');
+            const cursorHash = cursor ? (await import('node:crypto')).createHash('sha256').update(cursor).digest('hex').slice(0, 12) : '';
+            console.log('LOG_PAGE_META:', JSON.stringify({ page, lines: logs.result?.lines?.length || 0, truncated: logs.result?.truncated, cursorHash }));
             for (const line of logs.result?.lines || []) console.log(Array.isArray(line) ? line.join(' ') : String(line));
             if (!logs.success) console.log('LOG_API_ERRORS:', JSON.stringify(logs.errors || []));
           }
