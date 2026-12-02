@@ -301,15 +301,27 @@ async function installApiFixtures(page, state) {
   });
 }
 
-async function openWorkbench(page) {
-  page.on("dialog", async dialog => {
+function answerWorkbenchTaskManifestPrompts(page) {
+  let promptCount = 0;
+  const handler = async dialog => {
     if (dialog.type() === "prompt") {
       const value = dialog.message().includes("允许修改")
         ? "README.md,frontend/index.html,frontend/studio.js"
         : "Playwright fixture task";
       await dialog.accept(value);
-    } else await dialog.accept();
-  });
+      promptCount++;
+      if (promptCount >= 2) page.off("dialog", handler);
+    } else if (dialog.type() === "confirm") {
+      await dialog.accept();
+    } else {
+      await dialog.accept();
+    }
+  };
+  page.on("dialog", handler);
+}
+
+async function openWorkbench(page) {
+  answerWorkbenchTaskManifestPrompts(page);
   // beforeEach seeds the fixture token with addInitScript before the first
   // navigation. Keep the normal path to one navigation; if Cloudflare briefly
   // serves its Pages placeholder after a reload, reuse the bounded readiness
@@ -618,6 +630,7 @@ test("discard preserves main, then history rollback creates a new active branch"
   await expect(version).toBeVisible();
   const rollback = version.getByRole("button", { name: "回滚" });
   await expect(rollback).toBeEnabled();
+  answerWorkbenchTaskManifestPrompts(page);
   await rollback.click();
 
   await expect.poll(() => state.rollbackPayload).toEqual({ id: "history-before-rollback", confirm_rollback: true });

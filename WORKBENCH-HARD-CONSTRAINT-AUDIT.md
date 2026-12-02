@@ -423,3 +423,5 @@
 - 进一步收紧测试隔离：Workbench behavior 测试只验证其业务行为，不应把真实 manifest schema helper 再次嵌入每个单测 VM；manifest schema 和路径匹配已有 TASK-MANIFEST 专项真实 helper 测试。已将通用行为 harness 改为使用显式 scope stub，避免把测试 fixture 的 codeVerifyRef 依赖混入无关行为用例；不改变生产逻辑。
 
 - Playwright UI fixture 也需要反映新的手动任务创建契约：旧 fixture 的 branch/current 与 branch/create 响应不带 task_manifest，且没有处理原生 prompt。已在 tests/workbench-ui.spec.cjs 中加入显式测试任务 manifest、分支 API 回传 manifest，以及对目标/路径提示的确定性输入；测试范围允许 README 与两个前端文件，覆盖现有移动端编辑、保存、验证流程。此为 UI 契约适配，未改变产品路径。
+
+- 第八轮 Run 46895397419 的 15 个设备 E2E 失败根因已定位：通用 Playwright dialog handler 在创建任务时正确处理了两次 prompt，但之后仍然截获测试自身的 confirm/dismiss handler，造成“dialog already handled”并使分支状态断言失败。已改为只处理创建任务所需的两个 prompt 后立即解绑；历史回滚重新创建任务时单独安装同一确定性 handler。测试专属 confirm/dismiss 对话框重新由各用例自己控制。
