@@ -30,6 +30,7 @@ function createMemoryHarness() {
   };
   const sandbox = {
     Set, Map, String, Date, Math, JSON, encodeURIComponent,
+    codeProjectContextRedact: value => String(value || ''),
     codeGhApi: async () => ({ ok: true, data: [] })
   };
   vm.runInNewContext(
