@@ -13,3 +13,13 @@ test('test-project workflow declares workflow_dispatch exactly once', () => {
   assert.match(source, /^  pull_request:\s*$/m);
   assert.match(source, /^  push:\s*$/m);
 });
+
+
+test('production deployment dispatch is restricted to the two existing main-only workflows', () => {
+  const relay = fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
+  assert.match(relay, /production_deploys = \{"deploy-project\.yml", "deploy-worker\.yml"\}/);
+  assert.match(relay, /if ref != "main" or set\(inputs\) != \{"ref", "request_id"\} or inputs\.get\("ref"\) != "main":/);
+  assert.match(relay, /agentos-main-\[a-z0-9-\]\{8,120\}/);
+  assert.match(relay, /blocked = \{"apply-v105\.yml"\}/);
+  assert.match(relay, /lower not in production_deploys and not any\(re\.fullmatch\(p, lower\) for p in category_patterns\)/);
+});
