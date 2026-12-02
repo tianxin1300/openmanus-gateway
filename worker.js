@@ -9741,10 +9741,10 @@ function fsToolPolicyCheck(tool, args) {
   const params = String(tool.params || "");
   const declared = new Set();
   // 参数契约使用中英文分号；"from / to:" 表示两个独立字段，"或 chat_id:" 是显式别名。
-  for (const match of params.matchAll(/(?:^|[;；])\\s*([a-z][a-z0-9_]*(?:\\s*\\/\\s*[a-z][a-z0-9_]*)*)\\s*:/gi)) {
+  for (const match of params.matchAll(/(?:^|[;；])\s*([a-z][a-z0-9_]*(?:\s*\/\s*[a-z][a-z0-9_]*)*)\s*:/gi)) {
     for (const key of match[1].split("/")) declared.add(key.trim().toLowerCase());
   }
-  for (const match of params.matchAll(/(?:或|\\bor\\b)\\s+([a-z][a-z0-9_]*)\\s*:/gi)) declared.add(match[1].toLowerCase());
+  for (const match of params.matchAll(/(?:或|\bor\b)\s+([a-z][a-z0-9_]*)\s*:/gi)) declared.add(match[1].toLowerCase());
   const extra = Object.keys(args).filter((key) => !declared.has(key));
   if (extra.length) return { ok: false, reason: "unknown_args", fields: extra.slice(0, 12) };
   return { ok: true };
