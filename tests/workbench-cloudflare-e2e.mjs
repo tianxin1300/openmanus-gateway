@@ -96,22 +96,28 @@ async function waitForWorkerReady() {
   for (let attempt = 1; attempt <= 60; attempt++) {
     try {
       const headers = { "x-workbench-e2e": e2eSecret };
-      const [doResponse, kvResponse] = await Promise.all([
+      const [doResponse, workbenchResponse, kvResponse] = await Promise.all([
         fetch(new URL("/__e2e/do/state", baseUrl), { headers, cache: "no-store" }),
+        fetch(new URL("/__e2e/do/workbench-state?repo=" + encodeURIComponent(repo), baseUrl), { headers, cache: "no-store" }),
         fetch(new URL("/__e2e/kv/probe", baseUrl), { headers, cache: "no-store" })
       ]);
       const doRaw = await doResponse.text();
+      const workbenchRaw = await workbenchResponse.text();
       const kvRaw = await kvResponse.text();
-      let doData, kvData;
+      let doData, workbenchData, kvData;
       try { doData = JSON.parse(doRaw); } catch { doData = doRaw; }
+      try { workbenchData = JSON.parse(workbenchRaw); } catch { workbenchData = workbenchRaw; }
       try { kvData = JSON.parse(kvRaw); } catch { kvData = kvRaw; }
-      if (doResponse.ok && doData && doData.ok === true && kvResponse.ok && kvData && kvData.ok === true) {
+      if (doResponse.ok && doData && doData.ok === true &&
+          workbenchResponse.ok && workbenchData && workbenchData.ok === true &&
+          kvResponse.ok && kvData && kvData.ok === true) {
         consecutiveReady++;
         if (consecutiveReady >= 3) return;
       } else {
         consecutiveReady = 0;
-        last = "DO HTTP " + doResponse.status + " " + JSON.stringify(doData).slice(0, 160) +
-          "; KV HTTP " + kvResponse.status + " " + JSON.stringify(kvData).slice(0, 160);
+        last = "E2E DO HTTP " + doResponse.status + " " + JSON.stringify(doData).slice(0, 120) +
+          "; Workbench DO HTTP " + workbenchResponse.status + " " + JSON.stringify(workbenchData).slice(0, 120) +
+          "; KV HTTP " + kvResponse.status + " " + JSON.stringify(kvData).slice(0, 120);
       }
     } catch (error) {
       consecutiveReady = 0;
