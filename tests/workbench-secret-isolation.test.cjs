@@ -25,7 +25,7 @@ test('the E2E shared secret is masked and uploaded as a Wrangler secret, never a
   const secretCreated = workflow.indexOf('WORKBENCH_E2E_SECRET="$SECRET_CANARY"');
   const canaryMasked = workflow.indexOf('echo "::add-mask::$SECRET_CANARY"');
   const secretMasked = workflow.indexOf('echo "::add-mask::$WORKBENCH_E2E_SECRET"');
-  const secretUploaded = workflow.indexOf('printf \'%s\' "$WORKBENCH_E2E_SECRET" | npx --yes wrangler@4 secret put WORKBENCH_E2E_SECRET --config wrangler.e2e.toml');
+  const secretUploaded = workflow.indexOf('put_secret wrangler.e2e.toml WORKBENCH_E2E_SECRET "$WORKBENCH_E2E_SECRET"');
   const varsStart = workflow.indexOf('[vars]');
   const varsEnd = workflow.indexOf('[[kv_namespaces]]', varsStart);
   assert.ok(secretCreated >= 0, 'E2E shared secret must reuse the unique canary');
@@ -85,8 +85,9 @@ test('code-auto-debug masks generated credentials before persistence and never p
     assert.ok(persisted > masked, `${name} must be masked before GITHUB_ENV persistence`);
   }
   assert.doesNotMatch(autoDebugWorkflow, /^\s*(?:env|printenv)\s*$/m);
-  assert.ok(autoDebugWorkflow.includes(`printf '%s' "$BOOTSTRAP_SECRET" | npx --yes wrangler@4 secret put E2E_BOOTSTRAP_SECRET`), 'bootstrap secret must be injected through Wrangler stdin');
-  assert.ok(autoDebugWorkflow.includes(`printf '%s' "$OPENROUTER_KEYS" | npx --yes wrangler@4 secret put OPENROUTER_KEYS`), 'OpenRouter keys must be injected through Wrangler stdin');
+  assert.ok(autoDebugWorkflow.includes('put_secret wrangler.code-auto-debug-e2e.toml E2E_BOOTSTRAP_SECRET "$BOOTSTRAP_SECRET"'), 'bootstrap secret must be injected through Wrangler stdin');
+  assert.ok(autoDebugWorkflow.includes('put_secret wrangler.code-auto-debug-e2e.toml OPENROUTER_KEYS "$OPENROUTER_KEYS"'), 'OpenRouter keys must be injected through Wrangler stdin');
+  assert.ok(autoDebugWorkflow.includes('printf \'%s\' "$value" | npx --yes wrangler@4 secret put "$key" --config "$config"'), 'secret helper must stream values through stdin');
   assert.match(autoDebugWorkflow, /if: always\(\)/, 'resource cleanup must run after failure');
 });
 
