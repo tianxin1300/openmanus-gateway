@@ -79,6 +79,10 @@ test('code-auto-debug masks generated credentials before persistence and never p
     path.join(__dirname, '..', '.github', 'workflows', 'code-auto-debug-cloudflare-e2e.yml'),
     'utf8'
   );
+  const canaryMaskedAt = autoDebugWorkflow.indexOf('echo "::add-mask::$SECRET_CANARY"');
+  const canaryExportedAt = autoDebugWorkflow.indexOf('export SECRET_CANARY');
+  const canaryScanAt = autoDebugWorkflow.indexOf('node scripts/secret-canary-scan.mjs --paths "$log_file"');
+  assert.ok(canaryMaskedAt >= 0 && canaryExportedAt > canaryMaskedAt && canaryScanAt > canaryExportedAt, 'Code Auto Debug must export the masked canary before in-step output scanning');
   for (const [name, variable] of [
     ['Worker bearer token', 'WORKER_TEST_TOKEN'],
     ['bootstrap secret', 'BOOTSTRAP_SECRET']
