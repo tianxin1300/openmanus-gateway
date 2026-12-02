@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
-const fs = require('node:fs');
-const path = require('node:path');
+import fs from 'node:fs';
+import path from 'node:path';
 const canary = process.env.SECRET_CANARY;
 if (!canary || canary.length < 32) {
   console.error('FAIL: SECRET_CANARY is missing or too short; refusing to publish outputs.');
