@@ -389,6 +389,7 @@ function mergeHarness(options = {}) {
     codePushGuard: (_env, _user, _repo, filePath) => options.guard && options.guard(filePath) || "",
     codeWorkbenchBranchKey: () => branchKey,
     codeTaskLoad: async () => options.taskRecord || null,
+    codeVerifyRef: value => value || "main",
     codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target),
     codeGitRefUrl: (_repo, ref) => "ref:" + ref,
     codeGhApi: async (_env, url) => {
@@ -422,7 +423,7 @@ function mergeHarness(options = {}) {
 test("WB-MERGE-MANIFEST-01: AI task merge rejects files outside its locked manifest", async () => {
   const h = mergeHarness({
     record: { task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha },
-    taskRecord: { execution_mode: "ai_code", task_manifest: { allowed_paths: ["src/allowed.js"] } },
+    taskRecord: { execution_mode: "ai_code", task_manifest: { version: 1, objective: "only edit the approved file", base_ref: "main", allowed_paths: ["src/allowed.js"], expected_outputs: ["src/allowed.js updated"], exit_checks: ["diff stays within allowed paths"] } },
     compares: [[{ filename: "src/escape.js" }]]
   });
   const result = await h.merge({ KV: h.kv }, user, { repo, branch, task_id: "task-12345678" });
@@ -435,7 +436,7 @@ test("WB-MERGE-MANIFEST-01: AI task merge rejects files outside its locked manif
 test("WB-MERGE-MANIFEST-02: renamed paths must both remain inside the locked manifest", async () => {
   const h = mergeHarness({
     record: { task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha },
-    taskRecord: { execution_mode: "ai_code", task_manifest: { allowed_paths: ["src/new.js"] } },
+    taskRecord: { execution_mode: "ai_code", task_manifest: { version: 1, objective: "rename within scope", base_ref: "main", allowed_paths: ["src/new.js"], expected_outputs: ["src/new.js"], exit_checks: ["both rename paths stay within scope"] } },
     compares: [[{ filename: "src/new.js", previous_filename: "src/outside.js" }]]
   });
   const result = await h.merge({ KV: h.kv }, user, { repo, branch, task_id: "task-12345678" });
@@ -447,7 +448,7 @@ test("WB-MERGE-MANIFEST-02: renamed paths must both remain inside the locked man
 test("WB-MERGE-MANIFEST-03: a changed compare diff is rechecked after file rejection", async () => {
   const h = mergeHarness({
     record: { task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha },
-    taskRecord: { execution_mode: "ai_code", task_manifest: { allowed_paths: ["src/keep.js", "src/reject.js"] } },
+    taskRecord: { execution_mode: "ai_code", task_manifest: { version: 1, objective: "keep only reviewed files", base_ref: "main", allowed_paths: ["src/keep.js", "src/reject.js"], expected_outputs: ["reviewed files only"], exit_checks: ["diff remains within scope"] } },
     compares: [
       [{ filename: "src/keep.js" }, { filename: "src/reject.js" }],
       [{ filename: "src/keep.js" }, { filename: "src/injected.js" }]
@@ -459,6 +460,18 @@ test("WB-MERGE-MANIFEST-03: a changed compare diff is rechecked after file rejec
   assert.equal(result.ok, false);
   assert.equal(result.manifest_violation, true);
   assert.equal(h.calls.rejects.length, 1);
+  assert.equal(h.calls.merges.length, 0);
+});
+
+test("WB-MERGE-MANIFEST-05: a manual Workbench task without a persisted manifest also fails closed", async () => {
+  const h = mergeHarness({
+    record: { task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha },
+    taskRecord: { execution_mode: "manual" }
+  });
+  const result = await h.merge({ KV: h.kv }, user, { repo, branch, task_id: "task-12345678" });
+  assert.equal(result.ok, false);
+  assert.equal(result.manifest_violation, true);
+  assert.equal(h.calls.gh.length, 0);
   assert.equal(h.calls.merges.length, 0);
 });
 

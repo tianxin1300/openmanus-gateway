@@ -793,6 +793,10 @@ async function codeWorkbenchBranchCurrent(env, user, repo) {
     return { ok: false, active: false, repo, branch: record.branch, task_id: codeTaskId(record.task_id), checkpoint_failed: true,
       msg: "当前临时分支没有与分支基线一致的持久化任务检查点，已拒绝继续读取、审核、预览或写入；请清理后重新创建任务。" };
   }
+  if (!taskRecord.task_manifest || !codeTaskManifestNormalize(taskRecord.task_manifest)) {
+    return { ok: false, active: false, repo, branch: record.branch, task_id: codeTaskId(record.task_id), checkpoint_failed: true, manifest_violation: true,
+      msg: "当前 Workbench 任务缺少有效的创建时锁定范围清单，已拒绝继续读取、审核、预览或写入；请清理后重新创建任务。" };
+  }
   if (record.preview_request_id && record.preview_status === "pending" && record.preview_mode === "pages") {
     const refreshed = await codeWorkbenchPagesPreviewRefresh(env, record);
     if (refreshed.ok && refreshed.changed) {
@@ -959,12 +963,10 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
   if (!codeTaskMatches(current.task_id, body.task_id)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝保存。" };
   const taskId = codeTaskId(current.task_id);
   if (!taskId) return { ok: false, checkpoint_failed: true, msg: "当前临时分支缺少有效 task_id，已拒绝写入。" };
-  if (typeof codeTaskLoad === "function") {
-    let taskRecord;
-    try { taskRecord = await codeTaskLoad(env, user, repo, taskId); }
-    catch { return { ok: false, checkpoint_failed: true, msg: "任务范围清单读取失败，已拒绝保存。" }; }
-    if (taskRecord && taskRecord.execution_mode === "ai_code" && !codeTaskManifestAllowsPath(taskRecord.task_manifest, path)) return { ok: false, status: 403, manifest_violation: true, msg: "文件路径不在该任务创建时锁定的 allowed_paths 中，已在 GitHub 写入前拒绝。" };
-  }
+  let taskRecord;
+  try { taskRecord = await codeTaskLoad(env, user, repo, taskId); }
+  catch { return { ok: false, checkpoint_failed: true, msg: "任务范围清单读取失败，已拒绝保存。" }; }
+  if (!taskRecord || !taskRecord.task_manifest || !codeTaskManifestAllowsPath(taskRecord.task_manifest, path)) return { ok: false, status: 403, manifest_violation: true, msg: "文件路径不在该任务创建时锁定的 allowed_paths 中，或任务缺少有效范围清单；已在 GitHub 写入前拒绝。" };
   const file = await codeGetFile(env, repo, path, branch);
   if (!file.ok || !file.exists) return { ok: false, msg: "读取当前临时分支文件失败：" + (file.msg || "文件不存在") };
   if (String(file.sha || "") !== String(body.sha)) return { ok: false, conflict: true, status: 409, current_sha: file.sha || "", msg: "文件已被其他操作修改；为防止覆盖，请重新读取后再保存" };
@@ -1140,10 +1142,10 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
     catch { return { ok: false, status: 403, manifest_violation: true, msg: "任务范围清单读取失败，已阻止合并。" }; }
     if (!taskRecord) return { ok: false, status: 403, manifest_violation: true, msg: "当前临时分支缺少可验证的任务记录，已阻止合并。" };
   }
-  const enforceManifest = !!(taskRecord && (taskRecord.execution_mode === "ai_code" || taskRecord.task_manifest));
-  if (taskRecord && taskRecord.execution_mode === "ai_code" && !taskRecord.task_manifest) {
-    return { ok: false, status: 403, manifest_violation: true, msg: "AI 代码任务缺少创建时锁定的范围清单，已阻止合并。" };
+  if (taskId && (!taskRecord || !taskRecord.task_manifest || !codeTaskManifestNormalize(taskRecord.task_manifest))) {
+    return { ok: false, status: 403, manifest_violation: true, msg: "Workbench 任务缺少创建时锁定的有效范围清单，已阻止合并。" };
   }
+  const enforceManifest = !!(taskRecord && taskRecord.task_manifest);
   const compareUrl = "https://api.github.com/repos/" + repo + "/compare/" + encodeURIComponent(record.baseBranch) + "..." + encodeURIComponent(record.branch);
   let compared = await codeGhApi(env, compareUrl);
   if (!compared.ok) return { ok: false, msg: "读取待合并改动失败：" + compared.msg };
