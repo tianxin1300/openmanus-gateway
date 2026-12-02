@@ -881,6 +881,9 @@ test("mobile file search filters paths and an unsaved file switch is cancelled w
   const readme = page.locator("#wb-file-list button").filter({ hasText: "README.md" });
   await readme.click();
   const editor = page.locator("#wb-editor textarea");
+  // Wait for the selected file to finish loading before filling the mobile textarea.
+  await expect(editor).toBeVisible();
+  await expect(editor).toHaveValue("# 聚合体\n\n原始说明。\n");
   const edited = "# 聚合体\n\n尚未保存的移动端修改。\n";
   await editor.fill(edited);
   await expect(page.locator("#wb-state")).toContainText("有未保存的修改");
@@ -935,6 +938,9 @@ test("mobile run verification stops when saving is cancelled", async ({ page }) 
   await page.locator("#wb-file-list button").filter({ hasText: "README.md" }).click();
 
   const editor = page.locator("#wb-editor textarea");
+  // Wait for the selected file to finish loading before filling the mobile textarea.
+  await expect(editor).toBeVisible();
+  await expect(editor).toHaveValue("# 聚合体\n\n原始说明。\n");
   const edited = "# 聚合体\n\n本次修改尚未保存。\n";
   await editor.fill(edited);
   await expect(page.locator("#wb-state")).toContainText("有未保存的修改");
