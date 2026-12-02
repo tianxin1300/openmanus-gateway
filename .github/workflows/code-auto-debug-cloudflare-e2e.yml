@@ -61,9 +61,10 @@ jobs:
           set -euo pipefail
           WORKER_NAME="openmanus-code-auto-debug-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           WORKER_TEST_TOKEN="$(openssl rand -hex 32)"
-          BOOTSTRAP_SECRET="$(openssl rand -hex 32)"
           SECRET_CANARY="$(openssl rand -hex 32)"
           echo "::add-mask::$SECRET_CANARY"
+          # Reuse the unique canary as the isolated bootstrap secret so the real credential is scanned.
+          BOOTSTRAP_SECRET="$SECRET_CANARY"
           echo "::add-mask::$WORKER_TEST_TOKEN"
           echo "::add-mask::$BOOTSTRAP_SECRET"
           echo "SECRET_CANARY=$SECRET_CANARY" >> "$GITHUB_ENV"
