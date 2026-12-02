@@ -2,12 +2,14 @@
 
 ## 2026-12-03 统一认知内核审计更新
 
-- 新增权威架构说明：[AGENTOS-COGNITIVE-ARCHITECTURE.md](./AGENTOS-COGNITIVE-ARCHITECTURE.md)。定义所有入口共享的 AgentRequest、ContextBuilder、记忆分层、模型预算、工具策略、任务状态、反思恢复与跨入口验收矩阵。
+- 新增权威架构说明：[AGENTOS-COGNITIVE-ARCHITECTURE.md](./AGENTOS-COGNITIVE-ARCHITECTURE.md)，记录入口审计、统一认知内核目标、上下文/记忆信任边界、权限分级和跨入口验收矩阵。
 - 当前 main 审计基线：`84b68614f22fac57f03f40ef39d712d88e9e126f`。
 - 审计结论：网页主聊天与飞书共用 `runWorkChat()`；Code Mode / Code Assist、OpenAI 兼容 API、Dify、定时任务各有独立路径，尚未形成全入口共享的认知链。
-- PR #371 的记忆桥接 head `d829783ab2afd4e938176e3a522444035b5b493c` 对应 CI Run `46920584693` 成功，但 PR 仍 open 且当前不可直接合并；不能把它的改动记为 main 已实现。
-- 本轮工作分支：`feat/agentos-unified-cognitive-kernel-20261203`；架构文档提交：`0ec6d83c6c3dea2fa3907092ad6b3111e282fe7b`。
-- 下一步不是继续给各入口分别拼提示词，而是抽取共享的上下文请求契约与 ContextBuilder，先接入 `runWorkChat()` 和 Code Mode，保持原有工具/审批/任务交付逻辑不变。
+- PR #371 已关闭并由 PR #377 替代；PR #377 当前 head `af4b631a74f7ca8d8175a3f924dc85eef79dda61`，base 为 main `84b68614f22fac57f03f40ef39d712d88e9e126f`，mergeable=true，尚未合并。
+- PR #377 已实现只读 `agentContextBuild()`，接入 `runWorkChat()`、`codeProject()`、`codeAssist()`；复用现有用户记忆、项目记忆和偏好，8,000 字符预算、敏感值脱敏、不可信历史边界；不新增 KV 写入。
+- 网页聊天仅将已认证 user ID 作为记忆身份；飞书记忆暂时关闭，等待 open_id 到账户 user_id 的显式映射，避免群成员共享同一 AGENT_USER。
+- 验证：最新 head Pages Preview 成功；Worker Builds 在 main 基线同样失败，属于既有红项且当前无可读构建日志。当前分支 JS 语法与共享上下文 helper 的动态隔离/预算/脱敏检查已通过；完整 test-project Node/Playwright workflow 尚未运行，不记为 PASS。真实模型跨入口验收未完成。
+- 本轮工作分支：`feat/agentos-unified-cognitive-kernel-20261203`；后续先接入 OpenAI 兼容 API，再处理飞书身份绑定和 Schedule/Dify/Issue Agent 适配；保留现有工具授权、Code Mode 审批与检查点链。
 
 
 > 本文为当前唯一权威交接快照。旧对话只作历史；所有状态以本文件中的 GitHub PR 状态、SHA、Actions run 和实际 main 文件为准。每次续作先刷新 main 与 PR API。已完成项只有在可复现回归或安全漏洞时重开。
