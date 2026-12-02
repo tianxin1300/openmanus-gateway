@@ -29,4 +29,12 @@ test('main push seeds the shared Playwright browser cache for PR and workflow_di
     assert.match(block, /github\.event_name == 'push'/, step + ' must seed cache on main push');
   }
   assert.doesNotMatch(testProject, /Save Playwright browser cache before branch preview dispatch/);
+  assert.match(branchPreview, /Ensure pinned Playwright package is available/);
+  assert.match(branchPreview, /p\.version === '1\.56\.1'/, 'reuse the pinned Playwright package when already installed');
+  assert.match(branchPreview, /Prepare Chromium runtime only when required/);
+  assert.match(branchPreview, /ldd "\$CHROMIUM_PATH"/, 'check Chromium runtime libraries before apt installation');
+  assert.match(branchPreview, /npx playwright install-deps chromium/, 'install OS dependencies only when missing');
+  assert.match(branchPreview, /npx playwright install chromium/, 'install only the browser used by branch preview');
+  assert.doesNotMatch(branchPreview, /webkit\.executablePath\(\)/, 'branch preview must not require or install WebKit');
+
 });
