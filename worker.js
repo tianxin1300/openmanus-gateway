@@ -2066,8 +2066,10 @@ function codeDeliveryEvidenceNormalize(value) {
 }
 function agToolCallNormalize(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const id = String(value.id || ""), type = String(value.type || "function"), fn = value.function;
-  if (!/^[A-Za-z0-9_-]{1,128}$/.test(id) || type !== "function" || !fn || typeof fn !== "object" || Array.isArray(fn)) return null;
+  const id = String(value.id || ""), type = String(value.type || ""), fn = value.function;
+  if (Object.keys(value).some(key => !["id", "type", "function"].includes(key)) ||
+      !/^[A-Za-z0-9_-]{1,128}$/.test(id) || type !== "function" || !fn || typeof fn !== "object" || Array.isArray(fn) ||
+      Object.keys(fn).some(key => !["name", "arguments"].includes(key))) return null;
   const name = String(fn.name || "");
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(name)) return null;
   let args;
