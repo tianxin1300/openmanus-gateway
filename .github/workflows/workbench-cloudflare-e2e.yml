@@ -54,11 +54,14 @@ jobs:
           KV_NAMESPACE_ID="$(printf '%s' "$KV_RESPONSE" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("success"), d.get("errors"); print(d["result"]["id"])')"
           WORKER_TEST_TOKEN="$(openssl rand -hex 32)"
           WORKBENCH_E2E_SECRET="$(openssl rand -hex 32)"
+          SECRET_CANARY="$(openssl rand -hex 32)"
+          echo "::add-mask::$SECRET_CANARY"
           # Register both generated credentials with the runner before they can
           # enter GITHUB_ENV, process environments, or any tool output.
           echo "::add-mask::$WORKER_TEST_TOKEN"
           echo "::add-mask::$WORKBENCH_E2E_SECRET"
           export WORKER_TEST_TOKEN
+          echo "SECRET_CANARY=$SECRET_CANARY" >> "$GITHUB_ENV"
           echo "WORKER_NAME=$WORKER_NAME" >> "$GITHUB_ENV"
           echo "KV_NAMESPACE_ID=$KV_NAMESPACE_ID" >> "$GITHUB_ENV"
           echo "WORKER_TEST_TOKEN=$WORKER_TEST_TOKEN" >> "$GITHUB_ENV"
@@ -128,7 +131,20 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
-        run: node tests/workbench-cloudflare-e2e.mjs
+        shell: bash
+        run: |
+          set -euo pipefail
+          E2E_OUTPUT=/tmp/secret-canary-e2e-output.log
+          set +e
+          node tests/workbench-cloudflare-e2e.mjs > "$E2E_OUTPUT" 2>&1
+          E2E_STATUS=$?
+          set -e
+          if ! node scripts/secret-canary-scan.mjs --paths "$E2E_OUTPUT"; then
+            echo "::error::E2E output failed secret-canary inspection; captured output was withheld."
+            exit 1
+          fi
+          cat "$E2E_OUTPUT"
+          exit "$E2E_STATUS"
 
       - name: Clean isolated Worker, Durable Objects, and KV
         if: always()
