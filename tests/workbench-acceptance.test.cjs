@@ -323,6 +323,12 @@ test('ACCEPTANCE WORKBENCH-PREVIEW-SCOPE-01: Workbench only exposes this reposit
 test('ACCEPTANCE PLAYWRIGHT-DEPS-01: browser OS dependency installation has a hard timeout and emits periodic diagnostics', () => {
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/test-project.yml'), 'utf8');
   assert.ok(workflow.includes("APT_SOURCE_FILES=()"));
+  assert.ok(workflow.includes('CHROMIUM_LDD_STATUS=$?'));
+  assert.ok(workflow.includes('WEBKIT_LDD_STATUS=$?'));
+  assert.ok(workflow.includes('Unable to inspect one or more Playwright browser executables with ldd.'));
+  assert.ok(workflow.includes('printf \'%s\\n%s\\n\' "$CHROMIUM_LDD" "$WEBKIT_LDD"'));
+  assert.ok(workflow.includes('set +e\\n          CHROMIUM_LDD='));
+
   assert.ok(workflow.includes('for source in "${APT_SOURCE_FILES[@]}"'));
   assert.ok(workflow.includes("if grep -Eq"));
   assert.ok(workflow.includes("sudo sed -E -i"));

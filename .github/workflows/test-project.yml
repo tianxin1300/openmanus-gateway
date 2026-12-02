@@ -119,8 +119,30 @@ jobs:
           set -euo pipefail
           CHROMIUM_PATH="$(node -e "process.stdout.write(require('@playwright/test').chromium.executablePath())")"
           WEBKIT_PATH="$(node -e "process.stdout.write(require('@playwright/test').webkit.executablePath())")"
+          for browser_path in "$CHROMIUM_PATH" "$WEBKIT_PATH"; do
+            if [ ! -x "$browser_path" ]; then
+              echo "::error::Playwright browser executable is missing or not executable: $browser_path" >&2
+              exit 1
+            fi
+          done
+          # ldd may return non-zero for a damaged or unsupported executable.
+          # Capture its status explicitly so errexit does not hide the diagnostic.
+          set +e
+          CHROMIUM_LDD="$(ldd "$CHROMIUM_PATH" 2>&1)"
+          CHROMIUM_LDD_STATUS=$?
+          WEBKIT_LDD="$(ldd "$WEBKIT_PATH" 2>&1)"
+          WEBKIT_LDD_STATUS=$?
+          set -e
+          echo "Chromium executable: $CHROMIUM_PATH (ldd exit $CHROMIUM_LDD_STATUS)"
+          printf '%s\n' "$CHROMIUM_LDD"
+          echo "WebKit executable: $WEBKIT_PATH (ldd exit $WEBKIT_LDD_STATUS)"
+          printf '%s\n' "$WEBKIT_LDD"
+          if [ "$CHROMIUM_LDD_STATUS" -ne 0 ] || [ "$WEBKIT_LDD_STATUS" -ne 0 ]; then
+            echo "::error::Unable to inspect one or more Playwright browser executables with ldd." >&2
+            exit 1
+          fi
           MISSING_LIBS="$(
-            { ldd "$CHROMIUM_PATH" 2>/dev/null; ldd "$WEBKIT_PATH" 2>/dev/null; } |
+            printf '%s\n%s\n' "$CHROMIUM_LDD" "$WEBKIT_LDD" |
               awk '/not found/ { print $1 }' | sort -u
           )"
           if [ -z "$MISSING_LIBS" ]; then
