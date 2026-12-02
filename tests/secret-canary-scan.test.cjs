@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const scanner = path.join(__dirname, '..', 'scripts', 'secret-canary-scan.mjs');
 
@@ -22,7 +23,8 @@ test('secret canary scanner fails closed when the canary or paths are missing', 
 test('scanner detects canary in stdout, stderr, JSON, exceptions, summaries, artifacts and PR-output captures', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'secret-canary-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const canary = 'canary-' + 'a'.repeat(64);
+  const canary = process.env.SECRET_CANARY || crypto.randomBytes(32).toString('hex');
+  assert.ok(canary.length >= 32, 'the test must use a real high-entropy canary');
   const surfaces = ['stdout.log', 'stderr.log', 'payload.json', 'exception.txt',
     'step-summary.md', 'artifact/report.bin', 'pr-output.txt'];
   for (const name of surfaces) {
