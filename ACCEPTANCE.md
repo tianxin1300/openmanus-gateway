@@ -1463,3 +1463,77 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - **结论：该红叉是 Cloudflare 对 Workbench E2E 临时分支构建的取消记录，不是 PR #314 的源码构建失败，也不能视为 PR #314 的 Workers Preview 验收失败。** 这是基于 build branch/SHA、构建日志和 E2E cleanup 日志的证据判断；没有证据表明需要改 PR 代码或生产配置。
 - PR #314 当前 head 为 `9391e067911ed1d627fb9c6e0f597fe19c84b7e0`，base 为 `6924365321b0c630ca5635408c4e723c8b849743`，保持 Open + Draft、mergeable=true。针对该最新 head 的 test-project run [46762444774](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46762444774) 已通过 Node tests 与 Build checks、Pages preview 和 readiness probe；四设备 Playwright 当时仍在执行，必须等完整 run 结束后再记最终结果。
 - 不改代码、不触发生产部署、不合并 PR。临时 E2E 分支的 Cloudflare build 取消不应通过改业务代码“修复”；如需后续消除噪音，应在专门工作项中调整 E2E 临时分支与 Cloudflare Builds 的触发/清理协调。
+
+
+## 2026-12-01 23:09 UTC — PR #314 合并后验收与 Cloudflare Build 只读诊断
+
+- PR [#314](https://github.com/tianxin1300/openmanus-gateway/pull/314) 已于 2026-12-01 合并，Squash merge commit：`d106010978df0667327077f36f098dff29e9d2ff`。PR head：`f5df876a7e3a89fec32ab17f238dbf969ac91f17`。
+- 合并后的 main 后续由诊断报告工作流生成提交 `796875966c049e8ad1b7c0e34f33389445e03123`（父提交为上述 PR #314 merge commit）；该报告提交不改变 PR #314 的代码结论。
+- 合并后 main test run [46765839905](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46765839905)：Node 测试 **709/709 pass、0 fail**，build checks success；report run [46765839794](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46765839794) success。注意 main push 事件中 Pages preview、四设备 Playwright、GitHub lifecycle E2E、Workbench merge E2E 均为 skipped，不能将本次 main run描述为完整设备 E2E 验收。
+- main Cloudflare Pages check success；本轮未手动触发 Worker/Pages 生产部署。PR #314 的 Cloudflare Workers Build 红叉对应 UUID `de245cc5-16a5-4e7c-8480-5c59f127a765`。通过仓库 Secret `CLOUDFLARE_API_TOKEN` 在 GitHub Actions 中只读查询 Cloudflare Builds API（不输出令牌）确认：`status=stopped`、`build_outcome=cancelled`；build metadata 对应临时分支 `e2e-workbench-merge-46763064065-1-base` 与 PR #314 head SHA，build 命令 `npm run build` 成功，随后执行 `npx wrangler preview` 并在 deploying 阶段结束时被取消。日志没有记录取消发起方/明确原因，因此只能定性为 Preview deploy 阶段 cancelled，不能推断是源码构建错误，也不能断言取消由临时分支清理触发。
+- 只读诊断临时 PR [#323](https://github.com/tianxin1300/openmanus-gateway/pull/323) 已关闭且未合并；其一次性诊断 workflow 已从诊断分支删除。诊断分支 Pages 自动预览不是生产部署。
+- PR #314 的代码交付已合并；Cloudflare Preview cancelled 记录已查明阶段，但取消发起方仍未知。此项不要求修改 PR #314 业务代码。
+
+
+### PR #319 Cloudflare Workers Build 复核补记（2026-12-01 23:12 UTC）
+
+- Build UUID `b5bbf101-da9c-4b55-be75-ccdc0a20c32b` 经仓库 Secret 只读查询 Cloudflare API 确认为 `stopped / cancelled`，不是 `npm run build` 失败。
+- 元数据指向临时分支 `e2e-workbench-merge-46764226040-1-base`、SHA `490b1e16ae1f9df24a41b98ec7b639c24e1eea6e`；`npm run build` 成功，随后 `npx wrangler preview` 在 deploying 阶段被取消。
+- PR #319 Workbench merge E2E 日志记录 23:02:16 已完成 disposable merge 与 cleanup；Cloudflare Build 于 23:02:06 创建、23:02:19 进入 deploying、23:02:40 停止。时间、临时分支名与 SHA 相符，强烈支持 Cloudflare 对已清理 E2E 临时分支的 Preview 构建自动取消这一解释；Cloudflare 没有提供取消发起者字段，故不声称已获得取消发起方的直接审计记录。
+- 因此 PR #319 的两个红叉分别为：Workbench E2E 检测到 main 并发变化；Cloudflare Workers Preview 对 disposable E2E branch 的构建被取消。两者都不是 PR #319 新增 secret mask / Wrangler secret 注入静态回归断言失败。PR #319 仍需解决真实秘密隔离覆盖缺口后再验收。
+
+
+### 第7项新增缺口与 PR #319 扩围（2026-12-01 23:14 UTC）
+
+- 全仓 14 个 Actions workflow 静态扫描发现 `.github/workflows/deploy-worker-preview.yml` 也生成 `goodToken` / `otherToken`，但旧顺序是先写 Cloudflare KV、再写 `GITHUB_ENV`，最后才注册 `add-mask`。
+- 已在 PR #319 临时分支将两个 token 的 `add-mask` 移到生成后、首次 KV 写入及 GITHUB_ENV 持久化之前；扩展 `tests/workbench-secret-isolation.test.cjs`，增加顺序回归断言。
+- 最新 head `c2ca08a668959e482bb7911da3b1e853d0fee63d` 的 test-project run [46767869132](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46767869132) 已完成 Node tests 与 Build checks；Playwright/后续 E2E 仍执行中，最终结果待定。
+- `.github/workflows/code-auto-debug-cloudflare-e2e.yml` 已静态核对：`WORKER_TEST_TOKEN` 与 `BOOTSTRAP_SECRET` 均在写入 `GITHUB_ENV` 前 mask，OpenRouter/GitHub 凭据通过 Wrangler secret stdin 注入；本次未发现同类 mask 顺序缺口。但这不替代完整 canary 输出面扫描。
+
+
+## 2026-12-02 00:14 UTC — PR #319 完整 CI 重验与秘密隔离状态
+
+- PR [#319](https://github.com/tianxin1300/openmanus-gateway/pull/319) 当前 head `c2ca08a668959e482bb7911da3b1e853d0fee63d`。test-project run [46767869132](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46767869132) 已完成且 job success：Node tests、Build checks、独立 Pages Preview HTTP 验证、Chromium iPhone 14、WebKit iPhone 14 / iPhone 13 Pro / iPad 9、GitHub PR lifecycle E2E、Workbench merge transaction E2E 均 success；不再沿用前一次 run 的 pending/skipped 状态。
+- Workbench merge transaction 原始日志证明：临时目标分支合并成功、双 parent/文件树/历史记录校验成功；CAS 并发冲突被拒绝且竞争提交未被覆盖；main SHA 未变化，临时 refs 已清理。
+- Cloudflare Pages PR Preview 成功；Cloudflare Workers PR Preview 评论记录该 head 已部署到独立 preview URL（非生产服务）。这不等于生产部署，也不代替 workflow_dispatch 的真实 Cloudflare runtime E2E。
+- 已复核 main 的 `.github/workflows/code-auto-debug-cloudflare-e2e.yml`：`WORKER_TEST_TOKEN` 与 `BOOTSTRAP_SECRET` 在写入 GITHUB_ENV 前 mask；Wrangler secret 经 stdin 注入。已复核 PR #319 分支的 `deploy-worker-preview.yml`：`goodToken` / `otherToken` 在 KV 写入及 GITHUB_ENV 前 mask。以上仍是静态路径核对，不是完整 canary 输出面扫描。
+- **第7项仍未完成、PR #319 仍 Draft 未合并**：缺唯一随机 canary 对 stdout/stderr/JSON/异常/step summary/artifact/PR 输出面的自动扫描与失败阻断证据；缺 workflow_dispatch 触发的真实 Cloudflare Worker + KV + Durable Object runtime E2E 与资源清理证据。
+- PR #324 的旧 test-project run [46767504337](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46767504337) 结论为 cancelled，不能算通过；本次文档更新后须以新 head 的检查结果重新验收。
+- 用户已澄清：先前复制粘贴带入的“PR #69 不动 / 不做生产部署”不是本轮约束，不应继续作为项目硬边界；是否修改 PR 或部署须按具体任务授权、风险和验证结果决定。此前审计文档中对应两条固定禁令已删除，保留先验证、再按需操作的正常门槛。
+
+## 2026-12-02 02:10 UTC — PR #319 秘密隔离闭环补记
+
+- PR #319 head `547539b8ed5571b409454692eb5aa87003416473`，Draft 未合并；无生产部署、无 `worker.js` 变更。
+- 当前实现以每次运行的随机高熵 canary 同时作为 Workbench auth secret / Code Auto Debug bootstrap secret；mask 后 export，Wrangler secret 经 stdin 注入，Wrangler 输出缓冲并先扫描再打印。
+- canary scanner 与 fixtures 覆盖 stdout、stderr、JSON、异常、Step Summary、Playwright/preview artifacts、PR payload；发布路径扫描通过前不上传 Artifact、不发布 PR 内容。Run [46788315488](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46788315488) 已扫描 208 个文件并通过，Artifact upload 成功；后续 run 因继续提交而取消，不能计为完整设备验收。
+- Workbench run [46788644810](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46788644810)：真实 Worker/KV/DO 110/110，通过；同一 run 的 intentional canary leak rejection、expected-failure probe、`if: always()` cleanup 与 fixture removal 验证通过。
+- Code Auto Debug run [46790995940](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46790995940)：真实 OpenRouter-backed auto-debug 修复、verification rerun、Workbench editor save/Run/Verify/discard 与临时资源 cleanup 通过；实际 bootstrap canary 未出现在捕获输出。
+- 当前 head `test-project` run [46792162282](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46792162282)：Node tests / Build / Pages Preview deploy / readiness success；Chromium iPhone 14 运行中，WebKit 三设备、artifact scan/upload、GitHub lifecycle、Workbench merge transaction 尚待结果。
+- 当前 head 另有 Workbench / Code Auto Debug runtime rerun；WorkBench readiness 额外探测业务实际使用的 `workbench:<repo>` Durable Object 与真实 KV，避免只预热测试专用 DO。第7项仍 OPEN，待当前 head 全部验收证据齐备后再销项。
+- 边界：未捕获且已实时输出的其它 Actions stdout 无法事后撤回；不能声称扫描了全部历史/已流出的 runner 日志。
+
+
+
+## 2026-12-02 — PR #319 最新真实验收状态
+
+- PR #319 当前 head：`b34b73399ce5fea2b82f26e566dc48391841e5fc`；仍 Open / Draft，未合并。
+- 最新 test-project run [46794694806](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46794694806) 尚在执行。已通过：Node tests、Build、Pages preview/readiness、Chromium iPhone 14、WebKit iPhone 14。WebKit iPhone 13 Pro 正在执行；iPad 9、输出扫描/Artifact、GitHub lifecycle、Workbench merge E2E 尚未完成。branch preview [46794767710](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46794767710) success。
+- 真实 Workbench Cloudflare E2E [46794538131](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46794538131)：Cloudflare KV 创建/写入受 HTTP 429 error 10048 当日免费额度限制，cleanup success，canary probe skipped；不是通过。
+- 真实 Code Auto Debug [46794541437](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46794541437)：Agent 修复验证已完成，但任务分支 Pages Functions 发布收到 Cloudflare Unknown internal error，导致 Preview HTTP 检查 skipped、整体失败；隔离 Worker/DO cleanup success。
+- 第7项秘密隔离不得标记完成：静态测试和部分输出扫描有进展，但两条真实 Cloudflare 运行仍分别被配额和 Pages Functions 发布错误阻断，尚未完成真实 canary 闭环验收。
+
+
+## 2026-12-02 02:34 UTC — PR #319 当前 head 验收结果
+
+- PR #319 head `b34b73399ce5fea2b82f26e566dc48391841e5fc` 的 test-project run [46794694806](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46794694806) 已完成且整体 success。
+- 通过项：Node tests、Build、Pages Preview/readiness、Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9、输出/summary/preview log secret scan、Artifact 上传（ID `15563997096`）、GitHub branch/PR lifecycle E2E、Workbench merge transaction GitHub API E2E。Workbench UI iPad 9 子套件 33/33 passed。
+- 同 head branch preview [46794767710](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46794767710) success。
+- 仍未通过/未完成的不是上述自动化主流程，而是两条真实 Cloudflare runtime：Workbench run [46794538131](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46794538131) 被 KV API 429 / error 10048 当日额度耗尽阻断（cleanup success，canary probe skipped）；Code Auto Debug run [46794541437](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46794541437) 在任务分支 Pages Functions 发布时遇到 Cloudflare `Unknown internal error occurred`，HTTP readiness skipped，临时 Worker/DO cleanup success。二者均不是成功的当前-head runtime 验收。
+- 因此第7项仍 OPEN，PR #319 仍 Draft / 未合并；不把自动化主流程 success 扩大解释为秘密隔离完整验收。
+- PR #324 最新 head `08639b46151023aafd27ea1cba40be2083ee28d9` 的 test-project [46795746336](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46795746336) 查询时仍 in_progress；其分支预览 [46795774344](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46795774344) 在 Wrangler Pages 部署调用收到 Cloudflare HTTP 503 `no healthy upstream`，部署后的 HTTP/Playwright 检查 skipped。此为 Cloudflare API 服务端可用性阻断，不是代码 Build 失败；最新 head 不可记为完整验收通过。
+- 本轮无 main 合并、无生产部署、无 `worker.js` 修改。
+
+
+## 2026-12-02 02:38 UTC — PR #319 最新 main 集成门禁
+
+PR #319 当前 base SHA 为 `6924365321b0c630ca5635408c4e723c8b849743`，当前 main 为 `796875966c049e8ad1b7c0e34f33389445e03123`，相差两个 main commits：PR #314 的 `d106010` 和诊断提交 `7968759`。PR #319 与 PR #314 都改动 `.github/scripts/issue-agent.mjs` 和 `tests/code-mode-providers.test.cjs`；PR #319 分支的 Issue Agent 仍为旧 Contents API 读取实现，main 已包含 Git Blob SHA 读取大文件的修复。因此 Run [46794694806](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46794694806) 的 success 仅对旧 base 成立，不能代表最新 main 集成后验收。必须先同步 main、解决重叠文件差异并重跑完整 CI，再判断秘密隔离 PR 是否具备合并条件。当前不合并 PR #319、不改 main、不部署生产。
