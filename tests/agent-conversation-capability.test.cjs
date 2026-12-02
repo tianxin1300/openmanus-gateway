@@ -13,6 +13,10 @@ function loadAgent({ responses = [], toolResult = { ok: true, text: 'READ_RESULT
   const parseStart = worker.indexOf('function fsAgentParse(');
   const parseEnd = worker.indexOf('function fsFixJson(', parseStart);
   const contextStart = worker.indexOf('async function agentContextBuild(env, input = {})');
+  const historyStart = worker.indexOf('function fsAgentHistoryMessages(');
+  const runStart = worker.indexOf('async function runWorkChat(o)');
+  const runEnd = worker.indexOf('function fsAgentSystem(cx)', runStart);
+  assert.ok(parseStart >= 0 && parseEnd > parseStart, 'fsAgentParse exists');
   assert.ok(contextStart >= 0 && historyStart > contextStart && runStart > historyStart, 'shared cognitive context and history helpers exist');
   assert.ok(runStart >= 0 && runEnd > runStart, 'runWorkChat exists');
 

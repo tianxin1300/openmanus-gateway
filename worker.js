@@ -9724,6 +9724,11 @@ async function runWorkChat(o) {
   // v99z：统一认知上下文附加在完整 system prompt 上；紧凑 fallback 也保留同一份记忆边界。
   const baseSystem = WORK_SYSTEM_PROMPT + workRuntime() + "\n\n" + fsAgentSystem(cx) + cognitive.systemPrompt;
   const msgs = [{ role: "system", content: baseSystem }, ...cognitive.history, { role: "user", content: text }];
+  let reply = "", direct = false, decided = false, awaiting = false, taskDone = false, taskNote = "", taskIntent = null, modelFail = "", bad = 0;
+  for (let step = 0; step < FS_AGENT_MAX_STEPS; step++) {
+    const left = cx.deadline - Date.now(); if (left < 3500) { modelFail = modelFail || "时间用完了"; break; }
+    const info = {}; let raw = await fsLLMMsgs(env, msgs, info, Math.min(18000, left - 5000), (x) => !!fsAgentParse(x));
+    if (!raw && !cx.steps.length && cx.deadline - Date.now() > 4000) {      // v99z：全体模型都没回出有效 JSON → 用最小 system（时间 + 工具表，不带长静态提示词）再试一次：大提示词压垮小模型、全员空回复时的兑底
       const info2 = {}, fallbackMsgs = [{ role: "system", content: fsAgentSystem(cx) + cognitive.systemPrompt }, ...cognitive.history, { role: "user", content: text }], raw2 = await fsLLMMsgs(env, fallbackMsgs, info2, Math.min(9000, cx.deadline - Date.now() - 1500), (x) => !!fsAgentParse(x));
       if (raw2) { raw = raw2; info.tried = info2.tried; info.from = info2.from; }
     }
