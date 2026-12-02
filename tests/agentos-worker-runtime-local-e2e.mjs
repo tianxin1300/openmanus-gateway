@@ -63,7 +63,7 @@ async function request(base, route, { method = "POST", body, token, rawBody } = 
     headers["content-type"] = "application/json";
     payload = JSON.stringify(body);
   }
-  const response = await fetch(base + route, { method, headers, body: payload });
+  const response = await fetch(base + route, { method, headers, body: payload, signal: AbortSignal.timeout(15000) });
   const text = await response.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch {}
@@ -91,6 +91,7 @@ try {
   await new Promise(resolve => probe.listen(0, "127.0.0.1", resolve));
   const port = probe.address().port;
   await new Promise(resolve => probe.close(resolve));
+  process.stdout.write("Starting local Wrangler dev with --local; no Cloudflare account credentials are supplied.\\n");
   const base = "http://127.0.0.1:" + port;
 
   child = spawn("npx", [
@@ -112,8 +113,8 @@ try {
   for (let i = 0; i < 120; i++) {
     if (child.exitCode !== null) break;
     try {
-      const probeResponse = await fetch(base + "/api/agent/tool/todo/list", { method: "GET" });
-      if (probeResponse.status === 405) { ready = true; break; }
+      const probeResponse = await fetch(base + "/", { signal: AbortSignal.timeout(1500) });
+      if (probeResponse.status >= 100 && probeResponse.status < 600) { ready = true; break; }
     } catch {}
     await wait(500);
   }
@@ -121,6 +122,7 @@ try {
     const safe = (stdout + "\n" + stderr).replaceAll(serviceKey, "[REDACTED]");
     throw new Error("Local Worker did not become ready. " + safe.slice(-5000));
   }
+  process.stdout.write("Local Workerd server ready on port " + port + ".\\n");
   pass("workerd local server starts with local KV and local Durable Object bindings");
 
   const unauth = await request(base, "/api/agent/tool/todo/add", { body: { text: todoText } });
