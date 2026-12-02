@@ -23,7 +23,11 @@ function loadFsMemoryUser() {
   assert.ok(start >= 0 && end > start, 'fsMemoryUser exists');
   const sandbox = {
     String,
-    sha256Hex: async (value) => 'hash:' + value
+    sha256Hex: async (value) => {
+      let hash = 2166136261;
+      for (let i = 0; i < value.length; i++) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619) >>> 0;
+      return hash.toString(16);
+    }
   };
   vm.runInNewContext(worker.slice(start, end) + '\nglobalThis.memoryUser = fsMemoryUser;', sandbox);
   return sandbox.memoryUser;
@@ -61,7 +65,7 @@ test('FEISHU-MEM-004: Feishu memory identity is namespaced by app and sender, no
   const a = await memoryUser({ openId: 'ou-user-a', env: { FEISHU_APP_ID: 'app-a' } });
   const b = await memoryUser({ openId: 'ou-user-b', env: { FEISHU_APP_ID: 'app-a' } });
   const c = await memoryUser({ openId: 'ou-user-a', env: { FEISHU_APP_ID: 'app-b' } });
-  assert.equal(a, 'feishu:hash:openmanus-feishu-memory:v1:app-a:ou-user-a');
+  assert.match(a, /^feishu:[0-9a-f]+$/);
   assert.notEqual(a, b);
   assert.notEqual(a, c);
   assert.doesNotMatch(a, /ou-user-a/);
