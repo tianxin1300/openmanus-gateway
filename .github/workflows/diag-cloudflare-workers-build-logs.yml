@@ -46,7 +46,14 @@ jobs:
           const lines = Array.isArray(logs.lines) ? logs.lines : [];
           const text = lines.map(item => Array.isArray(item) ? item.map(clean).join(' ') : clean(item));
           const matches = text.map((line, index) => ({ line, index })).filter(x => /error|failed|failure|exception|denied|not found|cannot|could not|✘/i.test(x.line));
-          const selected = matches.length ? matches.slice(-30) : text.slice(-30).map((line, index) => ({ line, index: text.length - Math.min(30, text.length) + index }));
+          const indexes = new Set();
+          if (matches.length) {
+            for (const match of matches.slice(-12)) {
+              for (let index = Math.max(0, match.index - 3); index <= Math.min(text.length - 1, match.index + 3); index++) indexes.add(index);
+            }
+          } else {
+            for (let index = Math.max(0, text.length - 30); index < text.length; index++) indexes.add(index);
+          }
           console.log('BUILD_LOG_LINES ' + JSON.stringify({ count: lines.length, truncated: !!logs.truncated, cursor_available: !!logs.cursor }));
-          for (const item of selected) console.log(`LOG ${item.index}: ${item.line}`);
+          for (const index of [...indexes].sort((a,b) => a-b)) console.log(`LOG ${index}: ${text[index]}`);
           NODE
