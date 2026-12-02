@@ -20,8 +20,8 @@ jobs:
       - name: Fetch build metadata and logs using GET only
         shell: bash
         env:
-          CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: \${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing CLOUDFLARE_API_TOKEN"; exit 1; }
@@ -29,7 +29,8 @@ jobs:
 
           SECRET_CANARY="$(openssl rand -hex 32)"
           echo "::add-mask::$SECRET_CANARY"
-          echo "SECRET_CANARY=$SECRET_CANARY" >> "$GITHUB_ENV"
+          export SECRET_CANARY
+echo "SECRET_CANARY=$SECRET_CANARY" >> "$GITHUB_ENV"
 
           OUT_DIR="$RUNNER_TEMP/cf-build-diagnostics"
           mkdir -p "$OUT_DIR"
@@ -83,9 +84,9 @@ jobs:
                       message = str(message)
                       if not re.search(r"error|failed|failure|exit|10067|10069|quota|limit|namespace|worker|wrangler|npm|node|build", message, re.I):
                           continue
-                      message = re.sub(r"(?i)Bearer\\s+\\S+", "Bearer [REDACTED]", message)
-                      message = re.sub(r"(?i)(token|secret|password|api[_-]?key)(\\s*[:=]\\s*)[^\\s,;]+", r"\\1\\2[REDACTED]", message)
-                      message = re.sub(r"\\b[A-Fa-f0-9]{64,}\\b", "[LONG_HEX_REDACTED]", message)
+                      message = re.sub(r"(?i)Bearer\s+\S+", "Bearer [REDACTED]", message)
+                      message = re.sub(r"(?i)(token|secret|password|api[_-]?key)(\s*[:=]\s*)[^\s,;]+", r"\1\2[REDACTED]", message)
+                      message = re.sub(r"\b[A-Fa-f0-9]{64,}\b", "[LONG_HEX_REDACTED]", message)
                       print("log=" + message[:1200], file=out)
               else:
                   for error in logs.get("errors", []):
