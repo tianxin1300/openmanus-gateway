@@ -172,7 +172,16 @@ jobs:
           PREVIEW_BRANCH="pr32-e2e-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           test "$PREVIEW_BRANCH" != "main"
           echo "PREVIEW_BRANCH=$PREVIEW_BRANCH" >> "$GITHUB_ENV"
-          npx wrangler pages deploy . --project-name zhineng --branch "$PREVIEW_BRANCH" --commit-dirty=true 2>&1 | tee /tmp/pages-preview-deploy.log
+          set +e
+          npx wrangler pages deploy . --project-name zhineng --branch "$PREVIEW_BRANCH" --commit-dirty=true > /tmp/pages-preview-deploy.log 2>&1
+          DEPLOY_STATUS=$?
+          set -e
+          if ! node ../scripts/secret-canary-scan.mjs --paths /tmp/pages-preview-deploy.log; then
+            echo "::error::Pages Preview deploy output failed secret-canary inspection; captured output was withheld."
+            exit 1
+          fi
+          cat /tmp/pages-preview-deploy.log
+          if [ "$DEPLOY_STATUS" -ne 0 ]; then exit "$DEPLOY_STATUS"; fi
           # Wrangler prints both a unique deployment URL ("Take a peek over at")
           # and a branch alias URL. Use the immutable deployment URL for E2E:
           # the branch alias can transiently return Cloudflare's Deployment Not Found
