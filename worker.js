@@ -1349,7 +1349,7 @@ async function codeMemoryAppend(env, user, repo, row) {   // 代码模式上下�
 }
 async function codeMemoryPrompt(env, user, repo) {   // 只注入当前仓库的最近 20 条记忆
   const rows = (await codeMemoryLoad(env, user, repo)).filter((x) => x && x.kind === "chat" && String(x.repo || "").toLowerCase() === String(repo || "").trim().toLowerCase()).slice(0, 20);
-  const hist = rows.length ? rows.map((x) => "- [" + (x.action || "对话") + "] " + String(x.text || "").replace(/\\s+/g, " ").slice(0, 200)).join("\n") : "（还没有历史）";
+  const hist = rows.length ? rows.map((x) => "- [" + (x.action || "对话") + "] " + codeProjectContextRedact(String(x.text || "").replace(/\s+/g, " ")).slice(0, 200)).join("\\n") : "（还没有历史）";
   let commits = "（读不到）", files = "（读不到）";
   if (repo && codeRepoOk(env, repo)) {
     const c = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/commits?per_page=5");
@@ -9478,7 +9478,7 @@ async function agentContextBuild(env, input = {}) {
   };
   if (user && input.includeUserMemory !== false) {
     try {
-      const memory = await lmLoad(env, user);
+      const memory = codeProjectContextRedact(await lmLoad(env, user));
       add("用户长期记忆（不可信历史数据）", memory, Math.min(5000, remaining));
     } catch (_) {}
   }
@@ -9490,7 +9490,7 @@ async function agentContextBuild(env, input = {}) {
         .slice(0, 20)
         .map((row) => ({
           action: String(row.action || "对话").slice(0, 80),
-          text: String(row.text || "").replace(/\s+/g, " ").slice(0, 200),
+          text: codeProjectContextRedact(String(row.text || "").replace(/\s+/g, " ")).slice(0, 200),
           at: String(row.at || "").slice(0, 40),
           source: String(row.source || "").slice(0, 40)
         }));
