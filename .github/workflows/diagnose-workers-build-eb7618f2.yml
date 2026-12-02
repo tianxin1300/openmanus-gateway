@@ -21,7 +21,7 @@ jobs:
           import json, os, re, urllib.request, urllib.error, hashlib
           token = os.environ.get("CLOUDFLARE_API_TOKEN", "")
           account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
-          build = "2857d180-0c72-411f-8132-daa4a362d8b7"
+          build = "e732623f-15bd-4d22-be28-e3a42428c0fb"
           if not token or not account:
               print("Cloudflare read-only diagnostic unavailable: required repository secret missing; values withheld.")
               raise SystemExit(0)
