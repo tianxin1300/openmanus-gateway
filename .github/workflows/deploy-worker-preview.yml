@@ -284,7 +284,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npx --yes wrangler@4.135.0 preview --config wrangler.preview.toml --name "$PREVIEW_NAME" --ignore-base-config --json > /tmp/worker-preview.json 2>&1
+          if ! npx --yes wrangler@4.135.0 preview --config wrangler.preview.toml --name "$PREVIEW_NAME" --ignore-base-config --json > /tmp/worker-preview.json 2>&1; then
+            echo "Wrangler Worker Preview creation failed; sanitized diagnostics follow:" >&2
+            sed -E 's/(Bearer[[:space:]]+)[^[:space:]]+/\\1[REDACTED]/Ig; s/([?&](token|key|secret|api_key)=)[^&[:space:]]+/\\1[REDACTED]/Ig' /tmp/worker-preview.json | tail -n 120 >&2
+            exit 1
+          fi
           cat /tmp/worker-preview.json
           PREVIEW_URL="$(node -e 'const fs=require("node:fs");const s=fs.readFileSync("/tmp/worker-preview.json","utf8");const start=s.indexOf("{\n  \"preview\":");if(start<0)throw new Error("Wrangler JSON result was not found");const d=JSON.parse(s.slice(start));const u=d.preview?.urls?.[0];if(!u)throw new Error("Wrangler did not return preview.urls[0]");process.stdout.write(u);')"
           case "$PREVIEW_URL" in https://*) ;; *) echo "Preview URL is not HTTPS" >&2; exit 1 ;; esac
