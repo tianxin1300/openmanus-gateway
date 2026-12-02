@@ -419,3 +419,5 @@
 - 进一步审查发现仅锁定 save/reject 路径仍不足以防止绕过：如果有人绕过 Workbench API，直接向 GitHub 临时分支提交任务清单之外的文件，原 merge coordinator 仍可能合并该文件。本批已在合并前读取任务 manifest，并对 compare diff 的 filename 与 previous_filename 双侧强制校验；审核拒绝后重新读取 diff 时再次检查，范围外改动 fail-closed。新增专项静态回归断言；相关隔离测试 harness 补入范围策略 stub。此项修复是第 1 项闭环所必需，不扩大功能范围。
 
 - 第七轮 Run 46893113810 的新失败集中在 WB-MERGE-01/02/03/05/06 的隔离 harness：manifest helper 已加载，但 helper 的 codeVerifyRef 依赖未注入，导致 ReferenceError。已定位为 tests/workbench-behavior.test.cjs 的通用 loadFunction sandbox 缺少 codeVerifyRef；补齐该依赖后重新跑同一完整工作流。生产 Worker 构建未报告错误。
+
+- 进一步收紧测试隔离：Workbench behavior 测试只验证其业务行为，不应把真实 manifest schema helper 再次嵌入每个单测 VM；manifest schema 和路径匹配已有 TASK-MANIFEST 专项真实 helper 测试。已将通用行为 harness 改为使用显式 scope stub，避免把测试 fixture 的 codeVerifyRef 依赖混入无关行为用例；不改变生产逻辑。
