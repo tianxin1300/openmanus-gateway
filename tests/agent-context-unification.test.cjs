@@ -98,3 +98,12 @@ test('UCK-CTX-005: web chat and code paths use the shared context builder; Feish
   assert.match(worker, /memoryUser:\s*user\s*\|\|\s*""/);
   assert.match(worker, /memoryUser:\s*""\s*,\s*channel:\s*"feishu"/);
 });
+
+
+test('UCK-CTX-006: OpenAI-compatible chat uses the same context builder for tool and plain-text turns', () => {
+  const calls = worker.match(/agentContextBuild\\(env, \\{ user: lmUser, channel: "openai_api", includeProjectMemory: false, includePreferences: false \\}\\)/g) || [];
+  assert.equal(calls.length, 2);
+  assert.doesNotMatch(worker, /lm0 = await lmLoad\\(env, lmUser\\)/);
+  assert.doesNotMatch(worker, /lm1 = await lmLoad\\(env, lmUser\\)/);
+  assert.match(worker, /lmSaveTurn\\(env, lmUser,/);
+});
