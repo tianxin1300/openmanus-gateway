@@ -73,7 +73,7 @@ test('WB3-CONTRACT-005: runtime E2E verifies main SHA and cleans all disposable 
 });
 
 
-test('WB3-CONTRACT-008: every mobile preview root navigation waits for the real Pages app', () => {
+test('WB3-CONTRACT-011: every mobile preview root navigation waits for the real Pages app', () => {
   assert.match(mobile, /async function gotoReadyPreview\(page\)/);
   assert.match(mobile, /waitForPagesPreview\(page, baseUrl/);
   assert.match(mobile, /attempts:\s*60/);
@@ -90,6 +90,10 @@ test('WB3-CONTRACT-009: Code Auto Debug retries transient chat-route readiness a
   assert.match(autoDebugE2E, /response\.text\(\)/);
   assert.match(autoDebugE2E, /replaceAll\(secret, '\[redacted-'/);
   assert.match(autoDebugE2E, /Worker API ' \+ path \+ ' returned HTTP/);
+});
+
+test('WB3-CONTRACT-012: project overview readiness retries transient generation responses', () => {
+  assert.match(autoDebugE2E, /api\('\/api\/code\/project-context\?repo=' \+ encodeURIComponent\(repo\), \{ retryTransient: true \}\)/);
 });
 
 test('WB3-CONTRACT-010: branch API retries only the transient Durable Object Worker-not-found response', () => {
