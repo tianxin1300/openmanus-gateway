@@ -44,6 +44,7 @@ function makeEnv() {
   const data = new Map();
   return {
     CODE_REPOS: 'owner/alpha,owner/beta',
+    writeCount: 0,
     KV: {
       async get(key, type) {
         const value = data.get(key);
@@ -51,7 +52,7 @@ function makeEnv() {
         if (type === 'json') { try { return JSON.parse(value); } catch { return null; } }
         return value;
       },
-      async put(key, value) { data.set(key, String(value)); },
+      async put(key, value) { this.writeCount += 1; data.set(key, String(value)); },
       async delete(key) { data.delete(key); }
     },
     data
@@ -159,6 +160,22 @@ test('RUN-ISOLATION-07: repo-less records are not persisted into a guessed proje
 test('RUN-ISOLATION-08: Durable Object watcher uses the same repo-scoped index writer', () => {
   assert.match(worker, /await codeRunIndexSave\(this\.env, user, record\)/);
   assert.match(worker, /codeRunLogKey\(runId, user, record\.repo\)/);
+});
+
+test('RUN-ISOLATION-11: unchanged /api/code/both polling does not write KV repeatedly', async () => {
+  const response = { ok: true, status: 200, data: { status: 'in_progress', conclusion: null, html_url: 'https://github.com/run/812345', head_sha: 'a'.repeat(40) } };
+  const f = loadRunFunctions(async () => response), env = makeEnv();
+  await env.KV.put('code:verify:user-1:both', JSON.stringify({
+    request_id: 'task-alpha', task_id: 'task-alpha', repo: 'owner/alpha', ref: 'feature/alpha',
+    kind: 'both', status: 'in_progress', state: 'running', conclusion: null,
+    runs: [{ kind: 'worker', workflow: 'deploy-worker.yml', run_id: '812345', status: 'in_progress', conclusion: null, run_url: response.data.html_url, head_sha: response.data.head_sha }]
+  }));
+  const afterSeed = env.writeCount;
+  await f.codeBothStatus(env, 'user-1');
+  const afterFirstRefresh = env.writeCount;
+  await f.codeBothStatus(env, 'user-1');
+  assert.equal(afterFirstRefresh, afterSeed + 4, 'first status snapshot persists its state, log, index and task record');
+  assert.equal(env.writeCount, afterFirstRefresh, 'identical follow-up poll performs no KV writes');
 });
 
 test('RUN-LIFECYCLE-01: task history exposes stable task identity and explicit lifecycle phase', async () => {

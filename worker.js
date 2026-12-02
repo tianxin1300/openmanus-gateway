@@ -1871,6 +1871,7 @@ async function codeBothStatus(env, user) {
   if (!old) return { ok: false, msg: "没有找到并行任务，请先点击「同时启动」" };
   const repo = old.repo || codeVerifyRepo(env), base = "https://api.github.com/repos/" + repo;
   const runs = Array.isArray(old.runs) ? old.runs : [];
+  const previousSnapshot = JSON.stringify({ runs: old.runs || [], state: old.state, status: old.status, conclusion: old.conclusion, failed_step: old.failed_step, error_lines: old.error_lines, logs: old.logs, preview_url: old.preview_url });
   for (const r of runs) {
     if (r.dispatch_error) {
       r.status = "completed"; r.conclusion = "failure";
@@ -1909,12 +1910,16 @@ async function codeBothStatus(env, user) {
   old.failed_step = failed ? (failed.failed_step || "") : "";
   old.error_lines = failed ? (failed.error_lines || []) : [];
   old.logs = old.error_lines;
-  old.updated_at = new Date().toISOString();
   old.preview_url = old.preview_url || "https://zhineng-et5.pages.dev";
-  if (env.KV) await env.KV.put(key, JSON.stringify(old), { expirationTtl: 86400 });
+  const currentSnapshot = JSON.stringify({ runs: old.runs || [], state: old.state, status: old.status, conclusion: old.conclusion, failed_step: old.failed_step, error_lines: old.error_lines, logs: old.logs, preview_url: old.preview_url });
+  const changed = previousSnapshot !== currentSnapshot;
+  if (changed) {
+    old.updated_at = new Date().toISOString();
+    if (env.KV) await env.KV.put(key, JSON.stringify(old), { expirationTtl: 86400 });
+    await codePersistRun(env, user, old);
+  }
   if (["success", "failure", "cancelled"].includes(state)) await codeRunnerLockCall(env, user, "release", { request_id: old.request_id, repo, ref: old.ref || "main" });
-  else await codeRunnerLockCall(env, user, "touch", { request_id: old.request_id, repo, ref: old.ref || "main", updated_at: old.updated_at });
-  await codePersistRun(env, user, old);
+  else await codeRunnerLockCall(env, user, "touch", { request_id: old.request_id, repo, ref: old.ref || "main", updated_at: old.updated_at || old.created_at || "" });
   return { ok: true, ...old, actions_url: old.run_url || ("https://github.com/" + repo + "/actions") };
 }
 
