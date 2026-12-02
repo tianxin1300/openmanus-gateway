@@ -505,3 +505,11 @@
 - PR #324 文档分支 head `08639b46151023aafd27ea1cba40be2083ee28d9`：test-project run [46795746336](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46795746336) 查询时 in_progress；branch preview [46795774344](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46795774344) 的 Wrangler Pages 部署调用失败，Cloudflare HTTP 503 `no healthy upstream`，后续 HTTP/Playwright readiness skipped。Node tests / Build 已成功；不要把 Cloudflare 服务端 503 当作源码错误。
 - 后续第一步：等 PR #324 当前 head run 结束并核对最终结论；PR #319 只在 Cloudflare 外部阻断可恢复时，重新运行真实 Workbench 与 Code Auto Debug runtime。不要重复触发 Workbench 以消耗已耗尽配额。
 - 目前无 main 合并、无生产部署、无 `worker.js` 修改。十项硬约束计数不得将 #239/#255/#259/#298 等基础能力 PR 与本轮完整验收项重复计数。
+
+
+## 2026-12-02 02:38 UTC — PR #319 集成前置条件
+
+- PR #319 base SHA `6924365321b0c630ca5635408c4e723c8b849743` 落后当前 main `796875966c049e8ad1b7c0e34f33389445e03123` 两个提交：PR #314 merge `d106010` 与诊断提交 `7968759`。
+- #319 与 #314 重叠修改 `.github/scripts/issue-agent.mjs` 和 `tests/code-mode-providers.test.cjs`。#319 分支仍有旧 Contents API 文件读取代码，main 已修复为 Git Tree / Blob SHA 读取。
+- #319 Run [46794694806](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46794694806) green 不覆盖最新 main 集成组合。合并前必须同步 main、审阅这两个文件的合并结果，并重跑完整 CI；不可直接合并。
+- 不要在没有真实 Cloudflare 运行时通过证据时关闭第7项；Cloudflare 429/503/internal error 先作为外部阻断，不猜测修改业务代码。
