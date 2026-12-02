@@ -32,7 +32,7 @@ test('TASK-MANIFEST-01: schema rejects empty, protected, duplicate and malformed
 test('TASK-MANIFEST-05: manifest schema rejects missing version, unknown fields and wrong field types', () => {
   const decl = worker.match(/^const codePathOk = .*;$/m)[0];
   const helpers = functionSource('codeTaskManifestNormalize', 'function codeTaskMatches(');
-  const box = run(decl + '\\n' + helpers + '\\nglobalThis.norm=codeTaskManifestNormalize;', {
+  const box = run(decl + '\n' + helpers + '\nglobalThis.norm=codeTaskManifestNormalize;', {
     codeVerifyRef: v => v === 'main' ? 'main' : '', codePathProtected: p => p === '.env'
   });
   assert.equal(box.norm({ ...manifest, version: undefined }), null);
