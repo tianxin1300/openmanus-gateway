@@ -375,3 +375,13 @@
 - 本轮没有修改 main、没有合并 PR #319、没有生产部署、没有修改 `worker.js`。
 - PR #324 文档分支当前 head `08639b46151023aafd27ea1cba40be2083ee28d9` 的 test-project run [46795746336](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46795746336) 在本次查询时仍 in_progress；其 branch preview run [46795774344](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46795774344) 的部署步骤失败，日志为 Cloudflare API HTTP 503 `no healthy upstream`，curl/Playwright readiness 因未取得 deployment URL 而 skipped。该失败发生在部署调用，不是 Node tests/Build 失败；不得将本轮文档 PR 的最新 head 记为完整通过。
 - 证据边界：捕获并扫描的输出与 Artifact 已验证；不能声称扫描了所有未被捕获包装、已实时流出的 Actions stdout。第7项的剩余真实 Cloudflare 运行与全输出面边界仍须在验收结论中明确列出。
+
+
+## 2026-12-02 02:38 UTC — PR #319 与最新 main 的集成基线核对
+
+- GitHub PR 元数据确认 PR #319 base SHA 为 `6924365321b0c630ca5635408c4e723c8b849743`，而当前 main 已前进到 `796875966c049e8ad1b7c0e34f33389445e03123`。
+- `compare_commits(main...PR319 head)` 显示 PR head 相对当前 main 为 ahead 77 / behind 2；落后的两个 main 提交分别为 PR #314 合并提交 `d106010978df0667327077f36f098dff29e9d2ff`（Cron Issue Agent Git Blob 上下文修复）和随后诊断提交 `7968759`。
+- PR #319 修改文件清单包含 `.github/scripts/issue-agent.mjs` 与 `tests/code-mode-providers.test.cjs`；PR #314 的 main 改动也涉及这两个文件。PR #319 分支当前 `.github/scripts/issue-agent.mjs` 仍显示旧 Contents API 读取实现，而 main 已使用 Git Tree blob SHA / Git Blob API 读取大文件。
+- 这是必须处理的集成基线差异：PR #319 的 Run [46794694806](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46794694806) success 只证明其旧 base 上的测试通过，不能代替将最新 main 的 #314 修复与 PR #319 秘密隔离改动集成后的测试。
+- PR #319 当前仍 mergeable=true，但不可仅凭 mergeable 认定语义无冲突或合并后功能无回归。下一步须先把最新 main 两个提交纳入隔离分支并解决 `.github/scripts/issue-agent.mjs`、测试文件的真实合并差异，再重跑完整 CI；在此之前不合并 PR #319。
+- 本轮未修改 PR #319、未改 main、未合并、未部署生产。
