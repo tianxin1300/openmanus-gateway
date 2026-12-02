@@ -259,7 +259,8 @@ jobs:
 
       - name: Scan summaries, Playwright outputs and preview logs before artifact publication
         id: scan-artifacts
-        if: always()
+        # Push runs do not create PR preview or Playwright output paths.
+        if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
         shell: bash
         run: |
           set -euo pipefail
