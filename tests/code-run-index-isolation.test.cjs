@@ -175,7 +175,7 @@ test('RUN-ISOLATION-11: unchanged /api/code/both polling does not write KV repea
   await f.codeBothStatus(env, 'user-1');
   const afterFirstRefresh = env.writeCount;
   await f.codeBothStatus(env, 'user-1');
-  assert.equal(afterFirstRefresh, afterSeed + 4, 'first status snapshot persists its state, log, index and task record');
+  assert.equal(afterFirstRefresh, afterSeed + 3, 'first status snapshot persists the changed status and run history records');
   assert.equal(env.writeCount, afterFirstRefresh, 'identical follow-up poll performs no KV writes');
 });
 
