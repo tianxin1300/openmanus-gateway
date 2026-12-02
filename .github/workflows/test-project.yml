@@ -149,6 +149,8 @@ jobs:
             if kill -0 "$install_pid" 2>/dev/null; then
               echo "::notice::Playwright OS dependency installation is still running; latest output:"
               tail -n 20 "$INSTALL_LOG" || true
+              echo "::notice::APT/dpkg process snapshot:"
+              ps -eo pid,etime,stat,comm,args | grep -E '[a]pt-get|[d]pkg|[p]laywright' | tail -n 12 || true
             fi
           done
           set +e
