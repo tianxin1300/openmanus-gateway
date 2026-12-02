@@ -401,3 +401,5 @@
 - 本批在独立分支 fix/task-manifest-merge-enforcement-20261202 补上服务端合并门禁：按 branch record 的 task_id 读取同一用户/仓库任务记录；任务记录缺失时 fail-closed；AI 任务缺少 manifest 时 fail-closed；对首次 compare diff 的 filename 与 previous_filename 双侧检查；用户拒绝文件后重新读取 compare diff 时再次检查，防止两次读取间出现越界文件。
 - 新增四个行为测试：越界文件直达临时分支、rename 来源路径越界、拒绝文件后的 diff 注入、AI 任务 manifest 缺失。没有放宽现有路径/受保护文件检查，也没有改变普通非 AI Workbench 任务的现有行为。
 - 当前状态：代码与测试已提交到独立分支，等待同一 SHA 的完整 CI 和独立 Preview；第 1 项仍未整体销项，手动 Workbench 任务创建时的 manifest 生成/锁定缺口仍待后续批次。
+
+- 首轮 PR #367 Node CI（Run 46913255135）751 项中 750 通过、1 项失败。唯一失败为 ACCEPTANCE IDEMPOTENCY-01：测试隔离环境未模拟新合并门禁读取的既有任务记录，导致非 AI 手动任务测试被误判为“任务记录缺失”。生产逻辑按设计 fail-closed；已在该测试 harness 中补入真实语义的普通 Workbench 任务记录 stub，不放宽生产门禁。等待新 SHA 全量重跑。
