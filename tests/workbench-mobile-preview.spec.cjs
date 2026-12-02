@@ -10,22 +10,22 @@ async function mobileCase(id, input, operation, expected, failureRule, run) {
 
 // Layout checks intentionally bypass the login overlay, matching the isolated UI suite.
 // This does not mock Worker APIs or claim to test authentication.
+async function gotoReadyPreview(page) {
+  const baseUrl = process.env.PLAYWRIGHT_BASE_URL;
+  if (!baseUrl) throw new Error('PLAYWRIGHT_BASE_URL is required for mobile preview checks.');
+  const { waitForPagesPreview } = await import('../scripts/pages-preview-readiness.mjs');
+  const ready = await waitForPagesPreview(page, baseUrl, {
+    attempts: 60,
+    intervalMs: 2000,
+    requiredConsecutiveSuccesses: 2,
+    navigationTimeoutMs: 10000
+  });
+  expect(ready.ready, 'Pages Preview must serve the real app before mobile assertions (' + ready.attempts + ' attempts).').toBe(true);
+}
+
 async function openMobileWorkbench(page) {
   await page.addInitScript(() => localStorage.setItem('openmanus_token', 'playwright-mobile-token'));
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
-  // Cloudflare Pages can briefly serve its deployment placeholder on a fresh preview.
-  // Reuse the same bounded readiness probe as the main Workbench UI suite.
-  if (await page.locator('#wb-open').count() === 0) {
-    const { waitForPagesPreview } = await import('../scripts/pages-preview-readiness.mjs');
-    const ready = await waitForPagesPreview(page, page.url(), {
-      attempts: 12,
-      intervalMs: 5000,
-      requiredConsecutiveSuccesses: 2
-    });
-    if (!ready.ready) {
-      throw new Error(`Pages Preview did not recover after navigation (${ready.attempts} attempts).`);
-    }
-  }
+  await gotoReadyPreview(page);
   await expect(page.locator('#wb-open')).toBeAttached();
   await page.addStyleTag({ content: '#auth-mask { display: none !important; }' });
   await page.evaluate(() => {
@@ -40,7 +40,7 @@ async function openMobileWorkbench(page) {
 
 test('WB3-MOBILE-003: document root does not overflow device width', async ({ page }) => {
   await mobileCase('WB3-MOBILE-003',{viewport:'configured iPhone/iPad profile'},'measure documentElement clientWidth and scrollWidth','scrollWidth <= clientWidth + 1','root introduces horizontal page overflow',async()=>{
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await gotoReadyPreview(page);
     const dimensions=await page.evaluate(()=>({viewport:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));
     expect(dimensions.scroll).toBeLessThanOrEqual(dimensions.viewport+1);
   });
@@ -48,7 +48,7 @@ test('WB3-MOBILE-003: document root does not overflow device width', async ({ pa
 
 test('WB3-MOBILE-004: body does not create a horizontal scroll lane', async ({ page }) => {
   await mobileCase('WB3-MOBILE-004',{viewport:'configured iPhone/iPad profile'},'measure body scrollWidth against window.innerWidth','body width <= viewport + 1','body content exceeds device width',async()=>{
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await gotoReadyPreview(page);
     const dimensions=await page.evaluate(()=>({viewport:window.innerWidth,body:document.body.scrollWidth}));
     expect(dimensions.body).toBeLessThanOrEqual(dimensions.viewport+1);
   });
@@ -56,7 +56,7 @@ test('WB3-MOBILE-004: body does not create a horizontal scroll lane', async ({ p
 
 test('WB3-MOBILE-005: workbench open control is present and reachable', async ({ page }) => {
   await mobileCase('WB3-MOBILE-005',{selector:'#wb-open'},'locate control and measure its rendered bounds','one visible control fully inside viewport','control absent, hidden, or clipped outside viewport',async()=>{
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await gotoReadyPreview(page);
     const open=page.locator('#wb-open');
     await expect(open).toHaveCount(1);
     const rect=await open.boundingBox();
@@ -68,7 +68,7 @@ test('WB3-MOBILE-005: workbench open control is present and reachable', async ({
 
 test('WB3-MOBILE-006: workbench root is mounted and width-constrained', async ({ page }) => {
   await mobileCase('WB3-MOBILE-006',{selector:'#wb'},'measure workbench root width and internal scroll width','root and content do not exceed viewport','workbench root or its content forces horizontal overflow',async()=>{
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await gotoReadyPreview(page);
     const root=page.locator('#wb');
     await expect(root).toHaveCount(1);
     const result=await root.evaluate(el=>({width:el.getBoundingClientRect().width,scroll:el.scrollWidth,client:el.clientWidth,viewport:document.documentElement.clientWidth}));
@@ -79,7 +79,7 @@ test('WB3-MOBILE-006: workbench root is mounted and width-constrained', async ({
 
 test('WB3-MOBILE-007: preview frame is mounted and width-constrained', async ({ page }) => {
   await mobileCase('WB3-MOBILE-007',{selector:'#wb-preview'},'measure preview iframe and parent widths','iframe width <= parent width + 1','preview iframe expands beyond its parent',async()=>{
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await gotoReadyPreview(page);
     const frame=page.locator('#wb-preview');
     await expect(frame).toHaveCount(1);
     const result=await frame.evaluate(el=>({width:el.getBoundingClientRect().width,parent:el.parentElement.getBoundingClientRect().width}));
@@ -89,7 +89,7 @@ test('WB3-MOBILE-007: preview frame is mounted and width-constrained', async ({ 
 
 test('WB3-MOBILE-008: primary workbench control has usable touch dimensions', async ({ page }) => {
   await mobileCase('WB3-MOBILE-008',{selector:'#wb-open'},'measure primary open button hit area','width and height >= 28 CSS px','primary control is too small to tap reliably',async()=>{
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await gotoReadyPreview(page);
     const rect=await page.locator('#wb-open').boundingBox();
     expect(rect).not.toBeNull();
     expect(rect.width).toBeGreaterThanOrEqual(28);
@@ -99,7 +99,7 @@ test('WB3-MOBILE-008: primary workbench control has usable touch dimensions', as
 
 test('WB3-MOBILE-009: page can scroll vertically to its final content', async ({ page }) => {
   await mobileCase('WB3-MOBILE-009',{viewport:'configured iPhone/iPad profile'},'scroll window to document bottom and read scroll position','scrollY + innerHeight reaches scrollHeight','bottom content cannot be reached by vertical scrolling',async()=>{
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await gotoReadyPreview(page);
     const before=await page.evaluate(()=>document.documentElement.scrollHeight);
     await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
     const position=await page.evaluate(()=>({y:window.scrollY,height:document.documentElement.scrollHeight,viewport:window.innerHeight}));
@@ -111,7 +111,7 @@ test('WB3-MOBILE-009: page can scroll vertically to its final content', async ({
 test('WB3-MOBILE-010: narrow 320px viewport still has no horizontal overflow', async ({ page }) => {
   await mobileCase('WB3-MOBILE-010',{viewport:{width:320,height:720}},'resize real preview page to 320x720 and measure root overflow','scrollWidth <= clientWidth + 1','narrow viewport produces horizontal overflow',async()=>{
     await page.setViewportSize({width:320,height:720});
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await gotoReadyPreview(page);
     const dimensions=await page.evaluate(()=>({viewport:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));
     expect(dimensions.scroll).toBeLessThanOrEqual(dimensions.viewport+1);
   });
