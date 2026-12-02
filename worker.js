@@ -1960,12 +1960,19 @@ const CODE_TASK_ID_RE = /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/;
 function codeTaskId(value) { const id = String(value || "").trim(); return CODE_TASK_ID_RE.test(id) ? id : ""; }
 function codeNewTaskId() { return "task-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + rand(16)); }
 function codeTaskManifestNormalize(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value) || Number(value.version || 1) !== 1) return null;
-  const objective = String(value.objective || "").replace(/\s+/g, " ").trim();
-  const allowed = Array.isArray(value.allowed_paths) ? value.allowed_paths.map(path => String(path || "").trim()) : [];
-  const outputs = Array.isArray(value.expected_outputs) ? value.expected_outputs.map(item => String(item || "").trim()).filter(Boolean) : [];
-  const checks = Array.isArray(value.exit_checks) ? value.exit_checks.map(item => String(item || "").trim()).filter(Boolean) : [];
-  const baseRef = codeVerifyRef(value.base_ref || "main");
+  if (!value || typeof value !== "object" || Array.isArray(value) || value.version !== 1) return null;
+  const allowedKeys = new Set(["version", "objective", "base_ref", "allowed_paths", "expected_outputs", "exit_checks", "created_at"]);
+  if (Object.keys(value).some(key => !allowedKeys.has(key))) return null;
+  if (typeof value.objective !== "string" || typeof value.base_ref !== "string" ||
+      !Array.isArray(value.allowed_paths) || value.allowed_paths.some(path => typeof path !== "string") ||
+      !Array.isArray(value.expected_outputs) || value.expected_outputs.some(item => typeof item !== "string") ||
+      !Array.isArray(value.exit_checks) || value.exit_checks.some(item => typeof item !== "string")) return null;
+  if (value.created_at !== undefined && (typeof value.created_at !== "string" || !Number.isFinite(Date.parse(value.created_at)))) return null;
+  const objective = value.objective.replace(/\s+/g, " ").trim();
+  const allowed = value.allowed_paths.map(path => path.trim());
+  const outputs = value.expected_outputs.map(item => item.trim()).filter(Boolean);
+  const checks = value.exit_checks.map(item => item.trim()).filter(Boolean);
+  const baseRef = codeVerifyRef(value.base_ref);
   if (!objective || objective.length > 500 || !baseRef || !allowed.length || allowed.length > 80 || new Set(allowed).size !== allowed.length || allowed.some(path => !codePathOk(path) || codePathProtected(path)) || !outputs.length || outputs.length > 20 || outputs.some(item => item.length > 300) || !checks.length || checks.length > 20 || checks.some(item => item.length > 300)) return null;
   return { version: 1, objective, base_ref: baseRef, allowed_paths: [...allowed].sort(), expected_outputs: outputs, exit_checks: checks };
 }
