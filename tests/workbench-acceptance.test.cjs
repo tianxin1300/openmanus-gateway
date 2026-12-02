@@ -320,20 +320,20 @@ test('ACCEPTANCE WORKBENCH-PREVIEW-SCOPE-01: Workbench only exposes this reposit
 });
 
 
-test('ACCEPTANCE PLAYWRIGHT-DEPS-01: browser OS dependency installation has a hard timeout and emits periodic diagnostics', () => {
+test('ACCEPTANCE PLAYWRIGHT-DEPS-01: browser OS dependency installation has a hard timeout and inspects real browser binaries', () => {
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/test-project.yml'), 'utf8');
   assert.ok(workflow.includes("APT_SOURCE_FILES=()"));
   assert.ok(workflow.includes('CHROMIUM_LDD_STATUS=$?'));
-  assert.ok(workflow.includes('WEBKIT_LDD_STATUS=$?'));
+  assert.ok(workflow.includes('WEBKIT_LDD_STATUS=0'));
   assert.ok(workflow.includes('minibrowser-wpe/bin/MiniBrowser'));
   assert.ok(workflow.includes('minibrowser-gtk/bin/MiniBrowser'));
   assert.ok(workflow.includes('No executable WebKit MiniBrowser binary was found beside pw_run.sh.'));
   assert.ok(workflow.includes('WEBKIT_LDD_FILE=/tmp/playwright-webkit-ldd.log'));
-  assert.ok(workflow.includes('Unable to inspect one or more Playwright browser executables with ldd.'));
-  assert.ok(workflow.includes('printf \'%s\\n%s\\n\' "$CHROMIUM_LDD" "$WEBKIT_LDD"'));
+  assert.ok(workflow.includes('ldd "$browser_path" >> "$WEBKIT_LDD_FILE"'));
+  assert.ok(workflow.includes('Unable to inspect one or more Playwright browser binaries with ldd.'));
+  assert.ok(workflow.includes('for browser_path in "${WEBKIT_BINARIES[@]}"'));
   assert.ok(workflow.includes('set +e'));
   assert.ok(workflow.indexOf('set +e', workflow.indexOf('WEBKIT_PATH=')) < workflow.indexOf('CHROMIUM_LDD='));
-
   assert.ok(workflow.includes('for source in "${APT_SOURCE_FILES[@]}"'));
   assert.ok(workflow.includes("if grep -Eq"));
   assert.ok(workflow.includes("sudo sed -E -i"));
@@ -343,8 +343,8 @@ test('ACCEPTANCE PLAYWRIGHT-DEPS-01: browser OS dependency installation has a ha
   assert.ok(workflow.includes("azure.archive.ubuntu.com"));
   assert.ok(workflow.includes("No apt source file found to normalize"));
   assert.match(workflow, /timeout --signal=TERM --kill-after=30s 12m npx playwright install-deps chromium webkit/);
-  assert.match(workflow, /while kill -0 "\$install_pid"/);
-  assert.match(workflow, /tail -n 20 "\$INSTALL_LOG"/);
+  assert.match(workflow, /while kill -0 "\\$install_pid"/);
+  assert.match(workflow, /tail -n 20 "\\$INSTALL_LOG"/);
   assert.ok(workflow.includes('APT/dpkg process snapshot'));
   assert.ok(workflow.includes('/var/log/apt/term.log'));
   assert.match(workflow, /Playwright OS dependency installation failed or exceeded 12 minutes/);
