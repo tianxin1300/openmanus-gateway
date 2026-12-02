@@ -593,3 +593,6 @@
 - 完整日志确认唯一失败仍为 `TOOL-POLICY-007`，错误 `SyntaxError: Invalid or unexpected token`，发生在 `tests/agent-tool-policy.test.cjs:76` 的 `vm.runInNewContext`。根因是测试夹具拼接 VM 源码时写成 `'\\\\n'`，实际注入字面量反斜线+n，而不是换行，Worker 业务代码不是失败根因。
 - 已只修测试夹具为真实换行拼接，提交 `a79b4717601de7bdd2d871ee0da44ab03c51fbef`；未重跑旧失败 SHA，未改 Worker 业务逻辑。新 head 的完整 Actions 必须重新验证，当前不得记 PASS。
 - PR #385 当前仍未合并；本轮仍未完成任务级 repo/ref/path/network-host 策略与真实 Worker 反绕过证明。第 3 项保持整改中，十项基线仍为 2/10 已核消、8/10 整改中。
+
+
+- 第二轮新 head CI（Run `46990740633`，Job `143856712102`）仍在 `TOOL-POLICY-007` 失败，错误为 `SyntaxError: Invalid or unexpected token`；810/811 通过、0 skipped。检查当前测试源码后，不能将其归因于转义字符（分隔符实际为单个 `\\n`）。已将 VM 装载改为从策略 helper 到 executor 结束的一段连续源码，去掉人为拼接两个切片的边界；本次只改测试 harness，不动 Worker 业务逻辑。待新 SHA 重跑确认，旧 SHA 不重跑。
