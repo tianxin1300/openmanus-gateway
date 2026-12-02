@@ -1,0 +1,89 @@
+name: Inspect Cloudflare Workers build (read-only)
+on:
+  push:
+    branches:
+      - diagnostics/inspect-worker-build-eb7618f2-20261202
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read build metadata and classify logs without printing raw output
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, re, urllib.request, urllib.error, hashlib
+          token = os.environ.get("CLOUDFLARE_API_TOKEN", "")
+          account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
+          build = "eb7618f2-7d88-46f7-843d-599df17d5aff"
+          if not token or not account:
+              print("Cloudflare read-only diagnostic unavailable: required repository secret missing; values withheld.")
+              raise SystemExit(0)
+          base = "https://api.cloudflare.com/client/v4"
+          headers = {"Authorization": "Bearer " + token, "Accept": "application/json"}
+          def get(path):
+              req = urllib.request.Request(base + path, headers=headers, method="GET")
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as res:
+                      data = json.loads(res.read().decode("utf-8"))
+                      return res.status, data
+              except urllib.error.HTTPError as e:
+                  return e.code, None
+              except Exception as e:
+                  print("GET failed:", type(e).__name__)
+                  return 0, None
+          status, payload = get(f"/accounts/{account}/builds/builds/{build}")
+          print("Build detail HTTP:", status)
+          if not payload or not payload.get("success"):
+              print("Build detail unavailable; API error contents withheld.")
+              raise SystemExit(0)
+          item = payload.get("result") or {}
+          meta = item.get("build_trigger_metadata") or {}
+          safe = {
+              "build_uuid": item.get("build_uuid"),
+              "status": item.get("status"),
+              "build_outcome": item.get("build_outcome"),
+              "created_on": item.get("created_on"),
+              "modified_on": item.get("modified_on"),
+              "branch": meta.get("branch"),
+              "commit_hash": meta.get("commit_hash"),
+              "trigger_source": meta.get("build_trigger_source"),
+              "root_directory": meta.get("root_directory")
+          }
+          print("Build metadata:", json.dumps(safe, ensure_ascii=False))
+          log_status, log_payload = get(f"/accounts/{account}/builds/builds/{build}/logs")
+          print("Build logs HTTP:", log_status)
+          if not log_payload or not log_payload.get("success"):
+              print("Build logs unavailable; raw API response withheld.")
+              raise SystemExit(0)
+          result = log_payload.get("result") or {}
+          rows = result.get("lines") or []
+          categories = {
+              "wrangler_error": re.compile(r"wrangler.*(error|failed)|✘\\s*\\[ERROR\\]", re.I),
+              "npm_error": re.compile(r"npm ERR!|npm error", re.I),
+              "permission": re.compile(r"permission denied|unauthorized|forbidden|HTTP 401|HTTP 403", re.I),
+              "missing_input": re.compile(r"not found|missing .*?(file|module|script)|cannot find", re.I),
+              "timeout": re.compile(r"timed? out|timeout|deadline exceeded", re.I),
+              "generic_error": re.compile(r"\\b(error|failed|failure|exception)\\b", re.I)
+          }
+          counts = {key: 0 for key in categories}
+          line_numbers = {key: [] for key in categories}
+          for index, row in enumerate(rows, 1):
+              message = str(row[-1] if isinstance(row, list) and row else row)
+              for key, pattern in categories.items():
+                  if pattern.search(message):
+                      counts[key] += 1
+                      if len(line_numbers[key]) < 8:
+                          line_numbers[key].append(index)
+          print("Log line count:", len(rows), "truncated:", bool(result.get("truncated")))
+          print("Error categories:", json.dumps({k: {"count": counts[k], "line_numbers": line_numbers[k]} for k in categories if counts[k]}, ensure_ascii=False))
+          digest = hashlib.sha256("\\n".join(str(row) for row in rows).encode()).hexdigest()
+          print("Log fingerprint SHA256:", digest)
+          print("Raw build logs were not printed. API operations were GET only; no deployment, settings, or resources were changed.")
+          PY
