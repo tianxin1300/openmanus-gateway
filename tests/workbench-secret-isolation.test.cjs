@@ -164,7 +164,7 @@ test('both Cloudflare E2E workflows wait/retry transient secret registration and
     const deployCount = source.split(deployCommand).length - 1;
     assert.ok(deployAt >= 0 && secretAt > deployAt, config + ' must create the Worker before secret injection');
     assert.equal(deployCount, 1, config + ' must not perform a redundant deploy after secret put');
-    assert.ok(source.includes('for attempt in 1 2 3 4 5; do'), config + ' must use bounded retries');
+    assert.ok(source.includes('for attempt in {1..30}; do'), config + ' must use bounded retries');
     assert.ok(source.includes('10007|This Worker does not exist on your account'), config + ' must retry only the transient missing-Worker error');
     const scanAt = source.indexOf('node scripts/secret-canary-scan.mjs --paths "$log_file"');
     const catAt = source.indexOf('cat "$log_file"', scanAt);
