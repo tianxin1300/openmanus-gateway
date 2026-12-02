@@ -130,10 +130,10 @@ jobs:
           echo "Missing browser runtime libraries:"
           printf '%s\n' "$MISSING_LIBS"
           APT_SOURCE_FILES=()
-          [ -f /etc/apt/apt-mirrors.txt ] && APT_SOURCE_FILES+=(/etc/apt/apt-mirrors.txt)
-          [ -f /etc/apt/sources.list ] && APT_SOURCE_FILES+=(/etc/apt/sources.list)
+          if [ -f /etc/apt/apt-mirrors.txt ]; then APT_SOURCE_FILES+=(/etc/apt/apt-mirrors.txt); fi
+          if [ -f /etc/apt/sources.list ]; then APT_SOURCE_FILES+=(/etc/apt/sources.list); fi
           for source in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
-            [ -f "$source" ] && APT_SOURCE_FILES+=("$source")
+            if [ -f "$source" ]; then APT_SOURCE_FILES+=("$source"); fi
           done
           if [ "${#APT_SOURCE_FILES[@]}" -gt 0 ]; then
             sudo sed -E -i 's#([[:alnum:]-]+)\.ec2\.archive\.ubuntu\.com#azure.archive.ubuntu.com#g' "${APT_SOURCE_FILES[@]}"
