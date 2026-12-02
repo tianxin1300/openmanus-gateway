@@ -421,3 +421,5 @@
 - 目前最新修复仍在 PR #367 独立分支，未合并；本批尚未取得全量 CI/四设备 E2E/独立 Preview 通过证据，不能关闭第 1 项。
 
 - 第二轮 Run [46919426318](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46919426318) 从 747/753 通过收敛到 4 个测试失败：1 个保存 CAS 夹具未把 app.js 纳入测试清单，1 个既有 merge 幂等夹具仍返回空任务记录，1 个并发创建测试 harness 的任务记录/manifest fixture 未对齐，1 个旧保存行为测试缺少 codeTaskLoad 依赖。新增的 MANIFEST-CREATE 与 MANIFEST-MERGE/手动保存安全测试均通过。现已按失败日志修正测试夹具，未放宽生产门禁，等待最新 SHA 的完整回归。
+
+- 第三轮 Run [46920018841](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46920018841) 已收敛到 2 个失败，均为旧幂等测试的测试 VM 在重复调用 codeTaskRecord 时未持久化首次创建的 task_manifest，导致第二次创建被正确地拒绝。生产 fail-closed 行为符合预期；现将验收 harness 改为按 task_id 保存任务记录和不可变清单，确保重复创建复用同一条持久化任务，而不是通过放宽生产逻辑通过测试。
