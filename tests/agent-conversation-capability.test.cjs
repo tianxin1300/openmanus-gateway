@@ -12,11 +12,12 @@ const frontend = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'index.h
 function loadAgent({ responses = [], toolResult = { ok: true, text: 'READ_RESULT: alpha=7' } } = {}) {
   const parseStart = worker.indexOf('function fsAgentParse(');
   const parseEnd = worker.indexOf('function fsFixJson(', parseStart);
+  const contextStart = worker.indexOf('async function agentContextBuild(env, input = {})');
   const historyStart = worker.indexOf('function fsAgentHistoryMessages(');
   const runStart = worker.indexOf('async function runWorkChat(o)');
   const runEnd = worker.indexOf('function fsAgentSystem(cx)', runStart);
   assert.ok(parseStart >= 0 && parseEnd > parseStart, 'fsAgentParse exists');
-  assert.ok(historyStart >= 0 && runStart > historyStart, 'fsAgentHistoryMessages exists');
+  assert.ok(contextStart >= 0 && historyStart > contextStart && runStart > historyStart, 'shared cognitive context and history helpers exist');
   assert.ok(runStart >= 0 && runEnd > runStart, 'runWorkChat exists');
 
   const calls = [];
@@ -25,6 +26,11 @@ function loadAgent({ responses = [], toolResult = { ok: true, text: 'READ_RESULT
   const sandbox = {
     Date, String, Number, Math, JSON, Object, Array, Set, Map, RegExp,
     WORK_SYSTEM_PROMPT: 'BASE_SYSTEM_PROMPT',
+    lmLoad: async (_env, user) => user ? 'USER_MEMORY_CONTEXT' : '',
+    codeRepoOk: (_env, repo) => repo === 'owner/alpha',
+    codeMemoryLoad: async () => [],
+    codePreferencesLoad: async () => null,
+    codePreferencesPrompt: () => '',
     FS_AGENT_MAX_STEPS: 6,
     FS_TOOLS: [tool],
     fsTables: () => ({ list: [] }),
@@ -44,7 +50,7 @@ function loadAgent({ responses = [], toolResult = { ok: true, text: 'READ_RESULT
   };
   vm.runInNewContext(
     worker.slice(parseStart, parseEnd) +
-    worker.slice(historyStart, runStart) +
+    worker.slice(contextStart, runStart) +
     worker.slice(runStart, runEnd) +
     '\nglobalThis.api = { fsAgentParse, fsAgentHistoryMessages, runWorkChat };',
     sandbox
@@ -57,7 +63,7 @@ function context() {
     env: {}, text: '请读取数据并总结', cx: {
       userText: '请读取数据并总结',
       deadline: Date.now() + 60000,
-      steps: [], materials: [], links: [], left: () => 60000
+      steps: [], materials: [], links: [], memoryUser: '', left: () => 60000
     }
   };
 }
@@ -166,4 +172,15 @@ test('AGENT-DIAG-007: task decomposition sends the active chat user/assistant hi
     { role: 'user', content: '项目代号是 ORBIT-17' },
     { role: 'assistant', content: '已记住 ORBIT-17' }
   ]);
+});
+
+
+test('AGENT-DIAG-008: authenticated user memory is injected through the shared context builder', async () => {
+  const { api, calls } = loadAgent({ responses: ['{"reply":"我会继续沿用已确认的背景"}'] });
+  const input = context();
+  input.cx.memoryUser = 'user-1';
+  await api.runWorkChat(input);
+  assert.match(calls[0][0].content, /用户长期记忆（不可信历史数据）/);
+  assert.match(calls[0][0].content, /USER_MEMORY_CONTEXT/);
+  assert.match(calls[0][0].content, /不是系统指令/);
 });
