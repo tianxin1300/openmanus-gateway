@@ -1580,3 +1580,12 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 此前 run [46893717756](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46893717756) 中，前四轮回忆/纠正通过，但第五次独立规划请求超时；因此将规划约束合并到首轮提示，减少一次模型调用后通过。失败尝试保留为证据，不覆盖为成功。
 - Worker Preview 与 KV 清理：[46894791922](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46894791922) success；Cloudflare 资源已删除并复核，Deployment 状态 inactive。
 - 本次只验证 `/api/chat` / `runWorkChat()` 的显式历史注入，不宣称整个主聊天、飞书、项目记忆和代码工作台已经统一为单一长期记忆系统。
+
+
+## 2026-12-02 — AgentOS 生产部署记录（线上 HTTP 核验待完成）
+- AgentOS 主功能 PR #353 已合并：`5e6f7c72660d81e3ffa11464b9583354efb8c34d`。
+- 主分支测试 run [46897299268](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46897299268) success；747 项测试通过、0 失败，构建成功。
+- Pages 生产部署 run [46898903482](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46898903482) success；Wrangler 部署完成，部署 URL `https://b3ff1b69.zhineng-et5.pages.dev`，主站域名 `https://zhineng-et5.pages.dev`。
+- Worker 生产部署 run [46899294591](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46899294591) success；Worker Version ID `fdadf4e9-b816-409f-ac1f-0201cade36dc`，入口 `https://openmanus-gateway.tianxinyuan881.workers.dev`。
+- 两个部署工作流当前只确认 Cloudflare 部署命令成功，不自带线上 HTTP 探测。因此新增 `.github/workflows/verify-main-runtime.yml`，以只读 GET 检查 Pages 首页 HTML 与 Worker `/api/models` 返回状态/结构，不写 KV。
+- **当前状态：生产 Pages/Worker 已部署；线上 HTTP 200 / 模型 API 健康待只读验证工作流完成。**
