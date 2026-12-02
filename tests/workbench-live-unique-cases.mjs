@@ -449,7 +449,9 @@ export async function runRecoveryCases(ctx) {
     const active = await current();
     const body = { repo, branch, confirm_delete: true };
     if (active && active.active && active.task_id) body.task_id = active.task_id;
-    return worker("/api/code/branch/discard", { method: "POST", body, allowStatuses });
+    const result = await worker("/api/code/branch/discard", { method: "POST", body, allowStatuses });
+    if (result.ok) await waitForCurrent(worker, repo, (state) => !state.active, "discarded branch " + branch + " to become inactive");
+    return result;
   };
   const refPath = (branch) => "git/ref/heads/" + branch.split("/").map(encodeURIComponent).join("/");
   const refExists = async (branch) => {
@@ -500,6 +502,7 @@ export async function runRecoveryCases(ctx) {
   });
   await liveCase("WB3-RECOVER-007", { recovery: "stale ref then current read" }, "read current branch after its GitHub ref was externally deleted", "stale KV branch record is cleared and current reports inactive", "stale branch record remains active", async () => {
     const created = await create("recover-stale-current-" + runId);
+    await waitForCurrent(worker, repo, (state) => state.active && state.branch === created.branch, "stale-current branch to become visible");
     assert.equal(created.ok, true);
     extraBranches.push(created.branch);
     await deleteRef(created.branch);
@@ -509,6 +512,7 @@ export async function runRecoveryCases(ctx) {
   });
   await liveCase("WB3-RECOVER-008", { recovery: "stale ref then discard" }, "discard a temp branch whose GitHub ref was externally deleted", "404 is treated as already deleted and KV record is cleared", "cleanup fails permanently on an already absent ref", async () => {
     const created = await create("recover-stale-discard-" + runId);
+    await waitForCurrent(worker, repo, (state) => state.active && state.branch === created.branch, "stale-discard branch to become visible");
     assert.equal(created.ok, true);
     extraBranches.push(created.branch);
     await deleteRef(created.branch);
@@ -518,17 +522,20 @@ export async function runRecoveryCases(ctx) {
   });
   await liveCase("WB3-RECOVER-009", { recovery: "stale ref then replacement create" }, "create a replacement project after the persisted temp ref disappeared", "stale record is cleared and a new branch is created", "stale record blocks recovery or old branch is reused", async () => {
     const old = await create("recover-stale-old-" + runId);
+    await waitForCurrent(worker, repo, (state) => state.active && state.branch === old.branch, "stale-old branch to become visible");
     assert.equal(old.ok, true);
     extraBranches.push(old.branch);
     await deleteRef(old.branch);
     const replacement = await create("recover-stale-new-" + runId);
     assert.equal(replacement.ok, true);
+    await waitForCurrent(worker, repo, (state) => state.active && state.branch === replacement.branch, "replacement stale-ref branch to become visible");
     assert.notEqual(replacement.branch, old.branch);
     extraBranches.push(replacement.branch);
     assert.equal((await discard(replacement.branch)).ok, true);
   });
   await liveCase("WB3-RECOVER-010", { recovery: "stale ref then merge then cleanup" }, "reject merge of a temp branch deleted upstream and then clean stale record", "merge fails safely and discard treats upstream 404 as cleaned", "merge reports success or stale record cannot be cleared", async () => {
     const created = await create("recover-stale-merge-" + runId);
+    await waitForCurrent(worker, repo, (state) => state.active && state.branch === created.branch, "stale-merge branch to become visible");
     assert.equal(created.ok, true);
     extraBranches.push(created.branch);
     await deleteRef(created.branch);
