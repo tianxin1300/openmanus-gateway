@@ -1,0 +1,25 @@
+name: agentos-local-worker-runtime-e2e
+
+on:
+  push:
+    branches:
+      - diag/agentos-local-worker-runtime-20261203
+
+permissions:
+  contents: read
+
+jobs:
+  local-worker-runtime:
+    name: Local Workerd runtime E2E without remote Cloudflare resources
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install project dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Verify actual Worker routes in local Workerd runtime
+        run: node tests/agentos-worker-runtime-local-e2e.mjs
