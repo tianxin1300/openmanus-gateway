@@ -306,3 +306,27 @@
 - 本次代码整改：未授权，未作为审计交付的一部分。
 - 后续整改路线：已定义，全部待执行。
 - 生产部署 / main 合并：未执行。
+
+
+## 2026-12-02 — 执行纪律纠错：禁止逐文件提交造成重复工作流
+
+**问题确认**
+- PR #333 分支 `integration/secret-isolation-mainline-20261202` 在 2026-12-02 本轮短时间内出现多次连续提交。每个 commit 都触发 `pull_request synchronize`，导致 `test-project` 重复启动，旧 SHA 的运行被新提交取消；branch-preview 也随之反复触发。
+- 可核对记录：最终 head `79f9af81a45ce78b9443c11e47badbe9a7e0fe02` 的 test-project run [46799786446](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46799786446) 与 branch-preview run [46799820755](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46799820755) 成功；此前同一分支多个中间 SHA 的 test-project runs 被取消。截图中重复的 PR #333 同步测试记录与该重复触发模式一致。
+- 根因是执行方式错误：把一个逻辑修复拆成多个逐文件 GitHub Contents commits，而不是先完成审查、集中修改、一次原子提交。重复触发并没有增加有效验证，反而消耗 Actions/Preview 资源并制造噪音。
+
+**立即生效的禁止规则**
+1. 禁止在同一修复批次中逐文件、逐小改动连续提交；禁止把每次文件保存都变成独立 commit。
+2. 修改前先读取全部目标文件、检查现有差异和目标状态；一次性形成完整 patch，复核文件清单与差异后再提交。
+3. 同一批次多个文件必须通过单个 Git tree + 单个 commit 原子写入；不得用多个 `update_file` 调用分别制造 commit。
+4. 一个 PR head 只允许一轮完整验证：提交后等待对应 SHA 的必需 workflow 到达终态，再判断是否需要修复。不得在运行中继续提交无关小修补，造成旧 run 连续取消。
+5. 失败时先读取失败 job/step 原始日志，确认根因和最小修复；把同一根因的修复、回归测试和文档更新合并为一个修复批次，再提交一次。
+6. 不得为了“看起来有进度”重复 dispatch、重复创建 PR/Issue、重复部署 Preview，或重跑已成功的 job。仅对明确失败且可重试的 job 使用定向 rerun。
+7. 每次提交前检查工作树/待提交差异；如果目标内容已存在或没有净差异，停止提交。
+8. 提交后记录唯一 commit SHA、对应 workflow run IDs 和结论；中间 SHA 的 cancelled runs 记为取消，不计成功也不计失败，不再追跑。
+
+**纠错验收**
+- 本轮以单一 head `79f9af8` 为准：test-project run [46799786446](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46799786446) success；branch-preview run [46799820755](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46799820755) success。
+- 中间 SHA 产生的取消运行只作为重复触发的反面证据，不得计入验收次数或作为继续提交的理由。
+- 本规则优先于“持续推进”的速度要求：推进必须以有效差异和单次闭环为单位，不以 commit 数、workflow 数或重复同步记录衡量。
+- 本规则适用于后续所有 PR、临时分支、文档和代码修改；除非用户明确要求拆分独立交付，不得自行拆成多次提交。

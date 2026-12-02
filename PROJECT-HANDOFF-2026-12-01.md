@@ -435,3 +435,13 @@
 - 因此这条 Workers Builds 红叉是 E2E 临时分支的取消记录，不是 PR #314 代码构建错误；不应改业务代码或生产配置来处理它。
 - PR #314 当前 head `9391e067911ed1d627fb9c6e0f597fe19c84b7e0`，Open + Draft、mergeable=true。该 head 的 test-project run [46762444774](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46762444774) 当时 Node/Build/Pages preview/readiness 已成功，四设备 Playwright 仍运行中；待最终状态确认。
 - 未改 main、未合并、未触发生产部署。若要减少此类噪音，后续需单独协调 Workbench E2E 临时 refs 清理与 Cloudflare Builds 自动触发，不属于本次 Issue Agent 修复范围。
+
+
+## 2026-12-02 — 重要执行纠错：禁止逐文件提交
+
+- 本轮 PR #333 的修复批次被错误地拆成多次逐文件提交，导致每个 commit 重复触发 `pull_request synchronize`、test-project 和 branch-preview；中间 SHA 的运行连续 cancelled，造成不必要的 Actions/Preview 资源消耗。
+- 这是执行方法错误，已明确禁止：同一批次先读取所有目标文件、集中完成修改和差异审查，再用单个 Git tree + 单个 commit 原子提交；不得逐文件调用 Contents API 制造多个 commit。
+- 提交后等待该 SHA 的必需 checks 到达终态；失败先读日志定位根因，再把同根因代码、测试和文档修复合成一个批次。不得在运行中持续追加小 commit，不得重复 dispatch、重跑成功 job 或重复创建 PR/Issue/Preview。
+- 提交前必须检查净差异；无变化不提交。取消的中间 SHA run 不算通过或失败，只记录为重复触发造成的取消。
+- PR #333 当前分支 `integration/secret-isolation-mainline-20261202`，最终 head `79f9af81a45ce78b9443c11e47badbe9a7e0fe02`；test-project run [46799786446](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46799786446) success，branch-preview run [46799820755](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46799820755) success。PR 仍 Draft/Open，未合并；main 和生产环境未修改。
+- 后续工作必须以有效差异、唯一提交和可复核验收证据衡量，不以提交数量或重复 workflow 数量衡量。
