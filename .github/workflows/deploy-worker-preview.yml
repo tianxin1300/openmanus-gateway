@@ -357,9 +357,6 @@ jobs:
           echo "PASS: task API authentication and user/repository isolation verified on the isolated Worker Preview."
 
       - name: Evaluate real Agent multi-turn memory and correction on Worker Preview
-        env:
-          PREVIEW_URL: ${{ env.PREVIEW_URL }}
-          PREVIEW_TEST_TOKEN: ${{ env.PREVIEW_TEST_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
