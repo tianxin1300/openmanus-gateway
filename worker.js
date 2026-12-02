@@ -6341,7 +6341,7 @@ async function procureReply(env, p) {
   return procureRender(r, p, note);
 }
 // ===== /v87 =====
-async function execTaskPrompt(t, env) {
+async function execTaskPrompt(t, env, user) {
   // v81：和聊天一样先自动选连接器查真实资料（天气 / 新闻 / 搜索…），再让模型回答，并附“来源”。以前定时任务只问模型，查天气会编。
   let text = "", status = "ok";
   const q = String(t.prompt || t.title).slice(-12000);
@@ -6363,6 +6363,8 @@ async function execTaskPrompt(t, env) {
         if (cids.length) { connRes = await runConnectors(cids, q, env); msgs = mergeSys(msgs, connSystem(connRes)); }
       }
     } catch {}
+    const cognitive = await agentContextBuild(env, { user, channel: "schedule", includeProjectMemory: false, includePreferences: false });
+    if (cognitive.systemPrompt) msgs = mergeSys(msgs, cognitive.systemPrompt);
     const r = await tryAllFree(msgs, env, async () => {}, false); text = r ? r.text : "";
     if (!text) status = "failed";
     else if (connRes) { try { text += connFooter(connRes, q); } catch {} }
@@ -6375,6 +6377,7 @@ async function runDueTasks(env) {
   let ran = 0;
   const l = await env.KV.list({ prefix: "tasks:", limit: 1000 });
   for (const k of l.keys) {
+    const taskUser = String(k.name || "").startsWith("tasks:") ? String(k.name).slice(6) : "";
     const list = await env.KV.get(k.name, "json"); if (!Array.isArray(list)) continue;
     const due = list.filter((t) => taskIsDue(t, nowIn(validTz(t.timezone))));
     for (const t of due) {
@@ -6387,7 +6390,7 @@ async function runDueTasks(env) {
       if (!ct || ct.last_run_day === n.day) continue;
       ct.last_run_day = n.day; await env.KV.put(k.name, JSON.stringify(cur));
       ran++;
-      const { text, status, links } = await execTaskPrompt(t, env);
+      const { text, status, links } = await execTaskPrompt(t, env, taskUser);
       const fresh = (await env.KV.get(k.name, "json")) || []; const ft = fresh.find((x) => x.id === t.id);
       if (ft) {
         Object.assign(ft, { last_run_day: n.day, last_run_at: Date.now(), last_status: status, last_result: text.slice(0, 6000), last_links: links, updated_at: Date.now() });
