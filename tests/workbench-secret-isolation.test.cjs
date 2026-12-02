@@ -33,7 +33,7 @@ test('the E2E shared secret is masked and uploaded as a Wrangler secret, never a
   assert.ok(secretMasked > secretCreated, 'E2E shared secret must be masked before persistence');
   assert.ok(secretUploaded > secretMasked, 'E2E shared secret must be passed to Wrangler over stdin after masking');
   const initialDeploy = workflow.indexOf('npx --yes wrangler@4 deploy --config wrangler.e2e.toml');
-  const deployCount = (workflow.match(/npx --yes wrangler@4 deploy --config wrangler\\.e2e\\.toml/g) || []).length;
+  const deployCount = (workflow.match(/npx --yes wrangler@4 deploy --config wrangler\.e2e\.toml/g) || []).length;
   assert.ok(initialDeploy >= 0 && secretUploaded > initialDeploy, 'Worker must be created before secret injection');
   assert.equal(deployCount, 1, 'wrangler secret put already publishes each secret version; avoid a redundant deploy that races subdomain propagation');
   assert.ok(varsStart >= 0 && varsEnd > varsStart, 'Worker vars block must exist');
