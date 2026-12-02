@@ -3822,7 +3822,7 @@ async function userFromReq(request, env, url, bodyToken) {
 async function feishuAdminAuth(request, env, url) {
   const expected = String(env.AGENT_USER || "").trim();
   const authorization = String(request.headers.get("Authorization") || "");
-  if (!/^Bearer\\s+\\S+$/.test(authorization)) return { ok: false, status: 401, msg: "需要管理员账号 Bearer 认证" };
+  if (!/^Bearer\s+\S+$/.test(authorization)) return { ok: false, status: 401, msg: "需要管理员账号 Bearer 认证" };
   if (!expected) return { ok: false, status: 503, msg: "未配置 Feishu 管理账号" };
   const user = await userFromReq(request, env, url || new URL(request.url), "");
   if (!user || !sameStr(user, expected)) return { ok: false, status: 403, msg: "仅配置的 Feishu 管理账号可访问" };
