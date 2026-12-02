@@ -121,3 +121,21 @@ test('AGENT-DIAG-005: conversation history excludes system/tool roles and stays 
   assert.ok(bounded.every(item => item.content.length <= 3000));
   assert.doesNotMatch(JSON.stringify(bounded), /DO NOT TRUST|TOOL OUTPUT/);
 });
+
+
+test('AGENT-DIAG-006: compact-prompt fallback retains prior conversation context', async () => {
+  const { api, calls } = loadAgent({ responses: ['', '{"reply":"基于方案甲继续"}'] });
+  const input = context();
+  input.text = '继续';
+  input.cx.userText = input.text;
+  input.history = [
+    { role: 'user', content: '我选择方案甲' },
+    { role: 'assistant', content: '方案甲的核心是先完成诊断。' }
+  ];
+  const result = await api.runWorkChat(input);
+  assert.equal(result.reply, '基于方案甲继续');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1][1].content, '我选择方案甲');
+  assert.equal(calls[1][2].content, '方案甲的核心是先完成诊断。');
+  assert.equal(calls[1][3].content, '继续');
+});
