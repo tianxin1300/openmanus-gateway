@@ -2594,6 +2594,16 @@ function codeShow(path, text, pk) {
 }
 const CODE_BLOCK_RE = /<{5,9} SEARCH[ \t]*(\S*)[ \t]*\r?\n([\s\S]*?)\r?\n={5,9}[ \t]*\r?\n([\s\S]*?)\r?\n?>{5,9} REPLACE/g;
 function codeParseEdits(reply) { const out = []; let m; const re = new RegExp(CODE_BLOCK_RE.source, "g"); while ((m = re.exec(String(reply)))) out.push({ path: m[1] || "", old: m[2], new: m[3] }); return out; }
+function codeEditProposalNormalize(reply) {
+  const text = String(reply || ""), edits = codeParseEdits(text);
+  const starts = text.match(/^<{5,9} SEARCH[ \\t]*\\S+[ \\t]*$/gm) || [];
+  const separators = text.match(/^={5,9}[ \\t]*$/gm) || [];
+  const ends = text.match(/^>{5,9} REPLACE[ \\t]*$/gm) || [];
+  if (!edits.length || starts.length !== edits.length || separators.length !== edits.length || ends.length !== edits.length) return null;
+  const normalized = edits.map(edit => ({ path: String(edit.path || "").replace(/^\\.\\//, "").trim(), old: String(edit.old || ""), new: String(edit.new == null ? "" : edit.new) }));
+  if (normalized.some(edit => !edit.path || !codePathOk(edit.path) || codePathProtected(edit.path) || !edit.old.trim())) return null;
+  return { schema_version: 1, edits: normalized };
+}
 function codeApply(files, edits) {   // 在完整文件上逐块替换；SEARCH 必须找得到且唯一，否则这一块算失败
   const out = { ...files }, errs = [], done = [], paths = Object.keys(out);
   edits.forEach((ed, i) => {
@@ -2836,8 +2846,9 @@ async function codeAutoDebugRepair(env, user, pending) {
     ].join("\n");
     const response = await codeLLM(env, [{ role: "system", content: system }, { role: "user", content: userMessage }], 60000);
     if (!response.text) return { ok: false, msg: "自动修复模型不可用：" + ((response.tried || []).join("；") || "没有模型返回内容") };
-    const edits = codeParseEdits(response.text);
-    if (!edits.length) return { ok: false, msg: "模型没有返回可应用的 SEARCH/REPLACE 修复块" };
+    const proposal = codeEditProposalNormalize(response.text);
+    if (!proposal) return { ok: false, msg: "模型没有返回符合 schema_version=1 的完整 SEARCH/REPLACE 修复提案" };
+    const edits = proposal.edits;
     const applied = codeApply(files, edits);
     if (applied.errs.length || !applied.done.length) return { ok: false, msg: "自动修复块无法安全应用：" + applied.errs.map((item) => item.msg).join("；") };
     const integrity = codeAutoDebugTestIntegrity(files, applied.out);
@@ -3250,7 +3261,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     const r = await codeLLM(env, msgs, deadline - Date.now());
     if (!r.text) return { ok: false, reply: "❌ 代码模型都没接上：" + (r.tried.join("；") || "没有可用的 OPENROUTER_KEYS / GROQ_KEYS") };
     model = r.from; last = r.text;
-    const searchRequest = !codeParseEdits(r.text).length && /^\s*NEED_SEARCH\s*[:：]\s*(.+)\s*$/im.exec(r.text);
+    const searchRequest = !/[<=>]{5,}/.test(r.text) && !codeParseEdits(r.text).length && /^\s*NEED_SEARCH\s*[:：]\s*(.+)\s*$/im.exec(r.text);
     if (searchRequest) {
       if (searchCount >= 2) return { ok: false, task_id: taskId, reply: "❌ 本轮联网检索已达到两次上限，未继续调用搜索。" };
       const query = String(searchRequest[1] || "").trim().slice(0, 300);
@@ -3263,7 +3274,10 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
       msgs = msgs.concat([{ role: "assistant", content: r.text }, { role: "user", content: "[只读 Search Pool 结果；证据已保存在用户/项目/任务隔离的私有 KV 中]\n" + evidenceText + "\n\n请依据这些来源继续完成代码分析；如果还需要另一项外部事实，可再输出 NEED_SEARCH: ...（最多一次），否则输出修改块。最终说明引用实际使用的来源 URL。" }]);
       continue;
     }
-    const fresh = codeParseEdits(r.text), ask = /(?:^|\n)\s*ASK\s*[:：]\s*([\s\S]+)/i.exec(r.text), need = /NEED_MORE\s*[:：]\s*(.+)/.exec(r.text);
+    const proposal = codeEditProposalNormalize(r.text), fresh = proposal ? proposal.edits : [], malformedEditProposal = /[<=>]{5,}/.test(r.text) && !proposal;
+    const ask = /(?:^|\n)\s*ASK\s*[:：]\s*([\s\S]+)/i.exec(r.text), need = /NEED_MORE\s*[:：]\s*(.+)/.exec(r.text);
+    if (malformedEditProposal) return { ok: false, task_id: taskId, partial: false, reply: "❌ 修改提案结构不完整或包含非法路径；本轮未创建临时分支、未写入文件，请重新生成完整修改块。" };
+    if (!proposal && good.length && res.errs.length) return { ok: false, task_id: taskId, partial: false, reply: "❌ 修改提案未能修复全部失败块；为避免部分交付，本轮全部拒绝，未创建临时分支或待处理记录。" };
     if (!fresh.length && !good.length && ask) return { ok: true, ask: true, model, reply: "❓ " + codeCut(ask[1].trim(), 700) + "\n\n（还在代码模式里，直接回答就行，我接着改。）" };
     if (!fresh.length && need && more < 2) {   // 片段不够：按它点的名字再找一轮，重新给片段
       more++; extra = extra.concat(need[1].split(/[,，、;；\s]+/).filter((x) => x.length >= 2).slice(0, 12));
@@ -3284,6 +3298,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
       msgs = msgs.concat([{ role: "assistant", content: r.text }, { role: "user", content: "有 " + res.errs.length + " 个修改块没能应用：\n" + res.errs.map((e) => "- 第 " + (e.i + 1) + " 块：" + e.msg).join("\n") + "\n其余块已经成功，不用重发。请只重新给出失败的那几块（SEARCH 要从下面的原文里一字不差地复制）。\n\n" + buildUser(extra.concat(ex2)) }]);
       continue;
     }
+    if (res.errs.length) return { ok: false, task_id: taskId, partial: false, reply: "❌ 仍有 " + res.errs.length + " 个修改块无法安全匹配；本轮全部拒绝，未创建临时分支或待处理记录。" };
     break;
   }
   if (searchEntries.length) {
