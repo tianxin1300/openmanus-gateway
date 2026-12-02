@@ -653,7 +653,7 @@ test('ACCEPTANCE CLEANUP-01: failed deletion retains recoverable state; successf
     codeWorkbenchBranchKey: () => 'key', codeCreateTempBranch: async () => ({ ok: true, branch: 'code/next-task', base: 'main', sha: 'base2' }),
     codeTempPreview: () => '', codeGitRefUrl: () => '', codeGhApi: async () => ({ ok: true })
   });
-  const next = await create(env, 'owner', { repo, project: 'next-task' });
+  const next = await create(env, 'owner', { repo, project: 'next-task', task_manifest: { version: 1, objective: 'next task after cleanup', base_ref: 'main', allowed_paths: ['worker.js'], expected_outputs: ['new branch'], exit_checks: ['checkpoint'] } });
   assert.equal(next.ok, true);
   assert.equal(next.branch, 'code/next-task');
 });
