@@ -119,26 +119,44 @@ jobs:
           set -euo pipefail
           CHROMIUM_PATH="$(node -e "process.stdout.write(require('@playwright/test').chromium.executablePath())")"
           WEBKIT_PATH="$(node -e "process.stdout.write(require('@playwright/test').webkit.executablePath())")"
-          for browser_path in "$CHROMIUM_PATH" "$WEBKIT_PATH"; do
-            if [ ! -x "$browser_path" ]; then
-              echo "::error::Playwright browser executable is missing or not executable: $browser_path" >&2
-              exit 1
-            fi
+          if [ ! -x "$CHROMIUM_PATH" ] || [ ! -x "$WEBKIT_PATH" ]; then
+            echo "::error::A Playwright browser launcher is missing or not executable." >&2
+            echo "Chromium: $CHROMIUM_PATH"
+            echo "WebKit launcher: $WEBKIT_PATH"
+            exit 1
+          fi
+          # WebKit executablePath() returns pw_run.sh; ldd must inspect the MiniBrowser binaries.
+          WEBKIT_DIR="$(dirname "$WEBKIT_PATH")"
+          WEBKIT_BINARIES=()
+          for candidate in "$WEBKIT_DIR/minibrowser-wpe/bin/MiniBrowser" "$WEBKIT_DIR/minibrowser-gtk/bin/MiniBrowser" "$WEBKIT_DIR/MiniBrowser"; do
+            if [ -x "$candidate" ]; then WEBKIT_BINARIES+=("$candidate"); fi
           done
-          # ldd may return non-zero for a damaged or unsupported executable.
-          # Capture its status explicitly so errexit does not hide the diagnostic.
+          if [ "\${#WEBKIT_BINARIES[@]}" -eq 0 ]; then
+            echo "::error::No executable WebKit MiniBrowser binary was found beside pw_run.sh." >&2
+            find "$WEBKIT_DIR" -maxdepth 4 -type f -name MiniBrowser -print >&2 || true
+            exit 1
+          fi
           set +e
           CHROMIUM_LDD="$(ldd "$CHROMIUM_PATH" 2>&1)"
           CHROMIUM_LDD_STATUS=$?
-          WEBKIT_LDD="$(ldd "$WEBKIT_PATH" 2>&1)"
-          WEBKIT_LDD_STATUS=$?
           set -e
+          WEBKIT_LDD_FILE=/tmp/playwright-webkit-ldd.log
+          : > "$WEBKIT_LDD_FILE"
+          WEBKIT_LDD_STATUS=0
+          for browser_path in "\${WEBKIT_BINARIES[@]}"; do
+            set +e
+            ldd "$browser_path" >> "$WEBKIT_LDD_FILE" 2>&1
+            browser_ldd_status=$?
+            set -e
+            echo "WebKit binary: $browser_path (ldd exit $browser_ldd_status)"
+            if [ "$browser_ldd_status" -ne 0 ]; then WEBKIT_LDD_STATUS=$browser_ldd_status; fi
+          done
+          WEBKIT_LDD="$(cat "$WEBKIT_LDD_FILE")"
           echo "Chromium executable: $CHROMIUM_PATH (ldd exit $CHROMIUM_LDD_STATUS)"
           printf '%s\n' "$CHROMIUM_LDD"
-          echo "WebKit executable: $WEBKIT_PATH (ldd exit $WEBKIT_LDD_STATUS)"
-          printf '%s\n' "$WEBKIT_LDD"
           if [ "$CHROMIUM_LDD_STATUS" -ne 0 ] || [ "$WEBKIT_LDD_STATUS" -ne 0 ]; then
-            echo "::error::Unable to inspect one or more Playwright browser executables with ldd." >&2
+            echo "::error::Unable to inspect one or more Playwright browser binaries with ldd." >&2
+            printf '%s\n' "$WEBKIT_LDD" >&2
             exit 1
           fi
           MISSING_LIBS="$(

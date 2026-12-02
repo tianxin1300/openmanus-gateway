@@ -325,6 +325,10 @@ test('ACCEPTANCE PLAYWRIGHT-DEPS-01: browser OS dependency installation has a ha
   assert.ok(workflow.includes("APT_SOURCE_FILES=()"));
   assert.ok(workflow.includes('CHROMIUM_LDD_STATUS=$?'));
   assert.ok(workflow.includes('WEBKIT_LDD_STATUS=$?'));
+  assert.ok(workflow.includes('minibrowser-wpe/bin/MiniBrowser'));
+  assert.ok(workflow.includes('minibrowser-gtk/bin/MiniBrowser'));
+  assert.ok(workflow.includes('No executable WebKit MiniBrowser binary was found beside pw_run.sh.'));
+  assert.ok(workflow.includes('WEBKIT_LDD_FILE=/tmp/playwright-webkit-ldd.log'));
   assert.ok(workflow.includes('Unable to inspect one or more Playwright browser executables with ldd.'));
   assert.ok(workflow.includes('printf \'%s\\n%s\\n\' "$CHROMIUM_LDD" "$WEBKIT_LDD"'));
   assert.ok(workflow.includes('set +e'));
