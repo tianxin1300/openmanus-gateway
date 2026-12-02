@@ -9738,7 +9738,13 @@ function fsToolPolicyCheck(tool, args) {
   // 服务端第二道门：模型只能调用登记表中的原始工具对象，且参数键必须在工具契约中声明。
   if (!Array.isArray(FS_TOOLS) || !FS_TOOLS.includes(tool)) return { ok: false, reason: "tool_not_registered" };
   if (!args || typeof args !== "object" || Array.isArray(args)) return { ok: false, reason: "args_not_object" };
-  const declared = new Set([...String(tool.params || "").matchAll(/(?:^|;)\s*([a-z][a-z0-9_]*)\s*:/gi)].map((m) => m[1]));
+  const params = String(tool.params || "");
+  const declared = new Set();
+  // 参数契约使用中英文分号；"from / to:" 表示两个独立字段，"或 chat_id:" 是显式别名。
+  for (const match of params.matchAll(/(?:^|[;；])\\s*([a-z][a-z0-9_]*(?:\\s*\\/\\s*[a-z][a-z0-9_]*)*)\\s*:/gi)) {
+    for (const key of match[1].split("/")) declared.add(key.trim().toLowerCase());
+  }
+  for (const match of params.matchAll(/(?:或|\\bor\\b)\\s+([a-z][a-z0-9_]*)\\s*:/gi)) declared.add(match[1].toLowerCase());
   const extra = Object.keys(args).filter((key) => !declared.has(key));
   if (extra.length) return { ok: false, reason: "unknown_args", fields: extra.slice(0, 12) };
   return { ok: true };
