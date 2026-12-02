@@ -394,3 +394,12 @@
 - 首轮 Run [46882083628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46882083628) 失败的 7 个测试已从原始日志定位：任务清单新增逻辑的测试 harness 未模拟 task_manifest、isolated Workbench tests 缺 codeTaskLoad stub、测试 VM 提取 async 函数时漏掉 async 关键字、路径门禁顺序断言未跟随实际入口。修复后最终 PR Run 全绿；失败 run 不计通过。
 - 合并后 main Run [46884195456](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46884195456) 的 739/739 Node 测试和 Build 均成功，但 post-test secret artifact scan 因 push 事件跳过 PR-only Preview/E2E 后，仍把不存在的 test-results / playwright-report / Preview log 作为扫描输入而失败（ENOENT）。这不是秘密泄露或测试失败；本修复 PR 对扫描器输入改为只扫描实际存在的输出，同时始终扫描 GitHub Step Summary，并保留无任何可扫描输出时 fail-closed。
 - **第 1 项仍未整体销项：**PR #348 只覆盖 AI 代码编辑任务的 manifest；手动 Workbench 分支任务还没有明确 objective/allowed_paths 的创建与锁定入口，仍需下一批补齐。当前审计状态继续标记为部分完成。
+
+## 2026-12-02 — 第 1 项原子任务拆分：手动 Workbench 任务范围锁定（整改进行中）
+
+- 用户确认手动 Workbench 采用“创建任务前明确目标与允许文件路径；创建后不可扩展；需要增加路径或改变目标时结束旧任务并创建新任务”的边界。
+- 本批补齐手动 Workbench 入口：创建临时分支 API 强制要求结构化 task_manifest，校验 base_ref 与真实分支基线一致；任务清单与任务检查点在同一任务记录中持久化。
+- 活动分支复用时要求已有任务记录包含清单，并拒绝目标/路径清单变更；旧的无 manifest 活动分支不能继续写入，需先安全丢弃再新建。
+- 手动 Workbench 前端在创建分支前收集任务目标和允许路径；默认当前文件路径，允许用户明确输入多个路径；空目标、空路径或超限路径拒绝创建。
+- save-file 与 reject-file 均在 GitHub 文件读取/写入前执行任务范围检查；缺少任务记录或 manifest 时 fail-closed。AI 编辑任务继续使用既有 manifest 机制。
+- 本记录当前为实现与测试阶段；待同一提交的 Node、Build、四设备 Playwright、秘密扫描、独立 Preview 与 HTTP 200 readiness 全部完成后，再更新最终验收证据。未通过前不合并、不部署生产。

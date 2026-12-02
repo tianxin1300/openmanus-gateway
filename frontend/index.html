@@ -6600,14 +6600,27 @@ function updateWorkbenchBranchUI() {
 }
 async function ensureWorkbenchBranch() {
   const repo = workbenchRepoFull();
-  if (!WORKBENCH_PROJECTS[repo]) throw new Error("当前仓库不在 CODE_REPOS 授权列表中，已阻止创建分支或写入。");
+  if (!WORKBENCH_PROJECTS[repo]) throw new Error("当前仓库不在 CODE_REPOS 授权名单中，已阻止创建分支或写入。");
   const current = await wbApi("/api/code/branch/current?repo=" + encodeURIComponent(repo), { cache: "no-store" });
   let record = current.active ? current : null;
   if (!record) {
+    const objective = prompt("请描述本次 Workbench 任务目标（创建后不可修改）：");
+    if (!objective || !objective.trim()) throw new Error("未提供任务目标，已取消创建临时分支。");
+    const pathText = prompt("请输入本任务允许修改的文件路径，每行一个；创建后不可增加。", String(FILE || "frontend/index.html"));
+    if (!pathText || !pathText.trim()) throw new Error("未提供允许修改的文件路径，已取消创建临时分支。");
+    const allowedPaths = [...new Set(pathText.split(",").flatMap(part => part.split(";")).flatMap(part => part.split("；")).flatMap(part => part.split("\n")).map(path => path.trim()).filter(Boolean))];
+    if (!allowedPaths.length || allowedPaths.length > 80) throw new Error("允许路径必须为 1–80 个唯一文件路径。");
+    const taskManifest = {
+      version: 1, objective: objective.trim(), base_ref: "main", allowed_paths: allowedPaths,
+      expected_outputs: ["仅修改任务允许路径内的文件，并生成可审查的临时分支改动"],
+      exit_checks: ["所有修改路径均属于创建时锁定的 allowed_paths", "每个文件保存前已持久化原始版本检查点", "任务验证针对当前临时分支运行"]
+    };
     record = await wbApi("/api/code/branch/create", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ repo, project: REPO.repo, base: "main", task_id: currentChatTaskId() || newTaskId() })
+      body: JSON.stringify({ repo, project: REPO.repo, base: "main", task_id: currentChatTaskId() || newTaskId(), task_manifest: taskManifest })
     });
+  } else if (!record.task_manifest || !record.task_manifest.allowed_paths) {
+    throw new Error("当前临时分支没有任务范围清单。请先丢弃旧任务，再创建带目标和允许路径的新任务。");
   }
   activeBranchRecord = record;
   REPO.branch = record.branch;
