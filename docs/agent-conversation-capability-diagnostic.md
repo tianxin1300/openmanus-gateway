@@ -197,3 +197,10 @@
 能力诊断应评估任务规划、上下文交接、角色协作、互审和交付，而不把注册中心或公共 Agent 网络列为近期用户价值前置条件。
 
 统一主路线图：[AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md)。Agent Infrastructure 文档仅描述长期底层演进，不得反向覆盖 AI Team 主线。规划、实现、测试、真实运行、合并和生产部署状态继续分开记录；既有历史验收不因战略调整而被改写。
+
+
+---
+
+## 2026-12-03 — 聚合体核心能力架构统一索引
+
+统一目标架构见 [CORE-CAPABILITY-ARCHITECTURE.md](../CORE-CAPABILITY-ARCHITECTURE.md)。八大模块：AI Team Orchestrator、AgentOS、Tool Hub、Workbench、Model & Runtime Gateway、Workflow Engine、Trust & Governance、Knowledge & Observability。AI Team 是当前主线；Agent Infrastructure 是长期底层方向。规划不代表实现；安全治理从 P0 起横切所有模块。先查 main、历史验收及 PR/分支现有实现，再补真实缺口，不重复开发。
