@@ -583,3 +583,13 @@ Agent Infrastructure 五阶段是产品战略路线，不属于本文件的十�
 本文件涉及的产品/技术/验收内容统一服从 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的八大模块与分阶段路线：AI Team Orchestrator、AgentOS、Tool Hub、Workbench、Model & Runtime Gateway、Workflow Engine、Trust & Governance、Knowledge & Observability。AI Team Orchestrator 是当前产品主线；Agent Infrastructure 是由真实协作需求驱动的长期底层演进方向。
 
 **状态纪律：** 核心架构属于目标规划，不代表相关功能已经实现或验收；各模块现状必须以 main 代码、测试、真实运行和 SHA/Actions 证据核实。安全治理从 P0 起横切所有模块。优先查历史验收、main 与现有 PR/分支，再补真实缺口；通过的改动及时合并，不重复造轮子，不改变 Workbench 14 项及既有硬约束分母。
+
+
+---
+
+## 2026-12-03 — 核心路线 H0 交叉核对（不改变十项分母）
+
+- PR #367 的不可变任务 Manifest 已合并 main（merge SHA `c6956564a85342a39775a4b875e5fc25aaee7500`）。PR #355 旧分支使用不同的请求字段契约且落后 main 42 commits，不可原样合并；目前仅确认前端显式确认 allowed paths 的体验缺口，需按 main 当前 `task_objective` + `allowed_paths` 契约补齐。
+- PR #333 的 Secret Canary 基线已合并（merge SHA `5c19f6d7279f2dd24d062d6c6fd6b24e98801923`），main 已有扫描脚本与测试；PR #319 仍 Draft，最新全链路 #7 未闭环，不得因 scanner 文件存在就将 #7 销项。
+- PR #361 Owner-only production deploy gate 尚未合并，当前分支落后 main 36 commits 且验证 pending；生产发布授权门禁不得视为已完成。
+- 本记录仅校准 PR 去重与现状，不改变本审计十项分母、核销标准或既有状态；各项仍须以完整 SHA、Actions、真实运行与反绕过证据核销。
