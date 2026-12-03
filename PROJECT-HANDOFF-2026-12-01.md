@@ -765,3 +765,26 @@
 - 聚焦 Dify external-agent adapter：先查 main 实现和相关 PR，再确定 trust boundary、capability declaration、用户身份映射、工具授权与失败隔离的真实缺口；沿用 Worker 现有工具策略，不新增平行工具系统。
 - Dify 完成后再推进 Issue/Cron Agent 的统一 task_id、checkpoint、budget、trace 与幂等恢复契约。
 - 遵守固定闭环：历史验收 → main → 相关 PR → 最小修复 → 测试/预览/真实验证 → 通过即合并 → 文档同步。失败先查原始日志；同一批次原子提交，禁止逐文件制造重复 Actions。
+
+---
+
+
+
+---
+
+## 2026-12-03 战略方向同步（补充，不覆盖历史验收记录）
+
+聚合体长期定位调整为 **Agent 世界的 Git + GitHub Protocol Layer**：让不同开发者、模型和 Runtime 的 Agent 能被描述、发现、授权、调用、协作与验证。执行原则是 **短期做标准、中期做协作、长期形成开放 Agent Network**，而不是先建 Agent 商店。
+
+五阶段路线与验收门槛以 [AGENT-INFRASTRUCTURE-ROADMAP.md](./AGENT-INFRASTRUCTURE-ROADMAP.md) 为统一规划来源：
+1. Agent Manifest 与 Capability Schema：统一身份、版本、能力、权限、输入输出和 Runtime 描述。
+2. Agent Registry：先做注册、版本与能力发现，不做 Marketplace。
+3. Agent-to-Agent：打通跨实现身份识别、授权、任务调用、生命周期、交接和结构化结果。
+4. Agent Scheduler：在真实 A2A 交接成立后再做依赖规划、资源分配、并发与恢复。
+5. Agent Network 生态：最后再评估发布市场、信誉、跨组织和商业化。
+
+**ACP（Agent Collaboration Protocol）暂定为聚合体协作协议工作名称，不视为已发布标准。** 先调研并兼容现有协议与数据模型，再决定哪些跨 Agent 身份、能力、授权、任务生命周期和信任治理缺口值得由 ACP 定义；不得仅定义消息 JSON 就宣称互操作完成。
+
+验收必须包含至少两个独立实现、不同模型或不同 Runtime 的 Agent，通过公开协议完成授权后的真实任务交接。聚合体内部两个自有 Agent 互调只能算内部集成测试。Marketplace、10,000 注册 Agent 和高并发规模化均为长期目标，不是当前阶段的功能承诺。
+
+本文件继续记录 AgentOS 当前真实进度和 P0 阻塞；新路线不覆盖或跳过当前验收。PR #385 的文档 head a3076e351049111d1a5bb44c6fc253dfab7c4fae 对应 Run 46999065895 已成功；独立 Workerd Runtime Run 46998530838 为 cancelled，不能记为通过。Cloudflare 远程 Worker Preview 仍受 Workers Free Durable Object namespace 100 个上限（错误 10067）阻塞。先完成现有 AgentOS/Runtime 验收，再进入 ACP 设计。
