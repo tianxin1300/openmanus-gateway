@@ -3668,12 +3668,32 @@ async function codeConfirm(env, user, yes, input = {}) {
     if (!removed.ok) return await finish("failed", { ok: false, pending: true, status: "failed", reply: "❌ 没有接受的文件，且临时分支删除失败，请重试。" }, claim.pending.edits);
     return await finish("discarded", { ok: true, discarded: true, consumed: true, status: "discarded", branch_deleted: true, reply: "没有接受的文件，已跳过全部修改并删除临时分支。" }, claim.pending.edits);
   }
+  // Revalidate the entire original proposal, including files that will be restored,
+  // before any GitHub read/write or merge side effect.
+  const scopePaths = [...new Set((claim.pending.edits || []).map(edit => String(edit.path || "")).filter(Boolean))];
+  for (const path of scopePaths) {
+    const bad = codePushGuard(env, user, scopeRepo, path);
+    if (bad) return await finish("failed", { ok: false, pending: true, permission_denied: true, reply: "权限策略拒绝：" + bad }, claim.pending.edits);
+  }
+  let taskRecord;
+  try { taskRecord = await codeTaskLoad(env, user, scopeRepo, taskId); }
+  catch { return await finish("failed", { ok: false, pending: true, manifest_violation: true, reply: "任务范围记录读取失败，已在文件读取/恢复/合并前拒绝。" }, claim.pending.edits); }
+  const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
+  const checkpoint = taskRecord && taskRecord.checkpoint;
+  if (!taskId || claim.pending.repo !== scopeRepo || !taskRecord || !manifest || !checkpoint ||
+      Number(checkpoint.version) !== 1 || String(checkpoint.branch || "") !== String(claim.pending.branch || "") ||
+      String(checkpoint.base_ref || "") !== manifest.base_ref || String(claim.pending.baseBranch || "") !== manifest.base_ref ||
+      String(checkpoint.base_sha || "") !== String(claim.pending.baseCommit || "") ||
+      !/^[0-9a-f]{40}$/i.test(String(checkpoint.base_sha || "")) || !scopePaths.length) {
+    return await finish("failed", { ok: false, pending: true, manifest_violation: true, reply: "待处理修改与任务 ID、仓库、分支、Manifest 或不可变检查点不一致，已拒绝推送。" }, claim.pending.edits);
+  }
+  for (const path of scopePaths) {
+    if (!codePathOk(path) || !codeTaskManifestAllowsPath(manifest, path) || !Object.prototype.hasOwnProperty.call(checkpoint.files || {}, path)) {
+      return await finish("failed", { ok: false, pending: true, manifest_violation: true, reply: "待处理路径不在任务创建时锁定的 allowed_paths/检查点中，已拒绝推送：" + path }, claim.pending.edits);
+    }
+  }
   try {
     let paths = [...new Set(pend.edits.map((e) => e.path))];
-    for (const path of paths) {
-      const bad = codePushGuard(env, user, pend.repo, path);
-      if (bad) return await finish("failed", { ok: false, pending: true, reply: "⚠️ 没推送：" + bad }, pend.edits);
-    }
     const files = {}, shas = {};
     for (const path of paths) {
       const g = await codeGetFile(env, pend.repo, path, pend.branch);
