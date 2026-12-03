@@ -518,7 +518,7 @@ test('ACCEPTANCE PERMISSION-01: unauthorized identities cannot create, save, rev
     codeRepoOk: () => true, codePushGuard: () => '', codeWorkbenchBranchKey: () => 'key',
     codeGhApi: async (_env, url) => {
       if (url.includes('/compare/')) return { ok: true, data: { files: [{ filename: 'a.js' }] } };
-      if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: 'base' } } };
+      if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: 'a'.repeat(40) } } };
       if (url.includes('/heads/code/')) return { ok: true, data: { object: { sha: 'b'.repeat(40) } } };
       throw new Error('unexpected ' + url);
     },
@@ -596,7 +596,7 @@ test('ACCEPTANCE MULTI-REVIEW-01: mixed file review keeps accepted files and rej
   const manifest = { version: 1, objective: 'mixed file review', base_ref: 'main', allowed_paths: allowedPaths, expected_outputs: ['review files'], exit_checks: ['no out-of-scope paths'] };
   const checkpoint = { version: 1, branch: 'code/mixed', base_ref: 'main', base_sha: 'a'.repeat(40), files: Object.fromEntries(allowedPaths.map(file => [file, { base_blob_sha: 'b'.repeat(40) }])) };
   const task = { owner_user: 'owner', repo, task_id: taskId, task_manifest: manifest, checkpoint };
-  const record = { repo, branch: 'code/mixed', baseBranch: 'main', baseCommit: 'base', project: 'mixed', task_id: taskId };
+  const record = { repo, branch: 'code/mixed', baseBranch: 'main', baseCommit: 'a'.repeat(40), project: 'mixed', task_id: taskId };
   const kv = { async get() { return record; }, async put(_k, value) { Object.assign(record, JSON.parse(value)); }, async delete() {} };
   const deletedPaths = [], restored = [];
   const reject = runFunction(sourceOf('async function codeWorkbenchBranchRejectFileUnlocked(', 'async function codeWorkbenchBranchPreview('), 'codeWorkbenchBranchRejectFile', {
@@ -608,7 +608,7 @@ test('ACCEPTANCE MULTI-REVIEW-01: mixed file review keeps accepted files and rej
     codeGhUrl: (r, p) => 'https://api.github.com/repos/' + r + '/contents/' + p,
     codeGetFile: async (_e, _r, p, ref) => {
       const row = files[p]; if (!row) return { ok: true, exists: false };
-      const value = ref === 'base' ? row.base : row.branch;
+      const value = ref === record.baseCommit ? row.base : row.branch;
       return value == null ? { ok: true, exists: false } : { ok: true, exists: true, text: value, sha: p + '-sha' };
     },
     codeUpdateFile: async (_e, _r, p, value) => { files[p].branch = value; restored.push(p); return { ok: true }; },
