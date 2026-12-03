@@ -1,0 +1,102 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
+const start = worker.indexOf('function fsToolPolicyCheck(');
+const end = worker.indexOf('const fsIsWrite =', start);
+assert.ok(start >= 0 && end > start, 'server-side tool policy helper exists');
+const source = worker.slice(start, end);
+
+function policyFor(tool, args, registry = [tool]) {
+  const sandbox = { FS_TOOLS: registry, Set, Array, Object, String };
+  vm.runInNewContext(source + '\nglobalThis.check = fsToolPolicyCheck;', sandbox);
+  return sandbox.check(tool, args);
+}
+
+test('TOOL-POLICY-001: only the exact registered tool object is accepted', () => {
+  const registered = { name: 'read_data', params: 'query: search text' };
+  assert.equal(policyFor(registered, { query: 'x' }).ok, true);
+  const foreign = { name: 'read_data', params: 'query: search text' };
+  assert.equal(policyFor(foreign, { query: 'x' }, [registered]).reason, 'tool_not_registered');
+});
+
+test('TOOL-POLICY-002: malformed argument containers fail closed', () => {
+  const tool = { name: 'read_data', params: 'query: search text' };
+  assert.equal(policyFor(tool, null).reason, 'args_not_object');
+  assert.equal(policyFor(tool, ['x']).reason, 'args_not_object');
+});
+
+test('TOOL-POLICY-003: undeclared top-level arguments are rejected', () => {
+  const tool = { name: 'read_data', params: 'query: search text; limit: result count' };
+  assert.equal(policyFor(tool, { query: 'x', limit: 3 }).ok, true);
+  const result = policyFor(tool, { query: 'x', bypass: true });
+  assert.equal(result.reason, 'unknown_args');
+  assert.deepEqual(Array.from(result.fields), ['bypass']);
+});
+
+test('TOOL-POLICY-004: the policy gate runs before confirmation, ownership checks and tool side effects', () => {
+  const execAt = worker.indexOf('async function fsAgentExec(');
+  const gateAt = worker.indexOf('const policy = fsToolPolicyCheck(tool, args);', execAt);
+  const dangerAt = worker.indexOf('const danger =', execAt);
+  const runAt = worker.indexOf('return await tool.run(cx, args)', execAt);
+  assert.ok(execAt >= 0 && gateAt > execAt && dangerAt > gateAt && runAt > dangerAt);
+});
+
+
+test('TOOL-POLICY-005: slash-separated parameter aliases are all declared', () => {
+  const tool = { name: 'search_messages', params: 'keyword: query; chat: group; from / to: date range' };
+  assert.equal(policyFor(tool, { keyword: 'x', chat: 'team', from: '2026-01-01', to: '2026-01-02' }).ok, true);
+});
+
+test('TOOL-POLICY-006: full-width separators and explicit aliases are parsed', () => {
+  const wiki = { name: 'create_wiki_page', params: 'space_id: id；title: title；content: body；parent_node_token: parent' };
+  assert.equal(policyFor(wiki, { space_id: '12345', title: 'T', content: 'C' }).ok, true);
+  const group = { name: 'add_to_group', params: 'chat: group（或 chat_id: oc_ id）; members: ids' };
+  assert.equal(policyFor(group, { chat_id: 'oc_123', members: ['ou_123'] }).ok, true);
+});
+
+test('TOOL-POLICY-007: runtime executor blocks side effects for malformed and undeclared arguments', async () => {
+  const registered = { name: 'safe_write', params: 'value: text', write: false, run: async () => { calls++; return { ok: true }; } };
+  let calls = 0;
+  const execStart = worker.indexOf('async function fsAgentExec(');
+  const execEnd = worker.indexOf('\nasync function fsAgentRun(', execStart);
+  assert.ok(execStart >= 0 && execEnd > execStart);
+  const fsWriteStart = worker.indexOf('const fsIsWrite =');
+  assert.ok(fsWriteStart >= 0 && fsWriteStart < execStart, 'write policy helper precedes executor');
+  const sandbox = {
+    FS_TOOLS: [registered], FS_MAX_WRITES: 5,
+    fsPendSet: async () => {}, fsPendDel: async () => {},
+    Date, String, Object, Array, Math, JSON
+  };
+  vm.runInNewContext(worker.slice(start, execEnd) + '\nglobalThis.exec = fsAgentExec;', sandbox);
+  const cx = {};
+  const extra = await sandbox.exec(cx, registered, { value: 'x', bypass: true }, false);
+  assert.equal(extra.ok, false);
+  assert.equal(calls, 0);
+  const malformed = await sandbox.exec(cx, registered, ['x'], false);
+  assert.equal(malformed.ok, false);
+  assert.equal(calls, 0);
+  const foreign = { ...registered };
+  const cloned = await sandbox.exec(cx, foreign, { value: 'x' }, false);
+  assert.equal(cloned.ok, false);
+  assert.equal(calls, 0);
+  const valid = await sandbox.exec(cx, registered, { value: 'x' }, false);
+  assert.equal(valid.ok, true);
+  assert.equal(calls, 1);
+});
+
+
+test('TOOL-POLICY-008: real search_messages contract preserves chat_id as a valid alias', () => {
+  assert.match(worker, /name: "search_messages"[\s\S]{0,1200}params: "keyword:[^"]*chat \/ chat_id:/);
+  const tool = {
+    name: 'search_messages',
+    params: 'keyword: search term; chat / chat_id: group name or group id; from / to: date range'
+  };
+  assert.equal(policyFor(tool, { keyword: '报销', chat_id: 'oc_123' }).ok, true);
+  assert.equal(policyFor(tool, { keyword: '报销', chat: '项目群' }).ok, true);
+});

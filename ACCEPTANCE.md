@@ -43,27 +43,36 @@
 
 ## AgentOS 大脑能力验收基线（独立于工作台 14 项）
 
-**产品：聚合体 AgentOS — 多模型智能协作与自主交付平台。** Agent 大脑按五层验收：理解与记忆、推理与规划、行动与协作、反思与恢复、持续学习与交付。不得将工作台按钮/状态机、部署门禁或单纯 CI 通过算作智能能力通过。
+**产品：聚合体 AgentOS — 多模型智能协作与自主交付平台。** 五层能力是对现有 UCK-01～12 的归类，不新增第二阶段 14 项工作台目标，也不以工作台按钮、状态机、部署门禁或单纯 CI 通过替代真实智能能力验收。
 
-### 已有真实模型证据
+### 当前主支快照（2026-12-03，main ce241bed0fe19a09eae59665aef47efc9c77e6c5）
 
-- PR #353 已合并，merge SHA `5e6f7c72660d81e3ffa11464b9583354efb8c34d`。
-- Preview Run `46894526125`：四次真实模型请求通过初始信息记忆、多轮回忆、接受用户纠正、下一轮保持纠正后的信息；三步只读规划通过；不访问生产环境。
-- CI Run `46895039615`：746/746 tests、build、四设备 E2E、Pages Preview、GitHub 生命周期与 Workbench merge E2E 成功。
-- 已验证范围：`/api/chat` / `runWorkChat()` 的有界多轮历史（最近 12 条、单条 3,000 字符、总计 12,000 字符，过滤 system/tool 消息）及任务拆解入口的当前活动对话历史。
-- 未验证/不得宣称完成：所有聊天与 Code Mode 入口统一、长期记忆跨会话策略、跨项目隔离的完整真实模型验证、复杂规划质量、Agent 自主工具选择、写操作授权闭环、跨工具失败反思与恢复。
+- PR #377 统一认知内核已合并，merge SHA 90e5113ef83fc1264dfae59f3e9ce7f21c60431a。完整验收 Run 46976555366：776/776 tests、Build、四设备、GitHub lifecycle、Workbench merge transaction 通过。该项完成共享 ContextBuilder，不代表五层全部完成。
+- PR #389 Feishu 身份绑定已合并，merge SHA d9478757eb752efb511f172945d2da39bb0ae8fe。完整验收 Run 46986315583：793/793 tests、Build、四设备、GitHub lifecycle、Workbench merge transaction 通过。
+- PR #353 隔离真实模型 Preview Run 46894526125 的 4 次请求通过初始信息记忆、多轮回忆、接受纠正、下一轮保持纠正值与三步只读规划；只证明当时验收的 /api/chat 与 runWorkChat 路径，不外推为所有入口都已通过真实模型验收。
+- PR #385 Dify/工具策略仍开放、未合并。当前 head 5cd0a98475256ce9eac620f7fb415af3f8c57ac5 的 test-project Run 46996760865：818/818 tests、0 fail、0 skipped；Build、Pages Preview、iPhone 14 Chromium/WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit、GitHub lifecycle、Workbench merge transaction、22 个输出文件 secret-canary 均通过。Preview https://5aac705c.zhineng-et5.pages.dev HTTP 200。
+- Workers Builds Build UUID 4a42e2da-abbb-427d-8e25-1863d0947dcc 与上一 head 60c19dec-82b2-421c-8dae-e6cf185e17ac 均在 npx wrangler preview 远程部署阶段失败。只读诊断 Run 46997369585 确认 npm run build 成功，错误码 10067 是 Workers Free 每账户 100 个 Durable Object namespace 上限；不是 JavaScript 编译错误，也不是 KV 配额。诊断仅使用 Cloudflare API GET，没有创建远程资源。远程 Worker Preview 受平台配额阻塞；本地 Workerd runtime E2E 尚待完成，不能记为远程 Worker runtime 已验收或生产健康通过。
+- 未验证/不得宣称完成：全入口真实模型等价性、复杂规划质量、Dify 最终用户动态身份映射、完整工具类型 schema/任务级 scope/一次性破坏性审批、记忆 KV 读取失败恢复、Issue Agent 429 回队列、统一 task/checkpoint/trace/recovery 生命周期。
 
-### 后续 AgentOS 专项验收矩阵
+### 五层能力进度
 
-| 能力层 | 核心验收场景 | 当前状态 | 通过证据要求 |
+| 能力层 | 当前状态 | 已有实现 / 证据 | 下一缺口 |
 |---|---|---|---|
-| 理解与记忆 | 多轮回忆、纠正后更新、下一轮保持；会话/个人/项目记忆分层与隔离 | 基础对话上下文已验证；全入口与长期记忆待核验 | 隔离 Preview 真实模型对话 + 跨用户/项目边界测试 |
-| 推理与规划 | 复杂目标拆解、约束保留、依赖排序、只读计划不产生写操作 | 三步只读规划已通过；复杂任务和跨入口约束待验证 | 真实模型计划质量评测 + 只读副作用检查 |
-| 行动与协作 | 选择已有模型/工具、关联项目与 task_id、按授权执行 | 工作台执行基础已存在；Agent 统一工具策略待核验 | 真实工具调用、权限拒绝/允许测试、任务与提交关联 |
-| 反思与恢复 | 模型限流/超时、工具错误、测试失败后的分类、有限重试与安全停止 | 工作台自动调试/检查点部分具备；Agent 层待核验 | 失败注入 + 原始日志 + 限次恢复 + 检查点/回滚证据 |
-| 持续学习与交付 | 用户反馈安全写入可编辑记忆，验证结果形成可追溯交付 | 个人偏好和项目全景已有；项目记忆 CRUD 等待补齐 | 记忆编辑/清空/隔离测试 + 完整交付证据链 |
+| 1. 理解与记忆 | 部分完成 | PR #377 ContextBuilder；PR #389 Feishu 身份绑定；PR #353 真实模型记忆/纠正验收 | KV 读取失败静默降级；记忆 append 可能在读失败后覆盖旧数据；跨入口真实模型等价性 |
+| 2. 推理与规划 | 部分完成 | 三步真实模型只读规划；多步工具循环；Code Mode task Manifest | 跨入口统一计划、依赖、风险和状态契约；复杂任务评测 |
+| 3. 行动与协作 | 整改中 | Code Mode 项目权限/审批/checkpoint；PR #385 工具登记门禁、Dify Bearer 与 capability 边界 | Worker runtime 反绕过、参数别名兼容、类型 schema、任务 scope 与审批 |
+| 4. 反思与恢复 | 部分完成 | 有界模型循环、超时/池耗尽处理、Code Mode checkpoint/rollback | Issue Agent 直接 HTTP 429 回队列；统一错误分类、重试预算和恢复状态 |
+| 5. 持续学习与交付 | 部分完成 | 用户/项目记忆、偏好、task_id、Verification Result、Delivery Evidence 与交付链 | 记忆读取/写入故障保护；Issue/Cron 统一任务生命周期；可编辑记忆反馈闭环 |
 
-**执行约束：**先审计现有 `worker.js`、模型路由、记忆 API、工具调用和测试；复用已有 `codeLLM()` / provider 路由，不另建模型清单；先确认真实缺口再改代码。真实模型行为必须在隔离 Preview 验收，禁止 mock、静态文案或 skipped 项替代 PASS。每次只推进一个可复现缺口，并同步本矩阵、权威交接文档和对应测试记录。
+### 现有 UCK 对应关系（不新增验收编号）
+
+- 理解与记忆：UCK-01～04、UCK-10。
+- 推理与规划：UCK-05～06。
+- 行动与协作：UCK-07、UCK-12。
+- 反思与恢复：UCK-08～09、UCK-11。
+- 持续学习与交付：UCK-09～11。
+
+**执行约束：**先检查历史验收、main、相关 PR 与现有测试；只补可复现缺口；真实模型行为必须在隔离 Preview 验收；失败/未运行/skipped 不得记为 PASS；每项通过后按既定门槛合并并同步本权威清单。其他独立审计十项不属于 AgentOS 五层进度。
 
 ## 1. 唯一执行入口与判定规则## 1. 唯一执行入口与判定规则
 
@@ -1788,3 +1797,36 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - **下一项：** Dify external-agent adapter 的 trust boundary、capability declaration、user mapping 与 Worker-side tool authorization。开始前检查 main 与所有相关 PR，复用现有策略入口；不把外部 Dify 的上下文或工具权限直接信任为内部权限。
 
 **防重复结论：** PR #389 已销项；不重做 Feishu identity mapping。仅在出现新可复现缺陷时重开。
+
+
+## 2026-12-03 — Dify 外部 Agent 信任边界整改（PR #385，待验收）
+
+- 代码审计 main `ce241bed0fe19a09eae59665aef47efc9c77e6c5` 确认：旧 `/api/agent/tool/*` 在 `AGENT_OPEN` 未设为 `0` 且配置 `AGENT_USER` 时存在匿名固定账号回退；`/api/translate` 也存在匿名 2000 字回退；旧 Agent route 允许 GET cron/run。该问题属于 Dify 外部工具的认证/身份/能力边界，不是新增功能需求。
+- PR #385 `audit/tool-allowlist-hardening-20261203` 正在合并通用 FS_TOOLS 参数门禁与 Dify 适配器加固：精确工具对象与参数字段校验、显式 route capability map、Bearer-only、移除匿名回退、固定服务主体 `AGENT_USER`、账号级 destructive 限制、OpenAPI Bearer 安全声明。
+- Dify 的 `AGENT_TOOL_KEY` 是固定服务主体凭据，不代表 Dify 最终用户；Dify Chat 入口使用聚合体账号 Bearer，服务端身份决定 conversation scope。不得从 body 的 `user_id` 选择账户。
+- 新增 `tests/dify-agent-trust-boundary.test.cjs`（11 个场景）；当前 PR head 的 Actions 尚待触发和验证。此处只记录代码整改范围，不记录测试通过、Preview 通过或生产 Worker 已部署。
+- **状态：** 十项约束已核消 2/10；第 3 项工具白名单仍整改中。验收门槛：当前 head Node tests/Build、独立 Preview、真实 Worker 未授权拒绝/服务身份验证；通过后合并并更新最终 SHA/Run 证据。
+
+
+### 2026-12-03 — PR #385 首轮 CI 失败根因与修复
+
+- Run `46989977493` / Job `143853994331` 的唯一测试失败为 `TOOL-POLICY-007`：`fsAgentExec is not defined`。根因是测试夹具错误地从 executor 函数内部查找实际位于其前面的 `const fsIsWrite` helper，造成 VM 代码切片起点为 -1。Worker 业务代码并非此次失败原因。
+- 已修正测试夹具切片边界和 VM stub；待新 head CI 验证。失败 SHA 不重跑。
+
+- 第二轮新 head CI 暴露出修复提交本身的转义错误：VM 拼接字符串写成双反斜线 `'\\n'`，导致 `Invalid or unexpected token`。已定位为测试源码转义问题，继续只修测试夹具，不动 Worker 业务逻辑。
+
+
+### 2026-12-03 — PR #385 中间验收与身份字段补强
+
+- head `6127278d659a3e292eb20f50c048db8c5b273dcf` 的 Node suite **811/811 pass、0 fail、0 skipped**，Build checks success（Run [46990919167](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46990919167)）。但同一完整 PR workflow 随后因分支新提交被取消，系统依赖安装阶段取消；Pages/device/lifecycle E2E 为 skipped，不构成完整验收。
+- 并行 branch preview Run [46990991333](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46990991333) 已完成 Pages 部署及 curl HTTP 200，Playwright readiness probe 当时仍在运行。
+- 审查 11 个 Dify 测试后，额外拒绝请求体中的 `user_id` / `account_id` / `owner_id`，避免即使业务函数当前忽略身份字段，未来也产生身份混淆。此补强的新 head 尚待完整测试，不能把 811/811 继承为新 head 通过。
+
+
+### 2026-12-03 — PR #385 当前 SHA 验证进展（第 3 项仍整改中）
+
+- 被测代码 SHA：`6529436f33237865df9fe306b244c237785d1301`。通过受控 Relay Run [46991598257](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46991598257) 派发 `test-project.yml`；目标 Run [46991616137](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46991616137) success：Node **811/811 pass、0 fail、0 skipped**，Build checks success，secret-canary 检查通过。
+- 同一 SHA 的独立 Pages Preview Run [46991615509](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46991615509) success：部署 URL `https://9bb9d1c9.zhineng-et5.pages.dev`，curl HTTP 200，Playwright readiness probe 通过（2 次尝试）。该 URL 是临时 Pages 预览，不是 Worker 生产部署。
+- 失败闭环：前一 SHA `de049fc092810f0d3795fcd6655a247c28150d4b` 的 Run [46991395828](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46991395828) 为 810/811，唯一失败 DIFY-BOUNDARY-006。日志证实测试夹具仍携带已被新策略拒绝的 body.user_id；已移除该字段，伪造身份仍由 DIFY-BOUNDARY-003 单独验证为 400 且无副作用。新 SHA 的 811/811 通过覆盖了该修复。
+- **未执行 / 不得记为通过：** 本次 `workflow_dispatch` 下 test-project 的四设备 E2E、GitHub lifecycle E2E、Workbench merge transaction E2E 均 skipped；Pages Preview 不是 Worker API 运行时验证。真实隔离 Worker 对 Dify 未授权拒绝、服务主体身份及越权调用的运行时验证仍未完成。
+- **状态：** 第 3 项仍为整改中；任务级 repo/ref/path/network-host policy、嵌套参数 schema、破坏性动作独立一次性批准和真实 Worker 反绕过证据仍未齐备。当前 PR #385 未合并、未生产部署。

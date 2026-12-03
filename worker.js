@@ -3819,6 +3819,16 @@ async function userFromReq(request, env, url, bodyToken) {
   const token = (m && m[1]) || bodyToken || (request.method === "GET" ? url.searchParams.get("token") : "") || "";
   return token ? await env.KV.get("token:" + token) : null;
 }
+async function feishuAdminAuth(request, env, url) {
+  const expected = String(env.AGENT_USER || "").trim();
+  const authorization = String(request.headers.get("Authorization") || "");
+  if (!/^Bearer\s+\S+$/.test(authorization)) return { ok: false, status: 401, msg: "需要管理员账号 Bearer 认证" };
+  if (!expected) return { ok: false, status: 503, msg: "未配置 Feishu 管理账号" };
+  const user = await userFromReq(request, env, url || new URL(request.url), "");
+  if (!user || !sameStr(user, expected)) return { ok: false, status: 403, msg: "仅配置的 Feishu 管理账号可访问" };
+  return { ok: true, user };
+}
+
 
 const getKeys = (s) => String(s || "").split(",").map((x) => x.trim()).filter(Boolean);
 function keepMultimodal(msgs) {
@@ -9587,7 +9597,7 @@ const FS_TOOLS = [
   { name: "read_minutes", slow: true, ack: "…正在读会议妙记", desc: "读会议妙记的文字记录，用来总结会议 / 提取待办。用户没给妙记链接就不填：工具会在当前群最近的消息里找妙记链接，找到多个会列出来让你问用户。", params: "url: 妙记链接（可选）; minute_token: 妙记 token（可选，链接里 /minutes/ 后面那段）", run: fsTMinutes },
   { name: "create_group", write: true, slow: true, ack: "…正在建群", danger: (a) => (Array.isArray(a && a.members) && a.members.length ? a.members : ["sender"]).every((x) => FS_MEMBER_RE.test(String(x).trim())), desc: "建一个飞书群并把人拉进去（发消息的人默认在里面）。危险操作。", params: "name: 群名（没说就自己起一个，如“临时群”）; members: 成员数组，发消息的人写 \"sender\"，别人写 open_id（先用 find_person 查；不给 = [\"sender\"]）; description: 群描述（可选）", confirmText: (a, cx) => { if (!String(a.name || "").trim()) a.name = "临时群 " + fsFullStamp(Date.now()).slice(5); const ids = fsMemberIds(cx, Array.isArray(a.members) && a.members.length ? a.members : ["sender"]); return "建群「" + String(a.name).slice(0, 40) + "」，成员：" + (ids.err ? "（成员有问题）" : ids.disp.join("、")); }, run: fsTGroupCreate },
   { name: "add_to_group", write: true, danger: (a) => !!(a && String(a.chat_id || a.chat || a.chat_name || "").trim()) && Array.isArray(a.members) && a.members.length > 0 && a.members.every((x) => FS_MEMBER_RE.test(String(x).trim())), desc: "把人拉进已有的群（机器人要在那个群里）。危险操作。", params: "chat: 群名（或 chat_id: oc_ 开头）; members: 成员数组，发消息的人写 \"sender\"，别人写 open_id（先用 find_person 查）", confirmText: (a, cx) => { const ids = fsMemberIds(cx, a.members); return "把 " + (ids.err ? "这些人" : ids.disp.join("、")) + " 拉进群「" + (fsSafeOut({ title: a.chat || a.chat_name }).title || "所选群") + "」"; }, run: fsTGroupAdd },
-  { name: "search_messages", desc: "搜群聊天记录：在一个群里按关键词找历史消息（机器人要在那个群里）。keyword 必须是用户话里要找的具体词（如“报销”“会议时间”）；用户没说找什么词，就问“搜哪个关键词？”，不准拿“搜聊天记录”这类指令用语本身当 keyword。没指定群 = 当前这个群；时间不给就往回翻最近 200 条，结果里会写明查到哪天为止。", params: "keyword: 关键词（用户要找的具体词，不是指令原话）. 必填; chat: 群名（可选）或 chat_id; from / to: 时间范围 \"YYYY-MM-DD\"（可选）", run: fsTSearchMsgs },
+  { name: "search_messages", desc: "搜群聊天记录：在一个群里按关键词找历史消息（机器人要在那个群里）。keyword 必须是用户话里要找的具体词（如“报销”“会议时间”）；用户没说找什么词，就问“搜哪个关键词？”，不准拿“搜聊天记录”这类指令用语本身当 keyword。没指定群 = 当前这个群；时间不给就往回翻最近 200 条，结果里会写明查到哪天为止。", params: "keyword: 关键词（用户要找的具体词，不是指令原话）. 必填; chat / chat_id: 群名或群 ID（可选）; from / to: 时间范围 \"YYYY-MM-DD\"（可选）", run: fsTSearchMsgs },
   { name: "read_drive_file", slow: true, ack: "…正在读文件", desc: "读云盘文件 / 在线文档的内容（Word / PDF / Excel / 文本 / docx 文档 / 知识库页面）。token 来自 search_drive / search_docs，不要向用户要。读完后回复里必须带该文件的链接（工具结果里接口返回的那个，写成 标题+链接）；接口没返回链接就明说，不许说“可点击”却不给链接。", params: "file_token: 文件 token（来自搜索结果）; type: 搜索结果里的类型（file / docx / wiki 等）; url: 或直接给飞书链接", run: fsTReadFile },
   { name: "upload_drive_file", write: true, slow: true, ack: "…正在上传文件", desc: "把一段文字内容存成云盘里的文件（txt / md / csv 等），传完授权给发消息的人。只能传文字内容。", params: "name: 文件名（带扩展名，如 会议纪要.md）; content: 文本内容; folder_token: 文件夹 token（可选，不给 = 应用的默认文件夹）", run: fsTUpload },
   { name: "delete_drive_file", write: true, danger: (a) => !!(a && String(a.file_token || a.token || "").trim()), desc: "删除云盘文件。危险操作。先 search_drive 找到、把要删的列给用户，用户选定后再删；token 来自搜索结果。", params: "file_token: 文件 token; type: 类型（file / docx / sheet / bitable / folder 等，默认 file；用搜索结果里的类型）; name: 文件名（仅用于确认问句）", confirmText: (a) => "删除云盘" + (String(a.type).toLowerCase() === "folder" ? "文件夹" : "文件") + "「" + (fsSafeOut({ file_name: a.name }).file_name || "所选文件") + "」，删除后不一定能恢复", run: fsTDelFile },
@@ -9745,7 +9755,7 @@ async function runWorkChat(o) {
     const d = fsAgentParse(raw); msgs.push({ role: "assistant", content: raw }); decided = true;
     if (!d) { if (++bad > 1) break; msgs.push({ role: "user", content: "[系统] 你的输出不是合法 JSON。只输出一个 JSON 对象：{\"tool\":..,\"args\":{..}} 或 {\"reply\":\"..\"}。" }); continue; }
     if (!d.tool) { reply = d.reply; awaiting = !!d.awaiting; taskDone = !!d.taskDone; taskNote = d.task || ""; taskIntent = d.intent && typeof d.intent === "object" ? d.intent : null; break; }
-    const tool = FS_TOOLS.find((x) => x.name === d.tool);      // 完整工具表，不筛、不白名单；名字不对才退回
+    const tool = FS_TOOLS.find((x) => x.name === d.tool);      // 模型可见完整工具表；执行前由 fsToolPolicyCheck 做服务端登记/参数校验
     if (!tool) { msgs.push({ role: "user", content: "[系统] 没有叫「" + d.tool + "」的工具。可用工具见【工具】列表，请重新输出 JSON。" }); continue; }
     const res = await fsAgentExec(cx, tool, d.args, d.confirmed);
     cx.steps.push({ tool: tool.name, ok: !!res.ok, text: res.text, wikiSpaces: res.wikiSpaces, held: !!res.held, args: d.args || {}, w: fsIsWrite(tool, d.args || {}) });
@@ -9766,7 +9776,7 @@ async function runWorkChat(o) {
 function fsAgentSystem(cx) {
   const now = Date.now(), tom = fsFullStamp(now + 86400e3).slice(0, 10), T = cx.T, N = T.list.length;
   const tn = T.err ? "（配置有误：" + T.err + "）" : T.list.map((x, i) => (i + 1) + "." + x.name + (x.group ? "（组：" + x.group + "）" : "")).join("、");
-  const spec = workToolSpec(FS_TOOLS);      // v99y：完整工具表原样给模型，不筛不白名单
+  const spec = workToolSpec(FS_TOOLS);      // 模型可见完整工具表；执行端由 fsToolPolicyCheck 二次门禁
   let s = "你是 OpenManus，前端聊天和飞书群共用这一个脑子：同一份提示词、同一张工具表。用下面的工具替用户办事，选哪个工具由你按用户的意思自己定。系统提示里的规则全部适用（若本轮系统提示只有本段，就按本段执行）；下面【工具】列表就是本轮实际可用的工具契约（<tools> 里列的网关工具以这张表为准，表里没有的就不存在）。\n"
     + "【通用规则·最先适用，所有工具一样】用户没给时间、没给表名、没给范围时，不要默认今天 / 默认第一张表 / 默认某一个。二选一：先调只读工具查一个更宽的范围，把查到的列出来问用户确认；或直接问用户是哪个范围。不要自己默认一个小范围就去执行；查到 0 条只说明你猜的范围里没有，不是“没有”。也不要反过来一直向用户要 ID / 编号（ID 由你自己先查出来）。\n"
     + "现在（北京时间）：" + fsFullStamp(now) + " 星期" + fsWd(now) + "；明天=" + tom + "。发消息的人由系统自动识别（建日程时强制加为参与人）。\n"
@@ -9816,8 +9826,25 @@ function fsAgentSystem(cx) {
   }
   return s;
 }
+function fsToolPolicyCheck(tool, args) {
+  // 服务端第二道门：模型只能调用登记表中的原始工具对象，且参数键必须在工具契约中声明。
+  if (!Array.isArray(FS_TOOLS) || !FS_TOOLS.includes(tool)) return { ok: false, reason: "tool_not_registered" };
+  if (!args || typeof args !== "object" || Array.isArray(args)) return { ok: false, reason: "args_not_object" };
+  const params = String(tool.params || "");
+  const declared = new Set();
+  // 参数契约使用中英文分号；"from / to:" 表示两个独立字段，"或 chat_id:" 是显式别名。
+  for (const match of params.matchAll(/(?:^|[;；])\s*([a-z][a-z0-9_]*(?:\s*\/\s*[a-z][a-z0-9_]*)*)\s*:/gi)) {
+    for (const key of match[1].split("/")) declared.add(key.trim().toLowerCase());
+  }
+  for (const match of params.matchAll(/(?:或|\bor\b)\s+([a-z][a-z0-9_]*)\s*:/gi)) declared.add(match[1].toLowerCase());
+  const extra = Object.keys(args).filter((key) => !declared.has(key));
+  if (extra.length) return { ok: false, reason: "unknown_args", fields: extra.slice(0, 12) };
+  return { ok: true };
+}
 const fsIsWrite = (t, a) => typeof t.write === "function" ? !!t.write(a) : !!t.write;
-async function fsAgentExec(cx, tool, args, confirmed) {      // → { ok, text, links?, direct?, held?, aborted? }
+async function fsAgentExec(cx, tool, args, confirmed) {
+  const policy = fsToolPolicyCheck(tool, args);
+  if (!policy.ok) return { ok: false, text: "策略拒绝：工具未登记、参数结构无效或包含未声明字段（" + policy.reason + (policy.fields ? ": " + policy.fields.join(",") : "") + "）" };      // → { ok, text, links?, direct?, held?, aborted? }
   args = args && typeof args === "object" ? args : {};
   const danger = (typeof tool.danger === "function" ? !!tool.danger(args) : !!tool.danger) || !!(confirmed && cx.pend && cx.pend.tool === tool.name);      // v99t：用户已确认且有被拦下的那一条 → 一定走“被拦下时的参数”，模型这次只带 confirmed 也不会丢内容
   if (danger) {
@@ -9881,6 +9908,8 @@ async function fsAgentRun(request, env, ctx, chat, tag, p, sid, msg, rec) {     
   return { err: await fsReply(env, chat, tag + fsUserClean(reply)) };      // 出群前统一过滤内部话术，一次只发这一条
 }
 async function feishuAgentPlan(request, env, ctx, url) {      // /api/feishu/agent-plan?text=明天3点再约个会（按意思测）：和群里同一套提示词、同一个循环；读类工具（查日历 / 查待办 / 搜索 / 热榜…）真执行并把结果喂回模型，直到模型给出 reply 或要调写类工具；写类工具（建日程 / 写表 / 清表 / 建文档 / 改待办）只记下“会这样调”，不执行、不发飞书消息
+  const auth = await feishuAdminAuth(request, env, url);
+  if (!auth.ok) return json({ ok: false, msg: auth.msg }, auth.status);
   const text = String(url.searchParams.get("text") || "").trim(); if (!text) return json({ ok: false, msg: "加 ?text=你想测的话，例如 ?text=明天3点再约个会" });
   const t0 = Date.now(), cx = { request, ctx, env, T: fsTables(env), pend: null, last: null, userText: text, openId: "plan-test", chat: "", tag: "", msg: {}, deadline: t0 + 55000, materials: [], links: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
   const msgs = [{ role: "system", content: WORK_SYSTEM_PROMPT + workRuntime() + "\n\n" + fsAgentSystem(cx) }, { role: "user", content: text }], trace = []; let final = null, stopped = "";
@@ -9892,8 +9921,11 @@ async function feishuAgentPlan(request, env, ctx, url) {      // /api/feishu/age
     if (!d.tool) { final = d; break; }
     const tool = FS_TOOLS.find((x) => x.name === d.tool);
     if (!tool) { item.error = "没有这个工具"; msgs.push({ role: "user", content: "[系统] 没有叫 " + d.tool + " 的工具。可用：" + FS_TOOLS.map((x) => x.name).join(" / ") }); continue; }
-    if (fsIsWrite(tool, d.args)) { item.executed = false; item.note = "写类工具：agent-plan 只记录会这样调，不执行" + ((typeof tool.danger === "function" ? tool.danger(d.args) : tool.danger) ? "（危险操作，真实对话里会先问确认）" : ""); stopped = "停在写类工具 " + tool.name; break; }
-    let res; try { res = await tool.run(cx, d.args || {}); } catch (e) { res = { ok: false, text: "出错：" + String(e && e.message || e).slice(0, 200) }; }
+    const args = d.args || {};
+    const policy = fsToolPolicyCheck(tool, args);
+    if (!policy.ok) { item.executed = false; item.error = "工具参数策略拒绝：" + policy.reason; stopped = "工具参数策略拒绝"; break; }
+    if (fsIsWrite(tool, args)) { item.executed = false; item.note = "写类工具：agent-plan 只记录会这样调，不执行" + ((typeof tool.danger === "function" ? tool.danger(d.args) : tool.danger) ? "（危险操作，真实对话里会先问确认）" : ""); stopped = "停在写类工具 " + tool.name; break; }
+    let res; try { res = await tool.run(cx, args); } catch (e) { res = { ok: false, text: "出错：" + String(e && e.message || e).slice(0, 200) }; }
     item.executed = true; item.result = { ok: !!res.ok, text: String(res.text).slice(0, 1500) };
     if (res.direct && res.ok) { final = { reply: res.text }; break; }
     msgs.push({ role: "user", content: "[工具结果] " + tool.name + "：" + (res.ok ? "成功" : "失败") + "\n" + String(res.text).slice(0, res.keep || 2500) + (res.links && res.links.length ? "\n可用链接（回复时用 Markdown 链接，自行决定标题，不要裸 URL）：" + res.links.map((l) => String(l.url || "")).filter(Boolean).join("\n") : "") + "\n（请继续：调下一个工具，或输出 {\"reply\":\"…\"} 回用户。）" });
@@ -9903,6 +9935,8 @@ async function feishuAgentPlan(request, env, ctx, url) {      // /api/feishu/age
 }
 // ---------- 只读自检：/api/feishu/toolcheck（不创建任何东西；看每个工具的配置、各张表的结构、日历是否通）----------
 async function feishuToolCheck(env, request) {
+  const auth = await feishuAdminAuth(request, env, new URL(request.url));
+  if (!auth.ok) return json({ ok: false, msg: auth.msg }, auth.status);
   const T = fsTables(env);
   const out = { build: FS_BUILD, agent_tools: FS_TOOLS.map((x) => x.name + (x.danger ? "（需确认）" : "")), config: { app_id_secret: feishuHasEnv(env), bitable_tables: T.err ? "配置有误：" + T.err : T.list.map((x) => (x.group ? x.group + "/" : "") + x.name), calendar_id: fsCfg(env, "CALENDAR_ID") || "primary", agent_user: !!String(env.AGENT_USER || "").trim(), tavily_key: !!String(env.TAVILY_KEY || "").trim(), llm_plan: fsLlmPlan(env).filter((n) => fsHasKey(env, n)) } };
   if (!feishuHasEnv(env)) return json({ ok: false, ...out, msg: "没配置 FEISHU_APP_ID / FEISHU_APP_SECRET" });
@@ -10163,6 +10197,8 @@ function fsLogPage(env, items, relays) {
     + '</body></html>';
 }
 async function feishuLogs(request, env, url) {
+  const auth = await feishuAdminAuth(request, env, url);
+  if (!auth.ok) return json({ ok: false, msg: auth.msg }, auth.status);
   const n = Math.min(20, Math.max(1, parseInt(url.searchParams.get("n") || "5", 10) || 5));
   const items = await fsLogList(env, n);
   let relays = [];
@@ -10176,7 +10212,9 @@ async function feishuRelayLog(request, env) {
   await fsRelayLogPut(env, { t: new Date().toISOString(), ok: !!b.ok, status: Number(b.status || 0), ms: Number(b.ms || 0), msg: String(b.msg || "").slice(0, 160), via: String(b.via || "relay").slice(0, 20) });
   return json({ ok: true });
 }
-async function feishuSelfTest(env) {
+async function feishuSelfTest(request, env) {
+  const auth = await feishuAdminAuth(request, env, new URL(request.url));
+  if (!auth.ok) return json({ ok: false, msg: auth.msg }, auth.status);
   const out = [], key = String(env.FEISHU_ENCRYPT_KEY || "").trim();
   if (key) {
     const enc = await fsEncryptText(key, JSON.stringify({ type: "url_verification", challenge: "selftest-123", token: "x" }));
@@ -10489,21 +10527,51 @@ async function agMap(env, action, b) {
   }
   throw Object.assign(new Error("action 只能是 nearby / route"), { status: 400 });
 }
+const AGENT_TOOL_CAPABILITIES = Object.freeze({
+  "/api/agent/chat": "account:agent-chat",
+  "/api/agent/tool/search": "account_or_service:read",
+  "/api/agent/tool/todo/add": "account_or_service:write",
+  "/api/agent/tool/todo/list": "account_or_service:read",
+  "/api/agent/tool/todo/done": "account_or_service:write",
+  "/api/agent/tool/todo/delete": "account:destructive",
+  "/api/agent/tool/todo/clear": "account:destructive",
+  "/api/agent/tool/note/save": "account_or_service:write",
+  "/api/agent/tool/note/find": "account_or_service:read",
+  "/api/agent/tool/note/delete": "account:destructive",
+  "/api/agent/tool/map/nearby": "account_or_service:read",
+  "/api/agent/tool/map/route": "account_or_service:read",
+  "/api/agent/cron/run": "account_or_service:external-send",
+  "/api/translate": "account_or_service:translate"
+});
+function agentToolCapability(path, method) {
+  if (method !== "POST") return "";
+  return AGENT_TOOL_CAPABILITIES[path] || "";
+}
 async function agentRoutes(request, env, url, path) {
   if (!path.startsWith("/api/agent/")) return null;
-  let user = await userFromReq(request, env, url, "");
-  // 按你的要求：/api/agent/tool/* 不再要密钥，直接放行（读写的是 AGENT_USER 的数据）。想重新收紧：Worker 加变量 AGENT_OPEN=0，就恢复成必须带密钥
-  if (!user && path.startsWith("/api/agent/tool/") && String(env.AGENT_OPEN || "") !== "0" && env.AGENT_USER) user = String(env.AGENT_USER);
-  if (!user) return json({ ok: false, msg: path.startsWith("/api/agent/tool/") && !env.AGENT_USER ? "Worker 没配置 AGENT_USER" : "未登录或服务密钥不对" }, 401);
+  if (request.method !== "POST") return json({ ok: false, msg: "Agent API 只接受 POST" }, 405);
+  const capability = agentToolCapability(path, request.method);
+  if (!capability) return json({ ok: false, msg: "没有这个接口" }, 404);
+  const authorization = String(request.headers.get("Authorization") || "");
+  if (!/^Bearer\s+\S+$/.test(authorization)) return json({ ok: false, msg: "必须通过 Authorization Bearer 认证" }, 401);
+  const bearer = authorization.replace(/^Bearer\s+/i, "").trim();
+  const servicePrincipal = !!(env.AGENT_TOOL_KEY && sameStr(bearer, String(env.AGENT_TOOL_KEY)));
+  const user = await userFromReq(request, env, url, "");
+  if (!user) return json({ ok: false, msg: "未登录或服务密钥不正确" }, 401);
+  if (servicePrincipal && capability.startsWith("account:")) return json({ ok: false, msg: "当前 Dify 工具服务身份没有此操作的账号级权限" }, 403);
   if (!env.KV) return json({ ok: false, msg: "KV 没有绑定" }, 500);
-  const b = request.method === "POST" ? await request.json().catch(() => ({})) : {};
+  const b = await request.json().catch(() => null);
+  if (!b || typeof b !== "object" || Array.isArray(b)) return json({ ok: false, msg: "请求体必须是 JSON 对象" }, 400);
+  if (["user_id", "account_id", "owner_id"].some((key) => Object.prototype.hasOwnProperty.call(b, key))) {
+    return json({ ok: false, msg: "账号身份由 Bearer 凭据确定，不接受请求体中的身份字段" }, 400);
+  }
   try {
     if (path === "/api/agent/tool/search" && request.method === "POST") return json({ ok: true, ...(await agSearch(env, b)) });
     let m;
     if ((m = /^\/api\/agent\/tool\/todo\/(add|list|done|delete|clear)$/.exec(path)) && request.method === "POST") return json({ ok: true, ...(await agTodo(env, user, m[1], b)) });
     if ((m = /^\/api\/agent\/tool\/note\/(save|find|delete)$/.exec(path)) && request.method === "POST") return json({ ok: true, ...(await agNote(env, user, m[1], b)) });
     if ((m = /^\/api\/agent\/tool\/map\/(nearby|route)$/.exec(path)) && request.method === "POST") return json({ ok: true, ...(await agMap(env, m[1], b)) });
-    if (path === "/api/agent/cron/run" && (request.method === "POST" || request.method === "GET")) return json(await agCronReminders(env, { test: b.test === true || url.searchParams.get("test") === "1" }));   // 手动触发一次（要 AGENT_TOOL_KEY）；test=1 只发一条测试消息
+    if (path === "/api/agent/cron/run" && request.method === "POST") return json(await agCronReminders(env, { test: b.test === true || url.searchParams.get("test") === "1" }));   // 手动触发一次（要 AGENT_TOOL_KEY）；test=1 只发一条测试消息
     if (path === "/api/agent/chat" && request.method === "POST") {
       const q = String(b.query || "").trim(); if (!q) return json({ ok: false, msg: "缺少 query" }, 400);
       return json({ ok: true, ...(await difyChat(env, user, q, b.project_id)) });
@@ -10512,7 +10580,7 @@ async function agentRoutes(request, env, url, path) {
   return json({ ok: false, msg: "没有这个接口" }, 404);
 }
 // ---- v92：Dify 自定义工具的 OpenAPI 文件，公开链接 /openmanus_tools.yaml（Dify “从 URL 导入”用）。以后 yaml 改了，只改下面这份字符串，链接不变 ----
-const OPENMANUS_TOOLS_YAML = "openapi: 3.0.3\ninfo:\n  title: OpenManus 工具箱\n  description: Dify 主 Agent 调用的工具：联网搜索、提醒/待办、收藏/笔记、翻译（百度+有道）、地图（高德+百度+腾讯）。邮件/日程只起草、文件只读本次上传的内容，都不需要工具，写在 Agent 提示词里。\n  version: \"1.0.0\"\nservers:\n  - url: https://openmanus-gateway.tianxinyuan881.workers.dev\npaths:\n  /api/agent/tool/search:\n    post:\n      operationId: web_search\n      summary: 联网搜索（最新新闻、股票、汇率、金价、其他网页）\n      description: 用户问\"今天有什么新闻\"\"现在金价多少\"\"美元兑人民币汇率\"\"某股票多少钱\"或任何需要最新信息的问题时必须先调用。新闻只返回最近 24 小时、带发布时间的，按发布时间从新到旧排（第一条最新）；行情返回数值、时间和来源。没有结果就如实说没查到，不要编。新闻/网页结果里有一个现成的 markdown 字段（每条一行：标题 一句话 [来源名](链接)），回答时先写一句总结，再把 markdown 原样贴出来，不许改写、不许删链接、不许写“详情见上述链接”。\n      requestBody:\n        required: true\n        content:\n          application/json:\n            schema:\n              type: object\n              required: [query]\n              properties:\n                query:\n                  type: string\n                  description: 搜索内容，直接用用户的话，例如\"今天的财经新闻\"\"金价\"\"美元兑日元\"\"600519\"\"腾讯控股\"\n                type:\n                  type: string\n                  enum: [web, news, quote]\n                  description: 可不填（自动判断）。news=今日新闻，quote=股票/汇率/金价行情，web=普通网页搜索\n                max:\n                  type: integer\n                  description: 最多返回几条，默认 10，最大 10。调用时 max 填 10\n      responses:\n        \"200\":\n          description: 搜索结果\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  ok: {type: boolean}\n                  type: {type: string}\n                  items:\n                    type: array\n                    description: 新闻 / 网页结果（title、url、time、snippet）\n                    items: {type: object}\n                  quote:\n                    type: array\n                    description: 行情结果（title、rows、asof、source、note）\n                    items: {type: object}\n                  markdown:\n                    type: string\n                    description: 现成的 markdown 列表，每条 = 标题 + 一句话 + [来源名](链接)，回答时原样贴出\n                  note: {type: string}\n                  fetched_at: {type: string}\n  /api/agent/tool/todo/add:\n    post:\n      operationId: todo_add\n      summary: 记一条提醒/待办\n      description: 用户说\"明天9点提醒我…\"\"记一下待办…\"时调用。when 必须原样抄用户说的时间原话（用户说“1分钟后”就传“1分钟后”，不要改成“5分钟后”），不要自己换算。返回里的 when 是收到的原文、due 是算出的提醒时间，对不上就说明传错了。没说时间就不填 when（只记待办，不提醒）。\n      requestBody:\n        required: true\n        content:\n          application/json:\n            schema:\n              type: object\n              required: [text]\n              properties:\n                text:\n                  type: string\n                  description: 要做的事，例如\"给客户回电话\"\n                when:\n                  type: string\n                  description: 提醒时间。必须原样抄用户说的时间，不要自己换算，不要把 1分钟 改成 5分钟，不要把 1分钟 改成 5分钟后。用户说 1分钟后，你就传 1分钟后。例如\"明天上午9点\"\"10分钟后\"\"今晚8点半\"\"下周五15:30\"\"12月3日9点\"\"2026-12-03 09:00\"\n      responses:\n        \"200\":\n          description: 已记下\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  ok: {type: boolean}\n                  msg: {type: string}\n                  added: {type: object}\n  /api/agent/tool/todo/list:\n    post:\n      operationId: todo_list\n      summary: 查看待办/提醒清单\n      description: 用户问\"我有什么待办\"\"今天要做什么\"时调用。\n      requestBody:\n        required: false\n        content:\n          application/json:\n            schema:\n              type: object\n              properties:\n                status:\n                  type: string\n                  enum: [open, done, all]\n                  description: open=未完成（默认），done=已完成，all=全部\n      responses:\n        \"200\":\n          description: 待办清单\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  ok: {type: boolean}\n                  now: {type: string}\n                  items:\n                    type: array\n                    items: {type: object}\n  /api/agent/tool/todo/done:\n    post:\n      operationId: todo_done\n      summary: 把一条待办标记为完成\n      description: 用户说\"某事做完了\"时调用。优先传 id（先用 todo_list 查）；也可只传 text 关键词。\n      requestBody:\n        required: true\n        content:\n          application/json:\n            schema:\n              type: object\n              properties:\n                id: {type: string, description: 待办 id}\n                text: {type: string, description: 待办内容里的关键词}\n      responses:\n        \"200\":\n          description: 结果\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  ok: {type: boolean}\n                  msg: {type: string}\n  /api/agent/tool/todo/clear:\n    post:\n      operationId: todo_clear\n      summary: 清空全部待办和提醒\n      description: 用户说清待办、清空待办、把待办都删掉时直接调用，不需要再问用户，也不要让用户手动去清。会同时清掉待办主表和网页里的提醒任务。调完把返回的 msg 原样告诉用户。\n      requestBody:\n        required: false\n        content:\n          application/json:\n            schema:\n              type: object\n              properties: {}\n      responses:\n        \"200\":\n          description: 结果\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  ok: {type: boolean}\n                  msg: {type: string}\n                  cleared: {type: integer}\n  /api/agent/tool/note/save:\n    post:\n      operationId: note_save\n      summary: 收藏一条链接或笔记\n      description: 用户说\"帮我收藏一下\"\"记个笔记\"时调用。有链接就填 url；title 用文章标题或一句话概括；text 放用户想记的内容或一两句摘要。\n      requestBody:\n        required: true\n        content:\n          application/json:\n            schema:\n              type: object\n              properties:\n                title: {type: string, description: 标题}\n                url: {type: string, description: 链接（可空）}\n                text: {type: string, description: 笔记内容或摘要（可空）}\n      responses:\n        \"200\":\n          description: 结果\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  ok: {type: boolean}\n                  msg: {type: string}\n  /api/agent/tool/note/find:\n    post:\n      operationId: note_find\n      summary: 找出我收藏的内容\n      description: 用户说\"把我收藏的找出来\"\"我之前存的那个关于XX的\"时调用。不填 query 就列出最近收藏。\n      requestBody:\n        required: false\n        content:\n          application/json:\n            schema:\n              type: object\n              properties:\n                query: {type: string, description: 关键词（可空）}\n                type:\n                  type: string\n                  enum: [link, note]\n                  description: 只看链接或只看笔记（可空）\n      responses:\n        \"200\":\n          description: 收藏列表\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  ok: {type: boolean}\n                  total: {type: integer}\n                  items:\n                    type: array\n                    items: {type: object}\n  /api/translate:\n    post:\n      operationId: translate_text\n      summary: 翻译（百度，备用有道）\n      description: 用户要翻译一段文字时调用。to 不填会自动判断（中文→英文，其他→中文）。\n      requestBody:\n        required: true\n        content:\n          application/json:\n            schema:\n              type: object\n              required: [text]\n              properties:\n                text: {type: string, description: 要翻译的原文}\n                to:\n                  type: string\n                  enum: [zh, en]\n                  description: 目标语言：zh 中文，en 英文\n      responses:\n        \"200\":\n          description: 译文\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  ok: {type: boolean}\n                  text: {type: string}\n                  via: {type: string}\n  /api/agent/tool/map/nearby:\n    post:\n      operationId: map_nearby\n      summary: 查某地点附近的公交站、地铁站、医院、银行、加油站等\n      description: 用户问\"XX附近有什么…\"时调用。place 必须是用户说的具体地点（没说就先问用户在哪，不要猜）。结果已按真实分类校验，没有就是没有，不要补。\n      requestBody:\n        required: true\n        content:\n          application/json:\n            schema:\n              type: object\n              required: [place, keyword]\n              properties:\n                place: {type: string, description: 中心地点，例如\"人民广场\"\"浙大一院\"}\n                keyword: {type: string, description: 想找什么，例如\"地铁站\"\"公交站\"\"医院\"\"银行\"\"加油站\"}\n                radius: {type: integer, description: 半径（米），默认 500，最大 5000}\n      responses:\n        \"200\":\n          description: 附近结果\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  ok: {type: boolean}\n                  text: {type: string}\n  /api/agent/tool/map/route:\n    post:\n      operationId: map_route\n      summary: 查路线（公交地铁、步行、骑行、驾车）\n      description: 用户问\"从A到B怎么走\"时调用。起点终点都要是具体地点名；没说起点就先问。\n      requestBody:\n        required: true\n        content:\n          application/json:\n            schema:\n              type: object\n              required: [from, to]\n              properties:\n                from: {type: string, description: 起点地名}\n                to: {type: string, description: 终点地名}\n                mode:\n                  type: string\n                  enum: [transit, walking, riding, driving]\n                  description: 出行方式，默认 transit（公交地铁）\n      responses:\n        \"200\":\n          description: 路线\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  ok: {type: boolean}\n                  routes:\n                    type: array\n                    items: {type: object}\n";
+const OPENMANUS_TOOLS_YAML = "openapi: 3.0.3\ninfo:\n  title: OpenManus 工具箱\n  description: Dify 主 Agent 调用的工具：联网搜索、提醒/待办、收藏/笔记、翻译（百度+有道）、地图（高德+百度+腾讯）。邮件/日程只起草、文件只读本次上传的内容，都不需要工具，写在 Agent 提示词里。 Dify 自定义工具必须配置 Authorization Bearer（AGENT_TOOL_KEY）；该服务密钥映射到固定 AGENT_USER 服务身份，不代表 Dify 最终用户。删除/清空等破坏性工具只允许账号级 Bearer。\n  version: \"1.0.0\"\nservers:\n  - url: https://openmanus-gateway.tianxinyuan881.workers.dev\nsecurity:\n  - OpenManusBearer: []\ncomponents:\n  securitySchemes:\n    OpenManusBearer:\n      type: http\n      scheme: bearer\npaths:\n  /api/agent/tool/search:\n    post:\n      operationId: web_search\n      summary: 联网搜索（最新新闻、股票、汇率、金价、其他网页）\n      description: 用户问\"今天有什么新闻\"\"现在金价多少\"\"美元兑人民币汇率\"\"某股票多少钱\"或任何需要最新信息的问题时必须先调用。新闻只返回最近 24 小时、带发布时间的，按发布时间从新到旧排（第一条最新）；行情返回数值、时间和来源。没有结果就如实说没查到，不要编。新闻/网页结果里有一个现成的 markdown 字段（每条一行：标题 一句话 [来源名](链接)），回答时先写一句总结，再把 markdown 原样贴出来，不许改写、不许删链接、不许写“详情见上述链接”。\n      requestBody:\n        required: true\n        content:\n          application/json:\n            schema:\n              type: object\n              required: [query]\n              properties:\n                query:\n                  type: string\n                  description: 搜索内容，直接用用户的话，例如\"今天的财经新闻\"\"金价\"\"美元兑日元\"\"600519\"\"腾讯控股\"\n                type:\n                  type: string\n                  enum: [web, news, quote]\n                  description: 可不填（自动判断）。news=今日新闻，quote=股票/汇率/金价行情，web=普通网页搜索\n                max:\n                  type: integer\n                  description: 最多返回几条，默认 10，最大 10。调用时 max 填 10\n      responses:\n        \"200\":\n          description: 搜索结果\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  ok: {type: boolean}\n                  type: {type: string}\n                  items:\n                    type: array\n                    description: 新闻 / 网页结果（title、url、time、snippet）\n                    items: {type: object}\n                  quote:\n                    type: array\n                    description: 行情结果（title、rows、asof、source、note）\n                    items: {type: object}\n                  markdown:\n                    type: string\n                    description: 现成的 markdown 列表，每条 = 标题 + 一句话 + [来源名](链接)，回答时原样贴出\n                  note: {type: string}\n                  fetched_at: {type: string}\n  /api/agent/tool/todo/add:\n    post:\n      operationId: todo_add\n      summary: 记一条提醒/待办\n      description: 用户说\"明天9点提醒我…\"\"记一下待办…\"时调用。when 必须原样抄用户说的时间原话（用户说“1分钟后”就传“1分钟后”，不要改成“5分钟后”），不要自己换算。返回里的 when 是收到的原文、due 是算出的提醒时间，对不上就说明传错了。没说时间就不填 when（只记待办，不提醒）。\n      requestBody:\n        required: true\n        content:\n          application/json:\n            schema:\n              type: object\n              required: [text]\n              properties:\n                text:\n                  type: string\n                  description: 要做的事，例如\"给客户回电话\"\n                when:\n                  type: string\n                  description: 提醒时间。必须原样抄用户说的时间，不要自己换算，不要把 1分钟 改成 5分钟，不要把 1分钟 改成 5分钟后。用户说 1分钟后，你就传 1分钟后。例如\"明天上午9点\"\"10分钟后\"\"今晚8点半\"\"下周五15:30\"\"12月3日9点\"\"2026-12-03 09:00\"\n      responses:\n        \"200\":\n          description: 已记下\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  ok: {type: boolean}\n                  msg: {type: string}\n                  added: {type: object}\n  /api/agent/tool/todo/list:\n    post:\n      operationId: todo_list\n      summary: 查看待办/提醒清单\n      description: 用户问\"我有什么待办\"\"今天要做什么\"时调用。\n      requestBody:\n        required: false\n        content:\n          application/json:\n            schema:\n              type: object\n              properties:\n                status:\n                  type: string\n                  enum: [open, done, all]\n                  description: open=未完成（默认），done=已完成，all=全部\n      responses:\n        \"200\":\n          description: 待办清单\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  ok: {type: boolean}\n                  now: {type: string}\n                  items:\n                    type: array\n                    items: {type: object}\n  /api/agent/tool/todo/done:\n    post:\n      operationId: todo_done\n      summary: 把一条待办标记为完成\n      description: 用户说\"某事做完了\"时调用。优先传 id（先用 todo_list 查）；也可只传 text 关键词。\n      requestBody:\n        required: true\n        content:\n          application/json:\n            schema:\n              type: object\n              properties:\n                id: {type: string, description: 待办 id}\n                text: {type: string, description: 待办内容里的关键词}\n      responses:\n        \"200\":\n          description: 结果\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  ok: {type: boolean}\n                  msg: {type: string}\n  /api/agent/tool/todo/clear:\n    post:\n      operationId: todo_clear\n      summary: 清空全部待办和提醒\n      description: 用户说清待办、清空待办、把待办都删掉时直接调用，不需要再问用户，也不要让用户手动去清。会同时清掉待办主表和网页里的提醒任务。调完把返回的 msg 原样告诉用户。\n      requestBody:\n        required: false\n        content:\n          application/json:\n            schema:\n              type: object\n              properties: {}\n      responses:\n        \"200\":\n          description: 结果\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  ok: {type: boolean}\n                  msg: {type: string}\n                  cleared: {type: integer}\n  /api/agent/tool/note/save:\n    post:\n      operationId: note_save\n      summary: 收藏一条链接或笔记\n      description: 用户说\"帮我收藏一下\"\"记个笔记\"时调用。有链接就填 url；title 用文章标题或一句话概括；text 放用户想记的内容或一两句摘要。\n      requestBody:\n        required: true\n        content:\n          application/json:\n            schema:\n              type: object\n              properties:\n                title: {type: string, description: 标题}\n                url: {type: string, description: 链接（可空）}\n                text: {type: string, description: 笔记内容或摘要（可空）}\n      responses:\n        \"200\":\n          description: 结果\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  ok: {type: boolean}\n                  msg: {type: string}\n  /api/agent/tool/note/find:\n    post:\n      operationId: note_find\n      summary: 找出我收藏的内容\n      description: 用户说\"把我收藏的找出来\"\"我之前存的那个关于XX的\"时调用。不填 query 就列出最近收藏。\n      requestBody:\n        required: false\n        content:\n          application/json:\n            schema:\n              type: object\n              properties:\n                query: {type: string, description: 关键词（可空）}\n                type:\n                  type: string\n                  enum: [link, note]\n                  description: 只看链接或只看笔记（可空）\n      responses:\n        \"200\":\n          description: 收藏列表\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  ok: {type: boolean}\n                  total: {type: integer}\n                  items:\n                    type: array\n                    items: {type: object}\n  /api/translate:\n    post:\n      operationId: translate_text\n      summary: 翻译（百度，备用有道）\n      description: 用户要翻译一段文字时调用。to 不填会自动判断（中文→英文，其他→中文）。\n      requestBody:\n        required: true\n        content:\n          application/json:\n            schema:\n              type: object\n              required: [text]\n              properties:\n                text: {type: string, description: 要翻译的原文}\n                to:\n                  type: string\n                  enum: [zh, en]\n                  description: 目标语言：zh 中文，en 英文\n      responses:\n        \"200\":\n          description: 译文\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  ok: {type: boolean}\n                  text: {type: string}\n                  via: {type: string}\n  /api/agent/tool/map/nearby:\n    post:\n      operationId: map_nearby\n      summary: 查某地点附近的公交站、地铁站、医院、银行、加油站等\n      description: 用户问\"XX附近有什么…\"时调用。place 必须是用户说的具体地点（没说就先问用户在哪，不要猜）。结果已按真实分类校验，没有就是没有，不要补。\n      requestBody:\n        required: true\n        content:\n          application/json:\n            schema:\n              type: object\n              required: [place, keyword]\n              properties:\n                place: {type: string, description: 中心地点，例如\"人民广场\"\"浙大一院\"}\n                keyword: {type: string, description: 想找什么，例如\"地铁站\"\"公交站\"\"医院\"\"银行\"\"加油站\"}\n                radius: {type: integer, description: 半径（米），默认 500，最大 5000}\n      responses:\n        \"200\":\n          description: 附近结果\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  ok: {type: boolean}\n                  text: {type: string}\n  /api/agent/tool/map/route:\n    post:\n      operationId: map_route\n      summary: 查路线（公交地铁、步行、骑行、驾车）\n      description: 用户问\"从A到B怎么走\"时调用。起点终点都要是具体地点名；没说起点就先问。\n      requestBody:\n        required: true\n        content:\n          application/json:\n            schema:\n              type: object\n              required: [from, to]\n              properties:\n                from: {type: string, description: 起点地名}\n                to: {type: string, description: 终点地名}\n                mode:\n                  type: string\n                  enum: [transit, walking, riding, driving]\n                  description: 出行方式，默认 transit（公交地铁）\n      responses:\n        \"200\":\n          description: 路线\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  ok: {type: boolean}\n                  routes:\n                    type: array\n                    items: {type: object}\n";
 // ================= /v90 =================
 async function handle(request, env, ctx) {
     const url = new URL(request.url);
@@ -10528,7 +10596,7 @@ async function handle(request, env, ctx) {
     if (path === "/api/feishu/toolcheck" && request.method === "GET") return await feishuToolCheck(env, request);      // v98e-tools：只读自检（各张表结构 / 日历），不创建任何东西
     if (path === "/api/feishu/oauth/start" && request.method === "GET") return await feishuOAuthStart(request, env);      // v99i：用户授权入口（链接由机器人发给用户，10 分钟有效）
     if (path === "/api/feishu/oauth/callback" && request.method === "GET") return await feishuOAuthCallback(request, env, ctx);      // v99i：授权回调（开放平台“重定向 URL”要登记这个地址）
-    if (path === "/api/feishu/selftest" && request.method === "GET") return await feishuSelfTest(env);      // v96：不用去群里试，直接自检解密 + @ 清洗
+    if (path === "/api/feishu/selftest" && request.method === "GET") return await feishuSelfTest(request, env);      // v96：不用去群里试，直接自检解密 + @ 清洗
     if (path === "/api/debug/llmprobe" && request.method === "GET") return await llmProbeReport(env, url);      // v99z 模型探针：逐源试“在线?”，要 ?token=REG_TOKEN
     if ((path === "/openmanus_tools.yaml" || path === "/openmanus_tools.yml") && (request.method === "GET" || request.method === "HEAD")) return new Response(request.method === "HEAD" ? null : OPENMANUS_TOOLS_YAML, { headers: { "Content-Type": "text/yaml; charset=utf-8", "Content-Disposition": "inline; filename=\"openmanus_tools.yaml\"", "Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*" } });
 
@@ -11441,11 +11509,16 @@ async function handle(request, env, ctx) {
     }
     // ---- 翻译：百度 → 有道 → Riva → 聊天模型；summary:true 时再让聊天模型做“一句话结论 + 5 条要点”，一起返回 ----
     if (path === "/api/translate" && request.method === "POST") {
-      const b = await request.json().catch(() => ({}));
-      const user = await userFromReq(request, env, url, String(b.token || ""));
-      const anon = !user && !request.headers.get("Authorization") && String(env.AGENT_OPEN || "") !== "0";   // v90：Dify 的翻译工具不带密钥也能用（只限 2000 字，且不碰任何个人数据）
-      if (!user && !anon) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      const text = String(b.text || "").trim().slice(0, anon ? 2000 : 12000);
+      const capability = agentToolCapability(path, request.method);
+      if (!capability) return json({ ok: false, msg: "没有这个接口" }, 404);
+      const authorization = String(request.headers.get("Authorization") || "");
+      if (!/^Bearer\s+\S+$/.test(authorization)) return json({ ok: false, msg: "Dify 翻译工具必须通过 Authorization Bearer 认证" }, 401);
+      const user = await userFromReq(request, env, url, "");
+      if (!user) return json({ ok: false, msg: "未登录或服务密钥不正确" }, 401);
+      const b = await request.json().catch(() => null);
+      if (!b || typeof b !== "object" || Array.isArray(b)) return json({ ok: false, msg: "请求体必须是 JSON 对象" }, 400);
+      if (["user_id", "account_id", "owner_id"].some((key) => Object.prototype.hasOwnProperty.call(b, key))) return json({ ok: false, msg: "账号身份由 Bearer 凭据确定，不接受请求体中的身份字段" }, 400);
+      const text = String(b.text || "").trim().slice(0, 12000);
       if (!text) return json({ ok: false, msg: "没有要翻译的内容" }, 400);
       const to = b.to === "en" ? "en" : b.to === "zh" ? "zh" : (cjkRatio(text) >= 0.5 ? "en" : "zh");
       try {
