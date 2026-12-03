@@ -19,7 +19,22 @@ function sourceOf(startText, endText) {
 
 function load(source, name, globals = {}) {
   const taskId = value => { const id = String(value || "").trim(); return /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(id) ? id : ""; };
-  const sandbox = { codeRunnerLockCall: async () => ({ ok: true }), codeWorkbenchWithLock: async (_env, _user, _repo, _operation, run) => run(), codeTaskId: taskId, codeTaskMatches: (stored, supplied) => !String(stored || "").trim() || (!!taskId(stored) && taskId(stored) === taskId(supplied)), codeWorkflowContext: async (_env, _user, body = {}) => ({ ok: true, repo: body.repo || "owner/repo", ref: body.ref, task_id: taskId(body.task_id) || "task-test-task-12345678" }), ...globals, Date, String, Number, Object, Array, Set, Map, Promise, JSON, Math };
+  const sandbox = {
+    codeRunnerLockCall: async () => ({ ok: true }),
+    codeWorkbenchWithLock: async (_env, _user, _repo, _operation, run) => run(),
+    codeTaskId: taskId,
+    codeTaskMatches: (stored, supplied) => !String(stored || "").trim() || (!!taskId(stored) && taskId(stored) === taskId(supplied)),
+    codeWorkflowContext: async (_env, _user, body = {}) => ({ ok: true, repo: body.repo || "owner/repo", ref: body.ref, task_id: taskId(body.task_id) || "task-test-task-12345678" }),
+    codeTaskManifestNormalize: value => value && value.version === 1 && Array.isArray(value.allowed_paths) ? value : null,
+    codeTaskManifestAllowsPath: (manifest, file) => !!manifest && manifest.allowed_paths.includes(file),
+    codeTaskLoad: async (_env, user, repo, id) => ({
+      owner_user: user, repo, task_id: id,
+      task_manifest: { version: 1, objective: "permission test", base_ref: "main", allowed_paths: ["new.js", "src/app.js"], expected_outputs: ["test"], exit_checks: ["pass"] },
+      checkpoint: { version: 1, branch: "code/task", base_ref: "main", base_sha: "a".repeat(40), files: { "new.js": { base_blob_sha: "b".repeat(40) }, "src/app.js": { base_blob_sha: "c".repeat(40) } } }
+    }),
+    codeTaskRecord: async () => ({ ok: true }),
+    ...globals, Date, String, Number, Object, Array, Set, Map, Promise, JSON, Math
+  };
   vm.runInNewContext(source + '\nglobalThis.__tested = ' + name + ';', sandbox);
   return sandbox.__tested;
 }
@@ -257,7 +272,7 @@ test('P2-PERM-010: file rejection is owner-gated and requires explicit delete co
   const reject = load(sourceOf('async function codeWorkbenchBranchRejectFileUnlocked(', 'async function codeWorkbenchBranchRejectFile('), 'codeWorkbenchBranchRejectFileUnlocked', {
     codeRepoOk: () => true,
     codePathOk: path => !!path && !path.startsWith('/') && !path.split('/').includes('..'),
-    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/task', baseCommit: 'base' }),
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/task', baseCommit: 'base', task_id: 'task-test-task-12345678' }),
     codePushGuard: (_env, user) => user === 'owner' ? '' : '只有主人账号能推送',
     codeDeleteConfirmation: policy.codeDeleteConfirmation,
     codeGhUrl: (_repo, path) => 'https://api.github.test/repos/owner/repo/contents/' + path,
@@ -271,7 +286,7 @@ test('P2-PERM-010: file rejection is owner-gated and requires explicit delete co
     codeCut: value => value
   });
   const env = { KV: { async get() { return { branch: 'code/task' }; }, async put() {} } };
-  assert.equal((await reject(env, 'other', { repo: 'owner/repo', path: 'new.js', branch: 'code/task', confirm_delete: true })).ok, false);
+  assert.equal((await reject(env, 'other', { repo: 'owner/repo', path: 'new.js', branch: 'code/task', task_id: 'task-test-task-12345678', task_id: 'task-test-task-12345678', confirm_delete: true })).ok, false);
   assert.equal((await reject(env, 'owner', { repo: 'owner/repo', path: 'new.js', branch: 'code/task' })).confirmation_required, true);
   assert.equal(deletes, 0, 'no delete may occur before confirmation');
   const accepted = await reject(env, 'owner', { repo: 'owner/repo', path: 'new.js', branch: 'code/task', confirm_delete: true });
