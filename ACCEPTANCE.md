@@ -1998,3 +1998,33 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - GLOBAL_INSTALLATION_FREEZE 生效期间不再触发安装型 CI/Preview；相关验证状态记为 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`，不是 PASS。只读与 Markdown 文档核对可继续。
 - P1-A/P1-B 仍为设计与待实现/待验证里程碑；真实双模型协作、零副作用证明、用户授权下真实交付均须以当前代码和对应 SHA 证据核销。
 
+
+
+
+## 2026-12-04 — 当前 AI Team / UEAP / 文档主线状态纠偏（覆盖旧状态快照）
+
+本节是当前状态补充。此前 PR #396/#397 的失败、待验收和 Draft 记录保留为历史事实；不得继续把已经合并的 PR #397 描述为待修复或待验收。验收分母和历史结果不重写。
+
+### PR #397 与旧 PR #396 记录
+
+- PR #397 已合并 main，merge SHA：\`2c46e8838bfc5dc8b6cb91649eec8a6ec62a4710\`。因此本文件此前“PR #397 当前已知移动端文件切换测试失败”的表述仅对应旧测试/旧快照，现已过期；该记录保留作历史，不再作为当前开放阻塞。
+- PR #396 已被 #397 替代，不再重复同步或重跑其旧 head。旧 Run \`47102016828\` 的 31/33 失败事实仍保留，但不能覆盖 #397 已合并状态。
+- PR #397 合并的是核心架构、AI Team、Audit & Governance、UEAP 设计文档；它不代表 UEAP runtime 全入口已实现，也不自动核销 Workbench、AgentOS UCK、P1-A/P1-B 或硬约束项目。
+
+### 当前相关实现 PR 的精确 HEAD 证据
+
+| PR | 当前状态与 HEAD | 已观察到的精确 HEAD 证据 | 尚未核销 |
+|---|---|---|---|
+| #399 | Draft；HEAD \`f26822392bc19d2aeef6d7c0ca03a99cd3467629\`；base \`a6b5ac55901a7f0812c3640adb8904480c36da76\`，相对 main 49 ahead / 2 behind | \`test-project\` Run [47151601541](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47151601541) success；Node、Build、Pages Preview、四设备 Playwright、GitHub lifecycle、Workbench merge transaction 步骤均成功 | 真实隔离 Worker/DO 运行 Run [47111538839](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47111538839) 在资源创建前因 Cloudflare error \`10067\` 被阻断，110-case 远程矩阵未执行；Workbench 硬约束第 3 项仍 OPEN；PR 仍需 owner 处理 main 落后差异 |
+| #403 | Draft；HEAD \`bdfd0ceb42857be909f7046ccb2a4213c6b3ad1e\`；base 同为 \`a6b5ac55901a7f0812c3640adb8904480c36da76\`，相对 main 27 ahead / 2 behind | \`test-project\` Run [47151577794](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47151577794) success；Node、Build、Pages Preview、四设备 Playwright、GitHub lifecycle、Workbench merge transaction 步骤均成功 | 这是 Workbench 单一 UEAP 试点，不是全局 UEAP 接入证明；真实 Cloudflare DO 运行、完整 authorization_context/approval 状态机及其他 AgentOS/Orchestrator 入口仍未核销；PR 仍需 owner 处理 main 落后差异 |
+| #407 | Draft；当前文档协调分支，HEAD \`4e6a9de24f8ed20a154030a9fad8c0e1e2d86582\`，base/main \`2d567169d886009aaacc7e5a644d92264b0ecb0d\` | Markdown-only，提交使用 \`[skip ci]\`；本 head 没有 Actions run | GLOBAL_INSTALLATION_FREEZE 生效期间不触发安装型 CI/Preview；当前 head 没有 CI PASS 声明，不合并、不部署 |
+
+上述 #399/#403 的 test-project 是已存在的历史 Actions 结果；本次只读查看，没有重新派发工作流。其工作流步骤包含依赖/浏览器安装，不构成冻结期间再次运行安装型工作流的授权。历史运行结论与当前冻结规则分开记录。
+
+### 全局路线与 P1 核销状态
+
+- 当前全局路线仍以 \`CORE-CAPABILITY-ARCHITECTURE.md\` 的 P0–P7 为唯一顺序：P0 既有承诺收尾；P1 AI Team Orchestrator；P2 Model & Runtime Gateway；P3 Tool Hub；P4 Workflow Engine；P5 Trust & Governance 产品化；P6 Knowledge & Observability；P7 开放基础设施与生态。
+- P1-A 必须有至少两个不同 model ID 的真实 Planner → Executor → Reviewer → Orchestrator 只读协作、结构化交接、独立 Reviewer 拒绝、有限停止及零工具副作用/零 KV-DO 写入证据。
+- P1-B 必须在 P1-A 通过后，按用户授权、Workbench Manifest/allowed_paths、服务端权限和审批门禁完成真实任务变更，并有独立验证与交付证据。P1-A 单独通过不等于 P1 完成。
+- 当前没有证据证明 P1-A 或 P1-B 已完成；PR #403 的 Workbench UEAP 试点不能代替 P1-A/P1-B。
+- GLOBAL_INSTALLATION_FREEZE 自 2026-12-04 起有效。安装依赖型验证统一标记 \`BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE\`，不得记为 PASS；只读源码/历史/PR/Actions 与 Markdown 治理继续推进。Cloudflare KV/DO 远程配额依照依赖隔离策略推迟至整体架构接近闭环，不阻断 L0/L1 工作。
