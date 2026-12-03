@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   preview-smoke:
-    if: github.event_name == 'push'
+    if: ${{ (github.event_name == 'push') && vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -89,7 +89,7 @@ jobs:
           echo "No Issue was claimed, commented on, relabelled, or modified."
 
   poll-and-process:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

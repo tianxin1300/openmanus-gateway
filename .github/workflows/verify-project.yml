@@ -41,6 +41,7 @@ env:
 
 jobs:
   verify:
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
     name: install, test and build
     runs-on: ubuntu-latest
     timeout-minutes: 12

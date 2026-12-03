@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   cloudflare-runtime:
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'e2e/workbench-')) }}
+    if: ${{ (github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'e2e/workbench-'))) && vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

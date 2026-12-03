@@ -46,6 +46,7 @@ concurrency:
 
 jobs:
   validate:
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
     name: Validate preview request
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -88,7 +89,7 @@ jobs:
 
   create:
     name: Create isolated Worker Preview
-    if: inputs.action == 'create'
+    if: ${{ (inputs.action == 'create') && vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
     needs: validate
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -495,7 +496,7 @@ jobs:
 
   delete:
     name: Delete isolated Worker Preview
-    if: inputs.action == 'delete'
+    if: ${{ (inputs.action == 'delete') && vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
     needs: validate
     runs-on: ubuntu-24.04
     timeout-minutes: 8

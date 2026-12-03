@@ -22,6 +22,7 @@ env:
 
 jobs:
   preview:
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
     name: verify, build and deploy branch preview
     runs-on: ubuntu-24.04
     timeout-minutes: 18

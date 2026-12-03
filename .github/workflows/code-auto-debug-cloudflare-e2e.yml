@@ -17,6 +17,7 @@ concurrency:
 
 jobs:
   real-worker-auto-debug:
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:

@@ -1,0 +1,73 @@
+name: installation-environment-prepare
+run-name: installation environment prepare · ${{ github.event.inputs.request_id || 'manual' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: "Approved closed-loop verification request ID"
+        required: true
+        type: string
+      authorize_installation:
+        description: "Explicitly authorize installation for this run"
+        required: true
+        type: choice
+        options:
+          - "no"
+          - "yes"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installation-environment-prepare
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    # Fail closed: both the repository freeze switch and one-run approval are required.
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' && inputs.authorize_installation == 'yes' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout authorized ref
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Restore reusable Node tooling
+        id: node-cache
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: installation-node22-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-playwright-1.56.1-wrangler-4.135.0
+
+      - name: Install pinned tooling only on cache miss
+        if: steps.node-cache.outputs.cache-hit != 'true'
+        run: npm install --no-save --no-package-lock --no-audit --no-fund @playwright/test@1.56.1 wrangler@4.135.0
+
+      - name: Restore reusable Playwright browsers
+        id: browser-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: installation-playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-chromium-webkit-v1
+
+      - name: Install pinned browsers only on cache miss
+        if: steps.browser-cache.outputs.cache-hit != 'true'
+        run: ./node_modules/.bin/playwright install chromium webkit
+
+      - name: Verify prepared environment and runner libraries
+        run: |
+          set -euo pipefail
+          node --version
+          npm --version
+          ./node_modules/.bin/playwright --version
+          ./node_modules/.bin/wrangler --version
+          test -d ~/.cache/ms-playwright
+          echo "INSTALLATION_ENVIRONMENT_PREPARED"

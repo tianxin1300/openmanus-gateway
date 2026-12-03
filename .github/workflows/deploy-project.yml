@@ -23,6 +23,7 @@ env:
 
 jobs:
   deploy:
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
     name: verify, build and deploy Pages
     runs-on: ubuntu-latest
     timeout-minutes: 18

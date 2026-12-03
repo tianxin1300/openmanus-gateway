@@ -27,6 +27,7 @@ env:
 
 jobs:
   deploy-worker:
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
     name: deploy Cloudflare Worker
     runs-on: ubuntu-latest
     timeout-minutes: 12
