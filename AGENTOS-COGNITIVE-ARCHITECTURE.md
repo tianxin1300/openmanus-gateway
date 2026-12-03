@@ -369,4 +369,4 @@ AgentOS 侧重点：
 
 本审计架构不改变 AgentOS 现有 UCK 分母，也不代表上述统一事件 Schema 或跨入口审计能力已经实现。已有 ContextBuilder、身份映射、记忆隔离、工具 Capability 和任务状态必须先核对后复用。
 
-**状态校正（2026-12-03）：** PR #385 已合并 main，merge SHA 为 48baf5f27e503c0c17d0d221f81226b7070b38c3；它提供工具 Capability/身份边界的已实现子集，不等于统一 Audit Core 已完成。PR #399 当前为 Draft，head SHA c4054d6a35e3449688f36f5a6ef1c6007e70eb8e，继续补 Workbench 任务级 repo/ref/path/network scope；其 Node/Build 与隔离 Worker/runtime 验证尚待完成，不能提前核销。
+**状态校正（2026-12-03）：** PR #385 已合并 main，merge SHA 为 48baf5f27e503c0c17d0d221f81226b7070b38c3；它提供工具 Capability/身份边界的已实现子集，不等于统一 Audit Core 已完成。PR #399 当前为 Draft，head SHA a4c6b1d5543d67117507da5ece135401b96c2f8f，继续补 Workbench 任务级 repo/ref/path/network scope；对应 test-project Run 47116327925 当前 in_progress，尚无最终结论，隔离 Worker/runtime 验证也未完成，不能提前核销。
