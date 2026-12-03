@@ -396,3 +396,12 @@ AgentOS 的目标不是让各入口共享一段 Prompt，而是让 Web Chat、Fe
 Workbench 代码 Agent 是首个垂直试点：任务对话、项目/分支 Manifest、代码修改、模型/工具调用、测试、Preview、PR、审批、合并与部署均关联同一 correlation_id 和可追溯证据。先复用 main 已有任务记录、task lineage、Manifest、checkpoint、Verification Result、Delivery Evidence 和权限门禁；缺失才补，不另建任务存储。未接入的旧入口标记 LEGACY_UNBRIDGED 并披露覆盖率，不得声称全系统已统一。
 
 协议接入是跨入口架构要求，不新增或改变 AgentOS UCK、Workbench 十项硬约束或 Workbench 14 项的验收分母。文档同步不代表代码接入完成；实现状态必须由当前 SHA、适用测试和真实运行证据核销。
+
+
+---
+
+## 2026-12-04 全仓统一规则：外部依赖与基础设施阻塞隔离
+
+本文件与全仓统一规范 [ENGINEERING-DEPENDENCY-ISOLATION.md](./ENGINEERING-DEPENDENCY-ISOLATION.md) 同步生效。**非必要外部服务和基础设施不得成为 P0–P7 架构建设的总开关**：整体闭环前，Cloudflare KV 真实配额、Durable Objects 真实命名空间/远程资源及非必要远程部署统一延期；开发优先使用本地 Runtime、可替换 Adapter、确定性 Mock/Fake 和本地持久化。模型供应商限流、第三方 API 凭据/配额、GitHub Actions 额度、网络/VPN、远程 Preview/设备环境等也按 L0 核心逻辑、L1 模拟集成、L2 真实服务集成、L3 最终远程/生产验收分级处理。外部条件受阻只标记对应验收为 BLOCKED_EXTERNAL_DEPENDENCY（可细分 BLOCKED_QUOTA 等），必须继续所有独立可推进任务，不得反复消耗额度重试。
+
+**不得忽略核心语义：** 身份授权、审批、关键状态持久化、并发锁、幂等与恢复、Manifest/Checkpoint、验证与交付证据、统一审计、隐私和密钥保护仍须实现并测试。本地/Mock 通过与真实远程通过严格区分；LOCAL_PASS/MOCK_PASS 不等于 REMOTE_PASS，SKIPPED 不算通过。本规则不改变既有安全门禁、验收分母、冻结项或生产部署授权。
