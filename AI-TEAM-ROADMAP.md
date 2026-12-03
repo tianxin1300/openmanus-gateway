@@ -93,3 +93,10 @@ AgentOS 是单个 Agent 的认知内核，不等于团队编排器；Workbench 1
 本文件涉及的产品/技术/验收内容统一服从 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的八大模块与分阶段路线：AI Team Orchestrator、AgentOS、Tool Hub、Workbench、Model & Runtime Gateway、Workflow Engine、Trust & Governance、Knowledge & Observability。AI Team Orchestrator 是当前产品主线；Agent Infrastructure 是由真实协作需求驱动的长期底层演进方向。
 
 **状态纪律：** 核心架构属于目标规划，不代表相关功能已经实现或验收；各模块现状必须以 main 代码、测试、真实运行和 SHA/Actions 证据核实。安全治理从 P0 起横切所有模块。优先查历史验收、main 与现有 PR/分支，再补真实缺口；通过的改动及时合并，不重复造轮子，不改变 Workbench 14 项及既有硬约束分母。
+
+
+## 2026-12-03 — 核心架构 H0 执行快照
+
+权威八大模块与底座见 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md)。H0 已确认 main 复用基础：PR #377 共享认知上下文、#385 工具策略/Dify 信任边界、#389/#387 Feishu 身份与记忆隔离、#298 provider 超时轮换、#314 Issue Agent 大文件上下文、#367 Workbench 不可变 Manifest、#376 结构化输出、#333 secret-canary 基线均已合并。不得重复建设这些能力。
+
+当前 P0 待核缺口包括：Workbench 手动入口的目标/允许路径显式确认（#355 旧分支接口与 main 不兼容，不得原样合并）、Workbench secret isolation 硬约束 #7 的当前 head 完整核销（#319 仍 Draft）、Owner-only production deploy gate（#361 尚未进入 main）。这些项目均需先对照 main 和当前测试证据再决定最小提取范围。
