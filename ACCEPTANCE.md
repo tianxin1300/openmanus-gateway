@@ -2028,3 +2028,15 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - P1-B 必须在 P1-A 通过后，按用户授权、Workbench Manifest/allowed_paths、服务端权限和审批门禁完成真实任务变更，并有独立验证与交付证据。P1-A 单独通过不等于 P1 完成。
 - 当前没有证据证明 P1-A 或 P1-B 已完成；PR #403 的 Workbench UEAP 试点不能代替 P1-A/P1-B。
 - GLOBAL_INSTALLATION_FREEZE 自 2026-12-04 起有效。安装依赖型验证统一标记 \`BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE\`，不得记为 PASS；只读源码/历史/PR/Actions 与 Markdown 治理继续推进。Cloudflare KV/DO 远程配额依照依赖隔离策略推迟至整体架构接近闭环，不阻断 L0/L1 工作。
+
+
+## 2026-12-04 — P0 实现分支与硬约束证据重新核对
+
+本节覆盖此前 PR #399/#403 当前状态与 PR #407 head 的旧快照；历史记录保留，不删除。核对基线 main：`2d567169d886009aaacc7e5a644d92264b0ecb0d`。
+
+- PR #399：Draft，head `f26822392bc19d2aeef6d7c0ca03a99cd3467629`，相对 main 49 ahead / 2 behind；精确 head test-project Run [47151601541](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47151601541) success。隔离 Worker Run [47111538839](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47111538839) 在资源创建前因 Cloudflare error `10067` 阻断，110-case 远程矩阵未执行。第 3 项不销项。
+- PR #403：Draft，head `bdfd0ceb42857be909f7046ccb2a4213c6b3ad1e`，相对 main 27 ahead / 2 behind；精确 head test-project Run [47151577794](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47151577794) success。它是 Workbench UEAP 单点试点，不代表全局 UEAP、完整审批状态机或远程 DO 验收。
+- PR #407：文档协调分支最新提交 `0b8e9c7c8fea9bc20fbae9a6ebbb89ed0777c500`；相对 main 113 ahead / 0 behind；Draft。该 head 无 Actions Run，不具备 CI PASS 证据。
+- Workbench 十项硬约束保持 2/10 已核消、8/10 整改中；第 3 项、第 7 项仍 OPEN。Workbench 14 项、十项硬约束、AgentOS UCK、P1-A/P1-B 不得混算。
+- GLOBAL_INSTALLATION_FREEZE 仍有效：本轮只读核对并追加 Markdown；没有派发 Actions、安装依赖、修改 Worker/Workflow/Secrets、触碰 KV/DO 或生产资源。安装依赖型验证为 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`；Cloudflare 远程资源验证按依赖隔离策略延期，不阻断 L0/L1。
+- 后续应继续对 PR #399/#403 做只读实现映射，并在 main 盘点 P0 的本地 Runtime、task lineage、Manifest、checkpoint、approval、audit event 缺口；不擅自接管或 rebase 两个含 Worker 改动的 Draft PR。
