@@ -264,3 +264,12 @@ AI Team 增加 **Tool Hub（开源工具中心）** 作为工具发现、下载�
 Tool Hub 首期先盘点仓库现有 MCP、Connector、工具注册、权限和 Runtime 能力，禁止重复造轮子。目录必须展示上游来源、许可证、版本、兼容性、依赖和权限；下载不得暗中执行，安装不得自动授权，连接成功不得默认开放给所有 Agent。高风险文件、Shell、网络、云服务及外部副作用权限遵循最小权限与人工审批。详细阶段与验收门槛以 [TOOL-HUB-ROADMAP.md](./TOOL-HUB-ROADMAP.md) 为准。
 
 本次仅同步产品规划，不代表 Tool Hub UI、目录服务、安装器或工具沙箱已实现。
+
+
+---
+
+## 2026-12-03 — 聚合体核心能力架构统一索引
+
+本文件涉及的产品/技术/验收内容统一服从 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的八大模块与分阶段路线：AI Team Orchestrator、AgentOS、Tool Hub、Workbench、Model & Runtime Gateway、Workflow Engine、Trust & Governance、Knowledge & Observability。AI Team Orchestrator 是当前产品主线；Agent Infrastructure 是由真实协作需求驱动的长期底层演进方向。
+
+**状态纪律：** 核心架构属于目标规划，不代表相关功能已经实现或验收；各模块现状必须以 main 代码、测试、真实运行和 SHA/Actions 证据核实。安全治理从 P0 起横切所有模块。优先查历史验收、main 与现有 PR/分支，再补真实缺口；通过的改动及时合并，不重复造轮子，不改变 Workbench 14 项及既有硬约束分母。
