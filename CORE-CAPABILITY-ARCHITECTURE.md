@@ -278,3 +278,19 @@ P1-B 复用 Workbench 既有 14 项验收结果，不重新计算、不复制、
 本文件同时是八大模块目标架构与全局差距/成熟度初判的唯一上位来源：第 9 节 H0 表格记录模块基础、主要缺口与首要核销方向；成熟度统一使用 PLANNED、PARTIAL、IMPLEMENTED、VERIFIED、ARCHITECTURE_ACCEPTED，外部依赖阻塞单独标记，不能算通过。逐项验收证据仍写入 ACCEPTANCE.md，活动任务 owner/PR 状态写入 AGENT-CONTINUITY-AND-HANDOFF.md。
 
 自用户授权起，全仓库执行 GLOBAL_INSTALLATION_FREEZE：不运行依赖/浏览器/系统环境安装，不触发会隐式安装依赖的 Actions/CI/Preview，不新增依赖或 lockfile。只读代码/文档/PR/历史证据核对和 Markdown 文档治理继续进行。完整边界、例外和恢复条件以 PROJECT-MEMORY.md 中 GLOBAL_INSTALLATION_FREEZE 约束为准。此冻结不等于冻结文档盘点，也不授权修改 Worker、Secrets、冻结工作流或生产资源。
+
+
+---
+
+## 15. 2026-12-04 — 当前主线状态纠偏（覆盖历史快照，不改写历史）
+
+本节用于校准第 10–13 节中的历史状态；历史记录保留为当时快照，不再作为当前 PR/分支状态依据。
+
+- **main 基线：** `2d567169d886009aaacc7e5a644d92264b0ecb0d`。
+- **核心架构文档：** PR #397 已合并，merge commit 为 `2c46e8838bfc5dc8b6cb91649eec8a6ec62a4710`。八大模块、AI Team 主线、UEAP 设计和 Tool Hub 路线已进入 main；这只代表设计/治理文档进入 main，不代表八大模块或 UEAP 运行时已完成。
+- **旧 PR #396：** 其测试失败/落后状态只作为历史记录保留；不要再按第 13 节的“当前 PR #396 待同步”行动。该文档工作已由 #397 取代并合并。
+- **当前文档治理任务：** PR #407（`docs/dependency-isolation-policy-20261204`）是独立文档分支，基于上述 main SHA，比较结果 102 commits ahead / 0 behind。其目标是全仓统一依赖隔离、Agent 指令、历史验收入口和跨对话交接；仍为 Draft，不等于已合并。
+- **PR #407 验证边界：** Run `47149945175` 已取消。Job 中 Node tests、Build、Pages Preview、Chromium readiness、iPhone 14 Chromium/WebKit 和输出扫描步骤成功；iPhone 13 Pro WebKit 步骤取消，iPad 9、GitHub lifecycle、Workbench merge transaction 步骤跳过。故该 Run 不是完整验收通过，不能将跳过/取消步骤记为 PASS。该 Run 执行过依赖、浏览器及系统依赖安装步骤；GLOBAL_INSTALLATION_FREEZE 生效后不得再次触发此类验证。
+- **P1 状态：** Planner → Executor → Reviewer → Orchestrator 目前是验收设计，不是已实现功能。P1-A 双模型只读协作和 P1-B 授权下真实交付均未因文档合并而核销。不得把 `codeLLM()` 的 provider fallback、`runWorkChat()` 单 Agent 工具循环或 UEAP 文档定义描述为多 Agent 团队闭环。
+- **继续推进方式：** 在安装冻结期间只做只读源码/历史/PR/测试映射与 Markdown 治理；逐模块补充可追溯的文件路径、函数、测试名、SHA 和运行证据。安装依赖型验证统一标记 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`。不得改 main、Worker、Secrets、Workflow、Cloudflare 资源或生产环境；不得创建重复架构差距账本。
+
