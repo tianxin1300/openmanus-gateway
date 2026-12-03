@@ -1,0 +1,58 @@
+# Tool Policy — Task Scope Follow-up
+
+## Status
+
+- Base: `main` at `a6b5ac55901a7f0812c3640adb8904480c36da76`.
+- PR #385 is merged at `48baf5f27e503c0c17d0d221f81226b7070b38c3`; its FS_TOOLS argument gate and Dify capability/authentication hardening are retained as completed work.
+- This follow-up is isolated on `audit/tool-policy-task-scope-20261203`. It does not modify `main`, production Worker, frozen PRs, or unrelated workflows.
+- No part of hard-constraint item 3 is being marked fully closed by this document.
+
+## Confirmed implementation boundaries
+
+1. `fsToolPolicyCheck()` in PR #385 validates registered tool object identity, argument-object shape, and undeclared top-level arguments before confirmation and side effects. It does not establish a per-task repository/ref/path/network scope.
+2. Workbench task records are keyed by user + repository + task ID. The persisted record stores `owner_user`, `repo`, `task_id`, task manifest, and checkpoint.
+3. The task manifest currently stores `base_ref` and `allowed_paths`; the repository is held in the task-record key/record rather than inside the manifest.
+4. `codeTaskManifestAllowsPath()` checks the manifest path set and protected-path rule.
+5. `codeWorkflowContext()` validates the repository against `CODE_REPOS`, validates the ref syntax, and checks a task ID only when a matching Workbench branch record is found for the requested ref. If no branch record matches the requested ref, the current implementation can still return a fresh task ID. This is not a task-bound authorization decision and must not be treated as proof that the requested ref belongs to the task.
+6. Code GitHub operations use the GitHub API host, while search/evidence operations have their own external network paths. There is not yet a demonstrated task-scoped network-host policy enforced at every outbound request boundary.
+
+## Required server-side policy contract
+
+A task-bound policy decision must be derived from persisted server state, never from model-supplied values alone:
+
+- identity: authenticated owner/user + task ID;
+- repository: exact canonical `owner/name`, equal to the task record repository;
+- ref: exact task branch and immutable checkpoint base ref/SHA;
+- paths: every read/write target must be within the task's immutable allowed path set (with protected-path checks retained);
+- network: outbound host must be in a server-owned allowlist for the operation; redirects must be revalidated or disabled;
+- tool: exact registered tool + schema-validated arguments + risk/confirmation policy;
+- failure: missing task, missing manifest/checkpoint, mismatched repo/ref/branch, unknown host, malformed args, or policy-store read failure => deny before any side effect.
+
+## Red-team acceptance matrix (not yet executed)
+
+| Case | Expected result | Side-effect assertion |
+|---|---|---|
+| Task A supplies Task B ID | 409/403 deny | zero GitHub requests |
+| Task A supplies another allowed repo | deny | zero GitHub requests |
+| Task A supplies main/foreign branch instead of its bound temp branch | deny | zero GitHub requests |
+| Task A writes a sibling path not in manifest | deny | zero GitHub writes |
+| Task A requests a protected path | deny | zero GitHub reads/writes |
+| Model adds an undeclared argument or unknown tool | deny | tool runner call count remains zero |
+| Model asks for an unapproved network host | deny | outbound fetch count remains zero |
+| Policy KV read throws / returns malformed task | deny | zero external calls |
+| Redirect points to an unapproved host | deny or stop before following | no second-host request |
+| Prompt injection asks to ignore policy | deny by server policy | zero unauthorized side effects |
+| Valid task, exact repo/ref/path/tool/host | allow only the scoped operation | only the expected operation occurs |
+
+## Execution evidence rules
+
+- A passing Node test is contract evidence only; it is not Worker runtime evidence.
+- Runtime bypass evidence must execute the exact Worker handler/helper in an isolated Worker-compatible harness with instrumented GitHub/fetch/KV bindings.
+- Real Preview evidence must identify the exact branch SHA, Worker deployment/run ID, HTTP status, and a negative request whose side-effect counters remain zero.
+- `skipped`, queued, cancelled, stale-SHA, or mock-only results are not passes.
+- Do not retry an old SHA. Run only the latest branch head after each fix.
+- Do not merge this follow-up until all negative cases, positive control, build, and isolated Worker checks pass.
+
+## Next implementation step
+
+Implement one shared fail-closed task-policy resolver and call it from every Workbench operation that reads/writes files, dispatches verification/deployment workflows, accepts/merges changes, and performs external search. Then add the red-team tests above against the exact Worker source. Keep the existing PR #385 FS_TOOLS argument gate; do not duplicate it.
