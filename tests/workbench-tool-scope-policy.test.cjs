@@ -178,3 +178,35 @@ test('TSP-012: checkpoint snapshots cannot expand beyond the immutable task mani
   const escaped = await sandbox.snapshot({}, 'user-1', 'owner/repo', 'task-abcdefgh1234', ['src/outside.js']);
   assert.equal(escaped, null);
 });
+
+test('TSP-013: search-source redirects are revalidated and cannot pivot to a private host', async () => {
+  const source = sourceBetween('async function codeSearchReadSource(', '\nfunction rpHtml');
+  let calls = 0;
+  const sandbox = {
+    URL, String, T: () => new AbortController().signal,
+    rpPrivate: host => host === '127.0.0.1' || host === 'localhost',
+    fetch: async () => {
+      calls++;
+      return { status: 302, headers: { get: name => name === 'location' ? 'https://127.0.0.1/internal' : '' } };
+    }
+  };
+  vm.runInNewContext(source + '\nglobalThis.readSource = codeSearchReadSource;', sandbox);
+  const result = await sandbox.readSource('https://public.example/article');
+  assert.equal(result, null);
+  assert.equal(calls, 1, 'the private redirect target must be rejected before a second fetch');
+});
+
+test('TSP-014: search-source fetch rejects non-HTTPS, credentials, and private hosts before network access', async () => {
+  const source = sourceBetween('async function codeSearchReadSource(', '\nfunction rpHtml');
+  let calls = 0;
+  const sandbox = {
+    URL, String, T: () => new AbortController().signal,
+    rpPrivate: host => host === '127.0.0.1' || host === 'localhost',
+    fetch: async () => { calls++; throw new Error('must not fetch'); }
+  };
+  vm.runInNewContext(source + '\nglobalThis.readSource = codeSearchReadSource;', sandbox);
+  for (const target of ['http://public.example/a', 'https://user:pass@public.example/a', 'https://127.0.0.1/private']) {
+    assert.equal(await sandbox.readSource(target), null);
+  }
+  assert.equal(calls, 0);
+});
