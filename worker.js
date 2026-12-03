@@ -1990,7 +1990,7 @@ async function codeBothStatus(env, user) {
 
 const CODE_TASK_ID_RE = /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/;
 function codeTaskId(value) { const id = String(value || "").trim(); return CODE_TASK_ID_RE.test(id) ? id : ""; }
-function codeNewTaskId() { return "task-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + rand(16)); }
+function codeNewTaskId() { return "task-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 18)); }
 function codeTaskManifestNormalize(value) {
   if (!value || typeof value !== "object" || Array.isArray(value) || value.version !== 1) return null;
   const allowedKeys = new Set(["version", "objective", "base_ref", "allowed_paths", "expected_outputs", "exit_checks", "created_at"]);
@@ -2158,10 +2158,10 @@ function codeCorrelationId(value) {
   return /^corr-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(id) ? id : "";
 }
 function codeNewCorrelationId() {
-  return "corr-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + rand(16));
+  return "corr-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 18));
 }
 function codeNewAgentRunId() {
-  return "agent-run-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + rand(16));
+  return "agent-run-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 18));
 }
 async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
@@ -2242,7 +2242,7 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
     const rawAction = String(event.action || legacyType || "task.updated").trim().slice(0, 120);
     const action = rawAction.includes(".") ? rawAction : "task." + rawAction.replace(/[^A-Za-z0-9_-]/g, "_");
     const resultValue = typeof event.result === "string" && ["success", "failure", "denied", "pending", "cancelled", "timeout", "unknown", "recorded"].includes(event.result) ? event.result : "recorded";
-    const eventId = "evt-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + rand(16));
+    const eventId = "evt-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 18));
     events.push({
       ...event,
       type: legacyType,
