@@ -927,8 +927,23 @@ async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
   if (guard) return { ok: false, msg: guard };
   if (!codeDeleteConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, msg: "拒绝文件改动可能恢复或删除文件，必须先明确确认。" };
   const paths = [...new Set([String(body.previous_path || ""), path].filter(Boolean))];
+  const taskId = codeTaskId(current.task_id);
+  let taskRecord;
+  try { taskRecord = await codeTaskLoad(env, user, repo, taskId); }
+  catch { return { ok: false, status: 403, manifest_violation: true, msg: "任务范围清单读取失败，已拒绝审核操作。" }; }
+  const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
+  const checkpoint = taskRecord && taskRecord.checkpoint;
+  if (!taskId || !taskRecord || !manifest || !checkpoint || Number(checkpoint.version) !== 1 ||
+      String(checkpoint.branch || "") !== current.branch || String(checkpoint.base_ref || "") !== manifest.base_ref ||
+      !/^[0-9a-f]{40}$/i.test(String(checkpoint.base_sha || ""))) {
+    return { ok: false, status: 403, manifest_violation: true, msg: "当前任务缺少与临时分支绑定的有效 Manifest/检查点，已拒绝审核操作。" };
+  }
   for (const target of paths) {
-    if (!codePathOk(target)) return { ok: false, msg: "文件路径不合法" };
+    if (!codePathOk(target) || !codeTaskManifestAllowsPath(manifest, target)) {
+      return { ok: false, status: 403, manifest_violation: true, msg: "文件路径不在任务创建时锁定的 allowed_paths 中，已在读取或恢复前拒绝。" };
+    }
+  }
+  for (const target of paths) {
     const pathGuard = codePushGuard(env, user, repo, target);
     if (pathGuard) return { ok: false, msg: pathGuard };
     const base = await codeGetFile(env, repo, target, current.baseCommit);
@@ -949,8 +964,8 @@ async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
     audit.review_events = [...(Array.isArray(audit.review_events) ? audit.review_events : []), { action: "reject_file", task_id: current.task_id || "", path, previous_path: String(body.previous_path || ""), actor: String(user), at: new Date().toISOString() }].slice(-100);
     await env.KV.put(codeWorkbenchBranchKey(user, repo), JSON.stringify(audit), { expirationTtl: 2592000 });
   }
-  if (codeTaskId(current.task_id)) await codeTaskRecord(env, user, repo, current.task_id, { status: "running", stage: "reviewing", branch: current.branch, event: { type: "file_rejected", path, previous_path: String(body.previous_path || ""), actor: String(user) } });
-  return { ok: true, rejected: true, task_id: codeTaskId(current.task_id) || "", path, previous_path: String(body.previous_path || "") };
+  if (taskId) await codeTaskRecord(env, user, repo, taskId, { status: "running", stage: "reviewing", branch: current.branch, event: { type: "file_rejected", path, previous_path: String(body.previous_path || ""), actor: String(user) } });
+  return { ok: true, rejected: true, task_id: taskId || "", path, previous_path: String(body.previous_path || "") };
 }
 async function codeWorkbenchBranchRejectFile(env, user, body = {}) {
   const repo = String(body.repo || "");
@@ -1028,11 +1043,23 @@ async function codeWorkbenchBranchPreviewUnlocked(env, user, repo, taskIdValue) 
   const current = await codeWorkbenchBranchCurrent(env, user, repo);
   if (!current.ok || !current.active) return { ok: false, msg: "当前项目没有活动临时分支" };
   if (!codeTaskMatches(current.task_id, taskIdValue)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前预览分支不匹配" };
+  const taskId = codeTaskId(current.task_id);
+  let taskRecord;
+  try { taskRecord = await codeTaskLoad(env, user, repo, taskId); }
+  catch { return { ok: false, status: 403, manifest_violation: true, msg: "任务范围清单读取失败，已拒绝预览。" }; }
+  const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
+  const checkpoint = taskRecord && taskRecord.checkpoint;
+  if (!taskId || !taskRecord || !manifest || !checkpoint || Number(checkpoint.version) !== 1 ||
+      String(checkpoint.branch || "") !== current.branch || String(checkpoint.base_ref || "") !== manifest.base_ref ||
+      !/^[0-9a-f]{40}$/i.test(String(checkpoint.base_sha || "")) || !Object.keys(checkpoint.files || {}).length ||
+      Object.keys(checkpoint.files || {}).some(path => !codeTaskManifestAllowsPath(manifest, path))) {
+    return { ok: false, status: 403, manifest_violation: true, msg: "当前任务缺少与预览分支绑定的有效 Manifest/检查点，或检查点包含越权路径；已拒绝预览。" };
+  }
   if (current.preview_status === "ready" && current.preview_url) {
-    return { ok: true, task_id: codeTaskId(current.task_id) || "", preview_url: current.preview_url, request_id: current.preview_request_id, branch: current.branch, state: "ready", preview_status: "ready" };
+    return { ok: true, task_id: taskId, preview_url: current.preview_url, request_id: current.preview_request_id, branch: current.branch, state: "ready", preview_status: "ready" };
   }
   if (current.preview_status === "pending") {
-    return { ok: true, task_id: codeTaskId(current.task_id) || "", preview_url: "", request_id: current.preview_request_id, branch: current.branch, state: "pending", preview_status: "pending", msg: "Pages Preview 正在部署和验证，请稍后刷新" };
+    return { ok: true, task_id: taskId, preview_url: "", request_id: current.preview_request_id, branch: current.branch, state: "pending", preview_status: "pending", msg: "Pages Preview 正在部署和验证，请稍后刷新" };
   }
   const requestId = "workbench-preview-" + Date.now().toString(36) + "-" + rand(8);
   const dispatched = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/actions/workflows/deploy-branch-preview.yml/dispatches", {
@@ -1050,10 +1077,10 @@ async function codeWorkbenchBranchPreviewUnlocked(env, user, repo, taskIdValue) 
   current.preview_error = "";
   current.preview_started_at = new Date().toISOString();
   current.preview_started_by = String(user);
-  current.preview_events = [...(Array.isArray(current.preview_events) ? current.preview_events : []), { actor: String(user), task_id: codeTaskId(current.task_id) || "", request_id: requestId, at: current.preview_started_at, mode: "pages" }].slice(-100);
+  current.preview_events = [...(Array.isArray(current.preview_events) ? current.preview_events : []), { actor: String(user), task_id: taskId, request_id: requestId, at: current.preview_started_at, mode: "pages" }].slice(-100);
   await env.KV.put(codeWorkbenchBranchKey(user, repo), JSON.stringify(current), { expirationTtl: 2592000 });
-  if (codeTaskId(current.task_id)) await codeTaskRecord(env, user, repo, current.task_id, { status: "running", stage: "preview_dispatched", branch: current.branch, preview_request_id: requestId, preview_status: "pending", preview_mode: "pages", event: { type: "preview_dispatched", request_id: requestId, branch: current.branch } });
-  return { ok: true, task_id: codeTaskId(current.task_id) || "", preview_url: "", request_id: requestId, branch: current.branch, state: "dispatched", preview_status: "pending", msg: "Pages Preview 已启动，等待分支预览地址通过 HTTP 200 和 Playwright 验证" };
+  await codeTaskRecord(env, user, repo, taskId, { status: "running", stage: "preview_dispatched", branch: current.branch, preview_request_id: requestId, preview_status: "pending", preview_mode: "pages", event: { type: "preview_dispatched", request_id: requestId, branch: current.branch } });
+  return { ok: true, task_id: taskId, preview_url: "", request_id: requestId, branch: current.branch, state: "dispatched", preview_status: "pending", msg: "Pages Preview 已启动，等待分支预览地址通过 HTTP 200 和 Playwright 验证" };
 }
 async function codeWorkbenchBranchPreview(env, user, repo, taskIdValue) {
   return codeWorkbenchWithLock(env, user, repo, "preview", () => codeWorkbenchBranchPreviewUnlocked(env, user, repo, taskIdValue));
