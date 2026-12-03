@@ -188,7 +188,7 @@ test('TSP-013: search-source redirects are revalidated and cannot pivot to a pri
     rpPrivate: host => { seenHosts.push(host); return host === '127.0.0.1' || host === 'localhost'; },
     fetch: async () => {
       calls++;
-      return { status: 302, headers: { get: name => name === 'location' ? 'https://127.0.0.1/internal' : '' } };
+      return { status: 302, headers: { get: () => 'https://127.0.0.1/internal' } };
     }
   };
   vm.runInNewContext(source + '\nglobalThis.readSource = codeSearchReadSource;', sandbox);
