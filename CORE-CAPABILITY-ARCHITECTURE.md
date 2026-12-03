@@ -62,7 +62,7 @@ Trust & Governance 与 Knowledge & Observability 横切所有环节。任何模�
 | 优先级 | 阶段 | 目标 | 验收重点 |
 |---|---|---|---|
 | P0 | 既有底座收尾 | AgentOS、Gateway/Router、Worker Runtime、Workbench 14 项和既有承诺 | 历史验收、SHA、Actions、Preview、真实运行逐项核实 |
-| P1 | AI Team Orchestrator | 任务拆解、角色分工、依赖、交接、互审、停止与交付 | 两个不同模型/Agent/Runtime 的真实端到端协作 |
+| P1 | AI Team Orchestrator | P1-A 双模型只读协作 + P1-B 用户授权下的真实任务交付 | 两道门槛均有当前 HEAD 测试与真实运行证据；只通过 P1-A 不算 P1 完成 |
 | P2 | Model & Runtime Gateway | 合法连接、能力发现、统一调用、路由与故障处理 | 官方授权矩阵、真实调用、限流/超时/撤权测试 |
 | P3 | Tool Hub | 目录、工具生命周期和受控调用 | H0 现状盘点后逐步实现 H1-H3 |
 | P4 | Workflow Engine | 可恢复、可取消、可审计的任务自动化 | 检查点、幂等、失败恢复、停止条件 |
