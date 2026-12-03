@@ -363,3 +363,14 @@
 - **GLOBAL_INSTALLATION_FREEZE（2026-12-04 起生效，直到用户明确解除）：** 不执行依赖/浏览器/系统安装，不新增依赖/lockfile，不触发会隐式安装依赖的 Actions/CI/Preview。只读源码、GitHub 历史、PR、Actions 历史核对和 Markdown 文档治理允许继续。安装依赖型验收标记 BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE，不得记为 PASS。
 - 冻结对所有 ChatGPT 对话分支、Agent、PR、工作流生效；任何局部分支不得自行解除。此冻结不等于停止架构盘点，也不授权改 main、Worker、Secrets、冻结工作流、生产资源或合并。
 - 本轮矩阵的初判继承主支 H0 盘点与历史证据；没有逐文件核验的内容必须标记待审计，不得写成代码事实。
+
+
+## 2026-12-04 — AI Team 架构文档合并与全局安装冻结执行口径
+
+- PR #397 的核心能力架构与 AI Team/UEAP 设计文档已进入 main，merge SHA `2c46e8838bfc5dc8b6cb91649eec8a6ec62a4710`。PR #396 的旧状态仅保留历史记录，不再作为当前工作项。
+- 当前全仓文档治理工作由 PR #407（`docs/dependency-isolation-policy-20261204`）承载；基线 main SHA `2d567169d886009aaacc7e5a644d92264b0ecb0d`，核对时 102 ahead / 0 behind。PR 保持 Draft，不把分支领先误报为合并。
+- PR #407 Run `47149945175` 已取消，已执行步骤的成功结果仅限于各自步骤；iPhone 13 Pro WebKit 取消，iPad 9、GitHub lifecycle、Workbench merge transaction 跳过，整体不通过完整验收门槛。
+- GLOBAL_INSTALLATION_FREEZE 期间只允许只读源码/历史/PR/测试映射和 Markdown 文档治理；不得触发会安装依赖、浏览器或系统组件的 Actions/CI/Preview，不得新增依赖或 lockfile。安装依赖型验证记为 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`，不能记 PASS。
+- 外部 KV/DO 配额及远程 Worker/Preview 资源在整体架构接近闭环前按 L2/L3 延后；继续实现并验证本地核心语义，尤其身份、权限、审批、持久化语义、锁、幂等、恢复、Manifest/Checkpoint、审计和密钥保护。
+- P1-A 双模型只读协作、P1-B 授权下真实交付尚未完成；必须先核对现有 PR/分支和 main，避免重复创建 Orchestrator、模型目录、任务存储或审计存储。
+
