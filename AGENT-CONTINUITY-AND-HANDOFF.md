@@ -133,7 +133,7 @@ The repository's ChatGPT/GPT primary assistant may work with the user through mu
 
 | workstream_id / task_id | Owner role | Objective / owning PR | Status | Last verified SHA | Next action |
 |---|---|---|---|---|---|
-| GPT-COORD-407 / cross-chat-coordination | Project coordination GPT (this workstream) | Repository-wide cognition reconciliation: P0–P7/P1 gates, document authority, connector procedure deduplication and gap-ledger consolidation | IN_PROGRESS / DOCS_ONLY / INSTALLATION_FROZEN | `75035833e51bb20a582bcbc8d0ebb5516ba35587` (verified docs-only head before this register refresh; no Actions run by design) | Reconcile the global gap matrix with CORE and existing acceptance/handoff ledgers; retain only one authoritative source per concern |
+| GPT-COORD-407 / cross-chat-coordination | Project coordination GPT (this workstream) | Repository-wide cognition reconciliation: P0–P7/P1 gates, document authority, connector procedure deduplication and gap-ledger consolidation | IN_PROGRESS / DOCS_ONLY / INSTALLATION_FROZEN | `e9154c283ae3ad1dc7a200a0f843faaf3cc11c04` (verified docs-only head before this register refresh; no Actions run by design) | Continue repository-wide conflict/link/unique-content audit; update canonical documents only, without creating parallel ledgers |
 
 This is the single canonical register; do not create a parallel task spreadsheet or competing list in another Markdown file. Update the row when ownership/status/SHA changes. Add one row per genuinely active task; remove or mark terminal rows when completed, cancelled or superseded. Do not invent conversation IDs: use a stable workstream/task label and owning PR/branch.
 
@@ -149,7 +149,6 @@ Separate ChatGPT conversations do not automatically share unsaved context or kno
 ## Global architecture ledger and installation freeze (2026-12-04)
 
 - Canonical architecture and gap/maturity record: [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md), especially section 9. Acceptance evidence remains in `ACCEPTANCE.md`; durable decisions/constraints remain in `PROJECT-MEMORY.md`; this file remains the single active workstream register.
-- Upper-level module target: [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md). Acceptance evidence remains in `ACCEPTANCE.md`; durable decisions/constraints remain in `PROJECT-MEMORY.md`; this file remains the single active workstream register.
-- Do not create a second architecture status spreadsheet or duplicate task ledger. Update the matrix for module maturity/gaps and this register for owners/active workstreams.
+- Do not create a second architecture status spreadsheet or duplicate task ledger. Update section 9 of CORE for module maturity/gaps and this register for owners/active workstreams.
 - **GLOBAL_INSTALLATION_FREEZE: ACTIVE (2026-12-04; until explicit user release).** No dependency/browser/system installs; no dependency additions/lockfile changes; no workflow dispatch or documentation PR update that would implicitly execute install steps. Read-only inspection and Markdown-only updates continue. Installation-dependent verification is `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`, not PASS.
 - This freeze applies across all conversations, branches, agents and workflows. A local branch cannot override it.
