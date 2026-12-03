@@ -178,3 +178,21 @@ P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 实施约束：复用 `codeLLM()` 已有 provider/model 列表、密钥和 60 秒单模型超时，不复制模型目录；允许受控排除已使用 model ID。可用模型少于两个不同 model ID 时明确失败，不伪造多模型协作。总调用/重试有限，超时/限流/空回复后有界停止。首期不写 KV/DO、不调用工具、不修改仓库、不部署；只读复用 `agentContextBuild()`，按用户/项目权限裁剪上下文。
 
 验收需包含 schema fail-closed、模型多样性、交接完整性、Reviewer 拒绝能力、超时/限流停止、上下文隔离，以及隔离 Preview 的双模型真实请求；同时证明工具副作用数=0、KV/DO 写入数=0、生产资源访问数=0。首期通过后才规划带审批的 Workbench 执行切片。
+
+
+---
+
+## 2026-12-03 — Audit & Governance 统一审计架构
+
+聚合体正式采用 **AGENTOS-AUDIT-GOVERNANCE** 作为横跨八大核心模块的统一审计与治理架构，详细规范见 [AGENTOS-AUDIT-GOVERNANCE.md](./AGENTOS-AUDIT-GOVERNANCE.md)。
+
+审计不是单纯日志收集，必须能回答：谁（用户/Agent/系统/工具）在什么身份与授权下，对哪个项目/资源做了什么，调用了什么模型或工具，产生了什么结果，是否经过审批，以及能否关联到可复核证据。
+
+架构分为三层：
+1. **Audit Core**：统一事件 Schema、身份/授权上下文、Task/Correlation ID、审批引用、Evidence Ledger、脱敏、查询与完整性策略。
+2. **十个审计模块**：身份与授权、任务与决策、模型调用、工具与外部连接器、人工审批、代码与 Git、Runtime 与执行环境、记忆与知识、系统配置与治理、审计日志自身完整性。
+3. **十二个专业质量审计领域**：目标计划、Agent 行为、模型/Runtime、工具权限、代码变更、测试质量、安全隐私、工作流、记忆知识、成本资源、部署健康、交付结果。它们是横向规则集，不是新增十二套系统或进度分母。
+
+实施顺序为 P0 统一事件/身份/任务/工具/审批/脱敏与高影响操作门禁；P1 模型、Runtime、Git、外部连接器、查询和导出；P2 记忆来源、配置治理、异常检测、完整性、备份与保留策略。安全要求从 P0 起生效，不等到 Trust & Governance 的后续产品化阶段。
+
+现有 Workbench 十项硬约束、Workbench 14 项、AgentOS UCK 和核心架构模块保持各自独立分母与历史证据。审计架构只提供统一证据和治理能力，不自动核销既有项目。已有身份、Manifest、Capability、任务历史、Secret Canary 和 Actions 证据优先复用；未证明缺失前不得重复建设。
