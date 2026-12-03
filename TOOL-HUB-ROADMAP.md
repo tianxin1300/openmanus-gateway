@@ -91,3 +91,12 @@ Orchestrator 根据任务需求、工具 Capability、用户授权和策略选�
 Tool Hub 是 AI Team 的工具供给与治理层，不替代 AgentOS、Team Orchestrator、Workbench 或 Agent Infrastructure。MCP 是优先支持的工具互操作方式之一；Agent-to-Agent 与 Tool invocation 不应混为一谈。Agent Registry/Network/Marketplace 仍属于更长期的开放生态，不因建立 Tool Hub 而提前启动。
 
 当前状态：仅完成产品规划定义；H0 仓库盘点尚未开始，H1-H3 均未实现或验收。
+
+
+---
+
+## 2026-12-03 — 聚合体核心能力架构统一索引
+
+本文件涉及的产品/技术/验收内容统一服从 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的八大模块与分阶段路线：AI Team Orchestrator、AgentOS、Tool Hub、Workbench、Model & Runtime Gateway、Workflow Engine、Trust & Governance、Knowledge & Observability。AI Team Orchestrator 是当前产品主线；Agent Infrastructure 是由真实协作需求驱动的长期底层演进方向。
+
+**状态纪律：** 核心架构属于目标规划，不代表相关功能已经实现或验收；各模块现状必须以 main 代码、测试、真实运行和 SHA/Actions 证据核实。安全治理从 P0 起横切所有模块。优先查历史验收、main 与现有 PR/分支，再补真实缺口；通过的改动及时合并，不重复造轮子，不改变 Workbench 14 项及既有硬约束分母。
