@@ -1453,6 +1453,7 @@ test('ACCEPTANCE WORKBENCH-LOCK-HEARTBEAT-FAIL-01: failed lease renewal aborts s
   let apiCalls = 0, aborted = false;
   const api = runFunction(sourceOf('async function codeGhApi(', 'function codeGitRefUrl('), 'codeGhApi', {
     codeWorkbenchLocalLockControllers: localLocks,
+    codeRepoOk: (_env, repo) => repo === 'owner/repo',
     codeGhHeaders: () => ({}),
     T: ms => AbortSignal.timeout(ms),
     fetch: async () => { apiCalls++; return { ok: true, status: 200, text: async () => "{}" }; }
