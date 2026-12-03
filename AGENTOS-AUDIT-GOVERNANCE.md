@@ -219,7 +219,9 @@ WAIVED 不是 PASS。例外必须注明批准人、原因、范围、补偿控�
 
 ## 9. 分阶段实施
 
-### P0 — 建立最小可用审计底座（先做）
+本节的 AUDIT-A0–A2 是 Audit Core 专项内部阶段，不是全局 P0–P2。Audit Core 的最小安全审计能力从全局 P0 就是硬门槛；P5 负责 Trust & Governance 的系统化产品治理。UEAP-U0–U3 是 UEAP 接入成熟度阶段，不是全局优先级。
+
+### AUDIT-A0 — 建立最小可用审计底座（全局 P0 起强制）
 
 - 定义版本化 Audit Event Schema 与事件写入接口。
 - 复用现有稳定用户身份、项目、task_id、Manifest 和工作台历史，不重复造身份/任务存储。
@@ -229,9 +231,9 @@ WAIVED 不是 PASS。例外必须注明批准人、原因、范围、补偿控�
 - 建立最小查询能力：按 project_id、task_id、actor_id、correlation_id 还原时间线。
 - 为失败、拒绝、超时、取消和结果未知建立事件。
 
-P0 验收：能从一个任务 ID 还原用户目标、执行者、授权范围、模型/工具调用、审批决定、Git 变更和最终结果；未授权写操作在任何副作用前被拒绝；审计写入失败时高影响动作不执行；秘密 Canary 不进入日志或导出。
+AUDIT-A0 验收：能从一个任务 ID 还原用户目标、执行者、授权范围、模型/工具调用、审批决定、Git 变更和最终结果；未授权写操作在任何副作用前被拒绝；审计写入失败时高影响动作不执行；秘密 Canary 不进入日志或导出。
 
-### P1 — 补齐执行与交付追踪
+### AUDIT-A1 — 补齐执行与交付追踪
 
 - 模型路由、Token/费用估算、限流/超时/降级。
 - MCP/API/Connector 连接与外部资源操作。
@@ -240,7 +242,7 @@ P0 验收：能从一个任务 ID 还原用户目标、执行者、授权范围�
 - 审计搜索、过滤、时间线、导出和权限隔离。
 - 证据包与可复现运行清单。
 
-### P2 — 完整治理与长期可靠性
+### AUDIT-A2 — 完整治理与长期可靠性
 
 - 记忆来源/版本/引用追踪。
 - 系统配置与策略版本变更审计。
@@ -249,7 +251,7 @@ P0 验收：能从一个任务 ID 还原用户目标、执行者、授权范围�
 - 保留期限、归档、删除处置与访问审计。
 - 跨 Agent 独立审计、质量评分与持续改进。
 
-安全原则从 P0 起生效；P2 是治理产品化和高级能力，不是安全控制的起点。
+安全原则从全局 P0 起生效；AUDIT-A2 是审计治理专项的高级能力阶段，不是全局 P2，也不是安全控制的起点。
 
 ## 10. 必须通过的验收场景
 
@@ -433,10 +435,10 @@ UEAP 不另造事件系统；所有动作写入第 3 节 Audit Event Schema，�
 当前代码初盘已确认上述底座部分存在，但 main 尚未证实具备完整统一 event_id、稳定 Actor/authorization_context/approval_id、跨入口 correlation_id、统一状态迁移校验和完整 Evidence Ledger。不得把 request_id、awaiting_approval 或现有任务 events 误称为完整 UEAP/Audit Core。
 
 实施顺序：
-- P0：协议与 Schema 版本；Task Envelope；Actor/授权上下文；task/correlation/parent/run ID 贯穿；服务端状态机；审批绑定；拒绝/失败/取消事件；高影响动作先审计后执行、fail-closed；覆盖率与反绕过测试。
-- P1：Workbench 代码 Agent 端到端试点，关联模型/工具、分支、Diff、测试、Preview、PR、审批、merge SHA；独立 Reviewer 验证。
-- P2：逐个接入其他 AgentOS 入口、Team Orchestrator、Tool Hub、Model/Runtime 与记忆入口；提供统一查询、覆盖率和恢复能力。
-- P3：跨实现 Agent 协议互操作、质量评分、异常检测与审计完整性增强。
+- UEAP-U0：协议与 Schema 版本；Task Envelope；Actor/授权上下文；task/correlation/parent/run ID 贯穿；服务端状态机；审批绑定；拒绝/失败/取消事件；高影响动作先审计后执行、fail-closed；覆盖率与反绕过测试。
+- UEAP-U1：Workbench 代码 Agent 端到端试点，关联模型/工具、分支、Diff、测试、Preview、PR、审批、merge SHA；独立 Reviewer 验证。
+- UEAP-U2：逐个接入其他 AgentOS 入口、Team Orchestrator、Tool Hub、Model/Runtime 与记忆入口；提供统一查询、覆盖率和恢复能力。
+- UEAP-U3：跨实现 Agent 协议互操作、质量评分、异常检测与审计完整性增强。
 
 每阶段分别记录规划、实现、测试、真实运行、合并和部署；任何未接入入口均明确标记。UEAP 不改变 Workbench 十项硬约束、Workbench 14 项或 AgentOS UCK 的既有验收分母。
 
