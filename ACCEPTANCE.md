@@ -1959,3 +1959,16 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 必须记录 cognition.created/updated、cognition.implementation_mapped、remediation.started/updated、remediation.verification_completed、remediation.approval_decided、remediation.merged、cognition.recorded、remediation.blocked/reopened 等事件；统一复用 AG-01/02/05/06/07/09/10，不另建审计模块。
 - 生命周期状态与单次测试结果分离；SKIPPED 不满足 VERIFIED；高影响动作仍须精确授权/审批、先审计后执行，审计不可用时 fail-closed。
 - **状态：设计级事件契约已补入文档；main 代码是否已有完整事件写入、correlation_id 贯穿、状态迁移校验和查询能力尚待逐项核实。** 不得把文档补齐写成 Audit Core 工程接入完成。
+
+## 2026-12-03 — UEAP 统一 Agent 执行与审计协议认知同步
+
+- **认知 ID：** COG-UEAP-20261203-001
+- **整改 ID：** REM-UEAP-20261203-001（代码整改尚未启动；本次只完成架构/验收契约同步）
+- **状态：** COGNITION_SYNCED。统一协议已写入 Audit Governance、AgentOS Cognitive Architecture、Core Capability Architecture 与 Product Vision；不代表 main 代码已接入。
+- **协议分层：** Audit Event Core 记录事实；UEAP 规定共同任务信封、生命周期、Agent 交接和状态迁移；Team Orchestrator 负责真实调度、分工、并发、预算、审批等待、取消、恢复和停止条件。三者不得混为一谈。
+- **统一节奏：** 接收 → 上下文/权限绑定 → 规划 → 授权 → 分配/接受 → 执行/交接 → 独立验证 → 审批 → 交付或明确失败/阻断/取消。
+- **关联契约：** 顶层任务创建 task_id/correlation_id；子任务独立 task_id、继承 correlation_id、关联 parent_task_id；Agent 执行生成 agent_run_id。request_id 不替代 correlation_id。任务信封必须携带稳定 Actor、授权上下文、资源范围、取消/预算/截止时间和证据引用。
+- **首个试点：** Workbench 代码 Agent 端到端流程；优先复用 main 已有 codeTaskRecord/codeTaskLoad、任务事件历史、task lineage、Manifest、checkpoint、Verification Result、Delivery Evidence、Actions Run 关联和现有权限门禁。未接入入口标记 LEGACY_UNBRIDGED 并披露覆盖率。
+- **实施核销顺序：** 先做实现入口/分支去重映射，再完成 P0 事件契约与 ID 贯穿、服务端状态机、审批绑定、fail-closed、拒绝/失败/取消记录及反绕过测试；随后完成 Workbench 端到端试点，再逐入口扩展 Orchestrator、Model/Runtime、Tool Hub、Workflow 与 Knowledge。
+- **边界：** 本次仅文档认知同步，不新增或改变 Workbench 14 项、Workbench 十项硬约束、AgentOS UCK 的验收分母；不表示代码、测试、真实运行、合并或生产部署完成。
+- **验收纪律：** 必须以 main 基线 SHA、实现映射、唯一整改 PR、当前 head 完整 SHA、Actions Run/Job、真实 Preview/Runtime、审批记录和 merge SHA 逐阶段核销。旧 SHA、Mock、SKIPPED、文档描述均不算通过。
