@@ -153,3 +153,18 @@ Separate ChatGPT conversations do not automatically share unsaved context or kno
 - Do not create a second architecture status spreadsheet or duplicate task ledger. Update section 9 of CORE for module maturity/gaps and this register for owners/active workstreams.
 - **GLOBAL_INSTALLATION_FREEZE: ACTIVE (2026-12-04; until explicit user release).** No dependency/browser/system installs; no dependency additions/lockfile changes; no workflow dispatch or documentation PR update that would implicitly execute install steps. Read-only inspection and Markdown-only updates continue. Installation-dependent verification is `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`, not PASS.
 - This freeze applies across all conversations, branches, agents and workflows. A local branch cannot override it.
+
+
+---
+
+## 2026-12-04 — PR #407 文档主线继续交接
+
+- **当前 workstream：** `GPT-COORD-407 / cross-chat-coordination`，继续由项目协调 GPT 负责；本轮没有创建第二个 workstream 或重复 PR。
+- **main SHA：** `2d567169d886009aaacc7e5a644d92264b0ecb0d`。
+- **PR #407 branch：** `docs/dependency-isolation-policy-20261204`；本轮核验的文档提交 `38215c4b1a78fc833e576e34dad3e4db6784c52f`，相对 main 102 ahead / 0 behind；PR 保持 Draft。
+- **PR #397：** 已合并，merge SHA `2c46e8838bfc5dc8b6cb91649eec8a6ec62a4710`。旧 #396 不再是当前待办。
+- **PR #407 Run：** `47149945175` 已取消；Node/Build/Pages Preview/Chromium readiness/iPhone 14 Chromium 与 WebKit 已执行步骤成功；iPhone 13 Pro WebKit 取消，iPad 9、GitHub lifecycle、Workbench merge transaction 跳过。不得记为完整验收通过。
+- **全局冻结：** GLOBAL_INSTALLATION_FREEZE 生效。不得为文档 PR 重新触发安装依赖的 CI/Preview；后续验证状态为 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`，只继续只读与 Markdown 治理。
+- **本轮允许路径：** 仅本 PR 的 Markdown 文档。未修改 main、Worker、应用代码、Workflow、Secrets、KV/DO 或 Cloudflare 资源；未合并、未部署。
+- **下一步：** 继续对全仓权威 Markdown 做链接、状态冲突、历史快照标注和唯一来源核对；只修可证实的文档冲突，不扩展功能范围。完成文档自检后更新 PR 描述和本登记；不得触发安装型验证。
+
