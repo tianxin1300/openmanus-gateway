@@ -100,3 +100,10 @@ Tool Hub 是 AI Team 的工具供给与治理层，不替代 AgentOS、Team Orch
 本文件涉及的产品/技术/验收内容统一服从 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的八大模块与分阶段路线：AI Team Orchestrator、AgentOS、Tool Hub、Workbench、Model & Runtime Gateway、Workflow Engine、Trust & Governance、Knowledge & Observability。AI Team Orchestrator 是当前产品主线；Agent Infrastructure 是由真实协作需求驱动的长期底层演进方向。
 
 **状态纪律：** 核心架构属于目标规划，不代表相关功能已经实现或验收；各模块现状必须以 main 代码、测试、真实运行和 SHA/Actions 证据核实。安全治理从 P0 起横切所有模块。优先查历史验收、main 与现有 PR/分支，再补真实缺口；通过的改动及时合并，不重复造轮子，不改变 Workbench 14 项及既有硬约束分母。
+
+
+---
+
+## 2026-12-03 — H0 现有工具能力校准
+
+main 已有 Dify/Agent 工具 API、`AGENT_TOOL_CAPABILITIES` 静态能力登记与 `openmanus_tools.yaml` OpenAPI 工具描述（Agent 工具策略已由 PR #385 合并）。这些能力属于现有工具调用接口与服务端门禁，**不等于通用 Tool Hub**：尚未确认跨工具来源目录、许可证/制品校验、通用下载/安装、Runtime 连接生命周期、升级/卸载、用户授权 UI 和统一 Capability Registry。H0 必须复用现有 Agent Tool API/能力登记，不再造第二套工具调用接口。
