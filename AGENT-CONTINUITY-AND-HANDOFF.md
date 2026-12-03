@@ -116,7 +116,7 @@ Before closing:
 
 ## 8. Current next actions
 
-1. Continue read-only source and historical evidence mapping into `GLOBAL-ARCHITECTURE-GAP-MATRIX.md`; do not install dependencies or trigger installation-bearing workflows.
+1. Continue read-only source and historical evidence mapping into section 9 of `CORE-CAPABILITY-ARCHITECTURE.md`; record acceptance outcomes in `ACCEPTANCE.md`; do not install dependencies or trigger installation-bearing workflows.
 2. Reconcile the 10 open PRs against current main and the matrix; assign owners only after an explicit claim/handoff is recorded.
 3. Keep PR #403 as a bounded UEAP Workbench pilot; do not infer project-wide UEAP coverage from it.
 4. After the user explicitly releases GLOBAL_INSTALLATION_FREEZE, schedule only the minimum required verification for the exact current SHA; until then installation-dependent checks remain blocked, not passed.
