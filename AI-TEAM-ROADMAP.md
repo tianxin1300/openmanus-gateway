@@ -100,3 +100,32 @@ AgentOS 是单个 Agent 的认知内核，不等于团队编排器；Workbench 1
 权威八大模块与底座见 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md)。H0 已确认 main 复用基础：PR #377 共享认知上下文、#385 工具策略/Dify 信任边界、#389/#387 Feishu 身份与记忆隔离、#298 provider 超时轮换、#314 Issue Agent 大文件上下文、#367 Workbench 不可变 Manifest、#376 结构化输出、#333 secret-canary 基线均已合并。不得重复建设这些能力。
 
 当前 P0 待核缺口包括：Workbench 手动入口的目标/允许路径显式确认（#355 旧分支接口与 main 不兼容，不得原样合并）、Workbench secret isolation 硬约束 #7 的当前 head 完整核销（#319 仍 Draft）、Owner-only production deploy gate（#361 尚未进入 main）。这些项目均需先对照 main 和当前测试证据再决定最小提取范围。
+
+
+## P1 首个垂直切片：双模型只读协作闭环（设计基线）
+
+H0 main 源码初查尚未发现 Team Orchestrator、团队任务状态或结构化 Agent handoff 实现。现有 `runWorkChat()` 是单 Agent 工具循环；`codeLLM()` 是现有 provider/model 顺序轮换；`fsLLMMsgs()` 是多供应商并发尝试并返回首个有效结果。它们是可复用底座，不等于 AI Team。
+
+### 首个可验收目标
+
+围绕一个用户任务，完成 **Planner → Executor → Reviewer → Orchestrator 汇总** 的只读闭环，至少调用两个不同模型（记录精确 provider/model），共享同一份经 `agentContextBuild()` 过滤的上下文，并将每一步输入/输出/状态/失败原因组成可追踪交接记录。
+
+### 强制边界
+
+- 复用现有 `codeLLM()` provider/model 目标列表和超时/轮换实现；只扩展受控选择能力，不新增第二份模型清单、不复制 API keys。
+- Executor 首期只产出方案/补丁建议，不执行写工具、不创建分支、不改文件、不部署；Reviewer 必须按用户验收条件独立判定通过/拒绝。
+- 如果现有可用模型不足两个不同 model ID，明确返回“模型多样性不足”，不得把同一模型重复调用伪装成多 Agent 协作。
+- 每个模型调用最多 60 秒；总步骤/重试有上限；无可用模型时结束本轮，不进入无限轮询。
+- 第一切片不增加 KV/DO 写入，不保存未授权跨项目记忆；只返回结构化协作轨迹。后续持久化复用既有 task lifecycle。
+- 安全治理强制默认拒绝、最小上下文、凭据不进入 prompt/log、无工具副作用；任何写操作以后续人工审批与 Workbench 权限为唯一执行门。
+
+### 验收
+
+1. Planner 输出结构化目标、步骤、依赖与验收标准；schema 无效 fail-closed。
+2. Executor 收到 Planner handoff 而非原始无限上下文；输出明确引用计划步骤。
+3. Reviewer 使用不同 model ID，逐条对照验收标准，能拒绝不合格结果。
+4. 超时、限流、空回复、结构化输出错误均有限停止；不重复执行副作用。
+5. 单测验证模型多样性、路由、上下文隔离、schema、停止条件；隔离 Preview 用两个可用模型做真实模型验收。
+6. 首期只读，验证工具调用计数为 0、KV/DO 写入为 0、生产资源访问为 0。
+
+此切片通过后，再进入 P1-B：在用户授权和 Workbench scope 内执行一个真实任务；不得跳过独立验证与人工合并门槛。
