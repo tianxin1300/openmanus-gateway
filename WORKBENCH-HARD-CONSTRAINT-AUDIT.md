@@ -687,3 +687,27 @@ Agent Infrastructure 五阶段是产品战略路线，不属于本文件的十�
 - PR #333 的 Secret Canary 基线已合并（merge SHA `5c19f6d7279f2dd24d062d6c6fd6b24e98801923`），main 已有扫描脚本与测试；PR #319 仍 Draft，最新全链路 #7 未闭环，不得因 scanner 文件存在就将 #7 销项。
 - PR #361 Owner-only production deploy gate 尚未合并，当前分支落后 main 36 commits 且验证 pending；生产发布授权门禁不得视为已完成。
 - 本记录仅校准 PR 去重与现状，不改变本审计十项分母、核销标准或既有状态；各项仍须以完整 SHA、Actions、真实运行与反绕过证据核销。
+
+
+---
+
+## 2026-12-03 — AGENTOS-AUDIT-GOVERNANCE 映射与最新状态校正
+
+统一审计架构详见 [AGENTOS-AUDIT-GOVERNANCE.md](./AGENTOS-AUDIT-GOVERNANCE.md)。本文件继续是 Workbench 十项硬约束的唯一专项审计记录；新架构不改变本文件十项分母、核销标准或历史证据。
+
+### 与统一审计架构的关系
+
+- AG-01 身份与授权、AG-04 工具调用、AG-05 人工审批、AG-09 治理配置，为第 3 项工具白名单及权限边界提供证据。
+- AG-02 任务与决策、AG-06 代码与 Git、AG-07 Runtime，为第 1、2、6、8、9 项提供任务范围、版本、执行和恢复证据。
+- AG-03 模型调用、AG-08 记忆知识、AG-10 审计完整性，为模型超时、文件化记忆、秘密隔离和证据留存提供追踪能力。
+- 十二个专业质量审计领域为强制验证、部署和交付提供横向检查规则。
+
+该映射只是统一证据和未来控制的归属，不代表任何原有硬约束自动通过，也不新建第二套 Workbench 验收清单。
+
+### 当前状态校正（以本节为最新快照）
+
+- PR #385 已合并 main，merge SHA：48baf5f27e503c0c17d0d221f81226b7070b38c3。它完成 AgentOS 工具 Capability/参数与 Dify 身份边界的一部分，不等于 Workbench 第 3 项整体核销。
+- PR #399 当前为 Draft，分支 audit/tool-policy-task-scope-20261203，head SHA：c4054d6a35e3449688f36f5a6ef1c6007e70eb8e。目标是补齐 Workbench task_id 与 owner/repo/ref/Manifest/checkpoint 绑定、HTTPS api.github.com 目的地限制及反绕过测试；Node/Build 与隔离 Worker/runtime 证据尚待完成。
+- **既有十项计数保持 2/10 已核消、8/10 整改中；第 3 项仍为整改中。** 不因 PR #385 合并、PR #399 创建或本架构文档新增而改变。
+- PR #399 的测试未运行、失败、skipped 或只有 Mock 证据，均不能核销第 3 项；必须以最新完整 SHA、完整任务级 repo/ref/path/network 矩阵和真实隔离 Worker 反绕过证据为准。
+- 本次仅增加架构映射与状态校正，不改 worker.js、前端、工作流、Secrets、KV/DO 或生产资源。
