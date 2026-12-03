@@ -343,3 +343,14 @@
 权威规范为 `GPT-CONVERSATION-WORKSTREAM-PROTOCOL.md`。每个对话是同一项目的 bounded workstream；GitHub 仓库是持久化跨对话记忆/交接桥梁。对话开始或恢复前，先读取规范、AGENTS、handoff、ACCEPTANCE、PROJECT-MEMORY，刷新 main/PR/branch 完整 SHA、开放 PR、Actions 证据，并检查唯一 owner 和重复工作。统一活动 workstream register 只维护在 `AGENT-CONTINUITY-AND-HANDOFF.md`，不得再造平行台账。
 
 跨对话不假设自动共享未写入的聊天上下文；接手方必须独立核验 GitHub 事实。任务完成、测试通过、合并、部署和线上健康分别记录。此协议是文档与操作规范，不代表平台已有跨聊天实时通信，也不代表运行时 UEAP 已完成。
+
+
+## 2026-12-04 — 全局架构差距矩阵与 GLOBAL_INSTALLATION_FREEZE
+
+用户确认：本轮只推进文档，不运行安装；全局冻结安装/环境变更，但继续只读代码与历史证据盘点及 Markdown 治理。
+
+- 全局差距唯一账本：`GLOBAL-ARCHITECTURE-GAP-MATRIX.md`。八大模块目标上位文档仍是 `CORE-CAPABILITY-ARCHITECTURE.md`；`ACCEPTANCE.md` 记录验收证据；`PROJECT-MEMORY.md` 记录长期决策/约束；`AGENT-CONTINUITY-AND-HANDOFF.md` 是唯一活动 workstream register。
+- 当前八大模块均不能仅凭已有代码/PR 合并宣称 ARCHITECTURE_ACCEPTED。成熟度必须按 PLANNED → PARTIAL → IMPLEMENTED → VERIFIED → ARCHITECTURE_ACCEPTED 逐级核销；外部阻塞独立记录。
+- **GLOBAL_INSTALLATION_FREEZE（2026-12-04 起生效，直到用户明确解除）：** 不执行依赖/浏览器/系统安装，不新增依赖/lockfile，不触发会隐式安装依赖的 Actions/CI/Preview。只读源码、GitHub 历史、PR、Actions 历史核对和 Markdown 文档治理允许继续。安装依赖型验收标记 BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE，不得记为 PASS。
+- 冻结对所有 ChatGPT 对话分支、Agent、PR、工作流生效；任何局部分支不得自行解除。此冻结不等于停止架构盘点，也不授权改 main、Worker、Secrets、冻结工作流、生产资源或合并。
+- 本轮矩阵的初判继承主支 H0 盘点与历史证据；没有逐文件核验的内容必须标记待审计，不得写成代码事实。
