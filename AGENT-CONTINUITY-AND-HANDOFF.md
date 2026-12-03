@@ -142,3 +142,12 @@ Every GPT conversation must read this file, `GPT-CONVERSATION-WORKSTREAM-PROTOCO
 ### Important capability boundary
 
 Separate ChatGPT conversations do not automatically share unsaved context or know each other's current in-chat activity. GitHub files/PRs/commits/Actions are the durable shared bridge. This protocol standardizes that bridge; it does not claim automatic cross-chat messaging, live locks or runtime UEAP implementation.
+
+
+## Global architecture ledger and installation freeze (2026-12-04)
+
+- Canonical architecture gap ledger: [GLOBAL-ARCHITECTURE-GAP-MATRIX.md](./GLOBAL-ARCHITECTURE-GAP-MATRIX.md).
+- Upper-level module target: [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md). Acceptance evidence remains in `ACCEPTANCE.md`; durable decisions/constraints remain in `PROJECT-MEMORY.md`; this file remains the single active workstream register.
+- Do not create a second architecture status spreadsheet or duplicate task ledger. Update the matrix for module maturity/gaps and this register for owners/active workstreams.
+- **GLOBAL_INSTALLATION_FREEZE: ACTIVE (2026-12-04; until explicit user release).** No dependency/browser/system installs; no dependency additions/lockfile changes; no workflow dispatch or documentation PR update that would implicitly execute install steps. Read-only inspection and Markdown-only updates continue. Installation-dependent verification is `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`, not PASS.
+- This freeze applies across all conversations, branches, agents and workflows. A local branch cannot override it.
