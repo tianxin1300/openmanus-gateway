@@ -4,7 +4,7 @@
 # Cron Issue Agent
 ## Cloudflare Actions 权限：**已授权**
 
-> # **仓库已授权 GitHub Actions 使用 Cloudflare API Token 与 Account ID Secrets，且 Cloudflare 构建权限已授权。** 凭据位于 GitHub → Settings → Secrets and variables → Actions，由指定工作流按步骤注入；Token 明文不得进入源码或日志。Cloudflare Secret 的具体工作流、用途和作用范围见仓库根目录 [CLOUDFLARE-ACTIONS-AUTHORIZATION.md](../CLOUDFLARE-ACTIONS-AUTHORIZATION.md)。本 Cron Issue Agent 自身仍按本文件定义的 GitHub Actions / Issue 权限运行，不因该 Cloudflare 授权而自动获得 Cloudflare 写操作权限。
+> # **仓库已授权 GitHub Actions 使用 Cloudflare API Token 与 Account ID Secrets，且 Cloudflare 构建权限已授权。** 凭据位于 GitHub → Settings → Secrets and variables → Actions，由指定工作流按步骤注入；Token 明文不得进入源码或日志。Cloudflare Secret 的具体工作流、用途和作用范围见仓库根目录 [CLOUDFLARE-ACTIONS-AUTHORIZATION.md](../PROJECT-MEMORY.md)。本 Cron Issue Agent 自身仍按本文件定义的 GitHub Actions / Issue 权限运行，不因该 Cloudflare 授权而自动获得 Cloudflare 写操作权限。
 
 
 This workflow is an external-cron-triggered queue worker for GitHub Issues.
@@ -86,20 +86,20 @@ This first version is deliberately analysis-only. It can read an issue, call the
 
 主次关系：AI Team 是面向用户的价值与产品主线；AgentOS 是单个 Agent 的认知内核；Gateway/Router/Runtime 是接入与执行底座；Workbench 14 项是首个真实执行场景并独立验收；Agent Manifest、Capability、ACP/A2A 互操作、Registry、Scheduler 与 Agent Network 从真实协作需求中逐步沉淀，属于长期基础设施路线。
 
-全局路线不在本文件重复定义，唯一依据为 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的 P0–P7。本文只记录本文件职责范围内的事实与专项验收；旧 P0–P5 阶段表述已被用户确认的新全局路线取代。
+全局路线不在本文件重复定义，唯一依据为 [CORE-CAPABILITY-ARCHITECTURE.md](../CORE-CAPABILITY-ARCHITECTURE.md) 的 P0–P7。本文只记录本文件职责范围内的事实与专项验收；旧 P0–P5 阶段表述已被用户确认的新全局路线取代。
 
 连接边界：网页订阅（如 Plus/Pro）不自动等于第三方 API 权限。必须区分官方 OAuth、官方 API、CLI 订阅认证和本地 Runtime；逐供应商验证支持方式、计费、权限与条款。不得把浏览器 Cookie、网页会话或密码当通用 API。
 
 Cron Issue Agent 是内部自动化执行客户端/团队成员候选，不等于面向用户的 AI Team 产品，也不应另造模型清单或绕开现有 codeLLM() 路由。
 
-统一主路线图：[AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md)。Agent Infrastructure 文档仅描述长期底层演进，不得反向覆盖 AI Team 主线。规划、实现、测试、真实运行、合并和生产部署状态继续分开记录；既有历史验收不因战略调整而被改写。
+统一主路线图：[AI-TEAM-ROADMAP.md](../AI-TEAM-ROADMAP.md)。Agent Infrastructure 文档仅描述长期底层演进，不得反向覆盖 AI Team 主线。规划、实现、测试、真实运行、合并和生产部署状态继续分开记录；既有历史验收不因战略调整而被改写。
 
 
 ---
 
 ## 2026-12-03 — 聚合体核心能力架构统一索引
 
-统一目标架构见 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md)。八大模块：AI Team Orchestrator、AgentOS、Tool Hub、Workbench、Model & Runtime Gateway、Workflow Engine、Trust & Governance、Knowledge & Observability。AI Team 是当前主线；Agent Infrastructure 是长期底层方向。该路线属于规划，不改变本文件记录的历史事实、验收分母或既有硬约束；安全治理从 P0 起横切所有模块。先查 main/PR/分支现有实现和验收证据，再补真实缺口，不重复开发。
+统一目标架构见 [CORE-CAPABILITY-ARCHITECTURE.md](../CORE-CAPABILITY-ARCHITECTURE.md)。八大模块：AI Team Orchestrator、AgentOS、Tool Hub、Workbench、Model & Runtime Gateway、Workflow Engine、Trust & Governance、Knowledge & Observability。AI Team 是当前主线；Agent Infrastructure 是长期底层方向。该路线属于规划，不改变本文件记录的历史事实、验收分母或既有硬约束；安全治理从 P0 起横切所有模块。先查 main/PR/分支现有实现和验收证据，再补真实缺口，不重复开发。
 
 
 ---
