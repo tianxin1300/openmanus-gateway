@@ -2006,3 +2006,16 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - **反重复执行：** 不重复创建已有任务的 PR，不重复搬运已合并实现，不为同 SHA/范围/环境无故重跑成功测试，不把旧 SHA、SKIPPED、pending、cancelled 或 blocked provisioning 当成 PASS。
 - **权限边界：** 用户授权和仓库安全门禁优先；完成任务不自动授权合并或生产部署。不同对话不能声称执行过另一个对话未写入仓库的动作。
 - **当前状态：** 本次仅在 PR #407 独立分支增加跨对话规范和交接入口；不改 main、不部署生产、不修改 worker.js、工作流、Secrets 或 Cloudflare 资源。协议文档本身不代表 ChatGPT 对话之间已有自动同步能力，也不代表运行时 UEAP 已全部实现。
+
+
+---
+
+## 2026-12-04 — 全局架构差距账本与安装冻结
+
+- **主支基线刷新：** 本轮 GitHub 最近提交检索返回 main 最新提交候选 `2d567169d886009aaacc7e5a644d92264b0ecb0d`（2026-12-03 14:23:38Z）。PR #407 的 base SHA 与该值一致；后续恢复工作仍必须重新刷新 main ref，不得永久依赖快照。
+- **已有 H0 初盘复用：** `CORE-CAPABILITY-ARCHITECTURE.md` 第 9–14 节已记录模块基础、#377/#385 等已合并能力、开放 PR 去重和 P1 双模型只读协作方向。本次不复制旧表，而是新增 `GLOBAL-ARCHITECTURE-GAP-MATRIX.md` 作为全局差距/成熟度/开放 PR 快照账本。
+- **成熟度校准：** PLANNED、PARTIAL、IMPLEMENTED、VERIFIED、ARCHITECTURE_ACCEPTED 分开记录；合并/CI 绿灯不自动等于架构接受。当前八大模块初判均未达到 ARCHITECTURE_ACCEPTED。
+- **开放 PR 快照：** 本轮实际刷新 10 个开放 PR（#296、#319、#324、#328、#355、#361、#363、#399、#403、#407）的完整 head SHA，登记于矩阵第 6 节；未证明 owner 的条目标为 UNCLAIMED。每次恢复必须重新刷新 SHA。
+- **用户授权冻结：** 自 2026-12-04 起 GLOBAL_INSTALLATION_FREEZE 生效。不得执行 npm/pnpm/yarn/pip/uv/playwright/浏览器/系统依赖安装，不新增依赖/lockfile，不触发会隐式安装的 Actions/CI/Preview。只读盘点与 Markdown 文档治理继续；安装依赖型验证标记 BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE，不计 PASS。
+- **本次范围：** 仅文档治理；不改 main、不改 Worker/应用代码/工作流/Secrets/Cloudflare 资源，不合并、不部署生产。文档变更使用 `[skip ci]` 提交标记，避免触发会安装依赖的检查；不把 skipped 检查记为通过。
+- **状态边界：** 本矩阵是基于已有 H0 文档、代码搜索与历史记录的结构化初判；未逐文件核验的模块仍需后续只读审计。文档写入不代表运行时 UEAP 或八大模块完成。
