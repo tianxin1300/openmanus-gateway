@@ -352,3 +352,21 @@ AgentOS 负责单个 Agent 的认知、记忆、规划与工具使用；跨 Agen
 本文件涉及的产品/技术/验收内容统一服从 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的八大模块与分阶段路线：AI Team Orchestrator、AgentOS、Tool Hub、Workbench、Model & Runtime Gateway、Workflow Engine、Trust & Governance、Knowledge & Observability。AI Team Orchestrator 是当前产品主线；Agent Infrastructure 是由真实协作需求驱动的长期底层演进方向。
 
 **状态纪律：** 核心架构属于目标规划，不代表相关功能已经实现或验收；各模块现状必须以 main 代码、测试、真实运行和 SHA/Actions 证据核实。安全治理从 P0 起横切所有模块。优先查历史验收、main 与现有 PR/分支，再补真实缺口；通过的改动及时合并，不重复造轮子，不改变 Workbench 14 项及既有硬约束分母。
+
+
+---
+
+## 2026-12-03 — AgentOS Audit & Governance 接入边界
+
+AgentOS 的认知、记忆和工具行为必须接入统一审计架构，详细规范以 [AGENTOS-AUDIT-GOVERNANCE.md](./AGENTOS-AUDIT-GOVERNANCE.md) 为准。
+
+AgentOS 侧重点：
+- 记录用户/Agent 稳定身份、项目与任务范围、认知入口和授权上下文。
+- 记录计划版本、Agent handoff、模型路由/调用结果、工具选择与结果摘要。
+- 记录记忆条目的来源类型、项目范围、版本变化、用户纠正和任务引用；不得把秘密或未经授权的敏感正文写入审计事件。
+- 对工具副作用执行前重新检查服务端策略；审批必须绑定精确 action、resource、参数摘要、目标 SHA/环境和有效期。
+- 对失败、拒绝、超时、取消、结果未知和恢复动作保留关联事件；不得只记录成功轨迹。
+
+本审计架构不改变 AgentOS 现有 UCK 分母，也不代表上述统一事件 Schema 或跨入口审计能力已经实现。已有 ContextBuilder、身份映射、记忆隔离、工具 Capability 和任务状态必须先核对后复用。
+
+**状态校正（2026-12-03）：** PR #385 已合并 main，merge SHA 为 48baf5f27e503c0c17d0d221f81226b7070b38c3；它提供工具 Capability/身份边界的已实现子集，不等于统一 Audit Core 已完成。PR #399 当前为 Draft，head SHA c4054d6a35e3449688f36f5a6ef1c6007e70eb8e，继续补 Workbench 任务级 repo/ref/path/network scope；其 Node/Build 与隔离 Worker/runtime 验证尚待完成，不能提前核销。
