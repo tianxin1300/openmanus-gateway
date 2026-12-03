@@ -301,3 +301,98 @@ Memory / Task Writers（受控写入）
 PR #385 的首次完整测试在 `TOOL-POLICY-007` 失败，原因定位为测试 VM 切片边界错误（`fsIsWrite` helper 在 `fsAgentExec` 之前），不是工具策略运行时逻辑失败。已修复测试装载范围，需新 head CI 验证后方可记录通过。
 
 - 第二轮新 head CI 暴露出修复提交本身的转义错误：VM 拼接字符串写成双反斜线 `'\\n'`，导致 `Invalid or unexpected token`。已定位为测试源码转义问题，继续只修测试夹具，不动 Worker 业务逻辑。
+
+---
+
+
+
+---
+
+## 2026-12-03 战略方向同步（补充，不覆盖历史验收记录）
+
+聚合体长期定位调整为 **Agent 世界的 Git + GitHub Protocol Layer**：让不同开发者、模型和 Runtime 的 Agent 能被描述、发现、授权、调用、协作与验证。执行原则是 **短期做标准、中期做协作、长期形成开放 Agent Network**，而不是先建 Agent 商店。
+
+五阶段路线与验收门槛以 [AGENT-INFRASTRUCTURE-ROADMAP.md](./AGENT-INFRASTRUCTURE-ROADMAP.md) 为统一规划来源：
+1. Agent Manifest 与 Capability Schema：统一身份、版本、能力、权限、输入输出和 Runtime 描述。
+2. Agent Registry：先做注册、版本与能力发现，不做 Marketplace。
+3. Agent-to-Agent：打通跨实现身份识别、授权、任务调用、生命周期、交接和结构化结果。
+4. Agent Scheduler：在真实 A2A 交接成立后再做依赖规划、资源分配、并发与恢复。
+5. Agent Network 生态：最后再评估发布市场、信誉、跨组织和商业化。
+
+**ACP（Agent Collaboration Protocol）暂定为聚合体协作协议工作名称，不视为已发布标准。** 先调研并兼容现有协议与数据模型，再决定哪些跨 Agent 身份、能力、授权、任务生命周期和信任治理缺口值得由 ACP 定义；不得仅定义消息 JSON 就宣称互操作完成。
+
+验收必须包含至少两个独立实现、不同模型或不同 Runtime 的 Agent，通过公开协议完成授权后的真实任务交接。聚合体内部两个自有 Agent 互调只能算内部集成测试。Marketplace、10,000 注册 Agent 和高并发规模化均为长期目标，不是当前阶段的功能承诺。
+
+AgentOS 是单个 Agent 的认知内核，不是 Agent Network 本身。它为外部 Agent 提供可选的理解、记忆、规划、行动、反思和交付能力；Network 通过 Manifest/Capability/ACP 调用它，但不能假定所有外部 Agent 都使用聚合体 AgentOS。
+
+
+---
+
+## 2026-12-03 战略纠偏：AI Team 是主产品，Agent Infrastructure 是长期底座
+
+本节明确覆盖本文件此前追加的“Agent Infrastructure 是产品主线/近期首要战略工作”表述；此前内容保留为历史讨论记录，不再作为当前执行优先级。
+
+**聚合体当前主产品是 AI Team Orchestrator：让用户合法连接自己拥有或获授权使用的多个 AI、Agent 与 Runtime，并让它们围绕同一任务完成规划、分工、上下文交接、协作、互审、验证和交付。** 不是先建设通用 Agent Registry、开放网络或 Marketplace。
+
+主次关系：AI Team 是面向用户的价值与产品主线；AgentOS 是单个 Agent 的认知内核；Gateway/Router/Runtime 是接入与执行底座；Workbench 14 项是首个真实执行场景并独立验收；Agent Manifest、Capability、ACP/A2A 互操作、Registry、Scheduler 与 Agent Network 从真实协作需求中逐步沉淀，属于长期基础设施路线。
+
+当前路线：P0 收尾现有 AgentOS/Workbench 与既有承诺；P1 盘点现有连接器并验证官方 OAuth/API Key/本地 CLI 或 Runtime 接入；P2 做至少两个不同模型或 Agent/Runtime 的真实协作闭环；P3 补团队记忆、权限、审计、取消、恢复、成本和人工审批；P4 抽象 Manifest/Capability/互操作协议；P5 再评估 Registry、开放网络和 Marketplace。
+
+连接边界：网页订阅（如 Plus/Pro）不自动等于第三方 API 权限。必须区分官方 OAuth、官方 API、CLI 订阅认证和本地 Runtime；逐供应商验证支持方式、计费、权限与条款。不得把浏览器 Cookie、网页会话或密码当通用 API。
+
+AgentOS 负责单个 Agent 的认知、记忆、规划与工具使用；跨 Agent 的任务分解、角色协调和交接由 AI Team Orchestrator 负责。
+
+统一主路线图：[AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md)。Agent Infrastructure 文档仅描述长期底层演进，不得反向覆盖 AI Team 主线。规划、实现、测试、真实运行、合并和生产部署状态继续分开记录；既有历史验收不因战略调整而被改写。
+
+
+---
+
+## 2026-12-03 — 聚合体核心能力架构统一索引
+
+本文件涉及的产品/技术/验收内容统一服从 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的八大模块与分阶段路线：AI Team Orchestrator、AgentOS、Tool Hub、Workbench、Model & Runtime Gateway、Workflow Engine、Trust & Governance、Knowledge & Observability。AI Team Orchestrator 是当前产品主线；Agent Infrastructure 是由真实协作需求驱动的长期底层演进方向。
+
+**状态纪律：** 核心架构属于目标规划，不代表相关功能已经实现或验收；各模块现状必须以 main 代码、测试、真实运行和 SHA/Actions 证据核实。安全治理从 P0 起横切所有模块。优先查历史验收、main 与现有 PR/分支，再补真实缺口；通过的改动及时合并，不重复造轮子，不改变 Workbench 14 项及既有硬约束分母。
+
+
+---
+
+## 2026-12-03 — AgentOS Audit & Governance 接入边界
+
+AgentOS 的认知、记忆和工具行为必须接入统一审计架构，详细规范以 [AGENTOS-AUDIT-GOVERNANCE.md](./AGENTOS-AUDIT-GOVERNANCE.md) 为准。
+
+AgentOS 侧重点：
+- 记录用户/Agent 稳定身份、项目与任务范围、认知入口和授权上下文。
+- 记录计划版本、Agent handoff、模型路由/调用结果、工具选择与结果摘要。
+- 记录记忆条目的来源类型、项目范围、版本变化、用户纠正和任务引用；不得把秘密或未经授权的敏感正文写入审计事件。
+- 对工具副作用执行前重新检查服务端策略；审批必须绑定精确 action、resource、参数摘要、目标 SHA/环境和有效期。
+- 对失败、拒绝、超时、取消、结果未知和恢复动作保留关联事件；不得只记录成功轨迹。
+
+本审计架构不改变 AgentOS 现有 UCK 分母，也不代表上述统一事件 Schema 或跨入口审计能力已经实现。已有 ContextBuilder、身份映射、记忆隔离、工具 Capability 和任务状态必须先核对后复用。
+
+**状态校正（2026-12-03）：** PR #385 已合并 main，merge SHA 为 48baf5f27e503c0c17d0d221f81226b7070b38c3；它提供工具 Capability/身份边界的已实现子集，不等于统一 Audit Core 已完成。PR #399 当前为 Draft，head SHA a4c6b1d5543d67117507da5ece135401b96c2f8f，继续补 Workbench 任务级 repo/ref/path/network scope；对应 test-project Run 47116327925 当前 in_progress，尚无最终结论，隔离 Worker/runtime 验证也未完成，不能提前核销。
+## 2026-12-03 — 认知同步与工程整改纳入统一审计链路
+
+认知架构的新增、纠正、决策、实现映射、整改、测试、审批、合并与交付回写，必须复用 [AGENTOS-AUDIT-GOVERNANCE.md](./AGENTOS-AUDIT-GOVERNANCE.md) 的统一 Audit Core 和版本化事件 Schema；不得另建第二套审计日志或仅靠 Markdown 状态描述追踪。
+
+每个认知变更使用稳定 `cognition_id`，每次整改使用 `remediation_id`，全链路以 `correlation_id` 关联，并通过统一事件的 `evidence_refs` 绑定文档 commit、代码 SHA、PR、Actions Run/Job、测试矩阵、真实 Runtime 结果、审批记录和最终 merge SHA。事件必须记录真实 actor、authorization_context、result 与风险等级；秘密和敏感内容按统一脱敏规则处理。
+
+工作流状态（COGNITION_SYNCED、IMPLEMENTATION_MAPPED、REMEDIATION_IN_PROGRESS、EVIDENCE_PENDING、VERIFIED、MERGED_AND_RECORDED、BLOCKED）与单次审计/测试结果（PASS、FAIL、SKIPPED、BLOCKED）分开管理。高影响修改仍受服务端授权、精确审批、先审计后执行和 fail-closed 约束；核销状态不能替代审批。
+
+**当前状态：** 文档规则已同步；统一 Audit Core 的事件级接入、跨阶段 correlation_id 连续性和查询能力尚未完成代码核验，不得宣称已实现。实现现状与证据以 ACCEPTANCE.md 和 AGENTOS-AUDIT-GOVERNANCE.md 的当前状态记录为准。
+
+## 统一 Agent 执行协议接入
+
+AgentOS 的目标不是让各入口共享一段 Prompt，而是让 Web Chat、Feishu、Code Mode/Code Assist、OpenAI-compatible API、Dify、Scheduled Tasks、Issue/Cron 等入口遵循同一执行契约。统一协议采用 **UEAP（Unified Agent Execution & Audit Protocol，聚合体统一 Agent 执行与审计协议）**，详细规范见 AGENTOS-AUDIT-GOVERNANCE.md。
+
+每个入口适配为统一 Task Envelope，携带 project_id、task_id、parent_task_id、correlation_id、稳定 Actor、入口来源、目标与约束、资源范围、授权上下文、审批引用、预算/截止时间、取消信号、上下文引用和证据引用。入口可以保留各自 endpoint 和交互体验，但不能各自定义不兼容的任务身份、授权和状态语义。
+
+所有 Agent 遵循同一节奏：接收任务 → 绑定上下文与权限 → 形成可审计划 → 获得授权 → 分配/接受任务 → 执行与交接 → 独立验证 → 按需审批 → 交付或明确失败/阻断/取消。子任务使用独立 task_id，继承 correlation_id，并通过 parent_task_id 关联；每次 Agent 执行有独立 agent_run_id。单次 request_id 不得冒充端到端关联 ID。
+
+必须区分三层职责：
+- Audit Event Core 记录事实、授权判定、交接、工具/模型调用、审批、测试与交付证据；不负责调度。
+- UEAP 定义所有 Agent 共用的任务信封、生命周期、交接和状态迁移契约。
+- Team Orchestrator 负责真正的分工、并发、路由、预算、取消、恢复、冲突处理和停止条件。
+
+Workbench 代码 Agent 是首个垂直试点：任务对话、项目/分支 Manifest、代码修改、模型/工具调用、测试、Preview、PR、审批、合并与部署均关联同一 correlation_id 和可追溯证据。先复用 main 已有任务记录、task lineage、Manifest、checkpoint、Verification Result、Delivery Evidence 和权限门禁；缺失才补，不另建任务存储。未接入的旧入口标记 LEGACY_UNBRIDGED 并披露覆盖率，不得声称全系统已统一。
+
+协议接入是跨入口架构要求，不新增或改变 AgentOS UCK、Workbench 十项硬约束或 Workbench 14 项的验收分母。文档同步不代表代码接入完成；实现状态必须由当前 SHA、适用测试和真实运行证据核销。

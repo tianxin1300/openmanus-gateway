@@ -630,3 +630,121 @@
 - 旧 Run [46992972658](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46992972658) 的 iPhone 14 Chromium 点击超时是较早 SHA 的真实失败，不能覆盖后续完整通过的 Run；也不能把旧失败 SHA 重标为通过。
 - **重要范围边界：** PR #385 合并的是 AgentOS 第 3 层工具策略 / Dify trust-boundary 的已实现子集，不等于 Workbench 十项硬约束审计第 3 项完成。任务级 repo/ref/path/network-host policy、完整嵌套参数 schema、破坏性动作独立一次性批准、隔离 Worker runtime 反绕过证据仍未齐备。
 - 因此十项硬约束审计基线仍为 **2/10 已核消、8/10 整改中**；其中第 3 项仍为整改中。PR 已合并不改变该审计核销标准，也不构成生产 Worker 部署证明。
+
+---
+
+## 2026-12-03 战略方向同步（补充，不覆盖历史验收记录）
+
+聚合体长期定位调整为 **Agent 世界的 Git + GitHub Protocol Layer**：让不同开发者、模型和 Runtime 的 Agent 能被描述、发现、授权、调用、协作与验证。执行原则是 **短期做标准、中期做协作、长期形成开放 Agent Network**，而不是先建 Agent 商店。
+
+五阶段路线与验收门槛以 [AGENT-INFRASTRUCTURE-ROADMAP.md](./AGENT-INFRASTRUCTURE-ROADMAP.md) 为统一规划来源：
+1. Agent Manifest 与 Capability Schema：统一身份、版本、能力、权限、输入输出和 Runtime 描述。
+2. Agent Registry：先做注册、版本与能力发现，不做 Marketplace。
+3. Agent-to-Agent：打通跨实现身份识别、授权、任务调用、生命周期、交接和结构化结果。
+4. Agent Scheduler：在真实 A2A 交接成立后再做依赖规划、资源分配、并发与恢复。
+5. Agent Network 生态：最后再评估发布市场、信誉、跨组织和商业化。
+
+**ACP（Agent Collaboration Protocol）暂定为聚合体协作协议工作名称，不视为已发布标准。** 先调研并兼容现有协议与数据模型，再决定哪些跨 Agent 身份、能力、授权、任务生命周期和信任治理缺口值得由 ACP 定义；不得仅定义消息 JSON 就宣称互操作完成。
+
+验收必须包含至少两个独立实现、不同模型或不同 Runtime 的 Agent，通过公开协议完成授权后的真实任务交接。聚合体内部两个自有 Agent 互调只能算内部集成测试。Marketplace、10,000 注册 Agent 和高并发规模化均为长期目标，不是当前阶段的功能承诺。
+
+Agent Infrastructure 五阶段是产品战略路线，不属于本文件的十项工程硬约束审计，不得改变审计项数量、分母、计数或核销证据。此处只记录与本审计有关的边界：新协议/Registry 不得绕过现有默认拒绝、最小权限、反绕过、审计和真实运行证据要求。
+
+
+---
+
+## 2026-12-03 战略纠偏：AI Team 是主产品，Agent Infrastructure 是长期底座
+
+本节明确覆盖本文件此前追加的“Agent Infrastructure 是产品主线/近期首要战略工作”表述；此前内容保留为历史讨论记录，不再作为当前执行优先级。
+
+**聚合体当前主产品是 AI Team Orchestrator：让用户合法连接自己拥有或获授权使用的多个 AI、Agent 与 Runtime，并让它们围绕同一任务完成规划、分工、上下文交接、协作、互审、验证和交付。** 不是先建设通用 Agent Registry、开放网络或 Marketplace。
+
+主次关系：AI Team 是面向用户的价值与产品主线；AgentOS 是单个 Agent 的认知内核；Gateway/Router/Runtime 是接入与执行底座；Workbench 14 项是首个真实执行场景并独立验收；Agent Manifest、Capability、ACP/A2A 互操作、Registry、Scheduler 与 Agent Network 从真实协作需求中逐步沉淀，属于长期基础设施路线。
+
+当前路线：P0 收尾现有 AgentOS/Workbench 与既有承诺；P1 盘点现有连接器并验证官方 OAuth/API Key/本地 CLI 或 Runtime 接入；P2 做至少两个不同模型或 Agent/Runtime 的真实协作闭环；P3 补团队记忆、权限、审计、取消、恢复、成本和人工审批；P4 抽象 Manifest/Capability/互操作协议；P5 再评估 Registry、开放网络和 Marketplace。
+
+连接边界：网页订阅（如 Plus/Pro）不自动等于第三方 API 权限。必须区分官方 OAuth、官方 API、CLI 订阅认证和本地 Runtime；逐供应商验证支持方式、计费、权限与条款。不得把浏览器 Cookie、网页会话或密码当通用 API。
+
+本战略补充不改变审计分母、核销标准或任何硬约束；AI Team 实现同样必须满足服务端强制、默认拒绝、反绕过与真实运行证据。
+
+统一主路线图：[AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md)。Agent Infrastructure 文档仅描述长期底层演进，不得反向覆盖 AI Team 主线。规划、实现、测试、真实运行、合并和生产部署状态继续分开记录；既有历史验收不因战略调整而被改写。
+
+
+---
+
+## 2026-12-03 — 聚合体核心能力架构统一索引
+
+本文件涉及的产品/技术/验收内容统一服从 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的八大模块与分阶段路线：AI Team Orchestrator、AgentOS、Tool Hub、Workbench、Model & Runtime Gateway、Workflow Engine、Trust & Governance、Knowledge & Observability。AI Team Orchestrator 是当前产品主线；Agent Infrastructure 是由真实协作需求驱动的长期底层演进方向。
+
+**状态纪律：** 核心架构属于目标规划，不代表相关功能已经实现或验收；各模块现状必须以 main 代码、测试、真实运行和 SHA/Actions 证据核实。安全治理从 P0 起横切所有模块。优先查历史验收、main 与现有 PR/分支，再补真实缺口；通过的改动及时合并，不重复造轮子，不改变 Workbench 14 项及既有硬约束分母。
+
+
+---
+
+## 2026-12-03 — 核心路线 H0 交叉核对（不改变十项分母）
+
+- PR #367 的不可变任务 Manifest 已合并 main（merge SHA `c6956564a85342a39775a4b875e5fc25aaee7500`）。PR #355 旧分支使用不同的请求字段契约且落后 main 42 commits，不可原样合并；目前仅确认前端显式确认 allowed paths 的体验缺口，需按 main 当前 `task_objective` + `allowed_paths` 契约补齐。
+- PR #333 的 Secret Canary 基线已合并（merge SHA `5c19f6d7279f2dd24d062d6c6fd6b24e98801923`），main 已有扫描脚本与测试；PR #319 仍 Draft，最新全链路 #7 未闭环，不得因 scanner 文件存在就将 #7 销项。
+- PR #361 Owner-only production deploy gate 尚未合并，当前分支落后 main 36 commits 且验证 pending；生产发布授权门禁不得视为已完成。
+- 本记录仅校准 PR 去重与现状，不改变本审计十项分母、核销标准或既有状态；各项仍须以完整 SHA、Actions、真实运行与反绕过证据核销。
+
+
+---
+
+## 2026-12-03 — AGENTOS-AUDIT-GOVERNANCE 映射与最新状态校正
+
+统一审计架构详见 [AGENTOS-AUDIT-GOVERNANCE.md](./AGENTOS-AUDIT-GOVERNANCE.md)。本文件继续是 Workbench 十项硬约束的唯一专项审计记录；新架构不改变本文件十项分母、核销标准或历史证据。
+
+### 与统一审计架构的关系
+
+- AG-01 身份与授权、AG-04 工具调用、AG-05 人工审批、AG-09 治理配置，为第 3 项工具白名单及权限边界提供证据。
+- AG-02 任务与决策、AG-06 代码与 Git、AG-07 Runtime，为第 1、2、6、8、9 项提供任务范围、版本、执行和恢复证据。
+- AG-03 模型调用、AG-08 记忆知识、AG-10 审计完整性，为模型超时、文件化记忆、秘密隔离和证据留存提供追踪能力。
+- 十二个专业质量审计领域为强制验证、部署和交付提供横向检查规则。
+
+该映射只是统一证据和未来控制的归属，不代表任何原有硬约束自动通过，也不新建第二套 Workbench 验收清单。
+
+### 当前状态校正（以本节为最新快照）
+
+- PR #385 已合并 main，merge SHA：48baf5f27e503c0c17d0d221f81226b7070b38c3。它完成 AgentOS 工具 Capability/参数与 Dify 身份边界的一部分，不等于 Workbench 第 3 项整体核销。
+- PR #399 当前为 Draft，分支 audit/tool-policy-task-scope-20261203，head SHA：a4c6b1d5543d67117507da5ece135401b96c2f8f。目标是补齐 Workbench task_id 与 owner/repo/ref/Manifest/checkpoint 绑定、HTTPS api.github.com 目的地限制及反绕过测试；最新 head 对应 test-project Run 47116327925 当前 in_progress，尚无最终结论，隔离 Worker/runtime 证据尚待完成。
+- **既有十项计数保持 2/10 已核消、8/10 整改中；第 3 项仍为整改中。** 不因 PR #385 合并、PR #399 创建或本架构文档新增而改变。
+- PR #399 的测试未运行、失败、skipped 或只有 Mock 证据，均不能核销第 3 项；必须以最新完整 SHA、完整任务级 repo/ref/path/network 矩阵和真实隔离 Worker 反绕过证据为准。
+- 本次仅增加架构映射与状态校正，不改 worker.js、前端、工作流、Secrets、KV/DO 或生产资源。
+---
+
+## 2026-12-03 — 新增：认知同步—工程整改联动核销门槛（不改变十项分母）
+
+新增跨模块强制核销规则：**认知同步不等于工程整改完成。** 任何新写入或修订的产品、架构、安全、工程认知，必须从文档继续推进到 main/PR 去重、实现映射、差距清单、代码整改、测试、真实运行、合并和权威记录回写。
+
+### 联动核销步骤
+
+1. 文档明确目标、边界、优先级、非目标和未实现状态。
+2. 检查 main、已合并 PR、开放/Draft PR、分支及历史验收，先复用已有实现。
+3. 将每项可执行认知映射到具体服务端代码入口、策略、数据结构、测试和运行环境。
+4. 对确认缺口建立唯一整改任务/PR，记录修改范围、负责人、阻断条件和验收门槛。
+5. 完成代码整改与正向/负向/反绕过测试；必要时执行隔离 Worker/Runtime 真实验证。
+6. 用当前完整 SHA 绑定 Actions Run/Job、测试矩阵、Preview/Runtime 结果；SKIPPED、Mock、旧 SHA 和文档描述均不算通过。
+7. 通过既定门禁后合并，并将最终 SHA、Run、真实运行证据、剩余风险回写权威 MD。
+
+### 状态必须分开记录
+
+- COGNITION_SYNCED：只完成文档认知同步。
+- IMPLEMENTATION_MAPPED：完成历史去重和代码入口映射。
+- REMEDIATION_IN_PROGRESS：真实缺口正在整改。
+- EVIDENCE_PENDING：已有代码改动，证据未齐。
+- VERIFIED：当前完整 SHA 的适用测试、真实运行和独立复核全部通过。
+- MERGED_AND_RECORDED：已合并 main 且权威记录已回写。
+- BLOCKED：依赖、权限、环境或证据阻断。
+
+**当前审计架构同步项状态：COGNITION_SYNCED；工程实现整改尚未核销。** PR #397 当前检查失败的移动端文件切换测试仍须先按完整日志定位和修复；不得把文档同步或旧 SHA 的测试结果作为本项工程核销证据。
+
+本规则是跨模块流程门槛，不是 Workbench 第 11 项，不改变 Workbench 十项硬约束 2/10 已核销、8/10 整改中的既有计数，也不改变 Workbench 14 项或 AgentOS UCK 的分母。
+
+## UEAP 跨模块执行协议与 Workbench 核销边界
+
+聚合体统一 Agent 执行与审计协议（UEAP）是跨模块任务身份、生命周期、交接、授权和证据契约。Workbench 是首个端到端试点，必须把同一任务关联到 Manifest、分支、Diff、checkpoint、模型/工具调用、测试、Preview、PR、审批、merge SHA 和部署证据。
+
+本协议不新增 Workbench 第 11 项，不改变 Workbench 十项硬约束、Workbench 14 项或 AgentOS UCK 的验收分母。UEAP 架构文档同步、Audit Event Core 事件记录、Workbench 单项测试通过是不同层次，不可互相替代。只有当前完整 SHA 的适用正向/负向/反绕过测试、真实 Preview/Runtime、授权审批核验及证据链全部满足，才可按既有核销规则更新对应原有项目状态。
+
+实施必须复用现有 task history、task lineage、Manifest、不可变 checkpoint、Versioned Verification Result、Delivery Evidence 和权限门禁；先完成实现映射与差距去重，不新建平行任务存储或重复测试体系。任何未接入的 Agent 入口标记 LEGACY_UNBRIDGED，不得宣称全系统已统一。
