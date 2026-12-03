@@ -133,7 +133,7 @@ The repository's ChatGPT/GPT primary assistant may work with the user through mu
 
 | workstream_id / task_id | Owner role | Objective / owning PR | Status | Last verified SHA | Next action |
 |---|---|---|---|---|---|
-| GPT-COORD-407 / cross-chat-coordination | Project coordination GPT (this workstream) | Extend PR #407 docs with global architecture gap ledger and GLOBAL_INSTALLATION_FREEZE | DOCS_UPDATED / INSTALLATION_FROZEN | `3f5b47482059e38531a11d7d5623d0837b8896ab` (verified docs-only head before this register refresh; no Actions run by design) | Continue read-only evidence mapping into the global matrix; do not install or trigger installation-bearing workflows |
+| GPT-COORD-407 / cross-chat-coordination | Project coordination GPT (this workstream) | Repository-wide cognition reconciliation: P0–P7/P1 gates, document authority, connector procedure deduplication and gap-ledger consolidation | IN_PROGRESS / DOCS_ONLY / INSTALLATION_FROZEN | `75035833e51bb20a582bcbc8d0ebb5516ba35587` (verified docs-only head before this register refresh; no Actions run by design) | Reconcile the global gap matrix with CORE and existing acceptance/handoff ledgers; retain only one authoritative source per concern |
 
 This is the single canonical register; do not create a parallel task spreadsheet or competing list in another Markdown file. Update the row when ownership/status/SHA changes. Add one row per genuinely active task; remove or mark terminal rows when completed, cancelled or superseded. Do not invent conversation IDs: use a stable workstream/task label and owning PR/branch.
 
