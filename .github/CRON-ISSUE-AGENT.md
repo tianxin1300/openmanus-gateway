@@ -1,4 +1,4 @@
-> GitHub Connector 与受控 Workflow Relay 的唯一操作规范见 [PROJECT-MEMORY.md](./PROJECT-MEMORY.md) 顶部“永久协作规则”章节。本文不复制该操作流程；执行时仍须遵守根目录 `AGENTS.md`、当前用户授权、目标分支/SHA 核验和安装冻结边界。
+> GitHub Connector 与受控 Workflow Relay 的唯一操作规范见 [PROJECT-MEMORY.md](../PROJECT-MEMORY.md) 顶部“永久协作规则”章节。本文不复制该操作流程；执行时仍须遵守根目录 `AGENTS.md`、当前用户授权、目标分支/SHA 核验和安装冻结边界。
 
 
 # Cron Issue Agent
