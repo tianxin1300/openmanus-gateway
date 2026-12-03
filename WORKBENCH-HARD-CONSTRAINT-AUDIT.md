@@ -740,3 +740,11 @@ Agent Infrastructure 五阶段是产品战略路线，不属于本文件的十�
 **当前审计架构同步项状态：COGNITION_SYNCED；工程实现整改尚未核销。** PR #397 当前检查失败的移动端文件切换测试仍须先按完整日志定位和修复；不得把文档同步或旧 SHA 的测试结果作为本项工程核销证据。
 
 本规则是跨模块流程门槛，不是 Workbench 第 11 项，不改变 Workbench 十项硬约束 2/10 已核销、8/10 整改中的既有计数，也不改变 Workbench 14 项或 AgentOS UCK 的分母。
+
+## UEAP 跨模块执行协议与 Workbench 核销边界
+
+聚合体统一 Agent 执行与审计协议（UEAP）是跨模块任务身份、生命周期、交接、授权和证据契约。Workbench 是首个端到端试点，必须把同一任务关联到 Manifest、分支、Diff、checkpoint、模型/工具调用、测试、Preview、PR、审批、merge SHA 和部署证据。
+
+本协议不新增 Workbench 第 11 项，不改变 Workbench 十项硬约束、Workbench 14 项或 AgentOS UCK 的验收分母。UEAP 架构文档同步、Audit Event Core 事件记录、Workbench 单项测试通过是不同层次，不可互相替代。只有当前完整 SHA 的适用正向/负向/反绕过测试、真实 Preview/Runtime、授权审批核验及证据链全部满足，才可按既有核销规则更新对应原有项目状态。
+
+实施必须复用现有 task history、task lineage、Manifest、不可变 checkpoint、Versioned Verification Result、Delivery Evidence 和权限门禁；先完成实现映射与差距去重，不新建平行任务存储或重复测试体系。任何未接入的 Agent 入口标记 LEGACY_UNBRIDGED，不得宣称全系统已统一。
