@@ -19,6 +19,7 @@ function loadFunction(startText, endText, stubs) {
     codeTaskId: stubs.codeTaskId || (value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : ''),
     codeTaskManifestNormalize: stubs.codeTaskManifestNormalize || (value => value && value.version === 1 && Array.isArray(value.allowed_paths) ? value : null),
     codeTaskManifestAllowsPath: stubs.codeTaskManifestAllowsPath || ((manifest, file) => !!manifest && manifest.allowed_paths.includes(file)),
+    codeTaskRecord: stubs.codeTaskRecord || (async (_env, _user, _repo, taskId, patch) => ({ task_id: taskId, ...patch })),
     codeTaskLoad: stubs.codeTaskLoad || (async (_env, user, repo, taskId) => {
       const paths = ['src/app.js', 'frontend/devrun.js', 'tests/sample.test.cjs', 'tests/fail.test.cjs', 'tests/failure.test.cjs'];
       return {
