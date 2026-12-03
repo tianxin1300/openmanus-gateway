@@ -1,4 +1,4 @@
-# 聚合体 Agent Infrastructure：Agent 标准、协作协议与开放网络路线图
+# 聚合体 Agent Infrastructure：长期底层标准、互操作与开放网络路线图
 
 - 版本：2026-12-03
 - 状态：战略规划；不是实现完成声明
@@ -114,3 +114,8 @@ ACP = Agent Collaboration Protocol（聚合体 Agent 协作协议），目前仅
 近期成功不是注册了多少 Agent，而是：两个来源不同、实现不同、模型或 Runtime 不同的 Agent，能在明确授权下，通过公开、版本化、可测试的协议，安全完成真实任务交接，并留下可审计的生命周期与结果证据。
 
 长期再以真实第三方开发者、跨组织工作流、Agent 信誉、调度效率、成本和规模化指标衡量 Agent Network。
+
+
+## 2026-12-03 优先级纠偏
+
+AI Team 是当前主产品，Agent Infrastructure 是长期底层演进路线。原五阶段顺序仅作为后置基础设施路线，不构成当前开发优先级。请以 [AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md) 为主路线图。
