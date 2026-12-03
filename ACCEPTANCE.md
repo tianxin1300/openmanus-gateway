@@ -1952,3 +1952,10 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 每项记录认知 ID、权威文档、main 基线 SHA、已检查 PR/分支、实现入口、测试矩阵、当前 head SHA、Actions Run/Job、真实 Preview/Runtime 证据、合并 SHA 和剩余风险。
 - **本次审计治理认知状态：COGNITION_SYNCED；代码审计与整改尚未核销。** PR #397 当前已知移动端文件切换测试失败必须按失败日志修复并对当前 head 完成适用验收，不能以文档同步替代。
 - 本门槛不改变 Workbench 十项硬约束、Workbench 14 项或 AgentOS UCK 的既有分母和历史核销状态。
+## 2026-12-03 — 认知核销流程接入统一审计链路（设计补齐，代码待核）
+
+- 认知整改工作流状态不是第二套审计系统；所有节点必须复用 AGENTOS-AUDIT-GOVERNANCE.md 的统一 Audit Event Schema 和 Audit Core。
+- 每项认知变更使用稳定 cognition_id，每次整改使用 remediation_id，全链路 correlation_id 连续关联；通过 evidence_refs 绑定文档 commit、main 基线 SHA、实现入口、PR/head SHA、Actions Run/Job、测试矩阵、真实 Runtime、审批和 merge SHA。
+- 必须记录 cognition.created/updated、cognition.implementation_mapped、remediation.started/updated、remediation.verification_completed、remediation.approval_decided、remediation.merged、cognition.recorded、remediation.blocked/reopened 等事件；统一复用 AG-01/02/05/06/07/09/10，不另建审计模块。
+- 生命周期状态与单次测试结果分离；SKIPPED 不满足 VERIFIED；高影响动作仍须精确授权/审批、先审计后执行，审计不可用时 fail-closed。
+- **状态：设计级事件契约已补入文档；main 代码是否已有完整事件写入、correlation_id 贯穿、状态迁移校验和查询能力尚待逐项核实。** 不得把文档补齐写成 Audit Core 工程接入完成。
