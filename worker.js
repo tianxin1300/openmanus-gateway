@@ -2217,6 +2217,7 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
     if (!savedCheckpoint && /^[0-9a-f]{40}$/i.test(incomingBase) && codeVerifyRef(incomingBaseRef) && /^code\/[A-Za-z0-9._/-]+$/.test(incomingBranch)) {
       savedCheckpoint = { version: 1, base_ref: incomingBaseRef, base_sha: incomingBase, branch: incomingBranch, created_at: String(checkpoint.created_at || new Date().toISOString()), files: {} };
       const initialFiles = checkpoint.files && typeof checkpoint.files === "object" ? checkpoint.files : {};
+      if (savedManifest && Object.keys(initialFiles).some(path => !savedManifest.allowed_paths.includes(path))) return null;
       for (const [path, entry] of Object.entries(initialFiles)) {
         if (!codePathOk(path) || codePathProtected(path) || !entry || typeof entry !== "object") continue;
         const blob = entry.base_blob_sha == null ? null : String(entry.base_blob_sha);
@@ -2228,6 +2229,7 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
     const files = { ...(savedCheckpoint.files || {}) };
     for (const entry of checkpoint_files) {
       const path = String(entry && entry.path || ""), blob = entry && entry.base_blob_sha;
+      if (savedManifest && !savedManifest.allowed_paths.includes(path)) return null;
       if (!codePathOk(path) || codePathProtected(path) || (blob != null && !/^[0-9a-f]{40}$/i.test(String(blob)))) continue;
       if (!Object.prototype.hasOwnProperty.call(files, path)) files[path] = { base_blob_sha: blob == null ? null : String(blob) };
     }
@@ -2248,10 +2250,12 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
 }
 async function codeTaskCheckpointSnapshot(env, user, repo, taskIdValue, paths) {
   const task = await codeTaskLoad(env, user, repo, taskIdValue), checkpoint = task && task.checkpoint;
-  if (!checkpoint || checkpoint.version !== 1 || !Array.isArray(paths)) return null;
+  const manifest = task && task.task_manifest ? codeTaskManifestNormalize(task.task_manifest) : null;
+  if ((task && task.task_manifest && !manifest) || !checkpoint || checkpoint.version !== 1 || !Array.isArray(paths)) return null;
   const files = {};
   for (const rawPath of [...new Set(paths.map(value => String(value || "")))]) {
-    if (!codePathOk(rawPath) || codePathProtected(rawPath) || !Object.prototype.hasOwnProperty.call(checkpoint.files || {}, rawPath)) return null;
+    if (!codePathOk(rawPath) || codePathProtected(rawPath) || !Object.prototype.hasOwnProperty.call(checkpoint.files || {}, rawPath) ||
+        (manifest && !manifest.allowed_paths.includes(rawPath))) return null;
     files[rawPath] = checkpoint.files[rawPath];
   }
   return { version: 1, base_ref: checkpoint.base_ref, base_sha: checkpoint.base_sha, branch: checkpoint.branch, created_at: checkpoint.created_at, files };
@@ -12699,5 +12703,3 @@ export class CodeRunnerDO {
     return this.response({ ok: false, msg: "未知 runner 操作" }, 404);
   }
 }
-
-export default WORKER_DEFAULT;
