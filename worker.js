@@ -2143,10 +2143,11 @@ async function codeWorkflowContext(env, user, body = {}) {
   if (!codeRepoOk(env, repo)) return { ok: false, msg: "工作流仓库不在 CODE_REPOS 授权名单内" };
   const requested = String(body && body.task_id || "");
   if (requested && !codeTaskId(requested)) return { ok: false, msg: "task_id 不合法" };
-  let taskId = codeTaskId(requested), branchRecord = null;
+  let taskId = codeTaskId(requested), branchRecord = null, taskBindingRequired = !!taskId;
   if (env.KV) {
     const key = codeWorkbenchBranchKey(user, repo);
     branchRecord = await env.KV.get(key, "json").catch(() => null);
+    if (branchRecord && codeTaskId(branchRecord.task_id)) taskBindingRequired = true;
     if (branchRecord && String(branchRecord.branch || "") === ref) {
       if (!codeTaskMatches(branchRecord.task_id, taskId)) return { ok: false, status: 409, msg: "task_id 与当前项目临时分支不匹配，已拒绝启动工作流" };
       taskId = codeTaskId(branchRecord.task_id) || taskId || codeNewTaskId();
@@ -2158,9 +2159,10 @@ async function codeWorkflowContext(env, user, body = {}) {
     }
   }
   // An explicit task_id is an authorization claim, not a correlation label.
-  // Resolve it from server-owned state and bind it to this exact repo/ref/checkpoint.
-  const boundTaskId = taskId || (branchRecord && String(branchRecord.branch || "") === ref ? codeTaskId(branchRecord.task_id) : "");
-  if (requested || boundTaskId) {
+  // Legacy branches without a task binding retain the owner-confirmed legacy path;
+  // task-bound requests must resolve to the persisted owner/repo/branch/manifest/checkpoint.
+  const boundTaskId = taskBindingRequired ? (taskId || codeTaskId(branchRecord && branchRecord.task_id)) : "";
+  if (taskBindingRequired) {
     if (!boundTaskId) return { ok: false, status: 403, msg: "任务缺少服务端绑定 ID，拒绝启动工作流" };
     if (branchRecord && String(branchRecord.branch || "") !== ref) return { ok: false, status: 409, msg: "请求分支与当前任务分支记录不匹配，已拒绝启动工作流" };
     const task = await codeTaskLoad(env, user, repo, boundTaskId);
