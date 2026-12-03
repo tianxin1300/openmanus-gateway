@@ -10,7 +10,7 @@
 
 ## 0. 与 AgentOS 大脑升级路线的关系
 
-本文件只定义**第二阶段 14 项工作台能力**，不代表 Agent 的智能能力已经完成。产品整体名称为 **聚合体 AgentOS — 多模型智能协作与自主交付平台**。AgentOS 大脑另按五层能力跟踪：①理解与记忆；②推理与规划；③行动与协作；④反思与恢复；⑤持续学习与交付。两条路线相互支撑，但必须分别验收：工作台功能、权限门禁、任务状态或部署成功不能替代真实模型对话、纠错、规划、工具执行与失败恢复证据。
+本文件只定义**第二阶段 14 项工作台能力**，不代表 Agent 的智能能力已经完成。聚合体当前主产品为 **AI Team Orchestrator**；本章程仅定义 Workbench 执行场景的独立验收，不重新定义整体产品定位。AgentOS 大脑另按五层能力跟踪：①理解与记忆；②推理与规划；③行动与协作；④反思与恢复；⑤持续学习与交付。两条路线相互支撑，但必须分别验收：工作台功能、权限门禁、任务状态或部署成功不能替代真实模型对话、纠错、规划、工具执行与失败恢复证据。
 
 当前 AgentOS 主支基线已包含 PR #377 统一认知内核（merge SHA `90e5113ef83fc1264dfae59f3e9ce7f21c60431a`）与 PR #389 Feishu 身份绑定（merge SHA `d9478757eb752efb511f172945d2da39bb0ae8fe`）。PR #353 的隔离真实模型 Preview Run `46894526125` 仍是基础记忆/纠正/三步只读规划证据，但不代表五层能力全部完成。PR #385 当前进行 Dify 工具信任边界整改；head `5cd0a98475256ce9eac620f7fb415af3f8c57ac5` 的完整 PR 验收 Run `46996760865` 已通过 818/818 tests、Build、四设备、GitHub lifecycle 与 Workbench merge transaction。Cloudflare Worker Build 失败根因已由只读诊断 Run `46997369585` 确认：Workers Free 每账户 100 个 Durable Object namespace 上限导致 wrangler preview 远程部署失败（10067），不是代码编译错误或 KV 配额；本地 Workerd runtime E2E 尚待完成，故未合并。AgentOS 五层路线与权威完成证据见 [AGENTOS-COGNITIVE-ARCHITECTURE.md](./AGENTOS-COGNITIVE-ARCHITECTURE.md) 和 [ACCEPTANCE.md](./ACCEPTANCE.md)。本章程仍只定义第二阶段 14 项工作台，不把五层大脑能力作为新增工作台项。
 
@@ -181,7 +181,7 @@
 
 第二阶段的可靠性与交付验收，统一使用独立测试计划：
 
-**[AGENT-ACCEPTANCE-TEST-PLAN.md](./AGENT-ACCEPTANCE-TEST-PLAN.md)**
+**[AGENT-ACCEPTANCE-TEST-PLAN.md](./AGENT-ACCEPTANCE-TEST-PLAN.md)**（已按现存证据重建索引；逐项恢复状态见该文件，未恢复条目标记 `NEEDS_RECOVERY`。）
 
 该文件包含 15 类标准、每类 20 个独立用例，共 300 个用例；每条均列明真实输入、操作步骤和明确预期结果，并要求执行时记录前置条件、清理方式、原始日志/提交/Run 等证据。范围包括原 9 类权限、幂等、多文件审核、失败清理、分支隔离、冲突、历史回滚、预览、文件审核与推送，以及新增的任务恢复、Agent 命令权限、并发编辑、自动修复、项目/个人记忆和手机编辑器。
 

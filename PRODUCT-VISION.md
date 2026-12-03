@@ -10,9 +10,9 @@
 
 ## 1. 产品定位
 
-**聚合体是一个 AI 驱动的多项目开发、管理、验证与交付工作台。**
+**聚合体当前主产品是 AI Team Orchestrator（多 Agent 团队编排器）。** 它让用户合法连接自己拥有或获授权使用的多个模型、Agent 与 Runtime，围绕同一任务完成规划、分工、上下文交接、协作、互审、验证和交付。**Workbench 是 AI Team 的首个真实执行场景与核心支撑模块**，提供多项目开发、管理、验证与交付工作台能力；Workbench 不是聚合体整体主产品的定义。
 
-它由 OpenManus Gateway、主页聊天与代码模式、开发台、GitHub，以及 Cloudflare Pages/Worker 等现有链路组成。目标不是把 AI 聊天和编辑器简单放在同一页面，而是把自然语言需求、项目理解、代码修改、人工审核、版本管理、自动化验证、独立预览和交付串成一条可追踪、可控制的工程流程。
+AI Team Orchestrator 由 AgentOS 认知内核、Model & Runtime Gateway、Tool Hub、Workflow Engine、Trust & Governance、Knowledge & Observability 与 Workbench 等模块支撑。Workbench 将团队协作结果落到真实项目工程任务中，把项目理解、受控修改、人工审核、版本管理、自动化验证、独立预览和交付串成可追踪、可控制的执行流程。
 
 产品体验以手机和平板为优先，同时支持桌面使用。用户通过统一入口管理多个 GitHub 项目；AI 在隔离的开发分支中完成工作，用户审核变更并决定是否推送、合并和发布。未经审核的修改不应直接污染正式主线。
 
