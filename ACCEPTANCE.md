@@ -1993,3 +1993,16 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - **统一生命周期：** RECEIVED → CONTEXT_RECONCILED → PLANNED → ASSIGNED → EXECUTING → VERIFYING → APPROVAL_PENDING（如需）→ DELIVERED → RECORDED；阻塞、失败、取消和重开均显式记录。Agent 不得把未实现的 correlation_id 传播、审计或协作能力描述成已完成。
 - **当前核销边界：** 这是 Agent 指令和项目进程交接的文档/分支同步完成，不等于 UEAP 运行时代码已覆盖所有入口。PR #397 已合并；PR #403 仍是 Workbench 单一垂直试点，必须继续核验当前 HEAD。Team Orchestrator、对话 Agent、Model/Runtime、Tool Hub、Workflow、Knowledge 等入口的实际事件贯穿仍须逐项实现与证据核销。
 - **验收性质：** 本项是跨模块治理与交接机制，不新增 Workbench 硬约束或改变既有验收分母。分支同步提交触发的 Actions 运行必须按各自最新 HEAD 判断；旧 SHA、SKIPPED、pending 均不算通过。
+
+
+---
+
+## 2026-12-04 — 主 GPT 多对话分支 GitHub 工作进程统一交接规范
+
+- **需求澄清：** 本项统一对象是主 GPT 在不同 ChatGPT 对话分支中各自承担的 GitHub 项目工作进程，不是仅统一 Copilot、代码 Agent、测试 Agent 或自动化 Agent。
+- **新增规范：** `GPT-CONVERSATION-WORKSTREAM-PROTOCOL.md` 定义每个对话为同一项目下的有界 workstream，主 GPT 作为项目级协调者；GitHub 是跨对话持久化共享记忆和交接桥梁，不假设不同对话自动共享未写入上下文。
+- **强制开工握手：** 每个对话先读取统一规范、AGENTS、handoff、ACCEPTANCE、PROJECT-MEMORY；刷新 main/PR/branch 完整 SHA、开放 PR 和 exact-SHA Actions；检查唯一 owner 和重复任务；明确任务目标、验收、范围、授权和下一步后才能写 GitHub。
+- **唯一任务 owner：** 在 `AGENT-CONTINUITY-AND-HANDOFF.md` 维护唯一活动 workstream register；每项有 workstream_id/task_id、owner、目标/验收、PR/branch、状态、完整 SHA、改动路径、证据、阻塞、授权、下一步和更新时间。并行只允许在任务/路径边界清晰时发生；交接前后由接手方重新核验 GitHub。
+- **反重复执行：** 不重复创建已有任务的 PR，不重复搬运已合并实现，不为同 SHA/范围/环境无故重跑成功测试，不把旧 SHA、SKIPPED、pending、cancelled 或 blocked provisioning 当成 PASS。
+- **权限边界：** 用户授权和仓库安全门禁优先；完成任务不自动授权合并或生产部署。不同对话不能声称执行过另一个对话未写入仓库的动作。
+- **当前状态：** 本次仅在 PR #407 独立分支增加跨对话规范和交接入口；不改 main、不部署生产、不修改 worker.js、工作流、Secrets 或 Cloudflare 资源。协议文档本身不代表 ChatGPT 对话之间已有自动同步能力，也不代表运行时 UEAP 已全部实现。
