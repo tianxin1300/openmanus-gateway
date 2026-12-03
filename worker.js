@@ -2999,6 +2999,11 @@ async function codeAutoDebugRepair(env, user, pending) {
   return await codeWorkbenchWithLock(env, user, repo, "auto-debug-repair", async () => {
     const paths = [...new Set((pending.edits || []).map((edit) => String(edit.path || "")).filter(Boolean))];
     if (!paths.length) return { ok: false, msg: "待修复任务没有可定位的变更文件" };
+    // Identity/repository/protected-path checks must precede task-state reads and all file access.
+    for (const path of paths) {
+      const guard = codePushGuard(env, user, repo, path);
+      if (guard) return { ok: false, permission_denied: true, msg: "权限策略拒绝：" + guard };
+    }
     const scopedTaskId = codeTaskId(pending.task_id);
     let taskRecord;
     try { taskRecord = await codeTaskLoad(env, user, repo, scopedTaskId); }
@@ -3018,8 +3023,6 @@ async function codeAutoDebugRepair(env, user, pending) {
     }
     const files = {}, shas = {};
     for (const path of paths) {
-      const guard = codePushGuard(env, user, repo, path);
-      if (guard) return { ok: false, msg: "自动修复写入被权限策略拒绝：" + path + "：" + guard };
       const current = await codeGetFile(env, repo, path, branch);
       if (!current.ok || !current.exists) return { ok: false, msg: "读取临时分支文件失败：" + path + "：" + (current.msg || "文件不存在") };
       files[path] = current.text; shas[path] = current.sha;
@@ -12731,23 +12734,3 @@ export class CodeRunnerDO {
         if (!active) return { ok: true, released: false };
         if (active.request_id !== body.request_id) return { ok: false, msg: "运行锁不属于当前任务" };
         await txn.delete("active");
-        return { ok: true, released: true };
-      });
-      if (result.ok && result.released && this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
-      return this.response(result, result.ok ? 200 : 409);
-    }
-    if (action === "update") {
-      const current = { ...(await this.load() || {}), ...body, updated_at: new Date().toISOString() };
-      await this.storage.put("runner", current);
-      if (current.kind === "both" && current.state !== "success" && current.state !== "failure") await this.scheduleWatch();
-      return this.response({ ok: true, runner: current });
-    }
-    if (action === "clear") {
-      await this.storage.delete("runner");
-      if (this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
-      return this.response({ ok: true });
-    }
-    return this.response({ ok: false, msg: "未知 runner 操作" }, 404);
-  }
-}
-export default WORKER_DEFAULT;
