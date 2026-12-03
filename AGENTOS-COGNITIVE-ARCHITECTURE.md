@@ -1,9 +1,9 @@
 # AgentOS 统一认知内核（Unified Cognitive Kernel）
 ## Cloudflare Actions 权限：**已授权**
 
-> 本文第 2 节与第 10 节是 2026-12-03 当前状态权威快照；其余设计与阶段记录保留历史语境，旧入口状态不得覆盖当前快照。
+> 本文第 2 节与第 10 节是 **2026-12-03 的历史状态快照**，不是当前 PR/代码状态的权威来源。其原始记录基于旧 main 基线 `ce241bed0fe19a09eae59665aef47efc9c77e6c5`；后续 PR #385 已合并（merge SHA `48baf5f27e503c0c17d0d221f81226b7070b38c3`），PR #389 等状态也已由后续记录校正。当前目标架构与模块差距以 `CORE-CAPABILITY-ARCHITECTURE.md` 为准，逐项验收证据以 `ACCEPTANCE.md` 为准；当前 PR、分支和 Actions 必须实时查询 GitHub，不得从本文件旧快照推断。历史内容保留，不删除。
 
-> # **仓库已授权 GitHub Actions 使用 Cloudflare API Token 与 Account ID Secrets，且 Cloudflare 构建权限已授权。** 凭据位于 GitHub → Settings → Secrets and variables → Actions，由指定工作流按步骤注入；Token 明文不得进入源码或日志。工作流位置、用途和作用范围统一见 [CLOUDFLARE-ACTIONS-AUTHORIZATION.md](./CLOUDFLARE-ACTIONS-AUTHORIZATION.md)。
+> # **仓库已授权 GitHub Actions 使用 Cloudflare API Token 与 Account ID Secrets，且 Cloudflare 构建权限已授权。** 凭据位于 GitHub → Settings → Secrets and variables → Actions，由指定工作流按步骤注入；Token 明文不得进入源码或日志。本节是 Cloudflare Actions 授权与 Secret 注入规则的唯一权威来源；每个 workflow 的 permissions、Secret 注入步骤和目标环境仍须逐个核验。
 
 
 > 更新时间：2026-12-03  
