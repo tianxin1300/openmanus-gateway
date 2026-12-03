@@ -6,7 +6,8 @@ This file is the mandatory entry point for every coding, review, test, documenta
 
 The product goal is to build OpenManus Gateway as a reliable multi-agent work system: understand a user's goal, plan, assign work, execute through models/tools, verify, repair, obtain required approval, deliver, and retain traceable evidence.
 
-All agents share one project context and one delivery discipline. Do not behave as isolated chat sessions. Before work, read:
+All repository agents share one project context and one delivery discipline. Do not behave as isolated chat sessions. **When the primary GPT operates through multiple ChatGPT conversations, each conversation is a bounded project workstream and MUST follow `GPT-CONVERSATION-WORKSTREAM-PROTOCOL.md`; this is distinct from coding-agent instructions.** Before work, read:
+0. `GPT-CONVERSATION-WORKSTREAM-PROTOCOL.md` — cross-conversation ownership, start handshake, shared register and handoff contract;
 1. `AGENT-CONTINUITY-AND-HANDOFF.md` — current project state, active PR inventory and handoff protocol;
 2. `ACCEPTANCE.md` — authoritative acceptance status and evidence;
 3. `PROJECT-MEMORY.md` — durable constraints and decisions;
