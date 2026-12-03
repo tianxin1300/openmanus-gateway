@@ -358,7 +358,7 @@
 
 用户确认：本轮只推进文档，不运行安装；全局冻结安装/环境变更，但继续只读代码与历史证据盘点及 Markdown 治理。
 
-- 全局差距唯一账本：`GLOBAL-ARCHITECTURE-GAP-MATRIX.md`。八大模块目标上位文档仍是 `CORE-CAPABILITY-ARCHITECTURE.md`；`ACCEPTANCE.md` 记录验收证据；`PROJECT-MEMORY.md` 记录长期决策/约束；`AGENT-CONTINUITY-AND-HANDOFF.md` 是唯一活动 workstream register。
+- `CORE-CAPABILITY-ARCHITECTURE.md` 是八大模块目标架构及全局差距/成熟度初判的唯一上位文档；`ACCEPTANCE.md` 记录逐项验收证据；`PROJECT-MEMORY.md` 记录长期决策/约束；`AGENT-CONTINUITY-AND-HANDOFF.md` 是唯一活动 workstream register。不得再维护平行的全局架构差距矩阵。
 - 当前八大模块均不能仅凭已有代码/PR 合并宣称 ARCHITECTURE_ACCEPTED。成熟度必须按 PLANNED → PARTIAL → IMPLEMENTED → VERIFIED → ARCHITECTURE_ACCEPTED 逐级核销；外部阻塞独立记录。
 - **GLOBAL_INSTALLATION_FREEZE（2026-12-04 起生效，直到用户明确解除）：** 不执行依赖/浏览器/系统安装，不新增依赖/lockfile，不触发会隐式安装依赖的 Actions/CI/Preview。只读源码、GitHub 历史、PR、Actions 历史核对和 Markdown 文档治理允许继续。安装依赖型验收标记 BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE，不得记为 PASS。
 - 冻结对所有 ChatGPT 对话分支、Agent、PR、工作流生效；任何局部分支不得自行解除。此冻结不等于停止架构盘点，也不授权改 main、Worker、Secrets、冻结工作流、生产资源或合并。
