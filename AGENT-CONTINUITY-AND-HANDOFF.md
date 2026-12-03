@@ -3,7 +3,7 @@
 **Snapshot date:** 2026-12-04  
 **Repository:** `tianxin1300/openmanus-gateway`  
 **Main SHA checked:** `2d567169d886009aaacc7e5a644d92264b0ecb0d`  
-**Coordination PR #407 head checked:** `5a5f9a89fd6febaae78a4f08b702966770c5c6d8`  
+**Coordination PR #407 head checked:** `34b3687d19e4886a3831e264f1191756f932a62e`  
 **Coordination PR:** [#407 — external dependency isolation and repository-wide agent instructions](https://github.com/tianxin1300/openmanus-gateway/pull/407)
 
 > This is a dated handoff snapshot, not a claim that every open PR is complete. Always refresh GitHub state and exact-SHA evidence before taking action.
@@ -69,7 +69,7 @@ The following open PR state was checked on 2026-12-04. These are inventory entri
 
 | PR | Branch | State | Scope / handoff note |
 |---|---|---|---|
-| #407 | `docs/dependency-isolation-policy-20261204` | Open Draft | Repo-wide dependency isolation plus shared agent instructions; latest checked head `5a5f9a89fd6febaae78a4f08b702966770c5c6d8` is Markdown-only (`[skip ci]`). `GLOBAL_INSTALLATION_FREEZE` now blocks installation-bearing CI/Preview; no current-head PASS is claimed. |
+| #407 | `docs/dependency-isolation-policy-20261204` | Open Draft | Repo-wide dependency isolation plus shared agent instructions; latest checked head `34b3687d19e4886a3831e264f1191756f932a62e` is Markdown-only (`[skip ci]`). `GLOBAL_INSTALLATION_FREEZE` now blocks installation-bearing CI/Preview; no current-head PASS is claimed. |
 | #403 | `feat/ueap-workbench-pilot-20261203` | Open Draft | UEAP Workbench vertical pilot; separate owner/workstream. Verify its exact head and eligible local E2E when permitted; remote DO namespace limit remains deferred. PR description correctly records #397 design docs as merged at `2c46e8838bfc5dc8b6cb91649eec8a6ec62a4710`; this pilot is not project-wide UEAP completion. |
 | #399 | `audit/tool-policy-task-scope-20261203` | Open Draft | Workbench workflow/task scope and permission binding; continue its own hard-constraint evidence. |
 | #319 | `hardening/secret-isolation-20261202` | Open Draft | Secret-output isolation; check current-head full CI/runtime evidence, not historical run claims. |
@@ -134,7 +134,7 @@ The repository's ChatGPT/GPT primary assistant may work with the user through mu
 
 | workstream_id / task_id | Owner role | Objective / owning PR | Status | Last verified SHA | Next action |
 |---|---|---|---|---|---|
-| GPT-COORD-407 / cross-chat-coordination | Project coordination GPT (this workstream) | Repository-wide cognition reconciliation: P0–P7/P1 gates, document authority, connector procedure deduplication and gap-ledger consolidation | IN_PROGRESS / DOCS_ONLY / INSTALLATION_FROZEN | `5a5f9a89fd6febaae78a4f08b702966770c5c6d8` (last fully reconciled PR #407 docs head before the handoff refresh commit; Markdown-only `[skip ci]`; no current-head CI PASS claimed) | Continue repository-wide conflict/link/unique-content audit; reconcile stale snapshots against current main and keep the single active-workstream register current |
+| GPT-COORD-407 / cross-chat-coordination | Project coordination GPT (this workstream) | Repository-wide cognition reconciliation: P0–P7/P1 gates, document authority, connector procedure deduplication and gap-ledger consolidation | IN_PROGRESS / DOCS_ONLY / INSTALLATION_FROZEN | `34b3687d19e4886a3831e264f1191756f932a62e` (last fully reconciled PR #407 docs head before the handoff refresh commit; Markdown-only `[skip ci]`; no current-head CI PASS claimed) | Continue repository-wide conflict/link/unique-content audit; reconcile stale snapshots against current main and keep the single active-workstream register current |
 
 This is the single canonical register; do not create a parallel task spreadsheet or competing list in another Markdown file. Update the row when ownership/status/SHA changes. Add one row per genuinely active task; remove or mark terminal rows when completed, cancelled or superseded. Do not invent conversation IDs: use a stable workstream/task label and owning PR/branch.
 
@@ -161,7 +161,7 @@ Separate ChatGPT conversations do not automatically share unsaved context or kno
 
 - **当前 workstream：** `GPT-COORD-407 / cross-chat-coordination`，继续由项目协调 GPT 负责；本轮没有创建第二个 workstream 或重复 PR。
 - **main SHA：** `2d567169d886009aaacc7e5a644d92264b0ecb0d`。
-- **PR #407 branch：** `docs/dependency-isolation-policy-20261204`；本轮核验的文档提交 `5a5f9a89fd6febaae78a4f08b702966770c5c6d8`，相对 main 102 ahead / 0 behind；PR 保持 Draft。
+- **PR #407 branch：** `docs/dependency-isolation-policy-20261204`；本轮核验的文档提交 `34b3687d19e4886a3831e264f1191756f932a62e`，相对 main 102 ahead / 0 behind；PR 保持 Draft。
 - **PR #397：** 已合并，merge SHA `2c46e8838bfc5dc8b6cb91649eec8a6ec62a4710`。旧 #396 不再是当前待办。
 - **PR #407 Run：** `47149945175` 已取消；Node/Build/Pages Preview/Chromium readiness/iPhone 14 Chromium 与 WebKit 已执行步骤成功；iPhone 13 Pro WebKit 取消，iPad 9、GitHub lifecycle、Workbench merge transaction 跳过。不得记为完整验收通过。
 - **全局冻结：** GLOBAL_INSTALLATION_FREEZE 生效。不得为文档 PR 重新触发安装依赖的 CI/Preview；后续验证状态为 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`，只继续只读与 Markdown 治理。
