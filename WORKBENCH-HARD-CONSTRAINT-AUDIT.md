@@ -53,7 +53,7 @@
 |---:|---|---|---|---|
 | 1 | 原子任务拆分 / 不可变任务范围 Manifest | **本轮约定的 Manifest 验收通过，已合并 main** | task_id、服务端任务清单、allowed_paths 保存/合并门禁、完整 E2E | **本轮范围内不可绕过**；任务拆分 schema 的进一步强化仍属后续结构化输出工作 |
 | 2 | 结构化输出 | **已核消：PR #376 合并 main** | Manifest、Edit Proposal、Verification Result、Delivery Evidence、Agent Tool Definition / Tool Call 契约及 PR E2E | **本轮范围通过**；出现新缺口时按证据重开 |
-| 3 | 工具白名单 | **整改中：PR #385 扩展中** | FS_TOOLS 参数门禁 + Dify 路由能力表、Bearer 身份与服务主体隔离 | **仍有缺口**：任务级 repo/ref/path/network-host 策略与真实 Worker 绕过证明待完成 |
+| 3 | 工具白名单 | **整改中：PR #385 已合并；PR #399 隔离整改中** | PR #385 的 FS_TOOLS 参数门禁与 Dify 身份边界已进入 main；PR #399 补 Workbench task/repo/ref/path/network 边界 | **仍有缺口**：统一策略尚未覆盖所有工具执行面；Cloudflare 真实 Worker 验收受 Durable Object namespace 100 上限阻断 |
 | 4 | 强制验证 | 部分硬约束 | Actions 测试、自动修复、Preview 工作流 | **能**：Preview 未完成/失败时仍有进入审核/接受的路径 |
 | 5 | 文件化记忆 | 部分硬约束 | 项目全景、偏好、项目记忆、验收文档 | **能**：没有所有入口统一必读清单及版本快照门禁 |
 | 6 | 失败回滚 | 部分硬约束 | 临时分支、checkpoint/blob 检查、修复上限、回滚路径 | **部分能**：失败类型未全部收敛到同一终态状态机 |
@@ -563,12 +563,12 @@
 ### 第 3 项工具白名单：本轮代码核对与整改边界
 
 - 已核对 main f833309f39f18da83753c4f3ff2a370e4605e7e2：FS_TOOLS 是静态登记表；runWorkChat 使用 FS_TOOLS.find(x => x.name === d.tool)，未登记名称会被拒绝；fsAgentExec 负责危险操作确认、写次数上限和消息所有权检查。
-- 目前未发现覆盖所有工具执行面的统一策略层，尤其缺少任务级 allowed tool / args / repo / ref / path / network host 约束；提示词中的“只能调用工具表”不能作为安全边界。
+- 目前仍未发现覆盖所有工具执行面的统一策略层。PR #399 已在 Workbench 验证、保存、拒绝恢复、预览、合并和 auto-debug 路径接入任务级 repo/ref/path 门禁，并限制 GitHub API host/repo；FS_TOOLS 与其他执行面尚未证明全部接入同一策略。提示词中的“只能调用工具表”不能作为安全边界。
 - 本轮只针对第 3 项；先建立可测试的服务端策略入口与拒绝路径，再逐步接入副作用调用点。不得借机扩展功能或重构 Agent；不触碰冻结 workflow，不改生产配置。
-- PR #385 `audit/tool-allowlist-hardening-20261203` 已有 FS_TOOLS 精确对象/参数字段门禁；本轮将其与最新 main 衔接，并扩展 Dify API 的 capability table、Bearer 强制认证和服务主体隔离。完整测试尚待当前 head 执行，不得提前标记通过。
+- PR #385 `audit/tool-allowlist-hardening-20261203` 已合并到 main，合并提交 `48baf5f27e503c0c17d0d221f81226b7070b38c3`；其 FS_TOOLS 精确对象/参数字段门禁及 Dify capability table、Bearer 强制认证、服务主体隔离作为已完成基线保留。PR #399 不重复实现这些内容，只补 Workbench 任务级范围与反绕过缺口。
 
 
-### 2026-12-03 — 第 3 项扩展：Dify 外部 Agent 信任边界（PR #385 持续整改）
+### 2026-12-03 — 第 3 项扩展：Dify 外部 Agent 信任边界（PR #385 已合并）
 
 - **历史代码缺口（已由 main 源码确认）：** `/api/agent/tool/*` 在 `AGENT_OPEN` 未设为 `0` 且配置了 `AGENT_USER` 时允许无 Authorization 请求直接以固定账号执行；`/api/translate` 也存在匿名 2000 字回退。前者覆盖待办/笔记写操作，且旧路由允许 GET 调用 cron/run。
 - **身份边界：** `AGENT_TOOL_KEY` 只代表固定服务主体 `AGENT_USER`，不是 Dify 的最终用户身份；请求 body 中的 `user_id` 不得选择账号。真正的 Dify Chat 入口必须使用聚合体账号 Bearer，按认证用户隔离 Dify conversation key。
