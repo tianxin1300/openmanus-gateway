@@ -621,6 +621,16 @@
 - workflow_dispatch 没有执行 PR-only 四设备、GitHub lifecycle、Workbench transaction E2E；这些状态均为 skipped。真实 Worker runtime、任务级 repo/ref/path/network-host 策略仍待完成。
 - 第 3 项继续标记 **整改中**，不得销项、合并或部署生产，直到剩余强制门槛全部满足。
 
+
+### 2026-12-03 — PR #385 合并状态与历史记录校准（本节覆盖前文过时状态）
+
+- GitHub 当前真实状态：PR [#385](https://github.com/tianxin1300/openmanus-gateway/pull/385) 已于 2026-12-03 12:06:52Z 合并，merge commit 为 `48baf5f27e503c0c17d0d221f81226b7070b38c3`。此前本文件及 ACCEPTANCE 中“PR #385 未合并”的表述已过时，以本节为准。
+- 代码验收 SHA `5cd0a98475256ce9eac620f7fb415af3f8c57ac5` 的 Run [46996760865](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46996760865) 已成功：Node 818/818、0 fail、0 skipped；Build success；iPhone 14 Chromium/WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit；GitHub lifecycle E2E 与 Workbench merge transaction E2E 均 success；Pages Preview `https://52162e1c.zhineng-et5.pages.dev` 部署成功。
+- PR 合并后的文档同步 head `a3076e351049111d1a5bb44c6fc253dfab7c4fae` 的 Run [46999065895](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46999065895) 也已成功：818/818、0 fail、0 skipped；四设备 E2E、GitHub lifecycle、Workbench merge transaction 全部 success；Pages Preview `https://b13c8930.zhineng-et5.pages.dev` 部署成功。
+- 旧 Run [46992972658](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46992972658) 的 iPhone 14 Chromium 点击超时是较早 SHA 的真实失败，不能覆盖后续完整通过的 Run；也不能把旧失败 SHA 重标为通过。
+- **重要范围边界：** PR #385 合并的是 AgentOS 第 3 层工具策略 / Dify trust-boundary 的已实现子集，不等于 Workbench 十项硬约束审计第 3 项完成。任务级 repo/ref/path/network-host policy、完整嵌套参数 schema、破坏性动作独立一次性批准、隔离 Worker runtime 反绕过证据仍未齐备。
+- 因此十项硬约束审计基线仍为 **2/10 已核消、8/10 整改中**；其中第 3 项仍为整改中。PR 已合并不改变该审计核销标准，也不构成生产 Worker 部署证明。
+
 ---
 
 
