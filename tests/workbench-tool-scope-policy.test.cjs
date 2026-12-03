@@ -369,3 +369,32 @@ test('TSP-019: preview dispatch rejects a checkpoint containing an out-of-manife
   assert.equal(githubCalls, 0);
   assert.equal(kvWrites, 0);
 });
+
+test('TSP-020: auto-debug repair cannot read, model-edit, or write a path outside the task checkpoint', async () => {
+  const source = sourceBetween('async function codeAutoDebugRepair(', '\nasync function codeAutoDebugTick');
+  const task = validTask({ checkpoint: { version: 1, branch: 'code/task-abcdefgh', base_ref: 'main', base_sha: 'a'.repeat(40), files: { 'src/allowed.js': { base_blob_sha: 'b'.repeat(40) } } } });
+  let fileReads = 0, modelCalls = 0, githubWrites = 0;
+  const sandbox = {
+    codeWorkbenchWithLock: async (_env, _user, _repo, _operation, callback) => callback(),
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '',
+    codeTaskLoad: async () => task,
+    codeTaskManifestNormalize: value => value && value.version === 1 ? value : null,
+    codeTaskManifestAllowsPath: (manifest, value) => manifest.allowed_paths.includes(value),
+    codePushGuard: () => null,
+    codeGetFile: async () => { fileReads++; return { ok: true, exists: true, sha: 'b'.repeat(40), text: 'source' }; },
+    codeLLM: async () => { modelCalls++; return { text: '' }; },
+    codeUpdateFile: async () => { githubWrites++; return { ok: true }; },
+    String, JSON, Set, Array, Object, Number
+  };
+  vm.runInNewContext(source + '\nglobalThis.repair = codeAutoDebugRepair;', sandbox);
+  const result = await sandbox.repair({}, 'user-1', {
+    repo: 'owner/repo', branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234',
+    baseCommit: 'a'.repeat(40), edits: [{ path: 'src/outside.js', old: 'old', new: 'new' }],
+    auto_debug: { attempts: 1, max_attempts: 2, error_lines: ['failure'] }
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+  assert.equal(fileReads, 0);
+  assert.equal(modelCalls, 0);
+  assert.equal(githubWrites, 0);
+});
