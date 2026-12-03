@@ -26,6 +26,17 @@ env:
   DEPLOY_REQUEST_ID: ${{ github.event.inputs.request_id || 'manual' }}
 
 jobs:
+  installation-freeze-status:
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report frozen installation state
+        shell: bash
+        run: |
+          echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE"
+          echo "Dependency installation and install-dependent verification are intentionally disabled."
+          echo "No package, browser, or system dependency installation was attempted."
+          echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE" >> "$GITHUB_STEP_SUMMARY"
   deploy-worker:
     if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
     name: deploy Cloudflare Worker
