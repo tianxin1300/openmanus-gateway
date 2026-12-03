@@ -85,3 +85,30 @@ Trust & Governance 与 Knowledge & Observability 横切所有环节。任何模�
 ## 8. 当前状态与下一步
 
 截至 2026-12-03，本文件是目标架构，不表示八大模块全部存在。当前优先执行 P0 既有承诺收尾，并并行开展 P1/P3 的只读能力盘点。第一份盘点产物应逐模块列出 main/PR/分支中的现有代码、测试和真实运行证据，标注已有/部分具备/缺失/不可安全复用，禁止先开发再查重。
+
+
+## 9. H0 仓库现状初盘（main 代码检索，2026-12-03）
+
+> 这是基于 main 代码与测试文件的初步证据盘点，不等于完整代码审计或真实运行验收；后续仍需逐个入口核对实现、权限边界、分支差异和实际运行。
+
+| 能力域 | 已发现的仓库基础 | 初步判断 | 尚需核实/缺口 |
+|---|---|---|---|
+| AgentOS / 记忆上下文 | `agentContextBuild()`、`lmLoad()`、`codeMemoryLoad()`；`tests/agent-context-unification.test.cjs`、`tests/code-memory-isolation.test.cjs`、`tests/agent-conversation-capability.test.cjs` | 已有部分能力与测试 | 入口覆盖并不一致；需逐项核实共享上下文、跨项目隔离、真实模型调用和纠错后的长期保持 |
+| 多步 Agent / 工具调用 | `runWorkChat()`、`FS_TOOLS`、`fsLLMMsgs()`，并有多步工具循环与解析测试 | 已有 Agent 执行基础 | 需盘点工具全量清单、工具授权模型、调用审计、隔离执行和跨 Agent 交接；不能仅凭 MCP 文档提及认定 MCP Runtime 已存在 |
+| Model & Runtime Gateway | `codeLLM()`、`fsLLMMsgs()`、代码模式 provider/fallback 测试 `tests/code-mode-providers.test.cjs` | 已有模型路由/轮换基础 | 官方 OAuth/API/CLI 授权矩阵、本地 Runtime 注册与统一能力发现仍需单独审计 |
+| Workbench | 项目白名单、任务 Manifest、权限确认、临时分支/验证链；`tests/task-manifest.test.cjs`、`tests/code-permission-guard.test.cjs` 等 | 已有较完整工程工作流基础 | 仍按 Workbench 14 项与硬约束审计独立核销；不得将其直接等同于通用 Orchestrator |
+| Workflow Engine | `.github/CRON-ISSUE-AGENT.md`、`.github/workflows/cron-issue-agent.yml`、任务 Manifest/状态相关测试 | 已有特定 Cron/Issue 自动化与任务状态基础 | 通用队列、统一 Scheduler、跨 Agent 检查点/取消/恢复/幂等需核实；当前不能宣称完整通用工作流引擎已完成 |
+| Trust & Governance | owner guard、命令/生产/删除/合并确认、任务路径范围、KV/项目隔离测试 | 已有部分强制策略基础 | 工具级 Capability 授权、全局审计、密钥注入、Runtime 隔离和统一人工审批闭环需进一步盘点 |
+| Tool Hub | 仓库文档与测试中可检索到 MCP/Connector 概念；未在本轮检索中确认通用工具目录/安装器/连接生命周期实现 | 不能认定 Tool Hub 已实现 | H0 继续检查 MCP Server、Connector Registry、安装/升级/卸载、来源/许可证/制品校验与授权 UI 的具体代码位置 |
+| Knowledge & Observability | 用户记忆、项目记忆、任务记录、运行日志和验收文档已有分散基础 | 已有分散式基础 | 团队级事件轨迹、成本/延迟归因、质量评分、统一审计查询和交付追踪需核实 |
+| Agent / Capability Registry | 本轮代码检索未确认可复用的通用 Registry 实现 | 未确认 | 先查现有 schema/adapter/注册表后再决定是否需要建设 |
+
+### H0 下一步检查清单
+
+1. 读取 `worker.js` 的模型路由、Agent 工具注册、工具执行、授权检查、记忆、任务状态与 API 路由完整实现；只读审计，不因盘点而改动 Worker。
+2. 扫描所有 `tests/*agent*`、`tests/*tool*`、`tests/*memory*`、`tests/*workflow*` 和相关 Playwright 用例，映射到上述能力矩阵，记录真实测试覆盖与未覆盖项。
+3. 对比 main 与全部相关开放 PR/分支，区分已经合并、重复实现、独有未合并和冻结内容；不重复搬运已在 main 的能力。
+4. 逐个验证现有连接器/MCP/CLI/Runtime 的授权方式、权限范围、凭据生命周期和实际调用；网页订阅不等于 API 权限。
+5. 形成带文件路径、函数名、测试名、SHA、Actions/真实运行证据的 H0 完整盘点，再提出最小实现任务。
+
+**本轮初盘不触碰 Worker、Secrets、Workflow、KV/DO 或生产资源；不合并 PR #396。**
