@@ -131,7 +131,7 @@ The repository's ChatGPT/GPT primary assistant may work with the user through mu
 
 | workstream_id / task_id | Owner role | Objective / owning PR | Status | Last verified SHA | Next action |
 |---|---|---|---|---|---|
-| GPT-COORD-407 / cross-chat-coordination | Project coordination GPT (this workstream) | Add and validate cross-conversation protocol in PR #407 | VERIFYING | `f21d0d6695a4e64e6a0d9987792ea11ade0c4245` (pre-change base for this update) | Verify new commit and exact-SHA checks, then hand off/close per user direction |
+| GPT-COORD-407 / cross-chat-coordination | Project coordination GPT (this workstream) | Add and validate cross-conversation protocol in PR #407 | VERIFYING | `a55f1011472e0e1e2b5cec980be415209b5f51f0` (latest code/docs commit before this register refresh) | Verify the final register commit on its exact SHA; update this row after the check completes |
 
 This is the single canonical register; do not create a parallel task spreadsheet or competing list in another Markdown file. Update the row when ownership/status/SHA changes. Add one row per genuinely active task; remove or mark terminal rows when completed, cancelled or superseded. Do not invent conversation IDs: use a stable workstream/task label and owning PR/branch.
 
