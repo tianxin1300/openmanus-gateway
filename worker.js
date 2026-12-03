@@ -12703,3 +12703,4 @@ export class CodeRunnerDO {
     return this.response({ ok: false, msg: "未知 runner 操作" }, 404);
   }
 }
+export default WORKER_DEFAULT;
