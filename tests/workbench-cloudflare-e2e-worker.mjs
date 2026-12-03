@@ -21,6 +21,18 @@ export default {
         }));
         return new Response("Not found", { status: 404 });
       }
+      if (url.pathname === "/__e2e/kv/seed" && request.method === "POST") {
+        if (!env.KV) return json({ ok: false, code: "kv_unbound" }, 503);
+        const body = await request.json().catch(() => ({}));
+        const token = String(body && body.token || "").trim();
+        if (!token || token.length > 256) return json({ ok: false, code: "token_invalid" }, 400);
+        try {
+          await env.KV.put("token:" + token, String(env.CODE_OWNER || "workbench-e2e"), { expirationTtl: 3600 });
+          return json({ ok: true });
+        } catch (_) {
+          return json({ ok: false, code: "kv_unavailable" }, 503);
+        }
+      }
       if (url.pathname === "/__e2e/kv/probe" && request.method === "GET") {
         if (!env.KV) return json({ ok: false, code: "kv_unbound" }, 503);
         const key = "__e2e_probe:" + Date.now() + ":" + Math.random().toString(36).slice(2);
