@@ -319,3 +319,51 @@ P0 验收：能从一个任务 ID 还原用户目标、执行者、授权范围�
 - 最终合并 SHA、权威文档回写位置和剩余风险。
 
 本次新增认知的初始状态为 COGNITION_SYNCED；代码审计与整改必须逐项推进，不能因为本节写入而自动升级为 VERIFIED。
+## 14. 认知核销流程与统一 Audit Core 的事件级联动（补齐闭环）
+
+第 13 节定义的是认知整改工作流状态；它不是第二套审计系统，也不能替代本文件第 3 节的统一 Audit Event Schema。所有认知同步与工程整改节点必须复用同一 Audit Core、身份授权、证据引用和审计访问控制。
+
+### 14.1 统一关联标识
+
+每个认知变更建立稳定的 `cognition_id`（例如 `COG-AUDIT-20261203-001`），并为一次完整整改建立 `remediation_id`。从文档变更、历史去重、代码映射、整改 PR、测试、审批、合并到权威记录回写，均携带同一个 `correlation_id`；子任务可使用 `parent_task_id` 关联。
+
+事件仍使用第 3 节统一 Schema，不另造事件表或私有字段体系。以下领域字段放入受版本控制的 `event_payload`（或 Schema 扩展区），并通过 Schema 校验：
+- `cognition_id`、`remediation_id`、`lifecycle_state`、`transition_from`、`transition_to`；
+- `authority_doc`、`main_base_sha`、`implementation_refs`、`related_prs`；
+- `test_matrix_ref`、`run_ids`、`runtime_target`、`merge_sha`、`remaining_gaps`。
+
+不得将访问令牌、密钥、完整敏感提示词或未经脱敏的私人数据写入事件。
+
+### 14.2 必须记录的生命周期事件
+
+| 认知流程节点 | 建议 action | 关键证据 |
+|---|---|---|
+| 认知创建/修订 | cognition.created / cognition.updated | 文档路径、版本/commit、摘要 |
+| 历史去重与现状映射 | cognition.implementation_mapped | main SHA、已检查 PR/分支、代码入口、缺口 |
+| 整改任务启动/变更 | remediation.started / remediation.updated | Issue/PR、授权范围、owner、目标 SHA |
+| 测试与运行 | remediation.verification_completed | 完整 SHA、Actions Run/Job、PASS/FAIL/SKIPPED、环境、测试矩阵 |
+| 人工审批 | remediation.approval_decided | 精确审批主体、对象、参数摘要、一次性批准消费结果；复用 AG-05 |
+| 合并与回写 | remediation.merged / cognition.recorded | merge SHA、合并后验证、权威文档回写 commit |
+| 阻断/回退 | remediation.blocked / remediation.reopened | 阻断原因、失败证据、恢复/重开依据 |
+
+以上是统一事件 Schema 中的 action 约定，不是新建审计模块。按事件语义复用 AG-01 身份授权、AG-02 任务决策、AG-05 人工审批、AG-06 Git、AG-07 Runtime、AG-09 配置治理及 AG-10 审计完整性。
+
+### 14.3 状态机与审计结果必须分离
+
+第 13 节的 `COGNITION_SYNCED`、`IMPLEMENTATION_MAPPED`、`REMEDIATION_IN_PROGRESS`、`EVIDENCE_PENDING`、`VERIFIED`、`MERGED_AND_RECORDED`、`BLOCKED` 是工作流生命周期状态；第 6 节的 PASS/FAIL/BLOCKED/SKIPPED 是单次控制、测试或验证的结果。两者不得混用：
+- 一次测试 FAIL 不自动把整个整改生命周期改成 FAIL；它产生失败事件并保持/转入 REMEDIATION_IN_PROGRESS。
+- 任一强制测试 SKIPPED 都不能满足 VERIFIED 的证据门槛。
+- BLOCKED 必须记录具体阻断条件、责任边界和解除条件，不得伪装成等待通过。
+- VERIFIED 必须满足全部适用测试与真实运行证据；MERGED_AND_RECORDED 还须有合并 SHA 和权威记录回写事件。
+
+### 14.4 与既有审计门禁的衔接
+
+- 创建/修改认知、映射和只读检查属于低风险记录操作，但仍须记录执行者和来源。
+- 修改代码、策略、共享记忆或外部系统属于相应风险级别的受控动作，必须遵守 AG-01/AG-05 的授权和精确审批绑定；不得因“整改任务”名义豁免。
+- 合并、生产部署、密钥/权限/审计策略变更仍按既有 R2/R3 门禁执行。认知核销状态不能代替审批。
+- 审计写入、授权核验或审批核验不可用时，高影响副作用仍 fail-closed；不能先合并/部署再补审计记录。
+- 查询、导出、回写或变更核销记录的访问也遵守 AG-10 审计访问规则。
+
+### 14.5 当前同步项的真实状态
+
+本次认知同步规则已在文档中定义；但仓库当前是否已存在上述事件写入、统一 correlation_id 贯穿、状态迁移校验和查询能力，尚未完成代码级核对。因此事件级接入状态仍为 **IMPLEMENTATION_MAPPED_PENDING**，不得宣称 Audit Core 已接入或完整闭环。下一步必须对 main 做代码与测试盘点，复用已有任务历史、trace、Verification Result、Delivery Evidence 和审计日志能力，只补真实缺口。
