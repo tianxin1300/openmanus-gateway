@@ -284,3 +284,15 @@ Tool Hub 首期先盘点仓库现有 MCP、Connector、工具注册、权限和 
 审计必须形成身份、授权、任务决策、模型/工具/Runtime 调用、人工审批、执行结果和交付证据的责任链；不是只保存普通日志。十个审计模块与十二个质量审计领域共享 Audit Core，不创建重复 Agent、重复工具注册表或重复工作流。
 
 本架构是长期规划，不代表统一审计功能已实现。现有 Workbench 十项硬约束、Workbench 14 项和 AgentOS UCK 保持独立验收分母；具体实现状态只以代码、专属测试、完整 SHA、Actions 和真实运行证据为准。
+
+## 统一 Agent 执行与审计协议
+
+聚合体的所有工作入口和代码执行 Agent 将逐步接入 **UEAP（Unified Agent Execution & Audit Protocol，聚合体统一 Agent 执行与审计协议）**。产品目标是让用户在一次任务中跨入口、跨分支组织 Agent 协作，而不是每个 Agent 各自理解任务、各自维护状态、重复读取上下文或独立宣称完成。
+
+UEAP 统一任务信封、Actor、task/correlation/parent/run ID、授权上下文、计划、任务交接、状态迁移、取消/恢复和证据引用。共同执行节奏为：接收目标 → 绑定项目/上下文/权限 → 规划 → 授权 → 分配 → 执行/交接 → 独立验证 → 审批 → 交付或明确失败状态。
+
+必须区分：Audit Event Core 负责记录事实；UEAP 负责定义 Agent 共同执行契约；AI Team Orchestrator 负责真正调度、分工、并发、交接、预算、恢复和停止。审计日志本身不会自动指挥 Agent，统一 Prompt 也不能替代服务端权限与状态机。
+
+首个工程试点是 Workbench 代码 Agent：把用户对话任务、项目/分支、Manifest、代码与模型/工具调用、测试、Preview、PR、审批、合并和部署证据关联到同一 correlation_id。先复用现有 task history、task lineage、checkpoint、Verification Result、Delivery Evidence 和门禁；未接入入口明确标记 LEGACY_UNBRIDGED。此为渐进接入目标，不代表当前所有 Agent 已统一。
+
+协议设计与架构同步不等于代码实现完成；只有当前 SHA 的适用测试、真实运行、审批与证据链通过并合并后，才能更新为已接入。该协议不改变 Workbench 14 项、十项硬约束或 AgentOS UCK 的验收分母。
