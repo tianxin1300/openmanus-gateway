@@ -121,3 +121,24 @@ Before closing:
 5. Reconcile duplicate/stale PR inventory and merge completed, verified work according to the existing acceptance policy.
 
 **Handoff status:** Shared agent instructions and branch-level continuity synchronization are being established in PR #407 and the currently open PR branches. This is a governance/documentation rollout, not proof that runtime event propagation or all AgentOS entry points have already been implemented.
+
+
+## 9. Primary GPT conversation workstreams (cross-chat coordination)
+
+The repository's ChatGPT/GPT primary assistant may work with the user through multiple separate conversation branches. These conversations are parallel workstreams of **one project**, not independent projects and not the same thing as GitHub coding agents. Their mandatory coordination rules are in [GPT-CONVERSATION-WORKSTREAM-PROTOCOL.md](./GPT-CONVERSATION-WORKSTREAM-PROTOCOL.md); every GPT conversation doing GitHub work must read it before continuing.
+
+### Canonical active workstream register
+
+| workstream_id / task_id | Owner role | Objective / owning PR | Status | Last verified SHA | Next action |
+|---|---|---|---|---|---|
+| GPT-COORD-407 / cross-chat-coordination | Project coordination GPT (this workstream) | Add and validate cross-conversation protocol in PR #407 | VERIFYING | `f21d0d6695a4e64e6a0d9987792ea11ade0c4245` (pre-change base for this update) | Verify new commit and exact-SHA checks, then hand off/close per user direction |
+
+This is the single canonical register; do not create a parallel task spreadsheet or competing list in another Markdown file. Update the row when ownership/status/SHA changes. Add one row per genuinely active task; remove or mark terminal rows when completed, cancelled or superseded. Do not invent conversation IDs: use a stable workstream/task label and owning PR/branch.
+
+### Start/resume handshake
+
+Every GPT conversation must read this file, `GPT-CONVERSATION-WORKSTREAM-PROTOCOL.md`, `AGENTS.md`, `ACCEPTANCE.md` and `PROJECT-MEMORY.md`; refresh current main SHA, its target PR/head SHA, open PR inventory and exact-SHA Actions evidence; inspect the register for an existing owner; then declare a bounded task and next action before GitHub writes. If another workstream owns it, do not duplicate it. A handoff must be committed to this register and the owning PR, then independently verified by the receiver.
+
+### Important capability boundary
+
+Separate ChatGPT conversations do not automatically share unsaved context or know each other's current in-chat activity. GitHub files/PRs/commits/Actions are the durable shared bridge. This protocol standardizes that bridge; it does not claim automatic cross-chat messaging, live locks or runtime UEAP implementation.
