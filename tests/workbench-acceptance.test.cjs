@@ -643,12 +643,15 @@ test('ACCEPTANCE MULTI-REVIEW-01: mixed file review keeps accepted files and rej
       throw new Error('unexpected ' + url);
     },
     codeWorkbenchBranchRejectFileUnlocked: async (_e, _u, body) => { rejected.push(body); return { ok: true }; },
+    codeTaskLoad: async () => task,
+    codeTaskManifestAllowsPath: (value, target) => !!value && value.allowed_paths.includes(target),
+    codeTaskCheckpointSnapshot: async (_e, _u, _r, _id, paths) => ({ ...checkpoint, files: Object.fromEntries(paths.map(file => [file, checkpoint.files[file]])) }),
     codeMergeTempBranch: async (_e, _r, _b, _base, _msg) => { mergeFiles = ['keep.js', 'add.js']; return { ok: true, data: { sha: 'merged' } }; },
     codeHistoryLoad: async () => [], codeHistorySave: async () => {}, codeDeleteBranch: async () => ({ ok: true }),
     codeGitRefUrl: (r, ref) => 'https://api.github.com/repos/' + r + '/git/ref/' + ref,
     codeVerifyRef: x => x, codePathOk: () => true
   });
-  const merged = await merge({ KV: kv }, 'owner', { repo, branch: record.branch, accepted_paths: ['keep.js', 'add.js'] });
+  const merged = await merge({ KV: kv }, 'owner', { repo, branch: record.branch, task_id: taskId, accepted_paths: ['keep.js', 'add.js'] });
   assert.equal(merged.ok, true);
   assert.deepEqual(rejected.map(x => x.path).sort(), ['deleted.js', 'new-name.js']);
   const renameCall = rejected.find(x => x.path === 'new-name.js');
@@ -923,11 +926,18 @@ test('ACCEPTANCE MULTI-REVIEW-RECOVERY-01: failed rename rejection preserves a r
     'old.js': { base: 'original', branch: null },
     'new.js': { base: null, branch: 'renamed' }
   };
-  const record = { repo, branch: 'code/rename-recovery', baseBranch: 'main', baseCommit: 'base', project: 'p' };
+  const taskId = 'task-rename-recovery-12345678';
+  const allowedPaths = ['old.js', 'new.js'];
+  const manifest = { version: 1, objective: 'rename recovery', base_ref: 'main', allowed_paths: allowedPaths, expected_outputs: ['restore source'], exit_checks: ['retry remains possible'] };
+  const checkpoint = { version: 1, branch: 'code/rename-recovery', base_ref: 'main', base_sha: 'a'.repeat(40), files: Object.fromEntries(allowedPaths.map(file => [file, { base_blob_sha: 'b'.repeat(40) }])) };
+  const task = { owner_user: 'reviewer', repo, task_id: taskId, task_manifest: manifest, checkpoint };
+  const record = { repo, branch: 'code/rename-recovery', baseBranch: 'main', baseCommit: 'base', project: 'p', task_id: taskId };
   let auditWrites = 0, deleteAttempts = 0;
   const reject = runFunction(sourceOf('async function codeWorkbenchBranchRejectFileUnlocked(', 'async function codeWorkbenchBranchRejectFile('), 'codeWorkbenchBranchRejectFileUnlocked', {
     codeRepoOk: () => true, codePathOk: p => !!p && !p.includes('..'), codePushGuard: () => '',
     codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, ...record }),
+    codeTaskLoad: async () => task,
+    codeTaskManifestAllowsPath: (value, target) => !!value && value.allowed_paths.includes(target),
     codeWorkbenchBranchKey: () => 'key',
     codeGetFile: async (_e, _r, p, ref) => {
       const row = files[p]; const value = ref === 'base' ? row.base : row.branch;
@@ -946,12 +956,12 @@ test('ACCEPTANCE MULTI-REVIEW-RECOVERY-01: failed rename rejection preserves a r
     async put() { auditWrites++; }
   };
   const env = { KV: kv };
-  const first = await reject(env, 'reviewer', { repo, path: 'new.js', previous_path: 'old.js', branch: record.branch });
+  const first = await reject(env, 'reviewer', { repo, path: 'new.js', previous_path: 'old.js', branch: record.branch, task_id: taskId });
   assert.equal(first.ok, false);
   assert.equal(files['old.js'].branch, 'original', 'rename source is restored before destination deletion');
   assert.equal(files['new.js'].branch, 'renamed', 'failed deletion leaves destination intact for retry');
   assert.equal(auditWrites, 0, 'failed partial rejection is not recorded as a completed review');
-  const second = await reject(env, 'reviewer', { repo, path: 'new.js', previous_path: 'old.js', branch: record.branch });
+  const second = await reject(env, 'reviewer', { repo, path: 'new.js', previous_path: 'old.js', branch: record.branch, task_id: taskId });
   assert.equal(second.ok, true);
   assert.equal(files['old.js'].branch, 'original');
   assert.equal(files['new.js'].branch, null);
@@ -961,7 +971,12 @@ test('ACCEPTANCE MULTI-REVIEW-RECOVERY-01: failed rename rejection preserves a r
 
 test('ACCEPTANCE RENAME-REJECT-RESTORE-FAIL-01: failed source restoration never deletes the renamed destination or records a completed review', async () => {
   const repo = 'tianxin1300/openmanus-gateway';
-  const record = { repo, branch: 'code/rename-restore-fail', baseBranch: 'main', baseCommit: 'base', project: 'rename-restore-fail' };
+  const taskId = 'task-restore-fail-12345678';
+  const allowedPaths = ['old-name.js', 'new-name.js'];
+  const manifest = { version: 1, objective: 'rename restore failure', base_ref: 'main', allowed_paths: allowedPaths, expected_outputs: ['restore old path'], exit_checks: ['do not delete destination on restore failure'] };
+  const checkpoint = { version: 1, branch: 'code/rename-restore-fail', base_ref: 'main', base_sha: 'a'.repeat(40), files: Object.fromEntries(allowedPaths.map(file => [file, { base_blob_sha: 'b'.repeat(40) }])) };
+  const task = { owner_user: 'owner', repo, task_id: taskId, task_manifest: manifest, checkpoint };
+  const record = { repo, branch: 'code/rename-restore-fail', baseBranch: 'main', baseCommit: 'base', project: 'rename-restore-fail', task_id: taskId };
   const files = {
     'old-name.js': { base: 'original-source', branch: null },
     'new-name.js': { base: null, branch: 'renamed-content' }
@@ -977,6 +992,8 @@ test('ACCEPTANCE RENAME-REJECT-RESTORE-FAIL-01: failed source restoration never 
       codePathOk: () => true,
       codePushGuard: () => '',
       codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, ...record }),
+      codeTaskLoad: async () => task,
+      codeTaskManifestAllowsPath: (value, target) => !!value && value.allowed_paths.includes(target),
       codeWorkbenchBranchKey: () => 'rename-record',
       codeGhUrl: (_repo, path) => 'https://api.github.com/repos/' + repo + '/contents/' + path,
       codeGetFile: async (_env, _repo, path, ref) => {
@@ -1003,7 +1020,7 @@ test('ACCEPTANCE RENAME-REJECT-RESTORE-FAIL-01: failed source restoration never 
     async put() { auditWrites++; }
   };
   const env = { KV: kv };
-  const body = { repo, path: 'new-name.js', previous_path: 'old-name.js', branch: record.branch };
+  const body = { repo, path: 'new-name.js', previous_path: 'old-name.js', branch: record.branch, task_id: taskId };
 
   const first = await reject(env, 'reviewer', body);
   assert.equal(first.ok, false);
@@ -1613,7 +1630,12 @@ test('ACCEPTANCE RENAME-REJECT-MERGE-01: real rename rejection restores the sour
   const repo = 'owner/repo';
   const baseSha = 'a'.repeat(40);
   const branchSha = 'b'.repeat(40);
-  const record = { repo, branch: 'code/rename-regression', baseBranch: 'main', baseCommit: baseSha, project: 'rename-regression', status: 'active' };
+  const taskId = 'task-rename-merge-12345678';
+  const allowedPaths = ['keep.js', 'old-name.js', 'new-name.js'];
+  const manifest = { version: 1, objective: 'rename merge', base_ref: 'main', allowed_paths: allowedPaths, expected_outputs: ['merge accepted file'], exit_checks: ['exclude rejected rename paths'] };
+  const checkpoint = { version: 1, branch: 'code/rename-regression', base_ref: 'main', base_sha: baseSha, files: Object.fromEntries(allowedPaths.map(file => [file, { base_blob_sha: 'b'.repeat(40) }])) };
+  const task = { owner_user: 'reviewer', repo, task_id: taskId, task_manifest: manifest, checkpoint };
+  const record = { repo, branch: 'code/rename-regression', baseBranch: 'main', baseCommit: baseSha, project: 'rename-regression', status: 'active', task_id: taskId };
   const files = {
     'keep.js': { base: 'base-keep', branch: 'edited-keep' },
     'old-name.js': { base: 'original-source', branch: null },
@@ -1635,6 +1657,8 @@ test('ACCEPTANCE RENAME-REJECT-MERGE-01: real rename rejection restores the sour
       codePathOk: path => typeof path === 'string' && !!path && !path.startsWith('/') && !path.split('/').includes('..'),
       codePushGuard: () => '',
       codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, ...record }),
+      codeTaskLoad: async () => task,
+      codeTaskManifestAllowsPath: (value, target) => !!value && value.allowed_paths.includes(target),
       codeWorkbenchBranchKey: () => 'branch-key',
       codeGetFile: async (_env, _repo, path, ref) => {
         const row = files[path];
@@ -1665,6 +1689,9 @@ test('ACCEPTANCE RENAME-REJECT-MERGE-01: real rename rejection restores the sour
       codePushGuard: () => '',
       codeWorkbenchBranchKey: () => 'branch-key',
       codeWorkbenchBranchRejectFileUnlocked: reject,
+      codeTaskLoad: async () => task,
+      codeTaskManifestAllowsPath: (value, target) => !!value && value.allowed_paths.includes(target),
+      codeTaskCheckpointSnapshot: async (_e, _u, _r, _id, paths) => ({ ...checkpoint, files: Object.fromEntries(paths.map(file => [file, checkpoint.files[file]])) }),
       codeGhApi: async (_env, url) => {
         if (url.includes('/compare/')) {
           compareCalls++;
@@ -1696,7 +1723,7 @@ test('ACCEPTANCE RENAME-REJECT-MERGE-01: real rename rejection restores the sour
   );
 
   const result = await merge({ KV: kv }, 'reviewer', {
-    repo, branch: record.branch, accepted_paths: ['keep.js']
+    repo, branch: record.branch, task_id: taskId, accepted_paths: ['keep.js']
   });
 
   assert.equal(result.ok, true);
