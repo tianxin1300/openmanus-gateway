@@ -514,8 +514,15 @@ test('ACCEPTANCE PERMISSION-01: unauthorized identities cannot create, save, rev
   assert.equal(createdKV.value.created_by, 'owner', 'branch creation audit records the authenticated actor');
 
   const history = [];
+  const mergeTaskId = 'task-authorized-merge-12345678';
+  const mergeManifest = { version: 1, objective: 'authorized merge', base_ref: 'main', allowed_paths: ['a.js'], expected_outputs: ['merge'], exit_checks: ['scope checked'] };
+  const mergeCheckpoint = { version: 1, branch: 'code/p', base_ref: 'main', base_sha: 'a'.repeat(40), files: { 'a.js': { base_blob_sha: 'b'.repeat(40) } } };
+  const mergeTask = { owner_user: 'owner', repo, task_id: mergeTaskId, task_manifest: mergeManifest, checkpoint: mergeCheckpoint };
   const authorizedMerge = runFunction(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeMemoryAppend('), 'codeWorkbenchBranchMerge', {
     codeRepoOk: () => true, codePushGuard: () => '', codeWorkbenchBranchKey: () => 'key',
+    codeTaskLoad: async () => mergeTask,
+    codeTaskManifestAllowsPath: (value, target) => !!value && value.allowed_paths.includes(target),
+    codeTaskCheckpointSnapshot: async (_e, _u, _r, _id, paths) => ({ ...mergeCheckpoint, files: Object.fromEntries(paths.map(file => [file, mergeCheckpoint.files[file]])) }),
     codeGhApi: async (_env, url) => {
       if (url.includes('/compare/')) return { ok: true, data: { files: [{ filename: 'a.js' }] } };
       if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: 'a'.repeat(40) } } };
@@ -527,9 +534,9 @@ test('ACCEPTANCE PERMISSION-01: unauthorized identities cannot create, save, rev
     codeDeleteBranch: async () => ({ ok: true }), codeGitRefUrl: (r, ref) => 'https://api.github.com/repos/' + r + '/git/ref/' + ref,
     codeVerifyRef: x => x, codePathOk: () => true
   });
-  const mergeEnv = { KV: { get: async () => ({ project: 'p', repo, branch: 'code/p', baseBranch: 'main', baseCommit: 'base' }), delete: async () => {} } };
-  const merged = await authorizedMerge(mergeEnv, 'owner', { repo, branch: 'code/p' });
-  assert.equal(merged.ok, true);
+  const mergeEnv = { KV: { get: async () => ({ project: 'p', repo, branch: 'code/p', baseBranch: 'main', baseCommit: 'a'.repeat(40), task_id: mergeTaskId }), delete: async () => {} } };
+  const merged = await authorizedMerge(mergeEnv, 'owner', { repo, branch: 'code/p', task_id: mergeTaskId });
+  assert.equal(merged.ok, true, JSON.stringify(merged));
   assert.equal(history[0].actor, 'owner', 'merge history records the authenticated actor');
 });
 
@@ -652,7 +659,7 @@ test('ACCEPTANCE MULTI-REVIEW-01: mixed file review keeps accepted files and rej
     codeVerifyRef: x => x, codePathOk: () => true
   });
   const merged = await merge({ KV: kv }, 'owner', { repo, branch: record.branch, task_id: taskId, accepted_paths: ['keep.js', 'add.js'] });
-  assert.equal(merged.ok, true);
+  assert.equal(merged.ok, true, JSON.stringify(merged));
   assert.deepEqual(rejected.map(x => x.path).sort(), ['deleted.js', 'new-name.js']);
   const renameCall = rejected.find(x => x.path === 'new-name.js');
   assert.equal(renameCall.previous_path, 'old-name.js', 'rename source is included in rejection');
