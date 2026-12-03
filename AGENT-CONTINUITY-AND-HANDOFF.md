@@ -180,3 +180,13 @@ Separate ChatGPT conversations do not automatically share unsaved context or kno
 - **验收状态：** Workbench 十项仍 2/10 已核消、8/10 整改中；第 3 项与第 7 项 OPEN。PR #407 当前 head 无 Actions Run；保持 Draft，不合并、不部署。
 - **冻结边界：** GLOBAL_INSTALLATION_FREEZE 仍有效。只读与 Markdown 治理可继续；不得触发安装依赖型 CI/Preview、Playwright 或系统依赖安装。对应验证标记 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`。
 - **下一步：** 继续只读审计 main 的本地 Runtime、UEAP task lineage/Manifest/checkpoint/approval/audit event 代码与测试；按 P0 既有验收逐项映射，遇到原始定义缺失标记 `NEEDS_RECOVERY`。不因 Cloudflare KV/DO 远程配额暂停独立 L0/L1 工作。
+
+
+## 2026-12-04 — UEAP P0 源码映射与文档续接
+
+- main 基线：`2d567169d886009aaacc7e5a644d92264b0ecb0d`。只读检查 `worker.js` 后，已将 P0 代码映射写入 CORE 第 16 节：`codeTaskRecord/Load`、`codeWorkflowContext`、Manifest、Checkpoint、Verification/Delivery Evidence、CodeRunner lock、phase mapping、owner/confirmation 门禁。
+- 已明确的代码缺口：main 未证实统一 event_id/correlation_id/稳定 Actor/authorization_context/approval_id 和服务端生命周期迁移校验。现有 request_id/task_id、events type/at、布尔确认不能冒充完整 UEAP。
+- 对应测试入口：task-id-lineage、task-id-workflow-context、task-manifest、task-checkpoint-rollback、workbench-behavior、workbench-acceptance、workbench-secret-isolation。仅做源码/文件名核对，没有运行测试。
+- PR #399/#403 继续由各自 owner 负责，不接管其 Worker/Workflow。#399 远程 DO 资源 error 10067 是外部验收阻塞，不是本地 L0/L1 停止理由。
+- PR #407 最新核验 head（写入本登记前）为 `38c60aca52ccc9f6c98ca59932f2800e893ca733`；本次文档提交后必须重新读取 PR head 与 compare，不得沿用旧 SHA。
+- 安装冻结继续有效：不触发安装型 Actions/Preview；只继续只读代码映射和 Markdown 更新。
