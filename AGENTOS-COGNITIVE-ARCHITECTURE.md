@@ -370,3 +370,12 @@ AgentOS 侧重点：
 本审计架构不改变 AgentOS 现有 UCK 分母，也不代表上述统一事件 Schema 或跨入口审计能力已经实现。已有 ContextBuilder、身份映射、记忆隔离、工具 Capability 和任务状态必须先核对后复用。
 
 **状态校正（2026-12-03）：** PR #385 已合并 main，merge SHA 为 48baf5f27e503c0c17d0d221f81226b7070b38c3；它提供工具 Capability/身份边界的已实现子集，不等于统一 Audit Core 已完成。PR #399 当前为 Draft，head SHA a4c6b1d5543d67117507da5ece135401b96c2f8f，继续补 Workbench 任务级 repo/ref/path/network scope；对应 test-project Run 47116327925 当前 in_progress，尚无最终结论，隔离 Worker/runtime 验证也未完成，不能提前核销。
+## 2026-12-03 — 认知同步与工程整改纳入统一审计链路
+
+认知架构的新增、纠正、决策、实现映射、整改、测试、审批、合并与交付回写，必须复用 [AGENTOS-AUDIT-GOVERNANCE.md](./AGENTOS-AUDIT-GOVERNANCE.md) 的统一 Audit Core 和版本化事件 Schema；不得另建第二套审计日志或仅靠 Markdown 状态描述追踪。
+
+每个认知变更使用稳定 `cognition_id`，每次整改使用 `remediation_id`，全链路以 `correlation_id` 关联，并通过统一事件的 `evidence_refs` 绑定文档 commit、代码 SHA、PR、Actions Run/Job、测试矩阵、真实 Runtime 结果、审批记录和最终 merge SHA。事件必须记录真实 actor、authorization_context、result 与风险等级；秘密和敏感内容按统一脱敏规则处理。
+
+工作流状态（COGNITION_SYNCED、IMPLEMENTATION_MAPPED、REMEDIATION_IN_PROGRESS、EVIDENCE_PENDING、VERIFIED、MERGED_AND_RECORDED、BLOCKED）与单次审计/测试结果（PASS、FAIL、SKIPPED、BLOCKED）分开管理。高影响修改仍受服务端授权、精确审批、先审计后执行和 fail-closed 约束；核销状态不能替代审批。
+
+**当前状态：** 文档规则已同步；统一 Audit Core 的事件级接入、跨阶段 correlation_id 连续性和查询能力尚未完成代码核验，不得宣称已实现。实现现状与证据以 ACCEPTANCE.md 和 AGENTOS-AUDIT-GOVERNANCE.md 的当前状态记录为准。
