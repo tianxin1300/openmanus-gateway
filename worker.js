@@ -12734,3 +12734,24 @@ export class CodeRunnerDO {
         if (!active) return { ok: true, released: false };
         if (active.request_id !== body.request_id) return { ok: false, msg: "运行锁不属于当前任务" };
         await txn.delete("active");
+        return { ok: true, released: true };
+      });
+      if (result.ok && result.released && this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
+      return this.response(result, result.ok ? 200 : 409);
+    }
+    if (action === "update") {
+      const current = { ...(await this.load() || {}), ...body, updated_at: new Date().toISOString() };
+      await this.storage.put("runner", current);
+      if (current.kind === "both" && current.state !== "success" && current.state !== "failure") await this.scheduleWatch();
+      return this.response({ ok: true, runner: current });
+    }
+    if (action === "clear") {
+      await this.storage.delete("runner");
+      if (this.state && this.state.storage && this.state.storage.deleteAlarm) await this.state.storage.deleteAlarm();
+      return this.response({ ok: true });
+    }
+    return this.response({ ok: false, msg: "未知 runner 操作" }, 404);
+  }
+}
+
+export default WORKER_DEFAULT;
