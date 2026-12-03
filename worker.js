@@ -2153,6 +2153,16 @@ async function codeWorkflowContext(env, user, body = {}) {
   return { ok: true, repo, ref, task_id: taskId || codeNewTaskId() };
 }
 const codeTaskKey = (user, repo, taskId) => "code:task:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160) + ":" + String(taskId || "").slice(0, 120);
+function codeCorrelationId(value) {
+  const id = String(value || "").trim();
+  return /^corr-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(id) ? id : "";
+}
+function codeNewCorrelationId() {
+  return "corr-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + rand(16));
+}
+function codeNewAgentRunId() {
+  return "agent-run-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + rand(16));
+}
 async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
   if (!env.KV || !taskId || !scope || !codeRepoOk(env, scope)) return null;
@@ -2162,6 +2172,18 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   if (old == null) old = {};
   if (typeof old !== "object" || Array.isArray(old)) return null;
   const { event, run_record, checkpoint, checkpoint_files, task_manifest, verification_result, delivery_evidence, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
+  const incomingCorrelation = fields.correlation_id == null ? "" : codeCorrelationId(fields.correlation_id);
+  if (fields.correlation_id != null && !incomingCorrelation) return null;
+  if (old.correlation_id && incomingCorrelation && codeCorrelationId(old.correlation_id) !== incomingCorrelation) return null;
+  const parentTaskId = String(fields.parent_task_id == null ? old.parent_task_id || "" : fields.parent_task_id).trim();
+  if (parentTaskId && !codeTaskId(parentTaskId)) return null;
+  let correlationId = codeCorrelationId(old.correlation_id) || incomingCorrelation;
+  if (!correlationId && parentTaskId) {
+    const parentTask = await codeTaskLoad(env, user, scope, parentTaskId);
+    correlationId = codeCorrelationId(parentTask && parentTask.correlation_id);
+  }
+  if (!correlationId) correlationId = codeNewCorrelationId();
+  const agentRunId = String(fields.agent_run_id || old.agent_run_id || "").trim().slice(0, 120);
   let savedManifest = old.task_manifest && typeof old.task_manifest === "object" ? old.task_manifest : null;
   if (task_manifest !== undefined) {
     const incomingManifest = codeTaskManifestNormalize(task_manifest);
@@ -2213,8 +2235,31 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
     });
     linkedRuns.forEach(item => { const at = runs.findIndex(x => x.request_id === item.request_id); if (at >= 0) runs[at] = { ...runs[at], ...item }; else runs.unshift(item); });
   }
-  if (event && typeof event === "object") events.push({ type: String(event.type || fields.stage || fields.status || "updated"), at: new Date().toISOString(), ...event });
-  const record = { ...old, ...fields, ...(savedCheckpoint ? { checkpoint: savedCheckpoint } : {}), ...(savedManifest ? { task_manifest: savedManifest } : {}), ...(savedVerification ? { verification_result: savedVerification } : {}), ...(savedDelivery ? { delivery_evidence: savedDelivery } : {}), task_id: taskId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
+  if (event && typeof event === "object") {
+    const timestamp = new Date().toISOString();
+    const legacyType = String(event.type || fields.stage || fields.status || "updated").slice(0, 100);
+    const rawAction = String(event.action || legacyType || "task.updated").trim().slice(0, 120);
+    const action = rawAction.includes(".") ? rawAction : "task." + rawAction.replace(/[^A-Za-z0-9_-]/g, "_");
+    const resultValue = typeof event.result === "string" && ["success", "failure", "denied", "pending", "cancelled", "timeout", "unknown", "recorded"].includes(event.result) ? event.result : "recorded";
+    const eventId = "evt-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + rand(16));
+    events.push({
+      ...event,
+      type: legacyType,
+      at: timestamp,
+      schema_version: 1,
+      event_id: eventId,
+      timestamp,
+      actor: { type: "user", id: String(user || "").slice(0, 120) },
+      action,
+      project_id: scope,
+      task_id: taskId,
+      parent_task_id: parentTaskId,
+      correlation_id: correlationId,
+      agent_run_id: String(event.agent_run_id || agentRunId || "").slice(0, 120),
+      result: resultValue
+    });
+  }
+  const record = { ...old, ...fields, correlation_id: correlationId, parent_task_id: parentTaskId, agent_run_id: agentRunId, ...(savedCheckpoint ? { checkpoint: savedCheckpoint } : {}), ...(savedManifest ? { task_manifest: savedManifest } : {}), ...(savedVerification ? { verification_result: savedVerification } : {}), ...(savedDelivery ? { delivery_evidence: savedDelivery } : {}), task_id: taskId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
   await env.KV.put(key, JSON.stringify(record), { expirationTtl: 31536000 });
   return record;
 }
