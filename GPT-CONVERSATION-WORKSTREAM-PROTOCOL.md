@@ -118,3 +118,12 @@ Start: “已读取统一项目账本；main=<full SHA>；目标 PR/head=<number
 Handoff: “任务=<task_id>；owner 从 <sender> 转交 <receiver>；head=<full SHA>；已完成=<facts>；验证=<Run/Job + result>；未完成/阻塞=<facts>；不可重复=<facts>；授权边界=<scope>；下一步=<one action>。”
 
 **Status rule:** This protocol standardizes cross-conversation coordination. It does not itself implement runtime UEAP propagation or prove that any task has been completed.
+
+
+## 11. Global installation freeze and architecture ledger
+
+- The canonical architecture-gap and maturity ledger is `GLOBAL-ARCHITECTURE-GAP-MATRIX.md`; the upper-level eight-module target remains `CORE-CAPABILITY-ARCHITECTURE.md`.
+- Every GPT conversation must read the matrix before claiming module status, assigning remediation or creating a new PR. Reconcile existing main implementations, merged PRs, open PRs and acceptance evidence first.
+- **GLOBAL_INSTALLATION_FREEZE is active from 2026-12-04 until explicit user release.** Do not run package/dependency/browser/system installation commands, add dependencies or lockfile changes, or dispatch workflows that install dependencies or browser runtimes. Do not trigger CI/Preview for a documentation-only change if it would perform installation.
+- Read-only GitHub/source/history review and Markdown-only governance work may continue. A verification requiring installation must be marked `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`, never PASS.
+- No conversation, PR or branch may locally override this global freeze. This freeze does not authorize main writes, merges, production deployment, secret changes, Worker changes or frozen-workflow edits.
