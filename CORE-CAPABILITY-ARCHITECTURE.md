@@ -275,6 +275,6 @@ P1-B 复用 Workbench 既有 14 项验收结果，不重新计算、不复制、
 
 ## 2026-12-04 — 全局架构差距账本与安装冻结
 
-八大模块的目标架构仍以本文件为上位依据；代码/测试/运行证据的逐项差距与核销状态统一登记于 [GLOBAL-ARCHITECTURE-GAP-MATRIX.md](./GLOBAL-ARCHITECTURE-GAP-MATRIX.md)。本矩阵扩展本文件 H0 初盘，不另造第二套模块定义或验收分母。成熟度统一使用 PLANNED、PARTIAL、IMPLEMENTED、VERIFIED、ARCHITECTURE_ACCEPTED；外部依赖阻塞单独标记，不能算通过。
+本文件同时是八大模块目标架构与全局差距/成熟度初判的唯一上位来源：第 9 节 H0 表格记录模块基础、主要缺口与首要核销方向；成熟度统一使用 PLANNED、PARTIAL、IMPLEMENTED、VERIFIED、ARCHITECTURE_ACCEPTED，外部依赖阻塞单独标记，不能算通过。逐项验收证据仍写入 ACCEPTANCE.md，活动任务 owner/PR 状态写入 AGENT-CONTINUITY-AND-HANDOFF.md。
 
 自用户授权起，全仓库执行 GLOBAL_INSTALLATION_FREEZE：不运行依赖/浏览器/系统环境安装，不触发会隐式安装依赖的 Actions/CI/Preview，不新增依赖或 lockfile。只读代码/文档/PR/历史证据核对和 Markdown 文档治理继续进行。完整边界、例外和恢复条件见差距矩阵第 7 节。此冻结不等于冻结文档盘点，也不授权修改 Worker、Secrets、冻结工作流或生产资源。
