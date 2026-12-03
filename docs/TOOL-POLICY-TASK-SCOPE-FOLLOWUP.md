@@ -56,3 +56,26 @@ A task-bound policy decision must be derived from persisted server state, never 
 ## Next implementation step
 
 Implement one shared fail-closed task-policy resolver and call it from every Workbench operation that reads/writes files, dispatches verification/deployment workflows, accepts/merges changes, and performs external search. Then add the red-team tests above against the exact Worker source. Keep the existing PR #385 FS_TOOLS argument gate; do not duplicate it.
+
+
+## Implemented on the isolated PR #399 branch (not yet merged)
+
+The following changes are now present in Worker source on this branch:
+
+- `codeWorkflowContext()`: an explicit task ID is resolved from server-owned KV state and bound to the authenticated owner, canonical repository, exact task branch/ref, immutable manifest base ref, and immutable checkpoint SHA/files. A mismatched branch, repository, owner, task, manifest, or checkpoint is rejected before the Runner lock and workflow dispatch.
+- `codeGhApi()`: Workbench GitHub API calls are restricted to HTTPS `api.github.com`, repositories in `CODE_REPOS`, and `redirect: "error"`. A model-controlled or malformed external host cannot receive the GitHub credential.
+- Path gates: the existing save-file and merge checks are retained; new checks now run before any file read/restore/delete in reject-file, before Pages preview dispatch, and before auto-debug reads, model calls, or writes. Auto-debug paths must be present in both the immutable manifest and task checkpoint.
+- Checkpoint persistence and snapshot creation reject paths outside the immutable manifest.
+- Search network policy remains read-only and task-keyed: Search Pool evidence is stored under user/repo/task IDs; source URLs require HTTPS, reject credentials/private hosts, and redirect hops are manually revalidated. Search remains capped at two requests per task run.
+
+## Added regression coverage
+
+`tests/workbench-tool-scope-policy.test.cjs` now contains TSP-001 through TSP-020. The cases cover task/repo/ref binding, fail-closed missing records, GitHub host/repo allowlists, redirect policy, immutable checkpoint paths, and side-effect counters for verification, reject-file, preview, and auto-debug entry points. The positive verification control confirms a valid task reaches the expected lock and GitHub dispatch exactly once.
+
+## Current evidence and limitations
+
+- Run `47112701592` passed the earlier 831-test Node suite and build, and its Pages preview reached HTTP/browser preflight; it was cancelled during Chromium device E2E after subsequent source changes. It is not final-head evidence.
+- The latest full validation run for the code changes is being rerun after the reject/preview/auto-debug path gates; only its exact final SHA may be used for acceptance.
+- Isolated Cloudflare Worker deployment Run `47111538839` was blocked before Worker provisioning by Cloudflare error `10067`: the account has reached the Workers Free limit of 100 Durable Object namespaces. The cleanup step ran; no retry or namespace deletion was attempted.
+- Local source-extracted handler tests are not a substitute for a real Cloudflare Worker deployment. The Worker-runtime bypass matrix therefore remains pending until namespace capacity is available or an existing isolated namespace can be safely reused.
+- Hard-constraint item 3 remains **整改中 / not closed**. PR #385 remains completed history; PR #399 is a distinct follow-up and must not be merged until the latest full test/preview evidence and the remaining Worker-runtime limitation are explicitly resolved or accepted.
