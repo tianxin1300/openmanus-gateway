@@ -388,7 +388,7 @@ Workbench 14 项仍是聚合体自身的开发、管理、验证与交付工作�
 
 连接边界：网页订阅（如 Plus/Pro）不自动等于第三方 API 权限。必须区分官方 OAuth、官方 API、CLI 订阅认证和本地 Runtime；逐供应商验证支持方式、计费、权限与条款。不得把浏览器 Cookie、网页会话或密码当通用 API。
 
-Workbench 是 AI Team 首个可验证的真实执行工作场景；14 项仍按原章程独立核销，不能以团队编排规划代替。
+Workbench 是 AI Team 首个可验证的真实执行工作场景；14 项仍按原章程独立核销，不能以团队编排规划代替。 本文的 P2-AI-*/P2-PROJ-*/P2-EDIT-*/P2-GIT-*/P2-TEST-*/P2-TASK-*/P2-PREV-* 是专项验收 ID 前缀，不是全局 P2 阶段；保留原编号、原验收分母和历史证据。
 
 统一主路线图：[AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md)。Agent Infrastructure 文档仅描述长期底层演进，不得反向覆盖 AI Team 主线。规划、实现、测试、真实运行、合并和生产部署状态继续分开记录；既有历史验收不因战略调整而被改写。
 
