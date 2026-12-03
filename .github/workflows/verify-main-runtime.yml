@@ -1,0 +1,98 @@
+name: verify-main-runtime
+run-name: verify-main-runtime · ${{ github.event.inputs.request_id || 'manual' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: "AgentOS read-only production health check request id"
+        required: true
+        type: string
+      ref:
+        description: "Production source ref; must be main"
+        required: true
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: read-only production Pages and Worker health probes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CHECK_REF: ${{ github.event.inputs.ref }}
+      CHECK_REQUEST_ID: ${{ github.event.inputs.request_id }}
+    steps:
+      - name: Validate main-only health check identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, re
+          if os.environ.get("CHECK_REF") != "main":
+              raise SystemExit("Production health check is restricted to main")
+          if not re.fullmatch(r"agentos-main-health-[0-9]{8}", os.environ.get("CHECK_REQUEST_ID", "")):
+              raise SystemExit("Invalid AgentOS health check request_id")
+          PY
+
+      - name: Probe production Pages and Worker without writes
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          (async () => {
+            async function get(url) {
+              const controller = new AbortController();
+              const timer = setTimeout(() => controller.abort(), 15000);
+              try {
+                return await fetch(url, {
+                  method: 'GET',
+                  headers: { 'cache-control': 'no-cache' },
+                  signal: controller.signal
+                });
+              } finally {
+                clearTimeout(timer);
+              }
+            }
+
+            const pages = await get('https://zhineng-et5.pages.dev/');
+            if (pages.status !== 200) throw new Error('Production Pages returned HTTP ' + pages.status);
+            if (!/text\/html/i.test(pages.headers.get('content-type') || '')) {
+              throw new Error('Production Pages did not return HTML');
+            }
+            const html = await pages.text();
+            if (!html.includes('OpenManus AI 助手') || !html.includes('</html>')) {
+              throw new Error('Production Pages HTML did not contain the expected OpenManus application shell');
+            }
+            console.log('PASS: production Pages HTTP 200; OpenManus HTML shell verified.');
+
+            const worker = await get('https://openmanus-gateway.tianxinyuan881.workers.dev/api/models');
+            if (worker.status !== 200) throw new Error('Production Worker /api/models returned HTTP ' + worker.status);
+            const data = await worker.json();
+            if (data.ok !== true || !Array.isArray(data.providers) || data.providers.length < 1) {
+              throw new Error('Production Worker /api/models returned an invalid provider payload');
+            }
+            const modelCount = data.providers.reduce((sum, provider) =>
+              sum + (Array.isArray(provider.models) ? provider.models.length : 0), 0);
+            console.log('PASS: production Worker /api/models HTTP 200; providers=' + data.providers.length + '; models=' + modelCount + '.');
+          })().catch(error => {
+            console.error('Production health verification failed: ' + String(error && error.message || error));
+            process.exitCode = 1;
+          });
+          NODE
+
+      - name: Write production health summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## AgentOS production health verification"
+            echo
+            echo "- Ref: $CHECK_REF"
+            echo "- Request: $CHECK_REQUEST_ID"
+            echo "- Result: ${{ job.status }}"
+            echo "- Scope: read-only GET requests to Pages root and Worker /api/models; no KV writes."
+          } >> "$GITHUB_STEP_SUMMARY"
