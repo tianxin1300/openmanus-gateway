@@ -122,7 +122,7 @@ Handoff: “任务=<task_id>；owner 从 <sender> 转交 <receiver>；head=<full
 
 ## 11. Global installation freeze and architecture ledger
 
-- The canonical architecture-gap and maturity ledger is `GLOBAL-ARCHITECTURE-GAP-MATRIX.md`; the upper-level eight-module target remains `CORE-CAPABILITY-ARCHITECTURE.md`.
+- `CORE-CAPABILITY-ARCHITECTURE.md` is the single source for the eight-module target architecture and current gap/maturity assessment (especially section 9); `ACCEPTANCE.md` holds acceptance evidence, `PROJECT-MEMORY.md` durable decisions/constraints, and `AGENT-CONTINUITY-AND-HANDOFF.md` the active workstream register.
 - Every GPT conversation must read the matrix before claiming module status, assigning remediation or creating a new PR. Reconcile existing main implementations, merged PRs, open PRs and acceptance evidence first.
 - **GLOBAL_INSTALLATION_FREEZE is active from 2026-12-04 until explicit user release.** Do not run package/dependency/browser/system installation commands, add dependencies or lockfile changes, or dispatch workflows that install dependencies or browser runtimes. Do not trigger CI/Preview for a documentation-only change if it would perform installation.
 - Read-only GitHub/source/history review and Markdown-only governance work may continue. A verification requiring installation must be marked `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`, never PASS.
