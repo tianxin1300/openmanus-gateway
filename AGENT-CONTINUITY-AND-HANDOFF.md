@@ -114,11 +114,11 @@ Before closing:
 
 ## 8. Current next actions
 
-1. Finish PR #407's focused documentation validation; do not wait for remote Cloudflare resources. Its current full test-project workflow may still be running and must be checked before deciding whether it is useful for this documentation-only change.
-2. After #407 is merged, update active branches that were not rebased to main; the synchronization commits in this rollout are a temporary bridge.
-3. Continue PR #403 UEAP Workbench pilot and correct its stale #397 dependency statement; verify current-head local E2E and event ordering.
-4. Map UEAP into conversation/AgentOS task intake, Team Orchestrator assignment/handoff, Model Gateway and Tool Hub calls, Workflow transitions, and memory/knowledge writeback. Track integration coverage; do not imply all agents are unified until each path is verified.
-5. Reconcile duplicate/stale PR inventory and merge completed, verified work according to the existing acceptance policy.
+1. Continue read-only source and historical evidence mapping into `GLOBAL-ARCHITECTURE-GAP-MATRIX.md`; do not install dependencies or trigger installation-bearing workflows.
+2. Reconcile the 10 open PRs against current main and the matrix; assign owners only after an explicit claim/handoff is recorded.
+3. Keep PR #403 as a bounded UEAP Workbench pilot; do not infer project-wide UEAP coverage from it.
+4. After the user explicitly releases GLOBAL_INSTALLATION_FREEZE, schedule only the minimum required verification for the exact current SHA; until then installation-dependent checks remain blocked, not passed.
+5. Do not merge or deploy without the user's applicable authorization and existing acceptance gates.
 
 **Handoff status:** Shared agent instructions and branch-level continuity synchronization are being established in PR #407 and the currently open PR branches. This is a governance/documentation rollout, not proof that runtime event propagation or all AgentOS entry points have already been implemented.
 
@@ -131,7 +131,7 @@ The repository's ChatGPT/GPT primary assistant may work with the user through mu
 
 | workstream_id / task_id | Owner role | Objective / owning PR | Status | Last verified SHA | Next action |
 |---|---|---|---|---|---|
-| GPT-COORD-407 / cross-chat-coordination | Project coordination GPT (this workstream) | Add and validate cross-conversation protocol in PR #407 | VERIFYING | `a55f1011472e0e1e2b5cec980be415209b5f51f0` (latest code/docs commit before this register refresh) | Verify the final register commit on its exact SHA; update this row after the check completes |
+| GPT-COORD-407 / cross-chat-coordination | Project coordination GPT (this workstream) | Extend PR #407 docs with global architecture gap ledger and GLOBAL_INSTALLATION_FREEZE | DOCS_UPDATED / INSTALLATION_FROZEN | `b67062e021e3a5dd094367b9cf168d384b0b4605` (PR #407 head before this register update) | Refresh PR #407 head after this register commit; keep CI/install workflows untriggered under the global freeze |
 
 This is the single canonical register; do not create a parallel task spreadsheet or competing list in another Markdown file. Update the row when ownership/status/SHA changes. Add one row per genuinely active task; remove or mark terminal rows when completed, cancelled or superseded. Do not invent conversation IDs: use a stable workstream/task label and owning PR/branch.
 
