@@ -492,12 +492,18 @@ function codeVerifyPreview(env, runId) {
 const codeWorkbenchLocalLockControllers = new Map();
 async function codeGhApi(env, api, options = {}) {
   if (!env.GH_PAT) return { ok: false, status: 503, msg: "GH_PAT 没有配置" };
-  const repoMatch = String(api).match(/\/repos\/([^/]+\/[^/?]+)/);
-  const lockController = repoMatch && codeWorkbenchLocalLockControllers.get("workbench:" + repoMatch[1].toLowerCase());
+  let target;
+  try { target = new URL(String(api)); } catch { return { ok: false, status: 400, msg: "GitHub API URL 不合法" }; }
+  if (target.protocol !== "https:" || target.hostname !== "api.github.com" || target.username || target.password || target.port) {
+    return { ok: false, status: 403, msg: "工作台 GitHub 请求只允许 HTTPS api.github.com，已拒绝其他网络目标" };
+  }
+  const repoMatch = target.pathname.match(/^\/repos\/([^/]+\/[^/]+)(?:\/|$)/);
+  if (!repoMatch || !codeRepoOk(env, repoMatch[1])) return { ok: false, status: 403, msg: "GitHub API 仓库不在 CODE_REPOS 授权名单内" };
+  const lockController = codeWorkbenchLocalLockControllers.get("workbench:" + repoMatch[1].toLowerCase());
   if (lockController && lockController.signal.aborted) return { ok: false, status: 409, msg: "工作台锁已失效，已阻止后续 GitHub 请求" };
   const timeoutSignal = T(20000);
   const signal = lockController ? AbortSignal.any([timeoutSignal, lockController.signal]) : timeoutSignal;
-  const r = await fetch(api, { ...options, headers: { ...codeGhHeaders(env), ...(options.headers || {}) }, signal });
+  const r = await fetch(target.toString(), { ...options, redirect: "error", headers: { ...codeGhHeaders(env), ...(options.headers || {}) }, signal });
   const text = await r.text().catch(() => ""), data = (() => { try { return JSON.parse(text); } catch { return null; } })();
   if (!r.ok) return { ok: false, status: r.status, msg: String((data && (data.message || data.error)) || text || ("GitHub HTTP " + r.status)).slice(0, 500), data };
   return { ok: true, status: r.status, data, text };
@@ -2137,9 +2143,10 @@ async function codeWorkflowContext(env, user, body = {}) {
   if (!codeRepoOk(env, repo)) return { ok: false, msg: "工作流仓库不在 CODE_REPOS 授权名单内" };
   const requested = String(body && body.task_id || "");
   if (requested && !codeTaskId(requested)) return { ok: false, msg: "task_id 不合法" };
-  let taskId = codeTaskId(requested);
+  let taskId = codeTaskId(requested), branchRecord = null;
   if (env.KV) {
-    const key = codeWorkbenchBranchKey(user, repo), branchRecord = await env.KV.get(key, "json").catch(() => null);
+    const key = codeWorkbenchBranchKey(user, repo);
+    branchRecord = await env.KV.get(key, "json").catch(() => null);
     if (branchRecord && String(branchRecord.branch || "") === ref) {
       if (!codeTaskMatches(branchRecord.task_id, taskId)) return { ok: false, status: 409, msg: "task_id 与当前项目临时分支不匹配，已拒绝启动工作流" };
       taskId = codeTaskId(branchRecord.task_id) || taskId || codeNewTaskId();
@@ -2149,6 +2156,25 @@ async function codeWorkflowContext(env, user, body = {}) {
         await codeTaskRecord(env, user, repo, taskId, { project: branchRecord.project || repo, status: "running", stage: "branch_linked", branch: branchRecord.branch, base_branch: branchRecord.baseBranch || "main", base_sha: branchRecord.baseCommit || "", event: { type: "legacy_branch_linked", branch: branchRecord.branch } });
       }
     }
+  }
+  // An explicit task_id is an authorization claim, not a correlation label.
+  // Resolve it from server-owned state and bind it to this exact repo/ref/checkpoint.
+  const boundTaskId = taskId || (branchRecord && String(branchRecord.branch || "") === ref ? codeTaskId(branchRecord.task_id) : "");
+  if (requested || boundTaskId) {
+    if (!boundTaskId) return { ok: false, status: 403, msg: "任务缺少服务端绑定 ID，拒绝启动工作流" };
+    if (branchRecord && String(branchRecord.branch || "") !== ref) return { ok: false, status: 409, msg: "请求分支与当前任务分支记录不匹配，已拒绝启动工作流" };
+    const task = await codeTaskLoad(env, user, repo, boundTaskId);
+    const manifest = task && codeTaskManifestNormalize(task.task_manifest);
+    const checkpoint = task && task.checkpoint;
+    if (!task || String(task.owner_user || "") !== String(user || "") ||
+        String(task.repo || "").toLowerCase() !== repo.toLowerCase() || String(task.task_id || "") !== boundTaskId ||
+        !manifest || !checkpoint || Number(checkpoint.version) !== 1 ||
+        String(checkpoint.branch || "") !== ref || String(checkpoint.base_ref || "") !== manifest.base_ref ||
+        !/^[0-9a-f]{40}$/i.test(String(checkpoint.base_sha || "")) ||
+        !Object.keys(checkpoint.files || {}).length) {
+      return { ok: false, status: 403, msg: "任务、仓库、分支、Manifest 或检查点未形成一致的服务端授权绑定，已拒绝启动工作流" };
+    }
+    taskId = boundTaskId;
   }
   return { ok: true, repo, ref, task_id: taskId || codeNewTaskId() };
 }
