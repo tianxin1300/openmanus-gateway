@@ -2047,3 +2047,12 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 本次只读检查 main `2d567169d886009aaacc7e5a644d92264b0ecb0d` 的 `worker.js`，并将入口/缺口映射写入 `CORE-CAPABILITY-ARCHITECTURE.md` 第 16 节。确认 main 已有 `codeTaskRecord()`/`codeTaskLoad()`、`codeWorkflowContext()`、Manifest/Checkpoint、Verification Result/Delivery Evidence、`codeRunnerLockCall()`、`codeTaskPhase()` 和 owner/显式确认门禁；测试入口包括 task lineage、task workflow context、Manifest、checkpoint rollback、Workbench behavior/acceptance、secret isolation。
 
 源码同时确认：当前 task events 仍是 `type/at` 记录，run 关联主要使用 request_id/run_id；尚未证实完整统一 event_id、correlation_id、稳定 Actor/authorization_context、一次性 approval_id 与服务端状态迁移校验。故当前状态为 `IMPLEMENTATION_MAPPED / REMEDIATION_IN_PROGRESS`，不是 VERIFIED。详细路径与边界见 CORE 第 16 节。本次没有执行测试或改动 Worker。
+
+
+## 2026-12-04 — PR #407 当前 HEAD 复核（追加快照）
+
+- 本次只读复核时 main 为 `2d567169d886009aaacc7e5a644d92264b0ecb0d`；PR #407 分支 `docs/dependency-isolation-policy-20261204` 的被检查 HEAD 为 `06c9dfe6eebeaf31f18e1bf9aedb437eb78bf9c2`，比较结果 120 commits ahead / 0 behind，21 个 Markdown 文档路径变更，PR 仍为 Open Draft，GitHub 报告 mergeable=true。
+- 精确 HEAD 的 pull_request Actions 查询返回空列表；没有当前 HEAD 的 Actions 运行证据。旧 Run、其他 SHA 的结果均不得替代。GLOBAL_INSTALLATION_FREEZE 生效期间不触发安装型 CI/Preview；本项安装依赖型验证记为 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`，不是 PASS。
+- 本次核对确认 #407 的变更文件均为 Markdown 文档；没有因此推断运行时代码已验证，也没有合并、改 main、修改 Worker/Workflow/Secrets 或触碰 Cloudflare/生产资源。
+- 发现本文件前一张 #407 状态表仍记录旧 HEAD `4e6a9de24f8ed20a154030a9fad8c0e1e2d86582`，与本次 GitHub 实际 HEAD 不一致。此追加快照优先用于本次复核之后的状态判断；历史快照保留，不覆盖历史事实。
+- 处理结论：#407 不能标记为完整验收通过或据此合并；继续对 21 个文档变更做静态内容、相对链接、规则一致性审查。若发现可独立修正项，仍在该文档分支最小修复，并继续遵守安装冻结，不为追求绿叉触发被禁止的工作流。
