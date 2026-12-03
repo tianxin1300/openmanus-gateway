@@ -707,7 +707,7 @@ Agent Infrastructure 五阶段是产品战略路线，不属于本文件的十�
 ### 当前状态校正（以本节为最新快照）
 
 - PR #385 已合并 main，merge SHA：48baf5f27e503c0c17d0d221f81226b7070b38c3。它完成 AgentOS 工具 Capability/参数与 Dify 身份边界的一部分，不等于 Workbench 第 3 项整体核销。
-- PR #399 当前为 Draft，分支 audit/tool-policy-task-scope-20261203，head SHA：c4054d6a35e3449688f36f5a6ef1c6007e70eb8e。目标是补齐 Workbench task_id 与 owner/repo/ref/Manifest/checkpoint 绑定、HTTPS api.github.com 目的地限制及反绕过测试；Node/Build 与隔离 Worker/runtime 证据尚待完成。
+- PR #399 当前为 Draft，分支 audit/tool-policy-task-scope-20261203，head SHA：a4c6b1d5543d67117507da5ece135401b96c2f8f。目标是补齐 Workbench task_id 与 owner/repo/ref/Manifest/checkpoint 绑定、HTTPS api.github.com 目的地限制及反绕过测试；最新 head 对应 test-project Run 47116327925 当前 in_progress，尚无最终结论，隔离 Worker/runtime 证据尚待完成。
 - **既有十项计数保持 2/10 已核消、8/10 整改中；第 3 项仍为整改中。** 不因 PR #385 合并、PR #399 创建或本架构文档新增而改变。
 - PR #399 的测试未运行、失败、skipped 或只有 Mock 证据，均不能核销第 3 项；必须以最新完整 SHA、完整任务级 repo/ref/path/network 矩阵和真实隔离 Worker 反绕过证据为准。
 - 本次仅增加架构映射与状态校正，不改 worker.js、前端、工作流、Secrets、KV/DO 或生产资源。
