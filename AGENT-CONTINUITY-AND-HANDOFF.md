@@ -25,14 +25,16 @@ Shared foundations include Agent/Capability registries, task scheduler, runtime 
 
 ## 2. Priority and sequencing
 
-- **P0:** finish current AgentOS/Gateway/Workbench foundations and establish the Unified Agent Execution & Audit Protocol (UEAP) in real execution paths.
-- **P1:** AI Team Orchestrator — task decomposition, agent assignment, handoff, coordination and cross-checking.
-- **P2:** Model & Runtime Gateway.
-- **P3:** Tool Hub.
-- **P4:** Workflow Engine.
-- **P5:** Trust & Governance productization; security controls are mandatory from P0, not deferred.
-- **P6:** Knowledge & Observability.
-- **P7:** open protocols, extension and ecosystem.
+- **P0 — existing commitments closure:** finish and evidence existing AgentOS, Gateway, Workbench and historical commitments; close each accepted item against its existing denominator rather than expanding P0 indefinitely.
+- **P1 — AI Team Orchestrator:** current main product. P1 is complete only after both gates pass: **P1-A** real read-only Planner → Executor → Reviewer → Orchestrator collaboration using at least two distinct model IDs, structured handoff, independent Reviewer rejection, bounded stop and real-model evidence; **P1-B** after P1-A, one user-authorized real task change within Workbench Manifest/`allowed_paths`, server-side permissions and approval gates, independently verified with Diff/test/delivery evidence. P1-A alone is not P1 complete.
+- **P2 — Model & Runtime Gateway:** official account authorization, model/provider and Runtime access, routing and bounded fallback.
+- **P3 — Tool Hub:** tool discovery, provenance, installation/connection lifecycle and authorization management; installation remains frozen until the user explicitly releases the global freeze.
+- **P4 — Workflow Engine:** unified task orchestration, state, pause/resume/cancel, idempotency and recovery.
+- **P5 — Trust & Governance:** productize unified permissions, approvals, audit and policy enforcement; security controls remain mandatory from P0 across every phase.
+- **P6 — Knowledge & Observability:** shared team memory, traceability, evidence and runtime observability.
+- **P7 — open infrastructure and ecosystem:** Manifest, Registry, A2A/protocol interoperability and Agent Network as long-term foundations driven by real P0–P6 needs.
+
+This P0–P7 sequence is the only global priority system and follows `CORE-CAPABILITY-ARCHITECTURE.md`. Module-specific acceptance IDs (Workbench 14 items, hard-constraint audit, AgentOS UCK, Audit Core and UEAP) retain their own denominators and namespaces. AgentOS is one Agent's cognitive core; UEAP is the shared execution/handoff contract; Audit Core records facts; none of them replaces AI Team Orchestrator.
 
 Build one end-to-end vertical slice first, then extend the shared contracts. Do not implement all eight modules as disconnected feature silos.
 
