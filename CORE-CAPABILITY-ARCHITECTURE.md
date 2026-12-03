@@ -112,3 +112,12 @@ Trust & Governance 与 Knowledge & Observability 横切所有环节。任何模�
 5. 形成带文件路径、函数名、测试名、SHA、Actions/真实运行证据的 H0 完整盘点，再提出最小实现任务。
 
 **本轮初盘不触碰 Worker、Secrets、Workflow、KV/DO 或生产资源；不合并 PR #396。**
+
+
+## 10. H0 初盘补充：已合并能力与工具策略（2026-12-03）
+
+- **PR #377 已合并**（merge SHA `90e5113ef83fc1264dfae59f3e9ce7f21c60431a`）：共享认知上下文 `agentContextBuild()` 已进入 main，覆盖网页主聊天、Code Mode/Code Assist 的共享上下文切片；测试覆盖上下文预算、脱敏、身份/仓库隔离。它不代表 Dify、Feishu、Issue/Cron 等所有入口已统一，也不代表全入口真实模型验收通过。
+- **PR #385 已合并**（merge SHA `48baf5f27e503c0c17d0d221f81226b7070b38c3`）：main 已有 `fsToolPolicyCheck()` 与 `AGENT_TOOL_CAPABILITIES`，对登记工具、参数契约、Bearer 身份和 Dify adapter 信任边界执行服务端门禁。最新 PR head `a3076e351049111d1a5bb44c6fc253dfab7c4fae` 的 `test-project` Run `46999065895` 全部 required steps 成功，包括 Node、Build、Pages Preview、iPhone 14 Chromium/WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit、GitHub lifecycle、Workbench merge transaction 和 secret-canary。此前 code head `5cd0a98475256ce9eac620f7fb415af3f8c57ac5` 的 Run `46996760865` 记录 818/818 Node tests。
+- **Tool Hub 状态校正**：main 已有 Dify/Agent 工具 API、`AGENT_TOOL_CAPABILITIES` 与 `openmanus_tools.yaml` OpenAPI 工具描述；这些属于可调用工具面与能力门禁，不等于通用 Tool Hub。当前仍未确认用户可浏览的统一工具目录、跨 Runtime 安装器、版本/许可证/制品校验、连接生命周期管理和统一撤权 UI。
+- **Trust & Governance 状态校正**：已具备一部分工具参数/身份/能力门禁；仍需核实完整嵌套 schema、任务级 repo/ref/path/network scope、运行时隔离、一次性破坏性动作授权、统一审计查询和跨 Agent 撤权。
+- **下一步**：继续 H0 对所有开放 PR/分支做去重和状态核验，再进入 P1 最小双 Agent/Runtime 协作闭环。PR #371 已由 #377 替代，不独立搬运；不要重复合并已进入 main 的 #377/#385 能力。
