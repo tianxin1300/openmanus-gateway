@@ -39,7 +39,7 @@
 
 # PROJECT-MEMORY
 ## Cloudflare Actions 权限：**已授权**
-> # **仓库已授权 GitHub Actions 使用 Cloudflare API Token 与 Account ID Secrets，且 Cloudflare 构建权限已授权。** 凭据位于 GitHub → Settings → Secrets and variables → Actions，由指定工作流按步骤注入；Token 明文不得进入源码或日志。工作流位置、用途和作用范围统一见 [CLOUDFLARE-ACTIONS-AUTHORIZATION.md](./CLOUDFLARE-ACTIONS-AUTHORIZATION.md)。
+> # **仓库已授权 GitHub Actions 使用 Cloudflare API Token 与 Account ID Secrets，且 Cloudflare 构建权限已授权。** 凭据位于 GitHub → Settings → Secrets and variables → Actions，由指定工作流按步骤注入；Token 明文不得进入源码或日志。本节是 Cloudflare Actions 授权与 Secret 注入规则的唯一权威来源；每个 workflow 的 permissions、Secret 注入步骤和目标环境仍须逐个核验。
 
 
 ## 项目与协作约定
@@ -236,9 +236,9 @@
 
 ---
 
-## 2026-12-03 战略方向同步（补充，不覆盖历史验收记录）
+## 2026-12-03 历史战略讨论：Agent Protocol Layer 长期愿景（已被后续主次关系确认细化）
 
-聚合体长期定位调整为 **Agent 世界的 Git + GitHub Protocol Layer**：让不同开发者、模型和 Runtime 的 Agent 能被描述、发现、授权、调用、协作与验证。执行原则是 **短期做标准、中期做协作、长期形成开放 Agent Network**，而不是先建 Agent 商店。
+**历史口径，不再单独定义当前主产品或全局优先级。** 本节提出的“Agent 世界的 Git + GitHub Protocol Layer”保留为聚合体的长期基础设施愿景：让不同开发者、模型和 Runtime 的 Agent 能被描述、发现、授权、调用、协作与验证。它不是与 AI Team Orchestrator 并列的第二个主产品。用户于 2026-12-04 确认：**AI Team Orchestrator 是当前唯一主产品；Agent Protocol Layer/Agent Infrastructure 是由真实协作需求驱动的长期底层能力，映射全局 P7。** 后续五阶段仅作为该长期底座的技术演进内容，执行优先级服从 CORE-CAPABILITY-ARCHITECTURE.md 的 P0–P7。
 
 五阶段路线与验收门槛以 [AGENT-INFRASTRUCTURE-ROADMAP.md](./AGENT-INFRASTRUCTURE-ROADMAP.md) 为统一规划来源：
 1. Agent Manifest 与 Capability Schema：统一身份、版本、能力、权限、输入输出和 Runtime 描述。
@@ -256,6 +256,15 @@
 
 ---
 
+## 2026-12-04 用户确认：AI Team 全局 P1 双门槛核销
+
+全局 P1 必须同时通过 P1-A 与 P1-B，缺一不可：
+- P1-A：至少两个不同 model ID 的 Agent 完成真实 Planner → Executor → Reviewer → Orchestrator 只读协作闭环，具备结构化 handoff、独立 Reviewer 拒绝能力、有限停止和真实模型证据；不得调用写工具、修改仓库或部署。
+- P1-B：P1-A 通过后，在用户明确授权、Workbench Manifest/allowed_paths、服务端权限和审批门禁范围内，完成至少一个真实任务变更，并由独立 Reviewer/Tester 验证，保留 Diff、测试与交付证据。
+- 只通过 P1-A 只能记为“协作规划能力通过”，不能记为“AI Team P1 完成”。
+- P1-B 复用 P0 已验收的 Workbench 14 项，不重复计算或更改其分母；合并和生产部署继续遵循独立人工审批。
+- UEAP-U1（Workbench 端到端试点）为 P1-B 提供执行契约与证据链基线；UEAP-U2 将 UEAP 接入 Team Orchestrator。UEAP 专项编号与全局 P1-A/P1-B 分开核销。
+
 ## 2026-12-03 战略纠偏：AI Team 是主产品，Agent Infrastructure 是长期底座
 
 本节明确覆盖本文件此前追加的“Agent Infrastructure 是产品主线/近期首要战略工作”表述；此前内容保留为历史讨论记录，不再作为当前执行优先级。
@@ -264,7 +273,7 @@
 
 主次关系：AI Team 是面向用户的价值与产品主线；AgentOS 是单个 Agent 的认知内核；Gateway/Router/Runtime 是接入与执行底座；Workbench 14 项是首个真实执行场景并独立验收；Agent Manifest、Capability、ACP/A2A 互操作、Registry、Scheduler 与 Agent Network 从真实协作需求中逐步沉淀，属于长期基础设施路线。
 
-当前路线：P0 收尾现有 AgentOS/Workbench 与既有承诺；P1 盘点现有连接器并验证官方 OAuth/API Key/本地 CLI 或 Runtime 接入；P2 做至少两个不同模型或 Agent/Runtime 的真实协作闭环；P3 补团队记忆、权限、审计、取消、恢复、成本和人工审批；P4 抽象 Manifest/Capability/互操作协议；P5 再评估 Registry、开放网络和 Marketplace。
+全局建设优先级唯一服从 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的 P0–P7：P0 既有底座收尾；P1 AI Team Orchestrator（连接能力盘点为必要前置/并行工作）；P2 Model & Runtime Gateway；P3 Tool Hub；P4 Workflow Engine；P5 Trust & Governance 产品化；P6 Knowledge & Observability；P7 开放基础设施与生态。此为用户于 2026-12-03 明确确认的唯一全局路线。
 
 连接边界：网页订阅（如 Plus/Pro）不自动等于第三方 API 权限。必须区分官方 OAuth、官方 API、CLI 订阅认证和本地 Runtime；逐供应商验证支持方式、计费、权限与条款。不得把浏览器 Cookie、网页会话或密码当通用 API。
 
@@ -311,3 +320,57 @@
 - #361 Owner-only production deploy gate 尚未进入 main，2 ahead / 36 behind，验证 pending；后续先基于最新 main 审查，不触发生产部署。
 - #363 是 Draft 只读健康诊断；#328/#324/#296 是明显落后的文档 PR。只提取仍有效且未记录的证据，不覆盖当前权威文档。
 - H0 初盘/去重记录见 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md)；当前主线仍是 AI Team Orchestrator。
+
+
+---
+
+## 2026-12-04 全仓统一规则：外部依赖与基础设施阻塞隔离
+
+本文件与全仓统一规范 [ENGINEERING-DEPENDENCY-ISOLATION.md](./ENGINEERING-DEPENDENCY-ISOLATION.md) 同步生效。**非必要外部服务和基础设施不得成为 P0–P7 架构建设的总开关**：整体闭环前，Cloudflare KV 真实配额、Durable Objects 真实命名空间/远程资源及非必要远程部署统一延期；开发优先使用本地 Runtime、可替换 Adapter、确定性 Mock/Fake 和本地持久化。模型供应商限流、第三方 API 凭据/配额、GitHub Actions 额度、网络/VPN、远程 Preview/设备环境等也按 L0 核心逻辑、L1 模拟集成、L2 真实服务集成、L3 最终远程/生产验收分级处理。外部条件受阻只标记对应验收为 BLOCKED_EXTERNAL_DEPENDENCY（可细分 BLOCKED_QUOTA 等），必须继续所有独立可推进任务，不得反复消耗额度重试。
+
+**不得忽略核心语义：** 身份授权、审批、关键状态持久化、并发锁、幂等与恢复、Manifest/Checkpoint、验证与交付证据、统一审计、隐私和密钥保护仍须实现并测试。本地/Mock 通过与真实远程通过严格区分；LOCAL_PASS/MOCK_PASS 不等于 REMOTE_PASS，SKIPPED 不算通过。本规则不改变既有安全门禁、验收分母、冻结项或生产部署授权。
+
+
+---
+
+## 2026-12-04 — 全部开放 PR 分支统一 Agent 认知
+
+- 根目录 `AGENTS.md` 是所有代码 Agent 的强制入口；`.github/copilot-instructions.md` 指向同一规则；`AGENT-CONTINUITY-AND-HANDOFF.md` 维护项目快照和统一交接格式。
+- 已把三份文件同步到核对时全部 10 个开放 PR 分支（#296、#319、#324、#328、#355、#361、#363、#399、#403、#407），并逐个验证文件存在。不要盲目修改关闭/历史/自动生成分支。
+- 所有 Agent 开工前必须查当前 main/branch SHA、开放 PR、历史验收和重叠实现；一个任务明确一个 owner；交接包含完整证据和单一下一步。
+- 统一生命周期为 RECEIVED → CONTEXT_RECONCILED → PLANNED → ASSIGNED → EXECUTING → VERIFYING → APPROVAL_PENDING（如需）→ DELIVERED → RECORDED。
+- 这只是统一指令与交接认知的文档/分支同步，不代表运行时 UEAP 已在全部入口实现。PR #397 已合并；PR #403 仍是 Workbench 试点，其他 AgentOS/Orchestrator/Tool/Model/Workflow/Knowledge 入口需逐项接入。
+- 新分支应从已包含统一入口的 main 创建；旧分支恢复工作前同步根目录 Agent 指令与项目交接文件。外部依赖按 ENGINEERING-DEPENDENCY-ISOLATION.md 隔离，不能阻塞独立任务。
+
+
+---
+
+## 2026-12-04 — 主 GPT 跨 ChatGPT 对话分支工作交接
+
+用户确认的统一对象是：主 GPT 在不同 ChatGPT 对话分支里分别推进同一个 GitHub 项目时，各工作进程必须共享项目认知、唯一任务 owner、进度账本、授权边界、验收证据和交接规范。不能把这项需求误解为仅统一 GitHub Copilot/代码 Agent。
+
+权威规范为 `GPT-CONVERSATION-WORKSTREAM-PROTOCOL.md`。每个对话是同一项目的 bounded workstream；GitHub 仓库是持久化跨对话记忆/交接桥梁。对话开始或恢复前，先读取规范、AGENTS、handoff、ACCEPTANCE、PROJECT-MEMORY，刷新 main/PR/branch 完整 SHA、开放 PR、Actions 证据，并检查唯一 owner 和重复工作。统一活动 workstream register 只维护在 `AGENT-CONTINUITY-AND-HANDOFF.md`，不得再造平行台账。
+
+跨对话不假设自动共享未写入的聊天上下文；接手方必须独立核验 GitHub 事实。任务完成、测试通过、合并、部署和线上健康分别记录。此协议是文档与操作规范，不代表平台已有跨聊天实时通信，也不代表运行时 UEAP 已完成。
+
+
+## 2026-12-04 — 全局架构差距矩阵与 GLOBAL_INSTALLATION_FREEZE
+
+用户确认：本轮只推进文档，不运行安装；全局冻结安装/环境变更，但继续只读代码与历史证据盘点及 Markdown 治理。
+
+- `CORE-CAPABILITY-ARCHITECTURE.md` 是八大模块目标架构及全局差距/成熟度初判的唯一上位文档；`ACCEPTANCE.md` 记录逐项验收证据；`PROJECT-MEMORY.md` 记录长期决策/约束；`AGENT-CONTINUITY-AND-HANDOFF.md` 是唯一活动 workstream register。不得再维护平行的全局架构差距矩阵。
+- 当前八大模块均不能仅凭已有代码/PR 合并宣称 ARCHITECTURE_ACCEPTED。成熟度必须按 PLANNED → PARTIAL → IMPLEMENTED → VERIFIED → ARCHITECTURE_ACCEPTED 逐级核销；外部阻塞独立记录。
+- **GLOBAL_INSTALLATION_FREEZE（2026-12-04 起生效，直到用户明确解除）：** 不执行依赖/浏览器/系统安装，不新增依赖/lockfile，不触发会隐式安装依赖的 Actions/CI/Preview。只读源码、GitHub 历史、PR、Actions 历史核对和 Markdown 文档治理允许继续。安装依赖型验收标记 BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE，不得记为 PASS。
+- 冻结对所有 ChatGPT 对话分支、Agent、PR、工作流生效；任何局部分支不得自行解除。此冻结不等于停止架构盘点，也不授权改 main、Worker、Secrets、冻结工作流、生产资源或合并。
+- 本轮矩阵的初判继承主支 H0 盘点与历史证据；没有逐文件核验的内容必须标记待审计，不得写成代码事实。
+
+
+## 2026-12-04 — AI Team 架构文档合并与全局安装冻结执行口径
+
+- PR #397 的核心能力架构与 AI Team/UEAP 设计文档已进入 main，merge SHA `2c46e8838bfc5dc8b6cb91649eec8a6ec62a4710`。PR #396 的旧状态仅保留历史记录，不再作为当前工作项。
+- 当前全仓文档治理工作由 PR #407（`docs/dependency-isolation-policy-20261204`）承载；基线 main SHA `2d567169d886009aaacc7e5a644d92264b0ecb0d`，核对时 102 ahead / 0 behind。PR 保持 Draft，不把分支领先误报为合并。
+- PR #407 Run `47149945175` 已取消，已执行步骤的成功结果仅限于各自步骤；iPhone 13 Pro WebKit 取消，iPad 9、GitHub lifecycle、Workbench merge transaction 跳过，整体不通过完整验收门槛。
+- GLOBAL_INSTALLATION_FREEZE 期间只允许只读源码/历史/PR/测试映射和 Markdown 文档治理；不得触发会安装依赖、浏览器或系统组件的 Actions/CI/Preview，不得新增依赖或 lockfile。安装依赖型验证记为 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`，不能记 PASS。
+- 外部 KV/DO 配额及远程 Worker/Preview 资源在整体架构接近闭环前按 L2/L3 延后；继续实现并验证本地核心语义，尤其身份、权限、审批、持久化语义、锁、幂等、恢复、Manifest/Checkpoint、审计和密钥保护。
+- P1-A 双模型只读协作、P1-B 授权下真实交付尚未完成；必须先核对现有 PR/分支和 main，避免重复创建 Orchestrator、模型目录、任务存储或审计存储。
+

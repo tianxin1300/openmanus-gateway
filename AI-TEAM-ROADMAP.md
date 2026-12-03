@@ -24,34 +24,30 @@
 
 ## 3. 分阶段路线
 
-### P0.5：Tool Hub 工具供给与治理入口（规划）
-在 AI Team 主线中并行定义 Tool Hub：先做 H0 仓库现状盘点，再做精选目录、受控安装/连接/授权，最后让 Orchestrator 按 Capability 与权限策略选择工具。详细范围、安装生命周期和验收门槛见 [TOOL-HUB-ROADMAP.md](./TOOL-HUB-ROADMAP.md)。Tool Hub 是团队工具层，不是开放 Agent Marketplace；下载、安装、连接、授权必须分开处理。
+### 全局阶段映射（已由用户确认，取代本文件旧 P0.5/P0–P5 编号）
 
-### P0：收尾当前底座与既有承诺
-继续完成现有 AgentOS、Gateway/Router、Worker Runtime、Workbench 14 项及既有 PR 的核验。历史验收必须按 SHA、Actions、Preview 和真实运行分别记录；取消、跳过、外部配额阻塞不能算通过。新战略不推翻已完成实现，也不改变现有硬约束。
+本文件是 AI Team 主产品专项路线，阶段内容必须映射到全局唯一 P0–P7。下列旧阶段编号停止作为全局优先级使用；历史提交和验收 ID 保留原样，不改写历史。
 
-### P1：连接能力盘点与接入验证
-盘点当前 Gateway、Router、模型适配器、账号授权、本地 CLI/Agent Runtime。建立供应商接入矩阵，逐项标注官方 OAuth、官方 API Key、本地 CLI/Runtime、模型可用性、权限范围、计费/订阅差异、条款和失效风险。优先复用现有实现，不维护第二套模型清单。
+| 全局优先级 | 本路线中的工作 | 说明 |
+|---|---|---|
+| P0 | 收尾现有 AgentOS、Gateway/Router、Worker Runtime、Workbench 14 项及既有承诺 | 只核销已承诺范围，不借 P0 无限扩张 |
+| P1 | AI Team Orchestrator 最小真实协作闭环 | 连接能力盘点是 P1 的必要前置/并行工作，不得成为延期理由 |
+| P2 | Model & Runtime Gateway | 供应商授权、模型/Runtime 能力发现、统一调用、路由和故障处理 |
+| P3 | Tool Hub | H0 现状盘点可在 P0/P1 并行；目录、安装、连接、授权和生命周期产品化属于 P3 |
+| P4 | Workflow Engine | 任务队列、状态机、检查点、取消、幂等、恢复和调度 |
+| P5 | Trust & Governance 产品化 | 安全底线从 P0 起横切所有阶段；P5 是治理能力系统化，不是安全起点 |
+| P6 | Knowledge & Observability | 团队记忆、轨迹、质量、成本和交付追踪 |
+| P7 | 开放基础设施与生态 | Manifest、Capability、ACP/A2A、Registry、联邦和 Marketplace 等长期方向 |
 
-### P2：最小可用 AI Team
-先完成至少两个不同模型或不同 Agent/Runtime 的真实协作闭环：
-1. 用户给出具体任务和验收标准；
-2. Orchestrator 生成有限、可审查的任务计划；
-3. 不同 Agent 按角色执行并共享被授权的上下文；
-4. Agent 之间结构化交接，记录状态、结果和错误；
-5. 至少一次独立互审或验证；
-6. Orchestrator 汇总并交付，失败时有限重试或请求用户决策。
+AI Team 最小协作闭环属于全局 P1：用户给出任务和验收标准；Orchestrator 生成有限可审查计划；至少两个不同模型/Agent/Runtime 按角色执行并结构化交接；完成独立互审或验证；汇总交付，失败时有限重试或请求用户决策。验收必须是真实端到端调用与任务交付，不能以静态图、模拟响应或多模型并列展示代替。
 
-验收必须是真实端到端调用与任务交付，不以静态架构图、模拟响应或单纯多模型并列展示代替。
+连接能力盘点（原本独立编号）并入 P1 的前置/并行工作，同时为 P2 提供接入事实：盘点 Gateway、Router、模型适配器、官方 OAuth/API Key、本地 CLI/Runtime；逐项记录供应商支持范围、权限、计费/订阅差异、条款和撤销机制。不得维护第二套模型清单。
 
-### P3：团队运行治理
-补齐统一任务状态、团队记忆、权限与上下文隔离、可取消、检查点、有限重试、失败恢复、人工审批、成本/延迟观测、审计与可复现验收。默认最小权限；高影响外部操作必须有审批门槛。
+Tool Hub 只把 H0 只读现状盘点作为可提前执行的准备工作；H1–H3 等工具目录、安装、连接、授权和生命周期能力统一归入全局 P3。不得把 H0 盘点完成误报为 P3 已实现。
 
-### P4：从协作中沉淀基础标准
-根据 P2/P3 的真实工作流抽象 Agent Manifest、Capability Schema、Invocation、Lifecycle、Trust 与互操作契约。优先复用 MCP、A2A 等已有标准；只有发现真实互操作缺口才定义聚合体扩展或 ACP 工作草案。
+团队记忆、权限、审计、取消、恢复、成本和审批分别按其实际能力映射到 P4/P5/P6；安全、默认拒绝、最小权限、密钥保护、审计和停止条件从 P0 起就是所有阶段的强制门槛。
 
-### P5：开放生态
-在真实第三方用户、Agent 和跨组织协作需求出现后，再推进 Registry、跨平台联邦、信誉/发布目录与商业化。Marketplace、Agent Store、10,000 Agent 注册量或并发压测均为长期选项，不是当前承诺。
+Manifest、Capability 和互操作协议只在真实 P1–P6 工作流形成稳定需求后，作为 P7 长期底座抽象；Registry、开放网络、Agent Store 和 Marketplace 不得提前抢占主产品资源。
 
 ## 4. 连接方式与合规边界
 
@@ -106,9 +102,13 @@ AgentOS 是单个 Agent 的认知内核，不等于团队编排器；Workbench 1
 
 H0 main 源码初查尚未发现 Team Orchestrator、团队任务状态或结构化 Agent handoff 实现。现有 `runWorkChat()` 是单 Agent 工具循环；`codeLLM()` 是现有 provider/model 顺序轮换；`fsLLMMsgs()` 是多供应商并发尝试并返回首个有效结果。它们是可复用底座，不等于 AI Team。
 
-### 首个可验收目标
+### P1 两道必过门槛
 
-围绕一个用户任务，完成 **Planner → Executor → Reviewer → Orchestrator 汇总** 的只读闭环，至少调用两个不同模型（记录精确 provider/model），共享同一份经 `agentContextBuild()` 过滤的上下文，并将每一步输入/输出/状态/失败原因组成可追踪交接记录。
+全局 P1 必须同时通过 P1-A 与 P1-B 才能核销。P1-A 通过只代表协作规划能力通过，不代表 AI Team P1 完成。
+
+**P1-A：** 围绕一个用户任务，完成 **Planner → Executor → Reviewer → Orchestrator 汇总** 的只读闭环，至少调用两个不同模型（记录精确 provider/model），共享同一份经 `agentContextBuild()` 过滤的上下文，并将每一步输入/输出/状态/失败原因组成可追踪交接记录。只生成执行方案/补丁建议，不调用写工具、不改文件、不部署。
+
+**P1-B：** P1-A 通过后，在用户明确授权、Workbench Manifest/allowed_paths 和服务端权限门禁内，完成至少一个真实任务变更；由独立 Reviewer/Tester 按用户验收标准验证，保留 Diff、测试和交付证据。复用 P0 已验收的 Workbench 14 项，不重复计算其分母；合并和生产部署仍受独立人工审批约束。
 
 ### 强制边界
 
@@ -128,4 +128,13 @@ H0 main 源码初查尚未发现 Team Orchestrator、团队任务状态或结构
 5. 单测验证模型多样性、路由、上下文隔离、schema、停止条件；隔离 Preview 用两个可用模型做真实模型验收。
 6. 首期只读，验证工具调用计数为 0、KV/DO 写入为 0、生产资源访问为 0。
 
-此切片通过后，再进入 P1-B：在用户授权和 Workbench scope 内执行一个真实任务；不得跳过独立验证与人工合并门槛。
+P1-A 通过后才进入 P1-B；P1-A 与 P1-B 均通过才可宣布全局 P1 完成。不得跳过独立验证与人工合并门槛。
+
+
+---
+
+## 2026-12-04 全仓统一规则：外部依赖与基础设施阻塞隔离
+
+本文件与全仓统一规范 [ENGINEERING-DEPENDENCY-ISOLATION.md](./ENGINEERING-DEPENDENCY-ISOLATION.md) 同步生效。**非必要外部服务和基础设施不得成为 P0–P7 架构建设的总开关**：整体闭环前，Cloudflare KV 真实配额、Durable Objects 真实命名空间/远程资源及非必要远程部署统一延期；开发优先使用本地 Runtime、可替换 Adapter、确定性 Mock/Fake 和本地持久化。模型供应商限流、第三方 API 凭据/配额、GitHub Actions 额度、网络/VPN、远程 Preview/设备环境等也按 L0 核心逻辑、L1 模拟集成、L2 真实服务集成、L3 最终远程/生产验收分级处理。外部条件受阻只标记对应验收为 BLOCKED_EXTERNAL_DEPENDENCY（可细分 BLOCKED_QUOTA 等），必须继续所有独立可推进任务，不得反复消耗额度重试。
+
+**不得忽略核心语义：** 身份授权、审批、关键状态持久化、并发锁、幂等与恢复、Manifest/Checkpoint、验证与交付证据、统一审计、隐私和密钥保护仍须实现并测试。本地/Mock 通过与真实远程通过严格区分；LOCAL_PASS/MOCK_PASS 不等于 REMOTE_PASS，SKIPPED 不算通过。本规则不改变既有安全门禁、验收分母、冻结项或生产部署授权。

@@ -16,33 +16,35 @@
 
 近期不以 Marketplace、Agent Store、商业化或 10,000 Agent 压测为目标。10,000 注册身份、活跃 Agent 和同时执行任务是不同容量指标，不能混为一谈。平台不强制第三方使用聚合体模型，也不强制第三方 Agent 运行在聚合体自有服务器。
 
-## 3. 五阶段建设路线
+## 3. 五阶段建设路线（全局 P7 的内部子阶段，不是全局优先级）
 
-### 阶段 1：Agent 标准（近期首要战略工作）
+本文件只描述全局 P7「开放基础设施与生态」的内部演进顺序。以下“阶段 1–5”是 P7 子阶段编号，不得再写成全局 P1–P5，也不得与 AI Team 的 P0–P7 抢占优先级。只有 P1–P6 的真实协作需求和验收证据证明需要时，才启动对应的 P7 子阶段。
+
+### P7.a：Agent 标准与 Manifest / Capability
 
 定义版本化 Agent Manifest 与 Capability Schema，至少描述稳定 Agent ID、Owner/Publisher、版本与生命周期状态；能力标识、能力版本、输入/输出 Schema；认证方式、调用权限、数据范围与副作用声明；支持的协议版本、Runtime 类型、调用端点或连接方式；超时、并发、幂等、取消和错误语义。
 
-**验收：** 两个独立实现的 Agent 能发布并解析 Manifest；Schema 校验能识别缺失字段、未知版本、能力不匹配和权限声明不完整。此阶段不要求 Marketplace，也不要求大规模调度。
+**验收：** 两个独立实现的 Agent 能发布并解析 Manifest；Schema 校验能识别缺失字段、未知版本、能力不匹配和权限声明不完整。此子阶段不要求 Marketplace，也不要求大规模调度。
 
-### 阶段 2：Agent Registry（注册与发现，不是商店）
+### P7.b：Agent Registry（注册与发现，不是商店）
 
 提供注册、更新、版本管理、注销/停用、能力查询和访问控制。先支持个人、组织和私有空间；公开发现必须有明确发布与授权边界。
 
 **验收：** 第三方开发者可注册自己的 Agent；另一个独立项目可按能力和版本查询，并在授权前不能调用私有 Agent。
 
-### 阶段 3：Agent-to-Agent（真实任务交接）
+### P7.c：Agent-to-Agent（真实任务交接）
 
 定义请求、响应、任务 ID、状态、结果、错误、超时、取消、幂等键、交接上下文和审计记录。调用方必须明确传递任务目标、所需能力、权限范围和验收条件。
 
 **验收：** Research Agent 与 Code Agent 至少来自不同实现或 Runtime，通过协议完成一次真实任务交接；结果结构化、可追踪，权限拒绝和超时路径均有测试。聚合体自有 Agent 互调不能单独作为互操作通过证据。
 
-### 阶段 4：Agent Scheduler（调度与协作）
+### P7.d：Agent Scheduler（调度与协作）
 
 在 Manifest、Registry 和 A2A 生命周期稳定后，再实现能力匹配、依赖规划、队列、并发控制、资源分配、有限重试、检查点、取消、失败恢复、成本计量和死信处理。
 
 **验收：** Architect → Coder → Tester 等至少三个角色 Agent 完成一个真实项目任务；每次分配、交接、失败、恢复和验收均可审计。不得广播任务给所有 Agent，也不得无限重试。
 
-### 阶段 5：Agent Network 生态（长期）
+### P7.e：Agent Network 生态（长期）
 
 当协议已有独立使用者、Registry 有真实 Agent、A2A 有真实工作流后，再评估 Agent 发布目录、评价与信誉、组织协作、跨平台联邦、商业化和 Marketplace。
 
@@ -80,28 +82,14 @@ ACP = Agent Collaboration Protocol（聚合体 Agent 协作协议），目前仅
 - 不强制模型或 Runtime 绑定；提供适配器与兼容层。
 - 任何新能力先检查 main、历史 PR、已有测试和验收证据，再补最小缺口。
 
-## 7. 当前仓库执行顺序
+## 7. 与全局 P0–P7 的关系及启动门槛
 
-### P0：先收尾既有工作，不跳级
+本文件全部属于全局 P7 的长期底层演进方向，不构成当前近期主线。不得把 Manifest、Registry、A2A、Scheduler 或 Agent Network 的研究/实现置于 P0–P6 的当前交付之前。
 
-- AgentOS 当前五层认知内核继续按既有验收矩阵推进。
-- PR #385 代码验收 head 为 5cd0a98475256ce9eac620f7fb415af3f8c57ac5，其完整 test-project Run 46996760865 已通过 818/818 Node tests、Build、四设备 Playwright、GitHub lifecycle、Workbench merge transaction 与 22 个输出文件 secret-canary 扫描；Pages Preview HTTP 200。
-- PR #385 文档 head a3076e351049111d1a5bb44c6fc253dfab7c4fae 的 test-project Run 46999065895 已成功。
-- 独立本地 Workerd Runtime Run 46998530838 为 cancelled，必须重新执行并取得成功证据；不能把取消写成通过。
-- 远程 Worker Preview 曾因 Cloudflare Workers Free 每账户 Durable Object namespace 100 个上限报错 10067；这是平台配额阻塞，不是 JS 编译错误。不要重复创建远程 namespace 或误报为 Worker Runtime 已验收。
-- 上述证据来自 PR #385 的独立分支，不代表该 PR 已合并或生产已部署；合并状态需重新实时核对。
-
-### P1：完成 Agent 标准研究
-
-- 检查仓库已有 Agent、Dify adapter、MCP、工具 schema、身份和权限实现，列出现有能力与缺口。
-- 调研现有开放协议和 Schema 约定，形成兼容性矩阵。
-- 起草 Manifest / Capability Schema 草案和契约测试，不先开发 Marketplace。
-
-### P2：最小 Registry 与跨实现 A2A
-
-- 在标准稳定后实现最小注册/查询 API。
-- 用一个聚合体 Agent 和一个独立第三方 Runtime Agent 做端到端调用。
-- 只有真实跨实现调用成功后，才进入 Scheduler。
+- **P0：** 仅完成既有 AgentOS、Gateway/Router、Worker Runtime、Workbench 14 项和已承诺工作的核销。历史 PR #385、旧 SHA、旧 Run 和 Cloudflare 配额记录保留为历史证据，不作为本文件新的基础设施启动理由；当前状态必须重新核验。
+- **P1–P6：** 先完成 AI Team 主产品协作闭环及其模型/Runtime 接入、工具供给、工作流、治理和知识观测能力。P7 的标准与网络建设只能由这些真实工作流暴露的互操作缺口驱动。
+- **P7 启动门槛：** 先完成只读现状盘点和协议适用性研究；证明现有 MCP/A2A/供应商协议无法覆盖的真实需求；提出最小兼容扩展；取得用户确认后才实现。不得为了协议命名或未来规模提前建设空 Registry、Marketplace 或 Scheduler。
+- 本文件的五阶段只用于 P7 内部排序；不得再把“阶段 1：Agent 标准”称为近期首要战略工作。
 
 ## 8. 统一验收与交付纪律
 
@@ -128,3 +116,12 @@ AI Team 是当前主产品，Agent Infrastructure 是长期底层演进路线。
 本文件涉及的产品/技术/验收内容统一服从 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的八大模块与分阶段路线：AI Team Orchestrator、AgentOS、Tool Hub、Workbench、Model & Runtime Gateway、Workflow Engine、Trust & Governance、Knowledge & Observability。AI Team Orchestrator 是当前产品主线；Agent Infrastructure 是由真实协作需求驱动的长期底层演进方向。
 
 **状态纪律：** 核心架构属于目标规划，不代表相关功能已经实现或验收；各模块现状必须以 main 代码、测试、真实运行和 SHA/Actions 证据核实。安全治理从 P0 起横切所有模块。优先查历史验收、main 与现有 PR/分支，再补真实缺口；通过的改动及时合并，不重复造轮子，不改变 Workbench 14 项及既有硬约束分母。
+
+
+---
+
+## 2026-12-04 全仓统一规则：外部依赖与基础设施阻塞隔离
+
+本文件与全仓统一规范 [ENGINEERING-DEPENDENCY-ISOLATION.md](./ENGINEERING-DEPENDENCY-ISOLATION.md) 同步生效。**非必要外部服务和基础设施不得成为 P0–P7 架构建设的总开关**：整体闭环前，Cloudflare KV 真实配额、Durable Objects 真实命名空间/远程资源及非必要远程部署统一延期；开发优先使用本地 Runtime、可替换 Adapter、确定性 Mock/Fake 和本地持久化。模型供应商限流、第三方 API 凭据/配额、GitHub Actions 额度、网络/VPN、远程 Preview/设备环境等也按 L0 核心逻辑、L1 模拟集成、L2 真实服务集成、L3 最终远程/生产验收分级处理。外部条件受阻只标记对应验收为 BLOCKED_EXTERNAL_DEPENDENCY（可细分 BLOCKED_QUOTA 等），必须继续所有独立可推进任务，不得反复消耗额度重试。
+
+**不得忽略核心语义：** 身份授权、审批、关键状态持久化、并发锁、幂等与恢复、Manifest/Checkpoint、验证与交付证据、统一审计、隐私和密钥保护仍须实现并测试。本地/Mock 通过与真实远程通过严格区分；LOCAL_PASS/MOCK_PASS 不等于 REMOTE_PASS，SKIPPED 不算通过。本规则不改变既有安全门禁、验收分母、冻结项或生产部署授权。

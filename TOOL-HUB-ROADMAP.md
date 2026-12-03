@@ -61,7 +61,7 @@ AI Team 负责“谁来完成任务、如何协作”；Tool Hub 负责“团队
 - 支持禁用、撤销授权、卸载、版本回滚和审计；工具异常时 fail-closed。
 - 不自动运行任意安装脚本；确需执行时展示命令、来源、影响和权限并取得明确确认。
 
-## 6. 分阶段推进
+## 6. 分阶段推进（H0–H3 为 Tool Hub 专项阶段，不是全局优先级）
 
 ### H0：仓库现状盘点（下一步）
 检查 main、现有 PR/分支和代码，盘点工具注册、MCP、连接器、安装/运行机制、权限策略、Secrets 与 UI 入口。输出“已有/部分具备/缺失/不可安全复用”矩阵，注明来源与测试证据，先去重再设计。
@@ -88,7 +88,7 @@ Orchestrator 根据任务需求、工具 Capability、用户授权和策略选�
 
 ## 8. 与 AI Team 路线的关系
 
-Tool Hub 是 AI Team 的工具供给与治理层，不替代 AgentOS、Team Orchestrator、Workbench 或 Agent Infrastructure。MCP 是优先支持的工具互操作方式之一；Agent-to-Agent 与 Tool invocation 不应混为一谈。Agent Registry/Network/Marketplace 仍属于更长期的开放生态，不因建立 Tool Hub 而提前启动。
+Tool Hub 属于全局 P3，是 AI Team 的工具供给与治理层，不替代 AgentOS、Team Orchestrator、Workbench 或 Agent Infrastructure。H0 只读盘点可在 P0/P1 并行执行；H1–H3 仍按 Tool Hub 专项顺序推进，不能作为新的全局 P0.5。MCP 是优先支持的工具互操作方式之一；Agent-to-Agent 与 Tool invocation 不应混为一谈。Agent Registry/Network/Marketplace 仍属于更长期的开放生态，不因建立 Tool Hub 而提前启动。
 
 当前状态：仅完成产品规划定义；H0 仓库盘点尚未开始，H1-H3 均未实现或验收。
 
@@ -107,3 +107,12 @@ Tool Hub 是 AI Team 的工具供给与治理层，不替代 AgentOS、Team Orch
 ## 2026-12-03 — H0 现有工具能力校准
 
 main 已有 Dify/Agent 工具 API、`AGENT_TOOL_CAPABILITIES` 静态能力登记与 `openmanus_tools.yaml` OpenAPI 工具描述（Agent 工具策略已由 PR #385 合并）。这些能力属于现有工具调用接口与服务端门禁，**不等于通用 Tool Hub**：尚未确认跨工具来源目录、许可证/制品校验、通用下载/安装、Runtime 连接生命周期、升级/卸载、用户授权 UI 和统一 Capability Registry。H0 必须复用现有 Agent Tool API/能力登记，不再造第二套工具调用接口。
+
+
+---
+
+## 2026-12-04 全仓统一规则：外部依赖与基础设施阻塞隔离
+
+本文件与全仓统一规范 [ENGINEERING-DEPENDENCY-ISOLATION.md](./ENGINEERING-DEPENDENCY-ISOLATION.md) 同步生效。**非必要外部服务和基础设施不得成为 P0–P7 架构建设的总开关**：整体闭环前，Cloudflare KV 真实配额、Durable Objects 真实命名空间/远程资源及非必要远程部署统一延期；开发优先使用本地 Runtime、可替换 Adapter、确定性 Mock/Fake 和本地持久化。模型供应商限流、第三方 API 凭据/配额、GitHub Actions 额度、网络/VPN、远程 Preview/设备环境等也按 L0 核心逻辑、L1 模拟集成、L2 真实服务集成、L3 最终远程/生产验收分级处理。外部条件受阻只标记对应验收为 BLOCKED_EXTERNAL_DEPENDENCY（可细分 BLOCKED_QUOTA 等），必须继续所有独立可推进任务，不得反复消耗额度重试。
+
+**不得忽略核心语义：** 身份授权、审批、关键状态持久化、并发锁、幂等与恢复、Manifest/Checkpoint、验证与交付证据、统一审计、隐私和密钥保护仍须实现并测试。本地/Mock 通过与真实远程通过严格区分；LOCAL_PASS/MOCK_PASS 不等于 REMOTE_PASS，SKIPPED 不算通过。本规则不改变既有安全门禁、验收分母、冻结项或生产部署授权。

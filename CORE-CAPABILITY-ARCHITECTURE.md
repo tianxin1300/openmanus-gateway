@@ -62,7 +62,7 @@ Trust & Governance 与 Knowledge & Observability 横切所有环节。任何模�
 | 优先级 | 阶段 | 目标 | 验收重点 |
 |---|---|---|---|
 | P0 | 既有底座收尾 | AgentOS、Gateway/Router、Worker Runtime、Workbench 14 项和既有承诺 | 历史验收、SHA、Actions、Preview、真实运行逐项核实 |
-| P1 | AI Team Orchestrator | 任务拆解、角色分工、依赖、交接、互审、停止与交付 | 两个不同模型/Agent/Runtime 的真实端到端协作 |
+| P1 | AI Team Orchestrator | P1-A 双模型只读协作 + P1-B 用户授权下的真实任务交付 | 两道门槛均有当前 HEAD 测试与真实运行证据；只通过 P1-A 不算 P1 完成 |
 | P2 | Model & Runtime Gateway | 合法连接、能力发现、统一调用、路由与故障处理 | 官方授权矩阵、真实调用、限流/超时/撤权测试 |
 | P3 | Tool Hub | 目录、工具生命周期和受控调用 | H0 现状盘点后逐步实现 H1-H3 |
 | P4 | Workflow Engine | 可恢复、可取消、可审计的任务自动化 | 检查点、幂等、失败恢复、停止条件 |
@@ -70,7 +70,18 @@ Trust & Governance 与 Knowledge & Observability 横切所有环节。任何模�
 | P6 | Knowledge & Observability | 团队记忆、轨迹、质量、成本和交付追踪 | 来源/权限隔离、纠错、成本与质量证据 |
 | P7 | 开放基础设施与生态 | Manifest、Capability、Registry、联邦与生态 | 由真实互操作需求驱动，不预先承诺规模 |
 
-安全治理不是等到 P5 才开始；默认拒绝、最小权限、密钥保护、审计、停止条件和反重复执行从 P0 起就是每项功能的强制门槛。Tool Hub 的 H0 是当前可立即执行的盘点任务，不代表 P3 已实现。
+安全治理不是等到 P5 才开始；默认拒绝、最小权限、密钥保护、审计、停止条件和反重复执行从 P0 起就是每项功能的强制门槛。Tool Hub 的 H0 是当前可立即执行的只读盘点任务，不代表 P3 已实现。连接能力盘点是 P1 的必要前置/并行工作，为 P1 协作闭环和 P2 Gateway 提供接入事实，不另设全局优先级。
+
+## 5.1 编号命名空间与全局优先级约束
+
+全局建设优先级只有本文件第 5 节的 P0–P7。专项文档中的局部阶段、成熟度和验收 ID 不得冒充或覆盖全局优先级：
+- Agent Infrastructure 的 P7.a–P7.e 是 P7 内部子阶段。
+- Tool Hub 的 H0–H3 是专项成熟度/实施阶段；H0 盘点可提前进行，不代表 P3 产品化已完成。
+- Audit Core 的 AUDIT-A0–A2 与 UEAP 的 UEAP-U0–U3 是各自专项实施层级。
+- Workbench 的 14 项、十项硬约束及 P2-*/P1-* 测试 ID 是既有专项验收命名空间；编号保留，不映射为全局 P1/P2。
+- ACCEPTANCE.md 中历史测试 ID、PR 编号和 Run ID 均为历史标识，不因全局路线调整而重编号或改变既有验收分母。
+
+所有专项文档必须在首次出现局部编号时说明其命名空间，并链接回本文件；不得另设一套全局 P0–P7。
 
 ## 6. 连接合规边界
 
@@ -84,24 +95,42 @@ Trust & Governance 与 Knowledge & Observability 横切所有环节。任何模�
 
 ## 8. 当前状态与下一步
 
-截至 2026-12-03，本文件是目标架构，不表示八大模块全部存在。当前优先执行 P0 既有承诺收尾，并并行开展 P1/P3 的只读能力盘点。第一份盘点产物应逐模块列出 main/PR/分支中的现有代码、测试和真实运行证据，标注已有/部分具备/缺失/不可安全复用，禁止先开发再查重。
+截至 2026-12-03，本文件是目标架构，不表示八大模块全部存在。当前执行顺序以用户确认的 P0–P7 为唯一全局路线：先核销 P0 既有承诺，同时推进 P1 的连接能力只读盘点与 AI Team 协作设计；Tool Hub H0 只读盘点可并行开展，为 P3 做准备。第一份盘点产物应逐模块列出 main/PR/分支中的现有代码、测试和真实运行证据，标注已有/部分具备/缺失/不可安全复用，禁止先开发再查重。
 
 
 ## 9. H0 仓库现状初盘（main 代码检索，2026-12-03）
 
 > 这是基于 main 代码与测试文件的初步证据盘点，不等于完整代码审计或真实运行验收；后续仍需逐个入口核对实现、权限边界、分支差异和实际运行。
 
-| 能力域 | 已发现的仓库基础 | 初步判断 | 尚需核实/缺口 |
-|---|---|---|---|
-| AgentOS / 记忆上下文 | `agentContextBuild()`、`lmLoad()`、`codeMemoryLoad()`；`tests/agent-context-unification.test.cjs`、`tests/code-memory-isolation.test.cjs`、`tests/agent-conversation-capability.test.cjs` | 已有部分能力与测试 | 入口覆盖并不一致；需逐项核实共享上下文、跨项目隔离、真实模型调用和纠错后的长期保持 |
-| 多步 Agent / 工具调用 | `runWorkChat()`、`FS_TOOLS`、`fsLLMMsgs()`，并有多步工具循环与解析测试 | 已有 Agent 执行基础 | 需盘点工具全量清单、工具授权模型、调用审计、隔离执行和跨 Agent 交接；不能仅凭 MCP 文档提及认定 MCP Runtime 已存在 |
-| Model & Runtime Gateway | `codeLLM()`、`fsLLMMsgs()`、代码模式 provider/fallback 测试 `tests/code-mode-providers.test.cjs` | 已有模型路由/轮换基础 | 官方 OAuth/API/CLI 授权矩阵、本地 Runtime 注册与统一能力发现仍需单独审计 |
-| Workbench | 项目白名单、任务 Manifest、权限确认、临时分支/验证链；`tests/task-manifest.test.cjs`、`tests/code-permission-guard.test.cjs` 等 | 已有较完整工程工作流基础 | 仍按 Workbench 14 项与硬约束审计独立核销；不得将其直接等同于通用 Orchestrator |
-| Workflow Engine | `.github/CRON-ISSUE-AGENT.md`、`.github/workflows/cron-issue-agent.yml`、任务 Manifest/状态相关测试 | 已有特定 Cron/Issue 自动化与任务状态基础 | 通用队列、统一 Scheduler、跨 Agent 检查点/取消/恢复/幂等需核实；当前不能宣称完整通用工作流引擎已完成 |
-| Trust & Governance | owner guard、命令/生产/删除/合并确认、任务路径范围、KV/项目隔离测试 | 已有部分强制策略基础 | 工具级 Capability 授权、全局审计、密钥注入、Runtime 隔离和统一人工审批闭环需进一步盘点 |
-| Tool Hub | 仓库文档与测试中可检索到 MCP/Connector 概念；未在本轮检索中确认通用工具目录/安装器/连接生命周期实现 | 不能认定 Tool Hub 已实现 | H0 继续检查 MCP Server、Connector Registry、安装/升级/卸载、来源/许可证/制品校验与授权 UI 的具体代码位置 |
-| Knowledge & Observability | 用户记忆、项目记忆、任务记录、运行日志和验收文档已有分散基础 | 已有分散式基础 | 团队级事件轨迹、成本/延迟归因、质量评分、统一审计查询和交付追踪需核实 |
-| Agent / Capability Registry | 本轮代码检索未确认可复用的通用 Registry 实现 | 未确认 | 先查现有 schema/adapter/注册表后再决定是否需要建设 |
+**成熟度状态（统一口径）：**
+
+| 状态 | 定义 | 允许的证据 |
+|---|---|---|
+| `PLANNED` | 只有规划/设计，未证明存在可运行实现 | 架构/产品文档 |
+| `PARTIAL` | 已有部分代码或局部入口，但目标能力未闭环 | 代码位置 + 局部测试/历史记录 |
+| `IMPLEMENTED` | 目标范围代码已实现，但尚未完成独立验证或真实场景验收 | 代码审查与实现提交 |
+| `VERIFIED` | 对明确范围、精确 SHA、规定测试和必要运行场景均有证据 | 测试/Actions/Preview/运行证据 |
+| `ARCHITECTURE_ACCEPTED` | 模块目标、接口、治理、跨模块集成、失败恢复、观测与交付均通过架构验收 | 完整追踪矩阵 + 独立验收签署 |
+| `BLOCKED_EXTERNAL_DEPENDENCY` | 仅对应 L2/L3 验收受外部条件阻塞；不阻断独立任务 | 错误/配额/凭据证据 + 可继续工作清单 |
+
+`ARCHITECTURE_ACCEPTED` 不可由 PR 合并、单次 CI 绿灯或负责人主观判断直接赋予。允许同一模块不同子能力处于不同状态；模块总状态按最关键的未完成目标披露，不以平均值掩盖缺口。
+
+### H0 代码与证据差距初判（main SHA: `2d567169d886009aaacc7e5a644d92264b0ecb0d`）
+
+> 以下继承 main 代码与测试检索、历史验收记录及本轮只读盘点；不是逐文件完整审计或真实运行验收。未经当前 SHA 复核的内容保持“初判/待审计”，不得升级为代码事实或通过状态。
+
+| 模块 | 规划目标 | main 已知基础（非完整清单） | 初判 | 主要差距 / 待核销项 | 首要验收方向 |
+|---|---|---|---|---|---|
+| AI Team Orchestrator | 目标理解、计划拆分、角色分配、依赖/并行、结构化交接、互审、冲突协调、取消/恢复、停止条件与交付 | 有单 Agent `runWorkChat()` 工具循环、`codeLLM()` provider/model fallback、`fsLLMMsgs()` 多供应商尝试 | `PARTIAL`（团队编排主体尚未证实） | H0 初查未发现 Team Orchestrator、团队任务状态或结构化 Agent handoff。不得把单 Agent 工具循环/多模型轮换计作多 Agent 团队 | P1-A 双模型只读 Planner → Executor → Reviewer → Orchestrator；不同 model ID、明确 handoff、Reviewer 可拒绝、有限停止；再完成 P1-B 受控真实交付 |
+| AgentOS | 统一身份、上下文、记忆、规划、工具策略、反思恢复与跨入口一致行为 | `agentContextBuild()`、`lmLoad()`、`codeMemoryLoad()`；Web/Feishu 共用部分执行链；Code Mode、OpenAI API、Scheduled Tasks 等有不同程度接入；PR #377/#389 等已合并 | `PARTIAL` | 入口覆盖不等价；记忆读取失败保护、跨入口任务状态/预算/trace/recovery、真实模型纠错保持、Issue/Cron 生命周期仍需核验 | 逐入口映射 Request Envelope、Context、Memory、Tool Policy、Task/Correlation ID、恢复与真实模型验收 |
+| Tool Hub | 工具发现/目录、来源/许可证/版本/制品校验、下载/安装/连接/授权/启停/升级/撤权/卸载 | `AGENT_TOOL_CAPABILITIES`、Dify/Agent Tool API、`openmanus_tools.yaml` OpenAPI 描述、工具策略门禁已存在 | `PARTIAL`（工具调用基础存在；Tool Hub 产品生命周期未证实） | 统一目录、跨 Runtime 连接生命周期、安装/升级/卸载、来源信任、许可证/制品验证、用户授权 UI、统一 Capability Registry 未确认 | H0 对 MCP Server、Connector Registry、安装/连接代码逐项定位；安装操作受 GLOBAL_INSTALLATION_FREEZE 限制 |
+| Workbench | 仓库理解、任务 Manifest、编辑/Git/PR、构建测试、日志诊断、修复、独立预览、多设备 E2E、合并验证和健康检查 | 项目白名单、task_id、Manifest、审核、checkpoint、Preview/验证链及大量 Node/Playwright/E2E 测试；历史 14 项和十项硬约束独立维护 | `PARTIAL`（已有较强基础，不等于全部核销） | 14 项与十项硬约束必须逐项看当前 main 证据；手动任务目标/allowed_paths 的前端显式确认、任务级 scope、UEAP 接入和各项精确 SHA 证据需分别核销 | 只按原验收分母逐项查证；优先审 #355/#399/#403/#319 的独有增量，不重做 main 已有能力 |
+| Model & Runtime Gateway | 合法模型/CLI/OAuth/API 接入、统一能力描述、路由、超时/限流/故障切换、成本延迟观测、Runtime 适配 | `codeLLM()`、`fsLLMMsgs()`、provider/fallback 测试和现有 Gateway/Router | `PARTIAL` | 官方 OAuth/API/CLI 授权矩阵、本地/远程 Runtime Registry、能力发现、统一预算/trace/撤权及真实多 Runtime 调用仍待审计 | 复用现有模型列表与密钥；建立授权矩阵；先 L0/L1 契约测试，再按里程碑做 L2 真实连接 |
+| Workflow Engine | 定时/事件/Webhook、队列、多步状态机、暂停/恢复/取消、checkpoint、幂等、有限重试、补偿与追踪 | Cron Issue Agent、GitHub Actions 调度、Workbench task lifecycle/Manifest/checkpoint 有局部实现 | `PARTIAL` | 特定 Cron/Workbench 工作流不等于通用引擎；跨 Agent Scheduler、统一取消/恢复、幂等键、失败补偿和事件投递边界未闭环 | 统一任务生命周期与 UEAP；以本地确定性测试核验状态/锁/幂等/恢复，不依赖真实 Cloudflare 额度 |
+| Trust & Governance | 身份/租户/项目权限、默认拒绝、密钥安全、隔离执行、审批、审计、成本/速率限制、反死循环、撤权/恢复 | owner guard、工具参数/身份/Capability 门禁、路径/项目隔离、生产/删除/合并确认、secret-canary、审计治理规范 | `PARTIAL` | 全局授权上下文、精确审批绑定、Runtime 隔离、任务级 repo/ref/path/network scope、跨 Agent 撤权、统一 Audit Core/查询/完整性仍需逐项核销 | UEAP/Audit Core 与服务端 fail-closed；越权/绕过/重复副作用负向测试；不能只以文档定义认定运行时已接入 |
+| Knowledge & Observability | 项目/团队记忆、来源追踪、任务历史、Agent 轨迹、模型/工具调用、成本延迟、质量验证、交付物与版本关联 | 用户记忆、项目记忆、偏好、task record、运行日志、Verification Result/Delivery Evidence 与文档记录已有分散基础 | `PARTIAL` | 跨入口事件链/关联 ID 覆盖、统一 Evidence Ledger、成本/延迟归因、质量评分、权限隔离查询、记忆纠错/保留策略尚未闭环 | 以 UEAP 事件字段和证据引用做覆盖率审计；逐入口标记 `LEGACY_UNBRIDGED`，不得虚报统一 |
+
+**初判约束：** 上表是 main 已有 H0 盘点的结构化继承与扩展，不是新一轮逐文件完整审计的最终结论。当前八大模块均不得标为 `ARCHITECTURE_ACCEPTED`。后续只在取得新的代码与测试证据后调整状态。共享 Agent/Capability Registry 属于底层基础设施，不作为第九个业务模块单独计数。
 
 ### H0 下一步检查清单
 
@@ -165,19 +194,35 @@ Trust & Governance 与 Knowledge & Observability 横切所有环节。任何模�
 - 下一步需先让 PR #396 与最新 main 完整同步，再对当前精确 head 运行一次完整 test-project；复核失败日志，只有 Node/Build/Pages/四设备/生命周期/Workbench merge/secret-canary 全部 required checks 成功才合并。
 
 
-## 14. P1 首个实现切片：双模型只读团队协作
+## 14. P1 完整核销：P1-A 只读协作 + P1-B 受控真实交付
 
 H0 main 源码初查没有发现 Team Orchestrator、团队任务状态或结构化 Agent handoff。当前 `runWorkChat()` 是单 Agent 工具循环，`codeLLM()` 是 provider/model fallback，`fsLLMMsgs()` 是多供应商并发尝试并返回首个有效回复。它们可以复用，但不可被误记为团队编排。
 
-P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
+**P1 必须分两道门槛，P1-A 与 P1-B 全部通过才能核销全局 P1。只通过 P1-A 只能记为“协作规划能力通过”，不得宣布 AI Team P1 完成。**
+
+### P1-A：双模型只读协作闭环（第一道门槛）
+
+采用 Planner → Executor → Reviewer → Orchestrator 汇总：
 - Planner 结构化输出任务目标、依赖、步骤与验收标准。
 - Executor 接收 Planner 的显式 handoff，只生成执行方案/补丁建议，不调用写工具。
-- Reviewer 使用不同 model ID，独立按验收标准核验 Executor 输出，可拒绝并说明缺口。
+- Reviewer 使用不同 model ID，独立按用户验收标准核验 Executor 输出，必须能拒绝并说明缺口。
 - Orchestrator 记录每一步角色、模型/provider、输入摘要、输出、状态、耗时、失败原因与停止原因。
 
-实施约束：复用 `codeLLM()` 已有 provider/model 列表、密钥和 60 秒单模型超时，不复制模型目录；允许受控排除已使用 model ID。可用模型少于两个不同 model ID 时明确失败，不伪造多模型协作。总调用/重试有限，超时/限流/空回复后有界停止。首期不写 KV/DO、不调用工具、不修改仓库、不部署；只读复用 `agentContextBuild()`，按用户/项目权限裁剪上下文。
+实施约束：复用 `codeLLM()` 已有 provider/model 列表、密钥和 60 秒单模型超时，不复制模型目录；允许受控排除已使用 model ID。可用模型少于两个不同 model ID 时明确失败，不伪造多模型协作。总调用/重试有限，超时/限流/空回复后有界停止。P1-A 不写 KV/DO、不调用工具、不修改仓库、不部署；只读复用 `agentContextBuild()`，按用户/项目权限裁剪上下文。
 
-验收需包含 schema fail-closed、模型多样性、交接完整性、Reviewer 拒绝能力、超时/限流停止、上下文隔离，以及隔离 Preview 的双模型真实请求；同时证明工具副作用数=0、KV/DO 写入数=0、生产资源访问数=0。首期通过后才规划带审批的 Workbench 执行切片。
+P1-A 验收：schema fail-closed、模型多样性、交接完整性、Reviewer 独立拒绝能力、超时/限流停止、上下文隔离，以及隔离 Preview 的双模型真实请求；同时证明工具副作用数=0、KV/DO 写入数=0、生产资源访问数=0。
+
+### P1-B：用户授权下的真实任务交付（最终门槛）
+
+P1-A 通过后，复用 P0 已验收的 Workbench 能力，在用户明确授权、项目 Manifest/allowed_paths、服务端权限和审批门禁范围内，完成至少一个真实任务：
+- Orchestrator 将用户目标和验收标准分派给执行 Agent，产生可审查的真实变更，而非仅生成建议。
+- 执行前验证身份、项目范围、允许路径、工具权限和审批绑定；任何缺失或不匹配均 fail-closed。
+- 任务必须经过独立 Reviewer/Tester 按原验收标准验证，保留 Diff、测试结果、Preview/运行证据（适用时）、任务事件和交付记录。
+- 任何合并、部署或生产动作仍需遵守既有人工审批与独立授权门槛；P1-B 不自动授予合并或生产部署权限。
+
+P1-B 复用 Workbench 既有 14 项验收结果，不重新计算、不复制、不降低其验收分母。UEAP-U1 的 Workbench 端到端试点为 P1-B 执行与证据链提供契约基线；UEAP-U2 将同一契约接入 Team Orchestrator。UEAP 编号是独立专项命名空间，不改变 P1-A/P1-B 的全局顺序。
+
+**P1 最终通过条件：** P1-A 与 P1-B 均有当前 HEAD 对应的测试和真实运行证据；P1-A 的只读副作用计数为零；P1-B 的授权、范围、独立验证与交付证据齐全。任何一项缺失、仅模拟、仅静态展示或依赖未验证，都不得标记 P1 完成。
 
 
 ---
@@ -217,3 +262,116 @@ P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 统一关联字段至少包括 project_id、task_id、parent_task_id、correlation_id、agent_run_id、稳定 Actor、authorization_context、审批引用和 evidence_refs。子任务继承 correlation_id；单次 request_id 不能替代端到端关联 ID。各模块保留专用 API，但不得另造不兼容的任务身份和状态机。
 
 接入顺序：先复用现有任务记录、Manifest、checkpoint、Verification Result、Delivery Evidence 与权限门禁；完成 Workbench 代码 Agent 端到端试点，再扩展 AgentOS 其他入口、Model/Runtime、Tool Hub 和 Workflow Engine。未接入入口标记 LEGACY_UNBRIDGED 并披露覆盖率。UEAP 是跨模块架构与后续工程核销要求，不新增 Workbench 14 项、十项硬约束或 AgentOS UCK 的验收分母。
+
+
+---
+
+## 2026-12-04 全仓统一规则：外部依赖与基础设施阻塞隔离
+
+本文件与全仓统一规范 [ENGINEERING-DEPENDENCY-ISOLATION.md](./ENGINEERING-DEPENDENCY-ISOLATION.md) 同步生效。**非必要外部服务和基础设施不得成为 P0–P7 架构建设的总开关**：整体闭环前，Cloudflare KV 真实配额、Durable Objects 真实命名空间/远程资源及非必要远程部署统一延期；开发优先使用本地 Runtime、可替换 Adapter、确定性 Mock/Fake 和本地持久化。模型供应商限流、第三方 API 凭据/配额、GitHub Actions 额度、网络/VPN、远程 Preview/设备环境等也按 L0 核心逻辑、L1 模拟集成、L2 真实服务集成、L3 最终远程/生产验收分级处理。外部条件受阻只标记对应验收为 BLOCKED_EXTERNAL_DEPENDENCY（可细分 BLOCKED_QUOTA 等），必须继续所有独立可推进任务，不得反复消耗额度重试。
+
+**不得忽略核心语义：** 身份授权、审批、关键状态持久化、并发锁、幂等与恢复、Manifest/Checkpoint、验证与交付证据、统一审计、隐私和密钥保护仍须实现并测试。本地/Mock 通过与真实远程通过严格区分；LOCAL_PASS/MOCK_PASS 不等于 REMOTE_PASS，SKIPPED 不算通过。本规则不改变既有安全门禁、验收分母、冻结项或生产部署授权。
+
+
+## 2026-12-04 — 全局架构差距账本与安装冻结
+
+本文件同时是八大模块目标架构与全局差距/成熟度初判的唯一上位来源：第 9 节 H0 表格记录模块基础、主要缺口与首要核销方向；成熟度统一使用 PLANNED、PARTIAL、IMPLEMENTED、VERIFIED、ARCHITECTURE_ACCEPTED，外部依赖阻塞单独标记，不能算通过。逐项验收证据仍写入 ACCEPTANCE.md，活动任务 owner/PR 状态写入 AGENT-CONTINUITY-AND-HANDOFF.md。
+
+自用户授权起，全仓库执行 GLOBAL_INSTALLATION_FREEZE：不运行依赖/浏览器/系统环境安装，不触发会隐式安装依赖的 Actions/CI/Preview，不新增依赖或 lockfile。只读代码/文档/PR/历史证据核对和 Markdown 文档治理继续进行。完整边界、例外和恢复条件以 PROJECT-MEMORY.md 中 GLOBAL_INSTALLATION_FREEZE 约束为准。此冻结不等于冻结文档盘点，也不授权修改 Worker、Secrets、冻结工作流或生产资源。
+
+
+---
+
+## 15. 2026-12-04 — 当前主线状态纠偏（覆盖历史快照，不改写历史）
+
+本节用于校准第 10–13 节中的历史状态；历史记录保留为当时快照，不再作为当前 PR/分支状态依据。
+
+- **main 基线：** `2d567169d886009aaacc7e5a644d92264b0ecb0d`。
+- **核心架构文档：** PR #397 已合并，merge commit 为 `2c46e8838bfc5dc8b6cb91649eec8a6ec62a4710`。八大模块、AI Team 主线、UEAP 设计和 Tool Hub 路线已进入 main；这只代表设计/治理文档进入 main，不代表八大模块或 UEAP 运行时已完成。
+- **旧 PR #396：** 其测试失败/落后状态只作为历史记录保留；不要再按第 13 节的“当前 PR #396 待同步”行动。该文档工作已由 #397 取代并合并。
+- **当前文档治理任务：** PR #407（`docs/dependency-isolation-policy-20261204`）是独立文档分支，基于上述 main SHA，比较结果 102 commits ahead / 0 behind。其目标是全仓统一依赖隔离、Agent 指令、历史验收入口和跨对话交接；仍为 Draft，不等于已合并。
+- **PR #407 验证边界：** Run `47149945175` 已取消。Job 中 Node tests、Build、Pages Preview、Chromium readiness、iPhone 14 Chromium/WebKit 和输出扫描步骤成功；iPhone 13 Pro WebKit 步骤取消，iPad 9、GitHub lifecycle、Workbench merge transaction 步骤跳过。故该 Run 不是完整验收通过，不能将跳过/取消步骤记为 PASS。该 Run 执行过依赖、浏览器及系统依赖安装步骤；GLOBAL_INSTALLATION_FREEZE 生效后不得再次触发此类验证。
+- **P1 状态：** Planner → Executor → Reviewer → Orchestrator 目前是验收设计，不是已实现功能。P1-A 双模型只读协作和 P1-B 授权下真实交付均未因文档合并而核销。不得把 `codeLLM()` 的 provider fallback、`runWorkChat()` 单 Agent 工具循环或 UEAP 文档定义描述为多 Agent 团队闭环。
+- **继续推进方式：** 在安装冻结期间只做只读源码/历史/PR/测试映射与 Markdown 治理；逐模块补充可追溯的文件路径、函数、测试名、SHA 和运行证据。安装依赖型验证统一标记 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`。不得改 main、Worker、Secrets、Workflow、Cloudflare 资源或生产环境；不得创建重复架构差距账本。
+
+
+
+
+## 15. 2026-12-04 当前主线状态校正（覆盖旧快照，不删除历史）
+
+本节是当前路线状态快照；第 11–13 节保留为 2026-12-03 的历史记录。若旧快照中的 PR 状态、优先次序或待办与本节冲突，以本节和 GitHub 当前证据为准。验收分母、历史失败和旧 Run 事实不因此删除或改写。
+
+### 文档主线与架构认知
+
+- PR #397 已合并，merge SHA：`2c46e8838bfc5dc8b6cb91649eec8a6ec62a4710`。AI Team 八大核心能力、Audit & Governance、UEAP 设计及认知同步—整改闭环规则已进入 main；不得重复创建同一份架构文档或重新搬运。
+- PR #407 是当前跨对话协调与外部依赖隔离文档工作项，Draft，head：`2fbcdd82f626591de86ab91bce032a1d3fcd8861`，base/main：`2d567169d886009aaacc7e5a644d92264b0ecb0d`。仅 Markdown；当前不触发安装型 CI/Preview，不能把缺少当前 head 测试结果写成 PASS。
+- `GLOBAL_INSTALLATION_FREEZE` 已生效：不得运行依赖、浏览器或系统安装，不得触发会隐式安装的 Actions/CI/Preview。只读代码、历史、PR、Actions 与 Markdown 治理继续；安装依赖型验收记为 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`。
+
+### P0 既有 Workbench / Trust & Governance 缺口
+
+- PR #399（Workbench task-scope / permission binding）仍为 Draft；head `f26822392bc19d2aeef6d7c0ca03a99cd3467629`，基于 `a6b5ac55901a7f0812c3640adb8904480c36da76`，相对当前 main 为 49 ahead / 2 behind。精确 head 的 `test-project` Run [47151601541](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47151601541) 为 success，Node/Build、Pages Preview、四设备 Playwright、GitHub lifecycle 与 Workbench merge transaction 步骤均成功。该 Run 不等于真实 Cloudflare Worker/DO 运行验收。
+- PR #399 自身记录的隔离 Worker 运行 [47111538839](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47111538839) 在资源创建前被 Cloudflare error `10067`（Durable Objects namespace 上限）阻断，110-case 远程矩阵未执行；因此对应真实运行验收仍为外部阻塞，不得记为 PASS。Workbench 硬约束第 3 项仍开放，不能因 PR #385 或上述 test-project 成功而核销。
+- PR #403（UEAP Workbench 单一垂直试点）仍为 Draft；head `bdfd0ceb42857be909f7046ccb2a4213c6b3ad1e`，同样基于 `a6b5ac55901a7f0812c3640adb8904480c36da76`，相对当前 main 为 27 ahead / 2 behind。精确 head 的 `test-project` Run [47151577794](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47151577794) 为 success，Node/Build、Pages Preview、四设备 Playwright、GitHub lifecycle 与 Workbench merge transaction 步骤均成功。它证明的是该 PR head 的测试链结果，不证明所有 AgentOS 入口或 Team Orchestrator 已统一接入 UEAP；真实 Cloudflare DO 运行及授权上下文/审批状态机仍须单独核销。
+- #399 与 #403 均落后当前 main 2 commits，且仍为 Draft；其 Worker/Workflow 变更属于各自工作流，不由文档协调任务代为改写、rebase、合并或接管。先由各自 owner 在安装冻结允许的范围内完成差异审计和状态交接；冻结解除后再评估最小必要验证。
+
+### P1 AI Team Orchestrator
+
+- P1-A 与 P1-B 双门槛保持第 14 节定义，不因 #403 的 UEAP Workbench 单一试点而改变。
+- 当前没有证据证明通用 Team Orchestrator 的真实双模型 Planner → Executor → Reviewer → Orchestrator 闭环已经实现或验收；多模型 provider fallback、单 Agent 工具循环和 UEAP 事件记录都不能单独算作团队协作。
+- 在 P0 既有承诺和相关 owner PR 差异核对完成前，不重复建设 AgentOS、Workbench、工具策略或模型目录；连接能力盘点与 P1 设计可继续只读推进。真实模型集成按 L2 单独核销，不得将模型限流/凭据问题扩展为全局阻塞。
+
+**本节证据纪律：** Run success、PR open/mergeable、设计文档合并、真实 Worker/DO 运行和生产部署是不同状态。以上 Actions Run 是已存在的历史记录，本次没有重新派发工作流；其中包含安装步骤，不构成在 GLOBAL_INSTALLATION_FREEZE 下继续运行安装型工作流的授权。
+
+
+## 16. 2026-12-04 — P0 Workbench / UEAP main 实现映射
+
+本节将 UEAP / P0 设计映射到 main 的真实 Worker 函数和测试入口。基线为 main `2d567169d886009aaacc7e5a644d92264b0ecb0d`；源码定位只证明代码存在，不代表运行时或全链路验收通过。
+
+### main 已有、应直接复用的实现
+
+| 能力 | main 代码入口 | 已有行为 | 当前边界 |
+|---|---|---|---|
+| 任务身份与工作流上下文 | `worker.js: codeTaskId()`, `codeNewTaskId()`, `codeWorkflowContext()` | 校验 task_id、repo allowlist、ref；将活动分支与 task_id 绑定，拒绝不匹配任务 | 没有证据证明跨入口统一创建/继承 `correlation_id`、`parent_task_id` 和 `agent_run_id` |
+| 任务记录与事件历史 | `worker.js: codeTaskRecord()`, `codeTaskLoad()` | 以 user + repo + task_id 分区；保存 owner_user、repo、task_id、runs、events；读取时核对归属 | events 当前以 `type/at` 为主，未证实统一 `event_id`、稳定 Actor schema、authorization_context、审批引用和统一状态迁移校验 |
+| 不可变 Manifest | `codeTaskManifestNormalize()`, `codeTaskManifestAllowsPath()`, `codeWorkbenchBranchCreateUnlocked()`, merge 路径 | 创建时锁定 objective/allowed_paths/expected_outputs/exit_checks；已有 Manifest 不允许替换；合并前校验新增/重命名路径 | 前端显式确认体验与所有 Agent 入口覆盖需单独核对；不得把单个 Workbench 入口扩大成全局策略 |
+| Checkpoint / 回滚 | `codeTaskCheckpointSnapshot()`, `codeWorkbenchBranchCurrent()`, `codeRollback()` | 绑定 base_ref/base_sha/branch 与文件 blob SHA；检查点缺失或不匹配时拒绝继续；回滚有 rolling_back/rolled_back/rollback_failed 状态记录 | 所有失败类型是否统一进入状态机、取消/超时是否覆盖全入口仍未核销 |
+| 验证与交付证据 | `codeVerificationResultNormalize()`, `codeDeliveryEvidenceNormalize()`, `codePersistRun()` | 保存版本化 Verification Result、Delivery Evidence、Actions run_id/head_sha/ref、phase_history，并关联回 task record | 证据完整性、当前 SHA 绑定、Preview HTTP 200 与所有交付路径的强制门禁仍需按既有验收逐项证明 |
+| 并发与外部执行 | `codeRunnerLockCall()`, `codeRunnerId()`, `codeRunnerUpdate()` | 通过 CodeRunnerDO 按 repo + ref 共享互斥；记录 request_id、运行状态和日志索引 | 锁作用域和 DO 真实运行证据仍需单独核对；request_id 不是 UEAP correlation_id |
+| 权限与高影响确认 | `codeOwnerGuard()`, `codeCommandConfirmation()`, `codeProductionConfirmation()`, `codeDeleteConfirmation()` | 生产部署、命令、删除/丢弃等入口有 owner 或显式确认检查 | 布尔确认字段不是带 task/action/resource/actor 绑定的一次性 approval_id；全链路授权上下文尚未证实 |
+
+### main 测试证据入口
+
+以下是当前 main 可定位到的测试文件，不代表在 GLOBAL_INSTALLATION_FREEZE 期间已重新执行：
+
+- `tests/task-id-lineage.test.cjs`、`tests/task-id-workflow-context.test.cjs`：task_id、父子/工作流关联及上下文拒绝。
+- `tests/task-manifest.test.cjs`：Manifest 创建、不可变性和路径范围。
+- `tests/task-checkpoint-rollback.test.cjs`：检查点与回滚保护。
+- `tests/workbench-behavior.test.cjs`、`tests/workbench-acceptance.test.cjs`、`tests/workbench-acceptance-phase1.test.cjs`：Workbench 行为和验收。
+- `tests/workbench-secret-isolation.test.cjs`：秘密隔离相关测试；不能替代所有日志/Artifact/临时凭据路径的完整证明。
+
+### 明确缺失或尚未证实的 UEAP P0 连接点
+
+1. **统一身份信封：** 将 project/task/parent/correlation/agent_run ID、稳定 Actor、authorization_context、资源范围、预算/deadline/cancel token 和 evidence_refs 以版本化 schema 贯穿所有入口。当前 main 的 request_id/task_id 记录不能替代完整信封。
+2. **服务端生命周期状态机：** 对允许迁移、终态、重试、取消、恢复、回滚和幂等作统一服务端校验；不能只依靠 `codeTaskPhase()` 对状态做显示归一。
+3. **精确审批绑定：** 把 approval_id 绑定 actor、task、action、resource scope、policy version、expiry 与单次消费；现有 owner guard/布尔确认仅是部分门禁。
+4. **统一审计事件：** 为创建、规划、授权、分配、交接、工具/模型调用、拒绝、失败、取消、审批、验证和交付写入带 event_id/correlation_id 的事件；审计写入失败时对高影响动作 fail-closed。
+5. **覆盖率与反绕过：** 逐入口标记 LEGACY_UNBRIDGED/接入版本，证明 AgentOS、Workbench、Dify/Feishu、Cron/Issue、Model/Runtime 等路径不能绕过统一授权与生命周期。
+
+### 执行顺序与状态
+
+- 当前状态：`IMPLEMENTATION_MAPPED / REMEDIATION_IN_PROGRESS`（源码入口已映射，UEAP P0 统一契约和状态机未完成）；不能标为 VERIFIED。
+- 唯一首个工程试点仍为 Workbench 代码 Agent，复用上述任务记录、Manifest、Checkpoint、Verification Result、Delivery Evidence 和现有权限门禁；不新建第二套任务数据库或审计日志。
+- PR #403 是独立 UEAP Workbench 试点候选，Draft，head `bdfd0ceb42857be909f7046ccb2a4213c6b3ad1e`，test-project Run `47151577794` success；它不是 main 证据，也不是全局 UEAP 通过证明。其本地 Runtime workflow 可作为 L0/L1 设计素材，须由该 PR owner 在安装冻结允许的范围内自行维护。
+- 安装依赖型验证受 `GLOBAL_INSTALLATION_FREEZE` 阻断；远程 Cloudflare KV/DO 资源验收按依赖隔离策略推迟。两类阻塞均不得阻止本地确定性逻辑、模拟 Runtime、契约与反绕过测试设计继续推进。
+
+本节只更新架构差距账本和代码映射；不修改 Worker、测试、Workflow、Secrets、KV/DO 或生产资源，不改变 Workbench 14 项、十项硬约束和 AgentOS UCK 的验收分母。
+
+
+## 17. 2026-12-04 — PR #407 文档分支最新状态校正
+
+本节覆盖第 15 节中 PR #407 的旧 head/ahead 计数；旧数字作为历史快照保留。
+
+- PR #407 当前文档分支为 `docs/dependency-isolation-policy-20261204`，本次校正前最新 head 为 `5e17bc8eddae565bad6e4c47a20ff3a29dd796af`，目标 main SHA `2d567169d886009aaacc7e5a644d92264b0ecb0d`，比较结果 118 ahead / 0 behind，21 files changed。
+- PR #407 仍为 Draft；精确 head 的 Actions runs 为空。文档变更使用 `[skip ci]`，不构成测试 PASS，也不应触发安装型 CI。
+- 已在本文件第 16 节补入 main Worker P0/UEAP 实现映射；在 `WORKBENCH-HARD-CONSTRAINT-AUDIT.md`、`ACCEPTANCE.md` 和 `AGENT-CONTINUITY-AND-HANDOFF.md` 同步当前 PR #399/#403 证据、P0 缺口和跨对话交接。
+- 文档分支仍只承载 Markdown 治理；不改 main、Worker、应用代码、Workflow、Secrets、KV/DO 或生产资源。不得因 mergeable=true 或 ahead/behind 计数而跳过冻结与验收门槛。

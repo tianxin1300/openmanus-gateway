@@ -1,9 +1,9 @@
 # AgentOS 统一认知内核（Unified Cognitive Kernel）
 ## Cloudflare Actions 权限：**已授权**
 
-> 本文第 2 节与第 10 节是 2026-12-03 当前状态权威快照；其余设计与阶段记录保留历史语境，旧入口状态不得覆盖当前快照。
+> 本文第 2 节与第 10 节是 **2026-12-03 的历史状态快照**，不是当前 PR/代码状态的权威来源。其原始记录基于旧 main 基线 `ce241bed0fe19a09eae59665aef47efc9c77e6c5`；后续 PR #385 已合并（merge SHA `48baf5f27e503c0c17d0d221f81226b7070b38c3`），PR #389 等状态也已由后续记录校正。当前目标架构与模块差距以 `CORE-CAPABILITY-ARCHITECTURE.md` 为准，逐项验收证据以 `ACCEPTANCE.md` 为准；当前 PR、分支和 Actions 必须实时查询 GitHub，不得从本文件旧快照推断。历史内容保留，不删除。
 
-> # **仓库已授权 GitHub Actions 使用 Cloudflare API Token 与 Account ID Secrets，且 Cloudflare 构建权限已授权。** 凭据位于 GitHub → Settings → Secrets and variables → Actions，由指定工作流按步骤注入；Token 明文不得进入源码或日志。工作流位置、用途和作用范围统一见 [CLOUDFLARE-ACTIONS-AUTHORIZATION.md](./CLOUDFLARE-ACTIONS-AUTHORIZATION.md)。
+> # **仓库已授权 GitHub Actions 使用 Cloudflare API Token 与 Account ID Secrets，且 Cloudflare 构建权限已授权。** 凭据位于 GitHub → Settings → Secrets and variables → Actions，由指定工作流按步骤注入；Token 明文不得进入源码或日志。本节是 Cloudflare Actions 授权与 Secret 注入规则的唯一权威来源；每个 workflow 的 permissions、Secret 注入步骤和目标环境仍须逐个核验。
 
 
 > 更新时间：2026-12-03  
@@ -19,7 +19,7 @@
 
 统一的是认知与安全契约，不是强迫所有入口使用同一个 HTTP endpoint，也不是把所有工具权限合并成一张无差别工具表。入口适配器可以不同；身份、上下文格式、记忆规则、模型调用约束、工具授权、任务状态和评测标准必须一致。
 
-## 2. 当前入口审计（main 基线 ce241bed）
+## 2. 历史入口审计快照（main 基线 ce241bed；2026-12-03）
 
 | 入口 | 当前调用链 | 已有能力 | 当前缺口 / 边界 |
 |---|---|---|---|
@@ -185,7 +185,7 @@ Memory / Task Writers（受控写入）
 - 真实模型评测：记忆、纠正、计划质量、工具选择、失败恢复；记录模型来源、请求摘要、结果、SHA、Run ID。模型未按期望行为执行就记 FAIL/INCONCLUSIVE，不得由 mock 代替。
 - 外部 Preview：优先用现有 Pages Preview；Cloudflare Worker Preview 如遇 Free 额度/DO 绑定限制，不重复创建资源，不写生产 KV。
 
-## 10. 当前实施状态（2026-12-03 快照）
+## 10. 历史实施状态快照（2026-12-03 快照）
 
 | 五层能力 | 当前状态 | 已有实现 / 证据 | 尚未闭环 |
 |---|---|---|---|
@@ -308,9 +308,9 @@ PR #385 的首次完整测试在 `TOOL-POLICY-007` 失败，原因定位为测�
 
 ---
 
-## 2026-12-03 战略方向同步（补充，不覆盖历史验收记录）
+## 历史战略记录（2026-12-03；已由后续全局主次关系取代）
 
-聚合体长期定位调整为 **Agent 世界的 Git + GitHub Protocol Layer**：让不同开发者、模型和 Runtime 的 Agent 能被描述、发现、授权、调用、协作与验证。执行原则是 **短期做标准、中期做协作、长期形成开放 Agent Network**，而不是先建 Agent 商店。
+**以下仅保留 2026-12-03 当时的历史讨论，不再定义当前主产品或全局优先级。** “Agent 世界的 Git + GitHub Protocol Layer”现明确为长期基础设施愿景，而非并列主产品；2026-12-04 用户已确认 AI Team Orchestrator 是当前唯一主产品，Agent Protocol Layer/Agent Infrastructure 属全局 P7 长期底座。当前路线与优先级以 CORE-CAPABILITY-ARCHITECTURE.md 的 P0–P7 为准。
 
 五阶段路线与验收门槛以 [AGENT-INFRASTRUCTURE-ROADMAP.md](./AGENT-INFRASTRUCTURE-ROADMAP.md) 为统一规划来源：
 1. Agent Manifest 与 Capability Schema：统一身份、版本、能力、权限、输入输出和 Runtime 描述。
@@ -336,7 +336,7 @@ AgentOS 是单个 Agent 的认知内核，不是 Agent Network 本身。它为�
 
 主次关系：AI Team 是面向用户的价值与产品主线；AgentOS 是单个 Agent 的认知内核；Gateway/Router/Runtime 是接入与执行底座；Workbench 14 项是首个真实执行场景并独立验收；Agent Manifest、Capability、ACP/A2A 互操作、Registry、Scheduler 与 Agent Network 从真实协作需求中逐步沉淀，属于长期基础设施路线。
 
-当前路线：P0 收尾现有 AgentOS/Workbench 与既有承诺；P1 盘点现有连接器并验证官方 OAuth/API Key/本地 CLI 或 Runtime 接入；P2 做至少两个不同模型或 Agent/Runtime 的真实协作闭环；P3 补团队记忆、权限、审计、取消、恢复、成本和人工审批；P4 抽象 Manifest/Capability/互操作协议；P5 再评估 Registry、开放网络和 Marketplace。
+全局建设优先级唯一服从 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的 P0–P7：P0 既有底座收尾；P1 AI Team Orchestrator（连接能力盘点为必要前置/并行工作）；P2 Model & Runtime Gateway；P3 Tool Hub；P4 Workflow Engine；P5 Trust & Governance 产品化；P6 Knowledge & Observability；P7 开放基础设施与生态。AgentOS 是单体 Agent 认知内核，不另设全局阶段编号。
 
 连接边界：网页订阅（如 Plus/Pro）不自动等于第三方 API 权限。必须区分官方 OAuth、官方 API、CLI 订阅认证和本地 Runtime；逐供应商验证支持方式、计费、权限与条款。不得把浏览器 Cookie、网页会话或密码当通用 API。
 
@@ -396,3 +396,23 @@ AgentOS 的目标不是让各入口共享一段 Prompt，而是让 Web Chat、Fe
 Workbench 代码 Agent 是首个垂直试点：任务对话、项目/分支 Manifest、代码修改、模型/工具调用、测试、Preview、PR、审批、合并与部署均关联同一 correlation_id 和可追溯证据。先复用 main 已有任务记录、task lineage、Manifest、checkpoint、Verification Result、Delivery Evidence 和权限门禁；缺失才补，不另建任务存储。未接入的旧入口标记 LEGACY_UNBRIDGED 并披露覆盖率，不得声称全系统已统一。
 
 协议接入是跨入口架构要求，不新增或改变 AgentOS UCK、Workbench 十项硬约束或 Workbench 14 项的验收分母。文档同步不代表代码接入完成；实现状态必须由当前 SHA、适用测试和真实运行证据核销。
+
+
+---
+
+## 2026-12-04 全仓统一规则：外部依赖与基础设施阻塞隔离
+
+本文件与全仓统一规范 [ENGINEERING-DEPENDENCY-ISOLATION.md](./ENGINEERING-DEPENDENCY-ISOLATION.md) 同步生效。**非必要外部服务和基础设施不得成为 P0–P7 架构建设的总开关**：整体闭环前，Cloudflare KV 真实配额、Durable Objects 真实命名空间/远程资源及非必要远程部署统一延期；开发优先使用本地 Runtime、可替换 Adapter、确定性 Mock/Fake 和本地持久化。模型供应商限流、第三方 API 凭据/配额、GitHub Actions 额度、网络/VPN、远程 Preview/设备环境等也按 L0 核心逻辑、L1 模拟集成、L2 真实服务集成、L3 最终远程/生产验收分级处理。外部条件受阻只标记对应验收为 BLOCKED_EXTERNAL_DEPENDENCY（可细分 BLOCKED_QUOTA 等），必须继续所有独立可推进任务，不得反复消耗额度重试。
+
+**不得忽略核心语义：** 身份授权、审批、关键状态持久化、并发锁、幂等与恢复、Manifest/Checkpoint、验证与交付证据、统一审计、隐私和密钥保护仍须实现并测试。本地/Mock 通过与真实远程通过严格区分；LOCAL_PASS/MOCK_PASS 不等于 REMOTE_PASS，SKIPPED 不算通过。本规则不改变既有安全门禁、验收分母、冻结项或生产部署授权。
+
+
+---
+
+## 2026-12-04 — Agent 统一认知与交接执行约束
+
+所有分支代码 Agent、对话 Agent、审查 Agent、测试 Agent 和自动化 Agent 必须遵循根目录 `AGENTS.md`；GitHub Copilot 入口由 `.github/copilot-instructions.md` 指向同一契约。跨 Agent 的项目状态和交接模板以 `AGENT-CONTINUITY-AND-HANDOFF.md` 为准，并以 `ACCEPTANCE.md`、`PROJECT-MEMORY.md` 和当前 PR 的完整 SHA/Actions 证据校验。
+
+统一工作节奏：需求接收 → 上下文与历史核对 → 规划 → 指派唯一 owner → 执行 → 验证 → 必要审批 → 交付 → 认知/验收回写。子任务继承父任务关联上下文；只有代码真实实现并通过测试后，才可宣称 task_id/correlation_id/agent_run_id、授权上下文、审批和证据引用已贯穿。
+
+截至本次同步，三个统一文件已进入全部 10 个开放 PR 分支。此为文档/分支认知接入，不是运行时 UEAP 全覆盖证明。Workbench 试点之外的入口仍须标记覆盖状态并逐项接入，不得以共享指令文件存在冒充 Agent 团队协作已实现。

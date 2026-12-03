@@ -1,41 +1,7 @@
-# 🚨 永久协作规则：GitHub Connector 与受控 Workflow Relay（必须遵守）
+> GitHub Connector 与受控 Workflow Relay 的唯一操作规范见 [PROJECT-MEMORY.md](./PROJECT-MEMORY.md) 顶部“永久协作规则”章节。本文不复制该操作流程；执行时仍须遵守根目录 `AGENTS.md`、当前用户授权、目标分支/SHA 核验和安装冻结边界。
 
-## 名称、位置与职责边界（不要混淆）
+> **全局路线与编号边界（2026-12-03 用户确认）：** 全局建设优先级唯一服从 `CORE-CAPABILITY-ARCHITECTURE.md` 的 P0–P7。本文中的 `P1-001～P1-087`、`P2-*`、`P2-CONTEXT-*`、`P2-PREF-*` 等均为历史专项测试/验收 ID，不是全局路线阶段；不得重编号、合并分母或因路线调整而改写历史验收。Audit、UEAP、Tool Hub、Workbench 的专项阶段使用各自命名空间。
 
-### 1. GitHub Connector 是什么、在哪里
-- **GitHub Connector** 指 ChatGPT 中连接用户 GitHub 账号/仓库的连接器（也可在 ChatGPT 产品界面中归类为 GitHub App/Connector）。它属于 ChatGPT 的连接能力，不是本仓库的 npm 依赖、源码目录、GitHub Actions workflow，也不是用户需要部署到 Cloudflare 的服务。
-- **入口位置：** 在 ChatGPT 的设置中进入 **Apps / Connectors（应用/连接器）**，查找 GitHub 并完成账号授权；具体菜单名称可能随 ChatGPT 客户端版本调整。连接后，当前对话可通过 GitHub Connector 提供的工具读取和操作该授权账号有权访问的仓库。
-- **权限范围：** 以用户在 GitHub 授权/安装时授予的权限及仓库访问范围为准。连接器可用操作由当前会话实际提供的工具决定；不能假定拥有未授予的权限，也不能把“能读取”推断成“能写入”或“能触发任意 workflow”。
-- **在本项目中的用途：** 读取仓库文件、分支、提交、PR、Issue、评论和 Actions 运行信息；在权限允许且用户授权的范围内，创建/更新分支文件、提交、PR 元数据和评论等。实际操作前应检查目标分支、文件 SHA、PR head SHA 和授权边界。
-
-### 2. 仓库里的受控 Relay 是什么
-- 仓库路径：`.github/workflows/controlled-workflow-dispatch-relay.yml`。
-- 它是项目自身的 GitHub Actions 工作流，不是 GitHub Connector。它监听 PR 的 `issue_comment` 事件，识别并校验约定格式的 `/dispatch` 评论、目标 workflow 白名单、目标分支及参数，再使用仓库 Secret `DISPATCH_TOKEN` 请求 GitHub API 发起真正的 `workflow_dispatch`。
-- PR #77 是本项目已验证的调度入口 PR。助手通过 GitHub Connector 在 PR #77 创建顶层评论，Relay 收到事件后才执行调度。Relay 不会因为助手在聊天里写出一段命令就自动运行。
-
-### 3. GitHub Actions 是什么
-- GitHub Actions 是 GitHub 托管的自动化执行环境；真正的测试、构建、预览和验证任务在这里运行。
-- Connector 创建评论只是发出触发事件；Relay 成功校验并调用 API（预期 HTTP 204）后，目标 workflow 才会启动。评论成功 ≠ Relay 成功 ≠ 目标 workflow 成功，必须逐层核实。
-
-## 🚨 永久操作规则：必须由助手执行 Connector → Relay → Actions
-> **不要再要求用户手动发布调度评论，也不要因为 Connector 没有原生 `workflow_dispatch` 动作就判断无法调度。历史已验证：助手可以通过 GitHub Connector 创建 PR 评论，触发仓库内的受控中继工作流。**
-
-**标准执行链：**
-1. 先读取目标 PR 的最新 head branch 与完整 head SHA，并确认目标 workflow 在白名单中。
-2. 使用 GitHub Connector 的 `mcp__GitHub__add_comment_to_issue`，向专用中继 PR **#77** 创建顶层评论，格式为：
-   `/dispatch {"workflow":"test-project.yml","ref":"目标分支名","inputs":{}}`
-   workflow、ref 和 inputs 必须替换为本次真实目标；不得猜测。
-3. 记录 Connector 返回的 comment ID，并重新读取 PR #77 评论，确认评论确实创建且内容准确。
-4. 查询 Actions，确认该评论触发 `controlled-workflow-dispatch-relay.yml` 的 `issue_comment` Run；检查 relay 日志中的校验结果及 GitHub API `workflow_dispatch` 成功响应（HTTP 204）。
-5. 再确认目标 workflow Run 已启动，并核对其 `event=workflow_dispatch`、目标分支和 `head_sha` 与第 1 步记录的最新 SHA 完全一致。只报告实际查证到的状态。
-6. 若评论已创建但 relay 尚未出现，继续查询和排查事件延迟/过滤条件；**在查清第一条评论是否被处理前，不得重复发评论**，防止重复消耗 Actions。
-7. 若 relay 或目标 Run 失败，读取 Jobs/Logs，定位原因，在隔离分支最小修复，再按同一链路重新调度。
-
-**硬性边界：** 不要求用户代发评论；不把“评论创建成功”说成“workflow 已启动”；不把旧 SHA 的成功 Run 当作新 head 的验证；不把 skipped 当作 passed；未获明确授权不合并、不改 main、不部署生产。若 Connector 动作或 relay 确实不可用，先给出具体错误证据，再说明阻塞点，不得凭记忆否认已验证能力。
-
-**已验证的历史依据：** PR #77 的 Connector 评论曾成功触发 relay Run `46782823422`（成功，HTTP 204），随后触发 `verify-project` Run `46782835180`（成功，709/709 测试及构建通过）。这条机制是项目既定操作路径，换对话也必须继续遵守。
-
----
 
 # OpenManus Gateway — 代码自动化验收规程
 
@@ -1842,9 +1808,9 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 
 ---
 
-## 2026-12-03 战略方向同步（补充，不覆盖历史验收记录）
+## 历史战略记录（2026-12-03；已由后续全局主次关系取代）
 
-聚合体长期定位调整为 **Agent 世界的 Git + GitHub Protocol Layer**：让不同开发者、模型和 Runtime 的 Agent 能被描述、发现、授权、调用、协作与验证。执行原则是 **短期做标准、中期做协作、长期形成开放 Agent Network**，而不是先建 Agent 商店。
+**以下仅保留 2026-12-03 当时的历史讨论，不再定义当前主产品或全局优先级。** “Agent 世界的 Git + GitHub Protocol Layer”现明确为长期基础设施愿景，而非并列主产品；2026-12-04 用户已确认 AI Team Orchestrator 是当前唯一主产品，Agent Protocol Layer/Agent Infrastructure 属全局 P7 长期底座。当前路线与优先级以 CORE-CAPABILITY-ARCHITECTURE.md 的 P0–P7 为准。
 
 五阶段路线与验收门槛以 [AGENT-INFRASTRUCTURE-ROADMAP.md](./AGENT-INFRASTRUCTURE-ROADMAP.md) 为统一规划来源：
 1. Agent Manifest 与 Capability Schema：统一身份、版本、能力、权限、输入输出和 Runtime 描述。
@@ -1870,7 +1836,7 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 
 主次关系：AI Team 是面向用户的价值与产品主线；AgentOS 是单个 Agent 的认知内核；Gateway/Router/Runtime 是接入与执行底座；Workbench 14 项是首个真实执行场景并独立验收；Agent Manifest、Capability、ACP/A2A 互操作、Registry、Scheduler 与 Agent Network 从真实协作需求中逐步沉淀，属于长期基础设施路线。
 
-当前路线：P0 收尾现有 AgentOS/Workbench 与既有承诺；P1 盘点现有连接器并验证官方 OAuth/API Key/本地 CLI 或 Runtime 接入；P2 做至少两个不同模型或 Agent/Runtime 的真实协作闭环；P3 补团队记忆、权限、审计、取消、恢复、成本和人工审批；P4 抽象 Manifest/Capability/互操作协议；P5 再评估 Registry、开放网络和 Marketplace。
+全局路线不在验收日志中重复定义，唯一依据为 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的 P0–P7。本文只记录专项验收范围、历史测试 ID 和可追溯证据；历史 P0–P5 路线文字不构成当前优先级，原测试编号和验收分母保持不变。
 
 连接边界：网页订阅（如 Plus/Pro）不自动等于第三方 API 权限。必须区分官方 OAuth、官方 API、CLI 订阅认证和本地 Runtime；逐供应商验证支持方式、计费、权限与条款。不得把浏览器 Cookie、网页会话或密码当通用 API。
 
@@ -1972,3 +1938,121 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - **实施核销顺序：** 先做实现入口/分支去重映射，再完成 P0 事件契约与 ID 贯穿、服务端状态机、审批绑定、fail-closed、拒绝/失败/取消记录及反绕过测试；随后完成 Workbench 端到端试点，再逐入口扩展 Orchestrator、Model/Runtime、Tool Hub、Workflow 与 Knowledge。
 - **边界：** 本次仅文档认知同步，不新增或改变 Workbench 14 项、Workbench 十项硬约束、AgentOS UCK 的验收分母；不表示代码、测试、真实运行、合并或生产部署完成。
 - **验收纪律：** 必须以 main 基线 SHA、实现映射、唯一整改 PR、当前 head 完整 SHA、Actions Run/Job、真实 Preview/Runtime、审批记录和 merge SHA 逐阶段核销。旧 SHA、Mock、SKIPPED、文档描述均不算通过。
+
+
+---
+
+## 2026-12-04 全仓统一规则：外部依赖与基础设施阻塞隔离
+
+本文件与全仓统一规范 [ENGINEERING-DEPENDENCY-ISOLATION.md](./ENGINEERING-DEPENDENCY-ISOLATION.md) 同步生效。**非必要外部服务和基础设施不得成为 P0–P7 架构建设的总开关**：整体闭环前，Cloudflare KV 真实配额、Durable Objects 真实命名空间/远程资源及非必要远程部署统一延期；开发优先使用本地 Runtime、可替换 Adapter、确定性 Mock/Fake 和本地持久化。模型供应商限流、第三方 API 凭据/配额、GitHub Actions 额度、网络/VPN、远程 Preview/设备环境等也按 L0 核心逻辑、L1 模拟集成、L2 真实服务集成、L3 最终远程/生产验收分级处理。外部条件受阻只标记对应验收为 BLOCKED_EXTERNAL_DEPENDENCY（可细分 BLOCKED_QUOTA 等），必须继续所有独立可推进任务，不得反复消耗额度重试。
+
+**不得忽略核心语义：** 身份授权、审批、关键状态持久化、并发锁、幂等与恢复、Manifest/Checkpoint、验证与交付证据、统一审计、隐私和密钥保护仍须实现并测试。本地/Mock 通过与真实远程通过严格区分；LOCAL_PASS/MOCK_PASS 不等于 REMOTE_PASS，SKIPPED 不算通过。本规则不改变既有安全门禁、验收分母、冻结项或生产部署授权。
+
+
+---
+
+## 2026-12-04 — 全部分支 Agent 统一认知与项目交接协议
+
+- **统一入口：** 根目录 `AGENTS.md` 是所有代码、审查、测试和自动化 Agent 的共同执行契约；`.github/copilot-instructions.md` 将 Copilot Agent 路由到同一契约；`AGENT-CONTINUITY-AND-HANDOFF.md` 是跨 Agent 项目状态、活动 PR 清单和交接模板。
+- **分支覆盖：** 已将以上三个文件同步到核对时全部 10 个开放 PR 分支：#296、#319、#324、#328、#355、#361、#363、#399、#403、#407；每个分支当前 HEAD 均核实存在三个文件。关闭/历史/自动生成分支不盲目批量修改；新分支必须从包含统一入口的最新 main 创建，旧分支在继续工作前补齐。
+- **交接闭环：** 每项任务先查 main SHA、分支 HEAD、已有 PR/实现/验收证据，再明确唯一 owner、目标、允许路径和验收；交接必须包含任务/关联 ID（未实现则明确说明）、完整 SHA、改动路径、测试命令与 Run ID、跳过项、外部阻塞级别、授权边界、剩余缺口和下一责任人。
+- **统一生命周期：** RECEIVED → CONTEXT_RECONCILED → PLANNED → ASSIGNED → EXECUTING → VERIFYING → APPROVAL_PENDING（如需）→ DELIVERED → RECORDED；阻塞、失败、取消和重开均显式记录。Agent 不得把未实现的 correlation_id 传播、审计或协作能力描述成已完成。
+- **当前核销边界：** 这是 Agent 指令和项目进程交接的文档/分支同步完成，不等于 UEAP 运行时代码已覆盖所有入口。PR #397 已合并；PR #403 仍是 Workbench 单一垂直试点，必须继续核验当前 HEAD。Team Orchestrator、对话 Agent、Model/Runtime、Tool Hub、Workflow、Knowledge 等入口的实际事件贯穿仍须逐项实现与证据核销。
+- **验收性质：** 本项是跨模块治理与交接机制，不新增 Workbench 硬约束或改变既有验收分母。分支同步提交触发的 Actions 运行必须按各自最新 HEAD 判断；旧 SHA、SKIPPED、pending 均不算通过。
+
+
+---
+
+## 2026-12-04 — 主 GPT 多对话分支 GitHub 工作进程统一交接规范
+
+- **需求澄清：** 本项统一对象是主 GPT 在不同 ChatGPT 对话分支中各自承担的 GitHub 项目工作进程，不是仅统一 Copilot、代码 Agent、测试 Agent 或自动化 Agent。
+- **新增规范：** `GPT-CONVERSATION-WORKSTREAM-PROTOCOL.md` 定义每个对话为同一项目下的有界 workstream，主 GPT 作为项目级协调者；GitHub 是跨对话持久化共享记忆和交接桥梁，不假设不同对话自动共享未写入上下文。
+- **强制开工握手：** 每个对话先读取统一规范、AGENTS、handoff、ACCEPTANCE、PROJECT-MEMORY；刷新 main/PR/branch 完整 SHA、开放 PR 和 exact-SHA Actions；检查唯一 owner 和重复任务；明确任务目标、验收、范围、授权和下一步后才能写 GitHub。
+- **唯一任务 owner：** 在 `AGENT-CONTINUITY-AND-HANDOFF.md` 维护唯一活动 workstream register；每项有 workstream_id/task_id、owner、目标/验收、PR/branch、状态、完整 SHA、改动路径、证据、阻塞、授权、下一步和更新时间。并行只允许在任务/路径边界清晰时发生；交接前后由接手方重新核验 GitHub。
+- **反重复执行：** 不重复创建已有任务的 PR，不重复搬运已合并实现，不为同 SHA/范围/环境无故重跑成功测试，不把旧 SHA、SKIPPED、pending、cancelled 或 blocked provisioning 当成 PASS。
+- **权限边界：** 用户授权和仓库安全门禁优先；完成任务不自动授权合并或生产部署。不同对话不能声称执行过另一个对话未写入仓库的动作。
+- **当前状态：** 本次仅在 PR #407 独立分支增加跨对话规范和交接入口；不改 main、不部署生产、不修改 worker.js、工作流、Secrets 或 Cloudflare 资源。协议文档本身不代表 ChatGPT 对话之间已有自动同步能力，也不代表运行时 UEAP 已全部实现。
+
+
+---
+
+## 2026-12-04 — 全局架构差距核销口径与安装冻结
+
+- **主支基线：** PR #407 的 base SHA 为 `2d567169d886009aaacc7e5a644d92264b0ecb0d`（2026-12-03 14:23:38Z）。后续恢复工作必须重新刷新 main ref，不得永久依赖快照。
+- **架构差距单一来源：** 全局八大模块目标、H0 已知基础、差距初判和成熟度口径统一保留在 `CORE-CAPABILITY-ARCHITECTURE.md` 第 9 节；不另设平行矩阵。该初判不是逐文件完整审计或真实运行验收。
+- **成熟度校准：** PLANNED、PARTIAL、IMPLEMENTED、VERIFIED、ARCHITECTURE_ACCEPTED 分开记录；合并/CI 绿灯不自动等于架构接受。当前八大模块初判均未达到 ARCHITECTURE_ACCEPTED。逐项验收证据仍以本文件为准。
+- **开放 PR 与 workstream：** 活动 PR/分支、owner、最新 SHA 和下一步统一登记于 `AGENT-CONTINUITY-AND-HANDOFF.md`；每次恢复必须重新刷新 GitHub 状态和 SHA。历史 PR 快照不作为实时状态。
+- **用户授权冻结：** 自 2026-12-04 起 GLOBAL_INSTALLATION_FREEZE 生效。不得执行 npm/pnpm/yarn/pip/uv/playwright/浏览器/系统依赖安装，不新增依赖/lockfile，不触发会隐式安装的 Actions/CI/Preview。只读盘点与 Markdown 文档治理继续；安装依赖型验证标记 BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE，不计 PASS。完整边界以 `PROJECT-MEMORY.md` 为准。
+- **本次范围：** 仅文档治理；不改 main、不改 Worker/应用代码/工作流/Secrets/Cloudflare 资源，不合并、不部署生产。文档变更不触发 Actions；不把 skipped 检查记为通过。
+- **状态边界：** 文档写入不代表运行时 UEAP 或八大模块完成；只有当前 SHA 对应的代码、测试和真实运行证据才可更新成熟度。
+
+
+---
+
+## 2026-12-04 — 核心架构文档与当前验证状态校准
+
+- PR #397 的核心架构/AI Team/UEAP 设计文档已合并 main，merge SHA：`2c46e8838bfc5dc8b6cb91649eec8a6ec62a4710`。这属于设计文档合并，不自动核销任何运行时能力或 P1 验收。
+- PR #396 的旧 head 失败记录保留为历史证据，不再代表当前待处理 PR；后续不得重复执行 #396 的同步工作。
+- PR #407 是当前独立文档治理 PR，基线 main SHA：`2d567169d886009aaacc7e5a644d92264b0ecb0d`，分支比较为 102 ahead / 0 behind；PR 仍 Draft。
+- PR #407 Run `47149945175` 已取消，不能记为全量通过：Node tests、Build、Pages Preview、Chromium readiness、iPhone 14 Chromium/WebKit 等已执行步骤成功；iPhone 13 Pro WebKit 取消，iPad 9、GitHub lifecycle、Workbench merge transaction 跳过。此 Run 不是完整设备/生命周期验收。
+- GLOBAL_INSTALLATION_FREEZE 生效期间不再触发安装型 CI/Preview；相关验证状态记为 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`，不是 PASS。只读与 Markdown 文档核对可继续。
+- P1-A/P1-B 仍为设计与待实现/待验证里程碑；真实双模型协作、零副作用证明、用户授权下真实交付均须以当前代码和对应 SHA 证据核销。
+
+
+
+
+## 2026-12-04 — 当前 AI Team / UEAP / 文档主线状态纠偏（覆盖旧状态快照）
+
+本节是当前状态补充。此前 PR #396/#397 的失败、待验收和 Draft 记录保留为历史事实；不得继续把已经合并的 PR #397 描述为待修复或待验收。验收分母和历史结果不重写。
+
+### PR #397 与旧 PR #396 记录
+
+- PR #397 已合并 main，merge SHA：\`2c46e8838bfc5dc8b6cb91649eec8a6ec62a4710\`。因此本文件此前“PR #397 当前已知移动端文件切换测试失败”的表述仅对应旧测试/旧快照，现已过期；该记录保留作历史，不再作为当前开放阻塞。
+- PR #396 已被 #397 替代，不再重复同步或重跑其旧 head。旧 Run \`47102016828\` 的 31/33 失败事实仍保留，但不能覆盖 #397 已合并状态。
+- PR #397 合并的是核心架构、AI Team、Audit & Governance、UEAP 设计文档；它不代表 UEAP runtime 全入口已实现，也不自动核销 Workbench、AgentOS UCK、P1-A/P1-B 或硬约束项目。
+
+### 当前相关实现 PR 的精确 HEAD 证据
+
+| PR | 当前状态与 HEAD | 已观察到的精确 HEAD 证据 | 尚未核销 |
+|---|---|---|---|
+| #399 | Draft；HEAD \`f26822392bc19d2aeef6d7c0ca03a99cd3467629\`；base \`a6b5ac55901a7f0812c3640adb8904480c36da76\`，相对 main 49 ahead / 2 behind | \`test-project\` Run [47151601541](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47151601541) success；Node、Build、Pages Preview、四设备 Playwright、GitHub lifecycle、Workbench merge transaction 步骤均成功 | 真实隔离 Worker/DO 运行 Run [47111538839](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47111538839) 在资源创建前因 Cloudflare error \`10067\` 被阻断，110-case 远程矩阵未执行；Workbench 硬约束第 3 项仍 OPEN；PR 仍需 owner 处理 main 落后差异 |
+| #403 | Draft；HEAD \`bdfd0ceb42857be909f7046ccb2a4213c6b3ad1e\`；base 同为 \`a6b5ac55901a7f0812c3640adb8904480c36da76\`，相对 main 27 ahead / 2 behind | \`test-project\` Run [47151577794](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47151577794) success；Node、Build、Pages Preview、四设备 Playwright、GitHub lifecycle、Workbench merge transaction 步骤均成功 | 这是 Workbench 单一 UEAP 试点，不是全局 UEAP 接入证明；真实 Cloudflare DO 运行、完整 authorization_context/approval 状态机及其他 AgentOS/Orchestrator 入口仍未核销；PR 仍需 owner 处理 main 落后差异 |
+| #407 | Draft；当前文档协调分支，HEAD \`4e6a9de24f8ed20a154030a9fad8c0e1e2d86582\`，base/main \`2d567169d886009aaacc7e5a644d92264b0ecb0d\` | Markdown-only，提交使用 \`[skip ci]\`；本 head 没有 Actions run | GLOBAL_INSTALLATION_FREEZE 生效期间不触发安装型 CI/Preview；当前 head 没有 CI PASS 声明，不合并、不部署 |
+
+上述 #399/#403 的 test-project 是已存在的历史 Actions 结果；本次只读查看，没有重新派发工作流。其工作流步骤包含依赖/浏览器安装，不构成冻结期间再次运行安装型工作流的授权。历史运行结论与当前冻结规则分开记录。
+
+### 全局路线与 P1 核销状态
+
+- 当前全局路线仍以 \`CORE-CAPABILITY-ARCHITECTURE.md\` 的 P0–P7 为唯一顺序：P0 既有承诺收尾；P1 AI Team Orchestrator；P2 Model & Runtime Gateway；P3 Tool Hub；P4 Workflow Engine；P5 Trust & Governance 产品化；P6 Knowledge & Observability；P7 开放基础设施与生态。
+- P1-A 必须有至少两个不同 model ID 的真实 Planner → Executor → Reviewer → Orchestrator 只读协作、结构化交接、独立 Reviewer 拒绝、有限停止及零工具副作用/零 KV-DO 写入证据。
+- P1-B 必须在 P1-A 通过后，按用户授权、Workbench Manifest/allowed_paths、服务端权限和审批门禁完成真实任务变更，并有独立验证与交付证据。P1-A 单独通过不等于 P1 完成。
+- 当前没有证据证明 P1-A 或 P1-B 已完成；PR #403 的 Workbench UEAP 试点不能代替 P1-A/P1-B。
+- GLOBAL_INSTALLATION_FREEZE 自 2026-12-04 起有效。安装依赖型验证统一标记 \`BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE\`，不得记为 PASS；只读源码/历史/PR/Actions 与 Markdown 治理继续推进。Cloudflare KV/DO 远程配额依照依赖隔离策略推迟至整体架构接近闭环，不阻断 L0/L1 工作。
+
+
+## 2026-12-04 — P0 实现分支与硬约束证据重新核对
+
+本节覆盖此前 PR #399/#403 当前状态与 PR #407 head 的旧快照；历史记录保留，不删除。核对基线 main：`2d567169d886009aaacc7e5a644d92264b0ecb0d`。
+
+- PR #399：Draft，head `f26822392bc19d2aeef6d7c0ca03a99cd3467629`，相对 main 49 ahead / 2 behind；精确 head test-project Run [47151601541](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47151601541) success。隔离 Worker Run [47111538839](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47111538839) 在资源创建前因 Cloudflare error `10067` 阻断，110-case 远程矩阵未执行。第 3 项不销项。
+- PR #403：Draft，head `bdfd0ceb42857be909f7046ccb2a4213c6b3ad1e`，相对 main 27 ahead / 2 behind；精确 head test-project Run [47151577794](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47151577794) success。它是 Workbench UEAP 单点试点，不代表全局 UEAP、完整审批状态机或远程 DO 验收。
+- PR #407：文档协调分支最新提交 `0b8e9c7c8fea9bc20fbae9a6ebbb89ed0777c500`；相对 main 113 ahead / 0 behind；Draft。该 head 无 Actions Run，不具备 CI PASS 证据。
+- Workbench 十项硬约束保持 2/10 已核消、8/10 整改中；第 3 项、第 7 项仍 OPEN。Workbench 14 项、十项硬约束、AgentOS UCK、P1-A/P1-B 不得混算。
+- GLOBAL_INSTALLATION_FREEZE 仍有效：本轮只读核对并追加 Markdown；没有派发 Actions、安装依赖、修改 Worker/Workflow/Secrets、触碰 KV/DO 或生产资源。安装依赖型验证为 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`；Cloudflare 远程资源验证按依赖隔离策略延期，不阻断 L0/L1。
+- 后续应继续对 PR #399/#403 做只读实现映射，并在 main 盘点 P0 的本地 Runtime、task lineage、Manifest、checkpoint、approval、audit event 缺口；不擅自接管或 rebase 两个含 Worker 改动的 Draft PR。
+
+
+## 2026-12-04 — UEAP P0 源码映射补充
+
+本次只读检查 main `2d567169d886009aaacc7e5a644d92264b0ecb0d` 的 `worker.js`，并将入口/缺口映射写入 `CORE-CAPABILITY-ARCHITECTURE.md` 第 16 节。确认 main 已有 `codeTaskRecord()`/`codeTaskLoad()`、`codeWorkflowContext()`、Manifest/Checkpoint、Verification Result/Delivery Evidence、`codeRunnerLockCall()`、`codeTaskPhase()` 和 owner/显式确认门禁；测试入口包括 task lineage、task workflow context、Manifest、checkpoint rollback、Workbench behavior/acceptance、secret isolation。
+
+源码同时确认：当前 task events 仍是 `type/at` 记录，run 关联主要使用 request_id/run_id；尚未证实完整统一 event_id、correlation_id、稳定 Actor/authorization_context、一次性 approval_id 与服务端状态迁移校验。故当前状态为 `IMPLEMENTATION_MAPPED / REMEDIATION_IN_PROGRESS`，不是 VERIFIED。详细路径与边界见 CORE 第 16 节。本次没有执行测试或改动 Worker。
+
+
+## 2026-12-04 — PR #407 当前 HEAD 复核（追加快照）
+
+- 本次只读复核时 main 为 `2d567169d886009aaacc7e5a644d92264b0ecb0d`；PR #407 分支 `docs/dependency-isolation-policy-20261204` 的被检查 HEAD 为 `06c9dfe6eebeaf31f18e1bf9aedb437eb78bf9c2`，比较结果 120 commits ahead / 0 behind，21 个 Markdown 文档路径变更，PR 仍为 Open Draft，GitHub 报告 mergeable=true。
+- 精确 HEAD 的 pull_request Actions 查询返回空列表；没有当前 HEAD 的 Actions 运行证据。旧 Run、其他 SHA 的结果均不得替代。GLOBAL_INSTALLATION_FREEZE 生效期间不触发安装型 CI/Preview；本项安装依赖型验证记为 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`，不是 PASS。
+- 本次核对确认 #407 的变更文件均为 Markdown 文档；没有因此推断运行时代码已验证，也没有合并、改 main、修改 Worker/Workflow/Secrets 或触碰 Cloudflare/生产资源。
+- 发现本文件前一张 #407 状态表仍记录旧 HEAD `4e6a9de24f8ed20a154030a9fad8c0e1e2d86582`，与本次 GitHub 实际 HEAD 不一致。此追加快照优先用于本次复核之后的状态判断；历史快照保留，不覆盖历史事实。
+- 处理结论：#407 不能标记为完整验收通过或据此合并；继续对 21 个文档变更做静态内容、相对链接、规则一致性审查。若发现可独立修正项，仍在该文档分支最小修复，并继续遵守安装冻结，不为追求绿叉触发被禁止的工作流。

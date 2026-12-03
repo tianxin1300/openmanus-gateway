@@ -1,41 +1,5 @@
-# 🚨 永久协作规则：GitHub Connector 与受控 Workflow Relay（必须遵守）
+> GitHub Connector 与受控 Workflow Relay 的唯一操作规范见 [PROJECT-MEMORY.md](./PROJECT-MEMORY.md) 顶部“永久协作规则”章节。本文不复制该操作流程；执行时仍须遵守根目录 `AGENTS.md`、当前用户授权、目标分支/SHA 核验和安装冻结边界。
 
-## 名称、位置与职责边界（不要混淆）
-
-### 1. GitHub Connector 是什么、在哪里
-- **GitHub Connector** 指 ChatGPT 中连接用户 GitHub 账号/仓库的连接器（也可在 ChatGPT 产品界面中归类为 GitHub App/Connector）。它属于 ChatGPT 的连接能力，不是本仓库的 npm 依赖、源码目录、GitHub Actions workflow，也不是用户需要部署到 Cloudflare 的服务。
-- **入口位置：** 在 ChatGPT 的设置中进入 **Apps / Connectors（应用/连接器）**，查找 GitHub 并完成账号授权；具体菜单名称可能随 ChatGPT 客户端版本调整。连接后，当前对话可通过 GitHub Connector 提供的工具读取和操作该授权账号有权访问的仓库。
-- **权限范围：** 以用户在 GitHub 授权/安装时授予的权限及仓库访问范围为准。连接器可用操作由当前会话实际提供的工具决定；不能假定拥有未授予的权限，也不能把“能读取”推断成“能写入”或“能触发任意 workflow”。
-- **在本项目中的用途：** 读取仓库文件、分支、提交、PR、Issue、评论和 Actions 运行信息；在权限允许且用户授权的范围内，创建/更新分支文件、提交、PR 元数据和评论等。实际操作前应检查目标分支、文件 SHA、PR head SHA 和授权边界。
-
-### 2. 仓库里的受控 Relay 是什么
-- 仓库路径：`.github/workflows/controlled-workflow-dispatch-relay.yml`。
-- 它是项目自身的 GitHub Actions 工作流，不是 GitHub Connector。它监听 PR 的 `issue_comment` 事件，识别并校验约定格式的 `/dispatch` 评论、目标 workflow 白名单、目标分支及参数，再使用仓库 Secret `DISPATCH_TOKEN` 请求 GitHub API 发起真正的 `workflow_dispatch`。
-- PR #77 是本项目已验证的调度入口 PR。助手通过 GitHub Connector 在 PR #77 创建顶层评论，Relay 收到事件后才执行调度。Relay 不会因为助手在聊天里写出一段命令就自动运行。
-
-### 3. GitHub Actions 是什么
-- GitHub Actions 是 GitHub 托管的自动化执行环境；真正的测试、构建、预览和验证任务在这里运行。
-- Connector 创建评论只是发出触发事件；Relay 成功校验并调用 API（预期 HTTP 204）后，目标 workflow 才会启动。评论成功 ≠ Relay 成功 ≠ 目标 workflow 成功，必须逐层核实。
-
-## 🚨 永久操作规则：必须由助手执行 Connector → Relay → Actions
-> **不要再要求用户手动发布调度评论，也不要因为 Connector 没有原生 `workflow_dispatch` 动作就判断无法调度。历史已验证：助手可以通过 GitHub Connector 创建 PR 评论，触发仓库内的受控中继工作流。**
-
-**标准执行链：**
-1. 先读取目标 PR 的最新 head branch 与完整 head SHA，并确认目标 workflow 在白名单中。
-2. 使用 GitHub Connector 的 `mcp__GitHub__add_comment_to_issue`，向专用中继 PR **#77** 创建顶层评论，格式为：
-   `/dispatch {"workflow":"test-project.yml","ref":"目标分支名","inputs":{}}`
-   workflow、ref 和 inputs 必须替换为本次真实目标；不得猜测。
-3. 记录 Connector 返回的 comment ID，并重新读取 PR #77 评论，确认评论确实创建且内容准确。
-4. 查询 Actions，确认该评论触发 `controlled-workflow-dispatch-relay.yml` 的 `issue_comment` Run；检查 relay 日志中的校验结果及 GitHub API `workflow_dispatch` 成功响应（HTTP 204）。
-5. 再确认目标 workflow Run 已启动，并核对其 `event=workflow_dispatch`、目标分支和 `head_sha` 与第 1 步记录的最新 SHA 完全一致。只报告实际查证到的状态。
-6. 若评论已创建但 relay 尚未出现，继续查询和排查事件延迟/过滤条件；**在查清第一条评论是否被处理前，不得重复发评论**，防止重复消耗 Actions。
-7. 若 relay 或目标 Run 失败，读取 Jobs/Logs，定位原因，在隔离分支最小修复，再按同一链路重新调度。
-
-**硬性边界：** 不要求用户代发评论；不把“评论创建成功”说成“workflow 已启动”；不把旧 SHA 的成功 Run 当作新 head 的验证；不把 skipped 当作 passed；未获明确授权不合并、不改 main、不部署生产。若 Connector 动作或 relay 确实不可用，先给出具体错误证据，再说明阻塞点，不得凭记忆否认已验证能力。
-
-**已验证的历史依据：** PR #77 的 Connector 评论曾成功触发 relay Run `46782823422`（成功，HTTP 204），随后触发 `verify-project` Run `46782835180`（成功，709/709 测试及构建通过）。这条机制是项目既定操作路径，换对话也必须继续遵守。
-
----
 
 # 工作台十项强制约束审计与整改路线
 
@@ -633,9 +597,9 @@
 
 ---
 
-## 2026-12-03 战略方向同步（补充，不覆盖历史验收记录）
+## 历史战略记录（2026-12-03；已由后续全局主次关系取代）
 
-聚合体长期定位调整为 **Agent 世界的 Git + GitHub Protocol Layer**：让不同开发者、模型和 Runtime 的 Agent 能被描述、发现、授权、调用、协作与验证。执行原则是 **短期做标准、中期做协作、长期形成开放 Agent Network**，而不是先建 Agent 商店。
+**以下仅保留 2026-12-03 当时的历史讨论，不再定义当前主产品或全局优先级。** “Agent 世界的 Git + GitHub Protocol Layer”现明确为长期基础设施愿景，而非并列主产品；2026-12-04 用户已确认 AI Team Orchestrator 是当前唯一主产品，Agent Protocol Layer/Agent Infrastructure 属全局 P7 长期底座。当前路线与优先级以 CORE-CAPABILITY-ARCHITECTURE.md 的 P0–P7 为准。
 
 五阶段路线与验收门槛以 [AGENT-INFRASTRUCTURE-ROADMAP.md](./AGENT-INFRASTRUCTURE-ROADMAP.md) 为统一规划来源：
 1. Agent Manifest 与 Capability Schema：统一身份、版本、能力、权限、输入输出和 Runtime 描述。
@@ -661,7 +625,7 @@ Agent Infrastructure 五阶段是产品战略路线，不属于本文件的十�
 
 主次关系：AI Team 是面向用户的价值与产品主线；AgentOS 是单个 Agent 的认知内核；Gateway/Router/Runtime 是接入与执行底座；Workbench 14 项是首个真实执行场景并独立验收；Agent Manifest、Capability、ACP/A2A 互操作、Registry、Scheduler 与 Agent Network 从真实协作需求中逐步沉淀，属于长期基础设施路线。
 
-当前路线：P0 收尾现有 AgentOS/Workbench 与既有承诺；P1 盘点现有连接器并验证官方 OAuth/API Key/本地 CLI 或 Runtime 接入；P2 做至少两个不同模型或 Agent/Runtime 的真实协作闭环；P3 补团队记忆、权限、审计、取消、恢复、成本和人工审批；P4 抽象 Manifest/Capability/互操作协议；P5 再评估 Registry、开放网络和 Marketplace。
+全局路线不在硬约束审计文件中重复定义，唯一依据为 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的 P0–P7。本文只定义和核销 Workbench 十项硬约束；Agent Infrastructure 属于 P7 长期底座，不改变本文件十项审计分母。
 
 连接边界：网页订阅（如 Plus/Pro）不自动等于第三方 API 权限。必须区分官方 OAuth、官方 API、CLI 订阅认证和本地 Runtime；逐供应商验证支持方式、计费、权限与条款。不得把浏览器 Cookie、网页会话或密码当通用 API。
 
@@ -748,3 +712,51 @@ Agent Infrastructure 五阶段是产品战略路线，不属于本文件的十�
 本协议不新增 Workbench 第 11 项，不改变 Workbench 十项硬约束、Workbench 14 项或 AgentOS UCK 的验收分母。UEAP 架构文档同步、Audit Event Core 事件记录、Workbench 单项测试通过是不同层次，不可互相替代。只有当前完整 SHA 的适用正向/负向/反绕过测试、真实 Preview/Runtime、授权审批核验及证据链全部满足，才可按既有核销规则更新对应原有项目状态。
 
 实施必须复用现有 task history、task lineage、Manifest、不可变 checkpoint、Versioned Verification Result、Delivery Evidence 和权限门禁；先完成实现映射与差距去重，不新建平行任务存储或重复测试体系。任何未接入的 Agent 入口标记 LEGACY_UNBRIDGED，不得宣称全系统已统一。
+
+
+---
+
+## 2026-12-04 全仓统一规则：外部依赖与基础设施阻塞隔离
+
+本文件与全仓统一规范 [ENGINEERING-DEPENDENCY-ISOLATION.md](./ENGINEERING-DEPENDENCY-ISOLATION.md) 同步生效。**非必要外部服务和基础设施不得成为 P0–P7 架构建设的总开关**：整体闭环前，Cloudflare KV 真实配额、Durable Objects 真实命名空间/远程资源及非必要远程部署统一延期；开发优先使用本地 Runtime、可替换 Adapter、确定性 Mock/Fake 和本地持久化。模型供应商限流、第三方 API 凭据/配额、GitHub Actions 额度、网络/VPN、远程 Preview/设备环境等也按 L0 核心逻辑、L1 模拟集成、L2 真实服务集成、L3 最终远程/生产验收分级处理。外部条件受阻只标记对应验收为 BLOCKED_EXTERNAL_DEPENDENCY（可细分 BLOCKED_QUOTA 等），必须继续所有独立可推进任务，不得反复消耗额度重试。
+
+**不得忽略核心语义：** 身份授权、审批、关键状态持久化、并发锁、幂等与恢复、Manifest/Checkpoint、验证与交付证据、统一审计、隐私和密钥保护仍须实现并测试。本地/Mock 通过与真实远程通过严格区分；LOCAL_PASS/MOCK_PASS 不等于 REMOTE_PASS，SKIPPED 不算通过。本规则不改变既有安全门禁、验收分母、冻结项或生产部署授权。
+
+
+## 2026-12-04 — P0 实现分支与硬约束证据重新核对
+
+本节覆盖此前对 PR #399/#403 当前状态的旧快照；历史失败、旧 SHA 与原始判断继续保留，不删除。核对基线为 main `2d567169d886009aaacc7e5a644d92264b0ecb0d`，核对时间 2026-12-04。
+
+### 当前 PR 与证据
+
+| 对象 | 当前精确状态 | 已有证据 | 不得推导的结论 |
+|---|---|---|---|
+| main | `2d567169d886009aaacc7e5a644d92264b0ecb0d` | main 当前分支提交父提交为 PR #397 merge SHA `2c46e8838bfc5dc8b6cb91649eec8a6ec62a4710` | 架构文档合并不等于 UEAP runtime 或 Workbench 14 项全部完成 |
+| PR #399 | Draft；head `f26822392bc19d2aeef6d7c0ca03a99cd3467629`；相对 main 49 ahead / 2 behind | 精确 head 的 test-project Run [47151601541](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47151601541) completed/success；Run 记录为 test-project | 不代表真实隔离 Worker/DO 已通过，也不代表 Workbench 硬约束第 3 项可销项 |
+| PR #399 远程 E2E | 独立远程验证受阻 | 历史隔离 Worker Run [47111538839](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47111538839) 在资源创建前遇 Cloudflare error `10067`；110-case 远程矩阵未执行 | 该失败不能标为通过；按全仓依赖隔离政策，远程 KV/DO 配额延期，不阻断 L0/L1 本地工作 |
+| PR #403 | Draft；head `bdfd0ceb42857be909f7046ccb2a4213c6b3ad1e`；相对 main 27 ahead / 2 behind | 精确 head 的 test-project Run [47151577794](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47151577794) completed/success | 这是 Workbench 单一 UEAP 试点，不代表全局 UEAP 入口覆盖、完整 authorization_context/approval 状态机或远程 DO 验收 |
+| PR #407 | Draft；文档分支 head `6f51b44368649b65e1d4dafa53e65a7ad0c1e798`；相对 main 112 ahead / 0 behind | Markdown-only；该精确 head 的 pull_request workflow runs 为空 | 无 CI PASS；保持 Draft，不合并、不部署 |
+
+### 代码差异归属与当前处理
+
+- PR #399 仍独有地修改 `worker.js` 与 Workbench task-scope policy 测试，覆盖 task_id/owner/repo/ref/Manifest/checkpoint 绑定及 HTTPS GitHub API 目的地限制方向。它相对 main 落后 2 commits，且包含真实 Worker 代码；本协调文档分支不接管、不 rebase、不复制其 Worker 改动。后续由该 PR owner 处理分支同步与差异复核。
+- PR #403 仍独有地修改 `worker.js`、Workbench Cloudflare E2E workflow，并新增 local-runtime E2E workflow 与 UEAP Workbench 测试。其本地 Runtime 配置/测试可以作为 L0/L1 证据来源，但不应因远程 DO 限额而停止本地确定性验证；也不应把配置测试或 test-project 绿色等同真实远程 Runtime 通过。
+- PR #399/#403 的 test-project Run 均为已存在的历史 Actions 结果。本次只读核对，没有重新派发工作流。GLOBAL_INSTALLATION_FREEZE 期间不得重新运行会安装依赖/浏览器/系统组件的工作流。
+- PR #399/#403 都是 Draft 且各自落后 main 2 commits；不得由文档协调工作流擅自 rebase、合并或更改其 Worker/Workflow 代码。
+
+### 硬约束核销结论
+
+- Workbench 十项仍为 **2/10 已核消、8/10 整改中**；本次 PR 元数据与历史 Run 核对不改变分母或计数。
+- 第 3 项工具白名单仍 OPEN：PR #385 已合并的登记工具/参数/身份门禁是已完成子集；任务级 repo/ref/path/network-host 完整策略、嵌套 schema、破坏性动作独立一次性批准和真实运行反绕过证据仍未全部满足。
+- 第 7 项秘密隔离仍 OPEN：Secret Canary 基线存在不等于任意临时凭据、日志、Artifacts、Preview 输出和跨任务传递均已证明隔离；不得因 scanner 或单次成功测试销项。
+- 第 4、5、6、8、9、10 项继续按本文件既有定义核验；本次没有新的当前 SHA 证据足以调整其状态。
+- Workbench 14 项、十项硬约束、AgentOS UCK、P1-A/P1-B 是不同验收分母。PR #403 的 UEAP Workbench 单点试验不替代其他分母。
+
+### 安装冻结期间可继续推进的工作
+
+1. 对 PR #399/#403 做只读代码与测试映射，提取不依赖远程服务的缺口清单；不复制/修改它们的 Worker 代码。
+2. 继续审计 main 的本地 Runtime、task lineage、Manifest、checkpoint、approval 与 audit event 实现，区分真实实现、测试夹具和仅有文档的契约。
+3. 将 P0 的每项历史验收映射到 main 文件/测试/当前 SHA；遇到历史条目但缺少可追溯原始定义时标记 `NEEDS_RECOVERY`，不猜测分母或预期结果。
+4. 安装依赖型验证统一标记 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`；Cloudflare KV/DO 远程资源验证标记 `BLOCKED_EXTERNAL_DEPENDENCY`，并继续独立的 L0/L1 工作。
+
+本快照只更新审计认知与证据索引；不改变 Worker、应用代码、Workflow、Secrets、KV/DO 或生产资源，也不代表任何 PR 合并或部署。

@@ -1,54 +1,18 @@
-# 🚨 永久协作规则：GitHub Connector 与受控 Workflow Relay（必须遵守）
+> GitHub Connector 与受控 Workflow Relay 的唯一操作规范见 [PROJECT-MEMORY.md](./PROJECT-MEMORY.md) 顶部“永久协作规则”章节。本文不复制该操作流程；执行时仍须遵守根目录 `AGENTS.md`、当前用户授权、目标分支/SHA 核验和安装冻结边界。
 
-## 名称、位置与职责边界（不要混淆）
-
-### 1. GitHub Connector 是什么、在哪里
-- **GitHub Connector** 指 ChatGPT 中连接用户 GitHub 账号/仓库的连接器（也可在 ChatGPT 产品界面中归类为 GitHub App/Connector）。它属于 ChatGPT 的连接能力，不是本仓库的 npm 依赖、源码目录、GitHub Actions workflow，也不是用户需要部署到 Cloudflare 的服务。
-- **入口位置：** 在 ChatGPT 的设置中进入 **Apps / Connectors（应用/连接器）**，查找 GitHub 并完成账号授权；具体菜单名称可能随 ChatGPT 客户端版本调整。连接后，当前对话可通过 GitHub Connector 提供的工具读取和操作该授权账号有权访问的仓库。
-- **权限范围：** 以用户在 GitHub 授权/安装时授予的权限及仓库访问范围为准。连接器可用操作由当前会话实际提供的工具决定；不能假定拥有未授予的权限，也不能把“能读取”推断成“能写入”或“能触发任意 workflow”。
-- **在本项目中的用途：** 读取仓库文件、分支、提交、PR、Issue、评论和 Actions 运行信息；在权限允许且用户授权的范围内，创建/更新分支文件、提交、PR 元数据和评论等。实际操作前应检查目标分支、文件 SHA、PR head SHA 和授权边界。
-
-### 2. 仓库里的受控 Relay 是什么
-- 仓库路径：`.github/workflows/controlled-workflow-dispatch-relay.yml`。
-- 它是项目自身的 GitHub Actions 工作流，不是 GitHub Connector。它监听 PR 的 `issue_comment` 事件，识别并校验约定格式的 `/dispatch` 评论、目标 workflow 白名单、目标分支及参数，再使用仓库 Secret `DISPATCH_TOKEN` 请求 GitHub API 发起真正的 `workflow_dispatch`。
-- PR #77 是本项目已验证的调度入口 PR。助手通过 GitHub Connector 在 PR #77 创建顶层评论，Relay 收到事件后才执行调度。Relay 不会因为助手在聊天里写出一段命令就自动运行。
-
-### 3. GitHub Actions 是什么
-- GitHub Actions 是 GitHub 托管的自动化执行环境；真正的测试、构建、预览和验证任务在这里运行。
-- Connector 创建评论只是发出触发事件；Relay 成功校验并调用 API（预期 HTTP 204）后，目标 workflow 才会启动。评论成功 ≠ Relay 成功 ≠ 目标 workflow 成功，必须逐层核实。
-
-## 🚨 永久操作规则：必须由助手执行 Connector → Relay → Actions
-> **不要再要求用户手动发布调度评论，也不要因为 Connector 没有原生 `workflow_dispatch` 动作就判断无法调度。历史已验证：助手可以通过 GitHub Connector 创建 PR 评论，触发仓库内的受控中继工作流。**
-
-**标准执行链：**
-1. 先读取目标 PR 的最新 head branch 与完整 head SHA，并确认目标 workflow 在白名单中。
-2. 使用 GitHub Connector 的 `mcp__GitHub__add_comment_to_issue`，向专用中继 PR **#77** 创建顶层评论，格式为：
-   `/dispatch {"workflow":"test-project.yml","ref":"目标分支名","inputs":{}}`
-   workflow、ref 和 inputs 必须替换为本次真实目标；不得猜测。
-3. 记录 Connector 返回的 comment ID，并重新读取 PR #77 评论，确认评论确实创建且内容准确。
-4. 查询 Actions，确认该评论触发 `controlled-workflow-dispatch-relay.yml` 的 `issue_comment` Run；检查 relay 日志中的校验结果及 GitHub API `workflow_dispatch` 成功响应（HTTP 204）。
-5. 再确认目标 workflow Run 已启动，并核对其 `event=workflow_dispatch`、目标分支和 `head_sha` 与第 1 步记录的最新 SHA 完全一致。只报告实际查证到的状态。
-6. 若评论已创建但 relay 尚未出现，继续查询和排查事件延迟/过滤条件；**在查清第一条评论是否被处理前，不得重复发评论**，防止重复消耗 Actions。
-7. 若 relay 或目标 Run 失败，读取 Jobs/Logs，定位原因，在隔离分支最小修复，再按同一链路重新调度。
-
-**硬性边界：** 不要求用户代发评论；不把“评论创建成功”说成“workflow 已启动”；不把旧 SHA 的成功 Run 当作新 head 的验证；不把 skipped 当作 passed；未获明确授权不合并、不改 main、不部署生产。若 Connector 动作或 relay 确实不可用，先给出具体错误证据，再说明阻塞点，不得凭记忆否认已验证能力。
-
-**已验证的历史依据：** PR #77 的 Connector 评论曾成功触发 relay Run `46782823422`（成功，HTTP 204），随后触发 `verify-project` Run `46782835180`（成功，709/709 测试及构建通过）。这条机制是项目既定操作路径，换对话也必须继续遵守。
-
----
 
 # 聚合体产品定位与能力蓝图
 ## Cloudflare Actions 权限：**已授权**
-> # **仓库已授权 GitHub Actions 使用 Cloudflare API Token 与 Account ID Secrets，且 Cloudflare 构建权限已授权。** 凭据位于 GitHub → Settings → Secrets and variables → Actions，由指定工作流按步骤注入；Token 明文不得进入源码或日志。工作流位置、用途和作用范围统一见 [CLOUDFLARE-ACTIONS-AUTHORIZATION.md](./CLOUDFLARE-ACTIONS-AUTHORIZATION.md)。
+> # **仓库已授权 GitHub Actions 使用 Cloudflare API Token 与 Account ID Secrets，且 Cloudflare 构建权限已授权。** 凭据位于 GitHub → Settings → Secrets and variables → Actions，由指定工作流按步骤注入；Token 明文不得进入源码或日志。Cloudflare Actions 授权与 Secret 注入规则以 [PROJECT-MEMORY.md](./PROJECT-MEMORY.md) 的“Cloudflare Actions 权限”章节为准；每个 workflow 仍须逐个核验 permissions 与 Secret 注入。
 
 
 > 本文定义 OpenManus Gateway 的产品定位、目标使用流程、适用项目范围和能力边界。它描述产品方向，不替代 `ACCEPTANCE.md` 中的代码级验收证据。凡标注“已有基础”“进行中”或“待验收”的能力，都必须以当前代码、自动化测试和真实预览/部署结果为准，不得仅凭规划文字认定完成。
 
 ## 1. 产品定位
 
-**聚合体是一个 AI 驱动的多项目开发、管理、验证与交付工作台。**
+**聚合体当前主产品是 AI Team Orchestrator（多 Agent 团队编排器）。** 它让用户合法连接自己拥有或获授权使用的多个模型、Agent 与 Runtime，围绕同一任务完成规划、分工、上下文交接、协作、互审、验证和交付。**Workbench 是 AI Team 的首个真实执行场景与核心支撑模块**，提供多项目开发、管理、验证与交付工作台能力；Workbench 不是聚合体整体主产品的定义。
 
-它由 OpenManus Gateway、主页聊天与代码模式、开发台、GitHub，以及 Cloudflare Pages/Worker 等现有链路组成。目标不是把 AI 聊天和编辑器简单放在同一页面，而是把自然语言需求、项目理解、代码修改、人工审核、版本管理、自动化验证、独立预览和交付串成一条可追踪、可控制的工程流程。
+AI Team Orchestrator 由 AgentOS 认知内核、Model & Runtime Gateway、Tool Hub、Workflow Engine、Trust & Governance、Knowledge & Observability 与 Workbench 等模块支撑。Workbench 将团队协作结果落到真实项目工程任务中，把项目理解、受控修改、人工审核、版本管理、自动化验证、独立预览和交付串成可追踪、可控制的执行流程。
 
 产品体验以手机和平板为优先，同时支持桌面使用。用户通过统一入口管理多个 GitHub 项目；AI 在隔离的开发分支中完成工作，用户审核变更并决定是否推送、合并和发布。未经审核的修改不应直接污染正式主线。
 
@@ -220,9 +184,9 @@ AI 在受控的项目工作区中修改代码，用户掌握变更审核和版�
 
 ---
 
-## 2026-12-03 战略方向同步（补充，不覆盖历史验收记录）
+## 2026-12-03 历史战略讨论：Agent Protocol Layer 长期愿景（已被后续主次关系确认细化）
 
-聚合体长期定位调整为 **Agent 世界的 Git + GitHub Protocol Layer**：让不同开发者、模型和 Runtime 的 Agent 能被描述、发现、授权、调用、协作与验证。执行原则是 **短期做标准、中期做协作、长期形成开放 Agent Network**，而不是先建 Agent 商店。
+**历史口径，不再单独定义当前主产品或全局优先级。** 本节提出的“Agent 世界的 Git + GitHub Protocol Layer”保留为聚合体的长期基础设施愿景：让不同开发者、模型和 Runtime 的 Agent 能被描述、发现、授权、调用、协作与验证。它不是与 AI Team Orchestrator 并列的第二个主产品。用户于 2026-12-04 确认：**AI Team Orchestrator 是当前唯一主产品；Agent Protocol Layer/Agent Infrastructure 是由真实协作需求驱动的长期底层能力，映射全局 P7。** 后续五阶段仅作为该长期底座的技术演进内容，执行优先级服从 CORE-CAPABILITY-ARCHITECTURE.md 的 P0–P7。
 
 五阶段路线与验收门槛以 [AGENT-INFRASTRUCTURE-ROADMAP.md](./AGENT-INFRASTRUCTURE-ROADMAP.md) 为统一规划来源：
 1. Agent Manifest 与 Capability Schema：统一身份、版本、能力、权限、输入输出和 Runtime 描述。
@@ -248,7 +212,7 @@ AI 在受控的项目工作区中修改代码，用户掌握变更审核和版�
 
 主次关系：AI Team 是面向用户的价值与产品主线；AgentOS 是单个 Agent 的认知内核；Gateway/Router/Runtime 是接入与执行底座；Workbench 14 项是首个真实执行场景并独立验收；Agent Manifest、Capability、ACP/A2A 互操作、Registry、Scheduler 与 Agent Network 从真实协作需求中逐步沉淀，属于长期基础设施路线。
 
-当前路线：P0 收尾现有 AgentOS/Workbench 与既有承诺；P1 盘点现有连接器并验证官方 OAuth/API Key/本地 CLI 或 Runtime 接入；P2 做至少两个不同模型或 Agent/Runtime 的真实协作闭环；P3 补团队记忆、权限、审计、取消、恢复、成本和人工审批；P4 抽象 Manifest/Capability/互操作协议；P5 再评估 Registry、开放网络和 Marketplace。
+全局建设优先级唯一服从 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的 P0–P7：P0 既有底座收尾；P1 AI Team Orchestrator（连接能力盘点为必要前置/并行工作）；P2 Model & Runtime Gateway；P3 Tool Hub；P4 Workflow Engine；P5 Trust & Governance 产品化；P6 Knowledge & Observability；P7 开放基础设施与生态。本文不再定义另一套阶段编号。
 
 连接边界：网页订阅（如 Plus/Pro）不自动等于第三方 API 权限。必须区分官方 OAuth、官方 API、CLI 订阅认证和本地 Runtime；逐供应商验证支持方式、计费、权限与条款。不得把浏览器 Cookie、网页会话或密码当通用 API。
 
@@ -296,3 +260,12 @@ UEAP 统一任务信封、Actor、task/correlation/parent/run ID、授权上下�
 首个工程试点是 Workbench 代码 Agent：把用户对话任务、项目/分支、Manifest、代码与模型/工具调用、测试、Preview、PR、审批、合并和部署证据关联到同一 correlation_id。先复用现有 task history、task lineage、checkpoint、Verification Result、Delivery Evidence 和门禁；未接入入口明确标记 LEGACY_UNBRIDGED。此为渐进接入目标，不代表当前所有 Agent 已统一。
 
 协议设计与架构同步不等于代码实现完成；只有当前 SHA 的适用测试、真实运行、审批与证据链通过并合并后，才能更新为已接入。该协议不改变 Workbench 14 项、十项硬约束或 AgentOS UCK 的验收分母。
+
+
+---
+
+## 2026-12-04 全仓统一规则：外部依赖与基础设施阻塞隔离
+
+本文件与全仓统一规范 [ENGINEERING-DEPENDENCY-ISOLATION.md](./ENGINEERING-DEPENDENCY-ISOLATION.md) 同步生效。**非必要外部服务和基础设施不得成为 P0–P7 架构建设的总开关**：整体闭环前，Cloudflare KV 真实配额、Durable Objects 真实命名空间/远程资源及非必要远程部署统一延期；开发优先使用本地 Runtime、可替换 Adapter、确定性 Mock/Fake 和本地持久化。模型供应商限流、第三方 API 凭据/配额、GitHub Actions 额度、网络/VPN、远程 Preview/设备环境等也按 L0 核心逻辑、L1 模拟集成、L2 真实服务集成、L3 最终远程/生产验收分级处理。外部条件受阻只标记对应验收为 BLOCKED_EXTERNAL_DEPENDENCY（可细分 BLOCKED_QUOTA 等），必须继续所有独立可推进任务，不得反复消耗额度重试。
+
+**不得忽略核心语义：** 身份授权、审批、关键状态持久化、并发锁、幂等与恢复、Manifest/Checkpoint、验证与交付证据、统一审计、隐私和密钥保护仍须实现并测试。本地/Mock 通过与真实远程通过严格区分；LOCAL_PASS/MOCK_PASS 不等于 REMOTE_PASS，SKIPPED 不算通过。本规则不改变既有安全门禁、验收分母、冻结项或生产部署授权。
