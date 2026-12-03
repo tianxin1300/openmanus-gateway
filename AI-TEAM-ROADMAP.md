@@ -24,6 +24,9 @@
 
 ## 3. 分阶段路线
 
+### P0.5：Tool Hub 工具供给与治理入口（规划）
+在 AI Team 主线中并行定义 Tool Hub：先做 H0 仓库现状盘点，再做精选目录、受控安装/连接/授权，最后让 Orchestrator 按 Capability 与权限策略选择工具。详细范围、安装生命周期和验收门槛见 [TOOL-HUB-ROADMAP.md](./TOOL-HUB-ROADMAP.md)。Tool Hub 是团队工具层，不是开放 Agent Marketplace；下载、安装、连接、授权必须分开处理。
+
 ### P0：收尾当前底座与既有承诺
 继续完成现有 AgentOS、Gateway/Router、Worker Runtime、Workbench 14 项及既有 PR 的核验。历史验收必须按 SHA、Actions、Preview 和真实运行分别记录；取消、跳过、外部配额阻塞不能算通过。新战略不推翻已完成实现，也不改变现有硬约束。
 
