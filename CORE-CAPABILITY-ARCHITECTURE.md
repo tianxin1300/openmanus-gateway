@@ -176,19 +176,35 @@ Trust & Governance 与 Knowledge & Observability 横切所有环节。任何模�
 - 下一步需先让 PR #396 与最新 main 完整同步，再对当前精确 head 运行一次完整 test-project；复核失败日志，只有 Node/Build/Pages/四设备/生命周期/Workbench merge/secret-canary 全部 required checks 成功才合并。
 
 
-## 14. P1 首个实现切片：双模型只读团队协作
+## 14. P1 完整核销：P1-A 只读协作 + P1-B 受控真实交付
 
 H0 main 源码初查没有发现 Team Orchestrator、团队任务状态或结构化 Agent handoff。当前 `runWorkChat()` 是单 Agent 工具循环，`codeLLM()` 是 provider/model fallback，`fsLLMMsgs()` 是多供应商并发尝试并返回首个有效回复。它们可以复用，但不可被误记为团队编排。
 
-P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
+**P1 必须分两道门槛，P1-A 与 P1-B 全部通过才能核销全局 P1。只通过 P1-A 只能记为“协作规划能力通过”，不得宣布 AI Team P1 完成。**
+
+### P1-A：双模型只读协作闭环（第一道门槛）
+
+采用 Planner → Executor → Reviewer → Orchestrator 汇总：
 - Planner 结构化输出任务目标、依赖、步骤与验收标准。
 - Executor 接收 Planner 的显式 handoff，只生成执行方案/补丁建议，不调用写工具。
-- Reviewer 使用不同 model ID，独立按验收标准核验 Executor 输出，可拒绝并说明缺口。
+- Reviewer 使用不同 model ID，独立按用户验收标准核验 Executor 输出，必须能拒绝并说明缺口。
 - Orchestrator 记录每一步角色、模型/provider、输入摘要、输出、状态、耗时、失败原因与停止原因。
 
-实施约束：复用 `codeLLM()` 已有 provider/model 列表、密钥和 60 秒单模型超时，不复制模型目录；允许受控排除已使用 model ID。可用模型少于两个不同 model ID 时明确失败，不伪造多模型协作。总调用/重试有限，超时/限流/空回复后有界停止。首期不写 KV/DO、不调用工具、不修改仓库、不部署；只读复用 `agentContextBuild()`，按用户/项目权限裁剪上下文。
+实施约束：复用 `codeLLM()` 已有 provider/model 列表、密钥和 60 秒单模型超时，不复制模型目录；允许受控排除已使用 model ID。可用模型少于两个不同 model ID 时明确失败，不伪造多模型协作。总调用/重试有限，超时/限流/空回复后有界停止。P1-A 不写 KV/DO、不调用工具、不修改仓库、不部署；只读复用 `agentContextBuild()`，按用户/项目权限裁剪上下文。
 
-验收需包含 schema fail-closed、模型多样性、交接完整性、Reviewer 拒绝能力、超时/限流停止、上下文隔离，以及隔离 Preview 的双模型真实请求；同时证明工具副作用数=0、KV/DO 写入数=0、生产资源访问数=0。首期通过后才规划带审批的 Workbench 执行切片。
+P1-A 验收：schema fail-closed、模型多样性、交接完整性、Reviewer 独立拒绝能力、超时/限流停止、上下文隔离，以及隔离 Preview 的双模型真实请求；同时证明工具副作用数=0、KV/DO 写入数=0、生产资源访问数=0。
+
+### P1-B：用户授权下的真实任务交付（最终门槛）
+
+P1-A 通过后，复用 P0 已验收的 Workbench 能力，在用户明确授权、项目 Manifest/allowed_paths、服务端权限和审批门禁范围内，完成至少一个真实任务：
+- Orchestrator 将用户目标和验收标准分派给执行 Agent，产生可审查的真实变更，而非仅生成建议。
+- 执行前验证身份、项目范围、允许路径、工具权限和审批绑定；任何缺失或不匹配均 fail-closed。
+- 任务必须经过独立 Reviewer/Tester 按原验收标准验证，保留 Diff、测试结果、Preview/运行证据（适用时）、任务事件和交付记录。
+- 任何合并、部署或生产动作仍需遵守既有人工审批与独立授权门槛；P1-B 不自动授予合并或生产部署权限。
+
+P1-B 复用 Workbench 既有 14 项验收结果，不重新计算、不复制、不降低其验收分母。UEAP-U1 的 Workbench 端到端试点为 P1-B 执行与证据链提供契约基线；UEAP-U2 将同一契约接入 Team Orchestrator。UEAP 编号是独立专项命名空间，不改变 P1-A/P1-B 的全局顺序。
+
+**P1 最终通过条件：** P1-A 与 P1-B 均有当前 HEAD 对应的测试和真实运行证据；P1-A 的只读副作用计数为零；P1-B 的授权、范围、独立验证与交付证据齐全。任何一项缺失、仅模拟、仅静态展示或依赖未验证，都不得标记 P1 完成。
 
 
 ---
