@@ -121,3 +121,22 @@ Trust & Governance 与 Knowledge & Observability 横切所有环节。任何模�
 - **Tool Hub 状态校正**：main 已有 Dify/Agent 工具 API、`AGENT_TOOL_CAPABILITIES` 与 `openmanus_tools.yaml` OpenAPI 工具描述；这些属于可调用工具面与能力门禁，不等于通用 Tool Hub。当前仍未确认用户可浏览的统一工具目录、跨 Runtime 安装器、版本/许可证/制品校验、连接生命周期管理和统一撤权 UI。
 - **Trust & Governance 状态校正**：已具备一部分工具参数/身份/能力门禁；仍需核实完整嵌套 schema、任务级 repo/ref/path/network scope、运行时隔离、一次性破坏性动作授权、统一审计查询和跨 Agent 撤权。
 - **下一步**：继续 H0 对所有开放 PR/分支做去重和状态核验，再进入 P1 最小双 Agent/Runtime 协作闭环。PR #371 已由 #377 替代，不独立搬运；不要重复合并已进入 main 的 #377/#385 能力。
+
+
+## 11. H0 相关 PR/分支去重快照（2026-12-03）
+
+以下状态来自当前 GitHub PR 元数据与 main 源码/验收记录；只用于路线去重，不代表所有历史 PR 的每个提交都已逐行审计。
+
+| PR | 当前状态 | 对核心能力路线的处理 |
+|---|---|---|
+| #377 | 已合并 | 共享认知上下文已在 main；不重复搬运 |
+| #371 | 已关闭，明确由 #377 替代 | 不单独合并 |
+| #385 | 已合并 | 工具参数/身份/Capability 门禁已在 main；继续做其未完成安全缺口，不重做基础门禁 |
+| #389 / #387 | 已合并 | Feishu 身份绑定与 sender 记忆隔离已在 main；作为 AgentOS 现有能力 |
+| #298 / #314 / #376 | 已合并 | 模型超时轮换测试、Issue Agent 大文件上下文、结构化 Workbench 契约已在 main；不重复实现 |
+| #208 / #32 | 已合并 | Workbench 既有工程链已进入 main；不再重复整包合并 |
+| #175 / #210 / #352 | 已关闭、未合并的历史 Draft | 仅作差异素材；不得因旧 PR 状态重开重复功能。先对照 main 的任务 Manifest、task_id、对话诊断测试与历史验收再决定是否有独有缺口 |
+| #73 | 已关闭、未合并的历史 Draft | 动态项目注册表先以 main 的 CODE_REPOS/项目白名单/Workbench Registry 现状为准，禁止直接搬旧分支 |
+| #132 | 已关闭、未合并 | 旧 SearXNG/web_search 分支不直接复活；搜索供应商选择按当前多源连接器现状重新核对，不回退到单一 SearXNG 路线 |
+
+**H0 当前结论：** AgentOS 共享上下文、Feishu 身份/记忆隔离、模型 provider 超时轮换、Agent 工具策略、Workbench 任务/结构化输出与 Cron Issue Agent 已有大量 main 实现。下一阶段不是再搭一套 AgentOS/Workbench，而是完成这些既有能力的缺口核销，再做 AI Team 的最小双 Agent/Runtime 真实协作闭环。所有旧 Draft 均需按“main 是否已有、是否独有、是否安全、是否有当前测试证据”审计，不按 PR 数量搬运。
