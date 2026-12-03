@@ -163,3 +163,18 @@ Trust & Governance 与 Knowledge & Observability 横切所有环节。任何模�
 - 两项失败都在 Workbench Profile Settings UI：登录弹窗 `#auth-mask` 拦截“清空当前偏好”“保存项目说明/清空项目说明”等点击，导致 60 秒超时。失败不是文档内容或构建错误。PR #385 后续已合并其 UI fixture authenticated settings mocks，但该修复不在上述旧 SHA 的测试基线上。
 - 当前 PR #396 head 已继续更新到最新文档 SHA；后续只增加/合并文档，没有应用代码变更。该最新 head 尚无对应完整 test-project 结果。PR #396 相对 main 仍落后 2 commits，GitHub 当前 `mergeable=false`；不得合并或把旧 SHA 的结果冒充最新 head 验收。
 - 下一步需先让 PR #396 与最新 main 完整同步，再对当前精确 head 运行一次完整 test-project；复核失败日志，只有 Node/Build/Pages/四设备/生命周期/Workbench merge/secret-canary 全部 required checks 成功才合并。
+
+
+## 14. P1 首个实现切片：双模型只读团队协作
+
+H0 main 源码初查没有发现 Team Orchestrator、团队任务状态或结构化 Agent handoff。当前 `runWorkChat()` 是单 Agent 工具循环，`codeLLM()` 是 provider/model fallback，`fsLLMMsgs()` 是多供应商并发尝试并返回首个有效回复。它们可以复用，但不可被误记为团队编排。
+
+P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
+- Planner 结构化输出任务目标、依赖、步骤与验收标准。
+- Executor 接收 Planner 的显式 handoff，只生成执行方案/补丁建议，不调用写工具。
+- Reviewer 使用不同 model ID，独立按验收标准核验 Executor 输出，可拒绝并说明缺口。
+- Orchestrator 记录每一步角色、模型/provider、输入摘要、输出、状态、耗时、失败原因与停止原因。
+
+实施约束：复用 `codeLLM()` 已有 provider/model 列表、密钥和 60 秒单模型超时，不复制模型目录；允许受控排除已使用 model ID。可用模型少于两个不同 model ID 时明确失败，不伪造多模型协作。总调用/重试有限，超时/限流/空回复后有界停止。首期不写 KV/DO、不调用工具、不修改仓库、不部署；只读复用 `agentContextBuild()`，按用户/项目权限裁剪上下文。
+
+验收需包含 schema fail-closed、模型多样性、交接完整性、Reviewer 拒绝能力、超时/限流停止、上下文隔离，以及隔离 Preview 的双模型真实请求；同时证明工具副作用数=0、KV/DO 写入数=0、生产资源访问数=0。首期通过后才规划带审批的 Workbench 执行切片。
