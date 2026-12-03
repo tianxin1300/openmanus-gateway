@@ -1,5 +1,9 @@
 # 🚨 永久协作规则：GitHub Connector 与受控 Workflow Relay（必须遵守）
 
+> **全局路线与编号边界（2026-12-03 用户确认）：** 全局建设优先级唯一服从 `CORE-CAPABILITY-ARCHITECTURE.md` 的 P0–P7。本文中的 `P1-001～P1-087`、`P2-*`、`P2-CONTEXT-*`、`P2-PREF-*` 等均为历史专项测试/验收 ID，不是全局路线阶段；不得重编号、合并分母或因路线调整而改写历史验收。Audit、UEAP、Tool Hub、Workbench 的专项阶段使用各自命名空间。
+
+
+
 ## 名称、位置与职责边界（不要混淆）
 
 ### 1. GitHub Connector 是什么、在哪里
