@@ -155,3 +155,11 @@ Trust & Governance 与 Knowledge & Observability 横切所有环节。任何模�
 **Workbench 手动入口的真实缺口**：main 服务端已要求任务目标与 allowed_paths，并把 Manifest 持久化；当前前端从聊天目标和选中文件自动提供值，没有显式让用户确认/编辑允许路径。#355 提供的提示框需求可复用，但它的旧 Worker API 契约不能原样合并。该缺口应在 P0 的 Workbench 14 项/硬约束账本中核对，不得误报整个 Manifest 功能缺失。
 
 **H0 当前优先次序**：先处理 #396 文档分支与 main 的同步/验收；随后按 P0 核销 Workbench 手动入口的真实缺口和 #319 硬约束 #7；再审查 #361 owner-only 部署授权门禁。不得因为 PR 处于 open 状态就默认合并。
+
+
+## 13. PR #396 最新验证与阻塞记录（2026-12-03）
+
+- 本轮 `test-project` Run `47102016828` 实际验证 SHA `2167144d57182d7ad409705fdeb399f936411622`，不是当前分支最新 head。Node tests、Build、Pages Preview 部署和 Chromium readiness 成功；iPhone 14 Chromium E2E 为 31 passed / 2 failed，后续 WebKit、GitHub lifecycle、Workbench merge transaction 因失败而 skipped。
+- 两项失败都在 Workbench Profile Settings UI：登录弹窗 `#auth-mask` 拦截“清空当前偏好”“保存项目说明/清空项目说明”等点击，导致 60 秒超时。失败不是文档内容或构建错误。PR #385 后续已合并其 UI fixture authenticated settings mocks，但该修复不在上述旧 SHA 的测试基线上。
+- 当前 PR #396 head 已继续更新到最新文档 SHA；后续只增加/合并文档，没有应用代码变更。该最新 head 尚无对应完整 test-project 结果。PR #396 相对 main 仍落后 2 commits，GitHub 当前 `mergeable=false`；不得合并或把旧 SHA 的结果冒充最新 head 验收。
+- 下一步需先让 PR #396 与最新 main 完整同步，再对当前精确 head 运行一次完整 test-project；复核失败日志，只有 Node/Build/Pages/四设备/生命周期/Workbench merge/secret-canary 全部 required checks 成功才合并。
