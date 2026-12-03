@@ -56,7 +56,7 @@ jobs:
 
           [[kv_namespaces]]
           binding = "KV"
-          id = "local-workbench-e2e"
+          id = "00000000000000000000000000000001"
 
           [[durable_objects.bindings]]
           name = "CODE_CLAIMS"
