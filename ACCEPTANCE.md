@@ -1922,3 +1922,12 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - #333 已合并 Secret Canary 基线；main 已有 scanner 脚本和隔离测试。#319 仍 Draft 且明显落后 main，历史验收有 Cloudflare 429/旧 head 限制；不整包合并，硬约束 #7 仍须按当前 head 证据核销。
 - #361 Owner-only production deploy gate 是尚未进入 main 的 Trust & Governance 候选，当前验证 pending；不得部署生产，先基于最新 main 重新审查并验证。
 - #363 是 Draft 只读健康诊断；#328/#324/#296 是明显落后的文档 PR，只提取有效新证据，不覆盖当前权威文档。
+
+
+---
+
+## 2026-12-03 — PR #396 当前 CI 状态
+
+- Run `47102016828` 验证旧 head `2167144d57182d7ad409705fdeb399f936411622`：Node tests、Build、Pages Preview 与 Chromium readiness 成功；iPhone 14 Chromium 31 passed / 2 failed，WebKit/后续 E2E skipped。
+- 根因：Profile Settings UI 两项场景被登录弹窗 `#auth-mask` 遮挡点击，触发 60 秒超时。PR #385 随后合并了 authenticated settings endpoint fixture 修复；该 Run 早于该修复，不能作为最新 main 基线的最终判断。
+- PR #396 当前 head 在上述 SHA 之后又增加了文档提交，尚无精确 head 的完整验收；且分支相对 main 落后 2 commits、当前 `mergeable=false`。不合并，先同步 main 再跑当前 head 全量验收。
