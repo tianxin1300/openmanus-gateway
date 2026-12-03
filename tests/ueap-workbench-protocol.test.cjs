@@ -104,3 +104,29 @@ test('UEAP-WB-05 Workbench code Agent records task and model-call intent/results
   assert.match(source.slice(result, result + 900), /action: "model\.call\.completed"/);
   assert.match(source.slice(task, task + 900), /agent_run_id: agentRunId/);
 });
+
+test('UEAP-WB-06 workflow run records inherit correlation identity and emit run.updated events', async () => {
+  const h = loadTaskRecord();
+  const first = await h.record(h.env, 'user-42', 'owner/project', 'task-root-0006', {
+    agent_run_id: 'agent-run-test-0006', event: { type: 'created', action: 'task.received' }
+  });
+  const updated = await h.record(h.env, 'user-42', 'owner/project', first.task_id, {
+    run_record: {
+      request_id: 'request-6001', task_id: first.task_id, kind: 'verify',
+      workflow: 'verify-project.yml', run_id: '6001', status: 'completed',
+      conclusion: 'success', head_sha: 'a'.repeat(40),
+      runs: [{ kind: 'preview', run_id: '6002', status: 'completed', conclusion: 'success' }]
+    }
+  });
+  assert.equal(updated.correlation_id, first.correlation_id);
+  const event = updated.events.at(-1);
+  assert.equal(event.action, 'run.updated');
+  assert.equal(event.run_id, '6001');
+  assert.equal(event.result, 'success');
+  assert.equal(event.correlation_id, first.correlation_id);
+  const primary = updated.runs.find(run => run.request_id === 'request-6001');
+  const child = updated.runs.find(run => run.request_id === 'request-6001:child:preview');
+  assert.equal(primary.correlation_id, first.correlation_id);
+  assert.equal(primary.agent_run_id, 'agent-run-test-0006');
+  assert.equal(child.correlation_id, first.correlation_id);
+});
