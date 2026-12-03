@@ -294,3 +294,30 @@ P1-B 复用 Workbench 既有 14 项验收结果，不重新计算、不复制、
 - **P1 状态：** Planner → Executor → Reviewer → Orchestrator 目前是验收设计，不是已实现功能。P1-A 双模型只读协作和 P1-B 授权下真实交付均未因文档合并而核销。不得把 `codeLLM()` 的 provider fallback、`runWorkChat()` 单 Agent 工具循环或 UEAP 文档定义描述为多 Agent 团队闭环。
 - **继续推进方式：** 在安装冻结期间只做只读源码/历史/PR/测试映射与 Markdown 治理；逐模块补充可追溯的文件路径、函数、测试名、SHA 和运行证据。安装依赖型验证统一标记 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`。不得改 main、Worker、Secrets、Workflow、Cloudflare 资源或生产环境；不得创建重复架构差距账本。
 
+
+
+
+## 15. 2026-12-04 当前主线状态校正（覆盖旧快照，不删除历史）
+
+本节是当前路线状态快照；第 11–13 节保留为 2026-12-03 的历史记录。若旧快照中的 PR 状态、优先次序或待办与本节冲突，以本节和 GitHub 当前证据为准。验收分母、历史失败和旧 Run 事实不因此删除或改写。
+
+### 文档主线与架构认知
+
+- PR #397 已合并，merge SHA：`2c46e8838bfc5dc8b6cb91649eec8a6ec62a4710`。AI Team 八大核心能力、Audit & Governance、UEAP 设计及认知同步—整改闭环规则已进入 main；不得重复创建同一份架构文档或重新搬运。
+- PR #407 是当前跨对话协调与外部依赖隔离文档工作项，Draft，head：`2fbcdd82f626591de86ab91bce032a1d3fcd8861`，base/main：`2d567169d886009aaacc7e5a644d92264b0ecb0d`。仅 Markdown；当前不触发安装型 CI/Preview，不能把缺少当前 head 测试结果写成 PASS。
+- `GLOBAL_INSTALLATION_FREEZE` 已生效：不得运行依赖、浏览器或系统安装，不得触发会隐式安装的 Actions/CI/Preview。只读代码、历史、PR、Actions 与 Markdown 治理继续；安装依赖型验收记为 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`。
+
+### P0 既有 Workbench / Trust & Governance 缺口
+
+- PR #399（Workbench task-scope / permission binding）仍为 Draft；head `f26822392bc19d2aeef6d7c0ca03a99cd3467629`，基于 `a6b5ac55901a7f0812c3640adb8904480c36da76`，相对当前 main 为 49 ahead / 2 behind。精确 head 的 `test-project` Run [47151601541](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47151601541) 为 success，Node/Build、Pages Preview、四设备 Playwright、GitHub lifecycle 与 Workbench merge transaction 步骤均成功。该 Run 不等于真实 Cloudflare Worker/DO 运行验收。
+- PR #399 自身记录的隔离 Worker 运行 [47111538839](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47111538839) 在资源创建前被 Cloudflare error `10067`（Durable Objects namespace 上限）阻断，110-case 远程矩阵未执行；因此对应真实运行验收仍为外部阻塞，不得记为 PASS。Workbench 硬约束第 3 项仍开放，不能因 PR #385 或上述 test-project 成功而核销。
+- PR #403（UEAP Workbench 单一垂直试点）仍为 Draft；head `bdfd0ceb42857be909f7046ccb2a4213c6b3ad1e`，同样基于 `a6b5ac55901a7f0812c3640adb8904480c36da76`，相对当前 main 为 27 ahead / 2 behind。精确 head 的 `test-project` Run [47151577794](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47151577794) 为 success，Node/Build、Pages Preview、四设备 Playwright、GitHub lifecycle 与 Workbench merge transaction 步骤均成功。它证明的是该 PR head 的测试链结果，不证明所有 AgentOS 入口或 Team Orchestrator 已统一接入 UEAP；真实 Cloudflare DO 运行及授权上下文/审批状态机仍须单独核销。
+- #399 与 #403 均落后当前 main 2 commits，且仍为 Draft；其 Worker/Workflow 变更属于各自工作流，不由文档协调任务代为改写、rebase、合并或接管。先由各自 owner 在安装冻结允许的范围内完成差异审计和状态交接；冻结解除后再评估最小必要验证。
+
+### P1 AI Team Orchestrator
+
+- P1-A 与 P1-B 双门槛保持第 14 节定义，不因 #403 的 UEAP Workbench 单一试点而改变。
+- 当前没有证据证明通用 Team Orchestrator 的真实双模型 Planner → Executor → Reviewer → Orchestrator 闭环已经实现或验收；多模型 provider fallback、单 Agent 工具循环和 UEAP 事件记录都不能单独算作团队协作。
+- 在 P0 既有承诺和相关 owner PR 差异核对完成前，不重复建设 AgentOS、Workbench、工具策略或模型目录；连接能力盘点与 P1 设计可继续只读推进。真实模型集成按 L2 单独核销，不得将模型限流/凭据问题扩展为全局阻塞。
+
+**本节证据纪律：** Run success、PR open/mergeable、设计文档合并、真实 Worker/DO 运行和生产部署是不同状态。以上 Actions Run 是已存在的历史记录，本次没有重新派发工作流；其中包含安装步骤，不构成在 GLOBAL_INSTALLATION_FREEZE 下继续运行安装型工作流的授权。
