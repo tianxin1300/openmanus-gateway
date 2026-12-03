@@ -379,3 +379,20 @@ AgentOS 侧重点：
 工作流状态（COGNITION_SYNCED、IMPLEMENTATION_MAPPED、REMEDIATION_IN_PROGRESS、EVIDENCE_PENDING、VERIFIED、MERGED_AND_RECORDED、BLOCKED）与单次审计/测试结果（PASS、FAIL、SKIPPED、BLOCKED）分开管理。高影响修改仍受服务端授权、精确审批、先审计后执行和 fail-closed 约束；核销状态不能替代审批。
 
 **当前状态：** 文档规则已同步；统一 Audit Core 的事件级接入、跨阶段 correlation_id 连续性和查询能力尚未完成代码核验，不得宣称已实现。实现现状与证据以 ACCEPTANCE.md 和 AGENTOS-AUDIT-GOVERNANCE.md 的当前状态记录为准。
+
+## 统一 Agent 执行协议接入
+
+AgentOS 的目标不是让各入口共享一段 Prompt，而是让 Web Chat、Feishu、Code Mode/Code Assist、OpenAI-compatible API、Dify、Scheduled Tasks、Issue/Cron 等入口遵循同一执行契约。统一协议采用 **UEAP（Unified Agent Execution & Audit Protocol，聚合体统一 Agent 执行与审计协议）**，详细规范见 AGENTOS-AUDIT-GOVERNANCE.md。
+
+每个入口适配为统一 Task Envelope，携带 project_id、task_id、parent_task_id、correlation_id、稳定 Actor、入口来源、目标与约束、资源范围、授权上下文、审批引用、预算/截止时间、取消信号、上下文引用和证据引用。入口可以保留各自 endpoint 和交互体验，但不能各自定义不兼容的任务身份、授权和状态语义。
+
+所有 Agent 遵循同一节奏：接收任务 → 绑定上下文与权限 → 形成可审计划 → 获得授权 → 分配/接受任务 → 执行与交接 → 独立验证 → 按需审批 → 交付或明确失败/阻断/取消。子任务使用独立 task_id，继承 correlation_id，并通过 parent_task_id 关联；每次 Agent 执行有独立 agent_run_id。单次 request_id 不得冒充端到端关联 ID。
+
+必须区分三层职责：
+- Audit Event Core 记录事实、授权判定、交接、工具/模型调用、审批、测试与交付证据；不负责调度。
+- UEAP 定义所有 Agent 共用的任务信封、生命周期、交接和状态迁移契约。
+- Team Orchestrator 负责真正的分工、并发、路由、预算、取消、恢复、冲突处理和停止条件。
+
+Workbench 代码 Agent 是首个垂直试点：任务对话、项目/分支 Manifest、代码修改、模型/工具调用、测试、Preview、PR、审批、合并与部署均关联同一 correlation_id 和可追溯证据。先复用 main 已有任务记录、task lineage、Manifest、checkpoint、Verification Result、Delivery Evidence 和权限门禁；缺失才补，不另建任务存储。未接入的旧入口标记 LEGACY_UNBRIDGED 并披露覆盖率，不得声称全系统已统一。
+
+协议接入是跨入口架构要求，不新增或改变 AgentOS UCK、Workbench 十项硬约束或 Workbench 14 项的验收分母。文档同步不代表代码接入完成；实现状态必须由当前 SHA、适用测试和真实运行证据核销。
