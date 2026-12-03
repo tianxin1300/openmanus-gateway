@@ -100,3 +100,12 @@ Use this compact template in PR descriptions or handoff notes:
 - Authorization / safety boundary:
 - Remaining gaps:
 - Next action / owner:
+
+
+## 10. Global architecture ledger and installation freeze
+
+- Before any new architecture implementation or PR, read `GLOBAL-ARCHITECTURE-GAP-MATRIX.md` and reconcile main code, merged PRs, open PRs and acceptance evidence. Reuse existing capabilities; do not duplicate them.
+- `CORE-CAPABILITY-ARCHITECTURE.md` remains the target architecture; the gap matrix is the single module maturity/remediation ledger. Do not create parallel status ledgers.
+- **GLOBAL_INSTALLATION_FREEZE is active from 2026-12-04 until explicit user release.** Do not run dependency/browser/system install commands, add dependencies or modify lockfiles, or dispatch workflows that install dependencies. Do not trigger CI/Preview for docs-only changes if installation would run.
+- Read-only inspection and Markdown-only governance work may continue. Installation-dependent verification must be marked `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`, not PASS.
+- The freeze is global across conversations, branches, agents and workflows. A branch cannot override it. It does not authorize changes to main, Worker, Secrets, frozen workflows or production resources.
