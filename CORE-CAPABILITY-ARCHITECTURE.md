@@ -140,3 +140,18 @@ Trust & Governance 与 Knowledge & Observability 横切所有环节。任何模�
 | #132 | 已关闭、未合并 | 旧 SearXNG/web_search 分支不直接复活；搜索供应商选择按当前多源连接器现状重新核对，不回退到单一 SearXNG 路线 |
 
 **H0 当前结论：** AgentOS 共享上下文、Feishu 身份/记忆隔离、模型 provider 超时轮换、Agent 工具策略、Workbench 任务/结构化输出与 Cron Issue Agent 已有大量 main 实现。下一阶段不是再搭一套 AgentOS/Workbench，而是完成这些既有能力的缺口核销，再做 AI Team 的最小双 Agent/Runtime 真实协作闭环。所有旧 Draft 均需按“main 是否已有、是否独有、是否安全、是否有当前测试证据”审计，不按 PR 数量搬运。
+
+
+## 12. H0 当前开放 PR backlog 与去重判断（2026-12-03）
+
+| PR | 主题 | 当前 main / 分支证据 | 处理决定 |
+|---|---|---|---|
+| #355 | 手动 Workbench 任务目标/路径采集与不可变 Manifest | main 已通过 #367 合并不可变 Manifest 生命周期；当前 main API 接收 `task_objective` + `allowed_paths`，而 #355 分支 Worker/UI 使用 `task_manifest` 对象，接口契约不一致 | 不合并旧分支；只保留 UI 显式采集目标/路径的需求，按 main 现有 API 契约重做最小补丁并补测试 |
+| #319 / #333 | Workbench/Agent E2E secret isolation | #333 已合并；main 已存在 `scripts/secret-canary-scan.mjs`、`tests/secret-canary-scan.test.cjs`、`tests/workbench-secret-isolation.test.cjs`。#319 仍 Draft，77 ahead / 54 behind，历史最新验收存在 Cloudflare 429 与旧 head 检查 | 视为部分实现已进入 main；不整包合并 #319。逐项对照最新分支，只有 main 缺失且当前 head 重新验收通过的安全修复才提取。硬约束 #7 未核销前不得标完成 |
+| #361 | Owner-only production deploy gate | 新增 `authorize-production-deploy.yml`；main 尚无该文件；PR 仅 2 ahead / 36 behind，Validation pending | 属 Trust & Governance 高价值候选；先 rebase/移植到当前 main，检查 owner 身份、精确 SHA、成功 test-project 绑定和无自动部署，再做只读/模拟验证；不得触发生产部署 |
+| #363 | AgentOS 生产 Pages/Worker 只读健康检查 | Draft；新增只读 workflow；6 ahead / 7 behind | 保留为诊断素材，核实权限与只读性后单独验收，不作为 AI Team 功能实现 |
+| #328 / #324 / #296 | Relay/安全诊断/14 项交接文档 | 均为文档 PR，分别落后 main 52/52/54 commits；内容与本 PR 新版权威文档有重叠 | 不整包合并旧文档快照；只提取仍有效且未记录的证据，避免旧状态覆盖新事实 |
+
+**Workbench 手动入口的真实缺口**：main 服务端已要求任务目标与 allowed_paths，并把 Manifest 持久化；当前前端从聊天目标和选中文件自动提供值，没有显式让用户确认/编辑允许路径。#355 提供的提示框需求可复用，但它的旧 Worker API 契约不能原样合并。该缺口应在 P0 的 Workbench 14 项/硬约束账本中核对，不得误报整个 Manifest 功能缺失。
+
+**H0 当前优先次序**：先处理 #396 文档分支与 main 的同步/验收；随后按 P0 核销 Workbench 手动入口的真实缺口和 #319 硬约束 #7；再审查 #361 owner-only 部署授权门禁。不得因为 PR 处于 open 状态就默认合并。
