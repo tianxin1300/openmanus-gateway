@@ -114,7 +114,7 @@ jobs:
           test "$KV_WRITE_STATUS" != "404"
 
           set +e
-          npx --yes wrangler@4 deploy --config wrangler.e2e.toml > /tmp/wrangler-e2e-deploy.log 2>&1
+          ./node_modules/.bin/wrangler deploy --config wrangler.e2e.toml > /tmp/wrangler-e2e-deploy.log 2>&1
           DEPLOY_STATUS=$?
           set -e
           if [ "$DEPLOY_STATUS" -eq 0 ]; then echo "DO_PROVISIONED=true" >> "$GITHUB_ENV"; fi
@@ -129,7 +129,7 @@ jobs:
             local log_file="/tmp/wrangler-secret-${key}.log" status=1
             for attempt in {1..30}; do
               set +e
-              printf '%s' "$value" | npx --yes wrangler@4 secret put "$key" --config "$config" > "$log_file" 2>&1
+              printf '%s' "$value" | ./node_modules/.bin/wrangler secret put "$key" --config "$config" > "$log_file" 2>&1
               status=$?
               set -e
               if ! node scripts/secret-canary-scan.mjs --paths "$log_file"; then
@@ -237,7 +237,7 @@ jobs:
           deleted_classes = ["CodeClaimDO"]
           EOF
             set +e
-            npx --yes wrangler@4 deploy --config wrangler.e2e-cleanup.toml > /tmp/wrangler-e2e-cleanup.log 2>&1
+            ./node_modules/.bin/wrangler deploy --config wrangler.e2e-cleanup.toml > /tmp/wrangler-e2e-cleanup.log 2>&1
             CLEANUP_DEPLOY_STATUS=$?
             set -e
             if ! node scripts/secret-canary-scan.mjs --paths /tmp/wrangler-e2e-cleanup.log; then

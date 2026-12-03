@@ -30,15 +30,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - name: Restore prepared installation environment
+        uses: ./.github/actions/installation-cache
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-
-      - name: Install dependencies
-        run: npm ci --no-audit --no-fund
+          playwright: "true"
 
       - name: Create masked output-scan canary
         shell: bash
@@ -83,111 +78,6 @@ jobs:
             -f "inputs[request_id]=${REQUEST_ID}"
           echo "Workflow dispatch accepted by GitHub."
 
-      - name: Install Playwright and Wrangler
-        if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
-        run: npm install --no-save --no-package-lock --no-audit --no-fund --prefer-offline --fetch-retries=5 --fetch-timeout=300000 --fetch-retry-mintimeout=10000 --fetch-retry-maxtimeout=120000 @playwright/test@1.56.1 wrangler@4 && npx playwright --version
-
-      # Default-branch cache is shared across PR and workflow_dispatch cache scopes.
-      # Seed it on main pushes so feature branches can restore the same browser binaries.
-      - name: Cache Playwright browsers
-        if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1-browsers-v2
-
-      - name: Ensure Chromium and WebKit browsers are cached
-        if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if node <<'NODE'
-          const fs = require('node:fs');
-          const { chromium, webkit } = require('@playwright/test');
-          process.exit(fs.existsSync(chromium.executablePath()) && fs.existsSync(webkit.executablePath()) ? 0 : 1);
-          NODE
-          then
-            echo "Full Chromium + WebKit browser cache hit; downloads skipped."
-          else
-            echo "Full E2E browser cache incomplete; installing Chromium and WebKit."
-            npx playwright install chromium webkit
-          fi
-
-      - name: Install browser system dependencies and verify real launch
-        if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          APT_SOURCE_FILES=()
-          if [ -f /etc/apt/apt-mirrors.txt ]; then APT_SOURCE_FILES+=(/etc/apt/apt-mirrors.txt); fi
-          if [ -f /etc/apt/sources.list ]; then APT_SOURCE_FILES+=(/etc/apt/sources.list); fi
-          for source in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
-            if [ -f "$source" ]; then APT_SOURCE_FILES+=("$source"); fi
-          done
-          for source in "${APT_SOURCE_FILES[@]}"; do
-            if grep -Eq '[[:alnum:]-]+\.ec2\.archive\.ubuntu\.com' "$source"; then
-              echo "Replacing slow EC2 mirror in $source"
-              sudo sed -E -i 's#([[:alnum:]-]+)\.ec2\.archive\.ubuntu\.com#azure.archive.ubuntu.com#g' "$source"
-              if grep -Eq '[[:alnum:]-]+\.ec2\.archive\.ubuntu\.com' "$source"; then
-                echo "::error::The slow EC2 Ubuntu mirror is still selected in $source." >&2
-                exit 1
-              fi
-            fi
-          done
-
-          INSTALL_LOG=/tmp/playwright-install-deps.log
-          echo "Installing Playwright Chromium + WebKit OS dependencies (12-minute hard limit)."
-          timeout --signal=TERM --kill-after=30s 12m npx playwright install-deps chromium webkit >"$INSTALL_LOG" 2>&1 &
-          install_pid=$!
-          while kill -0 "$install_pid" 2>/dev/null; do
-            sleep 60
-            if kill -0 "$install_pid" 2>/dev/null; then
-              echo "::notice::Playwright OS dependency installation is still running; latest output:"
-              tail -n 20 "$INSTALL_LOG" || true
-              echo "::notice::APT/dpkg process snapshot:"
-              ps -eo pid,etime,stat,comm,args | grep -E '[a]pt-get|[d]pkg|[p]laywright' | tail -n 12 || true
-              tail -n 40 /var/log/apt/term.log || true
-            fi
-          done
-          set +e
-          wait "$install_pid"
-          install_status=$?
-          set -e
-          cat "$INSTALL_LOG"
-          if [ "$install_status" -ne 0 ]; then
-            echo "::error::Playwright OS dependency installation failed or exceeded 12 minutes (exit $install_status)." >&2
-            exit "$install_status"
-          fi
-
-          # Do not infer runtime readiness from ldd on every bundled MiniBrowser.
-          # Playwright 1.56.1's pw_run.sh selects a backend from its launch args;
-          # its headless path selects WPE. Verify the same real headless launch
-          # that the CI projects use instead of checking unused GTK/WPE binaries.
-          node --input-type=module <<'NODE'
-          import { chromium, webkit } from "@playwright/test";
-
-          for (const [name, browserType] of [["Chromium", chromium], ["WebKit", webkit]]) {
-            let browser;
-            try {
-              browser = await browserType.launch({ headless: true });
-              const page = await browser.newPage();
-              await page.goto("data:text/html,<title>playwright-smoke</title>");
-              if (await page.title() !== "playwright-smoke") {
-                throw new Error("Browser launched but the smoke page did not load correctly.");
-              }
-              console.log(`PASS: ${name} headless launch and page navigation.`);
-            } catch (error) {
-              console.error(`FAIL: ${name} headless launch smoke test.`);
-              console.error(error?.stack || error);
-              process.exitCode = 1;
-            } finally {
-              if (browser) await browser.close().catch(() => {});
-            }
-            if (process.exitCode) break;
-          }
-          if (process.exitCode) process.exit(process.exitCode);
-          NODE
-
       - name: Deploy isolated Cloudflare Pages PR preview
         if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
         env:
@@ -201,7 +91,7 @@ jobs:
           test "$PREVIEW_BRANCH" != "main"
           echo "PREVIEW_BRANCH=$PREVIEW_BRANCH" >> "$GITHUB_ENV"
           set +e
-          npx wrangler pages deploy . --project-name zhineng --branch "$PREVIEW_BRANCH" --commit-dirty=true > /tmp/pages-preview-deploy.log 2>&1
+          ./node_modules/.bin/wrangler pages deploy . --project-name zhineng --branch "$PREVIEW_BRANCH" --commit-dirty=true > /tmp/pages-preview-deploy.log 2>&1
           DEPLOY_STATUS=$?
           set -e
           if ! node ../scripts/secret-canary-scan.mjs --paths /tmp/pages-preview-deploy.log; then
@@ -271,19 +161,19 @@ jobs:
 
       - name: Playwright UI E2E · Chromium · iPhone 14
         if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
-        run: npx playwright test --project=chromium-iphone
+        run: ./node_modules/.bin/playwright test --project=chromium-iphone
 
       - name: Playwright UI E2E · WebKit · iPhone 14
         if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
-        run: npx playwright test --project=webkit-iphone
+        run: ./node_modules/.bin/playwright test --project=webkit-iphone
 
       - name: Playwright UI E2E · WebKit · iPhone 13 Pro
         if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
-        run: npx playwright test --project=webkit-iphone13pro
+        run: ./node_modules/.bin/playwright test --project=webkit-iphone13pro
 
       - name: Playwright UI E2E · WebKit · iPad 9th generation
         if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
-        run: npx playwright test --project=webkit-ipad9
+        run: ./node_modules/.bin/playwright test --project=webkit-ipad9
 
       - name: Scan summaries, Playwright outputs and preview logs before artifact publication
         id: scan-artifacts

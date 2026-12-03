@@ -48,14 +48,8 @@ jobs:
         with:
           ref: ${{ env.DEPLOY_REF }}
           fetch-depth: 0
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - name: npm install
-        run: npm install --no-audit --no-fund
+      - name: Restore prepared installation environment
+        uses: ./.github/actions/installation-cache
       - name: npm test
         run: npm test
       - name: npm run build
@@ -65,7 +59,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         working-directory: frontend 
-        run: npx wrangler pages deploy . --project-name zhineng --branch main --commit-dirty=true 
+        run: $GITHUB_WORKSPACE/node_modules/.bin/wrangler pages deploy . --project-name zhineng --branch main --commit-dirty=true 
         
       - name: Return CODE_PREVIEW_URL
         if: always()

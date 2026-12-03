@@ -33,7 +33,7 @@ jobs:
       - name: Checkout authorized ref
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref }}
+          ref: main
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -70,4 +70,14 @@ jobs:
           ./node_modules/.bin/playwright --version
           ./node_modules/.bin/wrangler --version
           test -d ~/.cache/ms-playwright
+          missing=0
+          while IFS= read -r executable; do
+            [ -n "$executable" ] || continue
+            libs="$(ldd "$executable" 2>/dev/null | awk '/not found/ {print $1}')"
+            if [ -n "$libs" ]; then
+              echo "::error::Runner image lacks browser libraries for $executable: $libs"
+              missing=1
+            fi
+          done < <(find ~/.cache/ms-playwright -type f \( -name chrome -o -name MiniBrowser \))
+          [ "$missing" -eq 0 ] || exit 78
           echo "INSTALLATION_ENVIRONMENT_PREPARED"
