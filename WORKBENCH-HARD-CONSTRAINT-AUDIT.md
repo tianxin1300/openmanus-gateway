@@ -721,3 +721,42 @@ Agent Infrastructure 五阶段是产品战略路线，不属于本文件的十�
 本文件与全仓统一规范 [ENGINEERING-DEPENDENCY-ISOLATION.md](./ENGINEERING-DEPENDENCY-ISOLATION.md) 同步生效。**非必要外部服务和基础设施不得成为 P0–P7 架构建设的总开关**：整体闭环前，Cloudflare KV 真实配额、Durable Objects 真实命名空间/远程资源及非必要远程部署统一延期；开发优先使用本地 Runtime、可替换 Adapter、确定性 Mock/Fake 和本地持久化。模型供应商限流、第三方 API 凭据/配额、GitHub Actions 额度、网络/VPN、远程 Preview/设备环境等也按 L0 核心逻辑、L1 模拟集成、L2 真实服务集成、L3 最终远程/生产验收分级处理。外部条件受阻只标记对应验收为 BLOCKED_EXTERNAL_DEPENDENCY（可细分 BLOCKED_QUOTA 等），必须继续所有独立可推进任务，不得反复消耗额度重试。
 
 **不得忽略核心语义：** 身份授权、审批、关键状态持久化、并发锁、幂等与恢复、Manifest/Checkpoint、验证与交付证据、统一审计、隐私和密钥保护仍须实现并测试。本地/Mock 通过与真实远程通过严格区分；LOCAL_PASS/MOCK_PASS 不等于 REMOTE_PASS，SKIPPED 不算通过。本规则不改变既有安全门禁、验收分母、冻结项或生产部署授权。
+
+
+## 2026-12-04 — P0 实现分支与硬约束证据重新核对
+
+本节覆盖此前对 PR #399/#403 当前状态的旧快照；历史失败、旧 SHA 与原始判断继续保留，不删除。核对基线为 main `2d567169d886009aaacc7e5a644d92264b0ecb0d`，核对时间 2026-12-04。
+
+### 当前 PR 与证据
+
+| 对象 | 当前精确状态 | 已有证据 | 不得推导的结论 |
+|---|---|---|---|
+| main | `2d567169d886009aaacc7e5a644d92264b0ecb0d` | main 当前分支提交父提交为 PR #397 merge SHA `2c46e8838bfc5dc8b6cb91649eec8a6ec62a4710` | 架构文档合并不等于 UEAP runtime 或 Workbench 14 项全部完成 |
+| PR #399 | Draft；head `f26822392bc19d2aeef6d7c0ca03a99cd3467629`；相对 main 49 ahead / 2 behind | 精确 head 的 test-project Run [47151601541](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47151601541) completed/success；Run 记录为 test-project | 不代表真实隔离 Worker/DO 已通过，也不代表 Workbench 硬约束第 3 项可销项 |
+| PR #399 远程 E2E | 独立远程验证受阻 | 历史隔离 Worker Run [47111538839](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47111538839) 在资源创建前遇 Cloudflare error `10067`；110-case 远程矩阵未执行 | 该失败不能标为通过；按全仓依赖隔离政策，远程 KV/DO 配额延期，不阻断 L0/L1 本地工作 |
+| PR #403 | Draft；head `bdfd0ceb42857be909f7046ccb2a4213c6b3ad1e`；相对 main 27 ahead / 2 behind | 精确 head 的 test-project Run [47151577794](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47151577794) completed/success | 这是 Workbench 单一 UEAP 试点，不代表全局 UEAP 入口覆盖、完整 authorization_context/approval 状态机或远程 DO 验收 |
+| PR #407 | Draft；文档分支 head `6f51b44368649b65e1d4dafa53e65a7ad0c1e798`；相对 main 112 ahead / 0 behind | Markdown-only；该精确 head 的 pull_request workflow runs 为空 | 无 CI PASS；保持 Draft，不合并、不部署 |
+
+### 代码差异归属与当前处理
+
+- PR #399 仍独有地修改 `worker.js` 与 Workbench task-scope policy 测试，覆盖 task_id/owner/repo/ref/Manifest/checkpoint 绑定及 HTTPS GitHub API 目的地限制方向。它相对 main 落后 2 commits，且包含真实 Worker 代码；本协调文档分支不接管、不 rebase、不复制其 Worker 改动。后续由该 PR owner 处理分支同步与差异复核。
+- PR #403 仍独有地修改 `worker.js`、Workbench Cloudflare E2E workflow，并新增 local-runtime E2E workflow 与 UEAP Workbench 测试。其本地 Runtime 配置/测试可以作为 L0/L1 证据来源，但不应因远程 DO 限额而停止本地确定性验证；也不应把配置测试或 test-project 绿色等同真实远程 Runtime 通过。
+- PR #399/#403 的 test-project Run 均为已存在的历史 Actions 结果。本次只读核对，没有重新派发工作流。GLOBAL_INSTALLATION_FREEZE 期间不得重新运行会安装依赖/浏览器/系统组件的工作流。
+- PR #399/#403 都是 Draft 且各自落后 main 2 commits；不得由文档协调工作流擅自 rebase、合并或更改其 Worker/Workflow 代码。
+
+### 硬约束核销结论
+
+- Workbench 十项仍为 **2/10 已核消、8/10 整改中**；本次 PR 元数据与历史 Run 核对不改变分母或计数。
+- 第 3 项工具白名单仍 OPEN：PR #385 已合并的登记工具/参数/身份门禁是已完成子集；任务级 repo/ref/path/network-host 完整策略、嵌套 schema、破坏性动作独立一次性批准和真实运行反绕过证据仍未全部满足。
+- 第 7 项秘密隔离仍 OPEN：Secret Canary 基线存在不等于任意临时凭据、日志、Artifacts、Preview 输出和跨任务传递均已证明隔离；不得因 scanner 或单次成功测试销项。
+- 第 4、5、6、8、9、10 项继续按本文件既有定义核验；本次没有新的当前 SHA 证据足以调整其状态。
+- Workbench 14 项、十项硬约束、AgentOS UCK、P1-A/P1-B 是不同验收分母。PR #403 的 UEAP Workbench 单点试验不替代其他分母。
+
+### 安装冻结期间可继续推进的工作
+
+1. 对 PR #399/#403 做只读代码与测试映射，提取不依赖远程服务的缺口清单；不复制/修改它们的 Worker 代码。
+2. 继续审计 main 的本地 Runtime、task lineage、Manifest、checkpoint、approval 与 audit event 实现，区分真实实现、测试夹具和仅有文档的契约。
+3. 将 P0 的每项历史验收映射到 main 文件/测试/当前 SHA；遇到历史条目但缺少可追溯原始定义时标记 `NEEDS_RECOVERY`，不猜测分母或预期结果。
+4. 安装依赖型验证统一标记 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`；Cloudflare KV/DO 远程资源验证标记 `BLOCKED_EXTERNAL_DEPENDENCY`，并继续独立的 L0/L1 工作。
+
+本快照只更新审计认知与证据索引；不改变 Worker、应用代码、Workflow、Secrets、KV/DO 或生产资源，也不代表任何 PR 合并或部署。
