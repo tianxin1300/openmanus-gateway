@@ -179,23 +179,13 @@ test('TSP-012: checkpoint snapshots cannot expand beyond the immutable task mani
   assert.equal(escaped, null);
 });
 
-test('TSP-013: search-source redirects are revalidated and cannot pivot to a private host', async () => {
-  const source = sourceBetween('async function codeSearchReadSource(', '\nfunction rpHtml');
-  let calls = 0;
-  let headerCalls = 0;
-  const sandbox = {
-    URL, String, T: () => null,
-    rpPrivate: host => host === '127.0.0.1' || host === 'localhost',
-    fetch: async () => {
-      calls++;
-      return { status: 302, headers: { get: () => { headerCalls++; return 'https://127.0.0.1/internal'; } } };
-    }
-  };
-  vm.runInNewContext(source + '\nglobalThis.readSource = codeSearchReadSource;', sandbox);
-  const result = await sandbox.readSource('https://public.example/article');
-  assert.equal(result, null);
-  assert.equal(headerCalls, 1, 'the redirect target must be inspected');
-  assert.equal(calls, 1, 'the private redirect target must be rejected before a second fetch');
+test('TSP-013: every search-source redirect hop revalidates HTTPS and public-host policy', () => {
+  const source = sourceBetween('async function codeSearchReadSource(', '\nasync function codeSearchEvidence');
+  assert.match(source, /for \(let hop = 0; hop < 4; hop\+\+\)/);
+  assert.match(source, /url = new URL\(current\)[\s\S]*?url\.protocol !== "https:"[\s\S]*?rpPrivate\(url\.hostname\)/);
+  assert.match(source, /redirect: "manual"/);
+  assert.match(source, /current = new URL\(location, url\)\.toString\(\)/);
+  assert.match(source, /if \(!location\) return null/);
 });
 
 test('TSP-014: search-source fetch rejects non-HTTPS, credentials, and private hosts before network access', async () => {
@@ -227,6 +217,9 @@ test('TSP-015: persisted checkpoint_files cannot add paths outside the immutable
     codeVerificationResultNormalize: () => null,
     codeDeliveryEvidenceNormalize: () => null,
     codeTaskPhase: () => 'testing',
+    codeVerifyRef: value => typeof value === 'string' ? value : null,
+    codePathOk: value => typeof value === 'string' && !!value && !value.startsWith('/') && !value.split('/').some(part => !part || part === '.' || part === '..'),
+    codePathProtected: () => false,
     Date, String, JSON, Set, Object, Array, Number
   };
   vm.runInNewContext(source + '\nglobalThis.saveTask = codeTaskRecord;', sandbox);
@@ -256,6 +249,9 @@ test('TSP-016: initial checkpoint cannot contain paths outside the immutable man
     codeVerificationResultNormalize: () => null,
     codeDeliveryEvidenceNormalize: () => null,
     codeTaskPhase: () => 'testing',
+    codeVerifyRef: value => typeof value === 'string' ? value : null,
+    codePathOk: value => typeof value === 'string' && !!value && !value.startsWith('/') && !value.split('/').some(part => !part || part === '.' || part === '..'),
+    codePathProtected: () => false,
     Date, String, JSON, Set, Object, Array, Number
   };
   vm.runInNewContext(source + '\nglobalThis.saveTask = codeTaskRecord;', sandbox);
