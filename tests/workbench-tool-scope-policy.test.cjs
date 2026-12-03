@@ -309,3 +309,63 @@ test('TSP-017: real verification handler denies a task/ref mismatch before lock 
   assert.equal(kvWrites, 1);
   assert.equal(persistedRuns, 1);
 });
+
+test('TSP-018: reject-file cannot read or restore a path outside the task manifest', async () => {
+  const source = sourceBetween('async function codeWorkbenchBranchRejectFileUnlocked(', '\nasync function codeWorkbenchBranchRejectFile(');
+  const task = validTask({ checkpoint: { version: 1, branch: 'code/task-abcdefgh', base_ref: 'main', base_sha: 'a'.repeat(40), files: { 'src/allowed.js': { base_blob_sha: 'b'.repeat(40) } } } });
+  let fileReads = 0, githubWrites = 0;
+  const sandbox = {
+    codeRepoOk: () => true,
+    codePathOk: value => typeof value === 'string' && !!value && !value.startsWith('/') && !value.split('/').some(part => !part || part === '.' || part === '..'),
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234', baseCommit: 'a'.repeat(40) }),
+    codeTaskMatches: (stored, supplied) => stored === supplied,
+    codePushGuard: () => null,
+    codeDeleteConfirmation: () => true,
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '',
+    codeTaskLoad: async () => task,
+    codeTaskManifestNormalize: value => value && value.version === 1 ? value : null,
+    codeTaskManifestAllowsPath: (manifest, value) => manifest.allowed_paths.includes(value),
+    codeGetFile: async () => { fileReads++; return { ok: true, exists: true, sha: 'b'.repeat(40), text: 'baseline' }; },
+    codeUpdateFile: async () => { githubWrites++; return { ok: true }; },
+    codeGhApi: async () => { githubWrites++; return { ok: true }; },
+    codeWorkbenchBranchKey: () => 'branch-key',
+    codeTaskRecord: async () => null,
+    Date, String, JSON, Set, Array, Object
+  };
+  vm.runInNewContext(source + '\nglobalThis.rejectFile = codeWorkbenchBranchRejectFileUnlocked;', sandbox);
+  const result = await sandbox.rejectFile({ KV: { get: async () => null, put: async () => {} } }, 'user-1', {
+    repo: 'owner/repo', branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234',
+    path: 'src/outside.js', confirm_delete: true
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+  assert.equal(fileReads, 0);
+  assert.equal(githubWrites, 0);
+});
+
+test('TSP-019: preview dispatch rejects a checkpoint containing an out-of-manifest path before GitHub dispatch', async () => {
+  const source = sourceBetween('async function codeWorkbenchBranchPreviewUnlocked(', '\nasync function codeWorkbenchBranchPreview(');
+  const task = validTask({ checkpoint: { version: 1, branch: 'code/task-abcdefgh', base_ref: 'main', base_sha: 'a'.repeat(40), files: { 'src/outside.js': { base_blob_sha: 'b'.repeat(40) } } } });
+  let githubCalls = 0, kvWrites = 0;
+  const sandbox = {
+    codePushGuard: () => null,
+    codePreviewConfig: () => ({ enabled: true }),
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234', preview_status: '' }),
+    codeTaskMatches: (stored, supplied) => stored === supplied,
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '',
+    codeTaskLoad: async () => task,
+    codeTaskManifestNormalize: value => value && value.version === 1 ? value : null,
+    codeTaskManifestAllowsPath: (manifest, value) => manifest.allowed_paths.includes(value),
+    codeGhApi: async () => { githubCalls++; return { ok: true, status: 204 }; },
+    codeWorkbenchBranchKey: () => 'branch-key',
+    codeTaskRecord: async () => null,
+    rand: () => 'abcdef',
+    Date, String, JSON, Set, Array, Object
+  };
+  vm.runInNewContext(source + '\nglobalThis.preview = codeWorkbenchBranchPreviewUnlocked;', sandbox);
+  const result = await sandbox.preview({ KV: { put: async () => { kvWrites++; } } }, 'user-1', 'owner/repo', 'task-abcdefgh1234');
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+  assert.equal(githubCalls, 0);
+  assert.equal(kvWrites, 0);
+});
