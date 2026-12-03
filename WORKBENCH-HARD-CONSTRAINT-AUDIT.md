@@ -748,3 +748,12 @@ Agent Infrastructure 五阶段是产品战略路线，不属于本文件的十�
 本协议不新增 Workbench 第 11 项，不改变 Workbench 十项硬约束、Workbench 14 项或 AgentOS UCK 的验收分母。UEAP 架构文档同步、Audit Event Core 事件记录、Workbench 单项测试通过是不同层次，不可互相替代。只有当前完整 SHA 的适用正向/负向/反绕过测试、真实 Preview/Runtime、授权审批核验及证据链全部满足，才可按既有核销规则更新对应原有项目状态。
 
 实施必须复用现有 task history、task lineage、Manifest、不可变 checkpoint、Versioned Verification Result、Delivery Evidence 和权限门禁；先完成实现映射与差距去重，不新建平行任务存储或重复测试体系。任何未接入的 Agent 入口标记 LEGACY_UNBRIDGED，不得宣称全系统已统一。
+
+
+---
+
+## 2026-12-04 全仓统一规则：外部依赖与基础设施阻塞隔离
+
+本文件与全仓统一规范 [ENGINEERING-DEPENDENCY-ISOLATION.md](./ENGINEERING-DEPENDENCY-ISOLATION.md) 同步生效。**非必要外部服务和基础设施不得成为 P0–P7 架构建设的总开关**：整体闭环前，Cloudflare KV 真实配额、Durable Objects 真实命名空间/远程资源及非必要远程部署统一延期；开发优先使用本地 Runtime、可替换 Adapter、确定性 Mock/Fake 和本地持久化。模型供应商限流、第三方 API 凭据/配额、GitHub Actions 额度、网络/VPN、远程 Preview/设备环境等也按 L0 核心逻辑、L1 模拟集成、L2 真实服务集成、L3 最终远程/生产验收分级处理。外部条件受阻只标记对应验收为 BLOCKED_EXTERNAL_DEPENDENCY（可细分 BLOCKED_QUOTA 等），必须继续所有独立可推进任务，不得反复消耗额度重试。
+
+**不得忽略核心语义：** 身份授权、审批、关键状态持久化、并发锁、幂等与恢复、Manifest/Checkpoint、验证与交付证据、统一审计、隐私和密钥保护仍须实现并测试。本地/Mock 通过与真实远程通过严格区分；LOCAL_PASS/MOCK_PASS 不等于 REMOTE_PASS，SKIPPED 不算通过。本规则不改变既有安全门禁、验收分母、冻结项或生产部署授权。
