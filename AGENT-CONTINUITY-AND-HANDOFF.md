@@ -3,6 +3,7 @@
 **Snapshot date:** 2026-12-04  
 **Repository:** `tianxin1300/openmanus-gateway`  
 **Main SHA checked:** `2d567169d886009aaacc7e5a644d92264b0ecb0d`  
+**Coordination PR #407 head checked:** `38215c4b1a78fc833e576e34dad3e4db6784c52f`  
 **Coordination PR:** [#407 — external dependency isolation and repository-wide agent instructions](https://github.com/tianxin1300/openmanus-gateway/pull/407)
 
 > This is a dated handoff snapshot, not a claim that every open PR is complete. Always refresh GitHub state and exact-SHA evidence before taking action.
@@ -68,8 +69,8 @@ The following open PR state was checked on 2026-12-04. These are inventory entri
 
 | PR | Branch | State | Scope / handoff note |
 |---|---|---|---|
-| #407 | `docs/dependency-isolation-policy-20261204` | Open Draft | Repo-wide dependency isolation plus shared agent instructions; test-project run `47149945175` was still running when last checked. |
-| #403 | `feat/ueap-workbench-pilot-20261203` | Open Draft | UEAP Workbench vertical pilot; verify exact head and local E2E; remote DO namespace limit remains deferred. PR text still needs reconciliation because it refers to #397 as pending although #397 is merged. |
+| #407 | `docs/dependency-isolation-policy-20261204` | Open Draft | Repo-wide dependency isolation plus shared agent instructions; latest checked head `38215c4b1a78fc833e576e34dad3e4db6784c52f` is Markdown-only (`[skip ci]`). `GLOBAL_INSTALLATION_FREEZE` now blocks installation-bearing CI/Preview; no current-head PASS is claimed. |
+| #403 | `feat/ueap-workbench-pilot-20261203` | Open Draft | UEAP Workbench vertical pilot; separate owner/workstream. Verify its exact head and eligible local E2E when permitted; remote DO namespace limit remains deferred. PR description correctly records #397 design docs as merged at `2c46e8838bfc5dc8b6cb91649eec8a6ec62a4710`; this pilot is not project-wide UEAP completion. |
 | #399 | `audit/tool-policy-task-scope-20261203` | Open Draft | Workbench workflow/task scope and permission binding; continue its own hard-constraint evidence. |
 | #319 | `hardening/secret-isolation-20261202` | Open Draft | Secret-output isolation; check current-head full CI/runtime evidence, not historical run claims. |
 | #355 | `fix/workbench-task-manifest-scope-20261202` | Open, non-Draft | Immutable Manifest and manual Workbench scope; verify required tests and merge gates. |
@@ -133,7 +134,7 @@ The repository's ChatGPT/GPT primary assistant may work with the user through mu
 
 | workstream_id / task_id | Owner role | Objective / owning PR | Status | Last verified SHA | Next action |
 |---|---|---|---|---|---|
-| GPT-COORD-407 / cross-chat-coordination | Project coordination GPT (this workstream) | Repository-wide cognition reconciliation: P0–P7/P1 gates, document authority, connector procedure deduplication and gap-ledger consolidation | IN_PROGRESS / DOCS_ONLY / INSTALLATION_FROZEN | `83c0c0b05a1d1b3df2c96cd6a8b988bf35065436` (last fully reconciled docs-only head; subsequent commits are `[skip ci]` Markdown-only changes, with no CI PASS claimed) | Continue repository-wide conflict/link/unique-content audit; update canonical documents only, without creating parallel ledgers |
+| GPT-COORD-407 / cross-chat-coordination | Project coordination GPT (this workstream) | Repository-wide cognition reconciliation: P0–P7/P1 gates, document authority, connector procedure deduplication and gap-ledger consolidation | IN_PROGRESS / DOCS_ONLY / INSTALLATION_FROZEN | `38215c4b1a78fc833e576e34dad3e4db6784c52f` (latest PR #407 head checked; Markdown-only `[skip ci]`; no current-head CI PASS claimed) | Continue repository-wide conflict/link/unique-content audit; reconcile stale snapshots against current main and keep the single active-workstream register current |
 
 This is the single canonical register; do not create a parallel task spreadsheet or competing list in another Markdown file. Update the row when ownership/status/SHA changes. Add one row per genuinely active task; remove or mark terminal rows when completed, cancelled or superseded. Do not invent conversation IDs: use a stable workstream/task label and owning PR/branch.
 
