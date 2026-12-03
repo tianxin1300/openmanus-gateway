@@ -42,11 +42,17 @@ function sourceOfFrontend(source, start, end) {
 
 function makeRejectHarness(overrides = {}) {
   const stats = { reads: 0, writes: 0, audits: 0 };
-  const reject = runFunction(sourceOf('async function codeWorkbenchBranchRejectFileUnlocked(', 'async function codeWorkbenchBranchRejectFile('), 'codeWorkbenchBranchRejectFileUnlocked', {
+  const taskId = 'task-review-12345678';
+  const allowedPaths = ['src/allowed.js', 'src/outside.js', 'src/next.js', 'src/concurrent.js', 'src/checkpoint.js', 'old-name.js', 'new-name.js', 'deleted.js', 'keep.js', 'add.js', 'src/file.js', 'src/rename.js'];
+  const manifest = { version: 1, objective: 'review test', base_ref: 'main', allowed_paths: allowedPaths, expected_outputs: ['reviewed files'], exit_checks: ['review audit saved'] };
+  const checkpoint = { version: 1, branch: 'code/review', base_ref: 'main', base_sha: 'a'.repeat(40), files: Object.fromEntries(allowedPaths.map(file => [file, { base_blob_sha: 'b'.repeat(40) }])) };
+  const rawReject = runFunction(sourceOf('async function codeWorkbenchBranchRejectFileUnlocked(', 'async function codeWorkbenchBranchRejectFile('), 'codeWorkbenchBranchRejectFileUnlocked', {
     codeRepoOk: () => true,
     codePathOk: p => typeof p === 'string' && !!p && !p.startsWith('/') && !p.includes('..'),
     codePushGuard: () => '',
-    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/review', baseCommit: 'base-sha' }),
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/review', baseCommit: 'base-sha', task_id: taskId }),
+    codeTaskLoad: async (_env, user, repo, id) => id === taskId ? ({ owner_user: user, repo, task_id: id, task_manifest: manifest, checkpoint }) : null,
+    codeTaskManifestAllowsPath: (value, target) => !!value && value.allowed_paths.includes(target),
     codeWorkbenchBranchKey: () => 'review-key',
     codeGetFile: async (_env, _repo, _path, ref) => { stats.reads++; return { ok: true, exists: true, text: ref === 'base-sha' ? 'base' : 'edited', sha: 'blob-sha' }; },
     codeUpdateFile: async () => { stats.writes++; return { ok: true }; },
@@ -54,8 +60,9 @@ function makeRejectHarness(overrides = {}) {
     codeGhApi: async () => { stats.writes++; return { ok: true }; },
     ...overrides
   });
+  const reject = (env, user, body = {}) => rawReject(env, user, { ...body, task_id: body.task_id || taskId });
   const env = { KV: { get: async () => ({ review_events: [] }), put: async () => { stats.audits++; } } };
-  return { reject, env, stats };
+  return { reject, env, stats, taskId };
 }
 
 function makeMergeHarness(options = {}) {
@@ -251,18 +258,24 @@ test('ACCEPTANCE RETRY-ROLLBACK-01: retry reuses failed run and rollback restore
 });
   
 test('ACCEPTANCE WORKBENCH-PREVIEW-AUDIT-01: preview dispatch records the authenticated actor', async () => {
-  const record = { ok: true, repo: 'tianxin1300/openmanus-gateway', branch: 'code/preview', baseBranch: 'main', active: true };
+  const taskId = 'task-preview-12345678';
+  const manifest = { version: 1, objective: 'preview test', base_ref: 'main', allowed_paths: ['frontend/index.html'], expected_outputs: ['preview'], exit_checks: ['HTTP 200'] };
+  const checkpoint = { version: 1, branch: 'code/preview', base_ref: 'main', base_sha: 'a'.repeat(40), files: { 'frontend/index.html': { base_blob_sha: 'b'.repeat(40) } } };
+  const task = { owner_user: 'owner', repo: 'tianxin1300/openmanus-gateway', task_id: taskId, task_manifest: manifest, checkpoint };
+  const record = { ok: true, repo: 'tianxin1300/openmanus-gateway', branch: 'code/preview', baseBranch: 'main', active: true, task_id: taskId };
   const preview = runFunction(sourceOf('async function codeWorkbenchBranchPreviewUnlocked(', 'async function codeWorkbenchBranchPreview('), 'codeWorkbenchBranchPreviewUnlocked', {
     codePushGuard: () => '',
     codePreviewConfig: () => ({ mode: 'pages' }),
     codeWorkbenchBranchCurrent: async () => record,
+    codeTaskLoad: async () => task,
+    codeTaskManifestAllowsPath: (value, target) => !!value && value.allowed_paths.includes(target),
     codeTempPreview: () => 'https://preview.example.test',
     rand: () => 'abcdef12',
     codeWorkbenchBranchKey: () => 'key',
     codeGhApi: async () => ({ ok: true }),
   });
   const env = { KV: { put: async (_key, value) => Object.assign(record, JSON.parse(value)) } };
-  const result = await preview(env, 'owner', 'tianxin1300/openmanus-gateway');
+  const result = await preview(env, 'owner', 'tianxin1300/openmanus-gateway', taskId);
   assert.equal(result.ok, true);
   assert.equal(record.preview_started_by, 'owner');
   assert.equal(record.preview_events[0].actor, 'owner');
@@ -578,12 +591,19 @@ test('ACCEPTANCE MULTI-REVIEW-01: mixed file review keeps accepted files and rej
     'new-name.js': { base: null, branch: 'renamed-content' },
     'deleted.js': { base: 'must-stay', branch: null }
   };
-  const record = { repo, branch: 'code/mixed', baseBranch: 'main', baseCommit: 'base', project: 'mixed' };
+  const taskId = 'task-mixed-12345678';
+  const allowedPaths = Object.keys(files);
+  const manifest = { version: 1, objective: 'mixed file review', base_ref: 'main', allowed_paths: allowedPaths, expected_outputs: ['review files'], exit_checks: ['no out-of-scope paths'] };
+  const checkpoint = { version: 1, branch: 'code/mixed', base_ref: 'main', base_sha: 'a'.repeat(40), files: Object.fromEntries(allowedPaths.map(file => [file, { base_blob_sha: 'b'.repeat(40) }])) };
+  const task = { owner_user: 'owner', repo, task_id: taskId, task_manifest: manifest, checkpoint };
+  const record = { repo, branch: 'code/mixed', baseBranch: 'main', baseCommit: 'base', project: 'mixed', task_id: taskId };
   const kv = { async get() { return record; }, async put(_k, value) { Object.assign(record, JSON.parse(value)); }, async delete() {} };
   const deletedPaths = [], restored = [];
   const reject = runFunction(sourceOf('async function codeWorkbenchBranchRejectFileUnlocked(', 'async function codeWorkbenchBranchPreview('), 'codeWorkbenchBranchRejectFile', {
     codeRepoOk: () => true, codePathOk: () => true, codePushGuard: () => '',
     codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, ...record }),
+    codeTaskLoad: async () => task,
+    codeTaskManifestAllowsPath: (value, target) => !!value && value.allowed_paths.includes(target),
     codeWorkbenchBranchKey: () => 'key',
     codeGhUrl: (r, p) => 'https://api.github.com/repos/' + r + '/contents/' + p,
     codeGetFile: async (_e, _r, p, ref) => {
@@ -597,7 +617,7 @@ test('ACCEPTANCE MULTI-REVIEW-01: mixed file review keeps accepted files and rej
       deletedPaths.push(p); files[p].branch = null; return { ok: true };
     }
   });
-  const renameRejected = await reject({ KV: kv }, 'owner', { repo, path: 'new-name.js', previous_path: 'old-name.js', branch: record.branch });
+  const renameRejected = await reject({ KV: kv }, 'owner', { repo, path: 'new-name.js', previous_path: 'old-name.js', branch: record.branch, task_id: taskId });
   assert.equal(renameRejected.ok, true);
   assert.equal(files['old-name.js'].branch, 'original-name', 'renamed source path is restored');
   assert.equal(files['new-name.js'].branch, null, 'renamed destination path is removed');
