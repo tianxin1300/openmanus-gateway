@@ -551,14 +551,14 @@ test('ACCEPTANCE IDEMPOTENCY-01: repeated create reuses one branch and repeated 
   const create = runFunction(sourceOf('async function codeWorkbenchBranchCreateUnlocked(', 'async function codeWorkbenchBranchDiff('), 'codeWorkbenchBranchCreate', {
     codeRepoOk: () => true, codePushGuard: () => '', codeVerifyRef: x => x,
     codeWorkbenchBranchKey: () => 'key', codeTempBranch: () => 'code/p-idempotent',
-    codeCreateTempBranch: async () => { branchCreates++; return { ok: true, branch: 'code/p-idempotent', base: 'main', sha: 'base' }; },
+    codeCreateTempBranch: async () => { branchCreates++; return { ok: true, branch: 'code/p-idempotent', base: 'main', sha: 'a'.repeat(40) }; },
     codeGitRefUrl: () => 'https://api.github.com/ref',
-    codeGhApi: async () => ({ ok: true, data: { object: { sha: 'base' } } }),
+    codeGhApi: async () => ({ ok: true, data: { object: { sha: 'a'.repeat(40) } } }),
     codeTempPreview: () => ''
   });
   const env = { KV: kv };
   const taskId = 'task-idempotency-0001';
-  const taskInput = { repo, project: 'p', task_id: taskId, task_objective: 'idempotent Workbench task', allowed_paths: ['src/allowed.js'] };
+  const taskInput = { repo, project: 'p', task_id: taskId, task_objective: 'idempotent Workbench task', allowed_paths: ['a.js'] };
   const first = await create(env, 'owner', taskInput);
   const second = await create(env, 'owner', taskInput);
   assert.equal(first.ok, true); assert.equal(second.ok, true);
@@ -567,7 +567,12 @@ test('ACCEPTANCE IDEMPOTENCY-01: repeated create reuses one branch and repeated 
 
   const merge = runFunction(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeMemoryAppend('), 'codeWorkbenchBranchMerge', {
     codeRepoOk: () => true, codePushGuard: () => '', codeWorkbenchBranchKey: () => 'key',
-    codeTaskLoad: async () => ({ task_manifest: { version: 1, objective: "idempotent merge task", base_ref: "main", allowed_paths: ["a.js"], expected_outputs: ["a.js"], exit_checks: ["scope"] } }),
+    codeTaskLoad: async () => ({
+      owner_user: 'owner', repo, task_id: taskId,
+      task_manifest: { version: 1, objective: "idempotent merge task", base_ref: "main", allowed_paths: ["a.js"], expected_outputs: ["a.js"], exit_checks: ["scope"] },
+      checkpoint: { version: 1, branch: 'code/p-idempotent', base_ref: 'main', base_sha: 'a'.repeat(40), files: { 'a.js': { base_blob_sha: 'b'.repeat(40) } } }
+    }),
+    codeTaskCheckpointSnapshot: async () => ({ version: 1, branch: 'code/p-idempotent', base_ref: 'main', base_sha: 'a'.repeat(40), files: { 'a.js': { base_blob_sha: 'b'.repeat(40) } } }),
     codeGhApi: async (_env, url) => {
       if (url.includes('/compare/')) return { ok: true, data: { files: [{ filename: 'a.js' }] } };
       if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: 'a'.repeat(40) } } };
@@ -645,7 +650,7 @@ test('ACCEPTANCE MULTI-REVIEW-01: mixed file review keeps accepted files and rej
     codeRepoOk: () => true, codePushGuard: () => '', codeWorkbenchBranchKey: () => 'key',
     codeGhApi: async (_env, url) => {
       if (url.includes('/compare/')) return { ok: true, data: { files: compareCount++ === 0 ? changes : [{ filename: 'keep.js' }, { filename: 'add.js' }] } };
-      if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: 'base' } } };
+      if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: 'a'.repeat(40) } } };
       if (url.endsWith('/heads/code/mixed')) return { ok: true, data: { object: { sha: 'b'.repeat(40) } } };
       throw new Error('unexpected ' + url);
     },
