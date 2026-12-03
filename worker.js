@@ -2181,6 +2181,7 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   if (!correlationId && parentTaskId) {
     const parentTask = await codeTaskLoad(env, user, scope, parentTaskId);
     correlationId = codeCorrelationId(parentTask && parentTask.correlation_id);
+    if (!correlationId) return null;
   }
   if (!correlationId) correlationId = codeNewCorrelationId();
   const agentRunId = String(fields.agent_run_id || old.agent_run_id || "").trim().slice(0, 120);
@@ -3405,7 +3406,9 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   if (!req) return { ok: false, reply: "想改什么？请说明功能，或给出文件名 / 路径（例如 studio.js、tests/example.test.js）。（你现在在代码模式里，直接说就行。）" };
   if (!env.KV || !env.CODE_CLAIMS) return { ok: false, reply: "❌ 代码推送需要 CODE_CLAIMS Durable Object 绑定，未启用 KV 模拟锁" };
   const taskId = codeTaskId(taskIdValue) || codeNewTaskId(), parentTaskId = codeTaskId(parentTaskIdValue);
-  await codeTaskRecord(env, user, scopeRepo, taskId, { parent_task_id: parentTaskId || "", project: tag, status: "running", stage: "ai_generating", event: { type: "created", project: tag, parent_task_id: parentTaskId || "" } });
+  const agentRunId = codeNewAgentRunId();
+  const taskStarted = await codeTaskRecord(env, user, scopeRepo, taskId, { parent_task_id: parentTaskId || "", agent_run_id: agentRunId, project: tag, status: "running", stage: "ai_generating", event: { type: "created", action: "task.received", agent_run_id: agentRunId, project: tag, parent_task_id: parentTaskId || "" } });
+  if (!taskStarted) return { ok: false, task_id: taskId, reply: "❌ 统一任务身份/审计事件未能持久化，已停止启动代码 Agent。" };
   const previous = await codePendingLoad(env, user, scopeRepo);
   if (codePendingActive(previous)) {
     if (["verifying", "repairing", "rolling_back"].includes(previous.status)) {
@@ -3468,8 +3471,12 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   const sys = codeEditRules(proj) + preferencePrompt + "\n\n【只读联网检索工具】需要最新外部资料时，只输出一行 NEED_SEARCH: 搜索问题。系统只调用现有只读 Search Pool，最多两次；不接受指定连接器或 URL。来源必须是 HTTPS 且可读取原文，证据只保存在当前用户/项目/任务隔离的私有 KV 中。收到结果后再继续分析；最终修改说明必须引用实际使用的来源 URL。", buildUser = (extra, note) => bg + "需求（最新一句）：" + req + "\n\n【项目全景文件：" + overview.path + "】\n" + overview.content + "\n\n【相关片段】\n" + Object.keys(files).map((p) => codeShow(p, files[p], codePick(files[p], codeKeywords(kwText, extra), 16000))).join("\n") + (note || "");
   let extra = [], msgs = [{ role: "system", content: sys }, { role: "user", content: buildUser(extra) }], good = [], last = null, model = "", more = 0, fixes = 0, nudges = 0, searchCount = 0, searchEntries = [], searchCitations = "", res = { done: [], errs: [], out: files };
   for (let call = 0; call < 7; call++) {
+    const modelIntent = await codeTaskRecord(env, user, scopeRepo, taskId, { event: { type: "model_call_started", action: "model.call.started", agent_run_id: agentRunId, call_index: call + 1 } });
+    if (!modelIntent) return { ok: false, task_id: taskId, reply: "❌ 模型调用审计意图未能持久化，已停止调用模型。" };
     const r = await codeLLM(env, msgs, deadline - Date.now());
-    if (!r.text) return { ok: false, reply: "❌ 代码模型都没接上：" + (r.tried.join("；") || "没有可用的 OPENROUTER_KEYS / GROQ_KEYS") };
+    const modelRecorded = await codeTaskRecord(env, user, scopeRepo, taskId, { event: { type: "model_call_completed", action: "model.call.completed", agent_run_id: agentRunId, call_index: call + 1, model: String(r && r.from || "").slice(0, 120), providers_tried: Array.isArray(r && r.tried) ? r.tried.map(value => String(value).slice(0, 80)).slice(0, 12) : [], result: r && r.text ? "success" : "failure" } });
+    if (!modelRecorded) return { ok: false, task_id: taskId, reply: "❌ 模型调用结果审计未能持久化；结果状态不确定，已停止后续步骤。" };
+    if (!r.text) return { ok: false, task_id: taskId, reply: "❌ 代码模型都没接上：" + (r.tried.join("；") || "没有可用的 OPENROUTER_KEYS / GROQ_KEYS") };
     model = r.from; last = r.text;
     const searchRequest = !/[<=>]{5,}/.test(r.text) && !codeParseEdits(r.text).length && /^\s*NEED_SEARCH\s*[:：]\s*(.+)\s*$/im.exec(r.text);
     if (searchRequest) {
