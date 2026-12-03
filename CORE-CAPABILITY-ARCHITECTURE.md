@@ -226,3 +226,10 @@ P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 本文件与全仓统一规范 [ENGINEERING-DEPENDENCY-ISOLATION.md](./ENGINEERING-DEPENDENCY-ISOLATION.md) 同步生效。**非必要外部服务和基础设施不得成为 P0–P7 架构建设的总开关**：整体闭环前，Cloudflare KV 真实配额、Durable Objects 真实命名空间/远程资源及非必要远程部署统一延期；开发优先使用本地 Runtime、可替换 Adapter、确定性 Mock/Fake 和本地持久化。模型供应商限流、第三方 API 凭据/配额、GitHub Actions 额度、网络/VPN、远程 Preview/设备环境等也按 L0 核心逻辑、L1 模拟集成、L2 真实服务集成、L3 最终远程/生产验收分级处理。外部条件受阻只标记对应验收为 BLOCKED_EXTERNAL_DEPENDENCY（可细分 BLOCKED_QUOTA 等），必须继续所有独立可推进任务，不得反复消耗额度重试。
 
 **不得忽略核心语义：** 身份授权、审批、关键状态持久化、并发锁、幂等与恢复、Manifest/Checkpoint、验证与交付证据、统一审计、隐私和密钥保护仍须实现并测试。本地/Mock 通过与真实远程通过严格区分；LOCAL_PASS/MOCK_PASS 不等于 REMOTE_PASS，SKIPPED 不算通过。本规则不改变既有安全门禁、验收分母、冻结项或生产部署授权。
+
+
+## 2026-12-04 — 全局架构差距账本与安装冻结
+
+八大模块的目标架构仍以本文件为上位依据；代码/测试/运行证据的逐项差距与核销状态统一登记于 [GLOBAL-ARCHITECTURE-GAP-MATRIX.md](./GLOBAL-ARCHITECTURE-GAP-MATRIX.md)。本矩阵扩展本文件 H0 初盘，不另造第二套模块定义或验收分母。成熟度统一使用 PLANNED、PARTIAL、IMPLEMENTED、VERIFIED、ARCHITECTURE_ACCEPTED；外部依赖阻塞单独标记，不能算通过。
+
+自用户授权起，全仓库执行 GLOBAL_INSTALLATION_FREEZE：不运行依赖/浏览器/系统环境安装，不触发会隐式安装依赖的 Actions/CI/Preview，不新增依赖或 lockfile。只读代码/文档/PR/历史证据核对和 Markdown 文档治理继续进行。完整边界、例外和恢复条件见差距矩阵第 7 节。此冻结不等于冻结文档盘点，也不授权修改 Worker、Secrets、冻结工作流或生产资源。
