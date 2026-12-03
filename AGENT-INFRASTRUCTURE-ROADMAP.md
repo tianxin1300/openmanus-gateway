@@ -119,3 +119,12 @@ ACP = Agent Collaboration Protocol（聚合体 Agent 协作协议），目前仅
 ## 2026-12-03 优先级纠偏
 
 AI Team 是当前主产品，Agent Infrastructure 是长期底层演进路线。原五阶段顺序仅作为后置基础设施路线，不构成当前开发优先级。请以 [AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md) 为主路线图。
+
+
+---
+
+## 2026-12-03 — 聚合体核心能力架构统一索引
+
+本文件涉及的产品/技术/验收内容统一服从 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的八大模块与分阶段路线：AI Team Orchestrator、AgentOS、Tool Hub、Workbench、Model & Runtime Gateway、Workflow Engine、Trust & Governance、Knowledge & Observability。AI Team Orchestrator 是当前产品主线；Agent Infrastructure 是由真实协作需求驱动的长期底层演进方向。
+
+**状态纪律：** 核心架构属于目标规划，不代表相关功能已经实现或验收；各模块现状必须以 main 代码、测试、真实运行和 SHA/Actions 证据核实。安全治理从 P0 起横切所有模块。优先查历史验收、main 与现有 PR/分支，再补真实缺口；通过的改动及时合并，不重复造轮子，不改变 Workbench 14 项及既有硬约束分母。
