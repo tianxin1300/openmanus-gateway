@@ -212,3 +212,57 @@ test('TSP-014: search-source fetch rejects non-HTTPS, credentials, and private h
   }
   assert.equal(calls, 0);
 });
+
+test('TSP-015: persisted checkpoint_files cannot add paths outside the immutable manifest', async () => {
+  const source = sourceBetween('async function codeTaskRecord(', '\nasync function codeTaskCheckpointSnapshot');
+  const taskId = 'task-abcdefgh1234';
+  const manifest = { version: 1, objective: 'scoped task', base_ref: 'main', allowed_paths: ['src/allowed.js'], expected_outputs: ['output'], exit_checks: ['pass'] };
+  const old = { task_manifest: manifest, checkpoint: { version: 1, base_ref: 'main', base_sha: 'a'.repeat(40), branch: 'code/task', created_at: new Date().toISOString(), files: {} } };
+  const writes = [];
+  const sandbox = {
+    codeTaskId: value => String(value || '').startsWith('task-') ? String(value) : '',
+    codeTaskKey: () => 'task-key',
+    codeRepoOk: () => true,
+    codeTaskManifestNormalize: value => value && value.version === 1 ? value : null,
+    codeVerificationResultNormalize: () => null,
+    codeDeliveryEvidenceNormalize: () => null,
+    codeTaskPhase: () => 'testing',
+    Date, String, JSON, Set, Object, Array, Number
+  };
+  vm.runInNewContext(source + '\nglobalThis.saveTask = codeTaskRecord;', sandbox);
+  const env = { KV: { get: async () => old, put: async (_key, value) => writes.push(JSON.parse(value)) } };
+  const denied = await sandbox.saveTask(env, 'user-1', 'owner/repo', taskId, {
+    checkpoint_files: [{ path: 'src/outside.js', base_blob_sha: 'c'.repeat(40) }]
+  });
+  assert.equal(denied, null);
+  assert.equal(writes.length, 0);
+  const allowed = await sandbox.saveTask(env, 'user-1', 'owner/repo', taskId, {
+    checkpoint_files: [{ path: 'src/allowed.js', base_blob_sha: 'b'.repeat(40) }]
+  });
+  assert.ok(allowed);
+  assert.equal(writes.length, 1);
+});
+
+test('TSP-016: initial checkpoint cannot contain paths outside the immutable manifest', async () => {
+  const source = sourceBetween('async function codeTaskRecord(', '\nasync function codeTaskCheckpointSnapshot');
+  const taskId = 'task-abcdefgh1234';
+  const manifest = { version: 1, objective: 'scoped task', base_ref: 'main', allowed_paths: ['src/allowed.js'], expected_outputs: ['output'], exit_checks: ['pass'] };
+  const writes = [];
+  const sandbox = {
+    codeTaskId: value => String(value || '').startsWith('task-') ? String(value) : '',
+    codeTaskKey: () => 'task-key',
+    codeRepoOk: () => true,
+    codeTaskManifestNormalize: value => value && value.version === 1 ? value : null,
+    codeVerificationResultNormalize: () => null,
+    codeDeliveryEvidenceNormalize: () => null,
+    codeTaskPhase: () => 'testing',
+    Date, String, JSON, Set, Object, Array, Number
+  };
+  vm.runInNewContext(source + '\nglobalThis.saveTask = codeTaskRecord;', sandbox);
+  const env = { KV: { get: async () => ({ task_manifest: manifest }), put: async (_key, value) => writes.push(JSON.parse(value)) } };
+  const denied = await sandbox.saveTask(env, 'user-1', 'owner/repo', taskId, {
+    checkpoint: { version: 1, base_ref: 'main', base_sha: 'a'.repeat(40), branch: 'code/task', files: { 'src/outside.js': { base_blob_sha: 'c'.repeat(40) } } }
+  });
+  assert.equal(denied, null);
+  assert.equal(writes.length, 0);
+});
