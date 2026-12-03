@@ -61,7 +61,7 @@ AI Team 负责“谁来完成任务、如何协作”；Tool Hub 负责“团队
 - 支持禁用、撤销授权、卸载、版本回滚和审计；工具异常时 fail-closed。
 - 不自动运行任意安装脚本；确需执行时展示命令、来源、影响和权限并取得明确确认。
 
-## 6. 分阶段推进
+## 6. 分阶段推进（H0–H3 为 Tool Hub 专项阶段，不是全局优先级）
 
 ### H0：仓库现状盘点（下一步）
 检查 main、现有 PR/分支和代码，盘点工具注册、MCP、连接器、安装/运行机制、权限策略、Secrets 与 UI 入口。输出“已有/部分具备/缺失/不可安全复用”矩阵，注明来源与测试证据，先去重再设计。
@@ -88,7 +88,7 @@ Orchestrator 根据任务需求、工具 Capability、用户授权和策略选�
 
 ## 8. 与 AI Team 路线的关系
 
-Tool Hub 是 AI Team 的工具供给与治理层，不替代 AgentOS、Team Orchestrator、Workbench 或 Agent Infrastructure。MCP 是优先支持的工具互操作方式之一；Agent-to-Agent 与 Tool invocation 不应混为一谈。Agent Registry/Network/Marketplace 仍属于更长期的开放生态，不因建立 Tool Hub 而提前启动。
+Tool Hub 属于全局 P3，是 AI Team 的工具供给与治理层，不替代 AgentOS、Team Orchestrator、Workbench 或 Agent Infrastructure。H0 只读盘点可在 P0/P1 并行执行；H1–H3 仍按 Tool Hub 专项顺序推进，不能作为新的全局 P0.5。MCP 是优先支持的工具互操作方式之一；Agent-to-Agent 与 Tool invocation 不应混为一谈。Agent Registry/Network/Marketplace 仍属于更长期的开放生态，不因建立 Tool Hub 而提前启动。
 
 当前状态：仅完成产品规划定义；H0 仓库盘点尚未开始，H1-H3 均未实现或验收。
 
