@@ -157,3 +157,24 @@ test('TSP-011: network policy rejects malformed URLs and non-HTTPS GitHub endpoi
   }
   assert.equal(calls, 0);
 });
+
+test('TSP-012: checkpoint snapshots cannot expand beyond the immutable task manifest paths', async () => {
+  const source = sourceBetween('async function codeTaskCheckpointSnapshot(', '\\nasync function codeTaskLoad(');
+  const manifest = { version: 1, objective: 'scoped task', base_ref: 'main', allowed_paths: ['src/allowed.js'], expected_outputs: ['output'], exit_checks: ['pass'] };
+  const task = { task_manifest: manifest, checkpoint: { version: 1, base_ref: 'main', base_sha: 'a'.repeat(40), branch: 'code/task', files: {
+    'src/allowed.js': { base_blob_sha: 'b'.repeat(40) },
+    'src/outside.js': { base_blob_sha: 'c'.repeat(40) }
+  } } };
+  const sandbox = {
+    codeTaskLoad: async () => task,
+    codeTaskManifestNormalize: value => value && value.version === 1 && Array.isArray(value.allowed_paths) ? value : null,
+    codePathOk: value => typeof value === 'string' && !!value && !value.startsWith('/') && !value.split('/').some(part => !part || part === '.' || part === '..'),
+    codePathProtected: () => false,
+    String, Array, Set, Object
+  };
+  vm.runInNewContext(source + '\\nglobalThis.snapshot = codeTaskCheckpointSnapshot;', sandbox);
+  const allowed = await sandbox.snapshot({}, 'user-1', 'owner/repo', 'task-abcdefgh1234', ['src/allowed.js']);
+  assert.deepEqual(Object.keys(allowed.files), ['src/allowed.js']);
+  const escaped = await sandbox.snapshot({}, 'user-1', 'owner/repo', 'task-abcdefgh1234', ['src/outside.js']);
+  assert.equal(escaped, null);
+});
