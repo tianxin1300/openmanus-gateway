@@ -4,7 +4,7 @@ const q = (value) => encodeURIComponent(String(value));
 const pathFor = (repo, ref, file) => "/api/code/file?repo=" + q(repo) + "&ref=" + q(ref) + "&path=" + q(file);
 const currentPath = (repo) => "/api/code/branch/current?repo=" + q(repo);
 const taskScope = (project, testPath) => ({
-  task_objective: "Workbench live E2E task: " + String(project || "fallback project").replace(/\\s+/g, " ").trim().slice(0, 300),
+  task_objective: "Workbench live E2E task: " + String(project || "fallback project").replace(/\s+/g, " ").trim().slice(0, 300),
   allowed_paths: [testPath]
 });
 
