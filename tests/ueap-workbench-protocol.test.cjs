@@ -1,0 +1,90 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
+
+function loadTaskRecord() {
+  const start = worker.indexOf('const codeTaskKey =');
+  const end = worker.indexOf('async function codeTaskCheckpointSnapshot(', start);
+  assert.ok(start >= 0 && end > start, 'UEAP task record source exists');
+  const rows = new Map();
+  let uuid = 0;
+  const sandbox = {
+    Date, Set, JSON, Object, Array, String, Number, RegExp, Math,
+    crypto: { randomUUID: () => '00000000-0000-4000-8000-' + String(++uuid).padStart(12, '0') },
+    rand: () => 'fallback123456',
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '',
+    codeRepoOk: (_env, repo) => repo === 'owner/project',
+    codeTaskManifestNormalize: () => null,
+    codeVerificationResultNormalize: () => null,
+    codeDeliveryEvidenceNormalize: () => null,
+    codeVerifyRef: value => value === 'main' ? 'main' : '',
+    codePathOk: value => !!value,
+    codePathProtected: () => false,
+    codeTaskLoad: async (_env, _user, _repo, id) => rows.get(id) || null
+  };
+  vm.runInNewContext(worker.slice(start, end) + '\nglobalThis.record = codeTaskRecord;', sandbox);
+  const env = { KV: {
+    async get(key) {
+      const row = rows.get(key.split(':').pop());
+      return row ? JSON.parse(JSON.stringify(row)) : null;
+    },
+    async put(key, value) { rows.set(key.split(':').pop(), JSON.parse(value)); }
+  } };
+  return { record: sandbox.record, env, rows };
+}
+
+test('UEAP-WB-01 creates stable correlation identity and structured audit event', async () => {
+  const h = loadTaskRecord();
+  const task = await h.record(h.env, 'user-42', 'owner/project', 'task-root-0001', {
+    status: 'running', stage: 'ai_generating',
+    event: { type: 'created', action: 'task.received', actor: { type: 'agent', id: 'spoofed' }, correlation_id: 'corr-spoofed' }
+  });
+  assert.match(task.correlation_id, /^corr-[A-Za-z0-9-]{8,}$/);
+  assert.equal(task.task_id, 'task-root-0001');
+  assert.equal(task.events.length, 1);
+  const event = task.events[0];
+  assert.match(event.event_id, /^evt-/);
+  assert.equal(event.schema_version, 1);
+  assert.equal(event.action, 'task.received');
+  assert.equal(event.type, 'created');
+  assert.equal(event.actor.type, 'user');
+  assert.equal(event.actor.id, 'user-42');
+  assert.equal(event.project_id, 'owner/project');
+  assert.equal(event.task_id, task.task_id);
+  assert.equal(event.correlation_id, task.correlation_id);
+  assert.equal(event.result, 'recorded');
+});
+
+test('UEAP-WB-02 task updates preserve correlation identity and issue unique event IDs', async () => {
+  const h = loadTaskRecord();
+  const first = await h.record(h.env, 'user-42', 'owner/project', 'task-root-0002', { event: { type: 'created' } });
+  const second = await h.record(h.env, 'user-42', 'owner/project', 'task-root-0002', { stage: 'testing', event: { type: 'verification_started' } });
+  assert.equal(second.correlation_id, first.correlation_id);
+  assert.equal(second.events.length, 2);
+  assert.notEqual(second.events[0].event_id, second.events[1].event_id);
+  assert.equal(second.events[1].correlation_id, first.correlation_id);
+  assert.equal(second.events[1].action, 'task.verification_started');
+});
+
+test('UEAP-WB-03 child task inherits parent correlation identity', async () => {
+  const h = loadTaskRecord();
+  const parent = await h.record(h.env, 'user-42', 'owner/project', 'task-parent-0003', { event: { type: 'created' } });
+  const child = await h.record(h.env, 'user-42', 'owner/project', 'task-child-0003', {
+    parent_task_id: parent.task_id, event: { type: 'assigned' }
+  });
+  assert.equal(child.parent_task_id, parent.task_id);
+  assert.equal(child.correlation_id, parent.correlation_id);
+  assert.equal(child.events[0].parent_task_id, parent.task_id);
+});
+
+test('UEAP-WB-04 rejects malformed or changed correlation identity and malformed parent task', async () => {
+  const h = loadTaskRecord();
+  const first = await h.record(h.env, 'user-42', 'owner/project', 'task-root-0004', { event: { type: 'created' } });
+  assert.equal(await h.record(h.env, 'user-42', 'owner/project', first.task_id, { correlation_id: 'invalid-correlation' }), null);
+  assert.equal(await h.record(h.env, 'user-42', 'owner/project', first.task_id, { correlation_id: 'corr-another-valid-id' }), null);
+  assert.equal(await h.record(h.env, 'user-42', 'owner/project', 'task-child-0004', { parent_task_id: 'not-valid', event: { type: 'created' } }), null);
+});
