@@ -82,28 +82,14 @@ ACP = Agent Collaboration Protocol（聚合体 Agent 协作协议），目前仅
 - 不强制模型或 Runtime 绑定；提供适配器与兼容层。
 - 任何新能力先检查 main、历史 PR、已有测试和验收证据，再补最小缺口。
 
-## 7. 当前仓库执行顺序
+## 7. 与全局 P0–P7 的关系及启动门槛
 
-### P0：先收尾既有工作，不跳级
+本文件全部属于全局 P7 的长期底层演进方向，不构成当前近期主线。不得把 Manifest、Registry、A2A、Scheduler 或 Agent Network 的研究/实现置于 P0–P6 的当前交付之前。
 
-- AgentOS 当前五层认知内核继续按既有验收矩阵推进。
-- PR #385 代码验收 head 为 5cd0a98475256ce9eac620f7fb415af3f8c57ac5，其完整 test-project Run 46996760865 已通过 818/818 Node tests、Build、四设备 Playwright、GitHub lifecycle、Workbench merge transaction 与 22 个输出文件 secret-canary 扫描；Pages Preview HTTP 200。
-- PR #385 文档 head a3076e351049111d1a5bb44c6fc253dfab7c4fae 的 test-project Run 46999065895 已成功。
-- 独立本地 Workerd Runtime Run 46998530838 为 cancelled，必须重新执行并取得成功证据；不能把取消写成通过。
-- 远程 Worker Preview 曾因 Cloudflare Workers Free 每账户 Durable Object namespace 100 个上限报错 10067；这是平台配额阻塞，不是 JS 编译错误。不要重复创建远程 namespace 或误报为 Worker Runtime 已验收。
-- 上述证据来自 PR #385 的独立分支，不代表该 PR 已合并或生产已部署；合并状态需重新实时核对。
-
-### P1：完成 Agent 标准研究
-
-- 检查仓库已有 Agent、Dify adapter、MCP、工具 schema、身份和权限实现，列出现有能力与缺口。
-- 调研现有开放协议和 Schema 约定，形成兼容性矩阵。
-- 起草 Manifest / Capability Schema 草案和契约测试，不先开发 Marketplace。
-
-### P2：最小 Registry 与跨实现 A2A
-
-- 在标准稳定后实现最小注册/查询 API。
-- 用一个聚合体 Agent 和一个独立第三方 Runtime Agent 做端到端调用。
-- 只有真实跨实现调用成功后，才进入 Scheduler。
+- **P0：** 仅完成既有 AgentOS、Gateway/Router、Worker Runtime、Workbench 14 项和已承诺工作的核销。历史 PR #385、旧 SHA、旧 Run 和 Cloudflare 配额记录保留为历史证据，不作为本文件新的基础设施启动理由；当前状态必须重新核验。
+- **P1–P6：** 先完成 AI Team 主产品协作闭环及其模型/Runtime 接入、工具供给、工作流、治理和知识观测能力。P7 的标准与网络建设只能由这些真实工作流暴露的互操作缺口驱动。
+- **P7 启动门槛：** 先完成只读现状盘点和协议适用性研究；证明现有 MCP/A2A/供应商协议无法覆盖的真实需求；提出最小兼容扩展；取得用户确认后才实现。不得为了协议命名或未来规模提前建设空 Registry、Marketplace 或 Scheduler。
+- 本文件的五阶段只用于 P7 内部排序；不得再把“阶段 1：Agent 标准”称为近期首要战略工作。
 
 ## 8. 统一验收与交付纪律
 
