@@ -1870,3 +1870,13 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 已合并并应复用：#377（共享认知上下文）、#385（Agent 工具策略/Dify 信任边界）、#389/#387（Feishu 身份与记忆隔离）、#298（模型超时/轮换测试）、#314（Issue Agent 大文件上下文）、#376（结构化 Workbench 契约）、#208/#32（Workbench 既有工程链）。
 - 已关闭、被替代或仅作历史素材：#371 被 #377 替代；#175/#210/#352/#73 为关闭的历史 Draft，先对照 main 现有任务 Manifest、项目注册、对话诊断和验收证据，不重开重复功能；#132 是关闭的旧 SearXNG/web_search 分支，不直接复活单一 SearXNG 方案。
 - 以上清单不替代逐文件差异审计；新增工作必须先查 main 和 PR/分支，只有确认 main 缺失且有独有价值时才提取实现。
+
+
+---
+
+## 2026-12-03 — H0 开放 PR 去重补充
+
+- #367 已合并不可变 Workbench Manifest；#355 旧分支使用的 `task_manifest` 请求体与当前 main 的 `task_objective` + `allowed_paths` 契约不一致，不得原样合并。仅保留前端显式采集目标/路径的独有需求，按 main 契约重做。
+- #333 已合并 Secret Canary 基线；main 已有 scanner 脚本和隔离测试。#319 仍 Draft 且明显落后 main，历史验收有 Cloudflare 429/旧 head 限制；不整包合并，硬约束 #7 仍须按当前 head 证据核销。
+- #361 Owner-only production deploy gate 是尚未进入 main 的 Trust & Governance 候选，当前验证 pending；不得部署生产，先基于最新 main 重新审查并验证。
+- #363 是 Draft 只读健康诊断；#328/#324/#296 是明显落后的文档 PR，只提取有效新证据，不覆盖当前权威文档。
