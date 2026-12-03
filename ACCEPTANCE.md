@@ -1985,3 +1985,16 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - **用户授权冻结：** 自 2026-12-04 起 GLOBAL_INSTALLATION_FREEZE 生效。不得执行 npm/pnpm/yarn/pip/uv/playwright/浏览器/系统依赖安装，不新增依赖/lockfile，不触发会隐式安装的 Actions/CI/Preview。只读盘点与 Markdown 文档治理继续；安装依赖型验证标记 BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE，不计 PASS。完整边界以 `PROJECT-MEMORY.md` 为准。
 - **本次范围：** 仅文档治理；不改 main、不改 Worker/应用代码/工作流/Secrets/Cloudflare 资源，不合并、不部署生产。文档变更不触发 Actions；不把 skipped 检查记为通过。
 - **状态边界：** 文档写入不代表运行时 UEAP 或八大模块完成；只有当前 SHA 对应的代码、测试和真实运行证据才可更新成熟度。
+
+
+---
+
+## 2026-12-04 — 核心架构文档与当前验证状态校准
+
+- PR #397 的核心架构/AI Team/UEAP 设计文档已合并 main，merge SHA：`2c46e8838bfc5dc8b6cb91649eec8a6ec62a4710`。这属于设计文档合并，不自动核销任何运行时能力或 P1 验收。
+- PR #396 的旧 head 失败记录保留为历史证据，不再代表当前待处理 PR；后续不得重复执行 #396 的同步工作。
+- PR #407 是当前独立文档治理 PR，基线 main SHA：`2d567169d886009aaacc7e5a644d92264b0ecb0d`，分支比较为 102 ahead / 0 behind；PR 仍 Draft。
+- PR #407 Run `47149945175` 已取消，不能记为全量通过：Node tests、Build、Pages Preview、Chromium readiness、iPhone 14 Chromium/WebKit 等已执行步骤成功；iPhone 13 Pro WebKit 取消，iPad 9、GitHub lifecycle、Workbench merge transaction 跳过。此 Run 不是完整设备/生命周期验收。
+- GLOBAL_INSTALLATION_FREEZE 生效期间不再触发安装型 CI/Preview；相关验证状态记为 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`，不是 PASS。只读与 Markdown 文档核对可继续。
+- P1-A/P1-B 仍为设计与待实现/待验证里程碑；真实双模型协作、零副作用证明、用户授权下真实交付均须以当前代码和对应 SHA 证据核销。
+
