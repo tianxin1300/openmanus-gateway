@@ -199,3 +199,11 @@ Separate ChatGPT conversations do not automatically share unsaved context or kno
 - 权威映射：CORE 第 16 节为 P0/UEAP main 代码入口与缺口；CORE 第 17 节为 PR #407 当前状态；WORKBENCH-HARD-CONSTRAINT-AUDIT 的 2026-12-04 快照为十项硬约束/PR #399/#403 证据；ACCEPTANCE 记录相应验收边界。
 - Workbench 十项硬约束保持 2/10；第 3 项、第 7 项 OPEN。P0 代码映射已完成，UEAP P0 仍需实现/核验，不得将文档同步标记为工程完成。
 - GLOBAL_INSTALLATION_FREEZE 仍有效；不得触发安装型 Actions、Preview、Playwright 或依赖安装。
+
+
+## 2026-12-04 — PR #407 冻结期复核续接
+
+- 复核基线 main：`2d567169d886009aaacc7e5a644d92264b0ecb0d`。本次读取到 PR #407 分支 HEAD：`undefined`；该 SHA 是本段追加前的被检查版本，追加本段会产生新提交，接手时必须重新读取 PR 最新 head。
+- GitHub compare：120 commits ahead / 0 behind，21 个文件变更；PR Open Draft、mergeable=true。精确 HEAD 的 pull_request Actions 列表为空，无当前 HEAD CI 通过证据。
+- PR #407 的 21 个变更路径均为 Markdown 文档；本次只做静态文档核对与证据登记，不触发安装型 CI/Preview，不修改 Worker、Workflow、Secrets、Cloudflare 资源或生产环境。
+- #407 仍不能宣称完整验收通过或合并。下一步是静态审查文档相对链接、规则交叉引用及状态快照一致性；任何安装依赖型验证继续标记 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`。
