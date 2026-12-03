@@ -1831,11 +1831,103 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - **未执行 / 不得记为通过：** 本次 `workflow_dispatch` 下 test-project 的四设备 E2E、GitHub lifecycle E2E、Workbench merge transaction E2E 均 skipped；Pages Preview 不是 Worker API 运行时验证。真实隔离 Worker 对 Dify 未授权拒绝、服务主体身份及越权调用的运行时验证仍未完成。
 - **状态：** 第 3 项仍为整改中；任务级 repo/ref/path/network-host policy、嵌套参数 schema、破坏性动作独立一次性批准和真实 Worker 反绕过证据仍未齐备。当前 PR #385 未合并、未生产部署。
 
+---
 
-### 2026-12-03 — PR #385 合并与验收状态校准
 
-- PR [#385](https://github.com/tianxin1300/openmanus-gateway/pull/385) 已合并，merge commit `48baf5f27e503c0c17d0d221f81226b7070b38c3`。此前记录中“未合并”的状态作废。
-- 代码 SHA `5cd0a98475256ce9eac620f7fb415af3f8c57ac5` 的 Run [46996760865](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46996760865)：818/818 tests、0 fail、0 skipped；Build、Pages Preview、iPhone 14 Chromium/WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit、GitHub lifecycle、Workbench merge transaction 均 success。
-- 合并后文档同步 SHA `a3076e351049111d1a5bb44c6fc253dfab7c4fae` 的 Run [46999065895](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46999065895) 同样全绿（818/818、0 fail、0 skipped，完整 E2E 全部 success）。
-- 旧 Run [46992972658] 的 iPhone 14 Chromium timeout 保留为历史失败；后续新 SHA 完整验收通过，不抹除旧失败记录。
-- PR #385 合并只代表已实现的 AgentOS 工具策略 / Dify 信任边界子集进入 main；Workbench 十项硬约束审计仍为 2/10 已核消、8/10 整改中，第 3 项未核销，任务级 repo/ref/path/network-host policy 与隔离 Worker runtime 反绕过证据仍待完成。
+
+---
+
+## 2026-12-03 战略方向同步（补充，不覆盖历史验收记录）
+
+聚合体长期定位调整为 **Agent 世界的 Git + GitHub Protocol Layer**：让不同开发者、模型和 Runtime 的 Agent 能被描述、发现、授权、调用、协作与验证。执行原则是 **短期做标准、中期做协作、长期形成开放 Agent Network**，而不是先建 Agent 商店。
+
+五阶段路线与验收门槛以 [AGENT-INFRASTRUCTURE-ROADMAP.md](./AGENT-INFRASTRUCTURE-ROADMAP.md) 为统一规划来源：
+1. Agent Manifest 与 Capability Schema：统一身份、版本、能力、权限、输入输出和 Runtime 描述。
+2. Agent Registry：先做注册、版本与能力发现，不做 Marketplace。
+3. Agent-to-Agent：打通跨实现身份识别、授权、任务调用、生命周期、交接和结构化结果。
+4. Agent Scheduler：在真实 A2A 交接成立后再做依赖规划、资源分配、并发与恢复。
+5. Agent Network 生态：最后再评估发布市场、信誉、跨组织和商业化。
+
+**ACP（Agent Collaboration Protocol）暂定为聚合体协作协议工作名称，不视为已发布标准。** 先调研并兼容现有协议与数据模型，再决定哪些跨 Agent 身份、能力、授权、任务生命周期和信任治理缺口值得由 ACP 定义；不得仅定义消息 JSON 就宣称互操作完成。
+
+验收必须包含至少两个独立实现、不同模型或不同 Runtime 的 Agent，通过公开协议完成授权后的真实任务交接。聚合体内部两个自有 Agent 互调只能算内部集成测试。Marketplace、10,000 注册 Agent 和高并发规模化均为长期目标，不是当前阶段的功能承诺。
+
+新增五阶段路线只建立规划与验收门槛，不将任何阶段预先标记为完成。AgentOS、Worker Runtime、Workbench 14 项与 Agent Infrastructure 必须分账验收；阶段完成必须有真实跨实现证据。
+
+
+---
+
+## 2026-12-03 战略纠偏：AI Team 是主产品，Agent Infrastructure 是长期底座
+
+本节明确覆盖本文件此前追加的“Agent Infrastructure 是产品主线/近期首要战略工作”表述；此前内容保留为历史讨论记录，不再作为当前执行优先级。
+
+**聚合体当前主产品是 AI Team Orchestrator：让用户合法连接自己拥有或获授权使用的多个 AI、Agent 与 Runtime，并让它们围绕同一任务完成规划、分工、上下文交接、协作、互审、验证和交付。** 不是先建设通用 Agent Registry、开放网络或 Marketplace。
+
+主次关系：AI Team 是面向用户的价值与产品主线；AgentOS 是单个 Agent 的认知内核；Gateway/Router/Runtime 是接入与执行底座；Workbench 14 项是首个真实执行场景并独立验收；Agent Manifest、Capability、ACP/A2A 互操作、Registry、Scheduler 与 Agent Network 从真实协作需求中逐步沉淀，属于长期基础设施路线。
+
+当前路线：P0 收尾现有 AgentOS/Workbench 与既有承诺；P1 盘点现有连接器并验证官方 OAuth/API Key/本地 CLI 或 Runtime 接入；P2 做至少两个不同模型或 Agent/Runtime 的真实协作闭环；P3 补团队记忆、权限、审计、取消、恢复、成本和人工审批；P4 抽象 Manifest/Capability/互操作协议；P5 再评估 Registry、开放网络和 Marketplace。
+
+连接边界：网页订阅（如 Plus/Pro）不自动等于第三方 API 权限。必须区分官方 OAuth、官方 API、CLI 订阅认证和本地 Runtime；逐供应商验证支持方式、计费、权限与条款。不得把浏览器 Cookie、网页会话或密码当通用 API。
+
+新增 AI Team 里程碑必须进入权威验收矩阵，但不得虚构已完成状态；已有 AgentOS/Workbench 验收项保持原分母和证据。
+
+统一主路线图：[AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md)。Agent Infrastructure 文档仅描述长期底层演进，不得反向覆盖 AI Team 主线。规划、实现、测试、真实运行、合并和生产部署状态继续分开记录；既有历史验收不因战略调整而被改写。
+
+
+---
+
+## 2026-12-03 — Tool Hub（开源工具中心）纳入 AI Team 路线
+
+- **状态：产品规划已同步；未实现、未测试、未验收、未合并 main。** 本记录不新增已完成代码验收项，不改变 Workbench 14 项或既有验收分母。
+- **产品边界：** Tool Hub 是 AI Team 的工具发现与治理入口，负责目录、来源/许可证/版本/依赖/权限信息、下载、安装、连接、授权、启停、升级和卸载；不是 Agent Marketplace，也不替代 AgentOS、Team Orchestrator 或 Workbench。
+- **下一步 H0：** 先盘点 main 与所有相关 PR/分支中的 MCP、Connector、Tool Registry、工具调用接口、Runtime、权限策略和现有 UI，输出已有/部分具备/缺失/不可安全复用矩阵，避免重复开发。
+- **规划阶段：** H1 精选可浏览目录；H2 受控安装与连接管理；H3 Orchestrator 按 Capability 与授权策略选择工具并形成可审计调用链。详细定义见 [TOOL-HUB-ROADMAP.md](./TOOL-HUB-ROADMAP.md)。
+- **强制安全验收：** 下载不得暗中执行；安装不得自动授权；连接成功不得默认开放调用；来源、许可证、固定版本与制品校验需可追溯；默认拒绝、最小权限、隔离运行、凭据安全注入、负向越权测试、撤权/禁用/卸载/回滚和审计必须覆盖；高影响外部操作需人工审批。
+- **验收纪律：** 只有真实工具完成发现→下载/安装→连接→最小授权→调用→独立验证→撤权/卸载闭环，并具备 SHA、Actions、Preview 和真实运行证据，才可将对应阶段标记为完成。
+
+
+---
+
+## 2026-12-03 — 聚合体核心能力架构统一索引
+
+本文件涉及的产品/技术/验收内容统一服从 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的八大模块与分阶段路线：AI Team Orchestrator、AgentOS、Tool Hub、Workbench、Model & Runtime Gateway、Workflow Engine、Trust & Governance、Knowledge & Observability。AI Team Orchestrator 是当前产品主线；Agent Infrastructure 是由真实协作需求驱动的长期底层演进方向。
+
+**状态纪律：** 核心架构属于目标规划，不代表相关功能已经实现或验收；各模块现状必须以 main 代码、测试、真实运行和 SHA/Actions 证据核实。安全治理从 P0 起横切所有模块。优先查历史验收、main 与现有 PR/分支，再补真实缺口；通过的改动及时合并，不重复造轮子，不改变 Workbench 14 项及既有硬约束分母。
+
+
+---
+
+## 2026-12-03 — 核心架构 H0 初盘：合并状态校准
+
+- PR #377 共享认知上下文已合并（`90e5113ef83fc1264dfae59f3e9ce7f21c60431a`）；`agentContextBuild()` 已在 main，PR #371 已被替代，不重复搬运。
+- PR #385 工具策略与 Dify 信任边界已合并（`48baf5f27e503c0c17d0d221f81226b7070b38c3`）；`fsToolPolicyCheck()`、`AGENT_TOOL_CAPABILITIES` 已在 main。Run `46999065895` 对应最新 PR head，Node/Build/Pages Preview/四设备 E2E/GitHub lifecycle/Workbench merge transaction/secret-canary 全部成功。
+- 以上是既有 AgentOS 能力的状态校准，不新增 Workbench 14 项验收分母，不代表全入口真实模型行为、Tool Hub、通用 Scheduler 或 Agent Registry 已完成。
+- H0 继续检查现有 PR/分支，避免重复开发；后续每项以代码路径、测试、SHA 和真实运行证据核销。
+
+
+---
+
+## 2026-12-03 — H0 PR 去重快照
+
+- 已合并并应复用：#377（共享认知上下文）、#385（Agent 工具策略/Dify 信任边界）、#389/#387（Feishu 身份与记忆隔离）、#298（模型超时/轮换测试）、#314（Issue Agent 大文件上下文）、#376（结构化 Workbench 契约）、#208/#32（Workbench 既有工程链）。
+- 已关闭、被替代或仅作历史素材：#371 被 #377 替代；#175/#210/#352/#73 为关闭的历史 Draft，先对照 main 现有任务 Manifest、项目注册、对话诊断和验收证据，不重开重复功能；#132 是关闭的旧 SearXNG/web_search 分支，不直接复活单一 SearXNG 方案。
+- 以上清单不替代逐文件差异审计；新增工作必须先查 main 和 PR/分支，只有确认 main 缺失且有独有价值时才提取实现。
+
+
+---
+
+## 2026-12-03 — H0 开放 PR 去重补充
+
+- #367 已合并不可变 Workbench Manifest；#355 旧分支使用的 `task_manifest` 请求体与当前 main 的 `task_objective` + `allowed_paths` 契约不一致，不得原样合并。仅保留前端显式采集目标/路径的独有需求，按 main 契约重做。
+- #333 已合并 Secret Canary 基线；main 已有 scanner 脚本和隔离测试。#319 仍 Draft 且明显落后 main，历史验收有 Cloudflare 429/旧 head 限制；不整包合并，硬约束 #7 仍须按当前 head 证据核销。
+- #361 Owner-only production deploy gate 是尚未进入 main 的 Trust & Governance 候选，当前验证 pending；不得部署生产，先基于最新 main 重新审查并验证。
+- #363 是 Draft 只读健康诊断；#328/#324/#296 是明显落后的文档 PR，只提取有效新证据，不覆盖当前权威文档。
+
+
+---
+
+## 2026-12-03 — PR #396 当前 CI 状态
+
+- Run `47102016828` 验证旧 head `2167144d57182d7ad409705fdeb399f936411622`：Node tests、Build、Pages Preview 与 Chromium readiness 成功；iPhone 14 Chromium 31 passed / 2 failed，WebKit/后续 E2E skipped。
+- 根因：Profile Settings UI 两项场景被登录弹窗 `#auth-mask` 遮挡点击，触发 60 秒超时。PR #385 随后合并了 authenticated settings endpoint fixture 修复；该 Run 早于该修复，不能作为最新 main 基线的最终判断。
+- PR #396 当前 head 在上述 SHA 之后又增加了文档提交，尚无精确 head 的完整验收；且分支相对 main 落后 2 commits、当前 `mergeable=false`。不合并，先同步 main 再跑当前 head 全量验收。
