@@ -102,9 +102,13 @@ AgentOS 是单个 Agent 的认知内核，不等于团队编排器；Workbench 1
 
 H0 main 源码初查尚未发现 Team Orchestrator、团队任务状态或结构化 Agent handoff 实现。现有 `runWorkChat()` 是单 Agent 工具循环；`codeLLM()` 是现有 provider/model 顺序轮换；`fsLLMMsgs()` 是多供应商并发尝试并返回首个有效结果。它们是可复用底座，不等于 AI Team。
 
-### 首个可验收目标
+### P1 两道必过门槛
 
-围绕一个用户任务，完成 **Planner → Executor → Reviewer → Orchestrator 汇总** 的只读闭环，至少调用两个不同模型（记录精确 provider/model），共享同一份经 `agentContextBuild()` 过滤的上下文，并将每一步输入/输出/状态/失败原因组成可追踪交接记录。
+全局 P1 必须同时通过 P1-A 与 P1-B 才能核销。P1-A 通过只代表协作规划能力通过，不代表 AI Team P1 完成。
+
+**P1-A：** 围绕一个用户任务，完成 **Planner → Executor → Reviewer → Orchestrator 汇总** 的只读闭环，至少调用两个不同模型（记录精确 provider/model），共享同一份经 `agentContextBuild()` 过滤的上下文，并将每一步输入/输出/状态/失败原因组成可追踪交接记录。只生成执行方案/补丁建议，不调用写工具、不改文件、不部署。
+
+**P1-B：** P1-A 通过后，在用户明确授权、Workbench Manifest/allowed_paths 和服务端权限门禁内，完成至少一个真实任务变更；由独立 Reviewer/Tester 按用户验收标准验证，保留 Diff、测试和交付证据。复用 P0 已验收的 Workbench 14 项，不重复计算其分母；合并和生产部署仍受独立人工审批约束。
 
 ### 强制边界
 
@@ -124,7 +128,7 @@ H0 main 源码初查尚未发现 Team Orchestrator、团队任务状态或结构
 5. 单测验证模型多样性、路由、上下文隔离、schema、停止条件；隔离 Preview 用两个可用模型做真实模型验收。
 6. 首期只读，验证工具调用计数为 0、KV/DO 写入为 0、生产资源访问为 0。
 
-此切片通过后，再进入 P1-B：在用户授权和 Workbench scope 内执行一个真实任务；不得跳过独立验证与人工合并门槛。
+P1-A 通过后才进入 P1-B；P1-A 与 P1-B 均通过才可宣布全局 P1 完成。不得跳过独立验证与人工合并门槛。
 
 
 ---
