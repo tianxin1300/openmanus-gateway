@@ -1,6 +1,9 @@
 name: Workbench local Worker runtime E2E
 
 on:
+  push:
+    branches:
+      - feat/ueap-workbench-pilot-20261203
   workflow_dispatch:
 
 permissions:
