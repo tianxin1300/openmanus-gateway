@@ -1,0 +1,135 @@
+name: Workbench local Worker runtime E2E
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  local-worker-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout selected PR branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Start local Worker with local KV and SQLite Durable Objects
+        id: local_worker
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          WORKER_TEST_TOKEN="$(openssl rand -hex 32)"
+          WORKBENCH_E2E_SECRET="$(openssl rand -hex 32)"
+          SECRET_CANARY="$WORKBENCH_E2E_SECRET"
+          echo "::add-mask::$WORKER_TEST_TOKEN"
+          echo "::add-mask::$WORKBENCH_E2E_SECRET"
+          export SECRET_CANARY
+
+          cat > .dev.vars <<EOF
+          GH_PAT=$GITHUB_TOKEN
+          WORKBENCH_E2E_SECRET=$WORKBENCH_E2E_SECRET
+          EOF
+
+          cat > wrangler.local-e2e.toml <<'EOF'
+          name = "openmanus-wb-local-e2e"
+          main = "tests/workbench-cloudflare-e2e-worker.mjs"
+          compatibility_date = "2025-01-01"
+          workers_dev = false
+
+          [[kv_namespaces]]
+          binding = "KV"
+          id = "local-workbench-e2e"
+
+          [[durable_objects.bindings]]
+          name = "CODE_CLAIMS"
+          class_name = "CodeClaimDO"
+
+          [[durable_objects.bindings]]
+          name = "CODE_RUNNER"
+          class_name = "CodeRunnerDO"
+
+          [[migrations]]
+          tag = "local-e2e-v1"
+          new_sqlite_classes = ["CodeClaimDO", "CodeRunnerDO"]
+
+          [vars]
+          CODE_OWNER = "workbench-e2e"
+          CODE_REPOS = "tianxin1300/openmanus-gateway"
+          EOF
+
+          npx --yes wrangler@4 dev --local --ip 127.0.0.1 --port 8787 --config wrangler.local-e2e.toml --log-level warn > /tmp/workbench-local-worker.log 2>&1 &
+          echo "$!" > /tmp/workbench-local-worker.pid
+
+          ready=0
+          for attempt in {1..60}; do
+            status="$(curl -sS -o /tmp/workbench-local-probe.json -w '%{http_code}'               -H "x-workbench-e2e: $WORKBENCH_E2E_SECRET"               http://127.0.0.1:8787/__e2e/kv/probe || true)"
+            if [ "$status" = "200" ] && grep -q '"ok":true' /tmp/workbench-local-probe.json; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = "1" || { echo "::error::Local Worker did not become ready"; cat /tmp/workbench-local-worker.log; exit 1; }
+
+          seed_status="$(curl -sS -o /tmp/workbench-local-seed.json -w '%{http_code}'             -X POST http://127.0.0.1:8787/__e2e/kv/seed             -H "x-workbench-e2e: $WORKBENCH_E2E_SECRET"             -H "Content-Type: application/json"             --data "{\"token\":\"$WORKER_TEST_TOKEN\"}")"
+          test "$seed_status" = "200" || { echo "::error::Local Worker auth token seed failed"; cat /tmp/workbench-local-seed.json; exit 1; }
+
+          {
+            echo "WORKER_TEST_TOKEN=$WORKER_TEST_TOKEN"
+            echo "WORKBENCH_E2E_SECRET=$WORKBENCH_E2E_SECRET"
+            echo "SECRET_CANARY=$SECRET_CANARY"
+          } >> "$GITHUB_ENV"
+
+      - name: Run Workbench live acceptance matrix against local Worker
+        shell: bash
+        env:
+          WORKER_URL: http://127.0.0.1:8787
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          OUTPUT=/tmp/workbench-local-e2e-output.log
+          set +e
+          node tests/workbench-cloudflare-e2e.mjs > "$OUTPUT" 2>&1
+          E2E_STATUS=$?
+          set -e
+          if ! node scripts/secret-canary-scan.mjs --paths "$OUTPUT" /tmp/workbench-local-worker.log /tmp/workbench-local-probe.json /tmp/workbench-local-seed.json; then
+            echo "::error::Local Worker E2E output failed secret-canary inspection; captured output withheld."
+            exit 1
+          fi
+          cat "$OUTPUT"
+          exit "$E2E_STATUS"
+
+      - name: Stop local Worker and remove local state
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f /tmp/workbench-local-worker.pid ]; then
+            kill "$(cat /tmp/workbench-local-worker.pid)" 2>/dev/null || true
+            for attempt in {1..10}; do
+              if ! kill -0 "$(cat /tmp/workbench-local-worker.pid)" 2>/dev/null; then break; fi
+              sleep 1
+            done
+          fi
+          rm -f .dev.vars wrangler.local-e2e.toml /tmp/workbench-local-worker.pid
+          rm -rf .wrangler/state
