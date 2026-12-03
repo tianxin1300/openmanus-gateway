@@ -8,6 +8,11 @@ on:
         description: "Approved closed-loop verification request ID"
         required: true
         type: string
+      ref:
+        description: "Project branch whose lockfile and tool environment should be prepared"
+        required: false
+        default: main
+        type: string
       authorize_installation:
         description: "Explicitly authorize installation for this run"
         required: true
@@ -33,7 +38,7 @@ jobs:
       - name: Checkout authorized ref
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ inputs.ref || 'main' }}
 
       - name: Setup Node
         uses: actions/setup-node@v4

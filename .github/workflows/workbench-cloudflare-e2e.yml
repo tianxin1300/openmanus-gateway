@@ -20,11 +20,6 @@ jobs:
       - name: Checkout PR branch
         uses: actions/checkout@v4
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
       - name: Validate runtime E2E scripts
         run: |
           node --check tests/workbench-cloudflare-e2e-worker.mjs

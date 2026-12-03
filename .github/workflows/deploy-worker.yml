@@ -83,11 +83,6 @@ jobs:
       - name: Restore prepared installation environment
         uses: ./.github/actions/installation-cache
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
       - name: Confirm Cloudflare credentials
         shell: bash
         env:
