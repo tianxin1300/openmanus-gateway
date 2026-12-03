@@ -321,3 +321,47 @@ P1-B 复用 Workbench 既有 14 项验收结果，不重新计算、不复制、
 - 在 P0 既有承诺和相关 owner PR 差异核对完成前，不重复建设 AgentOS、Workbench、工具策略或模型目录；连接能力盘点与 P1 设计可继续只读推进。真实模型集成按 L2 单独核销，不得将模型限流/凭据问题扩展为全局阻塞。
 
 **本节证据纪律：** Run success、PR open/mergeable、设计文档合并、真实 Worker/DO 运行和生产部署是不同状态。以上 Actions Run 是已存在的历史记录，本次没有重新派发工作流；其中包含安装步骤，不构成在 GLOBAL_INSTALLATION_FREEZE 下继续运行安装型工作流的授权。
+
+
+## 16. 2026-12-04 — P0 Workbench / UEAP main 实现映射
+
+本节将 UEAP / P0 设计映射到 main 的真实 Worker 函数和测试入口。基线为 main `2d567169d886009aaacc7e5a644d92264b0ecb0d`；源码定位只证明代码存在，不代表运行时或全链路验收通过。
+
+### main 已有、应直接复用的实现
+
+| 能力 | main 代码入口 | 已有行为 | 当前边界 |
+|---|---|---|---|
+| 任务身份与工作流上下文 | `worker.js: codeTaskId()`, `codeNewTaskId()`, `codeWorkflowContext()` | 校验 task_id、repo allowlist、ref；将活动分支与 task_id 绑定，拒绝不匹配任务 | 没有证据证明跨入口统一创建/继承 `correlation_id`、`parent_task_id` 和 `agent_run_id` |
+| 任务记录与事件历史 | `worker.js: codeTaskRecord()`, `codeTaskLoad()` | 以 user + repo + task_id 分区；保存 owner_user、repo、task_id、runs、events；读取时核对归属 | events 当前以 `type/at` 为主，未证实统一 `event_id`、稳定 Actor schema、authorization_context、审批引用和统一状态迁移校验 |
+| 不可变 Manifest | `codeTaskManifestNormalize()`, `codeTaskManifestAllowsPath()`, `codeWorkbenchBranchCreateUnlocked()`, merge 路径 | 创建时锁定 objective/allowed_paths/expected_outputs/exit_checks；已有 Manifest 不允许替换；合并前校验新增/重命名路径 | 前端显式确认体验与所有 Agent 入口覆盖需单独核对；不得把单个 Workbench 入口扩大成全局策略 |
+| Checkpoint / 回滚 | `codeTaskCheckpointSnapshot()`, `codeWorkbenchBranchCurrent()`, `codeRollback()` | 绑定 base_ref/base_sha/branch 与文件 blob SHA；检查点缺失或不匹配时拒绝继续；回滚有 rolling_back/rolled_back/rollback_failed 状态记录 | 所有失败类型是否统一进入状态机、取消/超时是否覆盖全入口仍未核销 |
+| 验证与交付证据 | `codeVerificationResultNormalize()`, `codeDeliveryEvidenceNormalize()`, `codePersistRun()` | 保存版本化 Verification Result、Delivery Evidence、Actions run_id/head_sha/ref、phase_history，并关联回 task record | 证据完整性、当前 SHA 绑定、Preview HTTP 200 与所有交付路径的强制门禁仍需按既有验收逐项证明 |
+| 并发与外部执行 | `codeRunnerLockCall()`, `codeRunnerId()`, `codeRunnerUpdate()` | 通过 CodeRunnerDO 按 repo + ref 共享互斥；记录 request_id、运行状态和日志索引 | 锁作用域和 DO 真实运行证据仍需单独核对；request_id 不是 UEAP correlation_id |
+| 权限与高影响确认 | `codeOwnerGuard()`, `codeCommandConfirmation()`, `codeProductionConfirmation()`, `codeDeleteConfirmation()` | 生产部署、命令、删除/丢弃等入口有 owner 或显式确认检查 | 布尔确认字段不是带 task/action/resource/actor 绑定的一次性 approval_id；全链路授权上下文尚未证实 |
+
+### main 测试证据入口
+
+以下是当前 main 可定位到的测试文件，不代表在 GLOBAL_INSTALLATION_FREEZE 期间已重新执行：
+
+- `tests/task-id-lineage.test.cjs`、`tests/task-id-workflow-context.test.cjs`：task_id、父子/工作流关联及上下文拒绝。
+- `tests/task-manifest.test.cjs`：Manifest 创建、不可变性和路径范围。
+- `tests/task-checkpoint-rollback.test.cjs`：检查点与回滚保护。
+- `tests/workbench-behavior.test.cjs`、`tests/workbench-acceptance.test.cjs`、`tests/workbench-acceptance-phase1.test.cjs`：Workbench 行为和验收。
+- `tests/workbench-secret-isolation.test.cjs`：秘密隔离相关测试；不能替代所有日志/Artifact/临时凭据路径的完整证明。
+
+### 明确缺失或尚未证实的 UEAP P0 连接点
+
+1. **统一身份信封：** 将 project/task/parent/correlation/agent_run ID、稳定 Actor、authorization_context、资源范围、预算/deadline/cancel token 和 evidence_refs 以版本化 schema 贯穿所有入口。当前 main 的 request_id/task_id 记录不能替代完整信封。
+2. **服务端生命周期状态机：** 对允许迁移、终态、重试、取消、恢复、回滚和幂等作统一服务端校验；不能只依靠 `codeTaskPhase()` 对状态做显示归一。
+3. **精确审批绑定：** 把 approval_id 绑定 actor、task、action、resource scope、policy version、expiry 与单次消费；现有 owner guard/布尔确认仅是部分门禁。
+4. **统一审计事件：** 为创建、规划、授权、分配、交接、工具/模型调用、拒绝、失败、取消、审批、验证和交付写入带 event_id/correlation_id 的事件；审计写入失败时对高影响动作 fail-closed。
+5. **覆盖率与反绕过：** 逐入口标记 LEGACY_UNBRIDGED/接入版本，证明 AgentOS、Workbench、Dify/Feishu、Cron/Issue、Model/Runtime 等路径不能绕过统一授权与生命周期。
+
+### 执行顺序与状态
+
+- 当前状态：`IMPLEMENTATION_MAPPED / REMEDIATION_IN_PROGRESS`（源码入口已映射，UEAP P0 统一契约和状态机未完成）；不能标为 VERIFIED。
+- 唯一首个工程试点仍为 Workbench 代码 Agent，复用上述任务记录、Manifest、Checkpoint、Verification Result、Delivery Evidence 和现有权限门禁；不新建第二套任务数据库或审计日志。
+- PR #403 是独立 UEAP Workbench 试点候选，Draft，head `bdfd0ceb42857be909f7046ccb2a4213c6b3ad1e`，test-project Run `47151577794` success；它不是 main 证据，也不是全局 UEAP 通过证明。其本地 Runtime workflow 可作为 L0/L1 设计素材，须由该 PR owner 在安装冻结允许的范围内自行维护。
+- 安装依赖型验证受 `GLOBAL_INSTALLATION_FREEZE` 阻断；远程 Cloudflare KV/DO 资源验收按依赖隔离策略推迟。两类阻塞均不得阻止本地确定性逻辑、模拟 Runtime、契约与反绕过测试设计继续推进。
+
+本节只更新架构差距账本和代码映射；不修改 Worker、测试、Workflow、Secrets、KV/DO 或生产资源，不改变 Workbench 14 项、十项硬约束和 AgentOS UCK 的验收分母。
