@@ -428,6 +428,13 @@ UEAP 不另造事件系统；所有动作写入第 3 节 Audit Event Schema，�
 
 旧入口在适配前标记 LEGACY_UNBRIDGED，并记录覆盖率、缺失字段与风险；不得声称全系统已统一。按一个现有 Workbench 代码 Agent 流程先完成端到端试点，再扩展其他入口。
 
+### 15.5 全局 P1 与 UEAP 专项验收的依赖关系
+
+全局 AI Team P1 的核销门槛见 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md)：P1-A 双模型只读协作与 P1-B 用户授权下的真实任务交付必须全部通过。UEAP 不另造一套全局优先级：
+- UEAP-U1：Workbench 代码 Agent 端到端试点，建立 P1-B 可复用的执行契约、权限门禁和证据链基线。
+- UEAP-U2：将 UEAP 接入 Team Orchestrator，使 P1-A 的规划/交接事件和 P1-B 的受控执行/交付统一沿同一契约记录。
+- UEAP-U1/U2 的专项进度与全局 P1-A/P1-B 分开记录；完成某个 UEAP 阶段不能自动核销全局 P1，反之亦然。
+
 ### 15.6 复用现有底座与当前工程状态
 
 优先复用 main 已有的 codeTaskRecord()/codeTaskLoad()、任务事件历史、task_id、父子运行关联、Manifest、不可变 checkpoint、Versioned Verification Result、Delivery Evidence、Actions Run 关联及现有权限/确认门禁。扩展既有任务记录和事件适配，不新建平行任务数据库。
