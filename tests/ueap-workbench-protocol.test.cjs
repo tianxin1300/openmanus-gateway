@@ -88,3 +88,19 @@ test('UEAP-WB-04 rejects malformed or changed correlation identity and malformed
   assert.equal(await h.record(h.env, 'user-42', 'owner/project', first.task_id, { correlation_id: 'corr-another-valid-id' }), null);
   assert.equal(await h.record(h.env, 'user-42', 'owner/project', 'task-child-0004', { parent_task_id: 'not-valid', event: { type: 'created' } }), null);
 });
+
+test('UEAP-WB-05 Workbench code Agent records task and model-call intent/results around execution', () => {
+  const start = worker.indexOf('async function codeProject(');
+  const end = worker.indexOf('async function codeConfirm', start);
+  assert.ok(start >= 0 && end > start);
+  const source = worker.slice(start, end);
+  const task = source.indexOf('const taskStarted = await codeTaskRecord');
+  const intent = source.indexOf('const modelIntent = await codeTaskRecord');
+  const call = source.indexOf('const r = await codeLLM');
+  const result = source.indexOf('const modelRecorded = await codeTaskRecord');
+  assert.ok(task >= 0 && task < intent, 'task identity is persisted before model work');
+  assert.ok(intent < call && call < result, 'model intent is persisted before and result after model call');
+  assert.match(source.slice(intent, call), /action: "model\.call\.started"/);
+  assert.match(source.slice(result, result + 900), /action: "model\.call\.completed"/);
+  assert.match(source.slice(task, task + 900), /agent_run_id: agentRunId/);
+});
