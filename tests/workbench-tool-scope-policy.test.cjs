@@ -1,0 +1,159 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const worker = fs.readFileSync(require('node:path').join(__dirname, '..', 'worker.js'), 'utf8');
+
+function sourceBetween(startToken, endToken) {
+  const start = worker.indexOf(startToken);
+  const end = worker.indexOf(endToken, start);
+  assert.ok(start >= 0 && end > start, 'expected Worker source boundary: ' + startToken);
+  return worker.slice(start, end);
+}
+
+function loadWorkflowContext({ task = validTask(), branchRecord = null, repoAllowed = true } = {}) {
+  const source = sourceBetween('async function codeWorkflowContext(', '\nconst codeTaskKey');
+  const sandbox = {
+    URL, Date, String, JSON, Object, Array, Set, Number, RegExp,
+    codeVerifyRef: value => typeof value === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(value) && !value.includes('..') ? value : null,
+    codeRepoOk: (_env, repo) => repoAllowed && ['owner/repo', 'owner/other'].includes(repo),
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '').trim()) ? String(value).trim() : '',
+    codeNewTaskId: () => 'task-newtaskid123',
+    codeTaskMatches: (stored, supplied) => !stored || !supplied || stored === supplied,
+    codeTaskManifestNormalize: value => value && value.version === 1 && typeof value.base_ref === 'string' && Array.isArray(value.allowed_paths) ? value : null,
+    codeTaskLoad: async (_env, _user, repo, taskId) => task && task.repo.toLowerCase() === repo.toLowerCase() && task.task_id === taskId ? task : null,
+    codeTaskRecord: async () => ({ task_id: 'task-legacyid123' }),
+    codeWorkbenchBranchKey: () => 'branch-record',
+    codeTaskRecordWrites: 0,
+    codeNewTaskIdCalls: 0,
+    codeTaskManifestAllowsPath: (manifest, path) => !!manifest && manifest.allowed_paths.includes(path),
+    codePathOk: path => typeof path === 'string' && !!path && !path.startsWith('/') && !path.split('/').some(part => !part || part === '.' || part === '..'),
+    codePathProtected: path => /(^|\/)\.git(?:\/|$)|(^|\/)\.env(?:$|[.\/])/.test(String(path || ''))
+  };
+  sandbox.codeNewTaskId = () => { sandbox.codeNewTaskIdCalls++; return 'task-newtaskid123'; };
+  sandbox.codeTaskRecord = async () => { sandbox.codeTaskRecordWrites++; return { task_id: 'task-legacyid123' }; };
+  sandbox.__kv = { get: async () => branchRecord, put: async () => {} };
+  vm.runInNewContext(source + '\nglobalThis.invoke = codeWorkflowContext;', sandbox);
+  return { invoke: sandbox.invoke, sandbox, env: { KV: sandbox.__kv } };
+}
+
+function validTask(overrides = {}) {
+  return {
+    owner_user: 'user-1',
+    repo: 'owner/repo',
+    task_id: 'task-abcdefgh1234',
+    task_manifest: {
+      version: 1, objective: 'change a file', base_ref: 'main',
+      allowed_paths: ['worker.js'], expected_outputs: ['updated worker'], exit_checks: ['tests pass']
+    },
+    checkpoint: {
+      version: 1, branch: 'code/task-abcdefgh', base_ref: 'main',
+      base_sha: 'a'.repeat(40), files: { 'worker.js': { base_blob_sha: 'b'.repeat(40) } }
+    },
+    ...overrides
+  };
+}
+
+test('TSP-001: explicit task ID must resolve to a persisted task in the exact repository and owner scope', async () => {
+  const { invoke, env } = loadWorkflowContext();
+  const result = await invoke(env, 'user-1', { repo: 'owner/repo', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234' });
+  assert.equal(result.ok, true);
+  assert.equal(result.task_id, 'task-abcdefgh1234');
+});
+
+test('TSP-002: explicit task ID cannot be replayed against another allowed repository', async () => {
+  const { invoke, env } = loadWorkflowContext();
+  const result = await invoke(env, 'user-1', { repo: 'owner/other', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234' });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+});
+
+test('TSP-003: task ID cannot authorize a different branch or commit ref', async () => {
+  const { invoke, env } = loadWorkflowContext({ branchRecord: { branch: 'code/other-task', task_id: 'task-abcdefgh1234' } });
+  const result = await invoke(env, 'user-1', { repo: 'owner/repo', ref: 'main', task_id: 'task-abcdefgh1234' });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 409);
+});
+
+test('TSP-004: missing task record, manifest, or checkpoint fails closed', async () => {
+  const { invoke, env } = loadWorkflowContext({ task: null });
+  const result = await invoke(env, 'user-1', { repo: 'owner/repo', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234' });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+});
+
+test('TSP-005: task record owner mismatch fails closed', async () => {
+  const { invoke, env } = loadWorkflowContext({ task: validTask({ owner_user: 'someone-else' }) });
+  const result = await invoke(env, 'user-1', { repo: 'owner/repo', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234' });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+});
+
+test('TSP-006: a task-bound branch record with a different task ID is rejected', async () => {
+  const { invoke, env } = loadWorkflowContext({ branchRecord: { branch: 'code/task-abcdefgh', task_id: 'task-otherid12345' } });
+  const result = await invoke(env, 'user-1', { repo: 'owner/repo', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234' });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 409);
+});
+
+test('TSP-007: unbound owner-confirmed workflow requests remain distinct from task-bound requests', async () => {
+  const { invoke, env, sandbox } = loadWorkflowContext({ task: null });
+  const result = await invoke(env, 'user-1', { repo: 'owner/repo', ref: 'main' });
+  assert.equal(result.ok, true);
+  assert.equal(result.task_id, 'task-newtaskid123');
+  assert.equal(sandbox.codeNewTaskIdCalls, 1);
+});
+
+function loadCodeGhApi(fetchImpl) {
+  const source = sourceBetween('async function codeGhApi(', '\nfunction codeGitRefUrl');
+  const sandbox = {
+    URL, AbortSignal, Map, String, JSON, Object,
+    codeWorkbenchLocalLockControllers: new Map(),
+    codeRepoOk: (_env, repo) => repo === 'owner/repo',
+    codeGhHeaders: () => ({ Authorization: 'Bearer test' }),
+    T: () => new AbortController().signal,
+    fetch: fetchImpl
+  };
+  vm.runInNewContext(source + '\nglobalThis.invoke = codeGhApi;', sandbox);
+  return sandbox.invoke;
+}
+
+test('TSP-008: GitHub API helper rejects non-allowlisted hosts before network access', async () => {
+  let calls = 0;
+  const invoke = loadCodeGhApi(async () => { calls++; throw new Error('must not fetch'); });
+  const result = await invoke({ GH_PAT: 'configured' }, 'https://attacker.example/repos/owner/repo/git/refs/heads/main');
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+  assert.equal(calls, 0);
+});
+
+test('TSP-009: GitHub API helper rejects repositories outside CODE_REPOS before network access', async () => {
+  let calls = 0;
+  const invoke = loadCodeGhApi(async () => { calls++; throw new Error('must not fetch'); });
+  const result = await invoke({ GH_PAT: 'configured' }, 'https://api.github.com/repos/attacker/repo/git/refs/heads/main');
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+  assert.equal(calls, 0);
+});
+
+test('TSP-010: GitHub API helper disables redirects so credentials cannot follow a host change', async () => {
+  let captured;
+  const invoke = loadCodeGhApi(async (_url, options) => {
+    captured = options;
+    return { ok: true, status: 200, text: async () => '{"ok":true}' };
+  });
+  const result = await invoke({ GH_PAT: 'configured' }, 'https://api.github.com/repos/owner/repo/git/refs/heads/main');
+  assert.equal(result.ok, true);
+  assert.equal(captured.redirect, 'error');
+});
+
+test('TSP-011: network policy rejects malformed URLs and non-HTTPS GitHub endpoints', async () => {
+  let calls = 0;
+  const invoke = loadCodeGhApi(async () => { calls++; throw new Error('must not fetch'); });
+  for (const url of ['not-a-url', 'http://api.github.com/repos/owner/repo/git/refs/heads/main', 'https://user:pass@api.github.com/repos/owner/repo']) {
+    const result = await invoke({ GH_PAT: 'configured' }, url);
+    assert.equal(result.ok, false);
+  }
+  assert.equal(calls, 0);
+});
