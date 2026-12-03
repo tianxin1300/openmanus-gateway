@@ -220,9 +220,9 @@ AI 在受控的项目工作区中修改代码，用户掌握变更审核和版�
 
 ---
 
-## 2026-12-03 战略方向同步（补充，不覆盖历史验收记录）
+## 2026-12-03 历史战略讨论：Agent Protocol Layer 长期愿景（已被后续主次关系确认细化）
 
-聚合体长期定位调整为 **Agent 世界的 Git + GitHub Protocol Layer**：让不同开发者、模型和 Runtime 的 Agent 能被描述、发现、授权、调用、协作与验证。执行原则是 **短期做标准、中期做协作、长期形成开放 Agent Network**，而不是先建 Agent 商店。
+**历史口径，不再单独定义当前主产品或全局优先级。** 本节提出的“Agent 世界的 Git + GitHub Protocol Layer”保留为聚合体的长期基础设施愿景：让不同开发者、模型和 Runtime 的 Agent 能被描述、发现、授权、调用、协作与验证。它不是与 AI Team Orchestrator 并列的第二个主产品。用户于 2026-12-04 确认：**AI Team Orchestrator 是当前唯一主产品；Agent Protocol Layer/Agent Infrastructure 是由真实协作需求驱动的长期底层能力，映射全局 P7。** 后续五阶段仅作为该长期底座的技术演进内容，执行优先级服从 CORE-CAPABILITY-ARCHITECTURE.md 的 P0–P7。
 
 五阶段路线与验收门槛以 [AGENT-INFRASTRUCTURE-ROADMAP.md](./AGENT-INFRASTRUCTURE-ROADMAP.md) 为统一规划来源：
 1. Agent Manifest 与 Capability Schema：统一身份、版本、能力、权限、输入输出和 Runtime 描述。
