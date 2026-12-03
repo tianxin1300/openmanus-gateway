@@ -2171,7 +2171,8 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   try { old = await env.KV.get(key, "json"); } catch { return null; }
   if (old == null) old = {};
   if (typeof old !== "object" || Array.isArray(old)) return null;
-  const { event, run_record, checkpoint, checkpoint_files, task_manifest, verification_result, delivery_evidence, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
+  let { event, run_record, checkpoint, checkpoint_files, task_manifest, verification_result, delivery_evidence, ...fields } = patch || {};
+  const runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
   const incomingCorrelation = fields.correlation_id == null ? "" : codeCorrelationId(fields.correlation_id);
   if (fields.correlation_id != null && !incomingCorrelation) return null;
   if (old.correlation_id && incomingCorrelation && codeCorrelationId(old.correlation_id) !== incomingCorrelation) return null;
@@ -2185,6 +2186,20 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   }
   if (!correlationId) correlationId = codeNewCorrelationId();
   const agentRunId = String(fields.agent_run_id || old.agent_run_id || "").trim().slice(0, 120);
+  if (run_record && typeof run_record === "object") {
+    run_record = { ...run_record, correlation_id: correlationId, agent_run_id: String(run_record.agent_run_id || agentRunId || "").slice(0, 120) };
+    if (!event || typeof event !== "object") {
+      const runConclusion = String(run_record.conclusion || "").toLowerCase();
+      const runStatus = String(run_record.status || run_record.state || "").toLowerCase();
+      const runResult = runConclusion === "success" ? "success" : ["failure", "timed_out", "action_required"].includes(runConclusion) ? "failure" : runStatus === "cancelled" ? "cancelled" : "pending";
+      event = {
+        type: "run_updated", action: "run.updated", run_id: String(run_record.run_id || run_record.request_id || "").slice(0, 120),
+        workflow: String(run_record.workflow || "").slice(0, 160), ref: String(run_record.ref || run_record.branch || "").slice(0, 160),
+        head_sha: String(run_record.head_sha || "").slice(0, 80), status: String(run_record.status || run_record.state || "").slice(0, 60),
+        conclusion: String(run_record.conclusion || "").slice(0, 60), result: runResult
+      };
+    }
+  }
   let savedManifest = old.task_manifest && typeof old.task_manifest === "object" ? old.task_manifest : null;
   if (task_manifest !== undefined) {
     const incomingManifest = codeTaskManifestNormalize(task_manifest);
@@ -2229,10 +2244,10 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
     savedCheckpoint = { ...savedCheckpoint, files };
   }
   if (run_record && run_record.request_id) {
-    const linkedRuns = [{ request_id: String(run_record.request_id), task_id: String(run_record.task_id || taskId), kind: run_record.kind || "", workflow: run_record.workflow || "", run_id: String(run_record.run_id || ""), status: run_record.status || "", conclusion: run_record.conclusion || null, run_url: run_record.run_url || "", log_key: run_record.log_key || "", head_sha: run_record.head_sha || "", ref: run_record.ref || run_record.branch || "" }];
+    const linkedRuns = [{ request_id: String(run_record.request_id), task_id: String(run_record.task_id || taskId), correlation_id: correlationId, agent_run_id: String(run_record.agent_run_id || agentRunId || ""), kind: run_record.kind || "", workflow: run_record.workflow || "", run_id: String(run_record.run_id || ""), status: run_record.status || "", conclusion: run_record.conclusion || null, run_url: run_record.run_url || "", log_key: run_record.log_key || "", head_sha: run_record.head_sha || "", ref: run_record.ref || run_record.branch || "" }];
     if (Array.isArray(run_record.runs)) run_record.runs.forEach(child => {
       const kind = String(child && child.kind || "child");
-      linkedRuns.push({ request_id: String(run_record.request_id) + ":child:" + kind, parent_request_id: String(run_record.request_id), task_id: String(child.task_id || run_record.task_id || taskId), kind, workflow: child.workflow || "", run_id: String(child.run_id || ""), status: child.status || "", conclusion: child.conclusion || null, run_url: child.run_url || "", log_key: child.log_key || "", head_sha: child.head_sha || "", ref: child.ref || child.branch || run_record.ref || "" });
+      linkedRuns.push({ request_id: String(run_record.request_id) + ":child:" + kind, parent_request_id: String(run_record.request_id), task_id: String(child.task_id || run_record.task_id || taskId), correlation_id: correlationId, agent_run_id: String(run_record.agent_run_id || agentRunId || ""), kind, workflow: child.workflow || "", run_id: String(child.run_id || ""), status: child.status || "", conclusion: child.conclusion || null, run_url: child.run_url || "", log_key: child.log_key || "", head_sha: child.head_sha || "", ref: child.ref || child.branch || run_record.ref || "" });
     });
     linkedRuns.forEach(item => { const at = runs.findIndex(x => x.request_id === item.request_id); if (at >= 0) runs[at] = { ...runs[at], ...item }; else runs.unshift(item); });
   }
