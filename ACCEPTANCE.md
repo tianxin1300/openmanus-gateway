@@ -1861,3 +1861,12 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - PR #385 工具策略与 Dify 信任边界已合并（`48baf5f27e503c0c17d0d221f81226b7070b38c3`）；`fsToolPolicyCheck()`、`AGENT_TOOL_CAPABILITIES` 已在 main。Run `46999065895` 对应最新 PR head，Node/Build/Pages Preview/四设备 E2E/GitHub lifecycle/Workbench merge transaction/secret-canary 全部成功。
 - 以上是既有 AgentOS 能力的状态校准，不新增 Workbench 14 项验收分母，不代表全入口真实模型行为、Tool Hub、通用 Scheduler 或 Agent Registry 已完成。
 - H0 继续检查现有 PR/分支，避免重复开发；后续每项以代码路径、测试、SHA 和真实运行证据核销。
+
+
+---
+
+## 2026-12-03 — H0 PR 去重快照
+
+- 已合并并应复用：#377（共享认知上下文）、#385（Agent 工具策略/Dify 信任边界）、#389/#387（Feishu 身份与记忆隔离）、#298（模型超时/轮换测试）、#314（Issue Agent 大文件上下文）、#376（结构化 Workbench 契约）、#208/#32（Workbench 既有工程链）。
+- 已关闭、被替代或仅作历史素材：#371 被 #377 替代；#175/#210/#352/#73 为关闭的历史 Draft，先对照 main 现有任务 Manifest、项目注册、对话诊断和验收证据，不重开重复功能；#132 是关闭的旧 SearXNG/web_search 分支，不直接复活单一 SearXNG 方案。
+- 以上清单不替代逐文件差异审计；新增工作必须先查 main 和 PR/分支，只有确认 main 缺失且有独有价值时才提取实现。
