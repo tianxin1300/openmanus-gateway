@@ -365,3 +365,13 @@ P1-B 复用 Workbench 既有 14 项验收结果，不重新计算、不复制、
 - 安装依赖型验证受 `GLOBAL_INSTALLATION_FREEZE` 阻断；远程 Cloudflare KV/DO 资源验收按依赖隔离策略推迟。两类阻塞均不得阻止本地确定性逻辑、模拟 Runtime、契约与反绕过测试设计继续推进。
 
 本节只更新架构差距账本和代码映射；不修改 Worker、测试、Workflow、Secrets、KV/DO 或生产资源，不改变 Workbench 14 项、十项硬约束和 AgentOS UCK 的验收分母。
+
+
+## 17. 2026-12-04 — PR #407 文档分支最新状态校正
+
+本节覆盖第 15 节中 PR #407 的旧 head/ahead 计数；旧数字作为历史快照保留。
+
+- PR #407 当前文档分支为 `docs/dependency-isolation-policy-20261204`，本次校正前最新 head 为 `5e17bc8eddae565bad6e4c47a20ff3a29dd796af`，目标 main SHA `2d567169d886009aaacc7e5a644d92264b0ecb0d`，比较结果 118 ahead / 0 behind，21 files changed。
+- PR #407 仍为 Draft；精确 head 的 Actions runs 为空。文档变更使用 `[skip ci]`，不构成测试 PASS，也不应触发安装型 CI。
+- 已在本文件第 16 节补入 main Worker P0/UEAP 实现映射；在 `WORKBENCH-HARD-CONSTRAINT-AUDIT.md`、`ACCEPTANCE.md` 和 `AGENT-CONTINUITY-AND-HANDOFF.md` 同步当前 PR #399/#403 证据、P0 缺口和跨对话交接。
+- 文档分支仍只承载 Markdown 治理；不改 main、Worker、应用代码、Workflow、Secrets、KV/DO 或生产资源。不得因 mergeable=true 或 ahead/behind 计数而跳过冻结与验收门槛。
