@@ -1830,3 +1830,12 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 失败闭环：前一 SHA `de049fc092810f0d3795fcd6655a247c28150d4b` 的 Run [46991395828](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46991395828) 为 810/811，唯一失败 DIFY-BOUNDARY-006。日志证实测试夹具仍携带已被新策略拒绝的 body.user_id；已移除该字段，伪造身份仍由 DIFY-BOUNDARY-003 单独验证为 400 且无副作用。新 SHA 的 811/811 通过覆盖了该修复。
 - **未执行 / 不得记为通过：** 本次 `workflow_dispatch` 下 test-project 的四设备 E2E、GitHub lifecycle E2E、Workbench merge transaction E2E 均 skipped；Pages Preview 不是 Worker API 运行时验证。真实隔离 Worker 对 Dify 未授权拒绝、服务主体身份及越权调用的运行时验证仍未完成。
 - **状态：** 第 3 项仍为整改中；任务级 repo/ref/path/network-host policy、嵌套参数 schema、破坏性动作独立一次性批准和真实 Worker 反绕过证据仍未齐备。当前 PR #385 未合并、未生产部署。
+
+
+### 2026-12-03 — PR #385 合并与验收状态校准
+
+- PR [#385](https://github.com/tianxin1300/openmanus-gateway/pull/385) 已合并，merge commit `48baf5f27e503c0c17d0d221f81226b7070b38c3`。此前记录中“未合并”的状态作废。
+- 代码 SHA `5cd0a98475256ce9eac620f7fb415af3f8c57ac5` 的 Run [46996760865](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46996760865)：818/818 tests、0 fail、0 skipped；Build、Pages Preview、iPhone 14 Chromium/WebKit、iPhone 13 Pro WebKit、iPad 9 WebKit、GitHub lifecycle、Workbench merge transaction 均 success。
+- 合并后文档同步 SHA `a3076e351049111d1a5bb44c6fc253dfab7c4fae` 的 Run [46999065895](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46999065895) 同样全绿（818/818、0 fail、0 skipped，完整 E2E 全部 success）。
+- 旧 Run [46992972658] 的 iPhone 14 Chromium timeout 保留为历史失败；后续新 SHA 完整验收通过，不抹除旧失败记录。
+- PR #385 合并只代表已实现的 AgentOS 工具策略 / Dify 信任边界子集进入 main；Workbench 十项硬约束审计仍为 2/10 已核消、8/10 整改中，第 3 项未核销，任务级 repo/ref/path/network-host policy 与隔离 Worker runtime 反绕过证据仍待完成。
