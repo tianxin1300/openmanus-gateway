@@ -56,45 +56,52 @@
 
 > 本文为当前唯一权威交接快照。旧对话只作历史；所有状态以本文件中的 GitHub PR 状态、SHA、Actions run 和实际 main 文件为准。每次续作先刷新 main 与 PR API。已完成项只有在可复现回归或安全漏洞时重开。
 
-## AgentOS 大脑升级路线（2026-12-02 起的统一认知）
+## AgentOS 大脑升级路线（2026-12-03 当前快照）
 
-> **产品定位：聚合体 AgentOS — 多模型智能协作与自主交付平台。** 本节定义 Agent 的智能能力路线，与第二阶段 14 项工作台交付能力并行关联，但不是同一份进度表。工作台功能已完成，不自动代表 Agent 的理解、推理或自主行动能力已完成。
+> **产品定位：聚合体 AgentOS — 多模型智能协作与自主交付平台。** 本路线只跟踪 Agent 大脑五层能力；第二阶段 14 项工作台是独立产品验收路线，不能互相代替。
 
 ### 两条路线必须分开记账
 
-1. **AgentOS 大脑升级路线**：让 Agent 能持续理解对话、记住有效信息、接受纠正、形成计划、选择工具、在授权范围内执行，并在失败后反思恢复。
-2. **第二阶段 14 项工作台路线**：提供项目全景、编辑器、偏好、补全、权限、任务状态、测试闭环、记忆管理和移动端安全编辑等工程承载能力。14 项状态仍以本文件第 3 节及各项验收证据为准，不能把工作台按钮、状态机或部署门禁算作 Agent 智能提升。
+1. AgentOS 大脑升级路线：理解与记忆、推理与规划、行动与协作、反思与恢复、持续学习与交付。
+2. 第二阶段 14 项工作台路线：工程承载能力和工作台产品功能，状态以本文件第 3 节与 ACCEPTANCE.md 对应记录为准。
 
-### AgentOS 大脑的五层能力模型
+### 当前 main 与 PR 快照
 
-| 层 | 能力目标 | 必须证明的行为 | 当前证据 / 缺口 |
+- main 基线：ce241bed0fe19a09eae59665aef47efc9c77e6c5。
+- PR #377 统一认知内核已合并：90e5113ef83fc1264dfae59f3e9ce7f21c60431a。
+- PR #389 Feishu 身份绑定已合并：d9478757eb752efb511f172945d2da39bb0ae8fe。
+- PR #385 Dify 工具身份/权限边界仍开放：当前 head 5cd0a98475256ce9eac620f7fb415af3f8c57ac5；完整验收 Run 46996760865 通过 818/818 tests、四设备、GitHub lifecycle、Workbench merge transaction 与 secret-canary；Pages Preview https://5aac705c.zhineng-et5.pages.dev HTTP 200。Cloudflare Worker Build 失败根因已由只读诊断 Run 46997369585 确认：npm build 成功，wrangler preview 在远程部署阶段因 Workers Free 每账户 100 个 Durable Object namespace 上限返回 10067；不是 KV 配额。诊断未创建远程资源。远程 Worker Preview 暂不可用；本地 Workerd runtime E2E 正在独立分支执行。PR 未合并，未生产部署。
+
+### AgentOS 大脑五层能力模型与进度
+
+| 层 | 能力目标 | 当前实现与证据 | 尚未闭环 |
 |---|---|---|---|
-| 1. 理解与记忆 | 理解当前意图，保留有用的多轮上下文，识别并接受用户纠正；区分短期对话上下文、个人偏好和项目记忆 | 多轮回忆、纠正后更新、下一轮持续采用；跨会话/项目读取有边界且不串用户 | **已有阶段性证据**：PR #353 合并；真实模型 Preview 验收通过多轮回忆、接受纠正、下一轮保持纠正值。当前实现有界历史仅覆盖已声明的 /api/chat 与 runWorkChat 路径，不代表所有入口、长期记忆已统一 |
-| 2. 推理与规划 | 把复杂目标拆成有序步骤，识别依赖、约束、风险和不确定性；必要时先澄清而不是猜测 | 复杂目标形成可追踪计划；保留用户限制；只读规划不触发写操作；计划与后续任务保持一致 | **初步通过**：PR #353 真实模型验收通过三步只读规划；跨入口约束继承、复杂任务计划质量仍需专门验收 |
-| 3. 行动与协作 | 基于项目真实上下文选择模型与工具，按授权读写文件、调用 GitHub/测试/预览，并把结果带回对话 | 工具选择有依据；读/写/命令权限分离；动作与 task_id、项目、分支、SHA 关联；未经确认不执行高风险动作 | **部分具备**：工作台已有项目任务和权限边界；仍需核验 Agent 入口是否共享统一上下文/工具策略，避免仅有聊天规划而未真正执行 |
-| 4. 反思与恢复 | 识别工具错误、模型限流、超时和测试失败；保留现场，有限重试，修复后验证，失败时安全停止 | 错误分类、原因归纳、有限重试、上下文保留、检查点保护；达到上限明确停止，不死循环、不伪报成功 | **部分具备**：工作台第 2/8/11 项已有自动调试、检查点和测试闭环素材；Agent 层的跨工具反思、恢复决策与真实模型验证仍需补齐 |
-| 5. 持续学习与交付 | 从用户明确反馈中更新可编辑偏好/项目知识；把计划、动作、验证与最终交付连成可审计闭环 | 记忆可查看/编辑/清空且隔离；反馈更新可追踪；交付结果有测试和运行证据；不把临时上下文误写成永久记忆 | **部分具备**：个人偏好与项目全景已有实现；项目记忆 CRUD、跨入口长期记忆策略及反馈写入边界仍有缺口 |
+| 1. 理解与记忆 | 理解真实意图，读取有边界上下文，接受纠正并更新记忆 | PR #377 ContextBuilder；PR #389 Feishu identity mapping；PR #353 隔离真实模型记忆/纠正验收 | KV 读失败静默降级；记忆 append 可能读失败后覆盖旧数据；跨入口真实模型等价性 |
+| 2. 推理与规划 | 拆解复杂目标、保留约束、判断依赖和风险 | PR #353 三步只读规划；runWorkChat 多步工具循环；Code Mode task Manifest | 统一 Plan/依赖/风险/执行状态契约和复杂任务评测 |
+| 3. 行动与协作 | 选择授权模型/工具，按身份与项目范围执行并协作 | Code Mode 权限/审批/checkpoint；PR #385 工具登记门禁、Dify Bearer 与 capability 表 | Worker runtime 反绕过、参数类型 schema、任务 scope、破坏性一次性审批 |
+| 4. 反思与恢复 | 分类失败、有限重试、保留现场、修复后复验 | Code Mode checkpoint/rollback；模型 deadline/步数预算；Issue Agent 池耗尽/超时回队列 | Issue Agent 直接 HTTP 429 回队列；统一错误分类、恢复预算和跨入口 checkpoint |
+| 5. 持续学习与交付 | 受控更新可编辑记忆，形成任务到验证交付证据链 | 用户/项目记忆、偏好、task_id、Verification Result、Delivery Evidence、Workbench 交付链 | KV 读写故障保护；Issue/Cron task_id/checkpoint/trace 生命周期；反馈记忆编辑闭环 |
 
-### 当前基线：PR #353（已合并）
+### 五层与现有 UCK 对应关系
 
-- PR：[#353 — AgentOS 对话上下文与真实模型验收](https://github.com/tianxin1300/openmanus-gateway/pull/353)
-- Merge SHA：`5e6f7c72660d81e3ffa11464b9583354efb8c34d`。
-- 已实现：`/api/chat` / `runWorkChat()` 注入有界多轮历史；前端任务拆解入口传入当前活动对话历史；最近 12 条、单条 3,000 字符、总计 12,000 字符；过滤 system/tool 消息；短提示词兜底保留历史。
-- 真实模型 Preview Run `46894526125`：四次真实模型请求覆盖初始代号记忆、多轮回忆、接受纠正、下一轮保持更正后的代号；另验证三步只读规划与不访问生产环境，结果 PASS。
-- 完整 CI Run `46895039615`：746/746 tests、build、四设备 E2E、Pages Preview、GitHub 生命周期和 Workbench merge E2E 成功；Preview cleanup Run `46894791922` 成功。
-- 边界：这证明已接入路径的多轮上下文和基础规划，不证明所有聊天/Code Mode/任务执行入口已共享同一上下文，也不证明长期记忆、工具自主选择、失败反思恢复全部完成。
+| 能力层 | 现有验收项 |
+|---|---|
+| 理解与记忆 | UCK-01～04、UCK-10 |
+| 推理与规划 | UCK-05～06 |
+| 行动与协作 | UCK-07、UCK-12 |
+| 反思与恢复 | UCK-08～09、UCK-11 |
+| 持续学习与交付 | UCK-09～11 |
 
-### 下一步审计顺序（先查现有代码，再决定最小补充）
+这只是对既有 UCK-01～12 的能力归类，不增加第二阶段 14 项工作台目标，也不将其他独立审计十项纳入 AgentOS 进度。
 
-1. **入口统一性**：逐个核对普通聊天、Code Mode、任务拆解、自动调试等入口，确认历史、用户纠正、项目上下文是否以一致且有界的方式进入模型；不重复复制多套上下文拼接逻辑。
-2. **记忆分层与隔离**：区分会话历史、个人偏好、项目全景/项目记忆；核对读取时机、写入授权、用户/项目隔离、过期与清理；禁止将密钥或敏感信息写入记忆。
-3. **推理计划到行动**：核对计划是否绑定目标、约束、task_id 和工具调用；只读规划不得产生写入；授权动作是否使用已有权限门禁。
-4. **工具选择与模型回退**：复用项目现有模型列表与 `codeLLM()` / provider 路由；检查超时、限流、错误分类和回退上限，不另建重复模型清单，不无限重试。
-5. **反思与恢复**：把失败原因、相关日志、检查点和剩余重试预算交给 Agent；只允许有限修复与重验，失败后安全停止。
-6. **真实模型评测**：在隔离 Preview 建立可复现对话集，覆盖记忆、纠正、约束保持、跨入口、项目隔离、计划质量、只读工具边界、获准写入、失败恢复；记录模型请求、PASS/FAIL、SHA 和 Run。不得用 mock 或文案断言代替真实模型行为。
-7. **同步证据**：每个真实缺口只做一项最小修改；更新本路线、14 项工作台状态和 `ACCEPTANCE.md`，不得把未执行/跳过标记为通过。
+### 当前下一步
 
-**当前判断：AgentOS 大脑已完成“多轮上下文 + 接受纠正 + 基础只读规划”的第一块真实模型闭环；下一阶段重点不是再堆工作台功能，而是审计入口统一、记忆分层、计划到工具执行、有限反思恢复，并用真实模型测试证明。**
+1. 完成 PR #385 的参数契约兼容与请求体 fail-closed 修复，最新 head 重新验收；Worker Build failure 必须取得真实日志或明确外部阻塞，不能猜根因。
+2. 修复用户记忆/项目记忆 KV 读取失败后的静默降级与覆盖风险，补故障注入测试。
+3. 补 Issue Agent HTTP 429 回队列测试和处理。
+4. 再统一 Issue/Cron 的 task_id、checkpoint、step trace、budget、恢复状态；复用现有代码和模型池，不新建重复框架。
+
+**权威完成证据以 ACCEPTANCE.md 为准。** 本文件中的早期 PR #377 open/unmerged 条目是当时的历史快照；后续已由本节的 PR #377/#389 合并记录覆盖，不得再按当前状态引用。
 
 ## 1. 不可变执行规则与固定验收门槛## 1. 不可变执行规则与固定验收门槛
 
@@ -765,6 +772,40 @@
 - 聚焦 Dify external-agent adapter：先查 main 实现和相关 PR，再确定 trust boundary、capability declaration、用户身份映射、工具授权与失败隔离的真实缺口；沿用 Worker 现有工具策略，不新增平行工具系统。
 - Dify 完成后再推进 Issue/Cron Agent 的统一 task_id、checkpoint、budget、trace 与幂等恢复契约。
 - 遵守固定闭环：历史验收 → main → 相关 PR → 最小修复 → 测试/预览/真实验证 → 通过即合并 → 文档同步。失败先查原始日志；同一批次原子提交，禁止逐文件制造重复 Actions。
+
+
+## 2026-12-03 — 下一项：Dify adapter trust boundary（PR #385）
+
+### 已审计的真实缺口
+- main 旧代码在 `/api/agent/tool/*` 使用 `AGENT_OPEN` 默认开放回退：只要 `AGENT_USER` 存在且 `AGENT_OPEN !== "0"`，无 Authorization 请求就能以固定账号调用待办/笔记工具。
+- `/api/translate` 同样允许无 Authorization 匿名翻译（限制 2000 字），存在被滥用的上游模型/翻译额度风险。
+- 旧 `/api/agent/cron/run` 接受 GET；Dify 工具服务身份固定映射到 `AGENT_USER`，不等于 Dify 终端用户身份。
+
+### PR #385 当前整改内容（待当前 head 测试）
+- 延续 `fsToolPolicyCheck()`：精确 FS_TOOLS 对象、args object、拒绝未声明顶层参数，门禁位于确认和 side effect 之前。
+- 新增 Dify capability table；Agent API 只接受 POST + Authorization Bearer；移除匿名 fallback；服务主体映射固定 `AGENT_USER`；todo/note destructive 操作与 Agent Chat 需要账号级身份；翻译不再接受匿名或 body token。
+- OpenAPI `/openmanus_tools.yaml` 声明 HTTP Bearer security；Dify user ID 不作为认证身份，body.user_id 不得切换账号。
+- 新增 Dify trust boundary 11 个测试；当前 head 的完整 Node/Build/Preview/真实 Worker 验证尚未完成，不得宣称 PASS。
+
+### 继续执行
+- 当前 PR #385 分支需与最新 main 衔接后执行完整测试；失败必须读取对应 job 日志修复，禁止重复派发相同 SHA 的失败 workflow。
+- 通过后合并并在 ACCEPTANCE / AgentOS 架构 / 本交接文档记录最终 SHA、测试数量、Preview 和 Worker 实际状态。第 3 项只有任务级 repo/ref/path/network policy 与反绕过证据齐备才可核消；当前仍为整改中。
+
+
+### PR #385 — CI 失败根因已定位
+
+- Run `46989977493` job `143853994331`：810/811 通过，唯一失败 `TOOL-POLICY-007`，错误 `fsAgentExec is not defined`。
+- 原因：测试 harness 定位 `const fsIsWrite` 时从 executor 函数内部搜索，实际 helper 在函数之前，切片范围错误导致 VM 未定义 fsAgentExec。
+- 已仅修测试 harness，改为从 helper 的文件级位置截取至 `fsAgentRun` 前，并注入 pending storage stub。不要重跑旧 SHA；以修复后的新 head 执行测试。
+
+- 第二轮新 head CI 暴露出修复提交本身的转义错误：VM 拼接字符串写成双反斜线 `'\\n'`，导致 `Invalid or unexpected token`。已定位为测试源码转义问题，继续只修测试夹具，不动 Worker 业务逻辑。
+
+
+## 2026-12-03 — PR #385 身份字段补强与中间 CI 证据
+
+- `6127278d659a3e292eb20f50c048db8c5b273dcf` 的 Node 测试 811/811、0 fail、0 skipped，Build checks success；Run [46990919167](https://github.com/tianxinyuan881/openmanus-gateway/actions/runs/46990919167)。该完整 PR workflow 后因 PR 更新被取消，设备/lifecycle E2E skipped，不可标记完整通过。
+- 并行 Pages Preview Run [46990991333](https://github.com/tianxinyuan881/openmanus-gateway/actions/runs/46990991333) 已 deploy success 且 curl HTTP 200，Playwright readiness probe 尚未完成。
+- 随后发现测试 DIFY-BOUNDARY-003 允许把 user_id 放在请求体中但仅验证业务函数接收的 owner 参数。已在 PR 分支加强：Agent tool 与 translate 对 user_id/account_id/owner_id 一律 400；测试确保拒绝先于副作用。该新 head 的测试与预览必须重新执行。
 
 ---
 
