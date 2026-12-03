@@ -320,3 +320,15 @@
 本文件与全仓统一规范 [ENGINEERING-DEPENDENCY-ISOLATION.md](./ENGINEERING-DEPENDENCY-ISOLATION.md) 同步生效。**非必要外部服务和基础设施不得成为 P0–P7 架构建设的总开关**：整体闭环前，Cloudflare KV 真实配额、Durable Objects 真实命名空间/远程资源及非必要远程部署统一延期；开发优先使用本地 Runtime、可替换 Adapter、确定性 Mock/Fake 和本地持久化。模型供应商限流、第三方 API 凭据/配额、GitHub Actions 额度、网络/VPN、远程 Preview/设备环境等也按 L0 核心逻辑、L1 模拟集成、L2 真实服务集成、L3 最终远程/生产验收分级处理。外部条件受阻只标记对应验收为 BLOCKED_EXTERNAL_DEPENDENCY（可细分 BLOCKED_QUOTA 等），必须继续所有独立可推进任务，不得反复消耗额度重试。
 
 **不得忽略核心语义：** 身份授权、审批、关键状态持久化、并发锁、幂等与恢复、Manifest/Checkpoint、验证与交付证据、统一审计、隐私和密钥保护仍须实现并测试。本地/Mock 通过与真实远程通过严格区分；LOCAL_PASS/MOCK_PASS 不等于 REMOTE_PASS，SKIPPED 不算通过。本规则不改变既有安全门禁、验收分母、冻结项或生产部署授权。
+
+
+---
+
+## 2026-12-04 — 全部开放 PR 分支统一 Agent 认知
+
+- 根目录 `AGENTS.md` 是所有代码 Agent 的强制入口；`.github/copilot-instructions.md` 指向同一规则；`AGENT-CONTINUITY-AND-HANDOFF.md` 维护项目快照和统一交接格式。
+- 已把三份文件同步到核对时全部 10 个开放 PR 分支（#296、#319、#324、#328、#355、#361、#363、#399、#403、#407），并逐个验证文件存在。不要盲目修改关闭/历史/自动生成分支。
+- 所有 Agent 开工前必须查当前 main/branch SHA、开放 PR、历史验收和重叠实现；一个任务明确一个 owner；交接包含完整证据和单一下一步。
+- 统一生命周期为 RECEIVED → CONTEXT_RECONCILED → PLANNED → ASSIGNED → EXECUTING → VERIFYING → APPROVAL_PENDING（如需）→ DELIVERED → RECORDED。
+- 这只是统一指令与交接认知的文档/分支同步，不代表运行时 UEAP 已在全部入口实现。PR #397 已合并；PR #403 仍是 Workbench 试点，其他 AgentOS/Orchestrator/Tool/Model/Workflow/Knowledge 入口需逐项接入。
+- 新分支应从已包含统一入口的 main 创建；旧分支恢复工作前同步根目录 Agent 指令与项目交接文件。外部依赖按 ENGINEERING-DEPENDENCY-ISOLATION.md 隔离，不能阻塞独立任务。
