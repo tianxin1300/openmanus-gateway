@@ -1981,3 +1981,15 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 本文件与全仓统一规范 [ENGINEERING-DEPENDENCY-ISOLATION.md](./ENGINEERING-DEPENDENCY-ISOLATION.md) 同步生效。**非必要外部服务和基础设施不得成为 P0–P7 架构建设的总开关**：整体闭环前，Cloudflare KV 真实配额、Durable Objects 真实命名空间/远程资源及非必要远程部署统一延期；开发优先使用本地 Runtime、可替换 Adapter、确定性 Mock/Fake 和本地持久化。模型供应商限流、第三方 API 凭据/配额、GitHub Actions 额度、网络/VPN、远程 Preview/设备环境等也按 L0 核心逻辑、L1 模拟集成、L2 真实服务集成、L3 最终远程/生产验收分级处理。外部条件受阻只标记对应验收为 BLOCKED_EXTERNAL_DEPENDENCY（可细分 BLOCKED_QUOTA 等），必须继续所有独立可推进任务，不得反复消耗额度重试。
 
 **不得忽略核心语义：** 身份授权、审批、关键状态持久化、并发锁、幂等与恢复、Manifest/Checkpoint、验证与交付证据、统一审计、隐私和密钥保护仍须实现并测试。本地/Mock 通过与真实远程通过严格区分；LOCAL_PASS/MOCK_PASS 不等于 REMOTE_PASS，SKIPPED 不算通过。本规则不改变既有安全门禁、验收分母、冻结项或生产部署授权。
+
+
+---
+
+## 2026-12-04 — 全部分支 Agent 统一认知与项目交接协议
+
+- **统一入口：** 根目录 `AGENTS.md` 是所有代码、审查、测试和自动化 Agent 的共同执行契约；`.github/copilot-instructions.md` 将 Copilot Agent 路由到同一契约；`AGENT-CONTINUITY-AND-HANDOFF.md` 是跨 Agent 项目状态、活动 PR 清单和交接模板。
+- **分支覆盖：** 已将以上三个文件同步到核对时全部 10 个开放 PR 分支：#296、#319、#324、#328、#355、#361、#363、#399、#403、#407；每个分支当前 HEAD 均核实存在三个文件。关闭/历史/自动生成分支不盲目批量修改；新分支必须从包含统一入口的最新 main 创建，旧分支在继续工作前补齐。
+- **交接闭环：** 每项任务先查 main SHA、分支 HEAD、已有 PR/实现/验收证据，再明确唯一 owner、目标、允许路径和验收；交接必须包含任务/关联 ID（未实现则明确说明）、完整 SHA、改动路径、测试命令与 Run ID、跳过项、外部阻塞级别、授权边界、剩余缺口和下一责任人。
+- **统一生命周期：** RECEIVED → CONTEXT_RECONCILED → PLANNED → ASSIGNED → EXECUTING → VERIFYING → APPROVAL_PENDING（如需）→ DELIVERED → RECORDED；阻塞、失败、取消和重开均显式记录。Agent 不得把未实现的 correlation_id 传播、审计或协作能力描述成已完成。
+- **当前核销边界：** 这是 Agent 指令和项目进程交接的文档/分支同步完成，不等于 UEAP 运行时代码已覆盖所有入口。PR #397 已合并；PR #403 仍是 Workbench 单一垂直试点，必须继续核验当前 HEAD。Team Orchestrator、对话 Agent、Model/Runtime、Tool Hub、Workflow、Knowledge 等入口的实际事件贯穿仍须逐项实现与证据核销。
+- **验收性质：** 本项是跨模块治理与交接机制，不新增 Workbench 硬约束或改变既有验收分母。分支同步提交触发的 Actions 运行必须按各自最新 HEAD 判断；旧 SHA、SKIPPED、pending 均不算通过。
