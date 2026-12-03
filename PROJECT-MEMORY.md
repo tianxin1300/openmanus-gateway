@@ -332,3 +332,14 @@
 - 统一生命周期为 RECEIVED → CONTEXT_RECONCILED → PLANNED → ASSIGNED → EXECUTING → VERIFYING → APPROVAL_PENDING（如需）→ DELIVERED → RECORDED。
 - 这只是统一指令与交接认知的文档/分支同步，不代表运行时 UEAP 已在全部入口实现。PR #397 已合并；PR #403 仍是 Workbench 试点，其他 AgentOS/Orchestrator/Tool/Model/Workflow/Knowledge 入口需逐项接入。
 - 新分支应从已包含统一入口的 main 创建；旧分支恢复工作前同步根目录 Agent 指令与项目交接文件。外部依赖按 ENGINEERING-DEPENDENCY-ISOLATION.md 隔离，不能阻塞独立任务。
+
+
+---
+
+## 2026-12-04 — 主 GPT 跨 ChatGPT 对话分支工作交接
+
+用户确认的统一对象是：主 GPT 在不同 ChatGPT 对话分支里分别推进同一个 GitHub 项目时，各工作进程必须共享项目认知、唯一任务 owner、进度账本、授权边界、验收证据和交接规范。不能把这项需求误解为仅统一 GitHub Copilot/代码 Agent。
+
+权威规范为 `GPT-CONVERSATION-WORKSTREAM-PROTOCOL.md`。每个对话是同一项目的 bounded workstream；GitHub 仓库是持久化跨对话记忆/交接桥梁。对话开始或恢复前，先读取规范、AGENTS、handoff、ACCEPTANCE、PROJECT-MEMORY，刷新 main/PR/branch 完整 SHA、开放 PR、Actions 证据，并检查唯一 owner 和重复工作。统一活动 workstream register 只维护在 `AGENT-CONTINUITY-AND-HANDOFF.md`，不得再造平行台账。
+
+跨对话不假设自动共享未写入的聊天上下文；接手方必须独立核验 GitHub 事实。任务完成、测试通过、合并、部署和线上健康分别记录。此协议是文档与操作规范，不代表平台已有跨聊天实时通信，也不代表运行时 UEAP 已完成。
