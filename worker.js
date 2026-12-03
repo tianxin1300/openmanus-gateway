@@ -2999,6 +2999,23 @@ async function codeAutoDebugRepair(env, user, pending) {
   return await codeWorkbenchWithLock(env, user, repo, "auto-debug-repair", async () => {
     const paths = [...new Set((pending.edits || []).map((edit) => String(edit.path || "")).filter(Boolean))];
     if (!paths.length) return { ok: false, msg: "待修复任务没有可定位的变更文件" };
+    const scopedTaskId = codeTaskId(pending.task_id);
+    let taskRecord;
+    try { taskRecord = await codeTaskLoad(env, user, repo, scopedTaskId); }
+    catch { return { ok: false, status: 403, manifest_violation: true, msg: "自动修复任务范围读取失败，已拒绝读取或写入文件。" }; }
+    const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
+    const checkpoint = taskRecord && taskRecord.checkpoint;
+    if (!scopedTaskId || !taskRecord || !manifest || !checkpoint || Number(checkpoint.version) !== 1 ||
+        String(checkpoint.branch || "") !== branch || String(checkpoint.base_ref || "") !== manifest.base_ref ||
+        String(checkpoint.base_sha || "") !== String(pending.baseCommit || "") ||
+        !/^[0-9a-f]{40}$/i.test(String(checkpoint.base_sha || "")) || !Object.keys(checkpoint.files || {}).length) {
+      return { ok: false, status: 403, manifest_violation: true, msg: "自动修复任务与仓库、分支、Manifest 或检查点未形成一致绑定，已拒绝执行。" };
+    }
+    for (const path of paths) {
+      if (!codeTaskManifestAllowsPath(manifest, path) || !Object.prototype.hasOwnProperty.call(checkpoint.files || {}, path)) {
+        return { ok: false, status: 403, manifest_violation: true, msg: "自动修复路径不在任务创建时锁定的 allowed_paths/检查点中，已在读取前拒绝：" + path };
+      }
+    }
     const files = {}, shas = {};
     for (const path of paths) {
       const guard = codePushGuard(env, user, repo, path);
@@ -3075,6 +3092,9 @@ async function codeAutoDebugRepair(env, user, pending) {
     const integrity = codeAutoDebugTestIntegrity(files, applied.out);
     if (!integrity.ok) return { ok: false, msg: integrity.msg };
     const changedPaths = [...new Set(applied.done.map((item) => item.path))];
+    if (changedPaths.some(path => !codeTaskManifestAllowsPath(manifest, path) || !Object.prototype.hasOwnProperty.call(checkpoint.files || {}, path))) {
+      return { ok: false, status: 403, manifest_violation: true, msg: "自动修复提案超出任务锁定路径，已在 GitHub 写入前拒绝。" };
+    }
     for (const path of changedPaths) {
       const saved = await codeUpdateFile(env, repo, path, applied.out[path], "OpenManus auto-debug repair " + Number(auto.attempts || 0), branch, shas[path]);
       if (!saved.ok) return { ok: false, msg: "自动修复写入临时分支失败：" + path + "：" + saved.msg };
