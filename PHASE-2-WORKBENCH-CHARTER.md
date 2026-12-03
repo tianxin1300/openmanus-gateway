@@ -400,3 +400,10 @@ Workbench 是 AI Team 首个可验证的真实执行工作场景；14 项仍按�
 本文件涉及的产品/技术/验收内容统一服从 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的八大模块与分阶段路线：AI Team Orchestrator、AgentOS、Tool Hub、Workbench、Model & Runtime Gateway、Workflow Engine、Trust & Governance、Knowledge & Observability。AI Team Orchestrator 是当前产品主线；Agent Infrastructure 是由真实协作需求驱动的长期底层演进方向。
 
 **状态纪律：** 核心架构属于目标规划，不代表相关功能已经实现或验收；各模块现状必须以 main 代码、测试、真实运行和 SHA/Actions 证据核实。安全治理从 P0 起横切所有模块。优先查历史验收、main 与现有 PR/分支，再补真实缺口；通过的改动及时合并，不重复造轮子，不改变 Workbench 14 项及既有硬约束分母。
+
+
+---
+
+## 2026-12-03 — Workbench Manifest 当前契约校准
+
+main 已由 PR #367 合并不可变任务 Manifest：创建任务时服务端要求有效目标与允许路径，保存/合并前按持久化 Manifest 做 fail-closed 检查。当前前端通过 `currentChatTaskObjective()` 与选中文件 `FILE` 自动提供 `task_objective`、`allowed_paths`；尚未实现单独的用户显式确认/编辑允许路径体验。PR #355 旧分支的 `task_manifest` 请求体与 main API 契约不一致，禁止原样合并；如补齐体验，必须复用 main 的 `task_objective` + `allowed_paths` 契约并保持既有验收分母。
