@@ -366,4 +366,4 @@ P0 验收：能从一个任务 ID 还原用户目标、执行者、授权范围�
 
 ### 14.5 当前同步项的真实状态
 
-本次认知同步规则已在文档中定义；但仓库当前是否已存在上述事件写入、统一 correlation_id 贯穿、状态迁移校验和查询能力，尚未完成代码级核对。因此事件级接入状态仍为 **IMPLEMENTATION_MAPPED_PENDING**，不得宣称 Audit Core 已接入或完整闭环。下一步必须对 main 做代码与测试盘点，复用已有任务历史、trace、Verification Result、Delivery Evidence 和审计日志能力，只补真实缺口。
+本次认知同步规则已在文档中定义；但仓库当前是否已存在上述事件写入、统一 correlation_id 贯穿、状态迁移校验和查询能力，尚未完成代码级核对。因此认知核销项的工作流状态仍为 **COGNITION_SYNCED**；事件级工程接入尚未完成代码盘点，不得宣称 Audit Core 已接入或完整闭环。下一步必须对 main 做代码与测试盘点，复用已有任务历史、trace、Verification Result、Delivery Evidence 和审计日志能力，只补真实缺口。
