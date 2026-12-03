@@ -94,9 +94,9 @@ This first version is deliberately analysis-only. It can read an issue, call the
 
 ---
 
-## 2026-12-03 战略方向同步（补充，不覆盖历史验收记录）
+## 历史战略记录（2026-12-03；已由后续全局主次关系取代）
 
-聚合体长期定位调整为 **Agent 世界的 Git + GitHub Protocol Layer**：让不同开发者、模型和 Runtime 的 Agent 能被描述、发现、授权、调用、协作与验证。执行原则是 **短期做标准、中期做协作、长期形成开放 Agent Network**，而不是先建 Agent 商店。
+**以下仅保留 2026-12-03 当时的历史讨论，不再定义当前主产品或全局优先级。** “Agent 世界的 Git + GitHub Protocol Layer”现明确为长期基础设施愿景，而非并列主产品；2026-12-04 用户已确认 AI Team Orchestrator 是当前唯一主产品，Agent Protocol Layer/Agent Infrastructure 属全局 P7 长期底座。当前路线与优先级以 CORE-CAPABILITY-ARCHITECTURE.md 的 P0–P7 为准。
 
 五阶段路线与验收门槛以 [AGENT-INFRASTRUCTURE-ROADMAP.md](../AGENT-INFRASTRUCTURE-ROADMAP.md) 为统一规划来源：
 1. Agent Manifest 与 Capability Schema：统一身份、版本、能力、权限、输入输出和 Runtime 描述。
