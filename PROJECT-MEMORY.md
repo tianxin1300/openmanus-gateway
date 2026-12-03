@@ -256,6 +256,15 @@
 
 ---
 
+## 2026-12-04 用户确认：AI Team 全局 P1 双门槛核销
+
+全局 P1 必须同时通过 P1-A 与 P1-B，缺一不可：
+- P1-A：至少两个不同 model ID 的 Agent 完成真实 Planner → Executor → Reviewer → Orchestrator 只读协作闭环，具备结构化 handoff、独立 Reviewer 拒绝能力、有限停止和真实模型证据；不得调用写工具、修改仓库或部署。
+- P1-B：P1-A 通过后，在用户明确授权、Workbench Manifest/allowed_paths、服务端权限和审批门禁范围内，完成至少一个真实任务变更，并由独立 Reviewer/Tester 验证，保留 Diff、测试与交付证据。
+- 只通过 P1-A 只能记为“协作规划能力通过”，不能记为“AI Team P1 完成”。
+- P1-B 复用 P0 已验收的 Workbench 14 项，不重复计算或更改其分母；合并和生产部署继续遵循独立人工审批。
+- UEAP-U1（Workbench 端到端试点）为 P1-B 提供执行契约与证据链基线；UEAP-U2 将 UEAP 接入 Team Orchestrator。UEAP 专项编号与全局 P1-A/P1-B 分开核销。
+
 ## 2026-12-03 战略纠偏：AI Team 是主产品，Agent Infrastructure 是长期底座
 
 本节明确覆盖本文件此前追加的“Agent Infrastructure 是产品主线/近期首要战略工作”表述；此前内容保留为历史讨论记录，不再作为当前执行优先级。
