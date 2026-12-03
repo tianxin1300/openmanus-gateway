@@ -398,3 +398,49 @@ test('TSP-020: auto-debug repair cannot read, model-edit, or write a path outsid
   assert.equal(modelCalls, 0);
   assert.equal(githubWrites, 0);
 });
+
+test('TSP-021: pending apply rejects an out-of-manifest path before reads, restores, or merge', async () => {
+  const source = sourceBetween('async function codeConfirm(', '\nasync function codeChatEntry');
+  const taskId = 'task-pending-apply-12345';
+  const pending = {
+    id: 'pending-1', task_id: taskId, project: 'scoped-task', repo: 'owner/repo',
+    branch: 'code/task-pending', baseBranch: 'main', baseCommit: 'a'.repeat(40),
+    staged_on_branch: true, status: 'awaiting_approval',
+    edits: [{ path: 'src/outside.js', old: 'before', new: 'after' }]
+  };
+  const manifest = { version: 1, objective: 'pending apply scope', base_ref: 'main', allowed_paths: ['src/allowed.js'], expected_outputs: ['scoped result'], exit_checks: ['only allowed paths'] };
+  const checkpoint = { version: 1, branch: 'code/task-pending', base_ref: 'main', base_sha: 'a'.repeat(40), files: { 'src/allowed.js': { base_blob_sha: 'b'.repeat(40) } } };
+  let fileReads = 0, fileWrites = 0, mergeCalls = 0, finishCalls = 0;
+  const sandbox = {
+    codePendingRepo: () => 'owner/repo',
+    codePendingLoad: async () => pending,
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '',
+    codeTaskMatches: (stored, supplied) => stored === supplied,
+    codeTaskLoad: async () => ({ owner_user: 'user-1', repo: 'owner/repo', task_id: taskId, task_manifest: manifest, checkpoint }),
+    codeTaskManifestNormalize: value => value && value.version === 1 && Array.isArray(value.allowed_paths) ? value : null,
+    codeTaskManifestAllowsPath: (value, target) => !!value && value.allowed_paths.includes(target),
+    codePushGuard: () => '',
+    codeDeleteConfirmation: () => true,
+    codeClaimCall: async (_env, _user, _repo, action, body) => {
+      if (action === 'claim') return { ok: true, claimed: true, pending };
+      if (action === 'finish') { finishCalls++; return { ok: true, result: body.result }; }
+      return { ok: false };
+    },
+    codeTaskRecord: async () => ({ ok: true }),
+    codeGetFile: async () => { fileReads++; return { ok: true, exists: true, text: 'source', sha: 'b'.repeat(40) }; },
+    codeUpdateFile: async () => { fileWrites++; return { ok: true }; },
+    codeMergeTempBranch: async () => { mergeCalls++; return { ok: true }; },
+    Date, String, JSON, Object, Array, Set, Number, Math
+  };
+  vm.runInNewContext(source + '\nglobalThis.confirmPending = codeConfirm;', sandbox);
+  const result = await sandbox.confirmPending({}, 'user-1', true, {
+    repo: 'owner/repo', pending_id: 'pending-1', version: 1, project: 'scoped-task',
+    operation_id: 'op-1', task_id: taskId
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.manifest_violation, true);
+  assert.equal(fileReads, 0);
+  assert.equal(fileWrites, 0);
+  assert.equal(mergeCalls, 0);
+  assert.equal(finishCalls, 1);
+});
