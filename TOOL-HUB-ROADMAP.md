@@ -107,3 +107,12 @@ Tool Hub 是 AI Team 的工具供给与治理层，不替代 AgentOS、Team Orch
 ## 2026-12-03 — H0 现有工具能力校准
 
 main 已有 Dify/Agent 工具 API、`AGENT_TOOL_CAPABILITIES` 静态能力登记与 `openmanus_tools.yaml` OpenAPI 工具描述（Agent 工具策略已由 PR #385 合并）。这些能力属于现有工具调用接口与服务端门禁，**不等于通用 Tool Hub**：尚未确认跨工具来源目录、许可证/制品校验、通用下载/安装、Runtime 连接生命周期、升级/卸载、用户授权 UI 和统一 Capability Registry。H0 必须复用现有 Agent Tool API/能力登记，不再造第二套工具调用接口。
+
+
+---
+
+## 2026-12-04 全仓统一规则：外部依赖与基础设施阻塞隔离
+
+本文件与全仓统一规范 [ENGINEERING-DEPENDENCY-ISOLATION.md](./ENGINEERING-DEPENDENCY-ISOLATION.md) 同步生效。**非必要外部服务和基础设施不得成为 P0–P7 架构建设的总开关**：整体闭环前，Cloudflare KV 真实配额、Durable Objects 真实命名空间/远程资源及非必要远程部署统一延期；开发优先使用本地 Runtime、可替换 Adapter、确定性 Mock/Fake 和本地持久化。模型供应商限流、第三方 API 凭据/配额、GitHub Actions 额度、网络/VPN、远程 Preview/设备环境等也按 L0 核心逻辑、L1 模拟集成、L2 真实服务集成、L3 最终远程/生产验收分级处理。外部条件受阻只标记对应验收为 BLOCKED_EXTERNAL_DEPENDENCY（可细分 BLOCKED_QUOTA 等），必须继续所有独立可推进任务，不得反复消耗额度重试。
+
+**不得忽略核心语义：** 身份授权、审批、关键状态持久化、并发锁、幂等与恢复、Manifest/Checkpoint、验证与交付证据、统一审计、隐私和密钥保护仍须实现并测试。本地/Mock 通过与真实远程通过严格区分；LOCAL_PASS/MOCK_PASS 不等于 REMOTE_PASS，SKIPPED 不算通过。本规则不改变既有安全门禁、验收分母、冻结项或生产部署授权。
