@@ -28,11 +28,37 @@ function loadFunction(name, deps = {}) {
   const helperNames = ["codeTaskId", "codeTaskMatches", "codeDeleteConfirmation", "codePathProtected", "codeTaskManifestNormalize"]
     .filter(helper => helper !== name);
   const helpers = [taskIdDeclaration[0], pathOkDeclaration[0], ...helperNames.map(sourceFor)].join("\n");
-  const sandbox = { URL, Request, Response, Date, console, codeTaskLoad: async () => ({ task_manifest: { version: 1, objective: "test task", base_ref: "main", allowed_paths: ["app.js", "src/app.js", "src/allowed.js", "src/escape.js", "a.js"], expected_outputs: ["test output"], exit_checks: ["scope is enforced"] } }), codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target), codeTaskCheckpointSnapshot: async () => null, ...deps };
+  const reviewTaskId = "task-review-12345678";
+  const scopedDeps = { ...deps };
+  if (name === "codeWorkbenchBranchRejectFileUnlocked" && typeof scopedDeps.codeWorkbenchBranchCurrent === "function") {
+    const current = scopedDeps.codeWorkbenchBranchCurrent;
+    scopedDeps.codeWorkbenchBranchCurrent = async (...args) => ({ ...(await current(...args)), task_id: (await current(...args)).task_id || reviewTaskId });
+  }
+  const sandbox = {
+    URL, Request, Response, Date, console,
+    codeVerifyRef: value => typeof value === "string" && value ? value : null,
+    codeTaskLoad: async (env, owner, repository, id) => {
+      const record = env && env.KV ? await env.KV.get(branchKey, "json").catch(() => null) : null;
+      const allowed = ["app.js", "src/app.js", "src/allowed.js", "src/escape.js", "src/new.js", "src/old.js", "a.js"];
+      return {
+        owner_user: owner, repo: repository, task_id: id,
+        task_manifest: { version: 1, objective: "test task", base_ref: "main", allowed_paths: allowed, expected_outputs: ["test output"], exit_checks: ["scope is enforced"] },
+        checkpoint: { version: 1, branch: record && record.branch || branch, base_ref: "main", base_sha: baseSha, files: Object.fromEntries(allowed.map(file => [file, { base_blob_sha: baseSha }])) }
+      };
+    },
+    codeTaskRecord: async (_env, _owner, _repository, id, patch) => ({ task_id: id, ...patch }),
+    codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target),
+    codeTaskCheckpointSnapshot: async () => null,
+    ...scopedDeps
+  };
   vm.runInNewContext(helpers + "\n" + sourceFor(name) + "\nglobalThis.subject = " + name + ";", sandbox, {
     filename: "worker-" + name + ".vm.js",
     timeout: 1000
   });
+  if (name === "codeWorkbenchBranchRejectFileUnlocked") {
+    const subject = sandbox.subject;
+    return (env, owner, body = {}) => subject(env, owner, { ...body, task_id: body.task_id || reviewTaskId });
+  }
   return sandbox.subject;
 }
 
