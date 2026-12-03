@@ -168,3 +168,15 @@ Separate ChatGPT conversations do not automatically share unsaved context or kno
 - **本轮允许路径：** 仅本 PR 的 Markdown 文档。未修改 main、Worker、应用代码、Workflow、Secrets、KV/DO 或 Cloudflare 资源；未合并、未部署。
 - **下一步：** 继续对全仓权威 Markdown 做链接、状态冲突、历史快照标注和唯一来源核对；只修可证实的文档冲突，不扩展功能范围。完成文档自检后更新 PR 描述和本登记；不得触发安装型验证。
 
+
+
+## 2026-12-04 — P0 证据映射续接
+
+- **唯一 workstream：** `GPT-COORD-407 / cross-chat-coordination`；不新建重复 PR/工作流。
+- **当前文档 head：** 本次新增硬约束审计快照后为 `0b8e9c7c8fea9bc20fbae9a6ebbb89ed0777c500`；随后 ACCEPTANCE 与本登记继续追加提交，接手时必须重新读取 PR #407 head，不得把此 SHA 当成最终最新值。
+- **main：** `2d567169d886009aaacc7e5a644d92264b0ecb0d`。
+- **本轮只读核对：** PR #399 head `f26822392bc19d2aeef6d7c0ca03a99cd3467629`（49 ahead / 2 behind，Run 47151601541 success）；PR #403 head `bdfd0ceb42857be909f7046ccb2a4213c6b3ad1e`（27 ahead / 2 behind，Run 47151577794 success）。#399 远程 DO E2E 受 Cloudflare error 10067 阻断；#403 的绿色 test-project 不能替代全局 UEAP/远程 DO 证明。
+- **本轮文档改动：** 在 `WORKBENCH-HARD-CONSTRAINT-AUDIT.md` 追加 P0 分支证据与 10 项核销状态快照，并同步 `ACCEPTANCE.md`。不修改 #399/#403 的 Worker/Workflow，不改变 main。
+- **验收状态：** Workbench 十项仍 2/10 已核消、8/10 整改中；第 3 项与第 7 项 OPEN。PR #407 当前 head 无 Actions Run；保持 Draft，不合并、不部署。
+- **冻结边界：** GLOBAL_INSTALLATION_FREEZE 仍有效。只读与 Markdown 治理可继续；不得触发安装依赖型 CI/Preview、Playwright 或系统依赖安装。对应验证标记 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`。
+- **下一步：** 继续只读审计 main 的本地 Runtime、UEAP task lineage/Manifest/checkpoint/approval/audit event 代码与测试；按 P0 既有验收逐项映射，遇到原始定义缺失标记 `NEEDS_RECOVERY`。不因 Cloudflare KV/DO 远程配额暂停独立 L0/L1 工作。
