@@ -1976,12 +1976,12 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 
 ---
 
-## 2026-12-04 — 全局架构差距账本与安装冻结
+## 2026-12-04 — 全局架构差距核销口径与安装冻结
 
-- **主支基线刷新：** 本轮 GitHub 最近提交检索返回 main 最新提交候选 `2d567169d886009aaacc7e5a644d92264b0ecb0d`（2026-12-03 14:23:38Z）。PR #407 的 base SHA 与该值一致；后续恢复工作仍必须重新刷新 main ref，不得永久依赖快照。
-- **已有 H0 初盘复用：** `CORE-CAPABILITY-ARCHITECTURE.md` 第 9–14 节已记录模块基础、#377/#385 等已合并能力、开放 PR 去重和 P1 双模型只读协作方向。本次不复制旧表，而是新增 `GLOBAL-ARCHITECTURE-GAP-MATRIX.md` 作为全局差距/成熟度/开放 PR 快照账本。
-- **成熟度校准：** PLANNED、PARTIAL、IMPLEMENTED、VERIFIED、ARCHITECTURE_ACCEPTED 分开记录；合并/CI 绿灯不自动等于架构接受。当前八大模块初判均未达到 ARCHITECTURE_ACCEPTED。
-- **开放 PR 快照：** 本轮实际刷新 10 个开放 PR（#296、#319、#324、#328、#355、#361、#363、#399、#403、#407）的完整 head SHA，登记于矩阵第 6 节；未证明 owner 的条目标为 UNCLAIMED。每次恢复必须重新刷新 SHA。
-- **用户授权冻结：** 自 2026-12-04 起 GLOBAL_INSTALLATION_FREEZE 生效。不得执行 npm/pnpm/yarn/pip/uv/playwright/浏览器/系统依赖安装，不新增依赖/lockfile，不触发会隐式安装的 Actions/CI/Preview。只读盘点与 Markdown 文档治理继续；安装依赖型验证标记 BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE，不计 PASS。
-- **本次范围：** 仅文档治理；不改 main、不改 Worker/应用代码/工作流/Secrets/Cloudflare 资源，不合并、不部署生产。文档变更使用 `[skip ci]` 提交标记，避免触发会安装依赖的检查；不把 skipped 检查记为通过。
-- **状态边界：** 本矩阵是基于已有 H0 文档、代码搜索与历史记录的结构化初判；未逐文件核验的模块仍需后续只读审计。文档写入不代表运行时 UEAP 或八大模块完成。
+- **主支基线：** PR #407 的 base SHA 为 `2d567169d886009aaacc7e5a644d92264b0ecb0d`（2026-12-03 14:23:38Z）。后续恢复工作必须重新刷新 main ref，不得永久依赖快照。
+- **架构差距单一来源：** 全局八大模块目标、H0 已知基础、差距初判和成熟度口径统一保留在 `CORE-CAPABILITY-ARCHITECTURE.md` 第 9 节；不另设平行矩阵。该初判不是逐文件完整审计或真实运行验收。
+- **成熟度校准：** PLANNED、PARTIAL、IMPLEMENTED、VERIFIED、ARCHITECTURE_ACCEPTED 分开记录；合并/CI 绿灯不自动等于架构接受。当前八大模块初判均未达到 ARCHITECTURE_ACCEPTED。逐项验收证据仍以本文件为准。
+- **开放 PR 与 workstream：** 活动 PR/分支、owner、最新 SHA 和下一步统一登记于 `AGENT-CONTINUITY-AND-HANDOFF.md`；每次恢复必须重新刷新 GitHub 状态和 SHA。历史 PR 快照不作为实时状态。
+- **用户授权冻结：** 自 2026-12-04 起 GLOBAL_INSTALLATION_FREEZE 生效。不得执行 npm/pnpm/yarn/pip/uv/playwright/浏览器/系统依赖安装，不新增依赖/lockfile，不触发会隐式安装的 Actions/CI/Preview。只读盘点与 Markdown 文档治理继续；安装依赖型验证标记 BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE，不计 PASS。完整边界以 `PROJECT-MEMORY.md` 为准。
+- **本次范围：** 仅文档治理；不改 main、不改 Worker/应用代码/工作流/Secrets/Cloudflare 资源，不合并、不部署生产。文档变更不触发 Actions；不把 skipped 检查记为通过。
+- **状态边界：** 文档写入不代表运行时 UEAP 或八大模块完成；只有当前 SHA 对应的代码、测试和真实运行证据才可更新成熟度。
