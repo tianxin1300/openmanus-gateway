@@ -196,3 +196,24 @@ P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 实施顺序为 P0 统一事件/身份/任务/工具/审批/脱敏与高影响操作门禁；P1 模型、Runtime、Git、外部连接器、查询和导出；P2 记忆来源、配置治理、异常检测、完整性、备份与保留策略。安全要求从 P0 起生效，不等到 Trust & Governance 的后续产品化阶段。
 
 现有 Workbench 十项硬约束、Workbench 14 项、AgentOS UCK 和核心架构模块保持各自独立分母与历史证据。审计架构只提供统一证据和治理能力，不自动核销既有项目。已有身份、Manifest、Capability、任务历史、Secret Canary 和 Actions 证据优先复用；未证明缺失前不得重复建设。
+
+## 跨模块统一 Agent 执行协议
+
+**UEAP（Unified Agent Execution & Audit Protocol）是八大核心模块共用的跨模块执行契约。** 它让不同入口、不同分支和不同 Agent 按同一任务身份、生命周期、交接、授权与证据节奏工作；不是第九个业务模块，也不是单独的调度器或审计数据库。
+
+| 模块 | UEAP 接入职责 |
+|---|---|
+| AI Team Orchestrator | 真正控制规划拆分、Agent 分配、依赖/并发、交接、预算、审批等待、取消/恢复和停止条件 |
+| AgentOS | 将各入口请求规范化为 Task Envelope，提供认知上下文、记忆引用和计划/决策事件 |
+| Tool Hub | 工具发现/连接/调用携带 task、actor、correlation 与 authorization context，返回调用证据 |
+| Workbench | 代码 Agent 首个试点；关联 Manifest、分支、Diff、checkpoint、测试、Preview、PR、merge/deploy |
+| Model & Runtime Gateway | 模型路由、Runtime 执行和降级继承同一任务身份、预算、deadline 与审计上下文 |
+| Workflow Engine | 执行状态机、调度、幂等、重试、取消、恢复和事件投递；不重复维护第二套任务状态 |
+| Trust & Governance | 服务端授权、风险分级、精确审批绑定、拒绝策略、先审计后执行与 fail-closed |
+| Knowledge & Observability | 关联记忆/知识引用、证据查询、质量/成本指标、覆盖率和审计完整性 |
+
+**三层边界：** Audit Event Core 记录不可抵赖的执行事实；UEAP 定义 Agent 共同执行契约；Team Orchestrator 决定谁在何时执行什么。任何一层都不能冒充另外两层。仅增加审计日志不会自动让分支 Agent 统一节奏；只有入口适配、服务端状态机与 Orchestrator 控制接入后，才可逐步认定统一执行。
+
+统一关联字段至少包括 project_id、task_id、parent_task_id、correlation_id、agent_run_id、稳定 Actor、authorization_context、审批引用和 evidence_refs。子任务继承 correlation_id；单次 request_id 不能替代端到端关联 ID。各模块保留专用 API，但不得另造不兼容的任务身份和状态机。
+
+接入顺序：先复用现有任务记录、Manifest、checkpoint、Verification Result、Delivery Evidence 与权限门禁；完成 Workbench 代码 Agent 端到端试点，再扩展 AgentOS 其他入口、Model/Runtime、Tool Hub 和 Workflow Engine。未接入入口标记 LEGACY_UNBRIDGED 并披露覆盖率。UEAP 是跨模块架构与后续工程核销要求，不新增 Workbench 14 项、十项硬约束或 AgentOS UCK 的验收分母。
