@@ -4,11 +4,11 @@
 - 状态：战略规划；不是实现完成声明
 - 仓库：tianxin1300/openmanus-gateway
 
-## 1. 产品定位
+## 1. 定位与优先级（长期底层路线，非当前主产品）
 
-**聚合体是 Agent 世界的 Git + GitHub Protocol Layer。** 核心使命不是先拥有最多 Agent，而是让不同开发者、模型、平台和 Runtime 的 Agent 能够被统一描述、发现、授权、调用、协作与验证。
+**本文件不是当前主产品路线图。** 当前主产品是聚合体 AI Team，目标是让用户连接自己已有或获授权使用的多个 AI，并让它们完成真实团队协作。Agent Infrastructure 是从真实 AI Team 协作需求中沉淀的长期技术底座，包含 Manifest、Capability、互操作协议、Registry、Scheduler 与开放 Network。
 
-路线原则：**短期做标准，中期做协作，长期形成开放 Agent Network。** 先有可互操作的协议和真实使用，再形成生态；不先建一个没有用户和工作流的 Agent Marketplace。
+本文件后续五阶段设计保留为长期技术演进素材；实施顺序必须服从 [AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md)，不得先于 AI Team 的真实用户价值闭环而单独扩张。
 
 ## 2. 终局愿景与近期边界
 
