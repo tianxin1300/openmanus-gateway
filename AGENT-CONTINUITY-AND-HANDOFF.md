@@ -190,3 +190,12 @@ Separate ChatGPT conversations do not automatically share unsaved context or kno
 - PR #399/#403 继续由各自 owner 负责，不接管其 Worker/Workflow。#399 远程 DO 资源 error 10067 是外部验收阻塞，不是本地 L0/L1 停止理由。
 - PR #407 最新核验 head（写入本登记前）为 `38c60aca52ccc9f6c98ca59932f2800e893ca733`；本次文档提交后必须重新读取 PR head 与 compare，不得沿用旧 SHA。
 - 安装冻结继续有效：不触发安装型 Actions/Preview；只继续只读代码映射和 Markdown 更新。
+
+
+## 2026-12-04 — 最终文档 head 与冻结状态
+
+- 本次最后一轮文档更新前，PR #407 head 为 `5e17bc8eddae565bad6e4c47a20ff3a29dd796af`；main 基线 `2d567169d886009aaacc7e5a644d92264b0ecb0d`。本次仅更新 Markdown，随后需以 GitHub PR 当前 head 作为唯一最新值。
+- 当前提交范围仍为文档治理；PR 保持 Draft。精确最新 head 没有 Actions run 时，不得记为 CI PASS，不得合并或部署。
+- 权威映射：CORE 第 16 节为 P0/UEAP main 代码入口与缺口；CORE 第 17 节为 PR #407 当前状态；WORKBENCH-HARD-CONSTRAINT-AUDIT 的 2026-12-04 快照为十项硬约束/PR #399/#403 证据；ACCEPTANCE 记录相应验收边界。
+- Workbench 十项硬约束保持 2/10；第 3 项、第 7 项 OPEN。P0 代码映射已完成，UEAP P0 仍需实现/核验，不得将文档同步标记为工程完成。
+- GLOBAL_INSTALLATION_FREEZE 仍有效；不得触发安装型 Actions、Preview、Playwright 或依赖安装。
