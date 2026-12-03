@@ -32,7 +32,10 @@ function loadFunction(name, deps = {}) {
   const scopedDeps = { ...deps };
   if (name === "codeWorkbenchBranchRejectFileUnlocked" && typeof scopedDeps.codeWorkbenchBranchCurrent === "function") {
     const current = scopedDeps.codeWorkbenchBranchCurrent;
-    scopedDeps.codeWorkbenchBranchCurrent = async (...args) => ({ ...(await current(...args)), task_id: (await current(...args)).task_id || reviewTaskId });
+    scopedDeps.codeWorkbenchBranchCurrent = async (...args) => {
+      const value = await current(...args);
+      return { ...value, task_id: value.task_id || reviewTaskId };
+    };
   }
   const sandbox = {
     URL, Request, Response, Date, console,
