@@ -255,3 +255,12 @@ AI 在受控的项目工作区中修改代码，用户掌握变更审核和版�
 产品愿景以用户可感知的团队协作为首要价值；“Agent 世界的 Git + GitHub Protocol Layer”降为长期技术愿景。
 
 统一主路线图：[AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md)。Agent Infrastructure 文档仅描述长期底层演进，不得反向覆盖 AI Team 主线。规划、实现、测试、真实运行、合并和生产部署状态继续分开记录；既有历史验收不因战略调整而被改写。
+
+
+## 2026-12-03 产品补充：AI Team 配套 Tool Hub
+
+AI Team 增加 **Tool Hub（开源工具中心）** 作为工具发现、下载、安装、连接、授权和生命周期管理入口。AI Team 负责任务规划与 Agent 协作，Tool Hub 负责工具供给和权限治理；AgentOS 仍是单体 Agent 认知内核，Workbench 仍承担工程执行与交付。
+
+Tool Hub 首期先盘点仓库现有 MCP、Connector、工具注册、权限和 Runtime 能力，禁止重复造轮子。目录必须展示上游来源、许可证、版本、兼容性、依赖和权限；下载不得暗中执行，安装不得自动授权，连接成功不得默认开放给所有 Agent。高风险文件、Shell、网络、云服务及外部副作用权限遵循最小权限与人工审批。详细阶段与验收门槛以 [TOOL-HUB-ROADMAP.md](./TOOL-HUB-ROADMAP.md) 为准。
+
+本次仅同步产品规划，不代表 Tool Hub UI、目录服务、安装器或工具沙箱已实现。
