@@ -2040,3 +2040,10 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - Workbench 十项硬约束保持 2/10 已核消、8/10 整改中；第 3 项、第 7 项仍 OPEN。Workbench 14 项、十项硬约束、AgentOS UCK、P1-A/P1-B 不得混算。
 - GLOBAL_INSTALLATION_FREEZE 仍有效：本轮只读核对并追加 Markdown；没有派发 Actions、安装依赖、修改 Worker/Workflow/Secrets、触碰 KV/DO 或生产资源。安装依赖型验证为 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`；Cloudflare 远程资源验证按依赖隔离策略延期，不阻断 L0/L1。
 - 后续应继续对 PR #399/#403 做只读实现映射，并在 main 盘点 P0 的本地 Runtime、task lineage、Manifest、checkpoint、approval、audit event 缺口；不擅自接管或 rebase 两个含 Worker 改动的 Draft PR。
+
+
+## 2026-12-04 — UEAP P0 源码映射补充
+
+本次只读检查 main `2d567169d886009aaacc7e5a644d92264b0ecb0d` 的 `worker.js`，并将入口/缺口映射写入 `CORE-CAPABILITY-ARCHITECTURE.md` 第 16 节。确认 main 已有 `codeTaskRecord()`/`codeTaskLoad()`、`codeWorkflowContext()`、Manifest/Checkpoint、Verification Result/Delivery Evidence、`codeRunnerLockCall()`、`codeTaskPhase()` 和 owner/显式确认门禁；测试入口包括 task lineage、task workflow context、Manifest、checkpoint rollback、Workbench behavior/acceptance、secret isolation。
+
+源码同时确认：当前 task events 仍是 `type/at` 记录，run 关联主要使用 request_id/run_id；尚未证实完整统一 event_id、correlation_id、稳定 Actor/authorization_context、一次性 approval_id 与服务端状态迁移校验。故当前状态为 `IMPLEMENTATION_MAPPED / REMEDIATION_IN_PROGRESS`，不是 VERIFIED。详细路径与边界见 CORE 第 16 节。本次没有执行测试或改动 Worker。
