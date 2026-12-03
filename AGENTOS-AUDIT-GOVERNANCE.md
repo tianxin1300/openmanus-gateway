@@ -367,3 +367,75 @@ P0 验收：能从一个任务 ID 还原用户目标、执行者、授权范围�
 ### 14.5 当前同步项的真实状态
 
 本次认知同步规则已在文档中定义；但仓库当前是否已存在上述事件写入、统一 correlation_id 贯穿、状态迁移校验和查询能力，尚未完成代码级核对。因此认知核销项的工作流状态仍为 **COGNITION_SYNCED**；事件级工程接入尚未完成代码盘点，不得宣称 Audit Core 已接入或完整闭环。下一步必须对 main 做代码与测试盘点，复用已有任务历史、trace、Verification Result、Delivery Evidence 和审计日志能力，只补真实缺口。
+
+## 15. 聚合体统一 Agent 执行与审计协议（UEAP）
+
+协议名称：Unified Agent Execution & Audit Protocol（UEAP，聚合体统一 Agent 执行与审计协议）。它是各入口 Agent、分支代码 Agent 与未来团队 Agent 共用的执行契约，将任务身份、生命周期、Agent 交接、授权审批和审计证据连接为同一条执行链；不是新增审计数据库，也不意味着仅部署 Audit Core 就会自动协调 Agent。
+
+### 15.1 三层职责必须分离
+
+1. **Audit Event Core（事实记录层）**：提供统一版本化事件 Schema、持久化、证据引用、查询、脱敏和完整性控制。回答“实际发生了什么”，不决定下一步由谁执行。
+2. **Agent Execution Protocol（共同执行契约）**：规定 Agent 如何接收任务、继承身份与关联 ID、提交计划、声明能力需求、交接上下文、回报结果、取消/恢复和结束任务。回答“所有 Agent 必须按什么节奏协作”。
+3. **Team Orchestrator（控制与调度层）**：负责任务拆分、Agent/模型/工具选择、依赖与并发、交接路由、预算/截止时间、审批等待、冲突裁决、重试/恢复和停止条件。真正控制“下一步谁做什么”。不能把审计日志或 Prompt 当作 Orchestrator。
+
+三层共享同一任务与事件身份。不得由各 Agent 自建互不兼容的 task 状态、审计表或第二套任务存储。
+
+### 15.2 统一任务信封与关联标识
+
+每个入口适配为统一 Task Envelope，至少包含：
+- protocol_version、project_id、task_id、parent_task_id、correlation_id；
+- actor（稳定的 user/agent/system/tool 身份）、session_id、entrypoint；
+- goal、constraints、requested_outcome、deadline、budget；
+- repo/ref/allowed_paths 等资源范围（适用时）；
+- authorization_context、approval_refs、risk_level；
+- cancellation_token、idempotency_key、context_refs、evidence_refs。
+
+顶层任务创建一次 task_id 与 correlation_id；所有子任务使用独立 task_id，继承同一 correlation_id，并通过 parent_task_id 形成树。Agent 每次执行有独立 agent_run_id，Actor 必须记录真实执行主体。request_id 只能标识单次请求，不得代替端到端 correlation_id。分支名、对话文本或 Agent 自报名称不能代替稳定身份。
+
+### 15.3 统一生命周期节奏
+
+所有入口必须映射到共同生命周期；允许某入口跳过不适用步骤，但必须记录原因，不能静默伪造完成：
+
+RECEIVED → CONTEXT_BOUND → PLANNED → AUTHORIZED → ASSIGNED → EXECUTING ↔ HANDOFF → VERIFYING → AWAITING_APPROVAL → DELIVERED
+
+终态及控制状态：FAILED、BLOCKED、CANCELLED、TIMED_OUT、PARTIALLY_DELIVERED。恢复必须产生新事件并引用原任务/步骤，不得覆盖历史。
+
+关键规则：
+- 任务先绑定项目、用户、资源范围和权限，再允许 Agent 规划/执行。
+- 计划包含步骤 ID、依赖、负责 Agent、所需 Capability、风险、预期证据和停止条件。
+- 每次分配/交接记录发送方、接收方、任务范围、上下文引用、已完成/未完成项、剩余预算/截止时间和交接原因。
+- 接收 Agent 必须显式接受或拒绝交接；不得仅凭共享聊天记录推断已接手。
+- 工具/模型调用属于任务步骤，必须带同一 task_id、correlation_id、agent_run_id 与授权上下文。
+- Reviewer 必须与被审查执行主体可区分；高风险动作不得由执行 Agent 自我批准。
+- 取消、超时、预算耗尽、授权撤销和失败必须传播到子任务及运行中的工具；无法即时停止时记录 stop_pending 与最终结果。
+- 状态迁移由服务端校验；非法、越权或重复迁移拒绝并审计。状态快照可缓存，但事件事实不可静默改写。
+
+### 15.4 事件与交接约定
+
+UEAP 不另造事件系统；所有动作写入第 3 节 Audit Event Schema，并使用第 14 节生命周期事件约定。建议统一动作族：task.received/context_bound/planned/authorized/assigned/accepted/rejected/started/progressed/handed_off/resumed/cancel_requested/cancelled/completed/failed/blocked/timed_out；agent.run_started/run_completed/run_failed；review.requested/review_completed；orchestration.decision/stop_reason。
+
+事件必须记录状态迁移前后值、Actor、授权判定、关联 ID、时间、结果与证据引用。敏感上下文通过受权限保护的引用传递，不在交接事件中复制凭据或无界对话全文。
+
+### 15.5 入口接入点与渐进覆盖
+
+- **AgentOS 入口适配器**：Web Chat、Feishu、Code Mode/Code Assist、OpenAI-compatible API、Dify、Scheduled Tasks、Issue/Cron 将请求规范化为 Task Envelope；保留各入口协议，不强迫共用一个 HTTP endpoint。
+- **Team Orchestrator**：消费已授权任务与计划，负责分配、并发、交接、等待、取消、恢复和停止。
+- **Workbench**：把项目/仓库/ref/Manifest/allowed_paths、临时分支、Diff、checkpoint、测试、Preview、PR、merge/deploy 作为可追踪任务步骤。
+- **Model & Runtime Gateway / Tool Hub**：每次模型、Runtime、MCP/API/Connector 调用继承任务与授权上下文，返回结构化结果与证据。
+- **Knowledge & Observability**：记忆读写、知识引用、成本/质量观测关联同一任务；不得将未经验证的 Agent 推断写成事实记忆。
+
+旧入口在适配前标记 LEGACY_UNBRIDGED，并记录覆盖率、缺失字段与风险；不得声称全系统已统一。按一个现有 Workbench 代码 Agent 流程先完成端到端试点，再扩展其他入口。
+
+### 15.6 复用现有底座与当前工程状态
+
+优先复用 main 已有的 codeTaskRecord()/codeTaskLoad()、任务事件历史、task_id、父子运行关联、Manifest、不可变 checkpoint、Versioned Verification Result、Delivery Evidence、Actions Run 关联及现有权限/确认门禁。扩展既有任务记录和事件适配，不新建平行任务数据库。
+
+当前代码初盘已确认上述底座部分存在，但 main 尚未证实具备完整统一 event_id、稳定 Actor/authorization_context/approval_id、跨入口 correlation_id、统一状态迁移校验和完整 Evidence Ledger。不得把 request_id、awaiting_approval 或现有任务 events 误称为完整 UEAP/Audit Core。
+
+实施顺序：
+- P0：协议与 Schema 版本；Task Envelope；Actor/授权上下文；task/correlation/parent/run ID 贯穿；服务端状态机；审批绑定；拒绝/失败/取消事件；高影响动作先审计后执行、fail-closed；覆盖率与反绕过测试。
+- P1：Workbench 代码 Agent 端到端试点，关联模型/工具、分支、Diff、测试、Preview、PR、审批、merge SHA；独立 Reviewer 验证。
+- P2：逐个接入其他 AgentOS 入口、Team Orchestrator、Tool Hub、Model/Runtime 与记忆入口；提供统一查询、覆盖率和恢复能力。
+- P3：跨实现 Agent 协议互操作、质量评分、异常检测与审计完整性增强。
+
+每阶段分别记录规划、实现、测试、真实运行、合并和部署；任何未接入入口均明确标记。UEAP 不改变 Workbench 十项硬约束、Workbench 14 项或 AgentOS UCK 的既有验收分母。
