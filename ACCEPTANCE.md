@@ -1830,3 +1830,15 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 新增 AI Team 里程碑必须进入权威验收矩阵，但不得虚构已完成状态；已有 AgentOS/Workbench 验收项保持原分母和证据。
 
 统一主路线图：[AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md)。Agent Infrastructure 文档仅描述长期底层演进，不得反向覆盖 AI Team 主线。规划、实现、测试、真实运行、合并和生产部署状态继续分开记录；既有历史验收不因战略调整而被改写。
+
+
+---
+
+## 2026-12-03 — Tool Hub（开源工具中心）纳入 AI Team 路线
+
+- **状态：产品规划已同步；未实现、未测试、未验收、未合并 main。** 本记录不新增已完成代码验收项，不改变 Workbench 14 项或既有验收分母。
+- **产品边界：** Tool Hub 是 AI Team 的工具发现与治理入口，负责目录、来源/许可证/版本/依赖/权限信息、下载、安装、连接、授权、启停、升级和卸载；不是 Agent Marketplace，也不替代 AgentOS、Team Orchestrator 或 Workbench。
+- **下一步 H0：** 先盘点 main 与所有相关 PR/分支中的 MCP、Connector、Tool Registry、工具调用接口、Runtime、权限策略和现有 UI，输出已有/部分具备/缺失/不可安全复用矩阵，避免重复开发。
+- **规划阶段：** H1 精选可浏览目录；H2 受控安装与连接管理；H3 Orchestrator 按 Capability 与授权策略选择工具并形成可审计调用链。详细定义见 [TOOL-HUB-ROADMAP.md](./TOOL-HUB-ROADMAP.md)。
+- **强制安全验收：** 下载不得暗中执行；安装不得自动授权；连接成功不得默认开放调用；来源、许可证、固定版本与制品校验需可追溯；默认拒绝、最小权限、隔离运行、凭据安全注入、负向越权测试、撤权/禁用/卸载/回滚和审计必须覆盖；高影响外部操作需人工审批。
+- **验收纪律：** 只有真实工具完成发现→下载/安装→连接→最小授权→调用→独立验证→撤权/卸载闭环，并具备 SHA、Actions、Preview 和真实运行证据，才可将对应阶段标记为完成。
