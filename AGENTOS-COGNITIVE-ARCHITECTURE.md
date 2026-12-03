@@ -405,3 +405,14 @@ Workbench 代码 Agent 是首个垂直试点：任务对话、项目/分支 Mani
 本文件与全仓统一规范 [ENGINEERING-DEPENDENCY-ISOLATION.md](./ENGINEERING-DEPENDENCY-ISOLATION.md) 同步生效。**非必要外部服务和基础设施不得成为 P0–P7 架构建设的总开关**：整体闭环前，Cloudflare KV 真实配额、Durable Objects 真实命名空间/远程资源及非必要远程部署统一延期；开发优先使用本地 Runtime、可替换 Adapter、确定性 Mock/Fake 和本地持久化。模型供应商限流、第三方 API 凭据/配额、GitHub Actions 额度、网络/VPN、远程 Preview/设备环境等也按 L0 核心逻辑、L1 模拟集成、L2 真实服务集成、L3 最终远程/生产验收分级处理。外部条件受阻只标记对应验收为 BLOCKED_EXTERNAL_DEPENDENCY（可细分 BLOCKED_QUOTA 等），必须继续所有独立可推进任务，不得反复消耗额度重试。
 
 **不得忽略核心语义：** 身份授权、审批、关键状态持久化、并发锁、幂等与恢复、Manifest/Checkpoint、验证与交付证据、统一审计、隐私和密钥保护仍须实现并测试。本地/Mock 通过与真实远程通过严格区分；LOCAL_PASS/MOCK_PASS 不等于 REMOTE_PASS，SKIPPED 不算通过。本规则不改变既有安全门禁、验收分母、冻结项或生产部署授权。
+
+
+---
+
+## 2026-12-04 — Agent 统一认知与交接执行约束
+
+所有分支代码 Agent、对话 Agent、审查 Agent、测试 Agent 和自动化 Agent 必须遵循根目录 `AGENTS.md`；GitHub Copilot 入口由 `.github/copilot-instructions.md` 指向同一契约。跨 Agent 的项目状态和交接模板以 `AGENT-CONTINUITY-AND-HANDOFF.md` 为准，并以 `ACCEPTANCE.md`、`PROJECT-MEMORY.md` 和当前 PR 的完整 SHA/Actions 证据校验。
+
+统一工作节奏：需求接收 → 上下文与历史核对 → 规划 → 指派唯一 owner → 执行 → 验证 → 必要审批 → 交付 → 认知/验收回写。子任务继承父任务关联上下文；只有代码真实实现并通过测试后，才可宣称 task_id/correlation_id/agent_run_id、授权上下文、审批和证据引用已贯穿。
+
+截至本次同步，三个统一文件已进入全部 10 个开放 PR 分支。此为文档/分支认知接入，不是运行时 UEAP 全覆盖证明。Workbench 试点之外的入口仍须标记覆盖状态并逐项接入，不得以共享指令文件存在冒充 Agent 团队协作已实现。
