@@ -620,3 +620,64 @@
 - Run [46991395828](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46991395828) 的 DIFY-BOUNDARY-006 失败已按日志修复：测试请求仍附带被新规则禁止的 `user_id`，修复后新 SHA 811/811 通过；不重跑旧失败 SHA。
 - workflow_dispatch 没有执行 PR-only 四设备、GitHub lifecycle、Workbench transaction E2E；这些状态均为 skipped。真实 Worker runtime、任务级 repo/ref/path/network-host 策略仍待完成。
 - 第 3 项继续标记 **整改中**，不得销项、合并或部署生产，直到剩余强制门槛全部满足。
+
+---
+
+
+
+---
+
+## 2026-12-03 战略方向同步（补充，不覆盖历史验收记录）
+
+聚合体长期定位调整为 **Agent 世界的 Git + GitHub Protocol Layer**：让不同开发者、模型和 Runtime 的 Agent 能被描述、发现、授权、调用、协作与验证。执行原则是 **短期做标准、中期做协作、长期形成开放 Agent Network**，而不是先建 Agent 商店。
+
+五阶段路线与验收门槛以 [AGENT-INFRASTRUCTURE-ROADMAP.md](./AGENT-INFRASTRUCTURE-ROADMAP.md) 为统一规划来源：
+1. Agent Manifest 与 Capability Schema：统一身份、版本、能力、权限、输入输出和 Runtime 描述。
+2. Agent Registry：先做注册、版本与能力发现，不做 Marketplace。
+3. Agent-to-Agent：打通跨实现身份识别、授权、任务调用、生命周期、交接和结构化结果。
+4. Agent Scheduler：在真实 A2A 交接成立后再做依赖规划、资源分配、并发与恢复。
+5. Agent Network 生态：最后再评估发布市场、信誉、跨组织和商业化。
+
+**ACP（Agent Collaboration Protocol）暂定为聚合体协作协议工作名称，不视为已发布标准。** 先调研并兼容现有协议与数据模型，再决定哪些跨 Agent 身份、能力、授权、任务生命周期和信任治理缺口值得由 ACP 定义；不得仅定义消息 JSON 就宣称互操作完成。
+
+验收必须包含至少两个独立实现、不同模型或不同 Runtime 的 Agent，通过公开协议完成授权后的真实任务交接。聚合体内部两个自有 Agent 互调只能算内部集成测试。Marketplace、10,000 注册 Agent 和高并发规模化均为长期目标，不是当前阶段的功能承诺。
+
+Agent Infrastructure 五阶段是产品战略路线，不属于本文件的十项工程硬约束审计，不得改变审计项数量、分母、计数或核销证据。此处只记录与本审计有关的边界：新协议/Registry 不得绕过现有默认拒绝、最小权限、反绕过、审计和真实运行证据要求。
+
+
+---
+
+## 2026-12-03 战略纠偏：AI Team 是主产品，Agent Infrastructure 是长期底座
+
+本节明确覆盖本文件此前追加的“Agent Infrastructure 是产品主线/近期首要战略工作”表述；此前内容保留为历史讨论记录，不再作为当前执行优先级。
+
+**聚合体当前主产品是 AI Team Orchestrator：让用户合法连接自己拥有或获授权使用的多个 AI、Agent 与 Runtime，并让它们围绕同一任务完成规划、分工、上下文交接、协作、互审、验证和交付。** 不是先建设通用 Agent Registry、开放网络或 Marketplace。
+
+主次关系：AI Team 是面向用户的价值与产品主线；AgentOS 是单个 Agent 的认知内核；Gateway/Router/Runtime 是接入与执行底座；Workbench 14 项是首个真实执行场景并独立验收；Agent Manifest、Capability、ACP/A2A 互操作、Registry、Scheduler 与 Agent Network 从真实协作需求中逐步沉淀，属于长期基础设施路线。
+
+当前路线：P0 收尾现有 AgentOS/Workbench 与既有承诺；P1 盘点现有连接器并验证官方 OAuth/API Key/本地 CLI 或 Runtime 接入；P2 做至少两个不同模型或 Agent/Runtime 的真实协作闭环；P3 补团队记忆、权限、审计、取消、恢复、成本和人工审批；P4 抽象 Manifest/Capability/互操作协议；P5 再评估 Registry、开放网络和 Marketplace。
+
+连接边界：网页订阅（如 Plus/Pro）不自动等于第三方 API 权限。必须区分官方 OAuth、官方 API、CLI 订阅认证和本地 Runtime；逐供应商验证支持方式、计费、权限与条款。不得把浏览器 Cookie、网页会话或密码当通用 API。
+
+本战略补充不改变审计分母、核销标准或任何硬约束；AI Team 实现同样必须满足服务端强制、默认拒绝、反绕过与真实运行证据。
+
+统一主路线图：[AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md)。Agent Infrastructure 文档仅描述长期底层演进，不得反向覆盖 AI Team 主线。规划、实现、测试、真实运行、合并和生产部署状态继续分开记录；既有历史验收不因战略调整而被改写。
+
+
+---
+
+## 2026-12-03 — 聚合体核心能力架构统一索引
+
+本文件涉及的产品/技术/验收内容统一服从 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的八大模块与分阶段路线：AI Team Orchestrator、AgentOS、Tool Hub、Workbench、Model & Runtime Gateway、Workflow Engine、Trust & Governance、Knowledge & Observability。AI Team Orchestrator 是当前产品主线；Agent Infrastructure 是由真实协作需求驱动的长期底层演进方向。
+
+**状态纪律：** 核心架构属于目标规划，不代表相关功能已经实现或验收；各模块现状必须以 main 代码、测试、真实运行和 SHA/Actions 证据核实。安全治理从 P0 起横切所有模块。优先查历史验收、main 与现有 PR/分支，再补真实缺口；通过的改动及时合并，不重复造轮子，不改变 Workbench 14 项及既有硬约束分母。
+
+
+---
+
+## 2026-12-03 — 核心路线 H0 交叉核对（不改变十项分母）
+
+- PR #367 的不可变任务 Manifest 已合并 main（merge SHA `c6956564a85342a39775a4b875e5fc25aaee7500`）。PR #355 旧分支使用不同的请求字段契约且落后 main 42 commits，不可原样合并；目前仅确认前端显式确认 allowed paths 的体验缺口，需按 main 当前 `task_objective` + `allowed_paths` 契约补齐。
+- PR #333 的 Secret Canary 基线已合并（merge SHA `5c19f6d7279f2dd24d062d6c6fd6b24e98801923`），main 已有扫描脚本与测试；PR #319 仍 Draft，最新全链路 #7 未闭环，不得因 scanner 文件存在就将 #7 销项。
+- PR #361 Owner-only production deploy gate 尚未合并，当前分支落后 main 36 commits 且验证 pending；生产发布授权门禁不得视为已完成。
+- 本记录仅校准 PR 去重与现状，不改变本审计十项分母、核销标准或既有状态；各项仍须以完整 SHA、Actions、真实运行与反绕过证据核销。
