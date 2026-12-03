@@ -419,6 +419,7 @@ test('TSP-021: pending apply rejects an out-of-manifest path before reads, resto
     codeTaskLoad: async () => ({ owner_user: 'user-1', repo: 'owner/repo', task_id: taskId, task_manifest: manifest, checkpoint }),
     codeTaskManifestNormalize: value => value && value.version === 1 && Array.isArray(value.allowed_paths) ? value : null,
     codeTaskManifestAllowsPath: (value, target) => !!value && value.allowed_paths.includes(target),
+    codePathOk: value => typeof value === 'string' && !!value && !value.startsWith('/') && !value.split('/').some(part => !part || part === '.' || part === '..'),
     codePushGuard: () => '',
     codeDeleteConfirmation: () => true,
     codeClaimCall: async (_env, _user, _repo, action, body) => {
