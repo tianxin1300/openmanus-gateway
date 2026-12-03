@@ -1,6 +1,6 @@
-import app, { CodeClaimDO } from "../worker.js";
+import app, { CodeClaimDO, CodeRunnerDO } from "../worker.js";
 
-export { CodeClaimDO };
+export { CodeClaimDO, CodeRunnerDO };
 
 const json = (value, status = 200) => new Response(JSON.stringify(value), {
   status,
