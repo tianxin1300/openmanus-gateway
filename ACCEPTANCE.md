@@ -1936,3 +1936,12 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - Run `47102016828` 验证旧 head `2167144d57182d7ad409705fdeb399f936411622`：Node tests、Build、Pages Preview 与 Chromium readiness 成功；iPhone 14 Chromium 31 passed / 2 failed，WebKit/后续 E2E skipped。
 - 根因：Profile Settings UI 两项场景被登录弹窗 `#auth-mask` 遮挡点击，触发 60 秒超时。PR #385 随后合并了 authenticated settings endpoint fixture 修复；该 Run 早于该修复，不能作为最新 main 基线的最终判断。
 - PR #396 当前 head 在上述 SHA 之后又增加了文档提交，尚无精确 head 的完整验收；且分支相对 main 落后 2 commits、当前 `mergeable=false`。不合并，先同步 main 再跑当前 head 全量验收。
+
+
+---
+
+## 2026-12-03 — 审计架构索引（不新增验收分母）
+
+统一审计与治理的长期产品蓝图见 [AGENTOS-AUDIT-GOVERNANCE.md](./AGENTOS-AUDIT-GOVERNANCE.md)。该文件定义十个审计模块、十二个横向质量审计领域、事件 Schema、审批绑定、证据与 P0–P2 实施顺序。
+
+**本索引不新增 ACCEPTANCE 项、不改变 Workbench 14 项、Workbench 十项硬约束或 AgentOS UCK 的分母与当前状态。** 架构文档不作为实现/测试/运行通过证据；未来每个实现项仍须在本文件按既有规则登记专属测试、完整 SHA、Actions 和真实运行结果。
