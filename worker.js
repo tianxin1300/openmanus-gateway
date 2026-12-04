@@ -9413,7 +9413,7 @@ async function fsTGroupCreate(cx, a) {
   if (!cid) return { ok: false, text: "群没建成：" + fsApiErr(r) + "（常见原因：应用没开通 im:chat 权限并发布版本；或这些人不在应用的“可用范围”里）" };
   const lk = await fsApi(cx.env, "POST", "/open-apis/im/v1/chats/" + encodeURIComponent(cid) + "/link", { validity_period: "week" }), link = lk.ok && lk.data && lk.data.share_link ? String(lk.data.share_link) : "";
   const bad = [...((r.data && r.data.invalid_id_list) || []), ...((r.data && r.data.not_existed_id_list) || [])];
-  return { ok: true, text: "群已建好：" + name + "\n成员 " + ids.list.length + " 人（" + ids.disp.join("、") + "）\nchat_id：" + cid + (link ? "\n入群链接（接口返回，7 天有效）：" + link : "\n接口没返回入群链接：不要贴链接，回文字“群已建好，你已在群里”即可") + (bad.length ? "\n没拉进去的：" + bad.join("、") + "（不存在或不在应用可用范围）" : ""), links: link ? [{ title: "入群链接", url: link }] : [] };
+  return { ok: true, policyResources: [{ kind: "feishu_chat", token: String(cid), type: "chat_id" }, ...ids.list.map((id) => ({ kind: "feishu_user", token: String(id), type: "open_id" }))], text: "群已建好：" + name + "\n成员 " + ids.list.length + " 人（" + ids.disp.join("、") + "）\nchat_id：" + cid + (link ? "\n入群链接（接口返回，7 天有效）：" + link : "\n接口没返回入群链接：不要贴链接，回文字“群已建好，你已在群里”即可") + (bad.length ? "\n没拉进去的：" + bad.join("、") + "（不存在或不在应用可用范围）" : ""), links: link ? [{ title: "入群链接", url: link }] : [] };
 }
 async function fsTGroupAdd(cx, a) {
   if (!feishuHasEnv(cx.env)) return { ok: false, text: FS_NOFS };
@@ -9430,7 +9430,7 @@ async function fsTGroupAdd(cx, a) {
   const r = await fsApi(cx.env, "POST", "/open-apis/im/v1/chats/" + encodeURIComponent(cid) + "/members?member_id_type=open_id&succeed_type=1", { id_list: ids.list });
   if (!r.ok) return { ok: false, text: "没拉成：" + fsApiErr(r) + "（常见原因：机器人不在这个群 / 不是群管理员且群设置了仅管理员可加人；应用没开通 im:chat 权限）" };
   const bad = [...((r.data && r.data.invalid_id_list) || []), ...((r.data && r.data.not_existed_id_list) || [])], pend = (r.data && r.data.pending_approval_id_list) || [];
-  return { ok: !bad.length, text: "已拉进群「" + (cname || cid) + "」：" + ids.disp.join("、") + (pend.length ? "\n需要群主审批的：" + pend.join("、") : "") + (bad.length ? "\n没拉进去的：" + bad.join("、") + "（不存在或不在应用可用范围）" : "") };
+  return { ok: !bad.length, policyResources: [{ kind: "feishu_chat", token: String(cid), type: "chat_id" }, ...ids.list.map((id) => ({ kind: "feishu_user", token: String(id), type: "open_id" }))], text: "已拉进群「" + (cname || cid) + "」：" + ids.disp.join("、") + (pend.length ? "\n需要群主审批的：" + pend.join("、") : "") + (bad.length ? "\n没拉进去的：" + bad.join("、") + "（不存在或不在应用可用范围）" : "") };
 }
 async function fsTReadFile(cx, a) {
   if (!feishuHasEnv(cx.env)) return { ok: false, text: FS_NOFS };
