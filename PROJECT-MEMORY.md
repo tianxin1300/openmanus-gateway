@@ -470,3 +470,14 @@ PR #431 已合并至 main（736ba97b33f962ff1d9cafa81278e0626d8eb853）。零 Jo
 - Run `47397012397` on SHA `b178584c291f61d8cdcf4f80190c7be5f2c8702f`: L1 had 914 tests, 899 passed and 15 failed. The failures were merge tests still submitting the pre-task-binding request shape without `task_id`; the current Workbench UI already sends `activeBranchRecord.task_id`, so these fixtures did not represent the live request contract.
 - Updated merge fixtures to carry the persisted task ID and owner/repo/ref checkpoint. Added an explicit unbound-legacy merge rejection test; taskless legacy discard remains separately scoped to the user's server-owned branch record. No frontend code change was required because the UI merge request already includes `task_id`.
 - Exact-head L1 revalidation is pending. No Build, installation, Preview, deployment or production operation ran.
+
+## 2026-12-05 — Workbench hard-constraint item 3 status snapshot
+
+- PR #399 remains Draft; do not merge it.
+- Branch: `audit/tool-policy-task-scope-20261203`. The current code/test evidence is on SHA `f99272dc24bf48bd9454ebcc3250d62a6f7d8583`; later commits in this sequence update documentation only.
+- Three additional real gaps were fixed: FS_TOOLS `read_minutes` URL/token authorization mismatch; task-bound workflow dispatch not revalidating all checkpoint paths against the persisted manifest; and Workbench `codeGetFile`/`codeUpdateFile` bypassing `codeGhApi`.
+- Exact L1 evidence: Run `47404390332`, **923/923 PASS** on the code/test SHA above. L2 was `NOT_REQUIRED`; it was not a PASS claim.
+- L3 is still required for `worker.js` changes and was skipped on manual dispatch because the frozen `test-project.yml` permits manual L3 only on `code/workbench-acceptance-phase1-20261128`. L4 is not required for this server-only change.
+- No Build, dependency installation, Preview, Worker deployment, or production operation was run.
+- Item 3 remains OPEN. The owner-confirmed legacy workflow path and remaining cross-entry-point/resource-ownership review must be resolved, and L3 evidence must be obtained, before closure or merge.
+- Authoritative details and evidence: `WORKBENCH-HARD-CONSTRAINT-AUDIT.md` and `docs/TOOL-POLICY-TASK-SCOPE-FOLLOWUP.md`.
