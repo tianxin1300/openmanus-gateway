@@ -1344,3 +1344,27 @@ test('TSP-033: an explicit task binding still requires persisted task state when
   assert.equal(result.status, 403);
   assert.match(result.msg, /服务端授权绑定/);
 });
+
+
+test('TSP-034: a task-record KV read failure is distinguished from a missing task and fails closed', async () => {
+  const source = sourceBetween('async function codeWorkflowContext(', '\nasync function codeVerifyStart');
+  const branchRecord = { branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234' };
+  const sandbox = {
+    String, URL, Date, JSON, Object, Array, Number, RegExp,
+    codeVerifyRef: value => typeof value === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(value) && !value.includes('..') ? value : null,
+    codeRepoOk: (_env, repo) => repo === 'owner/repo',
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '').trim()) ? String(value).trim() : '',
+    codeWorkbenchBranchKey: () => 'branch-record'
+  };
+  vm.runInNewContext(source + '\n' + 'globalThis.resolve = codeWorkflowContext;', sandbox);
+  const env = { KV: { get: async key => {
+    if (key === 'branch-record') return branchRecord;
+    throw new Error('simulated task-record KV outage');
+  } } };
+  const result = await sandbox.resolve(env, 'user-1', {
+    repo: 'owner/repo', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234'
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 503);
+  assert.match(result.msg, /读取持久化任务记录失败/);
+});
