@@ -11994,7 +11994,7 @@ async function handle(request, env, ctx) {
             continue;
           }
           if (!r.ok) return { title: "", blocked: false, finalUrl: currentUrl.toString() };
-          const t = (await r.text()).slice(0, 60000), m = /<title[^>]*>([\\s\\S]*?)<\\/title>/i.exec(t), title = m ? m[1].replace(/\\s+/g, " ").trim().slice(0, 120) : "";
+          const t = (await r.text()).slice(0, 60000), m = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(t), title = m ? m[1].replace(/\s+/g, " ").trim().slice(0, 120) : "";
           const blocked = /(performing security verification|security verification|just a moment|attention required|cloudflare|cf-chl-|challenge-platform)/i.test(t);
           return { title, blocked, finalUrl: currentUrl.toString() };
         }
