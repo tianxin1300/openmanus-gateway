@@ -1890,7 +1890,7 @@ async function codeDeployStart(env, user, body) {
   const ownerGuard = codeOwnerGuard(env, user, "启动生产部署");
   if (ownerGuard) return { ok: false, status: 403, msg: ownerGuard };
   if (!codeProductionConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, msg: "生产部署需要明确确认：将触发 Pages 生产部署；请确认后重试。" };
-  const context = await codeWorkflowContext(env, user, body);
+  const context = await codeWorkflowContext(env, user, body, "workbench.workflow.deploy");
   if (!context.ok) return context;
   const { repo, ref, task_id: taskId } = context;
   if (ref !== "main") return { ok: false, status: 400, msg: "该部署工作流固定部署生产 main；临时分支请使用独立 Pages Preview，不允许从此入口部署。" };
@@ -1915,7 +1915,7 @@ async function codeBothStart(env, user, body) {
   const ownerGuard = codeOwnerGuard(env, user, "同时启动生产部署");
   if (ownerGuard) return { ok: false, status: 403, msg: ownerGuard };
   if (!codeProductionConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, msg: "同时启动会部署 Pages 与 Worker 到生产环境，必须由主人明确确认后执行。" };
-  const context = await codeWorkflowContext(env, user, body);
+  const context = await codeWorkflowContext(env, user, body, "workbench.workflow.both");
   if (!context.ok) return context;
   const { repo, ref, task_id: taskId } = context;
   if (ref !== "main") return { ok: false, status: 400, msg: "该入口会部署生产 Pages + Worker，只允许 main；临时分支请使用独立 Preview。" };
@@ -2173,6 +2173,27 @@ function workbenchPolicyScopeResolve(input = {}) {
   if (mode === "user_task" && !["web_chat", "feishu", "workbench_code"].includes(channel)) return { ok: false, reason: "unsupported_policy_channel" };
   return { ok: true, scope: { version: 1, mode, channel, principal, session, taskKey, access, repo: input.repo == null ? "" : String(input.repo), ref: input.ref == null ? "" : String(input.ref) } };
 }
+function workbenchPolicyDecision(input = {}) {
+  const operation = String(input.operation || "").trim();
+  const isWorkflow = /^workbench\.workflow\.(verify|deploy|both)$/.test(operation);
+  const isFsTool = /^fs_tools\.[a-z][a-z0-9_]{0,79}$/.test(operation);
+  if (!isWorkflow && !isFsTool) return { ok: false, reason: "unsupported_policy_operation" };
+  const mode = String(input.mode || "");
+  const access = input.access === "write" ? "write" : "read";
+  if (isWorkflow && (mode !== "user_task" || access !== "write")) return { ok: false, reason: "workflow_operation_requires_user_write_scope" };
+  if (isFsTool && mode === "admin_readonly" && access !== "read") return { ok: false, reason: "admin_policy_read_only" };
+  const scopeDecision = workbenchPolicyScopeResolve(input);
+  if (!scopeDecision.ok) return scopeDecision;
+  const claims = Array.isArray(input.resourceClaims) ? input.resourceClaims : [];
+  const required = Array.isArray(input.requiredResources) ? input.requiredResources : [];
+  for (const resource of required) {
+    if (!resource || typeof resource.kind !== "string" || typeof resource.token !== "string" || !resource.token) return { ok: false, reason: "policy_resource_requirement_invalid" };
+    const expectedType = resource.type == null ? "" : String(resource.type).toLowerCase();
+    const found = claims.some((claim) => claim && claim.kind === resource.kind && claim.token === resource.token && (!expectedType || (typeof claim.type === "string" && claim.type.length > 0 && claim.type.toLowerCase() === expectedType)));
+    if (!found) return { ok: false, reason: "policy_resource_not_selected", resource: { kind: resource.kind, token: resource.token, type: resource.type || "" } };
+  }
+  return { ok: true, operation, scope: scopeDecision.scope };
+}
 function codeTaskManifestAllowsPath(manifest, path) {
   const normalized = codeTaskManifestNormalize(manifest), target = String(path || "");
   return !!normalized && codePathOk(target) && !codePathProtected(target) && normalized.allowed_paths.includes(target);
@@ -2183,7 +2204,7 @@ function codeTaskMatches(storedTaskId, suppliedTaskId) {
   const stored = codeTaskId(rawStored), supplied = codeTaskId(suppliedTaskId);
   return !!stored && !!supplied && supplied === stored;
 }
-async function codeWorkflowContext(env, user, body = {}) {
+async function codeWorkflowContext(env, user, body = {}, operation = "workbench.workflow.verify") {
   const repo = String(body && body.repo || codeVerifyRepo(env)).trim(), ref = codeVerifyRef(body && body.ref);
   if (!ref) return { ok: false, msg: "ref 不合法：只允许分支名或 7-64 位 commit SHA" };
   if (!codeRepoOk(env, repo)) return { ok: false, msg: "工作流仓库不在 CODE_REPOS 授权名单内" };
@@ -2225,14 +2246,17 @@ async function codeWorkflowContext(env, user, body = {}) {
     taskId = boundTaskId;
   }
   const resolvedTaskId = taskId || codeNewTaskId();
-  const policyScope = workbenchPolicyScopeResolve({
-    mode: "user_task", channel: "workbench_code", principal: user,
+  const taskClaim = { kind: "workbench_task", token: resolvedTaskId, type: repo.toLowerCase() + "@" + ref };
+  const policyDecision = workbenchPolicyDecision({
+    operation, mode: "user_task", channel: "workbench_code", principal: user,
     session: "code:" + repo.toLowerCase() + ":" + ref, taskKey: resolvedTaskId,
     expectedPrincipal: user, expectedSession: "code:" + repo.toLowerCase() + ":" + ref,
-    expectedTaskKey: resolvedTaskId, repo, expectedRepo: repo, ref, expectedRef: ref, access: "write"
+    expectedTaskKey: resolvedTaskId, repo, expectedRepo: repo, ref, expectedRef: ref, access: "write",
+    resourceClaims: taskBindingRequired ? [taskClaim] : [],
+    requiredResources: taskBindingRequired ? [taskClaim] : []
   });
-  if (!policyScope.ok) return { ok: false, status: 403, msg: "统一策略拒绝：" + policyScope.reason };
-  return { ok: true, repo, ref, task_id: resolvedTaskId, policy_scope: policyScope.scope };
+  if (!policyDecision.ok) return { ok: false, status: 403, msg: "统一策略拒绝：" + policyDecision.reason };
+  return { ok: true, repo, ref, task_id: resolvedTaskId, policy_scope: policyDecision.scope };
 }
 const codeTaskKey = (user, repo, taskId) => "code:task:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160) + ":" + String(taskId || "").slice(0, 120);
 async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
@@ -2327,7 +2351,7 @@ async function codeVerifyStart(env, user, body) {
   const ownerGuard = codeOwnerGuard(env, user, "运行项目命令");
   if (ownerGuard) return { ok: false, status: 403, msg: ownerGuard };
   if (!codeCommandConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, commands: ["npm install --no-audit --no-fund", "npm test", "npm run build"], msg: "验证将执行 npm install、npm test、npm run build（包含项目脚本）；请主人明确确认后重试。" };
-  const context = await codeWorkflowContext(env, user, body);
+  const context = await codeWorkflowContext(env, user, body, "workbench.workflow.verify");
   if (!context.ok) return context;
   const { repo, ref, task_id: taskId } = context;
 
@@ -10035,10 +10059,12 @@ function fsToolPolicyCheck(tool, args, cx, mode) {
   if (extra.length) return { ok: false, reason: "unknown_args", fields: extra.slice(0, 12) };
 
   const refs = Array.isArray(cx && cx.resourceRefs) ? cx.resourceRefs : [];
-  const hasResource = (kind, token, type) => !!token && refs.some((x) =>
-    x && x.kind === kind && x.token === String(token) &&
-    (!type || (typeof x.type === "string" && x.type.length > 0 && x.type.toLowerCase() === String(type).toLowerCase()))
-  );
+  const requiredResources = [];
+  const hasResource = (kind, token, type) => {
+    if (token == null || String(token).trim() === "") return false;
+    requiredResources.push({ kind, token: String(token), ...(type == null ? {} : { type: String(type) }) });
+    return true;
+  };
   if (tool.name === "create_wiki_page" && !hasResource("wiki_space", String(args.space_id == null ? "" : args.space_id).trim())) {
     return { ok: false, reason: "wiki_space_not_selected_from_server_snapshot" };
   }
@@ -10094,10 +10120,11 @@ function fsToolPolicyCheck(tool, args, cx, mode) {
     channel === "web_chat" ? cx.memoryUser : channel === "feishu" ? cx.openId : "";
   const expectedSession = expectedMode === "admin_readonly" ? "admin-plan" : String(cx.chat || "");
   const expectedTaskKey = expectedMode === "user_task" ? fsTaskKey(expectedSession, principal) : "";
-  const scopeDecision = workbenchPolicyScopeResolve({
-    mode: expectedMode, channel, principal, session: scope.session, taskKey: scope.taskKey,
-    expectedPrincipal, expectedSession, expectedTaskKey,
-    requireTask: expectedMode === "user_task", access: fsIsWrite(tool, args) ? "write" : "read"
+  const scopeDecision = workbenchPolicyDecision({
+    operation: "fs_tools." + String(tool.name), mode: expectedMode, channel, principal,
+    session: scope.session, taskKey: scope.taskKey, expectedPrincipal, expectedSession, expectedTaskKey,
+    requireTask: expectedMode === "user_task", access: fsIsWrite(tool, args) ? "write" : "read",
+    resourceClaims: refs, requiredResources
   });
   if (!scopeDecision.ok) {
     const reason = scopeDecision.reason;
