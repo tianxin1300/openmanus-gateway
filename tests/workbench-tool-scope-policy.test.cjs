@@ -203,6 +203,62 @@ test('TSP-014: search-source fetch rejects non-HTTPS, credentials, and private h
   assert.equal(calls, 0);
 });
 
+
+test('TSP-026: public URL guard rejects loopback, private, link-local, and reserved IP ranges', () => {
+  const source = sourceBetween('const rpPrivate =', '\\nasync function readPage');
+  const sandbox = { String, Number, RegExp };
+  vm.runInNewContext(source + '\\nglobalThis.isPrivate = rpPrivate;', sandbox);
+  for (const host of ['localhost', '127.0.0.1', '10.0.0.8', '172.16.0.1', '192.168.1.2', '169.254.169.254', '100.64.0.1', '224.0.0.1', '::1', 'fc00::1', 'fd12::1', 'fe80::1', 'ff02::1', '::ffff:127.0.0.1', 'metadata.internal']) {
+    assert.equal(sandbox.isPrivate(host), true, host + ' must be denied');
+  }
+  for (const host of ['8.8.8.8', '1.1.1.1', 'example.com']) assert.equal(sandbox.isPrivate(host), false, host + ' should remain eligible');
+});
+
+test('TSP-027: read-page redirect to a private host is denied before the redirected request', async () => {
+  const source = sourceBetween('async function readPage(target) {', '\\n// ---------- v61');
+  const calls = [];
+  const sandbox = {
+    URL, String, RegExp, RP_MAX: 10000, RP_LOGIN: /please log in/i,
+    rpPrivate: host => host === '127.0.0.1' || host === 'localhost',
+    rpHtml: raw => ({ title: '', desc: '', body: raw }),
+    T: () => null,
+    fetch: async (url, options) => {
+      calls.push({ url: String(url), redirect: options.redirect });
+      return { status: 302, ok: false, headers: { get: name => name === 'location' ? 'http://127.0.0.1/admin' : null }, text: async () => '' };
+    }
+  };
+  vm.runInNewContext(source + '\\nglobalThis.readPage = readPage;', sandbox);
+  const result = await sandbox.readPage('https://public.example/start?token=redacted');
+  assert.equal(result.read_ok, false);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://public.example/start?token=redacted');
+  assert.equal(calls[0].redirect, 'manual');
+});
+
+test('TSP-028: read-page follows only validated public redirects with manual redirect handling', async () => {
+  const source = sourceBetween('async function readPage(target) {', '\\n// ---------- v61');
+  const calls = [];
+  const body = 'A'.repeat(360);
+  const sandbox = {
+    URL, String, RegExp, RP_MAX: 10000, RP_LOGIN: /please log in/i,
+    rpPrivate: host => host === '127.0.0.1' || host === 'localhost',
+    rpHtml: raw => ({ title: 'Public page', desc: '', body: raw }),
+    T: () => null,
+    fetch: async (url, options) => {
+      calls.push({ url: String(url), redirect: options.redirect });
+      if (calls.length === 1) return { status: 302, ok: false, headers: { get: name => name === 'location' ? 'https://cdn.example/content' : null }, text: async () => '' };
+      return { status: 200, ok: true, url: String(url), headers: { get: () => 'text/plain' }, text: async () => body };
+    }
+  };
+  vm.runInNewContext(source + '\\nglobalThis.readPage = readPage;', sandbox);
+  const result = await sandbox.readPage('https://public.example/start');
+  assert.equal(result.read_ok, true);
+  assert.equal(result.source, 'direct');
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls.map(call => call.url), ['https://public.example/start', 'https://cdn.example/content']);
+  assert.ok(calls.every(call => call.redirect === 'manual'));
+});
+
 test('TSP-015: persisted checkpoint_files cannot add paths outside the immutable manifest', async () => {
   const source = sourceBetween('async function codeTaskRecord(', '\nasync function codeTaskCheckpointSnapshot');
   const taskId = 'task-abcdefgh1234';
