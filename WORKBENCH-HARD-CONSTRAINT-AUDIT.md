@@ -1044,3 +1044,30 @@ Distinguish:
 - **Remote runtime not tested:** retain as an explicit L3 residual; do not claim PASS, but continue independent implementation and local verification.
 
 All future agents must check existing GitHub Connector/Relay authorization and repository permissions before reporting access blockers. Repeating “no connector/no permission/need KV/need Worker build” without new evidence is prohibited by this audit's execution contract. Item 3 remains open until its actual authorization/resource-scope gaps and required evidence are closed; this clarification alone does not close it.
+
+
+## 2026-12-05 — latest exact code/test verification (PR #399 remains Draft)
+
+Latest tested code/test SHA: `0ecf337d34e6fa698b77168d84e7f5c5ab15e20d`.
+
+### New implementation and verification
+
+- **Typed FS_TOOLS schemas now fail closed:** all 27 registered FS_TOOLS names have explicit entries in `FS_TOOL_ARGUMENT_SCHEMAS`. `fsToolPolicyCheck()` always invokes the typed validator; missing schema returns `tool_schema_missing`. Parameter-description parsing is no longer an authorization/validation fallback. `TOOL-SCHEMA-001..005` verifies inventory equality, type/enum/required-field checks, validation ordering, and missing-schema rejection. Current arguments are flat scalar/string-array/table-selection fields; no registered tool currently accepts nested object arguments. If nested arguments are introduced, nested validation must be implemented before registration.
+- **Task-store failure is distinct from absent KV:** task-bound workflow resolution uses strict task-record reads and returns HTTP 503 when the KV binding exists but the persisted task read fails. An absent binding with an explicit task ID still fails closed; absent binding with no task ID remains the separate owner-confirmed legacy path. TSP-030..034 cover branch-record read failure, malformed identity, absent binding, explicit task denial, and task-record read failure.
+- **Read-only repository context is explicitly separate:** `/api/code/file` and `/api/code/tree` require authentication, enforce the configured `CODE_REPOS` allowlist, validate refs/paths, and filter protected paths. They are repo-level read-only project-context access, not task-manifest-bound write authorization and cannot authorize writes. Existing P2-READ and P2-PERM tests cover the route/auth and path boundaries.
+- **Legacy workflow compatibility remains a distinct exception:** no-task-ID workflow dispatch is only available through the existing owner guard and explicit command/production confirmation. It is not counted as a persisted task-bound authorization PASS.
+
+### Exact evidence
+
+- L1 Run [47433514871](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47433514871), SHA `0ecf337d34e6fa698b77168d84e7f5c5ab15e20d`: **947/947 PASS, 0 failed**.
+- L2: `NOT_REQUIRED` for the manual-dispatch plan.
+- L3 Run [47433858510](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47433858510), same SHA: **PASS** for GitHub branch/PR lifecycle and Workbench merge transaction, including full merge, non-fast-forward CAS rejection, competing-commit preservation, and disposable-ref cleanup. Logs confirm main SHA unchanged.
+- The designated L3 branch `code/workbench-acceptance-phase1-20261128` was temporarily moved to this exact SHA under prior authorization and restored to `7631a8a1655df2db804bdc7fa744bae9169ddf40` immediately after the completed run.
+- L4: `SKIPPED`. No dependency installation, Build, Preview, Worker deployment, or production operation was run.
+
+### Remaining open gates
+
+1. DNS rebinding is not closed by hostname validation; connection-time DNS/IP enforcement or a controlled egress gateway is still required.
+2. Microlink/thum.io provider-side DNS resolution and fetch behavior cannot be proven from Worker-side validation.
+3. Real isolated Cloudflare Worker runtime bypass evidence is still outstanding; the cited L3 validates GitHub lifecycle and merge APIs, not a deployed Worker runtime.
+4. Item 3 remains OPEN. Do not merge PR #399 or mark the ten-item audit complete. Overall audit remains 2/10 verified and 8/10 in remediation.
