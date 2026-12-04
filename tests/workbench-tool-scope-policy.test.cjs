@@ -277,6 +277,8 @@ test('TSP-017: real verification handler denies a task/ref mismatch before lock 
     codeNewTaskId: () => 'task-newtaskid123',
     codeTaskMatches: (stored, supplied) => !!stored && !!supplied && stored === supplied,
     codeTaskManifestNormalize: value => value && value.version === 1 && Array.isArray(value.allowed_paths) ? value : null,
+    codePathOk: path => typeof path === 'string' && !!path && !path.startsWith('/') && !path.split('/').some(part => !part || part === '.' || part === '..'),
+    codePathProtected: path => /(^|\\/)\\.git(?:\\/|$)|(^|\\/)\\.env(?:$|[.\\/])/.test(String(path || '')),
     codeTaskLoad: async (_env, user, repo, taskId) => task.owner_user === user && task.repo === repo && task.task_id === taskId ? task : null,
     codeWorkbenchBranchKey: () => 'branch-record',
     codeTaskRecord: async () => null,
@@ -332,7 +334,7 @@ test('TSP-023: Workbench file reads use the allowlisted redirect-safe GitHub API
   assert.equal(allowed.ok, true);
   assert.equal(allowed.text, 'hello');
   assert.equal(calls, 1);
-  assert.equal(target, 'https://api.github.com/repos/owner/repo/contents/src/app.js');
+  assert.equal(target, 'https://api.github.com/repos/owner/repo/contents/src/app.js?ref=main');
   const denied = await sandbox.readFile({ GH_PAT: 'configured' }, 'attacker/repo', 'src/app.js', 'main');
   assert.equal(denied.ok, false);
   assert.equal(calls, 1);
@@ -348,7 +350,7 @@ test('TSP-024: Workbench file writes use the allowlisted GitHub API helper and r
     codeRepoOk: (_env, repo) => repo === 'owner/repo',
     codePathOk: path => typeof path === 'string' && !!path,
     codePathProtected: path => path === '.env',
-    codeVerifyRef: ref => ref === 'code/task-1',
+    codeVerifyRef: ref => ref === 'code/task-1' ? ref : null,
     codeGhUrl: (repo, path) => 'https://api.github.com/repos/' + repo + '/contents/' + path,
     codeGhApi: async (_env, url, options) => {
       calls++; captured = { url, options };
@@ -370,7 +372,7 @@ test('TSP-024: Workbench file writes use the allowlisted GitHub API helper and r
   assert.equal(calls, 1);
 });
 
-test('TSP-022: workflow dispatch rejects checkpoint paths outside the immutable manifest before side effects', async () => {
+test('TSP-025: workflow dispatch rejects checkpoint paths outside the immutable manifest before side effects', async () => {
   const contextSource = sourceBetween('function workbenchPolicyScopeResolve(', '\nconst codeTaskKey');
   const verifySource = sourceBetween('async function codeVerifyStart(', '\nfunction codeVerifyRedact');
   const task = validTask({ checkpoint: { version: 1, branch: 'code/task-abcdefgh', base_ref: 'main', base_sha: 'a'.repeat(40), files: { 'src/outside.js': { base_blob_sha: 'b'.repeat(40) } } } });
@@ -384,6 +386,8 @@ test('TSP-022: workflow dispatch rejects checkpoint paths outside the immutable 
     codeNewTaskId: () => 'task-newtaskid123',
     codeTaskMatches: (stored, supplied) => !!stored && !!supplied && stored === supplied,
     codeTaskManifestNormalize: value => value && value.version === 1 && Array.isArray(value.allowed_paths) ? value : null,
+    codePathOk: path => typeof path === 'string' && !!path && !path.startsWith('/') && !path.split('/').some(part => !part || part === '.' || part === '..'),
+    codePathProtected: path => /(^|\\/)\\.git(?:\\/|$)|(^|\\/)\\.env(?:$|[.\\/])/.test(String(path || '')),
     codeTaskLoad: async (_env, user, repo, taskId) => task.owner_user === user && task.repo === repo && task.task_id === taskId ? task : null,
     codeWorkbenchBranchKey: () => 'branch-record',
     codeTaskRecord: async () => null,
