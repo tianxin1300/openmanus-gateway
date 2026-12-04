@@ -2336,7 +2336,15 @@ async function codeWorkflowContext(env, user, body = {}, operation = "workbench.
   let taskId = codeTaskId(requested), branchRecord = null, taskBindingRequired = !!taskId;
   if (env.KV) {
     const key = codeWorkbenchBranchKey(user, repo);
-    branchRecord = await env.KV.get(key, "json").catch(() => null);
+    try {
+      branchRecord = await env.KV.get(key, "json");
+    } catch {
+      // A failed policy-store read must never downgrade a task-bound branch to the legacy owner-confirmed path.
+      return { ok: false, status: 503, msg: "读取任务分支授权记录失败，拒绝继续或降级到 legacy 工作流路径" };
+    }
+    if (branchRecord != null && (typeof branchRecord !== "object" || Array.isArray(branchRecord))) {
+      return { ok: false, status: 503, msg: "任务分支授权记录格式无效，拒绝继续工作流" };
+    }
     if (branchRecord && codeTaskId(branchRecord.task_id)) taskBindingRequired = true;
     if (branchRecord && String(branchRecord.branch || "") === ref) {
       if (!codeTaskMatches(branchRecord.task_id, taskId)) return { ok: false, status: 409, msg: "task_id 与当前项目临时分支不匹配，已拒绝启动工作流" };
