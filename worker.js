@@ -818,7 +818,7 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
   const taskId = codeTaskId(body.task_id) || codeNewTaskId();
   const base = codeVerifyRef(body.base || "main");
   if (!env.KV || !codeRepoOk(env, repo) || !base) return { ok: false, msg: "项目仓库、KV 或基线分支不合法" };
-  const objective = String(body.task_objective || "").replace(/\\s+/g, " ").trim();
+  const objective = String(body.task_objective || "").replace(/\s+/g, " ").trim();
   const allowedPaths = Array.isArray(body.allowed_paths) ? body.allowed_paths.map(path => String(path || "").trim()) : [];
   const taskManifest = codeTaskManifestNormalize({ version: 1, objective, base_ref: base, allowed_paths: allowedPaths,
     expected_outputs: allowedPaths.map(path => "仅在任务范围内完成：" + path),
@@ -4376,8 +4376,8 @@ async function pdfText(buf) {
     for (const b of bytes) o += cm && cm.map.has(b) ? cm.map.get(b) : b >= 32 && b < 127 ? String.fromCharCode(b) : b >= 160 ? String.fromCharCode(b) : "";
     return o;
   };
-  const STR = "\\((?:[^()\\\\]|\\\\.)*\\)|<[0-9A-Fa-f\\s]*>";
-  const re = new RegExp("\\[((?:[^\\]\\\\]|\\\\.)*)\\]\\s*TJ|(" + STR + ")\\s*(?:Tj|'|\")|(T\\*)|([-\\d.]+)\\s+([-\\d.]+)\\s+T[dD]|\\/([^\\s\\/<>\\[\\]()]+)\\s+[-\\d.]+\\s+Tf", "g"), reS = new RegExp(STR + "|-?[\\d.]+", "g");
+  const STR = "\\((?:[^()\\\\]|\\\\.)*\\)|<[0-9A-Fa-f\s]*>";
+  const re = new RegExp("\\[((?:[^\\]\\\\]|\\\\.)*)\\]\s*TJ|(" + STR + ")\s*(?:Tj|'|\")|(T\\*)|([-\\d.]+)\s+([-\\d.]+)\s+T[dD]|\\/([^\s\\/<>\\[\\]()]+)\s+[-\\d.]+\s+Tf", "g"), reS = new RegExp(STR + "|-?[\\d.]+", "g");
   let cm = null;
   for (const d of decoded) {
     if (!/\bBT\b/.test(d) || !/T[jJ]/.test(d)) continue;
@@ -4840,7 +4840,7 @@ function rssTs(s) {
   return Date.parse(s);
 }
 function rssItems(xml, src) {
-  const out = [], pick = (b, t) => { const m = new RegExp("<" + t + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + t + ">", "i").exec(b); return m ? xmlDec(m[1].replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, "$1").trim()) : ""; };
+  const out = [], pick = (b, t) => { const m = new RegExp("<" + t + "(?:\s[^>]*)?>([\s\\S]*?)</" + t + ">", "i").exec(b); return m ? xmlDec(m[1].replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, "$1").trim()) : ""; };
   for (const m of String(xml).matchAll(/<item[\s>]([\s\S]*?)<\/item>/gi)) {
     const title = pick(m[1], "title").replace(/<[^>]+>/g, "").trim(), link = pick(m[1], "link") || pick(m[1], "guid"), ts = rssTs(pick(m[1], "pubDate") || pick(m[1], "dc:date"));
     if (title && /^https?:\/\//i.test(link)) out.push({ title, url: link, source: src, ts: Number.isFinite(ts) ? ts : null });
@@ -5309,12 +5309,12 @@ async function cGet(url, opt = {}, ms = 8000) {
   return { r, j, t };
 }
 const C_NAMES = "Google Scholar|谷歌学术|WolframAlpha|Brave Search|Yandex|Naver|Ecosia|Startpage|Qwant|Mojeek|Bing|HuggingFace|Hugging Face|arXiv|Semantic Scholar|OpenAlex|Crossref|PubMed|Wikipedia|GitHub|知乎|CSDN|站酷|小红书|抖音|Meta|Facebook|Instagram|Threads|美团|京东|滴滴|滴答|百度地图|知网|CNKI|Britannica|大英百科|国家统计局|中国政府网|欧盟官网|NIH|官网|官方文档|Google|谷歌|网页搜索|全网|Learn Anything|CocoLoop|全景世界|YouArt|FMHY|Latent Box|Toolify|There's An AI For That|AI工具集|AI导航网|AIHUB|优设AI导航|AIXZD|Free AI Tools Directory|Wikidata|Stack Overflow|GitLab|Reddit|YouTube|Futurepedia|Pixabay|Pinterest|Vimeo|Unsplash|Sourcegraph|Phind|Wolfram|Lovart|Cherry Studio|iMini|Perplexity|OpenCode|OpenMAIC|Free LLM API";
-const C_FILLER = new RegExp("请问|请你|帮我|帮忙|麻烦|给我|我想|我要|想知道|能不能|可以|一下|查一下|查查|查询|搜一下|搜索|搜|查|找找|找|看看|有没有|有哪些|有什么|怎么样|如何|吗|呢|吧|啊|呀|相关的|最新的|论文|文献|仓库|用\\s*(?:" + C_NAMES + ")|(?:" + C_NAMES + ")(?:上|里)?", "gi");
+const C_FILLER = new RegExp("请问|请你|帮我|帮忙|麻烦|给我|我想|我要|想知道|能不能|可以|一下|查一下|查查|查询|搜一下|搜索|搜|查|找找|找|看看|有没有|有哪些|有什么|怎么样|如何|吗|呢|吧|啊|呀|相关的|最新的|论文|文献|仓库|用\s*(?:" + C_NAMES + ")|(?:" + C_NAMES + ")(?:上|里)?", "gi");
 const cKeywords = (t) => { const k = cCl(String(t).replace(C_FILLER, " ").replace(/[，。？！?!,;；:：“”"'（）()\[\]【】、]/g, " ").replace(/\bpapers?\b/gi, " "), 120); return k.length >= 2 ? k : cCl(t, 80); };
 const cIsCJK = (t) => (String(t).match(/[一-鿿]/g) || []).length >= 2;
 const cDoiRe = /10\.\d{4,9}\/[^\s"'<>，。；、）)]+/;
 const cDoi = (t) => { const m = String(t).match(cDoiRe); return m ? m[0].replace(/[.,;:]+$/, "") : ""; };
-const cTag = (s, tag) => { const m = String(s).match(new RegExp("<" + tag + "[^>]*>([\\s\\S]*?)</" + tag + ">")); return m ? cStrip(m[1], 4000) : ""; };
+const cTag = (s, tag) => { const m = String(s).match(new RegExp("<" + tag + "[^>]*>([\s\\S]*?)</" + tag + ">")); return m ? cStrip(m[1], 4000) : ""; };
 
 // ---------- 权威组 ----------
 async function cHF(q, env, x) {
@@ -6978,7 +6978,7 @@ function parseMd(md) {
     if ((m = RE_FENCE.exec(l))) {
       const ch = m[1][0], n = m[1].length, lang = m[2] || "", s = i; i++;
       const body = [];
-      while (i < L.length && !new RegExp("^\\s{0,3}\\" + ch + "{" + n + ",}\\s*$").test(L[i])) { body.push(L[i]); i++; }
+      while (i < L.length && !new RegExp("^\s{0,3}\\" + ch + "{" + n + ",}\s*$").test(L[i])) { body.push(L[i]); i++; }
       const closed = i < L.length; if (closed) i++;
       out.push({ t: "code", lang, text: body.join("\n"), raw: L.slice(s, i).join("\n") + (closed ? "" : "\n" + ch.repeat(n)), fence: m[1] });
       continue;
@@ -10332,14 +10332,14 @@ function fsToolPolicyCheck(tool, args, cx, mode) {
   // The tool object and scope are server-created; model arguments never grant identity or authority.
   if (!Array.isArray(FS_TOOLS) || !FS_TOOLS.includes(tool) || typeof tool.run !== "function") return { ok: false, reason: "tool_not_registered" };
   if (!args || typeof args !== "object" || Array.isArray(args)) return { ok: false, reason: "args_not_object" };
-  if (FS_TOOLS.includes(tool)) {
+  if (FS_TOOL_ARGUMENT_SCHEMAS[tool.name]) {
     const schemaDecision = fsToolArgsValidate(tool, args);
     if (!schemaDecision.ok) return schemaDecision;
   } else {
     // Test harnesses may inject isolated tools; production execution only accepts FS_TOOLS objects.
     const params = String(tool.params || ""), declared = new Set();
-    for (const match of params.matchAll(/(?:^|[;；])\\s*([a-z][a-z0-9_]*(?:\\s*\\/\\s*[a-z][a-z0-9_]*)*)\\s*:/gi)) for (const key of match[1].split("/")) declared.add(key.trim().toLowerCase());
-    for (const match of params.matchAll(/(?:或|\\bor\\b)\\s+([a-z][a-z0-9_]*)\\s*:/gi)) declared.add(match[1].toLowerCase());
+    for (const match of params.matchAll(/(?:^|[;；])\s*([a-z][a-z0-9_]*(?:\s*\\/\s*[a-z][a-z0-9_]*)*)\s*:/gi)) for (const key of match[1].split("/")) declared.add(key.trim().toLowerCase());
+    for (const match of params.matchAll(/(?:或|\bor\b)\s+([a-z][a-z0-9_]*)\s*:/gi)) declared.add(match[1].toLowerCase());
     const extra = Object.keys(args).filter((key) => !declared.has(key));
     if (extra.length) return { ok: false, reason: "unknown_args", fields: extra.slice(0, 12) };
   }
@@ -11016,7 +11016,7 @@ async function feishuEvent(request, env, ctx) {
 
 // ---- v91：输出时把露出来的含 % 的长链接藏起来（百分号编码的，如 hk01 那种）：裸链接 → [域名](链接)，链接还在只是不露；已经是 [来源名](链接) 的、不带 % 的短链接都不动 ----
 const _U = "[A-Za-z0-9\\-._~:/?#@!$&*+,;=%]";
-const _reHold = [new RegExp("\\[[^\\]\\n]{0,100}$"), new RegExp("\\[[^\\]\\n]*\\]\\([^)\\n]*$"), new RegExp("\\[[^\\]\\n]*\\]$"), new RegExp("https?://" + _U + "*$"), /(?:h|ht|htt|https?:?\/?)$/, new RegExp("[(（]\\s*(?:https?://" + _U + "*|https?:?/?|h|ht|htt)?$")];
+const _reHold = [new RegExp("\\[[^\\]\\n]{0,100}$"), new RegExp("\\[[^\\]\\n]*\\]\\([^)\\n]*$"), new RegExp("\\[[^\\]\\n]*\\]$"), new RegExp("https?://" + _U + "*$"), /(?:h|ht|htt|https?:?\/?)$/, new RegExp("[(（]\s*(?:https?://" + _U + "*|https?:?/?|h|ht|htt)?$")];
 function linkName(u) {                       // 域名当来源名：global.hk01.com → hk01，www.moomoo.com → moomoo
   try {
     const p = new URL(u).hostname.replace(/^www\./, "").split("."); p.pop();
@@ -11026,7 +11026,7 @@ function linkName(u) {                       // 域名当来源名：global.hk01
 }
 const _hide = (u) => { const m = u.match(/[.,;:!?]+$/), tail = m ? m[0] : "", url = tail ? u.slice(0, -tail.length) : u; return "[" + linkName(url) + "](" + url + ")" + tail; };
 const _reBare2 = new RegExp("(?<!\\]\\()(?<!\\[)https?://" + _U + "*%" + _U + "*", "g");   // 前面不是 ](、[ 的才算“露出来的”裸链接
-const _reParen2 = new RegExp("(?<!\\])[(（]\\s*(https?://" + _U + "*%" + _U + "*)\\s*[)）]", "g");
+const _reParen2 = new RegExp("(?<!\\])[(（]\s*(https?://" + _U + "*%" + _U + "*)\s*[)）]", "g");
 function cleanLinks(s) {   // 带 % 的裸链接：不删，藏成 [域名](链接)；已经是 [来源名](链接) 的不动
   return String(s == null ? "" : s).replace(_reParen2, (_, u) => _hide(u)).replace(_reBare2, (u) => _hide(u));
 }
