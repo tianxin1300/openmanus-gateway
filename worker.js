@@ -4017,7 +4017,7 @@ async function feishuToken(env, base, force) {
   const ck = "feishu:tat:" + base, mem = FS_TOK.get(ck);
   if (!force && mem && mem.exp > Date.now()) return { tok: mem.tok, cached: true };
   if (!force && env.KV) { try { const hit = await env.KV.get(ck); if (hit) { FS_TOK.set(ck, { tok: hit, exp: Date.now() + 600000 }); return { tok: hit, cached: true }; } } catch {} }
-  const r = await fetch(base + "/open-apis/auth/v3/tenant_access_token/internal", { method: "POST", headers: { "Content-Type": "application/json; charset=utf-8" }, body: JSON.stringify({ app_id: id, app_secret: sec }), signal: T(10000) });
+  const r = await fsFeishuFetch(base, "/open-apis/auth/v3/tenant_access_token/internal", { method: "POST", headers: { "Content-Type": "application/json; charset=utf-8" }, body: JSON.stringify({ app_id: id, app_secret: sec }), signal: T(10000) });
   const j = await r.json().catch(() => ({}));
   if (!j.tenant_access_token) return { err: "飞书鉴权失败（" + (j.code != null ? j.code + "：" : "") + (j.msg || ("状态 " + r.status)) + "），检查 FEISHU_APP_ID / FEISHU_APP_SECRET 是否正确", code: 502, step: "token", feishuCode: j.code, status: r.status };
   const expire = Number(j.expire) || 7200;
@@ -4745,7 +4745,7 @@ async function baiduFanyiOne(env, q, to) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const salt = String(Date.now()) + Math.floor(Math.random() * 1000);
     const sign = await md5Hex(appid + qq + salt + key);
-    const r = await fetch("https://fanyi-api.baidu.com/api/trans/vip/translate", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ q: qq, from: "auto", to, appid, salt, sign }).toString(), signal: AbortSignal.timeout(15000) });
+    const r = await fsExternalFetch("https://fanyi-api.baidu.com/api/trans/vip/translate", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ q: qq, from: "auto", to, appid, salt, sign }).toString(), signal: AbortSignal.timeout(15000) });
     const j = await r.json().catch(() => ({}));
     if (j.error_code) {
       const code = String(j.error_code);
@@ -4765,7 +4765,7 @@ async function youdaoFanyiOne(env, q, to) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const salt = crypto.randomUUID(), curtime = String(Math.floor(Date.now() / 1000));
     const sign = await sha256Hex(appKey + input + salt + curtime + secret);
-    const r = await fetch("https://openapi.youdao.com/api", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ q, from: "auto", to: to === "en" ? "en" : "zh-CHS", appKey, salt, sign, signType: "v3", curtime }).toString(), signal: AbortSignal.timeout(15000) });
+    const r = await fsExternalFetch("https://openapi.youdao.com/api", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ q, from: "auto", to: to === "en" ? "en" : "zh-CHS", appKey, salt, sign, signType: "v3", curtime }).toString(), signal: AbortSignal.timeout(15000) });
     const j = await r.json().catch(() => ({}));
     const code = String(j.errorCode == null ? "" : j.errorCode);
     if (code !== "0") {
