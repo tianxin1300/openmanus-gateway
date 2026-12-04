@@ -11972,15 +11972,40 @@ async function handle(request, env, ctx) {
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const target = String(b.url||"").trim();
       let tu; try { tu = new URL(target); } catch { return json({ ok: false, msg: "链接格式不对" }, 400); }
-      if (!/^https?:$/.test(tu.protocol)) return json({ ok: false, msg: "链接格式不对" }, 400);
+      if (!/^https?:$/.test(tu.protocol) || tu.username || tu.password) return json({ ok: false, msg: "链接格式不对" }, 400);
       const h = tu.hostname.toLowerCase();
-      if (h === "localhost" || !h.includes(".") || /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.)/.test(h) || /\.(local|internal|lan)$/.test(h) || h.startsWith("[")) return json({ ok: false, msg: "内网/本地地址不能截图" }, 400);
+      if (!h.includes(".") || rpPrivate(h) || h.startsWith("[")) return json({ ok: false, msg: "内网/本地地址不能截图" }, 400);
       if (FEISHU_HOST_RE.test(h) || /(^|\.)figma\.com$/.test(h)) return json({ ok: false, msg: "飞书/Figma 链接请走各自的连接器，不走截图" }, 400);
       // 标题：尽力而为，拿不到就空
-      const titleP = (async () => { try { const r = await fetch(target, { headers: { "User-Agent": "Mozilla/5.0" }, signal: T(4000) }); const t = (await r.text()).slice(0, 60000), m = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(t), title = m ? m[1].replace(/\s+/g, " ").trim().slice(0, 120) : ""; const blocked = /(performing security verification|security verification|just a moment|attention required|cloudflare|cf-chl-|challenge-platform)/i.test(t); return { title, blocked }; } catch { return { title: "", blocked: false }; } })();
+      const titleP = (async () => {
+        let current = tu.toString();
+        for (let hop = 0; hop < 4; hop++) {
+          let currentUrl;
+          try { currentUrl = new URL(current); } catch { return { title: "", blocked: true, unsafe: true }; }
+          if (!/^https?:$/.test(currentUrl.protocol) || currentUrl.username || currentUrl.password || rpPrivate(currentUrl.hostname)) return { title: "", blocked: true, unsafe: true };
+          let r;
+          try { r = await fetch(currentUrl.toString(), { headers: { "User-Agent": "Mozilla/5.0" }, signal: T(4000), redirect: "manual" }); }
+          catch { return { title: "", blocked: false, finalUrl: currentUrl.toString() }; }
+          if (r.status >= 300 && r.status < 400) {
+            const location = r.headers && r.headers.get("location");
+            if (!location) return { title: "", blocked: true, unsafe: true };
+            try { current = new URL(location, currentUrl).toString(); } catch { return { title: "", blocked: true, unsafe: true }; }
+            if (hop === 3) return { title: "", blocked: true, unsafe: true };
+            continue;
+          }
+          if (!r.ok) return { title: "", blocked: false, finalUrl: currentUrl.toString() };
+          const t = (await r.text()).slice(0, 60000), m = /<title[^>]*>([\\s\\S]*?)<\\/title>/i.exec(t), title = m ? m[1].replace(/\\s+/g, " ").trim().slice(0, 120) : "";
+          const blocked = /(performing security verification|security verification|just a moment|attention required|cloudflare|cf-chl-|challenge-platform)/i.test(t);
+          return { title, blocked, finalUrl: currentUrl.toString() };
+        }
+        return { title: "", blocked: true, unsafe: true };
+      })();
+      const page = await titleP;
+      if (page.unsafe) return json({ ok: false, msg: "网页跳转目标不是允许的公开地址，已拒绝截图" }, 400);
+      const safeTarget = page.finalUrl || tu.toString();
       let shot = "", source = "", err = "";
       try {
-        const r = await fetch("https://api.microlink.io?url=" + encodeURIComponent(target) + "&screenshot=true&embed=screenshot.url&meta=false", { redirect: "manual", signal: T(12000) });
+        const r = await fetch("https://api.microlink.io?url=" + encodeURIComponent(safeTarget) + "&screenshot=true&embed=screenshot.url&meta=false", { redirect: "manual", signal: T(12000) });
         const loc = r.headers.get("Location");
         if (r.status >= 300 && r.status < 400 && /^https:\/\//.test(loc || "")) shot = loc;
         else {
@@ -11991,8 +12016,8 @@ async function handle(request, env, ctx) {
         }
         if (shot) source = "microlink";
       } catch (e) { err = "Microlink " + (e.name === "TimeoutError" ? "超时" : e.message); }
-      if (!shot) { shot = "https://image.thum.io/get/width/1200/crop/800/" + target; source = "thum.io"; }
-      const page = await titleP, title = page.title;
+      if (!shot) { shot = "https://image.thum.io/get/width/1200/crop/800/" + safeTarget; source = "thum.io"; }
+      const title = page.title;
       if (page.blocked || /(performing security verification|security verification|just a moment|attention required|cloudflare)/i.test(title)) return json({ ok: true, url: target, title, blocked: true, message: "该网站需要验证，无法预览", source: "blocked" });
       return json({ ok: true, url: target, screenshot_url: shot, title, source, microlink_error: err || undefined });
     }
