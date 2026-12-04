@@ -464,6 +464,16 @@ function mergeHarness(options = {}) {
   return { merge, kv, calls, record };
 }
 
+test("WB-MERGE-TASK-01: legacy unbound branch cannot merge without a persisted task", async () => {
+  const h = mergeHarness({ record: { branch, baseBranch: "main", baseCommit: baseSha }, taskRecord: null });
+  const result = await h.merge({ KV: h.kv }, user, { repo, branch });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+  assert.equal(result.manifest_violation, true);
+  assert.equal(h.calls.gh.length, 0);
+  assert.equal(h.calls.merges.length, 0);
+});
+
 test("WB-MERGE-MANIFEST-01: AI task merge rejects files outside its locked manifest", async () => {
   const h = mergeHarness({
     record: { task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha },
