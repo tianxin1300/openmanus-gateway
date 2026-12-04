@@ -249,3 +249,27 @@ test('TSP-053: pending auto-advance and destructive cleanup require owner rights
   const clearRoute = worker.slice(clearStart, clearEnd);
   assert.ok(clearRoute.indexOf('codeOwnerGuard(env, user') < clearRoute.indexOf('codePendingDiscard(env, user'));
 });
+
+test('TSP-054: run logs/status refreshes require repository ACL and workflow cancellation remains owner-only', () => {
+  const fn = name => {
+    const start = worker.indexOf('async function ' + name + '(');
+    const end = worker.indexOf('\nasync function ', start + 1);
+    assert.ok(start >= 0 && end > start, 'function exists: ' + name);
+    return worker.slice(start, end);
+  };
+  const cancel = fn('codeCancelRun');
+  assert.ok(cancel.indexOf('codeOwnerGuard(env, user') < cancel.indexOf('codeRunnerCall(env, user'));
+  const refresh = fn('codeRefreshRun');
+  assert.ok(refresh.indexOf('codeRepoReadAccess(env, user, repo)') < refresh.indexOf('codeRunLogs(env, user, repo, runId)'));
+  for (const name of ['codeWorkflowStatus', 'codeVerifyStatus', 'codeBothStatus']) {
+    const body = fn(name);
+    assert.ok(body.indexOf('codeRepoReadAccess(env, user, repo)') >= 0, name + ' checks repository ACL');
+    assert.ok(body.indexOf('codeRepoReadAccess(env, user, repo)') < body.indexOf('codeGhApi(env,'), name + ' checks ACL before GitHub API access');
+  }
+  for (const endpoint of ['/api/code/deploy', '/api/code/verify', '/api/code/both']) {
+    const start = worker.indexOf('if (path === "' + endpoint + '" && request.method === "GET")');
+    const end = worker.indexOf('\n    if (path === ', start + 1);
+    const route = worker.slice(start, end);
+    assert.ok(route.includes('r.status ||'), endpoint + ' preserves ACL 403/503 status');
+  }
+});
