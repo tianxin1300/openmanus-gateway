@@ -795,3 +795,9 @@ Agent Infrastructure 五阶段是产品战略路线，不属于本文件的十�
 - Run 47368872814 had 858 total tests: 850 passed, 8 failed. All 8 failures were legacy TOOL-POLICY-001…008 fixtures using the old two-argument helper/no-scope context. The fixtures were updated in [skip ci] commit 1d128a062b7d9fe33df5c66675dbd5e28821a65f; this update has not been rerun.
 - That run's Build check was skipped and browser/API E2E was skipped. No install or Build executed. The run was triggered unintentionally because commit e3e97bad omitted [skip ci]; this was recorded transparently on PR #399. Subsequent commits use [skip ci].
 - Remaining: unify operation-specific policy decisions across Workbench code execution and FS_TOOLS; enforce resource-level ownership for opaque Feishu IDs/tokens; map and enforce outbound host/redirect policy at every FS_TOOLS network boundary; test destructive approval and prompt-injection bypasses; obtain isolated Worker runtime evidence when resources are available. Do not mark item 3 closed or merge until all gates are satisfied.
+
+### 2026-12-04 — Durable destructive approval binding (PR #399)
+
+- `fsAgentExec` now persists an approval record bound to the authenticated principal, session, task key, channel, exact tool arguments digest, and expiry timestamp.
+- The confirmed execution path revalidates the full binding and digest before any runner side effect; altered arguments, expired approvals, and cross-task/principal replay fail closed.
+- Regression coverage is recorded in FSP-021 through FSP-023; the current L1/L2 validation run is 47383755012 on SHA 4f235a39187f1baaef0af7f969146385b9fee089. L3 is required for this worker.js change and will be verified by the PR event run; do not mark item 3 closed until the complete tool-surface audit and bypass tests are accepted.
