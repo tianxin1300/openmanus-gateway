@@ -66,7 +66,7 @@ test('EGRESS-004: URL reader uses Gateway egress for successful public content',
 });
 
 
-test('EGRESS-004: reserved IPv4, IPv6 and IPv4-mapped IPv6 literals are rejected', () => {
+test('EGRESS-005: reserved IPv4, IPv6 and IPv4-mapped IPv6 literals are rejected', () => {
   const source = sliceBetween('function rpIpv6Groups(', '\nasync function readPage');
   const sandbox = { String, Number, Array, RegExp };
   vm.runInNewContext(source + '\nglobalThis.isPrivate = rpPrivate;', sandbox);
