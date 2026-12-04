@@ -6,13 +6,29 @@ on:
       - feat/ueap-workbench-pilot-20261203
   workflow_dispatch:
 
+concurrency:
+  group: workbench-local-runtime-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: write
   pull-requests: write
 
 jobs:
+  installation-freeze-status:
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE != 'false' && github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Report frozen installation state
+        shell: bash
+        run: |
+          echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE"
+          echo "Local Worker E2E remains available after the separately authorized environment preparation."
+          echo "No package, Wrangler, browser, or system dependency installation was attempted."
+          echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE" >> "$GITHUB_STEP_SUMMARY"
   local-worker-runtime:
-    runs-on: ubuntu-latest
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - name: Checkout selected PR branch
@@ -21,14 +37,10 @@ jobs:
           ref: ${{ github.ref }}
           persist-credentials: false
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - name: Restore prepared Wrangler environment
+        uses: ./.github/actions/installation-cache
         with:
-          node-version: 24
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
+          wrangler: "true"
 
       - name: Start local Worker with local KV and SQLite Durable Objects
         id: local_worker
@@ -78,7 +90,7 @@ jobs:
           CODE_REPOS = "tianxin1300/openmanus-gateway"
           EOF
 
-          npx --yes wrangler@4 dev --local --ip 127.0.0.1 --port 8787 --config wrangler.local-e2e.toml --log-level warn > /tmp/workbench-local-worker.log 2>&1 &
+          ./node_modules/.bin/wrangler dev --local --ip 127.0.0.1 --port 8787 --config wrangler.local-e2e.toml --log-level warn > /tmp/workbench-local-worker.log 2>&1 &
           echo "$!" > /tmp/workbench-local-worker.pid
 
           ready=0
