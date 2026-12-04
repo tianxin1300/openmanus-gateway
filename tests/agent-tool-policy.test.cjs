@@ -327,3 +327,13 @@ test('TOOL-SCHEMA-003: actual policy rejects wrong types and missing required fi
   assert.equal(policyFor(translate, { text: 'hello', to: 'fr' }).reason, 'arg_type_or_value_invalid');
   assert.equal(policyFor(translate, { text: 'hello', to: 'en' }).ok, true);
 });
+
+test('TOOL-SCHEMA-004: conditional and resource-bearing arguments cannot omit their selector', () => {
+  const todo = { name: 'todo', params: 'action: add | list | done | delete | clear; text: content; id: id' };
+  assert.equal(policyFor(todo, { action: 'add' }).reason, 'required_args_missing');
+  assert.equal(policyFor(todo, { action: 'delete' }).reason, 'required_arg_group_missing');
+  const group = { name: 'add_to_group', params: 'chat: group or chat_id: id; members: ids' };
+  assert.equal(policyFor(group, { members: ['ou_123456'] }).reason, 'required_arg_group_missing');
+  const drive = { name: 'read_drive_file', params: 'file_token: token; type: type; url: link' };
+  assert.equal(policyFor(drive, { file_token: 'file-1' }).reason, 'required_args_missing');
+});
