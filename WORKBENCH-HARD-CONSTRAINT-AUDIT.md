@@ -784,3 +784,12 @@ Agent Infrastructure 五阶段是产品战略路线，不属于本文件的十�
 - 环境阻塞、依赖冻结、外部服务不可用、workflow 解析失败、代码测试失败必须分开记录。不得将 BLOCKED/SKIPPED/NOT RUN 伪装成 PASS，也不得将某个层级的阻塞扩大成全项目停工。
 
 **对 GPT 对话的交接要求：** 新对话开始项目工作时，先读取 PROJECT-MEMORY.md 与 DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md，再核对当前 main、相关 PR、最近完整 SHA 和真实 Actions 证据；不得只依赖旧对话摘要或历史快照。执行中持续维护这两份权威文件及本文件所属专题文档中的状态。
+
+
+## 2026-12-04 PR #399 当前 head 验证进度（第三项仍未核销）
+
+- 当前 head：b2955737f4fec307bacc7ca887fe486733ea4b1f；Run：47383956951，结论 success。
+- L1/L2 PASS；L3 GitHub 生命周期与 Worker 合并 API E2E PASS；L4 因本轮无 UI/设备路径而 SKIPPED；Build 未执行。
+- 当前分支已与最新 main 对齐。旧 Run 47368872814 对应 SHA e3e97bad，属于历史失败，不能作为当前 head 的失败结论。
+- 新增 FSP-021…023 覆盖破坏性操作审批的 principal/session/task/channel/args digest/expiry 绑定，确认时仅允许执行原始参数；篡改与过期审批 fail closed。
+- Workbench 硬约束仍为 2/10 已核销、8/10 整改中；第三项工具策略审计仍未完成。统一策略仍需覆盖全部执行面（包括 FS_TOOLS 与 code*），并补足 operation-specific evaluator、资源/网络边界、真实运行时反绕过证据及 provider ownership。PR #399 保持 Draft，不得把当前 L1-L3 成功夸大为第三项完整验收。

@@ -386,4 +386,4 @@
 
 PR #431 已合并至 main（736ba97b33f962ff1d9cafa81278e0626d8eb853）。零 Job Run 根因是 test-project.yml 单行 YAML plain scalar 内含冒号+空格，现已改为块标量，并加入单测防回归。最终 Run 47380737283 / SHA c8af12f2bf08a3f688b6e3a8e66e1656443dbda0：L1/L2 PASS、L3 PASS、L4 按变更范围 SKIPPED，Build 未执行。执行边界认知已通过 PR #435 合并至 main（ac7bea979fcad622737719603011524b4c313d4a）。注意：PR #435 初始 Run 47379646458 使用旧 main workflow，曾误触发 npm run build；这不是 Build 恢复授权。当前 main test-project.yml 已不包含 Build。
 
-PR #399 的历史红叉 47368872814 属于旧 SHA e3e97bad；当前 head 为 7a1012e64973b7456aa9cda66c63a8a288bb44c5，旧 Run 不代表当前 head。PR #399 仍 dirty/分支漂移，当前 head 尚无新鲜测试证据；解决与 main 的真实冲突后再执行测试。PR #403 当前 head Run 47351840402 已成功；PR #418、#415 已合并，旧失败属于历史提交。
+PR #399 的历史红叉 47368872814 属于旧 SHA e3e97bad，已被后续提交覆盖。当前 head b2955737f4fec307bacc7ca887fe486733ea4b1f 的 Run 47383956951 已 success：L1/L2 PASS、L3 PASS、L4 按非 UI 变更范围 SKIPPED，Build 未执行。PR #399 已与最新 main 对齐并保持 Draft；第三项尚未完成，不得提前核销。PR #403 当前 head Run 47351840402 已成功；PR #418、#415 已合并，旧失败属于历史提交。
