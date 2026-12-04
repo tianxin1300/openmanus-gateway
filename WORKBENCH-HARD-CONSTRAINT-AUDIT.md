@@ -817,3 +817,11 @@ The Workbench hard-constraint denominator is unchanged: **2/10核销、8/10整�
 - No Build, install, Preview, Worker deployment or production action was run for this slice.
 
 Do not change the 2/10 + 8/10 count until the complete original item-3 acceptance matrix and real-runtime evidence pass.
+
+
+## 2026-12-04 — Main reconciliation checkpoint
+
+- Main advanced by commit e6f8f4f616ca0649a3b4a1ab7ca81b800161becc while PR #399 continued to receive isolated implementation commits. This merge commit incorporates that main documentation update without dropping the PR-specific audit progress.
+- Main's earlier note for branch head b2955737f4fec307bacc7ca887fe486733ea4b1f / Run 47383956951 is historical and does not cover the later approval/resource changes.
+- Latest code/test SHA before this merge was 1bb79749be402d4cab17a512ac4256078f405dce; Run 47384651827 passed all 879 L1 tests. L2/L3/L4 were not run in that workflow-dispatch fallback.
+- Re-run the PR event layered plan on the merged head to obtain current L1/L2/L3 evidence. Do not mark the third hard constraint closed based on the L1 fallback.
