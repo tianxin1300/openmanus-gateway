@@ -17,6 +17,7 @@ test('consumer workflows restore a shared prepared cache and never install brows
   const codeAutoDebug = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'code-auto-debug-cloudflare-e2e.yml'), 'utf8');
   const prepare = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'installation-environment-prepare.yml'), 'utf8');
   const verifyProject = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'verify-project.yml'), 'utf8');
+  const diagReport = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'diag-report.yml'), 'utf8');
   const action = fs.readFileSync(path.join(__dirname, '..', '.github', 'actions', 'installation-cache', 'action.yml'), 'utf8');
 
   for (const [label, source] of [['test-project', testProject], ['branch-preview', branchPreview], ['code-auto-debug', codeAutoDebug]]) {
@@ -45,6 +46,11 @@ test('consumer workflows restore a shared prepared cache and never install brows
   assert.doesNotMatch(verifyProject, /if: \$\{\{ vars\.GLOBAL_INSTALLATION_FREEZE == 'false' \}\}/,
     'dependency-free targeted verification must remain available during the installation freeze');
   assert.match(verifyProject, /No package installation is required; tests use Node built-ins/);
+  assert.doesNotMatch(diagReport, /^  push:/m,
+    'diagnostic report must not duplicate fast tests on every main push');
+  assert.match(diagReport, /workflow_run:/);
+  assert.match(diagReport, /cancel-in-progress: true/);
+  assert.doesNotMatch(diagReport, /npm install|npx --yes|playwright install/);
   assert.ok(testProject.includes("wrangler: ${{ github.event_name == 'pull_request' }}"));
   assert.ok(testProject.includes("playwright: ${{ github.event_name == 'pull_request' }}"));
   assert.ok(branchPreview.includes('playwright: "true"'));
