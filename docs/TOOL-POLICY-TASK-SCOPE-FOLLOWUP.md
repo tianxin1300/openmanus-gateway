@@ -331,3 +331,34 @@ The previous `0ecf337d...` verification is superseded by code/test SHA `364c85f8
 Cloudflare VPC Networks `cf1:network` can route public Worker egress through Gateway with existing Zero Trust policies and DNS/HTTP/Network logs, subject to an active Tunnel/Mesh/WAN path. This is a candidate for later controlled egress, not yet configured or validated as a DNS-rebinding defense: https://developers.cloudflare.com/workers-vpc/configuration/vpc-networks/ . The Worker-to-Worker `global_fetch_strictly_public` compatibility flag is not evidence of arbitrary-host DNS pinning: https://developers.cloudflare.com/workers/runtime-apis/fetch/ .
 
 DNS rebinding/connection-time enforcement, provider-side screenshot fetch behavior, and real isolated Cloudflare Worker runtime bypass evidence remain open. Item 3 remains OPEN; PR #399 stays Draft/unmerged.
+
+
+## 2026-12-05 — latest exact-head verification (supersedes prior 364c checkpoint)
+
+Current PR #399 head and L1 code/test SHA: `a81bb80fc812cad13478558bf04305f99bac711f`. PR remains Draft and unmerged.
+
+### Latest exact evidence
+
+- L1 [Run 47435958717](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47435958717), exact head `a81bb80fc812cad13478558bf04305f99bac711f`: **951/951 PASS, 0 failed**.
+- L2: `NOT_REQUIRED`; no affected module integration suite was selected.
+- L3 [Run 47435149843](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47435149843), executed on code SHA `364c85f89fbb0433c400572183474f7c487bdf44`: **PASS** for GitHub branch/PR lifecycle and Workbench merge transaction, including full Worker merge, two-parent/history verification, non-fast-forward CAS rejection, competing-commit preservation and disposable-ref cleanup; main SHA unchanged.
+- L3 equivalence check: comparing `364c85f89fbb0433c400572183474f7c487bdf44` to `a81bb80fc812cad13478558bf04305f99bac711f` shows only Markdown records and test files changed; `worker.js` is unchanged. Its exact blob SHA on the current head is `3d086c867bc28e3f68d987bcd63513270699dbe6`, so the L3-tested Worker implementation is identical. This is code-equivalent L3 evidence, not a claim that the full commit SHA was identical.
+- The designated L3 branch `code/workbench-acceptance-phase1-20261128` was restored and re-read at `7631a8a1655df2db804bdc7fa744bae9169ddf40`.
+- L4: `SKIPPED`. No dependency installation, Build, Preview, Worker deployment or production operation occurred.
+
+### Failure-log correction trail
+
+- Run `47434853406`: 947 passed / 1 failed. The project-task VM harness did not provide the newly required policy evaluator.
+- Run `47435255646`: test harness regex syntax was invalid; replaced with the actual Worker path contract.
+- Run `47435486699`: source-boundary extraction used the wrong newline escape; corrected source boundaries and separated the manifest helper from policy code.
+- Runs `47435700759` and `47435705347`: VM source assembly used a literal backslash-n instead of a newline. The final harness now uses a deterministic policy stub specifically to test the codeProject call-site's deny-before-model/branch ordering (`P2-OVERVIEW-010`); the actual evaluator remains exercised by `TOOL-POLICY-009..015` and the typed-schema tests.
+- Final exact-head Run `47435958717` is the accepted L1 evidence; failed attempts above are not counted as PASS.
+
+### Item-3 status remains OPEN
+
+The current 27-tool typed-schema inventory, task/manifest/checkpoint binding, FS resource claims, AI branch creation/staging gates, authenticated read-only project-context scope, and owner-confirmed legacy workflow separation have L1 coverage. The remaining closure gates are:
+1. Connection-time DNS rebinding protection / enforceable outbound egress control.
+2. Independent assurance for delegated Microlink/thum.io provider-side fetch and DNS behavior; screenshot route remains fail-closed with `SCREENSHOT-EGRESS-001/002`.
+3. Real isolated Cloudflare Worker runtime bypass evidence. GitHub API lifecycle/merge L3 is not a real deployed Worker runtime test.
+
+Do not merge PR #399 or mark Workbench hard-constraint item 3 complete. The overall audit denominator remains 2/10 verified, 8/10 in remediation.
