@@ -456,7 +456,7 @@ function loadFsToolPolicy() {
     fsPendKey: (chat, who) => 'fspend:' + chat + ':' + who,
     fsTurnKey: (chat, who) => 'fsturn:' + chat + ':' + who,
     fsIsWrite: (item, args) => typeof item.write === 'function' ? !!item.write(args) : !!item.write,
-    String, Object, Array, Set, Number, RegExp, fsWikiSid: value => String(value == null ? '' : value).trim()
+    String, Object, Array, Set, Number, RegExp
   };
   vm.runInNewContext(policySource + '\nglobalThis.check = fsToolPolicyCheck;', sandbox);
   const cx = {
