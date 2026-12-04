@@ -10276,19 +10276,64 @@ function fsAgentSystem(cx) {
   }
   return s;
 }
+// Executable argument contracts: never infer security types from human-readable prompt text.
+const FS_TOOL_ARGUMENT_SCHEMAS = Object.freeze({
+  create_doc:{required:["title","content"],fields:{title:"string",content:"string"}},
+  write_tables:{required:["text"],fields:{text:"string",tables:"tableSelection"}},
+  clear_tables:{required:[],fields:{tables:"tableSelection"}},
+  create_calendar_event:{required:["title","time"],fields:{title:"string",time:"string",duration_min:"positiveInteger",attendee:"string"}},
+  list_calendar:{required:["from","to"],fields:{from:"string",to:"string"}},
+  delete_calendar_event:{required:[],fields:{event_id:"string",event_ids:"stringArray"},anyOf:["event_id","event_ids"]},
+  search:{required:["query"],fields:{query:"string"}},
+  translate:{required:["text","to"],fields:{text:"string",to:"enum:auto|en|zh"}},
+  hotlist:{required:[],fields:{limit:"positiveInteger"}},
+  todo:{required:["action"],fields:{action:"enum:add|list|done|delete|clear",text:"string",when:"string",id:"string"}},
+  list_tables:{required:[],fields:{}},
+  search_drive:{required:["query"],fields:{query:"string",kind:"enum:file|all"}},
+  search_docs:{required:["query"],fields:{query:"string",scope:"enum:docs|wiki|all"}},
+  list_wiki_spaces:{required:[],fields:{}},
+  create_wiki_page:{required:["space_id","title","content","space_name"],fields:{space_id:"string",title:"string",content:"string",parent_node_token:"string",space_name:"string"}},
+  find_person:{required:["query"],fields:{query:"string"}},
+  read_minutes:{required:[],fields:{url:"string",minute_token:"string"}},
+  create_group:{required:["name"],fields:{name:"string",members:"stringArray",description:"string"}},
+  add_to_group:{required:["members"],fields:{chat:"string",chat_id:"string",chat_name:"string",members:"stringArray"}},
+  search_messages:{required:["keyword"],fields:{keyword:"string",chat:"string",chat_id:"string",from:"string",to:"string"}},
+  read_drive_file:{required:["file_token","type"],fields:{file_token:"string",type:"string",url:"string"}},
+  upload_drive_file:{required:["name","content"],fields:{name:"string",content:"string",folder_token:"string"}},
+  delete_drive_file:{required:[],fields:{file_token:"string",token:"string",type:"string",name:"string"},anyOf:["file_token","token"]},
+  my_calendar:{required:["from","to"],fields:{from:"string",to:"string"}},
+  my_drive:{required:["query"],fields:{query:"string",file_token:"string",type:"string",name:"string"}},
+  read_chat_file:{required:[],fields:{}},
+  ask:{required:["question"],fields:{question:"string"}}
+});
+function fsToolArgsValidate(tool,args){
+  if(!args||typeof args!=="object"||Array.isArray(args))return{ok:false,reason:"args_not_object"};
+  const schema=FS_TOOL_ARGUMENT_SCHEMAS[tool&&tool.name];
+  if(!schema)return{ok:false,reason:"tool_schema_missing"};
+  const keys=Object.keys(args),extra=keys.filter(k=>!Object.prototype.hasOwnProperty.call(schema.fields,k));
+  if(extra.length)return{ok:false,reason:"unknown_args",fields:extra.slice(0,12)};
+  const missing=schema.required.filter(k=>!Object.prototype.hasOwnProperty.call(args,k));
+  if(missing.length)return{ok:false,reason:"required_args_missing",fields:missing};
+  if(schema.anyOf&&!schema.anyOf.some(k=>Object.prototype.hasOwnProperty.call(args,k)))return{ok:false,reason:"required_arg_group_missing",fields:schema.anyOf};
+  for(const key of keys){
+    const value=args[key],type=schema.fields[key]; let valid=false;
+    if(value===null||value===undefined)return{ok:false,reason:"arg_null",fields:[key]};
+    if(type==="string")valid=typeof value==="string";
+    else if(type==="positiveInteger")valid=Number.isSafeInteger(value)&&value>0;
+    else if(type==="stringArray")valid=Array.isArray(value)&&value.length>0&&value.length<=50&&value.every(x=>typeof x==="string"&&x.trim().length>0&&x.length<=512);
+    else if(type==="tableSelection")valid=value==="all"||(typeof value==="string"&&value.trim().length>0)||(Array.isArray(value)&&value.length>0&&value.length<=50&&value.every(x=>typeof x==="string"&&x.trim().length>0));
+    else if(type.startsWith("enum:"))valid=typeof value==="string"&&type.slice(5).split("|").includes(value);
+    if(!valid)return{ok:false,reason:"arg_type_or_value_invalid",fields:[key]};
+  }
+  return{ok:true};
+}
 function fsToolPolicyCheck(tool, args, cx, mode) {
   // One server-side decision contract for every FS_TOOLS execution surface.
   // The tool object and scope are server-created; model arguments never grant identity or authority.
   if (!Array.isArray(FS_TOOLS) || !FS_TOOLS.includes(tool) || typeof tool.run !== "function") return { ok: false, reason: "tool_not_registered" };
   if (!args || typeof args !== "object" || Array.isArray(args)) return { ok: false, reason: "args_not_object" };
-  const params = String(tool.params || "");
-  const declared = new Set();
-  for (const match of params.matchAll(/(?:^|[;；])\s*([a-z][a-z0-9_]*(?:\s*\/\s*[a-z][a-z0-9_]*)*)\s*:/gi)) {
-    for (const key of match[1].split("/")) declared.add(key.trim().toLowerCase());
-  }
-  for (const match of params.matchAll(/(?:或|\bor\b)\s+([a-z][a-z0-9_]*)\s*:/gi)) declared.add(match[1].toLowerCase());
-  const extra = Object.keys(args).filter((key) => !declared.has(key));
-  if (extra.length) return { ok: false, reason: "unknown_args", fields: extra.slice(0, 12) };
+  const schemaDecision = fsToolArgsValidate(tool, args);
+  if (!schemaDecision.ok) return schemaDecision;
 
   const refs = Array.isArray(cx && cx.resourceRefs) ? cx.resourceRefs : [];
   const requiredResources = [];
