@@ -1518,7 +1518,7 @@ test('TSP-037: pending force-clear cannot delete a branch without the exact pers
 
   const accepted = await sandbox.discardPending(env, 'user-1', 'owner/repo', pending);
   assert.equal(accepted.ok, true);
-  assert.equal(policyCalls, 1);
+  assert.equal(policyCalls, 2, 'one policy denial and one accepted authorization must be evaluated');
   assert.equal(deleteCalls, 1);
   assert.deepEqual(claimCalls, ['discard', 'clear']);
 });
