@@ -709,3 +709,13 @@ A further entry-point audit found that the internal codeProject path created tas
 - L1 [Run 47449564766](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47449564766): **976/976 PASS, 0 failed, 0 skipped** on exact code/test SHA c791b85c92be3fcd8dcd724091259f71e88ab76c. TSP-051/052 are tests 856–857 in the run log.
 - The preceding run [47449449367](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47449449367) exposed one stale TSP-021 test harness missing the new ACL dependency. The full log was inspected; the fixture was updated to inject an explicit allow result. The corrected SHA above is the only PASS evidence.
 - L2: NOT_REQUIRED. L3: SKIPPED. L4: SKIPPED. No install, Build, Preview, Worker deployment or production operation.
+
+## 2026-12-05 — pending endpoint ACL and owner-only mutation boundary
+
+- /api/code/pending was another repository-scoped read surface that previously loaded pending diffs and could advance automatic repair before a repository ACL check. It now checks the exact user/repository ACL before loading pending state or reading the branch.
+- Pending auto-debug advancement and expired-branch cleanup are owner-only. Read ACL users may inspect their own pending view, but cannot trigger repair or destructive cleanup.
+- codeProject and codeConfirm now require both repository read ACL and owner identity before task creation, pending cleanup, confirmation, or shared project-context writes. /api/code/force-clear and expired-pending cleanup also enforce owner-only operation.
+- TSP-050 now additionally verifies a guest without ACL receives 403 from /api/code/pending before the private code:pend KV record is read.
+- TSP-051/052 verify revoked/unavailable ACL and read-only non-owner denial before code task or confirmation side effects. TSP-053 verifies owner-only pending advancement and destructive cleanup route ordering.
+- L1 [Run 47450229807](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47450229807): **977/977 PASS, 0 failed, 0 skipped** on exact code/test SHA bad6b6ae236e6417faec1d97e3233e2f04f06373. TSP-051..053 are tests 856–858 in the run log.
+- L2: NOT_REQUIRED. L3: SKIPPED. L4: SKIPPED. No install, Build, Preview, Worker deployment or production operation.
