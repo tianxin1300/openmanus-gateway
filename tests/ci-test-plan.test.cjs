@@ -36,6 +36,11 @@ test("module changes select unit tests and separate integration regression", () 
   assert.ok(plan.l2Files.includes("tests/workbench-behavior.test.cjs"));
   assert.ok(plan.l2Files.includes("tests/workbench-project-read.test.cjs"));
   assert.equal(plan.l3Required, true);
+  assert.equal(plan.l4Required, false);
+});
+
+test("workbench UI paths trigger the L4 matrix", () => {
+  const plan = buildTestPlan({ changed: ["workbench/ui/panel.js"], allTests });
   assert.equal(plan.l4Required, true);
 });
 

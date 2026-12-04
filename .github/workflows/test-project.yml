@@ -130,7 +130,7 @@ jobs:
           TEST_STATUS=$?
           set -e
           if ! node scripts/secret-canary-scan.mjs --paths "$TEST_OUTPUT"; then
-            echo "CODE_TEST_FAILURE: test output failed secret-canary inspection; output withheld." >> "$GITHUB_STEP_SUMMARY"
+            echo "TEST_OUTPUT_SECURITY_FAILURE: L1 output failed secret-canary inspection; output withheld." >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
           cat "$TEST_OUTPUT"
@@ -163,7 +163,7 @@ jobs:
           TEST_STATUS=$?
           set -e
           if ! node scripts/secret-canary-scan.mjs --paths "$TEST_OUTPUT"; then
-            echo "CODE_TEST_FAILURE: L2 output failed secret-canary inspection; output withheld." >> "$GITHUB_STEP_SUMMARY"
+            echo "TEST_OUTPUT_SECURITY_FAILURE: L2 output failed secret-canary inspection; output withheld." >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
           cat "$TEST_OUTPUT"
@@ -354,7 +354,18 @@ jobs:
               }
             }
 
-            if (failure) throw failure;
+            if (failure) {
+              const status = Number(failure.status || failure.response?.status || 0);
+              const code = String(failure.code || "");
+              if (status === 429 || status >= 500 || ["ECONNRESET", "ETIMEDOUT", "ENOTFOUND", "ECONNREFUSED", "EAI_AGAIN"].includes(code)) {
+                core.error(`EXTERNAL_SERVICE_UNAVAILABLE: GitHub API E2E dependency failed (status=${status || "network"}, code=${code || "unknown"}).`);
+              } else if (status === 401 || status === 403) {
+                core.error(`ENVIRONMENT_BLOCKED: GitHub API E2E permission/authentication failure (status=${status}).`);
+              } else {
+                core.error("L3_E2E_ASSERTION_FAILURE: inspect the failing assertion and API response before attributing a code defect.");
+              }
+              throw failure;
+            }
             core.info('PASS: disposable branches and test commit were created and deleted; main SHA remained unchanged.');
             if (prPolicyBlocked) core.warning('PR create/close E2E remains unverified until the repository Actions setting is enabled.');
             else core.info('PASS: disposable PR was created, verified open/unmerged, and closed.');
@@ -557,7 +568,18 @@ jobs:
                 if (mainAfter !== mainBefore) failure = failure || new Error(`main changed during merge E2E: ${mainBefore} -> ${mainAfter}`);
               } catch (error) { failure = failure || error; }
             }
-            if (failure) throw failure;
+            if (failure) {
+              const status = Number(failure.status || failure.response?.status || 0);
+              const code = String(failure.code || "");
+              if (status === 429 || status >= 500 || ["ECONNRESET", "ETIMEDOUT", "ENOTFOUND", "ECONNREFUSED", "EAI_AGAIN"].includes(code)) {
+                core.error(`EXTERNAL_SERVICE_UNAVAILABLE: GitHub API E2E dependency failed (status=${status || "network"}, code=${code || "unknown"}).`);
+              } else if (status === 401 || status === 403) {
+                core.error(`ENVIRONMENT_BLOCKED: GitHub API E2E permission/authentication failure (status=${status}).`);
+              } else {
+                core.error("L3_E2E_ASSERTION_FAILURE: inspect the failing assertion and API response before attributing a code defect.");
+              }
+              throw failure;
+            }
             core.info('PASS: main SHA unchanged; disposable Worker merge refs cleaned.');
 
   l4-device-matrix:
@@ -720,6 +742,16 @@ jobs:
             /tmp/pages-preview-deploy.log
           if-no-files-found: warn
           retention-days: 7
+
+      - name: Classify L4 failure without masking the original failure
+        if: failure()
+        shell: bash
+        run: |
+          if [ -f /tmp/pages-preview-deploy.log ] && grep -Eiq 'HTTP[^0-9]*5[0-9][0-9]|(^|[^0-9])429([^0-9]|$)|ECONNRESET|ETIMEDOUT|ENOTFOUND|ECONNREFUSED|EAI_AGAIN' /tmp/pages-preview-deploy.log; then
+            echo "EXTERNAL_SERVICE_UNAVAILABLE: Preview deployment returned a transient service/network failure." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "L4_FAILURE_REQUIRES_LOG_TRIAGE: browser, UI assertion, Preview or runner failure; do not classify as PASS or assume a code defect without the failed-step log." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   l4-environment-blocked:
     name: L4 explicitly blocked by dependency installation freeze
