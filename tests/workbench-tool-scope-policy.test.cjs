@@ -1309,3 +1309,38 @@ test('FSP-055: Wiki search emits parent-node claims bound to the exact source sp
   assert.ok(docsSearch.includes('kind: String(h.type || "").toLowerCase() === "wiki" ? "wiki_node" : "drive_file"'));
   assert.ok(docsSearch.includes('String(h.space_id || "")'));
 });
+
+
+test('TSP-032: an absent KV binding is an expected isolated environment and does not become a storage outage', async () => {
+  const source = sourceBetween('async function codeWorkflowContext(', '\\nasync function codeVerifyStart');
+  const sandbox = {
+    String, URL, Date, JSON, Object, Array, Number, RegExp,
+    codeVerifyRef: value => typeof value === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(value) && !value.includes('..') ? value : null,
+    codeRepoOk: (_env, repo) => repo === 'owner/repo',
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '').trim()) ? String(value).trim() : '',
+    codeNewTaskId: () => 'task-generated123',
+    workbenchPolicyDecision: () => ({ ok: true, scope: { access: 'write' } })
+  };
+  vm.runInNewContext(source + '\\nglobalThis.resolve = codeWorkflowContext;', sandbox);
+  const result = await sandbox.resolve({}, 'user-1', { repo: 'owner/repo', ref: 'code/legacy-branch' });
+  assert.equal(result.ok, true);
+  assert.equal(result.task_id, 'task-generated123');
+});
+
+test('TSP-033: an explicit task binding still requires persisted task state when KV is absent', async () => {
+  const source = sourceBetween('async function codeWorkflowContext(', '\\nasync function codeVerifyStart');
+  const sandbox = {
+    String, URL, Date, JSON, Object, Array, Number, RegExp,
+    codeVerifyRef: value => typeof value === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(value) && !value.includes('..') ? value : null,
+    codeRepoOk: (_env, repo) => repo === 'owner/repo',
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '').trim()) ? String(value).trim() : '',
+    codeNewTaskId: () => 'task-generated123',
+    workbenchPolicyDecision: () => ({ ok: true, scope: { access: 'write' } }),
+    codeTaskLoad: async () => null
+  };
+  vm.runInNewContext(source + '\\nglobalThis.resolve = codeWorkflowContext;', sandbox);
+  const result = await sandbox.resolve({}, 'user-1', { repo: 'owner/repo', ref: 'code/task-branch', task_id: 'task-abcdefgh1234' });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+  assert.match(result.msg, /服务端授权绑定/);
+});
