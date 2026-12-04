@@ -16,7 +16,7 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        node -e "if (process.versions.node.split('.')[0] !== '22') { console.error('BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: runner Node 22 is unavailable; no runtime installation is permitted.'); process.exit(78); }"
+        node -e "if (process.versions.node.split('.')[0] !== '22') { console.error('ENVIRONMENT_BLOCKED: runner Node 22 is unavailable; no runtime installation was attempted.'); process.exit(78); }"
     - name: Restore prepared Node tooling
       id: node-cache
       uses: actions/cache@v4
@@ -28,11 +28,11 @@ runs:
       run: |
         set -euo pipefail
         if [ "${{ inputs.wrangler }}" = "true" ] && [ ! -x ./node_modules/.bin/wrangler ]; then
-          echo "::error::BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: prepared Wrangler cache is missing. Run the separately authorized installation-environment-prepare workflow first."
+          echo "::error::ENVIRONMENT_BLOCKED: prepared Wrangler cache is missing; no installation was attempted. Run the separately authorized installation-environment-prepare workflow first."
           exit 78
         fi
         if [ "${{ inputs.playwright }}" = "true" ] && [ ! -x ./node_modules/.bin/playwright ]; then
-          echo "::error::BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: prepared Playwright package is missing."
+          echo "::error::ENVIRONMENT_BLOCKED: prepared Playwright package is missing; no installation was attempted."
           exit 78
         fi
     - name: Restore prepared Playwright browser cache
@@ -52,7 +52,7 @@ runs:
         const { chromium, webkit } = require('@playwright/test');
         for (const browser of [chromium, webkit]) {
           if (!fs.existsSync(browser.executablePath())) {
-            console.error('BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: prepared Playwright browser cache is incomplete.');
+            console.error('ENVIRONMENT_BLOCKED: prepared Playwright browser cache is incomplete; no installation was attempted.');
             process.exit(78);
           }
         }
@@ -62,7 +62,7 @@ runs:
           [ -n "$executable" ] || continue
           libs="$(ldd "$executable" 2>/dev/null | awk '/not found/ {print $1}')"
           if [ -n "$libs" ]; then
-            echo "::error::BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: runner image lacks browser libraries for $executable: $libs"
+            echo "::error::ENVIRONMENT_BLOCKED: runner image lacks browser libraries for $executable: $libs"
             missing=1
           fi
         done < <(find ~/.cache/ms-playwright -type f \( -name chrome -o -name MiniBrowser \))

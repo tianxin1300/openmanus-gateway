@@ -165,7 +165,7 @@ test('test-project gates artifact upload and generated PR content on the canary 
   const upload = source.indexOf('- name: Upload Playwright reports and screenshots');
   assert.ok(artifactScan >= 0 && upload > artifactScan, 'artifact scan must precede upload');
   const scanStep = source.slice(artifactScan, upload);
-  assert.ok(scanStep.includes("if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}"),
+  assert.ok(scanStep.includes("if: ${{ always() && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && needs.fast-validation.outputs.l4_required == 'true' }}"),
     'artifact scan must run only when same-repository PR E2E outputs exist');
   assert.match(source.slice(upload, upload + 500), /steps\.scan-artifacts\.outputs\.safe == 'true'/);
   const scanBlock = source.slice(artifactScan, upload);
@@ -177,7 +177,7 @@ test('test-project gates artifact upload and generated PR content on the canary 
   const prCheck = source.indexOf('prTitle.includes(canary) || prBody.includes(canary)');
   const prCreate = source.indexOf('github.rest.pulls.create', prCheck);
   assert.ok(prCheck >= 0 && prCreate > prCheck, 'generated PR title/body must be scanned before API publication');
-  const testCapture = source.indexOf('npm test > "$TEST_OUTPUT" 2>&1');
+  const testCapture = source.indexOf("TEST_OUTPUT=/tmp/l1-unit-tests.log");
   const testScan = source.indexOf('node scripts/secret-canary-scan.mjs --paths "$TEST_OUTPUT"', testCapture);
   const testPrint = source.indexOf('cat "$TEST_OUTPUT"', testScan);
   assert.ok(testCapture >= 0 && testScan > testCapture && testPrint > testScan, 'test stdout/stderr must be scanned before printing');

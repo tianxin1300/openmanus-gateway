@@ -329,7 +329,7 @@ test('ACCEPTANCE PLAYWRIGHT-DEPS-01: browser runtime libraries are fail-closed v
   assert.doesNotMatch(workflow, /npx playwright install/);
   // The shared action verifies runner image libraries and blocks (exit 78) instead of installing.
   assert.match(action, /ldd "\$executable" 2>\/dev\/null \| awk '\/not found\/ \{print \$1\}'/);
-  assert.match(action, /BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: runner image lacks browser libraries/);
+  assert.match(action, /ENVIRONMENT_BLOCKED: runner image lacks browser libraries/);
   assert.match(action, /\[ "\$missing" -eq 0 \] \|\| exit 78/);
   assert.match(action, /-name chrome -o -name MiniBrowser/);
   // Actual launch smoke coverage remains, running against prepared Chromium.
