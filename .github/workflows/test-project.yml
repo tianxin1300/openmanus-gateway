@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   installation-freeze-status:
-    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.GLOBAL_INSTALLATION_FREEZE != 'false' }}
+    if: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/code/workbench-acceptance-phase1-20261128')) && vars.GLOBAL_INSTALLATION_FREEZE != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - name: Report frozen installation state
@@ -143,7 +143,7 @@ jobs:
   test:
     name: browser and GitHub API E2E (prepared environment only)
     needs: fast-validation
-    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
+    if: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/code/workbench-acceptance-phase1-20261128')) && vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:

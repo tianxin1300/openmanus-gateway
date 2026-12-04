@@ -43,6 +43,10 @@ test('consumer workflows restore a shared prepared cache and never install brows
   assert.ok(testProject.includes('npm run build'));
   assert.match(testProject, /name: browser and GitHub API E2E \(prepared environment only\)/);
   assert.match(testProject, /vars\.GLOBAL_INSTALLATION_FREEZE == 'false'/);
+  assert.ok(testProject.includes("github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/code/workbench-acceptance-phase1-20261128'"),
+    'the existing manual Workbench GitHub API E2E trigger must remain supported');
+  assert.ok(testProject.includes('GitHub branch and pull-request lifecycle E2E'));
+  assert.ok(testProject.includes('Workbench merge transaction GitHub API E2E'));
   assert.doesNotMatch(verifyProject, /if: \$\{\{ vars\.GLOBAL_INSTALLATION_FREEZE == 'false' \}\}/,
     'dependency-free targeted verification must remain available during the installation freeze');
   assert.match(verifyProject, /No package installation is required; tests use Node built-ins/);
