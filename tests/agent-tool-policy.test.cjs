@@ -121,7 +121,7 @@ test('TOOL-POLICY-007: runtime executor blocks side effects for malformed and un
     fsOwns: async () => true,
     fsToolRun: async (cx, tool, args) => tool.run(cx, args)
   };
-  vm.runInNewContext(sharedSource + '\n' + worker.slice(start, execEnd) + '\nglobalThis.exec = fsAgentExec;', sandbox);
+  vm.runInNewContext(sharedSource + '\n' + schemaSource + '\n' + worker.slice(start, execEnd) + '\nglobalThis.exec = fsAgentExec;', sandbox);
   const cx = {
     env: {}, msg: {}, writeN: 0,
     chat, memoryUser: principal, openId: '', feishuIdentityBound: false,
