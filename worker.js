@@ -10316,13 +10316,15 @@ function fsToolArgsValidate(tool,args){
   if(missing.length)return{ok:false,reason:"required_args_missing",fields:missing};
   if(schema.anyOf&&!schema.anyOf.some(k=>Object.prototype.hasOwnProperty.call(args,k)))return{ok:false,reason:"required_arg_group_missing",fields:schema.anyOf};
   if(tool.name==="read_drive_file"&&args.file_token&&!Object.prototype.hasOwnProperty.call(args,"type"))return{ok:false,reason:"required_args_missing",fields:["type"]};
+  if(tool.name==="my_drive"&&args.file_token&&!Object.prototype.hasOwnProperty.call(args,"type"))return{ok:false,reason:"required_args_missing",fields:["type"]};
   for(const key of keys){
     const value=args[key],type=schema.fields[key]; let valid=false;
     if(value===null||value===undefined)return{ok:false,reason:"arg_null",fields:[key]};
-    if(type==="string")valid=typeof value==="string";
+    if(schema.required.includes(key)&&typeof value==="string"&&!value.trim())return{ok:false,reason:"required_arg_empty",fields:[key]};
+    if(type==="string")valid=typeof value==="string"&&value.length<=12000;
     else if(type==="positiveInteger")valid=Number.isSafeInteger(value)&&value>0;
     else if(type==="stringArray")valid=Array.isArray(value)&&value.length>0&&value.length<=50&&value.every(x=>typeof x==="string"&&x.trim().length>0&&x.length<=512);
-    else if(type==="tableSelection")valid=value==="all"||(typeof value==="string"&&value.trim().length>0)||(Array.isArray(value)&&value.length>0&&value.length<=50&&value.every(x=>typeof x==="string"&&x.trim().length>0));
+    else if(type==="tableSelection")valid=value==="all"||(typeof value==="string"&&value.trim().length>0&&value.length<=256)||(Array.isArray(value)&&value.length>0&&value.length<=50&&value.every(x=>typeof x==="string"&&x.trim().length>0&&x.length<=256));
     else if(type.startsWith("enum:"))valid=typeof value==="string"&&type.slice(5).split("|").includes(value);
     if(!valid)return{ok:false,reason:"arg_type_or_value_invalid",fields:[key]};
   }
