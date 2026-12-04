@@ -59,3 +59,9 @@ test('EGRESS-004: reserved IPv4, IPv6 and IPv4-mapped IPv6 literals are rejected
   for (const host of ['8.8.8.8','1.1.1.1','2606:4700:4700::1111','2001:4860:4860::8888'])
     assert.equal(sandbox.isPrivate(host), false, host + ' must remain public');
 });
+
+test('EGRESS-005: Baidu diagnostics never forward BAIDU_MAP_AK to Jina', () => {
+  const source = sliceBetween('async function baiduDiag(', '\nasync function cMapCore(');
+  assert.doesNotMatch(source, /r\\.jina\\.ai/i);
+  assert.match(source, /第三方中转探针已禁用/);
+});
