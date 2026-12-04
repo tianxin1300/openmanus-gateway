@@ -34,7 +34,7 @@ test('P2-OVERVIEW-001: project overview reads the complete safe file tree and ex
   const files = ['README.md', 'package.json', 'src/main.js', 'src/routes/api.js', 'tests/app.test.js', '.env', 'secrets/prod.json', 'certs/client.pem'];
   const result = await api.codeProjectOverview(
     { CODE_REPOS: 'owner/app' }, 'owner/app', 'main', { ok: true, files },
-    async (_env, _user, _repo, file) => {
+    async (_env, _repo, file) => {
       reads.push(file);
       if (file === 'README.md') return { ok: true, exists: true, text: '# App\n\nA workflow automation service for project delivery.' };
       if (file === 'package.json') return { ok: true, exists: true, text: '{"name":"app","description":"A project delivery service","scripts":{"test":"node --test","build":"node build.js"},"dependencies":{"hono":"^4.0.0"}}' };
