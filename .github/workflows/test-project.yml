@@ -585,7 +585,7 @@ jobs:
   l4-device-matrix:
     name: L4 browser, device and isolated preview matrix
     needs: fast-validation
-    if: ${{ always() && needs.fast-validation.outputs.l4_required == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
+    if: ${{ always() && needs.fast-validation.outputs.l4_required == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -752,13 +752,3 @@ jobs:
           else
             echo "L4_FAILURE_REQUIRES_LOG_TRIAGE: browser, UI assertion, Preview or runner failure; do not classify as PASS or assume a code defect without the failed-step log." >> "$GITHUB_STEP_SUMMARY"
           fi
-
-  l4-environment-blocked:
-    name: L4 explicitly blocked by dependency installation freeze
-    needs: fast-validation
-    if: ${{ always() && needs.fast-validation.outputs.l4_required == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.GLOBAL_INSTALLATION_FREEZE != 'false' }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Record L4 dependency-freeze block
-        run: |
-          echo "DEPENDENCY_FREEZE_BLOCKED: L4 requires prepared browser and preview tooling; no installation was attempted." >> "$GITHUB_STEP_SUMMARY"

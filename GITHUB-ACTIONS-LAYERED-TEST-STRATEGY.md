@@ -29,7 +29,7 @@
 
 - Build 开关独立于测试分层；本轮不启用 Build。
 - 全局依赖安装冻结独立于 Actions；可使用 runner 已提供的 Node 环境运行无需安装的测试。
-- 浏览器、Preview、真实 Runtime、Cloudflare 资源等环境不可用时，记录准确阻塞类别和原始证据，不得把 L3/L4 伪装成通过。
+- 浏览器、Preview、真实 Runtime、Cloudflare 资源等环境不可用时，记录准确阻塞类别和原始证据，不得把 L3/L4 伪装成通过。Preview 是正常的隔离验收能力，允许在临时分支部署；安装冻结只禁止安装，不禁止使用已经准备好的 Wrangler/Playwright。
 - L1/L2 不依赖 L3/L4 才能启动；某一层阻塞不能停止其他可执行层。
 
 ## 5. 验收证据字段
@@ -39,10 +39,11 @@
 
 ## 6. L3 / L4 独立性
 - L3 GitHub 生命周期与合并 API E2E 独立于 L4 浏览器/Preview 环境；L4 缺少浏览器缓存、Preview 凭据或依赖安装冻结时，不得阻断 L3。
-- L4 仅在 UI/设备/浏览器范围受影响且准备环境允许时执行；普通 Workbench 服务端策略改动不自动触发设备矩阵；受依赖冻结时单独记录 DEPENDENCY_FREEZE_BLOCKED，不把它记为 L3 或 L1/L2 失败。
+- L4 仅在 UI/设备/浏览器范围受影响时执行；普通 Workbench 服务端策略改动不自动触发设备矩阵。L4 先检查已有 Wrangler、Playwright 与浏览器缓存：准备完整就部署隔离 Preview 并执行设备测试；缺失且不允许安装时记录 ENVIRONMENT_BLOCKED，不将其伪装成代码失败或 PASS。
 - 当前工作流中的 L3 E2E 覆盖 GitHub 生命周期与合并 API；不能将其夸大为已覆盖完整产品任务链。完整输入→规划→执行→审查→交付链路仍需由对应真实任务 E2E 证据证明。
 
-## 7. Cloudflare Pages Git 集成边界
-- Cloudflare Pages GitHub App 会独立监听分支 push；GitHub Actions 内的 if 条件无法拦截它。
-- 本工作线的后续提交统一使用 commit message 前缀 [CF-Pages-Skip]，避免自动触发 Cloudflare Pages Preview；GitHub Actions PR 检查仍按 PR 事件正常执行。
-- 如需全局暂停自动 Preview，应在 Cloudflare Pages Settings > Build > Branch control 中将 Preview branch 设为 None；这属于 Cloudflare 项目设置，不由本工作流 YAML 控制。
+## 7. Cloudflare Pages Preview 边界
+- 临时分支的隔离 Preview 是正常开发与验收能力，允许按 L4 影响范围部署；不得将 Preview 误解为生产部署。
+- Cloudflare Pages Git 集成可能独立监听分支 push；GitHub Actions 内的 if 条件不能控制 Cloudflare Pages Git 集成。
+- 本工作流也保留 Wrangler 显式部署隔离 Preview 的步骤，部署分支必须使用非 main 的临时名称，并验证返回的唯一部署 URL。
+- 不假定任何 commit message 前缀能够跳过 Cloudflare Pages 自动 Preview；若需要避免重复 Preview，应依据 Cloudflare Pages 当前项目配置与实际部署证据调整，而不是使用未经验证的前缀。

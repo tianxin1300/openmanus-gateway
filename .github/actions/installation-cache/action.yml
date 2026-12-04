@@ -16,7 +16,7 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        node -e "if (process.versions.node.split('.')[0] !== '22') { console.error('BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: runner Node 22 is unavailable; no runtime installation is permitted.'); process.exit(78); }"
+        node -e "if (process.versions.node.split('.')[0] !== '22') { console.error('ENVIRONMENT_BLOCKED: runner Node 22 is unavailable; no runtime installation was attempted.'); process.exit(78); }"
     - name: Restore prepared Node tooling
       id: node-cache
       uses: actions/cache@v4
