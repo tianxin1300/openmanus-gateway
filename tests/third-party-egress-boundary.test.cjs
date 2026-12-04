@@ -99,7 +99,7 @@ test('EGRESS-008: Wrangler declares the Cloudflare Gateway VPC egress binding', 
 
 
 test('EGRESS-009: the shared egress adapter forces manual redirects even if a caller requests automatic following', async () => {
-  const helper = sliceBetween('async function rpEgressFetch(', '\\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const helper = sliceBetween('async function rpEgressFetch(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
   const sandbox = { Object, Error };
   vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
   let received;
