@@ -404,6 +404,7 @@ test('TSP-023: Workbench file reads use the allowlisted redirect-safe GitHub API
   const sandbox = {
     String, Uint8Array, TextDecoder, atob,
     codeRepoOk: (_env, repo) => repo === 'owner/repo',
+    codeRepoReadAccess: async (_env, user, repo) => user === 'owner' && repo === 'owner/repo' ? { ok: true } : { ok: false, status: 403 },
     codePathOk: path => typeof path === 'string' && !!path,
     codePathProtected: path => path === '.env',
     codeVerifyRef: ref => ref === 'main',
@@ -414,12 +415,12 @@ test('TSP-023: Workbench file reads use the allowlisted redirect-safe GitHub API
     }
   };
   vm.runInNewContext(source + '\nglobalThis.readFile = codeGetFile;', sandbox);
-  const allowed = await sandbox.readFile({ GH_PAT: 'configured' }, 'owner/repo', 'src/app.js', 'main');
+  const allowed = await sandbox.readFile({ GH_PAT: 'configured', CODE_OWNER: 'owner', CODE_REPOS: 'owner/repo' }, 'owner/repo', 'src/app.js', 'main', 'owner');
   assert.equal(allowed.ok, true);
   assert.equal(allowed.text, 'hello');
   assert.equal(calls, 1);
   assert.equal(target, 'https://api.github.com/repos/owner/repo/contents/src/app.js?ref=main');
-  const denied = await sandbox.readFile({ GH_PAT: 'configured' }, 'attacker/repo', 'src/app.js', 'main');
+  const denied = await sandbox.readFile({ GH_PAT: 'configured', CODE_OWNER: 'owner', CODE_REPOS: 'owner/repo' }, 'attacker/repo', 'src/app.js', 'main', 'owner');
   assert.equal(denied.ok, false);
   assert.equal(calls, 1);
 });
