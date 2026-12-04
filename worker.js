@@ -10271,10 +10271,18 @@ function fsToolPolicyCheck(tool, args, cx, mode) {
     return { ok: false, reason: "drive_folder_not_selected_from_current_session" };
   }
   if (tool.name === "read_minutes") {
-    const url = String(args.url || "").trim(), token = String(args.minute_token || "").trim() ||
-      ((/\/minutes\/([A-Za-z0-9]+)/.exec(url) || [])[1] || "");
-    const userLink = !!(url && cx.linkUrl && cx.linkUrl === url && cx.link);
-    if (url && !token && !userLink) {
+    const url = String(args.url || "").trim();
+    const suppliedToken = String(args.minute_token || "").trim();
+    // Match the executor's URL precedence: a /minutes/<token> URL overrides minute_token.
+    // Reject mixed arguments rather than authorizing one token and fetching another.
+    const urlToken = ((/\/minutes\/([A-Za-z0-9_-]+)/.exec(url) || [])[1] || "");
+    if (urlToken && suppliedToken && urlToken !== suppliedToken) {
+      return { ok: false, reason: "minute_token_url_mismatch" };
+    }
+    const token = urlToken || suppliedToken;
+    // A user message link grants authority only when it is itself a parseable minute link.
+    const userLink = !!(urlToken && url && cx.linkUrl && cx.linkUrl === url && cx.link);
+    if (url && !urlToken && !token) {
       return { ok: false, reason: "minute_not_supplied_by_user_or_selected_from_current_chat" };
     }
     if (token && !userLink) hasResource("feishu_minute", token, "minute_token");
