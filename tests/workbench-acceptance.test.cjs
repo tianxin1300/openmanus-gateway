@@ -1636,7 +1636,7 @@ test('ACCEPTANCE WORKBENCH-CAS-CONFLICT-01: GitHub 422 non-fast-forward is surfa
     codeVerifyRef: x => x,
     codePathOk: () => true
   });
-  const result = await merge({ KV: { get: async () => ({ repo, branch: 'code/p', baseBranch: 'main', baseCommit: 'a'.repeat(40), project: 'p' }) } }, 'actor', { repo, branch: 'code/p' });
+  const result = await merge({ KV: { get: async () => ({ repo, branch: 'code/p', task_id: 'task-acceptance-cas01', baseBranch: 'main', baseCommit: 'a'.repeat(40), project: 'p' }) } }, 'actor', { repo, branch: 'code/p', task_id: 'task-acceptance-cas01' });
   assert.equal(result.ok, false);
   assert.equal(result.conflict, true);
   assert.match(result.msg, /Update is not a fast forward/);
