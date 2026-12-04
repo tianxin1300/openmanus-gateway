@@ -2124,3 +2124,23 @@ For all ongoing Workbench audits and development tasks, intentionally disabled/d
 - Existing GitHub Connector, repository permissions and documented PR #77 Relay path must be checked before claiming there is no access/connector.
 
 Every blocker report must cite its current repository source/evidence, identify the affected L0-L4 acceptance level, and state what independent work continues. Reopen a resolved/deferred blocker only with new evidence. Skipped remote checks remain NOT VERIFIED, never PASS, but do not stop lower-level work. This clarification does not close any Workbench audit item by itself.
+
+
+## 2026-12-05 — PR #399 Tool Policy Audit continuation
+
+Exact tested code/test SHA: `0ecf337d34e6fa698b77168d84e7f5c5ab15e20d`.
+
+- L1 [Run 47433514871](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47433514871): **947/947 PASS, 0 failed**.
+- L2: `NOT_REQUIRED`.
+- L3 [Run 47433858510](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47433858510): **PASS** for GitHub branch/PR lifecycle and Workbench merge transaction, including non-fast-forward CAS rejection, preservation of the competing commit, and disposable resource cleanup. Main SHA remained unchanged.
+- L4: `SKIPPED`. No install, Build, Preview, Worker deployment, or production operation.
+
+Code changes on this SHA:
+- All 27 registered FS_TOOLS now require an explicit typed argument schema; missing schema is denied with `tool_schema_missing`, with no fallback to parsing parameter prose. Current tool arguments are flat; nested object arguments are not present.
+- Task-bound workflow resolution distinguishes task-record KV read failure (503) from missing task state/absent binding (fail closed). TSP-030..034 pass.
+- Read-only `/api/code/file` and `/api/code/tree` remain authenticated, repository-allowlisted, protected-path-filtered read-only context endpoints, separate from task-manifest-bound writes.
+- The no-task-ID legacy workflow path remains owner-confirmed and explicitly confirmed; it is not counted as task-bound authorization.
+
+The designated L3 branch was temporarily pointed to the tested SHA under prior authorization and restored to original SHA `7631a8a1655df2db804bdc7fa744bae9169ddf40`.
+
+**Workbench hard-constraint item 3 remains OPEN.** DNS rebinding/connection-time egress, provider-side screenshot fetch behavior, and real isolated Cloudflare Worker runtime bypass evidence remain outstanding. PR #399 remains Draft/unmerged.
