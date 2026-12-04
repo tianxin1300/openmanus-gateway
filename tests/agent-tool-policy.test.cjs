@@ -305,7 +305,7 @@ test('TOOL-SCHEMA-001: registered FS_TOOLS have executable typed schemas with re
   const sandbox = { Object, Array, Number, String };
   vm.runInNewContext(worker.slice(start, end) + '\nglobalThis.validate = fsToolArgsValidate; globalThis.schemas = FS_TOOL_ARGUMENT_SCHEMAS;', sandbox);
   const toolsStart = worker.indexOf('const FS_TOOLS =');
-  const registeredNames = [...worker.slice(toolsStart, start).matchAll(/name:\\s*"([^"]+)"/g)].map(match => match[1]);
+  const registeredNames = [...worker.slice(toolsStart, start).matchAll(/name:\s*"([^"]+)"/g)].map(match => match[1]);
   const schemaNames = Object.keys(sandbox.schemas).sort();
   assert.deepEqual(schemaNames, registeredNames.slice().sort(), 'every registered production tool must have exactly one typed schema');
   for (const name of registeredNames) assert.ok(sandbox.schemas[name], name + ' schema must exist');
