@@ -1621,5 +1621,5 @@ test('TSP-039: every temporary branch deletion is constrained to an allowlisted 
   const accepted = await sandbox.deleteBranch({}, 'owner/repo', 'code/task-123');
   assert.equal(accepted.ok, true);
   assert.equal(githubCalls, 1);
-  assert.match(lastUrl, /owner\\/repo\\/git\\/refs\\/heads\\/code\\/task-123$/);
+  assert.equal(lastUrl, 'https://api.github.test/repos/owner/repo/git/refs/heads/code/task-123');
 });
