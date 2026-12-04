@@ -65,6 +65,6 @@ test("unknown changes fall back to the full Node test set", async () => {
 
 test("empty diff falls back to the full Node test set", async () => {
   const plan = await buildTestPlan({ changed: [], allTests });
-  assert.deepEqual(plan.l1Files, allTests);
+  assert.deepEqual(plan.l1Files, [...allTests].sort());
   assert.equal(plan.l3Required, true);
 });
