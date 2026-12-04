@@ -99,3 +99,17 @@ Use this compact template in PR descriptions or handoff notes:
 - Authorization / safety boundary:
 - Remaining gaps:
 - Next action / owner:
+
+
+## 10. Mandatory anti-regression execution preflight
+
+Before declaring any dependency, permission, connector, build, KV, Durable Objects, Preview, network or remote-runtime issue a blocker, the agent MUST reconcile it against the current repository contract and prior evidence.
+
+- Read the current branch's `AGENTS.md`, `PROJECT-MEMORY.md`, `AGENT-CONTINUITY-AND-HANDOFF.md`, `ACCEPTANCE.md`, the owning audit/architecture document, and the target PR's current head before acting. Do not rely on remembered summaries when repository state can be checked.
+- Maintain a blocker ledger with: exact dependency/capability, current status (available / intentionally disabled / deferred to L3-L4 / genuinely unavailable), authoritative document/evidence, affected acceptance level, and independently executable next action.
+- A condition already documented as intentionally disabled or deferred is NOT a new blocker. Do not ask the user to restore it, repeat that it is unavailable, or gate L0-L2 work on it.
+- In particular, disabled Cloudflare Workers Builds means no Worker build/deployment should be triggered. Missing KV/DO bindings in local or isolated development are expected when those remote resources are deferred. Use deterministic local fakes/adapters for L0-L1 semantics. Distinguish this from a configured KV binding whose read/write operation fails: test that failure separately where applicable. Neither case authorizes claiming remote runtime success.
+- Discover and use existing authorized GitHub connectors, repository permissions and the documented Relay path before claiming there is no connector or permission. If an action is genuinely unavailable, show the exact failed capability and continue all independent work.
+- Separate implementation progress from verification levels: L0/L1 local and mock evidence, L2 provider integration, L3 isolated remote runtime, L4 production. A blocked higher level does not stop lower independent levels. Never relabel missing/skipped remote evidence as PASS.
+- Before every user-facing blocker report, re-check whether the same blocker and workaround are already recorded. Reopen it only with new evidence that changes its status.
+- Do not repeat already-passed tests without a code/test/environment change or a documented reason. Do not create new documentation as a substitute for implementing the owning audit item.
