@@ -410,3 +410,9 @@ PR #431 已合并至 main（736ba97b33f962ff1d9cafa81278e0626d8eb853）。零 Jo
 - Run `47390649706` on SHA `3fcf51b1f55e193cd5fa3349e874f8810422c6e2`: 905/906 L1 tests passed; the only failure was TASK-WORKFLOW-07's new regex assertion, which had one extra escaping layer. The full log confirmed the Worker call sites had the correct explicit operation strings; the test expression was corrected without changing runtime behavior.
 - The prior three failures (FSP-024, FSP-041, FSP-042) passed after the focused fixes. L2 was NOT_REQUIRED; L3/L4 were skipped by the workflow_dispatch branch conditions. No Build, dependency installation, Preview or deployment ran.
 - Revalidation is pending on the next exact full SHA. Item 3 remains open.
+
+### 2026-12-05 — PR #399 exact-head L1 recovery
+
+- Run `47390875115` on exact full SHA `17625aab1a30b8f0150b8e1ecdfe57677941cb03`: **906/906 L1 PASS, 0 failed**. The planner selected 49 L1 test files; the run output confirms all 906 tests passed.
+- L2: `NOT_REQUIRED` (planner selected no affected L2 files; no L2 test execution is claimed). L3 and L4 were skipped by this workflow_dispatch run's branch-specific conditions. Installation-freeze status job was skipped; no install, Build, Preview, Worker deployment or production operation ran.
+- This confirms the shared evaluator implementation against the current code/test SHA, but does not close item 3. Because `worker.js` changed, a pull_request-event run is still needed for the applicable L3 GitHub lifecycle E2E; no real Worker runtime bypass proof is claimed.
