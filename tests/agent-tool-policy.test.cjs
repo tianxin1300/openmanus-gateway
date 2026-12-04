@@ -268,3 +268,28 @@ test('TOOL-POLICY-014: destructive Workbench surfaces and completion call the sh
   assert.match(worker.slice(worker.indexOf('async function codeConfirm('), worker.indexOf('\nfunction ', worker.indexOf('async function codeConfirm('))), /codeWorkbenchPolicyEvaluate/);
   assert.match(worker.slice(worker.indexOf('async function codeRollbackUnlocked('), worker.indexOf('\nasync function codeRollback(')), /workbenchPolicyDecision/);
 });
+
+test('TOOL-POLICY-015: persisted task manifest cannot be overridden by a caller-supplied manifest', () => {
+  const source = worker.slice(worker.indexOf('function workbenchPolicyScopeResolve('), worker.indexOf('\nfunction codeTaskMatches('));
+  const sandbox = {
+    String, Object, Array, Set, JSON,
+    codeTaskId: value => String(value || '').trim() || null,
+    codeTaskManifestNormalize: value => value && Array.isArray(value.allowed_paths) ? value : null,
+    codePathOk: value => typeof value === 'string' && value.length > 0,
+    codePathProtected: value => value === '.env'
+  };
+  vm.runInNewContext(source + '\nglobalThis.evaluateTask = codeWorkbenchPolicyEvaluate;', sandbox);
+  const taskRecord = {
+    owner_user: 'user-1', repo: 'owner/repo', task_id: 'task-12345678',
+    task_manifest: { version: 1, base_ref: 'main', allowed_paths: ['worker.js'] },
+    checkpoint: { version: 1, branch: 'code/task-1', base_ref: 'main', base_sha: 'a'.repeat(40), files: { 'worker.js': { base_blob_sha: 'b'.repeat(40) } } }
+  };
+  const result = sandbox.evaluateTask({
+    operation: 'workbench.branch.save_file', user: 'user-1', repo: 'owner/repo', ref: 'code/task-1',
+    taskId: 'task-12345678', taskRecord,
+    manifest: { version: 1, base_ref: 'main', allowed_paths: ['tests/escape.js'] },
+    paths: ['tests/escape.js'], requireCheckpointPaths: false
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'workbench_task_manifest_binding_mismatch');
+});
