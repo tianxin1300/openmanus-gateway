@@ -1972,3 +1972,25 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - **实施核销顺序：** 先做实现入口/分支去重映射，再完成 P0 事件契约与 ID 贯穿、服务端状态机、审批绑定、fail-closed、拒绝/失败/取消记录及反绕过测试；随后完成 Workbench 端到端试点，再逐入口扩展 Orchestrator、Model/Runtime、Tool Hub、Workflow 与 Knowledge。
 - **边界：** 本次仅文档认知同步，不新增或改变 Workbench 14 项、Workbench 十项硬约束、AgentOS UCK 的验收分母；不表示代码、测试、真实运行、合并或生产部署完成。
 - **验收纪律：** 必须以 main 基线 SHA、实现映射、唯一整改 PR、当前 head 完整 SHA、Actions Run/Job、真实 Preview/Runtime、审批记录和 merge SHA 逐阶段核销。旧 SHA、Mock、SKIPPED、文档描述均不算通过。
+
+
+## 2026-12-04 — 构建禁用与阻碍清理结果（状态覆盖记录）
+
+**执行约束：** 用户已明确禁用构建。后续不再要求用户重申，不将关闭构建列为待办，不擅自触发构建/部署 workflow；必须构建的验收项保持受限/未验收。独立 Preview、Workers Build、生产构建和生产部署须分别描述，不能混称。全局依赖安装冻结另行生效，安装型验证标记 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`，不得计 PASS。
+
+**本轮已完成且可复用的阻碍清理成果（基线 main SHA `998283bf28118d6bb8a95ea8d85b3e54d7331ea7`）：**
+- PR #420：同 SHA active-run 去重已合并。
+- PR #421：冻结期减少无效自动 runner、限制 diag 自动触发已合并。
+- PR #422：全仓 workflow/composite action 安装冻结库存回归测试已合并。
+- PR #423：八个 P0 横切维度映射入权威架构文档，未重置既有验收分母。
+- PR #425：apply-v105 直接写 main 风险已整改，改为隔离候选分支 + PR + 受控 Relay；merge SHA `324861792129c31280dcd2e218af595a506642a2`。
+- PR #426/#427：整改与真实 Relay 证据已同步文档；PR #427 merge SHA `998283bf28118d6bb8a95ea8d85b3e54d7331ea7`。
+- Relay 真实证据：PR #77 comment `7399845349` → Relay Run `47257681783`（HTTP 204）→ test-project Run `47257702595`（823/823 Node tests通过）。
+
+**尚未核销，禁止报完成：**
+- PR #424 Relay concurrency 修复因 Cloudflare Workers Build 失败未合并。
+- `workbench-e2e-manual-trigger.yml` 仍有固定 Workbench branch 的 direct dispatch 旁路；冻结 workflow 名单未确认前不修改。
+- apply-v105 合并后首次真实 workflow_dispatch 尚未执行；独立 Relay 冒烟不等于该 workflow 自身闭环。
+- KV/DO 真实资源启用与远程验收延后至整体架构接近闭环；开发期采用可替换 Adapter/本地模拟，不得把模拟验收当真实资源验收。
+
+详细映射与边界见 [CORE-CAPABILITY-ARCHITECTURE.md 第 16 节](./CORE-CAPABILITY-ARCHITECTURE.md#16-2026-12-04--构建禁用状态与项目阻碍清理成果权威补充)。
