@@ -1418,7 +1418,8 @@ async function codeCompleteSuggestion(env, user, body = {}) {
   const cursor = Number(body.cursor);
   const selectionStart = Number.isInteger(Number(body.selection_start)) ? Number(body.selection_start) : cursor;
   const selectionEnd = Number.isInteger(Number(body.selection_end)) ? Number(body.selection_end) : cursor;
-  if (!codeRepoOk(env, repo)) return { ok: false, status: 403, msg: "项目不在 CODE_REPOS 授权名单内。" };
+  const readAccess = await codeRepoReadAccess(env, user, repo);
+  if (!readAccess.ok) return { ok: false, status: readAccess.status, msg: readAccess.status === 503 ? "仓库读取 ACL 无法验证，已拒绝补全。" : "当前用户没有该仓库的读取权限。" };
   if (!file || codePathProtected(file) || file.startsWith("/") || file.split("/").includes("..")) return { ok: false, status: 400, msg: "文件路径无效或属于受保护路径。" };
   if (!/^code\//.test(ref)) return { ok: false, status: 409, msg: "AI 补全只允许在当前任务临时分支中执行。" };
   if (!Number.isInteger(cursor) || cursor < 0 || cursor > content.length || content.length > 60000 || selectionStart < 0 || selectionEnd < selectionStart || selectionEnd > content.length || selectionEnd - selectionStart > 4000) {
