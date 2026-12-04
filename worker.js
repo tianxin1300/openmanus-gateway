@@ -3719,6 +3719,11 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     exit_checks: ["所有修改路径均属于 allowed_paths", "每个 SEARCH 原文必须精确匹配基线文件", "临时分支文件检查点必须先于写入持久化", "自动验证工作流必须针对本任务临时分支运行"] };
   const manifestSaved = await codeTaskRecord(env, user, scopeRepo, taskId, { execution_mode: "ai_code", task_manifest: taskManifest, status: "running", stage: "manifest_locked", event: { type: "task_manifest_locked", allowed_paths: taskManifest.allowed_paths, base_ref: branch } }).catch(() => null);
   if (!manifestSaved || !manifestSaved.task_manifest) return { ok: false, task_id: taskId, reply: "❌ 任务范围清单未能持久化或已与既有清单冲突，已停止模型调用。" };
+  const createPolicy = codeWorkbenchPolicyEvaluate({
+    operation: "workbench.branch.create", user, repo: scopeRepo, ref: branch, taskId,
+    manifest: taskManifest, paths: Object.keys(files), allowUnpersistedTask: true
+  });
+  if (!createPolicy.ok) return { ok: false, task_id: taskId, manifest_violation: true, reply: "❌ 统一策略拒绝创建代码临时分支：" + createPolicy.reason };
   const turns = (Array.isArray(history) ? history : []).filter((m) => m && (m.role === "user" || m.role === "assistant")).map((m) => ({ role: m.role, content: textOf(m.content).replace(/\s+/g, " ").trim().slice(0, 1200) })).filter((m) => m.content);
   while (turns.length && turns[turns.length - 1].role === "user") turns.pop();   // 末尾的用户话就是当前这句（req 里已有）
   const prior = turns.slice(-6), kwText = [req.slice(0, 300), ...prior.filter((m) => m.role === "user").slice(-2).map((m) => m.content.slice(0, 150))].join(" ");
@@ -3785,8 +3790,9 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   const temp = await codeCreateTempBranch(env, proj.repo, proj.repo.split("/").pop(), branch);
   if (!temp.ok) return { ok: false, reply: "❌ 不能为「" + tag + "」创建独立临时分支：" + temp.msg };
   const checkpointFiles = Object.fromEntries([...new Set(final.done.map((d) => d.path))].map((path) => [path, { base_blob_sha: baseSha[path] || null }]));
+  let checkpointRecord = null;
   try {
-    const checkpointRecord = await codeTaskRecord(env, user, scopeRepo, taskId, {
+    checkpointRecord = await codeTaskRecord(env, user, scopeRepo, taskId, {
       status: "running", stage: "checkpoint_created", branch: temp.branch, base_branch: temp.base, base_sha: temp.sha,
       checkpoint: { base_ref: temp.base, base_sha: temp.sha, branch: temp.branch, files: checkpointFiles },
       event: { type: "checkpoint_created", base_ref: temp.base, base_sha: temp.sha, branch: temp.branch, paths: Object.keys(checkpointFiles) }
@@ -3799,6 +3805,15 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   const pendingId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + "-" + Math.random().toString(36).slice(2));
   const stagedPaths = [...new Set(final.done.map((d) => d.path))];
   for (const path of stagedPaths) {
+    const writePolicy = codeWorkbenchPolicyEvaluate({
+      operation: "workbench.branch.save_file", user, repo: scopeRepo, ref: temp.branch, taskId,
+      taskRecord: checkpointRecord, manifest: taskManifest, paths: [path]
+    });
+    if (!writePolicy.ok) {
+      await codeDeleteBranch(env, proj.repo, temp.branch);
+      await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "write_policy_denied", event: { type: "write_policy_denied", path, reason: writePolicy.reason } }).catch(() => null);
+      return { ok: false, task_id: taskId, manifest_violation: true, reply: "❌ 统一策略拒绝写入临时分支：" + writePolicy.reason + "；临时分支已清理。" };
+    }
     const current = await codeGetFile(env, proj.repo, path, temp.branch);
     if (!current.ok || !current.exists) {
       await codeDeleteBranch(env, proj.repo, temp.branch);
