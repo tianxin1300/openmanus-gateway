@@ -121,3 +121,11 @@ Before closing:
 5. Reconcile duplicate/stale PR inventory and merge completed, verified work according to the existing acceptance policy.
 
 **Handoff status:** Shared agent instructions and branch-level continuity synchronization are being established in PR #407 and the currently open PR branches. This is a governance/documentation rollout, not proof that runtime event propagation or all AgentOS entry points have already been implemented.
+
+### 2026-12-05 PR #399 continuation — shared policy evaluator implementation
+
+- Active owner: current assistant session; owning PR remains #399 on `audit/tool-policy-task-scope-20261203`.
+- Implemented `workbenchPolicyDecision` in `worker.js`; Workbench verify/deploy/both and FS_TOOLS now use the same operation-aware scope/resource decision contract. Resource claims are matched by kind/token and require a non-empty exact type when the operation declares one.
+- Updated `tests/agent-tool-policy.test.cjs`: TOOL-POLICY-009 now asserts shared evaluator use; TOOL-POLICY-010/011 cover typed resource claim failures and invalid operation/access combinations.
+- Implementation commits currently include `d2999e7b`, `8220df1a`, and `558a35d0` (plus subsequent documentation commits). Re-fetch the actual branch HEAD before validation; earlier run evidence on `75510df` does not apply to a later HEAD.
+- Next action: run the repo's `test-project.yml` fast-validation path through controlled relay on the exact latest branch SHA. That workflow's L1/L2 jobs use runner-provided Node and do not install dependencies or invoke Build; L3 is only enabled for the designated acceptance branch under workflow_dispatch. Do not trigger Build, installation, Preview, Worker deployment or production. Inspect any failing logs before fixing. Item 3 remains open.
