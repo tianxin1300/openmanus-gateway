@@ -217,43 +217,45 @@ test('TSP-026: public URL guard rejects loopback, private, link-local, and reser
 });
 
 test('TSP-027: read-page redirect to a private host is denied before the redirected request', async () => {
-  const source = sourceBetween('async function readPage(target) {', '\n// ---------- v61');
+  const source = sourceBetween('async function readPage(target, env) {', '\n// ---------- v61');
   const calls = [];
   const sandbox = {
     URL, String, RegExp, RP_MAX: 10000, RP_LOGIN: /please log in/i,
     rpPrivate: host => host === '127.0.0.1' || host === 'localhost',
     rpHtml: raw => ({ title: '', desc: '', body: raw }),
-    T: () => null,
-    fetch: async (url, options) => {
-      calls.push({ url: String(url), redirect: options.redirect });
-      return { status: 302, ok: false, headers: { get: name => name === 'location' ? 'http://127.0.0.1/admin' : null }, text: async () => '' };
-    }
+    rpEgressFetch: async (env, url, options) => env.EGRESS.fetch(url, options),
+    T: () => null
   };
-  vm.runInNewContext(source + '\nglobalThis.readPage = readPage;', sandbox);
-  const result = await sandbox.readPage('https://public.example/start');
+  vm.runInNewContext(source + '\n' + 'globalThis.readPage = readPage;', sandbox);
+  const env = { EGRESS: { fetch: async (url, options) => {
+    calls.push({ url: String(url), redirect: options.redirect });
+    return { status: 302, ok: false, headers: { get: name => name === 'location' ? 'http://127.0.0.1/admin' : null }, text: async () => '' };
+  } } };
+  const result = await sandbox.readPage('https://public.example/start', env);
   assert.equal(result.read_ok, false);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, 'https://public.example/start');
   assert.equal(calls[0].redirect, 'manual');
 });
 
-test('TSP-028: read-page follows only validated public redirects with manual redirect handling', async () => {
-  const source = sourceBetween('async function readPage(target) {', '\n// ---------- v61');
+test('TSP-028: read-page follows only validated public redirects through Gateway egress', async () => {
+  const source = sourceBetween('async function readPage(target, env) {', '\n// ---------- v61');
   const calls = [];
   const body = 'A'.repeat(360);
   const sandbox = {
     URL, String, RegExp, RP_MAX: 10000, RP_LOGIN: /please log in/i,
     rpPrivate: host => host === '127.0.0.1' || host === 'localhost',
     rpHtml: raw => ({ title: 'Public page', desc: '', body: raw }),
-    T: () => null,
-    fetch: async (url, options) => {
-      calls.push({ url: String(url), redirect: options.redirect });
-      if (calls.length === 1) return { status: 302, ok: false, headers: { get: name => name === 'location' ? 'https://cdn.example/content' : null }, text: async () => '' };
-      return { status: 200, ok: true, url: String(url), headers: { get: () => 'text/plain' }, text: async () => body };
-    }
+    rpEgressFetch: async (env, url, options) => env.EGRESS.fetch(url, options),
+    T: () => null
   };
-  vm.runInNewContext(source + '\nglobalThis.readPage = readPage;', sandbox);
-  const result = await sandbox.readPage('https://public.example/start');
+  vm.runInNewContext(source + '\n' + 'globalThis.readPage = readPage;', sandbox);
+  const env = { EGRESS: { fetch: async (url, options) => {
+    calls.push({ url: String(url), redirect: options.redirect });
+    if (calls.length === 1) return { status: 302, ok: false, headers: { get: name => name === 'location' ? 'https://cdn.example/content' : null }, text: async () => '' };
+    return { status: 200, ok: true, url: String(url), headers: { get: () => 'text/plain' }, text: async () => body };
+  } } };
+  const result = await sandbox.readPage('https://public.example/start', env);
   assert.equal(result.read_ok, true);
   assert.equal(result.source, 'direct');
   assert.equal(calls.length, 2);
