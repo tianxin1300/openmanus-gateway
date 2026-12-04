@@ -9396,7 +9396,7 @@ async function fsTSearchMsgs(cx, a) {
 async function fsTMinutes(cx, a) {
   if (!feishuHasEnv(cx.env)) return { ok: false, text: FS_NOFS };
   const env = cx.env; let tok = String(a.minute_token || "").trim();
-  const mu = /\/minutes\/([A-Za-z0-9]+)/.exec(String(a.url || tok)); if (mu) tok = mu[1];
+  const mu = /\/minutes\/([A-Za-z0-9_-]+)/.exec(String(a.url || tok)); if (mu) tok = mu[1];
   if (!/^[A-Za-z0-9]{10,}$/.test(tok)) tok = "";
   if (!tok) {      // 没给妙记：在这个群最近的消息里找妙记链接（找到多个不替用户挑）
     if (!cx.chat) return { ok: false, text: "没给妙记链接，当前也不在群里：请用户贴妙记链接（形如 xxx.feishu.cn/minutes/…）。不要编。" };
@@ -9488,7 +9488,7 @@ async function fsTUpload(cx, a) {
   const notes = []; let granted = false;
   if (cx.openId) { const g = await fsDocPost(cx.env, FS_OPEN(), "/open-apis/drive/v1/permissions/" + ft + "/members?type=file&need_notification=false", { member_type: "openid", member_id: cx.openId, perm: "full_access" }); granted = g.ok; if (!g.ok) notes.push("文件在应用名下，没能授权给你（" + g.msg + "），你可能打不开"); }
   const urls = await fsMetaUrls(cx.env, [{ token: ft, type: "file" }]), url = urls.get(ft) || "";
-  return { ok: true, policyResources: [{ kind: "drive_file", token: String(ft), type: "file" }], text: "文件已上传：" + name + "（" + bytes.length + " 字节）" + (granted ? "\n已授权给发消息的人" : "") + (url ? "\n链接（接口返回）：" + url : "\n接口没返回链接：不要贴链接，回文字“已传好，在应用的云盘文件夹里”即可") + (notes.length ? "\n" + notes.map((x) => "• " + x).join("\n") : ""), links: url ? [{ title: "打开文件", url }] : [] };
+  return { ok: true, policyResources: [{ kind: "drive_file", token: String(ft), type: "file" }, ...(String(name || "").includes(".") ? [{ kind: "drive_file", token: String(ft), type: String(name).split(".").pop().toLowerCase() }] : [])], text: "文件已上传：" + name + "（" + bytes.length + " 字节）" + (granted ? "\n已授权给发消息的人" : "") + (url ? "\n链接（接口返回）：" + url : "\n接口没返回链接：不要贴链接，回文字“已传好，在应用的云盘文件夹里”即可") + (notes.length ? "\n" + notes.map((x) => "• " + x).join("\n") : ""), links: url ? [{ title: "打开文件", url }] : [] };
 }
 const FS_DEL_TYPES = new Set(["file", "docx", "doc", "sheet", "bitable", "mindnote", "slides", "folder", "shortcut"]);
 async function fsTDelFile(cx, a) {
