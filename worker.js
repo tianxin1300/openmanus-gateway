@@ -3151,6 +3151,45 @@ async function codePendingDiscard(env, user, repo, pending, internalAutoDebug = 
   const p = pending || (await codePendingLoad(env, user, scopeRepo));
   if (!p) return { ok: true, branch_deleted: false, cleared: true, skipped: true };
   if (String(p.repo || "").toLowerCase() !== scopeRepo) return { ok: false, status: 409, cleared: false, msg: "待处理修改不属于当前项目，拒绝清理", reply: "待处理修改属于其他项目，未执行清理。" };
+  const rawTaskId = p.task_id == null ? "" : String(p.task_id);
+  const taskId = codeTaskId(p.task_id);
+  const branchName = String(p.branch || "").trim();
+  if (!p.id || typeof p.id !== "string" || !/^code\/[A-Za-z0-9._\/-]+$/.test(branchName) ||
+      branchName.split("/").some(segment => segment === "." || segment === "..") ||
+      (rawTaskId !== "" && (typeof p.task_id !== "string" || !taskId))) {
+    return { ok: false, status: 403, cleared: false, msg: "待处理任务的分支或 task_id 绑定无效，拒绝删除临时分支。" };
+  }
+  const scopePaths = [...new Set((Array.isArray(p.edits) ? p.edits : []).map(edit => String(edit && edit.path || "")).filter(Boolean))];
+  let discardPolicy;
+  if (taskId) {
+    let taskRecord;
+    try { taskRecord = await codeTaskLoad(env, user, scopeRepo, taskId, { strictRead: true }); }
+    catch { return { ok: false, status: 503, cleared: false, msg: "读取待处理任务授权记录失败，拒绝删除临时分支。" }; }
+    const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
+    const checkpoint = taskRecord && taskRecord.checkpoint;
+    const baseRef = String(p.baseBranch || "main");
+    if (!taskRecord || String(taskRecord.owner_user || "") !== String(user || "") ||
+        String(taskRecord.repo || "").toLowerCase() !== scopeRepo || String(taskRecord.task_id || "") !== taskId ||
+        !manifest || !checkpoint || Number(checkpoint.version) !== 1 ||
+        String(checkpoint.branch || "") !== branchName || String(checkpoint.base_ref || "") !== baseRef ||
+        String(manifest.base_ref || "") !== baseRef || String(checkpoint.base_sha || "") !== String(p.baseCommit || "") ||
+        !/^[0-9a-f]{40}$/i.test(String(checkpoint.base_sha || "")) ||
+        scopePaths.some(path => !codePathOk(path) || !codeTaskManifestAllowsPath(manifest, path) || !Object.prototype.hasOwnProperty.call(checkpoint.files || {}, path))) {
+      return { ok: false, status: 403, cleared: false, msg: "待处理任务、仓库、分支、Manifest 或检查点未形成一致授权绑定，拒绝删除临时分支。" };
+    }
+    discardPolicy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.discard", user, repo: scopeRepo, ref: branchName, taskId, taskRecord, manifest, paths: scopePaths });
+  } else {
+    const branchClaim = { kind: "workbench_branch_record", token: branchName, type: scopeRepo + "@" + String(p.baseBranch || "main") };
+    const branchSession = "code:" + scopeRepo + ":" + branchName;
+    discardPolicy = workbenchPolicyDecision({
+      operation: "workbench.branch.discard", mode: "user_task", channel: "workbench_code", principal: user,
+      session: branchSession, taskKey: "branch:" + branchName, expectedPrincipal: user,
+      expectedSession: branchSession, expectedTaskKey: "branch:" + branchName,
+      repo: scopeRepo, expectedRepo: scopeRepo, ref: branchName, expectedRef: branchName, access: "write",
+      resourceClaims: [branchClaim], requiredResources: [branchClaim]
+    });
+  }
+  if (!discardPolicy || !discardPolicy.ok) return { ok: false, status: 403, cleared: false, msg: "统一策略拒绝丢弃待处理分支：" + (discardPolicy && discardPolicy.reason || "policy_unavailable") };
   if (["verifying", "repairing", "rolling_back"].includes(p.status) && !internalAutoDebug) return { ok: false, status: 409, cleared: false, msg: "自动测试/修复/回滚期间不能手动清理，避免分支被并发删除", reply: "自动测试或修复尚未结束，暂时不能清理这条任务。" };
   const state = await codeClaimState(env, user, scopeRepo);
   if (!state.ok) return { ok: false, status: 503, cleared: false, msg: state.msg || "无法读取待处理状态", reply: "无法确认旧操作状态，已停止清理；原记录保留。" };
