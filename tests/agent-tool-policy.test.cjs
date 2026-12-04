@@ -255,6 +255,9 @@ test('TOOL-POLICY-013: Workbench task evaluator binds principal, repo, ref, task
   assert.equal(sandbox.evaluateTask({ ...base, user: 'other-user', paths: ['worker.js'] }).reason, 'workbench_task_record_binding_mismatch');
   assert.equal(sandbox.evaluateTask({ ...base, paths: ['.env'] }).reason, 'workbench_path_not_selected_in_task');
   assert.equal(sandbox.evaluateTask({ ...base, paths: ['tests/a.test.cjs'], requireCheckpointPaths: false }).ok, true);
+  const create = sandbox.evaluateTask({ operation: 'workbench.branch.create', user: 'user-1', repo: 'owner/repo', ref: 'main', taskId: 'task-12345678', manifest: taskRecord.task_manifest, paths: ['worker.js'], allowUnpersistedTask: true });
+  assert.equal(create.ok, true);
+  assert.equal(sandbox.evaluateTask({ ...base, allowUnpersistedTask: true, paths: [] }).reason, 'unpersisted_task_not_allowed_for_operation');
 });
 
 test('TOOL-POLICY-014: destructive Workbench surfaces and completion call the shared evaluator before effects', () => {
