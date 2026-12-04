@@ -7464,6 +7464,14 @@ function rpHtml(html) {
   return { title: title.slice(0, 120), desc: desc.slice(0, 600), body };
 }
 const RP_LOGIN = /请登录|登录后|扫码登录|登录查看|sign in to|log in to continue|please (log|sign) in/i;
+function rpHasCredentialQuery(value) {
+  let url;
+  try { url = value instanceof URL ? value : new URL(String(value || "")); } catch { return true; }
+  for (const key of url.searchParams.keys()) {
+    if (/^(?:access[_-]?token|refresh[_-]?token|x[_-]?access[_-]?token|token|api[_-]?key|key|client[_-]?secret|secret|sig(?:nature)?|auth(?:orization)?|session(?:id)?|sid|password|passwd|pwd|code|ticket|jwt)$/i.test(key)) return true;
+  }
+  return false;
+}
 const rpPrivate = (host) => {
   const h = String(host || "").toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
   if (!h || h === "localhost" || /\.(local|internal|localhost|test|invalid)$/i.test(h)) return true;
@@ -7528,7 +7536,7 @@ async function readPage(target) {
   }
   if (unsafeRedirect) return fail(why || "跳转目标不安全");
   // 兜底：Jina Reader（第三方，免费，会执行页面脚本）。带 ticket / token / 密钥 这类参数的链接不外发
-  if (/[?&#](ticket|token|key|sig|signature|auth|session|sid|password|pwd|code)=/i.test(target)) return fail("链接里带登录凭证，没有外发给第三方读取");
+  if (rpHasCredentialQuery(target)) return fail("链接里带登录凭证，没有外发给第三方读取");
   try {
     const r = await fetch("https://r.jina.ai/" + target, { headers: { "Accept": "text/plain", "X-Return-Format": "markdown" }, signal: T(18000), redirect: "error" });
     const t = (await r.text()).trim();
@@ -11987,6 +11995,7 @@ async function handle(request, env, ctx) {
       if (!/^https?:$/.test(tu.protocol) || tu.username || tu.password) return json({ ok: false, msg: "链接格式不对" }, 400);
       const h = tu.hostname.toLowerCase();
       if (!h.includes(".") || rpPrivate(h) || h.startsWith("[")) return json({ ok: false, msg: "内网/本地地址不能截图" }, 400);
+      if (rpHasCredentialQuery(tu)) return json({ ok: false, msg: "链接包含登录凭证，不会发送给第三方截图服务" }, 400);
       if (FEISHU_HOST_RE.test(h) || /(^|\.)figma\.com$/.test(h)) return json({ ok: false, msg: "飞书/Figma 链接请走各自的连接器，不走截图" }, 400);
       // 标题：尽力而为，拿不到就空
       const titleP = (async () => {
