@@ -1014,8 +1014,8 @@ async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
   for (const target of paths) {
     const pathGuard = codePushGuard(env, user, repo, target);
     if (pathGuard) return { ok: false, msg: pathGuard };
-    const base = await codeGetFile(env, repo, target, current.baseCommit);
-    const staged = await codeGetFile(env, repo, target, current.branch);
+    const base = await codeGetFile(env, repo, target, current.baseCommit, user);
+    const staged = await codeGetFile(env, repo, target, current.branch, user);
     if (!base.ok || !staged.ok) return { ok: false, msg: "读取文件失败：" + (base.msg || staged.msg) };
     if (!base.exists && !staged.exists) continue;
     if (base.exists) {
@@ -1058,7 +1058,7 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
   if (!taskRecord || !taskRecord.task_manifest || !codeTaskManifestAllowsPath(taskRecord.task_manifest, path)) return { ok: false, status: 403, manifest_violation: true, msg: "文件路径不在该任务创建时锁定的 allowed_paths 中，或任务缺少有效范围清单；已在 GitHub 写入前拒绝。" };
   const policy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.save_file", user, repo, ref: branch, taskId, taskRecord, paths: [path], requireCheckpointPaths: false });
   if (!policy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝保存文件：" + policy.reason };
-  const file = await codeGetFile(env, repo, path, branch);
+  const file = await codeGetFile(env, repo, path, branch, user);
   if (!file.ok || !file.exists) return { ok: false, msg: "读取当前临时分支文件失败：" + (file.msg || "文件不存在") };
   if (String(file.sha || "") !== String(body.sha)) return { ok: false, conflict: true, status: 409, current_sha: file.sha || "", msg: "文件已被其他操作修改；为防止覆盖，请重新读取后再保存" };
   let checkpointRecord;
@@ -1076,7 +1076,7 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
   }
   const saved = await codeUpdateFile(env, repo, path, body.content, String(body.message || ("Workbench: update " + path)), branch, file.sha);
   if (!saved.ok) return { ok: false, msg: "保存到临时分支失败：" + (saved.msg || "GitHub 写入失败") };
-  const updated = await codeGetFile(env, repo, path, branch);
+  const updated = await codeGetFile(env, repo, path, branch, user);
   if (!updated.ok || !updated.exists || !updated.sha) return { ok: true, saved: true, task_id: codeTaskId(current.task_id) || "", sha: "", refresh_required: true, audit_saved: false, msg: "文件已写入；新 SHA 暂时无法确认，请重新读取文件" };
   let auditSaved = false, auditWarning = "";
   try {
@@ -3044,7 +3044,7 @@ async function codeAssist(env, user, raw, history, budgetMs) {
   try { sys += codePreferencesPrompt(await codePreferencesLoad(env, user, memRepo)); } catch (_) {}
   await codeMemoryAppend(env, user, memRepo, { action: "用户", text: d.text.slice(0, 500) }).catch(() => {});
   if (d.repo && d.path) {
-    const g = await codeGetFile(env, d.repo, d.path, branch);
+    const g = await codeGetFile(env, d.repo, d.path, branch, user);
     if (!g.ok) return { ok: false, reply: "❌ 读文件失败：" + g.msg };
     if (g.exists) { cur = g; sys += "\n\n【当前文件 " + d.path + "】修改时保留原有全部功能，输出整份新文件：\n```\n" + g.text.slice(0, 60000) + "\n```"; }
     else notes.push("（" + d.path + " 在 " + d.repo + "@" + branch + " 里还不存在，按新文件处理）");
@@ -3419,7 +3419,7 @@ async function codeAutoDebugRepair(env, user, pending) {
     if (!policy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝自动修复：" + policy.reason };
     const files = {}, shas = {};
     for (const path of paths) {
-      const current = await codeGetFile(env, repo, path, branch);
+      const current = await codeGetFile(env, repo, path, branch, user);
       if (!current.ok || !current.exists) return { ok: false, msg: "读取临时分支文件失败：" + path + "：" + (current.msg || "文件不存在") };
       files[path] = current.text; shas[path] = current.sha;
     }
@@ -3903,7 +3903,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   for (const p of targets) {
     const bad = codePushGuard(env, user, proj.repo, p);
     if (bad) return { ok: false, reply: "⚠️ 不能改 " + p + "：" + bad };
-    const g = await codeGetFile(env, proj.repo, p, branch);
+    const g = await codeGetFile(env, proj.repo, p, branch, user);
     if (!g.ok) return { ok: false, reply: "❌ 读 " + proj.repo + " 的 " + p + " 失败：" + g.msg };
     if (g.exists) { files[p] = g.text; baseSha[p] = g.sha || ""; }
   }
@@ -4008,7 +4008,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
       await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "write_policy_denied", event: { type: "write_policy_denied", path, reason: writePolicy.reason } }).catch(() => null);
       return { ok: false, task_id: taskId, manifest_violation: true, reply: "❌ 统一策略拒绝写入临时分支：" + writePolicy.reason + "；临时分支已清理。" };
     }
-    const current = await codeGetFile(env, proj.repo, path, temp.branch);
+    const current = await codeGetFile(env, proj.repo, path, temp.branch, user);
     if (!current.ok || !current.exists) {
       await codeDeleteBranch(env, proj.repo, temp.branch);
       await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "checkpoint_file_missing", event: { type: "checkpoint_file_missing", path } }).catch(() => null);
@@ -4134,7 +4134,7 @@ async function codeConfirm(env, user, yes, input = {}) {
     let paths = [...new Set(pend.edits.map((e) => e.path))];
     const files = {}, shas = {};
     for (const path of paths) {
-      const g = await codeGetFile(env, pend.repo, path, pend.branch);
+      const g = await codeGetFile(env, pend.repo, path, pend.branch, user);
       if (!g.ok || !g.exists) return await finish("conflict", { ok: false, pending: true, conflict: true, reply: "❌ 没推送：重新读 " + path + " 失败" + (g.msg ? "（" + g.msg + "）" : "") + "。修改仍保留，请刷新后重试。" }, pend.edits);
       files[path] = g.text; shas[path] = g.sha;
     }
@@ -4145,16 +4145,16 @@ async function codeConfirm(env, user, yes, input = {}) {
       const allPaths = [...new Set(claim.pending.edits.map((e) => e.path))];
       const accepted = new Set(pend.edits.map((e) => e.path));
       for (const path of allPaths.filter((p) => !accepted.has(p))) {
-        const base = await codeGetFile(env, pend.repo, path, pend.baseCommit || pend.baseBranch);
-        const current = await codeGetFile(env, pend.repo, path, pend.branch);
+        const base = await codeGetFile(env, pend.repo, path, pend.baseCommit || pend.baseBranch, user);
+        const current = await codeGetFile(env, pend.repo, path, pend.branch, user);
         if (!base.ok || !base.exists || !current.ok || !current.exists) return await finish("failed", { ok: false, pending: true, reply: "拒绝文件 " + path + " 时无法安全恢复基线内容，临时分支仍保留。" }, claim.pending.edits);
         const restored = await codeUpdateFile(env, pend.repo, path, base.text, "OpenManus: reject " + path, pend.branch, current.sha);
         if (!restored.ok) return await finish("failed", { ok: false, pending: true, reply: "恢复被拒绝文件失败：" + path + "：" + restored.msg }, claim.pending.edits);
       }
       const conflicts = [];
       for (const path of paths) {
-        const base = await codeGetFile(env, pend.repo, path, pend.baseCommit || pend.baseBranch);
-        const current = await codeGetFile(env, pend.repo, path, pend.branch);
+        const base = await codeGetFile(env, pend.repo, path, pend.baseCommit || pend.baseBranch, user);
+        const current = await codeGetFile(env, pend.repo, path, pend.branch, user);
         const mine = base.ok && base.exists ? codeApply({ [path]: base.text }, claim.pending.edits.filter((e) => e.path === path)) : { errs: [{ msg: "无法读取基线" }] };
         if (!current.ok || !current.exists || mine.errs.length || current.text !== mine.out[path]) {
           conflicts.push({ path, mine: mine.errs.length ? "" : codeCut(mine.out[path], 12000), theirs: current.ok ? codeCut(current.text || "", 12000) : "", merge: "" });
@@ -4165,7 +4165,7 @@ async function codeConfirm(env, user, yes, input = {}) {
       for (const c of conflicts) {
         const choice = resolutions[c.path];
         if (choice.choice === "theirs") continue;
-        const current = await codeGetFile(env, pend.repo, c.path, pend.branch);
+        const current = await codeGetFile(env, pend.repo, c.path, pend.branch, user);
         let content = "";
         if (choice.choice === "merge") content = String(choice.content || "");
         else if (choice.choice === "mine") content = c.mine;
@@ -4183,7 +4183,7 @@ async function codeConfirm(env, user, yes, input = {}) {
       let content = "";
       if (choice.choice === "merge") content = String(choice.content || "");
       else if (choice.choice === "mine") {
-        const base = await codeGetFile(env, pend.repo, path, pend.baseCommit || pend.baseBranch);
+        const base = await codeGetFile(env, pend.repo, path, pend.baseCommit || pend.baseBranch, user);
         const mine = base.ok && base.exists ? codeApply({ [path]: base.text }, pend.edits.filter((e) => e.path === path)) : { errs: [{ msg: "无法读取基线" }] };
         if (mine.errs.length) return await finish("conflict", { ok: false, pending: true, conflict: true, reply: "文件 " + path + " 无法生成我的版本，请改用合并文本。" }, pend.edits);
         content = mine.out[path];
