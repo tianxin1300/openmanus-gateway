@@ -653,3 +653,14 @@ No Cloudflare Gateway policy or VPC resource was created or changed in this task
 - L1 [Run 47444075975](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47444075975): **965/965 PASS, 0 failed**. The first run `47443942986` exposed five existing acceptance fixtures using placeholder base SHAs; complete logs showed the new exact checkpoint-SHA validation was working. Fixtures were corrected to valid 40-character SHAs, and the corrected exact SHA passed.
 - L2: `NOT_REQUIRED`; L3: not run; L4: `SKIPPED`. No install, Build, Preview, Worker deployment or production operation.
 - Item 3 remains OPEN; outstanding gates are connection-time DNS/egress enforcement and Gateway/VPC evidence, provider-side screenshot-fetch assurance, real isolated Worker runtime bypass evidence, and shared CODE_REPOS read-scope acceptance or per-user ACL.
+
+
+## 2026-12-05 — branch discard/merge KV failure and binding validation
+
+- Manual discard now returns 503 when the branch authorization record cannot be read; it no longer reports success as if the branch were absent. Malformed branch/task bindings are rejected, and task-bound discard validates strict task record identity plus checkpoint branch/base ref/base SHA before policy approval.
+- Manual merge now returns 503 for KV read failure, 404 only for a genuinely absent record, and rejects malformed branch/task bindings. It performs strict task-record reads and validates exact owner/repo/task/branch/base ref/base SHA before merge policy evaluation.
+- TSP-040/041 cover the discard and merge fail-closed paths.
+- Final exact code/test SHA: `0b9fa93f86a4ce02217a14183487c9be2a0037e6`.
+- L1 [Run 47444075975](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47444075975): **965/965 PASS, 0 failed**. The first run `47443942986` exposed five existing acceptance fixtures using placeholder base SHAs; logs confirmed the exact SHA validation was correct. Fixtures were corrected to valid 40-character SHAs before the passing run.
+- L2: `NOT_REQUIRED`; L3: not run; L4: `SKIPPED`. No install, Build, Preview, Worker deployment or production operation.
+- Item 3 remains OPEN: shared CODE_REPOS read scope is still global across authenticated users and requires a product decision (shared access vs per-user ACL); connection-time DNS/egress and Gateway/VPC evidence, provider-side screenshot-fetch assurance, and isolated Worker runtime bypass evidence remain outstanding.
