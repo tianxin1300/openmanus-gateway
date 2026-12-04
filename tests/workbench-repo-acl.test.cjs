@@ -183,6 +183,7 @@ test('TSP-051: codeProject denies revoked or unavailable repository access befor
     String, Date, Array, Object, Set, Map, Promise,
     codePendingRepo: () => 'owner/app',
     codeRepoReadAccess: async () => access,
+    codeOwnerGuard: () => 'only owner',
     codeTaskRecord: async () => { calls.push('task-record'); },
     codePendingLoad: async () => { calls.push('pending-load'); return null; },
     codePendingDiscard: async () => { calls.push('pending-discard'); return { ok: true }; },
@@ -198,6 +199,9 @@ test('TSP-051: codeProject denies revoked or unavailable repository access befor
   access = { ok: false, status: 503 };
   const unavailable = await invoke({ CODE_REPOS: 'owner/app' }, 'guest', project, 'change README', [], true, 'task-2', '');
   assert.equal(unavailable.status, 503);
+  access = { ok: true };
+  const readOnly = await invoke({ CODE_REPOS: 'owner/app', CODE_OWNER: 'owner' }, 'guest', project, 'change README', [], true, 'task-3', '');
+  assert.equal(readOnly.status, 403, 'read ACL does not grant code modification rights');
   assert.deepEqual(calls, [], 'ACL denial must precede task creation, pending cleanup, file reads, model calls and branch creation');
 });
 
@@ -211,6 +215,7 @@ test('TSP-052: direct codeConfirm denies revoked or unavailable repository acces
     String, Date, Array, Object, Set, Map, Promise,
     codePendingRepo: () => 'owner/app',
     codeRepoReadAccess: async () => access,
+    codeOwnerGuard: () => 'only owner',
     codePendingLoad: async () => { pendingLoads++; return { repo: 'owner/app' }; },
     codeClaimCall: async () => { claims++; return { ok: true, claimed: true }; },
     codeDeleteBranch: async () => { deletes++; return { ok: true }; }
@@ -221,6 +226,9 @@ test('TSP-052: direct codeConfirm denies revoked or unavailable repository acces
   access = { ok: false, status: 503 };
   const unavailable = await sandbox.run({}, 'guest', true, { repo: 'owner/app' });
   assert.equal(unavailable.status, 503);
+  access = { ok: true };
+  const readOnly = await sandbox.run({ CODE_OWNER: 'owner' }, 'guest', false, { repo: 'owner/app' });
+  assert.equal(readOnly.status, 403, 'read ACL does not authorize pending accept/discard');
   assert.equal(pendingLoads, 0);
   assert.equal(claims, 0);
   assert.equal(deletes, 0);
