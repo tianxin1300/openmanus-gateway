@@ -456,7 +456,7 @@ function loadFsToolPolicy() {
     fsPendKey: (chat, who) => 'fspend:' + chat + ':' + who,
     fsTurnKey: (chat, who) => 'fsturn:' + chat + ':' + who,
     fsIsWrite: (item, args) => typeof item.write === 'function' ? !!item.write(args) : !!item.write,
-    String, Object, Array, Set, Number, RegExp
+    String, Object, Array, Set, Number, RegExp, fsWikiSid: value => String(value == null ? '' : value).trim()
   };
   vm.runInNewContext(policySource + '\nglobalThis.check = fsToolPolicyCheck;', sandbox);
   const cx = {
@@ -569,4 +569,68 @@ test('FSP-014: web chat ignores caller-supplied who/open_id and resolves Feishu 
   assert.doesNotMatch(source, /b\.who/); assert.doesNotMatch(source, /b\.open_id/);
   assert.match(source, /fsIdentityCall\(env, "lookup-user", \{ user_id: user \}\)/);
   assert.match(source, /principal: String\(user \|\| ""\)/);
+});
+
+
+test('FSP-015: wiki page creation requires a space ID from the server-side list snapshot', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.name = 'create_wiki_page';
+  tool.params = 'space_id: id; title: title; content: body';
+  const args = { space_id: '123456', title: 'note', content: 'body' };
+  assert.equal(check(tool, args, cx).reason, 'wiki_space_not_selected_from_server_snapshot');
+  cx.resourceRefs = [{ kind: 'wiki_space', token: '123456', type: 'wiki_space' }];
+  assert.equal(check(tool, args, cx).ok, true);
+});
+
+test('FSP-016: drive read cannot use an arbitrary model-supplied file token', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.name = 'read_drive_file';
+  tool.params = 'file_token: token; type: type; url: link';
+  assert.equal(check(tool, { file_token: 'foreign-token', type: 'docx' }, cx).reason, 'drive_resource_not_selected_in_task');
+  cx.resourceRefs = [{ kind: 'drive_file', token: 'selected-token', type: 'docx' }];
+  assert.equal(check(tool, { file_token: 'selected-token', type: 'docx' }, cx).ok, true);
+});
+
+test('FSP-017: drive deletion requires a matching selected file and type', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.name = 'delete_drive_file';
+  tool.params = 'file_token: token; type: type; name: display name';
+  cx.resourceRefs = [{ kind: 'drive_file', token: 'selected-token', type: 'docx' }];
+  assert.equal(check(tool, { file_token: 'selected-token', type: 'file' }, cx).reason, 'drive_resource_not_selected_in_task');
+  assert.equal(check(tool, { file_token: 'selected-token', type: 'docx' }, cx).ok, true);
+});
+
+test('FSP-018: read-by-URL is allowed only for a Feishu link present in the current user message', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.name = 'read_drive_file';
+  tool.params = 'file_token: token; type: type; url: link';
+  cx.link = { kind: 'docx', token: 'user-token' };
+  cx.linkUrl = 'https://example.feishu.cn/docx/user-token';
+  assert.equal(check(tool, { url: cx.linkUrl }, cx).ok, true);
+  assert.equal(check(tool, { url: 'https://attacker.example/file' }, cx).reason, 'drive_url_not_supplied_by_user_or_selected');
+});
+
+test('FSP-019: selected resource claims are persisted under the exact chat/principal key', async () => {
+  const source = sourceBetween('const fsResourceKey =', '\nfunction fsPickMany');
+  const writes = [];
+  const sandbox = { FS_TASK_TTL: 1800000, Date, String, JSON, Array };
+  vm.runInNewContext(source + '\nglobalThis.remember = fsResourceRemember;', sandbox);
+  const cx = {
+    env: { KV: { put: async (key, value, options) => writes.push({ key, value: JSON.parse(value), options }) } },
+    resourceKey: 'fsresources:web:user-1', resourceRefs: []
+  };
+  await sandbox.remember(cx, [{ kind: 'drive_file', token: 'token-1', type: 'docx' }]);
+  assert.equal(cx.resourceRefs.length, 1);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].key, 'fsresources:web:user-1');
+  assert.equal(writes[0].value.refs[0].token, 'token-1');
+});
+
+test('FSP-020: every FS_TOOLS execution surface routes through the shared runner and resource recorder', () => {
+  const exec = sourceBetween('async function fsAgentExec(', '\nasync function fsAgentRun');
+  const plan = sourceBetween('async function feishuAgentPlan(', '\n// ---------- 只读自检');
+  assert.match(exec, /fsToolRun\(cx, tool, args\)/);
+  assert.match(plan, /fsToolRun\(cx, tool, args\)/);
+  const runner = sourceBetween('async function fsToolRun(', '\nfunction fsAgentParse');
+  assert.match(runner, /fsResourceRemember\(cx, result\.policyResources\)/);
 });
