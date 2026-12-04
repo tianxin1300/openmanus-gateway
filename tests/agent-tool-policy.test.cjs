@@ -7,10 +7,13 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
+const sharedStart = worker.indexOf('function workbenchPolicyScopeResolve(');
+const sharedEnd = worker.indexOf('\nfunction codeTaskManifestAllowsPath', sharedStart);
 const start = worker.indexOf('function fsToolPolicyCheck(');
 const end = worker.indexOf('const fsIsWrite =', start);
-assert.ok(start >= 0 && end > start, 'server-side tool policy helper exists');
-const source = worker.slice(start, end);
+assert.ok(sharedStart >= 0 && sharedEnd > sharedStart && start >= 0 && end > start, 'shared and FS_TOOLS policy helpers exist');
+const sharedSource = worker.slice(sharedStart, sharedEnd);
+const source = sharedSource + '\n' + worker.slice(start, end);
 
 function policyFor(tool, args, registry = [tool], resourceRefs) {
   if (typeof tool.run !== 'function') tool.run = async () => ({ ok: true, text: 'ok' });
@@ -114,7 +117,7 @@ test('TOOL-POLICY-007: runtime executor blocks side effects for malformed and un
     fsOwns: async () => true,
     fsToolRun: async (cx, tool, args) => tool.run(cx, args)
   };
-  vm.runInNewContext(worker.slice(start, execEnd) + '\nglobalThis.exec = fsAgentExec;', sandbox);
+  vm.runInNewContext(sharedSource + '\n' + worker.slice(start, execEnd) + '\nglobalThis.exec = fsAgentExec;', sandbox);
   const cx = {
     env: {}, msg: {}, writeN: 0,
     chat, memoryUser: principal, openId: '', feishuIdentityBound: false,
@@ -148,3 +151,13 @@ test('TOOL-POLICY-008: real search_messages contract preserves chat_id as a vali
   assert.equal(policyFor(tool, { keyword: '报销', chat_id: 'oc_123' }).ok, true);
   assert.equal(policyFor(tool, { keyword: '报销', chat: '项目群' }).ok, true);
 });
+
+test('TOOL-POLICY-009: code workflow and FS_TOOLS use the same server-side scope resolver', () => {
+  const codeStart = worker.indexOf('async function codeWorkflowContext(');
+  const codeEnd = worker.indexOf('\nconst codeTaskKey', codeStart);
+  const fsStart = worker.indexOf('function fsToolPolicyCheck(');
+  const fsEnd = worker.indexOf('\nconst fsIsWrite', fsStart);
+  assert.match(worker.slice(codeStart, codeEnd), /workbenchPolicyScopeResolve/);
+  assert.match(worker.slice(fsStart, fsEnd), /workbenchPolicyScopeResolve/);
+});
+
