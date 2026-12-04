@@ -1408,6 +1408,8 @@ test('TSP-036: branch-current resolver distinguishes KV outage and malformed rec
   const source = sourceBetween('async function codeWorkbenchBranchCurrent(', '\nasync function codeWorkbenchBranchCreateUnlocked(');
   const sandbox = {
     String, Object, Array,
+    codeVerifyRef: value => typeof value === 'string' && value.length > 0 && !value.includes('..') ? value : null,
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '',
     codeRepoOk: (_env, repo) => repo === 'owner/repo',
     codeWorkbenchBranchKey: () => 'branch-record',
     codeGhApi: async () => { throw new Error('GitHub must not be called'); }
