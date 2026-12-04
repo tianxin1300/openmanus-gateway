@@ -231,12 +231,12 @@ test('P2-PERM-008: file reads require an allowlisted repository and reject sensi
     atob
   });
   const env = { GH_PAT: 'test', CODE_OWNER: 'owner' };
-  assert.equal((await getFile(env, 'owner', 'other/repo', 'README.md', 'main')).ok, false);
-  assert.match((await getFile(env, 'owner', 'owner/repo', '.env', 'main')).msg, /敏感文件禁止读取/);
-  assert.match((await getFile(env, 'owner', 'owner/repo', 'secrets/prod.json', 'main')).msg, /敏感文件禁止读取/);
-  assert.match((await getFile(env, 'owner', 'owner/repo', 'certs/client.pem', 'main')).msg, /敏感文件禁止读取/);
+  assert.equal((await getFile(env, 'other/repo', 'README.md', 'main', 'owner')).ok, false);
+  assert.match((await getFile(env, 'owner/repo', '.env', 'main', 'owner')).msg, /敏感文件禁止读取/);
+  assert.match((await getFile(env, 'owner/repo', 'secrets/prod.json', 'main', 'owner')).msg, /敏感文件禁止读取/);
+  assert.match((await getFile(env, 'owner/repo', 'certs/client.pem', 'main', 'owner')).msg, /敏感文件禁止读取/);
   assert.equal(calls.length, 0, 'denied reads must not call GitHub');
-  const missing = await getFile(env, 'owner', 'owner/repo', 'README.md', 'main');
+  const missing = await getFile(env, 'owner/repo', 'README.md', 'main', 'owner');
   assert.equal(missing.ok, true);
   assert.equal(missing.exists, false);
   assert.equal(calls.length, 1);
@@ -262,7 +262,7 @@ test('P2-PERM-009: repository tree omits secret, credential, private-key and bac
     codePathOk: path => !!path && !path.startsWith('/') && !path.split('/').includes('..'),
     codePathProtected: protectedPath
   });
-  const result = await tree({}, 'owner', 'owner/repo', 'main');
+  const result = await tree({}, 'owner/repo', 'main', 'owner');
   assert.equal(result.ok, true);
   assert.deepEqual(Array.from(result.files), ['README.md', 'src/app.js']);
 });
@@ -278,7 +278,7 @@ test('P2-PERM-010: file rejection is owner-gated and requires explicit delete co
     codePushGuard: (_env, user) => user === 'owner' ? '' : '只有主人账号能推送',
     codeDeleteConfirmation: policy.codeDeleteConfirmation,
     codeGhUrl: (_repo, path) => 'https://api.github.test/repos/owner/repo/contents/' + path,
-    codeGetFile: async (_env, _user, _repo, _path, ref) => ref === 'base'
+    codeGetFile: async (_env, _repo, _path, ref, _user) => ref === 'base'
       ? { ok: true, exists: false }
       : { ok: true, exists: true, sha: 'a'.repeat(40) },
     codeGhApi: async (_env, _url, options) => { if (options.method === 'DELETE') deletes++; return { ok: true }; },
