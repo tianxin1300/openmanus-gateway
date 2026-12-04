@@ -793,3 +793,11 @@ Agent Infrastructure 五阶段是产品战略路线，不属于本文件的十�
 - 当前分支已与最新 main 对齐。旧 Run 47368872814 对应 SHA e3e97bad，属于历史失败，不能作为当前 head 的失败结论。
 - 新增 FSP-021…023 覆盖破坏性操作审批的 principal/session/task/channel/args digest/expiry 绑定，确认时仅允许执行原始参数；篡改与过期审批 fail closed。
 - Workbench 硬约束仍为 2/10 已核销、8/10 整改中；第三项工具策略审计仍未完成。统一策略仍需覆盖全部执行面（包括 FS_TOOLS 与 code*），并补足 operation-specific evaluator、资源/网络边界、真实运行时反绕过证据及 provider ownership。PR #399 保持 Draft，不得把当前 L1-L3 成功夸大为第三项完整验收。
+
+
+### 2026-12-04 — PR #399 后续测试增补记录
+
+- 当前 head `1bb79749be402d4cab17a512ac4256078f405dce` 的 Run `47384651827`：L1/L2 PASS；L4 按非 UI 变更范围 SKIPPED。
+- L3 Run `47383956951` 在 `b2955737f4fec307bacc7ca887fe486733ea4b1f` 上 PASS。该 SHA 之后的提交只增加/修正 FSP-024…027 与 TOOL-POLICY-006 测试夹具，没有修改 worker.js，因此 L3 对当前 Worker 代码仍适用。
+- 新增覆盖个人云盘搜索 resource claim、日历事件必须从当前会话列表选取、群成员必须来自服务端通讯录、日历/人员查找返回 server-selected resource claims。
+- PR #399 仍 Draft；第三项工具策略审计未核销，当前验证成功不等于全执行面审计完成。
