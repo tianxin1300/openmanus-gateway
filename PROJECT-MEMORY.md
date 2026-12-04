@@ -354,6 +354,16 @@
 跨对话不假设自动共享未写入的聊天上下文；接手方必须独立核验 GitHub 事实。任务完成、测试通过、合并、部署和线上健康分别记录。此协议是文档与操作规范，不代表平台已有跨聊天实时通信，也不代表运行时 UEAP 已完成。
 
 
+
+
+### 开发与 Actions 继续运行的明确规则（优先于历史快照中的简写）
+
+**GLOBAL_INSTALLATION_FREEZE 不是代码开发、提交、推送、PR 或所有 GitHub Actions 的总冻结。** 冻结期间仍可在获授权的临时分支正常编码、提交、推送和更新 PR；可运行仓库现有环境已具备、无需安装依赖/浏览器/系统组件的测试；可正常使用不触发安装步骤的针对性 Actions 验证。不能把“只读与 Markdown 治理”这类特定文档工作线的范围，扩大成所有 GPT 对话的项目级禁令。
+
+执行节奏：把同一批相关改动合并成有意义的提交；先运行受影响范围的测试，再按验收要求集中运行必要 Actions；复用同一 SHA、同一范围、同一环境下仍然有效的证据；不得为节省额度而省略必要验证，也不得为制造进度重复提交或重复运行相同验证。失败先读取完整 Job 日志再修复。
+
+冻结仅阻止依赖/浏览器/系统安装、新增依赖或 lockfile，以及会执行这些安装行为的 workflow/dispatch。**Build 开关是独立门禁**，按项目当前明确设置执行，不能从安装冻结推导出 Build 或所有 Actions 一律允许/禁止。每项未运行或受阻验证仍须如实标记 BLOCKED / SKIPPED / NOT RUN，不得写成 PASS。
+
 ## 2026-12-04 — 全局架构差距矩阵与 GLOBAL_INSTALLATION_FREEZE
 
 用户确认：本轮只推进文档，不运行安装；全局冻结安装/环境变更，但继续只读代码与历史证据盘点及 Markdown 治理。
@@ -370,7 +380,7 @@
 - PR #397 的核心能力架构与 AI Team/UEAP 设计文档已进入 main，merge SHA `2c46e8838bfc5dc8b6cb91649eec8a6ec62a4710`。PR #396 的旧状态仅保留历史记录，不再作为当前工作项。
 - 当前全仓文档治理工作由 PR #407（`docs/dependency-isolation-policy-20261204`）承载；基线 main SHA `2d567169d886009aaacc7e5a644d92264b0ecb0d`，核对时 102 ahead / 0 behind。PR 保持 Draft，不把分支领先误报为合并。
 - PR #407 Run `47149945175` 已取消，已执行步骤的成功结果仅限于各自步骤；iPhone 13 Pro WebKit 取消，iPad 9、GitHub lifecycle、Workbench merge transaction 跳过，整体不通过完整验收门槛。
-- GLOBAL_INSTALLATION_FREEZE 期间只允许只读源码/历史/PR/测试映射和 Markdown 文档治理；不得触发会安装依赖、浏览器或系统组件的 Actions/CI/Preview，不得新增依赖或 lockfile。安装依赖型验证记为 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`，不能记 PASS。
+- 当时 PR #407 文档治理工作线的范围是只读源码/历史/PR/测试映射和 Markdown 文档治理；这不是全项目或所有 GPT 对话的代码开发禁令。全局安装冻结只禁止依赖/浏览器/系统安装、新增依赖或 lockfile，以及会执行这些安装行为的 Actions/CI/Preview。无安装步骤的正常编码、提交、推送、PR 更新、已有环境测试和必要的针对性 Actions 仍可继续。安装依赖型验证记为 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`，不能记 PASS。
 - 外部 KV/DO 配额及远程 Worker/Preview 资源在整体架构接近闭环前按 L2/L3 延后；继续实现并验证本地核心语义，尤其身份、权限、审批、持久化语义、锁、幂等、恢复、Manifest/Checkpoint、审计和密钥保护。
 - P1-A 双模型只读协作、P1-B 授权下真实交付尚未完成；必须先核对现有 PR/分支和 main，避免重复创建 Orchestrator、模型目录、任务存储或审计存储。
 

@@ -107,5 +107,14 @@ Use this compact template in PR descriptions or handoff notes:
 - Before any new architecture implementation or PR, read section 9 of `CORE-CAPABILITY-ARCHITECTURE.md`, the relevant `ACCEPTANCE.md` evidence, and `AGENT-CONTINUITY-AND-HANDOFF.md` ownership/PR register. Reconcile main code, merged PRs and current open PRs; reuse existing capabilities and do not duplicate them.
 - `CORE-CAPABILITY-ARCHITECTURE.md` remains the target architecture; the gap matrix is the single module maturity/remediation ledger. Do not create parallel status ledgers.
 - **GLOBAL_INSTALLATION_FREEZE is active from 2026-12-04 until explicit user release.** Do not run dependency/browser/system install commands, add dependencies or modify lockfiles, or dispatch workflows that install dependencies. Do not trigger CI/Preview for docs-only changes if installation would run.
-- Read-only inspection and Markdown-only governance work may continue. Installation-dependent verification must be marked `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`, not PASS.
+
+
+### 开发与 Actions 继续运行的明确规则（优先于历史快照中的简写）
+
+**GLOBAL_INSTALLATION_FREEZE 不是代码开发、提交、推送、PR 或所有 GitHub Actions 的总冻结。** 冻结期间仍可在获授权的临时分支正常编码、提交、推送和更新 PR；可运行仓库现有环境已具备、无需安装依赖/浏览器/系统组件的测试；可正常使用不触发安装步骤的针对性 Actions 验证。不能把“只读与 Markdown 治理”这类特定文档工作线的范围，扩大成所有 GPT 对话的项目级禁令。
+
+执行节奏：把同一批相关改动合并成有意义的提交；先运行受影响范围的测试，再按验收要求集中运行必要 Actions；复用同一 SHA、同一范围、同一环境下仍然有效的证据；不得为节省额度而省略必要验证，也不得为制造进度重复提交或重复运行相同验证。失败先读取完整 Job 日志再修复。
+
+冻结仅阻止依赖/浏览器/系统安装、新增依赖或 lockfile，以及会执行这些安装行为的 workflow/dispatch。**Build 开关是独立门禁**，按项目当前明确设置执行，不能从安装冻结推导出 Build 或所有 Actions 一律允许/禁止。每项未运行或受阻验证仍须如实标记 BLOCKED / SKIPPED / NOT RUN，不得写成 PASS。
+- Read-only inspection and Markdown-only governance work may continue. This is not a project-wide ban on coding, commits, pushes, PR updates, existing-dependency tests, or targeted Actions that do not install anything. Installation-dependent verification must be marked `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`, not PASS.
 - The freeze is global across conversations, branches, agents and workflows. A branch cannot override it. It does not authorize changes to main, Worker, Secrets, frozen workflows or production resources.

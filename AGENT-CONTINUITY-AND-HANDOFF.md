@@ -152,6 +152,15 @@ Separate ChatGPT conversations do not automatically share unsaved context or kno
 - Canonical architecture and gap/maturity record: [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md), especially section 9. Acceptance evidence remains in `ACCEPTANCE.md`; durable decisions/constraints remain in `PROJECT-MEMORY.md`; this file remains the single active workstream register.
 - Do not create a second architecture status spreadsheet or duplicate task ledger. Update section 9 of CORE for module maturity/gaps and this register for owners/active workstreams.
 - **GLOBAL_INSTALLATION_FREEZE: ACTIVE (2026-12-04; until explicit user release).** No dependency/browser/system installs; no dependency additions/lockfile changes; no workflow dispatch or documentation PR update that would implicitly execute install steps. Read-only inspection and Markdown-only updates continue. Installation-dependent verification is `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`, not PASS.
+
+
+### 开发与 Actions 继续运行的明确规则（优先于历史快照中的简写）
+
+**GLOBAL_INSTALLATION_FREEZE 不是代码开发、提交、推送、PR 或所有 GitHub Actions 的总冻结。** 冻结期间仍可在获授权的临时分支正常编码、提交、推送和更新 PR；可运行仓库现有环境已具备、无需安装依赖/浏览器/系统组件的测试；可正常使用不触发安装步骤的针对性 Actions 验证。不能把“只读与 Markdown 治理”这类特定文档工作线的范围，扩大成所有 GPT 对话的项目级禁令。
+
+执行节奏：把同一批相关改动合并成有意义的提交；先运行受影响范围的测试，再按验收要求集中运行必要 Actions；复用同一 SHA、同一范围、同一环境下仍然有效的证据；不得为节省额度而省略必要验证，也不得为制造进度重复提交或重复运行相同验证。失败先读取完整 Job 日志再修复。
+
+冻结仅阻止依赖/浏览器/系统安装、新增依赖或 lockfile，以及会执行这些安装行为的 workflow/dispatch。**Build 开关是独立门禁**，按项目当前明确设置执行，不能从安装冻结推导出 Build 或所有 Actions 一律允许/禁止。每项未运行或受阻验证仍须如实标记 BLOCKED / SKIPPED / NOT RUN，不得写成 PASS。
 - This freeze applies across all conversations, branches, agents and workflows. A local branch cannot override it.
 
 
@@ -164,7 +173,7 @@ Separate ChatGPT conversations do not automatically share unsaved context or kno
 - **PR #407 branch：** `docs/dependency-isolation-policy-20261204`；本轮核验的文档提交 `34b3687d19e4886a3831e264f1191756f932a62e`，相对 main 102 ahead / 0 behind；PR 保持 Draft。
 - **PR #397：** 已合并，merge SHA `2c46e8838bfc5dc8b6cb91649eec8a6ec62a4710`。旧 #396 不再是当前待办。
 - **PR #407 Run：** `47149945175` 已取消；Node/Build/Pages Preview/Chromium readiness/iPhone 14 Chromium 与 WebKit 已执行步骤成功；iPhone 13 Pro WebKit 取消，iPad 9、GitHub lifecycle、Workbench merge transaction 跳过。不得记为完整验收通过。
-- **全局冻结：** GLOBAL_INSTALLATION_FREEZE 生效。不得为文档 PR 重新触发安装依赖的 CI/Preview；后续验证状态为 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`，只继续只读与 Markdown 治理。
+- **全局冻结：** GLOBAL_INSTALLATION_FREEZE 生效。不得为文档 PR 重新触发安装依赖的 CI/Preview；后续验证状态为 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`，该句仅描述 PR #407 文档治理工作线的范围，不构成全项目开发或 Actions 禁令。
 - **本轮允许路径：** 仅本 PR 的 Markdown 文档。未修改 main、Worker、应用代码、Workflow、Secrets、KV/DO 或 Cloudflare 资源；未合并、未部署。
 - **下一步：** 继续对全仓权威 Markdown 做链接、状态冲突、历史快照标注和唯一来源核对；只修可证实的文档冲突，不扩展功能范围。完成文档自检后更新 PR 描述和本登记；不得触发安装型验证。
 
@@ -178,7 +187,7 @@ Separate ChatGPT conversations do not automatically share unsaved context or kno
 - **本轮只读核对：** PR #399 head `f26822392bc19d2aeef6d7c0ca03a99cd3467629`（49 ahead / 2 behind，Run 47151601541 success）；PR #403 head `bdfd0ceb42857be909f7046ccb2a4213c6b3ad1e`（27 ahead / 2 behind，Run 47151577794 success）。#399 远程 DO E2E 受 Cloudflare error 10067 阻断；#403 的绿色 test-project 不能替代全局 UEAP/远程 DO 证明。
 - **本轮文档改动：** 在 `WORKBENCH-HARD-CONSTRAINT-AUDIT.md` 追加 P0 分支证据与 10 项核销状态快照，并同步 `ACCEPTANCE.md`。不修改 #399/#403 的 Worker/Workflow，不改变 main。
 - **验收状态：** Workbench 十项仍 2/10 已核消、8/10 整改中；第 3 项与第 7 项 OPEN。PR #407 当前 head 无 Actions Run；保持 Draft，不合并、不部署。
-- **冻结边界：** GLOBAL_INSTALLATION_FREEZE 仍有效。只读与 Markdown 治理可继续；不得触发安装依赖型 CI/Preview、Playwright 或系统依赖安装。对应验证标记 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`。
+- **冻结边界：** GLOBAL_INSTALLATION_FREEZE 仍有效。PR #407 文档治理工作线当时仅继续只读与 Markdown 治理；不得触发安装依赖型 CI/Preview、Playwright 或系统依赖安装。此历史记录不限制其他工作线的正常代码提交与无安装测试。对应验证标记 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`。
 - **下一步：** 继续只读审计 main 的本地 Runtime、UEAP task lineage/Manifest/checkpoint/approval/audit event 代码与测试；按 P0 既有验收逐项映射，遇到原始定义缺失标记 `NEEDS_RECOVERY`。不因 Cloudflare KV/DO 远程配额暂停独立 L0/L1 工作。
 
 
@@ -189,7 +198,7 @@ Separate ChatGPT conversations do not automatically share unsaved context or kno
 - 对应测试入口：task-id-lineage、task-id-workflow-context、task-manifest、task-checkpoint-rollback、workbench-behavior、workbench-acceptance、workbench-secret-isolation。仅做源码/文件名核对，没有运行测试。
 - PR #399/#403 继续由各自 owner 负责，不接管其 Worker/Workflow。#399 远程 DO 资源 error 10067 是外部验收阻塞，不是本地 L0/L1 停止理由。
 - PR #407 最新核验 head（写入本登记前）为 `38c60aca52ccc9f6c98ca59932f2800e893ca733`；本次文档提交后必须重新读取 PR head 与 compare，不得沿用旧 SHA。
-- 安装冻结继续有效：不触发安装型 Actions/Preview；只继续只读代码映射和 Markdown 更新。
+- 安装冻结继续有效：不触发安装型 Actions/Preview；本条只记录当时该文档工作线的范围，不限制其他工作线正常开发、提交和无安装验证。
 
 
 ## 2026-12-04 — 最终文档 head 与冻结状态
@@ -198,7 +207,7 @@ Separate ChatGPT conversations do not automatically share unsaved context or kno
 - 当前提交范围仍为文档治理；PR 保持 Draft。精确最新 head 没有 Actions run 时，不得记为 CI PASS，不得合并或部署。
 - 权威映射：CORE 第 16 节为 P0/UEAP main 代码入口与缺口；CORE 第 17 节为 PR #407 当前状态；WORKBENCH-HARD-CONSTRAINT-AUDIT 的 2026-12-04 快照为十项硬约束/PR #399/#403 证据；ACCEPTANCE 记录相应验收边界。
 - Workbench 十项硬约束保持 2/10；第 3 项、第 7 项 OPEN。P0 代码映射已完成，UEAP P0 仍需实现/核验，不得将文档同步标记为工程完成。
-- GLOBAL_INSTALLATION_FREEZE 仍有效；不得触发安装型 Actions、Preview、Playwright 或依赖安装。
+- GLOBAL_INSTALLATION_FREEZE 仍有效；不得触发安装型 Actions、Preview、Playwright 或依赖安装。本条不禁止无安装步骤的必要测试与 Actions。
 
 
 ## 2026-12-04 — PR #407 冻结期复核续接

@@ -125,5 +125,14 @@ Handoff: “任务=<task_id>；owner 从 <sender> 转交 <receiver>；head=<full
 - `CORE-CAPABILITY-ARCHITECTURE.md` is the single source for the eight-module target architecture and current gap/maturity assessment (especially section 9); `ACCEPTANCE.md` holds acceptance evidence, `PROJECT-MEMORY.md` durable decisions/constraints, and `AGENT-CONTINUITY-AND-HANDOFF.md` the active workstream register.
 - Every GPT conversation must read the matrix before claiming module status, assigning remediation or creating a new PR. Reconcile existing main implementations, merged PRs, open PRs and acceptance evidence first.
 - **GLOBAL_INSTALLATION_FREEZE is active from 2026-12-04 until explicit user release.** Do not run package/dependency/browser/system installation commands, add dependencies or lockfile changes, or dispatch workflows that install dependencies or browser runtimes. Do not trigger CI/Preview for a documentation-only change if it would perform installation.
-- Read-only GitHub/source/history review and Markdown-only governance work may continue. A verification requiring installation must be marked `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`, never PASS.
+
+
+### 开发与 Actions 继续运行的明确规则（优先于历史快照中的简写）
+
+**GLOBAL_INSTALLATION_FREEZE 不是代码开发、提交、推送、PR 或所有 GitHub Actions 的总冻结。** 冻结期间仍可在获授权的临时分支正常编码、提交、推送和更新 PR；可运行仓库现有环境已具备、无需安装依赖/浏览器/系统组件的测试；可正常使用不触发安装步骤的针对性 Actions 验证。不能把“只读与 Markdown 治理”这类特定文档工作线的范围，扩大成所有 GPT 对话的项目级禁令。
+
+执行节奏：把同一批相关改动合并成有意义的提交；先运行受影响范围的测试，再按验收要求集中运行必要 Actions；复用同一 SHA、同一范围、同一环境下仍然有效的证据；不得为节省额度而省略必要验证，也不得为制造进度重复提交或重复运行相同验证。失败先读取完整 Job 日志再修复。
+
+冻结仅阻止依赖/浏览器/系统安装、新增依赖或 lockfile，以及会执行这些安装行为的 workflow/dispatch。**Build 开关是独立门禁**，按项目当前明确设置执行，不能从安装冻结推导出 Build 或所有 Actions 一律允许/禁止。每项未运行或受阻验证仍须如实标记 BLOCKED / SKIPPED / NOT RUN，不得写成 PASS。
+- Read-only GitHub/source/history review and Markdown-only governance work may continue. This describes the dependency-freeze workstream only; it does not prohibit normal coding, commits, pushes, PR updates, existing-dependency tests, or targeted Actions that do not install anything. A verification requiring installation must be marked `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`, never PASS.
 - No conversation, PR or branch may locally override this global freeze. This freeze does not authorize main writes, merges, production deployment, secret changes, Worker changes or frozen-workflow edits.
