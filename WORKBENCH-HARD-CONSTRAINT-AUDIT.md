@@ -801,3 +801,8 @@ Agent Infrastructure 五阶段是产品战略路线，不属于本文件的十�
 - L3 Run `47383956951` 在 `b2955737f4fec307bacc7ca887fe486733ea4b1f` 上 PASS。该 SHA 之后的提交只增加/修正 FSP-024…027 与 TOOL-POLICY-006 测试夹具，没有修改 worker.js，因此 L3 对当前 Worker 代码仍适用。
 - 新增覆盖个人云盘搜索 resource claim、日历事件必须从当前会话列表选取、群成员必须来自服务端通讯录、日历/人员查找返回 server-selected resource claims。
 - PR #399 仍 Draft；第三项工具策略审计未核销，当前验证成功不等于全执行面审计完成。
+
+
+### Evidence precision note — PR #399 current validation
+
+Run 47384651827 on code/test SHA 1bb79749be402d4cab17a512ac4256078f405dce executed 879 Node tests: **L1 879/879 PASS**. Planner output had L2_FILES=[]; therefore **L2 was NOT_REQUIRED / not selected**, not a separately executed PASS. L3 Run 47383956951 passed on SHA b2955737f4fec307bacc7ca887fe486733ea4b1f; subsequent commits through 1bb7974 changed tests only, not worker.js, so that L3 evidence remains applicable to the Worker code. L4 was skipped because the change set did not include UI/device paths. PR #399 remains Draft and item 3 is not closed.
