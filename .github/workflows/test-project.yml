@@ -498,7 +498,7 @@ jobs:
                 tree: tree.data.sha, parents: [baseSha]
               });
               await github.rest.git.updateRef({ owner, repo, ref: `heads/${headBranch}`, sha: headCommit.data.sha, force: false });
-              const workbenchTaskId = `e2e-task-${runKey}`;
+              const workbenchTaskId = `task-e2e-${runKey}`;
               const makeTaskRecord = (taskId, taskBranch, taskBase, paths) => ({
                 owner_user: 'github-actions-e2e', repo: `${owner}/${repo}`, task_id: taskId,
                 task_manifest: {
@@ -553,7 +553,7 @@ jobs:
                 tree: casTree.data.sha, parents: [baseSha]
               });
               await github.rest.git.updateRef({ owner, repo, ref: `heads/${casHeadBranch}`, sha: casHeadCommit.data.sha, force: false });
-              const casTaskId = `e2e-cas-task-${runKey}`;
+              const casTaskId = `task-e2e-cas-${runKey}`;
               let casRecord = { project: 'e2e-cas', repo: `${owner}/${repo}`, branch: casHeadBranch, baseBranch: casBaseBranch, baseCommit: baseSha, task_id: casTaskId, status: 'active' };
               let casTask = makeTaskRecord(casTaskId, casHeadBranch, casBaseBranch, [casFilePath]);
               const casEnv = { KV: {
