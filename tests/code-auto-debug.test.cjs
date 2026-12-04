@@ -38,7 +38,7 @@ test('P2-CONTEXT-001: project overview records the full safe tree, purpose, scri
   const result = await overview({ CODE_REPOS: 'owner/app' }, 'owner/app', 'feature/context', tree, async (_env, _repo, file, ref) => {
     readCalls.push({ file, ref });
     return { ok: true, exists: true, text: docs[file] || '' };
-  });
+  }, 'owner');
   assert.equal(result.ok, true);
   assert.equal(result.path, 'PROJECT_CONTEXT.md');
   assert.equal(result.ref, 'feature/context');
