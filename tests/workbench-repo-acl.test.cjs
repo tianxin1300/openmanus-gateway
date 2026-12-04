@@ -115,8 +115,8 @@ test('TSP-047: direct file and tree helpers deny non-members before any GitHub r
   };
   vm.runInNewContext(source + '\nglobalThis.api = { codeGetFile, codeFileTree };', sandbox);
   const env = { GH_PAT: 'test-only', CODE_OWNER: 'owner', CODE_REPOS: 'owner/app', KV: memoryKV() };
-  assert.equal((await sandbox.api.codeGetFile(env, 'guest', 'owner/app', 'README.md', 'main')).status, 403);
-  assert.equal((await sandbox.api.codeFileTree(env, 'guest', 'owner/app', 'main')).status, 403);
+  assert.equal((await sandbox.api.codeGetFile(env, 'owner/app', 'README.md', 'main', 'guest')).status, 403);
+  assert.equal((await sandbox.api.codeFileTree(env, 'owner/app', 'main', 'guest')).status, 403);
   assert.equal(githubCalls, 0);
 });
 
