@@ -867,6 +867,18 @@ test('FSP-035: successful and empty chat searches return the server-resolved cha
   assert.match(source, /policyResources: \[\{ kind: "feishu_chat", token: String\(cid\), type: "chat_id" \}\]/);
 });
 
+test('FSP-036: creating a group persists its server-created chat and member resource claims', () => {
+  const source = sourceBetween('async function fsTGroupCreate(', '\nasync function fsTGroupAdd');
+  assert.match(source, /kind: "feishu_chat"/);
+  assert.match(source, /kind: "feishu_user"/);
+});
+
+test('FSP-037: adding members to a name-resolved group persists the resolved chat and member claims', () => {
+  const source = sourceBetween('async function fsTGroupAdd(', '\nasync function fsTReadFile');
+  assert.match(source, /kind: "feishu_chat"/);
+  assert.match(source, /kind: "feishu_user"/);
+});
+
 test('FSP-027: calendar list and person lookup return server-selected resource claims', () => {
   const cal = sourceBetween('async function fsTCalList(', '\nasync function fsTCalDelete');
   const person = sourceBetween('async function fsTFindPerson(', '\nasync function fsFindChat');
