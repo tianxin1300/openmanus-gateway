@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 const q = (value) => encodeURIComponent(String(value));
 const pathFor = (repo, ref, file) => "/api/code/file?repo=" + q(repo) + "&ref=" + q(ref) + "&path=" + q(file);
 const currentPath = (repo) => "/api/code/branch/current?repo=" + q(repo);
+const taskScope = (project, testPath) => ({
+  task_objective: "Workbench live E2E task: " + String(project || "fallback project").replace(/\s+/g, " ").trim().slice(0, 300),
+  allowed_paths: [testPath]
+});
 
 async function waitForCurrent(worker, repo, predicate, description, timeoutMs = 15000) {
   const deadline = Date.now() + timeoutMs;
@@ -103,7 +107,7 @@ export async function runOnlineCases(ctx) {
   });
 
   const createOnlineBranch = async (project) => {
-    const result = await worker("/api/code/branch/create", { method: "POST", body: { repo, project, base: baseBranch } });
+    const result = await worker("/api/code/branch/create", { method: "POST", body: { repo, project, base: baseBranch, ...taskScope(project, testPath) } });
     assert.equal(result.ok, true);
     assert.ok(result.branch.startsWith("code/"));
     extraBranches.push(result.branch);
@@ -121,7 +125,7 @@ export async function runOnlineCases(ctx) {
   await liveCase("WB3-ONLINE-013", { operation: "duplicate create", project: "online-duplicate-" + runId }, "create the same active project twice in one isolated scenario", "same persisted branch is returned idempotently", "duplicate create creates a second branch or changes active branch", async () => {
     const project = "online-duplicate-" + runId;
     const first = await createOnlineBranch(project);
-    const second = await worker("/api/code/branch/create", { method: "POST", body: { repo, project, base: baseBranch } });
+    const second = await worker("/api/code/branch/create", { method: "POST", body: { repo, project, base: baseBranch, ...taskScope(project, testPath) } });
     assert.equal(second.ok, true);
     assert.equal(second.branch, first);
     await discardOnlineBranch(first);
@@ -442,9 +446,9 @@ export async function runRaceCases(ctx) {
 }
 
 export async function runRecoveryCases(ctx) {
-  const { liveCase, worker, repo, runId, baseBranch, historyRecord, extraBranches, gh, deleteRef } = ctx;
+  const { liveCase, worker, repo, runId, baseBranch, testPath, historyRecord, extraBranches, gh, deleteRef } = ctx;
   const current = () => worker("/api/code/branch/current?repo=" + q(repo));
-  const create = (project, base = baseBranch, allowStatuses = [400, 404]) => worker("/api/code/branch/create", { method: "POST", body: { repo, project, base }, allowStatuses });
+  const create = (project, base = baseBranch, allowStatuses = [400, 404]) => worker("/api/code/branch/create", { method: "POST", body: { repo, project, base, ...taskScope(project, testPath) }, allowStatuses });
   const discard = async (branch, allowStatuses = [400, 404]) => {
     const active = await current();
     const body = { repo, branch, confirm_delete: true };
@@ -574,7 +578,7 @@ export async function runRecoveryCases(ctx) {
     await waitForCurrent(worker, repo, (state) => !state.active, "replacement project branch to be discarded");
   });
   await liveCase("WB3-RECOVER-013", { project: "recover-missing-repo-" + runId }, "reject branch create without repository scope", "HTTP 400/403 and no active record", "request without repository scope creates a branch", async () => {
-    const result = await worker("/api/code/branch/create", { method: "POST", body: { project: "recover-missing-repo-" + runId, base: baseBranch }, allowStatuses: [400, 403] });
+    const result = await worker("/api/code/branch/create", { method: "POST", body: { project: "recover-missing-repo-" + runId, base: baseBranch, ...taskScope("recover-missing-repo-" + runId, testPath) }, allowStatuses: [400, 403] });
     assert.equal(result.ok, false);
     assert.equal((await current()).active, false);
   });
@@ -595,7 +599,7 @@ export async function runRecoveryCases(ctx) {
 }
 
 export async function runProjectCases(ctx) {
-  const { liveCase, worker, repo, runId, baseBranch, extraBranches } = ctx;
+  const { liveCase, worker, repo, runId, baseBranch, testPath, extraBranches } = ctx;
   const cases = [
     ["001", "Alpha Project", "alpha-project", false],
     ["002", "UPPER_case", "upper_case", false],
@@ -627,7 +631,7 @@ export async function runProjectCases(ctx) {
     await liveCase("WB3-PROJECT-" + id, { project, expected_slug: expectedSlug || "invalid-ref" }, "create temp branch using a distinct project-name normalization edge case and clean it up", shouldFail ? "GitHub rejects invalid double-dot ref and no active record remains" : "branch slug matches the expected sanitized/truncated value and is cleaned", "sanitizer changes the expected slug, invalid ref is accepted, or cleanup leaks a branch", async () => {
       const result = await worker("/api/code/branch/create", {
         method: "POST",
-        body: { repo, project, base: baseBranch },
+        body: { repo, project, base: baseBranch, ...taskScope(project, testPath) },
         allowStatuses: shouldFail ? [400, 422] : []
       });
       if (shouldFail) {
