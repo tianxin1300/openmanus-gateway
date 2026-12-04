@@ -975,6 +975,24 @@ test('FSP-049: a selected minute token remains valid with a non-minute context l
   assert.equal(check(tool, { url: cx.linkUrl, minute_token: 'selectedminute123' }, cx).ok, true);
 });
 
+test('FSP-050: mixed minute URL/token bypass is blocked before the FS runner side effect', async () => {
+  const execSource = sourceBetween('async function fsAgentExec(', '\nasync function fsAgentRun');
+  const { tool, sandbox, cx } = loadFsToolPolicy();
+  tool.name = 'read_minutes'; tool.params = 'url: link; minute_token: token';
+  cx.resourceRefs = [{ kind: 'feishu_minute', token: 'selectedminute123', type: 'minute_token' }];
+  let calls = 0;
+  tool.run = async () => { calls++; return { ok: true, text: 'unexpected read' }; };
+  sandbox.fsToolPolicyCheck = sandbox.check;
+  sandbox.FS_MAX_WRITES = 3;
+  vm.runInNewContext(execSource + '\nglobalThis.execute = fsAgentExec;', sandbox);
+  const result = await sandbox.execute(cx, tool, {
+    url: 'https://attacker.example/minutes/foreignminute123',
+    minute_token: 'selectedminute123'
+  }, false);
+  assert.equal(result.ok, false);
+  assert.equal(calls, 0);
+});
+
 test('FSP-042: multiple minute candidates are persisted as selectable task resources', () => {
   const source = sourceBetween('async function fsTMinutes(', '\nfunction fsMemberIds');
   assert.match(source, /policyResources: \[\.\.\.seen\.keys\(\)\]/);
