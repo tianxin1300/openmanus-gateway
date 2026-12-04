@@ -1,73 +1,164 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readdirSync, appendFileSync } from "node:fs";
+import { appendFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
 const root = process.cwd();
-const args = process.argv.slice(2);
-const bi = args.indexOf("--base");
-const base = bi >= 0 ? args[bi + 1] : "";
-const allTests = readdirSync(resolve(root, "tests")).filter((n) => n.endsWith(".test.cjs")).map((n) => "tests/" + n).sort();
-let changed = [];
-if (base && /^[0-9a-f]{40}$/i.test(base)) {
-  try { changed = execFileSync("git", ["diff", "--name-only", base + "...HEAD"], { encoding: "utf8" }).split(/\r?\n/).filter(Boolean).sort(); } catch {}
+
+export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
+  const tests = [...new Set(allTests)].sort();
+  const l1 = new Set();
+  const l2 = new Set();
+  let l3 = false;
+  let l4 = false;
+  let reason = fallbackReason;
+
+  const add = (set, names) => {
+    for (const name of names) {
+      const file = name.startsWith("tests/") ? name : "tests/" + name + ".test.cjs";
+      if (tests.includes(file)) set.add(file);
+    }
+  };
+  const fullNodeFallback = (why) => {
+    l1.clear();
+    l2.clear();
+    tests.forEach((file) => l1.add(file));
+    reason = why;
+    l3 = true;
+  };
+
+  if (!Array.isArray(changed) || changed.length === 0 || changed.includes("__FULL_VALIDATION_REQUIRED__")) {
+    fullNodeFallback(reason || "missing-or-empty-diff");
+  } else {
+    for (const file of [...changed].sort()) {
+      if (file.startsWith("tests/")) {
+        if (file.endsWith(".test.cjs") && tests.includes(file)) l1.add(file);
+        const base = file.split("/").pop();
+        const group = base.match(/^(agent|code|task|feishu|dify|workbench|workflow|gateway)-/)?.[1];
+        if (group) {
+          tests.filter((name) => name.split("/").pop().startsWith(group + "-") && name !== file).forEach((name) => l2.add(name));
+        }
+        if (file.endsWith(".spec.cjs") && /workbench|mobile|homepage|studio/.test(base)) {
+          add(l1, ["workbench-acceptance", "workbench-behavior", "workbench-live-e2e-contract"]);
+          add(l2, ["workbench-project-read", "workbench-project-registry", "workbench-secret-isolation"]);
+          l3 = true;
+          l4 = true;
+        } else if (!group && !tests.includes(file)) {
+          fullNodeFallback("unmapped-test-change");
+        }
+        continue;
+      }
+
+      if (file === "worker.js") {
+        add(l1, ["structured-output-contracts", "agent-conversation-capability", "workflow-trigger-contract"]);
+        tests.forEach((name) => { if (!l1.has(name)) l2.add(name); });
+        l3 = true;
+        continue;
+      }
+
+      if (/^(frontend\/|studio\.js$|index\.html$|styles?\/)/.test(file)) {
+        add(l1, ["homepage-devbench", "workbench-acceptance", "workbench-live-e2e-contract"]);
+        add(l2, ["workbench-behavior", "workbench-project-read", "workbench-project-registry", "workbench-secret-isolation", "agent-tool-policy"]);
+        l3 = true;
+        l4 = true;
+        continue;
+      }
+
+      if (/^(\.github\/workflows\/|\.github\/actions\/)/.test(file)) {
+        add(l1, ["workflow-trigger-contract", "workflow-installation-freeze-inventory"]);
+        add(l2, ["workflow-cache-coordination", "workbench-live-e2e-contract"]);
+        l3 = true;
+        continue;
+      }
+
+      if (/^(scripts\/|package\.json$|playwright\.config|wrangler\.toml$)/.test(file)) {
+        add(l1, ["ci-test-plan", "secret-canary-scan", "workflow-trigger-contract"]);
+        add(l2, ["workflow-cache-coordination", "workbench-live-e2e-contract"]);
+        l3 = true;
+        if (/playwright|wrangler/.test(file)) l4 = true;
+        continue;
+      }
+
+      const group = file.match(/^(agentos|orchestrator|workbench|gateway)\//)?.[1]
+        || file.match(/^src\/(agentos|orchestrator|workbench|gateway)\//)?.[1];
+      if (group) {
+        const mapping = {
+          agentos: {
+            unit: ["agent-context-unification", "agent-conversation-capability"],
+            integration: ["structured-output-contracts", "code-mode-providers", "task-manifest", "task-checkpoint-rollback"]
+          },
+          orchestrator: {
+            unit: ["code-auto-debug", "code-auto-debug-runtime"],
+            integration: ["issue-agent-context", "structured-output-contracts", "code-mode-providers"]
+          },
+          workbench: {
+            unit: ["agent-tool-policy", "workbench-acceptance"],
+            integration: ["workbench-behavior", "workbench-project-read", "workbench-project-registry", "workbench-secret-isolation", "workbench-acceptance-phase1"]
+          },
+          gateway: {
+            unit: ["automation-token", "account-token-display", "code-permission-guard"],
+            integration: ["code-history-isolation", "code-memory-isolation", "task-id-lineage", "task-id-workflow-context", "code-run-index-isolation"]
+          }
+        };
+        add(l1, mapping[group].unit);
+        add(l2, mapping[group].integration);
+        l3 = true;
+        if (group === "workbench") l4 = true;
+        continue;
+      }
+
+      fullNodeFallback("unmapped-change:" + file);
+      break;
+    }
+  }
+
+  if (l1.size === 0) fullNodeFallback(reason || "empty-l1-selection");
+  const l1Files = [...l1].sort();
+  const l2Files = [...l2].filter((file) => !l1.has(file)).sort();
+  const levels = ["L1", ...(l2Files.length ? ["L2"] : [])];
+  const scope = {
+    changed: [...changed].sort(),
+    levels,
+    l1Files,
+    l2Files,
+    l3Required: l3,
+    l4Required: l4,
+    fallbackReason: reason
+  };
+  const scopeHash = createHash("sha256").update(JSON.stringify(scope)).digest("hex");
+  return { ...scope, scopeHash };
 }
-if (!changed.length) changed = ["__FULL_VALIDATION_REQUIRED__"];
-const pick = (...names) => names.map((n) => "tests/" + n + ".test.cjs").filter((f) => allTests.includes(f));
-const l1 = new Set(), l2 = new Set();
-let l3 = false, l4 = false, recognized = false;
-for (const file of changed) {
-  if (file === "__FULL_VALIDATION_REQUIRED__") {
-    allTests.forEach((t) => l1.add(t)); l3 = true; l4 = true; continue;
+
+function main() {
+  const args = process.argv.slice(2);
+  const baseIndex = args.indexOf("--base");
+  const base = baseIndex >= 0 ? args[baseIndex + 1] : "";
+  let changed = [];
+  let fallbackReason = "";
+  if (base && /^[0-9a-f]{40}$/i.test(base)) {
+    try {
+      changed = execFileSync("git", ["diff", "--name-only", base + "...HEAD"], { encoding: "utf8" }).split(/\r?\n/).filter(Boolean);
+    } catch (error) {
+      fallbackReason = "diff-command-failed:" + error.message;
+    }
+  } else {
+    fallbackReason = "invalid-or-missing-base-sha";
   }
-  if (file.startsWith("tests/") && file.endsWith(".test.cjs")) {
-    if (allTests.includes(file)) l1.add(file);
-    const name = file.split("/").pop();
-    if (/^(workbench|agent|code|task|feishu|dify)/.test(name)) { l2.add(file); recognized = true; }
-    if (/workbench-ui|mobile|homepage/.test(name)) l4 = true;
-    continue;
+  if (!changed.length) changed = ["__FULL_VALIDATION_REQUIRED__"];
+  const allTests = readdirSync(resolve(root, "tests"))
+    .filter((name) => name.endsWith(".test.cjs"))
+    .map((name) => "tests/" + name)
+    .sort();
+  const plan = buildTestPlan({ changed, allTests, fallbackReason });
+  if (process.env.GITHUB_OUTPUT) {
+    appendFileSync(process.env.GITHUB_OUTPUT, "l1_files=" + JSON.stringify(plan.l1Files) + "\n");
+    appendFileSync(process.env.GITHUB_OUTPUT, "l2_files=" + JSON.stringify(plan.l2Files) + "\n");
+    appendFileSync(process.env.GITHUB_OUTPUT, "scope_hash=" + plan.scopeHash + "\n");
+    appendFileSync(process.env.GITHUB_OUTPUT, "l3_required=" + String(plan.l3Required) + "\n");
+    appendFileSync(process.env.GITHUB_OUTPUT, "l4_required=" + String(plan.l4Required) + "\n");
   }
-  if (file === "worker.js") {
-    pick("structured-output-contracts", "agent-conversation-capability", "workflow-trigger-contract").forEach((t) => l1.add(t));
-    allTests.forEach((t) => l2.add(t)); l3 = true; recognized = true; continue;
-  }
-  if (/^(frontend\/|studio\.js$|index\.html$|styles?\/)/.test(file)) {
-    pick("homepage-devbench", "workbench-acceptance").forEach((t) => l1.add(t));
-    pick("workbench-behavior", "workbench-project-read", "workbench-project-registry", "workbench-secret-isolation", "code-permission-guard").forEach((t) => l2.add(t));
-    l3 = true; l4 = true; recognized = true; continue;
-  }
-  if (/^(\.github\/workflows\/|\.github\/actions\/)/.test(file)) {
-    pick("workflow-trigger-contract", "workflow-installation-freeze-inventory", "workflow-cache-coordination").forEach((t) => { l1.add(t); l2.add(t); });
-    l3 = true; recognized = true; continue;
-  }
-  if (/^(scripts\/|package\.json$|playwright\.config|wrangler\.toml$)/.test(file)) {
-    pick("secret-canary-scan", "workflow-trigger-contract", "workbench-live-e2e-contract").forEach((t) => l1.add(t));
-    pick("secret-canary-scan", "workflow-cache-coordination", "workbench-live-e2e-contract").forEach((t) => l2.add(t));
-    l3 = true; if (/playwright|wrangler|frontend/.test(file)) l4 = true; recognized = true; continue;
-  }
-  if (/^(agentos|orchestrator|workbench|gateway|src\/(agentos|orchestrator|workbench|gateway))\//.test(file)) {
-    const group = file.match(/(agentos|orchestrator|workbench|gateway)/)?.[1];
-    const groups = {
-      agentos: ["agent-context-unification", "agent-conversation-capability", "structured-output-contracts", "code-mode-providers", "task-manifest", "task-checkpoint-rollback"],
-      orchestrator: ["issue-agent-context", "code-auto-debug", "code-auto-debug-runtime", "structured-output-contracts", "code-mode-providers"],
-      workbench: ["workbench-acceptance", "workbench-behavior", "workbench-project-read", "workbench-project-registry", "workbench-secret-isolation", "agent-tool-policy"],
-      gateway: ["automation-token", "account-token-display", "code-permission-guard", "code-history-isolation", "code-memory-isolation", "task-id-lineage", "task-id-workflow-context", "code-run-index-isolation"]
-    };
-    pick(...(groups[group] || [])).forEach((t) => { l1.add(t); l2.add(t); });
-    l3 = true; if (group === "workbench") l4 = true; recognized = true; continue;
-  }
+  console.log(JSON.stringify(plan, null, 2));
 }
-if (!recognized && !changed.includes("__FULL_VALIDATION_REQUIRED__")) allTests.forEach((t) => l1.add(t));
-if (!l1.size) allTests.forEach((t) => l1.add(t));
-const l1Files = [...l1].sort();
-const l2Files = [...l2].filter((f) => !l1.has(f)).sort();
-const scope = { changed, l1: l1Files, l2: l2Files, l3, l4 };
-const scopeHash = createHash("sha256").update(JSON.stringify(scope)).digest("hex");
-if (process.env.GITHUB_OUTPUT) {
-  appendFileSync(process.env.GITHUB_OUTPUT, "l1_files=" + JSON.stringify(l1Files) + "\n");
-  appendFileSync(process.env.GITHUB_OUTPUT, "l2_files=" + JSON.stringify(l2Files) + "\n");
-  appendFileSync(process.env.GITHUB_OUTPUT, "scope_hash=" + scopeHash + "\n");
-  appendFileSync(process.env.GITHUB_OUTPUT, "l3_required=" + l3 + "\n");
-  appendFileSync(process.env.GITHUB_OUTPUT, "l4_required=" + l4 + "\n");
-}
-console.log(JSON.stringify({ ...scope, scopeHash }, null, 2));
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main();

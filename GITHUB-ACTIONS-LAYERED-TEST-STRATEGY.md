@@ -11,12 +11,12 @@
 | L3 端到端测试 | 输入→规划→执行→审查→交付完整链路 | 关键里程碑、核心执行链/权限/持久化/交付协议变化 | 受外部环境门禁时记录 BLOCKED/SKIPPED，不记 PASS |
 | L4 完整设备矩阵 | iPhone、iPad、浏览器、Preview/部署环境 | 阶段验收，或 UI/浏览器/运行环境变化 | 只在实际设备与部署证据齐备时判通过 |
 
-测试规划器无法可靠识别变更归属、基线不可用或变更范围未知时，必须退回完整 Node 测试集，不能用空测试集或“无影响”绕过验证。worker.js 属于共享执行入口，变更时执行全量 Node 测试作为 L2 回归。
+测试规划器无法可靠识别变更归属、基线不可用或变更范围未知时，必须退回完整 Node 测试集，不能用空测试集或“无影响”绕过验证。worker.js 属于共享执行入口，变更时执行全量 Node 测试；L1 先执行入口契约测试，L2 执行其余 Node 回归。模块映射必须将单元测试与集成测试分开，禁止同一组测试先放入 L1、再被去重逻辑从 L2 全部删除。
 
 ## 2. 五条防负担机制
 
 1. **同一提交去重**：仅当完整 commit SHA、测试范围哈希、测试文件清单、Node 主版本、runner OS/架构均一致，且证据状态为 PASS 时复用。不同 SHA 不复用同一提交证据。
-2. **并发控制**：并发组按 workflow + 完整 SHA 分组；同一 SHA 串行，避免重复 Run 同时执行；不同 SHA 使用不同并发组，不互相取消或覆盖。
+2. **并发控制**：并发组按 workflow + 实际被测试的完整 SHA（PR 使用 GitHub 合并测试 SHA）分组；同一 SHA 串行，避免重复 Run 同时执行；不同 SHA 使用不同并发组，不互相取消或覆盖。
 3. **影响范围触发**：从 PR base 到 head 的文件差异生成 L1/L2 测试清单；共享入口、未知范围或依赖影响不明确时扩大回归，而不是缩小测试。
 4. **验收证据复用**：证据必须记录完整 SHA、scope hash、测试清单、环境指纹、Run ID/Attempt、结束时间和 PASS 状态。源码树相同但 SHA 或测试范围不同，不构成同一提交证据。
 5. **失败准确归因**：区分 CODE_TEST_FAILURE、ENVIRONMENT_BLOCKED、DEPENDENCY_FREEZE_BLOCKED、EXTERNAL_SERVICE_UNAVAILABLE、NOT_RUN、SKIPPED。环境阻塞不是代码失败，也绝不是代码通过。
@@ -35,3 +35,14 @@
 ## 5. 验收证据字段
 
 每条 PASS 证据至少包含：commitSha、scopeHash、levels、testFiles、nodeMajor、runnerOS、runnerArch、runId、runAttempt、completedAt、status。复用条件必须逐字段校验，不得只按 branch、PR 编号或源码树 SHA 命中。
+
+
+## 6. L3 / L4 独立性
+- L3 GitHub 生命周期与合并 API E2E 独立于 L4 浏览器/Preview 环境；L4 缺少浏览器缓存、Preview 凭据或依赖安装冻结时，不得阻断 L3。
+- L4 仅在 UI/设备范围受影响且准备环境允许时执行；受依赖冻结时单独记录 DEPENDENCY_FREEZE_BLOCKED，不把它记为 L3 或 L1/L2 失败。
+- 当前工作流中的 L3 E2E 覆盖 GitHub 生命周期与合并 API；不能将其夸大为已覆盖完整产品任务链。完整输入→规划→执行→审查→交付链路仍需由对应真实任务 E2E 证据证明。
+
+## 7. Cloudflare Pages Git 集成边界
+- Cloudflare Pages GitHub App 会独立监听分支 push；GitHub Actions 内的 if 条件无法拦截它。
+- 本工作线的后续提交统一使用 commit message 前缀 [CF-Pages-Skip]，避免自动触发 Cloudflare Pages Preview；GitHub Actions PR 检查仍按 PR 事件正常执行。
+- 如需全局暂停自动 Preview，应在 Cloudflare Pages Settings > Build > Branch control 中将 Preview branch 设为 None；这属于 Cloudflare 项目设置，不由本工作流 YAML 控制。

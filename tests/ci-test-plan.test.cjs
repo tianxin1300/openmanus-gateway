@@ -1,0 +1,60 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildTestPlan } from "../scripts/ci-test-plan.mjs";
+
+const allTests = [
+  "tests/agent-context-unification.test.cjs",
+  "tests/agent-conversation-capability.test.cjs",
+  "tests/agent-tool-policy.test.cjs",
+  "tests/code-auto-debug.test.cjs",
+  "tests/code-mode-providers.test.cjs",
+  "tests/ci-test-plan.test.cjs",
+  "tests/task-manifest.test.cjs",
+  "tests/workbench-acceptance.test.cjs",
+  "tests/workbench-acceptance-phase1.test.cjs",
+  "tests/workbench-behavior.test.cjs",
+  "tests/workbench-project-read.test.cjs",
+  "tests/workbench-project-registry.test.cjs",
+  "tests/workbench-secret-isolation.test.cjs",
+  "tests/workflow-cache-coordination.test.cjs",
+  "tests/workflow-installation-freeze-inventory.test.cjs",
+  "tests/workflow-trigger-contract.test.cjs"
+];
+
+test("workflow changes select distinct L1 and L2 coverage", () => {
+  const plan = buildTestPlan({ changed: [".github/workflows/test-project.yml"], allTests });
+  assert.ok(plan.l1Files.includes("tests/workflow-trigger-contract.test.cjs"));
+  assert.ok(plan.l2Files.includes("tests/workflow-cache-coordination.test.cjs"));
+  assert.ok(plan.l2Files.length > 0);
+  assert.equal(plan.l3Required, true);
+  assert.equal(plan.l4Required, false);
+});
+
+test("module changes select unit tests and separate integration regression", () => {
+  const plan = buildTestPlan({ changed: ["workbench/tool-policy.js"], allTests });
+  assert.ok(plan.l1Files.includes("tests/agent-tool-policy.test.cjs"));
+  assert.ok(plan.l2Files.includes("tests/workbench-behavior.test.cjs"));
+  assert.ok(plan.l2Files.includes("tests/workbench-project-read.test.cjs"));
+  assert.equal(plan.l3Required, true);
+  assert.equal(plan.l4Required, true);
+});
+
+test("worker entry changes run all remaining Node tests as L2", () => {
+  const plan = buildTestPlan({ changed: ["worker.js"], allTests });
+  assert.ok(plan.l1Files.length > 0);
+  assert.ok(plan.l2Files.length > 0);
+  assert.equal(plan.l1Files.length + plan.l2Files.length, allTests.length);
+});
+
+test("unknown changes fall back to the full Node test set", () => {
+  const plan = buildTestPlan({ changed: ["unknown/new-runtime-area/file.js"], allTests });
+  assert.deepEqual(plan.l1Files, allTests);
+  assert.deepEqual(plan.l2Files, []);
+  assert.match(plan.fallbackReason, /unmapped-change/);
+});
+
+test("empty diff falls back to the full Node test set", () => {
+  const plan = buildTestPlan({ changed: [], allTests });
+  assert.deepEqual(plan.l1Files, allTests);
+  assert.equal(plan.l3Required, true);
+});
