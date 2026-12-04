@@ -60,7 +60,7 @@ jobs:
           tag = '<script src="studio.js"></script>'
           if tag not in s:
               matches = []
-              for nl in ("\n", "\\r\n"):
+              for nl in ("\n", "\r\n"):
                   anchor = "</script>" + nl + "</body></html>"
                   if s.count(anchor) == 1:
                       matches.append((nl, anchor))
