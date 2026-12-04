@@ -126,7 +126,7 @@ test('TSP-048: all repository-backed read routes and the completion helper enfor
   for (const endpoint of [
     '/api/code/repos', '/api/code/projects', '/api/code/file', '/api/code/tree',
     '/api/code/complete', '/api/code/preferences', '/api/code/project-context',
-    '/api/code/memory', '/api/code/branch/current', '/api/code/branch/diff',
+    '/api/code/memory', '/api/code/repo-acl', '/api/code/branch/current', '/api/code/branch/diff',
     '/api/code/logs', '/api/code/runs', '/api/code/tasks', '/api/code/history'
   ]) assert.ok(route.includes(endpoint), 'route exists: ' + endpoint);
   assert.match(route, /codeRepoReadableList\(env, user\)/);
@@ -137,4 +137,40 @@ test('TSP-048: all repository-backed read routes and the completion helper enfor
   const completionEnd = worker.indexOf('const codePreferencesKey =', completionStart);
   assert.match(worker.slice(completionStart, completionEnd), /codeRepoReadAccess\(env, user, repo\)/);
   assert.match(route, /codeOwnerGuard\(env, user, "修改项目共享上下文"\)/);
+});
+
+test('TSP-049: authenticated file/tree routes preserve ACL 403/503 responses and pass the authenticated principal', async () => {
+  const routeStart = worker.indexOf('if (path === "/api/code/file" && request.method === "GET")');
+  const routeEnd = worker.indexOf('// ---- v108：复用现有 GitHub 仓库', routeStart);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart);
+  const routeSource = worker.slice(routeStart, routeEnd);
+  const authStart = worker.indexOf('function sameStr(');
+  const authEnd = worker.indexOf('const getKeys =', authStart);
+  const userStart = worker.indexOf('async function userFromReq(');
+  assert.ok(authStart >= 0 && authEnd > authStart && userStart > authStart);
+  const userSource = worker.slice(userStart, authEnd);
+  const authSource = worker.slice(authStart, authEnd);
+  let fileUser = '', treeUser = '';
+  const route = (new Function()); // marker only; the executable handler is compiled in an isolated VM below
+  const sandbox = {
+    URL, Headers, Response, String, Object, Array, JSON, Map, Set, Promise, Date, Math,
+    AG_RE: /$^/,
+    json: (value, status = 200) => new Response(JSON.stringify(value), { status }),
+    codeGetFile: async (_env, _repo, _path, _ref, user) => { fileUser = user; return { ok: false, status: 403, msg: 'read denied' }; },
+    codeFileTree: async (_env, _repo, _ref, user) => { treeUser = user; return { ok: false, status: 503, msg: 'ACL unavailable' }; }
+  };
+  vm.runInNewContext(authSource + '\\n' + userSource + '\\nasync function testReadRoute(request, env, url, path) {\\n' + routeSource + '\\nreturn null;\\n}\\nglobalThis.invoke = testReadRoute;', sandbox);
+  const env = { KV: { get: async key => key === 'token:valid-token' ? 'authenticated-user' : null } };
+  const fileResponse = await sandbox.invoke(
+    { method: 'GET', headers: new Headers({ Authorization: 'Bearer valid-token' }) },
+    env, new URL('https://worker.test/api/code/file?repo=owner%2Fapp&path=README.md&ref=main'), '/api/code/file'
+  );
+  assert.equal(fileResponse.status, 403);
+  assert.equal(fileUser, 'authenticated-user');
+  const treeResponse = await sandbox.invoke(
+    { method: 'GET', headers: new Headers({ Authorization: 'Bearer valid-token' }) },
+    env, new URL('https://worker.test/api/code/tree?repo=owner%2Fapp&ref=main'), '/api/code/tree'
+  );
+  assert.equal(treeResponse.status, 503);
+  assert.equal(treeUser, 'authenticated-user');
 });
