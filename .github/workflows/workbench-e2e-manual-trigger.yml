@@ -16,6 +16,7 @@ permissions:
 
 jobs:
   dispatch:
+    if: ${{ vars.AUTOMATION_BUILD_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - name: Dispatch test-project workflow on the acceptance branch

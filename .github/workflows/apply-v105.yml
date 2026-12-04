@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   propose:
-    if: ${{ github.ref == 'refs/heads/main' }}
+    if: ${{ github.ref == 'refs/heads/main' && vars.AUTOMATION_BUILD_ENABLED == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:

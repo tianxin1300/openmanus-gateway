@@ -1972,3 +1972,12 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - **实施核销顺序：** 先做实现入口/分支去重映射，再完成 P0 事件契约与 ID 贯穿、服务端状态机、审批绑定、fail-closed、拒绝/失败/取消记录及反绕过测试；随后完成 Workbench 端到端试点，再逐入口扩展 Orchestrator、Model/Runtime、Tool Hub、Workflow 与 Knowledge。
 - **边界：** 本次仅文档认知同步，不新增或改变 Workbench 14 项、Workbench 十项硬约束、AgentOS UCK 的验收分母；不表示代码、测试、真实运行、合并或生产部署完成。
 - **验收纪律：** 必须以 main 基线 SHA、实现映射、唯一整改 PR、当前 head 完整 SHA、Actions Run/Job、真实 Preview/Runtime、审批记录和 merge SHA 逐阶段核销。旧 SHA、Mock、SKIPPED、文档描述均不算通过。
+
+
+## 2026-12-04 — 自动化执行治理整改（独立整改分支）
+
+Worker 统一默认拒绝 workflow dispatch 与代码推送；自动验证/修复轮询在冻结时只读；Preview 在派发前通过 CodeClaimDO 事务原子占位；Relay 串行化并按精确 SHA 复用已存在运行结果，失败/取消仅允许显式重试；Pages/Worker/verify/Workbench E2E 等直接工作流入口增加第二道 `AUTOMATION_BUILD_ENABLED` 门禁；Preview 按目标分支串行并按 request_id 复用 Run；Cron 仅保留 schedule 与人工 workflow_dispatch，移除临时分支 push 和 push Preview smoke。
+
+本分支未触发任何 workflow、PR、Pages Preview、Workers Build、合并或部署；安装依赖型验证未运行。
+
+**未核销边界：** PR #403 分支仍保留旧 `workbench-local-runtime-e2e.yml` push 入口，本分支不改变该分支以避免触发旧 workflow；仍需独立安全清理。当前改动仍须完成静态与离线单元回归核验；不得把此记录当作五项全部验收通过。

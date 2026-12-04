@@ -4,6 +4,11 @@ run-name: Dispatch relay · ${{ github.event_name }}
 on:
   workflow_dispatch:
     inputs:
+      retry_failed:
+        description: Explicitly retry a failed/cancelled test-project run for the same SHA
+        required: false
+        default: false
+        type: boolean
       target_workflow:
         description: Allowlisted test, preview, E2E, or verification workflow filename
         required: true
@@ -22,17 +27,24 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: controlled-workflow-dispatch-relay-${{ github.repository }}
+  cancel-in-progress: false
+
 jobs:
   dispatch:
     name: Validate and dispatch one authorized phase workflow
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      vars.AUTOMATION_BUILD_ENABLED == 'true' &&
       (
-        github.event_name == 'issue_comment' &&
-        github.event.issue.number == 77 &&
-        github.event.issue.pull_request != null &&
-        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
-        startsWith(github.event.comment.body, '/dispatch ')
+        github.event_name == 'workflow_dispatch' ||
+        (
+          github.event_name == 'issue_comment' &&
+          github.event.issue.number == 77 &&
+          github.event.issue.pull_request != null &&
+          contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
+          startsWith(github.event.comment.body, '/dispatch ')
+        )
       )
     runs-on: ubuntu-24.04
     timeout-minutes: 3
@@ -45,6 +57,7 @@ jobs:
           MANUAL_WORKFLOW: ${{ inputs.target_workflow }}
           MANUAL_REF: ${{ inputs.target_ref }}
           MANUAL_INPUTS: ${{ inputs.target_inputs }}
+          MANUAL_RETRY_FAILED: ${{ inputs.retry_failed }}
           COMMENT_BODY: ${{ github.event.comment.body }}
           COMMENT_NUMBER: ${{ github.event.issue.number }}
           COMMENT_IS_PULL_REQUEST: ${{ github.event.issue.pull_request != null }}
@@ -68,19 +81,21 @@ jobs:
                   request = json.loads(body[len("/dispatch "):])
               except json.JSONDecodeError:
                   raise SystemExit("Dispatch comment must contain valid JSON")
-              if not isinstance(request, dict) or set(request) - {"workflow", "ref", "inputs"}:
+              if not isinstance(request, dict) or set(request) - {"workflow", "ref", "inputs", "retry_failed"}:
                   raise SystemExit("Dispatch comment has unsupported fields")
               workflow = request.get("workflow")
               ref = request.get("ref")
               inputs = request.get("inputs", {})
+              retry_failed = request.get("retry_failed", False)
           else:
               workflow = os.environ.get("MANUAL_WORKFLOW", "")
               ref = os.environ.get("MANUAL_REF", "")
               try:
                   inputs = json.loads(os.environ.get("MANUAL_INPUTS") or "{}")
+              retry_failed = os.environ.get("MANUAL_RETRY_FAILED", "false").lower() in ("true", "1")
               except json.JSONDecodeError:
                   raise SystemExit("Target inputs must be valid JSON")
-          if not isinstance(workflow, str) or not isinstance(ref, str) or not isinstance(inputs, dict):
+          if not isinstance(workflow, str) or not isinstance(ref, str) or not isinstance(inputs, dict) or not isinstance(retry_failed, bool):
               raise SystemExit("Workflow, ref, and inputs have invalid types")
           if not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", ref) or ref.startswith("/") or ref.endswith("/") or "//" in ref or any(p in ("", ".", "..") for p in ref.split("/")):
               raise SystemExit("Invalid target ref")
@@ -153,7 +168,7 @@ jobs:
                   raise SystemExit("workbench-e2e requires only target_ref matching the requested ref")
           if lower == "test-project.yml" and inputs:
               raise SystemExit("test-project does not accept workflow inputs")
-          encoded = base64.b64encode(json.dumps({"workflow": filename, "ref": ref, "inputs": inputs}, separators=(",", ":")).encode()).decode()
+          encoded = base64.b64encode(json.dumps({"workflow": filename, "ref": ref, "inputs": inputs, "retry_failed": retry_failed}, separators=(",", ":")).encode()).decode()
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write("request_b64=" + encoded + "\n")
           print("Dispatch request passed repository, workflow-category, ref, and input validation.")
@@ -209,8 +224,8 @@ jobs:
           if not match:
               raise SystemExit("Target workflow is missing, inactive, or not in the approved workflow directory")
 
-          # Do not restart an identical test-project run while the same source
-          # commit is already queued or running. Completed runs remain retryable.
+          # Reuse any existing result for the exact source SHA. Failed/cancelled
+          # results are retried only when retry_failed=true is explicitly supplied.
           if request["workflow"] == "test-project.yml":
               ref_url = f"https://api.github.com/repos/{repo}/commits/{quote(request['ref'], safe='')}"
               runs_url = f"https://api.github.com/repos/{repo}/actions/workflows/{match['id']}/runs?per_page=100"
@@ -225,11 +240,13 @@ jobs:
                       recent_runs = json.loads(response.read()).get("workflow_runs", [])
               except Exception:
                   raise SystemExit("Could not verify active test-project runs; refusing a possibly duplicate dispatch")
-              active = next((run for run in recent_runs
-                             if run.get("head_sha") == target_sha
-                             and run.get("status") in {"queued", "in_progress"}), None)
-              if active:
-                  print(f"SKIP_DUPLICATE_ACTIVE_DISPATCH: test-project already has run {active.get('id')} for {target_sha}")
+              existing = next((run for run in recent_runs
+                               if run.get("head_sha") == target_sha
+                               and (run.get("status") in {"queued", "in_progress"}
+                                    or run.get("conclusion") == "success"
+                                    or not request.get("retry_failed", False))), None)
+              if existing:
+                  print(f"REUSE_EXISTING_SHA_RESULT: test-project run {existing.get('id')} status={existing.get('status')} conclusion={existing.get('conclusion')} sha={target_sha}")
                   raise SystemExit(0)
 
           endpoint = f"https://api.github.com/repos/{repo}/actions/workflows/{request['workflow']}/dispatches"

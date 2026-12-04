@@ -24,7 +24,7 @@ jobs:
           echo "No package, browser, or system dependency installation was attempted."
           echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE" >> "$GITHUB_STEP_SUMMARY"
   cloudflare-runtime:
-    if: ${{ (github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'e2e/workbench-'))) && vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
+    if: ${{ (github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'e2e/workbench-'))) && vars.GLOBAL_INSTALLATION_FREEZE == 'false' && vars.AUTOMATION_BUILD_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

@@ -5,6 +5,7 @@ on:
   # Exclude them entirely: otherwise each probe PR recursively launches this
   # full test/build/browser/preview workflow even though its E2E step is skipped.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches-ignore:
       - 'e2e/workbench-*'
   workflow_dispatch:
@@ -32,6 +33,7 @@ jobs:
           echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE" >> "$GITHUB_STEP_SUMMARY"
   fast-validation:
     name: dependency-free unit tests and build
+    if: ${{ vars.AUTOMATION_BUILD_ENABLED == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -152,7 +154,7 @@ jobs:
   test:
     name: browser and GitHub API E2E (prepared environment only)
     needs: fast-validation
-    if: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/code/workbench-acceptance-phase1-20261128')) && vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
+    if: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/code/workbench-acceptance-phase1-20261128')) && vars.GLOBAL_INSTALLATION_FREEZE == 'false' && vars.AUTOMATION_BUILD_ENABLED == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:

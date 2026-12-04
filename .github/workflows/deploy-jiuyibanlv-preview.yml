@@ -57,7 +57,7 @@ jobs:
           echo "No package, browser, or system dependency installation was attempted."
           echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE" >> "$GITHUB_STEP_SUMMARY"
   validate:
-    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' && vars.AUTOMATION_BUILD_ENABLED == 'true' }}
     name: Validate isolated project preview request
     runs-on: ubuntu-24.04
     timeout-minutes: 2

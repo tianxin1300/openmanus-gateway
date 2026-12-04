@@ -28,7 +28,7 @@ jobs:
           echo "No package, browser, or system dependency installation was attempted."
           echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE" >> "$GITHUB_STEP_SUMMARY"
   real-worker-auto-debug:
-    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' && vars.AUTOMATION_BUILD_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:

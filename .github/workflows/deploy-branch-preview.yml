@@ -14,7 +14,12 @@ on:
         type: string
 
 permissions:
+  actions: read
   contents: read
+
+concurrency:
+  group: branch-preview-${{ github.event.inputs.ref || github.ref_name }}
+  cancel-in-progress: false
 
 env:
   DEPLOY_REF: ${{ github.event.inputs.ref || github.ref_name }}
@@ -32,8 +37,28 @@ jobs:
           echo "Dependency installation and install-dependent verification are intentionally disabled."
           echo "No package, browser, or system dependency installation was attempted."
           echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE" >> "$GITHUB_STEP_SUMMARY"
+  deduplicate:
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' && vars.AUTOMATION_BUILD_ENABLED == 'true' && github.event.inputs.request_id != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      skip: ${{ steps.lookup.outputs.skip }}
+    steps:
+      - name: Reuse an existing request result
+        id: lookup
+        uses: actions/github-script@v7
+        env:
+          REQUEST_ID: ${{ env.DEPLOY_REQUEST_ID }}
+        with:
+          script: |
+            const requestId = process.env.REQUEST_ID;
+            const { data } = await github.rest.actions.listWorkflowRuns({ owner: context.repo.owner, repo: context.repo.repo, workflow_id: 'deploy-branch-preview.yml', event: 'workflow_dispatch', per_page: 100 });
+            const existing = (data.workflow_runs || []).find(run => run.id !== context.runId && String(run.name || '').includes(requestId));
+            core.setOutput('skip', existing ? 'true' : 'false');
+            if (existing) core.notice(`REUSE_EXISTING_PREVIEW_REQUEST: run ${existing.id} (${existing.status}/${existing.conclusion || 'pending'})`);
   preview:
-    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
+    needs: deduplicate
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' && vars.AUTOMATION_BUILD_ENABLED == 'true' && needs.deduplicate.outputs.skip != 'true' }}
     name: verify, build and deploy branch preview
     runs-on: ubuntu-24.04
     timeout-minutes: 18

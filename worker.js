@@ -490,7 +490,11 @@ function codeVerifyPreview(env, runId) {
   return raw.replaceAll("{run_id}", encodeURIComponent(String(runId || "")));
 }
 const codeWorkbenchLocalLockControllers = new Map();
+function codeWorkflowDispatchEnabled(env) {
+  return String(env && env.AUTOMATION_BUILD_ENABLED || "").toLowerCase() === "true";
+}
 async function codeGhApi(env, api, options = {}) {
+  if (String(options.method || "GET").toUpperCase() === "POST" && /\/actions\/workflows\/[^/]+\/dispatches(?:\?|$)/.test(String(api)) && !codeWorkflowDispatchEnabled(env)) return { ok: false, status: 423, msg: "自动化构建/预览执行已冻结（AUTOMATION_BUILD_ENABLED 未明确设为 true）；未派发任何工作流。" };
   if (!env.GH_PAT) return { ok: false, status: 503, msg: "GH_PAT 没有配置" };
   const repoMatch = String(api).match(/\/repos\/([^/]+\/[^/?]+)/);
   const lockController = repoMatch && codeWorkbenchLocalLockControllers.get("workbench:" + repoMatch[1].toLowerCase());
@@ -2643,6 +2647,7 @@ function codePathProtected(path) {
   return /(^|\/)\.git(?:\/|$)|(^|\/)\.env(?:$|[.\/])|(^|\/)(?:secrets?|credentials?|private|certs?|certificates?|keys?|tokens?|backups?)(?:\/|$)|(^|\/)(?:id_rsa|id_ed25519|id_ecdsa|credentials\.json|service-account[^/]*\.json)$|\.(?:pem|p12|pfx|key|keystore|jks)$|(^|\/)[^/]*\.(?:secret|token|credentials)(?:\.[^/]*)?$|_\.key|_token_|_secret[^/]*$/i.test(p);
 }
 function codePushGuard(env, user, repo, path) {   // 返回空串 = 允许；否则是不能推的原因
+  if (!codeWorkflowDispatchEnabled(env)) return "代码推送与自动化执行已冻结（AUTOMATION_BUILD_ENABLED 未明确设为 true），未写入 GitHub。";
   const owner = String(env.CODE_OWNER || env.AGENT_USER || "").trim();
   if (!env.GH_PAT) return "GH_PAT 没有配置";
   if (!owner) return "没配置 CODE_OWNER（或 AGENT_USER），为安全起见不开放推送";
@@ -2820,7 +2825,7 @@ async function codeClaimState(env, user, repo) {
   return await r.json().catch(() => ({ ok: false, msg: "Durable Object 返回了无效响应" }));
 }
 function codePendingActive(p) {
-  return p && Array.isArray(p.edits) && p.edits.length && ["awaiting_approval", "applying", "partial", "conflict", "failed", "verifying", "repairing", "rolling_back", "rollback_failed"].includes(p.status || "awaiting_approval");
+  return p && Array.isArray(p.edits) && p.edits.length && ["awaiting_approval", "applying", "partial", "conflict", "failed", "verifying", "repairing", "rolling_back", "preview_dispatching", "rollback_failed"].includes(p.status || "awaiting_approval");
 }
 async function codePendingLoad(env, user, repo) {
   const scopeRepo = codePendingRepo(env, repo);
@@ -2936,6 +2941,7 @@ function codeAutoDebugTestIntegrity(beforeFiles, afterFiles) {
 }
 
 async function codeAutoDebugRepair(env, user, pending) {
+  if (!codeWorkflowDispatchEnabled(env)) return { ok: false, msg: "自动修复已冻结，未修改临时分支或派发验证。" };
   const repo = pending.repo, branch = pending.branch;
   return await codeWorkbenchWithLock(env, user, repo, "auto-debug-repair", async () => {
     const paths = [...new Set((pending.edits || []).map((edit) => String(edit.path || "")).filter(Boolean))];
@@ -3055,6 +3061,7 @@ async function codeAutoDebugRepair(env, user, pending) {
 
 async function codeAutoDebugTick(env, user, repo, pending) {
   if (!pending || !pending.auto_debug) return { ok: true, pending };
+  if (!codeWorkflowDispatchEnabled(env)) return { ok: true, pending, blocked: true, msg: "自动验证、修复和 Preview 已冻结；仅保留只读状态，不触发外部执行。" };
   let auto = pending.auto_debug;
   const rollback = async (reason, conclusion, run, errorLines, failedStep) => {
     const rolling = await codePendingUpdate(env, user, repo, pending, {
@@ -3185,12 +3192,15 @@ async function codeAutoDebugTick(env, user, repo, pending) {
   const conclusion = String(details.data && details.data.conclusion || run.conclusion || "");
   if (conclusion === "success") {
     const previewRequestId = "preview-" + String(pending.id).replace(/[^A-Za-z0-9._-]/g, "").slice(0, 80);
+    const reserved = await codeClaimCall(env, user, repo, "preview-claim", { pending_id: pending.id, version: Number(pending.version), request_id: previewRequestId });
+    if (!reserved.ok || !reserved.claimed) return { ok: true, pending: reserved.pending || pending, queued: true, duplicate_preview_blocked: true };
+    const claimedPending = reserved.pending;
     const preview = await codeGhApi(env, base + "/actions/workflows/deploy-branch-preview.yml/dispatches", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ref: pending.branch, inputs: { request_id: previewRequestId, ref: pending.branch } })
     });
-    const autoPassed = { ...auto, status: "passed", conclusion: "success", run_id: String(run.id), run_url: run.html_url || "", error_lines: [], failed_step: "" };
-    const updated = await codePendingUpdate(env, user, repo, pending, {
+    const autoPassed = { ...auto, status: "passed", conclusion: "success", run_id: String(run.id), run_url: run.html_url || "", error_lines: [], failed_step: "", preview_dispatch_status: preview.ok ? "dispatched" : "failed" };
+    const updated = await codePendingUpdate(env, user, repo, claimedPending, {
       status: "awaiting_approval", auto_debug: autoPassed,
       preview_mode: preview.ok ? "pages" : "",
       preview_request_id: previewRequestId,
@@ -3199,7 +3209,7 @@ async function codeAutoDebugTick(env, user, repo, pending) {
       preview_error: preview.ok ? "" : (preview.msg || "测试通过，但 Pages Preview 未能启动"),
       warn: preview.ok ? (pending.warn || []) : [...(pending.warn || []), "测试已通过，但预览未能启动：" + (preview.msg || "未知错误")]
     });
-    return { ok: !!updated.ok, pending: updated.pending || pending, passed: !!updated.ok, msg: updated.msg || "" };
+    return { ok: !!updated.ok, pending: updated.pending || claimedPending, passed: !!updated.ok, msg: updated.msg || "" };
   }
   const jobs = await codeGhApi(env, base + "/actions/runs/" + encodeURIComponent(String(run.id)) + "/jobs?per_page=30");
   const failedJob = (jobs.data && jobs.data.jobs || []).find((job) => job.conclusion === "failure") || (jobs.data && jobs.data.jobs || [])[0];
@@ -3243,7 +3253,7 @@ async function codeAutoDebugTick(env, user, repo, pending) {
 
 
 function codePendingView(p) {
-  if (!p || !Array.isArray(p.edits) || !p.edits.length || !["awaiting_approval", "applying", "partial", "conflict", "failed", "verifying", "repairing", "rolling_back", "rollback_failed"].includes(p.status || "awaiting_approval")) return null;
+  if (!p || !Array.isArray(p.edits) || !p.edits.length || !["awaiting_approval", "applying", "partial", "conflict", "failed", "verifying", "repairing", "rolling_back", "preview_dispatching", "rollback_failed"].includes(p.status || "awaiting_approval")) return null;
   return {
     id: p.id || "", pending_id: p.id || "", task_id: codeTaskId(p.task_id), version: Number(p.version) || 1,
     project: p.project || "", status: p.status || "awaiting_approval", repo: p.repo,
@@ -12257,10 +12267,10 @@ export class CodeClaimDO {
     const value = await this.storage.get("claim");
     if (!value) return null;
     const createdAt = (value.pending && value.pending.created_at) || value.created_at || 0;
-    const activeWork = value.pending && ["verifying", "repairing", "rolling_back"].includes(value.pending.status);
+    const activeWork = value.pending && ["verifying", "repairing", "rolling_back", "preview_dispatching"].includes(value.pending.status);
     if ((value.expires_at && value.expires_at <= Date.now()) || (!activeWork && createdAt && Date.now() - createdAt >= CODE_PENDING_TTL_MS)) {
       const p = value.pending;
-      if (p && ["applying", "discarding"].includes(p.status)) {
+      if (p && ["applying", "discarding", "preview_dispatching"].includes(p.status)) {
         await this.storage.setAlarm(Date.now() + 60000);
         return value;
       }
@@ -12429,7 +12439,7 @@ export class CodeClaimDO {
       const current = await this.load(), incoming = body.pending;
       if (!incoming || !incoming.id || !incoming.project || !Array.isArray(incoming.edits) || !incoming.edits.length) return this.response({ ok: false, msg: "缺少有效 pending" }, 400);
       if (!body.repo || String(incoming.repo || "").toLowerCase() !== String(body.repo).toLowerCase()) return this.response({ ok: false, msg: "待处理仓库与 Durable Object 项目作用域不一致" }, 403);
-      if (current && current.pending && ["awaiting_approval", "applying", "discarding", "partial", "conflict", "failed", "verifying", "repairing", "rolling_back"].includes(current.pending.status || "awaiting_approval")) return this.response({ ok: false, conflict: true, pending: current.pending, msg: "已有待处理修改" }, 409);
+      if (current && current.pending && ["awaiting_approval", "applying", "discarding", "partial", "conflict", "failed", "verifying", "repairing", "rolling_back", "preview_dispatching"].includes(current.pending.status || "awaiting_approval")) return this.response({ ok: false, conflict: true, pending: current.pending, msg: "已有待处理修改" }, 409);
       const autoVerifying = incoming.status === "verifying";
       incoming.status = autoVerifying ? "verifying" : "awaiting_approval"; incoming.version = 1; incoming.updatedAt = now;
       if (!incoming.created_at) incoming.created_at = now;
@@ -12451,6 +12461,26 @@ export class CodeClaimDO {
       await this.save(current);
       return this.response({ ok: true, claimed: true, pending: p, version: current.version, operation_id: operationId });
     }
+    if (action === "preview-claim") {
+      const pendingId = String(body.pending_id || ""), requestId = String(body.request_id || ""), version = Number(body.version);
+      if (!pendingId || !requestId || requestId.length > 160 || !Number.isInteger(version)) return this.response({ ok: false, msg: "Preview 原子占位参数无效" }, 400);
+      const result = await this.storage.transaction(async (txn) => {
+        const current = await txn.get("claim"), p = current && current.pending;
+        if (!current || !p || String(p.repo || "").toLowerCase() !== String(body.repo || "").toLowerCase() || p.id !== pendingId || Number(current.version) !== version) return { ok: false, conflict: true, pending: codePendingView(p), msg: "待处理任务已变化，Preview 占位被拒绝" };
+        if (p.status === "preview_dispatching") return { ok: false, busy: true, pending: p, msg: "相同任务的 Preview 已有请求占位" };
+        if (p.status !== "verifying" || !p.auto_debug || p.auto_debug.status !== "verifying") return { ok: false, conflict: true, pending: p, msg: "只有当前验证中的任务可以占用 Preview" };
+        p.status = "preview_dispatching";
+        p.auto_debug = { ...p.auto_debug, preview_request_id: requestId, preview_dispatch_status: "dispatching", preview_dispatch_started_at: now };
+        p.updatedAt = now;
+        current.version = Number(current.version || 0) + 1;
+        p.version = current.version;
+        current.expires_at = now + 45 * 60 * 1000;
+        await txn.put("claim", current);
+        return { ok: true, claimed: true, pending: p, version: current.version };
+      });
+      if (result.ok) await this.storage.setAlarm(now + 45 * 60 * 1000);
+      return this.response(result, result.ok ? 200 : 409);
+    }
     if (action === "update") {
       const current = await this.load(), p = current && current.pending;
       if (!current || !p || String(p.repo || "").toLowerCase() !== String(body.repo || "").toLowerCase() ||
@@ -12467,7 +12497,7 @@ export class CodeClaimDO {
       p.updatedAt = now;
       current.version = Number(current.version || 0) + 1;
       p.version = current.version;
-      const activeWork = ["verifying", "repairing", "rolling_back"].includes(p.status);
+      const activeWork = ["verifying", "repairing", "rolling_back", "preview_dispatching"].includes(p.status);
       if (activeWork) current.expires_at = now + 45 * 60 * 1000;
       else { p.created_at = now; current.created_at = now; current.expires_at = now + CODE_PENDING_TTL_MS; }
       await this.save(current);
