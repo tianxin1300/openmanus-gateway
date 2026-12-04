@@ -124,6 +124,7 @@ function loadProjectTask(stubs) {
   const sandbox = {
     ...stubs,
     codeRepoReadAccess: stubs.codeRepoReadAccess || (async () => ({ ok: true })),
+    codeOwnerGuard: stubs.codeOwnerGuard || (() => ""),
     codeVerifyRef: stubs.codeVerifyRef || ((ref) => ref === 'main' ? 'main' : null),
     codeEditProposalNormalize: stubs.codeEditProposalNormalize || (() => null),
     Date, String, Number, Object, Array, Set, Map, RegExp, JSON, Math,
