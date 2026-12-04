@@ -993,7 +993,7 @@ async function codeWorkbenchBranchRejectFile(env, user, body = {}) {
 }
 async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
   const repo = String(body.repo || ""), path = String(body.path || ""), branch = String(body.branch || "");
-  if (!codeRepoOk(env, repo) || !codePathOk(path) || !/^code\/[A-Za-z0-9._/-]+$/.test(branch) || typeof body.content !== "string") {
+  if (!codeRepoOk(env, repo) || !codePathOk(path) || !/^code\/[A-Za-z0-9._\/-]+$/.test(branch) || typeof body.content !== "string") {
     return { ok: false, msg: "仓库、分支、文件路径或文件内容不合法" };
   }
   const guard = codePushGuard(env, user, repo, path);
@@ -2460,7 +2460,7 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
       String(savedCheckpoint.base_ref || "main") !== incomingBaseRef ||
       String(savedCheckpoint.branch || "") !== incomingBranch
     )) return null;
-    if (!savedCheckpoint && /^[0-9a-f]{40}$/i.test(incomingBase) && codeVerifyRef(incomingBaseRef) && /^code\/[A-Za-z0-9._/-]+$/.test(incomingBranch)) {
+    if (!savedCheckpoint && /^[0-9a-f]{40}$/i.test(incomingBase) && codeVerifyRef(incomingBaseRef) && /^code\/[A-Za-z0-9._\/-]+$/.test(incomingBranch)) {
       savedCheckpoint = { version: 1, base_ref: incomingBaseRef, base_sha: incomingBase, branch: incomingBranch, created_at: String(checkpoint.created_at || new Date().toISOString()), files: {} };
       const initialFiles = checkpoint.files && typeof checkpoint.files === "object" ? checkpoint.files : {};
       if (savedManifest && Object.keys(initialFiles).some(path => !savedManifest.allowed_paths.includes(path))) return null;
