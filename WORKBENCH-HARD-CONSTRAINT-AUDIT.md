@@ -969,3 +969,34 @@ Latest code/test head at this checkpoint: `f99272dc24bf48bd9454ebcc3250d62a6f7d8
 - Run the required L3 GitHub lifecycle/merge API E2E against the current PR head without changing PR #399 from Draft.
 - Finish the remaining entry-point/resource-ownership review, including the documented owner-confirmed legacy workflow path and confirmation that no alternate file/network/tool runner bypass remains.
 - Only after the required evidence is complete: update the ten-constraint checklist and follow-up records, then mark item 3 closed. No merge before that point.
+
+## 2026-12-05 — Item 3: close redirect-follow SSRF gaps in public URL readers
+
+### Additional real entry-point gaps fixed
+
+1. **General page reader `readPage`**
+   - Previously validated only the initial URL, then used `redirect: "follow"`; a public URL could redirect the Worker to a private/link-local destination.
+   - It now uses manual redirects, validates protocol, credentials and destination host on every hop, caps the chain at four requests, and refuses unsafe redirect chains before invoking the third-party Jina fallback.
+   - The shared `rpPrivate` guard now rejects loopback, RFC1918, link-local, carrier-grade NAT, reserved/documentation/multicast IPv4 ranges, local/test hostnames, IPv6 loopback/link-local/ULA/multicast and IPv4-mapped IPv6 private addresses.
+   - Regression tests: TSP-026, TSP-027, TSP-028.
+
+2. **Screenshot connector**
+   - Its title preflight previously used automatic redirects and could follow a public URL into a private destination; the screenshot proxy could also receive the original redirecting URL.
+   - It now uses the shared host guard, manually validates every redirect hop, refuses unsafe chains before calling Microlink/thum.io, and passes only the validated final public URL to the proxy service.
+   - Regression test: TSP-029.
+
+### Exact-SHA validation
+
+- Code/test SHA: `7631a8a1655df2db804bdc7fa744bae9169ddf40`.
+- Run `47407300977`: **927/927 L1 tests passed, 0 failed**. TSP-026–029 all passed.
+- L2: `NOT_REQUIRED` in the manual-dispatch plan; no L2 PASS is claimed.
+- L3: required for `worker.js` changes and skipped by the manual-dispatch branch condition. Still outstanding.
+- L4: not selected for this server-only change; no device/preview PASS is claimed.
+- No Build, dependency installation, Cloudflare Preview, Worker deployment or production operation was run.
+
+### Remaining limitations / gates
+
+- URL and redirect validation is hostname-based. This does **not** prove DNS resolution is pinned to a public IP against DNS rebinding; that requires an egress/runtime control and must be included in the real isolated Worker L3 verification or explicitly recorded as a residual risk.
+- Microlink/thum.io perform their own fetch of the validated final URL. The Worker now refuses observed unsafe redirect chains before delegation, but provider-side DNS/redirect enforcement is outside this code's control and must not be described as fully proven.
+- Continue the outstanding FS_TOOLS resource ownership and cross-entry-point audit, including chat/group targets, Bitable table ownership, and shared model-routing provider-origin/redirect behavior.
+- Item 3 remains OPEN. Do not close the ten-item checklist or merge PR #399 based on L1 alone.
