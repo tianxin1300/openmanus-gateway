@@ -691,6 +691,36 @@ test('FSP-022: altered persisted approval arguments fail closed before tool side
   assert.equal(result.ok, false); assert.match(result.text, /审批已过期/); assert.equal(calls, 0);
 });
 
+test('FSP-024: personal drive search claims use the same drive_file resource kind as the read/delete gate', () => {
+  const start = worker.indexOf('async function fsTMyDrive(');
+  const end = worker.indexOf('\nasync function ', start + 20);
+  assert.ok(start >= 0 && end > start);
+  assert.match(worker.slice(start, end), /kind: "drive_file"/);
+});
+
+test('FSP-025: calendar event deletion requires an event selected by the current session', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.name = 'delete_calendar_event'; tool.params = 'event_id: id; event_ids: ids';
+  assert.equal(check(tool, { event_id: 'foreign-event' }, cx).reason, 'calendar_event_not_selected_from_current_session');
+  cx.resourceRefs = [{ kind: 'calendar_event', token: 'selected-event', type: 'primary' }];
+  assert.equal(check(tool, { event_id: 'selected-event' }, cx).ok, true);
+});
+
+test('FSP-026: group membership cannot use an arbitrary model-supplied open_id', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.name = 'add_to_group'; tool.params = 'chat: group; chat_id: group id; members: ids';
+  assert.equal(check(tool, { members: ['ou_attacker'] }, cx).reason, 'group_member_not_selected_from_server_directory');
+  cx.resourceRefs = [{ kind: 'feishu_user', token: 'ou_selected', type: 'open_id' }];
+  assert.equal(check(tool, { members: ['ou_selected'] }, cx).ok, true);
+});
+
+test('FSP-027: calendar list and person lookup return server-selected resource claims', () => {
+  const cal = sourceBetween('async function fsTCalList(', '\nasync function fsTCalDelete');
+  const person = sourceBetween('async function fsTFindPerson(', '\nasync function fsFindChat');
+  assert.match(cal, /policyResources: l\.items\.map/);
+  assert.match(person, /kind: "feishu_user"/);
+});
+
 test('FSP-023: expired destructive approval is rejected before invoking the runner', async () => {
   const source = sourceBetween('function fsToolPolicyCheck(', '\nasync function fsAgentRun');
   const tool = { name: 'delete_drive_file', params: 'file_token: token', write: true, danger: true, run: async () => ({ ok: true }) };
