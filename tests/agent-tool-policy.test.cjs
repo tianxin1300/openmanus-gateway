@@ -13,7 +13,11 @@ const start = worker.indexOf('function fsToolPolicyCheck(');
 const end = worker.indexOf('const fsIsWrite =', start);
 assert.ok(sharedStart >= 0 && sharedEnd > sharedStart && start >= 0 && end > start, 'shared and FS_TOOLS policy helpers exist');
 const sharedSource = worker.slice(sharedStart, sharedEnd);
-const source = sharedSource + '\n' + worker.slice(start, end);
+const schemaStart = worker.indexOf('const FS_TOOL_ARGUMENT_SCHEMAS =');
+const schemaEnd = worker.indexOf('function fsToolPolicyCheck(', schemaStart);
+assert.ok(schemaStart >= 0 && schemaEnd > schemaStart, 'executable FS tool schemas exist');
+const schemaSource = worker.slice(schemaStart, schemaEnd);
+const source = sharedSource + '\n' + schemaSource + '\n' + worker.slice(start, end);
 
 function policyFor(tool, args, registry = [tool], resourceRefs) {
   if (typeof tool.run !== 'function') tool.run = async () => ({ ok: true, text: 'ok' });
