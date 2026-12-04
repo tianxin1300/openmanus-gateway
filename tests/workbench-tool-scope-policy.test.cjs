@@ -261,13 +261,13 @@ test('TSP-028: read-page follows only validated public redirects with manual red
 
 test('TSP-029: screenshot connector validates every target redirect before third-party proxying', () => {
   const source = sourceBetween('if (path === "/api/connectors/screenshot/execute"', '// ---- v25 飞书连接器');
-  assert.match(source, /rpPrivate\\(h\\)/);
-  assert.match(source, /redirect: "manual"/);
-  assert.match(source, /for \\(let hop = 0; hop < 4; hop\\+\\+\\)/);
-  assert.match(source, /if \\(page\\.unsafe\\) return json/);
-  assert.match(source, /encodeURIComponent\\(safeTarget\\)/);
-  assert.match(source, /crop\\/800\\/" \\+ safeTarget/);
-  assert.doesNotMatch(source, /fetch\\(target,/);
+  assert.ok(source.includes('rpPrivate(h)'));
+  assert.ok(source.includes('redirect: "manual"'));
+  assert.ok(source.includes('for (let hop = 0; hop < 4; hop++)'));
+  assert.ok(source.includes('if (page.unsafe) return json'));
+  assert.ok(source.includes('encodeURIComponent(safeTarget)'));
+  assert.ok(source.includes('"https://image.thum.io/get/width/1200/crop/800/" + safeTarget'));
+  assert.equal(source.includes('fetch(target,'), false);
 });
 
 test('TSP-015: persisted checkpoint_files cannot add paths outside the immutable manifest', async () => {
