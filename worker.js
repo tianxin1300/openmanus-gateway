@@ -2294,9 +2294,23 @@ function codeWorkbenchPolicyEvaluate(input = {}) {
     return { ok: false, reason: "workbench_task_manifest_binding_mismatch" };
   }
   if (!repo || !ref || !user || !taskId || !manifest) return { ok: false, reason: "workbench_task_scope_incomplete" };
-  if (input.allowUnpersistedTask && operation !== "workbench.branch.create") return { ok: false, reason: "unpersisted_task_not_allowed_for_operation" };
+  const allowUnpersistedTask = input.allowUnpersistedTask === true;
+  const allowUncheckpointedTask = input.allowUncheckpointedTask === true;
+  if (allowUnpersistedTask && allowUncheckpointedTask) return { ok: false, reason: "workbench_task_initialization_mode_conflict" };
+  if ((allowUnpersistedTask || allowUncheckpointedTask) && operation !== "workbench.branch.create") {
+    return { ok: false, reason: "uncheckpointed_task_not_allowed_for_operation" };
+  }
   let claimPaths = manifest.allowed_paths.slice();
-  if (!input.allowUnpersistedTask) {
+  if (allowUnpersistedTask) {
+    // Only the explicit initial branch-create path may authorize from a validated manifest before KV persistence.
+    if (taskRecord) return { ok: false, reason: "workbench_unpersisted_task_record_conflict" };
+  } else if (allowUncheckpointedTask) {
+    // AI code planning persists the immutable manifest before model invocation; require that exact server record,
+    // while allowing the branch checkpoint to be created by the subsequent branch-create transaction.
+    if (!taskRecord || String(taskRecord.owner_user || "") !== user ||
+        String(taskRecord.repo || "").trim().toLowerCase() !== repo || String(taskRecord.task_id || "") !== taskId ||
+        !persistedManifest) return { ok: false, reason: "workbench_task_record_binding_mismatch" };
+  } else {
     const checkpoint = taskRecord && taskRecord.checkpoint;
     if (!taskRecord || String(taskRecord.owner_user || "") !== user ||
         String(taskRecord.repo || "").trim().toLowerCase() !== repo || String(taskRecord.task_id || "") !== taskId ||
