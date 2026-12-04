@@ -7473,9 +7473,9 @@ function rpHasCredentialQuery(value) {
   return false;
 }
 function rpIpv6Groups(host) {
-  let value = String(host || "").toLowerCase().replace(/^\\[|\\]$/g, "");
+  let value = String(host || "").toLowerCase().replace(/^\[|\]$/g, "");
   if (!value || value.includes("%")) return null;
-  const ipv4 = /(?:^|:)(\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3})$/.exec(value);
+  const ipv4 = /(?:^|:)(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(value);
   if (ipv4) {
     const octets = ipv4[1].split(".").map(Number);
     if (octets.some((x) => !Number.isInteger(x) || x < 0 || x > 255)) return null;
@@ -7493,8 +7493,8 @@ function rpIpv6Groups(host) {
   return groups.length === 8 ? groups : null;
 }
 const rpPrivate = (host) => {
-  const h = String(host || "").toLowerCase().replace(/^\\[|\\]$/g, "").replace(/\\.$/, "");
-  if (!h || h === "localhost" || /\\.(local|internal|localhost|test|invalid)$/i.test(h)) return true;
+  const h = String(host || "").toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (!h || h === "localhost" || /\.(local|internal|localhost|test|invalid)$/i.test(h)) return true;
   if (h.includes(":")) {
     const g = rpIpv6Groups(h);
     if (!g) return true;
@@ -7512,7 +7512,7 @@ const rpPrivate = (host) => {
     return false;
   }
   const octets = h.split(".");
-  if (octets.length !== 4 || !octets.every((part) => /^\\d{1,3}$/.test(part) && Number(part) <= 255)) return false;
+  if (octets.length !== 4 || !octets.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)) return false;
   const [a, b, c] = octets.map(Number);
   return a === 0 || a === 10 || a === 127 || a >= 224 ||
     (a === 100 && b >= 64 && b <= 127) ||
