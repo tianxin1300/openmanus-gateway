@@ -92,9 +92,11 @@ test('EGRESS-007: the authenticated read route passes its Worker environment int
   assert.match(route, /readPage\(target, env\)/);
 });
 
-test('EGRESS-008: Wrangler declares the Cloudflare Gateway VPC egress binding', () => {
+test('EGRESS-008: Wrangler does not expose the broad default VPC network before isolated egress is provisioned', () => {
   const wrangler = fs.readFileSync(path.join(__dirname, '..', 'wrangler.toml'), 'utf8');
-  assert.match(wrangler, /\[\[vpc_networks\]\][\s\S]*?binding = "EGRESS"[\s\S]*?network_id = "cf1:network"/);
+  assert.doesNotMatch(wrangler, /binding = "EGRESS"/);
+  assert.doesNotMatch(wrangler, /network_id = "cf1:network"/);
+  assert.match(wrangler, /isolated VPC network with no private routes/);
 });
 
 
