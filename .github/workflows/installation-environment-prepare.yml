@@ -45,7 +45,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Report missing one-run authorization
-        run: echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: explicit one-run installation authorization was not supplied."
+        run: |
+          echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: explicit one-run installation authorization was not supplied."
   prepare:
     # Fail closed: both the repository freeze switch and one-run approval are required.
     if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' && inputs.authorize_installation == 'yes' }}
