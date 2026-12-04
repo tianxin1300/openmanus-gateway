@@ -30,6 +30,13 @@ test('consumer workflows restore a shared prepared cache and never install brows
   // The main-branch fast path needs no browser or deployment tooling. PR E2E
   // keeps the full prepared environment, and the standalone preview consumes it.
   assert.ok(testProject.includes('fast-validation:'));
+  const fastJob = testProject.split('  fast-validation:')[1]?.split('  test:')[0] || '';
+  assert.ok(fastJob.includes('actions/cache/restore@v4'));
+  assert.ok(fastJob.includes('actions/cache/save@v4'));
+  assert.ok(fastJob.includes('REUSED_PREVIOUS_SUCCESSFUL_EVIDENCE'));
+  assert.doesNotMatch(fastJob, /GLOBAL_INSTALLATION_FREEZE/,
+    'dependency-free fast validation must remain available during the installation freeze');
+  assert.match(fastJob, /fast-validation-v1-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-node22-\$\{\{ github\.sha \}\}/);
   assert.ok(testProject.includes('needs: fast-validation'));
   assert.ok(testProject.includes('npm test'));
   assert.ok(testProject.includes('npm run build'));

@@ -46,7 +46,44 @@ jobs:
         run: |
           node -e "if (process.versions.node.split('.')[0] !== '22') { console.error('BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: runner Node 22 is unavailable; no runtime installation is permitted.'); process.exit(78); }"
 
+      - name: Restore successful fast-validation evidence for exact commit
+        id: fast-evidence-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .ci-evidence/fast-validation
+          key: fast-validation-v1-${{ runner.os }}-${{ runner.arch }}-node22-${{ github.sha }}
+
+      - name: Validate reusable exact-commit evidence
+        id: fast-evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          if node - <<'NODE'
+          const fs = require('node:fs');
+          const file = '.ci-evidence/fast-validation/manifest.json';
+          if (!fs.existsSync(file)) process.exit(1);
+          let evidence;
+          try { evidence = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { process.exit(1); }
+          const valid = evidence.contract === 'fast-validation-v1'
+            && evidence.commit === process.env.GITHUB_SHA
+            && evidence.nodeMajor === '22'
+            && evidence.runnerOS === process.env.RUNNER_OS
+            && evidence.runnerArch === process.env.RUNNER_ARCH
+            && evidence.commands?.includes('npm test')
+            && evidence.commands?.includes('npm run build');
+          process.exit(valid ? 0 : 1);
+          NODE
+          then
+            echo "reuse=true" >> "$GITHUB_OUTPUT"
+            echo "REUSED_PREVIOUS_SUCCESSFUL_EVIDENCE: exact SHA $GITHUB_SHA"
+            echo "REUSED_PREVIOUS_SUCCESSFUL_EVIDENCE: exact SHA $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "reuse=false" >> "$GITHUB_OUTPUT"
+            echo "No reusable successful evidence for this exact SHA; running tests and build."
+          fi
+
       - name: Create masked output-scan canary
+        if: steps.fast-evidence.outputs.reuse != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -55,6 +92,7 @@ jobs:
           printf 'SECRET_CANARY=%s\n' "$SECRET_CANARY" >> "$GITHUB_ENV"
 
       - name: Execute dependency-free tests
+        if: steps.fast-evidence.outputs.reuse != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -71,7 +109,36 @@ jobs:
           exit "$TEST_STATUS"
 
       - name: Dependency-free build checks
+        if: steps.fast-evidence.outputs.reuse != 'true'
         run: npm run build
+
+      - name: Write successful fast-validation evidence manifest
+        if: ${{ success() && steps.fast-evidence.outputs.reuse != 'true' }}
+        run: |
+          mkdir -p .ci-evidence/fast-validation
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const evidence = {
+            contract: 'fast-validation-v1',
+            commit: process.env.GITHUB_SHA,
+            nodeMajor: process.versions.node.split('.')[0],
+            runnerOS: process.env.RUNNER_OS,
+            runnerArch: process.env.RUNNER_ARCH,
+            commands: ['npm test', 'npm run build'],
+            runId: process.env.GITHUB_RUN_ID,
+            runAttempt: process.env.GITHUB_RUN_ATTEMPT,
+            completedAt: new Date().toISOString()
+          };
+          fs.writeFileSync('.ci-evidence/fast-validation/manifest.json', JSON.stringify(evidence, null, 2) + '\\n');
+          NODE
+
+      - name: Save successful fast-validation evidence
+        if: ${{ success() && steps.fast-evidence.outputs.reuse != 'true' }}
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: .ci-evidence/fast-validation
+          key: fast-validation-v1-${{ runner.os }}-${{ runner.arch }}-node22-${{ github.sha }}
 
   test:
     name: browser and GitHub API E2E (prepared environment only)
