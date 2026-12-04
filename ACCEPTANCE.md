@@ -2113,3 +2113,14 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - Extended the branch-record fail-closed handling: a persisted non-empty `task_id` that does not satisfy the task ID contract, or a persisted branch ref that fails the ref contract, now returns HTTP 503 rather than falling through to the legacy owner-confirmed workflow path.
 - Added `TSP-031` for a malformed stored task identity. Together with `TSP-030`, this covers policy-store read failure and malformed identity data at the Workbench workflow-context boundary.
 - Implementation/test commits: `fda601488cac9551cedc30b6f0df5dbb2fa36d6d` and `14193600a36615a35b19a9d2708e6ee5c9bbcde4`. These are not yet Actions-validated; do not report PASS.
+
+
+## 2026-12-05 — Execution blockers: canonical interpretation
+
+For all ongoing Workbench audits and development tasks, intentionally disabled/deferred dependencies are not blockers to independent implementation:
+- Cloudflare Workers Builds are disabled by project decision; do not trigger build/deployment.
+- KV and Durable Objects remote provisioning, plus remote Preview, are deferred to final remote closure. Their absence in local/isolated development is expected; use local Fake/Mock adapters for L0/L1.
+- A configured binding that throws is a distinct failure mode and may be tested with an injected fake. Do not conflate it with a missing binding or demand real KV provisioning to run local tests.
+- Existing GitHub Connector, repository permissions and documented PR #77 Relay path must be checked before claiming there is no access/connector.
+
+Every blocker report must cite its current repository source/evidence, identify the affected L0-L4 acceptance level, and state what independent work continues. Reopen a resolved/deferred blocker only with new evidence. Skipped remote checks remain NOT VERIFIED, never PASS, but do not stop lower-level work. This clarification does not close any Workbench audit item by itself.
