@@ -151,7 +151,7 @@ test('TSP-049: authenticated file/tree routes preserve ACL 403/503 responses and
   const userSource = worker.slice(userStart, authEnd);
   const authSource = worker.slice(authStart, authEnd);
   let fileUser = '', treeUser = '';
-  const route = (new Function()); // marker only; the executable handler is compiled in an isolated VM below
+  // Execute the real HTTP route branches with isolated auth and read-helper dependencies.
   const sandbox = {
     URL, Headers, Response, String, Object, Array, JSON, Map, Set, Promise, Date, Math,
     AG_RE: /$^/,
