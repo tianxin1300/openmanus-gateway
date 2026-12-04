@@ -3856,6 +3856,8 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   if (!scopeRepo) return { ok: false, reply: "当前项目不在 CODE_REPOS 授权名单内，拒绝读取或写入待处理修改。" };
   const readAccess = await codeRepoReadAccess(env, user, scopeRepo);
   if (!readAccess.ok) return { ok: false, status: readAccess.status, reply: readAccess.status === 503 ? "仓库读取 ACL 无法验证，已拒绝启动代码任务。" : "当前用户没有该仓库的读取权限，已拒绝启动代码任务。" };
+  const ownerGuard = codeOwnerGuard(env, user, "修改项目代码");
+  if (ownerGuard) return { ok: false, status: 403, reply: ownerGuard };
   if (!req) return { ok: false, reply: "想改什么？请说明功能，或给出文件名 / 路径（例如 studio.js、tests/example.test.js）。（你现在在代码模式里，直接说就行。）" };
   if (!env.KV || !env.CODE_CLAIMS) return { ok: false, reply: "❌ 代码推送需要 CODE_CLAIMS Durable Object 绑定，未启用 KV 模拟锁" };
   const taskId = codeTaskId(taskIdValue) || codeNewTaskId(), parentTaskId = codeTaskId(parentTaskIdValue);
@@ -4069,6 +4071,8 @@ async function codeConfirm(env, user, yes, input = {}) {
   if (!scopeRepo) return { ok: false, reply: "确认请求缺少有效项目仓库，已拒绝操作。" };
   const readAccess = await codeRepoReadAccess(env, user, scopeRepo);
   if (!readAccess.ok) return { ok: false, status: readAccess.status, reply: readAccess.status === 503 ? "仓库读取 ACL 无法验证，已拒绝确认或丢弃。" : "当前用户没有该仓库的读取权限，已拒绝确认或丢弃。" };
+  const ownerGuard = codeOwnerGuard(env, user, "确认或丢弃代码修改");
+  if (ownerGuard) return { ok: false, status: 403, reply: ownerGuard };
   const pending = await codePendingLoad(env, user, scopeRepo);
   if (!pending || !Array.isArray(pending.edits) || !pending.edits.length) return { ok: false, reply: "没有待推送的修改（可能放了超过 1 小时，已经过期）。" };
   const taskId = codeTaskId(pending.task_id) || codeTaskId(input.task_id);
@@ -12856,6 +12860,8 @@ async function handle(request, env, ctx) {
       const b = await request.json().catch(() => ({}));
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const ownerGuard = codeOwnerGuard(env, user, "清空待处理修改");
+      if (ownerGuard) return json({ ok: false, msg: ownerGuard }, 403);
       const r = await codePendingDiscard(env, user, String(b.repo || ""));
       return json(r, r.ok ? 200 : (r.status || 502));
     }
@@ -12904,7 +12910,12 @@ async function handle(request, env, ctx) {
       }
       if (codePendingActive(pend) && pend.repo && pend.branch) {
         const alive = await codeGhApi(env, codeGitRefUrl(pend.repo, "heads/" + pend.branch));
-        if (!alive.ok && alive.status === 404) { await codePendingDiscard(env, user, repo, pend); return json({ ok: true, pending: null, expired: true }); }
+        if (!alive.ok && alive.status === 404) {
+        const ownerGuard = codeOwnerGuard(env, user, "清理过期待处理修改");
+        if (ownerGuard) return json({ ok: false, msg: ownerGuard }, 403);
+        await codePendingDiscard(env, user, repo, pend);
+        return json({ ok: true, pending: null, expired: true });
+      }
       }
       if (!pend && !autoDebugResult && env.KV) autoDebugResult = await env.KV.get("code:auto-debug-result:" + user + ":" + String(repo).toLowerCase(), "json").catch(() => null);
       return json({ ok: true, pending: codePendingView(pend), auto_debug_result: autoDebugResult });
