@@ -85,3 +85,14 @@ test('EGRESS-005: Baidu diagnostics never forward BAIDU_MAP_AK to Jina', () => {
   assert.doesNotMatch(source, /r\.jina\.ai/i);
   assert.match(source, /第三方中转探针已禁用/);
 });
+
+
+test('EGRESS-006: the authenticated read route passes its Worker environment into the guarded reader', () => {
+  const route = sliceBetween('if (path === "/api/read" && request.method === "POST")', 'if (path === "/api/map/jskey"');
+  assert.match(route, /readPage\(target, env\)/);
+});
+
+test('EGRESS-007: Wrangler declares the Cloudflare Gateway VPC egress binding', () => {
+  const wrangler = fs.readFileSync(path.join(__dirname, '..', 'wrangler.toml'), 'utf8');
+  assert.match(wrangler, /\[\[vpc_networks\]\][\s\S]*?binding = "EGRESS"[\s\S]*?network_id = "cf1:network"/);
+});
