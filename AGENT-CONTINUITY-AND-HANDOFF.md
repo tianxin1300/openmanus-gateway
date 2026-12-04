@@ -340,3 +340,14 @@ No Cloudflare Gateway policy or VPC resource was created or changed in this task
 - L1 [Run 47440893572](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47440893572): **960/960 PASS, 0 failed** on the exact current head.
 - L2: `NOT_REQUIRED`. L3: not run for this change. L4: `SKIPPED`; no dependency installation, Build, Preview, Worker deployment or production operation.
 - Workbench hard-constraint item 3 remains OPEN. This closes only the identified branch-authorization KV error-to-absence gap; it does not close connection-time DNS rebinding/egress, provider-side screenshot fetch assurance, real isolated Worker runtime bypass evidence, or the shared-repository read-scope decision. PR #399 remains Draft and unmerged.
+
+
+## 2026-12-05 — malformed persisted branch-binding rejection and exact L1 closure
+
+- Follow-up code hardening: `codeWorkbenchBranchCreateUnlocked()` and `codeWorkbenchBranchCurrent()` now reject a non-null malformed branch record, missing/invalid branch ref, traversal segments, and a non-empty malformed task ID with HTTP 503. A genuinely absent KV record remains distinguishable from a failed read; legacy records with a valid `code/*` branch and no task ID retain the explicit migration path.
+- This closes the newly identified malformed-record downgrade/relink edge at the branch-current boundary. It does not broaden legacy authorization; task-bound actions still require the persisted owner/repo/task/manifest/checkpoint binding.
+- Final tested code/test SHA: `516096d87b025527ef85c59d930676586f3c8f59`.
+- L1 [Run 47441590919](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47441590919): **960/960 PASS, 0 failed**. TSP-035 and TSP-036 passed, including KV outage, malformed records and absent-record distinction.
+- Failure-log trail: Run `47441480726` initially exposed that older VM test harnesses did not inject `codeVerifyRef`; TSP-035/036 themselves passed. The resolver was adjusted to retain production validation when the helper exists and to keep the same strict `code/*`/path-segment checks in isolated harnesses. The corrected exact SHA is the only accepted PASS.
+- L2: `NOT_REQUIRED`; L3: not run; L4: `SKIPPED`. No install, Build, Preview, Worker deployment or production operation.
+- Workbench hard-constraint item 3 remains OPEN. Remaining gates: account-side isolated Gateway/VPC and connection-time DNS/egress evidence; independent provider-side screenshot-fetch assurance (screenshot route stays fail-closed); real isolated Worker runtime bypass evidence; explicit shared-repository read-scope acceptance or per-user ACL.
