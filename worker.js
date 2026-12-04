@@ -10089,7 +10089,15 @@ function fsToolPolicyCheck(tool, args, cx, mode) {
     expectedPrincipal, expectedSession, expectedTaskKey,
     requireTask: expectedMode === "user_task", access: fsIsWrite(tool, args) ? "write" : "read"
   });
-  if (!scopeDecision.ok) return { ok: false, reason: scopeDecision.reason };
+  if (!scopeDecision.ok) {
+    const reason = scopeDecision.reason;
+    const compatibleReason = reason === "policy_principal_mismatch" || reason === "policy_principal_missing"
+      ? channel === "web_chat" ? "web_principal_unbound" : channel === "feishu" ? "feishu_principal_unbound" : "unsupported_user_channel"
+      : reason === "policy_session_mismatch" || reason === "policy_session_missing" ? "session_mismatch"
+      : reason === "policy_task_binding_mismatch" || reason === "policy_task_key_missing" ? "task_session_binding_mismatch"
+      : reason === "admin_policy_read_only" ? "admin_scope_read_only" : reason;
+    return { ok: false, reason: compatibleReason };
+  }
   if (expectedMode === "admin_readonly") {
     if (!cx.adminPrincipal || principal !== String(cx.adminPrincipal) || scope.session !== "admin-plan" ||
         fsIsWrite(tool, args) || (typeof tool.danger === "function" ? !!tool.danger(args) : !!tool.danger)) {
