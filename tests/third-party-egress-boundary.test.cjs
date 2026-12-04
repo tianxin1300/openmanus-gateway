@@ -45,3 +45,17 @@ test('EGRESS-003: direct URL reader validates every redirect hop before followin
   assert.equal(result.read_ok, false);
   assert.equal(calls, 1, 'private redirect destination must never be fetched');
 });
+
+test('EGRESS-004: reserved IPv4, IPv6 and IPv4-mapped IPv6 literals are rejected', () => {
+  const source = sliceBetween('function rpIpv6Groups(', '\\nasync function readPage');
+  const sandbox = { String, Number, Array, RegExp };
+  vm.runInNewContext(source + '\\nglobalThis.isPrivate = rpPrivate;', sandbox);
+  for (const host of [
+    '10.0.0.1','127.0.0.1','169.254.169.254','172.16.0.1','192.168.1.1',
+    '100.64.0.1','198.18.0.1','192.88.99.1','203.0.113.1',
+    '::','::1','::ffff:127.0.0.1','::ffff:7f00:1','fc00::1','fe80::1',
+    'ff02::1','2001:db8::1','2002::1','3fff::1'
+  ]) assert.equal(sandbox.isPrivate(host), true, host + ' must be blocked');
+  for (const host of ['8.8.8.8','1.1.1.1','2606:4700:4700::1111','2001:4860:4860::8888'])
+    assert.equal(sandbox.isPrivate(host), false, host + ' must remain public');
+});
