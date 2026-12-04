@@ -349,7 +349,7 @@ test('P2-PERM-012: merge cannot implicitly delete or restore unaccepted files wi
     },
     codeDeleteBranch: async () => { branchDeletes++; return { ok: true }; }
   });
-  const record = { repo: 'owner/repo', branch: 'code/task', baseBranch: 'main', baseCommit: 'a'.repeat(40), status: 'active' };
+  const record = { repo: 'owner/repo', branch: 'code/task', task_id: 'task-test-task-12345678', baseBranch: 'main', baseCommit: 'a'.repeat(40), status: 'active' };
   const env = { KV: { async get() { return record; }, async delete() {} } };
   const denied = await merge(env, 'owner', { repo: 'owner/repo', branch: 'code/task', accepted_paths: [], confirm_merge: true });
   assert.equal(denied.status, 409);
