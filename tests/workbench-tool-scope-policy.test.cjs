@@ -724,7 +724,7 @@ test('FSP-024: personal drive search claims use the same drive_file resource kin
   const start = worker.indexOf('async function fsTMyDrive(');
   const end = worker.indexOf('\nasync function ', start + 20);
   assert.ok(start >= 0 && end > start);
-  assert.match(worker.slice(start, end), /kind: "drive_file"/);
+  assert.match(worker.slice(start, end), /kind: String\(h\.type \|\| ""\)\.toLowerCase\(\) === "folder" \? "drive_folder" : "drive_file"/);
 });
 
 test('FSP-025: calendar event deletion requires an event selected by the current session', () => {
@@ -935,7 +935,7 @@ test('FSP-041: a minute selected from chat search is reusable only through its p
 });
 
 test('FSP-042: multiple minute candidates are persisted as selectable task resources', () => {
-  const source = sourceBetween('async function fsTMinutes(', '\nasync function fsTSearchMsgs');
+  const source = sourceBetween('async function fsTMinutes(', '\nfunction fsMemberIds');
   assert.match(source, /policyResources: \[\.\.\.seen\.keys\(\)\]/);
   assert.match(source, /kind: "feishu_minute"/);
 });
