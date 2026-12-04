@@ -24,6 +24,7 @@ function policyFor(tool, args, registry = [tool], resourceRefs) {
     resourceRefs: resourceRefs || [
       ...(tool.name === 'create_wiki_page' && args.space_id ? [{ kind: 'wiki_space', token: String(args.space_id), type: '' }] : []),
       ...(['create_group', 'add_to_group'].includes(tool.name) && Array.isArray(args.members) ? args.members.filter(value => /^ou_[A-Za-z0-9]+$/.test(String(value))).map(value => ({ kind: 'feishu_user', token: String(value), type: 'open_id' })) : []),
+      ...(['search_messages', 'add_to_group'].includes(tool.name) && args.chat_id ? [{ kind: 'feishu_chat', token: String(args.chat_id), type: 'chat_id' }] : []),
       ...(['search_messages', 'add_to_group'].includes(tool.name) && args.chat_id ? [{ kind: 'feishu_chat', token: String(args.chat_id), type: 'chat_id' }] : [])
     ]
   };
