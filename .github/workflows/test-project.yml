@@ -129,7 +129,7 @@ jobs:
             runAttempt: process.env.GITHUB_RUN_ATTEMPT,
             completedAt: new Date().toISOString()
           };
-          fs.writeFileSync('.ci-evidence/fast-validation/manifest.json', JSON.stringify(evidence, null, 2) + '\\n');
+          fs.writeFileSync('.ci-evidence/fast-validation/manifest.json', JSON.stringify(evidence, null, 2) + '\n');
           NODE
 
       - name: Save successful fast-validation evidence

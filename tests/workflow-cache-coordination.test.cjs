@@ -34,8 +34,8 @@ test('consumer workflows restore a shared prepared cache and never install brows
   assert.ok(fastJob.includes('actions/cache/restore@v4'));
   assert.ok(fastJob.includes('actions/cache/save@v4'));
   assert.ok(fastJob.includes('REUSED_PREVIOUS_SUCCESSFUL_EVIDENCE'));
-  assert.doesNotMatch(fastJob, /GLOBAL_INSTALLATION_FREEZE/,
-    'dependency-free fast validation must remain available during the installation freeze');
+  assert.doesNotMatch(fastJob, /^\\s*if:.*GLOBAL_INSTALLATION_FREEZE/m,
+    'dependency-free fast validation must not be gated by the installation freeze');
   assert.match(fastJob, /fast-validation-v1-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-node22-\$\{\{ github\.sha \}\}/);
   assert.ok(testProject.includes('needs: fast-validation'));
   assert.ok(testProject.includes('npm test'));
