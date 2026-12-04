@@ -141,3 +141,28 @@ This implementation slice is on the isolated PR #399 branch and is not merged. I
 4. Isolated real Worker-runtime bypass evidence remains pending. The previously recorded Cloudflare DO namespace limit (error 10067) is an external-runtime constraint only; it does not block further local policy implementation.
 
 **Status remains REMEDIATION_IN_PROGRESS / EVIDENCE_PENDING. Workbench hard-constraint item 3 remains open.**
+
+
+## 2026-12-04 — FS_TOOLS outbound request boundary progress
+
+### Implemented
+
+- Feishu API requests now use one fsFeishuFetch wrapper. It accepts only the official HTTPS API origins open.feishu.cn and open.larksuite.com, requires /open-apis/ paths, rejects origin changes and disables redirects with redirect:error.
+- The wrapper is used by tenant-token acquisition, tenant API calls, raw file operations, user OAuth token exchange/refresh, personal-drive downloads and chat-file downloads.
+- Search/translation provider calls now use fsExternalFetch with exact HTTPS host/path rules for Tavily, Brave, Exa, Serper, Baidu Translate and Youdao Translate; redirects fail closed.
+- Added FSP-028…FSP-031 for origin/path rejection, redirect rejection, exact external host/path allowlisting and call-site coverage.
+
+### Exact evidence
+
+- Code/test SHA: 684618d58ca67bf1b27de51f01b1193caef94090.
+- Run 47386215285: **887/887 tests passed, 0 failed**. The workflow-dispatch fallback placed all 49 test files in L1 and left L2_FILES empty; L2 was therefore NOT RUN. L3 and L4 were skipped by workflow-dispatch conditions.
+- No Build, dependency installation, Preview, Worker deployment or production operation was run.
+
+### Still open
+
+1. FS_TOOLS ask/translate model calls are delegated to the shared model-routing layer; its provider-origin and redirect behavior still needs an explicit cross-surface audit. This slice does not claim that every external model provider is covered by fsExternalFetch.
+2. Chat/group target IDs and configured Bitable table ownership/selection still need complete resource binding and negative tests.
+3. Workbench code* and FS_TOOLS still use separate policy evaluators; one operation-aware server-side decision contract is not yet shared across both execution surfaces.
+4. Isolated real Worker-runtime bypass tests remain pending.
+
+**Status remains REMEDIATION_IN_PROGRESS / EVIDENCE_PENDING. Workbench hard-constraint item 3 remains open.**

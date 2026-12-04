@@ -95,3 +95,5 @@ PR #431 本轮已定位到该类根因：test-project.yml 的 L2_NOT_REQUIRED �
 - PR #403 当前 head 的 Run 47351840402 已成功；其旧 SHA 失败记录已被后续提交覆盖。PR #418 与 PR #415 已合并，旧红叉属于历史提交，不得重复重跑。
 
 历史失败 Run 保留为审计记录；是否仍是当前问题，只按当前 PR head 的新鲜证据判断。
+
+- PR #399 code/test SHA 684618d58ca67bf1b27de51f01b1193caef94090 Run 47386215285：887/887 PASS，覆盖全部 49 个 L1 测试文件；workflow_dispatch fallback 的 L2_FILES 为空，L2 NOT RUN，L3/L4 SKIPPED。FSP-028…031 验证 Feishu API origin/path allowlist、redirect:error、搜索/翻译固定 API host/path allowlist 及执行面调用点。Build 未执行。

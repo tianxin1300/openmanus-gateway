@@ -833,3 +833,12 @@ Do not change the 2/10 + 8/10 count until the complete original item-3 acceptanc
 - Run 47384651827 on code/test SHA 1bb79749be402d4cab17a512ac4256078f405dce executed 879 L1 tests and passed 879/879. It was a workflow_dispatch fallback with L2_FILES empty; L2, L3 and L4 were not run in that workflow.
 - Worker code subsequently added selected calendar-event and directory-user resource claims/gates. Those changes require a fresh PR-event layered run on the merged branch head; earlier L3 evidence on b295 is not claimed as current-head evidence.
 - Item 3 remains open: shared operation-aware policy across code* and FS_TOOLS, complete opaque-resource mapping, central outbound host/redirect policy, and isolated Worker-runtime bypass tests remain.
+
+
+### 2026-12-04 — FS_TOOLS outbound request boundary progress
+
+- Feishu API requests now use a shared origin/path-checked wrapper for open.feishu.cn and open.larksuite.com, only /open-apis/ paths, with redirects rejected. It covers tenant tokens, API calls, raw files, OAuth refresh, personal-drive download and chat-file download.
+- Tavily, Brave, Exa, Serper, Baidu and Youdao search/translation requests use exact HTTPS host/path allowlists and redirect rejection.
+- Added FSP-028…FSP-031. Exact code/test SHA 684618d58ca67bf1b27de51f01b1193caef94090, Run 47386215285: 887/887 PASS across all 49 L1 test files. L2_FILES was empty in workflow-dispatch fallback; L2 NOT RUN; L3/L4 skipped.
+- Remaining: model-provider requests reached through FS_TOOLS ask/translate; chat/group and Bitable resource ownership; one shared policy evaluator across code* and FS_TOOLS; isolated real Worker-runtime bypass proof.
+- Item 3 remains open; 2/10核销、8/10整改中. No Build, install, Preview or deployment.

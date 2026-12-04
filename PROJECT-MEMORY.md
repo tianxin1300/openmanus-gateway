@@ -387,3 +387,6 @@
 PR #431 已合并至 main（736ba97b33f962ff1d9cafa81278e0626d8eb853）。零 Job Run 根因是 test-project.yml 单行 YAML plain scalar 内含冒号+空格，现已改为块标量，并加入单测防回归。最终 Run 47380737283 / SHA c8af12f2bf08a3f688b6e3a8e66e1656443dbda0：L1/L2 PASS、L3 PASS、L4 按变更范围 SKIPPED，Build 未执行。执行边界认知已通过 PR #435 合并至 main（ac7bea979fcad622737719603011524b4c313d4a）。注意：PR #435 初始 Run 47379646458 使用旧 main workflow，曾误触发 npm run build；这不是 Build 恢复授权。当前 main test-project.yml 已不包含 Build。
 
 - PR #399 最新代码测试 SHA 1bb79749be402d4cab17a512ac4256078f405dce 的 Run 47384651827：L1 879/879 PASS；该次 workflow_dispatch fallback 的 L2 文件列表为空，故 L2 NOT RUN，L3/L4 SKIPPED。之后仅有文档提交与 main 文档合并；本轮 Worker resource-policy 改动尚未获得当前完整 SHA 的 PR-event L1/L2/L3 证据。第三项工具策略审计仍未核销。 PR #403 当前 head Run 47351840402 已成功；PR #418、#415 已合并，旧失败属于历史提交。
+
+
+- PR #399 code/test SHA 684618d58ca67bf1b27de51f01b1193caef94090 Run 47386215285：887/887 PASS，覆盖全部 49 个 L1 测试文件；workflow_dispatch fallback 的 L2_FILES 为空，L2 NOT RUN，L3/L4 SKIPPED。FSP-028…031 验证 Feishu API origin/path allowlist、redirect:error、搜索/翻译固定 API host/path allowlist 及执行面调用点。Build 未执行。
