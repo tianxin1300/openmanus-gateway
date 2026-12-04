@@ -1460,6 +1460,18 @@ async function codeRollbackUnlocked(env, user, body) {
     return { ok: false, status: 403, msg: "历史记录包含非法或受保护文件路径，已拒绝回滚。" };
   }
   const changedPaths = [...new Set(rawPaths)];
+  const historyId = String(item.id || "");
+  const historyClaim = { kind: "workbench_history", token: historyId, type: targetRepo + "@" + base };
+  const pathClaims = changedPaths.map(path => ({ kind: "workbench_path", token: path, type: "file" }));
+  const historySession = "code:" + targetRepo + ":" + base;
+  const rollbackPolicy = workbenchPolicyDecision({
+    operation: "workbench.rollback", mode: "user_task", channel: "workbench_code", principal: user,
+    session: historySession, taskKey: "history:" + historyId, expectedPrincipal: user,
+    expectedSession: historySession, expectedTaskKey: "history:" + historyId,
+    repo: targetRepo, expectedRepo: targetRepo, ref: base, expectedRef: base, access: "write",
+    resourceClaims: [historyClaim, ...pathClaims], requiredResources: [historyClaim, ...pathClaims]
+  });
+  if (!rollbackPolicy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝历史回滚：" + rollbackPolicy.reason };
   if (!/^[0-9a-f]{40}$/i.test(String(item.commit_sha || ""))) {
     return { ok: false, msg: "历史记录缺少可核验的任务提交 SHA，拒绝覆盖当前文件" };
   }
