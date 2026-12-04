@@ -311,3 +311,27 @@
 - #361 Owner-only production deploy gate 尚未进入 main，2 ahead / 36 behind，验证 pending；后续先基于最新 main 审查，不触发生产部署。
 - #363 是 Draft 只读健康诊断；#328/#324/#296 是明显落后的文档 PR。只提取仍有效且未记录的证据，不覆盖当前权威文档。
 - H0 初盘/去重记录见 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md)；当前主线仍是 AI Team Orchestrator。
+
+
+---
+
+## 2026-12-04 — 接管测试验证：PR #415 全局安装冻结 workflow 解析修复
+
+**当前行动线：** PR #415（分支 `e2e/workbench-installation-freeze-20261204`）把依赖安装从消费型 workflow 拆出到独立的 `.github/workflows/installation-environment-prepare.yml`，并要求 `vars.GLOBAL_INSTALLATION_FREEZE == 'false'` 才执行安装依赖的检查；变量缺失即冻结（fail-closed）。冻结时只输出 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE` 标记，不把安装依赖的检查报为通过。
+
+**本轮发现并修复的缺口：** PR #415 新增的三个 workflow 文件中，内联 `run:` 标量包含 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: ...`（冒号后带空格），YAML 将其解析为 mapping，导致整个文件解析失败。GitHub 因此把 `verify-project.yml`、`cron-issue-agent.yml`、`installation-environment-prepare.yml` 判为 "workflow file issue"，生成 0s 失败 run 且不启动任何 job（证据 run：47212596291、47212593967、47212591624、47212338721、47212336468）。已将这三处内联 `run:` 改为块标量 `run: |`；提交 `434bfec`，已推送到 PR #415 分支。修复后 15 个 workflow 本地 YAML 校验全部通过，0 失败。
+
+**测试验证（本轮实际执行，均可复现）：**
+- 本地 `npm test`：**818 pass / 0 fail / 0 skipped**，约 14.6s（冻结不影响本地 Node 测试）。
+- `npm run build`（`node --check` worker.js / studio.js / frontend/studio.js）：通过。
+- 推送 `434bfec` 后 test-project run `47235743170`：`installation-freeze-status` 成功、`test` 按冻结设计跳过——与此前 0s 解析失败对比，证明 workflow 文件已能被 GitHub 正常加载。
+- 按既定 Connector → PR #77 评论 → relay 链路调度 verify-project：relay run `47236384880` 成功（校验通过、dispatch 返回 HTTP 204）；verify-project run `47236395477`（request_id `agentos-yamlfix-434bfec`）成功，`installation-freeze-status` 成功、`install, test and build` 按冻结跳过。这是修复后 verify-project 能解析并执行的直接 CI 证据。
+- `cron-issue-agent.yml` 与 `installation-environment-prepare.yml` 不在 relay 调度白名单内（按设计），未单独调度；其解析正确由本地 15/15 YAML 校验 + 推送后不再出现 0s "workflow file issue" run 共同证明。
+
+**当前状态与边界（不得误报为通过）：**
+- `GLOBAL_INSTALLATION_FREEZE` 当前非 `'false'`，冻结生效中；远程 CI 的安装依赖检查处于 BLOCKED，未运行，不计为通过。
+- 818 项 Node 测试仅在本地执行通过；远程 CI 需关闭冻结（`vars.GLOBAL_INSTALLATION_FREEZE=false`，需仓库变量写权限，当前 integration token 无此权限，HTTP 403）后才能复跑。
+- PR #415 仍 Open、未合并（mergeable=true）；main 未修改；无生产部署；未创建或修改 Cloudflare 生产资源。
+- 早前两次 relay 失败（47223067859 校验未过、47223143933 dispatch API 失败）属实验性调度尝试；最新 relay `47236384880` 与 `47223940662` 均成功，relay 机制本身可用。
+
+**下一步：** 待授权关闭冻结后，经 relay 调度 test-project / verify-project 复跑远程 818 项 Node 测试 + build + 四设备 Playwright，通过后再评估 PR #415 合并；在此之前不把冻结态标记为验收通过，不合并、不改 main、不部署生产。

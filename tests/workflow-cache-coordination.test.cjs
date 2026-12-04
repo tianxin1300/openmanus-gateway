@@ -11,27 +11,31 @@ test('diagnostic report labels its single-file smoke test accurately', () => {
   assert.doesNotMatch(script, /sec\("npm test（node --test tests\/\*\.cjs）"\)/);
 });
 
-test('test-project caches both browsers while branch preview uses a separate Chromium-only cache', () => {
+test('consumer workflows restore a shared prepared cache and never install browsers or tooling', () => {
   const testProject = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'test-project.yml'), 'utf8');
   const branchPreview = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'deploy-branch-preview.yml'), 'utf8');
-  const fullE2EKey = 'key: ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1-browsers-v2';
-  const chromiumOnlyKey = 'key: ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1-chromium-only-v1';
-  assert.ok(testProject.includes(fullE2EKey));
-  assert.ok(branchPreview.includes(chromiumOnlyKey));
-  assert.doesNotMatch(testProject, /chromium-only-v1/);
-  assert.doesNotMatch(branchPreview, /browsers-v2/);
-  assert.match(testProject, /Ensure Chromium and WebKit browsers are cached/);
-  assert.match(testProject, /npx playwright install chromium webkit/);
-  assert.match(testProject, /--prefer-offline --fetch-retries=5/);
-  assert.match(branchPreview, /--prefer-offline --fetch-retries=5/);
-  assert.ok(testProject.includes('npx playwright install-deps chromium webkit'));
-  assert.ok(testProject.includes('browserType.launch({ headless: true })'));
-  assert.ok(testProject.includes('await page.goto("data:text/html,<title>playwright-smoke</title>")'));
-  assert.ok(testProject.includes('PASS: ${name} headless launch and page navigation.'));
-  assert.ok(!testProject.includes('ldd "$CHROMIUM_PATH"'));
-  assert.ok(!testProject.includes('minibrowser-wpe/bin/MiniBrowser'));
-  assert.ok(!testProject.includes('minibrowser-gtk/bin/MiniBrowser'));
-  assert.match(branchPreview, /Prepare Chromium runtime only when required/);
-  assert.match(branchPreview, /npx playwright install chromium/);
-  assert.equal(branchPreview.includes('webkit.executablePath'), false);
+  const prepare = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'installation-environment-prepare.yml'), 'utf8');
+  const action = fs.readFileSync(path.join(__dirname, '..', '.github', 'actions', 'installation-cache', 'action.yml'), 'utf8');
+
+  for (const [label, source] of [['test-project', testProject], ['branch-preview', branchPreview]]) {
+    assert.ok(source.includes('uses: ./.github/actions/installation-cache'),
+      label + ' must restore the prepared installation environment instead of installing');
+    assert.ok(source.includes('playwright: "true"'),
+      label + ' must request the prepared Playwright browser cache');
+    assert.doesNotMatch(source, /npx --yes/, label + ' must not implicitly install packages through npx');
+    assert.doesNotMatch(source, /playwright install(-deps)?/, label + ' must not install browsers or OS dependencies');
+    assert.doesNotMatch(source, /npm install/, label + ' must not install packages');
+  }
+
+  // Cache keys are defined once in the shared action so every consumer stays aligned.
+  assert.match(action, /installation-node22-\$\{\{ runner\.os \}\}-\$\{\{ hashFiles\('package-lock\.json'\) \}\}-playwright-1\.56\.1-wrangler-4\.135\.0/);
+  assert.match(action, /installation-playwright-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-1\.56\.1-chromium-webkit-v1/);
+  assert.match(action, /BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: prepared Node tooling cache is missing/);
+  assert.match(action, /BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: prepared Playwright browser cache is incomplete/);
+
+  // Only the authorized preparation workflow may install, and only on a cache miss.
+  assert.match(prepare, /playwright install chromium webkit/);
+  assert.match(prepare, /npm install --no-save/);
+  assert.match(prepare, /if: steps\.browser-cache\.outputs\.cache-hit != 'true'/);
+  assert.match(prepare, /if: steps\.node-cache\.outputs\.cache-hit != 'true'/);
 });
