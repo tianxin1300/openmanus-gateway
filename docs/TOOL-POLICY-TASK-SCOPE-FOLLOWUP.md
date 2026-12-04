@@ -234,3 +234,32 @@ A fresh call-site and test-ID inventory confirms that several items listed as ou
 These are not declared fully runtime-verified: the cited evidence is L1/unit-level. Do not duplicate or redesign these paths without a reproducible regression or a new concrete bypass. The remaining proof is isolated real Worker/runtime coverage, including the limits recorded above for DNS rebinding and delegated screenshot providers, plus the required L3 lifecycle evidence.
 
 Latest exact code/test evidence remains Run `47407300977` on SHA `7631a8a1655df2db804bdc7fa744bae9169ddf40`: **927/927 L1 PASS**. L2 NOT_REQUIRED; L3 required but skipped in manual dispatch; L4 not selected. Item 3 remains OPEN.
+
+
+## 2026-12-05 — Item 3 follow-up: Wiki parent ownership and Feishu download egress
+
+### Implemented on code/test SHA 58576ef1035a08d6e157b2f4ad5cd09308a9f166
+
+- **Wiki parent ownership:** create_wiki_page now requires a wiki_node resource claim produced by server-side Wiki search whenever parent_node_token is supplied. The claim is bound to the exact selected space_id; the policy evaluator and fsTWikiCreate helper both reject missing or cross-space parent claims. Search results carry the source space_id into the server-owned resource claim.
+- **Wiki regression coverage:** FSP-051 rejects an unselected parent, FSP-052 rejects a parent from another space, FSP-053 accepts a parent from the exact selected space, FSP-054 checks the helper's independent fail-closed guard, and FSP-055 checks the search-to-resource-claim binding.
+- **Feishu download redirect boundary:** feishuDownload no longer calls fetch directly with a Bearer token. It uses fsFeishuFetch, which enforces the approved Feishu API origin/path and redirect: error. FEISHU-TOOL-001/002 cover delegation to the shared guard, rejection of untrusted origins, and redirect disabling.
+- The latest Worker change also prevents credential-bearing reader URLs from being sent to the Jina fallback proxy; readPage now fails closed for credential-query URLs rather than forwarding them to a third party.
+
+### Exact-SHA evidence
+
+- L1 Run https://github.com/tianxin1300/openmanus-gateway/actions/runs/47412254123, code/test SHA 58576ef1035a08d6e157b2f4ad5cd09308a9f166: **934/934 PASS, 0 failed**. The output explicitly includes FEISHU-TOOL-001/002 and FSP-051..055.
+- L3 Run https://github.com/tianxin1300/openmanus-gateway/actions/runs/47412719228, the same full SHA: **PASS** for GitHub branch/PR lifecycle and Workbench merge transaction, including concurrent-base CAS rejection and cleanup. Main SHA remained unchanged.
+- L3 Run https://github.com/tianxin1300/openmanus-gateway/actions/runs/47412422554 on the same SHA failed once because GitHub API returned HTTP 500 with an incomplete JSON response while updating a disposable CAS test ref. The failure was classified as EXTERNAL_SERVICE_UNAVAILABLE; all disposable refs were confirmed absent afterward. One bounded retry on the same latest SHA passed in Run 47412719228.
+- L2: NOT_REQUIRED; L4: SKIPPED because this change does not affect UI/device paths. Installation-freeze status passed. No dependency installation, Build, Preview deployment, Worker deployment, or production operation ran.
+- The dedicated L3 branch code/workbench-acceptance-phase1-20261128 was restored and re-read at its original SHA 7631a8a1655df2db804bdc7fa744bae9169ddf40.
+
+### Remaining item-3 gates — still OPEN
+
+1. **DNS rebinding:** hostname/IP-literal checks and redirect guards do not prove DNS resolution is pinned to a public IP at connection time. This needs an enforceable runtime egress boundary or equivalent isolated runtime evidence.
+2. **Third-party reader/screenshot fetches:** Jina credential-query forwarding is blocked and screenshot URLs are validated before proxying, but Microlink/thum.io provider-side DNS resolution/fetch behavior is outside the Worker and is not proven safe by local tests.
+3. **Real Worker runtime:** GitHub lifecycle/merge API L3 PASS is not a real deployed Worker runtime bypass test. Isolated Worker/DO runtime evidence remains outstanding; the previously observed Workers Free Durable Object namespace limit (error 10067 / 100 namespaces) is an environment constraint, not a pass.
+4. **Argument contracts:** unknown top-level FS tool arguments are rejected, but complete nested JSON-schema/type/enum validation across every tool still needs a single verified contract and negative tests.
+5. **Read-only Workbench browsing:** /api/code/file and /api/code/tree are authenticated, repository-allowlisted, protected-path-filtered read-only project-context endpoints. They are intentionally distinct from task-bound writes; document/verify this separate read scope rather than claiming they are task-manifest-bound.
+6. **Legacy workflow compatibility:** the legacy no-task-ID path remains separate from persisted task-bound Workbench operations and is guarded by CODE_OWNER plus explicit command/production confirmation. It is not counted as a persisted task-bound PASS.
+
+**Status:** item 3 remains OPEN. L1/L3 evidence above verifies the current code/test SHA but does not close DNS/egress, full schema, and real Worker runtime gates. PR #399 remains Draft and unmerged.
