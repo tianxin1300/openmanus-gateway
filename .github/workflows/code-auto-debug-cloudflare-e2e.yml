@@ -38,6 +38,11 @@ jobs:
           ref: ${{ github.ref }}
           fetch-depth: 0
 
+      - name: Restore prepared Wrangler environment
+        uses: ./.github/actions/installation-cache
+        with:
+          wrangler: "true"
+
       - name: Validate isolated E2E scripts
         run: |
           node --check tests/code-auto-debug-cloudflare-e2e.mjs

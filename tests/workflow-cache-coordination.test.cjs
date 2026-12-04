@@ -14,10 +14,11 @@ test('diagnostic report labels its single-file smoke test accurately', () => {
 test('consumer workflows restore a shared prepared cache and never install browsers or tooling', () => {
   const testProject = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'test-project.yml'), 'utf8');
   const branchPreview = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'deploy-branch-preview.yml'), 'utf8');
+  const codeAutoDebug = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'code-auto-debug-cloudflare-e2e.yml'), 'utf8');
   const prepare = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'installation-environment-prepare.yml'), 'utf8');
   const action = fs.readFileSync(path.join(__dirname, '..', '.github', 'actions', 'installation-cache', 'action.yml'), 'utf8');
 
-  for (const [label, source] of [['test-project', testProject], ['branch-preview', branchPreview]]) {
+  for (const [label, source] of [['test-project', testProject], ['branch-preview', branchPreview], ['code-auto-debug', codeAutoDebug]]) {
     assert.ok(source.includes('uses: ./.github/actions/installation-cache'),
       label + ' must restore the prepared installation environment instead of installing');
     assert.doesNotMatch(source, /npx --yes/, label + ' must not implicitly install packages through npx');
@@ -30,6 +31,10 @@ test('consumer workflows restore a shared prepared cache and never install brows
   assert.ok(testProject.includes("wrangler: ${{ github.event_name == 'pull_request' }}"));
   assert.ok(testProject.includes("playwright: ${{ github.event_name == 'pull_request' }}"));
   assert.ok(branchPreview.includes('playwright: "true"'));
+  assert.ok(codeAutoDebug.includes('uses: ./.github/actions/installation-cache'));
+  assert.ok(codeAutoDebug.includes('wrangler: "true"'),
+    'Cloudflare auto-debug E2E must restore the prepared Wrangler cache');
+  assert.match(prepare, /key: installation-node22-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\$\{\{ hashFiles\('package-lock\.json'\) \}\}-playwright-1\.56\.1-wrangler-4\.135\.0/);
   assert.doesNotMatch(testProject, /Dispatch branch preview workflow via GitHub API/,
     'test-project must not fan out a duplicate Pages preview workflow');
   for (const retained of ['npm test', 'npm run build', 'Playwright UI E2E · Chromium · iPhone 14',
