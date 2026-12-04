@@ -630,3 +630,14 @@
 - 旧 Run [46992972658](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46992972658) 的 iPhone 14 Chromium 点击超时是较早 SHA 的真实失败，不能覆盖后续完整通过的 Run；也不能把旧失败 SHA 重标为通过。
 - **重要范围边界：** PR #385 合并的是 AgentOS 第 3 层工具策略 / Dify trust-boundary 的已实现子集，不等于 Workbench 十项硬约束审计第 3 项完成。任务级 repo/ref/path/network-host policy、完整嵌套参数 schema、破坏性动作独立一次性批准、隔离 Worker runtime 反绕过证据仍未齐备。
 - 因此十项硬约束审计基线仍为 **2/10 已核消、8/10 整改中**；其中第 3 项仍为整改中。PR 已合并不改变该审计核销标准，也不构成生产 Worker 部署证明。
+
+
+## 2026-12-04 PR #399 resumed implementation evidence
+
+- The primary user explicitly authorized this conversation to resume the original PR #399 implementation work. The work continues on the existing isolated branch; no duplicate PR or P1 workstream was opened.
+- Workbench hard-constraint count remains **2/10 verified, 8/10 in remediation**. Item 3 remains **整改中 / not closed**.
+- Worker commit ea8468dc7f868d365fc161f5799e6999f1321223 adds a server-derived execution-scope gate to both FS_TOOLS execution paths: fsAgentExec (user_task) and feishuAgentPlan (authenticated admin_readonly). It also removes request-controlled web-chat who/open_id from authorization and resolves any Feishu identity through the persisted account binding.
+- Test commit 69bc4aaafd864a06386a2cff893b2f9f1bc94189 adds FSP-001…FSP-014. These 14 tests passed in historical run 47368872814, along with TSP-001…TSP-021.
+- Run 47368872814 had 858 total tests: 850 passed, 8 failed. All 8 failures were legacy TOOL-POLICY-001…008 fixtures using the old two-argument helper/no-scope context. The fixtures were updated in [skip ci] commit 1d128a062b7d9fe33df5c66675dbd5e28821a65f; this update has not been rerun.
+- That run's Build check was skipped and browser/API E2E was skipped. No install or Build executed. The run was triggered unintentionally because commit e3e97bad omitted [skip ci]; this was recorded transparently on PR #399. Subsequent commits use [skip ci].
+- Remaining: unify operation-specific policy decisions across Workbench code execution and FS_TOOLS; enforce resource-level ownership for opaque Feishu IDs/tokens; map and enforce outbound host/redirect policy at every FS_TOOLS network boundary; test destructive approval and prompt-injection bypasses; obtain isolated Worker runtime evidence when resources are available. Do not mark item 3 closed or merge until all gates are satisfied.
