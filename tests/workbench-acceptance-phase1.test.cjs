@@ -16,6 +16,7 @@ function sliceSource(start, end) {
 function evaluate(source, expose, globals = {}) {
   const taskId = value => { const id = String(value || "").trim(); return /^[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$/.test(id) ? id : ""; };
   const sandbox = {
+    codeRepoOk: globals.codeRepoOk || (() => true),
     codeTaskId: taskId, codeTaskMatches: (stored, supplied) => !String(stored || "").trim() || (!!taskId(stored) && taskId(stored) === taskId(supplied)), codeNewTaskId: () => "task-12345678-1234-4123-8123-123456789abc", codeTaskRecord: async () => null, codeWorkbenchPolicyEvaluate: () => ({ ok: true }), workbenchPolicyDecision: () => ({ ok: true }),
     codeRunnerLockCall: async () => ({ ok: true }),
     ...globals, codeOwnerGuard: globals.codeOwnerGuard || (() => ""), codeDeleteConfirmation: globals.codeDeleteConfirmation || (() => true), codeMergeConfirmation: globals.codeMergeConfirmation || (() => true), codeRollbackConfirmation: globals.codeRollbackConfirmation || (() => true), URL, Date, Math, JSON, Set, Map, Promise, AbortController,
