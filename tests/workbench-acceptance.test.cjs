@@ -146,7 +146,7 @@ test('ACCEPTANCE MAIN-01: direct main write is rejected by the workbench write g
 test('ACCEPTANCE REVIEW-01: rejected file is absent from the final merge diff', async () => {
   const main = { 'keep.txt': 'main-keep', 'reject.txt': 'base-value' };
   const branch = { ...main, 'keep.txt': 'accepted-value', 'reject.txt': 'rejected-value' };
-  const record = { project: 'acceptance', repo: 'tianxin1300/openmanus-gateway', branch: 'code/acceptance-001', baseBranch: 'main', baseCommit: 'base-sha' };
+  const record = { project: 'acceptance', repo: 'tianxin1300/openmanus-gateway', branch: 'code/acceptance-001', task_id: 'task-acceptance-0001', baseBranch: 'main', baseCommit: 'base-sha' };
   const history = [];
   let mergedFiles;
   const merge = runFunction(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeMemoryAppend('), 'codeWorkbenchBranchMerge', {
@@ -166,7 +166,7 @@ test('ACCEPTANCE REVIEW-01: rejected file is absent from the final merge diff', 
     codeVerifyRef: x => x
   });
   const env = { KV: { get: async () => record, delete: async () => true, put: async () => {} } };
-  const result = await merge(env, 'owner', { repo: record.repo, branch: record.branch, accepted_paths: ['keep.txt'] });
+  const result = await merge(env, 'owner', { repo: record.repo, branch: record.branch, task_id: record.task_id, accepted_paths: ['keep.txt'] });
   assert.equal(result.ok, true);
   assert.equal(main['keep.txt'], 'accepted-value');
   assert.equal(main['reject.txt'], 'base-value');
@@ -176,7 +176,7 @@ test('ACCEPTANCE REVIEW-01: rejected file is absent from the final merge diff', 
 
 test('ACCEPTANCE CONFLICT-01: concurrent same-file edit blocks merge and preserves main', async () => {
   const before = { 'shared.txt': 'person-B-version' }, main = { ...before };
-  const record = { project: 'acceptance', repo: 'tianxin1300/openmanus-gateway', branch: 'code/acceptance-conflict', baseBranch: 'main', baseCommit: 'old-base-sha' };
+  const record = { project: 'acceptance', repo: 'tianxin1300/openmanus-gateway', branch: 'code/acceptance-conflict', task_id: 'task-acceptance-0002', baseBranch: 'main', baseCommit: 'old-base-sha' };
   const merge = runFunction(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeMemoryAppend('), 'codeWorkbenchBranchMerge', {
     codeRepoOk: () => true, codePushGuard: () => '', codeWorkbenchBranchKey: () => 'key',
     codeGhApi: async (_env, url) => {
@@ -188,7 +188,7 @@ test('ACCEPTANCE CONFLICT-01: concurrent same-file edit blocks merge and preserv
     codeGitRefUrl: (repo, ref) => 'https://api.github.com/repos/' + repo + '/git/ref/' + ref,
     codeVerifyRef: x => x
   });
-  const result = await merge({ KV: { get: async () => record } }, 'owner', { repo: record.repo, branch: record.branch });
+  const result = await merge({ KV: { get: async () => record } }, 'owner', { repo: record.repo, branch: record.branch, task_id: record.task_id });
   assert.equal(result.ok, false);
   assert.equal(result.conflict, true);
   assert.deepEqual(main, before);
