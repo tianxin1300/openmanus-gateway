@@ -1236,3 +1236,70 @@ test('FSP-020: every FS_TOOLS execution surface routes through the shared runner
   const runner = sourceBetween('async function fsToolRun(', '\nfunction fsAgentParse');
   assert.match(runner, /fsResourceRemember\(cx, result\.policyResources\)/);
 });
+
+
+test('FSP-051: creating a Wiki page under a parent requires a server-selected node claim', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.name = 'create_wiki_page';
+  tool.params = 'space_id: space; title: title; content: body; parent_node_token: parent';
+  cx.resourceRefs = [{ kind: 'wiki_space', token: 'space-12345', type: 'wiki_space' }];
+  const result = check(tool, {
+    space_id: 'space-12345', title: 'Child page', content: 'body', parent_node_token: 'parent-1'
+  }, cx);
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'wiki_parent_not_selected_from_same_space');
+});
+
+test('FSP-052: a Wiki parent claim from another space cannot authorize page creation', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.name = 'create_wiki_page';
+  tool.params = 'space_id: space; title: title; content: body; parent_node_token: parent';
+  cx.resourceRefs = [
+    { kind: 'wiki_space', token: 'space-12345', type: 'wiki_space' },
+    { kind: 'wiki_node', token: 'parent-1', type: 'other-space-67890' }
+  ];
+  const result = check(tool, {
+    space_id: 'space-12345', title: 'Child page', content: 'body', parent_node_token: 'parent-1'
+  }, cx);
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'wiki_parent_not_selected_from_same_space');
+});
+
+test('FSP-053: a Wiki parent selected from the exact chosen space is accepted', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.name = 'create_wiki_page';
+  tool.params = 'space_id: space; title: title; content: body; parent_node_token: parent';
+  cx.resourceRefs = [
+    { kind: 'wiki_space', token: 'space-12345', type: 'wiki_space' },
+    { kind: 'wiki_node', token: 'parent-1', type: 'space-12345' }
+  ];
+  const result = check(tool, {
+    space_id: 'space-12345', title: 'Child page', content: 'body', parent_node_token: 'parent-1'
+  }, cx);
+  assert.equal(result.ok, true);
+});
+
+test('FSP-054: Wiki create helper independently rejects an unselected parent before Feishu API calls', async () => {
+  const source = sourceBetween('async function fsTWikiCreate(', '\\nasync function fsTFindPerson');
+  let calls = 0;
+  const sandbox = {
+    String, Array, RegExp,
+    feishuHasEnv: () => true,
+    fsWikiSid: value => String(value == null ? '' : value).trim(),
+    fsApi: async () => { calls++; return { ok: true, data: { node: {} } }; }
+  };
+  vm.runInNewContext(source + '\\nglobalThis.create = fsTWikiCreate;', sandbox);
+  const result = await sandbox.create({ env: {}, resourceRefs: [] }, {
+    space_id: 'space-12345', title: 'Child page', content: 'body', parent_node_token: 'foreign-parent'
+  });
+  assert.equal(result.ok, false);
+  assert.equal(calls, 0);
+});
+
+test('FSP-055: Wiki search emits parent-node claims bound to the exact source space', () => {
+  const wikiSearch = sourceBetween('async function fsWikiFind(', '\\nasync function fsTSearchDocs');
+  const docsSearch = sourceBetween('async function fsTSearchDocs(', '\\nasync function fsTWikiSpaces');
+  assert.match(wikiSearch, /space_id: String\\(s\\.id \\|\\| ""\\)/);
+  assert.match(docsSearch, /kind: String\\(h\\.type \\|\\| ""\\)\\.toLowerCase\\(\\) === "wiki" \\? "wiki_node" : "drive_file"/);
+  assert.match(docsSearch, /String\\(h\\.space_id \\|\\| ""\\)/);
+});
