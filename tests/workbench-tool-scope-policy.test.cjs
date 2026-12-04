@@ -1623,3 +1623,59 @@ test('TSP-039: every temporary branch deletion is constrained to an allowlisted 
   assert.equal(githubCalls, 1);
   assert.equal(lastUrl, 'https://api.github.test/repos/owner/repo/git/refs/heads/code/task-123');
 });
+
+
+test('TSP-040: manual branch discard distinguishes KV outage, malformed binding, and absence', async () => {
+  const source = sourceBetween('async function codeWorkbenchBranchDiscardUnlocked(', '\nasync function codeWorkbenchBranchDiscard(');
+  const sandbox = {
+    String, Object, Array, Date, JSON, RegExp,
+    codeRepoOk: () => true,
+    codePushGuard: () => '',
+    codeDeleteConfirmation: () => true,
+    codeWorkbenchBranchKey: () => 'branch-record',
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '').trim()) ? String(value).trim() : '',
+    codeTaskMatches: (stored, supplied) => !stored || !supplied || stored === supplied,
+    workbenchPolicyDecision: () => ({ ok: false, reason: 'legacy deny' }),
+    codeDeleteBranch: async () => { throw new Error('must not delete'); }
+  };
+  vm.runInNewContext(source + '\nglobalThis.discard = codeWorkbenchBranchDiscardUnlocked;', sandbox);
+  const body = { repo: 'owner/repo', confirm_delete: true };
+  const failed = await sandbox.discard({ KV: { get: async () => { throw new Error('simulated KV outage'); } } }, 'user-1', body);
+  assert.equal(failed.ok, false);
+  assert.equal(failed.status, 503);
+  const malformed = await sandbox.discard({ KV: { get: async () => ({ branch: 'code/valid-branch', task_id: 0 }) } }, 'user-1', body);
+  assert.equal(malformed.ok, false);
+  assert.equal(malformed.status, 503);
+  const absent = await sandbox.discard({ KV: { get: async () => null } }, 'user-1', body);
+  assert.equal(absent.ok, true);
+  assert.equal(absent.already_absent, true);
+  const legacyDenied = await sandbox.discard({ KV: { get: async () => ({ branch: 'code/valid-branch', task_id: '' }) } }, 'user-1', body);
+  assert.equal(legacyDenied.ok, false);
+  assert.equal(legacyDenied.status, 403);
+});
+
+test('TSP-041: manual branch merge fails closed on KV outage and malformed branch/task bindings', async () => {
+  const source = sourceBetween('async function codeWorkbenchBranchMergeUnlocked(', '\nasync function codeWorkbenchBranchMerge(');
+  const sandbox = {
+    String, Object, Array, Date, JSON, RegExp,
+    codeRepoOk: () => true,
+    codePushGuard: () => '',
+    codeWorkbenchBranchKey: () => 'branch-record',
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '').trim()) ? String(value).trim() : '',
+    codeTaskMatches: (stored, supplied) => !stored || !supplied || stored === supplied,
+    codeTaskLoad: async () => { throw new Error('must not load task before record validation'); },
+    codeTaskManifestNormalize: () => null,
+    codeWorkbenchPolicyEvaluate: () => ({ ok: false })
+  };
+  vm.runInNewContext(source + '\nglobalThis.merge = codeWorkbenchBranchMergeUnlocked;', sandbox);
+  const body = { repo: 'owner/repo' };
+  const failed = await sandbox.merge({ KV: { get: async () => { throw new Error('simulated KV outage'); } } }, 'user-1', body);
+  assert.equal(failed.ok, false);
+  assert.equal(failed.status, 503);
+  const malformed = await sandbox.merge({ KV: { get: async () => ({ branch: 'code/valid-branch', task_id: false }) } }, 'user-1', body);
+  assert.equal(malformed.ok, false);
+  assert.equal(malformed.status, 503);
+  const absent = await sandbox.merge({ KV: { get: async () => null } }, 'user-1', body);
+  assert.equal(absent.ok, false);
+  assert.equal(absent.status, 404);
+});
