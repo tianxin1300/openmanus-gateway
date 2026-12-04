@@ -286,3 +286,15 @@ Latest exact code/test evidence remains Run `47407300977` on SHA `7631a8a1655df2
 - Extended the branch-record fail-closed handling: a persisted non-empty `task_id` that does not satisfy the task ID contract, or a persisted branch ref that fails the ref contract, now returns HTTP 503 rather than falling through to the legacy owner-confirmed workflow path.
 - Added `TSP-031` for a malformed stored task identity. Together with `TSP-030`, this covers policy-store read failure and malformed identity data at the Workbench workflow-context boundary.
 - Implementation/test commits: `fda601488cac9551cedc30b6f0df5dbb2fa36d6d` and `14193600a36615a35b19a9d2708e6ee5c9bbcde4`. These are not yet Actions-validated; do not report PASS.
+
+
+## 2026-12-05 — Local environment / remote dependency boundary
+
+Workbench Tool Policy Audit must not be blocked by intentionally disabled remote infrastructure. Cloudflare Workers Builds are disabled during this phase; do not trigger them. KV/DO remote provisioning and remote Preview are deferred to final remote closure. An absent KV binding in local/isolated execution is expected and is not equivalent to a failed KV read.
+
+The resolver behavior is intentionally split:
+- With no KV binding and no explicit task binding, the resolver may retain the legacy owner-confirmed workflow context; the actual route's existing owner confirmation remains mandatory.
+- With an explicit `task_id`, persisted task state is still required; no binding means no persisted task can be established, so the task-bound operation is denied.
+- With a KV binding present but its read throws, the resolver rejects rather than treating an unknown stored branch record as absent and downgrading authorization.
+
+TSP-032 and TSP-033 were added to lock these distinctions. They are newly authored tests and remain unverified until run on the exact current head. Do not claim them passed from their presence in the test file. Continue L0/L1 work using local fakes; keep isolated Worker runtime/DNS rebinding/provider-side fetch evidence as explicit L3 residuals rather than development-wide blockers.
