@@ -2090,3 +2090,11 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - L2: NOT_REQUIRED. L4: SKIPPED by change scope. Installation-freeze status passed. No dependency installation, Build, Preview deployment, Worker deployment, or production operation ran.
 - Dedicated L3 branch code/workbench-acceptance-phase1-20261128 was restored and verified at original SHA 7631a8a1655df2db804bdc7fa744bae9169ddf40.
 - **Important:** these results validate the listed code/test SHA only. Workbench hard-constraint item 3 remains OPEN due outstanding DNS rebinding/third-party provider egress proof, real isolated Worker runtime evidence, complete nested tool schema validation, and explicit separation of read-only repo browsing and the owner-confirmed legacy workflow path. PR #399 remains Draft/unmerged.
+
+
+### 2026-12-05 — tighten Drive resource type argument contracts
+
+- `read_drive_file.type` and `my_drive.type` now accept only the documented server result types `file`, `docx`, and `wiki`; arbitrary strings are rejected before resource authorization or tool execution.
+- Added positive and negative regression assertions to `TOOL-SCHEMA-001` for both tools.
+- This closes the identified free-form type-field gap for these two operations only. It does not claim the entire 27-tool schema inventory or runtime egress audit is complete.
+- Exact updated PR head: `9f07638596e1f217d4b8167a2e0ef290867cedc5` before this documentation-only follow-up. Actions validation for the new code/test SHA is pending; no PASS claim is made.
