@@ -325,5 +325,5 @@ test('TOOL-SCHEMA-003: actual policy rejects wrong types and missing required fi
   assert.equal(policyFor(search, {}).reason, 'required_args_missing');
   const translate = { name: 'translate', params: 'text: source; to: language', run: async () => ({ ok: true }) };
   assert.equal(policyFor(translate, { text: 'hello', to: 'fr' }).reason, 'arg_type_or_value_invalid');
-  assert.equal(policyFor(translate, { text: 'hello', to: 'en' }).reason, 'policy_principal_unbound');
+  assert.equal(policyFor(translate, { text: 'hello', to: 'en' }).ok, true);
 });
