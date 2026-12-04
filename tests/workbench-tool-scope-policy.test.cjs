@@ -337,7 +337,7 @@ test('TSP-030: a branch-policy KV read failure cannot downgrade a request to the
     codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '').trim()) ? String(value).trim() : '',
     codeWorkbenchBranchKey: () => 'branch-record'
   };
-  vm.runInNewContext(source + '\\nglobalThis.resolve = codeWorkflowContext;', sandbox);
+  vm.runInNewContext(source + '\nglobalThis.resolve = codeWorkflowContext;', sandbox);
   const env = { KV: { get: async () => { throw new Error('simulated KV outage'); } } };
   const result = await sandbox.resolve(env, 'user-1', { repo: 'owner/repo', ref: 'code/legacy-branch' });
   assert.equal(result.ok, false);
