@@ -473,6 +473,52 @@ const codeGhHeaders = (env) => ({ Authorization: "Bearer " + env.GH_PAT, Accept:
 const codeGhUrl = (repo, path) => "https://api.github.com/repos/" + repo + "/contents/" + path.split("/").map(encodeURIComponent).join("/");
 const codeRepoList = (env) => { const seen = new Set(); return String(env && env.CODE_REPOS || "").split(",").map((x) => x.trim()).filter((x) => /^[A-Za-z0-9_.\-]+\/[A-Za-z0-9_.\-]+$/.test(x)).filter((x) => { const key = x.toLowerCase(); if (seen.has(key)) return false; seen.add(key); return true; }); };
 const codeRepoOk = (env, repo) => /^[A-Za-z0-9_.\-]+\/[A-Za-z0-9_.\-]+$/.test(String(repo)) && codeRepoList(env).some((allowed) => allowed.toLowerCase() === String(repo).toLowerCase());
+
+const codeRepoAclKey = async (user, repo) => "code:repo-acl:v1:" + String(repo || "").trim().toLowerCase() + ":" + await sha256Hex(String(user || ""));
+async function codeRepoReadAccess(env, user, repo) {
+  const scope = String(repo || "").trim().toLowerCase(), principal = String(user || "").trim();
+  if (!principal || !codeRepoOk(env, scope)) return { ok: false, status: 403, reason: "repository_not_allowlisted" };
+  const owner = String(env && (env.CODE_OWNER || env.AGENT_USER) || "").trim();
+  if (!owner) return { ok: false, status: 503, reason: "repository_owner_not_configured" };
+  if (sameStr(principal, owner)) return { ok: true, owner: true, repo: scope, user: principal };
+  if (!env || !env.KV) return { ok: false, status: 503, reason: "repository_acl_store_unavailable" };
+  let record;
+  try { record = await env.KV.get(await codeRepoAclKey(principal, scope), "json"); }
+  catch { return { ok: false, status: 503, reason: "repository_acl_read_failed" }; }
+  if (record == null) return { ok: false, status: 403, reason: "repository_read_not_granted" };
+  if (!record || typeof record !== "object" || Array.isArray(record) || record.version !== 1 ||
+      String(record.repo || "").trim().toLowerCase() !== scope || String(record.user || "") !== principal ||
+      record.permission !== "read" || String(record.granted_by || "") !== owner || !String(record.granted_at || "")) {
+    return { ok: false, status: 503, reason: "repository_acl_record_invalid" };
+  }
+  return { ok: true, owner: false, repo: scope, user: principal };
+}
+async function codeRepoReadableList(env, user) {
+  const readable = [];
+  for (const repo of codeRepoList(env)) {
+    const access = await codeRepoReadAccess(env, user, repo);
+    if (access.status === 503) return { ok: false, status: 503, repos: [] };
+    if (access.ok) readable.push(repo);
+  }
+  return { ok: true, repos: readable };
+}
+async function codeRepoAclManage(env, actor, body = {}, method = "PUT") {
+  const owner = String(env && (env.CODE_OWNER || env.AGENT_USER) || "").trim();
+  if (!owner) return { ok: false, status: 503, msg: "未配置 CODE_OWNER，拒绝管理仓库读取 ACL。" };
+  if (!sameStr(actor, owner)) return { ok: false, status: 403, msg: "只有 CODE_OWNER 可以管理仓库读取 ACL。" };
+  const repo = String(body.repo || "").trim().toLowerCase(), targetUser = String(body.user || "").trim();
+  if (!codeRepoOk(env, repo) || !targetUser || targetUser.length > 160 || /[\u0000-\u001f\u007f]/.test(targetUser)) return { ok: false, status: 400, msg: "repo 或目标用户标识无效。" };
+  if (!env.KV) return { ok: false, status: 503, msg: "ACL 存储不可用。" };
+  let key;
+  try { key = await codeRepoAclKey(targetUser, repo); } catch { return { ok: false, status: 503, msg: "生成 ACL 键失败。" }; }
+  try {
+    if (method === "DELETE") { await env.KV.delete(key); return { ok: true, revoked: true, repo, user: targetUser }; }
+    if (body.permission !== "read") return { ok: false, status: 400, msg: "ACL 只支持明确授予 read 权限。" };
+    const record = { version: 1, repo, user: targetUser, permission: "read", granted_by: owner, granted_at: new Date().toISOString() };
+    await env.KV.put(key, JSON.stringify(record));
+    return { ok: true, granted: true, repo, user: targetUser, permission: "read" };
+  } catch { return { ok: false, status: 503, msg: "仓库读取 ACL 写入失败。" }; }
+}
 const codePathOk = (p) => /^[A-Za-z0-9._\-\/]{1,200}$/.test(String(p)) && !String(p).split("/").some((s) => s === "" || s === "." || s === "..");
 const CODE_VERIFY_WORKFLOW = "verify-project.yml";
 const codeVerifyRepo = (env) => String(env.CODE_REPO || "tianxin1300/openmanus-gateway").trim();
@@ -968,8 +1014,8 @@ async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
   for (const target of paths) {
     const pathGuard = codePushGuard(env, user, repo, target);
     if (pathGuard) return { ok: false, msg: pathGuard };
-    const base = await codeGetFile(env, repo, target, current.baseCommit);
-    const staged = await codeGetFile(env, repo, target, current.branch);
+    const base = await codeGetFile(env, user, repo, target, current.baseCommit);
+    const staged = await codeGetFile(env, user, repo, target, current.branch);
     if (!base.ok || !staged.ok) return { ok: false, msg: "读取文件失败：" + (base.msg || staged.msg) };
     if (!base.exists && !staged.exists) continue;
     if (base.exists) {
@@ -1012,7 +1058,7 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
   if (!taskRecord || !taskRecord.task_manifest || !codeTaskManifestAllowsPath(taskRecord.task_manifest, path)) return { ok: false, status: 403, manifest_violation: true, msg: "文件路径不在该任务创建时锁定的 allowed_paths 中，或任务缺少有效范围清单；已在 GitHub 写入前拒绝。" };
   const policy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.save_file", user, repo, ref: branch, taskId, taskRecord, paths: [path], requireCheckpointPaths: false });
   if (!policy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝保存文件：" + policy.reason };
-  const file = await codeGetFile(env, repo, path, branch);
+  const file = await codeGetFile(env, user, repo, path, branch);
   if (!file.ok || !file.exists) return { ok: false, msg: "读取当前临时分支文件失败：" + (file.msg || "文件不存在") };
   if (String(file.sha || "") !== String(body.sha)) return { ok: false, conflict: true, status: 409, current_sha: file.sha || "", msg: "文件已被其他操作修改；为防止覆盖，请重新读取后再保存" };
   let checkpointRecord;
@@ -1030,7 +1076,7 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
   }
   const saved = await codeUpdateFile(env, repo, path, body.content, String(body.message || ("Workbench: update " + path)), branch, file.sha);
   if (!saved.ok) return { ok: false, msg: "保存到临时分支失败：" + (saved.msg || "GitHub 写入失败") };
-  const updated = await codeGetFile(env, repo, path, branch);
+  const updated = await codeGetFile(env, user, repo, path, branch);
   if (!updated.ok || !updated.exists || !updated.sha) return { ok: true, saved: true, task_id: codeTaskId(current.task_id) || "", sha: "", refresh_required: true, audit_saved: false, msg: "文件已写入；新 SHA 暂时无法确认，请重新读取文件" };
   let auditSaved = false, auditWarning = "";
   try {
@@ -2769,9 +2815,10 @@ async function codeRetryRun(env, user, body = {}) {
     await codeRunnerLockCall(env, user, "release", { request_id: retryLockId, repo, ref: old.ref || "main" });
   }
 }
-async function codeGetFile(env, repo, path, ref) {   // = MCP get_file
+async function codeGetFile(env, user, repo, path, ref) {   // = MCP get_file
   if (!env.GH_PAT) return { ok: false, msg: "GH_PAT 没有配置" };
-  if (!codeRepoOk(env, repo)) return { ok: false, msg: "仓库 " + repo + " 不在允许名单里（Worker 变量 CODE_REPOS，逗号分隔）" };
+  const access = await codeRepoReadAccess(env, user, repo);
+  if (!access.ok) return { ok: false, status: access.status, msg: access.status === 503 ? "仓库读取 ACL 无法验证，已拒绝读取。" : "当前用户没有该仓库的读取权限。" };
   if (!codePathOk(path)) return { ok: false, msg: "文件路径不合法" };
   if (codePathProtected(path)) return { ok: false, msg: "敏感文件禁止读取" };
   if (ref && !codeVerifyRef(ref)) return { ok: false, msg: "GitHub 文件读取 ref 不合法" };
@@ -2783,8 +2830,10 @@ async function codeGetFile(env, repo, path, ref) {   // = MCP get_file
   const bin = atob(j.content.replace(/\n/g, ""));
   return { ok: true, exists: true, sha: j.sha, size: j.size, text: new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))) };
 }
-async function codeFileTree(env, repo, ref) {
-  if (!codeRepoOk(env, repo) || !codeVerifyRef(ref || "main")) return { ok: false, msg: "仓库或分支不合法" };
+async function codeFileTree(env, user, repo, ref) {
+  const access = await codeRepoReadAccess(env, user, repo);
+  if (!access.ok) return { ok: false, status: access.status, msg: access.status === 503 ? "仓库读取 ACL 无法验证，已拒绝读取。" : "当前用户没有该仓库的读取权限。" };
+  if (!codeVerifyRef(ref || "main")) return { ok: false, msg: "仓库或分支不合法" };
   const safe = codeVerifyRef(ref || "main"), head = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + safe));
   const sha = head.data && head.data.object && head.data.object.sha;
   if (!head.ok || !sha) return { ok: false, msg: "读取分支失败：" + (head.msg || "没有 commit SHA") };
@@ -2811,8 +2860,9 @@ function codeProjectContextRedact(value) {
     .replace(/\b(Bearer\s+)[A-Za-z0-9._~+\/-]{16,}/gi, "$1[REDACTED]")
     .replace(/((?:api[_-]?key|access[_-]?token|client[_-]?secret|password|passwd|secret|token)\s*[:=]\s*["']?)[^\s"' ,;]+/gi, "$1[REDACTED]");
 }
-async function codeProjectOverview(env, repo, ref, tree, reader = codeGetFile) {
-  if (!codeRepoOk(env, repo)) return { ok: false, msg: "仓库不在 CODE_REPOS 授权名单内" };
+async function codeProjectOverview(env, user, repo, ref, tree, reader = codeGetFile) {
+  const access = await codeRepoReadAccess(env, user, repo);
+  if (!access.ok) return { ok: false, status: access.status, msg: access.status === 503 ? "仓库读取 ACL 无法验证，已拒绝读取。" : "当前用户没有该仓库的读取权限。" };
   if (!tree || tree.ok !== true || !Array.isArray(tree.files)) return { ok: false, msg: "项目文件树不可用" };
   if (tree.truncated || (Number.isFinite(tree.totalFiles) && tree.totalFiles > tree.files.length)) return { ok: false, msg: "GitHub 返回的文件树不完整（超过读取上限或 API 已截断），为避免 Agent 基于残缺结构工作，本次任务已停止。" };
   const files = [...new Set(tree.files.map(String).filter(codeProjectContextSafePath))].sort();
@@ -2820,7 +2870,7 @@ async function codeProjectOverview(env, repo, ref, tree, reader = codeGetFile) {
   const docs = {};
   for (const path of readCandidates) {
     if (!files.includes(path)) continue;
-    const result = await reader(env, repo, path, ref);
+    const result = await reader(env, user, repo, path, ref);
     if (result && result.ok && result.exists && typeof result.text === "string") {
       docs[path] = codeProjectContextRedact(result.text.slice(0, 12000));
     }
@@ -2993,7 +3043,7 @@ async function codeAssist(env, user, raw, history, budgetMs) {
   try { sys += codePreferencesPrompt(await codePreferencesLoad(env, user, memRepo)); } catch (_) {}
   await codeMemoryAppend(env, user, memRepo, { action: "用户", text: d.text.slice(0, 500) }).catch(() => {});
   if (d.repo && d.path) {
-    const g = await codeGetFile(env, d.repo, d.path, branch);
+    const g = await codeGetFile(env, user, d.repo, d.path, branch);
     if (!g.ok) return { ok: false, reply: "❌ 读文件失败：" + g.msg };
     if (g.exists) { cur = g; sys += "\n\n【当前文件 " + d.path + "】修改时保留原有全部功能，输出整份新文件：\n```\n" + g.text.slice(0, 60000) + "\n```"; }
     else notes.push("（" + d.path + " 在 " + d.repo + "@" + branch + " 里还不存在，按新文件处理）");
@@ -3368,7 +3418,7 @@ async function codeAutoDebugRepair(env, user, pending) {
     if (!policy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝自动修复：" + policy.reason };
     const files = {}, shas = {};
     for (const path of paths) {
-      const current = await codeGetFile(env, repo, path, branch);
+      const current = await codeGetFile(env, user, repo, path, branch);
       if (!current.ok || !current.exists) return { ok: false, msg: "读取临时分支文件失败：" + path + "：" + (current.msg || "文件不存在") };
       files[path] = current.text; shas[path] = current.sha;
     }
@@ -3820,9 +3870,9 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     if (codeTaskId(previous.task_id)) await codeTaskRecord(env, user, scopeRepo, previous.task_id, { status: "discarded", stage: "discarded", event: { type: "superseded_by_new_task", replacement_task_id: taskId } });
     console.log("[code] auto-discard on new message", JSON.stringify({ user: String(user).slice(0, 40), branch: previous.branch, branch_deleted: discarded.branch_deleted, branch_already_gone: discarded.branch_already_gone, cleared: discarded.cleared }));
   }
-  const tree = await codeFileTree(env, proj.repo, branch);
+  const tree = await codeFileTree(env, user, proj.repo, branch);
   if (!tree.ok) return { ok: false, reply: "❌ 读取仓库文件列表失败：" + tree.msg };
-  const overview = await codeProjectOverview(env, proj.repo, branch, tree);
+  const overview = await codeProjectOverview(env, user, proj.repo, branch, tree);
   if (!overview.ok) return { ok: false, reply: "❌ 生成项目全景失败：" + overview.msg };
   try {
     await env.KV.put("code:project-context:" + proj.repo.toLowerCase(), JSON.stringify({
@@ -3852,7 +3902,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   for (const p of targets) {
     const bad = codePushGuard(env, user, proj.repo, p);
     if (bad) return { ok: false, reply: "⚠️ 不能改 " + p + "：" + bad };
-    const g = await codeGetFile(env, proj.repo, p, branch);
+    const g = await codeGetFile(env, user, proj.repo, p, branch);
     if (!g.ok) return { ok: false, reply: "❌ 读 " + proj.repo + " 的 " + p + " 失败：" + g.msg };
     if (g.exists) { files[p] = g.text; baseSha[p] = g.sha || ""; }
   }
@@ -3957,7 +4007,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
       await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "write_policy_denied", event: { type: "write_policy_denied", path, reason: writePolicy.reason } }).catch(() => null);
       return { ok: false, task_id: taskId, manifest_violation: true, reply: "❌ 统一策略拒绝写入临时分支：" + writePolicy.reason + "；临时分支已清理。" };
     }
-    const current = await codeGetFile(env, proj.repo, path, temp.branch);
+    const current = await codeGetFile(env, user, proj.repo, path, temp.branch);
     if (!current.ok || !current.exists) {
       await codeDeleteBranch(env, proj.repo, temp.branch);
       await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "checkpoint_file_missing", event: { type: "checkpoint_file_missing", path } }).catch(() => null);
@@ -4083,7 +4133,7 @@ async function codeConfirm(env, user, yes, input = {}) {
     let paths = [...new Set(pend.edits.map((e) => e.path))];
     const files = {}, shas = {};
     for (const path of paths) {
-      const g = await codeGetFile(env, pend.repo, path, pend.branch);
+      const g = await codeGetFile(env, user, pend.repo, path, pend.branch);
       if (!g.ok || !g.exists) return await finish("conflict", { ok: false, pending: true, conflict: true, reply: "❌ 没推送：重新读 " + path + " 失败" + (g.msg ? "（" + g.msg + "）" : "") + "。修改仍保留，请刷新后重试。" }, pend.edits);
       files[path] = g.text; shas[path] = g.sha;
     }
@@ -4094,16 +4144,16 @@ async function codeConfirm(env, user, yes, input = {}) {
       const allPaths = [...new Set(claim.pending.edits.map((e) => e.path))];
       const accepted = new Set(pend.edits.map((e) => e.path));
       for (const path of allPaths.filter((p) => !accepted.has(p))) {
-        const base = await codeGetFile(env, pend.repo, path, pend.baseCommit || pend.baseBranch);
-        const current = await codeGetFile(env, pend.repo, path, pend.branch);
+        const base = await codeGetFile(env, user, pend.repo, path, pend.baseCommit || pend.baseBranch);
+        const current = await codeGetFile(env, user, pend.repo, path, pend.branch);
         if (!base.ok || !base.exists || !current.ok || !current.exists) return await finish("failed", { ok: false, pending: true, reply: "拒绝文件 " + path + " 时无法安全恢复基线内容，临时分支仍保留。" }, claim.pending.edits);
         const restored = await codeUpdateFile(env, pend.repo, path, base.text, "OpenManus: reject " + path, pend.branch, current.sha);
         if (!restored.ok) return await finish("failed", { ok: false, pending: true, reply: "恢复被拒绝文件失败：" + path + "：" + restored.msg }, claim.pending.edits);
       }
       const conflicts = [];
       for (const path of paths) {
-        const base = await codeGetFile(env, pend.repo, path, pend.baseCommit || pend.baseBranch);
-        const current = await codeGetFile(env, pend.repo, path, pend.branch);
+        const base = await codeGetFile(env, user, pend.repo, path, pend.baseCommit || pend.baseBranch);
+        const current = await codeGetFile(env, user, pend.repo, path, pend.branch);
         const mine = base.ok && base.exists ? codeApply({ [path]: base.text }, claim.pending.edits.filter((e) => e.path === path)) : { errs: [{ msg: "无法读取基线" }] };
         if (!current.ok || !current.exists || mine.errs.length || current.text !== mine.out[path]) {
           conflicts.push({ path, mine: mine.errs.length ? "" : codeCut(mine.out[path], 12000), theirs: current.ok ? codeCut(current.text || "", 12000) : "", merge: "" });
@@ -4114,7 +4164,7 @@ async function codeConfirm(env, user, yes, input = {}) {
       for (const c of conflicts) {
         const choice = resolutions[c.path];
         if (choice.choice === "theirs") continue;
-        const current = await codeGetFile(env, pend.repo, c.path, pend.branch);
+        const current = await codeGetFile(env, user, pend.repo, c.path, pend.branch);
         let content = "";
         if (choice.choice === "merge") content = String(choice.content || "");
         else if (choice.choice === "mine") content = c.mine;
@@ -4132,7 +4182,7 @@ async function codeConfirm(env, user, yes, input = {}) {
       let content = "";
       if (choice.choice === "merge") content = String(choice.content || "");
       else if (choice.choice === "mine") {
-        const base = await codeGetFile(env, pend.repo, path, pend.baseCommit || pend.baseBranch);
+        const base = await codeGetFile(env, user, pend.repo, path, pend.baseCommit || pend.baseBranch);
         const mine = base.ok && base.exists ? codeApply({ [path]: base.text }, pend.edits.filter((e) => e.path === path)) : { errs: [{ msg: "无法读取基线" }] };
         if (mine.errs.length) return await finish("conflict", { ok: false, pending: true, conflict: true, reply: "文件 " + path + " 无法生成我的版本，请改用合并文本。" }, pend.edits);
         content = mine.out[path];
@@ -4243,7 +4293,7 @@ const json = (o, status = 200) => new Response(JSON.stringify(o), { status, head
 const xmlEsc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c]));
 // KV 的 metadata 总共不能超过 1024 字节：prompt/name 太长会让 put 直接抛错(生成图片/语音、上传都会 500)。统一在这里截断。
 const KV_BLOCK = { until: 0 };      // KV 写入额度爆了（“put() limit exceeded”）以后，这个时间点之前非关键写入直接跳过，不再每次都撞错
-const KV_HARD = /^(todos|tasks|user|history|projects|file|share|kb|fb|token|loc|rl|memory):|^mem:(todo|note):|^agg$/;      // 用户数据 / 登录：写失败必须报错，不能假装保存了；其余（日志、缓存、去重、token 缓存、热榜缓存、聊天记忆…）都算非关键
+const KV_HARD = /^(todos|tasks|user|history|projects|file|share|kb|fb|token|loc|rl|memory|code:repo-acl):|^mem:(todo|note):|^agg$/;      // 用户数据 / 登录：写失败必须报错，不能假装保存了；其余（日志、缓存、去重、token 缓存、热榜缓存、聊天记忆…）都算非关键
 function safeKV(kv) {
   if (!kv) return kv;
   const quota = (e) => /limit exceeded/i.test(String(e && e.message || e));
@@ -12608,7 +12658,7 @@ async function handle(request, env, ctx) {
     if (path === "/api/code/file" && request.method === "GET") {
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      const g = await codeGetFile(env, String(url.searchParams.get("repo") || ""), String(url.searchParams.get("path") || ""), String(url.searchParams.get("ref") || ""));
+      const g = await codeGetFile(env, user, String(url.searchParams.get("repo") || ""), String(url.searchParams.get("path") || ""), String(url.searchParams.get("ref") || ""));
       return json(g.ok ? { ok: true, exists: !!g.exists, size: g.size || 0, sha: g.sha || "", content: g.text || "" } : g, g.ok ? 200 : 400);
     }
     if (path === "/api/code/branch/current" && request.method === "GET") {
@@ -12663,7 +12713,7 @@ async function handle(request, env, ctx) {
     if (path === "/api/code/tree" && request.method === "GET") {
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      const r = await codeFileTree(env, String(url.searchParams.get("repo") || ""), String(url.searchParams.get("ref") || "main"));
+      const r = await codeFileTree(env, user, String(url.searchParams.get("repo") || ""), String(url.searchParams.get("ref") || "main"));
       return json(r, r.ok ? 200 : 400);
     }
 
