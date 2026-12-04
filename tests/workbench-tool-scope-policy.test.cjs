@@ -1597,5 +1597,5 @@ test('TSP-038: cron pending cleanup enforces key repo, persisted task, and disca
   assert.equal(result.failed, 0);
   assert.equal(branchDeletes, 1);
   assert.equal(keyDeletes, 1);
-  assert.equal(policyCalls, 3);
+  assert.equal(policyCalls, 2, 'one denied and one accepted task policy evaluation must occur');
 });
