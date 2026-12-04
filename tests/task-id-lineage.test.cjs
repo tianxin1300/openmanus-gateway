@@ -127,6 +127,11 @@ test('TASK-LINEAGE-10: workflow dispatch binds task_id to the authenticated proj
       codeWorkbenchBranchKey: () => 'branch-key',
       codeNewTaskId: () => 'task-generated',
       codeTaskManifestNormalize: value => value && value.version === 1 ? value : null,
+      codeWorkbenchPolicyEvaluate: ({ user, repo, ref, taskId, taskRecord }) => {
+        const ok = !!taskRecord && taskRecord.owner_user === user && taskRecord.repo === repo &&
+          taskRecord.task_id === taskId && taskRecord.checkpoint && taskRecord.checkpoint.branch === ref;
+        return { ok, reason: ok ? '' : 'workbench_task_scope_incomplete', scope: { repo, ref, taskKey: taskId } };
+      },
       codeTaskLoad: async (_env, user, repo, taskId) => taskRecord.owner_user === user && taskRecord.repo === repo && taskRecord.task_id === taskId ? taskRecord : null
     }
   );
