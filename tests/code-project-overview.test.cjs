@@ -119,7 +119,7 @@ function loadProjectTask(stubs) {
   const policyStart = worker.indexOf('function workbenchPolicyScopeResolve(');
   const policyEnd = worker.indexOf('\nfunction codeTaskMatches(', policyStart);
   const manifestStart = worker.indexOf('function codeTaskManifestNormalize(');
-  const manifestEnd = worker.indexOf('\nfunction codeTaskMatches(', manifestStart);
+  const manifestEnd = worker.indexOf('\nfunction workbenchPolicyScopeResolve(', manifestStart);
   const pathContract = worker.match(/^const codePathOk = .*;$/m);
   assert.ok(start >= 0 && end > start, 'project task implementation exists');
   assert.ok(policyStart >= 0 && policyEnd > policyStart, 'real Workbench policy evaluator exists');
