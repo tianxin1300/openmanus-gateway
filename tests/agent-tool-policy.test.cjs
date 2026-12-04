@@ -222,3 +222,46 @@ test('MODEL-PROVIDER-004: Workbench and shared FS model routing use the redirect
   assert.match(worker, /async function codeLLM\([\s\S]*?modelProviderFetch/);
   assert.match(worker, /async function fsZhipu\([\s\S]*?chatOpenAI/);
 });
+
+test('TOOL-POLICY-012: operation catalog covers task-bound Workbench branch and approval actions', () => {
+  const source = worker.slice(worker.indexOf('function workbenchPolicyScopeResolve('), worker.indexOf('function codeTaskManifestAllowsPath('));
+  const sandbox = { String, Object, Array, Set };
+  vm.runInNewContext(source + '\nglobalThis.decide = workbenchPolicyDecision;', sandbox);
+  const base = { mode: 'user_task', channel: 'workbench_code', principal: 'user-1', session: 'code:owner/repo:code/task-1', taskKey: 'task-12345678', expectedPrincipal: 'user-1', expectedSession: 'code:owner/repo:code/task-1', expectedTaskKey: 'task-12345678', repo: 'owner/repo', expectedRepo: 'owner/repo', ref: 'code/task-1', expectedRef: 'code/task-1' };
+  assert.equal(sandbox.decide({ ...base, operation: 'workbench.branch.save_file', access: 'write' }).ok, true);
+  assert.equal(sandbox.decide({ ...base, operation: 'workbench.branch.save_file', access: 'read' }).reason, 'workbench_operation_scope_or_access_mismatch');
+  assert.equal(sandbox.decide({ ...base, operation: 'workbench.branch.diff', access: 'read' }).ok, true);
+  assert.equal(sandbox.decide({ ...base, operation: 'workbench.branch.diff', access: 'write' }).reason, 'workbench_operation_scope_or_access_mismatch');
+});
+
+test('TOOL-POLICY-013: Workbench task evaluator binds principal, repo, ref, task and checkpointed paths', () => {
+  const source = worker.slice(worker.indexOf('function workbenchPolicyScopeResolve('), worker.indexOf('\nfunction codeTaskMatches('));
+  const sandbox = {
+    String, Object, Array, Set,
+    codeTaskId: value => String(value || '').trim() || null,
+    codeTaskManifestNormalize: value => value && Array.isArray(value.allowed_paths) ? value : null,
+    codePathOk: value => typeof value === 'string' && value.length > 0,
+    codePathProtected: value => value === '.env'
+  };
+  vm.runInNewContext(source + '\nglobalThis.evaluateTask = codeWorkbenchPolicyEvaluate;', sandbox);
+  const taskRecord = {
+    owner_user: 'user-1', repo: 'owner/repo', task_id: 'task-12345678',
+    task_manifest: { version: 1, base_ref: 'main', allowed_paths: ['worker.js', 'tests/a.test.cjs'] },
+    checkpoint: { version: 1, branch: 'code/task-1', base_ref: 'main', base_sha: 'a'.repeat(40), files: { 'worker.js': { base_blob_sha: 'b'.repeat(40) } } }
+  };
+  const base = { operation: 'workbench.branch.save_file', user: 'user-1', repo: 'owner/repo', ref: 'code/task-1', taskId: 'task-12345678', taskRecord, manifest: taskRecord.task_manifest };
+  assert.equal(sandbox.evaluateTask({ ...base, paths: ['worker.js'] }).ok, true);
+  assert.equal(sandbox.evaluateTask({ ...base, paths: ['tests/a.test.cjs'] }).reason, 'workbench_path_not_selected_in_task');
+  assert.equal(sandbox.evaluateTask({ ...base, user: 'other-user', paths: ['worker.js'] }).reason, 'workbench_task_record_binding_mismatch');
+  assert.equal(sandbox.evaluateTask({ ...base, paths: ['.env'] }).reason, 'workbench_path_not_selected_in_task');
+  assert.equal(sandbox.evaluateTask({ ...base, paths: ['tests/a.test.cjs'], requireCheckpointPaths: false }).ok, true);
+});
+
+test('TOOL-POLICY-014: destructive Workbench surfaces and completion call the shared evaluator before effects', () => {
+  const body = name => worker.slice(worker.indexOf('async function ' + name + '('), worker.indexOf('\nasync function ', worker.indexOf('async function ' + name + '(') + 1));
+  for (const name of ['codeWorkbenchBranchRejectFileUnlocked', 'codeWorkbenchBranchSaveFileUnlocked', 'codeWorkbenchBranchPreviewUnlocked', 'codeWorkbenchBranchDiscardUnlocked', 'codeWorkbenchBranchMergeUnlocked', 'codeAutoDebugRepair', 'codeCompleteSuggestion']) {
+    assert.match(body(name), /codeWorkbenchPolicyEvaluate/ , name + ' must use the shared evaluator');
+  }
+  assert.match(worker.slice(worker.indexOf('async function codeConfirm('), worker.indexOf('\nfunction ', worker.indexOf('async function codeConfirm('))), /codeWorkbenchPolicyEvaluate/);
+  assert.match(worker.slice(worker.indexOf('async function codeRollbackUnlocked('), worker.indexOf('\nasync function codeRollback(')), /workbenchPolicyDecision/);
+});
