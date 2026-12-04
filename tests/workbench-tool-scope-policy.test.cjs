@@ -1435,3 +1435,67 @@ test('TSP-036: branch-current resolver distinguishes KV outage and malformed rec
   assert.equal(absent.ok, true);
   assert.equal(absent.active, false);
 });
+
+
+test('TSP-037: pending force-clear cannot delete a branch without the exact persisted task authorization', async () => {
+  const source = sourceBetween('async function codePendingDiscard(', '\\nasync function codePendingSweep(');
+  const pending = {
+    id: 'pending-1', task_id: 'task-abcdefgh1234', repo: 'owner/repo',
+    branch: 'code/task-abcdefgh', baseBranch: 'main', baseCommit: 'a'.repeat(40),
+    edits: [{ path: 'worker.js' }], status: 'awaiting_approval'
+  };
+  const manifest = {
+    version: 1, objective: 'change a file', base_ref: 'main',
+    allowed_paths: ['worker.js'], expected_outputs: ['updated worker'], exit_checks: ['tests pass']
+  };
+  const validRecord = {
+    owner_user: 'user-1', repo: 'owner/repo', task_id: pending.task_id,
+    task_manifest: manifest,
+    checkpoint: { version: 1, branch: pending.branch, base_ref: 'main', base_sha: pending.baseCommit, files: { 'worker.js': { base_blob_sha: 'b'.repeat(40) } } }
+  };
+  let policyCalls = 0, deleteCalls = 0, claimCalls = [];
+  let loadedRecord = validRecord, readFails = false;
+  const sandbox = {
+    String, Object, Array, Date, JSON, RegExp, Set, Number,
+    codePendingRepo: (_env, repo) => repo === 'owner/repo' ? 'owner/repo' : '',
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '').trim()) ? String(value).trim() : '',
+    codeTaskLoad: async (_env, _user, _repo, taskId, options) => {
+      assert.equal(options.strictRead, true);
+      if (readFails) throw new Error('simulated task KV read failure');
+      return loadedRecord && loadedRecord.task_id === taskId ? loadedRecord : null;
+    },
+    codeTaskManifestNormalize: value => value && value.version === 1 && Array.isArray(value.allowed_paths) ? value : null,
+    codeTaskManifestAllowsPath: (value, path) => !!value && value.allowed_paths.includes(path),
+    codePathOk: path => typeof path === 'string' && !!path && !path.startsWith('/') && !path.split('/').some(part => !part || part === '.' || part === '..'),
+    codeWorkbenchPolicyEvaluate: input => { policyCalls++; assert.equal(input.operation, 'workbench.branch.discard'); return { ok: true }; },
+    workbenchPolicyDecision: () => ({ ok: true }),
+    codeClaimState: async () => ({ ok: true, pending, version: 1 }),
+    codeClaimCall: async (_env, _user, _repo, action) => { claimCalls.push(action); return { ok: true }; },
+    codeDeleteBranch: async () => { deleteCalls++; return { ok: true }; }
+  };
+  vm.runInNewContext(source + '\\nglobalThis.discardPending = codePendingDiscard;', sandbox);
+  const env = { KV: { delete: async () => {} } };
+
+  const deniedRecord = { ...validRecord, task_id: 'task-otherid12345' };
+  loadedRecord = deniedRecord;
+  const crossTask = await sandbox.discardPending(env, 'user-1', 'owner/repo', pending);
+  assert.equal(crossTask.ok, false);
+  assert.equal(crossTask.status, 403);
+  assert.equal(deleteCalls, 0);
+  assert.equal(claimCalls.length, 0);
+
+  loadedRecord = validRecord;
+  readFails = true;
+  const readFailure = await sandbox.discardPending(env, 'user-1', 'owner/repo', pending);
+  assert.equal(readFailure.ok, false);
+  assert.equal(readFailure.status, 503);
+  assert.equal(deleteCalls, 0);
+  assert.equal(claimCalls.length, 0);
+
+  readFails = false;
+  const accepted = await sandbox.discardPending(env, 'user-1', 'owner/repo', pending);
+  assert.equal(accepted.ok, true);
+  assert.equal(policyCalls, 1);
+  assert.equal(deleteCalls, 1);
+  assert.deepEqual(claimCalls, ['discard', 'clear']);
+});
