@@ -217,3 +217,50 @@ P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 统一关联字段至少包括 project_id、task_id、parent_task_id、correlation_id、agent_run_id、稳定 Actor、authorization_context、审批引用和 evidence_refs。子任务继承 correlation_id；单次 request_id 不能替代端到端关联 ID。各模块保留专用 API，但不得另造不兼容的任务身份和状态机。
 
 接入顺序：先复用现有任务记录、Manifest、checkpoint、Verification Result、Delivery Evidence 与权限门禁；完成 Workbench 代码 Agent 端到端试点，再扩展 AgentOS 其他入口、Model/Runtime、Tool Hub 和 Workflow Engine。未接入入口标记 LEGACY_UNBRIDGED 并披露覆盖率。UEAP 是跨模块架构与后续工程核销要求，不新增 Workbench 14 项、十项硬约束或 AgentOS UCK 的验收分母。
+
+
+## 15. P0 横切审计映射与当前证据基线（2026-12-04）
+
+> 本节是现有 P0–P7 路线的横切核对索引，不新增产品阶段、不重置任何既有验收分母。状态只表示当前证据所支持的程度；“部分完成”不代表可交付核销。
+
+### 15.1 与既有权威账本的关系
+
+- 本文件第 5 节仍是唯一产品阶段路线：P0 既有底座收尾；P1 AI Team Orchestrator；P2–P7 为后续模块建设。
+- `ACCEPTANCE.md` 继续分别维护 AgentOS UCK/五层能力、Workbench 自动验收与 WORKBENCH-01～17、TASK-LINEAGE/TASK-WORKFLOW 等独立分母。
+- `WORKBENCH-HARD-CONSTRAINT-AUDIT.md` 继续维护十项工作台硬约束，不因本节改变分母或历史状态。
+- `AGENTOS-AUDIT-GOVERNANCE.md` 维护 Audit Core、十个审计模块、十二个质量审计领域及认知整改核销状态；架构文档不作为代码实现证据。
+- 本节只把跨账本的共性阻塞映射到八个审计维度，不创建第二套产品路线或第二份测试清单。
+
+### 15.2 八个横切维度当前核对
+
+| 维度 | 对应主路线/既有账本 | 当前状态 | 已有证据 | 尚未核销的关键缺口 |
+|---|---|---|---|---|
+| P0-X1 Actions 执行治理 | P0 / Workflow Engine / 硬约束 8、10 | 部分完成 | PR #420 已合并：Relay 对同 SHA 活动 run 去重（Run 47246908477）；PR #421 已合并：冻结期间减少无效自动 runner（Run 47247334260）；PR #422 已合并：全仓安装冻结 inventory（Run 47248167799，merge SHA `eacd9d5b2b676d5cc074c38b5b18b3b186214c9d`）。 | 尚未证明所有 Actions 入口均无重复派发、无无效 runner、无取消后子任务启动；仍需按 workflow 逐项核对。 |
+| P0-X2 依赖与基础设施解耦 | P0 工程保障 / Model & Runtime Gateway / Workflow Engine | 部分完成 | main 有全局安装冻结与依赖安装 inventory 门禁；允许在冻结期间继续做不依赖安装的 Node/静态工作。 | 可替换 Adapter/Mock 的业务覆盖面、各模块离线开发能力和最终真实基础设施接入矩阵仍需代码盘点；PR #407 的补充规范尚未合并。 |
+| P0-X3 统一任务生命周期 | P0 / P1 Orchestrator / Workflow Engine / AgentOS UCK | 部分完成 | main 已有 task_id、任务阶段、父子工作流关联、Manifest、checkpoint 与任务历史测试；CORE 本文件已有 UEAP 契约。PR #403 当前 SHA `8de7055b4c436485aaa27c9be2873a0f719db188` 的 Run 47250283628 快速测试与 build 成功。 | UEAP 尚未证明所有入口接入；Issue/Cron、模型调用、Workbench 与外部工具的 task/actor/correlation/deadline/recovery 仍有未统一路径。PR #403 的真实 Local Worker E2E 受全局安装冻结阻断。 |
+| P0-X4 权限与安全边界 | P0 强制门槛 / Trust & Governance / 硬约束 3、7、8 | 部分完成 | PR #385 已合并，main 已有工具 Capability/身份与参数门禁；Manifest、allowed_paths 和工作台写操作保护已有专属测试。 | 任务级 repo/ref/path/network scope、一次性高影响审批、全入口反绕过及秘密输出面闭环仍未全部核销。PR #399 是任务范围绑定候选，当前仍为 Draft；其 Worker 构建/部署失败不能算验收通过。 |
+| P0-X5 审计与证据链 | P0 Audit Core / Knowledge & Observability / UEAP | 部分完成 | 已有 `AGENTOS-AUDIT-GOVERNANCE.md` 统一架构；main 已有 task/actor 历史和 Delivery Evidence 等分散基础；PR #403 增加 Agent 模型调用事件主体归属修复。 | Audit Event Schema 的统一写入、审计先写后执行、审批绑定、跨模块 correlation 查询、完整 Evidence Ledger 和审计存储故障 fail-closed 尚未证明完整实现。 |
+| P0-X6 失败恢复与防死循环 | P0 / Workflow Engine / AgentOS UCK / 硬约束 6、9 | 部分完成 | 已有模型请求级 timeout/fallback、有界循环、任务取消、checkpoint/rollback 和 Actions job timeout。 | 全任务 deadline、取消传播到模型/工具/GitHub/Preview、失败统一终态与回滚、Issue Agent 429 回队列仍未闭环。 |
+| P0-X7 分层测试与证据复用 | P0 全部模块 / ACCEPTANCE / 硬约束 4、10 | 部分完成 | main 有 Node、契约、Playwright、Preview、真实 Runtime 等分层测试；PR #420/#421/#422 的当前 SHA 验证记录可复核；test-project 已有成功证据缓存与协调测试。 | 安装冻结期间浏览器/真实 Worker 验证明确受阻；每个 PR 当前 SHA 的适用测试仍须核对；不得把 skipped、旧 SHA 或缓存命中误作完整 E2E。 |
+| P0-X8 核心产品闭环 | P1 AI Team Orchestrator（不是 P0 新阶段） | P1 规划已定义；实现未核销 | CORE 第 14 节已有双模型只读 Planner→Executor→Reviewer 首个切片设计；现有单 Agent/工具循环可复用。 | 尚无两个不同模型/Agent/Runtime 的真实端到端团队协作证据。此项保留为 P1 产品闭环目标，不得倒置 P0–P7 优先级。 |
+
+### 15.3 当前 P0 判定与下一步
+
+1. **P0 仍未整体收尾。** 八个横切维度目前没有任何一项可仅凭现有文档和局部证据整体核销；其中 X1、X2、X3、X4、X5、X6、X7 均为部分完成。
+2. **P0 的实际分母不变。** Workbench 十项硬约束、Workbench 14/17 项验收、AgentOS UCK 和 Audit Core 各自保持独立分母与历史记录；不得将它们相加成一个新百分比。
+3. **P1 不冒充 P0。** X8 是 P1 AI Team Orchestrator 的最终产品闭环目标；可以做只读准备和能力盘点，但不能以它替代 P0 底座收尾。
+4. **下一步先核销有代码落点的真实阻塞：** 复核 Actions 全量触发/去重矩阵；检查依赖适配层与离线测试边界；对 UEAP 入口逐个做 task/actor/correlation 覆盖盘点；优先审查任务级 scope、秘密隔离、全任务 deadline 与证据缺失 fail-closed。
+5. 每项继续遵守历史验收 → main → 相关 PR/分支 → 最小缺口 → 当前 SHA 测试 → 真实运行 → 合并 → main 复验 → 权威文档回写。全局安装冻结未解除前，安装依赖型验证统一标记 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`；不触发生产部署。
+
+### 15.4 本次证据边界
+
+- main 基线：`eacd9d5b2b676d5cc074c38b5b18b3b186214c9d`。
+- PR #420：合并；Run `47246908477`，Node/Build 成功；Browser/GitHub API E2E 按冻结策略跳过。
+- PR #421：合并；Run `47247334260`，Node/Build 成功；Browser/GitHub API E2E 按冻结策略跳过。
+- PR #422：合并；Run `47248167799`，820/820 Node tests、Build 成功；Browser/GitHub API E2E 按冻结策略跳过。
+- PR #403：当前 head `8de7055b4c436485aaa27c9be2873a0f719db188`；Run `47250283628` 快速测试与 build 成功；Browser/GitHub API E2E skipped，Local Worker E2E blocked。
+- PR #363：当前 head `8d10d9c28462c4cbd65d548eac1c356d04ae11fb`；未找到该精确 SHA 的 PR workflow run，不计为通过。
+- PR #407：当前 head `77395fe9b6848305d10849044fb5727e88d68333`；文档分支尚未合并。
+- PR #399：当前 head `f26822392bc19d2aeef6d7c0ca03a99cd3467629`；仍为 Draft，Cloudflare Pages Preview 成功不代表 Worker 部署成功；评论记录 Worker build failed / Not deployed，不计为验收通过。
+- 上述 run 仅证明各自精确 SHA 和所执行的测试范围；不能跨 SHA、跨环境或跨测试层级互相替代。
+
