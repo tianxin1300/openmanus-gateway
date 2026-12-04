@@ -1032,3 +1032,15 @@ Latest exact code/test evidence remains Run `47407300977` on SHA `7631a8a1655df2
 6. The no-task-ID legacy workflow path is a separate compatibility exception guarded by CODE_OWNER and explicit command/production confirmation. It is not counted as a persisted task-bound PASS.
 
 Overall Workbench hard-constraint audit remains 2/10 verified and 8/10 in remediation. Item 3 is still in remediation and PR #399 remains Draft/unmerged.
+
+
+## 2026-12-05 — Execution environment boundary and anti-blocker clarification
+
+This audit is conducted under the repository-wide dependency-isolation contract. Cloudflare Workers Builds are intentionally disabled during this development phase and must not be triggered. Remote KV/DO provisioning and remote Preview are deferred to the consolidated remote-closure stage. Their absence in local/isolated tests is expected and must not be reported as a development blocker. L0/L1 policy semantics must be tested with deterministic local fakes/adapters.
+
+Distinguish:
+- **Binding absent:** expected in a local/isolated environment while remote resources are deferred; exercise the intended local adapter/legacy-compatible path and test task-bound authorization independently.
+- **Binding present but access fails:** an injected storage failure; fail safely where the operation depends on persisted authorization. This is not evidence that local development must provision real KV.
+- **Remote runtime not tested:** retain as an explicit L3 residual; do not claim PASS, but continue independent implementation and local verification.
+
+All future agents must check existing GitHub Connector/Relay authorization and repository permissions before reporting access blockers. Repeating “no connector/no permission/need KV/need Worker build” without new evidence is prohibited by this audit's execution contract. Item 3 remains open until its actual authorization/resource-scope gaps and required evidence are closed; this clarification alone does not close it.
