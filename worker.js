@@ -2286,7 +2286,13 @@ function codeWorkbenchPolicyEvaluate(input = {}) {
   const user = String(input.user || "").trim();
   const taskId = codeTaskId(input.taskId);
   const taskRecord = input.taskRecord && typeof input.taskRecord === "object" ? input.taskRecord : null;
-  const manifest = codeTaskManifestNormalize(input.manifest || (taskRecord && taskRecord.task_manifest));
+  const persistedManifest = taskRecord ? codeTaskManifestNormalize(taskRecord.task_manifest) : null;
+  const suppliedManifest = input.manifest == null ? null : codeTaskManifestNormalize(input.manifest);
+  const manifest = taskRecord ? persistedManifest : suppliedManifest;
+  if (taskRecord && input.manifest != null &&
+      (!suppliedManifest || !persistedManifest || JSON.stringify(suppliedManifest) !== JSON.stringify(persistedManifest))) {
+    return { ok: false, reason: "workbench_task_manifest_binding_mismatch" };
+  }
   if (!repo || !ref || !user || !taskId || !manifest) return { ok: false, reason: "workbench_task_scope_incomplete" };
   if (input.allowUnpersistedTask && operation !== "workbench.branch.create") return { ok: false, reason: "unpersisted_task_not_allowed_for_operation" };
   let claimPaths = manifest.allowed_paths.slice();
@@ -2346,6 +2352,7 @@ async function codeWorkflowContext(env, user, body = {}, operation = "workbench.
   // Legacy branches without a task binding retain the owner-confirmed legacy path;
   // task-bound requests must resolve to the persisted owner/repo/branch/manifest/checkpoint.
   const boundTaskId = taskBindingRequired ? (taskId || codeTaskId(branchRecord && branchRecord.task_id)) : "";
+  let taskPolicyDecision = null;
   if (taskBindingRequired) {
     if (!boundTaskId) return { ok: false, status: 403, msg: "任务缺少服务端绑定 ID，拒绝启动工作流" };
     if (branchRecord && String(branchRecord.branch || "") !== ref) return { ok: false, status: 409, msg: "请求分支与当前任务分支记录不匹配，已拒绝启动工作流" };
@@ -2360,17 +2367,23 @@ async function codeWorkflowContext(env, user, body = {}, operation = "workbench.
         !Object.keys(checkpoint.files || {}).length) {
       return { ok: false, status: 403, msg: "任务、仓库、分支、Manifest 或检查点未形成一致的服务端授权绑定，已拒绝启动工作流" };
     }
+    taskPolicyDecision = codeWorkbenchPolicyEvaluate({
+      operation, user, repo, ref, taskId: boundTaskId, taskRecord: task, manifest,
+      paths: Object.keys(checkpoint.files || {})
+    });
+    if (!taskPolicyDecision.ok) {
+      return { ok: false, status: 403, msg: "任务文件范围校验失败，已拒绝启动工作流：" + taskPolicyDecision.reason };
+    }
     taskId = boundTaskId;
   }
   const resolvedTaskId = taskId || codeNewTaskId();
   const taskClaim = { kind: "workbench_task", token: resolvedTaskId, type: repo.toLowerCase() + "@" + ref };
-  const policyDecision = workbenchPolicyDecision({
+  const policyDecision = taskBindingRequired ? taskPolicyDecision : workbenchPolicyDecision({
     operation, mode: "user_task", channel: "workbench_code", principal: user,
     session: "code:" + repo.toLowerCase() + ":" + ref, taskKey: resolvedTaskId,
     expectedPrincipal: user, expectedSession: "code:" + repo.toLowerCase() + ":" + ref,
     expectedTaskKey: resolvedTaskId, repo, expectedRepo: repo, ref, expectedRef: ref, access: "write",
-    resourceClaims: taskBindingRequired ? [taskClaim] : [],
-    requiredResources: taskBindingRequired ? [taskClaim] : []
+    resourceClaims: [], requiredResources: []
   });
   if (!policyDecision.ok) return { ok: false, status: 403, msg: "统一策略拒绝：" + policyDecision.reason };
   return { ok: true, repo, ref, task_id: resolvedTaskId, policy_scope: policyDecision.scope };
