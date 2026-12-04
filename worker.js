@@ -4401,7 +4401,7 @@ function fileFail(name, size, why, userMsg) {
 async function feishuDownload(env, base, tok) {
   for (let i = 0; i < 2; i++) {
     const a = await feishuToken(env, base, i > 0); if (a.err) return { err: a.err };
-    const r = await fetch(base + "/open-apis/drive/v1/files/" + tok + "/download", { headers: { Authorization: "Bearer " + a.tok }, signal: T(25000) });
+    const r = await fsFeishuFetch(base, "/open-apis/drive/v1/files/" + tok + "/download", { headers: { Authorization: "Bearer " + a.tok }, signal: T(25000) });
     const ct = r.headers.get("Content-Type") || "";
     if (!r.ok || /json/i.test(ct)) {
       const j = await r.json().catch(() => ({}));
