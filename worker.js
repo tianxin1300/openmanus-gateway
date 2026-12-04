@@ -7499,7 +7499,7 @@ const rpPrivate = (host) => {
     const g = rpIpv6Groups(h);
     if (!g) return true;
     const firstSixZero = g.slice(0, 6).every((x) => x === 0);
-    if (g.every((x) => x === 0) || (firstSixZero && g[6] === 0 && g[7] <= 1) || firstSixZero) return true;
+    if (g.every((x) => x === 0) || (firstSixZero && g[6] === 0 && g[7] <= 1) || firstSixZero || (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff)) return true;
     if ((g[0] & 0xfe00) === 0xfc00) return true;                         // ULA fc00::/7
     if (g[0] >= 0xfe80 && g[0] <= 0xfebf) return true;                  // link-local fe80::/10
     if (g[0] >= 0xfec0 && g[0] <= 0xfeff) return true;                  // deprecated site-local
