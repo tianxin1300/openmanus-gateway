@@ -34,7 +34,7 @@ function runFunction(source, name, globals) {
     const branchKey = typeof globals.codeWorkbenchBranchKey === "function" ? globals.codeWorkbenchBranchKey(_env, _user, _repo) : null;
     const branchRecord = branchKey && _env && _env.KV && typeof _env.KV.get === "function" ? await _env.KV.get(branchKey, "json").catch(() => null) : null;
     const stored = taskRecords.get(id) || null;
-    const manifest = stored && stored.task_manifest || { version: 1, objective: "test task", base_ref: branchRecord && branchRecord.baseBranch || "main", allowed_paths: ["a.js", "app.js", "src/app.js", "src/allowed.js", "src/cleanup.js", "src/next.js", "src/concurrent.js", "src/checkpoint.js"], expected_outputs: ["test output"], exit_checks: ["scope is enforced"] };
+    const manifest = stored && stored.task_manifest || { version: 1, objective: "test task", base_ref: branchRecord && branchRecord.baseBranch || "main", allowed_paths: ["a.js", "app.js", "src/app.js", "src/allowed.js", "src/cleanup.js", "src/next.js", "src/concurrent.js", "src/checkpoint.js", "keep.txt", "reject.txt", "shared.txt", "src/keep.js", "src/reject.js", "src/old.js", "src/injected.js", "src/escape.js", "old-name.js", "new-name.js", "keep.js", "add.js", "deleted.js"], expected_outputs: ["test output"], exit_checks: ["scope is enforced"] };
     const allowed = Array.isArray(manifest.allowed_paths) ? manifest.allowed_paths : [];
     const checkpoint = stored && stored.checkpoint || { version: 1, branch: branchRecord && branchRecord.branch || "code/test-task", base_ref: manifest.base_ref || "main", base_sha: branchRecord && branchRecord.baseCommit || "a".repeat(40), files: Object.fromEntries(allowed.map(file => [file, { base_blob_sha: "b".repeat(40) }])) };
     return { owner_user: _user, repo: _repo, task_id: id, ...(stored || {}), task_manifest: manifest, checkpoint };
@@ -75,10 +75,10 @@ function makeRejectHarness(overrides = {}) {
 
 function makeMergeHarness(options = {}) {
   const state = {
-    record: { project: 'p', repo: 'owner/repo', branch: 'code/p', baseBranch: 'main', baseCommit: 'base-sha', status: 'active' },
+    record: { project: 'p', repo: 'owner/repo', branch: 'code/p', task_id: 'task-acceptance-0001', baseBranch: 'main', baseCommit: 'base-sha', status: 'active' },
     history: [], mergeCalls: 0, deleteCalls: 0, kvDeleteCalls: 0
   };
-  const merge = runFunction(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeWorkbenchBranchMerge('), 'codeWorkbenchBranchMergeUnlocked', {
+  const mergeImpl = runFunction(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeWorkbenchBranchMerge('), 'codeWorkbenchBranchMergeUnlocked', {
     codeRepoOk: () => true, codePushGuard: () => '', codeWorkbenchBranchKey: () => 'branch-key',
     codeGhApi: async (_env, url) => {
       if (url.includes('/compare/')) return { ok: true, data: { files: [{ filename: 'app.js' }] } };
@@ -99,6 +99,10 @@ function makeMergeHarness(options = {}) {
     delete: async () => { state.kvDeleteCalls++; state.record = null; }
   } };
   if (options.kvDelete) env.KV.delete = options.kvDelete;
+  const merge = (mergeEnv, owner, body = {}) => mergeImpl(mergeEnv, owner, {
+    ...body,
+    ...(body.task_id != null || !state.record || !state.record.task_id ? {} : { task_id: state.record.task_id })
+  });
   return { merge, env, state };
 }
 
