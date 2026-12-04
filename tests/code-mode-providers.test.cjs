@@ -2056,7 +2056,7 @@ async function runCronIssueAgentMock(mode = 'success', issueNumber = '') {
       const fixtureSource = '/* filler line */\n'.repeat(900) +
         'async function codeAssist(env, user, raw, history) { return codeGetFile(env, user); }\n' +
         '/* filler line */\n'.repeat(100) +
-        'async function codeGetFile(env, user, repo, path, ref) { return { ok: true, user, repo, path, ref }; }\n' +
+        'async function codeGetFile(env, repo, path, ref, user) { return { ok: true, user, repo, path, ref }; }\n' +
         '/* filler line */\n'.repeat(100) +
         'if (path === "/api/code/file" && request.method === "GET") { return codeGetFile(env, repo, path, ref); }\n';
       return jsonResponse({ encoding: 'base64', size: Buffer.byteLength(fixtureSource), content: Buffer.from(fixtureSource).toString('base64') });
