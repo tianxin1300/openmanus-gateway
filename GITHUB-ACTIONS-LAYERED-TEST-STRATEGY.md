@@ -53,7 +53,7 @@
 
 GitHub Actions Run 显示 failure 但 Jobs 数组为空、没有 Job 日志且 Run 日志下载返回 404 时，不得将其归因为 L1/L2 测试失败。优先检查 workflow YAML 是否解析成功、事件是否匹配、workflow 是否启用以及 job 是否被创建。特别注意：YAML plain scalar 不会把 shell 引号当作 YAML 引号；例如单行写成 run: echo "STATUS: detail" 会因冒号后空格被解释为 YAML mapping。包含冒号空格的命令必须写成块标量 run: |，再在块内使用 shell 引号。
 
-PR #431 本轮已定位到该类根因：test-project.yml 的 L2_NOT_REQUIRED 汇总步骤曾使用含有冒号+空格的单行 run 标量，导致 workflow 无法正常解析并产生零 Job Run。修复提交 4950312b9bb38fd02a49e866b5dc002e37355349 已将其改为块标量；新增的 workflow-trigger-contract 测试会扫描仓库 workflow 文件中的单行 run 标量，防止同类 YAML 解析回归。该修复尚需由修复后真实 Actions Run 证明工作流成功加载及 L1/L2 实际执行。
+PR #431 本轮已定位到该类根因：test-project.yml 的 L2_NOT_REQUIRED 汇总步骤曾使用含有冒号+空格的单行 run 标量，导致 workflow 无法正常解析并产生零 Job Run。修复提交 4950312b9bb38fd02a49e866b5dc002e37355349 已将其改为块标量；新增的 workflow-trigger-contract 测试会扫描仓库 workflow 文件中的单行 run 标量，防止同类 YAML 解析回归。该修复已由修复后真实 Actions Run 47380737283（完整 SHA c8af12f2bf08a3f688b6e3a8e66e1656443dbda0）证明工作流正常加载；L1/L2 PASS、L3 GitHub 生命周期与合并 API E2E PASS，L4 因本次不涉及 UI/设备路径而 SKIPPED。PR #431 已于 2026-12-04 合并至 main，merge commit 为 736ba97b33f962ff1d9cafa81278e0626d8eb853。
 
 
 
@@ -83,3 +83,15 @@ PR #431 本轮已定位到该类根因：test-project.yml 的 L2_NOT_REQUIRED �
 - 环境阻塞、依赖冻结、外部服务不可用、workflow 解析失败、代码测试失败必须分开记录。不得将 BLOCKED/SKIPPED/NOT RUN 伪装成 PASS，也不得将某个层级的阻塞扩大成全项目停工。
 
 **对 GPT 对话的交接要求：** 新对话开始项目工作时，先读取 PROJECT-MEMORY.md 与 DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md，再核对当前 main、相关 PR、最近完整 SHA 和真实 Actions 证据；不得只依赖旧对话摘要或历史快照。执行中持续维护这两份权威文件及本文件所属专题文档中的状态。
+
+
+## 9. 2026-12-04 红叉修复与当前状态记录
+
+- 零 Job 历史 Run（包括 47378184144、47377479840、47376638179、47376424687、47375209781、47375171547、47375128427、47374765716）不是测试断言失败：根因是 test-project.yml 的单行 YAML plain scalar 含有冒号+空格，导致 workflow 解析失败。改为 run: | 后，PR 事件正常生成 Jobs；新增单测防止回归。
+- PR #431 最终 SHA c8af12f2bf08a3f688b6e3a8e66e1656443dbda0 的 Run 47380737283 全部适用层级通过：L1/L2 PASS、L3 PASS、L4 按变更范围 SKIPPED；Build 未执行。PR #431 已合并，merge commit 736ba97b33f962ff1d9cafa81278e0626d8eb853。
+- PR #435 文档认知同步在最新 main 基线上由 Run 47381555179 验证：L1/L2 PASS、L3 PASS、L4 按纯文档变更范围 SKIPPED；该次 workflow 不含 Build。PR #435 已合并，merge commit ac7bea979fcad622737719603011524b4c313d4a。
+- PR #435 初次创建时，旧 main 版 test-project.yml 自动触发 Run 47379646458，其中执行了 npm run build。这是本轮误触发，不代表 Build 恢复授权；之后已合并 PR #431，当前 main 的 test-project.yml 已核实不包含 npm run build。后续禁止复用旧 workflow 或再次触发 Build。
+- PR #399 的历史失败 Run 47368872814 对应旧 SHA e3e97bad；当前 head 已推进到 7a1012e64973b7456aa9cda66c63a8a288bb44c5（中间 10 个提交），旧 Run 不能代表当前 head。当前 PR #399 仍为 dirty/分支漂移状态，尚无当前 head 的新鲜测试证据；待解决与 main 的真实冲突后再执行验证，不得标 PASS。
+- PR #403 当前 head 的 Run 47351840402 已成功；其旧 SHA 失败记录已被后续提交覆盖。PR #418 与 PR #415 已合并，旧红叉属于历史提交，不得重复重跑。
+
+历史失败 Run 保留为审计记录；是否仍是当前问题，只按当前 PR head 的新鲜证据判断。

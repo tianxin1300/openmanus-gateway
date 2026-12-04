@@ -380,3 +380,10 @@
 - 环境阻塞、依赖冻结、外部服务不可用、workflow 解析失败、代码测试失败必须分开记录。不得将 BLOCKED/SKIPPED/NOT RUN 伪装成 PASS，也不得将某个层级的阻塞扩大成全项目停工。
 
 **对 GPT 对话的交接要求：** 新对话开始项目工作时，先读取 PROJECT-MEMORY.md 与 DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md，再核对当前 main、相关 PR、最近完整 SHA 和真实 Actions 证据；不得只依赖旧对话摘要或历史快照。执行中持续维护这两份权威文件及本文件所属专题文档中的状态。
+
+
+## 2026-12-04 GitHub Actions 红叉整改结果
+
+PR #431 已合并至 main（736ba97b33f962ff1d9cafa81278e0626d8eb853）。零 Job Run 根因是 test-project.yml 单行 YAML plain scalar 内含冒号+空格，现已改为块标量，并加入单测防回归。最终 Run 47380737283 / SHA c8af12f2bf08a3f688b6e3a8e66e1656443dbda0：L1/L2 PASS、L3 PASS、L4 按变更范围 SKIPPED，Build 未执行。执行边界认知已通过 PR #435 合并至 main（ac7bea979fcad622737719603011524b4c313d4a）。注意：PR #435 初始 Run 47379646458 使用旧 main workflow，曾误触发 npm run build；这不是 Build 恢复授权。当前 main test-project.yml 已不包含 Build。
+
+PR #399 的历史红叉 47368872814 属于旧 SHA e3e97bad；当前 head 为 7a1012e64973b7456aa9cda66c63a8a288bb44c5，旧 Run 不代表当前 head。PR #399 仍 dirty/分支漂移，当前 head 尚无新鲜测试证据；解决与 main 的真实冲突后再执行测试。PR #403 当前 head Run 47351840402 已成功；PR #418、#415 已合并，旧失败属于历史提交。
