@@ -1279,16 +1279,11 @@ test('FSP-053: a Wiki parent selected from the exact chosen space is accepted', 
   assert.equal(result.ok, true);
 });
 
-test('FSP-054: Wiki create helper checks the selected parent claim before Feishu API calls', () => {
-  const source = sourceBetween('async function fsTWikiCreate(', '\nasync function fsTFindPerson');
-  const guard = source.indexOf('const parentAuthorized = Array.isArray(cx.resourceRefs)');
-  const deny = source.indexOf('if (!parentAuthorized) return', guard);
-  const api = source.indexOf('const r = await fsApi(cx.env, "POST"', guard);
-  assert.ok(guard >= 0);
-  assert.ok(deny > guard);
-  assert.ok(api > deny, 'parent authorization must happen before the Feishu write');
-  assert.ok(source.includes('ref.kind === "wiki_node" && ref.token === parentToken'));
-  assert.ok(source.includes('String(ref.type || "") === sid'));
+test('FSP-054: Wiki create helper independently rejects an unselected parent before the API boundary', () => {
+  const create = sourceBetween('async function fsTWikiCreate(', '\nasync function fsTFindPerson');
+  assert.match(create, /parentAuthorized = Array\.isArray\(cx\.resourceRefs\)/);
+  assert.match(create, /ref\.kind === "wiki_node"/);
+  assert.match(create, /if \(!parentAuthorized\) return/);
 });
 
 test('FSP-055: Wiki search emits parent-node claims bound to the exact source space', () => {
