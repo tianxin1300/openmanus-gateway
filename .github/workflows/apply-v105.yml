@@ -60,7 +60,7 @@ jobs:
           tag = '<script src="studio.js"></script>'
           if tag not in s:
               matches = []
-              for nl in ("\\n", "\\r\\n"):
+              for nl in ("\n", "\\r\n"):
                   anchor = "</script>" + nl + "</body></html>"
                   if s.count(anchor) == 1:
                       matches.append((nl, anchor))
@@ -129,7 +129,7 @@ jobs:
                 '- Review and normal repository checks are required before merge.',
                 '',
                 `Proposal SHA: ${sha}`
-              ].join('\\n')
+              ].join('\n')
             });
             if (result.data.merged || result.data.state !== 'open') {
               throw new Error('New proposal PR did not remain open and unmerged.');
