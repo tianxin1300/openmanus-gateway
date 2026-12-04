@@ -205,9 +205,9 @@ test('TSP-014: search-source fetch rejects non-HTTPS, credentials, and private h
 
 
 test('TSP-026: public URL guard rejects loopback, private, link-local, and reserved IP ranges', () => {
-  const source = sourceBetween('const rpPrivate =', '\\nasync function readPage');
+  const source = sourceBetween('const rpPrivate =', '\nasync function readPage');
   const sandbox = { String, Number, RegExp };
-  vm.runInNewContext(source + '\\nglobalThis.isPrivate = rpPrivate;', sandbox);
+  vm.runInNewContext(source + '\nglobalThis.isPrivate = rpPrivate;', sandbox);
   for (const host of ['localhost', '127.0.0.1', '10.0.0.8', '172.16.0.1', '192.168.1.2', '169.254.169.254', '100.64.0.1', '224.0.0.1', '::1', 'fc00::1', 'fd12::1', 'fe80::1', 'ff02::1', '::ffff:127.0.0.1', 'metadata.internal']) {
     assert.equal(sandbox.isPrivate(host), true, host + ' must be denied');
   }
@@ -215,7 +215,7 @@ test('TSP-026: public URL guard rejects loopback, private, link-local, and reser
 });
 
 test('TSP-027: read-page redirect to a private host is denied before the redirected request', async () => {
-  const source = sourceBetween('async function readPage(target) {', '\\n// ---------- v61');
+  const source = sourceBetween('async function readPage(target) {', '\n// ---------- v61');
   const calls = [];
   const sandbox = {
     URL, String, RegExp, RP_MAX: 10000, RP_LOGIN: /please log in/i,
@@ -227,7 +227,7 @@ test('TSP-027: read-page redirect to a private host is denied before the redirec
       return { status: 302, ok: false, headers: { get: name => name === 'location' ? 'http://127.0.0.1/admin' : null }, text: async () => '' };
     }
   };
-  vm.runInNewContext(source + '\\nglobalThis.readPage = readPage;', sandbox);
+  vm.runInNewContext(source + '\nglobalThis.readPage = readPage;', sandbox);
   const result = await sandbox.readPage('https://public.example/start?token=redacted');
   assert.equal(result.read_ok, false);
   assert.equal(calls.length, 1);
@@ -236,7 +236,7 @@ test('TSP-027: read-page redirect to a private host is denied before the redirec
 });
 
 test('TSP-028: read-page follows only validated public redirects with manual redirect handling', async () => {
-  const source = sourceBetween('async function readPage(target) {', '\\n// ---------- v61');
+  const source = sourceBetween('async function readPage(target) {', '\n// ---------- v61');
   const calls = [];
   const body = 'A'.repeat(360);
   const sandbox = {
@@ -250,7 +250,7 @@ test('TSP-028: read-page follows only validated public redirects with manual red
       return { status: 200, ok: true, url: String(url), headers: { get: () => 'text/plain' }, text: async () => body };
     }
   };
-  vm.runInNewContext(source + '\\nglobalThis.readPage = readPage;', sandbox);
+  vm.runInNewContext(source + '\nglobalThis.readPage = readPage;', sandbox);
   const result = await sandbox.readPage('https://public.example/start');
   assert.equal(result.read_ok, true);
   assert.equal(result.source, 'direct');
