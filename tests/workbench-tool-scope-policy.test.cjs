@@ -205,10 +205,10 @@ test('TSP-014: search-source fetch rejects non-HTTPS, credentials, and private h
 
 
 test('TSP-026: public URL guard rejects loopback, private, link-local, and reserved IP ranges', () => {
-  const source = sourceBetween('const rpPrivate =', '\nasync function readPage');
+  const source = sourceBetween('function rpIpv6Groups(', '\nasync function readPage');
   const sandbox = { String, Number, RegExp };
   vm.runInNewContext(source + '\nglobalThis.isPrivate = rpPrivate;', sandbox);
-  for (const host of ['localhost', '127.0.0.1', '10.0.0.8', '172.16.0.1', '192.168.1.2', '169.254.169.254', '100.64.0.1', '224.0.0.1', '::1', 'fc00::1', 'fd12::1', 'fe80::1', 'ff02::1', '::ffff:127.0.0.1', 'metadata.internal']) {
+  for (const host of ['localhost', '127.0.0.1', '10.0.0.8', '172.16.0.1', '192.168.1.2', '169.254.169.254', '100.64.0.1', '224.0.0.1', '::1', 'fc00::1', 'fd12::1', 'fe80::1', 'ff02::1', '::ffff:127.0.0.1', '2001:db8::1', '2002::1', '3fff::1', 'metadata.internal']) {
     assert.equal(sandbox.isPrivate(host), true, host + ' must be denied');
   }
   for (const host of ['8.8.8.8', '1.1.1.1', 'example.com']) assert.equal(sandbox.isPrivate(host), false, host + ' should remain eligible');
@@ -259,15 +259,11 @@ test('TSP-028: read-page follows only validated public redirects with manual red
   assert.ok(calls.every(call => call.redirect === 'manual'));
 });
 
-test('TSP-029: screenshot connector validates every target redirect before third-party proxying', () => {
+test('TSP-029: screenshot connector fails closed until provider-side DNS and egress isolation are verified', () => {
   const source = sourceBetween('if (path === "/api/connectors/screenshot/execute"', '// ---- v25 飞书连接器');
-  assert.ok(source.includes('rpPrivate(h)'));
-  assert.ok(source.includes('redirect: "manual"'));
-  assert.ok(source.includes('for (let hop = 0; hop < 4; hop++)'));
-  assert.ok(source.includes('if (page.unsafe) return json'));
-  assert.ok(source.includes('encodeURIComponent(safeTarget)'));
-  assert.ok(source.includes('"https://image.thum.io/get/width/1200/crop/800/" + safeTarget'));
-  assert.equal(source.includes('fetch(target,'), false);
+  assert.ok(source.includes('SCREENSHOT_EGRESS_UNVERIFIED'));
+  assert.ok(source.includes('}, 503)'));
+  assert.equal(/api\\.microlink\\.io|image\\.thum\\.io|fetch\\s*\\(/.test(source), false);
 });
 
 test('TSP-015: persisted checkpoint_files cannot add paths outside the immutable manifest', async () => {
