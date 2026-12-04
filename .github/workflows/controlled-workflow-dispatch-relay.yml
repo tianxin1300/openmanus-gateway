@@ -20,6 +20,12 @@ on:
   issue_comment:
     types: [created]
 
+concurrency:
+  # Serialize comment-triggered relays on the dedicated relay PR and manual
+  # dispatches for the same target workflow/ref. Never cancel an active relay.
+  group: controlled-workflow-dispatch-relay-${{ github.event.issue.number || format('{0}-{1}', github.event.inputs.target_workflow || 'manual', github.event.inputs.target_ref || github.ref) }}
+  cancel-in-progress: false
+
 permissions: {}
 
 jobs:
