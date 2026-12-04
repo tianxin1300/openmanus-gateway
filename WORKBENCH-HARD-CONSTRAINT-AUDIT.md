@@ -921,3 +921,51 @@ Do not change the 2/10 + 8/10 count until the complete original item-3 acceptanc
 - Run `47397012397` on SHA `b178584c291f61d8cdcf4f80190c7be5f2c8702f`: L1 had 914 tests, 899 passed and 15 failed. The failures were merge tests still submitting the pre-task-binding request shape without `task_id`; the current Workbench UI already sends `activeBranchRecord.task_id`, so these fixtures did not represent the live request contract.
 - Updated merge fixtures to carry the persisted task ID and owner/repo/ref checkpoint. Added an explicit unbound-legacy merge rejection test; taskless legacy discard remains separately scoped to the user's server-owned branch record. No frontend code change was required because the UI merge request already includes `task_id`.
 - Exact-head L1 revalidation is pending. No Build, installation, Preview, deployment or production operation ran.
+
+## 2026-12-05 — Item 3 follow-up: additional policy bypasses closed; L3 still pending
+
+**Current state: NOT CLOSED. PR #399 remains Draft and must not be merged.**
+
+Working branch: `audit/tool-policy-task-scope-20261203`
+
+Latest code/test head at this checkpoint: `f99272dc24bf48bd9454ebcc3250d62a6f7d8583`.
+
+### Real code gaps found and fixed
+
+1. **FS_TOOLS `read_minutes` URL/token confusion**
+   - A generic user-provided link could previously be treated as authority for an unrelated model-supplied `minute_token`.
+   - A model-supplied `/minutes/<token>` URL could also override a separately selected token in the executor while policy checked the separate token.
+   - Policy now derives the effective token using the executor's URL precedence, rejects mismatched URL/token pairs, and treats a user link as authorization only when it contains a parseable minute token and exactly matches the current user's link.
+   - Regression coverage: FSP-046 through FSP-050, including proof that the runner is not invoked on a mismatch.
+   - Fix commit: `fee86b071d208c86634e806a3f45763f7da483a5`.
+
+2. **Workbench task manifest/checkpoint binding at workflow dispatch**
+   - A persisted task record could be accompanied by a different caller-supplied manifest; the evaluator previously preferred the supplied manifest.
+   - The evaluator now derives the manifest from the persisted task record and rejects any supplied manifest that differs.
+   - Task-bound verify/deploy/both workflow dispatch now runs the shared evaluator against every path in the persisted checkpoint before acquiring the runner lock or dispatching a workflow.
+   - Out-of-manifest checkpoint paths are rejected before side effects.
+   - Regression coverage: TSP-025 and TOOL-POLICY-015.
+   - Fix commit: `1ad99ab5336b11c3f5e997e12e8b44054e617ce4`.
+
+3. **Workbench GitHub file I/O bypassed the shared network boundary**
+   - `codeGetFile` and `codeUpdateFile` previously called `fetch` directly instead of using `codeGhApi`.
+   - Both now use the shared HTTPS `api.github.com`, `CODE_REPOS`, and `redirect: error` boundary.
+   - The write helper additionally enforces configured repository, safe/non-protected path, and validated branch/ref before sending a write.
+   - Regression coverage: TSP-023 and TSP-024; existing redirect and host-boundary tests remain in the L1 suite.
+   - Fix commit: `4e1df12fdfa0648ec53eb23d1f9fee06c12f1d6f`.
+
+### Exact-SHA validation
+
+- Run `47404390332`, head `f99272dc24bf48bd9454ebcc3250d62a6f7d8583`: **923/923 L1 tests passed; 0 failed**.
+- New regression cases passed: FSP-046–050, TSP-023–025, TOOL-POLICY-015.
+- L2: `NOT_REQUIRED` for this manual-dispatch plan; not reported as PASS.
+- L3: **required for `worker.js` changes, but skipped by the manual-dispatch branch condition**. It is not complete.
+- L4: not required by the changed-file planner because no frontend/device surface changed; not reported as PASS.
+- No Build, dependency installation, Preview, Worker deployment, or production operation was run.
+- An earlier L1 attempt failed because the new test harness had an invalid regex literal. The failure was read from the exact job log, the harness was corrected, and the 923/923 result above is from the corrected exact SHA. The failed run is not used as PASS evidence.
+
+### Remaining item-3 work
+
+- Run the required L3 GitHub lifecycle/merge API E2E against the current PR head without changing PR #399 from Draft.
+- Finish the remaining entry-point/resource-ownership review, including the documented owner-confirmed legacy workflow path and confirmation that no alternate file/network/tool runner bypass remains.
+- Only after the required evidence is complete: update the ten-constraint checklist and follow-up records, then mark item 3 closed. No merge before that point.
