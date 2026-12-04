@@ -1949,8 +1949,12 @@ test('ACCEPTANCE DIFF-PROTECTED-PATH-01: compare diffs never expose protected fi
 
 test('ACCEPTANCE MERGE-PROTECTED-RENAME-01: renaming a protected source file to a safe name cannot merge its contents', async () => {
   let writeCalls = 0;
+  const taskId = 'task-protected-rename-12345678';
+  const taskManifest = { version: 1, objective: 'reject protected rename', base_ref: 'main', allowed_paths: ['src/app.js'], expected_outputs: ['reject protected rename'], exit_checks: ['protected source path is rejected'] };
+  const taskCheckpoint = { version: 1, branch: 'code/task', base_ref: 'main', base_sha: 'a'.repeat(40), files: { 'src/app.js': { base_blob_sha: 'b'.repeat(40) } } };
   const merge = runFunction(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeWorkbenchBranchMerge('), 'codeWorkbenchBranchMergeUnlocked', {
     codeRepoOk: () => true,
+    codeTaskLoad: async () => ({ owner_user: 'owner', repo: 'tianxin1300/openmanus-gateway', task_id: taskId, task_manifest: taskManifest, checkpoint: taskCheckpoint }),
     codePathOk: p => typeof p === 'string' && !!p && !p.includes('..') && !p.startsWith('/'),
     codePathProtected: p => {
       const normalized = String(p || '').replaceAll("\\", "/");
@@ -1974,8 +1978,8 @@ test('ACCEPTANCE MERGE-PROTECTED-RENAME-01: renaming a protected source file to 
     }
   });
   const result = await merge({
-    KV: { get: async () => ({ repo: 'tianxin1300/openmanus-gateway', branch: 'code/task', baseBranch: 'main', baseCommit: 'base-sha', project: 'project' }) }
-  }, 'owner', { repo: 'tianxin1300/openmanus-gateway', branch: 'code/task' });
+    KV: { get: async () => ({ repo: 'tianxin1300/openmanus-gateway', branch: 'code/task', task_id: taskId, baseBranch: 'main', baseCommit: 'a'.repeat(40), project: 'project' }) }
+  }, 'owner', { repo: 'tianxin1300/openmanus-gateway', branch: 'code/task', task_id: taskId });
   assert.equal(result.ok, false);
   assert.equal(result.status, 403);
   assert.match(result.msg, /受保护文件/);
