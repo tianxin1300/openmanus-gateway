@@ -1438,7 +1438,7 @@ test('TSP-036: branch-current resolver distinguishes KV outage and malformed rec
 
 
 test('TSP-037: pending force-clear cannot delete a branch without the exact persisted task authorization', async () => {
-  const source = sourceBetween('async function codePendingDiscard(', '\\nasync function codePendingSweep(');
+  const source = sourceBetween('async function codePendingDiscard(', '\nasync function codePendingSweep(');
   const pending = {
     id: 'pending-1', task_id: 'task-abcdefgh1234', repo: 'owner/repo',
     branch: 'code/task-abcdefgh', baseBranch: 'main', baseCommit: 'a'.repeat(40),
@@ -1473,7 +1473,7 @@ test('TSP-037: pending force-clear cannot delete a branch without the exact pers
     codeClaimCall: async (_env, _user, _repo, action) => { claimCalls.push(action); return { ok: true }; },
     codeDeleteBranch: async () => { deleteCalls++; return { ok: true }; }
   };
-  vm.runInNewContext(source + '\\nglobalThis.discardPending = codePendingDiscard;', sandbox);
+  vm.runInNewContext(source + '\nglobalThis.discardPending = codePendingDiscard;', sandbox);
   const env = { KV: { delete: async () => {} } };
 
   const deniedRecord = { ...validRecord, task_id: 'task-otherid12345' };
