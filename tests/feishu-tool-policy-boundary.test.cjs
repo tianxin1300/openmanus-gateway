@@ -69,14 +69,14 @@ test('FEISHU-ADMIN-003: agent-plan rejects undeclared args before invoking a rea
   const policy = policySource();
   const plan = sourceBetween('async function feishuAgentPlan(', '// ---------- 只读自检');
   let calls = 0;
-  const tool = { name: 'read_data', params: 'query: search text', write: false, run: async () => { calls++; return { ok: true, text: 'data' }; } };
+  const tool = { name: 'search', params: 'query: search text', write: false, run: async () => { calls++; return { ok: true, text: 'data' }; } };
   const sandbox = {
     URL, Request, Date, String, JSON, Array, Math,
     FS_BUILD: 'test', FS_AGENT_MAX_STEPS: 2, FS_TOOLS: [tool],
     WORK_SYSTEM_PROMPT: '',
     fsTables: () => ({}), workRuntime: () => '', fsAgentSystem: () => '',
     feishuAdminAuth: async () => ({ ok: true, user: 'owner-account' }),
-    fsLLMMsgs: async () => JSON.stringify({ tool: 'read_data', args: { query: 'x', bypass: true } }),
+    fsLLMMsgs: async () => JSON.stringify({ tool: 'search', args: { query: 'x', bypass: true } }),
     fsAgentParse: raw => JSON.parse(raw),
     fsIsWrite: () => false,
     fsToolRun: async (cx, tool, args) => tool.run(cx, args),
@@ -94,14 +94,14 @@ test('FEISHU-ADMIN-004: agent-plan still executes a valid read tool after policy
   const policy = policySource();
   const plan = sourceBetween('async function feishuAgentPlan(', '// ---------- 只读自检');
   let calls = 0, round = 0;
-  const tool = { name: 'read_data', params: 'query: search text', write: false, run: async (_cx, args) => { calls++; assert.equal(args.query, 'x'); return { ok: true, text: 'data' }; } };
+  const tool = { name: 'search', params: 'query: search text', write: false, run: async (_cx, args) => { calls++; assert.equal(args.query, 'x'); return { ok: true, text: 'data' }; } };
   const sandbox = {
     URL, Request, Date, String, JSON, Array, Math,
     FS_BUILD: 'test', FS_AGENT_MAX_STEPS: 2, FS_TOOLS: [tool],
     WORK_SYSTEM_PROMPT: '',
     fsTables: () => ({}), workRuntime: () => '', fsAgentSystem: () => '',
     feishuAdminAuth: async () => ({ ok: true, user: 'owner-account' }),
-    fsLLMMsgs: async () => ++round === 1 ? JSON.stringify({ tool: 'read_data', args: { query: 'x' } }) : JSON.stringify({ reply: 'done' }),
+    fsLLMMsgs: async () => ++round === 1 ? JSON.stringify({ tool: 'search', args: { query: 'x' } }) : JSON.stringify({ reply: 'done' }),
     fsAgentParse: raw => JSON.parse(raw),
     fsIsWrite: () => false,
     fsToolRun: async (cx, tool, args) => tool.run(cx, args),
