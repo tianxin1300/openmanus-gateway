@@ -2700,10 +2700,11 @@ async function codeGetFile(env, repo, path, ref) {   // = MCP get_file
   if (!codeRepoOk(env, repo)) return { ok: false, msg: "仓库 " + repo + " 不在允许名单里（Worker 变量 CODE_REPOS，逗号分隔）" };
   if (!codePathOk(path)) return { ok: false, msg: "文件路径不合法" };
   if (codePathProtected(path)) return { ok: false, msg: "敏感文件禁止读取" };
-  const r = await fetch(codeGhUrl(repo, path) + (ref ? "?ref=" + encodeURIComponent(ref) : ""), { headers: codeGhHeaders(env), signal: T(15000) });
+  if (ref && !codeVerifyRef(ref)) return { ok: false, msg: "GitHub 文件读取 ref 不合法" };
+  const r = await codeGhApi(env, codeGhUrl(repo, path) + (ref ? "?ref=" + encodeURIComponent(ref) : ""));
   if (r.status === 404) return { ok: true, exists: false };
-  if (!r.ok) return { ok: false, msg: "GitHub 返回 " + r.status };
-  const j = await r.json().catch(() => null);
+  if (!r.ok) return { ok: false, msg: "GitHub 返回 " + r.status + "：" + String(r.msg || "").slice(0, 120) };
+  const j = r.data;
   if (!j || Array.isArray(j) || j.type !== "file" || typeof j.content !== "string" || !j.content) return { ok: false, msg: "这个路径不是单个文件，或文件超过 1MB" };
   const bin = atob(j.content.replace(/\n/g, ""));
   return { ok: true, exists: true, sha: j.sha, size: j.size, text: new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))) };
@@ -2867,15 +2868,19 @@ async function codeMemoryManage(env, user, repo, method, body = {}) {
   } catch { return { ok: false, status: 503, msg: "保存项目记忆失败" }; }
 }
 async function codeUpdateFile(env, repo, path, text, message, branch, sha) {   // = MCP update_file（文件不存在就新建）
+  if (!env.GH_PAT) return { ok: false, msg: "GH_PAT 没有配置" };
+  if (!codeRepoOk(env, repo)) return { ok: false, msg: "仓库 " + repo + " 不在允许名单里（Worker 变量 CODE_REPOS，逗号分隔）" };
+  if (!codePathOk(path) || codePathProtected(path)) return { ok: false, status: 403, msg: "文件路径不合法或属于受保护文件" };
+  const safeBranch = codeVerifyRef(branch);
+  if (!safeBranch) return { ok: false, msg: "GitHub 文件写入分支不合法" };
   const bytes = new TextEncoder().encode(text); let s = "";
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  const body = { message, content: btoa(s), branch }; if (sha) body.sha = sha;
-  const url = codeGhUrl(repo, path), repoMatch = String(url).match(/\/repos\/([^/]+\/[^/?]+)/), lockController = repoMatch && codeWorkbenchLocalLockControllers.get("workbench:" + repoMatch[1].toLowerCase());
-  if (lockController && lockController.signal.aborted) return { ok: false, msg: "工作台锁已失效，已阻止后续文件写入" };
-  const timeoutSignal = T(20000), signal = lockController ? AbortSignal.any([timeoutSignal, lockController.signal]) : timeoutSignal;
-  const r = await fetch(url, { method: "PUT", headers: { ...codeGhHeaders(env), "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) return { ok: false, msg: "GitHub 返回 " + r.status + "：" + String(j.message || "").slice(0, 120) };
+  const body = { message, content: btoa(s), branch: safeBranch }; if (sha) body.sha = sha;
+  const r = await codeGhApi(env, codeGhUrl(repo, path), {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+  });
+  if (!r.ok) return { ok: false, msg: "GitHub 返回 " + r.status + "：" + String(r.msg || "").slice(0, 120) };
+  const j = r.data || {};
   return { ok: true, url: (j.commit && j.commit.html_url) || "" };
 }
 function codePathProtected(path) {
