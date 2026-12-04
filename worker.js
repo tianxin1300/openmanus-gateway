@@ -10339,7 +10339,7 @@ function fsToolPolicyCheck(tool, args, cx, mode) {
   } else {
     // Test harnesses may inject isolated tools; production execution only accepts FS_TOOLS objects.
     const params = String(tool.params || ""), declared = new Set();
-    for (const match of params.matchAll(/([a-z][a-z0-9_]*)\\s*:/gi)) declared.add(match[1].toLowerCase());
+    for (const match of params.matchAll(/([a-z][a-z0-9_]*)\s*:/gi)) declared.add(match[1].toLowerCase());
     const extra = Object.keys(args).filter((key) => !declared.has(key));
     if (extra.length) return { ok: false, reason: "unknown_args", fields: extra.slice(0, 12) };
   }
