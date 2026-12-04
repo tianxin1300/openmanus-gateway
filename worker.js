@@ -10010,7 +10010,7 @@ function fsToolPolicyCheck(tool, args, cx, mode) {
   const refs = Array.isArray(cx && cx.resourceRefs) ? cx.resourceRefs : [];
   const hasResource = (kind, token, type) => !!token && refs.some((x) =>
     x && x.kind === kind && x.token === String(token) &&
-    (!type || !x.type || String(x.type).toLowerCase() === String(type).toLowerCase())
+    (!type || (typeof x.type === "string" && x.type.length > 0 && x.type.toLowerCase() === String(type).toLowerCase()))
   );
   if (tool.name === "create_wiki_page" && !hasResource("wiki_space", String(args.space_id == null ? "" : args.space_id).trim())) {
     return { ok: false, reason: "wiki_space_not_selected_from_server_snapshot" };
