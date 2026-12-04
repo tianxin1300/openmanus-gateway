@@ -409,8 +409,21 @@ test("WB-REVIEW-07: failure to delete a rejected new file is reported and is not
 
 function mergeHarness(options = {}) {
   const record = options.record || {
-    branch, baseBranch: "main", baseCommit: baseSha, project: "project", preview_url: ""
+    task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha, project: "project", preview_url: ""
   };
+  const suppliedTaskRecord = options.taskRecord;
+  const suppliedManifest = suppliedTaskRecord ? suppliedTaskRecord.task_manifest : {
+    version: 1, objective: "merge test", base_ref: "main",
+    allowed_paths: ["src/app.js", "src/keep.js", "src/reject.js", "src/old.js", "src/new.js", "src/injected.js", "src/escape.js", "src/allowed.js"],
+    expected_outputs: ["only task-owned files"], exit_checks: ["all changed paths remain in scope"]
+  };
+  const defaultTaskRecord = {
+    owner_user: user, repo, task_id: record.task_id || "task-12345678", task_manifest: suppliedManifest,
+    checkpoint: { version: 1, branch: record.branch || branch, base_ref: "main", base_sha: baseSha,
+      files: Object.fromEntries((suppliedManifest && suppliedManifest.allowed_paths || []).map(file => [file, { base_blob_sha: baseSha }])) },
+    ...(suppliedTaskRecord || {})
+  };
+  const taskRecord = suppliedTaskRecord === null ? null : defaultTaskRecord;
   const kv = makeKV({ [branchKey]: record });
   const compareQueue = (options.compares || [[{ filename: "src/app.js" }]]).slice();
   const calls = { gh: [], rejects: [], merges: [], deletes: [], history: [] };
@@ -418,7 +431,7 @@ function mergeHarness(options = {}) {
     codeRepoOk: () => true,
     codePushGuard: (_env, _user, _repo, filePath) => options.guard && options.guard(filePath) || "",
     codeWorkbenchBranchKey: () => branchKey,
-    codeTaskLoad: async () => options.taskRecord || null,
+    codeTaskLoad: async () => taskRecord,
     codeVerifyRef: value => value || "main",
     codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target),
     codeGitRefUrl: (_repo, ref) => "ref:" + ref,
