@@ -75,7 +75,7 @@ test('TASK-MANIFEST-04: out-of-scope Workbench save is denied before GitHub file
   const a = worker.indexOf('async function codeWorkbenchBranchSaveFileUnlocked('), b = worker.indexOf('async function codeWorkbenchBranchSaveFile(',a), body = worker.slice(a,b);
   const check = body.indexOf('codeTaskManifestAllowsPath(taskRecord.task_manifest, path)');
   assert.ok(check >= 0);
-  assert.ok(check < body.indexOf('codeGetFile(env, user, repo, path, branch)'));
+  assert.ok(check < body.indexOf('codeGetFile(env, repo, path, branch, user)'));
   assert.ok(check < body.indexOf('codeUpdateFile(env, repo, path'));
 });
 
