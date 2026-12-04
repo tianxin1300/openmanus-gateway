@@ -58,7 +58,7 @@ test("worker entry changes run all remaining Node tests as L2", async () => {
 
 test("unknown changes fall back to the full Node test set", async () => {
   const plan = await buildTestPlan({ changed: ["unknown/new-runtime-area/file.js"], allTests });
-  assert.deepEqual(plan.l1Files, allTests);
+  assert.deepEqual(plan.l1Files, [...allTests].sort());
   assert.deepEqual(plan.l2Files, []);
   assert.match(plan.fallbackReason, /unmapped-change/);
 });
