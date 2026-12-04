@@ -226,3 +226,18 @@ Do not restart dependency/permission discovery from zero in each conversation. R
 Workers Builds are intentionally disabled in this phase; do not trigger them. KV/DO remote provisioning and remote Preview are deferred, not development blockers. Missing KV binding in local/isolated execution is expected; use local fakes for L0/L1. A present binding throwing on read is a distinct injected failure test. Keep remote runtime evidence pending without blocking independent code/test work.
 
 For every alleged blocker, record its status, source document/evidence, affected level and next independent action. Only reopen an intentionally deferred or previously resolved blocker when new evidence changes its state. Never repeat stale blocker claims or ask the user to re-authorize an action already covered by current repository permissions and documented Relay procedures. Do not treat skipped L3 as passed; equally, do not let skipped L3 prevent L0/L1 work.
+
+
+## 2026-12-05 — current Tool Policy Audit handoff
+
+Current PR #399 code/test SHA: `0ecf337d34e6fa698b77168d84e7f5c5ab15e20d`.
+
+- L1 Run [47433514871](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47433514871): **947/947 PASS**.
+- L2: `NOT_REQUIRED`.
+- L3 Run [47433858510](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47433858510): **PASS** for GitHub branch/PR lifecycle and Workbench merge transaction, including CAS rejection and cleanup.
+- L4: `SKIPPED`.
+- The designated L3 branch `code/workbench-acceptance-phase1-20261128` has been restored to its original SHA `7631a8a1655df2db804bdc7fa744bae9169ddf40`.
+- Do not repeat TOOL-SCHEMA-001..005 or TSP-030..034 without a regression. All 27 registered FS_TOOLS have typed schemas and missing schemas fail closed; task-record KV read failures return 503. Read-only file/tree endpoints are separate repo-level read scope; legacy workflow dispatch is owner/confirmation gated.
+- Do not run Build/install/Preview/Worker deployment/production operations.
+
+Next work is limited to the remaining actual item-3 gaps: connection-time DNS rebinding/egress enforcement, Microlink/thum.io provider-side fetch assurance, and real isolated Cloudflare Worker runtime bypass evidence. These residuals do not block independent L0/L1 work. Item 3 remains OPEN; PR #399 stays Draft/unmerged.
