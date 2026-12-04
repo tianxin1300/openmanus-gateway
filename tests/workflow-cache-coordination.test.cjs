@@ -61,7 +61,7 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   assert.match(cronAgent, /github\.event_name == 'schedule'.*GLOBAL_INSTALLATION_FREEZE == 'false'/s);
 
   assert.match(action, /ENVIRONMENT_BLOCKED: prepared Wrangler cache is missing/);
-  assert.match(action, /ENVIRONMENT_BLOCKED: prepared Playwright browser cache is missing/);
+  assert.match(action, /ENVIRONMENT_BLOCKED: prepared Playwright browser cache is incomplete/);
   assert.match(action, /ENVIRONMENT_BLOCKED: runner image lacks browser libraries/);
   assert.match(prepare, /playwright install chromium webkit/);
   assert.match(prepare, /npm install --no-save/);
