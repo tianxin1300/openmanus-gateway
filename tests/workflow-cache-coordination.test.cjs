@@ -18,6 +18,7 @@ test('consumer workflows restore a shared prepared cache and never install brows
   const prepare = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'installation-environment-prepare.yml'), 'utf8');
   const verifyProject = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'verify-project.yml'), 'utf8');
   const diagReport = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'diag-report.yml'), 'utf8');
+  const cronAgent = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'cron-issue-agent.yml'), 'utf8');
   const action = fs.readFileSync(path.join(__dirname, '..', '.github', 'actions', 'installation-cache', 'action.yml'), 'utf8');
 
   for (const [label, source] of [['test-project', testProject], ['branch-preview', branchPreview], ['code-auto-debug', codeAutoDebug]]) {
@@ -59,6 +60,10 @@ test('consumer workflows restore a shared prepared cache and never install brows
   assert.match(diagReport, /workflow_run:/);
   assert.match(diagReport, /cancel-in-progress: true/);
   assert.doesNotMatch(diagReport, /npm install|npx --yes|playwright install/);
+  assert.match(cronAgent, /GLOBAL_INSTALLATION_FREEZE != 'false' && github\.event_name != 'schedule'/,
+    'scheduled Cron runs must not allocate a runner while the global freeze is active');
+  assert.match(cronAgent, /github\.event_name == 'schedule'.*GLOBAL_INSTALLATION_FREEZE == 'false'/s,
+    'scheduled issue processing remains enabled after explicit unfreeze');
   assert.ok(testProject.includes("wrangler: ${{ github.event_name == 'pull_request' }}"));
   assert.ok(testProject.includes("playwright: ${{ github.event_name == 'pull_request' }}"));
   assert.ok(branchPreview.includes('playwright: "true"'));
