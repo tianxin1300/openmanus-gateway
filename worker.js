@@ -10370,16 +10370,10 @@ function fsToolPolicyCheck(tool, args, cx, mode) {
   // The tool object and scope are server-created; model arguments never grant identity or authority.
   if (!Array.isArray(FS_TOOLS) || !FS_TOOLS.includes(tool) || typeof tool.run !== "function") return { ok: false, reason: "tool_not_registered" };
   if (!args || typeof args !== "object" || Array.isArray(args)) return { ok: false, reason: "args_not_object" };
-  if (FS_TOOL_ARGUMENT_SCHEMAS[tool.name]) {
-    const schemaDecision = fsToolArgsValidate(tool, args);
-    if (!schemaDecision.ok) return schemaDecision;
-  } else {
-    // Test harnesses may inject isolated tools; production execution only accepts FS_TOOLS objects.
-    const params = String(tool.params || ""), declared = new Set();
-    for (const match of params.matchAll(/([a-z][a-z0-9_]*)\s*:/gi)) declared.add(match[1].toLowerCase());
-    const extra = Object.keys(args).filter((key) => !declared.has(key));
-    if (extra.length) return { ok: false, reason: "unknown_args", fields: extra.slice(0, 12) };
-  }
+  // Every registered tool must have an executable typed schema. Parameter prose is
+  // documentation only and must never become a permissive fallback authorization path.
+  const schemaDecision = fsToolArgsValidate(tool, args);
+  if (!schemaDecision.ok) return schemaDecision;
 
   const refs = Array.isArray(cx && cx.resourceRefs) ? cx.resourceRefs : [];
   const requiredResources = [];
