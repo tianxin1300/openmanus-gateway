@@ -17,7 +17,7 @@ const deliveryEvidenceNormalizeSource = sourceOf('function codeDeliveryEvidenceN
 function runFunction(source, name, globals) {
   const taskId = value => { const id = String(value || "").trim(); return /^[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$/.test(id) ? id : ""; };
   const taskRecords = new Map();
-  const sandbox = { codeTaskId: taskId, codeTaskMatches: (stored, supplied) => !String(stored || "").trim() || (!!taskId(stored) && taskId(stored) === taskId(supplied)), codeNewTaskId: () => "task-12345678-1234-4123-8123-123456789abc", codeTaskManifestNormalize: value => {
+  const sandbox = { codeRepoOk: globals.codeRepoOk || (() => true), codeTaskId: taskId, codeTaskMatches: (stored, supplied) => !String(stored || "").trim() || (!!taskId(stored) && taskId(stored) === taskId(supplied)), codeNewTaskId: () => "task-12345678-1234-4123-8123-123456789abc", codeTaskManifestNormalize: value => {
     if (!value || typeof value !== "object" || !String(value.objective || "").trim() || !Array.isArray(value.allowed_paths) || !value.allowed_paths.length || !Array.isArray(value.expected_outputs) || !value.expected_outputs.length || !Array.isArray(value.exit_checks) || !value.exit_checks.length) return null;
     return { version: 1, objective: String(value.objective).trim(), base_ref: value.base_ref || "main", allowed_paths: [...value.allowed_paths].sort(), expected_outputs: value.expected_outputs, exit_checks: value.exit_checks };
   }, codeTaskRecord: async (_env, _user, _repo, id, patch = {}) => {
