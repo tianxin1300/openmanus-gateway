@@ -20,6 +20,8 @@ test('P0-PREVIEW-CLAIM: CodeClaimDO atomically reserves before preview dispatch'
   assert.ok(worker.indexOf('this.storage.transaction', claim) > claim);
   assert.ok(worker.indexOf('codeClaimCall(env, user, repo, "preview-claim"', tick) < dispatch);
   assert.match(worker, /preview_dispatching/);
+  const alarm = worker.slice(worker.indexOf("async alarm()"));
+  assert.match(alarm, /\["applying", "discarding", "preview_dispatching"\]/);
 });
 test('P0-WORKFLOW-DEFENSE: direct workflow entry points fail closed', () => {
   const files = ['test-project.yml','verify-project.yml','deploy-project.yml','deploy-worker.yml','deploy-branch-preview.yml','deploy-worker-preview.yml','deploy-jiuyibanlv-preview.yml','workbench-cloudflare-e2e.yml','code-auto-debug-cloudflare-e2e.yml','workbench-e2e-manual-trigger.yml','apply-v105.yml'];

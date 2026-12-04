@@ -12295,7 +12295,7 @@ export class CodeClaimDO {
     const expiresAt = value.expires_at || (createdAt ? createdAt + CODE_PENDING_TTL_MS : 0);
     if (expiresAt && expiresAt > Date.now()) { await this.storage.setAlarm(expiresAt); return; }
     const p = value.pending;
-    if (p && ["applying", "discarding"].includes(p.status)) {
+    if (p && ["applying", "discarding", "preview_dispatching"].includes(p.status)) {
       await this.storage.setAlarm(Date.now() + 60000);
       return;
     }
