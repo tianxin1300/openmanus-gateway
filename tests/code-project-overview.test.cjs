@@ -267,6 +267,7 @@ test('P2-OVERVIEW-010: AI project task refuses branch creation when unified task
   const policy = h.calls.find(call => call[0] === 'policy');
   assert.equal(policy[1].operation, 'workbench.branch.create');
   assert.equal(policy[1].allowUnpersistedTask, undefined);
+  assert.equal(policy[1].allowUncheckpointedTask, true);
   assert.equal(policy[1].taskRecord.owner_user, 'user-1');
   assert.equal(policy[1].taskRecord.repo, 'owner/repo');
   assert.equal(policy[1].taskRecord.task_id, policy[1].taskId);
