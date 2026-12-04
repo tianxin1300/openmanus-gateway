@@ -9464,7 +9464,7 @@ async function fsWikiFind(env, ks, deadline) {
           const r = await fsApi(env, "GET", "/open-apis/wiki/v2/spaces/" + encodeURIComponent(s.id) + "/nodes?page_size=50" + (p ? "&parent_node_token=" + encodeURIComponent(p) : ""));
           if (!r.ok) { errs.push(fsApiErr(r)); return; }
           if (r.data && r.data.has_more) trunc = true;
-          for (const n of (r.data && r.data.items) || []) { scanned++; if (n.has_child) next.push(n.node_token); const sc = fsKwScore(n.title, ks); if (sc > 0) hits.push({ name: String(n.title || ""), type: "wiki", token: String(n.node_token || ""), space: s.name, url: "", score: sc }); }
+          for (const n of (r.data && r.data.items) || []) { scanned++; if (n.has_child) next.push(n.node_token); const sc = fsKwScore(n.title, ks); if (sc > 0) hits.push({ name: String(n.title || ""), type: "wiki", token: String(n.node_token || ""), space: s.name, space_id: String(s.id || ""), url: "", score: sc }); }
         }));
       }
       level = next;
@@ -9485,7 +9485,7 @@ async function fsTSearchDocs(cx, a) {
   if (!all.length) return { ok: false, text: fsNoHit(q, parts.join("；") || "没查成") + (notes.length ? "\n备注：" + [...new Set(notes)].join("；") : ""), keep: 3000 };
   all = fsKwPick(all, ks);
   const text = "文档 / 知识库搜索「" + q + "」（" + parts.join("；") + "）共 " + all.length + " 条" + (all.length > 10 ? "，列前 10" : "") + "：\n" + await fsHitLines(cx.env, all, 10) + (notes.length ? "\n备注：" + [...new Set(notes)].join("；") : "") + "\n（有多条又拿不准是哪个：把列表给用户让他挑，不要默认第一个。）";
-  cx.materials.push(text); return { ok: true, text, keep: 4000, policyResources: all.map((h) => ({ kind: "drive_file", token: String(h.token || ""), type: String(h.type || "") })) };
+  cx.materials.push(text); return { ok: true, text, keep: 4000, policyResources: all.map((h) => ({ kind: String(h.type || "").toLowerCase() === "wiki" ? "wiki_node" : "drive_file", token: String(h.token || ""), type: String(h.type || "").toLowerCase() === "wiki" ? String(h.space_id || "") : String(h.type || "") })) };
 }
 async function fsTWikiSpaces(cx) {
   if (!feishuHasEnv(cx.env)) return { ok: false, text: FS_NOFS };
@@ -9540,7 +9540,13 @@ async function fsTWikiCreate(cx, a) {
   if (!title) return { ok: false, text: "缺少 title（页面标题）：没说就按内容起一个。" };
   const md = String(a.content || "").trim();
   if (!md) return { ok: false, text: "content 是空的：这次没给正文，没建。正文由你写好再调；没有正文就直接告诉用户“正文是空的，我没法建”。" };
-  const body = { obj_type: "docx", node_type: "origin", title }; if (a.parent_node_token) body.parent_node_token = String(a.parent_node_token);
+  const body = { obj_type: "docx", node_type: "origin", title };
+  if (a.parent_node_token) {
+    const parentToken = String(a.parent_node_token).trim();
+    const parentAuthorized = Array.isArray(cx.resourceRefs) && cx.resourceRefs.some((ref) => ref && ref.kind === "wiki_node" && ref.token === parentToken && String(ref.type || "") === sid);
+    if (!parentAuthorized) return { ok: false, text: "父页面不属于本轮已选择的知识库，或未从知识库搜索结果中选定；已拒绝创建。" };
+    body.parent_node_token = parentToken;
+  }
   const r = await fsApi(cx.env, "POST", "/open-apis/wiki/v2/spaces/" + encodeURIComponent(sid) + "/nodes", body), n = r.ok && r.data && r.data.node;
   if (!n) {      // v99l：按飞书错误码说实话，不把权限问题说成“没加入”
     const c = Number(r.code), why = (c === 99991679 || c === 99991672) ? "应用在开放平台里没开 Wiki / 文档权限：到 权限管理 开通 wiki:wiki、docx:document 并发布版本后重试。" : "没建成，接口返回了真实原因（见括号内）。常见三种可能：①应用没开 Wiki / 文档权限；②应用还不是这个知识库的成员（设置 → 成员管理 加为可编辑）；③space_id 不对（先 list_wiki_spaces 现查一次）。";
@@ -10280,7 +10286,8 @@ function fsToolPolicyCheck(tool, args, cx, mode) {
   const requiredResources = [];
   const hasResource = (kind, token, type) => {
     if (token == null || String(token).trim() === "") return false;
-    const reason = tool.name === "create_wiki_page" ? "wiki_space_not_selected_from_server_snapshot"
+    const reason = tool.name === "create_wiki_page" && kind === "wiki_space" ? "wiki_space_not_selected_from_server_snapshot"
+      : tool.name === "create_wiki_page" && kind === "wiki_node" ? "wiki_parent_not_selected_from_same_space"
       : tool.name === "delete_calendar_event" ? "calendar_event_not_selected_from_current_session"
       : ["create_group", "add_to_group"].includes(tool.name) && kind === "feishu_user" ? "group_member_not_selected_from_server_directory"
       : ["write_tables", "clear_tables"].includes(tool.name) ? "bitable_table_not_selected_from_current_session"
@@ -10291,8 +10298,13 @@ function fsToolPolicyCheck(tool, args, cx, mode) {
     requiredResources.push({ kind, token: String(token), ...(type == null ? {} : { type: String(type) }), reason });
     return true;
   };
-  if (tool.name === "create_wiki_page" && !hasResource("wiki_space", String(args.space_id == null ? "" : args.space_id).trim())) {
-    return { ok: false, reason: "wiki_space_not_selected_from_server_snapshot" };
+  if (tool.name === "create_wiki_page") {
+    const spaceId = String(args.space_id == null ? "" : args.space_id).trim();
+    if (!hasResource("wiki_space", spaceId)) return { ok: false, reason: "wiki_space_not_selected_from_server_snapshot" };
+    const parentToken = String(args.parent_node_token == null ? "" : args.parent_node_token).trim();
+    if (parentToken && !hasResource("wiki_node", parentToken, spaceId)) {
+      return { ok: false, reason: "wiki_parent_not_selected_from_same_space" };
+    }
   }
   if (tool.name === "delete_calendar_event") {
     const ids = [...(args.event_id ? [args.event_id] : []), ...(Array.isArray(args.event_ids) ? args.event_ids : [])].map((x) => String(x == null ? "" : x).trim()).filter(Boolean);
