@@ -201,3 +201,9 @@ Before closing:
 - Run `47397012397` on SHA `b178584c291f61d8cdcf4f80190c7be5f2c8702f`: L1 had 914 tests, 899 passed and 15 failed. The failures were merge tests still submitting the pre-task-binding request shape without `task_id`; the current Workbench UI already sends `activeBranchRecord.task_id`, so these fixtures did not represent the live request contract.
 - Updated merge fixtures to carry the persisted task ID and owner/repo/ref checkpoint. Added an explicit unbound-legacy merge rejection test; taskless legacy discard remains separately scoped to the user's server-owned branch record. No frontend code change was required because the UI merge request already includes `task_id`.
 - Exact-head L1 revalidation is pending. No Build, installation, Preview, deployment or production operation ran.
+
+## 2026-12-05 — Workbench item-3 handoff checkpoint
+
+Continue only on PR #399 branch `audit/tool-policy-task-scope-20261203`. Keep PR #399 Draft and do not merge or touch main. The code/test SHA `f99272dc24bf48bd9454ebcc3250d62a6f7d8583` has exact L1 evidence Run `47404390332`: 923/923 passed. The fixes cover FSP-046–050, TSP-023–025, and TOOL-POLICY-015: minute URL/token binding, persisted task-manifest/checkpoint path enforcement before workflow dispatch, and routing Workbench GitHub file reads/writes through `codeGhApi`.
+
+**Item 3 is not closed.** L3 is required for `worker.js` changes but was skipped by manual dispatch because the frozen `test-project.yml` restricts manual L3 to `code/workbench-acceptance-phase1-20261128`. L4 is not required for this server-only change. Do not trigger Build, dependency installation, Cloudflare Preview, Worker deployment, or production operations. Before further edits, read the current status and exact remaining gates in `WORKBENCH-HARD-CONSTRAINT-AUDIT.md` and `docs/TOOL-POLICY-TASK-SCOPE-FOLLOWUP.md`. Do not repeat fixed work absent a reproducible regression or new security gap.
