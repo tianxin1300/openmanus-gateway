@@ -17,7 +17,7 @@ function loadOverview() {
   const guardEnd = worker.indexOf('function codePushGuard(', guardStart);
   assert.ok(allowStart >= 0 && allowEnd > allowStart);
   assert.ok(guardStart >= 0 && guardEnd > guardStart);
-  const sandbox = { Set, Map, String, JSON, RegExp, Object, Array, codeRepoReadAccess: async (env, user, repo) => user === 'owner' && String(env.CODE_REPOS || '').split(',').map(x => x.trim().toLowerCase()).includes(String(repo).toLowerCase()) ? { ok: true } : { ok: false, status: 403 }, getKeys: value => String(value || '').split(',').map(item => item.trim()).filter(Boolean) };
+  const sandbox = { Set, Map, String, JSON, RegExp, Object, Array, sameStr: (a, b) => String(a).toLowerCase() === String(b).toLowerCase(), codeRepoReadAccess: async (env, user, repo) => user === 'owner' && String(env.CODE_REPOS || '').split(',').map(x => x.trim().toLowerCase()).includes(String(repo).toLowerCase()) ? { ok: true } : { ok: false, status: 403 }, getKeys: value => String(value || '').split(',').map(item => item.trim()).filter(Boolean) };
   vm.runInNewContext(
     worker.slice(allowStart, allowEnd) +
     worker.slice(guardStart, guardEnd) +
