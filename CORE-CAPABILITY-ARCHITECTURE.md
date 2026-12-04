@@ -235,7 +235,7 @@ P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 
 | 维度 | 对应主路线/既有账本 | 当前状态 | 已有证据 | 尚未核销的关键缺口 |
 |---|---|---|---|---|
-| P0-X1 Actions 执行治理 | P0 / Workflow Engine / 硬约束 8、10 | 部分完成 | PR #420 已合并：Relay 对同 SHA 活动 run 去重（Run 47246908477）；PR #421 已合并：冻结期间减少无效自动 runner（Run 47247334260）；PR #422 已合并：全仓安装冻结 inventory（Run 47248167799，merge SHA `eacd9d5b2b676d5cc074c38b5b18b3b186214c9d`）。PR #425 已合并（merge SHA `324861792129c31280dcd2e218af595a506642a2`）：移除 `apply-v105.yml` 的 main push 自触发与直接 main 写入；诊断脚本只生成报告，不再提交/推送，也不再执行安装依赖型 npm build；工作流仅在 main 手动触发、在隔离分支生成候选 PR，并通过受控 Relay 派发 `test-project`。精确 head `a1a28f5ab910e4b238cee64ea59caaa73a6309a2` 的 Run 47256277650 中依赖无关 Node 测试与 build checks 成功，Pages Preview 成功；浏览器/GitHub API E2E 按全局安装冻结跳过。 | 尚未证明所有 Actions 入口均无重复派发、无无效 runner、无取消后子任务启动；仍需按 workflow 逐项核对。PR #425 的工作流尚未在合并后的 main 上实际手动 dispatch 验证；其自动创建 PR 后的 Relay 派发路径已纳入静态回归测试，但真实运行闭环仍待首次运行证据。 |
+| P0-X1 Actions 执行治理 | P0 / Workflow Engine / 硬约束 8、10 | 部分完成 | PR #420 已合并：Relay 对同 SHA 活动 run 去重（Run 47246908477）；PR #421 已合并：冻结期间减少无效自动 runner（Run 47247334260）；PR #422 已合并：全仓安装冻结 inventory（Run 47248167799，merge SHA `eacd9d5b2b676d5cc074c38b5b18b3b186214c9d`）。PR #425 已合并（merge SHA `324861792129c31280dcd2e218af595a506642a2`）：移除 `apply-v105.yml` 的 main push 自触发与直接 main 写入；诊断脚本只生成报告，不再提交/推送，也不再执行安装依赖型 npm build。合并后通过 PR #77 评论 `/dispatch {"workflow":"test-project.yml","ref":"main","inputs":{}}`（comment ID `7399845349`）真实触发 Relay Run `47257681783`；Relay 日志确认 GitHub API HTTP 204；目标 `test-project` Run `47257702595` 的 event=`workflow_dispatch`、head SHA=`acc2589327f735bdab445d8029b458509a782471`，823/823 Node tests、dependency-free build 成功；安装冻结状态 job 与 browser/GitHub API E2E 按冻结策略 skipped。 | 尚未在合并后的 main 上实际手动 dispatch `apply-v105.yml` 本身，因此其自动生成候选 PR 后续触发 Relay 的完整链路仍未真实跑通；不得用独立 Relay 冒烟代替这一步。另发现 `.github/workflows/workbench-e2e-manual-trigger.yml` 仍持有 `actions:write` 并直接 dispatch `test-project.yml`，但输入严格限定到唯一固定验收分支；它绕过 Relay 去重，需先确认是否属于冻结工作流，再决定是否改造。全仓其他 Actions 入口仍需继续核对。 |
 | P0-X2 依赖与基础设施解耦 | P0 工程保障 / Model & Runtime Gateway / Workflow Engine | 部分完成 | main 有全局安装冻结与依赖安装 inventory 门禁；允许在冻结期间继续做不依赖安装的 Node/静态工作。 | 可替换 Adapter/Mock 的业务覆盖面、各模块离线开发能力和最终真实基础设施接入矩阵仍需代码盘点；PR #407 的补充规范尚未合并。 |
 | P0-X3 统一任务生命周期 | P0 / P1 Orchestrator / Workflow Engine / AgentOS UCK | 部分完成 | main 已有 task_id、任务阶段、父子工作流关联、Manifest、checkpoint 与任务历史测试；CORE 本文件已有 UEAP 契约。PR #403 当前 SHA `8de7055b4c436485aaa27c9be2873a0f719db188` 的 Run 47250283628 快速测试与 build 成功。 | UEAP 尚未证明所有入口接入；Issue/Cron、模型调用、Workbench 与外部工具的 task/actor/correlation/deadline/recovery 仍有未统一路径。PR #403 的真实 Local Worker E2E 受全局安装冻结阻断。 |
 | P0-X4 权限与安全边界 | P0 强制门槛 / Trust & Governance / 硬约束 3、7、8 | 部分完成 | PR #385 已合并，main 已有工具 Capability/身份与参数门禁；Manifest、allowed_paths 和工作台写操作保护已有专属测试。 | 任务级 repo/ref/path/network scope、一次性高影响审批、全入口反绕过及秘密输出面闭环仍未全部核销。PR #399 是任务范围绑定候选，当前仍为 Draft；其精确 head 的 test-project Run 47151601541 已完成 839/839 Node tests、Build、Pages Preview、四设备 Playwright、GitHub lifecycle 与 Workbench merge transaction；但 Cloudflare Workers Git 集成另有 Worker build failed / Not deployed 记录，因此不能声称 Worker Preview 已验收，也不能据此直接合并。 |
@@ -254,7 +254,7 @@ P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 
 ### 15.4 本次证据边界
 
-- main 基线（PR #425 合并后）：`324861792129c31280dcd2e218af595a506642a2`。
+- main 基线（PR #426 文档合并后）：`acc2589327f735bdab445d8029b458509a782471`。
 - PR #420：合并；Run `47246908477`，Node/Build 成功；Browser/GitHub API E2E 按冻结策略跳过。
 - PR #421：合并；Run `47247334260`，Node/Build 成功；Browser/GitHub API E2E 按冻结策略跳过。
 - PR #422：合并；Run `47248167799`，820/820 Node tests、Build 成功；Browser/GitHub API E2E 按冻结策略跳过。
@@ -263,5 +263,5 @@ P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 - PR #407：当前 head `77395fe9b6848305d10849044fb5727e88d68333`；文档分支尚未合并。
 - PR #399：当前 head `f26822392bc19d2aeef6d7c0ca03a99cd3467629`；test-project Run `47151601541` 精确匹配该 SHA，839/839 Node tests、0 fail、0 skipped；Build、Pages Preview、四设备 Playwright、GitHub lifecycle、Workbench merge transaction 均 success。Cloudflare Workers Git 集成另有 Worker build failed / Not deployed 评论；因此 Worker Preview 仍未通过，不能把 Pages/Actions 通过外推为 Worker 真实运行通过。
 - 上述 run 仅证明各自精确 SHA 和所执行的测试范围；不能跨 SHA、跨环境或跨测试层级互相替代。
-- P0-X1 整改记录：PR #425 已把 `apply-v105.yml` 改为 main 上手动触发、隔离分支生成候选 PR、受控 Relay 派发标准验证；`diag_v110.py` 不再执行 git commit/push，也不再运行 `npm run build`。PR #425 的精确 head 测试与 Pages Preview 通过并已合并，但尚未在合并后的 main 上实际手动 dispatch 验证自动生成 PR/Relay 派发，因此只核销“直接 main 写入旁路已移除”，不核销整个 Actions 执行治理维度。
+- P0-X1 整改记录：PR #425 已把 `apply-v105.yml` 改为 main 上手动触发、隔离分支生成候选 PR、受控 Relay 派发标准验证；`diag_v110.py` 不再执行 git commit/push，也不再运行 `npm run build`。PR #425 合并后，独立 Relay 冒烟已真实通过：comment `7399845349` → Relay Run `47257681783`（日志确认 HTTP 204）→ test-project Run `47257702595`（823/823 tests、dependency-free build成功；E2E按冻结策略跳过）。这证明 Relay 和目标 workflow_dispatch 的独立链路可用，但不等于 apply-v105 本身已经运行；后者首次合并后手动 dispatch 仍待核验。只核销“直接 main 写入旁路已移除”和“Relay独立派发链路冒烟通过”，不核销整个 Actions 执行治理维度。
 
