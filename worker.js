@@ -9979,7 +9979,7 @@ function fsToolPolicyCheck(tool, args, cx, mode) {
     x && x.kind === kind && x.token === String(token) &&
     (!type || !x.type || String(x.type).toLowerCase() === String(type).toLowerCase())
   );
-  if (tool.name === "create_wiki_page" && !hasResource("wiki_space", fsWikiSid(args.space_id))) {
+  if (tool.name === "create_wiki_page" && !hasResource("wiki_space", String(args.space_id == null ? "" : args.space_id).trim())) {
     return { ok: false, reason: "wiki_space_not_selected_from_server_snapshot" };
   }
   if (["read_drive_file", "delete_drive_file", "my_drive"].includes(tool.name)) {
