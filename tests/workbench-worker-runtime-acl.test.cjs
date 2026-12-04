@@ -1,0 +1,92 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+test('TSP-050: actual Worker fetch enforces owner/default-deny/grant/revoke and ACL KV outage before GitHub I/O', async () => {
+  const { default: worker } = await import('../worker.js');
+  const data = new Map([
+    ['token:owner-token', 'owner'],
+    ['token:guest-token', 'guest']
+  ]);
+  let failAclRead = false;
+  const kv = {
+    async get(key, type) {
+      if (failAclRead && String(key).startsWith('code:repo-acl:')) throw new Error('ACL KV unavailable');
+      const value = data.get(String(key));
+      if (value == null) return null;
+      return type === 'json' ? JSON.parse(String(value)) : value;
+    },
+    async put(key, value) { data.set(String(key), String(value)); },
+    async delete(key) { data.delete(String(key)); },
+    async list({ prefix = '' } = {}) {
+      return { keys: [...data.keys()].filter(key => key.startsWith(prefix)).map(name => ({ name })) };
+    }
+  };
+  const env = { KV: kv, CODE_OWNER: 'owner', CODE_REPOS: 'owner/app', GH_PAT: 'test-only' };
+  const originalFetch = globalThis.fetch;
+  let githubCalls = 0;
+  globalThis.fetch = async input => {
+    githubCalls++;
+    const url = String(input);
+    if (url.includes('/contents/')) {
+      return new Response(JSON.stringify({
+        type: 'file', content: Buffer.from('hello').toString('base64'), sha: 'abc123', size: 5
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.includes('/git/trees/')) {
+      return new Response(JSON.stringify({ sha: 'tree-sha', tree: [] }), {
+        status: 200, headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    return new Response(JSON.stringify({ message: 'unexpected GitHub request' }), {
+      status: 404, headers: { 'Content-Type': 'application/json' }
+    });
+  };
+  const request = (path, token, method = 'GET', body = null) => new Request('https://worker.test' + path, {
+    method,
+    headers: {
+      Authorization: 'Bearer ' + token,
+      ...(body ? { 'Content-Type': 'application/json' } : {})
+    },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  });
+  const call = async (path, token, method = 'GET', body = null) => worker.fetch(request(path, token, method, body), env, {});
+  try {
+    const guestDenied = await call('/api/code/file?repo=owner%2Fapp&path=README.md&ref=main', 'guest-token');
+    assert.equal(guestDenied.status, 403);
+    assert.equal(githubCalls, 0, 'default-denied user must be rejected before GitHub I/O');
+
+    const ownerRead = await call('/api/code/file?repo=owner%2Fapp&path=README.md&ref=main', 'owner-token');
+    assert.equal(ownerRead.status, 200);
+    assert.equal((await ownerRead.json()).content, 'hello');
+    assert.equal(githubCalls, 1, 'CODE_OWNER may read the allowlisted repository');
+
+    const grant = await call('/api/code/repo-acl', 'owner-token', 'PUT', {
+      user: 'guest', repo: 'owner/app', permission: 'read'
+    });
+    assert.equal(grant.status, 200);
+
+    const guestAllowed = await call('/api/code/file?repo=owner%2Fapp&path=README.md&ref=main', 'guest-token');
+    assert.equal(guestAllowed.status, 200);
+    assert.equal((await guestAllowed.json()).content, 'hello');
+    assert.equal(githubCalls, 2);
+
+    const guestGrantAttempt = await call('/api/code/repo-acl', 'guest-token', 'PUT', {
+      user: 'guest-2', repo: 'owner/app', permission: 'read'
+    });
+    assert.equal(guestGrantAttempt.status, 403, 'non-owner cannot grant access');
+
+    const revoke = await call('/api/code/repo-acl?user=guest&repo=owner%2Fapp', 'owner-token', 'DELETE');
+    assert.equal(revoke.status, 200);
+    const revokedRead = await call('/api/code/file?repo=owner%2Fapp&path=README.md&ref=main', 'guest-token');
+    assert.equal(revokedRead.status, 403);
+    assert.equal(githubCalls, 2, 'revoked user must not reach GitHub');
+
+    failAclRead = true;
+    const unavailable = await call('/api/code/file?repo=owner%2Fapp&path=README.md&ref=main', 'guest-token');
+    assert.equal(unavailable.status, 503, 'ACL KV read failure is not treated as an absent grant');
+    assert.equal(githubCalls, 2, 'ACL KV outage must fail closed before GitHub I/O');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
