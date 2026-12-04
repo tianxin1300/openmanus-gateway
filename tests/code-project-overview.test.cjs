@@ -167,6 +167,8 @@ function projectTaskHarness(overrides = {}) {
     codePreferencesPrompt: () => '',
     codePathProtected: path => String(path).startsWith('.env'),
     codePushGuard: () => '',
+    codeWorkbenchPolicyEvaluate: input => { calls.push(['policy', input]); return overrides.policy || { ok: true }; },
+    codeCreateTempBranch: async () => { calls.push(['branch.create']); return { ok: true, branch: 'code/test', base: 'main', sha: 'a'.repeat(40) }; },
     codeGetFile: async (_env, repo, path, ref) => {
       calls.push(['read.file', repo, path, ref]);
       return { ok: true, exists: true, sha: 'a'.repeat(40), text: 'export const value = 1;\n' };
@@ -238,4 +240,22 @@ test('P2-OVERVIEW-009: incomplete overview or failed KV persistence stops before
   assert.equal(kvResult.ok, false);
   assert.match(kvResult.reply, /项目全景文件写入 KV 失败/);
   assert.equal(failedKV.calls.some(call => call[0] === 'model'), false);
+});
+
+
+test('P2-OVERVIEW-010: AI project task refuses branch creation when unified task policy denies', async () => {
+  const h = projectTaskHarness({ policy: { ok: false, reason: 'workbench_task_scope_incomplete' } });
+  const result = await h.invoke(
+    h.env, 'user-1',
+    { names: ['Demo'], repo: 'owner/app', files: ['src/main.js'] },
+    'Please update src/main.js after understanding the project',
+    [], false, 'task-project-context-policy-deny'
+  );
+  assert.equal(result.ok, false);
+  assert.match(result.reply, /统一策略拒绝创建代码临时分支/);
+  const policy = h.calls.find(call => call[0] === 'policy');
+  assert.equal(policy[1].operation, 'workbench.branch.create');
+  assert.equal(policy[1].allowUnpersistedTask, true);
+  assert.equal(h.calls.some(call => call[0] === 'model'), false);
+  assert.equal(h.calls.some(call => call[0] === 'branch.create'), false);
 });
