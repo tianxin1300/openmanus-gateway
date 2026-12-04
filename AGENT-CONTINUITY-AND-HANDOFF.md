@@ -213,3 +213,7 @@ Continue only on PR #399 branch `audit/tool-policy-task-scope-20261203`. Keep PR
 On `audit/tool-policy-task-scope-20261203`, fixed the public URL reader and screenshot connector redirect-follow gaps. `readPage` validates every manual redirect hop and stops unsafe chains before Jina fallback; screenshot title preflight validates each hop and delegates only the final validated public URL. Shared host guard covers private/reserved IPv4 and local IPv6 ranges. Tests TSP-026–029 passed in Run `47407300977`, exact code/test SHA `7631a8a1655df2db804bdc7fa744bae9169ddf40`: **927/927 L1 PASS**.
 
 L2 NOT_REQUIRED; L3 remains required for `worker.js` and was skipped by manual dispatch; L4 not selected. DNS rebinding and third-party screenshot-provider fetch behavior remain unproven/residual. No Build/install/Preview/deploy/production operations. Keep PR #399 Draft, do not merge. Continue remaining cross-entry-point/resource-ownership review and required L3 evidence. Do not repeat fixed tests unless a regression appears.
+
+## 2026-12-05 — FS_TOOLS resource gates cross-check
+
+Do not repeat the Bitable/chat/group work: exact table_id+app_token claims and write/clear gates are covered by FSP-032/033; chat/group and member resource claims by FSP-026 and FSP-034–037; ask/translate shared provider transport by FSP-031 and MODEL-PROVIDER-004. These are L1/unit-level only. Remaining item-3 work is isolated Worker runtime/L3 evidence and explicit DNS-rebinding / third-party screenshot-provider residual review. Item 3 remains OPEN; PR #399 stays Draft.
