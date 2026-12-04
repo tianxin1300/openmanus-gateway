@@ -241,3 +241,18 @@ Current PR #399 code/test SHA: `0ecf337d34e6fa698b77168d84e7f5c5ab15e20d`.
 - Do not run Build/install/Preview/Worker deployment/production operations.
 
 Next work is limited to the remaining actual item-3 gaps: connection-time DNS rebinding/egress enforcement, Microlink/thum.io provider-side fetch assurance, and real isolated Cloudflare Worker runtime bypass evidence. These residuals do not block independent L0/L1 work. Item 3 remains OPEN; PR #399 stays Draft/unmerged.
+
+
+## 2026-12-05 — latest code/test handoff (supersedes 0ecf337d)
+
+Latest tested code/test SHA: `364c85f89fbb0433c400572183474f7c487bdf44`.
+
+- L1 [Run 47435022803](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47435022803): **949/949 PASS**.
+- L2: `NOT_REQUIRED`.
+- L3 [Run 47435149843](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47435149843): **PASS** for GitHub lifecycle and Workbench merge transaction, including full merge, CAS rejection, competing-commit preservation, and cleanup.
+- L4: `SKIPPED`.
+- L3 branch `code/workbench-acceptance-phase1-20261128` restored to `7631a8a1655df2db804bdc7fa744bae9169ddf40`.
+- AI `codeProject()` now has unified policy gates before branch creation and each staged file write. Do not repeat TASK-MANIFEST-06/P2-OVERVIEW-010 or TOOL-SCHEMA-001..005/TSP-030..034 absent regression.
+- No install/Build/Preview/Worker deployment/production operation.
+
+Remaining work: establish connection-time DNS rebinding/egress enforcement, verify or disable provider-side screenshot fetch behavior, and obtain real isolated Cloudflare Worker runtime bypass evidence. Cloudflare VPC `cf1:network` Gateway egress is a research candidate only; not configured and not accepted as a security PASS. Item 3 remains OPEN; PR #399 remains Draft/unmerged.
