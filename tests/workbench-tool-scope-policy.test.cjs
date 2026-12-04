@@ -1321,7 +1321,7 @@ test('TSP-032: an absent KV binding is an expected isolated environment and does
     codeNewTaskId: () => 'task-generated123',
     workbenchPolicyDecision: () => ({ ok: true, scope: { access: 'write' } })
   };
-  vm.runInNewContext(source + '\\nglobalThis.resolve = codeWorkflowContext;', sandbox);
+  vm.runInNewContext(source + String.fromCharCode(10) + 'globalThis.resolve = codeWorkflowContext;', sandbox);
   const result = await sandbox.resolve({}, 'user-1', { repo: 'owner/repo', ref: 'code/legacy-branch' });
   assert.equal(result.ok, true);
   assert.equal(result.task_id, 'task-generated123');
@@ -1338,7 +1338,7 @@ test('TSP-033: an explicit task binding still requires persisted task state when
     workbenchPolicyDecision: () => ({ ok: true, scope: { access: 'write' } }),
     codeTaskLoad: async () => null
   };
-  vm.runInNewContext(source + '\\nglobalThis.resolve = codeWorkflowContext;', sandbox);
+  vm.runInNewContext(source + String.fromCharCode(10) + 'globalThis.resolve = codeWorkflowContext;', sandbox);
   const result = await sandbox.resolve({}, 'user-1', { repo: 'owner/repo', ref: 'code/task-branch', task_id: 'task-abcdefgh1234' });
   assert.equal(result.ok, false);
   assert.equal(result.status, 403);
