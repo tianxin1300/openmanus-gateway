@@ -3967,6 +3967,39 @@ const T = (ms) => AbortSignal.timeout(ms);
 // ---- v25 飞书：只走 open.feishu.cn 开放接口，绝不用通用 fetch 去抓 my.feishu.cn 页面（会被平台拦：Access denied due to platform policy）----
 const FEISHU_HOST_RE = /(^|\.)(feishu\.cn|larksuite\.com)$/i;
 const feishuBase = (host) => /larksuite\.com$/i.test(host) ? "https://open.larksuite.com" : "https://open.feishu.cn";
+const FEISHU_API_ORIGINS = new Set(["https://open.feishu.cn", "https://open.larksuite.com"]);
+function fsFeishuUrl(base, path) {
+  const root = new URL(String(base || ""));
+  const target = new URL(String(path || ""), root);
+  if (!FEISHU_API_ORIGINS.has(root.origin) || target.origin !== root.origin ||
+      target.protocol !== "https:" || target.username || target.password ||
+      !target.pathname.startsWith("/open-apis/")) {
+    throw new Error("Feishu request blocked by origin/path policy");
+  }
+  return target.toString();
+}
+function fsFeishuFetch(base, path, init) {
+  return fetch(fsFeishuUrl(base, path), { ...(init || {}), redirect: "error" });
+}
+const FS_EXTERNAL_API_RULES = [
+  ["https://api.tavily.com", /^\/search$/],
+  ["https://api.search.brave.com", /^\/res\/v1\/web\/search$/],
+  ["https://api.exa.ai", /^\/search$/],
+  ["https://google.serper.dev", /^\/search$/],
+  ["https://fanyi-api.baidu.com", /^\/api\/trans\/vip\/translate$/],
+  ["https://openapi.youdao.com", /^\/api$/]
+];
+function fsExternalUrl(raw) {
+  const target = new URL(String(raw || ""));
+  const allowed = FS_EXTERNAL_API_RULES.some(([origin, path]) => target.origin === origin && path.test(target.pathname));
+  if (target.protocol !== "https:" || target.username || target.password || !allowed) {
+    throw new Error("External API request blocked by host/path policy");
+  }
+  return target.toString();
+}
+function fsExternalFetch(url, init) {
+  return fetch(fsExternalUrl(url), { ...(init || {}), redirect: "error" });
+}
 // 识别链接：feishu.cn / my.feishu.cn / xxx.feishu.cn 的 /docx/ 和 /wiki/；doc_token 取 /docx/ 后面那一段，?from=from_copylink、#锚点 自动丢掉
 function feishuParse(raw) {
   let u; try { u = new URL(String(raw || "").trim()); } catch { return null; }
@@ -4002,7 +4035,7 @@ async function feishuCall(env, base, p, init) {
   for (let i = 0; i < 2; i++) {
     const a = await feishuToken(env, base, i > 0);
     if (a.err) return { a };
-    const r = await fetch(base + p, { method: (init && init.method) || "GET", body: init && init.body, headers: { Authorization: "Bearer " + a.tok, ...(init && init.body ? { "Content-Type": "application/json; charset=utf-8" } : {}) }, signal: T(12000) });
+    const r = await fsFeishuFetch(base, p, { method: (init && init.method) || "GET", body: init && init.body, headers: { Authorization: "Bearer " + a.tok, ...(init && init.body ? { "Content-Type": "application/json; charset=utf-8" } : {}) }, signal: T(12000) });
     const j = fsJsonLossless(await r.text().catch(() => ""), { code: -1, msg: "状态 " + r.status });
     if (i === 0 && [99991663, 99991661, 99991668].includes(j.code)) { FS_TOK.delete("feishu:tat:" + base); if (env.KV) { try { await env.KV.delete("feishu:tat:" + base); } catch {} } continue; }
     return { a, j, status: r.status };
@@ -5594,7 +5627,7 @@ function weatherDirectReply(r) {
 const cAgo = (ms) => { const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 1 ? "刚刚" : m < 60 ? m + " 分钟前" : m < 1440 ? Math.floor(m / 60) + " 小时前" : Math.floor(m / 1440) + " 天前"; };
 async function tavilyNewsList(query, env, max = 8) {
   const key = String(env && env.TAVILY_KEY || "").trim(); if (!key) throw new ConnErr("没配置 TAVILY_KEY，新闻只走 Tavily 新闻模式，已跳过", 500);
-  const r = await fetch("https://api.tavily.com/search", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + key }, body: JSON.stringify({ query: cCl(query, 300), topic: "news", time_range: "day", max_results: 20, search_depth: "basic", include_answer: false }), signal: T(10000) });
+  const r = await fsExternalFetch("https://api.tavily.com/search", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + key }, body: JSON.stringify({ query: cCl(query, 300), topic: "news", time_range: "day", max_results: 20, search_depth: "basic", include_answer: false }), signal: T(10000) });
   const j = await r.json().catch(() => null); if (!r.ok || !j) throw new ConnErr("Tavily 新闻返回 " + r.status, r.status);
   const now = Date.now();
   return (j.results || []).filter((x) => x && x.url && x.title).map((x) => ({ x, ts: Date.parse(x.published_date || "") })).filter((o) => Number.isFinite(o.ts) && now - o.ts <= 24 * 3600e3).sort((a, b) => b.ts - a.ts).slice(0, max)
@@ -5870,25 +5903,25 @@ const CONN_GROUPS = [
 // v72：Tavily（AI 搜索，TAVILY_KEY）/ Brave Search（BRAVE_KEY）/ Marginalia（免 key）。没配 key 的两个自动跳过，不报错
 async function cTavily(q, env) {
   const key = String(env && env.TAVILY_KEY || "").trim(); if (!key) return { items: [], note: "没配置 TAVILY_KEY，已跳过" };
-  const r = await fetch("https://api.tavily.com/search", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + key }, body: JSON.stringify({ query: cCl(cKw(q), 300), max_results: 6, search_depth: "basic", include_answer: false }), signal: T(10000) });
+  const r = await fsExternalFetch("https://api.tavily.com/search", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + key }, body: JSON.stringify({ query: cCl(cKw(q), 300), max_results: 6, search_depth: "basic", include_answer: false }), signal: T(10000) });
   const j = await r.json().catch(() => null); if (!r.ok || !j) throw new ConnErr("Tavily 返回 " + r.status + (j && (j.detail && (j.detail.error || j.detail) || j.error) ? "：" + cCl(String(j.detail && (j.detail.error || j.detail) || j.error), 80) : ""), r.status);
   return { items: (j.results || []).filter((x) => x.url && x.title).map((x) => ({ title: cDec(x.title), url: x.url, extra: cCl(cStrip(x.content || "", 220), 220), src: "Tavily 搜索" })) };
 }
 async function cBrave(q, env) {
   const key = String(env && env.BRAVE_KEY || "").trim(); if (!key) return { items: [], note: "没配置 BRAVE_KEY，已跳过" };
-  const r = await fetch("https://api.search.brave.com/res/v1/web/search?count=6&q=" + cEu(cCl(cKw(q), 300)), { headers: { Accept: "application/json", "X-Subscription-Token": key }, signal: T(10000) });
+  const r = await fsExternalFetch("https://api.search.brave.com/res/v1/web/search?count=6&q=" + cEu(cCl(cKw(q), 300)), { headers: { Accept: "application/json", "X-Subscription-Token": key }, signal: T(10000) });
   const j = await r.json().catch(() => null); if (!r.ok || !j) throw new ConnErr("Brave 返回 " + r.status, r.status);
   return { items: ((j.web && j.web.results) || []).filter((x) => x.url && x.title).map((x) => ({ title: cDec(cStrip(x.title, 160)), url: x.url, extra: cCl(cStrip(x.description || "", 220), 220), src: "Brave Search" })) };
 }
 async function cExa(q, env) {
   const key = String(env && env.EXA_KEY || "").trim(); if (!key) return { items: [], note: "没配置 EXA_KEY，已跳过" };
-  const r = await fetch("https://api.exa.ai/search", { method: "POST", headers: { "Content-Type": "application/json", "x-api-key": key }, body: JSON.stringify({ query: cCl(cKw(q), 300), numResults: 6, contents: { text: { maxCharacters: 400 } } }), signal: T(12000) });
+  const r = await fsExternalFetch("https://api.exa.ai/search", { method: "POST", headers: { "Content-Type": "application/json", "x-api-key": key }, body: JSON.stringify({ query: cCl(cKw(q), 300), numResults: 6, contents: { text: { maxCharacters: 400 } } }), signal: T(12000) });
   const j = await r.json().catch(() => null); if (!r.ok || !j) throw new ConnErr("Exa 返回 " + r.status, r.status);
   return { items: (j.results || []).filter((x) => x.url).map((x) => ({ title: cDec(x.title || x.url), url: x.url, extra: cCl(cStrip(x.text || "", 220), 220), src: "Exa 搜索" })) };
 }
 async function cSerper(q, env) {
   const key = String(env && env.SERPER_KEY || "").trim(); if (!key) return { items: [], note: "没配置 SERPER_KEY，已跳过" };
-  const r = await fetch("https://google.serper.dev/search", { method: "POST", headers: { "Content-Type": "application/json", "X-API-KEY": key }, body: JSON.stringify({ q: cCl(cKw(q), 300), num: 6, gl: "cn", hl: "zh-cn" }), signal: T(10000) });
+  const r = await fsExternalFetch("https://google.serper.dev/search", { method: "POST", headers: { "Content-Type": "application/json", "X-API-KEY": key }, body: JSON.stringify({ q: cCl(cKw(q), 300), num: 6, gl: "cn", hl: "zh-cn" }), signal: T(10000) });
   const j = await r.json().catch(() => null); if (!r.ok || !j) throw new ConnErr("Serper 返回 " + r.status, r.status);
   return { items: (j.organic || []).filter((x) => x.link && x.title).map((x) => ({ title: cDec(x.title), url: x.link, extra: cCl(cStrip(x.snippet || "", 220), 220), src: "Serper（Google 结果）" })) };
 }
@@ -9015,7 +9048,7 @@ async function fsRaw(env, method, path, init) {      // 取二进制 / 传表单
   const base = FS_OPEN();
   for (let i = 0; i < 2; i++) {
     const a = await feishuToken(env, base, i > 0); if (a.err) return { ok: false, code: -1, msg: a.err };
-    let r; try { r = await fetch(base + path, { method, headers: { Authorization: "Bearer " + a.tok }, body: init && init.body, signal: T((init && init.ms) || 20000) }); }
+    let r; try { r = await fsFeishuFetch(base, path, { method, headers: { Authorization: "Bearer " + a.tok }, body: init && init.body, signal: T((init && init.ms) || 20000) }); }
     catch (e) { return { ok: false, code: -1, msg: e && e.name === "TimeoutError" ? "请求飞书超时" : "请求飞书失败：" + String(e && e.message || e).slice(0, 80) }; }
     const ct = r.headers.get("Content-Type") || "";
     if (!r.ok || /json/i.test(ct)) {
@@ -9476,7 +9509,7 @@ const fsOAuthHost = (env) => String(env.FEISHU_OAUTH_HOST || "https://accounts.f
 const fsOrigin = (env, request) => { try { return String(env.PUBLIC_BASE_URL || (request && new URL(request.url).origin) || "").replace(/\/$/, ""); } catch { return ""; } };
 async function fsOAuthToken(env, body) {      // 授权码换令牌 / 刷新令牌：POST /open-apis/authen/v2/oauth/token（刷新要在授权时带 offline_access；刷新令牌一次性，刷完要立刻存新的）
   try {
-    const r = await fetch(FS_OPEN() + "/open-apis/authen/v2/oauth/token", { method: "POST", headers: { "Content-Type": "application/json; charset=utf-8" }, body: JSON.stringify({ client_id: String(env.FEISHU_APP_ID || "").trim(), client_secret: String(env.FEISHU_APP_SECRET || "").trim(), ...body }), signal: T(15000) });
+    const r = await fsFeishuFetch(FS_OPEN(), "/open-apis/authen/v2/oauth/token", { method: "POST", headers: { "Content-Type": "application/json; charset=utf-8" }, body: JSON.stringify({ client_id: String(env.FEISHU_APP_ID || "").trim(), client_secret: String(env.FEISHU_APP_SECRET || "").trim(), ...body }), signal: T(15000) });
     const j = await r.json().catch(() => ({})), now = Date.now();
     if (!j.access_token) return { ok: false, code: Number(j.code) || -1, msg: String(j.error_description || j.error || j.msg || ("状态 " + r.status)).slice(0, 160) };
     return { ok: true, rec: { access_token: String(j.access_token), expires_at: now + (Number(j.expires_in) || 7200) * 1000, refresh_token: String(j.refresh_token || ""), refresh_expires_at: now + (Number(j.refresh_token_expires_in) || 2592000) * 1000, scope: String(j.scope || "") } };
@@ -9484,7 +9517,7 @@ async function fsOAuthToken(env, body) {      // 授权码换令牌 / 刷新令�
 }
 async function fsUApi(env, tok, method, path, body) {
   try {
-    const r = await fetch(FS_OPEN() + path, { method, headers: { Authorization: "Bearer " + tok, ...(body ? { "Content-Type": "application/json; charset=utf-8" } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: T(15000) });
+    const r = await fsFeishuFetch(FS_OPEN(), path, { method, headers: { Authorization: "Bearer " + tok, ...(body ? { "Content-Type": "application/json; charset=utf-8" } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: T(15000) });
     const j = fsJsonLossless(await r.text().catch(() => ""), {});
     if (j.code === 0) return { ok: true, data: j.data };
     return { ok: false, code: j.code != null ? Number(j.code) : -1, msg: String(j.msg || ("状态 " + r.status)).slice(0, 160), raw: j };
@@ -9606,7 +9639,7 @@ async function fsTMyDrive(cx, a) {
   if (type === "wiki") { const w = await u.call("GET", "/open-apis/wiki/v2/spaces/get_node?token=" + encodeURIComponent(tok)); if (!w.ok) return await fsUFail(cx, "drive", u, w, "读知识库页面"); const n = (w.data && w.data.node) || {}; if (n.obj_type !== "docx") return { ok: false, text: "这个知识库页面类型是 " + (n.obj_type || "未知") + "，目前只能读 docx。" }; id = n.obj_token; title = title || String(n.title || ""); }
   if (type === "docx" || type === "wiki") { const d = await u.call("GET", "/open-apis/docx/v1/documents/" + encodeURIComponent(id) + "/raw_content"); if (!d.ok) return await fsUFail(cx, "drive", u, d, "读文档"); const c = String(d.data && d.data.content || ""); return { ok: true, keep: 8000, text: "文档「" + title + "」" + (c.length > 8000 ? "（只取前 8000 字，未全量精读）" : "") + "：\n" + c.slice(0, 8000) }; }
   if (type && type !== "file") return { ok: false, text: "这个类型（" + fsTypeCn(type) + "）暂时读不了内容：能读 docx / 知识库页面 / Word / PDF / Excel / 文本文件。" };
-  let r; try { r = await fetch(FS_OPEN() + "/open-apis/drive/v1/files/" + encodeURIComponent(tok) + "/download", { headers: { Authorization: "Bearer " + u.tok() }, signal: T(25000) }); } catch (e) { return { ok: false, text: "下载失败：" + String(e && e.message || e).slice(0, 80) }; }
+  let r; try { r = await fsFeishuFetch(FS_OPEN(), "/open-apis/drive/v1/files/" + encodeURIComponent(tok) + "/download", { headers: { Authorization: "Bearer " + u.tok() }, signal: T(25000) }); } catch (e) { return { ok: false, text: "下载失败：" + String(e && e.message || e).slice(0, 80) }; }
   if (!r.ok || /json/i.test(r.headers.get("Content-Type") || "")) { const j = await r.json().catch(() => ({})); return await fsUFail(cx, "drive", u, { ok: false, code: Number(j.code) || -1, msg: j.msg || "状态 " + r.status, reauth: FS_UTOK_BAD.has(Number(j.code)) || FS_UTOK_SCOPE.has(Number(j.code)) }, "下载文件"); }
   const buf = await r.arrayBuffer(); if (buf.byteLength > FILE_MAX) return { ok: false, text: "文件超过 " + fmtSize(FILE_MAX) + "，读不了。" };
   const cd = r.headers.get("Content-Disposition") || "", m1 = /filename\*=UTF-8''([^;]+)/i.exec(cd), m2 = /filename="?([^";]+)"?/i.exec(cd); let fn = title; try { fn = fn || (m1 ? decodeURIComponent(m1[1]) : m2 ? decodeURIComponent(m2[1]) : ""); } catch {}
@@ -9675,7 +9708,7 @@ async function fsChatFileFind(cx, listFallback) {      // → { message_id, file
 async function feishuChatDownload(env, base, messageId, fileKey) {
   for (let i = 0; i < 2; i++) {
     const a = await feishuToken(env, base, i > 0); if (a.err) return { err: a.err };
-    let r; try { r = await fetch(base + "/open-apis/im/v1/messages/" + encodeURIComponent(messageId) + "/resources/" + encodeURIComponent(fileKey) + "?type=file", { headers: { Authorization: "Bearer " + a.tok }, signal: T(25000) }); } catch (e) { return { err: e && e.name === "TimeoutError" ? "聊天接口下载超时" : "聊天接口下载失败：" + String(e && e.message || e).slice(0, 80) }; }
+    let r; try { r = await fsFeishuFetch(base, "/open-apis/im/v1/messages/" + encodeURIComponent(messageId) + "/resources/" + encodeURIComponent(fileKey) + "?type=file", { headers: { Authorization: "Bearer " + a.tok }, signal: T(25000) }); } catch (e) { return { err: e && e.name === "TimeoutError" ? "聊天接口下载超时" : "聊天接口下载失败：" + String(e && e.message || e).slice(0, 80) }; }
     const ct = r.headers.get("Content-Type") || "";
     if (!r.ok || /json/i.test(ct)) {
       const j = await r.json().catch(() => ({}));
