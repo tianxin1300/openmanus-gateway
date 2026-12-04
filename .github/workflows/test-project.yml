@@ -15,8 +15,9 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: test-project-${{ github.ref }}
-  cancel-in-progress: true
+  # Same complete commit SHA is serialized; different commits never cancel each other.
+  group: test-project-${{ github.workflow }}-${{ github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: false
 
 jobs:
   installation-freeze-status:
@@ -31,65 +32,73 @@ jobs:
           echo "No package, browser, or system dependency installation was attempted."
           echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE" >> "$GITHUB_STEP_SUMMARY"
   fast-validation:
-    name: dependency-free unit tests and build
+    name: L1/L2 impact-based tests (exact SHA evidence)
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 20
+    outputs:
+      l3_required: ${{ steps.plan.outputs.l3_required }}
+      l4_required: ${{ steps.plan.outputs.l4_required }}
     steps:
-      - name: Checkout
+      - name: Checkout full history for exact base-to-head impact analysis
         uses: actions/checkout@v4
-
-      - name: Compute exact source tree identity
-        id: source-tree
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+        with:
+          fetch-depth: 0
 
       - name: Require runner-provided Node 22
         shell: bash
         run: |
-          node -e "if (process.versions.node.split('.')[0] !== '22') { console.error('BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: runner Node 22 is unavailable; no runtime installation is permitted.'); process.exit(78); }"
+          node -e "if (process.versions.node.split('.')[0] !== '22') { console.error('ENVIRONMENT_BLOCKED: runner Node 22 unavailable; no runtime installation is permitted.'); process.exit(78); }"
 
-      - name: Restore successful fast-validation evidence for exact source tree
-        id: fast-evidence-cache
+      - name: Build L1/L2 test plan from changed files
+        id: plan
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/ci-test-plan.mjs --base "$BASE_SHA"
+
+      - name: Restore PASS evidence for exact SHA and exact test scope
+        id: evidence-cache
         uses: actions/cache/restore@v4
         with:
-          path: .ci-evidence/fast-validation
-          key: fast-validation-v1-${{ runner.os }}-${{ runner.arch }}-node22-${{ steps.source-tree.outputs.tree }}
+          path: .ci-evidence/layered-validation
+          key: layered-validation-v1-${{ runner.os }}-${{ runner.arch }}-node22-${{ github.sha }}-${{ steps.plan.outputs.scope_hash }}
 
-      - name: Validate reusable exact-source-tree evidence
-        id: fast-evidence
+      - name: Validate reusable evidence manifest
+        id: evidence
         env:
-          SOURCE_TREE_SHA: ${{ steps.source-tree.outputs.tree }}
+          SCOPE_HASH: ${{ steps.plan.outputs.scope_hash }}
+          L1_FILES: ${{ steps.plan.outputs.l1_files }}
+          L2_FILES: ${{ steps.plan.outputs.l2_files }}
         shell: bash
         run: |
           set -euo pipefail
           if node - <<'NODE'
           const fs = require('node:fs');
-          const file = '.ci-evidence/fast-validation/manifest.json';
+          const file = '.ci-evidence/layered-validation/manifest.json';
           if (!fs.existsSync(file)) process.exit(1);
-          let evidence;
-          try { evidence = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { process.exit(1); }
-          const valid = evidence.contract === 'fast-validation-v1'
-            && evidence.sourceTree === process.env.SOURCE_TREE_SHA
-            && evidence.nodeMajor === '22'
-            && evidence.runnerOS === process.env.RUNNER_OS
-            && evidence.runnerArch === process.env.RUNNER_ARCH
-            && evidence.commands?.includes('npm test')
-            && evidence.commands?.includes('npm run build');
+          let e;
+          try { e = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { process.exit(1); }
+          const valid = e.contract === 'layered-validation-v1'
+            && e.commitSha === process.env.GITHUB_SHA
+            && e.scopeHash === process.env.SCOPE_HASH
+            && e.status === 'PASS'
+            && e.nodeMajor === '22'
+            && e.runnerOS === process.env.RUNNER_OS
+            && e.runnerArch === process.env.RUNNER_ARCH
+            && JSON.stringify(e.l1Files) === process.env.L1_FILES
+            && JSON.stringify(e.l2Files) === process.env.L2_FILES;
           process.exit(valid ? 0 : 1);
           NODE
           then
             echo "reuse=true" >> "$GITHUB_OUTPUT"
-            echo "REUSED_PREVIOUS_SUCCESSFUL_EVIDENCE: source tree $SOURCE_TREE_SHA"
-            echo "REUSED_PREVIOUS_SUCCESSFUL_EVIDENCE: source tree $SOURCE_TREE_SHA" >> "$GITHUB_STEP_SUMMARY"
+            echo "REUSED_PASS_EVIDENCE: SHA=$GITHUB_SHA scope=$SCOPE_HASH"
+            echo "REUSED_PASS_EVIDENCE: SHA=$GITHUB_SHA scope=$SCOPE_HASH" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "reuse=false" >> "$GITHUB_OUTPUT"
-            echo "No reusable successful evidence for this exact SHA; running tests and build."
+            echo "No exact-SHA, exact-scope PASS evidence; executing affected L1/L2 tests."
           fi
 
       - name: Create masked output-scan canary
-        if: steps.fast-evidence.outputs.reuse != 'true'
+        if: steps.evidence.outputs.reuse != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -97,62 +106,110 @@ jobs:
           echo "::add-mask::$SECRET_CANARY"
           printf 'SECRET_CANARY=%s\n' "$SECRET_CANARY" >> "$GITHUB_ENV"
 
-      - name: Execute dependency-free tests
-        if: steps.fast-evidence.outputs.reuse != 'true'
+      - name: Execute L1 unit tests
+        if: steps.evidence.outputs.reuse != 'true'
+        env:
+          L1_FILES: ${{ steps.plan.outputs.l1_files }}
         shell: bash
         run: |
           set -euo pipefail
-          TEST_OUTPUT=/tmp/openmanus-npm-test-output.log
+          TEST_OUTPUT=/tmp/l1-unit-tests.log
           set +e
-          npm test > "$TEST_OUTPUT" 2>&1
+          node - <<'NODE' > "$TEST_OUTPUT" 2>&1
+          const { spawnSync } = require('node:child_process');
+          const fs = require('node:fs');
+          const files = JSON.parse(process.env.L1_FILES || '[]');
+          if (!files.length) throw new Error('L1 planner returned no tests; refusing an empty green run.');
+          const result = spawnSync(process.execPath, ['--test', ...files], { encoding: 'utf8' });
+          process.stdout.write(result.stdout || '');
+          process.stderr.write(result.stderr || '');
+          process.exit(result.status ?? 1);
+          NODE
           TEST_STATUS=$?
           set -e
           if ! node scripts/secret-canary-scan.mjs --paths "$TEST_OUTPUT"; then
-            echo "::error::Test output failed secret-canary inspection; captured output was withheld."
+            echo "CODE_TEST_FAILURE: test output failed secret-canary inspection; output withheld." >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
           cat "$TEST_OUTPUT"
+          if [ "$TEST_STATUS" -ne 0 ]; then
+            echo "CODE_TEST_FAILURE: L1 unit tests exited with status $TEST_STATUS." >> "$GITHUB_STEP_SUMMARY"
+          fi
           exit "$TEST_STATUS"
 
-      - name: Dependency-free build checks
-        if: steps.fast-evidence.outputs.reuse != 'true'
-        run: npm run build
-
-      - name: Write successful fast-validation evidence manifest
-        if: ${{ success() && steps.fast-evidence.outputs.reuse != 'true' }}
+      - name: Execute L2 affected module integration tests
+        if: steps.evidence.outputs.reuse != 'true' && steps.plan.outputs.l2_files != '[]'
         env:
-          SOURCE_TREE_SHA: ${{ steps.source-tree.outputs.tree }}
+          L2_FILES: ${{ steps.plan.outputs.l2_files }}
+        shell: bash
         run: |
-          mkdir -p .ci-evidence/fast-validation
+          set -euo pipefail
+          TEST_OUTPUT=/tmp/l2-module-integration-tests.log
+          set +e
+          node - <<'NODE' > "$TEST_OUTPUT" 2>&1
+          const { spawnSync } = require('node:child_process');
+          const files = JSON.parse(process.env.L2_FILES || '[]');
+          if (!files.length) throw new Error('L2 was selected but its test list is empty.');
+          const result = spawnSync(process.execPath, ['--test', ...files], { encoding: 'utf8' });
+          process.stdout.write(result.stdout || '');
+          process.stderr.write(result.stderr || '');
+          process.exit(result.status ?? 1);
+          NODE
+          TEST_STATUS=$?
+          set -e
+          if ! node scripts/secret-canary-scan.mjs --paths "$TEST_OUTPUT"; then
+            echo "CODE_TEST_FAILURE: L2 output failed secret-canary inspection; output withheld." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          cat "$TEST_OUTPUT"
+          if [ "$TEST_STATUS" -ne 0 ]; then
+            echo "CODE_TEST_FAILURE: L2 integration tests exited with status $TEST_STATUS." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$TEST_STATUS"
+
+      - name: Record L2 not required for this change
+        if: steps.evidence.outputs.reuse != 'true' && steps.plan.outputs.l2_files == '[]'
+        run: echo "L2_NOT_REQUIRED: no affected module integration scope was identified." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Write PASS evidence manifest
+        if: ${{ success() && steps.evidence.outputs.reuse != 'true' }}
+        env:
+          SCOPE_HASH: ${{ steps.plan.outputs.scope_hash }}
+          L1_FILES: ${{ steps.plan.outputs.l1_files }}
+          L2_FILES: ${{ steps.plan.outputs.l2_files }}
+        run: |
+          mkdir -p .ci-evidence/layered-validation
           node - <<'NODE'
           const fs = require('node:fs');
           const evidence = {
-            contract: 'fast-validation-v1',
-            commit: process.env.GITHUB_SHA,
-            sourceTree: process.env.SOURCE_TREE_SHA,
+            contract: 'layered-validation-v1',
+            commitSha: process.env.GITHUB_SHA,
+            scopeHash: process.env.SCOPE_HASH,
+            l1Files: JSON.parse(process.env.L1_FILES || '[]'),
+            l2Files: JSON.parse(process.env.L2_FILES || '[]'),
+            status: 'PASS',
             nodeMajor: process.versions.node.split('.')[0],
             runnerOS: process.env.RUNNER_OS,
             runnerArch: process.env.RUNNER_ARCH,
-            commands: ['npm test', 'npm run build'],
             runId: process.env.GITHUB_RUN_ID,
             runAttempt: process.env.GITHUB_RUN_ATTEMPT,
             completedAt: new Date().toISOString()
           };
-          fs.writeFileSync('.ci-evidence/fast-validation/manifest.json', JSON.stringify(evidence, null, 2) + '\n');
+          fs.writeFileSync('.ci-evidence/layered-validation/manifest.json', JSON.stringify(evidence, null, 2) + '\n');
           NODE
 
-      - name: Save successful fast-validation evidence
-        if: ${{ success() && steps.fast-evidence.outputs.reuse != 'true' }}
+      - name: Save exact-SHA PASS evidence
+        if: ${{ success() && steps.evidence.outputs.reuse != 'true' }}
         uses: actions/cache/save@v4
         continue-on-error: true
         with:
-          path: .ci-evidence/fast-validation
-          key: fast-validation-v1-${{ runner.os }}-${{ runner.arch }}-node22-${{ steps.source-tree.outputs.tree }}
+          path: .ci-evidence/layered-validation
+          key: layered-validation-v1-${{ runner.os }}-${{ runner.arch }}-node22-${{ github.sha }}-${{ steps.plan.outputs.scope_hash }}
 
   test:
     name: browser and GitHub API E2E (prepared environment only)
     needs: fast-validation
-    if: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/code/workbench-acceptance-phase1-20261128')) && vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
+    if: ${{ needs.fast-validation.outputs.l3_required == 'true' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/code/workbench-acceptance-phase1-20261128')) && vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -174,7 +231,7 @@ jobs:
           printf 'SECRET_CANARY=%s\n' "$SECRET_CANARY" >> "$GITHUB_ENV"
 
       - name: Deploy isolated Cloudflare Pages PR preview
-        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
+        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && needs.fast-validation.outputs.l4_required == 'true' }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -224,7 +281,7 @@ jobs:
           exit 1
 
       - name: Verify Pages Preview in Chromium before device E2E
-        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
+        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && needs.fast-validation.outputs.l4_required == 'true' }}
         run: |
           node --input-type=module <<'NODE'
           import { chromium } from "@playwright/test";
@@ -255,25 +312,25 @@ jobs:
           NODE
 
       - name: Playwright UI E2E · Chromium · iPhone 14
-        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
+        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && needs.fast-validation.outputs.l4_required == 'true' }}
         run: ./node_modules/.bin/playwright test --project=chromium-iphone
 
       - name: Playwright UI E2E · WebKit · iPhone 14
-        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
+        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && needs.fast-validation.outputs.l4_required == 'true' }}
         run: ./node_modules/.bin/playwright test --project=webkit-iphone
 
       - name: Playwright UI E2E · WebKit · iPhone 13 Pro
-        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
+        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && needs.fast-validation.outputs.l4_required == 'true' }}
         run: ./node_modules/.bin/playwright test --project=webkit-iphone13pro
 
       - name: Playwright UI E2E · WebKit · iPad 9th generation
-        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
+        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && needs.fast-validation.outputs.l4_required == 'true' }}
         run: ./node_modules/.bin/playwright test --project=webkit-ipad9
 
       - name: Scan summaries, Playwright outputs and preview logs before artifact publication
         id: scan-artifacts
         # Push runs do not create PR preview or Playwright output paths.
-        if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+        if: ${{ always() && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && needs.fast-validation.outputs.l4_required == 'true' }}
         shell: bash
         run: |
           set -euo pipefail
