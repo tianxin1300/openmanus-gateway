@@ -130,3 +130,16 @@ test('UEAP-WB-06 workflow run records inherit correlation identity and emit run.
   assert.equal(primary.agent_run_id, 'agent-run-test-0006');
   assert.equal(child.correlation_id, first.correlation_id);
 });
+
+test('UEAP-WB-07 model-call audit events identify the Agent run, not the initiating user', async () => {
+  const h = loadTaskRecord();
+  const task = await h.record(h.env, 'user-42', 'owner/project', 'task-agent-0007', {
+    agent_run_id: 'agent-run-test-0007',
+    actor_type: 'agent',
+    event: { type: 'model_call_started', action: 'model.call.started', agent_run_id: 'agent-run-test-0007', actor: { type: 'user', id: 'spoofed' } }
+  });
+  const event = task.events[0];
+  assert.equal(event.actor.type, 'agent');
+  assert.equal(event.actor.id, 'agent-run-test-0007');
+  assert.equal(event.action, 'model.call.started');
+});
