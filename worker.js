@@ -31,7 +31,7 @@
 // v85（地点检索改版：①百度地点检索补 is_chinese_mainland=1 + scope=2（只在 BAIDU_PLACE=1 时才会用百度搜地点）；②搜地点/附近以高德为主、腾讯为辅，百度只保留地理编码、逆地理、步行/公交/驾车路线；③“附近”上游结果缓存 10 分钟（内存 + KV），同一地点同一类别不重复烧额度）
 // v78（类型码已对照高德官方码表 V1.06 核对：银行160100+ATM160300、地铁150500、公交150700、综合/专科医院090100/090200、加油站010100、充电站011100+电动自行车充电073000、停车场150900、药房090601、超市060400、公共厕所200300、中/外餐厅+快餐050100/050200/050300、宾馆酒店100100）- 附近查询改成“真分类”：高德 types 类型码 / 百度 tag 分类 / 腾讯 category 过滤 → 返回后再按类型二次校验（类型不对的直接丢）；过滤后 0 个就如实写“没有找到”；腾讯 121 额度用完自动降级（只用高德+百度，可配 TENCENT_MAP_KEY_2/SK_2 备用 key，或 TENCENT_MAP_DISABLE=1 直接关）；报错不再把上游原文甩给用户；新增 body.cat / body.limit / radiusText / headline / dropped 字段 / // v73 - 导航结果下加天气（Open-Meteo）/ 路况 / 终点停车场充电桩 / OSRM 国际路线：POST /api/places/extras / v72 - 附近结果补首末班 + 新增类别；POST /api/places/where（我的位置→哪条路）；每种出行方式最多 3 个方案 / v71 - 地点与路线：起点显示具体地址（逆地理编码）；公交补首班/末班（高德公交线路查询）；每个方案按顺序列出“步行多远到哪个站 → 乘车 → …” / v70 - 地点与路线：每个方案带导航起终点经纬度（bd09ll），新增 POST /api/places/line（点线路看整条线地图和全部站点，站点来自高德 AMAP_KEY）；附近导航链接没有定位时不再用“我的位置”当起点名
 // v68 - 地点与路线：公交可选筛选（tactics：推荐/地铁优先/少步行/时间短/少换乘/不坐地铁）、每条线按首末班判断“不在运营时间”、步行/骑行/驾车返回路线坐标和预计到达、搜地点带 loc 时按距离排序并返回距离 / v65 - 聊天与路线面板共用 1 个全局 location_context（KV loc:{用户}，/api/location；聊天请求带的定位也存进去）；“附近…”不再当地名去全国搜：有定位就按经纬度查周边，没有就只问一句“你现在在哪个地点？” / v64 - 按百度官方 Python 示例补 v3 区域检索/周边的完整参数 + 自检加 ⑲⑳（不新增地点请求次数以外的额度消耗：⑲ 一次） / v63 - 公交方案不再把步行段当成“公交 ? → ?”；start_time=end_time 时标明“只给了一个时刻” / v62 - 新增 /api/baidu：百度地图完整 Web 服务直通（命名接口 + 任意 path） / v61 - 新增 /api/places/suggest（输入地名→各城市同名地点）、/api/places/route（点选后路线：公交带首末班/步行/骑行/驾车，走百度 directionlite） / v60 - 公交首末班：百度 directionlite/v1/transit 的 vehicle.start_time/end_time（“从A到B坐公交”优先走百度，带首班/末班）；问“附近公交站首末班”时提示要给目的地 / v59 - 自检加 ⑯Referer 对比 / ⑰换出口 IP（r.jina.ai 中转）对比 / ⑱MCP 真实地点检索，地点类探针串行 / v58 - 自检说明改成百度官方状态码对照（去掉“查 IP/Referer/服务勾选”的误导）、自检来源标成百度 / v57 - 百度地点检索省额度：免费档每天仅100次/并发3 → 串行限速、302后10分钟不再请求、只试2档、结果存KV 6小时、/debug 自检精简（说“百度完整自检”才跑全套）
-// v49 - 读取链接正文：直连抓取 + 空壳/脚本页走 Jina Reader 兜底；读不到时返回 read_ok:false
+// v49 - 读取链接正文：通过 Gateway EGRESS 读取公开 URL；缺少受控出口时默认拒绝
 // v56 - 自检加 ⑪ 实际请求头 + ⑫–⑮ 百度官方文档示例原样探针（v2/v3 周边/v3 区域/多维检索）/ v54 - 自检显示响应头 logid（给百度客服）+ 北京时间 + Cloudflare 节点 / v53 - 自检加 ⑦–⑩ 对比探针并显示实际 URL；“百度诊断”不再召回我的资料；公交结果标“途经线路”；回答“下一步”不承诺没有的能力 / v48 - 去掉 page_size（浏览器验证：最小参数 query+location+radius+output 能出公交站）/ v47 - 再试 v3 周边检索 + 输入提示 suggestion（本地按距离筛）/ v46 - 逆地理编码按类别→交通设施→不限类别依次试并在本地筛选；结果说明里写出走的是哪条路 / v45 - 地点检索全败时改走逆地理编码（poi_types）找周边 / v44 - 百度地点检索改成 4 档参数依次试（全参数→去 filter→去 scope→不带 location 本地过滤），全败时把每档报错都列出来 / v43 - 百度地点检索：filter 参数编码 | 与 : （原来未编码被百度判为参数非法，回了 XML status=2）+ 失败退回不带 filter + XML 错误读成人话 / v42 - 百度地图改用浏览器 UA + 非 JSON 时带出原文开头 / v41 - 免费 API 连接器(Wikidata/Stack Overflow/GitLab/Internet Archive/NASA/HF Papers/Reddit)+ 世界通用搜索引擎入口 + 学术/代码/视频/政府/国家级资源 + 货源类 + AI 收录 / v40 - 公开网页/公开社交(Instagram·Facebook·X·Threads)/学术官方数据 路由 + Free LLM API / OpenMAIC / Latent Box / AI 导航站 / 参考组产品(Poe·Lovart·Cherry Studio·iMini·Perplexity·OpenCode)（含提醒）/ v39 - Learn Anything / CocoLoop / 全景世界 / YouArt / FMHY（参考组）/ v38 - 通用网页搜索（Google 类）/ v37 - 个人知识库（我的资料，KV）+ 对/错反馈 / v36 - 官网与政府官网连接器 / v34 - 连接器（权威/官方/参考 3 组，自动路由，自动附来源）/ v33 - 自动续写(finish_reason=length 最多接4轮) + 失败模型5分钟熔断 / 聊天自动排队跳过 GitHub Models / Gemini 探针 503 自动降级 / /debug 探针改准（max_tokens 512 + 思考/耗时/原始返回）/ OpenManus 网关 v32 - 参照 Claude Sonnet 5 的交付方法（吃透需求→拆解→有依据→完整成果→自查→说边界）+ 技能「代码逻辑梳理」，全走免费模型/ v30 - 导出 docx/pptx/xlsx/csv/html(/api/export/*) / v29: 前端选具体模型(/api/models) / 32768 输出 / Riva 翻译独立一步 / 记忆(/api/memory) + 换模型接着做
 // OpenManus 网关 v28 - 飞书 /file/ 支持（meta→download→按类型解析；图片存 KV）
 // OpenManus 网关 v27 - 新增 screenshot 截图连接器（Microlink → thum.io 兜底）
@@ -3565,7 +3565,8 @@ async function rpEgressFetch(env, target, options) {
   if (!egress || typeof egress.fetch !== "function") {
     throw new Error("受控外联网关 EGRESS 未配置，拒绝直接出网");
   }
-  return egress.fetch(target, options);
+  // Never delegate redirect handling to the runtime: every hop must be revalidated here.
+  return egress.fetch(target, { ...(options || {}), redirect: "manual" });
 }
 
 const CODE_SEARCH_EVIDENCE_TTL = 2592000;
@@ -7497,7 +7498,7 @@ async function handleExport(request, fmt) {
 
 
 
-// ---------- v49 读取链接正文：先直连；读到的是空壳 / 靠脚本渲染时，再走免费的 Jina Reader（会执行脚本）兜底 ----------
+// ---------- v49 读取链接正文：每一跳经 Gateway EGRESS，手动校验重定向；不使用第三方抓取兜底 ----------
 const RP_MAX = 12000;
 const rpDecode = (s) => s.replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
   .replace(/&#(\d+);/g, (_, n) => { try { return String.fromCodePoint(+n); } catch { return ""; } }).replace(/&#x([0-9a-f]+);/gi, (_, n) => { try { return String.fromCodePoint(parseInt(n, 16)); } catch { return ""; } });
