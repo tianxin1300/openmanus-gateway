@@ -416,3 +416,10 @@ PR #431 已合并至 main（736ba97b33f962ff1d9cafa81278e0626d8eb853）。零 Jo
 - Run `47390875115` on exact full SHA `17625aab1a30b8f0150b8e1ecdfe57677941cb03`: **906/906 L1 PASS, 0 failed**. The planner selected 49 L1 test files; the run output confirms all 906 tests passed.
 - L2: `NOT_REQUIRED` (planner selected no affected L2 files; no L2 test execution is claimed). L3 and L4 were skipped by this workflow_dispatch run's branch-specific conditions. Installation-freeze status job was skipped; no install, Build, Preview, Worker deployment or production operation ran.
 - This confirms the shared evaluator implementation against the current code/test SHA, but does not close item 3. Because `worker.js` changed, a pull_request-event run is still needed for the applicable L3 GitHub lifecycle E2E; no real Worker runtime bypass proof is claimed.
+
+### 2026-12-05 — PR #399 model-provider origin and redirect boundary
+
+- Continued the third tool-policy audit downstream into shared model routing. Added `modelProviderUrl` / `modelProviderFetch`: provider calls now require HTTPS, reject credentials, ports, fragments, IP literals, localhost/private-style hostnames and unapproved origins; all wrapped requests force `redirect: "error"` so credentials cannot follow a provider redirect to another origin.
+- Static provider hosts are explicitly enumerated. The configured Toter/Toter2/Coze endpoint overrides are allowed only as public HTTPS DNS hosts and remain subject to the same redirect and local/private target rejection.
+- Routed Workbench `codeLLM`, shared OpenAI-compatible chat/stream paths, Gemini, Claude, Coze, provider model discovery/probes, OpenRouter image generation, Groq transcription, HuggingFace inference, and Pollinations image requests through the shared transport. FS_TOOLS `ask` and `translate` inherit this transport through the shared model router.
+- Added MODEL-PROVIDER-001..004 for origin validation, configured-host boundaries, redirect rejection and cross-surface call-site coverage. Exact-head L1/L2 validation is pending. No Build, dependency installation, Preview, deployment or production operation was run.
