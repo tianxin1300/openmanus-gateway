@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# diag_v110.py —— 只读诊断：把 worker.js / frontend/index.html / wrangler.toml 的现状、单文件冒烟测试 / npm run build 的结果
-# 写进 diag/report.txt 并推回 main（用 checkout 带的 GITHUB_TOKEN，不用任何自定义 secrets）。不改任何别的文件。
+# diag_v110.py —— 只读诊断：采集 worker.js / frontend/index.html / wrangler.toml 现状与单文件冒烟测试结果。
+# 只生成 diag/report.txt；由 apply-v105 工作流在独立分支提交并创建 PR。禁止脚本自行提交或推送。
 import os, re, subprocess, sys, datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -120,38 +120,13 @@ if os.path.isdir(os.path.join(HERE, "tests")):
 else:
     out.append("没有 tests 目录")
 
-sec("npm run build")
-if rd("package.json"):
-    rc, txt = sh("npm", "run", "build", "--silent", timeout=120)
-    out.append("退出码 %s" % rc); out.append(txt.strip()[-3000:])
+sec("构建检查")
+out.append("未执行 npm run build：遵守全局安装冻结，不启动依赖安装或安装依赖型构建。")
 
 os.makedirs(os.path.join(HERE, "diag"), exist_ok=True)
 with open(os.path.join(HERE, "diag", "report.txt"), "w", encoding="utf-8") as f:
     f.write("\n".join(out) + "\n")
 print("诊断报告已写入 diag/report.txt（%d 行）" % len(out))
 
-# 推回 main（只更新 diag/report.txt）；任何同步或推送失败都必须让工作流失败。
-sh("git", "config", "user.name", "github-actions[bot]")
-sh("git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
-sh("git", "add", "diag/report.txt")
-rc, txt = sh("git", "diff", "--cached", "--quiet")
-if rc == 0:
-    print("诊断报告没有变化，无需提交。")
-    sys.exit(0)
-if rc != 1:
-    print("检查暂存区失败：" + txt.strip()[:500])
-    sys.exit(1)
-rc, txt = sh("git", "commit", "-m", "diag: refresh current project report")
-if rc != 0:
-    print("提交诊断报告失败：" + txt.strip()[:500])
-    sys.exit(1)
-print(txt.strip()[:300])
-rc, txt = sh("git", "pull", "--rebase", "origin", "main")
-if rc != 0:
-    print("同步 main 失败：" + txt.strip()[:500])
-    sys.exit(1)
-rc, txt = sh("git", "push", "origin", "HEAD:main")
-if rc != 0:
-    print("推送诊断报告失败：" + txt.strip()[:500])
-    sys.exit(1)
-print("推送：成功")
+# 本脚本只生成报告，不执行 git add/commit/push。
+print("报告已生成；后续由 apply-v105 工作流在隔离分支中提交并创建 PR。")
