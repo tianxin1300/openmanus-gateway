@@ -47,3 +47,10 @@
 - Cloudflare Pages Git 集成可能独立监听分支 push；GitHub Actions 内的 if 条件不能控制 Cloudflare Pages Git 集成。
 - 本工作流也保留 Wrangler 显式部署隔离 Preview 的步骤，部署分支必须使用非 main 的临时名称，并验证返回的唯一部署 URL。
 - 不假定任何 commit message 前缀能够跳过 Cloudflare Pages 自动 Preview；若需要避免重复 Preview，应依据 Cloudflare Pages 当前项目配置与实际部署证据调整，而不是使用未经验证的前缀。
+
+
+## 8. Workflow YAML 解析失败与零 Job Run 处理
+
+GitHub Actions Run 显示 failure 但 Jobs 数组为空、没有 Job 日志且 Run 日志下载返回 404 时，不得将其归因为 L1/L2 测试失败。优先检查 workflow YAML 是否解析成功、事件是否匹配、workflow 是否启用以及 job 是否被创建。特别注意：YAML plain scalar 不会把 shell 引号当作 YAML 引号；例如单行写成 run: echo "STATUS: detail" 会因冒号后空格被解释为 YAML mapping。包含冒号空格的命令必须写成块标量 run: |，再在块内使用 shell 引号。
+
+PR #431 本轮已定位到该类根因：test-project.yml 的 L2_NOT_REQUIRED 汇总步骤曾使用含有冒号+空格的单行 run 标量，导致 workflow 无法正常解析并产生零 Job Run。修复提交 4950312b9bb38fd02a49e866b5dc002e37355349 已将其改为块标量；新增的 workflow-trigger-contract 测试会扫描仓库 workflow 文件中的单行 run 标量，防止同类 YAML 解析回归。该修复尚需由修复后真实 Actions Run 证明工作流成功加载及 L1/L2 实际执行。
