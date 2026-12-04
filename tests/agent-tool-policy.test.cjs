@@ -318,3 +318,12 @@ test('TOOL-SCHEMA-002: production policy applies schema validation before resour
   assert.match(policy, /fsToolArgsValidate\(tool, args\)/);
   assert.ok(policy.indexOf('fsToolArgsValidate(tool, args)') < policy.indexOf('const refs ='));
 });
+
+test('TOOL-SCHEMA-003: actual policy rejects wrong types and missing required fields before resource checks', () => {
+  const search = { name: 'search', params: 'query: search text', run: async () => ({ ok: true }) };
+  assert.equal(policyFor(search, { query: 42 }).reason, 'arg_type_or_value_invalid');
+  assert.equal(policyFor(search, {}).reason, 'required_args_missing');
+  const translate = { name: 'translate', params: 'text: source; to: language', run: async () => ({ ok: true }) };
+  assert.equal(policyFor(translate, { text: 'hello', to: 'fr' }).reason, 'arg_type_or_value_invalid');
+  assert.equal(policyFor(translate, { text: 'hello', to: 'en' }).reason, 'policy_principal_unbound');
+});
