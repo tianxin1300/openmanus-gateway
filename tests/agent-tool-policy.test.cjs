@@ -47,22 +47,23 @@ function policyFor(tool, args, registry = [tool], resourceRefs) {
 }
 
 test('TOOL-POLICY-001: only the exact registered tool object is accepted', () => {
-  const registered = { name: 'read_data', params: 'query: search text' };
+  const registered = { name: 'search', params: 'query: search text' };
   assert.equal(policyFor(registered, { query: 'x' }).ok, true);
-  const foreign = { name: 'read_data', params: 'query: search text' };
+  const foreign = { name: 'search', params: 'query: search text' };
   assert.equal(policyFor(foreign, { query: 'x' }, [registered]).reason, 'tool_not_registered');
 });
 
 test('TOOL-POLICY-002: malformed argument containers fail closed', () => {
-  const tool = { name: 'read_data', params: 'query: search text' };
+  const tool = { name: 'search', params: 'query: search text' };
   assert.equal(policyFor(tool, null).reason, 'args_not_object');
   assert.equal(policyFor(tool, ['x']).reason, 'args_not_object');
 });
 
 test('TOOL-POLICY-003: undeclared top-level arguments are rejected', () => {
-  const tool = { name: 'read_data', params: 'query: search text; limit: result count' };
-  assert.equal(policyFor(tool, { query: 'x', limit: 3 }).ok, true);
-  const result = policyFor(tool, { query: 'x', bypass: true });
+  const tool = { name: 'search_messages', params: 'keyword: search; from / to: dates' };
+  const valid = { keyword: 'x', from: '2026-01-01', to: '2026-01-02' };
+  assert.equal(policyFor(tool, valid).ok, true);
+  const result = policyFor(tool, { ...valid, bypass: true });
   assert.equal(result.reason, 'unknown_args');
   assert.deepEqual(Array.from(result.fields), ['bypass']);
 });
@@ -103,7 +104,7 @@ test('TOOL-POLICY-006: full-width separators and explicit aliases are parsed', (
 });
 
 test('TOOL-POLICY-007: runtime executor blocks side effects for malformed and undeclared arguments', async () => {
-  const registered = { name: 'safe_write', params: 'value: text', write: false, run: async () => { calls++; return { ok: true }; } };
+  const registered = { name: 'create_doc', params: 'title: text; content: body', write: false, run: async () => { calls++; return { ok: true }; } };
   let calls = 0;
   const execStart = worker.indexOf('async function fsAgentExec(');
   const execEnd = worker.indexOf('\nasync function fsAgentRun(', execStart);
@@ -130,7 +131,7 @@ test('TOOL-POLICY-007: runtime executor blocks side effects for malformed and un
     pkey: 'fspend:' + chat + ':' + principal,
     tkey: 'fsturn:' + chat + ':' + principal
   };
-  const extra = await sandbox.exec(cx, registered, { value: 'x', bypass: true }, false);
+  const extra = await sandbox.exec(cx, registered, { title: 'x', content: 'y', bypass: true }, false);
   assert.equal(extra.ok, false);
   assert.equal(calls, 0);
   const malformed = await sandbox.exec(cx, registered, ['x'], false);
@@ -140,7 +141,7 @@ test('TOOL-POLICY-007: runtime executor blocks side effects for malformed and un
   const cloned = await sandbox.exec(cx, foreign, { value: 'x' }, false);
   assert.equal(cloned.ok, false);
   assert.equal(calls, 0);
-  const valid = await sandbox.exec(cx, registered, { value: 'x' }, false);
+  const valid = await sandbox.exec(cx, registered, { title: 'x', content: 'y' }, false);
   assert.equal(valid.ok, true);
   assert.equal(calls, 1);
 });
@@ -303,8 +304,11 @@ test('TOOL-SCHEMA-001: registered FS_TOOLS have executable typed schemas with re
   const end = worker.indexOf('function fsToolPolicyCheck(', start);
   const sandbox = { Object, Array, Number, String };
   vm.runInNewContext(worker.slice(start, end) + '\nglobalThis.validate = fsToolArgsValidate; globalThis.schemas = FS_TOOL_ARGUMENT_SCHEMAS;', sandbox);
-  const names = ['create_doc','write_tables','clear_tables','create_calendar_event','list_calendar','delete_calendar_event','search','translate','hotlist','todo','list_tables','search_drive','search_docs','list_wiki_spaces','create_wiki_page','find_person','read_minutes','create_group','add_to_group','search_messages','read_drive_file','upload_drive_file','delete_drive_file','my_calendar','my_drive','read_chat_file','ask'];
-  for (const name of names) assert.ok(sandbox.schemas[name], name + ' schema must exist');
+  const toolsStart = worker.indexOf('const FS_TOOLS =');
+  const registeredNames = [...worker.slice(toolsStart, start).matchAll(/name:\\s*"([^"]+)"/g)].map(match => match[1]);
+  const schemaNames = Object.keys(sandbox.schemas).sort();
+  assert.deepEqual(schemaNames, registeredNames.slice().sort(), 'every registered production tool must have exactly one typed schema');
+  for (const name of registeredNames) assert.ok(sandbox.schemas[name], name + ' schema must exist');
   assert.equal(sandbox.validate({name:'search'}, {query: 12}).reason, 'arg_type_or_value_invalid');
   assert.equal(sandbox.validate({name:'search'}, {}).reason, 'required_args_missing');
   assert.equal(sandbox.validate({name:'search'}, {query:'weather', nested:{bypass:true}}).reason, 'unknown_args');
@@ -340,4 +344,10 @@ test('TOOL-SCHEMA-004: conditional and resource-bearing arguments cannot omit th
   assert.equal(policyFor(group, { members: ['ou_123456'] }).reason, 'required_arg_group_missing');
   const drive = { name: 'read_drive_file', params: 'file_token: token; type: type; url: link' };
   assert.equal(policyFor(drive, { file_token: 'file-1' }).reason, 'required_args_missing');
+});
+
+
+test('TOOL-SCHEMA-005: a registered tool without a typed schema fails closed', () => {
+  const futureTool = { name: 'future_untyped_tool', params: 'query: search text', run: async () => ({ ok: true }) };
+  assert.equal(policyFor(futureTool, { query: 'x' }).reason, 'tool_schema_missing');
 });
