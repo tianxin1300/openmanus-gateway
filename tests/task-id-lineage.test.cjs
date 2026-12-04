@@ -89,7 +89,10 @@ function loadIsolatedFunction(start, end, name, globals = {}) {
     codeNewTaskId: () => 'task-' + require('node:crypto').randomUUID(),
     ...globals
   };
-  vm.runInNewContext(worker.slice(a, b) + '\nglobalThis.__tested = ' + name + ';', sandbox);
+  const sharedStart = worker.indexOf('function workbenchPolicyScopeResolve(');
+  const sharedEnd = worker.indexOf('\nfunction codeTaskManifestAllowsPath', sharedStart);
+  const prefix = start.includes('codeWorkflowContext') ? worker.slice(sharedStart, sharedEnd) + '\n' : '';
+  vm.runInNewContext(prefix + worker.slice(a, b) + '\nglobalThis.__tested = ' + name + ';', sandbox);
   return sandbox.__tested;
 }
 
