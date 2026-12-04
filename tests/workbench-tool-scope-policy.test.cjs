@@ -1354,6 +1354,7 @@ test('TSP-034: a task-record KV read failure is distinguished from a missing tas
     codeVerifyRef: value => typeof value === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(value) && !value.includes('..') ? value : null,
     codeRepoOk: (_env, repo) => repo === 'owner/repo',
     codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '').trim()) ? String(value).trim() : '',
+    codeTaskMatches: (stored, supplied) => !stored || !supplied || stored === supplied,
     codeWorkbenchBranchKey: () => 'branch-record'
   };
   vm.runInNewContext(source + '\n' + 'globalThis.resolve = codeWorkflowContext;', sandbox);
