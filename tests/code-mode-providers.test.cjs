@@ -804,6 +804,7 @@ const chatDefinitions = (() => {
   assert.ok(start >= 0 && extra >= 0 && end >= 0, 'Ordinary-chat provider definitions exist');
   return workerSource.slice(start, end + '\n  ];'.length);
 })();
+const modelProviderDefinitions = extract(workerSource, 'const MODEL_PROVIDER_HOSTS =', '\nasync function getGroqModel(');
 const codeDefinitions = extract(workerSource, 'const CODE_MODEL_ID =', 'const codeGhHeaders =');
 
 function loadCodeLLM(respond = () => success()) {
@@ -821,7 +822,7 @@ function loadCodeLLM(respond = () => success()) {
       return respond(call, calls.length - 1);
     }
   });
-  vm.runInContext(chatDefinitions + '\n' + codeDefinitions + '\n' +
+  vm.runInContext(chatDefinitions + '\n' + modelProviderDefinitions + '\n' + codeDefinitions + '\n' +
     'globalThis.subject = { codeLLM, CODE_OR_MODELS, CODE_GROQ_MODELS, EXTRA, toterModels, toterUrl, toterUrl2 };',
     context, { filename: 'worker-code-mode.vm.js', timeout: 1000 });
   return { context, subject: context.subject, calls, timeouts };
@@ -851,7 +852,7 @@ function assertOpenRouterCalls(calls) {
   assert.ok(calls.length > 0, 'At least one OpenRouter request was attempted');
   for (const call of calls) {
     assert.equal(call.url, openRouterUrl, 'Code requests must not reach either Toter endpoint');
-    assert.match(call.options.headers.Authorization, /^Bearer or-key/);
+    assert.match(call.options.headers.Authorization, /^Bearer or-key/);\n    assert.equal(call.options.redirect, 'error', 'Provider credentials must not follow redirects');
   }
 }
 
