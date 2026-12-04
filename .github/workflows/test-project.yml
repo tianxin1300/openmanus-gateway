@@ -1,9 +1,6 @@
 name: test-project
 
 on:
-  push:
-    branches:
-      - main
   # Disposable lifecycle-E2E PRs target e2e/workbench-* base branches.
   # Exclude them entirely: otherwise each probe PR recursively launches this
   # full test/build/browser/preview workflow even though its E2E step is skipped.
@@ -41,20 +38,29 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Compute exact source tree identity
+        id: source-tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+
       - name: Require runner-provided Node 22
         shell: bash
         run: |
           node -e "if (process.versions.node.split('.')[0] !== '22') { console.error('BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: runner Node 22 is unavailable; no runtime installation is permitted.'); process.exit(78); }"
 
-      - name: Restore successful fast-validation evidence for exact commit
+      - name: Restore successful fast-validation evidence for exact source tree
         id: fast-evidence-cache
         uses: actions/cache/restore@v4
         with:
           path: .ci-evidence/fast-validation
-          key: fast-validation-v1-${{ runner.os }}-${{ runner.arch }}-node22-${{ github.sha }}
+          key: fast-validation-v1-${{ runner.os }}-${{ runner.arch }}-node22-${{ steps.source-tree.outputs.tree }}
 
-      - name: Validate reusable exact-commit evidence
+      - name: Validate reusable exact-source-tree evidence
         id: fast-evidence
+        env:
+          SOURCE_TREE_SHA: ${{ steps.source-tree.outputs.tree }}
         shell: bash
         run: |
           set -euo pipefail
@@ -65,7 +71,7 @@ jobs:
           let evidence;
           try { evidence = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { process.exit(1); }
           const valid = evidence.contract === 'fast-validation-v1'
-            && evidence.commit === process.env.GITHUB_SHA
+            && evidence.sourceTree === process.env.SOURCE_TREE_SHA
             && evidence.nodeMajor === '22'
             && evidence.runnerOS === process.env.RUNNER_OS
             && evidence.runnerArch === process.env.RUNNER_ARCH
@@ -75,8 +81,8 @@ jobs:
           NODE
           then
             echo "reuse=true" >> "$GITHUB_OUTPUT"
-            echo "REUSED_PREVIOUS_SUCCESSFUL_EVIDENCE: exact SHA $GITHUB_SHA"
-            echo "REUSED_PREVIOUS_SUCCESSFUL_EVIDENCE: exact SHA $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+            echo "REUSED_PREVIOUS_SUCCESSFUL_EVIDENCE: source tree $SOURCE_TREE_SHA"
+            echo "REUSED_PREVIOUS_SUCCESSFUL_EVIDENCE: source tree $SOURCE_TREE_SHA" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "reuse=false" >> "$GITHUB_OUTPUT"
             echo "No reusable successful evidence for this exact SHA; running tests and build."
@@ -114,6 +120,8 @@ jobs:
 
       - name: Write successful fast-validation evidence manifest
         if: ${{ success() && steps.fast-evidence.outputs.reuse != 'true' }}
+        env:
+          SOURCE_TREE_SHA: ${{ steps.source-tree.outputs.tree }}
         run: |
           mkdir -p .ci-evidence/fast-validation
           node - <<'NODE'
@@ -121,6 +129,7 @@ jobs:
           const evidence = {
             contract: 'fast-validation-v1',
             commit: process.env.GITHUB_SHA,
+            sourceTree: process.env.SOURCE_TREE_SHA,
             nodeMajor: process.versions.node.split('.')[0],
             runnerOS: process.env.RUNNER_OS,
             runnerArch: process.env.RUNNER_ARCH,
@@ -138,7 +147,7 @@ jobs:
         continue-on-error: true
         with:
           path: .ci-evidence/fast-validation
-          key: fast-validation-v1-${{ runner.os }}-${{ runner.arch }}-node22-${{ github.sha }}
+          key: fast-validation-v1-${{ runner.os }}-${{ runner.arch }}-node22-${{ steps.source-tree.outputs.tree }}
 
   test:
     name: browser and GitHub API E2E (prepared environment only)

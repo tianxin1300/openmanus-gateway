@@ -37,7 +37,11 @@ test('consumer workflows restore a shared prepared cache and never install brows
   assert.ok(fastJob.includes('REUSED_PREVIOUS_SUCCESSFUL_EVIDENCE'));
   assert.doesNotMatch(fastJob, /^    if:/m,
     'dependency-free fast validation must not be job-gated by the installation freeze');
-  assert.match(fastJob, /fast-validation-v1-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-node22-\$\{\{ github\.sha \}\}/);
+  assert.ok(fastJob.includes("git rev-parse 'HEAD^{tree}'"));
+  assert.ok(fastJob.includes('evidence.sourceTree === process.env.SOURCE_TREE_SHA'));
+  assert.match(fastJob, /fast-validation-v1-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-node22-\$\{\{ steps\.source-tree\.outputs\.tree \}\}/);
+  assert.doesNotMatch(testProject, /^  push:/m,
+    'main merge must not rerun the same validation already completed on its PR merge tree');
   assert.ok(testProject.includes('needs: fast-validation'));
   assert.ok(testProject.includes('npm test'));
   assert.ok(testProject.includes('npm run build'));
