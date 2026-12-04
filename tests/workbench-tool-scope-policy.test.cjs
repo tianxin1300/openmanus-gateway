@@ -634,7 +634,7 @@ test('FSP-021: destructive approval executes only the exact persisted arguments 
   const tool = { name: 'delete_drive_file', params: 'file_token: token', write: true, danger: true, run: async () => ({ ok: true }) };
   let saved = null, calls = 0, executedArgs = null;
   const sandbox = {
-    FS_TOOLS: [tool], FS_MAX_WRITES: 10, Date, String, Object, Array, Set, Number, RegExp, JSON,
+    FS_TOOLS: [tool], FS_MAX_WRITES: 10, FS_PEND_TTL: 300000, Date, String, Object, Array, Set, Number, RegExp, JSON,
     TextEncoder, crypto: require('node:crypto').webcrypto,
     fsTaskKey: (chat, who) => 'fstask:' + chat + ':' + who,
     fsPendKey: (chat, who) => 'fspend:' + chat + ':' + who,
@@ -666,7 +666,7 @@ test('FSP-022: altered persisted approval arguments fail closed before tool side
   const tool = { name: 'delete_drive_file', params: 'file_token: token', write: true, danger: true, run: async () => ({ ok: true }) };
   let saved = null, calls = 0, executedArgs = null;
   const sandbox = {
-    FS_TOOLS: [tool], FS_MAX_WRITES: 10, Date, String, Object, Array, Set, Number, RegExp, JSON,
+    FS_TOOLS: [tool], FS_MAX_WRITES: 10, FS_PEND_TTL: 300000, Date, String, Object, Array, Set, Number, RegExp, JSON,
     TextEncoder, crypto: require('node:crypto').webcrypto,
     fsTaskKey: (chat, who) => 'fstask:' + chat + ':' + who,
     fsPendKey: (chat, who) => 'fspend:' + chat + ':' + who,
@@ -696,7 +696,7 @@ test('FSP-023: expired destructive approval is rejected before invoking the runn
   const tool = { name: 'delete_drive_file', params: 'file_token: token', write: true, danger: true, run: async () => ({ ok: true }) };
   let saved = null, calls = 0, executedArgs = null;
   const sandbox = {
-    FS_TOOLS: [tool], FS_MAX_WRITES: 10, Date, String, Object, Array, Set, Number, RegExp, JSON,
+    FS_TOOLS: [tool], FS_MAX_WRITES: 10, FS_PEND_TTL: 300000, Date, String, Object, Array, Set, Number, RegExp, JSON,
     TextEncoder, crypto: require('node:crypto').webcrypto,
     fsTaskKey: (chat, who) => 'fstask:' + chat + ':' + who,
     fsPendKey: (chat, who) => 'fspend:' + chat + ':' + who,
