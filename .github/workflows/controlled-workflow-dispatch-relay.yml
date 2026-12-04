@@ -92,7 +92,7 @@ jobs:
               ref = os.environ.get("MANUAL_REF", "")
               try:
                   inputs = json.loads(os.environ.get("MANUAL_INPUTS") or "{}")
-              retry_failed = os.environ.get("MANUAL_RETRY_FAILED", "false").lower() in ("true", "1")
+                  retry_failed = os.environ.get("MANUAL_RETRY_FAILED", "false").lower() in ("true", "1")
               except json.JSONDecodeError:
                   raise SystemExit("Target inputs must be valid JSON")
           if not isinstance(workflow, str) or not isinstance(ref, str) or not isinstance(inputs, dict) or not isinstance(retry_failed, bool):
