@@ -11,5 +11,7 @@ test('local Worker E2E respects the global freeze and consumes only prepared too
   assert.match(workflow, /uses: \.\/\.github\/actions\/installation-cache/);
   assert.match(workflow, /\.\/node_modules\/\.bin\/wrangler dev --local/);
   assert.match(workflow, /cancel-in-progress: true/);
+  assert.doesNotMatch(workflow, /^\\s{2}push:/m);
+  assert.match(workflow, /BLOCKED_BY_EXECUTION_GOVERNANCE/);
   assert.doesNotMatch(workflow, /npm ci|npm install|npx --yes|setup-node/);
 });
