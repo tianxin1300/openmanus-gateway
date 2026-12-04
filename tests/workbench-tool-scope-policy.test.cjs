@@ -12,6 +12,8 @@ function sourceBetween(startToken, endToken) {
   return worker.slice(start, end);
 }
 
+const schemaSource = sourceBetween('const FS_TOOL_ARGUMENT_SCHEMAS =', 'function fsToolPolicyCheck(');
+
 function loadWorkflowContext({ task = validTask(), branchRecord = null, repoAllowed = true } = {}) {
   const source = sourceBetween('function workbenchPolicyScopeResolve(', '\nconst codeTaskKey');
   const sandbox = {
@@ -826,7 +828,7 @@ test('FSP-019: selected resource claims are persisted under the exact chat/princ
 
 test('FSP-021: destructive approval executes only the exact persisted arguments under the same principal and task', async () => {
   const shared = sourceBetween('function workbenchPolicyScopeResolve(', '\nfunction codeTaskManifestAllowsPath');
-  const source = shared + '\n' + sourceBetween('function fsToolPolicyCheck(', '\nasync function fsAgentRun');
+  const source = shared + '\n' + schemaSource + '\n' + sourceBetween('function fsToolPolicyCheck(', '\nasync function fsAgentRun');
   const tool = { name: 'delete_drive_file', params: 'file_token: token', write: true, danger: true, run: async () => ({ ok: true }) };
   let saved = null, calls = 0, executedArgs = null;
   const sandbox = {
@@ -859,7 +861,7 @@ test('FSP-021: destructive approval executes only the exact persisted arguments 
 
 test('FSP-022: altered persisted approval arguments fail closed before tool side effects', async () => {
   const shared = sourceBetween('function workbenchPolicyScopeResolve(', '\nfunction codeTaskManifestAllowsPath');
-  const source = shared + '\n' + sourceBetween('function fsToolPolicyCheck(', '\nasync function fsAgentRun');
+  const source = shared + '\n' + schemaSource + '\n' + sourceBetween('function fsToolPolicyCheck(', '\nasync function fsAgentRun');
   const tool = { name: 'delete_drive_file', params: 'file_token: token', write: true, danger: true, run: async () => ({ ok: true }) };
   let saved = null, calls = 0, executedArgs = null;
   const sandbox = {
@@ -1197,7 +1199,7 @@ test('FSP-027: calendar list and person lookup return server-selected resource c
 
 test('FSP-023: expired destructive approval is rejected before invoking the runner', async () => {
   const shared = sourceBetween('function workbenchPolicyScopeResolve(', '\nfunction codeTaskManifestAllowsPath');
-  const source = shared + '\n' + sourceBetween('function fsToolPolicyCheck(', '\nasync function fsAgentRun');
+  const source = shared + '\n' + schemaSource + '\n' + sourceBetween('function fsToolPolicyCheck(', '\nasync function fsAgentRun');
   const tool = { name: 'delete_drive_file', params: 'file_token: token', write: true, danger: true, run: async () => ({ ok: true }) };
   let saved = null, calls = 0, executedArgs = null;
   const sandbox = {
