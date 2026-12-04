@@ -123,6 +123,7 @@ function loadProjectTask(stubs) {
   assert.ok(manifestStart >= 0 && manifestEnd > manifestStart && pathContract, 'real task manifest and path contracts exist');
   const sandbox = {
     ...stubs,
+    codeRepoReadAccess: stubs.codeRepoReadAccess || (async () => ({ ok: true })),
     codeVerifyRef: stubs.codeVerifyRef || ((ref) => ref === 'main' ? 'main' : null),
     codeEditProposalNormalize: stubs.codeEditProposalNormalize || (() => null),
     Date, String, Number, Object, Array, Set, Map, RegExp, JSON, Math,
