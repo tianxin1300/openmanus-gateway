@@ -458,6 +458,12 @@ function loadFsToolPolicy() {
     fsIsWrite: (item, args) => typeof item.write === 'function' ? !!item.write(args) : !!item.write,
     fsOwns: async () => true,
     fsToolRun: async (cx, item, args) => item.run(cx, args),
+    fsPickMany: (list, spec) => {
+      const values = (Array.isArray(spec) ? spec : String(spec == null ? "" : spec).split(/[,，、;；]+/)).map(x => String(x).trim()).filter(Boolean);
+      if (!values.length || values.some(x => /^all/i.test(x) || /^(全部|所有|整个)/.test(x))) return { tables: list };
+      const tables = list.filter(table => values.includes(table.name) || values.includes(table.table_id));
+      return tables.length ? { tables } : { err: "not found" };
+    },
     String, Object, Array, Set, Number, RegExp
   };
   vm.runInNewContext(policySource + '\nglobalThis.check = fsToolPolicyCheck;', sandbox);
@@ -465,7 +471,8 @@ function loadFsToolPolicy() {
     env: {}, msg: {}, writeN: 0,
     chat: 'web:user-1', memoryUser: 'user-1', openId: '', feishuIdentityBound: false,
     toolPolicy: { version: 1, mode: 'user_task', channel: 'web_chat', principal: 'user-1', session: 'web:user-1', taskKey: 'fstask:web:user-1:user-1' },
-    taskKey: 'fstask:web:user-1:user-1', pkey: 'fspend:web:user-1:user-1', tkey: 'fsturn:web:user-1:user-1'
+    taskKey: 'fstask:web:user-1:user-1', pkey: 'fspend:web:user-1:user-1', tkey: 'fsturn:web:user-1:user-1',
+    T: { list: [] }
   };
   return { check: sandbox.check, sandbox, tool, cx };
 }
@@ -826,6 +833,38 @@ test('FSP-031: Feishu and fixed-provider FS_TOOLS network call sites use the all
     ['async function youdaoFanyiOne(', '\nasync function mtRun']
   ];
   for (const [start, end] of externalFns) assert.match(sourceBetween(start, end), /fsExternalFetch/);
+});
+
+test('FSP-032: Bitable writes require the exact configured table to be selected in this task', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.name = 'clear_tables'; tool.params = 'tables: all or table names';
+  cx.T.list = [{ name: 'Tasks', table_id: 'tbl_tasks', app_token: 'app_tasks' }];
+  assert.equal(check(tool, { tables: 'Tasks' }, cx).reason, 'bitable_table_not_selected_from_current_session');
+  cx.resourceRefs = [{ kind: 'bitable_table', token: 'tbl_tasks', type: 'app_tasks' }];
+  assert.equal(check(tool, { tables: 'Tasks' }, cx).ok, true);
+});
+
+test('FSP-033: configured table listing emits task-scoped table resource claims', () => {
+  const source = sourceBetween('async function fsTListTables(', '\nasync function fsTAsk');
+  assert.match(source, /kind: "bitable_table"/);
+  assert.match(source, /table\.table_id/);
+  assert.match(source, /table\.app_token/);
+});
+
+test('FSP-034: add-to-group rejects arbitrary chat IDs and accepts a chat selected in this session', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.name = 'add_to_group'; tool.params = 'chat_id: group id; chat: group; members: ids';
+  assert.equal(check(tool, { chat_id: 'oc_foreign', members: ['ou_member'] }, cx).reason, 'chat_target_not_selected_from_current_session');
+  cx.resourceRefs = [
+    { kind: 'feishu_chat', token: 'oc_selected', type: 'chat_id' },
+    { kind: 'feishu_user', token: 'ou_member', type: 'open_id' }
+  ];
+  assert.equal(check(tool, { chat_id: 'oc_selected', members: ['ou_member'] }, cx).ok, true);
+});
+
+test('FSP-035: successful and empty chat searches return the server-resolved chat claim', () => {
+  const source = sourceBetween('async function fsTSearchMsgs(', '\nasync function fsTMinutes');
+  assert.match(source, /policyResources: \[\{ kind: "feishu_chat", token: String\(cid\), type: "chat_id" \}\]/);
 });
 
 test('FSP-027: calendar list and person lookup return server-selected resource claims', () => {
