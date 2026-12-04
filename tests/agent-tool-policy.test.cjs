@@ -309,6 +309,10 @@ test('TOOL-SCHEMA-001: registered FS_TOOLS have executable typed schemas with re
   assert.equal(sandbox.validate({name:'search'}, {}).reason, 'required_args_missing');
   assert.equal(sandbox.validate({name:'search'}, {query:'weather', nested:{bypass:true}}).reason, 'unknown_args');
   assert.equal(sandbox.validate({name:'todo'}, {action:'execute'}).reason, 'arg_type_or_value_invalid');
+  assert.equal(sandbox.validate({name:'read_drive_file'}, {file_token:'f-1', type:'admin'}).reason, 'arg_type_or_value_invalid');
+  assert.equal(sandbox.validate({name:'read_drive_file'}, {file_token:'f-1', type:'wiki'}).ok, true);
+  assert.equal(sandbox.validate({name:'my_drive'}, {file_token:'f-1', type:'secret'}).reason, 'arg_type_or_value_invalid');
+  assert.equal(sandbox.validate({name:'my_drive'}, {file_token:'f-1', type:'docx'}).ok, true);
   assert.equal(sandbox.validate({name:'create_group'}, {name:'x',members:['ou_123', {id:'attacker'}]}).reason, 'arg_type_or_value_invalid');
   assert.equal(sandbox.validate({name:'search'}, {query:'weather'}).ok, true);
 });
