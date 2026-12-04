@@ -1396,6 +1396,12 @@ test('TSP-035: branch creation fails closed when the existing branch authorizati
   assert.equal(result.status, 503);
   assert.equal(result.checkpoint_failed, true);
   assert.equal(githubCalls, 0, 'must not create or inspect a GitHub branch after an authorization-store read failure');
+  const malformed = await sandbox.createBranch({ KV: { get: async () => ({ task_id: 'bad-id', branch: 'code/valid-branch' }) } }, 'user-1', {
+    repo: 'owner/repo', base: 'main', task_objective: 'update a file', allowed_paths: ['worker.js']
+  });
+  assert.equal(malformed.ok, false);
+  assert.equal(malformed.status, 503);
+  assert.equal(githubCalls, 0, 'must not proceed when the persisted task binding is malformed');
 });
 
 test('TSP-036: branch-current resolver distinguishes KV outage and malformed records from an absent branch', async () => {
@@ -1413,6 +1419,11 @@ test('TSP-036: branch-current resolver distinguishes KV outage and malformed rec
   const malformed = await sandbox.currentBranch({ KV: { get: async () => [] } }, 'user-1', 'owner/repo');
   assert.equal(malformed.ok, false);
   assert.equal(malformed.status, 503);
+  for (const invalid of [{}, { branch: 'not a code ref' }, { branch: 'code/valid-branch', task_id: 'bad-id' }]) {
+    const denied = await sandbox.currentBranch({ KV: { get: async () => invalid } }, 'user-1', 'owner/repo');
+    assert.equal(denied.ok, false);
+    assert.equal(denied.status, 503);
+  }
   const absent = await sandbox.currentBranch({ KV: { get: async () => null } }, 'user-1', 'owner/repo');
   assert.equal(absent.ok, true);
   assert.equal(absent.active, false);
