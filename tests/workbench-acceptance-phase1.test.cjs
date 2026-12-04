@@ -282,10 +282,16 @@ for (const [id,operation,claim,unlock,throws,expected] of wb2IdemCases) {
 
 // Multi-file review (20): execute the actual reject helper with isolated Git/KV adapters.
 const wb2RejectSource=sliceSource('async function codeWorkbenchBranchRejectFileUnlocked(','async function codeWorkbenchBranchRejectFile(');
-const wb2RejectHarness=(overrides={})=>{
+const wb2RejectHarness=(allowedPaths=[],overrides={})=>{
   const state={reads:[],writes:[],audits:[],deleted:[]};
+  const taskId='task-review-12345678';
+  const manifest={version:1,objective:'multi-file review test',base_ref:'main',allowed_paths:allowedPaths,expected_outputs:['restored files'],exit_checks:['review audit persisted']};
+  const checkpoint={version:1,branch:'code/review',base_ref:'main',base_sha:'a'.repeat(40),files:Object.fromEntries(allowedPaths.map(file=>[file,{base_blob_sha:'b'.repeat(40)}]))};
   const fn=evaluate(wb2RejectSource,'codeWorkbenchBranchRejectFileUnlocked',{
-    codeRepoOk:()=>true,codePathOk,codePushGuard:()=>'',codeWorkbenchBranchCurrent:async()=>({ok:true,active:true,branch:'code/review',baseCommit:'base-sha'}),
+    codeRepoOk:()=>true,codePathOk,codePushGuard:()=>'',codeWorkbenchBranchCurrent:async()=>({ok:true,active:true,branch:'code/review',baseCommit:'base-sha',task_id:taskId}),
+    codeTaskManifestNormalize:value=>value&&value.version===1&&Array.isArray(value.allowed_paths)?value:null,
+    codeTaskManifestAllowsPath:(value,file)=>!!value&&value.allowed_paths.includes(file),
+    codeTaskLoad:async(_env,user,repo,id)=>id===taskId?({owner_user:user,repo,task_id:id,task_manifest:manifest,checkpoint}):null,
     codeWorkbenchBranchKey:()=> 'wb2-review-key',
     codeGetFile:async(_env,_repo,filePath,ref)=>{state.reads.push({filePath,ref});return {ok:true,exists:true,text:ref==='base-sha'?'base-content':'edited-content',sha:'blob-'+filePath};},
     codeUpdateFile:async(_env,_repo,filePath)=>{state.writes.push(filePath);return{ok:true};},
@@ -294,7 +300,7 @@ const wb2RejectHarness=(overrides={})=>{
     ...overrides
   });
   const env={KV:{get:async()=>({review_events:[]}),put:async(_key,value)=>state.audits.push(JSON.parse(value))}};
-  return {fn,env,state};
+  return {fn,env,state,taskId};
 };
 const wb2ReviewCases=[
   ['001','reject changed source','src/a.js',null],
@@ -320,8 +326,8 @@ const wb2ReviewCases=[
 ];
 for(const [id,label,filePath,previousPath] of wb2ReviewCases){
   testCase('WB2-REVIEW-'+id,'多文件审核',JSON.stringify({path:filePath,previous_path:previousPath}),'codeWorkbenchBranchRejectFileUnlocked','restore base content and audit decision','拒绝操作未恢复源文件/重命名源路径或未记录审核事件',async()=>{
-    const h=wb2RejectHarness();
-    const result=await h.fn.codeWorkbenchBranchRejectFileUnlocked(h.env,'owner',{repo:'owner/repo',path:filePath,...(previousPath?{previous_path:previousPath}:{})});
+    const h=wb2RejectHarness([filePath,...(previousPath?[previousPath]:[])]);
+    const result=await h.fn.codeWorkbenchBranchRejectFileUnlocked(h.env,'owner',{repo:'owner/repo',path:filePath,task_id:h.taskId,...(previousPath?{previous_path:previousPath}:{})});
     if(id==='015') { assert.equal(result.ok,false,label); assert.equal(h.state.writes.length,0,label); }
     else { assert.equal(result.ok,true,label); assert.ok(h.state.reads.length>0,label); assert.ok(h.state.audits.length>0,label); }
   });

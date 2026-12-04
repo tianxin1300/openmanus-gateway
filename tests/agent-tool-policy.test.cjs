@@ -13,9 +13,24 @@ assert.ok(start >= 0 && end > start, 'server-side tool policy helper exists');
 const source = worker.slice(start, end);
 
 function policyFor(tool, args, registry = [tool]) {
-  const sandbox = { FS_TOOLS: registry, Set, Array, Object, String };
+  if (typeof tool.run !== 'function') tool.run = async () => ({ ok: true, text: 'ok' });
+  const chat = 'web:test-user', principal = 'test-user';
+  const scope = {
+    chat, memoryUser: principal, openId: '', feishuIdentityBound: false,
+    toolPolicy: { version: 1, mode: 'user_task', channel: 'web_chat', principal, session: chat, taskKey: 'fstask:' + chat + ':' + principal },
+    taskKey: 'fstask:' + chat + ':' + principal,
+    pkey: 'fspend:' + chat + ':' + principal,
+    tkey: 'fsturn:' + chat + ':' + principal
+  };
+  const sandbox = {
+    FS_TOOLS: registry, Set, Array, Object, String, Number, RegExp,
+    fsTaskKey: (session, user) => 'fstask:' + session + ':' + user,
+    fsPendKey: (session, user) => 'fspend:' + session + ':' + user,
+    fsTurnKey: (session, user) => 'fsturn:' + session + ':' + user,
+    fsIsWrite: (item, values) => typeof item.write === 'function' ? !!item.write(values) : !!item.write
+  };
   vm.runInNewContext(source + '\nglobalThis.check = fsToolPolicyCheck;', sandbox);
-  return sandbox.check(tool, args);
+  return sandbox.check(tool, args, scope);
 }
 
 test('TOOL-POLICY-001: only the exact registered tool object is accepted', () => {
@@ -41,7 +56,7 @@ test('TOOL-POLICY-003: undeclared top-level arguments are rejected', () => {
 
 test('TOOL-POLICY-004: the policy gate runs before confirmation, ownership checks and tool side effects', () => {
   const execAt = worker.indexOf('async function fsAgentExec(');
-  const gateAt = worker.indexOf('const policy = fsToolPolicyCheck(tool, args);', execAt);
+  const gateAt = worker.indexOf('const policy = fsToolPolicyCheck(tool, args, cx, "user_task");', execAt);
   const dangerAt = worker.indexOf('const danger =', execAt);
   const runAt = worker.indexOf('return await tool.run(cx, args)', execAt);
   assert.ok(execAt >= 0 && gateAt > execAt && dangerAt > gateAt && runAt > dangerAt);
@@ -68,13 +83,23 @@ test('TOOL-POLICY-007: runtime executor blocks side effects for malformed and un
   assert.ok(execStart >= 0 && execEnd > execStart);
   const fsWriteStart = worker.indexOf('const fsIsWrite =');
   assert.ok(fsWriteStart >= 0 && fsWriteStart < execStart, 'write policy helper precedes executor');
+  const chat = 'web:test-user', principal = 'test-user';
   const sandbox = {
     FS_TOOLS: [registered], FS_MAX_WRITES: 5,
     fsPendSet: async () => {}, fsPendDel: async () => {},
-    Date, String, Object, Array, Math, JSON
+    fsTaskKey: (session, user) => 'fstask:' + session + ':' + user,
+    fsPendKey: (session, user) => 'fspend:' + session + ':' + user,
+    fsTurnKey: (session, user) => 'fsturn:' + session + ':' + user,
+    Date, String, Object, Array, Math, JSON, Number, RegExp, Set
   };
   vm.runInNewContext(worker.slice(start, execEnd) + '\nglobalThis.exec = fsAgentExec;', sandbox);
-  const cx = {};
+  const cx = {
+    chat, memoryUser: principal, openId: '', feishuIdentityBound: false,
+    toolPolicy: { version: 1, mode: 'user_task', channel: 'web_chat', principal, session: chat, taskKey: 'fstask:' + chat + ':' + principal },
+    taskKey: 'fstask:' + chat + ':' + principal,
+    pkey: 'fspend:' + chat + ':' + principal,
+    tkey: 'fsturn:' + chat + ':' + principal
+  };
   const extra = await sandbox.exec(cx, registered, { value: 'x', bypass: true }, false);
   assert.equal(extra.ok, false);
   assert.equal(calls, 0);

@@ -492,12 +492,18 @@ function codeVerifyPreview(env, runId) {
 const codeWorkbenchLocalLockControllers = new Map();
 async function codeGhApi(env, api, options = {}) {
   if (!env.GH_PAT) return { ok: false, status: 503, msg: "GH_PAT 没有配置" };
-  const repoMatch = String(api).match(/\/repos\/([^/]+\/[^/?]+)/);
-  const lockController = repoMatch && codeWorkbenchLocalLockControllers.get("workbench:" + repoMatch[1].toLowerCase());
+  let target;
+  try { target = new URL(String(api)); } catch { return { ok: false, status: 400, msg: "GitHub API URL 不合法" }; }
+  if (target.protocol !== "https:" || target.hostname !== "api.github.com" || target.username || target.password || target.port) {
+    return { ok: false, status: 403, msg: "工作台 GitHub 请求只允许 HTTPS api.github.com，已拒绝其他网络目标" };
+  }
+  const repoMatch = target.pathname.match(/^\/repos\/([^/]+\/[^/]+)(?:\/|$)/);
+  if (!repoMatch || !codeRepoOk(env, repoMatch[1])) return { ok: false, status: 403, msg: "GitHub API 仓库不在 CODE_REPOS 授权名单内" };
+  const lockController = codeWorkbenchLocalLockControllers.get("workbench:" + repoMatch[1].toLowerCase());
   if (lockController && lockController.signal.aborted) return { ok: false, status: 409, msg: "工作台锁已失效，已阻止后续 GitHub 请求" };
   const timeoutSignal = T(20000);
   const signal = lockController ? AbortSignal.any([timeoutSignal, lockController.signal]) : timeoutSignal;
-  const r = await fetch(api, { ...options, headers: { ...codeGhHeaders(env), ...(options.headers || {}) }, signal });
+  const r = await fetch(target.toString(), { ...options, redirect: "error", headers: { ...codeGhHeaders(env), ...(options.headers || {}) }, signal });
   const text = await r.text().catch(() => ""), data = (() => { try { return JSON.parse(text); } catch { return null; } })();
   if (!r.ok) return { ok: false, status: r.status, msg: String((data && (data.message || data.error)) || text || ("GitHub HTTP " + r.status)).slice(0, 500), data };
   return { ok: true, status: r.status, data, text };
@@ -921,8 +927,23 @@ async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
   if (guard) return { ok: false, msg: guard };
   if (!codeDeleteConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, msg: "拒绝文件改动可能恢复或删除文件，必须先明确确认。" };
   const paths = [...new Set([String(body.previous_path || ""), path].filter(Boolean))];
+  const taskId = codeTaskId(current.task_id);
+  let taskRecord;
+  try { taskRecord = await codeTaskLoad(env, user, repo, taskId); }
+  catch { return { ok: false, status: 403, manifest_violation: true, msg: "任务范围清单读取失败，已拒绝审核操作。" }; }
+  const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
+  const checkpoint = taskRecord && taskRecord.checkpoint;
+  if (!taskId || !taskRecord || !manifest || !checkpoint || Number(checkpoint.version) !== 1 ||
+      String(checkpoint.branch || "") !== current.branch || String(checkpoint.base_ref || "") !== manifest.base_ref ||
+      !/^[0-9a-f]{40}$/i.test(String(checkpoint.base_sha || ""))) {
+    return { ok: false, status: 403, manifest_violation: true, msg: "当前任务缺少与临时分支绑定的有效 Manifest/检查点，已拒绝审核操作。" };
+  }
   for (const target of paths) {
-    if (!codePathOk(target)) return { ok: false, msg: "文件路径不合法" };
+    if (!codePathOk(target) || !codeTaskManifestAllowsPath(manifest, target)) {
+      return { ok: false, status: 403, manifest_violation: true, msg: "文件路径不在任务创建时锁定的 allowed_paths 中，已在读取或恢复前拒绝。" };
+    }
+  }
+  for (const target of paths) {
     const pathGuard = codePushGuard(env, user, repo, target);
     if (pathGuard) return { ok: false, msg: pathGuard };
     const base = await codeGetFile(env, repo, target, current.baseCommit);
@@ -943,8 +964,8 @@ async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
     audit.review_events = [...(Array.isArray(audit.review_events) ? audit.review_events : []), { action: "reject_file", task_id: current.task_id || "", path, previous_path: String(body.previous_path || ""), actor: String(user), at: new Date().toISOString() }].slice(-100);
     await env.KV.put(codeWorkbenchBranchKey(user, repo), JSON.stringify(audit), { expirationTtl: 2592000 });
   }
-  if (codeTaskId(current.task_id)) await codeTaskRecord(env, user, repo, current.task_id, { status: "running", stage: "reviewing", branch: current.branch, event: { type: "file_rejected", path, previous_path: String(body.previous_path || ""), actor: String(user) } });
-  return { ok: true, rejected: true, task_id: codeTaskId(current.task_id) || "", path, previous_path: String(body.previous_path || "") };
+  if (taskId) await codeTaskRecord(env, user, repo, taskId, { status: "running", stage: "reviewing", branch: current.branch, event: { type: "file_rejected", path, previous_path: String(body.previous_path || ""), actor: String(user) } });
+  return { ok: true, rejected: true, task_id: taskId || "", path, previous_path: String(body.previous_path || "") };
 }
 async function codeWorkbenchBranchRejectFile(env, user, body = {}) {
   const repo = String(body.repo || "");
@@ -1022,11 +1043,23 @@ async function codeWorkbenchBranchPreviewUnlocked(env, user, repo, taskIdValue) 
   const current = await codeWorkbenchBranchCurrent(env, user, repo);
   if (!current.ok || !current.active) return { ok: false, msg: "当前项目没有活动临时分支" };
   if (!codeTaskMatches(current.task_id, taskIdValue)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前预览分支不匹配" };
+  const taskId = codeTaskId(current.task_id);
+  let taskRecord;
+  try { taskRecord = await codeTaskLoad(env, user, repo, taskId); }
+  catch { return { ok: false, status: 403, manifest_violation: true, msg: "任务范围清单读取失败，已拒绝预览。" }; }
+  const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
+  const checkpoint = taskRecord && taskRecord.checkpoint;
+  if (!taskId || !taskRecord || !manifest || !checkpoint || Number(checkpoint.version) !== 1 ||
+      String(checkpoint.branch || "") !== current.branch || String(checkpoint.base_ref || "") !== manifest.base_ref ||
+      !/^[0-9a-f]{40}$/i.test(String(checkpoint.base_sha || "")) || !Object.keys(checkpoint.files || {}).length ||
+      Object.keys(checkpoint.files || {}).some(path => !codeTaskManifestAllowsPath(manifest, path))) {
+    return { ok: false, status: 403, manifest_violation: true, msg: "当前任务缺少与预览分支绑定的有效 Manifest/检查点，或检查点包含越权路径；已拒绝预览。" };
+  }
   if (current.preview_status === "ready" && current.preview_url) {
-    return { ok: true, task_id: codeTaskId(current.task_id) || "", preview_url: current.preview_url, request_id: current.preview_request_id, branch: current.branch, state: "ready", preview_status: "ready" };
+    return { ok: true, task_id: taskId, preview_url: current.preview_url, request_id: current.preview_request_id, branch: current.branch, state: "ready", preview_status: "ready" };
   }
   if (current.preview_status === "pending") {
-    return { ok: true, task_id: codeTaskId(current.task_id) || "", preview_url: "", request_id: current.preview_request_id, branch: current.branch, state: "pending", preview_status: "pending", msg: "Pages Preview 正在部署和验证，请稍后刷新" };
+    return { ok: true, task_id: taskId, preview_url: "", request_id: current.preview_request_id, branch: current.branch, state: "pending", preview_status: "pending", msg: "Pages Preview 正在部署和验证，请稍后刷新" };
   }
   const requestId = "workbench-preview-" + Date.now().toString(36) + "-" + rand(8);
   const dispatched = await codeGhApi(env, "https://api.github.com/repos/" + repo + "/actions/workflows/deploy-branch-preview.yml/dispatches", {
@@ -1044,10 +1077,10 @@ async function codeWorkbenchBranchPreviewUnlocked(env, user, repo, taskIdValue) 
   current.preview_error = "";
   current.preview_started_at = new Date().toISOString();
   current.preview_started_by = String(user);
-  current.preview_events = [...(Array.isArray(current.preview_events) ? current.preview_events : []), { actor: String(user), task_id: codeTaskId(current.task_id) || "", request_id: requestId, at: current.preview_started_at, mode: "pages" }].slice(-100);
+  current.preview_events = [...(Array.isArray(current.preview_events) ? current.preview_events : []), { actor: String(user), task_id: taskId, request_id: requestId, at: current.preview_started_at, mode: "pages" }].slice(-100);
   await env.KV.put(codeWorkbenchBranchKey(user, repo), JSON.stringify(current), { expirationTtl: 2592000 });
-  if (codeTaskId(current.task_id)) await codeTaskRecord(env, user, repo, current.task_id, { status: "running", stage: "preview_dispatched", branch: current.branch, preview_request_id: requestId, preview_status: "pending", preview_mode: "pages", event: { type: "preview_dispatched", request_id: requestId, branch: current.branch } });
-  return { ok: true, task_id: codeTaskId(current.task_id) || "", preview_url: "", request_id: requestId, branch: current.branch, state: "dispatched", preview_status: "pending", msg: "Pages Preview 已启动，等待分支预览地址通过 HTTP 200 和 Playwright 验证" };
+  await codeTaskRecord(env, user, repo, taskId, { status: "running", stage: "preview_dispatched", branch: current.branch, preview_request_id: requestId, preview_status: "pending", preview_mode: "pages", event: { type: "preview_dispatched", request_id: requestId, branch: current.branch } });
+  return { ok: true, task_id: taskId, preview_url: "", request_id: requestId, branch: current.branch, state: "dispatched", preview_status: "pending", msg: "Pages Preview 已启动，等待分支预览地址通过 HTTP 200 和 Playwright 验证" };
 }
 async function codeWorkbenchBranchPreview(env, user, repo, taskIdValue) {
   return codeWorkbenchWithLock(env, user, repo, "preview", () => codeWorkbenchBranchPreviewUnlocked(env, user, repo, taskIdValue));
@@ -2137,9 +2170,11 @@ async function codeWorkflowContext(env, user, body = {}) {
   if (!codeRepoOk(env, repo)) return { ok: false, msg: "工作流仓库不在 CODE_REPOS 授权名单内" };
   const requested = String(body && body.task_id || "");
   if (requested && !codeTaskId(requested)) return { ok: false, msg: "task_id 不合法" };
-  let taskId = codeTaskId(requested);
+  let taskId = codeTaskId(requested), branchRecord = null, taskBindingRequired = !!taskId;
   if (env.KV) {
-    const key = codeWorkbenchBranchKey(user, repo), branchRecord = await env.KV.get(key, "json").catch(() => null);
+    const key = codeWorkbenchBranchKey(user, repo);
+    branchRecord = await env.KV.get(key, "json").catch(() => null);
+    if (branchRecord && codeTaskId(branchRecord.task_id)) taskBindingRequired = true;
     if (branchRecord && String(branchRecord.branch || "") === ref) {
       if (!codeTaskMatches(branchRecord.task_id, taskId)) return { ok: false, status: 409, msg: "task_id 与当前项目临时分支不匹配，已拒绝启动工作流" };
       taskId = codeTaskId(branchRecord.task_id) || taskId || codeNewTaskId();
@@ -2149,6 +2184,26 @@ async function codeWorkflowContext(env, user, body = {}) {
         await codeTaskRecord(env, user, repo, taskId, { project: branchRecord.project || repo, status: "running", stage: "branch_linked", branch: branchRecord.branch, base_branch: branchRecord.baseBranch || "main", base_sha: branchRecord.baseCommit || "", event: { type: "legacy_branch_linked", branch: branchRecord.branch } });
       }
     }
+  }
+  // An explicit task_id is an authorization claim, not a correlation label.
+  // Legacy branches without a task binding retain the owner-confirmed legacy path;
+  // task-bound requests must resolve to the persisted owner/repo/branch/manifest/checkpoint.
+  const boundTaskId = taskBindingRequired ? (taskId || codeTaskId(branchRecord && branchRecord.task_id)) : "";
+  if (taskBindingRequired) {
+    if (!boundTaskId) return { ok: false, status: 403, msg: "任务缺少服务端绑定 ID，拒绝启动工作流" };
+    if (branchRecord && String(branchRecord.branch || "") !== ref) return { ok: false, status: 409, msg: "请求分支与当前任务分支记录不匹配，已拒绝启动工作流" };
+    const task = await codeTaskLoad(env, user, repo, boundTaskId);
+    const manifest = task && codeTaskManifestNormalize(task.task_manifest);
+    const checkpoint = task && task.checkpoint;
+    if (!task || String(task.owner_user || "") !== String(user || "") ||
+        String(task.repo || "").toLowerCase() !== repo.toLowerCase() || String(task.task_id || "") !== boundTaskId ||
+        !manifest || !checkpoint || Number(checkpoint.version) !== 1 ||
+        String(checkpoint.branch || "") !== ref || String(checkpoint.base_ref || "") !== manifest.base_ref ||
+        !/^[0-9a-f]{40}$/i.test(String(checkpoint.base_sha || "")) ||
+        !Object.keys(checkpoint.files || {}).length) {
+      return { ok: false, status: 403, msg: "任务、仓库、分支、Manifest 或检查点未形成一致的服务端授权绑定，已拒绝启动工作流" };
+    }
+    taskId = boundTaskId;
   }
   return { ok: true, repo, ref, task_id: taskId || codeNewTaskId() };
 }
@@ -2189,6 +2244,7 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
     if (!savedCheckpoint && /^[0-9a-f]{40}$/i.test(incomingBase) && codeVerifyRef(incomingBaseRef) && /^code\/[A-Za-z0-9._/-]+$/.test(incomingBranch)) {
       savedCheckpoint = { version: 1, base_ref: incomingBaseRef, base_sha: incomingBase, branch: incomingBranch, created_at: String(checkpoint.created_at || new Date().toISOString()), files: {} };
       const initialFiles = checkpoint.files && typeof checkpoint.files === "object" ? checkpoint.files : {};
+      if (savedManifest && Object.keys(initialFiles).some(path => !savedManifest.allowed_paths.includes(path))) return null;
       for (const [path, entry] of Object.entries(initialFiles)) {
         if (!codePathOk(path) || codePathProtected(path) || !entry || typeof entry !== "object") continue;
         const blob = entry.base_blob_sha == null ? null : String(entry.base_blob_sha);
@@ -2200,6 +2256,7 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
     const files = { ...(savedCheckpoint.files || {}) };
     for (const entry of checkpoint_files) {
       const path = String(entry && entry.path || ""), blob = entry && entry.base_blob_sha;
+      if (savedManifest && !savedManifest.allowed_paths.includes(path)) return null;
       if (!codePathOk(path) || codePathProtected(path) || (blob != null && !/^[0-9a-f]{40}$/i.test(String(blob)))) continue;
       if (!Object.prototype.hasOwnProperty.call(files, path)) files[path] = { base_blob_sha: blob == null ? null : String(blob) };
     }
@@ -2220,10 +2277,12 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
 }
 async function codeTaskCheckpointSnapshot(env, user, repo, taskIdValue, paths) {
   const task = await codeTaskLoad(env, user, repo, taskIdValue), checkpoint = task && task.checkpoint;
-  if (!checkpoint || checkpoint.version !== 1 || !Array.isArray(paths)) return null;
+  const manifest = task && task.task_manifest ? codeTaskManifestNormalize(task.task_manifest) : null;
+  if ((task && task.task_manifest && !manifest) || !checkpoint || checkpoint.version !== 1 || !Array.isArray(paths)) return null;
   const files = {};
   for (const rawPath of [...new Set(paths.map(value => String(value || "")))]) {
-    if (!codePathOk(rawPath) || codePathProtected(rawPath) || !Object.prototype.hasOwnProperty.call(checkpoint.files || {}, rawPath)) return null;
+    if (!codePathOk(rawPath) || codePathProtected(rawPath) || !Object.prototype.hasOwnProperty.call(checkpoint.files || {}, rawPath) ||
+        (manifest && !manifest.allowed_paths.includes(rawPath))) return null;
     files[rawPath] = checkpoint.files[rawPath];
   }
   return { version: 1, base_ref: checkpoint.base_ref, base_sha: checkpoint.base_sha, branch: checkpoint.branch, created_at: checkpoint.created_at, files };
@@ -2940,10 +2999,30 @@ async function codeAutoDebugRepair(env, user, pending) {
   return await codeWorkbenchWithLock(env, user, repo, "auto-debug-repair", async () => {
     const paths = [...new Set((pending.edits || []).map((edit) => String(edit.path || "")).filter(Boolean))];
     if (!paths.length) return { ok: false, msg: "待修复任务没有可定位的变更文件" };
-    const files = {}, shas = {};
+    // Identity/repository/protected-path checks must precede task-state reads and all file access.
     for (const path of paths) {
       const guard = codePushGuard(env, user, repo, path);
-      if (guard) return { ok: false, msg: "自动修复写入被权限策略拒绝：" + path + "：" + guard };
+      if (guard) return { ok: false, permission_denied: true, msg: "权限策略拒绝：" + guard };
+    }
+    const scopedTaskId = codeTaskId(pending.task_id);
+    let taskRecord;
+    try { taskRecord = await codeTaskLoad(env, user, repo, scopedTaskId); }
+    catch { return { ok: false, status: 403, manifest_violation: true, msg: "自动修复任务范围读取失败，已拒绝读取或写入文件。" }; }
+    const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
+    const checkpoint = taskRecord && taskRecord.checkpoint;
+    if (!scopedTaskId || !taskRecord || !manifest || !checkpoint || Number(checkpoint.version) !== 1 ||
+        String(checkpoint.branch || "") !== branch || String(checkpoint.base_ref || "") !== manifest.base_ref ||
+        String(checkpoint.base_sha || "") !== String(pending.baseCommit || "") ||
+        !/^[0-9a-f]{40}$/i.test(String(checkpoint.base_sha || "")) || !Object.keys(checkpoint.files || {}).length) {
+      return { ok: false, status: 403, manifest_violation: true, msg: "自动修复任务与仓库、分支、Manifest 或检查点未形成一致绑定，已拒绝执行。" };
+    }
+    for (const path of paths) {
+      if (!codeTaskManifestAllowsPath(manifest, path) || !Object.prototype.hasOwnProperty.call(checkpoint.files || {}, path)) {
+        return { ok: false, status: 403, manifest_violation: true, msg: "自动修复路径不在任务创建时锁定的 allowed_paths/检查点中，已在读取前拒绝：" + path };
+      }
+    }
+    const files = {}, shas = {};
+    for (const path of paths) {
       const current = await codeGetFile(env, repo, path, branch);
       if (!current.ok || !current.exists) return { ok: false, msg: "读取临时分支文件失败：" + path + "：" + (current.msg || "文件不存在") };
       files[path] = current.text; shas[path] = current.sha;
@@ -3016,6 +3095,9 @@ async function codeAutoDebugRepair(env, user, pending) {
     const integrity = codeAutoDebugTestIntegrity(files, applied.out);
     if (!integrity.ok) return { ok: false, msg: integrity.msg };
     const changedPaths = [...new Set(applied.done.map((item) => item.path))];
+    if (changedPaths.some(path => !codeTaskManifestAllowsPath(manifest, path) || !Object.prototype.hasOwnProperty.call(checkpoint.files || {}, path))) {
+      return { ok: false, status: 403, manifest_violation: true, msg: "自动修复提案超出任务锁定路径，已在 GitHub 写入前拒绝。" };
+    }
     for (const path of changedPaths) {
       const saved = await codeUpdateFile(env, repo, path, applied.out[path], "OpenManus auto-debug repair " + Number(auto.attempts || 0), branch, shas[path]);
       if (!saved.ok) return { ok: false, msg: "自动修复写入临时分支失败：" + path + "：" + saved.msg };
@@ -3586,12 +3668,32 @@ async function codeConfirm(env, user, yes, input = {}) {
     if (!removed.ok) return await finish("failed", { ok: false, pending: true, status: "failed", reply: "❌ 没有接受的文件，且临时分支删除失败，请重试。" }, claim.pending.edits);
     return await finish("discarded", { ok: true, discarded: true, consumed: true, status: "discarded", branch_deleted: true, reply: "没有接受的文件，已跳过全部修改并删除临时分支。" }, claim.pending.edits);
   }
+  // Revalidate the entire original proposal, including files that will be restored,
+  // before any GitHub read/write or merge side effect.
+  const scopePaths = [...new Set((claim.pending.edits || []).map(edit => String(edit.path || "")).filter(Boolean))];
+  for (const path of scopePaths) {
+    const bad = codePushGuard(env, user, scopeRepo, path);
+    if (bad) return await finish("failed", { ok: false, pending: true, permission_denied: true, reply: "权限策略拒绝：" + bad }, claim.pending.edits);
+  }
+  let taskRecord;
+  try { taskRecord = await codeTaskLoad(env, user, scopeRepo, taskId); }
+  catch { return await finish("failed", { ok: false, pending: true, manifest_violation: true, reply: "任务范围记录读取失败，已在文件读取/恢复/合并前拒绝。" }, claim.pending.edits); }
+  const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
+  const checkpoint = taskRecord && taskRecord.checkpoint;
+  if (!taskId || claim.pending.repo !== scopeRepo || !taskRecord || !manifest || !checkpoint ||
+      Number(checkpoint.version) !== 1 || String(checkpoint.branch || "") !== String(claim.pending.branch || "") ||
+      String(checkpoint.base_ref || "") !== manifest.base_ref || String(claim.pending.baseBranch || "") !== manifest.base_ref ||
+      String(checkpoint.base_sha || "") !== String(claim.pending.baseCommit || "") ||
+      !/^[0-9a-f]{40}$/i.test(String(checkpoint.base_sha || "")) || !scopePaths.length) {
+    return await finish("failed", { ok: false, pending: true, manifest_violation: true, reply: "待处理修改与任务 ID、仓库、分支、Manifest 或不可变检查点不一致，已拒绝推送。" }, claim.pending.edits);
+  }
+  for (const path of scopePaths) {
+    if (!codePathOk(path) || !codeTaskManifestAllowsPath(manifest, path) || !Object.prototype.hasOwnProperty.call(checkpoint.files || {}, path)) {
+      return await finish("failed", { ok: false, pending: true, manifest_violation: true, reply: "待处理路径不在任务创建时锁定的 allowed_paths/检查点中，已拒绝推送：" + path }, claim.pending.edits);
+    }
+  }
   try {
     let paths = [...new Set(pend.edits.map((e) => e.path))];
-    for (const path of paths) {
-      const bad = codePushGuard(env, user, pend.repo, path);
-      if (bad) return await finish("failed", { ok: false, pending: true, reply: "⚠️ 没推送：" + bad }, pend.edits);
-    }
     const files = {}, shas = {};
     for (const path of paths) {
       const g = await codeGetFile(env, pend.repo, path, pend.branch);
@@ -8721,6 +8823,38 @@ async function fsTaskGet(env, key) {
 }
 async function fsTaskSet(env, key, rec) { FS_TASK.set(key, rec); if (env.KV) { try { await env.KV.put(key, JSON.stringify(rec), { expirationTtl: 1860 }); } catch {} } }
 async function fsTaskDel(env, key) { FS_TASK.delete(key); if (env.KV) { try { await env.KV.delete(key); } catch {} } }
+const fsResourceKey = (chat, who) => "fsresources:" + String(chat || "") + ":" + String(who || "");
+async function fsResourceGet(env, key) {
+  if (!env || !env.KV || !key) return [];
+  try {
+    const rec = await env.KV.get(key, "json");
+    if (!rec || !Array.isArray(rec.refs) || Date.now() - Number(rec.at || 0) > FS_TASK_TTL) return [];
+    return rec.refs.filter((x) => x && typeof x.kind === "string" && typeof x.token === "string" && x.token && x.token.length <= 512).slice(-100);
+  } catch { return []; }
+}
+async function fsResourceRemember(cx, incoming) {
+  if (!cx || !Array.isArray(incoming)) return;
+  const refs = Array.isArray(cx.resourceRefs) ? cx.resourceRefs.slice() : [];
+  for (const item of incoming) {
+    if (!item || typeof item.kind !== "string" || typeof item.token !== "string") continue;
+    const token = item.token.trim(), kind = item.kind.trim();
+    if (!token || token.length > 512 || !kind || kind.length > 40) continue;
+    const type = String(item.type || "").slice(0, 40);
+    const ref = { kind, token, type, at: Date.now() };
+    const idx = refs.findIndex((x) => x && x.kind === kind && x.token === token && String(x.type || "") === type);
+    if (idx >= 0) refs.splice(idx, 1);
+    refs.push(ref);
+  }
+  cx.resourceRefs = refs.slice(-100);
+  if (cx.resourceKey && cx.env && cx.env.KV) {
+    try { await cx.env.KV.put(cx.resourceKey, JSON.stringify({ at: Date.now(), refs: cx.resourceRefs }), { expirationTtl: 1860 }); } catch {}
+  }
+}
+async function fsToolRun(cx, tool, args) {
+  const result = await tool.run(cx, args);
+  if (result && Array.isArray(result.policyResources)) await fsResourceRemember(cx, result.policyResources);
+  return result;
+}
 
 function fsPickMany(list, spec) {      // tables 参数：缺省 / "all" / "all_8" / 全部 / 表名 / 组名 / 数组 → { tables } 或 { err }
   if (!list.length) return { err: "多维表格没读到：FEISHU_BITABLE_TABLES 没配置，或里面没有一条格式对的（Worker 日志 [tables] 里有逐条原因）" };      // v99w
@@ -8971,7 +9105,7 @@ async function fsTSearchDrive(cx, a) {
   const r = await fsDriveFind(cx, q, /^file/i.test(String(a.kind || "")) ? "file" : "all");
   if (!r.hits.length) return { ok: false, text: fsNoHit(q, r.scope || r.how) + (r.notes.length ? "\n备注：" + r.notes.join("；") : ""), keep: 3000 };
   const text = "云盘搜索「" + q + "」（" + r.how + "；" + r.scope + "）共 " + r.hits.length + " 条" + (r.hits.length > 10 ? "，列前 10" : "") + "：\n" + await fsHitLines(cx.env, r.hits, 10) + (r.notes.length ? "\n备注：" + r.notes.join("；") : "") + "\n（有多条又拿不准是哪个：把列表给用户让他挑，不要默认第一个。）";
-  cx.materials.push(text); return { ok: true, text, keep: 4000 };
+  cx.materials.push(text); return { ok: true, text, keep: 4000, policyResources: r.hits.map((h) => ({ kind: "drive_file", token: String(h.token || ""), type: String(h.type || "") })) };
 }
 // v99o：space_id 是不透明字符串，只允许原样 String，不做数值运算。
 const fsWikiSid = (v) => v == null ? "" : String(v).trim();
@@ -9049,7 +9183,7 @@ async function fsTSearchDocs(cx, a) {
   if (!all.length) return { ok: false, text: fsNoHit(q, parts.join("；") || "没查成") + (notes.length ? "\n备注：" + [...new Set(notes)].join("；") : ""), keep: 3000 };
   all = fsKwPick(all, ks);
   const text = "文档 / 知识库搜索「" + q + "」（" + parts.join("；") + "）共 " + all.length + " 条" + (all.length > 10 ? "，列前 10" : "") + "：\n" + await fsHitLines(cx.env, all, 10) + (notes.length ? "\n备注：" + [...new Set(notes)].join("；") : "") + "\n（有多条又拿不准是哪个：把列表给用户让他挑，不要默认第一个。）";
-  cx.materials.push(text); return { ok: true, text, keep: 4000 };
+  cx.materials.push(text); return { ok: true, text, keep: 4000, policyResources: all.map((h) => ({ kind: "drive_file", token: String(h.token || ""), type: String(h.type || "") })) };
 }
 async function fsTWikiSpaces(cx) {
   if (!feishuHasEnv(cx.env)) return { ok: false, text: FS_NOFS };
@@ -9059,7 +9193,7 @@ async function fsTWikiSpaces(cx) {
   if (!sp.items.length) return { ok: false, text: "接口返回了空列表：这次用户令牌 + 应用令牌两边都现查了，都没查到知识库。如果已经把应用加为知识库成员（设置 → 成员管理，可编辑），回「继续」让机器人重新查一次；还是空就检查加的是不是这个应用。" + (sp.notes.length ? "\n备注：" + sp.notes.join("；") : "") };
   const spaces = sp.items.map((x) => ({ id: fsWikiSid(x.id), name: String(x.name || ""), desc: String(x.desc || "") }));
   cx.wikiSpaces = spaces;
-  return { ok: true, wikiSpaces: spaces, text: "能查到的知识库 " + spaces.length + " 个（" + sp.via + "，刚刚现查的）：\n" + spaces.map((x, i) => (i + 1) + ". " + x.name + (x.desc ? "（" + x.desc.slice(0, 30) + "）" : "") + " " + fsInternal("space_id " + x.id)).join("\n") };
+  return { ok: true, wikiSpaces: spaces, policyResources: spaces.map((x) => ({ kind: "wiki_space", token: String(x.id || ""), type: "wiki_space" })), text: "能查到的知识库 " + spaces.length + " 个（" + sp.via + "，刚刚现查的）：\n" + spaces.map((x, i) => (i + 1) + ". " + x.name + (x.desc ? "（" + x.desc.slice(0, 30) + "）" : "") + " " + fsInternal("space_id " + x.id)).join("\n") };
 }
 // ================= v99t：建文档 / 建页面：正文必须是正文，不是框架；确认要带内容；建完要带内容；只建空壳要报空壳 =================
 function fsFirstPara(md, max) {      // 正文第一段（跳过标题行）
@@ -9466,7 +9600,7 @@ async function fsTMyDrive(cx, a) {
     if (!hits.length) return { ok: false, text: "没找到「" + q + "」（搜的是你个人有权限看到的云文档）。不要编链接；可以问用户记得文件名里的哪几个字。", keep: 2000 };
     const m = await u.call("POST", "/open-apis/drive/v1/metas/batch_query?user_id_type=open_id", { request_docs: hits.filter((h) => FS_META_TYPES.has(h.type)).slice(0, 20).map((h) => ({ doc_token: h.token, doc_type: h.type })), with_url: true });
     if (m.ok) for (const x of (m.data && m.data.metas) || []) { const h = hits.find((y) => y.token === x.doc_token); if (h && x.url) h.url = String(x.url); }
-    return { ok: true, keep: 4000, text: "你的云盘搜索「" + q + "」共 " + hits.length + " 条" + (hits.length > 10 ? "，列前 10" : "") + "：\n" + hits.slice(0, 10).map((h, i) => (i + 1) + ". " + h.name + "（" + fsTypeCn(h.type) + "）" + fsInternal("token " + h.token) + "\n   " + (h.url ? "链接（接口返回）：" + h.url : "（接口没返回链接，不贴）")).join("\n") + "\n（有多条又拿不准是哪个：列给用户挑，不要默认第一个。读内容再调一次 my_drive 带 file_token + type。）" };
+    return { ok: true, keep: 4000, policyResources: hits.map((h) => ({ kind: "personal_drive_file", token: String(h.token || ""), type: String(h.type || "") })), text: "你的云盘搜索「" + q + "」共 " + hits.length + " 条" + (hits.length > 10 ? "，列前 10" : "") + "：\n" + hits.slice(0, 10).map((h, i) => (i + 1) + ". " + h.name + "（" + fsTypeCn(h.type) + "）" + fsInternal("token " + h.token) + "\n   " + (h.url ? "链接（接口返回）：" + h.url : "（接口没返回链接，不贴）")).join("\n") + "\n（有多条又拿不准是哪个：列给用户挑，不要默认第一个。读内容再调一次 my_drive 带 file_token + type。）" };
   }
   const type = String(a.type || "").toLowerCase(); let id = tok, title = String(a.name || "");
   if (type === "wiki") { const w = await u.call("GET", "/open-apis/wiki/v2/spaces/get_node?token=" + encodeURIComponent(tok)); if (!w.ok) return await fsUFail(cx, "drive", u, w, "读知识库页面"); const n = (w.data && w.data.node) || {}; if (n.obj_type !== "docx") return { ok: false, text: "这个知识库页面类型是 " + (n.obj_type || "未知") + "，目前只能读 docx。" }; id = n.obj_token; title = title || String(n.title || ""); }
@@ -9826,24 +9960,83 @@ function fsAgentSystem(cx) {
   }
   return s;
 }
-function fsToolPolicyCheck(tool, args) {
-  // 服务端第二道门：模型只能调用登记表中的原始工具对象，且参数键必须在工具契约中声明。
-  if (!Array.isArray(FS_TOOLS) || !FS_TOOLS.includes(tool)) return { ok: false, reason: "tool_not_registered" };
+function fsToolPolicyCheck(tool, args, cx, mode) {
+  // One server-side decision contract for every FS_TOOLS execution surface.
+  // The tool object and scope are server-created; model arguments never grant identity or authority.
+  if (!Array.isArray(FS_TOOLS) || !FS_TOOLS.includes(tool) || typeof tool.run !== "function") return { ok: false, reason: "tool_not_registered" };
   if (!args || typeof args !== "object" || Array.isArray(args)) return { ok: false, reason: "args_not_object" };
   const params = String(tool.params || "");
   const declared = new Set();
-  // 参数契约使用中英文分号；"from / to:" 表示两个独立字段，"或 chat_id:" 是显式别名。
   for (const match of params.matchAll(/(?:^|[;；])\s*([a-z][a-z0-9_]*(?:\s*\/\s*[a-z][a-z0-9_]*)*)\s*:/gi)) {
     for (const key of match[1].split("/")) declared.add(key.trim().toLowerCase());
   }
   for (const match of params.matchAll(/(?:或|\bor\b)\s+([a-z][a-z0-9_]*)\s*:/gi)) declared.add(match[1].toLowerCase());
   const extra = Object.keys(args).filter((key) => !declared.has(key));
   if (extra.length) return { ok: false, reason: "unknown_args", fields: extra.slice(0, 12) };
-  return { ok: true };
+
+  const refs = Array.isArray(cx && cx.resourceRefs) ? cx.resourceRefs : [];
+  const hasResource = (kind, token, type) => !!token && refs.some((x) =>
+    x && x.kind === kind && x.token === String(token) &&
+    (!type || !x.type || String(x.type).toLowerCase() === String(type).toLowerCase())
+  );
+  if (tool.name === "create_wiki_page" && !hasResource("wiki_space", String(args.space_id == null ? "" : args.space_id).trim())) {
+    return { ok: false, reason: "wiki_space_not_selected_from_server_snapshot" };
+  }
+  if (["read_drive_file", "delete_drive_file", "my_drive"].includes(tool.name)) {
+    const token = String(args.file_token || args.token || "").trim();
+    const resourceKind = "drive_file";
+    if (token && !hasResource(resourceKind, token, args.type || "")) {
+      return { ok: false, reason: "drive_resource_not_selected_in_task" };
+    }
+    if (tool.name === "read_drive_file" && args.url) {
+      const target = String(args.url).trim();
+      if (!cx.linkUrl || cx.linkUrl !== target || !cx.link) return { ok: false, reason: "drive_url_not_supplied_by_user_or_selected" };
+    }
+  }
+
+  const scope = cx && cx.toolPolicy;
+  const expectedMode = mode || "user_task";
+  if (!scope || scope.version !== 1 || scope.mode !== expectedMode ||
+      typeof scope.principal !== "string" || !scope.principal.trim() ||
+      typeof scope.session !== "string" || !scope.session.trim()) {
+    return { ok: false, reason: "missing_or_invalid_execution_scope" };
+  }
+  if (expectedMode === "admin_readonly") {
+    if (scope.channel !== "admin_plan" || !cx.adminPrincipal ||
+        scope.principal !== cx.adminPrincipal || scope.session !== "admin-plan" ||
+        fsIsWrite(tool, args) || (typeof tool.danger === "function" ? !!tool.danger(args) : !!tool.danger)) {
+      return { ok: false, reason: "admin_scope_read_only" };
+    }
+    return { ok: true, scope: { principal: scope.principal, session: scope.session, channel: scope.channel, access: "read" } };
+  }
+  if (expectedMode !== "user_task") return { ok: false, reason: "unsupported_execution_mode" };
+
+  const channel = scope.channel, principal = scope.principal, session = String(cx.chat || "");
+  if (!session || scope.session !== session) return { ok: false, reason: "session_mismatch" };
+  if (channel === "web_chat") {
+    if (!cx.memoryUser || principal !== String(cx.memoryUser) || principal === "web") return { ok: false, reason: "web_principal_unbound" };
+    if (cx.openId && (!cx.feishuIdentityBound || !/^ou_[A-Za-z0-9_-]{6,128}$/.test(String(cx.openId)))) {
+      return { ok: false, reason: "feishu_identity_not_bound" };
+    }
+  } else if (channel === "feishu") {
+    if (!cx.feishuIdentityBound || principal !== String(cx.openId || "") ||
+        !/^ou_[A-Za-z0-9_-]{6,128}$/.test(principal)) return { ok: false, reason: "feishu_principal_unbound" };
+  } else {
+    return { ok: false, reason: "unsupported_user_channel" };
+  }
+  const taskKey = fsTaskKey(session, principal);
+  if (scope.taskKey !== taskKey || cx.taskKey !== taskKey ||
+      cx.pkey !== fsPendKey(session, principal) || cx.tkey !== fsTurnKey(session, principal)) {
+    return { ok: false, reason: "task_session_binding_mismatch" };
+  }
+  if (cx.task && (!Array.isArray(cx.task.items) || !Number.isFinite(Number(cx.task.at)))) {
+    return { ok: false, reason: "persisted_task_state_malformed" };
+  }
+  return { ok: true, scope: { principal, session, taskKey, channel, access: fsIsWrite(tool, args) ? "write" : "read" } };
 }
 const fsIsWrite = (t, a) => typeof t.write === "function" ? !!t.write(a) : !!t.write;
 async function fsAgentExec(cx, tool, args, confirmed) {
-  const policy = fsToolPolicyCheck(tool, args);
+  const policy = fsToolPolicyCheck(tool, args, cx, "user_task");
   if (!policy.ok) return { ok: false, text: "策略拒绝：工具未登记、参数结构无效或包含未声明字段（" + policy.reason + (policy.fields ? ": " + policy.fields.join(",") : "") + "）" };      // → { ok, text, links?, direct?, held?, aborted? }
   args = args && typeof args === "object" ? args : {};
   const danger = (typeof tool.danger === "function" ? !!tool.danger(args) : !!tool.danger) || !!(confirmed && cx.pend && cx.pend.tool === tool.name);      // v99t：用户已确认且有被拦下的那一条 → 一定走“被拦下时的参数”，模型这次只带 confirmed 也不会丢内容
@@ -9866,14 +10059,15 @@ async function fsAgentExec(cx, tool, args, confirmed) {
     if (fsIsWrite(tool, args)) cx.writeN = (cx.writeN || 0) + 1;
   if (fsIsWrite(tool, args) && !(await fsOwns(cx.env, cx.msg))) { cx.aborted = true; return { ok: false, aborted: true, text: "这条消息已被另一个实例处理" }; }
   // v99p：不发送处理中间消息，整条事件只由 fsAgentRun 最后统一回复一次。
-  try { return await tool.run(cx, args); } catch (e) { return { ok: false, text: "出错：" + String(e && e.message || e).slice(0, 200) }; }
+  try { return await fsToolRun(cx, tool, args); } catch (e) { return { ok: false, text: "出错：" + String(e && e.message || e).slice(0, 200) }; }
 }
 async function fsAgentRun(request, env, ctx, chat, tag, p, sid, msg, rec) {      // → { err }（"" = 已发出）
   const t0 = Date.now(), openId = String(sid.open_id || "").trim(), who = openId || String(sid.user_id || "") || "anon", T = fsTables(env), pkey = fsPendKey(chat, who);
   const memoryUser = await fsFeishuMemoryUser(env, openId);
   rec.memory_binding = memoryUser ? "bound" : "unbound";
   rec.tools = [];
-  const cx = { request, env, ctx, chat, tag, msg, openId, memoryUser, channel: "feishu", T, userText: p.text, deadline: t0 + FS_AGENT_TOTAL_MS, materials: [], links: [], pkey, tkey: fsTurnKey(chat, who), last: await fsTurnGet(env, fsTurnKey(chat, who)), pend: await fsPendGet(env, pkey), task: await fsTaskGet(env, fsTaskKey(chat, who)), taskKey: fsTaskKey(chat, who), wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
+  const taskKey = fsTaskKey(chat, who), turnKey = fsTurnKey(chat, who), resourceKey = fsResourceKey(chat, who);
+  const cx = { request, env, ctx, chat, tag, msg, openId, memoryUser, channel: "feishu", feishuIdentityBound: !!openId, toolPolicy: { version: 1, mode: "user_task", channel: "feishu", principal: openId, session: chat, taskKey: fsTaskKey(chat, openId) }, T, userText: p.text, deadline: t0 + FS_AGENT_TOTAL_MS, materials: [], links: [], resourceKey, resourceRefs: await fsResourceGet(env, resourceKey), pkey, tkey: turnKey, last: await fsTurnGet(env, turnKey), pend: await fsPendGet(env, pkey), task: await fsTaskGet(env, taskKey), taskKey, wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
   for (const st of ((cx.task && cx.task.steps) || []).slice().reverse()) if (Array.isArray(st.wikiSpaces) && st.wikiSpaces.length) { cx.wikiSpaces = st.wikiSpaces.map((x) => ({ id: fsWikiSid(x.id), name: String(x.name || ""), desc: String(x.desc || "") })); break; }
   try {      // 读文件按来源分流：先看这条消息里有没有飞书链接（走云盘接口），没有再看聊天里有没有上传的文件（走聊天接口）；不看关键词
     cx.link = null; for (const u of (String(p.text || "").match(/https?:\/\/[^\s)）\]>"']+/g) || [])) { const f0 = feishuParse(u); if (f0) { cx.link = f0; cx.linkUrl = u; break; } }
@@ -9911,7 +10105,7 @@ async function feishuAgentPlan(request, env, ctx, url) {      // /api/feishu/age
   const auth = await feishuAdminAuth(request, env, url);
   if (!auth.ok) return json({ ok: false, msg: auth.msg }, auth.status);
   const text = String(url.searchParams.get("text") || "").trim(); if (!text) return json({ ok: false, msg: "加 ?text=你想测的话，例如 ?text=明天3点再约个会" });
-  const t0 = Date.now(), cx = { request, ctx, env, T: fsTables(env), pend: null, last: null, userText: text, openId: "plan-test", chat: "", tag: "", msg: {}, deadline: t0 + 55000, materials: [], links: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
+  const t0 = Date.now(), cx = { request, ctx, env, T: fsTables(env), pend: null, last: null, userText: text, openId: "", adminPrincipal: auth.user, toolPolicy: { version: 1, mode: "admin_readonly", channel: "admin_plan", principal: auth.user, session: "admin-plan" }, chat: "admin-plan", tag: "", msg: {}, deadline: t0 + 55000, materials: [], links: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
   const msgs = [{ role: "system", content: WORK_SYSTEM_PROMPT + workRuntime() + "\n\n" + fsAgentSystem(cx) }, { role: "user", content: text }], trace = []; let final = null, stopped = "";
   for (let step = 0; step < FS_AGENT_MAX_STEPS; step++) {
     const info = {}, tt = Date.now(), raw = await fsLLMMsgs(env, msgs, info, 25000, (x) => !!fsAgentParse(x));
@@ -9922,10 +10116,10 @@ async function feishuAgentPlan(request, env, ctx, url) {      // /api/feishu/age
     const tool = FS_TOOLS.find((x) => x.name === d.tool);
     if (!tool) { item.error = "没有这个工具"; msgs.push({ role: "user", content: "[系统] 没有叫 " + d.tool + " 的工具。可用：" + FS_TOOLS.map((x) => x.name).join(" / ") }); continue; }
     const args = d.args || {};
-    const policy = fsToolPolicyCheck(tool, args);
+    const policy = fsToolPolicyCheck(tool, args, cx, "admin_readonly");
     if (!policy.ok) { item.executed = false; item.error = "工具参数策略拒绝：" + policy.reason; stopped = "工具参数策略拒绝"; break; }
     if (fsIsWrite(tool, args)) { item.executed = false; item.note = "写类工具：agent-plan 只记录会这样调，不执行" + ((typeof tool.danger === "function" ? tool.danger(d.args) : tool.danger) ? "（危险操作，真实对话里会先问确认）" : ""); stopped = "停在写类工具 " + tool.name; break; }
-    let res; try { res = await tool.run(cx, args); } catch (e) { res = { ok: false, text: "出错：" + String(e && e.message || e).slice(0, 200) }; }
+    let res; try { res = await fsToolRun(cx, tool, args); } catch (e) { res = { ok: false, text: "出错：" + String(e && e.message || e).slice(0, 200) }; }
     item.executed = true; item.result = { ok: !!res.ok, text: String(res.text).slice(0, 1500) };
     if (res.direct && res.ok) { final = { reply: res.text }; break; }
     msgs.push({ role: "user", content: "[工具结果] " + tool.name + "：" + (res.ok ? "成功" : "失败") + "\n" + String(res.text).slice(0, res.keep || 2500) + (res.links && res.links.length ? "\n可用链接（回复时用 Markdown 链接，自行决定标题，不要裸 URL）：" + res.links.map((l) => String(l.url || "")).filter(Boolean).join("\n") : "") + "\n（请继续：调下一个工具，或输出 {\"reply\":\"…\"} 回用户。）" });
@@ -11669,10 +11863,15 @@ async function handle(request, env, ctx) {
       const text = String(b.text == null ? (b.message || b.q || "") : b.text).trim();
       if (!text) return json({ ok: false, msg: "缺少 text" }, 400);
       const user = await userFromReq(request, env, url, String(b.token || "")).catch(() => null);
-      const who = String(user || b.who || "web"), chat = String(b.chat || b.chat_id || ("web:" + who));
-      const pkey = fsPendKey(chat, who), tkey = fsTurnKey(chat, who);
+      const who = String(user || "web"), chat = String(b.chat || b.chat_id || ("web:" + who));
+      // Never accept caller-supplied who/open_id as an authorization identity.
+      const binding = user ? await fsIdentityCall(env, "lookup-user", { user_id: user }) : null;
+      const boundOpenId = binding && binding.ok && binding.bound && /^ou_[A-Za-z0-9_-]{6,128}$/.test(String(binding.open_id || "")) ? String(binding.open_id) : "";
+      const pkey = fsPendKey(chat, who), tkey = fsTurnKey(chat, who), taskKey = fsTaskKey(chat, who), resourceKey = fsResourceKey(chat, who);
+      let userLink = null, userLinkUrl = "";
+      for (const candidate of (text.match(/https?:\/\/[^\s)）\]>"']+/g) || [])) { const parsed = feishuParse(candidate); if (parsed) { userLink = parsed; userLinkUrl = candidate; break; } }
       const selectedRepo = String(b.repo || b.project_repo || "").trim();
-      const cx = { request, env, ctx, chat, tag: "", msg: {}, openId: String(b.open_id || ""), memoryUser: user || "", repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: await fsTurnGet(env, tkey), pend: await fsPendGet(env, pkey), task: await fsTaskGet(env, fsTaskKey(chat, who)), taskKey: fsTaskKey(chat, who), wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
+      const cx = { request, env, ctx, chat, tag: "", msg: {}, openId: boundOpenId, feishuIdentityBound: !!boundOpenId, memoryUser: user || "", repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", toolPolicy: { version: 1, mode: "user_task", channel: "web_chat", principal: String(user || ""), session: chat, taskKey }, link: userLink, linkUrl: userLinkUrl, resourceKey, resourceRefs: await fsResourceGet(env, resourceKey), userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: await fsTurnGet(env, tkey), pend: await fsPendGet(env, pkey), task: await fsTaskGet(env, taskKey), taskKey, wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
       const history = Array.isArray(b.history) ? b.history : [];
       let r; try { r = await runWorkChat({ env, request, ctx, text, cx, history }); } catch (e) { return json({ ok: false, msg: "聊天核心出错：" + String(e && e.message || e).slice(0, 200) }, 500); }
       if (r.awaiting && r.reply) await fsTurnSet(env, tkey, { user: text, reply: String(r.reply).slice(0, 400), at: Date.now() });

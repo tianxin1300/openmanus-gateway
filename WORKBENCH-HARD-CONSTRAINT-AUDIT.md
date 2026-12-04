@@ -53,7 +53,7 @@
 |---:|---|---|---|---|
 | 1 | 原子任务拆分 / 不可变任务范围 Manifest | **本轮约定的 Manifest 验收通过，已合并 main** | task_id、服务端任务清单、allowed_paths 保存/合并门禁、完整 E2E | **本轮范围内不可绕过**；任务拆分 schema 的进一步强化仍属后续结构化输出工作 |
 | 2 | 结构化输出 | **已核消：PR #376 合并 main** | Manifest、Edit Proposal、Verification Result、Delivery Evidence、Agent Tool Definition / Tool Call 契约及 PR E2E | **本轮范围通过**；出现新缺口时按证据重开 |
-| 3 | 工具白名单 | **整改中：PR #385 扩展中** | FS_TOOLS 参数门禁 + Dify 路由能力表、Bearer 身份与服务主体隔离 | **仍有缺口**：任务级 repo/ref/path/network-host 策略与真实 Worker 绕过证明待完成 |
+| 3 | 工具白名单 | **整改中：PR #385 已合并；PR #399 隔离整改中** | PR #385 的 FS_TOOLS 参数门禁与 Dify 身份边界已进入 main；PR #399 补 Workbench task/repo/ref/path/network 边界 | **仍有缺口**：统一策略尚未覆盖所有工具执行面；Cloudflare 真实 Worker 验收受 Durable Object namespace 100 上限阻断 |
 | 4 | 强制验证 | 部分硬约束 | Actions 测试、自动修复、Preview 工作流 | **能**：Preview 未完成/失败时仍有进入审核/接受的路径 |
 | 5 | 文件化记忆 | 部分硬约束 | 项目全景、偏好、项目记忆、验收文档 | **能**：没有所有入口统一必读清单及版本快照门禁 |
 | 6 | 失败回滚 | 部分硬约束 | 临时分支、checkpoint/blob 检查、修复上限、回滚路径 | **部分能**：失败类型未全部收敛到同一终态状态机 |
@@ -563,12 +563,12 @@
 ### 第 3 项工具白名单：本轮代码核对与整改边界
 
 - 已核对 main f833309f39f18da83753c4f3ff2a370e4605e7e2：FS_TOOLS 是静态登记表；runWorkChat 使用 FS_TOOLS.find(x => x.name === d.tool)，未登记名称会被拒绝；fsAgentExec 负责危险操作确认、写次数上限和消息所有权检查。
-- 目前未发现覆盖所有工具执行面的统一策略层，尤其缺少任务级 allowed tool / args / repo / ref / path / network host 约束；提示词中的“只能调用工具表”不能作为安全边界。
+- 目前仍未发现覆盖所有工具执行面的统一策略层。PR #399 已在 Workbench 验证、保存、拒绝恢复、预览、合并和 auto-debug 路径接入任务级 repo/ref/path 门禁，并限制 GitHub API host/repo；FS_TOOLS 与其他执行面尚未证明全部接入同一策略。提示词中的“只能调用工具表”不能作为安全边界。
 - 本轮只针对第 3 项；先建立可测试的服务端策略入口与拒绝路径，再逐步接入副作用调用点。不得借机扩展功能或重构 Agent；不触碰冻结 workflow，不改生产配置。
-- PR #385 `audit/tool-allowlist-hardening-20261203` 已有 FS_TOOLS 精确对象/参数字段门禁；本轮将其与最新 main 衔接，并扩展 Dify API 的 capability table、Bearer 强制认证和服务主体隔离。完整测试尚待当前 head 执行，不得提前标记通过。
+- PR #385 `audit/tool-allowlist-hardening-20261203` 已合并到 main，合并提交 `48baf5f27e503c0c17d0d221f81226b7070b38c3`；其 FS_TOOLS 精确对象/参数字段门禁及 Dify capability table、Bearer 强制认证、服务主体隔离作为已完成基线保留。PR #399 不重复实现这些内容，只补 Workbench 任务级范围与反绕过缺口。
 
 
-### 2026-12-03 — 第 3 项扩展：Dify 外部 Agent 信任边界（PR #385 持续整改）
+### 2026-12-03 — 第 3 项扩展：Dify 外部 Agent 信任边界（PR #385 已合并）
 
 - **历史代码缺口（已由 main 源码确认）：** `/api/agent/tool/*` 在 `AGENT_OPEN` 未设为 `0` 且配置了 `AGENT_USER` 时允许无 Authorization 请求直接以固定账号执行；`/api/translate` 也存在匿名 2000 字回退。前者覆盖待办/笔记写操作，且旧路由允许 GET 调用 cron/run。
 - **身份边界：** `AGENT_TOOL_KEY` 只代表固定服务主体 `AGENT_USER`，不是 Dify 的最终用户身份；请求 body 中的 `user_id` 不得选择账号。真正的 Dify Chat 入口必须使用聚合体账号 Bearer，按认证用户隔离 Dify conversation key。
@@ -784,3 +784,14 @@ Agent Infrastructure 五阶段是产品战略路线，不属于本文件的十�
 - 环境阻塞、依赖冻结、外部服务不可用、workflow 解析失败、代码测试失败必须分开记录。不得将 BLOCKED/SKIPPED/NOT RUN 伪装成 PASS，也不得将某个层级的阻塞扩大成全项目停工。
 
 **对 GPT 对话的交接要求：** 新对话开始项目工作时，先读取 PROJECT-MEMORY.md 与 DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md，再核对当前 main、相关 PR、最近完整 SHA 和真实 Actions 证据；不得只依赖旧对话摘要或历史快照。执行中持续维护这两份权威文件及本文件所属专题文档中的状态。
+
+
+## 2026-12-04 PR #399 resumed implementation evidence
+
+- The primary user explicitly authorized this conversation to resume the original PR #399 implementation work. The work continues on the existing isolated branch; no duplicate PR or P1 workstream was opened.
+- Workbench hard-constraint count remains **2/10 verified, 8/10 in remediation**. Item 3 remains **整改中 / not closed**.
+- Worker commit ea8468dc7f868d365fc161f5799e6999f1321223 adds a server-derived execution-scope gate to both FS_TOOLS execution paths: fsAgentExec (user_task) and feishuAgentPlan (authenticated admin_readonly). It also removes request-controlled web-chat who/open_id from authorization and resolves any Feishu identity through the persisted account binding.
+- Test commit 69bc4aaafd864a06386a2cff893b2f9f1bc94189 adds FSP-001…FSP-014. These 14 tests passed in historical run 47368872814, along with TSP-001…TSP-021.
+- Run 47368872814 had 858 total tests: 850 passed, 8 failed. All 8 failures were legacy TOOL-POLICY-001…008 fixtures using the old two-argument helper/no-scope context. The fixtures were updated in [skip ci] commit 1d128a062b7d9fe33df5c66675dbd5e28821a65f; this update has not been rerun.
+- That run's Build check was skipped and browser/API E2E was skipped. No install or Build executed. The run was triggered unintentionally because commit e3e97bad omitted [skip ci]; this was recorded transparently on PR #399. Subsequent commits use [skip ci].
+- Remaining: unify operation-specific policy decisions across Workbench code execution and FS_TOOLS; enforce resource-level ownership for opaque Feishu IDs/tokens; map and enforce outbound host/redirect policy at every FS_TOOLS network boundary; test destructive approval and prompt-injection bypasses; obtain isolated Worker runtime evidence when resources are available. Do not mark item 3 closed or merge until all gates are satisfied.

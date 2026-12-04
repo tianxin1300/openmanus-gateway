@@ -1,0 +1,636 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const worker = fs.readFileSync(require('node:path').join(__dirname, '..', 'worker.js'), 'utf8');
+
+function sourceBetween(startToken, endToken) {
+  const start = worker.indexOf(startToken);
+  const end = worker.indexOf(endToken, start);
+  assert.ok(start >= 0 && end > start, 'expected Worker source boundary: ' + startToken);
+  return worker.slice(start, end);
+}
+
+function loadWorkflowContext({ task = validTask(), branchRecord = null, repoAllowed = true } = {}) {
+  const source = sourceBetween('async function codeWorkflowContext(', '\nconst codeTaskKey');
+  const sandbox = {
+    URL, Date, String, JSON, Object, Array, Set, Number, RegExp,
+    codeVerifyRef: value => typeof value === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(value) && !value.includes('..') ? value : null,
+    codeRepoOk: (_env, repo) => repoAllowed && ['owner/repo', 'owner/other'].includes(repo),
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '').trim()) ? String(value).trim() : '',
+    codeNewTaskId: () => 'task-newtaskid123',
+    codeTaskMatches: (stored, supplied) => !stored || !supplied || stored === supplied,
+    codeTaskManifestNormalize: value => value && value.version === 1 && typeof value.base_ref === 'string' && Array.isArray(value.allowed_paths) ? value : null,
+    codeTaskLoad: async (_env, _user, repo, taskId) => task && task.repo.toLowerCase() === repo.toLowerCase() && task.task_id === taskId ? task : null,
+    codeTaskRecord: async () => ({ task_id: 'task-legacyid123' }),
+    codeWorkbenchBranchKey: () => 'branch-record',
+    codeTaskRecordWrites: 0,
+    codeNewTaskIdCalls: 0,
+    codeTaskManifestAllowsPath: (manifest, path) => !!manifest && manifest.allowed_paths.includes(path),
+    codePathOk: path => typeof path === 'string' && !!path && !path.startsWith('/') && !path.split('/').some(part => !part || part === '.' || part === '..'),
+    codePathProtected: path => /(^|\/)\.git(?:\/|$)|(^|\/)\.env(?:$|[.\/])/.test(String(path || ''))
+  };
+  sandbox.codeNewTaskId = () => { sandbox.codeNewTaskIdCalls++; return 'task-newtaskid123'; };
+  sandbox.codeTaskRecord = async () => { sandbox.codeTaskRecordWrites++; return { task_id: 'task-legacyid123' }; };
+  sandbox.__kv = { get: async () => branchRecord, put: async () => {} };
+  vm.runInNewContext(source + '\nglobalThis.invoke = codeWorkflowContext;', sandbox);
+  return { invoke: sandbox.invoke, sandbox, env: { KV: sandbox.__kv } };
+}
+
+function validTask(overrides = {}) {
+  return {
+    owner_user: 'user-1',
+    repo: 'owner/repo',
+    task_id: 'task-abcdefgh1234',
+    task_manifest: {
+      version: 1, objective: 'change a file', base_ref: 'main',
+      allowed_paths: ['worker.js'], expected_outputs: ['updated worker'], exit_checks: ['tests pass']
+    },
+    checkpoint: {
+      version: 1, branch: 'code/task-abcdefgh', base_ref: 'main',
+      base_sha: 'a'.repeat(40), files: { 'worker.js': { base_blob_sha: 'b'.repeat(40) } }
+    },
+    ...overrides
+  };
+}
+
+test('TSP-001: explicit task ID must resolve to a persisted task in the exact repository and owner scope', async () => {
+  const { invoke, env } = loadWorkflowContext();
+  const result = await invoke(env, 'user-1', { repo: 'owner/repo', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234' });
+  assert.equal(result.ok, true);
+  assert.equal(result.task_id, 'task-abcdefgh1234');
+});
+
+test('TSP-002: explicit task ID cannot be replayed against another allowed repository', async () => {
+  const { invoke, env } = loadWorkflowContext();
+  const result = await invoke(env, 'user-1', { repo: 'owner/other', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234' });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+});
+
+test('TSP-003: task ID cannot authorize a different branch or commit ref', async () => {
+  const { invoke, env } = loadWorkflowContext({ branchRecord: { branch: 'code/other-task', task_id: 'task-abcdefgh1234' } });
+  const result = await invoke(env, 'user-1', { repo: 'owner/repo', ref: 'main', task_id: 'task-abcdefgh1234' });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 409);
+});
+
+test('TSP-004: missing task record, manifest, or checkpoint fails closed', async () => {
+  const { invoke, env } = loadWorkflowContext({ task: null });
+  const result = await invoke(env, 'user-1', { repo: 'owner/repo', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234' });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+});
+
+test('TSP-005: task record owner mismatch fails closed', async () => {
+  const { invoke, env } = loadWorkflowContext({ task: validTask({ owner_user: 'someone-else' }) });
+  const result = await invoke(env, 'user-1', { repo: 'owner/repo', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234' });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+});
+
+test('TSP-006: a task-bound branch record with a different task ID is rejected', async () => {
+  const { invoke, env } = loadWorkflowContext({ branchRecord: { branch: 'code/task-abcdefgh', task_id: 'task-otherid12345' } });
+  const result = await invoke(env, 'user-1', { repo: 'owner/repo', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234' });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 409);
+});
+
+test('TSP-007: unbound owner-confirmed workflow requests remain distinct from task-bound requests', async () => {
+  const { invoke, env, sandbox } = loadWorkflowContext({ task: null });
+  const result = await invoke(env, 'user-1', { repo: 'owner/repo', ref: 'main' });
+  assert.equal(result.ok, true);
+  assert.equal(result.task_id, 'task-newtaskid123');
+  assert.equal(sandbox.codeNewTaskIdCalls, 1);
+});
+
+function loadCodeGhApi(fetchImpl) {
+  const source = sourceBetween('async function codeGhApi(', '\nfunction codeGitRefUrl');
+  const sandbox = {
+    URL, AbortSignal, Map, String, JSON, Object,
+    codeWorkbenchLocalLockControllers: new Map(),
+    codeRepoOk: (_env, repo) => repo === 'owner/repo',
+    codeGhHeaders: () => ({ Authorization: 'Bearer test' }),
+    T: () => new AbortController().signal,
+    fetch: fetchImpl
+  };
+  vm.runInNewContext(source + '\nglobalThis.invoke = codeGhApi;', sandbox);
+  return sandbox.invoke;
+}
+
+test('TSP-008: GitHub API helper rejects non-allowlisted hosts before network access', async () => {
+  let calls = 0;
+  const invoke = loadCodeGhApi(async () => { calls++; throw new Error('must not fetch'); });
+  const result = await invoke({ GH_PAT: 'configured' }, 'https://attacker.example/repos/owner/repo/git/refs/heads/main');
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+  assert.equal(calls, 0);
+});
+
+test('TSP-009: GitHub API helper rejects repositories outside CODE_REPOS before network access', async () => {
+  let calls = 0;
+  const invoke = loadCodeGhApi(async () => { calls++; throw new Error('must not fetch'); });
+  const result = await invoke({ GH_PAT: 'configured' }, 'https://api.github.com/repos/attacker/repo/git/refs/heads/main');
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+  assert.equal(calls, 0);
+});
+
+test('TSP-010: GitHub API helper disables redirects so credentials cannot follow a host change', async () => {
+  let captured;
+  const invoke = loadCodeGhApi(async (_url, options) => {
+    captured = options;
+    return { ok: true, status: 200, text: async () => '{"ok":true}' };
+  });
+  const result = await invoke({ GH_PAT: 'configured' }, 'https://api.github.com/repos/owner/repo/git/refs/heads/main');
+  assert.equal(result.ok, true);
+  assert.equal(captured.redirect, 'error');
+});
+
+test('TSP-011: network policy rejects malformed URLs and non-HTTPS GitHub endpoints', async () => {
+  let calls = 0;
+  const invoke = loadCodeGhApi(async () => { calls++; throw new Error('must not fetch'); });
+  for (const url of ['not-a-url', 'http://api.github.com/repos/owner/repo/git/refs/heads/main', 'https://user:pass@api.github.com/repos/owner/repo']) {
+    const result = await invoke({ GH_PAT: 'configured' }, url);
+    assert.equal(result.ok, false);
+  }
+  assert.equal(calls, 0);
+});
+
+test('TSP-012: checkpoint snapshots cannot expand beyond the immutable task manifest paths', async () => {
+  const source = sourceBetween('async function codeTaskCheckpointSnapshot(', '\nasync function codeTaskLoad(');
+  const manifest = { version: 1, objective: 'scoped task', base_ref: 'main', allowed_paths: ['src/allowed.js'], expected_outputs: ['output'], exit_checks: ['pass'] };
+  const task = { task_manifest: manifest, checkpoint: { version: 1, base_ref: 'main', base_sha: 'a'.repeat(40), branch: 'code/task', files: {
+    'src/allowed.js': { base_blob_sha: 'b'.repeat(40) },
+    'src/outside.js': { base_blob_sha: 'c'.repeat(40) }
+  } } };
+  const sandbox = {
+    codeTaskLoad: async () => task,
+    codeTaskManifestNormalize: value => value && value.version === 1 && Array.isArray(value.allowed_paths) ? value : null,
+    codePathOk: value => typeof value === 'string' && !!value && !value.startsWith('/') && !value.split('/').some(part => !part || part === '.' || part === '..'),
+    codePathProtected: () => false,
+    String, Array, Set, Object
+  };
+  vm.runInNewContext(source + '\nglobalThis.snapshot = codeTaskCheckpointSnapshot;', sandbox);
+  const allowed = await sandbox.snapshot({}, 'user-1', 'owner/repo', 'task-abcdefgh1234', ['src/allowed.js']);
+  assert.deepEqual(Object.keys(allowed.files), ['src/allowed.js']);
+  const escaped = await sandbox.snapshot({}, 'user-1', 'owner/repo', 'task-abcdefgh1234', ['src/outside.js']);
+  assert.equal(escaped, null);
+});
+
+test('TSP-013: every search-source redirect hop revalidates HTTPS and public-host policy', () => {
+  const source = sourceBetween('async function codeSearchReadSource(', '\nasync function codeSearchEvidence');
+  assert.match(source, /for \(let hop = 0; hop < 4; hop\+\+\)/);
+  assert.match(source, /url = new URL\(current\)[\s\S]*?url\.protocol !== "https:"[\s\S]*?rpPrivate\(url\.hostname\)/);
+  assert.match(source, /redirect: "manual"/);
+  assert.match(source, /current = new URL\(location, url\)\.toString\(\)/);
+  assert.match(source, /if \(!location\) return null/);
+});
+
+test('TSP-014: search-source fetch rejects non-HTTPS, credentials, and private hosts before network access', async () => {
+  const source = sourceBetween('async function codeSearchReadSource(', '\nfunction rpHtml');
+  let calls = 0;
+  const sandbox = {
+    URL, String, T: () => null,
+    rpPrivate: host => host === '127.0.0.1' || host === 'localhost',
+    fetch: async () => { calls++; throw new Error('must not fetch'); }
+  };
+  vm.runInNewContext(source + '\nglobalThis.readSource = codeSearchReadSource;', sandbox);
+  for (const target of ['http://public.example/a', 'https://user:pass@public.example/a', 'https://127.0.0.1/private']) {
+    assert.equal(await sandbox.readSource(target), null);
+  }
+  assert.equal(calls, 0);
+});
+
+test('TSP-015: persisted checkpoint_files cannot add paths outside the immutable manifest', async () => {
+  const source = sourceBetween('async function codeTaskRecord(', '\nasync function codeTaskCheckpointSnapshot');
+  const taskId = 'task-abcdefgh1234';
+  const manifest = { version: 1, objective: 'scoped task', base_ref: 'main', allowed_paths: ['src/allowed.js'], expected_outputs: ['output'], exit_checks: ['pass'] };
+  const old = { task_manifest: manifest, checkpoint: { version: 1, base_ref: 'main', base_sha: 'a'.repeat(40), branch: 'code/task', created_at: new Date().toISOString(), files: {} } };
+  const writes = [];
+  const sandbox = {
+    codeTaskId: value => String(value || '').startsWith('task-') ? String(value) : '',
+    codeTaskKey: () => 'task-key',
+    codeRepoOk: () => true,
+    codeTaskManifestNormalize: value => value && value.version === 1 ? value : null,
+    codeVerificationResultNormalize: () => null,
+    codeDeliveryEvidenceNormalize: () => null,
+    codeTaskPhase: () => 'testing',
+    codeVerifyRef: value => typeof value === 'string' ? value : null,
+    codePathOk: value => typeof value === 'string' && !!value && !value.startsWith('/') && !value.split('/').some(part => !part || part === '.' || part === '..'),
+    codePathProtected: () => false,
+    Date, String, JSON, Set, Object, Array, Number
+  };
+  vm.runInNewContext(source + '\nglobalThis.saveTask = codeTaskRecord;', sandbox);
+  const env = { KV: { get: async () => old, put: async (_key, value) => writes.push(JSON.parse(value)) } };
+  const denied = await sandbox.saveTask(env, 'user-1', 'owner/repo', taskId, {
+    checkpoint_files: [{ path: 'src/outside.js', base_blob_sha: 'c'.repeat(40) }]
+  });
+  assert.equal(denied, null);
+  assert.equal(writes.length, 0);
+  const allowed = await sandbox.saveTask(env, 'user-1', 'owner/repo', taskId, {
+    checkpoint_files: [{ path: 'src/allowed.js', base_blob_sha: 'b'.repeat(40) }]
+  });
+  assert.ok(allowed);
+  assert.equal(writes.length, 1);
+});
+
+test('TSP-016: initial checkpoint cannot contain paths outside the immutable manifest', async () => {
+  const source = sourceBetween('async function codeTaskRecord(', '\nasync function codeTaskCheckpointSnapshot');
+  const taskId = 'task-abcdefgh1234';
+  const manifest = { version: 1, objective: 'scoped task', base_ref: 'main', allowed_paths: ['src/allowed.js'], expected_outputs: ['output'], exit_checks: ['pass'] };
+  const writes = [];
+  const sandbox = {
+    codeTaskId: value => String(value || '').startsWith('task-') ? String(value) : '',
+    codeTaskKey: () => 'task-key',
+    codeRepoOk: () => true,
+    codeTaskManifestNormalize: value => value && value.version === 1 ? value : null,
+    codeVerificationResultNormalize: () => null,
+    codeDeliveryEvidenceNormalize: () => null,
+    codeTaskPhase: () => 'testing',
+    codeVerifyRef: value => typeof value === 'string' ? value : null,
+    codePathOk: value => typeof value === 'string' && !!value && !value.startsWith('/') && !value.split('/').some(part => !part || part === '.' || part === '..'),
+    codePathProtected: () => false,
+    Date, String, JSON, Set, Object, Array, Number
+  };
+  vm.runInNewContext(source + '\nglobalThis.saveTask = codeTaskRecord;', sandbox);
+  const env = { KV: { get: async () => ({ task_manifest: manifest }), put: async (_key, value) => writes.push(JSON.parse(value)) } };
+  const denied = await sandbox.saveTask(env, 'user-1', 'owner/repo', taskId, {
+    checkpoint: { version: 1, base_ref: 'main', base_sha: 'a'.repeat(40), branch: 'code/task', files: { 'src/outside.js': { base_blob_sha: 'c'.repeat(40) } } }
+  });
+  assert.equal(denied, null);
+  assert.equal(writes.length, 0);
+});
+
+test('TSP-017: real verification handler denies a task/ref mismatch before lock or GitHub side effects', async () => {
+  const contextSource = sourceBetween('async function codeWorkflowContext(', '\nconst codeTaskKey');
+  const verifySource = sourceBetween('async function codeVerifyStart(', '\nfunction codeVerifyRedact');
+  const task = validTask({ checkpoint: { version: 1, branch: 'code/task-abcdefgh', base_ref: 'main', base_sha: 'a'.repeat(40), files: { 'worker.js': { base_blob_sha: 'b'.repeat(40) } } } });
+  const branchRecord = { branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234' };
+  let lockCalls = 0, githubCalls = 0, kvWrites = 0, persistedRuns = 0;
+  const sandbox = {
+    URL, Date, String, JSON, Object, Array, Number, RegExp, Set,
+    codeVerifyRef: value => typeof value === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(value) && !value.includes('..') ? value : null,
+    codeRepoOk: (_env, repo) => ['owner/repo', 'owner/other'].includes(repo),
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '').trim()) ? String(value).trim() : '',
+    codeNewTaskId: () => 'task-newtaskid123',
+    codeTaskMatches: (stored, supplied) => !!stored && !!supplied && stored === supplied,
+    codeTaskManifestNormalize: value => value && value.version === 1 && Array.isArray(value.allowed_paths) ? value : null,
+    codeTaskLoad: async (_env, user, repo, taskId) => task.owner_user === user && task.repo === repo && task.task_id === taskId ? task : null,
+    codeWorkbenchBranchKey: () => 'branch-record',
+    codeTaskRecord: async () => null,
+    codeOwnerGuard: () => '',
+    codeCommandConfirmation: () => true,
+    codeRunnerLockCall: async () => { lockCalls++; return { ok: true }; },
+    codeGhApi: async () => { githubCalls++; return { ok: true, status: 204, data: null }; },
+    CODE_VERIFY_WORKFLOW: 'verify-project.yml',
+    codeVerifyKey: () => 'verify-key',
+    codePersistRun: async () => { persistedRuns++; },
+    codeRunLogKey: () => 'log-key',
+    codeVerifyPreview: () => '',
+    rand: () => 'abcdef'
+  };
+  const kv = { get: async () => branchRecord, put: async () => { kvWrites++; } };
+  const env = { KV: kv };
+  vm.runInNewContext(contextSource + '\n' + verifySource + '\nglobalThis.verify = codeVerifyStart;', sandbox);
+  const denied = await sandbox.verify(env, 'user-1', { repo: 'owner/repo', ref: 'main', task_id: 'task-abcdefgh1234', confirm_command: true });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.status, 409);
+  assert.equal(lockCalls, 0);
+  assert.equal(githubCalls, 0);
+  assert.equal(kvWrites, 0);
+  assert.equal(persistedRuns, 0);
+
+  const allowed = await sandbox.verify(env, 'user-1', { repo: 'owner/repo', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234', confirm_command: true });
+  assert.equal(allowed.ok, true);
+  assert.equal(lockCalls, 1);
+  assert.equal(githubCalls, 1);
+  assert.equal(kvWrites, 1);
+  assert.equal(persistedRuns, 1);
+});
+
+test('TSP-018: reject-file cannot read or restore a path outside the task manifest', async () => {
+  const source = sourceBetween('async function codeWorkbenchBranchRejectFileUnlocked(', '\nasync function codeWorkbenchBranchRejectFile(');
+  const task = validTask({ checkpoint: { version: 1, branch: 'code/task-abcdefgh', base_ref: 'main', base_sha: 'a'.repeat(40), files: { 'src/allowed.js': { base_blob_sha: 'b'.repeat(40) } } } });
+  let fileReads = 0, githubWrites = 0;
+  const sandbox = {
+    codeRepoOk: () => true,
+    codePathOk: value => typeof value === 'string' && !!value && !value.startsWith('/') && !value.split('/').some(part => !part || part === '.' || part === '..'),
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234', baseCommit: 'a'.repeat(40) }),
+    codeTaskMatches: (stored, supplied) => stored === supplied,
+    codePushGuard: () => null,
+    codeDeleteConfirmation: () => true,
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '',
+    codeTaskLoad: async () => task,
+    codeTaskManifestNormalize: value => value && value.version === 1 ? value : null,
+    codeTaskManifestAllowsPath: (manifest, value) => manifest.allowed_paths.includes(value),
+    codeGetFile: async () => { fileReads++; return { ok: true, exists: true, sha: 'b'.repeat(40), text: 'baseline' }; },
+    codeUpdateFile: async () => { githubWrites++; return { ok: true }; },
+    codeGhApi: async () => { githubWrites++; return { ok: true }; },
+    codeWorkbenchBranchKey: () => 'branch-key',
+    codeTaskRecord: async () => null,
+    Date, String, JSON, Set, Array, Object
+  };
+  vm.runInNewContext(source + '\nglobalThis.rejectFile = codeWorkbenchBranchRejectFileUnlocked;', sandbox);
+  const result = await sandbox.rejectFile({ KV: { get: async () => null, put: async () => {} } }, 'user-1', {
+    repo: 'owner/repo', branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234',
+    path: 'src/outside.js', confirm_delete: true
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+  assert.equal(fileReads, 0);
+  assert.equal(githubWrites, 0);
+});
+
+test('TSP-019: preview dispatch rejects a checkpoint containing an out-of-manifest path before GitHub dispatch', async () => {
+  const source = sourceBetween('async function codeWorkbenchBranchPreviewUnlocked(', '\nasync function codeWorkbenchBranchPreview(');
+  const task = validTask({ checkpoint: { version: 1, branch: 'code/task-abcdefgh', base_ref: 'main', base_sha: 'a'.repeat(40), files: { 'src/outside.js': { base_blob_sha: 'b'.repeat(40) } } } });
+  let githubCalls = 0, kvWrites = 0;
+  const sandbox = {
+    codePushGuard: () => null,
+    codePreviewConfig: () => ({ enabled: true }),
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234', preview_status: '' }),
+    codeTaskMatches: (stored, supplied) => stored === supplied,
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '',
+    codeTaskLoad: async () => task,
+    codeTaskManifestNormalize: value => value && value.version === 1 ? value : null,
+    codeTaskManifestAllowsPath: (manifest, value) => manifest.allowed_paths.includes(value),
+    codeGhApi: async () => { githubCalls++; return { ok: true, status: 204 }; },
+    codeWorkbenchBranchKey: () => 'branch-key',
+    codeTaskRecord: async () => null,
+    rand: () => 'abcdef',
+    Date, String, JSON, Set, Array, Object
+  };
+  vm.runInNewContext(source + '\nglobalThis.preview = codeWorkbenchBranchPreviewUnlocked;', sandbox);
+  const result = await sandbox.preview({ KV: { put: async () => { kvWrites++; } } }, 'user-1', 'owner/repo', 'task-abcdefgh1234');
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+  assert.equal(githubCalls, 0);
+  assert.equal(kvWrites, 0);
+});
+
+test('TSP-020: auto-debug repair cannot read, model-edit, or write a path outside the task checkpoint', async () => {
+  const source = sourceBetween('async function codeAutoDebugRepair(', '\nasync function codeAutoDebugTick');
+  const task = validTask({ checkpoint: { version: 1, branch: 'code/task-abcdefgh', base_ref: 'main', base_sha: 'a'.repeat(40), files: { 'src/allowed.js': { base_blob_sha: 'b'.repeat(40) } } } });
+  let fileReads = 0, modelCalls = 0, githubWrites = 0;
+  const sandbox = {
+    codeWorkbenchWithLock: async (_env, _user, _repo, _operation, callback) => callback(),
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '',
+    codeTaskLoad: async () => task,
+    codeTaskManifestNormalize: value => value && value.version === 1 ? value : null,
+    codeTaskManifestAllowsPath: (manifest, value) => manifest.allowed_paths.includes(value),
+    codePushGuard: () => null,
+    codeGetFile: async () => { fileReads++; return { ok: true, exists: true, sha: 'b'.repeat(40), text: 'source' }; },
+    codeLLM: async () => { modelCalls++; return { text: '' }; },
+    codeUpdateFile: async () => { githubWrites++; return { ok: true }; },
+    String, JSON, Set, Array, Object, Number
+  };
+  vm.runInNewContext(source + '\nglobalThis.repair = codeAutoDebugRepair;', sandbox);
+  const result = await sandbox.repair({}, 'user-1', {
+    repo: 'owner/repo', branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234',
+    baseCommit: 'a'.repeat(40), edits: [{ path: 'src/outside.js', old: 'old', new: 'new' }],
+    auto_debug: { attempts: 1, max_attempts: 2, error_lines: ['failure'] }
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+  assert.equal(fileReads, 0);
+  assert.equal(modelCalls, 0);
+  assert.equal(githubWrites, 0);
+});
+
+test('TSP-021: pending apply rejects an out-of-manifest path before reads, restores, or merge', async () => {
+  const source = sourceBetween('async function codeConfirm(', '\nasync function codeChatEntry');
+  const taskId = 'task-pending-apply-12345';
+  const pending = {
+    id: 'pending-1', task_id: taskId, project: 'scoped-task', repo: 'owner/repo',
+    branch: 'code/task-pending', baseBranch: 'main', baseCommit: 'a'.repeat(40),
+    staged_on_branch: true, status: 'awaiting_approval',
+    edits: [{ path: 'src/outside.js', old: 'before', new: 'after' }]
+  };
+  const manifest = { version: 1, objective: 'pending apply scope', base_ref: 'main', allowed_paths: ['src/allowed.js'], expected_outputs: ['scoped result'], exit_checks: ['only allowed paths'] };
+  const checkpoint = { version: 1, branch: 'code/task-pending', base_ref: 'main', base_sha: 'a'.repeat(40), files: { 'src/allowed.js': { base_blob_sha: 'b'.repeat(40) } } };
+  let fileReads = 0, fileWrites = 0, mergeCalls = 0, finishCalls = 0;
+  const sandbox = {
+    codePendingRepo: () => 'owner/repo',
+    codePendingLoad: async () => pending,
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '',
+    codeTaskMatches: (stored, supplied) => stored === supplied,
+    codeTaskLoad: async () => ({ owner_user: 'user-1', repo: 'owner/repo', task_id: taskId, task_manifest: manifest, checkpoint }),
+    codeTaskManifestNormalize: value => value && value.version === 1 && Array.isArray(value.allowed_paths) ? value : null,
+    codeTaskManifestAllowsPath: (value, target) => !!value && value.allowed_paths.includes(target),
+    codePathOk: value => typeof value === 'string' && !!value && !value.startsWith('/') && !value.split('/').some(part => !part || part === '.' || part === '..'),
+    codePushGuard: () => '',
+    codeDeleteConfirmation: () => true,
+    codeClaimCall: async (_env, _user, _repo, action, body) => {
+      if (action === 'claim') return { ok: true, claimed: true, pending };
+      if (action === 'finish') { finishCalls++; return { ok: true, result: body.result }; }
+      return { ok: false };
+    },
+    codeTaskRecord: async () => ({ ok: true }),
+    codeGetFile: async () => { fileReads++; return { ok: true, exists: true, text: 'source', sha: 'b'.repeat(40) }; },
+    codeUpdateFile: async () => { fileWrites++; return { ok: true }; },
+    codeMergeTempBranch: async () => { mergeCalls++; return { ok: true }; },
+    Date, String, JSON, Object, Array, Set, Number, Math
+  };
+  vm.runInNewContext(source + '\nglobalThis.confirmPending = codeConfirm;', sandbox);
+  const result = await sandbox.confirmPending({}, 'user-1', true, {
+    repo: 'owner/repo', pending_id: 'pending-1', version: 1, project: 'scoped-task',
+    operation_id: 'op-1', task_id: taskId
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.manifest_violation, true);
+  assert.equal(fileReads, 0);
+  assert.equal(fileWrites, 0);
+  assert.equal(mergeCalls, 0);
+  assert.equal(finishCalls, 1);
+});
+
+
+function loadFsToolPolicy() {
+  const policySource = sourceBetween('function fsToolPolicyCheck(', '\nconst fsIsWrite');
+  const tool = { name: 'search', params: 'query: search phrase', run: async () => ({ ok: true, text: 'ok' }) };
+  const sandbox = {
+    FS_TOOLS: [tool],
+    fsTaskKey: (chat, who) => 'fstask:' + chat + ':' + who,
+    fsPendKey: (chat, who) => 'fspend:' + chat + ':' + who,
+    fsTurnKey: (chat, who) => 'fsturn:' + chat + ':' + who,
+    fsIsWrite: (item, args) => typeof item.write === 'function' ? !!item.write(args) : !!item.write,
+    String, Object, Array, Set, Number, RegExp
+  };
+  vm.runInNewContext(policySource + '\nglobalThis.check = fsToolPolicyCheck;', sandbox);
+  const cx = {
+    chat: 'web:user-1', memoryUser: 'user-1', openId: '', feishuIdentityBound: false,
+    toolPolicy: { version: 1, mode: 'user_task', channel: 'web_chat', principal: 'user-1', session: 'web:user-1', taskKey: 'fstask:web:user-1:user-1' },
+    taskKey: 'fstask:web:user-1:user-1', pkey: 'fspend:web:user-1:user-1', tkey: 'fsturn:web:user-1:user-1'
+  };
+  return { check: sandbox.check, sandbox, tool, cx };
+}
+
+test('FSP-001: registered FS tool requires authenticated server-derived web task scope', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  assert.equal(check(tool, { query: 'hello' }, cx).ok, true);
+});
+
+test('FSP-002: missing execution scope fails closed', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  delete cx.toolPolicy;
+  assert.equal(check(tool, { query: 'hello' }, cx).reason, 'missing_or_invalid_execution_scope');
+});
+
+test('FSP-003: anonymous web chat cannot gain authority from caller-supplied identity', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  cx.memoryUser = '';
+  cx.toolPolicy.principal = '';
+  assert.equal(check(tool, { query: 'hello', who: 'victim' }, cx).ok, false);
+});
+
+test('FSP-004: another principal cannot replay the task scope', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  cx.toolPolicy.principal = 'user-2';
+  assert.equal(check(tool, { query: 'hello' }, cx).reason, 'web_principal_unbound');
+});
+
+test('FSP-005: mismatched chat, task, pending, or turn keys fail closed', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  cx.taskKey = 'fstask:other:user-1';
+  assert.equal(check(tool, { query: 'hello' }, cx).reason, 'task_session_binding_mismatch');
+});
+
+test('FSP-006: Feishu scope requires matching server-authenticated open_id and session keys', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  const openId = 'ou_1234567890';
+  cx.chat = 'oc_chat123'; cx.openId = openId; cx.feishuIdentityBound = true; cx.memoryUser = '';
+  cx.toolPolicy = { version: 1, mode: 'user_task', channel: 'feishu', principal: openId, session: cx.chat, taskKey: 'fstask:' + cx.chat + ':' + openId };
+  cx.taskKey = cx.toolPolicy.taskKey; cx.pkey = 'fspend:' + cx.chat + ':' + openId; cx.tkey = 'fsturn:' + cx.chat + ':' + openId;
+  assert.equal(check(tool, { query: 'hello' }, cx).ok, true);
+  cx.toolPolicy.principal = 'ou_attacker';
+  assert.equal(check(tool, { query: 'hello' }, cx).reason, 'feishu_principal_unbound');
+});
+
+test('FSP-007: unbound Feishu identity fails closed', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  cx.chat = 'oc_chat123';
+  cx.toolPolicy = { version: 1, mode: 'user_task', channel: 'feishu', principal: 'ou_1234567890', session: cx.chat, taskKey: 'fstask:' + cx.chat + ':ou_1234567890' };
+  assert.equal(check(tool, { query: 'hello' }, cx).reason, 'feishu_principal_unbound');
+});
+
+test('FSP-008: authenticated admin plan may execute read-only tools', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  cx.adminPrincipal = 'admin-user';
+  cx.toolPolicy = { version: 1, mode: 'admin_readonly', channel: 'admin_plan', principal: 'admin-user', session: 'admin-plan' };
+  assert.equal(check(tool, { query: 'hello' }, cx, 'admin_readonly').ok, true);
+});
+
+test('FSP-009: admin plan cannot execute write or dangerous tools', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.write = true; tool.danger = true; cx.adminPrincipal = 'admin-user';
+  cx.toolPolicy = { version: 1, mode: 'admin_readonly', channel: 'admin_plan', principal: 'admin-user', session: 'admin-plan' };
+  assert.equal(check(tool, { query: 'hello' }, cx, 'admin_readonly').reason, 'admin_scope_read_only');
+});
+
+test('FSP-010: model-supplied identity fields are rejected as undeclared arguments', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  const result = check(tool, { query: 'hello', open_id: 'ou_victim' }, cx);
+  assert.equal(result.ok, false); assert.equal(result.reason, 'unknown_args');
+});
+
+test('FSP-011: fsAgentExec rejects missing scope before invoking the tool runner', async () => {
+  const execSource = sourceBetween('async function fsAgentExec(', '\nasync function fsAgentRun');
+  const { tool, sandbox } = loadFsToolPolicy(); let calls = 0;
+  tool.run = async () => { calls++; return { ok: true, text: 'ran' }; };
+  sandbox.fsToolPolicyCheck = sandbox.check; sandbox.fsIsWrite = () => false; sandbox.FS_MAX_WRITES = 3;
+  vm.runInNewContext(execSource + '\nglobalThis.execute = fsAgentExec;', sandbox);
+  const result = await sandbox.execute({ toolPolicy: null }, tool, { query: 'hello' }, false);
+  assert.equal(result.ok, false); assert.equal(calls, 0);
+});
+
+test('FSP-012: fsAgentExec invokes a tool exactly once under a valid bound scope', async () => {
+  const execSource = sourceBetween('async function fsAgentExec(', '\nasync function fsAgentRun');
+  const { tool, sandbox, cx } = loadFsToolPolicy(); let calls = 0;
+  tool.run = async () => { calls++; return { ok: true, text: 'ran' }; };
+  sandbox.fsToolPolicyCheck = sandbox.check; sandbox.fsIsWrite = () => false; sandbox.FS_MAX_WRITES = 3;
+  vm.runInNewContext(execSource + '\nglobalThis.execute = fsAgentExec;', sandbox);
+  const result = await sandbox.execute(cx, tool, { query: 'hello' }, false);
+  assert.equal(result.ok, true); assert.equal(calls, 1);
+});
+
+test('FSP-013: direct feishuAgentPlan path uses the shared admin-read-only evaluator', () => {
+  const source = sourceBetween('async function feishuAgentPlan(', '\n// ---------- 只读自检');
+  assert.match(source, /fsToolPolicyCheck\(tool, args, cx, "admin_readonly"\)/);
+  assert.match(source, /fsIsWrite\(tool, args\)/);
+});
+
+test('FSP-014: web chat ignores caller-supplied who/open_id and resolves Feishu identity from account binding', () => {
+  const start = worker.indexOf('if (path === "/api/chat" && request.method === "POST")');
+  const end = worker.indexOf('if (path === "/api/code/repos"', start);
+  assert.ok(start >= 0 && end > start);
+  const source = worker.slice(start, end);
+  assert.doesNotMatch(source, /b\.who/); assert.doesNotMatch(source, /b\.open_id/);
+  assert.match(source, /fsIdentityCall\(env, "lookup-user", \{ user_id: user \}\)/);
+  assert.match(source, /principal: String\(user \|\| ""\)/);
+});
+
+
+test('FSP-015: wiki page creation requires a space ID from the server-side list snapshot', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.name = 'create_wiki_page';
+  tool.params = 'space_id: id; title: title; content: body';
+  const args = { space_id: '123456', title: 'note', content: 'body' };
+  assert.equal(check(tool, args, cx).reason, 'wiki_space_not_selected_from_server_snapshot');
+  cx.resourceRefs = [{ kind: 'wiki_space', token: '123456', type: 'wiki_space' }];
+  assert.equal(check(tool, args, cx).ok, true);
+});
+
+test('FSP-016: drive read cannot use an arbitrary model-supplied file token', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.name = 'read_drive_file';
+  tool.params = 'file_token: token; type: type; url: link';
+  assert.equal(check(tool, { file_token: 'foreign-token', type: 'docx' }, cx).reason, 'drive_resource_not_selected_in_task');
+  cx.resourceRefs = [{ kind: 'drive_file', token: 'selected-token', type: 'docx' }];
+  assert.equal(check(tool, { file_token: 'selected-token', type: 'docx' }, cx).ok, true);
+});
+
+test('FSP-017: drive deletion requires a matching selected file and type', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.name = 'delete_drive_file';
+  tool.params = 'file_token: token; type: type; name: display name';
+  cx.resourceRefs = [{ kind: 'drive_file', token: 'selected-token', type: 'docx' }];
+  assert.equal(check(tool, { file_token: 'selected-token', type: 'file' }, cx).reason, 'drive_resource_not_selected_in_task');
+  assert.equal(check(tool, { file_token: 'selected-token', type: 'docx' }, cx).ok, true);
+});
+
+test('FSP-018: read-by-URL is allowed only for a Feishu link present in the current user message', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.name = 'read_drive_file';
+  tool.params = 'file_token: token; type: type; url: link';
+  cx.link = { kind: 'docx', token: 'user-token' };
+  cx.linkUrl = 'https://example.feishu.cn/docx/user-token';
+  assert.equal(check(tool, { url: cx.linkUrl }, cx).ok, true);
+  assert.equal(check(tool, { url: 'https://attacker.example/file' }, cx).reason, 'drive_url_not_supplied_by_user_or_selected');
+});
+
+test('FSP-019: selected resource claims are persisted under the exact chat/principal key', async () => {
+  const source = sourceBetween('const fsResourceKey =', '\nfunction fsPickMany');
+  const writes = [];
+  const sandbox = { FS_TASK_TTL: 1800000, Date, String, JSON, Array };
+  vm.runInNewContext(source + '\nglobalThis.remember = fsResourceRemember;', sandbox);
+  const cx = {
+    env: { KV: { put: async (key, value, options) => writes.push({ key, value: JSON.parse(value), options }) } },
+    resourceKey: 'fsresources:web:user-1', resourceRefs: []
+  };
+  await sandbox.remember(cx, [{ kind: 'drive_file', token: 'token-1', type: 'docx' }]);
+  assert.equal(cx.resourceRefs.length, 1);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].key, 'fsresources:web:user-1');
+  assert.equal(writes[0].value.refs[0].token, 'token-1');
+});
+
+test('FSP-020: every FS_TOOLS execution surface routes through the shared runner and resource recorder', () => {
+  const exec = sourceBetween('async function fsAgentExec(', '\nasync function fsAgentRun');
+  const plan = sourceBetween('async function feishuAgentPlan(', '\n// ---------- 只读自检');
+  assert.match(exec, /fsToolRun\(cx, tool, args\)/);
+  assert.match(plan, /fsToolRun\(cx, tool, args\)/);
+  const runner = sourceBetween('async function fsToolRun(', '\nfunction fsAgentParse');
+  assert.match(runner, /fsResourceRemember\(cx, result\.policyResources\)/);
+});
