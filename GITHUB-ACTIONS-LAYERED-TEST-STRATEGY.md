@@ -95,3 +95,7 @@ PR #431 本轮已定位到该类根因：test-project.yml 的 L2_NOT_REQUIRED �
 - PR #403 当前 head 的 Run 47351840402 已成功；其旧 SHA 失败记录已被后续提交覆盖。PR #418 与 PR #415 已合并，旧红叉属于历史提交，不得重复重跑。
 
 历史失败 Run 保留为审计记录；是否仍是当前问题，只按当前 PR head 的新鲜证据判断。
+
+### Evidence precision note — PR #399 current validation
+
+Run 47384651827 on code/test SHA 1bb79749be402d4cab17a512ac4256078f405dce executed 879 Node tests: **L1 879/879 PASS**. Planner output had L2_FILES=[]; therefore **L2 was NOT_REQUIRED / not selected**, not a separately executed PASS. L3 Run 47383956951 passed on SHA b2955737f4fec307bacc7ca887fe486733ea4b1f; subsequent commits through 1bb7974 changed tests only, not worker.js, so that L3 evidence remains applicable to the Worker code. L4 was skipped because the change set did not include UI/device paths. PR #399 remains Draft and item 3 is not closed.
