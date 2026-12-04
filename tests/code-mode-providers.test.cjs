@@ -2204,9 +2204,10 @@ test('codeLLM: a model timeout is cut at 60 seconds and advances to the next exi
   const start = workerSource.indexOf('async function codeLLM(');
   const end = workerSource.indexOf('// GitHub 读写：', start);
   assert.ok(start >= 0 && end > start, 'codeLLM source must exist');
-  const source = workerSource.slice(start, end);
+  const source = extract(workerSource, 'const MODEL_PROVIDER_HOSTS =', '\nasync function getGroqModel(') + '\n' + workerSource.slice(start, end);
   const calls = [], timeouts = [];
   const sandbox = {
+    URL,
     CODE_OR_MODELS: ['or-model-a', 'or-model-b'],
     CODE_GROQ_MODELS: ['groq-model-a'],
     CODE_NVIDIA_MODELS: ['nvidia-model-a'],
@@ -2215,7 +2216,7 @@ test('codeLLM: a model timeout is cut at 60 seconds and advances to the next exi
     Date: class FixedDate extends Date { static now() { return 1700000000000; } },
     fetch: async (url, options) => {
       const model = JSON.parse(options.body).model;
-      calls.push({url, model, timeoutMs: options.signal.timeoutMs});
+      calls.push({url, model, timeoutMs: options.signal.timeoutMs, redirect: options.redirect});
       if (calls.length === 1) throw Object.assign(new Error('request timed out'), {name: 'TimeoutError'});
       if (calls.length === 2) return {ok: false, status: 429};
       return {ok: true, json: async () => ({choices: [{message: {content: 'fallback provider worked'}, finish_reason: 'stop'}]})};
@@ -2232,14 +2233,16 @@ test('codeLLM: a model timeout is cut at 60 seconds and advances to the next exi
   assert.deepEqual(calls.map(x => x.model), ['or-model-a', 'or-model-b', 'groq-model-a']);
   assert.deepEqual(timeouts, [60000, 60000, 60000]);
   assert.ok(calls.every(x => x.timeoutMs === 60000));
+  assert.ok(calls.every(x => x.redirect === 'error'));
 });
 
 test('codeLLM: exhausted model pool ends after one pass without retrying candidates', async () => {
   const start = workerSource.indexOf('async function codeLLM(');
   const end = workerSource.indexOf('// GitHub 读写：', start);
-  const source = workerSource.slice(start, end);
+  const source = extract(workerSource, 'const MODEL_PROVIDER_HOSTS =', '\nasync function getGroqModel(') + '\n' + workerSource.slice(start, end);
   const calls = [];
   const sandbox = {
+    URL,
     CODE_OR_MODELS: ['or-model-a', 'or-model-b'],
     CODE_GROQ_MODELS: ['groq-model-a'],
     CODE_NVIDIA_MODELS: ['nvidia-model-a'],
@@ -2247,7 +2250,7 @@ test('codeLLM: exhausted model pool ends after one pass without retrying candida
     T: ms => ({timeoutMs: ms}),
     Date: class FixedDate extends Date { static now() { return 1700000000000; } },
     fetch: async (url, options) => {
-      calls.push(JSON.parse(options.body).model);
+      calls.push({ model: JSON.parse(options.body).model, redirect: options.redirect });
       return {ok: false, status: 429};
     }
   };
@@ -2259,6 +2262,7 @@ test('codeLLM: exhausted model pool ends after one pass without retrying candida
   }, messages, 180000);
   assert.equal(result.text, '');
   assert.equal(calls.length, 4);
-  assert.deepEqual(calls, ['or-model-a', 'or-model-b', 'groq-model-a', 'nvidia-model-a']);
+  assert.deepEqual(calls.map(x => x.model), ['or-model-a', 'or-model-b', 'groq-model-a', 'nvidia-model-a']);
+  assert.ok(calls.every(x => x.redirect === 'error'));
   assert.equal(result.tried.length, 4);
 });
