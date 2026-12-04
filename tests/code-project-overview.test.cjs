@@ -131,10 +131,10 @@ function loadProjectTask(stubs) {
     Date, String, Number, Object, Array, Set, Map, RegExp, JSON, Math,
   };
   vm.runInNewContext(
-    pathContract[0] + '\\n' +
-    worker.slice(manifestStart, manifestEnd) + '\\n' +
-    worker.slice(policyStart, policyEnd) + '\\n' +
-    worker.slice(start, end) + '\\nglobalThis.invoke = codeProject;',
+    pathContract[0] + '\n' +
+    worker.slice(manifestStart, manifestEnd) + '\n' +
+    worker.slice(policyStart, policyEnd) + '\n' +
+    worker.slice(start, end) + '\nglobalThis.invoke = codeProject;',
     sandbox
   );
   return sandbox.invoke;
