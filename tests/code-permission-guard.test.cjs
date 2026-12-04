@@ -270,11 +270,11 @@ test('P2-PERM-009: repository tree omits secret, credential, private-key and bac
 
 test('P2-PERM-010: file rejection is owner-gated and requires explicit delete confirmation', async () => {
   const policy = policyHelpers();
-  let deletes = 0;
+  let deletes = 0, currentReads = 0;
   const reject = load(sourceOf('async function codeWorkbenchBranchRejectFileUnlocked(', 'async function codeWorkbenchBranchRejectFile('), 'codeWorkbenchBranchRejectFileUnlocked', {
     codeRepoOk: () => true,
     codePathOk: path => !!path && !path.startsWith('/') && !path.split('/').includes('..'),
-    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/task', baseCommit: 'base', task_id: 'task-test-task-12345678' }),
+    codeWorkbenchBranchCurrent: async () => { currentReads++; return { ok: true, active: true, branch: 'code/task', baseCommit: 'base', task_id: 'task-test-task-12345678' }; },
     codePushGuard: (_env, user) => user === 'owner' ? '' : '只有主人账号能推送',
     codeDeleteConfirmation: policy.codeDeleteConfirmation,
     codeGhUrl: (_repo, path) => 'https://api.github.test/repos/owner/repo/contents/' + path,
@@ -289,6 +289,7 @@ test('P2-PERM-010: file rejection is owner-gated and requires explicit delete co
   });
   const env = { KV: { async get() { return { branch: 'code/task' }; }, async put() {} } };
   assert.equal((await reject(env, 'other', { repo: 'owner/repo', path: 'new.js', branch: 'code/task', task_id: 'task-test-task-12345678', confirm_delete: true })).ok, false);
+  assert.equal(currentReads, 0, 'non-owner is denied before reading branch metadata');
   assert.equal((await reject(env, 'owner', { repo: 'owner/repo', path: 'new.js', branch: 'code/task', task_id: 'task-test-task-12345678' })).confirmation_required, true);
   assert.equal(deletes, 0, 'no delete may occur before confirmation');
   const accepted = await reject(env, 'owner', { repo: 'owner/repo', path: 'new.js', branch: 'code/task', task_id: 'task-test-task-12345678', confirm_delete: true });
