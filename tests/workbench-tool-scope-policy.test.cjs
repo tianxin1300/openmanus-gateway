@@ -934,6 +934,47 @@ test('FSP-041: a minute selected from chat search is reusable only through its p
   assert.equal(check(tool, { url: cx.linkUrl }, cx).ok, true);
 });
 
+test('FSP-046: a generic user-supplied link cannot authorize an arbitrary minute token', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.name = 'read_minutes'; tool.params = 'url: link; minute_token: token';
+  cx.linkUrl = 'https://docs.example.com/meeting-notes';
+  cx.link = true;
+  const result = check(tool, { url: cx.linkUrl, minute_token: 'foreignminute123' }, cx);
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'minute_not_supplied_by_user_or_selected_from_current_chat');
+});
+
+test('FSP-047: a model-supplied minute URL cannot be masked by a different selected token', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.name = 'read_minutes'; tool.params = 'url: link; minute_token: token';
+  cx.resourceRefs = [{ kind: 'feishu_minute', token: 'selectedminute123', type: 'minute_token' }];
+  const result = check(tool, {
+    url: 'https://attacker.example/minutes/foreignminute123',
+    minute_token: 'selectedminute123'
+  }, cx);
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'minute_token_url_mismatch');
+});
+
+test('FSP-048: a user-supplied minute URL cannot be paired with a different token', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.name = 'read_minutes'; tool.params = 'url: link; minute_token: token';
+  cx.linkUrl = 'https://open.feishu.cn/minutes/userminute123';
+  cx.link = true;
+  const result = check(tool, { url: cx.linkUrl, minute_token: 'foreignminute123' }, cx);
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'minute_token_url_mismatch');
+});
+
+test('FSP-049: a selected minute token remains valid with a non-minute context link', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.name = 'read_minutes'; tool.params = 'url: link; minute_token: token';
+  cx.linkUrl = 'https://docs.example.com/meeting-notes';
+  cx.link = true;
+  cx.resourceRefs = [{ kind: 'feishu_minute', token: 'selectedminute123', type: 'minute_token' }];
+  assert.equal(check(tool, { url: cx.linkUrl, minute_token: 'selectedminute123' }, cx).ok, true);
+});
+
 test('FSP-042: multiple minute candidates are persisted as selectable task resources', () => {
   const source = sourceBetween('async function fsTMinutes(', '\nfunction fsMemberIds');
   assert.match(source, /policyResources: \[\.\.\.seen\.keys\(\)\]/);
