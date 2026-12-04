@@ -112,3 +112,32 @@ test('FEISHU-ADMIN-004: agent-plan still executes a valid read tool after policy
   assert.equal(calls, 1);
   assert.equal(result.body.final.reply, 'done');
 });
+
+
+test('FEISHU-TOOL-001: file downloads use the shared Feishu origin and redirect guard', () => {
+  const download = sourceBetween('async function feishuDownload(', '\nasync function feishuReadFile');
+  assert.match(download, /fsFeishuFetch\(base,/);
+  assert.doesNotMatch(download, /\bfetch\s*\(/);
+});
+
+test('FEISHU-TOOL-002: shared Feishu fetch blocks untrusted origins and disables redirects', async () => {
+  const source = sourceBetween('const FEISHU_API_ORIGINS =', '\nconst FS_EXTERNAL_API_RULES =');
+  let calls = 0, captured = null;
+  const sandbox = {
+    URL, String, Set,
+    fetch: async (url, options) => {
+      calls++; captured = { url: String(url), options };
+      return { ok: true, status: 200 };
+    }
+  };
+  vm.runInNewContext(source + '\nglobalThis.safeFetch = fsFeishuFetch;', sandbox);
+  await sandbox.safeFetch('https://open.feishu.cn', '/open-apis/drive/v1/files/file-token/download', {
+    headers: { Authorization: 'Bearer masked-test-token' }
+  });
+  assert.equal(captured.options.redirect, 'error');
+  assert.equal(captured.url, 'https://open.feishu.cn/open-apis/drive/v1/files/file-token/download');
+  await assert.rejects(() => sandbox.safeFetch('https://attacker.example', '/open-apis/drive/v1/files/file-token/download', {
+    headers: { Authorization: 'Bearer masked-test-token' }
+  }), /origin\\/path policy/);
+  assert.equal(calls, 1);
+});
