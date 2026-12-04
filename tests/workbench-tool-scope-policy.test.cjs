@@ -626,6 +626,97 @@ test('FSP-019: selected resource claims are persisted under the exact chat/princ
   assert.equal(writes[0].value.refs[0].token, 'token-1');
 });
 
+test('FSP-021: destructive approval executes only the exact persisted arguments under the same principal and task', async () => {
+  const source = sourceBetween('function fsToolPolicyCheck(', '\nasync function fsAgentRun');
+  const tool = { name: 'delete_drive_file', params: 'file_token: token', write: true, danger: true, run: async () => ({ ok: true }) };
+  let saved = null, calls = 0, executedArgs = null;
+  const sandbox = {
+    FS_TOOLS: [tool], FS_MAX_WRITES: 10, Date, String, Object, Array, Set, Number, RegExp, JSON,
+    TextEncoder, crypto: require('node:crypto').webcrypto,
+    fsTaskKey: (chat, who) => 'fstask:' + chat + ':' + who,
+    fsPendKey: (chat, who) => 'fspend:' + chat + ':' + who,
+    fsTurnKey: (chat, who) => 'fsturn:' + chat + ':' + who,
+    fsPendSet: async (_env, _key, value) => { saved = value; },
+    fsPendDel: async () => { saved = null; },
+    fsOwns: async () => true,
+    fsToolRun: async (_cx, _tool, args) => { calls++; executedArgs = args; return { ok: true, text: 'deleted' }; }
+  };
+  vm.runInNewContext(source + '\nglobalThis.execute = fsAgentExec;', sandbox);
+  const cx = {
+    env: {}, chat: 'web:user-1', memoryUser: 'user-1', openId: '', feishuIdentityBound: false,
+    toolPolicy: { version: 1, mode: 'user_task', channel: 'web_chat', principal: 'user-1', session: 'web:user-1', taskKey: 'fstask:web:user-1:user-1' },
+    taskKey: 'fstask:web:user-1:user-1', pkey: 'fspend:web:user-1:user-1', tkey: 'fsturn:web:user-1:user-1',
+    resourceRefs: [{ kind: 'drive_file', token: 'selected-file', type: '' }, { kind: 'drive_file', token: 'other-selected-file', type: '' }],
+    pend: null, writeN: 0, msg: {}
+  };
+  
+  const held = await sandbox.execute(cx, tool, { file_token: 'selected-file' }, false);
+  assert.equal(held.held, true); assert.equal(calls, 0); assert.ok(saved && saved.approval);
+  cx.pend = saved;
+  const result = await sandbox.execute(cx, tool, { file_token: 'other-selected-file' }, true);
+  assert.equal(result.ok, true); assert.equal(calls, 1);
+  assert.equal(executedArgs.file_token, 'selected-file');
+});
+
+test('FSP-022: altered persisted approval arguments fail closed before tool side effects', async () => {
+  const source = sourceBetween('function fsToolPolicyCheck(', '\nasync function fsAgentRun');
+  const tool = { name: 'delete_drive_file', params: 'file_token: token', write: true, danger: true, run: async () => ({ ok: true }) };
+  let saved = null, calls = 0, executedArgs = null;
+  const sandbox = {
+    FS_TOOLS: [tool], FS_MAX_WRITES: 10, Date, String, Object, Array, Set, Number, RegExp, JSON,
+    TextEncoder, crypto: require('node:crypto').webcrypto,
+    fsTaskKey: (chat, who) => 'fstask:' + chat + ':' + who,
+    fsPendKey: (chat, who) => 'fspend:' + chat + ':' + who,
+    fsTurnKey: (chat, who) => 'fsturn:' + chat + ':' + who,
+    fsPendSet: async (_env, _key, value) => { saved = value; },
+    fsPendDel: async () => { saved = null; },
+    fsOwns: async () => true,
+    fsToolRun: async (_cx, _tool, args) => { calls++; executedArgs = args; return { ok: true, text: 'deleted' }; }
+  };
+  vm.runInNewContext(source + '\nglobalThis.execute = fsAgentExec;', sandbox);
+  const cx = {
+    env: {}, chat: 'web:user-1', memoryUser: 'user-1', openId: '', feishuIdentityBound: false,
+    toolPolicy: { version: 1, mode: 'user_task', channel: 'web_chat', principal: 'user-1', session: 'web:user-1', taskKey: 'fstask:web:user-1:user-1' },
+    taskKey: 'fstask:web:user-1:user-1', pkey: 'fspend:web:user-1:user-1', tkey: 'fsturn:web:user-1:user-1',
+    resourceRefs: [{ kind: 'drive_file', token: 'selected-file', type: '' }, { kind: 'drive_file', token: 'other-selected-file', type: '' }],
+    pend: null, writeN: 0, msg: {}
+  };
+  
+  await sandbox.execute(cx, tool, { file_token: 'selected-file' }, false);
+  cx.pend = saved; cx.pend.args.file_token = 'attacker-file';
+  const result = await sandbox.execute(cx, tool, { file_token: 'selected-file' }, true);
+  assert.equal(result.ok, false); assert.match(result.text, /审批已过期/); assert.equal(calls, 0);
+});
+
+test('FSP-023: expired destructive approval is rejected before invoking the runner', async () => {
+  const source = sourceBetween('function fsToolPolicyCheck(', '\nasync function fsAgentRun');
+  const tool = { name: 'delete_drive_file', params: 'file_token: token', write: true, danger: true, run: async () => ({ ok: true }) };
+  let saved = null, calls = 0, executedArgs = null;
+  const sandbox = {
+    FS_TOOLS: [tool], FS_MAX_WRITES: 10, Date, String, Object, Array, Set, Number, RegExp, JSON,
+    TextEncoder, crypto: require('node:crypto').webcrypto,
+    fsTaskKey: (chat, who) => 'fstask:' + chat + ':' + who,
+    fsPendKey: (chat, who) => 'fspend:' + chat + ':' + who,
+    fsTurnKey: (chat, who) => 'fsturn:' + chat + ':' + who,
+    fsPendSet: async (_env, _key, value) => { saved = value; },
+    fsPendDel: async () => { saved = null; },
+    fsOwns: async () => true,
+    fsToolRun: async (_cx, _tool, args) => { calls++; executedArgs = args; return { ok: true, text: 'deleted' }; }
+  };
+  vm.runInNewContext(source + '\nglobalThis.execute = fsAgentExec;', sandbox);
+  const cx = {
+    env: {}, chat: 'web:user-1', memoryUser: 'user-1', openId: '', feishuIdentityBound: false,
+    toolPolicy: { version: 1, mode: 'user_task', channel: 'web_chat', principal: 'user-1', session: 'web:user-1', taskKey: 'fstask:web:user-1:user-1' },
+    taskKey: 'fstask:web:user-1:user-1', pkey: 'fspend:web:user-1:user-1', tkey: 'fsturn:web:user-1:user-1',
+    resourceRefs: [{ kind: 'drive_file', token: 'selected-file', type: '' }, { kind: 'drive_file', token: 'other-selected-file', type: '' }],
+    pend: null, writeN: 0, msg: {}
+  };
+  
+  await sandbox.execute(cx, tool, { file_token: 'selected-file' }, false);
+  cx.pend = saved; cx.pend.approval.expires_at = Date.now() - 1;
+  const result = await sandbox.execute(cx, tool, { file_token: 'selected-file' }, true);
+  assert.equal(result.ok, false); assert.equal(calls, 0);
+});
 test('FSP-020: every FS_TOOLS execution surface routes through the shared runner and resource recorder', () => {
   const exec = sourceBetween('async function fsAgentExec(', '\nasync function fsAgentRun');
   const plan = sourceBetween('async function feishuAgentPlan(', '\n// ---------- 只读自检');

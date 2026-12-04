@@ -10035,30 +10035,67 @@ function fsToolPolicyCheck(tool, args, cx, mode) {
   return { ok: true, scope: { principal, session, taskKey, channel, access: fsIsWrite(tool, args) ? "write" : "read" } };
 }
 const fsIsWrite = (t, a) => typeof t.write === "function" ? !!t.write(a) : !!t.write;
+async function fsApprovalDigest(tool, args, cx) {
+  const scope = cx && cx.toolPolicy || {};
+  const payload = JSON.stringify({
+    version: 1, tool: String(tool && tool.name || ""), args,
+    principal: String(scope.principal || ""), session: String(scope.session || ""),
+    taskKey: String(scope.taskKey || ""), channel: String(scope.channel || "")
+  });
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(payload));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 async function fsAgentExec(cx, tool, args, confirmed) {
   const policy = fsToolPolicyCheck(tool, args, cx, "user_task");
-  if (!policy.ok) return { ok: false, text: "策略拒绝：工具未登记、参数结构无效或包含未声明字段（" + policy.reason + (policy.fields ? ": " + policy.fields.join(",") : "") + "）" };      // → { ok, text, links?, direct?, held?, aborted? }
+  if (!policy.ok) return { ok: false, text: "策略拒绝：工具未登记、参数结构无效或包含未声明字段（" + policy.reason + (policy.fields ? ": " + policy.fields.join(",") : "") + "）" };
   args = args && typeof args === "object" ? args : {};
-  const danger = (typeof tool.danger === "function" ? !!tool.danger(args) : !!tool.danger) || !!(confirmed && cx.pend && cx.pend.tool === tool.name);      // v99t：用户已确认且有被拦下的那一条 → 一定走“被拦下时的参数”，模型这次只带 confirmed 也不会丢内容
+  const pending = cx.pend && cx.pend.tool === tool.name ? cx.pend : null;
+  if (confirmed && pending) {
+    const approval = pending.approval, scope = cx.toolPolicy || {};
+    const validApproval = !!(approval && approval.version === 1 &&
+      Number(approval.expires_at) > Date.now() &&
+      approval.principal === String(scope.principal || "") &&
+      approval.session === String(scope.session || "") &&
+      approval.taskKey === String(scope.taskKey || "") &&
+      approval.channel === String(scope.channel || "") &&
+      pending.args && typeof pending.args === "object" &&
+      approval.args_digest === await fsApprovalDigest(tool, pending.args, cx));
+    if (!validApproval) {
+      await fsPendDel(cx.env, cx.pkey); cx.pend = null;
+      return { ok: false, text: "策略拒绝：待确认审批已过期，或与当前身份、任务、工具及原始参数不匹配；请重新发起操作并确认。" };
+    }
+  }
+  const danger = (typeof tool.danger === "function" ? !!tool.danger(args) : !!tool.danger) || !!(confirmed && pending);
   if (danger) {
-    const pend = cx.pend && cx.pend.tool === tool.name ? cx.pend : null;
-    if (!(confirmed && pend)) {      // 第一次：拦下，记一条待确认，只让模型去问用户
+    const pend = pending;
+    if (!(confirmed && pend)) {
       const what = tool.confirmText ? tool.confirmText(args, cx) : "执行 " + tool.name;
-      cx.pendNew = true; cx.pend = { tool: tool.name, args, at: Date.now() }; await fsPendSet(cx.env, cx.pkey, cx.pend);
-      cx.confirmQ = tool.confirmBody ? "⚠️ 要" + what + "，确认吗？\n\n" + tool.confirmBody(args, cx) + "\n\n回复“确认”或“是”就执行，回别的就取消。" : "⚠️ 要" + what + "，确认吗？回复“确认”或“是”就执行，回别的就取消。";      // v99t：带 confirmBody 的工具，确认问句下面直接贴内容
+      const scope = cx.toolPolicy || {};
+      const approval = {
+        version: 1, principal: String(scope.principal || ""), session: String(scope.session || ""),
+        taskKey: String(scope.taskKey || ""), channel: String(scope.channel || ""),
+        args_digest: await fsApprovalDigest(tool, args, cx), expires_at: Date.now() + FS_PEND_TTL
+      };
+      cx.pendNew = true; cx.pend = { tool: tool.name, args, at: Date.now(), approval };
+      await fsPendSet(cx.env, cx.pkey, cx.pend);
+      cx.confirmQ = tool.confirmBody ? "⚠️ 要" + what + "，确认吗？\n\n" + tool.confirmBody(args, cx) + "\n\n回复“确认”或“是”就执行，回别的就取消。" : "⚠️ 要" + what + "，确认吗？回复“确认”或“是”就执行，回别的就取消。";
       return { ok: false, held: true, text: "【未执行】这是危险操作，必须先让用户确认。现在只输出 {\"reply\":\"要" + what + "，确认吗？回复确认或是就执行\"}，不要再调工具。" };
     }
-    args = pend.args; await fsPendDel(cx.env, cx.pkey); cx.pend = null; cx.pendUsed = true;      // 确认后执行的是“被拦下时的参数”，不是模型这次重新写的
-  } else if (cx.pend && !cx.pendNew) { await fsPendDel(cx.env, cx.pkey); cx.pend = null; }      // 用户转去做别的事：待确认作废
-  // v99u 边界：写类工具一轮次数有上限，超了问用户。模型怎么规划都行，越不过这条。
-    if (fsIsWrite(tool, args) && (cx.writeN || 0) >= FS_MAX_WRITES && !(confirmed && cx.pend && cx.pend.tool === tool.name)) {      // 超了不直接停：记成待确认，问用户还要不要继续，用户说继续就按这次的参数执行
-      cx.pendNew = true; cx.pend = { tool: tool.name, args, at: Date.now() }; await fsPendSet(cx.env, cx.pkey, cx.pend);
-      cx.confirmQ = "这一轮已经连续写了 " + FS_MAX_WRITES + " 次，还要继续写吗？回复“确认”或“是”就继续，回别的就停。";
-      return { ok: false, held: true, text: "【未执行】这一轮写操作已达 " + FS_MAX_WRITES + " 次，必须先问用户还要不要继续。现在只输出 {\"reply\":\"已经写了 " + FS_MAX_WRITES + " 次，还要继续写吗？\"}，不要再调工具。" };
-    }
-    if (fsIsWrite(tool, args)) cx.writeN = (cx.writeN || 0) + 1;
+    args = pend.args; await fsPendDel(cx.env, cx.pkey); cx.pend = null; cx.pendUsed = true;
+  } else if (cx.pend && !cx.pendNew) { await fsPendDel(cx.env, cx.pkey); cx.pend = null; }
+  if (fsIsWrite(tool, args) && (cx.writeN || 0) >= FS_MAX_WRITES && !(confirmed && pending)) {
+    const scope = cx.toolPolicy || {};
+    const approval = {
+      version: 1, principal: String(scope.principal || ""), session: String(scope.session || ""),
+      taskKey: String(scope.taskKey || ""), channel: String(scope.channel || ""),
+      args_digest: await fsApprovalDigest(tool, args, cx), expires_at: Date.now() + FS_PEND_TTL
+    };
+    cx.pendNew = true; cx.pend = { tool: tool.name, args, at: Date.now(), approval }; await fsPendSet(cx.env, cx.pkey, cx.pend);
+    cx.confirmQ = "这一轮已经连续写了 " + FS_MAX_WRITES + " 次，还要继续写吗？回复“确认”或“是”就继续，回别的就停。";
+    return { ok: false, held: true, text: "【未执行】这一轮写操作已达 " + FS_MAX_WRITES + " 次，必须先问用户还要不要继续。现在只输出 {\"reply\":\"已经写了 " + FS_MAX_WRITES + " 次，还要继续吗？\"}，不要再调工具。" };
+  }
+  if (fsIsWrite(tool, args)) cx.writeN = (cx.writeN || 0) + 1;
   if (fsIsWrite(tool, args) && !(await fsOwns(cx.env, cx.msg))) { cx.aborted = true; return { ok: false, aborted: true, text: "这条消息已被另一个实例处理" }; }
-  // v99p：不发送处理中间消息，整条事件只由 fsAgentRun 最后统一回复一次。
   try { return await fsToolRun(cx, tool, args); } catch (e) { return { ok: false, text: "出错：" + String(e && e.message || e).slice(0, 200) }; }
 }
 async function fsAgentRun(request, env, ctx, chat, tag, p, sid, msg, rec) {      // → { err }（"" = 已发出）
