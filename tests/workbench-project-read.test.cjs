@@ -43,7 +43,7 @@ test('P2-READ-001: empty CODE_REPOS rejects file reads before any GitHub request
   const read = loadFileReader(async () => { calls++; throw new Error('unexpected GitHub request'); });
   const result = await read({ GH_PAT: 'test-only' }, 'owner', 'owner/repo', 'README.md', 'main');
   assert.equal(result.ok, false);
-  assert.match(result.msg, /不在允许名单/);
+  assert.match(result.msg, /读取权限/);
   assert.equal(calls, 0);
 });
 
