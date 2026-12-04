@@ -174,6 +174,7 @@ jobs:
           }
           python3 - <<'PY'
           import base64, json, os, urllib.error, urllib.request
+          from urllib.parse import quote
           repo = "tianxin1300/openmanus-gateway"
           if os.environ.get("CURRENT_REPOSITORY") != repo:
               raise SystemExit("Relay is restricted to tianxin1300/openmanus-gateway")
@@ -207,6 +208,30 @@ jobs:
           match = next((w for w in workflows if w.get("path") == expected_path and w.get("state") == "active"), None)
           if not match:
               raise SystemExit("Target workflow is missing, inactive, or not in the approved workflow directory")
+
+          # Do not restart an identical test-project run while the same source
+          # commit is already queued or running. Completed runs remain retryable.
+          if request["workflow"] == "test-project.yml":
+              ref_url = f"https://api.github.com/repos/{repo}/commits/{quote(request['ref'], safe='')}"
+              runs_url = f"https://api.github.com/repos/{repo}/actions/workflows/{match['id']}/runs?per_page=100"
+              try:
+                  ref_req = urllib.request.Request(ref_url, headers=headers)
+                  with urllib.request.urlopen(ref_req, timeout=20) as response:
+                      target_sha = json.loads(response.read()).get("sha")
+                  if not target_sha:
+                      raise ValueError("GitHub did not resolve the target ref to a commit SHA")
+                  runs_req = urllib.request.Request(runs_url, headers=headers)
+                  with urllib.request.urlopen(runs_req, timeout=20) as response:
+                      recent_runs = json.loads(response.read()).get("workflow_runs", [])
+              except Exception:
+                  raise SystemExit("Could not verify active test-project runs; refusing a possibly duplicate dispatch")
+              active = next((run for run in recent_runs
+                             if run.get("head_sha") == target_sha
+                             and run.get("status") in {"queued", "in_progress"}), None)
+              if active:
+                  print(f"SKIP_DUPLICATE_ACTIVE_DISPATCH: test-project already has run {active.get('id')} for {target_sha}")
+                  raise SystemExit(0)
+
           endpoint = f"https://api.github.com/repos/{repo}/actions/workflows/{request['workflow']}/dispatches"
           body = json.dumps({"ref": request["ref"], "inputs": request["inputs"]}).encode()
           req = urllib.request.Request(endpoint, data=body, headers=headers, method="POST")

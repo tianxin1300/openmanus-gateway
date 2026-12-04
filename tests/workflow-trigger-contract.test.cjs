@@ -23,3 +23,13 @@ test('production deployment dispatch is restricted to the two existing main-only
   assert.match(relay, /blocked = \{"apply-v105\.yml"\}/);
   assert.match(relay, /lower not in production_deploys and not any\(re\.fullmatch\(p, lower\) for p in category_patterns\)/);
 });
+
+
+test('relay skips only overlapping test-project dispatches for the same source commit', () => {
+  const relay = fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
+  assert.match(relay, /request\["workflow"\] == "test-project\.yml"/);
+  assert.match(relay, /run\.get\("head_sha"\) == target_sha/);
+  assert.match(relay, /run\.get\("status"\) in \{"queued", "in_progress"\}/);
+  assert.match(relay, /SKIP_DUPLICATE_ACTIVE_DISPATCH/);
+  assert.match(relay, /Completed runs remain retryable/);
+});
