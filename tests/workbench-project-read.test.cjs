@@ -52,7 +52,7 @@ test('P2-READ-002: a repository outside CODE_REPOS is rejected before any GitHub
   const read = loadFileReader(async () => { calls++; throw new Error('unexpected GitHub request'); });
   const result = await read({ GH_PAT: 'test-only', CODE_REPOS: 'owner/allowed' }, 'owner/denied', 'README.md', 'main', 'owner');
   assert.equal(result.ok, false);
-  assert.match(result.msg, /不在允许名单/);
+  assert.match(result.msg, /读取权限/);
   assert.equal(calls, 0);
 });
 
