@@ -3617,6 +3617,9 @@ async function codeSearchEvidence(env, user, repo, taskIdValue, queryValue) {
   const evidenceId = "ws-" + Date.now().toString(36) + "-" + rand(8), fetchedAt = new Date().toISOString();
   const result = { schema_version: 1, evidence_id: evidenceId, user: String(user || "").slice(0, 120), repo: String(repo).toLowerCase(), task_id: taskId, query, fetched_at: fetchedAt, provider: "CONNECTORS_SEARCH_POOL", status: "failed", items: [], error: "" };
   try {
+    if (!env.EGRESS || typeof env.EGRESS.fetch !== "function") {
+      throw new Error("受控外联网关 EGRESS 未配置，拒绝直接抓取搜索结果来源");
+    }
     const connectorResult = await runConnectors(["searchpool"], query, env);
     const pool = (connectorResult && connectorResult.results || []).find(item => item && item.id === "searchpool");
     const rawItems = pool && Array.isArray(pool.items) ? pool.items.slice(0, 8) : [];
