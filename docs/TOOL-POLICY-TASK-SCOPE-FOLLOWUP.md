@@ -222,3 +222,15 @@ This update supersedes earlier statements in this file that the shared Workbench
 - Microlink/thum.io perform their own fetch of the validated final URL. The Worker now refuses observed unsafe redirect chains before delegation, but provider-side DNS/redirect enforcement is outside this code's control and must not be described as fully proven.
 - Continue the outstanding FS_TOOLS resource ownership and cross-entry-point audit, including chat/group targets, Bitable table ownership, and shared model-routing provider-origin/redirect behavior.
 - Item 3 remains OPEN. Do not close the ten-item checklist or merge PR #399 based on L1 alone.
+
+## 2026-12-05 — Item 3 cross-check: existing FS_TOOLS resource gates are present; do not rebuild them
+
+A fresh call-site and test-ID inventory confirms that several items listed as outstanding in earlier notes already have implementation and L1 regression coverage. Those older statements are superseded for the unit-level scope below:
+
+- **Bitable table ownership/selection:** `fsTListTables` emits server-created `bitable_table` claims containing the exact `table_id` and `app_token`; `write_tables` and `clear_tables` require the exact selected table claim before execution. Existing tests: FSP-032 and FSP-033.
+- **Chat and group resource binding:** `add_to_group` rejects a caller-supplied `chat_id` unless the exact `feishu_chat/chat_id` claim exists in the current chat/principal scope. Search/name resolution returns the server-resolved chat claim; group creation/addition persist chat and member claims; member IDs must be selected through the directory lookup or be the authenticated sender. Existing tests: FSP-026 and FSP-034–037.
+- **FS_TOOLS ask/translate model transport:** `ask` re-enters the shared chat handler; translation uses the shared aggregation/provider paths. Provider origins and redirects are guarded by `modelProviderUrl`/`modelProviderFetch`; existing cross-surface coverage includes FSP-031 and MODEL-PROVIDER-004.
+
+These are not declared fully runtime-verified: the cited evidence is L1/unit-level. Do not duplicate or redesign these paths without a reproducible regression or a new concrete bypass. The remaining proof is isolated real Worker/runtime coverage, including the limits recorded above for DNS rebinding and delegated screenshot providers, plus the required L3 lifecycle evidence.
+
+Latest exact code/test evidence remains Run `47407300977` on SHA `7631a8a1655df2db804bdc7fa744bae9169ddf40`: **927/927 L1 PASS**. L2 NOT_REQUIRED; L3 required but skipped in manual dispatch; L4 not selected. Item 3 remains OPEN.
