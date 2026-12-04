@@ -811,6 +811,7 @@ function loadCodeLLM(respond = () => success()) {
   const calls = [];
   const timeouts = [];
   const context = vm.createContext({
+    URL,
     getKeys,
     T(ms) {
       timeouts.push(ms);
@@ -852,7 +853,8 @@ function assertOpenRouterCalls(calls) {
   assert.ok(calls.length > 0, 'At least one OpenRouter request was attempted');
   for (const call of calls) {
     assert.equal(call.url, openRouterUrl, 'Code requests must not reach either Toter endpoint');
-    assert.match(call.options.headers.Authorization, /^Bearer or-key/);\n    assert.equal(call.options.redirect, 'error', 'Provider credentials must not follow redirects');
+    assert.match(call.options.headers.Authorization, /^Bearer or-key/);
+    assert.equal(call.options.redirect, 'error', 'Provider credentials must not follow redirects');
   }
 }
 
