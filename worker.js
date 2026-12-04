@@ -1322,6 +1322,13 @@ async function codeCompleteSuggestion(env, user, body = {}) {
   }
   const current = await codeWorkbenchBranchCurrent(env, user, repo);
   if (!current || !current.ok || !current.active || current.branch !== ref) return { ok: false, status: 409, msg: "当前临时分支不属于本用户的活动任务，已拒绝补全。" };
+  const taskId = codeTaskId(current.task_id);
+  let taskRecord;
+  try { taskRecord = await codeTaskLoad(env, user, repo, taskId); }
+  catch { return { ok: false, status: 403, manifest_violation: true, msg: "补全任务范围读取失败，已拒绝调用模型。" }; }
+  const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
+  const policy = codeWorkbenchPolicyEvaluate({ operation: "workbench.code.complete", user, repo, ref, taskId, taskRecord, manifest, paths: [file], access: "read", requireCheckpointPaths: false });
+  if (!policy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝代码补全：" + policy.reason };
   const start = Math.min(selectionStart, cursor), end = Math.max(selectionEnd, cursor);
   const prefix = content.slice(Math.max(0, start - 9000), start);
   const selected = content.slice(start, end);
@@ -3145,6 +3152,8 @@ async function codeAutoDebugRepair(env, user, pending) {
         return { ok: false, status: 403, manifest_violation: true, msg: "自动修复路径不在任务创建时锁定的 allowed_paths/检查点中，已在读取前拒绝：" + path };
       }
     }
+    const policy = codeWorkbenchPolicyEvaluate({ operation: "workbench.auto_debug.repair", user, repo, ref: branch, taskId: scopedTaskId, taskRecord, manifest, paths });
+    if (!policy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝自动修复：" + policy.reason };
     const files = {}, shas = {};
     for (const path of paths) {
       const current = await codeGetFile(env, repo, path, branch);
@@ -3263,6 +3272,13 @@ async function codeAutoDebugTick(env, user, repo, pending) {
   if (!pending || !pending.auto_debug) return { ok: true, pending };
   let auto = pending.auto_debug;
   const rollback = async (reason, conclusion, run, errorLines, failedStep) => {
+    const taskId = codeTaskId(pending.task_id);
+    let taskRecord = null;
+    try { taskRecord = taskId ? await codeTaskLoad(env, user, repo, taskId) : null; } catch { taskRecord = null; }
+    const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
+    const checkpoint = taskRecord && taskRecord.checkpoint;
+    const rollbackPolicy = codeWorkbenchPolicyEvaluate({ operation: "workbench.auto_debug.rollback", user, repo, ref: pending.branch, taskId, taskRecord, manifest, paths: Object.keys(checkpoint && checkpoint.files || {}) });
+    if (!rollbackPolicy.ok) return { ok: false, pending, rolled_back: false, rollback_failed: true, msg: "统一策略拒绝自动回滚：" + rollbackPolicy.reason };
     const rolling = await codePendingUpdate(env, user, repo, pending, {
       status: "rolling_back",
       auto_debug: { ...auto, status: "rolling_back", conclusion, run_id: String(run.id), run_url: run.html_url || "", error_lines: errorLines || [], failed_step: failedStep || reason }
