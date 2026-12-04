@@ -97,7 +97,7 @@ test('TOOL-POLICY-005: slash-separated parameter aliases are all declared', () =
 
 test('TOOL-POLICY-006: full-width separators and explicit aliases are parsed', () => {
   const wiki = { name: 'create_wiki_page', params: 'space_id: id；title: title；content: body；parent_node_token: parent' };
-  assert.equal(policyFor(wiki, { space_id: '12345', title: 'T', content: 'C' }).ok, true);
+  assert.equal(policyFor(wiki, { space_id: '12345', title: 'T', content: 'C', space_name: 'Knowledge Base' }).ok, true);
   const group = { name: 'add_to_group', params: 'chat: group（或 chat_id: oc_ id）; members: ids' };
   assert.equal(policyFor(group, { chat_id: 'oc_123', members: ['ou_123'] }).ok, true);
 });
