@@ -7494,11 +7494,11 @@ async function readPage(target) {
   try { initial = new URL(target); } catch { return { ok: false, status: 400, msg: "链接格式不对" }; }
   if (!/^https?:$/.test(initial.protocol) || initial.username || initial.password || rpPrivate(initial.hostname)) return { ok: false, status: 400, msg: "这个地址不能读取" };
   const fail = (extra) => ({ ok: true, read_ok: false, url: target, user_msg: "这个页面要登录或只能在 App 里打开，读不到正文。可以把正文复制进「我的资料」，再来问我" + (extra ? "（" + extra + "）" : ""), content: "" });
-  let direct = null, why = "", current = initial.toString(), finalUrl = current;
+  let direct = null, why = "", current = initial.toString(), finalUrl = current, unsafeRedirect = false;
   for (let hop = 0; hop < 4; hop++) {
     let url;
-    try { url = new URL(current); } catch { why = "跳转地址格式不对"; break; }
-    if (!/^https?:$/.test(url.protocol) || url.username || url.password || rpPrivate(url.hostname)) { why = "跳转目标不是允许的公开地址"; break; }
+    try { url = new URL(current); } catch { why = "跳转地址格式不对"; unsafeRedirect = true; break; }
+    if (!/^https?:$/.test(url.protocol) || url.username || url.password || rpPrivate(url.hostname)) { why = "跳转目标不是允许的公开地址"; unsafeRedirect = true; break; }
     finalUrl = url.toString();
     let r;
     try {
@@ -7506,9 +7506,9 @@ async function readPage(target) {
     } catch (e) { why = e.message || "直连失败"; break; }
     if (r.status >= 300 && r.status < 400) {
       const location = r.headers && r.headers.get("location");
-      if (!location) { why = "跳转缺少目标地址"; break; }
-      try { current = new URL(location, url).toString(); } catch { why = "跳转地址格式不对"; break; }
-      if (hop === 3) why = "跳转次数过多";
+      if (!location) { why = "跳转缺少目标地址"; unsafeRedirect = true; break; }
+      try { current = new URL(location, url).toString(); } catch { why = "跳转地址格式不对"; unsafeRedirect = true; break; }
+      if (hop === 3) { why = "跳转次数过多"; unsafeRedirect = true; }
       continue;
     }
     if (!r.ok) { why = "状态 " + r.status; break; }
@@ -7526,6 +7526,7 @@ async function readPage(target) {
     const content = (direct.desc && !direct.body.includes(direct.desc.slice(0, 30)) ? "摘要：" + direct.desc + "\n" : "") + direct.body;
     return { ok: true, read_ok: true, url: target, title: direct.title, content: content.slice(0, RP_MAX), source: "direct" };
   }
+  if (unsafeRedirect) return fail(why || "跳转目标不安全");
   // 兜底：Jina Reader（第三方，免费，会执行页面脚本）。带 ticket / token / 密钥 这类参数的链接不外发
   if (/[?&#](ticket|token|key|sig|signature|auth|session|sid|password|pwd|code)=/i.test(target)) return fail("链接里带登录凭证，没有外发给第三方读取");
   try {
