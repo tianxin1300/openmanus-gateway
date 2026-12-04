@@ -12,7 +12,7 @@ const end = worker.indexOf('const fsIsWrite =', start);
 assert.ok(start >= 0 && end > start, 'server-side tool policy helper exists');
 const source = worker.slice(start, end);
 
-function policyFor(tool, args, registry = [tool]) {
+function policyFor(tool, args, registry = [tool], resourceRefs) {
   if (typeof tool.run !== 'function') tool.run = async () => ({ ok: true, text: 'ok' });
   const chat = 'web:test-user', principal = 'test-user';
   const scope = {
@@ -21,7 +21,7 @@ function policyFor(tool, args, registry = [tool]) {
     taskKey: 'fstask:' + chat + ':' + principal,
     pkey: 'fspend:' + chat + ':' + principal,
     tkey: 'fsturn:' + chat + ':' + principal,
-    resourceRefs: [
+    resourceRefs: resourceRefs || [
       ...(tool.name === 'create_wiki_page' && args.space_id ? [{ kind: 'wiki_space', token: String(args.space_id), type: '' }] : []),
       ...(['create_group', 'add_to_group'].includes(tool.name) && Array.isArray(args.members) ? args.members.filter(value => /^ou_[A-Za-z0-9]+$/.test(String(value))).map(value => ({ kind: 'feishu_user', token: String(value), type: 'open_id' })) : [])
     ]
@@ -56,6 +56,20 @@ test('TOOL-POLICY-003: undeclared top-level arguments are rejected', () => {
   const result = policyFor(tool, { query: 'x', bypass: true });
   assert.equal(result.reason, 'unknown_args');
   assert.deepEqual(Array.from(result.fields), ['bypass']);
+});
+
+test('FSP-034: typed resource claims fail closed when the persisted resource type is missing or mismatched', () => {
+  const tool = { name: 'add_to_group', params: 'chat: group; members: ids', write: true };
+  const args = { chat: 'Project', members: ['ou_123456'] };
+  assert.equal(policyFor(tool, args).ok, true);
+  assert.equal(
+    policyFor(tool, args, [tool], [{ kind: 'feishu_user', token: 'ou_123456', type: '' }]).reason,
+    'group_member_not_selected_from_server_directory'
+  );
+  assert.equal(
+    policyFor(tool, args, [tool], [{ kind: 'feishu_user', token: 'ou_123456', type: 'chat_id' }]).reason,
+    'group_member_not_selected_from_server_directory'
+  );
 });
 
 test('TOOL-POLICY-004: the policy gate runs before confirmation, ownership checks and tool side effects', () => {
