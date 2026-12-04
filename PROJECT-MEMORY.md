@@ -390,3 +390,11 @@ PR #431 已合并至 main（736ba97b33f962ff1d9cafa81278e0626d8eb853）。零 Jo
 
 
 - PR #399 code/test SHA 684618d58ca67bf1b27de51f01b1193caef94090 Run 47386215285：887/887 PASS，覆盖全部 49 个 L1 测试文件；workflow_dispatch fallback 的 L2_FILES 为空，L2 NOT RUN，L3/L4 SKIPPED。FSP-028…031 验证 Feishu API origin/path allowlist、redirect:error、搜索/翻译固定 API host/path allowlist 及执行面调用点。Build 未执行。
+
+### 2026-12-05 — PR #399 operation-aware policy evaluator implementation
+
+- Added `workbenchPolicyDecision` as the shared server-side decision contract. It requires a recognized operation (`workbench.workflow.verify|deploy|both` or a registered `fs_tools.*` operation), enforces operation/mode/access constraints, delegates identity/session/task/repo/ref checks to the common scope resolver, and validates required resource claims including non-empty exact resource types.
+- Workbench verify/deploy/both now pass explicit operation identifiers and, for task-bound requests, require the server-validated task claim to match the exact repository/ref.
+- FS_TOOLS now collects operation-specific resource requirements and sends them through the same evaluator; persisted resource claims remain the authority. Existing denial reason codes are preserved for compatibility.
+- Added TOOL-POLICY-010/011 coverage for missing/mismatched typed claims and unsupported operation/access combinations; TOOL-POLICY-009 now checks shared evaluator use.
+- This is implementation progress only. Exact-head L1/L2 validation is pending; no Build, installation, Preview, Worker deployment, or production operation was run. Item 3 remains open and Workbench hard-constraint count remains 2/10 verified, 8/10 in remediation.
