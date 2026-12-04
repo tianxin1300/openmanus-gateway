@@ -62,6 +62,6 @@ test('EGRESS-004: reserved IPv4, IPv6 and IPv4-mapped IPv6 literals are rejected
 
 test('EGRESS-005: Baidu diagnostics never forward BAIDU_MAP_AK to Jina', () => {
   const source = sliceBetween('async function baiduDiag(', '\nasync function cMapCore(');
-  assert.doesNotMatch(source, /r\\.jina\\.ai/i);
+  assert.doesNotMatch(source, /r\.jina\.ai/i);
   assert.match(source, /第三方中转探针已禁用/);
 });
