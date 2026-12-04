@@ -1522,3 +1522,80 @@ test('TSP-037: pending force-clear cannot delete a branch without the exact pers
   assert.equal(deleteCalls, 1);
   assert.deepEqual(claimCalls, ['discard', 'clear']);
 });
+
+
+test('TSP-038: cron pending cleanup enforces key repo, persisted task, and discard policy before branch deletion', async () => {
+  const source = sourceBetween('async function codePendingSweep(', '\n\nfunction codeAutoDebugTestIntegrity(');
+  const pending = {
+    id: 'pending-expired', task_id: 'task-abcdefgh1234', repo: 'owner/repo',
+    branch: 'code/task-abcdefgh', baseBranch: 'main', baseCommit: 'a'.repeat(40),
+    created_at: 1000000000000, edits: [{ path: 'worker.js' }]
+  };
+  const manifest = {
+    version: 1, objective: 'expire a task', base_ref: 'main',
+    allowed_paths: ['worker.js'], expected_outputs: ['expired cleanup'], exit_checks: ['scope remains locked']
+  };
+  const taskRecord = {
+    owner_user: 'user-1', repo: 'owner/repo', task_id: pending.task_id, task_manifest: manifest,
+    checkpoint: { version: 1, branch: pending.branch, base_ref: 'main', base_sha: pending.baseCommit, files: { 'worker.js': { base_blob_sha: 'b'.repeat(40) } } }
+  };
+  let record = pending, readFails = false, taskMismatch = false, policyAllowed = true;
+  let branchDeletes = 0, keyDeletes = 0, policyCalls = 0;
+  const sandbox = {
+    String, Object, Array, JSON, RegExp, Set, Number,
+    Date: { now: () => 2000000000000 },
+    CODE_PENDING_TTL_MS: 600000,
+    codeRepoOk: (_env, repo) => repo === 'owner/repo',
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '').trim()) ? String(value).trim() : '',
+    codeTaskLoad: async (_env, user, repo, taskId, options) => {
+      assert.equal(options.strictRead, true);
+      if (readFails) throw new Error('simulated task KV read failure');
+      return !taskMismatch && taskRecord.task_id === taskId ? taskRecord : null;
+    },
+    codeTaskManifestNormalize: value => value && value.version === 1 && Array.isArray(value.allowed_paths) ? value : null,
+    codeTaskManifestAllowsPath: (value, path) => !!value && value.allowed_paths.includes(path),
+    codePathOk: path => typeof path === 'string' && !!path && !path.startsWith('/') && !path.split('/').some(part => !part || part === '.' || part === '..'),
+    codeWorkbenchPolicyEvaluate: input => { policyCalls++; assert.equal(input.operation, 'workbench.branch.discard'); return policyAllowed ? { ok: true } : { ok: false, reason: 'simulated policy deny' }; },
+    workbenchPolicyDecision: () => ({ ok: false, reason: 'legacy scope not accepted' }),
+    codeDeleteBranch: async () => { branchDeletes++; return { ok: true }; }
+  };
+  vm.runInNewContext(source + '\nglobalThis.sweepPending = codePendingSweep;', sandbox);
+  const makeEnv = (get) => ({ KV: {
+    list: async () => ({ keys: [{ name: 'code:pend:user-1:owner/repo' }], list_complete: true }),
+    get,
+    delete: async () => { keyDeletes++; }
+  } });
+
+  readFails = true;
+  let result = await sandbox.sweepPending(makeEnv(async () => { throw new Error('simulated pending KV read failure'); }));
+  assert.equal(result.failed, 1);
+  assert.equal(branchDeletes, 0);
+  assert.equal(keyDeletes, 0);
+
+  readFails = false;
+  result = await sandbox.sweepPending(makeEnv(async () => ({ ...pending, repo: 'owner/other' })));
+  assert.equal(result.failed, 1);
+  assert.equal(branchDeletes, 0);
+  assert.equal(keyDeletes, 0);
+
+  taskMismatch = true;
+  result = await sandbox.sweepPending(makeEnv(async () => pending));
+  assert.equal(result.failed, 1);
+  assert.equal(branchDeletes, 0);
+  assert.equal(keyDeletes, 0);
+  taskMismatch = false;
+
+  policyAllowed = false;
+  result = await sandbox.sweepPending(makeEnv(async () => pending));
+  assert.equal(result.failed, 1);
+  assert.equal(branchDeletes, 0);
+  assert.equal(keyDeletes, 0);
+
+  policyAllowed = true;
+  result = await sandbox.sweepPending(makeEnv(async () => pending));
+  assert.equal(result.count, 1);
+  assert.equal(result.failed, 0);
+  assert.equal(branchDeletes, 1);
+  assert.equal(keyDeletes, 1);
+  assert.equal(policyCalls, 3);
+});
