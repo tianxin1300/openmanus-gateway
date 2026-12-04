@@ -13,7 +13,7 @@ function sourceBetween(startToken, endToken) {
 }
 
 function loadWorkflowContext({ task = validTask(), branchRecord = null, repoAllowed = true } = {}) {
-  const source = sourceBetween('async function codeWorkflowContext(', '\nconst codeTaskKey');
+  const source = sourceBetween('function workbenchPolicyScopeResolve(', '\nconst codeTaskKey');
   const sandbox = {
     URL, Date, String, JSON, Object, Array, Set, Number, RegExp,
     codeVerifyRef: value => typeof value === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(value) && !value.includes('..') ? value : null,
@@ -264,7 +264,7 @@ test('TSP-016: initial checkpoint cannot contain paths outside the immutable man
 });
 
 test('TSP-017: real verification handler denies a task/ref mismatch before lock or GitHub side effects', async () => {
-  const contextSource = sourceBetween('async function codeWorkflowContext(', '\nconst codeTaskKey');
+  const contextSource = sourceBetween('function workbenchPolicyScopeResolve(', '\nconst codeTaskKey');
   const verifySource = sourceBetween('async function codeVerifyStart(', '\nfunction codeVerifyRedact');
   const task = validTask({ checkpoint: { version: 1, branch: 'code/task-abcdefgh', base_ref: 'main', base_sha: 'a'.repeat(40), files: { 'worker.js': { base_blob_sha: 'b'.repeat(40) } } } });
   const branchRecord = { branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234' };
@@ -447,8 +447,28 @@ test('TSP-021: pending apply rejects an out-of-manifest path before reads, resto
 });
 
 
+test('TSP-022: shared scope resolver enforces identity, session, task, repo and ref for all execution surfaces', () => {
+  const source = sourceBetween('function workbenchPolicyScopeResolve(', '\nfunction codeTaskManifestAllowsPath');
+  const sandbox = { String };
+  vm.runInNewContext(source + '\nglobalThis.resolve = workbenchPolicyScopeResolve;', sandbox);
+  const input = {
+    mode: 'user_task', channel: 'workbench_code', principal: 'user-1',
+    session: 'code:owner/repo:feature', taskKey: 'task-12345678',
+    expectedPrincipal: 'user-1', expectedSession: 'code:owner/repo:feature',
+    expectedTaskKey: 'task-12345678', repo: 'owner/repo', expectedRepo: 'owner/repo',
+    ref: 'feature', expectedRef: 'feature', access: 'write'
+  };
+  assert.equal(sandbox.resolve(input).ok, true);
+  assert.equal(sandbox.resolve({ ...input, expectedPrincipal: 'user-2' }).reason, 'policy_principal_mismatch');
+  assert.equal(sandbox.resolve({ ...input, expectedTaskKey: 'task-other' }).reason, 'policy_task_binding_mismatch');
+  assert.equal(sandbox.resolve({ ...input, expectedRepo: 'owner/other' }).reason, 'policy_repo_mismatch');
+  assert.equal(sandbox.resolve({ ...input, expectedRef: 'main' }).reason, 'policy_ref_mismatch');
+  assert.equal(sandbox.resolve({ ...input, mode: 'admin_readonly', channel: 'admin_plan', access: 'write' }).reason, 'admin_policy_read_only');
+});
+
 function loadFsToolPolicy() {
-  const policySource = sourceBetween('function fsToolPolicyCheck(', '\nconst fsIsWrite');
+  const sharedPolicySource = sourceBetween('function workbenchPolicyScopeResolve(', '\nfunction codeTaskManifestAllowsPath');
+  const policySource = sharedPolicySource + '\n' + sourceBetween('function fsToolPolicyCheck(', '\nconst fsIsWrite');
   const tool = { name: 'search', params: 'query: search phrase', run: async () => ({ ok: true, text: 'ok' }) };
   const sandbox = {
     FS_TOOLS: [tool],
