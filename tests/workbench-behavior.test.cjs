@@ -428,7 +428,7 @@ function mergeHarness(options = {}) {
   const kv = makeKV({ [branchKey]: record });
   const compareQueue = (options.compares || [[{ filename: "src/app.js" }]]).slice();
   const calls = { gh: [], rejects: [], merges: [], deletes: [], history: [] };
-  const merge = loadFunction("codeWorkbenchBranchMergeUnlocked", {
+  const mergeImpl = loadFunction("codeWorkbenchBranchMergeUnlocked", {
     codeRepoOk: () => true,
     codePushGuard: (_env, _user, _repo, filePath) => options.guard && options.guard(filePath) || "",
     codeWorkbenchBranchKey: () => branchKey,
@@ -461,11 +461,15 @@ function mergeHarness(options = {}) {
       return options.deleteResult || { ok: true };
     }
   });
+  const merge = (env, owner, body = {}) => mergeImpl(env, owner, {
+    ...body,
+    ...(options.omitTaskId || body.task_id != null || !record.task_id ? {} : { task_id: record.task_id })
+  });
   return { merge, kv, calls, record };
 }
 
 test("WB-MERGE-TASK-01: legacy unbound branch cannot merge without a persisted task", async () => {
-  const h = mergeHarness({ record: { branch, baseBranch: "main", baseCommit: baseSha }, taskRecord: null });
+  const h = mergeHarness({ record: { branch, baseBranch: "main", baseCommit: baseSha }, taskRecord: null, omitTaskId: true });
   const result = await h.merge({ KV: h.kv }, user, { repo, branch });
   assert.equal(result.ok, false);
   assert.equal(result.status, 403);
