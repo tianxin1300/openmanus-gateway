@@ -9027,7 +9027,7 @@ async function fsTTodo(cx, a) {
     return { ok: !r.ambiguous, text: String(r.msg || JSON.stringify(r)).slice(0, 400) };
   } catch (e) { return { ok: false, text: String(e && e.message || e).slice(0, 200) }; }
 }
-async function fsTListTables(cx) { if (!feishuHasEnv(cx.env)) return { ok: false, text: FS_NOFS }; return { ok: true, text: await fsTablesReply(cx.env) }; }
+async function fsTListTables(cx) { if (!feishuHasEnv(cx.env)) return { ok: false, text: FS_NOFS }; const list = cx.T && Array.isArray(cx.T.list) ? cx.T.list : fsTables(cx.env).list; return { ok: true, policyResources: list.map((table) => ({ kind: "bitable_table", token: String(table.table_id || ""), type: String(table.app_token || "") })), text: await fsTablesReply(cx.env) }; }
 async function fsTAsk(cx, a) {
   const q = String(a.question || a.text || "").trim() || cx.userText;
   const memoryUser = await fsMemoryUser(cx);
@@ -9362,9 +9362,9 @@ async function fsTSearchMsgs(cx, a) {
   const ks = fsKws(q); let hits = ms.items.filter((m) => m.text && fsKwScore(m.text, ks) === ks.length);
   if (!hits.length) hits = ms.items.filter((m) => m.text && fsKwScore(m.text, ks) > 0);
   const oldest = ms.items.length ? fsFullStamp(ms.items[ms.items.length - 1].ts) : "", cover = "查了" + (cname || "这个群") + (start || end ? "指定时间内" : "最近") + " " + ms.items.length + " 条" + (oldest ? "（最早到 " + oldest + "）" : "");
-  if (!hits.length) return { ok: false, text: "没找到「" + q + "」：" + cover + "，里面没有这个词。" + (ms.items.length >= 200 && !start ? "更早的没翻：要再往前找就问用户大概是哪段时间（from / to）。" : "") + "不要编。", keep: 2000 };
+  if (!hits.length) return { ok: false, policyResources: [{ kind: "feishu_chat", token: String(cid), type: "chat_id" }], text: "没找到「" + q + "」：" + cover + "，里面没有这个词。" + (ms.items.length >= 200 && !start ? "更早的没翻：要再往前找就问用户大概是哪段时间（from / to）。" : "") + "不要编。", keep: 2000 };
   const snip = (t) => { const i = t.toLowerCase().indexOf(ks[0]); const s = t.slice(Math.max(0, i - 30), Math.max(0, i - 30) + 100).replace(/\s+/g, " "); return s; };
-  return { ok: true, text: "搜聊天记录「" + q + "」：" + cover + "；命中 " + hits.length + " 条" + (hits.length > 15 ? "，列最近 15" : "") + "：\n" + hits.slice(0, 15).map((m, i) => (i + 1) + ". " + fsFullStamp(m.ts) + " " + (m.from === "机器人" ? "机器人" : m.from ? "发送人…" + m.from.slice(-4) : "") + "：" + snip(m.text)).join("\n"), keep: 4000 };
+  return { ok: true, policyResources: [{ kind: "feishu_chat", token: String(cid), type: "chat_id" }], text: "搜聊天记录「" + q + "」：" + cover + "；命中 " + hits.length + " 条" + (hits.length > 15 ? "，列最近 15" : "") + "：\n" + hits.slice(0, 15).map((m, i) => (i + 1) + ". " + fsFullStamp(m.ts) + " " + (m.from === "机器人" ? "机器人" : m.from ? "发送人…" + m.from.slice(-4) : "") + "：" + snip(m.text)).join("\n"), keep: 4000 };
 }
 async function fsTMinutes(cx, a) {
   if (!feishuHasEnv(cx.env)) return { ok: false, text: FS_NOFS };
@@ -10026,6 +10026,16 @@ function fsToolPolicyCheck(tool, args, cx, mode) {
       if (/^(sender|me|我|自己)$/i.test(value)) { if (!cx.openId || !cx.feishuIdentityBound) return { ok: false, reason: "sender_identity_not_bound" }; }
       else if (/^ou_[A-Za-z0-9]+$/.test(value) && value !== String(cx.openId || "") && !hasResource("feishu_user", value, "open_id")) return { ok: false, reason: "group_member_not_selected_from_server_directory" };
     }
+  }
+  if (["write_tables", "clear_tables"].includes(tool.name)) {
+    const list = cx && cx.T && Array.isArray(cx.T.list) ? cx.T.list : [];
+    const picked = fsPickMany(list, args.tables);
+    if (picked.err) return { ok: false, reason: "bitable_table_selection_invalid" };
+    if (!picked.tables.length || picked.tables.some((table) => !hasResource("bitable_table", table.table_id, table.app_token))) return { ok: false, reason: "bitable_table_not_selected_from_current_session" };
+  }
+  if (["search_messages", "add_to_group"].includes(tool.name)) {
+    const chatId = String(args.chat_id || "").trim();
+    if (chatId && !hasResource("feishu_chat", chatId, "chat_id")) return { ok: false, reason: "chat_target_not_selected_from_current_session" };
   }
   if (["read_drive_file", "delete_drive_file", "my_drive"].includes(tool.name)) {
     const token = String(args.file_token || args.token || "").trim();
