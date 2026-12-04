@@ -629,3 +629,16 @@ No Cloudflare Gateway policy or VPC resource was created or changed in this task
 - L1 [Run 47441990815](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47441990815): **960/960 PASS, 0 failed**; TSP-035 and TSP-036 passed.
 - L2: `NOT_REQUIRED`; L3: not run; L4: `SKIPPED`. No install, Build, Preview, Worker deployment or production operation.
 - Item 3 remains OPEN; outstanding egress/Gateway runtime evidence, third-party screenshot fetch assurance, real isolated Worker bypass evidence and shared CODE_REPOS read-scope decision remain unchanged.
+
+
+## 2026-12-05 — pending discard, cron expiry and branch-delete authorization closure
+
+- New finding: authenticated `/api/code/force-clear` reached `codePendingDiscard()`, which deleted a user's pending temporary branch without revalidating its persisted task Manifest/checkpoint through the unified policy.
+- Fix: task-bound pending discard now strictly loads the exact user/repo/task record, validates Manifest, branch, base ref/SHA and every edited path, then requires `workbench.branch.discard` policy approval before acquiring the DO discard lock or calling GitHub. Missing/corrupt/cross-task/read-failed records default-deny. Legacy records without task IDs use the explicit user/repo/branch-scoped legacy policy and also default-deny if that policy rejects.
+- New finding: the scheduled KV pending-expiry sweep previously treated KV read failure as absence and could delete records without verifying the key's user/repo scope, task checkpoint or policy. It now distinguishes read failure from absence, derives user/repo from the exact key, verifies allowlisted repo equality, validates task/manifest/checkpoint/path bindings and discard policy, then deletes the branch and key. Failures retain the record.
+- Defense in depth: `codeDeleteBranch()` now independently enforces `CODE_REPOS` allowlisting in addition to the `code/*` ref constraint, protecting every caller including cleanup paths.
+- Regression tests: TSP-037 (force-clear cross-task, task-record read failure, out-of-scope path, policy denial, legacy denial and authorized cleanup); TSP-038 (cron key/repo mismatch, KV read failure, task mismatch, policy denial and authorized cleanup); TSP-039 (repo allowlist and code/* branch constraints).
+- Final exact code/test SHA: `ca74020cf9431cb5ee098f7389f9611fe3380840`.
+- L1 [Run 47443614068](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47443614068): **963/963 PASS, 0 failed**. TSP-037/038/039 all passed. Test harnesses for older branch deletion tests were updated to inject the repository guard; the prior run `47443476652` failed only because those isolated harnesses omitted the new helper.
+- L2: `NOT_REQUIRED`; L3: not run; L4: `SKIPPED`. No install, Build, Preview, Worker deployment or production operation.
+- Item 3 remains OPEN. Outstanding gates: account-side Gateway/VPC and connection-time DNS/egress evidence; third-party screenshot provider fetch assurance (route remains fail-closed); real isolated Worker runtime bypass evidence; explicit shared CODE_REPOS read-scope acceptance or per-user ACL.
