@@ -885,3 +885,8 @@ Do not change the 2/10 + 8/10 count until the complete original item-3 acceptanc
 
 - Run `47392545986` on SHA `d892ce1d939a9303ff14cefe590c31029af46e2d`: 817/818 L1 test files passed; `tests/code-mode-providers.test.cjs` failed to parse because the test edit inserted a literal `\\n` sequence into a JavaScript statement. The test harness also needed the `URL` global injected for the real provider URL validator.
 - Corrected the newline and VM context setup. This is a test-harness-only correction; no production code behavior was changed in response to this failure. Exact-head L1 revalidation is pending.
+
+### 2026-12-05 — PR #399 inline codeLLM test harness alignment
+
+- Run `47392797746` on SHA `15fa7adf03e86b50c6ae75fec235e1eca006fce3`: L1 had 910 tests, 908 passed and 2 failed. The remaining two were separate inline VM tests in `tests/code-mode-providers.test.cjs` that extracted only `codeLLM`, not its new shared provider transport helper. The main `loadCodeLLM` harness had already been corrected; these two inline harnesses were missed.
+- Updated both inline harnesses to include the real URL/redirect helper and assert that every provider request sets `redirect: 'error'`. No production behavior was changed in response to these test failures. Exact-head L1 revalidation is pending.
