@@ -12,7 +12,8 @@ function load(overrides = {}) {
   const calls = { model: [], writes: 0 };
   const sandbox = {
     String, Number, Math, JSON, RegExp, Array, Object,
-    codeRepoOk: (env, repo) => String(env.CODE_REPOS || '').split(',').map(x => x.trim().toLowerCase()).includes(String(repo || '').trim().toLowerCase()),\n    codeRepoReadAccess: async (env, user, repo) => String(env.CODE_REPOS || '').split(',').map(x => x.trim().toLowerCase()).includes(String(repo || '').trim().toLowerCase()) ? { ok: true } : { ok: false, status: 403 },
+    codeRepoOk: (env, repo) => String(env.CODE_REPOS || '').split(',').map(x => x.trim().toLowerCase()).includes(String(repo || '').trim().toLowerCase()),
+    codeRepoReadAccess: async (env, user, repo) => String(env.CODE_REPOS || '').split(',').map(x => x.trim().toLowerCase()).includes(String(repo || '').trim().toLowerCase()) ? { ok: true } : { ok: false, status: 403 },
     codePathProtected: p => /(^|\/)(?:\.env|secrets?|private|certs?)(?:\/|$)|(?:\.pem|\.key)$/i.test(p),
     codeWorkbenchBranchCurrent: async (_env, user, repo) => overrides.current || { ok: true, active: true, branch: 'code/task-1', task_id: 'task-12345678', user, repo },
     codeTaskId: value => String(value || '').trim(),
