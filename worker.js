@@ -3747,7 +3747,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   if (!manifestSaved || !manifestSaved.task_manifest) return { ok: false, task_id: taskId, reply: "❌ 任务范围清单未能持久化或已与既有清单冲突，已停止模型调用。" };
   const createPolicy = codeWorkbenchPolicyEvaluate({
     operation: "workbench.branch.create", user, repo: scopeRepo, ref: branch, taskId,
-    taskRecord: manifestSaved, manifest: taskManifest, paths: Object.keys(files)
+    taskRecord: manifestSaved, manifest: taskManifest, paths: Object.keys(files), allowUncheckpointedTask: true
   });
   if (!createPolicy.ok) return { ok: false, task_id: taskId, manifest_violation: true, reply: "❌ 统一策略拒绝创建代码临时分支：" + createPolicy.reason };
   const turns = (Array.isArray(history) ? history : []).filter((m) => m && (m.role === "user" || m.role === "assistant")).map((m) => ({ role: m.role, content: textOf(m.content).replace(/\s+/g, " ").trim().slice(0, 1200) })).filter((m) => m.content);
