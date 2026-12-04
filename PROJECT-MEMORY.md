@@ -555,3 +555,42 @@ The current 27-tool typed-schema inventory, task/manifest/checkpoint binding, FS
 3. Real isolated Cloudflare Worker runtime bypass evidence. GitHub API lifecycle/merge L3 is not a real deployed Worker runtime test.
 
 Do not merge PR #399 or mark Workbench hard-constraint item 3 complete. The overall audit denominator remains 2/10 verified, 8/10 in remediation.
+
+
+## 2026-12-05 — controlled outbound URL reads and latest exact-head evidence
+
+Current PR #399 head: `02ad579370bb58d3e0b3de7c61d7418c88223c32` (Draft, unmerged).
+
+### Implemented
+
+- Arbitrary URL reads in `readPage()` and Search Pool source retrieval in `codeSearchReadSource()` now use the shared `rpEgressFetch(env, target, options)` adapter. Neither path falls back to global Worker `fetch()`.
+- Missing `env.EGRESS.fetch` is fail-closed. Search evidence records the unavailable-egress error without calling Search Pool or global fetch; page reads return `read_ok:false`.
+- The adapter forces `redirect: "manual"` even if a future caller requests automatic redirects. Each redirect is re-parsed, revalidated and sent through EGRESS as a separate request.
+- Expanded literal IPv4 special-purpose blocking to cover TEST-NET-1, AS112, AMT, 6to4 relay anycast and other non-global ranges; positive cases ensure adjacent public ranges are not overblocked.
+- Screenshot provider fallback remains disabled; no Microlink/thum.io/Jina arbitrary fetch is enabled.
+
+### Deliberate VPC safety gate
+
+The default `cf1:network` VPC binding was **removed** from `wrangler.toml`. Cloudflare documents that it can reach the account's default virtual network, including Mesh nodes, Tunnel/WAN routes and private services, as well as public Internet through Gateway. Binding an arbitrary URL reader to that broad network before isolating it would expand its reach into private infrastructure.
+
+The Worker code therefore expects EGRESS but fails closed while it is absent. Before enabling it, provision a dedicated virtual network with no private routes and bind EGRESS to that network (not `cf1:network`), then configure and verify a Gateway DNS policy using the **Resolved IP** selector to block non-global IPv4/IPv6 answers. The selector is evaluated after DNS resolution. A Gateway Network/HTTP Block policy alone is not a pre-connect barrier: Cloudflare documents that Gateway sends the TCP SYN before policy evaluation; pre-SYN packet blocking requires Enterprise Network Firewall. See:
+- [Workers VPC Networks and public egress](https://developers.cloudflare.com/workers-vpc/configuration/vpc-networks/)
+- [Gateway DNS policies — Resolved IP](https://developers.cloudflare.com/cloudflare-one/traffic-controls/dns-policies/)
+- [Gateway order of enforcement and TCP SYN behavior](https://developers.cloudflare.com/cloudflare-one/traffic-controls/order-of-enforcement/)
+
+No Cloudflare Gateway policy or VPC resource was created or changed in this task. Account-side network isolation, DNS policy scope, DNS/Network log evidence and a real Worker runtime bypass test remain open. Until those gates are met, arbitrary page/search source reading remains unavailable by design.
+
+### Latest exact evidence
+
+- L1 [Run 47438497924](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47438497924), exact code/test SHA `02ad579370bb58d3e0b3de7c61d7418c88223c32`: **957/957 PASS, 0 failed**.
+- L2: `NOT_REQUIRED`.
+- L3 [Run 47438053461](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47438053461), SHA `556c9eb5c2c11f602d1efaaa035b86d9b1489a3d`: **PASS** for GitHub lifecycle and Workbench merge transaction (branch/PR lifecycle, full Worker merge, two-parent/history verification, non-fast-forward CAS rejection, competing-commit preservation and disposable-ref cleanup; main SHA unchanged).
+- L3 equivalence: compare `556c9eb5c2c11f602d1efaaa035b86d9b1489a3d` to `02ad579370bb58d3e0b3de7c61d7418c88223c32` shows only `wrangler.toml` and `tests/third-party-egress-boundary.test.cjs` changed. `worker.js` is unchanged at blob SHA `c52973c22c6b91ad400a378c25ad930201c58f0e`; therefore L3 validates the identical Worker implementation, though not the identical full commit SHA.
+- The designated L3 branch was restored to `7631a8a1655df2db804bdc7fa744bae9169ddf40`.
+- L4: `SKIPPED`; no install, Build, Preview, Worker deployment or production operation.
+
+### Explicit shared repository read scope
+
+`CODE_REPOS` is currently a global allowlist. Any authenticated registered account can read the allowlisted repository through the repo-level read endpoints and can initiate its own task-scoped Workbench flow. This is a shared-workspace policy, not per-user repository ACL. Because account registration is enabled, this must be an explicit product/security acceptance if allowlisted repositories are private; otherwise a per-user repository membership policy is required. Do not silently describe this as tenant-isolated read access.
+
+**Workbench hard-constraint item 3 remains OPEN.** The current code/L1/L3 evidence does not close account-side Gateway policy, real Worker runtime bypass evidence, screenshot provider assurance, or the shared-repository access decision. Keep PR #399 Draft/unmerged.
