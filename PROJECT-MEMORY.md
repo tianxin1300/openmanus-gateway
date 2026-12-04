@@ -500,3 +500,16 @@ A fresh implementation/test inventory shows earlier notes saying chat/group and 
 The repository's dependency-isolation and execution constraints are binding operational rules, not suggestions to reconsider in every conversation. Cloudflare Workers Builds are intentionally disabled during the current development phase; do not trigger builds/deployments. KV and Durable Objects remote resources are deferred to final remote closure and are not development-wide gates. Their absence in local/isolated environments is expected; use local Fake/Mock adapters to test semantics. A configured binding that throws during access is a separate failure case and must not be conflated with an absent binding.
 
 Before reporting any blocker, agents must read the current branch's AGENTS, PROJECT-MEMORY, AGENT-CONTINUITY-AND-HANDOFF, ACCEPTANCE and relevant audit document; verify connector/permission availability using existing authorized tools; classify the dependency as available, intentionally disabled, deferred to L3/L4, or genuinely unavailable; identify the affected acceptance level; and continue independent work. Never repeatedly claim “no permission/no connector/need KV/build/Preview” when repository records already establish the authorized path or intentional deferral. Reopen a closed/deferred blocker only when new, concrete evidence changes its state. Keep L0/L1, L2, L3 and L4 evidence distinct; missing remote evidence is not PASS, but it does not stop local implementation.
+
+
+## 2026-12-05 — Tool Policy Audit latest verified facts
+
+PR #399 code/test SHA `0ecf337d34e6fa698b77168d84e7f5c5ab15e20d` has L1 Run 47433514871 **947/947 PASS** and L3 Run 47433858510 **PASS** for GitHub lifecycle and Workbench merge transaction (CAS conflict rejection, competing-commit preservation, disposable-ref cleanup; main SHA unchanged). L2 was NOT_REQUIRED; L4 was SKIPPED. The designated L3 branch was restored to original SHA `7631a8a1655df2db804bdc7fa744bae9169ddf40`. No Build/install/Preview/Worker deployment/production operation occurred.
+
+New verified implementation:
+- Every one of the 27 registered FS_TOOLS has an explicit typed argument schema. Missing schemas fail closed; parameter prose is no longer a fallback. Current tool arguments are flat; nested object argument support must be added before any future nested argument is registered.
+- Task-bound workflow context now returns 503 when a persisted task-record KV read fails; missing KV binding and missing task state remain distinct fail-closed/legacy-compatible cases. TSP-030..034 pass.
+- Read-only `/api/code/file` and `/api/code/tree` are authenticated and repo-allowlisted/protected-path-filtered, intentionally distinct from task-manifest-bound writes.
+- No-task-ID legacy workflow dispatch remains owner-guarded and explicit-confirmation-gated, not a task-bound PASS.
+
+Do not repeat these fixed L1 checks absent regression. Item 3 remains OPEN pending connection-time DNS/egress enforcement, third-party screenshot-provider fetch assurance, and real isolated Cloudflare Worker runtime bypass evidence. PR #399 remains Draft/unmerged.
