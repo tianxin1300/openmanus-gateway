@@ -90,5 +90,5 @@ test('P2-MEM-CRUD-003: authenticated routes guard project context and memory CRU
   const memoryStart = worker.indexOf('path === "/api/code/memory"'), memoryEnd = worker.indexOf('path === "/api/code" && request.method === "POST"', memoryStart);
   const memoryRoute = worker.slice(memoryStart, memoryEnd);
   assert.ok(memoryRoute.indexOf('if (!user)') < memoryRoute.indexOf('codeMemoryManage'));
-  assert.ok(memoryRoute.indexOf('if (!codeRepoOk(env, repo))') < memoryRoute.indexOf('codeMemoryManage'));
+  assert.ok(memoryRoute.indexOf('if (!codeRepoReadAccess(env, user, repo).ok)') < memoryRoute.indexOf('codeMemoryManage'));
 });
