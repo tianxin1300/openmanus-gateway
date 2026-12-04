@@ -26,9 +26,20 @@ function loadCodePendingDiscard({ pending, deleteBranch, claimCall, kvDelete }) 
   const end = workerSource.indexOf('// v108：cron 扫 KV', start);
   assert.ok(start >= 0 && end > start, 'codePendingDiscard source must exist');
   const source = workerSource.slice(start, end);
+  const manifest = { version: 1, objective: 'discard test task', base_ref: pending.baseBranch || 'main', allowed_paths: ['a.js'], expected_outputs: ['discard branch'], exit_checks: ['policy accepted'] };
   const sandbox = {
+    String, Object, Array, Date, JSON, RegExp, Set, Number,
     codePendingRepo: (_env, repo) => String(repo || pending.repo).toLowerCase(),
     codePendingLoad: async () => pending,
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '').trim()) ? String(value).trim() : '',
+    codeTaskLoad: async (_env, user, repo, taskId, options) => ({
+      owner_user: user, repo, task_id: taskId, task_manifest: manifest,
+      checkpoint: { version: 1, branch: pending.branch, base_ref: pending.baseBranch || 'main', base_sha: pending.baseCommit, files: { 'a.js': { base_blob_sha: 'b'.repeat(40) } } }
+    }),
+    codeTaskManifestNormalize: value => value && value.version === 1 && Array.isArray(value.allowed_paths) ? value : null,
+    codeTaskManifestAllowsPath: (value, path) => !!value && value.allowed_paths.includes(path),
+    codePathOk: path => typeof path === 'string' && !!path && !path.startsWith('/') && !path.split('/').some(part => !part || part === '.' || part === '..'),
+    codeWorkbenchPolicyEvaluate: () => ({ ok: true }),
     codeClaimState: async () => ({ ok: true, pending, version: 1 }),
     codeDeleteBranch: deleteBranch,
     codeClaimCall: async (_env, _user, _repo, action, body) => claimCall(_env, _user, action, body),
@@ -592,7 +603,7 @@ test('P0-02/03: expiry and force-clear lock pending before deleting the GitHub b
 
 test('force-clear: GitHub branch deletion failure retains DO/KV records and returns failure', async () => {
   const events = [];
-  const pending = { id: 'force-1', repo: 'owner/repo', branch: 'code/force-1', edits: [{ path: 'a.js' }] };
+  const pending = { id: 'force-1', task_id: 'task-abcdefgh1234', repo: 'owner/repo', branch: 'code/force-1', baseBranch: 'main', baseCommit: 'a'.repeat(40), edits: [{ path: 'a.js' }] };
   const kv = { async delete(key) { events.push('kv.delete:' + key); } };
   const env = { KV: kv };
   const discard = loadCodePendingDiscard({
