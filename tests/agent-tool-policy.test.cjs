@@ -20,7 +20,8 @@ function policyFor(tool, args, registry = [tool]) {
     toolPolicy: { version: 1, mode: 'user_task', channel: 'web_chat', principal, session: chat, taskKey: 'fstask:' + chat + ':' + principal },
     taskKey: 'fstask:' + chat + ':' + principal,
     pkey: 'fspend:' + chat + ':' + principal,
-    tkey: 'fsturn:' + chat + ':' + principal
+    tkey: 'fsturn:' + chat + ':' + principal,
+    resourceRefs: tool.name === 'create_wiki_page' && args.space_id ? [{ kind: 'wiki_space', token: String(args.space_id), type: '' }] : []
   };
   const sandbox = {
     FS_TOOLS: registry, Set, Array, Object, String, Number, RegExp,
@@ -58,7 +59,7 @@ test('TOOL-POLICY-004: the policy gate runs before confirmation, ownership check
   const execAt = worker.indexOf('async function fsAgentExec(');
   const gateAt = worker.indexOf('const policy = fsToolPolicyCheck(tool, args, cx, "user_task");', execAt);
   const dangerAt = worker.indexOf('const danger =', execAt);
-  const runAt = worker.indexOf('return await tool.run(cx, args)', execAt);
+  const runAt = worker.indexOf('return await fsToolRun(cx, tool, args)', execAt);
   assert.ok(execAt >= 0 && gateAt > execAt && dangerAt > gateAt && runAt > dangerAt);
 });
 
@@ -90,10 +91,13 @@ test('TOOL-POLICY-007: runtime executor blocks side effects for malformed and un
     fsTaskKey: (session, user) => 'fstask:' + session + ':' + user,
     fsPendKey: (session, user) => 'fspend:' + session + ':' + user,
     fsTurnKey: (session, user) => 'fsturn:' + session + ':' + user,
-    Date, String, Object, Array, Math, JSON, Number, RegExp, Set
+    Date, String, Object, Array, Math, JSON, Number, RegExp, Set,
+    fsOwns: async () => true,
+    fsToolRun: async (cx, tool, args) => tool.run(cx, args)
   };
   vm.runInNewContext(worker.slice(start, execEnd) + '\nglobalThis.exec = fsAgentExec;', sandbox);
   const cx = {
+    env: {}, msg: {}, writeN: 0,
     chat, memoryUser: principal, openId: '', feishuIdentityBound: false,
     toolPolicy: { version: 1, mode: 'user_task', channel: 'web_chat', principal, session: chat, taskKey: 'fstask:' + chat + ':' + principal },
     taskKey: 'fstask:' + chat + ':' + principal,

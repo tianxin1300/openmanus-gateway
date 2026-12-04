@@ -72,6 +72,7 @@ test('FEISHU-ADMIN-003: agent-plan rejects undeclared args before invoking a rea
     fsLLMMsgs: async () => JSON.stringify({ tool: 'read_data', args: { query: 'x', bypass: true } }),
     fsAgentParse: raw => JSON.parse(raw),
     fsIsWrite: () => false,
+    fsToolRun: async (cx, tool, args) => tool.run(cx, args),
     json: body => ({ body, status: 200 })
   };
   vm.runInNewContext(policy + '\n' + plan + '\nglobalThis.plan = feishuAgentPlan;', sandbox);

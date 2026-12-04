@@ -456,10 +456,13 @@ function loadFsToolPolicy() {
     fsPendKey: (chat, who) => 'fspend:' + chat + ':' + who,
     fsTurnKey: (chat, who) => 'fsturn:' + chat + ':' + who,
     fsIsWrite: (item, args) => typeof item.write === 'function' ? !!item.write(args) : !!item.write,
+    fsOwns: async () => true,
+    fsToolRun: async (cx, item, args) => item.run(cx, args),
     String, Object, Array, Set, Number, RegExp
   };
   vm.runInNewContext(policySource + '\nglobalThis.check = fsToolPolicyCheck;', sandbox);
   const cx = {
+    env: {}, msg: {}, writeN: 0,
     chat: 'web:user-1', memoryUser: 'user-1', openId: '', feishuIdentityBound: false,
     toolPolicy: { version: 1, mode: 'user_task', channel: 'web_chat', principal: 'user-1', session: 'web:user-1', taskKey: 'fstask:web:user-1:user-1' },
     taskKey: 'fstask:web:user-1:user-1', pkey: 'fspend:web:user-1:user-1', tkey: 'fsturn:web:user-1:user-1'
