@@ -39,7 +39,7 @@
 
 ## 6. L3 / L4 独立性
 - L3 GitHub 生命周期与合并 API E2E 独立于 L4 浏览器/Preview 环境；L4 缺少浏览器缓存、Preview 凭据或依赖安装冻结时，不得阻断 L3。
-- L4 仅在 UI/设备/浏览器范围受影响时执行；普通 Workbench 服务端策略改动不自动触发设备矩阵。L4 先检查已有 Wrangler、Playwright 与浏览器缓存：准备完整就部署隔离 Preview 并执行设备测试；缺失且不允许安装时记录 ENVIRONMENT_BLOCKED，不将其伪装成代码失败或 PASS。
+- L4 仅在 UI/设备/浏览器范围受影响时执行；普通 Workbench 服务端策略改动不自动触发设备矩阵。测试规划器须使用路径分隔符精确识别 Workbench UI 子路径，并由单元测试覆盖 UI 命中与服务端不命中两种情况。L4 先检查已有 Wrangler、Playwright 与浏览器缓存：准备完整就部署隔离 Preview 并执行设备测试；缺失且不允许安装时记录 ENVIRONMENT_BLOCKED，不将其伪装成代码失败或 PASS。
 - 当前工作流中的 L3 E2E 覆盖 GitHub 生命周期与合并 API；不能将其夸大为已覆盖完整产品任务链。完整输入→规划→执行→审查→交付链路仍需由对应真实任务 E2E 证据证明。
 
 ## 7. Cloudflare Pages Preview 边界

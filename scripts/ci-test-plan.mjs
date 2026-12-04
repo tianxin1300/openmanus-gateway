@@ -105,7 +105,7 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
         add(l1, mapping[group].unit);
         add(l2, mapping[group].integration);
         l3 = true;
-        if (group === "workbench" && /(^|\\/)(ui|frontend|browser|mobile|preview)(\\/|\\.|$)/i.test(file)) l4 = true;
+        if (group === "workbench" && /(^|\/)(ui|frontend|browser|mobile|preview)(\/|\.|$)/i.test(file)) l4 = true;
         continue;
       }
 

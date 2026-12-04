@@ -39,6 +39,11 @@ test("module changes select unit tests and separate integration regression", () 
   assert.equal(plan.l4Required, false);
 });
 
+test("Workbench service policy changes do not trigger the device matrix", () => {
+  const plan = buildTestPlan({ changed: ["workbench/tool-policy.js"], allTests });
+  assert.equal(plan.l4Required, false);
+});
+
 test("workbench UI paths trigger the L4 matrix", () => {
   const plan = buildTestPlan({ changed: ["workbench/ui/panel.js"], allTests });
   assert.equal(plan.l4Required, true);
