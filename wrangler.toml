@@ -24,10 +24,9 @@ new_sqlite_classes = ["CodeClaimDO"]
 tag = "code-runner-v1"
 new_sqlite_classes = ["CodeRunnerDO"]
 
-[[vpc_networks]]
-binding = "EGRESS"
-network_id = "cf1:network"
-remote = true
+# EGRESS is intentionally not bound until an isolated VPC network with no private routes
+# and verified Gateway DNS policies is provisioned. Do not use cf1:network here:
+# it exposes the account default virtual network, including private routes.
 
 [triggers]
 crons = ["0 0 * * *"]
