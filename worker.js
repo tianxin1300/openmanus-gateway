@@ -7472,30 +7472,57 @@ function rpHasCredentialQuery(value) {
   }
   return false;
 }
+function rpIpv6Groups(host) {
+  let value = String(host || "").toLowerCase().replace(/^\\[|\\]$/g, "");
+  if (!value || value.includes("%")) return null;
+  const ipv4 = /(?:^|:)(\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3})$/.exec(value);
+  if (ipv4) {
+    const octets = ipv4[1].split(".").map(Number);
+    if (octets.some((x) => !Number.isInteger(x) || x < 0 || x > 255)) return null;
+    const prefix = value.slice(0, value.length - ipv4[1].length);
+    value = prefix + (((octets[0] << 8) | octets[1]).toString(16)) + ":" + (((octets[2] << 8) | octets[3]).toString(16));
+  }
+  const halves = value.split("::");
+  if (halves.length > 2) return null;
+  const parse = (part) => part ? part.split(":").map((x) => /^[0-9a-f]{1,4}$/.test(x) ? parseInt(x, 16) : NaN) : [];
+  const left = parse(halves[0]), right = halves.length === 2 ? parse(halves[1]) : [];
+  if (left.concat(right).some((x) => !Number.isFinite(x))) return null;
+  const zeros = halves.length === 2 ? 8 - left.length - right.length : 0;
+  if ((halves.length === 2 && zeros < 1) || (halves.length === 1 && left.length !== 8)) return null;
+  const groups = halves.length === 2 ? left.concat(Array(zeros).fill(0), right) : left;
+  return groups.length === 8 ? groups : null;
+}
 const rpPrivate = (host) => {
-  const h = String(host || "").toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
-  if (!h || h === "localhost" || /\.(local|internal|localhost|test|invalid)$/i.test(h)) return true;
+  const h = String(host || "").toLowerCase().replace(/^\\[|\\]$/g, "").replace(/\\.$/, "");
+  if (!h || h === "localhost" || /\\.(local|internal|localhost|test|invalid)$/i.test(h)) return true;
   if (h.includes(":")) {
-    if (h === "::" || h === "::1" || /^f[cd][0-9a-f:]*$/i.test(h) || /^fe[89ab][0-9a-f:]*$/i.test(h) || /^ff[0-9a-f:]*$/i.test(h)) return true;
-    if (/^::ffff:/i.test(h)) {
-      const mapped = h.slice(7);
-      if (mapped.includes(".")) return rpPrivate(mapped);
-      return true;
-    }
+    const g = rpIpv6Groups(h);
+    if (!g) return true;
+    const firstSixZero = g.slice(0, 6).every((x) => x === 0);
+    if (g.every((x) => x === 0) || (firstSixZero && g[6] === 0 && g[7] <= 1) || firstSixZero) return true;
+    if ((g[0] & 0xfe00) === 0xfc00) return true;                         // ULA fc00::/7
+    if (g[0] >= 0xfe80 && g[0] <= 0xfebf) return true;                  // link-local fe80::/10
+    if (g[0] >= 0xfec0 && g[0] <= 0xfeff) return true;                  // deprecated site-local
+    if (g[0] >= 0xff00) return true;                                    // multicast
+    if (g[0] === 0x0064 && g[1] === 0xff9b) return true;                // NAT64 well-known/local-use
+    if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true; // discard-only 100::/64
+    if (g[0] === 0x2001 && (g[1] <= 0x01ff || g[1] === 0x0db8)) return true; // special-use + documentation
+    if (g[0] === 0x2002) return true;                                   // 6to4 embeds IPv4
+    if (g[0] === 0x3fff && g[1] <= 0x0fff) return true;                 // documentation 3fff::/20
     return false;
   }
   const octets = h.split(".");
-  if (octets.length === 4 && octets.every(part => /^\d{1,3}$/.test(part) && Number(part) <= 255)) {
-    const [a, b, c] = octets.map(Number);
-    return a === 0 || a === 10 || a === 127 || a >= 224 ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && (b === 0 || b === 168)) ||
-      (a === 198 && (b === 18 || b === 19 || b === 51)) ||
-      (a === 203 && b === 0 && c === 113);
-  }
-  return false;
+  if (octets.length !== 4 || !octets.every((part) => /^\\d{1,3}$/.test(part) && Number(part) <= 255)) return false;
+  const [a, b, c] = octets.map(Number);
+  return a === 0 || a === 10 || a === 127 || a >= 224 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && (b === 0 || b === 168)) ||
+    (a === 192 && b === 88 && c === 99) ||
+    (a === 192 && b === 175 && c === 48) ||
+    (a === 198 && (b === 18 || b === 19 || b === 51)) ||
+    (a === 203 && b === 0 && c === 113);
 };
 async function readPage(target) {
   let initial;
