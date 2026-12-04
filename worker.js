@@ -569,6 +569,8 @@ async function codeCreateTempBranch(env, repo, project, base = "main") {
   return { ok: true, branch, base: safeBase, sha };
 }
 async function codeDeleteBranch(env, repo, branch) {
+  const scopeRepo = String(repo || "").trim().toLowerCase();
+  if (!codeRepoOk(env, scopeRepo)) return { ok: false, status: 403, msg: "仓库不在 CODE_REPOS 授权范围内，拒绝删除临时分支" };
   const name = String(branch || "");
   const segments = name.split("/");
   if (!/^code\/[A-Za-z0-9._\/-]+$/.test(name) ||
@@ -576,7 +578,7 @@ async function codeDeleteBranch(env, repo, branch) {
       segments.some(segment => !segment || segment === "." || segment === "..")) {
     return { ok: false, msg: "只允许删除代码模式创建的合法临时分支" };
   }
-  return await codeGhApi(env, codeGitRefWriteUrl(repo, "heads/" + name), { method: "DELETE" });
+  return await codeGhApi(env, codeGitRefWriteUrl(scopeRepo, "heads/" + name), { method: "DELETE" });
 }
 async function codeMergeTempBranch(env, repo, branch, base, message, expectedBaseSha, expectedHeadSha) {
   if (!/^code\/[A-Za-z0-9._\/-]+$/.test(String(branch || ""))) return { ok: false, msg: "临时分支名不合法" };
