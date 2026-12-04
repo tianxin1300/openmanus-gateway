@@ -10296,9 +10296,9 @@ const FS_TOOL_ARGUMENT_SCHEMAS = Object.freeze({
   find_person:{required:["query"],fields:{query:"string"}},
   read_minutes:{required:[],fields:{url:"string",minute_token:"string"}},
   create_group:{required:["name"],fields:{name:"string",members:"stringArray",description:"string"}},
-  add_to_group:{required:["members"],fields:{chat:"string",chat_id:"string",chat_name:"string",members:"stringArray"}},
+  add_to_group:{required:["members"],fields:{chat:"string",chat_id:"string",members:"stringArray"}},
   search_messages:{required:["keyword"],fields:{keyword:"string",chat:"string",chat_id:"string",from:"string",to:"string"}},
-  read_drive_file:{required:["file_token","type"],fields:{file_token:"string",type:"string",url:"string"}},
+  read_drive_file:{required:[],fields:{file_token:"string",type:"string",url:"string"},anyOf:["file_token","url"]},
   upload_drive_file:{required:["name","content"],fields:{name:"string",content:"string",folder_token:"string"}},
   delete_drive_file:{required:[],fields:{file_token:"string",token:"string",type:"string",name:"string"},anyOf:["file_token","token"]},
   my_calendar:{required:["from","to"],fields:{from:"string",to:"string"}},
@@ -10315,6 +10315,7 @@ function fsToolArgsValidate(tool,args){
   const missing=schema.required.filter(k=>!Object.prototype.hasOwnProperty.call(args,k));
   if(missing.length)return{ok:false,reason:"required_args_missing",fields:missing};
   if(schema.anyOf&&!schema.anyOf.some(k=>Object.prototype.hasOwnProperty.call(args,k)))return{ok:false,reason:"required_arg_group_missing",fields:schema.anyOf};
+  if(tool.name==="read_drive_file"&&args.file_token&&!Object.prototype.hasOwnProperty.call(args,"type"))return{ok:false,reason:"required_args_missing",fields:["type"]};
   for(const key of keys){
     const value=args[key],type=schema.fields[key]; let valid=false;
     if(value===null||value===undefined)return{ok:false,reason:"arg_null",fields:[key]};
@@ -10338,8 +10339,7 @@ function fsToolPolicyCheck(tool, args, cx, mode) {
   } else {
     // Test harnesses may inject isolated tools; production execution only accepts FS_TOOLS objects.
     const params = String(tool.params || ""), declared = new Set();
-    for (const match of params.matchAll(/(?:^|[;；])\s*([a-z][a-z0-9_]*(?:\s*\/\s*[a-z][a-z0-9_]*)*)\s*:/gi)) for (const key of match[1].split("/")) declared.add(key.trim().toLowerCase());
-    for (const match of params.matchAll(/(?:或|\bor\b)\s+([a-z][a-z0-9_]*)\s*:/gi)) declared.add(match[1].toLowerCase());
+    for (const match of params.matchAll(/([a-z][a-z0-9_]*)\\s*:/gi)) declared.add(match[1].toLowerCase());
     const extra = Object.keys(args).filter((key) => !declared.has(key));
     if (extra.length) return { ok: false, reason: "unknown_args", fields: extra.slice(0, 12) };
   }
