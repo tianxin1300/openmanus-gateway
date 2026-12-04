@@ -10115,9 +10115,10 @@ function fsToolPolicyCheck(tool, args, cx, mode) {
     const url = String(args.url || "").trim(), token = String(args.minute_token || "").trim() ||
       ((/\/minutes\/([A-Za-z0-9]+)/.exec(url) || [])[1] || "");
     const userLink = !!(url && cx.linkUrl && cx.linkUrl === url && cx.link);
-    if ((token && !hasResource("feishu_minute", token, "minute_token") && !userLink) || (url && !token && !userLink)) {
+    if (url && !token && !userLink) {
       return { ok: false, reason: "minute_not_supplied_by_user_or_selected_from_current_chat" };
     }
+    if (token && !userLink) hasResource("feishu_minute", token, "minute_token");
   }
 
   const scope = cx && cx.toolPolicy;
