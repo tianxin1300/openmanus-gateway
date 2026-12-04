@@ -47,9 +47,9 @@ test('EGRESS-003: direct URL reader validates every redirect hop before followin
 });
 
 test('EGRESS-004: reserved IPv4, IPv6 and IPv4-mapped IPv6 literals are rejected', () => {
-  const source = sliceBetween('function rpIpv6Groups(', '\\nasync function readPage');
+  const source = sliceBetween('function rpIpv6Groups(', '\nasync function readPage');
   const sandbox = { String, Number, Array, RegExp };
-  vm.runInNewContext(source + '\\nglobalThis.isPrivate = rpPrivate;', sandbox);
+  vm.runInNewContext(source + '\nglobalThis.isPrivate = rpPrivate;', sandbox);
   for (const host of [
     '10.0.0.1','127.0.0.1','169.254.169.254','172.16.0.1','192.168.1.1',
     '100.64.0.1','198.18.0.1','192.88.99.1','203.0.113.1',
