@@ -335,3 +335,15 @@
 - 早前两次 relay 失败（47223067859 校验未过、47223143933 dispatch API 失败）属实验性调度尝试；最新 relay `47236384880` 与 `47223940662` 均成功，relay 机制本身可用。
 
 **下一步：** 待授权关闭冻结后，经 relay 调度 test-project / verify-project 复跑远程 818 项 Node 测试 + build + 四设备 Playwright，通过后再评估 PR #415 合并；在此之前不把冻结态标记为验收通过，不合并、不改 main、不部署生产。
+
+
+---
+
+## 2026-12-04 — 用户执行约束与阻碍清理状态纠偏（覆盖旧记录）
+
+- **构建已由用户明确禁用。** 不再要求用户重申，不得把“关闭构建”列为待办，不得擅自触发构建/部署工作流。若验收必须构建，标记受限/未验收。独立 Preview、Workers Build、生产构建、生产部署分别核实，不混为一谈。
+- **全局依赖安装冻结仍有效且与构建禁用不同。** 安装依赖型验证标记 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`，不能记 PASS。此前历史记录中“待授权关闭冻结后再复跑远程 build/Playwright”的表述仅作为当时历史，不再作为当前执行指令；必须服从当前用户已禁用构建的决定。
+- 已合并的阻碍清理成果：PR #420 同 SHA active-run 去重；#421 冻结期无效 runner/diag 自动触发治理；#422 安装冻结库存测试；#423 P0 八维审计映射；#425 apply-v105 直写 main 改为隔离 PR + 受控 Relay；#426/#427 文档和真实 Relay 证据同步。
+- 真实 Relay 冒烟：PR #77 comment `7399845349` → Relay Run `47257681783`（HTTP 204）→ test-project Run `47257702595`（823/823 Node tests）。这只证明独立 Relay dispatch 链路，不证明 apply-v105 workflow 自身已运行。
+- 未完成边界：PR #424 Relay concurrency 改动未合并（Workers Build失败）；`workbench-e2e-manual-trigger.yml` direct dispatch 旁路待确认是否属于冻结 workflow；apply-v105 合并后首次运行待合法受控触发；KV/DO真实资源验收延后至整体架构接近闭环。
+- 以上详细权威记录见 [CORE-CAPABILITY-ARCHITECTURE.md 第16节](./CORE-CAPABILITY-ARCHITECTURE.md#16-2026-12-04--构建禁用状态与项目阻碍清理成果权威补充)；本文件本节覆盖此前“等待用户关闭冻结后执行构建”的旧待办，不删除历史证据。
