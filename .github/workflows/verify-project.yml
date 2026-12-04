@@ -41,10 +41,15 @@ env:
 
 jobs:
   verify:
-    name: install, test and build
+    name: dependency-free tests and build
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
+      - name: Require runner-provided Node 22
+        shell: bash
+        run: |
+          node -e "if (process.versions.node.split('.')[0] !== '22') { console.error('BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: runner Node 22 is unavailable; no runtime installation is permitted.'); process.exit(78); }"
+
       - name: Validate verification inputs
         shell: bash
         run: |
@@ -99,19 +104,6 @@ jobs:
             [[ -f "$item" ]] || { echo "Targeted test file does not exist: $item" >&2; exit 1; }
           done <<< "$VERIFY_TEST_FILES"
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-
-      - name: npm install
-        shell: bash
-        run: |
-          set -o pipefail
-          npm install --no-audit --no-fund 2>&1 | tee /tmp/verify-install.log
-
       - name: Targeted test rerun
         if: env.VERIFY_TEST_FILES != '' && env.VERIFY_TEST_NAMES != ''
         shell: bash
@@ -141,6 +133,9 @@ jobs:
           set -o pipefail
           npm run build 2>&1 | tee /tmp/verify-build.log
 
+      - name: Record dependency-free verification context
+        run: echo 'No package installation is required; tests use Node built-ins.' > /tmp/verify-install.log
+
       - name: Publish bounded failure diagnostics
         if: failure()
         uses: actions/github-script@v7
@@ -151,7 +146,7 @@ jobs:
           script: |
             const fs = require('node:fs');
             const sections = [
-              ['npm install', '/tmp/verify-install.log'],
+              ['Prepared dependencies', '/tmp/verify-install.log'],
               ['Targeted test rerun', '/tmp/verify-targeted.log'],
               ['npm test', '/tmp/verify-test.log'],
               ['npm run build', '/tmp/verify-build.log']

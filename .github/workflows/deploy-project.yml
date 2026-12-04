@@ -22,7 +22,19 @@ env:
   CODE_PREVIEW_URL: https://zhineng-et5.pages.dev
 
 jobs:
+  installation-freeze-status:
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report frozen installation state
+        shell: bash
+        run: |
+          echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE"
+          echo "Dependency installation and install-dependent verification are intentionally disabled."
+          echo "No package, browser, or system dependency installation was attempted."
+          echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE" >> "$GITHUB_STEP_SUMMARY"
   deploy:
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
     name: verify, build and deploy Pages
     runs-on: ubuntu-latest
     timeout-minutes: 18
@@ -47,14 +59,8 @@ jobs:
         with:
           ref: ${{ env.DEPLOY_REF }}
           fetch-depth: 0
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - name: npm install
-        run: npm install --no-audit --no-fund
+      - name: Restore prepared installation environment
+        uses: ./.github/actions/installation-cache
       - name: npm test
         run: npm test
       - name: npm run build
@@ -64,7 +70,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         working-directory: frontend 
-        run: npx wrangler pages deploy . --project-name zhineng --branch main --commit-dirty=true 
+        run: $GITHUB_WORKSPACE/node_modules/.bin/wrangler pages deploy . --project-name zhineng --branch main --commit-dirty=true 
         
       - name: Return CODE_PREVIEW_URL
         if: always()

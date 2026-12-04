@@ -28,7 +28,7 @@ test('the E2E shared secret is masked and uploaded as a Wrangler secret, never a
   const canaryExported = workflow.indexOf('export SECRET_CANARY');
   const secretUploaded = workflow.indexOf('put_secret wrangler.e2e.toml WORKBENCH_E2E_SECRET "$WORKBENCH_E2E_SECRET"');
   const secretHelperStart = workflow.indexOf('put_secret() {');
-  const secretStdin = workflow.indexOf(`printf '%s' "$value" | npx --yes wrangler@4 secret put "$key" --config "$config" > "$log_file" 2>&1`, secretHelperStart);
+  const secretStdin = workflow.indexOf(`printf '%s' "$value" | ./node_modules/.bin/wrangler secret put "$key" --config "$config" > "$log_file" 2>&1`, secretHelperStart);
   const secretScan = workflow.indexOf('node scripts/secret-canary-scan.mjs --paths "$log_file"', secretHelperStart);
   const secretLogPublish = workflow.indexOf('cat "$log_file"', secretScan);
   const varsStart = workflow.indexOf('[vars]');
@@ -40,8 +40,8 @@ test('the E2E shared secret is masked and uploaded as a Wrangler secret, never a
   assert.ok(secretUploaded > secretMasked, 'E2E shared secret must be passed to Wrangler over stdin after masking');
   assert.ok(secretHelperStart >= 0 && secretStdin > secretHelperStart, 'Wrangler secret helper must send secret values over stdin');
   assert.ok(secretScan > secretStdin && secretLogPublish > secretScan, 'Wrangler output must be scanned before any log is printed');
-  const initialDeploy = workflow.indexOf('npx --yes wrangler@4 deploy --config wrangler.e2e.toml');
-  const deployCount = (workflow.match(/npx --yes wrangler@4 deploy --config wrangler\.e2e\.toml/g) || []).length;
+  const initialDeploy = workflow.indexOf('./node_modules/.bin/wrangler deploy --config wrangler.e2e.toml');
+  const deployCount = (workflow.match(/\.\/node_modules\/\.bin\/wrangler deploy --config wrangler\.e2e\.toml/g) || []).length;
   assert.ok(initialDeploy >= 0 && secretUploaded > initialDeploy, 'Worker must be created before secret injection');
   assert.equal(deployCount, 1, 'wrangler secret put already publishes each secret version; avoid a redundant deploy that races subdomain propagation');
   assert.ok(varsStart >= 0 && varsEnd > varsStart, 'Worker vars block must exist');
@@ -105,7 +105,7 @@ test('code-auto-debug masks generated credentials before persistence and never p
     'auto-debug scanner subprocesses must inherit generated credentials only after masking');
   assert.ok(autoDebugWorkflow.includes('put_secret wrangler.code-auto-debug-e2e.toml E2E_BOOTSTRAP_SECRET "$BOOTSTRAP_SECRET"'), 'bootstrap secret must be injected through Wrangler stdin');
   assert.ok(autoDebugWorkflow.includes('put_secret wrangler.code-auto-debug-e2e.toml OPENROUTER_KEYS "$OPENROUTER_KEYS"'), 'OpenRouter keys must be injected through Wrangler stdin');
-  assert.ok(autoDebugWorkflow.includes('printf \'%s\' "$value" | npx --yes wrangler@4 secret put "$key" --config "$config"'), 'secret helper must stream values through stdin');
+  assert.ok(autoDebugWorkflow.includes('printf \'%s\' "$value" | ./node_modules/.bin/wrangler secret put "$key" --config "$config"'), 'secret helper must stream values through stdin');
   assert.ok(autoDebugWorkflow.indexOf('node scripts/secret-canary-scan.mjs --paths "$log_file"') < autoDebugWorkflow.indexOf('cat "$log_file"'), 'auto-debug Wrangler output must be scanned before printing');
   assert.match(autoDebugWorkflow, /if: always\(\)/, 'resource cleanup must run after failure');
 });
@@ -198,8 +198,8 @@ test('both Cloudflare E2E workflows wait/retry transient secret registration and
     [workflow, 'wrangler.e2e.toml'],
     [autoDebugWorkflow, 'wrangler.code-auto-debug-e2e.toml']
   ]) {
-    const deployCommand = 'npx --yes wrangler@4 deploy --config ' + config;
-    const secretCommand = 'npx --yes wrangler@4 secret put';
+    const deployCommand = './node_modules/.bin/wrangler deploy --config ' + config;
+    const secretCommand = './node_modules/.bin/wrangler secret put';
     const deployAt = source.indexOf(deployCommand);
     const secretAt = source.indexOf(secretCommand);
     const deployCount = source.split(deployCommand).length - 1;

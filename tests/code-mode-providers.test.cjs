@@ -769,7 +769,7 @@ test('persistent runner, KV logs and Pages deployment are wired end to end', () 
   assert.match(workerSource, /r\.kind === "worker" \? "deploy-worker · "/);
   const workerDeploy = fs.readFileSync(path.join(root, '.github/workflows/deploy-worker.yml'), 'utf8');
   assert.match(workerDeploy, /name: deploy-worker/);
-  assert.match(workerDeploy, /run: npx --yes wrangler@4 deploy --config wrangler\.toml/);
+  assert.match(workerDeploy, /run: \.\/node_modules\/\.bin\/wrangler deploy --config wrangler\.toml/);
   assert.doesNotMatch(workerDeploy, /wrangler pages deploy/);
   assert.match(workerSource, /path === "\/api\/code\/deploy"/);
   assert.match(deploy, /name: deploy-project/);

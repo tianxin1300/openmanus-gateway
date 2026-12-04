@@ -2,11 +2,6 @@ name: diag-report
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
-    paths-ignore:
-      - diag/report.txt
   workflow_run:
     workflows:
       - deploy-project
@@ -19,11 +14,11 @@ permissions:
 
 concurrency:
   group: diag-report-main
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   report:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push' || github.event.workflow_run.head_branch == 'main'
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.head_branch == 'main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -32,16 +27,6 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-
-      - name: Install
-        run: npm install --no-audit --no-fund
 
       - name: Run diagnostic and refresh report
         run: python3 diag_v110.py

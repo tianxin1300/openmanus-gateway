@@ -21,7 +21,19 @@ env:
   DEPLOY_REQUEST_ID: ${{ github.event.inputs.request_id || 'manual' }}
 
 jobs:
+  installation-freeze-status:
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report frozen installation state
+        shell: bash
+        run: |
+          echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE"
+          echo "Dependency installation and install-dependent verification are intentionally disabled."
+          echo "No package, browser, or system dependency installation was attempted."
+          echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE" >> "$GITHUB_STEP_SUMMARY"
   preview:
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
     name: verify, build and deploy branch preview
     runs-on: ubuntu-24.04
     timeout-minutes: 18
@@ -46,54 +58,10 @@ jobs:
         with:
           ref: ${{ env.DEPLOY_REF }}
           fetch-depth: 0
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Restore prepared installation environment
+        uses: ./.github/actions/installation-cache
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - name: Install dependencies
-        run: npm install --no-audit --no-fund
-      - name: Ensure pinned Playwright package is available
-        shell: bash
-        run: |
-          set -euo pipefail
-          if node -e "const p=require('./node_modules/@playwright/test/package.json'); process.exit(p.version === '1.56.1' ? 0 : 1)" 2>/dev/null; then
-            echo "Playwright 1.56.1 already present; package installation skipped."
-          else
-            echo "Pinned Playwright package missing or mismatched; installing 1.56.1."
-            npm install --no-save --no-package-lock --no-audit --no-fund --prefer-offline --fetch-retries=5 --fetch-timeout=300000 --fetch-retry-mintimeout=10000 --fetch-retry-maxtimeout=120000 @playwright/test@1.56.1
-          fi
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-${{ runner.arch }}-playwright-1.56.1-chromium-only-v1
-      - name: Prepare Chromium runtime only when required
-        shell: bash
-        run: |
-          set -euo pipefail
-          CHROMIUM_PATH="$(node -e "process.stdout.write(require('@playwright/test').chromium.executablePath())")"
-          if [ ! -x "$CHROMIUM_PATH" ]; then
-            echo "Chromium browser cache incomplete; installing required OS dependencies and Chromium."
-            npx playwright install-deps chromium
-            npx playwright install chromium
-          else
-            MISSING_LIBS="$(ldd "$CHROMIUM_PATH" 2>/dev/null | awk '/not found/ { print $1 }')"
-            if [ -n "$MISSING_LIBS" ]; then
-              echo "Chromium cache hit, but runtime libraries are missing:"
-              printf '%s\n' "$MISSING_LIBS"
-              npx playwright install-deps chromium
-              MISSING_LIBS="$(ldd "$CHROMIUM_PATH" 2>/dev/null | awk '/not found/ { print $1 }')"
-              if [ -n "$MISSING_LIBS" ]; then
-                echo "::error::Chromium still has unresolved runtime libraries after dependency installation."
-                printf '%s\n' "$MISSING_LIBS"
-                exit 1
-              fi
-            else
-              echo "Chromium browser cache and runtime dependencies are ready; browser and OS dependency installation skipped."
-            fi
-          fi
+          playwright: "true"
       - name: Create masked output-scan canary
         shell: bash
         run: |
@@ -110,7 +78,7 @@ jobs:
         run: |
           set -euo pipefail
           set +e
-          npx wrangler pages deploy . --project-name zhineng --branch "$DEPLOY_REF" --commit-dirty=true > /tmp/branch-preview-deploy.log 2>&1
+          $GITHUB_WORKSPACE/node_modules/.bin/wrangler pages deploy . --project-name zhineng --branch "$DEPLOY_REF" --commit-dirty=true > /tmp/branch-preview-deploy.log 2>&1
           DEPLOY_STATUS=$?
           set -e
           if ! node ../scripts/secret-canary-scan.mjs --paths /tmp/branch-preview-deploy.log; then

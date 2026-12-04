@@ -320,31 +320,24 @@ test('ACCEPTANCE WORKBENCH-PREVIEW-SCOPE-01: Workbench only exposes this reposit
 });
 
 
-test('ACCEPTANCE PLAYWRIGHT-DEPS-01: browser OS dependencies have a hard timeout and actual launch smoke coverage', () => {
+test('ACCEPTANCE PLAYWRIGHT-DEPS-01: browser runtime libraries are fail-closed verified and launch smoke coverage is retained', () => {
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/test-project.yml'), 'utf8');
-  assert.ok(workflow.includes("APT_SOURCE_FILES=()"));
-  assert.ok(workflow.includes('for source in "${APT_SOURCE_FILES[@]}"'));
-  assert.ok(workflow.includes("if grep -Eq"));
-  assert.ok(workflow.includes("sudo sed -E -i"));
-  assert.ok(workflow.includes("/etc/apt/sources.list.d/*.sources"));
-  assert.ok(workflow.includes("/etc/apt/apt-mirrors.txt"));
-  assert.ok(workflow.includes("ec2\\.archive\\.ubuntu\\.com"));
-  assert.ok(workflow.includes("azure.archive.ubuntu.com"));
-  assert.match(workflow, /timeout --signal=TERM --kill-after=30s 12m npx playwright install-deps chromium webkit/);
-  assert.ok(workflow.includes('while kill -0 "$install_pid"'));
-  assert.ok(workflow.includes('tail -n 20 "$INSTALL_LOG"'));
-  assert.ok(workflow.includes('APT/dpkg process snapshot'));
-  assert.ok(workflow.includes('/var/log/apt/term.log'));
-  assert.match(workflow, /Playwright OS dependency installation failed or exceeded 12 minutes/);
-  assert.ok(workflow.includes('browserType.launch({ headless: true })'));
-  assert.ok(workflow.includes('await page.goto("data:text/html,<title>playwright-smoke</title>")'));
-  assert.ok(workflow.includes('await page.title()'));
-  assert.ok(workflow.includes('PASS: ${name} headless launch and page navigation.'));
-  assert.ok(workflow.includes('FAIL: ${name} headless launch smoke test.'));
+  const action = fs.readFileSync(path.join(root, '.github/actions/installation-cache/action.yml'), 'utf8');
+  // Consumer workflow restores prepared browsers and must not install OS dependencies.
+  assert.ok(workflow.includes('uses: ./.github/actions/installation-cache'));
+  assert.doesNotMatch(workflow, /playwright install-deps/);
+  assert.doesNotMatch(workflow, /npx playwright install/);
+  // The shared action verifies runner image libraries and blocks (exit 78) instead of installing.
+  assert.match(action, /ldd "\$executable" 2>\/dev\/null \| awk '\/not found\/ \{print \$1\}'/);
+  assert.match(action, /BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: runner image lacks browser libraries/);
+  assert.match(action, /\[ "\$missing" -eq 0 \] \|\| exit 78/);
+  assert.match(action, /-name chrome -o -name MiniBrowser/);
+  // Actual launch smoke coverage remains, running against prepared Chromium.
+  assert.ok(workflow.includes('chromium.launch({ headless: true })'));
+  assert.ok(workflow.includes('browser.newPage()'));
   assert.ok(workflow.includes('browser.close()'));
-  assert.ok(!workflow.includes('ldd "$CHROMIUM_PATH"'));
-  assert.ok(!workflow.includes('minibrowser-wpe/bin/MiniBrowser'));
-  assert.ok(!workflow.includes('minibrowser-gtk/bin/MiniBrowser'));
+  assert.ok(workflow.includes('./node_modules/.bin/playwright test --project=chromium-iphone'));
+  assert.ok(workflow.includes('./node_modules/.bin/playwright test --project=webkit-ipad9'));
 });
 
 test('ACCEPTANCE WORKBENCH-PAGES-PREVIEW-03: Pages workflow verifies the immutable deployment URL and retains a bounded branch alias for diagnostics', () => {

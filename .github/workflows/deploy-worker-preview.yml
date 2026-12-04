@@ -45,7 +45,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  installation-freeze-status:
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report frozen installation state
+        shell: bash
+        run: |
+          echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE"
+          echo "Dependency installation and install-dependent verification are intentionally disabled."
+          echo "No package, browser, or system dependency installation was attempted."
+          echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE" >> "$GITHUB_STEP_SUMMARY"
   validate:
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
     name: Validate preview request
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -88,11 +100,19 @@ jobs:
 
   create:
     name: Create isolated Worker Preview
-    if: inputs.action == 'create'
+    if: ${{ (inputs.action == 'create') && vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
     needs: validate
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - name: Checkout gateway tooling
+        uses: actions/checkout@v4
+        with:
+          repository: tianxin1300/openmanus-gateway
+          ref: main
+      - name: Restore prepared installation environment
+        uses: ./.github/actions/installation-cache
+
       - name: Checkout authorized project branch
         uses: actions/checkout@v4
         with:
@@ -284,7 +304,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npx --yes wrangler@4.135.0 preview --config wrangler.preview.toml --name "$PREVIEW_NAME" --ignore-base-config --json > /tmp/worker-preview.json 2>&1
+          $GITHUB_WORKSPACE/node_modules/.bin/wrangler preview --config wrangler.preview.toml --name "$PREVIEW_NAME" --ignore-base-config --json > /tmp/worker-preview.json 2>&1
           cat /tmp/worker-preview.json
           PREVIEW_URL="$(node -e 'const fs=require("node:fs");const s=fs.readFileSync("/tmp/worker-preview.json","utf8");const start=s.indexOf("{\n  \"preview\":");if(start<0)throw new Error("Wrangler JSON result was not found");const d=JSON.parse(s.slice(start));const u=d.preview?.urls?.[0];if(!u)throw new Error("Wrangler did not return preview.urls[0]");process.stdout.write(u);')"
           case "$PREVIEW_URL" in https://*) ;; *) echo "Preview URL is not HTTPS" >&2; exit 1 ;; esac
@@ -307,11 +327,11 @@ jobs:
             echo "Dedicated PR60_PREVIEW_OPENROUTER_KEYS is not configured; cannot run real-model Preview evaluation." >&2
             exit 1
           fi
-          if ! printf '%s' "$PREVIEW_OPENROUTER_KEYS" | npx --yes wrangler@4.135.0 preview secret put OPENROUTER_KEYS --config wrangler.preview.toml --name "$PREVIEW_NAME" --worker-name "openmanus-gateway" > /tmp/agent-preview-secret.log 2>&1; then
+          if ! printf '%s' "$PREVIEW_OPENROUTER_KEYS" | $GITHUB_WORKSPACE/node_modules/.bin/wrangler preview secret put OPENROUTER_KEYS --config wrangler.preview.toml --name "$PREVIEW_NAME" --worker-name "openmanus-gateway" > /tmp/agent-preview-secret.log 2>&1; then
             echo "Could not attach the dedicated model key to this isolated Worker Preview; secret value suppressed." >&2
             exit 1
           fi
-          if ! npx --yes wrangler@4.135.0 preview secret list --config wrangler.preview.toml --name "$PREVIEW_NAME" --worker-name "openmanus-gateway" --json > /tmp/agent-preview-secret-list.json 2>/dev/null; then
+          if ! $GITHUB_WORKSPACE/node_modules/.bin/wrangler preview secret list --config wrangler.preview.toml --name "$PREVIEW_NAME" --worker-name "openmanus-gateway" --json > /tmp/agent-preview-secret-list.json 2>/dev/null; then
             echo "Could not verify the isolated Preview secret binding; secret value suppressed." >&2
             exit 1
           fi
@@ -449,7 +469,7 @@ jobs:
           compatibility_date = "2024-11-01"
           EOF
           if [ -n "${PREVIEW_NAME:-}" ]; then
-            if ! npx --yes wrangler@4.135.0 preview delete --config wrangler.cleanup.toml --name "$PREVIEW_NAME" --skip-confirmation > /tmp/preview-delete.log 2>&1; then
+            if ! $GITHUB_WORKSPACE/node_modules/.bin/wrangler preview delete --config wrangler.cleanup.toml --name "$PREVIEW_NAME" --skip-confirmation > /tmp/preview-delete.log 2>&1; then
               cat /tmp/preview-delete.log
               if ! grep -qiE 'not found|does not exist|404|10025' /tmp/preview-delete.log; then cleanup_failed=1; fi
             fi
@@ -495,11 +515,19 @@ jobs:
 
   delete:
     name: Delete isolated Worker Preview
-    if: inputs.action == 'delete'
+    if: ${{ (inputs.action == 'delete') && vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
     needs: validate
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
+      - name: Checkout gateway tooling
+        uses: actions/checkout@v4
+        with:
+          repository: tianxin1300/openmanus-gateway
+          ref: main
+      - name: Restore prepared installation environment
+        uses: ./.github/actions/installation-cache
+
       - name: Generate minimal preview deletion config
         shell: bash
         run: |
@@ -605,7 +633,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if ! npx --yes wrangler@4.135.0 preview delete --config wrangler.delete.toml --name "$PREVIEW_NAME" --skip-confirmation > /tmp/preview-delete.log 2>&1; then
+          if ! $GITHUB_WORKSPACE/node_modules/.bin/wrangler preview delete --config wrangler.delete.toml --name "$PREVIEW_NAME" --skip-confirmation > /tmp/preview-delete.log 2>&1; then
             cat /tmp/preview-delete.log
             if ! grep -qiE 'not found|does not exist|404|10025' /tmp/preview-delete.log; then exit 1; fi
           fi
