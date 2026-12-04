@@ -947,6 +947,12 @@ test('FSP-043: created calendar events and uploaded files persist resource claim
   assert.match(upload, /kind: "drive_file"/);
 });
 
+test('FSP-045: uploaded Drive files preserve both generic and extension-specific resource claims', () => {
+  const source = sourceBetween('async function fsTUpload(', '\nasync function fsTMyCal');
+  assert.match(source, /kind: "drive_file", token: String\(ft\), type: "file"/);
+  assert.match(source, /type: String\(name\)\.split\("\."\)\.pop\(\)\.toLowerCase\(\)/);
+});
+
 test('FSP-044: deleting a Drive folder requires a drive_folder claim, not a drive_file claim', () => {
   const { check, tool, cx } = loadFsToolPolicy();
   tool.name = 'delete_drive_file'; tool.params = 'file_token: token; type: file or folder';
