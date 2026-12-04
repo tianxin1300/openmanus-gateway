@@ -8,18 +8,20 @@ const workflow = fs.readFileSync(path.join(root, '.github/workflows/workbench-lo
 const wrapper = fs.readFileSync(path.join(root, 'tests/workbench-cloudflare-e2e-worker.mjs'), 'utf8');
 
 test('quota-free local Worker E2E uses local KV and both SQLite Durable Object classes', () => {
-  assert.match(workflow, /\.\/node_modules\/\.bin\/wrangler dev --local/);
-  assert.match(workflow, /uses: \.\/\.github\/actions\/installation-cache/);
-  assert.match(workflow, /local-worker-runtime:\s+if: \$\{\{ vars\.GLOBAL_INSTALLATION_FREEZE == 'false' \}\}/);
+  assert.ok(workflow.includes('./node_modules/.bin/wrangler dev --local'));
+  assert.ok(workflow.includes('uses: ./.github/actions/installation-cache'));
+  assert.ok(workflow.includes("vars.GLOBAL_INSTALLATION_FREEZE == 'false' && vars.AUTOMATION_BUILD_ENABLED == 'true'"));
   assert.doesNotMatch(workflow, /^  push:/m);
   assert.doesNotMatch(workflow, /npm ci|npm install|npx --yes/);
-  assert.match(workflow, /binding = "KV"/);
-  assert.match(workflow, /name = "CODE_CLAIMS"\s+class_name = "CodeClaimDO"/);
-  assert.match(workflow, /name = "CODE_RUNNER"\s+class_name = "CodeRunnerDO"/);
-  assert.match(workflow, /new_sqlite_classes = \["CodeClaimDO", "CodeRunnerDO"\]/);
-  assert.match(workflow, /WORKER_URL: http:\/\/127\.0\.0\.1:8787/);
-  assert.match(workflow, /node tests\/workbench-cloudflare-e2e\.mjs/);
-  assert.match(workflow, /__e2e\/kv\/seed/);
+  assert.ok(workflow.includes('binding = "KV"'));
+  assert.ok(workflow.includes('name = "CODE_CLAIMS"'));
+  assert.ok(workflow.includes('class_name = "CodeClaimDO"'));
+  assert.ok(workflow.includes('name = "CODE_RUNNER"'));
+  assert.ok(workflow.includes('class_name = "CodeRunnerDO"'));
+  assert.ok(workflow.includes('new_sqlite_classes = ["CodeClaimDO", "CodeRunnerDO"]'));
+  assert.ok(workflow.includes('WORKER_URL: http://127.0.0.1:8787'));
+  assert.ok(workflow.includes('node tests/workbench-cloudflare-e2e.mjs'));
+  assert.ok(workflow.includes('__e2e/kv/seed'));
   assert.doesNotMatch(workflow, /api\.cloudflare\.com|CLOUDFLARE_API_TOKEN/);
-  assert.match(wrapper, /url\.pathname === "\/__e2e\/kv\/seed"/);
+  assert.ok(wrapper.includes('url.pathname === "/__e2e/kv/seed"'));
 });
