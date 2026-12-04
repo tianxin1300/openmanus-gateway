@@ -172,3 +172,56 @@ test('TSP-049: authenticated file/tree routes preserve ACL 403/503 responses and
   assert.equal(treeResponse.status, 503);
   assert.equal(treeUser, 'authenticated-user');
 });
+
+test('TSP-051: codeProject denies revoked or unavailable repository access before task or pending-branch side effects', async () => {
+  const start = worker.indexOf('async function codeProject(');
+  const end = worker.indexOf('async function codeConfirm(', start);
+  assert.ok(start >= 0 && end > start);
+  let access = { ok: false, status: 403 };
+  const calls = [];
+  const sandbox = {
+    String, Date, Array, Object, Set, Map, Promise,
+    codePendingRepo: () => 'owner/app',
+    codeRepoReadAccess: async () => access,
+    codeTaskRecord: async () => { calls.push('task-record'); },
+    codePendingLoad: async () => { calls.push('pending-load'); return null; },
+    codePendingDiscard: async () => { calls.push('pending-discard'); return { ok: true }; },
+    codeFileTree: async () => { calls.push('file-tree'); return { ok: true, files: [] }; },
+    codeLLM: async () => { calls.push('model'); return { text: 'unexpected' }; },
+    codeCreateTempBranch: async () => { calls.push('create-branch'); return { ok: true }; }
+  };
+  vm.runInNewContext(worker.slice(start, end) + '\nglobalThis.run = codeProject;', sandbox);
+  const invoke = sandbox.run;
+  const project = { repo: 'owner/app', names: ['App'], files: ['README.md'] };
+  const denied = await invoke({ CODE_REPOS: 'owner/app' }, 'guest', project, 'change README', [], true, 'task-1', '');
+  assert.equal(denied.status, 403);
+  access = { ok: false, status: 503 };
+  const unavailable = await invoke({ CODE_REPOS: 'owner/app' }, 'guest', project, 'change README', [], true, 'task-2', '');
+  assert.equal(unavailable.status, 503);
+  assert.deepEqual(calls, [], 'ACL denial must precede task creation, pending cleanup, file reads, model calls and branch creation');
+});
+
+test('TSP-052: direct codeConfirm denies revoked or unavailable repository access before pending load, claim or branch deletion', async () => {
+  const start = worker.indexOf('async function codeConfirm(');
+  const end = worker.indexOf('async function codeChatEntry(', start);
+  assert.ok(start >= 0 && end > start);
+  let access = { ok: false, status: 403 };
+  let pendingLoads = 0, claims = 0, deletes = 0;
+  const sandbox = {
+    String, Date, Array, Object, Set, Map, Promise,
+    codePendingRepo: () => 'owner/app',
+    codeRepoReadAccess: async () => access,
+    codePendingLoad: async () => { pendingLoads++; return { repo: 'owner/app' }; },
+    codeClaimCall: async () => { claims++; return { ok: true, claimed: true }; },
+    codeDeleteBranch: async () => { deletes++; return { ok: true }; }
+  };
+  vm.runInNewContext(worker.slice(start, end) + '\nglobalThis.run = codeConfirm;', sandbox);
+  const denied = await sandbox.run({}, 'guest', false, { repo: 'owner/app' });
+  assert.equal(denied.status, 403);
+  access = { ok: false, status: 503 };
+  const unavailable = await sandbox.run({}, 'guest', true, { repo: 'owner/app' });
+  assert.equal(unavailable.status, 503);
+  assert.equal(pendingLoads, 0);
+  assert.equal(claims, 0);
+  assert.equal(deletes, 0);
+});
