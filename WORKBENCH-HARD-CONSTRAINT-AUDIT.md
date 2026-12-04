@@ -842,3 +842,10 @@ Do not change the 2/10 + 8/10 count until the complete original item-3 acceptanc
 - Added FSP-028…FSP-031. Exact code/test SHA 684618d58ca67bf1b27de51f01b1193caef94090, Run 47386215285: 887/887 PASS across all 49 L1 test files. L2_FILES was empty in workflow-dispatch fallback; L2 NOT RUN; L3/L4 skipped.
 - Remaining: model-provider requests reached through FS_TOOLS ask/translate; chat/group and Bitable resource ownership; one shared policy evaluator across code* and FS_TOOLS; isolated real Worker-runtime bypass proof.
 - Item 3 remains open; 2/10核销、8/10整改中. No Build, install, Preview or deployment.
+
+### 2026-12-05 — PR #399 shared operation-aware policy evaluator (implementation pending validation)
+
+- Introduced `workbenchPolicyDecision` and routed both Workbench workflow dispatch (verify/deploy/both) and FS_TOOLS policy checks through it.
+- The evaluator combines operation allowlisting, access/mode constraints, common identity/session/task/repository/ref scope checks, and exact persisted resource-claim checks. Typed resources fail closed when type metadata is absent or mismatched.
+- FS_TOOLS keeps its established resource-specific denial reason codes while delegating the actual resource-claim match to the shared evaluator. Task-bound Workbench workflow requests require the server-validated task claim bound to exact repo/ref.
+- Added TOOL-POLICY-010/011 and updated TOOL-POLICY-009. Exact-head validation has not yet run; this is not a VERIFIED or item-3 closure event. Keep 2/10 verified and 8/10 in remediation. No Build/install/Preview/deployment was run.
