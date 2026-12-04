@@ -2038,3 +2038,8 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - Run `47392255347` on SHA `aa2795fd37458eaae736ffbfe8eeb94f1cbc80c6`: L1 had 910 tests, 901 passed and 9 failed. All 9 failures were in `tests/code-mode-providers.test.cjs`'s isolated `codeLLM` VM harness: the harness extracted `codeLLM` but not its newly shared `modelProviderFetch` dependency, so its mock never received requests. The production implementation was not the failure source.
 - Updated the harness to load the real provider transport helper and added an assertion that OpenRouter requests set `redirect: 'error'`. This preserves the real security boundary in tests rather than stubbing it away. New MODEL-PROVIDER tests cover HTTPS/origin restrictions, configured public Toter/Coze hosts, local/private rejection and redirect behavior.
 - Exact-head revalidation is pending. No Build, dependency installation, Preview, deployment or production operation was run.
+
+### 2026-12-05 — PR #399 codeLLM VM harness syntax fix
+
+- Run `47392545986` on SHA `d892ce1d939a9303ff14cefe590c31029af46e2d`: 817/818 L1 test files passed; `tests/code-mode-providers.test.cjs` failed to parse because the test edit inserted a literal `\\n` sequence into a JavaScript statement. The test harness also needed the `URL` global injected for the real provider URL validator.
+- Corrected the newline and VM context setup. This is a test-harness-only correction; no production code behavior was changed in response to this failure. Exact-head L1 revalidation is pending.
