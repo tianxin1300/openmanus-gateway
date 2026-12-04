@@ -3360,11 +3360,11 @@ async function codeAutoDebugTick(env, user, repo, pending) {
       ? operation.removed
       : { ok: false, cleared: false, msg: guarded && guarded.msg || "自动回滚工作台锁未获取，分支未清理" };
     const rolledBack = !!(removed && removed.cleared);
-    const taskId = codeTaskId(rolling.pending.task_id || pending.task_id);
+    const terminalTaskId = codeTaskId(rolling.pending.task_id || pending.task_id);
     let terminalSaved = true;
-    if (taskId) {
+    if (terminalTaskId) {
       try {
-        const terminal = await codeTaskRecord(env, user, repo, taskId, {
+        const terminal = await codeTaskRecord(env, user, repo, terminalTaskId, {
           status: rolledBack ? "rolled_back" : "rollback_failed",
           stage: rolledBack ? "rolled_back" : "rollback_failed",
           pending_id: pending.id, branch: pending.branch,
