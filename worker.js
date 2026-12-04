@@ -824,6 +824,8 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
     expected_outputs: allowedPaths.map(path => "仅在任务范围内完成：" + path),
     exit_checks: ["所有新增、修改、删除和重命名路径均属于创建时锁定的 allowed_paths", "任务目标与验收条件完成后才允许合并"] });
   if (!taskManifest) return { ok: false, status: 400, manifest_violation: true, msg: "创建任务必须提供明确目标和至少一个合法、非敏感的允许文件路径；任务范围不能留空。" };
+  const policy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.create", user, repo, ref: base, taskId, manifest: taskManifest, paths: allowedPaths, allowUnpersistedTask: true });
+  if (!policy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝创建任务：" + policy.reason };
   const guard = codePushGuard(env, user, repo, "frontend/index.html"); if (guard) return { ok: false, msg: guard };
   const key = codeWorkbenchBranchKey(user, repo);
   const old = await env.KV.get(key, "json").catch(() => null);
@@ -943,6 +945,8 @@ async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
       return { ok: false, status: 403, manifest_violation: true, msg: "文件路径不在任务创建时锁定的 allowed_paths 中，已在读取或恢复前拒绝。" };
     }
   }
+  const policy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.reject_file", user, repo, ref: current.branch, taskId, taskRecord, manifest, paths });
+  if (!policy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝审核操作：" + policy.reason };
   for (const target of paths) {
     const pathGuard = codePushGuard(env, user, repo, target);
     if (pathGuard) return { ok: false, msg: pathGuard };
@@ -988,6 +992,8 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
   try { taskRecord = await codeTaskLoad(env, user, repo, taskId); }
   catch { return { ok: false, checkpoint_failed: true, msg: "任务范围清单读取失败，已拒绝保存。" }; }
   if (!taskRecord || !taskRecord.task_manifest || !codeTaskManifestAllowsPath(taskRecord.task_manifest, path)) return { ok: false, status: 403, manifest_violation: true, msg: "文件路径不在该任务创建时锁定的 allowed_paths 中，或任务缺少有效范围清单；已在 GitHub 写入前拒绝。" };
+  const policy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.save_file", user, repo, ref: branch, taskId, taskRecord, paths: [path] });
+  if (!policy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝保存文件：" + policy.reason };
   const file = await codeGetFile(env, repo, path, branch);
   if (!file.ok || !file.exists) return { ok: false, msg: "读取当前临时分支文件失败：" + (file.msg || "文件不存在") };
   if (String(file.sha || "") !== String(body.sha)) return { ok: false, conflict: true, status: 409, current_sha: file.sha || "", msg: "文件已被其他操作修改；为防止覆盖，请重新读取后再保存" };
@@ -1055,6 +1061,8 @@ async function codeWorkbenchBranchPreviewUnlocked(env, user, repo, taskIdValue) 
       Object.keys(checkpoint.files || {}).some(path => !codeTaskManifestAllowsPath(manifest, path))) {
     return { ok: false, status: 403, manifest_violation: true, msg: "当前任务缺少与预览分支绑定的有效 Manifest/检查点，或检查点包含越权路径；已拒绝预览。" };
   }
+  const policy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.preview", user, repo, ref: current.branch, taskId, taskRecord, manifest, paths: Object.keys(checkpoint.files || {}) });
+  if (!policy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝启动预览：" + policy.reason };
   if (current.preview_status === "ready" && current.preview_url) {
     return { ok: true, task_id: taskId, preview_url: current.preview_url, request_id: current.preview_request_id, branch: current.branch, state: "ready", preview_status: "ready" };
   }
@@ -2193,7 +2201,7 @@ const WORKBENCH_POLICY_OPERATIONS = Object.freeze({
 function workbenchPolicyDecision(input = {}) {
   const operation = String(input.operation || "").trim();
   const isWorkbenchAction = Object.prototype.hasOwnProperty.call(WORKBENCH_POLICY_OPERATIONS, operation);
-  const isFsTool = /^fs_tools\\.[a-z][a-z0-9_]{0,79}$/.test(operation);
+  const isFsTool = /^fs_tools\.[a-z][a-z0-9_]{0,79}$/.test(operation);
   if (!isWorkbenchAction && !isFsTool) return { ok: false, reason: "unsupported_policy_operation" };
   const mode = String(input.mode || "");
   const access = input.access === "write" ? "write" : "read";
