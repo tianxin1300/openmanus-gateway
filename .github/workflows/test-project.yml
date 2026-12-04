@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   installation-freeze-status:
-    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE != 'false' }}
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.GLOBAL_INSTALLATION_FREEZE != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - name: Report frozen installation state
@@ -33,8 +33,50 @@ jobs:
           echo "Dependency installation and install-dependent verification are intentionally disabled."
           echo "No package, browser, or system dependency installation was attempted."
           echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE" >> "$GITHUB_STEP_SUMMARY"
+  fast-validation:
+    name: dependency-free unit tests and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Require runner-provided Node 22
+        shell: bash
+        run: |
+          node -e "if (process.versions.node.split('.')[0] !== '22') { console.error('BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: runner Node 22 is unavailable; no runtime installation is permitted.'); process.exit(78); }"
+
+      - name: Create masked output-scan canary
+        shell: bash
+        run: |
+          set -euo pipefail
+          SECRET_CANARY="$(openssl rand -hex 32)"
+          echo "::add-mask::$SECRET_CANARY"
+          printf 'SECRET_CANARY=%s\n' "$SECRET_CANARY" >> "$GITHUB_ENV"
+
+      - name: Execute dependency-free tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          TEST_OUTPUT=/tmp/openmanus-npm-test-output.log
+          set +e
+          npm test > "$TEST_OUTPUT" 2>&1
+          TEST_STATUS=$?
+          set -e
+          if ! node scripts/secret-canary-scan.mjs --paths "$TEST_OUTPUT"; then
+            echo "::error::Test output failed secret-canary inspection; captured output was withheld."
+            exit 1
+          fi
+          cat "$TEST_OUTPUT"
+          exit "$TEST_STATUS"
+
+      - name: Dependency-free build checks
+        run: npm run build
+
   test:
-    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
+    name: browser and GitHub API E2E (prepared environment only)
+    needs: fast-validation
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -54,25 +96,6 @@ jobs:
           SECRET_CANARY="$(openssl rand -hex 32)"
           echo "::add-mask::$SECRET_CANARY"
           printf 'SECRET_CANARY=%s\n' "$SECRET_CANARY" >> "$GITHUB_ENV"
-
-      - name: Execute tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          TEST_OUTPUT=/tmp/openmanus-npm-test-output.log
-          set +e
-          npm test > "$TEST_OUTPUT" 2>&1
-          TEST_STATUS=$?
-          set -e
-          if ! node scripts/secret-canary-scan.mjs --paths "$TEST_OUTPUT"; then
-            echo "::error::Test output failed secret-canary inspection; captured output was withheld."
-            exit 1
-          fi
-          cat "$TEST_OUTPUT"
-          exit "$TEST_STATUS"
-
-      - name: Build checks
-        run: npm run build
 
       - name: Deploy isolated Cloudflare Pages PR preview
         if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}

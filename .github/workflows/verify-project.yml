@@ -40,20 +40,8 @@ env:
   VERIFY_TEST_NAMES: ${{ github.event.inputs.test_names || '' }}
 
 jobs:
-  installation-freeze-status:
-    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE != 'false' }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Report frozen installation state
-        shell: bash
-        run: |
-          echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE"
-          echo "Dependency installation and install-dependent verification are intentionally disabled."
-          echo "No package, browser, or system dependency installation was attempted."
-          echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE" >> "$GITHUB_STEP_SUMMARY"
   verify:
-    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
-    name: install, test and build
+    name: dependency-free tests and build
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
