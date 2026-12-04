@@ -902,6 +902,59 @@ test('FSP-037: adding members to a name-resolved group persists the resolved cha
   assert.match(source, /kind: "feishu_user"/);
 });
 
+test('FSP-038: upload to a selected Drive folder requires a folder resource claim', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.name = 'upload_drive_file'; tool.params = 'folder_token: folder; name: file name';
+  assert.equal(check(tool, { folder_token: 'folder-foreign' }, cx).reason, 'drive_folder_not_selected_from_current_session');
+  cx.resourceRefs = [{ kind: 'drive_folder', token: 'folder-selected', type: 'folder' }];
+  assert.equal(check(tool, { folder_token: 'folder-selected' }, cx).ok, true);
+});
+
+test('FSP-039: Drive search results distinguish folders from files for resource policy', () => {
+  const search = sourceBetween('async function fsTSearchDrive(', '\nasync function fsTMyDrive');
+  const personal = sourceBetween('async function fsTMyDrive(', '\n\n// ================= v99s');
+  assert.match(search, /kind: String\(h\.type \|\| ""\)\.toLowerCase\(\) === "folder" \? "drive_folder" : "drive_file"/);
+  assert.match(personal, /kind: String\(h\.type \|\| ""\)\.toLowerCase\(\) === "folder" \? "drive_folder" : "drive_file"/);
+});
+
+test('FSP-040: reading a minute rejects arbitrary model-supplied tokens and URLs', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.name = 'read_minutes'; tool.params = 'url: link; minute_token: token';
+  assert.equal(check(tool, { minute_token: 'foreign-minute' }, cx).reason, 'minute_not_supplied_by_user_or_selected_from_current_chat');
+  assert.equal(check(tool, { url: 'https://evil.example/minutes/foreign' }, cx).reason, 'minute_not_supplied_by_user_or_selected_from_current_chat');
+});
+
+test('FSP-041: a minute selected from chat search is reusable only through its persisted claim', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.name = 'read_minutes'; tool.params = 'url: link; minute_token: token';
+  cx.resourceRefs = [{ kind: 'feishu_minute', token: 'minute-selected', type: 'minute_token' }];
+  assert.equal(check(tool, { minute_token: 'minute-selected' }, cx).ok, true);
+  cx.linkUrl = 'https://open.feishu.cn/minutes/user-selected';
+  cx.link = true;
+  assert.equal(check(tool, { url: cx.linkUrl }, cx).ok, true);
+});
+
+test('FSP-042: multiple minute candidates are persisted as selectable task resources', () => {
+  const source = sourceBetween('async function fsTMinutes(', '\nasync function fsTSearchMsgs');
+  assert.match(source, /policyResources: \[\.\.\.seen\.keys\(\)\]/);
+  assert.match(source, /kind: "feishu_minute"/);
+});
+
+test('FSP-043: created calendar events and uploaded files persist resource claims', () => {
+  const cal = sourceBetween('async function fsTCalCreate(', '\nasync function fsTCalList');
+  const upload = sourceBetween('async function fsTUpload(', '\nasync function fsTMyCal');
+  assert.match(cal, /kind: "calendar_event"/);
+  assert.match(upload, /kind: "drive_file"/);
+});
+
+test('FSP-044: deleting a Drive folder requires a drive_folder claim, not a drive_file claim', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.name = 'delete_drive_file'; tool.params = 'file_token: token; type: file or folder';
+  assert.equal(check(tool, { file_token: 'folder-1', type: 'folder' }, cx).reason, 'drive_resource_not_selected_in_task');
+  cx.resourceRefs = [{ kind: 'drive_folder', token: 'folder-1', type: 'folder' }];
+  assert.equal(check(tool, { file_token: 'folder-1', type: 'folder' }, cx).ok, true);
+});
+
 test('FSP-027: calendar list and person lookup return server-selected resource claims', () => {
   const cal = sourceBetween('async function fsTCalList(', '\nasync function fsTCalDelete');
   const person = sourceBetween('async function fsTFindPerson(', '\nasync function fsFindChat');
