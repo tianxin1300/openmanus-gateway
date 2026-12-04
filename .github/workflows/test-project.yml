@@ -41,10 +41,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Restore prepared installation environment
+      - name: Restore prepared tooling only for browser/preview PR validation
         uses: ./.github/actions/installation-cache
         with:
-          playwright: "true"
+          wrangler: ${{ github.event_name == 'pull_request' }}
+          playwright: ${{ github.event_name == 'pull_request' }}
 
       - name: Create masked output-scan canary
         shell: bash
@@ -72,22 +73,6 @@ jobs:
 
       - name: Build checks
         run: npm run build
-
-      - name: Dispatch branch preview workflow via GitHub API
-        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'e2e/workbench-') }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TARGET_REF: ${{ github.head_ref }}
-          REQUEST_ID: test-project-${{ github.run_id }}-${{ github.run_attempt }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "Dispatching deploy-branch-preview.yml for ref: $TARGET_REF"
-          gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy-branch-preview.yml/dispatches" \
-            -f "ref=${TARGET_REF}" \
-            -f "inputs[ref]=${TARGET_REF}" \
-            -f "inputs[request_id]=${REQUEST_ID}"
-          echo "Workflow dispatch accepted by GitHub."
 
       - name: Deploy isolated Cloudflare Pages PR preview
         if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
