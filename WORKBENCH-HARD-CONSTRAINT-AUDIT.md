@@ -630,3 +630,22 @@
 - 旧 Run [46992972658](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46992972658) 的 iPhone 14 Chromium 点击超时是较早 SHA 的真实失败，不能覆盖后续完整通过的 Run；也不能把旧失败 SHA 重标为通过。
 - **重要范围边界：** PR #385 合并的是 AgentOS 第 3 层工具策略 / Dify trust-boundary 的已实现子集，不等于 Workbench 十项硬约束审计第 3 项完成。任务级 repo/ref/path/network-host policy、完整嵌套参数 schema、破坏性动作独立一次性批准、隔离 Worker runtime 反绕过证据仍未齐备。
 - 因此十项硬约束审计基线仍为 **2/10 已核消、8/10 整改中**；其中第 3 项仍为整改中。PR 已合并不改变该审计核销标准，也不构成生产 Worker 部署证明。
+
+
+## 2026-12-04 — 安装冻结不得阻断正常开发链路（执行边界核验）
+
+本节是当前执行边界的核验记录，不改变全局安装冻结，也不把冻结状态解释为项目开发暂停。
+
+**硬性规则：门禁只约束它保护的动作，不得向上游正常开发链路传播。**
+
+- 需求分析、代码修改、分支提交、PR、依赖无关的 Node 单元测试与 Build，不得依赖 `GLOBAL_INSTALLATION_FREEZE=false` 或 `AUTOMATION_BUILD_ENABLED=true`。
+- `.github/workflows/test-project.yml` 的 `fast-validation` 必须独立执行；其 job 不得增加安装冻结条件，也不得依赖浏览器 E2E job。安装冻结时仍执行 `npm test` 与 `npm run build`。
+- 浏览器、GitHub API、Pages Preview 等依赖预备运行环境的 E2E 可以在环境未获准/未准备时标记为明确的 SKIPPED 或 BLOCKED；不得把它们的跳过/阻断伪装成代码失败，也不得反向取消或阻断 fast-validation。
+- `.github/workflows/workbench-local-runtime-e2e.yml` 仅允许 `workflow_dispatch`；Local Worker Runtime 必须同时满足 `GLOBAL_INSTALLATION_FREEZE == 'false'` 与 `AUTOMATION_BUILD_ENABLED == 'true'`。任一不满足时只报告 `BLOCKED_BY_EXECUTION_GOVERNANCE`，不得启动运行时或安装依赖。
+- 上述两个 Runtime 门禁不得成为所有开发、单元测试、Build、PR 或 Preview 准备工作的全局总开关。Cloudflare 真实资源操作与生产部署仍按各自独立授权/验收门槛执行。
+
+**已核验的回归保护：** main 的 `tests/workflow-cache-coordination.test.cjs` 已断言 `fast-validation` 无 job-level `if` 门禁，并检查消费者工作流只恢复预备缓存、不隐式安装；`tests/workbench-local-runtime-workflow.test.cjs` 与 `tests/workbench-local-runtime-config.test.cjs` 覆盖 Local Runtime 的双门禁、无 push 触发器及本地 KV/SQLite DO 配置。
+
+**真实 Actions 证据：** Run [47346118013](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47346118013) 的 dependency-free unit tests and build job 成功：Node tests 834/834、0 failed、0 skipped，`npm run build` 成功；installation-freeze-status 成功；browser and GitHub API E2E 标记 skipped。该结果证明基础开发验证没有被 E2E 门禁连带阻断；同时明确浏览器/API E2E 尚未在本次运行中验收，不能记为 PASS。
+
+**恢复纪律：** E2E 被阻断时必须说明具体缺失条件及恢复入口；如果仅缺预备工具缓存，应走独立的环境准备流程，不得让普通开发验证等待该缓存。任何新增门禁都必须有回归测试证明其作用范围局限于目标高风险动作。
