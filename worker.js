@@ -9984,7 +9984,7 @@ function fsToolPolicyCheck(tool, args, cx, mode) {
   }
   if (["read_drive_file", "delete_drive_file", "my_drive"].includes(tool.name)) {
     const token = String(args.file_token || args.token || "").trim();
-    const resourceKind = tool.name === "my_drive" ? "personal_drive_file" : "drive_file";
+    const resourceKind = "drive_file";
     if (token && !hasResource(resourceKind, token, args.type || "")) {
       return { ok: false, reason: "drive_resource_not_selected_in_task" };
     }
