@@ -58,6 +58,8 @@ test('consumer workflows restore a shared prepared cache and never install brows
   assert.doesNotMatch(diagReport, /^  push:/m,
     'diagnostic report must not duplicate fast tests on every main push');
   assert.match(diagReport, /workflow_run:/);
+  assert.match(diagReport, /github\.event_name == 'workflow_dispatch'.*github\.event.workflow_run\.conclusion == 'success'.*GLOBAL_INSTALLATION_FREEZE == 'false'/s,
+    'automatic diagnostic refresh runs only after a successful deployment and after explicit unfreeze');
   assert.match(diagReport, /cancel-in-progress: true/);
   assert.doesNotMatch(diagReport, /npm install|npx --yes|playwright install/);
   assert.match(cronAgent, /GLOBAL_INSTALLATION_FREEZE != 'false' && github\.event_name != 'schedule'/,
@@ -67,6 +69,8 @@ test('consumer workflows restore a shared prepared cache and never install brows
   assert.ok(testProject.includes("wrangler: ${{ github.event_name == 'pull_request' }}"));
   assert.ok(testProject.includes("playwright: ${{ github.event_name == 'pull_request' }}"));
   assert.ok(branchPreview.includes('playwright: "true"'));
+  assert.match(codeAutoDebug, /installation-freeze-status:\s+if: \$\{\{ vars\.GLOBAL_INSTALLATION_FREEZE != 'false' && github\.event_name == 'workflow_dispatch' \}\}/,
+    'push events during installation freeze must not allocate a status-only runner');
   assert.ok(codeAutoDebug.includes('uses: ./.github/actions/installation-cache'));
   assert.ok(codeAutoDebug.includes('wrangler: "true"'),
     'Cloudflare auto-debug E2E must restore the prepared Wrangler cache');

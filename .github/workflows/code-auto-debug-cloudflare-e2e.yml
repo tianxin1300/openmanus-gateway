@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   installation-freeze-status:
-    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE != 'false' }}
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE != 'false' && github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     steps:
       - name: Report frozen installation state
