@@ -602,6 +602,7 @@ test('TSP-021: pending apply rejects an out-of-manifest path before reads, resto
   let fileReads = 0, fileWrites = 0, mergeCalls = 0, finishCalls = 0;
   const sandbox = {
     codePendingRepo: () => 'owner/repo',
+    codeRepoReadAccess: async () => ({ ok: true }),
     codePendingLoad: async () => pending,
     codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '',
     codeTaskMatches: (stored, supplied) => stored === supplied,
