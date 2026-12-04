@@ -1280,7 +1280,7 @@ test('FSP-053: a Wiki parent selected from the exact chosen space is accepted', 
 });
 
 test('FSP-054: Wiki create helper independently rejects an unselected parent before Feishu API calls', async () => {
-  const source = sourceBetween('async function fsTWikiCreate(', '\\nasync function fsTFindPerson');
+  const source = sourceBetween('async function fsTWikiCreate(', '\nasync function fsTFindPerson');
   let calls = 0;
   const sandbox = {
     String, Array, RegExp,
@@ -1297,8 +1297,8 @@ test('FSP-054: Wiki create helper independently rejects an unselected parent bef
 });
 
 test('FSP-055: Wiki search emits parent-node claims bound to the exact source space', () => {
-  const wikiSearch = sourceBetween('async function fsWikiFind(', '\\nasync function fsTSearchDocs');
-  const docsSearch = sourceBetween('async function fsTSearchDocs(', '\\nasync function fsTWikiSpaces');
+  const wikiSearch = sourceBetween('async function fsWikiFind(', '\nasync function fsTSearchDocs');
+  const docsSearch = sourceBetween('async function fsTSearchDocs(', '\nasync function fsTWikiSpaces');
   assert.match(wikiSearch, /space_id: String\\(s\\.id \\|\\| ""\\)/);
   assert.match(docsSearch, /kind: String\\(h\\.type \\|\\| ""\\)\\.toLowerCase\\(\\) === "wiki" \\? "wiki_node" : "drive_file"/);
   assert.match(docsSearch, /String\\(h\\.space_id \\|\\| ""\\)/);
