@@ -1,9 +1,6 @@
 name: Workbench local Worker runtime E2E
 
 on:
-  push:
-    branches:
-      - feat/ueap-workbench-pilot-20261203
   workflow_dispatch:
 
 concurrency:
@@ -16,18 +13,18 @@ permissions:
 
 jobs:
   installation-freeze-status:
-    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE != 'false' && github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && (vars.GLOBAL_INSTALLATION_FREEZE != 'false' || vars.AUTOMATION_BUILD_ENABLED != 'true') }}
     runs-on: ubuntu-24.04
     steps:
       - name: Report frozen installation state
         shell: bash
         run: |
-          echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE"
-          echo "Local Worker E2E remains available after the separately authorized environment preparation."
+          echo "BLOCKED_BY_EXECUTION_GOVERNANCE"
+          echo "Local Worker E2E requires GLOBAL_INSTALLATION_FREEZE=false and AUTOMATION_BUILD_ENABLED=true."
           echo "No package, Wrangler, browser, or system dependency installation was attempted."
-          echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE" >> "$GITHUB_STEP_SUMMARY"
+          echo "BLOCKED_BY_EXECUTION_GOVERNANCE" >> "$GITHUB_STEP_SUMMARY"
   local-worker-runtime:
-    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' && vars.AUTOMATION_BUILD_ENABLED == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
