@@ -58,7 +58,7 @@ function makeRejectHarness(overrides = {}) {
     codeRepoOk: () => true,
     codePathOk: p => typeof p === 'string' && !!p && !p.startsWith('/') && !p.includes('..'),
     codePushGuard: () => '',
-    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/review', baseCommit: 'base-sha', task_id: taskId }),
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/review', baseCommit: 'a'.repeat(40), task_id: taskId }),
     codeTaskLoad: async (_env, user, repo, id) => id === taskId ? ({ owner_user: user, repo, task_id: id, task_manifest: manifest, checkpoint }) : null,
     codeTaskManifestAllowsPath: (value, target) => !!value && value.allowed_paths.includes(target),
     codeWorkbenchBranchKey: () => 'review-key',
@@ -75,14 +75,14 @@ function makeRejectHarness(overrides = {}) {
 
 function makeMergeHarness(options = {}) {
   const state = {
-    record: { project: 'p', repo: 'owner/repo', branch: 'code/p', task_id: 'task-acceptance-0001', baseBranch: 'main', baseCommit: 'base-sha', status: 'active' },
+    record: { project: 'p', repo: 'owner/repo', branch: 'code/p', task_id: 'task-acceptance-0001', baseBranch: 'main', baseCommit: 'a'.repeat(40), status: 'active' },
     history: [], mergeCalls: 0, deleteCalls: 0, kvDeleteCalls: 0
   };
   const mergeImpl = runFunction(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeWorkbenchBranchMerge('), 'codeWorkbenchBranchMergeUnlocked', {
     codeRepoOk: () => true, codePushGuard: () => '', codeWorkbenchBranchKey: () => 'branch-key',
     codeGhApi: async (_env, url) => {
       if (url.includes('/compare/')) return { ok: true, data: { files: [{ filename: 'app.js' }] } };
-      if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: 'base-sha' } } };
+      if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: 'a'.repeat(40) } } };
       if (url.includes('/heads/code/')) return { ok: true, data: { object: { sha: 'b'.repeat(40) } } };
       throw new Error('unexpected merge API ' + url);
     },
@@ -146,14 +146,14 @@ test('ACCEPTANCE MAIN-01: direct main write is rejected by the workbench write g
 test('ACCEPTANCE REVIEW-01: rejected file is absent from the final merge diff', async () => {
   const main = { 'keep.txt': 'main-keep', 'reject.txt': 'base-value' };
   const branch = { ...main, 'keep.txt': 'accepted-value', 'reject.txt': 'rejected-value' };
-  const record = { project: 'acceptance', repo: 'tianxin1300/openmanus-gateway', branch: 'code/acceptance-001', task_id: 'task-acceptance-0001', baseBranch: 'main', baseCommit: 'base-sha' };
+  const record = { project: 'acceptance', repo: 'tianxin1300/openmanus-gateway', branch: 'code/acceptance-001', task_id: 'task-acceptance-0001', baseBranch: 'main', baseCommit: 'a'.repeat(40) };
   const history = [];
   let mergedFiles;
   const merge = runFunction(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeMemoryAppend('), 'codeWorkbenchBranchMerge', {
     codeRepoOk: () => true, codePushGuard: () => '', codeWorkbenchBranchKey: () => 'branch-key',
     codeGhApi: async (_env, url) => {
       if (url.includes('/compare/')) return { ok: true, data: { files: Object.keys(branch).filter(k => branch[k] !== main[k]).map(filename => ({ filename })) } };
-      if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: 'base-sha' } } };
+      if (url.endsWith('/heads/main')) return { ok: true, data: { object: { sha: 'a'.repeat(40) } } };
       if (url.includes('/heads/code/')) return { ok: true, data: { object: { sha: 'b'.repeat(40) } } };
       throw new Error('unexpected API ' + url);
     },
@@ -176,7 +176,7 @@ test('ACCEPTANCE REVIEW-01: rejected file is absent from the final merge diff', 
 
 test('ACCEPTANCE CONFLICT-01: concurrent same-file edit blocks merge and preserves main', async () => {
   const before = { 'shared.txt': 'person-B-version' }, main = { ...before };
-  const record = { project: 'acceptance', repo: 'tianxin1300/openmanus-gateway', branch: 'code/acceptance-conflict', task_id: 'task-acceptance-0002', baseBranch: 'main', baseCommit: 'old-base-sha' };
+  const record = { project: 'acceptance', repo: 'tianxin1300/openmanus-gateway', branch: 'code/acceptance-conflict', task_id: 'task-acceptance-0002', baseBranch: 'main', baseCommit: 'a'.repeat(40) };
   const merge = runFunction(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeMemoryAppend('), 'codeWorkbenchBranchMerge', {
     codeRepoOk: () => true, codePushGuard: () => '', codeWorkbenchBranchKey: () => 'key',
     codeGhApi: async (_env, url) => {
@@ -1224,7 +1224,7 @@ test('ACCEPTANCE IDEMPOTENCY-CONCURRENT-CREATE-01: simultaneous duplicate create
     codeWorkbenchBranchKey: () => 'branch-key', codeTempPreview: () => '',
     codeCreateTempBranch: async () => { createCalls++; await wait; return { ok: true, branch: 'code/p-once', base: 'main', sha: 'base-sha' }; },
     codeGitRefUrl: (_repo, ref) => 'https://api.github.com/heads/' + ref,
-    codeGhApi: async () => ({ ok: true, data: { object: { sha: 'base-sha' } } })
+    codeGhApi: async () => ({ ok: true, data: { object: { sha: 'a'.repeat(40) } } })
   });
   const env = { CODE_CLAIMS: { idFromName: name => name, get: () => lockStub }, KV: {
     get: async () => record,
