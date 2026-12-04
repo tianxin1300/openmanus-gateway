@@ -4645,7 +4645,7 @@ async function callOAI(src, key, model, messages, wantStream, emit) {
       if (r.text.trim()) return { text: r.text, err: r.err, streamed: true, rounds: r.rounds };   // 一个字都没出(或只有空白)才算失败、才换下一个
       status = r.status || 200; detail = r.detail || "";
     } else {
-      const res = await chatOpenAI(src.url, key, body, {}, src.nsMs || src.ms || 60000);
+      const res = await chatOpenAI(src.url, key, body, {}, src.nsMs || src.ms || 60000, src.provider || "");
       if (res.ok) {
         const t = (((await res.json().catch(() => ({}))).choices?.[0]?.message?.content) || "").trim();
         return t ? { text: t, err: "", streamed: false } : null;
@@ -8543,7 +8543,7 @@ async function llmProbeReport(env, url) {
       if (spec.thinkOff) body.thinking = { type: "disabled" };          // 智谱：关思考，否则小预算全被推理吃光
       if (/gpt-oss/i.test(model)) body.reasoning_effort = "low";        // Groq 推理型模型：少想一点
       let res;
-      try { res = await chatOpenAI(spec.url, key, body, {}, left); }
+      try { res = await chatOpenAI(spec.url, key, body, {}, left, name); }
       catch (e) { const t = timeoutOf(e); notes.push(model + (t ? ":timeout" : ":error")); last = { status: t ? "timeout" : "error", hasKey: true, err: pickErr(e && e.message, "error", key) }; if (t) break; continue; }
       if (!res.ok) {
         last = { status: res.status, hasKey: true, err: pickErr(await res.text().catch(() => ""), res.status, key) };
@@ -8569,7 +8569,7 @@ async function llmProbeReport(env, url) {
     let last = { status: "error", hasKey: true, err: "没有返回内容" };
     for (const model of WORK_MODELS.gemini) {
       const left = deadline - Date.now(); if (left < 3000) break;
-      const send = () => fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
+      const send = () => modelProviderFetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
         method: "POST", signal: T(Math.max(3000, deadline - Date.now())), headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
         body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "请只回复两个字：在线" }] }], generationConfig: { maxOutputTokens: 512 } })
       });
@@ -11046,7 +11046,7 @@ async function handle(request, env, ctx) {
           const callG = (mdl) => fetch(`https://generativelanguage.googleapis.com/${ver}/models/${mdl}:generateContent`, {
             method: "POST", headers: { "x-goog-api-key": keys[0], "Content-Type": "application/json" }, signal: T(20000),
             body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "请只回复两个字：在线" }] }], generationConfig: { maxOutputTokens: 256 } })
-          });
+          }, "Gemini");
           let usedModel = model, r = await callG(model), fellBack = "";
           if (r.status === 503) { fellBack = "首选模型 " + model + " 返回 503（模型过载，属瞬时），1 秒后重试一次"; await new Promise((rz) => setTimeout(rz, 1000)); r = await callG(usedModel); }   // 503 重试；429 是配额，重试没用，直接如实报
           const j = await r.json().catch(() => ({}));
@@ -11431,7 +11431,7 @@ async function handle(request, env, ctx) {
       const orKeys = getKeys(env.OPENROUTER_KEYS);
       if (orKeys.length) {
         try {
-          const r3 = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { Authorization: "Bearer "+orKeys[0], "Content-Type": "application/json" }, body: JSON.stringify({ model: "qwen/qwen-image:free", messages: [{ role: "user", content: prompt }], modalities: ["image","text"] }), signal: T(60000) });
+          const r3 = await modelProviderFetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { Authorization: "Bearer "+orKeys[0], "Content-Type": "application/json" }, body: JSON.stringify({ model: "qwen/qwen-image:free", messages: [{ role: "user", content: prompt }], modalities: ["image","text"] }), signal: T(60000) }, "OpenRouter");
           const j3 = await r3.json().catch(()=>({}));
           const imgB64 = j3.choices?.[0]?.message?.images?.[0]?.image_url?.url || j3.choices?.[0]?.message?.content;
           if (r3.ok && imgB64 && imgB64.startsWith("data:image")) {
@@ -11466,12 +11466,12 @@ async function handle(request, env, ctx) {
           upstreamForm.append("model", "whisper-large-v3-turbo");
           upstreamForm.append("language", "zh");
           upstreamForm.append("response_format", "json");
-          const upstream = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+          const upstream = await modelProviderFetch("https://api.groq.com/openai/v1/audio/transcriptions", {
             method: "POST",
             headers: { Authorization: "Bearer " + key },
             body: upstreamForm,
             signal: T(60000)
-          });
+          }, "Groq");
           if (!upstream.ok) { lastStatus = upstream.status; if (upstream.status === 401 || upstream.status === 403 || upstream.status === 429 || upstream.status >= 500) continue; break; }
           const result = await upstream.json().catch(() => null);
           const transcript = String(result && result.text || "").trim();
