@@ -489,3 +489,7 @@ PR #431 已合并至 main（736ba97b33f962ff1d9cafa81278e0626d8eb853）。零 Jo
 - L2 was `NOT_REQUIRED`; L3 remains required for `worker.js` and was skipped by manual dispatch; L4 not selected. No Build/install/Preview/Worker deployment/production operation.
 - DNS rebinding is not proven mitigated by hostname checks. Provider-side Microlink/thum.io fetch behavior is also outside Worker control. Keep both as explicit residuals for isolated Worker runtime evidence/egress controls.
 - Item 3 remains OPEN; PR #399 remains Draft and must not be merged. Authoritative details: `WORKBENCH-HARD-CONSTRAINT-AUDIT.md` and `docs/TOOL-POLICY-TASK-SCOPE-FOLLOWUP.md`.
+
+## 2026-12-05 — Item-3 FS resource cross-check (avoid duplicate work)
+
+A fresh implementation/test inventory shows earlier notes saying chat/group and Bitable resource binding were outstanding are stale at the L1 level. Bitable table claims bind exact table_id+app_token and write/clear require the claim (FSP-032/033). Chat/group gates bind selected chat IDs and directory-selected member IDs; server-resolved chat claims are persisted (FSP-026, FSP-034–037). FS_TOOLS ask/translate use shared model routing/provider transport (FSP-031, MODEL-PROVIDER-004). Do not rebuild these paths absent a reproducible regression/new bypass. These are unit-level findings, not real Worker runtime proof. Item 3 remains OPEN pending isolated runtime/L3 evidence and explicit DNS-rebinding/provider-side residual assessment. See the latest sections in WORKBENCH-HARD-CONSTRAINT-AUDIT.md and docs/TOOL-POLICY-TASK-SCOPE-FOLLOWUP.md.
