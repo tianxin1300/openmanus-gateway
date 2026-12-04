@@ -7464,35 +7464,75 @@ function rpHtml(html) {
   return { title: title.slice(0, 120), desc: desc.slice(0, 600), body };
 }
 const RP_LOGIN = /请登录|登录后|扫码登录|登录查看|sign in to|log in to continue|please (log|sign) in/i;
-const rpPrivate = (h) => /^(localhost|0\.0\.0\.0|\[?::1\]?)$/i.test(h) || /\.(local|internal|localhost)$/i.test(h) || /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h);
+const rpPrivate = (host) => {
+  const h = String(host || "").toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (!h || h === "localhost" || /\.(local|internal|localhost|test|invalid)$/i.test(h)) return true;
+  if (h.includes(":")) {
+    if (h === "::" || h === "::1" || /^f[cd][0-9a-f:]*$/i.test(h) || /^fe[89ab][0-9a-f:]*$/i.test(h) || /^ff[0-9a-f:]*$/i.test(h)) return true;
+    if (/^::ffff:/i.test(h)) {
+      const mapped = h.slice(7);
+      if (mapped.includes(".")) return rpPrivate(mapped);
+      return true;
+    }
+    return false;
+  }
+  const octets = h.split(".");
+  if (octets.length === 4 && octets.every(part => /^\d{1,3}$/.test(part) && Number(part) <= 255)) {
+    const [a, b, c] = octets.map(Number);
+    return a === 0 || a === 10 || a === 127 || a >= 224 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && (b === 0 || b === 168)) ||
+      (a === 198 && (b === 18 || b === 19 || b === 51)) ||
+      (a === 203 && b === 0 && c === 113);
+  }
+  return false;
+};
 async function readPage(target) {
-  let u; try { u = new URL(target); } catch { return { ok: false, status: 400, msg: "链接格式不对" }; }
-  if (!/^https?:$/.test(u.protocol) || rpPrivate(u.hostname)) return { ok: false, status: 400, msg: "这个地址不能读取" };
+  let initial;
+  try { initial = new URL(target); } catch { return { ok: false, status: 400, msg: "链接格式不对" }; }
+  if (!/^https?:$/.test(initial.protocol) || initial.username || initial.password || rpPrivate(initial.hostname)) return { ok: false, status: 400, msg: "这个地址不能读取" };
   const fail = (extra) => ({ ok: true, read_ok: false, url: target, user_msg: "这个页面要登录或只能在 App 里打开，读不到正文。可以把正文复制进「我的资料」，再来问我" + (extra ? "（" + extra + "）" : ""), content: "" });
-  let direct = null, why = "";
-  try {
-    const r = await fetch(target, { headers: { "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36", "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5", "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.5" }, signal: T(10000), redirect: "follow" });
-    if (!r.ok) why = "状态 " + r.status;
-    else {
+  let direct = null, why = "", current = initial.toString(), finalUrl = current;
+  for (let hop = 0; hop < 4; hop++) {
+    let url;
+    try { url = new URL(current); } catch { why = "跳转地址格式不对"; break; }
+    if (!/^https?:$/.test(url.protocol) || url.username || url.password || rpPrivate(url.hostname)) { why = "跳转目标不是允许的公开地址"; break; }
+    finalUrl = url.toString();
+    let r;
+    try {
+      r = await fetch(finalUrl, { headers: { "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36", "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5", "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.5" }, signal: T(10000), redirect: "manual" });
+    } catch (e) { why = e.message || "直连失败"; break; }
+    if (r.status >= 300 && r.status < 400) {
+      const location = r.headers && r.headers.get("location");
+      if (!location) { why = "跳转缺少目标地址"; break; }
+      try { current = new URL(location, url).toString(); } catch { why = "跳转地址格式不对"; break; }
+      if (hop === 3) why = "跳转次数过多";
+      continue;
+    }
+    if (!r.ok) { why = "状态 " + r.status; break; }
+    try {
       const ct = String(r.headers.get("content-type") || "");
       const raw = (await r.text()).slice(0, 1500000);
-      if (/text\/plain|json|markdown/i.test(ct) && !/<html/i.test(raw.slice(0, 500))) direct = { title: "", desc: "", body: raw.replace(/\s+\n/g, "\n").trim() };
+      if (/text\\/plain|json|markdown/i.test(ct) && !/<html/i.test(raw.slice(0, 500))) direct = { title: "", desc: "", body: raw.replace(/\\s+\\n/g, "\\n").trim() };
       else direct = rpHtml(raw);
-      if (/\/login|passport|signin/i.test(r.url || "") ) { direct.body = ""; why = "被跳转到登录页"; }
-    }
-  } catch (e) { why = e.message || "直连失败"; }
+      if (/\\/login|passport|signin/i.test(finalUrl)) { direct.body = ""; why = "被跳转到登录页"; }
+    } catch (e) { why = e.message || "读取正文失败"; }
+    break;
+  }
   const good = (d) => d && (d.body.length >= 300 || (d.desc.length >= 60 && d.body.length >= 80)) && !(d.body.length < 800 && RP_LOGIN.test(d.body));
   if (good(direct)) {
-    const content = (direct.desc && !direct.body.includes(direct.desc.slice(0, 30)) ? "摘要：" + direct.desc + "\n" : "") + direct.body;
+    const content = (direct.desc && !direct.body.includes(direct.desc.slice(0, 30)) ? "摘要：" + direct.desc + "\\n" : "") + direct.body;
     return { ok: true, read_ok: true, url: target, title: direct.title, content: content.slice(0, RP_MAX), source: "direct" };
   }
   // 兜底：Jina Reader（第三方，免费，会执行页面脚本）。带 ticket / token / 密钥 这类参数的链接不外发
   if (/[?&#](ticket|token|key|sig|signature|auth|session|sid|password|pwd|code)=/i.test(target)) return fail("链接里带登录凭证，没有外发给第三方读取");
   try {
-    const r = await fetch("https://r.jina.ai/" + target, { headers: { "Accept": "text/plain", "X-Return-Format": "markdown" }, signal: T(18000) });
+    const r = await fetch("https://r.jina.ai/" + target, { headers: { "Accept": "text/plain", "X-Return-Format": "markdown" }, signal: T(18000), redirect: "error" });
     const t = (await r.text()).trim();
     if (r.ok && t && !/Target URL returned error|Warning: .*(login|captcha)/i.test(t.slice(0, 300))) {
-      const tm = t.match(/^Title:\s*(.*)$/m), cm = t.indexOf("Markdown Content:");
+      const tm = t.match(/^Title:\\s*(.*)$/m), cm = t.indexOf("Markdown Content:");
       const body = (cm >= 0 ? t.slice(cm + 17) : t).trim();
       if (body.length >= 200 && !(body.length < 800 && RP_LOGIN.test(body))) return { ok: true, read_ok: true, url: target, title: (tm ? tm[1] : (direct && direct.title) || "").slice(0, 120), content: body.slice(0, RP_MAX), source: "jina" };
     }
