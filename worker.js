@@ -4334,10 +4334,35 @@ async function feishuRead(env, f) {
   return { ok: true, title, content: String((d.j.data && d.j.data.content) || "") };
 }
 
+const MODEL_PROVIDER_HOSTS = new Set([
+  "api.groq.com", "openrouter.ai", "api.cerebras.ai", "api.deepseek.com", "open.bigmodel.cn",
+  "integrate.api.nvidia.com", "generativelanguage.googleapis.com", "api.poe.com",
+  "ark.cn-beijing.volces.com", "speed25.toter.me", "api-119.supxh.xin", "api.anthropic.com",
+  "api.coze.cn", "api.coze.com", "fanyi-api.baidu.com", "openapi.youdao.com",
+  "api-inference.huggingface.co"
+]);
+function modelProviderUrl(raw, provider = "") {
+  let target;
+  try { target = new URL(String(raw)); } catch { throw new Error("模型供应商 URL 无效"); }
+  const host = target.hostname.toLowerCase();
+  const configuredProvider = ["Toter", "Toter2", "Coze"].includes(String(provider));
+  const privateOrLocal = !host.includes(".") || host.includes(":") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) ||
+    host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || host === "metadata.google.internal";
+  if (target.protocol !== "https:" || target.username || target.password || target.port || target.hash || privateOrLocal ||
+      (!MODEL_PROVIDER_HOSTS.has(host) && !configuredProvider)) {
+    throw new Error("模型供应商请求目标未获允许");
+  }
+  return target.toString();
+}
+async function modelProviderFetch(raw, init = {}, provider = "") {
+  const target = modelProviderUrl(raw, provider);
+  return fetch(target, { ...(init || {}), redirect: "error" });
+}
+
 async function getGroqModel(key) {
   return cached("groq:" + key.slice(-6), async () => {
     try {
-      const r = await fetch("https://api.groq.com/openai/v1/models", { headers: { Authorization: "Bearer " + key }, signal: T(8000) });
+      const r = await modelProviderFetch("https://api.groq.com/openai/v1/models", { headers: { Authorization: "Bearer " + key }, signal: T(8000) }, "Groq");
       const ids = ((await r.json()).data || []).map((x) => x.id);
       return pickGood(ids, WORK_MODELS.groq) || WORK_MODELS.groq[0];
     } catch { return "openai/gpt-oss-120b"; }
@@ -4346,7 +4371,7 @@ async function getGroqModel(key) {
 async function getOpenRouterModel(key) {
   return cached("or:" + key.slice(-6), async () => {
     try {
-      const r = await fetch("https://openrouter.ai/api/v1/models", { headers: { Authorization: "Bearer " + key }, signal: T(8000) });
+      const r = await modelProviderFetch("https://openrouter.ai/api/v1/models", { headers: { Authorization: "Bearer " + key }, signal: T(8000) }, "OpenRouter");
       const ids = ((await r.json()).data || []).filter((m) => m.pricing && Number(m.pricing.prompt) === 0 && m.id.endsWith(":free")).map((m) => m.id);
       return pickGood(ids, WORK_MODELS.openrouter) || WORK_MODELS.openrouter[0];
     } catch { return WORK_MODELS.openrouter[0]; }
@@ -4356,7 +4381,7 @@ async function getGeminiModel(key) {
   return cached("gem:" + key.slice(-6), async () => {
     try {
       for (const ver of ["v1", "v1beta"]) {
-        const r = await fetch(`https://generativelanguage.googleapis.com/${ver}/models`, { headers: { "x-goog-api-key": key }, signal: T(8000) });
+        const r = await modelProviderFetch(`https://generativelanguage.googleapis.com/${ver}/models`, { headers: { "x-goog-api-key": key }, signal: T(8000) }, "Gemini");
         if (!r.ok) continue;
         const names = ((await r.json()).models || [])
           .filter((m) => (m.supportedGenerationMethods || []).includes("generateContent"))
@@ -4375,12 +4400,12 @@ function groqBody(model, messages, extra = {}) {
   if (/gpt-oss/i.test(model)) b.reasoning_effort = "low"; // 推理型模型少想一点，避免正文为空
   return b;
 }
-async function chatOpenAI(url, key, body, extraHeaders = {}, ms = 25000) {
-  const res = await fetch(url, {
+async function chatOpenAI(url, key, body, extraHeaders = {}, ms = 25000, provider = "") {
+  const res = await modelProviderFetch(url, {
     method: "POST", signal: T(ms),
     headers: { Authorization: "Bearer " + key, "Content-Type": "application/json", ...extraHeaders },
     body: JSON.stringify(body)
-  });
+  }, provider);
   return res;
 }
 // v23 流式读取。v22 的问题：整个请求(含读流)共用 T(25000)，长回复在第 25 秒被掐断，
