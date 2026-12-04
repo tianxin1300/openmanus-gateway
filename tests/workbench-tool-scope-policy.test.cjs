@@ -1288,7 +1288,7 @@ test('FSP-054: Wiki create helper independently rejects an unselected parent bef
     fsWikiSid: value => String(value == null ? '' : value).trim(),
     fsApi: async () => { calls++; return { ok: true, data: { node: {} } }; }
   };
-  vm.runInNewContext(source + '\\nglobalThis.create = fsTWikiCreate;', sandbox);
+  vm.runInNewContext(source + '\nglobalThis.create = fsTWikiCreate;', sandbox);
   const result = await sandbox.create({ env: {}, resourceRefs: [] }, {
     space_id: 'space-12345', title: 'Child page', content: 'body', parent_node_token: 'foreign-parent'
   });
@@ -1299,7 +1299,7 @@ test('FSP-054: Wiki create helper independently rejects an unselected parent bef
 test('FSP-055: Wiki search emits parent-node claims bound to the exact source space', () => {
   const wikiSearch = sourceBetween('async function fsWikiFind(', '\nasync function fsTSearchDocs');
   const docsSearch = sourceBetween('async function fsTSearchDocs(', '\nasync function fsTWikiSpaces');
-  assert.match(wikiSearch, /space_id: String\\(s\\.id \\|\\| ""\\)/);
-  assert.match(docsSearch, /kind: String\\(h\\.type \\|\\| ""\\)\\.toLowerCase\\(\\) === "wiki" \\? "wiki_node" : "drive_file"/);
-  assert.match(docsSearch, /String\\(h\\.space_id \\|\\| ""\\)/);
+  assert.match(wikiSearch, /space_id: String\(s\.id \|\| ""\)/);
+  assert.match(docsSearch, /kind: String\(h\.type \|\| ""\)\.toLowerCase\(\) === "wiki" \? "wiki_node" : "drive_file"/);
+  assert.match(docsSearch, /String\(h\.space_id \|\| ""\)/);
 });
