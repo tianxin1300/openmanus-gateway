@@ -2327,3 +2327,11 @@ The product decision is **per-user repository isolation** (the user's option 2).
 - L2: NOT_REQUIRED. L3: SKIPPED. L4: SKIPPED. No install, Build, Preview, Worker deployment or production operation.
 - The previous attempt Run 47448289810 failed only in the newly added VM test harness due to source assembly syntax. The full log was inspected; the test was simplified to inject the authenticated-principal stub while executing the real route branches. The corrected SHA above is the only PASS evidence.
 - PR #399 remains Draft and unmerged. This adds HTTP-boundary unit evidence; it does not substitute for the still-open real isolated Worker runtime bypass evidence.
+
+## 2026-12-05 — actual Worker.fetch ACL lifecycle integration
+
+- Added TSP-050 using the imported Worker module's real default fetch handler, not a VM-extracted helper or static source assertion.
+- The test executes authenticated HTTP requests against a mock KV binding and controlled GitHub API transport: guest default deny before network I/O; CODE_OWNER read; owner grant; guest read after grant; non-owner grant rejection; owner revoke; guest denial after revoke; ACL KV read failure returns 503 before GitHub I/O.
+- L1 [Run 47448768156](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47448768156): **974/974 PASS, 0 failed, 0 skipped** on exact code/test SHA 58992178879b3394a796785d6b6eb0a1d1dbe25f. TSP-050 is test 967 in the run log.
+- L2: NOT_REQUIRED. L3: SKIPPED. L4: SKIPPED. No install, Build, Preview, Worker deployment or production operation.
+- This is actual Worker.fetch/module-level integration with mocked bindings and network, stronger than isolated helper tests; it is **not** a deployed Cloudflare edge runtime test and does not close the real isolated Worker bypass gate.
