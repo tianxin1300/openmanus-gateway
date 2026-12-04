@@ -176,7 +176,8 @@ jobs:
 
       - name: Record L2 not required for this change
         if: ${{ always() && steps.evidence.outputs.reuse != 'true' && steps.plan.outputs.l2_files == '[]' }}
-        run: echo "L2_NOT_REQUIRED: no affected module integration scope was identified." >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "L2_NOT_REQUIRED: no affected module integration scope was identified." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Write PASS evidence manifest
         if: ${{ success() && steps.evidence.outputs.reuse != 'true' }}
