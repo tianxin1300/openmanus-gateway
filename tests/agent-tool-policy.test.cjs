@@ -354,7 +354,7 @@ test('TOOL-SCHEMA-005: a registered tool without a typed schema fails closed', (
 
 
 test('TOOL-POLICY-016: uncheckpointed branch creation requires a persisted owner/repo/task-bound manifest', () => {
-  const source = worker.slice(worker.indexOf('function workbenchPolicyScopeResolve('), worker.indexOf('\\nfunction codeTaskMatches('));
+  const source = worker.slice(worker.indexOf('function workbenchPolicyScopeResolve('), worker.indexOf('\nfunction codeTaskMatches('));
   const sandbox = {
     String, Object, Array, Set, JSON,
     codeTaskId: value => String(value || '').trim() || null,
@@ -362,7 +362,7 @@ test('TOOL-POLICY-016: uncheckpointed branch creation requires a persisted owner
     codePathOk: value => typeof value === 'string' && value.length > 0,
     codePathProtected: value => value === '.env'
   };
-  vm.runInNewContext(source + '\\nglobalThis.evaluateTask = codeWorkbenchPolicyEvaluate;', sandbox);
+  vm.runInNewContext(source + '\nglobalThis.evaluateTask = codeWorkbenchPolicyEvaluate;', sandbox);
   const manifest = { version: 1, base_ref: 'main', allowed_paths: ['worker.js'] };
   const taskRecord = { owner_user: 'user-1', repo: 'owner/repo', task_id: 'task-12345678', task_manifest: manifest };
   const base = { operation: 'workbench.branch.create', user: 'user-1', repo: 'owner/repo', ref: 'main', taskId: 'task-12345678', taskRecord, manifest, paths: ['worker.js'], allowUncheckpointedTask: true };
