@@ -2001,3 +2001,9 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 环境阻塞、依赖冻结、外部服务不可用、workflow 解析失败、代码测试失败必须分开记录。不得将 BLOCKED/SKIPPED/NOT RUN 伪装成 PASS，也不得将某个层级的阻塞扩大成全项目停工。
 
 **对 GPT 对话的交接要求：** 新对话开始项目工作时，先读取 PROJECT-MEMORY.md 与 DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md，再核对当前 main、相关 PR、最近完整 SHA 和真实 Actions 证据；不得只依赖旧对话摘要或历史快照。执行中持续维护这两份权威文件及本文件所属专题文档中的状态。
+
+### 2026-12-05 — PR #399 shared operation-aware policy evaluator
+
+- Implemented a shared `workbenchPolicyDecision` contract for Workbench workflow dispatch and FS_TOOLS execution, including operation allowlisting, mode/access constraints, identity/session/task scope and typed resource-claim enforcement.
+- Added/updated TOOL-POLICY-009/010/011 regression coverage. Validation is pending on the exact resulting PR head; no PASS claim is made here.
+- PR #399 remains Draft/unmerged. Workbench hard-constraint item 3 remains in remediation; overall count remains 2/10 verified, 8/10 in remediation. No Build, dependency installation, Preview, Worker deployment or production operation was run.
