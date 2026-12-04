@@ -513,3 +513,14 @@ New verified implementation:
 - No-task-ID legacy workflow dispatch remains owner-guarded and explicit-confirmation-gated, not a task-bound PASS.
 
 Do not repeat these fixed L1 checks absent regression. Item 3 remains OPEN pending connection-time DNS/egress enforcement, third-party screenshot-provider fetch assurance, and real isolated Cloudflare Worker runtime bypass evidence. PR #399 remains Draft/unmerged.
+
+
+## 2026-12-05 — later Workbench policy gate closure
+
+The latest code/test SHA superseding `0ecf337d...` is `364c85f89fbb0433c400572183474f7c487bdf44`.
+
+AI code mode `codeProject()` now runs unified `workbench.branch.create` policy before GitHub temp-branch creation and `workbench.branch.save_file` policy before every staged file write, using the persisted task checkpoint and exact path. A denied create policy stops before model invocation/branch creation. `TASK-MANIFEST-06` and `P2-OVERVIEW-010` cover the gates.
+
+L1 Run 47435022803: **949/949 PASS**. L2 NOT_REQUIRED. L3 Run 47435149843: **PASS** for GitHub lifecycle and merge transaction, including CAS conflict preservation and cleanup. L4 SKIPPED. Designated L3 branch restored to original SHA `7631a8a1655df2db804bdc7fa744bae9169ddf40`; no Build/install/Preview/Worker deployment/production operation.
+
+Cloudflare VPC `cf1:network` routing through Gateway is a candidate for controlled public egress but is not configured and is not yet a proven DNS-rebinding defense. Remaining gaps: connection-time DNS/egress enforcement, provider-side screenshot fetch assurance, and real isolated Cloudflare Worker runtime bypass evidence. Item 3 remains OPEN; PR #399 remains Draft/unmerged.
