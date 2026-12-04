@@ -102,3 +102,12 @@ Implemented on this isolated branch (not merged):
 - Real Worker runtime bypass validation remains pending/blocked by the previously recorded Cloudflare Durable Object namespace limit (error 10067); no new remote evidence is claimed.
 
 The hard-constraint audit item remains 整改中 / not closed.
+
+
+## 2026-12-04 automatic test run review and fixture correction
+
+- An unintended PR-triggered run occurred after commit e3e97bad2a64687ace89ae5b18ffeb846af20bc8 because that commit message omitted [skip ci]. This was an operator error; subsequent content commits use [skip ci].
+- Run 47368872814: installation-freeze status job passed; dependency-free test job executed 858 tests, with 850 passed and 8 failed. All TSP-001…TSP-021 and FSP-001…FSP-014 passed.
+- The eight failures were isolated to the legacy TOOL-POLICY-001…008 fixtures in tests/agent-tool-policy.test.cjs. They still called the former two-argument helper and supplied an executor context without the new server-derived scope. The log showed fixture assertion mismatches; no failure was reported by the new FSP cases.
+- The workflow's dependency-free Build check was skipped, and browser/GitHub API E2E was skipped. No dependency installation or Build execution occurred.
+- Updated the legacy fixtures in commit 1d128a062b7d9fe33df5c66675dbd5e28821a65f using [skip ci]. This fixture correction has not been rerun; the branch is not green and no PASS claim is made for the updated test suite.
