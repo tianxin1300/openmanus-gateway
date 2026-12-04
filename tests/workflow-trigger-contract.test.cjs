@@ -19,8 +19,8 @@ test('inline run scalars do not contain YAML mapping indicators', () => {
   const files = fs.readdirSync(workflowDir).filter(name => name.endsWith('.yml') || name.endsWith('.yaml'));
   for (const name of files) {
     const source = fs.readFileSync(path.join(workflowDir, name), 'utf8');
-    for (const [index, line] of source.split(/\\r?\\n/).entries()) {
-      const match = line.match(/^\\s*run:\\s+(?![|>])(.+)$/);
+    for (const [index, line] of source.split(/\r?\n/).entries()) {
+      const match = line.match(/^\s*run:\s+(?![|>])(.+)$/);
       if (!match) continue;
       assert.doesNotMatch(match[1], /:\\s/, `${name}:${index + 1} has a colon-space in an inline YAML run scalar; use run: | instead`);
     }
