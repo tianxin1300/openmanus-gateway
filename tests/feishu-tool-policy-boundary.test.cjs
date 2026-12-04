@@ -138,6 +138,6 @@ test('FEISHU-TOOL-002: shared Feishu fetch blocks untrusted origins and disables
   assert.equal(captured.url, 'https://open.feishu.cn/open-apis/drive/v1/files/file-token/download');
   await assert.rejects(() => sandbox.safeFetch('https://attacker.example', '/open-apis/drive/v1/files/file-token/download', {
     headers: { Authorization: 'Bearer masked-test-token' }
-  }), /origin\\/path policy/);
+  }), /origin.*path policy/);
   assert.equal(calls, 1);
 });
