@@ -681,3 +681,12 @@ The product decision is **per-user repository isolation** (the user's option 2).
 - L2: NOT_REQUIRED. L3: SKIPPED (not run). L4: SKIPPED. No dependency installation, Build, Preview, Worker deployment or production operation.
 - Current PR #399 head at this evidence point is 9114fa5fa48713f984015359bf2635297d4e816c; it remains Draft and unmerged.
 - This closes the repository read-scope product decision and the local ACL implementation/test gate only. Workbench hard-constraint item 3 remains OPEN pending connection-time DNS/egress and Gateway/VPC evidence, independent screenshot-provider fetch assurance, and real isolated Worker runtime bypass evidence.
+
+## 2026-12-05 — ACL HTTP route status and principal propagation regression
+
+- Added TSP-049 to execute the real /api/code/file and /api/code/tree HTTP route branches with an isolated authenticated principal and controlled read-helper responses.
+- Verified that the authenticated principal is passed into both read helpers, file ACL denial remains HTTP 403, and tree ACL-store failure remains HTTP 503 at the HTTP response boundary.
+- L1 [Run 47448456886](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47448456886): **973/973 PASS, 0 failed, 0 skipped** on exact code/test SHA e7608ae0aac2a03f30f249257518dc6a41d532e2. TSP-049 is test 855 in the run log.
+- L2: NOT_REQUIRED. L3: SKIPPED. L4: SKIPPED. No install, Build, Preview, Worker deployment or production operation.
+- The previous attempt Run 47448289810 failed only in the newly added VM test harness due to source assembly syntax. The full log was inspected; the test was simplified to inject the authenticated-principal stub while executing the real route branches. The corrected SHA above is the only PASS evidence.
+- PR #399 remains Draft and unmerged. This adds HTTP-boundary unit evidence; it does not substitute for the still-open real isolated Worker runtime bypass evidence.
