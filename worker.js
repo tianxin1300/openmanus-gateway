@@ -5750,7 +5750,7 @@ async function baiduDiag(env, full = false) {
       const q2 = `place/v2/search?query=${cEu("公交站")}&region=${cEu("上海")}&output=json`, out = [], nap = () => new Promise((r) => setTimeout(r, 600));
       out.push(await probe("②地点检索（和你浏览器里成功的写法一样：query+region+output）", q2)); await nap();
       out.push(await probe("⑯同②，另加 Referer: https://lbsyun.baidu.com/ 头", q2, false, { Referer: "https://lbsyun.baidu.com/" })); await nap();
-      try { const r = await fetch(`https://r.jina.ai/https://api.map.baidu.com/${q2}&ak=${encodeURIComponent(ak)}`, { signal: T(15000), headers: { Accept: "text/plain" } }); out.push("⑰同②，但经第三方中转 r.jina.ai 发出（出口 IP 不是 Cloudflare）｜HTTP " + r.status + "｜" + mask((await r.text()).replace(/\s+/g, " ").trim().slice(0, 260))); } catch (e) { out.push("⑰经第三方中转｜请求失败：" + e.message); }
+      out.push("⑰第三方中转探针已禁用：避免向外部服务发送 BAIDU_MAP_AK。");
       out.push(await probe("⑲百度 Python 示例的参数原样（place/v3/region：output+page_num+page_size+region_limit+scope=2+type，用你自己的 AK）", `place/v3/region?query=${cEu("ATM机")}&region=${cEu("北京市海淀区")}&output=json&page_num=0&page_size=10&region_limit=true&scope=2&type=${cEu("银行")}`)); await nap();
       if (full) out.push(await probe("⑳同⑲，但 User-Agent 换成 python-requests（示例脚本发出去的样子）", `place/v3/region?query=${cEu("ATM机")}&region=${cEu("北京市海淀区")}&output=json&page_num=0&page_size=10&region_limit=true&scope=2&type=${cEu("银行")}`, false, { "User-Agent": "python-requests/2.31.0", Accept: "*/*" }));
       return out.join("\n");
