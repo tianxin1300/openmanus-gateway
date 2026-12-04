@@ -1184,3 +1184,13 @@ No Cloudflare Gateway policy or VPC resource was created or changed in this task
 - Failure-log trail: Run `47441480726` initially exposed that older VM test harnesses did not inject `codeVerifyRef`; TSP-035/036 themselves passed. The resolver was adjusted to retain production validation when the helper exists and to keep the same strict `code/*`/path-segment checks in isolated harnesses. The corrected exact SHA is the only accepted PASS.
 - L2: `NOT_REQUIRED`; L3: not run; L4: `SKIPPED`. No install, Build, Preview, Worker deployment or production operation.
 - Workbench hard-constraint item 3 remains OPEN. Remaining gates: account-side isolated Gateway/VPC and connection-time DNS/egress evidence; independent provider-side screenshot-fetch assurance (screenshot route stays fail-closed); real isolated Worker runtime bypass evidence; explicit shared-repository read-scope acceptance or per-user ACL.
+
+
+## 2026-12-05 — strict persisted task ID shape
+
+- Further hardening on top of the branch-record fail-closed change: a persisted `task_id` is now either truly absent/null/empty (the explicit legacy state) or a valid string task ID. Falsey non-strings such as numeric `0`/boolean `false`, whitespace-only strings, objects and malformed strings are rejected instead of being treated as an unbound legacy record.
+- Both branch creation and branch-current resolution enforce this distinction. TSP-035/036 include numeric/boolean/whitespace malformed cases.
+- Final exact code/test SHA: `47ea7aa3cda7356e4282672db5ce203d916a9242`.
+- L1 [Run 47441990815](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47441990815): **960/960 PASS, 0 failed**; TSP-035 and TSP-036 passed.
+- L2: `NOT_REQUIRED`; L3: not run; L4: `SKIPPED`. No install, Build, Preview, Worker deployment or production operation.
+- Item 3 remains OPEN; outstanding egress/Gateway runtime evidence, third-party screenshot fetch assurance, real isolated Worker bypass evidence and shared CODE_REPOS read-scope decision remain unchanged.
