@@ -126,7 +126,7 @@ test('TSP-048: all repository-backed read routes and the completion helper enfor
   for (const endpoint of [
     '/api/code/repos', '/api/code/projects', '/api/code/file', '/api/code/tree',
     '/api/code/complete', '/api/code/preferences', '/api/code/project-context',
-    '/api/code/memory', '/api/code/repo-acl', '/api/code/branch/current', '/api/code/branch/diff',
+    '/api/code/memory', '/api/code/repo-acl', '/api/code/pending', '/api/code/branch/current', '/api/code/branch/diff',
     '/api/code/logs', '/api/code/runs', '/api/code/tasks', '/api/code/history'
   ]) assert.ok(route.includes(endpoint), 'route exists: ' + endpoint);
   assert.match(route, /codeRepoReadableList\(env, user\)/);
