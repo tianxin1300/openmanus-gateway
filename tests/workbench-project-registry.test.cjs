@@ -61,7 +61,7 @@ test('P2-PROJECT-004: an unlisted repository cannot be selected by the code assi
 
 test('P2-PROJECT-005: authenticated project-list endpoint returns only CODE_REPOS entries', () => {
   assert.match(worker, /path === "\/api\/code\/projects" && request\.method === "GET"/);
-  assert.match(worker, /const projects = codeWorkbenchProjectList\\(env\\)\\.filter\\(project => readable\\.repos\\.includes\\(project\\.repo\\)\\)/);
+  assert.ok(worker.includes('const projects = codeWorkbenchProjectList(env).filter(project => readable.repos.includes(project.repo))'));
   assert.match(worker, /if \(!user\) return json\(\{ ok: false, msg: "未登录，token失效" \}, 401\);[\s\S]{0,180}source: "CODE_REPOS"/);
 });
 
