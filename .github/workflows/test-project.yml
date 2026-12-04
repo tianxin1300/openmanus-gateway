@@ -412,9 +412,9 @@ jobs:
             const taskHelpersStart = worker.indexOf('const CODE_TASK_ID_RE =');
             const taskHelpersEnd = worker.indexOf('const codeTaskKey =', taskHelpersStart);
             const taskKeyStart = worker.indexOf('const codeTaskKey =');
-            const taskKeyEnd = worker.indexOf('\\n', taskKeyStart);
+            const taskKeyEnd = worker.indexOf('\n', taskKeyStart);
             const taskSnapshotStart = worker.indexOf('async function codeTaskCheckpointSnapshot(');
-            const taskLoadEnd = worker.indexOf('\\n\\nasync function codeVerifyStart', taskSnapshotStart);
+            const taskLoadEnd = worker.indexOf('\n\nasync function codeVerifyStart', taskSnapshotStart);
             if (start < 0 || end <= start || mergeStart < 0 || mergeEnd <= mergeStart ||
                 taskHelpersStart < 0 || taskHelpersEnd <= taskHelpersStart ||
                 taskKeyStart < 0 || taskKeyEnd <= taskKeyStart ||
