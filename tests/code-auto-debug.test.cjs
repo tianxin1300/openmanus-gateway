@@ -35,7 +35,7 @@ test('P2-CONTEXT-001: project overview records the full safe tree, purpose, scri
     ok: true, truncated: false, totalFiles: 8,
     files: ['README.md', 'package.json', 'docs/ARCHITECTURE.md', 'src/index.js', '.env', 'secrets/token.txt', 'keys/deploy.pem', 'tests/app.test.js']
   };
-  const result = await overview({ CODE_REPOS: 'owner/app' }, 'owner', 'owner/app', 'feature/context', tree, async (_env, _user, _repo, file, ref) => {
+  const result = await overview({ CODE_REPOS: 'owner/app' }, 'owner/app', 'feature/context', tree, async (_env, _repo, file, ref) => {
     readCalls.push({ file, ref });
     return { ok: true, exists: true, text: docs[file] || '' };
   });
@@ -56,7 +56,7 @@ test('P2-CONTEXT-001: project overview records the full safe tree, purpose, scri
 test('P2-CONTEXT-002: incomplete or oversized project trees fail closed instead of giving Agent a partial overview', async () => {
   const overview = loadProjectOverview();
   const read = async () => { throw new Error('reader must not run for incomplete trees'); };
-  const truncated = await overview({}, 'owner', 'owner/app', 'main', { ok: true, truncated: true, files: ['README.md'] }, read);
+  const truncated = await overview({}, 'owner/app', 'main', { ok: true, truncated: true, files: ['README.md'] }, read, 'owner');
   assert.equal(truncated.ok, false);
   assert.match(truncated.msg, /文件树不完整/);
   const oversizedFiles = Array.from({ length: 1800 }, (_, index) => 'src/' + 'x'.repeat(28) + index + '.js');
@@ -159,8 +159,8 @@ test('P2-AUTO-010: isolated Worker preview can use its own verified base branch 
   const end = worker.indexOf('async function codeConfirm(', start);
   const project = worker.slice(start, end);
   assert.match(project, /const branch = String\(env\.CODE_BASE_BRANCH \|\| "main"\)/);
-  assert.ok(project.includes('codeFileTree(env, user, proj.repo, branch)'));
-  assert.ok(project.includes('codeProjectOverview(env, user, proj.repo, branch, tree)'));
+  assert.ok(project.includes('codeFileTree(env, proj.repo, branch, user)'));
+  assert.ok(project.includes('codeProjectOverview(env, proj.repo, branch, tree, codeGetFile, user)'));
   assert.ok(project.includes('codeCreateTempBranch(env, proj.repo, proj.repo.split("/") .pop(), branch)') || project.includes('codeCreateTempBranch(env, proj.repo, proj.repo.split("/").pop(), branch)'));
 });
 
