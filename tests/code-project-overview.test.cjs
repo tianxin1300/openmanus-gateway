@@ -33,7 +33,7 @@ test('P2-OVERVIEW-001: project overview reads the complete safe file tree and ex
   const reads = [];
   const files = ['README.md', 'package.json', 'src/main.js', 'src/routes/api.js', 'tests/app.test.js', '.env', 'secrets/prod.json', 'certs/client.pem'];
   const result = await api.codeProjectOverview(
-    { CODE_REPOS: 'owner/app' }, 'owner/app', 'main', { ok: true, files },
+    { CODE_OWNER: 'owner', CODE_REPOS: 'owner/app' }, 'owner/app', 'main', { ok: true, files },
     async (_env, _repo, file) => {
       reads.push(file);
       if (file === 'README.md') return { ok: true, exists: true, text: '# App\n\nA workflow automation service for project delivery.' };
@@ -62,7 +62,7 @@ test('P2-OVERVIEW-003: oversized project trees fail closed instead of giving Age
   const api = loadOverview();
   const files = Array.from({ length: 1800 }, (_, i) => 'src/generated/module-' + i + '.js');
   const result = await api.codeProjectOverview(
-    { CODE_REPOS: 'owner/app' }, 'owner/app', 'main', { ok: true, files },
+    { CODE_OWNER: 'owner', CODE_REPOS: 'owner/app' }, 'owner/app', 'main', { ok: true, files },
     async () => ({ ok: true, exists: false }), 'owner'
   );
   assert.equal(result.ok, false);
@@ -73,7 +73,7 @@ test('P2-OVERVIEW-007: incomplete GitHub trees fail closed before any documentat
   const api = loadOverview();
   let reads = 0;
   const result = await api.codeProjectOverview(
-    { CODE_REPOS: 'owner/app' }, 'owner/app', 'main', { ok: true, files: ['README.md'], truncated: true },
+    { CODE_OWNER: 'owner', CODE_REPOS: 'owner/app' }, 'owner/app', 'main', { ok: true, files: ['README.md'], truncated: true },
     async () => { reads++; return { ok: true, exists: true, text: 'not complete' }; }, 'owner'
   );
   assert.equal(result.ok, false);
@@ -85,7 +85,7 @@ test('P2-OVERVIEW-004: repositories outside CODE_REPOS are denied before reading
   const api = loadOverview();
   let reads = 0;
   const result = await api.codeProjectOverview(
-    { CODE_REPOS: 'owner/allowed' }, 'owner/denied', 'main', { ok: true, files: ['README.md'] },
+    { CODE_OWNER: 'owner', CODE_REPOS: 'owner/allowed' }, 'owner/denied', 'main', { ok: true, files: ['README.md'] },
     async () => { reads++; return { ok: true, exists: true, text: 'not allowed' }; }, 'owner'
   );
   assert.equal(result.ok, false);
