@@ -748,3 +748,10 @@ Agent Infrastructure 五阶段是产品战略路线，不属于本文件的十�
 本协议不新增 Workbench 第 11 项，不改变 Workbench 十项硬约束、Workbench 14 项或 AgentOS UCK 的验收分母。UEAP 架构文档同步、Audit Event Core 事件记录、Workbench 单项测试通过是不同层次，不可互相替代。只有当前完整 SHA 的适用正向/负向/反绕过测试、真实 Preview/Runtime、授权审批核验及证据链全部满足，才可按既有核销规则更新对应原有项目状态。
 
 实施必须复用现有 task history、task lineage、Manifest、不可变 checkpoint、Versioned Verification Result、Delivery Evidence 和权限门禁；先完成实现映射与差距去重，不新建平行任务存储或重复测试体系。任何未接入的 Agent 入口标记 LEGACY_UNBRIDGED，不得宣称全系统已统一。
+
+
+---
+
+## 2026-12-04 — 开发链路状态与交接规范索引
+
+跨对话的开发可执行状态、全局安装冻结影响、Preview/Runtime/Cloudflare/Cron 分层门禁、PR #403 当前证据以及新 Agent 接手步骤，统一以 [DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md](./DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md) 为入口。该文档是交接索引和操作纪律，不替代本审计文件的硬约束核销标准；文档状态不得冒充代码实现或真实运行验收。
