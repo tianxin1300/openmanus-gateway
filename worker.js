@@ -992,7 +992,7 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
   try { taskRecord = await codeTaskLoad(env, user, repo, taskId); }
   catch { return { ok: false, checkpoint_failed: true, msg: "任务范围清单读取失败，已拒绝保存。" }; }
   if (!taskRecord || !taskRecord.task_manifest || !codeTaskManifestAllowsPath(taskRecord.task_manifest, path)) return { ok: false, status: 403, manifest_violation: true, msg: "文件路径不在该任务创建时锁定的 allowed_paths 中，或任务缺少有效范围清单；已在 GitHub 写入前拒绝。" };
-  const policy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.save_file", user, repo, ref: branch, taskId, taskRecord, paths: [path] });
+  const policy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.save_file", user, repo, ref: branch, taskId, taskRecord, paths: [path], requireCheckpointPaths: false });
   if (!policy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝保存文件：" + policy.reason };
   const file = await codeGetFile(env, repo, path, branch);
   if (!file.ok || !file.exists) return { ok: false, msg: "读取当前临时分支文件失败：" + (file.msg || "文件不存在") };
@@ -1102,6 +1102,17 @@ async function codeWorkbenchBranchDiscardUnlocked(env, user, body = {}) {
   if (!record || !record.branch) return { ok: true, discarded: true, already_absent: true };
   if (body.branch && body.branch !== record.branch) return { ok: false, msg: "临时分支已变化，拒绝删除其他分支" };
   if (!codeTaskMatches(record.task_id, body.task_id)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝丢弃。" };
+  const taskId = codeTaskId(record.task_id);
+  let taskRecord;
+  try { taskRecord = await codeTaskLoad(env, user, repo, taskId); }
+  catch { return { ok: false, status: 403, manifest_violation: true, msg: "任务范围记录读取失败，已拒绝丢弃。" }; }
+  const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
+  const checkpoint = taskRecord && taskRecord.checkpoint;
+  if (!taskId || !manifest || !checkpoint || Number(checkpoint.version) !== 1 || String(checkpoint.branch || "") !== record.branch || String(checkpoint.base_ref || "") !== manifest.base_ref) {
+    return { ok: false, status: 403, manifest_violation: true, msg: "临时分支缺少有效任务 Manifest/检查点，已拒绝丢弃。" };
+  }
+  const policy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.discard", user, repo, ref: record.branch, taskId, taskRecord, manifest, paths: Object.keys(checkpoint.files || {}) });
+  if (!policy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝丢弃分支：" + policy.reason };
   const deleted = await codeDeleteBranch(env, repo, record.branch);
   if (!deleted.ok && deleted.status !== 404) return { ok: false, msg: "GitHub 删除临时分支失败，记录保留：" + deleted.msg };
   const auditId = "workbench-discard-" + record.branch;
@@ -1140,6 +1151,14 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   const key = codeWorkbenchBranchKey(user, repo), record = await env.KV.get(key, "json").catch(() => null);
   if (!record || !record.branch || (body.branch && body.branch !== record.branch)) return { ok: false, msg: "当前项目没有匹配的临时分支" };
   if (!codeTaskMatches(record.task_id, body.task_id)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝合并。" };
+  const taskId = codeTaskId(record.task_id);
+  let taskRecord = null;
+  try { taskRecord = taskId ? await codeTaskLoad(env, user, repo, taskId) : null; }
+  catch { return { ok: false, status: 403, manifest_violation: true, msg: "任务范围清单读取失败，已阻止合并。" }; }
+  const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
+  if (!taskId || !taskRecord || !manifest || !taskRecord.checkpoint) return { ok: false, status: 403, manifest_violation: true, msg: "临时分支缺少可验证的任务记录、Manifest 或检查点，已阻止合并。" };
+  const mergeScope = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.merge", user, repo, ref: record.branch, taskId, taskRecord, manifest, paths: [] });
+  if (!mergeScope.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝合并：" + mergeScope.reason };
   if (String(record.status || "").startsWith("discard_")) return { ok: false, discard_recovery: true, msg: "临时分支已删除，当前仅允许重试丢弃清理，不能保存或合并" };
   if (["merged_cleanup_failed", "merged_history_failed", "merged_record_cleanup_failed"].includes(record.status)) {
     if (record.status === "merged_history_failed" && record.history_row) {
@@ -1176,17 +1195,7 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
     }
     return { ok: true, merged: true, branch_deleted: true, branch: record.branch, cleanup_retry: true };
   }
-  const taskId = codeTaskId(record.task_id);
-  let taskRecord = null;
-  if (taskId) {
-    try { taskRecord = await codeTaskLoad(env, user, repo, taskId); }
-    catch { return { ok: false, status: 403, manifest_violation: true, msg: "任务范围清单读取失败，已阻止合并。" }; }
-    if (!taskRecord) return { ok: false, status: 403, manifest_violation: true, msg: "当前临时分支缺少可验证的任务记录，已阻止合并。" };
-  }
-  if (taskId && (!taskRecord || !taskRecord.task_manifest || !codeTaskManifestNormalize(taskRecord.task_manifest))) {
-    return { ok: false, status: 403, manifest_violation: true, msg: "Workbench 任务缺少创建时锁定的有效范围清单，已阻止合并。" };
-  }
-  const enforceManifest = !!(taskRecord && taskRecord.task_manifest);
+  const enforceManifest = !!manifest;
   const compareUrl = "https://api.github.com/repos/" + repo + "/compare/" + encodeURIComponent(record.baseBranch) + "..." + encodeURIComponent(record.branch);
   let compared = await codeGhApi(env, compareUrl);
   if (!compared.ok) return { ok: false, msg: "读取待合并改动失败：" + compared.msg };
@@ -1228,6 +1237,9 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
       }
     }
   }
+  const mergePaths = fileChanges.flatMap(change => [String(change.filename || ""), String(change.previous_filename || "")].filter(Boolean));
+  const pathPolicy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.merge", user, repo, ref: record.branch, taskId, taskRecord, manifest, paths: mergePaths });
+  if (!pathPolicy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝合并文件：" + pathPolicy.reason };
   if (!files.length) {
     const deleted = await codeDeleteBranch(env, repo, record.branch);
     if (!deleted.ok && deleted.status !== 404) return { ok: false, msg: "没有文件改动，但临时分支删除失败：" + deleted.msg };
@@ -2242,7 +2254,7 @@ function codeWorkbenchPolicyEvaluate(input = {}) {
         String(checkpoint.base_ref || "") !== manifest.base_ref || !/^[0-9a-f]{40}$/i.test(String(checkpoint.base_sha || ""))) {
       return { ok: false, reason: "workbench_task_record_binding_mismatch" };
     }
-    claimPaths = Object.keys(checkpoint.files || {});
+    claimPaths = input.requireCheckpointPaths === false ? manifest.allowed_paths.slice() : Object.keys(checkpoint.files || {});
   }
   const paths = [...new Set((Array.isArray(input.paths) ? input.paths : []).map(value => String(value || "")))];
   if (paths.some(path => !path || !codePathOk(path) || !codeTaskManifestAllowsPath(manifest, path) || !claimPaths.includes(path))) {
