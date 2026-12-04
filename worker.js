@@ -2369,7 +2369,12 @@ async function codeWorkflowContext(env, user, body = {}, operation = "workbench.
   if (taskBindingRequired) {
     if (!boundTaskId) return { ok: false, status: 403, msg: "任务缺少服务端绑定 ID，拒绝启动工作流" };
     if (branchRecord && String(branchRecord.branch || "") !== ref) return { ok: false, status: 409, msg: "请求分支与当前任务分支记录不匹配，已拒绝启动工作流" };
-    const task = await codeTaskLoad(env, user, repo, boundTaskId);
+    let task;
+    try {
+      task = await codeTaskLoad(env, user, repo, boundTaskId, { strictRead: true });
+    } catch {
+      return { ok: false, status: 503, msg: "读取持久化任务记录失败，拒绝继续工作流" };
+    }
     const manifest = task && codeTaskManifestNormalize(task.task_manifest);
     const checkpoint = task && task.checkpoint;
     if (!task || String(task.owner_user || "") !== String(user || "") ||
@@ -2481,10 +2486,18 @@ async function codeTaskCheckpointSnapshot(env, user, repo, taskIdValue, paths) {
   }
   return { version: 1, base_ref: checkpoint.base_ref, base_sha: checkpoint.base_sha, branch: checkpoint.branch, created_at: checkpoint.created_at, files };
 }
-async function codeTaskLoad(env, user, repo, taskIdValue) {
+async function codeTaskLoad(env, user, repo, taskIdValue, options = {}) {
   const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
   if (!taskId || !scope || !codeRepoOk(env, scope)) return null;
-  const item = env.KV ? await env.KV.get(codeTaskKey(user, scope, taskId), "json").catch(() => null) : null;
+  let item = null;
+  if (env.KV) {
+    try {
+      item = await env.KV.get(codeTaskKey(user, scope, taskId), "json");
+    } catch (error) {
+      if (options && options.strictRead === true) throw error;
+      item = null;
+    }
+  }
   return item && String(item.owner_user || "") === String(user || "") && String(item.repo || "").toLowerCase() === scope.toLowerCase() && String(item.task_id || "") === taskId ? item : null;
 }
 
