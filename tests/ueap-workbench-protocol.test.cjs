@@ -100,6 +100,14 @@ test('UEAP-WB-05 Workbench code Agent records task and model-call intent/results
   const result = source.indexOf('const modelRecorded = await codeTaskRecord');
   assert.ok(task >= 0 && task < intent, 'task identity is persisted before model work');
   assert.ok(intent < call && call < result, 'model intent is persisted before and result after model call');
+  const taskStop = source.indexOf('if (!taskStarted) return');
+  const intentStop = source.indexOf('if (!modelIntent) return');
+  const resultStop = source.indexOf('if (!modelRecorded) return');
+  const noModelResult = source.indexOf('if (!r.text)', result);
+  assert.ok(taskStop > task && taskStop < intent, 'failed task-event persistence stops before any model intent');
+  assert.ok(intentStop > intent && intentStop < call, 'failed model-intent persistence stops before codeLLM');
+  assert.ok(resultStop > result && resultStop < noModelResult, 'failed model-result persistence stops before later model workflow steps');
+
   assert.match(source.slice(intent, call), /action: "model\.call\.started"/);
   assert.match(source.slice(result, result + 900), /action: "model\.call\.completed"/);
   assert.match(source.slice(task, task + 900), /agent_run_id: agentRunId/);
