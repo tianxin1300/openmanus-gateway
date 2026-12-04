@@ -24,6 +24,7 @@ jobs:
     timeout-minutes: 5
     env:
       CHECK_REF: ${{ github.event.inputs.ref }}
+      CHECK_WORKFLOW_REF: ${{ github.ref }}
       CHECK_REQUEST_ID: ${{ github.event.inputs.request_id }}
     steps:
       - name: Validate main-only health check identity
@@ -34,6 +35,8 @@ jobs:
           import os, re
           if os.environ.get("CHECK_REF") != "main":
               raise SystemExit("Production health check is restricted to main")
+          if os.environ.get("CHECK_WORKFLOW_REF") != "refs/heads/main":
+              raise SystemExit("Production health workflow must itself run from refs/heads/main")
           if not re.fullmatch(r"agentos-main-health-[0-9]{8}", os.environ.get("CHECK_REQUEST_ID", "")):
               raise SystemExit("Invalid AgentOS health check request_id")
           PY
