@@ -4339,7 +4339,7 @@ const MODEL_PROVIDER_HOSTS = new Set([
   "integrate.api.nvidia.com", "generativelanguage.googleapis.com", "api.poe.com",
   "ark.cn-beijing.volces.com", "speed25.toter.me", "api-119.supxh.xin", "api.anthropic.com",
   "api.coze.cn", "api.coze.com", "fanyi-api.baidu.com", "openapi.youdao.com",
-  "api-inference.huggingface.co"
+  "api-inference.huggingface.co", "image.pollinations.ai"
 ]);
 function modelProviderUrl(raw, provider = "") {
   let target;
@@ -11043,7 +11043,7 @@ async function handle(request, env, ctx) {
         const t0 = Date.now(); let stage = "列模型";
         try {
           const { ver, model, all } = await getGeminiModel(keys[0]); stage = "生成(" + model + ")";
-          const callG = (mdl) => fetch(`https://generativelanguage.googleapis.com/${ver}/models/${mdl}:generateContent`, {
+          const callG = (mdl) => modelProviderFetch(`https://generativelanguage.googleapis.com/${ver}/models/${mdl}:generateContent`, {
             method: "POST", headers: { "x-goog-api-key": keys[0], "Content-Type": "application/json" }, signal: T(20000),
             body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "请只回复两个字：在线" }] }], generationConfig: { maxOutputTokens: 256 } })
           }, "Gemini");
@@ -11398,7 +11398,7 @@ async function handle(request, env, ctx) {
       let lastStatus = 0, lastErr = "";
       for (const imgUrl of tries) {
         try {
-          const r = await fetch(imgUrl, { headers: { "User-Agent": "Mozilla/5.0", Referer: "https://openmanus-znymbdta.manus.space" }, signal: T(30000) });
+          const r = await modelProviderFetch(imgUrl, { headers: { "User-Agent": "Mozilla/5.0", Referer: "https://openmanus-znymbdta.manus.space" }, signal: T(30000) }, "Pollinations");
           lastStatus = r.status;
           if (!r.ok) { lastErr = "Pollinations 返回 "+r.status; continue; }
           const buf = await r.arrayBuffer();
@@ -11417,7 +11417,7 @@ async function handle(request, env, ctx) {
       for (const m of hfModels) {
         if (!hf) break;
         try {
-          const r2 = await fetch(`https://api-inference.huggingface.co/models/${m}`, { method: "POST", headers: { Authorization: "Bearer "+hf, "Content-Type": "application/json" }, body: JSON.stringify({ inputs: prompt }), signal: T(60000) });
+          const r2 = await modelProviderFetch(`https://api-inference.huggingface.co/models/${m}`, { method: "POST", headers: { Authorization: "Bearer "+hf, "Content-Type": "application/json" }, body: JSON.stringify({ inputs: prompt }), signal: T(60000) }, "HuggingFace");
           if (!r2.ok) { lastErr = "HF "+m+" 返回 "+r2.status; continue; }
           const buf2 = await r2.arrayBuffer();
           const ct2 = (r2.headers.get("content-type")||"").toLowerCase();
@@ -11522,7 +11522,7 @@ async function handle(request, env, ctx) {
       if (hf2) {
         for (const m of ["microsoft/speecht5_tts", "espnet/kan-bayashi_ljspeech_vits"]) {
           try {
-            const r = await fetch(`https://api-inference.huggingface.co/models/${m}`, { method: "POST", headers: { Authorization: "Bearer "+hf2, "Content-Type": "application/json" }, body: JSON.stringify({ inputs: text }), signal: T(30000) });
+            const r = await modelProviderFetch(`https://api-inference.huggingface.co/models/${m}`, { method: "POST", headers: { Authorization: "Bearer "+hf2, "Content-Type": "application/json" }, body: JSON.stringify({ inputs: text }), signal: T(30000) }, "HuggingFace");
             if (!r.ok) { lastErr = "HF TTS "+m+" 返回 "+r.status; continue; }
             const buf = await r.arrayBuffer(); if (buf.byteLength < 2000) continue;
             const id = rand(12); await env.KV.put("file:"+id, buf, { expirationTtl: 7*24*3600, metadata: { user, name: "audio-"+id+".wav", mime: "audio/wav", size: buf.byteLength, uploaded_at: Date.now(), expires_at: Date.now()+7*24*3600*1000, prompt: text } });
