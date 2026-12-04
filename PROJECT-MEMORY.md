@@ -423,3 +423,9 @@ PR #431 已合并至 main（736ba97b33f962ff1d9cafa81278e0626d8eb853）。零 Jo
 - Static provider hosts are explicitly enumerated. The configured Toter/Toter2/Coze endpoint overrides are allowed only as public HTTPS DNS hosts and remain subject to the same redirect and local/private target rejection.
 - Routed Workbench `codeLLM`, shared OpenAI-compatible chat/stream paths, Gemini, Claude, Coze, provider model discovery/probes, OpenRouter image generation, Groq transcription, HuggingFace inference, and Pollinations image requests through the shared transport. FS_TOOLS `ask` and `translate` inherit this transport through the shared model router.
 - Added MODEL-PROVIDER-001..004 for origin validation, configured-host boundaries, redirect rejection and cross-surface call-site coverage. Exact-head L1/L2 validation is pending. No Build, dependency installation, Preview, deployment or production operation was run.
+
+### 2026-12-05 — PR #399 provider transport test-harness correction
+
+- Run `47392255347` on SHA `aa2795fd37458eaae736ffbfe8eeb94f1cbc80c6`: L1 had 910 tests, 901 passed and 9 failed. All 9 failures were in `tests/code-mode-providers.test.cjs`'s isolated `codeLLM` VM harness: the harness extracted `codeLLM` but not its newly shared `modelProviderFetch` dependency, so its mock never received requests. The production implementation was not the failure source.
+- Updated the harness to load the real provider transport helper and added an assertion that OpenRouter requests set `redirect: 'error'`. This preserves the real security boundary in tests rather than stubbing it away. New MODEL-PROVIDER tests cover HTTPS/origin restrictions, configured public Toter/Coze hosts, local/private rejection and redirect behavior.
+- Exact-head revalidation is pending. No Build, dependency installation, Preview, deployment or production operation was run.
