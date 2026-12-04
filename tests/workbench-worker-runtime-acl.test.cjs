@@ -9,8 +9,10 @@ test('TSP-050: actual Worker fetch enforces owner/default-deny/grant/revoke and 
     ['token:guest-token', 'guest']
   ]);
   let failAclRead = false;
+  const kvReads = [];
   const kv = {
     async get(key, type) {
+      kvReads.push(String(key));
       if (failAclRead && String(key).startsWith('code:repo-acl:')) throw new Error('ACL KV unavailable');
       const value = data.get(String(key));
       if (value == null) return null;
@@ -52,6 +54,9 @@ test('TSP-050: actual Worker fetch enforces owner/default-deny/grant/revoke and 
   });
   const call = async (path, token, method = 'GET', body = null) => worker.fetch(request(path, token, method, body), env, {});
   try {
+    const pendingDenied = await call('/api/code/pending?repo=owner%2Fapp', 'guest-token');
+    assert.equal(pendingDenied.status, 403);
+    assert.equal(kvReads.some(key => key.startsWith('code:pend:')), false, 'pending contents must not be loaded before ACL approval');
     const guestDenied = await call('/api/code/file?repo=owner%2Fapp&path=README.md&ref=main', 'guest-token');
     assert.equal(guestDenied.status, 403);
     assert.equal(githubCalls, 0, 'default-denied user must be rejected before GitHub I/O');
