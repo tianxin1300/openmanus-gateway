@@ -16,8 +16,9 @@ function sourceBetween(startText, endText) {
 
 function policySource() {
   const shared = sourceBetween('function workbenchPolicyScopeResolve(', '\nfunction codeTaskManifestAllowsPath');
+  const schema = sourceBetween('const FS_TOOL_ARGUMENT_SCHEMAS =', 'function fsToolPolicyCheck(');
   const fsPolicy = sourceBetween('function fsToolPolicyCheck(', '\nconst fsIsWrite');
-  return shared + '\n' + fsPolicy;
+  return shared + '\n' + schema + '\n' + fsPolicy;
 }
 
 function loadAdminAuth() {
