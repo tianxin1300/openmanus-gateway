@@ -439,3 +439,10 @@ PR #431 已合并至 main（736ba97b33f962ff1d9cafa81278e0626d8eb853）。零 Jo
 
 - Run `47392797746` on SHA `15fa7adf03e86b50c6ae75fec235e1eca006fce3`: L1 had 910 tests, 908 passed and 2 failed. The remaining two were separate inline VM tests in `tests/code-mode-providers.test.cjs` that extracted only `codeLLM`, not its new shared provider transport helper. The main `loadCodeLLM` harness had already been corrected; these two inline harnesses were missed.
 - Updated both inline harnesses to include the real URL/redirect helper and assert that every provider request sets `redirect: 'error'`. No production behavior was changed in response to these test failures. Exact-head L1 revalidation is pending.
+
+### 2026-12-05 — PR #399 expanded shared Workbench operation coverage
+
+- Extended the shared operation catalog beyond verify/deploy/both. Workbench branch create/diff/reject/save/preview/discard/merge, code completion, auto-debug repair/rollback, pending accept/discard, and history rollback now have explicit operation/access entries.
+- Added `codeWorkbenchPolicyEvaluate` to bind each task operation to the authenticated owner, exact repo/ref, persisted task record, immutable manifest, checkpoint and selected file paths. Branch creation is the only allowed unpersisted-task operation and uses the server-normalized manifest; save/complete can select an allowed manifest path before its first checkpoint, while other write/restore/merge operations require checkpointed paths.
+- Routed the corresponding high-impact Workbench execution paths through the helper, while retaining their existing one-time confirmations, lock, SHA and GitHub host/repo guards. FS_TOOLS and model-provider requests remain on the same shared policy/transport contracts.
+- Added TOOL-POLICY-012..014 for operation access mapping, task/checkpoint/path binding, and shared evaluator call-site coverage. Exact-head L1/L2 validation is pending; item 3 remains open. No Build, installation, Preview, deployment or production operation was run.
