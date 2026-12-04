@@ -88,7 +88,7 @@ test('EGRESS-006: Baidu diagnostics never forward BAIDU_MAP_AK to Jina', () => {
 
 
 test('EGRESS-007: the authenticated read route passes its Worker environment into the guarded reader', () => {
-  const route = sliceBetween('if (path === "/api/read" && request.method === "POST")', 'if (path === "/api/map/jskey"');
+  const route = sliceBetween('if (path === "/api/fetch" && request.method === "POST")', 'if (path === "/api/map/jskey"');
   assert.match(route, /readPage\(target, env\)/);
 });
 
