@@ -411,8 +411,15 @@ jobs:
             // declarations in the VM sandbox rather than stubbing or weakening them.
             const taskHelpersStart = worker.indexOf('const CODE_TASK_ID_RE =');
             const taskHelpersEnd = worker.indexOf('const codeTaskKey =', taskHelpersStart);
-            if (start < 0 || end <= start || mergeStart < 0 || mergeEnd <= mergeStart || taskHelpersStart < 0 || taskHelpersEnd <= taskHelpersStart) {
-              throw new Error('Could not isolate Worker merge source and task identity helpers');
+            const taskKeyStart = worker.indexOf('const codeTaskKey =');
+            const taskKeyEnd = worker.indexOf('\\n', taskKeyStart);
+            const taskSnapshotStart = worker.indexOf('async function codeTaskCheckpointSnapshot(');
+            const taskLoadEnd = worker.indexOf('\\n\\nasync function codeVerifyStart', taskSnapshotStart);
+            if (start < 0 || end <= start || mergeStart < 0 || mergeEnd <= mergeStart ||
+                taskHelpersStart < 0 || taskHelpersEnd <= taskHelpersStart ||
+                taskKeyStart < 0 || taskKeyEnd <= taskKeyStart ||
+                taskSnapshotStart < 0 || taskLoadEnd <= taskSnapshotStart) {
+              throw new Error('Could not isolate Worker merge source and task identity/lookup helpers');
             }
             const ghApi = async (_env, url, options = {}) => {
               try {
@@ -478,6 +485,8 @@ jobs:
             };
             vm.runInNewContext(
               worker.slice(start, end) + '\n' + worker.slice(taskHelpersStart, taskHelpersEnd) +
+              '\n' + worker.slice(taskKeyStart, taskKeyEnd) +
+              '\n' + worker.slice(taskSnapshotStart, taskLoadEnd) +
               '\n' + worker.slice(mergeStart, mergeEnd) +
               '\nglobalThis.__merge = codeMergeTempBranch; globalThis.__workbenchMerge = codeWorkbenchBranchMergeUnlocked;',
               sandbox
