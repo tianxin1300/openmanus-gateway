@@ -14,6 +14,19 @@ test('test-project validates on PR/manual entry and does not rerun on main merge
   assert.doesNotMatch(source, /^  push:\s*$/m, 'main merge must not repeat validation already completed on the PR merge tree');
 });
 
+test('inline run scalars do not contain YAML mapping indicators', () => {
+  const workflowDir = path.join(__dirname, '../.github/workflows');
+  const files = fs.readdirSync(workflowDir).filter(name => name.endsWith('.yml') || name.endsWith('.yaml'));
+  for (const name of files) {
+    const source = fs.readFileSync(path.join(workflowDir, name), 'utf8');
+    for (const [index, line] of source.split(/\\r?\\n/).entries()) {
+      const match = line.match(/^\\s*run:\\s+(?![|>])(.+)$/);
+      if (!match) continue;
+      assert.doesNotMatch(match[1], /:\\s/, `${name}:${index + 1} has a colon-space in an inline YAML run scalar; use run: | instead`);
+    }
+  }
+});
+
 
 test('production deployment dispatch is restricted to the two existing main-only workflows', () => {
   const relay = fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
