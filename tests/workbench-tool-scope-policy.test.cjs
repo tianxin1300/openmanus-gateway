@@ -231,7 +231,7 @@ test('TSP-027: read-page redirect to a private host is denied before the redirec
   const result = await sandbox.readPage('https://public.example/start');
   assert.equal(result.read_ok, false);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, 'https://public.example/start?token=redacted');
+  assert.equal(calls[0].url, 'https://public.example/start');
   assert.equal(calls[0].redirect, 'manual');
 });
 
