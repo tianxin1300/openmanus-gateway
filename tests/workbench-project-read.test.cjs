@@ -23,6 +23,7 @@ function loadFileReader(fetchImpl) {
   const sandbox = {
     getKeys: value => String(value || '').split(',').map(item => item.trim()).filter(Boolean),
     Set, Map, String, TextDecoder, Uint8Array, atob,
+    sameStr: (a, b) => String(a).toLowerCase() === String(b).toLowerCase(),
     codeVerifyRef: value => value || null,
     codeRepoReadAccess: async (env, user, repo) => user === 'owner' && String(env.CODE_REPOS || '').split(',').map(x => x.trim().toLowerCase()).includes(String(repo).toLowerCase()) ? { ok: true } : { ok: false, status: 403 },
     codeGhApi: async (_env, url, options) => {
