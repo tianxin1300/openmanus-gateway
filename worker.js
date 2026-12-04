@@ -906,6 +906,13 @@ async function codeWorkbenchBranchCreate(env, user, body = {}) {
 async function codeWorkbenchBranchDiff(env, user, repo) {
   const current = await codeWorkbenchBranchCurrent(env, user, repo);
   if (!current.ok || !current.active) return { ok: false, msg: "当前项目没有活动临时分支" };
+  const taskId = codeTaskId(current.task_id);
+  let taskRecord;
+  try { taskRecord = await codeTaskLoad(env, user, repo, taskId); }
+  catch { return { ok: false, status: 403, manifest_violation: true, msg: "分支差异任务范围读取失败，已拒绝读取。" }; }
+  const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
+  const scopePolicy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.diff", user, repo, ref: current.branch, taskId, taskRecord, manifest, paths: [], access: "read" });
+  if (!scopePolicy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝读取分支差异：" + scopePolicy.reason };
   const url = "https://api.github.com/repos/" + repo + "/compare/" + encodeURIComponent(current.baseBranch) + "..." + encodeURIComponent(current.branch);
   const diff = await codeGhApi(env, url);
   if (!diff.ok) return { ok: false, msg: "读取分支改动失败：" + diff.msg };
@@ -917,6 +924,9 @@ async function codeWorkbenchBranchDiff(env, user, repo) {
     const paths = [file.filename, file.previous_filename].filter(Boolean);
     return paths.length > 0 && paths.every((path) => codePathOk(path) && !codePathProtected(path));
   });
+  const diffPaths = visibleFiles.flatMap(file => [String(file.filename || ""), String(file.previous_filename || "")].filter(Boolean));
+  const pathPolicy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.diff", user, repo, ref: current.branch, taskId, taskRecord, manifest, paths: diffPaths, access: "read" });
+  if (!pathPolicy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝返回越权文件差异：" + pathPolicy.reason };
   return { ok: true, task_id: codeTaskId(current.task_id) || "", branch: current.branch, baseBranch: current.baseBranch, files: visibleFiles.map((f) => ({ path: f.filename, previous_path: f.previous_filename || "", status: f.status, additions: f.additions, deletions: f.deletions, patch: f.patch || "" })) };
 }
 async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
@@ -2217,6 +2227,7 @@ const WORKBENCH_POLICY_OPERATIONS = Object.freeze({
   "workbench.workflow.deploy": "write",
   "workbench.workflow.both": "write",
   "workbench.branch.create": "write",
+  "workbench.branch.diff": "read",
   "workbench.branch.reject_file": "write",
   "workbench.branch.save_file": "write",
   "workbench.branch.preview": "write",
