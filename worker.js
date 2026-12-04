@@ -12897,10 +12897,15 @@ async function handle(request, env, ctx) {
     if (path === "/api/code/pending" && request.method === "GET") {
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      const repo = String(url.searchParams.get("repo") || "");
+      const repo = String(url.searchParams.get("repo") || "").trim().toLowerCase();
+      if (!repo) return json({ ok: false, msg: "缺少项目参数 repo" }, 400);
+      const readAccess = await codeRepoReadAccess(env, user, repo);
+      if (!readAccess.ok) return json({ ok: false, msg: readAccess.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, readAccess.status);
+      const ownerGuard = codeOwnerGuard(env, user, "推进或清理待处理任务");
+      const canAdvance = !ownerGuard;
       let pend = await codePendingLoad(env, user, repo);
       let autoDebugResult = null;
-      if (pend && ["verifying", "repairing", "rolling_back"].includes(pend.status)) {
+      if (canAdvance && pend && ["verifying", "repairing", "rolling_back"].includes(pend.status)) {
         const tick = await codeAutoDebugTick(env, user, repo, pend);
         if (tick && tick.pending) pend = tick.pending;
         else {
@@ -12911,11 +12916,10 @@ async function handle(request, env, ctx) {
       if (codePendingActive(pend) && pend.repo && pend.branch) {
         const alive = await codeGhApi(env, codeGitRefUrl(pend.repo, "heads/" + pend.branch));
         if (!alive.ok && alive.status === 404) {
-        const ownerGuard = codeOwnerGuard(env, user, "清理过期待处理修改");
-        if (ownerGuard) return json({ ok: false, msg: ownerGuard }, 403);
-        await codePendingDiscard(env, user, repo, pend);
-        return json({ ok: true, pending: null, expired: true });
-      }
+          if (!canAdvance) return json({ ok: false, msg: ownerGuard }, 403);
+          await codePendingDiscard(env, user, repo, pend);
+          return json({ ok: true, pending: null, expired: true });
+        }
       }
       if (!pend && !autoDebugResult && env.KV) autoDebugResult = await env.KV.get("code:auto-debug-result:" + user + ":" + String(repo).toLowerCase(), "json").catch(() => null);
       return json({ ok: true, pending: codePendingView(pend), auto_debug_result: autoDebugResult });
