@@ -310,6 +310,46 @@ test('TSP-017: real verification handler denies a task/ref mismatch before lock 
   assert.equal(persistedRuns, 1);
 });
 
+test('TSP-022: workflow dispatch rejects checkpoint paths outside the immutable manifest before side effects', async () => {
+  const contextSource = sourceBetween('function workbenchPolicyScopeResolve(', '\nconst codeTaskKey');
+  const verifySource = sourceBetween('async function codeVerifyStart(', '\nfunction codeVerifyRedact');
+  const task = validTask({ checkpoint: { version: 1, branch: 'code/task-abcdefgh', base_ref: 'main', base_sha: 'a'.repeat(40), files: { 'src/outside.js': { base_blob_sha: 'b'.repeat(40) } } } });
+  const branchRecord = { branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234' };
+  let lockCalls = 0, githubCalls = 0, kvWrites = 0, persistedRuns = 0;
+  const sandbox = {
+    URL, Date, String, JSON, Object, Array, Number, RegExp, Set,
+    codeVerifyRef: value => typeof value === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(value) && !value.includes('..') ? value : null,
+    codeRepoOk: (_env, repo) => ['owner/repo', 'owner/other'].includes(repo),
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '').trim()) ? String(value).trim() : '',
+    codeNewTaskId: () => 'task-newtaskid123',
+    codeTaskMatches: (stored, supplied) => !!stored && !!supplied && stored === supplied,
+    codeTaskManifestNormalize: value => value && value.version === 1 && Array.isArray(value.allowed_paths) ? value : null,
+    codeTaskLoad: async (_env, user, repo, taskId) => task.owner_user === user && task.repo === repo && task.task_id === taskId ? task : null,
+    codeWorkbenchBranchKey: () => 'branch-record',
+    codeTaskRecord: async () => null,
+    codeOwnerGuard: () => '',
+    codeCommandConfirmation: () => true,
+    codeRunnerLockCall: async () => { lockCalls++; return { ok: true }; },
+    codeGhApi: async () => { githubCalls++; return { ok: true, status: 204, data: null }; },
+    CODE_VERIFY_WORKFLOW: 'verify-project.yml',
+    codeVerifyKey: () => 'verify-key',
+    codePersistRun: async () => { persistedRuns++; },
+    codeRunLogKey: () => 'log-key',
+    codeVerifyPreview: () => '',
+    rand: () => 'abcdef'
+  };
+  const kv = { get: async () => branchRecord, put: async () => { kvWrites++; } };
+  const env = { KV: kv };
+  vm.runInNewContext(contextSource + '\n' + verifySource + '\nglobalThis.verify = codeVerifyStart;', sandbox);
+  const denied = await sandbox.verify(env, 'user-1', { repo: 'owner/repo', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234', confirm_command: true });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.status, 403);
+  assert.equal(lockCalls, 0);
+  assert.equal(githubCalls, 0);
+  assert.equal(kvWrites, 0);
+  assert.equal(persistedRuns, 0);
+});
+
 test('TSP-018: reject-file cannot read or restore a path outside the task manifest', async () => {
   const source = sourceBetween('async function codeWorkbenchBranchRejectFileUnlocked(', '\nasync function codeWorkbenchBranchRejectFile(');
   const task = validTask({ checkpoint: { version: 1, branch: 'code/task-abcdefgh', base_ref: 'main', base_sha: 'a'.repeat(40), files: { 'src/allowed.js': { base_blob_sha: 'b'.repeat(40) } } } });
