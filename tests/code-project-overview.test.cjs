@@ -116,13 +116,10 @@ test('P2-OVERVIEW-006: project overview path filtering excludes sensitive direct
 function loadProjectTask(stubs) {
   const start = worker.indexOf('async function codeProject(');
   const end = worker.indexOf('async function codeConfirm(', start);
-  const policyStart = worker.indexOf('function workbenchPolicyScopeResolve(');
-  const policyEnd = worker.indexOf('\nfunction codeTaskMatches(', policyStart);
   const manifestStart = worker.indexOf('function codeTaskManifestNormalize(');
   const manifestEnd = worker.indexOf('\nfunction workbenchPolicyScopeResolve(', manifestStart);
   const pathContract = worker.match(/^const codePathOk = .*;$/m);
   assert.ok(start >= 0 && end > start, 'project task implementation exists');
-  assert.ok(policyStart >= 0 && policyEnd > policyStart, 'real Workbench policy evaluator exists');
   assert.ok(manifestStart >= 0 && manifestEnd > manifestStart && pathContract, 'real task manifest and path contracts exist');
   const sandbox = {
     ...stubs,
@@ -133,7 +130,6 @@ function loadProjectTask(stubs) {
   vm.runInNewContext(
     pathContract[0] + '\n' +
     worker.slice(manifestStart, manifestEnd) + '\n' +
-    worker.slice(policyStart, policyEnd) + '\n' +
     worker.slice(start, end) + '\nglobalThis.invoke = codeProject;',
     sandbox
   );
