@@ -317,3 +317,17 @@ Latest tested code/test SHA: `0ecf337d34e6fa698b77168d84e7f5c5ab15e20d`. This se
 - L4: `SKIPPED`. No install, Build, Preview, Worker deployment, or production operation.
 
 DNS rebinding/connection-time enforcement, provider-side Microlink/thum.io fetch behavior, and real isolated Cloudflare Worker runtime bypass evidence remain open. Workbench hard-constraint item 3 remains OPEN; PR #399 stays Draft/unmerged.
+
+
+## 2026-12-05 — superseding code/test head and remaining egress gap
+
+The previous `0ecf337d...` verification is superseded by code/test SHA `364c85f89fbb0433c400572183474f7c487bdf44`.
+
+- AI `codeProject()` branch creation now requires `workbench.branch.create` policy authorization before creating the GitHub temp branch. Every staged file write requires `workbench.branch.save_file` authorization against the persisted task record/checkpoint and exact path. Denial prevents branch/file side effects; denied create policy also stops before model invocation.
+- Tests: `TASK-MANIFEST-06` checks both policy call orderings; `P2-OVERVIEW-010` checks default denial before model/branch creation.
+- L1 [Run 47435022803](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47435022803): **949/949 PASS**. L2: `NOT_REQUIRED`. L3 [Run 47435149843](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47435149843): **PASS** for GitHub lifecycle and Workbench merge transaction, including CAS rejection, preservation of a competing base commit, and cleanup. L4: `SKIPPED`.
+- The designated L3 branch was restored to original SHA `7631a8a1655df2db804bdc7fa744bae9169ddf40`. No Build/install/Preview/Worker deployment/production action occurred.
+
+Cloudflare VPC Networks `cf1:network` can route public Worker egress through Gateway with existing Zero Trust policies and DNS/HTTP/Network logs, subject to an active Tunnel/Mesh/WAN path. This is a candidate for later controlled egress, not yet configured or validated as a DNS-rebinding defense: https://developers.cloudflare.com/workers-vpc/configuration/vpc-networks/ . The Worker-to-Worker `global_fetch_strictly_public` compatibility flag is not evidence of arbitrary-host DNS pinning: https://developers.cloudflare.com/workers/runtime-apis/fetch/ .
+
+DNS rebinding/connection-time enforcement, provider-side screenshot fetch behavior, and real isolated Cloudflare Worker runtime bypass evidence remain open. Item 3 remains OPEN; PR #399 stays Draft/unmerged.
