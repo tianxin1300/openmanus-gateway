@@ -411,6 +411,7 @@ function mergeHarness(options = {}) {
   const record = options.record || {
     task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha, project: "project", preview_url: ""
   };
+  if (!record.task_id && options.taskRecord !== null) record.task_id = "task-12345678";
   const suppliedTaskRecord = options.taskRecord;
   const suppliedManifest = suppliedTaskRecord ? suppliedTaskRecord.task_manifest : {
     version: 1, objective: "merge test", base_ref: "main",
