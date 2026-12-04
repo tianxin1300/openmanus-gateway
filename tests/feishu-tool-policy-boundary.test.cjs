@@ -14,6 +14,12 @@ function sourceBetween(startText, endText) {
   return worker.slice(start, end);
 }
 
+function policySource() {
+  const shared = sourceBetween('function workbenchPolicyScopeResolve(', '\nfunction codeTaskManifestAllowsPath');
+  const fsPolicy = sourceBetween('function fsToolPolicyCheck(', '\nconst fsIsWrite');
+  return shared + '\n' + fsPolicy;
+}
+
 function loadAdminAuth() {
   const source = sourceBetween('async function feishuAdminAuth(', '\nconst getKeys =');
   const sandbox = {
@@ -59,7 +65,7 @@ test('FEISHU-ADMIN-002: Feishu diagnostic routes authenticate before reading log
 });
 
 test('FEISHU-ADMIN-003: agent-plan rejects undeclared args before invoking a read tool', async () => {
-  const policy = sourceBetween('function fsToolPolicyCheck(', '\nconst fsIsWrite =');
+  const policy = policySource();
   const plan = sourceBetween('async function feishuAgentPlan(', '// ---------- 只读自检');
   let calls = 0;
   const tool = { name: 'read_data', params: 'query: search text', write: false, run: async () => { calls++; return { ok: true, text: 'data' }; } };
@@ -84,7 +90,7 @@ test('FEISHU-ADMIN-003: agent-plan rejects undeclared args before invoking a rea
 });
 
 test('FEISHU-ADMIN-004: agent-plan still executes a valid read tool after policy approval', async () => {
-  const policy = sourceBetween('function fsToolPolicyCheck(', '\nconst fsIsWrite =');
+  const policy = policySource();
   const plan = sourceBetween('async function feishuAgentPlan(', '// ---------- 只读自检');
   let calls = 0, round = 0;
   const tool = { name: 'read_data', params: 'query: search text', write: false, run: async (_cx, args) => { calls++; assert.equal(args.query, 'x'); return { ok: true, text: 'data' }; } };
