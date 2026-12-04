@@ -14,7 +14,8 @@ function loadProjectOverview() {
   assert.ok(start >= 0 && end > start, 'project overview helpers must exist');
   const sandbox = {
     CODE_PROJECT_CONTEXT_PATH: 'PROJECT_CONTEXT.md',
-    codeRepoOk: (_env, repo) => repo === 'owner/app',\n    codeRepoReadAccess: async (_env, user, repo) => user === 'owner' && repo === 'owner/app' ? { ok: true } : { ok: false, status: 403 },
+    codeRepoOk: (_env, repo) => repo === 'owner/app',
+    codeRepoReadAccess: async (_env, user, repo) => user === 'owner' && repo === 'owner/app' ? { ok: true } : { ok: false, status: 403 },
     codePathOk: value => typeof value === 'string' && !!value && !value.startsWith('/') && !value.split('/').includes('..'),
     codePathProtected: value => /(^|\/)\.env(?:$|[.\/])/.test(String(value || ''))
   };
