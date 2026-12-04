@@ -2098,3 +2098,11 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - Added positive and negative regression assertions to `TOOL-SCHEMA-001` for both tools.
 - This closes the identified free-form type-field gap for these two operations only. It does not claim the entire 27-tool schema inventory or runtime egress audit is complete.
 - Exact updated PR head: `9f07638596e1f217d4b8167a2e0ef290867cedc5` before this documentation-only follow-up. Actions validation for the new code/test SHA is pending; no PASS claim is made.
+
+
+### 2026-12-05 — fail closed when Workbench branch-policy storage is unavailable
+
+- `codeWorkflowContext()` previously converted a failed KV read of the per-user/repository branch record into `null`. For requests without an explicit task ID, this could erase the distinction between an existing task-bound branch and the owner-confirmed legacy workflow path.
+- The resolver now returns HTTP 503 on branch-record KV read failure and rejects malformed non-object records. It never silently downgrades a policy-store outage into legacy authorization.
+- Added `TSP-030`, which injects a KV read failure and asserts the resolver denies before returning a workflow context.
+- This is a local contract regression test; Actions validation for the exact current head is still pending. No runtime or remote Worker PASS is claimed.
