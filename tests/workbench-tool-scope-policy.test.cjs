@@ -854,6 +854,7 @@ test('FSP-033: configured table listing emits task-scoped table resource claims'
 test('FSP-034: add-to-group rejects arbitrary chat IDs and accepts a chat selected in this session', () => {
   const { check, tool, cx } = loadFsToolPolicy();
   tool.name = 'add_to_group'; tool.params = 'chat_id: group id; chat: group; members: ids';
+  cx.resourceRefs = [{ kind: 'feishu_user', token: 'ou_member', type: 'open_id' }];
   assert.equal(check(tool, { chat_id: 'oc_foreign', members: ['ou_member'] }, cx).reason, 'chat_target_not_selected_from_current_session');
   cx.resourceRefs = [
     { kind: 'feishu_chat', token: 'oc_selected', type: 'chat_id' },
