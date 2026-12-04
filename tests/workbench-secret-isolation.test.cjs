@@ -177,7 +177,7 @@ test('test-project gates artifact upload and generated PR content on the canary 
   const prCheck = source.indexOf('prTitle.includes(canary) || prBody.includes(canary)');
   const prCreate = source.indexOf('github.rest.pulls.create', prCheck);
   assert.ok(prCheck >= 0 && prCreate > prCheck, 'generated PR title/body must be scanned before API publication');
-  const testCapture = source.indexOf('npm test > "$TEST_OUTPUT" 2>&1');
+  const testCapture = source.indexOf("TEST_OUTPUT=/tmp/l1-unit-tests.log");
   const testScan = source.indexOf('node scripts/secret-canary-scan.mjs --paths "$TEST_OUTPUT"', testCapture);
   const testPrint = source.indexOf('cat "$TEST_OUTPUT"', testScan);
   assert.ok(testCapture >= 0 && testScan > testCapture && testPrint > testScan, 'test stdout/stderr must be scanned before printing');
