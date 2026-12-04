@@ -181,7 +181,7 @@ test('TOOL-POLICY-011: shared policy decision rejects unsupported operations and
   vm.runInNewContext(source + '\nglobalThis.decide = workbenchPolicyDecision;', sandbox);
   const base = { mode: 'user_task', channel: 'workbench_code', principal: 'user-1', session: 'code:owner/repo:main', taskKey: 'task-12345678', access: 'write' };
   assert.equal(sandbox.decide({ ...base, operation: 'workbench.workflow.unknown' }).reason, 'unsupported_policy_operation');
-  assert.equal(sandbox.decide({ ...base, operation: 'workbench.workflow.deploy', access: 'read' }).reason, 'workflow_operation_requires_user_write_scope');
+  assert.equal(sandbox.decide({ ...base, operation: 'workbench.workflow.deploy', access: 'read' }).reason, 'workbench_operation_scope_or_access_mismatch');
 });
 
 test('MODEL-PROVIDER-001: provider requests require HTTPS and an approved provider host', () => {
