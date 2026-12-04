@@ -131,6 +131,8 @@ test('TSP-048: all repository-backed read routes and the completion helper enfor
   ]) assert.ok(route.includes(endpoint), 'route exists: ' + endpoint);
   assert.match(route, /codeRepoReadableList\(env, user\)/);
   assert.match(route, /codeRepoReadAccess\(env, user, repo\)/);
+  assert.match(route, /codeFileTree\(env, String\(url\.searchParams\.get\("repo"\) \|\| ""\), String\(url\.searchParams\.get\("ref"\) \|\| "main"\), user\);/);
+  assert.match(route, /return json\(r, r\.ok \? 200 : \(r\.status \|\| 400\)\);/);
   const completionStart = worker.indexOf('async function codeCompleteSuggestion(');
   const completionEnd = worker.indexOf('const codePreferencesKey =', completionStart);
   assert.match(worker.slice(completionStart, completionEnd), /codeRepoReadAccess\(env, user, repo\)/);
