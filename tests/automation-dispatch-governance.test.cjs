@@ -40,6 +40,9 @@ test('P0-CRON-SINGLE-SOURCE: only default-branch schedule and explicit manual di
   assert.match(cron, /workflow_dispatch:/);
   assert.doesNotMatch(cron, /^\s{2}push:/m);
   assert.doesNotMatch(cron, /preview-smoke/);
+  const cronDoc = read('.github/CRON-ISSUE-AGENT.md');
+  assert.match(cronDoc, /唯一正式调度源：.*GitHub Actions/);
+  assert.match(cronDoc, /不创建、不启用外部 Cron-job/);
 });
 test('P0-PREVIEW-DEDUP: branch preview is serialized and request-id deduplicated', () => {
   const preview = read('.github/workflows/deploy-branch-preview.yml');
