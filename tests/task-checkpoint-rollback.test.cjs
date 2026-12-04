@@ -140,7 +140,7 @@ test('P2-CHECKPOINT-009: AI task persists the base checkpoint before staging and
   const project = worker.slice(start, end);
   const checkpoint = project.indexOf('const checkpointFiles = Object.fromEntries');
   const persisted = project.indexOf('await codeTaskRecord(env, user, scopeRepo, taskId', checkpoint);
-  const read = project.indexOf('await codeGetFile(env, user, proj.repo, path, temp.branch)', persisted);
+  const read = project.indexOf('await codeGetFile(env, proj.repo, path, temp.branch, user)', persisted);
   const compare = project.indexOf('current.sha !== expectedBlob', read);
   const write = project.indexOf('await codeUpdateFile(env, proj.repo, path, final.out[path]', compare);
   assert.ok(checkpoint >= 0 && persisted > checkpoint);
