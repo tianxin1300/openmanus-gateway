@@ -2335,3 +2335,14 @@ The product decision is **per-user repository isolation** (the user's option 2).
 - L1 [Run 47448768156](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47448768156): **974/974 PASS, 0 failed, 0 skipped** on exact code/test SHA 58992178879b3394a796785d6b6eb0a1d1dbe25f. TSP-050 is test 967 in the run log.
 - L2: NOT_REQUIRED. L3: SKIPPED. L4: SKIPPED. No install, Build, Preview, Worker deployment or production operation.
 - This is actual Worker.fetch/module-level integration with mocked bindings and network, stronger than isolated helper tests; it is **not** a deployed Cloudflare edge runtime test and does not close the real isolated Worker bypass gate.
+
+## 2026-12-05 — close code-task and confirmation entry-point ACL bypasses
+
+A further entry-point audit found that the internal codeProject path created task state and could clean an older pending branch before reaching the already-protected file/tree helpers. Direct codeConfirm could also load/claim a pending operation before checking the repository ACL. Both now check the exact user/repository ACL before those side effects.
+
+- codeProject returns 403/503 before task creation, pending load/discard, repository reads, model invocation or temporary-branch creation when ACL is denied/unavailable.
+- codeConfirm returns 403/503 before pending load, operation claim, branch deletion or merge when ACL is denied/unavailable.
+- TSP-051 and TSP-052 verify both denial and KV-unavailable paths and assert zero downstream side effects.
+- L1 [Run 47449564766](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47449564766): **976/976 PASS, 0 failed, 0 skipped** on exact code/test SHA c791b85c92be3fcd8dcd724091259f71e88ab76c. TSP-051/052 are tests 856–857 in the run log.
+- The preceding run [47449449367](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47449449367) exposed one stale TSP-021 test harness missing the new ACL dependency. The full log was inspected; the fixture was updated to inject an explicit allow result. The corrected SHA above is the only PASS evidence.
+- L2: NOT_REQUIRED. L3: SKIPPED. L4: SKIPPED. No install, Build, Preview, Worker deployment or production operation.
