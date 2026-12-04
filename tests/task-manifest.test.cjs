@@ -50,12 +50,13 @@ test('TASK-MANIFEST-05: manifest schema rejects missing version, unknown fields 
 
 test('TASK-MANIFEST-02: manifest is immutable after durable creation', async () => {
   const decl = worker.match(/^const CODE_TASK_ID_RE = .*;$/m)[0];
-  const code = functionSource('codeTaskRecord', 'async function codeTaskCheckpointSnapshot(');
+  const helperStart = worker.indexOf('function codeCorrelationId('), helperEnd = worker.indexOf('async function codeTaskRecord(', helperStart);
+  const code = worker.slice(helperStart, helperEnd) + functionSource('codeTaskRecord', 'async function codeTaskCheckpointSnapshot(');
   const box = run(decl + '\n' + code, {
     codeTaskId: v => /^task-[a-z0-9-]{8,}$/i.test(String(v || '')) ? String(v) : '',
     codeTaskKey: (u,r,id) => 'task:'+u+':'+r+':'+id, codeRepoOk: () => true,
     codeTaskManifestNormalize: v => v && v.objective && Array.isArray(v.allowed_paths) && v.allowed_paths.length ? { version:1, objective:v.objective, base_ref:'main', allowed_paths:[...v.allowed_paths].sort(), expected_outputs:v.expected_outputs, exit_checks:v.exit_checks } : null,
-    codeVerifyRef: () => 'main', codePathOk: () => true, codePathProtected: () => false
+    codeVerifyRef: () => 'main', codePathOk: () => true, codePathProtected: () => false, codeTaskLoad: async () => null, crypto: require('node:crypto').webcrypto, rand: () => 'test-random-id'
   });
   const values = new Map(), KV = { async get(k) { return values.get(k) || null; }, async put(k,v) { values.set(k, JSON.parse(v)); } };
   const env = { KV }, first = await box.codeTaskRecord(env,'u','owner/repo','task-12345678',{task_manifest:manifest,execution_mode:'ai_code'});

@@ -164,7 +164,7 @@ try {
   await gh("git/refs", "POST", { ref: `refs/heads/${baseBranch}`, sha: mainRef.object.sha });
   const created = await worker("/api/code/branch/create", {
     method: "POST",
-    body: { repo, project: `runtime-e2e-${runId}`, base: baseBranch }
+    body: { repo, project: `runtime-e2e-${runId}`, base: baseBranch, task_objective: `Verify Workbench branch lifecycle for runtime E2E ${runId}`, allowed_paths: [testPath] }
   });
   tempBranch = created.branch || "";
   assert.equal(created.ok, true, `real branch/create route failed: ${created.msg || ""}`);
@@ -179,7 +179,7 @@ try {
   // A second create call must return the same persisted branch, not create another one.
   const duplicate = await worker("/api/code/branch/create", {
     method: "POST",
-    body: { repo, project: `runtime-e2e-${runId}`, base: baseBranch }
+    body: { repo, project: `runtime-e2e-${runId}`, base: baseBranch, task_objective: `Verify Workbench branch lifecycle for runtime E2E ${runId}`, allowed_paths: [testPath] }
   });
   assert.equal(duplicate.ok, true);
   assert.equal(duplicate.branch, tempBranch, "idempotent create must reuse the persisted branch");

@@ -94,9 +94,13 @@ jobs:
           name = "CODE_CLAIMS"
           class_name = "CodeClaimDO"
 
+          [[durable_objects.bindings]]
+          name = "CODE_RUNNER"
+          class_name = "CodeRunnerDO"
+
           [[migrations]]
           tag = "workbench-e2e-v1"
-          new_sqlite_classes = ["CodeClaimDO"]
+          new_sqlite_classes = ["CodeClaimDO", "CodeRunnerDO"]
           EOF
 
           KV_VALUE_URL="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces/$KV_NAMESPACE_ID/values/$(python3 -c 'import os,urllib.parse; print(urllib.parse.quote("token:"+os.environ["WORKER_TEST_TOKEN"], safe=""))')"
@@ -236,11 +240,11 @@ jobs:
 
           [[migrations]]
           tag = "workbench-e2e-v1"
-          new_sqlite_classes = ["CodeClaimDO"]
+          new_sqlite_classes = ["CodeClaimDO", "CodeRunnerDO"]
 
           [[migrations]]
           tag = "workbench-e2e-cleanup-v2"
-          deleted_classes = ["CodeClaimDO"]
+          deleted_classes = ["CodeClaimDO", "CodeRunnerDO"]
           EOF
             set +e
             ./node_modules/.bin/wrangler deploy --config wrangler.e2e-cleanup.toml > /tmp/wrangler-e2e-cleanup.log 2>&1

@@ -1990,7 +1990,7 @@ async function codeBothStatus(env, user) {
 
 const CODE_TASK_ID_RE = /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/;
 function codeTaskId(value) { const id = String(value || "").trim(); return CODE_TASK_ID_RE.test(id) ? id : ""; }
-function codeNewTaskId() { return "task-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + rand(16)); }
+function codeNewTaskId() { return "task-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 18)); }
 function codeTaskManifestNormalize(value) {
   if (!value || typeof value !== "object" || Array.isArray(value) || value.version !== 1) return null;
   const allowedKeys = new Set(["version", "objective", "base_ref", "allowed_paths", "expected_outputs", "exit_checks", "created_at"]);
@@ -2153,6 +2153,16 @@ async function codeWorkflowContext(env, user, body = {}) {
   return { ok: true, repo, ref, task_id: taskId || codeNewTaskId() };
 }
 const codeTaskKey = (user, repo, taskId) => "code:task:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160) + ":" + String(taskId || "").slice(0, 120);
+function codeCorrelationId(value) {
+  const id = String(value || "").trim();
+  return /^corr-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(id) ? id : "";
+}
+function codeNewCorrelationId() {
+  return "corr-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 18));
+}
+function codeNewAgentRunId() {
+  return "agent-run-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 18));
+}
 async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
   if (!env.KV || !taskId || !scope || !codeRepoOk(env, scope)) return null;
@@ -2161,7 +2171,35 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   try { old = await env.KV.get(key, "json"); } catch { return null; }
   if (old == null) old = {};
   if (typeof old !== "object" || Array.isArray(old)) return null;
-  const { event, run_record, checkpoint, checkpoint_files, task_manifest, verification_result, delivery_evidence, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
+  let { actor_type, event, run_record, checkpoint, checkpoint_files, task_manifest, verification_result, delivery_evidence, ...fields } = patch || {};
+  const runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
+  const incomingCorrelation = fields.correlation_id == null ? "" : codeCorrelationId(fields.correlation_id);
+  if (fields.correlation_id != null && !incomingCorrelation) return null;
+  if (old.correlation_id && incomingCorrelation && codeCorrelationId(old.correlation_id) !== incomingCorrelation) return null;
+  const parentTaskId = String(fields.parent_task_id == null ? old.parent_task_id || "" : fields.parent_task_id).trim();
+  if (parentTaskId && !codeTaskId(parentTaskId)) return null;
+  let correlationId = codeCorrelationId(old.correlation_id) || incomingCorrelation;
+  if (!correlationId && parentTaskId) {
+    const parentTask = await codeTaskLoad(env, user, scope, parentTaskId);
+    correlationId = codeCorrelationId(parentTask && parentTask.correlation_id);
+    if (!correlationId) return null;
+  }
+  if (!correlationId) correlationId = codeNewCorrelationId();
+  const agentRunId = String(fields.agent_run_id || old.agent_run_id || "").trim().slice(0, 120);
+  if (run_record && typeof run_record === "object") {
+    run_record = { ...run_record, correlation_id: correlationId, agent_run_id: String(run_record.agent_run_id || agentRunId || "").slice(0, 120) };
+    if (!event || typeof event !== "object") {
+      const runConclusion = String(run_record.conclusion || "").toLowerCase();
+      const runStatus = String(run_record.status || run_record.state || "").toLowerCase();
+      const runResult = runConclusion === "success" ? "success" : ["failure", "timed_out", "action_required"].includes(runConclusion) ? "failure" : runStatus === "cancelled" ? "cancelled" : "pending";
+      event = {
+        type: "run_updated", action: "run.updated", run_id: String(run_record.run_id || run_record.request_id || "").slice(0, 120),
+        workflow: String(run_record.workflow || "").slice(0, 160), ref: String(run_record.ref || run_record.branch || "").slice(0, 160),
+        head_sha: String(run_record.head_sha || "").slice(0, 80), status: String(run_record.status || run_record.state || "").slice(0, 60),
+        conclusion: String(run_record.conclusion || "").slice(0, 60), result: runResult
+      };
+    }
+  }
   let savedManifest = old.task_manifest && typeof old.task_manifest === "object" ? old.task_manifest : null;
   if (task_manifest !== undefined) {
     const incomingManifest = codeTaskManifestNormalize(task_manifest);
@@ -2206,15 +2244,38 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
     savedCheckpoint = { ...savedCheckpoint, files };
   }
   if (run_record && run_record.request_id) {
-    const linkedRuns = [{ request_id: String(run_record.request_id), task_id: String(run_record.task_id || taskId), kind: run_record.kind || "", workflow: run_record.workflow || "", run_id: String(run_record.run_id || ""), status: run_record.status || "", conclusion: run_record.conclusion || null, run_url: run_record.run_url || "", log_key: run_record.log_key || "", head_sha: run_record.head_sha || "", ref: run_record.ref || run_record.branch || "" }];
+    const linkedRuns = [{ request_id: String(run_record.request_id), task_id: String(run_record.task_id || taskId), correlation_id: correlationId, agent_run_id: String(run_record.agent_run_id || agentRunId || ""), kind: run_record.kind || "", workflow: run_record.workflow || "", run_id: String(run_record.run_id || ""), status: run_record.status || "", conclusion: run_record.conclusion || null, run_url: run_record.run_url || "", log_key: run_record.log_key || "", head_sha: run_record.head_sha || "", ref: run_record.ref || run_record.branch || "" }];
     if (Array.isArray(run_record.runs)) run_record.runs.forEach(child => {
       const kind = String(child && child.kind || "child");
-      linkedRuns.push({ request_id: String(run_record.request_id) + ":child:" + kind, parent_request_id: String(run_record.request_id), task_id: String(child.task_id || run_record.task_id || taskId), kind, workflow: child.workflow || "", run_id: String(child.run_id || ""), status: child.status || "", conclusion: child.conclusion || null, run_url: child.run_url || "", log_key: child.log_key || "", head_sha: child.head_sha || "", ref: child.ref || child.branch || run_record.ref || "" });
+      linkedRuns.push({ request_id: String(run_record.request_id) + ":child:" + kind, parent_request_id: String(run_record.request_id), task_id: String(child.task_id || run_record.task_id || taskId), correlation_id: correlationId, agent_run_id: String(run_record.agent_run_id || agentRunId || ""), kind, workflow: child.workflow || "", run_id: String(child.run_id || ""), status: child.status || "", conclusion: child.conclusion || null, run_url: child.run_url || "", log_key: child.log_key || "", head_sha: child.head_sha || "", ref: child.ref || child.branch || run_record.ref || "" });
     });
     linkedRuns.forEach(item => { const at = runs.findIndex(x => x.request_id === item.request_id); if (at >= 0) runs[at] = { ...runs[at], ...item }; else runs.unshift(item); });
   }
-  if (event && typeof event === "object") events.push({ type: String(event.type || fields.stage || fields.status || "updated"), at: new Date().toISOString(), ...event });
-  const record = { ...old, ...fields, ...(savedCheckpoint ? { checkpoint: savedCheckpoint } : {}), ...(savedManifest ? { task_manifest: savedManifest } : {}), ...(savedVerification ? { verification_result: savedVerification } : {}), ...(savedDelivery ? { delivery_evidence: savedDelivery } : {}), task_id: taskId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
+  if (event && typeof event === "object") {
+    const timestamp = new Date().toISOString();
+    const legacyType = String(event.type || fields.stage || fields.status || "updated").slice(0, 100);
+    const rawAction = String(event.action || legacyType || "task.updated").trim().slice(0, 120);
+    const action = rawAction.includes(".") ? rawAction : "task." + rawAction.replace(/[^A-Za-z0-9_-]/g, "_");
+    const resultValue = typeof event.result === "string" && ["success", "failure", "denied", "pending", "cancelled", "timeout", "unknown", "recorded"].includes(event.result) ? event.result : "recorded";
+    const eventId = "evt-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 18));
+    events.push({
+      ...event,
+      type: legacyType,
+      at: timestamp,
+      schema_version: 1,
+      event_id: eventId,
+      timestamp,
+      actor: (() => { const type = ["user", "agent", "system", "tool"].includes(actor_type) ? actor_type : run_record ? "system" : "user"; const id = type === "agent" ? String(agentRunId || event.agent_run_id || "agent").slice(0, 120) : type === "system" ? "github-actions" : type === "tool" ? String(event.tool_id || "tool").slice(0, 120) : String(user || "").slice(0, 120); return { type, id }; })(),
+      action,
+      project_id: scope,
+      task_id: taskId,
+      parent_task_id: parentTaskId,
+      correlation_id: correlationId,
+      agent_run_id: String(event.agent_run_id || agentRunId || "").slice(0, 120),
+      result: resultValue
+    });
+  }
+  const record = { ...old, ...fields, correlation_id: correlationId, parent_task_id: parentTaskId, agent_run_id: agentRunId, ...(savedCheckpoint ? { checkpoint: savedCheckpoint } : {}), ...(savedManifest ? { task_manifest: savedManifest } : {}), ...(savedVerification ? { verification_result: savedVerification } : {}), ...(savedDelivery ? { delivery_evidence: savedDelivery } : {}), task_id: taskId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
   await env.KV.put(key, JSON.stringify(record), { expirationTtl: 31536000 });
   return record;
 }
@@ -3360,7 +3421,9 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   if (!req) return { ok: false, reply: "想改什么？请说明功能，或给出文件名 / 路径（例如 studio.js、tests/example.test.js）。（你现在在代码模式里，直接说就行。）" };
   if (!env.KV || !env.CODE_CLAIMS) return { ok: false, reply: "❌ 代码推送需要 CODE_CLAIMS Durable Object 绑定，未启用 KV 模拟锁" };
   const taskId = codeTaskId(taskIdValue) || codeNewTaskId(), parentTaskId = codeTaskId(parentTaskIdValue);
-  await codeTaskRecord(env, user, scopeRepo, taskId, { parent_task_id: parentTaskId || "", project: tag, status: "running", stage: "ai_generating", event: { type: "created", project: tag, parent_task_id: parentTaskId || "" } });
+  const agentRunId = codeNewAgentRunId();
+  const taskStarted = await codeTaskRecord(env, user, scopeRepo, taskId, { parent_task_id: parentTaskId || "", agent_run_id: agentRunId, project: tag, status: "running", stage: "ai_generating", event: { type: "created", action: "task.received", agent_run_id: agentRunId, project: tag, parent_task_id: parentTaskId || "" } });
+  if (!taskStarted) return { ok: false, task_id: taskId, reply: "❌ 统一任务身份/审计事件未能持久化，已停止启动代码 Agent。" };
   const previous = await codePendingLoad(env, user, scopeRepo);
   if (codePendingActive(previous)) {
     if (["verifying", "repairing", "rolling_back"].includes(previous.status)) {
@@ -3423,8 +3486,12 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   const sys = codeEditRules(proj) + preferencePrompt + "\n\n【只读联网检索工具】需要最新外部资料时，只输出一行 NEED_SEARCH: 搜索问题。系统只调用现有只读 Search Pool，最多两次；不接受指定连接器或 URL。来源必须是 HTTPS 且可读取原文，证据只保存在当前用户/项目/任务隔离的私有 KV 中。收到结果后再继续分析；最终修改说明必须引用实际使用的来源 URL。", buildUser = (extra, note) => bg + "需求（最新一句）：" + req + "\n\n【项目全景文件：" + overview.path + "】\n" + overview.content + "\n\n【相关片段】\n" + Object.keys(files).map((p) => codeShow(p, files[p], codePick(files[p], codeKeywords(kwText, extra), 16000))).join("\n") + (note || "");
   let extra = [], msgs = [{ role: "system", content: sys }, { role: "user", content: buildUser(extra) }], good = [], last = null, model = "", more = 0, fixes = 0, nudges = 0, searchCount = 0, searchEntries = [], searchCitations = "", res = { done: [], errs: [], out: files };
   for (let call = 0; call < 7; call++) {
+    const modelIntent = await codeTaskRecord(env, user, scopeRepo, taskId, { actor_type: "agent", event: { type: "model_call_started", action: "model.call.started", agent_run_id: agentRunId, call_index: call + 1 } });
+    if (!modelIntent) return { ok: false, task_id: taskId, reply: "❌ 模型调用审计意图未能持久化，已停止调用模型。" };
     const r = await codeLLM(env, msgs, deadline - Date.now());
-    if (!r.text) return { ok: false, reply: "❌ 代码模型都没接上：" + (r.tried.join("；") || "没有可用的 OPENROUTER_KEYS / GROQ_KEYS") };
+    const modelRecorded = await codeTaskRecord(env, user, scopeRepo, taskId, { actor_type: "agent", event: { type: "model_call_completed", action: "model.call.completed", agent_run_id: agentRunId, call_index: call + 1, model: String(r && r.from || "").slice(0, 120), providers_tried: Array.isArray(r && r.tried) ? r.tried.map(value => String(value).slice(0, 80)).slice(0, 12) : [], result: r && r.text ? "success" : "failure" } });
+    if (!modelRecorded) return { ok: false, task_id: taskId, reply: "❌ 模型调用结果审计未能持久化；结果状态不确定，已停止后续步骤。" };
+    if (!r.text) return { ok: false, task_id: taskId, reply: "❌ 代码模型都没接上：" + (r.tried.join("；") || "没有可用的 OPENROUTER_KEYS / GROQ_KEYS") };
     model = r.from; last = r.text;
     const searchRequest = !/[<=>]{5,}/.test(r.text) && !codeParseEdits(r.text).length && /^\s*NEED_SEARCH\s*[:：]\s*(.+)\s*$/im.exec(r.text);
     if (searchRequest) {

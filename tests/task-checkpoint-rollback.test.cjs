@@ -29,7 +29,12 @@ function loadTaskRecord() {
     get: async key => rows.get(key) || null,
     put: async (key, value) => rows.set(key, JSON.parse(value))
   }};
-  vm.runInNewContext(worker.slice(start, end) + String.fromCharCode(10) + 'globalThis.record = codeTaskRecord;', sandbox);
+  const helpersStart = worker.indexOf('function codeCorrelationId('), helpersEnd = worker.indexOf('async function codeTaskRecord(', helpersStart);
+  assert.ok(helpersStart >= 0 && helpersEnd > helpersStart);
+  sandbox.crypto = require('node:crypto').webcrypto;
+  sandbox.rand = () => 'test-random-id';
+  sandbox.codeTaskLoad = async () => null;
+  vm.runInNewContext(worker.slice(helpersStart, helpersEnd) + worker.slice(start, end) + String.fromCharCode(10) + 'globalThis.record = codeTaskRecord;', sandbox);
   return { record: sandbox.record, env: sandbox.env, rows };
 }
 
