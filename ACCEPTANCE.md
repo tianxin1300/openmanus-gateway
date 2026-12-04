@@ -2079,3 +2079,14 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - Run `47397012397` on SHA `b178584c291f61d8cdcf4f80190c7be5f2c8702f`: L1 had 914 tests, 899 passed and 15 failed. The failures were merge tests still submitting the pre-task-binding request shape without `task_id`; the current Workbench UI already sends `activeBranchRecord.task_id`, so these fixtures did not represent the live request contract.
 - Updated merge fixtures to carry the persisted task ID and owner/repo/ref checkpoint. Added an explicit unbound-legacy merge rejection test; taskless legacy discard remains separately scoped to the user's server-owned branch record. No frontend code change was required because the UI merge request already includes `task_id`.
 - Exact-head L1 revalidation is pending. No Build, installation, Preview, deployment or production operation ran.
+
+
+## 2026-12-05 — PR #399 Workbench tool-policy exact-SHA evidence
+
+- Code/test SHA: 58576ef1035a08d6e157b2f4ad5cd09308a9f166.
+- L1 Run [47412254123](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47412254123): **934/934 PASS, 0 failed**. Includes Wiki parent ownership FSP-051..055 and Feishu download origin/redirect FEISHU-TOOL-001/002.
+- L3 Run [47412719228](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47412719228): **PASS**. GitHub branch/PR lifecycle E2E and Workbench merge transaction E2E both passed; concurrent-base CAS conflict was rejected; temporary refs were cleaned; main SHA remained unchanged.
+- Earlier L3 Run [47412422554](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47412422554) failed due GitHub API HTTP 500 with incomplete JSON during disposable CAS ref setup. Full logs were inspected, all temporary refs were confirmed absent, and one bounded retry on the same SHA passed. Do not treat the first failed attempt as a code assertion failure or omit it from history.
+- L2: NOT_REQUIRED. L4: SKIPPED by change scope. Installation-freeze status passed. No dependency installation, Build, Preview deployment, Worker deployment, or production operation ran.
+- Dedicated L3 branch code/workbench-acceptance-phase1-20261128 was restored and verified at original SHA 7631a8a1655df2db804bdc7fa744bae9169ddf40.
+- **Important:** these results validate the listed code/test SHA only. Workbench hard-constraint item 3 remains OPEN due outstanding DNS rebinding/third-party provider egress proof, real isolated Worker runtime evidence, complete nested tool schema validation, and explicit separation of read-only repo browsing and the owner-confirmed legacy workflow path. PR #399 remains Draft/unmerged.
