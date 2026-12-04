@@ -10,6 +10,8 @@ const worker = fs.readFileSync(path.join(root, 'worker.js'), 'utf8');
 const runtimeTest = fs.readFileSync(path.join(root, 'tests/workbench-cloudflare-e2e.mjs'), 'utf8');
 
 test('Cloudflare runtime E2E binds both Durable Object namespaces used by Workbench locks', () => {
+  assert.match(workflow, /vars\.GLOBAL_INSTALLATION_FREEZE != 'false'/);
+  assert.match(workflow, /vars\.GLOBAL_INSTALLATION_FREEZE == 'false'/);
   assert.match(worker, /export class CodeClaimDO/);
   assert.match(worker, /export class CodeRunnerDO/);
   assert.match(wrapper, /import app, \{ CodeClaimDO, CodeRunnerDO \} from "\.\.\/worker\.js"/);
