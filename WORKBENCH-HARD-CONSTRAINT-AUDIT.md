@@ -825,3 +825,11 @@ Do not change the 2/10 + 8/10 count until the complete original item-3 acceptanc
 - Main's earlier note for branch head b2955737f4fec307bacc7ca887fe486733ea4b1f / Run 47383956951 is historical and does not cover the later approval/resource changes.
 - Latest code/test SHA before this merge was 1bb79749be402d4cab17a512ac4256078f405dce; Run 47384651827 passed all 879 L1 tests. L2/L3/L4 were not run in that workflow-dispatch fallback.
 - Re-run the PR event layered plan on the merged head to obtain current L1/L2/L3 evidence. Do not mark the third hard constraint closed based on the L1 fallback.
+
+
+### 2026-12-04 — Main evidence refresh reconciliation
+
+- Main advanced to 731273ff8dce249a0005edd47b56240377964f61 with a documentation refresh. This merge preserves the updated main handoff and records the PR #399 branch-specific progress without copying any stale PASS claim.
+- Run 47384651827 on code/test SHA 1bb79749be402d4cab17a512ac4256078f405dce executed 879 L1 tests and passed 879/879. It was a workflow_dispatch fallback with L2_FILES empty; L2, L3 and L4 were not run in that workflow.
+- Worker code subsequently added selected calendar-event and directory-user resource claims/gates. Those changes require a fresh PR-event layered run on the merged branch head; earlier L3 evidence on b295 is not claimed as current-head evidence.
+- Item 3 remains open: shared operation-aware policy across code* and FS_TOOLS, complete opaque-resource mapping, central outbound host/redirect policy, and isolated Worker-runtime bypass tests remain.

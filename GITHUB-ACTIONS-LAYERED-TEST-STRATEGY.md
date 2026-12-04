@@ -91,7 +91,7 @@ PR #431 本轮已定位到该类根因：test-project.yml 的 L2_NOT_REQUIRED �
 - PR #431 最终 SHA c8af12f2bf08a3f688b6e3a8e66e1656443dbda0 的 Run 47380737283 全部适用层级通过：L1/L2 PASS、L3 PASS、L4 按变更范围 SKIPPED；Build 未执行。PR #431 已合并，merge commit 736ba97b33f962ff1d9cafa81278e0626d8eb853。
 - PR #435 文档认知同步在最新 main 基线上由 Run 47381555179 验证：L1/L2 PASS、L3 PASS、L4 按纯文档变更范围 SKIPPED；该次 workflow 不含 Build。PR #435 已合并，merge commit ac7bea979fcad622737719603011524b4c313d4a。
 - PR #435 初次创建时，旧 main 版 test-project.yml 自动触发 Run 47379646458，其中执行了 npm run build。这是本轮误触发，不代表 Build 恢复授权；之后已合并 PR #431，当前 main 的 test-project.yml 已核实不包含 npm run build。后续禁止复用旧 workflow 或再次触发 Build。
-- PR #399 历史失败 Run 47368872814 对应旧 SHA e3e97bad，已被后续提交覆盖。分支已纳入 main 最新提交 e6f8f4f616ca0649a3b4a1ab7ca81b800161becc；代码测试 head 1bb79749be402d4cab17a512ac4256078f405dce 的 Run 47384651827 为 L1 879/879 PASS。该次是 workflow_dispatch fallback，L2/L3/L4 未运行；分支合入 main 后仍需针对最新完整 SHA 做 PR 事件分层验证。第三项工具策略审计仍未核销。
+- PR #399 最新代码测试 SHA 1bb79749be402d4cab17a512ac4256078f405dce 的 Run 47384651827：L1 879/879 PASS；该次 workflow_dispatch fallback 的 L2 文件列表为空，故 L2 NOT RUN，L3/L4 SKIPPED。之后仅有文档提交与 main 文档合并；本轮 Worker resource-policy 改动尚未获得当前完整 SHA 的 PR-event L1/L2/L3 证据。第三项工具策略审计仍未核销。
 - PR #403 当前 head 的 Run 47351840402 已成功；其旧 SHA 失败记录已被后续提交覆盖。PR #418 与 PR #415 已合并，旧红叉属于历史提交，不得重复重跑。
 
 历史失败 Run 保留为审计记录；是否仍是当前问题，只按当前 PR head 的新鲜证据判断。
