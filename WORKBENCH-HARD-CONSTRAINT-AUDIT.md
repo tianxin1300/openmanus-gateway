@@ -849,3 +849,9 @@ Do not change the 2/10 + 8/10 count until the complete original item-3 acceptanc
 - The evaluator combines operation allowlisting, access/mode constraints, common identity/session/task/repository/ref scope checks, and exact persisted resource-claim checks. Typed resources fail closed when type metadata is absent or mismatched.
 - FS_TOOLS keeps its established resource-specific denial reason codes while delegating the actual resource-claim match to the shared evaluator. Task-bound Workbench workflow requests require the server-validated task claim bound to exact repo/ref.
 - Added TOOL-POLICY-010/011 and updated TOOL-POLICY-009. Exact-head validation has not yet run; this is not a VERIFIED or item-3 closure event. Keep 2/10 verified and 8/10 in remediation. No Build/install/Preview/deployment was run.
+
+### 2026-12-05 — PR #399 first exact-head test findings and corrections
+
+- Exact-head Run `47390281184` on SHA `7f9cfc2de12f3837dd5d6100ae36379e07dc0e6b`: L1 executed 906 tests, 902 passed and 4 failed; L2 was NOT_REQUIRED. The complete failing test logs were inspected.
+- Root causes: (1) TASK-WORKFLOW-07 expected the former three-argument workflow-context call and was updated to assert explicit operation identifiers; (2) FSP-024 expected a literal `drive_file` claim despite the existing folder/file conditional and was corrected to assert the actual conditional; (3) FSP-042 used a source boundary preceding `fsTMinutes` and was corrected to the next function; (4) FSP-041 exposed that a user-supplied Feishu minute URL must bypass persisted-resource selection, so the evaluator now requires a persisted minute claim only when the URL is not the current user's message link.
+- These are focused compatibility/logic corrections based on full logs, not test suppression. The next exact-head L1/L2 run is pending. No Build, dependency installation, Preview, Worker deployment or production operation was run.
