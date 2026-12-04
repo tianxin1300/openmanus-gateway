@@ -664,3 +664,20 @@ No Cloudflare Gateway policy or VPC resource was created or changed in this task
 - L1 [Run 47444075975](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47444075975): **965/965 PASS, 0 failed**. The first run `47443942986` exposed five existing acceptance fixtures using placeholder base SHAs; logs confirmed the exact SHA validation was correct. Fixtures were corrected to valid 40-character SHAs before the passing run.
 - L2: `NOT_REQUIRED`; L3: not run; L4: `SKIPPED`. No install, Build, Preview, Worker deployment or production operation.
 - Item 3 remains OPEN: shared CODE_REPOS read scope is still global across authenticated users and requires a product decision (shared access vs per-user ACL); connection-time DNS/egress and Gateway/VPC evidence, provider-side screenshot-fetch assurance, and isolated Worker runtime bypass evidence remain outstanding.
+
+## 2026-12-05 — Per-user Workbench repository read ACL selected and implemented
+
+The product decision is **per-user repository isolation** (the user's option 2). This supersedes the earlier open decision and the historical description of global shared CODE_REPOS reads; those entries remain as historical snapshots, not current behavior.
+
+- CODE_OWNER can read every repository in the global CODE_REPOS allowlist.
+- Every other authenticated user is denied by default. Access requires an explicit owner-issued read ACL for the exact user and exact repository.
+- ACL records use the code:repo-acl:v1: KV namespace and are included in the hard-KV write-failure boundary. Read/write failures, malformed records, repo/user mismatches and unsupported permissions fail closed (503/403/400 as applicable).
+- PUT and DELETE /api/code/repo-acl are owner-only grant/revoke operations. Only read can be granted; repository write authority remains owner-only.
+- /api/code/repos and /api/code/projects expose only repositories readable by the authenticated user. File/tree reads, AI completion, project context, preferences, memory, branch current/diff, logs, runs, tasks and history enforce the same user/repository ACL. Direct codeGetFile and codeFileTree helpers enforce it too.
+- The tree endpoint now preserves ACL 403/503 statuses instead of flattening them to 400.
+- TSP-042..048 cover owner access, non-owner default deny, exact user+repo grant/revoke, KV outage and malformed-record fail-closed behavior, direct helper denial before GitHub network calls, and route/helper wiring.
+- Exact tested code/test SHA: 9114fa5fa48713f984015359bf2635297d4e816c.
+- L1 Run 47447906200: **972/972 PASS, 0 failed, 0 skipped** on that exact SHA. TSP-042..048 are tests 848–854 in the run log.
+- L2: NOT_REQUIRED. L3: SKIPPED (not run). L4: SKIPPED. No dependency installation, Build, Preview, Worker deployment or production operation.
+- Current PR #399 head at this evidence point is 9114fa5fa48713f984015359bf2635297d4e816c; it remains Draft and unmerged.
+- This closes the repository read-scope product decision and the local ACL implementation/test gate only. Workbench hard-constraint item 3 remains OPEN pending connection-time DNS/egress and Gateway/VPC evidence, independent screenshot-provider fetch assurance, and real isolated Worker runtime bypass evidence.
