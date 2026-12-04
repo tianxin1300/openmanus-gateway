@@ -16,15 +16,15 @@ test('EGRESS-001: screenshot endpoint fails closed before contacting third-party
 });
 
 function loadReadPage(stubs = {}) {
-  const helper = sliceBetween('async function rpEgressFetch(', '\\nconst CODE_SEARCH_EVIDENCE_TTL');
-  const source = sliceBetween('const RP_LOGIN =', '\\n// ---------- v61');
+  const helper = sliceBetween('async function rpEgressFetch(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const source = sliceBetween('const RP_LOGIN =', '\n// ---------- v61');
   const sandbox = {
     URL, String, Number, RegExp, Array, Set, Promise,
     RP_MAX: 1000, T: () => undefined,
     rpHtml: raw => ({ title: '', desc: '', body: String(raw) }),
     fetch: stubs.fetch || (async () => { throw new Error('global fetch must not be used for arbitrary URLs'); })
   };
-  vm.runInNewContext(helper + '\\n' + source + '\\nglobalThis.readPage = readPage;', sandbox);
+  vm.runInNewContext(helper + '\n' + source + '\nglobalThis.readPage = readPage;', sandbox);
   return sandbox.readPage;
 }
 
