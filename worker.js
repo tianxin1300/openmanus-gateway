@@ -2171,7 +2171,7 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   try { old = await env.KV.get(key, "json"); } catch { return null; }
   if (old == null) old = {};
   if (typeof old !== "object" || Array.isArray(old)) return null;
-  let { event, run_record, checkpoint, checkpoint_files, task_manifest, verification_result, delivery_evidence, ...fields } = patch || {};
+  let { actor_type, event, run_record, checkpoint, checkpoint_files, task_manifest, verification_result, delivery_evidence, ...fields } = patch || {};
   const runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
   const incomingCorrelation = fields.correlation_id == null ? "" : codeCorrelationId(fields.correlation_id);
   if (fields.correlation_id != null && !incomingCorrelation) return null;
@@ -2265,7 +2265,7 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
       schema_version: 1,
       event_id: eventId,
       timestamp,
-      actor: { type: "user", id: String(user || "").slice(0, 120) },
+      actor: (() => { const type = ["user", "agent", "system", "tool"].includes(actor_type) ? actor_type : run_record ? "system" : "user"; const id = type === "agent" ? String(agentRunId || event.agent_run_id || "agent").slice(0, 120) : type === "system" ? "github-actions" : type === "tool" ? String(event.tool_id || "tool").slice(0, 120) : String(user || "").slice(0, 120); return { type, id }; })(),
       action,
       project_id: scope,
       task_id: taskId,
@@ -3486,10 +3486,10 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   const sys = codeEditRules(proj) + preferencePrompt + "\n\n【只读联网检索工具】需要最新外部资料时，只输出一行 NEED_SEARCH: 搜索问题。系统只调用现有只读 Search Pool，最多两次；不接受指定连接器或 URL。来源必须是 HTTPS 且可读取原文，证据只保存在当前用户/项目/任务隔离的私有 KV 中。收到结果后再继续分析；最终修改说明必须引用实际使用的来源 URL。", buildUser = (extra, note) => bg + "需求（最新一句）：" + req + "\n\n【项目全景文件：" + overview.path + "】\n" + overview.content + "\n\n【相关片段】\n" + Object.keys(files).map((p) => codeShow(p, files[p], codePick(files[p], codeKeywords(kwText, extra), 16000))).join("\n") + (note || "");
   let extra = [], msgs = [{ role: "system", content: sys }, { role: "user", content: buildUser(extra) }], good = [], last = null, model = "", more = 0, fixes = 0, nudges = 0, searchCount = 0, searchEntries = [], searchCitations = "", res = { done: [], errs: [], out: files };
   for (let call = 0; call < 7; call++) {
-    const modelIntent = await codeTaskRecord(env, user, scopeRepo, taskId, { event: { type: "model_call_started", action: "model.call.started", agent_run_id: agentRunId, call_index: call + 1 } });
+    const modelIntent = await codeTaskRecord(env, user, scopeRepo, taskId, { actor_type: "agent", event: { type: "model_call_started", action: "model.call.started", agent_run_id: agentRunId, call_index: call + 1 } });
     if (!modelIntent) return { ok: false, task_id: taskId, reply: "❌ 模型调用审计意图未能持久化，已停止调用模型。" };
     const r = await codeLLM(env, msgs, deadline - Date.now());
-    const modelRecorded = await codeTaskRecord(env, user, scopeRepo, taskId, { event: { type: "model_call_completed", action: "model.call.completed", agent_run_id: agentRunId, call_index: call + 1, model: String(r && r.from || "").slice(0, 120), providers_tried: Array.isArray(r && r.tried) ? r.tried.map(value => String(value).slice(0, 80)).slice(0, 12) : [], result: r && r.text ? "success" : "failure" } });
+    const modelRecorded = await codeTaskRecord(env, user, scopeRepo, taskId, { actor_type: "agent", event: { type: "model_call_completed", action: "model.call.completed", agent_run_id: agentRunId, call_index: call + 1, model: String(r && r.from || "").slice(0, 120), providers_tried: Array.isArray(r && r.tried) ? r.tried.map(value => String(value).slice(0, 80)).slice(0, 12) : [], result: r && r.text ? "success" : "failure" } });
     if (!modelRecorded) return { ok: false, task_id: taskId, reply: "❌ 模型调用结果审计未能持久化；结果状态不确定，已停止后续步骤。" };
     if (!r.text) return { ok: false, task_id: taskId, reply: "❌ 代码模型都没接上：" + (r.tried.join("；") || "没有可用的 OPENROUTER_KEYS / GROQ_KEYS") };
     model = r.from; last = r.text;
