@@ -70,7 +70,7 @@ The following changes are now present in Worker source on this branch:
 
 ## Added regression coverage
 
-`tests/workbench-tool-scope-policy.test.cjs` now contains TSP-001 through TSP-020. The cases cover task/repo/ref binding, fail-closed missing records, GitHub host/repo allowlists, redirect policy, immutable checkpoint paths, and side-effect counters for verification, reject-file, preview, and auto-debug entry points. The positive verification control confirms a valid task reaches the expected lock and GitHub dispatch exactly once.
+`tests/workbench-tool-scope-policy.test.cjs` now contains TSP-001 through TSP-021. The cases cover task/repo/ref binding, fail-closed missing records, GitHub host/repo allowlists, redirect policy, immutable checkpoint paths, and side-effect counters for verification, reject-file, preview, and auto-debug entry points. The positive verification control confirms a valid task reaches the expected lock and GitHub dispatch exactly once.
 
 ## Current evidence and limitations
 
@@ -79,3 +79,26 @@ The following changes are now present in Worker source on this branch:
 - Isolated Cloudflare Worker deployment Run `47111538839` was blocked before Worker provisioning by Cloudflare error `10067`: the account has reached the Workers Free limit of 100 Durable Object namespaces. The cleanup step ran; no retry or namespace deletion was attempted.
 - Local source-extracted handler tests are not a substitute for a real Cloudflare Worker deployment. The Worker-runtime bypass matrix therefore remains pending until namespace capacity is available or an existing isolated namespace can be safely reused.
 - Hard-constraint item 3 remains **整改中 / not closed**. PR #385 remains completed history; PR #399 is a distinct follow-up and must not be merged until the latest full test/preview evidence and the remaining Worker-runtime limitation are explicitly resolved or accepted.
+
+
+## 2026-12-04 implementation slice — FS_TOOLS execution-scope gate
+
+Implemented on this isolated branch (not merged):
+
+- Worker commit: ea8468dc7f868d365fc161f5799e6999f1321223.
+- Test commit: 69bc4aaafd864a06386a2cff893b2f9f1bc94189.
+- fsToolPolicyCheck(tool, args, cx, mode) now combines the existing exact tool-registration / declared-argument gate with a server-created execution scope.
+- Both execution paths use the evaluator: fsAgentExec() uses user_task; the direct feishuAgentPlan() path uses a separate authenticated admin_readonly scope and rejects write/dangerous tools.
+- Web chat no longer trusts caller-provided who or open_id. The principal is the authenticated account; a Feishu open_id is used only when lookup-user confirms the persisted account binding.
+- Feishu event execution binds the policy principal to the event-derived open_id and the exact chat/task/pending/turn keys. Missing identity or mismatched keys fail closed.
+- Added FSP-001 through FSP-014 source-extracted tests for valid scopes, missing/mismatched principal/session, unbound Feishu identity, admin read-only restrictions, unknown identity arguments, runner side-effect counters, and direct plan-path coverage.
+
+## Remaining closure gaps after this slice
+
+- This is not a full closure of hard-constraint item 3. Workbench code* execution surfaces and FS_TOOLS now have stronger independent gates, but the operation-specific policy contract is not yet unified across them.
+- Resource-level authorization still needs proof for opaque Feishu file/document/calendar/table identifiers; a task/session identity binding alone does not prove that a model-supplied resource token belongs to the authenticated principal or current task.
+- Outbound network policy still needs an explicit, centrally auditable allowlist/redirect rule at each external request boundary used by FS_TOOLS. The fixed Feishu API helpers and search-source policy must be mapped and verified rather than inferred from tool names.
+- Local source-extracted tests have been added but have not been run in this turn. No Actions, Build, install, Preview, Worker deployment, or production operation was triggered.
+- Real Worker runtime bypass validation remains pending/blocked by the previously recorded Cloudflare Durable Object namespace limit (error 10067); no new remote evidence is claimed.
+
+The hard-constraint audit item remains 整改中 / not closed.
