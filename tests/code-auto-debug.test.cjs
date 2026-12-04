@@ -69,7 +69,7 @@ test('P2-CONTEXT-003: every code project task persists and injects PROJECT_CONTE
   const start = worker.indexOf('async function codeProject(');
   const end = worker.indexOf('async function codeConfirm(', start);
   const project = worker.slice(start, end);
-  assert.match(project, /codeProjectOverview\(env, proj\.repo, branch, tree\)/);
+  assert.match(project, /codeProjectOverview\(env, proj\.repo, branch, tree, codeGetFile, user\)/);
   assert.match(project, /env\.KV\.put\("code:project-context:"/);
   assert.match(project, /【项目全景文件：" \+ overview\.path \+ "】/);
   assert.match(project, /overview\.content/);
