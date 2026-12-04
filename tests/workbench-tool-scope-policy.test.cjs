@@ -1454,7 +1454,7 @@ test('TSP-037: pending force-clear cannot delete a branch without the exact pers
     checkpoint: { version: 1, branch: pending.branch, base_ref: 'main', base_sha: pending.baseCommit, files: { 'worker.js': { base_blob_sha: 'b'.repeat(40) } } }
   };
   let policyCalls = 0, deleteCalls = 0, claimCalls = [];
-  let loadedRecord = validRecord, readFails = false;
+  let loadedRecord = validRecord, readFails = false, policyAllowed = true, legacyPolicyAllowed = false, legacyPolicyCalls = 0;
   const sandbox = {
     String, Object, Array, Date, JSON, RegExp, Set, Number,
     codePendingRepo: (_env, repo) => repo === 'owner/repo' ? 'owner/repo' : '',
@@ -1467,8 +1467,8 @@ test('TSP-037: pending force-clear cannot delete a branch without the exact pers
     codeTaskManifestNormalize: value => value && value.version === 1 && Array.isArray(value.allowed_paths) ? value : null,
     codeTaskManifestAllowsPath: (value, path) => !!value && value.allowed_paths.includes(path),
     codePathOk: path => typeof path === 'string' && !!path && !path.startsWith('/') && !path.split('/').some(part => !part || part === '.' || part === '..'),
-    codeWorkbenchPolicyEvaluate: input => { policyCalls++; assert.equal(input.operation, 'workbench.branch.discard'); return { ok: true }; },
-    workbenchPolicyDecision: () => ({ ok: true }),
+    codeWorkbenchPolicyEvaluate: input => { policyCalls++; assert.equal(input.operation, 'workbench.branch.discard'); return policyAllowed ? { ok: true } : { ok: false, reason: 'simulated policy deny' }; },
+    workbenchPolicyDecision: () => { legacyPolicyCalls++; return legacyPolicyAllowed ? { ok: true } : { ok: false, reason: 'legacy policy deny' }; },
     codeClaimState: async () => ({ ok: true, pending, version: 1 }),
     codeClaimCall: async (_env, _user, _repo, action) => { claimCalls.push(action); return { ok: true }; },
     codeDeleteBranch: async () => { deleteCalls++; return { ok: true }; }
@@ -1493,6 +1493,29 @@ test('TSP-037: pending force-clear cannot delete a branch without the exact pers
   assert.equal(claimCalls.length, 0);
 
   readFails = false;
+  const badPathPending = { ...pending, edits: [{ path: 'secrets.txt' }] };
+  const outOfScope = await sandbox.discardPending(env, 'user-1', 'owner/repo', badPathPending);
+  assert.equal(outOfScope.ok, false);
+  assert.equal(outOfScope.status, 403);
+  assert.equal(deleteCalls, 0);
+  assert.equal(claimCalls.length, 0);
+
+  policyAllowed = false;
+  const policyDenied = await sandbox.discardPending(env, 'user-1', 'owner/repo', pending);
+  assert.equal(policyDenied.ok, false);
+  assert.equal(policyDenied.status, 403);
+  assert.equal(deleteCalls, 0);
+  assert.equal(claimCalls.length, 0);
+  policyAllowed = true;
+
+  const legacyPending = { ...pending, task_id: '' };
+  const legacyDenied = await sandbox.discardPending(env, 'user-1', 'owner/repo', legacyPending);
+  assert.equal(legacyDenied.ok, false);
+  assert.equal(legacyDenied.status, 403);
+  assert.equal(legacyPolicyCalls, 1);
+  assert.equal(deleteCalls, 0);
+  assert.equal(claimCalls.length, 0);
+
   const accepted = await sandbox.discardPending(env, 'user-1', 'owner/repo', pending);
   assert.equal(accepted.ok, true);
   assert.equal(policyCalls, 1);
