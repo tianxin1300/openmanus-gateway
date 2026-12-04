@@ -422,6 +422,7 @@ test('P2-PERM-015: legacy pending rejection and empty acceptance cannot delete a
   const pending = { id: 'pending-1', version: 3, project: '聚合体', repo: 'owner/repo', branch: 'code/task', baseBranch: 'main', edits: [{ path: 'src/app.js' }] };
   const confirm = load(sourceOf('async function codeConfirm(', 'async function codeChatEntry('), 'codeConfirm', {
     codePendingRepo: () => 'owner/repo',
+    codeRepoReadAccess: async () => ({ ok: true }),
     codePendingLoad: async () => pending,
     codeDeleteConfirmation: policy.codeDeleteConfirmation,
     codeClaimCall: async (_env, _user, _repo, action, body) => {
