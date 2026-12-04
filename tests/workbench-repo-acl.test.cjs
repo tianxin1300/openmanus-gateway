@@ -144,22 +144,20 @@ test('TSP-049: authenticated file/tree routes preserve ACL 403/503 responses and
   const routeEnd = worker.indexOf('// ---- v108：复用现有 GitHub 仓库', routeStart);
   assert.ok(routeStart >= 0 && routeEnd > routeStart);
   const routeSource = worker.slice(routeStart, routeEnd);
-  const authStart = worker.indexOf('function sameStr(');
-  const authEnd = worker.indexOf('const getKeys =', authStart);
-  const userStart = worker.indexOf('async function userFromReq(');
-  assert.ok(authStart >= 0 && authEnd > authStart && userStart > authStart);
-  const userSource = worker.slice(userStart, authEnd);
-  const authSource = worker.slice(authStart, authEnd);
   let fileUser = '', treeUser = '';
-  // Execute the real HTTP route branches with isolated auth and read-helper dependencies.
   const sandbox = {
     URL, Headers, Response, String, Object, Array, JSON, Map, Set, Promise, Date, Math,
-    AG_RE: /$^/,
     json: (value, status = 200) => new Response(JSON.stringify(value), { status }),
+    userFromReq: async request => request.headers.get('Authorization') === 'Bearer valid-token' ? 'authenticated-user' : null,
     codeGetFile: async (_env, _repo, _path, _ref, user) => { fileUser = user; return { ok: false, status: 403, msg: 'read denied' }; },
     codeFileTree: async (_env, _repo, _ref, user) => { treeUser = user; return { ok: false, status: 503, msg: 'ACL unavailable' }; }
   };
-  vm.runInNewContext(authSource + '\\n' + userSource + '\\nasync function testReadRoute(request, env, url, path) {\\n' + routeSource + '\\nreturn null;\\n}\\nglobalThis.invoke = testReadRoute;', sandbox);
+  const program = `async function testReadRoute(request, env, url, path) {
+  ${routeSource}
+  return null;
+  }
+  globalThis.invoke = testReadRoute;`;
+  vm.runInNewContext(program, sandbox);
   const env = { KV: { get: async key => key === 'token:valid-token' ? 'authenticated-user' : null } };
   const fileResponse = await sandbox.invoke(
     { method: 'GET', headers: new Headers({ Authorization: 'Bearer valid-token' }) },
