@@ -2173,14 +2173,31 @@ function workbenchPolicyScopeResolve(input = {}) {
   if (mode === "user_task" && !["web_chat", "feishu", "workbench_code"].includes(channel)) return { ok: false, reason: "unsupported_policy_channel" };
   return { ok: true, scope: { version: 1, mode, channel, principal, session, taskKey, access, repo: input.repo == null ? "" : String(input.repo), ref: input.ref == null ? "" : String(input.ref) } };
 }
+const WORKBENCH_POLICY_OPERATIONS = Object.freeze({
+  "workbench.workflow.verify": "write",
+  "workbench.workflow.deploy": "write",
+  "workbench.workflow.both": "write",
+  "workbench.branch.create": "write",
+  "workbench.branch.reject_file": "write",
+  "workbench.branch.save_file": "write",
+  "workbench.branch.preview": "write",
+  "workbench.branch.discard": "write",
+  "workbench.branch.merge": "write",
+  "workbench.rollback": "write",
+  "workbench.auto_debug.repair": "write",
+  "workbench.auto_debug.rollback": "write",
+  "workbench.confirm.accept": "write",
+  "workbench.confirm.discard": "write",
+  "workbench.code.complete": "read"
+});
 function workbenchPolicyDecision(input = {}) {
   const operation = String(input.operation || "").trim();
-  const isWorkflow = /^workbench\.workflow\.(verify|deploy|both)$/.test(operation);
-  const isFsTool = /^fs_tools\.[a-z][a-z0-9_]{0,79}$/.test(operation);
-  if (!isWorkflow && !isFsTool) return { ok: false, reason: "unsupported_policy_operation" };
+  const isWorkbenchAction = Object.prototype.hasOwnProperty.call(WORKBENCH_POLICY_OPERATIONS, operation);
+  const isFsTool = /^fs_tools\\.[a-z][a-z0-9_]{0,79}$/.test(operation);
+  if (!isWorkbenchAction && !isFsTool) return { ok: false, reason: "unsupported_policy_operation" };
   const mode = String(input.mode || "");
   const access = input.access === "write" ? "write" : "read";
-  if (isWorkflow && (mode !== "user_task" || access !== "write")) return { ok: false, reason: "workflow_operation_requires_user_write_scope" };
+  if (isWorkbenchAction && (mode !== "user_task" || WORKBENCH_POLICY_OPERATIONS[operation] !== access)) return { ok: false, reason: "workbench_operation_scope_or_access_mismatch" };
   if (isFsTool && mode === "admin_readonly" && access !== "read") return { ok: false, reason: "admin_policy_read_only" };
   const scopeDecision = workbenchPolicyScopeResolve(input);
   if (!scopeDecision.ok) return scopeDecision;
@@ -2197,6 +2214,42 @@ function workbenchPolicyDecision(input = {}) {
 function codeTaskManifestAllowsPath(manifest, path) {
   const normalized = codeTaskManifestNormalize(manifest), target = String(path || "");
   return !!normalized && codePathOk(target) && !codePathProtected(target) && normalized.allowed_paths.includes(target);
+}
+function codeWorkbenchPolicyEvaluate(input = {}) {
+  const operation = String(input.operation || "");
+  const repo = String(input.repo || "").trim().toLowerCase();
+  const ref = String(input.ref || "").trim();
+  const user = String(input.user || "").trim();
+  const taskId = codeTaskId(input.taskId);
+  const taskRecord = input.taskRecord && typeof input.taskRecord === "object" ? input.taskRecord : null;
+  const manifest = codeTaskManifestNormalize(input.manifest || (taskRecord && taskRecord.task_manifest));
+  if (!repo || !ref || !user || !taskId || !manifest) return { ok: false, reason: "workbench_task_scope_incomplete" };
+  if (input.allowUnpersistedTask && operation !== "workbench.branch.create") return { ok: false, reason: "unpersisted_task_not_allowed_for_operation" };
+  let claimPaths = manifest.allowed_paths.slice();
+  if (!input.allowUnpersistedTask) {
+    const checkpoint = taskRecord && taskRecord.checkpoint;
+    if (!taskRecord || String(taskRecord.owner_user || "") !== user ||
+        String(taskRecord.repo || "").trim().toLowerCase() !== repo || String(taskRecord.task_id || "") !== taskId ||
+        !checkpoint || Number(checkpoint.version) !== 1 || String(checkpoint.branch || "") !== ref ||
+        String(checkpoint.base_ref || "") !== manifest.base_ref || !/^[0-9a-f]{40}$/i.test(String(checkpoint.base_sha || ""))) {
+      return { ok: false, reason: "workbench_task_record_binding_mismatch" };
+    }
+    claimPaths = Object.keys(checkpoint.files || {});
+  }
+  const paths = [...new Set((Array.isArray(input.paths) ? input.paths : []).map(value => String(value || "")))];
+  if (paths.some(path => !path || !codePathOk(path) || !codeTaskManifestAllowsPath(manifest, path) || !claimPaths.includes(path))) {
+    return { ok: false, reason: "workbench_path_not_selected_in_task" };
+  }
+  const taskClaim = { kind: "workbench_task", token: taskId, type: repo + "@" + ref };
+  const resourceClaims = [taskClaim, ...claimPaths.map(path => ({ kind: "workbench_path", token: path, type: "file" }))];
+  const requiredResources = [taskClaim, ...paths.map(path => ({ kind: "workbench_path", token: path, type: "file" }))];
+  const session = "code:" + repo + ":" + ref;
+  return workbenchPolicyDecision({
+    operation, mode: "user_task", channel: "workbench_code", principal: user,
+    session, taskKey: taskId, expectedPrincipal: user, expectedSession: session,
+    expectedTaskKey: taskId, repo, expectedRepo: repo, ref, expectedRef: ref,
+    access: input.access === "read" ? "read" : "write", resourceClaims, requiredResources
+  });
 }
 function codeTaskMatches(storedTaskId, suppliedTaskId) {
   const rawStored = String(storedTaskId || "").trim();
