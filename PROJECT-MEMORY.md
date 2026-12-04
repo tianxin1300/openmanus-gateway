@@ -594,3 +594,17 @@ No Cloudflare Gateway policy or VPC resource was created or changed in this task
 `CODE_REPOS` is currently a global allowlist. Any authenticated registered account can read the allowlisted repository through the repo-level read endpoints and can initiate its own task-scoped Workbench flow. This is a shared-workspace policy, not per-user repository ACL. Because account registration is enabled, this must be an explicit product/security acceptance if allowlisted repositories are private; otherwise a per-user repository membership policy is required. Do not silently describe this as tenant-isolated read access.
 
 **Workbench hard-constraint item 3 remains OPEN.** The current code/L1/L3 evidence does not close account-side Gateway policy, real Worker runtime bypass evidence, screenshot provider assurance, or the shared-repository access decision. Keep PR #399 Draft/unmerged.
+
+
+## 2026-12-05 — Workbench branch authorization-store fail-closed regression
+
+- Code fix commit: `a76e16ce942f63b73c3ad8f08057b24d15e8ebc9`.
+- Test harness correction commit: `534dd53a6a97c6edf28d477ad289318d827b8472`.
+- Current tested PR head: `534dd53a6a97c6edf28d477ad289318d827b8472`.
+- Finding: `codeWorkbenchBranchCreateUnlocked()` treated a failed read of the per-user/repository branch authorization record as if no branch record existed, potentially allowing branch creation to proceed without knowing the existing task binding. `codeWorkbenchBranchCurrent()` made the same error-to-absence conversion.
+- Fix: both resolvers now return HTTP 503 on KV read failure and reject malformed non-object/array records. The branch-create path performs no GitHub branch inspection/creation after a failed authorization-record read.
+- Regression tests: `TSP-035` proves branch creation stops before GitHub side effects on KV read failure; `TSP-036` distinguishes KV outage, malformed record and a genuinely absent record.
+- Initial L1 run `47440770834` on `66aa8cb509b76bf5dc9d22b7e36ed4ef03a5c602` failed 2/960 because the newly added test harness used an incorrectly escaped source-boundary delimiter. Complete logs were inspected; this was a test-harness defect, not a product assertion failure. The delimiter was corrected in `534dd53a6a97c6edf28d477ad289318d827b8472`.
+- L1 [Run 47440893572](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47440893572): **960/960 PASS, 0 failed** on the exact current head.
+- L2: `NOT_REQUIRED`. L3: not run for this change. L4: `SKIPPED`; no dependency installation, Build, Preview, Worker deployment or production operation.
+- Workbench hard-constraint item 3 remains OPEN. This closes only the identified branch-authorization KV error-to-absence gap; it does not close connection-time DNS rebinding/egress, provider-side screenshot fetch assurance, real isolated Worker runtime bypass evidence, or the shared-repository read-scope decision. PR #399 remains Draft and unmerged.
