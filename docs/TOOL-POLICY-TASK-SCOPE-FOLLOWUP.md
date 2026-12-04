@@ -279,3 +279,10 @@ Latest exact code/test evidence remains Run `47407300977` on SHA `7631a8a1655df2
 - The resolver now returns HTTP 503 on branch-record KV read failure and rejects malformed non-object records. It never silently downgrades a policy-store outage into legacy authorization.
 - Added `TSP-030`, which injects a KV read failure and asserts the resolver denies before returning a workflow context.
 - This is a local contract regression test; Actions validation for the exact current head is still pending. No runtime or remote Worker PASS is claimed.
+
+
+### 2026-12-05 — reject malformed persisted Workbench branch bindings
+
+- Extended the branch-record fail-closed handling: a persisted non-empty `task_id` that does not satisfy the task ID contract, or a persisted branch ref that fails the ref contract, now returns HTTP 503 rather than falling through to the legacy owner-confirmed workflow path.
+- Added `TSP-031` for a malformed stored task identity. Together with `TSP-030`, this covers policy-store read failure and malformed identity data at the Workbench workflow-context boundary.
+- Implementation/test commits: `fda601488cac9551cedc30b6f0df5dbb2fa36d6d` and `14193600a36615a35b19a9d2708e6ee5c9bbcde4`. These are not yet Actions-validated; do not report PASS.
