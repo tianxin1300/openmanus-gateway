@@ -39,7 +39,7 @@ test('P2-OVERVIEW-001: project overview reads the complete safe file tree and ex
       if (file === 'README.md') return { ok: true, exists: true, text: '# App\n\nA workflow automation service for project delivery.' };
       if (file === 'package.json') return { ok: true, exists: true, text: '{"name":"app","description":"A project delivery service","scripts":{"test":"node --test","build":"node build.js"},"dependencies":{"hono":"^4.0.0"}}' };
       return { ok: true, exists: false };
-    }
+    }, 'owner'
   );
   assert.equal(result.ok, true);
   assert.equal(result.fileCount, 5);
@@ -63,7 +63,7 @@ test('P2-OVERVIEW-003: oversized project trees fail closed instead of giving Age
   const files = Array.from({ length: 1800 }, (_, i) => 'src/generated/module-' + i + '.js');
   const result = await api.codeProjectOverview(
     { CODE_REPOS: 'owner/app' }, 'owner/app', 'main', { ok: true, files },
-    async () => ({ ok: true, exists: false })
+    async () => ({ ok: true, exists: false }), 'owner'
   );
   assert.equal(result.ok, false);
   assert.match(result.msg, /安全上下文上限/);
@@ -74,7 +74,7 @@ test('P2-OVERVIEW-007: incomplete GitHub trees fail closed before any documentat
   let reads = 0;
   const result = await api.codeProjectOverview(
     { CODE_REPOS: 'owner/app' }, 'owner/app', 'main', { ok: true, files: ['README.md'], truncated: true },
-    async () => { reads++; return { ok: true, exists: true, text: 'not complete' }; }
+    async () => { reads++; return { ok: true, exists: true, text: 'not complete' }; }, 'owner'
   );
   assert.equal(result.ok, false);
   assert.match(result.msg, /文件树不完整/);
@@ -86,7 +86,7 @@ test('P2-OVERVIEW-004: repositories outside CODE_REPOS are denied before reading
   let reads = 0;
   const result = await api.codeProjectOverview(
     { CODE_REPOS: 'owner/allowed' }, 'owner/denied', 'main', { ok: true, files: ['README.md'] },
-    async () => { reads++; return { ok: true, exists: true, text: 'not allowed' }; }
+    async () => { reads++; return { ok: true, exists: true, text: 'not allowed' }; }, 'owner'
   );
   assert.equal(result.ok, false);
   assert.equal(reads, 0);
