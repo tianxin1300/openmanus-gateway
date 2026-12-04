@@ -20,17 +20,27 @@ test('consumer workflows restore a shared prepared cache and never install brows
   for (const [label, source] of [['test-project', testProject], ['branch-preview', branchPreview]]) {
     assert.ok(source.includes('uses: ./.github/actions/installation-cache'),
       label + ' must restore the prepared installation environment instead of installing');
-    assert.ok(source.includes('playwright: "true"'),
-      label + ' must request the prepared Playwright browser cache');
     assert.doesNotMatch(source, /npx --yes/, label + ' must not implicitly install packages through npx');
     assert.doesNotMatch(source, /playwright install(-deps)?/, label + ' must not install browsers or OS dependencies');
     assert.doesNotMatch(source, /npm install/, label + ' must not install packages');
   }
 
+  // The main-branch fast path needs no browser or deployment tooling. PR E2E
+  // keeps the full prepared environment, and the standalone preview consumes it.
+  assert.ok(testProject.includes("wrangler: ${{ github.event_name == 'pull_request' }}"));
+  assert.ok(testProject.includes("playwright: ${{ github.event_name == 'pull_request' }}"));
+  assert.ok(branchPreview.includes('playwright: "true"'));
+  assert.doesNotMatch(testProject, /Dispatch branch preview workflow via GitHub API/,
+    'test-project must not fan out a duplicate Pages preview workflow');
+  for (const retained of ['npm test', 'npm run build', 'Playwright UI E2E · Chromium · iPhone 14',
+    'Playwright UI E2E · WebKit · iPhone 13 Pro', 'Playwright UI E2E · WebKit · iPad 9th generation']) {
+    assert.ok(testProject.includes(retained), 'existing validation coverage must remain: ' + retained);
+  }
+
   // Cache keys are defined once in the shared action so every consumer stays aligned.
-  assert.match(action, /installation-node22-\$\{\{ runner\.os \}\}-\$\{\{ hashFiles\('package-lock\.json'\) \}\}-playwright-1\.56\.1-wrangler-4\.135\.0/);
+  assert.match(action, /installation-node22-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\$\{\{ hashFiles\('package-lock\.json'\) \}\}-playwright-1\.56\.1-wrangler-4\.135\.0/);
   assert.match(action, /installation-playwright-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-1\.56\.1-chromium-webkit-v1/);
-  assert.match(action, /BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: prepared Node tooling cache is missing/);
+  assert.match(action, /BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: prepared Wrangler cache is missing/);
   assert.match(action, /BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: prepared Playwright browser cache is incomplete/);
 
   // Only the authorized preparation workflow may install, and only on a cache miss.
