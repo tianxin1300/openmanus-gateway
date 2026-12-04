@@ -774,7 +774,7 @@ test('FSP-015: wiki page creation requires a space ID from the server-side list 
   const { check, tool, cx } = loadFsToolPolicy();
   tool.name = 'create_wiki_page';
   tool.params = 'space_id: id; title: title; content: body';
-  const args = { space_id: '123456', title: 'note', content: 'body' };
+  const args = { space_id: '123456', title: 'note', content: 'body', space_name: 'Knowledge Base' };
   assert.equal(check(tool, args, cx).reason, 'wiki_space_not_selected_from_server_snapshot');
   cx.resourceRefs = [{ kind: 'wiki_space', token: '123456', type: 'wiki_space' }];
   assert.equal(check(tool, args, cx).ok, true);
@@ -906,9 +906,9 @@ test('FSP-025: calendar event deletion requires an event selected by the current
 test('FSP-026: group membership cannot use an arbitrary model-supplied open_id', () => {
   const { check, tool, cx } = loadFsToolPolicy();
   tool.name = 'add_to_group'; tool.params = 'chat: group; chat_id: group id; members: ids';
-  assert.equal(check(tool, { members: ['ou_attacker'] }, cx).reason, 'group_member_not_selected_from_server_directory');
+  assert.equal(check(tool, { chat: 'group', members: ['ou_attacker'] }, cx).reason, 'group_member_not_selected_from_server_directory');
   cx.resourceRefs = [{ kind: 'feishu_user', token: 'ou_selected', type: 'open_id' }];
-  assert.equal(check(tool, { members: ['ou_selected'] }, cx).ok, true);
+  assert.equal(check(tool, { chat: 'group', members: ['ou_selected'] }, cx).ok, true);
 });
 
 test('FSP-028: Feishu API URLs are restricted to official HTTPS origins and open-apis paths', () => {
@@ -1073,9 +1073,9 @@ test('FSP-037: adding members to a name-resolved group persists the resolved cha
 test('FSP-038: upload to a selected Drive folder requires a folder resource claim', () => {
   const { check, tool, cx } = loadFsToolPolicy();
   tool.name = 'upload_drive_file'; tool.params = 'folder_token: folder; name: file name';
-  assert.equal(check(tool, { folder_token: 'folder-foreign' }, cx).reason, 'drive_folder_not_selected_from_current_session');
+  assert.equal(check(tool, { folder_token: 'folder-foreign', name: 'report.txt', content: 'body' }, cx).reason, 'drive_folder_not_selected_from_current_session');
   cx.resourceRefs = [{ kind: 'drive_folder', token: 'folder-selected', type: 'folder' }];
-  assert.equal(check(tool, { folder_token: 'folder-selected' }, cx).ok, true);
+  assert.equal(check(tool, { folder_token: 'folder-selected', name: 'report.txt', content: 'body' }, cx).ok, true);
 });
 
 test('FSP-039: Drive search results distinguish folders from files for resource policy', () => {
@@ -1241,7 +1241,7 @@ test('FSP-051: creating a Wiki page under a parent requires a server-selected no
   tool.params = 'space_id: space; title: title; content: body; parent_node_token: parent';
   cx.resourceRefs = [{ kind: 'wiki_space', token: 'space-12345', type: 'wiki_space' }];
   const result = check(tool, {
-    space_id: 'space-12345', title: 'Child page', content: 'body', parent_node_token: 'parent-1'
+    space_id: 'space-12345', title: 'Child page', content: 'body', space_name: 'Knowledge Base', parent_node_token: 'parent-1'
   }, cx);
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'wiki_parent_not_selected_from_same_space');
@@ -1256,7 +1256,7 @@ test('FSP-052: a Wiki parent claim from another space cannot authorize page crea
     { kind: 'wiki_node', token: 'parent-1', type: 'other-space-67890' }
   ];
   const result = check(tool, {
-    space_id: 'space-12345', title: 'Child page', content: 'body', parent_node_token: 'parent-1'
+    space_id: 'space-12345', title: 'Child page', content: 'body', space_name: 'Knowledge Base', parent_node_token: 'parent-1'
   }, cx);
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'wiki_parent_not_selected_from_same_space');
@@ -1271,7 +1271,7 @@ test('FSP-053: a Wiki parent selected from the exact chosen space is accepted', 
     { kind: 'wiki_node', token: 'parent-1', type: 'space-12345' }
   ];
   const result = check(tool, {
-    space_id: 'space-12345', title: 'Child page', content: 'body', parent_node_token: 'parent-1'
+    space_id: 'space-12345', title: 'Child page', content: 'body', space_name: 'Knowledge Base', parent_node_token: 'parent-1'
   }, cx);
   assert.equal(result.ok, true);
 });
