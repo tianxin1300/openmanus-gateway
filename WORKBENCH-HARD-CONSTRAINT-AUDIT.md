@@ -1012,3 +1012,23 @@ A fresh call-site and test-ID inventory confirms that several items listed as ou
 These are not declared fully runtime-verified: the cited evidence is L1/unit-level. Do not duplicate or redesign these paths without a reproducible regression or a new concrete bypass. The remaining proof is isolated real Worker/runtime coverage, including the limits recorded above for DNS rebinding and delegated screenshot providers, plus the required L3 lifecycle evidence.
 
 Latest exact code/test evidence remains Run `47407300977` on SHA `7631a8a1655df2db804bdc7fa744bae9169ddf40`: **927/927 L1 PASS**. L2 NOT_REQUIRED; L3 required but skipped in manual dispatch; L4 not selected. Item 3 remains OPEN.
+
+
+## 2026-12-05 — Workbench hard-constraint item 3 progress (NOT CLOSED)
+
+- The shared operation-aware policy evaluator and task/manifest/checkpoint binding remain implemented on PR #399. This update records additional concrete gaps found during the remaining cross-entry-point/resource-ownership review; it does not change the audit denominator or mark item 3 complete.
+- Fixed Wiki parent ownership: parent_node_token must come from a server-selected wiki_node claim bound to the exact selected space_id. Added FSP-051..055 for missing claim, cross-space rejection, same-space acceptance, helper-level fail-closed behavior, and search-to-claim binding.
+- Fixed the missed Feishu file-download transport boundary: feishuDownload now uses fsFeishuFetch for origin/path validation and redirect:error. Added FEISHU-TOOL-001/002.
+- The current code/test SHA 58576ef1035a08d6e157b2f4ad5cd09308a9f166 has L1 Run 47412254123: 934/934 PASS; L3 Run 47412719228: GitHub branch/PR lifecycle and Workbench merge transaction PASS, including CAS conflict rejection and cleanup. L2 NOT_REQUIRED; L4 SKIPPED. The first L3 attempt 47412422554 was an external GitHub API HTTP 500 during disposable CAS ref setup; the bounded retry passed on the same SHA. Main SHA was unchanged.
+- The dedicated L3 branch code/workbench-acceptance-phase1-20261128 was restored and verified at its original SHA 7631a8a1655df2db804bdc7fa744bae9169ddf40. No main modification, PR merge, Build, installation, Preview, Worker deployment, or production operation occurred.
+
+### Item 3 remains OPEN — outstanding proof/decisions
+
+1. DNS rebinding is not closed by hostname checks alone; connection-time DNS/IP enforcement or a controlled egress gateway is still needed.
+2. Microlink/thum.io provider-side fetch and DNS behavior cannot be proven from Worker-side URL validation. Jina fallback now refuses credential-bearing URLs.
+3. Real isolated Worker runtime bypass evidence remains outstanding. GitHub API L3 PASS is not a real Worker runtime PASS; the previously observed Workers Free Durable Object namespace limit (error 10067 / 100 namespaces) is an external environment constraint.
+4. Full nested JSON-schema/type/enum validation for every tool argument remains incomplete; current unknown top-level argument rejection is not equivalent to full schema enforcement.
+5. /api/code/file and /api/code/tree are authenticated, repository-allowlisted, protected-path-filtered, read-only project-context endpoints. Their repo-level read scope must remain explicitly distinguished from task-manifest-bound write operations.
+6. The no-task-ID legacy workflow path is a separate compatibility exception guarded by CODE_OWNER and explicit command/production confirmation. It is not counted as a persisted task-bound PASS.
+
+Overall Workbench hard-constraint audit remains 2/10 verified and 8/10 in remediation. Item 3 is still in remediation and PR #399 remains Draft/unmerged.
