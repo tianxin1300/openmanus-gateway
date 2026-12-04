@@ -265,3 +265,33 @@ P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 - 上述 run 仅证明各自精确 SHA 和所执行的测试范围；不能跨 SHA、跨环境或跨测试层级互相替代。
 - P0-X1 整改记录：PR #425 已把 `apply-v105.yml` 改为 main 上手动触发、隔离分支生成候选 PR、受控 Relay 派发标准验证；`diag_v110.py` 不再执行 git commit/push，也不再运行 `npm run build`。PR #425 合并后，独立 Relay 冒烟已真实通过：comment `7399845349` → Relay Run `47257681783`（日志确认 HTTP 204）→ test-project Run `47257702595`（823/823 tests、dependency-free build成功；E2E按冻结策略跳过）。这证明 Relay 和目标 workflow_dispatch 的独立链路可用，但不等于 apply-v105 本身已经运行；后者首次合并后手动 dispatch 仍待核验。只核销“直接 main 写入旁路已移除”和“Relay独立派发链路冒烟通过”，不核销整个 Actions 执行治理维度。
 
+## 16. 2026-12-04 — 构建禁用状态与项目阻碍清理成果（权威补充）
+
+### 构建状态（用户明确决定，后续无需重复确认）
+
+- 用户已明确禁用构建。此决定作为当前项目执行约束：**不得再要求用户重申是否禁用，不得把“关闭构建”列为待办，不得为了验证而擅自触发构建/部署工作流。**
+- 后续任务默认采用不触发构建的方式进行只读审计、文档核对、静态分析和不依赖安装/构建的检查；若某项验收客观上必须构建，则标记为受限/未验收，不能擅自恢复构建。
+- 不将 Cloudflare Pages Preview、Workers Build、生产构建和生产部署混为一谈。用户禁用构建的决定不授权任何生产部署；若某项独立 Preview 检查仍可能由 PR 自动触发，执行前必须核实其实际触发条件，不能把它误称为“生产构建已关闭”，也不能借此擅自恢复构建。
+- 全局依赖安装冻结仍独立有效：安装依赖型验证统一标记 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`，不得记为 PASS。构建禁用与依赖安装冻结是两项不同约束，不得混淆。
+
+### 已完成的阻碍清理与可复用结果
+
+| 阻碍/风险 | 已完成处理与证据 | 当前边界 |
+|---|---|---|
+| 消费型 workflow 在冻结期仍可能触发依赖安装 | PR #415 将安装环境准备拆为独立 workflow，并加入全局冻结 fail-closed；PR #422 增加全仓 16 个 workflow/composite action 的安装命令盘点测试 | 安装冻结中的安装型验证是 BLOCKED，不是 PASS；不能据此宣称真实依赖环境验收完成 |
+| 测试与构建环境耦合，阻碍轻量验证 | 已将 dependency-free 检查与安装型检查分开；冻结期间仅保留不需要安装依赖的检查路径 | 本条只记录解耦方向和已合并门禁，不代表构建已重新启用 |
+| Actions 重复派发与无效 runner 消耗 | PR #420 已合并同 SHA active-run 去重；PR #421 已合并冻结期阻止自动 push 启动 status-only runner、限制 diag 自动触发；PR #422 已合并安装冻结库存回归测试 | PR #424 的 Relay concurrency 串行化仍未合并，且其 Cloudflare Workers Build 曾失败，不得把它算作已完成 |
+| apply-v105 可绕过 PR 直接写 main | PR #425 已合并（merge SHA `324861792129c31280dcd2e218af595a506642a2`）：移除 workflow 的 main push 自触发与直接 push，改为隔离候选分支、PR 审查、受控 Relay 验证；diag helper 只生成报告、不提交推送 | apply-v105 合并后首次真实 workflow_dispatch 尚未执行；不得把完整候选 PR→Relay→验证闭环标为完成 |
+| Relay 派发链路缺少真实证据 | PR #427 已合并（merge SHA `998283bf28118d6bb8a95ea8d85b3e54d7331ea7`）；PR #77 评论 `7399845349` → Relay Run `47257681783`，日志确认 GitHub API HTTP 204 → test-project Run `47257702595`，823/823 Node tests通过 | 证明独立 Relay→workflow_dispatch 目标链路，不证明 apply-v105 自身已运行，也不代表所有 workflow 入口都经过 Relay |
+| Actions 直连派发旁路 | 只读盘点发现 `.github/workflows/workbench-e2e-manual-trigger.yml` 仍直接 dispatch `test-project.yml`，具备 `actions:write` 且无 Relay 去重；已固定 Workbench acceptance branch，风险范围较窄 | 尚未确认它是否属于用户冻结的三个 workflow；未修改。继续只读审计，确认冻结清单前不得动它 |
+| Cloudflare KV/DO 配额与真实资源依赖阻塞开发 | 项目决策：开发阶段优先使用本地存储、模拟/本地 Durable Objects 或可替换 Adapter；KV/DO 真实资源启用和远程验收推迟到整体架构接近闭环阶段 | 不触碰真实 KV/DO 配额、命名空间或生产资源；Mock/Adapter 测试不能替代最后阶段真实 E2E |
+| 多个整改分支重复建设、验收口径不一 | 已建立八个 P0 横切维度映射（PR #423，merge SHA `5620bfd50431339511fa2b92161663ea9481bc71`），并用 PR #426/#427补充整改与运行证据 | 不重置 Workbench、AgentOS UCK、Audit Core 等既有独立分母；文档映射不等于代码核销 |
+
+### 当前主线基线与未闭环项
+
+- 本节记录基线 main SHA：`998283bf28118d6bb8a95ea8d85b3e54d7331ea7`（2026-12-04）。
+- 已合并并可复用：PR #420、#421、#422、#423、#425、#426、#427；其中 #425 的 apply-v105 直写 main 风险已整改，#427 的独立 Relay 实际派发证据已入账。
+- 未完成：PR #424 Relay concurrency 修复因 Cloudflare Workers Build 失败尚未合并；`workbench-e2e-manual-trigger.yml` 直连派发旁路仍待确认冻结边界；apply-v105 合并后首次真实运行仍待合法受控方式；其余 Actions 入口审计继续。
+- 所有运行证据必须绑定精确 SHA、Run、Job 和执行范围。旧 SHA、skipped、blocked、文档描述均不得冒充当前 head 的 PASS。
+- 以上是已完成的阻碍清理成果及剩余边界，不创建新的产品阶段、不重置原有验收分母，也不代表 P0 八项全部核销。
+
