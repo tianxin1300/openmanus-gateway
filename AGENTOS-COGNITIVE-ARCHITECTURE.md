@@ -396,3 +396,10 @@ AgentOS 的目标不是让各入口共享一段 Prompt，而是让 Web Chat、Fe
 Workbench 代码 Agent 是首个垂直试点：任务对话、项目/分支 Manifest、代码修改、模型/工具调用、测试、Preview、PR、审批、合并与部署均关联同一 correlation_id 和可追溯证据。先复用 main 已有任务记录、task lineage、Manifest、checkpoint、Verification Result、Delivery Evidence 和权限门禁；缺失才补，不另建任务存储。未接入的旧入口标记 LEGACY_UNBRIDGED 并披露覆盖率，不得声称全系统已统一。
 
 协议接入是跨入口架构要求，不新增或改变 AgentOS UCK、Workbench 十项硬约束或 Workbench 14 项的验收分母。文档同步不代表代码接入完成；实现状态必须由当前 SHA、适用测试和真实运行证据核销。
+
+
+---
+
+## 2026-12-04 — 开发链路与跨对话交接基线
+
+新对话与执行 Agent 必须先读取 [DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md](./DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md)，并在开始修改前核对当前 main SHA、workflow 门禁、PR/分支和 Actions 证据。核心结论：普通编码、临时分支、PR、可运行 Node tests 与 Build 可继续；Browser/GitHub API E2E、Pages Preview、Local Runtime、真实 Cloudflare 资源及 Cron 外部副作用仍按各自门禁分层处理。SKIPPED/BLOCKED/NOT RUN 不得记为 PASS；不得因单个远程验证门禁停止整个开发链路，也不得擅自解除冻结或启动真实外部副作用。
