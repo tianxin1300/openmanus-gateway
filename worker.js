@@ -754,7 +754,10 @@ async function codeWorkbenchWithLock(env, user, repo, operation, run, scopeRefVa
 async function codeWorkbenchBranchCurrent(env, user, repo) {
   if (!env.KV || !codeRepoOk(env, repo)) return { ok: false, msg: "项目仓库或 KV 配置不可用" };
   const key = codeWorkbenchBranchKey(user, repo);
-  const record = await env.KV.get(key, "json").catch(() => null);
+  let record;
+  try { record = await env.KV.get(key, "json"); }
+  catch { return { ok: false, status: 503, active: false, repo, msg: "读取当前任务分支授权记录失败，拒绝继续 Workbench 操作。" }; }
+  if (record != null && (typeof record !== "object" || Array.isArray(record))) return { ok: false, status: 503, active: false, repo, msg: "当前任务分支授权记录格式无效，拒绝继续 Workbench 操作。" };
   if (!record || !record.branch) return { ok: true, active: false, repo };
   const previewConfig = typeof codePreviewConfig === "function" ? codePreviewConfig(repo) : null;
   if (!record.preview_mode && previewConfig) {
@@ -828,7 +831,10 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
   if (!policy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝创建任务：" + policy.reason };
   const guard = codePushGuard(env, user, repo, "frontend/index.html"); if (guard) return { ok: false, msg: guard };
   const key = codeWorkbenchBranchKey(user, repo);
-  const old = await env.KV.get(key, "json").catch(() => null);
+  let old;
+  try { old = await env.KV.get(key, "json"); }
+  catch { return { ok: false, status: 503, checkpoint_failed: true, msg: "读取当前任务分支授权记录失败，拒绝创建或覆盖分支。" }; }
+  if (old != null && (typeof old !== "object" || Array.isArray(old))) return { ok: false, status: 503, checkpoint_failed: true, msg: "当前任务分支授权记录格式无效，拒绝创建或覆盖分支。" };
   if (old && old.branch) {
     const ref = await codeGhApi(env, codeGitRefUrl(repo, "heads/" + old.branch));
     if (ref.ok) {
