@@ -233,3 +233,19 @@ test('TSP-052: direct codeConfirm denies revoked or unavailable repository acces
   assert.equal(claims, 0);
   assert.equal(deletes, 0);
 });
+
+test('TSP-053: pending auto-advance and destructive cleanup require owner rights after read ACL', () => {
+  const pendingStart = worker.indexOf('if (path === "/api/code/pending" && request.method === "GET")');
+  const pendingEnd = worker.indexOf('if (path === "/api/code/confirm" && request.method === "POST")', pendingStart);
+  assert.ok(pendingStart >= 0 && pendingEnd > pendingStart);
+  const pendingRoute = worker.slice(pendingStart, pendingEnd);
+  assert.ok(pendingRoute.indexOf('codeRepoReadAccess(env, user, repo)') < pendingRoute.indexOf('codePendingLoad(env, user, repo)'));
+  assert.ok(pendingRoute.indexOf('codeOwnerGuard(env, user') < pendingRoute.indexOf('codeAutoDebugTick(env, user, repo, pend)'));
+  assert.ok(pendingRoute.indexOf('codeOwnerGuard(env, user') < pendingRoute.indexOf('codePendingDiscard(env, user, repo, pend)'));
+
+  const clearStart = worker.indexOf('if (path === "/api/code/force-clear" && request.method === "POST")');
+  const clearEnd = worker.indexOf('if (path === "/api/code/pages-health"', clearStart);
+  assert.ok(clearStart >= 0 && clearEnd > clearStart);
+  const clearRoute = worker.slice(clearStart, clearEnd);
+  assert.ok(clearRoute.indexOf('codeOwnerGuard(env, user') < clearRoute.indexOf('codePendingDiscard(env, user'));
+});
