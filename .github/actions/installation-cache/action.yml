@@ -1,6 +1,10 @@
 name: Restore prepared installation environment
 description: Restore versioned Node/Playwright caches without installing dependencies.
 inputs:
+  wrangler:
+    description: Require prepared Wrangler CLI for Pages/Worker deployment
+    required: false
+    default: "true"
   playwright:
     description: Require Playwright package and browser cache
     required: false
@@ -18,13 +22,13 @@ runs:
       uses: actions/cache@v4
       with:
         path: node_modules
-        key: installation-node22-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-playwright-1.56.1-wrangler-4.135.0
+        key: installation-node22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}-playwright-1.56.1-wrangler-4.135.0
     - name: Require prepared Node tooling
       shell: bash
       run: |
         set -euo pipefail
-        if [ ! -x ./node_modules/.bin/wrangler ]; then
-          echo "::error::BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: prepared Node tooling cache is missing. Run the separately authorized installation-environment-prepare workflow first."
+        if [ "${{ inputs.wrangler }}" = "true" ] && [ ! -x ./node_modules/.bin/wrangler ]; then
+          echo "::error::BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: prepared Wrangler cache is missing. Run the separately authorized installation-environment-prepare workflow first."
           exit 78
         fi
         if [ "${{ inputs.playwright }}" = "true" ] && [ ! -x ./node_modules/.bin/playwright ]; then
