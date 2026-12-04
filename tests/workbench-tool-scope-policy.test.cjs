@@ -263,7 +263,7 @@ test('TSP-029: screenshot connector fails closed until provider-side DNS and egr
   const source = sourceBetween('if (path === "/api/connectors/screenshot/execute"', '// ---- v25 飞书连接器');
   assert.ok(source.includes('SCREENSHOT_EGRESS_UNVERIFIED'));
   assert.ok(source.includes('}, 503)'));
-  assert.equal(/api\\.microlink\\.io|image\\.thum\\.io|fetch\\s*\\(/.test(source), false);
+  assert.equal(source.includes('api.microlink.io') || source.includes('image.thum.io') || source.includes('fetch('), false);
 });
 
 test('TSP-015: persisted checkpoint_files cannot add paths outside the immutable manifest', async () => {
