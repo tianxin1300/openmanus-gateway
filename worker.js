@@ -9600,7 +9600,7 @@ async function fsTMyDrive(cx, a) {
     if (!hits.length) return { ok: false, text: "没找到「" + q + "」（搜的是你个人有权限看到的云文档）。不要编链接；可以问用户记得文件名里的哪几个字。", keep: 2000 };
     const m = await u.call("POST", "/open-apis/drive/v1/metas/batch_query?user_id_type=open_id", { request_docs: hits.filter((h) => FS_META_TYPES.has(h.type)).slice(0, 20).map((h) => ({ doc_token: h.token, doc_type: h.type })), with_url: true });
     if (m.ok) for (const x of (m.data && m.data.metas) || []) { const h = hits.find((y) => y.token === x.doc_token); if (h && x.url) h.url = String(x.url); }
-    return { ok: true, keep: 4000, policyResources: hits.map((h) => ({ kind: "drive_file", token: String(h.token || ""), type: String(h.type || "") })), text: "你的云盘搜索「" + q + "」共 " + hits.length + " 条" + (hits.length > 10 ? "，列前 10" : "") + "：\n" + hits.slice(0, 10).map((h, i) => (i + 1) + ". " + h.name + "（" + fsTypeCn(h.type) + "）" + fsInternal("token " + h.token) + "\n   " + (h.url ? "链接（接口返回）：" + h.url : "（接口没返回链接，不贴）")).join("\n") + "\n（有多条又拿不准是哪个：列给用户挑，不要默认第一个。读内容再调一次 my_drive 带 file_token + type。）" };
+    return { ok: true, keep: 4000, policyResources: hits.map((h) => ({ kind: "personal_drive_file", token: String(h.token || ""), type: String(h.type || "") })), text: "你的云盘搜索「" + q + "」共 " + hits.length + " 条" + (hits.length > 10 ? "，列前 10" : "") + "：\n" + hits.slice(0, 10).map((h, i) => (i + 1) + ". " + h.name + "（" + fsTypeCn(h.type) + "）" + fsInternal("token " + h.token) + "\n   " + (h.url ? "链接（接口返回）：" + h.url : "（接口没返回链接，不贴）")).join("\n") + "\n（有多条又拿不准是哪个：列给用户挑，不要默认第一个。读内容再调一次 my_drive 带 file_token + type。）" };
   }
   const type = String(a.type || "").toLowerCase(); let id = tok, title = String(a.name || "");
   if (type === "wiki") { const w = await u.call("GET", "/open-apis/wiki/v2/spaces/get_node?token=" + encodeURIComponent(tok)); if (!w.ok) return await fsUFail(cx, "drive", u, w, "读知识库页面"); const n = (w.data && w.data.node) || {}; if (n.obj_type !== "docx") return { ok: false, text: "这个知识库页面类型是 " + (n.obj_type || "未知") + "，目前只能读 docx。" }; id = n.obj_token; title = title || String(n.title || ""); }
@@ -9984,7 +9984,8 @@ function fsToolPolicyCheck(tool, args, cx, mode) {
   }
   if (["read_drive_file", "delete_drive_file", "my_drive"].includes(tool.name)) {
     const token = String(args.file_token || args.token || "").trim();
-    if (token && !hasResource("drive_file", token, args.type || "")) {
+    const resourceKind = tool.name === "my_drive" ? "personal_drive_file" : "drive_file";
+    if (token && !hasResource(resourceKind, token, args.type || "")) {
       return { ok: false, reason: "drive_resource_not_selected_in_task" };
     }
     if (tool.name === "read_drive_file" && args.url) {
