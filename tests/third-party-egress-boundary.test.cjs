@@ -15,36 +15,56 @@ test('EGRESS-001: screenshot endpoint fails closed before contacting third-party
   assert.doesNotMatch(route, /api\.microlink\.io|image\.thum\.io|fetch\s*\(/);
 });
 
-test('EGRESS-002: URL reader no longer forwards arbitrary targets to Jina or another third-party fetch proxy', async () => {
-  const source = sliceBetween('const RP_LOGIN =', '\n// ---------- v61');
-  let calls = 0;
+function loadReadPage(stubs = {}) {
+  const helper = sliceBetween('async function rpEgressFetch(', '\\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const source = sliceBetween('const RP_LOGIN =', '\\n// ---------- v61');
   const sandbox = {
     URL, String, Number, RegExp, Array, Set, Promise,
     RP_MAX: 1000, T: () => undefined,
     rpHtml: raw => ({ title: '', desc: '', body: String(raw) }),
-    fetch: async () => { calls++; return { ok: true, status: 200, headers: { get: () => 'text/plain' }, text: async () => 'short page' }; }
+    fetch: stubs.fetch || (async () => { throw new Error('global fetch must not be used for arbitrary URLs'); })
   };
-  vm.runInNewContext(source + '\nglobalThis.readPage = readPage;', sandbox);
-  const result = await sandbox.readPage('https://public.example/article');
+  vm.runInNewContext(helper + '\\n' + source + '\\nglobalThis.readPage = readPage;', sandbox);
+  return sandbox.readPage;
+}
+
+test('EGRESS-002: URL reader fails closed when the controlled Gateway egress binding is absent', async () => {
+  let globalCalls = 0;
+  const readPage = loadReadPage({ fetch: async () => { globalCalls++; throw new Error('global fetch must not be used'); } });
+  const result = await readPage('https://public.example/article', {});
   assert.equal(result.read_ok, false);
-  assert.equal(calls, 1, 'only the direct Worker request is allowed; no proxy fallback');
-  assert.doesNotMatch(source, /r\.jina\.ai|microlink|thum\.io/i);
+  assert.match(result.user_msg, /EGRESS 未配置/);
+  assert.equal(globalCalls, 0, 'missing binding must not fall back to global fetch');
 });
 
-test('EGRESS-003: direct URL reader validates every redirect hop before following it', async () => {
-  let calls = 0;
-  const sandbox = {
-    URL, String, Number, RegExp, Array, Set, Promise,
-    RP_MAX: 1000, T: () => undefined,
-    rpHtml: raw => ({ title: '', desc: '', body: String(raw) }),
-    fetch: async (_url, init) => { calls++; assert.equal(init.redirect, 'manual'); return { ok: false, status: 302, headers: { get: key => key === 'location' ? 'http://127.0.0.1/admin' : null }, text: async () => '' }; }
-  };
-  const source = sliceBetween('const RP_LOGIN =', '\n// ---------- v61');
-  vm.runInNewContext(source + '\nglobalThis.readPage = readPage;', sandbox);
-  const result = await sandbox.readPage('https://public.example/redirect');
+test('EGRESS-003: URL reader uses Gateway egress and rejects private redirect targets before a second request', async () => {
+  let egressCalls = 0, globalCalls = 0;
+  const readPage = loadReadPage({ fetch: async () => { globalCalls++; throw new Error('global fetch bypass'); } });
+  const env = { EGRESS: { fetch: async (_url, init) => {
+    egressCalls++;
+    assert.equal(init.redirect, 'manual');
+    return { ok: false, status: 302, headers: { get: key => key === 'location' ? 'http://127.0.0.1/admin' : null }, text: async () => '' };
+  } } };
+  const result = await readPage('https://public.example/redirect', env);
   assert.equal(result.read_ok, false);
-  assert.equal(calls, 1, 'private redirect destination must never be fetched');
+  assert.equal(egressCalls, 1, 'private redirect destination must never be fetched');
+  assert.equal(globalCalls, 0, 'all arbitrary URL requests must use EGRESS');
 });
+
+test('EGRESS-004: URL reader uses Gateway egress for successful public content', async () => {
+  let egressCalls = 0, globalCalls = 0;
+  const readPage = loadReadPage({ fetch: async () => { globalCalls++; throw new Error('global fetch bypass'); } });
+  const env = { EGRESS: { fetch: async (_url, init) => {
+    egressCalls++;
+    assert.equal(init.redirect, 'manual');
+    return { ok: true, status: 200, headers: { get: () => 'text/plain' }, text: async () => 'public source text '.repeat(30) };
+  } } };
+  const result = await readPage('https://public.example/article', env);
+  assert.equal(result.read_ok, true);
+  assert.equal(egressCalls, 1);
+  assert.equal(globalCalls, 0);
+});
+
 
 test('EGRESS-004: reserved IPv4, IPv6 and IPv4-mapped IPv6 literals are rejected', () => {
   const source = sliceBetween('function rpIpv6Groups(', '\nasync function readPage');
