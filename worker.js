@@ -2345,6 +2345,11 @@ async function codeWorkflowContext(env, user, body = {}, operation = "workbench.
     if (branchRecord != null && (typeof branchRecord !== "object" || Array.isArray(branchRecord))) {
       return { ok: false, status: 503, msg: "任务分支授权记录格式无效，拒绝继续工作流" };
     }
+    const storedTaskId = String(branchRecord && branchRecord.task_id || "").trim();
+    const storedBranch = String(branchRecord && branchRecord.branch || "").trim();
+    if ((storedTaskId && !codeTaskId(storedTaskId)) || (storedBranch && !codeVerifyRef(storedBranch))) {
+      return { ok: false, status: 503, msg: "任务分支授权记录中的 task_id/ref 无效，拒绝降级为 legacy 工作流路径" };
+    }
     if (branchRecord && codeTaskId(branchRecord.task_id)) taskBindingRequired = true;
     if (branchRecord && String(branchRecord.branch || "") === ref) {
       if (!codeTaskMatches(branchRecord.task_id, taskId)) return { ok: false, status: 409, msg: "task_id 与当前项目临时分支不匹配，已拒绝启动工作流" };
