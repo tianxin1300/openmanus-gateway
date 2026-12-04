@@ -1599,3 +1599,27 @@ test('TSP-038: cron pending cleanup enforces key repo, persisted task, and disca
   assert.equal(keyDeletes, 1);
   assert.equal(policyCalls, 2, 'one denied and one accepted task policy evaluation must occur');
 });
+
+
+test('TSP-039: every temporary branch deletion is constrained to an allowlisted repository and code/* ref', async () => {
+  const source = sourceBetween('async function codeDeleteBranch(', '\nasync function codeMergeTempBranch(');
+  let githubCalls = 0, lastUrl = '';
+  const sandbox = {
+    String, Array,
+    codeRepoOk: (_env, repo) => repo === 'owner/repo',
+    codeGitRefWriteUrl: (repo, ref) => 'https://api.github.test/repos/' + repo + '/git/refs/' + ref,
+    codeGhApi: async (_env, url, options) => { githubCalls++; lastUrl = url; assert.equal(options.method, 'DELETE'); return { ok: true }; }
+  };
+  vm.runInNewContext(source + '\nglobalThis.deleteBranch = codeDeleteBranch;', sandbox);
+  const deniedRepo = await sandbox.deleteBranch({}, 'owner/other', 'code/other-user-branch');
+  assert.equal(deniedRepo.ok, false);
+  assert.equal(deniedRepo.status, 403);
+  assert.equal(githubCalls, 0);
+  const deniedRef = await sandbox.deleteBranch({}, 'owner/repo', 'main');
+  assert.equal(deniedRef.ok, false);
+  assert.equal(githubCalls, 0);
+  const accepted = await sandbox.deleteBranch({}, 'owner/repo', 'code/task-123');
+  assert.equal(accepted.ok, true);
+  assert.equal(githubCalls, 1);
+  assert.match(lastUrl, /owner\\/repo\\/git\\/refs\\/heads\\/code\\/task-123$/);
+});
