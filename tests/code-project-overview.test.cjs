@@ -152,7 +152,11 @@ function projectTaskHarness(overrides = {}) {
     codePendingRepo: (_env, repo) => repo,
     codeTaskId: value => /^task-[a-z0-9-]+$/.test(String(value || '')) ? String(value) : '',
     codeNewTaskId: () => 'task-generated-fallback',
-    codeTaskRecord: async (...args) => { calls.push(['task.record', ...args]); const patch = args[4] || {}; return { ok: true, task_manifest: patch.task_manifest || undefined }; },
+    codeTaskRecord: async (...args) => {
+      calls.push(['task.record', ...args]);
+      const patch = args[4] || {};
+      return { ok: true, owner_user: args[1], repo: args[2], task_id: args[3], task_manifest: patch.task_manifest || undefined };
+    },
     codePendingLoad: async () => null,
     codePendingActive: () => false,
     codeFileTree: async (_env, repo, ref) => {
@@ -262,7 +266,11 @@ test('P2-OVERVIEW-010: AI project task refuses branch creation when unified task
   assert.match(result.reply, /统一策略拒绝创建代码临时分支/);
   const policy = h.calls.find(call => call[0] === 'policy');
   assert.equal(policy[1].operation, 'workbench.branch.create');
-  assert.equal(policy[1].allowUnpersistedTask, true);
+  assert.equal(policy[1].allowUnpersistedTask, undefined);
+  assert.equal(policy[1].taskRecord.owner_user, 'user-1');
+  assert.equal(policy[1].taskRecord.repo, 'owner/repo');
+  assert.equal(policy[1].taskRecord.task_id, policy[1].taskId);
+  assert.deepEqual(Array.from(policy[1].taskRecord.task_manifest.allowed_paths), ['src/main.js']);
   assert.equal(h.calls.some(call => call[0] === 'model'), false);
   assert.equal(h.calls.some(call => call[0] === 'branch.create'), false);
 });
