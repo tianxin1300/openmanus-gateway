@@ -2144,3 +2144,20 @@ Code changes on this SHA:
 The designated L3 branch was temporarily pointed to the tested SHA under prior authorization and restored to original SHA `7631a8a1655df2db804bdc7fa744bae9169ddf40`.
 
 **Workbench hard-constraint item 3 remains OPEN.** DNS rebinding/connection-time egress, provider-side screenshot fetch behavior, and real isolated Cloudflare Worker runtime bypass evidence remain outstanding. PR #399 remains Draft/unmerged.
+
+
+## 2026-12-05 — superseding PR #399 acceptance evidence
+
+Latest tested code/test SHA: `364c85f89fbb0433c400572183474f7c487bdf44` (supersedes the earlier `0ecf337d...` section).
+
+- L1 [Run 47435022803](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47435022803): **949/949 PASS, 0 failed**.
+- L2: `NOT_REQUIRED`.
+- L3 [Run 47435149843](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47435149843): **PASS** for GitHub lifecycle and Workbench merge transaction; verified full Worker merge, history/two-parent state, CAS rejection with competing commit preserved, disposable resource cleanup, and unchanged main SHA.
+- L4: `SKIPPED`; no dependency install, Build, Preview, Worker deployment, or production operation.
+- Designated L3 branch restored to `7631a8a1655df2db804bdc7fa744bae9169ddf40`.
+
+AI `codeProject()` now invokes unified policy before branch creation and before each staged file write. `TASK-MANIFEST-06` and `P2-OVERVIEW-010` cover ordering and default-deny behavior. Earlier 27-tool schema, TSP-030..034, read-only repo scope, and legacy owner-confirmation results remain valid on this code/test head.
+
+Cloudflare VPC `cf1:network` egress through Gateway is a candidate for future controlled egress, but has not been configured or verified as DNS-rebinding protection. See https://developers.cloudflare.com/workers-vpc/configuration/vpc-networks/ . Real connection-time DNS/egress enforcement, provider-side screenshot fetch assurance, and isolated Cloudflare Worker runtime bypass evidence remain open.
+
+**Workbench hard-constraint item 3 remains OPEN.** PR #399 remains Draft/unmerged.
