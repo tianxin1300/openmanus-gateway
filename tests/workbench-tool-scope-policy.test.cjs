@@ -328,6 +328,23 @@ test('TSP-016: initial checkpoint cannot contain paths outside the immutable man
   assert.equal(writes.length, 0);
 });
 
+test('TSP-030: a branch-policy KV read failure cannot downgrade a request to the legacy workflow path', async () => {
+  const source = sourceBetween('async function codeWorkflowContext(', '\nasync function codeVerifyStart');
+  const sandbox = {
+    String, URL, Date, JSON, Object, Array, Number, RegExp,
+    codeVerifyRef: value => typeof value === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(value) && !value.includes('..') ? value : null,
+    codeRepoOk: (_env, repo) => repo === 'owner/repo',
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '').trim()) ? String(value).trim() : '',
+    codeWorkbenchBranchKey: () => 'branch-record'
+  };
+  vm.runInNewContext(source + '\\nglobalThis.resolve = codeWorkflowContext;', sandbox);
+  const env = { KV: { get: async () => { throw new Error('simulated KV outage'); } } };
+  const result = await sandbox.resolve(env, 'user-1', { repo: 'owner/repo', ref: 'code/legacy-branch' });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 503);
+  assert.match(result.msg, /拒绝继续或降级到 legacy/);
+});
+
 test('TSP-017: real verification handler denies a task/ref mismatch before lock or GitHub side effects', async () => {
   const contextSource = sourceBetween('function workbenchPolicyScopeResolve(', '\nconst codeTaskKey');
   const verifySource = sourceBetween('async function codeVerifyStart(', '\nfunction codeVerifyRedact');
