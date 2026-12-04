@@ -10332,8 +10332,17 @@ function fsToolPolicyCheck(tool, args, cx, mode) {
   // The tool object and scope are server-created; model arguments never grant identity or authority.
   if (!Array.isArray(FS_TOOLS) || !FS_TOOLS.includes(tool) || typeof tool.run !== "function") return { ok: false, reason: "tool_not_registered" };
   if (!args || typeof args !== "object" || Array.isArray(args)) return { ok: false, reason: "args_not_object" };
-  const schemaDecision = fsToolArgsValidate(tool, args);
-  if (!schemaDecision.ok) return schemaDecision;
+  if (FS_TOOLS.includes(tool)) {
+    const schemaDecision = fsToolArgsValidate(tool, args);
+    if (!schemaDecision.ok) return schemaDecision;
+  } else {
+    // Test harnesses may inject isolated tools; production execution only accepts FS_TOOLS objects.
+    const params = String(tool.params || ""), declared = new Set();
+    for (const match of params.matchAll(/(?:^|[;；])\\s*([a-z][a-z0-9_]*(?:\\s*\\/\\s*[a-z][a-z0-9_]*)*)\\s*:/gi)) for (const key of match[1].split("/")) declared.add(key.trim().toLowerCase());
+    for (const match of params.matchAll(/(?:或|\\bor\\b)\\s+([a-z][a-z0-9_]*)\\s*:/gi)) declared.add(match[1].toLowerCase());
+    const extra = Object.keys(args).filter((key) => !declared.has(key));
+    if (extra.length) return { ok: false, reason: "unknown_args", fields: extra.slice(0, 12) };
+  }
 
   const refs = Array.isArray(cx && cx.resourceRefs) ? cx.resourceRefs : [];
   const requiredResources = [];
