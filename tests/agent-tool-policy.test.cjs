@@ -152,12 +152,35 @@ test('TOOL-POLICY-008: real search_messages contract preserves chat_id as a vali
   assert.equal(policyFor(tool, { keyword: '报销', chat: '项目群' }).ok, true);
 });
 
-test('TOOL-POLICY-009: code workflow and FS_TOOLS use the same server-side scope resolver', () => {
+test('TOOL-POLICY-009: Workbench code workflows and FS_TOOLS use one operation-aware policy decision contract', () => {
   const codeStart = worker.indexOf('async function codeWorkflowContext(');
   const codeEnd = worker.indexOf('\nconst codeTaskKey', codeStart);
   const fsStart = worker.indexOf('function fsToolPolicyCheck(');
   const fsEnd = worker.indexOf('\nconst fsIsWrite', fsStart);
-  assert.match(worker.slice(codeStart, codeEnd), /workbenchPolicyScopeResolve/);
-  assert.match(worker.slice(fsStart, fsEnd), /workbenchPolicyScopeResolve/);
+  assert.match(worker, /function workbenchPolicyDecision\(/);
+  assert.match(worker.slice(codeStart, codeEnd), /workbenchPolicyDecision/);
+  assert.match(worker.slice(codeStart, codeEnd), /workbench\.workflow\./);
+  assert.match(worker.slice(fsStart, fsEnd), /workbenchPolicyDecision/);
+  assert.match(worker.slice(fsStart, fsEnd), /requiredResources/);
+});
+
+test('TOOL-POLICY-010: shared policy decision rejects missing or mismatched typed resource claims', () => {
+  const source = worker.slice(worker.indexOf('function workbenchPolicyScopeResolve('), worker.indexOf('function codeTaskManifestAllowsPath('));
+  const sandbox = { String, Object, Array, Set };
+  vm.runInNewContext(source + '\nglobalThis.decide = workbenchPolicyDecision;', sandbox);
+  const scope = { operation: 'fs_tools.read_drive_file', mode: 'user_task', channel: 'feishu', principal: 'ou_user123456', session: 'chat-1', taskKey: 'fstask:chat-1:ou_user123456', expectedPrincipal: 'ou_user123456', expectedSession: 'chat-1', expectedTaskKey: 'fstask:chat-1:ou_user123456', access: 'read' };
+  const requiredResources = [{ kind: 'drive_file', token: 'file-1', type: 'file' }];
+  assert.equal(sandbox.decide({ ...scope, requiredResources, resourceClaims: [{ kind: 'drive_file', token: 'file-1', type: '' }] }).reason, 'policy_resource_not_selected');
+  assert.equal(sandbox.decide({ ...scope, requiredResources, resourceClaims: [{ kind: 'drive_file', token: 'file-1', type: 'folder' }] }).reason, 'policy_resource_not_selected');
+  assert.equal(sandbox.decide({ ...scope, requiredResources, resourceClaims: [{ kind: 'drive_file', token: 'file-1', type: 'file' }] }).ok, true);
+});
+
+test('TOOL-POLICY-011: shared policy decision rejects unsupported operations and unsafe workflow access modes', () => {
+  const source = worker.slice(worker.indexOf('function workbenchPolicyScopeResolve('), worker.indexOf('function codeTaskManifestAllowsPath('));
+  const sandbox = { String, Object, Array, Set };
+  vm.runInNewContext(source + '\nglobalThis.decide = workbenchPolicyDecision;', sandbox);
+  const base = { mode: 'user_task', channel: 'workbench_code', principal: 'user-1', session: 'code:owner/repo:main', taskKey: 'task-12345678', access: 'write' };
+  assert.equal(sandbox.decide({ ...base, operation: 'workbench.workflow.unknown' }).reason, 'unsupported_policy_operation');
+  assert.equal(sandbox.decide({ ...base, operation: 'workbench.workflow.deploy', access: 'read' }).reason, 'workflow_operation_requires_user_write_scope');
 });
 
