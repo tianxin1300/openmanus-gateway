@@ -60,7 +60,7 @@ test('P2-CONTEXT-002: incomplete or oversized project trees fail closed instead 
   assert.equal(truncated.ok, false);
   assert.match(truncated.msg, /文件树不完整/);
   const oversizedFiles = Array.from({ length: 1800 }, (_, index) => 'src/' + 'x'.repeat(28) + index + '.js');
-  const oversized = await overview({}, 'owner', 'owner/app', 'main', { ok: true, truncated: false, totalFiles: oversizedFiles.length, files: oversizedFiles }, read);
+  const oversized = await overview({}, 'owner/app', 'main', { ok: true, truncated: false, totalFiles: oversizedFiles.length, files: oversizedFiles }, read, 'owner');
   assert.equal(oversized.ok, false);
   assert.match(oversized.msg, /安全上下文上限/);
 });
