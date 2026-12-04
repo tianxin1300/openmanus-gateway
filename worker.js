@@ -10300,7 +10300,7 @@ const FS_TOOL_ARGUMENT_SCHEMAS = Object.freeze({
   search_messages:{required:["keyword"],fields:{keyword:"string",chat:"string",chat_id:"string",from:"string",to:"string"}},
   read_drive_file:{required:[],fields:{file_token:"string",type:"string",url:"string"},anyOf:["file_token","url"]},
   upload_drive_file:{required:["name","content"],fields:{name:"string",content:"string",folder_token:"string"}},
-  delete_drive_file:{required:[],fields:{file_token:"string",token:"string",type:"enum:file|docx|sheet|bitable|folder",name:"string"},anyOf:["file_token","token"]},
+  delete_drive_file:{required:[],fields:{file_token:"string",token:"string",type:"enum:file|docx|doc|sheet|bitable|mindnote|slides|folder|shortcut",name:"string"},anyOf:["file_token","token"]},
   my_calendar:{required:["from","to"],fields:{from:"string",to:"string"}},
   my_drive:{required:[],fields:{query:"string",file_token:"string",type:"string",name:"string"},anyOf:["query","file_token"]},
   read_chat_file:{required:[],fields:{}},
