@@ -24,5 +24,10 @@ new_sqlite_classes = ["CodeClaimDO"]
 tag = "code-runner-v1"
 new_sqlite_classes = ["CodeRunnerDO"]
 
+[[vpc_networks]]
+binding = "EGRESS"
+network_id = "cf1:network"
+remote = true
+
 [triggers]
 crons = ["0 0 * * *"]
