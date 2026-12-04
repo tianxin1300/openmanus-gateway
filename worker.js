@@ -8952,7 +8952,7 @@ async function fsTCalList(cx, a) {
   const cal = await fsCalId(cx.env), l = await fsCalList(cx.env, cal, f, to);
   if (!l.ok) return { ok: false, text: "读日历失败：" + l.err };
   cx.evCache = cx.evCache || {}; for (const x of l.items) cx.evCache[x.event_id] = (x.start ? fsFullStamp(x.start) : x.date) + " " + x.summary;
-  return { ok: true, text: "日历 " + fsFullStamp(f) + " ~ " + fsFullStamp(to) + " 共 " + l.items.length + " 条：" + (l.items.length ? "\n" + l.items.slice(0, 50).map((x, i) => (i + 1) + ". " + (x.start ? fsFullStamp(x.start) : x.date) + " " + x.summary + " [event_id " + x.event_id + "]").join("\n") : "") };
+  return { ok: true, policyResources: l.items.map((x) => ({ kind: "calendar_event", token: String(x.event_id || ""), type: String(cal || "") })), text: "日历 " + fsFullStamp(f) + " ~ " + fsFullStamp(to) + " 共 " + l.items.length + " 条：" + (l.items.length ? "\n" + l.items.slice(0, 50).map((x, i) => (i + 1) + ". " + (x.start ? fsFullStamp(x.start) : x.date) + " " + x.summary + " [event_id " + x.event_id + "]").join("\n") : "") };
 }
 async function fsTCalDelete(cx, a) {      // 按 event_id 删（一个或多个）；删哪几个由模型先 list_calendar 再决定，代码不挑
   if (!feishuHasEnv(cx.env)) return { ok: false, text: FS_NOFS };
@@ -9260,7 +9260,7 @@ async function fsTFindPerson(cx, a) {
     const u0 = ((r.data && r.data.user_list) || [])[0], id = u0 && (u0.user_id || u0.open_id);
     if (!id) return { ok: false, text: "没找到「" + q + "」对应的人（通讯录里没有，或不在应用的通讯录权限范围内）。不要编。" };
     const d = await fsApi(env, "GET", "/open-apis/contact/v3/users/" + encodeURIComponent(id) + "?user_id_type=open_id"), u = d.ok && d.data && d.data.user;
-    return { ok: true, text: "找到 1 个人：\n" + (u ? fmt(u, "") : "open_id " + id + "（读不到姓名：应用没有读用户基本信息的权限）") };
+    return { ok: true, policyResources: [{ kind: "feishu_user", token: String(id), type: "open_id" }], text: "找到 1 个人：\n" + (u ? fmt(u, "") : "open_id " + id + "（读不到姓名：应用没有读用户基本信息的权限）") };
   }
   const ks = fsKws(q), dm = new Map([["0", "公司"]]); let ids = ["0"];
   const dr = await fsApi(env, "GET", "/open-apis/contact/v3/departments/0/children?fetch_child=true&page_size=50&department_id_type=open_department_id");
@@ -9284,7 +9284,7 @@ async function fsTFindPerson(cx, a) {
   }
   const arr = [...hits.values()], eText = [...new Set(errs)].slice(0, 2).join("；");
   if (!arr.length) return { ok: false, text: "没找到叫「" + q + "」的人（看了 " + ids.length + " 个部门、" + scanned + " 个人" + (trunc ? "，没查完" : "") + "）。不要编。" + (eText ? "\n备注：" + eText + "（常见原因：应用没开通通讯录权限，或应用的“通讯录权限范围”不含这些人 / 部门）" : "\n可能是应用的通讯录权限范围不含他，或名字写法不同（试试英文名 / 邮箱）。") };
-  return { ok: true, text: "找到 " + arr.length + " 个" + (arr.length > 1 ? "（不止一个：把名单给用户，让他选，不要默认第一个）" : "") + "：\n" + arr.slice(0, 8).map((x, i) => (i + 1) + ". " + fmt(x.u, x.dept)).join("\n") };
+  return { ok: true, policyResources: arr.map((x) => ({ kind: "feishu_user", token: String(x.u.open_id || ""), type: "open_id" })), text: "找到 " + arr.length + " 个" + (arr.length > 1 ? "（不止一个：把名单给用户，让他选，不要默认第一个）" : "") + "：\n" + arr.slice(0, 8).map((x, i) => (i + 1) + ". " + fmt(x.u, x.dept)).join("\n") };
 }
 async function fsFindChat(env, q) {
   const r = await fsApi(env, "GET", "/open-apis/im/v1/chats/search?user_id_type=open_id&page_size=20&query=" + encodeURIComponent(q));
@@ -9600,7 +9600,7 @@ async function fsTMyDrive(cx, a) {
     if (!hits.length) return { ok: false, text: "没找到「" + q + "」（搜的是你个人有权限看到的云文档）。不要编链接；可以问用户记得文件名里的哪几个字。", keep: 2000 };
     const m = await u.call("POST", "/open-apis/drive/v1/metas/batch_query?user_id_type=open_id", { request_docs: hits.filter((h) => FS_META_TYPES.has(h.type)).slice(0, 20).map((h) => ({ doc_token: h.token, doc_type: h.type })), with_url: true });
     if (m.ok) for (const x of (m.data && m.data.metas) || []) { const h = hits.find((y) => y.token === x.doc_token); if (h && x.url) h.url = String(x.url); }
-    return { ok: true, keep: 4000, policyResources: hits.map((h) => ({ kind: "personal_drive_file", token: String(h.token || ""), type: String(h.type || "") })), text: "你的云盘搜索「" + q + "」共 " + hits.length + " 条" + (hits.length > 10 ? "，列前 10" : "") + "：\n" + hits.slice(0, 10).map((h, i) => (i + 1) + ". " + h.name + "（" + fsTypeCn(h.type) + "）" + fsInternal("token " + h.token) + "\n   " + (h.url ? "链接（接口返回）：" + h.url : "（接口没返回链接，不贴）")).join("\n") + "\n（有多条又拿不准是哪个：列给用户挑，不要默认第一个。读内容再调一次 my_drive 带 file_token + type。）" };
+    return { ok: true, keep: 4000, policyResources: hits.map((h) => ({ kind: "drive_file", token: String(h.token || ""), type: String(h.type || "") })), text: "你的云盘搜索「" + q + "」共 " + hits.length + " 条" + (hits.length > 10 ? "，列前 10" : "") + "：\n" + hits.slice(0, 10).map((h, i) => (i + 1) + ". " + h.name + "（" + fsTypeCn(h.type) + "）" + fsInternal("token " + h.token) + "\n   " + (h.url ? "链接（接口返回）：" + h.url : "（接口没返回链接，不贴）")).join("\n") + "\n（有多条又拿不准是哪个：列给用户挑，不要默认第一个。读内容再调一次 my_drive 带 file_token + type。）" };
   }
   const type = String(a.type || "").toLowerCase(); let id = tok, title = String(a.name || "");
   if (type === "wiki") { const w = await u.call("GET", "/open-apis/wiki/v2/spaces/get_node?token=" + encodeURIComponent(tok)); if (!w.ok) return await fsUFail(cx, "drive", u, w, "读知识库页面"); const n = (w.data && w.data.node) || {}; if (n.obj_type !== "docx") return { ok: false, text: "这个知识库页面类型是 " + (n.obj_type || "未知") + "，目前只能读 docx。" }; id = n.obj_token; title = title || String(n.title || ""); }
@@ -9981,6 +9981,18 @@ function fsToolPolicyCheck(tool, args, cx, mode) {
   );
   if (tool.name === "create_wiki_page" && !hasResource("wiki_space", String(args.space_id == null ? "" : args.space_id).trim())) {
     return { ok: false, reason: "wiki_space_not_selected_from_server_snapshot" };
+  }
+  if (tool.name === "delete_calendar_event") {
+    const ids = [...(args.event_id ? [args.event_id] : []), ...(Array.isArray(args.event_ids) ? args.event_ids : [])].map((x) => String(x == null ? "" : x).trim()).filter(Boolean);
+    if (!ids.length || ids.some((id) => !hasResource("calendar_event", id))) return { ok: false, reason: "calendar_event_not_selected_from_current_session" };
+  }
+  if (["create_group", "add_to_group"].includes(tool.name)) {
+    const members = Array.isArray(args.members) && args.members.length ? args.members : ["sender"];
+    for (const member of members) {
+      const value = String(member == null ? "" : member).trim();
+      if (/^(sender|me|我|自己)$/i.test(value)) { if (!cx.openId || !cx.feishuIdentityBound) return { ok: false, reason: "sender_identity_not_bound" }; }
+      else if (/^ou_[A-Za-z0-9]+$/.test(value) && value !== String(cx.openId || "") && !hasResource("feishu_user", value, "open_id")) return { ok: false, reason: "group_member_not_selected_from_server_directory" };
+    }
   }
   if (["read_drive_file", "delete_drive_file", "my_drive"].includes(tool.name)) {
     const token = String(args.file_token || args.token || "").trim();
