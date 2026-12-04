@@ -293,3 +293,24 @@ test('TOOL-POLICY-015: persisted task manifest cannot be overridden by a caller-
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'workbench_task_manifest_binding_mismatch');
 });
+
+test('TOOL-SCHEMA-001: registered FS_TOOLS have executable typed schemas with required fields', () => {
+  const start = worker.indexOf('const FS_TOOL_ARGUMENT_SCHEMAS =');
+  const end = worker.indexOf('function fsToolPolicyCheck(', start);
+  const sandbox = { Object, Array, Number, String };
+  vm.runInNewContext(worker.slice(start, end) + '\\nglobalThis.validate = fsToolArgsValidate; globalThis.schemas = FS_TOOL_ARGUMENT_SCHEMAS;', sandbox);
+  const names = ['create_doc','write_tables','clear_tables','create_calendar_event','list_calendar','delete_calendar_event','search','translate','hotlist','todo','list_tables','search_drive','search_docs','list_wiki_spaces','create_wiki_page','find_person','read_minutes','create_group','add_to_group','search_messages','read_drive_file','upload_drive_file','delete_drive_file','my_calendar','my_drive','read_chat_file','ask'];
+  for (const name of names) assert.ok(sandbox.schemas[name], name + ' schema must exist');
+  assert.equal(sandbox.validate({name:'search'}, {query: 12}).reason, 'arg_type_or_value_invalid');
+  assert.equal(sandbox.validate({name:'search'}, {}).reason, 'required_args_missing');
+  assert.equal(sandbox.validate({name:'search'}, {query:'weather', nested:{bypass:true}}).reason, 'unknown_args');
+  assert.equal(sandbox.validate({name:'todo'}, {action:'execute'}).reason, 'arg_type_or_value_invalid');
+  assert.equal(sandbox.validate({name:'create_group'}, {name:'x',members:['ou_123', {id:'attacker'}]}).reason, 'arg_type_or_value_invalid');
+  assert.equal(sandbox.validate({name:'search'}, {query:'weather'}).ok, true);
+});
+
+test('TOOL-SCHEMA-002: production policy applies schema validation before resource and task authorization', () => {
+  const policy = worker.slice(worker.indexOf('function fsToolPolicyCheck('), worker.indexOf('const fsIsWrite ='));
+  assert.match(policy, /fsToolArgsValidate\\(tool, args\\)/);
+  assert.ok(policy.indexOf('fsToolArgsValidate(tool, args)') < policy.indexOf('const refs ='));
+});
