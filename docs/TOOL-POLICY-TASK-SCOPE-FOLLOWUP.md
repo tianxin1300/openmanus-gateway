@@ -263,3 +263,11 @@ Latest exact code/test evidence remains Run `47407300977` on SHA `7631a8a1655df2
 6. **Legacy workflow compatibility:** the legacy no-task-ID path remains separate from persisted task-bound Workbench operations and is guarded by CODE_OWNER plus explicit command/production confirmation. It is not counted as a persisted task-bound PASS.
 
 **Status:** item 3 remains OPEN. L1/L3 evidence above verifies the current code/test SHA but does not close DNS/egress, full schema, and real Worker runtime gates. PR #399 remains Draft and unmerged.
+
+
+### 2026-12-05 — tighten Drive resource type argument contracts
+
+- `read_drive_file.type` and `my_drive.type` now accept only the documented server result types `file`, `docx`, and `wiki`; arbitrary strings are rejected before resource authorization or tool execution.
+- Added positive and negative regression assertions to `TOOL-SCHEMA-001` for both tools.
+- This closes the identified free-form type-field gap for these two operations only. It does not claim the entire 27-tool schema inventory or runtime egress audit is complete.
+- Exact updated PR head: `9f07638596e1f217d4b8167a2e0ef290867cedc5` before this documentation-only follow-up. Actions validation for the new code/test SHA is pending; no PASS claim is made.
