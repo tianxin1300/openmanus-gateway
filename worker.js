@@ -3798,6 +3798,12 @@ async function codeConfirm(env, user, yes, input = {}) {
     return finalResult;
   };
   if (!yes) {
+    const discardTaskId = codeTaskId(pending.task_id);
+    let discardTaskRecord = null;
+    try { discardTaskRecord = discardTaskId ? await codeTaskLoad(env, user, scopeRepo, discardTaskId) : null; } catch { discardTaskRecord = null; }
+    const discardManifest = discardTaskRecord && codeTaskManifestNormalize(discardTaskRecord.task_manifest);
+    const discardPolicy = codeWorkbenchPolicyEvaluate({ operation: "workbench.confirm.discard", user, repo: scopeRepo, ref: pending.branch, taskId: discardTaskId, taskRecord: discardTaskRecord, manifest: discardManifest, paths: pending.edits.map(edit => String(edit.path || "")) });
+    if (!discardPolicy.ok) return await finish("failed", { ok: false, pending: true, manifest_violation: true, reply: "统一策略拒绝丢弃待处理任务：" + discardPolicy.reason }, pending.edits);
     // v108：丢弃 = 删临时分支（尽力而为，删失败也不把记录留着卡死）→ 一定清掉待处理记录。
     const removed = await codeDeleteBranch(env, pend.repo, pend.branch);
     const note = removed.ok ? "临时分支已删除" : removed.status === 404 ? "临时分支本来就不存在" : "⚠️ 临时分支删除失败（" + removed.msg + "），可稍后在 GitHub 手动删 " + pend.branch;
@@ -3832,6 +3838,8 @@ async function codeConfirm(env, user, yes, input = {}) {
       return await finish("failed", { ok: false, pending: true, manifest_violation: true, reply: "待处理路径不在任务创建时锁定的 allowed_paths/检查点中，已拒绝推送：" + path }, claim.pending.edits);
     }
   }
+  const acceptPolicy = codeWorkbenchPolicyEvaluate({ operation: "workbench.confirm.accept", user, repo: scopeRepo, ref: claim.pending.branch, taskId, taskRecord, manifest, paths: scopePaths });
+  if (!acceptPolicy.ok) return await finish("failed", { ok: false, pending: true, manifest_violation: true, reply: "统一策略拒绝接受待处理修改：" + acceptPolicy.reason }, claim.pending.edits);
   try {
     let paths = [...new Set(pend.edits.map((e) => e.path))];
     const files = {}, shas = {};
