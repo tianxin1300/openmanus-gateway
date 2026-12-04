@@ -7535,20 +7535,10 @@ async function readPage(target) {
     return { ok: true, read_ok: true, url: target, title: direct.title, content: content.slice(0, RP_MAX), source: "direct" };
   }
   if (unsafeRedirect) return fail(why || "跳转目标不安全");
-  // 兜底：Jina Reader（第三方，免费，会执行页面脚本）。带 ticket / token / 密钥 这类参数的链接不外发
+  // No third-party URL-fetch fallback: provider-side DNS and egress policy are not verifiable here.
   if (rpHasCredentialQuery(target)) return fail("链接里带登录凭证，没有外发给第三方读取");
-  try {
-    const r = await fetch("https://r.jina.ai/" + target, { headers: { "Accept": "text/plain", "X-Return-Format": "markdown" }, signal: T(18000), redirect: "error" });
-    const t = (await r.text()).trim();
-    if (r.ok && t && !/Target URL returned error|Warning: .*(login|captcha)/i.test(t.slice(0, 300))) {
-      const tm = t.match(/^Title:\s*(.*)$/m), cm = t.indexOf("Markdown Content:");
-      const body = (cm >= 0 ? t.slice(cm + 17) : t).trim();
-      if (body.length >= 200 && !(body.length < 800 && RP_LOGIN.test(body))) return { ok: true, read_ok: true, url: target, title: (tm ? tm[1] : (direct && direct.title) || "").slice(0, 120), content: body.slice(0, RP_MAX), source: "jina" };
-    }
-  } catch (e) { why = why || e.message; }
-  return fail(why);
+  return fail(why || "直连未取得正文；第三方抓取代理未启用");
 }
-
 // ---------- v61：地点选择 + 路线规划（前端「地点与路线」窗口用）：输入地名 → 列出各城市的同名地点 → 点选 → 出路线（公交带首末班）----------
 const gcjToBd = (lat, lng) => { const X = (Math.PI * 3000) / 180, z = Math.sqrt(lng * lng + lat * lat) + 0.00002 * Math.sin(lat * X), th = Math.atan2(lat, lng) + 0.000003 * Math.cos(lng * X); return { lat: z * Math.sin(th) + 0.006, lng: z * Math.cos(th) + 0.0065 }; };
 const ptToBd = (p) => { const lat = Number(p && p.lat), lng = Number(p && p.lng); if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw new ConnErr("坐标不对", 400); const cs = String((p && p.cs) || "bd09ll"); return cs === "gcj02" ? gcjToBd(lat, lng) : cs === "wgs84" ? wgsToBd(lat, lng) : { lat, lng }; };
@@ -12046,62 +12036,12 @@ async function handle(request, env, ctx) {
         return json({ ok: true, url: String(b.url), title, content: text, images, images_error: imagesError || undefined, source: "figma-api" });
       } catch(e) { return json({ ok: false, msg: "Figma 连接器没调通：" + e.message }, 502); }
     }
-    // ---- v27 截图连接器：Microlink（免 Key）→ 失败兜底 thum.io；Worker 里不跑浏览器 ----
+    // Screenshot proxy is fail-closed until provider-side DNS/egress isolation can be independently proven.
     if (path === "/api/connectors/screenshot/execute" && request.method === "POST") {
-      const b = await request.json().catch(()=>({}));
-      const user = await userFromReq(request, env, url, String(b.token||""));
+      const b = await request.json().catch(() => ({}));
+      const user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      const target = String(b.url||"").trim();
-      let tu; try { tu = new URL(target); } catch { return json({ ok: false, msg: "链接格式不对" }, 400); }
-      if (!/^https?:$/.test(tu.protocol) || tu.username || tu.password) return json({ ok: false, msg: "链接格式不对" }, 400);
-      const h = tu.hostname.toLowerCase();
-      if (!h.includes(".") || rpPrivate(h) || h.startsWith("[")) return json({ ok: false, msg: "内网/本地地址不能截图" }, 400);
-      if (rpHasCredentialQuery(tu)) return json({ ok: false, msg: "链接包含登录凭证，不会发送给第三方截图服务" }, 400);
-      if (FEISHU_HOST_RE.test(h) || /(^|\.)figma\.com$/.test(h)) return json({ ok: false, msg: "飞书/Figma 链接请走各自的连接器，不走截图" }, 400);
-      // 标题：尽力而为，拿不到就空
-      const titleP = (async () => {
-        let current = tu.toString();
-        for (let hop = 0; hop < 4; hop++) {
-          let currentUrl;
-          try { currentUrl = new URL(current); } catch { return { title: "", blocked: true, unsafe: true }; }
-          if (!/^https?:$/.test(currentUrl.protocol) || currentUrl.username || currentUrl.password || rpPrivate(currentUrl.hostname)) return { title: "", blocked: true, unsafe: true };
-          let r;
-          try { r = await fetch(currentUrl.toString(), { headers: { "User-Agent": "Mozilla/5.0" }, signal: T(4000), redirect: "manual" }); }
-          catch { return { title: "", blocked: false, finalUrl: currentUrl.toString() }; }
-          if (r.status >= 300 && r.status < 400) {
-            const location = r.headers && r.headers.get("location");
-            if (!location) return { title: "", blocked: true, unsafe: true };
-            try { current = new URL(location, currentUrl).toString(); } catch { return { title: "", blocked: true, unsafe: true }; }
-            if (hop === 3) return { title: "", blocked: true, unsafe: true };
-            continue;
-          }
-          if (!r.ok) return { title: "", blocked: false, finalUrl: currentUrl.toString() };
-          const t = (await r.text()).slice(0, 60000), m = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(t), title = m ? m[1].replace(/\s+/g, " ").trim().slice(0, 120) : "";
-          const blocked = /(performing security verification|security verification|just a moment|attention required|cloudflare|cf-chl-|challenge-platform)/i.test(t);
-          return { title, blocked, finalUrl: currentUrl.toString() };
-        }
-        return { title: "", blocked: true, unsafe: true };
-      })();
-      const page = await titleP;
-      if (page.unsafe) return json({ ok: false, msg: "网页跳转目标不是允许的公开地址，已拒绝截图" }, 400);
-      const safeTarget = page.finalUrl || tu.toString();
-      let shot = "", source = "", err = "";
-      try {
-        const r = await fetch("https://api.microlink.io?url=" + encodeURIComponent(safeTarget) + "&screenshot=true&embed=screenshot.url&meta=false", { redirect: "manual", signal: T(12000) });
-        const loc = r.headers.get("Location");
-        if (r.status >= 300 && r.status < 400 && /^https:\/\//.test(loc || "")) shot = loc;
-        else {
-          const txt = await r.text();
-          let j = null; try { j = JSON.parse(txt); } catch {}
-          const u2 = (j && j.data && j.data.screenshot && j.data.screenshot.url) || (/^https:\/\/\S+$/.test(txt.trim()) ? txt.trim() : "");
-          if (u2) shot = u2; else err = "Microlink " + r.status + (j && j.message ? "：" + j.message : "");
-        }
-        if (shot) source = "microlink";
-      } catch (e) { err = "Microlink " + (e.name === "TimeoutError" ? "超时" : e.message); }
-      if (!shot) { shot = "https://image.thum.io/get/width/1200/crop/800/" + safeTarget; source = "thum.io"; }
-      const title = page.title;
-      if (page.blocked || /(performing security verification|security verification|just a moment|attention required|cloudflare)/i.test(title)) return json({ ok: true, url: target, title, blocked: true, message: "该网站需要验证，无法预览", source: "blocked" });
-      return json({ ok: true, url: target, screenshot_url: shot, title, source, microlink_error: err || undefined });
+      return json({ ok: false, code: "SCREENSHOT_EGRESS_UNVERIFIED", msg: "截图暂时停用：第三方抓取服务的 DNS 与网络出口隔离尚未验证，已阻止向外部服务提交目标 URL。" }, 503);
     }
     // ---- v25 飞书连接器：读 docx 文档和知识库里的 docx（纯文本），只走 open.feishu.cn ----
     if (path === "/api/connectors/feishu/execute" && request.method === "POST") {
