@@ -1,0 +1,69 @@
+name: Restore prepared installation environment
+description: Restore versioned Node/Playwright caches without installing dependencies.
+inputs:
+  wrangler:
+    description: Require prepared Wrangler CLI for Pages/Worker deployment
+    required: false
+    default: "true"
+  playwright:
+    description: Require Playwright package and browser cache
+    required: false
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - name: Require runner-provided Node 22
+      shell: bash
+      run: |
+        set -euo pipefail
+        node -e "if (process.versions.node.split('.')[0] !== '22') { console.error('BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: runner Node 22 is unavailable; no runtime installation is permitted.'); process.exit(78); }"
+    - name: Restore prepared Node tooling
+      id: node-cache
+      uses: actions/cache@v4
+      with:
+        path: node_modules
+        key: installation-node22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}-playwright-1.56.1-wrangler-4.135.0
+    - name: Require prepared Node tooling
+      shell: bash
+      run: |
+        set -euo pipefail
+        if [ "${{ inputs.wrangler }}" = "true" ] && [ ! -x ./node_modules/.bin/wrangler ]; then
+          echo "::error::BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: prepared Wrangler cache is missing. Run the separately authorized installation-environment-prepare workflow first."
+          exit 78
+        fi
+        if [ "${{ inputs.playwright }}" = "true" ] && [ ! -x ./node_modules/.bin/playwright ]; then
+          echo "::error::BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: prepared Playwright package is missing."
+          exit 78
+        fi
+    - name: Restore prepared Playwright browser cache
+      if: inputs.playwright == 'true'
+      id: browser-cache
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: installation-playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-chromium-webkit-v1
+    - name: Require prepared browsers and runner libraries
+      if: inputs.playwright == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        node - <<'NODE'
+        const fs = require('node:fs');
+        const { chromium, webkit } = require('@playwright/test');
+        for (const browser of [chromium, webkit]) {
+          if (!fs.existsSync(browser.executablePath())) {
+            console.error('BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: prepared Playwright browser cache is incomplete.');
+            process.exit(78);
+          }
+        }
+        NODE
+        missing=0
+        while IFS= read -r executable; do
+          [ -n "$executable" ] || continue
+          libs="$(ldd "$executable" 2>/dev/null | awk '/not found/ {print $1}')"
+          if [ -n "$libs" ]; then
+            echo "::error::BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: runner image lacks browser libraries for $executable: $libs"
+            missing=1
+          fi
+        done < <(find ~/.cache/ms-playwright -type f \( -name chrome -o -name MiniBrowser \))
+        [ "$missing" -eq 0 ] || exit 78
