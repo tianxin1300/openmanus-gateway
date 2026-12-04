@@ -3560,6 +3560,14 @@ function codePendingView(p) {
 const codeBalanceWarn = (a, b) => ["{}", "()", "[]"].filter((p) => { const d = (t) => t.split(p[0]).length - t.split(p[1]).length; return d(a) !== d(b); });
 const codeCut = (s, n) => { s = String(s); return s.length > n ? s.slice(0, n) + "…（共 " + s.length + " 字）" : s; };
 
+async function rpEgressFetch(env, target, options) {
+  const egress = env && env.EGRESS;
+  if (!egress || typeof egress.fetch !== "function") {
+    throw new Error("受控外联网关 EGRESS 未配置，拒绝直接出网");
+  }
+  return egress.fetch(target, options);
+}
+
 const CODE_SEARCH_EVIDENCE_TTL = 2592000;
 function codeSearchEvidenceKey(user, repo, taskId, evidenceId) {
   const clean = (value, max) => String(value || "").replace(/[^A-Za-z0-9._:-]/g, "-").slice(0, max);
@@ -3568,7 +3576,7 @@ function codeSearchEvidenceKey(user, repo, taskId, evidenceId) {
 function codeSearchUsageKey(user, repo, taskId, usageId) {
   return codeSearchEvidenceKey(user, repo, taskId, usageId).replace(":evidence:", ":usage:");
 }
-async function codeSearchReadSource(target) {
+async function codeSearchReadSource(target, env) {
   let current = String(target || "");
   for (let hop = 0; hop < 4; hop++) {
     let url;
@@ -3576,7 +3584,7 @@ async function codeSearchReadSource(target) {
     if (url.protocol !== "https:" || url.username || url.password || rpPrivate(url.hostname)) return null;
     let response;
     try {
-      response = await fetch(url.toString(), {
+      response = await rpEgressFetch(env, url.toString(), {
         headers: { "User-Agent": "Mozilla/5.0 (compatible; OpenManusSearch/1.0)", Accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5" },
         signal: T(8000), redirect: "manual"
       });
@@ -3619,7 +3627,7 @@ async function codeSearchEvidence(env, user, repo, taskIdValue, queryValue) {
         if (parsed.protocol !== "https:" || parsed.username || parsed.password || rpPrivate(parsed.hostname)) continue;
         const title = String(item && item.title || "").trim().slice(0, 300);
         if (!title) continue;
-        const page = await codeSearchReadSource(sourceUrl);
+        const page = await codeSearchReadSource(sourceUrl, env);
         if (!page || String(page.content || "").length < 80) continue;
         const rawDate = String(item.published_at || item.publishedAt || item.date || item.published || "").trim();
         const rawTs = item.ts || item.timestamp;
@@ -7565,7 +7573,7 @@ const rpPrivate = (host) => {
     (a === 198 && (b === 18 || b === 19 || b === 51)) ||
     (a === 203 && b === 0 && c === 113);
 };
-async function readPage(target) {
+async function readPage(target, env) {
   let initial;
   try { initial = new URL(target); } catch { return { ok: false, status: 400, msg: "链接格式不对" }; }
   if (!/^https?:$/.test(initial.protocol) || initial.username || initial.password || rpPrivate(initial.hostname)) return { ok: false, status: 400, msg: "这个地址不能读取" };
@@ -7578,7 +7586,7 @@ async function readPage(target) {
     finalUrl = url.toString();
     let r;
     try {
-      r = await fetch(finalUrl, { headers: { "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36", "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5", "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.5" }, signal: T(10000), redirect: "manual" });
+      r = await rpEgressFetch(env, finalUrl, { headers: { "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36", "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5", "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.5" }, signal: T(10000), redirect: "manual" });
     } catch (e) { why = e.message || "直连失败"; break; }
     if (r.status >= 300 && r.status < 400) {
       const location = r.headers && r.headers.get("location");
@@ -11594,7 +11602,7 @@ async function handle(request, env, ctx) {
         } catch(e) { return json({ ok: false, msg: "飞书连接器没调通：" + e.message }, 502); }
       }
       try {
-        const res = await readPage(target);
+        const res = await readPage(target, env);
         if (res.ok === false) return json({ ok: false, msg: res.msg }, res.status || 502);
         return json(res);
       } catch(e) { return json({ ok: false, msg: "抓取失败："+e.message }, 502); }
