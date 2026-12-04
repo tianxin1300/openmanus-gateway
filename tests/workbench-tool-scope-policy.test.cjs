@@ -714,6 +714,63 @@ test('FSP-026: group membership cannot use an arbitrary model-supplied open_id',
   assert.equal(check(tool, { members: ['ou_selected'] }, cx).ok, true);
 });
 
+test('FSP-028: Feishu API URLs are restricted to official HTTPS origins and open-apis paths', () => {
+  const source = sourceBetween('const FEISHU_API_ORIGINS =', '\n// 识别链接');
+  const sandbox = { URL, Set, Error, fetch: async (url, init) => ({ url, init }) };
+  vm.runInNewContext(source + '\nglobalThis.safeUrl = fsFeishuUrl;', sandbox);
+  assert.equal(sandbox.safeUrl('https://open.feishu.cn', '/open-apis/drive/v1/files'), 'https://open.feishu.cn/open-apis/drive/v1/files');
+  assert.equal(sandbox.safeUrl('https://open.larksuite.com', '/open-apis/authen/v2/oauth/token'), 'https://open.larksuite.com/open-apis/authen/v2/oauth/token');
+  assert.throws(() => sandbox.safeUrl('https://evil.example', '/open-apis/drive/v1/files'), /blocked/);
+  assert.throws(() => sandbox.safeUrl('https://open.feishu.cn', 'https://evil.example/open-apis/drive/v1/files'), /blocked/);
+  assert.throws(() => sandbox.safeUrl('https://open.feishu.cn', '/admin/export'), /blocked/);
+});
+
+test('FSP-029: Feishu fetch wrapper rejects redirects rather than following them', async () => {
+  const source = sourceBetween('const FEISHU_API_ORIGINS =', '\n// 识别链接');
+  const calls = [];
+  const sandbox = { URL, Set, Error, fetch: async (url, init) => { calls.push({ url, init }); return { status: 200 }; } };
+  vm.runInNewContext(source + '\nglobalThis.safeFetch = fsFeishuFetch;', sandbox);
+  await sandbox.safeFetch('https://open.feishu.cn', '/open-apis/drive/v1/files', { method: 'GET' });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].init.redirect, 'error');
+});
+
+test('FSP-030: external search/translation APIs use an exact HTTPS host and path allowlist', async () => {
+  const source = sourceBetween('const FEISHU_API_ORIGINS =', '\n// 识别链接');
+  const calls = [];
+  const sandbox = { URL, Set, Error, fetch: async (url, init) => { calls.push({ url, init }); return { status: 200 }; } };
+  vm.runInNewContext(source + '\nglobalThis.externalUrl = fsExternalUrl; globalThis.externalFetch = fsExternalFetch;', sandbox);
+  assert.equal(sandbox.externalUrl('https://api.tavily.com/search'), 'https://api.tavily.com/search');
+  assert.equal(sandbox.externalUrl('https://openapi.youdao.com/api'), 'https://openapi.youdao.com/api');
+  assert.throws(() => sandbox.externalUrl('https://evil.example/search'), /blocked/);
+  assert.throws(() => sandbox.externalUrl('https://api.tavily.com/redirect'), /blocked/);
+  await sandbox.externalFetch('https://api.tavily.com/search', { method: 'POST' });
+  assert.equal(calls[0].init.redirect, 'error');
+});
+
+test('FSP-031: Feishu and fixed-provider FS_TOOLS network call sites use the allowlisted fetch wrappers', () => {
+  const feishuFns = [
+    ['async function feishuToken(', '\nasync function feishuCall'],
+    ['async function feishuCall(', '\n// ---- v28'],
+    ['async function fsRaw(', '\nasync function fsMetaUrls'],
+    ['async function fsOAuthToken(', '\nasync function fsUApi'],
+    ['async function fsUApi(', '\nasync function fsUserToken'],
+    ['async function fsTMyDrive(', '\n\n// ================= v99s'],
+    ['async function feishuChatDownload(', '\nasync function fsTReadChatFile']
+  ];
+  for (const [start, end] of feishuFns) assert.match(sourceBetween(start, end), /fsFeishuFetch/);
+  const externalFns = [
+    ['async function tavilyNewsList(', '\n// v97'],
+    ['async function cTavily(', '\nasync function cBrave'],
+    ['async function cBrave(', '\nasync function cExa'],
+    ['async function cExa(', '\nasync function cSerper'],
+    ['async function cSerper(', '\n// 主备顺序'],
+    ['async function baiduFanyiOne(', '\nasync function youdaoFanyiOne'],
+    ['async function youdaoFanyiOne(', '\nasync function mtRun']
+  ];
+  for (const [start, end] of externalFns) assert.match(sourceBetween(start, end), /fsExternalFetch/);
+});
+
 test('FSP-027: calendar list and person lookup return server-selected resource claims', () => {
   const cal = sourceBetween('async function fsTCalList(', '\nasync function fsTCalDelete');
   const person = sourceBetween('async function fsTFindPerson(', '\nasync function fsFindChat');
