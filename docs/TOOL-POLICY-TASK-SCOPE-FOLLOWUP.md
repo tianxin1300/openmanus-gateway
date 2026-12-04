@@ -166,3 +166,28 @@ This implementation slice is on the isolated PR #399 branch and is not merged. I
 4. Isolated real Worker-runtime bypass tests remain pending.
 
 **Status remains REMEDIATION_IN_PROGRESS / EVIDENCE_PENDING. Workbench hard-constraint item 3 remains open.**
+
+## 2026-12-05 — Follow-up evidence after the additional item-3 fixes
+
+This update supersedes earlier statements in this file that the shared Workbench GitHub file boundary, task-manifest binding, and FS_TOOLS minute-resource binding were still absent. The item remains open; this is not a closure record.
+
+### Fixed on the PR #399 branch
+
+- `read_minutes`: authorization now follows the exact token the executor will use. A generic user link cannot authorize a separate model-supplied token; URL/token disagreement is denied; the runner is not called after a mismatch. Tests FSP-046–050.
+- Task-bound Workbench workflow dispatch: the persisted task record is the source of truth for its manifest; supplied-manifest disagreement is rejected. Every persisted checkpoint path is evaluated against that manifest before verify/deploy/both workflow dispatch. Tests TSP-025 and TOOL-POLICY-015.
+- Workbench GitHub file operations: `codeGetFile` and `codeUpdateFile` no longer call `fetch` directly. Both use `codeGhApi`; writes also validate repository, path/protected-path status, and branch/ref. Tests TSP-023 and TSP-024. The shared helper continues to enforce HTTPS `api.github.com`, the configured repository allowlist, and `redirect: error`.
+
+### Evidence and non-evidence
+
+- Code/test SHA: `f99272dc24bf48bd9454ebcc3250d62a6f7d8583`.
+- Run `47404390332`: L1 **923/923 PASS**, zero failures. FSP-046–050, TSP-023–025, and TOOL-POLICY-015 are included in that run.
+- L2: `NOT_REQUIRED` in the manual-dispatch plan; not a PASS claim.
+- The changed-file planner sets L3 required for `worker.js`. This manual dispatch skipped L3 because the workflow only permits manual L3 on `code/workbench-acceptance-phase1-20261128`; the current PR branch is not that ref. L3 is therefore still outstanding.
+- L4 is not required for this server-only change; no frontend/device files changed.
+- No Build, dependency installation, Cloudflare Preview, Worker deployment, or production operation was run.
+
+### Remaining audit gates
+
+1. Obtain L3 GitHub lifecycle/merge API evidence for the current PR code without changing PR #399 from Draft or touching main.
+2. Finish the cross-entry-point and resource-ownership review, explicitly classifying the owner-confirmed legacy workflow path separately from persisted task-bound Workbench operations.
+3. Reconcile this evidence with the ten-item hard-constraint checklist. Do not mark item 3 closed or merge PR #399 until all required gates have evidence.
