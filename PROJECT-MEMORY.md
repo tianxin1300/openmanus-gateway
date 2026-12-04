@@ -481,3 +481,11 @@ PR #431 已合并至 main（736ba97b33f962ff1d9cafa81278e0626d8eb853）。零 Jo
 - No Build, dependency installation, Preview, Worker deployment, or production operation was run.
 - Item 3 remains OPEN. The owner-confirmed legacy workflow path and remaining cross-entry-point/resource-ownership review must be resolved, and L3 evidence must be obtained, before closure or merge.
 - Authoritative details and evidence: `WORKBENCH-HARD-CONSTRAINT-AUDIT.md` and `docs/TOOL-POLICY-TASK-SCOPE-FOLLOWUP.md`.
+
+## 2026-12-05 — Workbench item-3 URL-reader security follow-up
+
+- Additional real gaps fixed on the PR #399 branch: `readPage` no longer follows redirects automatically; each redirect is validated against protocol/credentials/public-host policy and unsafe chains are denied before Jina fallback. Shared `rpPrivate` covers private/reserved IPv4, IPv6 local ranges and mapped private IPv4. Screenshot connector now manually validates redirect hops before delegating the final validated URL to Microlink/thum.io.
+- Regression tests TSP-026–029. Exact code/test SHA `7631a8a1655df2db804bdc7fa744bae9169ddf40`, Run `47407300977`: **927/927 L1 PASS**.
+- L2 was `NOT_REQUIRED`; L3 remains required for `worker.js` and was skipped by manual dispatch; L4 not selected. No Build/install/Preview/Worker deployment/production operation.
+- DNS rebinding is not proven mitigated by hostname checks. Provider-side Microlink/thum.io fetch behavior is also outside Worker control. Keep both as explicit residuals for isolated Worker runtime evidence/egress controls.
+- Item 3 remains OPEN; PR #399 remains Draft and must not be merged. Authoritative details: `WORKBENCH-HARD-CONSTRAINT-AUDIT.md` and `docs/TOOL-POLICY-TASK-SCOPE-FOLLOWUP.md`.
