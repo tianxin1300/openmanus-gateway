@@ -464,3 +464,9 @@ PR #431 已合并至 main（736ba97b33f962ff1d9cafa81278e0626d8eb853）。零 Jo
 - Run `47396205152` on SHA `39f34647f96d2294c0a2acc64c9abf3fcc6d466b`: L1 had 913 tests, 896 passed and 17 failed. All 17 were merge-path fixtures that represented branches without a persisted task ID/checkpoint; the new merge preflight correctly denied those unbound branches before GitHub compare/merge operations.
 - Updated normal merge fixtures to include explicit owner/repo/task IDs and checkpointed manifests. Added WB-MERGE-TASK-01 to prove legacy unbound branches fail closed before GitHub calls. The separate legacy discard path remains available only against the authenticated user's server-stored branch record, because cleanup must remain recoverable for pre-task-ID branches.
 - Added coverage that only branch creation may use the unpersisted-task exception; all other task operations require a persisted task. Exact-head L1 revalidation is pending. No Build, installation, Preview, deployment or production operation ran.
+
+### 2026-12-05 — PR #399 merge request task-id fixture alignment
+
+- Run `47397012397` on SHA `b178584c291f61d8cdcf4f80190c7be5f2c8702f`: L1 had 914 tests, 899 passed and 15 failed. The failures were merge tests still submitting the pre-task-binding request shape without `task_id`; the current Workbench UI already sends `activeBranchRecord.task_id`, so these fixtures did not represent the live request contract.
+- Updated merge fixtures to carry the persisted task ID and owner/repo/ref checkpoint. Added an explicit unbound-legacy merge rejection test; taskless legacy discard remains separately scoped to the user's server-owned branch record. No frontend code change was required because the UI merge request already includes `task_id`.
+- Exact-head L1 revalidation is pending. No Build, installation, Preview, deployment or production operation ran.
