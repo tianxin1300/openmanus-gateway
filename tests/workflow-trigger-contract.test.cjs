@@ -6,12 +6,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 // Guard the trigger map: duplicate YAML keys can leave an Actions run with zero jobs.
-test('test-project workflow declares workflow_dispatch exactly once', () => {
+test('test-project validates on PR/manual entry and does not rerun on main merge push', () => {
   const source = fs.readFileSync(path.join(__dirname, '../.github/workflows/test-project.yml'), 'utf8');
   const declarations = source.match(/^  workflow_dispatch:\s*$/gm) || [];
   assert.equal(declarations.length, 1, 'duplicate workflow_dispatch YAML keys can invalidate workflow loading');
   assert.match(source, /^  pull_request:\s*$/m);
-  assert.match(source, /^  push:\s*$/m);
+  assert.doesNotMatch(source, /^  push:\s*$/m, 'main merge must not repeat validation already completed on the PR merge tree');
 });
 
 
