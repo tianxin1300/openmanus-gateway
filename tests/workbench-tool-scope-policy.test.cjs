@@ -445,3 +445,128 @@ test('TSP-021: pending apply rejects an out-of-manifest path before reads, resto
   assert.equal(mergeCalls, 0);
   assert.equal(finishCalls, 1);
 });
+
+
+function loadFsToolPolicy() {
+  const policySource = sourceBetween('function fsToolPolicyCheck(', '\nconst fsIsWrite');
+  const tool = { name: 'search', params: 'query: search phrase', run: async () => ({ ok: true, text: 'ok' }) };
+  const sandbox = {
+    FS_TOOLS: [tool],
+    fsTaskKey: (chat, who) => 'fstask:' + chat + ':' + who,
+    fsPendKey: (chat, who) => 'fspend:' + chat + ':' + who,
+    fsTurnKey: (chat, who) => 'fsturn:' + chat + ':' + who,
+    fsIsWrite: (item, args) => typeof item.write === 'function' ? !!item.write(args) : !!item.write,
+    String, Object, Array, Set, Number, RegExp
+  };
+  vm.runInNewContext(policySource + '\nglobalThis.check = fsToolPolicyCheck;', sandbox);
+  const cx = {
+    chat: 'web:user-1', memoryUser: 'user-1', openId: '', feishuIdentityBound: false,
+    toolPolicy: { version: 1, mode: 'user_task', channel: 'web_chat', principal: 'user-1', session: 'web:user-1', taskKey: 'fstask:web:user-1:user-1' },
+    taskKey: 'fstask:web:user-1:user-1', pkey: 'fspend:web:user-1:user-1', tkey: 'fsturn:web:user-1:user-1'
+  };
+  return { check: sandbox.check, sandbox, tool, cx };
+}
+
+test('FSP-001: registered FS tool requires authenticated server-derived web task scope', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  assert.equal(check(tool, { query: 'hello' }, cx).ok, true);
+});
+
+test('FSP-002: missing execution scope fails closed', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  delete cx.toolPolicy;
+  assert.equal(check(tool, { query: 'hello' }, cx).reason, 'missing_or_invalid_execution_scope');
+});
+
+test('FSP-003: anonymous web chat cannot gain authority from caller-supplied identity', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  cx.memoryUser = '';
+  cx.toolPolicy.principal = '';
+  assert.equal(check(tool, { query: 'hello', who: 'victim' }, cx).ok, false);
+});
+
+test('FSP-004: another principal cannot replay the task scope', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  cx.toolPolicy.principal = 'user-2';
+  assert.equal(check(tool, { query: 'hello' }, cx).reason, 'web_principal_unbound');
+});
+
+test('FSP-005: mismatched chat, task, pending, or turn keys fail closed', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  cx.taskKey = 'fstask:other:user-1';
+  assert.equal(check(tool, { query: 'hello' }, cx).reason, 'task_session_binding_mismatch');
+});
+
+test('FSP-006: Feishu scope requires matching server-authenticated open_id and session keys', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  const openId = 'ou_1234567890';
+  cx.chat = 'oc_chat123'; cx.openId = openId; cx.feishuIdentityBound = true; cx.memoryUser = '';
+  cx.toolPolicy = { version: 1, mode: 'user_task', channel: 'feishu', principal: openId, session: cx.chat, taskKey: 'fstask:' + cx.chat + ':' + openId };
+  cx.taskKey = cx.toolPolicy.taskKey; cx.pkey = 'fspend:' + cx.chat + ':' + openId; cx.tkey = 'fsturn:' + cx.chat + ':' + openId;
+  assert.equal(check(tool, { query: 'hello' }, cx).ok, true);
+  cx.toolPolicy.principal = 'ou_attacker';
+  assert.equal(check(tool, { query: 'hello' }, cx).reason, 'feishu_principal_unbound');
+});
+
+test('FSP-007: unbound Feishu identity fails closed', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  cx.chat = 'oc_chat123';
+  cx.toolPolicy = { version: 1, mode: 'user_task', channel: 'feishu', principal: 'ou_1234567890', session: cx.chat, taskKey: 'fstask:' + cx.chat + ':ou_1234567890' };
+  assert.equal(check(tool, { query: 'hello' }, cx).reason, 'feishu_principal_unbound');
+});
+
+test('FSP-008: authenticated admin plan may execute read-only tools', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  cx.adminPrincipal = 'admin-user';
+  cx.toolPolicy = { version: 1, mode: 'admin_readonly', channel: 'admin_plan', principal: 'admin-user', session: 'admin-plan' };
+  assert.equal(check(tool, { query: 'hello' }, cx, 'admin_readonly').ok, true);
+});
+
+test('FSP-009: admin plan cannot execute write or dangerous tools', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.write = true; tool.danger = true; cx.adminPrincipal = 'admin-user';
+  cx.toolPolicy = { version: 1, mode: 'admin_readonly', channel: 'admin_plan', principal: 'admin-user', session: 'admin-plan' };
+  assert.equal(check(tool, { query: 'hello' }, cx, 'admin_readonly').reason, 'admin_scope_read_only');
+});
+
+test('FSP-010: model-supplied identity fields are rejected as undeclared arguments', () => {
+  const { check, tool, cx } = loadFsToolPolicy();
+  const result = check(tool, { query: 'hello', open_id: 'ou_victim' }, cx);
+  assert.equal(result.ok, false); assert.equal(result.reason, 'unknown_args');
+});
+
+test('FSP-011: fsAgentExec rejects missing scope before invoking the tool runner', async () => {
+  const execSource = sourceBetween('async function fsAgentExec(', '\nasync function fsAgentRun');
+  const { tool, sandbox } = loadFsToolPolicy(); let calls = 0;
+  tool.run = async () => { calls++; return { ok: true, text: 'ran' }; };
+  sandbox.fsToolPolicyCheck = sandbox.check; sandbox.fsIsWrite = () => false; sandbox.FS_MAX_WRITES = 3;
+  vm.runInNewContext(execSource + '\nglobalThis.execute = fsAgentExec;', sandbox);
+  const result = await sandbox.execute({ toolPolicy: null }, tool, { query: 'hello' }, false);
+  assert.equal(result.ok, false); assert.equal(calls, 0);
+});
+
+test('FSP-012: fsAgentExec invokes a tool exactly once under a valid bound scope', async () => {
+  const execSource = sourceBetween('async function fsAgentExec(', '\nasync function fsAgentRun');
+  const { tool, sandbox, cx } = loadFsToolPolicy(); let calls = 0;
+  tool.run = async () => { calls++; return { ok: true, text: 'ran' }; };
+  sandbox.fsToolPolicyCheck = sandbox.check; sandbox.fsIsWrite = () => false; sandbox.FS_MAX_WRITES = 3;
+  vm.runInNewContext(execSource + '\nglobalThis.execute = fsAgentExec;', sandbox);
+  const result = await sandbox.execute(cx, tool, { query: 'hello' }, false);
+  assert.equal(result.ok, true); assert.equal(calls, 1);
+});
+
+test('FSP-013: direct feishuAgentPlan path uses the shared admin-read-only evaluator', () => {
+  const source = sourceBetween('async function feishuAgentPlan(', '\n// ---------- 只读自检');
+  assert.match(source, /fsToolPolicyCheck\(tool, args, cx, "admin_readonly"\)/);
+  assert.match(source, /fsIsWrite\(tool, args\)/);
+});
+
+test('FSP-014: web chat ignores caller-supplied who/open_id and resolves Feishu identity from account binding', () => {
+  const start = worker.indexOf('if (path === "/api/chat" && request.method === "POST")');
+  const end = worker.indexOf('if (path === "/api/code/repos"', start);
+  assert.ok(start >= 0 && end > start);
+  const source = worker.slice(start, end);
+  assert.doesNotMatch(source, /b\.who/); assert.doesNotMatch(source, /b\.open_id/);
+  assert.match(source, /fsIdentityCall\(env, "lookup-user", \{ user_id: user \}\)/);
+  assert.match(source, /principal: String\(user \|\| ""\)/);
+});
