@@ -223,10 +223,9 @@ test('P2-PERM-008: file reads require an allowlisted repository and reject sensi
     codeRepoOk: (_env, repo) => repo === 'owner/repo',
     codePathOk: path => !!path && !path.startsWith('/') && !path.split('/').includes('..'),
     codePathProtected: protectedPath,
-    codeGhUrl: (_repo, path) => 'https://github.test/' + path,
-    codeGhHeaders: () => ({}),
-    T: () => undefined,
-    fetch: async url => { calls.push(url); return { status: 404, ok: false }; },
+    codeVerifyRef: value => value || null,
+    codeGhUrl: (_repo, path) => 'https://api.github.com/repos/owner/repo/contents/' + path,
+    codeGhApi: async (_env, url) => { calls.push(url); return { status: 404, ok: false, data: null }; },
     TextDecoder,
     atob
   });
