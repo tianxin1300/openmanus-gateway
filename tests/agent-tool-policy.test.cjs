@@ -351,3 +351,28 @@ test('TOOL-SCHEMA-005: a registered tool without a typed schema fails closed', (
   const futureTool = { name: 'future_untyped_tool', params: 'query: search text', run: async () => ({ ok: true }) };
   assert.equal(policyFor(futureTool, { query: 'x' }).reason, 'tool_schema_missing');
 });
+
+
+test('TOOL-POLICY-016: uncheckpointed branch creation requires a persisted owner/repo/task-bound manifest', () => {
+  const source = worker.slice(worker.indexOf('function workbenchPolicyScopeResolve('), worker.indexOf('\\nfunction codeTaskMatches('));
+  const sandbox = {
+    String, Object, Array, Set, JSON,
+    codeTaskId: value => String(value || '').trim() || null,
+    codeTaskManifestNormalize: value => value && Array.isArray(value.allowed_paths) ? value : null,
+    codePathOk: value => typeof value === 'string' && value.length > 0,
+    codePathProtected: value => value === '.env'
+  };
+  vm.runInNewContext(source + '\\nglobalThis.evaluateTask = codeWorkbenchPolicyEvaluate;', sandbox);
+  const manifest = { version: 1, base_ref: 'main', allowed_paths: ['worker.js'] };
+  const taskRecord = { owner_user: 'user-1', repo: 'owner/repo', task_id: 'task-12345678', task_manifest: manifest };
+  const base = { operation: 'workbench.branch.create', user: 'user-1', repo: 'owner/repo', ref: 'main', taskId: 'task-12345678', taskRecord, manifest, paths: ['worker.js'], allowUncheckpointedTask: true };
+  assert.equal(sandbox.evaluateTask(base).ok, true);
+  assert.equal(sandbox.evaluateTask({ ...base, taskRecord: null }).reason, 'workbench_task_record_binding_mismatch');
+  assert.equal(sandbox.evaluateTask({ ...base, taskRecord: { ...taskRecord, owner_user: 'other-user' } }).reason, 'workbench_task_record_binding_mismatch');
+  assert.equal(sandbox.evaluateTask({ ...base, taskRecord: { ...taskRecord, repo: 'owner/other' } }).reason, 'workbench_task_record_binding_mismatch');
+  assert.equal(sandbox.evaluateTask({ ...base, taskRecord: { ...taskRecord, task_id: 'task-other-1234' } }).reason, 'workbench_task_record_binding_mismatch');
+  assert.equal(sandbox.evaluateTask({ ...base, manifest: { ...manifest, allowed_paths: ['.env'] } }).reason, 'workbench_task_manifest_binding_mismatch');
+  assert.equal(sandbox.evaluateTask({ ...base, operation: 'workbench.branch.save_file' }).reason, 'uncheckpointed_task_not_allowed_for_operation');
+  assert.equal(sandbox.evaluateTask({ ...base, allowUnpersistedTask: true }).reason, 'workbench_task_initialization_mode_conflict');
+  assert.equal(sandbox.evaluateTask({ ...base, allowUncheckpointedTask: false, allowUnpersistedTask: true }).reason, 'workbench_unpersisted_task_record_conflict');
+});
