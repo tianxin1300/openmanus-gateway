@@ -217,3 +217,12 @@ L2 NOT_REQUIRED; L3 remains required for `worker.js` and was skipped by manual d
 ## 2026-12-05 — FS_TOOLS resource gates cross-check
 
 Do not repeat the Bitable/chat/group work: exact table_id+app_token claims and write/clear gates are covered by FSP-032/033; chat/group and member resource claims by FSP-026 and FSP-034–037; ask/translate shared provider transport by FSP-031 and MODEL-PROVIDER-004. These are L1/unit-level only. Remaining item-3 work is isolated Worker runtime/L3 evidence and explicit DNS-rebinding / third-party screenshot-provider residual review. Item 3 remains OPEN; PR #399 stays Draft.
+
+
+## 2026-12-05 — Cross-conversation execution guardrail (mandatory)
+
+Do not restart dependency/permission discovery from zero in each conversation. Read the current branch's AGENTS.md, PROJECT-MEMORY.md, ACCEPTANCE.md and owning audit document before planning. Existing GitHub Connector/Relay access must be checked and used before claiming no connector or permission.
+
+Workers Builds are intentionally disabled in this phase; do not trigger them. KV/DO remote provisioning and remote Preview are deferred, not development blockers. Missing KV binding in local/isolated execution is expected; use local fakes for L0/L1. A present binding throwing on read is a distinct injected failure test. Keep remote runtime evidence pending without blocking independent code/test work.
+
+For every alleged blocker, record its status, source document/evidence, affected level and next independent action. Only reopen an intentionally deferred or previously resolved blocker when new evidence changes its state. Never repeat stale blocker claims or ask the user to re-authorize an action already covered by current repository permissions and documented Relay procedures. Do not treat skipped L3 as passed; equally, do not let skipped L3 prevent L0/L1 work.
