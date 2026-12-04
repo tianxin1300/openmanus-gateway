@@ -298,3 +298,22 @@ The resolver behavior is intentionally split:
 - With a KV binding present but its read throws, the resolver rejects rather than treating an unknown stored branch record as absent and downgrading authorization.
 
 TSP-032 and TSP-033 were added to lock these distinctions. They are newly authored tests and remain unverified until run on the exact current head. Do not claim them passed from their presence in the test file. Continue L0/L1 work using local fakes; keep isolated Worker runtime/DNS rebinding/provider-side fetch evidence as explicit L3 residuals rather than development-wide blockers.
+
+
+## 2026-12-05 — exact-head follow-up and verified closures
+
+Latest tested code/test SHA: `0ecf337d34e6fa698b77168d84e7f5c5ab15e20d`. This section supersedes earlier notes that TSP-032/TSP-033 were still unverified or that current FS_TOOLS schema coverage was incomplete.
+
+- The validator now rejects any registered tool without an explicit typed schema; the permissive fallback that parsed parameter-description prose has been removed. The current 27-tool registry and schema inventory match exactly. `TOOL-SCHEMA-001..005` covers registry parity, required/type/enum validation, validation order, and default denial for a missing schema. Current tool argument contracts are flat; no nested object argument exists today. Nested validation is mandatory before introducing one.
+- `codeTaskLoad(..., { strictRead: true })` distinguishes a task-record KV read failure from a missing task. `codeWorkflowContext()` returns 503 on a task-record read failure. TSP-034 covers this; TSP-030/031/032/033 also pass for branch-record outage, malformed identity, absent KV compatibility, and explicit task denial.
+- `/api/code/file` and `/api/code/tree` are authenticated, `CODE_REPOS`-allowlisted, protected-path-filtered, read-only repository-context endpoints. They intentionally have repo-level read scope and are not task-manifest-bound writes. Existing P2-READ/P2-PERM tests cover these boundaries.
+- The no-task-ID legacy workflow path remains separate and requires the owner guard plus explicit command/production confirmation; it is not counted as a persisted task-bound PASS.
+
+### Exact validation
+
+- L1 [Run 47433514871](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47433514871), exact SHA `0ecf337d34e6fa698b77168d84e7f5c5ab15e20d`: **947/947 PASS**.
+- L2: `NOT_REQUIRED`.
+- L3 [Run 47433858510](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47433858510), same SHA: **PASS** for GitHub lifecycle and Workbench merge transaction, including CAS conflict rejection and cleanup. The temporary designated L3 branch pointer was restored to its original SHA after completion.
+- L4: `SKIPPED`. No install, Build, Preview, Worker deployment, or production operation.
+
+DNS rebinding/connection-time enforcement, provider-side Microlink/thum.io fetch behavior, and real isolated Cloudflare Worker runtime bypass evidence remain open. Workbench hard-constraint item 3 remains OPEN; PR #399 stays Draft/unmerged.
