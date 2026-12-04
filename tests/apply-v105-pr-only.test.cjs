@@ -19,6 +19,9 @@ test('apply-v105 publishes only an isolated proposal branch and opens a PR', () 
   assert.match(workflow, /git switch -c "\$branch"/);
   assert.match(workflow, /git push --set-upstream origin "\$PROPOSAL_BRANCH"/);
   assert.match(workflow, /github\.rest\.pulls\.create/);
+  assert.match(workflow, /controlled-workflow-dispatch-relay\.yml/);
+  assert.match(workflow, /target_workflow: 'test-project\.yml'/);
+  assert.match(workflow, /target_ref: branch/);
   assert.match(workflow, /No automatic merge or production deployment/);
   assert.doesNotMatch(workflow, /git push origin HEAD:main/);
   assert.doesNotMatch(workflow, /github\.rest\.pulls\.merge/);
