@@ -310,6 +310,66 @@ test('TSP-017: real verification handler denies a task/ref mismatch before lock 
   assert.equal(persistedRuns, 1);
 });
 
+test('TSP-023: Workbench file reads use the allowlisted redirect-safe GitHub API helper', async () => {
+  const source = sourceBetween('async function codeGetFile(', '\nasync function codeFileTree');
+  assert.match(source, /codeGhApi\(env, codeGhUrl/);
+  assert.doesNotMatch(source, /\bfetch\s*\(/);
+  let calls = 0, target = '';
+  const sandbox = {
+    String, Uint8Array, TextDecoder, atob,
+    codeRepoOk: (_env, repo) => repo === 'owner/repo',
+    codePathOk: path => typeof path === 'string' && !!path,
+    codePathProtected: path => path === '.env',
+    codeVerifyRef: ref => ref === 'main',
+    codeGhUrl: (repo, path) => 'https://api.github.com/repos/' + repo + '/contents/' + path,
+    codeGhApi: async (_env, url) => {
+      calls++; target = url;
+      return { ok: true, status: 200, data: { type: 'file', content: btoa('hello'), sha: 'a'.repeat(40), size: 5 } };
+    }
+  };
+  vm.runInNewContext(source + '\nglobalThis.readFile = codeGetFile;', sandbox);
+  const allowed = await sandbox.readFile({ GH_PAT: 'configured' }, 'owner/repo', 'src/app.js', 'main');
+  assert.equal(allowed.ok, true);
+  assert.equal(allowed.text, 'hello');
+  assert.equal(calls, 1);
+  assert.equal(target, 'https://api.github.com/repos/owner/repo/contents/src/app.js');
+  const denied = await sandbox.readFile({ GH_PAT: 'configured' }, 'attacker/repo', 'src/app.js', 'main');
+  assert.equal(denied.ok, false);
+  assert.equal(calls, 1);
+});
+
+test('TSP-024: Workbench file writes use the allowlisted GitHub API helper and reject protected paths', async () => {
+  const source = sourceBetween('async function codeUpdateFile(', '\nfunction codePathProtected(');
+  assert.match(source, /codeGhApi\(env, codeGhUrl/);
+  assert.doesNotMatch(source, /\bfetch\s*\(/);
+  let calls = 0, captured = null;
+  const sandbox = {
+    String, TextEncoder, btoa,
+    codeRepoOk: (_env, repo) => repo === 'owner/repo',
+    codePathOk: path => typeof path === 'string' && !!path,
+    codePathProtected: path => path === '.env',
+    codeVerifyRef: ref => ref === 'code/task-1',
+    codeGhUrl: (repo, path) => 'https://api.github.com/repos/' + repo + '/contents/' + path,
+    codeGhApi: async (_env, url, options) => {
+      calls++; captured = { url, options };
+      return { ok: true, status: 200, data: { commit: { html_url: 'https://github.com/owner/repo/commit/abc' } } };
+    }
+  };
+  vm.runInNewContext(source + '\nglobalThis.writeFile = codeUpdateFile;', sandbox);
+  const allowed = await sandbox.writeFile({ GH_PAT: 'configured' }, 'owner/repo', 'src/app.js', 'hello', 'update', 'code/task-1', 'b'.repeat(40));
+  assert.equal(allowed.ok, true);
+  assert.equal(calls, 1);
+  assert.equal(captured.options.method, 'PUT');
+  assert.equal(captured.url, 'https://api.github.com/repos/owner/repo/contents/src/app.js');
+  assert.equal(JSON.parse(captured.options.body).branch, 'code/task-1');
+  const protectedResult = await sandbox.writeFile({ GH_PAT: 'configured' }, 'owner/repo', '.env', 'secret', 'update', 'code/task-1');
+  assert.equal(protectedResult.ok, false);
+  assert.equal(calls, 1);
+  const foreignRepo = await sandbox.writeFile({ GH_PAT: 'configured' }, 'attacker/repo', 'src/app.js', 'x', 'update', 'code/task-1');
+  assert.equal(foreignRepo.ok, false);
+  assert.equal(calls, 1);
+});
+
 test('TSP-022: workflow dispatch rejects checkpoint paths outside the immutable manifest before side effects', async () => {
   const contextSource = sourceBetween('function workbenchPolicyScopeResolve(', '\nconst codeTaskKey');
   const verifySource = sourceBetween('async function codeVerifyStart(', '\nfunction codeVerifyRedact');
