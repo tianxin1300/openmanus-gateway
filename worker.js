@@ -12738,7 +12738,7 @@ async function handle(request, env, ctx) {
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const r = await codeFileTree(env, String(url.searchParams.get("repo") || ""), String(url.searchParams.get("ref") || "main"), user);
-      return json(r, r.ok ? 200 : 400);
+      return json(r, r.ok ? 200 : (r.status || 400));
     }
 
     // ---- v108：复用现有 GitHub 仓库，触发独立 verify-project workflow 并把结果回传开发台 ----
