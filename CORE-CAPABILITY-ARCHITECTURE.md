@@ -235,7 +235,7 @@ P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 
 | 维度 | 对应主路线/既有账本 | 当前状态 | 已有证据 | 尚未核销的关键缺口 |
 |---|---|---|---|---|
-| P0-X1 Actions 执行治理 | P0 / Workflow Engine / 硬约束 8、10 | 部分完成 | PR #420 已合并：Relay 对同 SHA 活动 run 去重（Run 47246908477）；PR #421 已合并：冻结期间减少无效自动 runner（Run 47247334260）；PR #422 已合并：全仓安装冻结 inventory（Run 47248167799，merge SHA `eacd9d5b2b676d5cc074c38b5b18b3b186214c9d`）。 | 尚未证明所有 Actions 入口均无重复派发、无无效 runner、无取消后子任务启动；仍需按 workflow 逐项核对。 |
+| P0-X1 Actions 执行治理 | P0 / Workflow Engine / 硬约束 8、10 | 部分完成 | PR #420 已合并：Relay 对同 SHA 活动 run 去重（Run 47246908477）；PR #421 已合并：冻结期间减少无效自动 runner（Run 47247334260）；PR #422 已合并：全仓安装冻结 inventory（Run 47248167799，merge SHA `eacd9d5b2b676d5cc074c38b5b18b3b186214c9d`）。 | 尚未证明所有 Actions 入口均无重复派发、无无效 runner、无取消后子任务启动；仍需按 workflow 逐项核对。另发现 `.github/workflows/apply-v105.yml` 在 GitHub API 中状态为 active，具有 workflow_dispatch 与 main 文件变更 push 触发，授予 contents:write，并执行 `git push origin HEAD:main`；它未见 owner approval / global freeze 条件。该工作流可能形成独立于常规 PR 门禁的 main 写入路径，当前仅记录风险，未触发、未修改，须按冻结工作流边界单独审查。 |
 | P0-X2 依赖与基础设施解耦 | P0 工程保障 / Model & Runtime Gateway / Workflow Engine | 部分完成 | main 有全局安装冻结与依赖安装 inventory 门禁；允许在冻结期间继续做不依赖安装的 Node/静态工作。 | 可替换 Adapter/Mock 的业务覆盖面、各模块离线开发能力和最终真实基础设施接入矩阵仍需代码盘点；PR #407 的补充规范尚未合并。 |
 | P0-X3 统一任务生命周期 | P0 / P1 Orchestrator / Workflow Engine / AgentOS UCK | 部分完成 | main 已有 task_id、任务阶段、父子工作流关联、Manifest、checkpoint 与任务历史测试；CORE 本文件已有 UEAP 契约。PR #403 当前 SHA `8de7055b4c436485aaa27c9be2873a0f719db188` 的 Run 47250283628 快速测试与 build 成功。 | UEAP 尚未证明所有入口接入；Issue/Cron、模型调用、Workbench 与外部工具的 task/actor/correlation/deadline/recovery 仍有未统一路径。PR #403 的真实 Local Worker E2E 受全局安装冻结阻断。 |
 | P0-X4 权限与安全边界 | P0 强制门槛 / Trust & Governance / 硬约束 3、7、8 | 部分完成 | PR #385 已合并，main 已有工具 Capability/身份与参数门禁；Manifest、allowed_paths 和工作台写操作保护已有专属测试。 | 任务级 repo/ref/path/network scope、一次性高影响审批、全入口反绕过及秘密输出面闭环仍未全部核销。PR #399 是任务范围绑定候选，当前仍为 Draft；其 Worker 构建/部署失败不能算验收通过。 |
@@ -263,4 +263,5 @@ P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 - PR #407：当前 head `77395fe9b6848305d10849044fb5727e88d68333`；文档分支尚未合并。
 - PR #399：当前 head `f26822392bc19d2aeef6d7c0ca03a99cd3467629`；仍为 Draft，Cloudflare Pages Preview 成功不代表 Worker 部署成功；评论记录 Worker build failed / Not deployed，不计为验收通过。
 - 上述 run 仅证明各自精确 SHA 和所执行的测试范围；不能跨 SHA、跨环境或跨测试层级互相替代。
+- P0-X1 附加只读发现：GitHub workflow API 返回 `apply-v105.yml` 的状态为 `active`。其 main push / workflow_dispatch 触发、`contents:write` 权限和直接 push main 行为已静态确认；本轮未运行该 workflow，也未修改它。此项应作为优先安全核查，不得视为已批准或已验证的生产流程。
 
