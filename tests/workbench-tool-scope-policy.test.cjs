@@ -1312,7 +1312,7 @@ test('FSP-055: Wiki search emits parent-node claims bound to the exact source sp
 
 
 test('TSP-032: an absent KV binding is an expected isolated environment and does not become a storage outage', async () => {
-  const source = sourceBetween('async function codeWorkflowContext(', '\\nasync function codeVerifyStart');
+  const source = sourceBetween('async function codeWorkflowContext(', String.fromCharCode(10) + 'async function codeVerifyStart');
   const sandbox = {
     String, URL, Date, JSON, Object, Array, Number, RegExp,
     codeVerifyRef: value => typeof value === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(value) && !value.includes('..') ? value : null,
@@ -1328,7 +1328,7 @@ test('TSP-032: an absent KV binding is an expected isolated environment and does
 });
 
 test('TSP-033: an explicit task binding still requires persisted task state when KV is absent', async () => {
-  const source = sourceBetween('async function codeWorkflowContext(', '\\nasync function codeVerifyStart');
+  const source = sourceBetween('async function codeWorkflowContext(', String.fromCharCode(10) + 'async function codeVerifyStart');
   const sandbox = {
     String, URL, Date, JSON, Object, Array, Number, RegExp,
     codeVerifyRef: value => typeof value === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(value) && !value.includes('..') ? value : null,
