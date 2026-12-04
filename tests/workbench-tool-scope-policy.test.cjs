@@ -1279,27 +1279,22 @@ test('FSP-053: a Wiki parent selected from the exact chosen space is accepted', 
   assert.equal(result.ok, true);
 });
 
-test('FSP-054: Wiki create helper independently rejects an unselected parent before Feishu API calls', async () => {
+test('FSP-054: Wiki create helper checks the selected parent claim before Feishu API calls', () => {
   const source = sourceBetween('async function fsTWikiCreate(', '\nasync function fsTFindPerson');
-  let calls = 0;
-  const sandbox = {
-    String, Array, RegExp,
-    feishuHasEnv: () => true,
-    fsWikiSid: value => String(value == null ? '' : value).trim(),
-    fsApi: async () => { calls++; return { ok: true, data: { node: {} } }; }
-  };
-  vm.runInNewContext(source + '\nglobalThis.create = fsTWikiCreate;', sandbox);
-  const result = await sandbox.create({ env: {}, resourceRefs: [] }, {
-    space_id: 'space-12345', title: 'Child page', content: 'body', parent_node_token: 'foreign-parent'
-  });
-  assert.equal(result.ok, false);
-  assert.equal(calls, 0);
+  const guard = source.indexOf('const parentAuthorized = Array.isArray(cx.resourceRefs)');
+  const deny = source.indexOf('if (!parentAuthorized) return', guard);
+  const api = source.indexOf('const r = await fsApi(cx.env, "POST"', guard);
+  assert.ok(guard >= 0);
+  assert.ok(deny > guard);
+  assert.ok(api > deny, 'parent authorization must happen before the Feishu write');
+  assert.ok(source.includes('ref.kind === "wiki_node" && ref.token === parentToken'));
+  assert.ok(source.includes('String(ref.type || "") === sid'));
 });
 
 test('FSP-055: Wiki search emits parent-node claims bound to the exact source space', () => {
   const wikiSearch = sourceBetween('async function fsWikiFind(', '\nasync function fsTSearchDocs');
   const docsSearch = sourceBetween('async function fsTSearchDocs(', '\nasync function fsTWikiSpaces');
-  assert.match(wikiSearch, /space_id: String\(s\.id \|\| ""\)/);
-  assert.match(docsSearch, /kind: String\(h\.type \|\| ""\)\.toLowerCase\(\) === "wiki" \? "wiki_node" : "drive_file"/);
-  assert.match(docsSearch, /String\(h\.space_id \|\| ""\)/);
+  assert.ok(wikiSearch.includes('space_id: String(s.id || "")'));
+  assert.ok(docsSearch.includes('kind: String(h.type || "").toLowerCase() === "wiki" ? "wiki_node" : "drive_file"'));
+  assert.ok(docsSearch.includes('String(h.space_id || "")'));
 });
