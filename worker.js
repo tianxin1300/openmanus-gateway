@@ -2190,7 +2190,7 @@ function workbenchPolicyDecision(input = {}) {
     if (!resource || typeof resource.kind !== "string" || typeof resource.token !== "string" || !resource.token) return { ok: false, reason: "policy_resource_requirement_invalid" };
     const expectedType = resource.type == null ? "" : String(resource.type).toLowerCase();
     const found = claims.some((claim) => claim && claim.kind === resource.kind && claim.token === resource.token && (!expectedType || (typeof claim.type === "string" && claim.type.length > 0 && claim.type.toLowerCase() === expectedType)));
-    if (!found) return { ok: false, reason: "policy_resource_not_selected", resource: { kind: resource.kind, token: resource.token, type: resource.type || "" } };
+    if (!found) return { ok: false, reason: resource.reason || "policy_resource_not_selected", resource: { kind: resource.kind, token: resource.token, type: resource.type || "" } };
   }
   return { ok: true, operation, scope: scopeDecision.scope };
 }
@@ -10062,7 +10062,15 @@ function fsToolPolicyCheck(tool, args, cx, mode) {
   const requiredResources = [];
   const hasResource = (kind, token, type) => {
     if (token == null || String(token).trim() === "") return false;
-    requiredResources.push({ kind, token: String(token), ...(type == null ? {} : { type: String(type) }) });
+    const reason = tool.name === "create_wiki_page" ? "wiki_space_not_selected_from_server_snapshot"
+      : tool.name === "delete_calendar_event" ? "calendar_event_not_selected_from_current_session"
+      : ["create_group", "add_to_group"].includes(tool.name) && kind === "feishu_user" ? "group_member_not_selected_from_server_directory"
+      : ["write_tables", "clear_tables"].includes(tool.name) ? "bitable_table_not_selected_from_current_session"
+      : ["search_messages", "add_to_group"].includes(tool.name) && kind === "feishu_chat" ? "chat_target_not_selected_from_current_session"
+      : tool.name === "upload_drive_file" && kind === "drive_folder" ? "drive_folder_not_selected_from_current_session"
+      : tool.name === "read_minutes" ? "minute_not_supplied_by_user_or_selected_from_current_chat"
+      : "drive_resource_not_selected_in_task";
+    requiredResources.push({ kind, token: String(token), ...(type == null ? {} : { type: String(type) }), reason });
     return true;
   };
   if (tool.name === "create_wiki_page" && !hasResource("wiki_space", String(args.space_id == null ? "" : args.space_id).trim())) {
