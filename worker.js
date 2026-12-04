@@ -757,7 +757,7 @@ async function codeWorkbenchBranchCurrent(env, user, repo) {
   let record;
   try { record = await env.KV.get(key, "json"); }
   catch { return { ok: false, status: 503, active: false, repo, msg: "读取当前任务分支授权记录失败，拒绝继续 Workbench 操作。" }; }
-  if (record != null && (typeof record !== "object" || Array.isArray(record) || !String(record.branch || "").trim() || !codeVerifyRef(String(record.branch || "").trim()) || !/^code\/[A-Za-z0-9._\/-]+$/.test(String(record.branch || "").trim()) || (String(record.task_id || "").trim() && !codeTaskId(record.task_id)))) return { ok: false, status: 503, active: false, repo, msg: "当前任务分支授权记录格式或绑定无效，拒绝继续 Workbench 操作。" };
+  if (record != null && (typeof record !== "object" || Array.isArray(record) || !String(record.branch || "").trim() || !/^code\/[A-Za-z0-9._\/-]+$/.test(String(record.branch || "").trim()) || String(record.branch || "").trim().split("/").some(segment => segment === "." || segment === "..") || (typeof codeVerifyRef === "function" && !codeVerifyRef(String(record.branch || "").trim())) || (String(record.task_id || "").trim() && !codeTaskId(record.task_id)))) return { ok: false, status: 503, active: false, repo, msg: "当前任务分支授权记录格式或绑定无效，拒绝继续 Workbench 操作。" };
   if (!record) return { ok: true, active: false, repo };
   const previewConfig = typeof codePreviewConfig === "function" ? codePreviewConfig(repo) : null;
   if (!record.preview_mode && previewConfig) {
