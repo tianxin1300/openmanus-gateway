@@ -52,6 +52,7 @@ function loadFunction(name, deps = {}) {
     codeTaskRecord: async (_env, _owner, _repository, id, patch) => ({ task_id: id, ...patch }),
     codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target),
     codeTaskCheckpointSnapshot: async () => null,
+    codeDeliveryEvidenceNormalize: value => value,
     codeWorkbenchPolicyEvaluate: () => ({ ok: true }), workbenchPolicyDecision: () => ({ ok: true }),
     ...scopedDeps
   };
