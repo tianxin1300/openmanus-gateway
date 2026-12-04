@@ -2154,6 +2154,25 @@ function agToolChoiceNormalize(value, tools) {
   const name = String(value.function && value.function.name || "");
   return tools.some(tool => tool.function.name === name) ? { type: "function", function: { name } } : null;
 }
+function workbenchPolicyScopeResolve(input = {}) {
+  const mode = String(input.mode || ""), channel = String(input.channel || "");
+  const principal = String(input.principal || "").trim();
+  const session = String(input.session || "").trim();
+  const taskKey = String(input.taskKey || "").trim();
+  const access = input.access === "write" ? "write" : "read";
+  if (!["user_task", "admin_readonly"].includes(mode)) return { ok: false, reason: "unsupported_policy_mode" };
+  if (!principal) return { ok: false, reason: "policy_principal_missing" };
+  if (!session) return { ok: false, reason: "policy_session_missing" };
+  if (input.expectedPrincipal != null && (!String(input.expectedPrincipal).trim() || principal !== String(input.expectedPrincipal).trim())) return { ok: false, reason: "policy_principal_mismatch" };
+  if (input.expectedSession != null && (!String(input.expectedSession).trim() || session !== String(input.expectedSession).trim())) return { ok: false, reason: "policy_session_mismatch" };
+  if (input.requireTask !== false && !taskKey) return { ok: false, reason: "policy_task_key_missing" };
+  if (input.expectedTaskKey != null && taskKey !== String(input.expectedTaskKey)) return { ok: false, reason: "policy_task_binding_mismatch" };
+  if (input.repo != null && input.expectedRepo != null && String(input.repo).trim().toLowerCase() !== String(input.expectedRepo).trim().toLowerCase()) return { ok: false, reason: "policy_repo_mismatch" };
+  if (input.ref != null && input.expectedRef != null && String(input.ref) !== String(input.expectedRef)) return { ok: false, reason: "policy_ref_mismatch" };
+  if (mode === "admin_readonly" && (channel !== "admin_plan" || access === "write")) return { ok: false, reason: "admin_policy_read_only" };
+  if (mode === "user_task" && !["web_chat", "feishu", "workbench_code"].includes(channel)) return { ok: false, reason: "unsupported_policy_channel" };
+  return { ok: true, scope: { version: 1, mode, channel, principal, session, taskKey, access, repo: input.repo == null ? "" : String(input.repo), ref: input.ref == null ? "" : String(input.ref) } };
+}
 function codeTaskManifestAllowsPath(manifest, path) {
   const normalized = codeTaskManifestNormalize(manifest), target = String(path || "");
   return !!normalized && codePathOk(target) && !codePathProtected(target) && normalized.allowed_paths.includes(target);
@@ -2205,7 +2224,15 @@ async function codeWorkflowContext(env, user, body = {}) {
     }
     taskId = boundTaskId;
   }
-  return { ok: true, repo, ref, task_id: taskId || codeNewTaskId() };
+  const resolvedTaskId = taskId || codeNewTaskId();
+  const policyScope = workbenchPolicyScopeResolve({
+    mode: "user_task", channel: "workbench_code", principal: user,
+    session: "code:" + repo.toLowerCase() + ":" + ref, taskKey: resolvedTaskId,
+    expectedPrincipal: user, expectedSession: "code:" + repo.toLowerCase() + ":" + ref,
+    expectedTaskKey: resolvedTaskId, repo, expectedRepo: repo, ref, expectedRef: ref, access: "write"
+  });
+  if (!policyScope.ok) return { ok: false, status: 403, msg: "统一策略拒绝：" + policyScope.reason };
+  return { ok: true, repo, ref, task_id: resolvedTaskId, policy_scope: policyScope.scope };
 }
 const codeTaskKey = (user, repo, taskId) => "code:task:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160) + ":" + String(taskId || "").slice(0, 120);
 async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
@@ -10051,43 +10078,40 @@ function fsToolPolicyCheck(tool, args, cx, mode) {
 
   const scope = cx && cx.toolPolicy;
   const expectedMode = mode || "user_task";
-  if (!scope || scope.version !== 1 || scope.mode !== expectedMode ||
-      typeof scope.principal !== "string" || !scope.principal.trim() ||
-      typeof scope.session !== "string" || !scope.session.trim()) {
-    return { ok: false, reason: "missing_or_invalid_execution_scope" };
-  }
+  if (!scope || scope.version !== 1 || scope.mode !== expectedMode) return { ok: false, reason: "missing_or_invalid_execution_scope" };
+  const channel = String(scope.channel || ""), principal = String(scope.principal || "");
+  const expectedPrincipal = expectedMode === "admin_readonly" ? cx.adminPrincipal :
+    channel === "web_chat" ? cx.memoryUser : channel === "feishu" ? cx.openId : "";
+  const expectedSession = expectedMode === "admin_readonly" ? "admin-plan" : String(cx.chat || "");
+  const expectedTaskKey = expectedMode === "user_task" ? fsTaskKey(expectedSession, principal) : "";
+  const scopeDecision = workbenchPolicyScopeResolve({
+    mode: expectedMode, channel, principal, session: scope.session, taskKey: scope.taskKey,
+    expectedPrincipal, expectedSession, expectedTaskKey,
+    requireTask: expectedMode === "user_task", access: fsIsWrite(tool, args) ? "write" : "read"
+  });
+  if (!scopeDecision.ok) return { ok: false, reason: scopeDecision.reason };
   if (expectedMode === "admin_readonly") {
-    if (scope.channel !== "admin_plan" || !cx.adminPrincipal ||
-        scope.principal !== cx.adminPrincipal || scope.session !== "admin-plan" ||
+    if (!cx.adminPrincipal || principal !== String(cx.adminPrincipal) || scope.session !== "admin-plan" ||
         fsIsWrite(tool, args) || (typeof tool.danger === "function" ? !!tool.danger(args) : !!tool.danger)) {
       return { ok: false, reason: "admin_scope_read_only" };
     }
-    return { ok: true, scope: { principal: scope.principal, session: scope.session, channel: scope.channel, access: "read" } };
+    return { ok: true, scope: scopeDecision.scope };
   }
   if (expectedMode !== "user_task") return { ok: false, reason: "unsupported_execution_mode" };
-
-  const channel = scope.channel, principal = scope.principal, session = String(cx.chat || "");
-  if (!session || scope.session !== session) return { ok: false, reason: "session_mismatch" };
   if (channel === "web_chat") {
     if (!cx.memoryUser || principal !== String(cx.memoryUser) || principal === "web") return { ok: false, reason: "web_principal_unbound" };
-    if (cx.openId && (!cx.feishuIdentityBound || !/^ou_[A-Za-z0-9_-]{6,128}$/.test(String(cx.openId)))) {
-      return { ok: false, reason: "feishu_identity_not_bound" };
-    }
+    if (cx.openId && (!cx.feishuIdentityBound || !/^ou_[A-Za-z0-9_-]{6,128}$/.test(String(cx.openId)))) return { ok: false, reason: "feishu_identity_not_bound" };
   } else if (channel === "feishu") {
     if (!cx.feishuIdentityBound || principal !== String(cx.openId || "") ||
         !/^ou_[A-Za-z0-9_-]{6,128}$/.test(principal)) return { ok: false, reason: "feishu_principal_unbound" };
-  } else {
-    return { ok: false, reason: "unsupported_user_channel" };
   }
-  const taskKey = fsTaskKey(session, principal);
+  const taskKey = fsTaskKey(expectedSession, principal);
   if (scope.taskKey !== taskKey || cx.taskKey !== taskKey ||
-      cx.pkey !== fsPendKey(session, principal) || cx.tkey !== fsTurnKey(session, principal)) {
+      cx.pkey !== fsPendKey(expectedSession, principal) || cx.tkey !== fsTurnKey(expectedSession, principal)) {
     return { ok: false, reason: "task_session_binding_mismatch" };
   }
-  if (cx.task && (!Array.isArray(cx.task.items) || !Number.isFinite(Number(cx.task.at)))) {
-    return { ok: false, reason: "persisted_task_state_malformed" };
-  }
-  return { ok: true, scope: { principal, session, taskKey, channel, access: fsIsWrite(tool, args) ? "write" : "read" } };
+  if (cx.task && (!Array.isArray(cx.task.items) || !Number.isFinite(Number(cx.task.at)))) return { ok: false, reason: "persisted_task_state_malformed" };
+  return { ok: true, scope: scopeDecision.scope };
 }
 const fsIsWrite = (t, a) => typeof t.write === "function" ? !!t.write(a) : !!t.write;
 async function fsApprovalDigest(tool, args, cx) {
