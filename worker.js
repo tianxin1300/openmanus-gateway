@@ -3221,6 +3221,7 @@ async function codePendingDiscard(env, user, repo, pending, internalAutoDebug = 
 // v108：cron 扫 KV 里遗留的待处理记录（比如浏览器关了、confirm 没送到），过期的删临时分支 + 清 KV
 async function codePendingSweep(env) {
   const names = [];
+  if (!env || !env.KV) return { count: 0, checked: 0, failed: 0, msg: "KV 未绑定，跳过过期待处理清理" };
   try {
     let cursor;
     do {
@@ -3228,23 +3229,66 @@ async function codePendingSweep(env) {
       for (const k of (page.keys || [])) names.push(k.name);
       cursor = page.list_complete ? undefined : page.cursor;
     } while (cursor);
-  } catch (e) { return { count: 0, checked: 0, msg: "KV list 失败：" + (e && e.message || e) }; }
+  } catch (e) { return { count: 0, checked: 0, failed: 0, msg: "KV list 失败：" + (e && e.message || e) }; }
   let count = 0, failed = 0;
   for (const name of names) {
-    const p = await env.KV.get(name, "json").catch(() => null);
-    if (!p) { await env.KV.delete(name).catch(() => {}); count++; continue; }
-    if (p.created_at && Date.now() - p.created_at > CODE_PENDING_TTL_MS) {
-      if (p.repo && p.branch) {
-        const removed = await codeDeleteBranch(env, p.repo, p.branch).catch(e => ({ ok: false, msg: e && e.message || String(e) }));
-        if (!removed.ok && removed.status !== 404) { failed++; continue; }
+    const prefix = "code:pend:";
+    if (typeof name !== "string" || !name.startsWith(prefix)) { failed++; continue; }
+    const identity = name.slice(prefix.length), separator = identity.lastIndexOf(":");
+    if (separator <= 0) { failed++; continue; }
+    const user = identity.slice(0, separator), scopeRepo = identity.slice(separator + 1).toLowerCase();
+    if (!user || !codeRepoOk(env, scopeRepo)) { failed++; continue; }
+    let p;
+    try { p = await env.KV.get(name, "json"); }
+    catch { failed++; continue; }
+    if (!p) continue;
+    if (String(p.repo || "").toLowerCase() !== scopeRepo) { failed++; continue; }
+    const createdAt = typeof p.created_at === "number" ? p.created_at : Date.parse(String(p.created_at || ""));
+    if (!Number.isFinite(createdAt) || Date.now() - createdAt <= CODE_PENDING_TTL_MS) continue;
+    const branchName = String(p.branch || "").trim();
+    const rawTaskId = p.task_id == null ? "" : String(p.task_id);
+    const taskId = codeTaskId(p.task_id);
+    if (!p.id || typeof p.id !== "string" || !/^code\/[A-Za-z0-9._\/-]+$/.test(branchName) ||
+        branchName.split("/").some(segment => segment === "." || segment === "..") ||
+        (rawTaskId !== "" && (typeof p.task_id !== "string" || !taskId))) { failed++; continue; }
+    const paths = [...new Set((Array.isArray(p.edits) ? p.edits : []).map(edit => String(edit && edit.path || "")).filter(Boolean))];
+    let policy;
+    if (taskId) {
+      let task;
+      try { task = await codeTaskLoad(env, user, scopeRepo, taskId, { strictRead: true }); }
+      catch { failed++; continue; }
+      const manifest = task && codeTaskManifestNormalize(task.task_manifest), checkpoint = task && task.checkpoint;
+      const baseRef = String(p.baseBranch || "main");
+      if (!task || String(task.owner_user || "") !== user || String(task.repo || "").toLowerCase() !== scopeRepo ||
+          String(task.task_id || "") !== taskId || !manifest || !checkpoint || Number(checkpoint.version) !== 1 ||
+          String(checkpoint.branch || "") !== branchName || String(checkpoint.base_ref || "") !== baseRef ||
+          String(manifest.base_ref || "") !== baseRef || String(checkpoint.base_sha || "") !== String(p.baseCommit || "") ||
+          !/^[0-9a-f]{40}$/i.test(String(checkpoint.base_sha || "")) ||
+          paths.some(path => !codePathOk(path) || !codeTaskManifestAllowsPath(manifest, path) || !Object.prototype.hasOwnProperty.call(checkpoint.files || {}, path))) {
+        failed++; continue;
       }
-      await env.KV.delete(name).catch(() => {});
-      count++;
+      policy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.discard", user, repo: scopeRepo, ref: branchName, taskId, taskRecord: task, manifest, paths });
+    } else {
+      const branchClaim = { kind: "workbench_branch_record", token: branchName, type: scopeRepo + "@" + String(p.baseBranch || "main") };
+      const branchSession = "code:" + scopeRepo + ":" + branchName;
+      policy = workbenchPolicyDecision({
+        operation: "workbench.branch.discard", mode: "user_task", channel: "workbench_code", principal: user,
+        session: branchSession, taskKey: "branch:" + branchName, expectedPrincipal: user,
+        expectedSession: branchSession, expectedTaskKey: "branch:" + branchName,
+        repo: scopeRepo, expectedRepo: scopeRepo, ref: branchName, expectedRef: branchName, access: "write",
+        resourceClaims: [branchClaim], requiredResources: [branchClaim]
+      });
     }
+    if (!policy || !policy.ok) { failed++; continue; }
+    let removed;
+    try { removed = await codeDeleteBranch(env, scopeRepo, branchName); }
+    catch (error) { removed = { ok: false, msg: error && error.message || String(error) }; }
+    if (!removed.ok && removed.status !== 404) { failed++; continue; }
+    try { await env.KV.delete(name); count++; }
+    catch { failed++; }
   }
   return { count, checked: names.length, failed };
 }
-
 
 function codeAutoDebugTestIntegrity(beforeFiles, afterFiles) {
   const count = (source, pattern) => (String(source || "").match(pattern) || []).length;
