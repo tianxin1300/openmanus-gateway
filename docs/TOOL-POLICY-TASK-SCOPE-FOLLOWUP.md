@@ -111,3 +111,33 @@ The hard-constraint audit item remains 整改中 / not closed.
 - The eight failures were isolated to the legacy TOOL-POLICY-001…008 fixtures in tests/agent-tool-policy.test.cjs. They still called the former two-argument helper and supplied an executor context without the new server-derived scope. The log showed fixture assertion mismatches; no failure was reported by the new FSP cases.
 - The workflow's dependency-free Build check was skipped, and browser/GitHub API E2E was skipped. No dependency installation or Build execution occurred.
 - Updated the legacy fixtures in commit 1d128a062b7d9fe33df5c66675dbd5e28821a65f using [skip ci]. This fixture correction has not been rerun; the branch is not green and no PASS claim is made for the updated test suite.
+
+
+## 2026-12-04 — Approval and opaque-resource enforcement progress
+
+This implementation slice is on the isolated PR #399 branch and is not merged. It does not close Workbench hard-constraint item 3.
+
+### Implemented
+
+- Destructive FS_TOOLS approvals now persist a versioned approval record bound to the exact registered tool, authenticated principal, session, task key, channel, SHA-256 digest of the original argument object, and expiry (FS_PEND_TTL). Confirmation revalidates that record before any side effect and executes the original stored arguments, never replacement model arguments.
+- Missing, expired, wrong-scope, or argument-altered approval records fail closed and are cleared.
+- Calendar list results now persist calendar_event resource claims; delete_calendar_event rejects IDs not selected in the current authenticated session.
+- find_person results now persist feishu_user claims; create_group and add_to_group reject model-supplied open IDs that were not selected from the server directory (except the authenticated sender).
+- my_drive search now emits the same drive_file resource kind consumed by the read/delete policy gate; this corrects a kind mismatch that otherwise denied legitimate personal-drive selections.
+- Added FSP-021…FSP-027 for approval binding, tampered/expired approval rejection, personal-drive resource-kind consistency, calendar-event selection, directory-member selection and resource-claim emission.
+
+### Exact evidence
+
+- Code/test head before this documentation-only update: 1bb79749be402d4cab17a512ac4256078f405dce.
+- Workflow-dispatch Run 47384651827: L1 executed **879 tests, 879 passed, 0 failed**.
+- This was the workflow-dispatch fallback plan: L2 file list was empty, so L2 was **NOT RUN**; installation-freeze status, L3 and L4 were skipped by their workflow-dispatch conditions. No Build, dependency installation, Preview, Worker deployment or production operation was run.
+- This is local/source-extracted policy evidence, not real Worker-runtime evidence.
+
+### Remaining item-3 gaps
+
+1. Workbench code* task policy and FS_TOOLS policy are still separate evaluators; they do not yet share one operation-aware server-side decision contract.
+2. Complete operation/resource mapping remains open, including chat/group targets and configured Bitable table ownership/selection. The new claims cover selected calendar events, directory users, Wiki spaces and Drive files, not every opaque identifier.
+3. A centralized outbound host/redirect policy has not yet been enforced at every FS_TOOLS external-request boundary. Fixed Feishu API helpers and search/source fetches still require a complete call-site inventory and negative redirect/host tests.
+4. Isolated real Worker-runtime bypass evidence remains pending. The previously recorded Cloudflare DO namespace limit (error 10067) is an external-runtime constraint only; it does not block further local policy implementation.
+
+**Status remains REMEDIATION_IN_PROGRESS / EVIDENCE_PENDING. Workbench hard-constraint item 3 remains open.**

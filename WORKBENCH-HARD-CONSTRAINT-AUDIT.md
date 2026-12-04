@@ -801,3 +801,19 @@ Agent Infrastructure 五阶段是产品战略路线，不属于本文件的十�
 - `fsAgentExec` now persists an approval record bound to the authenticated principal, session, task key, channel, exact tool arguments digest, and expiry timestamp.
 - The confirmed execution path revalidates the full binding and digest before any runner side effect; altered arguments, expired approvals, and cross-task/principal replay fail closed.
 - Regression coverage is recorded in FSP-021 through FSP-023; the current L1/L2 validation run is 47383755012 on SHA 4f235a39187f1baaef0af7f969146385b9fee089. L3 is required for this worker.js change and will be verified by the PR event run; do not mark item 3 closed until the complete tool-surface audit and bypass tests are accepted.
+
+
+---
+
+## 2026-12-04 — PR #399 approval/resource-scope progress (item 3 remains open)
+
+The Workbench hard-constraint denominator is unchanged: **2/10核销、8/10整改中**. The third item, 工具策略审计, remains open and is being continued on PR #399.
+
+- The branch now binds destructive FS_TOOLS approvals to authenticated principal, session, task key, channel, original-argument SHA-256 digest and expiry; confirmation fails closed on tampering, expiry or scope mismatch.
+- Resource claims now cover selected calendar events, directory users, Wiki spaces and Drive files; personal-drive claims use the same drive_file kind as the read/delete gate.
+- FSP-021…FSP-027 add approval/resource regression coverage.
+- Exact pre-documentation head 1bb79749be402d4cab17a512ac4256078f405dce, Run 47384651827: L1 **879/879 PASS**. L2 was not selected by the manual workflow-dispatch fallback; L3/L4 were skipped. This evidence does not establish remote Worker runtime or full item-3 closure.
+- Still open: one unified policy evaluator across Workbench code* and FS_TOOLS, complete opaque-resource mapping, centralized outbound host/redirect allowlist at all FS_TOOLS request boundaries, and isolated Worker-runtime bypass validation.
+- No Build, install, Preview, Worker deployment or production action was run for this slice.
+
+Do not change the 2/10 + 8/10 count until the complete original item-3 acceptance matrix and real-runtime evidence pass.
