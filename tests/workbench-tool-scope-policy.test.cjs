@@ -639,7 +639,8 @@ test('TSP-022: shared scope resolver enforces identity, session, task, repo and 
 
 function loadFsToolPolicy() {
   const sharedPolicySource = sourceBetween('function workbenchPolicyScopeResolve(', '\nfunction codeTaskManifestAllowsPath');
-  const policySource = sharedPolicySource + '\n' + sourceBetween('function fsToolPolicyCheck(', '\nconst fsIsWrite');
+  const schemaSource = sourceBetween('const FS_TOOL_ARGUMENT_SCHEMAS =', 'function fsToolPolicyCheck(');
+  const policySource = sharedPolicySource + '\n' + schemaSource + '\n' + sourceBetween('function fsToolPolicyCheck(', '\nconst fsIsWrite');
   const tool = { name: 'search', params: 'query: search phrase', run: async () => ({ ok: true, text: 'ok' }) };
   const sandbox = {
     FS_TOOLS: [tool],
