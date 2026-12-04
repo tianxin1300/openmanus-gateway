@@ -23,7 +23,12 @@ function loadFileReader(fetchImpl) {
   const sandbox = {
     getKeys: value => String(value || '').split(',').map(item => item.trim()).filter(Boolean),
     Set, Map, String, TextDecoder, Uint8Array, atob,
-    fetch: fetchImpl,
+    codeVerifyRef: value => value || null,
+    codeGhApi: async (_env, url, options) => {
+      const response = await fetchImpl(url, options);
+      const data = await response.json().catch(() => null);
+      return { ok: response.ok, status: response.status, data, msg: response.ok ? '' : 'GitHub request failed' };
+    },
     codeGhUrl: (repo, filePath) => 'https://api.github.com/repos/' + repo + '/contents/' + filePath,
     codeGhHeaders: () => ({ Authorization: 'Bearer test-only' }),
     T: () => ({})
