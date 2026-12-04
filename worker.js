@@ -457,7 +457,7 @@ async function codeLLM(env, msgs, budgetMs) {
     for (const key of t.keys) {
       const left = budget - (Date.now() - t0); if (left < 8000) return { text: "", tried };
       try {
-        const r = await fetch(t.url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + key }, body: JSON.stringify({ model: t.model, messages: msgs, temperature: 0.2, max_tokens: 16000 }), signal: T(Math.min(60000, left)) });
+        const r = await modelProviderFetch(t.url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + key }, body: JSON.stringify({ model: t.model, messages: msgs, temperature: 0.2, max_tokens: 16000 }), signal: T(Math.min(60000, left)) }, t.name);
         if (!r.ok) { tried.push(t.name + "·" + t.model + " HTTP " + r.status); if (r.status === 404) break; continue; }
         const j = await r.json().catch(() => null), c = j && j.choices && j.choices[0];
         const text = c && c.message && typeof c.message.content === "string" ? c.message.content.trim() : "";
@@ -4412,13 +4412,13 @@ async function chatOpenAI(url, key, body, extraHeaders = {}, ms = 25000, provide
 // tryOpenAIStream 又把“已经输出了一半”当失败返回 null → 换下一个模型 → 前端看到前半段重复一遍(生成网页/代码时直接把文件拼坏)。
 // 现在：首个正文最多等 firstMs；之后只要上游还在发数据(含推理增量/心跳)，相邻两次之间最多等 idleMs；
 // 一旦已经输出过文字，就不会再换模型，而是带着 err 返回，由上层提示“回复中断”。
-async function streamOpenAI(url, key, body, emit, { firstMs = 45000, idleMs = 45000, extraHeaders = {} } = {}) {
+async function streamOpenAI(url, key, body, emit, { firstMs = 45000, idleMs = 45000, extraHeaders = {}, provider = "" } = {}) {
   const ac = new AbortController();
   let idle, first, full = "", err = "", finish = "";
   const armIdle = () => { clearTimeout(idle); idle = setTimeout(() => ac.abort(), idleMs); };
   try {
     armIdle(); first = setTimeout(() => ac.abort(), firstMs);
-    const res = await fetch(url, { method: "POST", signal: ac.signal, headers: { Authorization: "Bearer " + key, "Content-Type": "application/json", ...extraHeaders }, body: JSON.stringify({ ...body, stream: true }) });
+    const res = await modelProviderFetch(url, { method: "POST", signal: ac.signal, headers: { Authorization: "Bearer " + key, "Content-Type": "application/json", ...extraHeaders }, body: JSON.stringify({ ...body, stream: true }) }, provider);
     if (!res.ok || !res.body) { const detail = res.ok ? "" : String(await res.text().catch(() => "")).slice(0, 400); return { text: "", err: "HTTP " + res.status, status: res.status, detail }; }
     const reader = res.body.getReader(), dec = new TextDecoder();
     let buf = "";
@@ -4444,7 +4444,7 @@ async function streamOpenAI(url, key, body, emit, { firstMs = 45000, idleMs = 45
   } finally { clearTimeout(idle); clearTimeout(first); }
   return { text: full, err, finish };
 }
-async function tryOpenAIStream(url, key, body, emit) { const r = await streamOpenAI(url, key, body, emit); return r.text.trim() ? r.text : null; }
+async function tryOpenAIStream(url, key, body, emit, provider = "") { const r = await streamOpenAI(url, key, body, emit, { provider }); return r.text.trim() ? r.text : null; }
 async function tryGroq(messages, key) {
   try {
     const model = await getGroqModel(key), url = "https://api.groq.com/openai/v1/chat/completions";
@@ -4457,7 +4457,7 @@ async function tryGroq(messages, key) {
 async function tryGroqStream(messages, key, emit) {
   try {
     const model = await getGroqModel(key);
-    return await tryOpenAIStream("https://api.groq.com/openai/v1/chat/completions", key, groqBody(model, messages, { temperature: 0.7 }), emit);
+    return await tryOpenAIStream("https://api.groq.com/openai/v1/chat/completions", key, groqBody(model, messages, { temperature: 0.7 }), emit, "Groq");
   } catch { return null; }
 }
 async function tryOpenRouter(messages, key) {
@@ -4471,7 +4471,7 @@ async function tryOpenRouter(messages, key) {
 async function tryOpenRouterStream(messages, key, emit) {
   try {
     const model = await getOpenRouterModel(key);
-    return await tryOpenAIStream("https://openrouter.ai/api/v1/chat/completions", key, { model, messages }, emit);
+    return await tryOpenAIStream("https://openrouter.ai/api/v1/chat/completions", key, { model, messages }, emit, "OpenRouter");
   } catch { return null; }
 }
 function toGemini(messages) {
@@ -4503,10 +4503,10 @@ async function tryGemini(messages, key, preferred) {
   const contents = toGemini(messages);
   for (const t of tries.filter((x) => { const k = x.ver + x.model; return seen.has(k) ? false : (seen.add(k), true); })) {
     try {
-      const res = await fetch(`https://generativelanguage.googleapis.com/${t.ver}/models/${t.model}:generateContent`, {
+      const res = await modelProviderFetch(`https://generativelanguage.googleapis.com/${t.ver}/models/${t.model}:generateContent`, {
         method: "POST", headers: { "x-goog-api-key": key, "Content-Type": "application/json" }, signal: T(60000),
         body: JSON.stringify({ contents, generationConfig: { maxOutputTokens: 32768 } })
-      });
+      }, "Gemini");
       if (!res.ok) continue;
       const parts = (await res.json()).candidates?.[0]?.content?.parts || [];
       const out = parts.filter((p) => p.text && !p.thought).map((p) => p.text).join("").trim();
@@ -4528,7 +4528,7 @@ const CODE_ANALYZE_PROMPT = `你是资深代码分析师，负责把用户给的
 只分析，不要整段重写代码，除非用户要求。没看到的代码不要猜，说明“这里没给出”。`;
 // 调 Claude 消息接口（流式）。emit 为空就只收集不转发
 async function claudeStream(key, model, system, messages, emit) {
-  const res = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", signal: T(300000), headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" }, body: JSON.stringify({ model, max_tokens: 32000, stream: true, ...(system ? { system } : {}), messages }) });
+  const res = await modelProviderFetch("https://api.anthropic.com/v1/messages", { method: "POST", signal: T(300000), headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" }, body: JSON.stringify({ model, max_tokens: 32000, stream: true, ...(system ? { system } : {}), messages }) }, "Claude");
   if (res.status === 403) { const d = await res.json().catch(() => ({})); return { text: "", denied: String(d?.error?.message || "没有权限").slice(0, 200) }; }
   if (!res.ok || !res.body) return { text: "" };
   const rd = res.body.getReader(), dec = new TextDecoder();
@@ -4613,7 +4613,7 @@ function overlapCut(prev, next) {   // 续写开头如果重复了上文结尾�
   return 0;
 }
 async function streamWithContinue(src, key, body, emit) {
-  const so = src.ms ? { firstMs: src.ms } : undefined;   // v91：Groq / OpenRouter 10 秒内没出正文就放弃、换下一个模型（Gemini 等不设，保持原来的 45 秒）
+  const so = { ...(src.ms ? { firstMs: src.ms } : {}), provider: src.provider || "" };   // v91：Groq / OpenRouter 10 秒内没出正文就放弃、换下一个模型（Gemini 等不设，保持原来的 45 秒）
   let r = await streamOpenAI(src.url, key, body, emit, so), text = r.text, rounds = 0;
   while (text.trim() && !r.err && r.finish === "length" && rounds < AUTO_CONT_MAX) {
     rounds++;
@@ -4994,7 +4994,7 @@ async function cozeChat(env, messages, emit) {
   const ctl = new AbortController(); let timer = setTimeout(() => ctl.abort(), 20000);   // 20 秒内一个字都没出就放弃，换下一个；出字后最多再等 60 秒
   let text = "", err = "";
   try {
-    const res = await fetch(base + "/v3/chat", { method: "POST", signal: ctl.signal, headers: { Authorization: "Bearer " + env.COZE_API_TOKEN, "Content-Type": "application/json" }, body: JSON.stringify({ bot_id: String(env.COZE_BOT_ID), user_id: "openmanus-gateway", stream: true, auto_save_history: false, additional_messages: chat }) });
+    const res = await modelProviderFetch(base + "/v3/chat", { method: "POST", signal: ctl.signal, headers: { Authorization: "Bearer " + env.COZE_API_TOKEN, "Content-Type": "application/json" }, body: JSON.stringify({ bot_id: String(env.COZE_BOT_ID), user_id: "openmanus-gateway", stream: true, auto_save_history: false, additional_messages: chat }) }, "Coze");
     if (!res.ok || !res.body) return null;
     const reader = res.body.getReader(), dec = new TextDecoder(); let buf = "", ev = "";
     for (;;) {
@@ -5077,7 +5077,7 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
   const withCode = (ms) => lastUserText.includes(CODE_ANALYZE_TAG) ? mergeSys(ms, CODE_ANALYZE_PROMPT) : ms;
   for (const name of order) {
     if (oai[name]) {
-      const src = oai[name];
+      const src = { ...oai[name], provider: name };
         for (const key of getKeys(src.keys === "GROQ_KEYS" ? (env.GROQ_KEYS || env.GROQ_API_KEY) : env[src.keys])) {
         for (const model of pick(name, src.models)) {
           const ck = cbKey(name, model, key), forced = name === requested && model === opts.model;
