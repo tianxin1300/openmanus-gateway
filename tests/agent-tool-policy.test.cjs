@@ -184,3 +184,41 @@ test('TOOL-POLICY-011: shared policy decision rejects unsupported operations and
   assert.equal(sandbox.decide({ ...base, operation: 'workbench.workflow.deploy', access: 'read' }).reason, 'workflow_operation_requires_user_write_scope');
 });
 
+test('MODEL-PROVIDER-001: provider requests require HTTPS and an approved provider host', () => {
+  const source = worker.slice(worker.indexOf('const MODEL_PROVIDER_HOSTS ='), worker.indexOf('\nasync function getGroqModel('));
+  const sandbox = { URL, Set };
+  vm.runInNewContext(source + '\nglobalThis.providerUrl = modelProviderUrl;', sandbox);
+  assert.match(sandbox.providerUrl('https://api.groq.com/openai/v1/chat/completions'), /^https:/);
+  assert.throws(() => sandbox.providerUrl('http://api.groq.com/openai/v1/chat/completions'), /未获允许/);
+  assert.throws(() => sandbox.providerUrl('https://evil.example/v1/chat/completions'), /未获允许/);
+  assert.throws(() => sandbox.providerUrl('https://127.0.0.1/v1/chat/completions'), /未获允许/);
+  assert.throws(() => sandbox.providerUrl('https://user:secret@api.groq.com/v1/chat/completions'), /未获允许/);
+});
+
+test('MODEL-PROVIDER-002: configured Toter and Coze origins are allowed only as public HTTPS hosts', () => {
+  const source = worker.slice(worker.indexOf('const MODEL_PROVIDER_HOSTS ='), worker.indexOf('\nasync function getGroqModel('));
+  const sandbox = { URL, Set };
+  vm.runInNewContext(source + '\nglobalThis.providerUrl = modelProviderUrl;', sandbox);
+  assert.match(sandbox.providerUrl('https://custom-llm.example.net/v1/chat/completions', 'Toter'), /^https:/);
+  assert.throws(() => sandbox.providerUrl('https://custom-llm.example.net/v1/chat/completions', 'Groq'), /未获允许/);
+  assert.throws(() => sandbox.providerUrl('https://localhost/v1/chat/completions', 'Toter'), /未获允许/);
+  assert.throws(() => sandbox.providerUrl('http://custom-llm.example.net/v1/chat/completions', 'Coze'), /未获允许/);
+});
+
+test('MODEL-PROVIDER-003: all provider fetches disable redirects before sending credentials', async () => {
+  const source = worker.slice(worker.indexOf('const MODEL_PROVIDER_HOSTS ='), worker.indexOf('\nasync function getGroqModel('));
+  let seen = null;
+  const sandbox = { URL, Set, fetch: async (url, init) => { seen = { url, init }; return { ok: true, status: 200 }; } };
+  vm.runInNewContext(source + '\nglobalThis.providerFetch = modelProviderFetch;', sandbox);
+  await sandbox.providerFetch('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer test-only' } }, 'Groq');
+  assert.equal(seen.init.redirect, 'error');
+  assert.equal(seen.init.headers.Authorization, 'Bearer test-only');
+});
+
+test('MODEL-PROVIDER-004: Workbench and shared FS model routing use the redirect-safe provider transport', () => {
+  assert.match(worker, /async function chatOpenAI\([\s\S]*?modelProviderFetch/);
+  assert.match(worker, /async function streamOpenAI\([\s\S]*?modelProviderFetch/);
+  assert.match(worker, /async function cozeChat\([\s\S]*?modelProviderFetch/);
+  assert.match(worker, /async function codeLLM\([\s\S]*?modelProviderFetch/);
+  assert.match(worker, /async function fsZhipu\([\s\S]*?chatOpenAI/);
+});
