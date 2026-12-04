@@ -1071,3 +1071,21 @@ Latest tested code/test SHA: `0ecf337d34e6fa698b77168d84e7f5c5ab15e20d`.
 2. Microlink/thum.io provider-side DNS resolution and fetch behavior cannot be proven from Worker-side validation.
 3. Real isolated Cloudflare Worker runtime bypass evidence is still outstanding; the cited L3 validates GitHub lifecycle and merge APIs, not a deployed Worker runtime.
 4. Item 3 remains OPEN. Do not merge PR #399 or mark the ten-item audit complete. Overall audit remains 2/10 verified and 8/10 in remediation.
+
+
+## 2026-12-05 — superseding exact code/test head
+
+The previous `0ecf337d...` evidence is superseded by this later code/test SHA: `364c85f89fbb0433c400572183474f7c487bdf44`.
+
+- AI code mode `codeProject()` now calls the unified server policy before creating a temporary branch (`workbench.branch.create`) and before each staged file write (`workbench.branch.save_file`), using the persisted task checkpoint, manifest, owner, repo, branch, and exact file path. A denial cleans up the temporary branch and stops the write.
+- `TASK-MANIFEST-06` asserts both policy gates precede branch/file side effects. `P2-OVERVIEW-010` proves a denied create policy stops before model invocation or branch creation.
+- L1 [Run 47435022803](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47435022803), exact SHA `364c85f89fbb0433c400572183474f7c487bdf44`: **949/949 PASS, 0 failed**.
+- L2: `NOT_REQUIRED`. L3 [Run 47435149843](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47435149843), same SHA: **PASS** for GitHub lifecycle and Workbench merge transaction, including full Worker merge, two-parent/history verification, non-fast-forward CAS rejection, competing-commit preservation, and disposable-ref cleanup. Main SHA remained unchanged.
+- L4: `SKIPPED`. No dependency installation, Build, Preview, Worker deployment, or production operation. The designated L3 branch was restored to `7631a8a1655df2db804bdc7fa744bae9169ddf40`.
+
+### Egress research — candidate only, not a closure
+
+Cloudflare documents that a Workers VPC Network binding using `network_id = "cf1:network"` can route public destinations through Cloudflare Gateway, applying existing Zero Trust traffic policies and logging DNS, HTTP, and Network traffic. This requires an active Tunnel, Mesh node, or WAN on-ramp. It is a candidate controlled-egress design, not proof by itself that the required DNS-rebinding policy is configured or effective. The current Worker has not been bound to it and no account resource was changed. See https://developers.cloudflare.com/workers-vpc/configuration/vpc-networks/ .
+The `global_fetch_strictly_public` flag is documented in the Worker-to-Worker fetch context; it is not evidence of arbitrary-host DNS pinning. Do not mark DNS rebinding closed based on that flag alone. See https://developers.cloudflare.com/workers/runtime-apis/fetch/ .
+
+Remaining open gates: connection-time DNS rebinding/egress enforcement, Microlink/thum.io provider-side fetch assurance, and real isolated Cloudflare Worker runtime bypass evidence. Item 3 remains OPEN; PR #399 stays Draft/unmerged.
