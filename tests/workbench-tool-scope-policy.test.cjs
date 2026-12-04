@@ -1374,7 +1374,7 @@ test('TSP-034: a task-record KV read failure is distinguished from a missing tas
 
 
 test('TSP-035: branch creation fails closed when the existing branch authorization record cannot be read', async () => {
-  const source = sourceBetween('async function codeWorkbenchBranchCreateUnlocked(', '\\nasync function codeWorkbenchBranchCreate(');
+  const source = sourceBetween('async function codeWorkbenchBranchCreateUnlocked(', '\nasync function codeWorkbenchBranchCreate(');
   let githubCalls = 0;
   const sandbox = {
     String, Object, Array, Date, JSON, RegExp,
@@ -1388,7 +1388,7 @@ test('TSP-035: branch creation fails closed when the existing branch authorizati
     codeWorkbenchBranchKey: () => 'branch-record',
     codeGhApi: async () => { githubCalls++; return { ok: true }; }
   };
-  vm.runInNewContext(source + '\\nglobalThis.createBranch = codeWorkbenchBranchCreateUnlocked;', sandbox);
+  vm.runInNewContext(source + '\nglobalThis.createBranch = codeWorkbenchBranchCreateUnlocked;', sandbox);
   const result = await sandbox.createBranch({ KV: { get: async () => { throw new Error('simulated KV outage'); } } }, 'user-1', {
     repo: 'owner/repo', base: 'main', task_objective: 'update a file', allowed_paths: ['worker.js']
   });
@@ -1399,14 +1399,14 @@ test('TSP-035: branch creation fails closed when the existing branch authorizati
 });
 
 test('TSP-036: branch-current resolver distinguishes KV outage and malformed records from an absent branch', async () => {
-  const source = sourceBetween('async function codeWorkbenchBranchCurrent(', '\\nasync function codeWorkbenchBranchCreateUnlocked(');
+  const source = sourceBetween('async function codeWorkbenchBranchCurrent(', '\nasync function codeWorkbenchBranchCreateUnlocked(');
   const sandbox = {
     String, Object, Array,
     codeRepoOk: (_env, repo) => repo === 'owner/repo',
     codeWorkbenchBranchKey: () => 'branch-record',
     codeGhApi: async () => { throw new Error('GitHub must not be called'); }
   };
-  vm.runInNewContext(source + '\\nglobalThis.currentBranch = codeWorkbenchBranchCurrent;', sandbox);
+  vm.runInNewContext(source + '\nglobalThis.currentBranch = codeWorkbenchBranchCurrent;', sandbox);
   const failed = await sandbox.currentBranch({ KV: { get: async () => { throw new Error('simulated KV outage'); } } }, 'user-1', 'owner/repo');
   assert.equal(failed.ok, false);
   assert.equal(failed.status, 503);
