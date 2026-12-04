@@ -21,7 +21,10 @@ function policyFor(tool, args, registry = [tool]) {
     taskKey: 'fstask:' + chat + ':' + principal,
     pkey: 'fspend:' + chat + ':' + principal,
     tkey: 'fsturn:' + chat + ':' + principal,
-    resourceRefs: tool.name === 'create_wiki_page' && args.space_id ? [{ kind: 'wiki_space', token: String(args.space_id), type: '' }] : []
+    resourceRefs: [
+      ...(tool.name === 'create_wiki_page' && args.space_id ? [{ kind: 'wiki_space', token: String(args.space_id), type: '' }] : []),
+      ...(['create_group', 'add_to_group'].includes(tool.name) && Array.isArray(args.members) ? args.members.filter(value => /^ou_[A-Za-z0-9]+$/.test(String(value))).map(value => ({ kind: 'feishu_user', token: String(value), type: 'open_id' })) : [])
+    ]
   };
   const sandbox = {
     FS_TOOLS: registry, Set, Array, Object, String, Number, RegExp,
