@@ -1,6 +1,6 @@
 # 开发链路状态与跨对话交接基线
 
-> 更新时间：2026-12-04  
+> 更新时间：2026-12-06
 > 权威基线：main `998283bf28118d6bb8a95ea8d85b3e54d7331ea7`  
 > 用途：新对话、分支 Agent、代码执行 Agent 接手时，先读取本文件，避免把“日常开发可继续”误判为“所有验收/部署门禁已解除”，也避免因重复诊断造成返工。  
 > 本文件记录可复核的工程状态，不替代代码、workflow、Actions 和真实运行证据。
@@ -41,6 +41,15 @@
 - PR #403 的 Cloudflare E2E workflow 已在分支中保留 main 的全局安装冻结保护，同时保留该试点所需 CODE_RUNNER DO binding / migration 配置；相关配置测试已纳入 Node tests。
 - PR #403 还增加 UEAP Workbench 持久化 fail-closed 测试：task received、model call intent、model call result 任一持久化失败，必须在下一步之前停止。
 - PR #403 包含 `worker.js` 的既有授权试点改动；这不构成后续对话修改冻结范围的通用授权。未经明确授权，不继续改动冻结文件或冻结 workflow。
+
+
+### PR #721 — ProviderAccount G0 第二批（2026-12-06）
+- PR #721：Draft，base `feat/provider-account-g0-20261206`，未合并 main、未部署生产。
+- 最新代码/测试 SHA：`d7cba74e24d224b19b390e90fccdf8fe467c10ca`；test-project Run `47562612503`：L1 **880/880 PASS**、Secret Canary PASS、L2 NOT REQUIRED、L3 GitHub lifecycle + Workbench merge transaction PASS、L4 SKIPPED。
+- Dify 固定 `AGENT_TOOL_KEY` 服务身份已收紧：`/api/translate` 只走机器翻译，不允许借用固定 `AGENT_USER` 的 ProviderAccount；普通用户翻译仍要求自己的已验证账户。Dify 动态最终用户→ProviderAccount 委派仍未实现。
+- 设置页已增加 API Key ProviderAccount 添加/验证/撤销与 Feishu/Cron 服务模型绑定 UI；PACC-UI-001～005 通过。当前只支持 API Key，不支持 OAuth/订阅登录。L4 跳过意味着真实 iPhone/iPad UI 验收仍未完成。
+- 真实 Provider 凭据 smoke、Feishu/Cron 真实运行、OAuth/scope/订阅权益、图像/转写适配器仍开放。Workbench 第三项工具策略审计仍独立 OPEN。
+- 本批没有合并 main、生产部署或 Cloudflare 资源变更。
 
 ## 3. 全局安装冻结：具体影响与非影响
 
