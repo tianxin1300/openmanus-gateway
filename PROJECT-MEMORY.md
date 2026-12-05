@@ -625,3 +625,11 @@ This snapshot supersedes the earlier `2766aa5...` verification snapshot for the 
 - L3 failed before the initial read-only main-ref request could complete because GitHub Actions installation API quota was exhausted (HTTP 403, 5000/5000, remaining 0, reset 2026-12-05T23:47:11Z). Workbench transaction skipped; L4 skipped. Do not mark L3 accepted.
 - CI planner test-only commit `7220444160500fe28d5572e2eb9626f5d0ebe1af` passed focused Run #47583834248; L3 was correctly not required for that isolated planner-test change.
 - PR #978 remains Draft, stacked on #953. Need one post-reset exact-scope L3 run and cleanup of stale E2E refs `e2e/workbench-45990589494-1-base`, `e2e/workbench-47582633378-1-base`, `e2e/workbench-47582633378-1-head`. The intentional `e2e/workbench-installation-freeze-20261204` branch is not to be touched.
+
+
+## SIWC L3 recovery and acceptance evidence — 2026-12-06
+
+- Exact source/test SHA `b53911d2f43328706e185fe9835b83fcf2e267a1`, Run #47584334193: L1 70/70 selected tests PASS across six files; L2 NOT REQUIRED; L3 PASS; L4 SKIPPED; installation freeze SUCCESS.
+- L3 passed both GitHub branch/PR lifecycle and Workbench merge transaction. Disposable PR #988 was closed unmerged; temporary branches and merge commits were deleted; CAS rejected non-fast-forward and preserved the competing commit; main SHA remained unchanged.
+- The workflow recovered stale refs `e2e/workbench-45990589494-1-base` and `e2e/workbench-47582633378-1-{base,head}`. Post-run only the intentional installation-freeze branch remains.
+- PR #978 remains Draft, base PR #953, no main merge/deploy. Local Runtime still needs CLI/process lifecycle, AgentOS outbound task bridge, Google ADC/Vertex local transport, installation and real-account/device acceptance.
