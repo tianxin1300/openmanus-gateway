@@ -136,3 +136,19 @@ test('EGRESS-010: search evidence reader uses controlled egress and rejects priv
   assert.equal(egressCalls, 1, 'private redirect destination is rejected before a second egress request');
   assert.equal(globalCalls, 0, 'search source reader must never use global fetch');
 });
+
+test('EGRESS-011: WHATWG URL normalization exposes alternate IPv4 literals before the private-host guard', async () => {
+  let egressCalls = 0;
+  const readPage = loadReadPage();
+  const env = { EGRESS: { fetch: async () => { egressCalls++; throw new Error('private literal reached egress'); } } };
+  for (const target of [
+    'http://2130706433/admin',
+    'http://0x7f000001/admin',
+    'http://0177.0.0.1/admin',
+    'http://127.1/admin'
+  ]) {
+    const result = await readPage(target, env);
+    assert.equal(result.read_ok, false, target + ' must be rejected');
+  }
+  assert.equal(egressCalls, 0, 'alternate IPv4 encodings must be rejected before egress');
+});
