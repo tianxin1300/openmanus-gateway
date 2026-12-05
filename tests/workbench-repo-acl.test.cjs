@@ -311,3 +311,22 @@ test('TSP-057: non-owner branch write attempts are rejected before current-branc
   assert.equal(currentReads, 0, 'non-owner must not trigger branch-current reads or preview refreshes');
   assert.equal(lockCalls, 0, 'non-owner must not acquire or mutate operation locks');
 });
+test('TSP-058: Workbench write routes preserve helper authorization and policy failure statuses', () => {
+  const cases = [
+    ['/api/code', 'POST', 'r.status || 502'],
+    ['/api/code/branch/create', 'POST', 'r.status || 400'],
+    ['/api/code/branch/reject-file', 'POST', 'r.status || 400'],
+    ['/api/code/branch/save-file', 'POST', 'r.status || 400'],
+    ['/api/code/branch/preview', 'POST', 'r.status || 400'],
+    ['/api/code/branch/merge', 'POST', 'r.status || 400'],
+    ['/api/code/branch/discard', 'POST', 'r.status || 400'],
+    ['/api/code/rollback', 'POST', 'r.status || 400'],
+    ['/api/code/both', 'POST', 'r.status || 400']
+  ];
+  for (const [path, method, status] of cases) {
+    const start = worker.indexOf('if (path === "' + path + '" && request.method === "' + method + '")');
+    const end = worker.indexOf('\\n    if (path', start + 1);
+    assert.ok(start >= 0 && end > start, 'route exists: ' + path + ' ' + method);
+    assert.ok(worker.slice(start, end).includes(status), 'route preserves helper status: ' + path + ' ' + method);
+  }
+});
