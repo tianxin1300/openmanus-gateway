@@ -135,3 +135,13 @@ Until these are implemented and independently evidenced, **ProviderAccount G0, M
 - Tested code/test SHA: `4a1f6c24ad1af835682f78cbc0e4c38d5d698b52`; test-project Run `47565009388`.
 - Audio transcription now accepts only explicit audio MIME allowlist supported by the selected OpenAI/Groq adapter and rejects unsupported MIME with HTTP 415 before any Provider HTTP request. The 20 MiB cap remains enforced.
 - PACC-G0-037 passes; full L1 **891/891 PASS**, L3 PASS, L4 SKIPPED. No live Provider credentials were used.
+
+
+## 2026-12-06 — AuthGrant operation capability proof correction
+
+- Root cause: provider connection verification called only the provider model-list endpoint, but the verified AuthGrant previously declared both `models:list` and `chat:completions`. A successful model-list response is not evidence that the credential can invoke a model.
+- Fix on PR #721: initial verification now grants only `models:list`. After a real provider chat-completion request succeeds, the server adds `chat:completions` to both `verified_capabilities` and `auth_grant.allowed_operations`. A provider rejection (including HTTP 403) does not promote the capability.
+- Regression tests: PACC-G0-038 (successful model call promotes capability) and PACC-G0-039 (rejected model call does not promote capability).
+- Exact code/test SHA: `d4193c27615cfbb2f09e4e9c64f5a981e561bb62`; test-project Run `47565956211`: L1 893/893 PASS, 0 failed, 0 skipped; L2 NOT REQUIRED; L3 GitHub lifecycle + Workbench merge transaction PASS; L4 SKIPPED. Main SHA unchanged and disposable E2E refs cleaned.
+- This verifies observed chat-completion capability only after a successful call; it does not introspect provider key scopes, subscription entitlements, or rights for other APIs. OAuth and provider-side scope introspection remain OPEN. No real provider credentials were used.
+- PR #721 remains Draft; no main merge, production deployment, or Cloudflare resource mutation.
