@@ -413,6 +413,7 @@ test('PACC-G1-008: explicit same-user fallback is bounded, audited and never cro
   let chatCount=0;
   const api=load(async(url,init)=>{if((!init.method || init.method==='GET'))return new Response(JSON.stringify({data:[{id:'m'}]}),{status:200});chatCount++;if(chatCount===1)return new Response(JSON.stringify({error:'provider unavailable'}),{status:503});return new Response(JSON.stringify({choices:[{message:{content:'fallback result'}}],usage:{prompt_tokens:2,completion_tokens:3}}),{status:200});});
   const KV=makeKv(),env=envFor(KV),ids=[];
+  attachMutationCoordinator(api,env);
   for(const provider of ['openai','groq']){const c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider,api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));ids.push(c.body.account.account_id);await api.providerVerifyAccount(env,'user-a',ids.at(-1));}
   const result=await api.providerAccountChat(env,'user-a',ids[0],{task_id:'fb-task',agent_id:'planner',model:'m',messages:[{role:'user',content:'hi'}],allow_fallback:true,fallback_account_ids:[ids[1],'f'.repeat(32)]});
   assert.equal(result.ok,true);assert.equal(result.fallback_from_account_id,ids[0]);assert.equal(result.provider,'groq');
