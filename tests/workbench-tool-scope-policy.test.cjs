@@ -910,7 +910,7 @@ test('FSP-021: destructive approval executes only the exact persisted arguments 
 
 test('FSP-062: configured KV is authoritative for pending approvals and cache cannot resurrect missing records', async () => {
   const source = sourceBetween('const FS_PEND = new Map();', '\nconst FS_TASK = new Map()');
-  const sandbox = { Map, Date, JSON };
+  const sandbox = { Map, Date, JSON, FS_PEND_TTL: 300000 };
   vm.runInNewContext(source + '\nglobalThis.pendingGet = fsPendGet; globalThis.pendingSet = fsPendSet; globalThis.pendingDel = fsPendDel; globalThis.pendingMap = FS_PEND;', sandbox);
   const cached = { tool: 'delete_drive_file', at: Date.now(), args: { file_token: 'cached' } };
   sandbox.pendingMap.set('approval', cached);
