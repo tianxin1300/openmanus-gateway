@@ -21,7 +21,7 @@ function loadWorkflowContext({ task = validTask(), branchRecord = null, repoAllo
     codeVerifyRef: value => typeof value === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(value) && !value.includes('..') ? value : null,
     codeRepoOk: (_env, repo) => repoAllowed && ['owner/repo', 'owner/other'].includes(repo),
     codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '').trim()) ? String(value).trim() : '',
-    codeNewTaskId: () => 'task-newtaskid123',
+    codeNewTaskId: () => { generatedTaskIds++; return 'task-newtaskid123'; },
     codeTaskMatches: (stored, supplied) => !stored || !supplied || stored === supplied,
     codeTaskManifestNormalize: value => value && value.version === 1 && typeof value.base_ref === 'string' && Array.isArray(value.allowed_paths) ? value : null,
     codeTaskLoad: async (_env, _user, repo, taskId) => task && task.repo.toLowerCase() === repo.toLowerCase() && task.task_id === taskId ? task : null,
@@ -372,8 +372,8 @@ test('TSP-017: real verification handler denies a task/ref mismatch before lock 
   const contextSource = sourceBetween('function workbenchPolicyScopeResolve(', '\nconst codeTaskKey');
   const verifySource = sourceBetween('async function codeVerifyStart(', '\nfunction codeVerifyRedact');
   const task = validTask({ checkpoint: { version: 1, branch: 'code/task-abcdefgh', base_ref: 'main', base_sha: 'a'.repeat(40), files: { 'worker.js': { base_blob_sha: 'b'.repeat(40) } } } });
-  const branchRecord = { branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234' };
-  let lockCalls = 0, githubCalls = 0, kvWrites = 0, persistedRuns = 0;
+  let branchRecord = { branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234' };
+  let lockCalls = 0, githubCalls = 0, kvWrites = 0, persistedRuns = 0, generatedTaskIds = 0;
   const sandbox = {
     URL, Date, String, JSON, Object, Array, Number, RegExp, Set,
     codeVerifyRef: value => typeof value === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(value) && !value.includes('..') ? value : null,
@@ -409,6 +409,25 @@ test('TSP-017: real verification handler denies a task/ref mismatch before lock 
   assert.equal(kvWrites, 0);
   assert.equal(persistedRuns, 0);
 
+  branchRecord = null;
+  const unbound = await sandbox.verify(env, 'user-1', { repo: 'owner/repo', ref: 'code/unbound-branch', confirm_command: true });
+  assert.equal(unbound.ok, false);
+  assert.equal(unbound.status, 403);
+  assert.equal(generatedTaskIds, 0);
+  assert.equal(lockCalls, 0);
+  assert.equal(githubCalls, 0);
+  assert.equal(kvWrites, 0);
+  assert.equal(persistedRuns, 0);
+
+  branchRecord = { branch: 'code/legacy-unbound', task_id: '' };
+  const legacy = await sandbox.verify(env, 'user-1', { repo: 'owner/repo', ref: 'code/legacy-unbound', confirm_command: true });
+  assert.equal(legacy.ok, false);
+  assert.equal(legacy.status, 403);
+  assert.equal(generatedTaskIds, 0);
+  assert.equal(lockCalls, 0);
+  assert.equal(githubCalls, 0);
+
+  branchRecord = { branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234' };
   const allowed = await sandbox.verify(env, 'user-1', { repo: 'owner/repo', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234', confirm_command: true });
   assert.equal(allowed.ok, true);
   assert.equal(lockCalls, 1);
