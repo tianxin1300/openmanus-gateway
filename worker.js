@@ -4151,6 +4151,7 @@ async function providerAccountMutationExecute(env,user,id,operation,payload={}) 
   if(operation==="verify")return providerVerifyAccount(env,user,id);
   if(operation==="rotate")return providerCredentialRotate(env,user,id,payload);
   if(operation==="revoke")return providerAccountRevoke(env,user,id);
+  if(operation==="record_chat_success")return providerAccountRecordChatSuccess(env,user,id,payload);
   return {ok:false,status:400,code:"PROVIDER_ACCOUNT_MUTATION_UNSUPPORTED"};
 }
 async function providerVerifyAccount(env,user,id){
@@ -4193,6 +4194,27 @@ async function providerAccountRevoke(env,user,id){
   }
   try { await env.KV.delete(providerCredentialStorageKey(user,id)); } catch { return {ok:false,status:503,code:"CREDENTIAL_DELETE_FAILED"}; }
   return {ok:true,status:200,revoked:true,account:providerAccountView(record)};
+}
+async function providerAccountRecordChatSuccess(env,user,id,input={}) {
+  const record=await providerOwnedRecord(env,user,id);
+  if(!record||record.status!=="verified"||!record.auth_grant||record.auth_grant.status!=="active")return{ok:false,status:409,code:"ACCOUNT_NOT_ACTIVE_AFTER_CALL"};
+  const task_id=String(input.task_id||"").slice(0,80),agent_id=String(input.agent_id||"").slice(0,80),model=String(input.model||"").slice(0,160);
+  if(!task_id||!agent_id||!model)return{ok:false,status:400,code:"CHAT_CAPABILITY_CONTEXT_INVALID"};
+  const capabilities=[...new Set([...(record.verified_capabilities||[]),"chat:completions"])];
+  const allowedOperations=[...new Set([...(record.auth_grant.allowed_operations||[]),"chat:completions"])];
+  const next={...record,verified_capabilities:capabilities,auth_grant:{...record.auth_grant,allowed_operations:allowedOperations},last_chat_verified_at:new Date().toISOString()};
+  let intent;
+  try{intent=await providerAuditAppend(env,user,{event_type:"provider_account.capability_verification_intent",account_id:id,provider:record.provider,capability:"chat:completions",task_id,agent_id,model});}
+  catch{return{ok:false,status:503,code:"CAPABILITY_AUDIT_UNAVAILABLE"};}
+  try{await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(next));}
+  catch{return{ok:false,status:503,code:"CAPABILITY_PERSIST_FAILED"};}
+  try{await providerAuditAppend(env,user,{event_type:"provider_account.capability_verified",account_id:id,provider:record.provider,capability:"chat:completions",task_id,agent_id,model,intent_event_id:intent.event_id});}
+  catch{
+    try{await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(record));}
+    catch{return{ok:false,status:503,code:"CAPABILITY_AUDIT_ROLLBACK_FAILED"};}
+    return{ok:false,status:503,code:"CAPABILITY_AUDIT_PERSIST_FAILED"};
+  }
+  return{ok:true,account:providerAccountView(next)};
 }
 async function providerCredentialRotate(env,user,id,input){
   const record=await providerOwnedRecord(env,user,id);
@@ -4322,17 +4344,13 @@ async function providerAccountChat(env,user,id,input){
     else if(cfg.kind==="google")text=result.candidates?.[0]?.content?.parts?.map(x=>x.text||"").join("\n")||"";
     else text=result.choices?.[0]?.message?.content||"";
     if(!text.trim())throw Error("PROVIDER_EMPTY_RESPONSE");
-    const liveRecord=await providerOwnedRecord(env,user,id);
-    if(!liveRecord||liveRecord.status!=="verified"||!liveRecord.auth_grant||liveRecord.auth_grant.status!=="active")throw Error("ACCOUNT_REVOKED_DURING_CALL");
-    const capabilities=[...new Set([...(liveRecord.verified_capabilities||[]),"chat:completions"])];
-    const allowedOperations=[...new Set([...(liveRecord.auth_grant.allowed_operations||[]),"chat:completions"])];
-    await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify({...liveRecord,verified_capabilities:capabilities,auth_grant:{...liveRecord.auth_grant,allowed_operations:allowedOperations},last_chat_verified_at:new Date().toISOString()}));
-    await providerAuditAppend(env,user,{event_type:"provider_account.capability_verified",account_id:id,provider:loaded.account.provider,capability:"chat:completions",task_id,agent_id,model});
+    const capabilityUpdate=await providerAccountMutationDispatch(env,user,id,"record_chat_success",{task_id,agent_id,model});
+    if(!capabilityUpdate.ok){const failure=new Error(capabilityUpdate.code||"ACCOUNT_NOT_ACTIVE_AFTER_CALL");failure.lifecycleStatus=capabilityUpdate.status||409;throw failure;}
     const costs=providerCost(env,model,usage),done=await providerAuditAppend(env,user,{event_type:"model_call.completed",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,usage,...costs});
     return{ok:true,text:text.slice(0,50000),provider:loaded.account.provider,model,usage,...costs,audit_event_id:done.event_id};
   }catch(e){await providerAuditAppend(env,user,{event_type:"model_call.failed",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,error_code:String(e.message||"MODEL_CALL_FAILED").slice(0,80)}).catch(()=>{});const fallbackIds=Array.isArray(input.fallback_account_ids)?input.fallback_account_ids.slice(0,3):[];
     if(input.allow_fallback===true){for(const fallbackId of fallbackIds){if(!PROVIDER_ACCOUNT_ID_RE.test(String(fallbackId))||fallbackId===id)continue;const fallback=await providerAccountChat(env,user,String(fallbackId),{...input,allow_fallback:false,fallback_account_ids:[]});if(fallback.ok){await providerAuditAppend(env,user,{event_type:"model_call.fallback",task_id,agent_id,from_account_id:id,to_account_id:String(fallbackId),provider:fallback.provider,model:fallback.model});return{...fallback,fallback_from_account_id:id};}}}
-    return{ok:false,status:502,code:String(e.message||"MODEL_CALL_FAILED").slice(0,80)};}
+    return{ok:false,status:e.lifecycleStatus||502,code:String(e.message||"MODEL_CALL_FAILED").slice(0,80)};}
 }
 async function providerAuditList(env,user,limit=100){
   if(!env.KV||typeof env.KV.list!=="function")throw Error("AUDIT_STORE_UNAVAILABLE");
