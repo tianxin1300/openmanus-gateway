@@ -9894,10 +9894,16 @@ async function fsTFindPerson(cx, a) {
     return { ok: true, policyResources: [{ kind: "feishu_user", token: String(id), type: "open_id", name, selected: true }], text: "找到 1 个精确联系人：\n" + (u ? fmt(u, "") : "open_id " + id + "（读不到姓名：应用没有读用户基本信息的权限）") };
   }
   const ks = fsKws(q), dm = new Map([["0", "公司"]]); let ids = ["0"];
-  const dr = await fsApi(env, "GET", "/open-apis/contact/v3/departments/0/children?fetch_child=true&page_size=50&department_id_type=open_department_id");
-  if (dr.ok) for (const d of (dr.data && dr.data.items) || []) { const k = d.open_department_id || d.department_id; if (k) { dm.set(k, d.name); ids.push(k); } }
-  ids = ids.slice(0, 40);
   const hits = new Map(), errs = []; let scanned = 0, trunc = false;
+  const dr = await fsApi(env, "GET", "/open-apis/contact/v3/departments/0/children?fetch_child=true&page_size=50&department_id_type=open_department_id");
+  if (dr.ok) {
+    if (dr.data && dr.data.has_more) trunc = true;
+    for (const d of (dr.data && dr.data.items) || []) { const k = d.open_department_id || d.department_id; if (k) { dm.set(k, d.name); ids.push(k); } }
+  } else {
+    errs.push(fsApiErr(dr)); trunc = true;
+  }
+  ids = ids.slice(0, 40);
+  if (ids.length >= 40) trunc = true;
   for (let i = 0; i < ids.length; i += 5) {
     if (cx.deadline - Date.now() < 6000) { trunc = true; break; }
     await Promise.all(ids.slice(i, i + 5).map(async (id) => {
@@ -9909,7 +9915,9 @@ async function fsTFindPerson(cx, a) {
           scanned++; const hay = [u.name, u.en_name, u.nickname, u.email, u.enterprise_email].filter(Boolean).join(" ").toLowerCase();
           if (ks.every((k) => hay.includes(k)) && u.open_id && !hits.has(u.open_id)) hits.set(u.open_id, { u, dept: (u.department_ids || []).map((x) => dm.get(x)).filter(Boolean).join("/") });
         }
-        if (!(r.data && r.data.has_more)) break; pt = r.data.page_token;
+        if (!(r.data && r.data.has_more)) break;
+        if (pg === 3 || !r.data.page_token) { trunc = true; break; }
+        pt = r.data.page_token;
       }
     }));
   }
