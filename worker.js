@@ -3366,7 +3366,7 @@ async function codePendingSweep(env) {
       }
       policy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.discard", user, repo: scopeRepo, ref: branchName, taskId, taskRecord: task, manifest, paths });
     } else {
-      const branchClaim = { kind: "workbench_branch_record", token: branchName, type: scopeRepo + "@" + String(p.baseBranch || "main") };
+      const branchClaim = { kind: "workbench_branch_record", token: branchName, type: scopeRepo + "@" + String(p.baseBranch || "main"), selected: true };
       const branchSession = "code:" + scopeRepo + ":" + branchName;
       policy = workbenchPolicyDecision({
         operation: "workbench.branch.discard", mode: "user_task", channel: "workbench_code", principal: user,
@@ -9490,7 +9490,6 @@ function fsResourceUserSelected(cx, ref) {
   const name = String(ref.name || "").trim().toLowerCase();
   if (name.length < 2 || !text.includes(name)) return false;
   const refs = Array.isArray(cx && cx.resourceRefs) ? cx.resourceRefs : [];
-  const policyRefs = refs.map(ref => ({ ...ref, selected: ref.selected === true || fsResourceUserSelected(cx, ref) }));
   const sameName = refs.filter(item => item && item.kind === ref.kind &&
     String(item.type || "") === String(ref.type || "") &&
     String(item.name || "").trim().toLowerCase() === name);
@@ -10002,7 +10001,7 @@ async function fsTFindChat(cx, a) {
   if (explicitId) {
     const userText = String(cx.userText || "");
     if (!userText.includes(explicitId)) return { ok: false, text: "必须由用户在当前消息中明确选定这个 chat_id。" };
-    const candidate = (Array.isArray(cx.resourceRefs) ? cx.resourceRefs : []).find((x) => x && x.kind === "feishu_chat" && x.token === explicitId && x.type === "chat_id" && x.selected === false);
+    const candidate = (Array.isArray(cx.resourceRefs) ? cx.resourceRefs : []).find((x) => x && x.kind === "feishu_chat" && x.token === explicitId && x.type === "chat_id" && x.selected !== true);
     if (!candidate) return { ok: false, text: "这个 chat_id 不在本会话最近返回的候选列表中；请先 find_chat 查询。" };
     return {
       ok: true,
@@ -10133,7 +10132,7 @@ async function fsTGroupAdd(cx, a) {
   const ids = fsMemberIds(cx, a.members); if (ids.err) return { ok: false, text: ids.err }; if (!ids.list.length) return { ok: false, text: "缺少 members：要拉谁（open_id 或 sender）。" };
   const cid = String(a.chat_id || "").trim();
   if (!/^oc_[A-Za-z0-9]+$/.test(cid)) return { ok: false, text: "缺少有效 chat_id：先用 find_chat 查群并让用户选定具体群。" };
-  const selected = (Array.isArray(cx.resourceRefs) ? cx.resourceRefs : []).find((x) => x && x.kind === "feishu_chat" && x.token === cid && x.type === "chat_id" && x.selected !== false);
+  const selected = (Array.isArray(cx.resourceRefs) ? cx.resourceRefs : []).find((x) => x && x.kind === "feishu_chat" && x.token === cid && x.type === "chat_id" && x.selected === true);
   if (!selected) return { ok: false, text: "群未在当前会话中从目录选择：先用 find_chat 查找并让用户选定。" };
   const cname = String(selected.name || cid);
   const r = await fsApi(cx.env, "POST", "/open-apis/im/v1/chats/" + encodeURIComponent(cid) + "/members?member_id_type=open_id&succeed_type=1", { id_list: ids.list });
@@ -10774,6 +10773,7 @@ function fsToolPolicyCheck(tool, args, cx, mode) {
   if (!schemaDecision.ok) return schemaDecision;
 
   const refs = Array.isArray(cx && cx.resourceRefs) ? cx.resourceRefs : [];
+  const policyRefs = refs.map(ref => ({ ...ref, selected: ref.selected === true || fsResourceUserSelected(cx, ref) }));
   const requiredResources = [];
   const hasResource = (kind, token, type) => {
     if (token == null || String(token).trim() === "") return false;
