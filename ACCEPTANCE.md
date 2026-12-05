@@ -2083,3 +2083,8 @@ Official sources:
 - Cohere: located public Terms of Use apply to API and prohibit timesharing/service-bureau availability or commercial exploitation absent prior written permission. The located version is dated 2022-09-07; current Subscription Agreement must be checked.
 - MiniMax: API Key and Token Plan subscription key are distinct; public terms restrict sublicensing/distribution and transfer of paid entitlements absent written permission. Named DIY tool support does not approve hosted multi-tenant gateway use.
 - No new Provider enabled or real-account test performed. All three remain documented candidates with hosted-gateway terms gates. The PR #721 matrix contains source links and decision details.
+
+
+## Google Gemini OAuth policy correction — architecture evidence (2026-12-06)
+
+This supersedes earlier architecture/acceptance statements that Google Gemini Developer API has an official third-party OAuth authorization flow. The prior OAuth reference was for Gemini cryptocurrency exchange, not Google Gemini AI. Google's official Gemini CLI terms explicitly prohibit third-party tools/services from directly accessing Gemini Code Assist backend services using Gemini CLI OAuth (including the documented OpenClaw example). The Gemini Developer API uses API keys. Vertex AI ADC is a separate Google Cloud API surface; user ADC must remain in user-controlled Local Runtime and uses GCP project/IAM/billing, not Google AI Pro/Ultra consumer subscription quota. PR #721 adds server-side denial and PACC-G0-056/057 regression tests; Actions evidence is pending.
