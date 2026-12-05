@@ -13092,7 +13092,7 @@ export class ProviderAccountMutationDO {
   async fetch(request){
     if(request.method!=="POST"||new URL(request.url).pathname!=="/mutate") return new Response(JSON.stringify({ok:false,status:404,code:"MUTATION_ROUTE_NOT_FOUND"}),{status:404,headers:{"content-type":"application/json"}});
     let body;try{body=await request.json();}catch{body=null;}
-    if(!body||typeof body!=="object"||Array.isArray(body)||typeof body.user!=="string"||!body.user.trim()||body.user.length>256||!PROVIDER_ACCOUNT_ID_RE.test(String(body.account_id||""))||!["verify","rotate","revoke"].includes(body.operation)||(body.operation==="rotate"&&(!body.payload||typeof body.payload!=="object"||Array.isArray(body.payload)))) return new Response(JSON.stringify({ok:false,status:400,code:"MUTATION_INPUT_INVALID"}),{status:400,headers:{"content-type":"application/json"}});
+    if(!body||typeof body!=="object"||Array.isArray(body)||typeof body.user!=="string"||!body.user.trim()||body.user.length>256||!PROVIDER_ACCOUNT_ID_RE.test(String(body.account_id||""))||!["verify","rotate","revoke","record_chat_success"].includes(body.operation)||(["rotate","record_chat_success"].includes(body.operation)&&(!body.payload||typeof body.payload!=="object"||Array.isArray(body.payload)))) return new Response(JSON.stringify({ok:false,status:400,code:"MUTATION_INPUT_INVALID"}),{status:400,headers:{"content-type":"application/json"}});
     const run=this.tail.then(()=>providerAccountMutationExecute(this.env,body.user,body.account_id,body.operation,body.payload||{}));
     this.tail=run.then(()=>undefined,()=>undefined);
     let result;try{result=await run;}catch{result={ok:false,status:503,code:"PROVIDER_ACCOUNT_MUTATION_FAILED"};}
