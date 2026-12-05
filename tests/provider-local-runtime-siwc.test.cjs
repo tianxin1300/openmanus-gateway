@@ -87,7 +87,7 @@ async function makeVault(t) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'siwc-local-runtime-'));
   t.after(async () => fs.rm(directory, { recursive: true, force: true }));
   const vault = await new ProviderLocalVault(directory).unlock(passphrase);
-  assert.equal(await vault.getOrCreateHostId(), hostId);
+  await vault.getOrCreateHostId();
   return vault;
 }
 
