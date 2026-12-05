@@ -83,9 +83,9 @@ test('EGRESS-005: reserved IPv4, IPv6 and IPv4-mapped IPv6 literals are rejected
 });
 
 test('EGRESS-016: shared-use NAT64 and special-purpose IPv4 literals are rejected', () => {
-  const source = sliceBetween('function rpIpv6Groups(', '\\nasync function readPage');
+  const source = sliceBetween('function rpIpv6Groups(', '\nasync function readPage');
   const sandbox = { String, Number, Array, RegExp };
-  vm.runInNewContext(source + '\\nglobalThis.isPrivate = rpPrivate;', sandbox);
+  vm.runInNewContext(source + '\nglobalThis.isPrivate = rpPrivate;', sandbox);
   for (const host of ['64:ff9b:1::1', '64:ff9b:1:ffff::1', '192.0.0.170', '192.0.0.171']) {
     assert.equal(sandbox.isPrivate(host), true, host + ' must be blocked as non-global');
   }
