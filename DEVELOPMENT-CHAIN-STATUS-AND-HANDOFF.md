@@ -233,3 +233,8 @@ Official sources:
 **当前状态：研究/架构记录已更新，未新增 Provider 实现或验收。** 现有九个 API-Key adapter entry 不能直接作为九个独立模型品牌或九家真实账户验收通过的数字。下一批候选是 Alibaba Cloud Model Studio/Qwen、Cohere、MiniMax；Perplexity、Together AI、Fireworks AI、Cerebras、Moonshot/Kimi 保持 research pending。OpenAI SIWC Plan Usage 走用户控制 Local Runtime；Meta Model API 等待书面聚合器授权；Google Gemini OAuth 单独实施；Anthropic Claude.ai consumer session 不得复用为第三方 API 凭据。
 
 后续执行必须先核对 PR #721 最新 HEAD 与精确 SHA 测试证据，再选择一个候选 Provider 做官方条款审查、独立 adapter、模型目录验证、真实调用、异常/越权/撤销测试和审计。不要因文档出现候选品牌就开放 capability registry 或 Provider allowlist。
+
+
+### Provider terms gate handoff — 2026-12-06
+
+The expanded PR #721 matrix now includes a terms gate for the next three API-documented candidates. Alibaba Cloud Model Studio/Qwen has a written-permission restriction on resale of the service/platform models; Cohere's located public Terms prohibit timesharing/service-bureau availability absent prior written permission and must be reconciled with any current enterprise/API Subscription Agreement; MiniMax terms restrict sublicensing/distribution and transfer of paid entitlements absent written consent. Keep shared hosted Gateway adapters disabled pending the applicable contract/permission decision. Do not start code implementation based only on API docs. Any local user-controlled runtime proposal must be separately assessed against the same provider terms.
