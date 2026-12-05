@@ -30,7 +30,7 @@ function policyFor(tool, args, registry = [tool], resourceRefs) {
     tkey: 'fsturn:' + chat + ':' + principal,
     resourceRefs: resourceRefs || [
       ...(tool.name === 'create_wiki_page' && args.space_id ? [{ kind: 'wiki_space', token: String(args.space_id), type: '' }] : []),
-      ...(['create_group', 'add_to_group'].includes(tool.name) && Array.isArray(args.members) ? args.members.filter(value => /^ou_[A-Za-z0-9]+$/.test(String(value))).map(value => ({ kind: 'feishu_user', token: String(value), type: 'open_id' })) : []),
+      ...(['create_group', 'add_to_group'].includes(tool.name) && Array.isArray(args.members) ? args.members.filter(value => /^ou_[A-Za-z0-9_-]{6,128}$/.test(String(value))).map(value => ({ kind: 'feishu_user', token: String(value), type: 'open_id' })) : []),
       ...(['search_messages', 'add_to_group'].includes(tool.name) && args.chat_id ? [{ kind: 'feishu_chat', token: String(args.chat_id), type: 'chat_id' }] : []),
       ...(['search_messages', 'add_to_group'].includes(tool.name) && args.chat_id ? [{ kind: 'feishu_chat', token: String(args.chat_id), type: 'chat_id' }] : [])
     ]
@@ -375,4 +375,30 @@ test('TOOL-POLICY-016: uncheckpointed branch creation requires a persisted owner
   assert.equal(sandbox.evaluateTask({ ...base, operation: 'workbench.branch.save_file' }).reason, 'uncheckpointed_task_not_allowed_for_operation');
   assert.equal(sandbox.evaluateTask({ ...base, allowUnpersistedTask: true }).reason, 'workbench_task_initialization_mode_conflict');
   assert.equal(sandbox.evaluateTask({ ...base, allowUncheckpointedTask: false, allowUnpersistedTask: true }).reason, 'workbench_unpersisted_task_record_conflict');
+});
+
+test('FSP-035: group membership denies untyped identifiers and requires a selected directory identity', () => {
+  const tool = { name: 'add_to_group', params: 'chat: group; members: ids', write: true };
+  for (const member of ['alice@example.com', 'not-an-open-id', 'ou_short', '']) {
+    assert.equal(
+      policyFor(tool, { chat: 'Project', members: [member] }).reason,
+      'group_member_not_selected_from_server_directory',
+      'unrecognized member identifier must fail closed: ' + member
+    );
+  }
+  const selectedId = 'ou_user-123';
+  assert.equal(
+    policyFor(tool, { chat: 'Project', members: [selectedId] }, [tool], []).reason,
+    'group_member_not_selected_from_server_directory'
+  );
+  assert.equal(
+    policyFor(tool, { chat: 'Project', members: [selectedId] }, [tool], [
+      { kind: 'feishu_user', token: selectedId, type: 'open_id' }
+    ]).ok,
+    true
+  );
+  const start = worker.indexOf('const FS_MEMBER_RE = ') + 'const FS_MEMBER_RE = '.length;
+  const end = worker.indexOf(';', start);
+  const memberPattern = vm.runInNewContext(worker.slice(start, end));
+  assert.equal(memberPattern.test(selectedId), true, 'valid Feishu open_id characters must be recognized as dangerous membership changes');
 });
