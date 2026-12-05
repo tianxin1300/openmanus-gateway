@@ -272,7 +272,10 @@ class ProviderLocalVault {
   async reload() {
     this.assertUnlocked();
     const raw = await readPrivateFile(this.filePath);
-    if (raw == null) return false;
+    if (raw == null) {
+      if (this.document.host_id || Object.keys(this.document.credentials || {}).length) throw fail('LOCAL_VAULT_FILE_MISSING');
+      return false;
+    }
     let envelope;
     try { envelope = JSON.parse(raw); } catch { throw fail('LOCAL_VAULT_ENVELOPE_INVALID'); }
     const next = decryptDocument(envelope, this.key);
