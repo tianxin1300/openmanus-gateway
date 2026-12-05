@@ -256,3 +256,38 @@ test('PACC-G0-015: the repository build syntax gate passes without installing de
   assert.equal(result.error, undefined, result.error && result.error.message);
   assert.equal(result.status, 0, [result.stdout, result.stderr].filter(Boolean).join('\n'));
 });
+
+
+test('PACC-G0-016: actual Worker auth rejects agent-service and cron tokens on ProviderAccount routes', async () => {
+  const authStart = worker.indexOf('async function userFromReq(');
+  const authEnd = worker.indexOf('async function feishuAdminAuth(', authStart);
+  assert.ok(authStart >= 0 && authEnd > authStart);
+  const authSource = worker.slice(authStart, authEnd);
+  const KV = makeKv();
+  KV.values.set('token:valid-user-token', 'user-a');
+  const sandbox = {
+    crypto: webcrypto, TextEncoder, TextDecoder, Uint8Array, URL, Request, Response,
+    JSON, String, Number, Object, Array, RegExp, Date, Math, Error, Set,
+    encodeURIComponent, btoa, atob,
+    AG_RE: /^\\/api\\/agent\\//,
+    sameStr: (a, b) => String(a) === String(b),
+    sha256Hex: async () => 'cron-hash',
+    json: (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }),
+    KV
+  };
+  vm.runInNewContext(authSource + helperSource + '\nglobalThis.api = { providerAccountsEndpoint };', sandbox);
+  const env = envFor(KV, { AGENT_TOOL_KEY: 'agent-service-secret', AGENT_USER: 'service-user' });
+  const url = new URL('https://worker.test/api/provider-accounts');
+  const normal = await data(await sandbox.api.providerAccountsEndpoint(
+    req('/api/provider-accounts', 'POST', 'valid-user-token', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, url
+  ));
+  assert.equal(normal.status, 201);
+  const agentService = await data(await sandbox.api.providerAccountsEndpoint(
+    req('/api/provider-accounts', 'POST', 'agent-service-secret', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, url
+  ));
+  assert.equal(agentService.status, 401);
+  const cron = await data(await sandbox.api.providerAccountsEndpoint(
+    req('/api/provider-accounts', 'POST', 'omcron_012345678901234567890123456789', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, url
+  ));
+  assert.equal(cron.status, 401);
+});
