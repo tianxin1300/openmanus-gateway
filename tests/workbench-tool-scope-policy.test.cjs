@@ -1772,3 +1772,19 @@ test('FSP-057: legacy resource claims default-deny and only an exact unique curr
   cx.resourceRefs.push({ kind: 'drive_file', token: 'candidate-2', type: 'docx', name: 'Budget Plan.docx', selected: false });
   assert.equal(check(tool, { file_token: 'candidate-1', type: 'docx' }, cx).reason, 'drive_resource_not_selected_in_task', 'ambiguous duplicate names must not auto-select either candidate');
 });
+
+test('FSP-058: server search and list results remain candidates until explicit user selection', () => {
+  const candidates = [
+    sourceBetween('async function fsTCalList(', '\nasync function fsTCalDelete'),
+    sourceBetween('async function fsTListTables(', '\nasync function fsTAsk'),
+    sourceBetween('async function fsTSearchDrive(', '\n// v99o'),
+    sourceBetween('async function fsTSearchDocs(', '\nasync function fsTWikiSpaces'),
+    sourceBetween('async function fsTWikiSpaces(', '\nasync function fsTFindPerson'),
+    sourceBetween('async function fsTMyDrive(', '\n\n// ================= v99s')
+  ];
+  for (const source of candidates) {
+    assert.match(source, /selected: false/, 'search/list result must be an unselected candidate');
+  }
+  assert.match(worker.slice(worker.indexOf('function fsResourceUserSelected('), worker.indexOf('async function fsResourceGet')), /sameName\.length === 1/);
+  assert.match(worker.slice(worker.indexOf('function fsResourceUserSelected('), worker.indexOf('async function fsResourceGet')), /text\.includes\(token\)/);
+});
