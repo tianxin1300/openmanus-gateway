@@ -7841,13 +7841,12 @@ const rpPrivate = (host) => {
   }
   const octets = h.split(".");
   if (octets.length !== 4 || !octets.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)) return false;
-  const [a, b, c, d] = octets.map(Number);
+  const [a, b, c] = octets.map(Number);
   return a === 0 || a === 10 || a === 127 || a >= 224 ||
     (a === 100 && b >= 64 && b <= 127) ||
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
     (a === 192 && ((b === 0 && (c === 0 || c === 2)) || b === 168)) ||
-    (a === 192 && b === 0 && c === 0 && (d === 170 || d === 171)) ||
     (a === 192 && b === 31 && c === 196) ||
     (a === 192 && b === 52 && c === 193) ||
     (a === 192 && b === 88 && c === 99) ||
