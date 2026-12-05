@@ -156,6 +156,8 @@ jobs:
               ("GATEWAY_ACCOUNT", "/gateway"),
               ("GATEWAY_CONFIGURATION", "/gateway/configuration"),
               ("GATEWAY_RULES", "/gateway/rules?per_page=100&page=1"),
+              ("GATEWAY_LOCATIONS", "/gateway/locations?per_page=100&page=1"),
+              ("GATEWAY_PROXY_ENDPOINTS", "/gateway/proxy_endpoints?per_page=100&page=1"),
               ("VIRTUAL_NETWORKS", "/teamnet/virtual_networks?per_page=100&page=1"),
               ("PRIVATE_ROUTES", "/teamnet/routes?per_page=100&page=1"),
               ("VPC_SERVICES", "/connectivity/directory/services?per_page=100&page=1"),
@@ -192,6 +194,48 @@ jobs:
                       })
               print("GATEWAY_RELEVANT_RULES=" + json.dumps(selected, separators=(",", ":")))
               print("GATEWAY_RULES_TOTAL_RETURNED=" + str(len(rules)))
+
+          locations = results["GATEWAY_LOCATIONS"][1]
+          if isinstance(locations, list):
+              location_summary = []
+              for location in locations:
+                  if not isinstance(location, dict): continue
+                  endpoints = location.get("endpoints") or {}
+                  doh = endpoints.get("doh") or {}
+                  dot = endpoints.get("dot") or {}
+                  ipv4 = endpoints.get("ipv4") or {}
+                  ipv6 = endpoints.get("ipv6") or {}
+                  location_summary.append({
+                      "id": location.get("id", ""),
+                      "name": location.get("name", ""),
+                      "client_default": bool(location.get("client_default")),
+                      "doh_enabled": bool(doh.get("enabled")),
+                      "dot_enabled": bool(dot.get("enabled")),
+                      "ipv4_enabled": bool(ipv4.get("enabled")),
+                      "ipv6_enabled": bool(ipv6.get("enabled")),
+                      "doh_network_count": len(doh.get("networks") or []),
+                      "ipv4_network_count": len(location.get("networks") or []),
+                      "dns_destination_present": bool(location.get("ipv4_destination") or location.get("ip")),
+                      "doh_subdomain_present": bool(location.get("doh_subdomain")),
+                      "max_ttl_mode": (location.get("max_ttl") or {}).get("mode", "inherit")
+                  })
+              print("GATEWAY_LOCATION_SUMMARY=" + json.dumps(location_summary, separators=(",", ":")))
+              print("GATEWAY_LOCATIONS_TOTAL_RETURNED=" + str(len(locations)))
+
+          proxy_endpoints = results["GATEWAY_PROXY_ENDPOINTS"][1]
+          if isinstance(proxy_endpoints, list):
+              proxy_summary = []
+              for endpoint in proxy_endpoints:
+                  if not isinstance(endpoint, dict): continue
+                  proxy_summary.append({
+                      "id": endpoint.get("id", ""),
+                      "name": endpoint.get("name", ""),
+                      "kind": endpoint.get("kind", "unknown"),
+                      "subdomain_present": bool(endpoint.get("subdomain")),
+                      "ip_cidr_count": len(endpoint.get("ips") or [])
+                  })
+              print("GATEWAY_PROXY_ENDPOINT_SUMMARY=" + json.dumps(proxy_summary, separators=(",", ":")))
+              print("GATEWAY_PROXY_ENDPOINTS_TOTAL_RETURNED=" + str(len(proxy_endpoints)))
 
           vnets = results["VIRTUAL_NETWORKS"][1]
           routes = results["PRIVATE_ROUTES"][1]
