@@ -895,7 +895,7 @@ test('FSP-061: a table name beginning with “All” cannot expand a write/clear
   const pickSource = sourceBetween('function fsPickTables(', '\nasync function fsClearTable');
   const manySource = sourceBetween('function fsPickMany(', '\nfunction fsParseStamp');
   const selectionSource = sourceBetween('function fsResourceUserSelected(', '\nasync function fsResourceGet');
-  const sandbox = { String, Number, Array, Set, RegExp };
+  const sandbox = { String, Number, Array, Set, RegExp, fsNorm: s => String(s || "").replace(/[\\s　]/g, "").replace(/[—–－_·]/g, "-").toLowerCase() };
   vm.runInNewContext(pickSource + '\n' + manySource + '\n' + selectionSource + '\nglobalThis.pick = fsPickMany; globalThis.selected = fsResourceUserSelected;', sandbox);
   const list = [
     { name: 'All Tasks', table_id: 'tbl_tasks', app_token: 'app' },
