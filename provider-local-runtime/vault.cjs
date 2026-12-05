@@ -1,0 +1,303 @@
+'use strict';
+
+const crypto = require('node:crypto');
+const fs = require('node:fs/promises');
+const { constants } = require('node:fs');
+const path = require('node:path');
+
+const FORMAT_VERSION = 1;
+const SCRYPT = Object.freeze({ N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+const PROVIDER_AUTH = Object.freeze({
+  openai: new Set(['openai_chatgpt_siwc']),
+  google: new Set(['google_vertex_ai_adc'])
+});
+const OPENAI_IDENTITY_SCOPES = new Set(['openid', 'profile', 'email']);
+const OPENAI_PLAN_SCOPES = new Set(['chatgpt.tokens.use.direct', 'resource.invoke', 'offline_access']);
+const MAX_VAULT_BYTES = 1024 * 1024;
+const MAX_CREDENTIALS = 100;
+
+function fail(code) {
+  const error = new Error(code);
+  error.code = code;
+  return error;
+}
+
+function requirePassphrase(value) {
+  if (typeof value !== 'string' || value.length < 12 || value.length > 1024) {
+    throw fail('LOCAL_VAULT_PASSPHRASE_INVALID');
+  }
+  return value;
+}
+
+function deriveKey(passphrase, salt) {
+  return crypto.scryptSync(requirePassphrase(passphrase), salt, 32, SCRYPT);
+}
+
+function decodeBase64(value, expectedBytes, code) {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) throw fail(code);
+  const decoded = Buffer.from(value, 'base64');
+  if (decoded.length !== expectedBytes || decoded.toString('base64') !== value) throw fail(code);
+  return decoded;
+}
+
+function validateCredential(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw fail('LOCAL_CREDENTIAL_INVALID');
+  const allowed = new Set(['id', 'provider', 'auth_mode', 'subject', 'scopes', 'access_token', 'refresh_token', 'expires_at']);
+  if (Object.keys(input).some(key => !allowed.has(key))) throw fail('LOCAL_CREDENTIAL_FIELD_UNSUPPORTED');
+  const id = String(input.id || '');
+  const provider = String(input.provider || '').toLowerCase();
+  const authMode = String(input.auth_mode || '');
+  if (!/^[a-zA-Z0-9_-]{8,80}$/.test(id)) throw fail('LOCAL_CREDENTIAL_ID_INVALID');
+  if (!PROVIDER_AUTH[provider] || !PROVIDER_AUTH[provider].has(authMode)) throw fail('LOCAL_AUTH_MODE_UNSUPPORTED');
+  if (typeof input.access_token !== 'string' || input.access_token.length < 16 || input.access_token.length > 16384) {
+    throw fail('LOCAL_ACCESS_TOKEN_INVALID');
+  }
+  if (input.refresh_token != null && (typeof input.refresh_token !== 'string' || input.refresh_token.length < 16 || input.refresh_token.length > 16384)) {
+    throw fail('LOCAL_REFRESH_TOKEN_INVALID');
+  }
+  if (!Array.isArray(input.scopes) || input.scopes.length > 32 ||
+      input.scopes.some(scope => typeof scope !== 'string' || !scope || scope.length > 256) ||
+      new Set(input.scopes).size !== input.scopes.length) throw fail('LOCAL_SCOPES_INVALID');
+
+  if (provider === 'openai') {
+    const scopes = new Set(input.scopes);
+    if (!OPENAI_IDENTITY_SCOPES.has('openid') || !scopes.has('openid')) throw fail('SIWC_IDENTITY_SCOPE_REQUIRED');
+    const hasPlanScope = [...OPENAI_PLAN_SCOPES].some(scope => scopes.has(scope));
+    if (hasPlanScope && [...OPENAI_PLAN_SCOPES].some(scope => !scopes.has(scope))) throw fail('SIWC_PLAN_SCOPES_INCOMPLETE');
+    if (hasPlanScope && !input.refresh_token) throw fail('SIWC_REFRESH_TOKEN_REQUIRED');
+    if ([...scopes].some(scope => !OPENAI_IDENTITY_SCOPES.has(scope) && !OPENAI_PLAN_SCOPES.has(scope))) {
+      throw fail('SIWC_SCOPE_UNSUPPORTED');
+    }
+  }
+
+  let expiresAt = null;
+  if (input.expires_at != null) {
+    const time = Date.parse(input.expires_at);
+    if (!Number.isFinite(time)) throw fail('LOCAL_EXPIRY_INVALID');
+    expiresAt = new Date(time).toISOString();
+  }
+  const subject = input.subject == null ? null : String(input.subject).slice(0, 256);
+  return {
+    id, provider, auth_mode: authMode, subject,
+    scopes: [...input.scopes].sort(),
+    access_token: input.access_token,
+    refresh_token: input.refresh_token || null,
+    expires_at: expiresAt
+  };
+}
+
+function publicCredential(record) {
+  return {
+    id: record.id,
+    provider: record.provider,
+    auth_mode: record.auth_mode,
+    subject: record.subject,
+    scopes: [...record.scopes],
+    expires_at: record.expires_at,
+    created_at: record.created_at,
+    updated_at: record.updated_at
+  };
+}
+
+function encryptDocument(document, key, salt) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  cipher.setAAD(Buffer.from('openmanus-provider-local-vault:v1', 'utf8'));
+  const ciphertext = Buffer.concat([cipher.update(JSON.stringify(document), 'utf8'), cipher.final()]);
+  return {
+    version: FORMAT_VERSION,
+    kdf: 'scrypt-32768-8-1',
+    cipher: 'aes-256-gcm',
+    salt: salt.toString('base64'),
+    iv: iv.toString('base64'),
+    tag: cipher.getAuthTag().toString('base64'),
+    ciphertext: ciphertext.toString('base64')
+  };
+}
+
+function decryptDocument(envelope, key) {
+  if (!envelope || envelope.version !== FORMAT_VERSION || envelope.kdf !== 'scrypt-32768-8-1' ||
+      envelope.cipher !== 'aes-256-gcm') throw fail('LOCAL_VAULT_FORMAT_UNSUPPORTED');
+  const iv = decodeBase64(envelope.iv, 12, 'LOCAL_VAULT_ENVELOPE_INVALID');
+  const tag = decodeBase64(envelope.tag, 16, 'LOCAL_VAULT_ENVELOPE_INVALID');
+  if (typeof envelope.ciphertext !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(envelope.ciphertext)) {
+    throw fail('LOCAL_VAULT_ENVELOPE_INVALID');
+  }
+  const ciphertext = Buffer.from(envelope.ciphertext, 'base64');
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+  decipher.setAAD(Buffer.from('openmanus-provider-local-vault:v1', 'utf8'));
+  decipher.setAuthTag(tag);
+  let plaintext;
+  try {
+    plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    const document = JSON.parse(plaintext.toString('utf8'));
+    if (!document || document.schema_version !== FORMAT_VERSION || !document.credentials ||
+        typeof document.credentials !== 'object' || Array.isArray(document.credentials)) {
+      throw fail('LOCAL_VAULT_DOCUMENT_INVALID');
+    }
+    return document;
+  } finally {
+    if (plaintext) plaintext.fill(0);
+  }
+}
+
+async function ensurePrivateDirectory(directory) {
+  await fs.mkdir(directory, { recursive: true, mode: 0o700 });
+  const stat = await fs.lstat(directory);
+  if (!stat.isDirectory() || stat.isSymbolicLink()) throw fail('LOCAL_VAULT_DIRECTORY_UNSAFE');
+  if (process.platform !== 'win32') {
+    await fs.chmod(directory, 0o700);
+    const secured = await fs.stat(directory);
+    if ((secured.mode & 0o077) !== 0) throw fail('LOCAL_VAULT_DIRECTORY_PERMISSIONS');
+  }
+}
+
+async function readPrivateFile(filePath) {
+  let before;
+  try { before = await fs.lstat(filePath); }
+  catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  if (!before.isFile() || before.isSymbolicLink()) throw fail('LOCAL_VAULT_FILE_UNSAFE');
+  if (before.size > MAX_VAULT_BYTES) throw fail('LOCAL_VAULT_FILE_TOO_LARGE');
+  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW || 0);
+  const handle = await fs.open(filePath, flags);
+  try {
+    const after = await handle.stat();
+    if (!after.isFile() || after.ino !== before.ino || after.dev !== before.dev) throw fail('LOCAL_VAULT_FILE_RACE');
+    if (process.platform !== 'win32' && (after.mode & 0o077) !== 0) throw fail('LOCAL_VAULT_FILE_PERMISSIONS');
+    return await handle.readFile('utf8');
+  } finally {
+    await handle.close();
+  }
+}
+
+async function atomicPrivateWrite(directory, filePath, contents) {
+  const temporary = path.join(directory, '.vault-' + process.pid + '-' + crypto.randomBytes(8).toString('hex') + '.tmp');
+  let handle;
+  try {
+    handle = await fs.open(temporary, 'wx', 0o600);
+    await handle.writeFile(contents, 'utf8');
+    await handle.sync();
+    await handle.close();
+    handle = null;
+    await fs.rename(temporary, filePath);
+    if (process.platform !== 'win32') await fs.chmod(filePath, 0o600);
+    const dirHandle = await fs.open(directory, constants.O_RDONLY);
+    try { await dirHandle.sync(); } finally { await dirHandle.close(); }
+  } catch (error) {
+    if (handle) await handle.close().catch(() => {});
+    await fs.unlink(temporary).catch(() => {});
+    throw error;
+  }
+}
+
+class ProviderLocalVault {
+  constructor(directory) {
+    this.directory = path.resolve(directory);
+    this.filePath = path.join(this.directory, 'provider-credentials.v1.json');
+    this.key = null;
+    this.salt = null;
+    this.document = null;
+    this.closed = true;
+  }
+
+  async unlock(passphrase) {
+    if (!this.closed) this.close();
+    await ensurePrivateDirectory(this.directory);
+    const raw = await readPrivateFile(this.filePath);
+    if (raw == null) {
+      this.salt = crypto.randomBytes(16);
+      this.key = deriveKey(passphrase, this.salt);
+      this.document = { schema_version: FORMAT_VERSION, credentials: {} };
+    } else {
+      let envelope;
+      try { envelope = JSON.parse(raw); } catch { throw fail('LOCAL_VAULT_ENVELOPE_INVALID'); }
+      this.salt = decodeBase64(envelope.salt, 16, 'LOCAL_VAULT_ENVELOPE_INVALID');
+      const key = deriveKey(passphrase, this.salt);
+      try { this.document = decryptDocument(envelope, key); }
+      catch (error) { key.fill(0); throw error.code ? error : fail('LOCAL_VAULT_UNLOCK_FAILED'); }
+      this.key = key;
+    }
+    this.closed = false;
+    return this;
+  }
+
+  assertUnlocked() {
+    if (this.closed || !this.key || !this.document) throw fail('LOCAL_VAULT_LOCKED');
+  }
+
+  async persist() {
+    this.assertUnlocked();
+    const envelope = encryptDocument(this.document, this.key, this.salt);
+    await atomicPrivateWrite(this.directory, this.filePath, JSON.stringify(envelope) + '\n');
+  }
+
+  async put(input) {
+    this.assertUnlocked();
+    const record = validateCredential(input);
+    const previous = this.document.credentials[record.id];
+    const now = new Date().toISOString();
+    this.document.credentials[record.id] = {
+      ...record,
+      created_at: previous ? previous.created_at : now,
+      updated_at: now
+    };
+    if (Object.keys(this.document.credentials).length > MAX_CREDENTIALS) {
+      if (previous) this.document.credentials[record.id] = previous;
+      else delete this.document.credentials[record.id];
+      throw fail('LOCAL_VAULT_CREDENTIAL_LIMIT');
+    }
+    try { await this.persist(); }
+    catch (error) {
+      if (previous) this.document.credentials[record.id] = previous;
+      else delete this.document.credentials[record.id];
+      throw error;
+    }
+    return publicCredential(this.document.credentials[record.id]);
+  }
+
+  get(id) {
+    this.assertUnlocked();
+    const record = this.document.credentials[String(id)];
+    if (!record) return null;
+    if (record.expires_at && Date.parse(record.expires_at) <= Date.now()) throw fail('LOCAL_CREDENTIAL_EXPIRED');
+    return { ...record, scopes: [...record.scopes] };
+  }
+
+  list() {
+    this.assertUnlocked();
+    return Object.values(this.document.credentials).map(publicCredential);
+  }
+
+  async delete(id) {
+    this.assertUnlocked();
+    const key = String(id);
+    const previous = this.document.credentials[key];
+    if (!previous) return false;
+    delete this.document.credentials[key];
+    try { await this.persist(); }
+    catch (error) { this.document.credentials[key] = previous; throw error; }
+    return true;
+  }
+
+  close() {
+    if (this.key) this.key.fill(0);
+    if (this.salt) this.salt.fill(0);
+    if (this.document) {
+      for (const record of Object.values(this.document.credentials || {})) {
+        if (record.access_token) record.access_token = '';
+        if (record.refresh_token) record.refresh_token = '';
+      }
+    }
+    this.key = null;
+    this.salt = null;
+    this.document = null;
+    this.closed = true;
+  }
+}
+
+module.exports = {
+  ProviderLocalVault,
+  validateCredential,
+  publicCredential,
+  deriveKey
+};
