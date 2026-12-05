@@ -172,5 +172,8 @@ test('EGRESS-012: shared egress boundary rejects unsafe targets before invoking 
   ]) {
     await assert.rejects(() => sandbox.invoke(env, target), /EGRESS 拒绝/);
   }
-  assert.equal(egressCalls, 0, 'unsafe URL must be rejected before the VPC binding is called');
+  await assert.rejects(() => sandbox.invoke(env, 'https://public.example/write', { method: 'POST', body: 'secret' }), /permits GET/);
+  await assert.rejects(() => sandbox.invoke(env, 'https://public.example/private', { headers: { Authorization: 'Bearer secret' } }), /authentication or cookie headers/);
+  await assert.rejects(() => sandbox.invoke(env, 'https://public.example/private', { headers: { Cookie: 'session=secret' } }), /authentication or cookie headers/);
+  assert.equal(egressCalls, 0, 'unsafe URL, method, body or credential headers must be rejected before the VPC binding is called');
 });
