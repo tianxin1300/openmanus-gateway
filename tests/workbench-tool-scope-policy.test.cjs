@@ -891,6 +891,26 @@ test('FSP-021: destructive approval executes only the exact persisted arguments 
   assert.equal(executedArgs.file_token, 'selected-file');
 });
 
+test('FSP-061: a table name beginning with “All” cannot expand a write/clear target to every configured table', () => {
+  const pickSource = sourceBetween('function fsPickTables(', '\nasync function fsClearTable');
+  const manySource = sourceBetween('function fsPickMany(', '\nfunction fsParseStamp');
+  const selectionSource = sourceBetween('function fsResourceUserSelected(', '\nasync function fsResourceGet');
+  const sandbox = { String, Number, Array, Set, RegExp };
+  vm.runInNewContext(pickSource + '\n' + manySource + '\n' + selectionSource + '\nglobalThis.pick = fsPickMany; globalThis.selected = fsResourceUserSelected;', sandbox);
+  const list = [
+    { name: 'All Tasks', table_id: 'tbl_tasks', app_token: 'app' },
+    { name: 'Projects', table_id: 'tbl_projects', app_token: 'app' }
+  ];
+  assert.deepEqual(Array.from(sandbox.pick(list, 'All Tasks').tables, x => x.table_id), ['tbl_tasks']);
+  assert.deepEqual(Array.from(sandbox.pick(list, 'all').tables, x => x.table_id), ['tbl_tasks', 'tbl_projects']);
+  const cx = { userText: '清空 All Tasks', resourceRefs: list.map(x => ({ kind: 'bitable_table', token: x.table_id, type: x.app_token, name: x.name, selected: false })) };
+  assert.equal(sandbox.selected(cx, cx.resourceRefs[0]), true);
+  assert.equal(sandbox.selected(cx, cx.resourceRefs[1]), false);
+  cx.userText = '清空 all tables';
+  assert.equal(sandbox.selected(cx, cx.resourceRefs[0]), true);
+  assert.equal(sandbox.selected(cx, cx.resourceRefs[1]), true);
+});
+
 test('FSP-060: anyOf argument groups require a non-empty resource selector', () => {
   const source = sourceBetween('const FS_TOOL_ARGUMENT_SCHEMAS =', '\nfunction fsToolPolicyCheck(');
   const sandbox = { Object, Array, String, Number, RegExp, Set };
