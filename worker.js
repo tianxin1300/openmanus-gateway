@@ -3943,7 +3943,13 @@ async function providerAccountRouteContext(request, env, url, body) {
   return { ok: true, user, account: loaded.account, accountId };
 }
 
-const PROVIDER_SERVICE_BINDINGS = new Set(["feishu_agent", "cron_issue_agent"]);
+const PROVIDER_SERVICE_BINDINGS = new Set(["feishu_agent", "cron_issue_agent", "image_generation", "audio_transcription"]);
+function providerServiceModelAllowed(service, provider, model) {
+  const id = String(model || "");
+  if (service === "image_generation") return provider === "openai" && /^gpt-image-(?:2(?:\.5|\.6)?(?:-|$)|1\.5(?:-|$))/.test(id);
+  if (service === "audio_transcription") return (provider === "openai" && /^gpt-transcribe(?:-|$)/.test(id)) || (provider === "groq" && /^whisper-large-v3(?:-turbo)?$/.test(id));
+  return true;
+}
 const providerServiceBindingKey = (user, service) => "provider-service-binding:v1:" + encodeURIComponent(String(user)) + ":" + service;
 async function providerServiceBindingLoad(env, user, service) {
   if (!user || !PROVIDER_SERVICE_BINDINGS.has(String(service || ""))) return { ok: false, code: "SERVICE_BINDING_INVALID" };
@@ -3957,12 +3963,14 @@ async function providerServiceBindingLoad(env, user, service) {
   const primary = await providerCredentialLoad(env, user, accountId);
   if (!primary.ok) return { ok: false, code: primary.code || "SERVICE_ACCOUNT_NOT_AUTHORIZED" };
   if (!Array.isArray(primary.account.verified_models) || !primary.account.verified_models.includes(model)) return { ok: false, code: "SERVICE_MODEL_NOT_VERIFIED" };
+  if (!providerServiceModelAllowed(service, primary.account.provider, model)) return { ok: false, code: "SERVICE_MODEL_CAPABILITY_UNSUPPORTED" };
   const fallbackIds = Array.isArray(binding.fallback_account_ids) ? binding.fallback_account_ids.map(String) : [];
   if (fallbackIds.length > 3 || new Set(fallbackIds).size !== fallbackIds.length || fallbackIds.some(id => !PROVIDER_ACCOUNT_ID_RE.test(id) || id === accountId)) return { ok: false, code: "SERVICE_FALLBACK_INVALID" };
   for (const id of fallbackIds) {
     const fallback = await providerCredentialLoad(env, user, id);
     if (!fallback.ok) return { ok: false, code: fallback.code || "SERVICE_FALLBACK_NOT_AUTHORIZED" };
     if (!Array.isArray(fallback.account.verified_models) || !fallback.account.verified_models.includes(model)) return { ok: false, code: "SERVICE_FALLBACK_MODEL_NOT_VERIFIED" };
+    if (!providerServiceModelAllowed(service, fallback.account.provider, model)) return { ok: false, code: "SERVICE_FALLBACK_CAPABILITY_UNSUPPORTED" };
   }
   return { ok: true, service, user, provider_account_id: accountId, provider_model: model, fallback_account_ids: fallbackIds };
 }
@@ -4000,12 +4008,14 @@ async function providerServiceBindingEndpoint(request, env, url) {
   const primary = await providerCredentialLoad(env, user, accountId);
   if (!primary.ok) return json({ ok: false, code: primary.code || "ACCOUNT_NOT_AUTHORIZED" }, 403);
   if (!Array.isArray(primary.account.verified_models) || !primary.account.verified_models.includes(model)) return json({ ok: false, code: "SERVICE_MODEL_NOT_VERIFIED" }, 403);
+  if (!providerServiceModelAllowed(service, primary.account.provider, model)) return json({ ok: false, code: "SERVICE_MODEL_CAPABILITY_UNSUPPORTED" }, 403);
   const fallbackIds = Array.isArray(body.fallback_account_ids) ? body.fallback_account_ids.map(String) : [];
   if (fallbackIds.length > 3 || new Set(fallbackIds).size !== fallbackIds.length || fallbackIds.some(id => !PROVIDER_ACCOUNT_ID_RE.test(id) || id === accountId)) return json({ ok: false, code: "SERVICE_FALLBACK_INVALID" }, 400);
   for (const id of fallbackIds) {
     const fallback = await providerCredentialLoad(env, user, id);
     if (!fallback.ok) return json({ ok: false, code: fallback.code || "FALLBACK_ACCOUNT_NOT_AUTHORIZED" }, 403);
     if (!Array.isArray(fallback.account.verified_models) || !fallback.account.verified_models.includes(model)) return json({ ok: false, code: "SERVICE_FALLBACK_MODEL_NOT_VERIFIED" }, 403);
+    if (!providerServiceModelAllowed(service, fallback.account.provider, model)) return json({ ok: false, code: "SERVICE_FALLBACK_CAPABILITY_UNSUPPORTED" }, 403);
   }
   const next = { service, user_id: user, provider_account_id: accountId, provider_model: model, fallback_account_ids: fallbackIds, enabled: true, updated_at: new Date().toISOString() };
   let previous; try { previous = await env.KV.get(key, "json"); } catch { return json({ ok: false, code: "SERVICE_BINDING_READ_FAILED" }, 503); }
@@ -4184,6 +4194,63 @@ async function providerCredentialRotate(env,user,id,input){
   catch{try{await env.KV.put(providerCredentialStorageKey(user,id),old);await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(record));}catch{return{ok:false,status:503,code:"CREDENTIAL_ROTATION_AUDIT_ROLLBACK_FAILED"};}return{ok:false,status:503,code:"CREDENTIAL_ROTATION_AUDIT_FAILED"};}
   return{ok:true,account:providerAccountView(next),requires_verification:true};
 }
+
+async function providerAccountImageGenerate(env, user, accountId, model, input) {
+  const loaded = await providerCredentialLoad(env, user, accountId);
+  if (!loaded.ok) return { ok: false, status: 403, code: loaded.code || "ACCOUNT_NOT_AUTHORIZED" };
+  if (!providerServiceModelAllowed("image_generation", loaded.account.provider, model) || !loaded.account.verified_models.includes(model)) return { ok: false, status: 403, code: "IMAGE_MODEL_NOT_VERIFIED_OR_UNSUPPORTED" };
+  const prompt = String(input && input.prompt || "").trim();
+  if (!prompt || prompt.length > 4000) return { ok: false, status: 400, code: "IMAGE_PROMPT_INVALID" };
+  const sizes = new Set(["1024x1024", "1536x1024", "1024x1536"]);
+  const size = sizes.has(String(input.size || "")) ? String(input.size) : "1024x1024";
+  let intent;
+  try { intent = await providerAuditAppend(env, user, { event_type: "provider_media.image_generation_intent", account_id: accountId, provider: loaded.account.provider, model, prompt_length: prompt.length, size }); }
+  catch { return { ok: false, status: 503, code: "MEDIA_AUDIT_UNAVAILABLE" }; }
+  try {
+    const result = await providerJson(PROVIDER_MODEL_ENDPOINTS.openai.base + "/images/generations", {
+      method: "POST",
+      headers: providerHeaders(loaded.account.provider, loaded.credential),
+      body: JSON.stringify({ model, prompt, size, n: 1, quality: "auto", output_format: "png", moderation: "auto" })
+    }, 30000);
+    const encoded = result && Array.isArray(result.data) && result.data[0] && result.data[0].b64_json;
+    if (typeof encoded !== "string" || encoded.length < 64 || encoded.length > 24 * 1024 * 1024) return { ok: false, status: 502, code: "IMAGE_RESPONSE_INVALID" };
+    await providerAuditAppend(env, user, { event_type: "provider_media.image_generation_succeeded", account_id: accountId, provider: loaded.account.provider, model, intent_event_id: intent.event_id });
+    return { ok: true, data_url: "data:image/png;base64," + encoded, revised_prompt: String(result.data[0].revised_prompt || "").slice(0, 4000) };
+  } catch (error) {
+    await providerAuditAppend(env, user, { event_type: "provider_media.image_generation_failed", account_id: accountId, provider: loaded.account.provider, model, intent_event_id: intent.event_id, error_code: String(error.message || "IMAGE_GENERATION_FAILED").slice(0, 80) }).catch(() => {});
+    return { ok: false, status: 502, code: String(error.message || "IMAGE_GENERATION_FAILED").slice(0, 80) };
+  }
+}
+async function providerAccountTranscribe(env, user, accountId, model, audio) {
+  const loaded = await providerCredentialLoad(env, user, accountId);
+  if (!loaded.ok) return { ok: false, status: 403, code: loaded.code || "ACCOUNT_NOT_AUTHORIZED" };
+  if (!providerServiceModelAllowed("audio_transcription", loaded.account.provider, model) || !loaded.account.verified_models.includes(model)) return { ok: false, status: 403, code: "TRANSCRIPTION_MODEL_NOT_VERIFIED_OR_UNSUPPORTED" };
+  if (!audio || typeof audio.arrayBuffer !== "function" || !audio.size || audio.size > 20 * 1024 * 1024) return { ok: false, status: audio && audio.size > 20 * 1024 * 1024 ? 413 : 400, code: "AUDIO_INVALID" };
+  const endpoint = loaded.account.provider === "groq"
+    ? "https://api.groq.com/openai/v1/audio/transcriptions"
+    : "https://api.openai.com/v1/audio/transcriptions";
+  let intent;
+  try { intent = await providerAuditAppend(env, user, { event_type: "provider_media.transcription_intent", account_id: accountId, provider: loaded.account.provider, model, audio_bytes: audio.size }); }
+  catch { return { ok: false, status: 503, code: "MEDIA_AUDIT_UNAVAILABLE" }; }
+  try {
+    const ext = /webm/i.test(String(audio.type || "")) ? "webm" : /wav/i.test(String(audio.type || "")) ? "wav" : /mpeg|mp3/i.test(String(audio.type || "")) ? "mp3" : /ogg/i.test(String(audio.type || "")) ? "ogg" : /mp4|m4a/i.test(String(audio.type || "")) ? "m4a" : "webm";
+    const form = new FormData();
+    form.append("file", audio, "voice." + ext);
+    form.append("model", model);
+    const response = await fetch(endpoint, { method: "POST", headers: { Authorization: "Bearer " + loaded.credential }, body: form, signal: AbortSignal.timeout(60000) });
+    const raw = await response.text();
+    let data = null; try { data = raw ? JSON.parse(raw) : null; } catch {}
+    if (!response.ok) throw new Error("PROVIDER_HTTP_" + response.status);
+    const text = String(data && data.text || "").trim();
+    if (!text || text.length > 50000) throw new Error("TRANSCRIPTION_RESPONSE_INVALID");
+    await providerAuditAppend(env, user, { event_type: "provider_media.transcription_succeeded", account_id: accountId, provider: loaded.account.provider, model, intent_event_id: intent.event_id, transcript_length: text.length });
+    return { ok: true, text };
+  } catch (error) {
+    await providerAuditAppend(env, user, { event_type: "provider_media.transcription_failed", account_id: accountId, provider: loaded.account.provider, model, intent_event_id: intent.event_id, error_code: String(error.message || "TRANSCRIPTION_FAILED").slice(0, 80) }).catch(() => {});
+    return { ok: false, status: 502, code: String(error.message || "TRANSCRIPTION_FAILED").slice(0, 80) };
+  }
+}
+
 function providerNormalizeMessages(messages){
   if(!Array.isArray(messages)||!messages.length||messages.length>40)throw Error("MESSAGES_INVALID");
   let size=0;const out=messages.map(m=>{if(!m||!["system","user","assistant"].includes(m.role)||typeof m.content!=="string")throw Error("MESSAGES_INVALID");size+=m.content.length;return{role:m.role,content:m.content.slice(0,12000)};});
@@ -11283,9 +11350,11 @@ async function handle(request, env, ctx) {
       if (!body || typeof body !== "object" || Array.isArray(body)) return json({ ok: false, code: "INVALID_BODY" }, 400);
       const user = await providerAccountAuthUser(request, env, url);
       if (!user) return json({ ok: false, code: "AUTH_REQUIRED" }, 401);
-      const routeAuth = await providerAccountRouteContext(request, env, url, body);
-      if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code, msg: "图像生成必须使用当前登录用户已验证的 ProviderAccount；未调用共享环境凭据或公共模型回退。" }, routeAuth.status);
-      return json({ ok: false, code: "PROVIDER_IMAGE_ADAPTER_NOT_IMPLEMENTED", msg: "当前 ProviderAccount Gateway 尚未实现图像生成适配器；为防止共享密钥绕过，暂不执行图像模型请求。" }, 501);
+      if (["user_id", "owner_id", "provider_account_id", "account_id", "model"].some(key => Object.prototype.hasOwnProperty.call(body, key))) return json({ ok: false, code: "CLIENT_ACCOUNT_FIELDS_FORBIDDEN" }, 400);
+      const binding = await providerServiceBindingLoad(env, user, "image_generation");
+      if (!binding.ok) return json({ ok: false, code: binding.code || "IMAGE_ACCOUNT_BINDING_REQUIRED", msg: "请先在账户设置中绑定已验证的 OpenAI 图像模型账户。" }, binding.code === "SERVICE_BINDING_NOT_CONFIGURED" ? 403 : 503);
+      const generated = await providerAccountImageGenerate(env, user, binding.provider_account_id, binding.provider_model, body);
+      return json(generated, generated.ok ? 200 : (generated.status || 502));
     }
 
     // ============ Safari 语音输入：录音上传后由 Groq Whisper 转写，不依赖 Web Speech API ============
@@ -11297,13 +11366,11 @@ async function handle(request, env, ctx) {
       const audio = form.get("audio");
       if (!audio || typeof audio.arrayBuffer !== "function" || !audio.size) return json({ ok: false, code: "AUDIO_REQUIRED" }, 400);
       if (audio.size > 20 * 1024 * 1024) return json({ ok: false, code: "AUDIO_TOO_LARGE" }, 413);
-      const accountId = String(form.get("provider_account_id") || "");
-      const model = String(form.get("provider_model") || "");
-      const loaded = await providerCredentialLoad(env, user, accountId);
-      if (!accountId) return json({ ok: false, code: "PROVIDER_ACCOUNT_REQUIRED", msg: "Safari 语音识别需要先选择已验证的 ProviderAccount；当前移动端账户选择尚未接入，未调用共享环境密钥。" }, 403);
-      if (!loaded.ok) return json({ ok: false, code: loaded.code || "ACCOUNT_NOT_AUTHORIZED" }, 403);
-      if (!Array.isArray(loaded.account.verified_models) || !loaded.account.verified_models.includes(model)) return json({ ok: false, code: "MODEL_NOT_VERIFIED" }, 403);
-      return json({ ok: false, code: "PROVIDER_TRANSCRIPTION_ADAPTER_NOT_IMPLEMENTED", msg: "当前语音识别适配器尚未迁移到 ProviderAccount；没有执行共享环境模型调用。" }, 501);
+      if (form.has("provider_account_id") || form.has("provider_model") || form.has("user_id")) return json({ ok: false, code: "CLIENT_ACCOUNT_FIELDS_FORBIDDEN" }, 400);
+      const binding = await providerServiceBindingLoad(env, user, "audio_transcription");
+      if (!binding.ok) return json({ ok: false, code: binding.code || "AUDIO_ACCOUNT_BINDING_REQUIRED", msg: "请先在账户设置中绑定已验证的 OpenAI 或 Groq 转写模型账户。" }, binding.code === "SERVICE_BINDING_NOT_CONFIGURED" ? 403 : 503);
+      const result = await providerAccountTranscribe(env, user, binding.provider_account_id, binding.provider_model, audio);
+      return json(result, result.ok ? 200 : (result.status || 502));
     }
 
     // ============ v69：朗读按钮用的云端女声（直接回 mp3，不落盘；失败时前端退回浏览器自带声音） ============
