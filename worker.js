@@ -6898,7 +6898,20 @@ async function execTaskPrompt(t, env, user) {
     } catch {}
     const cognitive = await agentContextBuild(env, { user, channel: "schedule", includeProjectMemory: false, includePreferences: false });
     if (cognitive.systemPrompt) msgs = mergeSys(msgs, cognitive.systemPrompt);
-    const r = await tryAllFree(msgs, env, async () => {}, false); text = r ? r.text : "";
+    const accountId = String(t.provider_account_id || ""), model = String(t.provider_model || "");
+    if (!user || !accountId || !model) return { text: "定时任务缺少当前用户已验证的 ProviderAccount/模型绑定，已拒绝环境级共享密钥调用。", status: "failed", links: [] };
+    const accountCall = await providerAccountChat(env, user, accountId, {
+      task_id: "schedule-" + String(t.id || "task") + "-" + String(t.last_run_day || Date.now()),
+      agent_id: "scheduled-task",
+      model,
+      messages: msgs,
+      max_output_tokens: 2048,
+      timeout_ms: 30000,
+      allow_fallback: Array.isArray(t.provider_fallback_account_ids) && t.provider_fallback_account_ids.length > 0,
+      fallback_account_ids: Array.isArray(t.provider_fallback_account_ids) ? t.provider_fallback_account_ids.slice(0, 3) : []
+    });
+    text = accountCall.ok ? String(accountCall.text || "") : "";
+    if (!accountCall.ok) status = "failed";
     if (!text) status = "failed";
     else if (connRes) { try { text += connFooter(connRes, q); } catch {} }
   } catch (e) { status = "failed"; text = String(e.message || e); }
@@ -11504,8 +11517,13 @@ async function handle(request, env, ctx) {
     async function loadTasks(user) { const t = await env.KV.get("tasks:"+user, "json"); return Array.isArray(t)?t:[]; }
     if (path === "/api/tasks/schedules" && request.method === "POST") {
       const b = await request.json().catch(()=>({}));
-      const user = await userFromReq(request, env, url, String(b.token||""));
+      let user = await userFromReq(request, env, url, String(b.token||""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const routeAuth = await providerAccountRouteContext(request, env, url, b);
+      if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code, msg: "定时任务必须绑定当前登录用户已验证的 ProviderAccount；未调用环境级共享密钥。" }, routeAuth.status);
+      const providerModel = String(b.provider_model || b.model || "").trim();
+      if (!providerModel) return json({ ok: false, code: "PROVIDER_MODEL_REQUIRED" }, 400);
+      user = routeAuth.user;
       const title = String(b.title||b.prompt||"未命名任务").slice(0,100);
       if (!title) return json({ ok: false, msg: "缺少任务标题" }, 400);
       const tm = /^(\d{1,2}):(\d{2})$/.exec(String(b.time||"").trim());
@@ -11517,6 +11535,7 @@ async function handle(request, env, ctx) {
       const weekday = Number.isInteger(Number(b.weekday)) && Number(b.weekday) >= 0 && Number(b.weekday) <= 6 ? Number(b.weekday) : 1;
       // 今天这个点已经过了：今天不补跑，从下一个符合条件的日子开始（指定了未来日期的一次性任务除外）
       const task = { id: rand(10), title, time, timezone: tz, repeat, prompt: String(b.prompt||title).slice(-12000), enabled: b.enabled!==false,
+        provider_account_id: routeAuth.accountId, provider_model: providerModel, provider_fallback_account_ids: Array.isArray(b.fallback_account_ids) ? b.fallback_account_ids.slice(0, 3) : [],
         last_run_day: (now.hm >= time && !(repeat === "once" && date > now.day)) ? now.day : "", created_at: Date.now(), updated_at: Date.now() };
       if (repeat === "weekly") task.weekday = weekday;
       if (repeat === "once" && date) task.date = date;
@@ -11538,6 +11557,15 @@ async function handle(request, env, ctx) {
       const id = decodeURIComponent(path.split("/").pop());
       const list = await loadTasks(user), t = list.find(x=>x.id===id);
       if (!t) return json({ ok: false, msg: "没找到这个任务（可能已被删除）" }, 404);
+      if (b.provider_account_id !== undefined || b.provider_model !== undefined || b.fallback_account_ids !== undefined) {
+        const routeBody = { ...b, provider_account_id: b.provider_account_id || t.provider_account_id };
+        const routeAuth = await providerAccountRouteContext(request, env, url, routeBody);
+        if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code, msg: "修改定时任务账户必须通过当前用户的 ProviderAccount 授权检查。" }, routeAuth.status);
+        const model = String(b.provider_model || t.provider_model || "").trim();
+        if (!model) return json({ ok: false, code: "PROVIDER_MODEL_REQUIRED" }, 400);
+        t.provider_account_id = routeAuth.accountId; t.provider_model = model;
+        if (b.fallback_account_ids !== undefined) t.provider_fallback_account_ids = Array.isArray(b.fallback_account_ids) ? b.fallback_account_ids.slice(0, 3) : [];
+      }
       if (b.title !== undefined) { const v = String(b.title).trim().slice(0,100); if (!v) return json({ ok: false, msg: "标题不能为空" }, 400); t.title = v; }
       if (b.prompt !== undefined) t.prompt = String(b.prompt).slice(-12000) || t.title;
       if (b.time !== undefined) { const tm = /^(\d{1,2}):(\d{2})$/.exec(String(b.time).trim()); if (!tm || Number(tm[1]) > 23 || Number(tm[2]) > 59) return json({ ok: false, msg: "执行时间格式应为 HH:MM，例如 09:00" }, 400); t.time = String(tm[1]).padStart(2,"0") + ":" + tm[2]; }
@@ -11563,7 +11591,7 @@ async function handle(request, env, ctx) {
       const id = decodeURIComponent(path.split("/")[4]);
       const t0 = (await loadTasks(user)).find(x=>x.id===id);
       if (!t0) return json({ ok: false, msg: "没找到这个任务（可能已被删除）" }, 404);
-      const { text, status, links } = await execTaskPrompt(t0, env);
+      const { text, status, links } = await execTaskPrompt(t0, env, user);
       const fresh = await loadTasks(user), ft = fresh.find(x=>x.id===id);
       if (ft) { Object.assign(ft, { last_run_at: Date.now(), last_status: status, last_result: text.slice(0, 6000), last_links: links, updated_at: Date.now() }); await env.KV.put("tasks:"+user, JSON.stringify(fresh)); }
       return json({ ok: status === "ok", status, result: text.slice(0, 6000), links, msg: status === "ok" ? "" : "这次执行没拿到结果：" + text.slice(0, 200) });
