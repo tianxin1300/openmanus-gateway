@@ -247,3 +247,8 @@ The expanded PR #721 brand matrix now includes a separate terms gate for Alibaba
 - MiniMax public Open Platform/Paid Services terms restrict sublicensing/distribution of service/access keys and lending/renting/transferring paid entitlements absent written consent. Named DIY tool support does not establish approval for a shared hosted multi-tenant Gateway.
 
 **Architecture disposition:** these three remain documented API candidates but disabled/unimplemented for the shared hosted Gateway pending applicable contract review and written permission/confirmation. A user-controlled local runtime is a separate possible deployment model, not an automatic terms exemption. Do not start provider code or enable capability registry entries based only on API-key quickstarts.
+
+
+### Google Gemini authorization boundary — implementation evidence (2026-12-06)
+
+PR #721 now has a server-side denial for Gemini CLI Google-account OAuth and for cloud-stored user Vertex ADC. Exact code/test SHA `01ad177d764376d009bce61f8fe8329e9519a59a`, Run [47576252627](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47576252627): L1 912/912 PASS including PACC-G0-050/056/057, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED, installation freeze SUCCESS. This verifies the negative guards only; it does not implement Gemini Code Assist subscription integration or Vertex Local Runtime transport, and does not close overall G0. PR #721 remains Draft; no main merge/deployment.
