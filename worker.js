@@ -803,7 +803,7 @@ async function codeWorkbenchWithLock(env, user, repo, operation, run, scopeRefVa
   if (releaseFailed) return { ok: false, lock_release_failed: true, operation_result: result || null, msg: "工作台操作已执行，但统一锁释放未确认；请稍后核对状态再重试。" };
   return result;
 }
-async function codeWorkbenchBranchCurrent(env, user, repo) {
+async function codeWorkbenchBranchCurrent(env, user, repo, options = {}) {
   if (!env.KV || !codeRepoOk(env, repo)) return { ok: false, msg: "项目仓库或 KV 配置不可用" };
   const key = codeWorkbenchBranchKey(user, repo);
   let record;
@@ -820,7 +820,7 @@ async function codeWorkbenchBranchCurrent(env, user, repo) {
   if (!ref.ok) {
     if (ref.status === 404) {
       if (String(record.status || "").startsWith("discard_")) return { ok: true, active: true, ...record, branch_deleted: true, discard_recovery: true };
-      await env.KV.delete(key);
+      if (!options.readOnly) await env.KV.delete(key);
       return { ok: true, active: false, repo, stale_branch_record: true };
     }
     return { ok: false, active: false, repo, msg: "GitHub 临时分支状态检查失败，已保留本地分支记录：" + (ref.msg || ("HTTP " + ref.status)) };
@@ -829,6 +829,8 @@ async function codeWorkbenchBranchCurrent(env, user, repo) {
     return { ok: false, active: false, repo, branch: record.branch, checkpoint_failed: true, msg: "该临时分支的任务检查点未能持久化，已禁止继续写入；请先清理该分支。" };
   }
   if (!codeTaskId(record.task_id)) {
+    if (options.readOnly) return { ok: false, status: 409, active: false, repo, branch: record.branch, checkpoint_failed: true,
+      msg: "该旧版分支记录尚未绑定任务检查点；只读请求不得自动补建或修改任务记录，请由主人执行受控修复。" };
     const linkedTaskId = codeNewTaskId(), baseSha = String(record.baseCommit || "");
     if (!/^[0-9a-f]{40}$/i.test(baseSha)) return { ok: false, active: false, repo, branch: record.branch, checkpoint_failed: true, msg: "现有临时分支缺少有效基线 SHA，无法建立安全检查点；请重新创建任务分支。" };
     try {
@@ -858,7 +860,7 @@ async function codeWorkbenchBranchCurrent(env, user, repo) {
     return { ok: false, active: false, repo, branch: record.branch, task_id: codeTaskId(record.task_id), checkpoint_failed: true, manifest_violation: true,
       msg: "当前 Workbench 任务缺少有效的创建时锁定范围清单，已拒绝继续读取、审核、预览或写入；请清理后重新创建任务。" };
   }
-  if (record.preview_request_id && record.preview_status === "pending" && record.preview_mode === "pages") {
+  if (!options.readOnly && record.preview_request_id && record.preview_status === "pending" && record.preview_mode === "pages") {
     const refreshed = await codeWorkbenchPagesPreviewRefresh(env, record);
     if (refreshed.ok && refreshed.changed) {
       await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 });
@@ -962,7 +964,7 @@ async function codeWorkbenchBranchCreate(env, user, body = {}) {
   return codeWorkbenchWithLock(env, user, repo, "create", () => codeWorkbenchBranchCreateUnlocked(env, user, body));
 }
 async function codeWorkbenchBranchDiff(env, user, repo) {
-  const current = await codeWorkbenchBranchCurrent(env, user, repo);
+  const current = await codeWorkbenchBranchCurrent(env, user, repo, { readOnly: true });
   if (!current.ok || !current.active) return { ok: false, msg: "当前项目没有活动临时分支" };
   const taskId = codeTaskId(current.task_id);
   let taskRecord;
@@ -1429,7 +1431,7 @@ async function codeCompleteSuggestion(env, user, body = {}) {
   if (!Number.isInteger(cursor) || cursor < 0 || cursor > content.length || content.length > 60000 || selectionStart < 0 || selectionEnd < selectionStart || selectionEnd > content.length || selectionEnd - selectionStart > 4000) {
     return { ok: false, status: 400, msg: "编辑器上下文范围无效或文件超过补全上限。" };
   }
-  const current = await codeWorkbenchBranchCurrent(env, user, repo);
+  const current = await codeWorkbenchBranchCurrent(env, user, repo, { readOnly: true });
   if (!current || !current.ok || !current.active || current.branch !== ref) return { ok: false, status: 409, msg: "当前临时分支不属于本用户的活动任务，已拒绝补全。" };
   const taskId = codeTaskId(current.task_id);
   let taskRecord;
@@ -12713,8 +12715,8 @@ async function handle(request, env, ctx) {
       const repo = String(url.searchParams.get("repo") || "");
       const access = await codeRepoReadAccess(env, user, repo);
       if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
-      const r = await codeWorkbenchBranchCurrent(env, user, repo);
-      return json(r, r.ok ? 200 : 400);
+      const r = await codeWorkbenchBranchCurrent(env, user, repo, { readOnly: true });
+      return json(r, r.ok ? 200 : (r.status || 400));
     }
     if (path === "/api/code/branch/create" && request.method === "POST") {
       const b = await request.json().catch(() => ({})), user = await userFromReq(request, env, url, String(b.token || ""));
@@ -12729,7 +12731,7 @@ async function handle(request, env, ctx) {
       const access = await codeRepoReadAccess(env, user, repo);
       if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
       const r = await codeWorkbenchBranchDiff(env, user, repo);
-      return json(r, r.ok ? 200 : 400);
+      return json(r, r.ok ? 200 : (r.status || 400));
     }
     if (path === "/api/code/branch/reject-file" && request.method === "POST") {
       const b = await request.json().catch(() => ({})), user = await userFromReq(request, env, url, String(b.token || ""));
