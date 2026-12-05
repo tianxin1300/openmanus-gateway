@@ -228,3 +228,9 @@ Read `PROVIDER-ACCOUNT-G0-IMPLEMENTATION.md` for exact implemented behavior and 
 - Exact code/test SHA: `a19da22b008bcf89ef2435d0f2505c61c935d703`; test-project Run `47566344682`: L1 895/895 PASS, 0 failed, 0 skipped; L2 NOT REQUIRED; L3 GitHub lifecycle + Workbench merge transaction PASS; L4 SKIPPED. Main SHA unchanged; disposable branches, PRs and merge refs cleaned.
 - Residual concurrency boundary: this is a post-probe stale-state recheck, not an atomic compare-and-swap. KV does not provide a transactional CAS; a narrow race between the final re-read and metadata write remains. Do not mark ProviderAccount lifecycle concurrency fully accepted until a durable serialized mutation primitive/lock and corresponding concurrent mutation tests are in place.
 - PR #721 remains Draft; no main merge, production deployment, or Cloudflare resource mutation. No real Provider credentials were used.
+
+## 2026-12-06 — Provider Account 双接入认知同步
+
+聚合体 Provider 接入的最终架构为两种并行路径：Provider 官方明确支持的账户授权协议，以及用户自有官方 API Key。二者统一进入用户隔离 ProviderAccount / CredentialRef / Model Gateway，由 AgentOS 在真实授权、模型能力、额度和策略范围内统一调度。API Key 是一等路径，不会被 OAuth 替代；OAuth/官方授权也不能由 API Key-only 实现冒充。
+
+本轮已新增 [PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md](./PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md)，并将同一架构不变量链接同步到仓库全部既有 Markdown 文档。G0 实现记录和架构缺口台账已明确区分当前 API Key 代码切片、尚未完成的 Provider OAuth/原生授权、以及历史 Worker 环境级共享 Key 路径。PR #721 仍为 Draft、未合并；本次文档提交不构成代码验收、真实 Provider 验收或整体 G0 完成。后续执行必须先核对 PR 最新 SHA 与实际代码，再逐 Provider 补齐官方授权适配器和测试。
