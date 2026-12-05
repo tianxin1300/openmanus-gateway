@@ -205,3 +205,23 @@ test('PLR-VAULT-009: SIWC issued client, host and subject identity cannot be rep
   vault.close();
   reopened.close();
 });
+
+
+test('PLR-VAULT-010: verified reauthorization may replace granted scopes without changing account identity', async t => {
+  const directory = await fixture(t);
+  const vault = await new ProviderLocalVault(directory).unlock(passphrase);
+  const hostId = await vault.getOrCreateHostId();
+  await vault.put(identityCredential({ ext_agent_host_id: hostId }));
+  const upgraded = identityCredential({
+    ext_agent_host_id: hostId,
+    scopes: ['openid', 'profile', 'email', 'offline_access', 'resource.invoke', 'chatgpt.tokens.use.direct'],
+    refresh_token: 'siwc-refresh-token-value-long-enough'
+  });
+  await vault.put(upgraded);
+  const saved = vault.get('openai-user-account-01');
+  assert.ok(saved.scopes.includes('chatgpt.tokens.use.direct'));
+  assert.equal(saved.client_id, 'oaiapp_testclient12345');
+  assert.equal(saved.subject, 'user-subject-01');
+  assert.equal(saved.ext_agent_host_id, hostId);
+  vault.close();
+});
