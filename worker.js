@@ -11517,7 +11517,7 @@ async function handle(request, env, ctx) {
     async function loadTasks(user) { const t = await env.KV.get("tasks:"+user, "json"); return Array.isArray(t)?t:[]; }
     if (path === "/api/tasks/schedules" && request.method === "POST") {
       const b = await request.json().catch(()=>({}));
-      let user = await userFromReq(request, env, url, String(b.token||""));
+      let user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const routeAuth = await providerAccountRouteContext(request, env, url, b);
       if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code, msg: "定时任务必须绑定当前登录用户已验证的 ProviderAccount；未调用环境级共享密钥。" }, routeAuth.status);
@@ -11552,7 +11552,7 @@ async function handle(request, env, ctx) {
     // v81：修改 / 暂停 / 恢复（PATCH /api/tasks/schedules/:id）
     if (path.match(/^\/api\/tasks\/schedules\/[^/]+$/) && request.method === "PATCH") {
       const b = await request.json().catch(()=>({}));
-      const user = await userFromReq(request, env, url, String(b.token||""));
+      const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const id = decodeURIComponent(path.split("/").pop());
       const list = await loadTasks(user), t = list.find(x=>x.id===id);
@@ -11561,6 +11561,7 @@ async function handle(request, env, ctx) {
         const routeBody = { ...b, provider_account_id: b.provider_account_id || t.provider_account_id };
         const routeAuth = await providerAccountRouteContext(request, env, url, routeBody);
         if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code, msg: "修改定时任务账户必须通过当前用户的 ProviderAccount 授权检查。" }, routeAuth.status);
+        if (routeAuth.user !== user) return json({ ok: false, code: "AUTH_IDENTITY_MISMATCH" }, 403);
         const model = String(b.provider_model || t.provider_model || "").trim();
         if (!model) return json({ ok: false, code: "PROVIDER_MODEL_REQUIRED" }, 400);
         t.provider_account_id = routeAuth.accountId; t.provider_model = model;
@@ -11586,7 +11587,7 @@ async function handle(request, env, ctx) {
     // v81：立即执行一次（不影响原计划，结果写进 last_result）
     if (path.match(/^\/api\/tasks\/schedules\/[^/]+\/run$/) && request.method === "POST") {
       const b = await request.json().catch(()=>({}));
-      const user = await userFromReq(request, env, url, String(b.token||""));
+      const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const id = decodeURIComponent(path.split("/")[4]);
       const t0 = (await loadTasks(user)).find(x=>x.id===id);
