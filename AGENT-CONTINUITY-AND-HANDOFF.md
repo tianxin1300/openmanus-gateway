@@ -510,3 +510,17 @@ Connection-time DNS rebinding and Gateway/VPC egress enforcement still require e
 - No Build, dependency/browser installation, Preview, Worker deployment, production operation, or Cloudflare resource mutation occurred.
 
 **Workbench hard-constraint item 3 remains OPEN.** Local authorization and regression coverage has materially advanced, but real isolated Worker L3, connection-time DNS/Gateway egress evidence, and independent screenshot-provider fetch assurance remain outstanding. Keep PR #399 Draft and unmerged.
+
+
+## 2026-12-05 13:30 +08 — centralized EGRESS URL default-deny boundary
+
+- Found a defense-in-depth gap: both current arbitrary-URL readers validated URLs before calling `rpEgressFetch`, but the shared adapter itself did not validate its target. A future/new caller could therefore invoke the VPC binding without inheriting the caller-side URL checks.
+- Updated `rpEgressFetch` to parse and normalize the target URL at the shared outbound boundary, reject invalid URLs, non-HTTP(S) schemes, embedded credentials, and private/reserved/local host literals via the existing `rpPrivate` policy, then invoke only `env.EGRESS.fetch` with `redirect: "manual"`. There is still no global-fetch fallback.
+- Added EGRESS-012 regression coverage proving FTP, credential-bearing URLs, localhost, loopback and private IPv4 targets are rejected before the EGRESS binding is invoked. Existing EGRESS-009 still verifies automatic redirects cannot be enabled by callers.
+- Exact code/test SHA: `c632064509fd158baa439c7a080690bd5a0bb6fd`.
+- L1 [Run 47484042937](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47484042937): **987/987 PASS, 0 failed, 0 skipped**. The run executed the full 987-test L1 suite; EGRESS-012 is included. L2 was `NOT_REQUIRED` by impact analysis. L3 and L4 were `SKIPPED`, not PASS, under the existing installation/remote-test freeze.
+- New Cloudflare GET-only diagnosis [Run 47483775590](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47483775590): Worker Settings, Gateway Account, Gateway Configuration, Gateway Rules, Virtual Networks, Private Routes and VPC Services all returned HTTP 200 using the updated read-only token. No Worker deployment or Cloudflare resource mutation occurred. The same diagnostic reports `WORKER_VPC_BINDINGS=[]`, `WORKER_EGRESS_BINDING_PRESENT=False`, and empty Gateway rule/network/route/service inventories; HTTP 200 proves read permission, not that egress policy/resources are configured.
+- This central guard closes a local caller-bypass gap only. It does **not** pin DNS resolution at connection time or prove Cloudflare Gateway/VPC enforcement. Screenshot execution remains fail-closed (`SCREENSHOT_EGRESS_UNVERIFIED`) pending independent provider-side assurance.
+- No Build/deploy workflow, dependency/browser installation, Preview, production operation or Cloudflare resource mutation was performed.
+
+**Workbench hard-constraint item 3 remains OPEN.** Keep PR #399 Draft and unmerged. Next: continue auditing all side-effecting tool entry points and the exact task/repo/ref/path binding; separately obtain authorized evidence for actual isolated EGRESS runtime/DNS policy without overriding the freeze or creating real Cloudflare resources.
