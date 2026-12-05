@@ -9512,10 +9512,13 @@ async function fsResourceRemember(cx, incoming) {
     if (!token || token.length > 512 || !kind || kind.length > 40) continue;
     const type = String(item.type || "").slice(0, 40);
     const name = String(item.name || item.label || "").trim().slice(0, 120);
-    const selected = item.selected === true;
+    let selected = item.selected === true;
     const ref = { kind, token, type, ...(name ? { name } : {}), selected, at: Date.now() };
     const idx = refs.findIndex((x) => x && x.kind === kind && x.token === token && String(x.type || "") === type);
     if (idx >= 0) {
+      // A later candidate listing must not revoke a prior explicit user selection.
+      selected = selected || refs[idx].selected === true;
+      ref.selected = selected;
       if (!name && refs[idx].name) ref.name = refs[idx].name;
       refs.splice(idx, 1);
     }
