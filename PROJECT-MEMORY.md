@@ -633,3 +633,11 @@ This snapshot supersedes the earlier `2766aa5...` verification snapshot for the 
 - L3 passed both GitHub branch/PR lifecycle and Workbench merge transaction. Disposable PR #988 was closed unmerged; temporary branches and merge commits were deleted; CAS rejected non-fast-forward and preserved the competing commit; main SHA remained unchanged.
 - The workflow recovered stale refs `e2e/workbench-45990589494-1-base` and `e2e/workbench-47582633378-1-{base,head}`. Post-run only the intentional installation-freeze branch remains.
 - PR #978 remains Draft, base PR #953, no main merge/deploy. Local Runtime still needs CLI/process lifecycle, AgentOS outbound task bridge, Google ADC/Vertex local transport, installation and real-account/device acceptance.
+
+
+## Local Runtime CLI implementation — 2026-12-06
+
+- Added `provider-local-runtime/cli.cjs` with `init`, `accounts`, `login`, `models`, `responses` and `logout`. Vault passphrase is TTY-only/no-echo; no argv/environment secret path; login requires same-machine browser handoff to the loopback callback; token values are never printed.
+- PLR-CLI-001..007 cover argument allowlists, local vault init/list, mocked login handoff, model listing, Responses streaming, logout status and error redaction.
+- Source/test SHA `3433460cd22e66c8163557181a9489e9327eacf7`, Run #47584690427: L1 57/57 PASS across five files; L2 NOT REQUIRED; L3 SKIPPED by impact-based planning for CLI-only local changes; L4 SKIPPED; installation freeze SUCCESS.
+- Core SIWC auth/refresh/revocation/model/Responses L3 remains PASS on SHA `b53911d2f43328706e185fe9835b83fcf2e267a1`, Run #47584334193. CLI does not yet bridge AgentOS tasks; background service/supervision, task bridge, Google ADC/Vertex, install and real-account/device acceptance remain open.
