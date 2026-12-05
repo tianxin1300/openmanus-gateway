@@ -7819,6 +7819,21 @@ function rpIpv6Groups(host) {
   const groups = halves.length === 2 ? left.concat(Array(zeros).fill(0), right) : left;
   return groups.length === 8 ? groups : null;
 }
+function rpIpv4PrivateOctets(octets) {
+  if (!Array.isArray(octets) || octets.length !== 4 || octets.some(x => !Number.isInteger(x) || x < 0 || x > 255)) return true;
+  const [a, b, c] = octets;
+  return a === 0 || a === 10 || a === 127 || a >= 224 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && ((b === 0 && (c === 0 || c === 2)) || b === 168)) ||
+    (a === 192 && b === 31 && c === 196) ||
+    (a === 192 && b === 52 && c === 193) ||
+    (a === 192 && b === 88 && c === 99) ||
+    (a === 192 && b === 175 && c === 48) ||
+    (a === 198 && ((b === 18 || b === 19) || (b === 51 && c === 100))) ||
+    (a === 203 && b === 0 && c === 113);
+}
 const rpPrivate = (host) => {
   const h = String(host || "").toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
   if (!h || h === "localhost" || /\.(local|internal|localhost|test|invalid)$/i.test(h)) return true;
@@ -7831,8 +7846,15 @@ const rpPrivate = (host) => {
     if (g[0] >= 0xfe80 && g[0] <= 0xfebf) return true;                  // link-local fe80::/10
     if (g[0] >= 0xfec0 && g[0] <= 0xfeff) return true;                  // deprecated site-local
     if (g[0] >= 0xff00) return true;                                    // multicast
-    if (g[0] === 0x0064 && g[1] === 0xff9b) return true;                // NAT64 well-known/local-use
-    if (g[0] === 0x0064 && g[1] === 0xff9b && g[2] === 0x0001) return true; // NAT64 local-use prefix 64:ff9b:1::/48
+    if (g[0] === 0x0064 && g[1] === 0xff9b) {
+      if (g[2] === 0x0001) return true; // NAT64 local-use prefix 64:ff9b:1::/48
+      if (g.slice(2, 6).every(x => x === 0)) {
+        // Decode the RFC 6052 well-known /96 prefix and apply IPv4 special-use policy
+        // to the embedded address; public NAT64 destinations remain usable.
+        return rpIpv4PrivateOctets([g[6] >> 8, g[6] & 255, g[7] >> 8, g[7] & 255]);
+      }
+      return true; // unknown 64:ff9b sub-prefix: fail closed
+    }
     if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true; // discard-only 100::/64
     if (g[0] === 0x2001 && (g[1] <= 0x01ff || g[1] === 0x0db8)) return true; // special-use + documentation
     if (g[0] === 0x2002) return true;                                   // 6to4 embeds IPv4
@@ -7841,18 +7863,7 @@ const rpPrivate = (host) => {
   }
   const octets = h.split(".");
   if (octets.length !== 4 || !octets.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)) return false;
-  const [a, b, c] = octets.map(Number);
-  return a === 0 || a === 10 || a === 127 || a >= 224 ||
-    (a === 100 && b >= 64 && b <= 127) ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && ((b === 0 && (c === 0 || c === 2)) || b === 168)) ||
-    (a === 192 && b === 31 && c === 196) ||
-    (a === 192 && b === 52 && c === 193) ||
-    (a === 192 && b === 88 && c === 99) ||
-    (a === 192 && b === 175 && c === 48) ||
-    (a === 198 && ((b === 18 || b === 19) || (b === 51 && c === 100))) ||
-    (a === 203 && b === 0 && c === 113);
+  return rpIpv4PrivateOctets(octets.map(Number));
 };
 async function readPage(target, env) {
   let initial;
