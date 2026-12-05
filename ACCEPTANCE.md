@@ -2544,3 +2544,15 @@ Connection-time DNS rebinding and Gateway/VPC egress enforcement still require e
 - No Build/deploy workflow, dependency/browser installation, Pages Preview, production operation or Cloudflare resource mutation occurred; installation freeze remains active.
 
 **Workbench hard-constraint item 3 remains OPEN.** Connection-time DNS rebinding prevention and actual Gateway/VPC egress enforcement, independent Microlink/thum.io provider-side fetch assurance, and real isolated Cloudflare Worker runtime bypass evidence remain unproven. Screenshot execution remains fail-closed. Keep PR #399 Draft and unmerged.
+
+## 2026-12-05 14:53 +08 — third-party screenshot fetch risk removed by permanent fail-closed path
+
+- Re-audited the screenshot connector route and the full `worker.js`: the only remaining Microlink/thum.io strings are the historical header comment; the executable route authenticates the caller and returns HTTP 503 `SCREENSHOT_EGRESS_UNVERIFIED` before any provider call. It does not forward the submitted target URL and contains no `fetch()` call.
+- This closes the current-release third-party provider SSRF boundary by non-use, not by claiming Microlink/thum.io themselves are safe. Runtime route tests `SCREENSHOT-EGRESS-001/002` prove authenticated requests fail closed and unauthenticated requests return 401, both with zero outbound fetches. `TSP-029` and `EGRESS-001` independently preserve the no-provider-call contract. These tests passed within exact code/test SHA `2262fd0c95b2bbd6c9c7a070a883701203babfaf`, Run 47490688675 (L1 876/876).
+- Provider-side DNS assurance is therefore **not applicable while screenshot provider execution remains disabled**. Any future attempt to re-enable a provider must reopen this gate and prove provider-side DNS/IP pinning and redirect isolation before release.
+
+**Remaining Workbench item-3 proof gates:**
+1. Connection-time DNS rebinding prevention and actual Gateway/VPC egress enforcement.
+2. Real isolated Cloudflare Worker runtime bypass evidence (not GitHub lifecycle/merge API simulation).
+
+The item remains OPEN. Do not enable screenshot execution, add provider fallbacks, bind broad VPC egress, deploy, or mutate real Cloudflare resources to close these gates.
