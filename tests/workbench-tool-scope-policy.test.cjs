@@ -908,6 +908,58 @@ test('FSP-021: destructive approval executes only the exact persisted arguments 
   assert.equal(executedArgs.file_token, 'selected-file');
 });
 
+test('FSP-062: configured KV is authoritative for pending approvals and cache cannot resurrect missing records', async () => {
+  const source = sourceBetween('const FS_PEND = new Map();', '\nconst FS_TASK = new Map()');
+  const sandbox = { Map, Date, JSON };
+  vm.runInNewContext(source + '\nglobalThis.pendingGet = fsPendGet; globalThis.pendingSet = fsPendSet; globalThis.pendingDel = fsPendDel; globalThis.pendingMap = FS_PEND;', sandbox);
+  const cached = { tool: 'delete_drive_file', at: Date.now(), args: { file_token: 'cached' } };
+  sandbox.pendingMap.set('approval', cached);
+  const missing = { KV: { get: async () => null, put: async () => {}, delete: async () => {} } };
+  assert.equal(await sandbox.pendingGet(missing, 'approval'), null, 'missing durable record must override isolate cache');
+  sandbox.pendingMap.set('approval', cached);
+  const unreadable = { KV: { get: async () => { throw new Error('KV unavailable'); }, put: async () => {}, delete: async () => {} } };
+  assert.equal(await sandbox.pendingGet(unreadable, 'approval'), null, 'KV read failure must not fall back to isolate cache');
+  assert.equal(sandbox.pendingMap.has('approval'), false);
+  assert.equal(await sandbox.pendingGet({}, 'approval'), null, 'no-KV mode has no cached approval after durable miss invalidation');
+  const writeFail = { KV: { put: async () => { throw new Error('write failed'); }, delete: async () => {} } };
+  assert.equal(await sandbox.pendingSet(writeFail, 'new-approval', cached), false);
+  assert.equal(sandbox.pendingMap.has('new-approval'), false, 'failed durable write must not create an in-memory approval');
+  const deleteFail = { KV: { delete: async () => { throw new Error('delete failed'); } } };
+  assert.equal(await sandbox.pendingDel(deleteFail, 'approval'), false, 'failed durable revocation must be surfaced');
+});
+
+test('FSP-063: confirmed destructive tool cannot run when durable approval deletion fails', async () => {
+  const shared = sourceBetween('function workbenchPolicyScopeResolve(', '\nfunction codeTaskManifestAllowsPath');
+  const source = shared + '\n' + schemaSource + '\n' + sourceBetween('function fsToolPolicyCheck(', '\nasync function fsAgentRun');
+  const tool = { name: 'delete_drive_file', params: 'file_token: token', write: true, danger: true, run: async () => ({ ok: true }) };
+  let saved = null, calls = 0;
+  const sandbox = {
+    FS_TOOLS: [tool], FS_MAX_WRITES: 10, FS_PEND_TTL: 300000, Date, String, Object, Array, Set, Number, RegExp, JSON,
+    TextEncoder, crypto: require('node:crypto').webcrypto,
+    fsTaskKey: (chat, who) => 'fstask:' + chat + ':' + who,
+    fsPendKey: (chat, who) => 'fspend:' + chat + ':' + who,
+    fsTurnKey: (chat, who) => 'fsturn:' + chat + ':' + who,
+    fsPendSet: async (_env, _key, value) => { saved = value; return true; },
+    fsPendDel: async () => false,
+    fsOwns: async () => true,
+    fsToolRun: async () => { calls++; return { ok: true, text: 'deleted' }; }
+  };
+  vm.runInNewContext(source + '\nglobalThis.execute = fsAgentExec;', sandbox);
+  const cx = {
+    env: { KV: {} }, chat: 'web:user-1', memoryUser: 'user-1', openId: '', feishuIdentityBound: false,
+    toolPolicy: { version: 1, mode: 'user_task', channel: 'web_chat', principal: 'user-1', session: 'web:user-1', taskKey: 'fstask:web:user-1:user-1' },
+    taskKey: 'fstask:web:user-1:user-1', pkey: 'fspend:web:user-1:user-1', tkey: 'fsturn:web:user-1:user-1',
+    resourceRefs: [{ kind: 'drive_file', token: 'selected-file', type: '', selected: true }],
+    pend: null, writeN: 0, msg: {}
+  };
+  const held = await sandbox.execute(cx, tool, { file_token: 'selected-file' }, false);
+  assert.equal(held.held, true); cx.pend = saved;
+  const result = await sandbox.execute(cx, tool, { file_token: 'selected-file' }, true);
+  assert.equal(result.ok, false);
+  assert.match(result.text, /无法从持久存储中撤销/);
+  assert.equal(calls, 0, 'tool side effect must not run while the approval record remains replayable');
+});
+
 test('FSP-061: a table name beginning with “All” cannot expand a write/clear target to every configured table', () => {
   const pickSource = sourceBetween('function fsPickTables(', '\nasync function fsClearTable');
   const manySource = sourceBetween('function fsPickMany(', '\nfunction fsParseStamp');
