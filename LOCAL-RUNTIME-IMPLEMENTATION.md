@@ -25,7 +25,7 @@ This branch adds the first executable Local Runtime authorization boundary as a 
 5. Explicit approval requirement for background automation.
 6. Missing local credential fail-closed behavior.
 
-The seven focused tests were run in an isolated Node.js test harness and passed (7/7). This is not yet a full repository L1 run.
+An isolated Node.js harness mirroring the seven committed test cases passed (7/7). The committed repository test file has not yet been executed as part of the full repository suite. This is not yet a full repository L1 run.
 
 ## Explicit non-claims / remaining work
 
