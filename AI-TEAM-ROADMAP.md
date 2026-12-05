@@ -188,3 +188,14 @@ Official sources:
 - https://dev.meta.ai/help/accounts-and-login/sign-up
 - https://dev.meta.ai/legal/terms-of-service
 - https://dev.meta.ai/legal/acceptable-use-policy
+
+
+## Provider 品牌覆盖路线（2026-12-06）
+
+- **保留已实现底座：** PR #721 当前九个 API-Key adapter entry；不把 OpenRouter 聚合器、Groq/NVIDIA 推理平台全部计作独立模型品牌，也不将代码级 adapter 等同真实账户验收。
+- **下一批官方 API 候选：** Alibaba Cloud Model Studio/Qwen、Cohere、MiniMax。先完成区域/Key 类型/订阅计划/数据处理/托管聚合条款核验，再各自实现独立 adapter 和真实账户测试。
+- **待研究候选：** Perplexity、Together AI、Fireworks AI、Cerebras、Moonshot/Kimi。补齐官方认证文档和条款证据前不启用。
+- **独立授权路线：** Google Gemini OAuth（Developer API）单独实施；OpenAI SIWC Plan Usage 走用户控制 Local Runtime；Meta Model API 等待明确书面聚合器授权；Anthropic Claude.ai consumer session 不作为第三方 API 凭据。
+- **团队协作验收：** 每个 Provider 通过账户归属、模型发现、真实推理、能力/工具调用、额度和限流、故障恢复、撤销、跨用户隔离、审计后，才可成为 AI Team 的可调度模型。
+
+完整状态与官方来源见 PR #721 的 `PROVIDER-AUTH-CAPABILITY-MATRIX.md`。这份路线不新增阶段验收分母，也不宣称候选品牌已经接入。
