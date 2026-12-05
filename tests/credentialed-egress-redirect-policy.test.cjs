@@ -27,7 +27,7 @@ test('CEGRESS-001: credential-bearing provider, maps, connectors and task-monito
     ['TGMENG hot-list key', between('async function refreshHotList(', '\n// ===== v87')],
     ['TGMENG API key', between('async function tangPost(', '\n// ---- 糖果指数')],
     ['Dify application key', between('async function difyChat0(', '\nasync function')],
-    ['Coze bot token', between('const probeCoze = async', '\n  const probeVolcano')],
+    ['Coze bot token', between('  const probeCoze = async', '\n  const rows = await Promise.all(PROBE_SRCS')],
     ['Figma token', between('if (path === "/api/connectors/figma/execute"', '\n    // Screenshot proxy')],
     ['GitHub connector PAT', between('if (path === "/api/connectors/github/execute" && request.method === "POST")', '\n    // ---- v24 Figma')],
     ['Worker Actions monitor PAT', between('const listed = await fetch(base + "/actions/workflows/"', '\n      } catch (error)')]
