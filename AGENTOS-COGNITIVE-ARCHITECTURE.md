@@ -432,3 +432,8 @@ Workbench 代码 Agent 是首个垂直试点：任务对话、项目/分支 Mani
 - 环境阻塞、依赖冻结、外部服务不可用、workflow 解析失败、代码测试失败必须分开记录。不得将 BLOCKED/SKIPPED/NOT RUN 伪装成 PASS，也不得将某个层级的阻塞扩大成全项目停工。
 
 **对 GPT 对话的交接要求：** 新对话开始项目工作时，先读取 PROJECT-MEMORY.md 与 DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md，再核对当前 main、相关 PR、最近完整 SHA 和真实 Actions 证据；不得只依赖旧对话摘要或历史快照。执行中持续维护这两份权威文件及本文件所属专题文档中的状态。
+
+
+## 2026-12-06 — UCK 历史成果复用与跨模块接入缺口
+
+跨最终架构的历史成果与缺口统一登记于 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md)。PR #377 的共享认知上下文属于 VERIFIED_REUSABLE 的已合并切片，不应重新实现；但它只覆盖已列明入口，不代表所有入口和 Agent 都已统一。后续重点是把统一 Execution Context/UEAP、task/correlation/agent_run 关联、可信授权上下文、预算/deadline/cancel 和 evidenceRefs 接入实际执行路径。AgentOS UCK 原有分母和每项历史证据保持不变；不得以架构台账代替 UCK 核销。
