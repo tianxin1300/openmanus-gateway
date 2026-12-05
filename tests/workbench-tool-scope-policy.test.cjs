@@ -1691,11 +1691,11 @@ test('TSP-041: manual branch merge fails closed on KV outage and malformed branc
 
 test('FSP-056: hyphenated Feishu open_id values are accepted only with a selected directory claim', () => {
   const identitySource = sourceBetween('const FS_OPEN =', '\nconst FS_META_TYPES');
-  const memberSource = sourceBetween('function fsMemberIds(', '\\nasync function fsTGroupCreate');
+  const memberSource = sourceBetween('function fsMemberIds(', '\nasync function fsTGroupCreate');
   const identitySandbox = { String, Array };
   vm.runInNewContext(
-    identitySource + '\\n' + memberSource +
-    '\\nglobalThis.memberPattern = FS_MEMBER_RE; globalThis.resolveMembers = fsMemberIds;',
+    identitySource + '\n' + memberSource +
+    '\nglobalThis.memberPattern = FS_MEMBER_RE; globalThis.resolveMembers = fsMemberIds;',
     identitySandbox
   );
 
