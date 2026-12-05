@@ -891,6 +891,40 @@ test('FSP-021: destructive approval executes only the exact persisted arguments 
   assert.equal(executedArgs.file_token, 'selected-file');
 });
 
+test('FSP-059: confirmation re-authorizes the exact persisted approval arguments, not replacement model arguments', async () => {
+  const shared = sourceBetween('function workbenchPolicyScopeResolve(', '\\nfunction codeTaskManifestAllowsPath');
+  const source = shared + '\\n' + schemaSource + '\\n' + sourceBetween('function fsToolPolicyCheck(', '\\nasync function fsAgentRun');
+  const tool = { name: 'delete_drive_file', params: 'file_token: token', write: true, danger: true, run: async () => ({ ok: true }) };
+  let saved = null, calls = 0;
+  const sandbox = {
+    FS_TOOLS: [tool], FS_MAX_WRITES: 10, FS_PEND_TTL: 300000, Date, String, Object, Array, Set, Number, RegExp, JSON,
+    TextEncoder, crypto: require('node:crypto').webcrypto,
+    fsTaskKey: (chat, who) => 'fstask:' + chat + ':' + who,
+    fsPendKey: (chat, who) => 'fspend:' + chat + ':' + who,
+    fsTurnKey: (chat, who) => 'fsturn:' + chat + ':' + who,
+    fsPendSet: async (_env, _key, value) => { saved = value; },
+    fsPendDel: async () => { saved = null; },
+    fsOwns: async () => true,
+    fsToolRun: async () => { calls++; return { ok: true, text: 'deleted' }; }
+  };
+  vm.runInNewContext(source + '\\nglobalThis.execute = fsAgentExec;', sandbox);
+  const cx = {
+    env: {}, chat: 'web:user-1', memoryUser: 'user-1', openId: '', feishuIdentityBound: false,
+    toolPolicy: { version: 1, mode: 'user_task', channel: 'web_chat', principal: 'user-1', session: 'web:user-1', taskKey: 'fstask:web:user-1:user-1' },
+    taskKey: 'fstask:web:user-1:user-1', pkey: 'fspend:web:user-1:user-1', tkey: 'fsturn:web:user-1:user-1',
+    resourceRefs: [{ kind: 'drive_file', token: 'selected-file', type: '', selected: true }, { kind: 'drive_file', token: 'other-selected-file', type: '', selected: true }],
+    pend: null, writeN: 0, msg: {}
+  };
+  const held = await sandbox.execute(cx, tool, { file_token: 'selected-file' }, false);
+  assert.equal(held.held, true); assert.equal(calls, 0); cx.pend = saved;
+  // Simulate the approved resource claim disappearing while another resource remains selected.
+  cx.resourceRefs = [{ kind: 'drive_file', token: 'other-selected-file', type: '', selected: true }];
+  const result = await sandbox.execute(cx, tool, { file_token: 'other-selected-file' }, true);
+  assert.equal(result.ok, false);
+  assert.match(result.text, /drive_resource_not_selected_in_task/);
+  assert.equal(calls, 0, 'the persisted approved target must be re-authorized before any tool side effect');
+});
+
 test('FSP-022: altered persisted approval arguments fail closed before tool side effects', async () => {
   const shared = sourceBetween('function workbenchPolicyScopeResolve(', '\nfunction codeTaskManifestAllowsPath');
   const source = shared + '\n' + schemaSource + '\n' + sourceBetween('function fsToolPolicyCheck(', '\nasync function fsAgentRun');
