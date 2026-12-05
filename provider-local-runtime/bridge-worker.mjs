@@ -555,8 +555,9 @@ export async function handleLocalRuntimeRoute(request, env, url, authUser) {
     }
 
     if (path === '/api/local-runtime/tasks/ack' && request.method === 'POST') {
+      const rawBody = await request.clone().text();
       const body = await parseBody(request);
-      const { stub } = await authenticateRuntime(request, url, body, env);
+      const { stub } = await authenticateRuntime(request, url, body, env, rawBody);
       return json(200, await callDo(stub, '/tasks/ack', body));
     }
 
