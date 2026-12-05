@@ -17,6 +17,7 @@
 | Provider / API surface | User-owned API Key | Official user-account OAuth | Other official identity flows | Current 聚合体 status |
 |---|---|---|---|---|
 | OpenAI API Platform | Implemented | No general ChatGPT consumer OAuth for ordinary API requests | API Workload Identity Federation maps a trusted external identity to an OpenAI project service account; separate Codex WIF maps to a managed ChatGPT workspace principal and is a distinct beta product path | API Key implemented; both WIF paths not implemented; do not treat ChatGPT sign-in as API OAuth |
+| OpenAI ChatGPT account (SIWC) | Not an API Key path | Official Sign in with ChatGPT OIDC/PKCE identity scopes (`openid profile email`) | Optional ChatGPT Plan Usage requires separate Responses API scopes and eligibility | Identity and plan usage are distinct, documented but not implemented; plan usage is restricted to user-controlled local/self-hosted runtime and user-controlled local token storage; never store SIWC tokens in Worker KV/DO |
 | Anthropic Claude API | Implemented | Claude.ai subscription login/session reuse is prohibited for third-party applications | Claude API WIF maps to an Anthropic organization service account; App Attest is for native iOS/macOS apps; CLI sign-in is a local CLI path | Developer API Key implemented; WIF/App Attest not implemented; do not collect/intermediate Claude.ai credentials or session tokens |
 | Google Gemini Developer API | Implemented | OAuth 2.0 authorization-code user flow is officially documented; the Gemini OAuth quickstart labels its simplified setup as testing-oriented and directs production apps to the standard Google OAuth/security guidance | Google Cloud ADC / Workforce or Workload Identity Federation and Vertex AI are separate Google Cloud identity/API surfaces | API Key implemented; Gemini OAuth and Vertex ADC not implemented |
 | OpenRouter, Groq, NVIDIA, DeepSeek, Mistral, xAI | Implemented | Not verified for this integration | Provider-specific alternatives must be verified from each Provider's official documentation | API Key only; other modes disabled |
@@ -42,3 +43,20 @@
 - Anthropic [Claude API authentication](https://platform.claude.com/docs/en/manage-claude/authentication), [Workload Identity Federation](https://platform.claude.com/docs/en/manage-claude/workload-identity-federation), [Claude Code legal and compliance](https://code.claude.com/docs/en/legal-and-compliance).
 - Google [Gemini API OAuth quickstart](https://aistudio.google.com/docs/oauth), [OAuth 2.0 web-server flow](https://developers.google.com/identity/protocols/oauth2/web-server), [Application Default Credentials](https://docs.cloud.google.com/docs/authentication/application-default-credentials).
 - Dify [Model Providers](https://github.com/langgenius/dify-docs/blob/main/en/cloud/use-dify/workspace/model-providers.mdx).
+
+
+## OpenAI SIWC — explicit implementation boundary (2026-12-06)
+
+OpenAI ChatGPT consumer sign-in is a real official account connection path and must not be omitted merely because it is not a general OpenAI API Platform OAuth credential.
+
+- **Identity-only:** OIDC + Authorization Code with PKCE; request only `openid profile email`. Verify issuer, audience/client ID, signature, nonce, expiry and state as required by the official flow. These scopes establish identity/account linking only; they do not grant API access or ChatGPT conversation access.
+- **ChatGPT Plan Usage:** a separate, optional consent/scope set for eligible Responses API requests. It is not an API key, does not grant conversation history, and does not create general-purpose OpenAI API access. Open-source partner eligibility and selected private-client eligibility apply; usage limits remain those of the user's plan.
+- **Runtime/storage:** persistent SIWC access/refresh tokens must remain local and under the user's control. For Plan Usage, requests must originate from that user's local runtime or a remote runtime controlled only by that user. The shared Cloudflare Worker/managed KV/DO ProviderAccount credential path is not an eligible token store or execution proxy.
+- **No pooling:** never pool, transfer, resell, gift, share or rotate accounts to bypass limits; one user's subscription must never serve another user's work. Requests must arise from that user's activity or explicitly authorized automation, with express consent for background use.
+- **Hosted product gate:** the open-source/local runtime guide does not automatically authorize a paid or remotely hosted SaaS integration. Obtain the applicable OpenAI approval/eligibility before offering Plan Usage in such a deployment.
+- **Current 聚合体 status:** official capability documented; identity-only flow not implemented; Plan Usage local-runtime flow not implemented; remote Worker rejection guard is being added in this G0 slice. This is not an acceptance claim.
+
+Official sources:
+- [Sign in with ChatGPT Quickstart](https://developers.openai.com/siwc/quickstart)
+- [ChatGPT plan usage in open-source apps](https://developers.openai.com/siwc/token-sharing-open-source)
+- [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/) (effective 2026-11-04)
