@@ -1314,3 +1314,20 @@ Remaining item-3 proof gates:
 3. Real isolated Cloudflare Worker runtime bypass evidence. The local actual-Worker fetch() tests are L1, not L3. The separate Cloudflare E2E workflow provisions/deploys a temporary Worker/KV/DO and is not equivalent to local evidence; do not run it or mutate Cloudflare resources without the applicable explicit authorization and enabled isolated test conditions.
 
 **Workbench hard-constraint item 3 remains OPEN.** Continue independent L0/L1 implementation and tests; do not merge PR #399 or claim the full audit item complete.
+
+## 2026-12-05 — Read-only branch inspection and outbound URL guard follow-up
+
+Further read-only and outbound URL audit results:
+
+- codeWorkbenchBranchCurrent now accepts a readOnly mode. Read-only callers do not delete stale branch metadata, auto-create task/checkpoint records for legacy branches, or refresh pending previews. Legacy branch records without a task binding return a controlled 409 and require owner-controlled repair.
+- /api/code/branch/current, branch diff, and AI completion use the readOnly mode. Branch diff preserves the helper's 409 status.
+- TSP-050 actual Worker fetch test now verifies read-only branch current/diff on legacy state cause no KV puts/deletes and no GitHub requests.
+- TSP-059 verifies all read-only call sites and the helper's side-effect guards.
+- EGRESS-010 verifies the search-evidence reader uses EGRESS, forces manual redirects, and rejects private redirect destinations before a second request.
+- EGRESS-011 verifies WHATWG URL normalization canonicalizes decimal, hexadecimal, octal and shortened IPv4 literals to private IPv4 before the host guard; all are rejected before EGRESS.
+- Exact tested code/test SHA: 09dd663edfb4b063c89e2eb2746d77bc04e8178f.
+- L1 [Run 47461982988](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47461982988): **985/985 PASS, 0 failed, 0 skipped** on that exact SHA. TSP-059 is test 866; TSP-050 is test 978; EGRESS-010/011 are tests 417/418.
+- L2: NOT_REQUIRED. L3/L4: SKIPPED, not passed. No package/browser installation, Build, Preview, Worker deployment, Cloudflare resource mutation or production operation.
+- Keep PR #399 Draft and unmerged. Workbench hard-constraint item 3 remains OPEN.
+
+Connection-time DNS rebinding and Gateway/VPC egress enforcement still require evidence from the actual isolated EGRESS gateway/network. The Worker adapter's manual redirect policy, IP-literal checks and L1 mocks do not prove DNS resolution is pinned at connection time. The third-party screenshot proxy remains fail-closed; independent Microlink/thum.io provider-side fetch assurance is still absent. Local Worker fetch tests are L1, not isolated Cloudflare Worker runtime L3 evidence.
