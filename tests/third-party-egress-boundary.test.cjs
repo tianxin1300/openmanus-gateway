@@ -288,13 +288,12 @@ test('EGRESS-010: search evidence reader uses controlled egress and rejects priv
   };
   vm.runInNewContext(adapter + '\n' + worker.slice(start, end) + '\nglobalThis.read = codeSearchReadSource;', sandbox);
   const result = await sandbox.read('https://public.example.com/redirect', {
-    EGRESS_ALLOWED_DOMAINS: "public.example.com",
     EGRESS: { resolve: async () => ["93.184.216.34"], fetch: async (_url, options) => {
       egressCalls++;
       assert.equal(options.redirect, 'manual');
       return { status: 302, ok: false, headers: { get: key => key === 'location' ? 'http://127.0.0.1/private' : null } };
     } }
-  });
+  }, { tenantId: 'tenant-a', userId: 'user-a', allowedDomains: ['public.example.com'] });
   assert.equal(result, null);
   assert.equal(egressCalls, 1, 'private redirect destination is rejected before a second egress request');
   assert.equal(globalCalls, 0, 'search source reader must never use global fetch');
