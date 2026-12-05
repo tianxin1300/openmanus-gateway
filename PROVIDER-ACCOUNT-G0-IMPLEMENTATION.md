@@ -113,7 +113,7 @@ Until these are implemented and independently evidenced, **ProviderAccount G0, M
 
 ## G0 second-batch lifecycle delta — exact validation
 
-- Tested code/test SHA: \`0728d6e13e2e70d5b582d6d9bfb3e23dd92ecd6a\`; test-project Run \`47563705050\`.
+- Tested code/test SHA: `0728d6e13e2e70d5b582d6d9bfb3e23dd92ecd6a`; test-project Run `47563705050`.
 - L1 **885/885 PASS**, 0 fail / 0 skipped; Secret Canary PASS. L2 NOT REQUIRED. L3 GitHub lifecycle and Workbench merge transaction PASS; temporary refs cleaned and main SHA unchanged. L4 SKIPPED.
 - Account settings now expose optional local expiry and credential rotation. Rotation clears the old verified model allowlist and re-verifies the new key; failed verification leaves the account unusable.
 - Expired grants are rejected before Provider verification network calls. Revoked grants cannot be reactivated through verify/rotate even if metadata status is inconsistent.
@@ -123,15 +123,15 @@ Until these are implemented and independently evidenced, **ProviderAccount G0, M
 
 ## G0 multimodal adapter delta — exact validation
 
-- Tested code/test SHA: \`4a1f6c24ad1af835682f78cbc0e4c38d5d698b52\`; test-project Run \`47565009388\`.
+- Tested code/test SHA: `4a1f6c24ad1af835682f78cbc0e4c38d5d698b52`; test-project Run `47565009388`.
 - L1 **891/891 PASS**, 0 fail / 0 skipped; Secret Canary PASS. L2 NOT REQUIRED. L3 GitHub lifecycle and Workbench merge transaction PASS; temporary refs cleaned and main SHA unchanged. L4 SKIPPED.
-- Image generation uses the user's owner-scoped \`image_generation\` binding and OpenAI GPT Image; transcription uses \`audio_transcription\` and OpenAI/Groq official transcription endpoints. Unsupported provider/model capability combinations are rejected by both binding write and binding read.
+- Image generation uses the user's owner-scoped `image_generation` binding and OpenAI GPT Image; transcription uses `audio_transcription` and OpenAI/Groq official transcription endpoints. Unsupported provider/model capability combinations are rejected by both binding write and binding read.
 - PACC-G0-033..037 and PACC-UI-008 cover mocked image/transcription calls, model capability allowlists, service binding writes, audio MIME/size rejection before provider dispatch and mobile settings wiring. No real user Provider credentials were called.
 - G0 remains OPEN. OAuth, provider-side scope/entitlement/revocation introspection, Dify end-user delegation, non-OpenAI/Groq media adapters, live Provider/Feishu/Cron smoke, media budget accounting and real-device UI acceptance remain outstanding.
 
 
 ## Audio input validation delta
 
-- Tested code/test SHA: \`4a1f6c24ad1af835682f78cbc0e4c38d5d698b52\`; test-project Run \`47565009388\`.
-- Audio transcription now accepts only explicit audio MIME types supported by the selected OpenAI/Groq adapter and rejects unsupported MIME with HTTP 415 before any Provider HTTP request. The 20 MiB cap remains enforced.
+- Tested code/test SHA: `4a1f6c24ad1af835682f78cbc0e4c38d5d698b52`; test-project Run `47565009388`.
+- Audio transcription now accepts only explicit audio MIME allowlist supported by the selected OpenAI/Groq adapter and rejects unsupported MIME with HTTP 415 before any Provider HTTP request. The 20 MiB cap remains enforced.
 - PACC-G0-037 passes; full L1 **891/891 PASS**, L3 PASS, L4 SKIPPED. No live Provider credentials were used.

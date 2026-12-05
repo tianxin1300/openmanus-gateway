@@ -2067,14 +2067,14 @@ Not accepted yet: provider OAuth/refresh/provider-side revocation, provider scop
 
 ## 2026-12-06 — ProviderAccount G0 第二批生命周期整改增量
 
-- **已验收代码/测试 SHA：** \`0728d6e13e2e70d5b582d6d9bfb3e23dd92ecd6a\`
-- **test-project Run：** \`47563705050\`
+- **已验收代码/测试 SHA：** `0728d6e13e2e70d5b582d6d9bfb3e23dd92ecd6a`
+- **test-project Run：** `47563705050`
 - **L1：** **885/885 PASS**，0 fail / 0 skipped；Secret Canary PASS。
 - **L2：** NOT REQUIRED（按本次变更影响计划）。
 - **L3：** PASS。GitHub branch/PR lifecycle 与 Workbench merge transaction 通过；临时资源已清理，main SHA 未变化，CAS 冲突保护通过。
 - **L4：** SKIPPED。没有浏览器/iPhone/iPad 设备矩阵或隔离 Pages Preview，不能把 Node UI 契约测试当成真实设备验收。
 - **本轮代码缺口与整改：**
-  - 账户设置页增加密钥轮换操作，调用现有 \`POST /api/provider-accounts/:id/rotate\`；轮换后旧模型 allowlist 清空，自动重新调用 Provider 验证，失败时保持未验证并拒绝模型调用。
+  - 账户设置页增加密钥轮换操作，调用现有 `POST /api/provider-accounts/:id/rotate`；轮换后旧模型 allowlist 清空，自动重新调用 Provider 验证，失败时保持未验证并拒绝模型调用。
   - 新增可选本地授权截止时间输入。该时间仅由聚合体本地执行，不代表 Provider 官方 token expiry、scope 或订阅权益 introspection。
   - 过期 grant 在 Provider 验证的任何出站 HTTP 请求前被拒绝，避免已过期账户仍触发验证网络请求。
   - revoked grant 是终态；即使账户元数据的 status 字段异常回退，verify/rotate 也不能重新激活 revoked grant。
@@ -2085,23 +2085,23 @@ Not accepted yet: provider OAuth/refresh/provider-side revocation, provider scop
 
 ## 2026-12-06 — ProviderAccount G0 第二批：多模态服务绑定与适配器增量
 
-- **已验收代码/测试 SHA：** \`4a1f6c24ad1af835682f78cbc0e4c38d5d698b52\`
-- **test-project Run：** \`47565009388\`
+- **已验收代码/测试 SHA：** `4a1f6c24ad1af835682f78cbc0e4c38d5d698b52`
+- **test-project Run：** `47565009388`
 - **L1：** **891/891 PASS**，0 fail / 0 skipped；Secret Canary PASS。
 - **L2：** NOT REQUIRED（按本次变更影响计划）。
 - **L3：** PASS。GitHub branch/PR lifecycle 与 Workbench merge transaction 通过；临时资源已清理，main SHA 未变化，CAS 冲突保护通过。
 - **L4：** SKIPPED。没有浏览器/iPhone/iPad 设备矩阵或隔离 Pages Preview，不能把 Node UI 契约测试当成真实设备验收。
 - **多模态代码整改：**
-  - 新增用户独立 \`image_generation\` 与 \`audio_transcription\` 服务账户绑定，绑定 owner 由 Bearer 身份确定。
+  - 新增用户独立 `image_generation` 与 `audio_transcription` 服务账户绑定，绑定 owner 由 Bearer 身份确定。
   - 图像生成当前支持 OpenAI GPT Image，模型必须同时属于该账户官方验证模型列表及图像能力 allowlist；使用官方 Images API，返回 data URL，不使用共享模型密钥或公共生图回退。
-  - 语音识别当前支持 OpenAI \`gpt-transcribe\` 和 Groq Whisper \`whisper-large-v3\` / \`whisper-large-v3-turbo\`；音频通过 multipart 上传到对应官方转写端点。
+  - 语音识别当前支持 OpenAI `gpt-transcribe` 和 Groq Whisper `whisper-large-v3` / `whisper-large-v3-turbo`；音频通过 multipart 上传到对应官方转写端点。
   - 服务端绑定 API 对 provider/model 能力组合执行写入与读取双重校验；请求体伪造 user/account/model 被拒绝。
   - 新增 PACC-G0-033～036、PACC-UI-008，并更新 PACC-G1-027 与 Safari 语音输入契约测试。
 - **未核销边界：** 其他 Provider 的图像/音频适配器、真实 Provider 凭据调用、真实 iPhone/iPad 交互验收、媒体用量/费用计量和完整预算预留仍未完成。当前 Mock 测试通过不能替代 Provider live smoke。PR #721 保持 Draft，不合并、不部署。
 
 
-### G0 多模态输入边界补充 — \`4a1f6c24ad1af835682f78cbc0e4c38d5d698b52\`
+### G0 多模态输入边界补充 — `4a1f6c24ad1af835682f78cbc0e4c38d5d698b52`
 
-- test-project Run \`47565009388\`：L1 **891/891 PASS**、Secret Canary PASS、L2 NOT REQUIRED、L3 PASS、L4 SKIPPED。
+- test-project Run `47565009388`：L1 **891/891 PASS**、Secret Canary PASS、L2 NOT REQUIRED、L3 PASS、L4 SKIPPED。
 - 转写适配器增加音频 MIME allowlist（webm/wav/mp3/mp4/m4a/ogg/flac/mpga 等），不支持 MIME 在 Provider 出站 HTTP 前返回 415；20 MiB 大小限制继续生效。
 - PACC-G0-037 验证不支持格式不会触发 Provider HTTP 请求。仍未进行真实 Provider 凭据 smoke。
