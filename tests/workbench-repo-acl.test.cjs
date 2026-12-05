@@ -284,3 +284,10 @@ test('TSP-055: chat confirmation checks owner authority before loading pending s
   assert.ok(confirm.indexOf('codeOwnerGuard(env, user') >= 0);
   assert.ok(confirm.indexOf('codeOwnerGuard(env, user') < confirm.indexOf('codePendingLoad(env, user, pendingRepo)'));
 });
+test('TSP-056: confirm HTTP route preserves repository ACL 403 and KV outage 503 results', () => {
+  const start = worker.indexOf('if (path === "/api/code/confirm" && request.method === "POST")');
+  const end = worker.indexOf('    // ---- 对话（SSE 流式）----', start);
+  assert.ok(start >= 0 && end > start, 'confirm route source exists');
+  const route = worker.slice(start, end);
+  assert.match(route, /return json\\(r, r\\.ok \\? 200 : \\(r\\.status \\|\\| 400\\)\\)/);
+});
