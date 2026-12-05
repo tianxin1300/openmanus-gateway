@@ -1046,3 +1046,24 @@ test('PACC-G0-049: chat capability metadata is written only through the lifecycl
   assert.match(chat,/providerAccountMutationDispatch\(env,user,id,"record_chat_success"/);
   assert.doesNotMatch(chat,/KV\.put\(providerAccountPrefix\(user\)\+id/);
 });
+
+test('PACC-G0-050: ProviderAccount discovery exposes per-provider official auth capability boundaries', async () => {
+  const api=load(),KV=makeKv(),env=envFor(KV);
+  const listed=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','GET','token-a'),env,new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(listed.status,200);
+  assert.equal(listed.body.auth_capabilities.openai.api_key.status,'implemented');
+  assert.equal(listed.body.auth_capabilities.openai.workload_identity_federation.status,'official_documented_not_implemented');
+  assert.equal(listed.body.auth_capabilities.anthropic.claude_ai_subscription_login.status,'prohibited_for_third_party_apps');
+  assert.equal(listed.body.auth_capabilities.google.gemini_api_oauth.status,'official_documented_not_implemented');
+  assert.equal(listed.body.auth_capabilities.google.vertex_ai_adc.status,'official_documented_not_implemented');
+  assert.equal(listed.body.auth_capabilities.deepseek.official_account_oauth.status,'not_verified_disabled');
+});
+
+test('PACC-G0-051: requested OAuth auth_mode cannot silently fall through to API-key account creation', async () => {
+  const api=load(),KV=makeKv(),env=envFor(KV);
+  const result=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'google',auth_mode:'google_oauth',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(result.status,400);
+  assert.equal(result.body.code,'AUTH_MODE_NOT_IMPLEMENTED');
+  assert.equal((await api.providerAccountList(env,'user-a')).length,0);
+  assert.equal([...KV.values.keys()].some(key=>key.startsWith('provider-credential:v1:user-a:')),false);
+});
