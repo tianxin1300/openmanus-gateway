@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const { constants } = require('node:fs');
+const { AsyncLocalStorage } = require('node:async_hooks');
 const path = require('node:path');
 
 const FORMAT_VERSION = 1;
