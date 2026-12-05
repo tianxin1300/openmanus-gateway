@@ -815,7 +815,14 @@ const chatDefinitions = (() => {
   assert.ok(start >= 0 && extra >= 0 && end >= 0, 'Ordinary-chat provider definitions exist');
   return workerSource.slice(start, end + '\n  ];'.length);
 })();
-const modelProviderDefinitions = extract(workerSource, 'const MODEL_PROVIDER_HOSTS =', '\nasync function getGroqModel(');
+const modelProviderDefinitions = (() => {
+  const networkStart = workerSource.indexOf('function rpIpv6Groups(');
+  const networkEnd = workerSource.indexOf('\nconst RP_LOGIN =', networkStart);
+  const providerStart = workerSource.indexOf('const MODEL_PROVIDER_HOSTS =');
+  const providerEnd = workerSource.indexOf('\nasync function getGroqModel(', providerStart);
+  assert.ok(networkStart >= 0 && networkEnd > networkStart && providerStart >= 0 && providerEnd > providerStart, 'Network and provider policy sources exist');
+  return workerSource.slice(networkStart, networkEnd) + '\n' + workerSource.slice(providerStart, providerEnd);
+})();
 const codeDefinitions = extract(workerSource, 'const CODE_MODEL_ID =', 'const codeGhHeaders =');
 
 function loadCodeLLM(respond = () => success()) {
