@@ -415,3 +415,8 @@ The SIWC local auth, refresh, revocation and Responses SSE implementation passed
 ## SIWC Local Runtime handoff update
 
 The latest exact source/test SHA `b53911d2f43328706e185fe9835b83fcf2e267a1` passed Run #47584334193: L1 70/70 selected tests, L3 GitHub lifecycle and Workbench merge transaction both PASS, L2 NOT REQUIRED, L4 SKIPPED, installation freeze SUCCESS. Temporary refs were cleaned, main SHA unchanged. PR #978 remains Draft and stacked on PR #953. Continue with CLI/process lifecycle and the owner-bound AgentOS outbound task bridge; do not treat Local Runtime as end-to-end accepted yet.
+
+
+## Local Runtime CLI handoff
+
+The local SIWC CLI is now implemented and its focused tests passed (source/test SHA `3433460cd22e66c8163557181a9489e9327eacf7`, Run #47584690427, L1 57/57). Core SIWC L3 remains PASS on `b53911d2f43328706e185fe9835b83fcf2e267a1` / Run #47584334193. Next engineering gap is the user-controlled outbound AgentOS task bridge with owner/account/task binding, consent, expiry, replay protection, cancellation and audit correlation; do not claim the Local Runtime is fully integrated until this is implemented and tested.
