@@ -9,8 +9,8 @@ const path = require('node:path');
 const { ProviderLocalVault } = require('../provider-local-runtime/vault.cjs');
 const {
   OPENAI_ISSUER, AUTHORIZATION_ENDPOINT, TOKEN_ENDPOINT, DISCOVERY_ENDPOINT, JWKS_ENDPOINT,
-  RESOURCE, PLAN_SCOPES, refreshSiwcCredential, listSiwcModels, buildSiwcResponsesBody,
-  runSiwcResponses
+  RESOURCE, PLAN_SCOPES, refreshSiwcCredential, revokeSiwcCredential, listSiwcModels, buildSiwcResponsesBody,
+  runSiwcResponses, startSiwcAuthorization
 } = require('../provider-local-runtime/siwc.cjs');
 
 const passphrase = 'local-runtime-inference-test-passphrase';
@@ -271,4 +271,107 @@ test('SIWC-INFER-010: HTTP errors preserve provider request id and status withou
   }), error => error.code === 'subscription_sharing_usage_limit_exceeded' &&
     error.status === 429 && error.requestId === 'req_rate_limit');
   assert.equal(calls, 1);
+});
+
+
+test('SIWC-INFER-011: confirmed remote revocation clears tokens but preserves client and host mapping for reauth', async t => {
+  const { vault, hostId } = await makeAccount(t);
+  const calls = [];
+  const fetchImpl = async (url, options = {}) => {
+    calls.push({ url: String(url), options });
+    if (String(url) === DISCOVERY_ENDPOINT) return jsonResponse({
+      issuer: OPENAI_ISSUER,
+      authorization_endpoint: AUTHORIZATION_ENDPOINT,
+      token_endpoint: TOKEN_ENDPOINT,
+      jwks_uri: JWKS_ENDPOINT,
+      revocation_endpoint: 'https://auth.openai.com/api/accounts/oauth/revoke'
+    });
+    assert.equal(String(url), 'https://auth.openai.com/api/accounts/oauth/revoke');
+    const form = new URLSearchParams(options.body);
+    assert.equal(form.get('token'), 'siwc-old-refresh-token-long-enough');
+    assert.equal(form.get('token_type_hint'), 'refresh_token');
+    assert.equal(form.get('client_id'), clientId);
+    return new Response(null, { status: 200 });
+  };
+  const result = await revokeSiwcCredential({ vault, accountId, fetchImpl });
+  assert.equal(result.remote_revocation_confirmed, true);
+  assert.equal(result.local_tokens_cleared, true);
+  assert.equal(result.remote_status, 200);
+  assert.equal(calls.length, 2);
+
+  const account = vault.get(accountId, { allowExpired: true, allowDisconnected: true });
+  assert.equal(account.status, 'reauth_required');
+  assert.equal(account.client_id, clientId);
+  assert.equal(account.subject, 'stable-account-subject');
+  assert.equal(account.ext_agent_host_id, hostId);
+  assert.equal(account.access_token, null);
+  const pending = await startSiwcAuthorization({ hostId, account, planUsage: true });
+  t.after(() => pending.close());
+  const auth = new URL(pending.authorizationUrl);
+  assert.equal(auth.searchParams.get('client_id'), clientId);
+  assert.equal(auth.searchParams.has('id_token_hint'), false);
+  assert.equal(auth.searchParams.has('agent_name_hint'), false);
+});
+
+test('SIWC-INFER-012: revocation retries 5xx with bounded backoff before clearing local tokens', async t => {
+  const { vault } = await makeAccount(t);
+  const delays = [];
+  let revocations = 0;
+  const fetchImpl = async url => {
+    if (String(url) === DISCOVERY_ENDPOINT) return jsonResponse({
+      issuer: OPENAI_ISSUER,
+      authorization_endpoint: AUTHORIZATION_ENDPOINT,
+      token_endpoint: TOKEN_ENDPOINT,
+      jwks_uri: JWKS_ENDPOINT,
+      revocation_endpoint: 'https://auth.openai.com/api/accounts/oauth/revoke'
+    });
+    revocations++;
+    return revocations === 1 ? new Response(null, { status: 503 }) : new Response(null, { status: 200 });
+  };
+  const result = await revokeSiwcCredential({
+    vault, accountId, fetchImpl, sleep: async ms => delays.push(ms), attempts: 3
+  });
+  assert.equal(revocations, 2);
+  assert.deepEqual(delays, [100]);
+  assert.equal(result.remote_revocation_confirmed, true);
+  assert.equal(vault.list()[0].status, 'reauth_required');
+});
+
+test('SIWC-INFER-013: repeated revocation network failures clear local tokens but report remote status unconfirmed', async t => {
+  const { vault } = await makeAccount(t);
+  const delays = [];
+  let revocations = 0;
+  const fetchImpl = async url => {
+    if (String(url) === DISCOVERY_ENDPOINT) return jsonResponse({
+      issuer: OPENAI_ISSUER,
+      authorization_endpoint: AUTHORIZATION_ENDPOINT,
+      token_endpoint: TOKEN_ENDPOINT,
+      jwks_uri: JWKS_ENDPOINT,
+      revocation_endpoint: 'https://auth.openai.com/api/accounts/oauth/revoke'
+    });
+    revocations++;
+    throw new Error('simulated network failure');
+  };
+  const result = await revokeSiwcCredential({
+    vault, accountId, fetchImpl, sleep: async ms => delays.push(ms), attempts: 3
+  });
+  assert.equal(revocations, 3);
+  assert.deepEqual(delays, [100, 200]);
+  assert.equal(result.remote_revocation_confirmed, false);
+  assert.equal(result.local_tokens_cleared, true);
+  assert.equal(result.code, 'SIWC_REVOCATION_NETWORK');
+  assert.equal(vault.list()[0].status, 'reauth_required');
+});
+
+test('SIWC-INFER-014: identity-only sign-out clears local tokens without attempting Plan Usage revocation', async t => {
+  const { vault } = await makeAccount(t, { identityOnly: true });
+  let calls = 0;
+  const result = await revokeSiwcCredential({
+    vault, accountId, fetchImpl: async () => { calls++; throw new Error('must not call'); }
+  });
+  assert.equal(calls, 0);
+  assert.equal(result.remote_revocation_confirmed, false);
+  assert.equal(result.local_tokens_cleared, true);
+  assert.equal(result.code, 'SIWC_REFRESH_TOKEN_NOT_AVAILABLE');
+  assert.equal(vault.list()[0].status, 'reauth_required');
 });
