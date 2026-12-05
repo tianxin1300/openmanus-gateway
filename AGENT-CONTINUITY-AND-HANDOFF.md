@@ -676,3 +676,14 @@ The item remains OPEN. Do not enable screenshot execution, add provider fallback
 - The diagnostic workflow itself has **not** been dispatched in this run; no Cloudflare API read result is claimed. No Build/deploy workflow, Worker deployment, Pages Preview, production operation or Cloudflare resource mutation occurred.
 
 **Workbench hard-constraint item 3 remains OPEN.** Remaining proof gates are account-side Gateway/VPC configuration and connection-time DNS/egress enforcement evidence, plus real isolated Cloudflare Worker runtime bypass verification. Keep PR #399 Draft and unmerged.
+
+
+## 2026-12-05 — Cloudflare egress account read-only inspection
+
+- Used the repository's existing PR #77 controlled dispatch Relay (not a direct/unavailable Connector workflow-dispatch action). The completed diagnostic is [Run 47483775590](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47483775590), event `workflow_dispatch`, workflow `verify-cloudflare-build-incident.yml`, diagnostic mode `egress`, target branch `audit/tool-policy-task-scope-20261203`, workflow SHA `89c700c288ba9cbfda0b41bb18dd7a3b6bcc31f4`.
+- All seven Cloudflare read surfaces returned HTTP 200 with `success=true`: Worker Settings, Gateway account, Gateway configuration, Gateway rules, Virtual Networks, private routes, and VPC Services. No read-permission failure was observed.
+- Actual account result: Worker Settings reported `WORKER_VPC_BINDINGS=[]` and `WORKER_EGRESS_BINDING_PRESENT=False`; Gateway rules, Virtual Networks, routes and VPC Services all returned empty lists. Gateway configuration fields for DNS TTL/TLS decrypt/activity/protocol detection were absent or unknown in the returned shape. No account-side VPC/Gateway egress policy can therefore be evidenced as configured.
+- The workflow was GET-only. Logs contained no token or account ID, and explicitly recorded no Worker deployment or Cloudflare resource mutation. This is a read-only configuration inventory, not a DNS rebinding attack test or proof of runtime packet behavior.
+- EGRESS-015 subsequently corrected CIDR classification to use `ipaddress.ip_network(...).is_global`, because the earlier private/reserved-only test could miss shared address space. The latest code/test validation is Run 47520951760 on `e567e1c542ddb3f5b108e8d691ee56b0d571c145`: L1 879/879, L2 124/124 and L3 PASS; L4 skipped by scope. The remote inventory run predates this diagnostic-only classification refinement and found no routes to classify.
+
+**Workbench hard-constraint item 3 remains OPEN.** Cloudflare read permissions are verified; account-side isolated VPC/Gateway DNS policy and Worker EGRESS binding are absent. Do not create or modify Cloudflare resources without explicit write authorization. Keep EGRESS fail-closed and PR #399 Draft/unmerged.
