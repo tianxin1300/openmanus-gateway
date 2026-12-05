@@ -3884,7 +3884,7 @@ async function providerCredentialOpen(env, context, sealed) {
 const providerAccountPrefix = user => "provider-account:v1:" + encodeURIComponent(String(user)) + ":";
 const providerCredentialStorageKey = (user, accountId) => "provider-credential:v1:" + encodeURIComponent(String(user)) + ":" + accountId;
 function providerAccountView(record) {
-  return { account_id: record.account_id, provider: record.provider, display_name: record.display_name, auth_mode: record.auth_mode, credential_ref: record.credential_ref, auth_grant: record.auth_grant, status: record.status, verification_status: record.verification_status || "not_verified", verified_at: record.verified_at || null, expires_at: record.auth_grant && record.auth_grant.expires_at || null, verified_capabilities: record.verified_capabilities || [], verified_models: Array.isArray(record.verified_models) ? record.verified_models.slice(0, 100) : [], created_at: record.created_at, updated_at: record.updated_at };
+  return { account_id: record.account_id, provider: record.provider, display_name: record.display_name, auth_mode: record.auth_mode, credential_ref: record.credential_ref, ...(record.provider === "zai" && record.verification_model ? { verification_model: record.verification_model } : {}), auth_grant: record.auth_grant, status: record.status, verification_status: record.verification_status || "not_verified", verified_at: record.verified_at || null, expires_at: record.auth_grant && record.auth_grant.expires_at || null, verified_capabilities: record.verified_capabilities || [], verified_models: Array.isArray(record.verified_models) ? record.verified_models.slice(0, 100) : [], created_at: record.created_at, updated_at: record.updated_at };
 }
 async function providerAccountAuthUser(request, env, url) {
   if (!/^Bearer\s+\S+$/.test(String(request.headers.get("Authorization") || ""))) return null;
@@ -4230,7 +4230,7 @@ async function providerVerifyAccount(env,user,id,options={}){
     if(latest.updated_at!==record.updated_at||currentSealed!==sealed)return{ok:false,status:409,code:"ACCOUNT_CHANGED_DURING_VERIFICATION"};
     if(latest.auth_grant&&latest.auth_grant.expires_at&&Date.parse(latest.auth_grant.expires_at)<=Date.now())return{ok:false,status:403,code:"ACCOUNT_GRANT_EXPIRED"};
     const existingModels = Array.isArray(latest.verified_models) ? latest.verified_models : [];
-    const verifiedModels = [...new Set([...existingModels, ...models])].slice(0,100);
+    const verifiedModels = record.provider === "zai" ? [...new Set([...existingModels, ...models])].slice(0,100) : models.slice(0,100);
     const capabilities = record.provider === "zai" ? [...new Set([...(latest.verified_capabilities||[]),"chat:completions"])] : ["models:list"];
     const allowedOperations = record.provider === "zai" ? [...new Set([...(latest.auth_grant?.allowed_operations||[]),"chat:completions"])] : ["models:list"];
     const verified={...latest,status:"verified",verification_status:"verified",verified_at:now,updated_at:now,
