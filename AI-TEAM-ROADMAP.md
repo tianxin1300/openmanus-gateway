@@ -169,3 +169,8 @@ H0 main 源码初查尚未发现 Team Orchestrator、团队任务状态或结构
 AI Team 路由每次必须选择当前用户授权的 ProviderAccount/AuthGrant；账户切换、额度归属、失败回退、授权失效和调用成本必须可追溯。回退仅允许在同一授权主体、策略许可的账户集合内有界执行。Planner/Executor/Reviewer 可以跨不同品牌账户协作，但共享上下文必须按项目/任务/资源 scope 最小化，不能转发私有会话历史或秘密。
 
 此节是 P1 接入矩阵和 P2 AI Team 的细化要求。ProviderAccount 生命周期、account-aware Model Gateway、跨品牌 handoff、AG-01/03 等审计均未因本路线图文字而完成；按 ACCEPTANCE.md 中 COG-PROVIDER-ACCOUNT-TEAM-20261206-001 的验收标准逐项核销。
+
+
+## Implementation checkpoint — 2026-12-06
+
+The first executable ProviderAccount-to-Team slice is on PR #679: verified account registration, explicit Model Gateway calls, same-user fallback, and a synchronous Planner → Executor → Reviewer handoff across three distinct providers. This is an integration milestone, not the minimum viable AI Team acceptance: durable task lifecycle, pause/resume/cancel, human approvals, full internal-route migration, reliable budget accounting, canonical audit integration, and live provider acceptance remain open.
