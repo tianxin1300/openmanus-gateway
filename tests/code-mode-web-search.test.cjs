@@ -7,13 +7,13 @@ const vm = require('node:vm');
 const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
 
 function loadSearch(stubs = {}) {
-  const start = worker.indexOf('async function rpEgressFetch(');
+  const start = worker.indexOf('async function rpReadLimitedText(');
   const end = worker.indexOf('async function codeProject(', start);
   assert.ok(start >= 0 && end > start, 'private search helpers must exist');
   const values = new Map(), writes = [];
   let globalFetchCalls = 0, egressFetchCalls = 0;
   const sandbox = {
-    URL, Date, String, Number, Math, JSON, Promise, Set, Map,
+    URL, Date, String, Number, Math, JSON, Promise, Set, Map, TextDecoder,
     codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '',
     codeRepoOk: stubs.codeRepoOk || (() => true),
     runConnectors: stubs.runConnectors || (async () => ({ results: [{ id: 'searchpool', name: 'Search Pool', items: [{ title: 'Source title', url: 'https://source.example.test/article', extra: 'snippet', src: 'Tavily', published_at: '2026-11-30T10:00:00Z' }] }] })),
@@ -25,7 +25,8 @@ function loadSearch(stubs = {}) {
     env: { EGRESS: stubs.noEgress ? undefined : { fetch: async (...args) => {
       egressFetchCalls++;
       if (stubs.egressFetch) return stubs.egressFetch(...args);
-      return { ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'text/plain' : null }, async text() { return 'Original source text. '.repeat(12); } };
+      const bytes = new TextEncoder().encode('Original source text. '.repeat(12));
+      return { ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'text/plain' : null }, body: new ReadableStream({ start(controller) { controller.enqueue(bytes); controller.close(); } }) };
     } }, KV: {
       async put(key, value, options) { values.set(key, JSON.parse(value)); writes.push({ key, value: JSON.parse(value), options }); },
       async get(key) { return values.get(key) || null; }
