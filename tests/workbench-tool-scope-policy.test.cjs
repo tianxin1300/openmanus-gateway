@@ -893,7 +893,7 @@ test('FSP-021: destructive approval executes only the exact persisted arguments 
 
 test('FSP-059: confirmation re-authorizes the exact persisted approval arguments, not replacement model arguments', async () => {
   const shared = sourceBetween('function workbenchPolicyScopeResolve(', '\nfunction codeTaskManifestAllowsPath');
-  const source = shared + '\\n' + schemaSource + '\\n' + sourceBetween('function fsToolPolicyCheck(', '\nasync function fsAgentRun');
+  const source = shared + '\n' + schemaSource + '\n' + sourceBetween('function fsToolPolicyCheck(', '\nasync function fsAgentRun');
   const tool = { name: 'delete_drive_file', params: 'file_token: token', write: true, danger: true, run: async () => ({ ok: true }) };
   let saved = null, calls = 0;
   const sandbox = {
