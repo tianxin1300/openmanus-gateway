@@ -19,9 +19,9 @@ assert.ok(schemaStart >= 0 && schemaEnd > schemaStart, 'executable FS tool schem
 const schemaSource = worker.slice(schemaStart, schemaEnd);
 const source = sharedSource + '\n' + schemaSource + '\n' + worker.slice(start, end);
 
-function policyFor(tool, args, registry = [tool], resourceRefs) {
+function policyFor(tool, args, registry = [tool], resourceRefs, sessionOverride) {
   if (typeof tool.run !== 'function') tool.run = async () => ({ ok: true, text: 'ok' });
-  const chat = 'web:test-user', principal = 'test-user';
+  const chat = sessionOverride || 'web:test-user', principal = 'test-user';
   const scope = {
     chat, memoryUser: principal, openId: '', feishuIdentityBound: false,
     toolPolicy: { version: 1, mode: 'user_task', channel: 'web_chat', principal, session: chat, taskKey: 'fstask:' + chat + ':' + principal },
@@ -154,7 +154,9 @@ test('TOOL-POLICY-008: real search_messages contract preserves chat_id as a vali
     params: 'keyword: search term; chat / chat_id: group name or group id; from / to: date range'
   };
   assert.equal(policyFor(tool, { keyword: '报销', chat_id: 'oc_123' }).ok, true);
-  assert.equal(policyFor(tool, { keyword: '报销', chat: '项目群' }).ok, true);
+  assert.equal(policyFor(tool, { keyword: '报销', chat: '项目群' }).reason, 'unknown_args');
+  assert.equal(policyFor(tool, { keyword: '报销' }, [tool], undefined, 'oc_current123').ok, true);
+  assert.equal(policyFor(tool, { keyword: '报销' }).reason, 'current_chat_not_bound');
 });
 
 test('TOOL-POLICY-009: Workbench code workflows and FS_TOOLS use one operation-aware policy decision contract', () => {
@@ -178,6 +180,7 @@ test('TOOL-POLICY-010: shared policy decision rejects missing or mismatched type
   assert.equal(sandbox.decide({ ...scope, requiredResources, resourceClaims: [{ kind: 'drive_file', token: 'file-1', type: '' }] }).reason, 'policy_resource_not_selected');
   assert.equal(sandbox.decide({ ...scope, requiredResources, resourceClaims: [{ kind: 'drive_file', token: 'file-1', type: 'folder' }] }).reason, 'policy_resource_not_selected');
   assert.equal(sandbox.decide({ ...scope, requiredResources, resourceClaims: [{ kind: 'drive_file', token: 'file-1', type: 'file' }] }).ok, true);
+  assert.equal(sandbox.decide({ ...scope, requiredResources, resourceClaims: [{ kind: 'drive_file', token: 'file-1', type: 'file', selected: false }] }).reason, 'policy_resource_not_selected');
 });
 
 test('TOOL-POLICY-011: shared policy decision rejects unsupported operations and unsafe workflow access modes', () => {
@@ -341,7 +344,7 @@ test('TOOL-SCHEMA-004: conditional and resource-bearing arguments cannot omit th
   assert.equal(policyFor(todo, { action: 'add' }).reason, 'required_args_missing');
   assert.equal(policyFor(todo, { action: 'delete' }).reason, 'required_arg_group_missing');
   const group = { name: 'add_to_group', params: 'chat: group or chat_id: id; members: ids' };
-  assert.equal(policyFor(group, { members: ['ou_123456'] }).reason, 'required_arg_group_missing');
+  assert.equal(policyFor(group, { members: ['ou_123456'] }).reason, 'required_args_missing');
   const drive = { name: 'read_drive_file', params: 'file_token: token; type: type; url: link' };
   assert.equal(policyFor(drive, { file_token: 'file-1' }).reason, 'required_args_missing');
 });
@@ -410,4 +413,68 @@ test('FSP-035: group membership denies untyped identifiers and requires a select
   assert.equal(parsed.err, undefined);
   assert.deepEqual(Array.from(parsed.list), [selectedId]);
 
+});
+
+test('FSP-036: add_to_group requires a selected chat_id resource, never a caller-supplied group name', () => {
+  const tool = { name: 'add_to_group', params: 'chat_id: selected group id; members: ids', write: true };
+  const member = 'ou_123456';
+  assert.equal(policyFor(tool, { chat: 'Project', members: [member] }).reason, 'unknown_args');
+  assert.equal(policyFor(tool, { members: [member] }).reason, 'required_args_missing');
+  const args = { chat_id: 'oc_project123', members: [member] };
+  const userRef = { kind: 'feishu_user', token: member, type: 'open_id' };
+  assert.equal(policyFor(tool, args, [tool], [userRef]).reason, 'chat_target_not_selected_from_current_session');
+  assert.equal(policyFor(tool, args, [tool], [
+    userRef, { kind: 'feishu_chat', token: args.chat_id, type: 'chat_id', selected: false }
+  ]).reason, 'policy_resource_not_selected');
+  assert.equal(policyFor(tool, args, [tool], [
+    userRef, { kind: 'feishu_chat', token: args.chat_id, type: 'chat_id', selected: true }
+  ]).ok, true);
+});
+
+test('FSP-037: search_messages is restricted to the bound current chat or an explicitly selected chat_id', () => {
+  const tool = { name: 'search_messages', params: 'keyword: search term; chat_id: selected group id' };
+  assert.equal(policyFor(tool, { keyword: 'budget', chat: 'Project' }).reason, 'unknown_args');
+  assert.equal(policyFor(tool, { keyword: 'budget' }, [tool], undefined, 'oc_current123').ok, true);
+  const args = { keyword: 'budget', chat_id: 'oc_project123' };
+  assert.equal(policyFor(tool, args, [tool], []).reason, 'chat_target_not_selected_from_current_session');
+  assert.equal(policyFor(tool, args, [tool], [
+    { kind: 'feishu_chat', token: args.chat_id, type: 'chat_id', selected: false }
+  ]).reason, 'policy_resource_not_selected');
+  assert.equal(policyFor(tool, args, [tool], [
+    { kind: 'feishu_chat', token: args.chat_id, type: 'chat_id', selected: true }
+  ]).ok, true);
+});
+
+test('FSP-038: find_chat only authorizes unique exact user-named matches or explicit candidate IDs', async () => {
+  const sourceStart = worker.indexOf('async function fsTFindChat(');
+  const sourceEnd = worker.indexOf('\\nfunction fsMsgNorm', sourceStart);
+  assert.ok(sourceStart >= 0 && sourceEnd > sourceStart);
+  const sandbox = {
+    String, Array, RegExp,
+    FS_NOFS: 'no Feishu',
+    feishuHasEnv: () => true,
+    fsFindChat: async (_env, query) => query === 'Project'
+      ? { ok: true, items: [{ chat_id: 'oc_project123', name: 'Project' }, { chat_id: 'oc_project456', name: 'Project Archive' }] }
+      : { ok: true, items: [{ chat_id: 'oc_team123', name: 'Team' }, { chat_id: 'oc_team456', name: 'Team' }] }
+  };
+  vm.runInNewContext(worker.slice(sourceStart, sourceEnd) + '\\nglobalThis.findChat = fsTFindChat;', sandbox);
+  const exact = await sandbox.findChat({ env: {}, userText: 'search Project messages' }, { query: 'Project' });
+  assert.equal(exact.policyResources.length, 1);
+  assert.equal(exact.policyResources[0].selected, true);
+  const ambiguous = await sandbox.findChat({ env: {}, userText: 'search Team messages' }, { query: 'Team' });
+  assert.equal(ambiguous.policyResources.length, 2);
+  assert.equal(ambiguous.policyResources.every(x => x.selected === false), true);
+  const selected = await sandbox.findChat({ env: {}, userText: 'oc_team456' }, { chat_id: 'oc_team456' });
+  assert.equal(selected.policyResources[0].selected, true);
+  const invented = await sandbox.findChat({ env: {}, userText: 'search messages' }, { query: 'Project' });
+  assert.equal(invented.ok, false);
+});
+
+test('FSP-039: add_to_group executor uses the selected chat_id and does not resolve a fresh group name', () => {
+  const start = worker.indexOf('async function fsTGroupAdd(');
+  const end = worker.indexOf('\\nasync function fsTReadFile', start);
+  const source = worker.slice(start, end);
+  assert.match(source, /x\.selected !== false/);
+  assert.match(source, /encodeURIComponent\(cid\)/);
+  assert.doesNotMatch(source, /fsFindChat\(/);
 });
