@@ -2365,7 +2365,7 @@ function workbenchPolicyDecision(input = {}) {
   for (const resource of required) {
     if (!resource || typeof resource.kind !== "string" || typeof resource.token !== "string" || !resource.token) return { ok: false, reason: "policy_resource_requirement_invalid" };
     const expectedType = resource.type == null ? "" : String(resource.type).toLowerCase();
-    const found = claims.some((claim) => claim && claim.kind === resource.kind && claim.token === resource.token && (!expectedType || (typeof claim.type === "string" && claim.type.length > 0 && claim.type.toLowerCase() === expectedType)));
+    const found = claims.some((claim) => claim && claim.selected !== false && claim.kind === resource.kind && claim.token === resource.token && (!expectedType || (typeof claim.type === "string" && claim.type.length > 0 && claim.type.toLowerCase() === expectedType)));
     if (!found) return { ok: false, reason: resource.reason || "policy_resource_not_selected", resource: { kind: resource.kind, token: resource.token, type: resource.type || "" } };
   }
   return { ok: true, operation, scope: scopeDecision.scope };
@@ -9452,7 +9452,8 @@ async function fsResourceRemember(cx, incoming) {
     if (!token || token.length > 512 || !kind || kind.length > 40) continue;
     const type = String(item.type || "").slice(0, 40);
     const name = String(item.name || item.label || "").trim().slice(0, 120);
-    const ref = { kind, token, type, ...(name ? { name } : {}), at: Date.now() };
+    const selected = item.selected !== false;
+    const ref = { kind, token, type, ...(name ? { name } : {}), selected, at: Date.now() };
     const idx = refs.findIndex((x) => x && x.kind === kind && x.token === token && String(x.type || "") === type);
     if (idx >= 0) {
       if (!name && refs[idx].name) ref.name = refs[idx].name;
@@ -9914,16 +9915,38 @@ async function fsFindChat(env, q) {
 }
 async function fsTFindChat(cx, a) {
   if (!feishuHasEnv(cx.env)) return { ok: false, text: FS_NOFS };
+  const explicitId = String(a.chat_id || "").trim();
+  if (explicitId) {
+    const userText = String(cx.userText || "");
+    if (!userText.includes(explicitId)) return { ok: false, text: "必须由用户在当前消息中明确选定这个 chat_id。" };
+    const candidate = (Array.isArray(cx.resourceRefs) ? cx.resourceRefs : []).find((x) => x && x.kind === "feishu_chat" && x.token === explicitId && x.type === "chat_id" && x.selected === false);
+    if (!candidate) return { ok: false, text: "这个 chat_id 不在本会话最近返回的候选列表中；请先 find_chat 查询。" };
+    return {
+      ok: true,
+      policyResources: [{ kind: "feishu_chat", token: explicitId, type: "chat_id", name: String(candidate.name || ""), selected: true }],
+      text: "已按用户当前消息选定群「" + String(candidate.name || "所选群") + "」[chat_id " + explicitId + "]。"
+    };
+  }
   const q = String(a.query || "").trim();
-  if (!q) return { ok: false, text: "缺少 query：请提供群名关键词。" };
+  if (!q) return { ok: false, text: "缺少 query 或 chat_id：请提供群名关键词，或回复候选列表中的 chat_id。" };
+  if (!String(cx.userText || "").toLowerCase().includes(q.toLowerCase())) return { ok: false, text: "群名必须来自用户当前消息；请先让用户明确指定群名。" };
   const found = await fsFindChat(cx.env, q);
   if (!found.ok) return { ok: false, text: "找群失败：" + found.err };
   const items = (found.items || []).filter((x) => x && /^oc_[A-Za-z0-9]+$/.test(String(x.chat_id || ""))).slice(0, 8);
   if (!items.length) return { ok: false, text: "没有找到机器人可访问的匹配群。不要猜群 ID。" };
+  const exact = items.filter((x) => String(x.name || "").trim().toLowerCase() === q.toLowerCase());
+  if (exact.length === 1) {
+    const item = exact[0];
+    return {
+      ok: true,
+      policyResources: [{ kind: "feishu_chat", token: String(item.chat_id), type: "chat_id", name: String(item.name || ""), selected: true }],
+      text: "唯一精确匹配群「" + String(item.name || "") + "」[chat_id " + item.chat_id + "]。"
+    };
+  }
   return {
     ok: true,
-    policyResources: items.map((x) => ({ kind: "feishu_chat", token: String(x.chat_id), type: "chat_id", name: String(x.name || "") })),
-    text: "找到 " + items.length + " 个群，请把候选列表给用户选择，不要自动选择第一项：\n" + items.map((x, i) => (i + 1) + ". " + (x.name || "（无群名）") + " [chat_id " + x.chat_id + "]").join("\n")
+    policyResources: items.map((x) => ({ kind: "feishu_chat", token: String(x.chat_id), type: "chat_id", name: String(x.name || ""), selected: false })),
+    text: "找到 " + items.length + " 个候选群，但没有唯一精确匹配；这些候选尚未授权。请用户选择并在下一条消息中回复完整 chat_id：\n" + items.map((x, i) => (i + 1) + ". " + (x.name || "（无群名）") + " [chat_id " + x.chat_id + "]").join("\n")
   };
 }
 function fsMsgNorm(m) {
@@ -9946,7 +9969,7 @@ async function fsTSearchMsgs(cx, a) {
   const q = String(a.keyword || "").trim(); if (!q) return { ok: false, text: "缺 keyword：用户没说要找什么词。回一句“搜哪个关键词？”等用户补充；不准拿指令原话（如“搜聊天记录”）当关键词。" };
   let cid = String(a.chat_id || "").trim(), cname = "";
   if (cid) {
-    const selected = (Array.isArray(cx.resourceRefs) ? cx.resourceRefs : []).find((x) => x && x.kind === "feishu_chat" && x.token === cid && x.type === "chat_id");
+    const selected = (Array.isArray(cx.resourceRefs) ? cx.resourceRefs : []).find((x) => x && x.kind === "feishu_chat" && x.token === cid && x.type === "chat_id" && x.selected !== false);
     if (!selected) return { ok: false, text: "群未在当前会话中从目录选择：先用 find_chat 查找并让用户选定。" };
     cname = String(selected.name || "所选群");
   } else {
@@ -10020,7 +10043,7 @@ async function fsTGroupAdd(cx, a) {
   const ids = fsMemberIds(cx, a.members); if (ids.err) return { ok: false, text: ids.err }; if (!ids.list.length) return { ok: false, text: "缺少 members：要拉谁（open_id 或 sender）。" };
   const cid = String(a.chat_id || "").trim();
   if (!/^oc_[A-Za-z0-9]+$/.test(cid)) return { ok: false, text: "缺少有效 chat_id：先用 find_chat 查群并让用户选定具体群。" };
-  const selected = (Array.isArray(cx.resourceRefs) ? cx.resourceRefs : []).find((x) => x && x.kind === "feishu_chat" && x.token === cid && x.type === "chat_id");
+  const selected = (Array.isArray(cx.resourceRefs) ? cx.resourceRefs : []).find((x) => x && x.kind === "feishu_chat" && x.token === cid && x.type === "chat_id" && x.selected !== false);
   if (!selected) return { ok: false, text: "群未在当前会话中从目录选择：先用 find_chat 查找并让用户选定。" };
   const cname = String(selected.name || cid);
   const r = await fsApi(cx.env, "POST", "/open-apis/im/v1/chats/" + encodeURIComponent(cid) + "/members?member_id_type=open_id&succeed_type=1", { id_list: ids.list });
@@ -10359,7 +10382,7 @@ const FS_TOOLS = [
   { name: "find_person", desc: "查通讯录找人：按姓名 / 邮箱 / 手机号查，返回 open_id（拉人进群、建日程找人时要用）。", params: "query: 姓名 / 英文名 / 邮箱 / 手机号", run: fsTFindPerson },
   { name: "read_minutes", slow: true, ack: "…正在读会议妙记", desc: "读会议妙记的文字记录，用来总结会议 / 提取待办。用户没给妙记链接就不填：工具会在当前群最近的消息里找妙记链接，找到多个会列出来让你问用户。", params: "url: 妙记链接（可选）; minute_token: 妙记 token（可选，链接里 /minutes/ 后面那段）", run: fsTMinutes },
   { name: "create_group", write: true, slow: true, ack: "…正在建群", danger: (a) => (Array.isArray(a && a.members) && a.members.length ? a.members : ["sender"]).every((x) => FS_MEMBER_RE.test(String(x).trim())), desc: "建一个飞书群并把人拉进去（发消息的人默认在里面）。危险操作。", params: "name: 群名（没说就自己起一个，如“临时群”）; members: 成员数组，发消息的人写 \"sender\"，别人写 open_id（先用 find_person 查；不给 = [\"sender\"]）; description: 群描述（可选）", confirmText: (a, cx) => { if (!String(a.name || "").trim()) a.name = "临时群 " + fsFullStamp(Date.now()).slice(5); const ids = fsMemberIds(cx, Array.isArray(a.members) && a.members.length ? a.members : ["sender"]); return "建群「" + String(a.name).slice(0, 40) + "」，成员：" + (ids.err ? "（成员有问题）" : ids.disp.join("、")); }, run: fsTGroupCreate },
-  { name: "find_chat", desc: "查找机器人可访问的群，返回群名和 chat_id。把候选列表给用户选择，不要自动选第一个；后续 search_messages / add_to_group 使用用户选定的 chat_id。", params: "query: 群名关键词", run: fsTFindChat },
+  { name: "find_chat", desc: "查找机器人可访问的群。唯一精确匹配会绑定资源；多个候选只列出未授权候选，必须让用户在下一条消息中回复 chat_id 才能选定。", params: "query: 群名关键词; chat_id: 用户从上一轮候选列表明确选择的 ID（二选一）", run: fsTFindChat },
   { name: "add_to_group", write: true, danger: (a) => !!(a && /^oc_[A-Za-z0-9]+$/.test(String(a.chat_id || "").trim())) && Array.isArray(a.members) && a.members.length > 0 && a.members.every((x) => FS_MEMBER_RE.test(String(x).trim())), desc: "把人拉进用户已选定的群。必须先 find_chat 查群并让用户选择，再使用返回的 chat_id。危险操作。", params: "chat_id: 用户从 find_chat 候选中选定的群 ID; members: 成员数组，发消息的人写 \"sender\"，别人写 open_id（先用 find_person 查并让用户选）", confirmText: (a, cx) => { const ids = fsMemberIds(cx, a.members); const cid = String(a.chat_id || "").trim(); const selected = (Array.isArray(cx.resourceRefs) ? cx.resourceRefs : []).find((x) => x && x.kind === "feishu_chat" && x.token === cid && x.type === "chat_id"); return "把 " + (ids.err ? "这些人" : ids.disp.join("、")) + " 拉进群「" + String(selected && selected.name || "所选群") + "」(chat_id " + cid + ")"; }, run: fsTGroupAdd },
   { name: "search_messages", desc: "搜群聊天记录。keyword 必须是用户话里的具体词；chat_id 可选，不填时只搜索当前聊天。搜索其他群必须先 find_chat 并让用户选择 chat_id。", params: "keyword: 关键词（必填）; chat_id: 用户从 find_chat 候选中选定的群 ID（可选，不给 = 当前群）; from / to: 时间范围 \"YYYY-MM-DD\"（可选）", run: fsTSearchMsgs },
   { name: "read_drive_file", slow: true, ack: "…正在读文件", desc: "读云盘文件 / 在线文档的内容（Word / PDF / Excel / 文本 / docx 文档 / 知识库页面）。token 来自 search_drive / search_docs，不要向用户要。读完后回复里必须带该文件的链接（工具结果里接口返回的那个，写成 标题+链接）；接口没返回链接就明说，不许说“可点击”却不给链接。", params: "file_token: 文件 token（来自搜索结果）; type: 搜索结果里的类型（file / docx / wiki 等）; url: 或直接给飞书链接", run: fsTReadFile },
@@ -10610,7 +10633,7 @@ const FS_TOOL_ARGUMENT_SCHEMAS = Object.freeze({
   find_person:{required:["query"],fields:{query:"string"}},
   read_minutes:{required:[],fields:{url:"string",minute_token:"string"}},
   create_group:{required:["name"],fields:{name:"string",members:"stringArray",description:"string"}},
-  find_chat:{required:["query"],fields:{query:"string"}},
+  find_chat:{required:[],fields:{query:"string",chat_id:"string"},anyOf:["query","chat_id"]},
   add_to_group:{required:["chat_id","members"],fields:{chat_id:"string",members:"stringArray"}},
   search_messages:{required:["keyword"],fields:{keyword:"string",chat_id:"string",from:"string",to:"string"}},
   read_drive_file:{required:[],fields:{file_token:"string",type:"enum:file|docx|wiki",url:"string"},anyOf:["file_token","url"]},
