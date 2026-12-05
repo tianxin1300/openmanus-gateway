@@ -272,3 +272,16 @@ This snapshot supersedes older branch-head references above; historical runs rem
 - **Installation-freeze job:** job `145840734188` SUCCESS; no dependency installation attempted.
 - All commits after this run are documentation-only. The compare from the tested code SHA to the current PR head contains changes only in `PROVIDER-AUTH-CAPABILITY-MATRIX.md` and `PROVIDER-ACCOUNT-G0-IMPLEMENTATION.md`; no Worker code or tests changed. The documentation-only head itself has not received a separate Actions run. The documentation-only head itself has not received a separate Actions run.
 - **Acceptance remains OPEN.** This evidence does not establish real Provider credentials, real OAuth, Local Runtime, cross-brand Agent Team execution, Cloudflare DO runtime, L4 devices, merge to main, or production health. PR #721 remains Draft; no main merge or production deployment occurred.
+
+
+### Google Gemini authorization boundary — exact-SHA verification (2026-12-06)
+
+- **Code/test SHA:** `01ad177d764376d009bce61f8fe8329e9519a59a`.
+- **Actions Run:** [47576252627](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47576252627) — overall SUCCESS; run head SHA exactly matches the code/test SHA.
+- **L1:** 912 tests passed, 0 failed. Full L1 file set executed (no exact-SHA evidence reuse); log explicitly records PACC-G0-050, PACC-G0-056 and PACC-G0-057 as PASS. The two new Google boundary tests passed.
+- **L2:** NOT REQUIRED by the impact plan; do not count as passed.
+- **L3:** PASS. GitHub branch/PR lifecycle E2E and Workbench merge transaction GitHub API E2E passed; disposable refs were cleaned and main SHA remained unchanged.
+- **L4:** SKIPPED by impact selection; no browser/device/real Cloudflare Preview acceptance is claimed.
+- **Installation freeze:** SUCCESS; no dependencies or browsers were installed.
+- Subsequent PR #721 commits changed only `ACCEPTANCE.md`, `PROVIDER-ACCOUNT-G0-IMPLEMENTATION.md` and `PROVIDER-AUTH-CAPABILITY-MATRIX.md` (3 docs-only commits). Current `worker.js` blob `b421a04748cdc3926d4c77278376abb0de1a0f50` and test blob `300a71a816d20a51ed240b15406cc62863077f4f` remain unchanged from the tested code/test SHA. Current PR head is docs-only and has not received a separate Actions run.
+- **Acceptance boundary:** Google Gemini CLI OAuth is denied before persistence; Vertex AI user ADC is denied from the cloud credential store until Local Runtime transport exists. Existing Gemini Developer API Key behavior is unchanged. No live Google account/OAuth/Vertex credential was used. Overall ProviderAccount G0 remains OPEN; PR #721 remains Draft; no main merge or production deployment.
