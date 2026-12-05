@@ -199,7 +199,7 @@ test('TOOL-POLICY-011: shared policy decision rejects unsupported operations and
 });
 
 test('MODEL-PROVIDER-001: provider requests require HTTPS and an approved provider host', () => {
-  const networkPolicy = worker.slice(worker.indexOf('function rpIpv6Groups('), worker.indexOf('\nconst RP_LOGIN ='));
+  const networkPolicy = worker.slice(worker.indexOf('function rpIpv6Groups('), worker.indexOf('\nasync function readPage(', worker.indexOf('function rpIpv6Groups(')));
   const providerPolicy = worker.slice(worker.indexOf('const MODEL_PROVIDER_HOSTS ='), worker.indexOf('\nasync function getGroqModel('));
   const source = networkPolicy + '\n' + providerPolicy;
   const sandbox = { URL, Set };
@@ -212,7 +212,7 @@ test('MODEL-PROVIDER-001: provider requests require HTTPS and an approved provid
 });
 
 test('MODEL-PROVIDER-002: configured Toter and Coze origins are allowed only as public HTTPS hosts', () => {
-  const networkPolicy = worker.slice(worker.indexOf('function rpIpv6Groups('), worker.indexOf('\nconst RP_LOGIN ='));
+  const networkPolicy = worker.slice(worker.indexOf('function rpIpv6Groups('), worker.indexOf('\nasync function readPage(', worker.indexOf('function rpIpv6Groups(')));
   const providerPolicy = worker.slice(worker.indexOf('const MODEL_PROVIDER_HOSTS ='), worker.indexOf('\nasync function getGroqModel('));
   const source = networkPolicy + '\n' + providerPolicy;
   const sandbox = { URL, Set };
@@ -233,7 +233,7 @@ test('DIFY-001: custom Dify base URLs use the public HTTPS guard and reject redi
 });
 
 test('MODEL-PROVIDER-003: all provider fetches disable redirects before sending credentials', async () => {
-  const networkPolicy = worker.slice(worker.indexOf('function rpIpv6Groups('), worker.indexOf('\nconst RP_LOGIN ='));
+  const networkPolicy = worker.slice(worker.indexOf('function rpIpv6Groups('), worker.indexOf('\nasync function readPage(', worker.indexOf('function rpIpv6Groups(')));
   const providerPolicy = worker.slice(worker.indexOf('const MODEL_PROVIDER_HOSTS ='), worker.indexOf('\nasync function getGroqModel('));
   const source = networkPolicy + '\n' + providerPolicy;
   let seen = null;
