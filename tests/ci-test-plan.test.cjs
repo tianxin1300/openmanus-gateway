@@ -83,3 +83,11 @@ test("documentation-only changes retain the conservative full-suite fallback", a
   assert.deepEqual(plan.l2Files, []);
   assert.equal(plan.fallbackReason, "empty-l1-selection");
 });
+
+test("Worker Wrangler config changes select integration validation without the browser device matrix", async () => {
+  const plan = await buildTestPlan({ changed: ["wrangler.toml"], allTests });
+  assert.ok(plan.l1Files.includes("tests/ci-test-plan.test.cjs"));
+  assert.ok(plan.l2Files.includes("tests/workflow-cache-coordination.test.cjs"));
+  assert.equal(plan.l3Required, true);
+  assert.equal(plan.l4Required, false);
+});
