@@ -5,7 +5,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const crypto = require('node:crypto');
 const { ProviderLocalVault } = require('../provider-local-runtime/vault.cjs');
 
 const passphrase = 'local-runtime-test-passphrase';
@@ -282,9 +281,33 @@ test('PLR-VAULT-012: same-account lock serializes independent vault instances', 
   assert.equal(maximum, 1);
   assert.ok(order.indexOf('first-exit') < order.indexOf('second-enter') ||
     order.indexOf('second-exit') < order.indexOf('first-enter'));
-  const lockPath = path.join(directory, '.provider-account-' +
-    crypto.createHash('sha256').update('openai-user-account-01').digest('hex') + '.lock');
+  const lockPath = path.join(directory, '.provider-vault-write.lock');
   await assert.rejects(fs.stat(lockPath), error => error.code === 'ENOENT');
   first.close();
   second.close();
+});
+
+test('PLR-VAULT-013: concurrent writes for different accounts cannot overwrite each other', async t => {
+  const directory = await fixture(t);
+  const first = await new ProviderLocalVault(directory).unlock(passphrase);
+  const hostId = await first.getOrCreateHostId();
+  const second = await new ProviderLocalVault(directory).unlock(passphrase);
+  await second.getOrCreateHostId();
+  await Promise.all([
+    first.put(identityCredential({ ext_agent_host_id: hostId })),
+    second.put(identityCredential({
+      id: 'openai-user-account-02',
+      subject: 'second-user-subject',
+      client_id: 'oaiapp_secondclient12345',
+      ext_agent_host_id: hostId,
+      id_token: 'eyJhbGciOiJSUzI1NiIsImtpZCI6InRlc3QifQ.eyJzdWIiOiJzZWNvbmQifQ.' + 'B'.repeat(120)
+    }))
+  ]);
+  const reopened = await new ProviderLocalVault(directory).unlock(passphrase);
+  assert.deepEqual(reopened.list().map(item => item.id).sort(), [
+    'openai-user-account-01', 'openai-user-account-02'
+  ]);
+  first.close();
+  second.close();
+  reopened.close();
 });
