@@ -9873,7 +9873,15 @@ async function fsTWikiCreate(cx, a) {
 }
 async function fsTFindPerson(cx, a) {
   if (!feishuHasEnv(cx.env)) return { ok: false, text: FS_NOFS };
-  const q = String(a.query || a.name || a.email || "").trim(); if (!q) return { ok: false, text: "缺少 query：人名 / 邮箱 / 手机号。" };
+  const explicitId = String(a.open_id || "").trim();
+  if (explicitId) {
+    if (!/^ou_[A-Za-z0-9_-]{6,128}$/.test(explicitId) || !String(cx.userText || "").includes(explicitId)) return { ok: false, text: "必须由用户在当前消息中明确选定有效 open_id。" };
+    const candidate = (Array.isArray(cx.resourceRefs) ? cx.resourceRefs : []).find((x) => x && x.kind === "feishu_user" && x.token === explicitId && x.type === "open_id" && x.selected === false);
+    if (!candidate) return { ok: false, text: "这个 open_id 不在本会话最近返回的候选列表中；请先 find_person 查询。" };
+    return { ok: true, policyResources: [{ kind: "feishu_user", token: explicitId, type: "open_id", name: String(candidate.name || ""), selected: true }], text: "已按用户当前消息选定联系人「" + String(candidate.name || explicitId) + "」[open_id " + explicitId + "]。" };
+  }
+  const q = String(a.query || a.name || a.email || "").trim(); if (!q) return { ok: false, text: "缺少 query 或 open_id：人名 / 邮箱 / 手机号，或回复候选列表中的 open_id。" };
+  if (!String(cx.userText || "").toLowerCase().includes(q.toLowerCase())) return { ok: false, text: "查询内容必须来自用户当前消息；请先让用户明确指定姓名 / 邮箱 / 手机号。" };
   const env = cx.env, fmt = (u, dept) => (u.name || u.en_name || "（无名）") + (u.en_name && u.name ? "（" + u.en_name + "）" : "") + (u.job_title ? "，" + u.job_title : "") + (dept ? "，" + dept : "") + ((u.enterprise_email || u.email) ? "，邮箱 " + (u.enterprise_email || u.email) : "") + " [open_id " + (u.open_id || u.user_id || "") + "]";
   const mob = q.replace(/[\s-]/g, ""), isMail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(q), isMob = /^\+?\d{7,15}$/.test(mob);
   if (isMail || isMob) {
@@ -9882,7 +9890,8 @@ async function fsTFindPerson(cx, a) {
     const u0 = ((r.data && r.data.user_list) || [])[0], id = u0 && (u0.user_id || u0.open_id);
     if (!id) return { ok: false, text: "没找到「" + q + "」对应的人（通讯录里没有，或不在应用的通讯录权限范围内）。不要编。" };
     const d = await fsApi(env, "GET", "/open-apis/contact/v3/users/" + encodeURIComponent(id) + "?user_id_type=open_id"), u = d.ok && d.data && d.data.user;
-    return { ok: true, policyResources: [{ kind: "feishu_user", token: String(id), type: "open_id" }], text: "找到 1 个人：\n" + (u ? fmt(u, "") : "open_id " + id + "（读不到姓名：应用没有读用户基本信息的权限）") };
+    const name = String(u && (u.name || u.en_name) || q);
+    return { ok: true, policyResources: [{ kind: "feishu_user", token: String(id), type: "open_id", name, selected: true }], text: "找到 1 个精确联系人：\n" + (u ? fmt(u, "") : "open_id " + id + "（读不到姓名：应用没有读用户基本信息的权限）") };
   }
   const ks = fsKws(q), dm = new Map([["0", "公司"]]); let ids = ["0"];
   const dr = await fsApi(env, "GET", "/open-apis/contact/v3/departments/0/children?fetch_child=true&page_size=50&department_id_type=open_department_id");
@@ -9906,7 +9915,12 @@ async function fsTFindPerson(cx, a) {
   }
   const arr = [...hits.values()], eText = [...new Set(errs)].slice(0, 2).join("；");
   if (!arr.length) return { ok: false, text: "没找到叫「" + q + "」的人（看了 " + ids.length + " 个部门、" + scanned + " 个人" + (trunc ? "，没查完" : "") + "）。不要编。" + (eText ? "\n备注：" + eText + "（常见原因：应用没开通通讯录权限，或应用的“通讯录权限范围”不含这些人 / 部门）" : "\n可能是应用的通讯录权限范围不含他，或名字写法不同（试试英文名 / 邮箱）。") };
-  return { ok: true, policyResources: arr.map((x) => ({ kind: "feishu_user", token: String(x.u.open_id || ""), type: "open_id" })), text: "找到 " + arr.length + " 个" + (arr.length > 1 ? "（不止一个：把名单给用户，让他选，不要默认第一个）" : "") + "：\n" + arr.slice(0, 8).map((x, i) => (i + 1) + ". " + fmt(x.u, x.dept)).join("\n") };
+  const exact = arr.filter((x) => [x.u.name, x.u.en_name, x.u.nickname, x.u.email, x.u.enterprise_email].some((v) => String(v || "").trim().toLowerCase() === q.toLowerCase()));
+  if (exact.length === 1) {
+    const x = exact[0], name = String(x.u.name || x.u.en_name || q);
+    return { ok: true, policyResources: [{ kind: "feishu_user", token: String(x.u.open_id), type: "open_id", name, selected: true }], text: "唯一精确匹配联系人：\n" + fmt(x.u, x.dept) };
+  }
+  return { ok: true, policyResources: arr.slice(0, 8).map((x) => ({ kind: "feishu_user", token: String(x.u.open_id || ""), type: "open_id", name: String(x.u.name || x.u.en_name || ""), selected: false })), text: "找到 " + arr.length + " 个候选联系人，但没有唯一精确匹配；这些候选尚未授权。请把名单给用户选择，并让用户在下一条消息中回复完整 open_id：\n" + arr.slice(0, 8).map((x, i) => (i + 1) + ". " + fmt(x.u, x.dept)).join("\n") };
 }
 async function fsFindChat(env, q) {
   const r = await fsApi(env, "GET", "/open-apis/im/v1/chats/search?user_id_type=open_id&page_size=20&query=" + encodeURIComponent(q));
@@ -10017,13 +10031,20 @@ async function fsTMinutes(cx, a) {
   cx.materials.push((head + text).slice(0, 5000));
   return { ok: true, policyResources: [{ kind: "feishu_minute", token: String(tok), type: "minute_token" }], text: head + text, keep: 9000, links: mi && mi.url ? [{ title: "打开妙记", url: String(mi.url) }] : [] };
 }
-function fsMemberIds(cx, arr) {      // sender / me → 发消息的人；ou_ 开头原样；别的（人名）不认：先 find_person
+function fsMemberIds(cx, arr) {      // sender / me → 发消息的人；其他成员必须来自已选通讯录资源
   const list = [], disp = []; const me = String(cx.openId || "").trim();
+  const refs = Array.isArray(cx.resourceRefs) ? cx.resourceRefs : [];
   for (const x of Array.isArray(arr) ? arr : []) {
     const s = String(x == null ? "" : x).trim(); if (!s) continue;
     if (/^(sender|me|我|自己)$/i.test(s)) { if (!me) return { err: "没拿到发消息的人的 open_id，没法把他拉进去。" }; if (!list.includes(me)) { list.push(me); disp.push("你"); } }
-    else if (/^ou_[A-Za-z0-9_-]{6,128}$/.test(s)) { if (!list.includes(s)) { list.push(s); disp.push("…" + s.slice(-4)); } }
-    else return { err: "成员只认 open_id（ou_ 开头）或 sender：“" + s.slice(0, 20) + "”不是。先用 find_person 查出这个人的 open_id。" };
+    else if (/^ou_[A-Za-z0-9_-]{6,128}$/.test(s)) {
+      if (!list.includes(s)) {
+        list.push(s);
+        const selected = refs.find((x) => x && x.kind === "feishu_user" && x.token === s && x.type === "open_id" && x.selected !== false);
+        const name = String(selected && selected.name || "").trim();
+        disp.push((name ? name + " " : "") + "(…" + s.slice(-4) + ")");
+      }
+    } else return { err: "成员只认 open_id（ou_ 开头）或 sender：“" + s.slice(0, 20) + "”不是。先用 find_person 查出这个人的 open_id 并让用户选定。" };
   }
   return { list, disp };
 }
@@ -10379,7 +10400,7 @@ const FS_TOOLS = [
   { name: "search_docs", desc: "搜在线文档和知识库（Wiki）页面。", params: "query: 关键词; scope: \"docs\" | \"wiki\" | \"all\"（默认 all）", run: fsTSearchDocs },
   { name: "list_wiki_spaces", desc: "列出能查到的知识库（用户令牌 + 应用令牌两边都现查，不读旧缓存；在知识库建页面前先用它，问用户建在哪个，不默认第一个。用户说「已经加好了」就重新调一次，以新结果为准）。", params: "（无）", run: fsTWikiSpaces },
   { name: "create_wiki_page", write: true, slow: true, ack: "…正在建知识库页面", danger: (a) => !!(a && /^\d{5,}$/.test(String(a.space_id || "").trim()) && String(a.title || "").trim()), desc: "在知识库里建一个新页面（docx）并写入内容。危险操作。结构是 [库名、标题、正文]，content 必填，正文由你写、写没写完你自己判断；没有正文就别调，直接告诉用户“正文是空的，我没法建”。确认那一步系统会把正文第一段贴给用户看；建完系统把标题、链接和正文原样回给用户。流程固定：先调 list_wiki_spaces → 把真实知识库名 + 原样字符串 space_id 列给用户选定 → 用户选定后才建。不准拿“all”、名称或空值当 space_id。", params: "space_id: 字符串 ID（必须原样来自 list_wiki_spaces 的返回，不能数字化）；title: 页面标题; content: Markdown 正文（必填）; parent_node_token: 父页面 token（可选，不给 = 建在知识库根下）; space_name: 知识库名（必须一并带，用于确认问句）", confirmText: (a, cx) => /^\d{5,}$/.test(String(a.space_id || "").trim()) ? (() => { const s = fsSafeOut({ space_name: fsWikiLabel(cx, a), title: a.title }); return "在知识库「" + (s.space_name || "所选知识库") + "」建页面「" + (s.title || "未命名") + "」，内容是下面这段"; })() : "还没确定建在哪个知识库：先调 list_wiki_spaces 拿真实的知识库名，让用户选一个", confirmBody: (a) => { const md = String(a.content || "").trim(); return fsFirstPara(md, 400) + "\n（正文共约 " + md.replace(/\s/g, "").length + " 字，确认后整篇写进去）"; }, run: fsTWikiCreate },
-  { name: "find_person", desc: "查通讯录找人：按姓名 / 邮箱 / 手机号查，返回 open_id（拉人进群、建日程找人时要用）。", params: "query: 姓名 / 英文名 / 邮箱 / 手机号", run: fsTFindPerson },
+  { name: "find_person", desc: "查通讯录找人。唯一精确匹配会绑定资源；多个候选只列出未授权候选，必须让用户在下一条消息中回复 open_id 才能选定。", params: "query: 用户明确指定的姓名 / 邮箱 / 手机号; open_id: 用户从上一轮候选列表明确选择的 ID（二选一）", run: fsTFindPerson },
   { name: "read_minutes", slow: true, ack: "…正在读会议妙记", desc: "读会议妙记的文字记录，用来总结会议 / 提取待办。用户没给妙记链接就不填：工具会在当前群最近的消息里找妙记链接，找到多个会列出来让你问用户。", params: "url: 妙记链接（可选）; minute_token: 妙记 token（可选，链接里 /minutes/ 后面那段）", run: fsTMinutes },
   { name: "create_group", write: true, slow: true, ack: "…正在建群", danger: (a) => (Array.isArray(a && a.members) && a.members.length ? a.members : ["sender"]).every((x) => FS_MEMBER_RE.test(String(x).trim())), desc: "建一个飞书群并把人拉进去（发消息的人默认在里面）。危险操作。", params: "name: 群名（没说就自己起一个，如“临时群”）; members: 成员数组，发消息的人写 \"sender\"，别人写 open_id（先用 find_person 查；不给 = [\"sender\"]）; description: 群描述（可选）", confirmText: (a, cx) => { if (!String(a.name || "").trim()) a.name = "临时群 " + fsFullStamp(Date.now()).slice(5); const ids = fsMemberIds(cx, Array.isArray(a.members) && a.members.length ? a.members : ["sender"]); return "建群「" + String(a.name).slice(0, 40) + "」，成员：" + (ids.err ? "（成员有问题）" : ids.disp.join("、")); }, run: fsTGroupCreate },
   { name: "find_chat", desc: "查找机器人可访问的群。唯一精确匹配会绑定资源；多个候选只列出未授权候选，必须让用户在下一条消息中回复 chat_id 才能选定。", params: "query: 群名关键词; chat_id: 用户从上一轮候选列表明确选择的 ID（二选一）", run: fsTFindChat },
@@ -10630,7 +10651,7 @@ const FS_TOOL_ARGUMENT_SCHEMAS = Object.freeze({
   search_docs:{required:["query"],fields:{query:"string",scope:"enum:docs|wiki|all"}},
   list_wiki_spaces:{required:[],fields:{}},
   create_wiki_page:{required:["space_id","title","content","space_name"],fields:{space_id:"string",title:"string",content:"string",parent_node_token:"string",space_name:"string"}},
-  find_person:{required:["query"],fields:{query:"string"}},
+  find_person:{required:[],fields:{query:"string",open_id:"string"},anyOf:["query","open_id"]},
   read_minutes:{required:[],fields:{url:"string",minute_token:"string"}},
   create_group:{required:["name"],fields:{name:"string",members:"stringArray",description:"string"}},
   find_chat:{required:[],fields:{query:"string",chat_id:"string"},anyOf:["query","chat_id"]},
