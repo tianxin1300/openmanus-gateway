@@ -347,3 +347,17 @@ The UI copy also now accurately explains that Gemini CLI Google-account OAuth ca
 ### Z.ai / GLM implementation hold — 2026-12-06
 
 Z.ai Standard API Additional Terms grant downstream application integration but separately prohibit any employment for decision-making activities. This may conflict with AgentOS planning, tool selection, orchestration and review. Keep Z.ai disabled and unimplemented until written clarification/authorization expressly covers these agentic uses. No Z.ai provider code or UI is enabled in the current branch. Official OpenAPI lacks GET /models; any future chat-probe verification may incur charges and must require explicit consent. Coding Plan keys/endpoints remain separate. See `PROVIDER-AUTH-CAPABILITY-MATRIX.md`.
+
+### Superseding exact-SHA verification snapshot — 2026-12-06
+
+This snapshot supersedes older Google/Cerebras code-test references above; historical runs remain historical evidence.
+
+- **Code/test SHA:** `2766aa5e17a151f50ee239eb91d923b15c0a1121`.
+- **Actions Run:** [47578983456](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47578983456) — overall SUCCESS; run head SHA exactly matches the code/test SHA.
+- **L1:** 915 tests passed, 0 failed. The complete impact-selected L1 set ran; PACC-G0-050/051/052/053/054/055/056/057/058/059 and PACC-UI-010 passed.
+- **L2:** NOT REQUIRED by the impact plan; do not count as passed.
+- **L3:** PASS. GitHub branch/PR lifecycle E2E and Workbench merge transaction GitHub API E2E passed. Logs show disposable branches/PRs and merge refs cleaned; concurrent-base CAS protection passed; main SHA remained unchanged.
+- **L4:** SKIPPED by impact selection; no browser/device/real Cloudflare Preview acceptance is claimed.
+- **Installation freeze:** SUCCESS; no dependencies or browsers installed.
+- After this run, four commits changed only `ACCEPTANCE.md`, `DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md`, `PROJECT-MEMORY.md`, and this implementation record (+26 lines, no deletions). Compare `2766aa5...` → current PR head `2d457d20f26fdaea729adb1d7bcc3fdc73ef0050` confirms only these four Markdown files changed; `worker.js`, frontend and tests are unchanged. The docs-only head itself has not received a separate Actions run.
+- **Acceptance boundary:** Google Gemini CLI OAuth remains prohibited; Gemini Developer API Key remains supported; Vertex AI user ADC remains Local-Runtime-only. Cerebras adapter remains code/Mock accepted only, with no live account request. OpenAI SIWC Local Runtime, Meta written authorization, real Provider credentials, and full G0 acceptance remain open. PR #721 remains Draft; no main merge or production deployment.
