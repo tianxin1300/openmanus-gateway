@@ -74,3 +74,8 @@ SIWC authorization, refresh/revocation, model listing and Responses SSE transpor
 ## Exact SIWC validation
 
 Source/test SHA `b53911d2f43328706e185fe9835b83fcf2e267a1`, Run #47584334193: L1 70/70 selected tests PASS across six files; L2 NOT REQUIRED; L3 PASS for GitHub lifecycle and Workbench merge transaction; L4 SKIPPED; installation freeze SUCCESS. L3 confirmed main unchanged and cleaned all disposable E2E refs. Local Runtime remains not end-to-end usable until CLI/process lifecycle, AgentOS task bridge, Vertex ADC, installation and device/real-account acceptance close.
+
+
+## Local CLI
+
+`provider-local-runtime/cli.cjs` provides a secure interactive entry point: `init`, `accounts`, `login`, `models`, `responses` and `logout`. The passphrase is read from a TTY without echo; argv/environment passphrases are rejected. The authorization URL must be opened on the same machine as the loopback callback. CLI test contract PLR-CLI-001..007 passed in Run #47584690427 (L1 57/57; L2 NOT REQUIRED; L3 not required for this local-only change).
