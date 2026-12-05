@@ -49,3 +49,13 @@ test('PACC-UI-005: profile settings actually mounts the ProviderAccount and serv
   const profile = frontend.slice(frontend.indexOf('if (view === "profile")'), frontend.indexOf('} else if (view === "code-preferences")'));
   assert.match(profile, /renderProviderAccountSettings\(box\)/);
 });
+
+
+test('PACC-UI-006: local grant expiry is explicit and rotation clears prior verification before re-verifying', () => {
+  assert.match(source, /datetime-local/);
+  assert.match(source, /expires_at: expiryInput\.value \? new Date\(expiryInput\.value\)\.toISOString\(\) : null/);
+  assert.match(source, /\/rotate/);
+  assert.match(source, /新 API Key/);
+  assert.match(source, /rotateInput\.value = ""/);
+  assert.match(source, /旧模型授权已清除/);
+});

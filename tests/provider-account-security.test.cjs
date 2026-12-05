@@ -640,3 +640,35 @@ test('PACC-G0-028: Cron automation token cannot override its server-side Provide
   assert.equal((await call({ fallback_account_ids: [otherId] })).code, 'SERVICE_FALLBACK_BINDING_MISMATCH');
   assert.equal((await call({ agent_id: 'other-agent' })).code, 'SERVICE_AGENT_IDENTITY_MISMATCH');
 });
+
+
+test('PACC-G0-030: expired local grant is rejected before any Provider verification network request', async () => {
+  let fetchCalls = 0;
+  const api = load(async () => { fetchCalls++; return new Response(JSON.stringify({ data: [{ id: 'm' }] }), { status: 200 }); });
+  const KV = makeKv(), env = envFor(KV);
+  const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+  const id = created.body.account.account_id;
+  const raw = JSON.parse(KV.values.get(api.providerAccountPrefix('user-a') + id));
+  raw.auth_grant.expires_at = '2020-01-01T00:00:00.000Z';
+  await KV.put(api.providerAccountPrefix('user-a') + id, JSON.stringify(raw));
+  const result = await api.providerVerifyAccount(env, 'user-a', id);
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'ACCOUNT_GRANT_EXPIRED');
+  assert.equal(fetchCalls, 0, 'expired grant must not trigger outbound Provider verification');
+});
+
+test('PACC-G0-031: credential rotation validates and updates local grant expiry without activating the account', async () => {
+  const api = load(), KV = makeKv(), env = envFor(KV);
+  const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+  const id = created.body.account.account_id;
+  const before = KV.values.get(api.providerCredentialStorageKey('user-a', id));
+  const invalid = await api.providerCredentialRotate(env, 'user-a', id, { api_key: 'sk-new-test-123456789012345', expires_at: '2020-01-01T00:00:00.000Z' });
+  assert.equal(invalid.ok, false); assert.equal(invalid.code, 'GRANT_EXPIRY_INVALID');
+  assert.equal(KV.values.get(api.providerCredentialStorageKey('user-a', id)), before);
+  const expiry = new Date(Date.now() + 86400000).toISOString();
+  const rotated = await api.providerCredentialRotate(env, 'user-a', id, { api_key: 'sk-new-test-123456789012345', expires_at: expiry });
+  assert.equal(rotated.ok, true); assert.equal(rotated.account.expires_at, expiry);
+  assert.equal(rotated.account.status, 'unverified');
+  assert.equal(rotated.account.auth_grant.status, 'registered');
+  assert.equal((await api.providerCredentialLoad(env, 'user-a', id)).ok, false);
+});
