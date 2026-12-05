@@ -502,7 +502,7 @@ test('FSP-040: find_person requires user-sourced exact identity selection before
   const personEnd = worker.indexOf('\nasync function fsFindChat', personStart);
   assert.ok(personStart >= 0 && personEnd > personStart);
   const sandbox = {
-    String, Array, Map, Date, Promise, Math, encodeURIComponent,
+    String, Array, Map, Set, Date, Promise, Math, encodeURIComponent,
     FS_NOFS: 'no Feishu',
     feishuHasEnv: () => true,
     fsKws: q => [String(q).toLowerCase()],
