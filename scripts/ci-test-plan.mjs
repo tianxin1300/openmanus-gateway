@@ -33,6 +33,12 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
     fullNodeFallback(reason || "missing-or-empty-diff");
   } else {
     for (const file of [...changed].sort()) {
+      // Markdown is non-executable context. Ignore it when a runtime change
+      // also exists so documentation cannot force an unnecessary full-suite
+      // fallback and erase the L1/L2 split. Docs-only diffs still hit the
+      // empty-selection fallback below and run the full Node suite.
+      if (file.toLowerCase().endsWith(".md")) continue;
+
       if (file.startsWith("tests/")) {
         if (file.endsWith(".test.cjs") && tests.includes(file)) l1.add(file);
         const base = file.split("/").pop();
