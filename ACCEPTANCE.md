@@ -50,15 +50,15 @@
 | Provider 官方 API-key 认证适配 | 九个 Provider 的明确 adapter/header/probe path | 当前仅 API Key；OAuth/订阅会话/CLI token 不支持 |
 | 账户归属与模型验证 | 服务端 Bearer owner、active/verified grant、provider probe 返回的模型 allowlist；Model Gateway 拒绝未验证模型 | PACC-G0-024、PACC-G1-026；scope/订阅权益仍不可 introspect |
 | Feishu 服务身份 | 复用 PR #389 open_id→user_id；Feishu Agent、内部问答与管理诊断加载 owner-scoped `feishu_agent` binding；无绑定默认拒绝 | PACC-G0-024/025、FEISHU-ADMIN-005；移动端服务绑定 UI 和真实 Feishu/Provider smoke 未完成 |
-| Cron Issue Agent | 先 GET 自己的 `cron_issue_agent` binding，再 POST account/model/task/agent/fallback 到 Model Gateway；缺绑定时不 claim Issue | PACC-G0-024/025、automation-token scope、code-mode-provider tests；真实 Cron secret/运行验收未执行 |
+| Cron Issue Agent | 先 GET 自己的 `cron_issue_agent` binding，再 POST account/model/task/agent/fallback 到 Model Gateway；Worker 每次请求重新验证绑定，拒绝请求体换绑 | PACC-G0-024/025/028、automation-token scope、code-mode-provider tests；真实 Cron secret/运行验收未执行 |
 | Dify/n8n 服务身份 | `AGENT_TOOL_KEY` 是固定 `AGENT_USER` 的 tool-only principal；不能调用 `/v1/chat/completions` 或 `/api/agent/chat` | DIFY-BOUNDARY-014；Dify LLM 在外部 Dify runtime，`DIFY_APP_KEY` 仍为共享集成密钥，动态最终用户→ProviderAccount 授权未实现 |
 | Connector | `/api/connectors/*` 是用户 Bearer 作用域的数据/工具接口；Dify tool key 与 Cron token 不能冒充 connector 用户 | DIFY-BOUNDARY-014；未发现独立 Connector 模型服务身份；未来任何模型调用必须显式绑定 ProviderAccount |
 | 旧模型路由与媒体入口 | `tryAllFree()` 无账户上下文 fail-closed；图像生成/转写在账户检查后返回 501；HF TTS fallback 移除，Edge TTS 作为独立工具保留 | PACC-G1-017/027；图像与转写 ProviderAccount adapter 尚未实现 |
 | Web/Workbench 主要模型入口 | `/api/chat`、`/v1/chat/completions`、`/api/code`、`/api/code/complete`、`/api/file/ai`、`/api/translate`、定时任务和 codeLLM 使用账户感知路径 | PACC-G1-012/014/015/026；不得把 fail-closed 的媒体入口记作已支持 |
 | OAuth 与 Provider 权限/订阅范围 | 未实现 | 不得将模型列表可读等同于 scope/订阅权限已验证 |
 
-**最新精确 SHA 验收：** 代码/测试 SHA `a3d9d48f6ffd27efd9dca45346dd1dfa70aee7d8`，test-project Run `47560581212`。
-- L1：**873/873 PASS**，0 fail、0 skipped；Secret Canary PASS。
+**最新精确 SHA 验收：** 代码/测试 SHA `20c7a57d6e1ade163bd727ca28aa4e58e844e289`，test-project Run `47561106934`。
+- L1：**874/874 PASS**，0 fail、0 skipped；Secret Canary PASS。
 - L2：影响分析判定 **NOT REQUIRED**，不伪记为 PASS。
 - L3：**PASS**；GitHub lifecycle 与 Workbench merge transaction E2E 均通过；临时分支/PR 清理成功，main SHA 未变化，CAS 竞争提交未被覆盖。
 - L4：**SKIPPED**；没有运行浏览器/设备矩阵或隔离 Pages Preview。
