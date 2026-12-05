@@ -2719,3 +2719,8 @@ The item remains OPEN. Do not enable screenshot execution, add provider fallback
 - Gateway DNS/HTTP policy: created, inactive, TLS off, not effective; do not cite as a security control.
 - Workbench hard-constraint item 3 remains OPEN overall; this change does not close the complete tool-policy audit.
 - No main merge, PR merge, Worker/Pages deployment, Cloudflare account mutation, or production deployment occurred.
+
+### Scope clarification — not yet a blanket transport for every Worker fetch
+- The new `rpEgressFetch()` boundary currently covers arbitrary URL reads and search-source retrieval. It does **not** yet intercept every fixed-provider API request, model-provider request, Feishu/map connector call, or internal Durable Object service fetch in `worker.js`; these retain their existing dedicated call paths.
+- Therefore this is a verified Worker URL-read security boundary, **not yet proof that every Worker outbound connection uses one universal transport**. A full outbound consolidation must preserve provider-specific authentication safely while applying fixed host allowlists, TLS/443, redirect policy and DNS/IP controls; it must not forward caller-supplied secrets.
+- The production EGRESS resolver/transport is not attached. Tests use controlled doubles and verify that the transport receives the validated `resolvedAddresses` snapshot. Until a real adapter demonstrably pins connections to that snapshot, runtime egress remains unavailable and fail-closed.
