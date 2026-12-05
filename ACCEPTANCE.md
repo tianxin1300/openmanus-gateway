@@ -2021,3 +2021,18 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - **安全测试：** 正常绑定/解绑、多账户选择、无授权调用、伪造账户归属、跨用户/租户访问、撤销后调用、刷新失败、额度耗尽、fallback 绕过、账户信息泄露和审计秘密扫描。
 - **审计要求：** AG-01/03/04/05/09/10 记录账户绑定、授权生命周期、Provider/account/grant 引用、模型调用、路由原因、额度/费用归属、fallback、拒绝和撤销；绝不记录 Token/API Key/Cookie/密码/私钥。
 - **核销规则：** 本契约不改变 Workbench 十项硬约束、Workbench 14/17 项、AgentOS UCK、Audit Core 十模块/十二领域分母。只有代码、针对性测试、当前 SHA、Actions/Runtime 证据及对应独立审核均通过，才能把实现状态从 GAP_NOT_VERIFIED 推进到 VERIFIED；文档同步本身不核销代码缺口。
+
+
+## 2026-12-06 — ProviderAccount / Model Gateway / AI Team first integrated code slice
+
+Acceptance contract: `PACC-G0/G1-20261206`. Implementation evidence is tracked in `PROVIDER-ACCOUNT-G0-IMPLEMENTATION.md` and tests `tests/provider-account-security.test.cjs`.
+
+Implemented in the isolated feature branch:
+- ProviderAccount create/list/revoke/verify/credential-rotate with server-derived owner and optional locally enforced grant expiry.
+- AES-GCM versioned Credential Store, no plaintext fallback, same-user isolation and re-verification after rotation.
+- Explicit account-aware calls in `/api/chat` and `/v1/chat/completions`; explicit selection never falls back to Worker-shared provider keys.
+- Provider adapters for OpenAI-compatible APIs, Anthropic Messages and Google GenerateContent; provider models-list verification.
+- Explicit same-user fallback list (maximum three accounts), per-call cost ceiling when model pricing is configured, and token/timeout caps.
+- Three-provider Planner/Executor/Reviewer synchronous handoff and user-scoped account/model/task audit events.
+
+Not accepted yet: provider OAuth/refresh/provider-side revocation, provider scope introspection, complete migration of every internal model path, race-safe aggregate quota/billing, durable Team task queue/recovery/cancel/approval, cryptographic audit ledger/Audit Core integration, UI, and live provider/production validation. This implementation slice does not close the overall G0/G1 acceptance contract.
