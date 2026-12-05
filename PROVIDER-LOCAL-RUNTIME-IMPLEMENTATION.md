@@ -36,20 +36,20 @@ The first slice deliberately implements only a local encrypted credential vault:
 
 This foundation is not yet an executable Provider Local Runtime. The following remain separate implementation and acceptance items:
 
-1. SIWC OIDC discovery, PKCE, dynamic client registration, loopback callback/state/nonce validation, ID-token signature/audience/issuer verification and initial local credential linking are implemented separately in `PROVIDER-SIWC-LOCAL-AUTH.md`; refresh-token rotation and revocation remain OPEN.
+1. SIWC OIDC discovery, PKCE, dynamic client registration, loopback callback/state/nonce validation, ID-token verification, serialized refresh rotation and revocation/sign-out are implemented separately in `PROVIDER-SIWC-LOCAL-AUTH.md`.
 2. Google ADC discovery and refresh using supported Google credential flows; service-account/WIF is a separate principal and must not be silently treated as user ADC.
-3. Provider-specific local transports (OpenAI eligible Responses API Plan Usage and Vertex AI), request eligibility checks, model capability mapping, timeout/cancellation and usage reporting.
+3. OpenAI eligible Responses API Plan Usage transport, model listing and SSE completion/error handling are implemented separately in `PROVIDER-SIWC-LOCAL-AUTH.md`; Vertex AI local transport, timeout/cancellation and usage reporting remain OPEN.
 4. A loopback-only or private-network runtime control plane with authenticated pairing, origin/CSRF protection, replay-resistant request IDs and strict task/account binding.
 5. The outbound user-controlled Runtime ↔ cloud AgentOS task bridge, including owner binding, consent, expiry, bounded polling, cancellation, idempotency, checkpoint/recovery and audit correlation.
 6. Runtime installation/update/signature, process supervision, secure unlock UX, backup/recovery and real-device acceptance.
 
-The vault slice itself performs no provider network request. The stacked SIWC auth slice adds only the official OAuth authorization/token exchange and JWKS verification; it does not add Responses inference, refresh/revocation, browser session import, cloud persistence, Worker routes, UI login buttons or production configuration. No real provider credential is used by tests. The vault is a storage primitive only; the next code slice must build a runtime execution boundary on top of it rather than exposing `get()` over an unauthenticated HTTP endpoint.
+The vault slice itself performs no provider network request. The stacked SIWC slice adds official OAuth authorization/token exchange, JWKS verification, serialized token refresh, revocation, model listing and Responses SSE transport; it still does not add browser session import, cloud persistence, Worker routes, UI login buttons or production configuration. No real provider credential is used by tests. The vault is a storage primitive only; the next code slice must build a runtime execution boundary on top of it rather than exposing `get()` over an unauthenticated HTTP endpoint.
 
 
 ## Exact-head validation — 2026-12-06
 
 - Validated PR head SHA: `9c089b1fa6939b43254ea562b00a77001c757925`.
-- `test-project` Run [47581851433](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47581851433): L1 **923/923 PASS**, 0 failures, 0 skipped; PLR-VAULT-001..010 all passed. L2 **NOT REQUIRED**. Installation-freeze status job SUCCESS.
+- `test-project` Run [47581851433](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47581851433): L1 **923/923 PASS**, 0 failures, 0 skipped; PLR-VAULT-001..011 all passed. L2 **NOT REQUIRED**. Installation-freeze status job SUCCESS.
 - L3 **PASS**: GitHub branch/PR lifecycle E2E and Workbench merge transaction E2E passed. Logs confirmed disposable branches and PR #967 were closed/cleaned, merge transaction history and two-parent commit were correct, non-fast-forward CAS conflict preserved the competing commit, and `main` SHA remained unchanged.
 - L4 **SKIPPED**: no browser/device matrix or isolated Preview was selected for this module-only change.
 - This is vault unit/contract and repository GitHub lifecycle evidence. It does not prove a running Local Runtime, real SIWC/Vertex authentication, real provider requests, Cloudflare Runtime, or device acceptance. PR #953 remains Draft; no main merge or production deployment.
