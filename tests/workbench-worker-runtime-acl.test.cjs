@@ -94,6 +94,12 @@ test('TSP-050: actual Worker fetch enforces owner/default-deny/grant/revoke and 
     assert.equal(data.has(expiredPendingKey), true, 'read-only status lookup must not delete expired KV pending records');
     assert.equal(githubCalls, 2, 'read-only status lookup must not call GitHub to delete the expired branch');
 
+    const guestConfirm = await call('/api/code/confirm', 'guest-token', 'POST', {
+      yes: true, repo: 'owner/app', pending_id: 'pending-1', version: 1,
+      project: 'app', operation_id: 'guest-confirm-1', task_id: 'task-1'
+    });
+    assert.equal(guestConfirm.status, 403, 'read ACL does not authorize confirmation or writes');
+
     const guestGrantAttempt = await call('/api/code/repo-acl', 'guest-token', 'PUT', {
       user: 'guest-2', repo: 'owner/app', permission: 'read'
     });
@@ -109,6 +115,11 @@ test('TSP-050: actual Worker fetch enforces owner/default-deny/grant/revoke and 
     const unavailable = await call('/api/code/file?repo=owner%2Fapp&path=README.md&ref=main', 'guest-token');
     assert.equal(unavailable.status, 503, 'ACL KV read failure is not treated as an absent grant');
     assert.equal(githubCalls, 2, 'ACL KV outage must fail closed before GitHub I/O');
+    const confirmUnavailable = await call('/api/code/confirm', 'guest-token', 'POST', {
+      yes: true, repo: 'owner/app', pending_id: 'pending-1', version: 1,
+      project: 'app', operation_id: 'guest-confirm-2', task_id: 'task-1'
+    });
+    assert.equal(confirmUnavailable.status, 503, 'confirm route must preserve ACL KV outage status');
   } finally {
     globalThis.fetch = originalFetch;
   }
