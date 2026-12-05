@@ -2169,3 +2169,6 @@ Not accepted yet: provider OAuth/refresh/provider-side revocation, provider scop
 - Existing API Key create/verify/chat paths must remain unchanged.
 - Future SIWC implementation acceptance additionally requires PKCE/state/nonce, OIDC issuer/audience/signature/expiry validation, dynamic client registration, per-user/workspace/client and stable host binding, local-only protected token persistence, refresh/revocation, user-controlled runtime execution, cross-user/background-trigger denial, no pooling/transfer/resale, and an eligible Responses API contract.
 - Paid/remote-hosted Plan Usage remains blocked pending applicable OpenAI approval/eligibility. Identity-only SIWC is a separate possible path and must not imply Plan Usage.
+
+
+- PACC-UI-009: settings must disclose official ChatGPT SIWC as a parallel but not-yet-implemented path, distinguish identity-only from optional Plan Usage, and state that Plan Usage tokens belong in a user-controlled local/self-hosted runtime rather than the cloud Worker. This is informational UI, not an implemented sign-in flow.
