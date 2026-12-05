@@ -559,3 +559,17 @@ This snapshot supersedes older Google/Cerebras code-test references above; histo
 - **Installation freeze:** SUCCESS; no dependencies or browsers installed.
 - Subsequent commits after this run are documentation-only. The compare from code/test SHA `2766aa5...` to the current PR head shows changes only in `ACCEPTANCE.md`, `DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md`, `PROJECT-MEMORY.md`, and `PROVIDER-ACCOUNT-G0-IMPLEMENTATION.md`; `worker.js`, frontend and tests are unchanged. The latest docs-only head itself has not received a separate Actions run.
 - **Acceptance boundary:** Google Gemini CLI OAuth remains prohibited; Gemini Developer API Key remains supported; Vertex AI user ADC remains Local-Runtime-only. Cerebras adapter remains code/Mock accepted only, with no live account request. OpenAI SIWC Local Runtime, Meta written authorization, real Provider credentials, and full G0 acceptance remain open. PR #721 remains Draft; no main merge or production deployment.
+
+### Superseding exact-SHA verification snapshot — 2026-12-06
+
+This snapshot supersedes the earlier `2766aa5...` verification snapshot for the current ProviderAccount code.
+
+- **Code/test SHA:** `527f3682712a6aec4831d00e4cc9eccc334b87e1`.
+- **Actions Run:** [47579368661](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47579368661) — overall SUCCESS; run head SHA exactly matches the code/test SHA.
+- **L1:** 915 tests passed, 0 failed. PACC-G0-050/051/052/053/054/055/056/057/058/059 and PACC-UI-010 passed.
+- **L2:** NOT REQUIRED by impact selection.
+- **L3:** PASS. GitHub lifecycle and Workbench merge transaction GitHub API E2E passed; disposable refs were cleaned, concurrent-base CAS protection passed, and main SHA remained unchanged.
+- **L4:** SKIPPED by impact selection; no browser/device/real Cloudflare preview acceptance is claimed.
+- **Installation freeze:** SUCCESS; no dependencies/browsers installed.
+- Subsequent commits are documentation-only. The compare from this code/test SHA to the current PR head shows changes only in the Provider authorization matrix and acceptance/handoff/memory records; `worker.js`, frontend and tests are unchanged. The docs-only head itself has not received a separate Actions run.
+- **Acceptance boundary:** Google Gemini CLI OAuth remains prohibited; Gemini Developer API Key remains supported; Vertex AI user ADC remains Local-Runtime-only. Cerebras has API-Key adapter code and Mock verification only; no live account request. OpenAI SIWC Local Runtime, Meta written authorization, Z.ai agentic-terms clarification, Perplexity/Together/Fireworks/Moonshot hosted-BYOK terms clarification, real Provider credentials and full G0 acceptance remain open. PR #721 remains Draft; no main merge or production deployment.
