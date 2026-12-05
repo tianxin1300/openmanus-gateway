@@ -486,4 +486,4 @@ UEAP 不另造事件系统；所有动作写入第 3 节 Audit Event Schema，�
 - **AG-09 系统配置与治理**：账户默认路由、模型白名单、预算/额度阈值、自动回退规则和 Provider adapter 配置变更。
 - **AG-10 审计完整性**：审计查询和导出受独立授权；绝不记录 OAuth Token、API Key、密码、Cookie、refresh token、私钥或原始 Authorization header。
 
-事件 Schema 可增加非秘密字段 provider_id、provider_account_ref、auth_grant_ref、auth_mode、credential_ref、billing_owner_ref、routing_reason、fallback_from_account_ref。字段必须是服务端解析/生成的引用，不能信任客户端提交的 account/user 字段；credential_ref 不得可反查秘密值。审计记录账户切换、授权拒绝、额度耗尽、授权失效和 fallback 结果，确保能够回答“谁的哪个账户，在何种授权下，被哪个 Agent 用于哪次模型调用”。
+事件 Schema 可增加非秘密字段 provider_id、provider_account_ref、auth_grant_ref、auth_mode、credential_ref、billing_owner_ref、routing_reason、fallback_from_account_ref。Provider Credential Store 必须强制加密、支持密钥版本与轮换；密钥缺失/解密失败时 fail-closed，绝不回退明文。现有 Feishu fsUSeal() 的可选加密模式不满足该要求，不可直接复用。字段必须是服务端解析/生成的引用，不能信任客户端提交的 account/user 字段；credential_ref 不得可反查秘密值。审计记录账户切换、授权拒绝、额度耗尽、授权失效和 fallback 结果，确保能够回答“谁的哪个账户，在何种授权下，被哪个 Agent 用于哪次模型调用”。
