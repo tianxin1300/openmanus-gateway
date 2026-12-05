@@ -44,12 +44,12 @@
 
 ## ProviderAccount G0 第二批执行状态（2026-12-06）
 
-- PR #679 是 ProviderAccount 第一批基础实现，Draft、未合并；PR #721 是 G0 第二批 Draft，base 为 `feat/provider-account-g0-20261206`。PR #721 当前代码/测试 SHA：`a3d9d48f6ffd27efd9dca45346dd1dfa70aee7d8`，Run `47560581212`。
+- PR #679 是 ProviderAccount 第一批基础实现，Draft、未合并；PR #721 是 G0 第二批 Draft，base 为 `feat/provider-account-g0-20261206`。PR #721 当前代码/测试 SHA：`20c7a57d6e1ade163bd727ca28aa4e58e844e289`，Run `47561106934`。
 - 已实现 owner-scoped service binding API：`/api/provider-account-bindings/feishu_agent` 与 `/api/provider-account-bindings/cron_issue_agent`。PUT/GET/DELETE 均由 Bearer 用户确定 owner；只存 account ID/model/fallback ID，不存凭据；绑定时验证账户归属、active/verified 状态及模型必须来自 Provider 验证模型列表；fallback 最多三个、同 owner、同模型。写入/撤销带审计 intent/result，审计失败尝试回滚。
-- Feishu 复用已合并 PR #389 的 open_id→user_id 映射；`fsAgentRun`、内部 `fsAsk` 和管理诊断均加载 `feishu_agent` 绑定，无绑定即拒绝。Cron Issue Agent 先读取自己的 `cron_issue_agent` 绑定，再发带 account/model/task/agent/fallback 的 Model Gateway 请求；缺绑定时在 claim Issue 前退出。自动化令牌只允许 GET 自身 Cron 绑定和 POST `/v1/chat/completions`，不能写绑定、读其他 service 或调用工具。
+- Feishu 复用已合并 PR #389 的 open_id→user_id 映射；`fsAgentRun`、内部 `fsAsk` 和管理诊断均加载 `feishu_agent` 绑定，无绑定即拒绝。Cron Issue Agent 先读取自己的 `cron_issue_agent` 绑定，再发带 account/model/task/agent/fallback 的 Model Gateway 请求；缺绑定时在 claim Issue 前退出。Worker 在每次 `omcron_` 模型请求中重新验证 account/model/fallback/agent/task 与服务端绑定一致，防止请求体换绑。自动化令牌只允许 GET 自身 Cron 绑定和 POST `/v1/chat/completions`，不能写绑定、读其他 service 或调用工具。
 - Provider 验证现在保存模型 allowlist，Model Gateway 拒绝未在验证列表中的模型；credential rotation 清空旧模型列表并要求重新验证。旧 image generation/transcription 不再使用 Pollinations/HF/OpenRouter/Groq 环境级模型密钥：两者在账户/模型检查后明确返回 501，直到 ProviderAccount 图像/音频适配器实现；HF TTS 回退已移除，Edge TTS 仅保留为独立非 ProviderAccount 语音工具。
 - Dify/n8n 的 `AGENT_TOOL_KEY` 是固定 `AGENT_USER` 工具服务身份，只能调用受限工具/cron 路由，不能调用 `/v1/chat/completions` 或 `/api/agent/chat`。Dify 的 LLM 执行仍发生在外部 Dify runtime 并使用 `DIFY_APP_KEY`；动态 Dify 最终用户→ProviderAccount 授权尚未实现，不能算已迁移。Connector API 是普通用户 Bearer 作用域的数据/工具路由；没有发现独立 Connector 模型服务身份，服务 key/Cron token 不能冒充 connector 用户。
-- 当前精确验收：L1 **873/873 PASS**，0 fail/0 skipped；Secret Canary PASS；L2 **NOT REQUIRED**；L3 GitHub lifecycle + Workbench merge transaction **PASS**；L4 **SKIPPED**。Run `47560581212`。未运行浏览器/设备矩阵或隔离 Pages Preview，未调用真实 Provider 用户凭据。
+- 当前精确验收：L1 **874/874 PASS**，0 fail/0 skipped；Secret Canary PASS；L2 **NOT REQUIRED**；L3 GitHub lifecycle + Workbench merge transaction **PASS**；L4 **SKIPPED**。Run `47561106934`。未运行浏览器/设备矩阵或隔离 Pages Preview，未调用真实 Provider 用户凭据。
 - PR #721 仍为 Draft、未合并 main、未部署生产、未修改 Cloudflare 资源。G0 第二批仍未整体核销；OAuth/scope/订阅权益、Dify 动态用户绑定、图像/转写适配器、移动端账户/服务绑定 UI、真实 Provider smoke 仍开放。权威实现与测试明细见 `PROVIDER-ACCOUNT-G0-IMPLEMENTATION.md`；Workbench 第三项工具策略审计仍独立 OPEN。
 
 ## 项目与协作约定
