@@ -9916,7 +9916,7 @@ async function fsTFindPerson(cx, a) {
   const arr = [...hits.values()], eText = [...new Set(errs)].slice(0, 2).join("；");
   if (!arr.length) return { ok: false, text: "没找到叫「" + q + "」的人（看了 " + ids.length + " 个部门、" + scanned + " 个人" + (trunc ? "，没查完" : "") + "）。不要编。" + (eText ? "\n备注：" + eText + "（常见原因：应用没开通通讯录权限，或应用的“通讯录权限范围”不含这些人 / 部门）" : "\n可能是应用的通讯录权限范围不含他，或名字写法不同（试试英文名 / 邮箱）。") };
   const exact = arr.filter((x) => [x.u.name, x.u.en_name, x.u.nickname, x.u.email, x.u.enterprise_email].some((v) => String(v || "").trim().toLowerCase() === q.toLowerCase()));
-  if (exact.length === 1) {
+  if (exact.length === 1 && !trunc && !errs.length) {
     const x = exact[0], name = String(x.u.name || x.u.en_name || q);
     return { ok: true, policyResources: [{ kind: "feishu_user", token: String(x.u.open_id), type: "open_id", name, selected: true }], text: "唯一精确匹配联系人：\n" + fmt(x.u, x.dept) };
   }
@@ -9925,7 +9925,7 @@ async function fsTFindPerson(cx, a) {
 async function fsFindChat(env, q) {
   const r = await fsApi(env, "GET", "/open-apis/im/v1/chats/search?user_id_type=open_id&page_size=20&query=" + encodeURIComponent(q));
   if (!r.ok) return { ok: false, err: fsApiErr(r) };
-  return { ok: true, items: ((r.data && r.data.items) || []).map((x) => ({ chat_id: String(x.chat_id || ""), name: String(x.name || "") })) };
+  return { ok: true, has_more: !!(r.data && r.data.has_more), items: ((r.data && r.data.items) || []).map((x) => ({ chat_id: String(x.chat_id || ""), name: String(x.name || "") })) };
 }
 async function fsTFindChat(cx, a) {
   if (!feishuHasEnv(cx.env)) return { ok: false, text: FS_NOFS };
@@ -9949,7 +9949,7 @@ async function fsTFindChat(cx, a) {
   const items = (found.items || []).filter((x) => x && /^oc_[A-Za-z0-9]+$/.test(String(x.chat_id || ""))).slice(0, 8);
   if (!items.length) return { ok: false, text: "没有找到机器人可访问的匹配群。不要猜群 ID。" };
   const exact = items.filter((x) => String(x.name || "").trim().toLowerCase() === q.toLowerCase());
-  if (exact.length === 1) {
+  if (exact.length === 1 && !found.has_more) {
     const item = exact[0];
     return {
       ok: true,
