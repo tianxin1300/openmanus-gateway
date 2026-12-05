@@ -311,7 +311,7 @@ P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 - Provider：品牌/服务提供方；ProviderAccount：某个聚合体用户绑定的该 Provider 账户；AuthGrant：该账户授予聚合体的特定授权；CredentialRef：凭据保管系统中的非秘密引用；Model：账户授权范围内可调用的模型；Agent：承担角色与任务的执行主体；Runtime：模型或 Agent 实际运行环境。
 - 一个用户可绑定多个品牌、同品牌多个账户；账户归属必须绑定已认证的聚合体 user/tenant，不能由请求体 user_id/account_id 指定或覆盖。
 - Agent 调用必须显式选择一个当前有效且属于当前用户/租户的 ProviderAccount/AuthGrant，并校验模型能力、授权 scope、账户状态、额度/预算与策略；不得因某账户失败而静默借用其他用户或未授权账户。
-- 凭据只存受控 Secret/Credential Store；数据库、UEAP、审计和日志仅保存随机/稳定引用、授权元数据和脱敏摘要，不保存 Token、API Key、密码、Cookie、浏览器会话或私钥。
+- 凭据只存受控 Secret/Credential Store；数据库、UEAP、审计和日志仅保存随机/稳定引用、授权元数据和脱敏摘要，不保存 Token、API Key、密码、Cookie、浏览器会话或私钥。凭据必须强制加密；加密密钥缺失、密文损坏或密钥版本未知时 fail-closed，禁止任何明文 fallback。现有 Feishu fsUSeal() 在 FEISHU_TOKEN_KEY 缺失时会回退明文，不得直接复用作 AI 凭据存储。
 
 ### 16.2 官方授权模式矩阵
 分别适配并逐 Provider 记录官方支持状态：OAuth/授权 API、官方 API Key、官方 CLI/订阅认证、本地用户自托管 Runtime。网页订阅权益不自动授予第三方 API 权限；只有供应商明确支持且条款允许的 OAuth/CLI 路径才可使用对应订阅权益。不得抓取或复用网页 Cookie/会话令牌，不绕过登录、验证码、订阅或访问控制。每个适配器需有授权范围、计费主体、额度查询能力、过期/刷新/撤销机制、服务条款链接与故障语义。
