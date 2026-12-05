@@ -42,7 +42,7 @@ function decodeBase64(value, expectedBytes, code) {
 
 function validateCredential(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw fail('LOCAL_CREDENTIAL_INVALID');
-  const allowed = new Set(['id', 'provider', 'auth_mode', 'subject', 'scopes', 'access_token', 'refresh_token', 'expires_at']);
+  const allowed = new Set(['id', 'provider', 'auth_mode', 'subject', 'scopes', 'access_token', 'refresh_token', 'expires_at', 'client_id', 'id_token', 'ext_agent_host_id', 'issuer', 'email', 'token_type']);
   if (Object.keys(input).some(key => !allowed.has(key))) throw fail('LOCAL_CREDENTIAL_FIELD_UNSUPPORTED');
   const id = String(input.id || '');
   const provider = String(input.provider || '').toLowerCase();
@@ -59,6 +59,7 @@ function validateCredential(input) {
       input.scopes.some(scope => typeof scope !== 'string' || !scope || scope.length > 256) ||
       new Set(input.scopes).size !== input.scopes.length) throw fail('LOCAL_SCOPES_INVALID');
 
+  let siwcMetadata = {};
   if (provider === 'openai') {
     const scopes = new Set(input.scopes);
     if (!scopes.has('openid')) throw fail('SIWC_IDENTITY_SCOPE_REQUIRED');
@@ -68,9 +69,26 @@ function validateCredential(input) {
     if ([...scopes].some(scope => !OPENAI_IDENTITY_SCOPES.has(scope) && !OPENAI_PLAN_SCOPES.has(scope))) {
       throw fail('SIWC_SCOPE_UNSUPPORTED');
     }
+    const clientId = String(input.client_id || '');
+    const idToken = String(input.id_token || '');
+    const hostId = String(input.ext_agent_host_id || '');
+    if (!/^oaiapp_[A-Za-z0-9_-]{8,160}$/.test(clientId)) throw fail('SIWC_ISSUED_CLIENT_ID_REQUIRED');
+    if (idToken.length < 100 || idToken.length > 32768 || idToken.split('.').length !== 3) throw fail('SIWC_ID_TOKEN_INVALID');
+    if (!/^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(hostId)) throw fail('SIWC_HOST_ID_INVALID');
+    if (input.issuer !== 'https://auth.openai.com') throw fail('SIWC_ISSUER_INVALID');
+    if (input.token_type !== 'Bearer') throw fail('SIWC_TOKEN_TYPE_INVALID');
+    if (typeof input.subject !== 'string' || !input.subject || input.subject.length > 256) throw fail('SIWC_SUBJECT_REQUIRED');
+    if (input.email != null && (typeof input.email !== 'string' || input.email.length > 320)) throw fail('SIWC_EMAIL_INVALID');
+    siwcMetadata = {
+      client_id: clientId, id_token: idToken, ext_agent_host_id: hostId,
+      issuer: input.issuer, email: input.email || null, token_type: input.token_type
+    };
   }
   if (provider === 'google' && !input.scopes.includes('https://www.googleapis.com/auth/cloud-platform')) {
     throw fail('VERTEX_ADC_CLOUD_PLATFORM_SCOPE_REQUIRED');
+  }
+  if (provider === 'google' && ['client_id', 'id_token', 'ext_agent_host_id', 'issuer', 'email', 'token_type'].some(key => input[key] != null)) {
+    throw fail('VERTEX_ADC_SIWC_FIELD_UNSUPPORTED');
   }
 
   let expiresAt = null;
@@ -85,7 +103,8 @@ function validateCredential(input) {
     scopes: [...input.scopes].sort(),
     access_token: input.access_token,
     refresh_token: input.refresh_token || null,
-    expires_at: expiresAt
+    expires_at: expiresAt,
+    ...siwcMetadata
   };
 }
 
@@ -95,6 +114,11 @@ function publicCredential(record) {
     provider: record.provider,
     auth_mode: record.auth_mode,
     subject: record.subject,
+    email: record.email || null,
+    client_id: record.client_id || null,
+    ext_agent_host_id: record.ext_agent_host_id || null,
+    issuer: record.issuer || null,
+    token_type: record.token_type || null,
     scopes: [...record.scopes],
     expires_at: record.expires_at,
     created_at: record.created_at,
@@ -212,13 +236,13 @@ class ProviderLocalVault {
     if (raw == null) {
       this.salt = crypto.randomBytes(16);
       this.key = deriveKey(passphrase, this.salt);
-      this.document = { schema_version: FORMAT_VERSION, credentials: {} };
+      this.document = { schema_version: FORMAT_VERSION, host_id: null, credentials: {} };
     } else {
       let envelope;
       try { envelope = JSON.parse(raw); } catch { throw fail('LOCAL_VAULT_ENVELOPE_INVALID'); }
       this.salt = decodeBase64(envelope.salt, 16, 'LOCAL_VAULT_ENVELOPE_INVALID');
       const key = deriveKey(passphrase, this.salt);
-      try { this.document = decryptDocument(envelope, key); }
+      try { this.document = decryptDocument(envelope, key); if (!Object.hasOwn(this.document, 'host_id')) this.document.host_id = null; }
       catch (error) { key.fill(0); throw error.code ? error : fail('LOCAL_VAULT_UNLOCK_FAILED'); }
       this.key = key;
     }
@@ -230,6 +254,15 @@ class ProviderLocalVault {
     if (this.closed || !this.key || !this.document) throw fail('LOCAL_VAULT_LOCKED');
   }
 
+  async getOrCreateHostId() {
+    this.assertUnlocked();
+    if (this.document.host_id) return this.document.host_id;
+    this.document.host_id = 'urn:uuid:' + crypto.randomUUID();
+    try { await this.persist(); }
+    catch (error) { this.document.host_id = null; throw error; }
+    return this.document.host_id;
+  }
+
   async persist() {
     this.assertUnlocked();
     const envelope = encryptDocument(this.document, this.key, this.salt);
@@ -239,7 +272,19 @@ class ProviderLocalVault {
   async put(input) {
     this.assertUnlocked();
     const record = validateCredential(input);
+    if (record.provider === 'openai') {
+      const hostId = await this.getOrCreateHostId();
+      if (record.ext_agent_host_id !== hostId) throw fail('LOCAL_HOST_ID_MISMATCH');
+    }
     const previous = this.document.credentials[record.id];
+    if (previous && (
+      previous.provider !== record.provider ||
+      previous.auth_mode !== record.auth_mode ||
+      previous.subject !== record.subject ||
+      JSON.stringify(previous.scopes) !== JSON.stringify(record.scopes) ||
+      (previous.client_id || null) !== (record.client_id || null) ||
+      (previous.ext_agent_host_id || null) !== (record.ext_agent_host_id || null)
+    )) throw fail('LOCAL_CREDENTIAL_IDENTITY_IMMUTABLE');
     const now = new Date().toISOString();
     this.document.credentials[record.id] = {
       ...record,
