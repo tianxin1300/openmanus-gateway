@@ -4155,7 +4155,7 @@ async function providerVerifyAccount(env,user,id){
   if(!record||record.status==="revoked"||(record.auth_grant&&record.auth_grant.status==="revoked"))return{ok:false,status:404,code:"ACCOUNT_NOT_FOUND"};
   if(record.auth_grant && record.auth_grant.expires_at && Date.parse(record.auth_grant.expires_at)<=Date.now())return{ok:false,status:403,code:"ACCOUNT_GRANT_EXPIRED"};
   if(!cfg||!adapter||record.auth_mode!==adapter.auth_mode)return{ok:false,status:400,code:"PROVIDER_VERIFICATION_UNSUPPORTED"};
-  let key;try{const sealed=await env.KV.get(providerCredentialStorageKey(user,id));if(!sealed)throw Error();key=await providerCredentialOpen(env,{user,account_id:id,provider:record.provider},sealed);}catch{return{ok:false,status:503,code:"CREDENTIAL_UNAVAILABLE"};}
+  let key,sealed;try{sealed=await env.KV.get(providerCredentialStorageKey(user,id));if(!sealed)throw Error();key=await providerCredentialOpen(env,{user,account_id:id,provider:record.provider},sealed);}catch{return{ok:false,status:503,code:"CREDENTIAL_UNAVAILABLE"};}
   try{
     let models=[];
     if(cfg.kind==="anthropic"){const x=await providerJson(cfg.base+adapter.verification_path,{headers:providerHeaders(record.provider,key)});models=(x.data||[]).map(v=>v.id).filter(Boolean);}
@@ -4163,8 +4163,11 @@ async function providerVerifyAccount(env,user,id){
     else{const x=await providerJson(cfg.base+adapter.verification_path,{headers:providerHeaders(record.provider,key)});models=(x.data||[]).map(v=>v.id).filter(Boolean);}
     if(!models.length)return{ok:false,status:502,code:"PROVIDER_NO_MODELS"};
     const now=new Date().toISOString();
-    if(record.auth_grant && record.auth_grant.expires_at && Date.parse(record.auth_grant.expires_at)<=Date.now())return{ok:false,status:403,code:"ACCOUNT_GRANT_EXPIRED"};
-    const verified={...record,status:"verified",verification_status:"verified",verified_at:now,updated_at:now,
+    let latest,currentSealed;try{latest=await providerOwnedRecord(env,user,id);currentSealed=await env.KV.get(providerCredentialStorageKey(user,id));}catch{return{ok:false,status:503,code:"ACCOUNT_STATE_RECHECK_FAILED"};}
+    if(!latest||latest.status==="revoked"||(latest.auth_grant&&latest.auth_grant.status==="revoked"))return{ok:false,status:409,code:"ACCOUNT_REVOKED_DURING_VERIFICATION"};
+    if(latest.updated_at!==record.updated_at||currentSealed!==sealed)return{ok:false,status:409,code:"ACCOUNT_CHANGED_DURING_VERIFICATION"};
+    if(latest.auth_grant&&latest.auth_grant.expires_at&&Date.parse(latest.auth_grant.expires_at)<=Date.now())return{ok:false,status:403,code:"ACCOUNT_GRANT_EXPIRED"};
+    const verified={...latest,status:"verified",verification_status:"verified",verified_at:now,updated_at:now,
       verified_capabilities:["models:list"],verified_models:models.slice(0,100),auth_grant:{...(record.auth_grant||{}),status:"active",activated_at:now,last_verified_at:now,scope_status:"provider_key_scope_not_introspectable",allowed_operations:["models:list"]}};
     const probe=await providerAuditAppend(env,user,{event_type:"provider_account.verification_probe_succeeded",account_id:id,provider:record.provider,auth_mode:record.auth_mode,capabilities:verified.verified_capabilities});
     await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(verified));
