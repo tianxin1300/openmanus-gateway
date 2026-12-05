@@ -129,3 +129,10 @@ Run 47384651827 on code/test SHA 1bb79749be402d4cab17a512ac4256078f405dce execut
 - This L3 result is GitHub lifecycle/Worker merge API evidence only. It is not Cloudflare isolated Worker runtime, DNS rebinding or Gateway/VPC egress evidence. L4 is not PASS.
 
 **Workbench hard-constraint item 3 remains OPEN.** Keep PR #399 Draft and unmerged. No production merge/deploy or Cloudflare resource mutation occurred.
+
+
+## 2026-12-05 planner refinement — mixed documentation/runtime changes
+
+- Markdown files are now treated as non-executable context when a diff also contains runtime changes. They no longer force the conservative full-suite fallback and erase a valid L1/L2 split. A documentation-only diff still reaches the empty-selection fallback and runs the full Node suite.
+- `wrangler.toml` changes select L1/L2 plus L3 runtime validation, but do not by themselves trigger the iPhone/iPad browser device matrix. Playwright/browser configuration changes still select L4. This prevents a Worker VPC binding/comment change from deploying an unrelated Pages UI preview.
+- Regression tests cover mixed Markdown + `worker.js` changes preserving L1/L2, documentation-only full-suite fallback, and Wrangler runtime config not triggering L4.
