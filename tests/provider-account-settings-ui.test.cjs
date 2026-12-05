@@ -69,6 +69,14 @@ test('PACC-UI-007: rotation outcome remains visible after refreshing account and
 });
 
 
+test('PACC-UI-009: settings distinguish official ChatGPT SIWC from API Key and disclose local-runtime boundary', () => {
+  assert.match(source, /OpenAI 官方 ChatGPT 登录（SIWC）是并行路径/);
+  assert.match(source, /身份登录与可选 Plan Usage 分开授权/);
+  assert.match(source, /用户控制的本地\/自托管 Runtime 持有/);
+  assert.match(source, /不能存入云端 Worker/);
+  assert.match(source, /当前仅实现官方 API Key/);
+});
+
 test('PACC-UI-008: image and audio controls use owner-scoped service bindings and capability-filtered models', () => {
   assert.match(source, /id: "image_generation"/);
   assert.match(source, /id: "audio_transcription"/);
