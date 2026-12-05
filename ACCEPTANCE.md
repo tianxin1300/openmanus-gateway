@@ -2360,3 +2360,11 @@ Branch `feat/provider-siwc-local-auth-20261206` is stacked on PR #953. It adds t
 - L3 is **NOT ACCEPTED**: GitHub Actions installation token HTTP 403, API core quota exhausted (5000/5000, remaining 0). Failure occurred before any E2E branch/PR mutation; Workbench transaction skipped. L4 SKIPPED.
 - Planner-only follow-up commit `7220444160500fe28d5572e2eb9626f5d0ebe1af`, Run #47583834248, passed focused L1; L3 correctly not required for that planner-only change.
 - Remaining: post-reset L3, stale disposable-ref cleanup, local CLI/lifecycle, AgentOS task bridge, Google ADC/Vertex local transport, installation and device/real-account acceptance. No main merge or production deployment.
+
+
+## SIWC Local Runtime — current L1/L3 evidence
+
+- Source/test SHA `b53911d2f43328706e185fe9835b83fcf2e267a1`, Run #47584334193: L1 **70/70 selected tests PASS** across six files; L2 NOT REQUIRED; L3 PASS; L4 SKIPPED; installation freeze SUCCESS.
+- L3 verified GitHub branch/PR lifecycle and Workbench merge transaction, closed disposable PR #988 unmerged, removed temporary refs, verified CAS conflict protection, and confirmed main SHA unchanged.
+- Stale refs from rate-limited runs were cleaned; only the intentional installation-freeze branch remains.
+- Remaining acceptance: CLI/process lifecycle, AgentOS task bridge, Google ADC/Vertex local transport, installation and real-account/device acceptance. No main merge or production deployment.
