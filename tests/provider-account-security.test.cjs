@@ -768,3 +768,20 @@ test('PACC-G0-036: multimodal service-binding API enforces provider-specific mod
   const validAudio = await data(await api.providerServiceBindingEndpoint(req('/api/provider-account-bindings/audio_transcription', 'PUT', 'token-a', { provider_account_id: groqId, provider_model: 'whisper-large-v3-turbo' }), env, new URL('https://worker.test/api/provider-account-bindings/audio_transcription')));
   assert.equal(validAudio.status, 200);
 });
+
+
+test('PACC-G0-037: unsupported audio MIME types are rejected before Provider HTTP dispatch', async () => {
+  let fetchCalls = 0;
+  const api = load(async () => { fetchCalls++; return new Response(JSON.stringify({ text: 'unexpected' }), { status: 200 }); });
+  const KV = makeKv(), env = envFor(KV);
+  const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'groq', api_key: 'gsk-test-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+  const id = created.body.account.account_id;
+  const raw = JSON.parse(KV.values.get(api.providerAccountPrefix('user-a') + id));
+  raw.status = 'verified'; raw.verification_status = 'verified'; raw.auth_grant.status = 'active'; raw.verified_models = ['whisper-large-v3-turbo'];
+  await KV.put(api.providerAccountPrefix('user-a') + id, JSON.stringify(raw));
+  const result = await api.providerAccountTranscribe(env, 'user-a', id, 'whisper-large-v3-turbo', new Blob(['not audio'], { type: 'application/octet-stream' }));
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 415);
+  assert.equal(result.code, 'AUDIO_FORMAT_UNSUPPORTED');
+  assert.equal(fetchCalls, 0);
+});
