@@ -59,6 +59,7 @@ function parseArgs(argv) {
 async function readSecret(label, input = process.stdin, output = process.stdout) {
   if (!input || !input.isTTY || typeof input.setRawMode !== 'function') throw cliFail('CLI_INTERACTIVE_TTY_REQUIRED');
   const previousRaw = Boolean(input.isRaw);
+  if (typeof input.setEncoding === 'function') input.setEncoding('utf8');
   output.write(label || 'Vault passphrase: ');
   input.setRawMode(true);
   input.resume();
@@ -80,7 +81,7 @@ async function readSecret(label, input = process.stdin, output = process.stdout)
           reject(cliFail('CLI_CANCELLED'));
           return;
         }
-        if (character === '\r' || character === '\n') {
+        if (character === '\r' || character === '\n' || character === '\u0004') {
           cleanup();
           if (!secret) reject(cliFail('CLI_PASSPHRASE_REQUIRED'));
           else resolve(secret);
@@ -208,6 +209,7 @@ async function runCli(options = {}) {
       return 0;
     }
     if (args.command === 'responses') {
+      if (stdin.isTTY) stdout.write('Enter your prompt, then press Ctrl+D to submit.\n');
       const input = await readInput(stdin);
       const run = deps.runSiwcResponses || runSiwcResponses;
       const result = await run({
