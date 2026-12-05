@@ -965,7 +965,7 @@ async function codeWorkbenchBranchCreate(env, user, body = {}) {
 }
 async function codeWorkbenchBranchDiff(env, user, repo) {
   const current = await codeWorkbenchBranchCurrent(env, user, repo, { readOnly: true });
-  if (!current.ok || !current.active) return { ok: false, msg: "当前项目没有活动临时分支" };
+  if (!current.ok || !current.active) return { ok: false, status: current.status || 409, msg: current.msg || "当前项目没有活动临时分支" };
   const taskId = codeTaskId(current.task_id);
   let taskRecord;
   try { taskRecord = await codeTaskLoad(env, user, repo, taskId); }
