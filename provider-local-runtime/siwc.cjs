@@ -344,7 +344,9 @@ async function completeSiwcAuthorization({ pending, vault, existingAccountId = n
     refresh_token: tokenSet.refresh_token || null,
     expires_at: new Date(now() + tokenSet.expires_in * 1000).toISOString()
   };
-  const saved = await vault.put(record);
+  const saved = typeof vault.withAccountLock === 'function'
+    ? await vault.withAccountLock(record.id, () => vault.put(record))
+    : await vault.put(record);
   return { account: saved, plan_usage_enabled: hasPlan };
 }
 
