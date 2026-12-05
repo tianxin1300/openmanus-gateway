@@ -8,7 +8,7 @@ test('TSP-050: actual Worker fetch enforces owner/default-deny/grant/revoke and 
     ['token:owner-token', 'owner'],
     ['token:guest-token', 'guest']
   ]);
-  let failAclRead = false;
+  let failAclRead = false, kvPuts = 0, kvDeletes = 0;
   const kvReads = [];
   const kv = {
     async get(key, type) {
@@ -18,8 +18,8 @@ test('TSP-050: actual Worker fetch enforces owner/default-deny/grant/revoke and 
       if (value == null) return null;
       return type === 'json' ? JSON.parse(String(value)) : value;
     },
-    async put(key, value) { data.set(String(key), String(value)); },
-    async delete(key) { data.delete(String(key)); },
+    async put(key, value) { kvPuts++; data.set(String(key), String(value)); },
+    async delete(key) { kvDeletes++; data.delete(String(key)); },
     async list({ prefix = '' } = {}) {
       return { keys: [...data.keys()].filter(key => key.startsWith(prefix)).map(name => ({ name })) };
     }
@@ -75,6 +75,22 @@ test('TSP-050: actual Worker fetch enforces owner/default-deny/grant/revoke and 
     assert.equal(guestAllowed.status, 200);
     assert.equal((await guestAllowed.json()).content, 'hello');
     assert.equal(githubCalls, 2);
+
+    // Legacy branch metadata must not be auto-linked, deleted or preview-refreshed by read-only routes.
+    const legacyBranchKey = 'code:workbench-branch:guest:owner/app';
+    data.set(legacyBranchKey, JSON.stringify({
+      repo: 'owner/app', project: 'App', branch: 'code/legacy-guest',
+      baseBranch: 'main', baseCommit: 'a'.repeat(40), status: 'active',
+      preview_request_id: 'preview-pending-guest', preview_status: 'pending', preview_mode: 'pages'
+    }));
+    const putsBeforeLegacyRead = kvPuts, deletesBeforeLegacyRead = kvDeletes;
+    const guestBranchCurrent = await call('/api/code/branch/current?repo=owner%2Fapp', 'guest-token');
+    assert.equal(guestBranchCurrent.status, 409, 'legacy branch state without a task binding is not auto-repaired for read-only users');
+    const guestBranchDiff = await call('/api/code/branch/diff?repo=owner%2Fapp', 'guest-token');
+    assert.equal(guestBranchDiff.status, 409, 'branch diff does not trigger legacy branch repair');
+    assert.equal(kvPuts, putsBeforeLegacyRead, 'read-only branch inspection must not create task records or refresh preview state');
+    assert.equal(kvDeletes, deletesBeforeLegacyRead, 'read-only branch inspection must not delete stale branch metadata');
+    assert.equal(githubCalls, 2, 'legacy read-only branch inspection must not issue GitHub requests');
 
     // A read-only ACL may inspect its own pending view, but the legacy KV fallback
     // must not turn an expired read into a destructive GitHub branch deletion.
