@@ -36,25 +36,25 @@ Required Worker configuration (not applied to production by this branch):
 
 **Implementation PR:** #721 (Draft, stacked on #679)  
 **Code branch:** feat/provider-g0-gateway-guard-20261206  
-**Latest implementation commit before documentation update:** 52d9a782c7cb817a4a2cc59a500b49e0624a2b2d  
+**Latest code/test SHA:** a3d9d48f6ffd27efd9dca45346dd1dfa70aee7d8 (test-project Run `47560581212`). Documentation-only commits follow this code/test SHA.  
 **Acceptance:** OPEN; do not merge to main or deploy.
 
 - Added explicit provider auth adapter metadata for the nine currently supported providers. This batch enables only official API-key authentication: OpenAI/OpenRouter/Groq/NVIDIA/DeepSeek/Mistral/xAI use Bearer auth; Anthropic uses x-api-key plus anthropic-version; Google uses x-goog-api-key. Each adapter declares its provider model-list verification path and protocol family.
 - OAuth, consumer subscription login, browser cookies, and CLI session token reuse are deliberately unsupported; no provider may be marked connected by guessing or accepting an undocumented credential form.
 - Added a shared server-side route context resolver. It derives the user only from the authenticated Bearer token, requires an explicit provider_account_id, loads the account under that user namespace, and requires verified/active/unexpired authorization before model dispatch.
-- /api/chat now requires that route context and sends Agent model decisions through Model Gateway. /v1/chat/completions routes standard completions through Model Gateway; tool/Dify/code-mode payloads not yet migrated are rejected rather than sent to shared environment keys.
+- /api/chat and /v1/chat/completions require the authenticated user's explicit verified ProviderAccount. Feishu Agent calls additionally resolve the existing open_id→user_id mapping and a user-owned `feishu_agent` service binding. Cron Issue Agent resolves its owner-scoped `cron_issue_agent` binding before claiming an Issue. Dify tool service calls and connector routes remain separate, constrained tool/data paths; they cannot silently become Model Gateway callers.
 - /api/code, /api/code/complete, /api/file/ai, /api/translate, and scheduled-task creation/update require the same verified account context. codeLLM() no longer reads OpenRouter/Groq/NVIDIA environment key pools: it requires explicit user/account/model context and delegates to Model Gateway. Aggregate/Riva translation model fallbacks also delegate to Model Gateway; they no longer use shared OpenRouter/Groq/NVIDIA environment keys. Scheduled tasks persist only the account ID/model/fallback IDs and execute under the task owner identity; legacy tasks without a valid binding fail closed. The Workbench code-generation, completion, and auto-repair calls now carry the selected account/model; pending repair state persists only the non-secret account ID/model/fallback IDs, never the credential.
 - Fallback remains explicit and bounded to three account IDs; Model Gateway independently verifies each candidate under the same user.
 - New tests: PACC-G0-022/023, PACC-G1-012, account-aware codeLLM contract, and updated P2-AUTO-002 repair-context assertion.
 
-**Important remaining gaps (not accepted):** Feishu agent and Feishu tool orchestration are now fail-closed (no ProviderAccount identity binding exists yet); Dify/connector service flows, other tryAllFree() callers, transcription/image-generation services, other automation service-principal routing, and Cron Issue Agent still need a separate entrypoint inventory and explicit policy. This PR does not claim every internal service model call has been migrated. The legacy /debug model probes are disabled; /api/debug/llmprobe is account-aware. The legacy Groq tool router returns no result instead of using GROQ_KEYS. The generic tryAllFree() dispatcher now has a server-derived ProviderAccount-only fast path and returns null without explicit user/account/model context; its old environment-key rotation body is unreachable. /v1 tool/Dify/code-mode is intentionally rejected until its account-aware execution path is implemented. OAuth and provider-side scope/entitlement introspection remain unsupported. No real provider credentials were called by tests.
+**Remaining gaps (not accepted):** Dify's `DIFY_APP_KEY` remains an external Dify-app integration; its LLM execution happens inside Dify and is not a user-owned ProviderAccount call through this Worker. `AGENT_TOOL_KEY` remains a fixed `AGENT_USER` tool-only principal and is denied on `/v1/chat/completions` and `/api/agent/chat`; dynamic Dify end-user→ProviderAccount delegation is not implemented. `/api/connectors/*` remains user-Bearer-scoped data/tool functionality; no separate Connector model service principal exists in this code path, and the Dify tool key/Cron token cannot impersonate a connector user. Image generation and transcription now fail closed (501 after identity/account checks) until ProviderAccount image/audio adapters exist; Edge TTS remains a separate non-ProviderAccount utility and the shared HF TTS fallback was removed. These paths are not counted as migrated model support. OAuth, provider-side scope/entitlement introspection and subscription rights remain unsupported. No real provider credentials were called by tests.
 
-**Latest exact-SHA validation:** code/test SHA `d8c92c81189255ea40aeab605ad8790bd0a3b8f1`, test-project Run `47557442503`.
-- L1: **866/866 PASS**, 0 fail, 0 skipped; Secret Canary passed.
-- L2: **NOT REQUIRED** by the impact plan for this exact diff; it is not counted as passed.
+**Latest exact-SHA validation:** code/test SHA `a3d9d48f6ffd27efd9dca45346dd1dfa70aee7d8`, test-project Run `47560581212`.
+- L1: **873/873 PASS**, 0 fail, 0 skipped; Secret Canary passed.
+- L2: **NOT REQUIRED** by the impact plan; it is not counted as passed.
 - L3: **PASS** — GitHub lifecycle E2E and Workbench merge transaction E2E passed. Disposable branches/PRs were created and cleaned; main SHA remained unchanged. The merge transaction verified two-parent merge/history persistence and rejected a competing non-fast-forward CAS update without overwriting it.
 - L4: **SKIPPED** — no browser/device matrix or isolated Pages Preview was run.
-- No real Provider credentials were called. Vendor connection verification is mocked; real credential smoke tests and OAuth/scope/entitlement introspection remain unverified.
+- No real Provider credentials were called. Provider connection verification uses mocked HTTP responses; real credential smoke tests and OAuth/scope/entitlement introspection remain unverified.
 - PR #721 remains Draft, stacked on PR #679; no merge to main, no production deployment, and no Cloudflare resource mutation.
 
 ### G1 — Account-aware Model Gateway
@@ -66,7 +66,7 @@ Required Worker configuration (not applied to production by this branch):
 - Fallback is opt-in, accepts at most three candidate account IDs, and each candidate is independently loaded under the same authenticated user. Cross-user fallback is impossible through these APIs.
 - Output-token caps and per-call `max_cost_usd` preflight are supported when an operator-supplied `PROVIDER_MODEL_PRICING_JSON` has the model's `input_per_million` and `output_per_million`. Missing pricing fails closed when a monetary cap is requested. Actual provider usage and calculated cost are recorded when available.
 
-**Known limits:** cost enforcement is per call, not a transactional daily/monthly quota. Pricing is operator-configured and must be kept current; absent pricing is recorded as unknown. KV does not provide atomic quota reservations, so this slice does not claim race-safe aggregate spend caps. The core /api/chat, /v1/chat/completions, /api/code, /api/code/complete, /api/file/ai, /api/translate, and scheduled-task model entrypoints now fail closed without an authenticated, verified ProviderAccount. codeLLM() no longer routes through environment-level provider keys. Remaining Feishu/Dify/connector/translation/automation service entrypoints are still under inventory and are not yet accepted as migrated.
+**Known limits:** cost enforcement is per call, not a transactional daily/monthly quota. Pricing is operator-configured and must be kept current; absent pricing is recorded as unknown. KV does not provide atomic quota reservations, so this slice does not claim race-safe aggregate spend caps. Core chat/code/file/translation/scheduled-task routes require verified ProviderAccounts. Feishu and Cron now consume explicit service bindings; Dify's external LLM runtime remains outside Model Gateway, while its tool key is tool-only. Connector routes remain user-token-scoped data tools. Image generation and transcription are deliberately unavailable until account-aware adapters are implemented; Edge TTS is an independent utility, not a Provider model route.
 
 ### G1 — Cross-provider AI Team
 
@@ -89,19 +89,22 @@ Required Worker configuration (not applied to production by this branch):
 
 ## Targeted test coverage
 
-- PACC-G0-001..018: AES-GCM/AAD, keyring failures/rotation, plaintext non-disclosure, server-owned identity, Bearer-only auth, cross-user isolation, persistence failures, revocation ordering, unverified/expired account denial, weak key rejection, orphan cleanup reporting, account cap, repository build, actual Worker auth rejection of service/cron tokens, grant expiry and credential rotation.
-- PACC-G1-001..009: provider verification success/failure, account-aware model invocation and audit/cost, cross-user invocation denial, three-provider Planner/Executor/Reviewer handoffs, same-provider and cross-user Team denial, pricing fail-closed and per-call cap, bounded same-user fallback, and explicit account-route bypass guard.
+- PACC-G0-001..025: AES-GCM/AAD, keyring failures/rotation, plaintext non-disclosure, server-owned identity, Bearer-only auth, cross-user isolation, persistence failures, revocation ordering, unverified/expired account denial, weak key rejection, orphan cleanup reporting, account cap, service-binding ownership/model verification/revocation, Feishu/Cron binding context and automation-token scope.
+- PACC-G1-001..027: provider verification success/failure, verified-model allowlist, account-aware model invocation and audit/cost, cross-user invocation denial, three-provider Planner/Executor/Reviewer handoffs, bounded same-user fallback, image/transcription environment-key bypass denial and shared HF TTS fallback removal.
+- DIFY-BOUNDARY-014: Dify/n8n tool service cannot enter Model Gateway; Connector routes remain authenticated-user scoped.
+- Tests use mocked KV and mocked provider HTTP responses. They do not prove live provider credentials, production secret wiring, real provider pricing, OAuth consent, or Cloudflare consistency/quotas.
 - Tests use mocked KV and mocked provider HTTP responses. They do not prove live provider credentials, production secret wiring, real provider pricing, OAuth consent, or Cloudflare consistency/quotas.
 
 ## Explicitly unclosed acceptance items
 
 1. Official provider-by-provider OAuth/API-key/CLI/Runtime capability and terms matrix, including provider-side scope and revocation semantics.
 2. OAuth consent, refresh token rotation, expiry introspection, provider-side revoke, and supported subscription/CLI authentication where officially permitted.
-3. All internal model invocation paths migrated to account-aware routing; no legacy environment-key bypass where account routing is required.
-4. Atomic account quota reservations, durable monetary budgets, provider pricing source maintenance and account-level billing reconciliation.
-5. Durable AI Team task state, queue, cancellation, pause/resume, retries, approvals, recovery and parallelism.
-6. Cryptographically verifiable audit chain and integration with existing Audit Core/UEAP schema, retention and export authorization.
-7. User-facing account/authorization/Team/audit UI and mobile-first lifecycle UX.
-8. Real provider smoke tests and deployment/secret validation at a separately authorized stage.
+3. Dify user-owned app-account integration and dynamic final-user→service-principal→ProviderAccount delegation; Dify's current external LLM runtime is not governed by this Model Gateway.
+4. ProviderAccount image-generation and transcription adapters; these endpoints currently fail closed rather than use shared environment keys.
+5. Atomic account quota reservations, durable monetary budgets, provider pricing source maintenance and account-level billing reconciliation.
+6. Durable AI Team task state, queue, cancellation, pause/resume, retries, approvals, recovery and parallelism.
+7. Cryptographically verifiable audit chain and integration with existing Audit Core/UEAP schema, retention and export authorization.
+8. User-facing account/authorization/Team/audit/service-binding UI and mobile-first lifecycle UX.
+9. Real provider smoke tests and deployment/secret validation at a separately authorized stage.
 
 Until these are implemented and independently evidenced, **ProviderAccount G0, Model Gateway G1, AI Team G1 and unified audit are not fully accepted**. Workbench hard-constraint item 3 remains independent and OPEN.
