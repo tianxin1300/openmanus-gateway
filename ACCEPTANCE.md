@@ -2156,7 +2156,7 @@ Not accepted yet: provider OAuth/refresh/provider-side revocation, provider scop
 - Explicitly reject a create request that specifies an unimplemented auth mode; `auth_mode=google_oauth` now returns `AUTH_MODE_NOT_IMPLEMENTED` instead of silently creating an API-Key account.
 - PACC-G0-050/051 PASS.
 - Exact code/test SHA: `a91bd9277a8f04a7ce0c15516805d693bca74cd1`; Actions Run [47570846792](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47570846792): L1 905/905 PASS, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED.
-- The provider matrix is research/discovery only. Google Gemini OAuth is documented but not implemented; OpenAI API WIF and Anthropic WIF are service-account paths not implemented here; Anthropic Claude.ai third-party credential/session reuse is prohibited. Other provider OAuth modes remain disabled until official support is verified.
+- The provider matrix is research/discovery only. Google Gemini Developer API Key is implemented; Gemini CLI Google-account OAuth is prohibited for third-party tools/services; Vertex AI ADC is a separate Local Runtime path and not implemented here. OpenAI API WIF and Anthropic WIF are service-account paths not implemented here; Anthropic Claude.ai third-party credential/session reuse is prohibited. Other provider OAuth modes remain disabled until official support is verified.
 - No OAuth credential was issued or stored; no live Provider credentials or Cloudflare resources were used. Overall G0 remains OPEN.
 
 
