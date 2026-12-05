@@ -169,3 +169,22 @@ H0 main 源码初查尚未发现 Team Orchestrator、团队任务状态或结构
 AI Team 路由每次必须选择当前用户授权的 ProviderAccount/AuthGrant；账户切换、额度归属、失败回退、授权失效和调用成本必须可追溯。回退仅允许在同一授权主体、策略许可的账户集合内有界执行。Planner/Executor/Reviewer 可以跨不同品牌账户协作，但共享上下文必须按项目/任务/资源 scope 最小化，不能转发私有会话历史或秘密。
 
 此节是 P1 接入矩阵和 P2 AI Team 的细化要求。ProviderAccount 生命周期、account-aware Model Gateway、跨品牌 handoff、AG-01/03 等审计均未因本路线图文字而完成；按 ACCEPTANCE.md 中 COG-PROVIDER-ACCOUNT-TEAM-20261206-001 的验收标准逐项核销。
+
+
+## Meta AI brand coverage and Meta Model API authorization boundary (2026-12-06)
+
+Meta AI is included in the supported-brand inventory, with two distinct products/paths:
+
+1. **Consumer Meta AI:** users access meta.ai and Meta apps with an existing Meta Account. Public official materials do not document a third-party OAuth grant for an external AgentOS to consume a user's Meta AI entitlement, saved history, or app session. Do not equate Facebook Login with Meta AI model authorization; do not collect passwords, scrape cookies, or reuse browser sessions.
+2. **Meta Model API:** Meta separately offers a developer API for designated Meta models (including Muse Spark). It uses a Meta/Managed Account plus billing and API key; it is not the consumer Meta AI login/subscription.
+3. **Terms gate:** Meta Model API Terms restrict key sharing and prohibit providing the Services/keys through a model aggregator, API gateway, proxy or similar service unless Meta expressly authorizes it in writing. Thus 聚合体 must not accept Meta Model API keys into the shared ProviderAccount/Gateway until written Meta authorization explicitly covers aggregator/gateway use.
+4. Meta's AUP restricts automated agents that evade oversight or safeguards; any future approved integration must retain user authorization and human oversight.
+
+**Current gap/status:** consumer Meta AI account connection and model access are not implemented; Meta Model API is officially documented but gated on written aggregator authorization. No Meta key/session is accepted by the current Gateway.
+
+Official sources:
+- https://ai.meta.com/meta-ai/assistant/
+- https://dev.meta.ai/help
+- https://dev.meta.ai/help/accounts-and-login/sign-up
+- https://dev.meta.ai/legal/terms-of-service
+- https://dev.meta.ai/legal/acceptable-use-policy
