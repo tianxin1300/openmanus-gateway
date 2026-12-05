@@ -2275,3 +2275,17 @@ The official Z.ai Additional Terms for API Services expressly permit downstream 
 - The official OpenAPI has no documented GET /models operation; a future chat-probe verification may incur charges and must require clear disclosure and explicit user confirmation.
 - Coding Plan credentials/endpoints are separate and are not the Standard API Key path.
 - Source: https://chat.z.ai/legal-agreement/terms-of-service (Terms last updated 2026-04-14, Additional Terms §1(f)(iv)); https://docs.z.ai/openapi.json.
+
+### Superseding exact-SHA verification snapshot — 2026-12-06
+
+This snapshot supersedes older Google/Cerebras code-test references above; historical runs remain historical evidence.
+
+- **Code/test SHA:** `2766aa5e17a151f50ee239eb91d923b15c0a1121`.
+- **Actions Run:** [47578983456](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47578983456) — overall SUCCESS; run head SHA exactly matches the code/test SHA.
+- **L1:** 915 tests passed, 0 failed. The complete impact-selected L1 set ran; PACC-G0-050/051/052/053/054/055/056/057/058/059 and PACC-UI-010 passed.
+- **L2:** NOT REQUIRED by the impact plan; do not count as passed.
+- **L3:** PASS. GitHub branch/PR lifecycle E2E and Workbench merge transaction GitHub API E2E passed. Logs show disposable branches/PRs and merge refs cleaned; concurrent-base CAS protection passed; main SHA remained unchanged.
+- **L4:** SKIPPED by impact selection; no browser/device/real Cloudflare Preview acceptance is claimed.
+- **Installation freeze:** SUCCESS; no dependencies or browsers installed.
+- After this run, four commits changed only `ACCEPTANCE.md`, `DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md`, `PROJECT-MEMORY.md`, and this implementation record (+26 lines, no deletions). Compare `2766aa5...` → current PR head `2d457d20f26fdaea729adb1d7bcc3fdc73ef0050` confirms only these four Markdown files changed; `worker.js`, frontend and tests are unchanged. The docs-only head itself has not received a separate Actions run.
+- **Acceptance boundary:** Google Gemini CLI OAuth remains prohibited; Gemini Developer API Key remains supported; Vertex AI user ADC remains Local-Runtime-only. Cerebras adapter remains code/Mock accepted only, with no live account request. OpenAI SIWC Local Runtime, Meta written authorization, real Provider credentials, and full G0 acceptance remain open. PR #721 remains Draft; no main merge or production deployment.
