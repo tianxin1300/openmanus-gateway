@@ -849,9 +849,10 @@ test('FSP-019: selected resource claims are persisted under the exact chat/princ
   assert.equal(cx.resourceRefs[0].selected, false, 'missing selected must persist as default-deny');
   await sandbox.remember(cx, [{ kind: 'drive_file', token: 'token-1', type: 'docx', selected: true }]);
   assert.equal(cx.resourceRefs[0].selected, true, 'only explicit server selection may persist as selected');
-  assert.equal(writes.length, 1);
-  assert.equal(writes[0].key, 'fsresources:web:user-1');
-  assert.equal(writes[0].value.refs[0].token, 'token-1');
+  assert.equal(writes.length, 2);
+  assert.equal(writes[1].key, 'fsresources:web:user-1');
+  assert.equal(writes[1].value.refs[0].token, 'token-1');
+  assert.equal(writes[1].value.refs[0].selected, true);
 });
 
 test('FSP-021: destructive approval executes only the exact persisted arguments under the same principal and task', async () => {
@@ -1743,4 +1744,28 @@ test('FSP-056: hyphenated Feishu open_id values are accepted only with a selecte
       invalid + ' must not authorize a group member'
     );
   }
+});
+
+test('FSP-057: legacy resource claims default-deny and only an exact unique current user selection promotes a candidate', async () => {
+  const getSource = sourceBetween('async function fsResourceGet(', '\nasync function fsResourceRemember');
+  const sandbox = {
+    FS_TASK_TTL: 1800000, Date, String, JSON, Array,
+    KV: { get: async () => ({ at: Date.now(), refs: [
+      { kind: 'drive_file', token: 'legacy-file', type: 'docx', name: 'Legacy.docx' },
+      { kind: 'drive_file', token: 'selected-file', type: 'docx', name: 'Selected.docx', selected: true }
+    ] }) }
+  };
+  vm.runInNewContext(getSource + '\nglobalThis.load = fsResourceGet;', sandbox);
+  const loaded = await sandbox.load({ KV: sandbox.KV }, 'resource-key');
+  assert.equal(loaded[0].selected, false, 'legacy records without selected must be normalized to false');
+  assert.equal(loaded[1].selected, true, 'only explicit true survives persistence');
+
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.name = 'read_drive_file'; tool.params = 'file_token: token; type: type';
+  cx.resourceRefs = [{ kind: 'drive_file', token: 'candidate-1', type: 'docx', name: 'Budget Plan.docx', selected: false }];
+  assert.equal(check(tool, { file_token: 'candidate-1', type: 'docx' }, cx).reason, 'drive_resource_not_selected_in_task');
+  cx.userText = 'Please read Budget Plan.docx';
+  assert.equal(check(tool, { file_token: 'candidate-1', type: 'docx' }, cx).ok, true, 'exact unique name in the current user message selects the server-returned candidate');
+  cx.resourceRefs.push({ kind: 'drive_file', token: 'candidate-2', type: 'docx', name: 'Budget Plan.docx', selected: false });
+  assert.equal(check(tool, { file_token: 'candidate-1', type: 'docx' }, cx).reason, 'drive_resource_not_selected_in_task', 'ambiguous duplicate names must not auto-select either candidate');
 });
