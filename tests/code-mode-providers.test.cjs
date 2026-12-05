@@ -67,8 +67,8 @@ function loadCodeClaimDO(deleteBranch) {
 
 function loadCodeRunnerDO(fetchImpl) {
   const start = workerSource.indexOf('export class CodeRunnerDO');
-  const end = workerSource.indexOf('export default WORKER_DEFAULT', start);
-  assert.ok(start >= 0 && end > start, 'CodeRunnerDO source must exist');
+  const end = workerSource.indexOf('export class ProviderAccountMutationDO', start);
+  assert.ok(start >= 0 && end > start, 'CodeRunnerDO source must exist and exclude later ProviderAccountMutationDO export');
   const classSource = workerSource.slice(start, end).replace(/^export /, '');
   const phaseStart = workerSource.indexOf('function codeTaskPhase(record) {');
   const phaseEnd = workerSource.indexOf('\nfunction codeTaskPhaseLabel', phaseStart);
