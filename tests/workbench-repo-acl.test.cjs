@@ -325,7 +325,7 @@ test('TSP-058: Workbench write routes preserve helper authorization and policy f
   ];
   for (const [path, method, status] of cases) {
     const start = worker.indexOf('if (path === "' + path + '" && request.method === "' + method + '")');
-    const end = worker.indexOf('\\n    if (path', start + 1);
+    const end = worker.indexOf('\n    if (path', start + 1);
     assert.ok(start >= 0 && end > start, 'route exists: ' + path + ' ' + method);
     assert.ok(worker.slice(start, end).includes(status), 'route preserves helper status: ' + path + ' ' + method);
   }
