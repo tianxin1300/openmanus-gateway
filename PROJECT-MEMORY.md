@@ -593,3 +593,12 @@ This snapshot supersedes the earlier `2766aa5...` verification snapshot for the 
 - L3 **PASS**: GitHub branch/PR lifecycle E2E and Workbench merge transaction E2E passed. Logs confirmed disposable branches and PR #967 were closed/cleaned, merge transaction history and two-parent commit were correct, non-fast-forward CAS conflict preserved the competing commit, and `main` SHA remained unchanged.
 - L4 **SKIPPED**: no browser/device matrix or isolated Preview was selected for this module-only change.
 - This is vault unit/contract and repository GitHub lifecycle evidence. It does not prove a running Local Runtime, real SIWC/Vertex authentication, real provider requests, Cloudflare Runtime, or device acceptance. PR #953 remains Draft; no main merge or production deployment.
+
+
+## SIWC local authorization flow — 2026-12-06
+
+- Follow-on branch: `feat/provider-siwc-local-auth-20261206`, stacked on `feat/provider-local-runtime-vault-20261206` / PR #953.
+- Added `provider-local-runtime/siwc.cjs`: first-time dynamic client registration (`dynamic_agent_client` → issued `oaiapp_...`), stable persisted `urn:uuid:` host ID, loopback-only `127.0.0.1` callback, state/nonce/PKCE S256, returning-account client ID + `id_token_hint`, exact redirect URI/token exchange, pinned OIDC discovery/JWKS, RS256/ES256 signature and issuer/audience/subject/expiry/nonce validation, explicit optional Plan Usage scopes, and local vault write only after verification.
+- Extended vault record for issued client ID, retained ID token, verified subject, host ID, issuer, email and token type; reauthorization can inspect expired credentials without using expired access tokens. SIWC registration/subject/client/host/scope identity is immutable on token updates.
+- Added `tests/provider-local-runtime-siwc.test.cjs` SIWC-LOCAL-001..009 and PLR-VAULT-009. Tests mock all OpenAI endpoints and use generated signing keys; no real user token/account used.
+- **Not yet accepted:** exact head Actions pending. Refresh rotation, revocation/sign-out, Responses API transport, SSE, model discovery, runtime CLI/lifecycle, AgentOS task bridge, Google ADC/Vertex local transport, installation and device E2E remain OPEN. No Worker/KV/DO route or cloud credential path added.
