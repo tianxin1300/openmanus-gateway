@@ -35,12 +35,12 @@ For rotation, add the new key version to the keyring and change the active versi
 
 ## Targeted test coverage
 
-tests/provider-account-security.test.cjs defines PACC-G0-001 through PACC-G0-015:
+tests/provider-account-security.test.cjs defines PACC-G0-001 through PACC-G0-016:
 
 - AES-GCM round-trip, AAD ownership/provider binding, ciphertext tamper rejection.
 - Missing/malformed/weak keyring rejection and key-version rotation behavior.
 - No plaintext credential persistence or API response disclosure.
-- Server-owned identity fields and Bearer-only authentication.
+- Server-owned identity fields, Bearer-only authentication, and actual Worker rejection of Agent service / cron tokens on ProviderAccount routes.
 - Cross-user list/delete isolation.
 - Metadata persistence failure, orphan-ciphertext cleanup reporting, and revoke/delete failure ordering.
 - Storage list failure fail-closed behavior.
