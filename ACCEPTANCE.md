@@ -2317,7 +2317,9 @@ The later PR #721 documentation head `e1515a4e714ba898260076ecbe909677a297a5ce` 
 Branch: `feat/provider-local-runtime-vault-20261206` (stacked on PR #721 branch `feat/provider-g0-gateway-guard-20261206`). Scope is intentionally limited to a local encrypted credential vault; it does not yet execute SIWC or Vertex AI requests.
 
 - Code: `provider-local-runtime/vault.cjs` — scrypt-derived in-memory key, AES-256-GCM authenticated encryption, local private directory/file handling, symlink and unsafe-file rejection, atomic persistence, metadata-only listing, expiry and delete semantics, explicit SIWC/Vertex ADC record allowlist.
-- Tests: `tests/provider-local-runtime-vault.test.cjs`, PLR-VAULT-001..007. Added test file is included by the existing `node --test tests/*.test.cjs` script; Actions impact selection must still be checked on the exact branch SHA.
+- Tests: `tests/provider-local-runtime-vault.test.cjs`, PLR-VAULT-001..008, including injected atomic-write failure rollback and symlink-parent path rejection. Added test file is included by the existing `node --test tests/*.test.cjs` script; Actions impact selection must still be checked on the exact branch SHA.
 - Security limits: JavaScript strings cannot be reliably zeroized; `close()` drops references and clears key buffers but does not claim guaranteed process-memory erasure. No HTTP endpoint exposes secret retrieval.
 - NOT IMPLEMENTED: SIWC OIDC/PKCE/token verification/refresh/revoke, Google ADC discovery/refresh, provider transports, runtime control plane/pairing, cloud task bridge, supervision/updates, device E2E and real provider calls.
 - No Worker/KV/DO changes, no API-key cloud storage changes, no new dependencies, no production deployment or main merge. Tests/Actions have not yet been run for this branch; do not mark PASS until exact-SHA evidence is inspected.
+
+- Follow-up commits: `4a11e1029c32dc8f1f68892e2b908af504becc23` (symlink-parent hardening) and `c113c5d8e9de71d94c7f2463087eb9e9f30bafcf` (atomic-write rollback regression). These changes require a new exact-head Actions run; the earlier 922/922 evidence applies only to SHA `41e7cdb136dd7b74cb8ed2518e61cf0e57fe01c6`.
