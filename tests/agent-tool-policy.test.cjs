@@ -99,7 +99,7 @@ test('TOOL-POLICY-005: slash-separated parameter aliases are all declared', () =
 test('TOOL-POLICY-006: full-width separators and explicit aliases are parsed', () => {
   const wiki = { name: 'create_wiki_page', params: 'space_id: id；title: title；content: body；parent_node_token: parent' };
   assert.equal(policyFor(wiki, { space_id: '12345', title: 'T', content: 'C', space_name: 'Knowledge Base' }).ok, true);
-  const group = { name: 'add_to_group', params: 'chat: group（或 chat_id: oc_ id）; members: ids' };
+  const group = { name: 'add_to_group', params: 'chat_id: selected group id; members: ids' };
   assert.equal(policyFor(group, { chat_id: 'oc_123', members: ['ou_123456'] }).ok, true);
 });
 
@@ -148,10 +148,10 @@ test('TOOL-POLICY-007: runtime executor blocks side effects for malformed and un
 
 
 test('TOOL-POLICY-008: real search_messages contract preserves chat_id as a valid alias', () => {
-  assert.match(worker, /name: "search_messages"[\s\S]{0,1200}params: "keyword:[^"]*chat \/ chat_id:/);
+  assert.match(worker, /name: "search_messages"[\s\S]{0,1200}params: "keyword:[^"]*chat_id:/);
   const tool = {
     name: 'search_messages',
-    params: 'keyword: search term; chat / chat_id: group name or group id; from / to: date range'
+    params: 'keyword: search term; chat_id: selected group id; from / to: date range'
   };
   assert.equal(policyFor(tool, { keyword: '报销', chat_id: 'oc_123' }).ok, true);
   assert.equal(policyFor(tool, { keyword: '报销', chat: '项目群' }).reason, 'unknown_args');
@@ -343,7 +343,7 @@ test('TOOL-SCHEMA-004: conditional and resource-bearing arguments cannot omit th
   const todo = { name: 'todo', params: 'action: add | list | done | delete | clear; text: content; id: id' };
   assert.equal(policyFor(todo, { action: 'add' }).reason, 'required_args_missing');
   assert.equal(policyFor(todo, { action: 'delete' }).reason, 'required_arg_group_missing');
-  const group = { name: 'add_to_group', params: 'chat: group or chat_id: id; members: ids' };
+  const group = { name: 'add_to_group', params: 'chat_id: selected group id; members: ids' };
   assert.equal(policyFor(group, { members: ['ou_123456'] }).reason, 'required_args_missing');
   const drive = { name: 'read_drive_file', params: 'file_token: token; type: type; url: link' };
   assert.equal(policyFor(drive, { file_token: 'file-1' }).reason, 'required_args_missing');
@@ -477,4 +477,17 @@ test('FSP-039: add_to_group executor uses the selected chat_id and does not reso
   assert.match(source, /x\.selected !== false/);
   assert.match(source, /encodeURIComponent\(cid\)/);
   assert.doesNotMatch(source, /fsFindChat\(/);
+});
+
+test('TOOL-SCHEMA-006: chat tools require explicit selected IDs for non-current chat access', () => {
+  const start = worker.indexOf('const FS_TOOL_ARGUMENT_SCHEMAS =');
+  const end = worker.indexOf('function fsToolPolicyCheck(', start);
+  const sandbox = { Object, Array, Number, String };
+  vm.runInNewContext(worker.slice(start, end) + '\nglobalThis.validate = fsToolArgsValidate; globalThis.schemas = FS_TOOL_ARGUMENT_SCHEMAS;', sandbox);
+  assert.equal(sandbox.validate({ name: 'add_to_group' }, { chat: 'Project', members: ['ou_123456'] }).reason, 'unknown_args');
+  assert.equal(sandbox.validate({ name: 'add_to_group' }, { members: ['ou_123456'] }).reason, 'required_args_missing');
+  assert.equal(sandbox.validate({ name: 'add_to_group' }, { chat_id: 'oc_project123', members: ['ou_123456'] }).ok, true);
+  assert.equal(sandbox.validate({ name: 'find_chat' }, { query: 'Project' }).ok, true);
+  assert.equal(sandbox.validate({ name: 'find_chat' }, { chat_id: 'oc_project123' }).ok, true);
+  assert.equal(sandbox.validate({ name: 'search_messages' }, { keyword: 'budget', chat: 'Project' }).reason, 'unknown_args');
 });
