@@ -61,3 +61,16 @@ test('EGRESS-019: Gateway configuration diagnostics read TLS settings from the C
   assert.match(workflow, /GATEWAY_TLS_CERTIFICATE_CONFIGURED/);
   assert.match(workflow, /GATEWAY_INSPECTION_MODE/);
 });
+
+test('EGRESS-020: Cloudflare diagnostic preserves precise authorization failure evidence without exposing credentials', () => {
+  assert.match(workflow, /FORBIDDEN_UNCLASSIFIED/);
+  assert.match(workflow, /UNAUTHENTICATED_OR_INVALID_TOKEN/);
+  assert.match(workflow, /_ERROR_.*_CODE/);
+  assert.match(workflow, /_ERROR_.*_MESSAGE/);
+  assert.match(workflow, /def safe_error\(value\)/);
+  assert.match(workflow, /text = text\.replace\(account, "\\[REDACTED_ACCOUNT_ID\\]"\)/);
+  assert.match(workflow, /ACCOUNT_SCOPE/);
+  assert.match(workflow, /method="GET"/);
+  assert.doesNotMatch(workflow, /READ_PERMISSION_MISSING/);
+  assert.doesNotMatch(workflow, /method\s*=\s*["'](?:POST|PUT|PATCH|DELETE)["']/i);
+});
