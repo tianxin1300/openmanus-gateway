@@ -3754,7 +3754,7 @@ const json = (o, status = 200) => new Response(JSON.stringify(o), { status, head
 const xmlEsc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c]));
 // KV 的 metadata 总共不能超过 1024 字节：prompt/name 太长会让 put 直接抛错(生成图片/语音、上传都会 500)。统一在这里截断。
 const KV_BLOCK = { until: 0 };      // KV 写入额度爆了（“put() limit exceeded”）以后，这个时间点之前非关键写入直接跳过，不再每次都撞错
-const KV_HARD = /^(todos|tasks|user|history|projects|file|share|kb|fb|token|loc|rl|memory):|^mem:(todo|note):|^agg$/;      // 用户数据 / 登录：写失败必须报错，不能假装保存了；其余（日志、缓存、去重、token 缓存、热榜缓存、聊天记忆…）都算非关键
+const KV_HARD = /^(todos|tasks|user|history|projects|file|share|kb|fb|token|loc|rl|memory|provider-account|provider-credential):|^mem:(todo|note):|^agg$/;      // 用户数据 / 登录：写失败必须报错，不能假装保存了；其余（日志、缓存、去重、token 缓存、热榜缓存、聊天记忆…）都算非关键
 function safeKV(kv) {
   if (!kv) return kv;
   const quota = (e) => /limit exceeded/i.test(String(e && e.message || e));
@@ -3829,6 +3829,140 @@ async function feishuAdminAuth(request, env, url) {
   return { ok: true, user };
 }
 
+
+// ===== ProviderAccount G0: user-owned API-key accounts with mandatory envelope encryption =====
+const PROVIDER_ACCOUNT_PROVIDERS = new Set(["openai", "anthropic", "google", "openrouter", "groq", "nvidia", "deepseek", "mistral", "xai"]);
+const PROVIDER_ACCOUNT_ID_RE = /^[a-f0-9]{32}$/;
+function providerCredentialKeyring(env) {
+  const raw = String(env.PROVIDER_CREDENTIAL_KEYRING || "");
+  if (!raw) throw new Error("PROVIDER_CREDENTIAL_KEYRING_MISSING");
+  let keys;
+  try { keys = JSON.parse(raw); } catch { throw new Error("PROVIDER_CREDENTIAL_KEYRING_INVALID"); }
+  if (!keys || typeof keys !== "object" || Array.isArray(keys)) throw new Error("PROVIDER_CREDENTIAL_KEYRING_INVALID");
+  const activeVersion = String(env.PROVIDER_CREDENTIAL_ACTIVE_KEY_VERSION || "");
+  if (!/^[A-Za-z0-9._-]{1,32}$/.test(activeVersion) || typeof keys[activeVersion] !== "string" || keys[activeVersion].length < 32) throw new Error("PROVIDER_CREDENTIAL_ACTIVE_KEY_UNAVAILABLE");
+  return { keys, activeVersion };
+}
+async function providerCredentialCryptoKey(env, version, usage) {
+  const ring = providerCredentialKeyring(env), material = ring.keys[String(version || "")];
+  if (typeof material !== "string" || material.length < 32) throw new Error("PROVIDER_CREDENTIAL_KEY_VERSION_UNKNOWN");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(material));
+  return crypto.subtle.importKey("raw", digest, { name: "AES-GCM" }, false, [usage]);
+}
+function providerCredentialAad(version, user, accountId, provider) {
+  return new TextEncoder().encode(["provider-credential-v1", version, user, accountId, provider].join("|"));
+}
+function providerBytesToBase64(bytes) {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+async function providerCredentialSeal(env, context, secret) {
+  const ring = providerCredentialKeyring(env), version = ring.activeVersion;
+  const key = await providerCredentialCryptoKey(env, version, "encrypt");
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const plain = new TextEncoder().encode(String(secret));
+  const encrypted = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: providerCredentialAad(version, context.user, context.account_id, context.provider) }, key, plain));
+  const packed = new Uint8Array(iv.length + encrypted.length);
+  packed.set(iv, 0); packed.set(encrypted, iv.length);
+  return "pcred:v1:" + version + ":" + providerBytesToBase64(packed);
+}
+async function providerCredentialOpen(env, context, sealed) {
+  const match = /^pcred:v1:([A-Za-z0-9._-]{1,32}):([A-Za-z0-9+/=]+)$/.exec(String(sealed || ""));
+  if (!match) throw new Error("PROVIDER_CREDENTIAL_CIPHERTEXT_INVALID");
+  const version = match[1], key = await providerCredentialCryptoKey(env, version, "decrypt");
+  let packed;
+  try { packed = Uint8Array.from(atob(match[2]), c => c.charCodeAt(0)); } catch { throw new Error("PROVIDER_CREDENTIAL_CIPHERTEXT_INVALID"); }
+  if (packed.length < 29) throw new Error("PROVIDER_CREDENTIAL_CIPHERTEXT_INVALID");
+  try {
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: packed.slice(0, 12), additionalData: providerCredentialAad(version, context.user, context.account_id, context.provider) }, key, packed.slice(12));
+    return new TextDecoder().decode(plain);
+  } catch { throw new Error("PROVIDER_CREDENTIAL_DECRYPT_FAILED"); }
+}
+const providerAccountPrefix = user => "provider-account:v1:" + encodeURIComponent(String(user)) + ":";
+const providerCredentialStorageKey = (user, accountId) => "provider-credential:v1:" + encodeURIComponent(String(user)) + ":" + accountId;
+function providerAccountView(record) {
+  return { account_id: record.account_id, provider: record.provider, display_name: record.display_name, auth_mode: record.auth_mode, credential_ref: record.credential_ref, auth_grant: record.auth_grant, status: record.status, created_at: record.created_at, updated_at: record.updated_at };
+}
+async function providerAccountAuthUser(request, env, url) {
+  if (!/^Bearer\s+\S+$/.test(String(request.headers.get("Authorization") || ""))) return null;
+  const user = await userFromReq(request, env, url, "");
+  return typeof user === "string" && user.trim() ? user : null;
+}
+async function providerAccountList(env, user) {
+  if (!env.KV || typeof env.KV.list !== "function") throw new Error("PROVIDER_ACCOUNT_STORAGE_UNAVAILABLE");
+  const prefix = providerAccountPrefix(user), rows = [];
+  let cursor, pages = 0;
+  do {
+    const page = await env.KV.list({ prefix, limit: 1000, ...(cursor ? { cursor } : {}) });
+    for (const item of page.keys || []) {
+      const raw = await env.KV.get(item.name, "json");
+      if (!raw) continue;
+      const record = typeof raw === "string" ? JSON.parse(raw) : raw;
+      if (record && record.status !== "deleted") rows.push(providerAccountView(record));
+      if (rows.length >= 1000) throw new Error("PROVIDER_ACCOUNT_LIMIT_EXCEEDED");
+    }
+    cursor = page.list_complete ? undefined : page.cursor;
+    pages++;
+    if (cursor && pages >= 10) throw new Error("PROVIDER_ACCOUNT_LIMIT_EXCEEDED");
+  } while (cursor);
+  return rows.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+}
+async function providerAccountsEndpoint(request, env, url) {
+  const user = await providerAccountAuthUser(request, env, url);
+  if (!user) return json({ ok: false, code: "AUTH_REQUIRED", msg: "需要有效的登录 Bearer Token" }, 401);
+  if (!env.KV) return json({ ok: false, code: "STORAGE_UNAVAILABLE", msg: "账户存储当前不可用" }, 503);
+  if (request.method === "GET" && url.pathname === "/api/provider-accounts") {
+    try { return json({ ok: true, providers: [...PROVIDER_ACCOUNT_PROVIDERS], accounts: await providerAccountList(env, user) }); }
+    catch { return json({ ok: false, code: "ACCOUNT_READ_FAILED", msg: "账户列表读取失败，未返回不完整结果" }, 503); }
+  }
+  if (request.method === "POST" && url.pathname === "/api/provider-accounts") {
+    let body;
+    try { body = await request.json(); } catch { return json({ ok: false, code: "INVALID_JSON", msg: "请求内容不是有效 JSON" }, 400); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return json({ ok: false, code: "INVALID_BODY", msg: "请求内容格式不正确" }, 400);
+    if (["user_id", "owner_id", "tenant_id", "account_id", "provider_account_id", "credential_ref"].some(k => Object.prototype.hasOwnProperty.call(body, k))) return json({ ok: false, code: "IDENTITY_FIELDS_FORBIDDEN", msg: "账户归属和引用由服务端生成，不能由请求指定" }, 400);
+    const provider = String(body.provider || "").trim().toLowerCase();
+    const apiKey = typeof body.api_key === "string" ? body.api_key.trim() : "";
+    const displayName = String(body.display_name || provider).trim().slice(0, 80);
+    if (!PROVIDER_ACCOUNT_PROVIDERS.has(provider)) return json({ ok: false, code: "PROVIDER_UNSUPPORTED", msg: "当前尚未开放该 Provider 的账户接入" }, 400);
+    if (apiKey.length < 16 || apiKey.length > 8192) return json({ ok: false, code: "API_KEY_INVALID", msg: "API Key 长度无效" }, 400);
+    const accountId = crypto.randomUUID().replace(/-/g, "").toLowerCase();
+    const context = { user, account_id: accountId, provider };
+    const credentialRef = crypto.randomUUID().replace(/-/g, "").toLowerCase();
+    const now = new Date().toISOString();
+    let sealed;
+    try { sealed = await providerCredentialSeal(env, context, apiKey); }
+    catch { return json({ ok: false, code: "CREDENTIAL_ENCRYPTION_UNAVAILABLE", msg: "凭据加密配置不可用；未保存账户或密钥" }, 503); }
+    const record = { account_id: accountId, provider, display_name: displayName || provider, auth_mode: "api_key", credential_ref: credentialRef, auth_grant: { kind: "user_supplied_api_key", status: "active", granted_at: now, revoked_at: null }, status: "active", created_at: now, updated_at: now };
+    try {
+      await env.KV.put(providerCredentialStorageKey(user, accountId), sealed);
+      await env.KV.put(providerAccountPrefix(user) + accountId, JSON.stringify(record));
+    } catch {
+      try { await env.KV.delete(providerCredentialStorageKey(user, accountId)); } catch {}
+      return json({ ok: false, code: "ACCOUNT_PERSIST_FAILED", msg: "账户保存失败；未确认保存成功" }, 503);
+    }
+    return json({ ok: true, account: providerAccountView(record) }, 201);
+  }
+  const match = /^\/api\/provider-accounts\/([a-f0-9]{32})$/.exec(url.pathname);
+  if (request.method === "DELETE" && match) {
+    const accountId = match[1], metaKey = providerAccountPrefix(user) + accountId;
+    let record;
+    try { const raw = await env.KV.get(metaKey, "json"); record = typeof raw === "string" ? JSON.parse(raw) : raw; }
+    catch { return json({ ok: false, code: "ACCOUNT_READ_FAILED", msg: "账户状态暂时无法确认" }, 503); }
+    if (!record) return json({ ok: false, code: "ACCOUNT_NOT_FOUND", msg: "账户不存在" }, 404);
+    if (record.status !== "revoked") {
+      const now = new Date().toISOString();
+      const revoked = { ...record, status: "revoked", updated_at: now, auth_grant: { ...(record.auth_grant || {}), status: "revoked", revoked_at: now } };
+      try { await env.KV.put(metaKey, JSON.stringify(revoked)); }
+      catch { return json({ ok: false, code: "REVOCATION_PERSIST_FAILED", msg: "撤销状态未能持久化；凭据未删除" }, 503); }
+      record = revoked;
+    }
+    try { await env.KV.delete(providerCredentialStorageKey(user, accountId)); }
+    catch { return json({ ok: false, code: "CREDENTIAL_DELETE_FAILED", msg: "账户已标记撤销，但凭据清理失败；后续调用必须拒绝" }, 503); }
+    return json({ ok: true, revoked: true, account: providerAccountView(record) });
+  }
+  return json({ ok: false, code: "NOT_FOUND", msg: "账户接口不存在" }, 404);
+}
 
 const getKeys = (s) => String(s || "").split(",").map((x) => x.trim()).filter(Boolean);
 function keepMultimodal(msgs) {
@@ -10586,6 +10720,7 @@ async function handle(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
     if (request.method === "OPTIONS") return new Response("", { headers: CORS });
+    if (path === "/api/provider-accounts" || /^\/api\/provider-accounts\/[a-f0-9]{32}$/.test(path)) return await providerAccountsEndpoint(request, env, url);
     if (path === "/api/feishu/bind/start" && request.method === "POST") return await feishuBindStart(request, env, url);
     if (path === "/api/feishu/bind" && request.method === "GET") return await feishuBindStatus(request, env, url);
     if (path === "/api/feishu/bind" && request.method === "DELETE") return await feishuBindRemove(request, env, url);
