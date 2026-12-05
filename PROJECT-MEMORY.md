@@ -617,3 +617,11 @@ This snapshot supersedes the earlier `2766aa5...` verification snapshot for the 
 - Earlier L3 failures (Runs 47583414709, 47583550666 and 47583709428) were GitHub API installation rate-limit HTTP 403s after the disposable lifecycle probe had created/cleaned its refs; they were not product-code assertions. The impact planner now avoids running that unrelated L3 probe for Local Runtime-only changes.
 - This validates mocked/local SIWC, vault concurrency and request-contract tests only. It does **not** establish real-account acceptance or a complete usable Local Runtime.
 - Still OPEN: runtime CLI/process lifecycle and unlock UX, secure account selection, authenticated local control plane/pairing, outbound user-controlled Runtime ↔ AgentOS task bridge, server-authoritative owner/task/project/grant binding, consent/revocation/replay/cancellation/audit integration, Google user ADC/Vertex transport, installation/supervision and real-device/real-account acceptance.
+
+
+## SIWC implementation validation — 2026-12-06
+
+- Source/test SHA `c5094d15edb8deafdf9d3fdf7d8306dad7484bed`: Run #47583747826 L1 955/955 PASS, L2 NOT REQUIRED, installation freeze SUCCESS.
+- L3 failed before the initial read-only main-ref request could complete because GitHub Actions installation API quota was exhausted (HTTP 403, 5000/5000, remaining 0, reset 2026-12-05T23:47:11Z). Workbench transaction skipped; L4 skipped. Do not mark L3 accepted.
+- CI planner test-only commit `7220444160500fe28d5572e2eb9626f5d0ebe1af` passed focused Run #47583834248; L3 was correctly not required for that isolated planner-test change.
+- PR #978 remains Draft, stacked on #953. Need one post-reset exact-scope L3 run and cleanup of stale E2E refs `e2e/workbench-45990589494-1-base`, `e2e/workbench-47582633378-1-base`, `e2e/workbench-47582633378-1-head`. The intentional `e2e/workbench-installation-freeze-20261204` branch is not to be touched.
