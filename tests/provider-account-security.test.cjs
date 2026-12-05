@@ -51,7 +51,7 @@ function load(fetchImpl = async () => new Response(JSON.stringify({ data: [{ id:
       return token === 'token-a' ? 'user-a' : token === 'token-b' ? 'user-b' : null;
     }
   };
-  vm.runInNewContext(helperSource + '\nglobalThis.api = { providerCredentialSeal, providerCredentialOpen, providerAccountPrefix, providerCredentialStorageKey, providerAccountList, providerAccountsEndpoint, providerAccountView, providerCredentialLoad, providerVerifyAccount, providerAccountChat, providerAuditList, aiTeamRun, providerCredentialRotate, providerAccountRouteContext, PROVIDER_AUTH_ADAPTERS };', sandbox);
+  vm.runInNewContext(helperSource + '\nglobalThis.api = { providerCredentialSeal, providerCredentialOpen, providerAccountPrefix, providerCredentialStorageKey, providerAccountList, providerAccountsEndpoint, providerAccountView, providerCredentialLoad, providerVerifyAccount, providerAccountChat, providerAuditList, aiTeamRun, providerCredentialRotate, providerAccountRouteContext, providerServiceBindingEndpoint, providerServiceBindingLoad, PROVIDER_SERVICE_BINDINGS, PROVIDER_AUTH_ADAPTERS };', sandbox);
   return sandbox.api;
 }
 
@@ -539,4 +539,39 @@ test('PACC-G1-017: generic legacy model router requires ProviderAccount context 
   assert.match(guard, /if \(!providerContext \|\| !providerContext.user \|\| !providerContext.accountId \|\| !providerContext.model\) return null/);
   assert.match(guard, /providerAccountChat\(env, providerContext.user, providerContext.accountId/);
   assert.ok(!guard.includes('OPENROUTER_KEYS') && !guard.includes('GROQ_KEYS') && !guard.includes('NVIDIA_KEYS'));
+});
+
+test('PACC-G0-024: service bindings are owner-scoped, require verified accounts, and revalidate on every load', async () => {
+  const api = load(), KV = makeKv(), env = envFor(KV);
+  const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+  const id = created.body.account.account_id;
+  const beforeVerify = await data(await api.providerServiceBindingEndpoint(req('/api/provider-account-bindings/cron_issue_agent', 'PUT', 'token-a', { provider_account_id: id, provider_model: 'gpt-test' }), env, new URL('https://worker.test/api/provider-account-bindings/cron_issue_agent')));
+  assert.equal(beforeVerify.status, 403);
+  assert.equal(beforeVerify.body.code, 'ACCOUNT_NOT_VERIFIED_OR_REVOKED');
+  assert.equal((await api.providerVerifyAccount(env, 'user-a', id)).ok, true);
+  const bound = await data(await api.providerServiceBindingEndpoint(req('/api/provider-account-bindings/cron_issue_agent', 'PUT', 'token-a', { provider_account_id: id, provider_model: 'gpt-test' }), env, new URL('https://worker.test/api/provider-account-bindings/cron_issue_agent')));
+  assert.equal(bound.status, 200);
+  assert.equal(bound.body.binding.provider_account_id, id);
+  const loaded = await api.providerServiceBindingLoad(env, 'user-a', 'cron_issue_agent');
+  assert.equal(loaded.ok, true);
+  assert.equal(loaded.provider_model, 'gpt-test');
+  assert.equal((await api.providerServiceBindingLoad(env, 'user-b', 'cron_issue_agent')).code, 'SERVICE_BINDING_NOT_CONFIGURED');
+  const crossUser = await data(await api.providerServiceBindingEndpoint(req('/api/provider-account-bindings/cron_issue_agent', 'PUT', 'token-b', { provider_account_id: id, provider_model: 'gpt-test' }), env, new URL('https://worker.test/api/provider-account-bindings/cron_issue_agent')));
+  assert.equal(crossUser.status, 403);
+  const exposed = await data(await api.providerServiceBindingEndpoint(req('/api/provider-account-bindings/cron_issue_agent', 'GET', 'token-a'), env, new URL('https://worker.test/api/provider-account-bindings/cron_issue_agent')));
+  assert.equal(exposed.body.binding.provider_account_id, id);
+  assert.equal(JSON.stringify(exposed.body).includes('sk-test-123456789012345'), false);
+  await env.KV.put(api.providerAccountPrefix('user-a') + id, JSON.stringify({ ...(await env.KV.get(api.providerAccountPrefix('user-a') + id, 'json')), status: 'revoked', auth_grant: { status: 'revoked' } }));
+  assert.equal((await api.providerServiceBindingLoad(env, 'user-a', 'cron_issue_agent')).ok, false);
+  const denied = await data(await api.providerServiceBindingEndpoint(req('/api/provider-account-bindings/cron_issue_agent', 'PUT', 'token-a', { provider_account_id: id, provider_model: 'gpt-test', user_id: 'user-b' }), env, new URL('https://worker.test/api/provider-account-bindings/cron_issue_agent')));
+  assert.equal(denied.status, 400);
+});
+test('PACC-G0-025: Feishu and Cron Issue Agent resolve only explicit service bindings', () => {
+  assert.match(worker, /providerServiceBindingLoad\(env, memoryUser, "feishu_agent"\)/);
+  assert.match(worker, /providerAccountId: providerBinding\.provider_account_id/);
+  const agent = fs.readFileSync(path.join(__dirname, '..', '.github', 'scripts', 'issue-agent.mjs'), 'utf8');
+  assert.match(agent, /api\/provider-account-bindings\/cron_issue_agent/);
+  assert.match(agent, /provider_account_id: binding\.provider_account_id/);
+  assert.match(agent, /provider_model: binding\.provider_model/);
+  assert.doesNotMatch(agent, /provider: "OpenRouter"/);
 });
