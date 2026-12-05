@@ -3796,17 +3796,32 @@ async function rpReadLimitedText(response, maxBytes = 1500000) {
   }
 }
 
+function rpIsIpLiteral(host) {
+  const value = String(host || "").replace(/^\\[|\\]$/g, "");
+  return value.includes(":") || /^(?:\\d{1,3}\\.){3}\\d{1,3}$/.test(value);
+}
+function rpDomainAllowed(host, configured) {
+  const rules = String(configured || "").split(",").map(x => x.trim().toLowerCase().replace(/^\\.+|\\.+$/g, "")).filter(Boolean);
+  const name = String(host || "").toLowerCase().replace(/\\.$/, "");
+  return rules.some(rule => name === rule || name.endsWith("." + rule));
+}
 async function rpEgressFetch(env, target, options) {
   const egress = env && env.EGRESS;
-  if (!egress || typeof egress.fetch !== "function") {
-    throw new Error("受控外联网关 EGRESS 未配置，拒绝直接出网");
+  if (!egress || typeof egress.fetch !== "function" || typeof egress.resolve !== "function") {
+    throw new Error("EGRESS transport/DNS resolver 未配置，默认拒绝出网");
   }
-  // Enforce the outbound URL policy at the shared network boundary as well as
-  // at each caller. This prevents a future caller from bypassing URL checks.
   let url;
   try { url = new URL(String(target)); } catch { throw new Error("EGRESS 拒绝无效目标 URL"); }
-  if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.port || rpPrivate(url.hostname)) {
-    throw new Error("EGRESS 拒绝非公开 HTTP(S) 网络目标");
+  const host = url.hostname.replace(/^\\[|\\]$/g, "").toLowerCase().replace(/\\.$/, "");
+  if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443") ||
+      url.port && url.port !== "443" || rpIsIpLiteral(host) || rpPrivate(host) ||
+      !rpDomainAllowed(host, env.EGRESS_ALLOWED_DOMAINS)) {
+    throw new Error("EGRESS 拒绝协议、端口、IP 字面量、域名白名单或私网目标");
+  }
+  let addresses;
+  try { addresses = await egress.resolve(host); } catch { throw new Error("EGRESS DNS 解析失败，默认拒绝"); }
+  if (!Array.isArray(addresses) || !addresses.length || addresses.some(ip => !rpIsIpLiteral(ip) || rpPrivate(ip))) {
+    throw new Error("EGRESS DNS 解析命中私网/非公网地址，已拦截");
   }
   const init = options || {};
   if (String(init.method || "GET").toUpperCase() !== "GET" || init.body != null) {
@@ -3815,8 +3830,6 @@ async function rpEgressFetch(env, target, options) {
   const suppliedHeaders = init.headers || {};
   let headerNames;
   if (Array.isArray(suppliedHeaders)) {
-    // Arrays also expose forEach(), so recognize HeadersInit tuple sequences
-    // before the Headers-object branch or their numeric keys can mask names.
     headerNames = [];
     for (const pair of suppliedHeaders) {
       if (!Array.isArray(pair) || pair.length !== 2) throw new Error("EGRESS rejects malformed header entries");
@@ -3830,11 +3843,15 @@ async function rpEgressFetch(env, target, options) {
   } else {
     throw new Error("EGRESS rejects malformed request headers");
   }
-  if (headerNames.some(name => /^(authorization|proxy-authorization|cookie|cookie2|x-api-key|x-auth-token)$/i.test(String(name)))) {
-    throw new Error("EGRESS URL reader refuses caller-supplied authentication or cookie headers");
+  const safeHeaders = new Set(["accept", "accept-language", "user-agent"]);
+  if (headerNames.some(name => !safeHeaders.has(String(name).toLowerCase()))) {
+    throw new Error("EGRESS permits only Accept, Accept-Language and User-Agent headers");
   }
-  // Never delegate redirect handling to the runtime: every hop must be revalidated here.
-  return egress.fetch(url.toString(), { ...init, redirect: "manual" });
+  const headers = {};
+  if (Array.isArray(suppliedHeaders)) for (const [k,v] of suppliedHeaders) headers[k] = v;
+  else if (typeof suppliedHeaders.forEach === "function") suppliedHeaders.forEach((v,k) => { headers[k] = v; });
+  else Object.assign(headers, suppliedHeaders);
+  return egress.fetch(url.toString(), { method: "GET", headers, signal: init.signal, redirect: "manual" });
 }
 
 const CODE_SEARCH_EVIDENCE_TTL = 2592000;
