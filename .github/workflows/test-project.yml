@@ -121,7 +121,7 @@ jobs:
           const fs = require('node:fs');
           const files = JSON.parse(process.env.L1_FILES || '[]');
           if (!files.length) throw new Error('L1 planner returned no tests; refusing an empty green run.');
-          const result = spawnSync(process.execPath, ['--test', ...files], { encoding: 'utf8' });
+          const result = spawnSync(process.execPath, ['--test', ...files], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
           process.stdout.write(result.stdout || '');
           process.stderr.write(result.stderr || '');
           if (result.error) { console.error('ENVIRONMENT_BLOCKED: unable to start Node test runner: ' + result.error.message); process.exit(78); }
@@ -154,7 +154,7 @@ jobs:
           const { spawnSync } = require('node:child_process');
           const files = JSON.parse(process.env.L2_FILES || '[]');
           if (!files.length) throw new Error('L2 was selected but its test list is empty.');
-          const result = spawnSync(process.execPath, ['--test', ...files], { encoding: 'utf8' });
+          const result = spawnSync(process.execPath, ['--test', ...files], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
           process.stdout.write(result.stdout || '');
           process.stderr.write(result.stderr || '');
           if (result.error) { console.error('ENVIRONMENT_BLOCKED: unable to start Node test runner: ' + result.error.message); process.exit(78); }
