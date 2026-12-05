@@ -1712,18 +1712,21 @@ test('ACCEPTANCE.md: ten code acceptance items each map to an executable npm tes
 });
 
 
-test('iOS Safari voice input uses MediaRecorder and authenticated server transcription, not Web Speech Recognition', () => {
+test('iOS Safari voice input uses MediaRecorder and requires ProviderAccount; it never falls back to shared Groq keys', () => {
   assert.doesNotMatch(frontendSource, /SpeechRecognition|webkitSpeechRecognition/);
   assert.match(frontendSource, /navigator\.mediaDevices\.getUserMedia/);
   assert.match(frontendSource, /MediaRecorder/);
   assert.match(frontendSource, /\/api\/transcribe/);
   assert.match(frontendSource, /track\.stop\(\)/);
-  assert.match(workerSource, /path === "\/api\/transcribe"/);
-  assert.match(workerSource, /userFromReq\(request, env, url, ""\)/);
-  assert.match(workerSource, /whisper-large-v3-turbo/);
-  assert.match(workerSource, /audio\/transcriptions/);
-  assert.match(workerSource, /20 \* 1024 \* 1024/);
-  assert.match(workerSource, /GROQ_KEYS \|\| env\.GROQ_API_KEY/);
+  const start = workerSource.indexOf('if (path === "/api/transcribe" && request.method === "POST")');
+  const end = workerSource.indexOf('// ============ v69：朗读按钮', start);
+  const route = workerSource.slice(start, end);
+  assert.match(route, /providerAccountAuthUser\(request, env, url\)/);
+  assert.match(route, /providerCredentialLoad\(env, user, accountId\)/);
+  assert.match(route, /PROVIDER_ACCOUNT_REQUIRED/);
+  assert.match(route, /PROVIDER_TRANSCRIPTION_ADAPTER_NOT_IMPLEMENTED/);
+  assert.match(route, /20 \* 1024 \* 1024/);
+  assert.doesNotMatch(route, /GROQ_KEYS|GROQ_API_KEY|audio\/transcriptions/);
 });
 
 test('mobile composer auto-grows and app plus terminal follow the visual viewport above the soft keyboard', () => {
