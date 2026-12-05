@@ -584,3 +584,12 @@ This snapshot supersedes the earlier `2766aa5...` verification snapshot for the 
 - Exact current implementation branch commits: vault initial `6308c5c5245a5cfcf4337e98025be609b9c3ba97`, tests `9b7faf84851d0a3614f3d2c39a0a3598b221724f`, Vertex scope hardening `9cb297f356aa26e6e4ac671dd7338d7ccadf2736`, implementation record `ff98657713cb99d614afba203bf7d3624d29bd27`. These commits have not yet been validated by Actions at this point.
 
 - Follow-up hardening: `4a11e1029c32dc8f1f68892e2b908af504becc23` rejects symlinked parent path components; `c113c5d8e9de71d94c7f2463087eb9e9f30bafcf` adds PLR-VAULT-008 rollback coverage and corrects PLR-VAULT-007's description. Revalidation on the updated PR head is pending.
+
+
+## Exact-head validation — 2026-12-06
+
+- Validated PR head SHA: `9c089b1fa6939b43254ea562b00a77001c757925`.
+- `test-project` Run [47581851433](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47581851433): L1 **923/923 PASS**, 0 failures, 0 skipped; PLR-VAULT-001..008 all passed. L2 **NOT REQUIRED**. Installation-freeze status job SUCCESS.
+- L3 **PASS**: GitHub branch/PR lifecycle E2E and Workbench merge transaction E2E passed. Logs confirmed disposable branches and PR #967 were closed/cleaned, merge transaction history and two-parent commit were correct, non-fast-forward CAS conflict preserved the competing commit, and `main` SHA remained unchanged.
+- L4 **SKIPPED**: no browser/device matrix or isolated Preview was selected for this module-only change.
+- This is vault unit/contract and repository GitHub lifecycle evidence. It does not prove a running Local Runtime, real SIWC/Vertex authentication, real provider requests, Cloudflare Runtime, or device acceptance. PR #953 remains Draft; no main merge or production deployment.
