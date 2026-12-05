@@ -22,6 +22,7 @@ test('MPE-001: configured model-provider URLs share the reserved-host deny polic
   vm.runInNewContext(ipPolicy + '\n' + providerPolicy + '\nglobalThis.validate = modelProviderUrl;', sandbox);
   assert.equal(sandbox.validate('https://api.groq.com/v1/chat/completions', 'Groq'), 'https://api.groq.com/v1/chat/completions');
   assert.equal(sandbox.validate('https://api.toter.me/v1/chat/completions', 'Toter'), 'https://api.toter.me/v1/chat/completions');
+  assert.equal(sandbox.validate('https://dify.example.net/v1/chat-messages', 'Dify'), 'https://dify.example.net/v1/chat-messages');
   for (const host of [
     'metadata', 'metadata.svc', 'cache.default.svc', 'cache.cluster',
     'printer.home.arpa', 'hidden.onion', 'host.example', '127.0.0.1', '[::1]'
