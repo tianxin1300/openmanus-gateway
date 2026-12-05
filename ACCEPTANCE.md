@@ -2088,3 +2088,8 @@ Official sources:
 ## Google Gemini OAuth policy correction — architecture evidence (2026-12-06)
 
 This supersedes earlier architecture/acceptance statements that Google Gemini Developer API has an official third-party OAuth authorization flow. The prior OAuth reference was for Gemini cryptocurrency exchange, not Google Gemini AI. Google's official Gemini CLI terms explicitly prohibit third-party tools/services from directly accessing Gemini Code Assist backend services using Gemini CLI OAuth (including the documented OpenClaw example). The Gemini Developer API uses API keys. Vertex AI ADC is a separate Google Cloud API surface; user ADC must remain in user-controlled Local Runtime and uses GCP project/IAM/billing, not Google AI Pro/Ultra consumer subscription quota. PR #721 adds server-side denial and PACC-G0-056/057 regression tests; Actions evidence is pending.
+
+
+### Google Gemini authorization guard — exact-SHA evidence
+
+PR #721 code/test SHA `01ad177d764376d009bce61f8fe8329e9519a59a`; Run [47576252627](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47576252627): L1 912/912 PASS including PACC-G0-050/056/057; L2 NOT REQUIRED; L3 PASS; L4 SKIPPED; installation freeze SUCCESS. The run verifies that prohibited Gemini CLI OAuth and unimplemented Vertex user ADC cannot enter remote ProviderAccount persistence. It does not validate real Google login, Vertex Local Runtime transport, overall G0, merge or deployment. PR #721 remains Draft.
