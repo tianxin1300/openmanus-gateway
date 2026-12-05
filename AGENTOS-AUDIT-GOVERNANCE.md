@@ -468,3 +468,8 @@ UEAP 不另造事件系统；所有动作写入第 3 节 Audit Event Schema，�
 - 环境阻塞、依赖冻结、外部服务不可用、workflow 解析失败、代码测试失败必须分开记录。不得将 BLOCKED/SKIPPED/NOT RUN 伪装成 PASS，也不得将某个层级的阻塞扩大成全项目停工。
 
 **对 GPT 对话的交接要求：** 新对话开始项目工作时，先读取 PROJECT-MEMORY.md 与 DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md，再核对当前 main、相关 PR、最近完整 SHA 和真实 Actions 证据；不得只依赖旧对话摘要或历史快照。执行中持续维护这两份权威文件及本文件所属专题文档中的状态。
+
+
+## 2026-12-06 — Audit Core 与历史治理成果的架构缺口映射
+
+历史可复用的身份映射、Capability 门禁、Manifest、危险操作审批、任务历史和 Delivery Evidence 已映射到 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md)。它们属于分散治理基础，不等于统一 Audit Core 已完整实现。当前 G0 缺口仍包括统一版本化事件写入、审计先写后执行、跨模块 correlation 查询、Evidence Ledger、拒绝/失败/取消/重试记录，以及审计存储故障 fail-closed。不得新建第二套任务存储或审计数据库；先复用现有模块并补统一适配和可验证接入。
