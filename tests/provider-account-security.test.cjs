@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { spawnSync } = require('node:child_process');
 const { webcrypto } = require('node:crypto');
 
 const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
@@ -243,4 +244,15 @@ test('PACC-G0-014: per-user account cap rejects new credentials before writing',
   assert.equal(result.status, 429);
   assert.equal(result.body.code, 'ACCOUNT_LIMIT_REACHED');
   assert.equal(KV.values.size, before);
+});
+
+
+test('PACC-G0-015: the repository build syntax gate passes without installing dependencies', () => {
+  const result = spawnSync('npm', ['run', 'build'], {
+    cwd: path.join(__dirname, '..'),
+    encoding: 'utf8',
+    timeout: 30000
+  });
+  assert.equal(result.error, undefined, result.error && result.error.message);
+  assert.equal(result.status, 0, [result.stdout, result.stderr].filter(Boolean).join('\n'));
 });
