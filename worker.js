@@ -9486,10 +9486,12 @@ function fsResourceUserSelected(cx, ref) {
   if (!text) return false;
   const token = String(ref.token || "").trim().toLowerCase();
   if (token) {
-    const escapedToken = token.replace(/[.*+?^${}()|[\]\\]/g, "\\  const token = String(ref.token || "").trim().toLowerCase();
-  if (token && text.includes(token)) return true;
-");
-    if (new RegExp("(^|[^a-z0-9_-])" + escapedToken + "($|[^a-z0-9_-])", "i").test(text)) return true;
+    const tokenAt = text.indexOf(token);
+    if (tokenAt >= 0) {
+      const before = tokenAt === 0 ? "" : text[tokenAt - 1];
+      const after = text[tokenAt + token.length] || "";
+      if (!/[a-z0-9_-]/i.test(before) && !/[a-z0-9_-]/i.test(after)) return true;
+    }
   }
   if (ref.kind === "bitable_table" && /(?:全部|所有)(?:的)?(?:多维表格|数据表|表格|表)|\ball\b/i.test(text)) return true;
   const name = String(ref.name || "").trim().toLowerCase();
