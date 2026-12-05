@@ -198,6 +198,7 @@ test('EGRESS-019: public allowlisted HTTPS/443 target passes DNS and emits an al
   assert.equal(await sandbox.invoke(env, "https://www.example.com:443/path", { headers: { Accept: "text/plain" } }), "ok");
   assert.equal(requests, 1);
   assert.equal(logs.some(x => x.check === "outbound_request" && x.decision === "allow_https_443_allowlisted_public_dns"), true);
+  console.log("WORKER_EGRESS_LOG_EVIDENCE " + JSON.stringify(logs[0]));
 });
 
 test('EGRESS-020: private DNS answer is blocked before transport and emits a deny decision', async () => {
@@ -214,12 +215,13 @@ test('EGRESS-020: private DNS answer is blocked before transport and emits a den
   await assert.rejects(() => sandbox.invoke(env, "https://internal.example.com/", {}), /DNS 解析命中私网/);
   assert.equal(requests, 0);
   assert.equal(logs.some(x => x.check === "dns_resolution" && x.decision === "deny_private_or_invalid"), true);
+  console.log("WORKER_EGRESS_LOG_EVIDENCE " + JSON.stringify(logs[0]));
 });
 
 test('EGRESS-021: redirect to private DNS hostname is rejected before the next hop', async () => {
   const helper = sliceBetween('function rpEgressAudit(', '\\nconst CODE_SEARCH_EVIDENCE_TTL');
   const logs = [];
-  const sandbox = { Object, Error, URL, String, Array, Set, rpPrivate: host => host === "127.0.0.1",
+  const sandbox = { Object, Error, URL, String, Array, Set, rpPrivate: host => host === "127.0.0.1" || String(host).startsWith("10."),
     console: { log: line => logs.push(JSON.parse(line)) } };
   vm.runInNewContext(helper + '\\nglobalThis.invoke = rpEgressFetch;', sandbox);
   let requests = 0;
@@ -233,6 +235,7 @@ test('EGRESS-021: redirect to private DNS hostname is rejected before the next h
   await assert.rejects(() => sandbox.invoke(env, nextHop.toString(), {}), /DNS 解析命中私网/);
   assert.equal(requests, 1);
   assert.equal(logs.some(x => x.check === "dns_resolution" && x.decision === "deny_private_or_invalid"), true);
+  console.log("WORKER_EGRESS_LOG_EVIDENCE " + JSON.stringify(logs[0]));
 });
 
 test('EGRESS-006: Baidu diagnostics never forward BAIDU_MAP_AK to Jina', () => {
