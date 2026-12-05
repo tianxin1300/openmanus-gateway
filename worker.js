@@ -10069,7 +10069,7 @@ async function fsTSearchMsgs(cx, a) {
   const oldest = ms.items.length ? fsFullStamp(ms.items[ms.items.length - 1].ts) : "", cover = "查了" + (cname || "这个群") + (start || end ? "指定时间内" : "最近") + " " + ms.items.length + " 条" + (oldest ? "（最早到 " + oldest + "）" : "");
   if (!hits.length) return { ok: false, policyResources: [{ kind: "feishu_chat", token: String(cid), type: "chat_id", name: cname, selected: true }], text: "没找到「" + q + "」：" + cover + "，里面没有这个词。" + (ms.items.length >= 200 && !start ? "更早的没翻：要再往前找就问用户大概是哪段时间（from / to）。" : "") + "不要编。", keep: 2000 };
   const snip = (t) => { const i = t.toLowerCase().indexOf(ks[0]); const s = t.slice(Math.max(0, i - 30), Math.max(0, i - 30) + 100).replace(/\s+/g, " "); return s; };
-  return { ok: true, policyResources: [{ kind: "feishu_chat", token: String(cid), type: "chat_id", name: cname }], text: "搜聊天记录「" + q + "」：" + cover + "；命中 " + hits.length + " 条" + (hits.length > 15 ? "，列最近 15" : "") + "：\n" + hits.slice(0, 15).map((m, i) => (i + 1) + ". " + fsFullStamp(m.ts) + " " + (m.from === "机器人" ? "机器人" : m.from ? "发送人…" + m.from.slice(-4) : "") + "：" + snip(m.text)).join("\n"), keep: 4000 };
+  return { ok: true, policyResources: [{ kind: "feishu_chat", token: String(cid), type: "chat_id", name: cname, selected: true }], text: "搜聊天记录「" + q + "」：" + cover + "；命中 " + hits.length + " 条" + (hits.length > 15 ? "，列最近 15" : "") + "：\n" + hits.slice(0, 15).map((m, i) => (i + 1) + ". " + fsFullStamp(m.ts) + " " + (m.from === "机器人" ? "机器人" : m.from ? "发送人…" + m.from.slice(-4) : "") + "：" + snip(m.text)).join("\n"), keep: 4000 };
 }
 async function fsTMinutes(cx, a) {
   if (!feishuHasEnv(cx.env)) return { ok: false, text: FS_NOFS };
