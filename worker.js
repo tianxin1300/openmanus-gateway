@@ -8610,197 +8610,52 @@ async function fsZhipu(env, msgs, ms) {      // 智谱直连（关掉“深度�
   }
   return { text: "", why };
 }
-async function fsLLM(env, sys, user, info, total) { return await fsLLMMsgs(env, [{ role: "system", content: sys }, { role: "user", content: user }], info, total || 15000); }
-async function fsLLMMsgs(env, msgs, info, total, accept) {      // 多轮 messages；accept(text) 不通过算这家失败、换下一家（Agent 用它要求输出合法 JSON）。原 fsLLM：写文档正文 / 总结专用：不合并 WORK_SYSTEM_PROMPT、不带记忆、不走天气/热榜拦截；info 里带回“谁出的 / 各家为什么没成”
+async function fsLLM(env, sys, user, info, total, providerContext) {
+  return await fsLLMMsgs(env, [{ role: "system", content: sys }, { role: "user", content: user }], info, total || 15000, null, providerContext);
+}
+async function fsLLMMsgs(env, msgs, info, total, accept, providerContext) {
   info = info || {}; info.tried = []; info.from = "";
-  total = total || 15000; const t0 = Date.now();
-  const plan = fsLlmPlan(env).filter((n) => { if (fsHasKey(env, n)) return true; if (FS_LLM_FIRST.includes(n)) info.tried.push(n + "：没配置密钥"); return false; });
-  if (!plan.length) return "";
-  return await new Promise((resolve) => {
-    let done = false, running = 0, idx = 0, timer = null, hard = null; const pend = new Set();
-    const finish = (text) => { if (done) return; done = true; clearTimeout(timer); clearTimeout(hard); resolve(text); };
-    hard = setTimeout(() => { if (!done) { for (const n of pend) info.tried.push(n + "：超过 " + Math.round(total / 1000) + " 秒没回"); finish(""); } }, total);
-    const run = async (name) => {
-      const left = t0 + total - Date.now(); if (left < 1200) return { text: "", why: "时间不够，没试" };
-      try {
-        let text = "", why = "";
-        if (name === "Zhipu") { const z = await fsZhipu(env, msgs, Math.min(left, 12000)); text = z.text; why = z.why; dbgStat("Zhipu", !!text, why); }
-        else {
-          const r = await Promise.race([tryAllFree(msgs, env, async () => {}, false, name, { raw: true, skip: SRC_ORDER.filter((x) => x !== name), abortAt: t0 + total }), new Promise((res) => setTimeout(() => res("__timeout__"), left))]);
-          if (r === "__timeout__") why = "超过 " + Math.round(left / 1000) + " 秒没回"; else { text = String(r && r.text || "").trim(); if (!text) why = "没有返回内容"; }
-        }
-        if (text && fsBadAns(text)) { text = ""; why = "返回的是错误提示"; }
-        if (text && accept && !accept(text)) { text = ""; why = "输出不是合法 JSON"; }
-        return { text, why: why || "没有返回内容" };
-      } catch (e) { return { text: "", why: "出错：" + String(e && e.message || e).slice(0, 60) }; }
-    };
-    const launch = () => {
-      if (done) return; clearTimeout(timer);
-      if (idx >= plan.length) { if (!running) finish(""); return; }
-      const name = plan[idx++]; running++; pend.add(name);
-      run(name).then((r) => { running--; pend.delete(name); if (done) return; if (r.text) { info.from = name; finish(r.text); return; } info.tried.push(name + "：" + r.why); if (!running) launch(); });
-      timer = setTimeout(launch, idx === 1 ? 5500 : 3500);
-    };
-    launch();
+  if (!providerContext || !providerContext.user || !providerContext.accountId || !providerContext.model) {
+    info.tried.push("PROVIDER_ACCOUNT_CONTEXT_REQUIRED: Feishu/service model calls cannot use environment-level keys");
+    return "";
+  }
+  const result = await providerAccountChat(env, providerContext.user, providerContext.accountId, {
+    task_id: providerContext.taskId || ("feishu-" + crypto.randomUUID().replace(/-/g, "")),
+    agent_id: providerContext.agentId || "feishu-agent",
+    model: providerContext.model,
+    messages: Array.isArray(msgs) ? msgs : [],
+    max_output_tokens: 4096,
+    timeout_ms: Math.max(1000, Math.min(30000, Number(total) || 15000)),
+    allow_fallback: Array.isArray(providerContext.fallbackAccountIds) && providerContext.fallbackAccountIds.length > 0,
+    fallback_account_ids: providerContext.fallbackAccountIds || []
   });
+  if (!result.ok || !String(result.text || "").trim()) {
+    info.tried.push(String(result.code || "PROVIDER_ACCOUNT_CALL_FAILED"));
+    return "";
+  }
+  const text = String(result.text).trim();
+  if (fsBadAns(text)) { info.tried.push("模型返回错误提示"); return ""; }
+  if (accept && !accept(text)) { info.tried.push("输出不符合调用方契约"); return ""; }
+  info.from = String(result.provider || "ProviderAccount") + ":" + String(result.model || providerContext.model);
+  return text;
 }
 // ===== v99z 模型探针：/api/debug/llmprobe?token=REG_TOKEN —— 对 7 个模型源（Zhipu / Groq / OpenRouter / Gemini / NVIDIA / Coze / Volcano）各发一条“在线?”，逐个报谁通 / 耗时 / 为什么不通（status / hasKey / error）；不返回任何密钥值 =====
-async function llmProbeReport(env, url) {
-  const tok = String(url.searchParams.get("token") || "").trim(), want = String(env.REG_TOKEN || "").trim();
-  if (!want || tok !== want) return json({ ok: false, msg: "token 不对：要 ?token=REG_TOKEN（Worker 没配 REG_TOKEN 就用不了）" }, 403);
-  const PROBE_SRCS = ["Zhipu", "Groq", "OpenRouter", "Gemini", "NVIDIA", "Coze", "Volcano"];
-  const PROBE_MS = 30000, probeMsgs = [{ role: "user", content: "请只回复两个字：在线" }];
-  // 错误文本：取对方返回里的 message，压成一行，抹掉密钥，只留前 200 字
-  const pickErr = (raw, status, key) => {
-    let s = String(raw || "").trim();
-    try { const j = JSON.parse(s); const m = (j && j.error && (j.error.message || j.error.code)) || (j && (j.message || j.msg || j.error_msg)); if (m) s = typeof m === "string" ? m : JSON.stringify(m); } catch {}
-    s = String(s || "").replace(/\s+/g, " ").trim();
-    if (key) s = s.split(String(key)).join("***");
-    s = s.replace(/Bearer\s+[A-Za-z0-9._\-]{8,}/gi, "Bearer ***").replace(/\bsk-[A-Za-z0-9._\-]{8,}/g, "sk-***").replace(/[A-Za-z0-9_\-]{40,}/g, "***");
-    if (!s) s = "HTTP " + status;
-    return s.slice(0, 200);
-  };
-  const timeoutOf = (e) => !!e && (e.name === "TimeoutError" || e.name === "AbortError" || /timeout|aborted/i.test(String(e.message || "")));
-  // OpenAI 兼容的 5 个源：url / 首个模型 / 读 Key 的环境变量
-  const oaiSpec = (name) => {
-    if (name === "Zhipu") return { url: "https://open.bigmodel.cn/api/paas/v4/chat/completions", models: ["glm-4.7-flash", "glm-4.6v-flash"], keyEnv: "ZHIPU_KEYS", thinkOff: true };
-    if (name === "Groq") return { url: "https://api.groq.com/openai/v1/chat/completions", models: WORK_MODELS.groq, keyEnv: "GROQ_KEYS" };
-    if (name === "OpenRouter") return { url: "https://openrouter.ai/api/v1/chat/completions", models: WORK_MODELS.openrouter, keyEnv: "OPENROUTER_KEYS" };
-    const p = EXTRA.find((x) => x.name === name);
-    if (!p) return null;
-    return { url: p.url, models: name === "Volcano" ? volcanoModels(env) : p.models, keyEnv: p.keys };
-  };
-  // 从 OpenAI 兼容返回里取正文：兼容 content 为字符串 / 分段数组（部分网关这么返回）
-  const pickText = (j) => {
-    const ch = (j && j.choices && j.choices[0]) || {}, m = ch.message || {};
-    let c = m.content != null ? m.content : ch.text;
-    if (Array.isArray(c)) c = c.map((p) => (typeof p === "string" ? p : (p && (p.text || p.content)) || "")).join("");
-    return { text: String(c || "").trim(), finish: String(ch.finish_reason || "") };
-  };
-  // HTTP 200 但取不到正文时，把对方原始返回压成一行附上（抹掉 Key），便于定位是哪家的怪格式
-  // 注意：必须用响应原文，不能用 JSON.parse 后的对象——body 不是 JSON 时对象是 {}，会误报成“对方回了 {}”
-  const rawSnippet = (text, key) => {
-    let s = String(text == null ? "" : text);
-    if (key) s = s.split(String(key)).join("***");
-    s = s.replace(/Bearer\s+[A-Za-z0-9._\-]{8,}/gi, "Bearer ***").replace(/\bsk-[A-Za-z0-9._\-]{8,}/g, "sk-***").replace(/[A-Za-z0-9_\-]{40,}/g, "***");
-    return s.replace(/\s+/g, " ").slice(0, 180) || "空 body（HTTP 200 但对方一个字都没回）";
-  };
-  const probeOAI = async (name) => {
-    const spec = oaiSpec(name);
-    if (!spec) return { status: "error", hasKey: false, err: "代码里没有这个源的配置" };
-    const keys = getKeys(env[spec.keyEnv]);
-    if (!keys.length) return { status: "nokey", hasKey: false, err: "没有配置 " + spec.keyEnv };
-    const key = keys[0], deadline = Date.now() + PROBE_MS, notes = [];
-    let last = { status: "error", hasKey: true, err: "没有返回内容" };
-    for (const model of (spec.models || []).slice(0, 6)) {
-      const left = deadline - Date.now(); if (left < 3000) break;
-      const body = { model, messages: probeMsgs, max_tokens: 512, temperature: 0 };
-      if (spec.thinkOff) body.thinking = { type: "disabled" };          // 智谱：关思考，否则小预算全被推理吃光
-      if (/gpt-oss/i.test(model)) body.reasoning_effort = "low";        // Groq 推理型模型：少想一点
-      let res;
-      try { res = await chatOpenAI(spec.url, key, body, {}, left); }
-      catch (e) { const t = timeoutOf(e); notes.push(model + (t ? ":timeout" : ":error")); last = { status: t ? "timeout" : "error", hasKey: true, err: pickErr(e && e.message, "error", key) }; if (t) break; continue; }
-      if (!res.ok) {
-        last = { status: res.status, hasKey: true, err: pickErr(await res.text().catch(() => ""), res.status, key) };
-        notes.push(model + ":" + res.status);
-        if (res.status === 429) return { status: 429, hasKey: true, err: "限流 / 额度用完：" + last.err };
-        if (res.status === 401 || res.status === 403) return last;     // Key 问题，换模型没用
-        continue;                                                      // 400/404 → 模型名失效，换下一个
-      }
-      const txt = await res.text().catch(() => "");
-      let j = {}; try { j = JSON.parse(txt); } catch {}
-      const { text, finish } = pickText(j);
-      if (text) return { text, from: name + ":" + model, status: res.status, hasKey: true, err: "" };
-      notes.push(model + ":200空" + (finish ? "(" + finish + ")" : ""));
-      last = { status: res.status, hasKey: true, err: "HTTP 200 但正文为空（finish_reason=" + (finish || "无") + "，content-type=" + (res.headers.get("content-type") || "无") + (res.url && res.url !== spec.url ? "，最终地址=" + res.url : "") + "，原始返回：" + rawSnippet(txt, key) + "）" };
-    }
-    if (notes.length > 1) last.err = "已试 " + notes.length + " 个模型（" + notes.join(" / ") + "）：" + last.err;
-    return last;
-  };
-  const probeGemini = async () => {
-    const keys = getKeys(env.GEMINI_KEYS || env.GEMINI_API_KEY);
-    if (!keys.length) return { status: "nokey", hasKey: false, err: "没有配置 GEMINI_KEYS" };
-    const key = keys[0], deadline = Date.now() + PROBE_MS, notes = [];
-    let last = { status: "error", hasKey: true, err: "没有返回内容" };
-    for (const model of WORK_MODELS.gemini) {
-      const left = deadline - Date.now(); if (left < 3000) break;
-      const send = () => fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
-        method: "POST", signal: T(Math.max(3000, deadline - Date.now())), headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
-        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "请只回复两个字：在线" }] }], generationConfig: { maxOutputTokens: 512 } })
-      });
-      try {
-        let res = await send();
-        if (res.status === 503) { await new Promise((rz) => setTimeout(rz, 800)); if (Date.now() + 3000 < deadline) res = await send(); }   // 503=模型过载，瞬时，重试一次
-        if (!res.ok) {
-          last = { status: res.status, hasKey: true, err: pickErr(await res.text().catch(() => ""), res.status, key) };
-          notes.push(model + ":" + res.status);
-          if (res.status === 401 || res.status === 403 || res.status === 429) return { ...last, err: "（" + notes.join(" / ") + "）" + last.err };
-          continue;                                                     // 404 → 模型下线，换下一个
-        }
-        const txt = await res.text().catch(() => "");
-        let j = {}; try { j = JSON.parse(txt); } catch {}
-        const cand = (j && j.candidates && j.candidates[0]) || {};
-        const parts = (cand.content && cand.content.parts) || [];
-        const text = parts.filter((p) => p && p.text && !p.thought).map((p) => p.text).join("").trim();
-        if (text) return { text, from: "Gemini:" + model, status: res.status, hasKey: true, err: "" };
-        notes.push(model + ":200空" + (cand.finishReason ? "(" + cand.finishReason + ")" : ""));
-        last = { status: res.status, hasKey: true, err: "HTTP 200 但正文为空（finishReason=" + (cand.finishReason || "无") + "，原始返回：" + rawSnippet(txt, key) + "）" };
-      } catch (e) {
-        const t = timeoutOf(e);
-        notes.push(model + (t ? ":timeout" : ":error"));
-        last = { status: t ? "timeout" : "error", hasKey: true, err: pickErr(e && e.message, "error", key) };
-        if (t) break;
-      }
-    }
-    if (notes.length > 1) last.err = "已试 " + notes.length + " 个模型（" + notes.join(" / ") + "）：" + last.err;
-    return last;
-  };
-  const probeCoze = async () => {
-    const token = String(env.COZE_API_TOKEN || "").trim(), bot = String(env.COZE_BOT_ID || "").trim();
-    if (!token || !bot) return { status: "nokey", hasKey: false, err: "没有配置 COZE_API_TOKEN / COZE_BOT_ID" };
-    const base = String(env.COZE_API_BASE || "https://api.coze.cn").replace(/\/+$/, "");
-    try {
-      const res = await fetch(base + "/v3/chat", {
-        method: "POST", signal: T(PROBE_MS), headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-        body: JSON.stringify({ bot_id: bot, user_id: "openmanus-gateway", stream: true, auto_save_history: false, additional_messages: [{ role: "user", content: "请只回复两个字：在线", content_type: "text" }] })
-      });
-      if (!res.ok || !res.body) return { status: res.status, hasKey: true, err: pickErr(await res.text().catch(() => ""), res.status, token) };
-      const reader = res.body.getReader(), dec = new TextDecoder(); let buf = "", ev = "", text = "", fail = "";
-      for (;;) {
-        const { value, done } = await reader.read(); if (done) break;
-        buf += dec.decode(value, { stream: true }); let nl;
-        while ((nl = buf.indexOf("\n")) >= 0) {
-          const line = buf.slice(0, nl).replace(/\r$/, ""); buf = buf.slice(nl + 1);
-          if (line.startsWith("event:")) { ev = line.slice(6).trim(); continue; }
-          if (!line.startsWith("data:")) continue;
-          const raw = line.slice(5).trim(); if (!raw || raw === '"[DONE]"') continue;
-          let d; try { d = JSON.parse(raw); } catch { continue; }
-          if (ev === "conversation.message.delta" && d && d.type === "answer" && d.content) text += d.content;
-          else if (ev === "conversation.message.completed" && d && d.type === "answer" && d.content) text += d.content;
-          else if (ev === "conversation.chat.failed") fail = "Coze：" + String((d && d.last_error && d.last_error.msg) || (d && d.msg) || "对话失败");
-          else if (ev === "error") fail = "Coze：" + String((d && d.msg) || (d && d.code) || "出错");
-        }
-        if (text.length > 40) break;
-      }
-      if (String(text).trim()) return { text: String(text).trim(), from: "Coze", status: res.status, hasKey: true, err: "" };
-      return { status: res.status, hasKey: true, err: pickErr(fail || "HTTP 200 但没有正文（流里没有 answer 内容，可能机器人没发布成 API 应用）", res.status, token) };
-    } catch (e) { return { status: timeoutOf(e) ? "timeout" : "error", hasKey: true, err: pickErr(e && e.message, "error", token) }; }
-  };
-  const rows = await Promise.all(PROBE_SRCS.map(async (name) => {
-    const t0 = Date.now(); let r;
-    if (name === "Gemini") r = await probeGemini();
-    else if (name === "Coze") r = await probeCoze();
-    else r = await probeOAI(name);
-    const row = { source: name, ok: !!(r && r.text), ms: Date.now() - t0, from: (r && r.text && r.from) || "" , reply: String((r && r.text) || "").replace(/\s+/g, " ").slice(0, 40) };
-    if (!row.ok) {
-      row.status = r && r.status != null ? r.status : "timeout";
-      row.hasKey = !!(r && r.hasKey);
-      row.error = String((r && r.err) || "没有返回内容（空回复 / 超时 / 报错）").slice(0, 200);
-    }
-    dbgStat(name, row.ok, row.ok ? "" : row.error); return row;
-  }));
-  const okN = rows.filter((x) => x.ok).length;
-  return json({ ok: true, at: new Date().toISOString(), summary: okN + "/" + rows.length + " 个源能回话", per_source_budget_ms: PROBE_MS, rows });
+async function llmProbeReport(request, env, url) {
+  const accountId = String(url.searchParams.get("provider_account_id") || "");
+  const routeAuth = await providerAccountRouteContext(request, env, url, { provider_account_id: accountId });
+  if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code, msg: "模型探针必须使用当前用户已验证的 ProviderAccount；环境级密钥探针已禁用。" }, routeAuth.status);
+  const model = String(url.searchParams.get("model") || "").trim();
+  if (!model) return json({ ok: false, code: "PROVIDER_MODEL_REQUIRED" }, 400);
+  const result = await providerAccountChat(env, routeAuth.user, routeAuth.accountId, {
+    task_id: "provider-probe-" + crypto.randomUUID().replace(/-/g, ""),
+    agent_id: "provider-account-probe",
+    model,
+    messages: [{ role: "user", content: "请只回复两个字：在线" }],
+    max_output_tokens: 128,
+    timeout_ms: 15000
+  });
+  if (!result.ok) return json({ ok: false, code: result.code || "PROVIDER_PROBE_FAILED", provider_account_id: routeAuth.accountId }, result.status || 502);
+  return json({ ok: true, provider_account_id: routeAuth.accountId, provider: result.provider, model: result.model, reply: String(result.text || "").slice(0, 80), usage: result.usage || null });
 }
 // 热榜：只取缓存里的前 n 条（各平台按名次轮流取，保证每个平台都有），给模型总结 / 写进文档的都是这一份
 async function hotTop(env, n) {
@@ -10760,7 +10615,10 @@ function toolMsgs(raw) {
   const declaredCallIds = new Set(mapped.filter(message => message.role === "assistant" && Array.isArray(message.tool_calls)).flatMap(message => message.tool_calls.map(call => call.id)));
   return mapped.filter(message => message.role !== "tool" || declaredCallIds.has(message.tool_call_id));
 }
-async function agToolChat(env, messages, tools, toolChoice) {
+async function agToolChat(env, messages, tools, toolChoice, providerContext) {
+  // Tool-call protocol is not yet account-aware; fail closed instead of using GROQ_KEYS.
+  if (!providerContext || !providerContext.user || !providerContext.accountId || !providerContext.model) return null;
+  return null;
   const normalizedTools = agToolDefinitionsNormalize(tools);
   if (!normalizedTools) return null;
   const normalizedChoice = agToolChoiceNormalize(toolChoice, normalizedTools);
@@ -10966,7 +10824,7 @@ async function handle(request, env, ctx) {
     if (path === "/api/feishu/oauth/start" && request.method === "GET") return await feishuOAuthStart(request, env);      // v99i：用户授权入口（链接由机器人发给用户，10 分钟有效）
     if (path === "/api/feishu/oauth/callback" && request.method === "GET") return await feishuOAuthCallback(request, env, ctx);      // v99i：授权回调（开放平台“重定向 URL”要登记这个地址）
     if (path === "/api/feishu/selftest" && request.method === "GET") return await feishuSelfTest(request, env);      // v96：不用去群里试，直接自检解密 + @ 清洗
-    if (path === "/api/debug/llmprobe" && request.method === "GET") return await llmProbeReport(env, url);      // v99z 模型探针：逐源试“在线?”，要 ?token=REG_TOKEN
+    if (path === "/api/debug/llmprobe" && request.method === "GET") return await llmProbeReport(request, env, url);      // v99z 模型探针：逐源试“在线?”，要 ?token=REG_TOKEN
     if ((path === "/openmanus_tools.yaml" || path === "/openmanus_tools.yml") && (request.method === "GET" || request.method === "HEAD")) return new Response(request.method === "HEAD" ? null : OPENMANUS_TOOLS_YAML, { headers: { "Content-Type": "text/yaml; charset=utf-8", "Content-Disposition": "inline; filename=\"openmanus_tools.yaml\"", "Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*" } });
 
     if (path === "/api/code/deploy" && request.method === "POST") {
@@ -10995,80 +10853,18 @@ async function handle(request, env, ctx) {
 
     // ---- 调试：Kaggle + 三家云端模型一起测（并行，各自有超时）----
     if (path === "/debug") {
-      const dbgText = url.searchParams.get("format") === "text", dbgRes = (v) => dbgText ? new Response((v.agents_lines || ["（没有 agent 状态）"]).join("\n"), { headers: { ...CORS, "Content-Type": "text/plain; charset=utf-8" } }) : json(v);      // v99s：?format=text 一行一个
-      const dc = mcache.get("debug"); if (dc && !url.searchParams.get("feishu_doc") && Date.now() - dc.t < 60000) return dbgRes(dc.v);
-      // v21：用户要求 /debug 不上锁，直接就能看，不用 REG_TOKEN
-      // 注意：这里只返回每个模型通不通，不返回 Key 的值，不会泄露 Key
-      const kaggle = probe("kaggle", async () => {
-        if (!AGG) return { configured: false };
-        try {
-          const r = await fetch(AGG + "/api/tags", { signal: T(8000), headers: { "User-Agent": "Mozilla/5.0" } });
-          return { configured: true, source, agg: AGG, status: r.status, online: r.ok };
-        } catch (e) { return { configured: true, source, agg: AGG, online: false, error: e.name === "TimeoutError" ? "超时" : e.message }; }
+      return json({
+        ok: true,
+        model_gateway: {
+          legacy_environment_key_probes: "disabled",
+          provider_account_required: true,
+          note: "模型连通性请使用 /api/debug/llmprobe?provider_account_id=...&model=... 并携带当前用户 Bearer 凭据。"
+        },
+        provider_auth_adapters: Object.keys(PROVIDER_AUTH_ADAPTERS),
+        feishu_configured: feishuHasEnv(env),
+        dify_configured: !!String(env.DIFY_APP_KEY || "").trim(),
+        kaggle_configured: !!AGG
       });
-      const groq = probe("groq", async () => {
-        const keys = getKeys(env.GROQ_KEYS || env.GROQ_API_KEY); if (!keys.length) return { hasKey: false };
-        const m = await getGroqModel(keys[0]);
-        const r = await chatOpenAI("https://api.groq.com/openai/v1/chat/completions", keys[0], groqBody(m, [{ role: "user", content: "hi" }], { max_tokens: 64 }));
-        const j = await r.json().catch(() => ({}));
-        return { hasKey: true, model: m, status: r.status, reply: (j.choices?.[0]?.message?.content || "").slice(0, 80), finish: j.choices?.[0]?.finish_reason, ctokens: j.usage?.completion_tokens, error: j.error?.message };
-      });
-      const openrouter = probe("openrouter", async () => {
-        const keys = getKeys(env.OPENROUTER_KEYS); if (!keys.length) return { hasKey: false };
-        const m = await getOpenRouterModel(keys[0]);
-        return await chatProbe("https://openrouter.ai/api/v1/chat/completions", keys[0], m);
-      });
-      const gemini = probe("gemini", async () => {
-        const keys = getKeys(env.GEMINI_KEYS || env.GEMINI_API_KEY); if (!keys.length) return { hasKey: false };
-        const t0 = Date.now(); let stage = "列模型";
-        try {
-          const { ver, model, all } = await getGeminiModel(keys[0]); stage = "生成(" + model + ")";
-          const callG = (mdl) => fetch(`https://generativelanguage.googleapis.com/${ver}/models/${mdl}:generateContent`, {
-            method: "POST", headers: { "x-goog-api-key": keys[0], "Content-Type": "application/json" }, signal: T(20000),
-            body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "请只回复两个字：在线" }] }], generationConfig: { maxOutputTokens: 256 } })
-          });
-          let usedModel = model, r = await callG(model), fellBack = "";
-          if (r.status === 503) { fellBack = "首选模型 " + model + " 返回 503（模型过载，属瞬时），1 秒后重试一次"; await new Promise((rz) => setTimeout(rz, 1000)); r = await callG(usedModel); }   // 503 重试；429 是配额，重试没用，直接如实报
-          const j = await r.json().catch(() => ({}));
-          const reply = String(j.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "").trim();
-          return { hasKey: true, ver, model: usedModel, ...(fellBack ? { fallback: fellBack } : {}), status: r.status, ms: Date.now() - t0, reply: reply.slice(0, 80), verdict: r.ok ? (reply ? "正常" : "正文为空") : "接口报错", available_models: all, error: j.error?.message };
-        } catch (e) { return { hasKey: true, error: "卡在【" + stage + "】：" + (e.name === "TimeoutError" ? "超时（" + (Date.now() - t0) + "ms）" : e.message), hint: "如果每次都超时，多半是 Gemini 在 Cloudflare 这个出口被限速/屏蔽，或 Key 无效；换 Key 或把 Gemini 排到最后" }; }
-      });
-      // v22：/debug 补上今天新加的 2 个：ZHIPU、NVIDIA，不然 /debug 里看不到
-      const zhipu = probe("zhipu", async () => {
-        const keys = getKeys(env.ZHIPU_KEYS); if (!keys.length) return { hasKey: false };
-        return await chatProbe("https://open.bigmodel.cn/api/paas/v4/chat/completions", keys[0], "glm-4.7-flash");
-      });
-      const nvidia = probe("nvidia", async () => {
-        const keys = getKeys(env.NVIDIA_KEYS); if (!keys.length) return { hasKey: false };
-        return await chatProbe("https://integrate.api.nvidia.com/v1/chat/completions", keys[0], "nemotron-3-super-550b-a55b");
-      });
-      // v99s：Poe / Coze / 火山豆包 / Dify 的探针（和其它 agent 同一个结构；Dify 只读应用信息，不消耗对话额度）
-      const poe = probe("poe", async () => { const keys = getKeys(env.POE_API_KEY); if (!keys.length) return { hasKey: false }; return await chatProbe("https://api.poe.com/v1/chat/completions", keys[0], poeModels(env)[0]); });
-      const volcano = probe("volcano", async () => { const keys = getKeys(env.VOLCANO_API_KEY); if (!keys.length) return { hasKey: false }; return await chatProbe("https://ark.cn-beijing.volces.com/api/v3/chat/completions", keys[0], volcanoModels(env)[0]); });
-      const coze = probe("coze", async () => { if (!(env.COZE_API_TOKEN && env.COZE_BOT_ID)) return { hasKey: false }; const t0 = Date.now(); const r = await Promise.race([cozeChat(env, [{ role: "user", content: "请只回复两个字：在线" }], null), new Promise((res) => setTimeout(() => res(null), 20000))]); return r && r.text ? { hasKey: true, status: 200, ms: Date.now() - t0, reply: String(r.text).slice(0, 80) } : { hasKey: true, error: (r && r.err) || "20 秒内没有回复（Key 不对 / 机器人没发布成 API / 超时）" }; });
-      const dify = probe("dify", async () => { const key = String(env.DIFY_APP_KEY || "").trim(); if (!key) return { hasKey: false }; const base = String(env.DIFY_API_BASE || "https://api.dify.ai/v1").trim().replace(/\/$/, ""); const t0 = Date.now(); const r = await fetch(base + "/info", { headers: { Authorization: "Bearer " + key }, signal: T(8000) }); return r.ok ? { hasKey: true, status: r.status, ms: Date.now() - t0, reply: "应用信息可读" } : { hasKey: true, status: r.status, error: "Dify 返回 " + r.status }; });
-      // v25：飞书探针——真换 token、真读文档。测试文档：?feishu_doc=<飞书文档链接或 doc_token>，或环境变量 FEISHU_TEST_DOC；两者都没有就只测 token。绝不返回 token 值和文档正文
-      const feishu = probe("feishu", async () => {
-        const out = { env: { FEISHU_APP_ID: !!String(env.FEISHU_APP_ID || "").trim(), FEISHU_APP_SECRET: !!String(env.FEISHU_APP_SECRET || "").trim() }, tenant_access_token: { ok: false }, raw_content: { ok: false, skipped: true } };
-        if (!feishuHasEnv(env)) { out.tenant_access_token.error = "变量没配全，没法换 token"; return out; }
-        const docIn = String(url.searchParams.get("feishu_doc") || env.FEISHU_TEST_DOC || "").trim();
-        let f = docIn ? (feishuParse(docIn) || (/^[A-Za-z0-9_-]{10,}$/.test(docIn) ? { kind: "docx", token: docIn, base: "https://open.feishu.cn" } : null)) : null;
-        const base = f ? f.base : "https://open.feishu.cn";
-        const a = await feishuToken(env, base, true);   // 跳过缓存，真去换
-        if (a.err) { out.tenant_access_token = { ok: false, error: a.err, feishu_code: a.feishuCode, http_status: a.status }; return out; }
-        out.tenant_access_token = { ok: true, expire_seconds: a.expire };
-        if (!docIn) { out.raw_content = { ok: false, skipped: true, hint: "没给测试文档：访问 /debug?feishu_doc=<文档链接>，或设置环境变量 FEISHU_TEST_DOC" }; return out; }
-        if (!f) { out.raw_content = { ok: false, error: "feishu_doc 不是有效的飞书文档链接或 token" }; return out; }
-        const res = await feishuRead(env, f);
-        out.raw_content = res.err ? { ok: false, step: res.step, error: res.err, feishu_code: res.feishuCode } : { ok: true, title: res.title, chars: res.content.length };
-        return out;
-      });
-      const [k, g, o, m, z, n, fs, pe, vo, cz, df] = await Promise.all([kaggle, groq, openrouter, gemini, zhipu, nvidia, feishu, poe, volcano, coze, dify]);
-      const ag = await dbgAgents(env, { Groq: g, OpenRouter: o, Gemini: m, Zhipu: z, NVIDIA: n, Poe: pe, Coze: cz, Volcano: vo, Dify: df });
-      const dv = { agents: ag.rows, agents_lines: ag.lines, kaggle: k, groq: g, openrouter: o, gemini: m, zhipu: z, nvidia: n, poe: pe, coze: cz, volcano: vo, dify: df, feishu: fs, cooling_down: [...DOWN].filter(([, t]) => t > Date.now()).map(([x, t]) => x.split("|").slice(0, 2).join(" ") + "（还剩 " + Math.ceil((t - Date.now()) / 1000) + " 秒）"), cached_for_seconds: 60 };
-      if (!url.searchParams.get("feishu_doc")) mcache.set("debug", { t: Date.now(), v: dv });
-      return dbgRes(dv);
     }
 
     // ---- Cron Issue Agent 专用长期令牌（与 30 天登录令牌完全分离）----
