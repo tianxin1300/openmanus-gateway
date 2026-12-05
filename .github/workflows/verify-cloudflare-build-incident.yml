@@ -341,6 +341,6 @@ jobs:
                   for kind in ("cfd_tunnel", "warp_connector", "warp", "magic", "ip_sec", "gre", "cni")
               }, separators=(",", ":")))
 
-                    print("DIAGNOSTIC_MODE=READ_ONLY_GET_ONLY")
+          print("DIAGNOSTIC_MODE=READ_ONLY_GET_ONLY")
           print("NO_WORKER_DEPLOYMENT_OR_CLOUDFLARE_RESOURCE_MUTATION=true")
           PY
