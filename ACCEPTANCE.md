@@ -2081,3 +2081,20 @@ Not accepted yet: provider OAuth/refresh/provider-side revocation, provider scop
   - 轮换结果在刷新账户列表后仍保留可见；账户列表显示本地截止时间。
 - **新增测试：** PACC-G0-030/031/032、PACC-UI-006/007。此前 PACC-UI-006 一次失败是断言仍检查旧状态文案；查看完整日志后确认实现已调整为刷新后显示结果，修正过时断言。当前 SHA 的 885 项 L1 全部通过。
 - **仍未完成：** OAuth/refresh/provider-side revoke 与 scope/订阅权益核实；Dify 最终用户授权委派；Provider 图像生成/转写适配器；真实 Provider 凭据 smoke；Feishu/Cron 真实运行；iPhone/iPad UI 验收。PR #721 保持 Draft，不合并、不部署。
+
+
+## 2026-12-06 — ProviderAccount G0 第二批：多模态服务绑定与适配器增量
+
+- **已验收代码/测试 SHA：** \`8c528f67e5d50471c993df0ed1b4007b27eacf99\`
+- **test-project Run：** \`47564667511\`
+- **L1：** **890/890 PASS**，0 fail / 0 skipped；Secret Canary PASS。
+- **L2：** NOT REQUIRED（按本次变更影响计划）。
+- **L3：** PASS。GitHub branch/PR lifecycle 与 Workbench merge transaction 通过；临时资源已清理，main SHA 未变化，CAS 冲突保护通过。
+- **L4：** SKIPPED。没有浏览器/iPhone/iPad 设备矩阵或隔离 Pages Preview，不能把 Node UI 契约测试当成真实设备验收。
+- **多模态代码整改：**
+  - 新增用户独立 \`image_generation\` 与 \`audio_transcription\` 服务账户绑定，绑定 owner 由 Bearer 身份确定。
+  - 图像生成当前支持 OpenAI GPT Image，模型必须同时属于该账户官方验证模型列表及图像能力 allowlist；使用官方 Images API，返回 data URL，不使用共享模型密钥或公共生图回退。
+  - 语音识别当前支持 OpenAI \`gpt-transcribe\` 和 Groq Whisper \`whisper-large-v3\` / \`whisper-large-v3-turbo\`；音频通过 multipart 上传到对应官方转写端点。
+  - 服务端绑定 API 对 provider/model 能力组合执行写入与读取双重校验；请求体伪造 user/account/model 被拒绝。
+  - 新增 PACC-G0-033～036、PACC-UI-008，并更新 PACC-G1-027 与 Safari 语音输入契约测试。
+- **未核销边界：** 其他 Provider 的图像/音频适配器、真实 Provider 凭据调用、真实 iPhone/iPad 交互验收、媒体用量/费用计量和完整预算预留仍未完成。当前 Mock 测试通过不能替代 Provider live smoke。PR #721 保持 Draft，不合并、不部署。

@@ -90,10 +90,10 @@ Required Worker configuration (not applied to production by this branch):
 
 ## Targeted test coverage
 
-- PACC-G0-001..028 and PACC-G0-030..032: AES-GCM/AAD, keyring failures/rotation, plaintext non-disclosure, server-owned identity, Bearer-only auth, cross-user isolation, persistence failures, revocation ordering, unverified/expired account denial, weak key rejection, orphan cleanup reporting, account cap, service-binding ownership/model verification/revocation, Feishu/Cron binding context, automation-token scope and Cron request-level binding override denial; also expiry-before-network and revoked-grant terminal-state guards.
+- PACC-G0-001..028 and PACC-G0-030..036: AES-GCM/AAD, keyring failures/rotation, plaintext non-disclosure, server-owned identity, Bearer-only auth, cross-user isolation, persistence failures, revocation ordering, unverified/expired account denial, weak key rejection, orphan cleanup reporting, account cap, service-binding ownership/model verification/revocation, Feishu/Cron binding context, automation-token scope and Cron request-level binding override denial; also expiry-before-network, revoked-grant terminal-state guards, image/transcription adapters and capability-aware service-binding validation.
 - PACC-G1-001..027: provider verification success/failure, verified-model allowlist, account-aware model invocation and audit/cost, cross-user invocation denial, three-provider Planner/Executor/Reviewer handoffs, bounded same-user fallback, image/transcription environment-key bypass denial and shared HF TTS fallback removal.
 - DIFY-BOUNDARY-014/015: Dify/n8n tool service cannot enter Model Gateway directly or through `/api/translate`; Connector routes remain authenticated-user scoped.
-- PACC-UI-001..007: mobile settings UI for account creation, official verification, service binding, secret clearing, optional local expiry, credential rotation/re-verification and persistent outcome messages.
+- PACC-UI-001..008: mobile settings UI for account creation, official verification, Feishu/Cron/image/audio service binding, secret clearing, optional local expiry, credential rotation/re-verification, capability-filtered media models and persistent outcome messages.
 - Tests use mocked KV and mocked provider HTTP responses. They do not prove live provider credentials, production secret wiring, real provider pricing, OAuth consent, or Cloudflare consistency/quotas.
 
 ## Explicitly unclosed acceptance items
@@ -101,7 +101,7 @@ Required Worker configuration (not applied to production by this branch):
 1. Official provider-by-provider OAuth/API-key/CLI/Runtime capability and terms matrix, including provider-side scope and revocation semantics.
 2. OAuth consent, refresh token rotation, expiry introspection, provider-side revoke, and supported subscription/CLI authentication where officially permitted.
 3. Dify user-owned app-account integration and dynamic final-user→service-principal→ProviderAccount delegation; Dify's current external LLM runtime is not governed by this Model Gateway.
-4. ProviderAccount image-generation and transcription adapters; these endpoints currently fail closed rather than use shared environment keys.
+4. ProviderAccount image generation is currently implemented for OpenAI GPT Image and transcription for OpenAI/Groq models only; other Provider media adapters, live credential smoke, media usage/cost accounting and durable budget reservation remain open.
 5. Atomic account quota reservations, durable monetary budgets, provider pricing source maintenance and account-level billing reconciliation.
 6. Durable AI Team task state, queue, cancellation, pause/resume, retries, approvals, recovery and parallelism.
 7. Cryptographically verifiable audit chain and integration with existing Audit Core/UEAP schema, retention and export authorization.
@@ -119,3 +119,12 @@ Until these are implemented and independently evidenced, **ProviderAccount G0, M
 - Expired grants are rejected before Provider verification network calls. Revoked grants cannot be reactivated through verify/rotate even if metadata status is inconsistent.
 - PACC-G0-030..032 and PACC-UI-006..007 cover these additions. Mocked Provider responses only; no real user credentials were used.
 - G0 remains OPEN. OAuth, provider-side scope/entitlement/revocation introspection, Dify end-user delegation, image/audio adapters, real Provider/Feishu/Cron smoke, and real-device UI acceptance remain outstanding.
+
+
+## G0 multimodal adapter delta — exact validation
+
+- Tested code/test SHA: \`8c528f67e5d50471c993df0ed1b4007b27eacf99\`; test-project Run \`47564667511\`.
+- L1 **890/890 PASS**, 0 fail / 0 skipped; Secret Canary PASS. L2 NOT REQUIRED. L3 GitHub lifecycle and Workbench merge transaction PASS; temporary refs cleaned and main SHA unchanged. L4 SKIPPED.
+- Image generation uses the user's owner-scoped \`image_generation\` binding and OpenAI GPT Image; transcription uses \`audio_transcription\` and OpenAI/Groq official transcription endpoints. Unsupported provider/model capability combinations are rejected by both binding write and binding read.
+- PACC-G0-033..036 and PACC-UI-008 cover mocked image/transcription calls, model capability allowlists, service binding writes and mobile settings wiring. No real user Provider credentials were called.
+- G0 remains OPEN. OAuth, provider-side scope/entitlement/revocation introspection, Dify end-user delegation, non-OpenAI/Groq media adapters, live Provider/Feishu/Cron smoke, media budget accounting and real-device UI acceptance remain outstanding.
