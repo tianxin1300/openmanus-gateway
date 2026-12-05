@@ -209,3 +209,14 @@ The registry distinguishes:
 - Other currently enabled API-Key Providers whose additional official auth modes have not been verified and remain disabled.
 
 The source-backed details and links are in [PROVIDER-AUTH-CAPABILITY-MATRIX.md](./PROVIDER-AUTH-CAPABILITY-MATRIX.md). PACC-G0-050/051 verify capability discovery and explicit rejection of unsupported auth modes. This is not OAuth implementation acceptance.
+
+
+## G0 third-batch correction — OpenAI ChatGPT SIWC boundary (2026-12-06)
+
+- **Code change:** Provider capability discovery now distinguishes OpenAI API Platform OAuth (not a general ChatGPT consumer API credential) from official Sign in with ChatGPT (SIWC).
+- **Separate grants:** identity-only OIDC scopes (`openid profile email`) and optional ChatGPT Plan Usage Responses API scopes are described independently. Identity consent is not treated as model-call authorization.
+- **Runtime constraint:** Plan Usage is documented for eligible open-source/local apps and selected approved clients. Persistent SIWC tokens must remain local and user-controlled; Plan Usage requests must originate from a user-controlled local runtime or a remote runtime controlled only by that user. Cloudflare Worker KV/DO storage and shared cloud proxy execution are prohibited for these tokens/requests.
+- **Server-side guard:** `auth_mode=openai_chatgpt_siwc` is rejected before any ProviderAccount metadata or credential write with `AUTH_MODE_REQUIRES_USER_CONTROLLED_RUNTIME`. The API Key path remains unchanged.
+- **Regression tests added:** PACC-G0-052 (identity vs Plan Usage capability distinction and exact constraints); PACC-G0-053 (SIWC credentials cannot enter remote ProviderAccount KV/DO storage).
+- **Not implemented / not accepted:** OIDC callback/PKCE, dynamic client registration, token verification/refresh/revocation, stable `ext_agent_host_id`, protected local token store, local Responses API transport, user-controlled runtime↔cloud AgentOS task bridge, eligibility/approval verification, and end-to-end account linking. This increment is a safety boundary correction, not SIWC integration completion.
+- **No main merge or production deployment.**
