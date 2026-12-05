@@ -21,18 +21,17 @@ test('Cron 自动化令牌单独存储且不设置 KV 自动过期', () => {
 });
 
 test('Cron 令牌仅允许模型 POST 与读取自己的 ProviderAccount 绑定', () => {
-  assert.match(worker, /allowedChat = request\\.method === "POST" && url\\.pathname === "\/v1\/chat\/completions"/);
-  assert.match(worker, /allowedBindingRead = request\\.method === "GET" && url\\.pathname === "\/api\/provider-account-bindings\/cron_issue_agent"/);
-  assert.match(worker, /if \\(!allowedChat && !allowedBindingRead\\) return null/);
-  assert.ok(worker.includes("if (/^Bearer\\\\s+omcron_/.test(authHeader)"));
+  assert.ok(worker.includes('const allowedChat = request.method === "POST" && url.pathname === "/v1/chat/completions";'));
+  assert.ok(worker.includes('const allowedBindingRead = request.method === "GET" && url.pathname === "/api/provider-account-bindings/cron_issue_agent";'));
+  assert.ok(worker.includes('if (!allowedChat && !allowedBindingRead) return null;'));
+  assert.ok(worker.includes("if (/^Bearer\\s+omcron_/.test(authHeader)"));
   assert.match(worker, /自动化令牌无效或已撤销/);
 });
-
 test('Cron 令牌不能读取其他服务绑定、修改绑定或访问工具接口', async () => {
   const start = worker.indexOf('async function userFromReq(request, env, url, bodyToken) {');
   const end = worker.indexOf('async function feishuAdminAuth(', start);
   const source = worker.slice(start, end);
-  const sandbox = { AG_RE: /^\/api\/(agent\/(tool|cron)\/|translate$|places\/(nearby|route|suggest|where)$)/, sha256Hex: async value => 'hash:' + value };
+  const sandbox = { AG_RE: /^\/api\/(agent\/(tool|cron)\/|translate$|places\/(nearby|route|suggest|where)$)/, sameStr: (a, b) => String(a) === String(b), sha256Hex: async value => 'hash:' + value };
   vm.runInNewContext(source + '\nglobalThis.resolveUser = userFromReq;', sandbox);
   const env = { AGENT_TOOL_KEY: 'service-secret', AGENT_USER: 'agent-owner', KV: { get: async key => key === 'automation_token:hash:omcron_test_token' ? 'cron-owner' : null } };
   const resolve = (method, path) => sandbox.resolveUser(new Request('https://gateway.test' + path, { method, headers: { Authorization: 'Bearer omcron_test_token' }, body: method === 'POST' ? '{}' : undefined }), env, new URL('https://gateway.test' + path), '');
