@@ -3777,9 +3777,24 @@ async function rpEgressFetch(env, target, options) {
     throw new Error("EGRESS URL reader permits GET requests without a request body only");
   }
   const suppliedHeaders = init.headers || {};
-  const headerNames = typeof suppliedHeaders.forEach === "function"
-    ? (() => { const names = []; suppliedHeaders.forEach((_value, name) => names.push(name)); return names; })()
-    : Object.keys(suppliedHeaders);
+  let headerNames;
+  if (typeof suppliedHeaders.forEach === "function") {
+    headerNames = [];
+    suppliedHeaders.forEach((_value, name) => headerNames.push(name));
+  } else if (Array.isArray(suppliedHeaders)) {
+    // HeadersInit also permits a sequence of [name, value] pairs. Inspect it
+    // explicitly; Object.keys(array) would see only numeric indexes and miss
+    // credential headers such as Authorization.
+    headerNames = [];
+    for (const pair of suppliedHeaders) {
+      if (!Array.isArray(pair) || pair.length !== 2) throw new Error("EGRESS rejects malformed header entries");
+      headerNames.push(String(pair[0]));
+    }
+  } else if (suppliedHeaders && typeof suppliedHeaders === "object") {
+    headerNames = Object.keys(suppliedHeaders);
+  } else {
+    throw new Error("EGRESS rejects malformed request headers");
+  }
   if (headerNames.some(name => /^(authorization|proxy-authorization|cookie|cookie2|x-api-key|x-auth-token)$/i.test(String(name)))) {
     throw new Error("EGRESS URL reader refuses caller-supplied authentication or cookie headers");
   }
