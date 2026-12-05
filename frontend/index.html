@@ -3242,11 +3242,11 @@ function fillVoices() {
 }
 function saveVoice() { lsSet("openmanus_voice_settings", JSON.stringify(window.omVoiceSettings)); }
 function renderProviderAccountSettings(box) {
-  const providers = ["openai", "anthropic", "google", "openrouter", "groq", "nvidia", "deepseek", "mistral", "xai", "cerebras"];
-  const providerLabels = { openai: "OpenAI", anthropic: "Anthropic", google: "Google Gemini", openrouter: "OpenRouter", groq: "Groq", nvidia: "NVIDIA", deepseek: "DeepSeek", mistral: "Mistral", xai: "xAI", cerebras: "Cerebras Inference" };
+  const providers = ["openai", "anthropic", "google", "openrouter", "groq", "nvidia", "deepseek", "mistral", "xai", "cerebras", "zai"];
+  const providerLabels = { openai: "OpenAI", anthropic: "Anthropic", google: "Google Gemini", openrouter: "OpenRouter", groq: "Groq", nvidia: "NVIDIA", deepseek: "DeepSeek", mistral: "Mistral", xai: "xAI", cerebras: "Cerebras Inference", zai: "Z.ai / GLM" };
   const section = artEl("section", "settings-token-section");
   section.appendChild(artEl("strong", "", "AI 平台账户"));
-  section.appendChild(artEl("small", "settings-note", "当前接入以用户自有官方 API Key 为主。OpenAI 官方 ChatGPT 登录（SIWC）是并行路径：身份登录与可选 Plan Usage 分开授权，目前尚未接入；Plan Usage 令牌必须由用户控制的本地/自托管 Runtime 持有，不能存入云端 Worker。Google Gemini CLI 的 Google 账号 OAuth 仅用于 Gemini Code Assist，Google 条款禁止第三方工具/服务复用；Google Gemini Developer API 仍使用官方 API Key，Google AI Pro/Ultra 订阅额度不是通用 Developer API 权益；Vertex AI 用户 ADC 尚未接入且必须留在用户控制的 Local Runtime。Cerebras Inference API Key 可作为独立推理平台接入，具体模型仍受各自模型许可约束。保存 API Key 后须经官方模型列表验证，密钥只提交服务端加密保存，不写入本地存储。"));
+  section.appendChild(artEl("small", "settings-note", "当前接入以用户自有官方 API Key 为主。OpenAI 官方 ChatGPT 登录（SIWC）是并行路径：身份登录与可选 Plan Usage 分开授权，目前尚未接入；Plan Usage 令牌必须由用户控制的本地/自托管 Runtime 持有，不能存入云端 Worker。Google Gemini CLI 的 Google 账号 OAuth 仅用于 Gemini Code Assist，Google 条款禁止第三方工具/服务复用；Google Gemini Developer API 仍使用官方 API Key，Google AI Pro/Ultra 订阅额度不是通用 Developer API 权益；Vertex AI 用户 ADC 尚未接入且必须留在用户控制的 Local Runtime。Cerebras Inference API Key 可作为独立推理平台接入，具体模型仍受各自模型许可约束。Z.ai Standard API Key 可接入下游应用；其 Coding Plan 是不同凭据和端点，本入口不接入 Coding Plan。Z.ai 官方 OpenAPI 没有模型列表接口，需填写模型 ID 并发起一次最小真实推理验证，可能产生少量费用；每个模型需单独验证。保存 API Key 后由服务端加密保存，不写入本地存储。"));
   const status = artEl("div", "settings-note", "正在读取账户…");
   status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite");
   section.appendChild(status);
@@ -3260,30 +3260,38 @@ function renderProviderAccountSettings(box) {
   const apiKeyInput = document.createElement("input");
   apiKeyInput.type = "password"; apiKeyInput.autocomplete = "off"; apiKeyInput.autocapitalize = "off"; apiKeyInput.spellcheck = false;
   apiKeyInput.placeholder = "粘贴 Provider API Key"; apiKeyInput.setAttribute("aria-label", "Provider API Key");
+  const verificationModelInput = document.createElement("input");
+  verificationModelInput.type = "text"; verificationModelInput.autocomplete = "off"; verificationModelInput.autocapitalize = "off"; verificationModelInput.spellcheck = false;
+  verificationModelInput.placeholder = "Z.ai 模型 ID（例如 glm-5.3-flash）"; verificationModelInput.setAttribute("aria-label", "Z.ai 验证模型 ID");
+  verificationModelInput.hidden = true;
+  providerSelect.addEventListener("change", () => { verificationModelInput.hidden = providerSelect.value !== "zai"; });
   const expiryInput = document.createElement("input"); expiryInput.type = "datetime-local"; expiryInput.setAttribute("aria-label", "本地授权截止时间（可选）"); expiryInput.title = "仅在聚合体本地限制该账户的使用期限，不代表 Provider 官方授权期限";
   const styleControl = element => { element.style.cssText = "display:block;width:100%;min-width:0;box-sizing:border-box;min-height:40px;padding:9px 10px;border:1px solid #dce3eb;border-radius:8px;background:#fff;color:#263445;font:inherit;font-size:13px"; };
-  [providerSelect, displayName, apiKeyInput, expiryInput].forEach(styleControl);
-  form.append(providerSelect, displayName, apiKeyInput, expiryInput);
+  [providerSelect, displayName, apiKeyInput, verificationModelInput, expiryInput].forEach(styleControl);
+  form.append(providerSelect, displayName, apiKeyInput, verificationModelInput, expiryInput);
   const addButton = setBtn("添加并验证账户", async () => {
     if (!authToken) { status.textContent = "请先登录当前聚合体账号。"; return; }
     const key = apiKeyInput.value.trim();
     if (key.length < 16) { status.textContent = "API Key 长度不足；未提交。"; return; }
+    const verificationModel = verificationModelInput.value.trim();
+    if (providerSelect.value === "zai" && !/^[A-Za-z0-9][A-Za-z0-9._:-]{1,119}$/.test(verificationModel)) { status.textContent = "请填写有效的 Z.ai 模型 ID；尚未提交凭据。"; return; }
     addButton.disabled = true; status.textContent = "正在加密保存账户…";
     try {
       const response = await authFetch(GATEWAY + "/api/provider-accounts", {
         method: "POST", headers: { "Content-Type": "application/json", "Accept": "application/json" },
-        body: JSON.stringify({ provider: providerSelect.value, display_name: displayName.value.trim(), api_key: key, expires_at: expiryInput.value ? new Date(expiryInput.value).toISOString() : null })
+        body: JSON.stringify({ provider: providerSelect.value, display_name: displayName.value.trim(), api_key: key, ...(providerSelect.value === "zai" ? { verification_model: verificationModel } : {}), expires_at: expiryInput.value ? new Date(expiryInput.value).toISOString() : null })
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.ok || !data.account || !data.account.account_id) throw new Error(data.msg || data.code || "账户保存失败");
-      status.textContent = "账户已加密保存，正在向 Provider 官方接口验证…";
+      status.textContent = providerSelect.value === "zai" ? "正在用所选模型发起一次最小真实推理验证（可能产生少量费用）…" : "账户已加密保存，正在向 Provider 官方接口验证…";
       const verifyResponse = await authFetch(GATEWAY + "/api/provider-accounts/" + encodeURIComponent(data.account.account_id) + "/verify", {
-        method: "POST", headers: { "Accept": "application/json" }
+        method: "POST", headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        ...(providerSelect.value === "zai" ? { body: JSON.stringify({ model_id: verificationModel }) } : {})
       });
       const verified = await verifyResponse.json().catch(() => ({}));
       if (!verifyResponse.ok || !verified.ok) status.textContent = "账户已保存，但连接验证未通过（" + String(verified.code || "VERIFY_FAILED") + "）；该账户仍不可用于模型调用。";
       else status.textContent = "官方连接验证通过 · 已登记 " + (verified.models || []).length + " 个可用模型。";
-      displayName.value = ""; expiryInput.value = ""; await refreshAccounts();
+      displayName.value = ""; verificationModelInput.value = ""; expiryInput.value = ""; await refreshAccounts();
     } catch (error) {
       status.textContent = "账户接入失败：" + String(error.message || error);
     } finally {
@@ -3414,6 +3422,27 @@ function renderProviderAccountSettings(box) {
         const actions = artEl("div", "");
         actions.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;margin-top:7px";
         if (account.status !== "revoked") {
+          if (account.provider === "zai") {
+            const modelInput = document.createElement("input");
+            modelInput.type = "text"; modelInput.autocomplete = "off"; modelInput.autocapitalize = "off"; modelInput.spellcheck = false;
+            modelInput.placeholder = "输入要添加/验证的 Z.ai 模型 ID"; modelInput.setAttribute("aria-label", "Z.ai 新验证模型 ID"); styleControl(modelInput);
+            actions.appendChild(modelInput);
+            actions.appendChild(setBtn("验证并添加模型", async () => {
+              const modelId = modelInput.value.trim();
+              if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{1,119}$/.test(modelId)) { status.textContent = "模型 ID 格式无效；未发送请求。"; return; }
+              if (!window.confirm("将向 Z.ai 发送一次最小真实推理请求验证模型 " + modelId + "。Provider 可能按实际用量收费。是否继续？")) return;
+              try {
+                const verifiedResponse = await authFetch(GATEWAY + "/api/provider-accounts/" + encodeURIComponent(account.account_id) + "/verify", {
+                  method: "POST", headers: { "Content-Type": "application/json", "Accept": "application/json" }, body: JSON.stringify({ model_id: modelId })
+                });
+                const result = await verifiedResponse.json().catch(() => ({}));
+                if (!verifiedResponse.ok || !result.ok) throw new Error(result.code || "VERIFY_FAILED");
+                status.textContent = "Z.ai 模型验证通过 · " + modelId;
+                modelInput.value = "";
+                await refreshAccounts();
+              } catch (error) { status.textContent = "Z.ai 模型验证失败：" + String(error.message || error); }
+            }, "settings-token-copy"));
+          }
           const rotateInput = document.createElement("input");
           rotateInput.type = "password"; rotateInput.autocomplete = "off"; rotateInput.autocapitalize = "off"; rotateInput.spellcheck = false;
           rotateInput.placeholder = "新 API Key（轮换后需重新验证）"; rotateInput.setAttribute("aria-label", (account.display_name || account.provider) + " 新 API Key");
