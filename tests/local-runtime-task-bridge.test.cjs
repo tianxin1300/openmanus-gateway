@@ -232,3 +232,67 @@ test('LRTB-006: signed runtime routes bind method, path, body, timestamp and one
   const ackResponse = await handleLocalRuntimeRoute(ackRequest, env, new URL(ackRequest.url), authUser);
   assert.equal(ackResponse.status, 200);
 });
+
+test('LRTB-007: authenticated owner pairing and explicit enqueue consent are enforced at Worker routes', async t => {
+  const storage = new MemoryStorage();
+  const keys = crypto.generateKeyPairSync('ed25519');
+  const publicKeyJwk = keys.publicKey.export({ format: 'jwk' });
+  let activeRuntimeId = runtimeId;
+  const runtime = new LocalRuntimeTaskDO({ id: { toString: () => activeRuntimeId }, storage }, {});
+  const stub = { fetch: (url, init) => runtime.fetch(new Request(url, init)) };
+  const namespace = {
+    idFromName: () => ({ toString: () => activeRuntimeId }),
+    idFromString: id => {
+      if (id !== activeRuntimeId) throw new Error('unknown runtime');
+      return { toString: () => activeRuntimeId };
+    },
+    get: () => stub
+  };
+  const env = { LOCAL_RUNTIME_TASKS: namespace };
+  const authUser = async request => request.headers.get('authorization') === 'Bearer user-token' ? owner : null;
+
+  const startRequest = new Request('https://gateway.test/api/local-runtime/pair/start', {
+    method: 'POST', headers: { authorization: 'Bearer user-token' }
+  });
+  const startResponse = await handleLocalRuntimeRoute(startRequest, env, new URL(startRequest.url), authUser);
+  assert.equal(startResponse.status, 200);
+  const started = await startResponse.json();
+  assert.ok(started.pairing_code);
+
+  const completeRequest = new Request('https://gateway.test/api/local-runtime/pair/complete', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      pairing_code: started.pairing_code, host_id: hostId,
+      public_key_jwk: publicKeyJwk, device_label: 'paired test',
+      accounts: [accountBinding()]
+    })
+  });
+  const completeResponse = await handleLocalRuntimeRoute(completeRequest, env, new URL(completeRequest.url), authUser);
+  assert.equal(completeResponse.status, 200);
+  const paired = await completeResponse.json();
+  assert.equal(paired.runtime_id, runtimeId);
+
+  const enqueueBody = {
+    runtime_id: runtimeId, account_id: accountId, provider: 'openai',
+    model: 'gpt-local', request: { model: 'gpt-local', input: [{ role: 'user', content: 'approved task' }] },
+    user_approved: true
+  };
+  const denied = new Request('https://gateway.test/api/local-runtime/tasks/enqueue', {
+    method: 'POST', headers: { authorization: 'Bearer user-token', 'content-type': 'application/json' },
+    body: JSON.stringify({ ...enqueueBody, user_approved: false })
+  });
+  assert.equal((await handleLocalRuntimeRoute(denied, env, new URL(denied.url), authUser)).status, 403);
+
+  const accepted = new Request('https://gateway.test/api/local-runtime/tasks/enqueue', {
+    method: 'POST', headers: { authorization: 'Bearer user-token', 'content-type': 'application/json' },
+    body: JSON.stringify(enqueueBody)
+  });
+  const acceptedResponse = await handleLocalRuntimeRoute(accepted, env, new URL(accepted.url), authUser);
+  assert.equal(acceptedResponse.status, 202);
+  const queued = await acceptedResponse.json();
+  assert.equal(queued.task.status, 'pending');
+  assert.ok(queued.consent_id);
+
+  const unauthenticated = new Request('https://gateway.test/api/local-runtime/status?runtime_id=' + runtimeId);
+  assert.equal((await handleLocalRuntimeRoute(unauthenticated, env, new URL(unauthenticated.url), authUser)).status, 401);
+});
