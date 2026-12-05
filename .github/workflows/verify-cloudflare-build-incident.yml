@@ -161,6 +161,13 @@ jobs:
               ("VIRTUAL_NETWORKS", "/teamnet/virtual_networks?per_page=100&page=1"),
               ("PRIVATE_ROUTES", "/teamnet/routes?per_page=100&page=1"),
               ("VPC_SERVICES", "/connectivity/directory/services?per_page=100&page=1"),
+              ("ALL_TUNNELS", "/tunnels?per_page=1000&page=1"),
+              ("MESH_NODES", "/warp_connector?per_page=1000&page=1"),
+              ("WAN_ONRAMPS", "/magic/cloud/onramps"),
+              ("MAGIC_SITES", "/magic/sites"),
+              ("MAGIC_IPSEC_TUNNELS", "/magic/ipsec_tunnels"),
+              ("MAGIC_ROUTES", "/magic/routes"),
+              ("MAGIC_CONNECTORS", "/magic/connectors"),
           ]
           results = {}
           for label, path in endpoints:
@@ -303,6 +310,37 @@ jobs:
                   })
               print("VPC_SERVICE_SUMMARY=" + json.dumps(service_summary, separators=(",", ":")))
 
-          print("DIAGNOSTIC_MODE=READ_ONLY_GET_ONLY")
+          # Expand each Magic Transit site into its configured WAN on-ramps.
+          sites = results["MAGIC_SITES"][1]
+          site_wans = []
+          if isinstance(sites, list):
+              for site in sites:
+                  if not isinstance(site, dict) or not site.get("id"): continue
+                  sid = urllib.parse.quote(str(site["id"]), safe="")
+                  status, payload = get("MAGIC_SITE_WANS", "/magic/sites/" + sid + "/wans")
+                  rows = emit("MAGIC_SITE_WANS_" + re.sub(r"[^A-Za-z0-9]", "_", sid), status, payload)
+                  if isinstance(rows, list):
+                      for wan in rows:
+                          if isinstance(wan, dict):
+                              site_wans.append({"site_id": sid, "site_name": site.get("name", ""), "wan_id": wan.get("id", ""), "name": wan.get("name", ""), "tunnel_count": len(wan.get("tunnels") or [])})
+          print("MAGIC_SITE_WAN_SUMMARY=" + json.dumps(site_wans, separators=(",", ":")))
+
+          def count_active(label):
+              rows = results[label][1]
+              if not isinstance(rows, list): return "UNKNOWN"
+              return sum(1 for row in rows if isinstance(row, dict) and not row.get("deleted_at"))
+          for label in ("ALL_TUNNELS", "MESH_NODES", "WAN_ONRAMPS", "MAGIC_SITES", "MAGIC_IPSEC_TUNNELS", "MAGIC_ROUTES", "MAGIC_CONNECTORS"):
+              print(label + "_ACTIVE_COUNT=" + str(count_active(label)))
+
+          # Tunnel types include cfd_tunnel, warp_connector, GRE/IPsec and CNI.
+          # The dedicated Mesh endpoint is queried separately to avoid relying on type aliases.
+          tunnels = results["ALL_TUNNELS"][1]
+          if isinstance(tunnels, list):
+              print("TUNNEL_TYPE_COUNTS=" + json.dumps({
+                  kind: sum(1 for row in tunnels if isinstance(row, dict) and row.get("tun_type") == kind and not row.get("deleted_at"))
+                  for kind in ("cfd_tunnel", "warp_connector", "warp", "magic", "ip_sec", "gre", "cni")
+              }, separators=(",", ":")))
+
+                    print("DIAGNOSTIC_MODE=READ_ONLY_GET_ONLY")
           print("NO_WORKER_DEPLOYMENT_OR_CLOUDFLARE_RESOURCE_MUTATION=true")
           PY
