@@ -258,7 +258,10 @@ jobs:
             // Recover disposable refs left by the immediately preceding harness-cleanup bug.
             for (const branch of [
               'e2e/workbench-45987441179-1-head',
-              'e2e/workbench-45987441179-1-base'
+              'e2e/workbench-45987441179-1-base',
+              'e2e/workbench-45990589494-1-base',
+              'e2e/workbench-47582633378-1-head',
+              'e2e/workbench-47582633378-1-base'
             ]) {
               try { await github.rest.git.deleteRef({ owner, repo, ref: `heads/${branch}` }); }
               catch (error) { if (!(error.status === 404 || (error.status === 422 && /Reference does not exist/i.test(error.message)))) throw error; }
