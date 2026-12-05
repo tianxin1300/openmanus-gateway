@@ -4072,6 +4072,11 @@ function providerCost(env,model,usage){
   const a=Number(usage.prompt_tokens??usage.input_tokens??0),b=Number(usage.completion_tokens??usage.output_tokens??0);
   return{cost_usd:Number(((a*p.input+b*p.output)/1e6).toFixed(8)),pricing_status:"configured"};
 }
+async function providerAccountPrompt(env,user,id,model,messages,taskId,agentId,fallbackIds){
+  if(!user||!id||!model)return "";
+  const result=await providerAccountChat(env,user,id,{task_id:taskId||("chat-"+crypto.randomUUID().replace(/-/g,"")),agent_id:agentId||"agent",model,messages,max_output_tokens:1400,allow_fallback:Array.isArray(fallbackIds)&&fallbackIds.length>0,fallback_account_ids:fallbackIds||[]});
+  return result.ok?result.text:"";
+}
 async function providerAccountChat(env,user,id,input){
   const loaded=await providerCredentialLoad(env,user,id);if(!loaded.ok)return{ok:false,status:403,code:loaded.code};
   const cfg=PROVIDER_MODEL_ENDPOINTS[loaded.account.provider];if(!cfg)return{ok:false,status:400,code:"PROVIDER_UNSUPPORTED"};
@@ -10044,9 +10049,9 @@ async function runWorkChat(o) {
   let reply = "", direct = false, decided = false, awaiting = false, taskDone = false, taskNote = "", taskIntent = null, modelFail = "", bad = 0;
   for (let step = 0; step < FS_AGENT_MAX_STEPS; step++) {
     const left = cx.deadline - Date.now(); if (left < 3500) { modelFail = modelFail || "时间用完了"; break; }
-    const info = {}; let raw = await fsLLMMsgs(env, msgs, info, Math.min(18000, left - 5000), (x) => !!fsAgentParse(x));
+    const info = {}; let raw = cx.providerAccountId ? await providerAccountPrompt(env, cx.memoryUser, cx.providerAccountId, cx.providerModel, msgs, cx.taskId || cx.chat, "web_chat_agent", cx.providerFallbackAccountIds) : await fsLLMMsgs(env, msgs, info, Math.min(18000, left - 5000), (x) => !!fsAgentParse(x));
     if (!raw && !cx.steps.length && cx.deadline - Date.now() > 4000) {      // v99z：全体模型都没回出有效 JSON → 用最小 system（时间 + 工具表，不带长静态提示词）再试一次：大提示词压垮小模型、全员空回复时的兑底
-      const info2 = {}, fallbackMsgs = [{ role: "system", content: fsAgentSystem(cx) + cognitive.systemPrompt }, ...cognitive.history, { role: "user", content: text }], raw2 = await fsLLMMsgs(env, fallbackMsgs, info2, Math.min(9000, cx.deadline - Date.now() - 1500), (x) => !!fsAgentParse(x));
+      const info2 = {}, fallbackMsgs = [{ role: "system", content: fsAgentSystem(cx) + cognitive.systemPrompt }, ...cognitive.history, { role: "user", content: text }], raw2 = cx.providerAccountId ? await providerAccountPrompt(env, cx.memoryUser, cx.providerAccountId, cx.providerModel, fallbackMsgs, cx.taskId || cx.chat, "web_chat_agent", cx.providerFallbackAccountIds) : await fsLLMMsgs(env, fallbackMsgs, info2, Math.min(9000, cx.deadline - Date.now() - 1500), (x) => !!fsAgentParse(x));
       if (raw2) { raw = raw2; info.tried = info2.tried; info.from = info2.from; }
     }
     if (!raw) { modelFail = "模型没接上（" + (info.tried || []).join("；") + "）"; console.error("[llm] agent 全部模型没接上：" + modelFail); break; }
@@ -11973,7 +11978,7 @@ async function handle(request, env, ctx) {
       const who = String(user || b.who || "web"), chat = String(b.chat || b.chat_id || ("web:" + who));
       const pkey = fsPendKey(chat, who), tkey = fsTurnKey(chat, who);
       const selectedRepo = String(b.repo || b.project_repo || "").trim();
-      const cx = { request, env, ctx, chat, tag: "", msg: {}, openId: String(b.open_id || ""), memoryUser: user || "", repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: await fsTurnGet(env, tkey), pend: await fsPendGet(env, pkey), task: await fsTaskGet(env, fsTaskKey(chat, who)), taskKey: fsTaskKey(chat, who), wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
+      const cx = { request, env, ctx, chat, tag: "", msg: {}, openId: String(b.open_id || ""), memoryUser: user || "", providerAccountId: String(b.provider_account_id || ""), providerModel: String(b.provider_model || b.model || ""), providerFallbackAccountIds: Array.isArray(b.fallback_account_ids) ? b.fallback_account_ids.slice(0, 3) : [], taskId: String(b.task_id || ""), repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: await fsTurnGet(env, tkey), pend: await fsPendGet(env, pkey), task: await fsTaskGet(env, fsTaskKey(chat, who)), taskKey: fsTaskKey(chat, who), wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
       const history = Array.isArray(b.history) ? b.history : [];
       let r; try { r = await runWorkChat({ env, request, ctx, text, cx, history }); } catch (e) { return json({ ok: false, msg: "聊天核心出错：" + String(e && e.message || e).slice(0, 200) }, 500); }
       if (r.awaiting && r.reply) await fsTurnSet(env, tkey, { user: text, reply: String(r.reply).slice(0, 400), at: Date.now() });
