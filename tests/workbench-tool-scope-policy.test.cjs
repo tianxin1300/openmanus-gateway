@@ -107,6 +107,14 @@ test('TSP-007: unbound owner-confirmed workflow requests remain distinct from ta
   assert.equal(sandbox.codeNewTaskIdCalls, 1);
 });
 
+test('TSP-064: an unbound non-main workflow ref cannot bypass persisted task and branch binding', async () => {
+  const { invoke, env, sandbox } = loadWorkflowContext({ task: null });
+  const result = await invoke(env, 'user-1', { repo: 'owner/repo', ref: 'code/unbound-task-branch' });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+  assert.equal(sandbox.codeNewTaskIdCalls, 0, 'denial must occur before creating a synthetic task ID');
+});
+
 function loadCodeGhApi(fetchImpl) {
   const source = sourceBetween('async function codeGhApi(', '\nfunction codeGitRefUrl');
   const sandbox = {
