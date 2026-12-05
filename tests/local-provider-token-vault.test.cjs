@@ -42,10 +42,10 @@ const sample = Object.freeze({
 test("LRV-001: encrypted token round-trip is bound to the exact owner/provider/grant", async (t) => {
   const { directory, vault } = await fixture(t);
   await vault.put({ principal: { authenticated: true, ownerId: "user-a" }, provider: "openai", grantId: "siwc-main", tokens: sample });
-  assert.deepEqual((await vault.get({ ownerId: "user-a", provider: "openai", grantId: "siwc-main" })).tokens, sample);
+  assert.deepEqual((await vault.get({ principal: { authenticated: true, ownerId: "user-a" }, provider: "openai", grantId: "siwc-main" })).tokens, sample);
   assert.equal(await vault.get({ principal: { authenticated: true, ownerId: "user-b" }, provider: "openai", grantId: "siwc-main" }), null);
-  assert.equal(await vault.get({ ownerId: "user-a", provider: "google", grantId: "siwc-main" }), null);
-  assert.equal(await vault.get({ ownerId: "user-a", provider: "openai", grantId: "other-grant" }), null);
+  assert.equal(await vault.get({ principal: { authenticated: true, ownerId: "user-a" }, provider: "google", grantId: "siwc-main" }), null);
+  assert.equal(await vault.get({ principal: { authenticated: true, ownerId: "user-a" }, provider: "openai", grantId: "other-grant" }), null);
   const files = await fs.readdir(directory);
   assert.equal(files.length, 1);
   const stored = await fs.readFile(path.join(directory, files[0]), "utf8");
@@ -56,7 +56,7 @@ test("LRV-001: encrypted token round-trip is bound to the exact owner/provider/g
 
 test("LRV-002: persisted record uses private file permissions", async (t) => {
   const { directory, vault } = await fixture(t);
-  await vault.put({ ownerId: "user-a", provider: "openai", grantId: "grant", tokens: sample });
+  await vault.put({ principal: { authenticated: true, ownerId: "user-a" }, provider: "openai", grantId: "grant", tokens: sample });
   if (process.platform !== "win32") {
     const [name] = await fs.readdir(directory);
     const stat = await fs.stat(path.join(directory, name));
@@ -68,7 +68,7 @@ test("LRV-002: persisted record uses private file permissions", async (t) => {
 
 test("LRV-003: tampered ciphertext fails authentication and never returns token material", async (t) => {
   const { directory, vault } = await fixture(t);
-  await vault.put({ ownerId: "user-a", provider: "openai", grantId: "grant", tokens: sample });
+  await vault.put({ principal: { authenticated: true, ownerId: "user-a" }, provider: "openai", grantId: "grant", tokens: sample });
   const [name] = await fs.readdir(directory);
   const file = path.join(directory, name);
   const envelope = JSON.parse(await fs.readFile(file, "utf8"));
@@ -76,32 +76,32 @@ test("LRV-003: tampered ciphertext fails authentication and never returns token 
   bytes[0] ^= 0x01;
   envelope.ciphertext = bytes.toString("base64");
   await fs.writeFile(file, JSON.stringify(envelope), { mode: 0o600 });
-  await assert.rejects(vault.get({ ownerId: "user-a", provider: "openai", grantId: "grant" }), { code: "VAULT_AUTHENTICATION_FAILED" });
+  await assert.rejects(vault.get({ principal: { authenticated: true, ownerId: "user-a" }, provider: "openai", grantId: "grant" }), { code: "VAULT_AUTHENTICATION_FAILED" });
 });
 
 test("LRV-004: missing or mismatched key material fails closed", async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "openmanus-local-vault-"));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const vault = new LocalProviderTokenVault({ directory, resolveOwner: async (principal) => principal.ownerId, keyProvider: async () => null });
-  await assert.rejects(vault.put({ ownerId: "user-a", provider: "openai", grantId: "grant", tokens: sample }), { code: "VAULT_KEY_UNAVAILABLE" });
+  await assert.rejects(vault.put({ principal: { authenticated: true, ownerId: "user-a" }, provider: "openai", grantId: "grant", tokens: sample }), { code: "VAULT_KEY_UNAVAILABLE" });
   assert.deepEqual(await fs.readdir(directory), []);
 });
 
 test("LRV-005: invalid identity, unsupported fields and malformed tokens are rejected", async (t) => {
   const { vault } = await fixture(t);
   await assert.rejects(vault.put({ ownerId: "../user", provider: "openai", grantId: "grant", tokens: sample }), { code: "VAULT_PRINCIPAL_UNAUTHORIZED" });
-  await assert.rejects(vault.put({ ownerId: "user-a", provider: "../openai", grantId: "grant", tokens: sample }), { code: "VAULT_PROVIDER_INVALID" });
-  await assert.rejects(vault.put({ ownerId: "user-a", provider: "openai", grantId: "grant", tokens: { ...sample, cookie: "session" } }), { code: "VAULT_TOKEN_FIELD_UNSUPPORTED" });
-  await assert.rejects(vault.put({ ownerId: "user-a", provider: "openai", grantId: "grant", tokens: { access_token: "" } }), { code: "VAULT_TOKEN_MISSING" });
+  await assert.rejects(vault.put({ principal: { authenticated: true, ownerId: "user-a" }, provider: "../openai", grantId: "grant", tokens: sample }), { code: "VAULT_PROVIDER_INVALID" });
+  await assert.rejects(vault.put({ principal: { authenticated: true, ownerId: "user-a" }, provider: "openai", grantId: "grant", tokens: { ...sample, cookie: "session" } }), { code: "VAULT_TOKEN_FIELD_UNSUPPORTED" });
+  await assert.rejects(vault.put({ principal: { authenticated: true, ownerId: "user-a" }, provider: "openai", grantId: "grant", tokens: { access_token: "" } }), { code: "VAULT_TOKEN_MISSING" });
 });
 
 test("LRV-006: delete is owner-scoped and idempotent", async (t) => {
   const { vault } = await fixture(t);
-  await vault.put({ ownerId: "user-a", provider: "openai", grantId: "grant", tokens: sample });
-  assert.equal(await vault.delete({ ownerId: "user-b", provider: "openai", grantId: "grant" }), false);
-  assert.equal(await vault.delete({ ownerId: "user-a", provider: "openai", grantId: "grant" }), true);
-  assert.equal(await vault.get({ ownerId: "user-a", provider: "openai", grantId: "grant" }), null);
-  assert.equal(await vault.delete({ ownerId: "user-a", provider: "openai", grantId: "grant" }), false);
+  await vault.put({ principal: { authenticated: true, ownerId: "user-a" }, provider: "openai", grantId: "grant", tokens: sample });
+  assert.equal(await vault.delete({ principal: { authenticated: true, ownerId: "user-b" }, provider: "openai", grantId: "grant" }), false);
+  assert.equal(await vault.delete({ principal: { authenticated: true, ownerId: "user-a" }, provider: "openai", grantId: "grant" }), true);
+  assert.equal(await vault.get({ principal: { authenticated: true, ownerId: "user-a" }, provider: "openai", grantId: "grant" }), null);
+  assert.equal(await vault.delete({ principal: { authenticated: true, ownerId: "user-a" }, provider: "openai", grantId: "grant" }), false);
 });
 
 test("LRV-007: concurrent mutation of the same grant is rejected while a write is in flight", async (t) => {
@@ -128,10 +128,10 @@ test("LRV-007: concurrent mutation of the same grant is rejected while a write i
       return { version: "test-v1", key };
     },
   });
-  const first = vault.put({ ownerId: "user-a", provider: "openai", grantId: "grant", tokens: sample });
+  const first = vault.put({ principal: { authenticated: true, ownerId: "user-a" }, provider: "openai", grantId: "grant", tokens: sample });
   await entered;
   await assert.rejects(
-    vault.put({ ownerId: "user-a", provider: "openai", grantId: "grant", tokens: sample }),
+    vault.put({ principal: { authenticated: true, ownerId: "user-a" }, provider: "openai", grantId: "grant", tokens: sample }),
     { code: "VAULT_BUSY" },
   );
   releaseKey();
@@ -141,7 +141,7 @@ test("LRV-007: concurrent mutation of the same grant is rejected while a write i
 test("LRV-008: unsupported browser cookies and arbitrary session state cannot be persisted", async (t) => {
   const { directory, vault } = await fixture(t);
   await assert.rejects(vault.put({
-    ownerId: "user-a", provider: "openai", grantId: "grant",
+    principal: { authenticated: true, ownerId: "user-a" }, provider: "openai", grantId: "grant",
     tokens: { access_token: "token", cookie: "browser-session" },
   }), { code: "VAULT_TOKEN_FIELD_UNSUPPORTED" });
   assert.deepEqual(await fs.readdir(directory), []);
@@ -149,6 +149,6 @@ test("LRV-008: unsupported browser cookies and arbitrary session state cannot be
 
 test("LRV-009: vault derives owner from a trusted local principal and rejects caller-supplied owner IDs", async (t) => {
   const { vault } = await fixture(t);
-  await assert.rejects(vault.get({ ownerId: "user-a", provider: "openai", grantId: "grant" }), { code: "VAULT_OWNER_FIELD_FORBIDDEN" });
+  await assert.rejects(vault.get({ principal: { authenticated: true, ownerId: "user-a" }, provider: "openai", grantId: "grant" }), { code: "VAULT_OWNER_FIELD_FORBIDDEN" });
   await assert.rejects(vault.get({ principal: { ownerId: "user-a" }, provider: "openai", grantId: "grant" }), { code: "VAULT_PRINCIPAL_UNAUTHORIZED" });
 });
