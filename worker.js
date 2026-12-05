@@ -744,7 +744,6 @@ async function codeWorkbenchWithLock(env, user, repo, operation, run, scopeRefVa
   const ownerGuard = codeOwnerGuard(env, user, "执行工作台分支写操作");
   if (ownerGuard) return { ok: false, status: 403, msg: ownerGuard };
   if (!codeRepoOk(env, repo)) return { ok: false, status: 403, msg: "仓库不在 CODE_REPOS 授权范围内，拒绝工作台写操作" };
-  if (!env.GH_PAT) return { ok: false, status: 503, msg: "GH_PAT 未配置，拒绝工作台写操作" };
   if (!env.CODE_CLAIMS) return { ok: false, msg: "CODE_CLAIMS Durable Object 未绑定，拒绝无锁执行工作台写操作" };
   let branchState = null;
   if (typeof codeWorkbenchBranchCurrent === "function") {
