@@ -2226,6 +2226,7 @@ test('codeLLM: a model timeout is cut at 60 seconds and advances to the next exi
   const calls = [], timeouts = [];
   const sandbox = {
     URL,
+    rpPrivate: () => false, // provider-rotation tests isolate transport policy from the separately tested private-IP guard
     CODE_OR_MODELS: ['or-model-a', 'or-model-b'],
     CODE_GROQ_MODELS: ['groq-model-a'],
     CODE_NVIDIA_MODELS: ['nvidia-model-a'],
@@ -2261,6 +2262,7 @@ test('codeLLM: exhausted model pool ends after one pass without retrying candida
   const calls = [];
   const sandbox = {
     URL,
+    rpPrivate: () => false, // provider-rotation tests isolate transport policy from the separately tested private-IP guard
     CODE_OR_MODELS: ['or-model-a', 'or-model-b'],
     CODE_GROQ_MODELS: ['groq-model-a'],
     CODE_NVIDIA_MODELS: ['nvidia-model-a'],
