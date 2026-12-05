@@ -428,9 +428,9 @@ test('TSP-023: Workbench file reads use the allowlisted redirect-safe GitHub API
 });
 
 test('TSP-042: Workbench path guard blocks credential stores and common secret-bearing files', () => {
-  const source = sourceBetween('function codePathProtected(path) {', '\\nfunction codePushGuard(');
+  const source = sourceBetween('function codePathProtected(path) {', '\nfunction codePushGuard(');
   const sandbox = { String, RegExp };
-  vm.runInNewContext(source + '\\nglobalThis.protectedPath = codePathProtected;', sandbox);
+  vm.runInNewContext(source + '\nglobalThis.protectedPath = codePathProtected;', sandbox);
   const blocked = [
     '.env', '.env.production', 'secrets.json', 'config/secrets.json', 'credentials.yaml',
     'tokens.json', 'private-key.json', 'api_keys.json', 'service-account-prod.json',
