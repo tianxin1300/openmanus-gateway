@@ -3335,7 +3335,7 @@ const tokenSection = artEl("section", "settings-token-section");
       automationStatus.textContent = "请先登录，再创建独立的 Cron 自动化令牌。";
       automationGenerate.disabled = true;
     }
-    const automationHint = artEl("small", "settings-note", "此令牌与正常登录令牌分开保存，不设自动过期；仅授权 POST /v1/chat/completions。生成或更换不会改变正常登录状态。");
+    const automationHint = artEl("small", "settings-note", "此令牌与正常登录令牌分开保存，不设自动过期；仅授权 POST /v1/chat/completions 和 GET /api/provider-account-bindings/cron_issue_agent。生成或更换不会改变正常登录状态。");
     automationSection.appendChild(automationHint);
 
     const feishuSection = artEl("section", "settings-token-section");
