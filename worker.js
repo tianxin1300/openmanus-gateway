@@ -811,6 +811,8 @@ async function codeWorkbenchBranchCurrent(env, user, repo, options = {}) {
   catch { return { ok: false, status: 503, active: false, repo, msg: "读取当前任务分支授权记录失败，拒绝继续 Workbench 操作。" }; }
   if (record != null && (typeof record !== "object" || Array.isArray(record) || !String(record.branch || "").trim() || !/^code\/[A-Za-z0-9._\/-]+$/.test(String(record.branch || "").trim()) || String(record.branch || "").trim().split("/").some(segment => segment === "." || segment === "..") || (typeof codeVerifyRef === "function" && !codeVerifyRef(String(record.branch || "").trim())) || (record.task_id !== undefined && record.task_id !== null && record.task_id !== "" && (typeof record.task_id !== "string" || !codeTaskId(record.task_id))))) return { ok: false, status: 503, active: false, repo, msg: "当前任务分支授权记录格式或绑定无效，拒绝继续 Workbench 操作。" };
   if (!record) return { ok: true, active: false, repo };
+  if (options.readOnly && !codeTaskId(record.task_id)) return { ok: false, status: 409, active: false, repo, branch: record.branch, checkpoint_failed: true,
+    msg: "该旧版分支记录尚未绑定任务检查点；只读请求不得自动补建或修改任务记录，请由主人执行受控修复。" };
   const previewConfig = typeof codePreviewConfig === "function" ? codePreviewConfig(repo) : null;
   if (!record.preview_mode && previewConfig) {
     record.preview_mode = previewConfig.mode;
@@ -829,8 +831,6 @@ async function codeWorkbenchBranchCurrent(env, user, repo, options = {}) {
     return { ok: false, active: false, repo, branch: record.branch, checkpoint_failed: true, msg: "该临时分支的任务检查点未能持久化，已禁止继续写入；请先清理该分支。" };
   }
   if (!codeTaskId(record.task_id)) {
-    if (options.readOnly) return { ok: false, status: 409, active: false, repo, branch: record.branch, checkpoint_failed: true,
-      msg: "该旧版分支记录尚未绑定任务检查点；只读请求不得自动补建或修改任务记录，请由主人执行受控修复。" };
     const linkedTaskId = codeNewTaskId(), baseSha = String(record.baseCommit || "");
     if (!/^[0-9a-f]{40}$/i.test(baseSha)) return { ok: false, active: false, repo, branch: record.branch, checkpoint_failed: true, msg: "现有临时分支缺少有效基线 SHA，无法建立安全检查点；请重新创建任务分支。" };
     try {
