@@ -88,7 +88,9 @@ test('P2-AUTO-001: project tasks dispatch a real verification workflow before ex
 test('P2-AUTO-002: failed verification logs are redacted and sent to a bounded repair call', () => {
   assert.ok(worker.includes('codeVerifyErrorLines(log.text || log.msg'));
   assert.ok(worker.includes('await codeAutoDebugRepair(env, user, locked.pending)'));
-  assert.ok(worker.includes('codeLLM(env, [{ role: "system", content: system }, { role: "user", content: userMessage }], 60000)'));
+  assert.ok(worker.includes('codeLLM(env, [{ role: "system", content: system }, { role: "user", content: userMessage }], 60000, { user, accountId: pending.provider_account_id'));
+  assert.ok(worker.includes('provider_account_id: providerContext && providerContext.accountId'));
+  assert.ok(worker.includes('provider_fallback_account_ids: providerContext && Array.isArray(providerContext.fallbackAccountIds)'));
   assert.ok(worker.includes('codeApply(files, edits)'));
 });
 
