@@ -86,10 +86,10 @@ test('EGRESS-016: shared-use NAT64 and special-purpose IPv4 literals are rejecte
   const source = sliceBetween('function rpIpv6Groups(', '\nasync function readPage');
   const sandbox = { String, Number, Array, RegExp };
   vm.runInNewContext(source + '\nglobalThis.isPrivate = rpPrivate;', sandbox);
-  for (const host of ['64:ff9b:1::1', '64:ff9b:1:ffff::1', '192.0.0.170', '192.0.0.171']) {
-    assert.equal(sandbox.isPrivate(host), true, host + ' must be blocked as non-global');
+  for (const host of ['64:ff9b:1::1', '64:ff9b:1:ffff::1', '64:ff9b::a00:1', '64:ff9b::a9fe:a9fe', '64:ff9b::c0a8:101', '192.0.0.170', '192.0.0.171']) {
+    assert.equal(sandbox.isPrivate(host), true, host + ' must be blocked as non-global or embed a non-global IPv4 target');
   }
-  for (const host of ['8.8.8.8', '1.1.1.1', '192.0.1.1', '198.51.99.1', '2606:4700:4700::1111']) {
+  for (const host of ['8.8.8.8', '1.1.1.1', '192.0.1.1', '198.51.99.1', '64:ff9b::808:808', '2606:4700:4700::1111']) {
     assert.equal(sandbox.isPrivate(host), false, host + ' must remain eligible for public routing');
   }
 });
