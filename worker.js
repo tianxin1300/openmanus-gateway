@@ -4045,6 +4045,7 @@ async function providerAccountsEndpoint(request, env, url) {
     if (["user_id", "owner_id", "tenant_id", "account_id", "provider_account_id", "credential_ref"].some(k => Object.prototype.hasOwnProperty.call(body, k))) return json({ ok: false, code: "IDENTITY_FIELDS_FORBIDDEN", msg: "账户归属和引用由服务端生成，不能由请求指定" }, 400);
     const provider = String(body.provider || "").trim().toLowerCase();
     if (body.auth_mode === "openai_chatgpt_siwc") return json({ ok: false, code: "AUTH_MODE_REQUIRES_USER_CONTROLLED_RUNTIME", msg: "ChatGPT SIWC 不能存入云端 ProviderAccount 凭据库；必须由用户控制的本地或自托管 Runtime 按官方流程持有令牌" }, 400);
+    if (provider === "meta" && body.auth_mode === "meta_model_api") return json({ ok: false, code: "PROVIDER_TERMS_REQUIRE_WRITTEN_AUTHORIZATION", msg: "Meta Model API 条款限制通过模型聚合器/API Gateway/代理提供服务；取得 Meta 明确书面授权前，不接受该账户或 API Key" }, 403);
     if (body.auth_mode !== undefined && body.auth_mode !== "api_key") return json({ ok: false, code: "AUTH_MODE_NOT_IMPLEMENTED", msg: "该 Provider 的此认证方式尚未实现；请勿将其视为已连接账户" }, 400);
     const apiKey = typeof body.api_key === "string" ? body.api_key.trim() : "";
     const displayName = String(body.display_name || provider).trim().slice(0, 80);
@@ -4124,6 +4125,10 @@ const PROVIDER_AUTH_CAPABILITIES = Object.freeze({
     claude_ai_subscription_login: { status: "prohibited_for_third_party_apps", note: "Do not collect or intermediate Claude.ai login credentials or session tokens" },
     workload_identity_federation: { status: "official_documented_not_implemented", principal: "Anthropic organization service account" },
     app_attest: { status: "native_ios_macos_only_not_implemented" }
+  },
+  meta: {
+    consumer_meta_ai: { status: "official_consumer_service_no_public_third_party_model_api_auth_verified", account: "existing Meta Account", surfaces: ["meta.ai", "Meta AI app", "Facebook", "Instagram", "Messenger", "WhatsApp"], note: "Meta account sign-in to Meta AI is a consumer product login; it does not establish a documented third-party OAuth grant or authorize access to the user's Meta AI conversations/usage from an external agent" },
+    meta_model_api: { status: "official_api_documented_written_authorization_required_for_aggregator", model: "Muse Spark and designated Meta Models", account: "Meta Account or Managed Account", api_key: "official Meta Model API key", key_sharing: "prohibited_without_prior_written_permission", aggregator_or_gateway: "resale or providing access through a model aggregator/API gateway/proxy is prohibited unless Meta expressly authorizes it in writing", enabled_in_gateway: false, note: "Do not accept Meta Model API keys into the shared ProviderAccount/Gateway until written Meta authorization explicitly covers the aggregator/gateway use" }
   },
   google: {
     api_key: { status: "implemented", principal: "user-owned Gemini API key" },
