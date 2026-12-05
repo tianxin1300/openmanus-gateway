@@ -44,6 +44,7 @@ function parseArgs(argv) {
     }
     throw cliFail('CLI_FLAG_UNSUPPORTED');
   }
+  if (command !== 'responses' && result.model) throw cliFail('CLI_FLAG_NOT_ALLOWED');
   if (command === 'models' || command === 'logout') {
     if (!result.accountId) throw cliFail('CLI_ACCOUNT_REQUIRED');
   }
