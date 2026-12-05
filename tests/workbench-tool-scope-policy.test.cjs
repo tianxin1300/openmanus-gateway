@@ -886,8 +886,8 @@ test('FSP-021: destructive approval executes only the exact persisted arguments 
     fsTaskKey: (chat, who) => 'fstask:' + chat + ':' + who,
     fsPendKey: (chat, who) => 'fspend:' + chat + ':' + who,
     fsTurnKey: (chat, who) => 'fsturn:' + chat + ':' + who,
-    fsPendSet: async (_env, _key, value) => { saved = value; },
-    fsPendDel: async () => { saved = null; },
+    fsPendSet: async (_env, _key, value) => { saved = value; return true; },
+    fsPendDel: async () => { saved = null; return true; },
     fsOwns: async () => true,
     fsToolRun: async (_cx, _tool, args) => { calls++; executedArgs = args; return { ok: true, text: 'deleted' }; }
   };
@@ -1010,8 +1010,8 @@ test('FSP-059: confirmation re-authorizes the exact persisted approval arguments
     fsTaskKey: (chat, who) => 'fstask:' + chat + ':' + who,
     fsPendKey: (chat, who) => 'fspend:' + chat + ':' + who,
     fsTurnKey: (chat, who) => 'fsturn:' + chat + ':' + who,
-    fsPendSet: async (_env, _key, value) => { saved = value; },
-    fsPendDel: async () => { saved = null; },
+    fsPendSet: async (_env, _key, value) => { saved = value; return true; },
+    fsPendDel: async () => { saved = null; return true; },
     fsOwns: async () => true,
     fsToolRun: async () => { calls++; return { ok: true, text: 'deleted' }; }
   };
@@ -1044,8 +1044,8 @@ test('FSP-022: altered persisted approval arguments fail closed before tool side
     fsTaskKey: (chat, who) => 'fstask:' + chat + ':' + who,
     fsPendKey: (chat, who) => 'fspend:' + chat + ':' + who,
     fsTurnKey: (chat, who) => 'fsturn:' + chat + ':' + who,
-    fsPendSet: async (_env, _key, value) => { saved = value; },
-    fsPendDel: async () => { saved = null; },
+    fsPendSet: async (_env, _key, value) => { saved = value; return true; },
+    fsPendDel: async () => { saved = null; return true; },
     fsOwns: async () => true,
     fsToolRun: async (_cx, _tool, args) => { calls++; executedArgs = args; return { ok: true, text: 'deleted' }; }
   };
@@ -1389,8 +1389,8 @@ test('FSP-023: expired destructive approval is rejected before invoking the runn
     fsTaskKey: (chat, who) => 'fstask:' + chat + ':' + who,
     fsPendKey: (chat, who) => 'fspend:' + chat + ':' + who,
     fsTurnKey: (chat, who) => 'fsturn:' + chat + ':' + who,
-    fsPendSet: async (_env, _key, value) => { saved = value; },
-    fsPendDel: async () => { saved = null; },
+    fsPendSet: async (_env, _key, value) => { saved = value; return true; },
+    fsPendDel: async () => { saved = null; return true; },
     fsOwns: async () => true,
     fsToolRun: async (_cx, _tool, args) => { calls++; executedArgs = args; return { ok: true, text: 'deleted' }; }
   };
