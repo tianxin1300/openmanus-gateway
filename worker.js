@@ -11263,117 +11263,30 @@ async function handle(request, env, ctx) {
     }
     // ============ A 生图 v8：修 402，3 层兜底，不再给坏图 ============
     if (path === "/api/generate/image" && request.method === "POST") {
-      const b = await request.json().catch(()=>({}));
-      const user = await userFromReq(request, env, url, String(b.token||""));
-      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      const rawPrompt = String(b.prompt||"").trim();
-      if (!rawPrompt) return json({ ok: false, msg: "缺少 prompt，告诉我画什么" }, 400);
-      // v11 质量修法（v14 漏了，v15 补上）：短中文自动加长英文质量词，豆包就是这么做的
-      // 如果用户已经写了长的英文，就不动；如果只写了“帮我画一只猫”，就自动加上质量词
-      // v23：按 style 决定质量词。style="photo" 才加写实词；"raw" 完全不加；不传则自动判断：
-      // 人像/实拍类才加写实，logo/插画/动漫/图标等不加，其它只加中性的画质词。
-      const style = String(b.style || "auto").toLowerCase();
-      const isPhoto = /人像|人物|真人|照片|写实|摄影|实拍|portrait|photo|realistic|selfie|风景照|产品图/i.test(rawPrompt);
-      const isArt = /logo|标志|图标|icon|插画|插图|动漫|漫画|卡通|扁平|矢量|像素|水彩|油画|素描|海报|illustration|anime|cartoon|vector|flat|pixel|watercolor|sketch|poster/i.test(rawPrompt);
-      const alreadyQ = /photorealistic|highly detailed|8k|sharp focus/i.test(rawPrompt);
-      const enhancedPrompt = style === "raw" || alreadyQ ? rawPrompt
-        : (style === "photo" || (style === "auto" && isPhoto && !isArt)) ? `${rawPrompt}, photorealistic, highly detailed, sharp focus, natural light, 8k, high quality`
-        : (isArt ? rawPrompt : `${rawPrompt}, high quality, highly detailed, clean composition`);
-      const prompt = enhancedPrompt;
-      const width = Math.min(1536, Math.max(256, Number(b.width||1024)));
-      const height = Math.min(1536, Math.max(256, Number(b.height||1024)));
-      const seed = Math.floor(Math.random()*1000000);
-      // 第 1 试：Pollinations 带 Referer + model=flux（现在必须带 Referer 否则 402）
-      const tries = [
-        `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${width}&height=${height}&model=flux&nologo=true&referrer=openmanus&seed=${seed}`,
-        `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${width}&height=${height}&model=turbo&nologo=true&referrer=openmanus&seed=${seed}`,
-        `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${width}&height=${height}&nologo=true&seed=${seed}`,
-      ];
-      let lastStatus = 0, lastErr = "";
-      for (const imgUrl of tries) {
-        try {
-          const r = await fetch(imgUrl, { headers: { "User-Agent": "Mozilla/5.0", Referer: "https://openmanus-znymbdta.manus.space" }, signal: T(30000) });
-          lastStatus = r.status;
-          if (!r.ok) { lastErr = "Pollinations 返回 "+r.status; continue; }
-          const buf = await r.arrayBuffer();
-          // 坏图过滤：太小 / 不是图片就当失败，不返回坏图
-          const ct = (r.headers.get("content-type")||"").toLowerCase();
-          if (buf.byteLength < 5000 || (!ct.includes("image") && buf.byteLength < 20000)) { lastErr = "返回的不是图片"; continue; }
-          const id = rand(12);
-          await env.KV.put("file:"+id, buf, { expirationTtl: 7*24*3600, metadata: { user, name: "image-"+id+".jpg", mime: "image/jpeg", size: buf.byteLength, uploaded_at: Date.now(), expires_at: Date.now()+7*24*3600*1000, prompt: rawPrompt } });
-          return json({ ok: true, id, file_id: id, prompt, width, height, url: "/api/files/"+id, download: "/api/files/"+id, model: "pollinations" });
-        } catch(e) { lastErr = e.message; continue; }
-      }
-      // 生图兜底 v10：6 个备用，一个没了走下一个
-      // 1-3 Pollinations 已试过，4-6 再试 HF + OpenRouter
-      const hf = String(env.HF_TOKEN||"").trim();
-      const hfModels = ["black-forest-labs/FLUX.1-dev", "black-forest-labs/FLUX.1-schnell", "stabilityai/stable-diffusion-xl-base-1.0"]; // v15: dev 质量好先用，schnell 快但差后用
-      for (const m of hfModels) {
-        if (!hf) break;
-        try {
-          const r2 = await fetch(`https://api-inference.huggingface.co/models/${m}`, { method: "POST", headers: { Authorization: "Bearer "+hf, "Content-Type": "application/json" }, body: JSON.stringify({ inputs: prompt }), signal: T(60000) });
-          if (!r2.ok) { lastErr = "HF "+m+" 返回 "+r2.status; continue; }
-          const buf2 = await r2.arrayBuffer();
-          const ct2 = (r2.headers.get("content-type")||"").toLowerCase();
-          if (buf2.byteLength < 5000 || !ct2.includes("image")) { lastErr = "HF "+m+" 没返回图"; continue; }
-          const id2 = rand(12);
-          await env.KV.put("file:"+id2, buf2, { expirationTtl: 7*24*3600, metadata: { user, name: "image-"+id2+".jpg", mime: "image/jpeg", size: buf2.byteLength, uploaded_at: Date.now(), expires_at: Date.now()+7*24*3600*1000, prompt } });
-          return json({ ok: true, id: id2, file_id: id2, prompt, width, height, url: "/api/files/"+id2, download: "/api/files/"+id2, model: "hf:"+m });
-        } catch(e) { lastErr = "HF "+m+" 失败："+e.message; continue; }
-      }
-      // 第 6 试：OpenRouter 免费画图（需要 OPENROUTER_KEYS，模型 qwen-image）
-      const orKeys = getKeys(env.OPENROUTER_KEYS);
-      if (orKeys.length) {
-        try {
-          const r3 = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { Authorization: "Bearer "+orKeys[0], "Content-Type": "application/json" }, body: JSON.stringify({ model: "qwen/qwen-image:free", messages: [{ role: "user", content: prompt }], modalities: ["image","text"] }), signal: T(60000) });
-          const j3 = await r3.json().catch(()=>({}));
-          const imgB64 = j3.choices?.[0]?.message?.images?.[0]?.image_url?.url || j3.choices?.[0]?.message?.content;
-          if (r3.ok && imgB64 && imgB64.startsWith("data:image")) {
-            const b64 = imgB64.split(",")[1] || "";
-            const bin = Uint8Array.from(atob(b64), c=>c.charCodeAt(0));
-            const id3 = rand(12);
-            await env.KV.put("file:"+id3, bin, { expirationTtl: 7*24*3600, metadata: { user, name: "image-"+id3+".jpg", mime: "image/jpeg", size: bin.byteLength, uploaded_at: Date.now(), expires_at: Date.now()+7*24*3600*1000, prompt } });
-            return json({ ok: true, id: id3, file_id: id3, prompt, width, height, url: "/api/files/"+id3, download: "/api/files/"+id3, model: "openrouter:qwen-image" });
-          } else { lastErr = "OpenRouter 画图返回 "+r3.status; }
-        } catch(e) { lastErr = "OpenRouter 画图失败："+e.message; }
-      }
-      // 3 次都失败 + HF 也没成：直接返回失败，不给坏图，前端只弹 toast，不弹下载弹窗
-      return json({ ok: false, msg: lastStatus===402 ? "生图失败：Pollinations 免费额度用完了（402），HF 也没配好，去 Cloudflare 里配 HF_TOKEN 再试" : "生图失败："+(lastErr||"Pollinations 没返回图") }, 502);
+      const body = await request.json().catch(() => null);
+      if (!body || typeof body !== "object" || Array.isArray(body)) return json({ ok: false, code: "INVALID_BODY" }, 400);
+      const user = await providerAccountAuthUser(request, env, url);
+      if (!user) return json({ ok: false, code: "AUTH_REQUIRED" }, 401);
+      const routeAuth = await providerAccountRouteContext(request, env, url, body);
+      if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code, msg: "图像生成必须使用当前登录用户已验证的 ProviderAccount；未调用 Pollinations、HF_TOKEN 或环境级 OpenRouter 密钥。" }, routeAuth.status);
+      return json({ ok: false, code: "PROVIDER_IMAGE_ADAPTER_NOT_IMPLEMENTED", msg: "当前 ProviderAccount Gateway 尚未实现图像生成适配器；为防止共享密钥绕过，暂不执行图像模型请求。" }, 501);
     }
 
     // ============ Safari 语音输入：录音上传后由 Groq Whisper 转写，不依赖 Web Speech API ============
     if (path === "/api/transcribe" && request.method === "POST") {
-      const user = await userFromReq(request, env, url, "");
-      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const user = await providerAccountAuthUser(request, env, url);
+      if (!user) return json({ ok: false, code: "AUTH_REQUIRED" }, 401);
       let form;
-      try { form = await request.formData(); } catch { return json({ ok: false, msg: "音频上传格式无效" }, 400); }
+      try { form = await request.formData(); } catch { return json({ ok: false, code: "AUDIO_UPLOAD_INVALID" }, 400); }
       const audio = form.get("audio");
-      if (!audio || typeof audio.arrayBuffer !== "function" || !audio.size) return json({ ok: false, msg: "没有收到录音文件" }, 400);
-      if (audio.size > 20 * 1024 * 1024) return json({ ok: false, msg: "录音超过 20MB，请缩短录音时间" }, 413);
-      const keys = getKeys(env.GROQ_KEYS || env.GROQ_API_KEY);
-      if (!keys.length) return json({ ok: false, msg: "语音识别服务尚未配置，请在网关配置 GROQ_KEYS" }, 503);
-      let lastStatus = 0;
-      for (const key of keys) {
-        try {
-          const upstreamForm = new FormData();
-          upstreamForm.append("file", audio, String(audio.name || "voice.m4a"));
-          upstreamForm.append("model", "whisper-large-v3-turbo");
-          upstreamForm.append("language", "zh");
-          upstreamForm.append("response_format", "json");
-          const upstream = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
-            method: "POST",
-            headers: { Authorization: "Bearer " + key },
-            body: upstreamForm,
-            signal: T(60000)
-          });
-          if (!upstream.ok) { lastStatus = upstream.status; if (upstream.status === 401 || upstream.status === 403 || upstream.status === 429 || upstream.status >= 500) continue; break; }
-          const result = await upstream.json().catch(() => null);
-          const transcript = String(result && result.text || "").trim();
-          if (!transcript) return json({ ok: false, msg: "没有识别到语音内容，请再录一次" }, 422);
-          return json({ ok: true, text: transcript });
-        } catch (_) { lastStatus = 502; }
-      }
-      return json({ ok: false, msg: lastStatus === 429 ? "语音识别服务繁忙，请稍后重试" : "语音识别暂时失败，请重试" }, 502);
+      if (!audio || typeof audio.arrayBuffer !== "function" || !audio.size) return json({ ok: false, code: "AUDIO_REQUIRED" }, 400);
+      if (audio.size > 20 * 1024 * 1024) return json({ ok: false, code: "AUDIO_TOO_LARGE" }, 413);
+      const accountId = String(form.get("provider_account_id") || "");
+      const model = String(form.get("provider_model") || "");
+      const loaded = await providerCredentialLoad(env, user, accountId);
+      if (!loaded.ok) return json({ ok: false, code: loaded.code || "ACCOUNT_NOT_AUTHORIZED" }, 403);
+      if (!Array.isArray(loaded.account.verified_models) || !loaded.account.verified_models.includes(model)) return json({ ok: false, code: "MODEL_NOT_VERIFIED" }, 403);
+      return json({ ok: false, code: "PROVIDER_TRANSCRIPTION_ADAPTER_NOT_IMPLEMENTED", msg: "当前语音识别适配器尚未迁移到 ProviderAccount；未调用 GROQ_KEYS/GROQ_API_KEY。" }, 501);
     }
 
     // ============ v69：朗读按钮用的云端女声（直接回 mp3，不落盘；失败时前端退回浏览器自带声音） ============
@@ -11411,20 +11324,8 @@ async function handle(request, env, ctx) {
         if (r.ok) { const buf = await r.arrayBuffer(); if (buf.byteLength > 2000) { const id = rand(12); await env.KV.put("file:"+id, buf, { expirationTtl: 7*24*3600, metadata: { user, name: "audio-"+id+".mp3", mime: "audio/mpeg", size: buf.byteLength, uploaded_at: Date.now(), expires_at: Date.now()+7*24*3600*1000, prompt: text } }); return json({ ok: true, id, file_id: id, url: "/api/files/"+id, download: "/api/files/"+id, model: "edge-tts" }); } }
         lastErr = "Edge TTS 返回 "+r.status;
       } catch(e) { lastErr = "Edge TTS 失败："+e.message; }
-      // 2 试：HF TTS
-      const hf2 = String(env.HF_TOKEN||"").trim();
-      if (hf2) {
-        for (const m of ["microsoft/speecht5_tts", "espnet/kan-bayashi_ljspeech_vits"]) {
-          try {
-            const r = await fetch(`https://api-inference.huggingface.co/models/${m}`, { method: "POST", headers: { Authorization: "Bearer "+hf2, "Content-Type": "application/json" }, body: JSON.stringify({ inputs: text }), signal: T(30000) });
-            if (!r.ok) { lastErr = "HF TTS "+m+" 返回 "+r.status; continue; }
-            const buf = await r.arrayBuffer(); if (buf.byteLength < 2000) continue;
-            const id = rand(12); await env.KV.put("file:"+id, buf, { expirationTtl: 7*24*3600, metadata: { user, name: "audio-"+id+".wav", mime: "audio/wav", size: buf.byteLength, uploaded_at: Date.now(), expires_at: Date.now()+7*24*3600*1000, prompt: text } });
-            return json({ ok: true, id, file_id: id, url: "/api/files/"+id, download: "/api/files/"+id, model: "hf:"+m });
-          } catch(e) { lastErr = e.message; continue; }
-        }
-      }
-      return json({ ok: false, msg: "语音生成失败："+(lastErr||"3 个备用都失败了") }, 502);
+      // Edge TTS 是独立的无用户凭据语音工具；不允许回退到 Worker 共享 HF_TOKEN。
+      return json({ ok: false, msg: "语音生成失败："+(lastErr||"Edge TTS 不可用") }, 502);      return json({ ok: false, msg: "语音生成失败："+(lastErr||"3 个备用都失败了") }, 502);
     }
     // ============ B 定时任务 ============
     // 数据：tasks:<user> = [{id,title,time,timezone,repeat,prompt,enabled,next_run,created_at}]
