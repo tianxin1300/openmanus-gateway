@@ -1434,3 +1434,13 @@ Connection-time DNS rebinding and Gateway/VPC egress enforcement still require e
 - Aligned the dangerous-operation matcher and `fsMemberIds` parser with the same valid open_id character/length contract (`ou_[A-Za-z0-9_-]{6,128}`) so valid underscore/hyphen IDs still require confirmation and can be normalized consistently.
 - Added FSP-035 coverage for email/malformed/short IDs, missing typed resource claims, valid selected open_id, and executor normalization. Test helper fixtures now use valid open_id lengths.
 - This is a local policy hardening change; no Feishu API was called and no group/member state was changed. Awaiting targeted/full L1/L2 verification on the exact updated SHA.
+
+
+## 2026-12-05 — explicit Feishu chat resource selection hardening (verification pending)
+
+- Removed name-only chat targeting from `search_messages` and `add_to_group`. Explicit cross-chat access now requires a typed `feishu_chat/chat_id` resource claim; search without a chat_id is restricted to the bound current Feishu chat.
+- Added read-only `find_chat`: exact unique user-named matches are selected; ambiguous results are stored as `selected:false` candidates and cannot authorize any read/write. The user must explicitly reply with a candidate chat_id; only then is it promoted to `selected:true`.
+- Shared `workbenchPolicyDecision` now rejects resource claims explicitly marked `selected:false`. `fsResourceRemember` persists the selection state and display name.
+- `add_to_group` now uses only the exact selected chat_id; the approval prompt includes that chat_id, so the pending approval digest binds the final target and cannot silently re-resolve a group name after confirmation.
+- Added FSP-036..039 and TOOL-SCHEMA-006 coverage for name-only denial, current-chat binding, ambiguous candidate non-authority, explicit chat_id promotion, selected-resource enforcement, and executor target binding.
+- Targeted L1/L2 and L3 validation is pending; no Feishu API calls or group/member changes have been made.
