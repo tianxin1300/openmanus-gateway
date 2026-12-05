@@ -3884,7 +3884,7 @@ async function providerCredentialOpen(env, context, sealed) {
 const providerAccountPrefix = user => "provider-account:v1:" + encodeURIComponent(String(user)) + ":";
 const providerCredentialStorageKey = (user, accountId) => "provider-credential:v1:" + encodeURIComponent(String(user)) + ":" + accountId;
 function providerAccountView(record) {
-  return { account_id: record.account_id, provider: record.provider, display_name: record.display_name, auth_mode: record.auth_mode, credential_ref: record.credential_ref, auth_grant: record.auth_grant, status: record.status, verification_status: record.verification_status || "not_verified", created_at: record.created_at, updated_at: record.updated_at };
+  return { account_id: record.account_id, provider: record.provider, display_name: record.display_name, auth_mode: record.auth_mode, credential_ref: record.credential_ref, auth_grant: record.auth_grant, status: record.status, verification_status: record.verification_status || "not_verified", verified_at: record.verified_at || null, expires_at: record.auth_grant && record.auth_grant.expires_at || null, verified_capabilities: record.verified_capabilities || [], created_at: record.created_at, updated_at: record.updated_at };
 }
 async function providerAccountAuthUser(request, env, url) {
   if (!/^Bearer\s+\S+$/.test(String(request.headers.get("Authorization") || ""))) return null;
@@ -3916,6 +3916,7 @@ async function providerCredentialLoad(env, user, accountId) {
     const raw = await env.KV.get(providerAccountPrefix(user) + accountId, "json");
     const record = typeof raw === "string" ? JSON.parse(raw) : raw;
     if (!record || record.status !== "verified" || record.verification_status !== "verified" || !record.auth_grant || record.auth_grant.status !== "active") return { ok: false, code: "ACCOUNT_NOT_VERIFIED_OR_REVOKED" };
+    if (record.auth_grant.expires_at && Date.parse(record.auth_grant.expires_at) <= Date.now()) return { ok: false, code: "ACCOUNT_GRANT_EXPIRED" };
     const sealed = await env.KV.get(providerCredentialStorageKey(user, accountId));
     if (!sealed) return { ok: false, code: "CREDENTIAL_MISSING" };
     const credential = await providerCredentialOpen(env, { user, account_id: accountId, provider: record.provider }, sealed);
@@ -3944,6 +3945,8 @@ async function providerAccountsEndpoint(request, env, url) {
     const context = { user, account_id: accountId, provider };
     const credentialRef = crypto.randomUUID().replace(/-/g, "").toLowerCase();
     const now = new Date().toISOString();
+    const expiresAt = body.expires_at == null || body.expires_at === "" ? null : new Date(body.expires_at).toISOString();
+    if (body.expires_at != null && body.expires_at !== "" && (!Number.isFinite(Date.parse(body.expires_at)) || Date.parse(body.expires_at) <= Date.now())) return json({ ok: false, code: "GRANT_EXPIRY_INVALID" }, 400);
     let sealed;
     try { sealed = await providerCredentialSeal(env, context, apiKey); }
     catch { return json({ ok: false, code: "CREDENTIAL_ENCRYPTION_UNAVAILABLE", msg: "凭据加密配置不可用；未保存账户或密钥" }, 503); }
@@ -3951,7 +3954,7 @@ async function providerAccountsEndpoint(request, env, url) {
     try { currentAccounts = await providerAccountList(env, user); }
     catch { return json({ ok: false, code: "ACCOUNT_READ_FAILED", msg: "无法确认当前账户数量；未保存新账户" }, 503); }
     if (currentAccounts.filter(account => account.status !== "revoked").length >= 50) return json({ ok: false, code: "ACCOUNT_LIMIT_REACHED", msg: "每个用户最多保留 50 个未撤销 ProviderAccount" }, 429);
-    const record = { account_id: accountId, provider, display_name: displayName || provider, auth_mode: "api_key", credential_ref: credentialRef, auth_grant: { kind: "user_supplied_api_key", status: "registered", granted_at: now, revoked_at: null }, status: "unverified", verification_status: "not_verified", created_at: now, updated_at: now };
+    const record = { account_id: accountId, provider, display_name: displayName || provider, auth_mode: "api_key", credential_ref: credentialRef, auth_grant: { kind: "user_supplied_api_key", status: "registered", granted_at: now, expires_at: expiresAt, revoked_at: null }, status: "unverified", verification_status: "not_verified", created_at: now, updated_at: now };
     try {
       await env.KV.put(providerCredentialStorageKey(user, accountId), sealed);
       await env.KV.put(providerAccountPrefix(user) + accountId, JSON.stringify(record));
@@ -3962,7 +3965,8 @@ async function providerAccountsEndpoint(request, env, url) {
     }
     return json({ ok: true, account: providerAccountView(record) }, 201);
   }
-  const match = /^\/api\/provider-accounts\/([a-f0-9]{32})(?:\/(verify|chat\/completions))?$/.exec(url.pathname);
+  const match = /^\/api\/provider-accounts\/([a-f0-9]{32})(?:\/(verify|rotate|chat\/completions))?$/.exec(url.pathname);
+  if (match && request.method === "POST" && match[2] === "rotate") { let body; try { body = await request.json(); } catch { return json({ ok: false, code: "INVALID_JSON" }, 400); } const result = await providerCredentialRotate(env, user, match[1], body || {}); return json(result, result.ok ? 200 : (result.status || 502)); }
   if (match && request.method === "POST" && match[2] === "verify") { const result = await providerVerifyAccount(env, user, match[1]); return json(result, result.ok ? 200 : (result.status || 502)); }
   if (match && request.method === "POST" && match[2] === "chat/completions") { let body; try { body = await request.json(); } catch { return json({ ok: false, code: "INVALID_JSON" }, 400); } const result = await providerAccountChat(env, user, match[1], body || {}); return json(result, result.ok ? 200 : (result.status || 502)); }
   if (request.method === "DELETE" && match && !match[2]) {
@@ -4007,7 +4011,7 @@ async function providerOwnedRecord(env,user,id){
 }
 function providerHeaders(provider,key){
   if(provider==="anthropic")return {"x-api-key":key,"anthropic-version":"2023-06-01","content-type":"application/json"};
-  if(provider==="google")return {"content-type":"application/json"};
+  if(provider==="google")return {"x-goog-api-key":key,"content-type":"application/json"};
   return {Authorization:"Bearer "+key,"content-type":"application/json"};
 }
 async function providerJson(url,init,timeout=20000){
@@ -4024,7 +4028,7 @@ async function providerVerifyAccount(env,user,id){
   try{
     let models=[];
     if(cfg.kind==="anthropic"){const x=await providerJson(cfg.base+"/models?limit=1",{headers:providerHeaders(record.provider,key)});models=(x.data||[]).map(v=>v.id).filter(Boolean);}
-    else if(cfg.kind==="google"){const x=await providerJson(cfg.base+"/models?key="+encodeURIComponent(key),{headers:providerHeaders(record.provider,key)});models=(x.models||[]).map(v=>String(v.name||"").replace(/^models\\//,"")).filter(Boolean);}
+    else if(cfg.kind==="google"){const x=await providerJson(cfg.base+"/models",{headers:providerHeaders(record.provider,key)});models=(x.models||[]).map(v=>String(v.name||"").replace(/^models\\//,"")).filter(Boolean);}
     else{const x=await providerJson(cfg.base+"/models",{headers:providerHeaders(record.provider,key)});models=(x.data||[]).map(v=>v.id).filter(Boolean);}
     if(!models.length)return{ok:false,status:502,code:"PROVIDER_NO_MODELS"};
     const now=new Date().toISOString(),verified={...record,status:"verified",verification_status:"verified",verified_at:now,updated_at:now,
@@ -4033,6 +4037,20 @@ async function providerVerifyAccount(env,user,id){
     await providerAuditAppend(env,user,{event_type:"provider_account.verified",account_id:id,provider:record.provider,auth_mode:record.auth_mode,grant_status:"active",capabilities:verified.verified_capabilities});
     return{ok:true,account:providerAccountView(verified),models:models.slice(0,100)};
   }catch(e){await providerAuditAppend(env,user,{event_type:"provider_account.verification_failed",account_id:id,provider:record.provider,error_code:String(e.message||"VERIFY_FAILED").slice(0,80)}).catch(()=>{});return{ok:false,status:502,code:String(e.message||"VERIFY_FAILED").slice(0,80)};}
+}
+async function providerCredentialRotate(env,user,id,input){
+  const record=await providerOwnedRecord(env,user,id);
+  if(!record||record.status==="revoked")return{ok:false,status:404,code:"ACCOUNT_NOT_FOUND"};
+  const key=typeof input.api_key==="string"?input.api_key.trim():"";
+  if(key.length<16||key.length>8192)return{ok:false,status:400,code:"API_KEY_INVALID"};
+  let sealed;try{sealed=await providerCredentialSeal(env,{user,account_id:id,provider:record.provider},key);}catch{return{ok:false,status:503,code:"CREDENTIAL_ENCRYPTION_UNAVAILABLE"};}
+  const old=await env.KV.get(providerCredentialStorageKey(user,id));
+  const now=new Date().toISOString(),next={...record,status:"unverified",verification_status:"not_verified",verified_at:null,updated_at:now,
+    auth_grant:{...(record.auth_grant||{}),status:"registered",rotated_at:now,last_verified_at:null}};
+  try{await env.KV.put(providerCredentialStorageKey(user,id),sealed);await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(next));}
+  catch{try{if(old)await env.KV.put(providerCredentialStorageKey(user,id),old);else await env.KV.delete(providerCredentialStorageKey(user,id));}catch{return{ok:false,status:503,code:"CREDENTIAL_ROTATION_ROLLBACK_FAILED"};}return{ok:false,status:503,code:"CREDENTIAL_ROTATION_FAILED"};}
+  await providerAuditAppend(env,user,{event_type:"provider_account.credential_rotated",account_id:id,provider:record.provider,auth_mode:record.auth_mode});
+  return{ok:true,account:providerAccountView(next),requires_verification:true};
 }
 function providerNormalizeMessages(messages){
   if(!Array.isArray(messages)||!messages.length||messages.length>40)throw Error("MESSAGES_INVALID");
@@ -4066,7 +4084,7 @@ async function providerAccountChat(env,user,id,input){
   try{
     let url,body,headers=providerHeaders(loaded.account.provider,loaded.credential);
     if(cfg.kind==="anthropic"){url=cfg.base+"/messages";body={model,max_tokens:maxTokens,system:messages.filter(m=>m.role==="system").map(m=>m.content).join("\n"),messages:messages.filter(m=>m.role!=="system")};}
-    else if(cfg.kind==="google"){url=cfg.base+"/models/"+encodeURIComponent(model)+":generateContent?key="+encodeURIComponent(loaded.credential);body={contents:messages.filter(m=>m.role!=="system").map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{maxOutputTokens:maxTokens}};}
+    else if(cfg.kind==="google"){url=cfg.base+"/models/"+encodeURIComponent(model)+":generateContent";body={contents:messages.filter(m=>m.role!=="system").map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{maxOutputTokens:maxTokens}};}
     else{url=cfg.base+"/chat/completions";body={model,messages,max_tokens:maxTokens};}
     await providerAuditAppend(env,user,{event_type:"model_call.dispatched",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id});
     const result=await providerJson(url,{method:"POST",headers,body:JSON.stringify(body)},Number(input.timeout_ms)||20000);
@@ -4077,7 +4095,9 @@ async function providerAccountChat(env,user,id,input){
     if(!text.trim())throw Error("PROVIDER_EMPTY_RESPONSE");
     const costs=providerCost(env,model,usage),done=await providerAuditAppend(env,user,{event_type:"model_call.completed",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,usage,...costs});
     return{ok:true,text:text.slice(0,50000),provider:loaded.account.provider,model,usage,...costs,audit_event_id:done.event_id};
-  }catch(e){await providerAuditAppend(env,user,{event_type:"model_call.failed",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,error_code:String(e.message||"MODEL_CALL_FAILED").slice(0,80)}).catch(()=>{});return{ok:false,status:502,code:String(e.message||"MODEL_CALL_FAILED").slice(0,80)};}
+  }catch(e){await providerAuditAppend(env,user,{event_type:"model_call.failed",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,error_code:String(e.message||"MODEL_CALL_FAILED").slice(0,80)}).catch(()=>{});const fallbackIds=Array.isArray(input.fallback_account_ids)?input.fallback_account_ids.slice(0,3):[];
+    if(input.allow_fallback===true){for(const fallbackId of fallbackIds){if(!PROVIDER_ACCOUNT_ID_RE.test(String(fallbackId))||fallbackId===id)continue;const fallback=await providerAccountChat(env,user,String(fallbackId),{...input,allow_fallback:false,fallback_account_ids:[]});if(fallback.ok){await providerAuditAppend(env,user,{event_type:"model_call.fallback",task_id,agent_id,from_account_id:id,to_account_id:String(fallbackId),provider:fallback.provider,model:fallback.model});return{...fallback,fallback_from_account_id:id};}}}
+    return{ok:false,status:502,code:String(e.message||"MODEL_CALL_FAILED").slice(0,80)};}
 }
 async function providerAuditList(env,user,limit=100){
   if(!env.KV||typeof env.KV.list!=="function")throw Error("AUDIT_STORE_UNAVAILABLE");
@@ -10859,7 +10879,7 @@ async function handle(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
     if (request.method === "OPTIONS") return new Response("", { headers: CORS });
-    if (path === "/api/provider-accounts" || /^\/api\/provider-accounts\/[a-f0-9]{32}(?:\/(?:verify|chat\/completions))?$/.test(path)) return await providerAccountsEndpoint(request, env, url);
+    if (path === "/api/provider-accounts" || /^\/api\/provider-accounts\/[a-f0-9]{32}(?:\/(?:verify|rotate|chat\/completions))?$/.test(path)) return await providerAccountsEndpoint(request, env, url);
     if (path === "/api/ai-team/run" && request.method === "POST") { const user = await providerAccountAuthUser(request, env, url); if (!user) return json({ ok: false, code: "AUTH_REQUIRED" }, 401); let body; try { body = await request.json(); } catch { return json({ ok: false, code: "INVALID_JSON" }, 400); } const result = await aiTeamRun(env, user, body || {}); return json(result, result.ok ? 200 : (result.status || 502)); }
     if (path === "/api/provider-audit" && request.method === "GET") { const user = await providerAccountAuthUser(request, env, url); if (!user) return json({ ok: false, code: "AUTH_REQUIRED" }, 401); try { return json({ ok: true, events: await providerAuditList(env, user, Number(url.searchParams.get("limit")) || 100) }); } catch { return json({ ok: false, code: "AUDIT_READ_FAILED" }, 503); } }
     if (path === "/api/feishu/bind/start" && request.method === "POST") return await feishuBindStart(request, env, url);
