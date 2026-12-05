@@ -126,3 +126,41 @@ PR #399 当前查询到的 head 为 `20e33d219768c9140c48728316c03975b9df2120`�
 - PR #385 虽已合并并通过完整验收，但它是 AgentOS/Tool Capability/Dify trust-boundary 的已实现子集，不是 Workbench 硬约束第 3 项的销项证据。
 - PR #333 Secret Canary 已合并，属于可复用的秘密扫描基线；不能因此将 Workbench 第 7 项或全链路秘密隔离自动标记为完成。
 - AgentOS UCK、Workbench 14/17 项与 Audit Core 另有独立验收记录。本台账当前只引用可从 main 权威记录明确确认的合并成果；其余项目必须逐项从对应账本抽取最新核销结论，不能根据旧快照或 PR 标题推断。
+
+
+## 9. 产品主语纠偏：用户自有多品牌 AI 账户协作
+
+### 9.1 正式产品定义
+
+聚合体的核心价值是：**用户绑定自己有权使用的不同品牌 AI 平台账户，由聚合体在账户授权和资源边界内编排不同品牌 AI，形成可分工、交接、互审、纠错和交付的 AI 团队。** “多模型 API 调用”是底层能力，不是完整产品能力。不得把 Provider、ProviderAccount、AuthGrant、Model、Agent、Runtime 混为同一对象。
+
+- Provider：品牌/服务方；ProviderAccount：当前聚合体用户绑定的该平台账户；AuthGrant：供应商授权及 scope/生命周期；CredentialRef：秘密保管系统中的非秘密引用；Model：账户授权范围内可调用模型；Agent：角色化执行主体；Runtime：执行环境。
+- 网页订阅、官方 API、供应商 OAuth、官方 CLI/订阅认证和本地 Runtime 是不同授权路径。必须逐 Provider 验证正式支持、条款、费用、scope、刷新/撤销和额度语义；不得推断网页订阅自动包含 API 权限。
+- 禁止浏览器 Cookie/网页会话令牌/密码抓取与通用复用，禁止绕过登录、订阅、验证码或访问控制。凭据值只进入受控 Credential/Secret Store；文档、任务信封、事件和日志仅保留非秘密引用及脱敏元数据。
+- Agent 只能使用当前已认证 user/tenant 拥有且策略允许的账户；请求体不得指定或覆盖账户归属。跨 Provider handoff 仅传递当前任务所需、经过资源权限裁剪的上下文；不得自动转发私有会话历史。
+
+### 9.2 新增架构映射（不重置既有分母）
+
+| 能力/缺口 | 架构层 | 现有基础 | 真实缺口与核销标准 | 状态 |
+|---|---|---|---|---|
+| ProviderAccount 身份与归属 | P0 / P5 | 聚合体用户认证、Feishu 稳定身份映射 | 服务端绑定当前 user/tenant；同品牌多账户；解绑/撤销；跨用户/租户串用默认拒绝 | GAP_NOT_VERIFIED |
+| AuthGrant 与授权生命周期 | P0 / P2 / P5 | 已有 Provider/model 配置和部分凭据路径（需按 main 核实） | 按 Provider 实现官方 OAuth/API Key/CLI/Runtime 授权；scope 最小化；过期、刷新、撤销、故障 fail-closed；不暴露秘密 | GAP_NOT_VERIFIED |
+| ProviderAccount-aware Model Gateway | P2 | codeLLM()、模型池和 provider fallback | 调用显式绑定 account/grant；账户能力发现、额度/计费归属、同用户授权集内有界回退；跨用户/未授权拒绝 | IMPLEMENTED_NOT_INTEGRATED |
+| Account-aware Team Orchestrator | P1 | 单 Agent 工具循环、共享上下文和模型 fallback | Planner/Executor/Reviewer 可使用不同已授权品牌账户；交接上下文裁剪；账户选择、失败切换、互审与停止可追溯 | GAP_NOT_VERIFIED |
+| ProviderAccount 审计 | P6 / AG-01/03/04/09/10 | AG 事件 Schema 已定义身份、模型和授权字段 | 增加非秘密 account/grant/auth_mode/billing_owner 引用；记录绑定、撤销、路由、额度、fallback；查询能回答调用账户归属 | IMPLEMENTED_NOT_INTEGRATED |
+| Provider 授权与成本验收 | P2 / P5 / P6 | 既有模型路由与请求级超时/fallback | 分开记录订阅权益/API 计费/CLI 授权；额度耗尽、撤销、过期和费用估算测试；不得跨用户自动借用额度 | GAP_NOT_VERIFIED |
+
+### 9.3 UEAP / 事件字段扩展
+
+在现有 UEAP 中增加可选但在模型调用事件中必填的非秘密引用：providerId、providerAccountRef、authGrantRef、authMode、credentialRef、billingOwnerRef、routingReason、fallbackFromAccountRef。字段由服务端从已验证授权上下文注入，不信任客户端提交的 owner/user/account 值；不得在 Envelope 中携带凭据秘密。所有 Provider 调用均关联 tenantId/userId/projectId/taskId/correlationId/agentRunId 和 policy decision。
+
+### 9.4 必须核销的账户协作测试
+
+1. 同一用户绑定两个不同品牌和同品牌多个账户，账户列表/选择只显示当前用户拥有的有效授权。
+2. A 用户尝试读取、调用、切换 B 用户账户；伪造 user_id/account_id/providerAccountRef；全部在副作用前拒绝。
+3. OAuth/API Key/CLI/Runtime 各按其官方能力测试；网页订阅未获官方 API 授权时不得伪装成 API 可调用。
+4. 授权过期、刷新失败、撤销、scope 收缩、额度耗尽、Provider 429/5xx；行为有界、可解释、记录审计，不静默跨账户扩权。
+5. Planner 使用品牌 A、Executor 使用品牌 B、Reviewer 使用品牌 C（在测试环境提供可用账户/Mock 授权时），验证 handoff、上下文最小化、账户归属、费用/额度和结果追踪。
+6. 审计能回答“哪个用户授权的哪个账户，被哪个 Agent 在哪个任务中调用了哪个模型”，且日志扫描无 Token/API Key/Cookie/密码泄露。
+
+以上新增的是架构缺口映射和验收场景，不改变 Workbench 10 项、14/17 项、AgentOS UCK、Audit Core 十模块/十二领域既有分母。文档映射完成不等于代码实现、测试、合并或产品验收完成。
