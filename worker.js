@@ -4096,7 +4096,7 @@ async function providerAccountChat(env,user,id,input){
   let messages;try{messages=providerNormalizeMessages(input.messages);}catch(e){return{ok:false,status:400,code:e.message};}
   const maxTokens=Math.max(1,Math.min(4096,Number(input.max_output_tokens)||1024));
   let price;try{price=providerPrice(env,model);}catch(e){return{ok:false,status:503,code:e.message};}
-  const intent=await providerAuditAppend(env,user,{event_type:"model_call.intent",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,max_output_tokens:maxTokens});
+  let intent;try{intent=await providerAuditAppend(env,user,{event_type:"model_call.intent",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,max_output_tokens:maxTokens});}catch{return{ok:false,status:503,code:"MODEL_AUDIT_UNAVAILABLE"};}
   if(input.max_cost_usd!=null){
     const cap=Number(input.max_cost_usd);if(!Number.isFinite(cap)||cap<=0||!price)return{ok:false,status:400,code:"COST_GUARD_UNAVAILABLE",audit_event_id:intent.event_id};
     const estimate=(Math.ceil(messages.reduce((n,m)=>n+m.content.length,0)/3)*price.input+maxTokens*price.output)/1e6;
