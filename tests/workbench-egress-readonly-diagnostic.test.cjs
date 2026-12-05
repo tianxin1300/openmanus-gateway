@@ -24,3 +24,11 @@ test('EGRESS-012: Cloudflare egress verification is GET-only and cannot mutate a
   assert.match(workflow, /DIAGNOSTIC_MODE=READ_ONLY_GET_ONLY/);
   assert.doesNotMatch(workflow, /print\([^)]*token/i);
 });
+
+
+test('EGRESS-015: Cloudflare route diagnostics classify every non-global CIDR, including shared address space', () => {
+  assert.match(workflow, /parsed = ipaddress\.ip_network\(network, strict=False\)/);
+  assert.match(workflow, /non_global = not parsed\.is_global/);
+  assert.match(workflow, /"non_global": non_global/);
+  assert.doesNotMatch(workflow, /private_or_reserved|parsed\.is_private\s+or\s+parsed\.is_loopback/);
+});
