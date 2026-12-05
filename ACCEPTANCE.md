@@ -2105,3 +2105,13 @@ Not accepted yet: provider OAuth/refresh/provider-side revocation, provider scop
 - test-project Run `47565009388`：L1 **891/891 PASS**、Secret Canary PASS、L2 NOT REQUIRED、L3 PASS、L4 SKIPPED。
 - 转写适配器增加音频 MIME allowlist（webm/wav/mp3/mp4/m4a/ogg/flac/mpga 等），不支持 MIME 在 Provider 出站 HTTP 前返回 415；20 MiB 大小限制继续生效。
 - PACC-G0-037 验证不支持格式不会触发 Provider HTTP 请求。仍未进行真实 Provider 凭据 smoke。
+
+
+## 2026-12-06 — AuthGrant operation capability proof correction
+
+- Root cause: provider connection verification called only the provider model-list endpoint, but the verified AuthGrant previously declared both `models:list` and `chat:completions`. A successful model-list response is not evidence that the credential can invoke a model.
+- Fix on PR #721: initial verification now grants only `models:list`. After a real provider chat-completion request succeeds, the server adds `chat:completions` to both `verified_capabilities` and `auth_grant.allowed_operations`. A provider rejection (including HTTP 403) does not promote the capability.
+- Regression tests: PACC-G0-038 (successful model call promotes capability) and PACC-G0-039 (rejected model call does not promote capability).
+- Exact code/test SHA: `d4193c27615cfbb2f09e4e9c64f5a981e561bb62`; test-project Run `47565956211`: L1 893/893 PASS, 0 failed, 0 skipped; L2 NOT REQUIRED; L3 GitHub lifecycle + Workbench merge transaction PASS; L4 SKIPPED. Main SHA unchanged and disposable E2E refs cleaned.
+- This verifies observed chat-completion capability only after a successful call; it does not introspect provider key scopes, subscription entitlements, or rights for other APIs. OAuth and provider-side scope introspection remain OPEN. No real provider credentials were used.
+- PR #721 remains Draft; no main merge, production deployment, or Cloudflare resource mutation.
