@@ -540,3 +540,8 @@ Run [47576877803](https://github.com/tianxin1300/openmanus-gateway/actions/runs/
 The UI copy also now accurately explains that Gemini CLI Google-account OAuth cannot be reused by third-party tools and Vertex user ADC must remain in Local Runtime. The cross-user authorization behavior was not weakened.
 
 **Corrected verification:** code/test SHA `d8113260b183fe43573f3938761bff5620e5b7d0`, Run [47577424628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47577424628), L1 915/915 PASS and L3 PASS. The subsequent latest PR docs HEAD `57641184561232d63181abf806f8c5fb1086ab29` was also tested by Run [47578459033](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47578459033), L1 915/915 PASS and L3 PASS. No code change was made to weaken the security checks.
+
+
+### Z.ai / GLM terms gate — 2026-12-06
+
+Do not enable Z.ai in 聚合体 yet. Its Additional API Terms allow downstream applications for End Users but also prohibit any employment for decision-making activities. That broad clause may cover AgentOS planning, orchestration, tool selection and reviewer verdicts. Obtain written Z.ai clarification/authorization covering these uses before ProviderAccount or AI Team enablement. The official OpenAPI has no GET /models endpoint; any future chat-probe verification may incur charges and must be explicitly consented to. Standard API Key and Coding Plan are separate. See PR #721 `PROVIDER-AUTH-CAPABILITY-MATRIX.md`.
