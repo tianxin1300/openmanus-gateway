@@ -1788,5 +1788,6 @@ test('FSP-058: server search and list results remain candidates until explicit u
     assert.match(source, /selected: false/, 'search/list result must be an unselected candidate');
   }
   assert.match(worker.slice(worker.indexOf('function fsResourceUserSelected('), worker.indexOf('async function fsResourceGet')), /sameName\.length === 1/);
-  assert.match(worker.slice(worker.indexOf('function fsResourceUserSelected('), worker.indexOf('async function fsResourceGet')), /text\.includes\(token\)/);
+  assert.match(worker.slice(worker.indexOf('function fsResourceUserSelected('), worker.indexOf('async function fsResourceGet')), /text\.indexOf\(token\)/);
+  assert.match(worker.slice(worker.indexOf('function fsResourceUserSelected('), worker.indexOf('async function fsResourceGet')), /tokenAt \+ token\.length/);
 });
