@@ -32,7 +32,7 @@ function loadReadPage(stubs = {}) {
 test('EGRESS-002: URL reader fails closed when the controlled Gateway egress binding is absent', async () => {
   let globalCalls = 0;
   const readPage = loadReadPage({ fetch: async () => { globalCalls++; throw new Error('global fetch must not be used'); } });
-  const result = await readPage('https://public.example/article', {});
+  const result = await readPage('https://public.example.com/article', {});
   assert.equal(result.read_ok, false);
   assert.match(result.user_msg, /EGRESS 未配置/);
   assert.equal(globalCalls, 0, 'missing binding must not fall back to global fetch');
@@ -46,7 +46,7 @@ test('EGRESS-003: URL reader uses Gateway egress and rejects private redirect ta
     assert.equal(init.redirect, 'manual');
     return { ok: false, status: 302, headers: { get: key => key === 'location' ? 'http://127.0.0.1/admin' : null }, text: async () => '' };
   } } };
-  const result = await readPage('https://public.example/redirect', env);
+  const result = await readPage('https://public.example.com/redirect', env);
   assert.equal(result.read_ok, false);
   assert.equal(egressCalls, 1, 'private redirect destination must never be fetched');
   assert.equal(globalCalls, 0, 'all arbitrary URL requests must use EGRESS');
@@ -61,7 +61,7 @@ test('EGRESS-004: URL reader uses Gateway egress for successful public content',
     const bytes = new TextEncoder().encode('public source text '.repeat(30));
     return { ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'text/plain' : null }, body: new ReadableStream({ start(controller) { controller.enqueue(bytes); controller.close(); } }) };
   } } };
-  const result = await readPage('https://public.example/article', env);
+  const result = await readPage('https://public.example.com/article', env);
   assert.equal(result.read_ok, true);
   assert.equal(egressCalls, 1);
   assert.equal(globalCalls, 0);
@@ -111,7 +111,7 @@ test('EGRESS-017: actual Worker.fetch authenticates URL reads and fails closed w
   const request = token => new Request('https://gateway.test/api/fetch', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token, url: 'https://public.example/article' })
+    body: JSON.stringify({ token, url: 'https://public.example.com/article' })
   });
   try {
     const unauthenticated = await worker.fetch(request('invalid-token'), { KV: kv }, {});
@@ -154,7 +154,7 @@ test('EGRESS-009: the shared egress adapter forces manual redirects even if a ca
   vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
   let received;
   const result = await sandbox.invoke({ EGRESS: { fetch: async (_url, options) => { received = options; return 'ok'; } } },
-    'https://public.example/path', { redirect: 'follow', method: 'GET' });
+    'https://public.example.com/path', { redirect: 'follow', method: 'GET' });
   assert.equal(result, 'ok');
   assert.equal(received.redirect, 'manual');
   assert.equal(received.method, 'GET');
@@ -173,7 +173,7 @@ test('EGRESS-010: search evidence reader uses controlled egress and rejects priv
     fetch: async () => { globalCalls++; throw new Error('global fetch bypass'); }
   };
   vm.runInNewContext(adapter + '\n' + worker.slice(start, end) + '\nglobalThis.read = codeSearchReadSource;', sandbox);
-  const result = await sandbox.read('https://public.example/redirect', {
+  const result = await sandbox.read('https://public.example.com/redirect', {
     EGRESS: { fetch: async (_url, options) => {
       egressCalls++;
       assert.equal(options.redirect, 'manual');
@@ -221,9 +221,9 @@ test('EGRESS-012: shared egress boundary rejects unsafe targets before invoking 
   ]) {
     await assert.rejects(() => sandbox.invoke(env, target), /EGRESS 拒绝/);
   }
-  await assert.rejects(() => sandbox.invoke(env, 'https://public.example/write', { method: 'POST', body: 'secret' }), /permits GET/);
-  await assert.rejects(() => sandbox.invoke(env, 'https://public.example/private', { headers: { Authorization: 'Bearer secret' } }), /authentication or cookie headers/);
-  await assert.rejects(() => sandbox.invoke(env, 'https://public.example/private', { headers: { Cookie: 'session=secret' } }), /authentication or cookie headers/);
+  await assert.rejects(() => sandbox.invoke(env, 'https://public.example.com/write', { method: 'POST', body: 'secret' }), /permits GET/);
+  await assert.rejects(() => sandbox.invoke(env, 'https://public.example.com/private', { headers: { Authorization: 'Bearer secret' } }), /authentication or cookie headers/);
+  await assert.rejects(() => sandbox.invoke(env, 'https://public.example.com/private', { headers: { Cookie: 'session=secret' } }), /authentication or cookie headers/);
   assert.equal(egressCalls, 0, 'unsafe URL, method, body or credential headers must be rejected before the VPC binding is called');
 });
 
@@ -241,12 +241,12 @@ test('EGRESS-013: shared egress adapter rejects credential headers in tuple-arra
     [['X-API-Key', 'secret']],
     [['X-Auth-Token', 'secret']]
   ]) {
-    await assert.rejects(() => sandbox.invoke(env, 'https://public.example/path', { headers }),
+    await assert.rejects(() => sandbox.invoke(env, 'https://public.example.com/path', { headers }),
       /authentication or cookie headers/);
   }
   assert.equal(egressCalls, 0, 'tuple-array credential headers must be rejected before EGRESS');
   const safeHeaders = [['Accept', 'text/plain']];
-  assert.equal(await sandbox.invoke(env, 'https://public.example/path', { headers: safeHeaders }), 'ok');
+  assert.equal(await sandbox.invoke(env, 'https://public.example.com/path', { headers: safeHeaders }), 'ok');
   assert.equal(egressCalls, 1);
   assert.deepEqual(received.headers, safeHeaders);
 });
