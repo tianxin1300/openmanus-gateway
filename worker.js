@@ -4363,7 +4363,7 @@ async function edgeTtsWs(text, voice, ratePct) {
   const hashBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(BigInt(t) * 10000000n) + TOKEN));
   const gec = [...new Uint8Array(hashBuf)].map((b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
   const cid = crypto.randomUUID().replace(/-/g, "");
-  const resp = await fetch(`https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken=${TOKEN}&Sec-MS-GEC=${gec}&Sec-MS-GEC-Version=${VER}&ConnectionId=${cid}`, { headers: { Upgrade: "websocket", Origin: "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold", "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0", Pragma: "no-cache", "Cache-Control": "no-cache" } });
+  const resp = await fetch(`https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken=${TOKEN}&Sec-MS-GEC=${gec}&Sec-MS-GEC-Version=${VER}&ConnectionId=${cid}`, { headers: { Upgrade: "websocket", Origin: "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold", "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0", Pragma: "no-cache", "Cache-Control": "no-cache" }, redirect: "error" });
   const ws = resp.webSocket; if (!ws) throw new Error("WebSocket 没连上（HTTP " + resp.status + "）");
   ws.accept();
   return await new Promise((resolve, reject) => {
