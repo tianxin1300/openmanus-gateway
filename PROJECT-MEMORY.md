@@ -1,3 +1,7 @@
+> **跨对话入口优先级：** 所有 GPT / ChatGPT 对话和项目 Agent 接手本仓库时，先读取根目录 [`GPT-START-HERE.md`](./GPT-START-HERE.md)，再按其中顺序读取本文件、开发交接、验收和专题文档。Cloudflare Actions 授权与 Secret 名称见 [`CLOUDFLARE-ACTIONS-AUTHORIZATION.md`](./CLOUDFLARE-ACTIONS-AUTHORIZATION.md)。不要要求用户重复提供仓库中已记录的连接器流程、权限状态或 Secret 名称。
+
+---
+
 # 🚨 永久协作规则：GitHub Connector 与受控 Workflow Relay（必须遵守）
 
 ## 名称、位置与职责边界（不要混淆）
