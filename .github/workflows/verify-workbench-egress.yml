@@ -3,12 +3,6 @@ run-name: Workbench EGRESS read-only diagnostic
 
 on:
   workflow_dispatch:
-    inputs:
-      worker_name:
-        description: Worker script to inspect
-        required: false
-        default: openmanus-gateway
-        type: string
 
 permissions:
   contents: read
@@ -23,7 +17,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          WORKER_NAME: ${{ inputs.worker_name }}
+          WORKER_NAME: openmanus-gateway
         run: |
           set -euo pipefail
           set +x
@@ -32,11 +26,11 @@ jobs:
 
           token = os.environ.get("CLOUDFLARE_API_TOKEN", "")
           account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
-          worker = os.environ.get("WORKER_NAME", "openmanus-gateway")
+          worker = os.environ.get("WORKER_NAME", "")
           if not re.fullmatch(r"[0-9a-fA-F]{32}", account):
               raise SystemExit("Invalid or missing CLOUDFLARE_ACCOUNT_ID")
-          if not re.fullmatch(r"[A-Za-z0-9_-]{1,63}", worker):
-              raise SystemExit("Invalid Worker script name")
+          if worker != "openmanus-gateway":
+              raise SystemExit("Diagnostic is restricted to the openmanus-gateway Worker")
           if not token:
               raise SystemExit("Missing CLOUDFLARE_API_TOKEN")
           base = "https://api.cloudflare.com/client/v4/accounts/" + account
