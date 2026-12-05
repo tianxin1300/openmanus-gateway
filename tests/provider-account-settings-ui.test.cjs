@@ -1,0 +1,48 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const frontend = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'index.html'), 'utf8');
+const start = frontend.indexOf('function renderProviderAccountSettings(box) {');
+const end = frontend.indexOf('function showSettings(view = "main") {', start);
+assert.ok(start >= 0 && end > start, 'ProviderAccount settings renderer exists before settings router');
+const source = frontend.slice(start, end);
+
+test('PACC-UI-001: ProviderAccount creation is explicit API-key only and never persists the secret in browser storage', () => {
+  assert.match(source, /当前仅开放官方 API Key 接入/);
+  assert.match(source, /OAuth、订阅会话和浏览器登录尚未开放/);
+  assert.match(source, /apiKeyInput\.type = "password"/);
+  assert.match(source, /method: "POST"[\s\S]*?api_key: key/);
+  assert.match(source, /finally \{\s*apiKeyInput\.value = ""/);
+  assert.doesNotMatch(source, /localStorage|lsSet\(|lsGet\(/);
+});
+
+test('PACC-UI-002: account is verified against the Provider before it is offered for service binding', () => {
+  assert.match(source, /\/api\/provider-accounts/);
+  assert.match(source, /\/verify/);
+  assert.match(source, /account\.status === "verified"/);
+  assert.match(source, /account\.verification_status === "verified"/);
+  assert.match(source, /account\.verified_models/);
+});
+
+test('PACC-UI-003: Feishu and Cron service bindings use only authenticated owner-scoped APIs', () => {
+  assert.match(source, /id: "feishu_agent"/);
+  assert.match(source, /id: "cron_issue_agent"/);
+  assert.match(source, /\/api\/provider-account-bindings\//);
+  assert.match(source, /method: "PUT"[\s\S]*?provider_account_id: accountSelect\.value[\s\S]*?provider_model: modelSelect\.value[\s\S]*?fallback_account_ids: \[\]/);
+  assert.match(source, /method: "DELETE"[\s\S]*?confirm: true/);
+  assert.doesNotMatch(source, /user_id\s*:/);
+});
+
+test('PACC-UI-004: mobile settings controls remain full-width and wrap action buttons', () => {
+  assert.match(source, /width:100%;min-width:0;box-sizing:border-box/);
+  assert.match(source, /flex-wrap:wrap/);
+  assert.match(source, /grid-template-columns:minmax\(0,1fr\)/);
+});
+
+test('PACC-UI-005: profile settings actually mounts the ProviderAccount and service-binding UI', () => {
+  const profile = frontend.slice(frontend.indexOf('if (view === "profile")'), frontend.indexOf('} else if (view === "code-preferences")'));
+  assert.match(profile, /renderProviderAccountSettings\(box\)/);
+});
