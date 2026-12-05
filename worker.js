@@ -4379,6 +4379,7 @@ async function providerAccountChat(env,user,id,input){
     let url,body,headers=providerHeaders(loaded.account.provider,loaded.credential);
     if(cfg.kind==="anthropic"){url=cfg.base+"/messages";body={model,max_tokens:maxTokens,system:messages.filter(m=>m.role==="system").map(m=>m.content).join("\n"),messages:messages.filter(m=>m.role!=="system")};}
     else if(cfg.kind==="google"){url=cfg.base+"/models/"+encodeURIComponent(model)+":generateContent";body={contents:messages.filter(m=>m.role!=="system").map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{maxOutputTokens:maxTokens}};}
+    else if(loaded.account.provider==="cerebras"){url=cfg.base+"/chat/completions";body={model,messages,max_completion_tokens:maxTokens};}
     else{url=cfg.base+"/chat/completions";body={model,messages,max_tokens:maxTokens};}
     await providerAuditAppend(env,user,{event_type:"model_call.dispatched",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id});
     const result=await providerJson(url,{method:"POST",headers,body:JSON.stringify(body)},Number(input.timeout_ms)||20000);
