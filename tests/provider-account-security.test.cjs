@@ -1047,6 +1047,30 @@ test('PACC-G0-049: chat capability metadata is written only through the lifecycl
   assert.doesNotMatch(chat,/KV\.put\(providerAccountPrefix\(user\)\+id/);
 });
 
+
+test('PACC-G0-054: Meta consumer login and Meta Model API are separate and aggregator use is gated', async () => {
+  const api=load(),KV=makeKv(),env=envFor(KV);
+  const listed=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','GET','token-a'),env,new URL('https://worker.test/api/provider-accounts')));
+  const meta=listed.body.auth_capabilities.meta;
+  assert.equal(meta.consumer_meta_ai.status,'official_consumer_service_no_public_third_party_model_api_auth_verified');
+  assert.equal(meta.meta_model_api.status,'official_api_documented_written_authorization_required_for_aggregator');
+  assert.equal(meta.meta_model_api.enabled_in_gateway,false);
+  assert.equal(meta.meta_model_api.key_sharing,'prohibited_without_prior_written_permission');
+  assert.match(meta.meta_model_api.aggregator_or_gateway,/prohibited unless Meta expressly authorizes it in writing/);
+});
+
+test('PACC-G0-055: Meta Model API key cannot enter remote ProviderAccount without written Meta aggregator authorization', async () => {
+  const api=load(),KV=makeKv(),env=envFor(KV);
+  const result=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{
+    provider:'meta',auth_mode:'meta_model_api',api_key:'meta-model-api-key-placeholder'
+  }),env,new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(result.status,403);
+  assert.equal(result.body.code,'PROVIDER_TERMS_REQUIRE_WRITTEN_AUTHORIZATION');
+  assert.equal((await api.providerAccountList(env,'user-a')).length,0);
+  assert.equal([...KV.values.keys()].some(key=>key.startsWith('provider-credential:v1:user-a:')),false);
+  assert.equal([...KV.values.keys()].some(key=>key.startsWith('provider-account:v1:user-a:')),false);
+});
+
 test('PACC-G0-050: ProviderAccount discovery exposes per-provider official auth capability boundaries', async () => {
   const api=load(),KV=makeKv(),env=envFor(KV);
   const listed=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','GET','token-a'),env,new URL('https://worker.test/api/provider-accounts')));
