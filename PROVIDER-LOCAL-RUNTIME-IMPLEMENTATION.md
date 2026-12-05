@@ -1,0 +1,45 @@
+# Provider Local Runtime — implementation record
+
+> Status: **foundation implemented; Local Runtime is not yet an end-to-end usable runtime.**
+> Branch: `feat/provider-local-runtime-vault-20261206`, stacked on PR #721 branch `feat/provider-g0-gateway-guard-20261206`.
+> This document records only code that exists in this branch. It does not claim SIWC login, Vertex ADC login, provider invocation, cloud task bridging, or production readiness.
+
+## Trust boundary
+
+The Cloudflare Worker remains the shared AgentOS / API-Key Model Gateway. This module is a separate user-controlled Node.js local-runtime foundation. SIWC and user ADC credentials must not be sent to the Worker, Worker KV/DO, shared cloud logs, or another user's runtime.
+
+The first slice deliberately implements only a local encrypted credential vault:
+
+- Node.js built-ins only; no new package or lockfile dependency.
+- The vault is stored under a caller-selected local directory. The directory is created/restricted to mode `0700`; the vault file and atomic temporary file use `0600` on POSIX.
+- A user-supplied passphrase (minimum 12 characters) derives a 256-bit key using scrypt. The key is held in process memory only; it is not written beside the vault.
+- Credential records are encrypted as one AES-256-GCM authenticated document with a random salt and nonce. AAD binds the ciphertext to this vault format.
+- Writes use a same-directory temporary file, fsync, atomic rename, and directory fsync. Symlinked vault directories/files, unexpected file types, overly broad file permissions, oversized files, malformed envelopes, wrong passphrases and authentication-tag failures are rejected.
+- The supported record types are deliberately allowlisted: OpenAI `openai_chatgpt_siwc` and Google `google_vertex_ai_adc`. API keys, browser cookies, CLI session exports and arbitrary credential fields are rejected.
+- SIWC identity scopes are distinct from the complete Plan Usage scope set. Plan Usage requires `offline_access` and a refresh token. Vertex ADC records require the Google Cloud `cloud-platform` scope.
+- `list()` returns metadata only. Secret-bearing values are returned only by the explicit local `get(id)` method after vault unlock. Expired records fail closed. Deletion persists before returning success.
+
+## Test coverage
+
+`tests/provider-local-runtime-vault.test.cjs` adds:
+
+- PLR-VAULT-001: encrypted-at-rest check and POSIX directory/file permissions.
+- PLR-VAULT-002: correct-passphrase reopen and wrong-passphrase denial.
+- PLR-VAULT-003: metadata-only listing and account-ID isolation.
+- PLR-VAULT-004: unsupported auth modes, API-key substitution, unknown/incomplete SIWC scopes and missing refresh token.
+- PLR-VAULT-005: authenticated-encryption tamper detection.
+- PLR-VAULT-006: symlink file/directory denial.
+- PLR-VAULT-007: expiry, delete and locked-state behavior.
+
+## Explicitly not implemented
+
+This foundation is not yet an executable Provider Local Runtime. The following remain separate implementation and acceptance items:
+
+1. SIWC OIDC discovery, PKCE, dynamic client registration where required, callback/state/nonce validation, ID-token signature/audience/issuer verification, account linking, refresh and revocation.
+2. Google ADC discovery and refresh using supported Google credential flows; service-account/WIF is a separate principal and must not be silently treated as user ADC.
+3. Provider-specific local transports (OpenAI eligible Responses API Plan Usage and Vertex AI), request eligibility checks, model capability mapping, timeout/cancellation and usage reporting.
+4. A loopback-only or private-network runtime control plane with authenticated pairing, origin/CSRF protection, replay-resistant request IDs and strict task/account binding.
+5. The outbound user-controlled Runtime ↔ cloud AgentOS task bridge, including owner binding, consent, expiry, bounded polling, cancellation, idempotency, checkpoint/recovery and audit correlation.
+6. Runtime installation/update/signature, process supervision, secure unlock UX, backup/recovery and real-device acceptance.
+
+No token refresh, network request, browser session import, cloud persistence, Worker route, UI login button or production configuration is added by this slice. No real provider credential is used by tests. The vault is a storage primitive only; the next code slice must build a runtime execution boundary on top of it rather than exposing `get()` over an unauthenticated HTTP endpoint.
