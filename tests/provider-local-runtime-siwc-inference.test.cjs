@@ -402,7 +402,7 @@ test('SIWC-INFER-016: consumer cancellation aborts the upstream SSE reader', asy
   let cancelled = false;
   const fetchImpl = async () => new Response(new ReadableStream({
     start(controller) {
-      controller.enqueue(encoder.encode('data: {"type":"response.output_text.delta","delta":"partial"}\\n\\n'));
+      controller.enqueue(encoder.encode('data: {"type":"response.output_text.delta","delta":"partial"}\n\n'));
     },
     cancel() { cancelled = true; }
   }), { status: 200, headers: { 'Content-Type': 'text/event-stream', 'x-request-id': 'req_cancel' } });
