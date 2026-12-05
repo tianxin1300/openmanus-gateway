@@ -3930,6 +3930,74 @@ async function providerAccountRouteContext(request, env, url, body) {
   if (!loaded.ok) return { ok: false, status: 403, code: loaded.code || "ACCOUNT_NOT_AUTHORIZED" };
   return { ok: true, user, account: loaded.account, accountId };
 }
+
+const PROVIDER_SERVICE_BINDINGS = new Set(["feishu_agent", "dify_agent", "connector_agent", "cron_issue_agent"]);
+const providerServiceBindingKey = (user, service) => "provider-service-binding:v1:" + encodeURIComponent(String(user)) + ":" + service;
+async function providerServiceBindingLoad(env, user, service) {
+  if (!user || !PROVIDER_SERVICE_BINDINGS.has(String(service || ""))) return { ok: false, code: "SERVICE_BINDING_INVALID" };
+  if (!env.KV) return { ok: false, code: "SERVICE_BINDING_STORAGE_UNAVAILABLE" };
+  let binding;
+  try { const raw = await env.KV.get(providerServiceBindingKey(user, service), "json"); binding = typeof raw === "string" ? JSON.parse(raw) : raw; }
+  catch { return { ok: false, code: "SERVICE_BINDING_READ_FAILED" }; }
+  if (!binding || binding.enabled !== true || binding.service !== service || binding.user_id !== user) return { ok: false, code: "SERVICE_BINDING_NOT_CONFIGURED" };
+  const accountId = String(binding.provider_account_id || ""), model = String(binding.provider_model || "").trim();
+  if (!PROVIDER_ACCOUNT_ID_RE.test(accountId) || !model || model.length > 160) return { ok: false, code: "SERVICE_BINDING_INVALID" };
+  const primary = await providerCredentialLoad(env, user, accountId);
+  if (!primary.ok) return { ok: false, code: primary.code || "SERVICE_ACCOUNT_NOT_AUTHORIZED" };
+  const fallbackIds = Array.isArray(binding.fallback_account_ids) ? binding.fallback_account_ids.slice(0, 3) : [];
+  if (new Set(fallbackIds).size !== fallbackIds.length || fallbackIds.some(id => !PROVIDER_ACCOUNT_ID_RE.test(String(id)) || id === accountId)) return { ok: false, code: "SERVICE_FALLBACK_INVALID" };
+  for (const id of fallbackIds) { const fallback = await providerCredentialLoad(env, user, String(id)); if (!fallback.ok) return { ok: false, code: fallback.code || "SERVICE_FALLBACK_NOT_AUTHORIZED" }; }
+  return { ok: true, service, user, provider_account_id: accountId, provider_model: model, fallback_account_ids: fallbackIds };
+}
+async function providerServiceBindingEndpoint(request, env, url) {
+  const match = new RegExp("^/api/provider-account-bindings/([a-z0-9_]+)$").exec(url.pathname);
+  if (!match || !PROVIDER_SERVICE_BINDINGS.has(match[1])) return json({ ok: false, code: "SERVICE_BINDING_NOT_FOUND" }, 404);
+  const user = await providerAccountAuthUser(request, env, url);
+  if (!user) return json({ ok: false, code: "AUTH_REQUIRED" }, 401);
+  if (!env.KV) return json({ ok: false, code: "STORAGE_UNAVAILABLE" }, 503);
+  const service = match[1], key = providerServiceBindingKey(user, service);
+  if (request.method === "GET") {
+    const loaded = await providerServiceBindingLoad(env, user, service);
+    if (!loaded.ok && loaded.code === "SERVICE_BINDING_NOT_CONFIGURED") return json({ ok: true, binding: null });
+    if (!loaded.ok) return json({ ok: false, code: loaded.code }, 503);
+    return json({ ok: true, binding: { service, provider_account_id: loaded.provider_account_id, provider_model: loaded.provider_model, fallback_account_ids: loaded.fallback_account_ids } });
+  }
+  if (request.method === "DELETE") {
+    const body = await request.json().catch(() => ({}));
+    if (body.confirm !== true) return json({ ok: false, code: "EXPLICIT_CONFIRMATION_REQUIRED" }, 400);
+    let previous; try { previous = await env.KV.get(key, "json"); } catch { return json({ ok: false, code: "SERVICE_BINDING_READ_FAILED" }, 503); }
+    if (!previous) return json({ ok: true, unbound: false });
+    try { await providerAuditAppend(env, user, { event_type: "provider_service_binding.revocation_intent", service, account_id: previous.provider_account_id || "" }); }
+    catch { return json({ ok: false, code: "SERVICE_BINDING_AUDIT_UNAVAILABLE" }, 503); }
+    try { await env.KV.delete(key); } catch { return json({ ok: false, code: "SERVICE_BINDING_DELETE_FAILED" }, 503); }
+    try { await providerAuditAppend(env, user, { event_type: "provider_service_binding.revoked", service, account_id: previous.provider_account_id || "" }); }
+    catch { try { await env.KV.put(key, JSON.stringify(previous)); } catch {} return json({ ok: false, code: "SERVICE_BINDING_AUDIT_FAILED" }, 503); }
+    return json({ ok: true, unbound: true });
+  }
+  if (request.method !== "PUT") return json({ ok: false, code: "METHOD_NOT_ALLOWED" }, 405);
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ ok: false, code: "INVALID_BODY" }, 400);
+  if (["user_id", "owner_id", "tenant_id", "credential", "api_key", "secret"].some(k => Object.prototype.hasOwnProperty.call(body, k))) return json({ ok: false, code: "IDENTITY_OR_SECRET_FIELDS_FORBIDDEN" }, 400);
+  const accountId = String(body.provider_account_id || "").trim(), model = String(body.provider_model || "").trim();
+  if (!PROVIDER_ACCOUNT_ID_RE.test(accountId) || !model || model.length > 160) return json({ ok: false, code: "SERVICE_BINDING_INPUT_INVALID" }, 400);
+  const primary = await providerCredentialLoad(env, user, accountId);
+  if (!primary.ok) return json({ ok: false, code: primary.code || "ACCOUNT_NOT_AUTHORIZED" }, 403);
+  const fallbackIds = Array.isArray(body.fallback_account_ids) ? body.fallback_account_ids : [];
+  if (fallbackIds.length > 3 || new Set(fallbackIds).size !== fallbackIds.length || fallbackIds.some(id => !PROVIDER_ACCOUNT_ID_RE.test(String(id)) || String(id) === accountId)) return json({ ok: false, code: "SERVICE_FALLBACK_INVALID" }, 400);
+  for (const id of fallbackIds) { const fallback = await providerCredentialLoad(env, user, String(id)); if (!fallback.ok) return json({ ok: false, code: fallback.code || "FALLBACK_ACCOUNT_NOT_AUTHORIZED" }, 403); }
+  const next = { service, user_id: user, provider_account_id: accountId, provider_model: model, fallback_account_ids: fallbackIds.map(String), enabled: true, updated_at: new Date().toISOString() };
+  let previous; try { previous = await env.KV.get(key, "json"); } catch { return json({ ok: false, code: "SERVICE_BINDING_READ_FAILED" }, 503); }
+  let intent; try { intent = await providerAuditAppend(env, user, { event_type: "provider_service_binding.update_intent", service, account_id: accountId, previous_account_id: previous && previous.provider_account_id || "" }); }
+  catch { return json({ ok: false, code: "SERVICE_BINDING_AUDIT_UNAVAILABLE" }, 503); }
+  try { await env.KV.put(key, JSON.stringify(next)); } catch { return json({ ok: false, code: "SERVICE_BINDING_PERSIST_FAILED" }, 503); }
+  try { await providerAuditAppend(env, user, { event_type: "provider_service_binding.updated", service, account_id: accountId, model, fallback_count: fallbackIds.length, intent_event_id: intent.event_id }); }
+  catch {
+    try { if (previous) await env.KV.put(key, JSON.stringify(previous)); else await env.KV.delete(key); }
+    catch { return json({ ok: false, code: "SERVICE_BINDING_AUDIT_ROLLBACK_FAILED" }, 503); }
+    return json({ ok: false, code: "SERVICE_BINDING_AUDIT_FAILED" }, 503);
+  }
+  return json({ ok: true, binding: { service, provider_account_id: accountId, provider_model: model, fallback_account_ids: fallbackIds.map(String) } });
+}
 async function providerAccountsEndpoint(request, env, url) {
   const user = await providerAccountAuthUser(request, env, url);
   if (!user) return json({ ok: false, code: "AUTH_REQUIRED", msg: "需要有效的登录 Bearer Token" }, 401);
@@ -8539,12 +8607,13 @@ async function fsMemoryUser(cx) {
   if (linked && linked.ok && linked.bound && linked.user_id) return String(linked.user_id);
   return "feishu:" + await sha256Hex("openmanus-feishu-memory:v1:" + appId + ":" + openId);
 }
-async function fsAsk(request, env, ctx, q, sys, memoryUser) {      // 走 Worker 自己的聊天接口（和网页聊天同一条链路：连接器 / 记忆 / 模型轮换），进程内调用，不走外网；v98：可传 sys 换掉默认的群聊 system（建文档写正文用）
-  const req = new Request(new URL("/v1/chat/completions", request.url).href, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stream: false, provider: "zhipu", messages: [{ role: "system", content: sys || FS_SYS }, { role: "user", content: q }] }) });
-  const res = await Promise.race([handle(req, { ...env, REQUIRE_LOGIN: "0", __OPENMANUS_FEISHU_MEMORY_USER: String(memoryUser || "") }, ctx), new Promise((r) => setTimeout(() => r(null), 25000))]);   // 事件处理在 waitUntil 里，最多再跑 30 秒，所以 25 秒没回就放弃
-  if (!res) return "";
-  let j = null; try { j = JSON.parse((await res.text()).trim()); } catch {}
-  return String(j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content || "").trim();
+async function fsAsk(request, env, ctx, q, sys, memoryUser) {
+  const owner = String(memoryUser || "");
+  const binding = await providerServiceBindingLoad(env, owner, "feishu_agent");
+  if (!binding.ok) return "";
+  return await providerAccountPrompt(env, owner, binding.provider_account_id, binding.provider_model,
+    [{ role: "system", content: sys || FS_SYS }, { role: "user", content: q }],
+    "feishu-internal-" + crypto.randomUUID().replace(/-/g, ""), "feishu-internal", binding.fallback_account_ids);
 }
 // ================= v98：飞书建文档（群里 @机器人 说“帮我建个文档：xxx”→ 真建出飞书文档，回链接）=================
 // 关于 lark-oapi-sdk-nodejs：它依赖 axios / ws / protobuf 等一串包，必须先打包才能进 Worker；现在是整文件粘贴部署、没有打包步骤，这里也装不了包，所以没有 import 它。
@@ -10117,8 +10186,16 @@ async function fsAgentRun(request, env, ctx, chat, tag, p, sid, msg, rec) {     
   const t0 = Date.now(), openId = String(sid.open_id || "").trim(), who = openId || String(sid.user_id || "") || "anon", T = fsTables(env), pkey = fsPendKey(chat, who);
   const memoryUser = await fsFeishuMemoryUser(env, openId);
   rec.memory_binding = memoryUser ? "bound" : "unbound";
+  const providerBinding = memoryUser ? await providerServiceBindingLoad(env, memoryUser, "feishu_agent") : { ok: false, code: "FEISHU_IDENTITY_UNBOUND" };
+  rec.provider_account_binding = providerBinding.ok ? "bound" : "unbound";
   rec.tools = [];
-  const cx = { request, env, ctx, chat, tag, msg, openId, memoryUser, channel: "feishu", T, userText: p.text, deadline: t0 + FS_AGENT_TOTAL_MS, materials: [], links: [], pkey, tkey: fsTurnKey(chat, who), last: await fsTurnGet(env, fsTurnKey(chat, who)), pend: await fsPendGet(env, pkey), task: await fsTaskGet(env, fsTaskKey(chat, who)), taskKey: fsTaskKey(chat, who), wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
+  if (!providerBinding.ok) {
+    const reason = providerBinding.code || "PROVIDER_ACCOUNT_BINDING_REQUIRED";
+    rec.model_authorization = "denied";
+    await fsReply(env, chat, tag + "当前飞书身份尚未绑定已验证的 AI Provider 账户，模型调用已拒绝（" + reason + "）。请先在聚合体账户设置中为 Feishu Agent 绑定账户。");
+    return { err: "" };
+  }
+  const cx = { request, env, ctx, chat, tag, msg, openId, memoryUser, providerAccountId: providerBinding.provider_account_id, providerModel: providerBinding.provider_model, providerFallbackAccountIds: providerBinding.fallback_account_ids, channel: "feishu", T, userText: p.text, deadline: t0 + FS_AGENT_TOTAL_MS, materials: [], links: [], pkey, tkey: fsTurnKey(chat, who), last: await fsTurnGet(env, fsTurnKey(chat, who)), pend: await fsPendGet(env, fsPendKey(chat, who)), task: await fsTaskGet(env, fsTaskKey(chat, who)), taskKey: fsTaskKey(chat, who), wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
   for (const st of ((cx.task && cx.task.steps) || []).slice().reverse()) if (Array.isArray(st.wikiSpaces) && st.wikiSpaces.length) { cx.wikiSpaces = st.wikiSpaces.map((x) => ({ id: fsWikiSid(x.id), name: String(x.name || ""), desc: String(x.desc || "") })); break; }
   try {      // 读文件按来源分流：先看这条消息里有没有飞书链接（走云盘接口），没有再看聊天里有没有上传的文件（走聊天接口）；不看关键词
     cx.link = null; for (const u of (String(p.text || "").match(/https?:\/\/[^\s)）\]>"']+/g) || [])) { const f0 = feishuParse(u); if (f0) { cx.link = f0; cx.linkUrl = u; break; } }
@@ -10156,7 +10233,9 @@ async function feishuAgentPlan(request, env, ctx, url) {      // /api/feishu/age
   const auth = await feishuAdminAuth(request, env, url);
   if (!auth.ok) return json({ ok: false, msg: auth.msg }, auth.status);
   const text = String(url.searchParams.get("text") || "").trim(); if (!text) return json({ ok: false, msg: "加 ?text=你想测的话，例如 ?text=明天3点再约个会" });
-  const t0 = Date.now(), cx = { request, ctx, env, T: fsTables(env), pend: null, last: null, userText: text, openId: "plan-test", chat: "", tag: "", msg: {}, deadline: t0 + 55000, materials: [], links: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
+  const binding = await providerServiceBindingLoad(env, auth.user, "feishu_agent");
+  if (!binding.ok) return json({ ok: false, code: binding.code || "PROVIDER_ACCOUNT_BINDING_REQUIRED" }, 403);
+  const t0 = Date.now(), cx = { request, ctx, env, T: fsTables(env), providerAccountId: binding.provider_account_id, providerModel: binding.provider_model, providerFallbackAccountIds: binding.fallback_account_ids, memoryUser: auth.user, taskId: "feishu-plan-" + crypto.randomUUID().replace(/-/g, ""), pend: null, last: null, userText: text, openId: "plan-test", chat: "", tag: "", msg: {}, deadline: t0 + 55000, materials: [], links: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
   const msgs = [{ role: "system", content: WORK_SYSTEM_PROMPT + workRuntime() + "\n\n" + fsAgentSystem(cx) }, { role: "user", content: text }], trace = []; let final = null, stopped = "";
   for (let step = 0; step < FS_AGENT_MAX_STEPS; step++) {
     const info = {}, tt = Date.now(), raw = await fsLLMMsgs(env, msgs, info, 25000, (x) => !!fsAgentParse(x));
@@ -10834,6 +10913,7 @@ async function handle(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
     if (request.method === "OPTIONS") return new Response("", { headers: CORS });
+    if (path.startsWith("/api/provider-account-bindings/")) return await providerServiceBindingEndpoint(request, env, url);
     if (path === "/api/provider-accounts" || /^\/api\/provider-accounts\/[a-f0-9]{32}(?:\/(?:verify|rotate|chat\/completions))?$/.test(path)) return await providerAccountsEndpoint(request, env, url);
     if (path === "/api/ai-team/run" && request.method === "POST") { const user = await providerAccountAuthUser(request, env, url); if (!user) return json({ ok: false, code: "AUTH_REQUIRED" }, 401); let body; try { body = await request.json(); } catch { return json({ ok: false, code: "INVALID_JSON" }, 400); } const result = await aiTeamRun(env, user, body || {}); return json(result, result.ok ? 200 : (result.status || 502)); }
     if (path === "/api/provider-audit" && request.method === "GET") { const user = await providerAccountAuthUser(request, env, url); if (!user) return json({ ok: false, code: "AUTH_REQUIRED" }, 401); try { return json({ ok: true, events: await providerAuditList(env, user, Number(url.searchParams.get("limit")) || 100) }); } catch { return json({ ok: false, code: "AUDIT_READ_FAILED" }, 503); } }
