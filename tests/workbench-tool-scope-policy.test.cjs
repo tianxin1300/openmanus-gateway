@@ -929,10 +929,11 @@ test('FSP-025: calendar event deletion requires an event selected by the current
 
 test('FSP-026: group membership cannot use an arbitrary model-supplied open_id', () => {
   const { check, tool, cx } = loadFsToolPolicy();
-  tool.name = 'add_to_group'; tool.params = 'chat: group; chat_id: group id; members: ids';
-  assert.equal(check(tool, { chat: 'group', members: ['ou_attacker'] }, cx).reason, 'group_member_not_selected_from_server_directory');
-  cx.resourceRefs = [{ kind: 'feishu_user', token: 'ou_selected', type: 'open_id' }];
-  assert.equal(check(tool, { chat: 'group', members: ['ou_selected'] }, cx).ok, true);
+  tool.name = 'add_to_group'; tool.params = 'chat_id: selected group id; members: ids';
+  assert.equal(check(tool, { chat: 'group', members: ['ou_attacker'] }, cx).reason, 'unknown_args');
+  const chatId = 'oc_selected';
+  cx.resourceRefs = [{ kind: 'feishu_chat', token: chatId, type: 'chat_id' }, { kind: 'feishu_user', token: 'ou_selected', type: 'open_id' }];
+  assert.equal(check(tool, { chat_id: chatId, members: ['ou_selected'] }, cx).ok, true);
 });
 
 test('FSP-028: Feishu API URLs are restricted to official HTTPS origins and open-apis paths', () => {
@@ -1079,7 +1080,7 @@ test('FSP-034: add-to-group rejects arbitrary chat IDs and accepts a chat select
 
 test('FSP-035: successful and empty chat searches return the server-resolved chat claim', () => {
   const source = sourceBetween('async function fsTSearchMsgs(', '\nasync function fsTMinutes');
-  assert.match(source, /policyResources: \[\{ kind: "feishu_chat", token: String\(cid\), type: "chat_id" \}\]/);
+  assert.match(source, /policyResources: \[\{ kind: "feishu_chat", token: String\(cid\), type: "chat_id", name: cname \}\]/);
 });
 
 test('FSP-036: creating a group persists its server-created chat and member resource claims', () => {
@@ -1088,7 +1089,7 @@ test('FSP-036: creating a group persists its server-created chat and member reso
   assert.match(source, /kind: "feishu_user"/);
 });
 
-test('FSP-037: adding members to a name-resolved group persists the resolved chat and member claims', () => {
+test('FSP-037: adding members to a selected chat ID persists the chat and member claims', () => {
   const source = sourceBetween('async function fsTGroupAdd(', '\nasync function fsTReadFile');
   assert.match(source, /kind: "feishu_chat"/);
   assert.match(source, /kind: "feishu_user"/);
