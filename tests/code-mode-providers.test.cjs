@@ -817,7 +817,7 @@ const chatDefinitions = (() => {
 })();
 const modelProviderDefinitions = (() => {
   const networkStart = workerSource.indexOf('function rpIpv6Groups(');
-  const networkEnd = workerSource.indexOf('\nconst RP_LOGIN =', networkStart);
+  const networkEnd = workerSource.indexOf('\nasync function readPage(', networkStart);
   const providerStart = workerSource.indexOf('const MODEL_PROVIDER_HOSTS =');
   const providerEnd = workerSource.indexOf('\nasync function getGroqModel(', providerStart);
   assert.ok(networkStart >= 0 && networkEnd > networkStart && providerStart >= 0 && providerEnd > providerStart, 'Network and provider policy sources exist');
