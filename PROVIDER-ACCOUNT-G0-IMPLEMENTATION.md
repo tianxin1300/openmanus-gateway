@@ -1,63 +1,81 @@
-# ProviderAccount G0 implementation record
+# ProviderAccount / Model Gateway / AI Team implementation record
 
-**Status:** partial implementation on an isolated branch; not an acceptance closure.
+**Status: first integrated code slice; overall G0/G1 acceptance remains OPEN.**  
+**Implementation branch:** `feat/provider-account-g0-20261206`  
+**Base:** `3cd5adc96314b7090d05c47539213338ee278361`
 
-## Implemented in this slice
+## Implemented code in this branch
 
-- Authenticated GET /api/provider-accounts, POST /api/provider-accounts, and DELETE /api/provider-accounts/:account_id.
-- The authenticated Worker Bearer identity is the sole ownership source. Body-supplied user_id, owner_id, tenant_id, account_id, provider_account_id, and credential_ref are rejected.
-- Initial credential mode is user-supplied API Key for the explicit provider slug allowlist: OpenAI, Anthropic, Google, OpenRouter, Groq, NVIDIA, DeepSeek, Mistral, and xAI.
-- Credentials are encrypted with AES-GCM. AAD binds ciphertext to the authenticated user, server-generated account ID, provider, and key version. Plaintext fallback is forbidden.
-- Credential ciphertext and account metadata use separate user-scoped KV keys. KV write/list/read/delete failures do not produce false success.
-- New accounts remain unverified; their local grant state is registered. providerCredentialLoad() refuses unverified or revoked accounts. No model route can consume these credentials yet.
-- Revocation writes the revoked account/grant state before deleting ciphertext. If ciphertext deletion fails, the account remains revoked and the API reports the cleanup failure.
-- Per-user account creation is capped at 50 non-revoked records.
+### G0 — ProviderAccount identity and grant lifecycle
 
-## Required Worker secrets / configuration
+- Authenticated `GET/POST /api/provider-accounts`, `DELETE /api/provider-accounts/:id`, `POST /api/provider-accounts/:id/verify`, and `POST /api/provider-accounts/:id/rotate`.
+- Account owner comes only from the authenticated Worker Bearer identity. User/owner/tenant/account/credential references supplied in the create body are rejected.
+- Initial auth mode is user-supplied API Key for the explicit provider allowlist: OpenAI, Anthropic, Google, OpenRouter, Groq, NVIDIA, DeepSeek, Mistral, and xAI.
+- Optional user-declared local `expires_at` is validated and enforced at credential load. It is not provider-side expiry introspection.
+- Verification performs a real provider models-list HTTP probe (mocked in automated tests). Only a successful probe can activate the local grant. Provider key scopes are not introspectable here and are explicitly marked `provider_key_scope_not_introspectable`; verified capabilities are limited to models list and chat completions.
+- Credential rotation replaces the encrypted key and resets the account to `unverified/registered`; re-verification is required.
+- Revocation persists local revoked state before ciphertext deletion. This does not revoke the API key at the provider; users must revoke the key with the provider separately.
+- Cross-user list, load, delete, rotate and model-call access are scoped to the authenticated user.
 
-This branch intentionally does not configure production secrets or mutate Cloudflare resources.
+### G0 — Credential Store
 
-- PROVIDER_CREDENTIAL_KEYRING: JSON object mapping version strings to high-entropy key material, for example {"k1":"<base64-encoded-32-random-bytes>"}. Each key value must be at least 43 characters.
-- PROVIDER_CREDENTIAL_ACTIVE_KEY_VERSION: version key used for new encryptions, for example k1.
+- AES-GCM encryption with mandatory versioned keyring and AAD binding user + account + provider + key version.
+- Separate account metadata and encrypted credential keys.
+- Missing/malformed/weak keyring, unknown key version, decryption failure and KV errors fail closed. No plaintext fallback.
+- Key rotation supports adding a new active version while retaining old versions for decrypt. Automated bulk re-encryption and key retirement are not implemented.
+- Rotation attempts rollback to the old ciphertext if metadata persistence fails. A failed rollback is surfaced explicitly.
 
-Both values must be supplied through the Worker secret/configuration mechanism before account creation can succeed. Missing, malformed, weak, or unavailable key material returns a fail-closed error before writing credentials.
+Required Worker configuration (not applied to production by this branch):
 
-For rotation, add the new key version to the keyring and change the active version. Keep prior versions available while ciphertext still uses them. Removing an old version before re-encryption makes those credentials undecryptable and must not be done. Automated bulk re-encryption/retirement is not implemented in this slice.
+- `PROVIDER_CREDENTIAL_KEYRING`: JSON map of version to high-entropy key material, e.g. `{"k1":"<base64-encoded-32-random-bytes>"}`; each value must be at least 43 characters.
+- `PROVIDER_CREDENTIAL_ACTIVE_KEY_VERSION`: active version, e.g. `k1`.
+- Keep old versions available until all ciphertext using them has been re-encrypted.
 
-## Explicit non-claims
+### G1 — Account-aware Model Gateway
 
-- An API Key entered by a user is not proof that the provider accepted it. This slice performs no provider API validation and does not claim that a connected account is callable.
-- registered is a local credential-registration state, not an OAuth grant or provider-issued scope.
-- Provider-specific OAuth, consent scopes, refresh, provider-side revocation, subscription/CLI auth, and account-sharing flows are not implemented.
-- Model Gateway account selection, usage/billing attribution, bounded fallback, Team Orchestrator handoff, and lifecycle audit-event integration are not implemented.
-- No UI account-management surface is included.
-- No real Worker secret was added and no Cloudflare resource was changed.
+- `POST /api/provider-accounts/:id/chat/completions` performs provider-specific chat calls for OpenAI-compatible APIs, Anthropic Messages, and Google GenerateContent.
+- `/api/chat` and `/v1/chat/completions` accept explicit `provider_account_id` selection. When selected, the authenticated user and verified account are mandatory; failures do not fall back to Worker environment-level shared keys.
+- The web Agent path keeps its structured tool loop while using the selected account for each model decision.
+- OpenAI-compatible requests that combine an explicit ProviderAccount with Dify or external tool-call payloads are rejected rather than silently routed through the legacy shared-key path.
+- Fallback is opt-in, accepts at most three candidate account IDs, and each candidate is independently loaded under the same authenticated user. Cross-user fallback is impossible through these APIs.
+- Output-token caps and per-call `max_cost_usd` preflight are supported when an operator-supplied `PROVIDER_MODEL_PRICING_JSON` has the model's `input_per_million` and `output_per_million`. Missing pricing fails closed when a monetary cap is requested. Actual provider usage and calculated cost are recorded when available.
+
+**Known limits:** cost enforcement is per call, not a transactional daily/monthly quota. Pricing is operator-configured and must be kept current; absent pricing is recorded as unknown. KV does not provide atomic quota reservations, so this slice does not claim race-safe aggregate spend caps. Legacy calls that do not explicitly select a ProviderAccount still use existing environment-level provider routing. Other internal paths (including codeLLM and some Feishu/connector-specific model calls) have not all been migrated.
+
+### G1 — Cross-provider AI Team
+
+- `POST /api/ai-team/run` accepts task + acceptance criteria and three role account/model selections.
+- Planner, Executor and Reviewer must use three distinct, verified ProviderAccounts from three distinct providers owned by the same authenticated user.
+- Calls are sequential and bounded (maximum 1,200 output tokens and 8-second provider timeout per role). Handoffs contain only the task, acceptance criteria and clipped prior-role output; no arbitrary account history or secrets are forwarded.
+- Any failed role stops the team; no environment-key or cross-user fallback is allowed. Each role invocation is routed through Model Gateway and audited.
+- This slice does not execute external tools or claim code/repository side effects.
+
+**Known limits:** the team run is synchronous; durable queueing, cancellation, pause/resume/checkpoints, retries, human approval, parallel scheduling and task recovery are not implemented. It is a real three-provider model handoff, not yet the complete production Orchestrator.
+
+### G1 — Unified account and task audit
+
+- `GET /api/provider-audit` returns the authenticated user's audit events only.
+- Events include account verification/rotation, model-call intent/dispatch/completion/failure, explicit fallback, and AI Team task start/stop/completion.
+- Events link actor user, account, provider, task, agent, model, usage, configured cost and correlation references where available.
+- Secrets and raw provider credentials are never included in audit payloads; handoff content is returned to the caller but not copied into audit events.
+
+**Known limits:** KV event records are append-only by application convention, not a cryptographically chained or tamper-proof ledger. Audit pagination/retention/export and cross-service correlation with the existing Audit Core/UEAP event schema remain to be integrated.
 
 ## Targeted test coverage
 
-tests/provider-account-security.test.cjs defines PACC-G0-001 through PACC-G0-016:
+- PACC-G0-001..018: AES-GCM/AAD, keyring failures/rotation, plaintext non-disclosure, server-owned identity, Bearer-only auth, cross-user isolation, persistence failures, revocation ordering, unverified/expired account denial, weak key rejection, orphan cleanup reporting, account cap, repository build, actual Worker auth rejection of service/cron tokens, grant expiry and credential rotation.
+- PACC-G1-001..009: provider verification success/failure, account-aware model invocation and audit/cost, cross-user invocation denial, three-provider Planner/Executor/Reviewer handoffs, same-provider and cross-user Team denial, pricing fail-closed and per-call cap, bounded same-user fallback, and explicit account-route bypass guard.
+- Tests use mocked KV and mocked provider HTTP responses. They do not prove live provider credentials, production secret wiring, real provider pricing, OAuth consent, or Cloudflare consistency/quotas.
 
-- AES-GCM round-trip, AAD ownership/provider binding, ciphertext tamper rejection.
-- Missing/malformed/weak keyring rejection and key-version rotation behavior.
-- No plaintext credential persistence or API response disclosure.
-- Server-owned identity fields, Bearer-only authentication, and actual Worker rejection of Agent service / cron tokens on ProviderAccount routes.
-- Cross-user list/delete isolation.
-- Metadata persistence failure, orphan-ciphertext cleanup reporting, and revoke/delete failure ordering.
-- Storage list failure fail-closed behavior.
-- Unverified-account denial for internal credential loading.
-- Per-user account cap.
+## Explicitly unclosed acceptance items
 
-The test suite uses mocked KV and test-only keys. It does not verify production Cloudflare secret wiring, real provider credentials, or remote provider API behavior.
+1. Official provider-by-provider OAuth/API-key/CLI/Runtime capability and terms matrix, including provider-side scope and revocation semantics.
+2. OAuth consent, refresh token rotation, expiry introspection, provider-side revoke, and supported subscription/CLI authentication where officially permitted.
+3. All internal model invocation paths migrated to account-aware routing; no legacy environment-key bypass where account routing is required.
+4. Atomic account quota reservations, durable monetary budgets, provider pricing source maintenance and account-level billing reconciliation.
+5. Durable AI Team task state, queue, cancellation, pause/resume, retries, approvals, recovery and parallelism.
+6. Cryptographically verifiable audit chain and integration with existing Audit Core/UEAP schema, retention and export authorization.
+7. User-facing account/authorization/Team/audit UI and mobile-first lifecycle UX.
+8. Real provider smoke tests and deployment/secret validation at a separately authorized stage.
 
-## Remaining G0/G1 closure work
-
-1. Provider-specific official authentication capability matrix and connection verification before any account becomes usable.
-2. Explicit AuthGrant lifecycle/scope model, expiry, refresh, and revocation semantics for each supported auth mode.
-3. Credential Store abstraction with key rotation/re-encryption operations and durable orphan cleanup.
-4. Integration with all model invocation entry points so no environment-key fallback bypasses user account ownership when account routing is requested.
-5. Account-level usage/billing attribution and same-owner-only bounded fallback.
-6. Append-only account lifecycle audit events with non-secret identifiers.
-7. User-facing account management and lifecycle UX.
-8. Normal, exception, cross-user, spoofing, bypass, storage-failure, and provider-verification integration tests.
-
-Until these are closed with code and evidence, ProviderAccount G0 and cross-provider AI Team capability remain **not accepted**.
+Until these are implemented and independently evidenced, **ProviderAccount G0, Model Gateway G1, AI Team G1 and unified audit are not fully accepted**. Workbench hard-constraint item 3 remains independent and OPEN.
