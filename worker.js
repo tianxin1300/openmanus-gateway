@@ -12247,7 +12247,7 @@ async function handle(request, env, ctx) {
       let wsErr = "";
       try { const mp3 = await edgeTtsWs(text, voice, rt); return new Response(mp3, { status: 200, headers: { ...CORS, "Content-Type": "audio/mpeg", "Cache-Control": "no-store" } }); } catch (e) { wsErr = e.message; }
       try {
-        const r = await fetch("https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken=6A5AA1D4EAFF4E9FB37E23D68491EE68", { method: "POST", headers: { "Content-Type": "application/ssml+xml", "User-Agent": "Mozilla/5.0", "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3" }, body: `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="zh-CN"><voice name="${voice}"><prosody rate="${rt >= 0 ? "+" : ""}${rt}%">${xmlEsc(text)}</prosody></voice></speak>`, signal: T(25000) });
+        const r = await fetch("https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken=6A5AA1D4EAFF4E9FB37E23D68491EE68", { method: "POST", headers: { "Content-Type": "application/ssml+xml", "User-Agent": "Mozilla/5.0", "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3" }, redirect: "error", body: `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="zh-CN"><voice name="${voice}"><prosody rate="${rt >= 0 ? "+" : ""}${rt}%">${xmlEsc(text)}</prosody></voice></speak>`, signal: T(25000) });
         if (!r.ok) return json({ ok: false, msg: "云端语音失败：WebSocket（" + wsErr + "）；HTTP 返回 " + r.status }, 502);
         const buf = await r.arrayBuffer();
         if (buf.byteLength < 1000) return json({ ok: false, msg: "云端语音没有返回声音" }, 502);
@@ -12265,7 +12265,7 @@ async function handle(request, env, ctx) {
       let lastErr = "";
       // 1 试：Edge TTS（免费，不用 Key）
       try {
-        const r = await fetch("https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken=6A5AA1D4EAFF4E9FB37E23D68491EE68", { method: "POST", headers: { "Content-Type": "application/ssml+xml", "User-Agent": "Mozilla/5.0", "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3" }, body: `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="zh-CN"><voice name="${voice}">${xmlEsc(text.slice(0, 3000))}</voice></speak>`, signal: T(30000) });
+        const r = await fetch("https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken=6A5AA1D4EAFF4E9FB37E23D68491EE68", { method: "POST", headers: { "Content-Type": "application/ssml+xml", "User-Agent": "Mozilla/5.0", "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3" }, redirect: "error", body: `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="zh-CN"><voice name="${voice}">${xmlEsc(text.slice(0, 3000))}</voice></speak>`, signal: T(30000) });
         if (r.ok) { const buf = await r.arrayBuffer(); if (buf.byteLength > 2000) { const id = rand(12); await env.KV.put("file:"+id, buf, { expirationTtl: 7*24*3600, metadata: { user, name: "audio-"+id+".mp3", mime: "audio/mpeg", size: buf.byteLength, uploaded_at: Date.now(), expires_at: Date.now()+7*24*3600*1000, prompt: text } }); return json({ ok: true, id, file_id: id, url: "/api/files/"+id, download: "/api/files/"+id, model: "edge-tts" }); } }
         lastErr = "Edge TTS 返回 "+r.status;
       } catch(e) { lastErr = "Edge TTS 失败："+e.message; }
@@ -12461,7 +12461,7 @@ async function handle(request, env, ctx) {
       const pat = String(env.GH_PAT||"").trim();
       if (!pat) return json({ ok: false, msg: "GH_PAT 没有配置，GitHub 连接器没调通" }, 500);
       try {
-        const r = await fetch(`https://api.github.com/search/repositories?q=${encodeURIComponent(q)}&per_page=5`, { headers: { Authorization: "Bearer "+pat, Accept: "application/vnd.github+json", "User-Agent": "OpenManus" }, signal: T(10000) });
+        const r = await fetch(`https://api.github.com/search/repositories?q=${encodeURIComponent(q)}&per_page=5`, { headers: { Authorization: "Bearer "+pat, Accept: "application/vnd.github+json", "User-Agent": "OpenManus" }, redirect: "error", signal: T(10000) });
         if (!r.ok) return json({ ok: false, msg: "GitHub API 返回 "+r.status } , 502);
         const j = await r.json();
         const results = (j.items||[]).map(x=>({ full_name: x.full_name, description: x.description, stars: x.stargazers_count, forks: x.forks_count, language: x.language, url: x.html_url }));
@@ -13306,7 +13306,7 @@ async function handle(request, env, ctx) {
                 const m = lastText.match(/(?:openmanus|[a-zA-Z0-9_\-\.\/]+)/i);
                 // 取 openmanus 或用户说的关键词，默认 openmanus
                 const q = /openmanus/i.test(lastText) ? "openmanus" : (lastText.split(/\s+/).filter(w=>w.length>2 && !/github|搜|查|找|仓库|帮我|一下/i.test(w))[0]||"openmanus");
-                const r = await fetch(`https://api.github.com/search/repositories?q=${encodeURIComponent(q)}&per_page=5`, { headers: { Authorization: "Bearer "+pat, Accept: "application/vnd.github+json", "User-Agent": "OpenManus" }, signal: T(10000) });
+                const r = await fetch(`https://api.github.com/search/repositories?q=${encodeURIComponent(q)}&per_page=5`, { headers: { Authorization: "Bearer "+pat, Accept: "application/vnd.github+json", "User-Agent": "OpenManus" }, redirect: "error", signal: T(10000) });
                 if (!r.ok) { await emit(`GitHub 连接器没调通：GitHub API 返回 ${r.status}`); }
                 else {
                   const j = await r.json();
@@ -13710,7 +13710,7 @@ export class CodeRunnerDO {
       if (run.dispatch_error) { run.state = "failure"; continue; }
       try {
         if (!run.run_id) {
-          const listed = await fetch(base + "/actions/workflows/" + encodeURIComponent(run.workflow) + "/runs?event=workflow_dispatch&per_page=30", { headers });
+          const listed = await fetch(base + "/actions/workflows/" + encodeURIComponent(run.workflow) + "/runs?event=workflow_dispatch&per_page=30", { headers, redirect: "error" });
           if (listed.ok) {
             const data = await listed.json();
             const marker = (run.kind === "worker" ? "deploy-worker · " : "deploy-project · ") + record.request_id;
@@ -13719,7 +13719,7 @@ export class CodeRunnerDO {
           }
         }
         if (!run.run_id) { run.status = run.status || "queued"; run.state = run.state || run.status; continue; }
-        const response = await fetch(base + "/actions/runs/" + encodeURIComponent(String(run.run_id)), { headers });
+        const response = await fetch(base + "/actions/runs/" + encodeURIComponent(String(run.run_id)), { headers, redirect: "error" });
         if (!response.ok) { run.watch_error = "GitHub Actions 查询 HTTP " + response.status; continue; }
         const live = await response.json();
         run.status = live.status || run.status;
@@ -13729,14 +13729,14 @@ export class CodeRunnerDO {
         run.head_sha = live.head_sha || run.head_sha;
         run.watch_error = "";
         if (run.conclusion && run.conclusion !== "success") {
-          const jobsResponse = await fetch(base + "/actions/runs/" + encodeURIComponent(String(run.run_id)) + "/jobs?per_page=20", { headers });
+          const jobsResponse = await fetch(base + "/actions/runs/" + encodeURIComponent(String(run.run_id)) + "/jobs?per_page=20", { headers, redirect: "error" });
           if (jobsResponse.ok) {
             const jobsData = await jobsResponse.json();
             const jobs = jobsData.jobs || [];
             const failed = jobs.find(item => item.conclusion === "failure") || jobs[0];
             if (failed) {
               run.failed_step = (failed.steps || []).find(step => step.conclusion === "failure")?.name || (run.kind === "worker" ? "Worker deploy" : "Pages deploy");
-              const logResponse = await fetch(base + "/actions/jobs/" + encodeURIComponent(String(failed.id)) + "/logs", { headers: { ...headers, Accept: "text/plain" } });
+              const logResponse = await fetch(base + "/actions/jobs/" + encodeURIComponent(String(failed.id)) + "/logs", { headers: { ...headers, Accept: "text/plain" }, redirect: "error" });
               if (logResponse.ok) run.error_lines = codeVerifyErrorLines(await logResponse.text());
             }
           }
