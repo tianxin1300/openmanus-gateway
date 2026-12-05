@@ -1220,7 +1220,7 @@ test('FSP-027: calendar list and person lookup return server-selected resource c
   assert.match(person, /kind: "feishu_user"/);
   assert.match(person, /selected: false/);
   assert.match(person, /selected: true/);
-  const members = sourceBetween('function fsMemberIds(', '\\nasync function fsTGroupCreate');
+  const members = sourceBetween('function fsMemberIds(', '\nasync function fsTGroupCreate');
   assert.match(members, /selected !== false/);
   assert.match(members, /selected\.name/);
 });
