@@ -192,7 +192,7 @@ A first integrated code slice exists on `feat/provider-account-g0-20261206`; it 
 | Gap | Current code evidence | Status |
 |---|---|---|
 | G0 account identity / ownership | `providerAccountAuthUser`, `providerAccountsEndpoint`, owner-scoped KV keys, cross-user tests | Partial implementation |
-| G0 AuthGrant lifecycle | local registration, provider probe activation, local expiry, rotation reset, revoke | Partial; OAuth/refresh/provider revoke/scope introspection open |
+| G0 AuthGrant lifecycle | local registration, provider model-list probe, local expiry, rotation reset, revoke; chat capability only after successful model call (PACC-G0-038/039, SHA d4193c27615cfbb2f09e4e9c64f5a981e561bb62, Run 47565956211) | Partial; OAuth/refresh/provider revoke/scope introspection open |
 | G0 Credential Store | AES-GCM, versioned keyring, AAD, fail-closed, rotate/rollback tests | Partial; bulk re-encryption/retirement and durable orphan janitor open |
 | G1 Model Gateway | `providerAccountChat`, explicit `provider_account_id` on web/OpenAI-compatible chat, provider adapters | Partial; other internal model routes still use legacy environment credentials |
 | G1 budgets/fallback | per-call token cap, optional configured per-call USD ceiling, explicit same-owner fallback | Partial; no atomic daily/monthly quota or billing reconciliation |
