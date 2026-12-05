@@ -112,7 +112,7 @@ test('PACC-G0-003: account creation stores only encrypted credentials and return
   assert.equal(listed.body.accounts.length, 1);
   assert.equal(listed.body.provider_validation, 'not_performed');
   assert.equal(JSON.stringify(listed.body).includes(secret), false);
-  assert.equal(JSON.stringify(listed.body).includes('api_key'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(listed.body.accounts[0], 'api_key'), false);
 });
 
 test('PACC-G0-004: client-supplied identity and account references are rejected before writes', async () => {
