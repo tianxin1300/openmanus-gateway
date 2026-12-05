@@ -494,3 +494,17 @@ test('PACC-G1-014: file AI and translation model fallbacks are routed through ve
   assert.ok(rivaStart >= 0 && rivaEnd > rivaStart);
   assert.ok(!worker.slice(rivaStart, rivaEnd).includes('NVIDIA_KEYS'));
 });
+
+test('PACC-G1-015: scheduled task model execution is bound to the task owner verified ProviderAccount', () => {
+  const start = worker.indexOf('async function execTaskPrompt(t, env, user)');
+  const end = worker.indexOf('async function runDueTasks(env)', start);
+  assert.ok(start >= 0 && end > start);
+  const execTask = worker.slice(start, end);
+  assert.match(execTask, /if \(!user \|\| !accountId \|\| !model\)/);
+  assert.match(execTask, /providerAccountChat\(env, user, accountId/);
+  assert.ok(!execTask.includes('tryAllFree('), 'scheduled tasks must not fall back to environment model keys');
+  assert.match(worker, /if \(path === "\/api\/tasks\/schedules" && request.method === "POST"\)[\s\S]{0,900}providerAccountRouteContext/);
+  assert.match(worker, /provider_account_id: routeAuth.accountId, provider_model: providerModel/);
+  assert.match(worker, /execTaskPrompt\(t, env, taskUser\)/);
+  assert.match(worker, /execTaskPrompt\(t0, env, user\)/);
+});

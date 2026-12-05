@@ -45,10 +45,10 @@
 ## ProviderAccount G0 第二批执行状态（2026-12-06）
 
 - PR #679 是 ProviderAccount 第一批基础实现，Draft、未合并；PR #721 是叠加其上的 G0 第二批，Draft、未合并，base 指向 feat/provider-account-g0-20261206。
-- 第二批已建立九个 Provider 的 API-key auth adapter、服务端 Bearer 用户归属与已验证账户路由门禁；核心 /api/chat、/v1/chat/completions、/api/code、/api/code/complete、/api/file/ai、/api/translate 不再允许无账户回退到 Worker 共享密钥。代码助手 codeLLM() 改为只委托 Model Gateway；Workbench 代码生成和自动修复通过 pending 保存 account ID/model（不保存密钥）绑定调用。
+- 第二批已建立九个 Provider 的 API-key auth adapter、服务端 Bearer 用户归属与已验证账户路由门禁；核心 /api/chat、/v1/chat/completions、/api/code、/api/code/complete、/api/file/ai、/api/translate 和定时任务执行不再允许无账户回退到 Worker 共享密钥。代码助手 codeLLM() 改为只委托 Model Gateway；Workbench 代码生成和自动修复通过 pending 保存 account ID/model（不保存密钥）绑定调用。
 - OAuth、浏览器订阅会话、CLI 凭据复用尚未开放。当前 Provider 验证只证明 API Key 能读取模型列表，不能证明 provider-side scope/订阅权益。
-- 未核销：Feishu Agent、Dify/Connector 服务流、tryAllFree() 其他调用、定时任务/自动化服务身份、Cron Issue Agent 和其他内部模型入口尚未完成统一账户策略；/v1 工具/Dify/code-mode 先拒绝，不走共享密钥回退。不能宣称所有模型调用入口已经闭环。
-- 上一完整代码/测试 SHA edd70235342a93af41df7160f999040afab5a526：Run 47556150516，L1 862/862 PASS、L2 NOT REQUIRED、L3 GitHub lifecycle + Workbench merge transaction PASS、L4 SKIPPED。之后新增 file AI/translation Model Gateway 路由（代码提交 11108a822ccfebe38e6dc73cebca35703abfcbc8），当前 HEAD 的精确 SHA 仍需新一轮测试核验。L3 已验证临时分支/PR 清理和 main SHA 不变；没有运行浏览器/设备或隔离 Pages Preview。未调用真实 Provider 用户凭据。无 main 合并、无生产部署。
+- 未核销：Feishu Agent、Dify/Connector 服务流、tryAllFree() 其他调用、Cron Issue Agent 和其他内部模型入口尚未完成统一账户策略；/v1 工具/Dify/code-mode 先拒绝，不走共享密钥回退。不能宣称所有模型调用入口已经闭环。
+- 上一完整代码/测试 SHA edd70235342a93af41df7160f999040afab5a526：Run 47556150516，L1 862/862 PASS、L2 NOT REQUIRED、L3 GitHub lifecycle + Workbench merge transaction PASS、L4 SKIPPED。之后新增 file AI/translation Model Gateway 路由（代码提交 11108a822ccfebe38e6dc73cebca35703abfcbc8）和定时任务账户绑定（代码提交 f5ffc5379974f641e6c9086f99d47c05fc9f6617），当前 HEAD 的精确 SHA 仍需新一轮测试核验。L3 已验证临时分支/PR 清理和 main SHA 不变；没有运行浏览器/设备或隔离 Pages Preview。未调用真实 Provider 用户凭据。无 main 合并、无生产部署。
 - 权威实现边界与测试记录见 PROVIDER-ACCOUNT-G0-IMPLEMENTATION.md；PR #721 完整 SHA 与验收记录需在测试完成后更新。
 
 ## 项目与协作约定

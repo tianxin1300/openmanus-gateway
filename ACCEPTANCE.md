@@ -50,11 +50,11 @@
 | Provider 官方 API-key 认证适配 | 已实现九个 Provider 的明确 adapter/header/probe path | 仅 API Key；OAuth/订阅会话/CLI token 不支持；需要后续逐 Provider 官方认证方式验收 |
 | 账户归属与连接验证门禁 | 核心入口统一要求 Bearer 用户 + 同用户 verified/active account | PACC-G0-022/023；仍需服务端路由集成和真实 Provider 凭据隔离验收 |
 | /api/chat /v1/chat/completions | 标准文本调用通过 Model Gateway；工具/Dify/code-mode 暂时拒绝 | PACC-G1-012；不能把拒绝路径记成已迁移支持 |
-| Workbench codeLLM() / 文件 AI / 翻译模型 | 不再读取环境级模型密钥；代码生成/补全/自动修复、/api/file/ai、/api/translate 通过 ProviderAccount | code-mode-provider、P2-AUTO-002 与 PACC-G1-014；最新扩展待精确 SHA 复验 |
-| 全部内部模型入口 | 未完成 | Feishu、Dify、Connector、定时任务/摘要、Cron Issue Agent 与 tryAllFree() 其他调用仍需逐入口身份/账户策略核销 |
+| Workbench codeLLM() / 文件 AI / 翻译模型 / 定时任务 | 不再读取环境级模型密钥；代码生成/补全/自动修复、/api/file/ai、/api/translate、定时任务通过 ProviderAccount | code-mode-provider、P2-AUTO-002、PACC-G1-014/015；最新扩展待精确 SHA 复验 |
+| 全部内部模型入口 | 未完成 | Feishu、Dify、Connector、摘要、Cron Issue Agent 与 tryAllFree() 其他调用仍需逐入口身份/账户策略核销 |
 | OAuth 与 Provider 权限/订阅范围 | 未实现 | 不得将模型列表可读等同于 scope/订阅权限已验证 |
 
-**上一完整精确 SHA 验收：** 代码/测试 SHA edd70235342a93af41df7160f999040afab5a526，test-project Run 47556150516。之后扩展 /api/file/ai 与 /api/translate 的账户感知模型路由，新增 PACC-G1-014；该扩展的最新 SHA 需重新验证。
+**上一完整精确 SHA 验收：** 代码/测试 SHA edd70235342a93af41df7160f999040afab5a526，test-project Run 47556150516。之后扩展 /api/file/ai、/api/translate 与定时任务账户感知模型路由，新增 PACC-G1-014/015；该扩展的最新 SHA 需重新验证。
 - L1：862/862 PASS，0 fail、0 skipped；Secret Canary PASS。
 - L2：影响分析判定 NOT REQUIRED，不伪记为 PASS。
 - L3：PASS；GitHub lifecycle 与 Workbench merge transaction E2E 均通过；临时分支/PR 清理成功，main SHA 未变化，CAS 竞争提交未被覆盖。
