@@ -2139,3 +2139,13 @@ Not accepted yet: provider OAuth/refresh/provider-side revocation, provider scop
 - **权益边界**：网页订阅不自动授予 API 权限/额度；CLI session、Admin API Token、服务账号密钥与普通 API Key 分别处理。
 - **验收证据**：Mock/单元测试、真实 Provider 认证/调用、真实账户撤销/刷新、跨品牌 Agent 协作、L4 iOS/iPad 分层记录。任何一层 SKIPPED/BLOCKED/NOT RUN 都不能记为整体 PASS。
 - **当前状态**：PR #721 当前切片为 API Key 路径；官方账户授权的逐 Provider 实现和真实验收仍 OPEN。完整标准见 [PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md](./PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md)。
+
+## 2026-12-06 — ProviderAccount lifecycle serialization regression closure (partial G0 evidence)
+
+- Scope: per-account serialization of verify/rotate/revoke plus post-chat capability promotion.
+- Code SHA: `b31073df791de3ad0d73292dc52bfe585d575d93`.
+- PACC-G0-042–049: all PASS. The eight tests cover fail-closed missing binding, same-account FIFO verify/rotate, malformed requests and owner/account namespace separation, independent per-account execution, verify-then-revoke cleanup, chat completion racing with revoke, audit-failure rollback, and prevention of direct chat metadata writes.
+- Actions Run [47569847422](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47569847422): L1 903/903 PASS, 0 failed; L2 NOT REQUIRED; L3 PASS (GitHub lifecycle and Workbench merge transaction); L4 SKIPPED.
+- Historical failure triage: six L1 failures on the documentation-sync SHA were traced to stale test fixtures and VM source extraction; a subsequent five-failure run exposed missing coordinator fixtures and a DO operation allowlist omission; the final remaining failure was a missing fallback fixture binding. All were corrected and the final exact-SHA L1 run passed.
+- Evidence boundary: L1 uses a mocked DO namespace and in-memory KV. L3 does not exercise Cloudflare DO runtime or Provider credentials. No production deployment, real Cloudflare resource mutation, real Provider credential login, or iOS/iPad L4 validation occurred.
+- Status: this closes only the identified chat-capability write bypass and its regression scope. It does not close overall G0, OAuth/official-account authorization, real Provider integration, or the independent Workbench tool-policy audit.

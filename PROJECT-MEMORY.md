@@ -461,3 +461,11 @@ Orchestrator 必须在同一用户授权账户集合内选择和回退，保留�
 必须区分目标架构与当前实现：当前 G0/PR #721 代码切片主要实现 API Key 路径，不代表 OAuth/官方账户授权已实现；不能因 API Key 已实现就关闭官方账户授权缺口，也不能为了 OAuth 删除 API Key。网页订阅不等于 API 权益；CLI session、Admin API Token、服务账号密钥也不能冒充普通 API Key 或 OAuth。未获 Provider 官方支持的接入方式必须标记 unsupported，禁止模拟网页登录、抓取 Cookie/session 或逆向私有协议。
 
 权威规范：[PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md](./PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md)。后续所有产品规划、G0/G1 审计、Provider Adapter、Model Gateway、AgentOS、AI Team 与验收账本必须沿用此认知。
+
+## G0 第二批最新代码事实 — 2026-12-06
+
+已发现并修复一个真实生命周期旁路：`providerAccountChat` 在 Provider 返回成功后直接写入 `verified_capabilities` / `auth_grant.allowed_operations`，可能与同账户 revoke/rotate 并发，造成迟到的能力写回。现在 verify、rotate、revoke、record_chat_success 均通过 per-owner/per-account `ProviderAccountMutationDO` 串行化；聊天网络请求不占用 DO 队列，完成后再排队检查账户仍为 active+verified，才允许授予 `chat:completions`。撤销/轮换先完成时，迟到写回被拒绝。审计尾事件失败会尝试回滚能力元数据，回滚失败显式报错。
+
+证据：PACC-G0-042–049 PASS；代码 SHA `b31073df791de3ad0d73292dc52bfe585d575d93`；Actions Run [47569847422](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47569847422)，L1 903/903 PASS，L2 NOT REQUIRED，L3 PASS，L4 SKIPPED。此前失败均已看日志定位并修复，不复用旧红叉作为通过证据。
+
+限制：L1 DO 是 mock namespace + 内存 KV，不是真实 Cloudflare DO/KV 运行时；L3 是 GitHub/Workbench E2E，不是真实 Provider 联调；没有生产部署、真实 Cloudflare 资源变更或 L4 真机验收。整体 G0 仍 OPEN；双接入终态仍为官方账户授权与用户自有 API Key 并行，官方 OAuth/原生授权适配器仍未完成。

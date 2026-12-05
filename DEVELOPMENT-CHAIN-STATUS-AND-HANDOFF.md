@@ -234,3 +234,15 @@ Read `PROVIDER-ACCOUNT-G0-IMPLEMENTATION.md` for exact implemented behavior and 
 聚合体 Provider 接入的最终架构为两种并行路径：Provider 官方明确支持的账户授权协议，以及用户自有官方 API Key。二者统一进入用户隔离 ProviderAccount / CredentialRef / Model Gateway，由 AgentOS 在真实授权、模型能力、额度和策略范围内统一调度。API Key 是一等路径，不会被 OAuth 替代；OAuth/官方授权也不能由 API Key-only 实现冒充。
 
 本轮已新增 [PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md](./PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md)，并将同一架构不变量链接同步到仓库全部既有 Markdown 文档。G0 实现记录和架构缺口台账已明确区分当前 API Key 代码切片、尚未完成的 Provider OAuth/原生授权、以及历史 Worker 环境级共享 Key 路径。PR #721 仍为 Draft、未合并；本次文档提交不构成代码验收、真实 Provider 验收或整体 G0 完成。后续执行必须先核对 PR 最新 SHA 与实际代码，再逐 Provider 补齐官方授权适配器和测试。
+
+## 2026-12-06 — G0 第二批生命周期旁路修复交接
+
+**真实缺口**：Provider Chat Completion 成功后，`providerAccountChat` 原先直接 KV 写入 chat capability。此写回不经过 verify/rotate/revoke 的 per-account DO 串行队列，可能在 revoke/rotate 之后覆盖生命周期状态。
+
+**整改**：新增 `record_chat_success` DO mutation；聊天请求成功后只通过 dispatcher 提交能力晋升。DO 内重读 owner-scoped account，必须仍是 verified + active 才写入；revoke/rotate 先排队执行时，迟到写回返回 `ACCOUNT_NOT_ACTIVE_AFTER_CALL`。能力晋升增加审计 intent/final event，final event 失败尝试回滚，回滚失败独立报错。缺少 DO binding 仍 fail closed。
+
+**测试修复**：修复 CodeRunnerDO 测试源码截取范围；为旧撤销端点测试和成功 Chat/AI Team/fallback 测试补齐明确的 DO mock binding；允许 DO validator 接受 `record_chat_success`；增加 PACC-G0-047～049 覆盖聊天-撤销竞态、审计回滚和静态旁路防护。
+
+**证据**：代码 SHA `b31073df791de3ad0d73292dc52bfe585d575d93`；Run [47569847422](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47569847422)：L1 903/903 PASS，L2 NOT REQUIRED，L3 PASS，L4 SKIPPED。
+
+**限制与下一步**：Mock DO + 内存 KV 不等于真实 Cloudflare DO/KV runtime；真实 Provider 凭据、官方账户授权适配器、真实刷新/撤销、L4 iOS/iPad 验收仍 OPEN。PR #721 保持 Draft，不合并、不部署、不改真实 Cloudflare 资源。Workbench 第三项工具策略审计独立 OPEN。

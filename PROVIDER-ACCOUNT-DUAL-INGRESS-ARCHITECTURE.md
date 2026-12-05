@@ -88,3 +88,13 @@
 - [项目记忆](./PROJECT-MEMORY.md)
 - [验收账本](./ACCEPTANCE.md)
 - [开发链路交接](./DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md)
+
+## 10. Lifecycle mutation serialization evidence (2026-12-06)
+
+The API-Key ProviderAccount implementation now routes `verify`, `rotate`, `revoke`, and the post-success `record_chat_success` capability write through a per-owner/per-account `ProviderAccountMutationDO`. The Worker derives the DO identity from the authenticated user and account ID; a missing binding fails closed. Chat provider I/O remains outside the queue so normal model requests are not unnecessarily serialized, but capability promotion is rechecked and serialized after the provider response. If revoke or rotation wins the queue first, the late chat completion cannot restore an active grant or write `chat:completions`.
+
+Regression evidence on code SHA `b31073df791de3ad0d73292dc52bfe585d575d93`:
+- PACC-G0-042 through PACC-G0-049 pass, including same-account FIFO ordering, different-account independence, revoke-after-verify, chat-success-versus-revoke, capability audit rollback, and a static guard against direct chat metadata writes.
+- GitHub Actions Run [47569847422](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47569847422): L1 903/903 PASS; L2 NOT REQUIRED; L3 PASS; L4 SKIPPED.
+
+**Evidence limits:** DO namespace behavior in L1 is exercised with a mocked in-memory namespace, not a deployed Cloudflare Durable Object or production KV. L3 validates GitHub lifecycle and Workbench merge APIs, not real Provider credentials or Cloudflare DO runtime. This does not establish a cross-KV atomic transaction; rollback failures remain explicit error states. No production deployment or real Cloudflare resource mutation was performed. G0 remains OPEN for real Provider credential flows, official-account/OAuth adapters, runtime integration and L4 device acceptance.

@@ -171,3 +171,29 @@ The final ProviderAccount architecture has two parallel ingress modes: (1) Provi
 - Existing environment-level keys in internal/Cron paths are legacy service execution paths, not user ProviderAccount connections and not a permitted silent fallback for user-scoped calls.
 
 The canonical object model, security boundaries, and acceptance criteria are defined in [PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md](./PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md). G0 remains OPEN until both supported ingress modes have their required implementation and evidence; API Key-only tests do not close the official-account authorization gap.
+
+## Lifecycle serialization hardening — 2026-12-06
+
+### Root cause closed in this slice
+
+The first per-account Durable Object pass serialized `verify`, `rotate`, and `revoke`, but `providerAccountChat` still wrote `verified_capabilities` and `auth_grant.allowed_operations` directly to KV after a successful Provider response. A chat request already in flight could therefore write capability metadata after a queued revoke/rotation and race the lifecycle state.
+
+### Implementation
+
+- Added `providerAccountRecordChatSuccess` as a fourth serialized mutation operation.
+- Successful chat calls now dispatch the capability promotion through `PROVIDER_ACCOUNT_MUTATIONS`; the DO re-reads owner-scoped state and requires an active verified grant before writing.
+- If revoke/rotation wins the per-account queue, the late chat write is rejected with `ACCOUNT_NOT_ACTIVE_AFTER_CALL` and cannot resurrect the account or add `chat:completions`.
+- Capability promotion now writes an audit intent before metadata, appends the verified event after metadata, and rolls metadata back if the final audit append fails. Rollback failure is surfaced as `CAPABILITY_AUDIT_ROLLBACK_FAILED`.
+- The missing coordinator binding remains fail-closed. No fallback to direct KV mutation was added.
+- Test fixtures now explicitly model the DO binding. The CodeRunnerDO test extractor ends before the later exported ProviderAccount DO class.
+
+### Evidence
+
+- PACC-G0-042–049: PASS.
+- Code SHA: `b31073df791de3ad0d73292dc52bfe585d575d93`.
+- Actions Run [47569847422](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47569847422): L1 903/903 PASS; L2 NOT REQUIRED; L3 PASS; L4 SKIPPED.
+- Prior failures were triaged and fixed: stale revoke endpoint fixtures lacked the new DO binding; CodeRunnerDO VM extraction included the subsequent exported class; successful chat/fallback fixtures lacked the coordinator; the DO validator initially rejected the new `record_chat_success` operation. No failed run was treated as acceptance evidence.
+
+### Remaining limits
+
+This is automated Mock evidence, not a deployed Cloudflare DO/KV runtime test or a real Provider credential test. DO migration/runtime behavior, true provider account refresh/revoke, OAuth/official account authorization, and L4 iOS/iPad acceptance remain OPEN. The overall G0 item remains OPEN.

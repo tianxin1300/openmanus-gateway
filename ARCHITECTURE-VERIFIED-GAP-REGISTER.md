@@ -216,3 +216,11 @@ The 2026-12-06 implementation branch has targeted normal/exception/cross-user/by
 | 内部与 Cron 模型入口 | 现有部分路径仍使用 Worker 环境级 Provider Key | 这些是历史服务主体路径，不等同用户 ProviderAccount；不得作为用户请求静默 fallback | 每个内部任务显式绑定服务主体与授权范围；用户任务迁移到 ProviderAccount 并独立验收 |
 
 本节不新增或重置任何既有审计分母；G0 仍 OPEN。完整对象、安全和验收规范见 [PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md](./PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md)。
+
+## 2026-12-06 — ProviderAccount lifecycle concurrency gap update
+
+The post-chat capability promotion bypass found during G0 second-batch work is now routed through the same per-owner/per-account Durable Object queue as verify, rotate and revoke. The DO rechecks active verified grant state before promoting `chat:completions`; queued revoke/rotation cannot be overwritten by a late model response. Missing coordinator binding fails closed. Audit failure after the metadata write attempts rollback and reports rollback failure explicitly.
+
+Evidence: code SHA `b31073df791de3ad0d73292dc52bfe585d575d93`; PACC-G0-042–049 PASS; Run [47569847422](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47569847422), L1 903/903 PASS, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED.
+
+This is a partial G0 gap closure only. L1 uses a mocked DO namespace/in-memory KV; no deployed DO runtime, real Provider credentials, OAuth/official-account authorization or L4 device evidence was produced. Do not mark the entire G0 row complete or change any unrelated audit denominator. The Workbench tool-policy audit remains separately OPEN.
