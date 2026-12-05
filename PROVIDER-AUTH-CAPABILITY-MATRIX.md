@@ -1,7 +1,7 @@
 # Provider Auth Capability Matrix
 
 - Version: 2026-12-06
-- Status: expanded official-source brand coverage snapshot (2026-12-06); capability discovery is implemented, but only the nine explicitly listed API-key adapters are implemented in this code slice. This matrix is not a real-credential acceptance report.
+- Status: expanded official-source brand coverage snapshot (2026-12-06); capability discovery is implemented, but only the ten explicitly listed API-key adapters are implemented in this code slice. This matrix is not a real-credential acceptance report.
 - Authority: each Provider's current official documentation and terms. Re-check before enabling a new auth mode.
 
 ## Status vocabulary
@@ -20,6 +20,7 @@
 | OpenAI ChatGPT account (SIWC) | Not an API Key path | Official Sign in with ChatGPT OIDC/PKCE identity scopes (`openid profile email`) | Optional ChatGPT Plan Usage requires separate Responses API scopes and eligibility | Identity and plan usage are distinct, documented but not implemented; plan usage is restricted to user-controlled local/self-hosted runtime and user-controlled local token storage; never store SIWC tokens in Worker KV/DO |
 | Anthropic Claude API | Implemented | Claude.ai subscription login/session reuse is prohibited for third-party applications | Claude API WIF maps to an Anthropic organization service account; App Attest is for native iOS/macOS apps; CLI sign-in is a local CLI path | Developer API Key implemented; WIF/App Attest not implemented; do not collect/intermediate Claude.ai credentials or session tokens |
 | Google Gemini Developer API | Implemented | No official third-party user OAuth grant for Gemini Developer API was verified. Google-account sign-in in Gemini CLI authenticates to Gemini Code Assist only; Google's Gemini CLI terms prohibit third-party tools/services from directly accessing that backend via CLI OAuth | Vertex AI ADC supports Google Cloud IAM user credentials or service accounts, but is a separate Vertex API/project/region/billing surface; user ADC must remain in a user-controlled Local Runtime | Gemini Developer API Key implemented; Gemini CLI Google-account OAuth prohibited for third-party tools; Vertex AI ADC not implemented |
+| Cerebras Inference Platform | Implemented | No consumer subscription OAuth verified; API Key is the documented authentication method | Official terms permit API integration inside customer applications for end users with a valid API key; API keys remain non-transferable and must not be shared publicly; official docs recommend secure server-side key management; model-specific third-party licenses still apply | API Key adapter implemented in PR #721; inference platform, not a distinct model-owning brand |
 | Meta AI consumer account | Not a Meta Model API key | Existing Meta Account signs into meta.ai and Meta apps; no public third-party OAuth grant verified for external Meta AI chat/usage | Facebook Login is a separate identity product and does not grant Meta AI model entitlement/history | Consumer-account model access not implemented; no cookie/session reuse |
 | Meta Model API (Muse Spark and designated models) | Official developer API key exists | Meta/Managed Account is used for Model API account setup, not consumer Meta AI subscription OAuth | Model API requires billing and API key; Terms restrict key sharing and aggregator/API gateway/proxy access absent express written Meta authorization | Disabled in 聚合体 Gateway pending written authorization; PACC-G0-054/055 guard/test added |
 | OpenRouter, Groq, NVIDIA, DeepSeek, Mistral, xAI | Implemented | Not verified for this integration | Provider-specific alternatives must be verified from each Provider's official documentation | API Key only; other modes disabled |
@@ -84,7 +85,7 @@ Official sources:
 
 ## Expanded brand coverage and integration decision ledger (2026-12-06)
 
-This section expands the discovery scope beyond the first nine ProviderAccount adapters. It separates (a) model/API providers, (b) inference infrastructure, (c) aggregators, and (d) consumer AI applications. A platform is not counted as a distinct model brand merely because it routes another company's models.
+This section expands the discovery scope beyond the ten ProviderAccount adapters. It separates (a) model/API providers, (b) inference infrastructure, (c) aggregators, and (d) consumer AI applications. A platform is not counted as a distinct model brand merely because it routes another company's models.
 
 ### Decision labels
 
@@ -118,15 +119,15 @@ This section expands the discovery scope beyond the first nine ProviderAccount a
 | Perplexity API | Official API docs and key requirements not re-verified in this pass | Consumer Pro entitlement must not be assumed to grant API use | Research pending; do not count as an accepted brand adapter yet. | Not implemented / research pending |
 | Together AI | Official API docs and key requirements not re-verified in this pass | Consumer product entitlement must not be assumed to grant API use | Research pending; do not count as an accepted brand adapter yet. | Not implemented / research pending |
 | Fireworks AI | Official API docs and key requirements not re-verified in this pass | Consumer product entitlement must not be assumed to grant API use | Research pending; do not count as an accepted brand adapter yet. | Not implemented / research pending |
-| Cerebras | Official API docs and key requirements not re-verified in this pass | Consumer product entitlement must not be assumed to grant API use | Research pending; do not count as an accepted brand adapter yet. | Not implemented / research pending |
+| Cerebras Inference | Yes; official Cerebras Cloud API key | No consumer subscription OAuth verified | Official Terms grant the right to integrate APIs in customer applications and allow end users to access the integration with a valid API key; API keys are non-transferable and cannot be bought/sold/transferred; the API docs recommend secure server-side key management. Keep each user's key owner-scoped and encrypted; third-party model licenses still apply. | API-Key adapter implemented in PR #721; no live account acceptance yet |
 | Moonshot AI / Kimi | Official API docs, region split and subscription-key terms not re-verified in this pass | Consumer Kimi subscription must not be assumed to grant API use | Research pending; distinguish Moonshot API from consumer Kimi and any coding-plan credential. | Not implemented / research pending |
 
 ### What the current numbers actually mean
 
-- **Nine API-key adapter entries** are present in the PR #721 implementation slice: OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, NVIDIA, DeepSeek, Mistral and xAI. This is a code inventory, not nine real-account acceptance results.
-- OpenRouter is an aggregator; Groq and NVIDIA are inference infrastructure/platforms. Do not report the nine entries as nine distinct first-party model-owning brands.
+- **Ten API-key adapter entries** are present in the PR #721 implementation slice: OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, NVIDIA, DeepSeek, Mistral, xAI and Cerebras. This is a code inventory, not ten real-account acceptance results.
+- OpenRouter is an aggregator; Groq, NVIDIA and Cerebras are inference infrastructure/platforms. Do not report the ten entries as ten distinct first-party model-owning brands.
 - Alibaba Cloud Model Studio/Qwen, Cohere and MiniMax are the next evidence-backed API candidates in this review. Their API-key paths are documented, but no 聚合体 adapter or real-account acceptance is claimed.
-- Perplexity, Together AI, Fireworks AI, Cerebras and Moonshot/Kimi remain research-pending in this snapshot. They are candidate rows, not verified support commitments.
+- Perplexity, Together AI, Fireworks AI and Moonshot/Kimi remain research-pending in this snapshot. They are candidate rows, not verified support commitments.
 - Official consumer login, official API authentication, subscription-plan keys and workload/service identities are separate authorization planes. Never infer one from another.
 - A brand becomes **end-to-end accepted** only after: provider-specific authentication; verified account ownership; model discovery; real model request; capability conformance; quota/error handling; refresh/revoke where applicable; cross-user isolation; audit evidence; and permitted deployment/terms review. Mock tests and a green L1/L3 alone do not satisfy this gate.
 
@@ -142,6 +143,7 @@ This section expands the discovery scope beyond the first nine ProviderAccount a
 - xAI Responses API: https://docs.x.ai/developers/rest-api-reference/inference/responses
 - Groq quickstart and API reference: https://console.groq.com/docs/quickstart and https://console.groq.com/docs/api-reference
 - NVIDIA NIM API reference and configuration: https://docs.nvidia.com/nim/large-language-models/latest/api-reference.html and https://docs.nvidia.com/nim/large-language-models/get-started/configuration
+- Cerebras Inference API key, chat completion, model listing and compatibility: https://inference-docs.cerebras.ai/quickstart, https://inference-docs.cerebras.ai/api-reference/authentication, https://inference-docs.cerebras.ai/api-reference/models/list-models, https://inference-docs.cerebras.ai/api-reference/chat-completions, https://inference-docs.cerebras.ai/resources/openai. Terms of Service (effective 2024-08-27): https://www.cerebras.ai/terms-of-service (allows API integration within customer applications for end users with a valid API key; keys are non-transferable; third-party model terms apply).
 - Alibaba Cloud Model Studio API key, regional endpoints and temporary keys: https://help.aliyun.com/en/model-studio/get-api-key, https://help.aliyun.com/en/model-studio/base-url, https://help.aliyun.com/en/model-studio/application-obtain-temporary-authentication-token. Service-specific terms: https://help.aliyun.com/en/model-studio/bailian-service-notes; Model Studio Service Agreement (effective 2026-07-19): https://terms.alicdn.com/legal-agreement/terms/common_platform_service/20230728213935489/20230728213935489.html (notably application/service-provider obligations and the written-permission restriction on resale).
 - Cohere API authentication and platform options: https://docs.cohere.com/reference/about and https://docs.cohere.com/v1/docs/get-started-installation. Published Terms of Use (last updated 2022-09-07): https://cohere.com/terms-of-use (prohibits timesharing/service-bureau availability absent prior written permission; verify the current governing Subscription Agreement before deployment).
 - MiniMax API and Token Plan separation: https://platform.minimax.io/protocol/paid-agreement, https://platform.minimax.io/protocol/terms-of-service, and https://platform.minimax.io/subscribe/token-plan?tab=api-enterprise (published terms restrict sublicensing/distribution of services and keys; paid entitlements are account-bound absent written consent).
@@ -149,7 +151,7 @@ This section expands the discovery scope beyond the first nine ProviderAccount a
 
 ### Next implementation sequence
 
-1. Preserve the nine existing API-key adapters; do not widen the runtime allowlist just because a brand appears in this discovery matrix.
+1. Preserve the ten API-key adapters; do not widen the runtime allowlist just because a brand appears in this discovery matrix.
 2. Obtain/verify current governing contracts and written permission/confirmation for the intended hosted multi-tenant Gateway model for Alibaba Cloud Model Studio/Qwen, Cohere and MiniMax. For Cohere, confirm whether a current API/enterprise Subscription Agreement supersedes the located 2022 public Terms of Use; for Alibaba and MiniMax, confirm whether the planned account-owned integration is permitted and whether it is considered resale/sublicensing.
 3. Only after the terms gate is resolved, select one candidate for a separate implementation slice; add an explicit provider adapter, model-list verification, request/response conformance and negative tests before enabling it.
 4. Do not implement Google Gemini CLI OAuth in 聚合体: Google's terms prohibit third-party reuse. If expanding Google beyond the existing Gemini Developer API Key adapter, evaluate a separate Vertex AI adapter using user-owned Google Cloud API keys or a user-controlled Local Runtime with ADC; do not imply this grants Google AI Pro/Ultra consumer subscription quota.
@@ -189,3 +191,15 @@ Official sources:
 - Gemini CLI Terms of Service and explicit third-party OAuth prohibition: https://github.com/google-gemini/gemini-cli/blob/main/docs/resources/tos-privacy.md
 - Gemini Developer API quickstart and API-key requirement: https://ai.google.dev/gemini-api/docs/get-started
 - Google Cloud ADC user credential flow: https://cloud.google.com/docs/authentication/application-default-credentials and https://cloud.google.com/sdk/gcloud/reference/auth/application-default/login
+
+
+### Cerebras Inference BYOK integration — implementation slice (2026-12-06)
+
+Cerebras is an inference platform, not a distinct model-owning brand. Its official API provides a separate user-owned API Key surface:
+- Official docs use `Authorization: Bearer CEREBRAS_API_KEY`, `https://api.cerebras.ai/v1/models` for model discovery and `/v1/chat/completions` for inference.
+- Official API docs explicitly recommend keeping keys server-side using secure key management, and not placing them in client-side code.
+- Cerebras Terms (effective 2024-08-27) grant a limited license to use APIs to develop/support applications and distribute or allow access to the API integration within those applications to end users, provided a valid API key is used. The same terms prohibit buying/selling/transferring API keys and make the license non-transferable/non-sublicensable. Third-party model terms continue to apply.
+- 聚合体 stores each user's Cerebras key encrypted and owner-scoped, uses it only for that user's account calls, and does not expose or transfer the key to other users. This maps to the documented server-side application-integration model; it does not authorize key sharing, pooled credentials, resale of keys, or bypass of per-account limits.
+- PR #721 adds `cerebras` to the explicit API-Key allowlist, `/models` verification adapter and OpenAI-compatible chat-completions endpoint. The mobile account selector exposes Cerebras Inference.
+- PACC-G0-058 covers model discovery, bearer auth, encrypted owner-scoped storage, official chat endpoint and audit. PACC-G0-059 covers cross-user isolation.
+- **Status:** code added; real Cerebras account/credential and real model call have not been performed. Actions verification is tracked in the exact-SHA acceptance record. Model-specific licenses must be checked before using any hosted third-party model beyond the provider's general API permission.
