@@ -403,9 +403,9 @@ test('FSP-035: group membership denies untyped identifiers and requires a select
   const memberPattern = vm.runInNewContext(worker.slice(start, end));
   assert.equal(memberPattern.test(selectedId), true, 'valid Feishu open_id characters must be recognized as dangerous membership changes');
   const memberStart = worker.indexOf('function fsMemberIds(');
-  const memberEnd = worker.indexOf('\\nasync function fsTGroupCreate', memberStart);
+  const memberEnd = worker.indexOf('\nasync function fsTGroupCreate', memberStart);
   const memberSandbox = { String, Array };
-  vm.runInNewContext(worker.slice(memberStart, memberEnd) + '\\nglobalThis.parseMembers = fsMemberIds;', memberSandbox);
+  vm.runInNewContext(worker.slice(memberStart, memberEnd) + '\nglobalThis.parseMembers = fsMemberIds;', memberSandbox);
   const parsed = memberSandbox.parseMembers({ openId: 'ou_sender-1' }, [selectedId]);
   assert.equal(parsed.err, undefined);
   assert.deepEqual(Array.from(parsed.list), [selectedId]);
