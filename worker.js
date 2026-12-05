@@ -10236,9 +10236,10 @@ async function feishuAgentPlan(request, env, ctx, url) {      // /api/feishu/age
   const binding = await providerServiceBindingLoad(env, auth.user, "feishu_agent");
   if (!binding.ok) return json({ ok: false, code: binding.code || "PROVIDER_ACCOUNT_BINDING_REQUIRED" }, 403);
   const t0 = Date.now(), cx = { request, ctx, env, T: fsTables(env), providerAccountId: binding.provider_account_id, providerModel: binding.provider_model, providerFallbackAccountIds: binding.fallback_account_ids, memoryUser: auth.user, taskId: "feishu-plan-" + crypto.randomUUID().replace(/-/g, ""), pend: null, last: null, userText: text, openId: "plan-test", chat: "", tag: "", msg: {}, deadline: t0 + 55000, materials: [], links: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
+  const providerContext = { user: auth.user, accountId: binding.provider_account_id, model: binding.provider_model, taskId: cx.taskId, agentId: "feishu-agent-plan", fallbackAccountIds: binding.fallback_account_ids };
   const msgs = [{ role: "system", content: WORK_SYSTEM_PROMPT + workRuntime() + "\n\n" + fsAgentSystem(cx) }, { role: "user", content: text }], trace = []; let final = null, stopped = "";
   for (let step = 0; step < FS_AGENT_MAX_STEPS; step++) {
-    const info = {}, tt = Date.now(), raw = await fsLLMMsgs(env, msgs, info, 25000, (x) => !!fsAgentParse(x));
+    const info = {}, tt = Date.now(), raw = await fsLLMMsgs(env, msgs, info, 25000, (x) => !!fsAgentParse(x), providerContext);
     if (!raw) { stopped = "模型没接上（" + (info.tried || []).join("；") + "）"; break; }
     const d = fsAgentParse(raw), item = { step: step + 1, model: info.from || "", ms: Date.now() - tt, raw, decision: d }; trace.push(item); msgs.push({ role: "assistant", content: raw });
     if (!d) { msgs.push({ role: "user", content: "[系统] 你的输出不是合法 JSON。只输出一个 JSON 对象。" }); continue; }
