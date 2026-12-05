@@ -3957,10 +3957,10 @@ async function providerServiceBindingLoad(env, user, service) {
   const primary = await providerCredentialLoad(env, user, accountId);
   if (!primary.ok) return { ok: false, code: primary.code || "SERVICE_ACCOUNT_NOT_AUTHORIZED" };
   if (!Array.isArray(primary.account.verified_models) || !primary.account.verified_models.includes(model)) return { ok: false, code: "SERVICE_MODEL_NOT_VERIFIED" };
-  const fallbackIds = Array.isArray(binding.fallback_account_ids) ? binding.fallback_account_ids.slice(0, 3) : [];
-  if (new Set(fallbackIds).size !== fallbackIds.length || fallbackIds.some(id => !PROVIDER_ACCOUNT_ID_RE.test(String(id)) || id === accountId)) return { ok: false, code: "SERVICE_FALLBACK_INVALID" };
+  const fallbackIds = Array.isArray(binding.fallback_account_ids) ? binding.fallback_account_ids.map(String) : [];
+  if (fallbackIds.length > 3 || new Set(fallbackIds).size !== fallbackIds.length || fallbackIds.some(id => !PROVIDER_ACCOUNT_ID_RE.test(id) || id === accountId)) return { ok: false, code: "SERVICE_FALLBACK_INVALID" };
   for (const id of fallbackIds) {
-    const fallback = await providerCredentialLoad(env, user, String(id));
+    const fallback = await providerCredentialLoad(env, user, id);
     if (!fallback.ok) return { ok: false, code: fallback.code || "SERVICE_FALLBACK_NOT_AUTHORIZED" };
     if (!Array.isArray(fallback.account.verified_models) || !fallback.account.verified_models.includes(model)) return { ok: false, code: "SERVICE_FALLBACK_MODEL_NOT_VERIFIED" };
   }
@@ -4000,14 +4000,14 @@ async function providerServiceBindingEndpoint(request, env, url) {
   const primary = await providerCredentialLoad(env, user, accountId);
   if (!primary.ok) return json({ ok: false, code: primary.code || "ACCOUNT_NOT_AUTHORIZED" }, 403);
   if (!Array.isArray(primary.account.verified_models) || !primary.account.verified_models.includes(model)) return json({ ok: false, code: "SERVICE_MODEL_NOT_VERIFIED" }, 403);
-  const fallbackIds = Array.isArray(body.fallback_account_ids) ? body.fallback_account_ids : [];
-  if (fallbackIds.length > 3 || new Set(fallbackIds).size !== fallbackIds.length || fallbackIds.some(id => !PROVIDER_ACCOUNT_ID_RE.test(String(id)) || String(id) === accountId)) return json({ ok: false, code: "SERVICE_FALLBACK_INVALID" }, 400);
+  const fallbackIds = Array.isArray(body.fallback_account_ids) ? body.fallback_account_ids.map(String) : [];
+  if (fallbackIds.length > 3 || new Set(fallbackIds).size !== fallbackIds.length || fallbackIds.some(id => !PROVIDER_ACCOUNT_ID_RE.test(id) || id === accountId)) return json({ ok: false, code: "SERVICE_FALLBACK_INVALID" }, 400);
   for (const id of fallbackIds) {
-    const fallback = await providerCredentialLoad(env, user, String(id));
+    const fallback = await providerCredentialLoad(env, user, id);
     if (!fallback.ok) return json({ ok: false, code: fallback.code || "FALLBACK_ACCOUNT_NOT_AUTHORIZED" }, 403);
     if (!Array.isArray(fallback.account.verified_models) || !fallback.account.verified_models.includes(model)) return json({ ok: false, code: "SERVICE_FALLBACK_MODEL_NOT_VERIFIED" }, 403);
   }
-  const next = { service, user_id: user, provider_account_id: accountId, provider_model: model, fallback_account_ids: fallbackIds.map(String), enabled: true, updated_at: new Date().toISOString() };
+  const next = { service, user_id: user, provider_account_id: accountId, provider_model: model, fallback_account_ids: fallbackIds, enabled: true, updated_at: new Date().toISOString() };
   let previous; try { previous = await env.KV.get(key, "json"); } catch { return json({ ok: false, code: "SERVICE_BINDING_READ_FAILED" }, 503); }
   let intent; try { intent = await providerAuditAppend(env, user, { event_type: "provider_service_binding.update_intent", service, account_id: accountId, previous_account_id: previous && previous.provider_account_id || "" }); }
   catch { return json({ ok: false, code: "SERVICE_BINDING_AUDIT_UNAVAILABLE" }, 503); }
@@ -4018,7 +4018,7 @@ async function providerServiceBindingEndpoint(request, env, url) {
     catch { return json({ ok: false, code: "SERVICE_BINDING_AUDIT_ROLLBACK_FAILED" }, 503); }
     return json({ ok: false, code: "SERVICE_BINDING_AUDIT_FAILED" }, 503);
   }
-  return json({ ok: true, binding: { service, provider_account_id: accountId, provider_model: model, fallback_account_ids: fallbackIds.map(String) } });
+  return json({ ok: true, binding: { service, provider_account_id: accountId, provider_model: model, fallback_account_ids: fallbackIds } });
 }
 async function providerAccountsEndpoint(request, env, url) {
   const user = await providerAccountAuthUser(request, env, url);
