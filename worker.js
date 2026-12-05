@@ -7836,7 +7836,7 @@ function rpIpv4PrivateOctets(octets) {
 }
 const rpPrivate = (host) => {
   const h = String(host || "").toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
-  if (!h || !h.includes(".") || h === "localhost" || /\.(local|internal|localhost|test|invalid|example|onion|svc|cluster|alt|arpa)$/i.test(h) || /\.home\.arpa$/i.test(h)) return true;
+  if (!h || (!h.includes(".") && !h.includes(":")) || h === "localhost" || /\.(local|internal|localhost|test|invalid|example|onion|svc|cluster|alt|arpa)$/i.test(h) || /\.home\.arpa$/i.test(h)) return true;
   if (h.includes(":")) {
     const g = rpIpv6Groups(h);
     if (!g) return true;
