@@ -9509,7 +9509,9 @@ async function fsResourceGet(env, key) {
     const rec = await env.KV.get(key, "json");
     // v1 records were written when missing selected flags defaulted to true.
     // Never trust their persisted selections after this fail-closed migration.
-    if (!rec || rec.version !== 2 || !Array.isArray(rec.refs) || Date.now() - Number(rec.at || 0) > FS_TASK_TTL) return [];
+    const now = Date.now(), at = Number(rec && rec.at);
+    if (!rec || rec.version !== 2 || !Array.isArray(rec.refs) ||
+        !Number.isFinite(at) || at <= 0 || at > now + 60000 || now - at > FS_TASK_TTL) return [];
     return rec.refs.filter((x) => x && typeof x.kind === "string" && typeof x.token === "string" && x.token && x.token.length <= 512).map((x) => ({ ...x, selected: x.selected === true })).slice(-100);
   } catch { return []; }
 }
