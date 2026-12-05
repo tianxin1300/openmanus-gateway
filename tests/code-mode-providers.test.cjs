@@ -26,9 +26,20 @@ function loadCodePendingDiscard({ pending, deleteBranch, claimCall, kvDelete }) 
   const end = workerSource.indexOf('// v108：cron 扫 KV', start);
   assert.ok(start >= 0 && end > start, 'codePendingDiscard source must exist');
   const source = workerSource.slice(start, end);
+  const manifest = { version: 1, objective: 'discard test task', base_ref: pending.baseBranch || 'main', allowed_paths: ['a.js'], expected_outputs: ['discard branch'], exit_checks: ['policy accepted'] };
   const sandbox = {
+    String, Object, Array, Date, JSON, RegExp, Set, Number,
     codePendingRepo: (_env, repo) => String(repo || pending.repo).toLowerCase(),
     codePendingLoad: async () => pending,
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '').trim()) ? String(value).trim() : '',
+    codeTaskLoad: async (_env, user, repo, taskId, options) => ({
+      owner_user: user, repo, task_id: taskId, task_manifest: manifest,
+      checkpoint: { version: 1, branch: pending.branch, base_ref: pending.baseBranch || 'main', base_sha: pending.baseCommit, files: { 'a.js': { base_blob_sha: 'b'.repeat(40) } } }
+    }),
+    codeTaskManifestNormalize: value => value && value.version === 1 && Array.isArray(value.allowed_paths) ? value : null,
+    codeTaskManifestAllowsPath: (value, path) => !!value && value.allowed_paths.includes(path),
+    codePathOk: path => typeof path === 'string' && !!path && !path.startsWith('/') && !path.split('/').some(part => !part || part === '.' || part === '..'),
+    codeWorkbenchPolicyEvaluate: () => ({ ok: true }),
     codeClaimState: async () => ({ ok: true, pending, version: 1 }),
     codeDeleteBranch: deleteBranch,
     codeClaimCall: async (_env, _user, _repo, action, body) => claimCall(_env, _user, action, body),
@@ -592,7 +603,7 @@ test('P0-02/03: expiry and force-clear lock pending before deleting the GitHub b
 
 test('force-clear: GitHub branch deletion failure retains DO/KV records and returns failure', async () => {
   const events = [];
-  const pending = { id: 'force-1', repo: 'owner/repo', branch: 'code/force-1', edits: [{ path: 'a.js' }] };
+  const pending = { id: 'force-1', task_id: 'task-abcdefgh1234', repo: 'owner/repo', branch: 'code/force-1', baseBranch: 'main', baseCommit: 'a'.repeat(40), edits: [{ path: 'a.js' }] };
   const kv = { async delete(key) { events.push('kv.delete:' + key); } };
   const env = { KV: kv };
   const discard = loadCodePendingDiscard({
@@ -804,12 +815,21 @@ const chatDefinitions = (() => {
   assert.ok(start >= 0 && extra >= 0 && end >= 0, 'Ordinary-chat provider definitions exist');
   return workerSource.slice(start, end + '\n  ];'.length);
 })();
+const modelProviderDefinitions = (() => {
+  const networkStart = workerSource.indexOf('function rpIpv6Groups(');
+  const networkEnd = workerSource.indexOf('\nasync function readPage(', networkStart);
+  const providerStart = workerSource.indexOf('const MODEL_PROVIDER_HOSTS =');
+  const providerEnd = workerSource.indexOf('\nasync function getGroqModel(', providerStart);
+  assert.ok(networkStart >= 0 && networkEnd > networkStart && providerStart >= 0 && providerEnd > providerStart, 'Network and provider policy sources exist');
+  return workerSource.slice(networkStart, networkEnd) + '\n' + workerSource.slice(providerStart, providerEnd);
+})();
 const codeDefinitions = extract(workerSource, 'const CODE_MODEL_ID =', 'const codeGhHeaders =');
 
 function loadCodeLLM(respond = () => success()) {
   const calls = [];
   const timeouts = [];
   const context = vm.createContext({
+    URL,
     getKeys,
     T(ms) {
       timeouts.push(ms);
@@ -821,7 +841,7 @@ function loadCodeLLM(respond = () => success()) {
       return respond(call, calls.length - 1);
     }
   });
-  vm.runInContext(chatDefinitions + '\n' + codeDefinitions + '\n' +
+  vm.runInContext(chatDefinitions + '\n' + modelProviderDefinitions + '\n' + codeDefinitions + '\n' +
     'globalThis.subject = { codeLLM, CODE_OR_MODELS, CODE_GROQ_MODELS, EXTRA, toterModels, toterUrl, toterUrl2 };',
     context, { filename: 'worker-code-mode.vm.js', timeout: 1000 });
   return { context, subject: context.subject, calls, timeouts };
@@ -852,6 +872,7 @@ function assertOpenRouterCalls(calls) {
   for (const call of calls) {
     assert.equal(call.url, openRouterUrl, 'Code requests must not reach either Toter endpoint');
     assert.match(call.options.headers.Authorization, /^Bearer or-key/);
+    assert.equal(call.options.redirect, 'error', 'Provider credentials must not follow redirects');
   }
 }
 
@@ -2042,7 +2063,7 @@ async function runCronIssueAgentMock(mode = 'success', issueNumber = '') {
       const fixtureSource = '/* filler line */\n'.repeat(900) +
         'async function codeAssist(env, user, raw, history) { return codeGetFile(env, user); }\n' +
         '/* filler line */\n'.repeat(100) +
-        'async function codeGetFile(env, repo, path, ref) { return { ok: true, path, ref }; }\n' +
+        'async function codeGetFile(env, repo, path, ref, user) { return { ok: true, user, repo, path, ref }; }\n' +
         '/* filler line */\n'.repeat(100) +
         'if (path === "/api/code/file" && request.method === "GET") { return codeGetFile(env, repo, path, ref); }\n';
       return jsonResponse({ encoding: 'base64', size: Buffer.byteLength(fixtureSource), content: Buffer.from(fixtureSource).toString('base64') });
@@ -2201,9 +2222,11 @@ test('codeLLM: a model timeout is cut at 60 seconds and advances to the next exi
   const start = workerSource.indexOf('async function codeLLM(');
   const end = workerSource.indexOf('// GitHub 读写：', start);
   assert.ok(start >= 0 && end > start, 'codeLLM source must exist');
-  const source = workerSource.slice(start, end);
+  const source = extract(workerSource, 'const MODEL_PROVIDER_HOSTS =', '\nasync function getGroqModel(') + '\n' + extract(workerSource, 'async function modelProviderFetch(', '\nasync function getGroqModel(') + '\n' + workerSource.slice(start, end);
   const calls = [], timeouts = [];
   const sandbox = {
+    URL,
+    rpPrivate: () => false, // provider-rotation tests isolate transport policy from the separately tested private-IP guard
     CODE_OR_MODELS: ['or-model-a', 'or-model-b'],
     CODE_GROQ_MODELS: ['groq-model-a'],
     CODE_NVIDIA_MODELS: ['nvidia-model-a'],
@@ -2212,7 +2235,7 @@ test('codeLLM: a model timeout is cut at 60 seconds and advances to the next exi
     Date: class FixedDate extends Date { static now() { return 1700000000000; } },
     fetch: async (url, options) => {
       const model = JSON.parse(options.body).model;
-      calls.push({url, model, timeoutMs: options.signal.timeoutMs});
+      calls.push({url, model, timeoutMs: options.signal.timeoutMs, redirect: options.redirect});
       if (calls.length === 1) throw Object.assign(new Error('request timed out'), {name: 'TimeoutError'});
       if (calls.length === 2) return {ok: false, status: 429};
       return {ok: true, json: async () => ({choices: [{message: {content: 'fallback provider worked'}, finish_reason: 'stop'}]})};
@@ -2229,14 +2252,17 @@ test('codeLLM: a model timeout is cut at 60 seconds and advances to the next exi
   assert.deepEqual(calls.map(x => x.model), ['or-model-a', 'or-model-b', 'groq-model-a']);
   assert.deepEqual(timeouts, [60000, 60000, 60000]);
   assert.ok(calls.every(x => x.timeoutMs === 60000));
+  assert.ok(calls.every(x => x.redirect === 'error'));
 });
 
 test('codeLLM: exhausted model pool ends after one pass without retrying candidates', async () => {
   const start = workerSource.indexOf('async function codeLLM(');
   const end = workerSource.indexOf('// GitHub 读写：', start);
-  const source = workerSource.slice(start, end);
+  const source = extract(workerSource, 'const MODEL_PROVIDER_HOSTS =', '\nasync function getGroqModel(') + '\n' + extract(workerSource, 'async function modelProviderFetch(', '\nasync function getGroqModel(') + '\n' + workerSource.slice(start, end);
   const calls = [];
   const sandbox = {
+    URL,
+    rpPrivate: () => false, // provider-rotation tests isolate transport policy from the separately tested private-IP guard
     CODE_OR_MODELS: ['or-model-a', 'or-model-b'],
     CODE_GROQ_MODELS: ['groq-model-a'],
     CODE_NVIDIA_MODELS: ['nvidia-model-a'],
@@ -2244,7 +2270,7 @@ test('codeLLM: exhausted model pool ends after one pass without retrying candida
     T: ms => ({timeoutMs: ms}),
     Date: class FixedDate extends Date { static now() { return 1700000000000; } },
     fetch: async (url, options) => {
-      calls.push(JSON.parse(options.body).model);
+      calls.push({ model: JSON.parse(options.body).model, redirect: options.redirect });
       return {ok: false, status: 429};
     }
   };
@@ -2256,6 +2282,7 @@ test('codeLLM: exhausted model pool ends after one pass without retrying candida
   }, messages, 180000);
   assert.equal(result.text, '');
   assert.equal(calls.length, 4);
-  assert.deepEqual(calls, ['or-model-a', 'or-model-b', 'groq-model-a', 'nvidia-model-a']);
+  assert.deepEqual(calls.map(x => x.model), ['or-model-a', 'or-model-b', 'groq-model-a', 'nvidia-model-a']);
+  assert.ok(calls.every(x => x.redirect === 'error'));
   assert.equal(result.tried.length, 4);
 });

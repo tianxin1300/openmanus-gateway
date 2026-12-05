@@ -23,7 +23,14 @@ function loadFileReader(fetchImpl) {
   const sandbox = {
     getKeys: value => String(value || '').split(',').map(item => item.trim()).filter(Boolean),
     Set, Map, String, TextDecoder, Uint8Array, atob,
-    fetch: fetchImpl,
+    sameStr: (a, b) => String(a).toLowerCase() === String(b).toLowerCase(),
+    codeVerifyRef: value => value || null,
+    codeRepoReadAccess: async (env, user, repo) => user === 'owner' && String(env.CODE_REPOS || '').split(',').map(x => x.trim().toLowerCase()).includes(String(repo).toLowerCase()) ? { ok: true } : { ok: false, status: 403 },
+    codeGhApi: async (_env, url, options) => {
+      const response = await fetchImpl(url, options);
+      const data = await response.json().catch(() => null);
+      return { ok: response.ok, status: response.status, data, msg: response.ok ? '' : 'GitHub request failed' };
+    },
     codeGhUrl: (repo, filePath) => 'https://api.github.com/repos/' + repo + '/contents/' + filePath,
     codeGhHeaders: () => ({ Authorization: 'Bearer test-only' }),
     T: () => ({})
@@ -35,18 +42,18 @@ function loadFileReader(fetchImpl) {
 test('P2-READ-001: empty CODE_REPOS rejects file reads before any GitHub request', async () => {
   let calls = 0;
   const read = loadFileReader(async () => { calls++; throw new Error('unexpected GitHub request'); });
-  const result = await read({ GH_PAT: 'test-only' }, 'owner/repo', 'README.md', 'main');
+  const result = await read({ GH_PAT: 'test-only' }, 'owner/repo', 'README.md', 'main', 'owner');
   assert.equal(result.ok, false);
-  assert.match(result.msg, /不在允许名单/);
+  assert.match(result.msg, /读取权限/);
   assert.equal(calls, 0);
 });
 
 test('P2-READ-002: a repository outside CODE_REPOS is rejected before any GitHub request', async () => {
   let calls = 0;
   const read = loadFileReader(async () => { calls++; throw new Error('unexpected GitHub request'); });
-  const result = await read({ GH_PAT: 'test-only', CODE_REPOS: 'owner/allowed' }, 'owner/denied', 'README.md', 'main');
+  const result = await read({ GH_PAT: 'test-only', CODE_REPOS: 'owner/allowed' }, 'owner/denied', 'README.md', 'main', 'owner');
   assert.equal(result.ok, false);
-  assert.match(result.msg, /不在允许名单/);
+  assert.match(result.msg, /读取权限/);
   assert.equal(calls, 0);
 });
 
@@ -60,7 +67,7 @@ test('P2-READ-003: an allowlisted file read uses the requested ref and returns S
       json: async () => ({ type: 'file', content: 'aGVsbG8=', sha: 'abc123', size: 5 })
     };
   });
-  const result = await read({ GH_PAT: 'test-only', CODE_REPOS: 'owner/allowed' }, 'owner/allowed', 'README.md', 'code/task-1');
+  const result = await read({ GH_PAT: 'test-only', CODE_OWNER: 'owner', CODE_REPOS: 'owner/allowed' }, 'owner/allowed', 'README.md', 'code/task-1', 'owner');
   assert.equal(requestedUrl, 'https://api.github.com/repos/owner/allowed/contents/README.md?ref=code%2Ftask-1');
   assert.equal(result.ok, true);
   assert.equal(result.exists, true);

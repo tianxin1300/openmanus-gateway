@@ -468,3 +468,49 @@ UEAP 不另造事件系统；所有动作写入第 3 节 Audit Event Schema，�
 - 环境阻塞、依赖冻结、外部服务不可用、workflow 解析失败、代码测试失败必须分开记录。不得将 BLOCKED/SKIPPED/NOT RUN 伪装成 PASS，也不得将某个层级的阻塞扩大成全项目停工。
 
 **对 GPT 对话的交接要求：** 新对话开始项目工作时，先读取 PROJECT-MEMORY.md 与 DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md，再核对当前 main、相关 PR、最近完整 SHA 和真实 Actions 证据；不得只依赖旧对话摘要或历史快照。执行中持续维护这两份权威文件及本文件所属专题文档中的状态。
+
+
+## 2026-12-05 — Tenant-aware Worker egress execution boundary (Trust/Governance seam)
+
+**Scope:** this is the Worker URL-read/search-source egress execution layer only. It is not a declaration that all Worker provider/API traffic, tenant data storage, or the complete Workbench hard-constraint item 3 is finished.
+
+### Architecture boundary
+
+- `rpEgressFetch(env, target, options, authContext)` receives an upstream-created `authContext` containing `tenantId`, `userId` and `allowedDomains`. It does not infer tenant identity or decide which tenant is entitled to a domain; it only enforces the supplied domain scope.
+- Replaceable policy seam: `rpBuildEgressAuthContext()` calls `TENANT_CONTEXT_PROVIDER.resolveTenantContext(userId)` and `getTenantPolicy(tenantId)` (currently adapted through `TENANT_POLICY_PROVIDER.getTenantPolicy(tenantId)`). The test provider supplies tenant-specific fixtures. A missing identity/policy provider, malformed context, or empty policy fails closed. Trust & Governance can replace these provider adapters without changing `rpEgressFetch()`.
+- No global `EGRESS_ALLOWED_DOMAINS` list remains in the egress execution boundary. Tenant A's allowed domain list is not reused for tenant B.
+- `rpEgressFetch()` enforces HTTPS/default port 443 only, rejects IP literals and embedded URL credentials, validates public DNS answers, passes the validated `resolvedAddresses` snapshot to the transport, follows redirects manually with per-hop URL/domain/DNS checks (maximum four requests), permits only `Accept`, `Accept-Language` and `User-Agent` headers, permits GET without a body, and has no global `fetch()` fallback.
+- Missing `authContext` or missing EGRESS transport/resolver is default-deny. The API route preserves the tenant-scope rejection as HTTP 403 with code `TENANT_DOMAIN_DENIED`.
+
+### Tenant-scoped audit evidence
+
+Structured Worker log events include `tenantId`, `check`, `host`, `decision` and redirect `hop`. They intentionally omit URL paths, query strings, request headers and credentials. Tenant-specific filtering is available from the `tenantId` field.
+
+Verified test-log examples from the exact test run:
+
+```json
+{"event":"egress_policy","check":"outbound_request","tenantId":"tenant-a","host":"www.example.com","decision":"allow_https_443_tenant_policy_public_dns","hop":0}
+{"event":"egress_policy","check":"dns_resolution","tenantId":"tenant-a","host":"internal.example.com","decision":"deny_private_or_invalid","hop":0}
+{"event":"egress_policy","check":"dns_resolution","tenantId":"tenant-a","host":"admin.example.com","decision":"deny_private_or_invalid","hop":1}
+{"event":"egress_policy","check":"tenant_isolation","tenantId":"tenant-a","host":"tenant-b.example.com","decision":"deny_tenant_domain_scope","hop":0}
+```
+
+### Regression and verification
+
+- EGRESS-022: allowlisted public HTTPS/443 target succeeds and emits tenant-scoped allow evidence.
+- EGRESS-023: private DNS answer is blocked before transport.
+- EGRESS-024: redirect is manually followed hop-by-hop; private DNS on the next hop is blocked.
+- EGRESS-025: tenant A authContext targeting tenant B's domain returns 403 `TENANT_DOMAIN_DENIED`; DNS and transport are never called; log is `tenant_isolation/deny_tenant_domain_scope`, not SSRF.
+- EGRESS-026: tenant policy adapter creates distinct tenant-specific contexts and defaults to deny when provider is absent.
+- EGRESS-027: actual authenticated Worker `POST /api/fetch` route returns HTTP 403 for tenant A's token targeting tenant B's domain and emits the tenant-isolation log.
+- Exact source/test SHA: `3bc6e42f666f965a7ee83fafb01eac794b5113d9`.
+- Actions Run [47544981854](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47544981854): L1 **911/911 PASS**, L2 **124/124 PASS**; L3 GitHub lifecycle E2E **PASS**; L4 skipped by impact scope. The complete test-project run concluded success. The three egress outcomes and the tenant-isolation outcome above were emitted as `WORKER_EGRESS_LOG_EVIDENCE` lines.
+- These are controlled test-double/Worker test-harness results, **not live Cloudflare Worker outbound logs**. No production EGRESS binding is configured, so the real adapter's connection-time pinning of `resolvedAddresses` remains unverified.
+
+### Explicit boundaries and safety state
+
+- `wrangler.toml` has no EGRESS/VPC binding and no `cf1:network` binding. No Cloudflare account resources were changed.
+- Gateway DNS/HTTP policies remain created but inactive, TLS decryption remains off, and these policies are not counted as Worker egress evidence.
+- No deployment, merge or production operation occurred. PR #399 remains Draft/unmerged.
+- This change does not consolidate fixed-provider/model/Feishu/map/DO service calls into the same egress adapter; it covers the existing arbitrary URL reader and search-source reader call paths. It also does not implement tenant credential storage or the full tenant-scoped KV/DO/R2 data-access layer; those belong to the wider Trust/Governance and tenant resource-boundary work.
+- Workbench hard-constraint item 3 remains OPEN overall. This record closes only the egress execution-layer sub-scope once its code/test evidence is accepted; it does not waive other item-3 proof gates.

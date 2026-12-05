@@ -232,9 +232,14 @@ if (!autoDebugDone) {
 }
 
 console.log('Starting real Workbench editor backend acceptance.');
+const filePath = 'frontend/devrun.js';
 const workbench = await api('/api/code/branch/create', {
   method: 'POST',
-  body: JSON.stringify({ repo, project: 'workbench-editor-e2e', base: process.env.CODE_BASE_BRANCH })
+  body: JSON.stringify({
+    repo, project: 'workbench-editor-e2e', base: process.env.CODE_BASE_BRANCH,
+    task_objective: 'Verify isolated editor save and verification stay within the authorized file scope.',
+    allowed_paths: [filePath]
+  })
 });
 if (!workbench.ok || !workbench.active || !workbench.branch) {
   throw new Error('Workbench could not create its isolated editor branch: ' + String(workbench.msg || 'unknown response'));
@@ -245,7 +250,6 @@ if (!workbenchState.active || workbenchState.branch !== workbench.branch || !wor
   throw new Error('Workbench branch did not expose its bound task_id; refusing unbound file operations.');
 }
 const workbenchTaskId = workbenchState.task_id;
-const filePath = 'frontend/devrun.js';
 const original = await api('/api/code/file?repo=' + encodeURIComponent(repo) + '&path=' + encodeURIComponent(filePath) + '&ref=' + encodeURIComponent(workbench.branch));
 if (!original.ok || !original.exists || !/^[0-9a-f]{40}$/i.test(String(original.sha || ''))) {
   throw new Error('Workbench could not read the file and SHA from its isolated branch');

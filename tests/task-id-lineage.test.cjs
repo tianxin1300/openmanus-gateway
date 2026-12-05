@@ -89,7 +89,10 @@ function loadIsolatedFunction(start, end, name, globals = {}) {
     codeNewTaskId: () => 'task-' + require('node:crypto').randomUUID(),
     ...globals
   };
-  vm.runInNewContext(worker.slice(a, b) + '\nglobalThis.__tested = ' + name + ';', sandbox);
+  const sharedStart = worker.indexOf('function workbenchPolicyScopeResolve(');
+  const sharedEnd = worker.indexOf('\nfunction codeTaskManifestAllowsPath', sharedStart);
+  const prefix = start.includes('codeWorkflowContext') ? worker.slice(sharedStart, sharedEnd) + '\n' : '';
+  vm.runInNewContext(prefix + worker.slice(a, b) + '\nglobalThis.__tested = ' + name + ';', sandbox);
   return sandbox.__tested;
 }
 
@@ -122,10 +125,18 @@ test('TASK-LINEAGE-10: workflow dispatch binds task_id to the authenticated proj
       codeVerifyRef: value => value || 'main',
       codeRepoOk: (_env, repo) => repo === 'owner/project',
       codeWorkbenchBranchKey: () => 'branch-key',
-      codeNewTaskId: () => 'task-generated'
+      codeNewTaskId: () => 'task-generated',
+      codeTaskManifestNormalize: value => value && value.version === 1 ? value : null,
+      codeWorkbenchPolicyEvaluate: ({ user, repo, ref, taskId, taskRecord }) => {
+        const ok = !!taskRecord && taskRecord.owner_user === user && taskRecord.repo === repo &&
+          taskRecord.task_id === taskId && taskRecord.checkpoint && taskRecord.checkpoint.branch === ref;
+        return { ok, reason: ok ? '' : 'workbench_task_scope_incomplete', scope: { repo, ref, taskKey: taskId } };
+      },
+      codeTaskLoad: async (_env, user, repo, taskId) => taskRecord.owner_user === user && taskRecord.repo === repo && taskRecord.task_id === taskId ? taskRecord : null
     }
   );
   const record = { branch: 'code/feature', task_id: 'task-expected' };
+  const taskRecord = {"owner_user":"user","repo":"owner/project","task_id":"task-expected","task_manifest":{"version":1,"objective":"test","base_ref":"main","allowed_paths":["worker.js"],"expected_outputs":["output"],"exit_checks":["pass"]},"checkpoint":{"version":1,"branch":"code/feature","base_ref":"main","base_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","files":{"worker.js":{"base_blob_sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}}};
   const env = { KV: { get: async () => record, put: async () => {} } };
   const mismatch = await context(env, 'user', { repo: 'owner/project', ref: 'code/feature', task_id: 'task-other-123' });
   assert.equal(mismatch.status, 409);
@@ -138,4 +149,4 @@ test('TASK-LINEAGE-10: workflow dispatch binds task_id to the authenticated proj
 });
 
 test('TASK-LINEAGE-11: durable task lookup is isolated by authenticated user, authorized repo and task_id',async()=>{const load=loadIsolatedFunction('async function codeTaskLoad(','async function codeVerifyStart(','codeTaskLoad',{codeTaskKey:(user,repo,id)=>'task:'+user+':'+repo.toLowerCase()+':'+id,codeRepoOk:(_env,repo)=>repo==='owner/project'});const id='task-12345678-1234-4234-9234-123456789abc',row={owner_user:'user-a',repo:'owner/project',task_id:id,stage:'preview_pending'};const env={KV:{get:async key=>key==='task:user-a:owner/project:'+id?row:null}};assert.equal((await load(env,'user-a','owner/project',id)).stage,'preview_pending');assert.equal(await load(env,'user-b','owner/project',id),null);assert.equal(await load(env,'user-a','owner/other',id),null);assert.equal(await load(env,'user-a','owner/project','bad-id'),null);});
-test('TASK-LINEAGE-12: task detail route authenticates and refreshes pending Pages preview into durable task history',()=>{const a=worker.indexOf('if (path === "/api/code/tasks" && request.method === "GET")'),b=worker.indexOf('if (path === "/api/code/history" && request.method === "GET")',a);assert.ok(a>=0&&b>a);const route=worker.slice(a,b);for(const token of ['userFromReq','codeRepoOk','codeTaskLoad','codeWorkbenchPagesPreviewRefresh','codeTaskRecord','event: { type: previewStage'])assert.ok(route.includes(token),'task detail route must include '+token);});
+test('TASK-LINEAGE-12: task detail route authenticates and refreshes pending Pages preview into durable task history',()=>{const a=worker.indexOf('if (path === "/api/code/tasks" && request.method === "GET")'),b=worker.indexOf('if (path === "/api/code/history" && request.method === "GET")',a);assert.ok(a>=0&&b>a);const route=worker.slice(a,b);for(const token of ['userFromReq','codeRepoReadAccess','codeTaskLoad','codeWorkbenchPagesPreviewRefresh','codeTaskRecord','event: { type: previewStage'])assert.ok(route.includes(token),'task detail route must include '+token);});

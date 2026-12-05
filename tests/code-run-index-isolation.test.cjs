@@ -17,6 +17,7 @@ function loadRunFunctions(fetchImpl, lockImpl) {
   const sandbox = {
     URL, Date, Math, JSON, Promise,
     codeRepoOk: (env, repo) => String(env.CODE_REPOS || '').split(',').map(x => x.trim().toLowerCase()).includes(String(repo || '').trim().toLowerCase()),
+    codeRepoReadAccess: async () => ({ ok: true }),
     codeTaskPhase: () => 'testing',
     codeTaskPhaseLabel: () => '测试中',
     codeRunnerUpdate: async () => ({ ok: true }),
