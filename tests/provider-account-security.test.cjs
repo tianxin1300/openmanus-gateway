@@ -508,3 +508,24 @@ test('PACC-G1-015: scheduled task model execution is bound to the task owner ver
   assert.match(worker, /execTaskPrompt\(t, env, taskUser\)/);
   assert.match(worker, /execTaskPrompt\(t0, env, user\)/);
 });
+
+test('PACC-G1-016: Feishu, tool-router and diagnostics cannot bypass Model Gateway with environment keys', () => {
+  const fsStart = worker.indexOf('async function fsLLMMsgs(');
+  const fsEnd = worker.indexOf('// ===== v99z 模型探针', fsStart);
+  assert.ok(fsStart >= 0 && fsEnd > fsStart);
+  const fsGateway = worker.slice(fsStart, fsEnd);
+  assert.match(fsGateway, /PROVIDER_ACCOUNT_CONTEXT_REQUIRED/);
+  assert.match(fsGateway, /providerAccountChat\(env, providerContext.user, providerContext.accountId/);
+  assert.ok(!fsGateway.includes('tryAllFree('));
+  const probeStart = worker.indexOf('async function llmProbeReport(request, env, url)');
+  const probeEnd = worker.indexOf('// 热榜：', probeStart);
+  assert.ok(probeStart >= 0 && probeEnd > probeStart);
+  assert.match(worker.slice(probeStart, probeEnd), /providerAccountRouteContext/);
+  assert.match(worker, /if \(path === "\/api\/debug\/llmprobe" && request.method === "GET"\) return await llmProbeReport\(request, env, url\)/);
+  const debugStart = worker.indexOf('if (path === "/debug")');
+  const debugEnd = worker.indexOf('// ---- Cron Issue Agent 专用长期令牌', debugStart);
+  assert.ok(debugStart >= 0 && debugEnd > debugStart);
+  assert.ok(!worker.slice(debugStart, debugEnd).includes('chatOpenAI('));
+  const toolStart = worker.indexOf('async function agToolChat(');
+  assert.ok(worker.slice(toolStart, toolStart + 500).includes('return null;'));
+});
