@@ -76,6 +76,24 @@ test('TSP-050: actual Worker fetch enforces owner/default-deny/grant/revoke and 
     assert.equal((await guestAllowed.json()).content, 'hello');
     assert.equal(githubCalls, 2);
 
+    // A read-only ACL may inspect its own pending view, but the legacy KV fallback
+    // must not turn an expired read into a destructive GitHub branch deletion.
+    const expiredPendingKey = 'code:pend:guest:owner/app';
+    data.set(expiredPendingKey, JSON.stringify({
+      id: 'pending-expired-guest',
+      repo: 'owner/app',
+      branch: 'code/expired-guest-task',
+      baseBranch: 'main',
+      task_id: 'task-expired-guest',
+      created_at: Date.now() - 60 * 60 * 1000,
+      status: 'awaiting_approval',
+      edits: [{ path: 'README.md', old: 'old', new: 'new' }]
+    }));
+    const guestPending = await call('/api/code/pending?repo=owner%2Fapp', 'guest-token');
+    assert.equal(guestPending.status, 200);
+    assert.equal(data.has(expiredPendingKey), true, 'read-only status lookup must not delete expired KV pending records');
+    assert.equal(githubCalls, 2, 'read-only status lookup must not call GitHub to delete the expired branch');
+
     const guestGrantAttempt = await call('/api/code/repo-acl', 'guest-token', 'PUT', {
       user: 'guest-2', repo: 'owner/app', permission: 'read'
     });
