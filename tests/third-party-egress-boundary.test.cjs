@@ -151,11 +151,11 @@ test('EGRESS-018: actual Worker route uses EGRESS and rejects private redirect h
     const redirectResponse = await worker.fetch(request('https://public.example.com/redirect'), {
       KV: kv,
       EGRESS_ALLOWED_DOMAINS: "public.example.com",
-      EGRESS: { resolve: async () => ["93.184.216.34"], fetch: async (url, init) => {
+      EGRESS: { resolve: async host => host === "admin.example.com" ? ["10.0.0.7"] : ["93.184.216.34"], fetch: async (url, init) => {
         egressCalls++;
         assert.equal(url, 'https://public.example.com/redirect');
         assert.equal(init.redirect, 'manual');
-        return new Response('', { status: 302, headers: { Location: 'http://127.0.0.1/admin' } });
+        return new Response('', { status: 302, headers: { Location: 'https://admin.example.com/private' } });
       } }
     }, {});
     assert.equal(redirectResponse.status, 200);
@@ -203,7 +203,7 @@ test('EGRESS-019: public allowlisted HTTPS/443 target passes DNS and emits an al
 test('EGRESS-020: private DNS answer is blocked before transport and emits a deny decision', async () => {
   const helper = sliceBetween('function rpEgressAudit(', '\\nconst CODE_SEARCH_EVIDENCE_TTL');
   const logs = [];
-  const sandbox = { Object, Error, URL, String, Array, Set, rpPrivate: host => host === "127.0.0.1",
+  const sandbox = { Object, Error, URL, String, Array, Set, rpPrivate: host => host === "127.0.0.1" || String(host).startsWith("10."),
     console: { log: line => logs.push(JSON.parse(line)) } };
   vm.runInNewContext(helper + '\\nglobalThis.invoke = rpEgressFetch;', sandbox);
   let requests = 0;
@@ -224,7 +224,7 @@ test('EGRESS-021: redirect to private DNS hostname is rejected before the next h
   vm.runInNewContext(helper + '\\nglobalThis.invoke = rpEgressFetch;', sandbox);
   let requests = 0;
   const env = { EGRESS_ALLOWED_DOMAINS: "example.com", EGRESS: {
-    resolve: async () => ["93.184.216.34"],
+    resolve: async host => host === "admin.example.com" ? ["10.0.0.7"] : ["93.184.216.34"],
     fetch: async () => { requests++; return { status: 302, headers: { get: () => "https://admin.example.com/private" } }; }
   } };
   const response = await sandbox.invoke(env, "https://www.example.com/start", { redirect: "follow" });
