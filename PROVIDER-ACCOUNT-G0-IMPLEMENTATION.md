@@ -158,3 +158,16 @@ Until these are implemented and independently evidenced, **ProviderAccount G0, M
 - Exact code/test SHA: `a19da22b008bcf89ef2435d0f2505c61c935d703`; test-project Run `47566344682`: L1 895/895 PASS, 0 failed, 0 skipped; L2 NOT REQUIRED; L3 GitHub lifecycle + Workbench merge transaction PASS; L4 SKIPPED. Main SHA unchanged; disposable branches, PRs and merge refs cleaned.
 - Residual concurrency boundary: this is a post-probe stale-state recheck, not an atomic compare-and-swap. KV does not provide a transactional CAS; a narrow race between the final re-read and metadata write remains. Do not mark ProviderAccount lifecycle concurrency fully accepted until a durable serialized mutation primitive/lock and corresponding concurrent mutation tests are in place.
 - PR #721 remains Draft; no main merge, production deployment, or Cloudflare resource mutation. No real Provider credentials were used.
+
+## Dual-ingress architecture alignment (2026-12-06)
+
+The final ProviderAccount architecture has two parallel ingress modes: (1) Provider-official account authorization, using only each Provider's documented OAuth/native authorization protocol; and (2) a user-owned official API Key. Both belong to the same owner-scoped ProviderAccount / CredentialRef / Model Gateway contract and are orchestrated by AgentOS. Neither replaces the other.
+
+**Implementation status must remain precise:**
+- This G0 code slice implements the user-owned `api_key` path for its explicit Provider allowlist. It does not implement OAuth or any generic official-account login flow.
+- Provider-native/OAuth authorization requires a per-Provider support matrix and adapter implementation, including state/PKCE or device-flow validation where applicable, token refresh/expiry/revocation, scope evidence, account binding, and negative tests.
+- A Provider without a documented official account authorization method is `unsupported`; do not simulate browser login or reuse Cookie/session/CLI secrets.
+- API Key permissions and quota belong to the Provider API project; consumer subscriptions, CLI entitlements, Admin API tokens, and API Key access are distinct and must not be conflated.
+- Existing environment-level keys in internal/Cron paths are legacy service execution paths, not user ProviderAccount connections and not a permitted silent fallback for user-scoped calls.
+
+The canonical object model, security boundaries, and acceptance criteria are defined in [PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md](./PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md). G0 remains OPEN until both supported ingress modes have their required implementation and evidence; API Key-only tests do not close the official-account authorization gap.
