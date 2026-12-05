@@ -15,7 +15,7 @@ test('CEGRESS-001: credential-bearing provider, maps, connectors and task-monito
   const checks = [
     ['model provider transport', between('async function modelProviderFetch(', '\nasync function getGroqModel(')],
     ['Amap REST key', between('function cAmapKit(env)', '\nasync function md5Hex(')],
-    ['Tencent signed map URL', between('function cTencentKit(env)', '\nconst TX_DOWN')],
+    ['Tencent signed map URL', between('function cTencentKit(env)', '\nasync function cMapKit(env)')],
     ['Baidu MCP key query', between('async function bdMcpSession(ak)', '\nasync function bdMcpSearch(')],
     ['Baidu diagnostics key query', between('async function baiduDiag(env', '\nconst baiduDiagCache')],
     ['static map API keys', between('async function placeStaticMap(', '\n// ---------- v65')],
