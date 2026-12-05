@@ -29,6 +29,17 @@ test('EGRESS-012: Cloudflare egress verification is GET-only and cannot mutate a
   assert.match(workflow, /teamnet\/virtual_networks/);
   assert.match(workflow, /teamnet\/routes/);
   assert.match(workflow, /connectivity\/directory\/services/);
+  assert.match(workflow, /\("ALL_TUNNELS", "\/tunnels\?per_page=1000&page=1"\)/);
+  assert.match(workflow, /\("MESH_NODES", "\/warp_connector\?per_page=1000&page=1"\)/);
+  assert.match(workflow, /\("WAN_ONRAMPS", "\/magic\/cloud\/onramps"\)/);
+  assert.match(workflow, /\("MAGIC_SITES", "\/magic\/sites"\)/);
+  assert.match(workflow, /\("MAGIC_IPSEC_TUNNELS", "\/magic\/ipsec_tunnels"\)/);
+  assert.match(workflow, /\("MAGIC_ROUTES", "\/magic\/routes"\)/);
+  assert.match(workflow, /MAGIC_SITE_WAN_SUMMARY/);
+  assert.match(workflow, /TUNNEL_TYPE_COUNTS/);
+  assert.match(workflow, /ALL_TUNNELS_ACTIVE_COUNT/);
+  assert.match(workflow, /MESH_NODES_ACTIVE_COUNT/);
+  assert.match(workflow, /WAN_ONRAMPS_ACTIVE_COUNT/);
   assert.match(workflow, /DIAGNOSTIC_MODE=READ_ONLY_GET_ONLY/);
   assert.doesNotMatch(workflow, /print\([^)]*token/i);
 });
