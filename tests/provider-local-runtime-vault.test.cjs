@@ -311,3 +311,29 @@ test('PLR-VAULT-013: concurrent writes for different accounts cannot overwrite e
   second.close();
   reopened.close();
 });
+
+test('PLR-VAULT-014: dead same-host lock owner is recovered without deleting an active foreign-host lock', async t => {
+  const directory = await fixture(t);
+  const vault = await new ProviderLocalVault(directory).unlock(passphrase);
+  const hostId = await vault.getOrCreateHostId();
+  const lockPath = path.join(directory, '.provider-vault-write.lock');
+  await fs.writeFile(lockPath, JSON.stringify({
+    pid: 2147483647, host_id: hostId, host_name: os.hostname(),
+    token: 'stale-lock-token', created_at: new Date(0).toISOString()
+  }), { mode: 0o600 });
+  let ran = false;
+  await vault.withVaultLock(async () => { ran = true; });
+  assert.equal(ran, true);
+  await assert.rejects(fs.stat(lockPath), error => error.code === 'ENOENT');
+
+  await fs.writeFile(lockPath, JSON.stringify({
+    pid: process.pid, host_id: hostId, host_name: 'different-host',
+    token: 'foreign-lock-token', created_at: new Date().toISOString()
+  }), { mode: 0o600 });
+  await assert.rejects(
+    vault.withVaultLock(async () => {}, { timeoutMs: 100, pollMs: 10 }),
+    error => error.code === 'LOCAL_VAULT_WRITE_LOCK_TIMEOUT'
+  );
+  await fs.unlink(lockPath);
+  vault.close();
+});
