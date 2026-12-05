@@ -611,3 +611,15 @@ Connection-time DNS rebinding and Gateway/VPC egress enforcement still require e
 - This closes a local outbound-adapter method/body/credential-header bypass class only. It does not resolve connection-time DNS rebinding, create or prove Gateway/VPC enforcement, or close isolated Worker runtime L3. Screenshot execution remains fail-closed.
 
 **Workbench hard-constraint item 3 remains OPEN.** No deployment, Cloudflare mutation, dependency/browser installation or production operation occurred. Keep PR #399 Draft and unmerged.
+
+
+## 2026-12-05 13:34 +08 — latest EGRESS boundary regression evidence
+
+- The shared EGRESS adapter's final local guard now enforces URL target validation, GET-only semantics, no request body, and rejection of caller-supplied authorization/cookie/API-key headers before the VPC binding is invoked. Manual redirects remain mandatory; no global fetch fallback exists.
+- EGRESS-012 covers unsafe schemes/hosts/credentials, POST/body, Authorization and Cookie headers; rejected requests must cause zero EGRESS calls.
+- Exact tested code/test SHA: `2c603797872dce6e98ec92b399cb8acd75cd6540`.
+- L1 [Run 47484252437](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47484252437): **987/987 PASS, 0 failed, 0 skipped**. L2: NOT_REQUIRED. L3/L4: SKIPPED, not PASS.
+- Commits after the tested SHA are documentation-only; confirm with the branch compare before reusing this evidence.
+- Cloudflare read-only diagnosis [Run 47483775590](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47483775590) confirms seven API reads return HTTP 200, but also confirms no Worker EGRESS binding and empty Gateway/network/route/service inventories. Read permission is not egress configuration or runtime enforcement.
+
+**Item 3 remains OPEN.** Remaining proof gates are connection-time DNS rebinding prevention and Gateway/VPC egress enforcement, independent screenshot-provider fetch assurance, and real isolated Worker runtime bypass evidence. PR #399 stays Draft/unmerged; no deployment or Cloudflare mutation occurred.
