@@ -4007,6 +4007,19 @@ async function providerAccountsEndpoint(request, env, url) {
 
 
 // ===== Unified Provider Model Gateway, AI Team and Audit =====
+// Provider auth is deliberately explicit: only vendor-supported API-key auth is enabled in this slice.
+// OAuth, subscription sessions and CLI tokens stay unsupported until each vendor documents a supported flow.
+const PROVIDER_AUTH_ADAPTERS = Object.freeze({
+  openai: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
+  anthropic: { auth_mode: "api_key", auth_header: "x-api-key", verification_path: "/models?limit=1", protocol: "anthropic" },
+  google: { auth_mode: "api_key", auth_header: "x-goog-api-key", verification_path: "/models", protocol: "google" },
+  openrouter: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
+  groq: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
+  nvidia: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
+  deepseek: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
+  mistral: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
+  xai: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" }
+});
 const PROVIDER_MODEL_ENDPOINTS = {
   openai:{base:"https://api.openai.com/v1",kind:"openai"}, openrouter:{base:"https://openrouter.ai/api/v1",kind:"openai"},
   groq:{base:"https://api.groq.com/openai/v1",kind:"openai"}, nvidia:{base:"https://integrate.api.nvidia.com/v1",kind:"openai"},
@@ -4037,15 +4050,15 @@ async function providerJson(url,init,timeout=20000){
   if(!data||typeof data!=="object")throw new Error("PROVIDER_RESPONSE_INVALID");return data;
 }
 async function providerVerifyAccount(env,user,id){
-  const record=await providerOwnedRecord(env,user,id),cfg=record&&PROVIDER_MODEL_ENDPOINTS[record.provider];
+  const record=await providerOwnedRecord(env,user,id),cfg=record&&PROVIDER_MODEL_ENDPOINTS[record.provider],adapter=record&&PROVIDER_AUTH_ADAPTERS[record.provider];
   if(!record||record.status==="revoked")return{ok:false,status:404,code:"ACCOUNT_NOT_FOUND"};
-  if(!cfg)return{ok:false,status:400,code:"PROVIDER_VERIFICATION_UNSUPPORTED"};
+  if(!cfg||!adapter||record.auth_mode!==adapter.auth_mode)return{ok:false,status:400,code:"PROVIDER_VERIFICATION_UNSUPPORTED"};
   let key;try{const sealed=await env.KV.get(providerCredentialStorageKey(user,id));if(!sealed)throw Error();key=await providerCredentialOpen(env,{user,account_id:id,provider:record.provider},sealed);}catch{return{ok:false,status:503,code:"CREDENTIAL_UNAVAILABLE"};}
   try{
     let models=[];
-    if(cfg.kind==="anthropic"){const x=await providerJson(cfg.base+"/models?limit=1",{headers:providerHeaders(record.provider,key)});models=(x.data||[]).map(v=>v.id).filter(Boolean);}
-    else if(cfg.kind==="google"){const x=await providerJson(cfg.base+"/models",{headers:providerHeaders(record.provider,key)});models=(x.models||[]).map(v=>String(v.name||"").replace(/^models\//,"")).filter(Boolean);}
-    else{const x=await providerJson(cfg.base+"/models",{headers:providerHeaders(record.provider,key)});models=(x.data||[]).map(v=>v.id).filter(Boolean);}
+    if(cfg.kind==="anthropic"){const x=await providerJson(cfg.base+adapter.verification_path,{headers:providerHeaders(record.provider,key)});models=(x.data||[]).map(v=>v.id).filter(Boolean);}
+    else if(cfg.kind==="google"){const x=await providerJson(cfg.base+adapter.verification_path,{headers:providerHeaders(record.provider,key)});models=(x.models||[]).map(v=>String(v.name||"").replace(/^models\//,"")).filter(Boolean);}
+    else{const x=await providerJson(cfg.base+adapter.verification_path,{headers:providerHeaders(record.provider,key)});models=(x.data||[]).map(v=>v.id).filter(Boolean);}
     if(!models.length)return{ok:false,status:502,code:"PROVIDER_NO_MODELS"};
     const now=new Date().toISOString();
     if(record.auth_grant && record.auth_grant.expires_at && Date.parse(record.auth_grant.expires_at)<=Date.now())return{ok:false,status:403,code:"ACCOUNT_GRANT_EXPIRED"};
@@ -12039,6 +12052,9 @@ async function handle(request, env, ctx) {
       const body = await request.json().catch(() => ({}));
       const user = await userFromReq(request, env, url, String(body.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const routeAuth = await providerAccountRouteContext(request, env, url, body);
+      if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code, msg: "代码补全必须绑定当前登录用户已验证的 ProviderAccount；未调用环境级共享密钥。" }, routeAuth.status);
+      if (!String(body.provider_model || body.model || "").trim()) return json({ ok: false, code: "PROVIDER_MODEL_REQUIRED" }, 400);
       const result = await codeCompleteSuggestion(env, user, body);
       return json(result, result.ok ? 200 : (result.status || 400));
     }
@@ -12087,7 +12103,10 @@ async function handle(request, env, ctx) {
       const b = await request.json().catch(() => ({}));
       const user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      const r = await codeChatEntry(env, user, String(b.text == null ? (b.prompt || "") : b.text), b.history, { inCode: true, forced: b.code_mode === true, project: String(b.code_project || ""), ui: b.code_mode === true, task_id: b.task_id, parent_task_id: b.parent_task_id });
+      const routeAuth = await providerAccountRouteContext(request, env, url, b);
+      if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code, msg: "代码助手必须绑定当前登录用户已验证的 ProviderAccount；未调用环境级共享密钥。" }, routeAuth.status);
+      if (!String(b.provider_model || b.model || "").trim()) return json({ ok: false, code: "PROVIDER_MODEL_REQUIRED" }, 400);
+      const r = await codeChatEntry(env, user, String(b.text == null ? (b.prompt || "") : b.text), b.history, { inCode: true, forced: b.code_mode === true, project: String(b.code_project || ""), ui: b.code_mode === true, task_id: b.task_id, parent_task_id: b.parent_task_id, provider_account_id: routeAuth.accountId, provider_model: String(b.provider_model || b.model || ""), fallback_account_ids: Array.isArray(b.fallback_account_ids) ? b.fallback_account_ids.slice(0, 3) : [] });
       return json(r, r.ok ? 200 : 502);
     }
     if (path === "/api/code/file" && request.method === "GET") {
