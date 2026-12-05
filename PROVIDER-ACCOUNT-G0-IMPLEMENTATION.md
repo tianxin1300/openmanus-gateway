@@ -36,7 +36,7 @@ Required Worker configuration (not applied to production by this branch):
 
 **Implementation PR:** #721 (Draft, stacked on #679)  
 **Code branch:** feat/provider-g0-gateway-guard-20261206  
-**Latest code/test SHA:** dcbd7cbe2c266ec9e834e748a4fe54647c84302e (test-project Run `47562859335`). Documentation-only commits follow this code/test SHA.  
+**Latest code/test SHA:** `0728d6e13e2e70d5b582d6d9bfb3e23dd92ecd6a` (test-project Run `47563705050`). Documentation-only commits follow this code/test SHA.  
 **Acceptance:** OPEN; do not merge to main or deploy.
 
 - Added explicit provider auth adapter metadata for the nine currently supported providers. This batch enables only official API-key authentication: OpenAI/OpenRouter/Groq/NVIDIA/DeepSeek/Mistral/xAI use Bearer auth; Anthropic uses x-api-key plus anthropic-version; Google uses x-goog-api-key. Each adapter declares its provider model-list verification path and protocol family.
@@ -90,9 +90,10 @@ Required Worker configuration (not applied to production by this branch):
 
 ## Targeted test coverage
 
-- PACC-G0-001..028: AES-GCM/AAD, keyring failures/rotation, plaintext non-disclosure, server-owned identity, Bearer-only auth, cross-user isolation, persistence failures, revocation ordering, unverified/expired account denial, weak key rejection, orphan cleanup reporting, account cap, service-binding ownership/model verification/revocation, Feishu/Cron binding context, automation-token scope and Cron request-level binding override denial.
+- PACC-G0-001..028 and PACC-G0-030..032: AES-GCM/AAD, keyring failures/rotation, plaintext non-disclosure, server-owned identity, Bearer-only auth, cross-user isolation, persistence failures, revocation ordering, unverified/expired account denial, weak key rejection, orphan cleanup reporting, account cap, service-binding ownership/model verification/revocation, Feishu/Cron binding context, automation-token scope and Cron request-level binding override denial; also expiry-before-network and revoked-grant terminal-state guards.
 - PACC-G1-001..027: provider verification success/failure, verified-model allowlist, account-aware model invocation and audit/cost, cross-user invocation denial, three-provider Planner/Executor/Reviewer handoffs, bounded same-user fallback, image/transcription environment-key bypass denial and shared HF TTS fallback removal.
-- DIFY-BOUNDARY-014: Dify/n8n tool service cannot enter Model Gateway; Connector routes remain authenticated-user scoped.
+- DIFY-BOUNDARY-014/015: Dify/n8n tool service cannot enter Model Gateway directly or through `/api/translate`; Connector routes remain authenticated-user scoped.
+- PACC-UI-001..007: mobile settings UI for account creation, official verification, service binding, secret clearing, optional local expiry, credential rotation/re-verification and persistent outcome messages.
 - Tests use mocked KV and mocked provider HTTP responses. They do not prove live provider credentials, production secret wiring, real provider pricing, OAuth consent, or Cloudflare consistency/quotas.
 
 ## Explicitly unclosed acceptance items
@@ -104,7 +105,17 @@ Required Worker configuration (not applied to production by this branch):
 5. Atomic account quota reservations, durable monetary budgets, provider pricing source maintenance and account-level billing reconciliation.
 6. Durable AI Team task state, queue, cancellation, pause/resume, retries, approvals, recovery and parallelism.
 7. Cryptographically verifiable audit chain and integration with existing Audit Core/UEAP schema, retention and export authorization.
-8. User-facing account/authorization/Team/audit/service-binding UI and mobile-first lifecycle UX.
+8. Account and Feishu/Cron service-binding UI is partially implemented for API-key accounts; remaining UI gaps include OAuth/authorization lifecycle, AI Team task governance, audit views and real iPhone/iPad visual acceptance.
 9. Real provider smoke tests and deployment/secret validation at a separately authorized stage.
 
 Until these are implemented and independently evidenced, **ProviderAccount G0, Model Gateway G1, AI Team G1 and unified audit are not fully accepted**. Workbench hard-constraint item 3 remains independent and OPEN.
+
+
+## G0 second-batch lifecycle delta — exact validation
+
+- Tested code/test SHA: \`0728d6e13e2e70d5b582d6d9bfb3e23dd92ecd6a\`; test-project Run \`47563705050\`.
+- L1 **885/885 PASS**, 0 fail / 0 skipped; Secret Canary PASS. L2 NOT REQUIRED. L3 GitHub lifecycle and Workbench merge transaction PASS; temporary refs cleaned and main SHA unchanged. L4 SKIPPED.
+- Account settings now expose optional local expiry and credential rotation. Rotation clears the old verified model allowlist and re-verifies the new key; failed verification leaves the account unusable.
+- Expired grants are rejected before Provider verification network calls. Revoked grants cannot be reactivated through verify/rotate even if metadata status is inconsistent.
+- PACC-G0-030..032 and PACC-UI-006..007 cover these additions. Mocked Provider responses only; no real user credentials were used.
+- G0 remains OPEN. OAuth, provider-side scope/entitlement/revocation introspection, Dify end-user delegation, image/audio adapters, real Provider/Feishu/Cron smoke, and real-device UI acceptance remain outstanding.

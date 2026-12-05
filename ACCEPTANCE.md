@@ -2039,7 +2039,7 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 
 - **认知 ID：** COG-PROVIDER-ACCOUNT-TEAM-20261206-001
 - **整改 ID：** REM-PROVIDER-ACCOUNT-TEAM-20261206-001
-- **状态：** COGNITION_SYNCED / IMPLEMENTATION_NOT_STARTED（本条只定义产品和验收边界；代码状态须按当前 SHA 另行核实）。
+- **状态：** COGNITION_SYNCED / PARTIAL_IMPLEMENTATION / ACCEPTANCE_OPEN（产品和验收边界已定义；ProviderAccount API Key 与 Model Gateway 有隔离分支实现，但 OAuth/订阅、媒体适配器、真实 Provider 验证和 AI Team 完整协作尚未核销）。
 - **产品定义：** 用户绑定自己有权使用的不同品牌 AI 平台账户，聚合体在用户授权、Provider 条款和账户额度边界内调度不同品牌模型/Agent/Runtime，完成规划、执行、交接、互审、纠错和交付。多模型 API 路由不是账户接入的替代品，也不是多 Agent 团队协作的验收证据。
 - **统一对象：** Provider、ProviderAccount、AuthGrant、CredentialRef、Model、Agent、Runtime；账户归属由服务端认证身份确定，客户端 user_id/account_id 不具备身份效力。
 - **授权边界：** 分别支持并验证供应商正式提供的 OAuth/API、API Key、官方 CLI/订阅认证及本地 Runtime；网页订阅不自动等于 API 权限。禁止抓取 Cookie/网页会话、密码复用和绕过访问控制。秘密只存受控凭据系统，事件只记录非秘密引用。加密密钥缺失、密文损坏、密钥版本未知或解密失败必须 fail-closed，验证不存在明文 fallback；不得直接复用 Feishu fsUSeal() 的可选加密实现。
@@ -2063,3 +2063,21 @@ Implemented in the isolated feature branch:
 - Three-provider Planner/Executor/Reviewer synchronous handoff and user-scoped account/model/task audit events.
 
 Not accepted yet: provider OAuth/refresh/provider-side revocation, provider scope introspection, complete migration of every internal model path, race-safe aggregate quota/billing, durable Team task queue/recovery/cancel/approval, cryptographic audit ledger/Audit Core integration, UI, and live provider/production validation. This implementation slice does not close the overall G0/G1 acceptance contract.
+
+
+## 2026-12-06 — ProviderAccount G0 第二批生命周期整改增量
+
+- **已验收代码/测试 SHA：** \`0728d6e13e2e70d5b582d6d9bfb3e23dd92ecd6a\`
+- **test-project Run：** \`47563705050\`
+- **L1：** **885/885 PASS**，0 fail / 0 skipped；Secret Canary PASS。
+- **L2：** NOT REQUIRED（按本次变更影响计划）。
+- **L3：** PASS。GitHub branch/PR lifecycle 与 Workbench merge transaction 通过；临时资源已清理，main SHA 未变化，CAS 冲突保护通过。
+- **L4：** SKIPPED。没有浏览器/iPhone/iPad 设备矩阵或隔离 Pages Preview，不能把 Node UI 契约测试当成真实设备验收。
+- **本轮代码缺口与整改：**
+  - 账户设置页增加密钥轮换操作，调用现有 \`POST /api/provider-accounts/:id/rotate\`；轮换后旧模型 allowlist 清空，自动重新调用 Provider 验证，失败时保持未验证并拒绝模型调用。
+  - 新增可选本地授权截止时间输入。该时间仅由聚合体本地执行，不代表 Provider 官方 token expiry、scope 或订阅权益 introspection。
+  - 过期 grant 在 Provider 验证的任何出站 HTTP 请求前被拒绝，避免已过期账户仍触发验证网络请求。
+  - revoked grant 是终态；即使账户元数据的 status 字段异常回退，verify/rotate 也不能重新激活 revoked grant。
+  - 轮换结果在刷新账户列表后仍保留可见；账户列表显示本地截止时间。
+- **新增测试：** PACC-G0-030/031/032、PACC-UI-006/007。此前 PACC-UI-006 一次失败是断言仍检查旧状态文案；查看完整日志后确认实现已调整为刷新后显示结果，修正过时断言。当前 SHA 的 885 项 L1 全部通过。
+- **仍未完成：** OAuth/refresh/provider-side revoke 与 scope/订阅权益核实；Dify 最终用户授权委派；Provider 图像生成/转写适配器；真实 Provider 凭据 smoke；Feishu/Cron 真实运行；iPhone/iPad UI 验收。PR #721 保持 Draft，不合并、不部署。
