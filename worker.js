@@ -4081,27 +4081,12 @@ async function providerAccountsEndpoint(request, env, url) {
     return json({ ok: true, account: providerAccountView(record) }, 201);
   }
   const match = /^\/api\/provider-accounts\/([a-f0-9]{32})(?:\/(verify|rotate|chat\/completions))?$/.exec(url.pathname);
-  if (match && request.method === "POST" && match[2] === "rotate") { let body; try { body = await request.json(); } catch { return json({ ok: false, code: "INVALID_JSON" }, 400); } const result = await providerCredentialRotate(env, user, match[1], body || {}); return json(result, result.ok ? 200 : (result.status || 502)); }
-  if (match && request.method === "POST" && match[2] === "verify") { const result = await providerVerifyAccount(env, user, match[1]); return json(result, result.ok ? 200 : (result.status || 502)); }
+  if (match && request.method === "POST" && match[2] === "rotate") { let body; try { body = await request.json(); } catch { return json({ ok: false, code: "INVALID_JSON" }, 400); } const result = await providerAccountMutationDispatch(env, user, match[1], "rotate", body || {}); return json(result, result.ok ? 200 : (result.status || 502)); }
+  if (match && request.method === "POST" && match[2] === "verify") { const result = await providerAccountMutationDispatch(env, user, match[1], "verify"); return json(result, result.ok ? 200 : (result.status || 502)); }
   if (match && request.method === "POST" && match[2] === "chat/completions") { let body; try { body = await request.json(); } catch { return json({ ok: false, code: "INVALID_JSON" }, 400); } const result = await providerAccountChat(env, user, match[1], body || {}); return json(result, result.ok ? 200 : (result.status || 502)); }
   if (request.method === "DELETE" && match && !match[2]) {
-    const accountId = match[1], metaKey = providerAccountPrefix(user) + accountId;
-    let record;
-    try { const raw = await env.KV.get(metaKey, "json"); record = typeof raw === "string" ? JSON.parse(raw) : raw; }
-    catch { return json({ ok: false, code: "ACCOUNT_READ_FAILED", msg: "账户状态暂时无法确认" }, 503); }
-    if (!record) return json({ ok: false, code: "ACCOUNT_NOT_FOUND", msg: "账户不存在" }, 404);
-    if (record.status !== "revoked") {
-      const now = new Date().toISOString();
-      const revoked = { ...record, status: "revoked", updated_at: now, auth_grant: { ...(record.auth_grant || {}), status: "revoked", revoked_at: now } };
-      try { await env.KV.put(metaKey, JSON.stringify(revoked)); }
-      catch { return json({ ok: false, code: "REVOCATION_PERSIST_FAILED", msg: "撤销状态未能持久化；凭据未删除" }, 503); }
-      try { await providerAuditAppend(env, user, { event_type: "provider_account.revoked", account_id: accountId, provider: record.provider, auth_mode: record.auth_mode }); }
-      catch { return json({ ok: false, code: "REVOCATION_AUDIT_PERSIST_FAILED", msg: "账户已本地撤销，但审计写入失败；凭据保留且调用仍被拒绝" }, 503); }
-      record = revoked;
-    }
-    try { await env.KV.delete(providerCredentialStorageKey(user, accountId)); }
-    catch { return json({ ok: false, code: "CREDENTIAL_DELETE_FAILED", msg: "账户已标记撤销，但凭据清理失败；后续调用必须拒绝" }, 503); }
-    return json({ ok: true, revoked: true, account: providerAccountView(record) });
+    const result = await providerAccountMutationDispatch(env, user, match[1], "revoke");
+    return json(result, result.ok ? 200 : (result.status || 503));
   }
   return json({ ok: false, code: "NOT_FOUND", msg: "账户接口不存在" }, 404);
 }
@@ -4150,6 +4135,24 @@ async function providerJson(url,init,timeout=20000){
   if(!r.ok)throw Object.assign(new Error("PROVIDER_HTTP_"+r.status),{status:r.status});
   if(!data||typeof data!=="object")throw new Error("PROVIDER_RESPONSE_INVALID");return data;
 }
+async function providerAccountMutationDispatch(env,user,id,operation,payload={}) {
+  if (!env || !env.PROVIDER_ACCOUNT_MUTATIONS || typeof env.PROVIDER_ACCOUNT_MUTATIONS.idFromName !== "function" || typeof env.PROVIDER_ACCOUNT_MUTATIONS.get !== "function") return {ok:false,status:503,code:"PROVIDER_ACCOUNT_MUTATION_COORDINATOR_UNAVAILABLE"};
+  if (typeof user !== "string" || !user.trim() || user.length>256 || !PROVIDER_ACCOUNT_ID_RE.test(String(id||""))) return {ok:false,status:400,code:"PROVIDER_ACCOUNT_MUTATION_CONTEXT_INVALID"};
+  try {
+    const name="provider-account:"+encodeURIComponent(user)+":"+id;
+    const stub=env.PROVIDER_ACCOUNT_MUTATIONS.get(env.PROVIDER_ACCOUNT_MUTATIONS.idFromName(name));
+    const response=await stub.fetch("https://provider-account-mutations/mutate",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({user,account_id:id,operation,payload})});
+    const result=await response.json().catch(()=>null);
+    if(!result||typeof result!=="object")return{ok:false,status:503,code:"PROVIDER_ACCOUNT_MUTATION_RESPONSE_INVALID"};
+    return {...result,status:result.status||response.status};
+  } catch { return {ok:false,status:503,code:"PROVIDER_ACCOUNT_MUTATION_COORDINATOR_FAILED"}; }
+}
+async function providerAccountMutationExecute(env,user,id,operation,payload={}) {
+  if(operation==="verify")return providerVerifyAccount(env,user,id);
+  if(operation==="rotate")return providerCredentialRotate(env,user,id,payload);
+  if(operation==="revoke")return providerAccountRevoke(env,user,id);
+  return {ok:false,status:400,code:"PROVIDER_ACCOUNT_MUTATION_UNSUPPORTED"};
+}
 async function providerVerifyAccount(env,user,id){
   const record=await providerOwnedRecord(env,user,id),cfg=record&&PROVIDER_MODEL_ENDPOINTS[record.provider],adapter=record&&PROVIDER_AUTH_ADAPTERS[record.provider];
   if(!record||record.status==="revoked"||(record.auth_grant&&record.auth_grant.status==="revoked"))return{ok:false,status:404,code:"ACCOUNT_NOT_FOUND"};
@@ -4175,6 +4178,21 @@ async function providerVerifyAccount(env,user,id){
     catch{await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(record));return{ok:false,status:503,code:"VERIFICATION_AUDIT_PERSIST_FAILED"};}
     return{ok:true,account:providerAccountView(verified),models:models.slice(0,100)};
   }catch(e){await providerAuditAppend(env,user,{event_type:"provider_account.verification_failed",account_id:id,provider:record.provider,error_code:String(e.message||"VERIFY_FAILED").slice(0,80)}).catch(()=>{});return{ok:false,status:502,code:String(e.message||"VERIFY_FAILED").slice(0,80)};}
+}
+async function providerAccountRevoke(env,user,id){
+  const metaKey=providerAccountPrefix(user)+id; let record;
+  try { const raw=await env.KV.get(metaKey,"json"); record=typeof raw==="string"?JSON.parse(raw):raw; }
+  catch { return {ok:false,status:503,code:"ACCOUNT_READ_FAILED"}; }
+  if(!record)return {ok:false,status:404,code:"ACCOUNT_NOT_FOUND"};
+  if(record.status!=="revoked"){
+    const now=new Date().toISOString();
+    const revoked={...record,status:"revoked",updated_at:now,auth_grant:{...(record.auth_grant||{}),status:"revoked",revoked_at:now}};
+    try { await env.KV.put(metaKey,JSON.stringify(revoked)); } catch { return {ok:false,status:503,code:"REVOCATION_PERSIST_FAILED"}; }
+    try { await providerAuditAppend(env,user,{event_type:"provider_account.revoked",account_id:id,provider:record.provider,auth_mode:record.auth_mode}); } catch { return {ok:false,status:503,code:"REVOCATION_AUDIT_PERSIST_FAILED"}; }
+    record=revoked;
+  }
+  try { await env.KV.delete(providerCredentialStorageKey(user,id)); } catch { return {ok:false,status:503,code:"CREDENTIAL_DELETE_FAILED"}; }
+  return {ok:true,status:200,revoked:true,account:providerAccountView(record)};
 }
 async function providerCredentialRotate(env,user,id,input){
   const record=await providerOwnedRecord(env,user,id);
@@ -13051,4 +13069,17 @@ export class CodeRunnerDO {
   }
 }
 
+export class ProviderAccountMutationDO {
+  constructor(state,env){this.state=state;this.env=env||{};this.tail=Promise.resolve();}
+  async fetch(request){
+    if(request.method!=="POST"||new URL(request.url).pathname!=="/mutate") return new Response(JSON.stringify({ok:false,status:404,code:"MUTATION_ROUTE_NOT_FOUND"}),{status:404,headers:{"content-type":"application/json"}});
+    let body;try{body=await request.json();}catch{body=null;}
+    if(!body||typeof body!=="object"||Array.isArray(body)||typeof body.user!=="string"||!body.user.trim()||body.user.length>256||!PROVIDER_ACCOUNT_ID_RE.test(String(body.account_id||""))||!["verify","rotate","revoke"].includes(body.operation)||(body.operation==="rotate"&&(!body.payload||typeof body.payload!=="object"||Array.isArray(body.payload)))) return new Response(JSON.stringify({ok:false,status:400,code:"MUTATION_INPUT_INVALID"}),{status:400,headers:{"content-type":"application/json"}});
+    const run=this.tail.then(()=>providerAccountMutationExecute(this.env,body.user,body.account_id,body.operation,body.payload||{}));
+    this.tail=run.then(()=>undefined,()=>undefined);
+    let result;try{result=await run;}catch{result={ok:false,status:503,code:"PROVIDER_ACCOUNT_MUTATION_FAILED"};}
+    const status=result.status||(result.ok?200:502);
+    return new Response(JSON.stringify(result),{status,headers:{"content-type":"application/json"}});
+  }
+}
 export default WORKER_DEFAULT;
