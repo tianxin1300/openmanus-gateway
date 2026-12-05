@@ -612,6 +612,49 @@ test('PACC-G0-039: rejected model call never promotes chat capability in AuthGra
   assert.deepEqual(Array.from(record.auth_grant.allowed_operations), ['models:list']);
 });
 
+test('PACC-G0-040: verification cannot overwrite a concurrent account revocation', async () => {
+  const KV = makeKv(), env = envFor(KV);
+  let id = '';
+  const api = load(async () => {
+    const key = api.providerAccountPrefix('user-a') + id;
+    const record = JSON.parse(KV.values.get(key));
+    record.status = 'revoked';
+    record.auth_grant.status = 'revoked';
+    await KV.put(key, JSON.stringify(record));
+    return new Response(JSON.stringify({ data: [{ id: 'gpt-test' }] }), { status: 200 });
+  });
+  const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+  id = created.body.account.account_id;
+  const result = await api.providerVerifyAccount(env, 'user-a', id);
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'ACCOUNT_REVOKED_DURING_VERIFICATION');
+  const record = JSON.parse(KV.values.get(api.providerAccountPrefix('user-a') + id));
+  assert.equal(record.status, 'revoked');
+  assert.equal(record.auth_grant.status, 'revoked');
+  assert.deepEqual(Array.from(record.verified_models || []), []);
+});
+
+test('PACC-G0-041: verification cannot promote a credential replaced during the provider probe', async () => {
+  const KV = makeKv(), env = envFor(KV);
+  let id = '', rotation = null;
+  let api;
+  api = load(async () => {
+    rotation = await api.providerCredentialRotate(env, 'user-a', id, { api_key: 'sk-new-test-123456789012345' });
+    return new Response(JSON.stringify({ data: [{ id: 'gpt-test' }] }), { status: 200 });
+  });
+  const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+  id = created.body.account.account_id;
+  const result = await api.providerVerifyAccount(env, 'user-a', id);
+  assert.equal(rotation.ok, true);
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'ACCOUNT_CHANGED_DURING_VERIFICATION');
+  const record = JSON.parse(KV.values.get(api.providerAccountPrefix('user-a') + id));
+  assert.equal(record.status, 'unverified');
+  assert.equal(record.auth_grant.status, 'registered');
+  assert.deepEqual(Array.from(record.verified_models || []), []);
+  assert.equal(await api.providerCredentialOpen(env, { user: 'user-a', account_id: id, provider: 'openai' }, KV.values.get(api.providerCredentialStorageKey('user-a', id))), 'sk-new-test-123456789012345');
+});
+
 test('PACC-G1-026: Model Gateway and service bindings accept only models returned by the account verification probe', async () => {
   const calls = [];
   const api = load(async (url, init) => {
