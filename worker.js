@@ -9507,7 +9507,9 @@ async function fsResourceGet(env, key) {
   if (!env || !env.KV || !key) return [];
   try {
     const rec = await env.KV.get(key, "json");
-    if (!rec || !Array.isArray(rec.refs) || Date.now() - Number(rec.at || 0) > FS_TASK_TTL) return [];
+    // v1 records were written when missing selected flags defaulted to true.
+    // Never trust their persisted selections after this fail-closed migration.
+    if (!rec || rec.version !== 2 || !Array.isArray(rec.refs) || Date.now() - Number(rec.at || 0) > FS_TASK_TTL) return [];
     return rec.refs.filter((x) => x && typeof x.kind === "string" && typeof x.token === "string" && x.token && x.token.length <= 512).map((x) => ({ ...x, selected: x.selected === true })).slice(-100);
   } catch { return []; }
 }
@@ -9534,7 +9536,7 @@ async function fsResourceRemember(cx, incoming) {
   }
   cx.resourceRefs = refs.slice(-100);
   if (cx.resourceKey && cx.env && cx.env.KV) {
-    try { await cx.env.KV.put(cx.resourceKey, JSON.stringify({ at: Date.now(), refs: cx.resourceRefs }), { expirationTtl: 1860 }); } catch {}
+    try { await cx.env.KV.put(cx.resourceKey, JSON.stringify({ version: 2, at: Date.now(), refs: cx.resourceRefs }), { expirationTtl: 1860 }); } catch {}
   }
 }
 async function fsToolRun(cx, tool, args) {
