@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
+const os = require('node:os');
 const { constants } = require('node:fs');
 const path = require('node:path');
 
@@ -287,7 +288,7 @@ class ProviderLocalVault {
         try {
           const raw = await readPrivateFile(lockPath);
           const owner = JSON.parse(raw || 'null');
-          if (owner && owner.host_id === this.document.host_id &&
+          if (owner && owner.host_id === this.document.host_id && owner.host_name === os.hostname() &&
               Number.isInteger(owner.pid) && owner.pid > 0) {
             try { process.kill(owner.pid, 0); }
             catch (probeError) {
@@ -309,6 +310,7 @@ class ProviderLocalVault {
       await handle.writeFile(JSON.stringify({
         pid: process.pid,
         host_id: this.document.host_id,
+        host_name: os.hostname(),
         token: lockToken,
         created_at: new Date().toISOString()
       }), 'utf8');
