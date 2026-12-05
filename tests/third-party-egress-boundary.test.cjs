@@ -405,7 +405,7 @@ test('EGRESS-022: tenant authContext permits public HTTPS/443 allowlisted host a
   const helper = sliceBetween('function rpEgressAudit(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
   const logs = [];
   const sandbox = { Object, Error, URL, String, Array, Set, console: { log: line => logs.push(JSON.parse(line)) }, rpPrivate: host => host === '127.0.0.1' };
-  vm.runInNewContext(helper + '\nglobalThis.invoke = (env, target, options, authContext) => rpEgressFetch(env, target, options, authContext || { tenantId: 'tenant-a', userId: 'user-a', allowedDomains: ['example.com', 'public.example.com', 'public.example'] });', sandbox);
+  vm.runInNewContext(helper + '\nglobalThis.invoke = (env, target, options, authContext) => rpEgressFetch(env, target, options, authContext || { tenantId: "tenant-a", userId: "user-a", allowedDomains: ["example.com", "public.example.com", "public.example"] });', sandbox);
   let calls = 0;
   const authContext = { tenantId: 'tenant-a', userId: 'user-a', allowedDomains: ['tenant-a.example.com'] };
   const result = await sandbox.invoke({ EGRESS: {
@@ -421,7 +421,7 @@ test('EGRESS-023: private DNS answer is blocked before transport with tenant-sco
   const helper = sliceBetween('function rpEgressAudit(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
   const logs = [];
   const sandbox = { Object, Error, URL, String, Array, Set, console: { log: line => logs.push(JSON.parse(line)) }, rpPrivate: host => String(host).startsWith('10.') };
-  vm.runInNewContext(helper + '\nglobalThis.invoke = (env, target, options, authContext) => rpEgressFetch(env, target, options, authContext || { tenantId: 'tenant-a', userId: 'user-a', allowedDomains: ['example.com', 'public.example.com', 'public.example'] });', sandbox);
+  vm.runInNewContext(helper + '\nglobalThis.invoke = (env, target, options, authContext) => rpEgressFetch(env, target, options, authContext || { tenantId: "tenant-a", userId: "user-a", allowedDomains: ["example.com", "public.example.com", "public.example"] });', sandbox);
   let calls = 0;
   const authContext = { tenantId: 'tenant-a', userId: 'user-a', allowedDomains: ['tenant-a.example.com'] };
   await assert.rejects(() => sandbox.invoke({ EGRESS: {
@@ -436,7 +436,7 @@ test('EGRESS-024: redirect is manually followed hop-by-hop and private DNS on th
   const helper = sliceBetween('function rpEgressAudit(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
   const logs = [];
   const sandbox = { Object, Error, URL, String, Array, Set, console: { log: line => logs.push(JSON.parse(line)) }, rpPrivate: host => String(host).startsWith('10.') };
-  vm.runInNewContext(helper + '\nglobalThis.invoke = (env, target, options, authContext) => rpEgressFetch(env, target, options, authContext || { tenantId: 'tenant-a', userId: 'user-a', allowedDomains: ['example.com', 'public.example.com', 'public.example'] });', sandbox);
+  vm.runInNewContext(helper + '\nglobalThis.invoke = (env, target, options, authContext) => rpEgressFetch(env, target, options, authContext || { tenantId: "tenant-a", userId: "user-a", allowedDomains: ["example.com", "public.example.com", "public.example"] });', sandbox);
   let calls = 0;
   const authContext = { tenantId: 'tenant-a', userId: 'user-a', allowedDomains: ['example.com'] };
   await assert.rejects(() => sandbox.invoke({ EGRESS: {
@@ -454,7 +454,7 @@ test('EGRESS-025: tenant A authContext cannot access tenant B domain; returns 40
   const helper = sliceBetween('function rpEgressAudit(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
   const logs = [];
   const sandbox = { Object, Error, URL, String, Array, Set, console: { log: line => logs.push(JSON.parse(line)) }, rpPrivate: () => false };
-  vm.runInNewContext(helper + '\nglobalThis.invoke = (env, target, options, authContext) => rpEgressFetch(env, target, options, authContext || { tenantId: 'tenant-a', userId: 'user-a', allowedDomains: ['example.com', 'public.example.com', 'public.example'] });', sandbox);
+  vm.runInNewContext(helper + '\nglobalThis.invoke = (env, target, options, authContext) => rpEgressFetch(env, target, options, authContext || { tenantId: "tenant-a", userId: "user-a", allowedDomains: ["example.com", "public.example.com", "public.example"] });', sandbox);
   let dnsCalls = 0, transportCalls = 0;
   const authContextA = { tenantId: 'tenant-a', userId: 'user-a', allowedDomains: ['tenant-a.example.com'] };
   await assert.rejects(() => sandbox.invoke({ EGRESS: {
