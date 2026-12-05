@@ -40,9 +40,9 @@ function makeKv() {
   };
 }
 
-function load() {
+function load(fetchImpl = async () => new Response(JSON.stringify({ data: [{ id: 'test-model' }] }), { status: 200, headers: { 'Content-Type': 'application/json' } })) {
   const sandbox = {
-    crypto: webcrypto, TextEncoder, TextDecoder, Uint8Array, URL, Request, Response,
+    crypto: webcrypto, TextEncoder, TextDecoder, Uint8Array, URL, Request, Response, AbortSignal, fetch: fetchImpl,
     JSON, String, Number, Object, Array, RegExp, Date, Math, Error, Set,
     encodeURIComponent, btoa, atob,
     json: (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }),
@@ -51,7 +51,7 @@ function load() {
       return token === 'token-a' ? 'user-a' : token === 'token-b' ? 'user-b' : null;
     }
   };
-  vm.runInNewContext(helperSource + '\nglobalThis.api = { providerCredentialSeal, providerCredentialOpen, providerAccountPrefix, providerCredentialStorageKey, providerAccountList, providerAccountsEndpoint, providerAccountView, providerCredentialLoad };', sandbox);
+  vm.runInNewContext(helperSource + '\nglobalThis.api = { providerCredentialSeal, providerCredentialOpen, providerAccountPrefix, providerCredentialStorageKey, providerAccountList, providerAccountsEndpoint, providerAccountView, providerCredentialLoad, providerVerifyAccount, providerAccountChat, providerAuditList, aiTeamRun };', sandbox);
   return sandbox.api;
 }
 
@@ -290,4 +290,71 @@ test('PACC-G0-016: actual Worker auth rejects agent-service and cron tokens on P
     req('/api/provider-accounts', 'POST', 'omcron_012345678901234567890123456789', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, url
   ));
   assert.equal(cron.status, 401);
+});
+
+
+test('PACC-G1-001: provider verification activates only after a successful provider probe', async () => {
+  const calls = [];
+  const api = load(async (url, init) => { calls.push({url:String(url),method:init.method}); return new Response(JSON.stringify({data:[{id:'gpt-test'}]}),{status:200}); });
+  const KV=makeKv(),env=envFor(KV),created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
+  const id=created.body.account.account_id;
+  assert.equal((await api.providerCredentialLoad(env,'user-a',id)).ok,false);
+  const verified=await api.providerVerifyAccount(env,'user-a',id);
+  assert.equal(verified.ok,true);assert.equal(verified.account.status,'verified');assert.equal(verified.account.auth_grant.status,'active');
+  assert.equal(verified.account.auth_grant.scope_status,'provider_key_scope_not_introspectable');
+  assert.equal(calls[0].url,'https://api.openai.com/v1/models');
+  assert.equal((await api.providerCredentialLoad(env,'user-a',id)).ok,true);
+  assert.equal((await api.providerAuditList(env,'user-a')).some(e=>e.event_type==='provider_account.verified'),true);
+});
+test('PACC-G1-002: failed provider verification leaves account unverified', async () => {
+  const api=load(async()=>new Response(JSON.stringify({error:'invalid key'}),{status:401}));
+  const KV=makeKv(),env=envFor(KV),created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
+  const id=created.body.account.account_id,result=await api.providerVerifyAccount(env,'user-a',id);
+  assert.equal(result.ok,false);const raw=JSON.parse(KV.values.get(api.providerAccountPrefix('user-a')+id));
+  assert.equal(raw.status,'unverified');assert.equal(raw.auth_grant.status,'registered');
+});
+test('PACC-G1-003: Model Gateway binds owner/task/agent/model, usage and configured cost to append-only audit', async () => {
+  const api=load(async(url,init)=>init.method==='GET'?new Response(JSON.stringify({data:[{id:'gpt-test'}]}),{status:200}):new Response(JSON.stringify({choices:[{message:{content:'model result'}}],usage:{prompt_tokens:10,completion_tokens:20}}),{status:200}));
+  const KV=makeKv(),env=envFor(KV,{PROVIDER_MODEL_PRICING_JSON:JSON.stringify({'gpt-test':{input_per_million:1,output_per_million:2}})});
+  const created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts'))),id=created.body.account.account_id;
+  assert.equal((await api.providerVerifyAccount(env,'user-a',id)).ok,true);
+  const result=await api.providerAccountChat(env,'user-a',id,{task_id:'task-1',agent_id:'executor',model:'gpt-test',messages:[{role:'user',content:'hello'}],max_output_tokens:128,max_cost_usd:0.01});
+  assert.equal(result.ok,true);assert.equal(result.text,'model result');assert.equal(result.cost_usd,0.00005);
+  const events=await api.providerAuditList(env,'user-a');
+  assert.equal(events.some(e=>e.event_type==='model_call.intent'&&e.task_id==='task-1'&&e.agent_id==='executor'&&e.account_id===id),true);
+  assert.equal(events.some(e=>e.event_type==='model_call.completed'&&e.cost_usd===result.cost_usd),true);
+  assert.equal((await api.providerAuditList(env,'user-b')).length,0);
+});
+test('PACC-G1-004: cross-user model invocation is denied before provider call', async () => {
+  let calls=0;const api=load(async()=>{calls++;return new Response('{}',{status:200});});
+  const KV=makeKv(),env=envFor(KV),created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts'))),id=created.body.account.account_id;
+  await api.providerVerifyAccount(env,'user-a',id);
+  const result=await api.providerAccountChat(env,'user-b',id,{task_id:'task',agent_id:'executor',model:'m',messages:[{role:'user',content:'hello'}]});
+  assert.equal(result.ok,false);assert.equal(result.code,'ACCOUNT_NOT_VERIFIED_OR_REVOKED');assert.equal(calls,1);
+});
+test('PACC-G1-005: AI Team performs real Planner/Executor/Reviewer provider handoffs and records task audit', async () => {
+  const api=load(async(url,init)=>{const u=String(url);if(init.method==='GET'){if(u.includes('generativelanguage.googleapis.com'))return new Response(JSON.stringify({models:[{name:'models/gemini-test'}]}),{status:200});return new Response(JSON.stringify({data:[{id:'team-model'}]}),{status:200});}
+    if(u.includes('generativelanguage.googleapis.com'))return new Response(JSON.stringify({candidates:[{content:{parts:[{text:'PASS Google role'}]}}]}),{status:200});
+    if(u.includes('anthropic.com'))return new Response(JSON.stringify({content:[{type:'text',text:'PASS Anthropic role'}]}),{status:200});
+    return new Response(JSON.stringify({choices:[{message:{content:'PASS OpenAI role'}}],usage:{prompt_tokens:10,completion_tokens:10}}),{status:200});});
+  const KV=makeKv(),env=envFor(KV),ids=[];
+  for(const provider of ['openai','anthropic','google']){const c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider,api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));ids.push(c.body.account.account_id);assert.equal((await api.providerVerifyAccount(env,'user-a',ids.at(-1))).ok,true);}
+  const result=await api.aiTeamRun(env,'user-a',{task:'Draft a test strategy',acceptance:'Include edge cases and review',roles:{planner:{account_id:ids[0],model:'team-model'},executor:{account_id:ids[1],model:'team-model'},reviewer:{account_id:ids[2],model:'gemini-test'}}});
+  assert.equal(result.ok,true);assert.equal(result.state,'reviewed');assert.match(result.planner.handoff,/PASS OpenAI/);assert.match(result.executor.handoff,/PASS Anthropic/);assert.match(result.reviewer.verdict,/PASS Google/);
+  const events=await api.providerAuditList(env,'user-a');assert.equal(events.some(e=>e.event_type==='ai_team.task.started'&&e.task_id===result.task_id),true);assert.equal(events.some(e=>e.event_type==='ai_team.task.completed'&&e.task_id===result.task_id),true);
+});
+test('PACC-G1-006: AI Team rejects same-provider role accounts and cross-user accounts', async () => {
+  const api=load(),KV=makeKv(),env=envFor(KV),ids=[];
+  for(const provider of ['openai','openai','anthropic']){const c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider,api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));ids.push(c.body.account.account_id);await api.providerVerifyAccount(env,'user-a',ids.at(-1));}
+  const roles={planner:{account_id:ids[0],model:'m'},executor:{account_id:ids[1],model:'m'},reviewer:{account_id:ids[2],model:'m'}};
+  assert.equal((await api.aiTeamRun(env,'user-a',{task:'t',acceptance:'a',roles})).code,'TEAM_REQUIRES_THREE_PROVIDERS');
+  roles.planner.account_id='f'.repeat(32);assert.equal((await api.aiTeamRun(env,'user-b',{task:'t',acceptance:'a',roles})).code,'TEAM_ACCOUNT_NOT_AUTHORIZED');
+});
+test('PACC-G1-007: requested cost guard fails closed without pricing and enforces a configured per-call ceiling', async () => {
+  const api=load(async(url,init)=>init.method==='GET'?new Response(JSON.stringify({data:[{id:'m'}]}),{status:200}):new Response(JSON.stringify({choices:[{message:{content:'ok'}}],usage:{prompt_tokens:10,completion_tokens:100}}),{status:200}));
+  const KV=makeKv(),env=envFor(KV),c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts'))),id=c.body.account.account_id;
+  await api.providerVerifyAccount(env,'user-a',id);
+  const absent=await api.providerAccountChat(env,'user-a',id,{task_id:'t',agent_id:'a',model:'m',messages:[{role:'user',content:'hello'}],max_cost_usd:0.001});assert.equal(absent.code,'COST_GUARD_UNAVAILABLE');
+  env.PROVIDER_MODEL_PRICING_JSON=JSON.stringify({m:{input_per_million:10,output_per_million:100}});
+  const capped=await api.providerAccountChat(env,'user-a',id,{task_id:'t2',agent_id:'a',model:'m',messages:[{role:'user',content:'hello'}],max_output_tokens:4096,max_cost_usd:0.00001});assert.equal(capped.code,'COST_BUDGET_EXCEEDED');
 });
