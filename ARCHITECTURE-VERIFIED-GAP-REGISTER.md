@@ -24,6 +24,8 @@
 | PR #389 Feishu 身份绑定已合并，merge SHA `d9478757eb752efb511f172945d2da39bb0ae8fe` | 一次性绑定码、DO transaction、双向唯一性、并发/过期/重放/解绑/故障 fail-closed；FEISHU-ID-001～009；Run `46986315583` | P0 身份映射底座、AgentOS 入口适配、P5 Trust | 不代表所有外部渠道身份协议已统一；不可把渠道 user 字段当可信身份 |
 | PR #385 工具 Capability 与 Dify 信任边界已合并，merge SHA `48baf5f27e503c0c17d0d221f81226b7070b38c3` | `fsToolPolicyCheck()`、`AGENT_TOOL_CAPABILITIES`、Bearer 身份、参数契约和 Dify adapter 服务端门禁 | P0 Trust 基础、P3 Tool Hub 执行门禁、Workbench 工具执行 | 不代表通用 Tool Hub 生命周期完成；不代表所有工具执行面/嵌套 schema/资源 scope/Runtime 隔离和统一审计全部核销 |
 | Workbench 第 1 项 Manifest/任务清单（PR #367 已合并，详见 Workbench 专项账本） | 任务目标、Manifest、allowed_paths 和相应服务端约束及测试 | Workbench、P0 任务资源边界、UEAP Task Envelope | 不代表所有入口都显式确认资源范围；手动入口 UX 和跨模块 task/correlation 接入仍须按当前代码核对 |
+| PR #333 Secret Canary 基线已合并，merge SHA `5c19f6d7279f2dd24d062d6c6fd6b24e98801923` | main 已有扫描脚本与测试 | P0 秘密泄露防护、P6 证据治理 | 不代表所有日志/事件/Artifact/外部 Provider 输出路径均已完成秘密隔离；Workbench 硬约束第 7 项仍需按全链路标准核销 |
+| Workbench 十项硬约束中已核销的两项（独立账本当前明确为 2/10） | 第 1 项 Manifest（PR #367，merge SHA `c6956564a85342a39775a4b875e5fc25aaee7500`）；第 2 项结构化输出（PR #376，merge SHA `5d75fcc4965e00cfc5814788b4e8a812edd3ae3c`） | Workbench、P0 task/resource contract | 只核销原定义范围；第 3 项工具策略仍未核销，其余 7 项仍按专项账本状态逐项核对 |
 | Workbench 第 2 项结构化输出契约已合并（详见 ACCEPTANCE.md 对应合并记录） | 结构化输出/编辑提案契约及对应测试 | Workbench Agent 执行协议、AgentOS 输出边界、P1 验证流程 | 不代表所有 Agent/模型/工具都遵循统一输出 Schema 或具备独立验证 |
 | Workbench 既有任务生命周期与 task lineage 能力 | `codeTaskRecord/codeTaskLoad`、task_id、父子任务关联、任务事件历史、checkpoint、Manifest、Verification Result、Delivery Evidence 等已存在实现与测试（以当前 main 文件/测试为准） | P0 统一任务身份、P1 Orchestrator、P4 Workflow、Workbench | 不代表 UEAP 已全入口接入；不另建任务存储或重复 task_id 系统 |
 | Workbench 权限/资源隔离和危险操作保护 | CODE_REPOS、owner/user+repo ACL、Manifest/allowed_paths、破坏性审批持久化、部分 KV/DO 隔离与 fail-closed 测试 | P0 Trust、P3 Tool Hub、Workbench | 不代表所有租户/项目/任务/资源访问路径均完成同一策略引擎强制 |
@@ -116,3 +118,11 @@ PR #399 当前查询到的 head 为 `20e33d219768c9140c48728316c03975b9df2120`�
 - 测试：本文不产生新测试通过结论。
 - PR #399：保持 Draft、未合并；Workbench 第三项仍未核销。
 - 下一步执行应从 G0 的实现入口映射开始，优先检查已有 task/actor/Manifest/Capability/Approval/Event 代码，避免重建；先做真实缺口，不从文档直接开新框架。
+
+
+## 2.1 已核销项目的分母校准（防止架构映射误计数）
+
+- Workbench 十项硬约束：权威专项账本明确记录 **2/10 已核销**，分别为第 1 项 Manifest（PR #367）和第 2 项结构化输出（PR #376）；第 3 项工具策略仍未核销。其余项目不能因其他 PR 的相关子能力合并而自动销项。
+- PR #385 虽已合并并通过完整验收，但它是 AgentOS/Tool Capability/Dify trust-boundary 的已实现子集，不是 Workbench 硬约束第 3 项的销项证据。
+- PR #333 Secret Canary 已合并，属于可复用的秘密扫描基线；不能因此将 Workbench 第 7 项或全链路秘密隔离自动标记为完成。
+- AgentOS UCK、Workbench 14/17 项与 Audit Core 另有独立验收记录。本台账当前只引用可从 main 权威记录明确确认的合并成果；其余项目必须逐项从对应账本抽取最新核销结论，不能根据旧快照或 PR 标题推断。
