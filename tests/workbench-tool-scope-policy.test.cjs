@@ -236,7 +236,7 @@ test('TSP-026: public URL guard rejects loopback, private, link-local, and reser
 });
 
 test('TSP-027: read-page redirect to a private host is denied before the redirected request', async () => {
-  const source = sourceBetween('async function readPage(target, env) {', '\n// ---------- v61');
+  const source = sourceBetween('async function readPage(target, env, authContext) {', '\n// ---------- v61');
   const calls = [];
   const sandbox = {
     URL, String, RegExp, RP_MAX: 10000, RP_LOGIN: /please log in/i,
@@ -258,7 +258,7 @@ test('TSP-027: read-page redirect to a private host is denied before the redirec
 });
 
 test('TSP-028: read-page follows only validated public redirects through Gateway egress', async () => {
-  const source = sourceBetween('async function readPage(target, env) {', '\n// ---------- v61');
+  const source = sourceBetween('async function readPage(target, env, authContext) {', '\n// ---------- v61');
   const calls = [];
   const body = 'A'.repeat(360);
   const sandbox = {
