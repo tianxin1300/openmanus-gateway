@@ -16,6 +16,9 @@ class_name = "CodeClaimDO"
 [[durable_objects.bindings]]
 name = "CODE_RUNNER"
 class_name = "CodeRunnerDO"
+[[durable_objects.bindings]]
+name = "PROVIDER_ACCOUNT_MUTATIONS"
+class_name = "ProviderAccountMutationDO"
 
 [[migrations]]
 tag = "code-claims-v1"
@@ -23,6 +26,9 @@ new_sqlite_classes = ["CodeClaimDO"]
 [[migrations]]
 tag = "code-runner-v1"
 new_sqlite_classes = ["CodeRunnerDO"]
+[[migrations]]
+tag = "provider-account-mutations-v1"
+new_sqlite_classes = ["ProviderAccountMutationDO"]
 
 [triggers]
 crons = ["0 0 * * *"]
