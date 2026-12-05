@@ -9,7 +9,7 @@ const { webcrypto } = require('node:crypto');
 
 const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
 const helperStart = worker.indexOf('// ===== ProviderAccount G0:');
-const helperEnd = worker.indexOf('const getKeys =', helperStart);
+const helperEnd = worker.indexOf('function keepMultimodal(', helperStart);
 assert.ok(helperStart >= 0 && helperEnd > helperStart, 'ProviderAccount helper block exists');
 const helperSource = worker.slice(helperStart, helperEnd);
 
