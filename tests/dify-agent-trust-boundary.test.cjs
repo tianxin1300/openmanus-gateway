@@ -152,4 +152,8 @@ test('DIFY-BOUNDARY-014: Dify/n8n service principal remains tool-only and cannot
   const tool = await call(route, env, '/api/agent/tool/search', 'POST', 'service-secret', { query: 'hello' });
   assert.equal(tool.status, 200);
   assert.equal(calls[0].kind, 'search');
+  const connectorService = await resolveUser(new Request('https://gateway.test/api/connectors/run', { method: 'POST', headers: { Authorization: 'Bearer service-secret' }, body: '{}' }), env, new URL('https://gateway.test/api/connectors/run'), '');
+  assert.equal(connectorService, null, 'Dify tool service identity must not impersonate a connector user');
+  const connectorUser = await resolveUser(new Request('https://gateway.test/api/connectors/run', { method: 'POST', headers: { Authorization: 'Bearer account-token' }, body: '{}' }), env, new URL('https://gateway.test/api/connectors/run'), '');
+  assert.equal(connectorUser, 'alice-account', 'connector operations remain scoped to the authenticated user');
 });
