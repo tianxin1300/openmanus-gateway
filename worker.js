@@ -10757,7 +10757,7 @@ function fsToolArgsValidate(tool,args){
   if(extra.length)return{ok:false,reason:"unknown_args",fields:extra.slice(0,12)};
   const missing=schema.required.filter(k=>!Object.prototype.hasOwnProperty.call(args,k));
   if(missing.length)return{ok:false,reason:"required_args_missing",fields:missing};
-  if(schema.anyOf&&!schema.anyOf.some(k=>Object.prototype.hasOwnProperty.call(args,k)))return{ok:false,reason:"required_arg_group_missing",fields:schema.anyOf};
+  if(schema.anyOf&&!schema.anyOf.some(k=>{if(!Object.prototype.hasOwnProperty.call(args,k))return false;const value=args[k];return typeof value==="string"?value.trim().length>0:Array.isArray(value)?value.length>0:value!=null;}))return{ok:false,reason:"required_arg_group_missing",fields:schema.anyOf};
   if(tool.name==="read_drive_file"&&args.file_token&&!Object.prototype.hasOwnProperty.call(args,"type"))return{ok:false,reason:"required_args_missing",fields:["type"]};
   if(tool.name==="my_drive"&&args.file_token&&!Object.prototype.hasOwnProperty.call(args,"type"))return{ok:false,reason:"required_args_missing",fields:["type"]};
   if(tool.name==="todo"){
