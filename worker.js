@@ -4032,10 +4032,14 @@ async function providerVerifyAccount(env,user,id){
     else if(cfg.kind==="google"){const x=await providerJson(cfg.base+"/models",{headers:providerHeaders(record.provider,key)});models=(x.models||[]).map(v=>String(v.name||"").replace(/^models\\//,"")).filter(Boolean);}
     else{const x=await providerJson(cfg.base+"/models",{headers:providerHeaders(record.provider,key)});models=(x.data||[]).map(v=>v.id).filter(Boolean);}
     if(!models.length)return{ok:false,status:502,code:"PROVIDER_NO_MODELS"};
-    const now=new Date().toISOString(),verified={...record,status:"verified",verification_status:"verified",verified_at:now,updated_at:now,
-      verified_capabilities:["models:list","chat:completions"],auth_grant:{...(record.auth_grant||{}),status:"active",activated_at:now,last_verified_at:now,expires_at:null,scope_status:"provider_key_scope_not_introspectable",allowed_operations:["models:list","chat:completions"]}};
+    const now=new Date().toISOString();
+    if(record.auth_grant && record.auth_grant.expires_at && Date.parse(record.auth_grant.expires_at)<=Date.now())return{ok:false,status:403,code:"ACCOUNT_GRANT_EXPIRED"};
+    const verified={...record,status:"verified",verification_status:"verified",verified_at:now,updated_at:now,
+      verified_capabilities:["models:list","chat:completions"],auth_grant:{...(record.auth_grant||{}),status:"active",activated_at:now,last_verified_at:now,scope_status:"provider_key_scope_not_introspectable",allowed_operations:["models:list","chat:completions"]}};
+    const probe=await providerAuditAppend(env,user,{event_type:"provider_account.verification_probe_succeeded",account_id:id,provider:record.provider,auth_mode:record.auth_mode,capabilities:verified.verified_capabilities});
     await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(verified));
-    await providerAuditAppend(env,user,{event_type:"provider_account.verified",account_id:id,provider:record.provider,auth_mode:record.auth_mode,grant_status:"active",capabilities:verified.verified_capabilities});
+    try{await providerAuditAppend(env,user,{event_type:"provider_account.verified",account_id:id,provider:record.provider,auth_mode:record.auth_mode,grant_status:"active",capabilities:verified.verified_capabilities,probe_event_id:probe.event_id});}
+    catch{await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(record));return{ok:false,status:503,code:"VERIFICATION_AUDIT_PERSIST_FAILED"};}
     return{ok:true,account:providerAccountView(verified),models:models.slice(0,100)};
   }catch(e){await providerAuditAppend(env,user,{event_type:"provider_account.verification_failed",account_id:id,provider:record.provider,error_code:String(e.message||"VERIFY_FAILED").slice(0,80)}).catch(()=>{});return{ok:false,status:502,code:String(e.message||"VERIFY_FAILED").slice(0,80)};}
 }
