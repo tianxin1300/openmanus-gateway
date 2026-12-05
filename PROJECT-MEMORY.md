@@ -453,3 +453,11 @@ Orchestrator 必须在同一用户授权账户集合内选择和回退，保留�
 - Exact code/test SHA: `a19da22b008bcf89ef2435d0f2505c61c935d703`; test-project Run `47566344682`: L1 895/895 PASS, 0 failed, 0 skipped; L2 NOT REQUIRED; L3 GitHub lifecycle + Workbench merge transaction PASS; L4 SKIPPED. Main SHA unchanged; disposable branches, PRs and merge refs cleaned.
 - Residual concurrency boundary: this is a post-probe stale-state recheck, not an atomic compare-and-swap. KV does not provide a transactional CAS; a narrow race between the final re-read and metadata write remains. Do not mark ProviderAccount lifecycle concurrency fully accepted until a durable serialized mutation primitive/lock and corresponding concurrent mutation tests are in place.
 - PR #721 remains Draft; no main merge, production deployment, or Cloudflare resource mutation. No real Provider credentials were used.
+
+## 永久产品认知：Provider Account 双接入（2026-12-06）
+
+聚合体允许用户使用自己已有的不同品牌 AI Provider 账户。官方账户授权（仅限 Provider 明确支持的 OAuth/原生授权协议）与用户自有官方 API Key 是**并行、可独立使用**的两种接入方式；不是互相替代。两者统一进入用户隔离的 ProviderAccount / CredentialRef / Model Gateway，由聚合体 AgentOS 统一理解任务、规划、分工、调度、交叉验证、修复和交付。
+
+必须区分目标架构与当前实现：当前 G0/PR #721 代码切片主要实现 API Key 路径，不代表 OAuth/官方账户授权已实现；不能因 API Key 已实现就关闭官方账户授权缺口，也不能为了 OAuth 删除 API Key。网页订阅不等于 API 权益；CLI session、Admin API Token、服务账号密钥也不能冒充普通 API Key 或 OAuth。未获 Provider 官方支持的接入方式必须标记 unsupported，禁止模拟网页登录、抓取 Cookie/session 或逆向私有协议。
+
+权威规范：[PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md](./PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md)。后续所有产品规划、G0/G1 审计、Provider Adapter、Model Gateway、AgentOS、AI Team 与验收账本必须沿用此认知。
