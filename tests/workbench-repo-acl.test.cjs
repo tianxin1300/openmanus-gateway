@@ -330,3 +330,25 @@ test('TSP-058: Workbench write routes preserve helper authorization and policy f
     assert.ok(worker.slice(start, end).includes(status), 'route preserves helper status: ' + path + ' ' + method);
   }
 });
+
+test('TSP-059: read-only branch current, diff and completion paths cannot auto-repair legacy state', () => {
+  const currentStart = worker.indexOf('async function codeWorkbenchBranchCurrent(');
+  const currentEnd = worker.indexOf('\nasync function codeWorkbenchBranchCreateUnlocked(', currentStart + 1);
+  assert.ok(currentStart >= 0 && currentEnd > currentStart);
+  const current = worker.slice(currentStart, currentEnd);
+  assert.ok(current.includes('if (options.readOnly && !codeTaskId(record.task_id))'));
+  assert.ok(current.includes('if (!options.readOnly) await env.KV.delete(key)'));
+  assert.ok(current.includes('if (!options.readOnly && record.preview_request_id'));
+  const diffStart = worker.indexOf('async function codeWorkbenchBranchDiff(');
+  const diffEnd = worker.indexOf('\nasync function codeWorkbenchBranchRejectFileUnlocked(', diffStart + 1);
+  assert.ok(diffStart >= 0 && diffEnd > diffStart);
+  assert.ok(worker.slice(diffStart, diffEnd).includes('codeWorkbenchBranchCurrent(env, user, repo, { readOnly: true })'));
+  const completionStart = worker.indexOf('async function codeCompleteSuggestion(');
+  const completionEnd = worker.indexOf('\nconst codePreferencesKey', completionStart + 1);
+  assert.ok(completionStart >= 0 && completionEnd > completionStart);
+  assert.ok(worker.slice(completionStart, completionEnd).includes('codeWorkbenchBranchCurrent(env, user, repo, { readOnly: true })'));
+  const routeStart = worker.indexOf('if (path === "/api/code/branch/current" && request.method === "GET")');
+  const routeEnd = worker.indexOf('\n    if (path === "/api/code/branch/create"', routeStart + 1);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart);
+  assert.ok(worker.slice(routeStart, routeEnd).includes('codeWorkbenchBranchCurrent(env, user, repo, { readOnly: true })'));
+});
