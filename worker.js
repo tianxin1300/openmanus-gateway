@@ -3962,8 +3962,10 @@ async function providerAccountsEndpoint(request, env, url) {
     }
     return json({ ok: true, account: providerAccountView(record) }, 201);
   }
-  const match = /^\/api\/provider-accounts\/([a-f0-9]{32})$/.exec(url.pathname);
-  if (request.method === "DELETE" && match) {
+  const match = /^\/api\/provider-accounts\/([a-f0-9]{32})(?:\/(verify|chat\/completions))?$/.exec(url.pathname);
+  if (match && request.method === "POST" && match[2] === "verify") { const result = await providerVerifyAccount(env, user, match[1]); return json(result, result.ok ? 200 : (result.status || 502)); }
+  if (match && request.method === "POST" && match[2] === "chat/completions") { let body; try { body = await request.json(); } catch { return json({ ok: false, code: "INVALID_JSON" }, 400); } const result = await providerAccountChat(env, user, match[1], body || {}); return json(result, result.ok ? 200 : (result.status || 502)); }
+  if (request.method === "DELETE" && match && !match[2]) {
     const accountId = match[1], metaKey = providerAccountPrefix(user) + accountId;
     let record;
     try { const raw = await env.KV.get(metaKey, "json"); record = typeof raw === "string" ? JSON.parse(raw) : raw; }
@@ -3981,6 +3983,125 @@ async function providerAccountsEndpoint(request, env, url) {
     return json({ ok: true, revoked: true, account: providerAccountView(record) });
   }
   return json({ ok: false, code: "NOT_FOUND", msg: "账户接口不存在" }, 404);
+}
+
+
+// ===== Unified Provider Model Gateway, AI Team and Audit =====
+const PROVIDER_MODEL_ENDPOINTS = {
+  openai:{base:"https://api.openai.com/v1",kind:"openai"}, openrouter:{base:"https://openrouter.ai/api/v1",kind:"openai"},
+  groq:{base:"https://api.groq.com/openai/v1",kind:"openai"}, nvidia:{base:"https://integrate.api.nvidia.com/v1",kind:"openai"},
+  deepseek:{base:"https://api.deepseek.com",kind:"openai"}, mistral:{base:"https://api.mistral.ai/v1",kind:"openai"},
+  xai:{base:"https://api.x.ai/v1",kind:"openai"}, anthropic:{base:"https://api.anthropic.com/v1",kind:"anthropic"},
+  google:{base:"https://generativelanguage.googleapis.com/v1beta",kind:"google"}
+};
+function providerAuditKey(user,id){return "provider-audit:"+encodeURIComponent(String(user))+":"+id;}
+async function providerAuditAppend(env,user,event){
+  if(!env.KV||typeof env.KV.put!=="function")throw new Error("AUDIT_STORE_UNAVAILABLE");
+  const event_id=crypto.randomUUID().replace(/-/g,"");
+  const row={schema_version:1,event_id,occurred_at:new Date().toISOString(),actor_user_id:user,...event};
+  await env.KV.put(providerAuditKey(user,event_id),JSON.stringify(row)); return row;
+}
+async function providerOwnedRecord(env,user,id){
+  if(!PROVIDER_ACCOUNT_ID_RE.test(String(id||"")))return null;
+  const raw=await env.KV.get(providerAccountPrefix(user)+id,"json");return typeof raw==="string"?JSON.parse(raw):raw;
+}
+function providerHeaders(provider,key){
+  if(provider==="anthropic")return {"x-api-key":key,"anthropic-version":"2023-06-01","content-type":"application/json"};
+  if(provider==="google")return {"content-type":"application/json"};
+  return {Authorization:"Bearer "+key,"content-type":"application/json"};
+}
+async function providerJson(url,init,timeout=20000){
+  const r=await fetch(url,{...init,signal:AbortSignal.timeout(Math.max(1000,Math.min(30000,timeout)))});
+  const raw=await r.text();let data=null;try{data=raw?JSON.parse(raw):null;}catch{}
+  if(!r.ok)throw Object.assign(new Error("PROVIDER_HTTP_"+r.status),{status:r.status});
+  if(!data||typeof data!=="object")throw new Error("PROVIDER_RESPONSE_INVALID");return data;
+}
+async function providerVerifyAccount(env,user,id){
+  const record=await providerOwnedRecord(env,user,id),cfg=record&&PROVIDER_MODEL_ENDPOINTS[record.provider];
+  if(!record||record.status==="revoked")return{ok:false,status:404,code:"ACCOUNT_NOT_FOUND"};
+  if(!cfg)return{ok:false,status:400,code:"PROVIDER_VERIFICATION_UNSUPPORTED"};
+  let key;try{const sealed=await env.KV.get(providerCredentialStorageKey(user,id));if(!sealed)throw Error();key=await providerCredentialOpen(env,{user,account_id:id,provider:record.provider},sealed);}catch{return{ok:false,status:503,code:"CREDENTIAL_UNAVAILABLE"};}
+  try{
+    let models=[];
+    if(cfg.kind==="anthropic"){const x=await providerJson(cfg.base+"/models?limit=1",{headers:providerHeaders(record.provider,key)});models=(x.data||[]).map(v=>v.id).filter(Boolean);}
+    else if(cfg.kind==="google"){const x=await providerJson(cfg.base+"/models?key="+encodeURIComponent(key),{headers:providerHeaders(record.provider,key)});models=(x.models||[]).map(v=>String(v.name||"").replace(/^models\\//,"")).filter(Boolean);}
+    else{const x=await providerJson(cfg.base+"/models",{headers:providerHeaders(record.provider,key)});models=(x.data||[]).map(v=>v.id).filter(Boolean);}
+    if(!models.length)return{ok:false,status:502,code:"PROVIDER_NO_MODELS"};
+    const now=new Date().toISOString(),verified={...record,status:"verified",verification_status:"verified",verified_at:now,updated_at:now,
+      verified_capabilities:["models:list","chat:completions"],auth_grant:{...(record.auth_grant||{}),status:"active",activated_at:now,last_verified_at:now,expires_at:null,scope_status:"provider_key_scope_not_introspectable",allowed_operations:["models:list","chat:completions"]}};
+    await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(verified));
+    await providerAuditAppend(env,user,{event_type:"provider_account.verified",account_id:id,provider:record.provider,auth_mode:record.auth_mode,grant_status:"active",capabilities:verified.verified_capabilities});
+    return{ok:true,account:providerAccountView(verified),models:models.slice(0,100)};
+  }catch(e){await providerAuditAppend(env,user,{event_type:"provider_account.verification_failed",account_id:id,provider:record.provider,error_code:String(e.message||"VERIFY_FAILED").slice(0,80)}).catch(()=>{});return{ok:false,status:502,code:String(e.message||"VERIFY_FAILED").slice(0,80)};}
+}
+function providerNormalizeMessages(messages){
+  if(!Array.isArray(messages)||!messages.length||messages.length>40)throw Error("MESSAGES_INVALID");
+  let size=0;const out=messages.map(m=>{if(!m||!["system","user","assistant"].includes(m.role)||typeof m.content!=="string")throw Error("MESSAGES_INVALID");size+=m.content.length;return{role:m.role,content:m.content.slice(0,12000)};});
+  if(size>40000)throw Error("MESSAGES_TOO_LARGE");return out;
+}
+function providerPrice(env,model){
+  let all={};try{all=JSON.parse(String(env.PROVIDER_MODEL_PRICING_JSON||"{}"));}catch{throw Error("PRICING_CONFIG_INVALID");}
+  const p=all[model];if(!p||!Number.isFinite(Number(p.input_per_million))||!Number.isFinite(Number(p.output_per_million)))return null;
+  return{input:Number(p.input_per_million),output:Number(p.output_per_million)};
+}
+function providerCost(env,model,usage){
+  const p=providerPrice(env,model);if(!p)return{cost_usd:null,pricing_status:"not_configured"};
+  const a=Number(usage.prompt_tokens??usage.input_tokens??0),b=Number(usage.completion_tokens??usage.output_tokens??0);
+  return{cost_usd:Number(((a*p.input+b*p.output)/1e6).toFixed(8)),pricing_status:"configured"};
+}
+async function providerAccountChat(env,user,id,input){
+  const loaded=await providerCredentialLoad(env,user,id);if(!loaded.ok)return{ok:false,status:403,code:loaded.code};
+  const cfg=PROVIDER_MODEL_ENDPOINTS[loaded.account.provider];if(!cfg)return{ok:false,status:400,code:"PROVIDER_UNSUPPORTED"};
+  const model=String(input.model||"").trim().slice(0,160),task_id=String(input.task_id||"").trim().slice(0,80),agent_id=String(input.agent_id||"").trim().slice(0,80);
+  if(!model||!task_id||!agent_id)return{ok:false,status:400,code:"MODEL_TASK_AGENT_REQUIRED"};
+  let messages;try{messages=providerNormalizeMessages(input.messages);}catch(e){return{ok:false,status:400,code:e.message};}
+  const maxTokens=Math.max(1,Math.min(4096,Number(input.max_output_tokens)||1024));
+  let price;try{price=providerPrice(env,model);}catch(e){return{ok:false,status:503,code:e.message};}
+  const intent=await providerAuditAppend(env,user,{event_type:"model_call.intent",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,max_output_tokens:maxTokens});
+  if(input.max_cost_usd!=null){
+    const cap=Number(input.max_cost_usd);if(!Number.isFinite(cap)||cap<=0||!price)return{ok:false,status:400,code:"COST_GUARD_UNAVAILABLE",audit_event_id:intent.event_id};
+    const estimate=(Math.ceil(messages.reduce((n,m)=>n+m.content.length,0)/3)*price.input+maxTokens*price.output)/1e6;
+    if(estimate>cap)return{ok:false,status:429,code:"COST_BUDGET_EXCEEDED",audit_event_id:intent.event_id};
+  }
+  try{
+    let url,body,headers=providerHeaders(loaded.account.provider,loaded.credential);
+    if(cfg.kind==="anthropic"){url=cfg.base+"/messages";body={model,max_tokens:maxTokens,system:messages.filter(m=>m.role==="system").map(m=>m.content).join("\n"),messages:messages.filter(m=>m.role!=="system")};}
+    else if(cfg.kind==="google"){url=cfg.base+"/models/"+encodeURIComponent(model)+":generateContent?key="+encodeURIComponent(loaded.credential);body={contents:messages.filter(m=>m.role!=="system").map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{maxOutputTokens:maxTokens}};}
+    else{url=cfg.base+"/chat/completions";body={model,messages,max_tokens:maxTokens};}
+    await providerAuditAppend(env,user,{event_type:"model_call.dispatched",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id});
+    const result=await providerJson(url,{method:"POST",headers,body:JSON.stringify(body)},Number(input.timeout_ms)||20000);
+    let text="",usage=result.usage||{};
+    if(cfg.kind==="anthropic")text=(result.content||[]).filter(x=>x.type==="text").map(x=>x.text).join("\n");
+    else if(cfg.kind==="google")text=result.candidates?.[0]?.content?.parts?.map(x=>x.text||"").join("\n")||"";
+    else text=result.choices?.[0]?.message?.content||"";
+    if(!text.trim())throw Error("PROVIDER_EMPTY_RESPONSE");
+    const costs=providerCost(env,model,usage),done=await providerAuditAppend(env,user,{event_type:"model_call.completed",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,usage,...costs});
+    return{ok:true,text:text.slice(0,50000),provider:loaded.account.provider,model,usage,...costs,audit_event_id:done.event_id};
+  }catch(e){await providerAuditAppend(env,user,{event_type:"model_call.failed",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,error_code:String(e.message||"MODEL_CALL_FAILED").slice(0,80)}).catch(()=>{});return{ok:false,status:502,code:String(e.message||"MODEL_CALL_FAILED").slice(0,80)};}
+}
+async function providerAuditList(env,user,limit=100){
+  if(!env.KV||typeof env.KV.list!=="function")throw Error("AUDIT_STORE_UNAVAILABLE");
+  const prefix="provider-audit:"+encodeURIComponent(String(user))+":",page=await env.KV.list({prefix,limit:Math.max(1,Math.min(200,limit))}),rows=[];
+  for(const key of page.keys||[]){const raw=await env.KV.get(key.name,"json");if(raw)rows.push(typeof raw==="string"?JSON.parse(raw):raw);}
+  return rows.sort((a,b)=>String(b.occurred_at).localeCompare(String(a.occurred_at)));
+}
+async function aiTeamRun(env,user,input){
+  const task=String(input.task||"").trim().slice(0,10000),acceptance=String(input.acceptance||"").trim().slice(0,3000),roles=input.roles;
+  if(!task||!acceptance||!roles||!roles.planner||!roles.executor||!roles.reviewer)return{ok:false,status:400,code:"TEAM_INPUT_INVALID"};
+  const names=["planner","executor","reviewer"],ids=names.map(n=>String(roles[n].account_id||""));
+  if(ids.some(id=>!PROVIDER_ACCOUNT_ID_RE.test(id))||new Set(ids).size!==3)return{ok:false,status:400,code:"TEAM_ACCOUNTS_INVALID"};
+  const records=[];for(const id of ids){const r=await providerOwnedRecord(env,user,id);if(!r||r.status!=="verified"||!r.auth_grant||r.auth_grant.status!=="active")return{ok:false,status:403,code:"TEAM_ACCOUNT_NOT_AUTHORIZED"};records.push(r);}
+  if(new Set(records.map(r=>r.provider)).size!==3)return{ok:false,status:400,code:"TEAM_REQUIRES_THREE_PROVIDERS"};
+  const task_id=crypto.randomUUID().replace(/-/g,""),start=await providerAuditAppend(env,user,{event_type:"ai_team.task.started",task_id,acceptance,roles:Object.fromEntries(names.map((n,i)=>[n,{account_id:ids[i],provider:records[i].provider}]))});
+  const call=async(role,prompt)=>providerAccountChat(env,user,ids[names.indexOf(role)],{task_id,agent_id:role,model:roles[role].model,max_output_tokens:1200,messages:[{role:"system",content:"You are the "+role+" in a bounded three-provider AI team. Follow only the task and acceptance criteria. Do not claim external tool execution."},{role:"user",content:prompt}]});
+  const plan=await call("planner","Task:\n"+task+"\nAcceptance:\n"+acceptance+"\nProduce a numbered plan and risks.");
+  if(!plan.ok){await providerAuditAppend(env,user,{event_type:"ai_team.task.stopped",task_id,stage:"planner",error_code:plan.code});return{ok:false,status:502,task_id,code:"TEAM_PLANNER_FAILED"};}
+  const execution=await call("executor","Task:\n"+task+"\nAcceptance:\n"+acceptance+"\nPlanner handoff:\n"+plan.text.slice(0,8000)+"\nProduce the deliverable. No external actions.");
+  if(!execution.ok){await providerAuditAppend(env,user,{event_type:"ai_team.task.stopped",task_id,stage:"executor",error_code:execution.code});return{ok:false,status:502,task_id,code:"TEAM_EXECUTOR_FAILED",plan:plan.text};}
+  const review=await call("reviewer","Task:\n"+task+"\nAcceptance:\n"+acceptance+"\nPlan:\n"+plan.text.slice(0,4000)+"\nExecutor handoff:\n"+execution.text.slice(0,10000)+"\nReturn PASS or NEEDS_REVISION with reasons.");
+  if(!review.ok){await providerAuditAppend(env,user,{event_type:"ai_team.task.stopped",task_id,stage:"reviewer",error_code:review.code});return{ok:false,status:502,task_id,code:"TEAM_REVIEWER_FAILED",plan:plan.text,execution:execution.text};}
+  const done=await providerAuditAppend(env,user,{event_type:"ai_team.task.completed",task_id,started_event_id:start.event_id,reviewer_verdict:review.text.slice(0,1500),account_ids:ids});
+  return{ok:true,task_id,state:"reviewed",planner:{provider:plan.provider,model:plan.model,handoff:plan.text},executor:{provider:execution.provider,model:execution.model,handoff:execution.text},reviewer:{provider:review.provider,model:review.model,verdict:review.text},audit_event_id:done.event_id};
 }
 
 function keepMultimodal(msgs) {
@@ -10738,7 +10859,9 @@ async function handle(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
     if (request.method === "OPTIONS") return new Response("", { headers: CORS });
-    if (path === "/api/provider-accounts" || /^\/api\/provider-accounts\/[a-f0-9]{32}$/.test(path)) return await providerAccountsEndpoint(request, env, url);
+    if (path === "/api/provider-accounts" || /^\/api\/provider-accounts\/[a-f0-9]{32}(?:\/(?:verify|chat\/completions))?$/.test(path)) return await providerAccountsEndpoint(request, env, url);
+    if (path === "/api/ai-team/run" && request.method === "POST") { const user = await providerAccountAuthUser(request, env, url); if (!user) return json({ ok: false, code: "AUTH_REQUIRED" }, 401); let body; try { body = await request.json(); } catch { return json({ ok: false, code: "INVALID_JSON" }, 400); } const result = await aiTeamRun(env, user, body || {}); return json(result, result.ok ? 200 : (result.status || 502)); }
+    if (path === "/api/provider-audit" && request.method === "GET") { const user = await providerAccountAuthUser(request, env, url); if (!user) return json({ ok: false, code: "AUTH_REQUIRED" }, 401); try { return json({ ok: true, events: await providerAuditList(env, user, Number(url.searchParams.get("limit")) || 100) }); } catch { return json({ ok: false, code: "AUDIT_READ_FAILED" }, 503); } }
     if (path === "/api/feishu/bind/start" && request.method === "POST") return await feishuBindStart(request, env, url);
     if (path === "/api/feishu/bind" && request.method === "GET") return await feishuBindStatus(request, env, url);
     if (path === "/api/feishu/bind" && request.method === "DELETE") return await feishuBindRemove(request, env, url);
