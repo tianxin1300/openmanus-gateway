@@ -4824,7 +4824,7 @@ function modelProviderUrl(raw, provider = "") {
   let target;
   try { target = new URL(String(raw)); } catch { throw new Error("模型供应商 URL 无效"); }
   const host = target.hostname.toLowerCase();
-  const configuredProvider = ["Toter", "Toter2", "Coze"].includes(String(provider));
+  const configuredProvider = ["Toter", "Toter2", "Coze", "Dify"].includes(String(provider));
   const privateOrLocal = rpPrivate(host) || host.includes(":") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host);
   if (target.protocol !== "https:" || target.username || target.password || target.port || target.hash || privateOrLocal ||
       (!MODEL_PROVIDER_HOSTS.has(host) && !configuredProvider)) {
@@ -11621,9 +11621,10 @@ async function difyChat(env, user, query, convKey) { try { const r = await difyC
 async function difyChat0(env, user, query, convKey) {
   const key = String(env.DIFY_APP_KEY || "").trim(); if (!key) throw Object.assign(new Error("Worker 还没配置 DIFY_APP_KEY"), { status: 501 });
   const base = String(env.DIFY_API_BASE || "https://api.dify.ai/v1").trim().replace(/\/$/, "");
+  const endpoint = modelProviderUrl(base + "/chat-messages", "Dify");
   const ck = "dify:conv:" + user + ":" + String(convKey || "default").slice(0, 60);
   let conv = ""; try { conv = (await env.KV.get(ck)) || ""; } catch {}
-  const r = await fetch(base + "/chat-messages", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ inputs: {}, query: String(query).slice(0, 30000), response_mode: "streaming", conversation_id: conv, user: String(user).slice(0, 60) }), signal: AbortSignal.timeout(110000) });
+  const r = await fetch(endpoint, { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ inputs: {}, query: String(query).slice(0, 30000), response_mode: "streaming", conversation_id: conv, user: String(user).slice(0, 60) }), redirect: "error", signal: AbortSignal.timeout(110000) });
   if (!r.ok) { const t = await r.text().catch(() => ""); if (r.status === 404 && conv) { try { await env.KV.delete(ck); } catch {} } throw Object.assign(new Error("Dify 返回 " + r.status + "：" + t.replace(key, "***").slice(0, 160)), { status: 502 }); }
   const rd = r.body.getReader(), dec = new TextDecoder(); let buf = "", answer = "", newConv = conv; const tools = [];
   for (;;) {
@@ -11814,7 +11815,7 @@ async function handle(request, env, ctx) {
       const poe = probe("poe", async () => { const keys = getKeys(env.POE_API_KEY); if (!keys.length) return { hasKey: false }; return await chatProbe("https://api.poe.com/v1/chat/completions", keys[0], poeModels(env)[0]); });
       const volcano = probe("volcano", async () => { const keys = getKeys(env.VOLCANO_API_KEY); if (!keys.length) return { hasKey: false }; return await chatProbe("https://ark.cn-beijing.volces.com/api/v3/chat/completions", keys[0], volcanoModels(env)[0]); });
       const coze = probe("coze", async () => { if (!(env.COZE_API_TOKEN && env.COZE_BOT_ID)) return { hasKey: false }; const t0 = Date.now(); const r = await Promise.race([cozeChat(env, [{ role: "user", content: "请只回复两个字：在线" }], null), new Promise((res) => setTimeout(() => res(null), 20000))]); return r && r.text ? { hasKey: true, status: 200, ms: Date.now() - t0, reply: String(r.text).slice(0, 80) } : { hasKey: true, error: (r && r.err) || "20 秒内没有回复（Key 不对 / 机器人没发布成 API / 超时）" }; });
-      const dify = probe("dify", async () => { const key = String(env.DIFY_APP_KEY || "").trim(); if (!key) return { hasKey: false }; const base = String(env.DIFY_API_BASE || "https://api.dify.ai/v1").trim().replace(/\/$/, ""); const t0 = Date.now(); const r = await fetch(base + "/info", { headers: { Authorization: "Bearer " + key }, signal: T(8000) }); return r.ok ? { hasKey: true, status: r.status, ms: Date.now() - t0, reply: "应用信息可读" } : { hasKey: true, status: r.status, error: "Dify 返回 " + r.status }; });
+      const dify = probe("dify", async () => { const key = String(env.DIFY_APP_KEY || "").trim(); if (!key) return { hasKey: false }; const base = String(env.DIFY_API_BASE || "https://api.dify.ai/v1").trim().replace(/\/$/, ""); const endpoint = modelProviderUrl(base + "/info", "Dify"); const t0 = Date.now(); const r = await fetch(endpoint, { headers: { Authorization: "Bearer " + key }, redirect: "error", signal: T(8000) }); return r.ok ? { hasKey: true, status: r.status, ms: Date.now() - t0, reply: "应用信息可读" } : { hasKey: true, status: r.status, error: "Dify 返回 " + r.status }; });
       // v25：飞书探针——真换 token、真读文档。测试文档：?feishu_doc=<飞书文档链接或 doc_token>，或环境变量 FEISHU_TEST_DOC；两者都没有就只测 token。绝不返回 token 值和文档正文
       const feishu = probe("feishu", async () => {
         const out = { env: { FEISHU_APP_ID: !!String(env.FEISHU_APP_ID || "").trim(), FEISHU_APP_SECRET: !!String(env.FEISHU_APP_SECRET || "").trim() }, tenant_access_token: { ok: false }, raw_content: { ok: false, skipped: true } };
