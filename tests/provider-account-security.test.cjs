@@ -42,7 +42,7 @@ function makeKv() {
 
 function load(fetchImpl = async () => new Response(JSON.stringify({ data: [{ id: 'test-model' }] }), { status: 200, headers: { 'Content-Type': 'application/json' } })) {
   const sandbox = {
-    crypto: webcrypto, TextEncoder, TextDecoder, Uint8Array, URL, Request, Response, AbortSignal, fetch: fetchImpl,
+    crypto: webcrypto, TextEncoder, TextDecoder, Uint8Array, URL, Request, Response, AbortSignal, FormData, Blob, File, fetch: fetchImpl,
     JSON, String, Number, Object, Array, RegExp, Date, Math, Error, Set,
     encodeURIComponent, btoa, atob,
     json: (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }),
@@ -51,7 +51,7 @@ function load(fetchImpl = async () => new Response(JSON.stringify({ data: [{ id:
       return token === 'token-a' || token === 'omcron_test' ? 'user-a' : token === 'token-b' ? 'user-b' : null;
     }
   };
-  vm.runInNewContext(helperSource + '\nglobalThis.api = { providerCredentialSeal, providerCredentialOpen, providerAccountPrefix, providerCredentialStorageKey, providerAccountList, providerAccountsEndpoint, providerAccountView, providerCredentialLoad, providerVerifyAccount, providerAccountChat, providerAuditList, aiTeamRun, providerCredentialRotate, providerAccountRouteContext, providerServiceBindingEndpoint, providerServiceBindingLoad, PROVIDER_SERVICE_BINDINGS, PROVIDER_AUTH_ADAPTERS };', sandbox);
+  vm.runInNewContext(helperSource + '\nglobalThis.api = { providerCredentialSeal, providerCredentialOpen, providerAccountPrefix, providerCredentialStorageKey, providerAccountList, providerAccountsEndpoint, providerAccountView, providerCredentialLoad, providerVerifyAccount, providerAccountChat, providerAuditList, aiTeamRun, providerCredentialRotate, providerAccountRouteContext, providerServiceBindingEndpoint, providerServiceBindingLoad, providerServiceModelAllowed, providerAccountImageGenerate, providerAccountTranscribe, PROVIDER_SERVICE_BINDINGS, PROVIDER_AUTH_ADAPTERS };', sandbox);
   return sandbox.api;
 }
 
@@ -689,4 +689,62 @@ test('PACC-G0-032: a revoked grant cannot be reactivated by verification or cred
   assert.equal(verify.code, 'ACCOUNT_NOT_FOUND');
   assert.equal(rotate.code, 'ACCOUNT_NOT_FOUND');
   assert.equal(fetchCalls, 0);
+});
+
+
+test('PACC-G0-033: image generation requires a verified OpenAI GPT Image model and returns only provider image data', async () => {
+  let requestUrl = '', requestBody = null, requestAuth = '';
+  const api = load(async (url, init) => {
+    requestUrl = String(url); requestBody = JSON.parse(init.body); requestAuth = init.headers.Authorization;
+    return new Response(JSON.stringify({ data: [{ b64_json: 'A'.repeat(128), revised_prompt: 'safe prompt' }] }), { status: 200 });
+  });
+  const KV = makeKv(), env = envFor(KV);
+  const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+  const id = created.body.account.account_id;
+  const raw = JSON.parse(KV.values.get(api.providerAccountPrefix('user-a') + id));
+  raw.status = 'verified'; raw.verification_status = 'verified'; raw.auth_grant.status = 'active'; raw.verified_models = ['gpt-image-2.5-sunburst'];
+  await KV.put(api.providerAccountPrefix('user-a') + id, JSON.stringify(raw));
+  const result = await api.providerAccountImageGenerate(env, 'user-a', id, 'gpt-image-2.5-sunburst', { prompt: 'A quiet mountain lake' });
+  assert.equal(result.ok, true);
+  assert.match(result.data_url, /^data:image\\/png;base64,/);
+  assert.equal(requestUrl, 'https://api.openai.com/v1/images/generations');
+  assert.equal(requestBody.model, 'gpt-image-2.5-sunburst');
+  assert.equal(requestBody.n, 1);
+  assert.match(requestAuth, /^Bearer /);
+  assert.equal(result.revised_prompt, 'safe prompt');
+});
+
+test('PACC-G0-034: transcription uses the owner-owned Groq account and never forwards browser-supplied account identity', async () => {
+  let requestUrl = '', requestModel = '', requestAuth = '', requestFileSize = 0;
+  const api = load(async (url, init) => {
+    requestUrl = String(url); requestAuth = init.headers.Authorization;
+    const form = init.body;
+    requestModel = form.get('model');
+    requestFileSize = form.get('file').size;
+    return new Response(JSON.stringify({ text: '识别完成' }), { status: 200 });
+  });
+  const KV = makeKv(), env = envFor(KV);
+  const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'groq', api_key: 'gsk-test-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+  const id = created.body.account.account_id;
+  const raw = JSON.parse(KV.values.get(api.providerAccountPrefix('user-a') + id));
+  raw.status = 'verified'; raw.verification_status = 'verified'; raw.auth_grant.status = 'active'; raw.verified_models = ['whisper-large-v3-turbo'];
+  await KV.put(api.providerAccountPrefix('user-a') + id, JSON.stringify(raw));
+  const audio = new Blob(['mock-audio-bytes'], { type: 'audio/webm' });
+  const result = await api.providerAccountTranscribe(env, 'user-a', id, 'whisper-large-v3-turbo', audio);
+  assert.equal(result.ok, true);
+  assert.equal(result.text, '识别完成');
+  assert.equal(requestUrl, 'https://api.groq.com/openai/v1/audio/transcriptions');
+  assert.equal(requestModel, 'whisper-large-v3-turbo');
+  assert.equal(requestFileSize, audio.size);
+  assert.match(requestAuth, /^Bearer /);
+});
+
+test('PACC-G0-035: multimodal service bindings reject model/provider capability mismatches', () => {
+  const api = load();
+  assert.equal(api.providerServiceModelAllowed('image_generation', 'openai', 'gpt-image-2.5-sunburst'), true);
+  assert.equal(api.providerServiceModelAllowed('image_generation', 'openrouter', 'gpt-image-2.5-sunburst'), false);
+  assert.equal(api.providerServiceModelAllowed('image_generation', 'openai', 'gpt-4o'), false);
+  assert.equal(api.providerServiceModelAllowed('audio_transcription', 'groq', 'whisper-large-v3-turbo'), true);
+  assert.equal(api.providerServiceModelAllowed('audio_transcription', 'openai', 'gpt-transcribe'), true);
+  assert.equal(api.providerServiceModelAllowed('audio_transcription', 'openai', 'whisper-large-v3'), false);
 });

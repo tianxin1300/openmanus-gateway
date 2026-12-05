@@ -66,3 +66,14 @@ test('PACC-UI-007: rotation outcome remains visible after refreshing account and
   assert.match(source, /await refreshAccounts\(\);\s*status\.textContent = rotationMessage/);
   assert.match(source, /本地截止/);
 });
+
+
+test('PACC-UI-008: image and audio controls use owner-scoped service bindings and capability-filtered models', () => {
+  assert.match(source, /id: "image_generation"/);
+  assert.match(source, /id: "audio_transcription"/);
+  assert.match(source, /gpt-image-/);
+  assert.match(source, /whisper-large-v3/);
+  assert.match(source, /gpt-transcribe/);
+  assert.match(source, /j\.data_url \? await fetch\(j\.data_url\)/);
+  assert.match(frontend, /authFetch\(GATEWAY \+ "\/api\/transcribe", \{ method: "POST", body: form \}\)/);
+});
