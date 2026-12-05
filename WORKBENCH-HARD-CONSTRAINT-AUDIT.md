@@ -1381,3 +1381,14 @@ Connection-time DNS rebinding and Gateway/VPC egress enforcement still require e
 - Cloudflare read-only diagnosis [Run 47483775590](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47483775590) confirms seven API reads return HTTP 200, but also confirms no Worker EGRESS binding and empty Gateway/network/route/service inventories. Read permission is not egress configuration or runtime enforcement.
 
 **Item 3 remains OPEN.** Remaining proof gates are connection-time DNS rebinding prevention and Gateway/VPC egress enforcement, independent screenshot-provider fetch assurance, and real isolated Worker runtime bypass evidence. PR #399 stays Draft/unmerged; no deployment or Cloudflare mutation occurred.
+
+
+## 2026-12-05 13:36 +08 — standard-port restriction on arbitrary URL reads
+
+- Tightened the shared `rpEgressFetch` boundary to reject explicit non-standard ports. Public URL reads now use only the protocol's default HTTP/HTTPS port; custom service ports such as 8080/8443 are denied before the EGRESS binding.
+- EGRESS-012 now covers HTTP/HTTPS custom-port attempts in addition to unsafe schemes/hosts, URL credentials, POST/body, Authorization and Cookie headers. All denied cases assert zero EGRESS calls.
+- Exact code/test SHA: `3f1e4051b782b2ac1a983ce18e15425fc4ded7f4`.
+- L1 [Run 47484568360](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47484568360): **987/987 PASS, 0 failed, 0 skipped**. L2: NOT_REQUIRED. L3/L4: SKIPPED, not PASS.
+- This is local outbound-adapter hardening only. It does not prove connection-time DNS pinning or Cloudflare Gateway/VPC policy enforcement. The latest read-only Cloudflare diagnosis still shows no EGRESS VPC binding and empty inspected network/service inventories.
+
+**Item 3 remains OPEN.** Keep PR #399 Draft/unmerged. No Cloudflare resource mutation, Worker deployment, Preview, dependency/browser installation or production operation occurred.
