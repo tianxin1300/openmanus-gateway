@@ -50,7 +50,7 @@ function load() {
       return token === 'token-a' ? 'user-a' : token === 'token-b' ? 'user-b' : null;
     }
   };
-  vm.runInNewContext(helperSource + '\nglobalThis.api = { providerCredentialSeal, providerCredentialOpen, providerAccountPrefix, providerCredentialStorageKey, providerAccountList, providerAccountsEndpoint, providerAccountView };', sandbox);
+  vm.runInNewContext(helperSource + '\nglobalThis.api = { providerCredentialSeal, providerCredentialOpen, providerAccountPrefix, providerCredentialStorageKey, providerAccountList, providerAccountsEndpoint, providerAccountView, providerCredentialLoad };', sandbox);
   return sandbox.api;
 }
 
@@ -99,7 +99,9 @@ test('PACC-G0-003: account creation stores only encrypted credentials and return
   assert.equal(result.status, 201);
   assert.equal(result.body.account.provider, 'openai');
   assert.equal(result.body.account.auth_mode, 'api_key');
-  assert.equal(result.body.account.auth_grant.status, 'active');
+  assert.equal(result.body.account.auth_grant.status, 'registered');
+  assert.equal(result.body.account.status, 'unverified');
+  assert.equal(result.body.account.verification_status, 'not_verified');
   assert.equal(JSON.stringify(result.body).includes(secret), false);
   const credentialKey = api.providerCredentialStorageKey('user-a', result.body.account.account_id);
   const storedCredential = KV.values.get(credentialKey);
@@ -108,6 +110,7 @@ test('PACC-G0-003: account creation stores only encrypted credentials and return
   const listed = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'GET', 'token-a'), env, new URL('https://worker.test/api/provider-accounts')));
   assert.equal(listed.status, 200);
   assert.equal(listed.body.accounts.length, 1);
+  assert.equal(listed.body.provider_validation, 'not_performed');
   assert.equal(JSON.stringify(listed.body).includes(secret), false);
   assert.equal(JSON.stringify(listed.body).includes('api_key'), false);
 });
@@ -194,4 +197,18 @@ test('PACC-G0-010: failed credential deletion leaves the grant revoked and repor
   const stored = JSON.parse(KV.values.get(api.providerAccountPrefix('user-a') + id));
   assert.equal(stored.status, 'revoked');
   assert.equal(stored.auth_grant.status, 'revoked');
+});
+
+
+test('PACC-G0-011: unverified API-key accounts cannot be loaded by internal model/runtime callers', async () => {
+  const api = load(), KV = makeKv(), env = envFor(KV);
+  const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+  const id = created.body.account.account_id;
+  const loaded = await api.providerCredentialLoad(env, 'user-a', id);
+  assert.equal(loaded.ok, false);
+  assert.equal(loaded.code, 'ACCOUNT_NOT_VERIFIED_OR_REVOKED');
+  assert.equal(Object.prototype.hasOwnProperty.call(loaded, 'credential'), false);
+  const otherUser = await api.providerCredentialLoad(env, 'user-b', id);
+  assert.equal(otherUser.ok, false);
+  assert.equal(otherUser.code, 'ACCOUNT_NOT_VERIFIED_OR_REVOKED');
 });
