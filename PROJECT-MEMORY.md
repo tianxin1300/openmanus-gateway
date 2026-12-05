@@ -766,3 +766,15 @@ Further read-only and outbound URL audit results:
 - Keep PR #399 Draft and unmerged. Workbench hard-constraint item 3 remains OPEN.
 
 Connection-time DNS rebinding and Gateway/VPC egress enforcement still require evidence from the actual isolated EGRESS gateway/network. The Worker adapter's manual redirect policy, IP-literal checks and L1 mocks do not prove DNS resolution is pinned at connection time. The third-party screenshot proxy remains fail-closed; independent Microlink/thum.io provider-side fetch assurance is still absent. Local Worker fetch tests are L1, not isolated Cloudflare Worker runtime L3 evidence.
+
+## 2026-12-05 09:42 +08 — current-head ACL/egress regression and Cloudflare read-only diagnosis
+
+- Current PR #399 head and exact code/test SHA: `06697ecc5e19131cb86d20b696d126f0cfc48d6a` (the L1 run's `head_sha` is this exact commit).
+- L1 [Run 47463046364](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47463046364): **986/986 PASS, 0 failed, 0 skipped**. The complete job log confirms TSP-049 (authenticated file/tree route status propagation) and TSP-050 (actual Worker `fetch()` lifecycle: owner read, non-owner default deny, exact grant/revoke, ACL KV outage, no GitHub I/O on denial, read-only pending/branch no-side-effect checks, and write/confirm denial) both pass. EGRESS-001..012 are included in this L1 run.
+- L2: `NOT_REQUIRED` for the impact plan. L3 and L4 jobs were `SKIPPED`, not PASS. The existing Cloudflare runtime E2E workflow is currently gated by `GLOBAL_INSTALLATION_FREEZE`; no attempt was made to override the freeze or install dependencies.
+- Read-only Cloudflare diagnosis [Run 47463053841](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47463053841) completed successfully using GET-only requests and did not deploy a Worker or mutate Cloudflare resources. It confirms deployed Worker settings are readable (HTTP 200) and **no `EGRESS` VPC binding is present**. Gateway account/configuration/rules, virtual-network and VPC-service endpoints returned HTTP 403 (the diagnostic token lacks those read permissions); private-routes endpoint returned HTTP 200. Therefore Gateway/VPC policy configuration and connection-time DNS enforcement remain **unverified**, not absent and not passed.
+- The new isolated Worker-runtime test is local L1 evidence only. It does not substitute for the real Cloudflare isolated runtime L3. DNS rebinding at connection time is not proven by URL/IP-literal checks or mocked EGRESS calls.
+- Screenshot proxy execution remains deliberately fail-closed (`SCREENSHOT_EGRESS_UNVERIFIED`); no claim is made about Microlink/thum.io provider-side fetch guarantees.
+- No Build, dependency/browser installation, Preview, Worker deployment, production operation, or Cloudflare resource mutation occurred.
+
+**Workbench hard-constraint item 3 remains OPEN.** Local authorization and regression coverage has materially advanced, but real isolated Worker L3, connection-time DNS/Gateway egress evidence, and independent screenshot-provider fetch assurance remain outstanding. Keep PR #399 Draft and unmerged.
