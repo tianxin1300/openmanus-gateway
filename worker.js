@@ -4114,6 +4114,11 @@ async function providerAccountChat(env,user,id,input){
     else if(cfg.kind==="google")text=result.candidates?.[0]?.content?.parts?.map(x=>x.text||"").join("\n")||"";
     else text=result.choices?.[0]?.message?.content||"";
     if(!text.trim())throw Error("PROVIDER_EMPTY_RESPONSE");
+    const liveRecord=await providerOwnedRecord(env,user,id);
+    if(!liveRecord||liveRecord.status!=="verified"||!liveRecord.auth_grant||liveRecord.auth_grant.status!=="active")throw Error("ACCOUNT_REVOKED_DURING_CALL");
+    const capabilities=[...new Set([...(liveRecord.verified_capabilities||[]),"chat:completions"])];
+    await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify({...liveRecord,verified_capabilities:capabilities,last_chat_verified_at:new Date().toISOString()}));
+    await providerAuditAppend(env,user,{event_type:"provider_account.capability_verified",account_id:id,provider:loaded.account.provider,capability:"chat:completions",task_id,agent_id,model});
     const costs=providerCost(env,model,usage),done=await providerAuditAppend(env,user,{event_type:"model_call.completed",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,usage,...costs});
     return{ok:true,text:text.slice(0,50000),provider:loaded.account.provider,model,usage,...costs,audit_event_id:done.event_id};
   }catch(e){await providerAuditAppend(env,user,{event_type:"model_call.failed",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,error_code:String(e.message||"MODEL_CALL_FAILED").slice(0,80)}).catch(()=>{});const fallbackIds=Array.isArray(input.fallback_account_ids)?input.fallback_account_ids.slice(0,3):[];
@@ -4137,8 +4142,10 @@ async function aiTeamRun(env,user,input){
   const call=async(role,prompt)=>providerAccountChat(env,user,ids[names.indexOf(role)],{task_id,agent_id:role,model:roles[role].model,max_output_tokens:1200,timeout_ms:8000,messages:[{role:"system",content:"You are the "+role+" in a bounded three-provider AI team. Follow only the task and acceptance criteria. Do not claim external tool execution."},{role:"user",content:prompt}]});
   const plan=await call("planner","Task:\n"+task+"\nAcceptance:\n"+acceptance+"\nProduce a numbered plan and risks.");
   if(!plan.ok){await providerAuditAppend(env,user,{event_type:"ai_team.task.stopped",task_id,stage:"planner",error_code:plan.code});return{ok:false,status:502,task_id,code:"TEAM_PLANNER_FAILED"};}
+  await providerAuditAppend(env,user,{event_type:"ai_team.handoff",task_id,from_agent:"planner",to_agent:"executor",from_account_id:ids[0],to_account_id:ids[1],payload_chars:plan.text.length});
   const execution=await call("executor","Task:\n"+task+"\nAcceptance:\n"+acceptance+"\nPlanner handoff:\n"+plan.text.slice(0,8000)+"\nProduce the deliverable. No external actions.");
   if(!execution.ok){await providerAuditAppend(env,user,{event_type:"ai_team.task.stopped",task_id,stage:"executor",error_code:execution.code});return{ok:false,status:502,task_id,code:"TEAM_EXECUTOR_FAILED",plan:plan.text};}
+  await providerAuditAppend(env,user,{event_type:"ai_team.handoff",task_id,from_agent:"executor",to_agent:"reviewer",from_account_id:ids[1],to_account_id:ids[2],payload_chars:execution.text.length});
   const review=await call("reviewer","Task:\n"+task+"\nAcceptance:\n"+acceptance+"\nPlan:\n"+plan.text.slice(0,4000)+"\nExecutor handoff:\n"+execution.text.slice(0,10000)+"\nReturn PASS or NEEDS_REVISION with reasons.");
   if(!review.ok){await providerAuditAppend(env,user,{event_type:"ai_team.task.stopped",task_id,stage:"reviewer",error_code:review.code});return{ok:false,status:502,task_id,code:"TEAM_REVIEWER_FAILED",plan:plan.text,execution:execution.text};}
   const done=await providerAuditAppend(env,user,{event_type:"ai_team.task.completed",task_id,started_event_id:start.event_id,reviewer_verdict:review.text.slice(0,1500),account_ids:ids});
