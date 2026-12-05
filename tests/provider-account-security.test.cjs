@@ -529,3 +529,14 @@ test('PACC-G1-016: Feishu, tool-router and diagnostics cannot bypass Model Gatew
   const toolStart = worker.indexOf('async function agToolChat(');
   assert.ok(worker.slice(toolStart, toolStart + 500).includes('return null;'));
 });
+
+test('PACC-G1-017: generic legacy model router requires ProviderAccount context and cannot execute environment-key rotation', () => {
+  const start = worker.indexOf('async function tryAllFree(');
+  const end = worker.indexOf('// 工作模式：', start);
+  assert.ok(start >= 0 && end > start);
+  const guard = worker.slice(start, end);
+  assert.match(guard, /const providerContext = opts && opts.providerContext/);
+  assert.match(guard, /if \(!providerContext \|\| !providerContext.user \|\| !providerContext.accountId \|\| !providerContext.model\) return null/);
+  assert.match(guard, /providerAccountChat\(env, providerContext.user, providerContext.accountId/);
+  assert.ok(!guard.includes('OPENROUTER_KEYS') && !guard.includes('GROQ_KEYS') && !guard.includes('NVIDIA_KEYS'));
+});
