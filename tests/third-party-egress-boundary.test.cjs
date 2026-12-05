@@ -148,7 +148,7 @@ test('EGRESS-011: WHATWG URL normalization exposes alternate IPv4 literals befor
     'http://127.1/admin'
   ]) {
     const result = await readPage(target, env);
-    assert.equal(result.read_ok, false, target + ' must be rejected');
+    assert.equal(result.status, 400, target + ' must be rejected before any egress request');
   }
   assert.equal(egressCalls, 0, 'alternate IPv4 encodings must be rejected before egress');
 });
