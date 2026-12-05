@@ -2308,3 +2308,16 @@ This snapshot supersedes the earlier `2766aa5...` verification snapshot for the 
 ### Subsequent documentation-head validation — 2026-12-06
 
 The later PR #721 documentation head `e1515a4e714ba898260076ecbe909677a297a5ce` was also checked by [Actions Run 47579591146](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47579591146), overall SUCCESS: L1 915/915 PASS; L2 NOT REQUIRED; L3 PASS; L4 SKIPPED; installation freeze SUCCESS. This supersedes the earlier statement that the docs-only head had not received a separate run. The changes from tested code/test SHA `527f368...` to this documentation head did not alter `worker.js`, frontend or tests.
+
+
+## Local Provider token vault — PR #951 (2026-12-06)
+
+**Status: local encrypted-storage primitive implemented; complete Local Runtime and Provider OAuth acceptance remain OPEN.**
+
+- Added `runtime/local/provider-token-vault.mjs` and `tests/local-provider-token-vault.test.cjs`.
+- LRV-001..009 cover encrypted access/refresh/OIDC ID token round-trip, owner/provider/grant isolation, private file permissions, ciphertext tampering, missing key, invalid identity/fields, delete idempotence, concurrent mutation lock, rejection of caller-supplied owner ID and unauthenticated principal.
+- Security contract: AES-256-GCM with owner/provider/grant/key-version AAD; mandatory trusted local principal resolver; mandatory versioned 32-byte key provider; POSIX private file/directory permissions; atomic replacement; bounded records; no cloud Worker/KV/DO integration or environment/plaintext fallback.
+- **Code/test SHA:** `02142d5c426e4e754c3e4612857b82d03b68e722`; Actions Run [47581919995](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47581919995): L1 924/924 PASS, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED, installation-freeze status SUCCESS.
+- **Documentation head:** `4d4bc5f7598101d5a3a9b9e013902ed5a6f1bbec`; Run [47582015521](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47582015521): L1 924/924 PASS, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED, installation-freeze status SUCCESS. Later provider-matrix documentation-only head `984b0f774e8718f9f56e842837523cd53d2cd444` has L1 924/924 PASS in Run [47582138780](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47582138780); L3 was still running when this record was written and must not be inferred from the previous head.
+- No live OpenAI/Google credential, OAuth flow, model request, OS keychain integration, Cloudflare resource or production deployment was exercised. The vault is not a running Local Runtime.
+- OS keychain adapter, local authentication/host identity, SIWC OIDC+PKCE and ID-token validation, refresh/revocation, Responses API and Vertex ADC transports, authenticated AgentOS task bridge, replay/cancellation controls and real Provider acceptance remain OPEN. Overall ProviderAccount G0 remains OPEN. PR #951 remains Draft and stacked on PR #721; no main merge or production deployment.
