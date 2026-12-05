@@ -16,7 +16,7 @@ test('EGRESS-001: screenshot endpoint fails closed before contacting third-party
 });
 
 function loadReadPage(stubs = {}) {
-  const helper = sliceBetween('async function rpEgressFetch(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const helper = sliceBetween('async function rpReadLimitedText(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
   const source = sliceBetween('const RP_LOGIN =', '\n// ---------- v61');
   const sandbox = {
     URL, String, Number, RegExp, Array, Set, Promise, TextDecoder,
