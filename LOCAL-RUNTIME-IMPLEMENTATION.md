@@ -16,7 +16,7 @@ This branch adds the first executable Local Runtime authorization boundary as a 
 
 ## Tests
 
-`tests/local-runtime-core.test.cjs` adds LR-G0-001..006 for:
+`tests/local-runtime-core.test.cjs` adds LR-G0-001..007 for:
 
 1. Valid owner-bound local execution.
 2. Cross-user runtime ownership denial before credential lookup/transport.
@@ -25,7 +25,7 @@ This branch adds the first executable Local Runtime authorization boundary as a 
 5. Explicit approval requirement for background automation.
 6. Missing local credential fail-closed behavior.
 
-The six focused tests were run in an isolated Node.js test harness and passed (6/6). This is not yet a full repository L1 run.
+The seven focused tests were run in an isolated Node.js test harness and passed (7/7). This is not yet a full repository L1 run.
 
 ## Explicit non-claims / remaining work
 
