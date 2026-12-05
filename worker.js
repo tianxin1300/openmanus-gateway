@@ -9476,13 +9476,35 @@ function fsErrSeen(chat, text) {
 const FS_PEND = new Map();
 const fsPendKey = (chat, who) => "fspend:" + chat + ":" + who;
 async function fsPendGet(env, key) {
-  const m = FS_PEND.get(key); if (m && Date.now() - m.at < FS_PEND_TTL) return m;
-  if (!env.KV) return null;
-  try { const v = await env.KV.get(key, "json"); if (v && v.tool && Date.now() - Number(v.at || 0) < FS_PEND_TTL) return v; } catch {}
-  return null;
+  // A configured KV is authoritative: never let an isolate-local cached approval
+  // resurrect a revoked, missing, expired, or unreadable durable record.
+  if (env && env.KV) {
+    try {
+      const v = await env.KV.get(key, "json");
+      if (v && v.tool && Date.now() - Number(v.at || 0) >= 0 && Date.now() - Number(v.at || 0) < FS_PEND_TTL) return v;
+    } catch {}
+    FS_PEND.delete(key);
+    return null;
+  }
+  const m = FS_PEND.get(key);
+  return m && Date.now() - m.at >= 0 && Date.now() - m.at < FS_PEND_TTL ? m : null;
 }
-async function fsPendSet(env, key, rec) { FS_PEND.set(key, rec); if (env.KV) { try { await env.KV.put(key, JSON.stringify(rec), { expirationTtl: 360 }); } catch {} } }
-async function fsPendDel(env, key) { FS_PEND.delete(key); if (env.KV) { try { await env.KV.delete(key); } catch {} } }
+async function fsPendSet(env, key, rec) {
+  if (env && env.KV) {
+    try { await env.KV.put(key, JSON.stringify(rec), { expirationTtl: 360 }); }
+    catch { FS_PEND.delete(key); return false; }
+  }
+  FS_PEND.set(key, rec);
+  return true;
+}
+async function fsPendDel(env, key) {
+  if (env && env.KV) {
+    try { await env.KV.delete(key); }
+    catch { return false; }
+  }
+  FS_PEND.delete(key);
+  return true;
+}
 const FS_TASK = new Map(), FS_TASK_TTL = 1800000;      // 还没办完的任务（30 分钟）：只有模型说办完 / 用户取消（task_done）、或这轮写类工具全成功时才清；闲聊回复不清；模型超时 / 都没接上 → 保存结构化 intent、已做步骤和卡住的那一步，下一轮依据结构化状态继续
 const fsTaskKey = (chat, who) => "fstask:" + chat + ":" + who;
 async function fsTaskGet(env, key) {
@@ -10985,12 +11007,21 @@ async function fsAgentExec(cx, tool, args, confirmed) {
         args_digest: await fsApprovalDigest(tool, args, cx), expires_at: Date.now() + FS_PEND_TTL
       };
       cx.pendNew = true; cx.pend = { tool: tool.name, args, at: Date.now(), approval };
-      await fsPendSet(cx.env, cx.pkey, cx.pend);
+      if (!(await fsPendSet(cx.env, cx.pkey, cx.pend))) {
+        cx.pendNew = false; cx.pend = null;
+        return { ok: false, text: "策略拒绝：审批记录未能持久化，操作未执行；请稍后重试。" };
+      }
       cx.confirmQ = tool.confirmBody ? "⚠️ 要" + what + "，确认吗？\n\n" + tool.confirmBody(args, cx) + "\n\n回复“确认”或“是”就执行，回别的就取消。" : "⚠️ 要" + what + "，确认吗？回复“确认”或“是”就执行，回别的就取消。";
       return { ok: false, held: true, text: "【未执行】这是危险操作，必须先让用户确认。现在只输出 {\"reply\":\"要" + what + "，确认吗？回复确认或是就执行\"}，不要再调工具。" };
     }
-    args = pend.args; await fsPendDel(cx.env, cx.pkey); cx.pend = null; cx.pendUsed = true;
-  } else if (cx.pend && !cx.pendNew) { await fsPendDel(cx.env, cx.pkey); cx.pend = null; }
+    if (!(await fsPendDel(cx.env, cx.pkey))) {
+      return { ok: false, text: "策略拒绝：审批记录无法从持久存储中撤销，操作未执行；请稍后重试。" };
+    }
+    args = pend.args; cx.pend = null; cx.pendUsed = true;
+  } else if (cx.pend && !cx.pendNew) {
+    if (!(await fsPendDel(cx.env, cx.pkey))) return { ok: false, text: "策略拒绝：待确认记录无法撤销，本轮未执行工具。" };
+    cx.pend = null;
+  }
   if (fsIsWrite(tool, args) && (cx.writeN || 0) >= FS_MAX_WRITES && !(confirmed && pending)) {
     const scope = cx.toolPolicy || {};
     const approval = {
@@ -10998,7 +11029,11 @@ async function fsAgentExec(cx, tool, args, confirmed) {
       taskKey: String(scope.taskKey || ""), channel: String(scope.channel || ""),
       args_digest: await fsApprovalDigest(tool, args, cx), expires_at: Date.now() + FS_PEND_TTL
     };
-    cx.pendNew = true; cx.pend = { tool: tool.name, args, at: Date.now(), approval }; await fsPendSet(cx.env, cx.pkey, cx.pend);
+    cx.pendNew = true; cx.pend = { tool: tool.name, args, at: Date.now(), approval };
+    if (!(await fsPendSet(cx.env, cx.pkey, cx.pend))) {
+      cx.pendNew = false; cx.pend = null;
+      return { ok: false, text: "策略拒绝：审批记录未能持久化，操作未执行；请稍后重试。" };
+    }
     cx.confirmQ = "这一轮已经连续写了 " + FS_MAX_WRITES + " 次，还要继续写吗？回复“确认”或“是”就继续，回别的就停。";
     return { ok: false, held: true, text: "【未执行】这一轮写操作已达 " + FS_MAX_WRITES + " 次，必须先问用户还要不要继续。现在只输出 {\"reply\":\"已经写了 " + FS_MAX_WRITES + " 次，还要继续吗？\"}，不要再调工具。" };
   }
