@@ -7,12 +7,13 @@ const vm = require('node:vm');
 const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
 
 function loadSearch(stubs = {}) {
-  const start = worker.indexOf('const CODE_SEARCH_EVIDENCE_TTL =');
+  const start = worker.indexOf('async function rpReadLimitedText(');
   const end = worker.indexOf('async function codeProject(', start);
   assert.ok(start >= 0 && end > start, 'private search helpers must exist');
   const values = new Map(), writes = [];
+  let globalFetchCalls = 0, egressFetchCalls = 0;
   const sandbox = {
-    URL, Date, String, Number, Math, JSON, Promise, Set, Map,
+    URL, Date, String, Number, Math, JSON, Promise, Set, Map, TextDecoder,
     codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '',
     codeRepoOk: stubs.codeRepoOk || (() => true),
     runConnectors: stubs.runConnectors || (async () => ({ results: [{ id: 'searchpool', name: 'Search Pool', items: [{ title: 'Source title', url: 'https://source.example.test/article', extra: 'snippet', src: 'Tavily', published_at: '2026-11-30T10:00:00Z' }] }] })),
@@ -20,14 +21,19 @@ function loadSearch(stubs = {}) {
     rpHtml: stubs.rpHtml || (raw => ({ title: 'Source title', desc: '', body: String(raw) })),
     T: () => undefined,
     rand: () => 'abc123',
-    fetch: stubs.fetch || (async () => ({ ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'text/plain' : null }, async text() { return 'Original source text. '.repeat(12); } })),
-    env: { KV: {
+    fetch: stubs.fetch || (async () => { globalFetchCalls++; throw new Error('global fetch must not be used for arbitrary source URLs'); }),
+    env: { EGRESS: stubs.noEgress ? undefined : { fetch: async (...args) => {
+      egressFetchCalls++;
+      if (stubs.egressFetch) return stubs.egressFetch(...args);
+      const bytes = new TextEncoder().encode('Original source text. '.repeat(12));
+      return { ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'text/plain' : null }, body: new ReadableStream({ start(controller) { controller.enqueue(bytes); controller.close(); } }) };
+    } }, KV: {
       async put(key, value, options) { values.set(key, JSON.parse(value)); writes.push({ key, value: JSON.parse(value), options }); },
       async get(key) { return values.get(key) || null; }
     } }
   };
   vm.runInNewContext(worker.slice(start, end) + '\nglobalThis.api = { codeSearchEvidenceKey, codeSearchUsageKey, codeSearchReadSource, codeSearchEvidence, codeSearchRecordUsage };', sandbox);
-  return { api: sandbox.api, env: sandbox.env, values, writes };
+  return { api: sandbox.api, env: sandbox.env, values, writes, globalFetchCalls: () => globalFetchCalls, egressFetchCalls: () => egressFetchCalls };
 }
 
 test('SEARCH-CODE-01: Code Mode search uses only the existing Search Pool and persists evidence in user/repo/task-scoped KV', async () => {
@@ -41,16 +47,20 @@ test('SEARCH-CODE-01: Code Mode search uses only the existing Search Pool and pe
   assert.ok(loaded.writes[0].key.includes('owner/repo:task-12345678:ws-'));
   assert.equal(loaded.writes[0].options.expirationTtl, 2592000);
   assert.equal(loaded.writes[0].value.status, 'ok');
+  assert.equal(loaded.egressFetchCalls(), 1);
+  assert.equal(loaded.globalFetchCalls(), 0);
   assert.match(loaded.writes[0].value.items[0].original_text, /Original source text/);
 });
 
 test('SEARCH-CODE-02: search evidence rejects private redirect targets and does not follow them', async () => {
   const calls = [];
-  const loaded = loadSearch({ fetch: async (url, options) => { calls.push({ url: String(url), redirect: options.redirect }); return { ok: false, status: 302, headers: { get: () => 'http://127.0.0.1/admin' }, async text() { return ''; } }; } });
-  const result = await loaded.api.codeSearchReadSource('https://source.example.test/redirect');
+  const loaded = loadSearch({ egressFetch: async (url, options) => { calls.push({ url: String(url), redirect: options.redirect }); return { ok: false, status: 302, headers: { get: () => 'http://127.0.0.1/admin' }, async text() { return ''; } }; } });
+  const result = await loaded.api.codeSearchReadSource('https://source.example.test/redirect', loaded.env);
   assert.equal(result, null);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].redirect, 'manual');
+  assert.equal(loaded.egressFetchCalls(), 1);
+  assert.equal(loaded.globalFetchCalls(), 0);
 });
 
 test('SEARCH-CODE-03: search usage audit requires a cited source URL and stays private', async () => {
@@ -73,4 +83,21 @@ test('SEARCH-CODE-04: Code Mode search is bounded to two calls and audits citati
   assert.match(source, /searchCount >= 2/);
   assert.match(source, /codeSearchEvidence\(env, user, scopeRepo, taskId, query\)/);
   assert.match(source, /codeSearchRecordUsage\(env, user, scopeRepo, taskId, searchEntries, last \|\| ""\)/);
+});
+
+
+test('SEARCH-CODE-05: search evidence fails closed and records the reason when Gateway egress is not configured', async () => {
+  let connectorCalls = 0;
+  const loaded = loadSearch({
+    noEgress: true,
+    runConnectors: async () => { connectorCalls++; return { results: [] }; },
+    fetch: async () => { throw new Error('global fetch must never be reached'); }
+  });
+  const result = await loaded.api.codeSearchEvidence(loaded.env, 'user-1', 'owner/repo', 'task-12345678', 'external fact');
+  assert.equal(result.ok, false);
+  assert.match(result.error, /EGRESS 未配置/);
+  assert.equal(connectorCalls, 0);
+  assert.equal(loaded.globalFetchCalls(), 0);
+  assert.equal(loaded.writes.length, 1);
+  assert.equal(loaded.writes[0].value.status, 'failed');
 });

@@ -1,0 +1,287 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
+function sliceBetween(a,b){const i=worker.indexOf(a),j=worker.indexOf(b,i);assert.ok(i>=0&&j>i,a+' source exists');return worker.slice(i,j);}
+
+test('EGRESS-001: screenshot endpoint fails closed before contacting third-party screenshot providers', () => {
+  const route = sliceBetween('if (path === "/api/connectors/screenshot/execute"', '    // ---- v25 飞书连接器');
+  assert.match(route, /SCREENSHOT_EGRESS_UNVERIFIED/);
+  assert.match(route, /}, 503\)/);
+  assert.doesNotMatch(route, /api\.microlink\.io|image\.thum\.io|fetch\s*\(/);
+});
+
+function loadReadPage(stubs = {}) {
+  const helper = sliceBetween('async function rpReadLimitedText(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const source = sliceBetween('const RP_LOGIN =', '\n// ---------- v61');
+  const sandbox = {
+    URL, String, Number, RegExp, Array, Set, Promise, TextDecoder,
+    RP_MAX: 1000, T: () => undefined,
+    rpPrivate: host => ['localhost', '127.0.0.1', '10.0.0.1'].includes(String(host).toLowerCase()),
+    rpHtml: raw => ({ title: '', desc: '', body: String(raw) }),
+    fetch: stubs.fetch || (async () => { throw new Error('global fetch must not be used for arbitrary URLs'); })
+  };
+  vm.runInNewContext(helper + '\n' + source + '\nglobalThis.readPage = readPage;', sandbox);
+  return sandbox.readPage;
+}
+
+test('EGRESS-002: URL reader fails closed when the controlled Gateway egress binding is absent', async () => {
+  let globalCalls = 0;
+  const readPage = loadReadPage({ fetch: async () => { globalCalls++; throw new Error('global fetch must not be used'); } });
+  const result = await readPage('https://public.example/article', {});
+  assert.equal(result.read_ok, false);
+  assert.match(result.user_msg, /EGRESS 未配置/);
+  assert.equal(globalCalls, 0, 'missing binding must not fall back to global fetch');
+});
+
+test('EGRESS-003: URL reader uses Gateway egress and rejects private redirect targets before a second request', async () => {
+  let egressCalls = 0, globalCalls = 0;
+  const readPage = loadReadPage({ fetch: async () => { globalCalls++; throw new Error('global fetch bypass'); } });
+  const env = { EGRESS: { fetch: async (_url, init) => {
+    egressCalls++;
+    assert.equal(init.redirect, 'manual');
+    return { ok: false, status: 302, headers: { get: key => key === 'location' ? 'http://127.0.0.1/admin' : null }, text: async () => '' };
+  } } };
+  const result = await readPage('https://public.example/redirect', env);
+  assert.equal(result.read_ok, false);
+  assert.equal(egressCalls, 1, 'private redirect destination must never be fetched');
+  assert.equal(globalCalls, 0, 'all arbitrary URL requests must use EGRESS');
+});
+
+test('EGRESS-004: URL reader uses Gateway egress for successful public content', async () => {
+  let egressCalls = 0, globalCalls = 0;
+  const readPage = loadReadPage({ fetch: async () => { globalCalls++; throw new Error('global fetch bypass'); } });
+  const env = { EGRESS: { fetch: async (_url, init) => {
+    egressCalls++;
+    assert.equal(init.redirect, 'manual');
+    const bytes = new TextEncoder().encode('public source text '.repeat(30));
+    return { ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'text/plain' : null }, body: new ReadableStream({ start(controller) { controller.enqueue(bytes); controller.close(); } }) };
+  } } };
+  const result = await readPage('https://public.example/article', env);
+  assert.equal(result.read_ok, true);
+  assert.equal(egressCalls, 1);
+  assert.equal(globalCalls, 0);
+});
+
+
+test('EGRESS-005: reserved IPv4, IPv6 and IPv4-mapped IPv6 literals are rejected', () => {
+  const source = sliceBetween('function rpIpv6Groups(', '\nasync function readPage');
+  const sandbox = { String, Number, Array, RegExp };
+  vm.runInNewContext(source + '\nglobalThis.isPrivate = rpPrivate;', sandbox);
+  for (const host of [
+    '10.0.0.1','127.0.0.1','169.254.169.254','172.16.0.1','192.168.1.1',
+    '100.64.0.1','198.18.0.1','192.0.2.1','192.31.196.1','192.52.193.1','192.88.99.1','192.175.48.1','203.0.113.1',
+    '::','::1','::ffff:127.0.0.1','::ffff:7f00:1','fc00::1','fe80::1',
+    'ff02::1','2001:db8::1','2002::1','3fff::1'
+  ]) assert.equal(sandbox.isPrivate(host), true, host + ' must be blocked');
+  for (const host of ['8.8.8.8','1.1.1.1','192.0.1.1','198.51.99.1','2606:4700:4700::1111','2001:4860:4860::8888'])
+    assert.equal(sandbox.isPrivate(host), false, host + ' must remain public');
+});
+
+test('EGRESS-016: shared-use NAT64 and special-purpose IPv4 literals are rejected', () => {
+  const source = sliceBetween('function rpIpv6Groups(', '\nasync function readPage');
+  const sandbox = { String, Number, Array, RegExp };
+  vm.runInNewContext(source + '\nglobalThis.isPrivate = rpPrivate;', sandbox);
+  for (const host of ['64:ff9b:1::1', '64:ff9b:1:ffff::1', '192.0.0.170', '192.0.0.171']) {
+    assert.equal(sandbox.isPrivate(host), true, host + ' must be blocked as non-global');
+  }
+  for (const host of ['8.8.8.8', '1.1.1.1', '192.0.1.1', '198.51.99.1', '2606:4700:4700::1111']) {
+    assert.equal(sandbox.isPrivate(host), false, host + ' must remain eligible for public routing');
+  }
+});
+
+test('EGRESS-017: actual Worker.fetch authenticates URL reads and fails closed without EGRESS or global-fetch fallback', async () => {
+  const { default: worker } = await import('../worker.js');
+  const kv = {
+    get: async key => String(key) === 'token:egress-test-token' ? 'owner' : null,
+    put: async () => {},
+    delete: async () => {},
+    list: async () => ({ keys: [] })
+  };
+  const originalFetch = globalThis.fetch;
+  let globalFetchCalls = 0;
+  globalThis.fetch = async () => {
+    globalFetchCalls++;
+    throw new Error('global fetch must never service arbitrary URL reads');
+  };
+  const request = token => new Request('https://gateway.test/api/fetch', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, url: 'https://public.example/article' })
+  });
+  try {
+    const unauthenticated = await worker.fetch(request('invalid-token'), { KV: kv }, {});
+    assert.equal(unauthenticated.status, 401, 'the actual Worker route must authenticate before URL reading');
+
+    const authenticated = await worker.fetch(request('egress-test-token'), { KV: kv }, {});
+    assert.equal(authenticated.status, 200);
+    const result = await authenticated.json();
+    assert.equal(result.read_ok, false, 'missing EGRESS must produce an explicit failed read result');
+    assert.match(result.user_msg, /EGRESS 未配置/);
+    assert.equal(globalFetchCalls, 0, 'the actual Worker route must not fall back to global fetch');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('EGRESS-006: Baidu diagnostics never forward BAIDU_MAP_AK to Jina', () => {
+  const source = sliceBetween('async function baiduDiag(', '\nasync function cMapCore(');
+  assert.doesNotMatch(source, /r\.jina\.ai/i);
+  assert.match(source, /第三方中转探针已禁用/);
+});
+
+
+test('EGRESS-007: the authenticated read route passes its Worker environment into the guarded reader', () => {
+  const route = sliceBetween('if (path === "/api/fetch" && request.method === "POST")', 'if (path === "/api/map/jskey"');
+  assert.match(route, /readPage\(target, env\)/);
+});
+
+test('EGRESS-008: Wrangler does not expose the broad default VPC network before isolated egress is provisioned', () => {
+  const wrangler = fs.readFileSync(path.join(__dirname, '..', 'wrangler.toml'), 'utf8');
+  assert.doesNotMatch(wrangler, /binding = "EGRESS"/);
+  assert.doesNotMatch(wrangler, /network_id = "cf1:network"/);
+  assert.match(wrangler, /isolated VPC network with no private routes/);
+});
+
+
+test('EGRESS-009: the shared egress adapter forces manual redirects even if a caller requests automatic following', async () => {
+  const helper = sliceBetween('async function rpEgressFetch(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const sandbox = { Object, Error, URL, String, rpPrivate: host => host === 'localhost' || host === '127.0.0.1' };
+  vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
+  let received;
+  const result = await sandbox.invoke({ EGRESS: { fetch: async (_url, options) => { received = options; return 'ok'; } } },
+    'https://public.example/path', { redirect: 'follow', method: 'GET' });
+  assert.equal(result, 'ok');
+  assert.equal(received.redirect, 'manual');
+  assert.equal(received.method, 'GET');
+});
+test('EGRESS-010: search evidence reader uses controlled egress and rejects private redirect destinations', async () => {
+  const adapter = sliceBetween('async function rpEgressFetch(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const start = worker.indexOf('async function codeSearchReadSource(');
+  const end = worker.indexOf('\nasync function ', start + 1);
+  assert.ok(start >= 0 && end > start, 'search evidence reader source exists');
+  let egressCalls = 0, globalCalls = 0;
+  const sandbox = {
+    URL, String, Number, RegExp, Array, Set, Promise,
+    T: () => undefined,
+    rpPrivate: host => host === '127.0.0.1' || host.endsWith('.local'),
+    rpHtml: raw => ({ title: '', desc: '', body: String(raw) }),
+    fetch: async () => { globalCalls++; throw new Error('global fetch bypass'); }
+  };
+  vm.runInNewContext(adapter + '\n' + worker.slice(start, end) + '\nglobalThis.read = codeSearchReadSource;', sandbox);
+  const result = await sandbox.read('https://public.example/redirect', {
+    EGRESS: { fetch: async (_url, options) => {
+      egressCalls++;
+      assert.equal(options.redirect, 'manual');
+      return { status: 302, ok: false, headers: { get: key => key === 'location' ? 'http://127.0.0.1/private' : null } };
+    } }
+  });
+  assert.equal(result, null);
+  assert.equal(egressCalls, 1, 'private redirect destination is rejected before a second egress request');
+  assert.equal(globalCalls, 0, 'search source reader must never use global fetch');
+});
+
+test('EGRESS-011: WHATWG URL normalization exposes alternate IPv4 literals before the private-host guard', async () => {
+  let egressCalls = 0;
+  const readPage = loadReadPage();
+  const env = { EGRESS: { fetch: async () => { egressCalls++; throw new Error('private literal reached egress'); } } };
+  for (const target of [
+    'http://2130706433/admin',
+    'http://0x7f000001/admin',
+    'http://0177.0.0.1/admin',
+    'http://127.1/admin'
+  ]) {
+    const result = await readPage(target, env);
+    assert.equal(result.status, 400, target + ' must be rejected before any egress request');
+  }
+  assert.equal(egressCalls, 0, 'alternate IPv4 encodings must be rejected before egress');
+});
+
+test('EGRESS-012: shared egress boundary rejects unsafe targets before invoking the VPC binding', async () => {
+  const helper = sliceBetween('async function rpEgressFetch(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const sandbox = {
+    Object, Error, URL, String,
+    rpPrivate: host => ['localhost', '127.0.0.1', '10.0.0.1'].includes(String(host).toLowerCase())
+  };
+  vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
+  let egressCalls = 0;
+  const env = { EGRESS: { fetch: async () => { egressCalls++; return 'unexpected'; } } };
+  for (const target of [
+    'ftp://public.example/file',
+    'https://user:pass@public.example/private',
+    'http://localhost/admin',
+    'https://127.0.0.1/latest/meta-data',
+    'https://10.0.0.1/internal',
+    'https://public.example:8443/private',
+    'http://public.example:8080/private'
+  ]) {
+    await assert.rejects(() => sandbox.invoke(env, target), /EGRESS 拒绝/);
+  }
+  await assert.rejects(() => sandbox.invoke(env, 'https://public.example/write', { method: 'POST', body: 'secret' }), /permits GET/);
+  await assert.rejects(() => sandbox.invoke(env, 'https://public.example/private', { headers: { Authorization: 'Bearer secret' } }), /authentication or cookie headers/);
+  await assert.rejects(() => sandbox.invoke(env, 'https://public.example/private', { headers: { Cookie: 'session=secret' } }), /authentication or cookie headers/);
+  assert.equal(egressCalls, 0, 'unsafe URL, method, body or credential headers must be rejected before the VPC binding is called');
+});
+
+test('EGRESS-013: shared egress adapter rejects credential headers in tuple-array HeadersInit', async () => {
+  const helper = sliceBetween('async function rpEgressFetch(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const sandbox = { Object, Error, URL, String, Array, rpPrivate: () => false };
+  vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
+  let egressCalls = 0, received;
+  const env = { EGRESS: { fetch: async (_url, options) => { egressCalls++; received = options; return 'ok'; } } };
+  for (const headers of [
+    [['Authorization', 'Bearer secret']],
+    [['Proxy-Authorization', 'Basic secret']],
+    [['Cookie', 'session=secret']],
+    [['Cookie2', 'session=secret']],
+    [['X-API-Key', 'secret']],
+    [['X-Auth-Token', 'secret']]
+  ]) {
+    await assert.rejects(() => sandbox.invoke(env, 'https://public.example/path', { headers }),
+      /authentication or cookie headers/);
+  }
+  assert.equal(egressCalls, 0, 'tuple-array credential headers must be rejected before EGRESS');
+  const safeHeaders = [['Accept', 'text/plain']];
+  assert.equal(await sandbox.invoke(env, 'https://public.example/path', { headers: safeHeaders }), 'ok');
+  assert.equal(egressCalls, 1);
+  assert.deepEqual(received.headers, safeHeaders);
+});
+
+test('EGRESS-014: shared response reader enforces the byte cap while streaming and cancels oversized bodies', async () => {
+  const helper = sliceBetween('async function rpReadLimitedText(', '\nasync function rpEgressFetch');
+  const sandbox = { Number, TextDecoder };
+  vm.runInNewContext(helper + '\nglobalThis.readLimited = rpReadLimitedText;', sandbox);
+
+  let cancelled = false, reads = 0;
+  const oversized = {
+    headers: { get: () => null },
+    body: {
+      getReader() {
+        return {
+          async read() {
+            reads++;
+            if (reads === 1) return { done: false, value: new Uint8Array(8) };
+            return { done: false, value: new Uint8Array(5) };
+          },
+          async cancel() { cancelled = true; },
+          releaseLock() {}
+        };
+      }
+    }
+  };
+  await assert.rejects(() => sandbox.readLimited(oversized, 10), /response exceeds the configured body limit/);
+  assert.equal(cancelled, true, 'oversized response stream must be cancelled immediately');
+  assert.equal(reads, 2, 'reader must stop at the first chunk that crosses the byte limit');
+
+  let contentLengthCancelled = false;
+  const declaredOversized = {
+    headers: { get: () => '11' },
+    body: { async cancel() { contentLengthCancelled = true; } }
+  };
+  await assert.rejects(() => sandbox.readLimited(declaredOversized, 10), /response exceeds the configured body limit/);
+  assert.equal(contentLengthCancelled, true, 'declared oversized bodies must be cancelled before reading');
+});

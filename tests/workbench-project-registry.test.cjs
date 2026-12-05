@@ -61,8 +61,13 @@ test('P2-PROJECT-004: an unlisted repository cannot be selected by the code assi
 
 test('P2-PROJECT-005: authenticated project-list endpoint returns only CODE_REPOS entries', () => {
   assert.match(worker, /path === "\/api\/code\/projects" && request\.method === "GET"/);
-  assert.match(worker, /source: "CODE_REPOS", projects: codeWorkbenchProjectList\(env\)/);
-  assert.match(worker, /if \(!user\) return json\(\{ ok: false, msg: "未登录，token失效" \}, 401\);[\s\S]{0,180}source: "CODE_REPOS"/);
+  assert.ok(worker.includes('const projects = codeWorkbenchProjectList(env).filter(project => readable.repos.includes(project.repo))'));
+  const routeStart = worker.indexOf('if (path === "/api/code/projects" && request.method === "GET")');
+  const routeEnd = worker.indexOf('if (path === "/api/code/complete"', routeStart);
+  const route = worker.slice(routeStart, routeEnd);
+  assert.ok(route.indexOf('userFromReq(') < route.indexOf('codeRepoReadableList(env, user)'));
+  assert.ok(route.includes('const projects = codeWorkbenchProjectList(env).filter(project => readable.repos.includes(project.repo))'));
+  assert.ok(route.includes('source: "CODE_REPOS"'));
 });
 
 test('P2-PROJECT-006: Workbench builds its project selector from the authenticated Worker response', () => {

@@ -53,7 +53,7 @@
 |---:|---|---|---|---|
 | 1 | 原子任务拆分 / 不可变任务范围 Manifest | **本轮约定的 Manifest 验收通过，已合并 main** | task_id、服务端任务清单、allowed_paths 保存/合并门禁、完整 E2E | **本轮范围内不可绕过**；任务拆分 schema 的进一步强化仍属后续结构化输出工作 |
 | 2 | 结构化输出 | **已核消：PR #376 合并 main** | Manifest、Edit Proposal、Verification Result、Delivery Evidence、Agent Tool Definition / Tool Call 契约及 PR E2E | **本轮范围通过**；出现新缺口时按证据重开 |
-| 3 | 工具白名单 | **整改中：PR #385 扩展中** | FS_TOOLS 参数门禁 + Dify 路由能力表、Bearer 身份与服务主体隔离 | **仍有缺口**：任务级 repo/ref/path/network-host 策略与真实 Worker 绕过证明待完成 |
+| 3 | 工具白名单 | **整改中：PR #385 已合并；PR #399 隔离整改中** | PR #385 的 FS_TOOLS 参数门禁与 Dify 身份边界已进入 main；PR #399 补 Workbench task/repo/ref/path/network 边界 | **仍有缺口**：统一策略尚未覆盖所有工具执行面；Cloudflare 真实 Worker 验收受 Durable Object namespace 100 上限阻断 |
 | 4 | 强制验证 | 部分硬约束 | Actions 测试、自动修复、Preview 工作流 | **能**：Preview 未完成/失败时仍有进入审核/接受的路径 |
 | 5 | 文件化记忆 | 部分硬约束 | 项目全景、偏好、项目记忆、验收文档 | **能**：没有所有入口统一必读清单及版本快照门禁 |
 | 6 | 失败回滚 | 部分硬约束 | 临时分支、checkpoint/blob 检查、修复上限、回滚路径 | **部分能**：失败类型未全部收敛到同一终态状态机 |
@@ -563,12 +563,12 @@
 ### 第 3 项工具白名单：本轮代码核对与整改边界
 
 - 已核对 main f833309f39f18da83753c4f3ff2a370e4605e7e2：FS_TOOLS 是静态登记表；runWorkChat 使用 FS_TOOLS.find(x => x.name === d.tool)，未登记名称会被拒绝；fsAgentExec 负责危险操作确认、写次数上限和消息所有权检查。
-- 目前未发现覆盖所有工具执行面的统一策略层，尤其缺少任务级 allowed tool / args / repo / ref / path / network host 约束；提示词中的“只能调用工具表”不能作为安全边界。
+- 目前仍未发现覆盖所有工具执行面的统一策略层。PR #399 已在 Workbench 验证、保存、拒绝恢复、预览、合并和 auto-debug 路径接入任务级 repo/ref/path 门禁，并限制 GitHub API host/repo；FS_TOOLS 与其他执行面尚未证明全部接入同一策略。提示词中的“只能调用工具表”不能作为安全边界。
 - 本轮只针对第 3 项；先建立可测试的服务端策略入口与拒绝路径，再逐步接入副作用调用点。不得借机扩展功能或重构 Agent；不触碰冻结 workflow，不改生产配置。
-- PR #385 `audit/tool-allowlist-hardening-20261203` 已有 FS_TOOLS 精确对象/参数字段门禁；本轮将其与最新 main 衔接，并扩展 Dify API 的 capability table、Bearer 强制认证和服务主体隔离。完整测试尚待当前 head 执行，不得提前标记通过。
+- PR #385 `audit/tool-allowlist-hardening-20261203` 已合并到 main，合并提交 `48baf5f27e503c0c17d0d221f81226b7070b38c3`；其 FS_TOOLS 精确对象/参数字段门禁及 Dify capability table、Bearer 强制认证、服务主体隔离作为已完成基线保留。PR #399 不重复实现这些内容，只补 Workbench 任务级范围与反绕过缺口。
 
 
-### 2026-12-03 — 第 3 项扩展：Dify 外部 Agent 信任边界（PR #385 持续整改）
+### 2026-12-03 — 第 3 项扩展：Dify 外部 Agent 信任边界（PR #385 已合并）
 
 - **历史代码缺口（已由 main 源码确认）：** `/api/agent/tool/*` 在 `AGENT_OPEN` 未设为 `0` 且配置了 `AGENT_USER` 时允许无 Authorization 请求直接以固定账号执行；`/api/translate` 也存在匿名 2000 字回退。前者覆盖待办/笔记写操作，且旧路由允许 GET 调用 cron/run。
 - **身份边界：** `AGENT_TOOL_KEY` 只代表固定服务主体 `AGENT_USER`，不是 Dify 的最终用户身份；请求 body 中的 `user_id` 不得选择账号。真正的 Dify Chat 入口必须使用聚合体账号 Bearer，按认证用户隔离 Dify conversation key。
@@ -786,32 +786,799 @@ Agent Infrastructure 五阶段是产品战略路线，不属于本文件的十�
 **对 GPT 对话的交接要求：** 新对话开始项目工作时，先读取 PROJECT-MEMORY.md 与 DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md，再核对当前 main、相关 PR、最近完整 SHA 和真实 Actions 证据；不得只依赖旧对话摘要或历史快照。执行中持续维护这两份权威文件及本文件所属专题文档中的状态。
 
 
-## 2026-12-04 PR #399 当前 head 验证进度（第三项仍未核销）
+## 2026-12-04 PR #399 resumed implementation evidence
 
-- 当前 head：b2955737f4fec307bacc7ca887fe486733ea4b1f；Run：47383956951，结论 success。
-- L1/L2 PASS；L3 GitHub 生命周期与 Worker 合并 API E2E PASS；L4 因本轮无 UI/设备路径而 SKIPPED；Build 未执行。
-- 当前分支已与最新 main 对齐。旧 Run 47368872814 对应 SHA e3e97bad，属于历史失败，不能作为当前 head 的失败结论。
-- 新增 FSP-021…023 覆盖破坏性操作审批的 principal/session/task/channel/args digest/expiry 绑定，确认时仅允许执行原始参数；篡改与过期审批 fail closed。
-- Workbench 硬约束仍为 2/10 已核销、8/10 整改中；第三项工具策略审计仍未完成。统一策略仍需覆盖全部执行面（包括 FS_TOOLS 与 code*），并补足 operation-specific evaluator、资源/网络边界、真实运行时反绕过证据及 provider ownership。PR #399 保持 Draft，不得把当前 L1-L3 成功夸大为第三项完整验收。
+- The primary user explicitly authorized this conversation to resume the original PR #399 implementation work. The work continues on the existing isolated branch; no duplicate PR or P1 workstream was opened.
+- Workbench hard-constraint count remains **2/10 verified, 8/10 in remediation**. Item 3 remains **整改中 / not closed**.
+- Worker commit ea8468dc7f868d365fc161f5799e6999f1321223 adds a server-derived execution-scope gate to both FS_TOOLS execution paths: fsAgentExec (user_task) and feishuAgentPlan (authenticated admin_readonly). It also removes request-controlled web-chat who/open_id from authorization and resolves any Feishu identity through the persisted account binding.
+- Test commit 69bc4aaafd864a06386a2cff893b2f9f1bc94189 adds FSP-001…FSP-014. These 14 tests passed in historical run 47368872814, along with TSP-001…TSP-021.
+- Run 47368872814 had 858 total tests: 850 passed, 8 failed. All 8 failures were legacy TOOL-POLICY-001…008 fixtures using the old two-argument helper/no-scope context. The fixtures were updated in [skip ci] commit 1d128a062b7d9fe33df5c66675dbd5e28821a65f; this update has not been rerun.
+- That run's Build check was skipped and browser/API E2E was skipped. No install or Build executed. The run was triggered unintentionally because commit e3e97bad omitted [skip ci]; this was recorded transparently on PR #399. Subsequent commits use [skip ci].
+- Remaining: unify operation-specific policy decisions across Workbench code execution and FS_TOOLS; enforce resource-level ownership for opaque Feishu IDs/tokens; map and enforce outbound host/redirect policy at every FS_TOOLS network boundary; test destructive approval and prompt-injection bypasses; obtain isolated Worker runtime evidence when resources are available. Do not mark item 3 closed or merge until all gates are satisfied.
 
+### 2026-12-04 — Durable destructive approval binding (PR #399)
 
-### 2026-12-04 — PR #399 后续测试增补记录
-
-- 当前 head `1bb79749be402d4cab17a512ac4256078f405dce` 的 Run `47384651827`：L1/L2 PASS；L4 按非 UI 变更范围 SKIPPED。
-- L3 Run `47383956951` 在 `b2955737f4fec307bacc7ca887fe486733ea4b1f` 上 PASS。该 SHA 之后的提交只增加/修正 FSP-024…027 与 TOOL-POLICY-006 测试夹具，没有修改 worker.js，因此 L3 对当前 Worker 代码仍适用。
-- 新增覆盖个人云盘搜索 resource claim、日历事件必须从当前会话列表选取、群成员必须来自服务端通讯录、日历/人员查找返回 server-selected resource claims。
-- PR #399 仍 Draft；第三项工具策略审计未核销，当前验证成功不等于全执行面审计完成。
-
-
-### Evidence precision note — PR #399 current validation
-
-Run 47384651827 on code/test SHA 1bb79749be402d4cab17a512ac4256078f405dce executed 879 Node tests: **L1 879/879 PASS**. Planner output had L2_FILES=[]; therefore **L2 was NOT_REQUIRED / not selected**, not a separately executed PASS. L3 Run 47383956951 passed on SHA b2955737f4fec307bacc7ca887fe486733ea4b1f; subsequent commits through 1bb7974 changed tests only, not worker.js, so that L3 evidence remains applicable to the Worker code. L4 was skipped because the change set did not include UI/device paths. PR #399 remains Draft and item 3 is not closed.
+- `fsAgentExec` now persists an approval record bound to the authenticated principal, session, task key, channel, exact tool arguments digest, and expiry timestamp.
+- The confirmed execution path revalidates the full binding and digest before any runner side effect; altered arguments, expired approvals, and cross-task/principal replay fail closed.
+- Regression coverage is recorded in FSP-021 through FSP-023; the current L1/L2 validation run is 47383755012 on SHA 4f235a39187f1baaef0af7f969146385b9fee089. L3 is required for this worker.js change and will be verified by the PR event run; do not mark item 3 closed until the complete tool-surface audit and bypass tests are accepted.
 
 
-## 2026-12-04 PR #399 最新 PR-event 验收（覆盖此前旧状态快照）
+---
 
-- 当前完整 PR head `fc09177dcc1e8f9491b9c2fab405141a456c2625` 的 PR Run `47385447871` 已 success。
-- L1：879/879 PASS。L2_FILES=[]，因此 L2 为 NOT_REQUIRED（未单独执行，不得写成 L2 PASS）。L3：GitHub 生命周期与 Worker 合并 API E2E PASS。L4：因本次变更不涉及 UI/设备路径而 SKIPPED。
-- 本次 PR Run 未执行 Build、依赖安装、隔离 Preview 或 Worker 部署。
-- 早先 workflow_dispatch Run `47384651827` 是当前 PR-event 运行前的 fallback 记录；它只证明 L1 879/879 PASS，L2 未选取，L3/L4 未运行。当前 PR-event Run `47385447871` 才是当前完整 head 的 L1/L3 证据。
-- PR #399 仍为 Draft；Workbench 第三项工具策略审计尚未完整核销。不得将当前范围测试成功等同于第三项完整验收。
+## 2026-12-04 — PR #399 approval/resource-scope progress (item 3 remains open)
+
+The Workbench hard-constraint denominator is unchanged: **2/10核销、8/10整改中**. The third item, 工具策略审计, remains open and is being continued on PR #399.
+
+- The branch now binds destructive FS_TOOLS approvals to authenticated principal, session, task key, channel, original-argument SHA-256 digest and expiry; confirmation fails closed on tampering, expiry or scope mismatch.
+- Resource claims now cover selected calendar events, directory users, Wiki spaces and Drive files; personal-drive claims use the same drive_file kind as the read/delete gate.
+- FSP-021…FSP-027 add approval/resource regression coverage.
+- Exact pre-documentation head 1bb79749be402d4cab17a512ac4256078f405dce, Run 47384651827: L1 **879/879 PASS**. L2 was not selected by the manual workflow-dispatch fallback; L3/L4 were skipped. This evidence does not establish remote Worker runtime or full item-3 closure.
+- Still open: one unified policy evaluator across Workbench code* and FS_TOOLS, complete opaque-resource mapping, centralized outbound host/redirect allowlist at all FS_TOOLS request boundaries, and isolated Worker-runtime bypass validation.
+- No Build, install, Preview, Worker deployment or production action was run for this slice.
+
+Do not change the 2/10 + 8/10 count until the complete original item-3 acceptance matrix and real-runtime evidence pass.
+
+
+## 2026-12-04 — Main reconciliation checkpoint
+
+- Main advanced by commit e6f8f4f616ca0649a3b4a1ab7ca81b800161becc while PR #399 continued to receive isolated implementation commits. This merge commit incorporates that main documentation update without dropping the PR-specific audit progress.
+- Main's earlier note for branch head b2955737f4fec307bacc7ca887fe486733ea4b1f / Run 47383956951 is historical and does not cover the later approval/resource changes.
+- Latest code/test SHA before this merge was 1bb79749be402d4cab17a512ac4256078f405dce; Run 47384651827 passed all 879 L1 tests. L2/L3/L4 were not run in that workflow-dispatch fallback.
+- Re-run the PR event layered plan on the merged head to obtain current L1/L2/L3 evidence. Do not mark the third hard constraint closed based on the L1 fallback.
+
+
+### 2026-12-04 — Main evidence refresh reconciliation
+
+- Main advanced to 731273ff8dce249a0005edd47b56240377964f61 with a documentation refresh. This merge preserves the updated main handoff and records the PR #399 branch-specific progress without copying any stale PASS claim.
+- Run 47384651827 on code/test SHA 1bb79749be402d4cab17a512ac4256078f405dce executed 879 L1 tests and passed 879/879. It was a workflow_dispatch fallback with L2_FILES empty; L2, L3 and L4 were not run in that workflow.
+- Worker code subsequently added selected calendar-event and directory-user resource claims/gates. Those changes require a fresh PR-event layered run on the merged branch head; earlier L3 evidence on b295 is not claimed as current-head evidence.
+- Item 3 remains open: shared operation-aware policy across code* and FS_TOOLS, complete opaque-resource mapping, central outbound host/redirect policy, and isolated Worker-runtime bypass tests remain.
+
+
+### 2026-12-04 — FS_TOOLS outbound request boundary progress
+
+- Feishu API requests now use a shared origin/path-checked wrapper for open.feishu.cn and open.larksuite.com, only /open-apis/ paths, with redirects rejected. It covers tenant tokens, API calls, raw files, OAuth refresh, personal-drive download and chat-file download.
+- Tavily, Brave, Exa, Serper, Baidu and Youdao search/translation requests use exact HTTPS host/path allowlists and redirect rejection.
+- Added FSP-028…FSP-031. Exact code/test SHA 684618d58ca67bf1b27de51f01b1193caef94090, Run 47386215285: 887/887 PASS across all 49 L1 test files. L2_FILES was empty in workflow-dispatch fallback; L2 NOT RUN; L3/L4 skipped.
+- Remaining: model-provider requests reached through FS_TOOLS ask/translate; chat/group and Bitable resource ownership; one shared policy evaluator across code* and FS_TOOLS; isolated real Worker-runtime bypass proof.
+- Item 3 remains open; 2/10核销、8/10整改中. No Build, install, Preview or deployment.
+
+### 2026-12-05 — PR #399 shared operation-aware policy evaluator (implementation pending validation)
+
+- Introduced `workbenchPolicyDecision` and routed both Workbench workflow dispatch (verify/deploy/both) and FS_TOOLS policy checks through it.
+- The evaluator combines operation allowlisting, access/mode constraints, common identity/session/task/repository/ref scope checks, and exact persisted resource-claim checks. Typed resources fail closed when type metadata is absent or mismatched.
+- FS_TOOLS keeps its established resource-specific denial reason codes while delegating the actual resource-claim match to the shared evaluator. Task-bound Workbench workflow requests require the server-validated task claim bound to exact repo/ref.
+- Added TOOL-POLICY-010/011 and updated TOOL-POLICY-009. Exact-head validation has not yet run; this is not a VERIFIED or item-3 closure event. Keep 2/10 verified and 8/10 in remediation. No Build/install/Preview/deployment was run.
+
+### 2026-12-05 — PR #399 first exact-head test findings and corrections
+
+- Exact-head Run `47390281184` on SHA `7f9cfc2de12f3837dd5d6100ae36379e07dc0e6b`: L1 executed 906 tests, 902 passed and 4 failed; L2 was NOT_REQUIRED. The complete failing test logs were inspected.
+- Root causes: (1) TASK-WORKFLOW-07 expected the former three-argument workflow-context call and was updated to assert explicit operation identifiers; (2) FSP-024 expected a literal `drive_file` claim despite the existing folder/file conditional and was corrected to assert the actual conditional; (3) FSP-042 used a source boundary preceding `fsTMinutes` and was corrected to the next function; (4) FSP-041 exposed that a user-supplied Feishu minute URL must bypass persisted-resource selection, so the evaluator now requires a persisted minute claim only when the URL is not the current user's message link.
+- These are focused compatibility/logic corrections based on full logs, not test suppression. The next exact-head L1/L2 run is pending. No Build, dependency installation, Preview, Worker deployment or production operation was run.
+
+### 2026-12-05 — PR #399 second exact-head validation and final test correction
+
+- Run `47390649706` on SHA `3fcf51b1f55e193cd5fa3349e874f8810422c6e2`: 905/906 L1 tests passed; the only failure was TASK-WORKFLOW-07's new regex assertion, which had one extra escaping layer. The full log confirmed the Worker call sites had the correct explicit operation strings; the test expression was corrected without changing runtime behavior.
+- The prior three failures (FSP-024, FSP-041, FSP-042) passed after the focused fixes. L2 was NOT_REQUIRED; L3/L4 were skipped by the workflow_dispatch branch conditions. No Build, dependency installation, Preview or deployment ran.
+- Revalidation is pending on the next exact full SHA. Item 3 remains open.
+
+### 2026-12-05 — PR #399 exact-head L1 recovery
+
+- Run `47390875115` on exact full SHA `17625aab1a30b8f0150b8e1ecdfe57677941cb03`: **906/906 L1 PASS, 0 failed**. The planner selected 49 L1 test files; the run output confirms all 906 tests passed.
+- L2: `NOT_REQUIRED` (planner selected no affected L2 files; no L2 test execution is claimed). L3 and L4 were skipped by this workflow_dispatch run's branch-specific conditions. Installation-freeze status job was skipped; no install, Build, Preview, Worker deployment or production operation ran.
+- This confirms the shared evaluator implementation against the current code/test SHA, but does not close item 3. Because `worker.js` changed, a pull_request-event run is still needed for the applicable L3 GitHub lifecycle E2E; no real Worker runtime bypass proof is claimed.
+
+### 2026-12-05 — PR #399 model-provider origin and redirect boundary
+
+- Continued the third tool-policy audit downstream into shared model routing. Added `modelProviderUrl` / `modelProviderFetch`: provider calls now require HTTPS, reject credentials, ports, fragments, IP literals, localhost/private-style hostnames and unapproved origins; all wrapped requests force `redirect: "error"` so credentials cannot follow a provider redirect to another origin.
+- Static provider hosts are explicitly enumerated. The configured Toter/Toter2/Coze endpoint overrides are allowed only as public HTTPS DNS hosts and remain subject to the same redirect and local/private target rejection.
+- Routed Workbench `codeLLM`, shared OpenAI-compatible chat/stream paths, Gemini, Claude, Coze, provider model discovery/probes, OpenRouter image generation, Groq transcription, HuggingFace inference, and Pollinations image requests through the shared transport. FS_TOOLS `ask` and `translate` inherit this transport through the shared model router.
+- Added MODEL-PROVIDER-001..004 for origin validation, configured-host boundaries, redirect rejection and cross-surface call-site coverage. Exact-head L1/L2 validation is pending. No Build, dependency installation, Preview, deployment or production operation was run.
+
+### 2026-12-05 — PR #399 provider transport test-harness correction
+
+- Run `47392255347` on SHA `aa2795fd37458eaae736ffbfe8eeb94f1cbc80c6`: L1 had 910 tests, 901 passed and 9 failed. All 9 failures were in `tests/code-mode-providers.test.cjs`'s isolated `codeLLM` VM harness: the harness extracted `codeLLM` but not its newly shared `modelProviderFetch` dependency, so its mock never received requests. The production implementation was not the failure source.
+- Updated the harness to load the real provider transport helper and added an assertion that OpenRouter requests set `redirect: 'error'`. This preserves the real security boundary in tests rather than stubbing it away. New MODEL-PROVIDER tests cover HTTPS/origin restrictions, configured public Toter/Coze hosts, local/private rejection and redirect behavior.
+- Exact-head revalidation is pending. No Build, dependency installation, Preview, deployment or production operation was run.
+
+### 2026-12-05 — PR #399 codeLLM VM harness syntax fix
+
+- Run `47392545986` on SHA `d892ce1d939a9303ff14cefe590c31029af46e2d`: 817/818 L1 test files passed; `tests/code-mode-providers.test.cjs` failed to parse because the test edit inserted a literal `\\n` sequence into a JavaScript statement. The test harness also needed the `URL` global injected for the real provider URL validator.
+- Corrected the newline and VM context setup. This is a test-harness-only correction; no production code behavior was changed in response to this failure. Exact-head L1 revalidation is pending.
+
+### 2026-12-05 — PR #399 inline codeLLM test harness alignment
+
+- Run `47392797746` on SHA `15fa7adf03e86b50c6ae75fec235e1eca006fce3`: L1 had 910 tests, 908 passed and 2 failed. The remaining two were separate inline VM tests in `tests/code-mode-providers.test.cjs` that extracted only `codeLLM`, not its new shared provider transport helper. The main `loadCodeLLM` harness had already been corrected; these two inline harnesses were missed.
+- Updated both inline harnesses to include the real URL/redirect helper and assert that every provider request sets `redirect: 'error'`. No production behavior was changed in response to these test failures. Exact-head L1 revalidation is pending.
+
+### 2026-12-05 — PR #399 expanded shared Workbench operation coverage
+
+- Extended the shared operation catalog beyond verify/deploy/both. Workbench branch create/diff/reject/save/preview/discard/merge, code completion, auto-debug repair/rollback, pending accept/discard, and history rollback now have explicit operation/access entries.
+- Added `codeWorkbenchPolicyEvaluate` to bind each task operation to the authenticated owner, exact repo/ref, persisted task record, immutable manifest, checkpoint and selected file paths. Branch creation is the only allowed unpersisted-task operation and uses the server-normalized manifest; save/complete can select an allowed manifest path before its first checkpoint, while other write/restore/merge operations require checkpointed paths.
+- Routed the corresponding high-impact Workbench execution paths through the helper, while retaining their existing one-time confirmations, lock, SHA and GitHub host/repo guards. FS_TOOLS and model-provider requests remain on the same shared policy/transport contracts.
+- Added TOOL-POLICY-012..014 for operation access mapping, task/checkpoint/path binding, and shared evaluator call-site coverage. Exact-head L1/L2 validation is pending; item 3 remains open. No Build, installation, Preview, deployment or production operation was run.
+
+### 2026-12-05 — PR #399 expanded policy harness failures and fixes
+
+- Run `47394654915` on SHA `e4fbc280eaeb313d512ea26145e53008471dc9ae`: L1 executed 913 tests; 815 passed and 98 failed. Full logs were inspected by failure class.
+- Root causes and corrections: the new operation-specific policy calls exposed isolated VM harnesses that did not provide the shared policy evaluator (Workbench acceptance/phase1, completion and auto-debug tests); those harnesses now inject an explicit permissive policy stub for behavior tests, while TOOL-POLICY-012..014 exercise the real evaluator directly. The completion harness also now supplies the task context it previously omitted. The auto-debug rollback closure had a real duplicate `const taskId` declaration in one scope; renamed the terminal-state variable. TOOL-POLICY-011 was updated to the unified access-mismatch reason.
+- No test was removed or skipped to hide a failure. Exact-head L1 revalidation is pending. L2 was NOT_REQUIRED; L3/L4 skipped in workflow_dispatch. No Build, installation, Preview, deployment or production operation ran.
+
+### 2026-12-05 — PR #399 policy integration compatibility corrections
+
+- Run `47395389176` on SHA `cd2e41232c881d91a1b75fe4c3fff0eca367a997`: L1 had 913 tests, 870 passed and 43 failed. Full failure logs showed most failures were isolated test harnesses missing the newly shared policy functions; updated permission, Workbench behavior, rollback, acceptance, completion and auto-debug harnesses to inject explicit policy stubs while the dedicated TOOL-POLICY-012..014 tests continue to execute the real evaluator.
+- The logs also exposed an actual compatibility case: legacy user-owned branch records may predate `task_id`. Added a narrowly scoped discard decision based on the server-stored repo/branch record for those legacy branches; task-bound branches still require the owner-bound task manifest and checkpoint. This preserves explicit discard without weakening save/merge/preview/rollback gates.
+- The auto-debug duplicate declaration was fixed in the preceding commit. Exact-head L1 revalidation is pending; no Build, installation, Preview, deployment or production operation ran.
+
+### 2026-12-05 — PR #399 merge-path task binding and fixture correction
+
+- Run `47396205152` on SHA `39f34647f96d2294c0a2acc64c9abf3fcc6d466b`: L1 had 913 tests, 896 passed and 17 failed. All 17 were merge-path fixtures that represented branches without a persisted task ID/checkpoint; the new merge preflight correctly denied those unbound branches before GitHub compare/merge operations.
+- Updated normal merge fixtures to include explicit owner/repo/task IDs and checkpointed manifests. Added WB-MERGE-TASK-01 to prove legacy unbound branches fail closed before GitHub calls. The separate legacy discard path remains available only against the authenticated user's server-stored branch record, because cleanup must remain recoverable for pre-task-ID branches.
+- Added coverage that only branch creation may use the unpersisted-task exception; all other task operations require a persisted task. Exact-head L1 revalidation is pending. No Build, installation, Preview, deployment or production operation ran.
+
+### 2026-12-05 — PR #399 merge request task-id fixture alignment
+
+- Run `47397012397` on SHA `b178584c291f61d8cdcf4f80190c7be5f2c8702f`: L1 had 914 tests, 899 passed and 15 failed. The failures were merge tests still submitting the pre-task-binding request shape without `task_id`; the current Workbench UI already sends `activeBranchRecord.task_id`, so these fixtures did not represent the live request contract.
+- Updated merge fixtures to carry the persisted task ID and owner/repo/ref checkpoint. Added an explicit unbound-legacy merge rejection test; taskless legacy discard remains separately scoped to the user's server-owned branch record. No frontend code change was required because the UI merge request already includes `task_id`.
+- Exact-head L1 revalidation is pending. No Build, installation, Preview, deployment or production operation ran.
+
+## 2026-12-05 — Item 3 follow-up: additional policy bypasses closed; L3 still pending
+
+**Current state: NOT CLOSED. PR #399 remains Draft and must not be merged.**
+
+Working branch: `audit/tool-policy-task-scope-20261203`
+
+Latest code/test head at this checkpoint: `f99272dc24bf48bd9454ebcc3250d62a6f7d8583`.
+
+### Real code gaps found and fixed
+
+1. **FS_TOOLS `read_minutes` URL/token confusion**
+   - A generic user-provided link could previously be treated as authority for an unrelated model-supplied `minute_token`.
+   - A model-supplied `/minutes/<token>` URL could also override a separately selected token in the executor while policy checked the separate token.
+   - Policy now derives the effective token using the executor's URL precedence, rejects mismatched URL/token pairs, and treats a user link as authorization only when it contains a parseable minute token and exactly matches the current user's link.
+   - Regression coverage: FSP-046 through FSP-050, including proof that the runner is not invoked on a mismatch.
+   - Fix commit: `fee86b071d208c86634e806a3f45763f7da483a5`.
+
+2. **Workbench task manifest/checkpoint binding at workflow dispatch**
+   - A persisted task record could be accompanied by a different caller-supplied manifest; the evaluator previously preferred the supplied manifest.
+   - The evaluator now derives the manifest from the persisted task record and rejects any supplied manifest that differs.
+   - Task-bound verify/deploy/both workflow dispatch now runs the shared evaluator against every path in the persisted checkpoint before acquiring the runner lock or dispatching a workflow.
+   - Out-of-manifest checkpoint paths are rejected before side effects.
+   - Regression coverage: TSP-025 and TOOL-POLICY-015.
+   - Fix commit: `1ad99ab5336b11c3f5e997e12e8b44054e617ce4`.
+
+3. **Workbench GitHub file I/O bypassed the shared network boundary**
+   - `codeGetFile` and `codeUpdateFile` previously called `fetch` directly instead of using `codeGhApi`.
+   - Both now use the shared HTTPS `api.github.com`, `CODE_REPOS`, and `redirect: error` boundary.
+   - The write helper additionally enforces configured repository, safe/non-protected path, and validated branch/ref before sending a write.
+   - Regression coverage: TSP-023 and TSP-024; existing redirect and host-boundary tests remain in the L1 suite.
+   - Fix commit: `4e1df12fdfa0648ec53eb23d1f9fee06c12f1d6f`.
+
+### Exact-SHA validation
+
+- Run `47404390332`, head `f99272dc24bf48bd9454ebcc3250d62a6f7d8583`: **923/923 L1 tests passed; 0 failed**.
+- New regression cases passed: FSP-046–050, TSP-023–025, TOOL-POLICY-015.
+- L2: `NOT_REQUIRED` for this manual-dispatch plan; not reported as PASS.
+- L3: **required for `worker.js` changes, but skipped by the manual-dispatch branch condition**. It is not complete.
+- L4: not required by the changed-file planner because no frontend/device surface changed; not reported as PASS.
+- No Build, dependency installation, Preview, Worker deployment, or production operation was run.
+- An earlier L1 attempt failed because the new test harness had an invalid regex literal. The failure was read from the exact job log, the harness was corrected, and the 923/923 result above is from the corrected exact SHA. The failed run is not used as PASS evidence.
+
+### Remaining item-3 work
+
+- Run the required L3 GitHub lifecycle/merge API E2E against the current PR head without changing PR #399 from Draft.
+- Finish the remaining entry-point/resource-ownership review, including the documented owner-confirmed legacy workflow path and confirmation that no alternate file/network/tool runner bypass remains.
+- Only after the required evidence is complete: update the ten-constraint checklist and follow-up records, then mark item 3 closed. No merge before that point.
+
+## 2026-12-05 — Item 3: close redirect-follow SSRF gaps in public URL readers
+
+### Additional real entry-point gaps fixed
+
+1. **General page reader `readPage`**
+   - Previously validated only the initial URL, then used `redirect: "follow"`; a public URL could redirect the Worker to a private/link-local destination.
+   - It now uses manual redirects, validates protocol, credentials and destination host on every hop, caps the chain at four requests, and refuses unsafe redirect chains before invoking the third-party Jina fallback.
+   - The shared `rpPrivate` guard now rejects loopback, RFC1918, link-local, carrier-grade NAT, reserved/documentation/multicast IPv4 ranges, local/test hostnames, IPv6 loopback/link-local/ULA/multicast and IPv4-mapped IPv6 private addresses.
+   - Regression tests: TSP-026, TSP-027, TSP-028.
+
+2. **Screenshot connector**
+   - Its title preflight previously used automatic redirects and could follow a public URL into a private destination; the screenshot proxy could also receive the original redirecting URL.
+   - It now uses the shared host guard, manually validates every redirect hop, refuses unsafe chains before calling Microlink/thum.io, and passes only the validated final public URL to the proxy service.
+   - Regression test: TSP-029.
+
+### Exact-SHA validation
+
+- Code/test SHA: `7631a8a1655df2db804bdc7fa744bae9169ddf40`.
+- Run `47407300977`: **927/927 L1 tests passed, 0 failed**. TSP-026–029 all passed.
+- L2: `NOT_REQUIRED` in the manual-dispatch plan; no L2 PASS is claimed.
+- L3: required for `worker.js` changes and skipped by the manual-dispatch branch condition. Still outstanding.
+- L4: not selected for this server-only change; no device/preview PASS is claimed.
+- No Build, dependency installation, Cloudflare Preview, Worker deployment or production operation was run.
+
+### Remaining limitations / gates
+
+- URL and redirect validation is hostname-based. This does **not** prove DNS resolution is pinned to a public IP against DNS rebinding; that requires an egress/runtime control and must be included in the real isolated Worker L3 verification or explicitly recorded as a residual risk.
+- Microlink/thum.io perform their own fetch of the validated final URL. The Worker now refuses observed unsafe redirect chains before delegation, but provider-side DNS/redirect enforcement is outside this code's control and must not be described as fully proven.
+- Continue the outstanding FS_TOOLS resource ownership and cross-entry-point audit, including chat/group targets, Bitable table ownership, and shared model-routing provider-origin/redirect behavior.
+- Item 3 remains OPEN. Do not close the ten-item checklist or merge PR #399 based on L1 alone.
+
+## 2026-12-05 — Item 3 cross-check: existing FS_TOOLS resource gates are present; do not rebuild them
+
+A fresh call-site and test-ID inventory confirms that several items listed as outstanding in earlier notes already have implementation and L1 regression coverage. Those older statements are superseded for the unit-level scope below:
+
+- **Bitable table ownership/selection:** `fsTListTables` emits server-created `bitable_table` claims containing the exact `table_id` and `app_token`; `write_tables` and `clear_tables` require the exact selected table claim before execution. Existing tests: FSP-032 and FSP-033.
+- **Chat and group resource binding:** `add_to_group` rejects a caller-supplied `chat_id` unless the exact `feishu_chat/chat_id` claim exists in the current chat/principal scope. Search/name resolution returns the server-resolved chat claim; group creation/addition persist chat and member claims; member IDs must be selected through the directory lookup or be the authenticated sender. Existing tests: FSP-026 and FSP-034–037.
+- **FS_TOOLS ask/translate model transport:** `ask` re-enters the shared chat handler; translation uses the shared aggregation/provider paths. Provider origins and redirects are guarded by `modelProviderUrl`/`modelProviderFetch`; existing cross-surface coverage includes FSP-031 and MODEL-PROVIDER-004.
+
+These are not declared fully runtime-verified: the cited evidence is L1/unit-level. Do not duplicate or redesign these paths without a reproducible regression or a new concrete bypass. The remaining proof is isolated real Worker/runtime coverage, including the limits recorded above for DNS rebinding and delegated screenshot providers, plus the required L3 lifecycle evidence.
+
+Latest exact code/test evidence remains Run `47407300977` on SHA `7631a8a1655df2db804bdc7fa744bae9169ddf40`: **927/927 L1 PASS**. L2 NOT_REQUIRED; L3 required but skipped in manual dispatch; L4 not selected. Item 3 remains OPEN.
+
+
+## 2026-12-05 — Workbench hard-constraint item 3 progress (NOT CLOSED)
+
+- The shared operation-aware policy evaluator and task/manifest/checkpoint binding remain implemented on PR #399. This update records additional concrete gaps found during the remaining cross-entry-point/resource-ownership review; it does not change the audit denominator or mark item 3 complete.
+- Fixed Wiki parent ownership: parent_node_token must come from a server-selected wiki_node claim bound to the exact selected space_id. Added FSP-051..055 for missing claim, cross-space rejection, same-space acceptance, helper-level fail-closed behavior, and search-to-claim binding.
+- Fixed the missed Feishu file-download transport boundary: feishuDownload now uses fsFeishuFetch for origin/path validation and redirect:error. Added FEISHU-TOOL-001/002.
+- The current code/test SHA 58576ef1035a08d6e157b2f4ad5cd09308a9f166 has L1 Run 47412254123: 934/934 PASS; L3 Run 47412719228: GitHub branch/PR lifecycle and Workbench merge transaction PASS, including CAS conflict rejection and cleanup. L2 NOT_REQUIRED; L4 SKIPPED. The first L3 attempt 47412422554 was an external GitHub API HTTP 500 during disposable CAS ref setup; the bounded retry passed on the same SHA. Main SHA was unchanged.
+- The dedicated L3 branch code/workbench-acceptance-phase1-20261128 was restored and verified at its original SHA 7631a8a1655df2db804bdc7fa744bae9169ddf40. No main modification, PR merge, Build, installation, Preview, Worker deployment, or production operation occurred.
+
+### Item 3 remains OPEN — outstanding proof/decisions
+
+1. DNS rebinding is not closed by hostname checks alone; connection-time DNS/IP enforcement or a controlled egress gateway is still needed.
+2. Microlink/thum.io provider-side fetch and DNS behavior cannot be proven from Worker-side URL validation. Jina fallback now refuses credential-bearing URLs.
+3. Real isolated Worker runtime bypass evidence remains outstanding. GitHub API L3 PASS is not a real Worker runtime PASS; the previously observed Workers Free Durable Object namespace limit (error 10067 / 100 namespaces) is an external environment constraint.
+4. Full nested JSON-schema/type/enum validation for every tool argument remains incomplete; current unknown top-level argument rejection is not equivalent to full schema enforcement.
+5. /api/code/file and /api/code/tree are authenticated, repository-allowlisted, protected-path-filtered, read-only project-context endpoints. Their repo-level read scope must remain explicitly distinguished from task-manifest-bound write operations.
+6. The no-task-ID legacy workflow path is a separate compatibility exception guarded by CODE_OWNER and explicit command/production confirmation. It is not counted as a persisted task-bound PASS.
+
+Overall Workbench hard-constraint audit remains 2/10 verified and 8/10 in remediation. Item 3 is still in remediation and PR #399 remains Draft/unmerged.
+
+
+## 2026-12-05 — Execution environment boundary and anti-blocker clarification
+
+This audit is conducted under the repository-wide dependency-isolation contract. Cloudflare Workers Builds are intentionally disabled during this development phase and must not be triggered. Remote KV/DO provisioning and remote Preview are deferred to the consolidated remote-closure stage. Their absence in local/isolated tests is expected and must not be reported as a development blocker. L0/L1 policy semantics must be tested with deterministic local fakes/adapters.
+
+Distinguish:
+- **Binding absent:** expected in a local/isolated environment while remote resources are deferred; exercise the intended local adapter/legacy-compatible path and test task-bound authorization independently.
+- **Binding present but access fails:** an injected storage failure; fail safely where the operation depends on persisted authorization. This is not evidence that local development must provision real KV.
+- **Remote runtime not tested:** retain as an explicit L3 residual; do not claim PASS, but continue independent implementation and local verification.
+
+All future agents must check existing GitHub Connector/Relay authorization and repository permissions before reporting access blockers. Repeating “no connector/no permission/need KV/need Worker build” without new evidence is prohibited by this audit's execution contract. Item 3 remains open until its actual authorization/resource-scope gaps and required evidence are closed; this clarification alone does not close it.
+
+
+## 2026-12-05 — latest exact code/test verification (PR #399 remains Draft)
+
+Latest tested code/test SHA: `0ecf337d34e6fa698b77168d84e7f5c5ab15e20d`.
+
+### New implementation and verification
+
+- **Typed FS_TOOLS schemas now fail closed:** all 27 registered FS_TOOLS names have explicit entries in `FS_TOOL_ARGUMENT_SCHEMAS`. `fsToolPolicyCheck()` always invokes the typed validator; missing schema returns `tool_schema_missing`. Parameter-description parsing is no longer an authorization/validation fallback. `TOOL-SCHEMA-001..005` verifies inventory equality, type/enum/required-field checks, validation ordering, and missing-schema rejection. Current arguments are flat scalar/string-array/table-selection fields; no registered tool currently accepts nested object arguments. If nested arguments are introduced, nested validation must be implemented before registration.
+- **Task-store failure is distinct from absent KV:** task-bound workflow resolution uses strict task-record reads and returns HTTP 503 when the KV binding exists but the persisted task read fails. An absent binding with an explicit task ID still fails closed; absent binding with no task ID remains the separate owner-confirmed legacy path. TSP-030..034 cover branch-record read failure, malformed identity, absent binding, explicit task denial, and task-record read failure.
+- **Read-only repository context is explicitly separate:** `/api/code/file` and `/api/code/tree` require authentication, enforce the configured `CODE_REPOS` allowlist, validate refs/paths, and filter protected paths. They are repo-level read-only project-context access, not task-manifest-bound write authorization and cannot authorize writes. Existing P2-READ and P2-PERM tests cover the route/auth and path boundaries.
+- **Legacy workflow compatibility remains a distinct exception:** no-task-ID workflow dispatch is only available through the existing owner guard and explicit command/production confirmation. It is not counted as a persisted task-bound authorization PASS.
+
+### Exact evidence
+
+- L1 Run [47433514871](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47433514871), SHA `0ecf337d34e6fa698b77168d84e7f5c5ab15e20d`: **947/947 PASS, 0 failed**.
+- L2: `NOT_REQUIRED` for the manual-dispatch plan.
+- L3 Run [47433858510](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47433858510), same SHA: **PASS** for GitHub branch/PR lifecycle and Workbench merge transaction, including full merge, non-fast-forward CAS rejection, competing-commit preservation, and disposable-ref cleanup. Logs confirm main SHA unchanged.
+- The designated L3 branch `code/workbench-acceptance-phase1-20261128` was temporarily moved to this exact SHA under prior authorization and restored to `7631a8a1655df2db804bdc7fa744bae9169ddf40` immediately after the completed run.
+- L4: `SKIPPED`. No dependency installation, Build, Preview, Worker deployment, or production operation was run.
+
+### Remaining open gates
+
+1. DNS rebinding is not closed by hostname validation; connection-time DNS/IP enforcement or a controlled egress gateway is still required.
+2. Microlink/thum.io provider-side DNS resolution and fetch behavior cannot be proven from Worker-side validation.
+3. Real isolated Cloudflare Worker runtime bypass evidence is still outstanding; the cited L3 validates GitHub lifecycle and merge APIs, not a deployed Worker runtime.
+4. Item 3 remains OPEN. Do not merge PR #399 or mark the ten-item audit complete. Overall audit remains 2/10 verified and 8/10 in remediation.
+
+
+## 2026-12-05 — superseding exact code/test head
+
+The previous `0ecf337d...` evidence is superseded by this later code/test SHA: `364c85f89fbb0433c400572183474f7c487bdf44`.
+
+- AI code mode `codeProject()` now calls the unified server policy before creating a temporary branch (`workbench.branch.create`) and before each staged file write (`workbench.branch.save_file`), using the persisted task checkpoint, manifest, owner, repo, branch, and exact file path. A denial cleans up the temporary branch and stops the write.
+- `TASK-MANIFEST-06` asserts both policy gates precede branch/file side effects. `P2-OVERVIEW-010` proves a denied create policy stops before model invocation or branch creation.
+- L1 [Run 47435022803](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47435022803), exact SHA `364c85f89fbb0433c400572183474f7c487bdf44`: **949/949 PASS, 0 failed**.
+- L2: `NOT_REQUIRED`. L3 [Run 47435149843](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47435149843), same SHA: **PASS** for GitHub lifecycle and Workbench merge transaction, including full Worker merge, two-parent/history verification, non-fast-forward CAS rejection, competing-commit preservation, and disposable-ref cleanup. Main SHA remained unchanged.
+- L4: `SKIPPED`. No dependency installation, Build, Preview, Worker deployment, or production operation. The designated L3 branch was restored to `7631a8a1655df2db804bdc7fa744bae9169ddf40`.
+
+### Egress research — candidate only, not a closure
+
+Cloudflare documents that a Workers VPC Network binding using `network_id = "cf1:network"` can route public destinations through Cloudflare Gateway, applying existing Zero Trust traffic policies and logging DNS, HTTP, and Network traffic. This requires an active Tunnel, Mesh node, or WAN on-ramp. It is a candidate controlled-egress design, not proof by itself that the required DNS-rebinding policy is configured or effective. The current Worker has not been bound to it and no account resource was changed. See https://developers.cloudflare.com/workers-vpc/configuration/vpc-networks/ .
+The `global_fetch_strictly_public` flag is documented in the Worker-to-Worker fetch context; it is not evidence of arbitrary-host DNS pinning. Do not mark DNS rebinding closed based on that flag alone. See https://developers.cloudflare.com/workers/runtime-apis/fetch/ .
+
+Remaining open gates: connection-time DNS rebinding/egress enforcement, Microlink/thum.io provider-side fetch assurance, and real isolated Cloudflare Worker runtime bypass evidence. Item 3 remains OPEN; PR #399 stays Draft/unmerged.
+
+
+## 2026-12-05 — latest exact-head verification (supersedes prior 364c checkpoint)
+
+Current PR #399 head and L1 code/test SHA: `a81bb80fc812cad13478558bf04305f99bac711f`. PR remains Draft and unmerged.
+
+### Latest exact evidence
+
+- L1 [Run 47435958717](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47435958717), exact head `a81bb80fc812cad13478558bf04305f99bac711f`: **951/951 PASS, 0 failed**.
+- L2: `NOT_REQUIRED`; no affected module integration suite was selected.
+- L3 [Run 47435149843](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47435149843), executed on code SHA `364c85f89fbb0433c400572183474f7c487bdf44`: **PASS** for GitHub branch/PR lifecycle and Workbench merge transaction, including full Worker merge, two-parent/history verification, non-fast-forward CAS rejection, competing-commit preservation and disposable-ref cleanup; main SHA unchanged.
+- L3 equivalence check: comparing `364c85f89fbb0433c400572183474f7c487bdf44` to `a81bb80fc812cad13478558bf04305f99bac711f` shows only Markdown records and test files changed; `worker.js` is unchanged. Its exact blob SHA on the current head is `3d086c867bc28e3f68d987bcd63513270699dbe6`, so the L3-tested Worker implementation is identical. This is code-equivalent L3 evidence, not a claim that the full commit SHA was identical.
+- The designated L3 branch `code/workbench-acceptance-phase1-20261128` was restored and re-read at `7631a8a1655df2db804bdc7fa744bae9169ddf40`.
+- L4: `SKIPPED`. No dependency installation, Build, Preview, Worker deployment or production operation occurred.
+
+### Failure-log correction trail
+
+- Run `47434853406`: 947 passed / 1 failed. The project-task VM harness did not provide the newly required policy evaluator.
+- Run `47435255646`: test harness regex syntax was invalid; replaced with the actual Worker path contract.
+- Run `47435486699`: source-boundary extraction used the wrong newline escape; corrected source boundaries and separated the manifest helper from policy code.
+- Runs `47435700759` and `47435705347`: VM source assembly used a literal backslash-n instead of a newline. The final harness now uses a deterministic policy stub specifically to test the codeProject call-site's deny-before-model/branch ordering (`P2-OVERVIEW-010`); the actual evaluator remains exercised by `TOOL-POLICY-009..015` and the typed-schema tests.
+- Final exact-head Run `47435958717` is the accepted L1 evidence; failed attempts above are not counted as PASS.
+
+### Item-3 status remains OPEN
+
+The current 27-tool typed-schema inventory, task/manifest/checkpoint binding, FS resource claims, AI branch creation/staging gates, authenticated read-only project-context scope, and owner-confirmed legacy workflow separation have L1 coverage. The remaining closure gates are:
+1. Connection-time DNS rebinding protection / enforceable outbound egress control.
+2. Independent assurance for delegated Microlink/thum.io provider-side fetch and DNS behavior; screenshot route remains fail-closed with `SCREENSHOT-EGRESS-001/002`.
+3. Real isolated Cloudflare Worker runtime bypass evidence. GitHub API lifecycle/merge L3 is not a real deployed Worker runtime test.
+
+Do not merge PR #399 or mark Workbench hard-constraint item 3 complete. The overall audit denominator remains 2/10 verified, 8/10 in remediation.
+
+
+## 2026-12-05 — controlled outbound URL reads and latest exact-head evidence
+
+Current PR #399 head: `02ad579370bb58d3e0b3de7c61d7418c88223c32` (Draft, unmerged).
+
+### Implemented
+
+- Arbitrary URL reads in `readPage()` and Search Pool source retrieval in `codeSearchReadSource()` now use the shared `rpEgressFetch(env, target, options)` adapter. Neither path falls back to global Worker `fetch()`.
+- Missing `env.EGRESS.fetch` is fail-closed. Search evidence records the unavailable-egress error without calling Search Pool or global fetch; page reads return `read_ok:false`.
+- The adapter forces `redirect: "manual"` even if a future caller requests automatic redirects. Each redirect is re-parsed, revalidated and sent through EGRESS as a separate request.
+- Expanded literal IPv4 special-purpose blocking to cover TEST-NET-1, AS112, AMT, 6to4 relay anycast and other non-global ranges; positive cases ensure adjacent public ranges are not overblocked.
+- Screenshot provider fallback remains disabled; no Microlink/thum.io/Jina arbitrary fetch is enabled.
+
+### Deliberate VPC safety gate
+
+The default `cf1:network` VPC binding was **removed** from `wrangler.toml`. Cloudflare documents that it can reach the account's default virtual network, including Mesh nodes, Tunnel/WAN routes and private services, as well as public Internet through Gateway. Binding an arbitrary URL reader to that broad network before isolating it would expand its reach into private infrastructure.
+
+The Worker code therefore expects EGRESS but fails closed while it is absent. Before enabling it, provision a dedicated virtual network with no private routes and bind EGRESS to that network (not `cf1:network`), then configure and verify a Gateway DNS policy using the **Resolved IP** selector to block non-global IPv4/IPv6 answers. The selector is evaluated after DNS resolution. A Gateway Network/HTTP Block policy alone is not a pre-connect barrier: Cloudflare documents that Gateway sends the TCP SYN before policy evaluation; pre-SYN packet blocking requires Enterprise Network Firewall. See:
+- [Workers VPC Networks and public egress](https://developers.cloudflare.com/workers-vpc/configuration/vpc-networks/)
+- [Gateway DNS policies — Resolved IP](https://developers.cloudflare.com/cloudflare-one/traffic-controls/dns-policies/)
+- [Gateway order of enforcement and TCP SYN behavior](https://developers.cloudflare.com/cloudflare-one/traffic-controls/order-of-enforcement/)
+
+No Cloudflare Gateway policy or VPC resource was created or changed in this task. Account-side network isolation, DNS policy scope, DNS/Network log evidence and a real Worker runtime bypass test remain open. Until those gates are met, arbitrary page/search source reading remains unavailable by design.
+
+### Latest exact evidence
+
+- L1 [Run 47438497924](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47438497924), exact code/test SHA `02ad579370bb58d3e0b3de7c61d7418c88223c32`: **957/957 PASS, 0 failed**.
+- L2: `NOT_REQUIRED`.
+- L3 [Run 47438053461](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47438053461), SHA `556c9eb5c2c11f602d1efaaa035b86d9b1489a3d`: **PASS** for GitHub lifecycle and Workbench merge transaction (branch/PR lifecycle, full Worker merge, two-parent/history verification, non-fast-forward CAS rejection, competing-commit preservation and disposable-ref cleanup; main SHA unchanged).
+- L3 equivalence: compare `556c9eb5c2c11f602d1efaaa035b86d9b1489a3d` to `02ad579370bb58d3e0b3de7c61d7418c88223c32` shows only `wrangler.toml` and `tests/third-party-egress-boundary.test.cjs` changed. `worker.js` is unchanged at blob SHA `c52973c22c6b91ad400a378c25ad930201c58f0e`; therefore L3 validates the identical Worker implementation, though not the identical full commit SHA.
+- The designated L3 branch was restored to `7631a8a1655df2db804bdc7fa744bae9169ddf40`.
+- L4: `SKIPPED`; no install, Build, Preview, Worker deployment or production operation.
+
+### Explicit shared repository read scope
+
+`CODE_REPOS` is currently a global allowlist. Any authenticated registered account can read the allowlisted repository through the repo-level read endpoints and can initiate its own task-scoped Workbench flow. This is a shared-workspace policy, not per-user repository ACL. Because account registration is enabled, this must be an explicit product/security acceptance if allowlisted repositories are private; otherwise a per-user repository membership policy is required. Do not silently describe this as tenant-isolated read access.
+
+**Workbench hard-constraint item 3 remains OPEN.** The current code/L1/L3 evidence does not close account-side Gateway policy, real Worker runtime bypass evidence, screenshot provider assurance, or the shared-repository access decision. Keep PR #399 Draft/unmerged.
+
+
+## 2026-12-05 — Workbench branch authorization-store fail-closed regression
+
+- Code fix commit: `a76e16ce942f63b73c3ad8f08057b24d15e8ebc9`.
+- Test harness correction commit: `534dd53a6a97c6edf28d477ad289318d827b8472`.
+- Current tested PR head: `534dd53a6a97c6edf28d477ad289318d827b8472`.
+- Finding: `codeWorkbenchBranchCreateUnlocked()` treated a failed read of the per-user/repository branch authorization record as if no branch record existed, potentially allowing branch creation to proceed without knowing the existing task binding. `codeWorkbenchBranchCurrent()` made the same error-to-absence conversion.
+- Fix: both resolvers now return HTTP 503 on KV read failure and reject malformed non-object/array records. The branch-create path performs no GitHub branch inspection/creation after a failed authorization-record read.
+- Regression tests: `TSP-035` proves branch creation stops before GitHub side effects on KV read failure; `TSP-036` distinguishes KV outage, malformed record and a genuinely absent record.
+- Initial L1 run `47440770834` on `66aa8cb509b76bf5dc9d22b7e36ed4ef03a5c602` failed 2/960 because the newly added test harness used an incorrectly escaped source-boundary delimiter. Complete logs were inspected; this was a test-harness defect, not a product assertion failure. The delimiter was corrected in `534dd53a6a97c6edf28d477ad289318d827b8472`.
+- L1 [Run 47440893572](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47440893572): **960/960 PASS, 0 failed** on the exact current head.
+- L2: `NOT_REQUIRED`. L3: not run for this change. L4: `SKIPPED`; no dependency installation, Build, Preview, Worker deployment or production operation.
+- Workbench hard-constraint item 3 remains OPEN. This closes only the identified branch-authorization KV error-to-absence gap; it does not close connection-time DNS rebinding/egress, provider-side screenshot fetch assurance, real isolated Worker runtime bypass evidence, or the shared-repository read-scope decision. PR #399 remains Draft and unmerged.
+
+
+## 2026-12-05 — malformed persisted branch-binding rejection and exact L1 closure
+
+- Follow-up code hardening: `codeWorkbenchBranchCreateUnlocked()` and `codeWorkbenchBranchCurrent()` now reject a non-null malformed branch record, missing/invalid branch ref, traversal segments, and a non-empty malformed task ID with HTTP 503. A genuinely absent KV record remains distinguishable from a failed read; legacy records with a valid `code/*` branch and no task ID retain the explicit migration path.
+- This closes the newly identified malformed-record downgrade/relink edge at the branch-current boundary. It does not broaden legacy authorization; task-bound actions still require the persisted owner/repo/task/manifest/checkpoint binding.
+- Final tested code/test SHA: `516096d87b025527ef85c59d930676586f3c8f59`.
+- L1 [Run 47441590919](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47441590919): **960/960 PASS, 0 failed**. TSP-035 and TSP-036 passed, including KV outage, malformed records and absent-record distinction.
+- Failure-log trail: Run `47441480726` initially exposed that older VM test harnesses did not inject `codeVerifyRef`; TSP-035/036 themselves passed. The resolver was adjusted to retain production validation when the helper exists and to keep the same strict `code/*`/path-segment checks in isolated harnesses. The corrected exact SHA is the only accepted PASS.
+- L2: `NOT_REQUIRED`; L3: not run; L4: `SKIPPED`. No install, Build, Preview, Worker deployment or production operation.
+- Workbench hard-constraint item 3 remains OPEN. Remaining gates: account-side isolated Gateway/VPC and connection-time DNS/egress evidence; independent provider-side screenshot-fetch assurance (screenshot route stays fail-closed); real isolated Worker runtime bypass evidence; explicit shared-repository read-scope acceptance or per-user ACL.
+
+
+## 2026-12-05 — strict persisted task ID shape
+
+- Further hardening on top of the branch-record fail-closed change: a persisted `task_id` is now either truly absent/null/empty (the explicit legacy state) or a valid string task ID. Falsey non-strings such as numeric `0`/boolean `false`, whitespace-only strings, objects and malformed strings are rejected instead of being treated as an unbound legacy record.
+- Both branch creation and branch-current resolution enforce this distinction. TSP-035/036 include numeric/boolean/whitespace malformed cases.
+- Final exact code/test SHA: `47ea7aa3cda7356e4282672db5ce203d916a9242`.
+- L1 [Run 47441990815](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47441990815): **960/960 PASS, 0 failed**; TSP-035 and TSP-036 passed.
+- L2: `NOT_REQUIRED`; L3: not run; L4: `SKIPPED`. No install, Build, Preview, Worker deployment or production operation.
+- Item 3 remains OPEN; outstanding egress/Gateway runtime evidence, third-party screenshot fetch assurance, real isolated Worker bypass evidence and shared CODE_REPOS read-scope decision remain unchanged.
+
+
+## 2026-12-05 — pending discard, cron expiry and branch-delete authorization closure
+
+- New finding: authenticated `/api/code/force-clear` reached `codePendingDiscard()`, which deleted a user's pending temporary branch without revalidating its persisted task Manifest/checkpoint through the unified policy.
+- Fix: task-bound pending discard now strictly loads the exact user/repo/task record, validates Manifest, branch, base ref/SHA and every edited path, then requires `workbench.branch.discard` policy approval before acquiring the DO discard lock or calling GitHub. Missing/corrupt/cross-task/read-failed records default-deny. Legacy records without task IDs use the explicit user/repo/branch-scoped legacy policy and also default-deny if that policy rejects.
+- New finding: the scheduled KV pending-expiry sweep previously treated KV read failure as absence and could delete records without verifying the key's user/repo scope, task checkpoint or policy. It now distinguishes read failure from absence, derives user/repo from the exact key, verifies allowlisted repo equality, validates task/manifest/checkpoint/path bindings and discard policy, then deletes the branch and key. Failures retain the record.
+- Defense in depth: `codeDeleteBranch()` now independently enforces `CODE_REPOS` allowlisting in addition to the `code/*` ref constraint, protecting every caller including cleanup paths.
+- Regression tests: TSP-037 (force-clear cross-task, task-record read failure, out-of-scope path, policy denial, legacy denial and authorized cleanup); TSP-038 (cron key/repo mismatch, KV read failure, task mismatch, policy denial and authorized cleanup); TSP-039 (repo allowlist and code/* branch constraints).
+- Final exact code/test SHA: `ca74020cf9431cb5ee098f7389f9611fe3380840`.
+- L1 [Run 47443614068](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47443614068): **963/963 PASS, 0 failed**. TSP-037/038/039 all passed. Test harnesses for older branch deletion tests were updated to inject the repository guard; the prior run `47443476652` failed only because those isolated harnesses omitted the new helper.
+- L2: `NOT_REQUIRED`; L3: not run; L4: `SKIPPED`. No install, Build, Preview, Worker deployment or production operation.
+- Item 3 remains OPEN. Outstanding gates: account-side Gateway/VPC and connection-time DNS/egress evidence; third-party screenshot provider fetch assurance (route remains fail-closed); real isolated Worker runtime bypass evidence; explicit shared CODE_REPOS read-scope acceptance or per-user ACL.
+
+
+## 2026-12-05 — branch discard/merge authorization-record failure closure
+
+- `codeWorkbenchBranchDiscardUnlocked()` no longer treats a failed KV authorization-record read as an absent branch and false-success. It returns 503; malformed branch refs and falsey/non-string task IDs are rejected; task-bound discard uses strict task-record reads and verifies owner/repo/task/Manifest/checkpoint branch/base ref/base SHA before policy approval.
+- `codeWorkbenchBranchMergeUnlocked()` now also distinguishes KV read failure (503), absent branch (404), malformed record (503), and invalid task/checkpoint binding (403). It uses strict task-record reads and verifies exact owner/repo/task/branch/base ref/base SHA before merge policy evaluation.
+- Regression tests TSP-040/041 cover KV outage, malformed task IDs, absent record distinction, and no accidental legacy downgrade.
+- Final exact code/test SHA: `0b9fa93f86a4ce02217a14183487c9be2a0037e6`.
+- L1 [Run 47444075975](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47444075975): **965/965 PASS, 0 failed**. The first run `47443942986` exposed five existing acceptance fixtures using placeholder base SHAs; complete logs showed the new exact checkpoint-SHA validation was working. Fixtures were corrected to valid 40-character SHAs, and the corrected exact SHA passed.
+- L2: `NOT_REQUIRED`; L3: not run; L4: `SKIPPED`. No install, Build, Preview, Worker deployment or production operation.
+- Item 3 remains OPEN; outstanding gates are connection-time DNS/egress enforcement and Gateway/VPC evidence, provider-side screenshot-fetch assurance, real isolated Worker runtime bypass evidence, and shared CODE_REPOS read-scope acceptance or per-user ACL.
+
+
+## 2026-12-05 — branch discard/merge KV failure and binding validation
+
+- Manual discard now returns 503 when the branch authorization record cannot be read; it no longer reports success as if the branch were absent. Malformed branch/task bindings are rejected, and task-bound discard validates strict task record identity plus checkpoint branch/base ref/base SHA before policy approval.
+- Manual merge now returns 503 for KV read failure, 404 only for a genuinely absent record, and rejects malformed branch/task bindings. It performs strict task-record reads and validates exact owner/repo/task/branch/base ref/base SHA before merge policy evaluation.
+- TSP-040/041 cover the discard and merge fail-closed paths.
+- Final exact code/test SHA: `0b9fa93f86a4ce02217a14183487c9be2a0037e6`.
+- L1 [Run 47444075975](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47444075975): **965/965 PASS, 0 failed**. The first run `47443942986` exposed five existing acceptance fixtures using placeholder base SHAs; logs confirmed the exact SHA validation was correct. Fixtures were corrected to valid 40-character SHAs before the passing run.
+- L2: `NOT_REQUIRED`; L3: not run; L4: `SKIPPED`. No install, Build, Preview, Worker deployment or production operation.
+- Item 3 remains OPEN: shared CODE_REPOS read scope is still global across authenticated users and requires a product decision (shared access vs per-user ACL); connection-time DNS/egress and Gateway/VPC evidence, provider-side screenshot-fetch assurance, and isolated Worker runtime bypass evidence remain outstanding.
+
+## 2026-12-05 — Per-user Workbench repository read ACL selected and implemented
+
+The product decision is **per-user repository isolation** (the user's option 2). This supersedes the earlier open decision and the historical description of global shared CODE_REPOS reads; those entries remain as historical snapshots, not current behavior.
+
+- CODE_OWNER can read every repository in the global CODE_REPOS allowlist.
+- Every other authenticated user is denied by default. Access requires an explicit owner-issued read ACL for the exact user and exact repository.
+- ACL records use the code:repo-acl:v1: KV namespace and are included in the hard-KV write-failure boundary. Read/write failures, malformed records, repo/user mismatches and unsupported permissions fail closed (503/403/400 as applicable).
+- PUT and DELETE /api/code/repo-acl are owner-only grant/revoke operations. Only read can be granted; repository write authority remains owner-only.
+- /api/code/repos and /api/code/projects expose only repositories readable by the authenticated user. File/tree reads, AI completion, project context, preferences, memory, branch current/diff, logs, runs, tasks and history enforce the same user/repository ACL. Direct codeGetFile and codeFileTree helpers enforce it too.
+- The tree endpoint now preserves ACL 403/503 statuses instead of flattening them to 400.
+- TSP-042..048 cover owner access, non-owner default deny, exact user+repo grant/revoke, KV outage and malformed-record fail-closed behavior, direct helper denial before GitHub network calls, and route/helper wiring.
+- Exact tested code/test SHA: 9114fa5fa48713f984015359bf2635297d4e816c.
+- L1 Run 47447906200: **972/972 PASS, 0 failed, 0 skipped** on that exact SHA. TSP-042..048 are tests 848–854 in the run log.
+- L2: NOT_REQUIRED. L3: SKIPPED (not run). L4: SKIPPED. No dependency installation, Build, Preview, Worker deployment or production operation.
+- Current PR #399 head at this evidence point is 9114fa5fa48713f984015359bf2635297d4e816c; it remains Draft and unmerged.
+- This closes the repository read-scope product decision and the local ACL implementation/test gate only. Workbench hard-constraint item 3 remains OPEN pending connection-time DNS/egress and Gateway/VPC evidence, independent screenshot-provider fetch assurance, and real isolated Worker runtime bypass evidence.
+
+## 2026-12-05 — ACL HTTP route status and principal propagation regression
+
+- Added TSP-049 to execute the real /api/code/file and /api/code/tree HTTP route branches with an isolated authenticated principal and controlled read-helper responses.
+- Verified that the authenticated principal is passed into both read helpers, file ACL denial remains HTTP 403, and tree ACL-store failure remains HTTP 503 at the HTTP response boundary.
+- L1 [Run 47448456886](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47448456886): **973/973 PASS, 0 failed, 0 skipped** on exact code/test SHA e7608ae0aac2a03f30f249257518dc6a41d532e2. TSP-049 is test 855 in the run log.
+- L2: NOT_REQUIRED. L3: SKIPPED. L4: SKIPPED. No install, Build, Preview, Worker deployment or production operation.
+- The previous attempt Run 47448289810 failed only in the newly added VM test harness due to source assembly syntax. The full log was inspected; the test was simplified to inject the authenticated-principal stub while executing the real route branches. The corrected SHA above is the only PASS evidence.
+- PR #399 remains Draft and unmerged. This adds HTTP-boundary unit evidence; it does not substitute for the still-open real isolated Worker runtime bypass evidence.
+
+## 2026-12-05 — actual Worker.fetch ACL lifecycle integration
+
+- Added TSP-050 using the imported Worker module's real default fetch handler, not a VM-extracted helper or static source assertion.
+- The test executes authenticated HTTP requests against a mock KV binding and controlled GitHub API transport: guest default deny before network I/O; CODE_OWNER read; owner grant; guest read after grant; non-owner grant rejection; owner revoke; guest denial after revoke; ACL KV read failure returns 503 before GitHub I/O.
+- L1 [Run 47448768156](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47448768156): **974/974 PASS, 0 failed, 0 skipped** on exact code/test SHA 58992178879b3394a796785d6b6eb0a1d1dbe25f. TSP-050 is test 967 in the run log.
+- L2: NOT_REQUIRED. L3: SKIPPED. L4: SKIPPED. No install, Build, Preview, Worker deployment or production operation.
+- This is actual Worker.fetch/module-level integration with mocked bindings and network, stronger than isolated helper tests; it is **not** a deployed Cloudflare edge runtime test and does not close the real isolated Worker bypass gate.
+
+## 2026-12-05 — close code-task and confirmation entry-point ACL bypasses
+
+A further entry-point audit found that the internal codeProject path created task state and could clean an older pending branch before reaching the already-protected file/tree helpers. Direct codeConfirm could also load/claim a pending operation before checking the repository ACL. Both now check the exact user/repository ACL before those side effects.
+
+- codeProject returns 403/503 before task creation, pending load/discard, repository reads, model invocation or temporary-branch creation when ACL is denied/unavailable.
+- codeConfirm returns 403/503 before pending load, operation claim, branch deletion or merge when ACL is denied/unavailable.
+- TSP-051 and TSP-052 verify both denial and KV-unavailable paths and assert zero downstream side effects.
+- L1 [Run 47449564766](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47449564766): **976/976 PASS, 0 failed, 0 skipped** on exact code/test SHA c791b85c92be3fcd8dcd724091259f71e88ab76c. TSP-051/052 are tests 856–857 in the run log.
+- The preceding run [47449449367](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47449449367) exposed one stale TSP-021 test harness missing the new ACL dependency. The full log was inspected; the fixture was updated to inject an explicit allow result. The corrected SHA above is the only PASS evidence.
+- L2: NOT_REQUIRED. L3: SKIPPED. L4: SKIPPED. No install, Build, Preview, Worker deployment or production operation.
+
+## 2026-12-05 — pending endpoint ACL and owner-only mutation boundary
+
+- /api/code/pending was another repository-scoped read surface that previously loaded pending diffs and could advance automatic repair before a repository ACL check. It now checks the exact user/repository ACL before loading pending state or reading the branch.
+- Pending auto-debug advancement and expired-branch cleanup are owner-only. Read ACL users may inspect their own pending view, but cannot trigger repair or destructive cleanup.
+- codeProject and codeConfirm now require both repository read ACL and owner identity before task creation, pending cleanup, confirmation, or shared project-context writes. /api/code/force-clear and expired-pending cleanup also enforce owner-only operation.
+- TSP-050 now additionally verifies a guest without ACL receives 403 from /api/code/pending before the private code:pend KV record is read.
+- TSP-051/052 verify revoked/unavailable ACL and read-only non-owner denial before code task or confirmation side effects. TSP-053 verifies owner-only pending advancement and destructive cleanup route ordering.
+- L1 [Run 47450229807](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47450229807): **977/977 PASS, 0 failed, 0 skipped** on exact code/test SHA bad6b6ae236e6417faec1d97e3233e2f04f06373. TSP-051..053 are tests 856–858 in the run log.
+- L2: NOT_REQUIRED. L3: SKIPPED. L4: SKIPPED. No install, Build, Preview, Worker deployment or production operation.
+
+## 2026-12-05 — Workbench read-only side-effect and write-route authorization closure (local L1)
+
+New code-level gaps found during the continued audit and fixed:
+
+- A read-only user's /api/code/pending request could enter the legacy KV expiry fallback, which previously deleted an expired temporary GitHub branch and cleared the KV record. codePendingLoad now supports an explicit cleanup gate; /api/code/pending disables expiry cleanup for read-only ACL users. The actual Worker-fetch regression verifies the expired record remains and no GitHub request is issued.
+- Chat confirmation previously loaded pending state before the owner check. codeChatEntry now rejects non-owner confirmation before any pending read.
+- /api/code/confirm previously flattened helper ACL 403/KV 503 into HTTP 400. It now preserves the helper status.
+- codeWorkbenchWithLock now checks owner and CODE_REPOS scope before branch-current reads, preview refreshes, or lock side effects. Non-owner attempts are rejected before those side effects.
+- Workbench code/chat, branch create/reject/save/preview/merge/discard, rollback and parallel-start routes now preserve helper authorization/policy status instead of flattening it to generic 400/502.
+
+Regression evidence:
+- TSP-050 actual Worker fetch() test now covers owner access, non-owner default deny, explicit grant/revoke, ACL KV outage, read-only expired-pending non-destructive lookup, read-only confirm denial and confirm 503 propagation, plus branch-create denial before GitHub I/O/task writes.
+- TSP-055 chat confirmation owner check ordering.
+- TSP-056 confirm route HTTP status propagation.
+- TSP-057 branch write authorization before branch-current reads and lock side effects.
+- TSP-058 write-route status propagation.
+- Exact tested code/test SHA:  ac9f22953f54852cc142c5c62c13b5cb6021bdff.
+- L1 [Run 47460895809](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47460895809): **982/982 PASS, 0 failed, 0 skipped** on that exact SHA. TSP-055..058 are tests 860–863; TSP-050 is test 975.
+- L2: NOT_REQUIRED. L3 and L4: SKIPPED, not passed. No package/browser installation, Build, Preview, Worker deployment, Cloudflare resource mutation or production operation.
+- Current PR #399 head at the tested point: ac9f22953f54852cc142c5c62c13b5cb6021bdff; keep Draft and unmerged.
+
+The per-user repository read ACL product decision is closed (CODE_OWNER reads all allowlisted repos; other users default deny and require an exact user+repo read grant; write remains owner-only). This does NOT close Workbench hard-constraint item 3 as a whole.
+
+Remaining item-3 proof gates:
+1. Connection-time DNS rebinding prevention and Gateway/VPC egress enforcement. Worker EGRESS remains intentionally unbound; hostname and redirect checks plus L1 mocks do not prove DNS resolution is pinned at connection time.
+2. Independent provider-side fetch/DNS assurance for Microlink/thum.io. Screenshot endpoint remains fail-closed and does not forward target URLs.
+3. Real isolated Cloudflare Worker runtime bypass evidence. The local actual-Worker fetch() tests are L1, not L3. The separate Cloudflare E2E workflow provisions/deploys a temporary Worker/KV/DO and is not equivalent to local evidence; do not run it or mutate Cloudflare resources without the applicable explicit authorization and enabled isolated test conditions.
+
+**Workbench hard-constraint item 3 remains OPEN.** Continue independent L0/L1 implementation and tests; do not merge PR #399 or claim the full audit item complete.
+
+## 2026-12-05 — Read-only branch inspection and outbound URL guard follow-up
+
+Further read-only and outbound URL audit results:
+
+- codeWorkbenchBranchCurrent now accepts a readOnly mode. Read-only callers do not delete stale branch metadata, auto-create task/checkpoint records for legacy branches, or refresh pending previews. Legacy branch records without a task binding return a controlled 409 and require owner-controlled repair.
+- /api/code/branch/current, branch diff, and AI completion use the readOnly mode. Branch diff preserves the helper's 409 status.
+- TSP-050 actual Worker fetch test now verifies read-only branch current/diff on legacy state cause no KV puts/deletes and no GitHub requests.
+- TSP-059 verifies all read-only call sites and the helper's side-effect guards.
+- EGRESS-010 verifies the search-evidence reader uses EGRESS, forces manual redirects, and rejects private redirect destinations before a second request.
+- EGRESS-011 verifies WHATWG URL normalization canonicalizes decimal, hexadecimal, octal and shortened IPv4 literals to private IPv4 before the host guard; all are rejected before EGRESS.
+- Exact tested code/test SHA: 09dd663edfb4b063c89e2eb2746d77bc04e8178f.
+- L1 [Run 47461982988](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47461982988): **985/985 PASS, 0 failed, 0 skipped** on that exact SHA. TSP-059 is test 866; TSP-050 is test 978; EGRESS-010/011 are tests 417/418.
+- L2: NOT_REQUIRED. L3/L4: SKIPPED, not passed. No package/browser installation, Build, Preview, Worker deployment, Cloudflare resource mutation or production operation.
+- Keep PR #399 Draft and unmerged. Workbench hard-constraint item 3 remains OPEN.
+
+Connection-time DNS rebinding and Gateway/VPC egress enforcement still require evidence from the actual isolated EGRESS gateway/network. The Worker adapter's manual redirect policy, IP-literal checks and L1 mocks do not prove DNS resolution is pinned at connection time. The third-party screenshot proxy remains fail-closed; independent Microlink/thum.io provider-side fetch assurance is still absent. Local Worker fetch tests are L1, not isolated Cloudflare Worker runtime L3 evidence.
+
+## 2026-12-05 09:42 +08 — current-head ACL/egress regression and Cloudflare read-only diagnosis
+
+- Current PR #399 head and exact code/test SHA: `06697ecc5e19131cb86d20b696d126f0cfc48d6a` (the L1 run's `head_sha` is this exact commit).
+- L1 [Run 47463046364](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47463046364): **986/986 PASS, 0 failed, 0 skipped**. The complete job log confirms TSP-049 (authenticated file/tree route status propagation) and TSP-050 (actual Worker `fetch()` lifecycle: owner read, non-owner default deny, exact grant/revoke, ACL KV outage, no GitHub I/O on denial, read-only pending/branch no-side-effect checks, and write/confirm denial) both pass. EGRESS-001..012 are included in this L1 run.
+- L2: `NOT_REQUIRED` for the impact plan. L3 and L4 jobs were `SKIPPED`, not PASS. The existing Cloudflare runtime E2E workflow is currently gated by `GLOBAL_INSTALLATION_FREEZE`; no attempt was made to override the freeze or install dependencies.
+- Read-only Cloudflare diagnosis [Run 47463053841](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47463053841) completed successfully using GET-only requests and did not deploy a Worker or mutate Cloudflare resources. It confirms deployed Worker settings are readable (HTTP 200) and **no `EGRESS` VPC binding is present**. Gateway account/configuration/rules, virtual-network and VPC-service endpoints returned HTTP 403 (the diagnostic token lacks those read permissions); private-routes endpoint returned HTTP 200. Therefore Gateway/VPC policy configuration and connection-time DNS enforcement remain **unverified**, not absent and not passed.
+- The new isolated Worker-runtime test is local L1 evidence only. It does not substitute for the real Cloudflare isolated runtime L3. DNS rebinding at connection time is not proven by URL/IP-literal checks or mocked EGRESS calls.
+- Screenshot proxy execution remains deliberately fail-closed (`SCREENSHOT_EGRESS_UNVERIFIED`); no claim is made about Microlink/thum.io provider-side fetch guarantees.
+- No Build, dependency/browser installation, Preview, Worker deployment, production operation, or Cloudflare resource mutation occurred.
+
+**Workbench hard-constraint item 3 remains OPEN.** Local authorization and regression coverage has materially advanced, but real isolated Worker L3, connection-time DNS/Gateway egress evidence, and independent screenshot-provider fetch assurance remain outstanding. Keep PR #399 Draft and unmerged.
+
+
+## 2026-12-05 13:30 +08 — centralized EGRESS URL default-deny boundary
+
+- Found a defense-in-depth gap: both current arbitrary-URL readers validated URLs before calling `rpEgressFetch`, but the shared adapter itself did not validate its target. A future/new caller could therefore invoke the VPC binding without inheriting the caller-side URL checks.
+- Updated `rpEgressFetch` to parse and normalize the target URL at the shared outbound boundary, reject invalid URLs, non-HTTP(S) schemes, embedded credentials, and private/reserved/local host literals via the existing `rpPrivate` policy, then invoke only `env.EGRESS.fetch` with `redirect: "manual"`. There is still no global-fetch fallback.
+- Added EGRESS-012 regression coverage proving FTP, credential-bearing URLs, localhost, loopback and private IPv4 targets are rejected before the EGRESS binding is invoked. Existing EGRESS-009 still verifies automatic redirects cannot be enabled by callers.
+- Exact code/test SHA: `c632064509fd158baa439c7a080690bd5a0bb6fd`.
+- L1 [Run 47484042937](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47484042937): **987/987 PASS, 0 failed, 0 skipped**. The run executed the full 987-test L1 suite; EGRESS-012 is included. L2 was `NOT_REQUIRED` by impact analysis. L3 and L4 were `SKIPPED`, not PASS, under the existing installation/remote-test freeze.
+- New Cloudflare GET-only diagnosis [Run 47483775590](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47483775590): Worker Settings, Gateway Account, Gateway Configuration, Gateway Rules, Virtual Networks, Private Routes and VPC Services all returned HTTP 200 using the updated read-only token. No Worker deployment or Cloudflare resource mutation occurred. The same diagnostic reports `WORKER_VPC_BINDINGS=[]`, `WORKER_EGRESS_BINDING_PRESENT=False`, and empty Gateway rule/network/route/service inventories; HTTP 200 proves read permission, not that egress policy/resources are configured.
+- This central guard closes a local caller-bypass gap only. It does **not** pin DNS resolution at connection time or prove Cloudflare Gateway/VPC enforcement. Screenshot execution remains fail-closed (`SCREENSHOT_EGRESS_UNVERIFIED`) pending independent provider-side assurance.
+- No Build/deploy workflow, dependency/browser installation, Preview, production operation or Cloudflare resource mutation was performed.
+
+**Workbench hard-constraint item 3 remains OPEN.** Keep PR #399 Draft and unmerged. Next: continue auditing all side-effecting tool entry points and the exact task/repo/ref/path binding; separately obtain authorized evidence for actual isolated EGRESS runtime/DNS policy without overriding the freeze or creating real Cloudflare resources.
+
+
+## 2026-12-05 13:32 +08 — EGRESS request-method and credential-header restrictions
+
+- Extended the shared `rpEgressFetch` policy after the URL-boundary fix: arbitrary user-supplied URL reads now permit GET only, reject any request body, and reject caller-supplied `Authorization`, `Proxy-Authorization`, `Cookie`, `Cookie2`, `X-API-Key` and `X-Auth-Token` headers before invoking the VPC binding.
+- EGRESS-012 now covers unsafe URL targets, POST/body attempts, and authorization/cookie header attempts; all must result in zero EGRESS calls. Existing manual-redirect and no-global-fetch fallback protections remain.
+- Exact code/test SHA: `2c603797872dce6e98ec92b399cb8acd75cd6540`.
+- L1 [Run 47484252437](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47484252437): **987/987 PASS, 0 failed, 0 skipped**. L2: `NOT_REQUIRED` by impact analysis. L3/L4: `SKIPPED`, not PASS.
+- Cloudflare read-only diagnosis [Run 47483775590](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47483775590) continues to establish that the diagnostic token can read all seven inspected APIs (HTTP 200). It does not establish configured egress: Worker has no EGRESS VPC binding and the inspected Gateway/network/route/service inventories are empty.
+- This closes a local outbound-adapter method/body/credential-header bypass class only. It does not resolve connection-time DNS rebinding, create or prove Gateway/VPC enforcement, or close isolated Worker runtime L3. Screenshot execution remains fail-closed.
+
+**Workbench hard-constraint item 3 remains OPEN.** No deployment, Cloudflare mutation, dependency/browser installation or production operation occurred. Keep PR #399 Draft and unmerged.
+
+
+## 2026-12-05 13:34 +08 — latest EGRESS boundary regression evidence
+
+- The shared EGRESS adapter's final local guard now enforces URL target validation, GET-only semantics, no request body, and rejection of caller-supplied authorization/cookie/API-key headers before the VPC binding is invoked. Manual redirects remain mandatory; no global fetch fallback exists.
+- EGRESS-012 covers unsafe schemes/hosts/credentials, POST/body, Authorization and Cookie headers; rejected requests must cause zero EGRESS calls.
+- Exact tested code/test SHA: `2c603797872dce6e98ec92b399cb8acd75cd6540`.
+- L1 [Run 47484252437](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47484252437): **987/987 PASS, 0 failed, 0 skipped**. L2: NOT_REQUIRED. L3/L4: SKIPPED, not PASS.
+- Commits after the tested SHA are documentation-only; confirm with the branch compare before reusing this evidence.
+- Cloudflare read-only diagnosis [Run 47483775590](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47483775590) confirms seven API reads return HTTP 200, but also confirms no Worker EGRESS binding and empty Gateway/network/route/service inventories. Read permission is not egress configuration or runtime enforcement.
+
+**Item 3 remains OPEN.** Remaining proof gates are connection-time DNS rebinding prevention and Gateway/VPC egress enforcement, independent screenshot-provider fetch assurance, and real isolated Worker runtime bypass evidence. PR #399 stays Draft/unmerged; no deployment or Cloudflare mutation occurred.
+
+
+## 2026-12-05 13:36 +08 — standard-port restriction on arbitrary URL reads
+
+- Tightened the shared `rpEgressFetch` boundary to reject explicit non-standard ports. Public URL reads now use only the protocol's default HTTP/HTTPS port; custom service ports such as 8080/8443 are denied before the EGRESS binding.
+- EGRESS-012 now covers HTTP/HTTPS custom-port attempts in addition to unsafe schemes/hosts, URL credentials, POST/body, Authorization and Cookie headers. All denied cases assert zero EGRESS calls.
+- Exact code/test SHA: `3f1e4051b782b2ac1a983ce18e15425fc4ded7f4`.
+- L1 [Run 47484568360](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47484568360): **987/987 PASS, 0 failed, 0 skipped**. L2: NOT_REQUIRED. L3/L4: SKIPPED, not PASS.
+- This is local outbound-adapter hardening only. It does not prove connection-time DNS pinning or Cloudflare Gateway/VPC policy enforcement. The latest read-only Cloudflare diagnosis still shows no EGRESS VPC binding and empty inspected network/service inventories.
+
+**Item 3 remains OPEN.** Keep PR #399 Draft/unmerged. No Cloudflare resource mutation, Worker deployment, Preview, dependency/browser installation or production operation occurred.
+
+
+## 2026-12-05 13:38 +08 — PR #399 exact L1/L2 evidence classification correction
+
+- Latest tested code/test SHA: `3f1e4051b782b2ac1a983ce18e15425fc4ded7f4`; [Run 47484568360](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47484568360) completed **987/987 PASS, 0 failed, 0 skipped**.
+- This was a controlled `workflow_dispatch` run, not a PR-event run. The job log explicitly records `fallbackReason=invalid-or-missing-base-sha`; no PR base SHA or `github.event.before` was supplied. The planner therefore selected all 55 Node test files as the complete L1 fallback and produced `L2_FILES=[]`.
+- Correct classification: the full 987-test Node suite passed; L2 was **not separately selected or executed** because this manual dispatch lacked a base SHA. Do not describe L2 as `NOT_REQUIRED by impact analysis`. The fallback still ran the complete Node suite, so no Node tests were omitted.
+- L3/L4 were SKIPPED, not PASS. No Build, Preview, Worker deployment, production operation or Cloudflare resource mutation occurred.
+- This note supersedes earlier PR #399 entries that inaccurately described this run's L2 status as NOT_REQUIRED by impact analysis. For separate L1/L2 evidence, a PR-event run with a valid base SHA is required.
+
+
+## 2026-12-05 13:42 +08 — latest PR-event validation on synchronized PR #399 head
+
+- Current PR head tested by PR event: `14cf1f7117d4f3535b84ed6f395858fc2460183c`; PR base is current main `3cd5adc96314b7090d05c47539213338ee278361`. The remediation branch is now 0 commits behind main.
+- PR [Run 47484980527](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47484980527) completed successfully: L1 full-suite fallback **987/987 PASS**; L2 not separately selected/executed; L3 GitHub branch/PR lifecycle and Workbench merge transaction E2E **PASS**; L4 **SKIPPED** because no UI/device paths changed.
+- The L1 planner explicitly records `fallbackReason=unmapped-change:.github/copilot-instructions.md`, selects all 55 Node test files as L1, and leaves L2 empty. This is a conservative full-suite fallback, not an impact-based L2 NOT_REQUIRED result. All Node tests ran; no Node tests were omitted.
+- L3 job log confirms disposable GitHub branch/PR lifecycle E2E passed and the Workbench merge transaction created a temporary target merge commit, verified history/two parents/merged file, tested non-fast-forward CAS rejection, cleaned all disposable refs, and verified the production `main` SHA remained unchanged.
+- The tested code/test content is unchanged from `3f1e4051b782b2ac1a983ce18e15425fc4ded7f4`; comparison from that code/test SHA to the current PR head contains documentation-only changes.
+- This L3 result is GitHub lifecycle/Worker merge API evidence only. It is not Cloudflare isolated Worker runtime, DNS rebinding or Gateway/VPC egress evidence. L4 is not PASS.
+
+**Workbench hard-constraint item 3 remains OPEN.** Keep PR #399 Draft and unmerged. No production merge/deploy or Cloudflare resource mutation occurred.
+
+
+## 2026-12-05 13:46 +08 — corrected layered planner and exact PR-event PASS
+
+- Planner fix: Markdown files are ignored when mixed with runtime changes so they do not force a full-suite fallback; docs-only changes still fall back to the complete Node suite. `wrangler.toml` changes select L1/L2 and L3, but do not trigger the unrelated Pages/iPhone/iPad device matrix; Playwright/browser configuration still selects L4.
+- Regression tests cover mixed Markdown + `worker.js` retaining separate L1/L2, docs-only full-suite fallback, and Wrangler Worker config not selecting L4.
+- First validation attempt [Run 47485204747] failed for two diagnosed reasons: the new planner test fixture asserted against test names not present in its local `allTests` fixture, and the old planner treated `wrangler.toml` as an L4 trigger, causing prepared-tooling restore to fail before any Preview/browser action. Fixed the fixture to use declared test files and narrowed L4 to Playwright/browser config. The stale follow-up run 47485313984 still used the pre-fix test SHA and is superseded.
+- Corrected PR-event [Run 47485360631](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47485360631) on code/test SHA `4e71e5fd8f228a36021a0e20d65e5e17af7ab4f7`: **L1 866/866 PASS; L2 124/124 PASS; L3 GitHub branch/PR lifecycle and Workbench merge transaction E2E PASS; L4 SKIPPED by scope**. Total Node tests: 990. No failure or skip within L1/L2.
+- L3 disposable GitHub API evidence confirms branch/PR lifecycle, Worker merge helper two-parent history and merged-file behavior, non-fast-forward CAS rejection, disposable ref cleanup, and unchanged main SHA. This is not Cloudflare isolated Worker runtime or DNS egress evidence.
+- Current PR head `4c4901ae12a3d3cedc118771e55d60be94693453` differs from tested code/test SHA only by the documentation update to this strategy file; no source or test files changed after the tested SHA. PR base remains current main `3cd5adc96314b7090d05c47539213338ee278361`; branch is 0 commits behind main.
+
+**Workbench hard-constraint item 3 remains OPEN.** This closes the local L1/L2 and GitHub lifecycle validation for the current source changes, not the Cloudflare DNS/Gateway/VPC or isolated Worker runtime proof gates. Keep PR #399 Draft and unmerged; no Pages Preview, Worker deployment, production merge or Cloudflare resource mutation occurred.
+
+
+## 2026-12-05 13:50 +08 — group membership resource-scope default-deny fix
+
+- Found a policy-layer gap in `fsToolPolicyCheck`: `create_group` / `add_to_group` only required a selected directory claim when a member matched the narrow `ou_[A-Za-z0-9]+` pattern. Other non-empty strings (for example an email or malformed identifier) bypassed the resource-claim branch and were rejected only later by `fsMemberIds`. No external side effect was observed, but authorization must deny before reaching the executor.
+- Policy now accepts only the current bound sender or a syntactically valid Feishu open_id with a typed server-selected `feishu_user/open_id` claim. All other member strings fail closed at the policy gate.
+- Aligned the dangerous-operation matcher and `fsMemberIds` parser with the same valid open_id character/length contract (`ou_[A-Za-z0-9_-]{6,128}`) so valid underscore/hyphen IDs still require confirmation and can be normalized consistently.
+- Added FSP-035 coverage for email/malformed/short IDs, missing typed resource claims, valid selected open_id, and executor normalization. Test helper fixtures now use valid open_id lengths.
+- This is a local policy hardening change; no Feishu API was called and no group/member state was changed. Awaiting targeted/full L1/L2 verification on the exact updated SHA.
+
+
+## 2026-12-05 — explicit Feishu chat resource selection hardening (verification pending)
+
+- Removed name-only chat targeting from `search_messages` and `add_to_group`. Explicit cross-chat access now requires a typed `feishu_chat/chat_id` resource claim; search without a chat_id is restricted to the bound current Feishu chat.
+- Added read-only `find_chat`: exact unique user-named matches are selected; ambiguous results are stored as `selected:false` candidates and cannot authorize any read/write. The user must explicitly reply with a candidate chat_id; only then is it promoted to `selected:true`.
+- Shared `workbenchPolicyDecision` now rejects resource claims explicitly marked `selected:false`. `fsResourceRemember` persists the selection state and display name.
+- `add_to_group` now uses only the exact selected chat_id; the approval prompt includes that chat_id, so the pending approval digest binds the final target and cannot silently re-resolve a group name after confirmation.
+- Added FSP-036..039 and TOOL-SCHEMA-006 coverage for name-only denial, current-chat binding, ambiguous candidate non-authority, explicit chat_id promotion, selected-resource enforcement, and executor target binding.
+- Targeted L1/L2 and L3 validation is pending; no Feishu API calls or group/member changes have been made.
+
+
+## 2026-12-05 — chat-target regression root-cause correction (verification pending)
+
+- First L1 run after enforcing selected chat IDs exposed stale tests still exercising the removed name-only `chat` alias and old resource-claim shapes. It also found one generic shared-policy assertion expecting a tool-specific reason instead of `policy_resource_not_selected`.
+- Updated those tests to assert the new contract: `add_to_group` requires a selected `chat_id` plus selected member IDs; `search_messages` uses the bound current chat or a selected `chat_id`; name-only targets are rejected by schema validation.
+- The new FSP-036..039 tests cover candidate selection state, explicit user ID promotion, and executor use of the selected chat ID. The corrected test suite is pending a fresh PR-event run.
+
+
+## 2026-12-05 14:02 +08 — selected Feishu chat resource boundary verified
+
+- Latest source/test SHA: `9352a5c33ad83aea41df44df4421c1184bf78208`; latest PR-event [Run 47486680451](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47486680451): **L1 872/872 PASS; L2 124/124 PASS; L3 GitHub branch/PR lifecycle + Workbench merge transaction E2E PASS; L4 SKIPPED by scope**. Total Node tests: 996 passed, 0 failed, 0 skipped across L1/L2.
+- PR head `568cba3f2c9827d6ff2c6608d11da02080ecbaa9` differs from tested source/test SHA only by this documentation update; no source or test files changed after the tested SHA. PR base is current main `3cd5adc96314b7090d05c47539213338ee278361`; branch is 0 commits behind main.
+- Fixed group-member identifier validation: arbitrary email/malformed/short strings now fail at the policy layer; valid Feishu open_id characters/length are aligned across the dangerous-operation matcher, policy check and executor normalizer. FSP-035 covers the boundary.
+- Fixed chat-target binding: `find_chat` returns typed chat candidates; exact unique user-named matches are selected, ambiguous candidates are persisted as `selected:false`, and only a user reply naming a candidate chat_id promotes it to `selected:true`. Shared `workbenchPolicyDecision` rejects unselected claims.
+- `search_messages` now reads only the bound current chat or a selected `feishu_chat/chat_id`; name-only chat arguments are rejected. `add_to_group` requires a selected chat_id and selected member open_ids; its confirmation includes the exact chat_id and its executor does not re-resolve a group name after confirmation.
+- FSP-036..039 and TOOL-SCHEMA-006 cover name-only denial, current-chat binding, missing/mismatched/unselected resource claims, ambiguous candidates, explicit user chat_id promotion and executor target binding. No Feishu API calls or group/member state changes were performed.
+- The immediately preceding failed L1 run `47486437615` was caused by stale tests still asserting the removed name-only chat alias, old resource claim shapes, and one incorrect expected shared-policy reason. Those assertions were updated to the new selected-chat contract; the corrected Run 47486680451 is the PASS evidence. L2 and L3 were successful in the failed run as well, but only the corrected run is the accepted full result.
+- This closes additional local service-side resource binding gaps; it does not establish Cloudflare DNS pinning, Gateway/VPC egress enforcement or isolated Worker runtime behavior.
+
+**Workbench hard-constraint item 3 remains OPEN.** Keep PR #399 Draft and unmerged. No production merge/deploy, Pages Preview, Feishu mutation or Cloudflare resource mutation occurred.
+
+
+## 2026-12-05 — explicit Feishu person selection and complete-directory guard (verification pending)
+
+- Extended the same selection-state contract to `find_person`: exact unique user-named/email/phone matches can be selected; ambiguous or incomplete directory results are persisted as `selected:false` candidates. The user must reply with the exact candidate open_id before it is promoted to `selected:true`.
+- Directory pagination now fails closed for auto-selection when department/page enumeration is incomplete, errors, or reaches its scan cap. Chat lookup likewise requires an explicit `has_more:false` before treating a unique exact name as selected.
+- `fsMemberIds` now displays the selected person's name plus an ID suffix in destructive confirmation, while policy and executor still bind the exact open_id. No model-invented member string or unselected candidate can pass the shared resource gate.
+- Added FSP-040/FSP-041 coverage for exact/ambiguous/incomplete person selection, explicit ID promotion, named confirmation and selected:false member denial. Targeted/full L1/L2 verification is pending.
+
+## 2026-12-05 14:23 +08 — FSP-056 hyphenated open_id regression and exact-head validation
+
+- The current Worker implementation uses the same Feishu open_id contract across the dangerous-operation matcher, policy gate and member parser: `ou_[A-Za-z0-9_-]{6,128}`. Added FSP-056 in `tests/workbench-tool-scope-policy.test.cjs` to execute the actual extracted Worker identity/member helpers and policy evaluator: hyphen/underscore IDs are accepted only with a typed selected directory claim; `selected:false`, email, arbitrary text and short IDs are denied.
+- Two initial attempts failed only in the new test's source-extraction delimiters. Full L1 logs for Runs 47488464580 and 47488539621 identified the exact bad newline escape. The fixture was corrected; no production logic was weakened, no assertion was removed, and no test was skipped.
+- Exact current branch commit/test SHA: `7d8715403c712c62a4aef6138c24e2c7cddecfef`. PR-event Run [47488595264](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47488595264): **L1 874/874 PASS; L2 124/124 PASS; L3 PASS** (disposable GitHub branch/PR lifecycle and Worker merge transaction/CAS E2E); **L4 SKIPPED by scope**. FSP-056 passed as L1 test 868. No failures or skips within L1/L2.
+- L3 verified disposable branch/PR cleanup, two-parent Worker merge history, merged file, non-fast-forward CAS rejection, and unchanged main SHA. This is GitHub API/merge-helper evidence, not Cloudflare isolated Worker runtime evidence.
+- No Build, dependency/browser installation, Pages Preview, Worker deployment, production operation or Cloudflare resource mutation occurred. Installation-freeze status remained active.
+
+**Workbench hard-constraint item 3 remains OPEN.** Connection-time DNS rebinding/Gateway egress enforcement, independent Microlink/thum.io provider-side fetch assurance, and real isolated Cloudflare Worker runtime bypass evidence remain unproven. `wrangler.toml` still intentionally has no EGRESS binding. Keep PR #399 Draft and unmerged.
+
+## 2026-12-05 14:31 +08 — tuple-array HeadersInit credential bypass fixed and verified
+
+- Review of the shared `rpEgressFetch` boundary found that arrays also expose `forEach()`; checking for a Headers-like `forEach` before `Array.isArray` treated tuple-array `HeadersInit` as a Headers object and enumerated numeric indexes rather than header names. That could miss credential headers supplied as `[['Authorization', ...]]`.
+- Fixed the shared adapter to inspect tuple arrays first, validate every [name, value] pair, and reject malformed header entries; actual Headers objects and plain records retain their supported handling. Added EGRESS-013 for Authorization, Proxy-Authorization, Cookie, Cookie2, X-API-Key and X-Auth-Token tuple headers. Every denied request asserts zero EGRESS calls; a safe Accept tuple remains allowed.
+- First exact-head Run 47489070389 failed L1 with `Missing expected rejection`. The complete log identified the array-`forEach` branch ordering as the cause. Reordered the branches; no test was removed or skipped.
+- Exact source/test SHA: `0a239635406ae94c66b3120e930297d693e8c427`. Corrected PR-event Run [47489170320](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47489170320): **L1 875/875 PASS; L2 124/124 PASS; L3 PASS** (disposable GitHub branch/PR lifecycle and Worker merge transaction/CAS E2E); **L4 SKIPPED by scope**. EGRESS-013 passed as L1 test 336. No failures or skips within L1/L2.
+- L3 verified disposable PR/branch cleanup, Worker merge history and two-parent commit, merged file, non-fast-forward CAS rejection, and unchanged main SHA. It is GitHub API/merge-helper evidence, not isolated Cloudflare Worker runtime proof.
+- The 14:23 Feishu record's `7d871...` SHA is superseded as the latest source/test SHA by this EGRESS change. No Build, dependency/browser installation, Pages Preview, Worker deployment, production operation or Cloudflare resource mutation occurred; installation freeze remains active.
+
+**Workbench hard-constraint item 3 remains OPEN.** Connection-time DNS rebinding/Gateway egress enforcement, independent Microlink/thum.io provider-side fetch assurance, and real isolated Cloudflare Worker runtime bypass evidence remain unproven. `wrangler.toml` still intentionally has no EGRESS binding. Keep PR #399 Draft and unmerged.
+
+## 2026-12-05 14:49 +08 — EGRESS response streaming memory bound fixed and verified
+
+- Found a concrete response-memory exhaustion gap: both `readPage` and Code Mode `codeSearchReadSource` previously called `response.text()` (buffering the entire untrusted response) and only then sliced the resulting string to 1.5 MB. The post-buffer slice did not bound memory consumed by an oversized remote response.
+- Added shared `rpReadLimitedText(response, 1_500_000)`: validates declared Content-Length when present, consumes the response as a byte stream, counts actual bytes independently of headers, cancels the reader immediately on overflow, and decodes incrementally with `TextDecoder`. Both user URL reads and Search Pool evidence reads now use this helper. No global fetch fallback was introduced.
+- Added EGRESS-014 for an oversized chunk crossing the byte limit, immediate reader cancellation, and an oversized declared Content-Length. Updated EGRESS-004 and SEARCH-CODE-01 fixtures to exercise real ReadableStream bodies; TSP-028 retains its redirect-focused stub with the new reader dependency supplied.
+- First validation Run 47490559398 failed L1. Full log identified two test-fixture incompatibilities, not a production defect: SEARCH-CODE-01 still returned a legacy `text()` mock, and TSP-028's isolated sandbox lacked the new reader/query helper. Updated those fixtures without weakening assertions. The new EGRESS-014 itself passed in the first run.
+- Exact tested PR head/source+test SHA: `2262fd0c95b2bbd6c9c7a070a883701203babfaf`. PR-event Run [47490688675](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47490688675): **L1 876/876 PASS; L2 124/124 PASS; L3 PASS; L4 SKIPPED by scope**. L1/L2 total 1,000 passed, 0 failed, 0 skipped. EGRESS-014 passed as L1 test 337; SEARCH-CODE-01 and TSP-028 also passed on this exact head.
+- L3 verified disposable PR/branch create-close-delete, full Worker merge helper/two-parent history/merged file, non-fast-forward CAS rejection, preservation of the competing base commit, cleanup of disposable refs, and unchanged main SHA. This is GitHub API/merge-helper evidence, not Cloudflare isolated Worker runtime proof.
+- No Build/deploy workflow, dependency/browser installation, Pages Preview, production operation or Cloudflare resource mutation occurred; installation freeze remains active.
+
+**Workbench hard-constraint item 3 remains OPEN.** Connection-time DNS rebinding prevention and actual Gateway/VPC egress enforcement, independent Microlink/thum.io provider-side fetch assurance, and real isolated Cloudflare Worker runtime bypass evidence remain unproven. Screenshot execution remains fail-closed. Keep PR #399 Draft and unmerged.
+
+## 2026-12-05 14:53 +08 — third-party screenshot fetch risk removed by permanent fail-closed path
+
+- Re-audited the screenshot connector route and the full `worker.js`: the only remaining Microlink/thum.io strings are the historical header comment; the executable route authenticates the caller and returns HTTP 503 `SCREENSHOT_EGRESS_UNVERIFIED` before any provider call. It does not forward the submitted target URL and contains no `fetch()` call.
+- This closes the current-release third-party provider SSRF boundary by non-use, not by claiming Microlink/thum.io themselves are safe. Runtime route tests `SCREENSHOT-EGRESS-001/002` prove authenticated requests fail closed and unauthenticated requests return 401, both with zero outbound fetches. `TSP-029` and `EGRESS-001` independently preserve the no-provider-call contract. These tests passed within exact code/test SHA `2262fd0c95b2bbd6c9c7a070a883701203babfaf`, Run 47490688675 (L1 876/876).
+- Provider-side DNS assurance is therefore **not applicable while screenshot provider execution remains disabled**. Any future attempt to re-enable a provider must reopen this gate and prove provider-side DNS/IP pinning and redirect isolation before release.
+
+**Remaining Workbench item-3 proof gates:**
+1. Connection-time DNS rebinding prevention and actual Gateway/VPC egress enforcement.
+2. Real isolated Cloudflare Worker runtime bypass evidence (not GitHub lifecycle/merge API simulation).
+
+The item remains OPEN. Do not enable screenshot execution, add provider fallbacks, bind broad VPC egress, deploy, or mutate real Cloudflare resources to close these gates.
+
+## 2026-12-05 15:12 +08 — explicit resource-selection default-deny migration verified
+
+- Found and fixed a real fail-open path in shared FS_TOOLS/Workbench policy: resource claims were accepted whenever `selected !== false`, and `fsResourceRemember` treated a missing selection flag as selected. Thus legacy/malformed records and server search/list candidates could silently become authorized.
+- Shared `workbenchPolicyDecision` now requires `selected === true`. Workbench's own task/path/history/branch claims explicitly mark their server-derived claims selected. FS resource persistence defaults missing flags to false; calendar, table, Drive, Wiki, minute and personal-drive search/list outputs are explicitly unselected candidates. Successful create/add/upload/read results and exact unique directory selections carry explicit selected markers.
+- Added `fsResourceUserSelected`: a candidate may be promoted for the current tool call only when the current user message contains its exact opaque token with token boundaries, or an exact unique candidate name. Duplicate names remain denied. Feishu chat/person paths retain their explicit exact-ID selection flow; group member/chat executors independently require `selected === true`.
+- Added a versioned KV migration: old v1 records are invalidated because they were written under default-allow semantics; v2 records are accepted only with valid, non-expired, non-future timestamps. Missing flags in v2 normalize to false. Explicit selected records remain selected across ordinary candidate refreshes. This prevents historical KV entries from carrying the old implicit grants forward.
+- Regression coverage: TOOL-POLICY-010 now proves missing `selected` is denied; FSP-057 covers v1 invalidation, malformed/future timestamps, v2 default-deny, exact unique user selection, duplicate-name denial and token-prefix collision; FSP-058 ensures all search/list sources remain unselected candidates. Existing FSP-035..058 and full tool-policy suites pass.
+- Exact tested source/test SHA: `77e88be225cac1bad18a462ef6f33a3ece744895`. PR-event Run [47492660577](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47492660577): **L1 878/878 PASS; L2 124/124 PASS; L3 PASS; L4 SKIPPED by scope**. L1/L2 total 1,002 passed, 0 failed, 0 skipped.
+- L3 verified disposable PR/branch lifecycle, full Worker merge helper/two-parent history/merged file, non-fast-forward CAS rejection, preservation of the competing base commit, disposable-ref cleanup and unchanged main SHA. This remains GitHub API/merge-helper evidence, not isolated Cloudflare Worker runtime proof.
+- No Build/deploy workflow, dependency/browser installation, Pages Preview, production operation or Cloudflare resource mutation occurred; installation freeze remains active.
+
+**Workbench hard-constraint item 3 remains OPEN.** Current-release screenshot provider risk is closed by non-use (fail-closed route, no third-party URL forwarding). Remaining proof gates are connection-time DNS rebinding/Gateway-VPC egress enforcement and real isolated Cloudflare Worker runtime bypass evidence. Keep PR #399 Draft and unmerged.
+
+
+## 2026-12-05 — EGRESS-015: non-global Cloudflare route classification
+
+- Read-only Cloudflare egress diagnostics previously classified route CIDRs using `is_private / is_reserved / is_loopback / is_link_local`. Python's `ipaddress` treats shared address space such as `100.64.0.0/10` as neither private nor reserved, so the report could label a non-globally-routable route as safe.
+- Changed the diagnostic to use `not ipaddress.ip_network(network, strict=False).is_global`, reporting the broader `non_global` property. This covers shared, private, loopback, link-local, reserved and other non-global ranges; it does not assert that any Cloudflare policy is configured or effective.
+- Added EGRESS-015 to lock the diagnostic's global-routability classification. Python spot checks confirmed `100.64.0.0/10`, RFC1918 and ULA are non-global while public IPv4/IPv6 examples are global.
+- Exact PR head/source+test SHA: `e567e1c542ddb3f5b108e8d691ee56b0d571c145`. PR-event Run [47520951760](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47520951760): **L1 879/879 PASS; L2 124/124 PASS; L3 PASS; L4 SKIPPED by scope**. Total L1/L2: 1,003 passed, 0 failed, 0 skipped. EGRESS-015 passed as L1 test 741.
+- L3 verified disposable GitHub branch/PR lifecycle, full Worker merge helper/two-parent history/merged file, non-fast-forward CAS rejection, preservation of the competing base commit, disposable ref cleanup and unchanged main SHA. This remains GitHub API/merge-helper evidence, not Cloudflare isolated Worker runtime or Gateway/VPC egress evidence.
+- The diagnostic workflow itself has **not** been dispatched in this run; no Cloudflare API read result is claimed. No Build/deploy workflow, Worker deployment, Pages Preview, production operation or Cloudflare resource mutation occurred.
+
+**Workbench hard-constraint item 3 remains OPEN.** Remaining proof gates are account-side Gateway/VPC configuration and connection-time DNS/egress enforcement evidence, plus real isolated Cloudflare Worker runtime bypass verification. Keep PR #399 Draft and unmerged.
+
+
+## 2026-12-05 — Cloudflare egress account read-only inspection
+
+- Used the repository's existing PR #77 controlled dispatch Relay (not a direct/unavailable Connector workflow-dispatch action). The completed diagnostic is [Run 47483775590](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47483775590), event `workflow_dispatch`, workflow `verify-cloudflare-build-incident.yml`, diagnostic mode `egress`, target branch `audit/tool-policy-task-scope-20261203`, workflow SHA `89c700c288ba9cbfda0b41bb18dd7a3b6bcc31f4`.
+- All seven Cloudflare read surfaces returned HTTP 200 with `success=true`: Worker Settings, Gateway account, Gateway configuration, Gateway rules, Virtual Networks, private routes, and VPC Services. No read-permission failure was observed.
+- Actual account result: Worker Settings reported `WORKER_VPC_BINDINGS=[]` and `WORKER_EGRESS_BINDING_PRESENT=False`; Gateway rules, Virtual Networks, routes and VPC Services all returned empty lists. Gateway configuration fields for DNS TTL/TLS decrypt/activity/protocol detection were absent or unknown in the returned shape. No account-side VPC/Gateway egress policy can therefore be evidenced as configured.
+- The workflow was GET-only. Logs contained no token or account ID, and explicitly recorded no Worker deployment or Cloudflare resource mutation. This is a read-only configuration inventory, not a DNS rebinding attack test or proof of runtime packet behavior.
+- EGRESS-015 subsequently corrected CIDR classification to use `ipaddress.ip_network(...).is_global`, because the earlier private/reserved-only test could miss shared address space. The latest code/test validation is Run 47520951760 on `e567e1c542ddb3f5b108e8d691ee56b0d571c145`: L1 879/879, L2 124/124 and L3 PASS; L4 skipped by scope. The remote inventory run predates this diagnostic-only classification refinement and found no routes to classify.
+
+**Workbench hard-constraint item 3 remains OPEN.** Cloudflare read permissions are verified; account-side isolated VPC/Gateway DNS policy and Worker EGRESS binding are absent. Do not create or modify Cloudflare resources without explicit write authorization. Keep EGRESS fail-closed and PR #399 Draft/unmerged.
+
+
+## 2026-12-05 12:45 +08 — EGRESS-015 exact-head Cloudflare read-only recheck
+
+- Dispatched through the existing controlled Relay: PR #77 comment [7438195066](https://github.com/tianxin1300/openmanus-gateway/pull/77#issuecomment-7438195066); Relay Run [47521363704](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47521363704) completed successfully and logged GitHub API HTTP 204.
+- Target diagnostic Run [47521371596](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47521371596) completed successfully, event `workflow_dispatch`, exact branch head SHA `58c969e6dca254c5e21f2f57e906d709d1325243`.
+- All seven read surfaces again returned HTTP 200 with `success=true`. Worker VPC bindings and EGRESS binding remained absent; Gateway rules, Virtual Networks, private routes and VPC Services remained empty. The EGRESS-015 `is_global` classifier executed on the exact latest workflow revision; there were no route CIDRs to classify.
+- This reconfirms the account-side egress configuration is absent rather than unreadable. The workflow remained GET-only; no Cloudflare resource, Worker, Pages deployment or production state was changed.
+
+**Status unchanged:** Workbench hard-constraint item 3 remains OPEN pending an authorized isolated VPC/Gateway DNS policy and EGRESS binding, plus real isolated Worker runtime bypass verification. EGRESS remains fail-closed; PR #399 remains Draft/unmerged.
+
+
+## 2026-12-05 12:54 +08 — EGRESS-016 NAT64 local-use hardening
+
+- **Code commit:** `0c9c703950e59323f400155cd426ddecd1b3ba31`; shared URL egress guard `rpPrivate()` now rejects the IPv6 NAT64 local-use prefix `64:ff9b:1::/48` before calling the EGRESS binding.
+- **Test/head commit:** `58df0ec4986a9d6862a523d9033f29acfec9979f`; EGRESS-016 covers `64:ff9b:1::/48`, IPv4 `192.0.0.170/31` (already covered by the existing `192.0.0.0/24` rejection), and ordinary public-address controls. An initial test-fixture error was traced from the L1 log and corrected; no production assertion was weakened.
+- **Exact-head Actions Run:** [47521997796](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47521997796) on `58df0ec4986a9d6862a523d9033f29acfec9979f`: L1 **880/880 PASS**, L2 **124/124 PASS**, L3 GitHub lifecycle/Workbench merge transaction **PASS**, L4 **SKIPPED by change scope**. L1/L2 total: **1,004 passed, 0 failed, 0 skipped**.
+- This is local URL-classification hardening only. It does **not** prove connection-time DNS pinning, Gateway DNS policy, VPC egress enforcement or isolated Cloudflare Worker runtime bypass resistance. Latest read-only inventory still found no EGRESS binding / isolated VPC / Gateway rules / routes / VPC Services.
+- **Workbench hard-constraint item 3 remains OPEN.** Keep EGRESS fail-closed; PR #399 remains Draft/unmerged. No Cloudflare resource mutation, Worker deployment, production deployment or main merge occurred.
+
+
+## 2026-12-05 12:57 +08 — EGRESS-017 actual Worker route fail-closed regression
+
+- Added EGRESS-017 in `tests/third-party-egress-boundary.test.cjs`: imports the actual Worker module and exercises `worker.fetch()` for `POST /api/fetch`. It proves unauthenticated requests return 401; authenticated arbitrary-URL reads without the EGRESS binding return an explicit failed-read result; and no global `fetch` fallback is invoked.
+- **Exact tested commit:** `62d8dbb2966c92e7dac16e2cdcef0d0708a209b4` (Worker implementation remains at `0c9c703950e59323f400155cd426ddecd1b3ba31`; this commit adds the actual-route regression test).
+- **Exact-head Actions Run:** [47522356606](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47522356606): L1 **881/881 PASS**, L2 **124/124 PASS**, L3 GitHub lifecycle / Workbench merge transaction **PASS**, L4 **SKIPPED by scope**. L1/L2 total: **1,005 passed, 0 failed, 0 skipped**.
+- This proves the actual Worker route's authentication and missing-binding fail-closed behavior in the test runtime. It does not prove connection-time DNS rebinding prevention or actual Cloudflare Gateway/VPC enforcement.
+- **Workbench hard-constraint item 3 remains OPEN.** No Cloudflare resource mutation, Worker/Pages deployment, main merge or production deployment occurred; PR #399 remains Draft/unmerged.
