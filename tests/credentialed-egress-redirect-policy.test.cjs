@@ -23,7 +23,7 @@ test('CEGRESS-001: credential-bearing provider, maps, connectors and task-monito
     ['Amap bus route key', between('async function amapLineFind(', '\nasync function placeLine(')],
     ['Amap bus-line key', between('async function amapBusLines(', '\nfunction pickLineTimes(')],
     ['Amap traffic key', between('async function exTraffic(', '\nasync function exNearby(')],
-    ['Shanghai bus token', between('async function placeBusRealtime(', '\n// ---------- v81')],
+    ['Shanghai bus token', between('async function placeBusRealtime(', '\nasync function agTodoLoad(')],
     ['TGMENG hot-list key', between('async function refreshHotList(', '\n// ===== v87')],
     ['TGMENG API key', between('async function tangPost(', '\n// ---- 糖果指数')],
     ['Dify application key', between('async function difyChat0(', '\nasync function')],
