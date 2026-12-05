@@ -260,10 +260,13 @@ class ProviderLocalVault {
   async getOrCreateHostId() {
     this.assertUnlocked();
     if (this.document.host_id) return this.document.host_id;
-    this.document.host_id = 'urn:uuid:' + crypto.randomUUID();
-    try { await this.persist(); }
-    catch (error) { this.document.host_id = null; throw error; }
-    return this.document.host_id;
+    return this.withVaultLock(async () => {
+      if (this.document.host_id) return this.document.host_id;
+      this.document.host_id = 'urn:uuid:' + crypto.randomUUID();
+      try { await this.persist(); }
+      catch (error) { this.document.host_id = null; throw error; }
+      return this.document.host_id;
+    });
   }
 
   async reload() {
