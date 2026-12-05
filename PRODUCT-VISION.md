@@ -325,3 +325,34 @@ UEAP 统一任务信封、Actor、task/correlation/parent/run ID、授权上下�
 - 环境阻塞、依赖冻结、外部服务不可用、workflow 解析失败、代码测试失败必须分开记录。不得将 BLOCKED/SKIPPED/NOT RUN 伪装成 PASS，也不得将某个层级的阻塞扩大成全项目停工。
 
 **对 GPT 对话的交接要求：** 新对话开始项目工作时，先读取 PROJECT-MEMORY.md 与 DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md，再核对当前 main、相关 PR、最近完整 SHA 和真实 Actions 证据；不得只依赖旧对话摘要或历史快照。执行中持续维护这两份权威文件及本文件所属专题文档中的状态。
+
+
+---
+
+## 2026-12-06 产品主定位纠偏：用户自有多品牌 AI Team
+
+本节覆盖本文早期“聚合体就是多项目开发工作台”的单一定位表述。此前第 1～9 节关于项目隔离、Workbench、GitHub、测试、Preview 和交付的内容继续有效，但应重新理解为 **AI Team 的重要执行场景与工程工作台能力**，不是聚合体产品边界的全部。
+
+**聚合体的主产品是：用户把自己拥有或获授权使用的不同品牌 AI 平台账户连接进来，聚合体负责让这些 AI 在统一任务、权限和审计体系下组成团队，完成规划、分工、执行、交接、互审、纠错、验证和交付。** 用户提供 AI 账户/可用额度，聚合体提供账户管理、AgentOS 认知内核、Team Orchestrator、工具与项目工作区、治理和交付能力。不能把多模型 API 轮换等同于用户账户接入，也不能把多次模型调用等同于多 Agent 团队协作。
+
+### 用户账户与 AI 资源对象
+- Provider：AI 品牌/服务提供方。
+- ProviderAccount：用户在某个 Provider 的账户；允许一个用户绑定多个品牌及同品牌多个账户。
+- AuthGrant：Provider 对该账户授予聚合体的授权及 scope、有效期、撤销状态。
+- CredentialRef：受控凭据系统中的非秘密引用。
+- Model：某账户授权范围内实际可调用的模型。
+- Agent：承担 Planner、Executor、Reviewer 等角色的执行主体。
+- Runtime：模型、CLI、远程 Agent 或本地 Agent 实际运行的环境。
+
+账户归属由聚合体服务端认证身份确定；请求体 user_id/account_id 不能选择或覆盖归属。每次模型调用必须绑定有效 ProviderAccount/AuthGrant，并记录额度/计费归属。失败回退只允许在同一授权主体、策略允许的账户集合内有界执行，禁止跨用户/租户借用账户。
+
+### 官方接入与安全边界
+逐 Provider 核实正式支持的 OAuth/授权 API、官方 API Key、官方 CLI/订阅认证和本地 Runtime；分别记录权限 scope、条款、费用、额度、过期/刷新/撤销与错误语义。网页订阅不自动等于 API 权限。禁止抓取或复用浏览器 Cookie、网页会话令牌、密码，禁止绕过供应商登录、订阅或访问控制。AI Provider 凭据必须由强制加密的 Credential Store 保存；缺少加密密钥、密文损坏或密钥版本未知时 fail-closed，绝不明文降级。现有 Feishu OAuth 属于外部协作平台授权，不能当作 AI Provider OAuth；其可选加密并允许明文 fallback 的 fsUSeal() 也不得复用为 AI 凭据存储。
+
+### 多品牌团队与 Workbench 的关系
+Team Orchestrator 根据任务角色、模型能力、用户授权、额度预算和策略选择不同 ProviderAccount 上的 AI；Planner → Executor → Reviewer 之间传递结构化 handoff，记录账户、模型、角色、上下文范围、决策、成本、结果和证据。上下文只传递任务所需且经项目/资源权限裁剪的内容，不自动转发私有会话历史或秘密。
+
+Workbench 是 AI Team 可调用的项目执行环境：承接仓库准入、项目/任务隔离、代码修改、工具执行、测试、Preview、PR 和交付。其他 Agent 工作场景也可接入同一 Orchestrator/AgentOS，不应把 AI Team 限制成代码 Agent。
+
+### 当前代码缺口（按源码初盘，未核销）
+main 的 codeLLM()/fsLLMMsgs() 使用 Worker 环境级供应商 Key 和 provider/model fallback；runWorkChat() 是单 Agent 工具循环。当前初盘未发现用户级 ProviderAccount/AuthGrant 数据模型、账户级路由、AI Provider 授权生命周期或跨品牌结构化团队 handoff。现有 Feishu OAuth 仅证明外部平台授权路径存在，不证明 AI Provider 账户接入。以上缺口统一登记于 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md) 第 9 节，并按 [ACCEPTANCE.md](./ACCEPTANCE.md) 的 COG-PROVIDER-ACCOUNT-TEAM-20261206-001 核销；本节文档更新不代表代码已实现、测试通过或整体产品验收完成。
