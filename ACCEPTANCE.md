@@ -43,26 +43,29 @@
 
 ## ProviderAccount / Model Gateway — G0 第二批（2026-12-06）
 
-**状态：代码已进入 Draft PR #721；整体验收 OPEN。** PR #721 基于 PR #679 的用户账户加密存储与 Provider 连接验证实现，未合并、未部署。
+**状态：代码已进入 Draft PR #721；G0 第二批整体验收仍 OPEN。** PR #721 基于 PR #679 的账户加密存储与 Provider 连接验证，未合并、未部署。
 
 | 验收点 | 当前代码状态 | 核销证据 / 剩余边界 |
 |---|---|---|
-| Provider 官方 API-key 认证适配 | 已实现九个 Provider 的明确 adapter/header/probe path | 仅 API Key；OAuth/订阅会话/CLI token 不支持；需要后续逐 Provider 官方认证方式验收 |
-| 账户归属与连接验证门禁 | 核心入口统一要求 Bearer 用户 + 同用户 verified/active account | PACC-G0-022/023；仍需服务端路由集成和真实 Provider 凭据隔离验收 |
-| /api/chat /v1/chat/completions | 标准文本调用通过 Model Gateway；工具/Dify/code-mode 暂时拒绝 | PACC-G1-012；不能把拒绝路径记成已迁移支持 |
-| Workbench codeLLM() / 文件 AI / 翻译模型 / 定时任务 | 不再读取环境级模型密钥；代码生成/补全/自动修复、/api/file/ai、/api/translate、定时任务通过 ProviderAccount | code-mode-provider、P2-AUTO-002、PACC-G1-014/015；最新扩展待精确 SHA 复验 |
-| 全部内部模型入口 | 未完成；未迁移项 fail-closed | Feishu Agent/工具编排暂时拒绝无账户调用；通用 tryAllFree() 已 fail-closed；Dify/Connector 其他服务流、摘要、Cron Issue Agent 与 tryAllFree() 其他调用仍需逐入口身份/账户策略核销；/debug 模型探针禁用，/api/debug/llmprobe 需 ProviderAccount |
+| Provider 官方 API-key 认证适配 | 九个 Provider 的明确 adapter/header/probe path | 当前仅 API Key；OAuth/订阅会话/CLI token 不支持 |
+| 账户归属与模型验证 | 服务端 Bearer owner、active/verified grant、provider probe 返回的模型 allowlist；Model Gateway 拒绝未验证模型 | PACC-G0-024、PACC-G1-026；scope/订阅权益仍不可 introspect |
+| Feishu 服务身份 | 复用 PR #389 open_id→user_id；Feishu Agent、内部问答与管理诊断加载 owner-scoped `feishu_agent` binding；无绑定默认拒绝 | PACC-G0-024/025、FEISHU-ADMIN-005；移动端服务绑定 UI 和真实 Feishu/Provider smoke 未完成 |
+| Cron Issue Agent | 先 GET 自己的 `cron_issue_agent` binding，再 POST account/model/task/agent/fallback 到 Model Gateway；缺绑定时不 claim Issue | PACC-G0-024/025、automation-token scope、code-mode-provider tests；真实 Cron secret/运行验收未执行 |
+| Dify/n8n 服务身份 | `AGENT_TOOL_KEY` 是固定 `AGENT_USER` 的 tool-only principal；不能调用 `/v1/chat/completions` 或 `/api/agent/chat` | DIFY-BOUNDARY-014；Dify LLM 在外部 Dify runtime，`DIFY_APP_KEY` 仍为共享集成密钥，动态最终用户→ProviderAccount 授权未实现 |
+| Connector | `/api/connectors/*` 是用户 Bearer 作用域的数据/工具接口；Dify tool key 与 Cron token 不能冒充 connector 用户 | DIFY-BOUNDARY-014；未发现独立 Connector 模型服务身份；未来任何模型调用必须显式绑定 ProviderAccount |
+| 旧模型路由与媒体入口 | `tryAllFree()` 无账户上下文 fail-closed；图像生成/转写在账户检查后返回 501；HF TTS fallback 移除，Edge TTS 作为独立工具保留 | PACC-G1-017/027；图像与转写 ProviderAccount adapter 尚未实现 |
+| Web/Workbench 主要模型入口 | `/api/chat`、`/v1/chat/completions`、`/api/code`、`/api/code/complete`、`/api/file/ai`、`/api/translate`、定时任务和 codeLLM 使用账户感知路径 | PACC-G1-012/014/015/026；不得把 fail-closed 的媒体入口记作已支持 |
 | OAuth 与 Provider 权限/订阅范围 | 未实现 | 不得将模型列表可读等同于 scope/订阅权限已验证 |
 
-**最新精确 SHA 验收：** 代码/测试 SHA d8c92c81189255ea40aeab605ad8790bd0a3b8f1，test-project Run 47557442503。
-- L1：866/866 PASS，0 fail、0 skipped；Secret Canary PASS。
-- L2：影响分析判定 NOT REQUIRED，不伪记为 PASS。
-- L3：PASS；GitHub lifecycle 与 Workbench merge transaction E2E 均通过；临时分支/PR 清理成功，main SHA 未变化，CAS 竞争提交未被覆盖。
-- L4：SKIPPED；没有运行浏览器/设备矩阵或隔离 Pages Preview。
+**最新精确 SHA 验收：** 代码/测试 SHA `a3d9d48f6ffd27efd9dca45346dd1dfa70aee7d8`，test-project Run `47560581212`。
+- L1：**873/873 PASS**，0 fail、0 skipped；Secret Canary PASS。
+- L2：影响分析判定 **NOT REQUIRED**，不伪记为 PASS。
+- L3：**PASS**；GitHub lifecycle 与 Workbench merge transaction E2E 均通过；临时分支/PR 清理成功，main SHA 未变化，CAS 竞争提交未被覆盖。
+- L4：**SKIPPED**；没有运行浏览器/设备矩阵或隔离 Pages Preview。
 - 未使用真实 Provider 用户凭据；Provider 真实连接 smoke、OAuth 和 scope/订阅权限核验尚未完成。
 - PR #721 仍为 Draft；未合并 main、未生产部署、未修改 Cloudflare 资源。
 
-**验收门槛：** 核心入口正常/异常/越权/无账户/撤销/过期/回退路径均需测试；服务端不得相信请求体 user_id；共享环境密钥不能作为隐式回退；所有未迁移内部入口必须明确拒绝或进入独立服务身份策略。PR #721 的 L1/L2/L3 最新 SHA 通过后仍不代表全入口完成，也不代表 G0 整体完成。
+**验收门槛：** 核心入口正常/异常/越权/无账户/撤销/过期/fallback 路径均需测试；服务端不得相信请求体 user_id；共享环境密钥不能作为隐式回退。Dify 外部 runtime、图像/转写适配器和服务绑定 UI 仍是独立缺口。PR #721 的 L1/L3 通过不代表 G0 整体完成，也不代表 G1/AI Team 完成。
 
 ## AgentOS 大脑能力验收基线（独立于工作台 14 项）
 
