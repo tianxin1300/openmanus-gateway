@@ -299,3 +299,8 @@ Official sources:
 - Current branch head is `52448ad92ad7dc29479026ee250b5d511cacf5b4`; commits after the tested SHA only corrected/extended provider-matrix documentation, not worker.js or tests. Therefore code/test evidence applies to the tested source SHA; latest docs head itself has not received a separate Actions run.
 - PR #721 remains Draft and based on `feat/provider-account-g0-20261206`; no merge to main or production deployment occurred.
 - SIWC OIDC/local runtime and Meta API integration are still NOT IMPLEMENTED. These tests prove only capability boundaries and fail-closed guards, not real provider authentication or account acceptance.
+
+
+### Google Gemini authorization correction handoff — 2026-12-06
+
+The earlier claim that Google Gemini Developer API supports third-party user OAuth was incorrect. The referenced OAuth page was for Gemini cryptocurrency exchange. Google Gemini Developer API uses AI Studio API Keys; Gemini CLI Google-account OAuth is for Gemini Code Assist and Google's own terms prohibit third-party software/tools/services from accessing that backend with the CLI OAuth. Keep this OAuth path prohibited. Vertex AI ADC is a separate Google Cloud API surface; user ADC remains in user-controlled Local Runtime, and GCP project/IAM/billing apply. PR #721 Worker now rejects `google_gemini_cli_oauth` and cloud-stored `google_vertex_ai_adc`; PACC-G0-056/057 were added. Latest Actions verification is pending. Do not mark the new tests accepted until exact-SHA workflow logs are checked.
