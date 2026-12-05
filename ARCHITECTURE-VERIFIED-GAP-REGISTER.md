@@ -183,3 +183,20 @@ PR #399 当前查询到的 head 为 `20e33d219768c9140c48728316c03975b9df2120`�
 
 
 源码定位补充（main base commit 3cd5adc96314b7090d05c47539213338ee278361；worker.js blob SHA 98930ccf9d18c474d8570cf85fc7a44e64e7aa47）：codeLLM() 位于约第 450 行，读取 env.CODE_MODELS / OPENROUTER_KEYS / GROQ_KEYS / NVIDIA_KEYS；fsLlmPlan()/fsLLMMsgs() 位于约第 8219/8248 行，按 Worker 环境级 key 选择供应商；runWorkChat() 位于约第 9735 行，单 Agent 循环调用 fsLLMMsgs()；Feishu fsCryptoKey()/fsUSeal()/fsUOpen() 位于约第 9326 行，FEISHU_TOKEN_KEY 缺失时 fsUSeal() 返回明文 JSON；Feishu fsOAuthToken() 位于约第 9343 行。以上定位用于后续整改从真实代码入口开始，不把 Feishu OAuth 当作 AI Provider OAuth，也不把环境级模型轮换当作用户账户路由。
+
+
+## 10. ProviderAccount / Model Gateway / AI Team implementation status (2026-12-06)
+
+A first integrated code slice exists on `feat/provider-account-g0-20261206`; it is not overall acceptance closure.
+
+| Gap | Current code evidence | Status |
+|---|---|---|
+| G0 account identity / ownership | `providerAccountAuthUser`, `providerAccountsEndpoint`, owner-scoped KV keys, cross-user tests | Partial implementation |
+| G0 AuthGrant lifecycle | local registration, provider probe activation, local expiry, rotation reset, revoke | Partial; OAuth/refresh/provider revoke/scope introspection open |
+| G0 Credential Store | AES-GCM, versioned keyring, AAD, fail-closed, rotate/rollback tests | Partial; bulk re-encryption/retirement and durable orphan janitor open |
+| G1 Model Gateway | `providerAccountChat`, explicit `provider_account_id` on web/OpenAI-compatible chat, provider adapters | Partial; other internal model routes still use legacy environment credentials |
+| G1 budgets/fallback | per-call token cap, optional configured per-call USD ceiling, explicit same-owner fallback | Partial; no atomic daily/monthly quota or billing reconciliation |
+| G1 Team Orchestrator | `aiTeamRun`: distinct provider Planner/Executor/Reviewer, bounded sequential handoffs | Partial; no durable queue/checkpoint/cancel/recovery/approval/parallel scheduling |
+| G1 account audit | `providerAuditAppend/List`, account/model/task/agent event linkage | Partial; KV is not cryptographic/tamper-proof and Audit Core/UEAP integration remains open |
+
+The 2026-12-06 implementation branch has targeted normal/exception/cross-user/bypass tests. Mock provider responses do not prove live vendor credentials or production secrets. Do not mark any of these five overall architecture items accepted until the remaining work and exact-SHA evidence are closed.
