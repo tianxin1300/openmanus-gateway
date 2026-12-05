@@ -3928,7 +3928,7 @@ async function providerAccountRouteContext(request, env, url, body) {
   if (!user) return { ok: false, status: 401, code: "AUTH_REQUIRED" };
   const accountId = String(body && body.provider_account_id || "").trim();
   if (!accountId) return { ok: false, status: 403, code: "PROVIDER_ACCOUNT_REQUIRED" };
-  const bearer = String(request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+  const bearer = String(request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
   if (bearer.startsWith("omcron_")) {
     const binding = await providerServiceBindingLoad(env, user, "cron_issue_agent");
     if (!binding.ok) return { ok: false, status: 403, code: binding.code || "SERVICE_BINDING_NOT_CONFIGURED" };
