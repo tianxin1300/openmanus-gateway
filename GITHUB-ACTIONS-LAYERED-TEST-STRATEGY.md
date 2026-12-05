@@ -117,3 +117,15 @@ Run 47384651827 on code/test SHA 1bb79749be402d4cab17a512ac4256078f405dce execut
 - Therefore this run proves the **full Node test suite** passed as a full-suite fallback. It does **not** prove that L2 was separately selected or executed, and must not be described as `L2 NOT_REQUIRED by impact analysis`. L2 was not separately run because the manual dispatch lacked a base SHA.
 - The fallback is safe for test coverage (all 987 tests ran) but not equivalent to a normal PR base-to-head L1/L2 split. A PR-event run with a valid base SHA is required if separate L1/L2 layer evidence is needed. L3/L4 were SKIPPED, not PASS.
 - This exact distinction supersedes earlier PR #399 notes that described L2 as NOT_REQUIRED by impact analysis. No Build, Preview, Worker deployment or Cloudflare resource mutation occurred.
+
+
+## 2026-12-05 13:42 +08 — latest PR-event validation on synchronized PR #399 head
+
+- Current PR head tested by PR event: `14cf1f7117d4f3535b84ed6f395858fc2460183c`; PR base is current main `3cd5adc96314b7090d05c47539213338ee278361`. The remediation branch is now 0 commits behind main.
+- PR [Run 47484980527](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47484980527) completed successfully: L1 full-suite fallback **987/987 PASS**; L2 not separately selected/executed; L3 GitHub branch/PR lifecycle and Workbench merge transaction E2E **PASS**; L4 **SKIPPED** because no UI/device paths changed.
+- The L1 planner explicitly records `fallbackReason=unmapped-change:.github/copilot-instructions.md`, selects all 55 Node test files as L1, and leaves L2 empty. This is a conservative full-suite fallback, not an impact-based L2 NOT_REQUIRED result. All Node tests ran; no Node tests were omitted.
+- L3 job log confirms disposable GitHub branch/PR lifecycle E2E passed and the Workbench merge transaction created a temporary target merge commit, verified history/two parents/merged file, tested non-fast-forward CAS rejection, cleaned all disposable refs, and verified the production `main` SHA remained unchanged.
+- The tested code/test content is unchanged from `3f1e4051b782b2ac1a983ce18e15425fc4ded7f4`; comparison from that code/test SHA to the current PR head contains documentation-only changes.
+- This L3 result is GitHub lifecycle/Worker merge API evidence only. It is not Cloudflare isolated Worker runtime, DNS rebinding or Gateway/VPC egress evidence. L4 is not PASS.
+
+**Workbench hard-constraint item 3 remains OPEN.** Keep PR #399 Draft and unmerged. No production merge/deploy or Cloudflare resource mutation occurred.
