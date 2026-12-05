@@ -97,6 +97,10 @@ async function startSiwcAuthorization({ hostId, agentName = 'OpenManus Gateway',
     resolveResult = resolve;
     rejectResult = reject;
   });
+  // Attach a handler immediately so a callback error cannot become an unhandled
+  // rejection before the caller awaits waitForCallback(); the original promise
+  // still rejects for the caller.
+  callbackResult.catch(() => {});
 
   function finish(error, result) {
     if (settled) return;
