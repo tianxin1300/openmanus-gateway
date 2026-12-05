@@ -12700,7 +12700,7 @@ async function handle(request, env, ctx) {
       const user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const r = await codeChatEntry(env, user, String(b.text == null ? (b.prompt || "") : b.text), b.history, { inCode: true, forced: b.code_mode === true, project: String(b.code_project || ""), ui: b.code_mode === true, task_id: b.task_id, parent_task_id: b.parent_task_id });
-      return json(r, r.ok ? 200 : 502);
+      return json(r, r.ok ? 200 : (r.status || 502));
     }
     if (path === "/api/code/file" && request.method === "GET") {
       const user = await userFromReq(request, env, url, "");
@@ -12721,7 +12721,7 @@ async function handle(request, env, ctx) {
       const b = await request.json().catch(() => ({})), user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const r = await codeWorkbenchBranchCreate(env, user, b);
-      return json(r, r.ok ? 200 : 400);
+      return json(r, r.ok ? 200 : (r.status || 400));
     }
     if (path === "/api/code/branch/diff" && request.method === "GET") {
       const user = await userFromReq(request, env, url, "");
@@ -12736,31 +12736,31 @@ async function handle(request, env, ctx) {
       const b = await request.json().catch(() => ({})), user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const r = await codeWorkbenchBranchRejectFile(env, user, b);
-      return json(r, r.ok ? 200 : 400);
+      return json(r, r.ok ? 200 : (r.status || 400));
     }
     if (path === "/api/code/branch/save-file" && request.method === "POST") {
       const b = await request.json().catch(() => ({})), user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const r = await codeWorkbenchBranchSaveFile(env, user, b);
-      return json(r, r.ok ? 200 : (r.conflict ? 409 : 400));
+      return json(r, r.ok ? 200 : (r.conflict ? 409 : (r.status || 400)));
     }
     if (path === "/api/code/branch/preview" && request.method === "POST") {
       const b = await request.json().catch(() => ({})), user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const r = await codeWorkbenchBranchPreview(env, user, String(b.repo || ""), b.task_id);
-      return json(r, r.ok ? 200 : 400);
+      return json(r, r.ok ? 200 : (r.status || 400));
     }
     if (path === "/api/code/branch/merge" && request.method === "POST") {
       const b = await request.json().catch(() => ({})), user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const r = await codeWorkbenchBranchMerge(env, user, b);
-      return json(r, r.ok ? 200 : (r.conflict ? 409 : 400));
+      return json(r, r.ok ? 200 : (r.conflict ? 409 : (r.status || 400)));
     }
     if (path === "/api/code/branch/discard" && request.method === "POST") {
       const b = await request.json().catch(() => ({})), user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const r = await codeWorkbenchBranchDiscard(env, user, b);
-      return json(r, r.ok ? 200 : 400);
+      return json(r, r.ok ? 200 : (r.status || 400));
     }
     if (path === "/api/code/tree" && request.method === "GET") {
       const user = await userFromReq(request, env, url, "");
@@ -12872,7 +12872,7 @@ async function handle(request, env, ctx) {
       const b = await request.json().catch(() => ({})), user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const r = await codeRollback(env, user, b);
-      return json(r, r.ok ? 200 : 400);
+      return json(r, r.ok ? 200 : (r.status || 400));
     }
 
     // ---- v108：强制清空（改动预览面板右上角按钮）——清 KV/DO 待处理记录 + 删临时分支，一步到位 ----
@@ -12903,7 +12903,7 @@ async function handle(request, env, ctx) {
       const user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const r = await codeBothStart(env, user, { repo: b.repo, ref: b.ref, task_id: b.task_id });
-      return json(r, r.ok ? 200 : 400);
+      return json(r, r.ok ? 200 : (r.status || 400));
     }
     if (path === "/api/code/both" && request.method === "GET") {
       const user = await userFromReq(request, env, url, "");
