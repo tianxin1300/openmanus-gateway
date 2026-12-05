@@ -205,3 +205,13 @@ Active isolated implementation PR: #679, branch `feat/provider-account-g0-202612
 Current code slice: ProviderAccount create/list/verify/rotate/revoke; mandatory AES-GCM Credential Store; provider-specific models-list verification; explicit account-aware Model Gateway for `/api/chat` and `/v1/chat/completions`; bounded same-user fallback; synchronous three-provider Planner/Executor/Reviewer; user-scoped model/account/task audit events.
 
 Read `PROVIDER-ACCOUNT-G0-IMPLEMENTATION.md` for exact implemented behavior and non-claims. Remaining required work includes official provider auth matrix/OAuth lifecycle, migrate every internal model call path, atomic aggregate quotas and billing, durable Team task state/recovery/approval, Audit Core/UEAP integration, UI and live provider verification. Workbench hard-constraint item 3 remains independent and OPEN.
+
+
+## 2026-12-06 — AuthGrant operation capability proof correction
+
+- Root cause: provider connection verification called only the provider model-list endpoint, but the verified AuthGrant previously declared both `models:list` and `chat:completions`. A successful model-list response is not evidence that the credential can invoke a model.
+- Fix on PR #721: initial verification now grants only `models:list`. After a real provider chat-completion request succeeds, the server adds `chat:completions` to both `verified_capabilities` and `auth_grant.allowed_operations`. A provider rejection (including HTTP 403) does not promote the capability.
+- Regression tests: PACC-G0-038 (successful model call promotes capability) and PACC-G0-039 (rejected model call does not promote capability).
+- Exact code/test SHA: `d4193c27615cfbb2f09e4e9c64f5a981e561bb62`; test-project Run `47565956211`: L1 893/893 PASS, 0 failed, 0 skipped; L2 NOT REQUIRED; L3 GitHub lifecycle + Workbench merge transaction PASS; L4 SKIPPED. Main SHA unchanged and disposable E2E refs cleaned.
+- This verifies observed chat-completion capability only after a successful call; it does not introspect provider key scopes, subscription entitlements, or rights for other APIs. OAuth and provider-side scope introspection remain OPEN. No real provider credentials were used.
+- PR #721 remains Draft; no main merge, production deployment, or Cloudflare resource mutation.
