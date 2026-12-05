@@ -606,3 +606,13 @@ Connection-time DNS rebinding and Gateway/VPC egress enforcement still require e
 - This closes additional local service-side resource binding gaps; it does not establish Cloudflare DNS pinning, Gateway/VPC egress enforcement or isolated Worker runtime behavior.
 
 **Workbench hard-constraint item 3 remains OPEN.** Keep PR #399 Draft and unmerged. No production merge/deploy, Pages Preview, Feishu mutation or Cloudflare resource mutation occurred.
+
+## 2026-12-05 14:23 +08 — FSP-056 hyphenated open_id regression and exact-head validation
+
+- The current Worker implementation uses the same Feishu open_id contract across the dangerous-operation matcher, policy gate and member parser: `ou_[A-Za-z0-9_-]{6,128}`. Added FSP-056 in `tests/workbench-tool-scope-policy.test.cjs` to execute the actual extracted Worker identity/member helpers and policy evaluator: hyphen/underscore IDs are accepted only with a typed selected directory claim; `selected:false`, email, arbitrary text and short IDs are denied.
+- Two initial attempts failed only in the new test's source-extraction delimiters. Full L1 logs for Runs 47488464580 and 47488539621 identified the exact bad newline escape. The fixture was corrected; no production logic was weakened, no assertion was removed, and no test was skipped.
+- Exact current branch commit/test SHA: `7d8715403c712c62a4aef6138c24e2c7cddecfef`. PR-event Run [47488595264](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47488595264): **L1 874/874 PASS; L2 124/124 PASS; L3 PASS** (disposable GitHub branch/PR lifecycle and Worker merge transaction/CAS E2E); **L4 SKIPPED by scope**. FSP-056 passed as L1 test 868. No failures or skips within L1/L2.
+- L3 verified disposable branch/PR cleanup, two-parent Worker merge history, merged file, non-fast-forward CAS rejection, and unchanged main SHA. This is GitHub API/merge-helper evidence, not Cloudflare isolated Worker runtime evidence.
+- No Build, dependency/browser installation, Pages Preview, Worker deployment, production operation or Cloudflare resource mutation occurred. Installation-freeze status remained active.
+
+**Workbench hard-constraint item 3 remains OPEN.** Connection-time DNS rebinding/Gateway egress enforcement, independent Microlink/thum.io provider-side fetch assurance, and real isolated Cloudflare Worker runtime bypass evidence remain unproven. `wrangler.toml` still intentionally has no EGRESS binding. Keep PR #399 Draft and unmerged.
