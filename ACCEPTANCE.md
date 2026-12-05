@@ -2352,3 +2352,11 @@ Branch `feat/provider-siwc-local-auth-20261206` is stacked on PR #953. It adds t
 - Earlier L3 failures (Runs 47583414709, 47583550666 and 47583709428) were GitHub API installation rate-limit HTTP 403s after the disposable lifecycle probe had created/cleaned its refs; they were not product-code assertions. The impact planner now avoids running that unrelated L3 probe for Local Runtime-only changes.
 - This validates mocked/local SIWC, vault concurrency and request-contract tests only. It does **not** establish real-account acceptance or a complete usable Local Runtime.
 - Still OPEN: runtime CLI/process lifecycle and unlock UX, secure account selection, authenticated local control plane/pairing, outbound user-controlled Runtime ↔ AgentOS task bridge, server-authoritative owner/task/project/grant binding, consent/revocation/replay/cancellation/audit integration, Google user ADC/Vertex transport, installation/supervision and real-device/real-account acceptance.
+
+
+## SIWC Local Runtime — current evidence and remaining gate
+
+- Source/test SHA `c5094d15edb8deafdf9d3fdf7d8306dad7484bed`, Run #47583747826: L1 **955/955 PASS**, 0 failures/0 skipped; L2 NOT REQUIRED; installation freeze SUCCESS.
+- L3 is **NOT ACCEPTED**: GitHub Actions installation token HTTP 403, API core quota exhausted (5000/5000, remaining 0). Failure occurred before any E2E branch/PR mutation; Workbench transaction skipped. L4 SKIPPED.
+- Planner-only follow-up commit `7220444160500fe28d5572e2eb9626f5d0ebe1af`, Run #47583834248, passed focused L1; L3 correctly not required for that planner-only change.
+- Remaining: post-reset L3, stale disposable-ref cleanup, local CLI/lifecycle, AgentOS task bridge, Google ADC/Vertex local transport, installation and device/real-account acceptance. No main merge or production deployment.
