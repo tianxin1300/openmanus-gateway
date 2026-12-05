@@ -136,3 +136,8 @@ Official sources:
 - [Meta Model API signup and account requirements](https://dev.meta.ai/help/accounts-and-login/sign-up)
 - [Meta Model API Terms of Service](https://dev.meta.ai/legal/terms-of-service)
 - [Meta Model API Acceptable Use Policy](https://dev.meta.ai/legal/acceptable-use-policy)
+
+
+### Cerebras Inference ProviderAccount surface (2026-12-06)
+
+Cerebras is an additional user-owned API-Key ingress and inference platform, not a separate model-owning brand. It uses Bearer authentication, `/v1/models` verification and `/v1/chat/completions` dispatch. The Gateway maps output limits to Cerebras' `max_completion_tokens` field. Keys remain encrypted and owner-scoped; no key pooling or cross-user use. Current Gateway support is text chat/model discovery only; function calling, streaming and multimodal payloads are not exposed. The code/mock verification is recorded in `ACCEPTANCE.md`; no live Cerebras account acceptance is claimed.

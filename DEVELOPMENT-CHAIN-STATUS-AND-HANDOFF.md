@@ -313,3 +313,12 @@ The earlier claim that Google Gemini Developer API supports third-party user OAu
 - Main SHA remained unchanged; disposable E2E refs were cleaned. No live Google OAuth/Vertex credential, Cloudflare resource or production deployment was exercised.
 - Current PR #721 HEAD has three subsequent docs-only commits; Worker and test blobs are unchanged from the tested SHA. The latest docs-only head has no separate Actions run.
 - Google Gemini CLI OAuth is prohibited for third-party tools/services; Gemini Developer API Key remains supported; Vertex AI user ADC is Local-Runtime-only until transport exists. Overall G0 remains OPEN.
+
+
+### Cerebras Inference adapter handoff — 2026-12-06
+
+- Current tested code/test SHA: `d8113260b183fe43573f3938761bff5620e5b7d0`.
+- Run [47577424628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47577424628): L1 915/915 PASS (including PACC-G0-050/056/057/058/059 and PACC-UI-010), L2 NOT REQUIRED, L3 PASS, L4 SKIPPED, installation freeze SUCCESS.
+- Cerebras is the tenth API-Key adapter and an inference platform, not a distinct model-owning brand. Official endpoint/auth/model-list verified from docs; Cerebras-specific `max_completion_tokens` mapping is implemented. Current Gateway surface is text chat/model discovery only; function calling, streaming and multimodal are not exposed.
+- Keys remain user-owned, encrypted and owner-scoped. No live Cerebras key/model call; real account acceptance remains open.
+- L3 disposable GitHub refs cleaned; main SHA unchanged. No main merge or production deployment.

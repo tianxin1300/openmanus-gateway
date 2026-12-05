@@ -285,3 +285,16 @@ This snapshot supersedes older branch-head references above; historical runs rem
 - **Installation freeze:** SUCCESS; no dependencies or browsers were installed.
 - Subsequent PR #721 commits changed only `ACCEPTANCE.md`, `PROVIDER-ACCOUNT-G0-IMPLEMENTATION.md` and `PROVIDER-AUTH-CAPABILITY-MATRIX.md` (3 docs-only commits). Current `worker.js` blob `b421a04748cdc3926d4c77278376abb0de1a0f50` and test blob `300a71a816d20a51ed240b15406cc62863077f4f` remain unchanged from the tested code/test SHA. Current PR head is docs-only and has not received a separate Actions run.
 - **Acceptance boundary:** Google Gemini CLI OAuth is denied before persistence; Vertex AI user ADC is denied from the cloud credential store until Local Runtime transport exists. Existing Gemini Developer API Key behavior is unchanged. No live Google account/OAuth/Vertex credential was used. Overall ProviderAccount G0 remains OPEN; PR #721 remains Draft; no main merge or production deployment.
+
+
+### Cerebras Inference BYOK adapter — exact-SHA verification (2026-12-06)
+
+- **Code/test SHA:** `d8113260b183fe43573f3938761bff5620e5b7d0`.
+- **Actions Run:** [47577424628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47577424628) — overall SUCCESS; run head SHA matches the code/test SHA.
+- **L1:** 915/915 tests passed, 0 failed. PACC-G0-050 verifies Cerebras capability discovery; PACC-G0-058 verifies encrypted owner-scoped credential storage, `GET /v1/models`, Bearer authentication, `POST /v1/chat/completions`, `max_completion_tokens` and audit; PACC-G0-059 verifies cross-user denial; PACC-UI-010 verifies mobile account selection.
+- **L2:** NOT REQUIRED by impact plan.
+- **L3:** PASS. GitHub lifecycle and Workbench merge transaction E2E passed; disposable refs were deleted and main SHA remained unchanged.
+- **L4:** SKIPPED; no browser/device/Preview acceptance is claimed.
+- **Installation freeze:** SUCCESS; no dependencies or browsers installed.
+- **Feature boundary:** text chat and model discovery are implemented. Function calling, streaming and multimodal payloads are not exposed by the current Gateway adapter. No real Cerebras account/key/model request was used; third-party model terms and actual account eligibility remain user/provider acceptance items.
+- **Overall G0 remains OPEN.** PR #721 remains Draft; no main merge or production deployment.

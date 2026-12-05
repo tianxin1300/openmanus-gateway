@@ -203,3 +203,11 @@ Cerebras is an inference platform, not a distinct model-owning brand. Its offici
 - PR #721 adds `cerebras` to the explicit API-Key allowlist, `/models` verification adapter and OpenAI-compatible chat-completions endpoint. The mobile account selector exposes Cerebras Inference.
 - PACC-G0-058 covers model discovery, bearer auth, encrypted owner-scoped storage, official chat endpoint and audit. PACC-G0-059 covers cross-user isolation.
 - **Status:** code added; real Cerebras account/credential and real model call have not been performed. Actions verification is tracked in the exact-SHA acceptance record. Model-specific licenses must be checked before using any hosted third-party model beyond the provider's general API permission.
+
+
+### Cerebras Gateway protocol and feature boundary — exact-SHA evidence
+
+- The Cerebras Chat Completions API documents `max_completion_tokens`; PR #721 sends this parameter specifically for Cerebras rather than the generic `max_tokens`. Official reference: https://inference-docs.cerebras.ai/api-reference/chat-completions.
+- The current ProviderAccount Gateway surface implements text chat and model discovery only. Although the provider API itself supports function tools, streaming and image inputs on selected models, this adapter does not yet expose function calling, streaming or multimodal payloads. Do not mark those capabilities as supported.
+- Code/test SHA `d8113260b183fe43573f3938761bff5620e5b7d0`; Actions Run [47577424628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47577424628): L1 915/915 PASS (including PACC-G0-050/056/057/058/059 and PACC-UI-010), L2 NOT REQUIRED, L3 PASS, L4 SKIPPED, installation freeze SUCCESS. L3 verified disposable GitHub refs were cleaned and main SHA remained unchanged.
+- This is code/mock acceptance only. No real Cerebras account, key or live model request was used. Overall ProviderAccount G0 remains OPEN.

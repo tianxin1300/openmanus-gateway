@@ -2232,3 +2232,15 @@ Official sources:
 - L1: 912/912 PASS; PACC-G0-050/056/057 PASS. L2: NOT REQUIRED. L3: PASS, disposable refs cleaned and main SHA unchanged. L4: SKIPPED. Installation freeze: SUCCESS.
 - Current PR #721 head has only subsequent documentation changes; Worker/test blobs match the tested SHA. No live Google account/OAuth/Vertex credentials or production resources were used.
 - This closes only the Google OAuth misuse guard and Vertex ADC remote-storage denial regression scope. It does not accept a real Google account flow, Vertex Local Runtime transport, overall G0, or production health.
+
+
+## Cerebras Inference API-Key adapter — code acceptance only (2026-12-06)
+
+**Status: code and Mock regression scope PASS; real-account acceptance NOT performed.**
+
+- Added Cerebras as the tenth ProviderAccount API-Key adapter. It is an inference platform, not a distinct model-owning brand.
+- Official contract: Cerebras Terms (effective 2024-08-27) allow API integration within customer applications for end users with a valid API key; keys remain non-transferable and cannot be bought/sold/transferred without prior written consent. Official API docs recommend secure server-side key management. 聚合体 stores each key encrypted and owner-scoped; no key pooling or cross-user use.
+- PACC-G0-050/058/059 and PACC-UI-010 passed at code/test SHA `d8113260b183fe43573f3938761bff5620e5b7d0`, Run [47577424628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47577424628).
+- L1 915/915 PASS; L2 NOT REQUIRED; L3 PASS; L4 SKIPPED; installation freeze SUCCESS. L3 cleaned disposable refs and left main SHA unchanged.
+- The adapter uses `GET /v1/models`, Bearer auth, `POST /v1/chat/completions`, and the documented `max_completion_tokens` field. The current Gateway surface is text-only; native tool calling, streaming and multimodal payloads are not yet exposed.
+- No live Cerebras key or model request was made. Do not mark real Provider acceptance, overall G0, merge, deployment or production health complete.

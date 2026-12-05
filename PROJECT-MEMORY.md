@@ -515,3 +515,8 @@ An earlier capability-matrix statement that Google Gemini Developer API has a do
 ### Google Gemini policy guard test evidence — 2026-12-06
 
 PR #721 code/test SHA `01ad177d764376d009bce61f8fe8329e9519a59a`, Actions Run [47576252627](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47576252627): L1 912/912 PASS (PACC-G0-050/056/057 pass), L2 NOT REQUIRED, L3 PASS, L4 SKIPPED, installation freeze SUCCESS. L3 used disposable GitHub refs and confirmed main SHA unchanged. Subsequent PR #721 commits are docs-only; current Worker/test blobs are unchanged. No live Google OAuth, Google account, Vertex credential or production resource was exercised. Overall G0 remains OPEN.
+
+
+### Cerebras Inference adapter status (2026-12-06)
+
+PR #721 now contains ten API-Key adapters. Cerebras is an inference platform (not a distinct model-owning brand) and is the tenth adapter. Its official API uses Bearer API Key, `GET /v1/models`, `POST /v1/chat/completions`, and `max_completion_tokens`; terms allow API integration within customer apps for end users with a valid key while prohibiting key transfer/sale. Keep keys owner-scoped, encrypted, and never pooled. Current Gateway adapter supports text chat/model discovery only; function calling, streaming and multimodal are not exposed. Exact code/test SHA `d8113260b183fe43573f3938761bff5620e5b7d0`, Run [47577424628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47577424628): L1 915/915 PASS, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED, installation freeze SUCCESS. This is Mock/code verification only; no real Cerebras account/key/model call was performed. Overall G0 remains OPEN.
