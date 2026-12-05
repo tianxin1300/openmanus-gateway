@@ -192,7 +192,7 @@ Official sources:
 
 ## Provider 品牌覆盖路线（2026-12-06）
 
-- **保留已实现底座：** PR #721 当前九个 API-Key adapter entry；不把 OpenRouter 聚合器、Groq/NVIDIA 推理平台全部计作独立模型品牌，也不将代码级 adapter 等同真实账户验收。
+- **保留已实现底座：** PR #721 当前十个 API-Key adapter entry；不把 OpenRouter 聚合器、Groq/NVIDIA/Cerebras 推理平台计作独立模型品牌，也不将代码级 adapter 等同真实账户验收。Cerebras 新 adapter 仍需 Actions 与真实账户调用验收。
 - **下一批官方 API 候选：** Alibaba Cloud Model Studio/Qwen、Cohere、MiniMax。先完成区域/Key 类型/订阅计划/数据处理/托管聚合条款核验，再各自实现独立 adapter 和真实账户测试。
 - **待研究候选：** Perplexity、Together AI、Fireworks AI、Cerebras、Moonshot/Kimi。补齐官方认证文档和条款证据前不启用。
 - **独立授权路线：** 不实施 Google Gemini CLI Google-account OAuth（官方条款禁止第三方工具/服务复用）；保留 Gemini Developer API Key，Vertex AI ADC 作为独立用户控制 Local Runtime/Google Cloud 项目路线评估；OpenAI SIWC Plan Usage 走用户控制 Local Runtime；Meta Model API 等待明确书面聚合器授权；Anthropic Claude.ai consumer session 不作为第三方 API 凭据。
