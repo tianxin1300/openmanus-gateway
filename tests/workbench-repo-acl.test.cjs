@@ -275,7 +275,7 @@ test('TSP-054: run logs/status refreshes require repository ACL and workflow can
 });
 test('TSP-055: chat confirmation checks owner authority before loading pending state', () => {
   const start = worker.indexOf('async function codeChatEntry(');
-  const end = worker.indexOf('\\nfunction ', start + 1);
+  const end = worker.indexOf('\\n// 前端带 stream:true', start + 1);
   assert.ok(start >= 0 && end > start, 'codeChatEntry source exists');
   const body = worker.slice(start, end);
   const confirmStart = body.indexOf('if (kind === "confirm")');
