@@ -399,6 +399,6 @@ Official sources:
 
 聚合体面向用户连接自己拥有或获授权使用的多品牌 AI 平台账户。官方账号授权与用户自有 API Key 是并行入口；消费者订阅、开发者 API、订阅计划 Key、服务账号/WIF 和 Local Runtime 是不同授权面，不得相互推断或混用。
 
-官方接入可行性矩阵（品牌/API surface、OAuth、API Key、订阅 Key、Local Runtime、条款限制及当前代码状态）维护在 PR #721 的 `PROVIDER-AUTH-CAPABILITY-MATRIX.md`。当前九个 API-Key adapter entry 仅代表代码层存在适配器，不代表九个独立模型品牌或九家真实账户已验收。Meta 聚合器授权、OpenAI SIWC 本地运行、Anthropic Claude.ai session 限制，以及 Google Gemini CLI OAuth 禁止第三方复用、Vertex AI ADC 独立 Local Runtime 的边界必须保留。
+官方接入可行性矩阵（品牌/API surface、OAuth、API Key、订阅 Key、Local Runtime、条款限制及当前代码状态）维护在 PR #721 的 `PROVIDER-AUTH-CAPABILITY-MATRIX.md`。当前十个 API-Key adapter entry 仅代表代码层存在适配器，不代表十个独立模型品牌或十家真实账户已验收；Cerebras 属推理平台，不计为独立模型所有者品牌。Meta 聚合器授权、OpenAI SIWC 本地运行、Anthropic Claude.ai session 限制，以及 Google Gemini CLI OAuth 禁止第三方复用、Vertex AI ADC 独立 Local Runtime 的边界必须保留。
 
 长期品牌覆盖目标以逐家通过真实账户/模型调用闭环为准，不以列表数量、协议兼容或 Mock 测试计数。未完成官方来源核验、服务条款审查和聚合体端到端验收的候选品牌保持 disabled/research-pending。
