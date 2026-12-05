@@ -3796,10 +3796,12 @@ async function rpReadLimitedText(response, maxBytes = 1500000) {
   }
 }
 
-function rpEgressAudit(event, host, decision) {
+function rpEgressAudit(authContext, event, host, decision, hop) {
   try {
     if (typeof console !== "undefined" && typeof console.log === "function") {
-      console.log(JSON.stringify({ event: "egress_policy", check: event, host: String(host || "").slice(0, 253), decision }));
+      console.log(JSON.stringify({ event: "egress_policy", check: event,
+        tenantId: String(authContext && authContext.tenantId || "unknown").slice(0, 120),
+        host: String(host || "").slice(0, 253), decision, hop: Number(hop) || 0 }));
     }
   } catch {}
 }
@@ -3808,61 +3810,105 @@ function rpIsIpLiteral(host) {
   return value.includes(":") || /^(?:\d{1,3}\.){3}\d{1,3}$/.test(value);
 }
 function rpDomainAllowed(host, configured) {
-  const rules = String(configured || "").split(",").map(x => x.trim().toLowerCase().replace(/^\.+|\.+$/g, "")).filter(Boolean);
+  const rules = (Array.isArray(configured) ? configured : String(configured || "").split(","))
+    .map(x => String(x).trim().toLowerCase().replace(/^\.+|\.+$/g, "")).filter(Boolean);
   const name = String(host || "").toLowerCase().replace(/\.$/, "");
   return rules.some(rule => name === rule || name.endsWith("." + rule));
 }
-async function rpEgressFetch(env, target, options) {
+// Replaceable Trust/Governance seam. Production defaults to deny until a trusted provider is wired.
+async function getTenantPolicy(tenantId, env) {
+  if (!tenantId || !env || !env.TENANT_POLICY_PROVIDER ||
+      typeof env.TENANT_POLICY_PROVIDER.getTenantPolicy !== "function") return null;
+  return await env.TENANT_POLICY_PROVIDER.getTenantPolicy(String(tenantId));
+}
+async function rpBuildEgressAuthContext(env, userId) {
+  const resolver = env && env.TENANT_CONTEXT_PROVIDER;
+  if (!userId || !resolver || typeof resolver.resolveTenantContext !== "function") return null;
+  const identity = await resolver.resolveTenantContext(String(userId));
+  if (!identity || !identity.tenantId || String(identity.userId || "") !== String(userId)) return null;
+  const policy = await getTenantPolicy(identity.tenantId, env);
+  if (!policy || !Array.isArray(policy.allowedDomains)) return null;
+  return { tenantId: String(identity.tenantId), userId: String(userId), allowedDomains: policy.allowedDomains.slice() };
+}
+function rpEgressError(message, status, code) {
+  const error = new Error(message); error.status = status; error.code = code; return error;
+}
+async function rpEgressFetch(env, target, options, authContext) {
+  if (!authContext || !String(authContext.tenantId || "").trim() ||
+      !String(authContext.userId || "").trim() || !Array.isArray(authContext.allowedDomains)) {
+    rpEgressAudit(authContext, "auth_context", "", "deny_missing_or_invalid_context", 0);
+    throw rpEgressError("EGRESS 缺少可信租户 authContext，默认拒绝", 403, "EGRESS_AUTH_CONTEXT_REQUIRED");
+  }
+  if (!authContext.allowedDomains.length) {
+    rpEgressAudit(authContext, "tenant_policy", "", "deny_empty_tenant_allowlist", 0);
+    throw rpEgressError("租户出网策略为空，默认拒绝", 403, "TENANT_EGRESS_POLICY_EMPTY");
+  }
   const egress = env && env.EGRESS;
   if (!egress || typeof egress.fetch !== "function" || typeof egress.resolve !== "function") {
-    throw new Error("EGRESS transport/DNS resolver 未配置，默认拒绝出网");
+    rpEgressAudit(authContext, "transport", "", "deny_binding_missing", 0);
+    throw rpEgressError("EGRESS transport/DNS resolver 未配置，默认拒绝出网", 503, "EGRESS_BINDING_MISSING");
   }
-  let url;
-  try { url = new URL(String(target)); } catch { throw new Error("EGRESS 拒绝无效目标 URL"); }
-  const host = url.hostname.replace(/^\\[|\\]$/g, "").toLowerCase().replace(/\\.$/, "");
-  if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443") || rpIsIpLiteral(host) || rpPrivate(host) ||
-      !rpDomainAllowed(host, env.EGRESS_ALLOWED_DOMAINS)) {
-    throw new Error("EGRESS 拒绝协议、端口、IP 字面量、域名白名单或私网目标");
-  }
-  let addresses;
-  try { addresses = await egress.resolve(host); } catch { throw new Error("EGRESS DNS 解析失败，默认拒绝"); }
-  if (!Array.isArray(addresses) || !addresses.length || addresses.some(ip => !rpIsIpLiteral(ip) || rpPrivate(ip))) {
-    rpEgressAudit("dns_resolution", host, "deny_private_or_invalid");
-    throw new Error("EGRESS DNS 解析命中私网/非公网地址，已拦截");
-  }
-  rpEgressAudit("outbound_request", host, "allow_https_443_allowlisted_public_dns");
   const init = options || {};
-  if (String(init.method || "GET").toUpperCase() !== "GET" || init.body != null) {
-    throw new Error("EGRESS URL reader permits GET requests without a request body only");
-  }
+  if (String(init.method || "GET").toUpperCase() !== "GET" || init.body != null)
+    throw rpEgressError("EGRESS URL reader permits GET requests without a request body only", 403, "EGRESS_METHOD_DENIED");
   const suppliedHeaders = init.headers || {};
   let headerNames;
   if (Array.isArray(suppliedHeaders)) {
     headerNames = [];
     for (const pair of suppliedHeaders) {
-      if (!Array.isArray(pair) || pair.length !== 2) throw new Error("EGRESS rejects malformed header entries");
+      if (!Array.isArray(pair) || pair.length !== 2) throw rpEgressError("EGRESS rejects malformed header entries", 400, "EGRESS_HEADERS_INVALID");
       headerNames.push(String(pair[0]));
     }
   } else if (typeof suppliedHeaders.forEach === "function") {
-    headerNames = [];
-    suppliedHeaders.forEach((_value, name) => headerNames.push(name));
-  } else if (suppliedHeaders && typeof suppliedHeaders === "object") {
-    headerNames = Object.keys(suppliedHeaders);
-  } else {
-    throw new Error("EGRESS rejects malformed request headers");
-  }
+    headerNames = []; suppliedHeaders.forEach((_value, name) => headerNames.push(name));
+  } else if (suppliedHeaders && typeof suppliedHeaders === "object") headerNames = Object.keys(suppliedHeaders);
+  else throw rpEgressError("EGRESS rejects malformed request headers", 400, "EGRESS_HEADERS_INVALID");
   const safeHeaders = new Set(["accept", "accept-language", "user-agent"]);
-  if (headerNames.some(name => !safeHeaders.has(String(name).toLowerCase()))) {
-    throw new Error("EGRESS permits only Accept, Accept-Language and User-Agent headers");
-  }
+  if (headerNames.some(name => !safeHeaders.has(String(name).toLowerCase())))
+    throw rpEgressError("EGRESS permits only Accept, Accept-Language and User-Agent headers", 403, "EGRESS_SENSITIVE_HEADER_DENIED");
   const headers = {};
   if (Array.isArray(suppliedHeaders)) for (const [k,v] of suppliedHeaders) headers[k] = v;
   else if (typeof suppliedHeaders.forEach === "function") suppliedHeaders.forEach((v,k) => { headers[k] = v; });
   else Object.assign(headers, suppliedHeaders);
-  // The transport adapter must connect only to this validated DNS snapshot (no second DNS lookup).
-  return egress.fetch(url.toString(), { method: "GET", headers, signal: init.signal, redirect: "manual", resolvedAddresses: addresses });
+  let current;
+  try { current = new URL(String(target)); } catch { throw rpEgressError("EGRESS 拒绝无效目标 URL", 400, "EGRESS_URL_INVALID"); }
+  for (let hop = 0; hop <= 3; hop++) {
+    const host = current.hostname.replace(/^\[|\]$/g, "").toLowerCase().replace(/\.$/, "");
+    if (current.protocol !== "https:" || current.username || current.password || current.port || rpIsIpLiteral(host) || rpPrivate(host)) {
+      rpEgressAudit(authContext, "url_validation", host, "deny_scheme_port_or_ip_literal", hop);
+      throw rpEgressError("EGRESS 仅允许 https/443 公网域名", 403, "EGRESS_TARGET_DENIED");
+    }
+    if (!rpDomainAllowed(host, authContext.allowedDomains)) {
+      rpEgressAudit(authContext, "tenant_isolation", host, "deny_tenant_domain_scope", hop);
+      throw rpEgressError("租户出网策略拒绝目标域名", 403, "TENANT_DOMAIN_DENIED");
+    }
+    let addresses;
+    try { addresses = await egress.resolve(host); } catch {
+      rpEgressAudit(authContext, "dns_resolution", host, "deny_resolution_failure", hop);
+      throw rpEgressError("EGRESS DNS 解析失败，默认拒绝", 502, "EGRESS_DNS_FAILED");
+    }
+    if (!Array.isArray(addresses) || !addresses.length || addresses.some(ip => !rpIsIpLiteral(ip) || rpPrivate(ip))) {
+      rpEgressAudit(authContext, "dns_resolution", host, "deny_private_or_invalid", hop);
+      throw rpEgressError("EGRESS DNS 解析命中私网/非公网地址，已拦截", 403, "EGRESS_PRIVATE_DNS_DENIED");
+    }
+    rpEgressAudit(authContext, "outbound_request", host, "allow_https_443_tenant_policy_public_dns", hop);
+    const response = await egress.fetch(current.toString(), { method: "GET", headers, signal: init.signal, redirect: "manual", resolvedAddresses: addresses });
+    if (![301, 302, 303, 307, 308].includes(response.status)) return response;
+    const location = response.headers && response.headers.get("location");
+    if (!location) return response;
+    try { if (response.body) await response.body.cancel(); } catch {}
+    if (hop === 3) {
+      rpEgressAudit(authContext, "redirect", host, "deny_redirect_limit", hop);
+      throw rpEgressError("EGRESS 重定向超过允许跳数", 403, "EGRESS_REDIRECT_LIMIT");
+    }
+    try { current = new URL(location, current); } catch {
+      rpEgressAudit(authContext, "redirect", host, "deny_invalid_location", hop);
+      throw rpEgressError("EGRESS 重定向目标无效", 403, "EGRESS_REDIRECT_INVALID");
+    }
+    rpEgressAudit(authContext, "redirect", current.hostname, "validate_next_hop", hop + 1);
+  }
+  throw rpEgressError("EGRESS 重定向超过允许跳数", 403, "EGRESS_REDIRECT_LIMIT");
 }
-
 const CODE_SEARCH_EVIDENCE_TTL = 2592000;
 function codeSearchEvidenceKey(user, repo, taskId, evidenceId) {
   const clean = (value, max) => String(value || "").replace(/[^A-Za-z0-9._:-]/g, "-").slice(0, max);
@@ -3871,7 +3917,7 @@ function codeSearchEvidenceKey(user, repo, taskId, evidenceId) {
 function codeSearchUsageKey(user, repo, taskId, usageId) {
   return codeSearchEvidenceKey(user, repo, taskId, usageId).replace(":evidence:", ":usage:");
 }
-async function codeSearchReadSource(target, env) {
+async function codeSearchReadSource(target, env, authContext) {
   let current = String(target || "");
   for (let hop = 0; hop < 4; hop++) {
     let url;
@@ -3882,7 +3928,7 @@ async function codeSearchReadSource(target, env) {
       response = await rpEgressFetch(env, url.toString(), {
         headers: { "User-Agent": "Mozilla/5.0 (compatible; OpenManusSearch/1.0)", Accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5" },
         signal: T(8000), redirect: "manual"
-      });
+      }, authContext);
     } catch { return null; }
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers && response.headers.get("location");
@@ -3907,6 +3953,8 @@ async function codeSearchReadSource(target, env) {
   return null;
 }
 async function codeSearchEvidence(env, user, repo, taskIdValue, queryValue) {
+  const authContext = await rpBuildEgressAuthContext(env, user);
+  if (!authContext) return { ok: false, error: "搜索来源读取缺少可信租户策略上下文，已默认拒绝" };
   const taskId = codeTaskId(taskIdValue), query = String(queryValue || "").trim().slice(0, 300);
   if (!env || !env.KV || !taskId || !codeRepoOk(env, repo) || !query) return { ok: false, error: "搜索请求缺少有效任务、授权项目、查询词或 KV" };
   const evidenceId = "ws-" + Date.now().toString(36) + "-" + rand(8), fetchedAt = new Date().toISOString();
@@ -3925,7 +3973,7 @@ async function codeSearchEvidence(env, user, repo, taskIdValue, queryValue) {
         if (parsed.protocol !== "https:" || parsed.username || parsed.password || rpPrivate(parsed.hostname)) continue;
         const title = String(item && item.title || "").trim().slice(0, 300);
         if (!title) continue;
-        const page = await codeSearchReadSource(sourceUrl, env);
+        const page = await codeSearchReadSource(sourceUrl, env, authContext);
         if (!page || String(page.content || "").length < 80) continue;
         const rawDate = String(item.published_at || item.publishedAt || item.date || item.published || "").trim();
         const rawTs = item.ts || item.timestamp;
@@ -7897,7 +7945,7 @@ const rpPrivate = (host) => {
   if (octets.length !== 4 || !octets.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)) return false;
   return rpIpv4PrivateOctets(octets.map(Number));
 };
-async function readPage(target, env) {
+async function readPage(target, env, authContext) {
   let initial;
   try { initial = new URL(target); } catch { return { ok: false, status: 400, msg: "链接格式不对" }; }
   if (!/^https?:$/.test(initial.protocol) || initial.username || initial.password || rpPrivate(initial.hostname)) return { ok: false, status: 400, msg: "这个地址不能读取" };
@@ -7910,7 +7958,7 @@ async function readPage(target, env) {
     finalUrl = url.toString();
     let r;
     try {
-      r = await rpEgressFetch(env, finalUrl, { headers: { "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36", "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5", "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.5" }, signal: T(10000), redirect: "manual" });
+      r = await rpEgressFetch(env, finalUrl, { headers: { "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36", "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5", "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.5" }, signal: T(10000), redirect: "manual" }, authContext);
     } catch (e) { why = e.message || "直连失败"; break; }
     if (r.status >= 300 && r.status < 400) {
       const location = r.headers && r.headers.get("location");
@@ -12078,7 +12126,9 @@ async function handle(request, env, ctx) {
         } catch(e) { return json({ ok: false, msg: "飞书连接器没调通：" + e.message }, 502); }
       }
       try {
-        const res = await readPage(target, env);
+        const authContext = await rpBuildEgressAuthContext(env, user);
+        if (!authContext) return json({ ok: false, code: "EGRESS_TENANT_CONTEXT_UNAVAILABLE", msg: "缺少可信租户策略上下文，出网已拒绝" }, 403);
+        const res = await readPage(target, env, authContext);
         if (res.ok === false) return json({ ok: false, msg: res.msg }, res.status || 502);
         return json(res);
       } catch(e) { return json({ ok: false, msg: "抓取失败："+e.message }, 502); }
