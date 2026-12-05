@@ -2569,3 +2569,15 @@ The item remains OPEN. Do not enable screenshot execution, add provider fallback
 - No Build/deploy workflow, dependency/browser installation, Pages Preview, production operation or Cloudflare resource mutation occurred; installation freeze remains active.
 
 **Workbench hard-constraint item 3 remains OPEN.** Current-release screenshot provider risk is closed by non-use (fail-closed route, no third-party URL forwarding). Remaining proof gates are connection-time DNS rebinding/Gateway-VPC egress enforcement and real isolated Cloudflare Worker runtime bypass evidence. Keep PR #399 Draft and unmerged.
+
+
+## 2026-12-05 — EGRESS-015: non-global Cloudflare route classification
+
+- Read-only Cloudflare egress diagnostics previously classified route CIDRs using `is_private / is_reserved / is_loopback / is_link_local`. Python's `ipaddress` treats shared address space such as `100.64.0.0/10` as neither private nor reserved, so the report could label a non-globally-routable route as safe.
+- Changed the diagnostic to use `not ipaddress.ip_network(network, strict=False).is_global`, reporting the broader `non_global` property. This covers shared, private, loopback, link-local, reserved and other non-global ranges; it does not assert that any Cloudflare policy is configured or effective.
+- Added EGRESS-015 to lock the diagnostic's global-routability classification. Python spot checks confirmed `100.64.0.0/10`, RFC1918 and ULA are non-global while public IPv4/IPv6 examples are global.
+- Exact PR head/source+test SHA: `e567e1c542ddb3f5b108e8d691ee56b0d571c145`. PR-event Run [47520951760](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47520951760): **L1 879/879 PASS; L2 124/124 PASS; L3 PASS; L4 SKIPPED by scope**. Total L1/L2: 1,003 passed, 0 failed, 0 skipped. EGRESS-015 passed as L1 test 741.
+- L3 verified disposable GitHub branch/PR lifecycle, full Worker merge helper/two-parent history/merged file, non-fast-forward CAS rejection, preservation of the competing base commit, disposable ref cleanup and unchanged main SHA. This remains GitHub API/merge-helper evidence, not Cloudflare isolated Worker runtime or Gateway/VPC egress evidence.
+- The diagnostic workflow itself has **not** been dispatched in this run; no Cloudflare API read result is claimed. No Build/deploy workflow, Worker deployment, Pages Preview, production operation or Cloudflare resource mutation occurred.
+
+**Workbench hard-constraint item 3 remains OPEN.** Remaining proof gates are account-side Gateway/VPC configuration and connection-time DNS/egress enforcement evidence, plus real isolated Cloudflare Worker runtime bypass verification. Keep PR #399 Draft and unmerged.
