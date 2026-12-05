@@ -41,7 +41,8 @@ test('EGRESS-002: URL reader fails closed when the controlled Gateway egress bin
 test('EGRESS-003: URL reader uses Gateway egress and rejects private redirect targets before a second request', async () => {
   let egressCalls = 0, globalCalls = 0;
   const readPage = loadReadPage({ fetch: async () => { globalCalls++; throw new Error('global fetch bypass'); } });
-  const env = { EGRESS_ALLOWED_DOMAINS: "public.example.com", EGRESS: { resolve: async () => ["93.184.216.34"], fetch: async (_url, init) => {
+  const env = { TENANT_CONTEXT_PROVIDER: { resolveTenantContext: async userId => ({ tenantId: 'tenant-a', userId }) },
+      TENANT_POLICY_PROVIDER: { getTenantPolicy: async tenantId => tenantId === 'tenant-a' ? { allowedDomains: ['example.com'] } : null }, EGRESS: { resolve: async () => ["93.184.216.34"], fetch: async (_url, init) => {
     egressCalls++;
     assert.equal(init.redirect, 'manual');
     return { ok: false, status: 302, headers: { get: key => key === 'location' ? 'http://127.0.0.1/admin' : null }, text: async () => '' };
@@ -483,10 +484,10 @@ test('EGRESS-026: tenant policy adapter creates tenant-specific contexts and def
 });
 
 test('EGRESS-022: tenant authContext permits public HTTPS/443 allowlisted host and records tenant-scoped allow log', async () => {
-  const helper = sliceBetween('function rpEgressAudit(', '\\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const helper = sliceBetween('function rpEgressAudit(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
   const logs = [];
   const sandbox = { Object, Error, URL, String, Array, Set, console: { log: line => logs.push(JSON.parse(line)) }, rpPrivate: () => false };
-  vm.runInNewContext(helper + '\\nglobalThis.invoke = rpEgressFetch;', sandbox);
+  vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
   let calls = 0;
   const authContext = { tenantId: 'tenant-a', userId: 'user-a', allowedDomains: ['tenant-a.example.com'] };
   const result = await sandbox.invoke({ EGRESS: { resolve: async () => ['93.184.216.34'], fetch: async (_url, init) => { calls++; assert.equal(init.redirect, 'manual'); return 'public-ok'; } } }, 'https://tenant-a.example.com:443/article', { headers: { Accept: 'text/plain' } }, authContext);
@@ -495,10 +496,10 @@ test('EGRESS-022: tenant authContext permits public HTTPS/443 allowlisted host a
 });
 
 test('EGRESS-023: private DNS answer is blocked before transport with tenant-scoped DNS evidence', async () => {
-  const helper = sliceBetween('function rpEgressAudit(', '\\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const helper = sliceBetween('function rpEgressAudit(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
   const logs = [];
   const sandbox = { Object, Error, URL, String, Array, Set, console: { log: line => logs.push(JSON.parse(line)) }, rpPrivate: host => String(host).startsWith('10.') };
-  vm.runInNewContext(helper + '\\nglobalThis.invoke = rpEgressFetch;', sandbox);
+  vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
   let calls = 0; const authContext = { tenantId: 'tenant-a', userId: 'user-a', allowedDomains: ['tenant-a.example.com'] };
   await assert.rejects(() => sandbox.invoke({ EGRESS: { resolve: async () => ['10.0.0.7'], fetch: async () => { calls++; } } }, 'https://tenant-a.example.com/', {}, authContext), e => e.code === 'EGRESS_PRIVATE_DNS_DENIED' && e.status === 403);
   assert.equal(calls, 0);
@@ -506,10 +507,10 @@ test('EGRESS-023: private DNS answer is blocked before transport with tenant-sco
 });
 
 test('EGRESS-024: redirect is manually followed hop-by-hop and private DNS on next hop is denied', async () => {
-  const helper = sliceBetween('function rpEgressAudit(', '\\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const helper = sliceBetween('function rpEgressAudit(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
   const logs = [];
   const sandbox = { Object, Error, URL, String, Array, Set, console: { log: line => logs.push(JSON.parse(line)) }, rpPrivate: host => String(host).startsWith('10.') };
-  vm.runInNewContext(helper + '\\nglobalThis.invoke = rpEgressFetch;', sandbox);
+  vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
   let calls = 0; const authContext = { tenantId: 'tenant-a', userId: 'user-a', allowedDomains: ['example.com'] };
   await assert.rejects(() => sandbox.invoke({ EGRESS: {
     resolve: async host => host === 'admin.example.com' ? ['10.0.0.9'] : ['93.184.216.34'],
@@ -520,10 +521,10 @@ test('EGRESS-024: redirect is manually followed hop-by-hop and private DNS on ne
 });
 
 test('EGRESS-025: tenant A authContext cannot access tenant B domain; returns 403 and logs tenant isolation, not SSRF', async () => {
-  const helper = sliceBetween('function rpEgressAudit(', '\\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const helper = sliceBetween('function rpEgressAudit(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
   const logs = [];
   const sandbox = { Object, Error, URL, String, Array, Set, console: { log: line => logs.push(JSON.parse(line)) }, rpPrivate: () => false };
-  vm.runInNewContext(helper + '\\nglobalThis.invoke = rpEgressFetch;', sandbox);
+  vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
   let dnsCalls = 0, transportCalls = 0;
   const authContextA = { tenantId: 'tenant-a', userId: 'user-a', allowedDomains: ['tenant-a.example.com'] };
   await assert.rejects(() => sandbox.invoke({ EGRESS: { resolve: async () => { dnsCalls++; return ['93.184.216.34']; }, fetch: async () => { transportCalls++; } } }, 'https://tenant-b.example.com/private', {}, authContextA), e => e.status === 403 && e.code === 'TENANT_DOMAIN_DENIED');
@@ -533,9 +534,9 @@ test('EGRESS-025: tenant A authContext cannot access tenant B domain; returns 40
 });
 
 test('EGRESS-026: tenant policy adapter creates tenant-specific contexts and defaults to deny', async () => {
-  const helper = sliceBetween('function rpEgressAudit(', '\\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const helper = sliceBetween('function rpEgressAudit(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
   const sandbox = { Object, Error, URL, String, Array, Set };
-  vm.runInNewContext(helper + '\\nglobalThis.build = rpBuildEgressAuthContext;', sandbox);
+  vm.runInNewContext(helper + '\nglobalThis.build = rpBuildEgressAuthContext;', sandbox);
   const env = {
     TENANT_CONTEXT_PROVIDER: { resolveTenantContext: async userId => ({ tenantId: userId === 'user-a' ? 'tenant-a' : 'tenant-b', userId }) },
     TENANT_POLICY_PROVIDER: { getTenantPolicy: async tenantId => tenantId === 'tenant-a' ? { allowedDomains: ['tenant-a.example.com'] } : { allowedDomains: ['tenant-b.example.com'] } }
