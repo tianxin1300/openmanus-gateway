@@ -80,3 +80,11 @@ Do not interpret this implementation as approval for a paid or remotely hosted S
 - [Actions Run 47583834248](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47583834248): overall SUCCESS; L1 **49/49 PASS**, 0 failures; L2 NOT REQUIRED; L3/L4 SKIPPED by impact selection; installation-freeze SUCCESS.
 - Tests use generated signing keys and mocked provider/identity endpoints. No real account, real user token, live model request, Worker/KV/DO credential persistence, or production deployment was used.
 - The Local Runtime remains incomplete until CLI/process lifecycle, authenticated local control plane/pairing, outbound AgentOS task bridge, server-authoritative owner/task/project/grant binding, Vertex ADC transport, installation/supervision and real-device/real-account acceptance are implemented and verified.
+
+
+## Validation record
+
+- Source/test SHA `c5094d15edb8deafdf9d3fdf7d8306dad7484bed`, Actions Run #47583747826: **L1 955/955 PASS**, 0 failures/0 skipped; L2 NOT REQUIRED; installation freeze SUCCESS.
+- L3 did **not** pass. GitHub Actions installation token returned HTTP 403 (`x-ratelimit-limit: 5000`, `used: 5000`, `remaining: 0`, reset `2026-12-05T23:47:11Z`) on the initial read-only `GET refs/heads/main`, before any branch/PR E2E mutation. Workbench merge transaction was skipped; L4 SKIPPED.
+- Subsequent CI planner contract commit `7220444160500fe28d5572e2eb9626f5d0ebe1af` passed its focused L1 run #47583834248; that change did not require L3 and is not an L3 substitute.
+- PR #978 remains Draft and stacked on PR #953. No main merge or production deployment. Exact L3 rerun and stale disposable-ref cleanup remain pending rate-limit recovery.
