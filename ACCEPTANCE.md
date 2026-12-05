@@ -2210,3 +2210,17 @@ Official sources:
 - Current branch head is `52448ad92ad7dc29479026ee250b5d511cacf5b4`; commits after the tested SHA only corrected/extended provider-matrix documentation, not worker.js or tests. Therefore code/test evidence applies to the tested source SHA; latest docs head itself has not received a separate Actions run.
 - PR #721 remains Draft and based on `feat/provider-account-g0-20261206`; no merge to main or production deployment occurred.
 - SIWC OIDC/local runtime and Meta API integration are still NOT IMPLEMENTED. These tests prove only capability boundaries and fail-closed guards, not real provider authentication or account acceptance.
+
+
+## Google Gemini authorization correction — PACC-G0-056/057 (2026-12-06)
+
+**Status: code guard and regression tests added; Actions verification pending.** This section supersedes earlier statements that Google Gemini Developer API has an official third-party OAuth flow.
+
+- Google Gemini Developer API uses the official AI Studio API-Key path; no third-party user OAuth for the Developer API is claimed.
+- Google-account login in Gemini CLI authenticates to Gemini Code Assist. Google's published terms explicitly prohibit third-party software/tools/services from directly accessing the Gemini Code Assist backend through Gemini CLI OAuth. 聚合体 must not collect, reuse, refresh or proxy those tokens.
+- Vertex AI ADC is a separate Google Cloud API surface. User ADC must stay in user-controlled Local Runtime and is not Google AI Pro/Ultra consumer subscription quota.
+- PACC-G0-050 registry assertions now distinguish Developer API Key, prohibited Gemini CLI OAuth, and unimplemented Vertex ADC.
+- PACC-G0-056 verifies Gemini CLI OAuth is rejected with `PROVIDER_TERMS_PROHIBIT_THIRD_PARTY_OAUTH` before account or credential persistence.
+- PACC-G0-057 verifies Vertex AI ADC is rejected from the cloud ProviderAccount store with `AUTH_MODE_REQUIRES_USER_CONTROLLED_RUNTIME`.
+- Source: https://github.com/google-gemini/gemini-cli/blob/main/docs/resources/tos-privacy.md and https://github.com/google-gemini/gemini-cli/blob/main/docs/get-started/authentication.mdx.
+- This is not a real Google account login or live Vertex AI call. Overall G0 remains OPEN until full Provider acceptance and Local Runtime are implemented.
