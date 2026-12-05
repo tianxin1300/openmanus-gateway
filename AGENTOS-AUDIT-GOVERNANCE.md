@@ -487,3 +487,16 @@ UEAP 不另造事件系统；所有动作写入第 3 节 Audit Event Schema，�
 - **AG-10 审计完整性**：审计查询和导出受独立授权；绝不记录 OAuth Token、API Key、密码、Cookie、refresh token、私钥或原始 Authorization header。
 
 事件 Schema 可增加非秘密字段 provider_id、provider_account_ref、auth_grant_ref、auth_mode、credential_ref、billing_owner_ref、routing_reason、fallback_from_account_ref。Provider Credential Store 必须强制加密、支持密钥版本与轮换；密钥缺失/解密失败时 fail-closed，绝不回退明文。现有 Feishu fsUSeal() 的可选加密模式不满足该要求，不可直接复用。字段必须是服务端解析/生成的引用，不能信任客户端提交的 account/user 字段；credential_ref 不得可反查秘密值。审计记录账户切换、授权拒绝、额度耗尽、授权失效和 fallback 结果，确保能够回答“谁的哪个账户，在何种授权下，被哪个 Agent 用于哪次模型调用”。
+
+
+## ProviderAccount / AI Team event mapping (implementation slice 2026-12-06)
+
+The first ProviderAccount runtime slice emits user-scoped events through `providerAuditAppend`:
+- `provider_account.verification_probe_succeeded`, `provider_account.verified`, `provider_account.verification_failed`
+- `provider_account.credential_rotated`
+- `model_call.intent`, `model_call.dispatched`, `model_call.completed`, `model_call.failed`, `model_call.budget_rejected`, `model_call.fallback`
+- `ai_team.task.started`, `ai_team.task.stopped`, `ai_team.task.completed`
+
+Event fields bind actor user, account, provider, task, agent, model, usage, configured cost and correlation references where available. Raw credentials and handoff contents are excluded. `GET /api/provider-audit` is scoped to the authenticated user.
+
+This is a bridge, not yet canonical Audit Core/UEAP integration: events are KV records with application-level append-only behavior, not a cryptographic hash chain; durable retention, tamper evidence, export authorization and cross-service correlation remain open. Keep the existing Audit Core schema authoritative and migrate these events through its adapter before claiming unified audit acceptance.
