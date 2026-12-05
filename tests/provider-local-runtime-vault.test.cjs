@@ -78,14 +78,15 @@ test('PLR-VAULT-003: listing is metadata-only and account ids are isolated', asy
   const directory = await fixture(t);
   const vault = await new ProviderLocalVault(directory).unlock(passphrase);
   await putIdentity(vault);
-  await vault.put(identityCredential({
+  await vault.put({
     id: 'google-vertex-account-02',
     provider: 'google',
     auth_mode: 'google_vertex_ai_adc',
     scopes: ['https://www.googleapis.com/auth/cloud-platform'],
     access_token: 'google-adc-access-token-secret',
-    refresh_token: 'google-adc-refresh-token-secret'
-  }));
+    refresh_token: 'google-adc-refresh-token-secret',
+    expires_at: '2030-01-01T00:00:00.000Z'
+  });
 
   const listed = vault.list();
   assert.equal(listed.length, 2);
