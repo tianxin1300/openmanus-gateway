@@ -2073,7 +2073,7 @@ Official sources:
 - 当前代码切片：10 个 API-Key adapter entry（包括新增 Cerebras Inference）；不等于 10 个独立模型品牌，也不等于 10 家真实 Provider 账户/模型调用验收通过。Cerebras 新适配器的 Actions 验证和真实账户验收另行记录。
 - 下一批官方 API 文档候选：Alibaba Cloud Model Studio/Qwen、Cohere、MiniMax；尚未实现聚合体 adapter。
 - Research pending：Perplexity、Together AI、Fireworks AI、Cerebras、Moonshot/Kimi；尚不能计入已验证可接入数。
-- 独立授权边界：Google Gemini OAuth（Developer API）未实现；OpenAI SIWC Plan Usage 需用户控制 Local Runtime；Meta Model API 需明确书面聚合器授权；Anthropic Claude.ai consumer session 不可作为第三方 API 凭据。
+- 独立授权边界：Google Gemini CLI Google-account OAuth 禁止第三方工具/服务复用；Gemini Developer API 使用 API Key；Vertex AI user ADC 需用户控制 Local Runtime；OpenAI SIWC Plan Usage 需用户控制 Local Runtime；Meta Model API 需明确书面聚合器授权；Anthropic Claude.ai consumer session 不可作为第三方 API 凭据。
 - 本次变更仅为官方来源矩阵和架构认知同步；没有启用新 Provider，没有真实凭据调用，没有新增端到端验收通过项。Mock/L1/L3 不得替代真实 Provider 验收。
 
 
