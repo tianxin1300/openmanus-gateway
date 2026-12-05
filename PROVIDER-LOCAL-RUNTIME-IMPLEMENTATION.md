@@ -43,13 +43,15 @@ This foundation is not yet an executable Provider Local Runtime. The following r
 5. The outbound user-controlled Runtime ↔ cloud AgentOS task bridge, including owner binding, consent, expiry, bounded polling, cancellation, idempotency, checkpoint/recovery and audit correlation.
 6. Runtime installation/update/signature, process supervision, secure unlock UX, backup/recovery and real-device acceptance.
 
+All encrypted vault mutations now run under one cross-process vault write lock. The lock reloads the latest encrypted document before mutation, serializes writes across different account IDs, recovers only demonstrably dead same-host owners, and fails closed on unknown/foreign owners. Tests cover cross-instance refresh rotation and concurrent different-account writes.
+
 The vault slice itself performs no provider network request. The stacked SIWC slice adds official OAuth authorization/token exchange, JWKS verification, serialized token refresh, revocation, model listing and Responses SSE transport; it still does not add browser session import, cloud persistence, Worker routes, UI login buttons or production configuration. No real provider credential is used by tests. The vault is a storage primitive only; the next code slice must build a runtime execution boundary on top of it rather than exposing `get()` over an unauthenticated HTTP endpoint.
 
 
 ## Exact-head validation — 2026-12-06
 
 - Validated PR head SHA: `9c089b1fa6939b43254ea562b00a77001c757925`.
-- `test-project` Run [47581851433](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47581851433): L1 **923/923 PASS**, 0 failures, 0 skipped; PLR-VAULT-001..011 all passed. L2 **NOT REQUIRED**. Installation-freeze status job SUCCESS.
+- `test-project` Run [47581851433](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47581851433): L1 **923/923 PASS**, 0 failures, 0 skipped; PLR-VAULT-001..014 all passed. L2 **NOT REQUIRED**. Installation-freeze status job SUCCESS.
 - L3 **PASS**: GitHub branch/PR lifecycle E2E and Workbench merge transaction E2E passed. Logs confirmed disposable branches and PR #967 were closed/cleaned, merge transaction history and two-parent commit were correct, non-fast-forward CAS conflict preserved the competing commit, and `main` SHA remained unchanged.
 - L4 **SKIPPED**: no browser/device matrix or isolated Preview was selected for this module-only change.
 - This is vault unit/contract and repository GitHub lifecycle evidence. It does not prove a running Local Runtime, real SIWC/Vertex authentication, real provider requests, Cloudflare Runtime, or device acceptance. PR #953 remains Draft; no main merge or production deployment.
