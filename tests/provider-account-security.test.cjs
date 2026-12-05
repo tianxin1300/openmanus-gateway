@@ -314,7 +314,7 @@ test('PACC-G1-002: failed provider verification leaves account unverified', asyn
   assert.equal(raw.status,'unverified');assert.equal(raw.auth_grant.status,'registered');
 });
 test('PACC-G1-003: Model Gateway binds owner/task/agent/model, usage and configured cost to append-only audit', async () => {
-  const api=load(async(url,init)=>init.method==='GET'?new Response(JSON.stringify({data:[{id:'gpt-test'}]}),{status:200}):new Response(JSON.stringify({choices:[{message:{content:'model result'}}],usage:{prompt_tokens:10,completion_tokens:20}}),{status:200}));
+  const api=load(async(url,init)=>(!init.method || init.method==='GET')?new Response(JSON.stringify({data:[{id:'gpt-test'}]}),{status:200}):new Response(JSON.stringify({choices:[{message:{content:'model result'}}],usage:{prompt_tokens:10,completion_tokens:20}}),{status:200}));
   const KV=makeKv(),env=envFor(KV,{PROVIDER_MODEL_PRICING_JSON:JSON.stringify({'gpt-test':{input_per_million:1,output_per_million:2}})});
   const created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts'))),id=created.body.account.account_id;
   assert.equal((await api.providerVerifyAccount(env,'user-a',id)).ok,true);
@@ -333,7 +333,7 @@ test('PACC-G1-004: cross-user model invocation is denied before provider call', 
   assert.equal(result.ok,false);assert.equal(result.code,'ACCOUNT_NOT_VERIFIED_OR_REVOKED');assert.equal(calls,1);
 });
 test('PACC-G1-005: AI Team performs real Planner/Executor/Reviewer provider handoffs and records task audit', async () => {
-  const api=load(async(url,init)=>{const u=String(url);if(init.method==='GET'){if(u.includes('generativelanguage.googleapis.com'))return new Response(JSON.stringify({models:[{name:'models/gemini-test'}]}),{status:200});return new Response(JSON.stringify({data:[{id:'team-model'}]}),{status:200});}
+  const api=load(async(url,init)=>{const u=String(url);if((!init.method || init.method==='GET')){if(u.includes('generativelanguage.googleapis.com'))return new Response(JSON.stringify({models:[{name:'models/gemini-test'}]}),{status:200});return new Response(JSON.stringify({data:[{id:'team-model'}]}),{status:200});}
     if(u.includes('generativelanguage.googleapis.com'))return new Response(JSON.stringify({candidates:[{content:{parts:[{text:'PASS Google role'}]}}]}),{status:200});
     if(u.includes('anthropic.com'))return new Response(JSON.stringify({content:[{type:'text',text:'PASS Anthropic role'}]}),{status:200});
     return new Response(JSON.stringify({choices:[{message:{content:'PASS OpenAI role'}}],usage:{prompt_tokens:10,completion_tokens:10}}),{status:200});});
@@ -351,7 +351,7 @@ test('PACC-G1-006: AI Team rejects same-provider role accounts and cross-user ac
   roles.planner.account_id='f'.repeat(32);assert.equal((await api.aiTeamRun(env,'user-b',{task:'t',acceptance:'a',roles})).code,'TEAM_ACCOUNT_NOT_AUTHORIZED');
 });
 test('PACC-G1-007: requested cost guard fails closed without pricing and enforces a configured per-call ceiling', async () => {
-  const api=load(async(url,init)=>init.method==='GET'?new Response(JSON.stringify({data:[{id:'m'}]}),{status:200}):new Response(JSON.stringify({choices:[{message:{content:'ok'}}],usage:{prompt_tokens:10,completion_tokens:100}}),{status:200}));
+  const api=load(async(url,init)=>(!init.method || init.method==='GET')?new Response(JSON.stringify({data:[{id:'m'}]}),{status:200}):new Response(JSON.stringify({choices:[{message:{content:'ok'}}],usage:{prompt_tokens:10,completion_tokens:100}}),{status:200}));
   const KV=makeKv(),env=envFor(KV),c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts'))),id=c.body.account.account_id;
   await api.providerVerifyAccount(env,'user-a',id);
   const absent=await api.providerAccountChat(env,'user-a',id,{task_id:'t',agent_id:'a',model:'m',messages:[{role:'user',content:'hello'}],max_cost_usd:0.001});assert.equal(absent.code,'COST_GUARD_UNAVAILABLE');
@@ -383,7 +383,7 @@ test('PACC-G0-018: credential rotation replaces ciphertext, revokes prior verifi
 });
 test('PACC-G1-008: explicit same-user fallback is bounded, audited and never crosses ownership', async () => {
   let chatCount=0;
-  const api=load(async(url,init)=>{if(init.method==='GET')return new Response(JSON.stringify({data:[{id:'m'}]}),{status:200});chatCount++;if(chatCount===1)return new Response(JSON.stringify({error:'provider unavailable'}),{status:503});return new Response(JSON.stringify({choices:[{message:{content:'fallback result'}}],usage:{prompt_tokens:2,completion_tokens:3}}),{status:200});});
+  const api=load(async(url,init)=>{if((!init.method || init.method==='GET'))return new Response(JSON.stringify({data:[{id:'m'}]}),{status:200});chatCount++;if(chatCount===1)return new Response(JSON.stringify({error:'provider unavailable'}),{status:503});return new Response(JSON.stringify({choices:[{message:{content:'fallback result'}}],usage:{prompt_tokens:2,completion_tokens:3}}),{status:200});});
   const KV=makeKv(),env=envFor(KV),ids=[];
   for(const provider of ['openai','groq']){const c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider,api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));ids.push(c.body.account.account_id);await api.providerVerifyAccount(env,'user-a',ids.at(-1));}
   const result=await api.providerAccountChat(env,'user-a',ids[0],{task_id:'fb-task',agent_id:'planner',model:'m',messages:[{role:'user',content:'hi'}],allow_fallback:true,fallback_account_ids:[ids[1],'f'.repeat(32)]});
