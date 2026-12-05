@@ -854,6 +854,7 @@ test('FSP-019: selected resource claims are persisted under the exact chat/princ
   assert.equal(writes.length, 3);
   assert.equal(writes[2].key, 'fsresources:web:user-1');
   assert.equal(writes[2].value.refs[0].token, 'token-1');
+  assert.equal(writes[2].value.version, 2);
   assert.equal(writes[2].value.refs[0].selected, true);
 });
 
@@ -1751,17 +1752,23 @@ test('FSP-056: hyphenated Feishu open_id values are accepted only with a selecte
 
 test('FSP-057: legacy resource claims default-deny and only an exact unique current user selection promotes a candidate', async () => {
   const getSource = sourceBetween('async function fsResourceGet(', '\nasync function fsResourceRemember');
+  let record = { version: 1, at: Date.now(), refs: [
+    { kind: 'drive_file', token: 'legacy-file', type: 'docx', name: 'Legacy.docx', selected: true }
+  ] };
   const sandbox = {
     FS_TASK_TTL: 1800000, Date, String, JSON, Array,
-    KV: { get: async () => ({ at: Date.now(), refs: [
-      { kind: 'drive_file', token: 'legacy-file', type: 'docx', name: 'Legacy.docx' },
-      { kind: 'drive_file', token: 'selected-file', type: 'docx', name: 'Selected.docx', selected: true }
-    ] }) }
+    KV: { get: async () => record }
   };
   vm.runInNewContext(getSource + '\nglobalThis.load = fsResourceGet;', sandbox);
+  const legacy = await sandbox.load({ KV: sandbox.KV }, 'resource-key');
+  assert.equal(legacy.length, 0, 'v1 records written under default-allow semantics must be invalidated');
+  record = { version: 2, at: Date.now(), refs: [
+    { kind: 'drive_file', token: 'legacy-file', type: 'docx', name: 'Legacy.docx' },
+    { kind: 'drive_file', token: 'selected-file', type: 'docx', name: 'Selected.docx', selected: true }
+  ] };
   const loaded = await sandbox.load({ KV: sandbox.KV }, 'resource-key');
-  assert.equal(loaded[0].selected, false, 'legacy records without selected must be normalized to false');
-  assert.equal(loaded[1].selected, true, 'only explicit true survives persistence');
+  assert.equal(loaded[0].selected, false, 'v2 records without selected must normalize to false');
+  assert.equal(loaded[1].selected, true, 'only explicit true survives v2 persistence');
 
   const { check, tool, cx } = loadFsToolPolicy();
   tool.name = 'read_drive_file'; tool.params = 'file_token: token; type: type';
