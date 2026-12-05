@@ -66,7 +66,7 @@ async function makeAccount(t, { identityOnly = false, expired = false } = {}) {
     refresh_token: identityOnly ? null : 'siwc-old-refresh-token-long-enough',
     expires_at: new Date(Date.now() + (expired ? -60000 : 3600 * 1000)).toISOString()
   });
-  return { vault, hostId, signing };
+  return { vault, hostId, signing, directory };
 }
 
 function refreshFetch({ signing, calls = [], tokenOverrides = {} }) {
@@ -374,4 +374,22 @@ test('SIWC-INFER-014: identity-only sign-out clears local tokens without attempt
   assert.equal(result.local_tokens_cleared, true);
   assert.equal(result.code, 'SIWC_REFRESH_TOKEN_NOT_AVAILABLE');
   assert.equal(vault.list()[0].status, 'reauth_required');
+});
+
+test('SIWC-INFER-015: separate local runtime instances serialize refresh and reload rotated tokens from disk', async t => {
+  const { vault, directory, signing } = await makeAccount(t, { expired: true });
+  const second = await new ProviderLocalVault(directory).unlock(passphrase);
+  await second.getOrCreateHostId();
+  const calls = [];
+  const fetchImpl = refreshFetch({ signing, calls });
+  const [firstResult, secondResult] = await Promise.all([
+    refreshSiwcCredential({ vault, accountId, fetchImpl }),
+    refreshSiwcCredential({ vault: second, accountId, fetchImpl })
+  ]);
+  assert.equal(firstResult.id, accountId);
+  assert.equal(secondResult.id, accountId);
+  assert.equal(calls.filter(call => call.url === TOKEN_ENDPOINT).length, 1);
+  assert.equal(second.get(accountId).refresh_token, 'siwc-new-refresh-token-long-enough');
+  vault.close();
+  second.close();
 });
