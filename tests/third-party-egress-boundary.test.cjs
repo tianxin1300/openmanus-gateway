@@ -94,6 +94,40 @@ test('EGRESS-016: shared-use NAT64 and special-purpose IPv4 literals are rejecte
   }
 });
 
+test('EGRESS-017: actual Worker.fetch authenticates URL reads and fails closed without EGRESS or global-fetch fallback', async () => {
+  const { default: worker } = await import('../worker.js');
+  const kv = {
+    get: async key => String(key) === 'token:egress-test-token' ? 'owner' : null,
+    put: async () => {},
+    delete: async () => {},
+    list: async () => ({ keys: [] })
+  };
+  const originalFetch = globalThis.fetch;
+  let globalFetchCalls = 0;
+  globalThis.fetch = async () => {
+    globalFetchCalls++;
+    throw new Error('global fetch must never service arbitrary URL reads');
+  };
+  const request = token => new Request('https://gateway.test/api/fetch', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, url: 'https://public.example/article' })
+  });
+  try {
+    const unauthenticated = await worker.fetch(request('invalid-token'), { KV: kv }, {});
+    assert.equal(unauthenticated.status, 401, 'the actual Worker route must authenticate before URL reading');
+
+    const authenticated = await worker.fetch(request('egress-test-token'), { KV: kv }, {});
+    assert.equal(authenticated.status, 200);
+    const result = await authenticated.json();
+    assert.equal(result.read_ok, false, 'missing EGRESS must produce an explicit failed read result');
+    assert.match(result.user_msg, /EGRESS 未配置/);
+    assert.equal(globalFetchCalls, 0, 'the actual Worker route must not fall back to global fetch');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('EGRESS-006: Baidu diagnostics never forward BAIDU_MAP_AK to Jina', () => {
   const source = sliceBetween('async function baiduDiag(', '\nasync function cMapCore(');
   assert.doesNotMatch(source, /r\.jina\.ai/i);
