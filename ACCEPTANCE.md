@@ -54,12 +54,13 @@
 | 全部内部模型入口 | 未完成；未迁移项 fail-closed | Feishu Agent/工具编排暂时拒绝无账户调用；通用 tryAllFree() 已 fail-closed；Dify/Connector 其他服务流、摘要、Cron Issue Agent 与 tryAllFree() 其他调用仍需逐入口身份/账户策略核销；/debug 模型探针禁用，/api/debug/llmprobe 需 ProviderAccount |
 | OAuth 与 Provider 权限/订阅范围 | 未实现 | 不得将模型列表可读等同于 scope/订阅权限已验证 |
 
-**上一完整精确 SHA 验收：** 代码/测试 SHA edd70235342a93af41df7160f999040afab5a526，test-project Run 47556150516。之后扩展 /api/file/ai、/api/translate、定时任务账户感知路由，以及 Feishu/debug/tool 环境密钥旁路关闭，新增 PACC-G1-014/015/016/017；通用 tryAllFree() 无账户上下文时 fail-closed；最新 SHA 需重新验证。
-- L1：862/862 PASS，0 fail、0 skipped；Secret Canary PASS。
+**最新精确 SHA 验收：** 代码/测试 SHA d8c92c81189255ea40aeab605ad8790bd0a3b8f1，test-project Run 47557442503。
+- L1：866/866 PASS，0 fail、0 skipped；Secret Canary PASS。
 - L2：影响分析判定 NOT REQUIRED，不伪记为 PASS。
 - L3：PASS；GitHub lifecycle 与 Workbench merge transaction E2E 均通过；临时分支/PR 清理成功，main SHA 未变化，CAS 竞争提交未被覆盖。
 - L4：SKIPPED；没有运行浏览器/设备矩阵或隔离 Pages Preview。
 - 未使用真实 Provider 用户凭据；Provider 真实连接 smoke、OAuth 和 scope/订阅权限核验尚未完成。
+- PR #721 仍为 Draft；未合并 main、未生产部署、未修改 Cloudflare 资源。
 
 **验收门槛：** 核心入口正常/异常/越权/无账户/撤销/过期/回退路径均需测试；服务端不得相信请求体 user_id；共享环境密钥不能作为隐式回退；所有未迁移内部入口必须明确拒绝或进入独立服务身份策略。PR #721 的 L1/L2/L3 最新 SHA 通过后仍不代表全入口完成，也不代表 G0 整体完成。
 

@@ -49,12 +49,13 @@ Required Worker configuration (not applied to production by this branch):
 
 **Important remaining gaps (not accepted):** Feishu agent and Feishu tool orchestration are now fail-closed (no ProviderAccount identity binding exists yet); Dify/connector service flows, other tryAllFree() callers, transcription/image-generation services, other automation service-principal routing, and Cron Issue Agent still need a separate entrypoint inventory and explicit policy. This PR does not claim every internal service model call has been migrated. The legacy /debug model probes are disabled; /api/debug/llmprobe is account-aware. The legacy Groq tool router returns no result instead of using GROQ_KEYS. The generic tryAllFree() dispatcher now has a server-derived ProviderAccount-only fast path and returns null without explicit user/account/model context; its old environment-key rotation body is unreachable. /v1 tool/Dify/code-mode is intentionally rejected until its account-aware execution path is implemented. OAuth and provider-side scope/entitlement introspection remain unsupported. No real provider credentials were called by tests.
 
-**Last completed exact-SHA validation before the translation/file-AI routing extension:** code/test SHA `edd70235342a93af41df7160f999040afab5a526`, test-project Run `47556150516`. A later implementation commits `11108a822ccfebe38e6dc73cebca35703abfcbc8` and `f5ffc5379974f641e6c9086f99d47c05fc9f6617` route file AI, translation model fallbacks, and scheduled-task execution through ProviderAccount; scheduled-task ownership is Bearer-derived. Targeted route assertions PACC-G1-016/017 cover Feishu, tool routing, debug probes, and the generic legacy dispatcher. The current head requires a fresh exact-SHA run.
-- L1: **862/862 pass**, 0 fail, 0 skipped; Secret Canary passed.
-- L2: **not required** by the impact plan for this exact diff; no L2 tests were silently counted as passed.
-- L3: **PASS** — GitHub lifecycle E2E and Workbench merge transaction E2E passed. Disposable branches/PRs were created and cleaned; the main SHA remained unchanged. The merge E2E verified two-parent merge, persisted history, and non-fast-forward CAS rejection without overwriting the competing commit.
+**Latest exact-SHA validation:** code/test SHA `d8c92c81189255ea40aeab605ad8790bd0a3b8f1`, test-project Run `47557442503`.
+- L1: **866/866 PASS**, 0 fail, 0 skipped; Secret Canary passed.
+- L2: **NOT REQUIRED** by the impact plan for this exact diff; it is not counted as passed.
+- L3: **PASS** — GitHub lifecycle E2E and Workbench merge transaction E2E passed. Disposable branches/PRs were created and cleaned; main SHA remained unchanged. The merge transaction verified two-parent merge/history persistence and rejected a competing non-fast-forward CAS update without overwriting it.
 - L4: **SKIPPED** — no browser/device matrix or isolated Pages Preview was run.
-- No real Provider credentials were called. Provider API verification remains mock-tested; real vendor credential smoke tests and OAuth/scope introspection are not claimed.
+- No real Provider credentials were called. Vendor connection verification is mocked; real credential smoke tests and OAuth/scope/entitlement introspection remain unverified.
+- PR #721 remains Draft, stacked on PR #679; no merge to main, no production deployment, and no Cloudflare resource mutation.
 
 ### G1 — Account-aware Model Gateway
 
