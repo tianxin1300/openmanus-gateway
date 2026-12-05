@@ -470,5 +470,9 @@ test('PACC-G1-012: primary model routes and codeLLM reject missing user-account 
   assert.match(worker, /const routeAuth = await providerAccountRouteContext\(request, env, url, b\)/);
   assert.match(worker, /if \(path === "\/api\/chat" && request.method === "POST"\)[\s\S]{0,800}providerAccountRouteContext/);
   assert.match(worker, /if \(path === "\/v1\/chat\/completions" && request.method === "POST"\)[\s\S]{0,1800}providerAccountRouteContext/);
+  assert.match(worker, /if \(path === "\/api\/code" && request.method === "POST"\)[\s\S]{0,1000}providerAccountRouteContext/);
+  assert.match(worker, /if \(path === "\/api\/code\/complete" && request.method === "POST"\)[\s\S]{0,1000}providerAccountRouteContext/);
+  assert.match(worker, /provider_account_id: providerContext && providerContext.accountId/);
+  assert.match(worker, /accountId: pending.provider_account_id/);
   assert.match(worker, /未回退到环境级共享密钥/);
 });
