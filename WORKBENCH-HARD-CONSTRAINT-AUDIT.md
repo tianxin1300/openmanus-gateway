@@ -1444,3 +1444,10 @@ Connection-time DNS rebinding and Gateway/VPC egress enforcement still require e
 - `add_to_group` now uses only the exact selected chat_id; the approval prompt includes that chat_id, so the pending approval digest binds the final target and cannot silently re-resolve a group name after confirmation.
 - Added FSP-036..039 and TOOL-SCHEMA-006 coverage for name-only denial, current-chat binding, ambiguous candidate non-authority, explicit chat_id promotion, selected-resource enforcement, and executor target binding.
 - Targeted L1/L2 and L3 validation is pending; no Feishu API calls or group/member changes have been made.
+
+
+## 2026-12-05 — chat-target regression root-cause correction (verification pending)
+
+- First L1 run after enforcing selected chat IDs exposed stale tests still exercising the removed name-only `chat` alias and old resource-claim shapes. It also found one generic shared-policy assertion expecting a tool-specific reason instead of `policy_resource_not_selected`.
+- Updated those tests to assert the new contract: `add_to_group` requires a selected `chat_id` plus selected member IDs; `search_messages` uses the bound current chat or a selected `chat_id`; name-only targets are rejected by schema validation.
+- The new FSP-036..039 tests cover candidate selection state, explicit user ID promotion, and executor use of the selected chat ID. The corrected test suite is pending a fresh PR-event run.
