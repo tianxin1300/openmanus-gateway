@@ -41,6 +41,7 @@ The implementation follows OpenAI's open-source client registration and sign-in 
 - SIWC-LOCAL-008: Plan Usage without a refresh token is rejected before account creation.
 - SIWC-LOCAL-009: discovery endpoint substitution, unsupported algorithms and signature tampering fail closed.
 - PLR-VAULT-009: issued client, host and subject identity cannot be replaced during token updates.
+- PLR-VAULT-010: verified reauthorization can update granted scopes without changing account identity.
 
 All provider and identity endpoints are mocked in tests; no real user account or token is used.
 
