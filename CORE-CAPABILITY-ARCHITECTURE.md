@@ -346,7 +346,7 @@ Official sources:
 
 Model Gateway 的扩展单位是 Provider API surface，而不是简单的品牌字符串。每个 surface 必须声明官方认证方式、账户/租户主体、credential 类型、endpoint/region、模型目录、能力协议、额度计费、refresh/revoke、条款限制和 runtime placement。Provider 的消费者 App、开发者 API、订阅计划 Key、Workload Identity 与本地 CLI/session 需要独立建模。
 
-统一官方接入矩阵见 PR #721 的 `PROVIDER-AUTH-CAPABILITY-MATRIX.md`。当前九个 API-Key adapter entry 不等于九个模型所有者品牌或九个真实账户验收结果。下一批候选及授权边界按该矩阵管理；不得因 OpenAI-compatible 请求格式而跳过 Provider-specific adapter、条款核验或真实调用验收。
+统一官方接入矩阵见 PR #721 的 `PROVIDER-AUTH-CAPABILITY-MATRIX.md`。当前十个 API-Key adapter entry 不等于十个模型所有者品牌或十个真实账户验收结果；Cerebras 是推理平台，且其新 adapter 尚待真实账户调用验收。下一批候选及授权边界按该矩阵管理；不得因 OpenAI-compatible 请求格式而跳过 Provider-specific adapter、条款核验或真实调用验收。
 
 云端 AgentOS 可以编排用户授权的远程 API 调用和本地 Runtime task bridge，但 Local Runtime 专属令牌必须留在用户控制环境；Meta 聚合器授权、OpenAI SIWC Plan Usage 和其他供应商特殊条款均由服务端策略强制执行。
 
