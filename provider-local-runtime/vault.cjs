@@ -148,6 +148,8 @@ async function ensurePrivateDirectory(directory) {
   await fs.mkdir(directory, { recursive: true, mode: 0o700 });
   const stat = await fs.lstat(directory);
   if (!stat.isDirectory() || stat.isSymbolicLink()) throw fail('LOCAL_VAULT_DIRECTORY_UNSAFE');
+  const realDirectory = await fs.realpath(directory);
+  if (realDirectory !== directory) throw fail('LOCAL_VAULT_DIRECTORY_UNSAFE');
   if (process.platform !== 'win32') {
     await fs.chmod(directory, 0o700);
     const secured = await fs.stat(directory);
