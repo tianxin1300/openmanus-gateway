@@ -14,7 +14,7 @@ The first slice deliberately implements only a local encrypted credential vault:
 - The vault is stored under a caller-selected local directory. The directory is created/restricted to mode `0700`; the vault file and atomic temporary file use `0600` on POSIX.
 - A user-supplied passphrase (minimum 12 characters) derives a 256-bit key using scrypt. The key is held in process memory only; it is not written beside the vault.
 - Credential records are encrypted as one AES-256-GCM authenticated document with a random salt and nonce. AAD binds the ciphertext to this vault format.
-- Writes use a same-directory temporary file, fsync, atomic rename, and directory fsync. Symlinked vault directories/files, unexpected file types, overly broad file permissions, oversized files, malformed envelopes, wrong passphrases and authentication-tag failures are rejected.
+- Writes use a same-directory temporary file, fsync, atomic rename, and directory fsync. Symlinked vault path components/directories/files, unexpected file types, overly broad file permissions, oversized files, malformed envelopes, wrong passphrases and authentication-tag failures are rejected.
 - The supported record types are deliberately allowlisted: OpenAI `openai_chatgpt_siwc` and Google `google_vertex_ai_adc`. API keys, browser cookies, CLI session exports and arbitrary credential fields are rejected.
 - SIWC identity scopes are distinct from the complete Plan Usage scope set. Plan Usage requires `offline_access` and a refresh token. Vertex ADC records require the Google Cloud `cloud-platform` scope.
 - `list()` returns metadata only. Secret-bearing values are returned only by the explicit local `get(id)` method after vault unlock. Expired records fail closed. Deletion persists before returning success.
@@ -30,6 +30,7 @@ The first slice deliberately implements only a local encrypted credential vault:
 - PLR-VAULT-005: authenticated-encryption tamper detection.
 - PLR-VAULT-006: symlink file/directory denial.
 - PLR-VAULT-007: expiry, delete and locked-state behavior.
+- PLR-VAULT-008: injected atomic-rename failures roll back in-memory create/delete changes.
 
 ## Explicitly not implemented
 
