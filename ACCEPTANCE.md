@@ -2001,3 +2001,8 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 环境阻塞、依赖冻结、外部服务不可用、workflow 解析失败、代码测试失败必须分开记录。不得将 BLOCKED/SKIPPED/NOT RUN 伪装成 PASS，也不得将某个层级的阻塞扩大成全项目停工。
 
 **对 GPT 对话的交接要求：** 新对话开始项目工作时，先读取 PROJECT-MEMORY.md 与 DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md，再核对当前 main、相关 PR、最近完整 SHA 和真实 Actions 证据；不得只依赖旧对话摘要或历史快照。执行中持续维护这两份权威文件及本文件所属专题文档中的状态。
+
+
+## 2026-12-06 — 最终架构历史核销成果与集成缺口索引
+
+新增跨账本映射：[ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md)。该文档只负责把历史核销成果映射到 P0–P7，并标注已完成可复用、已有实现但未集成、尚未实现/证据不足三类状态；不新增或重置任何既有验收分母。Workbench 十项硬约束、Workbench 14/17 项、AgentOS UCK、Audit Core 十个审计模块及十二个质量领域仍以各自账本和当前 SHA/Run 为准。本文列出的历史 PASS 不能外推为全架构 PASS；当前 G0 集成缺口必须逐项建立代码映射和测试证据。
