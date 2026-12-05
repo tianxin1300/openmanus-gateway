@@ -7832,6 +7832,7 @@ const rpPrivate = (host) => {
     if (g[0] >= 0xfec0 && g[0] <= 0xfeff) return true;                  // deprecated site-local
     if (g[0] >= 0xff00) return true;                                    // multicast
     if (g[0] === 0x0064 && g[1] === 0xff9b) return true;                // NAT64 well-known/local-use
+    if (g[0] === 0x0064 && g[1] === 0xff9b && g[2] === 0x0001) return true; // NAT64 local-use prefix 64:ff9b:1::/48
     if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true; // discard-only 100::/64
     if (g[0] === 0x2001 && (g[1] <= 0x01ff || g[1] === 0x0db8)) return true; // special-use + documentation
     if (g[0] === 0x2002) return true;                                   // 6to4 embeds IPv4
@@ -7840,12 +7841,13 @@ const rpPrivate = (host) => {
   }
   const octets = h.split(".");
   if (octets.length !== 4 || !octets.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)) return false;
-  const [a, b, c] = octets.map(Number);
+  const [a, b, c, d] = octets.map(Number);
   return a === 0 || a === 10 || a === 127 || a >= 224 ||
     (a === 100 && b >= 64 && b <= 127) ||
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
     (a === 192 && ((b === 0 && (c === 0 || c === 2)) || b === 168)) ||
+    (a === 192 && b === 0 && c === 0 && (d === 170 || d === 171)) ||
     (a === 192 && b === 31 && c === 196) ||
     (a === 192 && b === 52 && c === 193) ||
     (a === 192 && b === 88 && c === 99) ||
