@@ -9485,7 +9485,12 @@ function fsResourceUserSelected(cx, ref) {
   const text = String(cx && cx.userText || "").trim().toLowerCase();
   if (!text) return false;
   const token = String(ref.token || "").trim().toLowerCase();
+  if (token) {
+    const escapedToken = token.replace(/[.*+?^${}()|[\]\\]/g, "\\  const token = String(ref.token || "").trim().toLowerCase();
   if (token && text.includes(token)) return true;
+");
+    if (new RegExp("(^|[^a-z0-9_-])" + escapedToken + "($|[^a-z0-9_-])", "i").test(text)) return true;
+  }
   if (ref.kind === "bitable_table" && /(?:全部|所有)(?:的)?(?:多维表格|数据表|表格|表)|\ball\b/i.test(text)) return true;
   const name = String(ref.name || "").trim().toLowerCase();
   if (name.length < 2 || !text.includes(name)) return false;
