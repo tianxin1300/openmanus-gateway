@@ -447,26 +447,23 @@ const CODE_NVIDIA_MODELS = [
   "kimi-k3.1-pro"
 ];
 const CODE_PUSH_LIMIT = 40000;   // 被改的原文件超过这个字数，不让模型整份重写，也不推送
-async function codeLLM(env, msgs, budgetMs) {
-  const tried = [], t0 = Date.now(), budget = Math.max(15000, Number(budgetMs) || 110000), targets = [];
-  // 代码模式不使用肖恩AI（Toter）；普通聊天的供应商配置保持不变。
-  for (const m of [...new Set([...getKeys(env.CODE_MODELS), ...CODE_OR_MODELS])]) targets.push({ name: "OpenRouter", url: "https://openrouter.ai/api/v1/chat/completions", keys: getKeys(env.OPENROUTER_KEYS), model: m });
-  for (const m of CODE_GROQ_MODELS) targets.push({ name: "Groq", url: "https://api.groq.com/openai/v1/chat/completions", keys: getKeys(env.GROQ_KEYS || env.GROQ_API_KEY), model: m });
-  for (const m of CODE_NVIDIA_MODELS) targets.push({ name: "NVIDIA", url: "https://integrate.api.nvidia.com/v1/chat/completions", keys: getKeys(env.NVIDIA_KEYS), model: m });
-  for (const t of targets) {
-    for (const key of t.keys) {
-      const left = budget - (Date.now() - t0); if (left < 8000) return { text: "", tried };
-      try {
-        const r = await fetch(t.url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + key }, body: JSON.stringify({ model: t.model, messages: msgs, temperature: 0.2, max_tokens: 16000 }), signal: T(Math.min(60000, left)) });
-        if (!r.ok) { tried.push(t.name + "·" + t.model + " HTTP " + r.status); if (r.status === 404) break; continue; }
-        const j = await r.json().catch(() => null), c = j && j.choices && j.choices[0];
-        const text = c && c.message && typeof c.message.content === "string" ? c.message.content.trim() : "";
-        if (!text) { tried.push(t.name + "·" + t.model + " 空回复"); continue; }
-        return { text, from: t.name + " · " + t.model, truncated: c.finish_reason === "length", tried };
-      } catch (e) { tried.push(t.name + "·" + t.model + " " + (e && e.name === "TimeoutError" ? "超时" : String(e && e.message || e).slice(0, 60))); }
-    }
+async function codeLLM(env, msgs, budgetMs, providerContext) {
+  const tried = [];
+  if (!providerContext || !providerContext.user || !providerContext.accountId || !providerContext.model) {
+    return { text: "", tried: ["PROVIDER_ACCOUNT_CONTEXT_REQUIRED: legacy environment-key routing is disabled"] };
   }
-  return { text: "", tried };
+  const result = await providerAccountChat(env, providerContext.user, providerContext.accountId, {
+    task_id: providerContext.taskId || ("code-" + crypto.randomUUID().replace(/-/g, "")),
+    agent_id: providerContext.agentId || "code-assistant",
+    model: providerContext.model,
+    messages: msgs,
+    max_output_tokens: 4096,
+    timeout_ms: Math.max(1000, Math.min(30000, Number(budgetMs) || 20000)),
+    allow_fallback: Array.isArray(providerContext.fallbackAccountIds) && providerContext.fallbackAccountIds.length > 0,
+    fallback_account_ids: providerContext.fallbackAccountIds || []
+  });
+  if (!result.ok) return { text: "", tried: [String(result.code || "PROVIDER_ACCOUNT_CALL_FAILED")] };
+  return { text: result.text, from: result.provider + " · " + result.model, truncated: false, tried };
 }
 // GitHub 读写：用 REST（Worker 里不能用 MCP），等价于 MCP 的 get_file / update_file，用你已有的 GH_PAT（要有 Contents 写权限才能推送）
 const codeGhHeaders = (env) => ({ Authorization: "Bearer " + env.GH_PAT, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "openmanus-gateway" });
@@ -1277,7 +1274,7 @@ async function codeCompleteSuggestion(env, user, body = {}) {
     { role: "system", content: "你是代码编辑器的局部补全助手。根据当前文件、光标前后文和选区，生成紧接选区/光标处需要插入的最小代码片段。只输出待插入代码，不要 Markdown 代码围栏、解释、重复已有前后文或整文件。遵循文件现有语言、命名、格式和项目风格；不要引入新依赖；不要执行工具、写文件或声称已修改文件。若上下文不足，返回空字符串。" },
     { role: "user", content: "项目：" + repo + "\n文件：" + file + "\n\n光标前文（尾部）：\n" + prefix + "\n\n当前选区：\n" + selected + "\n\n光标后文：\n" + suffix }
   ];
-  const result = await codeLLM(env, messages, 25000);
+  const result = await codeLLM(env, messages, 25000, { user, accountId: body.provider_account_id, model: body.provider_model || body.model, taskId: body.task_id, agentId: "code-complete", fallbackAccountIds: body.fallback_account_ids });
   if (!result || !result.text) return { ok: false, status: 502, msg: "代码模型暂不可用，未生成补全。" };
   let suggestion = String(result.text).trim();
   const fenced = /^\x60\x60\x60[^\n]*\n([\s\S]*?)\n\x60\x60\x60$/.exec(suggestion);
@@ -2660,7 +2657,7 @@ function codeParse(raw) {
   return { text: t.trim(), repo, path, push };
 }
 function codeBlocks(text) { const out = [], re = /```[^\n`]*\n([\s\S]*?)```/g; let m; while ((m = re.exec(String(text)))) out.push({ code: m[1] }); return out; }
-async function codeAssist(env, user, raw, history, budgetMs) {
+async function codeAssist(env, user, raw, history, budgetMs, providerContext) {
   const d = codeParse(raw), notes = [], branch = String(env.CODE_PUSH_BRANCH || "main");
   if (!d.text) return { ok: false, reply: "请告诉我要写什么代码。" };
   const memRepo = d.repo || String(env.CODE_REPOS || "").split(",").map((s) => s.trim()).filter(Boolean)[0] || "";
@@ -2681,7 +2678,7 @@ async function codeAssist(env, user, raw, history, budgetMs) {
   }
   const hist = (Array.isArray(history) ? history : []).filter((m) => m && (m.role === "user" || m.role === "assistant")).map((m) => ({ role: m.role, content: textOf(m.content).slice(0, 12000) })).filter((m) => m.content);
   while (hist.length && hist[hist.length - 1].role === "user") hist.pop();   // 最后一条用户话用去掉口令后的 d.text 替代
-  const r = await codeLLM(env, [{ role: "system", content: sys }, ...hist.slice(-10), { role: "user", content: d.text }], budgetMs);
+  const r = await codeLLM(env, [{ role: "system", content: sys }, ...hist.slice(-10), { role: "user", content: d.text }], budgetMs, providerContext);
   if (!r.text) return { ok: false, reply: "❌ 代码模型都没接上：" + (r.tried.join("；") || "没有可用的 OPENROUTER_KEYS / GROQ_KEYS") };
   let pushed = false;
   if (d.push) {
@@ -3711,7 +3708,7 @@ async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, rep
     const req = String(text).replace(CODE_TRIGGER_RE, " ").replace(/^[\s,，:：、]+/, "").trim();
     return await codeProject(env, user, proj, req, history, !!o.ui, taskId, o.parent_task_id);
   }
-  return inCode ? await codeAssist(env, user, text, history, o.budgetMs) : null;
+  return inCode ? await codeAssist(env, user, text, history, o.budgetMs, { user, accountId: o.provider_account_id, model: o.provider_model, taskId, agentId: "code-assistant", fallbackAccountIds: o.fallback_account_ids }) : null;
 }
 // 前端带 stream:true → SSE 流式(每 5 秒心跳)；老前端不带 → 一整段 JSON(等待时发空格保活)
 // 需要：KV 绑定(变量名 KV)、REG_TOKEN；可选：GROQ_KEYS / OPENROUTER_KEYS / GEMINI_KEYS(逗号分隔)、AGG_URL、
@@ -3922,6 +3919,15 @@ async function providerCredentialLoad(env, user, accountId) {
     const credential = await providerCredentialOpen(env, { user, account_id: accountId, provider: record.provider }, sealed);
     return { ok: true, account: providerAccountView(record), credential };
   } catch { return { ok: false, code: "CREDENTIAL_UNAVAILABLE" }; }
+}
+async function providerAccountRouteContext(request, env, url, body) {
+  const user = await providerAccountAuthUser(request, env, url);
+  if (!user) return { ok: false, status: 401, code: "AUTH_REQUIRED" };
+  const accountId = String(body && body.provider_account_id || "").trim();
+  if (!accountId) return { ok: false, status: 403, code: "PROVIDER_ACCOUNT_REQUIRED" };
+  const loaded = await providerCredentialLoad(env, user, accountId);
+  if (!loaded.ok) return { ok: false, status: 403, code: loaded.code || "ACCOUNT_NOT_AUTHORIZED" };
+  return { ok: true, user, account: loaded.account, accountId };
 }
 async function providerAccountsEndpoint(request, env, url) {
   const user = await providerAccountAuthUser(request, env, url);
@@ -11990,13 +11996,17 @@ async function handle(request, env, ctx) {
     // ---- v99x：/api/chat —— 前端和飞书同一个脑子（同一个 runWorkChat / 同一份 WORK_SYSTEM_PROMPT / 同一张 FS_TOOLS / 同一个模型轮换）----
     if (path === "/api/chat" && request.method === "POST") {
       const b = await request.json().catch(() => ({}));
+      const routeAuth = await providerAccountRouteContext(request, env, url, b);
+      if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code, msg: "聊天模型调用必须绑定当前登录用户已验证的 ProviderAccount；未调用环境级共享密钥。" }, routeAuth.status);
+      const providerModel = String(b.provider_model || b.model || "").trim();
+      if (!providerModel) return json({ ok: false, code: "PROVIDER_MODEL_REQUIRED", msg: "请选择当前账户已验证可用的模型。" }, 400);
       const text = String(b.text == null ? (b.message || b.q || "") : b.text).trim();
       if (!text) return json({ ok: false, msg: "缺少 text" }, 400);
-      const user = await userFromReq(request, env, url, String(b.token || "")).catch(() => null);
-      const who = String(user || b.who || "web"), chat = String(b.chat || b.chat_id || ("web:" + who));
+      const user = routeAuth.user;
+      const who = String(user), chat = String(b.chat || b.chat_id || ("web:" + who));
       const pkey = fsPendKey(chat, who), tkey = fsTurnKey(chat, who);
       const selectedRepo = String(b.repo || b.project_repo || "").trim();
-      const cx = { request, env, ctx, chat, tag: "", msg: {}, openId: String(b.open_id || ""), memoryUser: user || "", providerAccountId: String(b.provider_account_id || ""), providerModel: String(b.provider_model || b.model || ""), providerFallbackAccountIds: Array.isArray(b.fallback_account_ids) ? b.fallback_account_ids.slice(0, 3) : [], taskId: String(b.task_id || ""), repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: await fsTurnGet(env, tkey), pend: await fsPendGet(env, pkey), task: await fsTaskGet(env, fsTaskKey(chat, who)), taskKey: fsTaskKey(chat, who), wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
+      const cx = { request, env, ctx, chat, tag: "", msg: {}, openId: String(b.open_id || ""), memoryUser: user || "", providerAccountId: routeAuth.accountId, providerModel, providerFallbackAccountIds: Array.isArray(b.fallback_account_ids) ? b.fallback_account_ids.slice(0, 3) : [], taskId: String(b.task_id || ("chat-" + crypto.randomUUID().replace(/-/g, ""))), repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: await fsTurnGet(env, tkey), pend: await fsPendGet(env, pkey), task: await fsTaskGet(env, fsTaskKey(chat, who)), taskKey: fsTaskKey(chat, who), wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
       const history = Array.isArray(b.history) ? b.history : [];
       let r; try { r = await runWorkChat({ env, request, ctx, text, cx, history }); } catch (e) { return json({ ok: false, msg: "聊天核心出错：" + String(e && e.message || e).slice(0, 200) }, 500); }
       if (r.awaiting && r.reply) await fsTurnSet(env, tkey, { user: text, reply: String(r.reply).slice(0, 400), at: Date.now() });
@@ -12321,6 +12331,36 @@ async function handle(request, env, ctx) {
       const raw = await request.text();
       if (raw.length > 400000) return json({ error: "请求太大", choices: [{ message: { role: "assistant", content: "❌ 请求太大" } }] }, 413);
       let b = {}; try { b = JSON.parse(raw); } catch {}
+      const routeAuth = await providerAccountRouteContext(request, env, url, b);
+      if (!routeAuth.ok) return json({ error: routeAuth.code, message: "此模型入口仅接受当前登录用户已验证的 ProviderAccount；未调用环境级共享密钥。" }, routeAuth.status);
+      if ((Array.isArray(b.tools) && b.tools.length && b.tool_choice !== "none") || String(b.provider || "") === "Dify Agent" || b.code_mode === true || b.code_mode === "true") {
+        return json({ error: "ACCOUNT_ROUTE_FEATURE_NOT_MIGRATED", message: "工具调用、Dify 与代码模式尚未完成账户感知适配；请求已拒绝，未回退到环境级共享密钥。" }, 409);
+      }
+      const selectedModel = String(b.provider_model || b.model || "").trim();
+      if (!selectedModel) return json({ error: "PROVIDER_MODEL_REQUIRED", message: "请求必须指定已验证账户可用的模型。" }, 400);
+      const accountCall = await providerAccountChat(env, routeAuth.user, routeAuth.accountId, {
+        task_id: String(b.task_id || ("openai-api-" + crypto.randomUUID().replace(/-/g, ""))),
+        agent_id: String(b.agent_id || "openai-compatible-api"),
+        model: selectedModel,
+        messages: Array.isArray(b.messages) ? b.messages : [{ role: "user", content: String(b.prompt || "") }],
+        max_output_tokens: b.max_tokens,
+        max_cost_usd: b.max_cost_usd,
+        timeout_ms: b.timeout_ms,
+        allow_fallback: b.allow_fallback === true,
+        fallback_account_ids: Array.isArray(b.fallback_account_ids) ? b.fallback_account_ids.slice(0, 3) : []
+      });
+      if (!accountCall.ok) return json({ error: accountCall.code || "PROVIDER_CALL_FAILED" }, accountCall.status || 502);
+      const completionId = "chatcmpl-" + rand(12), createdAt = Math.floor(Date.now() / 1000);
+      const completion = { id: completionId, object: "chat.completion", created: createdAt, model: selectedModel,
+        choices: [{ index: 0, message: { role: "assistant", content: accountCall.text }, finish_reason: "stop" }],
+        usage: accountCall.usage || { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+        provider: accountCall.provider, provider_account_id: routeAuth.accountId, cost_usd: accountCall.cost_usd };
+      if (b.stream === true) {
+        const payload = "data: " + JSON.stringify({ id: completionId, object: "chat.completion.chunk", created: createdAt, model: selectedModel, choices: [{ index: 0, delta: { role: "assistant", content: accountCall.text }, finish_reason: null }] }) + "\n\n" +
+          "data: " + JSON.stringify({ id: completionId, object: "chat.completion.chunk", created: createdAt, model: selectedModel, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] }) + "\n\n" + "data: [DONE]\n\n";
+        return new Response(payload, { headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache", ...CORS } });
+      }
+      return json(completion);
       const msgs = (Array.isArray(b.messages) ? b.messages : [{ role: "user", content: String(b.prompt || "") }])
         .map((m) => m && m.role === "tool" ? { role: "user", content: "【工具返回】" + (typeof m.content === "string" ? m.content : textOf(m.content)) } : m)   // v91：只有“工具都失败、退回纯文本”时才用到；正常 Function Calling 走下面的 b.messages 原样转发
         .filter((m) => m && ["system", "user", "assistant"].includes(m.role)).slice(-40);
