@@ -3765,8 +3765,15 @@ async function rpEgressFetch(env, target, options) {
   if (!egress || typeof egress.fetch !== "function") {
     throw new Error("受控外联网关 EGRESS 未配置，拒绝直接出网");
   }
+  // Enforce the outbound URL policy at the shared network boundary as well as
+  // at each caller. This prevents a future caller from bypassing URL checks.
+  let url;
+  try { url = new URL(String(target)); } catch { throw new Error("EGRESS 拒绝无效目标 URL"); }
+  if (!/^https?:$/.test(url.protocol) || url.username || url.password || rpPrivate(url.hostname)) {
+    throw new Error("EGRESS 拒绝非公开 HTTP(S) 网络目标");
+  }
   // Never delegate redirect handling to the runtime: every hop must be revalidated here.
-  return egress.fetch(target, { ...(options || {}), redirect: "manual" });
+  return egress.fetch(url.toString(), { ...(options || {}), redirect: "manual" });
 }
 
 const CODE_SEARCH_EVIDENCE_TTL = 2592000;
