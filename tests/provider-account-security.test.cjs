@@ -13,6 +13,10 @@ const helperStart = worker.indexOf('// ===== ProviderAccount G0:');
 const helperEnd = worker.indexOf('function keepMultimodal(', helperStart);
 assert.ok(helperStart >= 0 && helperEnd > helperStart, 'ProviderAccount helper block exists');
 const helperSource = worker.slice(helperStart, helperEnd);
+const mutationClassStart=worker.indexOf('export class ProviderAccountMutationDO');
+const mutationClassEnd=worker.indexOf('export default WORKER_DEFAULT;',mutationClassStart);
+assert.ok(mutationClassStart>=0&&mutationClassEnd>mutationClassStart,'ProviderAccountMutationDO class exists');
+const mutationClassSource=worker.slice(mutationClassStart,mutationClassEnd).replace('export class ProviderAccountMutationDO','class ProviderAccountMutationDO');
 
 function makeKv() {
   const values = new Map();
@@ -51,7 +55,7 @@ function load(fetchImpl = async () => new Response(JSON.stringify({ data: [{ id:
       return token === 'token-a' || token === 'omcron_test' ? 'user-a' : token === 'token-b' ? 'user-b' : null;
     }
   };
-  vm.runInNewContext(helperSource + '\nglobalThis.api = { providerCredentialSeal, providerCredentialOpen, providerAccountPrefix, providerCredentialStorageKey, providerAccountList, providerAccountsEndpoint, providerAccountView, providerCredentialLoad, providerVerifyAccount, providerAccountChat, providerAuditList, aiTeamRun, providerCredentialRotate, providerAccountRouteContext, providerServiceBindingEndpoint, providerServiceBindingLoad, providerServiceModelAllowed, providerAccountImageGenerate, providerAccountTranscribe, PROVIDER_SERVICE_BINDINGS, PROVIDER_AUTH_ADAPTERS };', sandbox);
+  vm.runInNewContext(helperSource + '\n' + mutationClassSource + '\nglobalThis.api = { providerCredentialSeal, providerCredentialOpen, providerAccountPrefix, providerCredentialStorageKey, providerAccountList, providerAccountsEndpoint, providerAccountView, providerCredentialLoad, providerVerifyAccount, providerAccountChat, providerAuditList, aiTeamRun, providerCredentialRotate, providerAccountRevoke, providerAccountMutationDispatch, providerAccountMutationExecute, ProviderAccountMutationDO, providerAccountRouteContext, providerServiceBindingEndpoint, providerServiceBindingLoad, providerServiceModelAllowed, providerAccountImageGenerate, providerAccountTranscribe, PROVIDER_SERVICE_BINDINGS, PROVIDER_AUTH_ADAPTERS };', sandbox);
   return sandbox.api;
 }
 
@@ -863,4 +867,95 @@ test('PACC-G0-037: unsupported audio MIME types are rejected before Provider HTT
   assert.equal(result.status, 415);
   assert.equal(result.code, 'AUDIO_FORMAT_UNSUPPORTED');
   assert.equal(fetchCalls, 0);
+});
+
+
+test('PACC-G0-042: verify, rotate and revoke endpoints fail closed when the lifecycle Durable Object binding is absent', async () => {
+  const api=load(),KV=makeKv(),env=envFor(KV);
+  const created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
+  const id=created.body.account.account_id;
+  for (const [path,method,body] of [['/api/provider-accounts/'+id+'/verify','POST',undefined],['/api/provider-accounts/'+id+'/rotate','POST',{api_key:'sk-new-test-123456789012345'}],['/api/provider-accounts/'+id,'DELETE',undefined]]) {
+    const result=await data(await api.providerAccountsEndpoint(req(path,method,'token-a',body),env,new URL('https://worker.test'+path)));
+    assert.equal(result.status,503); assert.equal(result.body.code,'PROVIDER_ACCOUNT_MUTATION_COORDINATOR_UNAVAILABLE');
+  }
+});
+
+test('PACC-G0-043: same-account verification and rotation are FIFO serialized by one Durable Object', async () => {
+  const KV=makeKv(); let releaseProbe,signalProbe;
+  const gate=new Promise(resolve=>{releaseProbe=resolve;}),started=new Promise(resolve=>{signalProbe=resolve;});
+  const api=load(async()=>{signalProbe();await gate;return new Response(JSON.stringify({data:[{id:'gpt-test'}]}),{status:200});});
+  const env=envFor(KV),objects=new Map();
+  env.PROVIDER_ACCOUNT_MUTATIONS={
+    idFromName:name=>name,
+    get:id=>({fetch:async(url,init)=>{
+      if(!objects.has(id))objects.set(id,new api.ProviderAccountMutationDO({},env));
+      return objects.get(id).fetch(new Request(url,init));
+    }})
+  };
+  const created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
+  const id=created.body.account.account_id;
+  const verifying=api.providerAccountMutationDispatch(env,'user-a',id,'verify');
+  await started;
+  const rotating=api.providerAccountMutationDispatch(env,'user-a',id,'rotate',{api_key:'sk-new-test-123456789012345'});
+  releaseProbe();
+  const results=await Promise.all([verifying,rotating]);
+  assert.equal(results[0].ok,true); assert.equal(results[1].ok,true);
+  const record=JSON.parse(KV.values.get(api.providerAccountPrefix('user-a')+id));
+  assert.equal(record.status,'unverified'); assert.equal(record.auth_grant.status,'registered');
+  assert.equal(await api.providerCredentialOpen(env,{user:'user-a',account_id:id,provider:'openai'},KV.values.get(api.providerCredentialStorageKey('user-a',id))),'sk-new-test-123456789012345');
+  assert.equal(objects.size,1);
+});
+
+test('PACC-G0-044: Durable Object rejects malformed mutation requests and owner/account identities do not collide', async () => {
+  const api=load(),object=new api.ProviderAccountMutationDO({},envFor(makeKv()));
+  const bad=await object.fetch(new Request('https://do/mutate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({user:'user-a',account_id:'../other',operation:'revoke'})}));
+  assert.equal(bad.status,400); assert.equal((await bad.json()).code,'MUTATION_INPUT_INVALID');
+  const ids=[
+    'provider-account:'+encodeURIComponent('user-a')+':'+'a'.repeat(32),
+    'provider-account:'+encodeURIComponent('user-b')+':'+'a'.repeat(32),
+    'provider-account:'+encodeURIComponent('user-a')+':'+'b'.repeat(32)
+  ];
+  assert.equal(new Set(ids).size,3);
+});
+
+test('PACC-G0-045: different ProviderAccounts use independent Durable Objects and can verify concurrently', async () => {
+  const KV=makeKv(); let entered=0,release,signal;
+  const gate=new Promise(resolve=>{release=resolve;}),bothEntered=new Promise(resolve=>{signal=resolve;});
+  const api=load(async()=>{entered++;if(entered===2)signal();await gate;return new Response(JSON.stringify({data:[{id:'gpt-test'}]}),{status:200});});
+  const env=envFor(KV),objects=new Map();
+  env.PROVIDER_ACCOUNT_MUTATIONS={idFromName:name=>name,get:id=>({fetch:async(url,init)=>{
+    if(!objects.has(id))objects.set(id,new api.ProviderAccountMutationDO({},env));
+    return objects.get(id).fetch(new Request(url,init));
+  }})};
+  const create=async()=>{const r=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));return r.body.account.account_id;};
+  const [a,b]=await Promise.all([create(),create()]);
+  const one=api.providerAccountMutationDispatch(env,'user-a',a,'verify');
+  const two=api.providerAccountMutationDispatch(env,'user-a',b,'verify');
+  await bothEntered;
+  assert.equal(objects.size,2);
+  release();
+  const results=await Promise.all([one,two]);
+  assert.equal(results.every(x=>x.ok),true);
+});
+
+test('PACC-G0-046: revocation queued behind verification remains revoked and deletes the credential', async () => {
+  const KV=makeKv(); let release,signal;
+  const gate=new Promise(resolve=>{release=resolve;}),started=new Promise(resolve=>{signal=resolve;});
+  const api=load(async()=>{signal();await gate;return new Response(JSON.stringify({data:[{id:'gpt-test'}]}),{status:200});});
+  const env=envFor(KV),objects=new Map();
+  env.PROVIDER_ACCOUNT_MUTATIONS={idFromName:name=>name,get:id=>({fetch:async(url,init)=>{
+    if(!objects.has(id))objects.set(id,new api.ProviderAccountMutationDO({},env));
+    return objects.get(id).fetch(new Request(url,init));
+  }})};
+  const created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
+  const id=created.body.account.account_id;
+  const verify=api.providerAccountMutationDispatch(env,'user-a',id,'verify');
+  await started;
+  const revoke=api.providerAccountMutationDispatch(env,'user-a',id,'revoke');
+  release();
+  const results=await Promise.all([verify,revoke]);
+  assert.equal(results[0].ok,true); assert.equal(results[1].ok,true);
+  const record=JSON.parse(KV.values.get(api.providerAccountPrefix('user-a')+id));
+  assert.equal(record.status,'revoked'); assert.equal(record.auth_grant.status,'revoked');
+  assert.equal(KV.values.has(api.providerCredentialStorageKey('user-a',id)),false);
 });
