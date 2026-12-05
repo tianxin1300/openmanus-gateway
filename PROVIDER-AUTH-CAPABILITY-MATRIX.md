@@ -35,15 +35,15 @@
 ## Current code contract
 
 - `GET /api/provider-accounts` exposes the non-secret `auth_capabilities` registry for the supported Providers.
-- The current ProviderAccount create path defaults to `api_key` for supported providers. OpenAI SIWC and Meta Model API have explicit pre-persistence guards: SIWC requires a user-controlled local runtime; Meta Model API remains denied until written aggregator authorization exists. Other unimplemented `auth_mode` values return `AUTH_MODE_NOT_IMPLEMENTED`.
-- PACC-G0-050/051 cover baseline capability discovery and unsupported auth-mode rejection; PACC-G0-052/053 cover OpenAI SIWC separation and remote-storage denial; PACC-G0-054/055 cover Meta capability separation and written-authorization denial.
+- The current ProviderAccount create path defaults to `api_key` for supported providers. OpenAI SIWC, Google Gemini CLI OAuth, Google Vertex AI user ADC and Meta Model API have explicit pre-persistence guards: SIWC and user ADC require user-controlled Local Runtime; Gemini CLI OAuth is prohibited for third-party tools/services; Meta Model API remains denied until written aggregator authorization exists. Other unimplemented `auth_mode` values return `AUTH_MODE_NOT_IMPLEMENTED`.
+- PACC-G0-050/051 cover baseline capability discovery and unsupported auth-mode rejection; PACC-G0-052/053 cover OpenAI SIWC separation and remote-storage denial; PACC-G0-054/055 cover Meta capability separation and written-authorization denial; PACC-G0-056/057 cover Google Gemini CLI OAuth prohibition and Vertex AI ADC Local-Runtime boundary.
 - The registry is descriptive capability discovery, not proof that a not-yet-implemented flow has passed authentication or real Provider acceptance.
 
 ## Official sources
 
 - OpenAI [API keys and service accounts](https://developers.openai.com/api/docs/guides/api-keys), [API workload identity federation](https://developers.openai.com/api/docs/guides/workload-identity-federation), [Codex workload identity federation](https://help.openai.com/en/articles/20001726-codex-workload-identity-federation).
 - Anthropic [Claude API authentication](https://platform.claude.com/docs/en/manage-claude/authentication), [Workload Identity Federation](https://platform.claude.com/docs/en/manage-claude/workload-identity-federation), [Claude Code legal and compliance](https://code.claude.com/docs/en/legal-and-compliance).
-- Google [Gemini API OAuth quickstart](https://aistudio.google.com/docs/oauth), [OAuth 2.0 web-server flow](https://developers.google.com/identity/protocols/oauth2/web-server), [Application Default Credentials](https://docs.cloud.google.com/docs/authentication/application-default-credentials).
+- Google [Gemini Developer API quickstart](https://ai.google.dev/gemini-api/docs/get-started), [Gemini CLI authentication](https://github.com/google-gemini/gemini-cli/blob/main/docs/get-started/authentication.mdx), [Gemini CLI Terms of Service](https://github.com/google-gemini/gemini-cli/blob/main/docs/resources/tos-privacy.md), [Application Default Credentials](https://cloud.google.com/docs/authentication/application-default-credentials), [gcloud ADC login](https://cloud.google.com/sdk/gcloud/reference/auth/application-default/login).
 - Dify [Model Providers](https://github.com/langgenius/dify-docs/blob/main/en/cloud/use-dify/workspace/model-providers.mdx).
 
 
