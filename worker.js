@@ -4035,7 +4035,7 @@ async function providerAccountsEndpoint(request, env, url) {
   if (!user) return json({ ok: false, code: "AUTH_REQUIRED", msg: "需要有效的登录 Bearer Token" }, 401);
   if (!env.KV) return json({ ok: false, code: "STORAGE_UNAVAILABLE", msg: "账户存储当前不可用" }, 503);
   if (request.method === "GET" && url.pathname === "/api/provider-accounts") {
-    try { return json({ ok: true, credential_mode: "user_supplied_api_key", provider_validation: "not_performed", providers: [...PROVIDER_ACCOUNT_PROVIDERS], accounts: await providerAccountList(env, user) }); }
+    try { return json({ ok: true, credential_mode: "user_supplied_api_key", provider_validation: "not_performed", providers: [...PROVIDER_ACCOUNT_PROVIDERS], auth_capabilities: PROVIDER_AUTH_CAPABILITIES, accounts: await providerAccountList(env, user) }); }
     catch { return json({ ok: false, code: "ACCOUNT_READ_FAILED", msg: "账户列表读取失败，未返回不完整结果" }, 503); }
   }
   if (request.method === "POST" && url.pathname === "/api/provider-accounts") {
@@ -4044,6 +4044,7 @@ async function providerAccountsEndpoint(request, env, url) {
     if (!body || typeof body !== "object" || Array.isArray(body)) return json({ ok: false, code: "INVALID_BODY", msg: "请求内容格式不正确" }, 400);
     if (["user_id", "owner_id", "tenant_id", "account_id", "provider_account_id", "credential_ref"].some(k => Object.prototype.hasOwnProperty.call(body, k))) return json({ ok: false, code: "IDENTITY_FIELDS_FORBIDDEN", msg: "账户归属和引用由服务端生成，不能由请求指定" }, 400);
     const provider = String(body.provider || "").trim().toLowerCase();
+    if (body.auth_mode !== undefined && body.auth_mode !== "api_key") return json({ ok: false, code: "AUTH_MODE_NOT_IMPLEMENTED", msg: "该 Provider 的此认证方式尚未实现；请勿将其视为已连接账户" }, 400);
     const apiKey = typeof body.api_key === "string" ? body.api_key.trim() : "";
     const displayName = String(body.display_name || provider).trim().slice(0, 80);
     if (!PROVIDER_ACCOUNT_PROVIDERS.has(provider)) return json({ ok: false, code: "PROVIDER_UNSUPPORTED", msg: "当前尚未开放该 Provider 的账户接入" }, 400);
@@ -4105,6 +4106,31 @@ const PROVIDER_AUTH_ADAPTERS = Object.freeze({
   deepseek: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
   mistral: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
   xai: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" }
+});
+const PROVIDER_AUTH_CAPABILITIES = Object.freeze({
+  openai: {
+    api_key: { status: "implemented", principal: "user-owned OpenAI API project key" },
+    official_account_oauth: { status: "not_available_for_general_api", note: "ChatGPT consumer sign-in is not a general OpenAI API credential flow" },
+    workload_identity_federation: { status: "official_documented_not_implemented", principal: "OpenAI API project service account" },
+    codex_workspace_federation: { status: "separate_managed_workspace_beta_not_implemented", principal: "managed ChatGPT workspace user or service account" }
+  },
+  anthropic: {
+    api_key: { status: "implemented", principal: "user-owned Claude Developer API key" },
+    claude_ai_subscription_login: { status: "prohibited_for_third_party_apps", note: "Do not collect or intermediate Claude.ai login credentials or session tokens" },
+    workload_identity_federation: { status: "official_documented_not_implemented", principal: "Anthropic organization service account" },
+    app_attest: { status: "native_ios_macos_only_not_implemented" }
+  },
+  google: {
+    api_key: { status: "implemented", principal: "user-owned Gemini API key" },
+    gemini_api_oauth: { status: "official_documented_not_implemented", protocol: "OAuth 2.0 authorization code with offline refresh", principal: "Google user plus Google Cloud project", note: "Not a Google AI Studio consumer subscription entitlement" },
+    vertex_ai_adc: { status: "official_documented_not_implemented", principal: "Google Cloud IAM user or service account", note: "Separate Vertex AI API surface and billing/project permissions" }
+  },
+  openrouter: { api_key: { status: "implemented" }, official_account_oauth: { status: "not_verified_disabled" } },
+  groq: { api_key: { status: "implemented" }, official_account_oauth: { status: "not_verified_disabled" } },
+  nvidia: { api_key: { status: "implemented" }, official_account_oauth: { status: "not_verified_disabled" } },
+  deepseek: { api_key: { status: "implemented" }, official_account_oauth: { status: "not_verified_disabled" } },
+  mistral: { api_key: { status: "implemented" }, official_account_oauth: { status: "not_verified_disabled" } },
+  xai: { api_key: { status: "implemented" }, official_account_oauth: { status: "not_verified_disabled" } }
 });
 const PROVIDER_MODEL_ENDPOINTS = {
   openai:{base:"https://api.openai.com/v1",kind:"openai"}, openrouter:{base:"https://openrouter.ai/api/v1",kind:"openai"},
