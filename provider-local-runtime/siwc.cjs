@@ -81,7 +81,8 @@ async function startSiwcAuthorization({ hostId, agentName = 'OpenManus Gateway',
   }
   const isNew = !account;
   if (account && (!/^oaiapp_[A-Za-z0-9_-]{8,160}$/.test(account.client_id || '') ||
-      typeof account.id_token !== 'string' || account.id_token.split('.').length !== 3 ||
+      (account.id_token && account.id_token.split('.').length !== 3) ||
+      (!account.id_token && account.status !== 'reauth_required') ||
       account.ext_agent_host_id !== hostId)) throw fail('SIWC_EXISTING_ACCOUNT_INVALID');
 
   const state = crypto.randomBytes(32).toString('base64url');
@@ -244,12 +245,17 @@ async function exchangeSiwcAuthorizationCode({ callback, clientId, redirectUri, 
   }, 'SIWC_TOKEN_EXCHANGE_FAILED');
 }
 
-async function loadOpenAiJwks(fetchImpl) {
+async function loadOpenAiDiscovery(fetchImpl) {
   const discovery = await fetchJson(fetchImpl, DISCOVERY_ENDPOINT, { headers: { Accept: 'application/json' } }, 'SIWC_DISCOVERY_FAILED');
   if (discovery.issuer !== OPENAI_ISSUER ||
       discovery.authorization_endpoint !== AUTHORIZATION_ENDPOINT ||
       discovery.token_endpoint !== TOKEN_ENDPOINT ||
       discovery.jwks_uri !== JWKS_ENDPOINT) throw fail('SIWC_DISCOVERY_ENDPOINT_MISMATCH');
+  return discovery;
+}
+
+async function loadOpenAiJwks(fetchImpl) {
+  await loadOpenAiDiscovery(fetchImpl);
   const jwks = await fetchJson(fetchImpl, JWKS_ENDPOINT, { headers: { Accept: 'application/json' } }, 'SIWC_JWKS_FAILED');
   if (!jwks || !Array.isArray(jwks.keys) || jwks.keys.length > 100) throw fail('SIWC_JWKS_INVALID');
   return jwks.keys;
@@ -315,7 +321,7 @@ async function completeSiwcAuthorization({ pending, vault, existingAccountId = n
   if (pending.planUsage && (!hasPlan || typeof tokenSet.refresh_token !== 'string' || tokenSet.refresh_token.length < 16)) {
     throw fail('SIWC_PLAN_USAGE_NOT_GRANTED');
   }
-  const prior = existingAccountId ? vault.get(existingAccountId, { allowExpired: true }) : null;
+  const prior = existingAccountId ? vault.get(existingAccountId, { allowExpired: true, allowDisconnected: true }) : null;
   if (existingAccountId && !prior) throw fail('SIWC_SELECTED_ACCOUNT_NOT_FOUND');
   if (prior && (prior.subject !== claims.sub || prior.client_id !== callback.clientId ||
       prior.ext_agent_host_id !== pending.hostId)) throw fail('SIWC_ACCOUNT_IDENTITY_MISMATCH');
@@ -610,6 +616,100 @@ async function runSiwcResponses({ vault, accountId, request, fetchImpl = globalT
   return consumeSiwcResponsesStream(response, { requestId, onEvent });
 }
 
+
+
+async function revokeSiwcCredential({
+  vault, accountId, fetchImpl = globalThis.fetch,
+  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
+  attempts = 3
+}) {
+  if (!vault || typeof vault.get !== 'function' || typeof vault.clearTokens !== 'function') {
+    throw fail('SIWC_REVOCATION_INPUT_INVALID');
+  }
+  if (!Number.isInteger(attempts) || attempts < 1 || attempts > 5) throw fail('SIWC_REVOCATION_ATTEMPTS_INVALID');
+  const current = vault.get(accountId, { allowExpired: true, allowDisconnected: true });
+  if (!current) throw fail('SIWC_ACCOUNT_NOT_FOUND');
+
+  let confirmed = false;
+  let remoteStatus = null;
+  let remoteCode = 'SIWC_REMOTE_REVOCATION_UNCONFIRMED';
+
+  if (current.refresh_token) {
+    let discovery = null;
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      try {
+        discovery = await loadOpenAiDiscovery(fetchImpl);
+        break;
+      } catch (error) {
+        remoteCode = error.code || remoteCode;
+        if (attempt + 1 < attempts && (error.code && error.code.endsWith('_NETWORK') || error.status >= 500)) {
+          await sleep(Math.min(1000, 100 * (2 ** attempt)));
+          continue;
+        }
+        break;
+      }
+    }
+
+    if (discovery && typeof discovery.revocation_endpoint === 'string') {
+      let endpoint;
+      try { endpoint = new URL(discovery.revocation_endpoint); } catch { endpoint = null; }
+      if (!endpoint || endpoint.protocol !== 'https:' || endpoint.hostname !== 'auth.openai.com' ||
+          endpoint.username || endpoint.password || endpoint.hash || endpoint.search) {
+        remoteCode = 'SIWC_REVOCATION_ENDPOINT_INVALID';
+      } else {
+        const form = new URLSearchParams({
+          token: current.refresh_token,
+          token_type_hint: 'refresh_token',
+          client_id: current.client_id
+        });
+        for (let attempt = 0; attempt < attempts; attempt++) {
+          let response;
+          try {
+            response = await fetchImpl(endpoint.toString(), {
+              method: 'POST',
+              headers: { 'Accept': 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
+              body: form.toString(),
+              redirect: 'error'
+            });
+          } catch {
+            remoteCode = 'SIWC_REVOCATION_NETWORK';
+            if (attempt + 1 < attempts) {
+              await sleep(Math.min(1000, 100 * (2 ** attempt)));
+              continue;
+            }
+            break;
+          }
+          remoteStatus = response && response.status;
+          if (response && response.status === 200) {
+            confirmed = true;
+            remoteCode = null;
+            break;
+          }
+          remoteCode = 'SIWC_REMOTE_REVOCATION_UNCONFIRMED';
+          if (response && response.status >= 500 && attempt + 1 < attempts) {
+            await sleep(Math.min(1000, 100 * (2 ** attempt)));
+            continue;
+          }
+          break;
+        }
+      }
+    } else if (discovery) {
+      remoteCode = 'SIWC_REVOCATION_ENDPOINT_MISSING';
+    }
+  } else {
+    remoteCode = 'SIWC_REFRESH_TOKEN_NOT_AVAILABLE';
+  }
+
+  const cleared = await vault.clearTokens(accountId);
+  if (!cleared) throw fail('SIWC_LOCAL_SIGNOUT_FAILED');
+  return {
+    remote_revocation_confirmed: confirmed,
+    local_tokens_cleared: true,
+    remote_status: remoteStatus,
+    code: remoteCode
+  };
+}
+
 module.exports = {
   OPENAI_ISSUER,
   AUTHORIZATION_ENDPOINT,
@@ -625,6 +725,7 @@ module.exports = {
   exchangeSiwcAuthorizationCode,
   verifySiwcIdToken,
   completeSiwcAuthorization,
+  revokeSiwcCredential,
   refreshSiwcCredential,
   listSiwcModels,
   buildSiwcResponsesBody,
