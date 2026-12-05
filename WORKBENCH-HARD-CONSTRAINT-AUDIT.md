@@ -1722,7 +1722,7 @@ Verified test-log examples from the exact test run:
 - EGRESS-026: tenant policy adapter creates distinct tenant-specific contexts and defaults to deny when provider is absent.
 - EGRESS-027: actual authenticated Worker `POST /api/fetch` route returns HTTP 403 for tenant A's token targeting tenant B's domain and emits the tenant-isolation log.
 - Exact source/test SHA: `3bc6e42f666f965a7ee83fafb01eac794b5113d9`.
-- Actions Run [47544981854](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47544981854): L1 **911/911 PASS**, L2 **124/124 PASS**; L3 GitHub lifecycle E2E was still running when this record was written; L4 skipped by impact scope. The three egress outcomes and the tenant-isolation outcome above were emitted as `WORKER_EGRESS_LOG_EVIDENCE` lines.
+- Actions Run [47544981854](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47544981854): L1 **911/911 PASS**, L2 **124/124 PASS**; L3 GitHub lifecycle E2E **PASS**; L4 skipped by impact scope. The complete test-project run concluded success. The three egress outcomes and the tenant-isolation outcome above were emitted as `WORKER_EGRESS_LOG_EVIDENCE` lines.
 - These are controlled test-double/Worker test-harness results, **not live Cloudflare Worker outbound logs**. No production EGRESS binding is configured, so the real adapter's connection-time pinning of `resolvedAddresses` remains unverified.
 
 ### Explicit boundaries and safety state
