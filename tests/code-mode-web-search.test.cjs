@@ -16,13 +16,13 @@ function loadSearch(stubs = {}) {
     URL, Date, String, Number, Math, JSON, Promise, Set, Map, TextDecoder,
     codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '',
     codeRepoOk: stubs.codeRepoOk || (() => true),
-    runConnectors: stubs.runConnectors || (async () => ({ results: [{ id: 'searchpool', name: 'Search Pool', items: [{ title: 'Source title', url: 'https://source.example.test/article', extra: 'snippet', src: 'Tavily', published_at: '2026-11-30T10:00:00Z' }] }] })),
+    runConnectors: stubs.runConnectors || (async () => ({ results: [{ id: 'searchpool', name: 'Search Pool', items: [{ title: 'Source title', url: 'https://source.example.com/article', extra: 'snippet', src: 'Tavily', published_at: '2026-11-30T10:00:00Z' }] }] })),
     rpPrivate: stubs.rpPrivate || (host => String(host).includes('localhost') || String(host).includes('127.0.0.1')),
     rpHtml: stubs.rpHtml || (raw => ({ title: 'Source title', desc: '', body: String(raw) })),
     T: () => undefined,
     rand: () => 'abc123',
     fetch: stubs.fetch || (async () => { globalFetchCalls++; throw new Error('global fetch must not be used for arbitrary source URLs'); }),
-    env: { EGRESS: stubs.noEgress ? undefined : { fetch: async (...args) => {
+    env: { EGRESS_ALLOWED_DOMAINS: "example.com", EGRESS: stubs.noEgress ? undefined : { resolve: async () => ["93.184.216.34"], fetch: async (...args) => {
       egressFetchCalls++;
       if (stubs.egressFetch) return stubs.egressFetch(...args);
       const bytes = new TextEncoder().encode('Original source text. '.repeat(12));
@@ -38,7 +38,7 @@ function loadSearch(stubs = {}) {
 
 test('SEARCH-CODE-01: Code Mode search uses only the existing Search Pool and persists evidence in user/repo/task-scoped KV', async () => {
   const calls = [];
-  const loaded = loadSearch({ runConnectors: async (ids, query) => { calls.push({ ids, query }); return { results: [{ id: 'searchpool', name: 'Search Pool', items: [{ title: 'Source title', url: 'https://source.example.test/article', src: 'Tavily', published_at: '2026-11-30T10:00:00Z' }] }] }; } });
+  const loaded = loadSearch({ runConnectors: async (ids, query) => { calls.push({ ids, query }); return { results: [{ id: 'searchpool', name: 'Search Pool', items: [{ title: 'Source title', url: 'https://source.example.com/article', src: 'Tavily', published_at: '2026-11-30T10:00:00Z' }] }] }; } });
   const result = await loaded.api.codeSearchEvidence(loaded.env, 'user-1', 'owner/repo', 'task-12345678', 'external fact');
   assert.equal(result.ok, true);
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [{ ids: ['searchpool'], query: 'external fact' }]);
@@ -55,7 +55,7 @@ test('SEARCH-CODE-01: Code Mode search uses only the existing Search Pool and pe
 test('SEARCH-CODE-02: search evidence rejects private redirect targets and does not follow them', async () => {
   const calls = [];
   const loaded = loadSearch({ egressFetch: async (url, options) => { calls.push({ url: String(url), redirect: options.redirect }); return { ok: false, status: 302, headers: { get: () => 'http://127.0.0.1/admin' }, async text() { return ''; } }; } });
-  const result = await loaded.api.codeSearchReadSource('https://source.example.test/redirect', loaded.env);
+  const result = await loaded.api.codeSearchReadSource('https://source.example.com/redirect', loaded.env);
   assert.equal(result, null);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].redirect, 'manual');
@@ -65,10 +65,10 @@ test('SEARCH-CODE-02: search evidence rejects private redirect targets and does 
 
 test('SEARCH-CODE-03: search usage audit requires a cited source URL and stays private', async () => {
   const loaded = loadSearch();
-  const evidence = { evidence_id: 'ws-one', items: [{ id: 'r01', title: 'Source title', url: 'https://source.example.test/article', time: '2026-11-30T10:00:00Z' }] };
+  const evidence = { evidence_id: 'ws-one', items: [{ id: 'r01', title: 'Source title', url: 'https://source.example.com/article', time: '2026-11-30T10:00:00Z' }] };
   const rejected = await loaded.api.codeSearchRecordUsage(loaded.env, 'user-1', 'owner/repo', 'task-12345678', [evidence], 'No citation');
   assert.equal(rejected.ok, false);
-  const accepted = await loaded.api.codeSearchRecordUsage(loaded.env, 'user-1', 'owner/repo', 'task-12345678', [evidence], 'This uses https://source.example.test/article');
+  const accepted = await loaded.api.codeSearchRecordUsage(loaded.env, 'user-1', 'owner/repo', 'task-12345678', [evidence], 'This uses https://source.example.com/article');
   assert.equal(accepted.ok, true);
   assert.match(accepted.citations, /Source title/);
   assert.equal(loaded.writes.length, 2);
