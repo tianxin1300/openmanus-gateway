@@ -399,3 +399,39 @@ test('PACC-G1-009: account-selected chat path refuses tool/Dify bypass before en
 test('PACC-G1-010: ProviderAccount runtime helper block compiles as JavaScript before behavior tests', () => {
   assert.doesNotThrow(() => new vm.Script(helperSource));
 });
+
+
+test('PACC-G0-019: account create audit failure rolls back both metadata and encrypted credential', async () => {
+  const api=load(),KV=makeKv(),env=envFor(KV);
+  KV.fail.put=key=>key.startsWith('provider-audit:');
+  const result=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(result.status,503);assert.equal(result.body.code,'ACCOUNT_AUDIT_PERSIST_FAILED');
+  assert.equal([...KV.values.keys()].some(k=>k.startsWith('provider-account:')),false);
+  assert.equal([...KV.values.keys()].some(k=>k.startsWith('provider-credential:')),false);
+});
+test('PACC-G0-020: revocation audit failure leaves account revoked and credential unusable', async () => {
+  const api=load(),KV=makeKv(),env=envFor(KV);
+  const c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
+  const id=c.body.account.account_id;KV.fail.put=key=>key.startsWith('provider-audit:');
+  const result=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts/'+id,'DELETE','token-a'),env,new URL('https://worker.test/api/provider-accounts/'+id)));
+  assert.equal(result.status,503);assert.equal(result.body.code,'REVOCATION_AUDIT_PERSIST_FAILED');
+  const raw=JSON.parse(KV.values.get(api.providerAccountPrefix('user-a')+id));assert.equal(raw.status,'revoked');
+  assert.equal(KV.values.has(api.providerCredentialStorageKey('user-a',id)),true);
+  assert.equal((await api.providerCredentialLoad(env,'user-a',id)).ok,false);
+});
+test('PACC-G0-021: rotation intent audit failure prevents replacing existing credential', async () => {
+  const api=load(),KV=makeKv(),env=envFor(KV);
+  const c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
+  const id=c.body.account.account_id,old=KV.values.get(api.providerCredentialStorageKey('user-a',id));
+  KV.fail.put=key=>key.startsWith('provider-audit:');
+  const result=await api.providerCredentialRotate(env,'user-a',id,{api_key:'sk-new-test-123456789012345'});
+  assert.equal(result.code,'ROTATION_AUDIT_UNAVAILABLE');
+  assert.equal(KV.values.get(api.providerCredentialStorageKey('user-a',id)),old);
+});
+test('PACC-G1-011: model dispatch is blocked when the intent audit store is unavailable', async () => {
+  let calls=0;const api=load(async(url,init)=>{if(!init.method||init.method==='GET')return new Response(JSON.stringify({data:[{id:'m'}]}),{status:200});calls++;return new Response(JSON.stringify({choices:[{message:{content:'ok'}}]}),{status:200});});
+  const KV=makeKv(),env=envFor(KV),c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts'))),id=c.body.account.account_id;
+  await api.providerVerifyAccount(env,'user-a',id);KV.fail.put=key=>key.startsWith('provider-audit:');
+  const result=await api.providerAccountChat(env,'user-a',id,{task_id:'audit-fail',agent_id:'planner',model:'m',messages:[{role:'user',content:'hello'}]});
+  assert.equal(result.code,'MODEL_AUDIT_UNAVAILABLE');assert.equal(calls,1);
+});
