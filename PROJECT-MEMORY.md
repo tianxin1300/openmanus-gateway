@@ -477,3 +477,13 @@ Provider authentication must be capability-driven, not a universal OAuth assumpt
 Source-checked facts: Google Gemini Developer API has an official OAuth authorization-code path, but it is not implemented in this code slice and is project/API authorization rather than a Google AI Studio subscription entitlement. OpenAI API WIF maps to a project service account; Codex WIF is a separate managed ChatGPT workspace path. Anthropic WIF maps to an organization service account; third-party Claude.ai login/session collection or intermediation is prohibited. Other Provider OAuth modes remain disabled until their official support is verified. Full matrix: [PROVIDER-AUTH-CAPABILITY-MATRIX.md](./PROVIDER-AUTH-CAPABILITY-MATRIX.md).
 
 Evidence: code/test SHA `a91bd9277a8f04a7ce0c15516805d693bca74cd1`; Run [47570846792](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47570846792), L1 905/905 PASS, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED. No OAuth flow or live Provider credential was exercised; G0 remains OPEN.
+
+
+## 2026-12-06 — OpenAI official ChatGPT account path (SIWC)
+
+OpenAI ChatGPT is explicitly included in the Provider account capability map. Distinguish:
+- API Platform API Key / API WIF / Codex workspace federation;
+- SIWC identity-only OIDC consent (`openid profile email`);
+- optional ChatGPT Plan Usage consent for eligible Responses API requests.
+
+SIWC identity and Plan Usage are not yet implemented in 聚合体. SIWC persistent tokens must not enter the remote Worker KV/DO ProviderAccount store; Plan Usage must execute from a user-controlled local runtime or remote runtime controlled only by that user. No quota pooling, cross-user subscription use, transfer/resale, or limit bypass. The remote API-key path remains available in parallel. See `PROVIDER-AUTH-CAPABILITY-MATRIX.md` and `PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md`.
