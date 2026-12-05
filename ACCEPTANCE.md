@@ -2592,3 +2592,13 @@ The item remains OPEN. Do not enable screenshot execution, add provider fallback
 - EGRESS-015 subsequently corrected CIDR classification to use `ipaddress.ip_network(...).is_global`, because the earlier private/reserved-only test could miss shared address space. The latest code/test validation is Run 47520951760 on `e567e1c542ddb3f5b108e8d691ee56b0d571c145`: L1 879/879, L2 124/124 and L3 PASS; L4 skipped by scope. The remote inventory run predates this diagnostic-only classification refinement and found no routes to classify.
 
 **Workbench hard-constraint item 3 remains OPEN.** Cloudflare read permissions are verified; account-side isolated VPC/Gateway DNS policy and Worker EGRESS binding are absent. Do not create or modify Cloudflare resources without explicit write authorization. Keep EGRESS fail-closed and PR #399 Draft/unmerged.
+
+
+## 2026-12-05 12:45 +08 — EGRESS-015 exact-head Cloudflare read-only recheck
+
+- Dispatched through the existing controlled Relay: PR #77 comment [7438195066](https://github.com/tianxin1300/openmanus-gateway/pull/77#issuecomment-7438195066); Relay Run [47521363704](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47521363704) completed successfully and logged GitHub API HTTP 204.
+- Target diagnostic Run [47521371596](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47521371596) completed successfully, event `workflow_dispatch`, exact branch head SHA `58c969e6dca254c5e21f2f57e906d709d1325243`.
+- All seven read surfaces again returned HTTP 200 with `success=true`. Worker VPC bindings and EGRESS binding remained absent; Gateway rules, Virtual Networks, private routes and VPC Services remained empty. The EGRESS-015 `is_global` classifier executed on the exact latest workflow revision; there were no route CIDRs to classify.
+- This reconfirms the account-side egress configuration is absent rather than unreadable. The workflow remained GET-only; no Cloudflare resource, Worker, Pages deployment or production state was changed.
+
+**Status unchanged:** Workbench hard-constraint item 3 remains OPEN pending an authorized isolated VPC/Gateway DNS policy and EGRESS binding, plus real isolated Worker runtime bypass verification. EGRESS remains fail-closed; PR #399 remains Draft/unmerged.
