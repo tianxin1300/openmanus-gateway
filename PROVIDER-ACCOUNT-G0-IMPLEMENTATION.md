@@ -35,7 +35,7 @@ For rotation, add the new key version to the keyring and change the active versi
 
 ## Targeted test coverage
 
-tests/provider-account-security.test.cjs defines PACC-G0-001 through PACC-G0-014:
+tests/provider-account-security.test.cjs defines PACC-G0-001 through PACC-G0-015:
 
 - AES-GCM round-trip, AAD ownership/provider binding, ciphertext tamper rejection.
 - Missing/malformed/weak keyring rejection and key-version rotation behavior.
