@@ -3964,6 +3964,13 @@ async function providerAccountsEndpoint(request, env, url) {
       try { await env.KV.delete(providerCredentialStorageKey(user, accountId)); } catch { cleaned = false; }
       return json({ ok: false, code: cleaned ? "ACCOUNT_PERSIST_FAILED" : "ACCOUNT_PERSIST_FAILED_CREDENTIAL_ORPHANED", msg: cleaned ? "账户保存失败；未确认保存成功" : "账户元数据保存失败且加密凭据清理失败；该孤立密文不可调用，需后续清理" }, 503);
     }
+    try { await providerAuditAppend(env, user, { event_type: "provider_account.created", account_id: accountId, provider, auth_mode: "api_key", grant_status: "registered" }); }
+    catch {
+      let cleaned = true;
+      try { await env.KV.delete(providerAccountPrefix(user) + accountId); } catch { cleaned = false; }
+      try { await env.KV.delete(providerCredentialStorageKey(user, accountId)); } catch { cleaned = false; }
+      return json({ ok: false, code: cleaned ? "ACCOUNT_AUDIT_PERSIST_FAILED" : "ACCOUNT_AUDIT_ROLLBACK_FAILED" }, 503);
+    }
     return json({ ok: true, account: providerAccountView(record) }, 201);
   }
   const match = /^\/api\/provider-accounts\/([a-f0-9]{32})(?:\/(verify|rotate|chat\/completions))?$/.exec(url.pathname);
@@ -3981,6 +3988,8 @@ async function providerAccountsEndpoint(request, env, url) {
       const revoked = { ...record, status: "revoked", updated_at: now, auth_grant: { ...(record.auth_grant || {}), status: "revoked", revoked_at: now } };
       try { await env.KV.put(metaKey, JSON.stringify(revoked)); }
       catch { return json({ ok: false, code: "REVOCATION_PERSIST_FAILED", msg: "撤销状态未能持久化；凭据未删除" }, 503); }
+      try { await providerAuditAppend(env, user, { event_type: "provider_account.revoked", account_id: accountId, provider: record.provider, auth_mode: record.auth_mode }); }
+      catch { return json({ ok: false, code: "REVOCATION_AUDIT_PERSIST_FAILED", msg: "账户已本地撤销，但审计写入失败；凭据保留且调用仍被拒绝" }, 503); }
       record = revoked;
     }
     try { await env.KV.delete(providerCredentialStorageKey(user, accountId)); }
@@ -4035,7 +4044,7 @@ async function providerVerifyAccount(env,user,id){
     const now=new Date().toISOString();
     if(record.auth_grant && record.auth_grant.expires_at && Date.parse(record.auth_grant.expires_at)<=Date.now())return{ok:false,status:403,code:"ACCOUNT_GRANT_EXPIRED"};
     const verified={...record,status:"verified",verification_status:"verified",verified_at:now,updated_at:now,
-      verified_capabilities:["models:list","chat:completions"],auth_grant:{...(record.auth_grant||{}),status:"active",activated_at:now,last_verified_at:now,scope_status:"provider_key_scope_not_introspectable",allowed_operations:["models:list","chat:completions"]}};
+      verified_capabilities:["models:list"],auth_grant:{...(record.auth_grant||{}),status:"active",activated_at:now,last_verified_at:now,scope_status:"provider_key_scope_not_introspectable",allowed_operations:["models:list","chat:completions"]}};
     const probe=await providerAuditAppend(env,user,{event_type:"provider_account.verification_probe_succeeded",account_id:id,provider:record.provider,auth_mode:record.auth_mode,capabilities:verified.verified_capabilities});
     await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(verified));
     try{await providerAuditAppend(env,user,{event_type:"provider_account.verified",account_id:id,provider:record.provider,auth_mode:record.auth_mode,grant_status:"active",capabilities:verified.verified_capabilities,probe_event_id:probe.event_id});}
@@ -4049,12 +4058,14 @@ async function providerCredentialRotate(env,user,id,input){
   const key=typeof input.api_key==="string"?input.api_key.trim():"";
   if(key.length<16||key.length>8192)return{ok:false,status:400,code:"API_KEY_INVALID"};
   let sealed;try{sealed=await providerCredentialSeal(env,{user,account_id:id,provider:record.provider},key);}catch{return{ok:false,status:503,code:"CREDENTIAL_ENCRYPTION_UNAVAILABLE"};}
-  const old=await env.KV.get(providerCredentialStorageKey(user,id));
+  let old;try{old=await env.KV.get(providerCredentialStorageKey(user,id));}catch{return{ok:false,status:503,code:"CREDENTIAL_READ_FAILED"};}
   const now=new Date().toISOString(),next={...record,status:"unverified",verification_status:"not_verified",verified_at:null,updated_at:now,
     auth_grant:{...(record.auth_grant||{}),status:"registered",rotated_at:now,last_verified_at:null}};
+  let intent;try{intent=await providerAuditAppend(env,user,{event_type:"provider_account.credential_rotation_intent",account_id:id,provider:record.provider,auth_mode:record.auth_mode});}catch{return{ok:false,status:503,code:"ROTATION_AUDIT_UNAVAILABLE"};}
   try{await env.KV.put(providerCredentialStorageKey(user,id),sealed);await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(next));}
   catch{try{if(old)await env.KV.put(providerCredentialStorageKey(user,id),old);else await env.KV.delete(providerCredentialStorageKey(user,id));}catch{return{ok:false,status:503,code:"CREDENTIAL_ROTATION_ROLLBACK_FAILED"};}return{ok:false,status:503,code:"CREDENTIAL_ROTATION_FAILED"};}
-  await providerAuditAppend(env,user,{event_type:"provider_account.credential_rotated",account_id:id,provider:record.provider,auth_mode:record.auth_mode});
+  try{await providerAuditAppend(env,user,{event_type:"provider_account.credential_rotated",account_id:id,provider:record.provider,auth_mode:record.auth_mode,intent_event_id:intent.event_id});}
+  catch{try{await env.KV.put(providerCredentialStorageKey(user,id),old);await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(record));}catch{return{ok:false,status:503,code:"CREDENTIAL_ROTATION_AUDIT_ROLLBACK_FAILED"};}return{ok:false,status:503,code:"CREDENTIAL_ROTATION_AUDIT_FAILED"};}
   return{ok:true,account:providerAccountView(next),requires_verification:true};
 }
 function providerNormalizeMessages(messages){
