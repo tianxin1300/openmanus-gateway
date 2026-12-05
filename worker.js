@@ -3778,18 +3778,17 @@ async function rpEgressFetch(env, target, options) {
   }
   const suppliedHeaders = init.headers || {};
   let headerNames;
-  if (typeof suppliedHeaders.forEach === "function") {
-    headerNames = [];
-    suppliedHeaders.forEach((_value, name) => headerNames.push(name));
-  } else if (Array.isArray(suppliedHeaders)) {
-    // HeadersInit also permits a sequence of [name, value] pairs. Inspect it
-    // explicitly; Object.keys(array) would see only numeric indexes and miss
-    // credential headers such as Authorization.
+  if (Array.isArray(suppliedHeaders)) {
+    // Arrays also expose forEach(), so recognize HeadersInit tuple sequences
+    // before the Headers-object branch or their numeric keys can mask names.
     headerNames = [];
     for (const pair of suppliedHeaders) {
       if (!Array.isArray(pair) || pair.length !== 2) throw new Error("EGRESS rejects malformed header entries");
       headerNames.push(String(pair[0]));
     }
+  } else if (typeof suppliedHeaders.forEach === "function") {
+    headerNames = [];
+    suppliedHeaders.forEach((_value, name) => headerNames.push(name));
   } else if (suppliedHeaders && typeof suppliedHeaders === "object") {
     headerNames = Object.keys(suppliedHeaders);
   } else {
