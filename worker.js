@@ -4080,7 +4080,7 @@ async function providerAccountChat(env,user,id,input){
   if(input.max_cost_usd!=null){
     const cap=Number(input.max_cost_usd);if(!Number.isFinite(cap)||cap<=0||!price)return{ok:false,status:400,code:"COST_GUARD_UNAVAILABLE",audit_event_id:intent.event_id};
     const estimate=(Math.ceil(messages.reduce((n,m)=>n+m.content.length,0)/3)*price.input+maxTokens*price.output)/1e6;
-    if(estimate>cap)return{ok:false,status:429,code:"COST_BUDGET_EXCEEDED",audit_event_id:intent.event_id};
+    if(estimate>cap){await providerAuditAppend(env,user,{event_type:"model_call.budget_rejected",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,estimated_cost_usd:Number(estimate.toFixed(8)),max_cost_usd:cap});return{ok:false,status:429,code:"COST_BUDGET_EXCEEDED",audit_event_id:intent.event_id};}
   }
   try{
     let url,body,headers=providerHeaders(loaded.account.provider,loaded.credential);
@@ -4089,7 +4089,7 @@ async function providerAccountChat(env,user,id,input){
     else{url=cfg.base+"/chat/completions";body={model,messages,max_tokens:maxTokens};}
     await providerAuditAppend(env,user,{event_type:"model_call.dispatched",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id});
     const result=await providerJson(url,{method:"POST",headers,body:JSON.stringify(body)},Number(input.timeout_ms)||20000);
-    let text="",usage=result.usage||{};
+    let text="",usage=result.usage||(cfg.kind==="google"?{prompt_tokens:result.usageMetadata?.promptTokenCount||0,completion_tokens:result.usageMetadata?.candidatesTokenCount||0}:{});
     if(cfg.kind==="anthropic")text=(result.content||[]).filter(x=>x.type==="text").map(x=>x.text).join("\n");
     else if(cfg.kind==="google")text=result.candidates?.[0]?.content?.parts?.map(x=>x.text||"").join("\n")||"";
     else text=result.choices?.[0]?.message?.content||"";
@@ -4114,7 +4114,7 @@ async function aiTeamRun(env,user,input){
   const records=[];for(const id of ids){const r=await providerOwnedRecord(env,user,id);if(!r||r.status!=="verified"||!r.auth_grant||r.auth_grant.status!=="active")return{ok:false,status:403,code:"TEAM_ACCOUNT_NOT_AUTHORIZED"};records.push(r);}
   if(new Set(records.map(r=>r.provider)).size!==3)return{ok:false,status:400,code:"TEAM_REQUIRES_THREE_PROVIDERS"};
   const task_id=crypto.randomUUID().replace(/-/g,""),start=await providerAuditAppend(env,user,{event_type:"ai_team.task.started",task_id,acceptance,roles:Object.fromEntries(names.map((n,i)=>[n,{account_id:ids[i],provider:records[i].provider}]))});
-  const call=async(role,prompt)=>providerAccountChat(env,user,ids[names.indexOf(role)],{task_id,agent_id:role,model:roles[role].model,max_output_tokens:1200,messages:[{role:"system",content:"You are the "+role+" in a bounded three-provider AI team. Follow only the task and acceptance criteria. Do not claim external tool execution."},{role:"user",content:prompt}]});
+  const call=async(role,prompt)=>providerAccountChat(env,user,ids[names.indexOf(role)],{task_id,agent_id:role,model:roles[role].model,max_output_tokens:1200,timeout_ms:8000,messages:[{role:"system",content:"You are the "+role+" in a bounded three-provider AI team. Follow only the task and acceptance criteria. Do not claim external tool execution."},{role:"user",content:prompt}]});
   const plan=await call("planner","Task:\n"+task+"\nAcceptance:\n"+acceptance+"\nProduce a numbered plan and risks.");
   if(!plan.ok){await providerAuditAppend(env,user,{event_type:"ai_team.task.stopped",task_id,stage:"planner",error_code:plan.code});return{ok:false,status:502,task_id,code:"TEAM_PLANNER_FAILED"};}
   const execution=await call("executor","Task:\n"+task+"\nAcceptance:\n"+acceptance+"\nPlanner handoff:\n"+plan.text.slice(0,8000)+"\nProduce the deliverable. No external actions.");
@@ -12321,6 +12321,7 @@ async function handle(request, env, ctx) {
           // v91：长期记忆的用户（登录用户 > AGENT_USER）+ 原生 Function Calling。Dify 的 FunctionCalling 策略会带 tools 过来：
           // 4 种 role 原样转给 Groq，Groq 回 tool_calls 就按 OpenAI 格式（content:null）回给 Dify；Groq 全部失败才退回下面原来的纯文本流程
           const lmUser = await lmUserOf(request, env, url, b.token);
+          if (b.provider_account_id && ((Array.isArray(b.tools) && b.tools.length && b.tool_choice !== "none") || String(b.provider || "") === "Dify Agent")) { const msg = "当前 ProviderAccount 路由不支持本次请求携带的 Dify/工具调用；已拒绝请求，未回退到环境级共享密钥。"; if (wantStream) { await write(sse(msg)); await write(chunk({}, "stop")); await write("data: [DONE]\\n\\n"); } else await write(JSON.stringify({ id: cid, object: "chat.completion", choices: [{ message: { role: "assistant", content: msg }, finish_reason: "stop" }] })); return; }
           if (Array.isArray(b.tools) && b.tools.length && b.tool_choice !== "none") {
             let tmsgs = toolMsgs(b.messages);
             const cognitive = await agentContextBuild(env, { user: lmUser, channel: "openai_api", includeProjectMemory: false, includePreferences: false });
