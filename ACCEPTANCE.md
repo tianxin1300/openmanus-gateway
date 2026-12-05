@@ -2021,3 +2021,28 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - **安全测试：** 正常绑定/解绑、多账户选择、无授权调用、伪造账户归属、跨用户/租户访问、撤销后调用、刷新失败、额度耗尽、fallback 绕过、账户信息泄露和审计秘密扫描。
 - **审计要求：** AG-01/03/04/05/09/10 记录账户绑定、授权生命周期、Provider/account/grant 引用、模型调用、路由原因、额度/费用归属、fallback、拒绝和撤销；绝不记录 Token/API Key/Cookie/密码/私钥。
 - **核销规则：** 本契约不改变 Workbench 十项硬约束、Workbench 14/17 项、AgentOS UCK、Audit Core 十模块/十二领域分母。只有代码、针对性测试、当前 SHA、Actions/Runtime 证据及对应独立审核均通过，才能把实现状态从 GAP_NOT_VERIFIED 推进到 VERIFIED；文档同步本身不核销代码缺口。
+
+
+
+## OpenAI 官方 ChatGPT 账户接入补充：Sign in with ChatGPT（SIWC）
+
+OpenAI ChatGPT 账户登录必须纳入聚合体 Provider 官方接入矩阵，不能因为它不是通用 OpenAI API Platform OAuth 就将其遗漏。SIWC 有两个独立授权面：
+
+- **身份登录**：OIDC + PKCE，身份 scopes 为 `openid profile email`，用于验证 ChatGPT 身份和关联聚合体本地账户；不授予 ChatGPT 对话访问，也不授予通用 API 权限。
+- **ChatGPT Plan Usage**：可选的独立 Responses API scope/consent，仅适用于符合资格的请求和用户额度；不能从身份登录或 Plus/Pro 订阅状态推断已获授权。
+
+**强制运行与凭据边界：** SIWC access/refresh token 的持久化存储必须位于用户控制的本地环境；Plan Usage 请求必须由用户本地 Runtime 或仅由该用户控制的远程 Runtime 发出。禁止把 SIWC token 写入聚合体共享 Cloudflare Worker KV/DO、禁止云端共享代理/跨用户触发、额度池化/转移/转售/分享、账号轮换规避限额。用户后台自动化需明确授权。开源/本地集成路径不自动授权收费或远程托管 SaaS；后者须先取得 OpenAI 对应批准/资格。
+
+**当前状态：** 官方 SIWC 能力已确认；聚合体身份登录和 Plan Usage 均尚未实现。现有 ProviderAccount API Key 路径继续并行，不得将 SIWC token 塞入 API Key credential store。代码整改必须由用户控制的 Local Runtime 持有 token，并通过受限任务桥接与云端 AgentOS 协作。
+
+官方依据：
+- https://developers.openai.com/siwc/quickstart
+- https://developers.openai.com/siwc/token-sharing-open-source
+- https://openai.com/policies/sign-in-with-chatgpt-terms/（2026-11-04 生效）
+
+### SIWC 独立验收状态
+
+- 认知/架构：已补充官方 ChatGPT SIWC 独立路径。
+- 代码：未实现；远程 Worker 凭据存储不得接收 SIWC token。
+- 待验：OIDC PKCE/state/nonce、ID token issuer/audience/signature/expiry、动态 client registration、用户/工作区/client 绑定、稳定 ext_agent_host_id、本地加密 token store、refresh/revoke、Responses API 本地调用、云端 AgentOS 最小任务桥、跨用户/后台触发防护和 no-pooling。
+- 托管/SaaS Plan Usage：OpenAI 资格/批准未确认前不得开放。
