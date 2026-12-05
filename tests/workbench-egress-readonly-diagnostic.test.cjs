@@ -18,6 +18,14 @@ test('EGRESS-012: Cloudflare egress verification is GET-only and cannot mutate a
   assert.doesNotMatch(workflow, /curl\s+-X\s+(?:POST|PUT|PATCH|DELETE)|wrangler\s+deploy|wrangler\s+secret\s+put/i);
   assert.match(workflow, /workers\/scripts\/.*\/settings/);
   assert.match(workflow, /gateway\/rules/);
+  assert.match(workflow, /gateway\/locations/);
+  assert.match(workflow, /gateway\/proxy_endpoints/);
+  assert.match(workflow, /GATEWAY_LOCATION_SUMMARY/);
+  assert.match(workflow, /GATEWAY_PROXY_ENDPOINT_SUMMARY/);
+  assert.match(workflow, /endpoints = location.get\("endpoints"\)/);
+  assert.match(workflow, /doh_enabled/);
+  assert.match(workflow, /ipv4_enabled/);
+  assert.match(workflow, /subdomain_present/);
   assert.match(workflow, /teamnet\/virtual_networks/);
   assert.match(workflow, /teamnet\/routes/);
   assert.match(workflow, /connectivity\/directory\/services/);
