@@ -51,7 +51,7 @@ function load(fetchImpl = async () => new Response(JSON.stringify({ data: [{ id:
       return token === 'token-a' ? 'user-a' : token === 'token-b' ? 'user-b' : null;
     }
   };
-  vm.runInNewContext(helperSource + '\nglobalThis.api = { providerCredentialSeal, providerCredentialOpen, providerAccountPrefix, providerCredentialStorageKey, providerAccountList, providerAccountsEndpoint, providerAccountView, providerCredentialLoad, providerVerifyAccount, providerAccountChat, providerAuditList, aiTeamRun, providerCredentialRotate };', sandbox);
+  vm.runInNewContext(helperSource + '\nglobalThis.api = { providerCredentialSeal, providerCredentialOpen, providerAccountPrefix, providerCredentialStorageKey, providerAccountList, providerAccountsEndpoint, providerAccountView, providerCredentialLoad, providerVerifyAccount, providerAccountChat, providerAuditList, aiTeamRun, providerCredentialRotate, providerAccountRouteContext, PROVIDER_AUTH_ADAPTERS };', sandbox);
   return sandbox.api;
 }
 
@@ -434,4 +434,41 @@ test('PACC-G1-011: model dispatch is blocked when the intent audit store is unav
   await api.providerVerifyAccount(env,'user-a',id);KV.fail.put=key=>key.startsWith('provider-audit:');
   const result=await api.providerAccountChat(env,'user-a',id,{task_id:'audit-fail',agent_id:'planner',model:'m',messages:[{role:'user',content:'hello'}]});
   assert.equal(result.code,'MODEL_AUDIT_UNAVAILABLE');assert.equal(calls,1);
+});
+
+
+test('PACC-G0-022: model route context derives identity from Bearer and requires a verified account owned by that user', async () => {
+  const api = load(async () => new Response(JSON.stringify({ data: [{ id: 'm' }] }), { status: 200 }));
+  const KV = makeKv(), env = envFor(KV);
+  const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+  const id = created.body.account.account_id;
+  assert.equal((await api.providerAccountRouteContext(req('/api/chat', 'POST', null, { provider_account_id: id }), env, new URL('https://worker.test/api/chat'), { provider_account_id: id })).code, 'AUTH_REQUIRED');
+  assert.equal((await api.providerAccountRouteContext(req('/api/chat', 'POST', 'token-a', {}), env, new URL('https://worker.test/api/chat'), {})).code, 'PROVIDER_ACCOUNT_REQUIRED');
+  assert.equal((await api.providerAccountRouteContext(req('/api/chat', 'POST', 'token-b', { provider_account_id: id }), env, new URL('https://worker.test/api/chat'), { provider_account_id: id })).ok, false);
+  assert.equal((await api.providerVerifyAccount(env, 'user-a', id)).ok, true);
+  const allowed = await api.providerAccountRouteContext(req('/api/chat', 'POST', 'token-a', { provider_account_id: id }), env, new URL('https://worker.test/api/chat'), { provider_account_id: id });
+  assert.equal(allowed.ok, true);
+  assert.equal(allowed.user, 'user-a');
+  assert.equal(allowed.accountId, id);
+});
+
+test('PACC-G0-023: provider authentication registry exposes only explicit official API-key adapters in this slice', () => {
+  const api = load();
+  const providers = ['openai', 'anthropic', 'google', 'openrouter', 'groq', 'nvidia', 'deepseek', 'mistral', 'xai'];
+  for (const provider of providers) {
+    assert.equal(api.PROVIDER_AUTH_ADAPTERS[provider].auth_mode, 'api_key');
+    assert.ok(api.PROVIDER_AUTH_ADAPTERS[provider].verification_path.startsWith('/models'));
+  }
+  assert.equal(Object.keys(api.PROVIDER_AUTH_ADAPTERS).length, providers.length);
+  assert.equal(api.PROVIDER_AUTH_ADAPTERS.anthropic.auth_header, 'x-api-key');
+  assert.equal(api.PROVIDER_AUTH_ADAPTERS.google.auth_header, 'x-goog-api-key');
+});
+
+test('PACC-G1-012: primary model routes and codeLLM reject missing user-account context instead of using shared environment keys', () => {
+  assert.match(worker, /async function codeLLM\(env, msgs, budgetMs, providerContext\)/);
+  assert.match(worker, /PROVIDER_ACCOUNT_CONTEXT_REQUIRED: legacy environment-key routing is disabled/);
+  assert.match(worker, /const routeAuth = await providerAccountRouteContext\(request, env, url, b\)/);
+  assert.match(worker, /if \(path === "\/api\/chat" && request.method === "POST"\)[\s\S]{0,800}providerAccountRouteContext/);
+  assert.match(worker, /if \(path === "\/v1\/chat\/completions" && request.method === "POST"\)[\s\S]{0,1800}providerAccountRouteContext/);
+  assert.match(worker, /未回退到环境级共享密钥/);
 });
