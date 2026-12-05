@@ -127,8 +127,14 @@ jobs:
                   if not isinstance(error, dict): continue
                   print(label + f"_ERROR_{index}_CODE=" + safe_error(error.get("code", "unknown")))
                   print(label + f"_ERROR_{index}_MESSAGE=" + safe_error(error.get("message", "unknown")))
-              if status == 403:
+              error_codes = {str(item.get("code", "")) for item in errors if isinstance(item, dict)}
+              error_messages = " ".join(str(item.get("message", "")) for item in errors if isinstance(item, dict)).lower()
+              if status == 403 and "1101" in error_codes and "feature not enabled" in error_messages:
+                  print(label + "_ACCESS=FEATURE_NOT_ENABLED")
+              elif status == 403:
                   print(label + "_ACCESS=FORBIDDEN_UNCLASSIFIED")
+              elif status == 404 and "10404" in error_codes and "no route for that uri" in error_messages:
+                  print(label + "_ACCESS=API_ROUTE_UNAVAILABLE")
               elif status == 404:
                   print(label + "_ACCESS=NOT_FOUND_OR_ENDPOINT_UNAVAILABLE")
               elif status == 401:
