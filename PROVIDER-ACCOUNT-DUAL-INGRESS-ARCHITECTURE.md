@@ -1,0 +1,90 @@
+# Provider Account 双接入架构基准
+
+- 版本：2026-12-06
+- 状态：产品/架构基准；不代表所有接入模式已经实现或验收
+- 适用范围：Provider Account、AuthGrant、Credential Store、Model Gateway、AgentOS、AI Team、Workbench 及其审计/验收文档
+
+## 1. 产品定义
+
+聚合体允许用户连接自己有权使用的不同 AI Provider 账户，并由聚合体 AgentOS 统一组织这些官方模型协作完成复杂任务。聚合体是协作与治理环境，不是模型供应商，不替用户创造 Provider 权益，也不把某一种认证方式规定为唯一入口。
+
+**官方账户授权与用户自有 API Key 是并行、可独立使用的两种账户接入方式。** 用户可以只使用其中一种，也可以在同一 Provider 下连接多个账户/凭据；是否可用由 Provider 官方协议、账户权限、凭据状态、模型能力、额度和策略共同决定。
+
+## 2. 两种并行接入方式
+
+| 接入路径 | 用户提供/完成 | 聚合体负责 | 关键边界 |
+|---|---|---|---|
+| 官方账户授权 | 在 Provider 官方授权流程中登录并同意授权；仅采用该 Provider 文档明确支持的 OAuth 或其他官方授权协议 | 完成授权回调/设备流程、state/PKCE（适用时）、令牌交换、加密存储、刷新/过期、scope 校验、撤销和账户绑定 | 不假设所有 Provider 都支持 OAuth；不得模拟网页登录、抓取 Cookie/session、复用非公开 CLI 凭据或绕过访问控制 |
+| 用户自有 API Key | 提供自己持有且有权使用的 Provider 官方 API Key | 安全录入、强制加密、账户归属、验证、轮换、撤销、调用绑定和审计 | Key 的实际权限/额度以 Provider 为准；不能仅凭保存或 models-list 成功就宣称所有模型/操作权限已验证 |
+
+两条路径不是“新 OAuth 替代旧 API Key”，也不是“API Key 是唯一正式方式”。它们是同一账户接入体系的不同认证适配器。一个用户可连接多个品牌、同品牌多个账户；不同账户的授权、凭据、额度和调用记录必须保持隔离。
+
+## 3. 统一对象模型与隔离
+
+- **Provider**：AI 品牌/服务提供方及其官方 API/授权能力目录。
+- **ProviderAccount**：一个聚合体用户绑定的某 Provider 账户。归属只能由已认证服务端身份确定，不能由请求体 user_id/tenant_id/account_id 覆盖。
+- **AuthAdapter**：Provider 专属认证适配器；负责协议流程和认证状态，不把各家差异伪装成通用 OAuth。
+- **AuthGrant**：聚合体可证明的授权记录。必须记录 grant 来源（官方 OAuth/Provider 原生授权/用户 API Key 本地授权）、scope 证据、有效期、状态、撤销时间和能力验证证据。API Key 场景下，不能伪称 Provider 已返回 OAuth grant 或已 introspect key scopes。
+- **CredentialRef**：秘密凭据在加密凭据库中的非秘密引用。Token/API Key 不得进入普通数据库、事件、日志、模型上下文或审计正文。
+- **Model / Capability**：在当前 ProviderAccount、认证路径、scope/权限、模型状态和额度约束下实际可调用的模型与操作能力。
+- **Model Gateway**：统一校验身份、账户归属、凭据有效性、模型能力、预算/额度和策略，再调用 Provider 官方接口。
+- **AgentOS**：理解任务、规划、分工、选择可用 ProviderAccount/Model、调度工具、交叉验证、修复和交付；它不替代 Provider 身份认证，也不凭空扩大账户权限。
+
+认证方式、Provider 账户、授权来源、CredentialRef、scope/权限证据、模型能力、额度与调用结果要分开建模。不同 auth_mode 的凭据不能互相冒充或静默降级；失败回退只允许在同一用户授权主体和策略明确允许的账户集合内进行。
+
+## 4. 认证方式与 Provider 能力登记
+
+推荐以显式的 Provider capability/auth registry 描述每个 Provider，而不是全局假设：
+
+- `api_key`：仅当 Provider 官方 API 文档支持该凭据方式时启用。
+- `official_account`：作为官方账户授权能力族；每个 Provider 必须进一步声明准确协议，例如 OAuth authorization code + PKCE、device authorization 或该 Provider 官方公开的其他流程。未有官方依据的协议必须标记 unsupported。
+- `unsupported`：当前没有已核实、允许实现的官方授权方式；不能通过 Cookie、网页 session、密码模拟或逆向私有协议补齐。
+- 本地 CLI / Agent Runtime 是独立执行环境或连接器能力，不自动等同于 Provider OAuth，也不能把 CLI 本地登录状态当作可远程转发的 API 授权。
+
+每个 Provider 的能力登记至少包括：官方文档链接/版本、auth method、可用 API host、scope、模型目录能力、调用协议、刷新/过期/撤销语义、计费与额度边界、服务条款限制、错误分类和测试证据。未经官方文档核实的能力不启用。
+
+## 5. 权益、订阅与计费边界
+
+- 网页订阅（例如 Plus/Pro 或其他消费级套餐）不自动等于 API 访问权限、API Key 或 API 额度。
+- 官方 OAuth 仅授予授权响应中真实包含的 scope/权限；不得推断其可调用 Provider 的全部 API。
+- API Key 使用对应 API 项目的权限、账单与额度；不能把订阅权益转换成 API 权益。
+- CLI 订阅认证、Admin API Token、服务账号密钥和普通 API Key 是不同凭据类型，不得混用。
+- 调用前后记录用户/账户、Provider、模型、auth_mode、预算估算、实际用量（如 Provider 提供）、计费归属和失败原因；不能获得的数据明确标记 unavailable，不猜测。
+
+## 6. 安全与生命周期要求
+
+1. 服务端认证身份决定用户和租户归属；任何请求体身份字段均不构成授权证据。
+2. 所有 Provider 凭据强制加密保存；缺密钥、密文损坏或未知密钥版本时 fail closed，禁止明文 fallback。
+3. OAuth state/PKCE、redirect URI、issuer/audience、token endpoint、scope、nonce（适用时）必须按 Provider 协议验证，防止 CSRF、授权码注入和账户混淆。
+4. Token refresh/rotation、API Key rotation、verify、revoke 必须有并发控制、版本/状态校验和审计；撤销后旧凭据不得继续调用。
+5. 每次模型调用必须绑定用户、ProviderAccount、CredentialRef、auth_mode、Model、任务和授权/预算决策。
+6. 禁止跨用户/租户借用账户；禁止环境级共享 Key 静默回退到用户账户路径；内部任务也必须有明确服务主体及授权范围。
+7. 审计只记录非秘密元数据和脱敏摘要，绝不记录完整 API Key、OAuth access/refresh token、密码、Cookie 或 session。
+
+## 7. 当前实现状态（不可扩大解释）
+
+- PR #721 当前切片已实现/正在实现的是显式 Provider allowlist 下的**用户自有 API Key 路径**及其 ProviderAccount 生命周期、验证能力、Model Gateway 入口绑定和 fail-closed 约束。
+- PR #721 的 API Key-only 范围描述的是该代码切片的实际实现边界，不是聚合体最终产品架构。该 PR 不代表 OAuth/官方账户授权已实现。
+- OAuth/Provider 原生账户授权的逐 Provider 官方支持矩阵、回调/设备授权流程、token refresh/revoke、scope 证据和真实 Provider 联调仍需逐项实现与验收。
+- Provider 真实凭据联调、真实账户撤销/刷新、跨 Provider 协作与 L4 iOS/iPad 验收，只有在对应证据产生后才可标记通过。
+- 历史 Cron/内部路径使用 Worker 环境级共享 Provider Key 的描述，只是既有实现记录；不得视为用户级 ProviderAccount 双接入已经完成，也不得成为用户账户路径的静默 fallback。相关入口必须按授权主体逐步迁移并独立核销。
+
+## 8. 双接入架构验收门槛
+
+- API Key 与官方账户授权分别有独立的 Provider adapter、输入校验、生命周期和负向测试。
+- 每个 Provider 只启用有官方依据的认证协议；不支持的方式明确拒绝。
+- 两种接入均通过同一 ProviderAccount owner isolation、Credential Store、Model Gateway policy、预算和审计契约。
+- 覆盖正常、过期、撤销、轮换竞态、scope 不足、模型不支持、额度耗尽、跨用户访问、伪造 user_id、错误 Provider endpoint、重放/回调 CSRF 和旧凭据复用。
+- 对 API Key 不可 introspect 的 Provider，明确记录“无法由 Provider introspect”，以最小权限和真实调用结果验证能力，不伪造 scope 证据。
+- 两种认证方式都必须通过至少一个真实 Provider 流程验收；Mock 测试不能代替真实认证/调用验收。
+- AgentOS 必须能在用户明确授权的账户集合内调度不同品牌模型，且保留模型选择理由、授权决策、调用证据、交叉验证和交付记录。
+
+## 9. 相关权威记录
+
+- [产品愿景](./PRODUCT-VISION.md)
+- [核心能力架构](./CORE-CAPABILITY-ARCHITECTURE.md)
+- [G0 实现与状态](./PROVIDER-ACCOUNT-G0-IMPLEMENTATION.md)
+- [架构缺口台账](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md)
+- [项目记忆](./PROJECT-MEMORY.md)
+- [验收账本](./ACCEPTANCE.md)
+- [开发链路交接](./DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md)
