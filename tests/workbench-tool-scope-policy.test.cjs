@@ -247,6 +247,8 @@ test('TSP-028: read-page follows only validated public redirects through Gateway
     rpPrivate: host => host === '127.0.0.1' || host === 'localhost',
     rpHtml: raw => ({ title: 'Public page', desc: '', body: raw }),
     rpEgressFetch: async (env, url, options) => env.EGRESS.fetch(url, options),
+    rpReadLimitedText: async response => response.text(),
+    rpHasCredentialQuery: () => false,
     T: () => null
   };
   vm.runInNewContext(source + '\n' + 'globalThis.readPage = readPage;', sandbox);
