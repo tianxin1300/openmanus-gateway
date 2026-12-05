@@ -149,6 +149,6 @@ test("LRV-008: unsupported browser cookies and arbitrary session state cannot be
 
 test("LRV-009: vault derives owner from a trusted local principal and rejects caller-supplied owner IDs", async (t) => {
   const { vault } = await fixture(t);
-  await assert.rejects(vault.get({ principal: { authenticated: true, ownerId: "user-a" }, provider: "openai", grantId: "grant" }), { code: "VAULT_OWNER_FIELD_FORBIDDEN" });
+  await assert.rejects(vault.get({ ownerId: "user-a", provider: "openai", grantId: "grant" }), { code: "VAULT_OWNER_FIELD_FORBIDDEN" });
   await assert.rejects(vault.get({ principal: { ownerId: "user-a" }, provider: "openai", grantId: "grant" }), { code: "VAULT_PRINCIPAL_UNAUTHORIZED" });
 });
