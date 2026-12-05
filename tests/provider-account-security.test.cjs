@@ -485,7 +485,7 @@ test('PACC-G0-022: model route context derives identity from Bearer and requires
 
 test('PACC-G0-023: provider authentication registry exposes only explicit official API-key adapters in this slice', () => {
   const api = load();
-  const providers = ['openai', 'anthropic', 'google', 'openrouter', 'groq', 'nvidia', 'deepseek', 'mistral', 'xai'];
+  const providers = ['openai', 'anthropic', 'google', 'openrouter', 'groq', 'nvidia', 'deepseek', 'mistral', 'xai', 'cerebras'];
   for (const provider of providers) {
     assert.equal(api.PROVIDER_AUTH_ADAPTERS[provider].auth_mode, 'api_key');
     assert.ok(api.PROVIDER_AUTH_ADAPTERS[provider].verification_path.startsWith('/models'));
@@ -493,6 +493,7 @@ test('PACC-G0-023: provider authentication registry exposes only explicit offici
   assert.equal(Object.keys(api.PROVIDER_AUTH_ADAPTERS).length, providers.length);
   assert.equal(api.PROVIDER_AUTH_ADAPTERS.anthropic.auth_header, 'x-api-key');
   assert.equal(api.PROVIDER_AUTH_ADAPTERS.google.auth_header, 'x-goog-api-key');
+  assert.equal(api.PROVIDER_AUTH_ADAPTERS.cerebras.auth_header, 'Authorization');
 });
 
 test('PACC-G1-012: primary model routes and codeLLM reject missing user-account context instead of using shared environment keys', () => {
@@ -1113,6 +1114,55 @@ test('PACC-G0-057: Google Vertex AI user ADC is rejected by cloud ProviderAccoun
   assert.equal((await api.providerAccountList(env,'user-a')).length,0);
   assert.equal([...KV.values.keys()].some(key=>key.startsWith('provider-credential:v1:user-a:')),false);
   assert.equal([...KV.values.keys()].some(key=>key.startsWith('provider-account:v1:user-a:')),false);
+});
+
+test('PACC-G0-058: Cerebras BYOK account verifies models and invokes the official OpenAI-compatible endpoint', async () => {
+  const calls=[];
+  const api=load(async(url,init)=>{
+    calls.push({url:String(url),method:init.method,headers:init.headers,body:init.body?JSON.parse(init.body):null});
+    if(init.method==='GET')return new Response(JSON.stringify({object:'list',data:[{id:'zai-glm-4.7'},{id:'gpt-oss-120b'}]}),{status:200});
+    return new Response(JSON.stringify({choices:[{message:{content:'Cerebras model response'}}],usage:{prompt_tokens:12,completion_tokens:18}}),{status:200});
+  });
+  const KV=makeKv(),env=envFor(KV,{PROVIDER_MODEL_PRICING_JSON:JSON.stringify({'zai-glm-4.7':{input_per_million:1,output_per_million:2}})});
+  attachMutationCoordinator(api,env);
+  const secret='csk_live_owner_scoped_secret_123456';
+  const created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'cerebras',display_name:'My Cerebras',api_key:secret}),env,new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(created.status,201);
+  assert.equal(created.body.account.provider,'cerebras');
+  assert.equal(created.body.account.auth_mode,'api_key');
+  assert.equal(JSON.stringify(created.body).includes(secret),false);
+  const id=created.body.account.account_id;
+  const stored=KV.values.get(api.providerCredentialStorageKey('user-a',id));
+  assert.match(stored,/^pcred:v1:k1:/);
+  assert.equal(stored.includes(secret),false);
+  const verified=await api.providerVerifyAccount(env,'user-a',id);
+  assert.equal(verified.ok,true);
+  assert.deepEqual(Array.from(verified.models),['zai-glm-4.7','gpt-oss-120b']);
+  assert.equal(calls[0].url,'https://api.cerebras.ai/v1/models');
+  assert.equal(calls[0].headers.Authorization,'Bearer '+secret);
+  const result=await api.providerAccountChat(env,'user-a',id,{task_id:'cerebras-task',agent_id:'planner',model:'zai-glm-4.7',messages:[{role:'user',content:'hello'}],max_output_tokens:128,max_cost_usd:0.01});
+  assert.equal(result.ok,true);
+  assert.equal(result.provider,'cerebras');
+  assert.equal(result.text,'Cerebras model response');
+  assert.equal(calls[1].url,'https://api.cerebras.ai/v1/chat/completions');
+  assert.equal(calls[1].headers.Authorization,'Bearer '+secret);
+  assert.equal(calls[1].body.model,'zai-glm-4.7');
+  assert.equal((await api.providerAuditList(env,'user-a')).some(e=>e.event_type==='model_call.completed'&&e.provider==='cerebras'),true);
+});
+
+test('PACC-G0-059: Cerebras account credentials remain owner-scoped and cross-user model calls are denied', async () => {
+  let calls=0;
+  const api=load(async(url,init)=>{calls++;return new Response(JSON.stringify({object:'list',data:[{id:'zai-glm-4.7'}]}),{status:200});});
+  const KV=makeKv(),env=envFor(KV);
+  const created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'cerebras',api_key:'csk_test_owner_key_123456789'}),env,new URL('https://worker.test/api/provider-accounts')));
+  const id=created.body.account.account_id;
+  assert.equal((await api.providerVerifyAccount(env,'user-a',id)).ok,true);
+  const before=calls;
+  const denied=await api.providerAccountChat(env,'user-b',id,{task_id:'cross-user',agent_id:'executor',model:'zai-glm-4.7',messages:[{role:'user',content:'hello'}]});
+  assert.equal(denied.ok,false);
+  assert.equal(denied.code,'ACCOUNT_NOT_FOUND');
+  assert.equal(calls,before,'cross-user access must not issue another Provider request');
+  assert.equal((await api.providerAccountList(env,'user-b')).length,0);
 });
 
 test('PACC-G0-052: OpenAI SIWC identity and ChatGPT plan usage are distinct official capabilities', async () => {
