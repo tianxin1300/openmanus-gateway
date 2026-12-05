@@ -32,8 +32,8 @@ test('Cron 令牌不能读取其他服务绑定、修改绑定或访问工具接
   const start = worker.indexOf('async function userFromReq(request, env, url, bodyToken) {');
   const end = worker.indexOf('async function feishuAdminAuth(', start);
   const source = worker.slice(start, end);
-  const sandbox = { AG_RE: /^\\/api\\/(agent\\/(tool|cron)\\/|translate$|places\\/(nearby|route|suggest|where)$)/, sha256Hex: async value => 'hash:' + value };
-  vm.runInNewContext(source + '\\nglobalThis.resolveUser = userFromReq;', sandbox);
+  const sandbox = { AG_RE: /^\/api\/(agent\/(tool|cron)\/|translate$|places\/(nearby|route|suggest|where)$)/, sha256Hex: async value => 'hash:' + value };
+  vm.runInNewContext(source + '\nglobalThis.resolveUser = userFromReq;', sandbox);
   const env = { AGENT_TOOL_KEY: 'service-secret', AGENT_USER: 'agent-owner', KV: { get: async key => key === 'automation_token:hash:omcron_test_token' ? 'cron-owner' : null } };
   const resolve = (method, path) => sandbox.resolveUser(new Request('https://gateway.test' + path, { method, headers: { Authorization: 'Bearer omcron_test_token' }, body: method === 'POST' ? '{}' : undefined }), env, new URL('https://gateway.test' + path), '');
   assert.equal(await resolve('GET', '/api/provider-account-bindings/cron_issue_agent'), 'cron-owner');
