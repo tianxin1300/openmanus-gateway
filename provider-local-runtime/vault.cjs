@@ -340,6 +340,20 @@ class ProviderLocalVault {
       }), 'utf8');
       await handle.sync();
       await this.reload();
+      if (!this.document.host_id) {
+        this.document.host_id = 'urn:uuid:' + crypto.randomUUID();
+        await this.persist();
+      }
+      const ownerBytes = Buffer.from(JSON.stringify({
+        pid: process.pid,
+        host_id: this.document.host_id,
+        host_name: os.hostname(),
+        token: lockToken,
+        created_at: new Date().toISOString()
+      }), 'utf8');
+      await handle.truncate(0);
+      await handle.write(ownerBytes, 0, ownerBytes.length, 0);
+      await handle.sync();
       return await operation();
     } finally {
       this.activeLock = false;
