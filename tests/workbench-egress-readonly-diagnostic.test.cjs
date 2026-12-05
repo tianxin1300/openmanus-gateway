@@ -40,3 +40,12 @@ test('EGRESS-015: Cloudflare route diagnostics classify every non-global CIDR, i
   assert.match(workflow, /"non_global": non_global/);
   assert.doesNotMatch(workflow, /private_or_reserved|parsed\.is_private\s+or\s+parsed\.is_loopback/);
 });
+
+test('EGRESS-019: Gateway configuration diagnostics read TLS settings from the Cloudflare settings envelope', () => {
+  assert.match(workflow, /config_result = results\["GATEWAY_CONFIGURATION"\]\[1\]/);
+  assert.match(workflow, /config = config_result\.get\("settings"\)/);
+  assert.match(workflow, /tls = config\.get\("tls_decrypt"\)/);
+  assert.match(workflow, /GATEWAY_TLS_DECRYPT_ENABLED/);
+  assert.match(workflow, /GATEWAY_TLS_CERTIFICATE_CONFIGURED/);
+  assert.match(workflow, /GATEWAY_INSPECTION_MODE/);
+});
