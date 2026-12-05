@@ -244,3 +244,17 @@ Official sources:
 
 - **Code guard:** `provider=meta, auth_mode=meta_model_api` returns `PROVIDER_TERMS_REQUIRE_WRITTEN_AUTHORIZATION` (403) before any ProviderAccount or credential write. Existing API-key paths for other providers remain unchanged.
 - **Tests:** PACC-G0-054/055 cover capability separation and fail-closed persistence rejection.
+
+
+### Verification evidence — OpenAI SIWC and Meta guard slice (2026-12-06)
+
+- Tested source commit: `a5efbc42b8c26ee308c2c317fd5455401ec0fa25`.
+- GitHub Actions run: [47573129948](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47573129948) — overall SUCCESS.
+- L1: **910/910 PASS**, 0 failures. This includes PACC-G0-052/053 (OpenAI SIWC distinction and no remote credential persistence) and PACC-G0-054/055 (Meta product distinction and written-authorization deny-before-write).
+- L2: NOT REQUIRED by the impact planner.
+- L3: PASS (GitHub lifecycle and Workbench merge-transaction API E2E).
+- L4: SKIPPED by change-impact selection; no browser/device/preview acceptance is claimed.
+- Installation-freeze status job: SUCCESS; no dependency installation was attempted.
+- Current branch head is `52448ad92ad7dc29479026ee250b5d511cacf5b4`; commits after the tested SHA only corrected/extended provider-matrix documentation, not worker.js or tests. Therefore code/test evidence applies to the tested source SHA; latest docs head itself has not received a separate Actions run.
+- PR #721 remains Draft and based on `feat/provider-account-g0-20261206`; no merge to main or production deployment occurred.
+- SIWC OIDC/local runtime and Meta API integration are still NOT IMPLEMENTED. These tests prove only capability boundaries and fail-closed guards, not real provider authentication or account acceptance.
