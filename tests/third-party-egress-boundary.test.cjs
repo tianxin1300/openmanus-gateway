@@ -547,3 +547,39 @@ test('EGRESS-026: tenant policy adapter creates tenant-specific contexts and def
   assert.equal(a.tenantId, 'tenant-a'); assert.equal(b.tenantId, 'tenant-b');
   assert.equal(await sandbox.build({}, 'user-a'), null);
 });
+
+test('EGRESS-027: actual Worker route returns tenant-isolation 403 for tenant A token targeting tenant B domain', async () => {
+  const { default: worker } = await import('../worker.js');
+  const logs = [];
+  const originalLog = console.log;
+  let dnsCalls = 0, transportCalls = 0;
+  console.log = line => { try { logs.push(JSON.parse(String(line))); } catch {} };
+  const kv = {
+    get: async key => String(key) === 'token:tenant-a-token' ? 'user-a' : null,
+    put: async () => {}, delete: async () => {}, list: async () => ({ keys: [] })
+  };
+  const request = new Request('https://gateway.test/api/fetch', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: 'tenant-a-token', url: 'https://tenant-b.example.com/private' })
+  });
+  try {
+    const response = await worker.fetch(request, {
+      KV: kv,
+      TENANT_CONTEXT_PROVIDER: { resolveTenantContext: async userId => ({ tenantId: 'tenant-a', userId }) },
+      TENANT_POLICY_PROVIDER: { getTenantPolicy: async tenantId => tenantId === 'tenant-a' ? { allowedDomains: ['tenant-a.example.com'] } : null },
+      EGRESS: {
+        resolve: async () => { dnsCalls++; return ['93.184.216.34']; },
+        fetch: async () => { transportCalls++; return new Response('unexpected'); }
+      }
+    }, {});
+    assert.equal(response.status, 403);
+    const body = await response.json();
+    assert.equal(body.code, 'TENANT_DOMAIN_DENIED');
+    assert.equal(dnsCalls, 0);
+    assert.equal(transportCalls, 0);
+    assert.equal(logs.some(x => x.tenantId === 'tenant-a' && x.check === 'tenant_isolation' && x.decision === 'deny_tenant_domain_scope'), true);
+    assert.equal(logs.some(x => x.check === 'dns_resolution' || x.check === 'url_validation'), false);
+  } finally {
+    console.log = originalLog;
+  }
+});
