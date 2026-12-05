@@ -51,7 +51,7 @@ function load(fetchImpl = async () => new Response(JSON.stringify({ data: [{ id:
       return token === 'token-a' ? 'user-a' : token === 'token-b' ? 'user-b' : null;
     }
   };
-  vm.runInNewContext(helperSource + '\nglobalThis.api = { providerCredentialSeal, providerCredentialOpen, providerAccountPrefix, providerCredentialStorageKey, providerAccountList, providerAccountsEndpoint, providerAccountView, providerCredentialLoad, providerVerifyAccount, providerAccountChat, providerAuditList, aiTeamRun };', sandbox);
+  vm.runInNewContext(helperSource + '\nglobalThis.api = { providerCredentialSeal, providerCredentialOpen, providerAccountPrefix, providerCredentialStorageKey, providerAccountList, providerAccountsEndpoint, providerAccountView, providerCredentialLoad, providerVerifyAccount, providerAccountChat, providerAuditList, aiTeamRun, providerCredentialRotate };', sandbox);
   return sandbox.api;
 }
 
@@ -357,4 +357,40 @@ test('PACC-G1-007: requested cost guard fails closed without pricing and enforce
   const absent=await api.providerAccountChat(env,'user-a',id,{task_id:'t',agent_id:'a',model:'m',messages:[{role:'user',content:'hello'}],max_cost_usd:0.001});assert.equal(absent.code,'COST_GUARD_UNAVAILABLE');
   env.PROVIDER_MODEL_PRICING_JSON=JSON.stringify({m:{input_per_million:10,output_per_million:100}});
   const capped=await api.providerAccountChat(env,'user-a',id,{task_id:'t2',agent_id:'a',model:'m',messages:[{role:'user',content:'hello'}],max_output_tokens:4096,max_cost_usd:0.00001});assert.equal(capped.code,'COST_BUDGET_EXCEEDED');
+});
+
+
+test('PACC-G0-017: expired grants cannot be verified or used for model calls', async () => {
+  const api=load(async()=>new Response(JSON.stringify({data:[{id:'m'}]}),{status:200}));
+  const KV=makeKv(),env=envFor(KV),created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345',expires_at:'2020-01-01T00:00:00.000Z'}),env,new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(created.status,400);
+  const c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
+  const id=c.body.account.account_id,raw=JSON.parse(KV.values.get(api.providerAccountPrefix('user-a')+id));
+  raw.status='verified';raw.verification_status='verified';raw.auth_grant.status='active';raw.auth_grant.expires_at='2020-01-01T00:00:00.000Z';
+  await KV.put(api.providerAccountPrefix('user-a')+id,JSON.stringify(raw));
+  const result=await api.providerCredentialLoad(env,'user-a',id);
+  assert.equal(result.ok,false);assert.equal(result.code,'ACCOUNT_GRANT_EXPIRED');
+});
+test('PACC-G0-018: credential rotation replaces ciphertext, revokes prior verification and requires re-verification', async () => {
+  const api=load(async()=>new Response(JSON.stringify({data:[{id:'m'}]}),{status:200}));
+  const KV=makeKv(),env=envFor(KV),c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
+  const id=c.body.account.account_id;await api.providerVerifyAccount(env,'user-a',id);
+  const before=KV.values.get(api.providerCredentialStorageKey('user-a',id));
+  const rotated=await api.providerCredentialRotate(env,'user-a',id,{api_key:'sk-new-test-123456789012345'});
+  assert.equal(rotated.ok,true);assert.equal(rotated.requires_verification,true);assert.notEqual(KV.values.get(api.providerCredentialStorageKey('user-a',id)),before);
+  assert.equal((await api.providerCredentialLoad(env,'user-a',id)).code,'ACCOUNT_NOT_VERIFIED_OR_REVOKED');
+  assert.equal((await api.providerAuditList(env,'user-a')).some(e=>e.event_type==='provider_account.credential_rotated'),true);
+});
+test('PACC-G1-008: explicit same-user fallback is bounded, audited and never crosses ownership', async () => {
+  let chatCount=0;
+  const api=load(async(url,init)=>{if(init.method==='GET')return new Response(JSON.stringify({data:[{id:'m'}]}),{status:200});chatCount++;if(chatCount===1)return new Response(JSON.stringify({error:'provider unavailable'}),{status:503});return new Response(JSON.stringify({choices:[{message:{content:'fallback result'}}],usage:{prompt_tokens:2,completion_tokens:3}}),{status:200});});
+  const KV=makeKv(),env=envFor(KV),ids=[];
+  for(const provider of ['openai','groq']){const c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider,api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));ids.push(c.body.account.account_id);await api.providerVerifyAccount(env,'user-a',ids.at(-1));}
+  const result=await api.providerAccountChat(env,'user-a',ids[0],{task_id:'fb-task',agent_id:'planner',model:'m',messages:[{role:'user',content:'hi'}],allow_fallback:true,fallback_account_ids:[ids[1],'f'.repeat(32)]});
+  assert.equal(result.ok,true);assert.equal(result.fallback_from_account_id,ids[0]);assert.equal(result.provider,'groq');
+  assert.equal((await api.providerAuditList(env,'user-a')).some(e=>e.event_type==='model_call.fallback'&&e.from_account_id===ids[0]&&e.to_account_id===ids[1]),true);
+});
+test('PACC-G1-009: account-selected chat path refuses tool/Dify bypass before environment provider routing', () => {
+  assert.match(worker,/b\\.provider_account_id && \\(\\(Array\\.isArray\\(b\\.tools\\)/);
+  assert.match(worker,/未回退到环境级共享密钥/);
 });
