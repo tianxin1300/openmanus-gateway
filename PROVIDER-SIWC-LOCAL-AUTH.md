@@ -27,7 +27,7 @@ The implementation follows OpenAI's open-source client registration and sign-in 
 - The vault retains the issued client ID, verified subject, host ID, ID token, access/refresh tokens, granted scopes and expiry encrypted locally. The ID token is retained because OpenAI's open-source account flow uses it as an optional returning-sign-in hint.
 - Refresh uses the issued client ID, rotating refresh token and resource; concurrent refreshes for one vault/account share a single exchange, and a cross-process vault write lock reloads the latest encrypted document before mutation so rotating tokens and different account updates cannot overwrite one another. AsyncLocalStorage distinguishes nested writes from concurrent tasks on the same vault object; both same-instance and independent-instance writes are serialized. New ID tokens are verified and the latest access/refresh/ID token set is committed together.
 - Sign-out uses the revocation endpoint from the pinned OIDC discovery document, retries network/5xx failures with bounded backoff, then clears local tokens while retaining the account/client/host mapping. The result explicitly distinguishes confirmed remote revocation from local-only sign-out.
-- Model discovery uses the account-scoped `/v1/models` endpoint and exposes only models with `visibility=list`. Responses inference uses only `/v1/responses`, enforces `store:false` and `stream:true`, rejects unsupported fields/system-role input/unsupported tool types, and consumes SSE through `response.completed`; failed or incomplete streams are never reported as success.
+- Model discovery uses the account-scoped `/v1/models` endpoint and exposes only models with `visibility=list`. Responses inference uses only `/v1/responses`, enforces `store:false` and `stream:true`, rejects unsupported fields/system-role input/unsupported tool types, consumes SSE through `response.completed`, returns response ID and token-usage metadata, and cancels the upstream reader if the consumer aborts; failed or incomplete streams are never reported as success.
 - The vault's public account listing omits all tokens. No OAuth token, code, PKCE verifier, callback URL or ID-token hint is logged or sent to Worker/KV/DO.
 
 ## Test coverage
@@ -70,7 +70,7 @@ Do not interpret this implementation as approval for a paid or remotely hosted S
 
 ## Inference, lifecycle and exact-head regression coverage
 
-`tests/provider-local-runtime-siwc-inference.test.cjs` covers SIWC-INFER-001..015: verified refresh-token rotation; concurrent refresh de-duplication; invalid-grant without alternate-provider fallback; identity-only denial; account-scoped visible-model discovery; Responses request allowlist with `store:false`/`stream:true`; successful SSE completion; unsupported-field rejection before network; failed/incomplete stream handling; provider HTTP/request-ID preservation; confirmed revocation; bounded 5xx retry; local sign-out when remote revocation is unavailable; and cross-process refresh/reload of rotated tokens.
+`tests/provider-local-runtime-siwc-inference.test.cjs` covers SIWC-INFER-001..016: verified refresh-token rotation; concurrent refresh de-duplication; invalid-grant without alternate-provider fallback; identity-only denial; account-scoped visible-model discovery; Responses request allowlist with `store:false`/`stream:true`; successful SSE completion; unsupported-field rejection before network; failed/incomplete stream handling; provider HTTP/request-ID preservation; confirmed revocation; bounded 5xx retry; local sign-out when remote revocation is unavailable; and cross-process refresh/reload of rotated tokens.
 
 `tests/provider-local-runtime-vault.test.cjs` covers PLR-VAULT-009..016: immutable SIWC identity, verified scope reauthorization, token clearing with retained account mapping, cross-instance same-account lock, different-account no-lost-update, stale same-host lock recovery and foreign-host lock denial, same-instance async mutation serialization, and write-lock/missing-file fail-closed behavior.
 
@@ -83,6 +83,13 @@ Do not interpret this implementation as approval for a paid or remotely hosted S
 
 
 ## Validation record
+
+- Exact source/test SHA `b53911d2f43328706e185fe9835b83fcf2e267a1`, Actions Run #47584334193: L1 **70/70 selected tests PASS** across six files; L2 NOT REQUIRED; L3 PASS; L4 SKIPPED; installation freeze SUCCESS.
+- L3 job `145875849981`: GitHub branch/PR lifecycle PASS (disposable PR #988 created, verified open/unmerged, closed; test branches/commit deleted); Workbench merge transaction PASS (temporary Worker merge commit `0233b584718a8c00b8263a6072a2fb1298ecb7cc`, two-parent history and merged file verified; non-fast-forward CAS rejected while preserving competing commit `82577f126a86d9e921e302dff4095b349e8254d2`). Both E2E paths confirmed `main` SHA unchanged.
+- The workflow first recovered the stale disposable refs left by rate-limited run #47582633378 and #45990589494. Post-run branch inventory contains only the intentional `e2e/workbench-installation-freeze-20261204`; no temporary E2E refs remain.
+- The CI planner follow-up commit `7220444160500fe28d5572e2eb9626f5d0ebe1af` passed focused Run #47583834248.
+- PR #978 remains Draft and stacked on PR #953. No main merge or production deployment.
+
 
 - Source/test SHA `c5094d15edb8deafdf9d3fdf7d8306dad7484bed`, Actions Run #47583747826: **L1 955/955 PASS**, 0 failures/0 skipped; L2 NOT REQUIRED; installation freeze SUCCESS.
 - L3 did **not** pass. GitHub Actions installation token returned HTTP 403 (`x-ratelimit-limit: 5000`, `used: 5000`, `remaining: 0`, reset `2026-12-05T23:47:11Z`) on the initial read-only `GET refs/heads/main`, before any branch/PR E2E mutation. Workbench merge transaction was skipped; L4 SKIPPED.
