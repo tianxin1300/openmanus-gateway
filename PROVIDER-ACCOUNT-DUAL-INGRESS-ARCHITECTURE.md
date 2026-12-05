@@ -153,3 +153,8 @@ The official OpenAPI currently does not document a `GET /models` operation, but 
 ## 2026-12-06 — Provider Local Runtime implementation status
 
 The local authorization plane is being implemented independently of the shared cloud ProviderAccount credential store. The first implementation slice is only an encrypted local vault, documented in [PROVIDER-LOCAL-RUNTIME-IMPLEMENTATION.md](./PROVIDER-LOCAL-RUNTIME-IMPLEMENTATION.md). It is not yet a running Local Runtime and does not complete SIWC or Vertex AI ADC. Do not expose vault secret retrieval through an unauthenticated local HTTP route or forward these credentials to Worker KV/DO. The remaining transport, task-bridge, token lifecycle and acceptance boundaries are listed in that implementation record.
+
+
+## 2026-12-06 — SIWC local OAuth implementation status
+
+A separate user-controlled SIWC local authorization module now implements the documented dynamic registration + OAuth PKCE flow, loopback callback, OIDC/JWKS verification and local vault persistence. See `PROVIDER-SIWC-LOCAL-AUTH.md`. This is not a cloud OAuth endpoint and does not authorize Worker/KV/DO token storage. Refresh/revocation and Responses API transport remain unimplemented; exact-head tests are pending.
