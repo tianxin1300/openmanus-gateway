@@ -849,10 +849,12 @@ test('FSP-019: selected resource claims are persisted under the exact chat/princ
   assert.equal(cx.resourceRefs[0].selected, false, 'missing selected must persist as default-deny');
   await sandbox.remember(cx, [{ kind: 'drive_file', token: 'token-1', type: 'docx', selected: true }]);
   assert.equal(cx.resourceRefs[0].selected, true, 'only explicit server selection may persist as selected');
-  assert.equal(writes.length, 2);
-  assert.equal(writes[1].key, 'fsresources:web:user-1');
-  assert.equal(writes[1].value.refs[0].token, 'token-1');
-  assert.equal(writes[1].value.refs[0].selected, true);
+  await sandbox.remember(cx, [{ kind: 'drive_file', token: 'token-1', type: 'docx' }]);
+  assert.equal(cx.resourceRefs[0].selected, true, 'a later candidate refresh must not revoke an explicit selection');
+  assert.equal(writes.length, 3);
+  assert.equal(writes[2].key, 'fsresources:web:user-1');
+  assert.equal(writes[2].value.refs[0].token, 'token-1');
+  assert.equal(writes[2].value.refs[0].selected, true);
 });
 
 test('FSP-021: destructive approval executes only the exact persisted arguments under the same principal and task', async () => {
