@@ -1,6 +1,6 @@
 const encoder = new TextEncoder();
 const PLAN_SCOPES = ['offline_access', 'resource.invoke', 'chatgpt.tokens.use.direct'];
-const ACCOUNT_ID_RE = /^[a-f0-9]{32}$/;
+const ACCOUNT_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
 const SUBJECT_HASH_RE = /^[a-f0-9]{64}$/;
 const TASK_ID_RE = /^[a-f0-9-]{36}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
