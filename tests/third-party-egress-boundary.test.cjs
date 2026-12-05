@@ -193,7 +193,7 @@ test('EGRESS-019: public allowlisted HTTPS/443 target passes DNS and emits an al
   let requests = 0;
   const env = { EGRESS_ALLOWED_DOMAINS: "example.com", EGRESS: {
     resolve: async host => { assert.equal(host, "www.example.com"); return ["93.184.216.34"]; },
-    fetch: async (_url, init) => { requests++; assert.equal(init.redirect, "manual"); return "ok"; }
+    fetch: async (_url, init) => { requests++; assert.equal(init.redirect, "manual"); assert.deepEqual(init.resolvedAddresses, ["93.184.216.34"]); return "ok"; }
   } };
   assert.equal(await sandbox.invoke(env, "https://www.example.com:443/path", { headers: { Accept: "text/plain" } }), "ok");
   assert.equal(requests, 1);
