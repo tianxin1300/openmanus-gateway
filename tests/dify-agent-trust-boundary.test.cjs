@@ -157,3 +157,17 @@ test('DIFY-BOUNDARY-014: Dify/n8n service principal remains tool-only and cannot
   const connectorUser = await resolveUser(new Request('https://gateway.test/api/connectors/run', { method: 'POST', headers: { Authorization: 'Bearer account-token' }, body: '{}' }), env, new URL('https://gateway.test/api/connectors/run'), '');
   assert.equal(connectorUser, 'alice-account', 'connector operations remain scoped to the authenticated user');
 });
+
+test('DIFY-BOUNDARY-015: fixed Dify service principal translation is machine-only and cannot borrow AGENT_USER ProviderAccount', () => {
+  const start = worker.indexOf('if (path === "/api/translate" && request.method === "POST")');
+  const end = worker.indexOf('// ---- v29', start);
+  assert.ok(start >= 0 && end > start);
+  const source = worker.slice(start, end);
+  const serviceAt = source.indexOf('if (difyServicePrincipal)');
+  const accountRouteAt = source.indexOf('providerAccountRouteContext(request, env, url, b)');
+  assert.ok(serviceAt >= 0 && accountRouteAt > serviceAt, 'service principal is separated before account routing');
+  const servicePath = source.slice(serviceAt, accountRouteAt);
+  assert.match(servicePath, /mtTranslate\(env, text, to, true\)/, 'skipAgg=true prevents model gateway and Riva fallback');
+  assert.doesNotMatch(servicePath, /providerAccountChat|providerAccountRouteContext|providerContext/);
+  assert.match(source, /const difyServicePrincipal = .*env\.AGENT_TOOL_KEY/);
+});
