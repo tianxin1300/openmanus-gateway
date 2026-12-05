@@ -74,6 +74,6 @@ test('PACC-UI-008: image and audio controls use owner-scoped service bindings an
   assert.match(source, /gpt-image-/);
   assert.match(source, /whisper-large-v3/);
   assert.match(source, /gpt-transcribe/);
-  assert.match(source, /j\.data_url \? await fetch\(j\.data_url\)/);
+  assert.match(frontend, /j\.data_url \? await fetch\(j\.data_url\)/);
   assert.match(frontend, /authFetch\(GATEWAY \+ "\/api\/transcribe", \{ method: "POST", body: form \}\)/);
 });
