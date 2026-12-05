@@ -10938,12 +10938,6 @@ async function fsApprovalDigest(tool, args, cx) {
 async function fsAgentExec(cx, tool, args, confirmed) {
   args = args && typeof args === "object" ? args : {};
   const pending = cx.pend && cx.pend.tool === tool.name ? cx.pend : null;
-  // Confirmation executes the persisted approval payload, so authorization must be
-  // re-evaluated against those exact arguments—not the model's fresh tool-call args.
-  const effectiveArgs = confirmed && pending ? pending.args : args;
-  const policy = fsToolPolicyCheck(tool, effectiveArgs, cx, "user_task");
-  if (!policy.ok) return { ok: false, text: "策略拒绝：工具未登记、参数结构无效或包含未声明字段（" + policy.reason + (policy.fields ? ": " + policy.fields.join(",") : "") + "）" };
-  args = effectiveArgs;
   if (confirmed && pending) {
     const approval = pending.approval, scope = cx.toolPolicy || {};
     const validApproval = !!(approval && approval.version === 1 &&
@@ -10959,6 +10953,12 @@ async function fsAgentExec(cx, tool, args, confirmed) {
       return { ok: false, text: "策略拒绝：待确认审批已过期，或与当前身份、任务、工具及原始参数不匹配；请重新发起操作并确认。" };
     }
   }
+  // Confirmation executes the persisted approval payload, so authorization must be
+  // re-evaluated against those exact arguments—not the model's fresh tool-call args.
+  const effectiveArgs = confirmed && pending ? pending.args : args;
+  const policy = fsToolPolicyCheck(tool, effectiveArgs, cx, "user_task");
+  if (!policy.ok) return { ok: false, text: "策略拒绝：工具未登记、参数结构无效或包含未声明字段（" + policy.reason + (policy.fields ? ": " + policy.fields.join(",") : "") + "）" };
+  args = effectiveArgs;
   const danger = (typeof tool.danger === "function" ? !!tool.danger(args) : !!tool.danger) || !!(confirmed && pending);
   if (danger) {
     const pend = pending;
