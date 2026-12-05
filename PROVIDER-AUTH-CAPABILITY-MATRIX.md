@@ -150,8 +150,8 @@ This section expands the discovery scope beyond the first nine ProviderAccount a
 ### Next implementation sequence
 
 1. Preserve the nine existing API-key adapters; do not widen the runtime allowlist just because a brand appears in this discovery matrix.
-2. Run a focused official-source/terms review for Alibaba Cloud Model Studio/Qwen, Cohere and MiniMax; confirm geographic availability, API key type, endpoint, data processing, retention, rate limits, key delegation and hosted gateway restrictions.
-3. Select one candidate for a separate implementation slice; add an explicit provider adapter, model-list verification, request/response conformance and negative tests before enabling it.
+2. Obtain/verify current governing contracts and written permission/confirmation for the intended hosted multi-tenant Gateway model for Alibaba Cloud Model Studio/Qwen, Cohere and MiniMax. For Cohere, confirm whether a current API/enterprise Subscription Agreement supersedes the located 2022 public Terms of Use; for Alibaba and MiniMax, confirm whether the planned account-owned integration is permitted and whether it is considered resale/sublicensing.
+3. Only after the terms gate is resolved, select one candidate for a separate implementation slice; add an explicit provider adapter, model-list verification, request/response conformance and negative tests before enabling it.
 4. Implement Google Gemini OAuth as a separate user-account authorization slice only after production OAuth scope, consent screen, refresh, revoke and account-linking requirements are verified.
 5. Keep OpenAI SIWC on a user-controlled Local Runtime track; keep Meta Model API denied pending written authorization.
 
