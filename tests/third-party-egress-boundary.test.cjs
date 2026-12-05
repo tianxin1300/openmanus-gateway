@@ -168,7 +168,9 @@ test('EGRESS-012: shared egress boundary rejects unsafe targets before invoking 
     'https://user:pass@public.example/private',
     'http://localhost/admin',
     'https://127.0.0.1/latest/meta-data',
-    'https://10.0.0.1/internal'
+    'https://10.0.0.1/internal',
+    'https://public.example:8443/private',
+    'http://public.example:8080/private'
   ]) {
     await assert.rejects(() => sandbox.invoke(env, target), /EGRESS 拒绝/);
   }
