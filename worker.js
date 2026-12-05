@@ -4256,6 +4256,9 @@ async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, rep
   const taskId = codeTaskId(o.task_id) || codeNewTaskId();
   const kind = codeShortcutKind(text), inCode = !!(o.inCode || o.forced);
   if (kind === "confirm") {
+    // Do not let a read-only user trigger fallback expiry cleanup while resolving a chat confirmation.
+    const ownerGuard = codeOwnerGuard(env, user, "确认或丢弃代码修改");
+    if (ownerGuard) return { ok: false, status: 403, reply: ownerGuard };
     const requestedProject = String(o.project || "");
     const selectedProject = codeProjectRegistry(env).find((p) => p.repo.toLowerCase() === requestedProject.toLowerCase() || p.names.some((name) => name.toLowerCase() === requestedProject.toLowerCase()));
     const pendingRepo = selectedProject ? selectedProject.repo : requestedProject;
