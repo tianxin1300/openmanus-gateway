@@ -891,6 +891,25 @@ test('FSP-021: destructive approval executes only the exact persisted arguments 
   assert.equal(executedArgs.file_token, 'selected-file');
 });
 
+test('FSP-060: anyOf argument groups require a non-empty resource selector', () => {
+  const source = sourceBetween('const FS_TOOL_ARGUMENT_SCHEMAS =', '\nfunction fsToolPolicyCheck(');
+  const sandbox = { Object, Array, String, Number, RegExp, Set };
+  vm.runInNewContext(source + '\nglobalThis.validate = fsToolArgsValidate;', sandbox);
+  const cases = [
+    [{ name: 'delete_drive_file' }, { file_token: '' }],
+    [{ name: 'read_drive_file' }, { file_token: '' }],
+    [{ name: 'find_person' }, { open_id: '' }],
+    [{ name: 'find_chat' }, { chat_id: '' }],
+    [{ name: 'my_drive' }, { file_token: '' }],
+    [{ name: 'delete_calendar_event' }, { event_ids: [] }]
+  ];
+  for (const [tool, args] of cases) {
+    assert.equal(sandbox.validate(tool, args).ok, false, tool.name + ' must reject empty target selectors');
+  }
+  assert.equal(sandbox.validate({ name: 'delete_drive_file' }, { file_token: 'selected-token' }).ok, true);
+  assert.equal(sandbox.validate({ name: 'read_drive_file' }, { url: 'https://tenant.feishu.cn/docx/selected' }).ok, true);
+});
+
 test('FSP-059: confirmation re-authorizes the exact persisted approval arguments, not replacement model arguments', async () => {
   const shared = sourceBetween('function workbenchPolicyScopeResolve(', '\nfunction codeTaskManifestAllowsPath');
   const source = shared + '\n' + schemaSource + '\n' + sourceBetween('function fsToolPolicyCheck(', '\nasync function fsAgentRun');
