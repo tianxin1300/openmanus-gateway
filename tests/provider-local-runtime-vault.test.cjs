@@ -357,3 +357,14 @@ test('PLR-VAULT-015: concurrent mutations on one vault instance remain serialize
   ]);
   vault.close();
 });
+
+test('PLR-VAULT-016: vault persistence requires the write lock and missing initialized state fails closed', async t => {
+  const directory = await fixture(t);
+  const vault = await new ProviderLocalVault(directory).unlock(passphrase);
+  await vault.getOrCreateHostId();
+  await assert.rejects(vault.persist(), error => error.code === 'LOCAL_VAULT_WRITE_LOCK_REQUIRED');
+  await fs.unlink(vault.filePath);
+  await assert.rejects(vault.withVaultLock(async () => {}),
+    error => error.code === 'LOCAL_VAULT_FILE_MISSING');
+  vault.close();
+});
