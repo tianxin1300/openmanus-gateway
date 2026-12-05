@@ -394,3 +394,8 @@ test('PACC-G1-009: account-selected chat path refuses tool/Dify bypass before en
   assert.ok(worker.includes('if (b.provider_account_id &&'));
   assert.match(worker,/未回退到环境级共享密钥/);
 });
+
+
+test('PACC-G1-010: ProviderAccount runtime helper block compiles as JavaScript before behavior tests', () => {
+  assert.doesNotThrow(() => new vm.Script(helperSource));
+});
