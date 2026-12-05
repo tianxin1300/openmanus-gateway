@@ -55,3 +55,12 @@ The vault slice itself performs no provider network request. The stacked SIWC sl
 - L3 **PASS**: GitHub branch/PR lifecycle E2E and Workbench merge transaction E2E passed. Logs confirmed disposable branches and PR #967 were closed/cleaned, merge transaction history and two-parent commit were correct, non-fast-forward CAS conflict preserved the competing commit, and `main` SHA remained unchanged.
 - L4 **SKIPPED**: no browser/device matrix or isolated Preview was selected for this module-only change.
 - This is vault unit/contract and repository GitHub lifecycle evidence. It does not prove a running Local Runtime, real SIWC/Vertex authentication, real provider requests, Cloudflare Runtime, or device acceptance. PR #953 remains Draft; no main merge or production deployment.
+
+
+## SIWC follow-on exact-head validation — 2026-12-06
+
+- Follow-on PR #978 validated code/test tree SHA: `7220444160500fe28d5572e2eb9626f5d0ebe1af`.
+- Actions Run [47583834248](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47583834248): overall SUCCESS; focused L1 **49/49 PASS**, 0 failures; L2 NOT REQUIRED; L3/L4 SKIPPED by impact selection; installation freeze SUCCESS.
+- The follow-on adds SIWC authorization/PKCE, OIDC/JWKS verification, serialized refresh, revocation/sign-out, account-scoped model listing and Responses SSE transport on top of this encrypted vault. Coverage includes SIWC-LOCAL-001..009, SIWC-INFER-001..015 and PLR-VAULT-009..016. All provider endpoints are mocked; no real user credential is used.
+- The vault write path now uses a process-wide lock file plus async-context-aware nested locking, reloads the encrypted document under lock, rejects writes outside the lock, fails closed if an initialized vault file disappears, serializes same-instance and cross-instance writes, and recovers only demonstrably dead same-host lock owners.
+- This is not acceptance of an executable Local Runtime. CLI/process lifecycle, authenticated pairing/control plane, outbound AgentOS task bridge, server-authoritative task/account/project/grant binding, Google ADC/Vertex transport, installation/supervision and real-device/real-account acceptance remain OPEN.
