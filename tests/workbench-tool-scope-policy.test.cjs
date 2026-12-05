@@ -892,8 +892,8 @@ test('FSP-021: destructive approval executes only the exact persisted arguments 
 });
 
 test('FSP-059: confirmation re-authorizes the exact persisted approval arguments, not replacement model arguments', async () => {
-  const shared = sourceBetween('function workbenchPolicyScopeResolve(', '\\nfunction codeTaskManifestAllowsPath');
-  const source = shared + '\\n' + schemaSource + '\\n' + sourceBetween('function fsToolPolicyCheck(', '\\nasync function fsAgentRun');
+  const shared = sourceBetween('function workbenchPolicyScopeResolve(', '\nfunction codeTaskManifestAllowsPath');
+  const source = shared + '\\n' + schemaSource + '\\n' + sourceBetween('function fsToolPolicyCheck(', '\nasync function fsAgentRun');
   const tool = { name: 'delete_drive_file', params: 'file_token: token', write: true, danger: true, run: async () => ({ ok: true }) };
   let saved = null, calls = 0;
   const sandbox = {
@@ -907,7 +907,7 @@ test('FSP-059: confirmation re-authorizes the exact persisted approval arguments
     fsOwns: async () => true,
     fsToolRun: async () => { calls++; return { ok: true, text: 'deleted' }; }
   };
-  vm.runInNewContext(source + '\\nglobalThis.execute = fsAgentExec;', sandbox);
+  vm.runInNewContext(source + '\nglobalThis.execute = fsAgentExec;', sandbox);
   const cx = {
     env: {}, chat: 'web:user-1', memoryUser: 'user-1', openId: '', feishuIdentityBound: false,
     toolPolicy: { version: 1, mode: 'user_task', channel: 'web_chat', principal: 'user-1', session: 'web:user-1', taskKey: 'fstask:web:user-1:user-1' },
