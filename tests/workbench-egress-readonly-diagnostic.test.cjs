@@ -4,9 +4,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const workflow = fs.readFileSync(path.join(__dirname, '..', '.github/workflows/workbench-egress-readonly-diagnostic.yml'), 'utf8');
+const workflow = fs.readFileSync(path.join(__dirname, '..', '.github/workflows/verify-workbench-egress.yml'), 'utf8');
 
-test('EGRESS-012: Cloudflare egress diagnostic is GET-only and cannot mutate account resources', () => {
+test('EGRESS-012: Cloudflare egress verification is GET-only and cannot mutate account resources', () => {
   assert.match(workflow, /CLOUDFLARE_API_TOKEN:\s*\$\{\{\s*secrets\.CLOUDFLARE_API_TOKEN\s*\}\}/);
   assert.match(workflow, /CLOUDFLARE_ACCOUNT_ID:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCOUNT_ID\s*\}\}/);
   assert.match(workflow, /permissions:\s*\n\s+contents:\s+read/);
