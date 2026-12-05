@@ -2214,7 +2214,7 @@ Official sources:
 
 ## Google Gemini authorization correction — PACC-G0-056/057 (2026-12-06)
 
-**Status: code guard and regression tests added; Actions verification pending.** This section supersedes earlier statements that Google Gemini Developer API has an official third-party OAuth flow.
+**Status: code guard and regression tests verified at exact SHA `01ad177d764376d009bce61f8fe8329e9519a59a`; overall G0 remains OPEN.** This section supersedes earlier statements that Google Gemini Developer API has an official third-party OAuth flow.
 
 - Google Gemini Developer API uses the official AI Studio API-Key path; no third-party user OAuth for the Developer API is claimed.
 - Google-account login in Gemini CLI authenticates to Gemini Code Assist. Google's published terms explicitly prohibit third-party software/tools/services from directly accessing the Gemini Code Assist backend through Gemini CLI OAuth. 聚合体 must not collect, reuse, refresh or proxy those tokens.
@@ -2224,3 +2224,11 @@ Official sources:
 - PACC-G0-057 verifies Vertex AI ADC is rejected from the cloud ProviderAccount store with `AUTH_MODE_REQUIRES_USER_CONTROLLED_RUNTIME`.
 - Source: https://github.com/google-gemini/gemini-cli/blob/main/docs/resources/tos-privacy.md and https://github.com/google-gemini/gemini-cli/blob/main/docs/get-started/authentication.mdx.
 - This is not a real Google account login or live Vertex AI call. Overall G0 remains OPEN until full Provider acceptance and Local Runtime are implemented.
+
+
+### Google Gemini policy guard exact-SHA evidence
+
+- Run [47576252627](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47576252627), exact code/test SHA `01ad177d764376d009bce61f8fe8329e9519a59a`.
+- L1: 912/912 PASS; PACC-G0-050/056/057 PASS. L2: NOT REQUIRED. L3: PASS, disposable refs cleaned and main SHA unchanged. L4: SKIPPED. Installation freeze: SUCCESS.
+- Current PR #721 head has only subsequent documentation changes; Worker/test blobs match the tested SHA. No live Google account/OAuth/Vertex credentials or production resources were used.
+- This closes only the Google OAuth misuse guard and Vertex ADC remote-storage denial regression scope. It does not accept a real Google account flow, Vertex Local Runtime transport, overall G0, or production health.
