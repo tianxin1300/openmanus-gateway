@@ -1083,6 +1083,11 @@ test('PACC-G0-050: ProviderAccount discovery exposes per-provider official auth 
   assert.equal(listed.body.auth_capabilities.google.gemini_cli_google_account_login.status,'prohibited_for_third_party_apps');
   assert.equal(listed.body.auth_capabilities.google.vertex_ai_adc.status,'official_documented_not_implemented');
   assert.equal(listed.body.auth_capabilities.google.vertex_ai_adc.runtime,'user-controlled local runtime for user ADC; service-account/workload identity is a separate cloud principal');
+  assert.ok(listed.body.providers.includes('cerebras'));
+  assert.equal(listed.body.auth_capabilities.cerebras.api_key.status,'implemented');
+  assert.equal(listed.body.auth_capabilities.cerebras.api_key.auth,'Bearer');
+  assert.equal(listed.body.auth_capabilities.cerebras.api_key.gateway_surface.function_calling,'not_exposed_by_current_gateway');
+  assert.equal(listed.body.auth_capabilities.cerebras.api_key.gateway_surface.streaming,'not_exposed_by_current_gateway');
   assert.equal(listed.body.auth_capabilities.deepseek.official_account_oauth.status,'not_verified_disabled');
 });
 
