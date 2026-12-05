@@ -1,5 +1,8 @@
 # 🚨 永久协作规则：GitHub Connector 与受控 Workflow Relay（必须遵守）
 
+> **当前架构不变量（2026-12-06）**：聚合体支持两种并行 Provider 接入路径——(1) Provider 官方明确支持的账户授权协议；(2) 用户自有、官方 API Key。两者统一纳入用户隔离的 ProviderAccount / CredentialRef / Model Gateway，由 AgentOS 在真实授权、模型能力和额度范围内统一调度。API Key 不会被 OAuth 替代，OAuth 也不能被 API Key-only 实现冒充；网页订阅不等于 API 权益。没有官方依据的授权方式标记 unsupported，禁止模拟登录或复用 Cookie/session。本文若记录单一接入方式或环境级 Key，只描述相应历史/当前代码切片，不代表最终架构或已验收。权威定义：[双接入架构基准](./PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md)。
+
+
 ## 名称、位置与职责边界（不要混淆）
 
 ### 1. GitHub Connector 是什么、在哪里
@@ -356,3 +359,11 @@ Workbench 是 AI Team 可调用的项目执行环境：承接仓库准入、项�
 
 ### 当前代码缺口（按源码初盘，未核销）
 main 的 codeLLM()/fsLLMMsgs() 使用 Worker 环境级供应商 Key 和 provider/model fallback；runWorkChat() 是单 Agent 工具循环。当前初盘未发现用户级 ProviderAccount/AuthGrant 数据模型、账户级路由、AI Provider 授权生命周期或跨品牌结构化团队 handoff。现有 Feishu OAuth 仅证明外部平台授权路径存在，不证明 AI Provider 账户接入。以上缺口统一登记于 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md) 第 9 节，并按 [ACCEPTANCE.md](./ACCEPTANCE.md) 的 COG-PROVIDER-ACCOUNT-TEAM-20261206-001 核销；本节文档更新不代表代码已实现、测试通过或整体产品验收完成。
+
+## Provider account ingress: two parallel paths (2026-12-06)
+
+The product supports both user-authorized Provider accounts and user-owned official API Keys. They are parallel ways to connect a user's own Provider access, not mutually exclusive product generations. Both flow through the same owner-isolated ProviderAccount and Model Gateway, while AgentOS decides which authorized models/agents collaborate. Provider-specific OAuth/native account authorization is enabled only where the Provider officially documents and permits it; API Key remains a first-class supported path. Current implementation status and boundaries are tracked in [PROVIDER-ACCOUNT-G0-IMPLEMENTATION.md](./PROVIDER-ACCOUNT-G0-IMPLEMENTATION.md); the canonical contract is [PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md](./PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md).
+
+## Provider auth modes are provider-specific (2026-12-06)
+
+Both official account authorization and user-owned API Key remain parallel product-level ingress modes, but each Provider exposes different official mechanisms. Do not promise universal OAuth: Google Gemini Developer API has a documented user OAuth flow; OpenAI API and Anthropic offer distinct workload/service-account identity paths, and Anthropic restricts third-party Claude.ai subscription credential/session reuse. The current app implements API Key only; official auth adapters are still being built per Provider. See [PROVIDER-AUTH-CAPABILITY-MATRIX.md](./PROVIDER-AUTH-CAPABILITY-MATRIX.md).

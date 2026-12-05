@@ -33,8 +33,8 @@ function loadAgentRoutes() {
     AGENT_USER: 'owner-account', AGENT_TOOL_KEY: 'service-secret', AGENT_OPEN: '1',
     KV: { get: async key => key === 'token:account-token' ? 'alice-account' : null }
   };
-  vm.runInNewContext(worker.slice(agReStart, agReEnd) + '\n' + worker.slice(authStart, authEnd) + '\n' + worker.slice(routeStart, routeEnd) + '\nglobalThis.route = agentRoutes; globalThis.capabilities = AGENT_TOOL_CAPABILITIES;', sandbox);
-  return { route: sandbox.route, capabilities: sandbox.capabilities, env, calls };
+  vm.runInNewContext(worker.slice(agReStart, agReEnd) + '\n' + worker.slice(authStart, authEnd) + '\n' + worker.slice(routeStart, routeEnd) + '\nglobalThis.route = agentRoutes; globalThis.capabilities = AGENT_TOOL_CAPABILITIES; globalThis.resolveUser = userFromReq;', sandbox);
+  return { route: sandbox.route, capabilities: sandbox.capabilities, resolveUser: sandbox.resolveUser, env, calls };
 }
 async function call(route, env, pathName, method = 'POST', token = '', body = {}, query = '') {
   const headers = { 'Content-Type': 'application/json' };
@@ -140,4 +140,34 @@ test('DIFY-BOUNDARY-013: translate rejects non-object JSON bodies before model c
   const source = worker.slice(start, end);
   assert.match(source, /const b = await request\.json\(\)\.catch\(\(\) => null\)/);
   assert.match(source, /if \(!b \|\| typeof b !== "object" \|\| Array\.isArray\(b\)\)/);
+});
+
+test('DIFY-BOUNDARY-014: Dify/n8n service principal remains tool-only and cannot enter Model Gateway', async () => {
+  const { route, env, calls, resolveUser } = loadAgentRoutes();
+  const modelUser = await resolveUser(new Request('https://gateway.test/v1/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer service-secret' }, body: '{}' }), env, new URL('https://gateway.test/v1/chat/completions'), '');
+  assert.equal(modelUser, null);
+  const chat = await call(route, env, '/api/agent/chat', 'POST', 'service-secret', { query: 'hello' });
+  assert.equal(chat.status, 401);
+  assert.equal(calls.length, 0);
+  const tool = await call(route, env, '/api/agent/tool/search', 'POST', 'service-secret', { query: 'hello' });
+  assert.equal(tool.status, 200);
+  assert.equal(calls[0].kind, 'search');
+  const connectorService = await resolveUser(new Request('https://gateway.test/api/connectors/run', { method: 'POST', headers: { Authorization: 'Bearer service-secret' }, body: '{}' }), env, new URL('https://gateway.test/api/connectors/run'), '');
+  assert.equal(connectorService, null, 'Dify tool service identity must not impersonate a connector user');
+  const connectorUser = await resolveUser(new Request('https://gateway.test/api/connectors/run', { method: 'POST', headers: { Authorization: 'Bearer account-token' }, body: '{}' }), env, new URL('https://gateway.test/api/connectors/run'), '');
+  assert.equal(connectorUser, 'alice-account', 'connector operations remain scoped to the authenticated user');
+});
+
+test('DIFY-BOUNDARY-015: fixed Dify service principal translation is machine-only and cannot borrow AGENT_USER ProviderAccount', () => {
+  const start = worker.indexOf('if (path === "/api/translate" && request.method === "POST")');
+  const end = worker.indexOf('// ---- v29', start);
+  assert.ok(start >= 0 && end > start);
+  const source = worker.slice(start, end);
+  const serviceAt = source.indexOf('if (difyServicePrincipal)');
+  const accountRouteAt = source.indexOf('providerAccountRouteContext(request, env, url, b)');
+  assert.ok(serviceAt >= 0 && accountRouteAt > serviceAt, 'service principal is separated before account routing');
+  const servicePath = source.slice(serviceAt, accountRouteAt);
+  assert.match(servicePath, /mtTranslate\(env, text, to, true\)/, 'skipAgg=true prevents model gateway and Riva fallback');
+  assert.doesNotMatch(servicePath, /providerAccountChat|providerAccountRouteContext|providerContext/);
+  assert.match(source, /const difyServicePrincipal = .*env\.AGENT_TOOL_KEY/);
 });

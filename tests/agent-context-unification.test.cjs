@@ -97,7 +97,9 @@ test('UCK-CTX-005: web and code paths share context; Feishu uses the explicit bi
   assert.match(worker.slice(assistStart, assistEnd), /agentContextBuild\(env,/);
   assert.match(worker, /memoryUser:\s*user\s*\|\|\s*""/);
   assert.match(worker, /const memoryUser = await fsFeishuMemoryUser\(env, openId\)/);
-  assert.match(worker, /openId, memoryUser, channel: "feishu"/);
+  assert.match(worker, /openId, memoryUser, providerAccountId: providerBinding\.provider_account_id/);
+  assert.match(worker, /providerServiceBindingLoad\(env, memoryUser, "feishu_agent"\)/);
+  assert.match(worker, /channel: "feishu"/);
 });
 
 
@@ -134,8 +136,8 @@ test('UCK-CTX-008: scheduled task owner is passed through to the shared memory c
   const contextCalls = [];
   const modelCalls = [];
   const records = new Map([
-    ['tasks:alice', [{ id: 'alice-task', prompt: 'Give me a concise reminder', enabled: true, repeat: 'daily', timezone: 'UTC', last_run_day: '' }]],
-    ['tasks:bob', [{ id: 'bob-task', prompt: 'Give me a concise reminder', enabled: true, repeat: 'daily', timezone: 'UTC', last_run_day: '' }]]
+    ['tasks:alice', [{ id: 'alice-task', prompt: 'Give me a concise reminder', provider_account_id: 'account-alice', provider_model: 'gpt-test', enabled: true, repeat: 'daily', timezone: 'UTC', last_run_day: '' }]],
+    ['tasks:bob', [{ id: 'bob-task', prompt: 'Give me a concise reminder', provider_account_id: 'account-bob', provider_model: 'gpt-test', enabled: true, repeat: 'daily', timezone: 'UTC', last_run_day: '' }]]
   ]);
   const sandbox = {
     String, Array, RegExp, JSON, Date, Number, Math,
@@ -145,9 +147,9 @@ test('UCK-CTX-008: scheduled task owner is passed through to the shared memory c
       return { systemPrompt: 'MEMORY_CONTEXT_FOR:' + input.user };
     },
     mergeSys: (messages, system) => [{ role: 'system', content: system }, ...messages],
-    tryAllFree: async (messages) => {
-      modelCalls.push(messages);
-      return { text: 'scheduled response' };
+    providerAccountChat: async (_env, user, accountId, input) => {
+      modelCalls.push({ user, accountId, input });
+      return { ok: true, text: 'scheduled response', provider: 'openai', model: 'gpt-test' };
     },
     stripApiLinks: (text) => ({ text, links: [] }),
     taskIsDue: () => true,
@@ -171,11 +173,12 @@ test('UCK-CTX-008: scheduled task owner is passed through to the shared memory c
   const ran = await sandbox.run(env);
   assert.equal(ran, 2);
   assert.deepEqual(contextCalls.map((item) => item.user), ['alice', 'bob']);
+  assert.deepEqual(modelCalls.map((item) => [item.user, item.accountId]), [['alice', 'account-alice'], ['bob', 'account-bob']]);
   assert.ok(contextCalls.every((item) => item.channel === 'schedule' && item.includeProjectMemory === false));
-  assert.match(modelCalls[0][0].content, /MEMORY_CONTEXT_FOR:alice/);
-  assert.match(modelCalls[1][0].content, /MEMORY_CONTEXT_FOR:bob/);
-  assert.doesNotMatch(modelCalls[0][0].content, /MEMORY_CONTEXT_FOR:bob/);
-  assert.doesNotMatch(modelCalls[1][0].content, /MEMORY_CONTEXT_FOR:alice/);
+  assert.match(modelCalls[0].input.messages[0].content, /MEMORY_CONTEXT_FOR:alice/);
+  assert.match(modelCalls[1].input.messages[0].content, /MEMORY_CONTEXT_FOR:bob/);
+  assert.doesNotMatch(modelCalls[0].input.messages[0].content, /MEMORY_CONTEXT_FOR:bob/);
+  assert.doesNotMatch(modelCalls[1].input.messages[0].content, /MEMORY_CONTEXT_FOR:alice/);
   assert.equal(records.get('tasks:alice')[0].last_status, 'ok');
   assert.equal(records.get('tasks:bob')[0].last_status, 'ok');
 });

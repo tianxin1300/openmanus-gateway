@@ -1,5 +1,8 @@
 # 🚨 永久协作规则：GitHub Connector 与受控 Workflow Relay（必须遵守）
 
+> **当前架构不变量（2026-12-06）**：聚合体支持两种并行 Provider 接入路径——(1) Provider 官方明确支持的账户授权协议；(2) 用户自有、官方 API Key。两者统一纳入用户隔离的 ProviderAccount / CredentialRef / Model Gateway，由 AgentOS 在真实授权、模型能力和额度范围内统一调度。API Key 不会被 OAuth 替代，OAuth 也不能被 API Key-only 实现冒充；网页订阅不等于 API 权益。没有官方依据的授权方式标记 unsupported，禁止模拟登录或复用 Cookie/session。本文若记录单一接入方式或环境级 Key，只描述相应历史/当前代码切片，不代表最终架构或已验收。权威定义：[双接入架构基准](./PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md)。
+
+
 ## 名称、位置与职责边界（不要混淆）
 
 ### 1. GitHub Connector 是什么、在哪里
@@ -42,6 +45,16 @@
 > # **仓库已授权 GitHub Actions 使用 Cloudflare API Token 与 Account ID Secrets，且 Cloudflare 构建权限已授权。** 凭据位于 GitHub → Settings → Secrets and variables → Actions，由指定工作流按步骤注入；Token 明文不得进入源码或日志。工作流位置、用途和作用范围统一见 [CLOUDFLARE-ACTIONS-AUTHORIZATION.md](./CLOUDFLARE-ACTIONS-AUTHORIZATION.md)。
 
 
+## ProviderAccount G0 第二批执行状态（2026-12-06）
+
+- PR #679 是 ProviderAccount 第一批基础实现，Draft、未合并；PR #721 是 G0 第二批 Draft，base 为 `feat/provider-account-g0-20261206`。当前已验收代码/测试 SHA：`4a1f6c24ad1af835682f78cbc0e4c38d5d698b52`，test-project Run `47565009388`；文档提交可晚于此代码/测试 SHA。
+- 已实现 owner-scoped service binding API：`/api/provider-account-bindings/feishu_agent`、`cron_issue_agent`、`image_generation`、`audio_transcription`。PUT/GET/DELETE 均由 Bearer 用户确定 owner；只存 account ID/model/fallback ID，不存凭据；绑定时验证账户归属、active/verified/未过期状态及模型 allowlist。图像服务仅允许 OpenAI GPT Image 模型；转写服务仅允许 OpenAI `gpt-transcribe` 或 Groq `whisper-large-v3(-turbo)`，不支持的 Provider/model 组合在绑定写入与读取时均拒绝。
+- Feishu 复用已合并 PR #389 的 open_id→user_id 映射；`fsAgentRun`、内部 `fsAsk` 和管理诊断均加载 `feishu_agent` 绑定，无绑定即拒绝。Cron Issue Agent 先读取自己的 `cron_issue_agent` 绑定，再发带 account/model/task/agent/fallback 的 Model Gateway 请求；缺绑定时在 claim Issue 前退出。Worker 在每次 `omcron_` 模型请求中重新验证 account/model/fallback/agent/task 与服务端绑定一致，防止请求体换绑。自动化令牌只允许 GET 自身 Cron 绑定和 POST `/v1/chat/completions`，不能写绑定、读其他 service 或调用工具。
+- Provider 验证保存模型 allowlist，Model Gateway 拒绝未在验证列表中的模型；credential rotation 清空旧模型列表并要求重新验证。设置页已支持 API Key 账户添加、官方验证、撤销、轮换密钥、可选本地授权截止时间，以及 Feishu/Cron/图像/转写服务账户和模型绑定。轮换后自动重新验证；密钥输入使用 password 控件、提交后清空、不写浏览器存储。过期授权在 Provider 验证出站请求前即拒绝；已撤销 grant 即使元数据状态不一致也不能被验证或轮换重新激活。
+- 多模态适配器：`/api/generate/image` 从当前用户的 `image_generation` 服务绑定读取 OpenAI GPT Image 账户与模型，调用官方 Images API，返回 base64 data URL；`/api/transcribe` 从当前用户的 `audio_transcription` 绑定读取 OpenAI/Groq 账户与模型，使用 multipart 上传到官方转写端点。两者均校验模型能力、写入调用审计、不接受客户端覆盖 account/user/model、不回退共享环境密钥。转写只接受 OpenAI/Groq 支持的音频 MIME allowlist，超过 20 MiB 或不支持格式在 Provider 出站请求前拒绝。未列入 allowlist 的其他 Provider 多模态能力仍明确拒绝。
+- Dify/n8n 的 `AGENT_TOOL_KEY` 是固定 `AGENT_USER` 的 tool-only 服务身份，不能调用 `/v1/chat/completions` 或 `/api/agent/chat`。该服务身份调用 `/api/translate` 时只走独立机器翻译，不能借用固定 `AGENT_USER` 的 ProviderAccount；普通用户翻译仍要求自己的已验证账户。Dify LLM 仍在外部 Dify runtime，`DIFY_APP_KEY` 仍是共享集成密钥；动态 Dify 最终用户→ProviderAccount 授权尚未实现。Connector API 仍是普通用户 Bearer 作用域的数据/工具路由，服务 key/Cron token 不能冒充 connector 用户。
+- 当前精确验收：L1 **891/891 PASS**，0 fail/0 skipped；Secret Canary PASS；L2 **NOT REQUIRED**；L3 GitHub lifecycle + Workbench merge transaction **PASS**；L4 **SKIPPED**。Run `47565009388`，head SHA `4a1f6c24ad1af835682f78cbc0e4c38d5d698b52`。L3 disposable branches/PR 与 Worker merge refs 均已清理，main SHA 未变化。测试使用 Mock KV/Provider HTTP，不代表真实 Provider 凭据 smoke；未运行浏览器/设备矩阵或隔离 Pages Preview。
+- PR #721 仍为 Draft、未合并 main、未部署生产、未修改 Cloudflare 资源。G0 第二批仍未整体核销；OAuth/scope/订阅权益、Dify 动态用户绑定、其他 Provider 多模态适配器、真实 Provider/Feishu/Cron smoke、移动端真实设备验收仍开放。Workbench 第三项工具策略审计仍独立 OPEN。
 ## 项目与协作约定
 - 仓库：tianxin1300/openmanus-gateway（项目名：聚合体）。
 - 主线目标：按已约定的 14 项阶段目标推进 AI 驱动的多项目开发、管理、验证与交付工作台。
@@ -420,3 +433,143 @@ Orchestrator 必须在同一用户授权账户集合内选择和回退，保留�
 
 
 源码证据基线：PR #667 base/main commit 3cd5adc96314b7090d05c47539213338ee278361；worker.js blob SHA 98930ccf9d18c474d8570cf85fc7a44e64e7aa47。codeLLM() 约第 450 行使用环境级供应商 Key；fsLLMMsgs() 约第 8248 行使用全局模型计划；runWorkChat() 约第 9735 行是单 Agent 循环；Feishu fsUSeal() 约第 9326 行在 FEISHU_TOKEN_KEY 缺失时退回明文。后续 ProviderAccount 整改须先复核这些入口和调用者，不复制可明文降级的凭据存储实现。
+
+
+## 2026-12-06 — AuthGrant operation capability proof correction
+
+- Root cause: provider connection verification called only the provider model-list endpoint, but the verified AuthGrant previously declared both `models:list` and `chat:completions`. A successful model-list response is not evidence that the credential can invoke a model.
+- Fix on PR #721: initial verification now grants only `models:list`. After a real provider chat-completion request succeeds, the server adds `chat:completions` to both `verified_capabilities` and `auth_grant.allowed_operations`. A provider rejection (including HTTP 403) does not promote the capability.
+- Regression tests: PACC-G0-038 (successful model call promotes capability) and PACC-G0-039 (rejected model call does not promote capability).
+- Exact code/test SHA: `d4193c27615cfbb2f09e4e9c64f5a981e561bb62`; test-project Run `47565956211`: L1 893/893 PASS, 0 failed, 0 skipped; L2 NOT REQUIRED; L3 GitHub lifecycle + Workbench merge transaction PASS; L4 SKIPPED. Main SHA unchanged and disposable E2E refs cleaned.
+- This verifies observed chat-completion capability only after a successful call; it does not introspect provider key scopes, subscription entitlements, or rights for other APIs. OAuth and provider-side scope introspection remain OPEN. No real provider credentials were used.
+- PR #721 remains Draft; no main merge, production deployment, or Cloudflare resource mutation.
+
+
+## 2026-12-06 — Provider verification lifecycle recheck
+
+- Root cause: provider model-list verification performs an outbound request after reading the account record and credential. A revoke or credential rotation during that request could otherwise be overwritten by the stale verification response.
+- Fix on PR #721: after the provider probe returns, reload owner-scoped account metadata and the encrypted credential. Reject promotion if the grant is revoked, the account metadata version changed, the ciphertext changed, or the grant expired. Return `ACCOUNT_REVOKED_DURING_VERIFICATION`, `ACCOUNT_CHANGED_DURING_VERIFICATION`, or the expiry error without activating the stale credential.
+- Regression tests: PACC-G0-040 simulates revocation during the probe; PACC-G0-041 simulates credential rotation during the probe and confirms the new credential remains unverified.
+- Exact code/test SHA: `a19da22b008bcf89ef2435d0f2505c61c935d703`; test-project Run `47566344682`: L1 895/895 PASS, 0 failed, 0 skipped; L2 NOT REQUIRED; L3 GitHub lifecycle + Workbench merge transaction PASS; L4 SKIPPED. Main SHA unchanged; disposable branches, PRs and merge refs cleaned.
+- Historical concurrency boundary at code SHA `a19da22b008bcf89ef2435d0f2505c61c935d703` (superseded by the per-account Durable Object work in PR #721 on 2026-12-06): that earlier slice had only a post-probe stale-state recheck, not a serialized mutation primitive. The later slice serializes verify/rotate/revoke and post-chat capability promotion, with PACC-G0-042–049 and exact-SHA evidence. Remaining limits are no atomic transaction across separate KV/audit writes and no deployed Cloudflare DO runtime acceptance; overall G0 remains OPEN.
+- PR #721 remains Draft; no main merge, production deployment, or Cloudflare resource mutation. No real Provider credentials were used.
+
+## 永久产品认知：Provider Account 双接入（2026-12-06）
+
+聚合体允许用户使用自己已有的不同品牌 AI Provider 账户。官方账户授权（仅限 Provider 明确支持的 OAuth/原生授权协议）与用户自有官方 API Key 是**并行、可独立使用**的两种接入方式；不是互相替代。两者统一进入用户隔离的 ProviderAccount / CredentialRef / Model Gateway，由聚合体 AgentOS 统一理解任务、规划、分工、调度、交叉验证、修复和交付。
+
+必须区分目标架构与当前实现：当前 G0/PR #721 代码切片主要实现 API Key 路径，不代表 OAuth/官方账户授权已实现；不能因 API Key 已实现就关闭官方账户授权缺口，也不能为了 OAuth 删除 API Key。网页订阅不等于 API 权益；CLI session、Admin API Token、服务账号密钥也不能冒充普通 API Key 或 OAuth。未获 Provider 官方支持的接入方式必须标记 unsupported，禁止模拟网页登录、抓取 Cookie/session 或逆向私有协议。
+
+权威规范：[PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md](./PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md)。后续所有产品规划、G0/G1 审计、Provider Adapter、Model Gateway、AgentOS、AI Team 与验收账本必须沿用此认知。
+
+## G0 第二批最新代码事实 — 2026-12-06
+
+已发现并修复一个真实生命周期旁路：`providerAccountChat` 在 Provider 返回成功后直接写入 `verified_capabilities` / `auth_grant.allowed_operations`，可能与同账户 revoke/rotate 并发，造成迟到的能力写回。现在 verify、rotate、revoke、record_chat_success 均通过 per-owner/per-account `ProviderAccountMutationDO` 串行化；聊天网络请求不占用 DO 队列，完成后再排队检查账户仍为 active+verified，才允许授予 `chat:completions`。撤销/轮换先完成时，迟到写回被拒绝。审计尾事件失败会尝试回滚能力元数据，回滚失败显式报错。
+
+证据：PACC-G0-042–049 PASS；代码 SHA `b31073df791de3ad0d73292dc52bfe585d575d93`；Actions Run [47569847422](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47569847422)，L1 903/903 PASS，L2 NOT REQUIRED，L3 PASS，L4 SKIPPED。此前失败均已看日志定位并修复，不复用旧红叉作为通过证据。
+
+限制：L1 DO 是 mock namespace + 内存 KV，不是真实 Cloudflare DO/KV 运行时；L3 是 GitHub/Workbench E2E，不是真实 Provider 联调；没有生产部署、真实 Cloudflare 资源变更或 L4 真机验收。整体 G0 仍 OPEN；双接入终态仍为官方账户授权与用户自有 API Key 并行，官方 OAuth/原生授权适配器仍未完成。
+
+## Provider auth modes — source-checked status (2026-12-06)
+
+Provider authentication must be capability-driven, not a universal OAuth assumption. The Worker now returns a non-secret per-Provider `auth_capabilities` registry; create requests explicitly specifying an unimplemented `auth_mode` fail with `AUTH_MODE_NOT_IMPLEMENTED` rather than silently becoming API-Key accounts. PACC-G0-050/051 pass.
+
+Source-checked facts: Google Gemini Developer API has an official OAuth authorization-code path, but it is not implemented in this code slice and is project/API authorization rather than a Google AI Studio subscription entitlement. OpenAI API WIF maps to a project service account; Codex WIF is a separate managed ChatGPT workspace path. Anthropic WIF maps to an organization service account; third-party Claude.ai login/session collection or intermediation is prohibited. Other Provider OAuth modes remain disabled until their official support is verified. Full matrix: [PROVIDER-AUTH-CAPABILITY-MATRIX.md](./PROVIDER-AUTH-CAPABILITY-MATRIX.md).
+
+Evidence: code/test SHA `a91bd9277a8f04a7ce0c15516805d693bca74cd1`; Run [47570846792](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47570846792), L1 905/905 PASS, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED. No OAuth flow or live Provider credential was exercised; G0 remains OPEN.
+
+
+## 2026-12-06 — OpenAI official ChatGPT account path (SIWC)
+
+OpenAI ChatGPT is explicitly included in the Provider account capability map. Distinguish:
+- API Platform API Key / API WIF / Codex workspace federation;
+- SIWC identity-only OIDC consent (`openid profile email`);
+- optional ChatGPT Plan Usage consent for eligible Responses API requests.
+
+SIWC identity and Plan Usage are not yet implemented in 聚合体. SIWC persistent tokens must not enter the remote Worker KV/DO ProviderAccount store; Plan Usage must execute from a user-controlled local runtime or remote runtime controlled only by that user. No quota pooling, cross-user subscription use, transfer/resale, or limit bypass. The remote API-key path remains available in parallel. See `PROVIDER-AUTH-CAPABILITY-MATRIX.md` and `PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md`.
+
+
+## Meta AI and Meta Model API — separate account and API boundary (2026-12-06)
+
+Meta AI must be included in the brand coverage, but **Meta AI consumer sign-in is not the same thing as Meta Model API access**.
+
+- **Consumer Meta AI:** the official Meta AI product is accessed with an existing Meta Account across meta.ai and Meta apps. Meta's public product documentation does not establish a third-party OAuth grant that lets an external agent use the consumer's Meta AI entitlement, history, or app session. Facebook Login is not proof of such permission. Do not collect Meta passwords, scrape cookies, reuse browser sessions, or claim consumer-account model access.
+- **Meta Model API:** Meta has an official developer API for designated Meta models (including Muse Spark). Its signup/login may use a Meta Account or Managed Account, then requires billing setup and a Meta Model API key. This is a separate developer product, not the consumer Meta AI subscription/login path.
+- **Aggregator restriction:** Meta Model API Terms prohibit sharing/selling/transferring API keys without prior written permission and prohibit reselling or providing the Services/keys through a model aggregator, API gateway, proxy or similar offering unless Meta expressly authorizes it in writing. Therefore 聚合体 must keep Meta Model API disabled in its shared ProviderAccount/Model Gateway until written Meta authorization explicitly covers the aggregator/gateway model.
+- **Agent safety:** Meta's AUP also restricts agentic/automated systems that evade human oversight or coordinate systems to evade safeguards. Any future approved integration must retain explicit user authorization, accountability and human oversight.
+- **Current status:** Meta AI consumer account access through 聚合体 is not implemented and no public third-party model OAuth was verified; Meta Model API is officially documented but gated on written aggregator authorization. No Meta credentials are accepted by the current Gateway.
+
+Official sources:
+- [Meta AI official product and access FAQ](https://ai.meta.com/meta-ai/assistant/)
+- [Meta Model API developer help center](https://dev.meta.ai/help)
+- [Meta Model API signup and account requirements](https://dev.meta.ai/help/accounts-and-login/sign-up)
+- [Meta Model API Terms of Service](https://dev.meta.ai/legal/terms-of-service)
+- [Meta Model API Acceptable Use Policy](https://dev.meta.ai/legal/acceptable-use-policy)
+
+
+### Google Gemini OAuth correction — 2026-12-06
+
+An earlier capability-matrix statement that Google Gemini Developer API has a documented third-party OAuth authorization-code flow was incorrect: the cited "Gemini OAuth" page belonged to Gemini cryptocurrency exchange, not Google Gemini AI. Google Gemini Developer API's official quickstart uses an AI Studio API key. Google-account sign-in in Gemini CLI is for Gemini Code Assist (including eligible Google AI Pro/Ultra plans), and Google's Gemini CLI terms explicitly prohibit third-party tools/services from directly accessing the Gemini Code Assist backend through Gemini CLI OAuth. Never collect, copy, refresh, proxy or reuse those tokens in 聚合体. Vertex AI ADC is a separate Google Cloud API surface; user ADC must remain in a user-controlled Local Runtime and uses the user's GCP project/IAM/billing, not consumer Google AI subscription quota. PR #721 now fails closed for Gemini CLI OAuth and unimplemented Vertex ADC.
+
+
+### Google Gemini policy guard test evidence — 2026-12-06
+
+PR #721 code/test SHA `01ad177d764376d009bce61f8fe8329e9519a59a`, Actions Run [47576252627](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47576252627): L1 912/912 PASS (PACC-G0-050/056/057 pass), L2 NOT REQUIRED, L3 PASS, L4 SKIPPED, installation freeze SUCCESS. L3 used disposable GitHub refs and confirmed main SHA unchanged. Subsequent PR #721 commits are docs-only; current Worker/test blobs are unchanged. No live Google OAuth, Google account, Vertex credential or production resource was exercised. Overall G0 remains OPEN.
+
+
+### Cerebras Inference adapter status (2026-12-06)
+
+PR #721 now contains ten API-Key adapters. Cerebras is an inference platform (not a distinct model-owning brand) and is the tenth adapter. Its official API uses Bearer API Key, `GET /v1/models`, `POST /v1/chat/completions`, and `max_completion_tokens`; terms allow API integration within customer apps for end users with a valid key while prohibiting key transfer/sale. Keep keys owner-scoped, encrypted, and never pooled. Current Gateway adapter supports text chat/model discovery only; function calling, streaming and multimodal are not exposed. Exact code/test SHA `d8113260b183fe43573f3938761bff5620e5b7d0`, Run [47577424628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47577424628): L1 915/915 PASS, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED, installation freeze SUCCESS. This is Mock/code verification only; no real Cerebras account/key/model call was performed. Overall G0 remains OPEN.
+
+
+### Z.ai / GLM Developer API candidate — 2026-12-06
+
+Z.ai Standard API Key is a documented general API credential; official Quick Start uses Bearer auth and `https://api.z.ai/api/paas/v4/chat/completions`. The current Terms of Use and Additional API Services Terms explicitly permit integration into customer applications/downstream systems for End Users, while requiring end-user agreements, user management, monitoring/warnings/emergency response, accurate model disclosures and content safeguards. API keys must remain secret and server-side. GLM Coding Plan keys/endpoints are separate from Standard API Keys and restricted to coding scenarios.
+
+The official OpenAPI currently does not document a `GET /models` operation, but ProviderAccount verification currently expects model-list discovery. Do not assume an undocumented endpoint or silently bill a user during verification. Z.ai is a strong next direct model-brand API candidate, but remains unimplemented pending a no-surprise-billing verification/manual model selection design and confirmation that product End User obligations are covered. Full source and status are in `PROVIDER-AUTH-CAPABILITY-MATRIX.md`.
+
+
+### Cerebras first-run failure triage and correction — 2026-12-06
+
+Run [47576877803](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47576877803) initially failed L1 with three assertion failures. Full log review established these were test expectations, not production-code regressions:
+
+1. **PACC-G0-059:** the cross-user lookup intentionally masks account existence and returns `ACCOUNT_NOT_VERIFIED_OR_REVOKED`; the new test incorrectly expected `ACCOUNT_NOT_FOUND`. The test now asserts the privacy-preserving masked error and verifies no second Provider request occurs.
+2. **PACC-UI-001:** the test expected the obsolete UI copy `当前仅实现官方 API Key`; the current UI correctly says `当前接入以用户自有官方 API Key 为主`. The assertion was updated.
+3. **PACC-UI-009:** the same stale copy expectation remained in the SIWC settings test; it was updated to assert the current API-Key wording and the explicit Google Gemini Developer API Key vs Google AI Pro/Ultra subscription boundary.
+
+The UI copy also now accurately explains that Gemini CLI Google-account OAuth cannot be reused by third-party tools and Vertex user ADC must remain in Local Runtime. The cross-user authorization behavior was not weakened.
+
+**Corrected verification:** code/test SHA `d8113260b183fe43573f3938761bff5620e5b7d0`, Run [47577424628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47577424628), L1 915/915 PASS and L3 PASS. The subsequent latest PR docs HEAD `57641184561232d63181abf806f8c5fb1086ab29` was also tested by Run [47578459033](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47578459033), L1 915/915 PASS and L3 PASS. No code change was made to weaken the security checks.
+
+
+### Z.ai / GLM terms gate — 2026-12-06
+
+Do not enable Z.ai in 聚合体 yet. Its Additional API Terms allow downstream applications for End Users but also prohibit any employment for decision-making activities. That broad clause may cover AgentOS planning, orchestration, tool selection and reviewer verdicts. Obtain written Z.ai clarification/authorization covering these uses before ProviderAccount or AI Team enablement. The official OpenAPI has no GET /models endpoint; any future chat-probe verification may incur charges and must be explicitly consented to. Standard API Key and Coding Plan are separate. See PR #721 `PROVIDER-AUTH-CAPABILITY-MATRIX.md`.
+
+### Superseding exact-SHA verification snapshot — 2026-12-06
+
+This snapshot supersedes older Google/Cerebras code-test references above; historical runs remain historical evidence.
+
+- **Code/test SHA:** `2766aa5e17a151f50ee239eb91d923b15c0a1121`.
+- **Actions Run:** [47578983456](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47578983456) — overall SUCCESS; run head SHA exactly matches the code/test SHA.
+- **L1:** 915 tests passed, 0 failed. The complete impact-selected L1 set ran; PACC-G0-050/051/052/053/054/055/056/057/058/059 and PACC-UI-010 passed.
+- **L2:** NOT REQUIRED by the impact plan; do not count as passed.
+- **L3:** PASS. GitHub branch/PR lifecycle E2E and Workbench merge transaction GitHub API E2E passed. Logs show disposable branches/PRs and merge refs cleaned; concurrent-base CAS protection passed; main SHA remained unchanged.
+- **L4:** SKIPPED by impact selection; no browser/device/real Cloudflare Preview acceptance is claimed.
+- **Installation freeze:** SUCCESS; no dependencies or browsers installed.
+- Subsequent commits after this run are documentation-only. The compare from code/test SHA `2766aa5...` to the current PR head shows changes only in `ACCEPTANCE.md`, `DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md`, `PROJECT-MEMORY.md`, and `PROVIDER-ACCOUNT-G0-IMPLEMENTATION.md`; `worker.js`, frontend and tests are unchanged. The latest docs-only head itself has not received a separate Actions run.
+- **Acceptance boundary:** Google Gemini CLI OAuth remains prohibited; Gemini Developer API Key remains supported; Vertex AI user ADC remains Local-Runtime-only. Cerebras adapter remains code/Mock accepted only, with no live account request. OpenAI SIWC Local Runtime, Meta written authorization, real Provider credentials, and full G0 acceptance remain open. PR #721 remains Draft; no main merge or production deployment.
+
+### Superseding exact-SHA verification snapshot — 2026-12-06
+
+This snapshot supersedes the earlier `2766aa5...` verification snapshot for the current ProviderAccount code.
+
+- **Code/test SHA:** `527f3682712a6aec4831d00e4cc9eccc334b87e1`.
+- **Actions Run:** [47579368661](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47579368661) — overall SUCCESS; run head SHA exactly matches the code/test SHA.
+- **L1:** 915 tests passed, 0 failed. PACC-G0-050/051/052/053/054/055/056/057/058/059 and PACC-UI-010 passed.
+- **L2:** NOT REQUIRED by impact selection.
+- **L3:** PASS. GitHub lifecycle and Workbench merge transaction GitHub API E2E passed; disposable refs were cleaned, concurrent-base CAS protection passed, and main SHA remained unchanged.
+- **L4:** SKIPPED by impact selection; no browser/device/real Cloudflare preview acceptance is claimed.
+- **Installation freeze:** SUCCESS; no dependencies/browsers installed.
+- Subsequent commits are documentation-only. The compare from this code/test SHA to the current PR head shows changes only in the Provider authorization matrix and acceptance/handoff/memory records; `worker.js`, frontend and tests are unchanged. The docs-only head itself has not received a separate Actions run.
+- **Acceptance boundary:** Google Gemini CLI OAuth remains prohibited; Gemini Developer API Key remains supported; Vertex AI user ADC remains Local-Runtime-only. Cerebras has API-Key adapter code and Mock verification only; no live account request. OpenAI SIWC Local Runtime, Meta written authorization, Z.ai agentic-terms clarification, Perplexity/Together/Fireworks/Moonshot hosted-BYOK terms clarification, real Provider credentials and full G0 acceptance remain open. PR #721 remains Draft; no main merge or production deployment.

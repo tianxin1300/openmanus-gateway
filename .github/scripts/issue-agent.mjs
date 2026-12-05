@@ -187,18 +187,40 @@ async function readRepositoryFile(path, blobSha, issue) {
   const snippets = extractRelevantSnippets(decoded, issue);
   return { path, content: snippets.content, chunks: snippets.chunks, matchedTerms: snippets.matchedTerms, fallback: snippets.fallback, totalLines: snippets.totalLines };
 }
+let issueAgentBinding;
+async function loadIssueAgentBinding() {
+  if (issueAgentBinding) return issueAgentBinding;
+  const response = await fetch(backend + "/api/provider-account-bindings/cron_issue_agent", {
+    method: "GET",
+    headers: { Authorization: "Bearer " + userToken, Accept: "application/json" },
+    signal: AbortSignal.timeout(15000)
+  });
+  const raw = await response.text();
+  let payload;
+  try { payload = JSON.parse(raw); } catch { throw new Error("ProviderAccount service binding endpoint returned non-JSON"); }
+  if (!response.ok || !payload?.ok || !payload?.binding) {
+    const error = new Error("Cron Issue Agent ProviderAccount binding unavailable: " + String(payload?.code || response.status));
+    error.status = response.status || 403;
+    throw error;
+  }
+  const binding = payload.binding;
+  if (!/^[a-f0-9]{32}$/.test(String(binding.provider_account_id || "")) || !String(binding.provider_model || "").trim()) throw new Error("Cron Issue Agent ProviderAccount binding is invalid");
+  issueAgentBinding = binding;
+  return binding;
+}
 async function requestCodeAssist(prompt, history = [], budgetMs = 300000) {
+  const binding = await loadIssueAgentBinding();
   const response = await fetch(backend + "/v1/chat/completions", {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: "Bearer " + userToken
-    },
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + userToken },
     body: JSON.stringify({
-      model: "claude-sonnet-4-5",
-      provider: "OpenRouter",
+      model: binding.provider_model,
+      provider_account_id: binding.provider_account_id,
+      fallback_account_ids: Array.isArray(binding.fallback_account_ids) ? binding.fallback_account_ids : [],
       stream: false,
       code_budget_ms: budgetMs,
+      task_id: "cron-issue-" + String(process.env.ISSUE_NUMBER || "queue") + "-" + String(process.env.RUN_ID || "local"),
+      agent_id: "cron-issue-agent",
       message: prompt,
       messages: [...history, { role: "user", content: prompt }]
     }),
@@ -219,6 +241,14 @@ async function requestCodeAssist(prompt, history = [], budgetMs = 300000) {
 async function main() {
   if (!repository || !token || !backend || !userToken) throw new Error("Missing required environment configuration");
   await fs.mkdir(logDir, { recursive: true });
+  try {
+    const binding = await loadIssueAgentBinding();
+    log("provider_account_binding_loaded", { service: "cron_issue_agent", provider_account_id: binding.provider_account_id, model: binding.provider_model });
+  } catch (error) {
+    log("provider_account_binding_missing", { service: "cron_issue_agent", error: String(error?.message || error).slice(0, 200) });
+    await fs.writeFile(logFile, logLines.join("\\n") + "\\n");
+    return;
+  }
   await ensureLabel("bot:ready", "1d76db", "Queued for the OpenManus code-mode issue agent");
   await ensureLabel("bot:running", "fbca04", "Currently being processed by the OpenManus issue agent");
   await ensureLabel("bot:done", "0e8a16", "Processed by the OpenManus issue agent");

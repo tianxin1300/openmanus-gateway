@@ -447,26 +447,23 @@ const CODE_NVIDIA_MODELS = [
   "kimi-k3.1-pro"
 ];
 const CODE_PUSH_LIMIT = 40000;   // 被改的原文件超过这个字数，不让模型整份重写，也不推送
-async function codeLLM(env, msgs, budgetMs) {
-  const tried = [], t0 = Date.now(), budget = Math.max(15000, Number(budgetMs) || 110000), targets = [];
-  // 代码模式不使用肖恩AI（Toter）；普通聊天的供应商配置保持不变。
-  for (const m of [...new Set([...getKeys(env.CODE_MODELS), ...CODE_OR_MODELS])]) targets.push({ name: "OpenRouter", url: "https://openrouter.ai/api/v1/chat/completions", keys: getKeys(env.OPENROUTER_KEYS), model: m });
-  for (const m of CODE_GROQ_MODELS) targets.push({ name: "Groq", url: "https://api.groq.com/openai/v1/chat/completions", keys: getKeys(env.GROQ_KEYS || env.GROQ_API_KEY), model: m });
-  for (const m of CODE_NVIDIA_MODELS) targets.push({ name: "NVIDIA", url: "https://integrate.api.nvidia.com/v1/chat/completions", keys: getKeys(env.NVIDIA_KEYS), model: m });
-  for (const t of targets) {
-    for (const key of t.keys) {
-      const left = budget - (Date.now() - t0); if (left < 8000) return { text: "", tried };
-      try {
-        const r = await fetch(t.url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + key }, body: JSON.stringify({ model: t.model, messages: msgs, temperature: 0.2, max_tokens: 16000 }), signal: T(Math.min(60000, left)) });
-        if (!r.ok) { tried.push(t.name + "·" + t.model + " HTTP " + r.status); if (r.status === 404) break; continue; }
-        const j = await r.json().catch(() => null), c = j && j.choices && j.choices[0];
-        const text = c && c.message && typeof c.message.content === "string" ? c.message.content.trim() : "";
-        if (!text) { tried.push(t.name + "·" + t.model + " 空回复"); continue; }
-        return { text, from: t.name + " · " + t.model, truncated: c.finish_reason === "length", tried };
-      } catch (e) { tried.push(t.name + "·" + t.model + " " + (e && e.name === "TimeoutError" ? "超时" : String(e && e.message || e).slice(0, 60))); }
-    }
+async function codeLLM(env, msgs, budgetMs, providerContext) {
+  const tried = [];
+  if (!providerContext || !providerContext.user || !providerContext.accountId || !providerContext.model) {
+    return { text: "", tried: ["PROVIDER_ACCOUNT_CONTEXT_REQUIRED: legacy environment-key routing is disabled"] };
   }
-  return { text: "", tried };
+  const result = await providerAccountChat(env, providerContext.user, providerContext.accountId, {
+    task_id: providerContext.taskId || ("code-" + crypto.randomUUID().replace(/-/g, "")),
+    agent_id: providerContext.agentId || "code-assistant",
+    model: providerContext.model,
+    messages: msgs,
+    max_output_tokens: 4096,
+    timeout_ms: Math.max(1000, Math.min(30000, Number(budgetMs) || 20000)),
+    allow_fallback: Array.isArray(providerContext.fallbackAccountIds) && providerContext.fallbackAccountIds.length > 0,
+    fallback_account_ids: providerContext.fallbackAccountIds || []
+  });
+  if (!result.ok) return { text: "", tried: [String(result.code || "PROVIDER_ACCOUNT_CALL_FAILED")] };
+  return { text: result.text, from: result.provider + " · " + result.model, truncated: false, tried };
 }
 // GitHub 读写：用 REST（Worker 里不能用 MCP），等价于 MCP 的 get_file / update_file，用你已有的 GH_PAT（要有 Contents 写权限才能推送）
 const codeGhHeaders = (env) => ({ Authorization: "Bearer " + env.GH_PAT, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "openmanus-gateway" });
@@ -1277,7 +1274,7 @@ async function codeCompleteSuggestion(env, user, body = {}) {
     { role: "system", content: "你是代码编辑器的局部补全助手。根据当前文件、光标前后文和选区，生成紧接选区/光标处需要插入的最小代码片段。只输出待插入代码，不要 Markdown 代码围栏、解释、重复已有前后文或整文件。遵循文件现有语言、命名、格式和项目风格；不要引入新依赖；不要执行工具、写文件或声称已修改文件。若上下文不足，返回空字符串。" },
     { role: "user", content: "项目：" + repo + "\n文件：" + file + "\n\n光标前文（尾部）：\n" + prefix + "\n\n当前选区：\n" + selected + "\n\n光标后文：\n" + suffix }
   ];
-  const result = await codeLLM(env, messages, 25000);
+  const result = await codeLLM(env, messages, 25000, { user, accountId: body.provider_account_id, model: body.provider_model || body.model, taskId: body.task_id, agentId: "code-complete", fallbackAccountIds: body.fallback_account_ids });
   if (!result || !result.text) return { ok: false, status: 502, msg: "代码模型暂不可用，未生成补全。" };
   let suggestion = String(result.text).trim();
   const fenced = /^\x60\x60\x60[^\n]*\n([\s\S]*?)\n\x60\x60\x60$/.exec(suggestion);
@@ -2660,7 +2657,7 @@ function codeParse(raw) {
   return { text: t.trim(), repo, path, push };
 }
 function codeBlocks(text) { const out = [], re = /```[^\n`]*\n([\s\S]*?)```/g; let m; while ((m = re.exec(String(text)))) out.push({ code: m[1] }); return out; }
-async function codeAssist(env, user, raw, history, budgetMs) {
+async function codeAssist(env, user, raw, history, budgetMs, providerContext) {
   const d = codeParse(raw), notes = [], branch = String(env.CODE_PUSH_BRANCH || "main");
   if (!d.text) return { ok: false, reply: "请告诉我要写什么代码。" };
   const memRepo = d.repo || String(env.CODE_REPOS || "").split(",").map((s) => s.trim()).filter(Boolean)[0] || "";
@@ -2681,7 +2678,7 @@ async function codeAssist(env, user, raw, history, budgetMs) {
   }
   const hist = (Array.isArray(history) ? history : []).filter((m) => m && (m.role === "user" || m.role === "assistant")).map((m) => ({ role: m.role, content: textOf(m.content).slice(0, 12000) })).filter((m) => m.content);
   while (hist.length && hist[hist.length - 1].role === "user") hist.pop();   // 最后一条用户话用去掉口令后的 d.text 替代
-  const r = await codeLLM(env, [{ role: "system", content: sys }, ...hist.slice(-10), { role: "user", content: d.text }], budgetMs);
+  const r = await codeLLM(env, [{ role: "system", content: sys }, ...hist.slice(-10), { role: "user", content: d.text }], budgetMs, providerContext);
   if (!r.text) return { ok: false, reply: "❌ 代码模型都没接上：" + (r.tried.join("；") || "没有可用的 OPENROUTER_KEYS / GROQ_KEYS") };
   let pushed = false;
   if (d.push) {
@@ -3006,7 +3003,7 @@ async function codeAutoDebugRepair(env, user, pending) {
       "\n本次任务涉及文件及改动位置：",
       fileContexts
     ].join("\n");
-    const response = await codeLLM(env, [{ role: "system", content: system }, { role: "user", content: userMessage }], 60000);
+    const response = await codeLLM(env, [{ role: "system", content: system }, { role: "user", content: userMessage }], 60000, { user, accountId: pending.provider_account_id, model: pending.provider_model, taskId: pending.task_id, agentId: "code-auto-repair", fallbackAccountIds: pending.provider_fallback_account_ids });
     if (!response.text) return { ok: false, msg: "自动修复模型不可用：" + ((response.tried || []).join("；") || "没有模型返回内容") };
     const proposal = codeEditProposalNormalize(response.text);
     if (!proposal) return { ok: false, msg: "模型没有返回符合 schema_version=1 的完整 SEARCH/REPLACE 修复提案" };
@@ -3354,7 +3351,7 @@ async function codeSearchRecordUsage(env, user, repo, taskId, entries, answer) {
   return { ok: true, citations: used.map(item => "- [" + item.title + "](" + item.url + ")（" + item.time + "）").join("\n") };
 }
 
-async function codeProject(env, user, proj, req, history, ui, taskIdValue, parentTaskIdValue) {
+async function codeProject(env, user, proj, req, history, ui, taskIdValue, parentTaskIdValue, providerContext) {
   const branch = String(env.CODE_BASE_BRANCH || "main"), deadline = Date.now() + 170000, tag = proj.names[0], scopeRepo = codePendingRepo(env, proj.repo);
   if (!scopeRepo) return { ok: false, reply: "当前项目不在 CODE_REPOS 授权名单内，拒绝读取或写入待处理修改。" };
   if (!req) return { ok: false, reply: "想改什么？请说明功能，或给出文件名 / 路径（例如 studio.js、tests/example.test.js）。（你现在在代码模式里，直接说就行。）" };
@@ -3423,7 +3420,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   const sys = codeEditRules(proj) + preferencePrompt + "\n\n【只读联网检索工具】需要最新外部资料时，只输出一行 NEED_SEARCH: 搜索问题。系统只调用现有只读 Search Pool，最多两次；不接受指定连接器或 URL。来源必须是 HTTPS 且可读取原文，证据只保存在当前用户/项目/任务隔离的私有 KV 中。收到结果后再继续分析；最终修改说明必须引用实际使用的来源 URL。", buildUser = (extra, note) => bg + "需求（最新一句）：" + req + "\n\n【项目全景文件：" + overview.path + "】\n" + overview.content + "\n\n【相关片段】\n" + Object.keys(files).map((p) => codeShow(p, files[p], codePick(files[p], codeKeywords(kwText, extra), 16000))).join("\n") + (note || "");
   let extra = [], msgs = [{ role: "system", content: sys }, { role: "user", content: buildUser(extra) }], good = [], last = null, model = "", more = 0, fixes = 0, nudges = 0, searchCount = 0, searchEntries = [], searchCitations = "", res = { done: [], errs: [], out: files };
   for (let call = 0; call < 7; call++) {
-    const r = await codeLLM(env, msgs, deadline - Date.now());
+    const r = await codeLLM(env, msgs, deadline - Date.now(), providerContext);
     if (!r.text) return { ok: false, reply: "❌ 代码模型都没接上：" + (r.tried.join("；") || "没有可用的 OPENROUTER_KEYS / GROQ_KEYS") };
     model = r.from; last = r.text;
     const searchRequest = !/[<=>]{5,}/.test(r.text) && !codeParseEdits(r.text).length && /^\s*NEED_SEARCH\s*[:：]\s*(.+)\s*$/im.exec(r.text);
@@ -3532,6 +3529,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     warn.push("该仓库尚未配置自动测试/自动修复工作流；当前改动仍在临时分支，请人工核验后再决定推送。");
   }
   const pending = { id: pendingId, task_id: taskId, parent_task_id: parentTaskId || "", project: tag, repo: proj.repo, branch: temp.branch,
+    provider_account_id: providerContext && providerContext.accountId || "", provider_model: providerContext && providerContext.model || "", provider_fallback_account_ids: providerContext && Array.isArray(providerContext.fallbackAccountIds) ? providerContext.fallbackAccountIds.slice(0, 3) : [],
     baseBranch: temp.base, baseCommit: temp.sha, staged_on_branch: true,
     preview_url: "", preview_error: "", preview_request_id: "", preview_status: "not_started",
     status: pendingStatus, auto_debug: autoDebug,
@@ -3709,9 +3707,9 @@ async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, rep
     const proj = codeProjectRegistry(env).find((p) => p.names.some((candidate) => candidate.toLowerCase() === name.toLowerCase()));
     if (!proj) return { ok: false, reply: "❌ 当前项目不在 Worker 的 CODE_REPOS 授权白名单内，已拒绝读取或写入。请先由管理员把 owner/repo 加入 CODE_REPOS。" };
     const req = String(text).replace(CODE_TRIGGER_RE, " ").replace(/^[\s,，:：、]+/, "").trim();
-    return await codeProject(env, user, proj, req, history, !!o.ui, taskId, o.parent_task_id);
+    return await codeProject(env, user, proj, req, history, !!o.ui, taskId, o.parent_task_id, { user, accountId: o.provider_account_id, model: o.provider_model, taskId, agentId: "code-project", fallbackAccountIds: o.fallback_account_ids });
   }
-  return inCode ? await codeAssist(env, user, text, history, o.budgetMs) : null;
+  return inCode ? await codeAssist(env, user, text, history, o.budgetMs, { user, accountId: o.provider_account_id, model: o.provider_model, taskId, agentId: "code-assistant", fallbackAccountIds: o.fallback_account_ids }) : null;
 }
 // 前端带 stream:true → SSE 流式(每 5 秒心跳)；老前端不带 → 一整段 JSON(等待时发空格保活)
 // 需要：KV 绑定(变量名 KV)、REG_TOKEN；可选：GROQ_KEYS / OPENROUTER_KEYS / GEMINI_KEYS(逗号分隔)、AGG_URL、
@@ -3812,7 +3810,9 @@ async function userFromReq(request, env, url, bodyToken) {
   if (m && m[1] && env.AGENT_TOOL_KEY && env.AGENT_USER && AG_RE.test(url.pathname) && sameStr(m[1], String(env.AGENT_TOOL_KEY))) return String(env.AGENT_USER);   // v90：Dify / n8n 的服务密钥，只放行 AG_RE 里的路径
   const bearer = m && m[1];
   if (bearer && bearer.startsWith("omcron_")) {
-    if (request.method !== "POST" || url.pathname !== "/v1/chat/completions") return null;
+    const allowedChat = request.method === "POST" && url.pathname === "/v1/chat/completions";
+    const allowedBindingRead = request.method === "GET" && url.pathname === "/api/provider-account-bindings/cron_issue_agent";
+    if (!allowedChat && !allowedBindingRead) return null;
     const hash = await sha256Hex(bearer);
     return await env.KV.get("automation_token:" + hash);
   }
@@ -3833,7 +3833,7 @@ async function feishuAdminAuth(request, env, url) {
 const getKeys = (s) => String(s || "").split(",").map((x) => x.trim()).filter(Boolean);
 
 // ===== ProviderAccount G0: user-owned API-key accounts with mandatory envelope encryption =====
-const PROVIDER_ACCOUNT_PROVIDERS = new Set(["openai", "anthropic", "google", "openrouter", "groq", "nvidia", "deepseek", "mistral", "xai"]);
+const PROVIDER_ACCOUNT_PROVIDERS = new Set(["openai", "anthropic", "google", "openrouter", "groq", "nvidia", "deepseek", "mistral", "xai", "cerebras"]);
 const PROVIDER_ACCOUNT_ID_RE = /^[a-f0-9]{32}$/;
 function providerCredentialKeyring(env) {
   const raw = String(env.PROVIDER_CREDENTIAL_KEYRING || "");
@@ -3884,7 +3884,7 @@ async function providerCredentialOpen(env, context, sealed) {
 const providerAccountPrefix = user => "provider-account:v1:" + encodeURIComponent(String(user)) + ":";
 const providerCredentialStorageKey = (user, accountId) => "provider-credential:v1:" + encodeURIComponent(String(user)) + ":" + accountId;
 function providerAccountView(record) {
-  return { account_id: record.account_id, provider: record.provider, display_name: record.display_name, auth_mode: record.auth_mode, credential_ref: record.credential_ref, auth_grant: record.auth_grant, status: record.status, verification_status: record.verification_status || "not_verified", verified_at: record.verified_at || null, expires_at: record.auth_grant && record.auth_grant.expires_at || null, verified_capabilities: record.verified_capabilities || [], created_at: record.created_at, updated_at: record.updated_at };
+  return { account_id: record.account_id, provider: record.provider, display_name: record.display_name, auth_mode: record.auth_mode, credential_ref: record.credential_ref, auth_grant: record.auth_grant, status: record.status, verification_status: record.verification_status || "not_verified", verified_at: record.verified_at || null, expires_at: record.auth_grant && record.auth_grant.expires_at || null, verified_capabilities: record.verified_capabilities || [], verified_models: Array.isArray(record.verified_models) ? record.verified_models.slice(0, 100) : [], created_at: record.created_at, updated_at: record.updated_at };
 }
 async function providerAccountAuthUser(request, env, url) {
   if (!/^Bearer\s+\S+$/.test(String(request.headers.get("Authorization") || ""))) return null;
@@ -3923,12 +3923,119 @@ async function providerCredentialLoad(env, user, accountId) {
     return { ok: true, account: providerAccountView(record), credential };
   } catch { return { ok: false, code: "CREDENTIAL_UNAVAILABLE" }; }
 }
+async function providerAccountRouteContext(request, env, url, body) {
+  const user = await providerAccountAuthUser(request, env, url);
+  if (!user) return { ok: false, status: 401, code: "AUTH_REQUIRED" };
+  const accountId = String(body && body.provider_account_id || "").trim();
+  if (!accountId) return { ok: false, status: 403, code: "PROVIDER_ACCOUNT_REQUIRED" };
+  const bearer = String(request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  if (bearer.startsWith("omcron_")) {
+    const binding = await providerServiceBindingLoad(env, user, "cron_issue_agent");
+    if (!binding.ok) return { ok: false, status: 403, code: binding.code || "SERVICE_BINDING_NOT_CONFIGURED" };
+    if (accountId !== binding.provider_account_id) return { ok: false, status: 403, code: "SERVICE_ACCOUNT_BINDING_MISMATCH" };
+    if (String(body && body.model || "").trim() !== binding.provider_model) return { ok: false, status: 403, code: "SERVICE_MODEL_BINDING_MISMATCH" };
+    if (String(body && body.agent_id || "") !== "cron-issue-agent" || !String(body && body.task_id || "").startsWith("cron-issue-")) return { ok: false, status: 403, code: "SERVICE_AGENT_IDENTITY_MISMATCH" };
+    const requestedFallbacks = Array.isArray(body && body.fallback_account_ids) ? body.fallback_account_ids.map(String) : [];
+    if (requestedFallbacks.length !== binding.fallback_account_ids.length || requestedFallbacks.some((id, index) => id !== String(binding.fallback_account_ids[index]))) return { ok: false, status: 403, code: "SERVICE_FALLBACK_BINDING_MISMATCH" };
+  }
+  const loaded = await providerCredentialLoad(env, user, accountId);
+  if (!loaded.ok) return { ok: false, status: 403, code: loaded.code || "ACCOUNT_NOT_AUTHORIZED" };
+  return { ok: true, user, account: loaded.account, accountId };
+}
+
+const PROVIDER_SERVICE_BINDINGS = new Set(["feishu_agent", "cron_issue_agent", "image_generation", "audio_transcription"]);
+function providerServiceModelAllowed(service, provider, model) {
+  const id = String(model || "");
+  if (service === "image_generation") return provider === "openai" && /^gpt-image-(?:2(?:\.5|\.6)?(?:-|$)|1\.5(?:-|$))/.test(id);
+  if (service === "audio_transcription") return (provider === "openai" && /^gpt-transcribe(?:-|$)/.test(id)) || (provider === "groq" && /^whisper-large-v3(?:-turbo)?$/.test(id));
+  return true;
+}
+const providerServiceBindingKey = (user, service) => "provider-service-binding:v1:" + encodeURIComponent(String(user)) + ":" + service;
+async function providerServiceBindingLoad(env, user, service) {
+  if (!user || !PROVIDER_SERVICE_BINDINGS.has(String(service || ""))) return { ok: false, code: "SERVICE_BINDING_INVALID" };
+  if (!env.KV) return { ok: false, code: "SERVICE_BINDING_STORAGE_UNAVAILABLE" };
+  let binding;
+  try { const raw = await env.KV.get(providerServiceBindingKey(user, service), "json"); binding = typeof raw === "string" ? JSON.parse(raw) : raw; }
+  catch { return { ok: false, code: "SERVICE_BINDING_READ_FAILED" }; }
+  if (!binding || binding.enabled !== true || binding.service !== service || binding.user_id !== user) return { ok: false, code: "SERVICE_BINDING_NOT_CONFIGURED" };
+  const accountId = String(binding.provider_account_id || ""), model = String(binding.provider_model || "").trim();
+  if (!PROVIDER_ACCOUNT_ID_RE.test(accountId) || !model || model.length > 160) return { ok: false, code: "SERVICE_BINDING_INVALID" };
+  const primary = await providerCredentialLoad(env, user, accountId);
+  if (!primary.ok) return { ok: false, code: primary.code || "SERVICE_ACCOUNT_NOT_AUTHORIZED" };
+  if (!Array.isArray(primary.account.verified_models) || !primary.account.verified_models.includes(model)) return { ok: false, code: "SERVICE_MODEL_NOT_VERIFIED" };
+  if (!providerServiceModelAllowed(service, primary.account.provider, model)) return { ok: false, code: "SERVICE_MODEL_CAPABILITY_UNSUPPORTED" };
+  const fallbackIds = Array.isArray(binding.fallback_account_ids) ? binding.fallback_account_ids.map(String) : [];
+  if (fallbackIds.length > 3 || new Set(fallbackIds).size !== fallbackIds.length || fallbackIds.some(id => !PROVIDER_ACCOUNT_ID_RE.test(id) || id === accountId)) return { ok: false, code: "SERVICE_FALLBACK_INVALID" };
+  for (const id of fallbackIds) {
+    const fallback = await providerCredentialLoad(env, user, id);
+    if (!fallback.ok) return { ok: false, code: fallback.code || "SERVICE_FALLBACK_NOT_AUTHORIZED" };
+    if (!Array.isArray(fallback.account.verified_models) || !fallback.account.verified_models.includes(model)) return { ok: false, code: "SERVICE_FALLBACK_MODEL_NOT_VERIFIED" };
+    if (!providerServiceModelAllowed(service, fallback.account.provider, model)) return { ok: false, code: "SERVICE_FALLBACK_CAPABILITY_UNSUPPORTED" };
+  }
+  return { ok: true, service, user, provider_account_id: accountId, provider_model: model, fallback_account_ids: fallbackIds };
+}
+async function providerServiceBindingEndpoint(request, env, url) {
+  const match = new RegExp("^/api/provider-account-bindings/([a-z0-9_]+)$").exec(url.pathname);
+  if (!match || !PROVIDER_SERVICE_BINDINGS.has(match[1])) return json({ ok: false, code: "SERVICE_BINDING_NOT_FOUND" }, 404);
+  const user = await providerAccountAuthUser(request, env, url);
+  if (!user) return json({ ok: false, code: "AUTH_REQUIRED" }, 401);
+  if (!env.KV) return json({ ok: false, code: "STORAGE_UNAVAILABLE" }, 503);
+  const service = match[1], key = providerServiceBindingKey(user, service);
+  if (request.method === "GET") {
+    const loaded = await providerServiceBindingLoad(env, user, service);
+    if (!loaded.ok && loaded.code === "SERVICE_BINDING_NOT_CONFIGURED") return json({ ok: true, binding: null });
+    if (!loaded.ok) return json({ ok: false, code: loaded.code }, 503);
+    return json({ ok: true, binding: { service, provider_account_id: loaded.provider_account_id, provider_model: loaded.provider_model, fallback_account_ids: loaded.fallback_account_ids } });
+  }
+  if (request.method === "DELETE") {
+    const body = await request.json().catch(() => ({}));
+    if (body.confirm !== true) return json({ ok: false, code: "EXPLICIT_CONFIRMATION_REQUIRED" }, 400);
+    let previous; try { previous = await env.KV.get(key, "json"); } catch { return json({ ok: false, code: "SERVICE_BINDING_READ_FAILED" }, 503); }
+    if (!previous) return json({ ok: true, unbound: false });
+    try { await providerAuditAppend(env, user, { event_type: "provider_service_binding.revocation_intent", service, account_id: previous.provider_account_id || "" }); }
+    catch { return json({ ok: false, code: "SERVICE_BINDING_AUDIT_UNAVAILABLE" }, 503); }
+    try { await env.KV.delete(key); } catch { return json({ ok: false, code: "SERVICE_BINDING_DELETE_FAILED" }, 503); }
+    try { await providerAuditAppend(env, user, { event_type: "provider_service_binding.revoked", service, account_id: previous.provider_account_id || "" }); }
+    catch { try { await env.KV.put(key, JSON.stringify(previous)); } catch {} return json({ ok: false, code: "SERVICE_BINDING_AUDIT_FAILED" }, 503); }
+    return json({ ok: true, unbound: true });
+  }
+  if (request.method !== "PUT") return json({ ok: false, code: "METHOD_NOT_ALLOWED" }, 405);
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ ok: false, code: "INVALID_BODY" }, 400);
+  if (["user_id", "owner_id", "tenant_id", "credential", "api_key", "secret"].some(k => Object.prototype.hasOwnProperty.call(body, k))) return json({ ok: false, code: "IDENTITY_OR_SECRET_FIELDS_FORBIDDEN" }, 400);
+  const accountId = String(body.provider_account_id || "").trim(), model = String(body.provider_model || "").trim();
+  if (!PROVIDER_ACCOUNT_ID_RE.test(accountId) || !model || model.length > 160) return json({ ok: false, code: "SERVICE_BINDING_INPUT_INVALID" }, 400);
+  const primary = await providerCredentialLoad(env, user, accountId);
+  if (!primary.ok) return json({ ok: false, code: primary.code || "ACCOUNT_NOT_AUTHORIZED" }, 403);
+  if (!Array.isArray(primary.account.verified_models) || !primary.account.verified_models.includes(model)) return json({ ok: false, code: "SERVICE_MODEL_NOT_VERIFIED" }, 403);
+  if (!providerServiceModelAllowed(service, primary.account.provider, model)) return json({ ok: false, code: "SERVICE_MODEL_CAPABILITY_UNSUPPORTED" }, 403);
+  const fallbackIds = Array.isArray(body.fallback_account_ids) ? body.fallback_account_ids.map(String) : [];
+  if (fallbackIds.length > 3 || new Set(fallbackIds).size !== fallbackIds.length || fallbackIds.some(id => !PROVIDER_ACCOUNT_ID_RE.test(id) || id === accountId)) return json({ ok: false, code: "SERVICE_FALLBACK_INVALID" }, 400);
+  for (const id of fallbackIds) {
+    const fallback = await providerCredentialLoad(env, user, id);
+    if (!fallback.ok) return json({ ok: false, code: fallback.code || "FALLBACK_ACCOUNT_NOT_AUTHORIZED" }, 403);
+    if (!Array.isArray(fallback.account.verified_models) || !fallback.account.verified_models.includes(model)) return json({ ok: false, code: "SERVICE_FALLBACK_MODEL_NOT_VERIFIED" }, 403);
+    if (!providerServiceModelAllowed(service, fallback.account.provider, model)) return json({ ok: false, code: "SERVICE_FALLBACK_CAPABILITY_UNSUPPORTED" }, 403);
+  }
+  const next = { service, user_id: user, provider_account_id: accountId, provider_model: model, fallback_account_ids: fallbackIds, enabled: true, updated_at: new Date().toISOString() };
+  let previous; try { previous = await env.KV.get(key, "json"); } catch { return json({ ok: false, code: "SERVICE_BINDING_READ_FAILED" }, 503); }
+  let intent; try { intent = await providerAuditAppend(env, user, { event_type: "provider_service_binding.update_intent", service, account_id: accountId, previous_account_id: previous && previous.provider_account_id || "" }); }
+  catch { return json({ ok: false, code: "SERVICE_BINDING_AUDIT_UNAVAILABLE" }, 503); }
+  try { await env.KV.put(key, JSON.stringify(next)); } catch { return json({ ok: false, code: "SERVICE_BINDING_PERSIST_FAILED" }, 503); }
+  try { await providerAuditAppend(env, user, { event_type: "provider_service_binding.updated", service, account_id: accountId, model, fallback_count: fallbackIds.length, intent_event_id: intent.event_id }); }
+  catch {
+    try { if (previous) await env.KV.put(key, JSON.stringify(previous)); else await env.KV.delete(key); }
+    catch { return json({ ok: false, code: "SERVICE_BINDING_AUDIT_ROLLBACK_FAILED" }, 503); }
+    return json({ ok: false, code: "SERVICE_BINDING_AUDIT_FAILED" }, 503);
+  }
+  return json({ ok: true, binding: { service, provider_account_id: accountId, provider_model: model, fallback_account_ids: fallbackIds } });
+}
 async function providerAccountsEndpoint(request, env, url) {
   const user = await providerAccountAuthUser(request, env, url);
   if (!user) return json({ ok: false, code: "AUTH_REQUIRED", msg: "需要有效的登录 Bearer Token" }, 401);
   if (!env.KV) return json({ ok: false, code: "STORAGE_UNAVAILABLE", msg: "账户存储当前不可用" }, 503);
   if (request.method === "GET" && url.pathname === "/api/provider-accounts") {
-    try { return json({ ok: true, credential_mode: "user_supplied_api_key", provider_validation: "not_performed", providers: [...PROVIDER_ACCOUNT_PROVIDERS], accounts: await providerAccountList(env, user) }); }
+    try { return json({ ok: true, credential_mode: "user_supplied_api_key", provider_validation: "not_performed", providers: [...PROVIDER_ACCOUNT_PROVIDERS], auth_capabilities: PROVIDER_AUTH_CAPABILITIES, accounts: await providerAccountList(env, user) }); }
     catch { return json({ ok: false, code: "ACCOUNT_READ_FAILED", msg: "账户列表读取失败，未返回不完整结果" }, 503); }
   }
   if (request.method === "POST" && url.pathname === "/api/provider-accounts") {
@@ -3937,6 +4044,11 @@ async function providerAccountsEndpoint(request, env, url) {
     if (!body || typeof body !== "object" || Array.isArray(body)) return json({ ok: false, code: "INVALID_BODY", msg: "请求内容格式不正确" }, 400);
     if (["user_id", "owner_id", "tenant_id", "account_id", "provider_account_id", "credential_ref"].some(k => Object.prototype.hasOwnProperty.call(body, k))) return json({ ok: false, code: "IDENTITY_FIELDS_FORBIDDEN", msg: "账户归属和引用由服务端生成，不能由请求指定" }, 400);
     const provider = String(body.provider || "").trim().toLowerCase();
+    if (body.auth_mode === "openai_chatgpt_siwc") return json({ ok: false, code: "AUTH_MODE_REQUIRES_USER_CONTROLLED_RUNTIME", msg: "ChatGPT SIWC 不能存入云端 ProviderAccount 凭据库；必须由用户控制的本地或自托管 Runtime 按官方流程持有令牌" }, 400);
+    if (provider === "google" && body.auth_mode === "google_gemini_cli_oauth") return json({ ok: false, code: "PROVIDER_TERMS_PROHIBIT_THIRD_PARTY_OAUTH", msg: "Google Gemini CLI 的 Google 账号 OAuth 仅用于 Gemini Code Assist；Google 条款禁止第三方工具/服务复用该 OAuth 访问后端服务。请使用官方 Gemini API Key，或独立配置 Vertex AI 授权" }, 403);
+    if (provider === "google" && body.auth_mode === "google_vertex_ai_adc") return json({ ok: false, code: "AUTH_MODE_REQUIRES_USER_CONTROLLED_RUNTIME", msg: "用户 ADC 凭据必须由用户控制的 Local Runtime 持有；尚未实现云端 Vertex AI 授权适配器" }, 400);
+    if (provider === "meta" && body.auth_mode === "meta_model_api") return json({ ok: false, code: "PROVIDER_TERMS_REQUIRE_WRITTEN_AUTHORIZATION", msg: "Meta Model API 条款限制通过模型聚合器/API Gateway/代理提供服务；取得 Meta 明确书面授权前，不接受该账户或 API Key" }, 403);
+    if (body.auth_mode !== undefined && body.auth_mode !== "api_key") return json({ ok: false, code: "AUTH_MODE_NOT_IMPLEMENTED", msg: "该 Provider 的此认证方式尚未实现；请勿将其视为已连接账户" }, 400);
     const apiKey = typeof body.api_key === "string" ? body.api_key.trim() : "";
     const displayName = String(body.display_name || provider).trim().slice(0, 80);
     if (!PROVIDER_ACCOUNT_PROVIDERS.has(provider)) return json({ ok: false, code: "PROVIDER_UNSUPPORTED", msg: "当前尚未开放该 Provider 的账户接入" }, 400);
@@ -3974,38 +4086,74 @@ async function providerAccountsEndpoint(request, env, url) {
     return json({ ok: true, account: providerAccountView(record) }, 201);
   }
   const match = /^\/api\/provider-accounts\/([a-f0-9]{32})(?:\/(verify|rotate|chat\/completions))?$/.exec(url.pathname);
-  if (match && request.method === "POST" && match[2] === "rotate") { let body; try { body = await request.json(); } catch { return json({ ok: false, code: "INVALID_JSON" }, 400); } const result = await providerCredentialRotate(env, user, match[1], body || {}); return json(result, result.ok ? 200 : (result.status || 502)); }
-  if (match && request.method === "POST" && match[2] === "verify") { const result = await providerVerifyAccount(env, user, match[1]); return json(result, result.ok ? 200 : (result.status || 502)); }
+  if (match && request.method === "POST" && match[2] === "rotate") { let body; try { body = await request.json(); } catch { return json({ ok: false, code: "INVALID_JSON" }, 400); } const result = await providerAccountMutationDispatch(env, user, match[1], "rotate", body || {}); return json(result, result.ok ? 200 : (result.status || 502)); }
+  if (match && request.method === "POST" && match[2] === "verify") { let body = {}; try { body = await request.json(); } catch {} const result = await providerAccountMutationDispatch(env, user, match[1], "verify", body || {}); return json(result, result.ok ? 200 : (result.status || 502)); }
   if (match && request.method === "POST" && match[2] === "chat/completions") { let body; try { body = await request.json(); } catch { return json({ ok: false, code: "INVALID_JSON" }, 400); } const result = await providerAccountChat(env, user, match[1], body || {}); return json(result, result.ok ? 200 : (result.status || 502)); }
   if (request.method === "DELETE" && match && !match[2]) {
-    const accountId = match[1], metaKey = providerAccountPrefix(user) + accountId;
-    let record;
-    try { const raw = await env.KV.get(metaKey, "json"); record = typeof raw === "string" ? JSON.parse(raw) : raw; }
-    catch { return json({ ok: false, code: "ACCOUNT_READ_FAILED", msg: "账户状态暂时无法确认" }, 503); }
-    if (!record) return json({ ok: false, code: "ACCOUNT_NOT_FOUND", msg: "账户不存在" }, 404);
-    if (record.status !== "revoked") {
-      const now = new Date().toISOString();
-      const revoked = { ...record, status: "revoked", updated_at: now, auth_grant: { ...(record.auth_grant || {}), status: "revoked", revoked_at: now } };
-      try { await env.KV.put(metaKey, JSON.stringify(revoked)); }
-      catch { return json({ ok: false, code: "REVOCATION_PERSIST_FAILED", msg: "撤销状态未能持久化；凭据未删除" }, 503); }
-      try { await providerAuditAppend(env, user, { event_type: "provider_account.revoked", account_id: accountId, provider: record.provider, auth_mode: record.auth_mode }); }
-      catch { return json({ ok: false, code: "REVOCATION_AUDIT_PERSIST_FAILED", msg: "账户已本地撤销，但审计写入失败；凭据保留且调用仍被拒绝" }, 503); }
-      record = revoked;
-    }
-    try { await env.KV.delete(providerCredentialStorageKey(user, accountId)); }
-    catch { return json({ ok: false, code: "CREDENTIAL_DELETE_FAILED", msg: "账户已标记撤销，但凭据清理失败；后续调用必须拒绝" }, 503); }
-    return json({ ok: true, revoked: true, account: providerAccountView(record) });
+    const result = await providerAccountMutationDispatch(env, user, match[1], "revoke");
+    return json(result, result.ok ? 200 : (result.status || 503));
   }
   return json({ ok: false, code: "NOT_FOUND", msg: "账户接口不存在" }, 404);
 }
 
 
 // ===== Unified Provider Model Gateway, AI Team and Audit =====
+// Provider auth is deliberately explicit: only vendor-supported API-key auth is enabled in this slice.
+// OAuth, subscription sessions and CLI tokens stay unsupported until each vendor documents a supported flow.
+const PROVIDER_AUTH_ADAPTERS = Object.freeze({
+  openai: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
+  anthropic: { auth_mode: "api_key", auth_header: "x-api-key", verification_path: "/models?limit=1", protocol: "anthropic" },
+  google: { auth_mode: "api_key", auth_header: "x-goog-api-key", verification_path: "/models", protocol: "google" },
+  openrouter: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
+  groq: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
+  nvidia: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
+  deepseek: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
+  mistral: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
+  xai: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
+  cerebras: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
+});
+const PROVIDER_AUTH_CAPABILITIES = Object.freeze({
+  openai: {
+    api_key: { status: "implemented", principal: "user-owned OpenAI API project key" },
+    official_account_oauth: { status: "not_available_for_general_api", note: "ChatGPT consumer sign-in is not a general OpenAI API Platform credential; do not treat it as API-key OAuth" },
+    chatgpt_sign_in_with_chatgpt: {
+      identity: { status: "official_documented_not_implemented", scopes: ["openid", "profile", "email"], purpose: "OpenAI account sign-in and local account linking only; identity scopes do not grant API or conversation access" },
+      plan_usage: { status: "official_documented_not_implemented", scopes: ["chatgpt.tokens.use.direct", "resource.invoke", "offline_access"], api: "eligible Responses API requests only", eligibility: "open-source partners and selected private clients; plan eligibility and limits apply", runtime: "user-controlled local runtime or a remote runtime controlled only by that user", token_storage: "persistent access/refresh tokens must remain local and under user control", cloudflare_worker_kv_do: "prohibited", pooling_or_cross_user_use: "prohibited", paid_or_remotely_hosted_app: "OpenAI approval/eligibility must be obtained before offering plan usage" }
+    },
+    workload_identity_federation: { status: "official_documented_not_implemented", principal: "OpenAI API project service account" },
+    codex_workspace_federation: { status: "separate_managed_workspace_beta_not_implemented", principal: "managed ChatGPT workspace user or service account" }
+  },
+  anthropic: {
+    api_key: { status: "implemented", principal: "user-owned Claude Developer API key" },
+    claude_ai_subscription_login: { status: "prohibited_for_third_party_apps", note: "Do not collect or intermediate Claude.ai login credentials or session tokens" },
+    workload_identity_federation: { status: "official_documented_not_implemented", principal: "Anthropic organization service account" },
+    app_attest: { status: "native_ios_macos_only_not_implemented" }
+  },
+  meta: {
+    consumer_meta_ai: { status: "official_consumer_service_no_public_third_party_model_api_auth_verified", account: "existing Meta Account", surfaces: ["meta.ai", "Meta AI app", "Facebook", "Instagram", "Messenger", "WhatsApp"], note: "Meta account sign-in to Meta AI is a consumer product login; it does not establish a documented third-party OAuth grant or authorize access to the user's Meta AI conversations/usage from an external agent" },
+    meta_model_api: { status: "official_api_documented_written_authorization_required_for_aggregator", model: "Muse Spark and designated Meta Models", account: "Meta Account or Managed Account", api_key: "official Meta Model API key", key_sharing: "prohibited_without_prior_written_permission", aggregator_or_gateway: "resale or providing access through a model aggregator/API gateway/proxy is prohibited unless Meta expressly authorizes it in writing", enabled_in_gateway: false, note: "Do not accept Meta Model API keys into the shared ProviderAccount/Gateway until written Meta authorization explicitly covers the aggregator/gateway use" }
+  },
+  google: {
+    api_key: { status: "implemented", principal: "user-owned Gemini Developer API key" },
+    gemini_developer_api_oauth: { status: "not_available_for_general_api", note: "Google Gemini Developer API authentication is documented with API keys; do not infer a third-party user OAuth grant from Gemini CLI Google-account sign-in" },
+    gemini_cli_google_account_login: { status: "prohibited_for_third_party_apps", product: "Gemini Code Assist via Gemini CLI", entitlement: "Google Account including eligible Google AI Pro/Ultra and Code Assist plans", credential_handling: "Gemini CLI local cache only", third_party_agent_access: "prohibited by applicable Gemini CLI terms; no token reuse or intermediation" },
+    vertex_ai_adc: { status: "official_documented_not_implemented", principal: "Google Cloud IAM user ADC or service account", runtime: "user-controlled local runtime for user ADC; service-account/workload identity is a separate cloud principal", billing: "user's Google Cloud project; separate Vertex AI API and billing; not Google AI Pro/Ultra consumer subscription quota" }
+  },
+  cerebras: {
+    api_key: { status: "implemented", principal: "user-owned Cerebras Inference API key", endpoint: "https://api.cerebras.ai/v1", auth: "Bearer", server_side_key_management: "official docs recommend secure server-side key management; credential remains owner-scoped and encrypted", app_integration: "official terms permit API integration within customer applications for end users when a valid API key is used", key_transfer: "prohibited", gateway_surface: { text_chat: "implemented", model_discovery: "implemented", function_calling: "not_exposed_by_current_gateway", streaming: "not_exposed_by_current_gateway", multimodal: "not_exposed_by_current_gateway" }, model_terms: "third-party model-specific terms still apply" }
+  },
+  openrouter: { api_key: { status: "implemented" }, official_account_oauth: { status: "not_verified_disabled" } },
+  groq: { api_key: { status: "implemented" }, official_account_oauth: { status: "not_verified_disabled" } },
+  nvidia: { api_key: { status: "implemented" }, official_account_oauth: { status: "not_verified_disabled" } },
+  deepseek: { api_key: { status: "implemented" }, official_account_oauth: { status: "not_verified_disabled" } },
+  mistral: { api_key: { status: "implemented" }, official_account_oauth: { status: "not_verified_disabled" } },
+  xai: { api_key: { status: "implemented" }, official_account_oauth: { status: "not_verified_disabled" } }
+});
 const PROVIDER_MODEL_ENDPOINTS = {
   openai:{base:"https://api.openai.com/v1",kind:"openai"}, openrouter:{base:"https://openrouter.ai/api/v1",kind:"openai"},
   groq:{base:"https://api.groq.com/openai/v1",kind:"openai"}, nvidia:{base:"https://integrate.api.nvidia.com/v1",kind:"openai"},
   deepseek:{base:"https://api.deepseek.com",kind:"openai"}, mistral:{base:"https://api.mistral.ai/v1",kind:"openai"},
-  xai:{base:"https://api.x.ai/v1",kind:"openai"}, anthropic:{base:"https://api.anthropic.com/v1",kind:"anthropic"},
+  xai:{base:"https://api.x.ai/v1",kind:"openai"}, cerebras:{base:"https://api.cerebras.ai/v1",kind:"openai"}, anthropic:{base:"https://api.anthropic.com/v1",kind:"anthropic"},
   google:{base:"https://generativelanguage.googleapis.com/v1beta",kind:"google"}
 };
 function providerAuditKey(user,id){return "provider-audit:"+encodeURIComponent(String(user))+":"+id;}
@@ -4030,21 +4178,44 @@ async function providerJson(url,init,timeout=20000){
   if(!r.ok)throw Object.assign(new Error("PROVIDER_HTTP_"+r.status),{status:r.status});
   if(!data||typeof data!=="object")throw new Error("PROVIDER_RESPONSE_INVALID");return data;
 }
+async function providerAccountMutationDispatch(env,user,id,operation,payload={}) {
+  if (!env || !env.PROVIDER_ACCOUNT_MUTATIONS || typeof env.PROVIDER_ACCOUNT_MUTATIONS.idFromName !== "function" || typeof env.PROVIDER_ACCOUNT_MUTATIONS.get !== "function") return {ok:false,status:503,code:"PROVIDER_ACCOUNT_MUTATION_COORDINATOR_UNAVAILABLE"};
+  if (typeof user !== "string" || !user.trim() || user.length>256 || !PROVIDER_ACCOUNT_ID_RE.test(String(id||""))) return {ok:false,status:400,code:"PROVIDER_ACCOUNT_MUTATION_CONTEXT_INVALID"};
+  try {
+    const name="provider-account:"+encodeURIComponent(user)+":"+id;
+    const stub=env.PROVIDER_ACCOUNT_MUTATIONS.get(env.PROVIDER_ACCOUNT_MUTATIONS.idFromName(name));
+    const response=await stub.fetch("https://provider-account-mutations/mutate",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({user,account_id:id,operation,payload})});
+    const result=await response.json().catch(()=>null);
+    if(!result||typeof result!=="object")return{ok:false,status:503,code:"PROVIDER_ACCOUNT_MUTATION_RESPONSE_INVALID"};
+    return {...result,status:result.status||response.status};
+  } catch { return {ok:false,status:503,code:"PROVIDER_ACCOUNT_MUTATION_COORDINATOR_FAILED"}; }
+}
+async function providerAccountMutationExecute(env,user,id,operation,payload={}) {
+  if(operation==="verify")return providerVerifyAccount(env,user,id,payload||{});
+  if(operation==="rotate")return providerCredentialRotate(env,user,id,payload);
+  if(operation==="revoke")return providerAccountRevoke(env,user,id);
+  if(operation==="record_chat_success")return providerAccountRecordChatSuccess(env,user,id,payload);
+  return {ok:false,status:400,code:"PROVIDER_ACCOUNT_MUTATION_UNSUPPORTED"};
+}
 async function providerVerifyAccount(env,user,id){
-  const record=await providerOwnedRecord(env,user,id),cfg=record&&PROVIDER_MODEL_ENDPOINTS[record.provider];
-  if(!record||record.status==="revoked")return{ok:false,status:404,code:"ACCOUNT_NOT_FOUND"};
-  if(!cfg)return{ok:false,status:400,code:"PROVIDER_VERIFICATION_UNSUPPORTED"};
-  let key;try{const sealed=await env.KV.get(providerCredentialStorageKey(user,id));if(!sealed)throw Error();key=await providerCredentialOpen(env,{user,account_id:id,provider:record.provider},sealed);}catch{return{ok:false,status:503,code:"CREDENTIAL_UNAVAILABLE"};}
+  const record=await providerOwnedRecord(env,user,id),cfg=record&&PROVIDER_MODEL_ENDPOINTS[record.provider],adapter=record&&PROVIDER_AUTH_ADAPTERS[record.provider];
+  if(!record||record.status==="revoked"||(record.auth_grant&&record.auth_grant.status==="revoked"))return{ok:false,status:404,code:"ACCOUNT_NOT_FOUND"};
+  if(record.auth_grant && record.auth_grant.expires_at && Date.parse(record.auth_grant.expires_at)<=Date.now())return{ok:false,status:403,code:"ACCOUNT_GRANT_EXPIRED"};
+  if(!cfg||!adapter||record.auth_mode!==adapter.auth_mode)return{ok:false,status:400,code:"PROVIDER_VERIFICATION_UNSUPPORTED"};
+  let key,sealed;try{sealed=await env.KV.get(providerCredentialStorageKey(user,id));if(!sealed)throw Error();key=await providerCredentialOpen(env,{user,account_id:id,provider:record.provider},sealed);}catch{return{ok:false,status:503,code:"CREDENTIAL_UNAVAILABLE"};}
   try{
     let models=[];
-    if(cfg.kind==="anthropic"){const x=await providerJson(cfg.base+"/models?limit=1",{headers:providerHeaders(record.provider,key)});models=(x.data||[]).map(v=>v.id).filter(Boolean);}
-    else if(cfg.kind==="google"){const x=await providerJson(cfg.base+"/models",{headers:providerHeaders(record.provider,key)});models=(x.models||[]).map(v=>String(v.name||"").replace(/^models\//,"")).filter(Boolean);}
-    else{const x=await providerJson(cfg.base+"/models",{headers:providerHeaders(record.provider,key)});models=(x.data||[]).map(v=>v.id).filter(Boolean);}
+    if(cfg.kind==="anthropic"){const x=await providerJson(cfg.base+adapter.verification_path,{headers:providerHeaders(record.provider,key)});models=(x.data||[]).map(v=>v.id).filter(Boolean);}
+    else if(cfg.kind==="google"){const x=await providerJson(cfg.base+adapter.verification_path,{headers:providerHeaders(record.provider,key)});models=(x.models||[]).map(v=>String(v.name||"").replace(/^models\//,"")).filter(Boolean);}
+    else{const x=await providerJson(cfg.base+adapter.verification_path,{headers:providerHeaders(record.provider,key)});models=(x.data||[]).map(v=>v.id).filter(Boolean);}
     if(!models.length)return{ok:false,status:502,code:"PROVIDER_NO_MODELS"};
     const now=new Date().toISOString();
-    if(record.auth_grant && record.auth_grant.expires_at && Date.parse(record.auth_grant.expires_at)<=Date.now())return{ok:false,status:403,code:"ACCOUNT_GRANT_EXPIRED"};
-    const verified={...record,status:"verified",verification_status:"verified",verified_at:now,updated_at:now,
-      verified_capabilities:["models:list"],auth_grant:{...(record.auth_grant||{}),status:"active",activated_at:now,last_verified_at:now,scope_status:"provider_key_scope_not_introspectable",allowed_operations:["models:list","chat:completions"]}};
+    let latest,currentSealed;try{latest=await providerOwnedRecord(env,user,id);currentSealed=await env.KV.get(providerCredentialStorageKey(user,id));}catch{return{ok:false,status:503,code:"ACCOUNT_STATE_RECHECK_FAILED"};}
+    if(!latest||latest.status==="revoked"||(latest.auth_grant&&latest.auth_grant.status==="revoked"))return{ok:false,status:409,code:"ACCOUNT_REVOKED_DURING_VERIFICATION"};
+    if(latest.updated_at!==record.updated_at||currentSealed!==sealed)return{ok:false,status:409,code:"ACCOUNT_CHANGED_DURING_VERIFICATION"};
+    if(latest.auth_grant&&latest.auth_grant.expires_at&&Date.parse(latest.auth_grant.expires_at)<=Date.now())return{ok:false,status:403,code:"ACCOUNT_GRANT_EXPIRED"};
+    const verified={...latest,status:"verified",verification_status:"verified",verified_at:now,updated_at:now,
+      verified_capabilities:["models:list"],verified_models:models.slice(0,100),auth_grant:{...(record.auth_grant||{}),status:"active",activated_at:now,last_verified_at:now,scope_status:"provider_key_scope_not_introspectable",allowed_operations:["models:list"]}};
     const probe=await providerAuditAppend(env,user,{event_type:"provider_account.verification_probe_succeeded",account_id:id,provider:record.provider,auth_mode:record.auth_mode,capabilities:verified.verified_capabilities});
     await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(verified));
     try{await providerAuditAppend(env,user,{event_type:"provider_account.verified",account_id:id,provider:record.provider,auth_mode:record.auth_mode,grant_status:"active",capabilities:verified.verified_capabilities,probe_event_id:probe.event_id});}
@@ -4052,15 +4223,56 @@ async function providerVerifyAccount(env,user,id){
     return{ok:true,account:providerAccountView(verified),models:models.slice(0,100)};
   }catch(e){await providerAuditAppend(env,user,{event_type:"provider_account.verification_failed",account_id:id,provider:record.provider,error_code:String(e.message||"VERIFY_FAILED").slice(0,80)}).catch(()=>{});return{ok:false,status:502,code:String(e.message||"VERIFY_FAILED").slice(0,80)};}
 }
+async function providerAccountRevoke(env,user,id){
+  const metaKey=providerAccountPrefix(user)+id; let record;
+  try { const raw=await env.KV.get(metaKey,"json"); record=typeof raw==="string"?JSON.parse(raw):raw; }
+  catch { return {ok:false,status:503,code:"ACCOUNT_READ_FAILED"}; }
+  if(!record)return {ok:false,status:404,code:"ACCOUNT_NOT_FOUND"};
+  if(record.status!=="revoked"){
+    const now=new Date().toISOString();
+    const revoked={...record,status:"revoked",updated_at:now,auth_grant:{...(record.auth_grant||{}),status:"revoked",revoked_at:now}};
+    try { await env.KV.put(metaKey,JSON.stringify(revoked)); } catch { return {ok:false,status:503,code:"REVOCATION_PERSIST_FAILED"}; }
+    try { await providerAuditAppend(env,user,{event_type:"provider_account.revoked",account_id:id,provider:record.provider,auth_mode:record.auth_mode}); } catch { return {ok:false,status:503,code:"REVOCATION_AUDIT_PERSIST_FAILED"}; }
+    record=revoked;
+  }
+  try { await env.KV.delete(providerCredentialStorageKey(user,id)); } catch { return {ok:false,status:503,code:"CREDENTIAL_DELETE_FAILED"}; }
+  return {ok:true,status:200,revoked:true,account:providerAccountView(record)};
+}
+async function providerAccountRecordChatSuccess(env,user,id,input={}) {
+  const record=await providerOwnedRecord(env,user,id);
+  if(!record||record.status!=="verified"||!record.auth_grant||record.auth_grant.status!=="active")return{ok:false,status:409,code:"ACCOUNT_NOT_ACTIVE_AFTER_CALL"};
+  const task_id=String(input.task_id||"").slice(0,80),agent_id=String(input.agent_id||"").slice(0,80),model=String(input.model||"").slice(0,160);
+  if(!task_id||!agent_id||!model)return{ok:false,status:400,code:"CHAT_CAPABILITY_CONTEXT_INVALID"};
+  const capabilities=[...new Set([...(record.verified_capabilities||[]),"chat:completions"])];
+  const allowedOperations=[...new Set([...(record.auth_grant.allowed_operations||[]),"chat:completions"])];
+  const next={...record,verified_capabilities:capabilities,auth_grant:{...record.auth_grant,allowed_operations:allowedOperations},last_chat_verified_at:new Date().toISOString()};
+  let intent;
+  try{intent=await providerAuditAppend(env,user,{event_type:"provider_account.capability_verification_intent",account_id:id,provider:record.provider,capability:"chat:completions",task_id,agent_id,model});}
+  catch{return{ok:false,status:503,code:"CAPABILITY_AUDIT_UNAVAILABLE"};}
+  try{await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(next));}
+  catch{return{ok:false,status:503,code:"CAPABILITY_PERSIST_FAILED"};}
+  try{await providerAuditAppend(env,user,{event_type:"provider_account.capability_verified",account_id:id,provider:record.provider,capability:"chat:completions",task_id,agent_id,model,intent_event_id:intent.event_id});}
+  catch{
+    try{await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(record));}
+    catch{return{ok:false,status:503,code:"CAPABILITY_AUDIT_ROLLBACK_FAILED"};}
+    return{ok:false,status:503,code:"CAPABILITY_AUDIT_PERSIST_FAILED"};
+  }
+  return{ok:true,account:providerAccountView(next)};
+}
 async function providerCredentialRotate(env,user,id,input){
   const record=await providerOwnedRecord(env,user,id);
-  if(!record||record.status==="revoked")return{ok:false,status:404,code:"ACCOUNT_NOT_FOUND"};
+  if(!record||record.status==="revoked"||(record.auth_grant&&record.auth_grant.status==="revoked"))return{ok:false,status:404,code:"ACCOUNT_NOT_FOUND"};
   const key=typeof input.api_key==="string"?input.api_key.trim():"";
   if(key.length<16||key.length>8192)return{ok:false,status:400,code:"API_KEY_INVALID"};
+  let nextExpiry=record.auth_grant&&record.auth_grant.expires_at||null;
+  if(Object.prototype.hasOwnProperty.call(input,"expires_at")){
+    if(input.expires_at==null||input.expires_at==="")nextExpiry=null;
+    else{const expiryMs=Date.parse(input.expires_at);if(!Number.isFinite(expiryMs)||expiryMs<=Date.now())return{ok:false,status:400,code:"GRANT_EXPIRY_INVALID"};nextExpiry=new Date(expiryMs).toISOString();}
+  }
   let sealed;try{sealed=await providerCredentialSeal(env,{user,account_id:id,provider:record.provider},key);}catch{return{ok:false,status:503,code:"CREDENTIAL_ENCRYPTION_UNAVAILABLE"};}
   let old;try{old=await env.KV.get(providerCredentialStorageKey(user,id));}catch{return{ok:false,status:503,code:"CREDENTIAL_READ_FAILED"};}
-  const now=new Date().toISOString(),next={...record,status:"unverified",verification_status:"not_verified",verified_at:null,updated_at:now,
-    auth_grant:{...(record.auth_grant||{}),status:"registered",rotated_at:now,last_verified_at:null}};
+  const now=new Date().toISOString(),next={...record,status:"unverified",verification_status:"not_verified",verified_at:null,verified_models:[],updated_at:now,
+    auth_grant:{...(record.auth_grant||{}),status:"registered",expires_at:nextExpiry,rotated_at:now,last_verified_at:null}};
   let intent;try{intent=await providerAuditAppend(env,user,{event_type:"provider_account.credential_rotation_intent",account_id:id,provider:record.provider,auth_mode:record.auth_mode});}catch{return{ok:false,status:503,code:"ROTATION_AUDIT_UNAVAILABLE"};}
   try{await env.KV.put(providerCredentialStorageKey(user,id),sealed);await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(next));}
   catch{try{if(old)await env.KV.put(providerCredentialStorageKey(user,id),old);else await env.KV.delete(providerCredentialStorageKey(user,id));}catch{return{ok:false,status:503,code:"CREDENTIAL_ROTATION_ROLLBACK_FAILED"};}return{ok:false,status:503,code:"CREDENTIAL_ROTATION_FAILED"};}
@@ -4068,6 +4280,66 @@ async function providerCredentialRotate(env,user,id,input){
   catch{try{await env.KV.put(providerCredentialStorageKey(user,id),old);await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(record));}catch{return{ok:false,status:503,code:"CREDENTIAL_ROTATION_AUDIT_ROLLBACK_FAILED"};}return{ok:false,status:503,code:"CREDENTIAL_ROTATION_AUDIT_FAILED"};}
   return{ok:true,account:providerAccountView(next),requires_verification:true};
 }
+
+async function providerAccountImageGenerate(env, user, accountId, model, input) {
+  const loaded = await providerCredentialLoad(env, user, accountId);
+  if (!loaded.ok) return { ok: false, status: 403, code: loaded.code || "ACCOUNT_NOT_AUTHORIZED" };
+  if (!providerServiceModelAllowed("image_generation", loaded.account.provider, model) || !loaded.account.verified_models.includes(model)) return { ok: false, status: 403, code: "IMAGE_MODEL_NOT_VERIFIED_OR_UNSUPPORTED" };
+  const prompt = String(input && input.prompt || "").trim();
+  if (!prompt || prompt.length > 4000) return { ok: false, status: 400, code: "IMAGE_PROMPT_INVALID" };
+  const sizes = new Set(["1024x1024", "1536x1024", "1024x1536"]);
+  const size = sizes.has(String(input.size || "")) ? String(input.size) : "1024x1024";
+  let intent;
+  try { intent = await providerAuditAppend(env, user, { event_type: "provider_media.image_generation_intent", account_id: accountId, provider: loaded.account.provider, model, prompt_length: prompt.length, size }); }
+  catch { return { ok: false, status: 503, code: "MEDIA_AUDIT_UNAVAILABLE" }; }
+  try {
+    const result = await providerJson(PROVIDER_MODEL_ENDPOINTS.openai.base + "/images/generations", {
+      method: "POST",
+      headers: providerHeaders(loaded.account.provider, loaded.credential),
+      body: JSON.stringify({ model, prompt, size, n: 1, quality: "auto", output_format: "png", moderation: "auto" })
+    }, 30000);
+    const encoded = result && Array.isArray(result.data) && result.data[0] && result.data[0].b64_json;
+    if (typeof encoded !== "string" || encoded.length < 64 || encoded.length > 24 * 1024 * 1024) return { ok: false, status: 502, code: "IMAGE_RESPONSE_INVALID" };
+    await providerAuditAppend(env, user, { event_type: "provider_media.image_generation_succeeded", account_id: accountId, provider: loaded.account.provider, model, intent_event_id: intent.event_id });
+    return { ok: true, data_url: "data:image/png;base64," + encoded, revised_prompt: String(result.data[0].revised_prompt || "").slice(0, 4000) };
+  } catch (error) {
+    await providerAuditAppend(env, user, { event_type: "provider_media.image_generation_failed", account_id: accountId, provider: loaded.account.provider, model, intent_event_id: intent.event_id, error_code: String(error.message || "IMAGE_GENERATION_FAILED").slice(0, 80) }).catch(() => {});
+    return { ok: false, status: 502, code: String(error.message || "IMAGE_GENERATION_FAILED").slice(0, 80) };
+  }
+}
+async function providerAccountTranscribe(env, user, accountId, model, audio) {
+  const loaded = await providerCredentialLoad(env, user, accountId);
+  if (!loaded.ok) return { ok: false, status: 403, code: loaded.code || "ACCOUNT_NOT_AUTHORIZED" };
+  if (!providerServiceModelAllowed("audio_transcription", loaded.account.provider, model) || !loaded.account.verified_models.includes(model)) return { ok: false, status: 403, code: "TRANSCRIPTION_MODEL_NOT_VERIFIED_OR_UNSUPPORTED" };
+  if (!audio || typeof audio.arrayBuffer !== "function" || !audio.size || audio.size > 20 * 1024 * 1024) return { ok: false, status: audio && audio.size > 20 * 1024 * 1024 ? 413 : 400, code: "AUDIO_INVALID" };
+  const mime = String(audio.type || "").split(";")[0].trim().toLowerCase();
+  const extensions = { "audio/webm": "webm", "audio/wav": "wav", "audio/x-wav": "wav", "audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/mp4": "m4a", "audio/m4a": "m4a", "audio/x-m4a": "m4a", "audio/ogg": "ogg", "audio/flac": "flac", "audio/x-flac": "flac", "audio/mpga": "mpga" };
+  const ext = extensions[mime];
+  if (!ext) return { ok: false, status: 415, code: "AUDIO_FORMAT_UNSUPPORTED" };
+  const endpoint = loaded.account.provider === "groq"
+    ? "https://api.groq.com/openai/v1/audio/transcriptions"
+    : "https://api.openai.com/v1/audio/transcriptions";
+  let intent;
+  try { intent = await providerAuditAppend(env, user, { event_type: "provider_media.transcription_intent", account_id: accountId, provider: loaded.account.provider, model, audio_bytes: audio.size }); }
+  catch { return { ok: false, status: 503, code: "MEDIA_AUDIT_UNAVAILABLE" }; }
+  try {
+    const form = new FormData();
+    form.append("file", audio, "voice." + ext);
+    form.append("model", model);
+    const response = await fetch(endpoint, { method: "POST", headers: { Authorization: "Bearer " + loaded.credential }, body: form, signal: AbortSignal.timeout(60000) });
+    const raw = await response.text();
+    let data = null; try { data = raw ? JSON.parse(raw) : null; } catch {}
+    if (!response.ok) throw new Error("PROVIDER_HTTP_" + response.status);
+    const text = String(data && data.text || "").trim();
+    if (!text || text.length > 50000) throw new Error("TRANSCRIPTION_RESPONSE_INVALID");
+    await providerAuditAppend(env, user, { event_type: "provider_media.transcription_succeeded", account_id: accountId, provider: loaded.account.provider, model, intent_event_id: intent.event_id, transcript_length: text.length });
+    return { ok: true, text };
+  } catch (error) {
+    await providerAuditAppend(env, user, { event_type: "provider_media.transcription_failed", account_id: accountId, provider: loaded.account.provider, model, intent_event_id: intent.event_id, error_code: String(error.message || "TRANSCRIPTION_FAILED").slice(0, 80) }).catch(() => {});
+    return { ok: false, status: 502, code: String(error.message || "TRANSCRIPTION_FAILED").slice(0, 80) };
+  }
+}
+
 function providerNormalizeMessages(messages){
   if(!Array.isArray(messages)||!messages.length||messages.length>40)throw Error("MESSAGES_INVALID");
   let size=0;const out=messages.map(m=>{if(!m||!["system","user","assistant"].includes(m.role)||typeof m.content!=="string")throw Error("MESSAGES_INVALID");size+=m.content.length;return{role:m.role,content:m.content.slice(0,12000)};});
@@ -4093,6 +4365,7 @@ async function providerAccountChat(env,user,id,input){
   const cfg=PROVIDER_MODEL_ENDPOINTS[loaded.account.provider];if(!cfg)return{ok:false,status:400,code:"PROVIDER_UNSUPPORTED"};
   const model=String(input.model||"").trim().slice(0,160),task_id=String(input.task_id||"").trim().slice(0,80),agent_id=String(input.agent_id||"").trim().slice(0,80);
   if(!model||!task_id||!agent_id)return{ok:false,status:400,code:"MODEL_TASK_AGENT_REQUIRED"};
+  if(!Array.isArray(loaded.account.verified_models)||!loaded.account.verified_models.includes(model))return{ok:false,status:403,code:"MODEL_NOT_VERIFIED"};
   let messages;try{messages=providerNormalizeMessages(input.messages);}catch(e){return{ok:false,status:400,code:e.message};}
   const maxTokens=Math.max(1,Math.min(4096,Number(input.max_output_tokens)||1024));
   let price;try{price=providerPrice(env,model);}catch(e){return{ok:false,status:503,code:e.message};}
@@ -4106,6 +4379,7 @@ async function providerAccountChat(env,user,id,input){
     let url,body,headers=providerHeaders(loaded.account.provider,loaded.credential);
     if(cfg.kind==="anthropic"){url=cfg.base+"/messages";body={model,max_tokens:maxTokens,system:messages.filter(m=>m.role==="system").map(m=>m.content).join("\n"),messages:messages.filter(m=>m.role!=="system")};}
     else if(cfg.kind==="google"){url=cfg.base+"/models/"+encodeURIComponent(model)+":generateContent";body={contents:messages.filter(m=>m.role!=="system").map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{maxOutputTokens:maxTokens}};}
+    else if(loaded.account.provider==="cerebras"){url=cfg.base+"/chat/completions";body={model,messages,max_completion_tokens:maxTokens};}
     else{url=cfg.base+"/chat/completions";body={model,messages,max_tokens:maxTokens};}
     await providerAuditAppend(env,user,{event_type:"model_call.dispatched",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id});
     const result=await providerJson(url,{method:"POST",headers,body:JSON.stringify(body)},Number(input.timeout_ms)||20000);
@@ -4114,16 +4388,13 @@ async function providerAccountChat(env,user,id,input){
     else if(cfg.kind==="google")text=result.candidates?.[0]?.content?.parts?.map(x=>x.text||"").join("\n")||"";
     else text=result.choices?.[0]?.message?.content||"";
     if(!text.trim())throw Error("PROVIDER_EMPTY_RESPONSE");
-    const liveRecord=await providerOwnedRecord(env,user,id);
-    if(!liveRecord||liveRecord.status!=="verified"||!liveRecord.auth_grant||liveRecord.auth_grant.status!=="active")throw Error("ACCOUNT_REVOKED_DURING_CALL");
-    const capabilities=[...new Set([...(liveRecord.verified_capabilities||[]),"chat:completions"])];
-    await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify({...liveRecord,verified_capabilities:capabilities,last_chat_verified_at:new Date().toISOString()}));
-    await providerAuditAppend(env,user,{event_type:"provider_account.capability_verified",account_id:id,provider:loaded.account.provider,capability:"chat:completions",task_id,agent_id,model});
+    const capabilityUpdate=await providerAccountMutationDispatch(env,user,id,"record_chat_success",{task_id,agent_id,model});
+    if(!capabilityUpdate.ok){const failure=new Error(capabilityUpdate.code||"ACCOUNT_NOT_ACTIVE_AFTER_CALL");failure.lifecycleStatus=capabilityUpdate.status||409;throw failure;}
     const costs=providerCost(env,model,usage),done=await providerAuditAppend(env,user,{event_type:"model_call.completed",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,usage,...costs});
     return{ok:true,text:text.slice(0,50000),provider:loaded.account.provider,model,usage,...costs,audit_event_id:done.event_id};
   }catch(e){await providerAuditAppend(env,user,{event_type:"model_call.failed",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,error_code:String(e.message||"MODEL_CALL_FAILED").slice(0,80)}).catch(()=>{});const fallbackIds=Array.isArray(input.fallback_account_ids)?input.fallback_account_ids.slice(0,3):[];
     if(input.allow_fallback===true){for(const fallbackId of fallbackIds){if(!PROVIDER_ACCOUNT_ID_RE.test(String(fallbackId))||fallbackId===id)continue;const fallback=await providerAccountChat(env,user,String(fallbackId),{...input,allow_fallback:false,fallback_account_ids:[]});if(fallback.ok){await providerAuditAppend(env,user,{event_type:"model_call.fallback",task_id,agent_id,from_account_id:id,to_account_id:String(fallbackId),provider:fallback.provider,model:fallback.model});return{...fallback,fallback_from_account_id:id};}}}
-    return{ok:false,status:502,code:String(e.message||"MODEL_CALL_FAILED").slice(0,80)};}
+    return{ok:false,status:e.lifecycleStatus||502,code:String(e.message||"MODEL_CALL_FAILED").slice(0,80)};}
 }
 async function providerAuditList(env,user,limit=100){
   if(!env.KV||typeof env.KV.list!=="function")throw Error("AUDIT_STORE_UNAVAILABLE");
@@ -4971,12 +5242,22 @@ async function mtRun(one, env, text, to, gap) {
 // v95：翻译主力 = 聚合体模型（Groq gpt-oss-120b → OpenRouter → Gemini，跟聊天同一套）；百度 → 有道 → Riva 只在聚合体都没返回时才用
 const AGG_TR_SKIP = ["Cerebras", "DeepSeek", "Zhipu", "NVIDIA", "Poe", "Coze", "Volcano", "Toter", "Toter2", "CFAI", "Claude"];   // 只留 Groq / OpenRouter / Gemini
 function trDir(text) { return cjkRatio(String(text || "")) > 0.5 ? "en" : "zh"; }   // 中文 > 50% 当中文翻英文；否则当英文翻中文
-async function aggTranslate(env, text, to) {
+async function aggTranslate(env, text, to, providerContext) {
   const srcLang = to === "en" ? "中文" : "英文", dstLang = to === "en" ? "英文" : "简体中文";
   const sys = "你是翻译。原文是" + srcLang + "，翻成" + dstLang + "。先确认原文语言再翻，不要翻错方向，不要中文翻中文、英文翻英文。保留段落、列表、换行、专有名词和数字。只输出译文，不加解释、前言、引号。";
   const chunks = mtChunks(String(text).slice(0, 12000), 3000), outs = [];
   for (const ch of chunks) {
-    const r = await tryAllFree([{ role: "system", content: sys }, { role: "user", content: ch }], env, async () => {}, false, "Groq", { raw: true, model: "openai/gpt-oss-120b", skip: AGG_TR_SKIP });
+    if (!providerContext || !providerContext.user || !providerContext.accountId || !providerContext.model) return "";
+    const r = await providerAccountChat(env, providerContext.user, providerContext.accountId, {
+      task_id: providerContext.taskId || ("translate-" + crypto.randomUUID().replace(/-/g, "")),
+      agent_id: providerContext.agentId || "translation",
+      model: providerContext.model,
+      messages: [{ role: "system", content: sys }, { role: "user", content: ch }],
+      max_output_tokens: 4096,
+      timeout_ms: 30000,
+      allow_fallback: Array.isArray(providerContext.fallbackAccountIds) && providerContext.fallbackAccountIds.length > 0,
+      fallback_account_ids: providerContext.fallbackAccountIds || []
+    });
     const o = r && r.text ? String(r.text).trim() : "";
     if (!o) return "";
     if (o.length >= 8 && (to === "en" ? cjkRatio(o) > 0.5 : cjkRatio(o) < 0.2 && /[A-Za-z]{4}/.test(o) && !/[一-鿿]/.test(o))) return "";   // 方向翻错（结果还是原语言），当失败，交给下一个引擎
@@ -4985,10 +5266,10 @@ async function aggTranslate(env, text, to) {
   return outs.join("\n");
 }
 // 返回 { text, via, errs }：errs 是前面失败的引擎原因（成功时也带着，方便前端提示“聚合体没通，已改用百度”）
-async function mtTranslate(env, text, to = "zh", skipAgg = false) {
+async function mtTranslate(env, text, to = "zh", skipAgg = false, providerContext) {
   text = String(text || "").trim(); const errs = [];
   if (!text) return { text: "", via: "", errs };
-  if (!skipAgg) { try { const o = await aggTranslate(env, text, to); if (o) return { text: o, via: "聚合体翻译", errs }; errs.push("聚合体翻译：没有返回"); } catch (e) { errs.push("聚合体翻译：" + String(e && e.message || e).slice(0, 80)); } }
+  if (!skipAgg) { try { const o = await aggTranslate(env, text, to, providerContext); if (o) return { text: o, via: "聚合体翻译", errs }; errs.push("聚合体翻译：没有返回"); } catch (e) { errs.push("聚合体翻译：" + String(e && e.message || e).slice(0, 80)); } }
   const engines = [];
   if (mtBaiduOn(env)) engines.push(["百度翻译", baiduFanyiOne, 1100]);
   if (mtYoudaoOn(env)) engines.push(["有道翻译", youdaoFanyiOne, 300]);
@@ -4996,7 +5277,7 @@ async function mtTranslate(env, text, to = "zh", skipAgg = false) {
     try { const out = await mtRun(one, env, text, to, gap); if (out && out.trim()) return { text: out, via: name, errs }; errs.push(name + "：空结果"); }
     catch (e) { errs.push(String(e && e.message || e).split(String(env.BAIDU_FANYI_KEY || "\u0000")).join("***").split(String(env.YOUDAO_FANYI_KEY || "\u0000")).join("***")); }
   }
-  try { const out = await rivaTranslate(env, text, to); if (out) return { text: out, via: "Riva 翻译模型", errs }; } catch {}
+  try { const out = await rivaTranslate(env, text, to, providerContext); if (out) return { text: out, via: "Riva 翻译模型", errs }; } catch {}
   return { text: "", via: "", errs };
 }
 const mtText = async (env, text, to) => { try { return (await mtTranslate(env, text, to)).text || ""; } catch { return ""; } };
@@ -5014,29 +5295,31 @@ async function mtDiag(env) {
 }
 // ---- v29：翻译（Riva 单独一步）、记忆、模型切换时“接着做” ----
 const cjkRatio = (t) => { const c = (t.match(/[一-鿿]/g) || []).length, l = (t.match(/[A-Za-z]/g) || []).length; return c + l ? c / (c + l) : 1; };
-async function rivaTranslate(env, text, to = "zh") {
-  const keys = getKeys(env.NVIDIA_KEYS); if (!keys.length || !String(text || "").trim()) return null;
+async function rivaTranslate(env, text, to = "zh", providerContext) {
+  if (!providerContext || !providerContext.user || !providerContext.accountId || !providerContext.model || !String(text || "").trim()) return null;
   const lang = to === "en" ? "English" : "Simplified Chinese";
   const paras = String(text).slice(0, 12000).split(/\n{2,}/), chunks = []; let cur = "";
   for (const p of paras) { if (cur && (cur + "\n\n" + p).length > 3500) { chunks.push(cur); cur = p; } else cur = cur ? cur + "\n\n" + p : p; }
   if (cur) chunks.push(cur);
   const out = [];
   for (const ch of chunks.slice(0, 4)) {
-    let got = "";
-    for (const key of keys) {
-      try {
-        const r = await chatOpenAI("https://integrate.api.nvidia.com/v1/chat/completions", key, { model: RIVA_MODEL, temperature: 0.1, max_tokens: 4096, messages: [{ role: "user", content: "Translate the following text into " + lang + ". Keep the original paragraphs, lists and line breaks. Output only the translation.\n\n" + ch }] }, {}, 30000);
-        if (!r.ok) continue;
-        got = (((await r.json().catch(() => ({}))).choices?.[0]?.message?.content) || "").trim(); if (got) break;
-      } catch {}
-    }
-    if (!got) return null;
-    out.push(got);
+    const result = await providerAccountChat(env, providerContext.user, providerContext.accountId, {
+      task_id: (providerContext.taskId || ("riva-translate-" + crypto.randomUUID().replace(/-/g, ""))) + "-" + out.length,
+      agent_id: "riva-translation-adapter",
+      model: providerContext.model,
+      messages: [{ role: "user", content: "Translate the following text into " + lang + ". Keep the original paragraphs, lists and line breaks. Output only the translation.\n\n" + ch }],
+      max_output_tokens: 4096,
+      timeout_ms: 30000,
+      allow_fallback: Array.isArray(providerContext.fallbackAccountIds) && providerContext.fallbackAccountIds.length > 0,
+      fallback_account_ids: providerContext.fallbackAccountIds || []
+    });
+    if (!result.ok || !String(result.text || "").trim()) return null;
+    out.push(String(result.text).trim());
   }
   return out.join("\n\n");
 }
 // 用户说“翻译”，或抓到的正文是英文：先让 Riva 翻一遍，把译文附给主模型去整理（Riva 不再排在聊天模型队列里）
-async function preTranslate(msgs, env) {
+async function preTranslate(msgs, env, providerContext) {
   const i = msgs.map((m) => m.role).lastIndexOf("user"); if (i < 0) return null;
   const m = msgs[i], full = textOf(m.content), own = full.split(/\n\n【/)[0], rest = full.slice(own.length);
   const asked = /翻译|翻一下|译成|translate/i.test(own);
@@ -5048,7 +5331,7 @@ async function preTranslate(msgs, env) {
   const explicitEn = asked && /(翻成|翻译成|译成|转成|to)\s*(英文|英语|english)/i.test(own), explicitZh = asked && /(翻成|翻译成|译成|转成|to)\s*(中文|汉语|简体|chinese)/i.test(own);
   const toEn = explicitEn || (!explicitZh && asked && trDir(bodyText) === "en");   // v95：问“翻译”时按原文语言判断方向（中文 > 50% → 译英文，否则译中文）
   if (!asked && !toEn && cjkRatio(bodyText) >= 0.6) return null;   // 没要求翻译、本来就是中文，不用翻
-  const mt = await mtTranslate(env, bodyText, toEn ? "en" : "zh"), zh = mt.text; if (!zh) return null;
+  const mt = await mtTranslate(env, bodyText, toEn ? "en" : "zh", false, providerContext), zh = mt.text; if (!zh) return null;
   const add = "\n\n【机器翻译结果（" + (toEn ? "英文" : "中文") + "，" + mt.via + "）】\n" + zh + (toEn ? "\n（以上是英文译文，用户要的就是英文：直接把它作为译文交出，不要再翻回中文。）" : "\n（以上译文由" + mt.via + "给出，请基于它整理最终回答；最终回答按系统规定的语言交。）");
   const next = msgs.slice();
   next[i] = { ...m, content: typeof m.content === "string" ? m.content + add : (Array.isArray(m.content) ? [...m.content, { type: "text", text: add }] : m.content) };
@@ -5152,6 +5435,30 @@ async function runBackupTest(env, msgs, which) {
   return "【测试备用】\n" + lines.join("\n");
 }
 async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = false, requested = "", opts = {}) {
+  {
+  // Legacy environment-key rotation is no longer an executable model route.
+  // Any caller must provide a server-derived user + verified ProviderAccount context.
+  const providerContext = opts && opts.providerContext;
+  if (!providerContext || !providerContext.user || !providerContext.accountId || !providerContext.model) return null;
+  const baseMessages = keepMultimodal(rawMsgs).filter((m) => typeof m.content === "string" ? m.content : Array.isArray(m.content) && m.content.length);
+  if (!baseMessages.length) return null;
+  const withRules = opts.raw ? baseMessages : mergeSys(baseMessages, WORK_SYSTEM_PROMPT + workRuntime());
+  const withTask = (!opts.raw && opts.taskCard) ? mergeSys(withRules, workTaskCard(opts.taskCard.task, opts.taskCard.files, opts.taskCard.focus, opts.taskCard.sample)) : withRules;
+  const memory = opts.raw ? "" : memoryNote(opts.memory);
+  const messages = memory ? mergeSys(withTask, memory) : withTask;
+  const result = await providerAccountChat(env, providerContext.user, providerContext.accountId, {
+    task_id: providerContext.taskId || ("model-gateway-" + crypto.randomUUID().replace(/-/g, "")),
+    agent_id: providerContext.agentId || "model-gateway",
+    model: providerContext.model,
+    messages,
+    max_output_tokens: Number(opts.max_output_tokens) || 4096,
+    timeout_ms: Math.max(1000, Math.min(30000, Number(opts.timeout_ms) || 20000)),
+    allow_fallback: Array.isArray(providerContext.fallbackAccountIds) && providerContext.fallbackAccountIds.length > 0,
+    fallback_account_ids: providerContext.fallbackAccountIds || []
+  });
+  if (!result.ok || !String(result.text || "").trim()) return null;
+  return { text: String(result.text), from: String(result.provider || "ProviderAccount") + ":" + String(result.model || providerContext.model), streamed: false, err: "", usage: result.usage || null, cost_usd: result.cost_usd };
+  }
   // 工作模式：把交付规则（中文输出 / 回答结构 / 链接）合进 system，前端自带的 system（文件协议）保留在后面
   const base = keepMultimodal(rawMsgs).filter((m) => typeof m.content === "string" ? m.content : Array.isArray(m.content) && m.content.length);
   if (!base.length) return null;
@@ -6866,7 +7173,20 @@ async function execTaskPrompt(t, env, user) {
     } catch {}
     const cognitive = await agentContextBuild(env, { user, channel: "schedule", includeProjectMemory: false, includePreferences: false });
     if (cognitive.systemPrompt) msgs = mergeSys(msgs, cognitive.systemPrompt);
-    const r = await tryAllFree(msgs, env, async () => {}, false); text = r ? r.text : "";
+    const accountId = String(t.provider_account_id || ""), model = String(t.provider_model || "");
+    if (!user || !accountId || !model) return { text: "定时任务缺少当前用户已验证的 ProviderAccount/模型绑定，已拒绝环境级共享密钥调用。", status: "failed", links: [] };
+    const accountCall = await providerAccountChat(env, user, accountId, {
+      task_id: "schedule-" + String(t.id || "task") + "-" + String(t.last_run_day || Date.now()),
+      agent_id: "scheduled-task",
+      model,
+      messages: msgs,
+      max_output_tokens: 2048,
+      timeout_ms: 30000,
+      allow_fallback: Array.isArray(t.provider_fallback_account_ids) && t.provider_fallback_account_ids.length > 0,
+      fallback_account_ids: Array.isArray(t.provider_fallback_account_ids) ? t.provider_fallback_account_ids.slice(0, 3) : []
+    });
+    text = accountCall.ok ? String(accountCall.text || "") : "";
+    if (!accountCall.ok) status = "failed";
     if (!text) status = "failed";
     else if (connRes) { try { text += connFooter(connRes, q); } catch {} }
   } catch (e) { status = "failed"; text = String(e.message || e); }
@@ -8470,12 +8790,13 @@ async function fsMemoryUser(cx) {
   if (linked && linked.ok && linked.bound && linked.user_id) return String(linked.user_id);
   return "feishu:" + await sha256Hex("openmanus-feishu-memory:v1:" + appId + ":" + openId);
 }
-async function fsAsk(request, env, ctx, q, sys, memoryUser) {      // 走 Worker 自己的聊天接口（和网页聊天同一条链路：连接器 / 记忆 / 模型轮换），进程内调用，不走外网；v98：可传 sys 换掉默认的群聊 system（建文档写正文用）
-  const req = new Request(new URL("/v1/chat/completions", request.url).href, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stream: false, provider: "zhipu", messages: [{ role: "system", content: sys || FS_SYS }, { role: "user", content: q }] }) });
-  const res = await Promise.race([handle(req, { ...env, REQUIRE_LOGIN: "0", __OPENMANUS_FEISHU_MEMORY_USER: String(memoryUser || "") }, ctx), new Promise((r) => setTimeout(() => r(null), 25000))]);   // 事件处理在 waitUntil 里，最多再跑 30 秒，所以 25 秒没回就放弃
-  if (!res) return "";
-  let j = null; try { j = JSON.parse((await res.text()).trim()); } catch {}
-  return String(j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content || "").trim();
+async function fsAsk(request, env, ctx, q, sys, memoryUser) {
+  const owner = String(memoryUser || "");
+  const binding = await providerServiceBindingLoad(env, owner, "feishu_agent");
+  if (!binding.ok) return "";
+  return await providerAccountPrompt(env, owner, binding.provider_account_id, binding.provider_model,
+    [{ role: "system", content: sys || FS_SYS }, { role: "user", content: q }],
+    "feishu-internal-" + crypto.randomUUID().replace(/-/g, ""), "feishu-internal", binding.fallback_account_ids);
 }
 // ================= v98：飞书建文档（群里 @机器人 说“帮我建个文档：xxx”→ 真建出飞书文档，回链接）=================
 // 关于 lark-oapi-sdk-nodejs：它依赖 axios / ws / protobuf 等一串包，必须先打包才能进 Worker；现在是整文件粘贴部署、没有打包步骤，这里也装不了包，所以没有 import 它。
@@ -8565,197 +8886,52 @@ async function fsZhipu(env, msgs, ms) {      // 智谱直连（关掉“深度�
   }
   return { text: "", why };
 }
-async function fsLLM(env, sys, user, info, total) { return await fsLLMMsgs(env, [{ role: "system", content: sys }, { role: "user", content: user }], info, total || 15000); }
-async function fsLLMMsgs(env, msgs, info, total, accept) {      // 多轮 messages；accept(text) 不通过算这家失败、换下一家（Agent 用它要求输出合法 JSON）。原 fsLLM：写文档正文 / 总结专用：不合并 WORK_SYSTEM_PROMPT、不带记忆、不走天气/热榜拦截；info 里带回“谁出的 / 各家为什么没成”
+async function fsLLM(env, sys, user, info, total, providerContext) {
+  return await fsLLMMsgs(env, [{ role: "system", content: sys }, { role: "user", content: user }], info, total || 15000, null, providerContext);
+}
+async function fsLLMMsgs(env, msgs, info, total, accept, providerContext) {
   info = info || {}; info.tried = []; info.from = "";
-  total = total || 15000; const t0 = Date.now();
-  const plan = fsLlmPlan(env).filter((n) => { if (fsHasKey(env, n)) return true; if (FS_LLM_FIRST.includes(n)) info.tried.push(n + "：没配置密钥"); return false; });
-  if (!plan.length) return "";
-  return await new Promise((resolve) => {
-    let done = false, running = 0, idx = 0, timer = null, hard = null; const pend = new Set();
-    const finish = (text) => { if (done) return; done = true; clearTimeout(timer); clearTimeout(hard); resolve(text); };
-    hard = setTimeout(() => { if (!done) { for (const n of pend) info.tried.push(n + "：超过 " + Math.round(total / 1000) + " 秒没回"); finish(""); } }, total);
-    const run = async (name) => {
-      const left = t0 + total - Date.now(); if (left < 1200) return { text: "", why: "时间不够，没试" };
-      try {
-        let text = "", why = "";
-        if (name === "Zhipu") { const z = await fsZhipu(env, msgs, Math.min(left, 12000)); text = z.text; why = z.why; dbgStat("Zhipu", !!text, why); }
-        else {
-          const r = await Promise.race([tryAllFree(msgs, env, async () => {}, false, name, { raw: true, skip: SRC_ORDER.filter((x) => x !== name), abortAt: t0 + total }), new Promise((res) => setTimeout(() => res("__timeout__"), left))]);
-          if (r === "__timeout__") why = "超过 " + Math.round(left / 1000) + " 秒没回"; else { text = String(r && r.text || "").trim(); if (!text) why = "没有返回内容"; }
-        }
-        if (text && fsBadAns(text)) { text = ""; why = "返回的是错误提示"; }
-        if (text && accept && !accept(text)) { text = ""; why = "输出不是合法 JSON"; }
-        return { text, why: why || "没有返回内容" };
-      } catch (e) { return { text: "", why: "出错：" + String(e && e.message || e).slice(0, 60) }; }
-    };
-    const launch = () => {
-      if (done) return; clearTimeout(timer);
-      if (idx >= plan.length) { if (!running) finish(""); return; }
-      const name = plan[idx++]; running++; pend.add(name);
-      run(name).then((r) => { running--; pend.delete(name); if (done) return; if (r.text) { info.from = name; finish(r.text); return; } info.tried.push(name + "：" + r.why); if (!running) launch(); });
-      timer = setTimeout(launch, idx === 1 ? 5500 : 3500);
-    };
-    launch();
+  if (!providerContext || !providerContext.user || !providerContext.accountId || !providerContext.model) {
+    info.tried.push("PROVIDER_ACCOUNT_CONTEXT_REQUIRED: Feishu/service model calls cannot use environment-level keys");
+    return "";
+  }
+  const result = await providerAccountChat(env, providerContext.user, providerContext.accountId, {
+    task_id: providerContext.taskId || ("feishu-" + crypto.randomUUID().replace(/-/g, "")),
+    agent_id: providerContext.agentId || "feishu-agent",
+    model: providerContext.model,
+    messages: Array.isArray(msgs) ? msgs : [],
+    max_output_tokens: 4096,
+    timeout_ms: Math.max(1000, Math.min(30000, Number(total) || 15000)),
+    allow_fallback: Array.isArray(providerContext.fallbackAccountIds) && providerContext.fallbackAccountIds.length > 0,
+    fallback_account_ids: providerContext.fallbackAccountIds || []
   });
+  if (!result.ok || !String(result.text || "").trim()) {
+    info.tried.push(String(result.code || "PROVIDER_ACCOUNT_CALL_FAILED"));
+    return "";
+  }
+  const text = String(result.text).trim();
+  if (fsBadAns(text)) { info.tried.push("模型返回错误提示"); return ""; }
+  if (accept && !accept(text)) { info.tried.push("输出不符合调用方契约"); return ""; }
+  info.from = String(result.provider || "ProviderAccount") + ":" + String(result.model || providerContext.model);
+  return text;
 }
 // ===== v99z 模型探针：/api/debug/llmprobe?token=REG_TOKEN —— 对 7 个模型源（Zhipu / Groq / OpenRouter / Gemini / NVIDIA / Coze / Volcano）各发一条“在线?”，逐个报谁通 / 耗时 / 为什么不通（status / hasKey / error）；不返回任何密钥值 =====
-async function llmProbeReport(env, url) {
-  const tok = String(url.searchParams.get("token") || "").trim(), want = String(env.REG_TOKEN || "").trim();
-  if (!want || tok !== want) return json({ ok: false, msg: "token 不对：要 ?token=REG_TOKEN（Worker 没配 REG_TOKEN 就用不了）" }, 403);
-  const PROBE_SRCS = ["Zhipu", "Groq", "OpenRouter", "Gemini", "NVIDIA", "Coze", "Volcano"];
-  const PROBE_MS = 30000, probeMsgs = [{ role: "user", content: "请只回复两个字：在线" }];
-  // 错误文本：取对方返回里的 message，压成一行，抹掉密钥，只留前 200 字
-  const pickErr = (raw, status, key) => {
-    let s = String(raw || "").trim();
-    try { const j = JSON.parse(s); const m = (j && j.error && (j.error.message || j.error.code)) || (j && (j.message || j.msg || j.error_msg)); if (m) s = typeof m === "string" ? m : JSON.stringify(m); } catch {}
-    s = String(s || "").replace(/\s+/g, " ").trim();
-    if (key) s = s.split(String(key)).join("***");
-    s = s.replace(/Bearer\s+[A-Za-z0-9._\-]{8,}/gi, "Bearer ***").replace(/\bsk-[A-Za-z0-9._\-]{8,}/g, "sk-***").replace(/[A-Za-z0-9_\-]{40,}/g, "***");
-    if (!s) s = "HTTP " + status;
-    return s.slice(0, 200);
-  };
-  const timeoutOf = (e) => !!e && (e.name === "TimeoutError" || e.name === "AbortError" || /timeout|aborted/i.test(String(e.message || "")));
-  // OpenAI 兼容的 5 个源：url / 首个模型 / 读 Key 的环境变量
-  const oaiSpec = (name) => {
-    if (name === "Zhipu") return { url: "https://open.bigmodel.cn/api/paas/v4/chat/completions", models: ["glm-4.7-flash", "glm-4.6v-flash"], keyEnv: "ZHIPU_KEYS", thinkOff: true };
-    if (name === "Groq") return { url: "https://api.groq.com/openai/v1/chat/completions", models: WORK_MODELS.groq, keyEnv: "GROQ_KEYS" };
-    if (name === "OpenRouter") return { url: "https://openrouter.ai/api/v1/chat/completions", models: WORK_MODELS.openrouter, keyEnv: "OPENROUTER_KEYS" };
-    const p = EXTRA.find((x) => x.name === name);
-    if (!p) return null;
-    return { url: p.url, models: name === "Volcano" ? volcanoModels(env) : p.models, keyEnv: p.keys };
-  };
-  // 从 OpenAI 兼容返回里取正文：兼容 content 为字符串 / 分段数组（部分网关这么返回）
-  const pickText = (j) => {
-    const ch = (j && j.choices && j.choices[0]) || {}, m = ch.message || {};
-    let c = m.content != null ? m.content : ch.text;
-    if (Array.isArray(c)) c = c.map((p) => (typeof p === "string" ? p : (p && (p.text || p.content)) || "")).join("");
-    return { text: String(c || "").trim(), finish: String(ch.finish_reason || "") };
-  };
-  // HTTP 200 但取不到正文时，把对方原始返回压成一行附上（抹掉 Key），便于定位是哪家的怪格式
-  // 注意：必须用响应原文，不能用 JSON.parse 后的对象——body 不是 JSON 时对象是 {}，会误报成“对方回了 {}”
-  const rawSnippet = (text, key) => {
-    let s = String(text == null ? "" : text);
-    if (key) s = s.split(String(key)).join("***");
-    s = s.replace(/Bearer\s+[A-Za-z0-9._\-]{8,}/gi, "Bearer ***").replace(/\bsk-[A-Za-z0-9._\-]{8,}/g, "sk-***").replace(/[A-Za-z0-9_\-]{40,}/g, "***");
-    return s.replace(/\s+/g, " ").slice(0, 180) || "空 body（HTTP 200 但对方一个字都没回）";
-  };
-  const probeOAI = async (name) => {
-    const spec = oaiSpec(name);
-    if (!spec) return { status: "error", hasKey: false, err: "代码里没有这个源的配置" };
-    const keys = getKeys(env[spec.keyEnv]);
-    if (!keys.length) return { status: "nokey", hasKey: false, err: "没有配置 " + spec.keyEnv };
-    const key = keys[0], deadline = Date.now() + PROBE_MS, notes = [];
-    let last = { status: "error", hasKey: true, err: "没有返回内容" };
-    for (const model of (spec.models || []).slice(0, 6)) {
-      const left = deadline - Date.now(); if (left < 3000) break;
-      const body = { model, messages: probeMsgs, max_tokens: 512, temperature: 0 };
-      if (spec.thinkOff) body.thinking = { type: "disabled" };          // 智谱：关思考，否则小预算全被推理吃光
-      if (/gpt-oss/i.test(model)) body.reasoning_effort = "low";        // Groq 推理型模型：少想一点
-      let res;
-      try { res = await chatOpenAI(spec.url, key, body, {}, left); }
-      catch (e) { const t = timeoutOf(e); notes.push(model + (t ? ":timeout" : ":error")); last = { status: t ? "timeout" : "error", hasKey: true, err: pickErr(e && e.message, "error", key) }; if (t) break; continue; }
-      if (!res.ok) {
-        last = { status: res.status, hasKey: true, err: pickErr(await res.text().catch(() => ""), res.status, key) };
-        notes.push(model + ":" + res.status);
-        if (res.status === 429) return { status: 429, hasKey: true, err: "限流 / 额度用完：" + last.err };
-        if (res.status === 401 || res.status === 403) return last;     // Key 问题，换模型没用
-        continue;                                                      // 400/404 → 模型名失效，换下一个
-      }
-      const txt = await res.text().catch(() => "");
-      let j = {}; try { j = JSON.parse(txt); } catch {}
-      const { text, finish } = pickText(j);
-      if (text) return { text, from: name + ":" + model, status: res.status, hasKey: true, err: "" };
-      notes.push(model + ":200空" + (finish ? "(" + finish + ")" : ""));
-      last = { status: res.status, hasKey: true, err: "HTTP 200 但正文为空（finish_reason=" + (finish || "无") + "，content-type=" + (res.headers.get("content-type") || "无") + (res.url && res.url !== spec.url ? "，最终地址=" + res.url : "") + "，原始返回：" + rawSnippet(txt, key) + "）" };
-    }
-    if (notes.length > 1) last.err = "已试 " + notes.length + " 个模型（" + notes.join(" / ") + "）：" + last.err;
-    return last;
-  };
-  const probeGemini = async () => {
-    const keys = getKeys(env.GEMINI_KEYS || env.GEMINI_API_KEY);
-    if (!keys.length) return { status: "nokey", hasKey: false, err: "没有配置 GEMINI_KEYS" };
-    const key = keys[0], deadline = Date.now() + PROBE_MS, notes = [];
-    let last = { status: "error", hasKey: true, err: "没有返回内容" };
-    for (const model of WORK_MODELS.gemini) {
-      const left = deadline - Date.now(); if (left < 3000) break;
-      const send = () => fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
-        method: "POST", signal: T(Math.max(3000, deadline - Date.now())), headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
-        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "请只回复两个字：在线" }] }], generationConfig: { maxOutputTokens: 512 } })
-      });
-      try {
-        let res = await send();
-        if (res.status === 503) { await new Promise((rz) => setTimeout(rz, 800)); if (Date.now() + 3000 < deadline) res = await send(); }   // 503=模型过载，瞬时，重试一次
-        if (!res.ok) {
-          last = { status: res.status, hasKey: true, err: pickErr(await res.text().catch(() => ""), res.status, key) };
-          notes.push(model + ":" + res.status);
-          if (res.status === 401 || res.status === 403 || res.status === 429) return { ...last, err: "（" + notes.join(" / ") + "）" + last.err };
-          continue;                                                     // 404 → 模型下线，换下一个
-        }
-        const txt = await res.text().catch(() => "");
-        let j = {}; try { j = JSON.parse(txt); } catch {}
-        const cand = (j && j.candidates && j.candidates[0]) || {};
-        const parts = (cand.content && cand.content.parts) || [];
-        const text = parts.filter((p) => p && p.text && !p.thought).map((p) => p.text).join("").trim();
-        if (text) return { text, from: "Gemini:" + model, status: res.status, hasKey: true, err: "" };
-        notes.push(model + ":200空" + (cand.finishReason ? "(" + cand.finishReason + ")" : ""));
-        last = { status: res.status, hasKey: true, err: "HTTP 200 但正文为空（finishReason=" + (cand.finishReason || "无") + "，原始返回：" + rawSnippet(txt, key) + "）" };
-      } catch (e) {
-        const t = timeoutOf(e);
-        notes.push(model + (t ? ":timeout" : ":error"));
-        last = { status: t ? "timeout" : "error", hasKey: true, err: pickErr(e && e.message, "error", key) };
-        if (t) break;
-      }
-    }
-    if (notes.length > 1) last.err = "已试 " + notes.length + " 个模型（" + notes.join(" / ") + "）：" + last.err;
-    return last;
-  };
-  const probeCoze = async () => {
-    const token = String(env.COZE_API_TOKEN || "").trim(), bot = String(env.COZE_BOT_ID || "").trim();
-    if (!token || !bot) return { status: "nokey", hasKey: false, err: "没有配置 COZE_API_TOKEN / COZE_BOT_ID" };
-    const base = String(env.COZE_API_BASE || "https://api.coze.cn").replace(/\/+$/, "");
-    try {
-      const res = await fetch(base + "/v3/chat", {
-        method: "POST", signal: T(PROBE_MS), headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-        body: JSON.stringify({ bot_id: bot, user_id: "openmanus-gateway", stream: true, auto_save_history: false, additional_messages: [{ role: "user", content: "请只回复两个字：在线", content_type: "text" }] })
-      });
-      if (!res.ok || !res.body) return { status: res.status, hasKey: true, err: pickErr(await res.text().catch(() => ""), res.status, token) };
-      const reader = res.body.getReader(), dec = new TextDecoder(); let buf = "", ev = "", text = "", fail = "";
-      for (;;) {
-        const { value, done } = await reader.read(); if (done) break;
-        buf += dec.decode(value, { stream: true }); let nl;
-        while ((nl = buf.indexOf("\n")) >= 0) {
-          const line = buf.slice(0, nl).replace(/\r$/, ""); buf = buf.slice(nl + 1);
-          if (line.startsWith("event:")) { ev = line.slice(6).trim(); continue; }
-          if (!line.startsWith("data:")) continue;
-          const raw = line.slice(5).trim(); if (!raw || raw === '"[DONE]"') continue;
-          let d; try { d = JSON.parse(raw); } catch { continue; }
-          if (ev === "conversation.message.delta" && d && d.type === "answer" && d.content) text += d.content;
-          else if (ev === "conversation.message.completed" && d && d.type === "answer" && d.content) text += d.content;
-          else if (ev === "conversation.chat.failed") fail = "Coze：" + String((d && d.last_error && d.last_error.msg) || (d && d.msg) || "对话失败");
-          else if (ev === "error") fail = "Coze：" + String((d && d.msg) || (d && d.code) || "出错");
-        }
-        if (text.length > 40) break;
-      }
-      if (String(text).trim()) return { text: String(text).trim(), from: "Coze", status: res.status, hasKey: true, err: "" };
-      return { status: res.status, hasKey: true, err: pickErr(fail || "HTTP 200 但没有正文（流里没有 answer 内容，可能机器人没发布成 API 应用）", res.status, token) };
-    } catch (e) { return { status: timeoutOf(e) ? "timeout" : "error", hasKey: true, err: pickErr(e && e.message, "error", token) }; }
-  };
-  const rows = await Promise.all(PROBE_SRCS.map(async (name) => {
-    const t0 = Date.now(); let r;
-    if (name === "Gemini") r = await probeGemini();
-    else if (name === "Coze") r = await probeCoze();
-    else r = await probeOAI(name);
-    const row = { source: name, ok: !!(r && r.text), ms: Date.now() - t0, from: (r && r.text && r.from) || "" , reply: String((r && r.text) || "").replace(/\s+/g, " ").slice(0, 40) };
-    if (!row.ok) {
-      row.status = r && r.status != null ? r.status : "timeout";
-      row.hasKey = !!(r && r.hasKey);
-      row.error = String((r && r.err) || "没有返回内容（空回复 / 超时 / 报错）").slice(0, 200);
-    }
-    dbgStat(name, row.ok, row.ok ? "" : row.error); return row;
-  }));
-  const okN = rows.filter((x) => x.ok).length;
-  return json({ ok: true, at: new Date().toISOString(), summary: okN + "/" + rows.length + " 个源能回话", per_source_budget_ms: PROBE_MS, rows });
+async function llmProbeReport(request, env, url) {
+  const accountId = String(url.searchParams.get("provider_account_id") || "");
+  const routeAuth = await providerAccountRouteContext(request, env, url, { provider_account_id: accountId });
+  if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code, msg: "模型探针必须使用当前用户已验证的 ProviderAccount；环境级密钥探针已禁用。" }, routeAuth.status);
+  const model = String(url.searchParams.get("model") || "").trim();
+  if (!model) return json({ ok: false, code: "PROVIDER_MODEL_REQUIRED" }, 400);
+  const result = await providerAccountChat(env, routeAuth.user, routeAuth.accountId, {
+    task_id: "provider-probe-" + crypto.randomUUID().replace(/-/g, ""),
+    agent_id: "provider-account-probe",
+    model,
+    messages: [{ role: "user", content: "请只回复两个字：在线" }],
+    max_output_tokens: 128,
+    timeout_ms: 15000
+  });
+  if (!result.ok) return json({ ok: false, code: result.code || "PROVIDER_PROBE_FAILED", provider_account_id: routeAuth.accountId }, result.status || 502);
+  return json({ ok: true, provider_account_id: routeAuth.accountId, provider: result.provider, model: result.model, reply: String(result.text || "").slice(0, 80), usage: result.usage || null });
 }
 // 热榜：只取缓存里的前 n 条（各平台按名次轮流取，保证每个平台都有），给模型总结 / 写进文档的都是这一份
 async function hotTop(env, n) {
@@ -10193,8 +10369,16 @@ async function fsAgentRun(request, env, ctx, chat, tag, p, sid, msg, rec) {     
   const t0 = Date.now(), openId = String(sid.open_id || "").trim(), who = openId || String(sid.user_id || "") || "anon", T = fsTables(env), pkey = fsPendKey(chat, who);
   const memoryUser = await fsFeishuMemoryUser(env, openId);
   rec.memory_binding = memoryUser ? "bound" : "unbound";
+  const providerBinding = memoryUser ? await providerServiceBindingLoad(env, memoryUser, "feishu_agent") : { ok: false, code: "FEISHU_IDENTITY_UNBOUND" };
+  rec.provider_account_binding = providerBinding.ok ? "bound" : "unbound";
   rec.tools = [];
-  const cx = { request, env, ctx, chat, tag, msg, openId, memoryUser, channel: "feishu", T, userText: p.text, deadline: t0 + FS_AGENT_TOTAL_MS, materials: [], links: [], pkey, tkey: fsTurnKey(chat, who), last: await fsTurnGet(env, fsTurnKey(chat, who)), pend: await fsPendGet(env, pkey), task: await fsTaskGet(env, fsTaskKey(chat, who)), taskKey: fsTaskKey(chat, who), wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
+  if (!providerBinding.ok) {
+    const reason = providerBinding.code || "PROVIDER_ACCOUNT_BINDING_REQUIRED";
+    rec.model_authorization = "denied";
+    await fsReply(env, chat, tag + "当前飞书身份尚未绑定已验证的 AI Provider 账户，模型调用已拒绝（" + reason + "）。请先在聚合体账户设置中为 Feishu Agent 绑定账户。");
+    return { err: "" };
+  }
+  const cx = { request, env, ctx, chat, tag, msg, openId, memoryUser, providerAccountId: providerBinding.provider_account_id, providerModel: providerBinding.provider_model, providerFallbackAccountIds: providerBinding.fallback_account_ids, channel: "feishu", T, userText: p.text, deadline: t0 + FS_AGENT_TOTAL_MS, materials: [], links: [], pkey, tkey: fsTurnKey(chat, who), last: await fsTurnGet(env, fsTurnKey(chat, who)), pend: await fsPendGet(env, fsPendKey(chat, who)), task: await fsTaskGet(env, fsTaskKey(chat, who)), taskKey: fsTaskKey(chat, who), wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
   for (const st of ((cx.task && cx.task.steps) || []).slice().reverse()) if (Array.isArray(st.wikiSpaces) && st.wikiSpaces.length) { cx.wikiSpaces = st.wikiSpaces.map((x) => ({ id: fsWikiSid(x.id), name: String(x.name || ""), desc: String(x.desc || "") })); break; }
   try {      // 读文件按来源分流：先看这条消息里有没有飞书链接（走云盘接口），没有再看聊天里有没有上传的文件（走聊天接口）；不看关键词
     cx.link = null; for (const u of (String(p.text || "").match(/https?:\/\/[^\s)）\]>"']+/g) || [])) { const f0 = feishuParse(u); if (f0) { cx.link = f0; cx.linkUrl = u; break; } }
@@ -10232,10 +10416,13 @@ async function feishuAgentPlan(request, env, ctx, url) {      // /api/feishu/age
   const auth = await feishuAdminAuth(request, env, url);
   if (!auth.ok) return json({ ok: false, msg: auth.msg }, auth.status);
   const text = String(url.searchParams.get("text") || "").trim(); if (!text) return json({ ok: false, msg: "加 ?text=你想测的话，例如 ?text=明天3点再约个会" });
-  const t0 = Date.now(), cx = { request, ctx, env, T: fsTables(env), pend: null, last: null, userText: text, openId: "plan-test", chat: "", tag: "", msg: {}, deadline: t0 + 55000, materials: [], links: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
+  const binding = await providerServiceBindingLoad(env, auth.user, "feishu_agent");
+  if (!binding.ok) return json({ ok: false, code: binding.code || "PROVIDER_ACCOUNT_BINDING_REQUIRED" }, 403);
+  const t0 = Date.now(), cx = { request, ctx, env, T: fsTables(env), providerAccountId: binding.provider_account_id, providerModel: binding.provider_model, providerFallbackAccountIds: binding.fallback_account_ids, memoryUser: auth.user, taskId: "feishu-plan-" + crypto.randomUUID().replace(/-/g, ""), pend: null, last: null, userText: text, openId: "plan-test", chat: "", tag: "", msg: {}, deadline: t0 + 55000, materials: [], links: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
+  const providerContext = { user: auth.user, accountId: binding.provider_account_id, model: binding.provider_model, taskId: cx.taskId, agentId: "feishu-agent-plan", fallbackAccountIds: binding.fallback_account_ids };
   const msgs = [{ role: "system", content: WORK_SYSTEM_PROMPT + workRuntime() + "\n\n" + fsAgentSystem(cx) }, { role: "user", content: text }], trace = []; let final = null, stopped = "";
   for (let step = 0; step < FS_AGENT_MAX_STEPS; step++) {
-    const info = {}, tt = Date.now(), raw = await fsLLMMsgs(env, msgs, info, 25000, (x) => !!fsAgentParse(x));
+    const info = {}, tt = Date.now(), raw = await fsLLMMsgs(env, msgs, info, 25000, (x) => !!fsAgentParse(x), providerContext);
     if (!raw) { stopped = "模型没接上（" + (info.tried || []).join("；") + "）"; break; }
     const d = fsAgentParse(raw), item = { step: step + 1, model: info.from || "", ms: Date.now() - tt, raw, decision: d }; trace.push(item); msgs.push({ role: "assistant", content: raw });
     if (!d) { msgs.push({ role: "user", content: "[系统] 你的输出不是合法 JSON。只输出一个 JSON 对象。" }); continue; }
@@ -10715,7 +10902,10 @@ function toolMsgs(raw) {
   const declaredCallIds = new Set(mapped.filter(message => message.role === "assistant" && Array.isArray(message.tool_calls)).flatMap(message => message.tool_calls.map(call => call.id)));
   return mapped.filter(message => message.role !== "tool" || declaredCallIds.has(message.tool_call_id));
 }
-async function agToolChat(env, messages, tools, toolChoice) {
+async function agToolChat(env, messages, tools, toolChoice, providerContext) {
+  // Tool-call protocol is not yet account-aware; fail closed instead of using GROQ_KEYS.
+  if (!providerContext || !providerContext.user || !providerContext.accountId || !providerContext.model) return null;
+  return null;
   const normalizedTools = agToolDefinitionsNormalize(tools);
   if (!normalizedTools) return null;
   const normalizedChoice = agToolChoiceNormalize(toolChoice, normalizedTools);
@@ -10907,6 +11097,7 @@ async function handle(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
     if (request.method === "OPTIONS") return new Response("", { headers: CORS });
+    if (path.startsWith("/api/provider-account-bindings/")) return await providerServiceBindingEndpoint(request, env, url);
     if (path === "/api/provider-accounts" || /^\/api\/provider-accounts\/[a-f0-9]{32}(?:\/(?:verify|rotate|chat\/completions))?$/.test(path)) return await providerAccountsEndpoint(request, env, url);
     if (path === "/api/ai-team/run" && request.method === "POST") { const user = await providerAccountAuthUser(request, env, url); if (!user) return json({ ok: false, code: "AUTH_REQUIRED" }, 401); let body; try { body = await request.json(); } catch { return json({ ok: false, code: "INVALID_JSON" }, 400); } const result = await aiTeamRun(env, user, body || {}); return json(result, result.ok ? 200 : (result.status || 502)); }
     if (path === "/api/provider-audit" && request.method === "GET") { const user = await providerAccountAuthUser(request, env, url); if (!user) return json({ ok: false, code: "AUTH_REQUIRED" }, 401); try { return json({ ok: true, events: await providerAuditList(env, user, Number(url.searchParams.get("limit")) || 100) }); } catch { return json({ ok: false, code: "AUDIT_READ_FAILED" }, 503); } }
@@ -10921,7 +11112,7 @@ async function handle(request, env, ctx) {
     if (path === "/api/feishu/oauth/start" && request.method === "GET") return await feishuOAuthStart(request, env);      // v99i：用户授权入口（链接由机器人发给用户，10 分钟有效）
     if (path === "/api/feishu/oauth/callback" && request.method === "GET") return await feishuOAuthCallback(request, env, ctx);      // v99i：授权回调（开放平台“重定向 URL”要登记这个地址）
     if (path === "/api/feishu/selftest" && request.method === "GET") return await feishuSelfTest(request, env);      // v96：不用去群里试，直接自检解密 + @ 清洗
-    if (path === "/api/debug/llmprobe" && request.method === "GET") return await llmProbeReport(env, url);      // v99z 模型探针：逐源试“在线?”，要 ?token=REG_TOKEN
+    if (path === "/api/debug/llmprobe" && request.method === "GET") return await llmProbeReport(request, env, url);      // v99z 模型探针：逐源试“在线?”，要 ?token=REG_TOKEN
     if ((path === "/openmanus_tools.yaml" || path === "/openmanus_tools.yml") && (request.method === "GET" || request.method === "HEAD")) return new Response(request.method === "HEAD" ? null : OPENMANUS_TOOLS_YAML, { headers: { "Content-Type": "text/yaml; charset=utf-8", "Content-Disposition": "inline; filename=\"openmanus_tools.yaml\"", "Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*" } });
 
     if (path === "/api/code/deploy" && request.method === "POST") {
@@ -10950,80 +11141,18 @@ async function handle(request, env, ctx) {
 
     // ---- 调试：Kaggle + 三家云端模型一起测（并行，各自有超时）----
     if (path === "/debug") {
-      const dbgText = url.searchParams.get("format") === "text", dbgRes = (v) => dbgText ? new Response((v.agents_lines || ["（没有 agent 状态）"]).join("\n"), { headers: { ...CORS, "Content-Type": "text/plain; charset=utf-8" } }) : json(v);      // v99s：?format=text 一行一个
-      const dc = mcache.get("debug"); if (dc && !url.searchParams.get("feishu_doc") && Date.now() - dc.t < 60000) return dbgRes(dc.v);
-      // v21：用户要求 /debug 不上锁，直接就能看，不用 REG_TOKEN
-      // 注意：这里只返回每个模型通不通，不返回 Key 的值，不会泄露 Key
-      const kaggle = probe("kaggle", async () => {
-        if (!AGG) return { configured: false };
-        try {
-          const r = await fetch(AGG + "/api/tags", { signal: T(8000), headers: { "User-Agent": "Mozilla/5.0" } });
-          return { configured: true, source, agg: AGG, status: r.status, online: r.ok };
-        } catch (e) { return { configured: true, source, agg: AGG, online: false, error: e.name === "TimeoutError" ? "超时" : e.message }; }
+      return json({
+        ok: true,
+        model_gateway: {
+          legacy_environment_key_probes: "disabled",
+          provider_account_required: true,
+          note: "模型连通性请使用 /api/debug/llmprobe?provider_account_id=...&model=... 并携带当前用户 Bearer 凭据。"
+        },
+        provider_auth_adapters: Object.keys(PROVIDER_AUTH_ADAPTERS),
+        feishu_configured: feishuHasEnv(env),
+        dify_configured: !!String(env.DIFY_APP_KEY || "").trim(),
+        kaggle_configured: !!AGG
       });
-      const groq = probe("groq", async () => {
-        const keys = getKeys(env.GROQ_KEYS || env.GROQ_API_KEY); if (!keys.length) return { hasKey: false };
-        const m = await getGroqModel(keys[0]);
-        const r = await chatOpenAI("https://api.groq.com/openai/v1/chat/completions", keys[0], groqBody(m, [{ role: "user", content: "hi" }], { max_tokens: 64 }));
-        const j = await r.json().catch(() => ({}));
-        return { hasKey: true, model: m, status: r.status, reply: (j.choices?.[0]?.message?.content || "").slice(0, 80), finish: j.choices?.[0]?.finish_reason, ctokens: j.usage?.completion_tokens, error: j.error?.message };
-      });
-      const openrouter = probe("openrouter", async () => {
-        const keys = getKeys(env.OPENROUTER_KEYS); if (!keys.length) return { hasKey: false };
-        const m = await getOpenRouterModel(keys[0]);
-        return await chatProbe("https://openrouter.ai/api/v1/chat/completions", keys[0], m);
-      });
-      const gemini = probe("gemini", async () => {
-        const keys = getKeys(env.GEMINI_KEYS || env.GEMINI_API_KEY); if (!keys.length) return { hasKey: false };
-        const t0 = Date.now(); let stage = "列模型";
-        try {
-          const { ver, model, all } = await getGeminiModel(keys[0]); stage = "生成(" + model + ")";
-          const callG = (mdl) => fetch(`https://generativelanguage.googleapis.com/${ver}/models/${mdl}:generateContent`, {
-            method: "POST", headers: { "x-goog-api-key": keys[0], "Content-Type": "application/json" }, signal: T(20000),
-            body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "请只回复两个字：在线" }] }], generationConfig: { maxOutputTokens: 256 } })
-          });
-          let usedModel = model, r = await callG(model), fellBack = "";
-          if (r.status === 503) { fellBack = "首选模型 " + model + " 返回 503（模型过载，属瞬时），1 秒后重试一次"; await new Promise((rz) => setTimeout(rz, 1000)); r = await callG(usedModel); }   // 503 重试；429 是配额，重试没用，直接如实报
-          const j = await r.json().catch(() => ({}));
-          const reply = String(j.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "").trim();
-          return { hasKey: true, ver, model: usedModel, ...(fellBack ? { fallback: fellBack } : {}), status: r.status, ms: Date.now() - t0, reply: reply.slice(0, 80), verdict: r.ok ? (reply ? "正常" : "正文为空") : "接口报错", available_models: all, error: j.error?.message };
-        } catch (e) { return { hasKey: true, error: "卡在【" + stage + "】：" + (e.name === "TimeoutError" ? "超时（" + (Date.now() - t0) + "ms）" : e.message), hint: "如果每次都超时，多半是 Gemini 在 Cloudflare 这个出口被限速/屏蔽，或 Key 无效；换 Key 或把 Gemini 排到最后" }; }
-      });
-      // v22：/debug 补上今天新加的 2 个：ZHIPU、NVIDIA，不然 /debug 里看不到
-      const zhipu = probe("zhipu", async () => {
-        const keys = getKeys(env.ZHIPU_KEYS); if (!keys.length) return { hasKey: false };
-        return await chatProbe("https://open.bigmodel.cn/api/paas/v4/chat/completions", keys[0], "glm-4.7-flash");
-      });
-      const nvidia = probe("nvidia", async () => {
-        const keys = getKeys(env.NVIDIA_KEYS); if (!keys.length) return { hasKey: false };
-        return await chatProbe("https://integrate.api.nvidia.com/v1/chat/completions", keys[0], "nemotron-3-super-550b-a55b");
-      });
-      // v99s：Poe / Coze / 火山豆包 / Dify 的探针（和其它 agent 同一个结构；Dify 只读应用信息，不消耗对话额度）
-      const poe = probe("poe", async () => { const keys = getKeys(env.POE_API_KEY); if (!keys.length) return { hasKey: false }; return await chatProbe("https://api.poe.com/v1/chat/completions", keys[0], poeModels(env)[0]); });
-      const volcano = probe("volcano", async () => { const keys = getKeys(env.VOLCANO_API_KEY); if (!keys.length) return { hasKey: false }; return await chatProbe("https://ark.cn-beijing.volces.com/api/v3/chat/completions", keys[0], volcanoModels(env)[0]); });
-      const coze = probe("coze", async () => { if (!(env.COZE_API_TOKEN && env.COZE_BOT_ID)) return { hasKey: false }; const t0 = Date.now(); const r = await Promise.race([cozeChat(env, [{ role: "user", content: "请只回复两个字：在线" }], null), new Promise((res) => setTimeout(() => res(null), 20000))]); return r && r.text ? { hasKey: true, status: 200, ms: Date.now() - t0, reply: String(r.text).slice(0, 80) } : { hasKey: true, error: (r && r.err) || "20 秒内没有回复（Key 不对 / 机器人没发布成 API / 超时）" }; });
-      const dify = probe("dify", async () => { const key = String(env.DIFY_APP_KEY || "").trim(); if (!key) return { hasKey: false }; const base = String(env.DIFY_API_BASE || "https://api.dify.ai/v1").trim().replace(/\/$/, ""); const t0 = Date.now(); const r = await fetch(base + "/info", { headers: { Authorization: "Bearer " + key }, signal: T(8000) }); return r.ok ? { hasKey: true, status: r.status, ms: Date.now() - t0, reply: "应用信息可读" } : { hasKey: true, status: r.status, error: "Dify 返回 " + r.status }; });
-      // v25：飞书探针——真换 token、真读文档。测试文档：?feishu_doc=<飞书文档链接或 doc_token>，或环境变量 FEISHU_TEST_DOC；两者都没有就只测 token。绝不返回 token 值和文档正文
-      const feishu = probe("feishu", async () => {
-        const out = { env: { FEISHU_APP_ID: !!String(env.FEISHU_APP_ID || "").trim(), FEISHU_APP_SECRET: !!String(env.FEISHU_APP_SECRET || "").trim() }, tenant_access_token: { ok: false }, raw_content: { ok: false, skipped: true } };
-        if (!feishuHasEnv(env)) { out.tenant_access_token.error = "变量没配全，没法换 token"; return out; }
-        const docIn = String(url.searchParams.get("feishu_doc") || env.FEISHU_TEST_DOC || "").trim();
-        let f = docIn ? (feishuParse(docIn) || (/^[A-Za-z0-9_-]{10,}$/.test(docIn) ? { kind: "docx", token: docIn, base: "https://open.feishu.cn" } : null)) : null;
-        const base = f ? f.base : "https://open.feishu.cn";
-        const a = await feishuToken(env, base, true);   // 跳过缓存，真去换
-        if (a.err) { out.tenant_access_token = { ok: false, error: a.err, feishu_code: a.feishuCode, http_status: a.status }; return out; }
-        out.tenant_access_token = { ok: true, expire_seconds: a.expire };
-        if (!docIn) { out.raw_content = { ok: false, skipped: true, hint: "没给测试文档：访问 /debug?feishu_doc=<文档链接>，或设置环境变量 FEISHU_TEST_DOC" }; return out; }
-        if (!f) { out.raw_content = { ok: false, error: "feishu_doc 不是有效的飞书文档链接或 token" }; return out; }
-        const res = await feishuRead(env, f);
-        out.raw_content = res.err ? { ok: false, step: res.step, error: res.err, feishu_code: res.feishuCode } : { ok: true, title: res.title, chars: res.content.length };
-        return out;
-      });
-      const [k, g, o, m, z, n, fs, pe, vo, cz, df] = await Promise.all([kaggle, groq, openrouter, gemini, zhipu, nvidia, feishu, poe, volcano, coze, dify]);
-      const ag = await dbgAgents(env, { Groq: g, OpenRouter: o, Gemini: m, Zhipu: z, NVIDIA: n, Poe: pe, Coze: cz, Volcano: vo, Dify: df });
-      const dv = { agents: ag.rows, agents_lines: ag.lines, kaggle: k, groq: g, openrouter: o, gemini: m, zhipu: z, nvidia: n, poe: pe, coze: cz, volcano: vo, dify: df, feishu: fs, cooling_down: [...DOWN].filter(([, t]) => t > Date.now()).map(([x, t]) => x.split("|").slice(0, 2).join(" ") + "（还剩 " + Math.ceil((t - Date.now()) / 1000) + " 秒）"), cached_for_seconds: 60 };
-      if (!url.searchParams.get("feishu_doc")) mcache.set("debug", { t: Date.now(), v: dv });
-      return dbgRes(dv);
     }
 
     // ---- Cron Issue Agent 专用长期令牌（与 30 天登录令牌完全分离）----
@@ -11304,117 +11433,31 @@ async function handle(request, env, ctx) {
     }
     // ============ A 生图 v8：修 402，3 层兜底，不再给坏图 ============
     if (path === "/api/generate/image" && request.method === "POST") {
-      const b = await request.json().catch(()=>({}));
-      const user = await userFromReq(request, env, url, String(b.token||""));
-      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      const rawPrompt = String(b.prompt||"").trim();
-      if (!rawPrompt) return json({ ok: false, msg: "缺少 prompt，告诉我画什么" }, 400);
-      // v11 质量修法（v14 漏了，v15 补上）：短中文自动加长英文质量词，豆包就是这么做的
-      // 如果用户已经写了长的英文，就不动；如果只写了“帮我画一只猫”，就自动加上质量词
-      // v23：按 style 决定质量词。style="photo" 才加写实词；"raw" 完全不加；不传则自动判断：
-      // 人像/实拍类才加写实，logo/插画/动漫/图标等不加，其它只加中性的画质词。
-      const style = String(b.style || "auto").toLowerCase();
-      const isPhoto = /人像|人物|真人|照片|写实|摄影|实拍|portrait|photo|realistic|selfie|风景照|产品图/i.test(rawPrompt);
-      const isArt = /logo|标志|图标|icon|插画|插图|动漫|漫画|卡通|扁平|矢量|像素|水彩|油画|素描|海报|illustration|anime|cartoon|vector|flat|pixel|watercolor|sketch|poster/i.test(rawPrompt);
-      const alreadyQ = /photorealistic|highly detailed|8k|sharp focus/i.test(rawPrompt);
-      const enhancedPrompt = style === "raw" || alreadyQ ? rawPrompt
-        : (style === "photo" || (style === "auto" && isPhoto && !isArt)) ? `${rawPrompt}, photorealistic, highly detailed, sharp focus, natural light, 8k, high quality`
-        : (isArt ? rawPrompt : `${rawPrompt}, high quality, highly detailed, clean composition`);
-      const prompt = enhancedPrompt;
-      const width = Math.min(1536, Math.max(256, Number(b.width||1024)));
-      const height = Math.min(1536, Math.max(256, Number(b.height||1024)));
-      const seed = Math.floor(Math.random()*1000000);
-      // 第 1 试：Pollinations 带 Referer + model=flux（现在必须带 Referer 否则 402）
-      const tries = [
-        `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${width}&height=${height}&model=flux&nologo=true&referrer=openmanus&seed=${seed}`,
-        `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${width}&height=${height}&model=turbo&nologo=true&referrer=openmanus&seed=${seed}`,
-        `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${width}&height=${height}&nologo=true&seed=${seed}`,
-      ];
-      let lastStatus = 0, lastErr = "";
-      for (const imgUrl of tries) {
-        try {
-          const r = await fetch(imgUrl, { headers: { "User-Agent": "Mozilla/5.0", Referer: "https://openmanus-znymbdta.manus.space" }, signal: T(30000) });
-          lastStatus = r.status;
-          if (!r.ok) { lastErr = "Pollinations 返回 "+r.status; continue; }
-          const buf = await r.arrayBuffer();
-          // 坏图过滤：太小 / 不是图片就当失败，不返回坏图
-          const ct = (r.headers.get("content-type")||"").toLowerCase();
-          if (buf.byteLength < 5000 || (!ct.includes("image") && buf.byteLength < 20000)) { lastErr = "返回的不是图片"; continue; }
-          const id = rand(12);
-          await env.KV.put("file:"+id, buf, { expirationTtl: 7*24*3600, metadata: { user, name: "image-"+id+".jpg", mime: "image/jpeg", size: buf.byteLength, uploaded_at: Date.now(), expires_at: Date.now()+7*24*3600*1000, prompt: rawPrompt } });
-          return json({ ok: true, id, file_id: id, prompt, width, height, url: "/api/files/"+id, download: "/api/files/"+id, model: "pollinations" });
-        } catch(e) { lastErr = e.message; continue; }
-      }
-      // 生图兜底 v10：6 个备用，一个没了走下一个
-      // 1-3 Pollinations 已试过，4-6 再试 HF + OpenRouter
-      const hf = String(env.HF_TOKEN||"").trim();
-      const hfModels = ["black-forest-labs/FLUX.1-dev", "black-forest-labs/FLUX.1-schnell", "stabilityai/stable-diffusion-xl-base-1.0"]; // v15: dev 质量好先用，schnell 快但差后用
-      for (const m of hfModels) {
-        if (!hf) break;
-        try {
-          const r2 = await fetch(`https://api-inference.huggingface.co/models/${m}`, { method: "POST", headers: { Authorization: "Bearer "+hf, "Content-Type": "application/json" }, body: JSON.stringify({ inputs: prompt }), signal: T(60000) });
-          if (!r2.ok) { lastErr = "HF "+m+" 返回 "+r2.status; continue; }
-          const buf2 = await r2.arrayBuffer();
-          const ct2 = (r2.headers.get("content-type")||"").toLowerCase();
-          if (buf2.byteLength < 5000 || !ct2.includes("image")) { lastErr = "HF "+m+" 没返回图"; continue; }
-          const id2 = rand(12);
-          await env.KV.put("file:"+id2, buf2, { expirationTtl: 7*24*3600, metadata: { user, name: "image-"+id2+".jpg", mime: "image/jpeg", size: buf2.byteLength, uploaded_at: Date.now(), expires_at: Date.now()+7*24*3600*1000, prompt } });
-          return json({ ok: true, id: id2, file_id: id2, prompt, width, height, url: "/api/files/"+id2, download: "/api/files/"+id2, model: "hf:"+m });
-        } catch(e) { lastErr = "HF "+m+" 失败："+e.message; continue; }
-      }
-      // 第 6 试：OpenRouter 免费画图（需要 OPENROUTER_KEYS，模型 qwen-image）
-      const orKeys = getKeys(env.OPENROUTER_KEYS);
-      if (orKeys.length) {
-        try {
-          const r3 = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { Authorization: "Bearer "+orKeys[0], "Content-Type": "application/json" }, body: JSON.stringify({ model: "qwen/qwen-image:free", messages: [{ role: "user", content: prompt }], modalities: ["image","text"] }), signal: T(60000) });
-          const j3 = await r3.json().catch(()=>({}));
-          const imgB64 = j3.choices?.[0]?.message?.images?.[0]?.image_url?.url || j3.choices?.[0]?.message?.content;
-          if (r3.ok && imgB64 && imgB64.startsWith("data:image")) {
-            const b64 = imgB64.split(",")[1] || "";
-            const bin = Uint8Array.from(atob(b64), c=>c.charCodeAt(0));
-            const id3 = rand(12);
-            await env.KV.put("file:"+id3, bin, { expirationTtl: 7*24*3600, metadata: { user, name: "image-"+id3+".jpg", mime: "image/jpeg", size: bin.byteLength, uploaded_at: Date.now(), expires_at: Date.now()+7*24*3600*1000, prompt } });
-            return json({ ok: true, id: id3, file_id: id3, prompt, width, height, url: "/api/files/"+id3, download: "/api/files/"+id3, model: "openrouter:qwen-image" });
-          } else { lastErr = "OpenRouter 画图返回 "+r3.status; }
-        } catch(e) { lastErr = "OpenRouter 画图失败："+e.message; }
-      }
-      // 3 次都失败 + HF 也没成：直接返回失败，不给坏图，前端只弹 toast，不弹下载弹窗
-      return json({ ok: false, msg: lastStatus===402 ? "生图失败：Pollinations 免费额度用完了（402），HF 也没配好，去 Cloudflare 里配 HF_TOKEN 再试" : "生图失败："+(lastErr||"Pollinations 没返回图") }, 502);
+      const body = await request.json().catch(() => null);
+      if (!body || typeof body !== "object" || Array.isArray(body)) return json({ ok: false, code: "INVALID_BODY" }, 400);
+      const user = await providerAccountAuthUser(request, env, url);
+      if (!user) return json({ ok: false, code: "AUTH_REQUIRED" }, 401);
+      if (["user_id", "owner_id", "provider_account_id", "account_id", "model"].some(key => Object.prototype.hasOwnProperty.call(body, key))) return json({ ok: false, code: "CLIENT_ACCOUNT_FIELDS_FORBIDDEN" }, 400);
+      const binding = await providerServiceBindingLoad(env, user, "image_generation");
+      if (!binding.ok) return json({ ok: false, code: binding.code || "IMAGE_ACCOUNT_BINDING_REQUIRED", msg: "请先在账户设置中绑定已验证的 OpenAI 图像模型账户。" }, binding.code === "SERVICE_BINDING_NOT_CONFIGURED" ? 403 : 503);
+      const generated = await providerAccountImageGenerate(env, user, binding.provider_account_id, binding.provider_model, body);
+      return json(generated, generated.ok ? 200 : (generated.status || 502));
     }
 
     // ============ Safari 语音输入：录音上传后由 Groq Whisper 转写，不依赖 Web Speech API ============
     if (path === "/api/transcribe" && request.method === "POST") {
-      const user = await userFromReq(request, env, url, "");
-      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const user = await providerAccountAuthUser(request, env, url);
+      if (!user) return json({ ok: false, code: "AUTH_REQUIRED" }, 401);
       let form;
-      try { form = await request.formData(); } catch { return json({ ok: false, msg: "音频上传格式无效" }, 400); }
+      try { form = await request.formData(); } catch { return json({ ok: false, code: "AUDIO_UPLOAD_INVALID" }, 400); }
       const audio = form.get("audio");
-      if (!audio || typeof audio.arrayBuffer !== "function" || !audio.size) return json({ ok: false, msg: "没有收到录音文件" }, 400);
-      if (audio.size > 20 * 1024 * 1024) return json({ ok: false, msg: "录音超过 20MB，请缩短录音时间" }, 413);
-      const keys = getKeys(env.GROQ_KEYS || env.GROQ_API_KEY);
-      if (!keys.length) return json({ ok: false, msg: "语音识别服务尚未配置，请在网关配置 GROQ_KEYS" }, 503);
-      let lastStatus = 0;
-      for (const key of keys) {
-        try {
-          const upstreamForm = new FormData();
-          upstreamForm.append("file", audio, String(audio.name || "voice.m4a"));
-          upstreamForm.append("model", "whisper-large-v3-turbo");
-          upstreamForm.append("language", "zh");
-          upstreamForm.append("response_format", "json");
-          const upstream = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
-            method: "POST",
-            headers: { Authorization: "Bearer " + key },
-            body: upstreamForm,
-            signal: T(60000)
-          });
-          if (!upstream.ok) { lastStatus = upstream.status; if (upstream.status === 401 || upstream.status === 403 || upstream.status === 429 || upstream.status >= 500) continue; break; }
-          const result = await upstream.json().catch(() => null);
-          const transcript = String(result && result.text || "").trim();
-          if (!transcript) return json({ ok: false, msg: "没有识别到语音内容，请再录一次" }, 422);
-          return json({ ok: true, text: transcript });
-        } catch (_) { lastStatus = 502; }
-      }
-      return json({ ok: false, msg: lastStatus === 429 ? "语音识别服务繁忙，请稍后重试" : "语音识别暂时失败，请重试" }, 502);
+      if (!audio || typeof audio.arrayBuffer !== "function" || !audio.size) return json({ ok: false, code: "AUDIO_REQUIRED" }, 400);
+      if (audio.size > 20 * 1024 * 1024) return json({ ok: false, code: "AUDIO_TOO_LARGE" }, 413);
+      if (form.has("provider_account_id") || form.has("provider_model") || form.has("user_id")) return json({ ok: false, code: "CLIENT_ACCOUNT_FIELDS_FORBIDDEN" }, 400);
+      const binding = await providerServiceBindingLoad(env, user, "audio_transcription");
+      if (!binding.ok) return json({ ok: false, code: binding.code || "AUDIO_ACCOUNT_BINDING_REQUIRED", msg: "请先在账户设置中绑定已验证的 OpenAI 或 Groq 转写模型账户。" }, binding.code === "SERVICE_BINDING_NOT_CONFIGURED" ? 403 : 503);
+      const result = await providerAccountTranscribe(env, user, binding.provider_account_id, binding.provider_model, audio);
+      return json(result, result.ok ? 200 : (result.status || 502));
     }
 
     // ============ v69：朗读按钮用的云端女声（直接回 mp3，不落盘；失败时前端退回浏览器自带声音） ============
@@ -11452,28 +11495,21 @@ async function handle(request, env, ctx) {
         if (r.ok) { const buf = await r.arrayBuffer(); if (buf.byteLength > 2000) { const id = rand(12); await env.KV.put("file:"+id, buf, { expirationTtl: 7*24*3600, metadata: { user, name: "audio-"+id+".mp3", mime: "audio/mpeg", size: buf.byteLength, uploaded_at: Date.now(), expires_at: Date.now()+7*24*3600*1000, prompt: text } }); return json({ ok: true, id, file_id: id, url: "/api/files/"+id, download: "/api/files/"+id, model: "edge-tts" }); } }
         lastErr = "Edge TTS 返回 "+r.status;
       } catch(e) { lastErr = "Edge TTS 失败："+e.message; }
-      // 2 试：HF TTS
-      const hf2 = String(env.HF_TOKEN||"").trim();
-      if (hf2) {
-        for (const m of ["microsoft/speecht5_tts", "espnet/kan-bayashi_ljspeech_vits"]) {
-          try {
-            const r = await fetch(`https://api-inference.huggingface.co/models/${m}`, { method: "POST", headers: { Authorization: "Bearer "+hf2, "Content-Type": "application/json" }, body: JSON.stringify({ inputs: text }), signal: T(30000) });
-            if (!r.ok) { lastErr = "HF TTS "+m+" 返回 "+r.status; continue; }
-            const buf = await r.arrayBuffer(); if (buf.byteLength < 2000) continue;
-            const id = rand(12); await env.KV.put("file:"+id, buf, { expirationTtl: 7*24*3600, metadata: { user, name: "audio-"+id+".wav", mime: "audio/wav", size: buf.byteLength, uploaded_at: Date.now(), expires_at: Date.now()+7*24*3600*1000, prompt: text } });
-            return json({ ok: true, id, file_id: id, url: "/api/files/"+id, download: "/api/files/"+id, model: "hf:"+m });
-          } catch(e) { lastErr = e.message; continue; }
-        }
-      }
-      return json({ ok: false, msg: "语音生成失败："+(lastErr||"3 个备用都失败了") }, 502);
+      // Edge TTS 是独立的无用户凭据语音工具；不允许回退到 Worker 共享模型凭据。
+      return json({ ok: false, msg: "语音生成失败："+(lastErr||"Edge TTS 不可用") }, 502);
     }
     // ============ B 定时任务 ============
     // 数据：tasks:<user> = [{id,title,time,timezone,repeat,prompt,enabled,next_run,created_at}]
     async function loadTasks(user) { const t = await env.KV.get("tasks:"+user, "json"); return Array.isArray(t)?t:[]; }
     if (path === "/api/tasks/schedules" && request.method === "POST") {
       const b = await request.json().catch(()=>({}));
-      const user = await userFromReq(request, env, url, String(b.token||""));
+      let user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const routeAuth = await providerAccountRouteContext(request, env, url, b);
+      if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code, msg: "定时任务必须绑定当前登录用户已验证的 ProviderAccount；未调用环境级共享密钥。" }, routeAuth.status);
+      const providerModel = String(b.provider_model || b.model || "").trim();
+      if (!providerModel) return json({ ok: false, code: "PROVIDER_MODEL_REQUIRED" }, 400);
+      user = routeAuth.user;
       const title = String(b.title||b.prompt||"未命名任务").slice(0,100);
       if (!title) return json({ ok: false, msg: "缺少任务标题" }, 400);
       const tm = /^(\d{1,2}):(\d{2})$/.exec(String(b.time||"").trim());
@@ -11485,6 +11521,7 @@ async function handle(request, env, ctx) {
       const weekday = Number.isInteger(Number(b.weekday)) && Number(b.weekday) >= 0 && Number(b.weekday) <= 6 ? Number(b.weekday) : 1;
       // 今天这个点已经过了：今天不补跑，从下一个符合条件的日子开始（指定了未来日期的一次性任务除外）
       const task = { id: rand(10), title, time, timezone: tz, repeat, prompt: String(b.prompt||title).slice(-12000), enabled: b.enabled!==false,
+        provider_account_id: routeAuth.accountId, provider_model: providerModel, provider_fallback_account_ids: Array.isArray(b.fallback_account_ids) ? b.fallback_account_ids.slice(0, 3) : [],
         last_run_day: (now.hm >= time && !(repeat === "once" && date > now.day)) ? now.day : "", created_at: Date.now(), updated_at: Date.now() };
       if (repeat === "weekly") task.weekday = weekday;
       if (repeat === "once" && date) task.date = date;
@@ -11501,11 +11538,21 @@ async function handle(request, env, ctx) {
     // v81：修改 / 暂停 / 恢复（PATCH /api/tasks/schedules/:id）
     if (path.match(/^\/api\/tasks\/schedules\/[^/]+$/) && request.method === "PATCH") {
       const b = await request.json().catch(()=>({}));
-      const user = await userFromReq(request, env, url, String(b.token||""));
+      const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const id = decodeURIComponent(path.split("/").pop());
       const list = await loadTasks(user), t = list.find(x=>x.id===id);
       if (!t) return json({ ok: false, msg: "没找到这个任务（可能已被删除）" }, 404);
+      if (b.provider_account_id !== undefined || b.provider_model !== undefined || b.fallback_account_ids !== undefined) {
+        const routeBody = { ...b, provider_account_id: b.provider_account_id || t.provider_account_id };
+        const routeAuth = await providerAccountRouteContext(request, env, url, routeBody);
+        if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code, msg: "修改定时任务账户必须通过当前用户的 ProviderAccount 授权检查。" }, routeAuth.status);
+        if (routeAuth.user !== user) return json({ ok: false, code: "AUTH_IDENTITY_MISMATCH" }, 403);
+        const model = String(b.provider_model || t.provider_model || "").trim();
+        if (!model) return json({ ok: false, code: "PROVIDER_MODEL_REQUIRED" }, 400);
+        t.provider_account_id = routeAuth.accountId; t.provider_model = model;
+        if (b.fallback_account_ids !== undefined) t.provider_fallback_account_ids = Array.isArray(b.fallback_account_ids) ? b.fallback_account_ids.slice(0, 3) : [];
+      }
       if (b.title !== undefined) { const v = String(b.title).trim().slice(0,100); if (!v) return json({ ok: false, msg: "标题不能为空" }, 400); t.title = v; }
       if (b.prompt !== undefined) t.prompt = String(b.prompt).slice(-12000) || t.title;
       if (b.time !== undefined) { const tm = /^(\d{1,2}):(\d{2})$/.exec(String(b.time).trim()); if (!tm || Number(tm[1]) > 23 || Number(tm[2]) > 59) return json({ ok: false, msg: "执行时间格式应为 HH:MM，例如 09:00" }, 400); t.time = String(tm[1]).padStart(2,"0") + ":" + tm[2]; }
@@ -11526,12 +11573,12 @@ async function handle(request, env, ctx) {
     // v81：立即执行一次（不影响原计划，结果写进 last_result）
     if (path.match(/^\/api\/tasks\/schedules\/[^/]+\/run$/) && request.method === "POST") {
       const b = await request.json().catch(()=>({}));
-      const user = await userFromReq(request, env, url, String(b.token||""));
+      const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const id = decodeURIComponent(path.split("/")[4]);
       const t0 = (await loadTasks(user)).find(x=>x.id===id);
       if (!t0) return json({ ok: false, msg: "没找到这个任务（可能已被删除）" }, 404);
-      const { text, status, links } = await execTaskPrompt(t0, env);
+      const { text, status, links } = await execTaskPrompt(t0, env, user);
       const fresh = await loadTasks(user), ft = fresh.find(x=>x.id===id);
       if (ft) { Object.assign(ft, { last_run_at: Date.now(), last_status: status, last_result: text.slice(0, 6000), last_links: links, updated_at: Date.now() }); await env.KV.put("tasks:"+user, JSON.stringify(fresh)); }
       return json({ ok: status === "ok", status, result: text.slice(0, 6000), links, msg: status === "ok" ? "" : "这次执行没拿到结果：" + text.slice(0, 200) });
@@ -11809,6 +11856,10 @@ async function handle(request, env, ctx) {
       const b = await request.json().catch(() => ({}));
       const user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const routeAuth = await providerAccountRouteContext(request, env, url, b);
+      if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code, msg: "文件 AI 处理必须绑定当前登录用户已验证的 ProviderAccount；未调用环境级共享密钥。" }, routeAuth.status);
+      const providerModel = String(b.provider_model || b.model || "").trim();
+      if (!providerModel) return json({ ok: false, code: "PROVIDER_MODEL_REQUIRED" }, 400);
       const task = b.task === "translate" ? "translate" : "points", name = String(b.name || "").slice(0, 120);
       const text = String(b.text || "").trim().slice(0, task === "translate" ? 4000 : 14000);
       if (!text) return json({ ok: false, msg: "没有文字内容" }, 400);
@@ -11820,9 +11871,16 @@ async function handle(request, env, ctx) {
         sys = "你是文件阅读助手。用户给的是从文件" + (name ? "「" + name + "」" : "") + "里读出来的文字。用简体中文输出：第一行写“结论：”加一句话；然后写“要点：”，列 5 到 8 条，每条一行，以“1. ”这样的序号开头，抓关键事实、数字、日期、结论和待办。表格类内容先说有哪些列、大概多少行、有什么规律。只根据给出的文字，没有的不要编，不要重复原文。";
       }
       try {
-        const r = await tryAllFree([{ role: "system", content: sys }, { role: "user", content: text }], env, async () => {}, false, "", { raw: true });
-        if (!r || !r.text) return json({ ok: false, msg: "大模型没有返回结果，请稍后再试" }, 502);
-        return json({ ok: true, task, to, text: r.text, via: r.from || "" });
+        const accountCall = await providerAccountChat(env, routeAuth.user, routeAuth.accountId, {
+          task_id: String(b.task_id || ("file-ai-" + crypto.randomUUID().replace(/-/g, ""))),
+          agent_id: "file-ai-" + task, model: providerModel,
+          messages: [{ role: "system", content: sys }, { role: "user", content: text }],
+          max_output_tokens: task === "translate" ? 4096 : 1600, timeout_ms: 30000,
+          allow_fallback: b.allow_fallback === true,
+          fallback_account_ids: Array.isArray(b.fallback_account_ids) ? b.fallback_account_ids.slice(0, 3) : []
+        });
+        if (!accountCall.ok || !accountCall.text) return json({ ok: false, code: accountCall.code || "PROVIDER_CALL_FAILED", msg: "账户模型调用失败；已阻止环境级共享密钥回退。" }, accountCall.status || 502);
+        return json({ ok: true, task, to, text: accountCall.text, via: accountCall.provider || "", provider_account_id: routeAuth.accountId });
       } catch (e) { return json({ ok: false, msg: "处理失败：" + e.message }, 502); }
     }
     // ---- 翻译诊断：各引擎配没配、通不通、多快（不返回密钥）----
@@ -11845,19 +11903,47 @@ async function handle(request, env, ctx) {
       const text = String(b.text || "").trim().slice(0, 12000);
       if (!text) return json({ ok: false, msg: "没有要翻译的内容" }, 400);
       const to = b.to === "en" ? "en" : b.to === "zh" ? "zh" : (cjkRatio(text) >= 0.5 ? "en" : "zh");
+      const bearer = authorization.replace(/^Bearer\\s+/i, "").trim();
+      const difyServicePrincipal = !!(env.AGENT_TOOL_KEY && sameStr(bearer, String(env.AGENT_TOOL_KEY)));
+      if (difyServicePrincipal) {
+        // Dify's fixed tool principal may use machine-translation utilities only.
+        // Never let it borrow AGENT_USER's ProviderAccount through this endpoint.
+        const machineTranslation = await mtTranslate(env, text, to, true);
+        if (!machineTranslation.text) return json({ ok: false, code: "SERVICE_TRANSLATION_UNAVAILABLE", msg: "Dify 工具身份仅允许独立翻译服务；ProviderAccount 模型调用需要最终用户授权。" }, 503);
+        return json({ ok: true, to, text: machineTranslation.text, via: machineTranslation.via, tried: machineTranslation.errs });
+      }
+      const routeAuth = await providerAccountRouteContext(request, env, url, b);
+      if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code, msg: "翻译模型调用必须绑定当前登录用户已验证的 ProviderAccount；未调用环境级共享密钥。" }, routeAuth.status);
+      const providerModel = String(b.provider_model || b.model || "").trim();
+      if (!providerModel) return json({ ok: false, code: "PROVIDER_MODEL_REQUIRED" }, 400);
+      const providerContext = { user: routeAuth.user, accountId: routeAuth.accountId, model: providerModel, taskId: b.task_id, agentId: "translation", fallbackAccountIds: Array.isArray(b.fallback_account_ids) ? b.fallback_account_ids.slice(0, 3) : [] };
       try {
-        const mt = await mtTranslate(env, text, to); let out = mt.text, via = mt.via; const tried = mt.errs.slice();
+        const mt = await mtTranslate(env, text, to, false, providerContext); let out = mt.text, via = mt.via; const tried = mt.errs.slice();
         if (!out) {
-          const r = await tryAllFree([{ role: "system", content: "你是翻译。把用户给的文字翻成" + (to === "en" ? "英文" : "简体中文") + "，保留段落、列表和换行，只输出译文，不要解释。" }, { role: "user", content: text }], env, async () => {}, false, "", { raw: true });
-          out = r && r.text; via = r ? "聊天模型 " + r.from : "";
+          const fallbackCall = await providerAccountChat(env, routeAuth.user, routeAuth.accountId, {
+            task_id: String(b.task_id || ("translate-" + crypto.randomUUID().replace(/-/g, ""))) + "-fallback",
+            agent_id: "translation-fallback", model: providerModel,
+            messages: [{ role: "system", content: "你是翻译。把用户给的文字翻成" + (to === "en" ? "英文" : "简体中文") + "，保留段落、列表和换行，只输出译文，不要解释。" }, { role: "user", content: text }],
+            max_output_tokens: 4096, timeout_ms: 30000,
+            allow_fallback: b.allow_fallback === true,
+            fallback_account_ids: providerContext.fallbackAccountIds
+          });
+          out = fallbackCall.ok ? fallbackCall.text : ""; via = fallbackCall.ok ? "Model Gateway " + fallbackCall.provider : "";
         }
         if (!out) return json({ ok: false, msg: "翻译失败：" + (tried.length ? tried.join("；") + "；" : "") + "翻译模型和聊天模型都没有返回", tried }, 502);
         const res = { ok: true, to, text: out, via, tried };
         if (b.summary) {
           const zhText = (to === "zh" ? out : text).slice(0, 9000);
           try {
-            const s = await tryAllFree([{ role: "system", content: "你是总结助手。用简体中文总结用户给的文章：第一行写“结论：”加一句话结论；然后列 5 条要点，每条一行，以“1. ”到“5. ”开头。不要多余解释，不要重复原文。" }, { role: "user", content: zhText }], env, async () => {}, false, "", { raw: true });
-            if (s && s.text) { res.summary = s.text; res.summaryVia = s.from; } else res.summaryErr = "聊天模型没有返回总结";
+            const summaryCall = await providerAccountChat(env, routeAuth.user, routeAuth.accountId, {
+              task_id: String(b.task_id || ("translate-" + crypto.randomUUID().replace(/-/g, ""))) + "-summary",
+              agent_id: "translation-summary", model: providerModel,
+              messages: [{ role: "system", content: "你是总结助手。用简体中文总结用户给的文章：第一行写“结论：”加一句话结论；然后列 5 条要点，每条一行，以“1. ”到“5. ”开头。不要多余解释，不要重复原文。" }, { role: "user", content: zhText }],
+              max_output_tokens: 1600, timeout_ms: 30000,
+              allow_fallback: b.allow_fallback === true,
+              fallback_account_ids: providerContext.fallbackAccountIds
+            });
+            if (summaryCall.ok && summaryCall.text) { res.summary = summaryCall.text; res.summaryVia = summaryCall.provider; } else res.summaryErr = "账户模型没有返回总结：" + String(summaryCall.code || "UNKNOWN");
           } catch (e) { res.summaryErr = "总结失败：" + e.message; }
         }
         return json(res);
@@ -11990,13 +12076,17 @@ async function handle(request, env, ctx) {
     // ---- v99x：/api/chat —— 前端和飞书同一个脑子（同一个 runWorkChat / 同一份 WORK_SYSTEM_PROMPT / 同一张 FS_TOOLS / 同一个模型轮换）----
     if (path === "/api/chat" && request.method === "POST") {
       const b = await request.json().catch(() => ({}));
+      const routeAuth = await providerAccountRouteContext(request, env, url, b);
+      if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code, msg: "聊天模型调用必须绑定当前登录用户已验证的 ProviderAccount；未调用环境级共享密钥。" }, routeAuth.status);
+      const providerModel = String(b.provider_model || b.model || "").trim();
+      if (!providerModel) return json({ ok: false, code: "PROVIDER_MODEL_REQUIRED", msg: "请选择当前账户已验证可用的模型。" }, 400);
       const text = String(b.text == null ? (b.message || b.q || "") : b.text).trim();
       if (!text) return json({ ok: false, msg: "缺少 text" }, 400);
-      const user = await userFromReq(request, env, url, String(b.token || "")).catch(() => null);
-      const who = String(user || b.who || "web"), chat = String(b.chat || b.chat_id || ("web:" + who));
+      const user = routeAuth.user;
+      const who = String(user), chat = String(b.chat || b.chat_id || ("web:" + who));
       const pkey = fsPendKey(chat, who), tkey = fsTurnKey(chat, who);
       const selectedRepo = String(b.repo || b.project_repo || "").trim();
-      const cx = { request, env, ctx, chat, tag: "", msg: {}, openId: String(b.open_id || ""), memoryUser: user || "", providerAccountId: String(b.provider_account_id || ""), providerModel: String(b.provider_model || b.model || ""), providerFallbackAccountIds: Array.isArray(b.fallback_account_ids) ? b.fallback_account_ids.slice(0, 3) : [], taskId: String(b.task_id || ""), repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: await fsTurnGet(env, tkey), pend: await fsPendGet(env, pkey), task: await fsTaskGet(env, fsTaskKey(chat, who)), taskKey: fsTaskKey(chat, who), wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
+      const cx = { request, env, ctx, chat, tag: "", msg: {}, openId: String(b.open_id || ""), memoryUser: user || "", providerAccountId: routeAuth.accountId, providerModel, providerFallbackAccountIds: Array.isArray(b.fallback_account_ids) ? b.fallback_account_ids.slice(0, 3) : [], taskId: String(b.task_id || ("chat-" + crypto.randomUUID().replace(/-/g, ""))), repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: await fsTurnGet(env, tkey), pend: await fsPendGet(env, pkey), task: await fsTaskGet(env, fsTaskKey(chat, who)), taskKey: fsTaskKey(chat, who), wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
       const history = Array.isArray(b.history) ? b.history : [];
       let r; try { r = await runWorkChat({ env, request, ctx, text, cx, history }); } catch (e) { return json({ ok: false, msg: "聊天核心出错：" + String(e && e.message || e).slice(0, 200) }, 500); }
       if (r.awaiting && r.reply) await fsTurnSet(env, tkey, { user: text, reply: String(r.reply).slice(0, 400), at: Date.now() });
@@ -12029,6 +12119,9 @@ async function handle(request, env, ctx) {
       const body = await request.json().catch(() => ({}));
       const user = await userFromReq(request, env, url, String(body.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const routeAuth = await providerAccountRouteContext(request, env, url, body);
+      if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code, msg: "代码补全必须绑定当前登录用户已验证的 ProviderAccount；未调用环境级共享密钥。" }, routeAuth.status);
+      if (!String(body.provider_model || body.model || "").trim()) return json({ ok: false, code: "PROVIDER_MODEL_REQUIRED" }, 400);
       const result = await codeCompleteSuggestion(env, user, body);
       return json(result, result.ok ? 200 : (result.status || 400));
     }
@@ -12077,7 +12170,10 @@ async function handle(request, env, ctx) {
       const b = await request.json().catch(() => ({}));
       const user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      const r = await codeChatEntry(env, user, String(b.text == null ? (b.prompt || "") : b.text), b.history, { inCode: true, forced: b.code_mode === true, project: String(b.code_project || ""), ui: b.code_mode === true, task_id: b.task_id, parent_task_id: b.parent_task_id });
+      const routeAuth = await providerAccountRouteContext(request, env, url, b);
+      if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code, msg: "代码助手必须绑定当前登录用户已验证的 ProviderAccount；未调用环境级共享密钥。" }, routeAuth.status);
+      if (!String(b.provider_model || b.model || "").trim()) return json({ ok: false, code: "PROVIDER_MODEL_REQUIRED" }, 400);
+      const r = await codeChatEntry(env, user, String(b.text == null ? (b.prompt || "") : b.text), b.history, { inCode: true, forced: b.code_mode === true, project: String(b.code_project || ""), ui: b.code_mode === true, task_id: b.task_id, parent_task_id: b.parent_task_id, provider_account_id: routeAuth.accountId, provider_model: String(b.provider_model || b.model || ""), fallback_account_ids: Array.isArray(b.fallback_account_ids) ? b.fallback_account_ids.slice(0, 3) : [] });
       return json(r, r.ok ? 200 : 502);
     }
     if (path === "/api/code/file" && request.method === "GET") {
@@ -12321,6 +12417,36 @@ async function handle(request, env, ctx) {
       const raw = await request.text();
       if (raw.length > 400000) return json({ error: "请求太大", choices: [{ message: { role: "assistant", content: "❌ 请求太大" } }] }, 413);
       let b = {}; try { b = JSON.parse(raw); } catch {}
+      const routeAuth = await providerAccountRouteContext(request, env, url, b);
+      if (!routeAuth.ok) return json({ error: routeAuth.code, message: "此模型入口仅接受当前登录用户已验证的 ProviderAccount；未调用环境级共享密钥。" }, routeAuth.status);
+      if ((Array.isArray(b.tools) && b.tools.length && b.tool_choice !== "none") || String(b.provider || "") === "Dify Agent" || b.code_mode === true || b.code_mode === "true") {
+        return json({ error: "ACCOUNT_ROUTE_FEATURE_NOT_MIGRATED", message: "工具调用、Dify 与代码模式尚未完成账户感知适配；请求已拒绝，未回退到环境级共享密钥。" }, 409);
+      }
+      const selectedModel = String(b.provider_model || b.model || "").trim();
+      if (!selectedModel) return json({ error: "PROVIDER_MODEL_REQUIRED", message: "请求必须指定已验证账户可用的模型。" }, 400);
+      const accountCall = await providerAccountChat(env, routeAuth.user, routeAuth.accountId, {
+        task_id: String(b.task_id || ("openai-api-" + crypto.randomUUID().replace(/-/g, ""))),
+        agent_id: String(b.agent_id || "openai-compatible-api"),
+        model: selectedModel,
+        messages: Array.isArray(b.messages) ? b.messages : [{ role: "user", content: String(b.prompt || "") }],
+        max_output_tokens: b.max_tokens,
+        max_cost_usd: b.max_cost_usd,
+        timeout_ms: b.timeout_ms,
+        allow_fallback: b.allow_fallback === true,
+        fallback_account_ids: Array.isArray(b.fallback_account_ids) ? b.fallback_account_ids.slice(0, 3) : []
+      });
+      if (!accountCall.ok) return json({ error: accountCall.code || "PROVIDER_CALL_FAILED" }, accountCall.status || 502);
+      const completionId = "chatcmpl-" + rand(12), createdAt = Math.floor(Date.now() / 1000);
+      const completion = { id: completionId, object: "chat.completion", created: createdAt, model: selectedModel,
+        choices: [{ index: 0, message: { role: "assistant", content: accountCall.text }, finish_reason: "stop" }],
+        usage: accountCall.usage || { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+        provider: accountCall.provider, provider_account_id: routeAuth.accountId, cost_usd: accountCall.cost_usd };
+      if (b.stream === true) {
+        const payload = "data: " + JSON.stringify({ id: completionId, object: "chat.completion.chunk", created: createdAt, model: selectedModel, choices: [{ index: 0, delta: { role: "assistant", content: accountCall.text }, finish_reason: null }] }) + "\n\n" +
+          "data: " + JSON.stringify({ id: completionId, object: "chat.completion.chunk", created: createdAt, model: selectedModel, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] }) + "\n\n" + "data: [DONE]\n\n";
+        return new Response(payload, { headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache", ...CORS } });
+      }
+      return json(completion);
       const msgs = (Array.isArray(b.messages) ? b.messages : [{ role: "user", content: String(b.prompt || "") }])
         .map((m) => m && m.role === "tool" ? { role: "user", content: "【工具返回】" + (typeof m.content === "string" ? m.content : textOf(m.content)) } : m)   // v91：只有“工具都失败、退回纯文本”时才用到；正常 Function Calling 走下面的 b.messages 原样转发
         .filter((m) => m && ["system", "user", "assistant"].includes(m.role)).slice(-40);
@@ -13005,4 +13131,17 @@ export class CodeRunnerDO {
   }
 }
 
+export class ProviderAccountMutationDO {
+  constructor(state,env){this.state=state;this.env=env||{};this.tail=Promise.resolve();}
+  async fetch(request){
+    if(request.method!=="POST"||new URL(request.url).pathname!=="/mutate") return new Response(JSON.stringify({ok:false,status:404,code:"MUTATION_ROUTE_NOT_FOUND"}),{status:404,headers:{"content-type":"application/json"}});
+    let body;try{body=await request.json();}catch{body=null;}
+    if(!body||typeof body!=="object"||Array.isArray(body)||typeof body.user!=="string"||!body.user.trim()||body.user.length>256||!PROVIDER_ACCOUNT_ID_RE.test(String(body.account_id||""))||!["verify","rotate","revoke","record_chat_success"].includes(body.operation)||(["rotate","record_chat_success"].includes(body.operation)&&(!body.payload||typeof body.payload!=="object"||Array.isArray(body.payload)))) return new Response(JSON.stringify({ok:false,status:400,code:"MUTATION_INPUT_INVALID"}),{status:400,headers:{"content-type":"application/json"}});
+    const run=this.tail.then(()=>providerAccountMutationExecute(this.env,body.user,body.account_id,body.operation,body.payload||{}));
+    this.tail=run.then(()=>undefined,()=>undefined);
+    let result;try{result=await run;}catch{result={ok:false,status:503,code:"PROVIDER_ACCOUNT_MUTATION_FAILED"};}
+    const status=result.status||(result.ok?200:502);
+    return new Response(JSON.stringify(result),{status,headers:{"content-type":"application/json"}});
+  }
+}
 export default WORKER_DEFAULT;

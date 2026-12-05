@@ -1,5 +1,8 @@
 # 聚合体核心能力架构（权威蓝图）
 
+> **当前架构不变量（2026-12-06）**：聚合体支持两种并行 Provider 接入路径——(1) Provider 官方明确支持的账户授权协议；(2) 用户自有、官方 API Key。两者统一纳入用户隔离的 ProviderAccount / CredentialRef / Model Gateway，由 AgentOS 在真实授权、模型能力和额度范围内统一调度。API Key 不会被 OAuth 替代，OAuth 也不能被 API Key-only 实现冒充；网页订阅不等于 API 权益。没有官方依据的授权方式标记 unsupported，禁止模拟登录或复用 Cookie/session。本文若记录单一接入方式或环境级 Key，只描述相应历史/当前代码切片，不代表最终架构或已验收。权威定义：[双接入架构基准](./PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md)。
+
+
 - 版本：2026-12-04
 - 状态：目标架构与推进路线；不是实现/测试/验收声明
 - 产品主线：AI Team Orchestrator 优先
@@ -321,3 +324,7 @@ Orchestrator 可按任务角色分派不同 ProviderAccount 上的模型/Agent�
 
 ### 16.4 本能力的独立验收边界
 必须覆盖账户绑定/解绑、多个账户选择、OAuth/API Key/CLI/Runtime 各自能力边界、过期/撤销、额度不足、Provider 不可用、账户跨用户串用、无授权调用、降级路由和审计归因。此能力映射到 P0 身份/Trust、P1 Orchestrator、P2 Model/Runtime Gateway、P5 Trust、P6 Audit；它不改变任何既有验收分母。
+
+## Provider Account dual-ingress contract (2026-12-06)
+
+Model & Runtime Gateway accepts two parallel Provider account ingress paths: Provider-official account authorization (OAuth or another documented native protocol) and a user-owned official API Key. They share ProviderAccount ownership, Credential Store, capability checks, budgets, Model Gateway policy and audit contracts, but retain distinct auth adapters, credential types, lifecycle and evidence. AgentOS coordinates models available through either path. Provider support is explicit and per-provider; unsupported auth methods remain disabled. The API-Key implementation currently present in G0 is one implemented path, not the complete target. See [PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md](./PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md).

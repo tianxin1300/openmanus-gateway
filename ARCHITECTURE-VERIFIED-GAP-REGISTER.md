@@ -1,5 +1,8 @@
 # 聚合体最终架构：历史核销成果映射与集成缺口台账
 
+> **当前架构不变量（2026-12-06）**：聚合体支持两种并行 Provider 接入路径——(1) Provider 官方明确支持的账户授权协议；(2) 用户自有、官方 API Key。两者统一纳入用户隔离的 ProviderAccount / CredentialRef / Model Gateway，由 AgentOS 在真实授权、模型能力和额度范围内统一调度。API Key 不会被 OAuth 替代，OAuth 也不能被 API Key-only 实现冒充；网页订阅不等于 API 权益。没有官方依据的授权方式标记 unsupported，禁止模拟登录或复用 Cookie/session。本文若记录单一接入方式或环境级 Key，只描述相应历史/当前代码切片，不代表最终架构或已验收。权威定义：[双接入架构基准](./PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md)。
+
+
 - 日期：2026-12-06
 - 基线 main：`3cd5adc96314b7090d05c47539213338ee278361`
 - 本文状态：架构映射与整改入口；不是代码验收或整体架构完成声明
@@ -192,7 +195,7 @@ A first integrated code slice exists on `feat/provider-account-g0-20261206`; it 
 | Gap | Current code evidence | Status |
 |---|---|---|
 | G0 account identity / ownership | `providerAccountAuthUser`, `providerAccountsEndpoint`, owner-scoped KV keys, cross-user tests | Partial implementation |
-| G0 AuthGrant lifecycle | local registration, provider probe activation, local expiry, rotation reset, revoke | Partial; OAuth/refresh/provider revoke/scope introspection open |
+| G0 AuthGrant lifecycle | local registration, provider model-list probe, local expiry, rotation reset, revoke; chat capability only after successful model call; per-owner/per-account DO serializes verify/rotate/revoke/record_chat_success (PACC-G0-042–049, code SHA b31073df791de3ad0d73292dc52bfe585d575d93, Run 47569847422) | Partial; no atomic transaction across KV/audit writes, no deployed DO runtime acceptance, OAuth/refresh/provider-side revoke/scope introspection open |
 | G0 Credential Store | AES-GCM, versioned keyring, AAD, fail-closed, rotate/rollback tests | Partial; bulk re-encryption/retirement and durable orphan janitor open |
 | G1 Model Gateway | `providerAccountChat`, explicit `provider_account_id` on web/OpenAI-compatible chat, provider adapters | Partial; other internal model routes still use legacy environment credentials |
 | G1 budgets/fallback | per-call token cap, optional configured per-call USD ceiling, explicit same-owner fallback | Partial; no atomic daily/monthly quota or billing reconciliation |
@@ -200,3 +203,30 @@ A first integrated code slice exists on `feat/provider-account-g0-20261206`; it 
 | G1 account audit | `providerAuditAppend/List`, account/model/task/agent event linkage | Partial; KV is not cryptographic/tamper-proof and Audit Core/UEAP integration remains open |
 
 The 2026-12-06 implementation branch has targeted normal/exception/cross-user/bypass tests. Mock provider responses do not prove live vendor credentials or production secrets. Do not mark any of these five overall architecture items accepted until the remaining work and exact-SHA evidence are closed.
+
+## Provider Account 双接入模式架构映射（2026-12-06）
+
+**目标架构已统一：官方账户授权与用户自有 API Key 并行接入，不是二选一。** 两者统一进入用户隔离 ProviderAccount / CredentialRef / Model Gateway，由 AgentOS 在账户实际授权、模型能力、额度和策略范围内调度。
+
+| 子项 | 当前可复用实现 | 当前缺口/状态 | 核销要求 |
+|---|---|---|---|
+| 用户自有 API Key | PR #721 的 API Key ProviderAccount、验证能力、生命周期与主要模型入口绑定切片 | 当前分支实现状态需以最新 SHA 和测试复核；不能扩大成全入口或真实 Provider 验收 | owner isolation、加密、verify/rotate/revoke、能力校验、无静默共享 Key fallback；Mock 与真实 Provider 证据分开 |
+| 官方账户授权 | 现有外部平台 OAuth 仅可作为协议实现经验，不能视为 AI Provider OAuth 已完成 | AI Provider 逐家官方授权支持矩阵、回调/设备授权适配器、state/PKCE、token lifecycle、scope 证据均未整体核销 | 每家 Provider 提供官方依据和独立适配/负向测试；不支持的方式标记 unsupported |
+| 双路径统一调度 | 现有 Model Gateway / AgentOS 设计基础 | auth_mode、grant source、CredentialRef、scope evidence、model capability、budget 和审计字段需形成统一契约 | 两种路径均进入同一 Gateway policy 与事件链；不得跨用户/租户回退 |
+| 内部与 Cron 模型入口 | 现有部分路径仍使用 Worker 环境级 Provider Key | 这些是历史服务主体路径，不等同用户 ProviderAccount；不得作为用户请求静默 fallback | 每个内部任务显式绑定服务主体与授权范围；用户任务迁移到 ProviderAccount 并独立验收 |
+
+本节不新增或重置任何既有审计分母；G0 仍 OPEN。完整对象、安全和验收规范见 [PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md](./PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md)。
+
+## 2026-12-06 — ProviderAccount lifecycle concurrency gap update
+
+The post-chat capability promotion bypass found during G0 second-batch work is now routed through the same per-owner/per-account Durable Object queue as verify, rotate and revoke. The DO rechecks active verified grant state before promoting `chat:completions`; queued revoke/rotation cannot be overwritten by a late model response. Missing coordinator binding fails closed. Audit failure after the metadata write attempts rollback and reports rollback failure explicitly.
+
+Evidence: code SHA `b31073df791de3ad0d73292dc52bfe585d575d93`; PACC-G0-042–049 PASS; Run [47569847422](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47569847422), L1 903/903 PASS, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED.
+
+This is a partial G0 gap closure only. L1 uses a mocked DO namespace/in-memory KV; no deployed DO runtime, real Provider credentials, OAuth/official-account authorization or L4 device evidence was produced. Do not mark the entire G0 row complete or change any unrelated audit denominator. The Workbench tool-policy audit remains separately OPEN.
+
+## 2026-12-06 — Provider auth capability discovery
+
+The Worker now exposes per-Provider auth capability metadata and rejects explicitly requested but unimplemented auth modes. The official-source matrix distinguishes Google Gemini's documented OAuth authorization-code flow (not yet implemented), OpenAI API WIF / Codex workspace WIF, Anthropic service-account WIF / App Attest, and prohibited third-party Claude.ai credential/session reuse. Other Provider OAuth modes remain unverified and disabled.
+
+Evidence: PACC-G0-050/051 PASS; code/test SHA `a91bd9277a8f04a7ce0c15516805d693bca74cd1`; Run [47570846792](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47570846792), L1 905/905 PASS, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED. The registry does not implement any OAuth flow and does not close the official-account authorization gap. See [PROVIDER-AUTH-CAPABILITY-MATRIX.md](./PROVIDER-AUTH-CAPABILITY-MATRIX.md).
