@@ -467,3 +467,8 @@ Official sources:
 - 下一批官方 API 文档候选：Alibaba Cloud Model Studio/Qwen、Cohere、MiniMax；Perplexity、Together AI、Fireworks AI、Cerebras、Moonshot/Kimi 仍需官方资料/条款核验。
 - Google Gemini OAuth、OpenAI SIWC、Meta Model API、Anthropic Claude.ai session 限制分别独立处理。不得把消费者订阅、开发者 API、服务账号/WIF、订阅 Key 和 Local Runtime 凭据互相推断。
 - 本轮只是研究矩阵和架构文档更新；未启用新 Provider，未声称真实账户或端到端接入通过。下一项实施应先完成候选供应商的官方条款核验，再选一个独立 adapter 进入代码整改。
+
+
+### 2026-12-06 Provider hosted Gateway terms gate
+
+Do not treat Alibaba Cloud Model Studio/Qwen, Cohere or MiniMax as immediately implementable merely because official API keys and endpoints exist. Alibaba Model Studio terms restrict resale without written permission; Cohere's located public Terms prohibit timesharing/service-bureau use absent prior written permission (check current Subscription Agreement); MiniMax terms restrict sublicensing/distribution and transfer of paid entitlements absent written consent. The PR #721 matrix records source links. Keep shared hosted Gateway modes disabled until applicable terms and written authorization are verified. Local Runtime is a separate possible path, not a blanket exemption. No new Provider implementation/acceptance is claimed.
