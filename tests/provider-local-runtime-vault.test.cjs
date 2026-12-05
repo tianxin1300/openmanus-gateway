@@ -227,3 +227,31 @@ test('PLR-VAULT-010: verified reauthorization may replace granted scopes without
   assert.equal(saved.ext_agent_host_id, hostId);
   vault.close();
 });
+
+
+test('PLR-VAULT-011: sign-out clears local tokens but preserves account registration and host mapping', async t => {
+  const directory = await fixture(t);
+  const vault = await new ProviderLocalVault(directory).unlock(passphrase);
+  const hostId = await vault.getOrCreateHostId();
+  await vault.put(identityCredential({ ext_agent_host_id: hostId }));
+  const cleared = await vault.clearTokens('openai-user-account-01');
+  assert.equal(cleared.status, 'reauth_required');
+  assert.equal(cleared.client_id, 'oaiapp_testclient12345');
+  assert.equal(cleared.subject, 'user-subject-01');
+  assert.equal(cleared.ext_agent_host_id, hostId);
+  assert.throws(() => vault.get('openai-user-account-01'),
+    error => error.code === 'LOCAL_CREDENTIAL_REAUTH_REQUIRED');
+  const disconnected = vault.get('openai-user-account-01', { allowDisconnected: true, allowExpired: true });
+  assert.equal(disconnected.access_token, null);
+  assert.equal(disconnected.refresh_token, null);
+  assert.equal(disconnected.id_token, null);
+
+  await vault.put(identityCredential({
+    ext_agent_host_id: hostId,
+    scopes: ['openid', 'profile', 'email'],
+    refresh_token: null
+  }));
+  assert.equal(vault.get('openai-user-account-01').status, 'connected');
+  assert.equal(vault.get('openai-user-account-01').access_token, 'siwc-access-token-secret-value');
+  vault.close();
+});
