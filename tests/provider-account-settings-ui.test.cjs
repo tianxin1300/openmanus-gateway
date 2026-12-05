@@ -12,7 +12,8 @@ const source = frontend.slice(start, end);
 
 test('PACC-UI-001: ProviderAccount creation is explicit API-key only and never persists the secret in browser storage', () => {
   assert.match(source, /当前仅实现官方 API Key/);
-  assert.match(source, /Google Gemini OAuth 已有官方流程但尚未接入/);
+  assert.match(source, /Google Gemini CLI 的 Google 账号 OAuth 仅用于 Gemini Code Assist/);
+  assert.match(source, /Vertex AI 用户 ADC 尚未接入且必须留在用户控制的 Local Runtime/);
   assert.match(source, /普通订阅不等于 API 权益/);
   assert.match(source, /apiKeyInput\.type = "password"/);
   assert.match(source, /method: "POST"[\s\S]*?api_key: key/);
@@ -85,4 +86,11 @@ test('PACC-UI-008: image and audio controls use owner-scoped service bindings an
   assert.match(source, /gpt-transcribe/);
   assert.match(frontend, /j\.data_url \? await fetch\(j\.data_url\)/);
   assert.match(frontend, /authFetch\(GATEWAY \+ "\/api\/transcribe", \{ method: "POST", body: form \}\)/);
+});
+
+
+test('PACC-UI-010: Cerebras is selectable as a separate user-owned inference Provider', () => {
+  assert.match(source, /"cerebras"/);
+  assert.match(source, /cerebras: "Cerebras Inference"/);
+  assert.match(source, /Cerebras Inference API Key 可作为独立推理平台接入/);
 });
