@@ -533,6 +533,9 @@ async function consumeSiwcResponsesStream(response, { requestId = null, onEvent 
   let eventName = '';
   let completed = false;
   let text = '';
+  let responseId = null;
+  let usage = null;
+  let finished = false;
 
   async function dispatch() {
     if (!dataLines.length) { eventName = ''; return; }
@@ -551,7 +554,11 @@ async function consumeSiwcResponsesStream(response, { requestId = null, onEvent 
       throw error;
     }
     if (event.type === 'response.output_text.delta' && typeof event.delta === 'string') text += event.delta;
-    if (event.type === 'response.completed') completed = true;
+    if (event.type === 'response.completed') {
+      completed = true;
+      responseId = event.response && event.response.id || null;
+      usage = event.response && event.response.usage || null;
+    }
     if (typeof onEvent === 'function') await onEvent(event);
   }
 
@@ -577,15 +584,17 @@ async function consumeSiwcResponsesStream(response, { requestId = null, onEvent 
       else if (line.startsWith('event:')) eventName = line.slice(6).trim();
     }
     await dispatch();
+    if (!completed) {
+      const error = fail('SIWC_RESPONSES_STREAM_INCOMPLETE');
+      error.requestId = requestId;
+      throw error;
+    }
+    finished = true;
+    return { text, completed: true, requestId, responseId, usage };
   } finally {
+    if (!finished) await reader.cancel().catch(() => {});
     reader.releaseLock();
   }
-  if (!completed) {
-    const error = fail('SIWC_RESPONSES_STREAM_INCOMPLETE');
-    error.requestId = requestId;
-    throw error;
-  }
-  return { text, completed: true, requestId };
 }
 
 async function runSiwcResponses({ vault, accountId, request, fetchImpl = globalThis.fetch, now = Date.now, signal, onEvent = null }) {
