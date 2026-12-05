@@ -1,0 +1,355 @@
+'use strict';
+
+const crypto = require('node:crypto');
+const http = require('node:http');
+const { URL } = require('node:url');
+
+const OPENAI_ISSUER = 'https://auth.openai.com';
+const AUTHORIZATION_ENDPOINT = OPENAI_ISSUER + '/api/accounts/authorize';
+const TOKEN_ENDPOINT = OPENAI_ISSUER + '/api/accounts/oauth/token';
+const DISCOVERY_ENDPOINT = OPENAI_ISSUER + '/.well-known/openid-configuration';
+const JWKS_ENDPOINT = OPENAI_ISSUER + '/.well-known/jwks.json';
+const RESOURCE = 'https://api.openai.com/v1';
+const CALLBACK_PATH = '/auth/callback';
+const IDENTITY_SCOPES = ['openid', 'profile', 'email'];
+const PLAN_SCOPES = ['offline_access', 'resource.invoke', 'chatgpt.tokens.use.direct'];
+
+function fail(code, status = 0) {
+  const error = new Error(code);
+  error.code = code;
+  if (status) error.status = status;
+  return error;
+}
+
+function constantTimeEqual(left, right) {
+  if (typeof left !== 'string' || typeof right !== 'string') return false;
+  const a = Buffer.from(left, 'utf8');
+  const b = Buffer.from(right, 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function validHostId(value) {
+  return typeof value === 'string' &&
+    /^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+
+function createPkcePair() {
+  const verifier = crypto.randomBytes(32).toString('base64url');
+  const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+  return { verifier, challenge };
+}
+
+function validateLoopbackRedirect(uri) {
+  let parsed;
+  try { parsed = new URL(uri); } catch { throw fail('SIWC_REDIRECT_URI_INVALID'); }
+  if (parsed.protocol !== 'http:' || parsed.hostname !== '127.0.0.1' ||
+      !parsed.port || parsed.pathname !== CALLBACK_PATH || parsed.search || parsed.hash ||
+      parsed.username || parsed.password) throw fail('SIWC_REDIRECT_URI_INVALID');
+  return parsed;
+}
+
+function buildAuthorizationUrl({ clientId, agentName, hostId, redirectUri, state, nonce, challenge, planUsage, idTokenHint }) {
+  validateLoopbackRedirect(redirectUri);
+  if (!validHostId(hostId)) throw fail('SIWC_HOST_ID_INVALID');
+  const isNew = clientId === 'dynamic_agent_client';
+  if (!isNew && !/^oaiapp_[A-Za-z0-9_-]{8,160}$/.test(String(clientId || ''))) {
+    throw fail('SIWC_ISSUED_CLIENT_ID_REQUIRED');
+  }
+  if (isNew && (typeof agentName !== 'string' || !agentName.trim() || agentName.length > 80)) {
+    throw fail('SIWC_AGENT_NAME_REQUIRED');
+  }
+  const url = new URL(AUTHORIZATION_ENDPOINT);
+  url.searchParams.set('client_id', clientId);
+  if (isNew) url.searchParams.set('agent_name_hint', agentName.trim());
+  url.searchParams.set('ext_agent_host_id', hostId);
+  url.searchParams.set('response_type', 'code');
+  url.searchParams.set('redirect_uri', redirectUri);
+  url.searchParams.set('scope', [...IDENTITY_SCOPES, ...(planUsage ? PLAN_SCOPES : [])].join(' '));
+  url.searchParams.set('resource', RESOURCE);
+  url.searchParams.set('state', state);
+  url.searchParams.set('nonce', nonce);
+  url.searchParams.set('code_challenge_method', 'S256');
+  url.searchParams.set('code_challenge', challenge);
+  if (!isNew && idTokenHint) url.searchParams.set('id_token_hint', idTokenHint);
+  return url.toString();
+}
+
+async function startSiwcAuthorization({ hostId, agentName = 'OpenManus Gateway', account = null, planUsage = false, timeoutMs = 5 * 60 * 1000 }) {
+  if (!validHostId(hostId)) throw fail('SIWC_HOST_ID_INVALID');
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 10000 || timeoutMs > 15 * 60 * 1000) {
+    throw fail('SIWC_CALLBACK_TIMEOUT_INVALID');
+  }
+  const isNew = !account;
+  if (account && (!/^oaiapp_[A-Za-z0-9_-]{8,160}$/.test(account.client_id || '') ||
+      typeof account.id_token !== 'string' || account.id_token.split('.').length !== 3 ||
+      account.ext_agent_host_id !== hostId)) throw fail('SIWC_EXISTING_ACCOUNT_INVALID');
+
+  const state = crypto.randomBytes(32).toString('base64url');
+  const nonce = crypto.randomBytes(32).toString('base64url');
+  const pkce = createPkcePair();
+  const clientId = isNew ? 'dynamic_agent_client' : account.client_id;
+  const server = http.createServer();
+  let settled = false;
+  let timer = null;
+  let resolveResult;
+  let rejectResult;
+  const callbackResult = new Promise((resolve, reject) => {
+    resolveResult = resolve;
+    rejectResult = reject;
+  });
+
+  function finish(error, result) {
+    if (settled) return;
+    settled = true;
+    if (timer) clearTimeout(timer);
+    server.close();
+    if (error) rejectResult(error);
+    else resolveResult(result);
+  }
+
+  server.on('request', (request, response) => {
+    const remote = request.socket.remoteAddress || '';
+    if (remote !== '127.0.0.1' && remote !== '::ffff:127.0.0.1') {
+      response.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      response.end('Loopback callback only.');
+      return;
+    }
+    const expectedHost = '127.0.0.1:' + server.address().port;
+    if (request.method !== 'GET' || request.headers.host !== expectedHost) {
+      response.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+      response.end('Invalid callback request.');
+      return;
+    }
+    let callback;
+    try { callback = new URL(request.url, 'http://' + expectedHost); }
+    catch {
+      response.writeHead(400);
+      response.end('Invalid callback.');
+      return;
+    }
+    if (callback.pathname !== CALLBACK_PATH) {
+      response.writeHead(404);
+      response.end('Not found.');
+      return;
+    }
+    if (!constantTimeEqual(callback.searchParams.get('state'), state)) {
+      response.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+      response.end('Sign-in state did not match. Return to the app and retry.');
+      return;
+    }
+    const oauthError = callback.searchParams.get('error');
+    if (oauthError) {
+      response.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+      response.end('Sign-in was not completed. You may close this window.');
+      finish(fail(oauthError === 'access_denied' ? 'SIWC_ACCESS_DENIED' : 'SIWC_AUTHORIZATION_FAILED'));
+      return;
+    }
+    const code = callback.searchParams.get('code');
+    const returnedClientId = callback.searchParams.get('client_id');
+    if (!code || code.length > 4096) {
+      response.writeHead(400);
+      response.end('Authorization code is missing.');
+      return;
+    }
+    let issuedClientId;
+    if (isNew) {
+      if (!/^oaiapp_[A-Za-z0-9_-]{8,160}$/.test(returnedClientId || '')) {
+        response.writeHead(400);
+        response.end('Client registration was not completed.');
+        finish(fail('SIWC_ISSUED_CLIENT_ID_MISSING'));
+        return;
+      }
+      issuedClientId = returnedClientId;
+    } else {
+      if (returnedClientId && returnedClientId !== clientId) {
+        response.writeHead(400);
+        response.end('The returned account registration did not match.');
+        finish(fail('SIWC_CLIENT_ID_MISMATCH'));
+        return;
+      }
+      issuedClientId = clientId;
+    }
+    const scope = callback.searchParams.get('scope') || '';
+    response.writeHead(200, {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Content-Security-Policy': "default-src 'none'",
+      'X-Content-Type-Options': 'nosniff'
+    });
+    response.end('Sign-in callback received. You may close this window and return to the local runtime.');
+    finish(null, { code, clientId: issuedClientId, scope });
+  });
+
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+  const redirectUri = 'http://127.0.0.1:' + address.port + CALLBACK_PATH;
+  const authorizationUrl = buildAuthorizationUrl({
+    clientId, agentName, hostId, redirectUri, state, nonce,
+    challenge: pkce.challenge, planUsage,
+    idTokenHint: account && account.id_token
+  });
+  timer = setTimeout(() => finish(fail('SIWC_CALLBACK_TIMEOUT')), timeoutMs);
+  if (typeof timer.unref === 'function') timer.unref();
+
+  return {
+    authorizationUrl,
+    redirectUri,
+    hostId,
+    planUsage: !!planUsage,
+    waitForCallback: () => callbackResult,
+    close: () => finish(fail('SIWC_AUTHORIZATION_CANCELLED')),
+    exchange: async (callback, fetchImpl = globalThis.fetch) => exchangeSiwcAuthorizationCode({
+      callback, clientId: callback.clientId, redirectUri, codeVerifier: pkce.verifier, fetchImpl
+    }),
+    verify: async (idToken, issuedClientId, fetchImpl = globalThis.fetch, now = Date.now) =>
+      verifySiwcIdToken({ idToken, clientId: issuedClientId, nonce, fetchImpl, now })
+  };
+}
+
+async function fetchJson(fetchImpl, url, options, errorCode) {
+  let response;
+  try { response = await fetchImpl(url, { ...options, redirect: 'error' }); }
+  catch { throw fail(errorCode + '_NETWORK'); }
+  if (!response || !response.ok) throw fail(errorCode, response ? response.status : 0);
+  try { return await response.json(); } catch { throw fail(errorCode + '_INVALID_JSON'); }
+}
+
+async function exchangeSiwcAuthorizationCode({ callback, clientId, redirectUri, codeVerifier, fetchImpl = globalThis.fetch }) {
+  validateLoopbackRedirect(redirectUri);
+  if (!callback || !callback.code || callback.code.length > 4096 ||
+      !/^oaiapp_[A-Za-z0-9_-]{8,160}$/.test(String(clientId || '')) ||
+      callback.clientId !== clientId ||
+      typeof codeVerifier !== 'string' || codeVerifier.length < 43 || codeVerifier.length > 128) {
+    throw fail('SIWC_CODE_EXCHANGE_INPUT_INVALID');
+  }
+  const form = new URLSearchParams({
+    grant_type: 'authorization_code',
+    code: callback.code,
+    client_id: clientId,
+    code_verifier: codeVerifier,
+    redirect_uri: redirectUri,
+    resource: RESOURCE
+  });
+  return fetchJson(fetchImpl, TOKEN_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Accept': 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: form.toString()
+  }, 'SIWC_TOKEN_EXCHANGE_FAILED');
+}
+
+async function loadOpenAiJwks(fetchImpl) {
+  const discovery = await fetchJson(fetchImpl, DISCOVERY_ENDPOINT, { headers: { Accept: 'application/json' } }, 'SIWC_DISCOVERY_FAILED');
+  if (discovery.issuer !== OPENAI_ISSUER ||
+      discovery.authorization_endpoint !== AUTHORIZATION_ENDPOINT ||
+      discovery.token_endpoint !== TOKEN_ENDPOINT ||
+      discovery.jwks_uri !== JWKS_ENDPOINT) throw fail('SIWC_DISCOVERY_ENDPOINT_MISMATCH');
+  const jwks = await fetchJson(fetchImpl, JWKS_ENDPOINT, { headers: { Accept: 'application/json' } }, 'SIWC_JWKS_FAILED');
+  if (!jwks || !Array.isArray(jwks.keys) || jwks.keys.length > 100) throw fail('SIWC_JWKS_INVALID');
+  return jwks.keys;
+}
+
+function decodeJwtPart(part) {
+  if (typeof part !== 'string' || !/^[A-Za-z0-9_-]+$/.test(part)) throw fail('SIWC_ID_TOKEN_INVALID');
+  try { return JSON.parse(Buffer.from(part, 'base64url').toString('utf8')); }
+  catch { throw fail('SIWC_ID_TOKEN_INVALID'); }
+}
+
+async function verifySiwcIdToken({ idToken, clientId, nonce, fetchImpl = globalThis.fetch, now = Date.now }) {
+  if (typeof idToken !== 'string' || idToken.length > 32768) throw fail('SIWC_ID_TOKEN_INVALID');
+  const parts = idToken.split('.');
+  if (parts.length !== 3 || !/^[A-Za-z0-9_-]+$/.test(parts[2])) throw fail('SIWC_ID_TOKEN_INVALID');
+  const header = decodeJwtPart(parts[0]);
+  const claims = decodeJwtPart(parts[1]);
+  const signature = Buffer.from(parts[2], 'base64url');
+  if (!header.kid || !['RS256', 'ES256'].includes(header.alg) || !signature.length) throw fail('SIWC_ID_TOKEN_ALGORITHM_UNSUPPORTED');
+  const jwks = await loadOpenAiJwks(fetchImpl);
+  const jwk = jwks.find(key => key.kid === header.kid && key.use !== 'enc' && (!key.alg || key.alg === header.alg));
+  if (!jwk || (header.alg === 'RS256' && jwk.kty !== 'RSA') ||
+      (header.alg === 'ES256' && (jwk.kty !== 'EC' || jwk.crv !== 'P-256'))) throw fail('SIWC_ID_TOKEN_SIGNING_KEY_NOT_FOUND');
+  let publicKey;
+  try { publicKey = crypto.createPublicKey({ key: jwk, format: 'jwk' }); }
+  catch { throw fail('SIWC_JWKS_KEY_INVALID'); }
+  const signed = Buffer.from(parts[0] + '.' + parts[1], 'utf8');
+  const validSignature = header.alg === 'RS256'
+    ? crypto.verify('RSA-SHA256', signed, publicKey, signature)
+    : crypto.verify('sha256', signed, { key: publicKey, dsaEncoding: 'ieee-p1363' }, signature);
+  if (!validSignature) throw fail('SIWC_ID_TOKEN_SIGNATURE_INVALID');
+
+  const current = Math.floor(now() / 1000);
+  if (claims.iss !== OPENAI_ISSUER || typeof claims.sub !== 'string' || !claims.sub ||
+      !(claims.aud === clientId || (Array.isArray(claims.aud) && claims.aud.includes(clientId))) ||
+      (Array.isArray(claims.aud) && claims.aud.length > 1 && claims.azp !== clientId) ||
+      !Number.isFinite(claims.exp) || claims.exp <= current ||
+      !Number.isFinite(claims.iat) || claims.iat > current + 60 ||
+      (claims.nbf != null && (!Number.isFinite(claims.nbf) || claims.nbf > current + 60))) {
+    throw fail('SIWC_ID_TOKEN_CLAIMS_INVALID');
+  }
+  if (nonce != null && !constantTimeEqual(claims.nonce, nonce)) throw fail('SIWC_ID_TOKEN_NONCE_MISMATCH');
+  return claims;
+}
+
+async function completeSiwcAuthorization({ pending, vault, existingAccountId = null, fetchImpl = globalThis.fetch, now = Date.now }) {
+  if (!pending || typeof pending.waitForCallback !== 'function' || !vault || typeof vault.put !== 'function') {
+    throw fail('SIWC_COMPLETION_INPUT_INVALID');
+  }
+  const callback = await pending.waitForCallback();
+  const tokenSet = await pending.exchange(callback, fetchImpl);
+  if (!tokenSet || typeof tokenSet.access_token !== 'string' || tokenSet.access_token.length < 16 ||
+      tokenSet.token_type !== 'Bearer' || !Number.isFinite(tokenSet.expires_in) ||
+      tokenSet.expires_in <= 0 || tokenSet.expires_in > 86400 ||
+      typeof tokenSet.scope !== 'string' || typeof tokenSet.id_token !== 'string') {
+    throw fail('SIWC_TOKEN_RESPONSE_INVALID');
+  }
+  const claims = await pending.verify(tokenSet.id_token, callback.clientId, fetchImpl, now);
+  const scopes = [...new Set(tokenSet.scope.split(/\s+/).filter(Boolean))].sort();
+  if (!scopes.includes('openid')) throw fail('SIWC_IDENTITY_SCOPE_NOT_GRANTED');
+  const hasPlan = PLAN_SCOPES.every(scope => scopes.includes(scope));
+  if (pending.planUsage && (!hasPlan || typeof tokenSet.refresh_token !== 'string' || tokenSet.refresh_token.length < 16)) {
+    throw fail('SIWC_PLAN_USAGE_NOT_GRANTED');
+  }
+  const prior = existingAccountId ? vault.get(existingAccountId, { allowExpired: true }) : null;
+  if (existingAccountId && !prior) throw fail('SIWC_SELECTED_ACCOUNT_NOT_FOUND');
+  if (prior && (prior.subject !== claims.sub || prior.client_id !== callback.clientId ||
+      prior.ext_agent_host_id !== pending.hostId)) throw fail('SIWC_ACCOUNT_IDENTITY_MISMATCH');
+
+  const hostId = await vault.getOrCreateHostId();
+  if (hostId !== pending.hostId) throw fail('SIWC_HOST_IDENTITY_MISMATCH');
+  const record = {
+    id: existingAccountId || crypto.randomBytes(16).toString('hex'),
+    provider: 'openai',
+    auth_mode: 'openai_chatgpt_siwc',
+    subject: claims.sub,
+    email: typeof claims.email === 'string' ? claims.email : null,
+    client_id: callback.clientId,
+    id_token: tokenSet.id_token,
+    ext_agent_host_id: hostId,
+    issuer: OPENAI_ISSUER,
+    token_type: tokenSet.token_type,
+    scopes,
+    access_token: tokenSet.access_token,
+    refresh_token: tokenSet.refresh_token || null,
+    expires_at: new Date(now() + tokenSet.expires_in * 1000).toISOString()
+  };
+  const saved = await vault.put(record);
+  return { account: saved, plan_usage_enabled: hasPlan };
+}
+
+module.exports = {
+  OPENAI_ISSUER,
+  AUTHORIZATION_ENDPOINT,
+  TOKEN_ENDPOINT,
+  DISCOVERY_ENDPOINT,
+  JWKS_ENDPOINT,
+  RESOURCE,
+  IDENTITY_SCOPES,
+  PLAN_SCOPES,
+  createPkcePair,
+  buildAuthorizationUrl,
+  startSiwcAuthorization,
+  exchangeSiwcAuthorizationCode,
+  verifySiwcIdToken,
+  completeSiwcAuthorization
+};
