@@ -3830,6 +3830,8 @@ async function feishuAdminAuth(request, env, url) {
 }
 
 
+const getKeys = (s) => String(s || "").split(",").map((x) => x.trim()).filter(Boolean);
+
 // ===== ProviderAccount G0: user-owned API-key accounts with mandatory envelope encryption =====
 const PROVIDER_ACCOUNT_PROVIDERS = new Set(["openai", "anthropic", "google", "openrouter", "groq", "nvidia", "deepseek", "mistral", "xai"]);
 const PROVIDER_ACCOUNT_ID_RE = /^[a-f0-9]{32}$/;
@@ -3976,7 +3978,6 @@ async function providerAccountsEndpoint(request, env, url) {
   return json({ ok: false, code: "NOT_FOUND", msg: "账户接口不存在" }, 404);
 }
 
-const getKeys = (s) => String(s || "").split(",").map((x) => x.trim()).filter(Boolean);
 function keepMultimodal(msgs) {
   return msgs.map((m) => {
     if (typeof m.content === "string") return { role: m.role, content: m.content };
