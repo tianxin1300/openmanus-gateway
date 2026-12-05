@@ -177,3 +177,7 @@ AI Team 路由每次必须选择当前用户授权的 ProviderAccount/AuthGrant�
 ## Implementation checkpoint — 2026-12-06
 
 The first executable ProviderAccount-to-Team slice is on PR #679: verified account registration, explicit Model Gateway calls, same-user fallback, and a synchronous Planner → Executor → Reviewer handoff across three distinct providers. This is an integration milestone, not the minimum viable AI Team acceptance: durable task lifecycle, pause/resume/cancel, human approvals, full internal-route migration, reliable budget accounting, canonical audit integration, and live provider acceptance remain open.
+
+## Provider 接入前提：双接入并行（2026-12-06）
+
+AI Team 的模型池同时支持用户官方账户授权与用户自有 API Key 两种 ProviderAccount 接入路径。AgentOS 统一调度两种路径下真实可用的官方模型，但必须按账户 owner、auth_mode、授权来源/scope 证据、模型能力、预算/额度和策略选择；不得将两种凭据混用，也不得静默回退到 Worker 共享 Key。当前 G0 API Key 切片不等于官方账户授权完成。按 Provider 官方文档逐家启用 OAuth/原生授权；无官方依据则 unsupported。详见 [双接入架构基准](./PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md)。
