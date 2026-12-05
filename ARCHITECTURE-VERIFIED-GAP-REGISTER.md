@@ -227,7 +227,7 @@ Official sources:
 产品接入范围不再以“API Key provider 数量”代表“AI 品牌数量”。统一官方能力矩阵维护在 PR #721 的 `PROVIDER-AUTH-CAPABILITY-MATRIX.md`（当前研究分支：`feat/provider-g0-gateway-guard-20261206`），按品牌/API surface 分开登记：消费者账户、官方 OAuth、开发者 API Key、订阅计划 Key、Workload Identity、本地 Runtime、条款/书面授权和聚合器限制。
 
 本轮核对后的边界：
-- 当前 PR #721 代码切片包含九个 API-Key adapter entry；这是代码清单，不是九个品牌已完成真实账户验收。OpenRouter 是聚合器，Groq/NVIDIA 是推理平台，不应全部计作模型所有者品牌。
+- 当前 PR #721 代码切片包含十个 API-Key adapter entry；这是代码清单，不是十个品牌已完成真实账户验收。OpenRouter 是聚合器，Groq/NVIDIA/Cerebras 是推理平台，不应全部计作模型所有者品牌。Cerebras adapter 的真实账户/模型调用验收仍待完成。
 - 下一批有官方 API Key 文档证据、但尚未实现聚合体 adapter 的候选为 Alibaba Cloud Model Studio/Qwen、Cohere、MiniMax；各自区域、工作区、API Key/订阅 Key 和托管网关条款必须独立审查。
 - Perplexity、Together AI、Fireworks AI、Cerebras、Moonshot/Kimi 在本轮仍是待补官方证据的候选，不得计入已验证可接入数。
 - OpenAI SIWC Plan Usage 属用户控制 Local Runtime 的独立授权面；Anthropic Claude.ai 订阅/session 不能冒充 Developer API；Google Gemini CLI Google-account OAuth 是 Gemini Code Assist 专用授权，Google 条款禁止第三方工具/服务复用该 OAuth；Gemini Developer API 使用 API Key，Vertex AI ADC 是独立 Google Cloud API/Local Runtime 路径；Meta Model API 在获得明确书面聚合器授权前保持 Gateway fail-closed。
