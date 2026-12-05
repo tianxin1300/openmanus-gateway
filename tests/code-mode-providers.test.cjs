@@ -824,7 +824,7 @@ function loadCodeLLM(respond = () => ({ ok: true, text: 'mocked account reply', 
       throw new Error('legacy provider fetch must not be reached');
     }
   });
-  vm.runInContext(chatDefinitions + '\\n' + codeDefinitions + '\\n' +
+  vm.runInContext(chatDefinitions + '\n' + codeDefinitions + '\n' +
     'globalThis.subject = { codeLLM, CODE_OR_MODELS, CODE_GROQ_MODELS, EXTRA, toterModels, toterUrl, toterUrl2 };',
     context, { filename: 'worker-code-mode.vm.js', timeout: 1000 });
   return { context, subject: context.subject, calls, gatewayCalls, timeouts };
