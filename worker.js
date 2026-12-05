@@ -3003,7 +3003,7 @@ async function codeAutoDebugRepair(env, user, pending) {
       "\n本次任务涉及文件及改动位置：",
       fileContexts
     ].join("\n");
-    const response = await codeLLM(env, [{ role: "system", content: system }, { role: "user", content: userMessage }], 60000);
+    const response = await codeLLM(env, [{ role: "system", content: system }, { role: "user", content: userMessage }], 60000, { user, accountId: pending.provider_account_id, model: pending.provider_model, taskId: pending.task_id, agentId: "code-auto-repair", fallbackAccountIds: pending.provider_fallback_account_ids });
     if (!response.text) return { ok: false, msg: "自动修复模型不可用：" + ((response.tried || []).join("；") || "没有模型返回内容") };
     const proposal = codeEditProposalNormalize(response.text);
     if (!proposal) return { ok: false, msg: "模型没有返回符合 schema_version=1 的完整 SEARCH/REPLACE 修复提案" };
@@ -3351,7 +3351,7 @@ async function codeSearchRecordUsage(env, user, repo, taskId, entries, answer) {
   return { ok: true, citations: used.map(item => "- [" + item.title + "](" + item.url + ")（" + item.time + "）").join("\n") };
 }
 
-async function codeProject(env, user, proj, req, history, ui, taskIdValue, parentTaskIdValue) {
+async function codeProject(env, user, proj, req, history, ui, taskIdValue, parentTaskIdValue, providerContext) {
   const branch = String(env.CODE_BASE_BRANCH || "main"), deadline = Date.now() + 170000, tag = proj.names[0], scopeRepo = codePendingRepo(env, proj.repo);
   if (!scopeRepo) return { ok: false, reply: "当前项目不在 CODE_REPOS 授权名单内，拒绝读取或写入待处理修改。" };
   if (!req) return { ok: false, reply: "想改什么？请说明功能，或给出文件名 / 路径（例如 studio.js、tests/example.test.js）。（你现在在代码模式里，直接说就行。）" };
@@ -3420,7 +3420,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   const sys = codeEditRules(proj) + preferencePrompt + "\n\n【只读联网检索工具】需要最新外部资料时，只输出一行 NEED_SEARCH: 搜索问题。系统只调用现有只读 Search Pool，最多两次；不接受指定连接器或 URL。来源必须是 HTTPS 且可读取原文，证据只保存在当前用户/项目/任务隔离的私有 KV 中。收到结果后再继续分析；最终修改说明必须引用实际使用的来源 URL。", buildUser = (extra, note) => bg + "需求（最新一句）：" + req + "\n\n【项目全景文件：" + overview.path + "】\n" + overview.content + "\n\n【相关片段】\n" + Object.keys(files).map((p) => codeShow(p, files[p], codePick(files[p], codeKeywords(kwText, extra), 16000))).join("\n") + (note || "");
   let extra = [], msgs = [{ role: "system", content: sys }, { role: "user", content: buildUser(extra) }], good = [], last = null, model = "", more = 0, fixes = 0, nudges = 0, searchCount = 0, searchEntries = [], searchCitations = "", res = { done: [], errs: [], out: files };
   for (let call = 0; call < 7; call++) {
-    const r = await codeLLM(env, msgs, deadline - Date.now());
+    const r = await codeLLM(env, msgs, deadline - Date.now(), providerContext);
     if (!r.text) return { ok: false, reply: "❌ 代码模型都没接上：" + (r.tried.join("；") || "没有可用的 OPENROUTER_KEYS / GROQ_KEYS") };
     model = r.from; last = r.text;
     const searchRequest = !/[<=>]{5,}/.test(r.text) && !codeParseEdits(r.text).length && /^\s*NEED_SEARCH\s*[:：]\s*(.+)\s*$/im.exec(r.text);
@@ -3529,6 +3529,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     warn.push("该仓库尚未配置自动测试/自动修复工作流；当前改动仍在临时分支，请人工核验后再决定推送。");
   }
   const pending = { id: pendingId, task_id: taskId, parent_task_id: parentTaskId || "", project: tag, repo: proj.repo, branch: temp.branch,
+    provider_account_id: providerContext && providerContext.accountId || "", provider_model: providerContext && providerContext.model || "", provider_fallback_account_ids: providerContext && Array.isArray(providerContext.fallbackAccountIds) ? providerContext.fallbackAccountIds.slice(0, 3) : [],
     baseBranch: temp.base, baseCommit: temp.sha, staged_on_branch: true,
     preview_url: "", preview_error: "", preview_request_id: "", preview_status: "not_started",
     status: pendingStatus, auto_debug: autoDebug,
@@ -3706,7 +3707,7 @@ async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, rep
     const proj = codeProjectRegistry(env).find((p) => p.names.some((candidate) => candidate.toLowerCase() === name.toLowerCase()));
     if (!proj) return { ok: false, reply: "❌ 当前项目不在 Worker 的 CODE_REPOS 授权白名单内，已拒绝读取或写入。请先由管理员把 owner/repo 加入 CODE_REPOS。" };
     const req = String(text).replace(CODE_TRIGGER_RE, " ").replace(/^[\s,，:：、]+/, "").trim();
-    return await codeProject(env, user, proj, req, history, !!o.ui, taskId, o.parent_task_id);
+    return await codeProject(env, user, proj, req, history, !!o.ui, taskId, o.parent_task_id, { user, accountId: o.provider_account_id, model: o.provider_model, taskId, agentId: "code-project", fallbackAccountIds: o.fallback_account_ids });
   }
   return inCode ? await codeAssist(env, user, text, history, o.budgetMs, { user, accountId: o.provider_account_id, model: o.provider_model, taskId, agentId: "code-assistant", fallbackAccountIds: o.fallback_account_ids }) : null;
 }
