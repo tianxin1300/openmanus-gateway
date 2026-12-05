@@ -1465,3 +1465,11 @@ Connection-time DNS rebinding and Gateway/VPC egress enforcement still require e
 - This closes additional local service-side resource binding gaps; it does not establish Cloudflare DNS pinning, Gateway/VPC egress enforcement or isolated Worker runtime behavior.
 
 **Workbench hard-constraint item 3 remains OPEN.** Keep PR #399 Draft and unmerged. No production merge/deploy, Pages Preview, Feishu mutation or Cloudflare resource mutation occurred.
+
+
+## 2026-12-05 — explicit Feishu person selection and complete-directory guard (verification pending)
+
+- Extended the same selection-state contract to `find_person`: exact unique user-named/email/phone matches can be selected; ambiguous or incomplete directory results are persisted as `selected:false` candidates. The user must reply with the exact candidate open_id before it is promoted to `selected:true`.
+- Directory pagination now fails closed for auto-selection when department/page enumeration is incomplete, errors, or reaches its scan cap. Chat lookup likewise requires an explicit `has_more:false` before treating a unique exact name as selected.
+- `fsMemberIds` now displays the selected person's name plus an ID suffix in destructive confirmation, while policy and executor still bind the exact open_id. No model-invented member string or unselected candidate can pass the shared resource gate.
+- Added FSP-040/FSP-041 coverage for exact/ambiguous/incomplete person selection, explicit ID promotion, named confirmation and selected:false member denial. Targeted/full L1/L2 verification is pending.
