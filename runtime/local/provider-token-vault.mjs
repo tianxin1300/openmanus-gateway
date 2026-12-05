@@ -6,6 +6,7 @@ import {
 } from "node:crypto";
 import {
   mkdir,
+  chmod,
   open,
   readFile,
   lstat,
@@ -35,9 +36,9 @@ function validateContext(ownerId, provider, grantId) {
 
 function validateTokens(tokens) {
   if (!tokens || typeof tokens !== "object" || Array.isArray(tokens)) throw invalid("VAULT_TOKENS_INVALID");
-  const allowed = new Set(["access_token", "refresh_token", "token_type", "scope", "scopes", "expires_at", "issued_at"]);
+  const allowed = new Set(["access_token", "refresh_token", "id_token", "token_type", "scope", "scopes", "expires_at", "issued_at"]);
   if (Object.keys(tokens).some((key) => !allowed.has(key))) throw invalid("VAULT_TOKEN_FIELD_UNSUPPORTED");
-  for (const key of ["access_token", "refresh_token", "token_type", "scope"]) {
+  for (const key of ["access_token", "refresh_token", "id_token", "token_type", "scope"]) {
     if (tokens[key] !== undefined && (typeof tokens[key] !== "string" || tokens[key].length > 16384)) {
       throw invalid("VAULT_TOKEN_FIELD_INVALID");
     }
@@ -68,7 +69,7 @@ async function ensurePrivateDirectory(directory) {
   const stat = await lstat(directory);
   if (!stat.isDirectory() || stat.isSymbolicLink()) throw invalid("VAULT_DIRECTORY_UNSAFE");
   if (process.platform !== "win32" && (stat.mode & 0o077) !== 0) {
-    await import("node:fs/promises").then(({ chmod }) => chmod(directory, 0o700));
+    await chmod(directory, 0o700);
     const checked = await lstat(directory);
     if ((checked.mode & 0o077) !== 0) throw invalid("VAULT_DIRECTORY_PERMISSIONS");
   }
@@ -128,7 +129,9 @@ export class LocalProviderTokenVault {
       const cipher = createCipheriv("aes-256-gcm", key, iv);
       cipher.setAAD(aad(ownerId, provider, grantId, version));
       const plaintext = Buffer.from(JSON.stringify(tokens), "utf8");
-      const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+      let ciphertext;
+      try { ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]); }
+      finally { plaintext.fill(0); key.fill(0); }
       const envelope = {
         format: FORMAT,
         version: VERSION,
@@ -188,8 +191,11 @@ export class LocalProviderTokenVault {
       decipher.setAuthTag(tag);
       const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
       const tokens = JSON.parse(plaintext.toString("utf8"));
+      plaintext.fill(0);
+      key.fill(0);
       return { ownerId, provider, grantId, tokens: validateTokens(tokens) };
     } catch {
+      key.fill(0);
       throw invalid("VAULT_AUTHENTICATION_FAILED");
     }
   }
