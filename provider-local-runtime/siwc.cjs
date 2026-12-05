@@ -630,6 +630,7 @@ async function revokeSiwcCredential({
     throw fail('SIWC_REVOCATION_INPUT_INVALID');
   }
   if (!Number.isInteger(attempts) || attempts < 1 || attempts > 5) throw fail('SIWC_REVOCATION_ATTEMPTS_INVALID');
+  const revokeOperation = async () => {
   const current = vault.get(accountId, { allowExpired: true, allowDisconnected: true });
   if (!current) throw fail('SIWC_ACCOUNT_NOT_FOUND');
 
@@ -711,6 +712,10 @@ async function revokeSiwcCredential({
     remote_status: remoteStatus,
     code: remoteCode
   };
+  };
+  return typeof vault.withAccountLock === 'function'
+    ? vault.withAccountLock(accountId, revokeOperation)
+    : revokeOperation();
 }
 
 module.exports = {
