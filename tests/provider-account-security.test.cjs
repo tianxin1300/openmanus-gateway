@@ -1059,6 +1059,35 @@ test('PACC-G0-050: ProviderAccount discovery exposes per-provider official auth 
   assert.equal(listed.body.auth_capabilities.deepseek.official_account_oauth.status,'not_verified_disabled');
 });
 
+
+test('PACC-G0-052: OpenAI SIWC identity and ChatGPT plan usage are distinct official capabilities', async () => {
+  const api=load(),KV=makeKv(),env=envFor(KV);
+  const listed=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','GET','token-a'),env,new URL('https://worker.test/api/provider-accounts')));
+  const siwc=listed.body.auth_capabilities.openai.chatgpt_sign_in_with_chatgpt;
+  assert.equal(siwc.identity.status,'official_documented_not_implemented');
+  assert.deepEqual(Array.from(siwc.identity.scopes),['openid','profile','email']);
+  assert.equal(siwc.plan_usage.status,'official_documented_not_implemented');
+  assert.ok(siwc.plan_usage.scopes.includes('chatgpt.tokens.use.direct'));
+  assert.ok(siwc.plan_usage.scopes.includes('resource.invoke'));
+  assert.equal(siwc.plan_usage.runtime,'user-controlled local runtime or a remote runtime controlled only by that user');
+  assert.equal(siwc.plan_usage.token_storage,'persistent access/refresh tokens must remain local and under user control');
+  assert.equal(siwc.plan_usage.cloudflare_worker_kv_do,'prohibited');
+  assert.equal(siwc.plan_usage.pooling_or_cross_user_use,'prohibited');
+  assert.equal(listed.body.auth_capabilities.openai.official_account_oauth.status,'not_available_for_general_api');
+});
+
+test('PACC-G0-053: OpenAI SIWC credentials are rejected before any remote ProviderAccount persistence', async () => {
+  const api=load(),KV=makeKv(),env=envFor(KV);
+  const result=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{
+    provider:'openai',auth_mode:'openai_chatgpt_siwc',api_key:'siwc-access-token-placeholder'
+  }),env,new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(result.status,400);
+  assert.equal(result.body.code,'AUTH_MODE_REQUIRES_USER_CONTROLLED_RUNTIME');
+  assert.equal((await api.providerAccountList(env,'user-a')).length,0);
+  assert.equal([...KV.values.keys()].some(key=>key.startsWith('provider-credential:v1:user-a:')),false);
+  assert.equal([...KV.values.keys()].some(key=>key.startsWith('provider-account:v1:user-a:')),false);
+});
+
 test('PACC-G0-051: requested OAuth auth_mode cannot silently fall through to API-key account creation', async () => {
   const api=load(),KV=makeKv(),env=envFor(KV);
   const result=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'google',auth_mode:'google_oauth',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
