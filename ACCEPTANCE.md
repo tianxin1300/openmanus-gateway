@@ -54,7 +54,12 @@
 | 全部内部模型入口 | 未完成 | Feishu、Dify、Connector、翻译/摘要、Cron Issue Agent 与 tryAllFree() 其他调用仍需逐入口身份/账户策略核销 |
 | OAuth 与 Provider 权限/订阅范围 | 未实现 | 不得将模型列表可读等同于 scope/订阅权限已验证 |
 
-**已知测试过程：** SHA 111c8b2b6bf9519eb72df522b4881fe11fa61f05 的 Run 47555891141：L1/L2、L3 PASS，L4 SKIPPED。后续 SHA 1f4ef06c1bdd500456222b52e7e2a1413eaffc34 的 Run 47555968567：L1 PASS；L2 仅因 P2-AUTO-002 仍断言旧的无账户调用签名而失败，已按新账户上下文更新该断言。当前 HEAD 的完整复验尚待完成，不能沿用旧 SHA 绿灯作为最新验收。
+**最新精确 SHA 验收：** 代码/测试 SHA edd70235342a93af41df7160f999040afab5a526，test-project Run 47556150516。
+- L1：862/862 PASS，0 fail、0 skipped；Secret Canary PASS。
+- L2：影响分析判定 NOT REQUIRED，不伪记为 PASS。
+- L3：PASS；GitHub lifecycle 与 Workbench merge transaction E2E 均通过；临时分支/PR 清理成功，main SHA 未变化，CAS 竞争提交未被覆盖。
+- L4：SKIPPED；没有运行浏览器/设备矩阵或隔离 Pages Preview。
+- 未使用真实 Provider 用户凭据；Provider 真实连接 smoke、OAuth 和 scope/订阅权限核验尚未完成。
 
 **验收门槛：** 核心入口正常/异常/越权/无账户/撤销/过期/回退路径均需测试；服务端不得相信请求体 user_id；共享环境密钥不能作为隐式回退；所有未迁移内部入口必须明确拒绝或进入独立服务身份策略。PR #721 的 L1/L2/L3 最新 SHA 通过后仍不代表全入口完成，也不代表 G0 整体完成。
 

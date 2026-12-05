@@ -49,7 +49,12 @@ Required Worker configuration (not applied to production by this branch):
 
 **Important remaining gaps (not accepted):** Feishu agent, Dify/connector service flows, /api/translate and other tryAllFree() callers, transcription/image-generation services, and Cron Issue Agent service-principal routing still need a separate entrypoint inventory and explicit policy. This PR does not claim every internal service model call has been migrated. /v1 tool/Dify/code-mode is intentionally rejected until its account-aware execution path is implemented. OAuth and provider-side scope/entitlement introspection remain unsupported. No real provider credentials were called by tests.
 
-**Validation record:** The earlier exact SHA 111c8b2b6bf9519eb72df522b4881fe11fa61f05 had test-project Run 47555891141 with L1/L2 and L3 PASS, L4 SKIPPED. A subsequent code commit added account context to Workbench project generation and async auto-repair; Run 47555968567 found one stale L2 assertion in P2-AUTO-002 (implementation correctly added account context). That assertion was updated on the current branch; the latest SHA must receive a fresh complete run before acceptance.
+**Latest exact-SHA validation:** code/test SHA `edd70235342a93af41df7160f999040afab5a526`, test-project Run `47556150516`.
+- L1: **862/862 pass**, 0 fail, 0 skipped; Secret Canary passed.
+- L2: **not required** by the impact plan for this exact diff; no L2 tests were silently counted as passed.
+- L3: **PASS** — GitHub lifecycle E2E and Workbench merge transaction E2E passed. Disposable branches/PRs were created and cleaned; the main SHA remained unchanged. The merge E2E verified two-parent merge, persisted history, and non-fast-forward CAS rejection without overwriting the competing commit.
+- L4: **SKIPPED** — no browser/device matrix or isolated Pages Preview was run.
+- No real Provider credentials were called. Provider API verification remains mock-tested; real vendor credential smoke tests and OAuth/scope introspection are not claimed.
 
 ### G1 — Account-aware Model Gateway
 
