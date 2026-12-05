@@ -465,6 +465,7 @@ test('EGRESS-025: tenant A authContext cannot access tenant B domain; returns 40
   assert.equal(transportCalls, 0);
   assert.equal(logs.some(x => x.tenantId === 'tenant-a' && x.check === 'tenant_isolation' && x.decision === 'deny_tenant_domain_scope'), true);
   assert.equal(logs.some(x => x.check === 'dns_resolution' || x.check === 'url_validation'), false);
+  console.log('WORKER_EGRESS_LOG_EVIDENCE ' + JSON.stringify(logs.find(x => x.check === 'tenant_isolation')));
 });
 
 test('EGRESS-026: tenant policy adapter creates tenant-specific contexts and defaults to deny', async () => {
@@ -579,6 +580,7 @@ test('EGRESS-027: actual Worker route returns tenant-isolation 403 for tenant A 
     assert.equal(transportCalls, 0);
     assert.equal(logs.some(x => x.tenantId === 'tenant-a' && x.check === 'tenant_isolation' && x.decision === 'deny_tenant_domain_scope'), true);
     assert.equal(logs.some(x => x.check === 'dns_resolution' || x.check === 'url_validation'), false);
+    console.log('WORKER_EGRESS_LOG_EVIDENCE ' + JSON.stringify(logs.find(x => x.check === 'tenant_isolation')));
   } finally {
     console.log = originalLog;
   }
