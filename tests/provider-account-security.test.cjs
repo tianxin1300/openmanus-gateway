@@ -269,7 +269,7 @@ test('PACC-G0-016: actual Worker auth rejects agent-service and cron tokens on P
     crypto: webcrypto, TextEncoder, TextDecoder, Uint8Array, URL, Request, Response,
     JSON, String, Number, Object, Array, RegExp, Date, Math, Error, Set,
     encodeURIComponent, btoa, atob,
-    AG_RE: /^\\/api\\/agent\\//,
+    AG_RE: { test: () => false },
     sameStr: (a, b) => String(a) === String(b),
     sha256Hex: async () => 'cron-hash',
     json: (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }),
