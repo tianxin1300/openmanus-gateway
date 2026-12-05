@@ -396,7 +396,7 @@ test('BUG-02 and BUG-05: verification inputs are validated, runs are correlated,
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/verify-project.yml'), 'utf8');
   assert.match(workflow, /VERIFY_REF: \$\{\{ github\.event\.inputs\.ref/);
   assert.match(workflow, /python3 - <<'PY'/);
-  assert.match(workflow, /re\.search\(r"\[\\r\\n'\\"`;\]\|\\\$\\\(|&&"/);
+  assert.match(workflow, /re\.search\(r"\[\\r\\n'\\"`;\]\|\\\$\\(|&&"/);
   assert.match(workflow, /timeout-minutes: 12/);
   assert.doesNotMatch(workflow, /echo "- Ref: \$\{\{ github\.event\.inputs\.ref/);
   assert.match(workerSource, /const codeVerifyRef = \(ref\) =>/);
@@ -2124,8 +2124,8 @@ test('Cron Issue Agent: automated issue work cannot inherit a user request or fa
   const agent = fs.readFileSync(path.join(root, '.github/scripts/issue-agent.mjs'), 'utf8');
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/cron-issue-agent.yml'), 'utf8');
   const docs = fs.readFileSync(path.join(root, '.github/CRON-ISSUE-AGENT.md'), 'utf8');
-  assert.match(workerSource, /async function codeLLM\\(env, msgs, budgetMs, providerContext\\)/);
-  assert.match(workerSource, /providerAccountChat\\(env, providerContext.user, providerContext.accountId/);
+  assert.match(workerSource, /async function codeLLM\(env, msgs, budgetMs, providerContext\\)/);
+  assert.match(workerSource, /providerAccountChat\(env, providerContext.user, providerContext.accountId/);
   assert.match(workerSource, /PROVIDER_ACCOUNT_CONTEXT_REQUIRED: legacy environment-key routing is disabled/);
   assert.ok(agent.includes('requestCodeAssist(selectionPrompt, [], 90000)'));
   assert.ok(agent.includes('requestCodeAssist(prompt, contextMessages, 300000)'));
