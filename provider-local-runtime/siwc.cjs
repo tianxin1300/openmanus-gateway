@@ -200,7 +200,7 @@ async function startSiwcAuthorization({ hostId, agentName = 'OpenManus Gateway',
     hostId,
     planUsage: !!planUsage,
     waitForCallback: () => callbackResult,
-    close: () => finish(fail('SIWC_AUTHORIZATION_CANCELLED')),
+    close: () => { finish(null, { cancelled: true }); return callbackResult.catch(() => {}); },
     exchange: async (callback, fetchImpl = globalThis.fetch) => exchangeSiwcAuthorizationCode({
       callback, clientId: callback.clientId, redirectUri, codeVerifier: pkce.verifier, fetchImpl
     }),
@@ -296,6 +296,7 @@ async function completeSiwcAuthorization({ pending, vault, existingAccountId = n
     throw fail('SIWC_COMPLETION_INPUT_INVALID');
   }
   const callback = await pending.waitForCallback();
+  if (!callback || callback.cancelled) throw fail('SIWC_AUTHORIZATION_CANCELLED');
   const tokenSet = await pending.exchange(callback, fetchImpl);
   if (!tokenSet || typeof tokenSet.access_token !== 'string' || tokenSet.access_token.length < 16 ||
       tokenSet.token_type !== 'Bearer' || !Number.isFinite(tokenSet.expires_in) ||
