@@ -412,7 +412,7 @@ Run 47384651827 on code/test SHA 1bb79749be402d4cab17a512ac4256078f405dce execut
 
 聚合体的核心产品定位：用户登录/授权自己拥有或有权使用的不同品牌 AI 平台账户；聚合体在授权范围、Provider 条款和额度边界内，把这些 AI 组织成可分工、交接、互审、纠错和交付的团队。**不能把“多模型 API 路由”误当成“多品牌用户账户接入”，也不能把多个模型调用误当成真实多 Agent 协作。**
 
-统一概念：Provider、ProviderAccount、AuthGrant、CredentialRef、Model、Agent、Runtime。账户归属由聚合体服务端认证身份决定；不信任请求体 user_id/account_id。逐 Provider 区分官方 OAuth/API、API Key、CLI/订阅认证和本地 Runtime；网页订阅不自动等于 API 权限。禁止抓取/复用 Cookie、网页会话或密码，禁止绕过供应商访问控制。凭据秘密只存受控 Secret/Credential Store，任务/事件只存非秘密引用。
+统一概念：Provider、ProviderAccount、AuthGrant、CredentialRef、Model、Agent、Runtime。账户归属由聚合体服务端认证身份决定；不信任请求体 user_id/account_id。逐 Provider 区分官方 OAuth/API、API Key、CLI/订阅认证和本地 Runtime；网页订阅不自动等于 API 权限。禁止抓取/复用 Cookie、网页会话或密码，禁止绕过供应商访问控制。凭据秘密只存受控 Secret/Credential Store，任务/事件只存非秘密引用。重要源码发现：Feishu fsUSeal() 在 FEISHU_TOKEN_KEY 缺失时回退明文，不能复用作 AI 凭据存储；新凭据层必须强制加密、密钥版本化并 fail-closed。
 
 Orchestrator 必须在同一用户授权账户集合内选择和回退，保留账户/授权/模型/Agent/task/correlation 关联与额度归因；跨 Provider handoff 仅传递最小必要且经过权限裁剪的上下文。跨用户账户串用、撤销后调用、未授权 fallback 和秘密泄露均为默认拒绝。
 
