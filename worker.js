@@ -3796,6 +3796,13 @@ async function rpReadLimitedText(response, maxBytes = 1500000) {
   }
 }
 
+function rpEgressAudit(event, host, decision) {
+  try {
+    if (typeof console !== "undefined" && typeof console.log === "function") {
+      console.log(JSON.stringify({ event: "egress_policy", check: event, host: String(host || "").slice(0, 253), decision }));
+    }
+  } catch {}
+}
 function rpIsIpLiteral(host) {
   const value = String(host || "").replace(/^\\[|\\]$/g, "");
   return value.includes(":") || /^(?:\\d{1,3}\\.){3}\\d{1,3}$/.test(value);
@@ -3821,8 +3828,10 @@ async function rpEgressFetch(env, target, options) {
   let addresses;
   try { addresses = await egress.resolve(host); } catch { throw new Error("EGRESS DNS 解析失败，默认拒绝"); }
   if (!Array.isArray(addresses) || !addresses.length || addresses.some(ip => !rpIsIpLiteral(ip) || rpPrivate(ip))) {
+    rpEgressAudit("dns_resolution", host, "deny_private_or_invalid");
     throw new Error("EGRESS DNS 解析命中私网/非公网地址，已拦截");
   }
+  rpEgressAudit("outbound_request", host, "allow_https_443_allowlisted_public_dns");
   const init = options || {};
   if (String(init.method || "GET").toUpperCase() !== "GET" || init.body != null) {
     throw new Error("EGRESS URL reader permits GET requests without a request body only");
@@ -7897,7 +7906,7 @@ async function readPage(target, env) {
   for (let hop = 0; hop < 4; hop++) {
     let url;
     try { url = new URL(current); } catch { why = "跳转地址格式不对"; unsafeRedirect = true; break; }
-    if (!/^https?:$/.test(url.protocol) || url.username || url.password || rpPrivate(url.hostname)) { why = "跳转目标不是允许的公开地址"; unsafeRedirect = true; break; }
+    if (!/^https?:$/.test(url.protocol) || url.username || url.password || rpPrivate(url.hostname) || rpIsIpLiteral(url.hostname) || !rpDomainAllowed(url.hostname, env && env.EGRESS_ALLOWED_DOMAINS)) { why = "跳转目标不是允许的公开地址"; unsafeRedirect = true; rpEgressAudit("redirect_hop", url.hostname, "deny_policy"); break; }
     finalUrl = url.toString();
     let r;
     try {
