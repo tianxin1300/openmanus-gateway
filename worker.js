@@ -3760,6 +3760,37 @@ function codePendingView(p) {
 const codeBalanceWarn = (a, b) => ["{}", "()", "[]"].filter((p) => { const d = (t) => t.split(p[0]).length - t.split(p[1]).length; return d(a) !== d(b); });
 const codeCut = (s, n) => { s = String(s); return s.length > n ? s.slice(0, n) + "…（共 " + s.length + " 字）" : s; };
 
+async function rpReadLimitedText(response, maxBytes = 1500000) {
+  const limit = Number.isSafeInteger(maxBytes) && maxBytes >= 0 ? maxBytes : 1500000;
+  const declared = Number(response && response.headers && response.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > limit) {
+    if (response.body && typeof response.body.cancel === "function") await response.body.cancel().catch(() => {});
+    throw new Error("EGRESS response exceeds the configured body limit");
+  }
+  const body = response && response.body;
+  if (!body) return "";
+  if (typeof body.getReader !== "function") throw new Error("EGRESS response body is not a readable stream");
+  const reader = body.getReader(), decoder = new TextDecoder();
+  let bytes = 0, output = "";
+  try {
+    while (true) {
+      const item = await reader.read();
+      if (item.done) break;
+      const chunk = item.value;
+      const size = chunk && Number(chunk.byteLength);
+      if (!Number.isSafeInteger(size) || size < 0 || bytes + size > limit) {
+        try { await reader.cancel("EGRESS response body limit exceeded"); } catch {}
+        throw new Error("EGRESS response exceeds the configured body limit");
+      }
+      bytes += size;
+      output += decoder.decode(chunk, { stream: true });
+    }
+    return output + decoder.decode();
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+}
+
 async function rpEgressFetch(env, target, options) {
   const egress = env && env.EGRESS;
   if (!egress || typeof egress.fetch !== "function") {
@@ -3830,7 +3861,7 @@ async function codeSearchReadSource(target, env) {
     }
     if (!response.ok) return null;
     const contentType = String(response.headers && response.headers.get("content-type") || "");
-    const raw = String(await response.text().catch(() => "")).slice(0, 1500000);
+    const raw = await rpReadLimitedText(response, 1500000);
     const parsed = /text\/plain|json|markdown/i.test(contentType) && !/<html/i.test(raw.slice(0, 500))
       ? { title: "", desc: "", body: raw.replace(/\s+\n/g, "\n").trim() }
       : rpHtml(raw);
@@ -7847,7 +7878,7 @@ async function readPage(target, env) {
     if (!r.ok) { why = "状态 " + r.status; break; }
     try {
       const ct = String(r.headers.get("content-type") || "");
-      const raw = (await r.text()).slice(0, 1500000);
+      const raw = await rpReadLimitedText(r, 1500000);
       if (/text\/plain|json|markdown/i.test(ct) && !/<html/i.test(raw.slice(0, 500))) direct = { title: "", desc: "", body: raw.replace(/\s+\n/g, "\n").trim() };
       else direct = rpHtml(raw);
       if (/\/login|passport|signin/i.test(finalUrl)) { direct.body = ""; why = "被跳转到登录页"; }
