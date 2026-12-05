@@ -510,3 +510,8 @@ Official sources:
 ### Google Gemini OAuth correction — 2026-12-06
 
 An earlier capability-matrix statement that Google Gemini Developer API has a documented third-party OAuth authorization-code flow was incorrect: the cited "Gemini OAuth" page belonged to Gemini cryptocurrency exchange, not Google Gemini AI. Google Gemini Developer API's official quickstart uses an AI Studio API key. Google-account sign-in in Gemini CLI is for Gemini Code Assist (including eligible Google AI Pro/Ultra plans), and Google's Gemini CLI terms explicitly prohibit third-party tools/services from directly accessing the Gemini Code Assist backend through Gemini CLI OAuth. Never collect, copy, refresh, proxy or reuse those tokens in 聚合体. Vertex AI ADC is a separate Google Cloud API surface; user ADC must remain in a user-controlled Local Runtime and uses the user's GCP project/IAM/billing, not consumer Google AI subscription quota. PR #721 now fails closed for Gemini CLI OAuth and unimplemented Vertex ADC.
+
+
+### Google Gemini policy guard test evidence — 2026-12-06
+
+PR #721 code/test SHA `01ad177d764376d009bce61f8fe8329e9519a59a`, Actions Run [47576252627](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47576252627): L1 912/912 PASS (PACC-G0-050/056/057 pass), L2 NOT REQUIRED, L3 PASS, L4 SKIPPED, installation freeze SUCCESS. L3 used disposable GitHub refs and confirmed main SHA unchanged. Subsequent PR #721 commits are docs-only; current Worker/test blobs are unchanged. No live Google OAuth, Google account, Vertex credential or production resource was exercised. Overall G0 remains OPEN.
