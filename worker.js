@@ -4029,7 +4029,7 @@ async function providerVerifyAccount(env,user,id){
   try{
     let models=[];
     if(cfg.kind==="anthropic"){const x=await providerJson(cfg.base+"/models?limit=1",{headers:providerHeaders(record.provider,key)});models=(x.data||[]).map(v=>v.id).filter(Boolean);}
-    else if(cfg.kind==="google"){const x=await providerJson(cfg.base+"/models",{headers:providerHeaders(record.provider,key)});models=(x.models||[]).map(v=>String(v.name||"").replace(/^models\\//,"")).filter(Boolean);}
+    else if(cfg.kind==="google"){const x=await providerJson(cfg.base+"/models",{headers:providerHeaders(record.provider,key)});models=(x.models||[]).map(v=>String(v.name||"").replace(/^models\//,"")).filter(Boolean);}
     else{const x=await providerJson(cfg.base+"/models",{headers:providerHeaders(record.provider,key)});models=(x.data||[]).map(v=>v.id).filter(Boolean);}
     if(!models.length)return{ok:false,status:502,code:"PROVIDER_NO_MODELS"};
     const now=new Date().toISOString();
