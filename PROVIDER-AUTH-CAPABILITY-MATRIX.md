@@ -293,3 +293,10 @@ Do not treat every Google API-key example as a production-ready hosted Gateway c
 - **Production disposition:** keep user ADC in user-controlled Local Runtime; treat service account/WIF as a distinct cloud identity that requires explicit user/org administration and audit attribution. Do not silently convert Google AI Pro/Ultra consumer subscription access into Vertex AI billing.
 
 Official sources: https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/express-mode/overview (Preview/Pre-GA, endpoint/key behavior); https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/api-keys (API key for testing, ADC for production); https://docs.cloud.google.com/docs/authentication/api-keys (standard vs authorization keys); https://github.com/google-gemini/gemini-cli/blob/main/docs/resources/tos-privacy.md (supported auth surfaces).
+
+
+## Local Runtime implementation progress — 2026-12-06
+
+PR #951 adds `LocalProviderTokenVault`, a local AES-256-GCM encrypted token-storage primitive with a mandatory trusted-principal resolver and versioned secure-key-provider interface. It can store OAuth access, refresh and OIDC ID tokens locally and rejects browser cookies/arbitrary session state. The Worker still rejects SIWC and Vertex user ADC before remote credential persistence.
+
+**Do not change the Provider capability statuses above to implemented.** The vault is not a running Local Runtime and does not implement any Provider authentication flow. OS keychain integration, local session authentication, stable host identity, SIWC OIDC/PKCE and ID-token validation, refresh/revocation, Responses API transport, Vertex ADC transport, authenticated AgentOS task bridge, replay protection, cancellation and real Provider acceptance remain open. See `runtime/local/README.md` and PR #951.
