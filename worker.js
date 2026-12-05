@@ -3945,8 +3945,9 @@ async function providerAccountsEndpoint(request, env, url) {
     const context = { user, account_id: accountId, provider };
     const credentialRef = crypto.randomUUID().replace(/-/g, "").toLowerCase();
     const now = new Date().toISOString();
-    const expiresAt = body.expires_at == null || body.expires_at === "" ? null : new Date(body.expires_at).toISOString();
-    if (body.expires_at != null && body.expires_at !== "" && (!Number.isFinite(Date.parse(body.expires_at)) || Date.parse(body.expires_at) <= Date.now())) return json({ ok: false, code: "GRANT_EXPIRY_INVALID" }, 400);
+    const expiryMs = body.expires_at == null || body.expires_at === "" ? null : Date.parse(body.expires_at);
+    if (expiryMs !== null && (!Number.isFinite(expiryMs) || expiryMs <= Date.now())) return json({ ok: false, code: "GRANT_EXPIRY_INVALID" }, 400);
+    const expiresAt = expiryMs === null ? null : new Date(expiryMs).toISOString();
     let sealed;
     try { sealed = await providerCredentialSeal(env, context, apiKey); }
     catch { return json({ ok: false, code: "CREDENTIAL_ENCRYPTION_UNAVAILABLE", msg: "凭据加密配置不可用；未保存账户或密钥" }, 503); }
@@ -12514,7 +12515,15 @@ async function handle(request, env, ctx) {
           const tm = lastText.match(/^\s*测试备用\s*(poe|coze|火山豆包|火山|豆包|volcano|toter2|toter|肖恩ai备用|肖恩ai|肖恩)?\s*[:：]?\s*/i);
           if (tm) msgs2 = stripLastUser(msgs2, tm[0], lastText.slice(tm[0].length).trim() ? "" : "你好");
           const which = tm && tm[1] ? (normProvider(tm[1]) || "") : "";
-          const freeFirst = tm ? { text: await runBackupTest(env, msgs2, which), from: "测试备用", streamed: false, err: "" } : (hotCtx ? await hotGuard(env, msgs2, hotCtxM, requested, requestedModel, mem) : await tryAllFree(msgs2, env, emit, wantStream, requested, { model: requestedModel, memory: mem }));
+          let freeFirst;
+          if (tm) freeFirst = { text: await runBackupTest(env, msgs2, which), from: "测试备用", streamed: false, err: "" };
+          else if (b.provider_account_id) {
+            if (!lmUser) freeFirst = { text: "ProviderAccount 调用失败：需要当前登录用户身份，未回退到环境级共享密钥。", from: "ProviderAccount", streamed: false, err: "AUTH_REQUIRED" };
+            else {
+              const accountCall = await providerAccountChat(env, lmUser, String(b.provider_account_id), { task_id: String(b.task_id || crypto.randomUUID().replace(/-/g, "")), agent_id: "openai_api_chat", model: requestedModel || String(b.model || ""), messages: msgs2.filter(m => ["system","user","assistant"].includes(m.role)).map(m => ({ role: m.role, content: typeof m.content === "string" ? m.content : JSON.stringify(m.content) })), max_output_tokens: Number(b.max_tokens) || 1024, max_cost_usd: b.max_cost_usd, allow_fallback: b.allow_account_fallback === true, fallback_account_ids: b.fallback_account_ids });
+              freeFirst = accountCall.ok ? { text: accountCall.text, from: accountCall.provider + ":" + accountCall.model, streamed: false, err: "", usage: accountCall.usage, cost_usd: accountCall.cost_usd } : { text: "ProviderAccount 调用失败（" + accountCall.code + "）；已阻止环境级共享密钥回退。", from: "ProviderAccount", streamed: false, err: accountCall.code };
+            }
+          } else freeFirst = hotCtx ? await hotGuard(env, msgs2, hotCtxM, requested, requestedModel, mem) : await tryAllFree(msgs2, env, emit, wantStream, requested, { model: requestedModel, memory: mem });
           let interrupted = "";
           if (freeFirst) {
             if (!freeFirst.streamed) await emit(freeFirst.text);
