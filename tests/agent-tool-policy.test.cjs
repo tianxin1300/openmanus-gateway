@@ -37,7 +37,6 @@ function policyFor(tool, args, registry = [tool], resourceRefs, sessionOverride)
       ...(tool.name === 'create_wiki_page' && args.space_id ? [{ kind: 'wiki_space', token: String(args.space_id), type: '', selected: true }] : []),
       ...(['create_group', 'add_to_group'].includes(tool.name) && Array.isArray(args.members) ? args.members.filter(value => /^ou_[A-Za-z0-9_-]{6,128}$/.test(String(value))).map(value => ({ kind: 'feishu_user', token: String(value), type: 'open_id', selected: true })) : []),
       ...(['search_messages', 'add_to_group'].includes(tool.name) && args.chat_id ? [{ kind: 'feishu_chat', token: String(args.chat_id), type: 'chat_id', selected: true }] : []),
-      ...(['search_messages', 'add_to_group'].includes(tool.name) && args.chat_id ? [{ kind: 'feishu_chat', token: String(args.chat_id), type: 'chat_id' }] : [])
     ]
   };
   const sandbox = {
@@ -390,7 +389,7 @@ test('TOOL-POLICY-016: uncheckpointed branch creation requires a persisted owner
 test('FSP-035: group membership denies untyped identifiers and requires a selected directory identity', () => {
   const tool = { name: 'add_to_group', params: 'chat: group; members: ids', write: true };
   const chatId = 'oc_project123';
-  const chatRef = { kind: 'feishu_chat', token: chatId, type: 'chat_id' };
+  const chatRef = { kind: 'feishu_chat', token: chatId, type: 'chat_id', selected: true };
   for (const member of ['alice@example.com', 'not-an-open-id', 'ou_short']) {
     assert.equal(
       policyFor(tool, { chat_id: chatId, members: [member] }).reason,
