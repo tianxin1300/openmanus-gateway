@@ -2461,13 +2461,12 @@ async function codeWorkflowContext(env, user, body = {}, operation = "workbench.
     }
     if (branchRecord && codeTaskId(branchRecord.task_id)) taskBindingRequired = true;
     if (branchRecord && String(branchRecord.branch || "") === ref) {
-      if (!codeTaskMatches(branchRecord.task_id, taskId)) return { ok: false, status: 409, msg: "task_id 与当前项目临时分支不匹配，已拒绝启动工作流" };
-      taskId = codeTaskId(branchRecord.task_id) || taskId || codeNewTaskId();
-      if (!codeTaskId(branchRecord.task_id)) {
-        branchRecord.task_id = taskId; branchRecord.updated_at = new Date().toISOString();
-        await env.KV.put(key, JSON.stringify(branchRecord), { expirationTtl: 2592000 });
-        await codeTaskRecord(env, user, repo, taskId, { project: branchRecord.project || repo, status: "running", stage: "branch_linked", branch: branchRecord.branch, base_branch: branchRecord.baseBranch || "main", base_sha: branchRecord.baseCommit || "", event: { type: "legacy_branch_linked", branch: branchRecord.branch } });
+      const storedBranchTaskId = codeTaskId(branchRecord.task_id);
+      if (!storedBranchTaskId) {
+        return { ok: false, status: 403, msg: "旧版临时分支缺少持久化任务 Manifest/检查点，不能自动补造 task_id 授权；请重新创建有明确范围的新任务分支" };
       }
+      if (!codeTaskMatches(storedBranchTaskId, taskId)) return { ok: false, status: 409, msg: "task_id 与当前项目临时分支不匹配，已拒绝启动工作流" };
+      taskId = storedBranchTaskId;
     }
   }
   // Only the repository base branch may use the owner-confirmed legacy workflow path.
