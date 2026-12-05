@@ -18,7 +18,10 @@ const allTests = [
   "tests/workbench-secret-isolation.test.cjs",
   "tests/workflow-cache-coordination.test.cjs",
   "tests/workflow-installation-freeze-inventory.test.cjs",
-  "tests/workflow-trigger-contract.test.cjs"
+  "tests/workflow-trigger-contract.test.cjs",
+  "tests/provider-local-runtime-vault.test.cjs",
+  "tests/provider-local-runtime-siwc.test.cjs",
+  "tests/provider-local-runtime-siwc-inference.test.cjs"
 ];
 
 test("workflow changes select distinct L1 and L2 coverage", async () => {
@@ -61,6 +64,33 @@ test("unknown changes fall back to the full Node test set", async () => {
   assert.deepEqual(plan.l1Files, [...allTests].sort());
   assert.deepEqual(plan.l2Files, []);
   assert.match(plan.fallbackReason, /unmapped-change/);
+});
+
+test("provider local runtime source plus docs selects only its focused suites without L3", async () => {
+  const plan = await buildTestPlan({
+    changed: [
+      "provider-local-runtime/vault.cjs",
+      "provider-local-runtime/siwc.cjs",
+      "PROVIDER-SIWC-LOCAL-AUTH.md"
+    ],
+    allTests
+  });
+  assert.deepEqual(plan.l1Files, [
+    "tests/provider-local-runtime-siwc-inference.test.cjs",
+    "tests/provider-local-runtime-siwc.test.cjs",
+    "tests/provider-local-runtime-vault.test.cjs"
+  ]);
+  assert.deepEqual(plan.l2Files, []);
+  assert.equal(plan.l3Required, false);
+  assert.equal(plan.l4Required, false);
+});
+
+test("CI test planner implementation changes use focused contract tests without unrelated L3", async () => {
+  const plan = await buildTestPlan({ changed: ["scripts/ci-test-plan.mjs"], allTests });
+  assert.deepEqual(plan.l1Files, ["tests/ci-test-plan.test.cjs"]);
+  assert.deepEqual(plan.l2Files, []);
+  assert.equal(plan.l3Required, false);
+  assert.equal(plan.l4Required, false);
 });
 
 test("empty diff falls back to the full Node test set", async () => {
