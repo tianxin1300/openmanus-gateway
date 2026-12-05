@@ -1688,3 +1688,53 @@ test('TSP-041: manual branch merge fails closed on KV outage and malformed branc
   assert.equal(absent.ok, false);
   assert.equal(absent.status, 404);
 });
+
+test('FSP-056: hyphenated Feishu open_id values are accepted only with a selected directory claim', () => {
+  const identitySource = sourceBetween('const FS_OPEN =', '\\nconst FS_META_TYPES');
+  const memberSource = sourceBetween('function fsMemberIds(', '\\nasync function fsTGroupCreate');
+  const identitySandbox = { String, Array };
+  vm.runInNewContext(
+    identitySource + '\\n' + memberSource +
+    '\\nglobalThis.memberPattern = FS_MEMBER_RE; globalThis.resolveMembers = fsMemberIds;',
+    identitySandbox
+  );
+
+  const member = 'ou_member-abc_123';
+  assert.equal(identitySandbox.memberPattern.test(member), true);
+  const parsed = identitySandbox.resolveMembers({
+    openId: 'ou_sender-abc_123',
+    resourceRefs: [{ kind: 'feishu_user', token: member, type: 'open_id', selected: true }]
+  }, [member]);
+  assert.equal(parsed.err, undefined);
+  assert.equal(parsed.list.length, 1);
+  assert.equal(parsed.list[0], member);
+
+  const { check, tool, cx } = loadFsToolPolicy();
+  tool.name = 'add_to_group';
+  tool.params = 'chat_id: selected group; members: selected directory IDs';
+  cx.chat = 'chat-1';
+  cx.openId = 'ou_sender-abc_123';
+  cx.feishuIdentityBound = true;
+  const taskKey = 'fstask:chat-1:ou_sender-abc_123';
+  cx.toolPolicy = { version: 1, mode: 'user_task', channel: 'feishu', principal: cx.openId, session: cx.chat, taskKey };
+  cx.taskKey = taskKey;
+  cx.pkey = 'fspend:chat-1:ou_sender-abc_123';
+  cx.tkey = 'fsturn:chat-1:ou_sender-abc_123';
+  cx.resourceRefs = [
+    { kind: 'feishu_chat', token: 'oc_selected', type: 'chat_id', selected: true },
+    { kind: 'feishu_user', token: member, type: 'open_id', selected: true }
+  ];
+  assert.equal(check(tool, { chat_id: 'oc_selected', members: [member] }, cx).ok, true);
+
+  cx.resourceRefs[1].selected = false;
+  assert.equal(check(tool, { chat_id: 'oc_selected', members: [member] }, cx).reason, 'group_member_not_selected_from_server_directory');
+
+  cx.resourceRefs[1].selected = true;
+  for (const invalid of ['person@example.com', 'arbitrary-text', 'ou_short']) {
+    assert.equal(
+      check(tool, { chat_id: 'oc_selected', members: [invalid] }, cx).reason,
+      'group_member_not_selected_from_server_directory',
+      invalid + ' must not authorize a group member'
+    );
+  }
+});
