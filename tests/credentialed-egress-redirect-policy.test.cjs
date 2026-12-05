@@ -33,8 +33,13 @@ test('CEGRESS-001: credential-bearing provider, maps, connectors and task-monito
     ['Worker Actions monitor PAT', between('const listed = await fetch(base + "/actions/workflows/"', '\n      } catch (error)')]
   ];
   for (const [name, source] of checks) {
-    assert.match(source, /redirect:\s*"error"/, name + ' must reject redirects');
+    if (name === 'Coze bot token') {
+      assert.match(source, /modelProviderFetch\(/, 'Coze must use the shared provider transport, which enforces redirect:error');
+    } else {
+      assert.match(source, /redirect:\s*"error"/, name + ' must reject redirects');
+    }
   }
+  assert.match(between('async function modelProviderFetch(', '\nasync function getGroqModel('), /redirect:\s*"error"/, 'shared provider transport must reject redirects');
   assert.match(worker, /TrustedClientToken=.*redirect:\s*"error"/s, 'Bing speech token requests must reject redirects');
 });
 
