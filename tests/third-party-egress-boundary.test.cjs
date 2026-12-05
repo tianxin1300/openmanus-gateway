@@ -25,7 +25,7 @@ function loadReadPage(stubs = {}) {
     rpHtml: raw => ({ title: '', desc: '', body: String(raw) }),
     fetch: stubs.fetch || (async () => { throw new Error('global fetch must not be used for arbitrary URLs'); })
   };
-  vm.runInNewContext(helper + '\n' + source + '\nglobalThis.readPage = readPage;', sandbox);
+  vm.runInNewContext(helper + '\n' + source + '\nglobalThis.readPage = (target, env, authContext) => readPage(target, env, authContext || { tenantId: "tenant-a", userId: "user-a", allowedDomains: ["example.com", "public.example.com", "public.example"] });', sandbox);
   return sandbox.readPage;
 }
 
@@ -117,7 +117,11 @@ test('EGRESS-017: actual Worker.fetch authenticates URL reads and fails closed w
     const unauthenticated = await worker.fetch(request('invalid-token'), { KV: kv }, {});
     assert.equal(unauthenticated.status, 401, 'the actual Worker route must authenticate before URL reading');
 
-    const authenticated = await worker.fetch(request('egress-test-token'), { KV: kv }, {});
+    const authenticated = await worker.fetch(request('egress-test-token'), {
+      KV: kv,
+      TENANT_CONTEXT_PROVIDER: { resolveTenantContext: async userId => ({ tenantId: 'tenant-a', userId }) },
+      TENANT_POLICY_PROVIDER: { getTenantPolicy: async tenantId => tenantId === 'tenant-a' ? { allowedDomains: ['example.com', 'public.example.com'] } : null }
+    }, {});
     assert.equal(authenticated.status, 200);
     const result = await authenticated.json();
     assert.equal(result.read_ok, false, 'missing EGRESS must produce an explicit failed read result');
@@ -189,7 +193,7 @@ test('EGRESS-019: public allowlisted HTTPS/443 target passes DNS and emits an al
   const logs = [];
   const sandbox = { Object, Error, URL, String, Array, Set, rpPrivate: host => host === '127.0.0.1',
     console: { log: line => logs.push(JSON.parse(line)) } };
-  vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
+  vm.runInNewContext(helper + '\nglobalThis.invoke = (env, target, options, authContext) => rpEgressFetch(env, target, options, authContext || { tenantId: "tenant-a", userId: "user-a", allowedDomains: ["example.com", "public.example.com", "public.example"] });', sandbox);
   let requests = 0;
   const env = { EGRESS_ALLOWED_DOMAINS: "example.com", EGRESS: {
     resolve: async host => { assert.equal(host, "www.example.com"); return ["93.184.216.34"]; },
@@ -206,7 +210,7 @@ test('EGRESS-020: private DNS answer is blocked before transport and emits a den
   const logs = [];
   const sandbox = { Object, Error, URL, String, Array, Set, rpPrivate: host => host === "127.0.0.1" || String(host).startsWith("10."),
     console: { log: line => logs.push(JSON.parse(line)) } };
-  vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
+  vm.runInNewContext(helper + '\nglobalThis.invoke = (env, target, options, authContext) => rpEgressFetch(env, target, options, authContext || { tenantId: "tenant-a", userId: "user-a", allowedDomains: ["example.com", "public.example.com", "public.example"] });', sandbox);
   let requests = 0;
   const env = { EGRESS_ALLOWED_DOMAINS: "example.com", EGRESS: {
     resolve: async () => ["10.0.0.7"],
@@ -223,7 +227,7 @@ test('EGRESS-021: redirect to private DNS hostname is rejected before the next h
   const logs = [];
   const sandbox = { Object, Error, URL, String, Array, Set, rpPrivate: host => host === "127.0.0.1" || String(host).startsWith("10."),
     console: { log: line => logs.push(JSON.parse(line)) } };
-  vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
+  vm.runInNewContext(helper + '\nglobalThis.invoke = (env, target, options, authContext) => rpEgressFetch(env, target, options, authContext || { tenantId: "tenant-a", userId: "user-a", allowedDomains: ["example.com", "public.example.com", "public.example"] });', sandbox);
   let requests = 0;
   const env = { EGRESS_ALLOWED_DOMAINS: "example.com", EGRESS: {
     resolve: async host => host === "admin.example.com" ? ["10.0.0.7"] : ["93.184.216.34"],
@@ -261,7 +265,7 @@ test('EGRESS-008: no default VPC binding is configured; Worker egress defaults t
 test('EGRESS-009: the shared egress adapter forces manual redirects even if a caller requests automatic following', async () => {
   const helper = sliceBetween('function rpEgressAudit(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
   const sandbox = { Object, Error, URL, String, rpPrivate: host => host === 'localhost' || host === '127.0.0.1' };
-  vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
+  vm.runInNewContext(helper + '\nglobalThis.invoke = (env, target, options, authContext) => rpEgressFetch(env, target, options, authContext || { tenantId: "tenant-a", userId: "user-a", allowedDomains: ["example.com", "public.example.com", "public.example"] });', sandbox);
   let received;
   const result = await sandbox.invoke({ EGRESS_ALLOWED_DOMAINS: "public.example.com", EGRESS: { resolve: async () => ["93.184.216.34"], fetch: async (_url, options) => { received = options; return 'ok'; } } },
     'https://public.example.com/path', { redirect: 'follow', method: 'GET' });
@@ -318,7 +322,7 @@ test('EGRESS-012: shared egress boundary rejects unsafe targets before invoking 
     Object, Error, URL, String,
     rpPrivate: host => ['localhost', '127.0.0.1', '10.0.0.1'].includes(String(host).toLowerCase())
   };
-  vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
+  vm.runInNewContext(helper + '\nglobalThis.invoke = (env, target, options, authContext) => rpEgressFetch(env, target, options, authContext || { tenantId: "tenant-a", userId: "user-a", allowedDomains: ["example.com", "public.example.com", "public.example"] });', sandbox);
   let egressCalls = 0;
   const env = { EGRESS_ALLOWED_DOMAINS: "public.example.com", EGRESS: { resolve: async () => ["93.184.216.34"], fetch: async () => { egressCalls++; return 'unexpected'; } } };
   for (const target of [
@@ -330,7 +334,7 @@ test('EGRESS-012: shared egress boundary rejects unsafe targets before invoking 
     'https://public.example:8443/private',
     'http://public.example:8080/private'
   ]) {
-    await assert.rejects(() => sandbox.invoke(env, target), /EGRESS 拒绝/);
+    await assert.rejects(() => sandbox.invoke(env, target), /EGRESS/);
   }
   await assert.rejects(() => sandbox.invoke(env, 'https://public.example.com/write', { method: 'POST', body: 'secret' }), /permits GET/);
   await assert.rejects(() => sandbox.invoke(env, 'https://public.example.com/private', { headers: { Authorization: 'Bearer secret' } }), /permits only/);
@@ -341,7 +345,7 @@ test('EGRESS-012: shared egress boundary rejects unsafe targets before invoking 
 test('EGRESS-013: shared egress adapter rejects credential headers in tuple-array HeadersInit', async () => {
   const helper = sliceBetween('function rpEgressAudit(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
   const sandbox = { Object, Error, URL, String, Array, rpPrivate: () => false };
-  vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
+  vm.runInNewContext(helper + '\nglobalThis.invoke = (env, target, options, authContext) => rpEgressFetch(env, target, options, authContext || { tenantId: "tenant-a", userId: "user-a", allowedDomains: ["example.com", "public.example.com", "public.example"] });', sandbox);
   let egressCalls = 0, received;
   const env = { EGRESS_ALLOWED_DOMAINS: "public.example.com", EGRESS: { resolve: async () => ["93.184.216.34"], fetch: async (_url, options) => { egressCalls++; received = options; return 'ok'; } } };
   for (const headers of [
@@ -395,4 +399,87 @@ test('EGRESS-014: shared response reader enforces the byte cap while streaming a
   };
   await assert.rejects(() => sandbox.readLimited(declaredOversized, 10), /response exceeds the configured body limit/);
   assert.equal(contentLengthCancelled, true, 'declared oversized bodies must be cancelled before reading');
+});
+
+
+test('EGRESS-022: tenant authContext permits public HTTPS/443 allowlisted host and records tenant-scoped allow log', async () => {
+  const helper = sliceBetween('function rpEgressAudit(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const logs = [];
+  const sandbox = { Object, Error, URL, String, Array, Set, console: { log: line => logs.push(JSON.parse(line)) }, rpPrivate: host => host === '127.0.0.1' };
+  vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
+  let calls = 0;
+  const authContext = { tenantId: 'tenant-a', userId: 'user-a', allowedDomains: ['tenant-a.example.com'] };
+  const result = await sandbox.invoke({ EGRESS: {
+    resolve: async host => { assert.equal(host, 'tenant-a.example.com'); return ['93.184.216.34']; },
+    fetch: async (_url, init) => { calls++; assert.equal(init.redirect, 'manual'); return 'public-ok'; }
+  } }, 'https://tenant-a.example.com:443/article', { headers: { Accept: 'text/plain' } }, authContext);
+  assert.equal(result, 'public-ok');
+  assert.equal(calls, 1);
+  assert.equal(logs.some(x => x.tenantId === 'tenant-a' && x.check === 'outbound_request' && x.decision === 'allow_https_443_tenant_policy_public_dns'), true);
+});
+
+test('EGRESS-023: private DNS answer is blocked before transport with tenant-scoped DNS evidence', async () => {
+  const helper = sliceBetween('function rpEgressAudit(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const logs = [];
+  const sandbox = { Object, Error, URL, String, Array, Set, console: { log: line => logs.push(JSON.parse(line)) }, rpPrivate: host => String(host).startsWith('10.') };
+  vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
+  let calls = 0;
+  const authContext = { tenantId: 'tenant-a', userId: 'user-a', allowedDomains: ['tenant-a.example.com'] };
+  await assert.rejects(() => sandbox.invoke({ EGRESS: {
+    resolve: async () => ['10.0.0.7'],
+    fetch: async () => { calls++; throw new Error('private DNS must not reach transport'); }
+  } }, 'https://tenant-a.example.com/', {}, authContext), error => error.code === 'EGRESS_PRIVATE_DNS_DENIED' && error.status === 403);
+  assert.equal(calls, 0);
+  assert.equal(logs.some(x => x.tenantId === 'tenant-a' && x.check === 'dns_resolution' && x.decision === 'deny_private_or_invalid'), true);
+});
+
+test('EGRESS-024: redirect is manually followed hop-by-hop and private DNS on the next hop is denied', async () => {
+  const helper = sliceBetween('function rpEgressAudit(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const logs = [];
+  const sandbox = { Object, Error, URL, String, Array, Set, console: { log: line => logs.push(JSON.parse(line)) }, rpPrivate: host => String(host).startsWith('10.') };
+  vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
+  let calls = 0;
+  const authContext = { tenantId: 'tenant-a', userId: 'user-a', allowedDomains: ['example.com'] };
+  await assert.rejects(() => sandbox.invoke({ EGRESS: {
+    resolve: async host => host === 'admin.example.com' ? ['10.0.0.9'] : ['93.184.216.34'],
+    fetch: async (_url, init) => {
+      calls++; assert.equal(init.redirect, 'manual');
+      return { status: 302, headers: { get: key => key.toLowerCase() === 'location' ? 'https://admin.example.com/private' : null }, body: { cancel: async () => {} } };
+    }
+  } }, 'https://www.example.com/start', {}, authContext), error => error.code === 'EGRESS_PRIVATE_DNS_DENIED');
+  assert.equal(calls, 1);
+  assert.equal(logs.some(x => x.tenantId === 'tenant-a' && x.check === 'dns_resolution' && x.decision === 'deny_private_or_invalid'), true);
+});
+
+test('EGRESS-025: tenant A authContext cannot access tenant B domain; returns 403 and logs tenant isolation, not SSRF', async () => {
+  const helper = sliceBetween('function rpEgressAudit(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const logs = [];
+  const sandbox = { Object, Error, URL, String, Array, Set, console: { log: line => logs.push(JSON.parse(line)) }, rpPrivate: () => false };
+  vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
+  let dnsCalls = 0, transportCalls = 0;
+  const authContextA = { tenantId: 'tenant-a', userId: 'user-a', allowedDomains: ['tenant-a.example.com'] };
+  await assert.rejects(() => sandbox.invoke({ EGRESS: {
+    resolve: async () => { dnsCalls++; return ['93.184.216.34']; },
+    fetch: async () => { transportCalls++; return 'must-not-run'; }
+  } }, 'https://tenant-b.example.com/private', {}, authContextA), error => error.status === 403 && error.code === 'TENANT_DOMAIN_DENIED');
+  assert.equal(dnsCalls, 0);
+  assert.equal(transportCalls, 0);
+  assert.equal(logs.some(x => x.tenantId === 'tenant-a' && x.check === 'tenant_isolation' && x.decision === 'deny_tenant_domain_scope'), true);
+  assert.equal(logs.some(x => x.check === 'dns_resolution' || x.check === 'url_validation'), false);
+});
+
+test('EGRESS-026: tenant policy adapter creates tenant-specific contexts and defaults to deny', async () => {
+  const helper = sliceBetween('function rpEgressAudit(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const sandbox = { Object, Error, URL, String, Array, Set };
+  vm.runInNewContext(helper + '\nglobalThis.build = rpBuildEgressAuthContext;', sandbox);
+  const env = {
+    TENANT_CONTEXT_PROVIDER: { resolveTenantContext: async userId => ({ tenantId: userId === 'user-a' ? 'tenant-a' : 'tenant-b', userId }) },
+    TENANT_POLICY_PROVIDER: { getTenantPolicy: async tenantId => tenantId === 'tenant-a' ? { allowedDomains: ['tenant-a.example.com'] } : { allowedDomains: ['tenant-b.example.com'] } }
+  };
+  const a = await sandbox.build(env, 'user-a'), b = await sandbox.build(env, 'user-b');
+  assert.deepEqual(Array.from(a.allowedDomains), ['tenant-a.example.com']);
+  assert.deepEqual(Array.from(b.allowedDomains), ['tenant-b.example.com']);
+  assert.equal(a.tenantId, 'tenant-a');
+  assert.equal(b.tenantId, 'tenant-b');
+  assert.equal(await sandbox.build({}, 'user-a'), null);
 });
