@@ -343,6 +343,7 @@ test('TSP-059: read-only branch current, diff and completion paths cannot auto-r
   const diffEnd = worker.indexOf('\nasync function codeWorkbenchBranchRejectFileUnlocked(', diffStart + 1);
   assert.ok(diffStart >= 0 && diffEnd > diffStart);
   assert.ok(worker.slice(diffStart, diffEnd).includes('codeWorkbenchBranchCurrent(env, user, repo, { readOnly: true })'));
+  assert.ok(worker.slice(diffStart, diffEnd).includes('status: current.status || 409'), 'branch diff must preserve the read-only guard status');
   const completionStart = worker.indexOf('async function codeCompleteSuggestion(');
   const completionEnd = worker.indexOf('\nconst codePreferencesKey', completionStart + 1);
   assert.ok(completionStart >= 0 && completionEnd > completionStart);
