@@ -1218,6 +1218,11 @@ test('FSP-027: calendar list and person lookup return server-selected resource c
   const person = sourceBetween('async function fsTFindPerson(', '\nasync function fsFindChat');
   assert.match(cal, /policyResources: l\.items\.map/);
   assert.match(person, /kind: "feishu_user"/);
+  assert.match(person, /selected: false/);
+  assert.match(person, /selected: true/);
+  const members = sourceBetween('function fsMemberIds(', '\\nasync function fsTGroupCreate');
+  assert.match(members, /selected !== false/);
+  assert.match(members, /selected\.name/);
 });
 
 test('FSP-023: expired destructive approval is rejected before invoking the runner', async () => {
