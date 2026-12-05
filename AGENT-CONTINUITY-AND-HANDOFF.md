@@ -715,3 +715,25 @@ The item remains OPEN. Do not enable screenshot execution, add provider fallback
 - **Exact-head Actions Run:** [47522356606](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47522356606): L1 **881/881 PASS**, L2 **124/124 PASS**, L3 GitHub lifecycle / Workbench merge transaction **PASS**, L4 **SKIPPED by scope**. L1/L2 total: **1,005 passed, 0 failed, 0 skipped**.
 - This proves the actual Worker route's authentication and missing-binding fail-closed behavior in the test runtime. It does not prove connection-time DNS rebinding prevention or actual Cloudflare Gateway/VPC enforcement.
 - **Workbench hard-constraint item 3 remains OPEN.** No Cloudflare resource mutation, Worker/Pages deployment, main merge or production deployment occurred; PR #399 remains Draft/unmerged.
+
+
+## 2026-12-05 continued item-3 security remediation — exact tested SHA 74cd2c549ced8b3eded0bdfc5e68f9d39e01d7c8
+
+### Code-level defects found and corrected
+- **FSP-059 — approval target re-authorization:** a destructive confirmation previously re-ran the policy check against the model's fresh tool-call arguments while executing the persisted approval arguments. The executor now validates the persisted approval digest first, then re-authorizes the exact persisted payload before any side effect. Regression simulates the approved resource claim disappearing while another resource remains selected; execution is denied.
+- **FSP-060 — empty resource selectors:** typed-schema `anyOf` now requires a non-empty selector, preventing empty `file_token` / `token` / ID fields from satisfying presence-only validation.
+- **FSP-061 — table scope expansion:** a table named `All Tasks` previously matched the broad `/^all/i` shortcut and could expand a write/clear request to every configured table. Global selection now requires exact `all` / `all_N` or explicit all-table wording; table-name selection remains scoped to the named table.
+- **TSP-042 — sensitive repository paths:** Workbench path protection now blocks common secret-bearing files and credential stores, including `secrets.json`, credential/token/API-key files, service-account/client-secret files, `.aws/`, `.ssh/`, `.docker/`, `.kube/`, `.npmrc`, `.pypirc`, `.netrc`, and `kubeconfig`, while retaining ordinary source/document paths.
+- **EGRESS-016 — NAT64:** the RFC 6052 well-known `64:ff9b::/96` prefix is decoded and its embedded IPv4 target is checked against the IPv4 special-use policy; the local-use `64:ff9b:1::/48` and embedded private/link-local targets are denied while public NAT64 targets remain eligible.
+- **EGRESS-005 — DNS names:** single-label hostnames and special-use suffixes (`.local`, `.internal`, `.test`, `.invalid`, `.example`, `.onion`, `.svc`, `.cluster`, `.alt`, `.arpa`, `.home.arpa`) are rejected. IPv6 literals remain handled by the IPv6 classifier.
+- **EGRESS-018 — actual Worker route with EGRESS present:** exercises authenticated `POST /api/fetch` through `Worker.fetch()` with a mocked EGRESS binding, verifies public content uses only EGRESS, and verifies a redirect to loopback is rejected before a second request. Global-fetch fallback remains unused. EGRESS-017 separately covers missing-binding fail-closed behavior and authentication.
+
+### Exact validation evidence
+- **Source/test SHA:** `74cd2c549ced8b3eded0bdfc5e68f9d39e01d7c8`.
+- **Actions Run:** [47524599790](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47524599790) on that exact SHA — L1 **886/886 PASS**, L2 **124/124 PASS**, L3 GitHub lifecycle and Workbench merge transaction **PASS**, L4 **SKIPPED by change scope**. L1+L2: **1,010 passed, 0 failed, 0 skipped**.
+- A preceding test run exposed fixture/source-assembly errors and a regex escaping error during this remediation; those roots were corrected, and only the exact-head successful run above is the current evidence.
+
+### Remaining hard gate — item 3 stays OPEN
+- Cloudflare read-only diagnostics still show no isolated VPC network, Gateway rules, private routes, VPC Services, or Worker EGRESS binding.
+- Actual DNS-resolution/rebinding behavior under an isolated Cloudflare Worker + Gateway policy is still unverified. The EGRESS mock verifies route behavior and redirect revalidation, not account-side DNS enforcement.
+- Keep EGRESS missing => deny. PR #399 remains Draft/unmerged. No Cloudflare account resource mutation, Worker/Pages deployment, main merge, or production deployment occurred.
