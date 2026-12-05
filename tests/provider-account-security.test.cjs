@@ -1,0 +1,197 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { webcrypto } = require('node:crypto');
+
+const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
+const helperStart = worker.indexOf('// ===== ProviderAccount G0:');
+const helperEnd = worker.indexOf('const getKeys =', helperStart);
+assert.ok(helperStart >= 0 && helperEnd > helperStart, 'ProviderAccount helper block exists');
+const helperSource = worker.slice(helperStart, helperEnd);
+
+function makeKv() {
+  const values = new Map();
+  const fail = { put: null, delete: null, get: null, list: null };
+  return {
+    values, fail,
+    async get(key, type) {
+      if (fail.get) throw new Error('injected get failure');
+      const value = values.get(key);
+      if (type === 'json' && typeof value === 'string') return JSON.parse(value);
+      return value == null ? null : value;
+    },
+    async put(key, value) {
+      if (fail.put && fail.put(key)) throw new Error('injected put failure');
+      values.set(key, value);
+    },
+    async delete(key) {
+      if (fail.delete && fail.delete(key)) throw new Error('injected delete failure');
+      values.delete(key);
+    },
+    async list({ prefix, limit = 1000 }) {
+      if (fail.list) throw new Error('injected list failure');
+      return { keys: [...values.keys()].filter(k => k.startsWith(prefix)).slice(0, limit).map(name => ({ name })), list_complete: true };
+    }
+  };
+}
+
+function load() {
+  const sandbox = {
+    crypto: webcrypto, TextEncoder, TextDecoder, Uint8Array, URL, Request, Response,
+    JSON, String, Number, Object, Array, RegExp, Date, Math, Error, Set,
+    encodeURIComponent, btoa, atob,
+    json: (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }),
+    userFromReq: async request => {
+      const token = String(request.headers.get('Authorization') || '').replace(/^Bearer\s+/, '');
+      return token === 'token-a' ? 'user-a' : token === 'token-b' ? 'user-b' : null;
+    }
+  };
+  vm.runInNewContext(helperSource + '\nglobalThis.api = { providerCredentialSeal, providerCredentialOpen, providerAccountPrefix, providerCredentialStorageKey, providerAccountList, providerAccountsEndpoint, providerAccountView };', sandbox);
+  return sandbox.api;
+}
+
+const keyA = 'A'.repeat(48);
+const keyB = 'B'.repeat(48);
+const envFor = (KV, extra = {}) => ({
+  KV,
+  PROVIDER_CREDENTIAL_ACTIVE_KEY_VERSION: 'k1',
+  PROVIDER_CREDENTIAL_KEYRING: JSON.stringify({ k1: keyA }),
+  ...extra
+});
+const req = (path, method, token, body) => new Request('https://worker.test' + path, {
+  method,
+  headers: { ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+  ...(body ? { body: JSON.stringify(body) } : {})
+});
+const data = async response => ({ status: response.status, body: await response.json() });
+
+test('PACC-G0-001: credentials use AES-GCM, bind ciphertext to user/account/provider, and reject tampering', async () => {
+  const api = load(), env = envFor(makeKv());
+  const context = { user: 'user-a', account_id: 'a'.repeat(32), provider: 'openai' };
+  const sealed = await api.providerCredentialSeal(env, context, 'sk-test-super-secret-value');
+  assert.match(sealed, /^pcred:v1:k1:/);
+  assert.doesNotMatch(sealed, /sk-test-super-secret-value/);
+  assert.equal(await api.providerCredentialOpen(env, context, sealed), 'sk-test-super-secret-value');
+  await assert.rejects(api.providerCredentialOpen(env, { ...context, user: 'user-b' }, sealed), /DECRYPT_FAILED/);
+  await assert.rejects(api.providerCredentialOpen(env, { ...context, provider: 'anthropic' }, sealed), /DECRYPT_FAILED/);
+  await assert.rejects(api.providerCredentialOpen(env, context, sealed.slice(0, -4) + 'AAAA'), /DECRYPT_FAILED/);
+});
+
+test('PACC-G0-002: missing or malformed encryption keyring fails closed before any credential write', async () => {
+  const api = load(), KV = makeKv();
+  const noKey = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', api_key: 'sk-test-123456789012345' }), { KV }, new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(noKey.status, 503);
+  assert.equal(noKey.body.code, 'CREDENTIAL_ENCRYPTION_UNAVAILABLE');
+  assert.equal(KV.values.size, 0);
+  const malformed = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', api_key: 'sk-test-123456789012345' }), { KV, PROVIDER_CREDENTIAL_ACTIVE_KEY_VERSION: 'k1', PROVIDER_CREDENTIAL_KEYRING: '{bad' }, new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(malformed.status, 503);
+  assert.equal(KV.values.size, 0);
+});
+
+test('PACC-G0-003: account creation stores only encrypted credentials and returns metadata only', async () => {
+  const api = load(), KV = makeKv(), env = envFor(KV);
+  const secret = 'sk-live-very-secret-provider-token';
+  const result = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', display_name: 'Personal OpenAI', api_key: secret }), env, new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(result.status, 201);
+  assert.equal(result.body.account.provider, 'openai');
+  assert.equal(result.body.account.auth_mode, 'api_key');
+  assert.equal(result.body.account.auth_grant.status, 'active');
+  assert.equal(JSON.stringify(result.body).includes(secret), false);
+  const credentialKey = api.providerCredentialStorageKey('user-a', result.body.account.account_id);
+  const storedCredential = KV.values.get(credentialKey);
+  assert.match(storedCredential, /^pcred:v1:k1:/);
+  assert.equal([...KV.values.values()].some(value => String(value).includes(secret)), false);
+  const listed = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'GET', 'token-a'), env, new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(listed.status, 200);
+  assert.equal(listed.body.accounts.length, 1);
+  assert.equal(JSON.stringify(listed.body).includes(secret), false);
+  assert.equal(JSON.stringify(listed.body).includes('api_key'), false);
+});
+
+test('PACC-G0-004: client-supplied identity and account references are rejected before writes', async () => {
+  const api = load(), KV = makeKv(), env = envFor(KV);
+  for (const field of ['user_id', 'owner_id', 'tenant_id', 'account_id', 'provider_account_id', 'credential_ref']) {
+    const body = { provider: 'openai', api_key: 'sk-test-123456789012345', [field]: 'user-b' };
+    const result = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', body), env, new URL('https://worker.test/api/provider-accounts')));
+    assert.equal(result.status, 400, field);
+    assert.equal(result.body.code, 'IDENTITY_FIELDS_FORBIDDEN', field);
+  }
+  assert.equal(KV.values.size, 0);
+});
+
+test('PACC-G0-005: Bearer authentication is mandatory; URL and body tokens cannot select identity', async () => {
+  const api = load(), KV = makeKv(), env = envFor(KV);
+  const noBearer = await data(await api.providerAccountsEndpoint(
+    new Request('https://worker.test/api/provider-accounts?token=token-a'),
+    env, new URL('https://worker.test/api/provider-accounts?token=token-a')
+  ));
+  assert.equal(noBearer.status, 401);
+  const bodyToken = await data(await api.providerAccountsEndpoint(
+    req('/api/provider-accounts', 'POST', null, { token: 'token-a', provider: 'openai', api_key: 'sk-test-123456789012345' }),
+    env, new URL('https://worker.test/api/provider-accounts')
+  ));
+  assert.equal(bodyToken.status, 401);
+  assert.equal(KV.values.size, 0);
+});
+
+test('PACC-G0-006: account listing and deletion are scoped to the authenticated user', async () => {
+  const api = load(), KV = makeKv(), env = envFor(KV);
+  const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'anthropic', api_key: 'sk-ant-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(created.status, 201);
+  const id = created.body.account.account_id;
+  const otherList = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'GET', 'token-b'), env, new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(otherList.status, 200);
+  assert.equal(otherList.body.accounts.length, 0);
+  const crossDelete = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts/' + id, 'DELETE', 'token-b'), env, new URL('https://worker.test/api/provider-accounts/' + id)));
+  assert.equal(crossDelete.status, 404);
+  assert.equal(KV.values.has(api.providerCredentialStorageKey('user-a', id)), true);
+  const ownDelete = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts/' + id, 'DELETE', 'token-a'), env, new URL('https://worker.test/api/provider-accounts/' + id)));
+  assert.equal(ownDelete.status, 200);
+  assert.equal(ownDelete.body.account.status, 'revoked');
+  assert.equal(ownDelete.body.account.auth_grant.status, 'revoked');
+  assert.equal(KV.values.has(api.providerCredentialStorageKey('user-a', id)), false);
+});
+
+test('PACC-G0-007: key rotation keeps old versions decryptable and unknown versions fail closed', async () => {
+  const api = load(), context = { user: 'user-a', account_id: 'b'.repeat(32), provider: 'google' };
+  const oldEnv = envFor(makeKv());
+  const sealed = await api.providerCredentialSeal(oldEnv, context, 'google-secret-key-value');
+  const rotatedEnv = { PROVIDER_CREDENTIAL_ACTIVE_KEY_VERSION: 'k2', PROVIDER_CREDENTIAL_KEYRING: JSON.stringify({ k1: keyA, k2: keyB }) };
+  assert.equal(await api.providerCredentialOpen(rotatedEnv, context, sealed), 'google-secret-key-value');
+  const unknownVersion = sealed.replace('pcred:v1:k1:', 'pcred:v1:k9:');
+  await assert.rejects(api.providerCredentialOpen(rotatedEnv, context, unknownVersion), /KEY_VERSION_UNKNOWN/);
+});
+
+test('PACC-G0-008: failed metadata persistence removes the orphaned encrypted credential and returns failure', async () => {
+  const api = load(), KV = makeKv(), env = envFor(KV);
+  KV.fail.put = key => key.startsWith('provider-account:');
+  const result = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openrouter', api_key: 'sk-or-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(result.status, 503);
+  assert.equal(result.body.code, 'ACCOUNT_PERSIST_FAILED');
+  assert.equal([...KV.values.keys()].some(k => k.startsWith('provider-credential:')), false);
+});
+
+test('PACC-G0-009: storage read/list failures fail closed rather than returning an empty account list', async () => {
+  const api = load(), KV = makeKv(), env = envFor(KV);
+  KV.fail.list = true;
+  const result = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'GET', 'token-a'), env, new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(result.status, 503);
+  assert.equal(result.body.code, 'ACCOUNT_READ_FAILED');
+});
+
+test('PACC-G0-010: failed credential deletion leaves the grant revoked and reports cleanup failure', async () => {
+  const api = load(), KV = makeKv(), env = envFor(KV);
+  const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'nvidia', api_key: 'nvapi-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+  const id = created.body.account.account_id;
+  KV.fail.delete = key => key.startsWith('provider-credential:');
+  const revoked = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts/' + id, 'DELETE', 'token-a'), env, new URL('https://worker.test/api/provider-accounts/' + id)));
+  assert.equal(revoked.status, 503);
+  assert.equal(revoked.body.code, 'CREDENTIAL_DELETE_FAILED');
+  const stored = JSON.parse(KV.values.get(api.providerAccountPrefix('user-a') + id));
+  assert.equal(stored.status, 'revoked');
+  assert.equal(stored.auth_grant.status, 'revoked');
+});
