@@ -1494,20 +1494,22 @@ test('FSP-055: Wiki search emits parent-node claims bound to the exact source sp
 });
 
 
-test('TSP-032: an absent KV binding is an expected isolated environment and does not become a storage outage', async () => {
+test('TSP-032: absent KV is an expected isolated environment, but non-main workflow authorization still fails closed', async () => {
   const source = sourceBetween('async function codeWorkflowContext(', String.fromCharCode(10) + 'async function codeVerifyStart');
+  let generated = 0;
   const sandbox = {
     String, URL, Date, JSON, Object, Array, Number, RegExp,
     codeVerifyRef: value => typeof value === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(value) && !value.includes('..') ? value : null,
     codeRepoOk: (_env, repo) => repo === 'owner/repo',
     codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '').trim()) ? String(value).trim() : '',
-    codeNewTaskId: () => 'task-generated123',
+    codeNewTaskId: () => { generated++; return 'task-generated123'; },
     workbenchPolicyDecision: () => ({ ok: true, scope: { access: 'write' } })
   };
   vm.runInNewContext(source + String.fromCharCode(10) + 'globalThis.resolve = codeWorkflowContext;', sandbox);
   const result = await sandbox.resolve({}, 'user-1', { repo: 'owner/repo', ref: 'code/legacy-branch' });
-  assert.equal(result.ok, true);
-  assert.equal(result.task_id, 'task-generated123');
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+  assert.equal(generated, 0, 'missing KV must not be replaced with a synthetic task ID');
 });
 
 test('TSP-033: an explicit task binding still requires persisted task state when KV is absent', async () => {
