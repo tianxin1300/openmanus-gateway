@@ -187,3 +187,12 @@
 
 
 源码定位基线（PR #667 base commit 3cd5adc96314b7090d05c47539213338ee278361；worker.js blob SHA 98930ccf9d18c474d8570cf85fc7a44e64e7aa47）：codeLLM() 约第 450 行、fsLLMMsgs() 约第 8248 行、runWorkChat() 约第 9735 行、Feishu fsUSeal() 约第 9326 行。先从这些现有入口与调用关系盘点，不重建模型池/聊天循环；先解决账户身份、强制加密与 ProviderAccount 授权路由。
+
+
+## 2026-12-06 ProviderAccount / AI Team code handoff
+
+Active isolated implementation PR: #679, branch `feat/provider-account-g0-20261206`. Do not merge main or deploy production without separate explicit confirmation.
+
+Current code slice: ProviderAccount create/list/verify/rotate/revoke; mandatory AES-GCM Credential Store; provider-specific models-list verification; explicit account-aware Model Gateway for `/api/chat` and `/v1/chat/completions`; bounded same-user fallback; synchronous three-provider Planner/Executor/Reviewer; user-scoped model/account/task audit events.
+
+Read `PROVIDER-ACCOUNT-G0-IMPLEMENTATION.md` for exact implemented behavior and non-claims. Remaining required work includes official provider auth matrix/OAuth lifecycle, migrate every internal model call path, atomic aggregate quotas and billing, durable Team task state/recovery/approval, Audit Core/UEAP integration, UI and live provider verification. Workbench hard-constraint item 3 remains independent and OPEN.
