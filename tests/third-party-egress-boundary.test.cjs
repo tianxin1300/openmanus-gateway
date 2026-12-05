@@ -206,9 +206,9 @@ test('EGRESS-013: shared egress adapter rejects credential headers in tuple-arra
 });
 
 test('EGRESS-014: shared response reader enforces the byte cap while streaming and cancels oversized bodies', async () => {
-  const helper = sliceBetween('async function rpReadLimitedText(', '\\nasync function rpEgressFetch');
+  const helper = sliceBetween('async function rpReadLimitedText(', '\nasync function rpEgressFetch');
   const sandbox = { Number, TextDecoder };
-  vm.runInNewContext(helper + '\\nglobalThis.readLimited = rpReadLimitedText;', sandbox);
+  vm.runInNewContext(helper + '\nglobalThis.readLimited = rpReadLimitedText;', sandbox);
 
   let cancelled = false, reads = 0;
   const oversized = {
