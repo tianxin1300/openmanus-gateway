@@ -3202,7 +3202,7 @@ async function codeClaimState(env, user, repo) {
 function codePendingActive(p) {
   return p && Array.isArray(p.edits) && p.edits.length && ["awaiting_approval", "applying", "partial", "conflict", "failed", "verifying", "repairing", "rolling_back", "rollback_failed"].includes(p.status || "awaiting_approval");
 }
-async function codePendingLoad(env, user, repo) {
+async function codePendingLoad(env, user, repo, options = {}) {
   const scopeRepo = codePendingRepo(env, repo);
   if (!scopeRepo) throw new Error("必须指定 CODE_REPOS 白名单内的项目，拒绝读取其他项目的待处理修改");
   const d = await codeClaimState(env, user, scopeRepo);
@@ -3213,6 +3213,8 @@ async function codePendingLoad(env, user, repo) {
     const p = await env.KV.get(key, "json").catch(() => null);
     if (p && String(p.repo || "").toLowerCase() !== scopeRepo) return null;
     if (p && p.created_at && Date.now() - p.created_at > CODE_PENDING_TTL_MS) {
+      // A read-only ACL must never turn a status read into branch deletion or KV cleanup.
+      if (options.allowExpiryCleanup === false) return null;
       if (p.repo && p.branch) {
         const removed = await codeDeleteBranch(env, p.repo, p.branch);
         if (!removed.ok && removed.status !== 404) return p;
@@ -12913,7 +12915,7 @@ async function handle(request, env, ctx) {
       if (!readAccess.ok) return json({ ok: false, msg: readAccess.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, readAccess.status);
       const ownerGuard = codeOwnerGuard(env, user, "推进或清理待处理任务");
       const canAdvance = !ownerGuard;
-      let pend = await codePendingLoad(env, user, repo);
+      let pend = await codePendingLoad(env, user, repo, { allowExpiryCleanup: canAdvance });
       let autoDebugResult = null;
       if (canAdvance && pend && ["verifying", "repairing", "rolling_back"].includes(pend.status)) {
         const tick = await codeAutoDebugTick(env, user, repo, pend);
