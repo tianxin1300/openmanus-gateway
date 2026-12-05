@@ -1,7 +1,7 @@
 # Provider Auth Capability Matrix
 
 - Version: 2026-12-06
-- Status: official-source research snapshot; capability discovery is implemented, but only API Key is currently implemented in ProviderAccount.
+- Status: expanded official-source brand coverage snapshot (2026-12-06); capability discovery is implemented, but only the nine explicitly listed API-key adapters are implemented in this code slice. This matrix is not a real-credential acceptance report.
 - Authority: each Provider's current official documentation and terms. Re-check before enabling a new auth mode.
 
 ## Status vocabulary
@@ -56,7 +56,7 @@ OpenAI ChatGPT consumer sign-in is a real official account connection path and m
 - **Runtime/storage:** persistent SIWC access/refresh tokens must remain local and under the user's control. For Plan Usage, requests must originate from that user's local runtime or a remote runtime controlled only by that user. The shared Cloudflare Worker/managed KV/DO ProviderAccount credential path is not an eligible token store or execution proxy.
 - **No pooling:** never pool, transfer, resell, gift, share or rotate accounts to bypass limits; one user's subscription must never serve another user's work. Requests must arise from that user's activity or explicitly authorized automation, with express consent for background use.
 - **Hosted product gate:** the open-source/local runtime guide does not automatically authorize a paid or remotely hosted SaaS integration. Obtain the applicable OpenAI approval/eligibility before offering Plan Usage in such a deployment.
-- **Current 聚合体 status:** official capability documented; identity-only flow not implemented; Plan Usage local-runtime flow not implemented; remote Worker rejection guard is being added in this G0 slice. This is not an acceptance claim.
+- **Current 聚合体 status:** official capability documented; identity-only flow not implemented; Plan Usage local-runtime flow not implemented; remote Worker pre-persistence rejection guard and PACC-G0-052/053 tests are present in this G0 slice. This is not an acceptance claim.
 
 Official sources:
 - [Sign in with ChatGPT Quickstart](https://developers.openai.com/siwc/quickstart)
@@ -80,3 +80,77 @@ Official sources:
 - [Meta Model API signup and account requirements](https://dev.meta.ai/help/accounts-and-login/sign-up)
 - [Meta Model API Terms of Service](https://dev.meta.ai/legal/terms-of-service)
 - [Meta Model API Acceptable Use Policy](https://dev.meta.ai/legal/acceptable-use-policy)
+
+
+## Expanded brand coverage and integration decision ledger (2026-12-06)
+
+This section expands the discovery scope beyond the first nine ProviderAccount adapters. It separates (a) model/API providers, (b) inference infrastructure, (c) aggregators, and (d) consumer AI applications. A platform is not counted as a distinct model brand merely because it routes another company's models.
+
+### Decision labels
+
+- **Implemented API-key adapter (code-level):** adapter and ProviderAccount/Gateway code exist in this branch; this does not prove a real user's key has been accepted or production traffic has passed.
+- **Official API documented / not implemented:** provider documents an API credential and model invocation path, but 聚合体 has not implemented and accepted that adapter.
+- **Official account OAuth documented / not implemented:** official user OAuth for the stated API surface is documented; it is not consumer subscription entitlement and is not yet implemented here.
+- **Local identity/runtime path only:** the provider documents a local CLI/native sign-in or a user-controlled runtime path; do not export its session credential into the shared cloud gateway.
+- **Terms/authorization gate:** do not enable until the provider's applicable terms or written approval permit the intended gateway/aggregator deployment.
+- **Research pending:** official evidence is not yet sufficient; do not enable or count as a committed integration.
+
+### Brand and platform coverage
+
+| Brand / platform | Official API Key path | Official account / subscription path | Aggregation / runtime decision | 聚合体 code status |
+|---|---|---|---|---|
+| OpenAI API Platform | Yes; project API keys and service-account keys | API WIF is a separate workload identity path, not consumer ChatGPT OAuth | API Key path can use the user-owned ProviderAccount. WIF needs a distinct adapter and service identity model. | API Key adapter implemented; WIF not implemented |
+| OpenAI ChatGPT / SIWC | Not applicable to ChatGPT subscription entitlement | SIWC OIDC/PKCE identity; optional Plan Usage grant is separate | Identity-only may link identity; Plan Usage must use eligible user-controlled runtime and local token storage. No shared Worker KV/DO token storage or pooled quota. Hosted product eligibility/approval must be established separately. | Identity and local Plan Usage not implemented; remote Worker guard implemented |
+| Anthropic Claude API | Yes; Developer API key | WIF is organization service-account identity; App Attest is native-app-specific; Claude CLI sign-in is local CLI authentication | Claude.ai consumer subscription/session reuse by third-party apps is not an allowed substitute for Developer API access. Keep local CLI credentials local. | Developer API-key adapter implemented; WIF/App Attest not implemented |
+| Google Gemini Developer API | Yes; AI Studio project API key | OAuth 2.0 authorization-code flow documented for Gemini API; separate from consumer Google/AI Studio subscription entitlement | Implement only documented scopes and exact API methods; production OAuth consent/client and refresh-token security required. | API Key adapter implemented; OAuth not implemented |
+| Google Vertex AI | Uses Google Cloud IAM / ADC credentials rather than Gemini AI Studio API key | User ADC, service accounts, Workforce/Workload Identity Federation are separate Google Cloud identity flows | Separate Vertex project, IAM, region, billing and model enablement. Do not treat it as Gemini Developer API OAuth. | Not implemented in this ProviderAccount slice |
+| DeepSeek | Yes; Bearer API key; OpenAI/Anthropic-compatible API formats documented | No consumer subscription OAuth verified for API invocation | API key path is straightforward; model capabilities and reasoning/media extensions still require per-model adapter tests. | API-key adapter implemented |
+| Mistral AI | Yes; Studio API key | No end-user subscription OAuth for API use verified in this review | Developer API key and billing entitlement; do not infer Mistral consumer product entitlement. | API-key adapter implemented |
+| xAI / Grok API | Yes; Bearer API key for Responses API | No consumer Grok subscription OAuth for external API use verified in this review | API key path is documented; Responses/tool semantics need native adapter conformance, not just OpenAI compatibility assumptions. | API-key adapter implemented |
+| GroqCloud | Yes; project API key | No consumer subscription OAuth for model inference verified | Inference-provider platform, not the owner of every hosted model. Preserve model-owner metadata and provider-specific rate limits. | API-key adapter implemented |
+| NVIDIA NIM / inference | Yes; hosted inference credentials and NGC credentials are distinct | NGC account authentication is not equivalent to a universal model entitlement | Separate hosted NIM inference from self-hosted NIM artifact downloads. Validate exact endpoint, key type, model access and license. | API-key adapter implemented for current configured NIM surface; per-model entitlement still required |
+| OpenRouter | Yes; OpenRouter API key | Not a first-party model-brand subscription path | Treat as a model aggregator/router, not as an independent model family. Its upstream model/provider terms and user billing remain relevant. | API-key adapter implemented; count separately as aggregator, not model brand |
+| Alibaba Cloud Model Studio / Qwen | Yes; DashScope API key; region/workspace-specific endpoints and key domains | No general consumer Qwen subscription OAuth for DashScope API invocation verified | API keys and endpoints are region/plan-bound. Coding Plan / Token Plan subscription keys are distinct from pay-as-you-go keys and must not be interchanged. Validate terms for external hosted gateway use before enabling plan-key mode. | Official API documented; adapter not implemented |
+| Cohere | Yes; Cohere Platform API key | No consumer subscription OAuth for model API verified | Developer API, Model Vault, private deployments and cloud marketplaces are separate deployment surfaces. Do not conflate Cohere North consumer/workspace product with API access. | Official API documented; adapter not implemented |
+| MiniMax | Yes; Open Platform API key | Token Plan / Coding Plan subscription keys exist and can be used with designated third-party developer tools per product documentation | Standard pay-as-you-go API key and Token Plan subscription key are distinct. Token Plan terms restrict lending/transferring entitlements; do not assume a hosted multi-user gateway is permitted. Obtain/verify applicable permission before enabling shared hosted Plan Key use. | Official API and plan-key surfaces documented; adapter not implemented; hosted plan-key use gated |
+| Meta AI consumer | Not a Meta Model API key | Meta Account signs into consumer Meta AI; no public third-party model OAuth grant verified | No password collection, cookie/session scraping or consumer entitlement proxy. | Not implemented; unsupported absent official grant |
+| Meta Model API | Official developer API key exists | Meta/Managed Account is used for developer product setup, not consumer Meta AI subscription OAuth | Meta Terms restrict aggregator/API gateway/proxy offerings absent express written authorization. Keep disabled until written authorization explicitly covers this product architecture. | Explicitly denied by server before credential persistence; PACC-G0-054/055 |
+| Perplexity API | Official API docs and key requirements not re-verified in this pass | Consumer Pro entitlement must not be assumed to grant API use | Research pending; do not count as an accepted brand adapter yet. | Not implemented / research pending |
+| Together AI | Official API docs and key requirements not re-verified in this pass | Consumer product entitlement must not be assumed to grant API use | Research pending; do not count as an accepted brand adapter yet. | Not implemented / research pending |
+| Fireworks AI | Official API docs and key requirements not re-verified in this pass | Consumer product entitlement must not be assumed to grant API use | Research pending; do not count as an accepted brand adapter yet. | Not implemented / research pending |
+| Cerebras | Official API docs and key requirements not re-verified in this pass | Consumer product entitlement must not be assumed to grant API use | Research pending; do not count as an accepted brand adapter yet. | Not implemented / research pending |
+| Moonshot AI / Kimi | Official API docs, region split and subscription-key terms not re-verified in this pass | Consumer Kimi subscription must not be assumed to grant API use | Research pending; distinguish Moonshot API from consumer Kimi and any coding-plan credential. | Not implemented / research pending |
+
+### What the current numbers actually mean
+
+- **Nine API-key adapter entries** are present in the PR #721 implementation slice: OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, NVIDIA, DeepSeek, Mistral and xAI. This is a code inventory, not nine real-account acceptance results.
+- OpenRouter is an aggregator; Groq and NVIDIA are inference infrastructure/platforms. Do not report the nine entries as nine distinct first-party model-owning brands.
+- Alibaba Cloud Model Studio/Qwen, Cohere and MiniMax are the next evidence-backed API candidates in this review. Their API-key paths are documented, but no 聚合体 adapter or real-account acceptance is claimed.
+- Perplexity, Together AI, Fireworks AI, Cerebras and Moonshot/Kimi remain research-pending in this snapshot. They are candidate rows, not verified support commitments.
+- Official consumer login, official API authentication, subscription-plan keys and workload/service identities are separate authorization planes. Never infer one from another.
+- A brand becomes **end-to-end accepted** only after: provider-specific authentication; verified account ownership; model discovery; real model request; capability conformance; quota/error handling; refresh/revoke where applicable; cross-user isolation; audit evidence; and permitted deployment/terms review. Mock tests and a green L1/L3 alone do not satisfy this gate.
+
+### Official evidence reviewed in this expansion
+
+- OpenAI API keys/service accounts: https://developers.openai.com/api/docs/guides/api-keys
+- OpenAI API quickstart: https://developers.openai.com/api/docs/quickstart
+- Anthropic API authentication: https://platform.claude.com/docs/en/manage-claude/authentication
+- Anthropic Developer API key: https://platform.claude.com/docs/en/get-api-key
+- Google Gemini API quickstart: https://ai.google.dev/gemini-api/docs/get-started
+- DeepSeek API authentication and first request: https://api-docs.deepseek.com/api/deepseek-api/ and https://api-docs.deepseek.com/
+- Mistral API key quickstart: https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key
+- xAI Responses API: https://docs.x.ai/developers/rest-api-reference/inference/responses
+- Groq quickstart and API reference: https://console.groq.com/docs/quickstart and https://console.groq.com/docs/api-reference
+- NVIDIA NIM API reference and configuration: https://docs.nvidia.com/nim/large-language-models/latest/api-reference.html and https://docs.nvidia.com/nim/large-language-models/get-started/configuration
+- Alibaba Cloud Model Studio API key, regional endpoints and temporary keys: https://help.aliyun.com/en/model-studio/get-api-key, https://help.aliyun.com/en/model-studio/base-url, https://help.aliyun.com/en/model-studio/application-obtain-temporary-authentication-token
+- Cohere API authentication and platform options: https://docs.cohere.com/reference/about and https://docs.cohere.com/v1/docs/get-started-installation
+- MiniMax API and Token Plan separation: https://platform.minimax.io/protocol/paid-agreement and https://platform.minimax.io/subscribe/token-plan?tab=api-enterprise
+- Meta Model API terms and AUP: https://dev.meta.ai/legal/terms-of-service and https://dev.meta.ai/legal/acceptable-use-policy
+
+### Next implementation sequence
+
+1. Preserve the nine existing API-key adapters; do not widen the runtime allowlist just because a brand appears in this discovery matrix.
+2. Run a focused official-source/terms review for Alibaba Cloud Model Studio/Qwen, Cohere and MiniMax; confirm geographic availability, API key type, endpoint, data processing, retention, rate limits, key delegation and hosted gateway restrictions.
+3. Select one candidate for a separate implementation slice; add an explicit provider adapter, model-list verification, request/response conformance and negative tests before enabling it.
+4. Implement Google Gemini OAuth as a separate user-account authorization slice only after production OAuth scope, consent screen, refresh, revoke and account-linking requirements are verified.
+5. Keep OpenAI SIWC on a user-controlled Local Runtime track; keep Meta Model API denied pending written authorization.
