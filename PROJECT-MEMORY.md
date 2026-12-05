@@ -472,3 +472,8 @@ Official sources:
 ### 2026-12-06 Provider hosted Gateway terms gate
 
 Do not treat Alibaba Cloud Model Studio/Qwen, Cohere or MiniMax as immediately implementable merely because official API keys and endpoints exist. Alibaba Model Studio terms restrict resale without written permission; Cohere's located public Terms prohibit timesharing/service-bureau use absent prior written permission (check current Subscription Agreement); MiniMax terms restrict sublicensing/distribution and transfer of paid entitlements absent written consent. The PR #721 matrix records source links. Keep shared hosted Gateway modes disabled until applicable terms and written authorization are verified. Local Runtime is a separate possible path, not a blanket exemption. No new Provider implementation/acceptance is claimed.
+
+
+### Google Gemini authorization correction (2026-12-06)
+
+Do not implement or reuse Google Gemini CLI Google-account OAuth in 聚合体. It is the Gemini Code Assist login, and Google's published terms prohibit third-party software/tools/services from directly accessing the Gemini Code Assist backend through this OAuth. The earlier "Google Gemini Developer API OAuth" claim was based on a misidentified Gemini cryptocurrency-exchange OAuth page and is false. Gemini Developer API uses the user's AI Studio API Key. Vertex AI ADC is a separate Google Cloud API surface, tied to the user's GCP project/IAM/billing; user ADC belongs in user-controlled Local Runtime. PR #721 now denies Gemini CLI OAuth and cloud-stored user ADC; see PACC-G0-056/057 (Actions verification pending).
