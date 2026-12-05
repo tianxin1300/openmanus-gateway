@@ -450,3 +450,6 @@ Orchestrator 应基于任务角色、模型能力、用户明确偏好、账户�
 授权适配按 Provider 区分官方 OAuth、官方 API Key、官方 CLI/订阅认证与用户自托管 Runtime。网页订阅不自动等于 API 权限；仅使用供应商正式支持且条款允许的路径。禁止抓取 Cookie、复用网页会话或绕过访问控制。跨 Provider handoff 只传递任务所需且经权限裁剪的上下文，不自动转发私有会话历史、秘密或不必要个人数据。
 
 本认知映射 P0 身份/授权、P1 Team Orchestrator、P2 Model/Runtime Gateway、P5 Trust、P6 Audit。它是产品能力定义与缺口映射，不代表代码已实现；必须按当前 SHA 对账户生命周期、跨用户隔离、真实授权、额度路由、协作 handoff 和审计进行独立核销，且不改变 AgentOS UCK、Workbench 或 Audit Core 原有验收分母。
+
+
+凭据安全补充：现有 Feishu OAuth 是外部协作平台授权，其 fsUSeal() 在 FEISHU_TOKEN_KEY 缺失时会把记录退回明文 JSON；不得将其直接复用于 AI Provider 凭据。AI Provider Credential Store 必须强制加密、密钥版本化并支持轮换；缺密钥、密文损坏或未知密钥版本时 fail-closed，绝无明文 fallback。
