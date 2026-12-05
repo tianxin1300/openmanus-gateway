@@ -12132,7 +12132,7 @@ async function handle(request, env, ctx) {
         const authContext = await rpBuildEgressAuthContext(env, user);
         if (!authContext) return json({ ok: false, code: "EGRESS_TENANT_CONTEXT_UNAVAILABLE", msg: "缺少可信租户策略上下文，出网已拒绝" }, 403);
         const res = await readPage(target, env, authContext);
-        if (res.ok === false) return json({ ok: false, msg: res.msg }, res.status || 502);
+        if (res.ok === false) return json({ ok: false, code: res.code, msg: res.msg }, res.status || 502);
         return json(res);
       } catch(e) { return json({ ok: false, msg: "抓取失败："+e.message }, 502); }
     }
