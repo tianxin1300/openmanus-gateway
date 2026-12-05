@@ -100,6 +100,15 @@ test('TSP-050: actual Worker fetch enforces owner/default-deny/grant/revoke and 
     });
     assert.equal(guestConfirm.status, 403, 'read ACL does not authorize confirmation or writes');
 
+    const guestBranchCreate = await call('/api/code/branch/create', 'guest-token', 'POST', {
+      repo: 'owner/app', project: 'App', base: 'main',
+      task_objective: 'Update the README safely',
+      allowed_paths: ['README.md']
+    });
+    assert.equal(guestBranchCreate.status, 400, 'read ACL cannot create a Workbench branch');
+    assert.equal(githubCalls, 2, 'non-owner branch creation must be denied before GitHub I/O');
+    assert.equal([...data.keys()].some(key => key.startsWith('code:task:guest:')), false, 'non-owner branch creation must not create task records');
+
     const guestGrantAttempt = await call('/api/code/repo-acl', 'guest-token', 'PUT', {
       user: 'guest-2', repo: 'owner/app', permission: 'read'
     });
