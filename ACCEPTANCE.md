@@ -2065,3 +2065,13 @@ Official sources:
 - https://dev.meta.ai/help/accounts-and-login/sign-up
 - https://dev.meta.ai/legal/terms-of-service
 - https://dev.meta.ai/legal/acceptable-use-policy
+
+
+## 2026-12-06 — Provider 多品牌接入可行性矩阵（研究记录，非验收）
+
+- 官方接入矩阵：PR #721 分支 `feat/provider-g0-gateway-guard-20261206` 的 `PROVIDER-AUTH-CAPABILITY-MATRIX.md`。
+- 当前代码切片：9 个 API-Key adapter entry；不等于 9 个独立模型品牌，也不等于 9 家真实 Provider 账户/模型调用验收通过。
+- 下一批官方 API 文档候选：Alibaba Cloud Model Studio/Qwen、Cohere、MiniMax；尚未实现聚合体 adapter。
+- Research pending：Perplexity、Together AI、Fireworks AI、Cerebras、Moonshot/Kimi；尚不能计入已验证可接入数。
+- 独立授权边界：Google Gemini OAuth（Developer API）未实现；OpenAI SIWC Plan Usage 需用户控制 Local Runtime；Meta Model API 需明确书面聚合器授权；Anthropic Claude.ai consumer session 不可作为第三方 API 凭据。
+- 本次变更仅为官方来源矩阵和架构认知同步；没有启用新 Provider，没有真实凭据调用，没有新增端到端验收通过项。Mock/L1/L3 不得替代真实 Provider 验收。
