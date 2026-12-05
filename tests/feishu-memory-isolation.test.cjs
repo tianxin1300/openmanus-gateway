@@ -78,11 +78,13 @@ test('FEISHU-MEM-005: absent sender or app identity produces no persistent memor
   assert.equal(await memoryUser({ openId: 'ou-user-a', env: { FEISHU_APP_ID: '' } }), '');
 });
 
-test('FEISHU-MEM-006: Feishu ask path passes an explicit internal identity, including an empty fail-closed value', () => {
+test('FEISHU-MEM-006: Feishu ask path uses the owner-scoped ProviderAccount binding and refuses missing bindings', () => {
   const askStart = worker.indexOf('async function fsAsk(');
   const askEnd = worker.indexOf('// ================= v98：飞书建文档', askStart);
   const ask = worker.slice(askStart, askEnd);
-  assert.match(ask, /__OPENMANUS_FEISHU_MEMORY_USER:\s*String\(memoryUser\s*\|\|\s*""\)/);
+  assert.match(ask, /providerServiceBindingLoad\(env, owner, "feishu_agent"\)/);
+  assert.match(ask, /providerAccountPrompt\(env, owner, binding\.provider_account_id, binding\.provider_model/);
+  assert.match(ask, /if \(!binding\.ok\) return ""/);
   const taskStart = worker.indexOf('async function fsTAsk(');
   const taskEnd = worker.indexOf('// ================= v99f', taskStart);
   const task = worker.slice(taskStart, taskEnd);
