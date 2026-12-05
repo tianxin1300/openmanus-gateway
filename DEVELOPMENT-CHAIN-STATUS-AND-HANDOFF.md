@@ -375,3 +375,14 @@ This snapshot supersedes the earlier `2766aa5...` verification snapshot for the 
 - **Installation freeze:** SUCCESS; no dependencies/browsers installed.
 - Subsequent commits are documentation-only. The compare from this code/test SHA to the current PR head shows changes only in the Provider authorization matrix and acceptance/handoff/memory records; `worker.js`, frontend and tests are unchanged. The docs-only head itself has not received a separate Actions run.
 - **Acceptance boundary:** Google Gemini CLI OAuth remains prohibited; Gemini Developer API Key remains supported; Vertex AI user ADC remains Local-Runtime-only. Cerebras has API-Key adapter code and Mock verification only; no live account request. OpenAI SIWC Local Runtime, Meta written authorization, Z.ai agentic-terms clarification, Perplexity/Together/Fireworks/Moonshot hosted-BYOK terms clarification, real Provider credentials and full G0 acceptance remain open. PR #721 remains Draft; no main merge or production deployment.
+
+
+## 2026-12-06 — Local Runtime foundation batch 1 handoff
+
+PR #951 (`feat/local-runtime-vault-20261206`) is stacked on PR #721 and adds only a local encrypted token-vault primitive.
+
+- Code: `runtime/local/provider-token-vault.mjs`; tests: `tests/local-provider-token-vault.test.cjs`; module contract and explicit gaps: `runtime/local/README.md`.
+- AES-256-GCM, owner/provider/grant AAD, mandatory trusted-principal resolver, mandatory versioned key-provider adapter, private local file permissions, atomic writes, mutation lock, token field allowlist, fail-closed missing-key/tamper behavior.
+- No Worker changes, cloud token persistence, Cloudflare resource mutation, secret change, main merge or production deployment.
+- Keep Local Runtime E2E behind its existing dual gate (`GLOBAL_INSTALLATION_FREEZE=false` and `AUTOMATION_BUILD_ENABLED=true`, manual dispatch). Do not relax it to validate this library.
+- Remaining implementation: OS secure-store adapter, local authentication and stable host identity, SIWC OIDC/PKCE and ID-token validation, token refresh/revocation, local Responses/Vertex transport, authenticated task bridge, replay protection, cancellation/deadline and audit binding. This PR does not complete SIWC, Vertex ADC or G0.

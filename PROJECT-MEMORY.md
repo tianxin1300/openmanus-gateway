@@ -573,3 +573,11 @@ This snapshot supersedes the earlier `2766aa5...` verification snapshot for the 
 - **Installation freeze:** SUCCESS; no dependencies/browsers installed.
 - Subsequent commits are documentation-only. The compare from this code/test SHA to the current PR head shows changes only in the Provider authorization matrix and acceptance/handoff/memory records; `worker.js`, frontend and tests are unchanged. The docs-only head itself has not received a separate Actions run.
 - **Acceptance boundary:** Google Gemini CLI OAuth remains prohibited; Gemini Developer API Key remains supported; Vertex AI user ADC remains Local-Runtime-only. Cerebras has API-Key adapter code and Mock verification only; no live account request. OpenAI SIWC Local Runtime, Meta written authorization, Z.ai agentic-terms clarification, Perplexity/Together/Fireworks/Moonshot hosted-BYOK terms clarification, real Provider credentials and full G0 acceptance remain open. PR #721 remains Draft; no main merge or production deployment.
+
+
+## 2026-12-06 — Local Runtime foundation batch 1 (PR #951)
+
+- Added `runtime/local/provider-token-vault.mjs`: local AES-256-GCM encrypted Provider token vault; owner/provider/grant-bound AAD; mandatory trusted principal resolver and versioned 32-byte key provider; POSIX private permissions; atomic replacement; per-grant mutation lock; bounded record size; strict token-field allowlist.
+- Supports access_token, refresh_token and OIDC id_token. Rejects caller-supplied ownerId, browser cookies, passwords and arbitrary session/CLI state. No Worker/KV/DO integration and no environment/plaintext fallback.
+- Tests: LRV-001..009. PR #951 is Draft, stacked on PR #721; no main merge, production deployment, Cloudflare resource or secret change.
+- This is only a local storage primitive. OS keychain adapter, authenticated local session/host identity, SIWC OIDC+PKCE and ID-token validation, token refresh/revocation, Responses API/Vertex transport, authenticated AgentOS task bridge, replay protection, cancellation and real Provider acceptance remain OPEN. Do not mark Local Runtime, SIWC, Vertex ADC or overall G0 complete.
