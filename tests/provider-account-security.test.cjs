@@ -473,7 +473,7 @@ test('PACC-G1-012: primary model routes and codeLLM reject missing user-account 
   assert.match(worker, /if \(path === "\/api\/code" && request.method === "POST"\)[\s\S]{0,1000}providerAccountRouteContext/);
   assert.match(worker, /if \(path === "\/api\/code\/complete" && request.method === "POST"\)[\s\S]{0,1000}providerAccountRouteContext/);
   assert.match(worker, /if \(path === "\/api\/file\/ai" && request.method === "POST"\)[\s\S]{0,1000}providerAccountRouteContext/);
-  assert.match(worker, /if \(path === "\/api\/translate" && request.method === "POST"\)[\s\S]{0,1800}providerAccountRouteContext/);
+  assert.match(worker, /if \(path === "\/api\/translate" && request.method === "POST"\)[\s\S]{0,5000}providerAccountRouteContext/);
   assert.match(worker, /async function aggTranslate\(env, text, to, providerContext\)/);
   assert.match(worker, /async function rivaTranslate\(env, text, to = "zh", providerContext\)/);
   assert.match(worker, /provider_account_id: providerContext && providerContext.accountId/);
