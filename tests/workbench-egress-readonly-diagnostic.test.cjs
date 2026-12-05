@@ -11,6 +11,9 @@ test('EGRESS-012: Cloudflare egress verification is GET-only and cannot mutate a
   assert.match(workflow, /CLOUDFLARE_ACCOUNT_ID:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCOUNT_ID\s*\}\}/);
   assert.match(workflow, /permissions:\s*\n\s+contents:\s+read/);
   assert.match(workflow, /method="GET"/);
+  assert.match(workflow, /WORKER_NAME:\s*openmanus-gateway/);
+  assert.match(workflow, /worker != "openmanus-gateway"/);
+  assert.doesNotMatch(workflow, /inputs\.worker_name/);
   assert.doesNotMatch(workflow, /method\s*=\s*["'](?:POST|PUT|PATCH|DELETE)["']/i);
   assert.doesNotMatch(workflow, /curl\s+-X\s+(?:POST|PUT|PATCH|DELETE)|wrangler\s+deploy|wrangler\s+secret\s+put/i);
   assert.match(workflow, /workers\/scripts\/.*\/settings/);
