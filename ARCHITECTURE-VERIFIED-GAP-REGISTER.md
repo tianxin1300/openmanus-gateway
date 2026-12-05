@@ -259,3 +259,12 @@ PR #721 now has a server-side denial for Gemini CLI Google-account OAuth and for
 PR #721 now contains a tenth API-Key adapter for Cerebras Inference. Cerebras is an inference platform, not a distinct model-owning brand. Its official API uses Bearer API Key, `GET /v1/models`, `POST /v1/chat/completions`, and `max_completion_tokens`; current Gateway support is text chat/model discovery only. Function calling, streaming and multimodal payloads are not exposed by this adapter.
 
 Exact code/test SHA `d8113260b183fe43573f3938761bff5620e5b7d0`, Run [47577424628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47577424628): L1 915/915 PASS (PACC-G0-050/056/057/058/059 and PACC-UI-010), L2 NOT REQUIRED, L3 PASS, L4 SKIPPED, installation freeze SUCCESS. L3 cleaned disposable refs and left main SHA unchanged. No live Cerebras key/model request or Google OAuth/Vertex credential was used. PR #721 remains Draft; no main merge/deployment; overall G0 remains OPEN.
+
+
+### Z.ai / GLM Developer API — next direct model-brand candidate (2026-12-06)
+
+Z.ai's official Terms of Use (last updated 2026-04-14) and Additional Terms for API Services expressly permit developers to integrate the API into customer applications/downstream systems for End Users. This is a promising direct model-brand API route, separate from consumer Z.ai chat login and the GLM Coding Plan.
+
+However, the API Terms require the application developer to establish End User agreements and provide user management, monitoring/warnings/emergency response, accurate model disclosures and content safeguards. API keys must remain secret and server-side; model outputs must not be used to train/optimize competing models; high-risk decision-making is prohibited. GLM Coding Plan keys/endpoints are separate from Standard API Keys and restricted to coding scenarios.
+
+The official Standard API Quick Start documents `https://api.z.ai/api/paas/v4/chat/completions` with Bearer authentication. The published OpenAPI currently does not document a `GET /models` operation, while the existing ProviderAccount verifier expects model discovery. Therefore Z.ai remains a strong candidate but is not implemented yet: first design a no-surprise-billing verification/manual model selection strategy and confirm product-level End User agreement/monitoring obligations. Full source and status are in PR #721's `PROVIDER-AUTH-CAPABILITY-MATRIX.md`.

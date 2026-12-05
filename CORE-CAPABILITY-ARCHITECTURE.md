@@ -364,3 +364,12 @@ PR #721 code/test SHA `01ad177d764376d009bce61f8fe8329e9519a59a` adds pre-persis
 ### Cerebras Gateway capability boundary — 2026-12-06
 
 Cerebras is the tenth API-Key adapter but an inference platform, not a model-owning brand. The official adapter uses owner-scoped encrypted API Key, Bearer auth, model discovery and chat completions with `max_completion_tokens`. Current Gateway exposes text chat only; native function calling, streaming and multimodal inputs remain unsupported in this adapter. Exact code/test SHA `d8113260b183fe43573f3938761bff5620e5b7d0`, Run [47577424628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47577424628): L1 915/915 PASS, L3 PASS, L2 NOT REQUIRED, L4 SKIPPED. No live Cerebras account/model call is claimed.
+
+
+### Z.ai / GLM Developer API — next direct model-brand candidate (2026-12-06)
+
+Z.ai's official Terms of Use (last updated 2026-04-14) and Additional Terms for API Services expressly permit developers to integrate the API into customer applications/downstream systems for End Users. This is a promising direct model-brand API route, separate from consumer Z.ai chat login and the GLM Coding Plan.
+
+However, the API Terms require the application developer to establish End User agreements and provide user management, monitoring/warnings/emergency response, accurate model disclosures and content safeguards. API keys must remain secret and server-side; model outputs must not be used to train/optimize competing models; high-risk decision-making is prohibited. GLM Coding Plan keys/endpoints are separate from Standard API Keys and restricted to coding scenarios.
+
+The official Standard API Quick Start documents `https://api.z.ai/api/paas/v4/chat/completions` with Bearer authentication. The published OpenAPI currently does not document a `GET /models` operation, while the existing ProviderAccount verifier expects model discovery. Therefore Z.ai remains a strong candidate but is not implemented yet: first design a no-surprise-billing verification/manual model selection strategy and confirm product-level End User agreement/monitoring obligations. Full source and status are in PR #721's `PROVIDER-AUTH-CAPABILITY-MATRIX.md`.
