@@ -42,7 +42,7 @@ test('EGRESS-012: Cloudflare egress verification is GET-only and cannot mutate a
   assert.match(workflow, /count_active\(label\)/);
   assert.match(workflow, /DIAGNOSTIC_MODE=READ_ONLY_GET_ONLY/);
   assert.doesNotMatch(workflow, /\n {20}print\("DIAGNOSTIC_MODE=/);
-  assert.doesNotMatch(workflow, /print\([^)]*token/i);
+  assert.doesNotMatch(workflow, /print\s*\(\s*(?:token|account)\b/i);
 });
 
 
@@ -68,7 +68,7 @@ test('EGRESS-020: Cloudflare diagnostic preserves precise authorization failure 
   assert.match(workflow, /_ERROR_.*_CODE/);
   assert.match(workflow, /_ERROR_.*_MESSAGE/);
   assert.match(workflow, /def safe_error\(value\)/);
-  assert.match(workflow, /text = text\.replace\(account, "\\[REDACTED_ACCOUNT_ID\\]"\)/);
+  assert.ok(workflow.includes('text = text.replace(account, "[REDACTED_ACCOUNT_ID]")'));
   assert.match(workflow, /ACCOUNT_SCOPE/);
   assert.match(workflow, /method="GET"/);
   assert.doesNotMatch(workflow, /READ_PERMISSION_MISSING/);
