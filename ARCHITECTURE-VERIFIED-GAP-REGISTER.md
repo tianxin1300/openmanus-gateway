@@ -203,3 +203,16 @@ A first integrated code slice exists on `feat/provider-account-g0-20261206`; it 
 | G1 account audit | `providerAuditAppend/List`, account/model/task/agent event linkage | Partial; KV is not cryptographic/tamper-proof and Audit Core/UEAP integration remains open |
 
 The 2026-12-06 implementation branch has targeted normal/exception/cross-user/bypass tests. Mock provider responses do not prove live vendor credentials or production secrets. Do not mark any of these five overall architecture items accepted until the remaining work and exact-SHA evidence are closed.
+
+## Provider Account 双接入模式架构映射（2026-12-06）
+
+**目标架构已统一：官方账户授权与用户自有 API Key 并行接入，不是二选一。** 两者统一进入用户隔离 ProviderAccount / CredentialRef / Model Gateway，由 AgentOS 在账户实际授权、模型能力、额度和策略范围内调度。
+
+| 子项 | 当前可复用实现 | 当前缺口/状态 | 核销要求 |
+|---|---|---|---|
+| 用户自有 API Key | PR #721 的 API Key ProviderAccount、验证能力、生命周期与主要模型入口绑定切片 | 当前分支实现状态需以最新 SHA 和测试复核；不能扩大成全入口或真实 Provider 验收 | owner isolation、加密、verify/rotate/revoke、能力校验、无静默共享 Key fallback；Mock 与真实 Provider 证据分开 |
+| 官方账户授权 | 现有外部平台 OAuth 仅可作为协议实现经验，不能视为 AI Provider OAuth 已完成 | AI Provider 逐家官方授权支持矩阵、回调/设备授权适配器、state/PKCE、token lifecycle、scope 证据均未整体核销 | 每家 Provider 提供官方依据和独立适配/负向测试；不支持的方式标记 unsupported |
+| 双路径统一调度 | 现有 Model Gateway / AgentOS 设计基础 | auth_mode、grant source、CredentialRef、scope evidence、model capability、budget 和审计字段需形成统一契约 | 两种路径均进入同一 Gateway policy 与事件链；不得跨用户/租户回退 |
+| 内部与 Cron 模型入口 | 现有部分路径仍使用 Worker 环境级 Provider Key | 这些是历史服务主体路径，不等同用户 ProviderAccount；不得作为用户请求静默 fallback | 每个内部任务显式绑定服务主体与授权范围；用户任务迁移到 ProviderAccount 并独立验收 |
+
+本节不新增或重置任何既有审计分母；G0 仍 OPEN。完整对象、安全和验收规范见 [PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md](./PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md)。
