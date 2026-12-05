@@ -238,3 +238,8 @@ Official sources:
 ### Provider terms gate handoff — 2026-12-06
 
 The expanded PR #721 matrix now includes a terms gate for the next three API-documented candidates. Alibaba Cloud Model Studio/Qwen has a written-permission restriction on resale of the service/platform models; Cohere's located public Terms prohibit timesharing/service-bureau availability absent prior written permission and must be reconciled with any current enterprise/API Subscription Agreement; MiniMax terms restrict sublicensing/distribution and transfer of paid entitlements absent written consent. Keep shared hosted Gateway adapters disabled pending the applicable contract/permission decision. Do not start code implementation based only on API docs. Any local user-controlled runtime proposal must be separately assessed against the same provider terms.
+
+
+### Google Gemini guard evidence handoff (2026-12-06)
+
+PR #721 code/test SHA `01ad177d764376d009bce61f8fe8329e9519a59a`, Run [47576252627](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47576252627): L1 912/912 PASS (PACC-G0-050/056/057), L2 NOT REQUIRED, L3 PASS, L4 SKIPPED, installation freeze SUCCESS. Google Gemini CLI OAuth is explicitly denied; Vertex AI user ADC cannot be stored remotely pending Local Runtime. This does not constitute a real account/model integration or overall G0 acceptance. Current PR #721 has subsequent docs-only commits and remains Draft.
