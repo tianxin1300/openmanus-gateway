@@ -2368,3 +2368,11 @@ Branch `feat/provider-siwc-local-auth-20261206` is stacked on PR #953. It adds t
 - L3 verified GitHub branch/PR lifecycle and Workbench merge transaction, closed disposable PR #988 unmerged, removed temporary refs, verified CAS conflict protection, and confirmed main SHA unchanged.
 - Stale refs from rate-limited runs were cleaned; only the intentional installation-freeze branch remains.
 - Remaining acceptance: CLI/process lifecycle, AgentOS task bridge, Google ADC/Vertex local transport, installation and real-account/device acceptance. No main merge or production deployment.
+
+
+## Local Runtime CLI — current evidence
+
+- CLI commands: `init`, `accounts`, `login`, `models`, `responses`, `logout` in `provider-local-runtime/cli.cjs`.
+- Source/test SHA `3433460cd22e66c8163557181a9489e9327eacf7`, Run #47584690427: L1 57/57 PASS across five files; L2 NOT REQUIRED; L3 SKIPPED by impact analysis for this local-only CLI change; L4 SKIPPED; installation freeze SUCCESS.
+- Core SIWC local auth/model transport L3 is separately PASS on SHA `b53911d2f43328706e185fe9835b83fcf2e267a1` in Run #47584334193.
+- Remaining: background process supervision/unlock recovery, owner-bound AgentOS outbound task bridge, Google ADC/Vertex local transport, installation and real-account/device acceptance.
