@@ -305,3 +305,8 @@ This snapshot supersedes older branch-head references above; historical runs rem
 Z.ai Standard API Key is a documented general API credential; official Quick Start uses Bearer auth and `https://api.z.ai/api/paas/v4/chat/completions`. The current Terms of Use and Additional API Services Terms explicitly permit integration into customer applications/downstream systems for End Users, while requiring end-user agreements, user management, monitoring/warnings/emergency response, accurate model disclosures and content safeguards. API keys must remain secret and server-side. GLM Coding Plan keys/endpoints are separate from Standard API Keys and restricted to coding scenarios.
 
 The official OpenAPI currently does not document a `GET /models` operation, but ProviderAccount verification currently expects model-list discovery. Do not assume an undocumented endpoint or silently bill a user during verification. Z.ai is a strong next direct model-brand API candidate, but remains unimplemented pending a no-surprise-billing verification/manual model selection design and confirmation that product End User obligations are covered. Full source and status are in `PROVIDER-AUTH-CAPABILITY-MATRIX.md`.
+
+
+### Z.ai / GLM terms decision — 2026-12-06
+
+Z.ai Standard API terms allow downstream application integration for End Users but prohibit any employment for decision-making activities. Because this may cover AgentOS planner/executor/reviewer and tool-routing decisions, the provider remains disabled and unimplemented pending written clarification/authorization. No Z.ai adapter, model route, or UI is enabled. Official OpenAPI has no GET /models; a future chat-probe verification could incur charges and must be explicitly disclosed and consented to.
