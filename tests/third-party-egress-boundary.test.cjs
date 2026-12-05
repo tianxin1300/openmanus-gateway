@@ -41,7 +41,7 @@ test('EGRESS-002: URL reader fails closed when the controlled Gateway egress bin
 test('EGRESS-003: URL reader uses Gateway egress and rejects private redirect targets before a second request', async () => {
   let egressCalls = 0, globalCalls = 0;
   const readPage = loadReadPage({ fetch: async () => { globalCalls++; throw new Error('global fetch bypass'); } });
-  const env = { EGRESS: { fetch: async (_url, init) => {
+  const env = { EGRESS_ALLOWED_DOMAINS: "public.example.com", EGRESS: { resolve: async () => ["93.184.216.34"], fetch: async (_url, init) => {
     egressCalls++;
     assert.equal(init.redirect, 'manual');
     return { ok: false, status: 302, headers: { get: key => key === 'location' ? 'http://127.0.0.1/admin' : null }, text: async () => '' };
@@ -55,7 +55,7 @@ test('EGRESS-003: URL reader uses Gateway egress and rejects private redirect ta
 test('EGRESS-004: URL reader uses Gateway egress for successful public content', async () => {
   let egressCalls = 0, globalCalls = 0;
   const readPage = loadReadPage({ fetch: async () => { globalCalls++; throw new Error('global fetch bypass'); } });
-  const env = { EGRESS: { fetch: async (_url, init) => {
+  const env = { EGRESS_ALLOWED_DOMAINS: "public.example.com", EGRESS: { resolve: async () => ["93.184.216.34"], fetch: async (_url, init) => {
     egressCalls++;
     assert.equal(init.redirect, 'manual');
     const bytes = new TextEncoder().encode('public source text '.repeat(30));
@@ -150,7 +150,7 @@ test('EGRESS-018: actual Worker route uses EGRESS and rejects private redirect h
   try {
     const redirectResponse = await worker.fetch(request('https://public.example.com/redirect'), {
       KV: kv,
-      EGRESS: { fetch: async (url, init) => {
+      EGRESS: { resolve: async () => ["93.184.216.34"], fetch: async (url, init) => {
         egressCalls++;
         assert.equal(url, 'https://public.example.com/redirect');
         assert.equal(init.redirect, 'manual');
@@ -164,7 +164,7 @@ test('EGRESS-018: actual Worker route uses EGRESS and rejects private redirect h
 
     const publicResponse = await worker.fetch(request('https://public.example.com/article'), {
       KV: kv,
-      EGRESS: { fetch: async (_url, init) => {
+      EGRESS: { resolve: async () => ["93.184.216.34"], fetch: async (_url, init) => {
         egressCalls++;
         assert.equal(init.redirect, 'manual');
         return new Response('public source text '.repeat(30), { status: 200, headers: { 'Content-Type': 'text/plain' } });
@@ -193,14 +193,11 @@ test('EGRESS-007: the authenticated read route passes its Worker environment int
   assert.match(route, /readPage\(target, env\)/);
 });
 
-test('EGRESS-008: Wrangler binds EGRESS only to the user-approved default VPC network', () => {
+test('EGRESS-008: no default VPC binding is configured; Worker egress defaults to deny', () => {
   const wrangler = fs.readFileSync(path.join(__dirname, '..', 'wrangler.toml'), 'utf8');
-  const bindings = wrangler.split('[[vpc_networks]]').slice(1)
-    .filter(block => /^binding = "EGRESS"$/m.test(block));
-  assert.equal(bindings.length, 1);
-  assert.match(bindings[0], /^network_id = "cf1:network"$/m);
-  assert.match(bindings[0], /^remote = true$/m);
-  assert.match(wrangler, /TLS decryption remains pending user confirmation/);
+  assert.doesNotMatch(wrangler, /^binding = "EGRESS"$/m);
+  assert.doesNotMatch(wrangler, /network_id = "cf1:network"/);
+  assert.match(wrangler, /No network binding: Worker egress is fail-closed/);
 });
 
 
@@ -209,7 +206,7 @@ test('EGRESS-009: the shared egress adapter forces manual redirects even if a ca
   const sandbox = { Object, Error, URL, String, rpPrivate: host => host === 'localhost' || host === '127.0.0.1' };
   vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
   let received;
-  const result = await sandbox.invoke({ EGRESS: { fetch: async (_url, options) => { received = options; return 'ok'; } } },
+  const result = await sandbox.invoke({ EGRESS_ALLOWED_DOMAINS: "public.example.com", EGRESS: { resolve: async () => ["93.184.216.34"], fetch: async (_url, options) => { received = options; return 'ok'; } } },
     'https://public.example.com/path', { redirect: 'follow', method: 'GET' });
   assert.equal(result, 'ok');
   assert.equal(received.redirect, 'manual');
@@ -230,7 +227,7 @@ test('EGRESS-010: search evidence reader uses controlled egress and rejects priv
   };
   vm.runInNewContext(adapter + '\n' + worker.slice(start, end) + '\nglobalThis.read = codeSearchReadSource;', sandbox);
   const result = await sandbox.read('https://public.example.com/redirect', {
-    EGRESS: { fetch: async (_url, options) => {
+    EGRESS: { resolve: async () => ["93.184.216.34"], fetch: async (_url, options) => {
       egressCalls++;
       assert.equal(options.redirect, 'manual');
       return { status: 302, ok: false, headers: { get: key => key === 'location' ? 'http://127.0.0.1/private' : null } };
@@ -244,7 +241,7 @@ test('EGRESS-010: search evidence reader uses controlled egress and rejects priv
 test('EGRESS-011: WHATWG URL normalization exposes alternate IPv4 literals before the private-host guard', async () => {
   let egressCalls = 0;
   const readPage = loadReadPage();
-  const env = { EGRESS: { fetch: async () => { egressCalls++; throw new Error('private literal reached egress'); } } };
+  const env = { EGRESS_ALLOWED_DOMAINS: "public.example.com", EGRESS: { resolve: async () => ["93.184.216.34"], fetch: async () => { egressCalls++; throw new Error('private literal reached egress'); } } };
   for (const target of [
     'http://2130706433/admin',
     'http://0x7f000001/admin',
@@ -265,7 +262,7 @@ test('EGRESS-012: shared egress boundary rejects unsafe targets before invoking 
   };
   vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
   let egressCalls = 0;
-  const env = { EGRESS: { fetch: async () => { egressCalls++; return 'unexpected'; } } };
+  const env = { EGRESS_ALLOWED_DOMAINS: "public.example.com", EGRESS: { resolve: async () => ["93.184.216.34"], fetch: async () => { egressCalls++; return 'unexpected'; } } };
   for (const target of [
     'ftp://public.example/file',
     'https://user:pass@public.example/private',
@@ -288,7 +285,7 @@ test('EGRESS-013: shared egress adapter rejects credential headers in tuple-arra
   const sandbox = { Object, Error, URL, String, Array, rpPrivate: () => false };
   vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
   let egressCalls = 0, received;
-  const env = { EGRESS: { fetch: async (_url, options) => { egressCalls++; received = options; return 'ok'; } } };
+  const env = { EGRESS_ALLOWED_DOMAINS: "public.example.com", EGRESS: { resolve: async () => ["93.184.216.34"], fetch: async (_url, options) => { egressCalls++; received = options; return 'ok'; } } };
   for (const headers of [
     [['Authorization', 'Bearer secret']],
     [['Proxy-Authorization', 'Basic secret']],
