@@ -11,7 +11,7 @@ assert.ok(start >= 0 && end > start, 'ProviderAccount settings renderer exists b
 const source = frontend.slice(start, end);
 
 test('PACC-UI-001: ProviderAccount creation is explicit API-key only and never persists the secret in browser storage', () => {
-  assert.match(source, /当前应用仅实现官方 API Key/);
+  assert.match(source, /当前仅实现官方 API Key/);
   assert.match(source, /Google Gemini OAuth 已有官方流程但尚未接入/);
   assert.match(source, /订阅登录不等于 API 授权/);
   assert.match(source, /apiKeyInput\.type = "password"/);
