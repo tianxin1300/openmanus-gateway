@@ -224,3 +224,9 @@ The post-chat capability promotion bypass found during G0 second-batch work is n
 Evidence: code SHA `b31073df791de3ad0d73292dc52bfe585d575d93`; PACC-G0-042–049 PASS; Run [47569847422](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47569847422), L1 903/903 PASS, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED.
 
 This is a partial G0 gap closure only. L1 uses a mocked DO namespace/in-memory KV; no deployed DO runtime, real Provider credentials, OAuth/official-account authorization or L4 device evidence was produced. Do not mark the entire G0 row complete or change any unrelated audit denominator. The Workbench tool-policy audit remains separately OPEN.
+
+## 2026-12-06 — Provider auth capability discovery
+
+The Worker now exposes per-Provider auth capability metadata and rejects explicitly requested but unimplemented auth modes. The official-source matrix distinguishes Google Gemini's documented OAuth authorization-code flow (not yet implemented), OpenAI API WIF / Codex workspace WIF, Anthropic service-account WIF / App Attest, and prohibited third-party Claude.ai credential/session reuse. Other Provider OAuth modes remain unverified and disabled.
+
+Evidence: PACC-G0-050/051 PASS; code/test SHA `a91bd9277a8f04a7ce0c15516805d693bca74cd1`; Run [47570846792](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47570846792), L1 905/905 PASS, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED. The registry does not implement any OAuth flow and does not close the official-account authorization gap. See [PROVIDER-AUTH-CAPABILITY-MATRIX.md](./PROVIDER-AUTH-CAPABILITY-MATRIX.md).

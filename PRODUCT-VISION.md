@@ -363,3 +363,7 @@ main 的 codeLLM()/fsLLMMsgs() 使用 Worker 环境级供应商 Key 和 provider
 ## Provider account ingress: two parallel paths (2026-12-06)
 
 The product supports both user-authorized Provider accounts and user-owned official API Keys. They are parallel ways to connect a user's own Provider access, not mutually exclusive product generations. Both flow through the same owner-isolated ProviderAccount and Model Gateway, while AgentOS decides which authorized models/agents collaborate. Provider-specific OAuth/native account authorization is enabled only where the Provider officially documents and permits it; API Key remains a first-class supported path. Current implementation status and boundaries are tracked in [PROVIDER-ACCOUNT-G0-IMPLEMENTATION.md](./PROVIDER-ACCOUNT-G0-IMPLEMENTATION.md); the canonical contract is [PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md](./PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md).
+
+## Provider auth modes are provider-specific (2026-12-06)
+
+Both official account authorization and user-owned API Key remain parallel product-level ingress modes, but each Provider exposes different official mechanisms. Do not promise universal OAuth: Google Gemini Developer API has a documented user OAuth flow; OpenAI API and Anthropic offer distinct workload/service-account identity paths, and Anthropic restricts third-party Claude.ai subscription credential/session reuse. The current app implements API Key only; official auth adapters are still being built per Provider. See [PROVIDER-AUTH-CAPABILITY-MATRIX.md](./PROVIDER-AUTH-CAPABILITY-MATRIX.md).

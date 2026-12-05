@@ -246,3 +246,11 @@ Read `PROVIDER-ACCOUNT-G0-IMPLEMENTATION.md` for exact implemented behavior and 
 **证据**：代码 SHA `b31073df791de3ad0d73292dc52bfe585d575d93`；Run [47569847422](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47569847422)：L1 903/903 PASS，L2 NOT REQUIRED，L3 PASS，L4 SKIPPED。
 
 **限制与下一步**：Mock DO + 内存 KV 不等于真实 Cloudflare DO/KV runtime；真实 Provider 凭据、官方账户授权适配器、真实刷新/撤销、L4 iOS/iPad 验收仍 OPEN。PR #721 保持 Draft，不合并、不部署、不改真实 Cloudflare 资源。Workbench 第三项工具策略审计独立 OPEN。
+
+## 2026-12-06 — Provider auth capability matrix handoff
+
+Added `PROVIDER-AUTH-CAPABILITY-MATRIX.md` and a runtime `auth_capabilities` discovery field. The create endpoint now rejects explicitly requested auth modes that are not implemented instead of silently falling through to API Key. PACC-G0-050/051 pass.
+
+Important next implementation boundary: Google Gemini Developer API has a documented OAuth authorization-code user flow and is the first verified candidate for a Provider-specific OAuth adapter; it requires Google Cloud project/API enablement, OAuth consent/client configuration, project permission/quota/billing, offline refresh and secure token lifecycle. The official quickstart is testing-oriented; production must follow Google's standard web-server OAuth guidance. OpenAI API WIF and Anthropic WIF are service-account/workload identities, not general consumer-account OAuth. Anthropic Claude.ai subscription credentials/session tokens must not be collected or intermediated by a third-party app. Other providers remain API-Key-only until their official methods are verified.
+
+Evidence: code/test SHA `a91bd9277a8f04a7ce0c15516805d693bca74cd1`; Run [47570846792](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47570846792): L1 905/905 PASS, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED. OAuth adapters and real Provider acceptance remain OPEN. PR #721 remains Draft; no merge/deploy/real Cloudflare mutation.

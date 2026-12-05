@@ -98,3 +98,9 @@ Regression evidence on code SHA `b31073df791de3ad0d73292dc52bfe585d575d93`:
 - GitHub Actions Run [47569847422](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47569847422): L1 903/903 PASS; L2 NOT REQUIRED; L3 PASS; L4 SKIPPED.
 
 **Evidence limits:** DO namespace behavior in L1 is exercised with a mocked in-memory namespace, not a deployed Cloudflare Durable Object or production KV. L3 validates GitHub lifecycle and Workbench merge APIs, not real Provider credentials or Cloudflare DO runtime. This does not establish a cross-KV atomic transaction; rollback failures remain explicit error states. No production deployment or real Cloudflare resource mutation was performed. G0 remains OPEN for real Provider credential flows, official-account/OAuth adapters, runtime integration and L4 device acceptance.
+
+## 4.1 Provider-specific auth support matrix
+
+Do not assume OAuth is available for every Provider or that every documented identity flow is an end-user OAuth login. The current source-checked matrix is maintained in [PROVIDER-AUTH-CAPABILITY-MATRIX.md](./PROVIDER-AUTH-CAPABILITY-MATRIX.md). The current Worker exposes the non-secret capability registry through `GET /api/provider-accounts`; only `api_key` is implemented in this code slice. Google Gemini OAuth is officially documented but not yet implemented; OpenAI API WIF and Anthropic WIF are service-account/workload identity paths, not generic consumer subscription login. Anthropic Claude.ai credential/session reuse is prohibited for third-party apps.
+
+The matrix is a discovery contract, not implementation acceptance. Every new auth mode must have its own protocol adapter, token lifecycle, scope/permission evidence, negative tests and real Provider acceptance before it can be enabled.

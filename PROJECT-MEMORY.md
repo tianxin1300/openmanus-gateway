@@ -469,3 +469,11 @@ Orchestrator 必须在同一用户授权账户集合内选择和回退，保留�
 证据：PACC-G0-042–049 PASS；代码 SHA `b31073df791de3ad0d73292dc52bfe585d575d93`；Actions Run [47569847422](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47569847422)，L1 903/903 PASS，L2 NOT REQUIRED，L3 PASS，L4 SKIPPED。此前失败均已看日志定位并修复，不复用旧红叉作为通过证据。
 
 限制：L1 DO 是 mock namespace + 内存 KV，不是真实 Cloudflare DO/KV 运行时；L3 是 GitHub/Workbench E2E，不是真实 Provider 联调；没有生产部署、真实 Cloudflare 资源变更或 L4 真机验收。整体 G0 仍 OPEN；双接入终态仍为官方账户授权与用户自有 API Key 并行，官方 OAuth/原生授权适配器仍未完成。
+
+## Provider auth modes — source-checked status (2026-12-06)
+
+Provider authentication must be capability-driven, not a universal OAuth assumption. The Worker now returns a non-secret per-Provider `auth_capabilities` registry; create requests explicitly specifying an unimplemented `auth_mode` fail with `AUTH_MODE_NOT_IMPLEMENTED` rather than silently becoming API-Key accounts. PACC-G0-050/051 pass.
+
+Source-checked facts: Google Gemini Developer API has an official OAuth authorization-code path, but it is not implemented in this code slice and is project/API authorization rather than a Google AI Studio subscription entitlement. OpenAI API WIF maps to a project service account; Codex WIF is a separate managed ChatGPT workspace path. Anthropic WIF maps to an organization service account; third-party Claude.ai login/session collection or intermediation is prohibited. Other Provider OAuth modes remain disabled until their official support is verified. Full matrix: [PROVIDER-AUTH-CAPABILITY-MATRIX.md](./PROVIDER-AUTH-CAPABILITY-MATRIX.md).
+
+Evidence: code/test SHA `a91bd9277a8f04a7ce0c15516805d693bca74cd1`; Run [47570846792](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47570846792), L1 905/905 PASS, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED. No OAuth flow or live Provider credential was exercised; G0 remains OPEN.

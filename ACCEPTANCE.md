@@ -2149,3 +2149,12 @@ Not accepted yet: provider OAuth/refresh/provider-side revocation, provider scop
 - Historical failure triage: six L1 failures on the documentation-sync SHA were traced to stale test fixtures and VM source extraction; a subsequent five-failure run exposed missing coordinator fixtures and a DO operation allowlist omission; the final remaining failure was a missing fallback fixture binding. All were corrected and the final exact-SHA L1 run passed.
 - Evidence boundary: L1 uses a mocked DO namespace and in-memory KV. L3 does not exercise Cloudflare DO runtime or Provider credentials. No production deployment, real Cloudflare resource mutation, real Provider credential login, or iOS/iPad L4 validation occurred.
 - Status: this closes only the identified chat-capability write bypass and its regression scope. It does not close overall G0, OAuth/official-account authorization, real Provider integration, or the independent Workbench tool-policy audit.
+
+## 2026-12-06 — Provider auth capability discovery (partial G0 evidence)
+
+- Added the non-secret `auth_capabilities` registry to `GET /api/provider-accounts`.
+- Explicitly reject a create request that specifies an unimplemented auth mode; `auth_mode=google_oauth` now returns `AUTH_MODE_NOT_IMPLEMENTED` instead of silently creating an API-Key account.
+- PACC-G0-050/051 PASS.
+- Exact code/test SHA: `a91bd9277a8f04a7ce0c15516805d693bca74cd1`; Actions Run [47570846792](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47570846792): L1 905/905 PASS, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED.
+- The provider matrix is research/discovery only. Google Gemini OAuth is documented but not implemented; OpenAI API WIF and Anthropic WIF are service-account paths not implemented here; Anthropic Claude.ai third-party credential/session reuse is prohibited. Other provider OAuth modes remain disabled until official support is verified.
+- No OAuth credential was issued or stored; no live Provider credentials or Cloudflare resources were used. Overall G0 remains OPEN.
