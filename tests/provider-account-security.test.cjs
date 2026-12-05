@@ -743,3 +743,28 @@ test('PACC-G0-035: multimodal service bindings reject model/provider capability 
   assert.equal(api.providerServiceModelAllowed('audio_transcription', 'openai', 'gpt-transcribe'), true);
   assert.equal(api.providerServiceModelAllowed('audio_transcription', 'openai', 'whisper-large-v3'), false);
 });
+
+
+test('PACC-G0-036: multimodal service-binding API enforces provider-specific model capabilities before persisting bindings', async () => {
+  const api = load(), KV = makeKv(), env = envFor(KV);
+  const createVerified = async (provider, models) => {
+    const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider, api_key: 'sk-test-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+    const id = created.body.account.account_id;
+    const raw = JSON.parse(KV.values.get(api.providerAccountPrefix('user-a') + id));
+    raw.status = 'verified'; raw.verification_status = 'verified'; raw.auth_grant.status = 'active'; raw.verified_models = models;
+    await KV.put(api.providerAccountPrefix('user-a') + id, JSON.stringify(raw));
+    return id;
+  };
+  const openaiId = await createVerified('openai', ['gpt-image-2.5-sunburst', 'gpt-transcribe', 'gpt-4o']);
+  const invalidImage = await data(await api.providerServiceBindingEndpoint(req('/api/provider-account-bindings/image_generation', 'PUT', 'token-a', { provider_account_id: openaiId, provider_model: 'gpt-4o' }), env, new URL('https://worker.test/api/provider-account-bindings/image_generation')));
+  assert.equal(invalidImage.status, 403);
+  assert.equal(invalidImage.body.code, 'SERVICE_MODEL_CAPABILITY_UNSUPPORTED');
+  const validImage = await data(await api.providerServiceBindingEndpoint(req('/api/provider-account-bindings/image_generation', 'PUT', 'token-a', { provider_account_id: openaiId, provider_model: 'gpt-image-2.5-sunburst' }), env, new URL('https://worker.test/api/provider-account-bindings/image_generation')));
+  assert.equal(validImage.status, 200);
+  const groqId = await createVerified('groq', ['whisper-large-v3-turbo', 'llama-3.3-70b-versatile']);
+  const invalidAudio = await data(await api.providerServiceBindingEndpoint(req('/api/provider-account-bindings/audio_transcription', 'PUT', 'token-a', { provider_account_id: groqId, provider_model: 'llama-3.3-70b-versatile' }), env, new URL('https://worker.test/api/provider-account-bindings/audio_transcription')));
+  assert.equal(invalidAudio.status, 403);
+  assert.equal(invalidAudio.body.code, 'SERVICE_MODEL_CAPABILITY_UNSUPPORTED');
+  const validAudio = await data(await api.providerServiceBindingEndpoint(req('/api/provider-account-bindings/audio_transcription', 'PUT', 'token-a', { provider_account_id: groqId, provider_model: 'whisper-large-v3-turbo' }), env, new URL('https://worker.test/api/provider-account-bindings/audio_transcription')));
+  assert.equal(validAudio.status, 200);
+});
