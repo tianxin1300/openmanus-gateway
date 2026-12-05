@@ -3810,7 +3810,9 @@ async function userFromReq(request, env, url, bodyToken) {
   if (m && m[1] && env.AGENT_TOOL_KEY && env.AGENT_USER && AG_RE.test(url.pathname) && sameStr(m[1], String(env.AGENT_TOOL_KEY))) return String(env.AGENT_USER);   // v90：Dify / n8n 的服务密钥，只放行 AG_RE 里的路径
   const bearer = m && m[1];
   if (bearer && bearer.startsWith("omcron_")) {
-    if (request.method !== "POST" || url.pathname !== "/v1/chat/completions") return null;
+    const allowedChat = request.method === "POST" && url.pathname === "/v1/chat/completions";
+    const allowedBindingRead = request.method === "GET" && url.pathname === "/api/provider-account-bindings/cron_issue_agent";
+    if (!allowedChat && !allowedBindingRead) return null;
     const hash = await sha256Hex(bearer);
     return await env.KV.get("automation_token:" + hash);
   }
@@ -3931,7 +3933,7 @@ async function providerAccountRouteContext(request, env, url, body) {
   return { ok: true, user, account: loaded.account, accountId };
 }
 
-const PROVIDER_SERVICE_BINDINGS = new Set(["feishu_agent", "dify_agent", "connector_agent", "cron_issue_agent"]);
+const PROVIDER_SERVICE_BINDINGS = new Set(["feishu_agent", "cron_issue_agent"]);
 const providerServiceBindingKey = (user, service) => "provider-service-binding:v1:" + encodeURIComponent(String(user)) + ":" + service;
 async function providerServiceBindingLoad(env, user, service) {
   if (!user || !PROVIDER_SERVICE_BINDINGS.has(String(service || ""))) return { ok: false, code: "SERVICE_BINDING_INVALID" };
