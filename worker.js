@@ -3882,7 +3882,7 @@ async function providerCredentialOpen(env, context, sealed) {
 const providerAccountPrefix = user => "provider-account:v1:" + encodeURIComponent(String(user)) + ":";
 const providerCredentialStorageKey = (user, accountId) => "provider-credential:v1:" + encodeURIComponent(String(user)) + ":" + accountId;
 function providerAccountView(record) {
-  return { account_id: record.account_id, provider: record.provider, display_name: record.display_name, auth_mode: record.auth_mode, credential_ref: record.credential_ref, auth_grant: record.auth_grant, status: record.status, created_at: record.created_at, updated_at: record.updated_at };
+  return { account_id: record.account_id, provider: record.provider, display_name: record.display_name, auth_mode: record.auth_mode, credential_ref: record.credential_ref, auth_grant: record.auth_grant, status: record.status, verification_status: record.verification_status || "not_verified", created_at: record.created_at, updated_at: record.updated_at };
 }
 async function providerAccountAuthUser(request, env, url) {
   if (!/^Bearer\s+\S+$/.test(String(request.headers.get("Authorization") || ""))) return null;
@@ -3908,12 +3908,24 @@ async function providerAccountList(env, user) {
   } while (cursor);
   return rows.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
 }
+async function providerCredentialLoad(env, user, accountId) {
+  if (!PROVIDER_ACCOUNT_ID_RE.test(String(accountId || ""))) return { ok: false, code: "ACCOUNT_NOT_FOUND" };
+  try {
+    const raw = await env.KV.get(providerAccountPrefix(user) + accountId, "json");
+    const record = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (!record || record.status !== "verified" || record.verification_status !== "verified" || !record.auth_grant || record.auth_grant.status !== "active") return { ok: false, code: "ACCOUNT_NOT_VERIFIED_OR_REVOKED" };
+    const sealed = await env.KV.get(providerCredentialStorageKey(user, accountId));
+    if (!sealed) return { ok: false, code: "CREDENTIAL_MISSING" };
+    const credential = await providerCredentialOpen(env, { user, account_id: accountId, provider: record.provider }, sealed);
+    return { ok: true, account: providerAccountView(record), credential };
+  } catch { return { ok: false, code: "CREDENTIAL_UNAVAILABLE" }; }
+}
 async function providerAccountsEndpoint(request, env, url) {
   const user = await providerAccountAuthUser(request, env, url);
   if (!user) return json({ ok: false, code: "AUTH_REQUIRED", msg: "需要有效的登录 Bearer Token" }, 401);
   if (!env.KV) return json({ ok: false, code: "STORAGE_UNAVAILABLE", msg: "账户存储当前不可用" }, 503);
   if (request.method === "GET" && url.pathname === "/api/provider-accounts") {
-    try { return json({ ok: true, providers: [...PROVIDER_ACCOUNT_PROVIDERS], accounts: await providerAccountList(env, user) }); }
+    try { return json({ ok: true, credential_mode: "user_supplied_api_key", provider_validation: "not_performed", providers: [...PROVIDER_ACCOUNT_PROVIDERS], accounts: await providerAccountList(env, user) }); }
     catch { return json({ ok: false, code: "ACCOUNT_READ_FAILED", msg: "账户列表读取失败，未返回不完整结果" }, 503); }
   }
   if (request.method === "POST" && url.pathname === "/api/provider-accounts") {
@@ -3933,7 +3945,7 @@ async function providerAccountsEndpoint(request, env, url) {
     let sealed;
     try { sealed = await providerCredentialSeal(env, context, apiKey); }
     catch { return json({ ok: false, code: "CREDENTIAL_ENCRYPTION_UNAVAILABLE", msg: "凭据加密配置不可用；未保存账户或密钥" }, 503); }
-    const record = { account_id: accountId, provider, display_name: displayName || provider, auth_mode: "api_key", credential_ref: credentialRef, auth_grant: { kind: "user_supplied_api_key", status: "active", granted_at: now, revoked_at: null }, status: "active", created_at: now, updated_at: now };
+    const record = { account_id: accountId, provider, display_name: displayName || provider, auth_mode: "api_key", credential_ref: credentialRef, auth_grant: { kind: "user_supplied_api_key", status: "registered", granted_at: now, revoked_at: null }, status: "unverified", verification_status: "not_verified", created_at: now, updated_at: now };
     try {
       await env.KV.put(providerCredentialStorageKey(user, accountId), sealed);
       await env.KV.put(providerAccountPrefix(user) + accountId, JSON.stringify(record));
