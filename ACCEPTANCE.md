@@ -2264,3 +2264,14 @@ Run [47576877803](https://github.com/tianxin1300/openmanus-gateway/actions/runs/
 The UI copy also now accurately explains that Gemini CLI Google-account OAuth cannot be reused by third-party tools and Vertex user ADC must remain in Local Runtime. The cross-user authorization behavior was not weakened.
 
 **Corrected verification:** code/test SHA `d8113260b183fe43573f3938761bff5620e5b7d0`, Run [47577424628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47577424628), L1 915/915 PASS and L3 PASS. The subsequent latest PR docs HEAD `57641184561232d63181abf806f8c5fb1086ab29` was also tested by Run [47578459033](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47578459033), L1 915/915 PASS and L3 PASS. No code change was made to weaken the security checks.
+
+
+## Z.ai / GLM AgentOS terms gate — not accepted (2026-12-06)
+
+The official Z.ai Additional Terms for API Services expressly permit downstream applications for End Users, but also prohibit **any employment of Z.ai for decision-making activities**, in addition to the separately enumerated high-risk decision restrictions. This broad wording may conflict with AgentOS planning, tool selection, orchestration, executor direction and reviewer verdicts. The integration grant does not clearly override the use restriction.
+
+- Z.ai remains disabled and unimplemented in ProviderAccount/Gateway and AI Team.
+- Do not enable until written clarification/authorization explicitly covers these agentic uses.
+- The official OpenAPI has no documented GET /models operation; a future chat-probe verification may incur charges and must require clear disclosure and explicit user confirmation.
+- Coding Plan credentials/endpoints are separate and are not the Standard API Key path.
+- Source: https://chat.z.ai/legal-agreement/terms-of-service (Terms last updated 2026-04-14, Additional Terms §1(f)(iv)); https://docs.z.ai/openapi.json.
