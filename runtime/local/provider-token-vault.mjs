@@ -88,11 +88,27 @@ async function readSafeFile(file) {
 }
 
 export class LocalProviderTokenVault {
-  constructor({ directory, keyProvider }) {
+  constructor({ directory, keyProvider, resolveOwner }) {
     if (typeof directory !== "string" || !directory.trim()) throw invalid("VAULT_DIRECTORY_REQUIRED");
     if (typeof keyProvider !== "function") throw invalid("VAULT_KEY_PROVIDER_REQUIRED");
+    if (typeof resolveOwner !== "function") throw invalid("VAULT_OWNER_RESOLVER_REQUIRED");
     this.directory = path.resolve(directory);
     this.keyProvider = keyProvider;
+    this.resolveOwner = resolveOwner;
+  }
+
+  async #resolveOwner(principal) {
+    let ownerId;
+    try { ownerId = await this.resolveOwner(principal); }
+    catch { throw invalid("VAULT_PRINCIPAL_UNAUTHORIZED"); }
+    if (typeof ownerId !== "string" || !ID_RE.test(ownerId)) throw invalid("VAULT_PRINCIPAL_UNAUTHORIZED");
+    return ownerId;
+  }
+
+  #rejectCallerOwner(input) {
+    if (input && Object.prototype.hasOwnProperty.call(input, "ownerId")) {
+      throw invalid("VAULT_OWNER_FIELD_FORBIDDEN");
+    }
   }
 
   async #key(keyVersion) {
@@ -109,7 +125,10 @@ export class LocalProviderTokenVault {
     return path.join(this.directory, recordId(ownerId, provider, grantId) + ".vault");
   }
 
-  async put({ ownerId, provider, grantId, tokens }) {
+  async put(input) {
+    this.#rejectCallerOwner(input);
+    const { principal, provider, grantId, tokens } = input || {};
+    const ownerId = await this.#resolveOwner(principal);
     validateContext(ownerId, provider, grantId);
     validateTokens(tokens);
     await ensurePrivateDirectory(this.directory);
@@ -162,7 +181,10 @@ export class LocalProviderTokenVault {
     }
   }
 
-  async get({ ownerId, provider, grantId }) {
+  async get(input) {
+    this.#rejectCallerOwner(input);
+    const { principal, provider, grantId } = input || {};
+    const ownerId = await this.#resolveOwner(principal);
     validateContext(ownerId, provider, grantId);
     await ensurePrivateDirectory(this.directory);
     const bytes = await readSafeFile(this.#file(ownerId, provider, grantId));
@@ -200,7 +222,10 @@ export class LocalProviderTokenVault {
     }
   }
 
-  async delete({ ownerId, provider, grantId }) {
+  async delete(input) {
+    this.#rejectCallerOwner(input);
+    const { principal, provider, grantId } = input || {};
+    const ownerId = await this.#resolveOwner(principal);
     validateContext(ownerId, provider, grantId);
     await ensurePrivateDirectory(this.directory);
     const file = this.#file(ownerId, provider, grantId);
