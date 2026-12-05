@@ -572,6 +572,6 @@ test('PACC-G0-025: Feishu and Cron Issue Agent resolve only explicit service bin
   const agent = fs.readFileSync(path.join(__dirname, '..', '.github', 'scripts', 'issue-agent.mjs'), 'utf8');
   assert.match(agent, /api\/provider-account-bindings\/cron_issue_agent/);
   assert.match(agent, /provider_account_id: binding\.provider_account_id/);
-  assert.match(agent, /provider_model: binding\.provider_model/);
+  assert.match(agent, /model: binding\.provider_model/);
   assert.doesNotMatch(agent, /provider: "OpenRouter"/);
 });
