@@ -1767,6 +1767,8 @@ test('FSP-057: legacy resource claims default-deny and only an exact unique curr
   tool.name = 'read_drive_file'; tool.params = 'file_token: token; type: type';
   cx.resourceRefs = [{ kind: 'drive_file', token: 'candidate-1', type: 'docx', name: 'Budget Plan.docx', selected: false }];
   assert.equal(check(tool, { file_token: 'candidate-1', type: 'docx' }, cx).reason, 'drive_resource_not_selected_in_task');
+  cx.userText = 'Please read candidate-10';
+  assert.equal(check(tool, { file_token: 'candidate-1', type: 'docx' }, cx).reason, 'drive_resource_not_selected_in_task', 'a longer token sharing the prefix must not select this resource');
   cx.userText = 'Please read Budget Plan.docx';
   assert.equal(check(tool, { file_token: 'candidate-1', type: 'docx' }, cx).ok, true, 'exact unique name in the current user message selects the server-returned candidate');
   cx.resourceRefs.push({ kind: 'drive_file', token: 'candidate-2', type: 'docx', name: 'Budget Plan.docx', selected: false });
