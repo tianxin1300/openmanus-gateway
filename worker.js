@@ -9495,7 +9495,8 @@ function fsResourceUserSelected(cx, ref) {
       tokenAt = text.indexOf(token, tokenAt + 1);
     }
   }
-  if (ref.kind === "bitable_table" && /(?:全部|所有)(?:的)?(?:多维表格|数据表|表格|表)|\ball\b/i.test(text)) return true;
+  if (ref.kind === "bitable_table" && /(?:^|\s)all(?:_\d+)?(?:\s+(?:tables?|bitable\s+tables?))?(?:$|[，,。.!?])/i.test(text)) return true;
+  if (ref.kind === "bitable_table" && /(?:全部|所有|整个)(?:的)?(?:多维表格|数据表|表格|表)/.test(text)) return true;
   const name = String(ref.name || "").trim().toLowerCase();
   if (name.length < 2 || !text.includes(name)) return false;
   const refs = Array.isArray(cx && cx.resourceRefs) ? cx.resourceRefs : [];
@@ -9551,7 +9552,7 @@ async function fsToolRun(cx, tool, args) {
 function fsPickMany(list, spec) {      // tables 参数：缺省 / "all" / "all_8" / 全部 / 表名 / 组名 / 数组 → { tables } 或 { err }
   if (!list.length) return { err: "多维表格没读到：FEISHU_BITABLE_TABLES 没配置，或里面没有一条格式对的（Worker 日志 [tables] 里有逐条原因）" };      // v99w
   const arr = (Array.isArray(spec) ? spec : String(spec == null ? "" : spec).split(/[,，、;；]+/)).map((x) => String(x).trim()).filter(Boolean);
-  if (!arr.length || arr.some((x) => /^all/i.test(x) || /^(全部|所有|整个)/.test(x))) return { tables: list };
+  if (!arr.length || arr.some((x) => /^(?:all|all_\d+)$/i.test(x) || /^(?:全部|所有|整个)(?:的)?(?:多维表格|数据表|表格|表)?$/.test(x))) return { tables: list };
   const out = [], bad = [];
   for (const x of arr) { const pk = fsPickTables(list, x); if (!pk) bad.push(x); else for (const t of pk.tables) if (!out.includes(t)) out.push(t); }
   if (bad.length) return { err: "没有这个表：" + bad.join("、") + "。现有的表：" + list.map((x) => x.name).join("、") };
