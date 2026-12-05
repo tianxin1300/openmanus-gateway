@@ -1,6 +1,6 @@
 # OpenAI Sign in with ChatGPT — Local Runtime authentication
 
-> Status: **Local SIWC authorization, verified token exchange, serialized refresh rotation, session revocation/sign-out, model listing and Responses SSE invocation implemented; exact-head validation pending.**
+> Status: **Local SIWC authorization, verified token exchange, serialized refresh rotation, session revocation/sign-out, model listing and Responses SSE invocation implemented; exact-head mocked validation passed. Full Local Runtime acceptance remains OPEN.**
 > Branch: `feat/provider-siwc-local-auth-20261206`, stacked on PR #953.
 > This implementation runs only in a user-controlled local Node.js runtime. It does not expose a cloud OAuth callback or send credentials to the Worker.
 
@@ -66,3 +66,17 @@ OpenAI documentation:
 - https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations
 
 Do not interpret this implementation as approval for a paid or remotely hosted SaaS integration. The token and inference path remains user-controlled and local until applicable approval/terms are separately established.
+
+
+## Inference, lifecycle and exact-head regression coverage
+
+`tests/provider-local-runtime-siwc-inference.test.cjs` covers SIWC-INFER-001..015: verified refresh-token rotation; concurrent refresh de-duplication; invalid-grant without alternate-provider fallback; identity-only denial; account-scoped visible-model discovery; Responses request allowlist with `store:false`/`stream:true`; successful SSE completion; unsupported-field rejection before network; failed/incomplete stream handling; provider HTTP/request-ID preservation; confirmed revocation; bounded 5xx retry; local sign-out when remote revocation is unavailable; and cross-process refresh/reload of rotated tokens.
+
+`tests/provider-local-runtime-vault.test.cjs` covers PLR-VAULT-009..016: immutable SIWC identity, verified scope reauthorization, token clearing with retained account mapping, cross-instance same-account lock, different-account no-lost-update, stale same-host lock recovery and foreign-host lock denial, same-instance async mutation serialization, and write-lock/missing-file fail-closed behavior.
+
+### Exact-head validation — 2026-12-06
+
+- PR #978 validated code/test tree SHA: `7220444160500fe28d5572e2eb9626f5d0ebe1af`.
+- [Actions Run 47583834248](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47583834248): overall SUCCESS; L1 **49/49 PASS**, 0 failures; L2 NOT REQUIRED; L3/L4 SKIPPED by impact selection; installation-freeze SUCCESS.
+- Tests use generated signing keys and mocked provider/identity endpoints. No real account, real user token, live model request, Worker/KV/DO credential persistence, or production deployment was used.
+- The Local Runtime remains incomplete until CLI/process lifecycle, authenticated local control plane/pairing, outbound AgentOS task bridge, server-authoritative owner/task/project/grant binding, Vertex ADC transport, installation/supervision and real-device/real-account acceptance are implemented and verified.
