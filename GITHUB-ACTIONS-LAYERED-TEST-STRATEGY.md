@@ -91,9 +91,29 @@ PR #431 本轮已定位到该类根因：test-project.yml 的 L2_NOT_REQUIRED �
 - PR #431 最终 SHA c8af12f2bf08a3f688b6e3a8e66e1656443dbda0 的 Run 47380737283 全部适用层级通过：L1/L2 PASS、L3 PASS、L4 按变更范围 SKIPPED；Build 未执行。PR #431 已合并，merge commit 736ba97b33f962ff1d9cafa81278e0626d8eb853。
 - PR #435 文档认知同步在最新 main 基线上由 Run 47381555179 验证：L1/L2 PASS、L3 PASS、L4 按纯文档变更范围 SKIPPED；该次 workflow 不含 Build。PR #435 已合并，merge commit ac7bea979fcad622737719603011524b4c313d4a。
 - PR #435 初次创建时，旧 main 版 test-project.yml 自动触发 Run 47379646458，其中执行了 npm run build。这是本轮误触发，不代表 Build 恢复授权；之后已合并 PR #431，当前 main 的 test-project.yml 已核实不包含 npm run build。后续禁止复用旧 workflow 或再次触发 Build。
-- PR #399 最新代码测试 SHA 1bb79749be402d4cab17a512ac4256078f405dce 的 Run 47384651827：L1 879/879 PASS；该次 workflow_dispatch fallback 的 L2 文件列表为空，故 L2 NOT RUN，L3/L4 SKIPPED。之后仅有文档提交与 main 文档合并；本轮 Worker resource-policy 改动尚未获得当前完整 SHA 的 PR-event L1/L2/L3 证据。第三项工具策略审计仍未核销。
+- PR #399 的历史失败 Run 47368872814 对应旧 SHA e3e97bad，已被后续提交覆盖。当前 head 1bb79749be402d4cab17a512ac4256078f405dce 的 Run 47384651827 已 success：L1/L2 PASS、L4 按非 UI 变更范围 SKIPPED；L3 Run 47383956951 在 SHA b2955737f4fec307bacc7ca887fe486733ea4b1f 上 PASS，之后到当前 head 的提交只调整测试，不改 worker.js，因此 L3 证据仍适用。Build 未执行。PR #399 保持 Draft；Workbench 第三项仍未核销。
 - PR #403 当前 head 的 Run 47351840402 已成功；其旧 SHA 失败记录已被后续提交覆盖。PR #418 与 PR #415 已合并，旧红叉属于历史提交，不得重复重跑。
 
 历史失败 Run 保留为审计记录；是否仍是当前问题，只按当前 PR head 的新鲜证据判断。
 
-- PR #399 code/test SHA 684618d58ca67bf1b27de51f01b1193caef94090 Run 47386215285：887/887 PASS，覆盖全部 49 个 L1 测试文件；workflow_dispatch fallback 的 L2_FILES 为空，L2 NOT RUN，L3/L4 SKIPPED。FSP-028…031 验证 Feishu API origin/path allowlist、redirect:error、搜索/翻译固定 API host/path allowlist 及执行面调用点。Build 未执行。
+### Evidence precision note — PR #399 current validation
+
+Run 47384651827 on code/test SHA 1bb79749be402d4cab17a512ac4256078f405dce executed 879 Node tests: **L1 879/879 PASS**. Planner output had L2_FILES=[]; therefore **L2 was NOT_REQUIRED / not selected**, not a separately executed PASS. L3 Run 47383956951 passed on SHA b2955737f4fec307bacc7ca887fe486733ea4b1f; subsequent commits through 1bb7974 changed tests only, not worker.js, so that L3 evidence remains applicable to the Worker code. L4 was skipped because the change set did not include UI/device paths. PR #399 remains Draft and item 3 is not closed.
+
+
+## 2026-12-04 PR #399 最新 PR-event 验收（覆盖此前旧状态快照）
+
+- 当前完整 PR head `fc09177dcc1e8f9491b9c2fab405141a456c2625` 的 PR Run `47385447871` 已 success。
+- L1：879/879 PASS。L2_FILES=[]，因此 L2 为 NOT_REQUIRED（未单独执行，不得写成 L2 PASS）。L3：GitHub 生命周期与 Worker 合并 API E2E PASS。L4：因本次变更不涉及 UI/设备路径而 SKIPPED。
+- 本次 PR Run 未执行 Build、依赖安装、隔离 Preview 或 Worker 部署。
+- 早先 workflow_dispatch Run `47384651827` 是当前 PR-event 运行前的 fallback 记录；它只证明 L1 879/879 PASS，L2 未选取，L3/L4 未运行。当前 PR-event Run `47385447871` 才是当前完整 head 的 L1/L3 证据。
+- PR #399 仍为 Draft；Workbench 第三项工具策略审计尚未完整核销。不得将当前范围测试成功等同于第三项完整验收。
+
+
+## 2026-12-05 PR #399 — exact workflow_dispatch test-scope classification
+
+- Latest tested code/test SHA: `3f1e4051b782b2ac1a983ce18e15425fc4ded7f4`; [Run 47484568360](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47484568360) completed L1 **987/987 PASS**.
+- This run was triggered by `workflow_dispatch` through the controlled Relay. It had neither `github.event.pull_request.base.sha` nor `github.event.before`; planner output explicitly records `fallbackReason=invalid-or-missing-base-sha`, selects the complete 55-file Node test set as L1, and leaves L2 empty.
+- Therefore this run proves the **full Node test suite** passed as a full-suite fallback. It does **not** prove that L2 was separately selected or executed, and must not be described as `L2 NOT_REQUIRED by impact analysis`. L2 was not separately run because the manual dispatch lacked a base SHA.
+- The fallback is safe for test coverage (all 987 tests ran) but not equivalent to a normal PR base-to-head L1/L2 split. A PR-event run with a valid base SHA is required if separate L1/L2 layer evidence is needed. L3/L4 were SKIPPED, not PASS.
+- This exact distinction supersedes earlier PR #399 notes that described L2 as NOT_REQUIRED by impact analysis. No Build, Preview, Worker deployment or Cloudflare resource mutation occurred.
