@@ -236,3 +236,14 @@ Official sources:
 架构决策：继续采用“云端 AgentOS + Provider Model Gateway + 用户 Local Runtime + Provider 官方服务”的混合架构。Provider adapter 按授权面扩展，所有路径汇入 owner-scoped ProviderAccount/AuthGrant/CredentialRef/Model contract；本地专属凭据不得迁入共享云端 credential store。
 
 **状态：研究矩阵已扩展；没有新增 Provider 被启用或真实账户验收通过。** 每家品牌必须通过官方授权、真实调用、能力一致性、额度/错误处理、撤销/隔离、审计和条款核验，才可进入 end-to-end accepted 清单。
+
+
+### Provider terms gate update — shared hosted gateway (2026-12-06)
+
+The expanded PR #721 brand matrix now includes a separate terms gate for Alibaba Cloud Model Studio/Qwen, Cohere and MiniMax. API documentation alone is not sufficient to enable these providers in a multi-tenant hosted Model Gateway:
+
+- Alibaba Cloud Model Studio Service Agreement (effective 2026-07-19) permits application/service development but prohibits resale of the service/platform models without written permission. A commercial shared Gateway must be assessed against this restriction; obtain written confirmation where the model constitutes resale.
+- Cohere's located public Terms of Use (last updated 2022-09-07) apply to the API and prohibit making the Cohere Solution available for timesharing/service-bureau use or commercial exploitation without prior written permission. A current enterprise/API Subscription Agreement may supersede; obtain the governing agreement and written confirmation before hosted multi-tenant enablement.
+- MiniMax public Open Platform/Paid Services terms restrict sublicensing/distribution of service/access keys and lending/renting/transferring paid entitlements absent written consent. Named DIY tool support does not establish approval for a shared hosted multi-tenant Gateway.
+
+**Architecture disposition:** these three remain documented API candidates but disabled/unimplemented for the shared hosted Gateway pending applicable contract review and written permission/confirmation. A user-controlled local runtime is a separate possible deployment model, not an automatic terms exemption. Do not start provider code or enable capability registry entries based only on API-key quickstarts.
