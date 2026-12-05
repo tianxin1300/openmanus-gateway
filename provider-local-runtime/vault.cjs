@@ -281,7 +281,6 @@ class ProviderLocalVault {
       previous.provider !== record.provider ||
       previous.auth_mode !== record.auth_mode ||
       previous.subject !== record.subject ||
-      JSON.stringify(previous.scopes) !== JSON.stringify(record.scopes) ||
       (previous.client_id || null) !== (record.client_id || null) ||
       (previous.ext_agent_host_id || null) !== (record.ext_agent_host_id || null)
     )) throw fail('LOCAL_CREDENTIAL_IDENTITY_IMMUTABLE');
