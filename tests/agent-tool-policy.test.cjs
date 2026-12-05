@@ -379,13 +379,14 @@ test('TOOL-POLICY-016: uncheckpointed branch creation requires a persisted owner
 
 test('FSP-035: group membership denies untyped identifiers and requires a selected directory identity', () => {
   const tool = { name: 'add_to_group', params: 'chat: group; members: ids', write: true };
-  for (const member of ['alice@example.com', 'not-an-open-id', 'ou_short', '']) {
+  for (const member of ['alice@example.com', 'not-an-open-id', 'ou_short']) {
     assert.equal(
       policyFor(tool, { chat: 'Project', members: [member] }).reason,
       'group_member_not_selected_from_server_directory',
       'unrecognized member identifier must fail closed: ' + member
     );
   }
+  assert.equal(policyFor(tool, { chat: 'Project', members: [''] }).reason, 'arg_type_or_value_invalid');
   const selectedId = 'ou_user-123';
   assert.equal(
     policyFor(tool, { chat: 'Project', members: [selectedId] }, [tool], []).reason,
