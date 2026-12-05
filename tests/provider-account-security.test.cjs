@@ -1078,11 +1078,42 @@ test('PACC-G0-050: ProviderAccount discovery exposes per-provider official auth 
   assert.equal(listed.body.auth_capabilities.openai.api_key.status,'implemented');
   assert.equal(listed.body.auth_capabilities.openai.workload_identity_federation.status,'official_documented_not_implemented');
   assert.equal(listed.body.auth_capabilities.anthropic.claude_ai_subscription_login.status,'prohibited_for_third_party_apps');
-  assert.equal(listed.body.auth_capabilities.google.gemini_api_oauth.status,'official_documented_not_implemented');
+  assert.equal(listed.body.auth_capabilities.google.gemini_developer_api_oauth.status,'not_available_for_general_api');
+  assert.equal(listed.body.auth_capabilities.google.gemini_cli_google_account_login.status,'prohibited_for_third_party_apps');
   assert.equal(listed.body.auth_capabilities.google.vertex_ai_adc.status,'official_documented_not_implemented');
+  assert.equal(listed.body.auth_capabilities.google.vertex_ai_adc.runtime,'user-controlled local runtime for user ADC; service-account/workload identity is a separate cloud principal');
   assert.equal(listed.body.auth_capabilities.deepseek.official_account_oauth.status,'not_verified_disabled');
 });
 
+
+test('PACC-G0-056: Google Gemini CLI subscription OAuth is denied before ProviderAccount persistence', async () => {
+  const api=load(),KV=makeKv(),env=envFor(KV);
+  const result=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{
+    provider:'google',
+    auth_mode:'google_gemini_cli_oauth',
+    access_token:'google-cli-oauth-placeholder',
+    refresh_token:'google-cli-refresh-placeholder'
+  }),env,new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(result.status,403);
+  assert.equal(result.body.code,'PROVIDER_TERMS_PROHIBIT_THIRD_PARTY_OAUTH');
+  assert.equal((await api.providerAccountList(env,'user-a')).length,0);
+  assert.equal([...KV.values.keys()].some(key=>key.startsWith('provider-credential:v1:user-a:')),false);
+  assert.equal([...KV.values.keys()].some(key=>key.startsWith('provider-account:v1:user-a:')),false);
+});
+
+test('PACC-G0-057: Google Vertex AI user ADC is rejected by cloud ProviderAccount until Local Runtime transport exists', async () => {
+  const api=load(),KV=makeKv(),env=envFor(KV);
+  const result=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{
+    provider:'google',
+    auth_mode:'google_vertex_ai_adc',
+    access_token:'user-adc-placeholder'
+  }),env,new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(result.status,400);
+  assert.equal(result.body.code,'AUTH_MODE_REQUIRES_USER_CONTROLLED_RUNTIME');
+  assert.equal((await api.providerAccountList(env,'user-a')).length,0);
+  assert.equal([...KV.values.keys()].some(key=>key.startsWith('provider-credential:v1:user-a:')),false);
+  assert.equal([...KV.values.keys()].some(key=>key.startsWith('provider-account:v1:user-a:')),false);
+});
 
 test('PACC-G0-052: OpenAI SIWC identity and ChatGPT plan usage are distinct official capabilities', async () => {
   const api=load(),KV=makeKv(),env=envFor(KV);
