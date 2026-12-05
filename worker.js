@@ -10936,10 +10936,14 @@ async function fsApprovalDigest(tool, args, cx) {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 async function fsAgentExec(cx, tool, args, confirmed) {
-  const policy = fsToolPolicyCheck(tool, args, cx, "user_task");
-  if (!policy.ok) return { ok: false, text: "策略拒绝：工具未登记、参数结构无效或包含未声明字段（" + policy.reason + (policy.fields ? ": " + policy.fields.join(",") : "") + "）" };
   args = args && typeof args === "object" ? args : {};
   const pending = cx.pend && cx.pend.tool === tool.name ? cx.pend : null;
+  // Confirmation executes the persisted approval payload, so authorization must be
+  // re-evaluated against those exact arguments—not the model's fresh tool-call args.
+  const effectiveArgs = confirmed && pending ? pending.args : args;
+  const policy = fsToolPolicyCheck(tool, effectiveArgs, cx, "user_task");
+  if (!policy.ok) return { ok: false, text: "策略拒绝：工具未登记、参数结构无效或包含未声明字段（" + policy.reason + (policy.fields ? ": " + policy.fields.join(",") : "") + "）" };
+  args = effectiveArgs;
   if (confirmed && pending) {
     const approval = pending.approval, scope = cx.toolPolicy || {};
     const validApproval = !!(approval && approval.version === 1 &&
