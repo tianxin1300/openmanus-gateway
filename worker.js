@@ -4044,6 +4044,7 @@ async function providerAccountsEndpoint(request, env, url) {
     if (!body || typeof body !== "object" || Array.isArray(body)) return json({ ok: false, code: "INVALID_BODY", msg: "请求内容格式不正确" }, 400);
     if (["user_id", "owner_id", "tenant_id", "account_id", "provider_account_id", "credential_ref"].some(k => Object.prototype.hasOwnProperty.call(body, k))) return json({ ok: false, code: "IDENTITY_FIELDS_FORBIDDEN", msg: "账户归属和引用由服务端生成，不能由请求指定" }, 400);
     const provider = String(body.provider || "").trim().toLowerCase();
+    if (body.auth_mode === "openai_chatgpt_siwc") return json({ ok: false, code: "AUTH_MODE_REQUIRES_USER_CONTROLLED_RUNTIME", msg: "ChatGPT SIWC 不能存入云端 ProviderAccount 凭据库；必须由用户控制的本地或自托管 Runtime 按官方流程持有令牌" }, 400);
     if (body.auth_mode !== undefined && body.auth_mode !== "api_key") return json({ ok: false, code: "AUTH_MODE_NOT_IMPLEMENTED", msg: "该 Provider 的此认证方式尚未实现；请勿将其视为已连接账户" }, 400);
     const apiKey = typeof body.api_key === "string" ? body.api_key.trim() : "";
     const displayName = String(body.display_name || provider).trim().slice(0, 80);
@@ -4110,7 +4111,11 @@ const PROVIDER_AUTH_ADAPTERS = Object.freeze({
 const PROVIDER_AUTH_CAPABILITIES = Object.freeze({
   openai: {
     api_key: { status: "implemented", principal: "user-owned OpenAI API project key" },
-    official_account_oauth: { status: "not_available_for_general_api", note: "ChatGPT consumer sign-in is not a general OpenAI API credential flow" },
+    official_account_oauth: { status: "not_available_for_general_api", note: "ChatGPT consumer sign-in is not a general OpenAI API Platform credential; do not treat it as API-key OAuth" },
+    chatgpt_sign_in_with_chatgpt: {
+      identity: { status: "official_documented_not_implemented", scopes: ["openid", "profile", "email"], purpose: "OpenAI account sign-in and local account linking only; identity scopes do not grant API or conversation access" },
+      plan_usage: { status: "official_documented_not_implemented", scopes: ["chatgpt.tokens.use.direct", "resource.invoke", "offline_access"], api: "eligible Responses API requests only", eligibility: "open-source partners and selected private clients; plan eligibility and limits apply", runtime: "user-controlled local runtime or a remote runtime controlled only by that user", token_storage: "persistent access/refresh tokens must remain local and under user control", cloudflare_worker_kv_do: "prohibited", pooling_or_cross_user_use: "prohibited", paid_or_remotely_hosted_app: "OpenAI approval/eligibility must be obtained before offering plan usage" }
+    },
     workload_identity_federation: { status: "official_documented_not_implemented", principal: "OpenAI API project service account" },
     codex_workspace_federation: { status: "separate_managed_workspace_beta_not_implemented", principal: "managed ChatGPT workspace user or service account" }
   },
