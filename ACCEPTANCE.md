@@ -2070,7 +2070,7 @@ Official sources:
 ## 2026-12-06 — Provider 多品牌接入可行性矩阵（研究记录，非验收）
 
 - 官方接入矩阵：PR #721 分支 `feat/provider-g0-gateway-guard-20261206` 的 `PROVIDER-AUTH-CAPABILITY-MATRIX.md`。
-- 当前代码切片：9 个 API-Key adapter entry；不等于 9 个独立模型品牌，也不等于 9 家真实 Provider 账户/模型调用验收通过。
+- 当前代码切片：10 个 API-Key adapter entry（包括新增 Cerebras Inference）；不等于 10 个独立模型品牌，也不等于 10 家真实 Provider 账户/模型调用验收通过。Cerebras 新适配器的 Actions 验证和真实账户验收另行记录。
 - 下一批官方 API 文档候选：Alibaba Cloud Model Studio/Qwen、Cohere、MiniMax；尚未实现聚合体 adapter。
 - Research pending：Perplexity、Together AI、Fireworks AI、Cerebras、Moonshot/Kimi；尚不能计入已验证可接入数。
 - 独立授权边界：Google Gemini OAuth（Developer API）未实现；OpenAI SIWC Plan Usage 需用户控制 Local Runtime；Meta Model API 需明确书面聚合器授权；Anthropic Claude.ai consumer session 不可作为第三方 API 凭据。
