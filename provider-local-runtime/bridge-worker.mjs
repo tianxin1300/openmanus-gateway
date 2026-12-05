@@ -261,10 +261,16 @@ export class LocalRuntimeTaskDO {
       if (!account) throw fail('LOCAL_RUNTIME_ACCOUNT_NOT_BOUND', 403);
       if (!account.models.some(item => item.slug === body.model)) throw fail('LOCAL_RUNTIME_MODEL_NOT_BOUND', 403);
       const request = body.request;
-      if (!request || request.model !== body.model || !Array.isArray(request.input) ||
+      const allowedRequestKeys = new Set(['model', 'input', 'instructions', 'max_output_tokens']);
+      if (!request || Object.keys(request).some(key => !allowedRequestKeys.has(key)) ||
+          request.model !== body.model || !Array.isArray(request.input) ||
           request.input.length < 1 || request.input.length > 40 ||
-          request.input.some(item => !item || !['user', 'assistant', 'developer'].includes(item.role) ||
-            typeof item.content !== 'string' || item.content.length > 16000)) {
+          request.input.some(item => !item || Object.keys(item).some(key => !['role', 'content'].includes(key)) ||
+            !['user', 'assistant', 'developer'].includes(item.role) ||
+            typeof item.content !== 'string' || item.content.length > 16000) ||
+          (request.instructions != null && (typeof request.instructions !== 'string' || request.instructions.length > 8000)) ||
+          (request.max_output_tokens != null && (!Number.isInteger(request.max_output_tokens) || request.max_output_tokens < 1 || request.max_output_tokens > 32768)) ||
+          JSON.stringify(request).length > 128000) {
         throw fail('LOCAL_RUNTIME_TASK_REQUEST_INVALID');
       }
       const key = 'task:' + body.task_id;
@@ -309,8 +315,8 @@ export class LocalRuntimeTaskDO {
       const tasks = await this.state.storage.list({ prefix: 'task:' });
       const ordered = [...tasks.entries()].sort((a, b) => String(a[1].created_at).localeCompare(String(b[1].created_at)));
       for (const [key, task] of ordered) {
-        if (task.status === 'pending' && task.expires_at <= now) {
-          await this.state.storage.put(key, { ...task, status: 'expired' });
+        if ((task.status === 'pending' || task.status === 'leased') && task.expires_at <= now) {
+          await this.state.storage.put(key, { ...task, status: 'expired', lease_token: null, lease_expires_at: null });
           await this.appendEvent('local_runtime.task_expired', { actor: 'runtime', task_id: task.task_id, account_id: task.account_id });
           continue;
         }
@@ -351,14 +357,19 @@ export class LocalRuntimeTaskDO {
       const key = 'task:' + String(body.task_id || '');
       const task = await this.state.storage.get(key);
       if (!task || task.runtime_id !== runtime.runtime_id) throw fail('LOCAL_RUNTIME_TASK_NOT_FOUND', 404);
-      if (task.status !== 'leased' || task.lease_expires_at <= Date.now() ||
-          typeof body.lease_token !== 'string' || body.lease_token !== task.lease_token ||
+      if (task.status !== 'leased' || task.lease_expires_at <= Date.now() || task.expires_at <= Date.now() ||
+          task.consent_expires_at <= Date.now() || typeof body.lease_token !== 'string' || body.lease_token !== task.lease_token ||
           body.account_id !== task.account_id) throw fail('LOCAL_RUNTIME_TASK_LEASE_INVALID', 409);
       if (!['completed', 'failed', 'rejected'].includes(body.outcome)) throw fail('LOCAL_RUNTIME_TASK_OUTCOME_INVALID');
       let result = null, error_code = null;
       if (body.outcome === 'completed') {
         if (!body.result || typeof body.result.text !== 'string' || body.result.text.length > 200000) throw fail('LOCAL_RUNTIME_TASK_RESULT_INVALID');
-        result = { text: body.result.text, usage: body.result.usage && typeof body.result.usage === 'object' ? body.result.usage : null };
+        const usage = body.result.usage && typeof body.result.usage === 'object' ? body.result.usage : {};
+        result = { text: body.result.text, usage: {
+          input_tokens: Number.isSafeInteger(usage.input_tokens) && usage.input_tokens >= 0 ? usage.input_tokens : null,
+          output_tokens: Number.isSafeInteger(usage.output_tokens) && usage.output_tokens >= 0 ? usage.output_tokens : null,
+          total_tokens: Number.isSafeInteger(usage.total_tokens) && usage.total_tokens >= 0 ? usage.total_tokens : null
+        } };
       } else {
         error_code = /^[A-Z0-9_]{1,96}$/.test(String(body.error_code || '')) ? body.error_code : 'LOCAL_RUNTIME_TASK_FAILED';
       }
@@ -423,7 +434,7 @@ async function callDo(stub, path, body) {
   if (!response.ok || !result || result.ok !== true) throw fail(result && result.code || 'LOCAL_RUNTIME_DO_FAILED', response.status || 502);
   return result;
 }
-async function authenticateRuntime(request, url, body, env) {
+async function authenticateRuntime(request, url, body, env, rawBody) {
   const runtimeId = String(request.headers.get('x-local-runtime-id') || '');
   const timestamp = String(request.headers.get('x-local-runtime-timestamp') || '');
   const nonce = String(request.headers.get('x-local-runtime-nonce') || '');
@@ -436,7 +447,6 @@ async function authenticateRuntime(request, url, body, env) {
   try { id = ns.idFromString(runtimeId); } catch { throw fail('LOCAL_RUNTIME_ID_INVALID', 401); }
   const stub = ns.get(id);
   const { runtime } = await callDo(stub, '/auth/runtime', { runtime_id: runtimeId });
-  const rawBody = await request.clone().text();
   const canonical = [request.method.toUpperCase(), url.pathname, timestamp, nonce, await sha256Hex(rawBody)].join('\n');
   const key = await crypto.subtle.importKey('jwk', runtime.public_key_jwk, { name: 'Ed25519' }, false, ['verify']);
   const valid = await crypto.subtle.verify({ name: 'Ed25519' }, key, decodeB64url(signature), encoder.encode(canonical));
@@ -487,7 +497,9 @@ export async function handleLocalRuntimeRoute(request, env, url, authUser) {
       const owner = await authUser(request, env, url);
       if (!owner) return json(401, { ok: false, code: 'AUTH_REQUIRED' });
       const body = await parseBody(request);
-      const id = ns.idFromString(String(body.runtime_id || ''));
+      const code = String(body.pairing_code || '');
+      if (!/^[A-Za-z0-9_-]{30,40}$/.test(code)) return json(400, { ok: false, code: 'LOCAL_RUNTIME_PAIRING_CODE_INVALID' });
+      const id = ns.idFromName('pair:' + await sha256Hex(code));
       return json(200, await callDo(ns.get(id), '/pair/cancel', { owner }));
     }
 
@@ -536,8 +548,9 @@ export async function handleLocalRuntimeRoute(request, env, url, authUser) {
     }
 
     if (path === '/api/local-runtime/tasks/claim' && request.method === 'POST') {
+      const rawBody = await request.clone().text();
       const body = await parseBody(request);
-      const { stub } = await authenticateRuntime(request, url, body, env);
+      const { stub } = await authenticateRuntime(request, url, body, env, rawBody);
       return json(200, await callDo(stub, '/tasks/claim', { runtime_id: body.runtime_id }));
     }
 
