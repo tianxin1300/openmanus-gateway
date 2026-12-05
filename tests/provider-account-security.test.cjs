@@ -330,7 +330,7 @@ test('PACC-G1-004: cross-user model invocation is denied before provider call', 
   const KV=makeKv(),env=envFor(KV),created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts'))),id=created.body.account.account_id;
   await api.providerVerifyAccount(env,'user-a',id);
   const result=await api.providerAccountChat(env,'user-b',id,{task_id:'task',agent_id:'executor',model:'m',messages:[{role:'user',content:'hello'}]});
-  assert.equal(result.ok,false);assert.equal(result.code,'ACCOUNT_NOT_VERIFIED_OR_REVOKED');assert.equal(calls,0,'failed intent audit must stop before provider dispatch');
+  assert.equal(result.ok,false);assert.equal(result.code,'ACCOUNT_NOT_VERIFIED_OR_REVOKED');assert.equal(calls,1,'only the prior account verification probe may have reached the provider');
 });
 test('PACC-G1-005: AI Team performs real Planner/Executor/Reviewer provider handoffs and records task audit', async () => {
   const api=load(async(url,init)=>{const u=String(url);if((!init.method || init.method==='GET')){if(u.includes('generativelanguage.googleapis.com'))return new Response(JSON.stringify({models:[{name:'models/gemini-test'}]}),{status:200});return new Response(JSON.stringify({data:[{id:'team-model'}]}),{status:200});}
