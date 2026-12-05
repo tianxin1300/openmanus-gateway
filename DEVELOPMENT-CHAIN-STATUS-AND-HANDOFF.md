@@ -45,9 +45,9 @@
 
 ### PR #721 — ProviderAccount G0 第二批（2026-12-06）
 - PR #721：Draft，base `feat/provider-account-g0-20261206`，未合并 main、未部署生产。
-- 最新代码/测试 SHA：`d7cba74e24d224b19b390e90fccdf8fe467c10ca`；test-project Run `47562612503`：L1 **880/880 PASS**、Secret Canary PASS、L2 NOT REQUIRED、L3 GitHub lifecycle + Workbench merge transaction PASS、L4 SKIPPED。
+- 最新代码/测试 SHA：`dcbd7cbe2c266ec9e834e748a4fe54647c84302e`；test-project Run `47562859335`：L1 **880/880 PASS**、Secret Canary PASS、L2 NOT REQUIRED、L3 GitHub lifecycle + Workbench merge transaction PASS、L4 SKIPPED。
 - Dify 固定 `AGENT_TOOL_KEY` 服务身份已收紧：`/api/translate` 只走机器翻译，不允许借用固定 `AGENT_USER` 的 ProviderAccount；普通用户翻译仍要求自己的已验证账户。Dify 动态最终用户→ProviderAccount 委派仍未实现。
-- 设置页已增加 API Key ProviderAccount 添加/验证/撤销与 Feishu/Cron 服务模型绑定 UI；PACC-UI-001～005 通过。当前只支持 API Key，不支持 OAuth/订阅登录。L4 跳过意味着真实 iPhone/iPad UI 验收仍未完成。
+- 设置页已增加 API Key ProviderAccount 添加/验证/撤销与 Feishu/Cron 服务模型绑定 UI；仅允许 active、未过期、已验证账户进入服务绑定选择；PACC-UI-001～005 通过。当前只支持 API Key，不支持 OAuth/订阅登录。L4 跳过意味着真实 iPhone/iPad UI 验收仍未完成。
 - 真实 Provider 凭据 smoke、Feishu/Cron 真实运行、OAuth/scope/订阅权益、图像/转写适配器仍开放。Workbench 第三项工具策略审计仍独立 OPEN。
 - 本批没有合并 main、生产部署或 Cloudflare 资源变更。
 
