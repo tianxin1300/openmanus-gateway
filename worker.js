@@ -11740,14 +11740,23 @@ async function handle(request, env, ctx) {
       const b = await request.json().catch(() => null);
       if (!b || typeof b !== "object" || Array.isArray(b)) return json({ ok: false, msg: "请求体必须是 JSON 对象" }, 400);
       if (["user_id", "account_id", "owner_id"].some((key) => Object.prototype.hasOwnProperty.call(b, key))) return json({ ok: false, msg: "账号身份由 Bearer 凭据确定，不接受请求体中的身份字段" }, 400);
+      const text = String(b.text || "").trim().slice(0, 12000);
+      if (!text) return json({ ok: false, msg: "没有要翻译的内容" }, 400);
+      const to = b.to === "en" ? "en" : b.to === "zh" ? "zh" : (cjkRatio(text) >= 0.5 ? "en" : "zh");
+      const bearer = authorization.replace(/^Bearer\\s+/i, "").trim();
+      const difyServicePrincipal = !!(env.AGENT_TOOL_KEY && sameStr(bearer, String(env.AGENT_TOOL_KEY)));
+      if (difyServicePrincipal) {
+        // Dify's fixed tool principal may use machine-translation utilities only.
+        // Never let it borrow AGENT_USER's ProviderAccount through this endpoint.
+        const machineTranslation = await mtTranslate(env, text, to, true);
+        if (!machineTranslation.text) return json({ ok: false, code: "SERVICE_TRANSLATION_UNAVAILABLE", msg: "Dify 工具身份仅允许独立翻译服务；ProviderAccount 模型调用需要最终用户授权。" }, 503);
+        return json({ ok: true, to, text: machineTranslation.text, via: machineTranslation.via, tried: machineTranslation.errs });
+      }
       const routeAuth = await providerAccountRouteContext(request, env, url, b);
       if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code, msg: "翻译模型调用必须绑定当前登录用户已验证的 ProviderAccount；未调用环境级共享密钥。" }, routeAuth.status);
       const providerModel = String(b.provider_model || b.model || "").trim();
       if (!providerModel) return json({ ok: false, code: "PROVIDER_MODEL_REQUIRED" }, 400);
       const providerContext = { user: routeAuth.user, accountId: routeAuth.accountId, model: providerModel, taskId: b.task_id, agentId: "translation", fallbackAccountIds: Array.isArray(b.fallback_account_ids) ? b.fallback_account_ids.slice(0, 3) : [] };
-      const text = String(b.text || "").trim().slice(0, 12000);
-      if (!text) return json({ ok: false, msg: "没有要翻译的内容" }, 400);
-      const to = b.to === "en" ? "en" : b.to === "zh" ? "zh" : (cjkRatio(text) >= 0.5 ? "en" : "zh");
       try {
         const mt = await mtTranslate(env, text, to, false, providerContext); let out = mt.text, via = mt.via; const tried = mt.errs.slice();
         if (!out) {
