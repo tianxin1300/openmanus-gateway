@@ -1762,6 +1762,14 @@ test('FSP-057: legacy resource claims default-deny and only an exact unique curr
   vm.runInNewContext(getSource + '\nglobalThis.load = fsResourceGet;', sandbox);
   const legacy = await sandbox.load({ KV: sandbox.KV }, 'resource-key');
   assert.equal(legacy.length, 0, 'v1 records written under default-allow semantics must be invalidated');
+  record = { version: 2, at: 'invalid-time', refs: [
+    { kind: 'drive_file', token: 'forged-file', type: 'docx', selected: true }
+  ] };
+  assert.equal((await sandbox.load({ KV: sandbox.KV }, 'resource-key')).length, 0, 'malformed timestamps must invalidate the record');
+  record = { version: 2, at: Date.now() + 120000, refs: [
+    { kind: 'drive_file', token: 'future-file', type: 'docx', selected: true }
+  ] };
+  assert.equal((await sandbox.load({ KV: sandbox.KV }, 'resource-key')).length, 0, 'future-dated records must not extend selection lifetime');
   record = { version: 2, at: Date.now(), refs: [
     { kind: 'drive_file', token: 'legacy-file', type: 'docx', name: 'Legacy.docx' },
     { kind: 'drive_file', token: 'selected-file', type: 'docx', name: 'Selected.docx', selected: true }
