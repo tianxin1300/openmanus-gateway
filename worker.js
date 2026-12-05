@@ -3772,8 +3772,19 @@ async function rpEgressFetch(env, target, options) {
   if (!/^https?:$/.test(url.protocol) || url.username || url.password || rpPrivate(url.hostname)) {
     throw new Error("EGRESS 拒绝非公开 HTTP(S) 网络目标");
   }
+  const init = options || {};
+  if (String(init.method || "GET").toUpperCase() !== "GET" || init.body != null) {
+    throw new Error("EGRESS URL reader permits GET requests without a request body only");
+  }
+  const suppliedHeaders = init.headers || {};
+  const headerNames = typeof suppliedHeaders.forEach === "function"
+    ? (() => { const names = []; suppliedHeaders.forEach((_value, name) => names.push(name)); return names; })()
+    : Object.keys(suppliedHeaders);
+  if (headerNames.some(name => /^(authorization|proxy-authorization|cookie|cookie2|x-api-key|x-auth-token)$/i.test(String(name)))) {
+    throw new Error("EGRESS URL reader refuses caller-supplied authentication or cookie headers");
+  }
   // Never delegate redirect handling to the runtime: every hop must be revalidated here.
-  return egress.fetch(url.toString(), { ...(options || {}), redirect: "manual" });
+  return egress.fetch(url.toString(), { ...init, redirect: "manual" });
 }
 
 const CODE_SEARCH_EVIDENCE_TTL = 2592000;
