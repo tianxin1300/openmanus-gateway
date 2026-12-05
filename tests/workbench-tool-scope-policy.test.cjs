@@ -1220,15 +1220,16 @@ test('FSP-044: deleting a Drive folder requires a drive_folder claim, not a driv
   assert.equal(check(tool, { file_token: 'folder-1', type: 'folder' }, cx).ok, true);
 });
 
-test('FSP-027: calendar list and person lookup return server-selected resource claims', () => {
+test('FSP-027: calendar candidates remain unselected until the user chooses', () => {
   const cal = sourceBetween('async function fsTCalList(', '\nasync function fsTCalDelete');
   const person = sourceBetween('async function fsTFindPerson(', '\nasync function fsFindChat');
   assert.match(cal, /policyResources: l\.items\.map/);
+  assert.match(cal, /selected: false/);
   assert.match(person, /kind: "feishu_user"/);
   assert.match(person, /selected: false/);
   assert.match(person, /selected: true/);
   const members = sourceBetween('function fsMemberIds(', '\nasync function fsTGroupCreate');
-  assert.match(members, /selected !== false/);
+  assert.match(members, /x\.selected === true/);
   assert.match(members, /selected\.name/);
 });
 
