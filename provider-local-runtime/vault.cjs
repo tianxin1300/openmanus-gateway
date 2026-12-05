@@ -229,6 +229,7 @@ class ProviderLocalVault {
     this.salt = null;
     this.document = null;
     this.closed = true;
+    this.activeLock = false;
   }
 
   async unlock(passphrase) {
@@ -268,7 +269,7 @@ class ProviderLocalVault {
   async reload() {
     this.assertUnlocked();
     const raw = await readPrivateFile(this.filePath);
-    if (raw == null) throw fail('LOCAL_VAULT_FILE_MISSING');
+    if (raw == null) return false;
     let envelope;
     try { envelope = JSON.parse(raw); } catch { throw fail('LOCAL_VAULT_ENVELOPE_INVALID'); }
     const next = decryptDocument(envelope, this.key);
@@ -281,15 +282,15 @@ class ProviderLocalVault {
     return true;
   }
 
-  async withAccountLock(accountId, operation, options = {}) {
+  async withVaultLock(operation, options = {}) {
     this.assertUnlocked();
-    if (typeof operation !== 'function') throw fail('LOCAL_ACCOUNT_LOCK_OPERATION_INVALID');
+    if (typeof operation !== 'function') throw fail('LOCAL_VAULT_LOCK_OPERATION_INVALID');
+    if (this.activeLock) return operation();
     const timeoutMs = options.timeoutMs == null ? 30000 : options.timeoutMs;
     const pollMs = options.pollMs == null ? 25 : options.pollMs;
     if (!Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 120000 ||
-        !Number.isInteger(pollMs) || pollMs < 5 || pollMs > 1000) throw fail('LOCAL_ACCOUNT_LOCK_OPTIONS_INVALID');
-    const digest = crypto.createHash('sha256').update(String(accountId)).digest('hex');
-    const lockPath = path.join(this.directory, '.provider-account-' + digest + '.lock');
+        !Number.isInteger(pollMs) || pollMs < 5 || pollMs > 1000) throw fail('LOCAL_VAULT_LOCK_OPTIONS_INVALID');
+    const lockPath = path.join(this.directory, '.provider-vault-write.lock');
     const lockToken = crypto.randomBytes(16).toString('hex');
     const deadline = Date.now() + timeoutMs;
     let handle = null;
@@ -318,11 +319,12 @@ class ProviderLocalVault {
           if (!(readError instanceof SyntaxError) && readError.code !== 'ENOENT' &&
               readError.code !== 'LOCAL_VAULT_FILE_UNSAFE' && readError.code !== 'LOCAL_VAULT_FILE_PERMISSIONS') throw readError;
         }
-        if (Date.now() >= deadline) throw fail('LOCAL_ACCOUNT_LOCK_TIMEOUT');
+        if (Date.now() >= deadline) throw fail('LOCAL_VAULT_WRITE_LOCK_TIMEOUT');
         await new Promise(resolve => setTimeout(resolve, pollMs));
       }
     }
 
+    this.activeLock = true;
     try {
       const lockStat = await handle.stat();
       lockIdentity = { dev: lockStat.dev, ino: lockStat.ino };
@@ -337,6 +339,7 @@ class ProviderLocalVault {
       await this.reload();
       return await operation();
     } finally {
+      this.activeLock = false;
       if (handle) await handle.close().catch(() => {});
       if (lockIdentity) {
         try {
@@ -352,14 +355,21 @@ class ProviderLocalVault {
     }
   }
 
+  async withAccountLock(accountId, operation, options = {}) {
+    if (typeof accountId !== 'string' || !accountId) throw fail('LOCAL_ACCOUNT_LOCK_ID_INVALID');
+    return this.withVaultLock(operation, options);
+  }
+
   async persist() {
     this.assertUnlocked();
+    if (!this.activeLock) throw fail('LOCAL_VAULT_WRITE_LOCK_REQUIRED');
     const envelope = encryptDocument(this.document, this.key, this.salt);
     await atomicPrivateWrite(this.directory, this.filePath, JSON.stringify(envelope) + '\n');
   }
 
   async put(input) {
     this.assertUnlocked();
+    return this.withVaultLock(async () => {
     const record = validateCredential(input);
     if (record.provider === 'openai') {
       const hostId = await this.getOrCreateHostId();
@@ -392,6 +402,7 @@ class ProviderLocalVault {
       throw error;
     }
     return publicCredential(this.document.credentials[record.id]);
+    });
   }
 
   get(id, options = {}) {
@@ -410,6 +421,7 @@ class ProviderLocalVault {
 
   async clearTokens(id) {
     this.assertUnlocked();
+    return this.withVaultLock(async () => {
     const key = String(id);
     const record = this.document.credentials[key];
     if (!record) return null;
@@ -423,10 +435,12 @@ class ProviderLocalVault {
     try { await this.persist(); }
     catch (error) { this.document.credentials[key] = previous; throw error; }
     return publicCredential(record);
+    });
   }
 
   async delete(id) {
     this.assertUnlocked();
+    return this.withVaultLock(async () => {
     const key = String(id);
     const previous = this.document.credentials[key];
     if (!previous) return false;
@@ -434,6 +448,7 @@ class ProviderLocalVault {
     try { await this.persist(); }
     catch (error) { this.document.credentials[key] = previous; throw error; }
     return true;
+    });
   }
 
   close() {
