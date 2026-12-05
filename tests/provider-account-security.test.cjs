@@ -576,6 +576,42 @@ test('PACC-G0-025: Feishu and Cron Issue Agent resolve only explicit service bin
   assert.doesNotMatch(agent, /provider: "OpenRouter"/);
 });
 
+test('PACC-G0-038: model-list verification does not grant chat capability until a real model call succeeds', async () => {
+  const api = load(async (_url, init) => {
+    if (!init.method || init.method === 'GET') return new Response(JSON.stringify({ data: [{ id: 'gpt-test' }] }), { status: 200 });
+    return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), { status: 200 });
+  });
+  const KV = makeKv(), env = envFor(KV);
+  const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+  const id = created.body.account.account_id;
+  assert.equal((await api.providerVerifyAccount(env, 'user-a', id)).ok, true);
+  let record = JSON.parse(KV.values.get(api.providerAccountPrefix('user-a') + id));
+  assert.deepEqual(Array.from(record.verified_capabilities), ['models:list']);
+  assert.deepEqual(Array.from(record.auth_grant.allowed_operations), ['models:list']);
+  const called = await api.providerAccountChat(env, 'user-a', id, { task_id: 'capability-test', agent_id: 'test', model: 'gpt-test', messages: [{ role: 'user', content: 'Reply OK' }] });
+  assert.equal(called.ok, true);
+  record = JSON.parse(KV.values.get(api.providerAccountPrefix('user-a') + id));
+  assert.deepEqual(Array.from(record.verified_capabilities).sort(), ['chat:completions', 'models:list']);
+  assert.deepEqual(Array.from(record.auth_grant.allowed_operations).sort(), ['chat:completions', 'models:list']);
+});
+
+test('PACC-G0-039: rejected model call never promotes chat capability in AuthGrant', async () => {
+  const api = load(async (_url, init) => {
+    if (!init.method || init.method === 'GET') return new Response(JSON.stringify({ data: [{ id: 'gpt-test' }] }), { status: 200 });
+    return new Response(JSON.stringify({ error: { message: 'insufficient permission' } }), { status: 403 });
+  });
+  const KV = makeKv(), env = envFor(KV);
+  const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+  const id = created.body.account.account_id;
+  assert.equal((await api.providerVerifyAccount(env, 'user-a', id)).ok, true);
+  const called = await api.providerAccountChat(env, 'user-a', id, { task_id: 'capability-denied', agent_id: 'test', model: 'gpt-test', messages: [{ role: 'user', content: 'Reply OK' }] });
+  assert.equal(called.ok, false);
+  assert.equal(called.code, 'PROVIDER_HTTP_403');
+  const record = JSON.parse(KV.values.get(api.providerAccountPrefix('user-a') + id));
+  assert.deepEqual(Array.from(record.verified_capabilities), ['models:list']);
+  assert.deepEqual(Array.from(record.auth_grant.allowed_operations), ['models:list']);
+});
+
 test('PACC-G1-026: Model Gateway and service bindings accept only models returned by the account verification probe', async () => {
   const calls = [];
   const api = load(async (url, init) => {
