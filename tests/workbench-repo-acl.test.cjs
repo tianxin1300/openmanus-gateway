@@ -273,3 +273,14 @@ test('TSP-054: run logs/status refreshes require repository ACL and workflow can
     assert.ok(route.includes('r.status ||'), endpoint + ' preserves ACL 403/503 status');
   }
 });
+test('TSP-055: chat confirmation checks owner authority before loading pending state', () => {
+  const start = worker.indexOf('async function codeChatEntry(');
+  const end = worker.indexOf('\\nfunction ', start + 1);
+  assert.ok(start >= 0 && end > start, 'codeChatEntry source exists');
+  const body = worker.slice(start, end);
+  const confirmStart = body.indexOf('if (kind === "confirm")');
+  const confirmEnd = body.indexOf('if (o.forced || kind === "edit")', confirmStart);
+  const confirm = body.slice(confirmStart, confirmEnd);
+  assert.ok(confirm.indexOf('codeOwnerGuard(env, user') >= 0);
+  assert.ok(confirm.indexOf('codeOwnerGuard(env, user') < confirm.indexOf('codePendingLoad(env, user, pendingRepo)'));
+});
