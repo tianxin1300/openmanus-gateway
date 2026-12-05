@@ -662,7 +662,8 @@ test('TSP-022: shared scope resolver enforces identity, session, task, repo and 
 function loadFsToolPolicy() {
   const sharedPolicySource = sourceBetween('function workbenchPolicyScopeResolve(', '\nfunction codeTaskManifestAllowsPath');
   const schemaSource = sourceBetween('const FS_TOOL_ARGUMENT_SCHEMAS =', 'function fsToolPolicyCheck(');
-  const policySource = sharedPolicySource + '\n' + schemaSource + '\n' + sourceBetween('function fsToolPolicyCheck(', '\nconst fsIsWrite');
+  const resourceHelper = sourceBetween('function fsResourceUserSelected(', '\nasync function fsResourceGet');
+  const policySource = sharedPolicySource + '\n' + schemaSource + '\n' + resourceHelper + '\n' + sourceBetween('function fsToolPolicyCheck(', '\nconst fsIsWrite');
   const tool = { name: 'search', params: 'query: search phrase', run: async () => ({ ok: true, text: 'ok' }) };
   const sandbox = {
     FS_TOOLS: [tool],
@@ -686,7 +687,7 @@ function loadFsToolPolicy() {
     chat: 'web:user-1', memoryUser: 'user-1', openId: '', feishuIdentityBound: false,
     toolPolicy: { version: 1, mode: 'user_task', channel: 'web_chat', principal: 'user-1', session: 'web:user-1', taskKey: 'fstask:web:user-1:user-1' },
     taskKey: 'fstask:web:user-1:user-1', pkey: 'fspend:web:user-1:user-1', tkey: 'fsturn:web:user-1:user-1',
-    T: { list: [] }
+    userText: '', T: { list: [] }
   };
   return { check: sandbox.check, sandbox, tool, cx };
 }
@@ -802,7 +803,7 @@ test('FSP-015: wiki page creation requires a space ID from the server-side list 
   tool.params = 'space_id: id; title: title; content: body';
   const args = { space_id: '123456', title: 'note', content: 'body', space_name: 'Knowledge Base' };
   assert.equal(check(tool, args, cx).reason, 'wiki_space_not_selected_from_server_snapshot');
-  cx.resourceRefs = [{ kind: 'wiki_space', token: '123456', type: 'wiki_space' }];
+  cx.resourceRefs = [{ kind: 'wiki_space', token: '123456', type: 'wiki_space', selected: true }];
   assert.equal(check(tool, args, cx).ok, true);
 });
 
@@ -811,7 +812,7 @@ test('FSP-016: drive read cannot use an arbitrary model-supplied file token', ()
   tool.name = 'read_drive_file';
   tool.params = 'file_token: token; type: type; url: link';
   assert.equal(check(tool, { file_token: 'foreign-token', type: 'docx' }, cx).reason, 'drive_resource_not_selected_in_task');
-  cx.resourceRefs = [{ kind: 'drive_file', token: 'selected-token', type: 'docx' }];
+  cx.resourceRefs = [{ kind: 'drive_file', token: 'selected-token', type: 'docx', selected: true }];
   assert.equal(check(tool, { file_token: 'selected-token', type: 'docx' }, cx).ok, true);
 });
 
@@ -819,7 +820,7 @@ test('FSP-017: drive deletion requires a matching selected file and type', () =>
   const { check, tool, cx } = loadFsToolPolicy();
   tool.name = 'delete_drive_file';
   tool.params = 'file_token: token; type: type; name: display name';
-  cx.resourceRefs = [{ kind: 'drive_file', token: 'selected-token', type: 'docx' }];
+  cx.resourceRefs = [{ kind: 'drive_file', token: 'selected-token', type: 'docx', selected: true }];
   assert.equal(check(tool, { file_token: 'selected-token', type: 'file' }, cx).reason, 'drive_resource_not_selected_in_task');
   assert.equal(check(tool, { file_token: 'selected-token', type: 'docx' }, cx).ok, true);
 });
@@ -845,6 +846,9 @@ test('FSP-019: selected resource claims are persisted under the exact chat/princ
   };
   await sandbox.remember(cx, [{ kind: 'drive_file', token: 'token-1', type: 'docx' }]);
   assert.equal(cx.resourceRefs.length, 1);
+  assert.equal(cx.resourceRefs[0].selected, false, 'missing selected must persist as default-deny');
+  await sandbox.remember(cx, [{ kind: 'drive_file', token: 'token-1', type: 'docx', selected: true }]);
+  assert.equal(cx.resourceRefs[0].selected, true, 'only explicit server selection may persist as selected');
   assert.equal(writes.length, 1);
   assert.equal(writes[0].key, 'fsresources:web:user-1');
   assert.equal(writes[0].value.refs[0].token, 'token-1');
@@ -871,7 +875,7 @@ test('FSP-021: destructive approval executes only the exact persisted arguments 
     env: {}, chat: 'web:user-1', memoryUser: 'user-1', openId: '', feishuIdentityBound: false,
     toolPolicy: { version: 1, mode: 'user_task', channel: 'web_chat', principal: 'user-1', session: 'web:user-1', taskKey: 'fstask:web:user-1:user-1' },
     taskKey: 'fstask:web:user-1:user-1', pkey: 'fspend:web:user-1:user-1', tkey: 'fsturn:web:user-1:user-1',
-    resourceRefs: [{ kind: 'drive_file', token: 'selected-file', type: '' }, { kind: 'drive_file', token: 'other-selected-file', type: '' }],
+    resourceRefs: [{ kind: 'drive_file', token: 'selected-file', type: '', selected: true }, { kind: 'drive_file', token: 'other-selected-file', type: '', selected: true }],
     pend: null, writeN: 0, msg: {}
   };
   
@@ -904,7 +908,7 @@ test('FSP-022: altered persisted approval arguments fail closed before tool side
     env: {}, chat: 'web:user-1', memoryUser: 'user-1', openId: '', feishuIdentityBound: false,
     toolPolicy: { version: 1, mode: 'user_task', channel: 'web_chat', principal: 'user-1', session: 'web:user-1', taskKey: 'fstask:web:user-1:user-1' },
     taskKey: 'fstask:web:user-1:user-1', pkey: 'fspend:web:user-1:user-1', tkey: 'fsturn:web:user-1:user-1',
-    resourceRefs: [{ kind: 'drive_file', token: 'selected-file', type: '' }, { kind: 'drive_file', token: 'other-selected-file', type: '' }],
+    resourceRefs: [{ kind: 'drive_file', token: 'selected-file', type: '', selected: true }, { kind: 'drive_file', token: 'other-selected-file', type: '', selected: true }],
     pend: null, writeN: 0, msg: {}
   };
   
@@ -925,7 +929,7 @@ test('FSP-025: calendar event deletion requires an event selected by the current
   const { check, tool, cx } = loadFsToolPolicy();
   tool.name = 'delete_calendar_event'; tool.params = 'event_id: id; event_ids: ids';
   assert.equal(check(tool, { event_id: 'foreign-event' }, cx).reason, 'calendar_event_not_selected_from_current_session');
-  cx.resourceRefs = [{ kind: 'calendar_event', token: 'selected-event', type: 'primary' }];
+  cx.resourceRefs = [{ kind: 'calendar_event', token: 'selected-event', type: 'primary', selected: true }];
   assert.equal(check(tool, { event_id: 'selected-event' }, cx).ok, true);
 });
 
@@ -934,7 +938,7 @@ test('FSP-026: group membership cannot use an arbitrary model-supplied open_id',
   tool.name = 'add_to_group'; tool.params = 'chat_id: selected group id; members: ids';
   assert.equal(check(tool, { chat: 'group', members: ['ou_attacker'] }, cx).reason, 'unknown_args');
   const chatId = 'oc_selected';
-  cx.resourceRefs = [{ kind: 'feishu_chat', token: chatId, type: 'chat_id' }, { kind: 'feishu_user', token: 'ou_selected', type: 'open_id' }];
+  cx.resourceRefs = [{ kind: 'feishu_chat', token: chatId, type: 'chat_id', selected: true }, { kind: 'feishu_user', token: 'ou_selected', type: 'open_id', selected: true }];
   assert.equal(check(tool, { chat_id: chatId, members: ['ou_selected'] }, cx).ok, true);
 });
 
@@ -1057,7 +1061,7 @@ test('FSP-032: Bitable writes require the exact configured table to be selected 
   tool.name = 'clear_tables'; tool.params = 'tables: all or table names';
   cx.T.list = [{ name: 'Tasks', table_id: 'tbl_tasks', app_token: 'app_tasks' }];
   assert.equal(check(tool, { tables: 'Tasks' }, cx).reason, 'bitable_table_not_selected_from_current_session');
-  cx.resourceRefs = [{ kind: 'bitable_table', token: 'tbl_tasks', type: 'app_tasks' }];
+  cx.resourceRefs = [{ kind: 'bitable_table', token: 'tbl_tasks', type: 'app_tasks', selected: true }];
   assert.equal(check(tool, { tables: 'Tasks' }, cx).ok, true);
 });
 
@@ -1071,18 +1075,18 @@ test('FSP-033: configured table listing emits task-scoped table resource claims'
 test('FSP-034: add-to-group rejects arbitrary chat IDs and accepts a chat selected in this session', () => {
   const { check, tool, cx } = loadFsToolPolicy();
   tool.name = 'add_to_group'; tool.params = 'chat_id: group id; chat: group; members: ids';
-  cx.resourceRefs = [{ kind: 'feishu_user', token: 'ou_member', type: 'open_id' }];
+  cx.resourceRefs = [{ kind: 'feishu_user', token: 'ou_member', type: 'open_id', selected: true }];
   assert.equal(check(tool, { chat_id: 'oc_foreign', members: ['ou_member'] }, cx).reason, 'chat_target_not_selected_from_current_session');
   cx.resourceRefs = [
     { kind: 'feishu_chat', token: 'oc_selected', type: 'chat_id' },
-    { kind: 'feishu_user', token: 'ou_member', type: 'open_id' }
+    { kind: 'feishu_user', token: 'ou_member', type: 'open_id', selected: true }
   ];
   assert.equal(check(tool, { chat_id: 'oc_selected', members: ['ou_member'] }, cx).ok, true);
 });
 
 test('FSP-035: successful and empty chat searches return the server-resolved chat claim', () => {
   const source = sourceBetween('async function fsTSearchMsgs(', '\nasync function fsTMinutes');
-  assert.match(source, /policyResources: \[\{ kind: "feishu_chat", token: String\(cid\), type: "chat_id", name: cname \}\]/);
+  assert.match(source, /policyResources: \[\{ kind: "feishu_chat", token: String\(cid\), type: "chat_id", name: cname, selected: true \}\]/);
 });
 
 test('FSP-036: creating a group persists its server-created chat and member resource claims', () => {
@@ -1101,7 +1105,7 @@ test('FSP-038: upload to a selected Drive folder requires a folder resource clai
   const { check, tool, cx } = loadFsToolPolicy();
   tool.name = 'upload_drive_file'; tool.params = 'folder_token: folder; name: file name';
   assert.equal(check(tool, { folder_token: 'folder-foreign', name: 'report.txt', content: 'body' }, cx).reason, 'drive_folder_not_selected_from_current_session');
-  cx.resourceRefs = [{ kind: 'drive_folder', token: 'folder-selected', type: 'folder' }];
+  cx.resourceRefs = [{ kind: 'drive_folder', token: 'folder-selected', type: 'folder', selected: true }];
   assert.equal(check(tool, { folder_token: 'folder-selected', name: 'report.txt', content: 'body' }, cx).ok, true);
 });
 
@@ -1122,7 +1126,7 @@ test('FSP-040: reading a minute rejects arbitrary model-supplied tokens and URLs
 test('FSP-041: a minute selected from chat search is reusable only through its persisted claim', () => {
   const { check, tool, cx } = loadFsToolPolicy();
   tool.name = 'read_minutes'; tool.params = 'url: link; minute_token: token';
-  cx.resourceRefs = [{ kind: 'feishu_minute', token: 'minute-selected', type: 'minute_token' }];
+  cx.resourceRefs = [{ kind: 'feishu_minute', token: 'minute-selected', type: 'minute_token', selected: true }];
   assert.equal(check(tool, { minute_token: 'minute-selected' }, cx).ok, true);
   cx.linkUrl = 'https://open.feishu.cn/minutes/user-selected';
   cx.link = true;
@@ -1142,7 +1146,7 @@ test('FSP-046: a generic user-supplied link cannot authorize an arbitrary minute
 test('FSP-047: a model-supplied minute URL cannot be masked by a different selected token', () => {
   const { check, tool, cx } = loadFsToolPolicy();
   tool.name = 'read_minutes'; tool.params = 'url: link; minute_token: token';
-  cx.resourceRefs = [{ kind: 'feishu_minute', token: 'selectedminute123', type: 'minute_token' }];
+  cx.resourceRefs = [{ kind: 'feishu_minute', token: 'selectedminute123', type: 'minute_token', selected: true }];
   const result = check(tool, {
     url: 'https://attacker.example/minutes/foreignminute123',
     minute_token: 'selectedminute123'
@@ -1166,7 +1170,7 @@ test('FSP-049: a selected minute token remains valid with a non-minute context l
   tool.name = 'read_minutes'; tool.params = 'url: link; minute_token: token';
   cx.linkUrl = 'https://docs.example.com/meeting-notes';
   cx.link = true;
-  cx.resourceRefs = [{ kind: 'feishu_minute', token: 'selectedminute123', type: 'minute_token' }];
+  cx.resourceRefs = [{ kind: 'feishu_minute', token: 'selectedminute123', type: 'minute_token', selected: true }];
   assert.equal(check(tool, { url: cx.linkUrl, minute_token: 'selectedminute123' }, cx).ok, true);
 });
 
@@ -1174,7 +1178,7 @@ test('FSP-050: mixed minute URL/token bypass is blocked before the FS runner sid
   const execSource = sourceBetween('async function fsAgentExec(', '\nasync function fsAgentRun');
   const { tool, sandbox, cx } = loadFsToolPolicy();
   tool.name = 'read_minutes'; tool.params = 'url: link; minute_token: token';
-  cx.resourceRefs = [{ kind: 'feishu_minute', token: 'selectedminute123', type: 'minute_token' }];
+  cx.resourceRefs = [{ kind: 'feishu_minute', token: 'selectedminute123', type: 'minute_token', selected: true }];
   let calls = 0;
   tool.run = async () => { calls++; return { ok: true, text: 'unexpected read' }; };
   sandbox.fsToolPolicyCheck = sandbox.check;
@@ -1211,7 +1215,7 @@ test('FSP-044: deleting a Drive folder requires a drive_folder claim, not a driv
   const { check, tool, cx } = loadFsToolPolicy();
   tool.name = 'delete_drive_file'; tool.params = 'file_token: token; type: file or folder';
   assert.equal(check(tool, { file_token: 'folder-1', type: 'folder' }, cx).reason, 'drive_resource_not_selected_in_task');
-  cx.resourceRefs = [{ kind: 'drive_folder', token: 'folder-1', type: 'folder' }];
+  cx.resourceRefs = [{ kind: 'drive_folder', token: 'folder-1', type: 'folder', selected: true }];
   assert.equal(check(tool, { file_token: 'folder-1', type: 'folder' }, cx).ok, true);
 });
 
@@ -1248,7 +1252,7 @@ test('FSP-023: expired destructive approval is rejected before invoking the runn
     env: {}, chat: 'web:user-1', memoryUser: 'user-1', openId: '', feishuIdentityBound: false,
     toolPolicy: { version: 1, mode: 'user_task', channel: 'web_chat', principal: 'user-1', session: 'web:user-1', taskKey: 'fstask:web:user-1:user-1' },
     taskKey: 'fstask:web:user-1:user-1', pkey: 'fspend:web:user-1:user-1', tkey: 'fsturn:web:user-1:user-1',
-    resourceRefs: [{ kind: 'drive_file', token: 'selected-file', type: '' }, { kind: 'drive_file', token: 'other-selected-file', type: '' }],
+    resourceRefs: [{ kind: 'drive_file', token: 'selected-file', type: '', selected: true }, { kind: 'drive_file', token: 'other-selected-file', type: '', selected: true }],
     pend: null, writeN: 0, msg: {}
   };
   
@@ -1271,7 +1275,7 @@ test('FSP-051: creating a Wiki page under a parent requires a server-selected no
   const { check, tool, cx } = loadFsToolPolicy();
   tool.name = 'create_wiki_page';
   tool.params = 'space_id: space; title: title; content: body; parent_node_token: parent';
-  cx.resourceRefs = [{ kind: 'wiki_space', token: 'space-12345', type: 'wiki_space' }];
+  cx.resourceRefs = [{ kind: 'wiki_space', token: 'space-12345', type: 'wiki_space', selected: true }];
   const result = check(tool, {
     space_id: 'space-12345', title: 'Child page', content: 'body', space_name: 'Knowledge Base', parent_node_token: 'parent-1'
   }, cx);
@@ -1284,8 +1288,8 @@ test('FSP-052: a Wiki parent claim from another space cannot authorize page crea
   tool.name = 'create_wiki_page';
   tool.params = 'space_id: space; title: title; content: body; parent_node_token: parent';
   cx.resourceRefs = [
-    { kind: 'wiki_space', token: 'space-12345', type: 'wiki_space' },
-    { kind: 'wiki_node', token: 'parent-1', type: 'other-space-67890' }
+    { kind: 'wiki_space', token: 'space-12345', type: 'wiki_space', selected: true },
+    { kind: 'wiki_node', token: 'parent-1', type: 'other-space-67890', selected: true }
   ];
   const result = check(tool, {
     space_id: 'space-12345', title: 'Child page', content: 'body', space_name: 'Knowledge Base', parent_node_token: 'parent-1'
@@ -1299,8 +1303,8 @@ test('FSP-053: a Wiki parent selected from the exact chosen space is accepted', 
   tool.name = 'create_wiki_page';
   tool.params = 'space_id: space; title: title; content: body; parent_node_token: parent';
   cx.resourceRefs = [
-    { kind: 'wiki_space', token: 'space-12345', type: 'wiki_space' },
-    { kind: 'wiki_node', token: 'parent-1', type: 'space-12345' }
+    { kind: 'wiki_space', token: 'space-12345', type: 'wiki_space', selected: true },
+    { kind: 'wiki_node', token: 'parent-1', type: 'space-12345', selected: true }
   ];
   const result = check(tool, {
     space_id: 'space-12345', title: 'Child page', content: 'body', space_name: 'Knowledge Base', parent_node_token: 'parent-1'
