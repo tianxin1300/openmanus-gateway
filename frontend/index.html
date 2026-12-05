@@ -3246,7 +3246,7 @@ function renderProviderAccountSettings(box) {
   const providerLabels = { openai: "OpenAI", anthropic: "Anthropic", google: "Google Gemini", openrouter: "OpenRouter", groq: "Groq", nvidia: "NVIDIA", deepseek: "DeepSeek", mistral: "Mistral", xai: "xAI", cerebras: "Cerebras Inference" };
   const section = artEl("section", "settings-token-section");
   section.appendChild(artEl("strong", "", "AI 平台账户"));
-  section.appendChild(artEl("small", "settings-note", "当前接入以用户自有官方 API Key 为主。OpenAI 官方 ChatGPT 登录（SIWC）是并行路径：身份登录与可选 Plan Usage 分开授权，目前尚未接入；Plan Usage 令牌必须由用户控制的本地/自托管 Runtime 持有，不能存入云端 Worker。Google Gemini CLI 的 Google 账号 OAuth 仅用于 Gemini Code Assist，Google 条款禁止第三方工具/服务复用；Google Gemini Developer API 仍使用官方 API Key，Google AI Pro/Ultra 订阅额度不是通用 Developer API 权益；Vertex AI 用户 ADC 尚未接入且必须留在用户控制的 Local Runtime。Cerebras Inference API Key 可作为独立推理平台接入，具体模型仍受各自模型许可约束。Z.ai Standard API Key 可接入下游应用；其 Coding Plan 是不同凭据和端点，本入口不接入 Coding Plan。Z.ai 官方 OpenAPI 没有模型列表接口，需填写模型 ID 并发起一次最小真实推理验证，可能产生少量费用；每个模型需单独验证。保存 API Key 后由服务端加密保存，不写入本地存储。"));
+  section.appendChild(artEl("small", "settings-note", "当前接入以用户自有官方 API Key 为主。OpenAI 官方 ChatGPT 登录（SIWC）是并行路径：身份登录与可选 Plan Usage 分开授权，目前尚未接入；Plan Usage 令牌必须由用户控制的本地/自托管 Runtime 持有，不能存入云端 Worker。Google Gemini CLI 的 Google 账号 OAuth 仅用于 Gemini Code Assist，Google 条款禁止第三方工具/服务复用；Google Gemini Developer API 仍使用官方 API Key，Google AI Pro/Ultra 订阅额度不是通用 Developer API 权益；Vertex AI 用户 ADC 尚未接入且必须留在用户控制的 Local Runtime。Cerebras Inference API Key 可作为独立推理平台接入，具体模型仍受各自模型许可约束。保存 API Key 后由服务端加密保存，不写入本地存储。"));
   const status = artEl("div", "settings-note", "正在读取账户…");
   status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite");
   section.appendChild(status);
