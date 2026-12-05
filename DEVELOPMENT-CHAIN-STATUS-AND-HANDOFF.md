@@ -224,3 +224,12 @@ Official sources:
 - https://dev.meta.ai/help/accounts-and-login/sign-up
 - https://dev.meta.ai/legal/terms-of-service
 - https://dev.meta.ai/legal/acceptable-use-policy
+
+
+## Provider 多品牌覆盖矩阵交接（2026-12-06）
+
+本轮将品牌接入可行性矩阵扩展到 API Key、官方 OAuth、订阅计划 Key、Local Runtime、WIF、消费者账户及聚合器条款限制。权威矩阵位于 PR #721 的 `PROVIDER-AUTH-CAPABILITY-MATRIX.md`；PR #667 的产品愿景、AI Team 路线、核心能力架构和架构缺口台账已同步对应产品认知。
+
+**当前状态：研究/架构记录已更新，未新增 Provider 实现或验收。** 现有九个 API-Key adapter entry 不能直接作为九个独立模型品牌或九家真实账户验收通过的数字。下一批候选是 Alibaba Cloud Model Studio/Qwen、Cohere、MiniMax；Perplexity、Together AI、Fireworks AI、Cerebras、Moonshot/Kimi 保持 research pending。OpenAI SIWC Plan Usage 走用户控制 Local Runtime；Meta Model API 等待书面聚合器授权；Google Gemini OAuth 单独实施；Anthropic Claude.ai consumer session 不得复用为第三方 API 凭据。
+
+后续执行必须先核对 PR #721 最新 HEAD 与精确 SHA 测试证据，再选择一个候选 Provider 做官方条款审查、独立 adapter、模型目录验证、真实调用、异常/越权/撤销测试和审计。不要因文档出现候选品牌就开放 capability registry 或 Provider allowlist。
