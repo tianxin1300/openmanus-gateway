@@ -4142,7 +4142,7 @@ async function providerJson(url,init,timeout=20000){
 }
 async function providerVerifyAccount(env,user,id){
   const record=await providerOwnedRecord(env,user,id),cfg=record&&PROVIDER_MODEL_ENDPOINTS[record.provider],adapter=record&&PROVIDER_AUTH_ADAPTERS[record.provider];
-  if(!record||record.status==="revoked")return{ok:false,status:404,code:"ACCOUNT_NOT_FOUND"};
+  if(!record||record.status==="revoked"||(record.auth_grant&&record.auth_grant.status==="revoked"))return{ok:false,status:404,code:"ACCOUNT_NOT_FOUND"};
   if(record.auth_grant && record.auth_grant.expires_at && Date.parse(record.auth_grant.expires_at)<=Date.now())return{ok:false,status:403,code:"ACCOUNT_GRANT_EXPIRED"};
   if(!cfg||!adapter||record.auth_mode!==adapter.auth_mode)return{ok:false,status:400,code:"PROVIDER_VERIFICATION_UNSUPPORTED"};
   let key;try{const sealed=await env.KV.get(providerCredentialStorageKey(user,id));if(!sealed)throw Error();key=await providerCredentialOpen(env,{user,account_id:id,provider:record.provider},sealed);}catch{return{ok:false,status:503,code:"CREDENTIAL_UNAVAILABLE"};}
@@ -4165,7 +4165,7 @@ async function providerVerifyAccount(env,user,id){
 }
 async function providerCredentialRotate(env,user,id,input){
   const record=await providerOwnedRecord(env,user,id);
-  if(!record||record.status==="revoked")return{ok:false,status:404,code:"ACCOUNT_NOT_FOUND"};
+  if(!record||record.status==="revoked"||(record.auth_grant&&record.auth_grant.status==="revoked"))return{ok:false,status:404,code:"ACCOUNT_NOT_FOUND"};
   const key=typeof input.api_key==="string"?input.api_key.trim():"";
   if(key.length<16||key.length>8192)return{ok:false,status:400,code:"API_KEY_INVALID"};
   let nextExpiry=record.auth_grant&&record.auth_grant.expires_at||null;

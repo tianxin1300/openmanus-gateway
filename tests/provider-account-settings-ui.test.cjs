@@ -59,3 +59,10 @@ test('PACC-UI-006: local grant expiry is explicit and rotation clears prior veri
   assert.match(source, /rotateInput\.value = ""/);
   assert.match(source, /旧模型授权已清除/);
 });
+
+
+test('PACC-UI-007: rotation outcome remains visible after refreshing account and binding state', () => {
+  assert.match(source, /const rotationMessage =/);
+  assert.match(source, /await refreshAccounts\(\);\s*status\.textContent = rotationMessage/);
+  assert.match(source, /本地截止/);
+});

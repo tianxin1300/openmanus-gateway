@@ -672,3 +672,21 @@ test('PACC-G0-031: credential rotation validates and updates local grant expiry 
   assert.equal(rotated.account.auth_grant.status, 'registered');
   assert.equal((await api.providerCredentialLoad(env, 'user-a', id)).ok, false);
 });
+
+
+test('PACC-G0-032: a revoked grant cannot be reactivated by verification or credential rotation after metadata inconsistency', async () => {
+  let fetchCalls = 0;
+  const api = load(async () => { fetchCalls++; return new Response(JSON.stringify({ data: [{ id: 'm' }] }), { status: 200 }); });
+  const KV = makeKv(), env = envFor(KV);
+  const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+  const id = created.body.account.account_id;
+  const raw = JSON.parse(KV.values.get(api.providerAccountPrefix('user-a') + id));
+  raw.status = 'unverified';
+  raw.auth_grant.status = 'revoked';
+  await KV.put(api.providerAccountPrefix('user-a') + id, JSON.stringify(raw));
+  const verify = await api.providerVerifyAccount(env, 'user-a', id);
+  const rotate = await api.providerCredentialRotate(env, 'user-a', id, { api_key: 'sk-new-test-123456789012345' });
+  assert.equal(verify.code, 'ACCOUNT_NOT_FOUND');
+  assert.equal(rotate.code, 'ACCOUNT_NOT_FOUND');
+  assert.equal(fetchCalls, 0);
+});

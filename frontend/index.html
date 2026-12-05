@@ -3403,7 +3403,8 @@ function renderProviderAccountSettings(box) {
         const title = artEl("b", "", (account.display_name || providerLabels[account.provider] || account.provider) + " · " + (providerLabels[account.provider] || account.provider));
         const expired = !!(account.expires_at && Date.parse(account.expires_at) <= Date.now());
         const state = account.status === "revoked" ? "已撤销" : expired ? "授权已过期" : account.status === "verified" && account.verification_status === "verified" && account.auth_grant && account.auth_grant.status === "active" ? "已验证" : "未验证";
-        const detail = artEl("small", "settings-note", state + (account.verified_models && account.verified_models.length ? " · " + account.verified_models.length + " 个可用模型" : ""));
+        const expiryLabel = account.expires_at ? " · 本地截止 " + new Date(account.expires_at).toLocaleString() : "";
+        const detail = artEl("small", "settings-note", state + (account.verified_models && account.verified_models.length ? " · " + account.verified_models.length + " 个可用模型" : "") + expiryLabel);
         row.append(title, detail);
         const actions = artEl("div", "");
         actions.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;margin-top:7px";
@@ -3426,12 +3427,13 @@ function renderProviderAccountSettings(box) {
               });
               const result = await rotated.json().catch(() => ({}));
               if (!rotated.ok || !result.ok) throw new Error(result.code || "CREDENTIAL_ROTATION_FAILED");
-              status.textContent = "密钥已轮换；旧模型授权已清除，正在重新验证新凭据…";
               const verifiedResponse = await authFetch(GATEWAY + "/api/provider-accounts/" + encodeURIComponent(account.account_id) + "/verify", { method: "POST", headers: { "Accept": "application/json" } });
               const verified = await verifiedResponse.json().catch(() => ({}));
-              if (!verifiedResponse.ok || !verified.ok) status.textContent = "密钥已轮换，但新凭据验证失败（" + String(verified.code || "VERIFY_FAILED") + "）；账户保持未验证，不能调用模型。";
-              else status.textContent = "密钥轮换并重新验证成功 · " + (verified.models || []).length + " 个模型。";
+              const rotationMessage = !verifiedResponse.ok || !verified.ok
+                ? "密钥已轮换，但新凭据验证失败（" + String(verified.code || "VERIFY_FAILED") + "）；账户保持未验证，不能调用模型。"
+                : "密钥轮换并重新验证成功 · " + (verified.models || []).length + " 个模型。";
               await refreshAccounts();
+              status.textContent = rotationMessage;
             } catch (error) { status.textContent = "密钥轮换失败：" + String(error.message || error); }
             finally { rotateInput.value = ""; if (rotateButton) rotateButton.disabled = false; }
           }, "settings-token-copy"));
