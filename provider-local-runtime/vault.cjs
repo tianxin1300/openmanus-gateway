@@ -229,7 +229,7 @@ class ProviderLocalVault {
     this.salt = null;
     this.document = null;
     this.closed = true;
-    this.activeLock = false;
+    this.lockContext = new AsyncLocalStorage();
   }
 
   async unlock(passphrase) {
@@ -291,7 +291,7 @@ class ProviderLocalVault {
   async withVaultLock(operation, options = {}) {
     this.assertUnlocked();
     if (typeof operation !== 'function') throw fail('LOCAL_VAULT_LOCK_OPERATION_INVALID');
-    if (this.activeLock) return operation();
+    if (this.lockContext.getStore() === this) return operation();
     const timeoutMs = options.timeoutMs == null ? 30000 : options.timeoutMs;
     const pollMs = options.pollMs == null ? 25 : options.pollMs;
     if (!Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 120000 ||
@@ -330,8 +330,8 @@ class ProviderLocalVault {
       }
     }
 
-    this.activeLock = true;
     try {
+      return await this.lockContext.run(this, async () => {
       const lockStat = await handle.stat();
       lockIdentity = { dev: lockStat.dev, ino: lockStat.ino };
       await handle.writeFile(JSON.stringify({
@@ -358,8 +358,8 @@ class ProviderLocalVault {
       await handle.write(ownerBytes, 0, ownerBytes.length, 0);
       await handle.sync();
       return await operation();
+      });
     } finally {
-      this.activeLock = false;
       if (handle) await handle.close().catch(() => {});
       if (lockIdentity) {
         try {
@@ -382,7 +382,7 @@ class ProviderLocalVault {
 
   async persist() {
     this.assertUnlocked();
-    if (!this.activeLock) throw fail('LOCAL_VAULT_WRITE_LOCK_REQUIRED');
+    if (this.lockContext.getStore() !== this) throw fail('LOCAL_VAULT_WRITE_LOCK_REQUIRED');
     const envelope = encryptDocument(this.document, this.key, this.salt);
     await atomicPrivateWrite(this.directory, this.filePath, JSON.stringify(envelope) + '\n');
   }
