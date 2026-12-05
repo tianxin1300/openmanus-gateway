@@ -305,11 +305,11 @@ class ProviderLocalVault {
     return publicCredential(this.document.credentials[record.id]);
   }
 
-  get(id) {
+  get(id, options = {}) {
     this.assertUnlocked();
     const record = this.document.credentials[String(id)];
     if (!record) return null;
-    if (record.expires_at && Date.parse(record.expires_at) <= Date.now()) throw fail('LOCAL_CREDENTIAL_EXPIRED');
+    if (!options.allowExpired && record.expires_at && Date.parse(record.expires_at) <= Date.now()) throw fail('LOCAL_CREDENTIAL_EXPIRED');
     return { ...record, scopes: [...record.scopes] };
   }
 
