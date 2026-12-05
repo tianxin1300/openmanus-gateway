@@ -2158,3 +2158,14 @@ Not accepted yet: provider OAuth/refresh/provider-side revocation, provider scop
 - Exact code/test SHA: `a91bd9277a8f04a7ce0c15516805d693bca74cd1`; Actions Run [47570846792](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47570846792): L1 905/905 PASS, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED.
 - The provider matrix is research/discovery only. Google Gemini OAuth is documented but not implemented; OpenAI API WIF and Anthropic WIF are service-account paths not implemented here; Anthropic Claude.ai third-party credential/session reuse is prohibited. Other provider OAuth modes remain disabled until official support is verified.
 - No OAuth credential was issued or stored; no live Provider credentials or Cloudflare resources were used. Overall G0 remains OPEN.
+
+
+## OpenAI SIWC acceptance — PACC-G0-052/053 (2026-12-06)
+
+**Status: implementation slice added; Actions verification pending. SIWC integration remains NOT IMPLEMENTED / OPEN.**
+
+- PACC-G0-052: Provider discovery must expose ChatGPT identity-only consent separately from optional ChatGPT Plan Usage consent; exact identity and Responses API scopes are not conflated.
+- PACC-G0-053: an OpenAI `openai_chatgpt_siwc` account create attempt must fail before any KV/DO metadata or credential write; no SIWC access/refresh token may enter the remote ProviderAccount credential store.
+- Existing API Key create/verify/chat paths must remain unchanged.
+- Future SIWC implementation acceptance additionally requires PKCE/state/nonce, OIDC issuer/audience/signature/expiry validation, dynamic client registration, per-user/workspace/client and stable host binding, local-only protected token persistence, refresh/revocation, user-controlled runtime execution, cross-user/background-trigger denial, no pooling/transfer/resale, and an eligible Responses API contract.
+- Paid/remote-hosted Plan Usage remains blocked pending applicable OpenAI approval/eligibility. Identity-only SIWC is a separate possible path and must not imply Plan Usage.
