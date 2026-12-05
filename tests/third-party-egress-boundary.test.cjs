@@ -193,11 +193,14 @@ test('EGRESS-007: the authenticated read route passes its Worker environment int
   assert.match(route, /readPage\(target, env\)/);
 });
 
-test('EGRESS-008: Wrangler does not expose the broad default VPC network before isolated egress is provisioned', () => {
+test('EGRESS-008: Wrangler binds EGRESS only to the user-approved default VPC network', () => {
   const wrangler = fs.readFileSync(path.join(__dirname, '..', 'wrangler.toml'), 'utf8');
-  assert.doesNotMatch(wrangler, /binding = "EGRESS"/);
-  assert.doesNotMatch(wrangler, /network_id = "cf1:network"/);
-  assert.match(wrangler, /isolated VPC network with no private routes/);
+  const bindings = wrangler.split('[[vpc_networks]]').slice(1)
+    .filter(block => /^binding = "EGRESS"$/m.test(block));
+  assert.equal(bindings.length, 1);
+  assert.match(bindings[0], /^network_id = "cf1:network"$/m);
+  assert.match(bindings[0], /^remote = true$/m);
+  assert.match(wrangler, /TLS decryption remains pending user confirmation/);
 });
 
 
