@@ -135,7 +135,7 @@ test('PLR-VAULT-006: refuses symlink vault files and symlink vault directories',
     error => error.code === 'LOCAL_VAULT_FILE_UNSAFE');
 });
 
-test('PLR-VAULT-007: expiry, delete, lock and persistence rollback are enforced', async t => {
+test('PLR-VAULT-007: expiry, delete and locked-state behavior are enforced', async t => {
   const directory = await fixture(t);
   const vault = await new ProviderLocalVault(directory).unlock(passphrase);
   await vault.put(identityCredential({ expires_at: '2000-01-01T00:00:00.000Z' }));
@@ -146,4 +146,29 @@ test('PLR-VAULT-007: expiry, delete, lock and persistence rollback are enforced'
   assert.equal(vault.list().length, 0);
   vault.close();
   assert.throws(() => vault.list(), error => error.code === 'LOCAL_VAULT_LOCKED');
+});
+
+
+test('PLR-VAULT-008: failed atomic writes roll back in-memory create and delete mutations', async t => {
+  const directory = await fixture(t);
+  const vault = await new ProviderLocalVault(directory).unlock(passphrase);
+  const originalRename = fs.rename;
+  try {
+    fs.rename = async () => { throw new Error('injected atomic rename failure'); };
+    await assert.rejects(vault.put(identityCredential()), /injected atomic rename failure/);
+    assert.equal(vault.list().length, 0, 'failed create must not leave an in-memory credential');
+  } finally {
+    fs.rename = originalRename;
+  }
+
+  await vault.put(identityCredential());
+  try {
+    fs.rename = async () => { throw new Error('injected atomic rename failure'); };
+    await assert.rejects(vault.delete('openai-user-account-01'), /injected atomic rename failure/);
+    assert.equal(vault.list().length, 1, 'failed delete must restore the prior in-memory credential');
+    assert.equal(vault.get('openai-user-account-01').access_token, 'siwc-access-token-secret-value');
+  } finally {
+    fs.rename = originalRename;
+  }
+  vault.close();
 });
