@@ -22,7 +22,7 @@ function loadSearch(stubs = {}) {
     T: () => undefined,
     rand: () => 'abc123',
     fetch: stubs.fetch || (async () => { globalFetchCalls++; throw new Error('global fetch must not be used for arbitrary source URLs'); }),
-    env: { EGRESS_ALLOWED_DOMAINS: "example.com", EGRESS: stubs.noEgress ? undefined : { resolve: async () => ["93.184.216.34"], fetch: async (...args) => {
+    env: { TENANT_CONTEXT_PROVIDER: { resolveTenantContext: async userId => ({ tenantId: "tenant-1", userId }) }, TENANT_POLICY_PROVIDER: { getTenantPolicy: async tenantId => tenantId === "tenant-1" ? { allowedDomains: ["example.com"] } : null }, EGRESS: stubs.noEgress ? undefined : { resolve: async () => ["93.184.216.34"], fetch: async (...args) => {
       egressFetchCalls++;
       if (stubs.egressFetch) return stubs.egressFetch(...args);
       const bytes = new TextEncoder().encode('Original source text. '.repeat(12));
@@ -55,7 +55,7 @@ test('SEARCH-CODE-01: Code Mode search uses only the existing Search Pool and pe
 test('SEARCH-CODE-02: search evidence rejects private redirect targets and does not follow them', async () => {
   const calls = [];
   const loaded = loadSearch({ egressFetch: async (url, options) => { calls.push({ url: String(url), redirect: options.redirect }); return { ok: false, status: 302, headers: { get: () => 'http://127.0.0.1/admin' }, async text() { return ''; } }; } });
-  const result = await loaded.api.codeSearchReadSource('https://source.example.com/redirect', loaded.env);
+  const result = await loaded.api.codeSearchReadSource('https://source.example.com/redirect', loaded.env, { tenantId: 'tenant-1', userId: 'user-1', allowedDomains: ['example.com'] });
   assert.equal(result, null);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].redirect, 'manual');
