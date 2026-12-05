@@ -39,7 +39,7 @@ Required Worker configuration (not applied to production by this branch):
 
 **Implementation PR:** #721 (Draft, stacked on #679)  
 **Code branch:** feat/provider-g0-gateway-guard-20261206  
-**Latest code/test SHA:** `0728d6e13e2e70d5b582d6d9bfb3e23dd92ecd6a` (test-project Run `47563705050`). Documentation-only commits follow this code/test SHA.  
+**Latest code/test SHA:** `b31073df791de3ad0d73292dc52bfe585d575d93` (test-project Run `47569847422`: L1 903/903 PASS; L2 NOT REQUIRED; L3 PASS; L4 SKIPPED). Documentation-only commits follow this code/test SHA.  
 **Acceptance:** OPEN; do not merge to main or deploy.
 
 - Added explicit provider auth adapter metadata for the nine currently supported providers. This batch enables only official API-key authentication: OpenAI/OpenRouter/Groq/NVIDIA/DeepSeek/Mistral/xAI use Bearer auth; Anthropic uses x-api-key plus anthropic-version; Google uses x-goog-api-key. Each adapter declares its provider model-list verification path and protocol family.
@@ -156,7 +156,7 @@ Until these are implemented and independently evidenced, **ProviderAccount G0, M
 - Fix on PR #721: after the provider probe returns, reload owner-scoped account metadata and the encrypted credential. Reject promotion if the grant is revoked, the account metadata version changed, the ciphertext changed, or the grant expired. Return `ACCOUNT_REVOKED_DURING_VERIFICATION`, `ACCOUNT_CHANGED_DURING_VERIFICATION`, or the expiry error without activating the stale credential.
 - Regression tests: PACC-G0-040 simulates revocation during the probe; PACC-G0-041 simulates credential rotation during the probe and confirms the new credential remains unverified.
 - Exact code/test SHA: `a19da22b008bcf89ef2435d0f2505c61c935d703`; test-project Run `47566344682`: L1 895/895 PASS, 0 failed, 0 skipped; L2 NOT REQUIRED; L3 GitHub lifecycle + Workbench merge transaction PASS; L4 SKIPPED. Main SHA unchanged; disposable branches, PRs and merge refs cleaned.
-- Residual concurrency boundary: this is a post-probe stale-state recheck, not an atomic compare-and-swap. KV does not provide a transactional CAS; a narrow race between the final re-read and metadata write remains. Do not mark ProviderAccount lifecycle concurrency fully accepted until a durable serialized mutation primitive/lock and corresponding concurrent mutation tests are in place.
+- Historical concurrency boundary at code SHA `a19da22b008bcf89ef2435d0f2505c61c935d703` (superseded by the per-account Durable Object work in PR #721 on 2026-12-06): that earlier slice had only a post-probe stale-state recheck, not a serialized mutation primitive. The later slice serializes verify/rotate/revoke and post-chat capability promotion, with PACC-G0-042–049 and exact-SHA evidence. Remaining limits are no atomic transaction across separate KV/audit writes and no deployed Cloudflare DO runtime acceptance; overall G0 remains OPEN.
 - PR #721 remains Draft; no main merge, production deployment, or Cloudflare resource mutation. No real Provider credentials were used.
 
 ## Dual-ingress architecture alignment (2026-12-06)
