@@ -2075,3 +2075,11 @@ Official sources:
 - Research pending：Perplexity、Together AI、Fireworks AI、Cerebras、Moonshot/Kimi；尚不能计入已验证可接入数。
 - 独立授权边界：Google Gemini OAuth（Developer API）未实现；OpenAI SIWC Plan Usage 需用户控制 Local Runtime；Meta Model API 需明确书面聚合器授权；Anthropic Claude.ai consumer session 不可作为第三方 API 凭据。
 - 本次变更仅为官方来源矩阵和架构认知同步；没有启用新 Provider，没有真实凭据调用，没有新增端到端验收通过项。Mock/L1/L3 不得替代真实 Provider 验收。
+
+
+### Provider hosted-Gateway terms review — not accepted (2026-12-06)
+
+- Alibaba Cloud Model Studio/Qwen: API Key and region-specific endpoint are documented; service agreement prohibits resale of the service/platform models without written permission. Hosted aggregator/resale interpretation requires written confirmation.
+- Cohere: located public Terms of Use apply to API and prohibit timesharing/service-bureau availability or commercial exploitation absent prior written permission. The located version is dated 2022-09-07; current Subscription Agreement must be checked.
+- MiniMax: API Key and Token Plan subscription key are distinct; public terms restrict sublicensing/distribution and transfer of paid entitlements absent written permission. Named DIY tool support does not approve hosted multi-tenant gateway use.
+- No new Provider enabled or real-account test performed. All three remain documented candidates with hosted-gateway terms gates. The PR #721 matrix contains source links and decision details.
