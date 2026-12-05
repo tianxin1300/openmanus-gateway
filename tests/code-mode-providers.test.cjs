@@ -2124,7 +2124,7 @@ test('Cron Issue Agent: automated issue work cannot inherit a user request or fa
   const agent = fs.readFileSync(path.join(root, '.github/scripts/issue-agent.mjs'), 'utf8');
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/cron-issue-agent.yml'), 'utf8');
   const docs = fs.readFileSync(path.join(root, '.github/CRON-ISSUE-AGENT.md'), 'utf8');
-  assert.match(workerSource, /async function codeLLM\(env, msgs, budgetMs, providerContext\\)/);
+  assert.match(workerSource, /async function codeLLM\(env, msgs, budgetMs, providerContext\)/);
   assert.match(workerSource, /providerAccountChat\(env, providerContext.user, providerContext.accountId/);
   assert.match(workerSource, /PROVIDER_ACCOUNT_CONTEXT_REQUIRED: legacy environment-key routing is disabled/);
   assert.ok(agent.includes('requestCodeAssist(selectionPrompt, [], 90000)'));
