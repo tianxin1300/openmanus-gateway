@@ -64,11 +64,12 @@ test('FEISHU-ADMIN-003: agent-plan rejects undeclared args before invoking a rea
   let calls = 0;
   const tool = { name: 'read_data', params: 'query: search text', write: false, run: async () => { calls++; return { ok: true, text: 'data' }; } };
   const sandbox = {
-    URL, Request, Date, String, JSON, Array, Math,
+    URL, Request, Date, String, JSON, Array, Math, crypto: { randomUUID: () => 'feishu-plan-test-task' },
     FS_BUILD: 'test', FS_AGENT_MAX_STEPS: 2, FS_TOOLS: [tool],
     WORK_SYSTEM_PROMPT: '',
     fsTables: () => ({}), workRuntime: () => '', fsAgentSystem: () => '',
     feishuAdminAuth: async () => ({ ok: true, user: 'owner-account' }),
+    providerServiceBindingLoad: async () => ({ ok: true, provider_account_id: 'a'.repeat(32), provider_model: 'test-model', fallback_account_ids: [] }),
     fsLLMMsgs: async () => JSON.stringify({ tool: 'read_data', args: { query: 'x', bypass: true } }),
     fsAgentParse: raw => JSON.parse(raw),
     fsIsWrite: () => false,
@@ -88,11 +89,12 @@ test('FEISHU-ADMIN-004: agent-plan still executes a valid read tool after policy
   let calls = 0, round = 0;
   const tool = { name: 'read_data', params: 'query: search text', write: false, run: async (_cx, args) => { calls++; assert.equal(args.query, 'x'); return { ok: true, text: 'data' }; } };
   const sandbox = {
-    URL, Request, Date, String, JSON, Array, Math,
+    URL, Request, Date, String, JSON, Array, Math, crypto: { randomUUID: () => 'feishu-plan-test-task' },
     FS_BUILD: 'test', FS_AGENT_MAX_STEPS: 2, FS_TOOLS: [tool],
     WORK_SYSTEM_PROMPT: '',
     fsTables: () => ({}), workRuntime: () => '', fsAgentSystem: () => '',
     feishuAdminAuth: async () => ({ ok: true, user: 'owner-account' }),
+    providerServiceBindingLoad: async () => ({ ok: true, provider_account_id: 'a'.repeat(32), provider_model: 'test-model', fallback_account_ids: [] }),
     fsLLMMsgs: async () => ++round === 1 ? JSON.stringify({ tool: 'read_data', args: { query: 'x' } }) : JSON.stringify({ reply: 'done' }),
     fsAgentParse: raw => JSON.parse(raw),
     fsIsWrite: () => false,
@@ -103,4 +105,27 @@ test('FEISHU-ADMIN-004: agent-plan still executes a valid read tool after policy
   const result = await sandbox.plan(new Request(url), { AGENT_USER: 'owner-account' }, {}, url);
   assert.equal(calls, 1);
   assert.equal(result.body.final.reply, 'done');
+});
+
+test('FEISHU-ADMIN-005: agent-plan rejects missing ProviderAccount binding before any model or tool call', async () => {
+  const plan = sourceBetween('async function feishuAgentPlan(', '// ---------- 只读自检');
+  let modelCalls = 0, toolCalls = 0;
+  const tool = { name: 'read_data', params: 'query: search text', write: false, run: async () => { toolCalls++; return { ok: true, text: 'data' }; } };
+  const sandbox = {
+    URL, Request, Date, String, JSON, Array, Math, crypto: { randomUUID: () => 'feishu-plan-test-task' },
+    FS_BUILD: 'test', FS_AGENT_MAX_STEPS: 2, FS_TOOLS: [tool],
+    WORK_SYSTEM_PROMPT: '', fsTables: () => ({}), workRuntime: () => '', fsAgentSystem: () => '',
+    feishuAdminAuth: async () => ({ ok: true, user: 'owner-account' }),
+    providerServiceBindingLoad: async () => ({ ok: false, code: 'SERVICE_BINDING_NOT_CONFIGURED' }),
+    fsLLMMsgs: async () => { modelCalls++; return JSON.stringify({ tool: 'read_data', args: { query: 'x' } }); },
+    fsAgentParse: raw => JSON.parse(raw), fsIsWrite: () => false,
+    json: (body, status) => ({ body, status })
+  };
+  vm.runInNewContext(plan + '\nglobalThis.plan = feishuAgentPlan;', sandbox);
+  const url = new URL('https://gateway.test/api/feishu/agent-plan?text=hello');
+  const result = await sandbox.plan(new Request(url), { AGENT_USER: 'owner-account' }, {}, url);
+  assert.equal(result.status, 403);
+  assert.equal(result.body.code, 'SERVICE_BINDING_NOT_CONFIGURED');
+  assert.equal(modelCalls, 0);
+  assert.equal(toolCalls, 0);
 });
