@@ -329,3 +329,17 @@ This snapshot supersedes the earlier `2766aa5...` verification snapshot for the 
 ### Subsequent documentation-head validation — 2026-12-06
 
 The later PR #721 documentation head `e1515a4e714ba898260076ecbe909677a297a5ce` was also checked by [Actions Run 47579591146](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47579591146), overall SUCCESS: L1 915/915 PASS; L2 NOT REQUIRED; L3 PASS; L4 SKIPPED; installation freeze SUCCESS. This supersedes the earlier statement that the docs-only head had not received a separate run. The changes from tested code/test SHA `527f368...` to this documentation head did not alter `worker.js`, frontend or tests.
+
+
+## Local Runtime foundation — encrypted local token vault (2026-12-06)
+
+PR #951 adds the first local-only credential storage primitive in `runtime/local/provider-token-vault.mjs` with focused regression coverage in `tests/local-provider-token-vault.test.cjs`.
+
+- AES-256-GCM encrypted per-grant records; AAD binds resolved owner, Provider, grant ID, format version and key version.
+- Mandatory trusted `resolveOwner(principal)` adapter; the vault rejects caller-supplied `ownerId`. The Local Runtime must authenticate a local session before supplying a principal.
+- Mandatory versioned 32-byte `keyProvider`; production integration must use an OS secure store. No env-key/plaintext/cloud KV/DO fallback.
+- POSIX private directory/file modes, atomic temp-file replacement, exclusive per-grant write/delete lock, bounded records, and explicit fail-closed behavior.
+- Access, refresh and OIDC ID tokens are accepted; browser cookies, passwords and arbitrary session/CLI state are rejected.
+- LRV-001..009 cover encrypted round-trip and owner/provider/grant isolation, private permissions, ciphertext tampering, missing key, invalid identity/fields, delete idempotence, concurrent mutation, and trusted-principal enforcement.
+
+**This is a storage primitive, not a complete Local Runtime.** OS keychain adapter, host identity, SIWC OIDC/PKCE, ID-token verification, refresh/revocation, Responses API transport, Vertex ADC transport, authenticated AgentOS task bridge, replay/cancellation controls, real Provider calls and device acceptance remain NOT IMPLEMENTED / OPEN. Existing Worker deny-before-cloud-persistence guards for SIWC and Vertex user ADC remain unchanged. Overall G0 remains OPEN.
