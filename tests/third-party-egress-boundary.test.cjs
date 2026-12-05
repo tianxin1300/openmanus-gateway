@@ -128,6 +128,59 @@ test('EGRESS-017: actual Worker.fetch authenticates URL reads and fails closed w
   }
 });
 
+test('EGRESS-018: actual Worker route uses EGRESS and rejects private redirect hops without global-fetch fallback', async () => {
+  const { default: worker } = await import('../worker.js');
+  const kv = {
+    get: async key => String(key) === 'token:egress-test-token' ? 'owner' : null,
+    put: async () => {},
+    delete: async () => {},
+    list: async () => ({ keys: [] })
+  };
+  const originalFetch = globalThis.fetch;
+  let globalFetchCalls = 0, egressCalls = 0;
+  globalThis.fetch = async () => {
+    globalFetchCalls++;
+    throw new Error('global fetch must never service arbitrary URL reads');
+  };
+  const request = url => new Request('https://gateway.test/api/fetch', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: 'egress-test-token', url })
+  });
+  try {
+    const redirectResponse = await worker.fetch(request('https://public.example.com/redirect'), {
+      KV: kv,
+      EGRESS: { fetch: async (url, init) => {
+        egressCalls++;
+        assert.equal(url, 'https://public.example.com/redirect');
+        assert.equal(init.redirect, 'manual');
+        return new Response('', { status: 302, headers: { Location: 'http://127.0.0.1/admin' } });
+      } }
+    }, {});
+    assert.equal(redirectResponse.status, 200);
+    const redirected = await redirectResponse.json();
+    assert.equal(redirected.read_ok, false);
+    assert.equal(egressCalls, 1, 'private redirect must be denied before a second EGRESS request');
+
+    const publicResponse = await worker.fetch(request('https://public.example.com/article'), {
+      KV: kv,
+      EGRESS: { fetch: async (_url, init) => {
+        egressCalls++;
+        assert.equal(init.redirect, 'manual');
+        return new Response('public source text '.repeat(30), { status: 200, headers: { 'Content-Type': 'text/plain' } });
+      } }
+    }, {});
+    assert.equal(publicResponse.status, 200);
+    const publicResult = await publicResponse.json();
+    assert.equal(publicResult.read_ok, true);
+    assert.match(publicResult.content, /public source text/);
+    assert.equal(egressCalls, 2, 'public content must be read only through the EGRESS binding');
+    assert.equal(globalFetchCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('EGRESS-006: Baidu diagnostics never forward BAIDU_MAP_AK to Jina', () => {
   const source = sliceBetween('async function baiduDiag(', '\nasync function cMapCore(');
   assert.doesNotMatch(source, /r\.jina\.ai/i);
