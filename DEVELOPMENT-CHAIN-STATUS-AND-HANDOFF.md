@@ -264,3 +264,6 @@ Evidence: code/test SHA `a91bd9277a8f04a7ce0c15516805d693bca74cd1`; Run [4757084
 - PACC-G0-052/053 are added; current Actions evidence must be refreshed against the final commit SHA before marking these tests passed.
 - SIWC OAuth/local runtime is still not implemented: PKCE/callback, OIDC validation, dynamic client registration, stable host ID, local token storage, refresh/revoke, Responses API transport and user-controlled runtime bridge remain OPEN.
 - The open-source/local guide does not authorize paid or remotely hosted Plan Usage automatically; applicable OpenAI approval/eligibility is a prerequisite.
+
+
+- Settings copy now explicitly identifies OpenAI SIWC and its local-runtime Plan Usage boundary; PACC-UI-009 added. The first UI copy update exposed one stale PACC-UI-001 text assertion; it was corrected in commit `529e9cd314c57b957e49cdfdd11bbfbf151aba9d`. The follow-up exact-SHA Actions run is required before recording the UI disclosure test as passed.
