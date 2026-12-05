@@ -4165,7 +4165,7 @@ async function providerVerifyAccount(env,user,id){
     const now=new Date().toISOString();
     if(record.auth_grant && record.auth_grant.expires_at && Date.parse(record.auth_grant.expires_at)<=Date.now())return{ok:false,status:403,code:"ACCOUNT_GRANT_EXPIRED"};
     const verified={...record,status:"verified",verification_status:"verified",verified_at:now,updated_at:now,
-      verified_capabilities:["models:list"],verified_models:models.slice(0,100),auth_grant:{...(record.auth_grant||{}),status:"active",activated_at:now,last_verified_at:now,scope_status:"provider_key_scope_not_introspectable",allowed_operations:["models:list","chat:completions"]}};
+      verified_capabilities:["models:list"],verified_models:models.slice(0,100),auth_grant:{...(record.auth_grant||{}),status:"active",activated_at:now,last_verified_at:now,scope_status:"provider_key_scope_not_introspectable",allowed_operations:["models:list"]}};
     const probe=await providerAuditAppend(env,user,{event_type:"provider_account.verification_probe_succeeded",account_id:id,provider:record.provider,auth_mode:record.auth_mode,capabilities:verified.verified_capabilities});
     await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(verified));
     try{await providerAuditAppend(env,user,{event_type:"provider_account.verified",account_id:id,provider:record.provider,auth_mode:record.auth_mode,grant_status:"active",capabilities:verified.verified_capabilities,probe_event_id:probe.event_id});}
@@ -4304,7 +4304,8 @@ async function providerAccountChat(env,user,id,input){
     const liveRecord=await providerOwnedRecord(env,user,id);
     if(!liveRecord||liveRecord.status!=="verified"||!liveRecord.auth_grant||liveRecord.auth_grant.status!=="active")throw Error("ACCOUNT_REVOKED_DURING_CALL");
     const capabilities=[...new Set([...(liveRecord.verified_capabilities||[]),"chat:completions"])];
-    await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify({...liveRecord,verified_capabilities:capabilities,last_chat_verified_at:new Date().toISOString()}));
+    const allowedOperations=[...new Set([...(liveRecord.auth_grant.allowed_operations||[]),"chat:completions"])];
+    await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify({...liveRecord,verified_capabilities:capabilities,auth_grant:{...liveRecord.auth_grant,allowed_operations:allowedOperations},last_chat_verified_at:new Date().toISOString()}));
     await providerAuditAppend(env,user,{event_type:"provider_account.capability_verified",account_id:id,provider:loaded.account.provider,capability:"chat:completions",task_id,agent_id,model});
     const costs=providerCost(env,model,usage),done=await providerAuditAppend(env,user,{event_type:"model_call.completed",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,usage,...costs});
     return{ok:true,text:text.slice(0,50000),provider:loaded.account.provider,model,usage,...costs,audit_event_id:done.event_id};
