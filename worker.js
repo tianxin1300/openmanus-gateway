@@ -3804,12 +3804,12 @@ function rpEgressAudit(event, host, decision) {
   } catch {}
 }
 function rpIsIpLiteral(host) {
-  const value = String(host || "").replace(/^\\[|\\]$/g, "");
-  return value.includes(":") || /^(?:\\d{1,3}\\.){3}\\d{1,3}$/.test(value);
+  const value = String(host || "").replace(/^\[|\]$/g, "");
+  return value.includes(":") || /^(?:\d{1,3}\.){3}\d{1,3}$/.test(value);
 }
 function rpDomainAllowed(host, configured) {
-  const rules = String(configured || "").split(",").map(x => x.trim().toLowerCase().replace(/^\\.+|\\.+$/g, "")).filter(Boolean);
-  const name = String(host || "").toLowerCase().replace(/\\.$/, "");
+  const rules = String(configured || "").split(",").map(x => x.trim().toLowerCase().replace(/^\.+|\.+$/g, "")).filter(Boolean);
+  const name = String(host || "").toLowerCase().replace(/\.$/, "");
   return rules.some(rule => name === rule || name.endsWith("." + rule));
 }
 async function rpEgressFetch(env, target, options) {
@@ -7906,7 +7906,7 @@ async function readPage(target, env) {
   for (let hop = 0; hop < 4; hop++) {
     let url;
     try { url = new URL(current); } catch { why = "跳转地址格式不对"; unsafeRedirect = true; break; }
-    if (!/^https?:$/.test(url.protocol) || url.username || url.password || rpPrivate(url.hostname)) { why = "跳转目标不是允许的公开地址"; unsafeRedirect = true; rpEgressAudit("redirect_hop", url.hostname, "deny_policy"); break; }
+    if (!/^https?:$/.test(url.protocol) || url.username || url.password || rpPrivate(url.hostname)) { why = "跳转目标不是允许的公开地址"; unsafeRedirect = true; break; }
     finalUrl = url.toString();
     let r;
     try {
