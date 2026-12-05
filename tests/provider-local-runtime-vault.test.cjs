@@ -77,7 +77,7 @@ test('PLR-VAULT-002: correct passphrase reopens vault; wrong passphrase fails cl
 test('PLR-VAULT-003: listing is metadata-only and account ids are isolated', async t => {
   const directory = await fixture(t);
   const vault = await new ProviderLocalVault(directory).unlock(passphrase);
-  await vault.put(identityCredential());
+  await putIdentity(vault);
   await vault.put(identityCredential({
     id: 'google-vertex-account-02',
     provider: 'google',
@@ -118,7 +118,7 @@ test('PLR-VAULT-004: rejects unsupported auth, API-key substitution and malforme
 test('PLR-VAULT-005: authenticated encryption detects ciphertext tampering', async t => {
   const directory = await fixture(t);
   const vault = await new ProviderLocalVault(directory).unlock(passphrase);
-  await vault.put(identityCredential());
+  await putIdentity(vault);
   vault.close();
 
   const filePath = path.join(directory, 'provider-credentials.v1.json');
@@ -163,16 +163,17 @@ test('PLR-VAULT-007: expiry, delete and locked-state behavior are enforced', asy
 test('PLR-VAULT-008: failed atomic writes roll back in-memory create and delete mutations', async t => {
   const directory = await fixture(t);
   const vault = await new ProviderLocalVault(directory).unlock(passphrase);
+  const hostId = await vault.getOrCreateHostId();
   const originalRename = fs.rename;
   try {
     fs.rename = async () => { throw new Error('injected atomic rename failure'); };
-    await assert.rejects(vault.put(identityCredential()), /injected atomic rename failure/);
+    await assert.rejects(vault.put(identityCredential({ ext_agent_host_id: hostId })), /injected atomic rename failure/);
     assert.equal(vault.list().length, 0, 'failed create must not leave an in-memory credential');
   } finally {
     fs.rename = originalRename;
   }
 
-  await vault.put(identityCredential());
+  await vault.put(identityCredential({ ext_agent_host_id: hostId }));
   try {
     fs.rename = async () => { throw new Error('injected atomic rename failure'); };
     await assert.rejects(vault.delete('openai-user-account-01'), /injected atomic rename failure/);
