@@ -3246,7 +3246,7 @@ function renderProviderAccountSettings(box) {
   const providerLabels = { openai: "OpenAI", anthropic: "Anthropic", google: "Google Gemini", openrouter: "OpenRouter", groq: "Groq", nvidia: "NVIDIA", deepseek: "DeepSeek", mistral: "Mistral", xai: "xAI" };
   const section = artEl("section", "settings-token-section");
   section.appendChild(artEl("strong", "", "AI 平台账户"));
-  section.appendChild(artEl("small", "settings-note", "当前仅开放官方 API Key 接入：保存后必须通过 Provider 官方模型列表验证才可调用。OAuth、订阅会话和浏览器登录尚未开放。密钥只提交给服务端加密保存，不写入本地存储。"));
+  section.appendChild(artEl("small", "settings-note", "当前应用仅实现官方 API Key；Google Gemini OAuth 已有官方流程但尚未接入，OpenAI/Anthropic 的订阅登录不等于 API 授权。保存后须经官方模型列表验证。密钥只提交服务端加密保存，不写入本地存储。"));
   const status = artEl("div", "settings-note", "正在读取账户…");
   status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite");
   section.appendChild(status);
