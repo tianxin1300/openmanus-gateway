@@ -1160,7 +1160,7 @@ test('PACC-G0-059: Cerebras account credentials remain owner-scoped and cross-us
   const before=calls;
   const denied=await api.providerAccountChat(env,'user-b',id,{task_id:'cross-user',agent_id:'executor',model:'zai-glm-4.7',messages:[{role:'user',content:'hello'}]});
   assert.equal(denied.ok,false);
-  assert.equal(denied.code,'ACCOUNT_NOT_FOUND');
+  assert.equal(denied.code,'ACCOUNT_NOT_VERIFIED_OR_REVOKED');
   assert.equal(calls,before,'cross-user access must not issue another Provider request');
   assert.equal((await api.providerAccountList(env,'user-b')).length,0);
 });
