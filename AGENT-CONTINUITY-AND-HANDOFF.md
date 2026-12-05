@@ -451,3 +451,33 @@ A further entry-point audit found that the internal codeProject path created tas
 - TSP-051/052 verify revoked/unavailable ACL and read-only non-owner denial before code task or confirmation side effects. TSP-053 verifies owner-only pending advancement and destructive cleanup route ordering.
 - L1 [Run 47450229807](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47450229807): **977/977 PASS, 0 failed, 0 skipped** on exact code/test SHA bad6b6ae236e6417faec1d97e3233e2f04f06373. TSP-051..053 are tests 856–858 in the run log.
 - L2: NOT_REQUIRED. L3: SKIPPED. L4: SKIPPED. No install, Build, Preview, Worker deployment or production operation.
+
+## 2026-12-05 — Workbench read-only side-effect and write-route authorization closure (local L1)
+
+New code-level gaps found during the continued audit and fixed:
+
+- A read-only user's /api/code/pending request could enter the legacy KV expiry fallback, which previously deleted an expired temporary GitHub branch and cleared the KV record. codePendingLoad now supports an explicit cleanup gate; /api/code/pending disables expiry cleanup for read-only ACL users. The actual Worker-fetch regression verifies the expired record remains and no GitHub request is issued.
+- Chat confirmation previously loaded pending state before the owner check. codeChatEntry now rejects non-owner confirmation before any pending read.
+- /api/code/confirm previously flattened helper ACL 403/KV 503 into HTTP 400. It now preserves the helper status.
+- codeWorkbenchWithLock now checks owner and CODE_REPOS scope before branch-current reads, preview refreshes, or lock side effects. Non-owner attempts are rejected before those side effects.
+- Workbench code/chat, branch create/reject/save/preview/merge/discard, rollback and parallel-start routes now preserve helper authorization/policy status instead of flattening it to generic 400/502.
+
+Regression evidence:
+- TSP-050 actual Worker fetch() test now covers owner access, non-owner default deny, explicit grant/revoke, ACL KV outage, read-only expired-pending non-destructive lookup, read-only confirm denial and confirm 503 propagation, plus branch-create denial before GitHub I/O/task writes.
+- TSP-055 chat confirmation owner check ordering.
+- TSP-056 confirm route HTTP status propagation.
+- TSP-057 branch write authorization before branch-current reads and lock side effects.
+- TSP-058 write-route status propagation.
+- Exact tested code/test SHA:  ac9f22953f54852cc142c5c62c13b5cb6021bdff.
+- L1 [Run 47460895809](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47460895809): **982/982 PASS, 0 failed, 0 skipped** on that exact SHA. TSP-055..058 are tests 860–863; TSP-050 is test 975.
+- L2: NOT_REQUIRED. L3 and L4: SKIPPED, not passed. No package/browser installation, Build, Preview, Worker deployment, Cloudflare resource mutation or production operation.
+- Current PR #399 head at the tested point: ac9f22953f54852cc142c5c62c13b5cb6021bdff; keep Draft and unmerged.
+
+The per-user repository read ACL product decision is closed (CODE_OWNER reads all allowlisted repos; other users default deny and require an exact user+repo read grant; write remains owner-only). This does NOT close Workbench hard-constraint item 3 as a whole.
+
+Remaining item-3 proof gates:
+1. Connection-time DNS rebinding prevention and Gateway/VPC egress enforcement. Worker EGRESS remains intentionally unbound; hostname and redirect checks plus L1 mocks do not prove DNS resolution is pinned at connection time.
+2. Independent provider-side fetch/DNS assurance for Microlink/thum.io. Screenshot endpoint remains fail-closed and does not forward target URLs.
+3. Real isolated Cloudflare Worker runtime bypass evidence. The local actual-Worker fetch() tests are L1, not L3. The separate Cloudflare E2E workflow provisions/deploys a temporary Worker/KV/DO and is not equivalent to local evidence; do not run it or mutate Cloudflare resources without the applicable explicit authorization and enabled isolated test conditions.
+
+**Workbench hard-constraint item 3 remains OPEN.** Continue independent L0/L1 implementation and tests; do not merge PR #399 or claim the full audit item complete.
