@@ -29,6 +29,7 @@ async function fixture(t, options = {}) {
 const sample = Object.freeze({
   access_token: "access-secret-value",
   refresh_token: "refresh-secret-value",
+  id_token: "signed-oidc-id-token",
   token_type: "Bearer",
   scopes: ["openid", "profile"],
   expires_at: 1893456000,
@@ -46,6 +47,7 @@ test("LRV-001: encrypted token round-trip is bound to the exact owner/provider/g
   const stored = await fs.readFile(path.join(directory, files[0]), "utf8");
   assert.equal(stored.includes(sample.access_token), false);
   assert.equal(stored.includes(sample.refresh_token), false);
+  assert.equal(stored.includes(sample.id_token), false);
 });
 
 test("LRV-002: persisted record uses private file permissions", async (t) => {
@@ -128,11 +130,11 @@ test("LRV-007: concurrent mutation of the same grant is rejected while a write i
   assert.equal((await first).stored, true);
 });
 
-test("LRV-008: unsupported token fields cannot persist browser cookies or arbitrary session state", async (t) => {
+test("LRV-008: unsupported browser cookies and arbitrary session state cannot be persisted", async (t) => {
   const { directory, vault } = await fixture(t);
   await assert.rejects(vault.put({
     ownerId: "user-a", provider: "openai", grantId: "grant",
-    tokens: { access_token: "token", cookie: "browser-session", id_token: "id-token" },
+    tokens: { access_token: "token", cookie: "browser-session" },
   }), { code: "VAULT_TOKEN_FIELD_UNSUPPORTED" });
   assert.deepEqual(await fs.readdir(directory), []);
 });
