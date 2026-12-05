@@ -1954,7 +1954,11 @@ async function runCronIssueAgentMock(mode = 'success', issueNumber = '') {
   const fetchMock = async (urlValue, options = {}) => {
     const url = String(urlValue), method = options.method || 'GET', body = options.body ? JSON.parse(options.body) : null;
     calls.push({ url, method, headers: options.headers || {}, body });
-    if (url.startsWith('https://worker.example/')) {
+    if (url === 'https://worker.example/api/provider-account-bindings/cron_issue_agent' && method === 'GET') {
+      assert.equal(options.headers.Authorization, 'Bearer user-secret');
+      return jsonResponse({ ok: true, binding: { service: 'cron_issue_agent', provider_account_id: 'a'.repeat(32), provider_model: 'claude-sonnet-4-5', fallback_account_ids: [] } });
+    }
+    if (url === 'https://worker.example/v1/chat/completions') {
       assert.equal(options.headers.Authorization, 'Bearer user-secret');
       backendCalls++;
       if (mode === 'timeout') throw Object.assign(new Error('model request timed out'), { name: 'TimeoutError' });
@@ -2025,12 +2029,14 @@ test('Cron Issue Agent mock E2E: skips a pull request, processes one open Issue,
   const result = await runCronIssueAgentMock('success');
   const issueComments = result.calls.filter(c => c.url.includes('/issues/42/comments') && c.method === 'POST');
   const issueMutations = result.calls.filter(c => c.url.includes('/issues/42/labels'));
-  const backendCalls = result.calls.filter(c => c.url.startsWith('https://worker.example/'));
+  const backendCalls = result.calls.filter(c => c.url === 'https://worker.example/v1/chat/completions');
   assert.equal(issueComments.length, 1);
   assert.ok(issueMutations.length >= 3);
   assert.equal(backendCalls.length, 2, 'agent selects files then performs grounded analysis');
   assert.equal(backendCalls[0].body.model, 'claude-sonnet-4-5');
-  assert.equal(backendCalls[0].body.provider, 'OpenRouter');
+  assert.equal(backendCalls[0].body.provider, undefined);
+  assert.equal(backendCalls[0].body.provider_account_id, 'a'.repeat(32));
+  assert.equal(backendCalls[0].body.agent_id, 'cron-issue-agent');
   assert.equal(backendCalls[0].body.code_mode, undefined);
   assert.ok(backendCalls[0].body.message.includes('src/index.js'));
   assert.ok(!backendCalls[0].body.message.includes('.env'));
@@ -2078,7 +2084,7 @@ test('Cron Issue Agent mock E2E: backend HTTP 504 is treated as a timeout and re
 test('Cron Issue Agent mock E2E: manually selected closed Issue is rejected before claim or backend call', async () => {
   const result = await runCronIssueAgentMock('success', '44');
   assert.ok(result.stdout.includes('"issue_not_open_or_not_found"'));
-  assert.equal(result.calls.some(c => c.url.startsWith('https://worker.example/')), false);
+  assert.equal(result.calls.some(c => c.url === 'https://worker.example/v1/chat/completions'), false);
   assert.equal(result.calls.some(c => c.url.includes('/issues/44/labels') || c.url.includes('/issues/44/comments')), false);
 });
 
