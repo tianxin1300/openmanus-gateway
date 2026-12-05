@@ -9480,6 +9480,22 @@ async function fsTaskGet(env, key) {
 async function fsTaskSet(env, key, rec) { FS_TASK.set(key, rec); if (env.KV) { try { await env.KV.put(key, JSON.stringify(rec), { expirationTtl: 1860 }); } catch {} } }
 async function fsTaskDel(env, key) { FS_TASK.delete(key); if (env.KV) { try { await env.KV.delete(key); } catch {} } }
 const fsResourceKey = (chat, who) => "fsresources:" + String(chat || "") + ":" + String(who || "");
+function fsResourceUserSelected(cx, ref) {
+  if (!ref || ref.selected === true) return !!ref;
+  const text = String(cx && cx.userText || "").trim().toLowerCase();
+  if (!text) return false;
+  const token = String(ref.token || "").trim().toLowerCase();
+  if (token && text.includes(token)) return true;
+  if (ref.kind === "bitable_table" && /(?:全部|所有)(?:的)?(?:多维表格|数据表|表格|表)|\ball\b/i.test(text)) return true;
+  const name = String(ref.name || "").trim().toLowerCase();
+  if (name.length < 2 || !text.includes(name)) return false;
+  const refs = Array.isArray(cx && cx.resourceRefs) ? cx.resourceRefs : [];
+  const policyRefs = refs.map(ref => ({ ...ref, selected: ref.selected === true || fsResourceUserSelected(cx, ref) }));
+  const sameName = refs.filter(item => item && item.kind === ref.kind &&
+    String(item.type || "") === String(ref.type || "") &&
+    String(item.name || "").trim().toLowerCase() === name);
+  return sameName.length === 1;
+}
 async function fsResourceGet(env, key) {
   if (!env || !env.KV || !key) return [];
   try {
@@ -9902,7 +9918,7 @@ async function fsTWikiCreate(cx, a) {
   const body = { obj_type: "docx", node_type: "origin", title };
   if (a.parent_node_token) {
     const parentToken = String(a.parent_node_token).trim();
-    const parentAuthorized = Array.isArray(cx.resourceRefs) && cx.resourceRefs.some((ref) => ref && ref.kind === "wiki_node" && ref.token === parentToken && String(ref.type || "") === sid);
+    const parentAuthorized = Array.isArray(cx.resourceRefs) && cx.resourceRefs.some((ref) => ref && ref.kind === "wiki_node" && ref.token === parentToken && String(ref.type || "") === sid && (ref.selected === true || fsResourceUserSelected(cx, ref)));
     if (!parentAuthorized) return { ok: false, text: "父页面不属于本轮已选择的知识库，或未从知识库搜索结果中选定；已拒绝创建。" };
     body.parent_node_token = parentToken;
   }
@@ -9921,7 +9937,7 @@ async function fsTFindPerson(cx, a) {
   const explicitId = String(a.open_id || "").trim();
   if (explicitId) {
     if (!/^ou_[A-Za-z0-9_-]{6,128}$/.test(explicitId) || !String(cx.userText || "").includes(explicitId)) return { ok: false, text: "必须由用户在当前消息中明确选定有效 open_id。" };
-    const candidate = (Array.isArray(cx.resourceRefs) ? cx.resourceRefs : []).find((x) => x && x.kind === "feishu_user" && x.token === explicitId && x.type === "open_id" && x.selected === false);
+    const candidate = (Array.isArray(cx.resourceRefs) ? cx.resourceRefs : []).find((x) => x && x.kind === "feishu_user" && x.token === explicitId && x.type === "open_id" && x.selected !== true);
     if (!candidate) return { ok: false, text: "这个 open_id 不在本会话最近返回的候选列表中；请先 find_person 查询。" };
     return { ok: true, policyResources: [{ kind: "feishu_user", token: explicitId, type: "open_id", name: String(candidate.name || ""), selected: true }], text: "已按用户当前消息选定联系人「" + String(candidate.name || explicitId) + "」[open_id " + explicitId + "]。" };
   }
@@ -10036,7 +10052,7 @@ async function fsTSearchMsgs(cx, a) {
   const q = String(a.keyword || "").trim(); if (!q) return { ok: false, text: "缺 keyword：用户没说要找什么词。回一句“搜哪个关键词？”等用户补充；不准拿指令原话（如“搜聊天记录”）当关键词。" };
   let cid = String(a.chat_id || "").trim(), cname = "";
   if (cid) {
-    const selected = (Array.isArray(cx.resourceRefs) ? cx.resourceRefs : []).find((x) => x && x.kind === "feishu_chat" && x.token === cid && x.type === "chat_id" && x.selected === true);
+    const selected = (Array.isArray(cx.resourceRefs) ? cx.resourceRefs : []).find((x) => x && x.kind === "feishu_chat" && x.token === cid && x.type === "chat_id" && (x.selected === true || fsResourceUserSelected(cx, x)));
     if (!selected) return { ok: false, text: "群未在当前会话中从目录选择：先用 find_chat 查找并让用户选定。" };
     cname = String(selected.name || "所选群");
   } else {
@@ -10093,7 +10109,7 @@ function fsMemberIds(cx, arr) {      // sender / me → 发消息的人；其他
     else if (/^ou_[A-Za-z0-9_-]{6,128}$/.test(s)) {
       if (!list.includes(s)) {
         list.push(s);
-        const selected = refs.find((x) => x && x.kind === "feishu_user" && x.token === s && x.type === "open_id" && x.selected !== false);
+        const selected = refs.find((x) => x && x.kind === "feishu_user" && x.token === s && x.type === "open_id" && x.selected === true);
         const name = String(selected && selected.name || "").trim();
         disp.push((name ? name + " " : "") + "(…" + s.slice(-4) + ")");
       }
@@ -10858,7 +10874,7 @@ function fsToolPolicyCheck(tool, args, cx, mode) {
     operation: "fs_tools." + String(tool.name), mode: expectedMode, channel, principal,
     session: scope.session, taskKey: scope.taskKey, expectedPrincipal, expectedSession, expectedTaskKey,
     requireTask: expectedMode === "user_task", access: fsIsWrite(tool, args) ? "write" : "read",
-    resourceClaims: refs, requiredResources
+    resourceClaims: policyRefs, requiredResources
   });
   if (!scopeDecision.ok) {
     const reason = scopeDecision.reason;
