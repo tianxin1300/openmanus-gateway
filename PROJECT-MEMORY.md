@@ -417,3 +417,6 @@ Run 47384651827 on code/test SHA 1bb79749be402d4cab17a512ac4256078f405dce execut
 Orchestrator 必须在同一用户授权账户集合内选择和回退，保留账户/授权/模型/Agent/task/correlation 关联与额度归因；跨 Provider handoff 仅传递最小必要且经过权限裁剪的上下文。跨用户账户串用、撤销后调用、未授权 fallback 和秘密泄露均为默认拒绝。
 
 权威映射位于 ARCHITECTURE-VERIFIED-GAP-REGISTER.md 第 9 节；产品/验收契约位于 ACCEPTANCE.md 的 COG-PROVIDER-ACCOUNT-TEAM-20261206-001。本次是认知同步，不表示账户生命周期或 AI Team 真实协作已实现/核销。不得改变 Workbench、AgentOS UCK、Audit Core 既有验收分母。
+
+
+源码证据基线：PR #667 base/main commit 3cd5adc96314b7090d05c47539213338ee278361；worker.js blob SHA 98930ccf9d18c474d8570cf85fc7a44e64e7aa47。codeLLM() 约第 450 行使用环境级供应商 Key；fsLLMMsgs() 约第 8248 行使用全局模型计划；runWorkChat() 约第 9735 行是单 Agent 循环；Feishu fsUSeal() 约第 9326 行在 FEISHU_TOKEN_KEY 缺失时退回明文。后续 ProviderAccount 整改须先复核这些入口和调用者，不复制可明文降级的凭据存储实现。
