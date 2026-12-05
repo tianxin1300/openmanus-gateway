@@ -115,6 +115,17 @@ test('TSP-064: an unbound non-main workflow ref cannot bypass persisted task and
   assert.equal(sandbox.codeNewTaskIdCalls, 0, 'denial must occur before creating a synthetic task ID');
 });
 
+test('TSP-065: a legacy branch record without a task ID cannot be upgraded into workflow authority', async () => {
+  const { invoke, env, sandbox } = loadWorkflowContext({
+    task: null,
+    branchRecord: { branch: 'code/legacy-unbound', task_id: '' }
+  });
+  const result = await invoke(env, 'user-1', { repo: 'owner/repo', ref: 'code/legacy-unbound' });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+  assert.equal(sandbox.codeNewTaskIdCalls, 0);
+});
+
 function loadCodeGhApi(fetchImpl) {
   const source = sourceBetween('async function codeGhApi(', '\nfunction codeGitRefUrl');
   const sandbox = {
