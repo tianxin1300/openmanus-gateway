@@ -264,6 +264,68 @@ class ProviderLocalVault {
     return this.document.host_id;
   }
 
+  async withAccountLock(accountId, operation, options = {}) {
+    this.assertUnlocked();
+    if (typeof operation !== 'function') throw fail('LOCAL_ACCOUNT_LOCK_OPERATION_INVALID');
+    const timeoutMs = options.timeoutMs == null ? 30000 : options.timeoutMs;
+    const pollMs = options.pollMs == null ? 25 : options.pollMs;
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 120000 ||
+        !Number.isInteger(pollMs) || pollMs < 5 || pollMs > 1000) throw fail('LOCAL_ACCOUNT_LOCK_OPTIONS_INVALID');
+    const digest = crypto.createHash('sha256').update(String(accountId)).digest('hex');
+    const lockPath = path.join(this.directory, '.provider-account-' + digest + '.lock');
+    const lockToken = crypto.randomBytes(16).toString('hex');
+    const deadline = Date.now() + timeoutMs;
+    let handle = null;
+
+    while (!handle) {
+      try {
+        handle = await fs.open(lockPath, 'wx', 0o600);
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+        // Recover a stale lock only when it belongs to this same persisted host
+        // and its owning process is definitely gone. Unknown owners fail closed.
+        try {
+          const raw = await readPrivateFile(lockPath);
+          const owner = JSON.parse(raw || 'null');
+          if (owner && owner.host_id === this.document.host_id &&
+              Number.isInteger(owner.pid) && owner.pid > 0) {
+            try { process.kill(owner.pid, 0); }
+            catch (probeError) {
+              if (probeError.code === 'ESRCH') await fs.unlink(lockPath).catch(unlinkError => {
+                if (unlinkError.code !== 'ENOENT') throw unlinkError;
+              });
+            }
+          }
+        } catch (readError) {
+          if (readError.code !== 'ENOENT' && readError.code !== 'LOCAL_VAULT_FILE_UNSAFE' &&
+              readError.code !== 'LOCAL_VAULT_FILE_PERMISSIONS') throw readError;
+        }
+        if (Date.now() >= deadline) throw fail('LOCAL_ACCOUNT_LOCK_TIMEOUT');
+        await new Promise(resolve => setTimeout(resolve, pollMs));
+      }
+    }
+
+    try {
+      await handle.writeFile(JSON.stringify({
+        pid: process.pid,
+        host_id: this.document.host_id,
+        token: lockToken,
+        created_at: new Date().toISOString()
+      }), 'utf8');
+      await handle.sync();
+      return await operation();
+    } finally {
+      if (handle) await handle.close().catch(() => {});
+      try {
+        const raw = await readPrivateFile(lockPath);
+        const owner = JSON.parse(raw || 'null');
+        if (owner && owner.token === lockToken) await fs.unlink(lockPath);
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    }
+  }
+
   async persist() {
     this.assertUnlocked();
     const envelope = encryptDocument(this.document, this.key, this.salt);
