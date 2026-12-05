@@ -405,3 +405,8 @@ The vault write path was strengthened to serialize all document mutations across
 ## SIWC local authorization — superseding exact-head handoff (2026-12-06)
 
 PR #978 is the current SIWC follow-on branch, stacked on PR #953. Validated code/test tree SHA is `7220444160500fe28d5572e2eb9626f5d0ebe1af`; Actions Run [47583834248](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47583834248) is overall SUCCESS with L1 **49/49 PASS**, L2 NOT REQUIRED, L3/L4 SKIPPED by impact selection, and installation-freeze SUCCESS. The older note above saying refresh/revocation, model listing and Responses SSE remain unimplemented is superseded: those local SIWC functions are implemented and covered by Mock tests. This is not a complete Local Runtime; CLI/process lifecycle, authenticated local control plane, outbound AgentOS task bridge, runtime/task/account authorization binding, Google user ADC/Vertex transport, installation/supervision and real-device/real-account acceptance remain OPEN. PR #978 remains Draft; no main merge or production deployment.
+
+
+## SIWC acceptance handoff
+
+The SIWC local auth, refresh, revocation and Responses SSE implementation passed L1 955/955 on source/test SHA `c5094d15edb8deafdf9d3fdf7d8306dad7484bed` (Run #47583747826). L3 failed before any E2E mutation because the GitHub Actions installation token hit its core API rate limit (HTTP 403, remaining 0); Workbench transaction skipped and L4 skipped. Do not mark Local Runtime accepted. After quota reset, run one exact-scope L3 and clean only the known stale E2E refs listed in `PROJECT-MEMORY.md`; preserve the intentional installation-freeze branch. PR #978 remains Draft and stacked on #953.
