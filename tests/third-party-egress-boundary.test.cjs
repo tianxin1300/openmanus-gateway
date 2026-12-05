@@ -185,6 +185,7 @@ test('EGRESS-018: actual Worker route uses EGRESS and rejects private redirect h
     assert.equal(globalFetchCalls, 0);
   } finally {
     globalThis.fetch = originalFetch;
+    console.log = originalLog;
   }
 });
 
