@@ -45,8 +45,8 @@
 
 ### PR #721 — ProviderAccount G0 第二批（2026-12-06）
 - PR #721：Draft，base \`feat/provider-account-g0-20261206\`，未合并 main、未部署生产。
-- 最新已验收代码/测试 SHA：\`8c528f67e5d50471c993df0ed1b4007b27eacf99\`；test-project Run \`47564667511\`：L1 **890/890 PASS**、Secret Canary PASS、L2 NOT REQUIRED、L3 GitHub lifecycle + Workbench merge transaction PASS、L4 SKIPPED。
-- 本轮增加 OpenAI GPT Image 图像生成、OpenAI/Groq 转写适配器及用户独立 \`image_generation\` / \`audio_transcription\` 服务绑定；服务端按 Provider 与模型能力双重校验。PACC-G0-033～036、PACC-UI-008 通过。
+- 最新已验收代码/测试 SHA：\`4a1f6c24ad1af835682f78cbc0e4c38d5d698b52\`；test-project Run \`47565009388\`：L1 **891/891 PASS**、Secret Canary PASS、L2 NOT REQUIRED、L3 GitHub lifecycle + Workbench merge transaction PASS、L4 SKIPPED。
+- 本轮增加 OpenAI GPT Image 图像生成、OpenAI/Groq 转写适配器及用户独立 \`image_generation\` / \`audio_transcription\` 服务绑定；服务端按 Provider 与模型能力双重校验。PACC-G0-033～037、PACC-UI-008 通过；转写还增加音频 MIME allowlist 与 20 MiB 上限，unsupported MIME 在 Provider 请求前拒绝。
 - 账户生命周期已包括 API Key 添加、验证、撤销、轮换、可选本地授权截止时间；过期 grant 在 Provider 验证出站请求前拒绝，revoked grant 不可重新激活。
 - Dify 固定 \`AGENT_TOOL_KEY\` 服务身份已收紧：\`/api/translate\` 只走机器翻译，不允许借用固定 \`AGENT_USER\` 的 ProviderAccount；Dify 动态最终用户→ProviderAccount 委派仍未实现。
 - 真实 Provider 凭据 smoke、Feishu/Cron 真实运行、OAuth/scope/订阅权益、其他 Provider 多模态适配器、媒体费用/预算核算和 iPhone/iPad 真实设备验收仍开放。Workbench 第三项工具策略审计仍独立 OPEN。

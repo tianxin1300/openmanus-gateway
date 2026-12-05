@@ -2085,9 +2085,9 @@ Not accepted yet: provider OAuth/refresh/provider-side revocation, provider scop
 
 ## 2026-12-06 — ProviderAccount G0 第二批：多模态服务绑定与适配器增量
 
-- **已验收代码/测试 SHA：** \`8c528f67e5d50471c993df0ed1b4007b27eacf99\`
-- **test-project Run：** \`47564667511\`
-- **L1：** **890/890 PASS**，0 fail / 0 skipped；Secret Canary PASS。
+- **已验收代码/测试 SHA：** \`4a1f6c24ad1af835682f78cbc0e4c38d5d698b52\`
+- **test-project Run：** \`47565009388\`
+- **L1：** **891/891 PASS**，0 fail / 0 skipped；Secret Canary PASS。
 - **L2：** NOT REQUIRED（按本次变更影响计划）。
 - **L3：** PASS。GitHub branch/PR lifecycle 与 Workbench merge transaction 通过；临时资源已清理，main SHA 未变化，CAS 冲突保护通过。
 - **L4：** SKIPPED。没有浏览器/iPhone/iPad 设备矩阵或隔离 Pages Preview，不能把 Node UI 契约测试当成真实设备验收。
@@ -2098,3 +2098,10 @@ Not accepted yet: provider OAuth/refresh/provider-side revocation, provider scop
   - 服务端绑定 API 对 provider/model 能力组合执行写入与读取双重校验；请求体伪造 user/account/model 被拒绝。
   - 新增 PACC-G0-033～036、PACC-UI-008，并更新 PACC-G1-027 与 Safari 语音输入契约测试。
 - **未核销边界：** 其他 Provider 的图像/音频适配器、真实 Provider 凭据调用、真实 iPhone/iPad 交互验收、媒体用量/费用计量和完整预算预留仍未完成。当前 Mock 测试通过不能替代 Provider live smoke。PR #721 保持 Draft，不合并、不部署。
+
+
+### G0 多模态输入边界补充 — \`4a1f6c24ad1af835682f78cbc0e4c38d5d698b52\`
+
+- test-project Run \`47565009388\`：L1 **891/891 PASS**、Secret Canary PASS、L2 NOT REQUIRED、L3 PASS、L4 SKIPPED。
+- 转写适配器增加音频 MIME allowlist（webm/wav/mp3/mp4/m4a/ogg/flac/mpga 等），不支持 MIME 在 Provider 出站 HTTP 前返回 415；20 MiB 大小限制继续生效。
+- PACC-G0-037 验证不支持格式不会触发 Provider HTTP 请求。仍未进行真实 Provider 凭据 smoke。
