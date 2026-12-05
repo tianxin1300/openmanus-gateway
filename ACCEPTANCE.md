@@ -2332,3 +2332,8 @@ Branch: `feat/provider-local-runtime-vault-20261206` (stacked on PR #721 branch 
 - L3 **PASS**: GitHub branch/PR lifecycle E2E and Workbench merge transaction E2E passed. Logs confirmed disposable branches and PR #967 were closed/cleaned, merge transaction history and two-parent commit were correct, non-fast-forward CAS conflict preserved the competing commit, and `main` SHA remained unchanged.
 - L4 **SKIPPED**: no browser/device matrix or isolated Preview was selected for this module-only change.
 - This is vault unit/contract and repository GitHub lifecycle evidence. It does not prove a running Local Runtime, real SIWC/Vertex authentication, real provider requests, Cloudflare Runtime, or device acceptance. PR #953 remains Draft; no main merge or production deployment.
+
+
+## SIWC local authorization — implementation pending validation
+
+Branch `feat/provider-siwc-local-auth-20261206` is stacked on PR #953. It adds the official local SIWC authorization-code/PKCE flow, loopback callback, dynamic registration/issued client ID handling, pinned OIDC discovery/JWKS ID-token verification, optional Plan Usage grant validation, and post-verification storage in the local encrypted vault. Tests `tests/provider-local-runtime-siwc.test.cjs` cover SIWC-LOCAL-001..009; PLR-VAULT-009 covers immutable client/host/subject binding. The exact branch-head Actions run has not yet been inspected, so status is **IMPLEMENTED / VALIDATION PENDING**, not accepted. Refresh/revocation, Responses transport, task bridge, Vertex ADC and device acceptance remain OPEN.
