@@ -3859,7 +3859,8 @@ async function rpEgressFetch(env, target, options) {
   if (Array.isArray(suppliedHeaders)) for (const [k,v] of suppliedHeaders) headers[k] = v;
   else if (typeof suppliedHeaders.forEach === "function") suppliedHeaders.forEach((v,k) => { headers[k] = v; });
   else Object.assign(headers, suppliedHeaders);
-  return egress.fetch(url.toString(), { method: "GET", headers, signal: init.signal, redirect: "manual" });
+  // The transport adapter must connect only to this validated DNS snapshot (no second DNS lookup).
+  return egress.fetch(url.toString(), { method: "GET", headers, signal: init.signal, redirect: "manual", resolvedAddresses: addresses });
 }
 
 const CODE_SEARCH_EVIDENCE_TTL = 2592000;
