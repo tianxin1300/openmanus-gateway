@@ -183,3 +183,21 @@ PR #399 当前查询到的 head 为 `20e33d219768c9140c48728316c03975b9df2120`�
 
 
 源码定位补充（main base commit 3cd5adc96314b7090d05c47539213338ee278361；worker.js blob SHA 98930ccf9d18c474d8570cf85fc7a44e64e7aa47）：codeLLM() 位于约第 450 行，读取 env.CODE_MODELS / OPENROUTER_KEYS / GROQ_KEYS / NVIDIA_KEYS；fsLlmPlan()/fsLLMMsgs() 位于约第 8219/8248 行，按 Worker 环境级 key 选择供应商；runWorkChat() 位于约第 9735 行，单 Agent 循环调用 fsLLMMsgs()；Feishu fsCryptoKey()/fsUSeal()/fsUOpen() 位于约第 9326 行，FEISHU_TOKEN_KEY 缺失时 fsUSeal() 返回明文 JSON；Feishu fsOAuthToken() 位于约第 9343 行。以上定位用于后续整改从真实代码入口开始，不把 Feishu OAuth 当作 AI Provider OAuth，也不把环境级模型轮换当作用户账户路由。
+
+
+
+## OpenAI 官方 ChatGPT 账户接入补充：Sign in with ChatGPT（SIWC）
+
+OpenAI ChatGPT 账户登录必须纳入聚合体 Provider 官方接入矩阵，不能因为它不是通用 OpenAI API Platform OAuth 就将其遗漏。SIWC 有两个独立授权面：
+
+- **身份登录**：OIDC + PKCE，身份 scopes 为 `openid profile email`，用于验证 ChatGPT 身份和关联聚合体本地账户；不授予 ChatGPT 对话访问，也不授予通用 API 权限。
+- **ChatGPT Plan Usage**：可选的独立 Responses API scope/consent，仅适用于符合资格的请求和用户额度；不能从身份登录或 Plus/Pro 订阅状态推断已获授权。
+
+**强制运行与凭据边界：** SIWC access/refresh token 的持久化存储必须位于用户控制的本地环境；Plan Usage 请求必须由用户本地 Runtime 或仅由该用户控制的远程 Runtime 发出。禁止把 SIWC token 写入聚合体共享 Cloudflare Worker KV/DO、禁止云端共享代理/跨用户触发、额度池化/转移/转售/分享、账号轮换规避限额。用户后台自动化需明确授权。开源/本地集成路径不自动授权收费或远程托管 SaaS；后者须先取得 OpenAI 对应批准/资格。
+
+**当前状态：** 官方 SIWC 能力已确认；聚合体身份登录和 Plan Usage 均尚未实现。现有 ProviderAccount API Key 路径继续并行，不得将 SIWC token 塞入 API Key credential store。代码整改必须由用户控制的 Local Runtime 持有 token，并通过受限任务桥接与云端 AgentOS 协作。
+
+官方依据：
+- https://developers.openai.com/siwc/quickstart
+- https://developers.openai.com/siwc/token-sharing-open-source
+- https://openai.com/policies/sign-in-with-chatgpt-terms/（2026-11-04 生效）
