@@ -220,3 +220,6 @@ The source-backed details and links are in [PROVIDER-AUTH-CAPABILITY-MATRIX.md](
 - **Regression tests added:** PACC-G0-052 (identity vs Plan Usage capability distinction and exact constraints); PACC-G0-053 (SIWC credentials cannot enter remote ProviderAccount KV/DO storage).
 - **Not implemented / not accepted:** OIDC callback/PKCE, dynamic client registration, token verification/refresh/revocation, stable `ext_agent_host_id`, protected local token store, local Responses API transport, user-controlled runtime↔cloud AgentOS task bridge, eligibility/approval verification, and end-to-end account linking. This increment is a safety boundary correction, not SIWC integration completion.
 - **No main merge or production deployment.**
+
+
+- **UI disclosure correction:** settings now explicitly names official OpenAI ChatGPT SIWC as a parallel path, separates identity from optional Plan Usage, and states the user-controlled local/self-hosted runtime token boundary. PACC-UI-009 covers this disclosure without presenting an unavailable login button or changing layout.
