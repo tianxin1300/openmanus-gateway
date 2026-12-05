@@ -359,7 +359,7 @@ test('EGRESS-013: shared egress adapter rejects credential headers in tuple-arra
   const safeHeaders = [['Accept', 'text/plain']];
   assert.equal(await sandbox.invoke(env, 'https://public.example.com/path', { headers: safeHeaders }), 'ok');
   assert.equal(egressCalls, 1);
-  assert.deepEqual(received.headers, { Accept: 'text/plain' });
+  assert.equal(JSON.stringify(received.headers), JSON.stringify({ Accept: 'text/plain' }));
 });
 
 test('EGRESS-014: shared response reader enforces the byte cap while streaming and cancels oversized bodies', async () => {
