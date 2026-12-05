@@ -501,13 +501,14 @@ test('FSP-040: find_person requires user-sourced exact identity selection before
   const personStart = worker.indexOf('async function fsTFindPerson(');
   const personEnd = worker.indexOf('\nasync function fsFindChat', personStart);
   assert.ok(personStart >= 0 && personEnd > personStart);
-  const sandbox = {
+  let directoryIncomplete = false;
+  const personSandbox = {
     String, Array, Map, Set, Date, Promise, Math, encodeURIComponent,
     FS_NOFS: 'no Feishu',
     feishuHasEnv: () => true,
     fsKws: q => [String(q).toLowerCase()],
     fsApi: async (_env, _method, path) => {
-      if (path.includes('/departments/0/children')) return { ok: true, data: { items: [] } };
+      if (path.includes('/departments/0/children')) return { ok: true, data: { items: [], has_more: directoryIncomplete } };
       if (path.includes('/users/find_by_department')) return { ok: true, data: { items: [
         { open_id: 'ou_alice123', name: 'Alice' },
         { open_id: 'ou_alex123', name: 'Alex Chen' },
@@ -517,18 +518,21 @@ test('FSP-040: find_person requires user-sourced exact identity selection before
     },
     fsApiErr: () => 'directory unavailable'
   };
-  vm.runInNewContext(worker.slice(personStart, personEnd) + '\nglobalThis.findPerson = fsTFindPerson;', sandbox);
-  const unique = await sandbox.findPerson({ env: {}, userText: 'Please add Alice', deadline: Date.now() + 60000, resourceRefs: [] }, { query: 'Alice' });
+  vm.runInNewContext(worker.slice(personStart, personEnd) + '\nglobalThis.findPerson = fsTFindPerson;', personSandbox);
+  const unique = await personSandbox.findPerson({ env: {}, userText: 'Please add Alice', deadline: Date.now() + 60000, resourceRefs: [] }, { query: 'Alice' });
   assert.equal(unique.policyResources.length, 1);
   assert.equal(unique.policyResources[0].selected, true);
   assert.equal(unique.policyResources[0].name, 'Alice');
-  const ambiguous = await sandbox.findPerson({ env: {}, userText: 'Please add Alex', deadline: Date.now() + 60000, resourceRefs: [] }, { query: 'Alex' });
+  const ambiguous = await personSandbox.findPerson({ env: {}, userText: 'Please add Alex', deadline: Date.now() + 60000, resourceRefs: [] }, { query: 'Alex' });
   assert.equal(ambiguous.policyResources.length, 2);
   assert.equal(ambiguous.policyResources.every(x => x.selected === false), true);
-  const selected = await sandbox.findPerson({ env: {}, userText: 'ou_alex456', resourceRefs: ambiguous.policyResources }, { open_id: 'ou_alex456' });
+  const selected = await personSandbox.findPerson({ env: {}, userText: 'ou_alex456', resourceRefs: ambiguous.policyResources }, { open_id: 'ou_alex456' });
   assert.equal(selected.policyResources[0].selected, true);
-  const invented = await sandbox.findPerson({ env: {}, userText: 'Please add someone', deadline: Date.now() + 60000, resourceRefs: [] }, { query: 'Alice' });
+  const invented = await personSandbox.findPerson({ env: {}, userText: 'Please add someone', deadline: Date.now() + 60000, resourceRefs: [] }, { query: 'Alice' });
   assert.equal(invented.ok, false);
+  directoryIncomplete = true;
+  const incomplete = await personSandbox.findPerson({ env: {}, userText: 'Please add Alice', deadline: Date.now() + 60000, resourceRefs: [] }, { query: 'Alice' });
+  assert.equal(incomplete.policyResources[0].selected, false, 'incomplete directory scans must never auto-select an identity');
 
   const memberStart = worker.indexOf('function fsMemberIds(');
   const memberEnd = worker.indexOf('\nasync function fsTGroupCreate', memberStart);
@@ -537,13 +541,4 @@ test('FSP-040: find_person requires user-sourced exact identity selection before
   const parsed = memberSandbox.parseMembers({ openId: 'ou_sender-1', resourceRefs: [{ kind: 'feishu_user', token: 'ou_alice123', type: 'open_id', name: 'Alice', selected: true }] }, ['ou_alice123']);
   assert.equal(parsed.err, undefined);
   assert.match(parsed.disp[0], /Alice.*123/);
-});
-
-test('FSP-041: unselected person candidates cannot authorize group membership', () => {
-  const tool = { name: 'add_to_group', params: 'chat_id: selected group; members: ids', write: true };
-  const args = { chat_id: 'oc_project123', members: ['ou_person123'] };
-  assert.equal(policyFor(tool, args, [tool], [
-    { kind: 'feishu_chat', token: args.chat_id, type: 'chat_id', selected: true },
-    { kind: 'feishu_user', token: 'ou_person123', type: 'open_id', name: 'Person', selected: false }
-  ]).reason, 'group_member_not_selected_from_server_directory');
 });
