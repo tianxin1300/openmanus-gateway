@@ -160,6 +160,7 @@ test('PACC-G0-005: Bearer authentication is mandatory; URL and body tokens canno
 test('PACC-G0-006: account listing and deletion are scoped to the authenticated user', async () => {
   const api = load(), KV = makeKv(), env = envFor(KV);
   attachMutationCoordinator(api,env);
+  attachMutationCoordinator(api,env);
   const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'anthropic', api_key: 'sk-ant-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
   assert.equal(created.status, 201);
   const id = created.body.account.account_id;
@@ -205,6 +206,7 @@ test('PACC-G0-009: storage read/list failures fail closed rather than returning 
 
 test('PACC-G0-010: failed credential deletion leaves the grant revoked and reports cleanup failure', async () => {
   const api = load(), KV = makeKv(), env = envFor(KV);
+  attachMutationCoordinator(api,env);
   attachMutationCoordinator(api,env);
   const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'nvidia', api_key: 'nvapi-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
   const id = created.body.account.account_id;
@@ -428,6 +430,7 @@ test('PACC-G0-019: account create audit failure rolls back both metadata and enc
 });
 test('PACC-G0-020: revocation audit failure leaves account revoked and credential unusable', async () => {
   const api=load(),KV=makeKv(),env=envFor(KV);
+  attachMutationCoordinator(api,env);
   attachMutationCoordinator(api,env);
   const c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
   const id=c.body.account.account_id;KV.fail.put=key=>key.startsWith('provider-audit:');
