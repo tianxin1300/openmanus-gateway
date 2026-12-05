@@ -3833,7 +3833,7 @@ async function feishuAdminAuth(request, env, url) {
 const getKeys = (s) => String(s || "").split(",").map((x) => x.trim()).filter(Boolean);
 
 // ===== ProviderAccount G0: user-owned API-key accounts with mandatory envelope encryption =====
-const PROVIDER_ACCOUNT_PROVIDERS = new Set(["openai", "anthropic", "google", "openrouter", "groq", "nvidia", "deepseek", "mistral", "xai"]);
+const PROVIDER_ACCOUNT_PROVIDERS = new Set(["openai", "anthropic", "google", "openrouter", "groq", "nvidia", "deepseek", "mistral", "xai", "cerebras"]);
 const PROVIDER_ACCOUNT_ID_RE = /^[a-f0-9]{32}$/;
 function providerCredentialKeyring(env) {
   const raw = String(env.PROVIDER_CREDENTIAL_KEYRING || "");
@@ -4109,7 +4109,8 @@ const PROVIDER_AUTH_ADAPTERS = Object.freeze({
   nvidia: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
   deepseek: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
   mistral: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
-  xai: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" }
+  xai: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
+  cerebras: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" }
 });
 const PROVIDER_AUTH_CAPABILITIES = Object.freeze({
   openai: {
@@ -4138,6 +4139,9 @@ const PROVIDER_AUTH_CAPABILITIES = Object.freeze({
     gemini_cli_google_account_login: { status: "prohibited_for_third_party_apps", product: "Gemini Code Assist via Gemini CLI", entitlement: "Google Account including eligible Google AI Pro/Ultra and Code Assist plans", credential_handling: "Gemini CLI local cache only", third_party_agent_access: "prohibited by applicable Gemini CLI terms; no token reuse or intermediation" },
     vertex_ai_adc: { status: "official_documented_not_implemented", principal: "Google Cloud IAM user ADC or service account", runtime: "user-controlled local runtime for user ADC; service-account/workload identity is a separate cloud principal", billing: "user's Google Cloud project; separate Vertex AI API and billing; not Google AI Pro/Ultra consumer subscription quota" }
   },
+  cerebras: {
+    api_key: { status: "implemented", principal: "user-owned Cerebras Inference API key", endpoint: "https://api.cerebras.ai/v1", auth: "Bearer", server_side_key_management: "official docs recommend secure server-side key management; credential remains owner-scoped and encrypted", app_integration: "official terms permit API integration within customer applications for end users when a valid API key is used", key_transfer: "prohibited", model_terms: "third-party model-specific terms still apply" }
+  },
   openrouter: { api_key: { status: "implemented" }, official_account_oauth: { status: "not_verified_disabled" } },
   groq: { api_key: { status: "implemented" }, official_account_oauth: { status: "not_verified_disabled" } },
   nvidia: { api_key: { status: "implemented" }, official_account_oauth: { status: "not_verified_disabled" } },
@@ -4149,7 +4153,7 @@ const PROVIDER_MODEL_ENDPOINTS = {
   openai:{base:"https://api.openai.com/v1",kind:"openai"}, openrouter:{base:"https://openrouter.ai/api/v1",kind:"openai"},
   groq:{base:"https://api.groq.com/openai/v1",kind:"openai"}, nvidia:{base:"https://integrate.api.nvidia.com/v1",kind:"openai"},
   deepseek:{base:"https://api.deepseek.com",kind:"openai"}, mistral:{base:"https://api.mistral.ai/v1",kind:"openai"},
-  xai:{base:"https://api.x.ai/v1",kind:"openai"}, anthropic:{base:"https://api.anthropic.com/v1",kind:"anthropic"},
+  xai:{base:"https://api.x.ai/v1",kind:"openai"}, cerebras:{base:"https://api.cerebras.ai/v1",kind:"openai"}, anthropic:{base:"https://api.anthropic.com/v1",kind:"anthropic"},
   google:{base:"https://generativelanguage.googleapis.com/v1beta",kind:"google"}
 };
 function providerAuditKey(user,id){return "provider-audit:"+encodeURIComponent(String(user))+":"+id;}
