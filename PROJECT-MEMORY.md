@@ -465,7 +465,7 @@ Official sources:
 - 统一官方接入矩阵见 PR #721 的 `PROVIDER-AUTH-CAPABILITY-MATRIX.md`。按 Provider/API surface 区分消费者账户、开发者 API Key、OAuth、订阅计划 Key、WIF、Local Runtime 和条款限制。
 - 当前 PR #721 的十个 API-Key adapter entry 是代码层清单，不是十个模型所有者品牌或十家真实账户验收结果。OpenRouter 属聚合器；Groq/NVIDIA/Cerebras 属聚合/推理平台。Cerebras 真实账户/模型调用验收尚未完成。
 - 下一批官方 API 文档候选：Alibaba Cloud Model Studio/Qwen、Cohere、MiniMax；Perplexity、Together AI、Fireworks AI、Cerebras、Moonshot/Kimi 仍需官方资料/条款核验。
-- Google Gemini OAuth、OpenAI SIWC、Meta Model API、Anthropic Claude.ai session 限制分别独立处理。不得把消费者订阅、开发者 API、服务账号/WIF、订阅 Key 和 Local Runtime 凭据互相推断。
+- Google Gemini CLI OAuth 禁止第三方复用，Gemini Developer API Key 与 Vertex AI ADC（用户控制 Local Runtime）分开处理；OpenAI SIWC、Meta Model API、Anthropic Claude.ai session 限制也分别独立处理。不得把消费者订阅、开发者 API、服务账号/WIF、订阅 Key 和 Local Runtime 凭据互相推断。
 - 本轮只是研究矩阵和架构文档更新；未启用新 Provider，未声称真实账户或端到端接入通过。下一项实施应先完成候选供应商的官方条款核验，再选一个独立 adapter 进入代码整改。
 
 
