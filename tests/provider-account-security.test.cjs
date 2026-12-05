@@ -1120,7 +1120,7 @@ test('PACC-G0-058: Cerebras BYOK account verifies models and invokes the officia
   const calls=[];
   const api=load(async(url,init)=>{
     calls.push({url:String(url),method:init.method,headers:init.headers,body:init.body?JSON.parse(init.body):null});
-    if(init.method==='GET')return new Response(JSON.stringify({object:'list',data:[{id:'zai-glm-4.7'},{id:'gpt-oss-120b'}]}),{status:200});
+    if(!init.method||init.method==='GET')return new Response(JSON.stringify({object:'list',data:[{id:'zai-glm-4.7'},{id:'gpt-oss-120b'}]}),{status:200});
     return new Response(JSON.stringify({choices:[{message:{content:'Cerebras model response'}}],usage:{prompt_tokens:12,completion_tokens:18}}),{status:200});
   });
   const KV=makeKv(),env=envFor(KV,{PROVIDER_MODEL_PRICING_JSON:JSON.stringify({'zai-glm-4.7':{input_per_million:1,output_per_million:2}})});
