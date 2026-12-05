@@ -136,3 +136,9 @@ Run 47384651827 on code/test SHA 1bb79749be402d4cab17a512ac4256078f405dce execut
 - Markdown files are now treated as non-executable context when a diff also contains runtime changes. They no longer force the conservative full-suite fallback and erase a valid L1/L2 split. A documentation-only diff still reaches the empty-selection fallback and runs the full Node suite.
 - `wrangler.toml` changes select L1/L2 plus L3 runtime validation, but do not by themselves trigger the iPhone/iPad browser device matrix. Playwright/browser configuration changes still select L4. This prevents a Worker VPC binding/comment change from deploying an unrelated Pages UI preview.
 - Regression tests cover mixed Markdown + `worker.js` changes preserving L1/L2, documentation-only full-suite fallback, and Wrangler runtime config not triggering L4.
+
+
+### Planner refinement regression fix
+
+- The first mixed-doc/worker planner regression test used test names absent from its local `allTests` fixture. The implementation's L1/L2 split was correct; the fixture assertion failed. The fixture now asserts against declared entries (`agent-conversation-capability` in L1 and `workbench-behavior` in L2).
+- The failed run's L2 set still executed successfully (124/124); L1 had one assertion failure in the newly added planner test. The corrected fixture is queued for a fresh PR-event run. Do not reuse the failed run as PASS evidence.
