@@ -9618,7 +9618,7 @@ async function fsTAsk(cx, a) {
 // 需要的权限（飞书开放平台 → 权限管理，开通后“发布应用版本”才生效）：drive:drive 或 drive:drive:readonly（云盘）、wiki:wiki（知识库）、contact:contact:readonly_as_app（通讯录）、minutes:minutes.transcript:export + minutes:minutes:readonly（妙记）、im:chat（建群 / 拉人）、im:message:readonly 或 im:message.group_msg（读群消息）。
 // 说明：tenant 令牌只能看到“应用自己的空间 + 分享给应用的东西”：个人云盘 / 全盘搜索 / 搜聊天记录原本是用户令牌的接口，这里退成“查应用能访问的范围”并如实告诉用户查了哪里；要搜个人云盘等第 2 批 OAuth。可选变量：FEISHU_DRIVE_FOLDERS（逗号分隔的文件夹 token，把你要搜的文件夹分享给机器人后填进来）、FEISHU_DRIVE_FOLDER（上传默认放哪）。
 const FS_OPEN = () => feishuBase("open.feishu.cn");
-const FS_MEMBER_RE = /^(sender|me|我|自己|ou_[A-Za-z0-9]+)$/i;
+const FS_MEMBER_RE = /^(sender|me|我|自己|ou_[A-Za-z0-9_-]{6,128})$/i;
 const FS_META_TYPES = new Set(["doc", "docx", "sheet", "bitable", "mindnote", "file", "wiki", "folder", "slides"]);
 const FS_DOC_TYPES = new Set(["doc", "docx", "sheet", "bitable", "mindnote", "slides", "wiki"]);
 const fsTs = (sec) => { const n = Number(sec); return n > 0 ? fsFullStamp(n > 1e11 ? n : n * 1000) : ""; };
@@ -9983,7 +9983,7 @@ function fsMemberIds(cx, arr) {      // sender / me → 发消息的人；ou_ �
   for (const x of Array.isArray(arr) ? arr : []) {
     const s = String(x == null ? "" : x).trim(); if (!s) continue;
     if (/^(sender|me|我|自己)$/i.test(s)) { if (!me) return { err: "没拿到发消息的人的 open_id，没法把他拉进去。" }; if (!list.includes(me)) { list.push(me); disp.push("你"); } }
-    else if (/^ou_[A-Za-z0-9]+$/.test(s)) { if (!list.includes(s)) { list.push(s); disp.push("…" + s.slice(-4)); } }
+    else if (/^ou_[A-Za-z0-9_-]{6,128}$/.test(s)) { if (!list.includes(s)) { list.push(s); disp.push("…" + s.slice(-4)); } }
     else return { err: "成员只认 open_id（ou_ 开头）或 sender：“" + s.slice(0, 20) + "”不是。先用 find_person 查出这个人的 open_id。" };
   }
   return { list, disp };
@@ -10679,7 +10679,11 @@ function fsToolPolicyCheck(tool, args, cx, mode) {
     for (const member of members) {
       const value = String(member == null ? "" : member).trim();
       if (/^(sender|me|我|自己)$/i.test(value)) { if (!cx.openId || !cx.feishuIdentityBound) return { ok: false, reason: "sender_identity_not_bound" }; }
-      else if (/^ou_[A-Za-z0-9]+$/.test(value) && value !== String(cx.openId || "") && !hasResource("feishu_user", value, "open_id")) return { ok: false, reason: "group_member_not_selected_from_server_directory" };
+      else if (/^ou_[A-Za-z0-9_-]{6,128}$/.test(value)) {
+        if (value !== String(cx.openId || "") && !hasResource("feishu_user", value, "open_id")) return { ok: false, reason: "group_member_not_selected_from_server_directory" };
+      } else {
+        return { ok: false, reason: "group_member_not_selected_from_server_directory" };
+      }
     }
   }
   if (["write_tables", "clear_tables"].includes(tool.name)) {
