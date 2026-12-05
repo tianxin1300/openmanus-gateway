@@ -4825,8 +4825,7 @@ function modelProviderUrl(raw, provider = "") {
   try { target = new URL(String(raw)); } catch { throw new Error("模型供应商 URL 无效"); }
   const host = target.hostname.toLowerCase();
   const configuredProvider = ["Toter", "Toter2", "Coze"].includes(String(provider));
-  const privateOrLocal = !host.includes(".") || host.includes(":") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) ||
-    host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || host === "metadata.google.internal";
+  const privateOrLocal = rpPrivate(host) || host.includes(":") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host);
   if (target.protocol !== "https:" || target.username || target.password || target.port || target.hash || privateOrLocal ||
       (!MODEL_PROVIDER_HOSTS.has(host) && !configuredProvider)) {
     throw new Error("模型供应商请求目标未获允许");
