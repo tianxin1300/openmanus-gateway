@@ -64,3 +64,8 @@ The vault slice itself performs no provider network request. The stacked SIWC sl
 - The follow-on adds SIWC authorization/PKCE, OIDC/JWKS verification, serialized refresh, revocation/sign-out, account-scoped model listing and Responses SSE transport on top of this encrypted vault. Coverage includes SIWC-LOCAL-001..009, SIWC-INFER-001..015 and PLR-VAULT-009..016. All provider endpoints are mocked; no real user credential is used.
 - The vault write path now uses a process-wide lock file plus async-context-aware nested locking, reloads the encrypted document under lock, rejects writes outside the lock, fails closed if an initialized vault file disappears, serializes same-instance and cross-instance writes, and recovers only demonstrably dead same-host lock owners.
 - This is not acceptance of an executable Local Runtime. CLI/process lifecycle, authenticated pairing/control plane, outbound AgentOS task bridge, server-authoritative task/account/project/grant binding, Google ADC/Vertex transport, installation/supervision and real-device/real-account acceptance remain OPEN.
+
+
+## SIWC acceptance status
+
+SIWC authorization, refresh/revocation, model listing and Responses SSE transport are implemented in `PROVIDER-SIWC-LOCAL-AUTH.md`. Source/test SHA `c5094d15edb8deafdf9d3fdf7d8306dad7484bed` passed L1 955/955 in Run #47583747826. L3 failed before any E2E mutation because the GitHub Actions installation token was exhausted (HTTP 403, remaining 0); this is an external verification block, not L3 PASS. Local Runtime remains not end-to-end usable until L3 is rerun and CLI/lifecycle, AgentOS task bridge, Vertex ADC, installation and device/real-account acceptance close.
