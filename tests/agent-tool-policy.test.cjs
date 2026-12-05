@@ -499,7 +499,7 @@ test('TOOL-SCHEMA-006: chat tools require explicit selected IDs for non-current 
 
 test('FSP-040: find_person requires user-sourced exact identity selection before group use', async () => {
   const personStart = worker.indexOf('async function fsTFindPerson(');
-  const personEnd = worker.indexOf('\\nasync function fsFindChat', personStart);
+  const personEnd = worker.indexOf('\nasync function fsFindChat', personStart);
   assert.ok(personStart >= 0 && personEnd > personStart);
   const sandbox = {
     String, Array, Map, Date, Promise, Math, encodeURIComponent,
@@ -517,7 +517,7 @@ test('FSP-040: find_person requires user-sourced exact identity selection before
     },
     fsApiErr: () => 'directory unavailable'
   };
-  vm.runInNewContext(worker.slice(personStart, personEnd) + '\\nglobalThis.findPerson = fsTFindPerson;', sandbox);
+  vm.runInNewContext(worker.slice(personStart, personEnd) + '\nglobalThis.findPerson = fsTFindPerson;', sandbox);
   const unique = await sandbox.findPerson({ env: {}, userText: 'Please add Alice', deadline: Date.now() + 60000, resourceRefs: [] }, { query: 'Alice' });
   assert.equal(unique.policyResources.length, 1);
   assert.equal(unique.policyResources[0].selected, true);
@@ -531,9 +531,9 @@ test('FSP-040: find_person requires user-sourced exact identity selection before
   assert.equal(invented.ok, false);
 
   const memberStart = worker.indexOf('function fsMemberIds(');
-  const memberEnd = worker.indexOf('\\nasync function fsTGroupCreate', memberStart);
+  const memberEnd = worker.indexOf('\nasync function fsTGroupCreate', memberStart);
   const memberSandbox = { String, Array };
-  vm.runInNewContext(worker.slice(memberStart, memberEnd) + '\\nglobalThis.parseMembers = fsMemberIds;', memberSandbox);
+  vm.runInNewContext(worker.slice(memberStart, memberEnd) + '\nglobalThis.parseMembers = fsMemberIds;', memberSandbox);
   const parsed = memberSandbox.parseMembers({ openId: 'ou_sender-1', resourceRefs: [{ kind: 'feishu_user', token: 'ou_alice123', type: 'open_id', name: 'Alice', selected: true }] }, ['ou_alice123']);
   assert.equal(parsed.err, undefined);
   assert.match(parsed.disp[0], /Alice.*123/);
