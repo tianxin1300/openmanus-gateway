@@ -427,6 +427,23 @@ test('TSP-023: Workbench file reads use the allowlisted redirect-safe GitHub API
   assert.equal(calls, 1);
 });
 
+test('TSP-042: Workbench path guard blocks credential stores and common secret-bearing files', () => {
+  const source = sourceBetween('function codePathProtected(path) {', '\\nfunction codePushGuard(');
+  const sandbox = { String, RegExp };
+  vm.runInNewContext(source + '\\nglobalThis.protectedPath = codePathProtected;', sandbox);
+  const blocked = [
+    '.env', '.env.production', 'secrets.json', 'config/secrets.json', 'credentials.yaml',
+    'tokens.json', 'private-key.json', 'api_keys.json', 'service-account-prod.json',
+    'service_account.yaml', 'client_secret.json', 'oauth_token.json', '.aws/credentials',
+    '.ssh/id_rsa', '.docker/config.json', '.kube/config', 'kubeconfig', '.npmrc',
+    '.pypirc', '.netrc', '.git-credentials', 'certs/client.p12'
+  ];
+  for (const path of blocked) assert.equal(sandbox.protectedPath(path), true, path + ' must be protected');
+  for (const path of ['src/secrets-manager.ts', 'docs/security-policy.md', 'src/token-service.ts', 'README.md']) {
+    assert.equal(sandbox.protectedPath(path), false, path + ' is not a credential file');
+  }
+});
+
 test('TSP-024: Workbench file writes use the allowlisted GitHub API helper and reject protected paths', async () => {
   const source = sourceBetween('async function codeUpdateFile(', '\nfunction codePathProtected(');
   assert.match(source, /codeGhApi\(env, codeGhUrl/);
