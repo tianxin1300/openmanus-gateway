@@ -104,3 +104,17 @@ Regression evidence on code SHA `b31073df791de3ad0d73292dc52bfe585d575d93`:
 Do not assume OAuth is available for every Provider or that every documented identity flow is an end-user OAuth login. The current source-checked matrix is maintained in [PROVIDER-AUTH-CAPABILITY-MATRIX.md](./PROVIDER-AUTH-CAPABILITY-MATRIX.md). The current Worker exposes the non-secret capability registry through `GET /api/provider-accounts`; only `api_key` is implemented in this code slice. Google Gemini OAuth is officially documented but not yet implemented; OpenAI API WIF and Anthropic WIF are service-account/workload identity paths, not generic consumer subscription login. Anthropic Claude.ai credential/session reuse is prohibited for third-party apps.
 
 The matrix is a discovery contract, not implementation acceptance. Every new auth mode must have its own protocol adapter, token lifecycle, scope/permission evidence, negative tests and real Provider acceptance before it can be enabled.
+
+
+## 8. OpenAI ChatGPT SIWC is a separate local-runtime authorization plane
+
+OpenAI's official Sign in with ChatGPT (SIWC) is part of the supported-account connection landscape, but it is not the same as OpenAI API Platform OAuth or API Key authentication.
+
+1. Identity-only consent requests OIDC identity scopes `openid profile email`; it establishes a verified ChatGPT identity for account linking and does not grant API or conversation access.
+2. ChatGPT Plan Usage is a separate optional grant for eligible Responses API requests. It must not be inferred from identity consent, Plus/Pro subscription status, or an API Key account.
+3. Persistent SIWC access/refresh tokens must be stored locally under the user's control. They must not be persisted in the shared Worker KV/DO Provider Credential Store.
+4. Plan Usage calls must originate from the user's local runtime or a remote runtime controlled only by that user. Shared cloud gateway execution, cross-user triggering, pooled quota, resale, transfer, and account rotation to bypass limits are prohibited.
+5. The open-source/local runtime path does not automatically authorize paid or remotely hosted SaaS. Obtain OpenAI's applicable approval/eligibility before offering that mode.
+6. Therefore SIWC is a parallel auth adapter/runtime path, not a credential type to force into the current remote API-key ProviderAccount storage schema. The cloud AgentOS may coordinate tasks, but a user-controlled runtime must own the SIWC token and the eligible inference request.
+
+Official references: [SIWC Quickstart](https://developers.openai.com/siwc/quickstart), [Open-source Plan Usage guide](https://developers.openai.com/siwc/token-sharing-open-source), [SIWC Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/).
