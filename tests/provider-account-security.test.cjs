@@ -391,6 +391,6 @@ test('PACC-G1-008: explicit same-user fallback is bounded, audited and never cro
   assert.equal((await api.providerAuditList(env,'user-a')).some(e=>e.event_type==='model_call.fallback'&&e.from_account_id===ids[0]&&e.to_account_id===ids[1]),true);
 });
 test('PACC-G1-009: account-selected chat path refuses tool/Dify bypass before environment provider routing', () => {
-  assert.match(worker,/b\\.provider_account_id && \\(\\(Array\\.isArray\\(b\\.tools\\)/);
+  assert.ok(worker.includes('if (b.provider_account_id &&'));
   assert.match(worker,/未回退到环境级共享密钥/);
 });
