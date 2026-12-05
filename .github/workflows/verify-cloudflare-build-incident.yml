@@ -167,15 +167,24 @@ jobs:
               status, payload = get(label, path)
               results[label] = (status, emit(label, status, payload), payload)
 
-          config = results["GATEWAY_CONFIGURATION"][1]
+          config_result = results["GATEWAY_CONFIGURATION"][1]
+          # Cloudflare's GET /gateway/configuration response nests account
+          # settings under result.settings. Read from that authoritative shape;
+          # treating the wrapper as settings silently reported TLS as unknown.
+          config = config_result.get("settings") if isinstance(config_result, dict) else None
           if isinstance(config, dict):
               tls = config.get("tls_decrypt") or {}
               activity = config.get("activity_log") or {}
               protocol = config.get("protocol_detection") or {}
+              inspection = config.get("inspection") or {}
               print("GATEWAY_MAX_DNS_TTL_SECS=" + str(config.get("max_ttl_secs", "unset")))
               print("GATEWAY_TLS_DECRYPT_ENABLED=" + str(tls.get("enabled", "unknown")))
+              print("GATEWAY_TLS_CERTIFICATE_CONFIGURED=" + str(bool(config.get("certificate") or config.get("custom_certificate"))))
+              print("GATEWAY_INSPECTION_MODE=" + str(inspection.get("mode", "unset")))
               print("GATEWAY_ACTIVITY_LOG_ENABLED=" + str(activity.get("enabled", "unknown")))
               print("GATEWAY_PROTOCOL_DETECTION_ENABLED=" + str(protocol.get("enabled", "unknown")))
+          else:
+              print("GATEWAY_CONFIGURATION_SETTINGS_PRESENT=False")
 
           rules = results["GATEWAY_RULES"][1]
           if isinstance(rules, list):
