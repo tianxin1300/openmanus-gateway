@@ -4824,7 +4824,7 @@ function modelProviderUrl(raw, provider = "") {
   let target;
   try { target = new URL(String(raw)); } catch { throw new Error("模型供应商 URL 无效"); }
   const host = target.hostname.toLowerCase();
-  const configuredProvider = ["Toter", "Toter2", "Coze", "Dify"].includes(String(provider));
+  const configuredProvider = ["Toter", "Toter2", "Coze", "Dify", "Tgmeng", "ShanghaiBus", "Kaggle"].includes(String(provider));
   const privateOrLocal = rpPrivate(host) || host.includes(":") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host);
   if (target.protocol !== "https:" || target.username || target.password || target.port || target.hash || privateOrLocal ||
       (!MODEL_PROVIDER_HOSTS.has(host) && !configuredProvider)) {
@@ -5667,7 +5667,7 @@ async function cHF(q, env, x) {
 async function cGithub(q, env, x) {
   const pat = String(env.GH_PAT || "").trim(); if (!pat) throw new ConnErr("GH_PAT 没有配置", 500);
   const kw = cCl(String(x.qEn).replace(/github|仓库|\brepo\b|代码库|开源项目|源码/gi, " ").replace(C_FILLER, " ")) || cCl(x.qEn, 60);
-  const { r, j } = await cGet(`https://api.github.com/search/repositories?q=${cEu(kw)}&per_page=5`, { headers: { Authorization: "Bearer " + pat, Accept: "application/vnd.github+json" } });
+  const { r, j } = await cGet(`https://api.github.com/search/repositories?q=${cEu(kw)}&per_page=5`, { headers: { Authorization: "Bearer " + pat, Accept: "application/vnd.github+json" }, redirect: "error" });
   if (!r.ok) throw new ConnErr("GitHub API 返回 " + r.status, r.status);
   return { items: (j.items || []).map((p) => ({ title: p.full_name, url: p.html_url, extra: `★${p.stargazers_count}｜forks ${p.forks_count}｜${p.language || "?"}｜许可证：${(p.license && p.license.spdx_id) || "未标注"}｜${cCl(p.description, 120)}` })) };
 }
@@ -5741,7 +5741,7 @@ function cAmapKit(env) {
     const url = `https://restapi.amap.com/v3/${path}?${qs}`;
     mapLog("AMAP_REQ", url, key);
     try {
-      const r = await fetch(url, { signal: T(8000), headers: { Accept: "application/json" } });
+      const r = await fetch(url, { signal: T(8000), redirect: "error", headers: { Accept: "application/json" } });
       const raw = await r.text(); let j = {}; try { j = JSON.parse(raw); } catch { throw new ConnErr("高德地图返回了非 JSON（HTTP " + r.status + "）", r.status); }
       mapLog("AMAP_RESP", `HTTP ${r.status} ${raw}`, key);
       if (!r.ok || j.status !== "1") throw new ConnErr(`高德地图返回 ${j.infocode || r.status}：${j.info || "请求失败"}`, 502);
@@ -5936,7 +5936,7 @@ async function bdMcpSession(ak) {
   const url = `https://mcp.map.baidu.com/mcp?ak=${encodeURIComponent(ak)}`; let sid = "", id = 0;
   const hide = (x) => String(x).split(ak).join("***");
   const post = async (body) => {
-    const r = await fetch(url, { method: "POST", signal: T(7000), headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...(sid ? { "Mcp-Session-Id": sid } : {}) }, body: JSON.stringify(body) });
+    const r = await fetch(url, { method: "POST", signal: T(7000), redirect: "error", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...(sid ? { "Mcp-Session-Id": sid } : {}) }, body: JSON.stringify(body) });
     const h = r.headers.get("mcp-session-id"); if (h) sid = h;
     const raw = await r.text(); let msg = null;
     if (/event-stream/i.test(r.headers.get("content-type") || "")) { for (const blk of raw.split(/\r?\n\r?\n+/)) { const d = blk.split(/\r?\n/).filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).join(""); if (!d) continue; try { const j = JSON.parse(d); if (j.result || j.error) msg = j; } catch {} } }
@@ -6024,7 +6024,7 @@ async function baiduDiag(env, full = false) {
   const mask = (x) => String(x).split(ak).join("***"), UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
   const probe = async (label, pq, plain, extraH) => {
     if (!full && /^[③④⑦⑧⑨⑩⑫⑬⑭⑮]/.test(label)) return null;   // v57：这些都是地点类请求，每个都吃每天 100 次的额度
-    try { const r = await fetch(`https://api.map.baidu.com/${pq}&ak=${encodeURIComponent(ak)}`, { signal: T(8000), headers: plain ? {} : { "User-Agent": UA, Accept: "application/json, text/plain, */*", "Accept-Language": "zh-CN,zh;q=0.9", ...(extraH || {}) } }); const raw = mask((await r.text()).replace(/\s+/g, " ").trim()); const lg = []; r.headers.forEach((v, hk) => { if (/logid|x-bd|request-id/i.test(hk)) lg.push(hk + "=" + v); }); const tt = new Date(), bj = new Date(tt.getTime() + 8 * 3600000).toISOString().replace("T", " ").slice(0, 19); return `${label}｜HTTP ${r.status}｜${raw.startsWith("<") ? "XML/HTML" : "JSON"}｜${cCl(raw, 150)}｜响应头：${lg.join("；") || "没有 logid 相关头"}｜时间：北京时间 ${bj}`; }
+    try { const r = await fetch(`https://api.map.baidu.com/${pq}&ak=${encodeURIComponent(ak)}`, { signal: T(8000), redirect: "error", headers: plain ? {} : { "User-Agent": UA, Accept: "application/json, text/plain, */*", "Accept-Language": "zh-CN,zh;q=0.9", ...(extraH || {}) } }); const raw = mask((await r.text()).replace(/\s+/g, " ").trim()); const lg = []; r.headers.forEach((v, hk) => { if (/logid|x-bd|request-id/i.test(hk)) lg.push(hk + "=" + v); }); const tt = new Date(), bj = new Date(tt.getTime() + 8 * 3600000).toISOString().replace("T", " ").slice(0, 19); return `${label}｜HTTP ${r.status}｜${raw.startsWith("<") ? "XML/HTML" : "JSON"}｜${cCl(raw, 150)}｜响应头：${lg.join("；") || "没有 logid 相关头"}｜时间：北京时间 ${bj}`; }
     catch (e) { return `${label}｜请求失败：${e.message}`; }
   };
   let colo = ""; try { const tr = await (await fetch("https://www.cloudflare.com/cdn-cgi/trace", { signal: T(4000) })).text(); colo = tr.split("\n").filter((l) => /^(colo|loc|ip)=/.test(l)).join("，"); } catch {}
@@ -6739,8 +6739,9 @@ async function kaggleStream(agg, msgs, emit) {
   const arm = (ms) => { clearTimeout(timer); timer = setTimeout(() => ac.abort(), ms); };
   try {
     arm(100000);
-    const r = await fetch(agg + "/v1/chat/completions", {
-      method: "POST", signal: ac.signal,
+    const endpoint = modelProviderUrl(agg + "/v1/chat/completions", "Kaggle");
+    const r = await fetch(endpoint, {
+      method: "POST", redirect: "error", signal: ac.signal,
       headers: { "Content-Type": "application/json", "User-Agent": "Mozilla/5.0", Accept: "*/*" },
       body: JSON.stringify({ model: "openmanus-qwen", messages: msgs, stream: true })
     });
@@ -6963,8 +6964,8 @@ async function refreshHotList(env) {
     let raw = "", all = [], got = {}, ok = false, scanned = false, firstItemLogged = false;
     // 平台集合未知，不能按固定榜名提前停止；最多按接口分页规则抓 3 页。
     for (let page = 0; page < 3; page++) {
-      const endpoint = tangBase(env) + "/v1/hot/search";
-      const r = await fetch(endpoint, { method: "POST", headers: tangHeaders(key), body: JSON.stringify({ mode: "REALTIME", limit: 500, offset: page * 500 }), signal: T(15000) });
+      const endpoint = modelProviderUrl(tangBase(env) + "/v1/hot/search", "Tgmeng");
+      const r = await fetch(endpoint, { method: "POST", headers: tangHeaders(key), body: JSON.stringify({ mode: "REALTIME", limit: 500, offset: page * 500 }), redirect: "error", signal: T(15000) });
       const rt = await r.text(); console.log("[hot] tgmeng response", JSON.stringify({ page, endpoint, status: r.status, ok: r.ok, body_head: rt.slice(0, 500) })); if (!raw) raw = rt; let j = null; try { j = JSON.parse(rt); } catch {}
       if (!r.ok || !j) { const why = r.status === 403 ? "（上游拒绝请求：可能是 API Key 无效/未开通，或 Cloudflare Worker 出口 IP 被拦截；需糖果梦给出口 IP 加白或配置 TGMENG_API_BASE 授权中转，不是解析问题）" : ""; throw new Error("HTTP " + r.status + why + (j ? "" : "（不是 JSON）")); }
       const arr = (j.data && Array.isArray(j.data.items)) ? j.data.items : null;
@@ -7062,7 +7063,8 @@ function tangTs(v) {
 }
 async function tangPost(env, path, body, ms = 15000) {
   const key = tangKey(env); if (!key) throw new ConnErr("Worker 变量 TANG_HOT_KEY 没配置", 500);
-  const r = await fetch(tangBase(env) + path, { method: "POST", headers: tangHeaders(key), body: JSON.stringify(body), signal: T(ms) });
+  const endpoint = modelProviderUrl(tangBase(env) + path, "Tgmeng");
+  const r = await fetch(endpoint, { method: "POST", headers: tangHeaders(key), body: JSON.stringify(body), redirect: "error", signal: T(ms) });
   const raw = await r.text(); let j = null; try { j = JSON.parse(raw); } catch {}
   if (!r.ok || !j) {
     const e = j && j.error, code = String((j && j.code) || (e && typeof e === "object" ? e.code : e) || "").slice(0, 40);
@@ -8091,7 +8093,7 @@ async function placeStaticMap(env, c, pts) {
   for (const [name, u, secrets] of tries) {
     try {
       mapLog("STATICMAP_REQ", name + " " + u, ...secrets);
-      const r = await fetch(u, { signal: T(8000) }), type = r.headers.get("content-type") || "";
+      const r = await fetch(u, { signal: T(8000), redirect: "error" }), type = r.headers.get("content-type") || "";
       if (r.ok && /^image\//i.test(type)) { const buf = await r.arrayBuffer(); if (buf.byteLength > 500) return { buf, type, via: name }; }
       errs.push(name + "：" + (r.ok ? "返回的不是图片" : "HTTP " + r.status));
     } catch (e) { errs.push(name + "：" + mapMask(e.message, ...secrets)); }
@@ -8183,7 +8185,7 @@ async function walkRealOne(env, from, to) {
   if (amKey && from.gcj && to.gcj) {
     try {
       const u = `https://restapi.amap.com/v5/direction/walking?origin=${Number(from.gcj.lng).toFixed(6)},${Number(from.gcj.lat).toFixed(6)}&destination=${Number(to.gcj.lng).toFixed(6)},${Number(to.gcj.lat).toFixed(6)}&show_fields=cost&key=${amKey}`;
-      const r = await fetch(u, { signal: T(5000) }), j = await r.json().catch(() => ({}));
+      const r = await fetch(u, { signal: T(5000), redirect: "error" }), j = await r.json().catch(() => ({}));
       const pth = j && j.status === "1" && j.route && j.route.paths && j.route.paths[0];
       if (pth && Number(pth.distance) > 0) return { distance: Math.round(Number(pth.distance)), duration: Math.round(Number(pth.cost && pth.cost.duration) || Number(pth.distance) / 1.2), via: "高德步行路线" };
     } catch {}
@@ -8254,7 +8256,7 @@ async function amapLineFind(env, name, city, startName, endName) {
   const sN = lineNorm(startName), eN = lineNorm(endName);
   try {
     const u = "https://restapi.amap.com/v3/bus/linename?" + new URLSearchParams({ keywords: name, city, extensions: "all", offset: "10", output: "json", key });
-    const r = await fetch(u, { signal: T(9000) }), j = await r.json();
+    const r = await fetch(u, { signal: T(9000), redirect: "error" }), j = await r.json();
     if (String(j.status) !== "1") return { err: "高德没返回线路（" + String(j.info || j.infocode || "未知原因").split(key).join("***") + "）" };
     let best = null, bestScore = -1;
     for (const l of j.buslines || []) {
@@ -8289,7 +8291,7 @@ async function amapBusLines(env, name, city) {
   if (env.KV) { try { const c = await env.KV.get(ck, "json"); if (c) return c; } catch {} }
   try {
     const u = "https://restapi.amap.com/v3/bus/linename?" + new URLSearchParams({ keywords: name, city, extensions: "all", offset: "20", output: "json", key });
-    const j = await (await fetch(u, { signal: T(9000) })).json();
+    const j = await (await fetch(u, { signal: T(9000), redirect: "error" })).json();
     if (String(j.status) !== "1") return [];
     const base = lineNorm(name), out = [];
     for (const l of j.buslines || []) {
@@ -8341,7 +8343,7 @@ async function exTraffic(env, A, B) {
     try {
       const g1 = bdToGcj(A.lat, A.lng), g2 = bdToGcj(B.lat, B.lng);
       const u = "https://restapi.amap.com/v3/direction/driving?" + new URLSearchParams({ origin: g1.lng.toFixed(6) + "," + g1.lat.toFixed(6), destination: g2.lng.toFixed(6) + "," + g2.lat.toFixed(6), extensions: "all", strategy: "0", output: "json", key: amKey });
-      const j = await (await fetch(u, { signal: T(8000) })).json();
+      const j = await (await fetch(u, { signal: T(8000), redirect: "error" })).json();
       if (String(j.status) !== "1") throw new Error(String(j.info || "高德无结果").split(amKey).join("***"));
       const p = j.route && j.route.paths && j.route.paths[0]; if (!p) throw new Error("高德没给出驾车路线");
       const tot = { 1: 0, 2: 0, 3: 0, 4: 0, 0: 0 };
@@ -8455,7 +8457,8 @@ async function placeBusRealtime(env, center, radius) {
   const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 9000);
   let res, text;
   try {
-    res = await fetch(String(env.SH_BUS_URL || SH_BUS_DEFAULT_URL), { method: "POST", headers: { "content-type": "application/json", "cache-control": "no-cache", token }, body: JSON.stringify(body), signal: ac.signal });
+    const endpoint = modelProviderUrl(String(env.SH_BUS_URL || SH_BUS_DEFAULT_URL), "ShanghaiBus");
+    res = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json", "cache-control": "no-cache", token }, body: JSON.stringify(body), redirect: "error", signal: ac.signal });
     text = await res.text();
   } catch (e) { throw new ConnErr(e && e.name === "AbortError" ? "上海公共数据平台超时（9 秒没回）" : "连不上上海公共数据平台：" + String((e && e.message) || e).split(token).join("***"), 502); }
   finally { clearTimeout(tm); }
@@ -9163,7 +9166,7 @@ async function llmProbeReport(env, url) {
     if (!token || !bot) return { status: "nokey", hasKey: false, err: "没有配置 COZE_API_TOKEN / COZE_BOT_ID" };
     const base = String(env.COZE_API_BASE || "https://api.coze.cn").replace(/\/+$/, "");
     try {
-      const res = await fetch(base + "/v3/chat", {
+      const res = await modelProviderFetch(base + "/v3/chat", {
         method: "POST", signal: T(PROBE_MS), headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
         body: JSON.stringify({ bot_id: bot, user_id: "openmanus-gateway", stream: true, auto_save_history: false, additional_messages: [{ role: "user", content: "请只回复两个字：在线", content_type: "text" }] })
       });
@@ -11770,7 +11773,8 @@ async function handle(request, env, ctx) {
       const kaggle = probe("kaggle", async () => {
         if (!AGG) return { configured: false };
         try {
-          const r = await fetch(AGG + "/api/tags", { signal: T(8000), headers: { "User-Agent": "Mozilla/5.0" } });
+          const endpoint = modelProviderUrl(AGG + "/api/tags", "Kaggle");
+          const r = await fetch(endpoint, { signal: T(8000), redirect: "error", headers: { "User-Agent": "Mozilla/5.0" } });
           return { configured: true, source, agg: AGG, status: r.status, online: r.ok };
         } catch (e) { return { configured: true, source, agg: AGG, online: false, error: e.name === "TimeoutError" ? "超时" : e.message }; }
       });
@@ -12052,11 +12056,11 @@ async function handle(request, env, ctx) {
           else base = "https://restapi.amap.com";
           if (api === "staticmap") { const qs = new URLSearchParams({ ...params, key }); return json({ ok: true, provider: prov, api, url: `${base}/${sub}?${qs}` }); }
           if (api === "geofence_meta" && !b.method) m = Object.keys(params).some(k => k === "name" || k === "points" || k === "center") ? "POST" : "GET";
-          if (m === "GET" || m === "DELETE") { const qs = new URLSearchParams({ ...params, key }), u = `${base}/${sub}?${qs}`; mapLog("AMAP_REQ", m + " " + u, key); return await readJson(await fetch(u, { method: m, signal: T(10000), headers: { Accept: "application/json" } }), "AMAP", amapOk, [key]); }
+          if (m === "GET" || m === "DELETE") { const qs = new URLSearchParams({ ...params, key }), u = `${base}/${sub}?${qs}`; mapLog("AMAP_REQ", m + " " + u, key); return await readJson(await fetch(u, { method: m, signal: T(10000), redirect: "error", headers: { Accept: "application/json" } }), "AMAP", amapOk, [key]); }
           const isGeofence = api.startsWith("geofence"), u = isGeofence ? `${base}/${sub}?key=${encodeURIComponent(key)}${b.gid ? "&gid=" + encodeURIComponent(b.gid) : ""}` : `${base}/${sub}`;
           const body = isGeofence ? JSON.stringify(b.params || {}) : new URLSearchParams({ ...params, key });
           mapLog("AMAP_REQ", m + " " + u, key);
-          return await readJson(await fetch(u, { method: m, body, signal: T(10000), headers: { Accept: "application/json", "Content-Type": isGeofence ? "application/json" : "application/x-www-form-urlencoded" } }), "AMAP", amapOk, [key]);
+          return await readJson(await fetch(u, { method: m, body, signal: T(10000), redirect: "error", headers: { Accept: "application/json", "Content-Type": isGeofence ? "application/json" : "application/x-www-form-urlencoded" } }), "AMAP", amapOk, [key]);
         }
         if (prov === "tencent") {
           const key = String(env.TENCENT_MAP_KEY || "").trim(), sk = String(env.TENCENT_MAP_SK || "").trim(); if (!key || !sk) return json({ ok: false, msg: "没有配置 TENCENT_MAP_KEY / TENCENT_MAP_SK" }, 500);
@@ -12065,7 +12069,7 @@ async function handle(request, env, ctx) {
           const signed = await tencentSignedUrl(ep, { ...params, key }, sk), { sig, url: u } = signed;
           if (api === "staticmap") return json({ ok: true, provider: prov, api, url: u });
           mapLog("TENCENT_REQ", u, key, sk);
-          return await readJson(await fetch(u, { signal: T(10000), headers: { Accept: "application/json" } }), "TENCENT", (j) => j.status === 0, [key, sk]);
+          return await readJson(await fetch(u, { signal: T(10000), redirect: "error", headers: { Accept: "application/json" } }), "TENCENT", (j) => j.status === 0, [key, sk]);
         }
         return json({ ok: false, msg: "provider 只能是 amap 或 tencent" }, 400);
       } catch (e) { return json({ ok: false, msg: e && e.name === "AbortError" ? "高德地图请求超时（10 秒）" : "地图接口调用失败：" + e.message }, 502); }
@@ -12443,7 +12447,7 @@ async function handle(request, env, ctx) {
       const pat = String(env.GH_PAT||"").trim();
       if (!pat) return json({ ok: false, msg: "GH_PAT 没有配置，GitHub 连接器没调通" }, 500);
       try {
-        const r = await fetch(`https://api.github.com/search/repositories?q=${encodeURIComponent(q)}&per_page=5`, { headers: { Authorization: "Bearer "+pat, Accept: "application/vnd.github+json", "User-Agent": "OpenManus" }, signal: T(10000) });
+        const r = await fetch(`https://api.github.com/search/repositories?q=${encodeURIComponent(q)}&per_page=5`, { headers: { Authorization: "Bearer "+pat, Accept: "application/vnd.github+json", "User-Agent": "OpenManus" }, redirect: "error", signal: T(10000) });
         if (!r.ok) return json({ ok: false, msg: "GitHub API 返回 "+r.status+"，GitHub 连接器没调通" }, 502);
         const j = await r.json();
         const results = (j.items||[]).map(x=>({ full_name: x.full_name, description: x.description, stars: x.stargazers_count, forks: x.forks_count, language: x.language, url: x.html_url }));
@@ -12477,7 +12481,7 @@ async function handle(request, env, ctx) {
       let node = ""; try { node = (new URL(String(b.url)).searchParams.get("node-id")||"").replace(/-/g, ":"); } catch {}
       const api = node ? `https://api.figma.com/v1/files/${m[1]}/nodes?ids=${encodeURIComponent(node)}&depth=6` : `https://api.figma.com/v1/files/${m[1]}?depth=4`;
       try {
-        const r = await fetch(api, { headers: { "X-Figma-Token": tok }, signal: T(15000) });
+        const r = await fetch(api, { headers: { "X-Figma-Token": tok }, redirect: "error", signal: T(15000) });
         if (!r.ok) return json({ ok: false, msg: r.status === 403 ? "Figma 拒绝访问（token 无效，或没有这个文件的权限）" : r.status === 404 ? "Figma 找不到这个文件或节点" : "Figma API 返回 " + r.status }, 502);
         const j = await r.json();
         const roots = node ? Object.values(j.nodes||{}).map(x => x && x.document).filter(Boolean) : (j.document && j.document.children) || [];
@@ -12500,7 +12504,7 @@ async function handle(request, env, ctx) {
         if (!ids.length) imagesError = "没有可出图的节点（链接里没有 node-id，文件首页也没有顶层画板）";
         else {
           try {
-            const ir = await fetch(`https://api.figma.com/v1/images/${m[1]}?ids=${ids.map(encodeURIComponent).join(",")}&format=png&scale=2`, { headers: { "X-Figma-Token": tok }, signal: T(25000) });
+            const ir = await fetch(`https://api.figma.com/v1/images/${m[1]}?ids=${ids.map(encodeURIComponent).join(",")}&format=png&scale=2`, { headers: { "X-Figma-Token": tok }, redirect: "error", signal: T(25000) });
             const ij = await ir.json().catch(() => ({}));
             if (!ir.ok || ij.err) imagesError = ir.status === 403 ? "Figma 出图被拒绝（token 缺少 file_content:read 权限，或无文件权限）" : "Figma 出图失败：" + (ij.err || ir.status);
             else for (const id of ids) { const u = ij.images && ij.images[id]; if (u) images.push({ node_id: id, url: u }); }
