@@ -2472,8 +2472,8 @@ async function codeWorkflowContext(env, user, body = {}, operation = "workbench.
   // Only the repository base branch may use the owner-confirmed legacy workflow path.
   // Every non-main ref is a Workbench task surface and must resolve a persisted task/branch binding.
   const exactLegacyBranchRecord = !!(branchRecord && String(branchRecord.branch || "") === ref);
-  if (env.KV && !taskBindingRequired && ref !== "main" && !exactLegacyBranchRecord) {
-    return { ok: false, status: 403, msg: "KV 已配置但非 main 工作流缺少持久化任务分支记录，拒绝使用未绑定的 legacy 路径" };
+  if (!taskBindingRequired && ref !== "main" && !exactLegacyBranchRecord) {
+    return { ok: false, status: 403, msg: "非 main 工作流必须绑定持久化 Workbench 任务与分支记录；缺少 KV 或任务记录时默认拒绝" };
   }
   // An explicit task_id is an authorization claim, not a correlation label.
   // Legacy branches without a task binding retain the owner-confirmed legacy path;
