@@ -337,3 +337,23 @@ test('PLR-VAULT-014: dead same-host lock owner is recovered without deleting an 
   await fs.unlink(lockPath);
   vault.close();
 });
+
+test('PLR-VAULT-015: concurrent mutations on one vault instance remain serialized across async tasks', async t => {
+  const directory = await fixture(t);
+  const vault = await new ProviderLocalVault(directory).unlock(passphrase);
+  const hostId = await vault.getOrCreateHostId();
+  await Promise.all([
+    vault.put(identityCredential({ ext_agent_host_id: hostId })),
+    vault.put(identityCredential({
+      id: 'openai-user-account-03',
+      subject: 'third-user-subject',
+      client_id: 'oaiapp_thirdclient12345',
+      ext_agent_host_id: hostId,
+      id_token: 'eyJhbGciOiJSUzI1NiIsImtpZCI6InRlc3QifQ.eyJzdWIiOiJ0aGlyZCJ9.' + 'C'.repeat(120)
+    }))
+  ]);
+  assert.deepEqual(vault.list().map(item => item.id).sort(), [
+    'openai-user-account-01', 'openai-user-account-03'
+  ]);
+  vault.close();
+});
