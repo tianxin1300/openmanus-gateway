@@ -256,7 +256,7 @@ test('EGRESS-008: no default VPC binding is configured; Worker egress defaults t
 
 
 test('EGRESS-009: the shared egress adapter forces manual redirects even if a caller requests automatic following', async () => {
-  const helper = sliceBetween('async function rpEgressFetch(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const helper = sliceBetween('function rpEgressAudit(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
   const sandbox = { Object, Error, URL, String, rpPrivate: host => host === 'localhost' || host === '127.0.0.1' };
   vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
   let received;
@@ -267,7 +267,7 @@ test('EGRESS-009: the shared egress adapter forces manual redirects even if a ca
   assert.equal(received.method, 'GET');
 });
 test('EGRESS-010: search evidence reader uses controlled egress and rejects private redirect destinations', async () => {
-  const adapter = sliceBetween('async function rpEgressFetch(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const adapter = sliceBetween('function rpEgressAudit(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
   const start = worker.indexOf('async function codeSearchReadSource(');
   const end = worker.indexOf('\nasync function ', start + 1);
   assert.ok(start >= 0 && end > start, 'search evidence reader source exists');
@@ -310,7 +310,7 @@ test('EGRESS-011: WHATWG URL normalization exposes alternate IPv4 literals befor
 });
 
 test('EGRESS-012: shared egress boundary rejects unsafe targets before invoking the VPC binding', async () => {
-  const helper = sliceBetween('async function rpEgressFetch(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const helper = sliceBetween('function rpEgressAudit(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
   const sandbox = {
     Object, Error, URL, String,
     rpPrivate: host => ['localhost', '127.0.0.1', '10.0.0.1'].includes(String(host).toLowerCase())
@@ -336,7 +336,7 @@ test('EGRESS-012: shared egress boundary rejects unsafe targets before invoking 
 });
 
 test('EGRESS-013: shared egress adapter rejects credential headers in tuple-array HeadersInit', async () => {
-  const helper = sliceBetween('async function rpEgressFetch(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const helper = sliceBetween('function rpEgressAudit(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
   const sandbox = { Object, Error, URL, String, Array, rpPrivate: () => false };
   vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
   let egressCalls = 0, received;
