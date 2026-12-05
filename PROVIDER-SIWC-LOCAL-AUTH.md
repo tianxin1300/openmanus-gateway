@@ -1,6 +1,6 @@
 # OpenAI Sign in with ChatGPT — Local Runtime authentication
 
-> Status: **OAuth authorization-code/PKCE and ID-token validation implemented in this branch; refresh/revocation and Responses API invocation remain open.**
+> Status: **Local SIWC authorization, verified token exchange, serialized refresh rotation, session revocation/sign-out, model listing and Responses SSE invocation implemented; exact-head validation pending.**
 > Branch: `feat/provider-siwc-local-auth-20261206`, stacked on PR #953.
 > This implementation runs only in a user-controlled local Node.js runtime. It does not expose a cloud OAuth callback or send credentials to the Worker.
 
@@ -25,6 +25,9 @@ The implementation follows OpenAI's open-source client registration and sign-in 
 - ChatGPT Plan Usage is a separate explicit opt-in and requests `offline_access resource.invoke chatgpt.tokens.use.direct` in addition to identity scopes.
 - Plan Usage is marked enabled only when the complete grant and a refresh token are present. An ID token alone is never treated as model-call permission.
 - The vault retains the issued client ID, verified subject, host ID, ID token, access/refresh tokens, granted scopes and expiry encrypted locally. The ID token is retained because OpenAI's open-source account flow uses it as an optional returning-sign-in hint.
+- Refresh uses the issued client ID, rotating refresh token and resource; concurrent refreshes for one vault/account share a single exchange. New ID tokens are verified and the latest access/refresh/ID token set is committed together.
+- Sign-out uses the revocation endpoint from the pinned OIDC discovery document, retries network/5xx failures with bounded backoff, then clears local tokens while retaining the account/client/host mapping. The result explicitly distinguishes confirmed remote revocation from local-only sign-out.
+- Model discovery uses the account-scoped `/v1/models` endpoint and exposes only models with `visibility=list`. Responses inference uses only `/v1/responses`, enforces `store:false` and `stream:true`, rejects unsupported fields/system-role input/unsupported tool types, and consumes SSE through `response.completed`; failed or incomplete streams are never reported as success.
 - The vault's public account listing omits all tokens. No OAuth token, code, PKCE verifier, callback URL or ID-token hint is logged or sent to Worker/KV/DO.
 
 ## Test coverage
@@ -49,14 +52,11 @@ All provider and identity endpoints are mocked in tests; no real user account or
 
 This is not yet a complete usable SIWC Model Runtime:
 
-1. Serialized refresh-token rotation and terminal refresh-error recovery.
-2. Remote revocation and local sign-out while preserving client/account mapping.
-3. The eligible Responses API transport, SSE completion/error handling, supported-field allowlist, `store:false` and `stream:true`.
-4. Model discovery and account-eligibility/error mapping; no silent API-key or other-provider fallback.
-5. Local runtime process/CLI lifecycle, unlock UX, account selection and cancellation.
-6. The user-controlled outbound AgentOS task bridge, including owner/account/task binding, consent, expiry, replay protection, cancellation and audit correlation.
-7. Google user ADC discovery/refresh and Vertex AI local transport as a separate provider adapter.
-8. Installation/supervision, update/recovery and real-device acceptance.
+1. Model/account eligibility mapping and terminal error recovery; no silent API-key or other-provider fallback.
+2. Local runtime process/CLI lifecycle, unlock UX, account selection, cancellation and secure browser handoff.
+3. The user-controlled outbound AgentOS task bridge, including owner/account/task binding, consent, expiry, replay protection, cancellation and audit correlation.
+4. Google user ADC discovery/refresh and Vertex AI local transport as a separate provider adapter.
+5. Installation/supervision, update/recovery, real-device and real-account acceptance.
 
 OpenAI documentation:
 - https://developers.openai.com/siwc/token-sharing-open-source
