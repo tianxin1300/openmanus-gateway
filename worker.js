@@ -11325,8 +11325,8 @@ async function handle(request, env, ctx) {
         if (r.ok) { const buf = await r.arrayBuffer(); if (buf.byteLength > 2000) { const id = rand(12); await env.KV.put("file:"+id, buf, { expirationTtl: 7*24*3600, metadata: { user, name: "audio-"+id+".mp3", mime: "audio/mpeg", size: buf.byteLength, uploaded_at: Date.now(), expires_at: Date.now()+7*24*3600*1000, prompt: text } }); return json({ ok: true, id, file_id: id, url: "/api/files/"+id, download: "/api/files/"+id, model: "edge-tts" }); } }
         lastErr = "Edge TTS 返回 "+r.status;
       } catch(e) { lastErr = "Edge TTS 失败："+e.message; }
-      // Edge TTS 是独立的无用户凭据语音工具；不允许回退到 Worker 共享 HF_TOKEN。
-      return json({ ok: false, msg: "语音生成失败："+(lastErr||"Edge TTS 不可用") }, 502);      return json({ ok: false, msg: "语音生成失败："+(lastErr||"3 个备用都失败了") }, 502);
+      // Edge TTS 是独立的无用户凭据语音工具；不允许回退到 Worker 共享模型凭据。
+      return json({ ok: false, msg: "语音生成失败："+(lastErr||"Edge TTS 不可用") }, 502);
     }
     // ============ B 定时任务 ============
     // 数据：tasks:<user> = [{id,title,time,timezone,repeat,prompt,enabled,next_run,created_at}]
