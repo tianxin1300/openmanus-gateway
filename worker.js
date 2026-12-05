@@ -9618,7 +9618,7 @@ async function fsTCalCreate(cx, a) {
   const day0 = ms - ((ms + 8 * 3600e3) % 86400e3);      // 建完立刻查那一天，确认真的在
   let found = false, total = 0, lerr = ""; try { const l = await fsCalList(cx.env, c.calId, day0, day0 + 86400e3); if (l.ok) { total = l.items.length; found = l.items.some((x) => x.event_id === c.eventId); } else lerr = l.err; } catch (e) { lerr = String(e && e.message || e).slice(0, 80); }
   const text = "日程已建：" + title + "（" + fsFullStamp(ms) + "，" + dur + " 分钟）\n参与人：发消息的人（" + (c.verified ? "已在参与人列表里确认" : "接口返回成功，但参与人列表里没读到，请他到飞书日历确认") + "）\n复查：list_calendar 查 " + fsFullStamp(day0).slice(0, 10) + " 这一天，" + (found ? "已查到这条日程（当天共 " + total + " 条）" : lerr ? "查询失败（" + lerr + "）" : "没查到这条（当天共 " + total + " 条）") + "\nevent_id：" + (c.eventId || "（飞书没返回）") + (c.link ? "\n日程链接（接口返回的，原样贴）：" + c.link : "\n接口没返回日程链接：不要贴任何链接，回文字“已建好，已在日历助手里收到邀请”即可") + ((c.notes || []).length ? "\n" + c.notes.map((x) => "• " + x).join("\n") : "");
-  return { ok: found || !!c.verified, policyResources: c.eventId ? [{ kind: "calendar_event", token: String(c.eventId), type: String(c.calId || "") }] : [], text, links: c.link ? [{ title: "打开日程", url: c.link }] : [] };
+  return { ok: found || !!c.verified, policyResources: c.eventId ? [{ kind: "calendar_event", token: String(c.eventId), type: String(c.calId || ""), name: title, selected: true }] : [], text, links: c.link ? [{ title: "打开日程", url: c.link }] : [] };
 }
 async function fsTCalList(cx, a) {
   if (!feishuHasEnv(cx.env)) return { ok: false, text: FS_NOFS };
@@ -9629,7 +9629,7 @@ async function fsTCalList(cx, a) {
   const cal = await fsCalId(cx.env), l = await fsCalList(cx.env, cal, f, to);
   if (!l.ok) return { ok: false, text: "读日历失败：" + l.err };
   cx.evCache = cx.evCache || {}; for (const x of l.items) cx.evCache[x.event_id] = (x.start ? fsFullStamp(x.start) : x.date) + " " + x.summary;
-  return { ok: true, policyResources: l.items.map((x) => ({ kind: "calendar_event", token: String(x.event_id || ""), type: String(cal || "") })), text: "日历 " + fsFullStamp(f) + " ~ " + fsFullStamp(to) + " 共 " + l.items.length + " 条：" + (l.items.length ? "\n" + l.items.slice(0, 50).map((x, i) => (i + 1) + ". " + (x.start ? fsFullStamp(x.start) : x.date) + " " + x.summary + " [event_id " + x.event_id + "]").join("\n") : "") };
+  return { ok: true, policyResources: l.items.map((x) => ({ kind: "calendar_event", token: String(x.event_id || ""), type: String(cal || ""), name: (x.start ? fsFullStamp(x.start) : x.date) + " " + String(x.summary || ""), selected: false })), text: "日历 " + fsFullStamp(f) + " ~ " + fsFullStamp(to) + " 共 " + l.items.length + " 条：" + (l.items.length ? "\n" + l.items.slice(0, 50).map((x, i) => (i + 1) + ". " + (x.start ? fsFullStamp(x.start) : x.date) + " " + x.summary + " [event_id " + x.event_id + "]").join("\n") : "") };
 }
 async function fsTCalDelete(cx, a) {      // 按 event_id 删（一个或多个）；删哪几个由模型先 list_calendar 再决定，代码不挑
   if (!feishuHasEnv(cx.env)) return { ok: false, text: FS_NOFS };
@@ -9671,7 +9671,7 @@ async function fsTTodo(cx, a) {
     return { ok: !r.ambiguous, text: String(r.msg || JSON.stringify(r)).slice(0, 400) };
   } catch (e) { return { ok: false, text: String(e && e.message || e).slice(0, 200) }; }
 }
-async function fsTListTables(cx) { if (!feishuHasEnv(cx.env)) return { ok: false, text: FS_NOFS }; const list = cx.T && Array.isArray(cx.T.list) ? cx.T.list : fsTables(cx.env).list; return { ok: true, policyResources: list.map((table) => ({ kind: "bitable_table", token: String(table.table_id || ""), type: String(table.app_token || "") })), text: await fsTablesReply(cx.env) }; }
+async function fsTListTables(cx) { if (!feishuHasEnv(cx.env)) return { ok: false, text: FS_NOFS }; const list = cx.T && Array.isArray(cx.T.list) ? cx.T.list : fsTables(cx.env).list; return { ok: true, policyResources: list.map((table) => ({ kind: "bitable_table", token: String(table.table_id || ""), type: String(table.app_token || ""), name: String(table.name || table.table_name || ""), selected: false })), text: await fsTablesReply(cx.env) }; }
 async function fsTAsk(cx, a) {
   const q = String(a.question || a.text || "").trim() || cx.userText;
   const memoryUser = await fsMemoryUser(cx);
@@ -9782,7 +9782,7 @@ async function fsTSearchDrive(cx, a) {
   const r = await fsDriveFind(cx, q, /^file/i.test(String(a.kind || "")) ? "file" : "all");
   if (!r.hits.length) return { ok: false, text: fsNoHit(q, r.scope || r.how) + (r.notes.length ? "\n备注：" + r.notes.join("；") : ""), keep: 3000 };
   const text = "云盘搜索「" + q + "」（" + r.how + "；" + r.scope + "）共 " + r.hits.length + " 条" + (r.hits.length > 10 ? "，列前 10" : "") + "：\n" + await fsHitLines(cx.env, r.hits, 10) + (r.notes.length ? "\n备注：" + r.notes.join("；") : "") + "\n（有多条又拿不准是哪个：把列表给用户让他挑，不要默认第一个。）";
-  cx.materials.push(text); return { ok: true, text, keep: 4000, policyResources: r.hits.map((h) => ({ kind: String(h.type || "").toLowerCase() === "folder" ? "drive_folder" : "drive_file", token: String(h.token || ""), type: String(h.type || "") })) };
+  cx.materials.push(text); return { ok: true, text, keep: 4000, policyResources: r.hits.map((h) => ({ kind: String(h.type || "").toLowerCase() === "folder" ? "drive_folder" : "drive_file", token: String(h.token || ""), type: String(h.type || ""), name: String(h.name || ""), selected: false })) };
 }
 // v99o：space_id 是不透明字符串，只允许原样 String，不做数值运算。
 const fsWikiSid = (v) => v == null ? "" : String(v).trim();
@@ -9860,7 +9860,7 @@ async function fsTSearchDocs(cx, a) {
   if (!all.length) return { ok: false, text: fsNoHit(q, parts.join("；") || "没查成") + (notes.length ? "\n备注：" + [...new Set(notes)].join("；") : ""), keep: 3000 };
   all = fsKwPick(all, ks);
   const text = "文档 / 知识库搜索「" + q + "」（" + parts.join("；") + "）共 " + all.length + " 条" + (all.length > 10 ? "，列前 10" : "") + "：\n" + await fsHitLines(cx.env, all, 10) + (notes.length ? "\n备注：" + [...new Set(notes)].join("；") : "") + "\n（有多条又拿不准是哪个：把列表给用户让他挑，不要默认第一个。）";
-  cx.materials.push(text); return { ok: true, text, keep: 4000, policyResources: all.map((h) => ({ kind: String(h.type || "").toLowerCase() === "wiki" ? "wiki_node" : "drive_file", token: String(h.token || ""), type: String(h.type || "").toLowerCase() === "wiki" ? String(h.space_id || "") : String(h.type || "") })) };
+  cx.materials.push(text); return { ok: true, text, keep: 4000, policyResources: all.map((h) => ({ kind: String(h.type || "").toLowerCase() === "wiki" ? "wiki_node" : "drive_file", token: String(h.token || ""), type: String(h.type || "").toLowerCase() === "wiki" ? String(h.space_id || "") : String(h.type || ""), name: String(h.name || ""), selected: false })) };
 }
 async function fsTWikiSpaces(cx) {
   if (!feishuHasEnv(cx.env)) return { ok: false, text: FS_NOFS };
@@ -9870,7 +9870,7 @@ async function fsTWikiSpaces(cx) {
   if (!sp.items.length) return { ok: false, text: "接口返回了空列表：这次用户令牌 + 应用令牌两边都现查了，都没查到知识库。如果已经把应用加为知识库成员（设置 → 成员管理，可编辑），回「继续」让机器人重新查一次；还是空就检查加的是不是这个应用。" + (sp.notes.length ? "\n备注：" + sp.notes.join("；") : "") };
   const spaces = sp.items.map((x) => ({ id: fsWikiSid(x.id), name: String(x.name || ""), desc: String(x.desc || "") }));
   cx.wikiSpaces = spaces;
-  return { ok: true, wikiSpaces: spaces, policyResources: spaces.map((x) => ({ kind: "wiki_space", token: String(x.id || ""), type: "wiki_space" })), text: "能查到的知识库 " + spaces.length + " 个（" + sp.via + "，刚刚现查的）：\n" + spaces.map((x, i) => (i + 1) + ". " + x.name + (x.desc ? "（" + x.desc.slice(0, 30) + "）" : "") + " " + fsInternal("space_id " + x.id)).join("\n") };
+  return { ok: true, wikiSpaces: spaces, policyResources: spaces.map((x) => ({ kind: "wiki_space", token: String(x.id || ""), type: "wiki_space", name: String(x.name || ""), selected: false })), text: "能查到的知识库 " + spaces.length + " 个（" + sp.via + "，刚刚现查的）：\n" + spaces.map((x, i) => (i + 1) + ". " + x.name + (x.desc ? "（" + x.desc.slice(0, 30) + "）" : "") + " " + fsInternal("space_id " + x.id)).join("\n") };
 }
 // ================= v99t：建文档 / 建页面：正文必须是正文，不是框架；确认要带内容；建完要带内容；只建空壳要报空壳 =================
 function fsFirstPara(md, max) {      // 正文第一段（跳过标题行）
@@ -10068,7 +10068,7 @@ async function fsTSearchMsgs(cx, a) {
   const ks = fsKws(q); let hits = ms.items.filter((m) => m.text && fsKwScore(m.text, ks) === ks.length);
   if (!hits.length) hits = ms.items.filter((m) => m.text && fsKwScore(m.text, ks) > 0);
   const oldest = ms.items.length ? fsFullStamp(ms.items[ms.items.length - 1].ts) : "", cover = "查了" + (cname || "这个群") + (start || end ? "指定时间内" : "最近") + " " + ms.items.length + " 条" + (oldest ? "（最早到 " + oldest + "）" : "");
-  if (!hits.length) return { ok: false, policyResources: [{ kind: "feishu_chat", token: String(cid), type: "chat_id", name: cname }], text: "没找到「" + q + "」：" + cover + "，里面没有这个词。" + (ms.items.length >= 200 && !start ? "更早的没翻：要再往前找就问用户大概是哪段时间（from / to）。" : "") + "不要编。", keep: 2000 };
+  if (!hits.length) return { ok: false, policyResources: [{ kind: "feishu_chat", token: String(cid), type: "chat_id", name: cname, selected: true }], text: "没找到「" + q + "」：" + cover + "，里面没有这个词。" + (ms.items.length >= 200 && !start ? "更早的没翻：要再往前找就问用户大概是哪段时间（from / to）。" : "") + "不要编。", keep: 2000 };
   const snip = (t) => { const i = t.toLowerCase().indexOf(ks[0]); const s = t.slice(Math.max(0, i - 30), Math.max(0, i - 30) + 100).replace(/\s+/g, " "); return s; };
   return { ok: true, policyResources: [{ kind: "feishu_chat", token: String(cid), type: "chat_id", name: cname }], text: "搜聊天记录「" + q + "」：" + cover + "；命中 " + hits.length + " 条" + (hits.length > 15 ? "，列最近 15" : "") + "：\n" + hits.slice(0, 15).map((m, i) => (i + 1) + ". " + fsFullStamp(m.ts) + " " + (m.from === "机器人" ? "机器人" : m.from ? "发送人…" + m.from.slice(-4) : "") + "：" + snip(m.text)).join("\n"), keep: 4000 };
 }
@@ -10085,7 +10085,7 @@ async function fsTMinutes(cx, a) {
     if (!seen.size) return { ok: false, text: "这个群最近 " + ms.items.length + " 条消息里没有妙记链接。不要编：请用户贴妙记链接，或告诉你是哪次会议。" };
     if (seen.size > 1) {
       const lines = await Promise.all([...seen.entries()].slice(0, 5).map(async ([t, ts], i) => { const r = await fsApi(env, "GET", "/open-apis/minutes/v1/minutes/" + encodeURIComponent(t)), m = r.ok && r.data && r.data.minute; return (i + 1) + ". " + (m && m.title ? m.title : "（读不到标题）") + "（群里发出时间 " + fsFullStamp(ts) + "）[minute_token " + t + "]"; }));
-      return { ok: false, policyResources: [...seen.keys()].map((token) => ({ kind: "feishu_minute", token: String(token), type: "minute_token" })), text: "群里最近有 " + seen.size + " 个妙记，不默认挑一个：\n" + lines.join("\n") + "\n请问用户是哪个（awaiting:true），他选定后用 minute_token 再调 read_minutes。" };
+      return { ok: false, policyResources: [...seen.keys()].map((token) => ({ kind: "feishu_minute", token: String(token), type: "minute_token", selected: false })), text: "群里最近有 " + seen.size + " 个妙记，不默认挑一个：\n" + lines.join("\n") + "\n请问用户是哪个（awaiting:true），他选定后用 minute_token 再调 read_minutes。" };
     }
     tok = [...seen.keys()][0];
   }
@@ -10098,7 +10098,7 @@ async function fsTMinutes(cx, a) {
   const total = text.length; if (total > 8000) text = text.slice(0, 5500) + "\n…（中间省略 " + (total - 8000) + " 字，下面是结尾）…\n" + text.slice(-2500);
   const head = "妙记" + (mi && mi.title ? "「" + mi.title + "」" : "") + (mi && mi.create_time ? "，" + fsTs(mi.create_time) : "") + (mi && mi.duration ? "，时长约 " + Math.round(Number(mi.duration) / 60000) + " 分钟" : "") + (mi && mi.url ? "\n链接（接口返回）：" + mi.url : "") + "\n文字记录（共 " + total + " 字" + (total > 8000 ? "，只给了开头和结尾，总结时要说明中间部分没读" : "") + "）：\n";
   cx.materials.push((head + text).slice(0, 5000));
-  return { ok: true, policyResources: [{ kind: "feishu_minute", token: String(tok), type: "minute_token" }], text: head + text, keep: 9000, links: mi && mi.url ? [{ title: "打开妙记", url: String(mi.url) }] : [] };
+  return { ok: true, policyResources: [{ kind: "feishu_minute", token: String(tok), type: "minute_token", selected: true }], text: head + text, keep: 9000, links: mi && mi.url ? [{ title: "打开妙记", url: String(mi.url) }] : [] };
 }
 function fsMemberIds(cx, arr) {      // sender / me → 发消息的人；其他成员必须来自已选通讯录资源
   const list = [], disp = []; const me = String(cx.openId || "").trim();
@@ -10126,7 +10126,7 @@ async function fsTGroupCreate(cx, a) {
   if (!cid) return { ok: false, text: "群没建成：" + fsApiErr(r) + "（常见原因：应用没开通 im:chat 权限并发布版本；或这些人不在应用的“可用范围”里）" };
   const lk = await fsApi(cx.env, "POST", "/open-apis/im/v1/chats/" + encodeURIComponent(cid) + "/link", { validity_period: "week" }), link = lk.ok && lk.data && lk.data.share_link ? String(lk.data.share_link) : "";
   const bad = [...((r.data && r.data.invalid_id_list) || []), ...((r.data && r.data.not_existed_id_list) || [])];
-  return { ok: true, policyResources: [{ kind: "feishu_chat", token: String(cid), type: "chat_id" }, ...ids.list.map((id) => ({ kind: "feishu_user", token: String(id), type: "open_id" }))], text: "群已建好：" + name + "\n成员 " + ids.list.length + " 人（" + ids.disp.join("、") + "）\nchat_id：" + cid + (link ? "\n入群链接（接口返回，7 天有效）：" + link : "\n接口没返回入群链接：不要贴链接，回文字“群已建好，你已在群里”即可") + (bad.length ? "\n没拉进去的：" + bad.join("、") + "（不存在或不在应用可用范围）" : ""), links: link ? [{ title: "入群链接", url: link }] : [] };
+  return { ok: true, policyResources: [{ kind: "feishu_chat", token: String(cid), type: "chat_id", selected: true }, ...ids.list.map((id) => ({ kind: "feishu_user", token: String(id), type: "open_id", selected: true }))], text: "群已建好：" + name + "\n成员 " + ids.list.length + " 人（" + ids.disp.join("、") + "）\nchat_id：" + cid + (link ? "\n入群链接（接口返回，7 天有效）：" + link : "\n接口没返回入群链接：不要贴链接，回文字“群已建好，你已在群里”即可") + (bad.length ? "\n没拉进去的：" + bad.join("、") + "（不存在或不在应用可用范围）" : ""), links: link ? [{ title: "入群链接", url: link }] : [] };
 }
 async function fsTGroupAdd(cx, a) {
   if (!feishuHasEnv(cx.env)) return { ok: false, text: FS_NOFS };
@@ -10139,7 +10139,7 @@ async function fsTGroupAdd(cx, a) {
   const r = await fsApi(cx.env, "POST", "/open-apis/im/v1/chats/" + encodeURIComponent(cid) + "/members?member_id_type=open_id&succeed_type=1", { id_list: ids.list });
   if (!r.ok) return { ok: false, text: "没拉成：" + fsApiErr(r) + "（常见原因：机器人不在这个群 / 不是群管理员且群设置了仅管理员可加人；应用没开通 im:chat 权限）" };
   const bad = [...((r.data && r.data.invalid_id_list) || []), ...((r.data && r.data.not_existed_id_list) || [])], pend = (r.data && r.data.pending_approval_id_list) || [];
-  return { ok: !bad.length, policyResources: [{ kind: "feishu_chat", token: cid, type: "chat_id", name: cname }, ...ids.list.map((id) => ({ kind: "feishu_user", token: String(id), type: "open_id" }))], text: "已拉进群「" + cname + "」 [chat_id " + cid + "]：" + ids.disp.join("、") + (pend.length ? "\n需要群主审批的：" + pend.join("、") : "") + (bad.length ? "\n没拉进去的：" + bad.join("、") + "（不存在或不在应用可用范围）" : "") };
+  return { ok: !bad.length, policyResources: [{ kind: "feishu_chat", token: cid, type: "chat_id", name: cname, selected: true }, ...ids.list.map((id) => ({ kind: "feishu_user", token: String(id), type: "open_id", selected: true }))], text: "已拉进群「" + cname + "」 [chat_id " + cid + "]：" + ids.disp.join("、") + (pend.length ? "\n需要群主审批的：" + pend.join("、") : "") + (bad.length ? "\n没拉进去的：" + bad.join("、") + "（不存在或不在应用可用范围）" : "") };
 }
 async function fsTReadFile(cx, a) {
   if (!feishuHasEnv(cx.env)) return { ok: false, text: FS_NOFS };
@@ -10170,7 +10170,7 @@ async function fsTUpload(cx, a) {
   const notes = []; let granted = false;
   if (cx.openId) { const g = await fsDocPost(cx.env, FS_OPEN(), "/open-apis/drive/v1/permissions/" + ft + "/members?type=file&need_notification=false", { member_type: "openid", member_id: cx.openId, perm: "full_access" }); granted = g.ok; if (!g.ok) notes.push("文件在应用名下，没能授权给你（" + g.msg + "），你可能打不开"); }
   const urls = await fsMetaUrls(cx.env, [{ token: ft, type: "file" }]), url = urls.get(ft) || "";
-  return { ok: true, policyResources: [{ kind: "drive_file", token: String(ft), type: "file" }, ...(String(name || "").includes(".") ? [{ kind: "drive_file", token: String(ft), type: String(name).split(".").pop().toLowerCase() }] : [])], text: "文件已上传：" + name + "（" + bytes.length + " 字节）" + (granted ? "\n已授权给发消息的人" : "") + (url ? "\n链接（接口返回）：" + url : "\n接口没返回链接：不要贴链接，回文字“已传好，在应用的云盘文件夹里”即可") + (notes.length ? "\n" + notes.map((x) => "• " + x).join("\n") : ""), links: url ? [{ title: "打开文件", url }] : [] };
+  return { ok: true, policyResources: [{ kind: "drive_file", token: String(ft), type: "file", name, selected: true }, ...(String(name || "").includes(".") ? [{ kind: "drive_file", token: String(ft), type: String(name).split(".").pop().toLowerCase(), name, selected: true }] : [])], text: "文件已上传：" + name + "（" + bytes.length + " 字节）" + (granted ? "\n已授权给发消息的人" : "") + (url ? "\n链接（接口返回）：" + url : "\n接口没返回链接：不要贴链接，回文字“已传好，在应用的云盘文件夹里”即可") + (notes.length ? "\n" + notes.map((x) => "• " + x).join("\n") : ""), links: url ? [{ title: "打开文件", url }] : [] };
 }
 const FS_DEL_TYPES = new Set(["file", "docx", "doc", "sheet", "bitable", "mindnote", "slides", "folder", "shortcut"]);
 async function fsTDelFile(cx, a) {
@@ -10342,7 +10342,7 @@ async function fsTMyDrive(cx, a) {
     if (!hits.length) return { ok: false, text: "没找到「" + q + "」（搜的是你个人有权限看到的云文档）。不要编链接；可以问用户记得文件名里的哪几个字。", keep: 2000 };
     const m = await u.call("POST", "/open-apis/drive/v1/metas/batch_query?user_id_type=open_id", { request_docs: hits.filter((h) => FS_META_TYPES.has(h.type)).slice(0, 20).map((h) => ({ doc_token: h.token, doc_type: h.type })), with_url: true });
     if (m.ok) for (const x of (m.data && m.data.metas) || []) { const h = hits.find((y) => y.token === x.doc_token); if (h && x.url) h.url = String(x.url); }
-    return { ok: true, keep: 4000, policyResources: hits.map((h) => ({ kind: String(h.type || "").toLowerCase() === "folder" ? "drive_folder" : "drive_file", token: String(h.token || ""), type: String(h.type || "") })), text: "你的云盘搜索「" + q + "」共 " + hits.length + " 条" + (hits.length > 10 ? "，列前 10" : "") + "：\n" + hits.slice(0, 10).map((h, i) => (i + 1) + ". " + h.name + "（" + fsTypeCn(h.type) + "）" + fsInternal("token " + h.token) + "\n   " + (h.url ? "链接（接口返回）：" + h.url : "（接口没返回链接，不贴）")).join("\n") + "\n（有多条又拿不准是哪个：列给用户挑，不要默认第一个。读内容再调一次 my_drive 带 file_token + type。）" };
+    return { ok: true, keep: 4000, policyResources: hits.map((h) => ({ kind: String(h.type || "").toLowerCase() === "folder" ? "drive_folder" : "drive_file", token: String(h.token || ""), type: String(h.type || ""), name: String(h.name || ""), selected: false })), text: "你的云盘搜索「" + q + "」共 " + hits.length + " 条" + (hits.length > 10 ? "，列前 10" : "") + "：\n" + hits.slice(0, 10).map((h, i) => (i + 1) + ". " + h.name + "（" + fsTypeCn(h.type) + "）" + fsInternal("token " + h.token) + "\n   " + (h.url ? "链接（接口返回）：" + h.url : "（接口没返回链接，不贴）")).join("\n") + "\n（有多条又拿不准是哪个：列给用户挑，不要默认第一个。读内容再调一次 my_drive 带 file_token + type。）" };
   }
   const type = String(a.type || "").toLowerCase(); let id = tok, title = String(a.name || "");
   if (type === "wiki") { const w = await u.call("GET", "/open-apis/wiki/v2/spaces/get_node?token=" + encodeURIComponent(tok)); if (!w.ok) return await fsUFail(cx, "drive", u, w, "读知识库页面"); const n = (w.data && w.data.node) || {}; if (n.obj_type !== "docx") return { ok: false, text: "这个知识库页面类型是 " + (n.obj_type || "未知") + "，目前只能读 docx。" }; id = n.obj_token; title = title || String(n.title || ""); }
