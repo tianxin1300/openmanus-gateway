@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { ProviderLocalVault } = require('../provider-local-runtime/vault.cjs');
 
 const passphrase = 'local-runtime-test-passphrase';
@@ -254,4 +255,36 @@ test('PLR-VAULT-011: sign-out clears local tokens but preserves account registra
   assert.equal(vault.get('openai-user-account-01').status, 'connected');
   assert.equal(vault.get('openai-user-account-01').access_token, 'siwc-access-token-secret-value');
   vault.close();
+});
+
+test('PLR-VAULT-012: same-account lock serializes independent vault instances', async t => {
+  const directory = await fixture(t);
+  const first = await new ProviderLocalVault(directory).unlock(passphrase);
+  await first.getOrCreateHostId();
+  await putIdentity(first);
+  const second = await new ProviderLocalVault(directory).unlock(passphrase);
+  await second.getOrCreateHostId();
+  let active = 0;
+  let maximum = 0;
+  const order = [];
+  await Promise.all([
+    first.withAccountLock('openai-user-account-01', async () => {
+      active++; maximum = Math.max(maximum, active); order.push('first-enter');
+      await new Promise(resolve => setTimeout(resolve, 60));
+      order.push('first-exit'); active--;
+    }),
+    second.withAccountLock('openai-user-account-01', async () => {
+      active++; maximum = Math.max(maximum, active); order.push('second-enter');
+      await new Promise(resolve => setTimeout(resolve, 10));
+      order.push('second-exit'); active--;
+    })
+  ]);
+  assert.equal(maximum, 1);
+  assert.ok(order.indexOf('first-exit') < order.indexOf('second-enter') ||
+    order.indexOf('second-exit') < order.indexOf('first-enter'));
+  const lockPath = path.join(directory, '.provider-account-' +
+    crypto.createHash('sha256').update('openai-user-account-01').digest('hex') + '.lock');
+  await assert.rejects(fs.stat(lockPath), error => error.code === 'ENOENT');
+  first.close();
+  second.close();
 });
