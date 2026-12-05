@@ -89,7 +89,7 @@ test('FSP-034: typed resource claims fail closed when the persisted resource typ
 
 test('TOOL-POLICY-004: the policy gate runs before confirmation, ownership checks and tool side effects', () => {
   const execAt = worker.indexOf('async function fsAgentExec(');
-  const gateAt = worker.indexOf('const policy = fsToolPolicyCheck(tool, args, cx, "user_task");', execAt);
+  const gateAt = worker.indexOf('const policy = fsToolPolicyCheck(tool, effectiveArgs, cx, "user_task");', execAt);
   const dangerAt = worker.indexOf('const danger =', execAt);
   const runAt = worker.indexOf('return await fsToolRun(cx, tool, args)', execAt);
   assert.ok(execAt >= 0 && gateAt > execAt && dangerAt > gateAt && runAt > dangerAt);
