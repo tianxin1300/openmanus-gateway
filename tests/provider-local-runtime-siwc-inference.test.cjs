@@ -201,7 +201,7 @@ test('SIWC-INFER-007: Responses stream completes and emits text deltas without p
   const chunks = [
     'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"Hello"}\n\n',
     'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":" world"}\n\n',
-    'event: response.completed\ndata: {"type":"response.completed","response":{"id":"resp_test"}}\n\n'
+    'event: response.completed\ndata: {"type":"response.completed","response":{"id":"resp_test","usage":{"input_tokens":12,"output_tokens":8,"total_tokens":20}}}\n\n'
   ];
   const fetchImpl = async (url, options) => {
     assert.equal(String(url), 'https://api.openai.com/v1/responses');
@@ -226,6 +226,8 @@ test('SIWC-INFER-007: Responses stream completes and emits text deltas without p
   assert.equal(result.text, 'Hello world');
   assert.equal(result.completed, true);
   assert.equal(result.requestId, 'req_siwc_test');
+  assert.equal(result.responseId, 'resp_test');
+  assert.deepEqual(result.usage, { input_tokens: 12, output_tokens: 8, total_tokens: 20 });
   assert.deepEqual(events, ['response.output_text.delta', 'response.output_text.delta', 'response.completed']);
 });
 
@@ -392,4 +394,23 @@ test('SIWC-INFER-015: separate local runtime instances serialize refresh and rel
   assert.equal(second.get(accountId).refresh_token, 'siwc-new-refresh-token-long-enough');
   vault.close();
   second.close();
+});
+
+test('SIWC-INFER-016: consumer cancellation aborts the upstream SSE reader', async t => {
+  const { vault } = await makeAccount(t);
+  const encoder = new TextEncoder();
+  let cancelled = false;
+  const fetchImpl = async () => new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(encoder.encode('data: {"type":"response.output_text.delta","delta":"partial"}\\n\\n'));
+    },
+    cancel() { cancelled = true; }
+  }), { status: 200, headers: { 'Content-Type': 'text/event-stream', 'x-request-id': 'req_cancel' } });
+  await assert.rejects(runSiwcResponses({
+    vault, accountId,
+    request: { model: 'gpt-visible', input: [{ role: 'user', content: 'hello' }] },
+    fetchImpl,
+    onEvent: () => { throw new Error('consumer cancelled'); }
+  }), /consumer cancelled/);
+  assert.equal(cancelled, true);
 });
