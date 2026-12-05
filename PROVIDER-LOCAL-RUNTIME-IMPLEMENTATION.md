@@ -36,14 +36,14 @@ The first slice deliberately implements only a local encrypted credential vault:
 
 This foundation is not yet an executable Provider Local Runtime. The following remain separate implementation and acceptance items:
 
-1. SIWC OIDC discovery, PKCE, dynamic client registration where required, callback/state/nonce validation, ID-token signature/audience/issuer verification, account linking, refresh and revocation.
+1. SIWC OIDC discovery, PKCE, dynamic client registration, loopback callback/state/nonce validation, ID-token signature/audience/issuer verification and initial local credential linking are implemented separately in `PROVIDER-SIWC-LOCAL-AUTH.md`; refresh-token rotation and revocation remain OPEN.
 2. Google ADC discovery and refresh using supported Google credential flows; service-account/WIF is a separate principal and must not be silently treated as user ADC.
 3. Provider-specific local transports (OpenAI eligible Responses API Plan Usage and Vertex AI), request eligibility checks, model capability mapping, timeout/cancellation and usage reporting.
 4. A loopback-only or private-network runtime control plane with authenticated pairing, origin/CSRF protection, replay-resistant request IDs and strict task/account binding.
 5. The outbound user-controlled Runtime ↔ cloud AgentOS task bridge, including owner binding, consent, expiry, bounded polling, cancellation, idempotency, checkpoint/recovery and audit correlation.
 6. Runtime installation/update/signature, process supervision, secure unlock UX, backup/recovery and real-device acceptance.
 
-No token refresh, network request, browser session import, cloud persistence, Worker route, UI login button or production configuration is added by this slice. No real provider credential is used by tests. The vault is a storage primitive only; the next code slice must build a runtime execution boundary on top of it rather than exposing `get()` over an unauthenticated HTTP endpoint.
+The vault slice itself performs no provider network request. The stacked SIWC auth slice adds only the official OAuth authorization/token exchange and JWKS verification; it does not add Responses inference, refresh/revocation, browser session import, cloud persistence, Worker routes, UI login buttons or production configuration. No real provider credential is used by tests. The vault is a storage primitive only; the next code slice must build a runtime execution boundary on top of it rather than exposing `get()` over an unauthenticated HTTP endpoint.
 
 
 ## Exact-head validation — 2026-12-06
