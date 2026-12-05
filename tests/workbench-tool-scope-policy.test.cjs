@@ -1079,7 +1079,7 @@ test('FSP-034: add-to-group rejects arbitrary chat IDs and accepts a chat select
   cx.resourceRefs = [{ kind: 'feishu_user', token: 'ou_member', type: 'open_id', selected: true }];
   assert.equal(check(tool, { chat_id: 'oc_foreign', members: ['ou_member'] }, cx).reason, 'chat_target_not_selected_from_current_session');
   cx.resourceRefs = [
-    { kind: 'feishu_chat', token: 'oc_selected', type: 'chat_id' },
+    { kind: 'feishu_chat', token: 'oc_selected', type: 'chat_id', selected: true },
     { kind: 'feishu_user', token: 'ou_member', type: 'open_id', selected: true }
   ];
   assert.equal(check(tool, { chat_id: 'oc_selected', members: ['ou_member'] }, cx).ok, true);
