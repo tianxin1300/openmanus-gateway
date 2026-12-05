@@ -1147,6 +1147,8 @@ test('PACC-G0-058: Cerebras BYOK account verifies models and invokes the officia
   assert.equal(calls[1].url,'https://api.cerebras.ai/v1/chat/completions');
   assert.equal(calls[1].headers.Authorization,'Bearer '+secret);
   assert.equal(calls[1].body.model,'zai-glm-4.7');
+  assert.equal(calls[1].body.max_completion_tokens,128);
+  assert.equal(Object.prototype.hasOwnProperty.call(calls[1].body,'max_tokens'),false);
   assert.equal((await api.providerAuditList(env,'user-a')).some(e=>e.event_type==='model_call.completed'&&e.provider==='cerebras'),true);
 });
 
