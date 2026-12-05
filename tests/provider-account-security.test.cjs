@@ -485,7 +485,7 @@ test('PACC-G0-022: model route context derives identity from Bearer and requires
 
 test('PACC-G0-023: provider authentication registry exposes only explicit official API-key adapters in this slice', () => {
   const api = load();
-  const providers = ['openai', 'anthropic', 'google', 'openrouter', 'groq', 'nvidia', 'deepseek', 'mistral', 'xai', 'cerebras'];
+  const providers = ['openai', 'anthropic', 'google', 'openrouter', 'groq', 'nvidia', 'deepseek', 'mistral', 'xai', 'cerebras', 'zai'];
   for (const provider of providers) {
     assert.equal(api.PROVIDER_AUTH_ADAPTERS[provider].auth_mode, 'api_key');
     assert.ok(api.PROVIDER_AUTH_ADAPTERS[provider].verification_path.startsWith('/models'));
@@ -494,6 +494,9 @@ test('PACC-G0-023: provider authentication registry exposes only explicit offici
   assert.equal(api.PROVIDER_AUTH_ADAPTERS.anthropic.auth_header, 'x-api-key');
   assert.equal(api.PROVIDER_AUTH_ADAPTERS.google.auth_header, 'x-goog-api-key');
   assert.equal(api.PROVIDER_AUTH_ADAPTERS.cerebras.auth_header, 'Authorization');
+  assert.equal(api.PROVIDER_AUTH_ADAPTERS.zai.auth_header, 'Authorization');
+  assert.equal(api.PROVIDER_AUTH_ADAPTERS.zai.verification_mode, 'explicit_chat_probe');
+  assert.equal(api.PROVIDER_MODEL_ENDPOINTS.zai.base, 'https://api.z.ai/api/paas/v4');
 });
 
 test('PACC-G1-012: primary model routes and codeLLM reject missing user-account context instead of using shared environment keys', () => {
@@ -1119,6 +1122,84 @@ test('PACC-G0-057: Google Vertex AI user ADC is rejected by cloud ProviderAccoun
   assert.equal((await api.providerAccountList(env,'user-a')).length,0);
   assert.equal([...KV.values.keys()].some(key=>key.startsWith('provider-credential:v1:user-a:')),false);
   assert.equal([...KV.values.keys()].some(key=>key.startsWith('provider-account:v1:user-a:')),false);
+});
+
+test('PACC-G0-060: Z.ai Standard API BYOK verifies an explicitly selected model and routes text chat to the official endpoint', async () => {
+  const calls=[];
+  const api=load(async(url,init)=>{
+    calls.push({url:String(url),method:init.method,headers:init.headers,body:init.body?JSON.parse(init.body):null});
+    return new Response(JSON.stringify({id:'zai-probe',choices:[{message:{role:'assistant',content:'OK'}}],usage:{prompt_tokens:7,completion_tokens:1,total_tokens:8}}),{status:200});
+  });
+  const KV=makeKv(),env=envFor(KV,{PROVIDER_MODEL_PRICING_JSON:JSON.stringify({'glm-5.3-flash':{input_per_million:0.1,output_per_million:0.3}})});
+  attachMutationCoordinator(api,env);
+  const secret='zai_standard_owner_key_123456789';
+  const created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{
+    provider:'zai',display_name:'My Z.ai',api_key:secret,verification_model:'glm-5.3-flash'
+  }),env,new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(created.status,201);
+  assert.equal(created.body.account.provider,'zai');
+  assert.equal(created.body.account.verification_model,'glm-5.3-flash');
+  assert.equal(JSON.stringify(created.body).includes(secret),false);
+  const id=created.body.account.account_id;
+  const stored=KV.values.get(api.providerCredentialStorageKey('user-a',id));
+  assert.match(stored,/^pcred:v1:k1:/);
+  assert.equal(stored.includes(secret),false);
+  const verified=await api.providerVerifyAccount(env,'user-a',id);
+  assert.equal(verified.ok,true);
+  assert.deepEqual(Array.from(verified.models),['glm-5.3-flash']);
+  assert.ok(verified.account.verified_capabilities.includes('chat:completions'));
+  assert.equal(verified.account.verified_capabilities.includes('models:list'),false);
+  assert.deepEqual(Array.from(verified.account.auth_grant.allowed_operations),['chat:completions']);
+  assert.equal(calls[0].url,'https://api.z.ai/api/paas/v4/chat/completions');
+  assert.equal(calls[0].method,'POST');
+  assert.equal(calls[0].headers.Authorization,'Bearer '+secret);
+  assert.equal(calls[0].body.model,'glm-5.3-flash');
+  assert.equal(calls[0].body.max_tokens,2);
+  assert.equal(calls[0].body.stream,false);
+  const result=await api.providerAccountChat(env,'user-a',id,{task_id:'zai-task',agent_id:'planner',model:'glm-5.3-flash',messages:[{role:'user',content:'hello'}],max_output_tokens:128,max_cost_usd:0.01});
+  assert.equal(result.ok,true);
+  assert.equal(result.provider,'zai');
+  assert.equal(result.text,'OK');
+  assert.equal(calls[1].url,'https://api.z.ai/api/paas/v4/chat/completions');
+  assert.equal(calls[1].headers.Authorization,'Bearer '+secret);
+  assert.equal(calls[1].body.model,'glm-5.3-flash');
+  assert.equal(calls[1].body.max_tokens,128);
+  assert.equal((await api.providerAuditList(env,'user-a')).some(e=>e.event_type==='provider_account.verification_probe_succeeded'&&e.provider==='zai'&&e.verification_model==='glm-5.3-flash'),true);
+  assert.equal((await api.providerAuditList(env,'user-a')).some(e=>e.event_type==='model_call.completed'&&e.provider==='zai'),true);
+});
+
+test('PACC-G0-061: Z.ai account creation rejects missing or malformed verification model before credential persistence', async () => {
+  const api=load(),KV=makeKv(),env=envFor(KV);
+  for (const model of [undefined,'bad model id']) {
+    const body={provider:'zai',api_key:'zai_standard_owner_key_123456789'};
+    if(model!==undefined)body.verification_model=model;
+    const result=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',body),env,new URL('https://worker.test/api/provider-accounts')));
+    assert.equal(result.status,400);
+    assert.equal(result.body.code,'VERIFICATION_MODEL_REQUIRED');
+  }
+  assert.equal((await api.providerAccountList(env,'user-a')).length,0);
+  assert.equal([...KV.values.keys()].some(key=>key.startsWith('provider-credential:v1:user-a:')),false);
+  assert.equal([...KV.values.keys()].some(key=>key.startsWith('provider-account:v1:user-a:')),false);
+});
+
+test('PACC-G0-062: Z.ai failed model probe leaves the account unverified and blocks chat dispatch', async () => {
+  let calls=0;
+  const api=load(async()=>{calls++;return new Response(JSON.stringify({error:{code:'1214',message:'invalid api key'}}),{status:401});});
+  const KV=makeKv(),env=envFor(KV);
+  const created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{
+    provider:'zai',api_key:'zai_standard_owner_key_123456789',verification_model:'glm-5.3-flash'
+  }),env,new URL('https://worker.test/api/provider-accounts')));
+  const id=created.body.account.account_id;
+  const verified=await api.providerVerifyAccount(env,'user-a',id);
+  assert.equal(verified.ok,false);
+  assert.equal(verified.status,502);
+  const account=await api.providerOwnedRecord(env,'user-a',id);
+  assert.equal(account.status,'unverified');
+  assert.deepEqual(Array.from(account.verified_models||[]),[]);
+  const denied=await api.providerAccountChat(env,'user-a',id,{task_id:'zai-fail',agent_id:'planner',model:'glm-5.3-flash',messages:[{role:'user',content:'hello'}]});
+  assert.equal(denied.ok,false);
+  assert.equal(denied.code,'ACCOUNT_NOT_VERIFIED_OR_REVOKED');
+  assert.equal(calls,1);
 });
 
 test('PACC-G0-058: Cerebras BYOK account verifies models and invokes the official OpenAI-compatible endpoint', async () => {
