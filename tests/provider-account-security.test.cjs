@@ -575,3 +575,24 @@ test('PACC-G0-025: Feishu and Cron Issue Agent resolve only explicit service bin
   assert.match(agent, /model: binding\.provider_model/);
   assert.doesNotMatch(agent, /provider: "OpenRouter"/);
 });
+
+test('PACC-G1-026: Model Gateway and service bindings accept only models returned by the account verification probe', async () => {
+  const calls = [];
+  const api = load(async (url, init) => {
+    calls.push({ url: String(url), method: init.method || 'GET' });
+    return new Response(JSON.stringify(init.method && init.method !== 'GET' ? { choices: [{ message: { content: 'ok' } }] } : { data: [{ id: 'gpt-test' }] }), { status: 200 });
+  });
+  const KV = makeKv(), env = envFor(KV);
+  const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+  const id = created.body.account.account_id;
+  assert.equal((await api.providerVerifyAccount(env, 'user-a', id)).ok, true);
+  const verified = await api.providerCredentialLoad(env, 'user-a', id);
+  assert.deepEqual(Array.from(verified.account.verified_models), ['gpt-test']);
+  const denied = await api.providerAccountChat(env, 'user-a', id, { task_id: 'task-unlisted', agent_id: 'cron-issue-agent', model: 'gpt-not-in-list', messages: [{ role: 'user', content: 'hello' }] });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.code, 'MODEL_NOT_VERIFIED');
+  assert.equal(calls.length, 1, 'unlisted model must be rejected before provider dispatch');
+  const binding = await data(await api.providerServiceBindingEndpoint(req('/api/provider-account-bindings/cron_issue_agent', 'PUT', 'token-a', { provider_account_id: id, provider_model: 'gpt-not-in-list' }), env, new URL('https://worker.test/api/provider-account-bindings/cron_issue_agent')));
+  assert.equal(binding.status, 403);
+  assert.equal(binding.body.code, 'SERVICE_MODEL_NOT_VERIFIED');
+});
