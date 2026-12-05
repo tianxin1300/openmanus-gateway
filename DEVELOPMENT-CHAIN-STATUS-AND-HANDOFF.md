@@ -260,3 +260,10 @@ Z.ai's official Terms of Use (last updated 2026-04-14) and Additional Terms for 
 However, the API Terms require the application developer to establish End User agreements and provide user management, monitoring/warnings/emergency response, accurate model disclosures and content safeguards. API keys must remain secret and server-side; model outputs must not be used to train/optimize competing models; high-risk decision-making is prohibited. GLM Coding Plan keys/endpoints are separate from Standard API Keys and restricted to coding scenarios.
 
 The official Standard API Quick Start documents `https://api.z.ai/api/paas/v4/chat/completions` with Bearer authentication. The published OpenAPI currently does not document a `GET /models` operation, while the existing ProviderAccount verifier expects model discovery. Therefore Z.ai remains a strong candidate but is not implemented yet: first design a no-surprise-billing verification/manual model selection strategy and confirm product-level End User agreement/monitoring obligations. Full source and status are in PR #721's `PROVIDER-AUTH-CAPABILITY-MATRIX.md`.
+
+
+### PR #667 architecture docs exact-SHA handoff (2026-12-06)
+
+- Tested docs HEAD: `5394f7ae1b5bc0668676d1159b769a1149593612`.
+- Run [47578222061](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47578222061): L1 831/831 PASS; L2 NOT REQUIRED; L3 PASS; L4 SKIPPED; installation freeze SUCCESS.
+- L3 cleaned temporary GitHub refs and verified main SHA unchanged. No main merge or production deployment. PR #667 remains Draft.
