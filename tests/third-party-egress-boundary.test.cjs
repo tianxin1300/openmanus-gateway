@@ -155,12 +155,12 @@ test('EGRESS-011: WHATWG URL normalization exposes alternate IPv4 literals befor
 });
 
 test('EGRESS-012: shared egress boundary rejects unsafe targets before invoking the VPC binding', async () => {
-  const helper = sliceBetween('async function rpEgressFetch(', '\\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const helper = sliceBetween('async function rpEgressFetch(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
   const sandbox = {
     Object, Error, URL, String,
     rpPrivate: host => ['localhost', '127.0.0.1', '10.0.0.1'].includes(String(host).toLowerCase())
   };
-  vm.runInNewContext(helper + '\\nglobalThis.invoke = rpEgressFetch;', sandbox);
+  vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
   let egressCalls = 0;
   const env = { EGRESS: { fetch: async () => { egressCalls++; return 'unexpected'; } } };
   for (const target of [
