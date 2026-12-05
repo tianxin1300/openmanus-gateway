@@ -42,7 +42,7 @@ function createSigningFixture(nonce, overrides = {}) {
   return { idToken: signingInput + '.' + signature, jwk, claims };
 }
 
-function fakeOpenAiFetch({ idToken, jwk, tokenOverrides = {}, calls = [] }) {
+function fakeOpenAiFetch({ idToken, jwk, tokenOverrides = {}, calls = [], expectedRedirectUri = null, expectedChallenge = null }) {
   return async (url, options = {}) => {
     const target = String(url);
     calls.push({ url: target, method: options.method || 'GET', body: options.body || '' });
@@ -63,7 +63,9 @@ function fakeOpenAiFetch({ idToken, jwk, tokenOverrides = {}, calls = [] }) {
       assert.equal(form.get('client_id'), clientId);
       assert.equal(form.get('code'), 'one-time-auth-code');
       assert.ok(form.get('code_verifier'));
-      assert.ok(form.get('redirect_uri').startsWith('http://127.0.0.1:'));
+      if (expectedRedirectUri) assert.equal(form.get('redirect_uri'), expectedRedirectUri);
+      else assert.ok(form.get('redirect_uri').startsWith('http://127.0.0.1:'));
+      if (expectedChallenge) assert.equal(crypto.createHash('sha256').update(form.get('code_verifier')).digest('base64url'), expectedChallenge);
       assert.equal(form.get('resource'), RESOURCE);
       assert.equal(form.has('client_secret'), false);
       return jsonResponse({
@@ -171,7 +173,11 @@ test('SIWC-LOCAL-006: code exchange verifies the ID token and stores the user gr
   const nonce = new URL(pending.authorizationUrl).searchParams.get('nonce');
   const signing = createSigningFixture(nonce);
   const calls = [];
-  const fakeFetch = fakeOpenAiFetch({ idToken: signing.idToken, jwk: signing.jwk, calls });
+  const fakeFetch = fakeOpenAiFetch({
+    idToken: signing.idToken, jwk: signing.jwk, calls,
+    expectedRedirectUri: pending.redirectUri,
+    expectedChallenge: new URL(pending.authorizationUrl).searchParams.get('code_challenge')
+  });
   const state = new URL(pending.authorizationUrl).searchParams.get('state');
   const waiting = pending.waitForCallback();
   const callbackResponse = await fetch(pending.redirectUri + '?code=one-time-auth-code&state=' + state + '&client_id=' + clientId);
@@ -256,5 +262,18 @@ test('SIWC-LOCAL-009: discovery endpoint substitution and unsupported JWT algori
   await assert.rejects(
     verifySiwcIdToken({ idToken: unsupportedHeader + '.' + parts[1] + '.' + parts[2], clientId, nonce, fetchImpl: badDiscovery }),
     error => error.code === 'SIWC_ID_TOKEN_ALGORITHM_UNSUPPORTED'
+  );
+  const tampered = parts[0] + '.' + parts[1] + '.' + (parts[2][0] === 'A' ? 'B' : 'A') + parts[2].slice(1);
+  const validFetch = async url => {
+    if (String(url) === DISCOVERY_ENDPOINT) return jsonResponse({
+      issuer: OPENAI_ISSUER, authorization_endpoint: AUTHORIZATION_ENDPOINT,
+      token_endpoint: TOKEN_ENDPOINT, jwks_uri: JWKS_ENDPOINT
+    });
+    if (String(url) === JWKS_ENDPOINT) return jsonResponse({ keys: [signing.jwk] });
+    throw new Error('unexpected target');
+  };
+  await assert.rejects(
+    verifySiwcIdToken({ idToken: tampered, clientId, nonce, fetchImpl: validFetch }),
+    error => error.code === 'SIWC_ID_TOKEN_SIGNATURE_INVALID'
   );
 });
