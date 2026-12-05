@@ -393,7 +393,7 @@ async function refreshSiwcCredential({ vault, accountId, fetchImpl = globalThis.
   }
   if (locks.has(accountId)) return locks.get(accountId);
 
-  const task = (async () => {
+  const refreshOperation = async () => {
     const current = vault.get(accountId, { allowExpired: true });
     if (!current || current.provider !== 'openai' || current.auth_mode !== 'openai_chatgpt_siwc') {
       throw fail('SIWC_ACCOUNT_NOT_FOUND');
@@ -446,8 +446,11 @@ async function refreshSiwcCredential({ vault, accountId, fetchImpl = globalThis.
       expires_at: new Date(now() + tokenSet.expires_in * 1000).toISOString()
     });
     return saved;
-  })();
+  };
 
+  const task = typeof vault.withAccountLock === 'function'
+    ? vault.withAccountLock(accountId, refreshOperation)
+    : refreshOperation();
   locks.set(accountId, task);
   try { return await task; }
   finally { if (locks.get(accountId) === task) locks.delete(accountId); }
