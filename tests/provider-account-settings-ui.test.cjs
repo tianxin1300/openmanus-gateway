@@ -14,7 +14,8 @@ test('PACC-UI-001: ProviderAccount creation is explicit API-key only and never p
   assert.match(source, /当前接入以用户自有官方 API Key 为主/);
   assert.match(source, /Google Gemini CLI 的 Google 账号 OAuth 仅用于 Gemini Code Assist/);
   assert.match(source, /Vertex AI 用户 ADC 尚未接入且必须留在用户控制的 Local Runtime/);
-  assert.match(source, /普通订阅不等于 API 权益/);
+  assert.match(source, /Google Gemini Developer API 仍使用官方 API Key/);
+  assert.match(source, /Google AI Pro\/Ultra 订阅额度不是通用 Developer API 权益/);
   assert.match(source, /apiKeyInput\.type = "password"/);
   assert.match(source, /method: "POST"[\s\S]*?api_key: key/);
   assert.match(source, /finally \{\s*apiKeyInput\.value = ""/);
