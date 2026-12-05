@@ -393,3 +393,8 @@ Follow-up hardening added PLR-VAULT-008 for atomic write rollback and rejects sy
 - L3 **PASS**: GitHub branch/PR lifecycle E2E and Workbench merge transaction E2E passed. Logs confirmed disposable branches and PR #967 were closed/cleaned, merge transaction history and two-parent commit were correct, non-fast-forward CAS conflict preserved the competing commit, and `main` SHA remained unchanged.
 - L4 **SKIPPED**: no browser/device matrix or isolated Preview was selected for this module-only change.
 - This is vault unit/contract and repository GitHub lifecycle evidence. It does not prove a running Local Runtime, real SIWC/Vertex authentication, real provider requests, Cloudflare Runtime, or device acceptance. PR #953 remains Draft; no main merge or production deployment.
+
+
+## SIWC local authorization handoff — 2026-12-06
+
+The next stacked branch `feat/provider-siwc-local-auth-20261206` builds on the encrypted local vault. It implements the official OpenAI OSS SIWC authorization-code/PKCE registration flow, loopback-only callback, state/nonce validation, issued client ID persistence, OIDC discovery/JWKS signature validation and optional Plan Usage scope checks before local vault storage. All OpenAI network calls in tests are mocked. Do not mark the Local Runtime usable yet: exact-head Actions validation is pending, and refresh/revocation, Responses API invocation, SSE, model discovery, local process lifecycle, AgentOS task bridge, Google ADC/Vertex and device acceptance remain open.
