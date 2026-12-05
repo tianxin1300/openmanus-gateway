@@ -11268,7 +11268,7 @@ async function handle(request, env, ctx) {
       const user = await providerAccountAuthUser(request, env, url);
       if (!user) return json({ ok: false, code: "AUTH_REQUIRED" }, 401);
       const routeAuth = await providerAccountRouteContext(request, env, url, body);
-      if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code, msg: "图像生成必须使用当前登录用户已验证的 ProviderAccount；未调用 Pollinations、HF_TOKEN 或环境级 OpenRouter 密钥。" }, routeAuth.status);
+      if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code, msg: "图像生成必须使用当前登录用户已验证的 ProviderAccount；未调用共享环境凭据或公共模型回退。" }, routeAuth.status);
       return json({ ok: false, code: "PROVIDER_IMAGE_ADAPTER_NOT_IMPLEMENTED", msg: "当前 ProviderAccount Gateway 尚未实现图像生成适配器；为防止共享密钥绕过，暂不执行图像模型请求。" }, 501);
     }
 
@@ -11284,9 +11284,10 @@ async function handle(request, env, ctx) {
       const accountId = String(form.get("provider_account_id") || "");
       const model = String(form.get("provider_model") || "");
       const loaded = await providerCredentialLoad(env, user, accountId);
+      if (!accountId) return json({ ok: false, code: "PROVIDER_ACCOUNT_REQUIRED", msg: "Safari 语音识别需要先选择已验证的 ProviderAccount；当前移动端账户选择尚未接入，未调用共享环境密钥。" }, 403);
       if (!loaded.ok) return json({ ok: false, code: loaded.code || "ACCOUNT_NOT_AUTHORIZED" }, 403);
       if (!Array.isArray(loaded.account.verified_models) || !loaded.account.verified_models.includes(model)) return json({ ok: false, code: "MODEL_NOT_VERIFIED" }, 403);
-      return json({ ok: false, code: "PROVIDER_TRANSCRIPTION_ADAPTER_NOT_IMPLEMENTED", msg: "当前语音识别适配器尚未迁移到 ProviderAccount；未调用 GROQ_KEYS/GROQ_API_KEY。" }, 501);
+      return json({ ok: false, code: "PROVIDER_TRANSCRIPTION_ADAPTER_NOT_IMPLEMENTED", msg: "当前语音识别适配器尚未迁移到 ProviderAccount；没有执行共享环境模型调用。" }, 501);
     }
 
     // ============ v69：朗读按钮用的云端女声（直接回 mp3，不落盘；失败时前端退回浏览器自带声音） ============
