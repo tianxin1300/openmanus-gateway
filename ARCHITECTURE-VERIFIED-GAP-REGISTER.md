@@ -91,6 +91,10 @@ PR #399 当前查询到的 head 为 `20e33d219768c9140c48728316c03975b9df2120`�
 | G0 | 统一服务端 Policy Decision 与 resource scope | tenant/user/project/task/repo/ref/path/network 资源边界；默认拒绝；跨租户/跨项目/跨任务越权与旁路测试 | P0 + P5 |
 | G0 | Audit Core 真实事件写入和证据关联 | 事件 Schema 版本、先审计后副作用、拒绝/失败/取消/重试记录、evidenceRefs、查询和审计存储故障 fail-closed | P0 + P6 |
 | G0 | 任务状态与事件状态分离 | 服务端状态机、幂等、deadline、cancel、checkpoint/recovery；事件只记录状态迁移事实 | P0 + P4 |
+| G0 | ProviderAccount 身份归属与 AuthGrant 生命周期 | 服务端认证身份绑定账户；同品牌多账户；OAuth/API Key/CLI/Runtime 授权登记；scope、过期、刷新、撤销、跨用户拒绝 | P0 + P5 |
+| G0 | AI Credential Store 强制加密 | 凭据只存受控加密存储；密钥版本/轮换；缺密钥、密文损坏、解密失败 fail-closed；秘密扫描 | P0 + P5 + P6 |
+| G1 | ProviderAccount-aware Model Gateway 与额度治理 | provider capability、auth source、账户级模型选择、计费/额度归属、同一用户授权集内有界 fallback、撤销传播和审计 | P2 + P5 + P6 |
+| G1 | 跨品牌 AI Team Orchestrator | Planner/Executor/Reviewer 使用不同已授权 ProviderAccount；handoff 上下文裁剪、互审、冲突、预算、停止和交付 | P1 + P2 + P5 |
 | G1 | 模型/Runtime Adapter 统一 | provider capability、auth source、预算、超时、限流、降级、取消传播、结果审计 | P2 |
 | G1 | Tool Hub Registry 与生命周期 | 目录/来源/许可证/版本/制品校验/安装连接撤权；调用仍由 P5 policy 门禁 | P3 + P5 |
 | G1 | 两 Agent/两 Runtime 的真实团队闭环 | Planner→Executor→Reviewer，独立角色、交接、互审、冲突、停止、证据和交付 | P1 |
