@@ -212,3 +212,35 @@ test('PACC-G0-011: unverified API-key accounts cannot be loaded by internal mode
   assert.equal(otherUser.ok, false);
   assert.equal(otherUser.code, 'ACCOUNT_NOT_VERIFIED_OR_REVOKED');
 });
+
+
+test('PACC-G0-012: weak encryption key material is rejected', async () => {
+  const api = load(), context = { user: 'user-a', account_id: 'c'.repeat(32), provider: 'openai' };
+  const weak = { PROVIDER_CREDENTIAL_ACTIVE_KEY_VERSION: 'k1', PROVIDER_CREDENTIAL_KEYRING: JSON.stringify({ k1: 'W'.repeat(32) }) };
+  await assert.rejects(api.providerCredentialSeal(weak, context, 'sk-test-123456789012345'), /ACTIVE_KEY_UNAVAILABLE/);
+});
+
+test('PACC-G0-013: failed cleanup of an orphan ciphertext is explicitly reported', async () => {
+  const api = load(), KV = makeKv(), env = envFor(KV);
+  KV.fail.put = key => key.startsWith('provider-account:');
+  KV.fail.delete = key => key.startsWith('provider-credential:');
+  const result = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(result.status, 503);
+  assert.equal(result.body.code, 'ACCOUNT_PERSIST_FAILED_CREDENTIAL_ORPHANED');
+  assert.equal([...KV.values.keys()].some(k => k.startsWith('provider-credential:')), true);
+  assert.equal([...KV.values.values()].some(v => String(v).includes('sk-test-123456789012345')), false);
+});
+
+test('PACC-G0-014: per-user account cap rejects new credentials before writing', async () => {
+  const api = load(), KV = makeKv(), env = envFor(KV);
+  const prefix = api.providerAccountPrefix('user-a');
+  for (let i = 0; i < 50; i++) {
+    const id = i.toString(16).padStart(32, '0');
+    KV.values.set(prefix + id, JSON.stringify({ account_id: id, provider: 'openai', display_name: 'fixture', auth_mode: 'api_key', credential_ref: id, auth_grant: { status: 'registered' }, status: 'unverified', created_at: new Date(i).toISOString() }));
+  }
+  const before = KV.values.size;
+  const result = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(result.status, 429);
+  assert.equal(result.body.code, 'ACCOUNT_LIMIT_REACHED');
+  assert.equal(KV.values.size, before);
+});
