@@ -1615,3 +1615,28 @@ The item remains OPEN. Do not enable screenshot execution, add provider fallback
 - Actions Run 47527308718: L1 892/892 PASS, L2 124/124 PASS, L3 GitHub lifecycle and Workbench merge transaction PASS, L4 SKIPPED by scope. No Build, browser installation, Preview, Worker deployment, main merge, production deployment, or Cloudflare resource mutation.
 - Prior failure triage for this validation window: Runs 47525788055, 47526668028, 47526764532 and 47526823051 exposed stale test harness dependencies/source boundaries around the shared provider transport, Tencent/Baidu/Shanghai bus/Coze helper moves. The final corrections make provider-rotation fixtures include the private-host predicate, align source boundaries to current Worker layout, and assert Coze uses the shared modelProviderFetch transport that enforces redirect:error. Final exact-head Run 47526959271 passed L1/L2 and L3 before the additional approval-persistence change; final Run 47527308718 validates the combined current head.
 - WORKBENCH item 3 remains OPEN. This closes the local durable-approval persistence/replay gap only. Cloudflare account-side EGRESS VPC binding, Gateway DNS policy/private routes/VPC Services, connection-time DNS rebinding enforcement, and real isolated Cloudflare Worker runtime bypass evidence remain outstanding. Keep PR #399 Draft and unmerged.
+
+
+## 2026-12-05 22:22 +08 — Workbench task-binding legacy-path closure and current Cloudflare inventory
+
+### Code-level authorization gap corrected
+- Found that codeWorkflowContext could reach the owner-confirmed legacy workflow path for a non-main ref without a persisted branch/task record when KV was configured. It also auto-generated a task ID for an old branch record that had no task ID, despite that record having no immutable Manifest/checkpoint.
+- The policy now denies a non-main workflow ref when configured KV has no exact persisted branch/task authorization. A legacy branch record without a task ID is no longer upgraded into workflow authority: it must be recreated through the normal task flow with an immutable Manifest and checkpoint. The explicit owner-confirmed main path remains available; missing KV in isolated development remains a distinct expected environment, not a storage outage.
+- Regression coverage: TSP-064 denies a new unbound non-main ref before synthetic task creation; TSP-065 denies an old branch record without task ID; TASK-WORKFLOW-04 now asserts that legacy branches without persisted task Manifest/checkpoint are rejected. TSP-032 still passes for the expected no-KV isolated environment.
+
+### Exact validation and failure-log triage
+- Initial exact-SHA Run 47529861916 on 5f9d0a5a9583cfb803f2365c242ea49250ddd6a1 failed 2/1017: TASK-WORKFLOW-04 (the new guard blocked the existing legacy-branch migration fixture) and TSP-032 (the guard incorrectly rejected the no-KV isolated-development path). Full job log was inspected; this was a compatibility-boundary defect, not an infrastructure failure.
+- Intermediate correction Run 47529990916 on 47456dfb0d16ae4e020e8c78efa3584a76240b9d passed L1 1017/1017; L2 was not selected by impact analysis.
+- After closing the unsafe legacy-record auto-upgrade path, exact-head Run 47530121513 on c2671168fa5b47e40e602026566ab7b886206b6e passed L1 1018/1018, 0 failed. L2 was not required by the changed-file impact plan; L3 and L4 were skipped by scope. This is L1 evidence only, not a full Workbench item-3 acceptance.
+- Full test output confirms TASK-WORKFLOW-04, TSP-032, TSP-064 and TSP-065 all pass on the final SHA.
+
+### Current read-only Cloudflare evidence
+- Re-ran the allowlisted GET-only egress inventory at the then-current PR code SHA 585158f6f3e1cf27b9ddafe70a2102204f764d0a: Actions Run 47529689956 succeeded.
+- Worker Settings, Gateway account, Gateway configuration, Gateway rules, virtual networks, private routes and VPC Services all returned HTTP 200. The returned inventory was empty: no Worker VPC/EGRESS binding, no Gateway DNS/egress rules, no virtual networks, no private routes and no VPC Services. The workflow explicitly performed GET-only inspection and no Worker deployment or Cloudflare resource mutation.
+- Therefore API read permissions are working for these endpoints; the remaining issue is absence of configured EGRESS/VPC/Gateway resources, not the previously suspected read-permission gap.
+
+### Item-3 status and safety boundary
+- The non-main unbound workflow bypass is closed at the code level under configured KV, but Workbench hard-constraint item 3 remains OPEN pending complete L1/L2/L3/L4 coverage and end-to-end verification of all tool execution surfaces.
+- Account-side DNS policy, connection-time DNS rebinding protection, isolated VPC/EGRESS binding and a real isolated Worker bypass test remain unverified. Keep EGRESS missing => deny.
+- PR #399 remains Draft and unmerged. No main merge, Cloudflare resource mutation, Worker deployment, Pages deployment or production deployment occurred.
+- Next: continue cross-surface route/operation audit and close remaining code-level bypasses with targeted regression tests before requesting any external write authorization.
