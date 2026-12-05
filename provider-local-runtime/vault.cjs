@@ -293,6 +293,7 @@ class ProviderLocalVault {
     const lockToken = crypto.randomBytes(16).toString('hex');
     const deadline = Date.now() + timeoutMs;
     let handle = null;
+    let lockIdentity = null;
 
     while (!handle) {
       try {
@@ -314,8 +315,8 @@ class ProviderLocalVault {
             }
           }
         } catch (readError) {
-          if (readError.code !== 'ENOENT' && readError.code !== 'LOCAL_VAULT_FILE_UNSAFE' &&
-              readError.code !== 'LOCAL_VAULT_FILE_PERMISSIONS') throw readError;
+          if (!(readError instanceof SyntaxError) && readError.code !== 'ENOENT' &&
+              readError.code !== 'LOCAL_VAULT_FILE_UNSAFE' && readError.code !== 'LOCAL_VAULT_FILE_PERMISSIONS') throw readError;
         }
         if (Date.now() >= deadline) throw fail('LOCAL_ACCOUNT_LOCK_TIMEOUT');
         await new Promise(resolve => setTimeout(resolve, pollMs));
@@ -323,6 +324,8 @@ class ProviderLocalVault {
     }
 
     try {
+      const lockStat = await handle.stat();
+      lockIdentity = { dev: lockStat.dev, ino: lockStat.ino };
       await handle.writeFile(JSON.stringify({
         pid: process.pid,
         host_id: this.document.host_id,
@@ -335,12 +338,16 @@ class ProviderLocalVault {
       return await operation();
     } finally {
       if (handle) await handle.close().catch(() => {});
-      try {
-        const raw = await readPrivateFile(lockPath);
-        const owner = JSON.parse(raw || 'null');
-        if (owner && owner.token === lockToken) await fs.unlink(lockPath);
-      } catch (error) {
-        if (error.code !== 'ENOENT') throw error;
+      if (lockIdentity) {
+        try {
+          const current = await fs.lstat(lockPath);
+          if (current.isFile() && !current.isSymbolicLink() &&
+              current.dev === lockIdentity.dev && current.ino === lockIdentity.ino) {
+            await fs.unlink(lockPath);
+          }
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+        }
       }
     }
   }
