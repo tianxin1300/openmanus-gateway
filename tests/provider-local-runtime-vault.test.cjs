@@ -13,6 +13,12 @@ const identityCredential = (overrides = {}) => ({
   provider: 'openai',
   auth_mode: 'openai_chatgpt_siwc',
   subject: 'user-subject-01',
+  email: 'user@example.test',
+  client_id: 'oaiapp_testclient12345',
+  id_token: 'eyJhbGciOiJSUzI1NiIsImtpZCI6InRlc3QifQ.eyJzdWIiOiJ1c2VyLXN1YmplY3QtMDEifQ.' + 'A'.repeat(120),
+  ext_agent_host_id: 'urn:uuid:12345678-1234-4234-8234-123456789abc',
+  issuer: 'https://auth.openai.com',
+  token_type: 'Bearer',
   scopes: ['openid', 'profile', 'email'],
   access_token: 'siwc-access-token-secret-value',
   refresh_token: null,
@@ -26,10 +32,15 @@ async function fixture(t) {
   return directory;
 }
 
+async function putIdentity(vault, overrides = {}) {
+  const hostId = await vault.getOrCreateHostId();
+  return vault.put(identityCredential({ ext_agent_host_id: hostId, ...overrides }));
+}
+
 test('PLR-VAULT-001: credential bytes are encrypted at rest and files are owner-only', async t => {
   const directory = await fixture(t);
   const vault = await new ProviderLocalVault(directory).unlock(passphrase);
-  const result = await vault.put(identityCredential());
+  const result = await putIdentity(vault);
   assert.equal(result.id, 'openai-user-account-01');
   assert.equal(Object.hasOwn(result, 'access_token'), false);
   assert.equal(Object.hasOwn(result, 'refresh_token'), false);
@@ -50,7 +61,7 @@ test('PLR-VAULT-001: credential bytes are encrypted at rest and files are owner-
 test('PLR-VAULT-002: correct passphrase reopens vault; wrong passphrase fails closed', async t => {
   const directory = await fixture(t);
   const first = await new ProviderLocalVault(directory).unlock(passphrase);
-  await first.put(identityCredential());
+  await putIdentity(first);
   first.close();
 
   const reopened = await new ProviderLocalVault(directory).unlock(passphrase);
@@ -138,7 +149,7 @@ test('PLR-VAULT-006: refuses symlink vault files and symlink vault directories',
 test('PLR-VAULT-007: expiry, delete and locked-state behavior are enforced', async t => {
   const directory = await fixture(t);
   const vault = await new ProviderLocalVault(directory).unlock(passphrase);
-  await vault.put(identityCredential({ expires_at: '2000-01-01T00:00:00.000Z' }));
+  await putIdentity(vault, { expires_at: '2000-01-01T00:00:00.000Z' });
   assert.throws(() => vault.get('openai-user-account-01'),
     error => error.code === 'LOCAL_CREDENTIAL_EXPIRED');
   assert.equal(await vault.delete('openai-user-account-01'), true);
@@ -171,4 +182,26 @@ test('PLR-VAULT-008: failed atomic writes roll back in-memory create and delete 
     fs.rename = originalRename;
   }
   vault.close();
+});
+
+
+test('PLR-VAULT-009: SIWC issued client, host and subject identity cannot be replaced during token updates', async t => {
+  const directory = await fixture(t);
+  const vault = await new ProviderLocalVault(directory).unlock(passphrase);
+  const hostId = await vault.getOrCreateHostId();
+  await vault.put(identityCredential({ ext_agent_host_id: hostId }));
+  await assert.rejects(vault.put(identityCredential({
+    ext_agent_host_id: hostId,
+    subject: 'different-user-subject'
+  })), error => error.code === 'LOCAL_CREDENTIAL_IDENTITY_IMMUTABLE');
+  await assert.rejects(vault.put(identityCredential({
+    ext_agent_host_id: hostId,
+    client_id: 'oaiapp_differentclient123'
+  })), error => error.code === 'LOCAL_CREDENTIAL_IDENTITY_IMMUTABLE');
+  const reopened = await new ProviderLocalVault(directory).unlock(passphrase);
+  assert.equal(await reopened.getOrCreateHostId(), hostId);
+  assert.equal(reopened.get('openai-user-account-01').id_token.startsWith('eyJ'), true);
+  assert.equal(Object.hasOwn(reopened.list()[0], 'id_token'), false);
+  vault.close();
+  reopened.close();
 });
