@@ -258,3 +258,17 @@ Official sources:
 - Current branch head is `52448ad92ad7dc29479026ee250b5d511cacf5b4`; commits after the tested SHA only corrected/extended provider-matrix documentation, not worker.js or tests. Therefore code/test evidence applies to the tested source SHA; latest docs head itself has not received a separate Actions run.
 - PR #721 remains Draft and based on `feat/provider-account-g0-20261206`; no merge to main or production deployment occurred.
 - SIWC OIDC/local runtime and Meta API integration are still NOT IMPLEMENTED. These tests prove only capability boundaries and fail-closed guards, not real provider authentication or account acceptance.
+
+
+### Superseding exact-SHA verification snapshot — 2026-12-06
+
+This snapshot supersedes older branch-head references above; historical runs remain historical evidence.
+
+- **PR #721 code/test SHA:** `cf0c76a2dde98069319751353e4a4aa6057475e6`.
+- **GitHub Actions Run:** [47573265028](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47573265028), event `pull_request`, head SHA exactly matches the code/test SHA above; overall conclusion SUCCESS.
+- **L1/L2 job:** job `145840734552` SUCCESS. L1 reported 910 tests, 910 passed, 0 failed. L2 was SKIPPED and explicitly recorded NOT REQUIRED by the impact plan.
+- **L3 job:** job `145840807006` SUCCESS. Both GitHub branch/PR lifecycle E2E and Workbench merge transaction GitHub API E2E completed successfully.
+- **L4 job:** job `145840809030` SKIPPED by impact selection; no browser/device/isolated Preview acceptance is claimed.
+- **Installation-freeze job:** job `145840734188` SUCCESS; no dependency installation attempted.
+- After this run, the only PR #721 commit is `437eea09e216a9c76e5c8cd627a0fa3836be78b3`, which changes only `PROVIDER-AUTH-CAPABILITY-MATRIX.md` (+76/-2). Compare evidence: `cf0c76a... → 437eea0...` is one commit, one Markdown file, no code/test changes. The documentation-only head itself has not received a separate Actions run.
+- **Acceptance remains OPEN.** This evidence does not establish real Provider credentials, real OAuth, Local Runtime, cross-brand Agent Team execution, Cloudflare DO runtime, L4 devices, merge to main, or production health. PR #721 remains Draft; no main merge or production deployment occurred.
