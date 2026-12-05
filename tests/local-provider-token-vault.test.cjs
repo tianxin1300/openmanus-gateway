@@ -89,7 +89,7 @@ test("LRV-004: missing or mismatched key material fails closed", async (t) => {
 
 test("LRV-005: invalid identity, unsupported fields and malformed tokens are rejected", async (t) => {
   const { vault } = await fixture(t);
-  await assert.rejects(vault.put({ ownerId: "../user", provider: "openai", grantId: "grant", tokens: sample }), { code: "VAULT_PRINCIPAL_UNAUTHORIZED" });
+  await assert.rejects(vault.put({ principal: { authenticated: true, ownerId: "../user" }, provider: "openai", grantId: "grant", tokens: sample }), { code: "VAULT_PRINCIPAL_UNAUTHORIZED" });
   await assert.rejects(vault.put({ principal: { authenticated: true, ownerId: "user-a" }, provider: "../openai", grantId: "grant", tokens: sample }), { code: "VAULT_PROVIDER_INVALID" });
   await assert.rejects(vault.put({ principal: { authenticated: true, ownerId: "user-a" }, provider: "openai", grantId: "grant", tokens: { ...sample, cookie: "session" } }), { code: "VAULT_TOKEN_FIELD_UNSUPPORTED" });
   await assert.rejects(vault.put({ principal: { authenticated: true, ownerId: "user-a" }, provider: "openai", grantId: "grant", tokens: { access_token: "" } }), { code: "VAULT_TOKEN_MISSING" });
