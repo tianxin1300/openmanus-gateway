@@ -2810,11 +2810,11 @@ async function workGenImage() {
     });
     const j = await r.json().catch(() => ({}));
     if (j.ok === false) return toast(j.msg || j.message || "生图失败，免费额度可能用完了");
-    if (!r.ok || !j.url) throw new Error(j.message || j.msg || ("服务返回 " + r.status));
-    const media = await authFetch(GATEWAY + j.url);
+    if (!r.ok || (!j.url && !j.data_url)) throw new Error(j.message || j.msg || ("服务返回 " + r.status));
+    const media = j.data_url ? await fetch(j.data_url) : await authFetch(GATEWAY + j.url);
     if (!media.ok) throw new Error("图片读取失败（" + media.status + "）");
     const imageUrl = URL.createObjectURL(await media.blob());
-    recordTask({type: "image", title: promptText.trim().slice(0, 30), path: j.url});
+    recordTask({type: "image", title: promptText.trim().slice(0, 30), path: j.url || ""});
     const mask = document.createElement("div");
     mask.style.cssText = "position:fixed;inset:0;z-index:100;background:#0008;display:flex;align-items:center;justify-content:center;padding:20px";
     const card = document.createElement("div");
@@ -3297,7 +3297,7 @@ function renderProviderAccountSettings(box) {
   section.appendChild(accountList);
   const serviceSection = artEl("section", "settings-token-section");
   serviceSection.appendChild(artEl("strong", "", "服务 Agent 模型账户绑定"));
-  serviceSection.appendChild(artEl("small", "settings-note", "为 Feishu Agent 和 Cron Issue Agent 分别指定已验证账户与模型。绑定由服务端按当前登录用户保存并审计；未绑定、账户撤销或模型失效时默认拒绝调用。"));
+  serviceSection.appendChild(artEl("small", "settings-note", "为 Feishu Agent、Cron Issue Agent、图像生成和语音识别分别指定已验证账户与模型。绑定由服务端按当前登录用户保存并审计；未绑定、账户撤销或模型失效时默认拒绝调用。图像生成当前仅开放 OpenAI GPT Image；语音识别当前仅开放 OpenAI gpt-transcribe 与 Groq Whisper。"));
   const bindingStatus = artEl("div", "settings-note", "正在读取服务绑定…");
   bindingStatus.setAttribute("role", "status"); bindingStatus.setAttribute("aria-live", "polite");
   serviceSection.appendChild(bindingStatus);
@@ -3307,7 +3307,7 @@ function renderProviderAccountSettings(box) {
   section.appendChild(refreshButton);
   box.append(section, serviceSection);
   let accounts = [];
-  const serviceNames = [{ id: "feishu_agent", label: "Feishu Agent" }, { id: "cron_issue_agent", label: "Cron Issue Agent" }];
+  const serviceNames = [{ id: "feishu_agent", label: "Feishu Agent" }, { id: "cron_issue_agent", label: "Cron Issue Agent" }, { id: "image_generation", label: "图像生成" }, { id: "audio_transcription", label: "语音识别" }];
   async function loadBinding(service) {
     const card = artEl("div", "settings-note");
     card.style.cssText = "padding:10px;margin:8px 0";
@@ -3322,7 +3322,12 @@ function renderProviderAccountSettings(box) {
       if (!response.ok || !data.ok) throw new Error(data.code || "BINDING_READ_FAILED");
       const current = data.binding || null;
       message.textContent = current ? "当前绑定：" + (accounts.find(a => a.account_id === current.provider_account_id)?.display_name || current.provider_account_id.slice(0, 8)) + " · " + current.provider_model : "尚未绑定";
-      const eligible = accounts.filter(a => a.status === "verified" && a.verification_status === "verified" && a.auth_grant && a.auth_grant.status === "active" && (!a.expires_at || Date.parse(a.expires_at) > Date.now()) && Array.isArray(a.verified_models) && a.verified_models.length);
+      const serviceModels = account => (account.verified_models || []).filter(model => {
+        if (service.id === "image_generation") return account.provider === "openai" && /^gpt-image-(?:2(?:\.5|\.6)?(?:-|$)|1\.5(?:-|$))/.test(model);
+        if (service.id === "audio_transcription") return (account.provider === "openai" && /^gpt-transcribe(?:-|$)/.test(model)) || (account.provider === "groq" && /^whisper-large-v3(?:-turbo)?$/.test(model));
+        return true;
+      });
+      const eligible = accounts.filter(a => a.status === "verified" && a.verification_status === "verified" && a.auth_grant && a.auth_grant.status === "active" && (!a.expires_at || Date.parse(a.expires_at) > Date.now()) && serviceModels(a).length);
       const accountSelect = document.createElement("select");
       accountSelect.setAttribute("aria-label", service.label + " ProviderAccount");
       accountSelect.appendChild(new Option(eligible.length ? "选择已验证账户" : "暂无已验证账户", ""));
@@ -3334,7 +3339,7 @@ function renderProviderAccountSettings(box) {
         modelSelect.replaceChildren();
         const account = eligible.find(a => a.account_id === accountSelect.value);
         modelSelect.appendChild(new Option(account ? "选择已验证模型" : "先选择已验证账户", ""));
-        (account && account.verified_models || []).forEach(model => modelSelect.appendChild(new Option(model, model)));
+        (account && serviceModels(account) || []).forEach(model => modelSelect.appendChild(new Option(model, model)));
         modelSelect.value = account && account.verified_models.includes(preferred) ? preferred : "";
       };
       fillModels(current && current.provider_model || "");
