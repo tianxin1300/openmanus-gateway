@@ -7959,7 +7959,10 @@ async function readPage(target, env, authContext) {
     let r;
     try {
       r = await rpEgressFetch(env, finalUrl, { headers: { "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36", "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5", "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.5" }, signal: T(10000), redirect: "manual" }, authContext);
-    } catch (e) { why = e.message || "直连失败"; break; }
+    } catch (e) {
+      if (e && e.code === "TENANT_DOMAIN_DENIED") return { ok: false, status: 403, code: e.code, msg: e.message };
+      why = e.message || "直连失败"; break;
+    }
     if (r.status >= 300 && r.status < 400) {
       const location = r.headers && r.headers.get("location");
       if (!location) { why = "跳转缺少目标地址"; unsafeRedirect = true; break; }
