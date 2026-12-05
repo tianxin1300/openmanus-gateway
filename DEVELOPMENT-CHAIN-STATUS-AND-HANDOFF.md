@@ -375,3 +375,21 @@ This snapshot supersedes the earlier `2766aa5...` verification snapshot for the 
 - **Installation freeze:** SUCCESS; no dependencies/browsers installed.
 - Subsequent commits are documentation-only. The compare from this code/test SHA to the current PR head shows changes only in the Provider authorization matrix and acceptance/handoff/memory records; `worker.js`, frontend and tests are unchanged. The docs-only head itself has not received a separate Actions run.
 - **Acceptance boundary:** Google Gemini CLI OAuth remains prohibited; Gemini Developer API Key remains supported; Vertex AI user ADC remains Local-Runtime-only. Cerebras has API-Key adapter code and Mock verification only; no live account request. OpenAI SIWC Local Runtime, Meta written authorization, Z.ai agentic-terms clarification, Perplexity/Together/Fireworks/Moonshot hosted-BYOK terms clarification, real Provider credentials and full G0 acceptance remain open. PR #721 remains Draft; no main merge or production deployment.
+
+
+## 2026-12-06 Provider Local Runtime foundation handoff
+
+The Provider Local Runtime work is being developed as a separate stack on PR #721, not inside the Worker API-Key Gateway. Current branch: `feat/provider-local-runtime-vault-20261206`. First code slice is a local encrypted vault only (`provider-local-runtime/vault.cjs`) plus PLR-VAULT-001..007 (`tests/provider-local-runtime-vault.test.cjs`). It uses Node built-ins, scrypt-derived in-memory key material, AES-256-GCM, restrictive POSIX permissions, symlink/file validation, atomic writes and metadata-only listing. SIWC and Google Vertex ADC are the only accepted credential record modes; this does not implement either login flow or any provider invocation.
+
+Do not treat this vault as the complete runtime. OIDC/PKCE, token lifecycle, Google ADC source/refresh, provider-specific transport, authenticated local control plane, outbound AgentOS bridge, task/account binding, cancellation/recovery/audit, supervision and device/real-provider acceptance remain OPEN. No Worker route, cloud token persistence, KV/DO resource, production configuration or dependency is changed. Exact branch commits and current test status are recorded in `PROJECT-MEMORY.md` and `ACCEPTANCE.md`; until Actions runs on the exact head, validation is PENDING.
+
+Follow-up hardening added PLR-VAULT-008 for atomic write rollback and rejects symlinked parent path components. The earlier L1 922/922 result applies to the earlier head only; validate the updated branch head before reporting current status.
+
+
+## Exact-head validation — 2026-12-06
+
+- Validated PR head SHA: `9c089b1fa6939b43254ea562b00a77001c757925`.
+- `test-project` Run [47581851433](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47581851433): L1 **923/923 PASS**, 0 failures, 0 skipped; PLR-VAULT-001..008 all passed. L2 **NOT REQUIRED**. Installation-freeze status job SUCCESS.
+- L3 **PASS**: GitHub branch/PR lifecycle E2E and Workbench merge transaction E2E passed. Logs confirmed disposable branches and PR #967 were closed/cleaned, merge transaction history and two-parent commit were correct, non-fast-forward CAS conflict preserved the competing commit, and `main` SHA remained unchanged.
+- L4 **SKIPPED**: no browser/device matrix or isolated Preview was selected for this module-only change.
+- This is vault unit/contract and repository GitHub lifecycle evidence. It does not prove a running Local Runtime, real SIWC/Vertex authentication, real provider requests, Cloudflare Runtime, or device acceptance. PR #953 remains Draft; no main merge or production deployment.

@@ -1,0 +1,174 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { ProviderLocalVault } = require('../provider-local-runtime/vault.cjs');
+
+const passphrase = 'local-runtime-test-passphrase';
+const identityCredential = (overrides = {}) => ({
+  id: 'openai-user-account-01',
+  provider: 'openai',
+  auth_mode: 'openai_chatgpt_siwc',
+  subject: 'user-subject-01',
+  scopes: ['openid', 'profile', 'email'],
+  access_token: 'siwc-access-token-secret-value',
+  refresh_token: null,
+  expires_at: '2030-01-01T00:00:00.000Z',
+  ...overrides
+});
+
+async function fixture(t) {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'provider-local-vault-'));
+  t.after(async () => fs.rm(directory, { recursive: true, force: true }));
+  return directory;
+}
+
+test('PLR-VAULT-001: credential bytes are encrypted at rest and files are owner-only', async t => {
+  const directory = await fixture(t);
+  const vault = await new ProviderLocalVault(directory).unlock(passphrase);
+  const result = await vault.put(identityCredential());
+  assert.equal(result.id, 'openai-user-account-01');
+  assert.equal(Object.hasOwn(result, 'access_token'), false);
+  assert.equal(Object.hasOwn(result, 'refresh_token'), false);
+
+  const filePath = path.join(directory, 'provider-credentials.v1.json');
+  const raw = await fs.readFile(filePath, 'utf8');
+  assert.equal(raw.includes('siwc-access-token-secret-value'), false);
+  assert.equal(raw.includes('user-subject-01'), false);
+  if (process.platform !== 'win32') {
+    const dirMode = (await fs.stat(directory)).mode & 0o777;
+    const fileMode = (await fs.stat(filePath)).mode & 0o777;
+    assert.equal(dirMode & 0o077, 0);
+    assert.equal(fileMode & 0o077, 0);
+  }
+  vault.close();
+});
+
+test('PLR-VAULT-002: correct passphrase reopens vault; wrong passphrase fails closed', async t => {
+  const directory = await fixture(t);
+  const first = await new ProviderLocalVault(directory).unlock(passphrase);
+  await first.put(identityCredential());
+  first.close();
+
+  const reopened = await new ProviderLocalVault(directory).unlock(passphrase);
+  assert.equal(reopened.get('openai-user-account-01').access_token, 'siwc-access-token-secret-value');
+  reopened.close();
+
+  await assert.rejects(
+    new ProviderLocalVault(directory).unlock('wrong-local-runtime-passphrase'),
+    error => error.code === 'LOCAL_VAULT_UNLOCK_FAILED'
+  );
+});
+
+test('PLR-VAULT-003: listing is metadata-only and account ids are isolated', async t => {
+  const directory = await fixture(t);
+  const vault = await new ProviderLocalVault(directory).unlock(passphrase);
+  await vault.put(identityCredential());
+  await vault.put(identityCredential({
+    id: 'google-vertex-account-02',
+    provider: 'google',
+    auth_mode: 'google_vertex_ai_adc',
+    scopes: ['https://www.googleapis.com/auth/cloud-platform'],
+    access_token: 'google-adc-access-token-secret',
+    refresh_token: 'google-adc-refresh-token-secret'
+  }));
+
+  const listed = vault.list();
+  assert.equal(listed.length, 2);
+  assert.equal(JSON.stringify(listed).includes('secret'), false);
+  assert.equal(vault.get('missing-account'), null);
+  assert.equal(vault.get('google-vertex-account-02').provider, 'google');
+  assert.equal(vault.get('openai-user-account-01').provider, 'openai');
+  vault.close();
+});
+
+test('PLR-VAULT-004: rejects unsupported auth, API-key substitution and malformed scopes', async t => {
+  const directory = await fixture(t);
+  const vault = await new ProviderLocalVault(directory).unlock(passphrase);
+  await assert.rejects(vault.put(identityCredential({ auth_mode: 'claude_ai_subscription_cookie' })),
+    error => error.code === 'LOCAL_AUTH_MODE_UNSUPPORTED');
+  await assert.rejects(vault.put({ ...identityCredential(), api_key: 'sk-do-not-accept' }),
+    error => error.code === 'LOCAL_CREDENTIAL_FIELD_UNSUPPORTED');
+  await assert.rejects(vault.put(identityCredential({ scopes: ['openid', 'unknown.scope'] })),
+    error => error.code === 'SIWC_SCOPE_UNSUPPORTED');
+  await assert.rejects(vault.put(identityCredential({
+    scopes: ['openid', 'chatgpt.tokens.use.direct', 'resource.invoke']
+  })), error => error.code === 'SIWC_PLAN_SCOPES_INCOMPLETE');
+  await assert.rejects(vault.put(identityCredential({
+    scopes: ['openid', 'chatgpt.tokens.use.direct', 'resource.invoke', 'offline_access']
+  })), error => error.code === 'SIWC_REFRESH_TOKEN_REQUIRED');
+  assert.equal(vault.list().length, 0);
+  vault.close();
+});
+
+test('PLR-VAULT-005: authenticated encryption detects ciphertext tampering', async t => {
+  const directory = await fixture(t);
+  const vault = await new ProviderLocalVault(directory).unlock(passphrase);
+  await vault.put(identityCredential());
+  vault.close();
+
+  const filePath = path.join(directory, 'provider-credentials.v1.json');
+  const envelope = JSON.parse(await fs.readFile(filePath, 'utf8'));
+  envelope.ciphertext = (envelope.ciphertext[0] === 'A' ? 'B' : 'A') + envelope.ciphertext.slice(1);
+  await fs.writeFile(filePath, JSON.stringify(envelope), { mode: 0o600 });
+  await assert.rejects(new ProviderLocalVault(directory).unlock(passphrase));
+});
+
+test('PLR-VAULT-006: refuses symlink vault files and symlink vault directories', async t => {
+  const parent = await fixture(t);
+  const outside = path.join(parent, 'outside');
+  await fs.mkdir(outside, { mode: 0o700 });
+  const victim = path.join(outside, 'victim.json');
+  await fs.writeFile(victim, '{}', { mode: 0o600 });
+  const linkedDirectory = path.join(parent, 'linked-directory');
+  await fs.symlink(outside, linkedDirectory, 'dir');
+  await assert.rejects(new ProviderLocalVault(linkedDirectory).unlock(passphrase),
+    error => error.code === 'LOCAL_VAULT_DIRECTORY_UNSAFE');
+
+  const directory = path.join(parent, 'normal');
+  await fs.mkdir(directory, { mode: 0o700 });
+  await fs.symlink(victim, path.join(directory, 'provider-credentials.v1.json'));
+  await assert.rejects(new ProviderLocalVault(directory).unlock(passphrase),
+    error => error.code === 'LOCAL_VAULT_FILE_UNSAFE');
+});
+
+test('PLR-VAULT-007: expiry, delete and locked-state behavior are enforced', async t => {
+  const directory = await fixture(t);
+  const vault = await new ProviderLocalVault(directory).unlock(passphrase);
+  await vault.put(identityCredential({ expires_at: '2000-01-01T00:00:00.000Z' }));
+  assert.throws(() => vault.get('openai-user-account-01'),
+    error => error.code === 'LOCAL_CREDENTIAL_EXPIRED');
+  assert.equal(await vault.delete('openai-user-account-01'), true);
+  assert.equal(await vault.delete('openai-user-account-01'), false);
+  assert.equal(vault.list().length, 0);
+  vault.close();
+  assert.throws(() => vault.list(), error => error.code === 'LOCAL_VAULT_LOCKED');
+});
+
+
+test('PLR-VAULT-008: failed atomic writes roll back in-memory create and delete mutations', async t => {
+  const directory = await fixture(t);
+  const vault = await new ProviderLocalVault(directory).unlock(passphrase);
+  const originalRename = fs.rename;
+  try {
+    fs.rename = async () => { throw new Error('injected atomic rename failure'); };
+    await assert.rejects(vault.put(identityCredential()), /injected atomic rename failure/);
+    assert.equal(vault.list().length, 0, 'failed create must not leave an in-memory credential');
+  } finally {
+    fs.rename = originalRename;
+  }
+
+  await vault.put(identityCredential());
+  try {
+    fs.rename = async () => { throw new Error('injected atomic rename failure'); };
+    await assert.rejects(vault.delete('openai-user-account-01'), /injected atomic rename failure/);
+    assert.equal(vault.list().length, 1, 'failed delete must restore the prior in-memory credential');
+    assert.equal(vault.get('openai-user-account-01').access_token, 'siwc-access-token-secret-value');
+  } finally {
+    fs.rename = originalRename;
+  }
+  vault.close();
+});

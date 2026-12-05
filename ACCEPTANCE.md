@@ -2308,3 +2308,27 @@ This snapshot supersedes the earlier `2766aa5...` verification snapshot for the 
 ### Subsequent documentation-head validation — 2026-12-06
 
 The later PR #721 documentation head `e1515a4e714ba898260076ecbe909677a297a5ce` was also checked by [Actions Run 47579591146](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47579591146), overall SUCCESS: L1 915/915 PASS; L2 NOT REQUIRED; L3 PASS; L4 SKIPPED; installation freeze SUCCESS. This supersedes the earlier statement that the docs-only head had not received a separate run. The changes from tested code/test SHA `527f368...` to this documentation head did not alter `worker.js`, frontend or tests.
+
+
+## Provider Local Runtime vault foundation — 2026-12-06
+
+**Status: implementation present; validation pending; overall Local Runtime and G0 remain OPEN.**
+
+Branch: `feat/provider-local-runtime-vault-20261206` (stacked on PR #721 branch `feat/provider-g0-gateway-guard-20261206`). Scope is intentionally limited to a local encrypted credential vault; it does not yet execute SIWC or Vertex AI requests.
+
+- Code: `provider-local-runtime/vault.cjs` — scrypt-derived in-memory key, AES-256-GCM authenticated encryption, local private directory/file handling, symlink and unsafe-file rejection, atomic persistence, metadata-only listing, expiry and delete semantics, explicit SIWC/Vertex ADC record allowlist.
+- Tests: `tests/provider-local-runtime-vault.test.cjs`, PLR-VAULT-001..008, including injected atomic-write failure rollback and symlink-parent path rejection. Added test file is included by the existing `node --test tests/*.test.cjs` script; Actions impact selection must still be checked on the exact branch SHA.
+- Security limits: JavaScript strings cannot be reliably zeroized; `close()` drops references and clears key buffers but does not claim guaranteed process-memory erasure. No HTTP endpoint exposes secret retrieval.
+- NOT IMPLEMENTED: SIWC OIDC/PKCE/token verification/refresh/revoke, Google ADC discovery/refresh, provider transports, runtime control plane/pairing, cloud task bridge, supervision/updates, device E2E and real provider calls.
+- No Worker/KV/DO changes, no API-key cloud storage changes, no new dependencies, no production deployment or main merge. Tests/Actions have not yet been run for this branch; do not mark PASS until exact-SHA evidence is inspected.
+
+- Follow-up commits: `4a11e1029c32dc8f1f68892e2b908af504becc23` (symlink-parent hardening) and `c113c5d8e9de71d94c7f2463087eb9e9f30bafcf` (atomic-write rollback regression). These changes require a new exact-head Actions run; the earlier 922/922 evidence applies only to SHA `41e7cdb136dd7b74cb8ed2518e61cf0e57fe01c6`.
+
+
+## Exact-head validation — 2026-12-06
+
+- Validated PR head SHA: `9c089b1fa6939b43254ea562b00a77001c757925`.
+- `test-project` Run [47581851433](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47581851433): L1 **923/923 PASS**, 0 failures, 0 skipped; PLR-VAULT-001..008 all passed. L2 **NOT REQUIRED**. Installation-freeze status job SUCCESS.
+- L3 **PASS**: GitHub branch/PR lifecycle E2E and Workbench merge transaction E2E passed. Logs confirmed disposable branches and PR #967 were closed/cleaned, merge transaction history and two-parent commit were correct, non-fast-forward CAS conflict preserved the competing commit, and `main` SHA remained unchanged.
+- L4 **SKIPPED**: no browser/device matrix or isolated Preview was selected for this module-only change.
+- This is vault unit/contract and repository GitHub lifecycle evidence. It does not prove a running Local Runtime, real SIWC/Vertex authentication, real provider requests, Cloudflare Runtime, or device acceptance. PR #953 remains Draft; no main merge or production deployment.
