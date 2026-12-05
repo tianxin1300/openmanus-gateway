@@ -74,3 +74,11 @@ test('EGRESS-020: Cloudflare diagnostic preserves precise authorization failure 
   assert.doesNotMatch(workflow, /READ_PERMISSION_MISSING/);
   assert.doesNotMatch(workflow, /method\s*=\s*["'](?:POST|PUT|PATCH|DELETE)["']/i);
 });
+
+test('EGRESS-021: Cloudflare feature-disabled and missing API-route responses are classified distinctly from missing permissions', () => {
+  assert.match(workflow, /FEATURE_NOT_ENABLED/);
+  assert.match(workflow, /API_ROUTE_UNAVAILABLE/);
+  assert.match(workflow, /"1101"/);
+  assert.match(workflow, /"10404"/);
+  assert.match(workflow, /FORBIDDEN_UNCLASSIFIED/);
+});
