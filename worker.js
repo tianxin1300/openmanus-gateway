@@ -4045,6 +4045,8 @@ async function providerAccountsEndpoint(request, env, url) {
     if (["user_id", "owner_id", "tenant_id", "account_id", "provider_account_id", "credential_ref"].some(k => Object.prototype.hasOwnProperty.call(body, k))) return json({ ok: false, code: "IDENTITY_FIELDS_FORBIDDEN", msg: "账户归属和引用由服务端生成，不能由请求指定" }, 400);
     const provider = String(body.provider || "").trim().toLowerCase();
     if (body.auth_mode === "openai_chatgpt_siwc") return json({ ok: false, code: "AUTH_MODE_REQUIRES_USER_CONTROLLED_RUNTIME", msg: "ChatGPT SIWC 不能存入云端 ProviderAccount 凭据库；必须由用户控制的本地或自托管 Runtime 按官方流程持有令牌" }, 400);
+    if (provider === "google" && body.auth_mode === "google_gemini_cli_oauth") return json({ ok: false, code: "PROVIDER_TERMS_PROHIBIT_THIRD_PARTY_OAUTH", msg: "Google Gemini CLI 的 Google 账号 OAuth 仅用于 Gemini Code Assist；Google 条款禁止第三方工具/服务复用该 OAuth 访问后端服务。请使用官方 Gemini API Key，或独立配置 Vertex AI 授权" }, 403);
+    if (provider === "google" && body.auth_mode === "google_vertex_ai_adc") return json({ ok: false, code: "AUTH_MODE_REQUIRES_USER_CONTROLLED_RUNTIME", msg: "用户 ADC 凭据必须由用户控制的 Local Runtime 持有；尚未实现云端 Vertex AI 授权适配器" }, 400);
     if (provider === "meta" && body.auth_mode === "meta_model_api") return json({ ok: false, code: "PROVIDER_TERMS_REQUIRE_WRITTEN_AUTHORIZATION", msg: "Meta Model API 条款限制通过模型聚合器/API Gateway/代理提供服务；取得 Meta 明确书面授权前，不接受该账户或 API Key" }, 403);
     if (body.auth_mode !== undefined && body.auth_mode !== "api_key") return json({ ok: false, code: "AUTH_MODE_NOT_IMPLEMENTED", msg: "该 Provider 的此认证方式尚未实现；请勿将其视为已连接账户" }, 400);
     const apiKey = typeof body.api_key === "string" ? body.api_key.trim() : "";
@@ -4131,9 +4133,10 @@ const PROVIDER_AUTH_CAPABILITIES = Object.freeze({
     meta_model_api: { status: "official_api_documented_written_authorization_required_for_aggregator", model: "Muse Spark and designated Meta Models", account: "Meta Account or Managed Account", api_key: "official Meta Model API key", key_sharing: "prohibited_without_prior_written_permission", aggregator_or_gateway: "resale or providing access through a model aggregator/API gateway/proxy is prohibited unless Meta expressly authorizes it in writing", enabled_in_gateway: false, note: "Do not accept Meta Model API keys into the shared ProviderAccount/Gateway until written Meta authorization explicitly covers the aggregator/gateway use" }
   },
   google: {
-    api_key: { status: "implemented", principal: "user-owned Gemini API key" },
-    gemini_api_oauth: { status: "official_documented_not_implemented", protocol: "OAuth 2.0 authorization code with offline refresh", principal: "Google user plus Google Cloud project", note: "Not a Google AI Studio consumer subscription entitlement" },
-    vertex_ai_adc: { status: "official_documented_not_implemented", principal: "Google Cloud IAM user or service account", note: "Separate Vertex AI API surface and billing/project permissions" }
+    api_key: { status: "implemented", principal: "user-owned Gemini Developer API key" },
+    gemini_developer_api_oauth: { status: "not_available_for_general_api", note: "Google Gemini Developer API authentication is documented with API keys; do not infer a third-party user OAuth grant from Gemini CLI Google-account sign-in" },
+    gemini_cli_google_account_login: { status: "prohibited_for_third_party_apps", product: "Gemini Code Assist via Gemini CLI", entitlement: "Google Account including eligible Google AI Pro/Ultra and Code Assist plans", credential_handling: "Gemini CLI local cache only", third_party_agent_access: "prohibited by applicable Gemini CLI terms; no token reuse or intermediation" },
+    vertex_ai_adc: { status: "official_documented_not_implemented", principal: "Google Cloud IAM user ADC or service account", runtime: "user-controlled local runtime for user ADC; service-account/workload identity is a separate cloud principal", billing: "user's Google Cloud project; separate Vertex AI API and billing; not Google AI Pro/Ultra consumer subscription quota" }
   },
   openrouter: { api_key: { status: "implemented" }, official_account_oauth: { status: "not_verified_disabled" } },
   groq: { api_key: { status: "implemented" }, official_account_oauth: { status: "not_verified_disabled" } },
