@@ -57,7 +57,7 @@ test('PACC-UI-006: local grant expiry is explicit and rotation clears prior veri
   assert.match(source, /\/rotate/);
   assert.match(source, /新 API Key/);
   assert.match(source, /rotateInput\.value = ""/);
-  assert.match(source, /旧模型授权已清除/);
+  assert.match(source, /密钥轮换并重新验证成功/);
 });
 
 
