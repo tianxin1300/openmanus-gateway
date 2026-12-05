@@ -2429,3 +2429,15 @@ Connection-time DNS rebinding and Gateway/VPC egress enforcement still require e
 - No Build/deploy workflow, dependency/browser installation, Preview, production operation or Cloudflare resource mutation was performed.
 
 **Workbench hard-constraint item 3 remains OPEN.** Keep PR #399 Draft and unmerged. Next: continue auditing all side-effecting tool entry points and the exact task/repo/ref/path binding; separately obtain authorized evidence for actual isolated EGRESS runtime/DNS policy without overriding the freeze or creating real Cloudflare resources.
+
+
+## 2026-12-05 13:32 +08 — EGRESS request-method and credential-header restrictions
+
+- Extended the shared `rpEgressFetch` policy after the URL-boundary fix: arbitrary user-supplied URL reads now permit GET only, reject any request body, and reject caller-supplied `Authorization`, `Proxy-Authorization`, `Cookie`, `Cookie2`, `X-API-Key` and `X-Auth-Token` headers before invoking the VPC binding.
+- EGRESS-012 now covers unsafe URL targets, POST/body attempts, and authorization/cookie header attempts; all must result in zero EGRESS calls. Existing manual-redirect and no-global-fetch fallback protections remain.
+- Exact code/test SHA: `2c603797872dce6e98ec92b399cb8acd75cd6540`.
+- L1 [Run 47484252437](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47484252437): **987/987 PASS, 0 failed, 0 skipped**. L2: `NOT_REQUIRED` by impact analysis. L3/L4: `SKIPPED`, not PASS.
+- Cloudflare read-only diagnosis [Run 47483775590](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47483775590) continues to establish that the diagnostic token can read all seven inspected APIs (HTTP 200). It does not establish configured egress: Worker has no EGRESS VPC binding and the inspected Gateway/network/route/service inventories are empty.
+- This closes a local outbound-adapter method/body/credential-header bypass class only. It does not resolve connection-time DNS rebinding, create or prove Gateway/VPC enforcement, or close isolated Worker runtime L3. Screenshot execution remains fail-closed.
+
+**Workbench hard-constraint item 3 remains OPEN.** No deployment, Cloudflare mutation, dependency/browser installation or production operation occurred. Keep PR #399 Draft and unmerged.
