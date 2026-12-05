@@ -2222,7 +2222,7 @@ test('codeLLM: a model timeout is cut at 60 seconds and advances to the next exi
   const start = workerSource.indexOf('async function codeLLM(');
   const end = workerSource.indexOf('// GitHub 读写：', start);
   assert.ok(start >= 0 && end > start, 'codeLLM source must exist');
-  const source = extract(workerSource, 'const MODEL_PROVIDER_HOSTS =', '\nasync function getGroqModel(') + '\n' + workerSource.slice(start, end);
+  const source = extract(workerSource, 'const MODEL_PROVIDER_HOSTS =', '\nasync function getGroqModel(') + '\n' + extract(workerSource, 'async function modelProviderFetch(', '\nasync function getGroqModel(') + '\n' + workerSource.slice(start, end);
   const calls = [], timeouts = [];
   const sandbox = {
     URL,
@@ -2257,7 +2257,7 @@ test('codeLLM: a model timeout is cut at 60 seconds and advances to the next exi
 test('codeLLM: exhausted model pool ends after one pass without retrying candidates', async () => {
   const start = workerSource.indexOf('async function codeLLM(');
   const end = workerSource.indexOf('// GitHub 读写：', start);
-  const source = extract(workerSource, 'const MODEL_PROVIDER_HOSTS =', '\nasync function getGroqModel(') + '\n' + workerSource.slice(start, end);
+  const source = extract(workerSource, 'const MODEL_PROVIDER_HOSTS =', '\nasync function getGroqModel(') + '\n' + extract(workerSource, 'async function modelProviderFetch(', '\nasync function getGroqModel(') + '\n' + workerSource.slice(start, end);
   const calls = [];
   const sandbox = {
     URL,
