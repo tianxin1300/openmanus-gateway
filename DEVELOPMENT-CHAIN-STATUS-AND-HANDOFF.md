@@ -254,3 +254,13 @@ Added `PROVIDER-AUTH-CAPABILITY-MATRIX.md` and a runtime `auth_capabilities` dis
 Important next implementation boundary: Google Gemini Developer API has a documented OAuth authorization-code user flow and is the first verified candidate for a Provider-specific OAuth adapter; it requires Google Cloud project/API enablement, OAuth consent/client configuration, project permission/quota/billing, offline refresh and secure token lifecycle. The official quickstart is testing-oriented; production must follow Google's standard web-server OAuth guidance. OpenAI API WIF and Anthropic WIF are service-account/workload identities, not general consumer-account OAuth. Anthropic Claude.ai subscription credentials/session tokens must not be collected or intermediated by a third-party app. Other providers remain API-Key-only until their official methods are verified.
 
 Evidence: code/test SHA `a91bd9277a8f04a7ce0c15516805d693bca74cd1`; Run [47570846792](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47570846792): L1 905/905 PASS, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED. OAuth adapters and real Provider acceptance remain OPEN. PR #721 remains Draft; no merge/deploy/real Cloudflare mutation.
+
+
+## 2026-12-06 — OpenAI SIWC boundary correction in progress
+
+- Current integration branch: `feat/provider-g0-gateway-guard-20261206` (PR #721 head is being advanced; no merge to main).
+- OpenAI SIWC is now explicitly distinguished from API Platform OAuth/API Key: identity-only scopes and optional ChatGPT Plan Usage scopes are separate.
+- Remote Worker KV/DO token persistence and shared cloud execution are disallowed for SIWC Plan Usage. A server-side create guard rejects `openai_chatgpt_siwc` before writes; API Key remains parallel.
+- PACC-G0-052/053 are added; current Actions evidence must be refreshed against the final commit SHA before marking these tests passed.
+- SIWC OAuth/local runtime is still not implemented: PKCE/callback, OIDC validation, dynamic client registration, stable host ID, local token storage, refresh/revoke, Responses API transport and user-controlled runtime bridge remain OPEN.
+- The open-source/local guide does not authorize paid or remotely hosted Plan Usage automatically; applicable OpenAI approval/eligibility is a prerequisite.
