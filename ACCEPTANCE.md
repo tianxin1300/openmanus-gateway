@@ -2015,7 +2015,7 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - **状态：** COGNITION_SYNCED / IMPLEMENTATION_NOT_STARTED（本条只定义产品和验收边界；代码状态须按当前 SHA 另行核实）。
 - **产品定义：** 用户绑定自己有权使用的不同品牌 AI 平台账户，聚合体在用户授权、Provider 条款和账户额度边界内调度不同品牌模型/Agent/Runtime，完成规划、执行、交接、互审、纠错和交付。多模型 API 路由不是账户接入的替代品，也不是多 Agent 团队协作的验收证据。
 - **统一对象：** Provider、ProviderAccount、AuthGrant、CredentialRef、Model、Agent、Runtime；账户归属由服务端认证身份确定，客户端 user_id/account_id 不具备身份效力。
-- **授权边界：** 分别支持并验证供应商正式提供的 OAuth/API、API Key、官方 CLI/订阅认证及本地 Runtime；网页订阅不自动等于 API 权限。禁止抓取 Cookie/网页会话、密码复用和绕过访问控制。秘密只存受控凭据系统，事件只记录非秘密引用。
+- **授权边界：** 分别支持并验证供应商正式提供的 OAuth/API、API Key、官方 CLI/订阅认证及本地 Runtime；网页订阅不自动等于 API 权限。禁止抓取 Cookie/网页会话、密码复用和绕过访问控制。秘密只存受控凭据系统，事件只记录非秘密引用。加密密钥缺失、密文损坏、密钥版本未知或解密失败必须 fail-closed，验证不存在明文 fallback；不得直接复用 Feishu fsUSeal() 的可选加密实现。
 - **路由边界：** 每次模型调用绑定当前用户/tenant 有效的账户和授权；只允许在同一授权主体、策略允许的账户集合内回退；额度不足、撤销、过期、scope 收缩和 Provider 故障必须显式记录，不得静默跨用户/跨租户借用账户。
 - **协作验收：** 至少两个不同品牌 ProviderAccount 上的 Planner/Executor/Reviewer 角色完成真实或受控 Runtime 的分工、handoff、互审、冲突处理和交付；共享上下文按任务与资源 scope 裁剪，不转发私有会话历史或秘密。
 - **安全测试：** 正常绑定/解绑、多账户选择、无授权调用、伪造账户归属、跨用户/租户访问、撤销后调用、刷新失败、额度耗尽、fallback 绕过、账户信息泄露和审计秘密扫描。
