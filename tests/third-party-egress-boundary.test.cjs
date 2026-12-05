@@ -185,11 +185,11 @@ test('EGRESS-018: actual Worker route uses EGRESS and rejects private redirect h
 
 
 test('EGRESS-019: public allowlisted HTTPS/443 target passes DNS and emits an allow decision', async () => {
-  const helper = sliceBetween('function rpEgressAudit(', '\\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const helper = sliceBetween('function rpEgressAudit(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
   const logs = [];
   const sandbox = { Object, Error, URL, String, Array, Set, rpPrivate: host => host === '127.0.0.1',
     console: { log: line => logs.push(JSON.parse(line)) } };
-  vm.runInNewContext(helper + '\\nglobalThis.invoke = rpEgressFetch;', sandbox);
+  vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
   let requests = 0;
   const env = { EGRESS_ALLOWED_DOMAINS: "example.com", EGRESS: {
     resolve: async host => { assert.equal(host, "www.example.com"); return ["93.184.216.34"]; },
@@ -202,11 +202,11 @@ test('EGRESS-019: public allowlisted HTTPS/443 target passes DNS and emits an al
 });
 
 test('EGRESS-020: private DNS answer is blocked before transport and emits a deny decision', async () => {
-  const helper = sliceBetween('function rpEgressAudit(', '\\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const helper = sliceBetween('function rpEgressAudit(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
   const logs = [];
   const sandbox = { Object, Error, URL, String, Array, Set, rpPrivate: host => host === "127.0.0.1" || String(host).startsWith("10."),
     console: { log: line => logs.push(JSON.parse(line)) } };
-  vm.runInNewContext(helper + '\\nglobalThis.invoke = rpEgressFetch;', sandbox);
+  vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
   let requests = 0;
   const env = { EGRESS_ALLOWED_DOMAINS: "example.com", EGRESS: {
     resolve: async () => ["10.0.0.7"],
@@ -219,11 +219,11 @@ test('EGRESS-020: private DNS answer is blocked before transport and emits a den
 });
 
 test('EGRESS-021: redirect to private DNS hostname is rejected before the next hop', async () => {
-  const helper = sliceBetween('function rpEgressAudit(', '\\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const helper = sliceBetween('function rpEgressAudit(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
   const logs = [];
   const sandbox = { Object, Error, URL, String, Array, Set, rpPrivate: host => host === "127.0.0.1" || String(host).startsWith("10."),
     console: { log: line => logs.push(JSON.parse(line)) } };
-  vm.runInNewContext(helper + '\\nglobalThis.invoke = rpEgressFetch;', sandbox);
+  vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
   let requests = 0;
   const env = { EGRESS_ALLOWED_DOMAINS: "example.com", EGRESS: {
     resolve: async host => host === "admin.example.com" ? ["10.0.0.7"] : ["93.184.216.34"],
