@@ -267,3 +267,21 @@ Evidence: code/test SHA `a91bd9277a8f04a7ce0c15516805d693bca74cd1`; Run [4757084
 
 
 - Settings copy now explicitly identifies OpenAI SIWC and its local-runtime Plan Usage boundary; PACC-UI-009 added. The first UI copy update exposed one stale PACC-UI-001 text assertion; it was corrected in commit `529e9cd314c57b957e49cdfdd11bbfbf151aba9d`. The follow-up exact-SHA Actions run is required before recording the UI disclosure test as passed.
+
+
+## Meta AI and Meta Model API — separate account and API boundary (2026-12-06)
+
+Meta AI must be included in the brand coverage, but **Meta AI consumer sign-in is not the same thing as Meta Model API access**.
+
+- **Consumer Meta AI:** the official Meta AI product is accessed with an existing Meta Account across meta.ai and Meta apps. Meta's public product documentation does not establish a third-party OAuth grant that lets an external agent use the consumer's Meta AI entitlement, history, or app session. Facebook Login is not proof of such permission. Do not collect Meta passwords, scrape cookies, reuse browser sessions, or claim consumer-account model access.
+- **Meta Model API:** Meta has an official developer API for designated Meta models (including Muse Spark). Its signup/login may use a Meta Account or Managed Account, then requires billing setup and a Meta Model API key. This is a separate developer product, not the consumer Meta AI subscription/login path.
+- **Aggregator restriction:** Meta Model API Terms prohibit sharing/selling/transferring API keys without prior written permission and prohibit reselling or providing the Services/keys through a model aggregator, API gateway, proxy or similar offering unless Meta expressly authorizes it in writing. Therefore 聚合体 must keep Meta Model API disabled in its shared ProviderAccount/Model Gateway until written Meta authorization explicitly covers the aggregator/gateway model.
+- **Agent safety:** Meta's AUP also restricts agentic/automated systems that evade human oversight or coordinate systems to evade safeguards. Any future approved integration must retain explicit user authorization, accountability and human oversight.
+- **Current status:** Meta AI consumer account access through 聚合体 is not implemented and no public third-party model OAuth was verified; Meta Model API is officially documented but gated on written aggregator authorization. No Meta credentials are accepted by the current Gateway.
+
+Official sources:
+- [Meta AI official product and access FAQ](https://ai.meta.com/meta-ai/assistant/)
+- [Meta Model API developer help center](https://dev.meta.ai/help)
+- [Meta Model API signup and account requirements](https://dev.meta.ai/help/accounts-and-login/sign-up)
+- [Meta Model API Terms of Service](https://dev.meta.ai/legal/terms-of-service)
+- [Meta Model API Acceptable Use Policy](https://dev.meta.ai/legal/acceptable-use-policy)
