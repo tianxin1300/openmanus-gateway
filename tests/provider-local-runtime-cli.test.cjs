@@ -40,6 +40,7 @@ test('PLR-CLI-001: parser supports only explicit local runtime commands and reje
   assert.throws(() => parseArgs(['responses', '--account', 'account-1']), error => error.code === 'CLI_ACCOUNT_AND_MODEL_REQUIRED');
   assert.throws(() => parseArgs(['accounts', '--passphrase', 'secret']), error => error.code === 'CLI_FLAG_UNSUPPORTED');
   assert.throws(() => parseArgs(['models', '--plan-usage', '--account', 'a']), error => error.code === 'CLI_FLAG_NOT_ALLOWED');
+  assert.throws(() => parseArgs(['models', '--account', 'a', '--model', 'ignored']), error => error.code === 'CLI_FLAG_NOT_ALLOWED');
 });
 
 test('PLR-CLI-002: init creates a local encrypted vault and accounts lists metadata only', async t => {
