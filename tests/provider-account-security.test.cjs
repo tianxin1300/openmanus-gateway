@@ -1020,3 +1020,29 @@ test('PACC-G0-047: chat success cannot resurrect capability state after a queued
   assert.equal(objects.size,1);
   assert.equal(KV.values.has(api.providerCredentialStorageKey('user-a',id)),false);
 });
+
+test('PACC-G0-048: capability audit failure rolls back chat capability before returning failure', async () => {
+  const api=load(),KV=makeKv(),env=envFor(KV);
+  attachMutationCoordinator(api,env);
+  const created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
+  const id=created.body.account.account_id;
+  assert.equal((await api.providerAccountMutationDispatch(env,'user-a',id,'verify')).ok,true);
+  let auditWrites=0;
+  KV.fail.put=key=>key.startsWith('provider-audit:')&&++auditWrites===2;
+  const result=await api.providerAccountMutationDispatch(env,'user-a',id,'record_chat_success',{task_id:'audit-rollback',agent_id:'executor',model:'gpt-test'});
+  assert.equal(result.ok,false);
+  assert.equal(result.status,503);
+  assert.equal(result.code,'CAPABILITY_AUDIT_PERSIST_FAILED');
+  const record=JSON.parse(KV.values.get(api.providerAccountPrefix('user-a')+id));
+  assert.deepEqual(Array.from(record.verified_capabilities),['models:list']);
+  assert.deepEqual(Array.from(record.auth_grant.allowed_operations),['models:list']);
+});
+
+test('PACC-G0-049: chat capability metadata is written only through the lifecycle mutation dispatcher', () => {
+  const start=worker.indexOf('async function providerAccountChat');
+  const end=worker.indexOf('async function providerAuditList',start);
+  assert.ok(start>=0&&end>start,'Provider chat helper boundaries exist');
+  const chat=worker.slice(start,end);
+  assert.match(chat,/providerAccountMutationDispatch\(env,user,id,"record_chat_success"/);
+  assert.doesNotMatch(chat,/KV\.put\(providerAccountPrefix\(user\)\+id/);
+});
