@@ -119,6 +119,7 @@ function publicCredential(record) {
     ext_agent_host_id: record.ext_agent_host_id || null,
     issuer: record.issuer || null,
     token_type: record.token_type || null,
+    status: record.status || 'connected',
     scopes: [...record.scopes],
     expires_at: record.expires_at,
     created_at: record.created_at,
@@ -288,7 +289,8 @@ class ProviderLocalVault {
     this.document.credentials[record.id] = {
       ...record,
       created_at: previous ? previous.created_at : now,
-      updated_at: now
+      updated_at: now,
+      status: 'connected'
     };
     if (Object.keys(this.document.credentials).length > MAX_CREDENTIALS) {
       if (previous) this.document.credentials[record.id] = previous;
@@ -308,6 +310,7 @@ class ProviderLocalVault {
     this.assertUnlocked();
     const record = this.document.credentials[String(id)];
     if (!record) return null;
+    if (record.status === 'reauth_required' && !options.allowDisconnected) throw fail('LOCAL_CREDENTIAL_REAUTH_REQUIRED');
     if (!options.allowExpired && record.expires_at && Date.parse(record.expires_at) <= Date.now()) throw fail('LOCAL_CREDENTIAL_EXPIRED');
     return { ...record, scopes: [...record.scopes] };
   }
@@ -315,6 +318,23 @@ class ProviderLocalVault {
   list() {
     this.assertUnlocked();
     return Object.values(this.document.credentials).map(publicCredential);
+  }
+
+  async clearTokens(id) {
+    this.assertUnlocked();
+    const key = String(id);
+    const record = this.document.credentials[key];
+    if (!record) return null;
+    const previous = { ...record, scopes: [...record.scopes] };
+    record.access_token = null;
+    record.refresh_token = null;
+    record.id_token = null;
+    record.expires_at = null;
+    record.status = 'reauth_required';
+    record.updated_at = new Date().toISOString();
+    try { await this.persist(); }
+    catch (error) { this.document.credentials[key] = previous; throw error; }
+    return publicCredential(record);
   }
 
   async delete(id) {
