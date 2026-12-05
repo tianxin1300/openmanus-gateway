@@ -505,3 +505,8 @@ Official sources:
 - [Meta Model API signup and account requirements](https://dev.meta.ai/help/accounts-and-login/sign-up)
 - [Meta Model API Terms of Service](https://dev.meta.ai/legal/terms-of-service)
 - [Meta Model API Acceptable Use Policy](https://dev.meta.ai/legal/acceptable-use-policy)
+
+
+### Google Gemini OAuth correction — 2026-12-06
+
+An earlier capability-matrix statement that Google Gemini Developer API has a documented third-party OAuth authorization-code flow was incorrect: the cited "Gemini OAuth" page belonged to Gemini cryptocurrency exchange, not Google Gemini AI. Google Gemini Developer API's official quickstart uses an AI Studio API key. Google-account sign-in in Gemini CLI is for Gemini Code Assist (including eligible Google AI Pro/Ultra plans), and Google's Gemini CLI terms explicitly prohibit third-party tools/services from directly accessing the Gemini Code Assist backend through Gemini CLI OAuth. Never collect, copy, refresh, proxy or reuse those tokens in 聚合体. Vertex AI ADC is a separate Google Cloud API surface; user ADC must remain in a user-controlled Local Runtime and uses the user's GCP project/IAM/billing, not consumer Google AI subscription quota. PR #721 now fails closed for Gemini CLI OAuth and unimplemented Vertex ADC.
