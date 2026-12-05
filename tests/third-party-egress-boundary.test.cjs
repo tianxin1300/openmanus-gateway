@@ -150,6 +150,7 @@ test('EGRESS-018: actual Worker route uses EGRESS and rejects private redirect h
   try {
     const redirectResponse = await worker.fetch(request('https://public.example.com/redirect'), {
       KV: kv,
+      EGRESS_ALLOWED_DOMAINS: "public.example.com",
       EGRESS: { resolve: async () => ["93.184.216.34"], fetch: async (url, init) => {
         egressCalls++;
         assert.equal(url, 'https://public.example.com/redirect');
@@ -164,6 +165,7 @@ test('EGRESS-018: actual Worker route uses EGRESS and rejects private redirect h
 
     const publicResponse = await worker.fetch(request('https://public.example.com/article'), {
       KV: kv,
+      EGRESS_ALLOWED_DOMAINS: "public.example.com",
       EGRESS: { resolve: async () => ["93.184.216.34"], fetch: async (_url, init) => {
         egressCalls++;
         assert.equal(init.redirect, 'manual');
@@ -179,6 +181,58 @@ test('EGRESS-018: actual Worker route uses EGRESS and rejects private redirect h
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+
+test('EGRESS-019: public allowlisted HTTPS/443 target passes DNS and emits an allow decision', async () => {
+  const helper = sliceBetween('function rpEgressAudit(', '\\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const logs = [];
+  const sandbox = { Object, Error, URL, String, Array, Set, rpPrivate: host => host === '127.0.0.1',
+    console: { log: line => logs.push(JSON.parse(line)) } };
+  vm.runInNewContext(helper + '\\nglobalThis.invoke = rpEgressFetch;', sandbox);
+  let requests = 0;
+  const env = { EGRESS_ALLOWED_DOMAINS: "example.com", EGRESS: {
+    resolve: async host => { assert.equal(host, "www.example.com"); return ["93.184.216.34"]; },
+    fetch: async (_url, init) => { requests++; assert.equal(init.redirect, "manual"); return "ok"; }
+  } };
+  assert.equal(await sandbox.invoke(env, "https://www.example.com:443/path", { headers: { Accept: "text/plain" } }), "ok");
+  assert.equal(requests, 1);
+  assert.equal(logs.some(x => x.check === "outbound_request" && x.decision === "allow_https_443_allowlisted_public_dns"), true);
+});
+
+test('EGRESS-020: private DNS answer is blocked before transport and emits a deny decision', async () => {
+  const helper = sliceBetween('function rpEgressAudit(', '\\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const logs = [];
+  const sandbox = { Object, Error, URL, String, Array, Set, rpPrivate: host => host === "127.0.0.1",
+    console: { log: line => logs.push(JSON.parse(line)) } };
+  vm.runInNewContext(helper + '\\nglobalThis.invoke = rpEgressFetch;', sandbox);
+  let requests = 0;
+  const env = { EGRESS_ALLOWED_DOMAINS: "example.com", EGRESS: {
+    resolve: async () => ["10.0.0.7"],
+    fetch: async () => { requests++; throw new Error("must not reach transport"); }
+  } };
+  await assert.rejects(() => sandbox.invoke(env, "https://internal.example.com/", {}), /DNS 解析命中私网/);
+  assert.equal(requests, 0);
+  assert.equal(logs.some(x => x.check === "dns_resolution" && x.decision === "deny_private_or_invalid"), true);
+});
+
+test('EGRESS-021: redirect to private DNS hostname is rejected before the next hop', async () => {
+  const helper = sliceBetween('function rpEgressAudit(', '\\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const logs = [];
+  const sandbox = { Object, Error, URL, String, Array, Set, rpPrivate: host => host === "127.0.0.1",
+    console: { log: line => logs.push(JSON.parse(line)) } };
+  vm.runInNewContext(helper + '\\nglobalThis.invoke = rpEgressFetch;', sandbox);
+  let requests = 0;
+  const env = { EGRESS_ALLOWED_DOMAINS: "example.com", EGRESS: {
+    resolve: async () => ["93.184.216.34"],
+    fetch: async () => { requests++; return { status: 302, headers: { get: () => "https://admin.example.com/private" } }; }
+  } };
+  const response = await sandbox.invoke(env, "https://www.example.com/start", { redirect: "follow" });
+  assert.equal(response.status, 302);
+  const nextHop = new URL(response.headers.get("location"));
+  await assert.rejects(() => sandbox.invoke(env, nextHop.toString(), {}), /DNS 解析命中私网/);
+  assert.equal(requests, 1);
+  assert.equal(logs.some(x => x.check === "dns_resolution" && x.decision === "deny_private_or_invalid"), true);
 });
 
 test('EGRESS-006: Baidu diagnostics never forward BAIDU_MAP_AK to Jina', () => {
@@ -227,6 +281,7 @@ test('EGRESS-010: search evidence reader uses controlled egress and rejects priv
   };
   vm.runInNewContext(adapter + '\n' + worker.slice(start, end) + '\nglobalThis.read = codeSearchReadSource;', sandbox);
   const result = await sandbox.read('https://public.example.com/redirect', {
+    EGRESS_ALLOWED_DOMAINS: "public.example.com",
     EGRESS: { resolve: async () => ["93.184.216.34"], fetch: async (_url, options) => {
       egressCalls++;
       assert.equal(options.redirect, 'manual');
