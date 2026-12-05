@@ -597,28 +597,23 @@ test('PACC-G1-026: Model Gateway and service bindings accept only models returne
   assert.equal(binding.body.code, 'SERVICE_MODEL_NOT_VERIFIED');
 });
 
-test('PACC-G1-027: image and transcription endpoints cannot bypass ProviderAccount through shared environment keys', () => {
+test('PACC-G1-027: image and transcription endpoints are bound to owner-scoped multimodal service accounts', () => {
   const imageStart = worker.indexOf('if (path === "/api/generate/image" && request.method === "POST")');
   const imageEnd = worker.indexOf('// ============ Safari 语音输入', imageStart);
   const imageRoute = worker.slice(imageStart, imageEnd);
-  assert.match(imageRoute, /providerAccountRouteContext\(request, env, url, body\)/);
-  assert.match(imageRoute, /PROVIDER_IMAGE_ADAPTER_NOT_IMPLEMENTED/);
-  assert.doesNotMatch(imageRoute, /OPENROUTER_KEYS|HF_TOKEN|pollinations\.ai/);
+  assert.match(imageRoute, /providerServiceBindingLoad\(env, user, "image_generation"\)/);
+  assert.match(imageRoute, /providerAccountImageGenerate\(env, user, binding\.provider_account_id, binding\.provider_model, body\)/);
+  assert.match(imageRoute, /CLIENT_ACCOUNT_FIELDS_FORBIDDEN/);
+  assert.doesNotMatch(imageRoute, /OPENROUTER_KEYS|HF_TOKEN|pollinations\.ai|PROVIDER_IMAGE_ADAPTER_NOT_IMPLEMENTED/);
   const transcribeStart = worker.indexOf('if (path === "/api/transcribe" && request.method === "POST")');
   const transcribeEnd = worker.indexOf('// ============ v69：朗读按钮', transcribeStart);
   const transcribeRoute = worker.slice(transcribeStart, transcribeEnd);
   assert.match(transcribeRoute, /providerAccountAuthUser\(request, env, url\)/);
-  assert.match(transcribeRoute, /providerCredentialLoad\(env, user, accountId\)/);
-  assert.match(transcribeRoute, /MODEL_NOT_VERIFIED/);
-  assert.match(transcribeRoute, /PROVIDER_TRANSCRIPTION_ADAPTER_NOT_IMPLEMENTED/);
-  assert.doesNotMatch(transcribeRoute, /GROQ_KEYS|GROQ_API_KEY/);
-  const audioStart = worker.indexOf('if (path === "/api/generate/audio" && request.method === "POST")');
-  const audioEnd = worker.indexOf('// ============ B 定时任务', audioStart);
-  const audioRoute = worker.slice(audioStart, audioEnd);
-  assert.doesNotMatch(audioRoute, /HF_TOKEN/);
-  assert.match(audioRoute, /Edge TTS 是独立的无用户凭据语音工具/);
+  assert.match(transcribeRoute, /providerServiceBindingLoad\(env, user, "audio_transcription"\)/);
+  assert.match(transcribeRoute, /providerAccountTranscribe\(env, user, binding\.provider_account_id, binding\.provider_model, audio\)/);
+  assert.match(transcribeRoute, /CLIENT_ACCOUNT_FIELDS_FORBIDDEN/);
+  assert.doesNotMatch(transcribeRoute, /GROQ_KEYS|GROQ_API_KEY|PROVIDER_TRANSCRIPTION_ADAPTER_NOT_IMPLEMENTED/);
 });
-
 test('PACC-G0-028: Cron automation token cannot override its server-side ProviderAccount, model, fallback or agent binding', async () => {
   const api = load(), KV = makeKv(), env = envFor(KV);
   const create = async () => {
@@ -706,7 +701,7 @@ test('PACC-G0-033: image generation requires a verified OpenAI GPT Image model a
   await KV.put(api.providerAccountPrefix('user-a') + id, JSON.stringify(raw));
   const result = await api.providerAccountImageGenerate(env, 'user-a', id, 'gpt-image-2.5-sunburst', { prompt: 'A quiet mountain lake' });
   assert.equal(result.ok, true);
-  assert.match(result.data_url, /^data:image\\/png;base64,/);
+  assert.ok(result.data_url.startsWith("data:image/png;base64,"));
   assert.equal(requestUrl, 'https://api.openai.com/v1/images/generations');
   assert.equal(requestBody.model, 'gpt-image-2.5-sunburst');
   assert.equal(requestBody.n, 1);

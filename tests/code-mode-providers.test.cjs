@@ -1722,13 +1722,12 @@ test('iOS Safari voice input uses MediaRecorder and requires ProviderAccount; it
   const end = workerSource.indexOf('// ============ v69：朗读按钮', start);
   const route = workerSource.slice(start, end);
   assert.match(route, /providerAccountAuthUser\(request, env, url\)/);
-  assert.match(route, /providerCredentialLoad\(env, user, accountId\)/);
-  assert.match(route, /PROVIDER_ACCOUNT_REQUIRED/);
-  assert.match(route, /PROVIDER_TRANSCRIPTION_ADAPTER_NOT_IMPLEMENTED/);
+  assert.match(route, /providerServiceBindingLoad\(env, user, "audio_transcription"\)/);
+  assert.match(route, /providerAccountTranscribe\(env, user, binding\.provider_account_id, binding\.provider_model, audio\)/);
+  assert.match(route, /AUDIO_ACCOUNT_BINDING_REQUIRED/);
   assert.match(route, /20 \* 1024 \* 1024/);
-  assert.doesNotMatch(route, /GROQ_KEYS|GROQ_API_KEY|audio\/transcriptions/);
+  assert.doesNotMatch(route, /providerCredentialLoad\(env, user, accountId\)|GROQ_KEYS|GROQ_API_KEY|PROVIDER_TRANSCRIPTION_ADAPTER_NOT_IMPLEMENTED/);
 });
-
 test('mobile composer auto-grows and app plus terminal follow the visual viewport above the soft keyboard', () => {
   assert.match(frontendSource, /interactive-widget=resizes-content/);
   assert.match(frontendSource, /--app-visual-height/);
