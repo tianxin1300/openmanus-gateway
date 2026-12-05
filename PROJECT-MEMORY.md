@@ -778,3 +778,12 @@ Connection-time DNS rebinding and Gateway/VPC egress enforcement still require e
 - No Build, dependency/browser installation, Preview, Worker deployment, production operation, or Cloudflare resource mutation occurred.
 
 **Workbench hard-constraint item 3 remains OPEN.** Local authorization and regression coverage has materially advanced, but real isolated Worker L3, connection-time DNS/Gateway egress evidence, and independent screenshot-provider fetch assurance remain outstanding. Keep PR #399 Draft and unmerged.
+
+
+## 2026-12-05 13:38 +08 — PR #399 exact L1/L2 evidence classification correction
+
+- Latest tested code/test SHA: `3f1e4051b782b2ac1a983ce18e15425fc4ded7f4`; [Run 47484568360](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47484568360) completed **987/987 PASS, 0 failed, 0 skipped**.
+- This was a controlled `workflow_dispatch` run, not a PR-event run. The job log explicitly records `fallbackReason=invalid-or-missing-base-sha`; no PR base SHA or `github.event.before` was supplied. The planner therefore selected all 55 Node test files as the complete L1 fallback and produced `L2_FILES=[]`.
+- Correct classification: the full 987-test Node suite passed; L2 was **not separately selected or executed** because this manual dispatch lacked a base SHA. Do not describe L2 as `NOT_REQUIRED by impact analysis`. The fallback still ran the complete Node suite, so no Node tests were omitted.
+- L3/L4 were SKIPPED, not PASS. No Build, Preview, Worker deployment, production operation or Cloudflare resource mutation occurred.
+- This note supersedes earlier PR #399 entries that inaccurately described this run's L2 status as NOT_REQUIRED by impact analysis. For separate L1/L2 evidence, a PR-event run with a valid base SHA is required.
