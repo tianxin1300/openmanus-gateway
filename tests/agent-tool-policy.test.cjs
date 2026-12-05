@@ -457,8 +457,10 @@ test('FSP-038: find_chat only authorizes unique exact user-named matches or expl
     FS_NOFS: 'no Feishu',
     feishuHasEnv: () => true,
     fsFindChat: async (_env, query) => query === 'Project'
-      ? { ok: true, items: [{ chat_id: 'oc_project123', name: 'Project' }, { chat_id: 'oc_project456', name: 'Project Archive' }] }
-      : { ok: true, items: [{ chat_id: 'oc_team123', name: 'Team' }, { chat_id: 'oc_team456', name: 'Team' }] }
+      ? { ok: true, has_more: false, items: [{ chat_id: 'oc_project123', name: 'Project' }, { chat_id: 'oc_project456', name: 'Project Archive' }] }
+      : query === 'Truncated'
+        ? { ok: true, has_more: true, items: [{ chat_id: 'oc_truncated123', name: 'Truncated' }] }
+        : { ok: true, has_more: false, items: [{ chat_id: 'oc_team123', name: 'Team' }, { chat_id: 'oc_team456', name: 'Team' }] }
   };
   vm.runInNewContext(worker.slice(sourceStart, sourceEnd) + '\nglobalThis.findChat = fsTFindChat;', sandbox);
   const exact = await sandbox.findChat({ env: {}, userText: 'search Project messages' }, { query: 'Project' });
@@ -469,6 +471,8 @@ test('FSP-038: find_chat only authorizes unique exact user-named matches or expl
   assert.equal(ambiguous.policyResources.every(x => x.selected === false), true);
   const selected = await sandbox.findChat({ env: {}, userText: 'oc_team456', resourceRefs: [{ kind: 'feishu_chat', token: 'oc_team456', type: 'chat_id', name: 'Team', selected: false }] }, { chat_id: 'oc_team456' });
   assert.equal(selected.policyResources[0].selected, true);
+  const truncated = await sandbox.findChat({ env: {}, userText: 'search Truncated' }, { query: 'Truncated' });
+  assert.equal(truncated.policyResources[0].selected, false);
   const invented = await sandbox.findChat({ env: {}, userText: 'search messages' }, { query: 'Project' });
   assert.equal(invented.ok, false);
 });
