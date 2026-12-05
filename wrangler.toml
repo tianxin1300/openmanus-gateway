@@ -24,12 +24,8 @@ new_sqlite_classes = ["CodeClaimDO"]
 tag = "code-runner-v1"
 new_sqlite_classes = ["CodeRunnerDO"]
 
-# EGRESS uses the account default virtual network. Account inventory was reviewed
-# read-only before this binding was authorized; TLS decryption remains pending user confirmation.
-[[vpc_networks]]
-binding = "EGRESS"
-network_id = "cf1:network"
-remote = true
+# No network binding: Worker egress is fail-closed until a dedicated policy-enforcing
+# resolver/transport is provided. Gateway DNS/HTTP rules are inactive and not security evidence.
 
 [triggers]
 crons = ["0 0 * * *"]
