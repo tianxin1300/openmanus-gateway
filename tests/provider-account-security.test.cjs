@@ -67,6 +67,17 @@ const envFor = (KV, extra = {}) => ({
   PROVIDER_CREDENTIAL_KEYRING: JSON.stringify({ k1: keyA }),
   ...extra
 });
+function attachMutationCoordinator(api,env) {
+  const objects=new Map();
+  env.PROVIDER_ACCOUNT_MUTATIONS={
+    idFromName:name=>name,
+    get:id=>({fetch:async(url,init)=>{
+      if(!objects.has(id))objects.set(id,new api.ProviderAccountMutationDO({},env));
+      return objects.get(id).fetch(new Request(url,init));
+    }})
+  };
+  return objects;
+}
 const req = (path, method, token, body) => new Request('https://worker.test' + path, {
   method,
   headers: { ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
@@ -148,6 +159,7 @@ test('PACC-G0-005: Bearer authentication is mandatory; URL and body tokens canno
 
 test('PACC-G0-006: account listing and deletion are scoped to the authenticated user', async () => {
   const api = load(), KV = makeKv(), env = envFor(KV);
+  attachMutationCoordinator(api,env);
   const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'anthropic', api_key: 'sk-ant-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
   assert.equal(created.status, 201);
   const id = created.body.account.account_id;
@@ -193,6 +205,7 @@ test('PACC-G0-009: storage read/list failures fail closed rather than returning 
 
 test('PACC-G0-010: failed credential deletion leaves the grant revoked and reports cleanup failure', async () => {
   const api = load(), KV = makeKv(), env = envFor(KV);
+  attachMutationCoordinator(api,env);
   const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'nvidia', api_key: 'nvapi-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
   const id = created.body.account.account_id;
   KV.fail.delete = key => key.startsWith('provider-credential:');
@@ -415,6 +428,7 @@ test('PACC-G0-019: account create audit failure rolls back both metadata and enc
 });
 test('PACC-G0-020: revocation audit failure leaves account revoked and credential unusable', async () => {
   const api=load(),KV=makeKv(),env=envFor(KV);
+  attachMutationCoordinator(api,env);
   const c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
   const id=c.body.account.account_id;KV.fail.put=key=>key.startsWith('provider-audit:');
   const result=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts/'+id,'DELETE','token-a'),env,new URL('https://worker.test/api/provider-accounts/'+id)));
@@ -957,5 +971,35 @@ test('PACC-G0-046: revocation queued behind verification remains revoked and del
   assert.equal(results[0].ok,true); assert.equal(results[1].ok,true);
   const record=JSON.parse(KV.values.get(api.providerAccountPrefix('user-a')+id));
   assert.equal(record.status,'revoked'); assert.equal(record.auth_grant.status,'revoked');
+  assert.equal(KV.values.has(api.providerCredentialStorageKey('user-a',id)),false);
+});
+
+test('PACC-G0-047: chat success cannot resurrect capability state after a queued account revocation', async () => {
+  const KV=makeKv();let release,signal;
+  const gate=new Promise(resolve=>{release=resolve;}),started=new Promise(resolve=>{signal=resolve;});
+  const api=load(async(url,init)=>{
+    if(String(url).endsWith('/models'))return new Response(JSON.stringify({data:[{id:'gpt-test'}]}),{status:200});
+    signal();await gate;
+    return new Response(JSON.stringify({choices:[{message:{content:'completed before revoke'}}],usage:{prompt_tokens:2,completion_tokens:3}}),{status:200});
+  });
+  const env=envFor(KV),objects=attachMutationCoordinator(api,env);
+  const created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
+  const id=created.body.account.account_id;
+  const verified=await api.providerAccountMutationDispatch(env,'user-a',id,'verify');
+  assert.equal(verified.ok,true);
+  const chat=api.providerAccountChat(env,'user-a',id,{task_id:'task-race',agent_id:'executor',model:'gpt-test',messages:[{role:'user',content:'run'}]});
+  await started;
+  const revoke=api.providerAccountMutationDispatch(env,'user-a',id,'revoke');
+  release();
+  const [chatResult,revokeResult]=await Promise.all([chat,revoke]);
+  assert.equal(revokeResult.ok,true);
+  assert.equal(chatResult.ok,false);
+  assert.equal(chatResult.status,409);
+  assert.equal(chatResult.code,'ACCOUNT_NOT_ACTIVE_AFTER_CALL');
+  const record=JSON.parse(KV.values.get(api.providerAccountPrefix('user-a')+id));
+  assert.equal(record.status,'revoked');
+  assert.equal(record.auth_grant.status,'revoked');
+  assert.equal((record.verified_capabilities||[]).includes('chat:completions'),false);
+  assert.equal(objects.size,1);
   assert.equal(KV.values.has(api.providerCredentialStorageKey('user-a',id)),false);
 });
