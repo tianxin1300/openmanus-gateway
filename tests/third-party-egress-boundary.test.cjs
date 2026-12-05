@@ -19,7 +19,7 @@ function loadReadPage(stubs = {}) {
   const helper = sliceBetween('async function rpEgressFetch(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
   const source = sliceBetween('const RP_LOGIN =', '\n// ---------- v61');
   const sandbox = {
-    URL, String, Number, RegExp, Array, Set, Promise,
+    URL, String, Number, RegExp, Array, Set, Promise, TextDecoder,
     RP_MAX: 1000, T: () => undefined,
     rpPrivate: host => ['localhost', '127.0.0.1', '10.0.0.1'].includes(String(host).toLowerCase()),
     rpHtml: raw => ({ title: '', desc: '', body: String(raw) }),
@@ -58,7 +58,8 @@ test('EGRESS-004: URL reader uses Gateway egress for successful public content',
   const env = { EGRESS: { fetch: async (_url, init) => {
     egressCalls++;
     assert.equal(init.redirect, 'manual');
-    return { ok: true, status: 200, headers: { get: () => 'text/plain' }, text: async () => 'public source text '.repeat(30) };
+    const bytes = new TextEncoder().encode('public source text '.repeat(30));
+    return { ok: true, status: 200, headers: { get: key => key === 'content-type' ? 'text/plain' : null }, body: new ReadableStream({ start(controller) { controller.enqueue(bytes); controller.close(); } }) };
   } } };
   const result = await readPage('https://public.example/article', env);
   assert.equal(result.read_ok, true);
@@ -202,4 +203,39 @@ test('EGRESS-013: shared egress adapter rejects credential headers in tuple-arra
   assert.equal(await sandbox.invoke(env, 'https://public.example/path', { headers: safeHeaders }), 'ok');
   assert.equal(egressCalls, 1);
   assert.deepEqual(received.headers, safeHeaders);
+});
+
+test('EGRESS-014: shared response reader enforces the byte cap while streaming and cancels oversized bodies', async () => {
+  const helper = sliceBetween('async function rpReadLimitedText(', '\\nasync function rpEgressFetch');
+  const sandbox = { Number, TextDecoder };
+  vm.runInNewContext(helper + '\\nglobalThis.readLimited = rpReadLimitedText;', sandbox);
+
+  let cancelled = false, reads = 0;
+  const oversized = {
+    headers: { get: () => null },
+    body: {
+      getReader() {
+        return {
+          async read() {
+            reads++;
+            if (reads === 1) return { done: false, value: new Uint8Array(8) };
+            return { done: false, value: new Uint8Array(5) };
+          },
+          async cancel() { cancelled = true; },
+          releaseLock() {}
+        };
+      }
+    }
+  };
+  await assert.rejects(() => sandbox.readLimited(oversized, 10), /response exceeds the configured body limit/);
+  assert.equal(cancelled, true, 'oversized response stream must be cancelled immediately');
+  assert.equal(reads, 2, 'reader must stop at the first chunk that crosses the byte limit');
+
+  let contentLengthCancelled = false;
+  const declaredOversized = {
+    headers: { get: () => '11' },
+    body: { async cancel() { contentLengthCancelled = true; } }
+  };
+  await assert.rejects(() => sandbox.readLimited(declaredOversized, 10), /response exceeds the configured body limit/);
+  assert.equal(contentLengthCancelled, true, 'declared oversized bodies must be cancelled before reading');
 });
