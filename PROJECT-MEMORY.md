@@ -42,6 +42,15 @@
 > # **仓库已授权 GitHub Actions 使用 Cloudflare API Token 与 Account ID Secrets，且 Cloudflare 构建权限已授权。** 凭据位于 GitHub → Settings → Secrets and variables → Actions，由指定工作流按步骤注入；Token 明文不得进入源码或日志。工作流位置、用途和作用范围统一见 [CLOUDFLARE-ACTIONS-AUTHORIZATION.md](./CLOUDFLARE-ACTIONS-AUTHORIZATION.md)。
 
 
+## ProviderAccount G0 第二批执行状态（2026-12-06）
+
+- PR #679 是 ProviderAccount 第一批基础实现，Draft、未合并；PR #721 是叠加其上的 G0 第二批，Draft、未合并，base 指向 feat/provider-account-g0-20261206。
+- 第二批已建立九个 Provider 的 API-key auth adapter、服务端 Bearer 用户归属与已验证账户路由门禁；核心 /api/chat、/v1/chat/completions、/api/code、/api/code/complete 不再允许无账户回退到 Worker 共享密钥。代码助手 codeLLM() 改为只委托 Model Gateway；Workbench 代码生成和自动修复通过 pending 保存 account ID/model（不保存密钥）绑定调用。
+- OAuth、浏览器订阅会话、CLI 凭据复用尚未开放。当前 Provider 验证只证明 API Key 能读取模型列表，不能证明 provider-side scope/订阅权益。
+- 未核销：Feishu Agent、Dify/Connector 服务流、tryAllFree() 的翻译/摘要/服务调用、Cron Issue Agent 服务身份和其他内部模型入口尚未完成统一账户策略；/v1 工具/Dify/code-mode 先拒绝，不走共享密钥回退。不能宣称所有模型调用入口已经闭环。
+- 最新完整测试必须绑定 PR #721 最新 HEAD；L4 Preview/浏览器验收仍需按影响计划单独判定。无 main 合并、无生产部署、无真实 Provider Key 调用。
+- 权威实现边界与测试记录见 PROVIDER-ACCOUNT-G0-IMPLEMENTATION.md；PR #721 完整 SHA 与验收记录需在测试完成后更新。
+
 ## 项目与协作约定
 - 仓库：tianxin1300/openmanus-gateway（项目名：聚合体）。
 - 主线目标：按已约定的 14 项阶段目标推进 AI 驱动的多项目开发、管理、验证与交付工作台。

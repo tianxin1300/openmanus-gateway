@@ -41,6 +41,23 @@
 
 > 本文件是代码工作台验收索引，区分 Node.js 自动化测试、Playwright UI E2E 和尚未具备专属自动化测试的待验项。最近一次完整 main test-project Run ID 46490827960（代码 SHA bedc0f80504421f7316cd0594bd6a1cf92cc4971）为 408 项通过、0 项失败、0 项跳过；npm run build 成功。该次 main push 的独立 Pages Preview、四组移动端 Playwright、GitHub lifecycle E2E 与 Workbench merge E2E 均为 skipped，不能算通过。Playwright UI 文件当前有 13 个场景，分别在 Chromium · iPhone、WebKit · iPhone、WebKit · iPhone 13 Pro、WebKit · iPad 9th generation 四个项目执行；不计入 Node TAP 项数。
 
+## ProviderAccount / Model Gateway — G0 第二批（2026-12-06）
+
+**状态：代码已进入 Draft PR #721；整体验收 OPEN。** PR #721 基于 PR #679 的用户账户加密存储与 Provider 连接验证实现，未合并、未部署。
+
+| 验收点 | 当前代码状态 | 核销证据 / 剩余边界 |
+|---|---|---|
+| Provider 官方 API-key 认证适配 | 已实现九个 Provider 的明确 adapter/header/probe path | 仅 API Key；OAuth/订阅会话/CLI token 不支持；需要后续逐 Provider 官方认证方式验收 |
+| 账户归属与连接验证门禁 | 核心入口统一要求 Bearer 用户 + 同用户 verified/active account | PACC-G0-022/023；仍需服务端路由集成和真实 Provider 凭据隔离验收 |
+| /api/chat /v1/chat/completions | 标准文本调用通过 Model Gateway；工具/Dify/code-mode 暂时拒绝 | PACC-G1-012；不能把拒绝路径记成已迁移支持 |
+| Workbench codeLLM() | 不再读取环境级模型密钥；代码生成/补全/自动修复携带 account context | code-mode-provider 与 P2-AUTO-002 测试；其余自动化服务主体尚未迁移 |
+| 全部内部模型入口 | 未完成 | Feishu、Dify、Connector、翻译/摘要、Cron Issue Agent 与 tryAllFree() 其他调用仍需逐入口身份/账户策略核销 |
+| OAuth 与 Provider 权限/订阅范围 | 未实现 | 不得将模型列表可读等同于 scope/订阅权限已验证 |
+
+**已知测试过程：** SHA 111c8b2b6bf9519eb72df522b4881fe11fa61f05 的 Run 47555891141：L1/L2、L3 PASS，L4 SKIPPED。后续 SHA 1f4ef06c1bdd500456222b52e7e2a1413eaffc34 的 Run 47555968567：L1 PASS；L2 仅因 P2-AUTO-002 仍断言旧的无账户调用签名而失败，已按新账户上下文更新该断言。当前 HEAD 的完整复验尚待完成，不能沿用旧 SHA 绿灯作为最新验收。
+
+**验收门槛：** 核心入口正常/异常/越权/无账户/撤销/过期/回退路径均需测试；服务端不得相信请求体 user_id；共享环境密钥不能作为隐式回退；所有未迁移内部入口必须明确拒绝或进入独立服务身份策略。PR #721 的 L1/L2/L3 最新 SHA 通过后仍不代表全入口完成，也不代表 G0 整体完成。
+
 ## AgentOS 大脑能力验收基线（独立于工作台 14 项）
 
 **产品：聚合体 AgentOS — 多模型智能协作与自主交付平台。** 五层能力是对现有 UCK-01～12 的归类，不新增第二阶段 14 项工作台目标，也不以工作台按钮、状态机、部署门禁或单纯 CI 通过替代真实智能能力验收。

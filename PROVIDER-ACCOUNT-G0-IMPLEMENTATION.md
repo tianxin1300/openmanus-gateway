@@ -31,6 +31,26 @@ Required Worker configuration (not applied to production by this branch):
 - `PROVIDER_CREDENTIAL_ACTIVE_KEY_VERSION`: active version, e.g. `k1`.
 - Keep old versions available until all ciphertext using them has been re-encrypted.
 
+
+## G0 second batch — official Provider auth adapters and Model Gateway route enforcement
+
+**Implementation PR:** #721 (Draft, stacked on #679)  
+**Code branch:** feat/provider-g0-gateway-guard-20261206  
+**Latest implementation commit before documentation update:** 52d9a782c7cb817a4a2cc59a500b49e0624a2b2d  
+**Acceptance:** OPEN; do not merge to main or deploy.
+
+- Added explicit provider auth adapter metadata for the nine currently supported providers. This batch enables only official API-key authentication: OpenAI/OpenRouter/Groq/NVIDIA/DeepSeek/Mistral/xAI use Bearer auth; Anthropic uses x-api-key plus anthropic-version; Google uses x-goog-api-key. Each adapter declares its provider model-list verification path and protocol family.
+- OAuth, consumer subscription login, browser cookies, and CLI session token reuse are deliberately unsupported; no provider may be marked connected by guessing or accepting an undocumented credential form.
+- Added a shared server-side route context resolver. It derives the user only from the authenticated Bearer token, requires an explicit provider_account_id, loads the account under that user namespace, and requires verified/active/unexpired authorization before model dispatch.
+- /api/chat now requires that route context and sends Agent model decisions through Model Gateway. /v1/chat/completions routes standard completions through Model Gateway; tool/Dify/code-mode payloads not yet migrated are rejected rather than sent to shared environment keys.
+- /api/code and /api/code/complete require the same verified account context. codeLLM() no longer reads OpenRouter/Groq/NVIDIA environment key pools: it requires explicit user/account/model context and delegates to Model Gateway. The Workbench code-generation, completion, and auto-repair calls now carry the selected account/model; pending repair state persists only the non-secret account ID/model/fallback IDs, never the credential.
+- Fallback remains explicit and bounded to three account IDs; Model Gateway independently verifies each candidate under the same user.
+- New tests: PACC-G0-022/023, PACC-G1-012, account-aware codeLLM contract, and updated P2-AUTO-002 repair-context assertion.
+
+**Important remaining gaps (not accepted):** Feishu agent, Dify/connector service flows, /api/translate and other tryAllFree() callers, transcription/image-generation services, and Cron Issue Agent service-principal routing still need a separate entrypoint inventory and explicit policy. This PR does not claim every internal service model call has been migrated. /v1 tool/Dify/code-mode is intentionally rejected until its account-aware execution path is implemented. OAuth and provider-side scope/entitlement introspection remain unsupported. No real provider credentials were called by tests.
+
+**Validation record:** The earlier exact SHA 111c8b2b6bf9519eb72df522b4881fe11fa61f05 had test-project Run 47555891141 with L1/L2 and L3 PASS, L4 SKIPPED. A subsequent code commit added account context to Workbench project generation and async auto-repair; Run 47555968567 found one stale L2 assertion in P2-AUTO-002 (implementation correctly added account context). That assertion was updated on the current branch; the latest SHA must receive a fresh complete run before acceptance.
+
 ### G1 — Account-aware Model Gateway
 
 - `POST /api/provider-accounts/:id/chat/completions` performs provider-specific chat calls for OpenAI-compatible APIs, Anthropic Messages, and Google GenerateContent.
@@ -40,7 +60,7 @@ Required Worker configuration (not applied to production by this branch):
 - Fallback is opt-in, accepts at most three candidate account IDs, and each candidate is independently loaded under the same authenticated user. Cross-user fallback is impossible through these APIs.
 - Output-token caps and per-call `max_cost_usd` preflight are supported when an operator-supplied `PROVIDER_MODEL_PRICING_JSON` has the model's `input_per_million` and `output_per_million`. Missing pricing fails closed when a monetary cap is requested. Actual provider usage and calculated cost are recorded when available.
 
-**Known limits:** cost enforcement is per call, not a transactional daily/monthly quota. Pricing is operator-configured and must be kept current; absent pricing is recorded as unknown. KV does not provide atomic quota reservations, so this slice does not claim race-safe aggregate spend caps. Legacy calls that do not explicitly select a ProviderAccount still use existing environment-level provider routing. Other internal paths (including codeLLM and some Feishu/connector-specific model calls) have not all been migrated.
+**Known limits:** cost enforcement is per call, not a transactional daily/monthly quota. Pricing is operator-configured and must be kept current; absent pricing is recorded as unknown. KV does not provide atomic quota reservations, so this slice does not claim race-safe aggregate spend caps. The core /api/chat, /v1/chat/completions, /api/code, and /api/code/complete entrypoints now fail closed without an authenticated, verified ProviderAccount. codeLLM() no longer routes through environment-level provider keys. Remaining Feishu/Dify/connector/translation/automation service entrypoints are still under inventory and are not yet accepted as migrated.
 
 ### G1 — Cross-provider AI Team
 
