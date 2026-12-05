@@ -2128,3 +2128,14 @@ Not accepted yet: provider OAuth/refresh/provider-side revocation, provider scop
 - Exact code/test SHA: `a19da22b008bcf89ef2435d0f2505c61c935d703`; test-project Run `47566344682`: L1 895/895 PASS, 0 failed, 0 skipped; L2 NOT REQUIRED; L3 GitHub lifecycle + Workbench merge transaction PASS; L4 SKIPPED. Main SHA unchanged; disposable branches, PRs and merge refs cleaned.
 - Residual concurrency boundary: this is a post-probe stale-state recheck, not an atomic compare-and-swap. KV does not provide a transactional CAS; a narrow race between the final re-read and metadata write remains. Do not mark ProviderAccount lifecycle concurrency fully accepted until a durable serialized mutation primitive/lock and corresponding concurrent mutation tests are in place.
 - PR #721 remains Draft; no main merge, production deployment, or Cloudflare resource mutation. No real Provider credentials were used.
+
+## Provider Account 双接入架构验收基准（2026-12-06）
+
+本基准补充既有 G0 验收，不重置任何既有审计分母，也不把文档同步视为实现通过。
+
+- **路径 A：官方账户授权**：逐 Provider 依据官方公开文档实现 OAuth 或其原生授权流程；覆盖 state/PKCE 或 device flow（按协议适用）、账户归属、scope/权限证据、token refresh/expiry/revoke、异常与重放防护。未有官方支持的 Provider/auth method 必须保持 unsupported。
+- **路径 B：用户自有 API Key**：保留为一等接入方式；覆盖强制加密、用户/账户隔离、验证、轮换、撤销、实际调用能力与额度边界。不能把 API Key 的本地验证记录伪装成 Provider OAuth grant 或 scope introspection。
+- **统一 Gateway**：两条路径均经过相同 owner-scoped ProviderAccount、CredentialRef、Model Gateway policy、预算、审计和 AgentOS 调度链；凭据类型和 auth_mode 不得混用。
+- **权益边界**：网页订阅不自动授予 API 权限/额度；CLI session、Admin API Token、服务账号密钥与普通 API Key 分别处理。
+- **验收证据**：Mock/单元测试、真实 Provider 认证/调用、真实账户撤销/刷新、跨品牌 Agent 协作、L4 iOS/iPad 分层记录。任何一层 SKIPPED/BLOCKED/NOT RUN 都不能记为整体 PASS。
+- **当前状态**：PR #721 当前切片为 API Key 路径；官方账户授权的逐 Provider 实现和真实验收仍 OPEN。完整标准见 [PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md](./PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md)。
