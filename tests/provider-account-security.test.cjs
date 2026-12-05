@@ -78,6 +78,12 @@ function attachMutationCoordinator(api,env) {
   };
   return objects;
 }
+async function waitForMutationQueue(objects) {
+  const object=[...objects.values()][0];
+  const before=object.tail;
+  for(let i=0;i<20&&object.tail===before;i++)await new Promise(resolve=>setImmediate(resolve));
+  assert.notEqual(object.tail,before,'mutation request must be enqueued before releasing the in-flight provider call');
+}
 const req = (path, method, token, body) => new Request('https://worker.test' + path, {
   method,
   headers: { ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
@@ -335,6 +341,7 @@ test('PACC-G1-002: failed provider verification leaves account unverified', asyn
 test('PACC-G1-003: Model Gateway binds owner/task/agent/model, usage and configured cost to append-only audit', async () => {
   const api=load(async(url,init)=>(!init.method || init.method==='GET')?new Response(JSON.stringify({data:[{id:'gpt-test'}]}),{status:200}):new Response(JSON.stringify({choices:[{message:{content:'model result'}}],usage:{prompt_tokens:10,completion_tokens:20}}),{status:200}));
   const KV=makeKv(),env=envFor(KV,{PROVIDER_MODEL_PRICING_JSON:JSON.stringify({'gpt-test':{input_per_million:1,output_per_million:2}})});
+  attachMutationCoordinator(api,env);
   const created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts'))),id=created.body.account.account_id;
   assert.equal((await api.providerVerifyAccount(env,'user-a',id)).ok,true);
   const result=await api.providerAccountChat(env,'user-a',id,{task_id:'task-1',agent_id:'executor',model:'gpt-test',messages:[{role:'user',content:'hello'}],max_output_tokens:128,max_cost_usd:0.01});
@@ -357,6 +364,8 @@ test('PACC-G1-005: AI Team performs real Planner/Executor/Reviewer provider hand
     if(u.includes('anthropic.com'))return new Response(JSON.stringify({content:[{type:'text',text:'PASS Anthropic role'}]}),{status:200});
     return new Response(JSON.stringify({choices:[{message:{content:'PASS OpenAI role'}}],usage:{prompt_tokens:10,completion_tokens:10}}),{status:200});});
   const KV=makeKv(),env=envFor(KV),ids=[];
+  attachMutationCoordinator(api,env);
+  attachMutationCoordinator(api,env);
   for(const provider of ['openai','anthropic','google']){const c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider,api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));ids.push(c.body.account.account_id);assert.equal((await api.providerVerifyAccount(env,'user-a',ids.at(-1))).ok,true);}
   const result=await api.aiTeamRun(env,'user-a',{task:'Draft a test strategy',acceptance:'Include edge cases and review',roles:{planner:{account_id:ids[0],model:'team-model'},executor:{account_id:ids[1],model:'team-model'},reviewer:{account_id:ids[2],model:'gemini-test'}}});
   assert.equal(result.ok,true);assert.equal(result.state,'reviewed');assert.match(result.planner.handoff,/PASS OpenAI/);assert.match(result.executor.handoff,/PASS Anthropic/);assert.match(result.reviewer.verdict,/PASS Google/);
@@ -603,6 +612,7 @@ test('PACC-G0-038: model-list verification does not grant chat capability until 
     return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), { status: 200 });
   });
   const KV = makeKv(), env = envFor(KV);
+  attachMutationCoordinator(api,env);
   const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
   const id = created.body.account.account_id;
   assert.equal((await api.providerVerifyAccount(env, 'user-a', id)).ok, true);
@@ -914,6 +924,7 @@ test('PACC-G0-043: same-account verification and rotation are FIFO serialized by
   const verifying=api.providerAccountMutationDispatch(env,'user-a',id,'verify');
   await started;
   const rotating=api.providerAccountMutationDispatch(env,'user-a',id,'rotate',{api_key:'sk-new-test-123456789012345'});
+  await waitForMutationQueue(objects);
   releaseProbe();
   const results=await Promise.all([verifying,rotating]);
   assert.equal(results[0].ok,true); assert.equal(results[1].ok,true);
@@ -969,6 +980,7 @@ test('PACC-G0-046: revocation queued behind verification remains revoked and del
   const verify=api.providerAccountMutationDispatch(env,'user-a',id,'verify');
   await started;
   const revoke=api.providerAccountMutationDispatch(env,'user-a',id,'revoke');
+  await waitForMutationQueue(objects);
   release();
   const results=await Promise.all([verify,revoke]);
   assert.equal(results[0].ok,true); assert.equal(results[1].ok,true);
@@ -993,6 +1005,7 @@ test('PACC-G0-047: chat success cannot resurrect capability state after a queued
   const chat=api.providerAccountChat(env,'user-a',id,{task_id:'task-race',agent_id:'executor',model:'gpt-test',messages:[{role:'user',content:'run'}]});
   await started;
   const revoke=api.providerAccountMutationDispatch(env,'user-a',id,'revoke');
+  await waitForMutationQueue(objects);
   release();
   const [chatResult,revokeResult]=await Promise.all([chat,revoke]);
   assert.equal(revokeResult.ok,true);
