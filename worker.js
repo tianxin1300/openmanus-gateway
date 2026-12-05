@@ -3026,7 +3026,7 @@ async function codeUpdateFile(env, repo, path, text, message, branch, sha) {   /
 }
 function codePathProtected(path) {
   const p = String(path || "");
-  return /(^|\/)\.git(?:\/|$)|(^|\/)\.env(?:$|[.\/])|(^|\/)(?:secrets?|credentials?|private|certs?|certificates?|keys?|tokens?|backups?)(?:\/|$)|(^|\/)(?:id_rsa|id_ed25519|id_ecdsa|credentials\.json|service-account[^/]*\.json)$|\.(?:pem|p12|pfx|key|keystore|jks)$|(^|\/)[^/]*\.(?:secret|token|credentials)(?:\.[^/]*)?$|_\.key|_token_|_secret[^/]*$/i.test(p);
+  return /(^|\\/)\\.git(?:\\/|$)|(^|\\/)\\.env(?:$|[.\\/])|(^|\\/)(?:\\.aws|\\.ssh|\\.azure|\\.gcloud|\\.docker|\\.kube)(?:\\/|$)|(^|\\/)(?:secrets?|credentials?|private|certs?|certificates?|keys?|tokens?|backups?)(?:\\/|$)|(^|\\/)(?:id_rsa|id_ed25519|id_ecdsa|credentials\\.json|service-account[^/]*\\.json|service[_-]?account[^/]*\\.(?:json|ya?ml)|client[_-]?secret[^/]*\\.(?:json|ya?ml)|oauth[_-]?token[^/]*\\.(?:json|ya?ml))$|(^|\\/)(?:secrets?|credentials?|tokens?|private(?:[-_]?key)?|api[-_]?keys?)(?:\\.(?:json|ya?ml|toml|ini|txt|env|config|db))?$|(^|\\/)(?:\\.npmrc|\\.pypirc|\\.netrc|\\.git-credentials|kubeconfig)$|\\.(?:pem|p12|pfx|key|keystore|jks)$|(^|\\/)[^/]*\\.(?:secret|token|credentials)(?:\\.[^/]*)?$|_\\.key|_token_|_secret[^/]*$/i.test(p);
 }
 function codePushGuard(env, user, repo, path) {   // 返回空串 = 允许；否则是不能推的原因
   const owner = String(env.CODE_OWNER || env.AGENT_USER || "").trim();
