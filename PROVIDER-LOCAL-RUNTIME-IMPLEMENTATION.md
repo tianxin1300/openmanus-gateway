@@ -69,3 +69,8 @@ The vault slice itself performs no provider network request. The stacked SIWC sl
 ## SIWC acceptance status
 
 SIWC authorization, refresh/revocation, model listing and Responses SSE transport are implemented in `PROVIDER-SIWC-LOCAL-AUTH.md`. Source/test SHA `c5094d15edb8deafdf9d3fdf7d8306dad7484bed` passed L1 955/955 in Run #47583747826. L3 failed before any E2E mutation because the GitHub Actions installation token was exhausted (HTTP 403, remaining 0); this is an external verification block, not L3 PASS. Local Runtime remains not end-to-end usable until L3 is rerun and CLI/lifecycle, AgentOS task bridge, Vertex ADC, installation and device/real-account acceptance close.
+
+
+## Exact SIWC validation
+
+Source/test SHA `b53911d2f43328706e185fe9835b83fcf2e267a1`, Run #47584334193: L1 70/70 selected tests PASS across six files; L2 NOT REQUIRED; L3 PASS for GitHub lifecycle and Workbench merge transaction; L4 SKIPPED; installation freeze SUCCESS. L3 confirmed main unchanged and cleaned all disposable E2E refs. Local Runtime remains not end-to-end usable until CLI/process lifecycle, AgentOS task bridge, Vertex ADC, installation and device/real-account acceptance close.
