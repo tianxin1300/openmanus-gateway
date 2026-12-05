@@ -111,3 +111,28 @@ test('EGRESS-009: the shared egress adapter forces manual redirects even if a ca
   assert.equal(received.redirect, 'manual');
   assert.equal(received.method, 'GET');
 });
+test('EGRESS-010: search evidence reader uses controlled egress and rejects private redirect destinations', async () => {
+  const adapter = sliceBetween('async function rpEgressFetch(', '\\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const start = worker.indexOf('async function codeSearchReadSource(');
+  const end = worker.indexOf('\\nasync function ', start + 1);
+  assert.ok(start >= 0 && end > start, 'search evidence reader source exists');
+  let egressCalls = 0, globalCalls = 0;
+  const sandbox = {
+    URL, String, Number, RegExp, Array, Set, Promise,
+    T: () => undefined,
+    rpPrivate: host => host === '127.0.0.1' || host.endsWith('.local'),
+    rpHtml: raw => ({ title: '', desc: '', body: String(raw) }),
+    fetch: async () => { globalCalls++; throw new Error('global fetch bypass'); }
+  };
+  vm.runInNewContext(adapter + '\\n' + worker.slice(start, end) + '\\nglobalThis.read = codeSearchReadSource;', sandbox);
+  const result = await sandbox.read('https://public.example/redirect', {
+    EGRESS: { fetch: async (_url, options) => {
+      egressCalls++;
+      assert.equal(options.redirect, 'manual');
+      return { status: 302, ok: false, headers: { get: key => key === 'location' ? 'http://127.0.0.1/private' : null } };
+    } }
+  });
+  assert.equal(result, null);
+  assert.equal(egressCalls, 1, 'private redirect destination is rejected before a second egress request');
+  assert.equal(globalCalls, 0, 'search source reader must never use global fetch');
+});
