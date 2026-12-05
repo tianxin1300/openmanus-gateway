@@ -17,7 +17,11 @@ const schemaStart = worker.indexOf('const FS_TOOL_ARGUMENT_SCHEMAS =');
 const schemaEnd = worker.indexOf('function fsToolPolicyCheck(', schemaStart);
 assert.ok(schemaStart >= 0 && schemaEnd > schemaStart, 'executable FS tool schemas exist');
 const schemaSource = worker.slice(schemaStart, schemaEnd);
-const source = sharedSource + '\n' + schemaSource + '\n' + worker.slice(start, end);
+const resourceHelperStart = worker.indexOf('function fsResourceUserSelected(');
+const resourceHelperEnd = worker.indexOf('\nasync function fsResourceGet', resourceHelperStart);
+assert.ok(resourceHelperStart >= 0 && resourceHelperEnd > resourceHelperStart, 'explicit resource selection helper exists');
+const resourceHelperSource = worker.slice(resourceHelperStart, resourceHelperEnd);
+const source = sharedSource + '\n' + schemaSource + '\n' + resourceHelperSource + '\n' + worker.slice(start, end);
 
 function policyFor(tool, args, registry = [tool], resourceRefs, sessionOverride) {
   if (typeof tool.run !== 'function') tool.run = async () => ({ ok: true, text: 'ok' });
@@ -28,10 +32,11 @@ function policyFor(tool, args, registry = [tool], resourceRefs, sessionOverride)
     taskKey: 'fstask:' + chat + ':' + principal,
     pkey: 'fspend:' + chat + ':' + principal,
     tkey: 'fsturn:' + chat + ':' + principal,
+    userText: 'test user request',
     resourceRefs: resourceRefs || [
-      ...(tool.name === 'create_wiki_page' && args.space_id ? [{ kind: 'wiki_space', token: String(args.space_id), type: '' }] : []),
-      ...(['create_group', 'add_to_group'].includes(tool.name) && Array.isArray(args.members) ? args.members.filter(value => /^ou_[A-Za-z0-9_-]{6,128}$/.test(String(value))).map(value => ({ kind: 'feishu_user', token: String(value), type: 'open_id' })) : []),
-      ...(['search_messages', 'add_to_group'].includes(tool.name) && args.chat_id ? [{ kind: 'feishu_chat', token: String(args.chat_id), type: 'chat_id' }] : []),
+      ...(tool.name === 'create_wiki_page' && args.space_id ? [{ kind: 'wiki_space', token: String(args.space_id), type: '', selected: true }] : []),
+      ...(['create_group', 'add_to_group'].includes(tool.name) && Array.isArray(args.members) ? args.members.filter(value => /^ou_[A-Za-z0-9_-]{6,128}$/.test(String(value))).map(value => ({ kind: 'feishu_user', token: String(value), type: 'open_id', selected: true })) : []),
+      ...(['search_messages', 'add_to_group'].includes(tool.name) && args.chat_id ? [{ kind: 'feishu_chat', token: String(args.chat_id), type: 'chat_id', selected: true }] : []),
       ...(['search_messages', 'add_to_group'].includes(tool.name) && args.chat_id ? [{ kind: 'feishu_chat', token: String(args.chat_id), type: 'chat_id' }] : [])
     ]
   };
@@ -71,7 +76,7 @@ test('TOOL-POLICY-003: undeclared top-level arguments are rejected', () => {
 test('FSP-034: typed resource claims fail closed when the persisted resource type is missing or mismatched', () => {
   const tool = { name: 'add_to_group', params: 'chat_id: selected group id; members: ids', write: true };
   const args = { chat_id: 'oc_project123', members: ['ou_123456'] };
-  const chatRef = { kind: 'feishu_chat', token: args.chat_id, type: 'chat_id' };
+  const chatRef = { kind: 'feishu_chat', token: args.chat_id, type: 'chat_id', selected: true };
   assert.equal(policyFor(tool, args).ok, true);
   assert.equal(
     policyFor(tool, args, [tool], [chatRef, { kind: 'feishu_user', token: 'ou_123456', type: '' }]).reason,
@@ -180,7 +185,8 @@ test('TOOL-POLICY-010: shared policy decision rejects missing or mismatched type
   const requiredResources = [{ kind: 'drive_file', token: 'file-1', type: 'file' }];
   assert.equal(sandbox.decide({ ...scope, requiredResources, resourceClaims: [{ kind: 'drive_file', token: 'file-1', type: '' }] }).reason, 'policy_resource_not_selected');
   assert.equal(sandbox.decide({ ...scope, requiredResources, resourceClaims: [{ kind: 'drive_file', token: 'file-1', type: 'folder' }] }).reason, 'policy_resource_not_selected');
-  assert.equal(sandbox.decide({ ...scope, requiredResources, resourceClaims: [{ kind: 'drive_file', token: 'file-1', type: 'file' }] }).ok, true);
+  assert.equal(sandbox.decide({ ...scope, requiredResources, resourceClaims: [{ kind: 'drive_file', token: 'file-1', type: 'file' }] }).reason, 'policy_resource_not_selected');
+  assert.equal(sandbox.decide({ ...scope, requiredResources, resourceClaims: [{ kind: 'drive_file', token: 'file-1', type: 'file', selected: true }] }).ok, true);
   assert.equal(sandbox.decide({ ...scope, requiredResources, resourceClaims: [{ kind: 'drive_file', token: 'file-1', type: 'file', selected: false }] }).reason, 'policy_resource_not_selected');
 });
 
@@ -400,7 +406,7 @@ test('FSP-035: group membership denies untyped identifiers and requires a select
   );
   assert.equal(
     policyFor(tool, { chat_id: chatId, members: [selectedId] }, [tool], [
-      chatRef, { kind: 'feishu_user', token: selectedId, type: 'open_id' }
+      chatRef, { kind: 'feishu_user', token: selectedId, type: 'open_id', selected: true }
     ]).ok,
     true
   );
@@ -424,7 +430,7 @@ test('FSP-036: add_to_group requires a selected chat_id resource, never a caller
   assert.equal(policyFor(tool, { chat: 'Project', members: [member] }).reason, 'unknown_args');
   assert.equal(policyFor(tool, { members: [member] }).reason, 'required_args_missing');
   const args = { chat_id: 'oc_project123', members: [member] };
-  const userRef = { kind: 'feishu_user', token: member, type: 'open_id' };
+  const userRef = { kind: 'feishu_user', token: member, type: 'open_id', selected: true };
   assert.equal(policyFor(tool, args, [tool], [userRef]).reason, 'chat_target_not_selected_from_current_session');
   assert.equal(policyFor(tool, args, [tool], [
     userRef, { kind: 'feishu_chat', token: args.chat_id, type: 'chat_id', selected: false }
@@ -481,7 +487,7 @@ test('FSP-039: add_to_group executor uses the selected chat_id and does not reso
   const start = worker.indexOf('async function fsTGroupAdd(');
   const end = worker.indexOf('\nasync function fsTReadFile', start);
   const source = worker.slice(start, end);
-  assert.match(source, /x\.selected !== false/);
+  assert.match(source, /x\.selected === true/);
   assert.match(source, /encodeURIComponent\(cid\)/);
   assert.doesNotMatch(source, /fsFindChat\(/);
 });
