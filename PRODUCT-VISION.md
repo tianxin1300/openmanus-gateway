@@ -402,3 +402,8 @@ Official sources:
 官方接入可行性矩阵（品牌/API surface、OAuth、API Key、订阅 Key、Local Runtime、条款限制及当前代码状态）维护在 PR #721 的 `PROVIDER-AUTH-CAPABILITY-MATRIX.md`。当前十个 API-Key adapter entry 仅代表代码层存在适配器，不代表十个独立模型品牌或十家真实账户已验收；Cerebras 属推理平台，不计为独立模型所有者品牌。Meta 聚合器授权、OpenAI SIWC 本地运行、Anthropic Claude.ai session 限制，以及 Google Gemini CLI OAuth 禁止第三方复用、Vertex AI ADC 独立 Local Runtime 的边界必须保留。
 
 长期品牌覆盖目标以逐家通过真实账户/模型调用闭环为准，不以列表数量、协议兼容或 Mock 测试计数。未完成官方来源核验、服务条款审查和聚合体端到端验收的候选品牌保持 disabled/research-pending。
+
+
+### Cerebras inference platform status (2026-12-06)
+
+Cerebras Inference is included as an additional user-owned API-Key ingress platform. It is not counted as a separate model-owning brand because it hosts models from third-party model owners. Its current 聚合体 adapter is code/mock verified for text chat and model discovery only; it does not yet expose provider-native function calling, streaming or multimodal. Real Cerebras account acceptance remains open.

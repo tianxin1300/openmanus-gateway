@@ -482,3 +482,8 @@ Do not implement or reuse Google Gemini CLI Google-account OAuth in 聚合体. I
 ### Google Gemini boundary verification (2026-12-06)
 
 Google Gemini CLI OAuth must not be reused by third-party tools/services; Gemini Developer API uses API Key; Vertex AI user ADC is Local-Runtime-only. PR #721 code/test SHA `01ad177d764376d009bce61f8fe8329e9519a59a`, Run [47576252627](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47576252627): L1 912/912 PASS including PACC-G0-056/057, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED. This is negative-guard verification, not real provider integration.
+
+
+### Cerebras API-Key adapter and exact test evidence (2026-12-06)
+
+PR #721 contains ten API-Key adapters; Cerebras is an inference platform, not a separate model-owning brand. Cerebras API uses Bearer auth, `/v1/models`, `/v1/chat/completions`, and `max_completion_tokens`. Current Gateway exposes text chat/model discovery only; function calling, streaming and multimodal are not exposed. Exact code/test SHA `d8113260b183fe43573f3938761bff5620e5b7d0`, Run [47577424628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47577424628): L1 915/915 PASS, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED, installation freeze SUCCESS. No live Cerebras key/model call. Google Gemini CLI OAuth remains prohibited for third-party tools; Vertex user ADC is Local-Runtime-only. Overall G0 remains OPEN.

@@ -2093,3 +2093,8 @@ This supersedes earlier architecture/acceptance statements that Google Gemini De
 ### Google Gemini authorization guard — exact-SHA evidence
 
 PR #721 code/test SHA `01ad177d764376d009bce61f8fe8329e9519a59a`; Run [47576252627](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47576252627): L1 912/912 PASS including PACC-G0-050/056/057; L2 NOT REQUIRED; L3 PASS; L4 SKIPPED; installation freeze SUCCESS. The run verifies that prohibited Gemini CLI OAuth and unimplemented Vertex user ADC cannot enter remote ProviderAccount persistence. It does not validate real Google login, Vertex Local Runtime transport, overall G0, merge or deployment. PR #721 remains Draft.
+
+
+### Cerebras Inference adapter — exact-SHA code evidence (2026-12-06)
+
+PR #721 code/test SHA `d8113260b183fe43573f3938761bff5620e5b7d0`; Run [47577424628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47577424628): L1 915/915 PASS including PACC-G0-050/056/057/058/059 and PACC-UI-010; L2 NOT REQUIRED; L3 PASS; L4 SKIPPED; installation freeze SUCCESS. Cerebras API-Key adapter is code/mock verified only; no live account or model call. Current Gateway surface supports text chat/model discovery, not function calling, streaming or multimodal. PR #721 current head `ed2b2e22ec871b924023500adff181c37333d607` adds docs only after tested SHA. No main merge or production deployment.

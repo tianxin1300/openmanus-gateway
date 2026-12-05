@@ -359,3 +359,8 @@ Google's three relevant surfaces must remain separate:
 - Vertex AI GenAI API: separate Google Cloud API. User ADC credentials stay in user-controlled Local Runtime; Cloud project/IAM/region/billing apply. A service account or workload identity is a distinct cloud principal, not the user's consumer Google AI subscription.
 
 PR #721 code/test SHA `01ad177d764376d009bce61f8fe8329e9519a59a` adds pre-persistence denials for Gemini CLI OAuth and cloud-stored user ADC; PACC-G0-056/057 pass in Run [47576252627](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47576252627). This is a negative-guard acceptance only; it is not a real Google account or Vertex model-call integration.
+
+
+### Cerebras Gateway capability boundary — 2026-12-06
+
+Cerebras is the tenth API-Key adapter but an inference platform, not a model-owning brand. The official adapter uses owner-scoped encrypted API Key, Bearer auth, model discovery and chat completions with `max_completion_tokens`. Current Gateway exposes text chat only; native function calling, streaming and multimodal inputs remain unsupported in this adapter. Exact code/test SHA `d8113260b183fe43573f3938761bff5620e5b7d0`, Run [47577424628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47577424628): L1 915/915 PASS, L3 PASS, L2 NOT REQUIRED, L4 SKIPPED. No live Cerebras account/model call is claimed.

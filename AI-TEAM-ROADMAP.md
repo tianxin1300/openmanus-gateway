@@ -199,3 +199,8 @@ Official sources:
 - **团队协作验收：** 每个 Provider 通过账户归属、模型发现、真实推理、能力/工具调用、额度和限流、故障恢复、撤销、跨用户隔离、审计后，才可成为 AI Team 的可调度模型。
 
 完整状态与官方来源见 PR #721 的 `PROVIDER-AUTH-CAPABILITY-MATRIX.md`。这份路线不新增阶段验收分母，也不宣称候选品牌已经接入。
+
+
+### Cerebras integration status (2026-12-06)
+
+Cerebras Inference API-Key adapter is now implemented in PR #721 and passes exact-SHA Mock regression coverage (L1 915/915, L3 PASS; Run 47577424628). Count it as an inference platform, not a distinct model-owning brand. Current Gateway surface is text chat/model discovery only; tool calling, streaming and multimodal remain unexposed. No live account/model call has been performed; real Provider acceptance remains open.

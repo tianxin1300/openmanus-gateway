@@ -252,3 +252,10 @@ The expanded PR #721 brand matrix now includes a separate terms gate for Alibaba
 ### Google Gemini authorization boundary — implementation evidence (2026-12-06)
 
 PR #721 now has a server-side denial for Gemini CLI Google-account OAuth and for cloud-stored user Vertex ADC. Exact code/test SHA `01ad177d764376d009bce61f8fe8329e9519a59a`, Run [47576252627](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47576252627): L1 912/912 PASS including PACC-G0-050/056/057, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED, installation freeze SUCCESS. This verifies the negative guards only; it does not implement Gemini Code Assist subscription integration or Vertex Local Runtime transport, and does not close overall G0. PR #721 remains Draft; no main merge/deployment.
+
+
+### Cerebras inference platform adapter — exact-SHA evidence (2026-12-06)
+
+PR #721 now contains a tenth API-Key adapter for Cerebras Inference. Cerebras is an inference platform, not a distinct model-owning brand. Its official API uses Bearer API Key, `GET /v1/models`, `POST /v1/chat/completions`, and `max_completion_tokens`; current Gateway support is text chat/model discovery only. Function calling, streaming and multimodal payloads are not exposed by this adapter.
+
+Exact code/test SHA `d8113260b183fe43573f3938761bff5620e5b7d0`, Run [47577424628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47577424628): L1 915/915 PASS (PACC-G0-050/056/057/058/059 and PACC-UI-010), L2 NOT REQUIRED, L3 PASS, L4 SKIPPED, installation freeze SUCCESS. L3 cleaned disposable refs and left main SHA unchanged. No live Cerebras key/model request or Google OAuth/Vertex credential was used. PR #721 remains Draft; no main merge/deployment; overall G0 remains OPEN.

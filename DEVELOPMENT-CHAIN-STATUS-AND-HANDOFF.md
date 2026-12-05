@@ -243,3 +243,11 @@ The expanded PR #721 matrix now includes a terms gate for the next three API-doc
 ### Google Gemini guard evidence handoff (2026-12-06)
 
 PR #721 code/test SHA `01ad177d764376d009bce61f8fe8329e9519a59a`, Run [47576252627](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47576252627): L1 912/912 PASS (PACC-G0-050/056/057), L2 NOT REQUIRED, L3 PASS, L4 SKIPPED, installation freeze SUCCESS. Google Gemini CLI OAuth is explicitly denied; Vertex AI user ADC cannot be stored remotely pending Local Runtime. This does not constitute a real account/model integration or overall G0 acceptance. Current PR #721 has subsequent docs-only commits and remains Draft.
+
+
+### Cerebras adapter verification handoff (2026-12-06)
+
+- PR #721 code/test SHA `d8113260b183fe43573f3938761bff5620e5b7d0`; Run [47577424628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47577424628).
+- L1 915/915 PASS (PACC-G0-050/056/057/058/059 and PACC-UI-010); L2 NOT REQUIRED; L3 PASS; L4 SKIPPED; installation freeze SUCCESS.
+- Cerebras is a tenth API-Key adapter and inference platform, not a distinct model-owner brand. Current gateway support is text chat/model discovery; function calling, streaming and multimodal are not exposed. No live account/model call.
+- Current PR #721 head `ed2b2e22ec871b924023500adff181c37333d607` is docs-only relative to tested code/test SHA. No main merge or production deployment; G0 remains OPEN.
