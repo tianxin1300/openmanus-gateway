@@ -48,7 +48,7 @@ function load(fetchImpl = async () => new Response(JSON.stringify({ data: [{ id:
     json: (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }),
     userFromReq: async request => {
       const token = String(request.headers.get('Authorization') || '').replace(/^Bearer\s+/, '');
-      return token === 'token-a' ? 'user-a' : token === 'token-b' ? 'user-b' : null;
+      return token === 'token-a' || token === 'omcron_test' ? 'user-a' : token === 'token-b' ? 'user-b' : null;
     }
   };
   vm.runInNewContext(helperSource + '\nglobalThis.api = { providerCredentialSeal, providerCredentialOpen, providerAccountPrefix, providerCredentialStorageKey, providerAccountList, providerAccountsEndpoint, providerAccountView, providerCredentialLoad, providerVerifyAccount, providerAccountChat, providerAuditList, aiTeamRun, providerCredentialRotate, providerAccountRouteContext, providerServiceBindingEndpoint, providerServiceBindingLoad, PROVIDER_SERVICE_BINDINGS, PROVIDER_AUTH_ADAPTERS };', sandbox);
@@ -617,4 +617,26 @@ test('PACC-G1-027: image and transcription endpoints cannot bypass ProviderAccou
   const audioRoute = worker.slice(audioStart, audioEnd);
   assert.doesNotMatch(audioRoute, /HF_TOKEN/);
   assert.match(audioRoute, /Edge TTS 是独立的无用户凭据语音工具/);
+});
+
+test('PACC-G0-028: Cron automation token cannot override its server-side ProviderAccount, model, fallback or agent binding', async () => {
+  const api = load(), KV = makeKv(), env = envFor(KV);
+  const create = async () => {
+    const result = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+    const id = result.body.account.account_id;
+    assert.equal((await api.providerVerifyAccount(env, 'user-a', id)).ok, true);
+    return id;
+  };
+  const boundId = await create(), otherId = await create();
+  const saved = await data(await api.providerServiceBindingEndpoint(req('/api/provider-account-bindings/cron_issue_agent', 'PUT', 'token-a', { provider_account_id: boundId, provider_model: 'test-model' }), env, new URL('https://worker.test/api/provider-account-bindings/cron_issue_agent')));
+  assert.equal(saved.status, 200);
+  const call = (overrides = {}) => {
+    const body = { provider_account_id: boundId, model: 'test-model', task_id: 'cron-issue-42-run-100', agent_id: 'cron-issue-agent', fallback_account_ids: [], ...overrides };
+    return api.providerAccountRouteContext(req('/v1/chat/completions', 'POST', 'omcron_test', body), env, new URL('https://worker.test/v1/chat/completions'), body);
+  };
+  assert.equal((await call()).ok, true);
+  assert.equal((await call({ provider_account_id: otherId })).code, 'SERVICE_ACCOUNT_BINDING_MISMATCH');
+  assert.equal((await call({ model: 'other-model' })).code, 'SERVICE_MODEL_BINDING_MISMATCH');
+  assert.equal((await call({ fallback_account_ids: [otherId] })).code, 'SERVICE_FALLBACK_BINDING_MISMATCH');
+  assert.equal((await call({ agent_id: 'other-agent' })).code, 'SERVICE_AGENT_IDENTITY_MISMATCH');
 });
