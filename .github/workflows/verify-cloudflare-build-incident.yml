@@ -221,14 +221,14 @@ jobs:
                       network = str(route.get("network") or "")
                       try:
                           parsed = ipaddress.ip_network(network, strict=False)
-                          private = parsed.is_private or parsed.is_loopback or parsed.is_link_local or parsed.is_reserved
+                          non_global = not parsed.is_global
                       except Exception:
-                          private = "unknown"
+                          non_global = "unknown"
                       route_summary.append({
                           "network": network,
                           "virtual_network_id": route.get("virtual_network_id", ""),
                           "tunnel_id_present": bool(route.get("tunnel_id")),
-                          "private_or_reserved": private,
+                          "non_global": non_global,
                           "deleted": bool(route.get("deleted_at"))
                       })
                   print("PRIVATE_ROUTE_DETAILS=" + json.dumps(route_summary, separators=(",", ":")))
