@@ -3842,12 +3842,12 @@ function providerCredentialKeyring(env) {
   try { keys = JSON.parse(raw); } catch { throw new Error("PROVIDER_CREDENTIAL_KEYRING_INVALID"); }
   if (!keys || typeof keys !== "object" || Array.isArray(keys)) throw new Error("PROVIDER_CREDENTIAL_KEYRING_INVALID");
   const activeVersion = String(env.PROVIDER_CREDENTIAL_ACTIVE_KEY_VERSION || "");
-  if (!/^[A-Za-z0-9._-]{1,32}$/.test(activeVersion) || typeof keys[activeVersion] !== "string" || keys[activeVersion].length < 32) throw new Error("PROVIDER_CREDENTIAL_ACTIVE_KEY_UNAVAILABLE");
+  if (!/^[A-Za-z0-9._-]{1,32}$/.test(activeVersion) || typeof keys[activeVersion] !== "string" || keys[activeVersion].length < 43) throw new Error("PROVIDER_CREDENTIAL_ACTIVE_KEY_UNAVAILABLE");
   return { keys, activeVersion };
 }
 async function providerCredentialCryptoKey(env, version, usage) {
   const ring = providerCredentialKeyring(env), material = ring.keys[String(version || "")];
-  if (typeof material !== "string" || material.length < 32) throw new Error("PROVIDER_CREDENTIAL_KEY_VERSION_UNKNOWN");
+  if (typeof material !== "string" || material.length < 43) throw new Error("PROVIDER_CREDENTIAL_KEY_VERSION_UNKNOWN");
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(material));
   return crypto.subtle.importKey("raw", digest, { name: "AES-GCM" }, false, [usage]);
 }
@@ -3947,13 +3947,18 @@ async function providerAccountsEndpoint(request, env, url) {
     let sealed;
     try { sealed = await providerCredentialSeal(env, context, apiKey); }
     catch { return json({ ok: false, code: "CREDENTIAL_ENCRYPTION_UNAVAILABLE", msg: "凭据加密配置不可用；未保存账户或密钥" }, 503); }
+    let currentAccounts;
+    try { currentAccounts = await providerAccountList(env, user); }
+    catch { return json({ ok: false, code: "ACCOUNT_READ_FAILED", msg: "无法确认当前账户数量；未保存新账户" }, 503); }
+    if (currentAccounts.filter(account => account.status !== "revoked").length >= 50) return json({ ok: false, code: "ACCOUNT_LIMIT_REACHED", msg: "每个用户最多保留 50 个未撤销 ProviderAccount" }, 429);
     const record = { account_id: accountId, provider, display_name: displayName || provider, auth_mode: "api_key", credential_ref: credentialRef, auth_grant: { kind: "user_supplied_api_key", status: "registered", granted_at: now, revoked_at: null }, status: "unverified", verification_status: "not_verified", created_at: now, updated_at: now };
     try {
       await env.KV.put(providerCredentialStorageKey(user, accountId), sealed);
       await env.KV.put(providerAccountPrefix(user) + accountId, JSON.stringify(record));
     } catch {
-      try { await env.KV.delete(providerCredentialStorageKey(user, accountId)); } catch {}
-      return json({ ok: false, code: "ACCOUNT_PERSIST_FAILED", msg: "账户保存失败；未确认保存成功" }, 503);
+      let cleaned = true;
+      try { await env.KV.delete(providerCredentialStorageKey(user, accountId)); } catch { cleaned = false; }
+      return json({ ok: false, code: cleaned ? "ACCOUNT_PERSIST_FAILED" : "ACCOUNT_PERSIST_FAILED_CREDENTIAL_ORPHANED", msg: cleaned ? "账户保存失败；未确认保存成功" : "账户元数据保存失败且加密凭据清理失败；该孤立密文不可调用，需后续清理" }, 503);
     }
     return json({ ok: true, account: providerAccountView(record) }, 201);
   }
