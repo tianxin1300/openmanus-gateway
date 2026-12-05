@@ -21,6 +21,7 @@ function loadReadPage(stubs = {}) {
   const sandbox = {
     URL, String, Number, RegExp, Array, Set, Promise,
     RP_MAX: 1000, T: () => undefined,
+    rpPrivate: host => ['localhost', '127.0.0.1', '10.0.0.1'].includes(String(host).toLowerCase()),
     rpHtml: raw => ({ title: '', desc: '', body: String(raw) }),
     fetch: stubs.fetch || (async () => { throw new Error('global fetch must not be used for arbitrary URLs'); })
   };
@@ -102,7 +103,7 @@ test('EGRESS-008: Wrangler does not expose the broad default VPC network before 
 
 test('EGRESS-009: the shared egress adapter forces manual redirects even if a caller requests automatic following', async () => {
   const helper = sliceBetween('async function rpEgressFetch(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
-  const sandbox = { Object, Error };
+  const sandbox = { Object, Error, URL, String, rpPrivate: host => host === 'localhost' || host === '127.0.0.1' };
   vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
   let received;
   const result = await sandbox.invoke({ EGRESS: { fetch: async (_url, options) => { received = options; return 'ok'; } } },
@@ -151,4 +152,25 @@ test('EGRESS-011: WHATWG URL normalization exposes alternate IPv4 literals befor
     assert.equal(result.status, 400, target + ' must be rejected before any egress request');
   }
   assert.equal(egressCalls, 0, 'alternate IPv4 encodings must be rejected before egress');
+});
+
+test('EGRESS-012: shared egress boundary rejects unsafe targets before invoking the VPC binding', async () => {
+  const helper = sliceBetween('async function rpEgressFetch(', '\\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const sandbox = {
+    Object, Error, URL, String,
+    rpPrivate: host => ['localhost', '127.0.0.1', '10.0.0.1'].includes(String(host).toLowerCase())
+  };
+  vm.runInNewContext(helper + '\\nglobalThis.invoke = rpEgressFetch;', sandbox);
+  let egressCalls = 0;
+  const env = { EGRESS: { fetch: async () => { egressCalls++; return 'unexpected'; } } };
+  for (const target of [
+    'ftp://public.example/file',
+    'https://user:pass@public.example/private',
+    'http://localhost/admin',
+    'https://127.0.0.1/latest/meta-data',
+    'https://10.0.0.1/internal'
+  ]) {
+    await assert.rejects(() => sandbox.invoke(env, target), /EGRESS 拒绝/);
+  }
+  assert.equal(egressCalls, 0, 'unsafe URL must be rejected before the VPC binding is called');
 });
