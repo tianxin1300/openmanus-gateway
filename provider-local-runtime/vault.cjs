@@ -61,13 +61,16 @@ function validateCredential(input) {
 
   if (provider === 'openai') {
     const scopes = new Set(input.scopes);
-    if (!OPENAI_IDENTITY_SCOPES.has('openid') || !scopes.has('openid')) throw fail('SIWC_IDENTITY_SCOPE_REQUIRED');
+    if (!scopes.has('openid')) throw fail('SIWC_IDENTITY_SCOPE_REQUIRED');
     const hasPlanScope = [...OPENAI_PLAN_SCOPES].some(scope => scopes.has(scope));
     if (hasPlanScope && [...OPENAI_PLAN_SCOPES].some(scope => !scopes.has(scope))) throw fail('SIWC_PLAN_SCOPES_INCOMPLETE');
     if (hasPlanScope && !input.refresh_token) throw fail('SIWC_REFRESH_TOKEN_REQUIRED');
     if ([...scopes].some(scope => !OPENAI_IDENTITY_SCOPES.has(scope) && !OPENAI_PLAN_SCOPES.has(scope))) {
       throw fail('SIWC_SCOPE_UNSUPPORTED');
     }
+  }
+  if (provider === 'google' && !input.scopes.includes('https://www.googleapis.com/auth/cloud-platform')) {
+    throw fail('VERTEX_ADC_CLOUD_PLATFORM_SCOPE_REQUIRED');
   }
 
   let expiresAt = null;
