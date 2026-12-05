@@ -2688,3 +2688,34 @@ The item remains OPEN. Do not enable screenshot execution, add provider fallback
 - Failure history: Run 47529861916 failed 2/1017 due to over-broad compatibility handling in TASK-WORKFLOW-04 and TSP-032; full logs were inspected. The compatibility edge was corrected, then the legacy auto-upgrade was removed and no-KV non-main workflow dispatch was also made default-deny. Intermediate Runs 47529990916 (1017/1017) and 47530121513 (1018/1018) passed before the final no-KV and actual-handler regression additions. The final Run 47530504335 validates the exact final source/test SHA.
 - Cloudflare GET-only inventory Run 47529689956 remains the current account evidence: all seven queried read endpoints HTTP 200, but no Worker EGRESS/VPC binding, Gateway DNS/egress rules, virtual networks, private routes or VPC Services. No Cloudflare resources were mutated.
 - Workbench hard-constraint item 3 remains OPEN. L1 does not close L2/L3/L4, full execution-surface bypass coverage, account-side DNS/egress enforcement or real isolated Worker runtime bypass evidence. PR #399 remains Draft/unmerged; no main merge or deployment occurred.
+
+## 2026-12-05 16:40Z — EGRESS architecture pivot: Worker policy first, Gateway inactive
+
+### Accepted direction and resource boundary
+- Gateway DNS/HTTP policies remain created but are **not activated**: TLS decryption is **OFF**, policy is **not effective**, and neither policy is evidence of Worker outbound protection. Do not request Zero Trust activation, payment-card entry, or TLS enablement as a prerequisite.
+- The previous `cf1:network` default-VPC binding was removed from `wrangler.toml`. No VPC/EGRESS network binding is configured. No deployment, merge, or Cloudflare resource mutation is authorized or performed.
+- PR #399 remains Draft and unmerged.
+
+### Worker shared egress policy implemented
+- `rpEgressFetch()` is the shared boundary for arbitrary public URL reads and search-source retrieval. It enforces HTTPS only, port 443 only, rejects IP-literal hosts, requires an explicit `EGRESS_ALLOWED_DOMAINS` exact-domain/subdomain allowlist, and requires both `env.EGRESS.resolve` and `env.EGRESS.fetch`.
+- Every DNS answer must be a valid public IP; empty, malformed, private, loopback, link-local, reserved, and other special-use answers fail closed. The validated DNS answer snapshot is passed to the transport as `resolvedAddresses`; the transport adapter must connect only to that snapshot and must not perform an independent DNS lookup.
+- Requests are GET-only, with no request body. Only `Accept`, `Accept-Language`, and `User-Agent` headers are permitted; caller-provided credentials/cookies or arbitrary headers are rejected.
+- Redirects are always manual. The caller must parse each Location and send the next hop back through the same shared boundary, which repeats URL, allowlist, DNS and transport validation.
+- Missing EGRESS transport or DNS resolver is a hard deny. There is no global `fetch` fallback.
+- Structured policy logs use `event=egress_policy`, recording only check, hostname and decision; they omit URL paths, query strings, headers and credentials.
+
+### Regression evidence
+- EGRESS-017: actual Worker `POST /api/fetch` authentication and no-binding default-deny; proves no global-fetch fallback.
+- EGRESS-018: actual Worker route with a mocked policy transport; public read goes through EGRESS, and a redirect to a hostname resolving to a private address is blocked before a second transport request.
+- EGRESS-019: allowlisted public HTTPS/443 target succeeds with validated DNS snapshot.
+- EGRESS-020: private DNS answer is denied before transport.
+- EGRESS-021: redirect hop resolving to a private address is denied before the next hop.
+- Exact code/test SHA `7d8b76437e2bb2e72b81b7cddab7e6a61e568e99`, Actions Run [47543279503](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47543279503): L1 **900/900 PASS**, L2 **124/124 PASS**; three structured `WORKER_EGRESS_LOG_EVIDENCE` records were emitted for public allow, private DNS deny, and redirect/private-DNS deny. L3 failed in the separate GitHub Workbench merge CAS E2E (`CAS failure overwrote the competing base commit`); this is not counted as passed. L4 skipped by change scope. A preceding exact code/test SHA `43da16aa9acc25e569741130b968733c23b3f404`, Run [47543042692](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47543042692), had L1/L2 and L3 pass; later changes were limited to test log capture/cleanup and did not alter Worker policy code.
+- The DNS resolver and transport are currently exercised through test doubles only. Because no production EGRESS binding/transport is configured and deployment is prohibited, this is code/test evidence, **not live Worker outbound or Cloudflare DNS-rebinding evidence**. The transport must implement the `resolvedAddresses` pinning contract before live enablement.
+
+### Status and remaining boundaries
+- Worker policy code: implemented; L1/L2 verified on the exact code/test SHA above.
+- Runtime egress: unavailable by design until an authorized resolver/transport binding and allowlist are configured; default deny remains active.
+- Gateway DNS/HTTP policy: created, inactive, TLS off, not effective; do not cite as a security control.
+- Workbench hard-constraint item 3 remains OPEN overall; this change does not close the complete tool-policy audit.
+- No main merge, PR merge, Worker/Pages deployment, Cloudflare account mutation, or production deployment occurred.
