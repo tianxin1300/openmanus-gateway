@@ -806,25 +806,28 @@ const chatDefinitions = (() => {
 })();
 const codeDefinitions = extract(workerSource, 'const CODE_MODEL_ID =', 'const codeGhHeaders =');
 
-function loadCodeLLM(respond = () => success()) {
+function loadCodeLLM(respond = () => ({ ok: true, text: 'mocked account reply', provider: 'openai', model: 'gpt-test' })) {
   const calls = [];
+  const gatewayCalls = [];
   const timeouts = [];
   const context = vm.createContext({
     getKeys,
-    T(ms) {
-      timeouts.push(ms);
-      return undefined; // No AbortSignal timers are created.
+    crypto: { randomUUID: () => 'fixed-task-id' },
+    providerAccountChat: async (env, user, accountId, input) => {
+      gatewayCalls.push({ env, user, accountId, input });
+      return respond(gatewayCalls.at(-1), gatewayCalls.length - 1);
     },
+    T(ms) { timeouts.push(ms); return undefined; },
     async fetch(url, options) {
       const call = { url: String(url), options, body: JSON.parse(options.body) };
       calls.push(call);
-      return respond(call, calls.length - 1);
+      throw new Error('legacy provider fetch must not be reached');
     }
   });
-  vm.runInContext(chatDefinitions + '\n' + codeDefinitions + '\n' +
+  vm.runInContext(chatDefinitions + '\\n' + codeDefinitions + '\\n' +
     'globalThis.subject = { codeLLM, CODE_OR_MODELS, CODE_GROQ_MODELS, EXTRA, toterModels, toterUrl, toterUrl2 };',
     context, { filename: 'worker-code-mode.vm.js', timeout: 1000 });
-  return { context, subject: context.subject, calls, timeouts };
+  return { context, subject: context.subject, calls, gatewayCalls, timeouts };
 }
 
 function success(content = '  mocked code reply  ') {
@@ -855,109 +858,49 @@ function assertOpenRouterCalls(calls) {
   }
 }
 
-test('codeLLM: only Toter keys produce no fetch calls and no usable reply', async () => {
-  const { subject, calls, timeouts } = loadCodeLLM();
-  const result = await subject.codeLLM(toterEnv, messages);
-  assert.equal(calls.length, 0, 'Neither the primary nor backup Toter endpoint may be called');
-  assert.equal(timeouts.length, 0);
+test('codeLLM: shared environment keys without an explicit ProviderAccount context are rejected without network calls', async () => {
+  const { subject, calls, gatewayCalls } = loadCodeLLM();
+  const result = await subject.codeLLM({ ...toterEnv, OPENROUTER_KEYS: 'or-key', GROQ_KEYS: 'groq-key' }, messages);
+  assert.equal(calls.length, 0);
+  assert.equal(gatewayCalls.length, 0);
   assert.equal(result.text, '');
-  assert.equal(result.from, undefined);
-  assert.equal(result.tried.length, 0);
+  assert.match(result.tried[0], /PROVIDER_ACCOUNT_CONTEXT_REQUIRED/);
 });
 
-test('codeLLM: OpenRouter code models remain first and Groq models are available as fallback', async () => {
-  const { subject, calls } = loadCodeLLM(() => failure());
-  const expected = [
-    'particle-ai/particle-1:free',
-    'baidu/ernie-5.5-flash-preview:free',
-    'nvidia/nemotron-3.5-super-vl:free'
-  ];
-  assert.deepEqual(Array.from(subject.CODE_OR_MODELS), expected);
-  assert.deepEqual(Array.from(subject.CODE_GROQ_MODELS), ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b']);
-  const result = await subject.codeLLM({
-    ...toterEnv, OPENROUTER_KEYS: 'or-key'
-  }, messages);
-  assertOpenRouterCalls(calls);
-  assert.deepEqual(calls.map(call => call.body.model), expected);
-  assert.equal(result.text, '');
+test('codeLLM: explicit user-owned account context is delegated to Model Gateway, independent of environment keys', async () => {
+  const { subject, calls, gatewayCalls } = loadCodeLLM(() => ({ ok: true, text: 'account reply', provider: 'openai', model: 'gpt-test' }));
+  const context = { user: 'user-a', accountId: 'a'.repeat(32), model: 'gpt-test', taskId: 'task-code-1', agentId: 'code-assistant' };
+  const result = await subject.codeLLM({ ...toterEnv, OPENROUTER_KEYS: 'or-key', GROQ_KEYS: 'groq-key' }, messages, 25000, context);
+  assert.equal(calls.length, 0);
+  assert.equal(gatewayCalls.length, 1);
+  assert.equal(gatewayCalls[0].user, 'user-a');
+  assert.equal(gatewayCalls[0].accountId, 'a'.repeat(32));
+  assert.equal(gatewayCalls[0].input.model, 'gpt-test');
+  assert.equal(gatewayCalls[0].input.task_id, 'task-code-1');
+  assert.deepEqual(gatewayCalls[0].input.messages, messages);
+  assert.equal(result.text, 'account reply');
+  assert.equal(result.from, 'openai · gpt-test');
 });
 
-test('codeLLM: when both Toter and OpenRouter are configured, call OpenRouter directly', async () => {
-  const { subject, calls } = loadCodeLLM();
-  assert.ok(subject.CODE_OR_MODELS.length > 0, 'Keep the existing OpenRouter model pool');
-  const result = await subject.codeLLM({ ...toterEnv, OPENROUTER_KEYS: 'or-key' }, messages);
-  assert.equal(calls.length, 1);
-  assertOpenRouterCalls(calls);
-  assert.equal(calls[0].body.model, subject.CODE_OR_MODELS[0]);
-  assert.deepEqual(calls[0].body.messages, messages);
-  assert.equal(result.text, 'mocked code reply');
-  assert.equal(result.from, 'OpenRouter · ' + subject.CODE_OR_MODELS[0]);
-});
-
-test('codeLLM: OpenRouter HTTP failures never fall back to Toter', async () => {
-  const { subject, calls } = loadCodeLLM(() => failure());
-  const result = await subject.codeLLM({ ...toterEnv, OPENROUTER_KEYS: 'or-key' }, messages);
-  assertOpenRouterCalls(calls);
-  assert.deepEqual(calls.map(call => call.body.model), Array.from(subject.CODE_OR_MODELS));
-  assert.equal(result.text, '');
-  assert.equal(result.tried.length, calls.length);
-  assert.ok(Array.from(result.tried).every(entry => entry.startsWith('OpenRouter·')));
-});
-
-test('codeLLM: OpenRouter network errors also never fall back to Toter', async () => {
-  const { subject, calls } = loadCodeLLM(() => { throw new Error('mock network failure'); });
-  const result = await subject.codeLLM({ ...toterEnv, OPENROUTER_KEYS: 'or-key' }, messages);
-  assertOpenRouterCalls(calls);
-  assert.equal(calls.length, subject.CODE_OR_MODELS.length);
-  assert.equal(result.text, '');
-  assert.ok(Array.from(result.tried).every(entry => entry.includes('mock network failure')));
-});
-
-test('codeLLM: CODE_MODELS keeps custom-first order and removes duplicates', async () => {
-  const { subject, calls } = loadCodeLLM(() => failure());
-  const defaults = Array.from(subject.CODE_OR_MODELS);
-  const custom = ['custom/code-a', 'custom/code-b'];
-  const result = await subject.codeLLM({
-    ...toterEnv,
-    OPENROUTER_KEYS: 'or-key',
-    CODE_MODELS: ` ${custom[0]}, ${custom[1]},${custom[0]},${defaults[0]}, `
-  }, messages);
-  assertOpenRouterCalls(calls);
-  assert.deepEqual(calls.map(call => call.body.model), [...new Set([...custom, ...defaults])]);
+test('codeLLM: gateway authorization or provider failure is returned without environment-key fallback', async () => {
+  const { subject, calls, gatewayCalls } = loadCodeLLM(() => ({ ok: false, code: 'ACCOUNT_NOT_VERIFIED_OR_REVOKED' }));
+  const result = await subject.codeLLM({ ...toterEnv, OPENROUTER_KEYS: 'or-key', GROQ_KEYS: 'groq-key' }, messages, 25000,
+    { user: 'user-a', accountId: 'a'.repeat(32), model: 'gpt-test', taskId: 'task-fail' });
+  assert.equal(gatewayCalls.length, 1);
+  assert.equal(calls.length, 0);
+  assert.deepEqual(Array.from(result.tried), ['ACCOUNT_NOT_VERIFIED_OR_REVOKED']);
   assert.equal(result.text, '');
 });
 
-test('codeLLM: first usable custom model succeeds without attempting later models', async () => {
-  const { subject, calls } = loadCodeLLM((call, index) => index === 0 ? failure(404) : success('custom reply'));
-  const result = await subject.codeLLM({
-    ...toterEnv,
-    OPENROUTER_KEYS: 'or-key',
-    CODE_MODELS: 'custom/missing,custom/working'
-  }, messages);
-  assertOpenRouterCalls(calls);
-  assert.deepEqual(calls.map(call => call.body.model), ['custom/missing', 'custom/working']);
-  assert.equal(result.text, 'custom reply');
-  assert.equal(result.from, 'OpenRouter · custom/working');
-});
-
-test('codeLLM: retains the Groq target loop after OpenRouter', async () => {
-  const { subject, calls } = loadCodeLLM(call =>
-    call.url === openRouterUrl ? failure() : success('groq reply'));
-  // The current source has an empty Groq pool. Populate only this isolated VM's
-  // array to exercise the preserved target loop without changing application files.
-  const groqModel = subject.CODE_GROQ_MODELS[0] || 'mock/groq-code-model';
-  if (!subject.CODE_GROQ_MODELS.length) subject.CODE_GROQ_MODELS.push(groqModel);
-  const result = await subject.codeLLM({
-    ...toterEnv, OPENROUTER_KEYS: 'or-key', GROQ_API_KEY: 'groq-key'
-  }, messages);
-  assert.deepEqual(calls.slice(0, -1).map(call => call.url),
-    Array(subject.CODE_OR_MODELS.length).fill(openRouterUrl));
-  const last = calls.at(-1);
-  assert.equal(last.url, 'https://api.groq.com/openai/v1/chat/completions');
-  assert.equal(last.options.headers.Authorization, 'Bearer groq-key');
-  assert.equal(last.body.model, groqModel);
-  assert.equal(result.from, 'Groq · ' + groqModel);
-  assert.equal(result.text, 'groq reply');
+test('codeLLM: fallback account IDs are passed only when explicitly selected and remain bounded', async () => {
+  const { subject, gatewayCalls } = loadCodeLLM(() => ({ ok: true, text: 'fallback account reply', provider: 'groq', model: 'llama-test' }));
+  const fallbackAccountIds = ['b'.repeat(32), 'c'.repeat(32), 'd'.repeat(32)];
+  const result = await subject.codeLLM({}, messages, 180000, {
+    user: 'user-a', accountId: 'a'.repeat(32), model: 'llama-test', taskId: 'task-fallback', fallbackAccountIds
+  });
+  assert.deepEqual(Array.from(gatewayCalls[0].input.fallback_account_ids), fallbackAccountIds);
+  assert.equal(gatewayCalls[0].input.allow_fallback, true);
+  assert.equal(result.text, 'fallback account reply');
 });
 
 test('ordinary chat: Toter/Toter2 configuration, custom models and endpoints remain available', () => {
@@ -2177,14 +2120,13 @@ test('Cron Issue Agent extracts issue-matching code windows beyond the beginning
 });
 
 
-test('Cron Issue Agent: codeLLM rotates existing providers with 60-second per-model timeout and bounded budget', () => {
+test('Cron Issue Agent: automated issue work cannot inherit a user request or fall back through Worker shared model keys', () => {
   const agent = fs.readFileSync(path.join(root, '.github/scripts/issue-agent.mjs'), 'utf8');
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/cron-issue-agent.yml'), 'utf8');
   const docs = fs.readFileSync(path.join(root, '.github/CRON-ISSUE-AGENT.md'), 'utf8');
-  assert.ok(workerSource.includes('signal: T(Math.min(60000, left))'));
-  assert.ok(workerSource.includes('async function codeAssist(env, user, raw, history, budgetMs)'));
-  assert.ok(workerSource.includes('], budgetMs);'));
-  assert.ok(workerSource.includes('budgetMs: Math.min(420000, Math.max(15000, Number(b.code_budget_ms) || 110000))'));
+  assert.match(workerSource, /async function codeLLM\\(env, msgs, budgetMs, providerContext\\)/);
+  assert.match(workerSource, /providerAccountChat\\(env, providerContext.user, providerContext.accountId/);
+  assert.match(workerSource, /PROVIDER_ACCOUNT_CONTEXT_REQUIRED: legacy environment-key routing is disabled/);
   assert.ok(agent.includes('requestCodeAssist(selectionPrompt, [], 90000)'));
   assert.ok(agent.includes('requestCodeAssist(prompt, contextMessages, 300000)'));
   assert.ok(agent.includes('signal: AbortSignal.timeout(8 * 60 * 1000)'));
@@ -2197,65 +2139,21 @@ test('Cron Issue Agent: codeLLM rotates existing providers with 60-second per-mo
   assert.doesNotMatch(agent, /CODE_OR_MODELS|CODE_GROQ_MODELS|CODE_NVIDIA_MODELS/);
 });
 
-test('codeLLM: a model timeout is cut at 60 seconds and advances to the next existing provider', async () => {
-  const start = workerSource.indexOf('async function codeLLM(');
-  const end = workerSource.indexOf('// GitHub 读写：', start);
-  assert.ok(start >= 0 && end > start, 'codeLLM source must exist');
-  const source = workerSource.slice(start, end);
-  const calls = [], timeouts = [];
-  const sandbox = {
-    CODE_OR_MODELS: ['or-model-a', 'or-model-b'],
-    CODE_GROQ_MODELS: ['groq-model-a'],
-    CODE_NVIDIA_MODELS: ['nvidia-model-a'],
-    getKeys: value => String(value || '').split(',').map(x => x.trim()).filter(Boolean),
-    T: ms => { timeouts.push(ms); return { timeoutMs: ms }; },
-    Date: class FixedDate extends Date { static now() { return 1700000000000; } },
-    fetch: async (url, options) => {
-      const model = JSON.parse(options.body).model;
-      calls.push({url, model, timeoutMs: options.signal.timeoutMs});
-      if (calls.length === 1) throw Object.assign(new Error('request timed out'), {name: 'TimeoutError'});
-      if (calls.length === 2) return {ok: false, status: 429};
-      return {ok: true, json: async () => ({choices: [{message: {content: 'fallback provider worked'}, finish_reason: 'stop'}]})};
-    }
-  };
-  vm.runInNewContext(source + '\nglobalThis.testCodeLLM = codeLLM;', sandbox);
-  const result = await sandbox.testCodeLLM({
-    OPENROUTER_KEYS: 'or-key',
-    GROQ_KEYS: 'groq-key',
-    NVIDIA_KEYS: 'nvidia-key'
-  }, messages, 180000);
-  assert.equal(result.text, 'fallback provider worked');
-  assert.equal(result.from, 'Groq · groq-model-a');
-  assert.deepEqual(calls.map(x => x.model), ['or-model-a', 'or-model-b', 'groq-model-a']);
-  assert.deepEqual(timeouts, [60000, 60000, 60000]);
-  assert.ok(calls.every(x => x.timeoutMs === 60000));
+test('codeLLM: gateway timeout is bounded and legacy environment key pools are never queried', async () => {
+  const { subject, calls, gatewayCalls } = loadCodeLLM();
+  await subject.codeLLM({ OPENROUTER_KEYS: 'or-key', GROQ_KEYS: 'groq-key', NVIDIA_KEYS: 'nvidia-key' }, messages, 180000,
+    { user: 'user-a', accountId: 'a'.repeat(32), model: 'gpt-test', taskId: 'bounded-timeout' });
+  assert.equal(calls.length, 0);
+  assert.equal(gatewayCalls.length, 1);
+  assert.equal(gatewayCalls[0].input.timeout_ms, 30000);
+  assert.equal(gatewayCalls[0].input.max_output_tokens, 4096);
 });
 
-test('codeLLM: exhausted model pool ends after one pass without retrying candidates', async () => {
-  const start = workerSource.indexOf('async function codeLLM(');
-  const end = workerSource.indexOf('// GitHub 读写：', start);
-  const source = workerSource.slice(start, end);
-  const calls = [];
-  const sandbox = {
-    CODE_OR_MODELS: ['or-model-a', 'or-model-b'],
-    CODE_GROQ_MODELS: ['groq-model-a'],
-    CODE_NVIDIA_MODELS: ['nvidia-model-a'],
-    getKeys: value => String(value || '').split(',').map(x => x.trim()).filter(Boolean),
-    T: ms => ({timeoutMs: ms}),
-    Date: class FixedDate extends Date { static now() { return 1700000000000; } },
-    fetch: async (url, options) => {
-      calls.push(JSON.parse(options.body).model);
-      return {ok: false, status: 429};
-    }
-  };
-  vm.runInNewContext(source + '\nglobalThis.testCodeLLM = codeLLM;', sandbox);
-  const result = await sandbox.testCodeLLM({
-    OPENROUTER_KEYS: 'or-key',
-    GROQ_KEYS: 'groq-key',
-    NVIDIA_KEYS: 'nvidia-key'
-  }, messages, 180000);
+test('codeLLM: missing context stops before gateway, environment-key lookup, or provider fetch', async () => {
+  const { subject, calls, gatewayCalls } = loadCodeLLM();
+  const result = await subject.codeLLM({ OPENROUTER_KEYS: 'or-key', GROQ_KEYS: 'groq-key' }, messages, 180000);
   assert.equal(result.text, '');
-  assert.equal(calls.length, 4);
-  assert.deepEqual(calls, ['or-model-a', 'or-model-b', 'groq-model-a', 'nvidia-model-a']);
-  assert.equal(result.tried.length, 4);
+  assert.equal(gatewayCalls.length, 0);
+  assert.equal(calls.length, 0);
+  assert.match(result.tried[0], /PROVIDER_ACCOUNT_CONTEXT_REQUIRED/);
 });
