@@ -9897,7 +9897,7 @@ async function fsTFindPerson(cx, a) {
   const hits = new Map(), errs = []; let scanned = 0, trunc = false;
   const dr = await fsApi(env, "GET", "/open-apis/contact/v3/departments/0/children?fetch_child=true&page_size=50&department_id_type=open_department_id");
   if (dr.ok) {
-    if (dr.data && dr.data.has_more) trunc = true;
+    if (!dr.data || dr.data.has_more !== false) trunc = true;
     for (const d of (dr.data && dr.data.items) || []) { const k = d.open_department_id || d.department_id; if (k) { dm.set(k, d.name); ids.push(k); } }
   } else {
     errs.push(fsApiErr(dr)); trunc = true;
@@ -9915,8 +9915,8 @@ async function fsTFindPerson(cx, a) {
           scanned++; const hay = [u.name, u.en_name, u.nickname, u.email, u.enterprise_email].filter(Boolean).join(" ").toLowerCase();
           if (ks.every((k) => hay.includes(k)) && u.open_id && !hits.has(u.open_id)) hits.set(u.open_id, { u, dept: (u.department_ids || []).map((x) => dm.get(x)).filter(Boolean).join("/") });
         }
-        if (!(r.data && r.data.has_more)) break;
-        if (pg === 3 || !r.data.page_token) { trunc = true; break; }
+        if (r.data && r.data.has_more === false) break;
+        if (pg === 3 || !r.data || !r.data.page_token) { trunc = true; break; }
         pt = r.data.page_token;
       }
     }));
@@ -9933,7 +9933,7 @@ async function fsTFindPerson(cx, a) {
 async function fsFindChat(env, q) {
   const r = await fsApi(env, "GET", "/open-apis/im/v1/chats/search?user_id_type=open_id&page_size=20&query=" + encodeURIComponent(q));
   if (!r.ok) return { ok: false, err: fsApiErr(r) };
-  return { ok: true, has_more: !!(r.data && r.data.has_more), items: ((r.data && r.data.items) || []).map((x) => ({ chat_id: String(x.chat_id || ""), name: String(x.name || "") })) };
+  return { ok: true, has_more: !(r.data && r.data.has_more === false), items: ((r.data && r.data.items) || []).map((x) => ({ chat_id: String(x.chat_id || ""), name: String(x.name || "") })) };
 }
 async function fsTFindChat(cx, a) {
   if (!feishuHasEnv(cx.env)) return { ok: false, text: FS_NOFS };
