@@ -477,3 +477,8 @@ Do not treat Alibaba Cloud Model Studio/Qwen, Cohere or MiniMax as immediately i
 ### Google Gemini authorization correction (2026-12-06)
 
 Do not implement or reuse Google Gemini CLI Google-account OAuth in 聚合体. It is the Gemini Code Assist login, and Google's published terms prohibit third-party software/tools/services from directly accessing the Gemini Code Assist backend through this OAuth. The earlier "Google Gemini Developer API OAuth" claim was based on a misidentified Gemini cryptocurrency-exchange OAuth page and is false. Gemini Developer API uses the user's AI Studio API Key. Vertex AI ADC is a separate Google Cloud API surface, tied to the user's GCP project/IAM/billing; user ADC belongs in user-controlled Local Runtime. PR #721 now denies Gemini CLI OAuth and cloud-stored user ADC; see PACC-G0-056/057 (Actions verification pending).
+
+
+### Google Gemini boundary verification (2026-12-06)
+
+Google Gemini CLI OAuth must not be reused by third-party tools/services; Gemini Developer API uses API Key; Vertex AI user ADC is Local-Runtime-only. PR #721 code/test SHA `01ad177d764376d009bce61f8fe8329e9519a59a`, Run [47576252627](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47576252627): L1 912/912 PASS including PACC-G0-056/057, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED. This is negative-guard verification, not real provider integration.
