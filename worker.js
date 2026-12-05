@@ -3884,7 +3884,7 @@ async function providerCredentialOpen(env, context, sealed) {
 const providerAccountPrefix = user => "provider-account:v1:" + encodeURIComponent(String(user)) + ":";
 const providerCredentialStorageKey = (user, accountId) => "provider-credential:v1:" + encodeURIComponent(String(user)) + ":" + accountId;
 function providerAccountView(record) {
-  return { account_id: record.account_id, provider: record.provider, display_name: record.display_name, auth_mode: record.auth_mode, credential_ref: record.credential_ref, auth_grant: record.auth_grant, status: record.status, verification_status: record.verification_status || "not_verified", verified_at: record.verified_at || null, expires_at: record.auth_grant && record.auth_grant.expires_at || null, verified_capabilities: record.verified_capabilities || [], created_at: record.created_at, updated_at: record.updated_at };
+  return { account_id: record.account_id, provider: record.provider, display_name: record.display_name, auth_mode: record.auth_mode, credential_ref: record.credential_ref, auth_grant: record.auth_grant, status: record.status, verification_status: record.verification_status || "not_verified", verified_at: record.verified_at || null, expires_at: record.auth_grant && record.auth_grant.expires_at || null, verified_capabilities: record.verified_capabilities || [], verified_models: Array.isArray(record.verified_models) ? record.verified_models.slice(0, 100) : [], created_at: record.created_at, updated_at: record.updated_at };
 }
 async function providerAccountAuthUser(request, env, url) {
   if (!/^Bearer\s+\S+$/.test(String(request.headers.get("Authorization") || ""))) return null;
@@ -3946,9 +3946,14 @@ async function providerServiceBindingLoad(env, user, service) {
   if (!PROVIDER_ACCOUNT_ID_RE.test(accountId) || !model || model.length > 160) return { ok: false, code: "SERVICE_BINDING_INVALID" };
   const primary = await providerCredentialLoad(env, user, accountId);
   if (!primary.ok) return { ok: false, code: primary.code || "SERVICE_ACCOUNT_NOT_AUTHORIZED" };
+  if (!Array.isArray(primary.account.verified_models) || !primary.account.verified_models.includes(model)) return { ok: false, code: "SERVICE_MODEL_NOT_VERIFIED" };
   const fallbackIds = Array.isArray(binding.fallback_account_ids) ? binding.fallback_account_ids.slice(0, 3) : [];
   if (new Set(fallbackIds).size !== fallbackIds.length || fallbackIds.some(id => !PROVIDER_ACCOUNT_ID_RE.test(String(id)) || id === accountId)) return { ok: false, code: "SERVICE_FALLBACK_INVALID" };
-  for (const id of fallbackIds) { const fallback = await providerCredentialLoad(env, user, String(id)); if (!fallback.ok) return { ok: false, code: fallback.code || "SERVICE_FALLBACK_NOT_AUTHORIZED" }; }
+  for (const id of fallbackIds) {
+    const fallback = await providerCredentialLoad(env, user, String(id));
+    if (!fallback.ok) return { ok: false, code: fallback.code || "SERVICE_FALLBACK_NOT_AUTHORIZED" };
+    if (!Array.isArray(fallback.account.verified_models) || !fallback.account.verified_models.includes(model)) return { ok: false, code: "SERVICE_FALLBACK_MODEL_NOT_VERIFIED" };
+  }
   return { ok: true, service, user, provider_account_id: accountId, provider_model: model, fallback_account_ids: fallbackIds };
 }
 async function providerServiceBindingEndpoint(request, env, url) {
@@ -3984,9 +3989,14 @@ async function providerServiceBindingEndpoint(request, env, url) {
   if (!PROVIDER_ACCOUNT_ID_RE.test(accountId) || !model || model.length > 160) return json({ ok: false, code: "SERVICE_BINDING_INPUT_INVALID" }, 400);
   const primary = await providerCredentialLoad(env, user, accountId);
   if (!primary.ok) return json({ ok: false, code: primary.code || "ACCOUNT_NOT_AUTHORIZED" }, 403);
+  if (!Array.isArray(primary.account.verified_models) || !primary.account.verified_models.includes(model)) return json({ ok: false, code: "SERVICE_MODEL_NOT_VERIFIED" }, 403);
   const fallbackIds = Array.isArray(body.fallback_account_ids) ? body.fallback_account_ids : [];
   if (fallbackIds.length > 3 || new Set(fallbackIds).size !== fallbackIds.length || fallbackIds.some(id => !PROVIDER_ACCOUNT_ID_RE.test(String(id)) || String(id) === accountId)) return json({ ok: false, code: "SERVICE_FALLBACK_INVALID" }, 400);
-  for (const id of fallbackIds) { const fallback = await providerCredentialLoad(env, user, String(id)); if (!fallback.ok) return json({ ok: false, code: fallback.code || "FALLBACK_ACCOUNT_NOT_AUTHORIZED" }, 403); }
+  for (const id of fallbackIds) {
+    const fallback = await providerCredentialLoad(env, user, String(id));
+    if (!fallback.ok) return json({ ok: false, code: fallback.code || "FALLBACK_ACCOUNT_NOT_AUTHORIZED" }, 403);
+    if (!Array.isArray(fallback.account.verified_models) || !fallback.account.verified_models.includes(model)) return json({ ok: false, code: "SERVICE_FALLBACK_MODEL_NOT_VERIFIED" }, 403);
+  }
   const next = { service, user_id: user, provider_account_id: accountId, provider_model: model, fallback_account_ids: fallbackIds.map(String), enabled: true, updated_at: new Date().toISOString() };
   let previous; try { previous = await env.KV.get(key, "json"); } catch { return json({ ok: false, code: "SERVICE_BINDING_READ_FAILED" }, 503); }
   let intent; try { intent = await providerAuditAppend(env, user, { event_type: "provider_service_binding.update_intent", service, account_id: accountId, previous_account_id: previous && previous.provider_account_id || "" }); }
@@ -4134,7 +4144,7 @@ async function providerVerifyAccount(env,user,id){
     const now=new Date().toISOString();
     if(record.auth_grant && record.auth_grant.expires_at && Date.parse(record.auth_grant.expires_at)<=Date.now())return{ok:false,status:403,code:"ACCOUNT_GRANT_EXPIRED"};
     const verified={...record,status:"verified",verification_status:"verified",verified_at:now,updated_at:now,
-      verified_capabilities:["models:list"],auth_grant:{...(record.auth_grant||{}),status:"active",activated_at:now,last_verified_at:now,scope_status:"provider_key_scope_not_introspectable",allowed_operations:["models:list","chat:completions"]}};
+      verified_capabilities:["models:list"],verified_models:models.slice(0,100),auth_grant:{...(record.auth_grant||{}),status:"active",activated_at:now,last_verified_at:now,scope_status:"provider_key_scope_not_introspectable",allowed_operations:["models:list","chat:completions"]}};
     const probe=await providerAuditAppend(env,user,{event_type:"provider_account.verification_probe_succeeded",account_id:id,provider:record.provider,auth_mode:record.auth_mode,capabilities:verified.verified_capabilities});
     await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(verified));
     try{await providerAuditAppend(env,user,{event_type:"provider_account.verified",account_id:id,provider:record.provider,auth_mode:record.auth_mode,grant_status:"active",capabilities:verified.verified_capabilities,probe_event_id:probe.event_id});}
@@ -4149,7 +4159,7 @@ async function providerCredentialRotate(env,user,id,input){
   if(key.length<16||key.length>8192)return{ok:false,status:400,code:"API_KEY_INVALID"};
   let sealed;try{sealed=await providerCredentialSeal(env,{user,account_id:id,provider:record.provider},key);}catch{return{ok:false,status:503,code:"CREDENTIAL_ENCRYPTION_UNAVAILABLE"};}
   let old;try{old=await env.KV.get(providerCredentialStorageKey(user,id));}catch{return{ok:false,status:503,code:"CREDENTIAL_READ_FAILED"};}
-  const now=new Date().toISOString(),next={...record,status:"unverified",verification_status:"not_verified",verified_at:null,updated_at:now,
+  const now=new Date().toISOString(),next={...record,status:"unverified",verification_status:"not_verified",verified_at:null,verified_models:[],updated_at:now,
     auth_grant:{...(record.auth_grant||{}),status:"registered",rotated_at:now,last_verified_at:null}};
   let intent;try{intent=await providerAuditAppend(env,user,{event_type:"provider_account.credential_rotation_intent",account_id:id,provider:record.provider,auth_mode:record.auth_mode});}catch{return{ok:false,status:503,code:"ROTATION_AUDIT_UNAVAILABLE"};}
   try{await env.KV.put(providerCredentialStorageKey(user,id),sealed);await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(next));}
@@ -4183,6 +4193,7 @@ async function providerAccountChat(env,user,id,input){
   const cfg=PROVIDER_MODEL_ENDPOINTS[loaded.account.provider];if(!cfg)return{ok:false,status:400,code:"PROVIDER_UNSUPPORTED"};
   const model=String(input.model||"").trim().slice(0,160),task_id=String(input.task_id||"").trim().slice(0,80),agent_id=String(input.agent_id||"").trim().slice(0,80);
   if(!model||!task_id||!agent_id)return{ok:false,status:400,code:"MODEL_TASK_AGENT_REQUIRED"};
+  if(!Array.isArray(loaded.account.verified_models)||!loaded.account.verified_models.includes(model))return{ok:false,status:403,code:"MODEL_NOT_VERIFIED"};
   let messages;try{messages=providerNormalizeMessages(input.messages);}catch(e){return{ok:false,status:400,code:e.message};}
   const maxTokens=Math.max(1,Math.min(4096,Number(input.max_output_tokens)||1024));
   let price;try{price=providerPrice(env,model);}catch(e){return{ok:false,status:503,code:e.message};}
