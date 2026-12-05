@@ -4991,12 +4991,22 @@ async function mtRun(one, env, text, to, gap) {
 // v95：翻译主力 = 聚合体模型（Groq gpt-oss-120b → OpenRouter → Gemini，跟聊天同一套）；百度 → 有道 → Riva 只在聚合体都没返回时才用
 const AGG_TR_SKIP = ["Cerebras", "DeepSeek", "Zhipu", "NVIDIA", "Poe", "Coze", "Volcano", "Toter", "Toter2", "CFAI", "Claude"];   // 只留 Groq / OpenRouter / Gemini
 function trDir(text) { return cjkRatio(String(text || "")) > 0.5 ? "en" : "zh"; }   // 中文 > 50% 当中文翻英文；否则当英文翻中文
-async function aggTranslate(env, text, to) {
+async function aggTranslate(env, text, to, providerContext) {
   const srcLang = to === "en" ? "中文" : "英文", dstLang = to === "en" ? "英文" : "简体中文";
   const sys = "你是翻译。原文是" + srcLang + "，翻成" + dstLang + "。先确认原文语言再翻，不要翻错方向，不要中文翻中文、英文翻英文。保留段落、列表、换行、专有名词和数字。只输出译文，不加解释、前言、引号。";
   const chunks = mtChunks(String(text).slice(0, 12000), 3000), outs = [];
   for (const ch of chunks) {
-    const r = await tryAllFree([{ role: "system", content: sys }, { role: "user", content: ch }], env, async () => {}, false, "Groq", { raw: true, model: "openai/gpt-oss-120b", skip: AGG_TR_SKIP });
+    if (!providerContext || !providerContext.user || !providerContext.accountId || !providerContext.model) return "";
+    const r = await providerAccountChat(env, providerContext.user, providerContext.accountId, {
+      task_id: providerContext.taskId || ("translate-" + crypto.randomUUID().replace(/-/g, "")),
+      agent_id: providerContext.agentId || "translation",
+      model: providerContext.model,
+      messages: [{ role: "system", content: sys }, { role: "user", content: ch }],
+      max_output_tokens: 4096,
+      timeout_ms: 30000,
+      allow_fallback: Array.isArray(providerContext.fallbackAccountIds) && providerContext.fallbackAccountIds.length > 0,
+      fallback_account_ids: providerContext.fallbackAccountIds || []
+    });
     const o = r && r.text ? String(r.text).trim() : "";
     if (!o) return "";
     if (o.length >= 8 && (to === "en" ? cjkRatio(o) > 0.5 : cjkRatio(o) < 0.2 && /[A-Za-z]{4}/.test(o) && !/[一-鿿]/.test(o))) return "";   // 方向翻错（结果还是原语言），当失败，交给下一个引擎
@@ -5005,10 +5015,10 @@ async function aggTranslate(env, text, to) {
   return outs.join("\n");
 }
 // 返回 { text, via, errs }：errs 是前面失败的引擎原因（成功时也带着，方便前端提示“聚合体没通，已改用百度”）
-async function mtTranslate(env, text, to = "zh", skipAgg = false) {
+async function mtTranslate(env, text, to = "zh", skipAgg = false, providerContext) {
   text = String(text || "").trim(); const errs = [];
   if (!text) return { text: "", via: "", errs };
-  if (!skipAgg) { try { const o = await aggTranslate(env, text, to); if (o) return { text: o, via: "聚合体翻译", errs }; errs.push("聚合体翻译：没有返回"); } catch (e) { errs.push("聚合体翻译：" + String(e && e.message || e).slice(0, 80)); } }
+  if (!skipAgg) { try { const o = await aggTranslate(env, text, to, providerContext); if (o) return { text: o, via: "聚合体翻译", errs }; errs.push("聚合体翻译：没有返回"); } catch (e) { errs.push("聚合体翻译：" + String(e && e.message || e).slice(0, 80)); } }
   const engines = [];
   if (mtBaiduOn(env)) engines.push(["百度翻译", baiduFanyiOne, 1100]);
   if (mtYoudaoOn(env)) engines.push(["有道翻译", youdaoFanyiOne, 300]);
@@ -5016,7 +5026,7 @@ async function mtTranslate(env, text, to = "zh", skipAgg = false) {
     try { const out = await mtRun(one, env, text, to, gap); if (out && out.trim()) return { text: out, via: name, errs }; errs.push(name + "：空结果"); }
     catch (e) { errs.push(String(e && e.message || e).split(String(env.BAIDU_FANYI_KEY || "\u0000")).join("***").split(String(env.YOUDAO_FANYI_KEY || "\u0000")).join("***")); }
   }
-  try { const out = await rivaTranslate(env, text, to); if (out) return { text: out, via: "Riva 翻译模型", errs }; } catch {}
+  try { const out = await rivaTranslate(env, text, to, providerContext); if (out) return { text: out, via: "Riva 翻译模型", errs }; } catch {}
   return { text: "", via: "", errs };
 }
 const mtText = async (env, text, to) => { try { return (await mtTranslate(env, text, to)).text || ""; } catch { return ""; } };
@@ -5034,29 +5044,31 @@ async function mtDiag(env) {
 }
 // ---- v29：翻译（Riva 单独一步）、记忆、模型切换时“接着做” ----
 const cjkRatio = (t) => { const c = (t.match(/[一-鿿]/g) || []).length, l = (t.match(/[A-Za-z]/g) || []).length; return c + l ? c / (c + l) : 1; };
-async function rivaTranslate(env, text, to = "zh") {
-  const keys = getKeys(env.NVIDIA_KEYS); if (!keys.length || !String(text || "").trim()) return null;
+async function rivaTranslate(env, text, to = "zh", providerContext) {
+  if (!providerContext || !providerContext.user || !providerContext.accountId || !providerContext.model || !String(text || "").trim()) return null;
   const lang = to === "en" ? "English" : "Simplified Chinese";
   const paras = String(text).slice(0, 12000).split(/\n{2,}/), chunks = []; let cur = "";
   for (const p of paras) { if (cur && (cur + "\n\n" + p).length > 3500) { chunks.push(cur); cur = p; } else cur = cur ? cur + "\n\n" + p : p; }
   if (cur) chunks.push(cur);
   const out = [];
   for (const ch of chunks.slice(0, 4)) {
-    let got = "";
-    for (const key of keys) {
-      try {
-        const r = await chatOpenAI("https://integrate.api.nvidia.com/v1/chat/completions", key, { model: RIVA_MODEL, temperature: 0.1, max_tokens: 4096, messages: [{ role: "user", content: "Translate the following text into " + lang + ". Keep the original paragraphs, lists and line breaks. Output only the translation.\n\n" + ch }] }, {}, 30000);
-        if (!r.ok) continue;
-        got = (((await r.json().catch(() => ({}))).choices?.[0]?.message?.content) || "").trim(); if (got) break;
-      } catch {}
-    }
-    if (!got) return null;
-    out.push(got);
+    const result = await providerAccountChat(env, providerContext.user, providerContext.accountId, {
+      task_id: (providerContext.taskId || ("riva-translate-" + crypto.randomUUID().replace(/-/g, ""))) + "-" + out.length,
+      agent_id: "riva-translation-adapter",
+      model: providerContext.model,
+      messages: [{ role: "user", content: "Translate the following text into " + lang + ". Keep the original paragraphs, lists and line breaks. Output only the translation.\n\n" + ch }],
+      max_output_tokens: 4096,
+      timeout_ms: 30000,
+      allow_fallback: Array.isArray(providerContext.fallbackAccountIds) && providerContext.fallbackAccountIds.length > 0,
+      fallback_account_ids: providerContext.fallbackAccountIds || []
+    });
+    if (!result.ok || !String(result.text || "").trim()) return null;
+    out.push(String(result.text).trim());
   }
   return out.join("\n\n");
 }
 // 用户说“翻译”，或抓到的正文是英文：先让 Riva 翻一遍，把译文附给主模型去整理（Riva 不再排在聊天模型队列里）
-async function preTranslate(msgs, env) {
+async function preTranslate(msgs, env, providerContext) {
   const i = msgs.map((m) => m.role).lastIndexOf("user"); if (i < 0) return null;
   const m = msgs[i], full = textOf(m.content), own = full.split(/\n\n【/)[0], rest = full.slice(own.length);
   const asked = /翻译|翻一下|译成|translate/i.test(own);
@@ -5068,7 +5080,7 @@ async function preTranslate(msgs, env) {
   const explicitEn = asked && /(翻成|翻译成|译成|转成|to)\s*(英文|英语|english)/i.test(own), explicitZh = asked && /(翻成|翻译成|译成|转成|to)\s*(中文|汉语|简体|chinese)/i.test(own);
   const toEn = explicitEn || (!explicitZh && asked && trDir(bodyText) === "en");   // v95：问“翻译”时按原文语言判断方向（中文 > 50% → 译英文，否则译中文）
   if (!asked && !toEn && cjkRatio(bodyText) >= 0.6) return null;   // 没要求翻译、本来就是中文，不用翻
-  const mt = await mtTranslate(env, bodyText, toEn ? "en" : "zh"), zh = mt.text; if (!zh) return null;
+  const mt = await mtTranslate(env, bodyText, toEn ? "en" : "zh", false, providerContext), zh = mt.text; if (!zh) return null;
   const add = "\n\n【机器翻译结果（" + (toEn ? "英文" : "中文") + "，" + mt.via + "）】\n" + zh + (toEn ? "\n（以上是英文译文，用户要的就是英文：直接把它作为译文交出，不要再翻回中文。）" : "\n（以上译文由" + mt.via + "给出，请基于它整理最终回答；最终回答按系统规定的语言交。）");
   const next = msgs.slice();
   next[i] = { ...m, content: typeof m.content === "string" ? m.content + add : (Array.isArray(m.content) ? [...m.content, { type: "text", text: add }] : m.content) };
@@ -11829,6 +11841,10 @@ async function handle(request, env, ctx) {
       const b = await request.json().catch(() => ({}));
       const user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const routeAuth = await providerAccountRouteContext(request, env, url, b);
+      if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code, msg: "文件 AI 处理必须绑定当前登录用户已验证的 ProviderAccount；未调用环境级共享密钥。" }, routeAuth.status);
+      const providerModel = String(b.provider_model || b.model || "").trim();
+      if (!providerModel) return json({ ok: false, code: "PROVIDER_MODEL_REQUIRED" }, 400);
       const task = b.task === "translate" ? "translate" : "points", name = String(b.name || "").slice(0, 120);
       const text = String(b.text || "").trim().slice(0, task === "translate" ? 4000 : 14000);
       if (!text) return json({ ok: false, msg: "没有文字内容" }, 400);
@@ -11840,9 +11856,16 @@ async function handle(request, env, ctx) {
         sys = "你是文件阅读助手。用户给的是从文件" + (name ? "「" + name + "」" : "") + "里读出来的文字。用简体中文输出：第一行写“结论：”加一句话；然后写“要点：”，列 5 到 8 条，每条一行，以“1. ”这样的序号开头，抓关键事实、数字、日期、结论和待办。表格类内容先说有哪些列、大概多少行、有什么规律。只根据给出的文字，没有的不要编，不要重复原文。";
       }
       try {
-        const r = await tryAllFree([{ role: "system", content: sys }, { role: "user", content: text }], env, async () => {}, false, "", { raw: true });
-        if (!r || !r.text) return json({ ok: false, msg: "大模型没有返回结果，请稍后再试" }, 502);
-        return json({ ok: true, task, to, text: r.text, via: r.from || "" });
+        const accountCall = await providerAccountChat(env, routeAuth.user, routeAuth.accountId, {
+          task_id: String(b.task_id || ("file-ai-" + crypto.randomUUID().replace(/-/g, ""))),
+          agent_id: "file-ai-" + task, model: providerModel,
+          messages: [{ role: "system", content: sys }, { role: "user", content: text }],
+          max_output_tokens: task === "translate" ? 4096 : 1600, timeout_ms: 30000,
+          allow_fallback: b.allow_fallback === true,
+          fallback_account_ids: Array.isArray(b.fallback_account_ids) ? b.fallback_account_ids.slice(0, 3) : []
+        });
+        if (!accountCall.ok || !accountCall.text) return json({ ok: false, code: accountCall.code || "PROVIDER_CALL_FAILED", msg: "账户模型调用失败；已阻止环境级共享密钥回退。" }, accountCall.status || 502);
+        return json({ ok: true, task, to, text: accountCall.text, via: accountCall.provider || "", provider_account_id: routeAuth.accountId });
       } catch (e) { return json({ ok: false, msg: "处理失败：" + e.message }, 502); }
     }
     // ---- 翻译诊断：各引擎配没配、通不通、多快（不返回密钥）----
@@ -11862,22 +11885,41 @@ async function handle(request, env, ctx) {
       const b = await request.json().catch(() => null);
       if (!b || typeof b !== "object" || Array.isArray(b)) return json({ ok: false, msg: "请求体必须是 JSON 对象" }, 400);
       if (["user_id", "account_id", "owner_id"].some((key) => Object.prototype.hasOwnProperty.call(b, key))) return json({ ok: false, msg: "账号身份由 Bearer 凭据确定，不接受请求体中的身份字段" }, 400);
+      const routeAuth = await providerAccountRouteContext(request, env, url, b);
+      if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code, msg: "翻译模型调用必须绑定当前登录用户已验证的 ProviderAccount；未调用环境级共享密钥。" }, routeAuth.status);
+      const providerModel = String(b.provider_model || b.model || "").trim();
+      if (!providerModel) return json({ ok: false, code: "PROVIDER_MODEL_REQUIRED" }, 400);
+      const providerContext = { user: routeAuth.user, accountId: routeAuth.accountId, model: providerModel, taskId: b.task_id, agentId: "translation", fallbackAccountIds: Array.isArray(b.fallback_account_ids) ? b.fallback_account_ids.slice(0, 3) : [] };
       const text = String(b.text || "").trim().slice(0, 12000);
       if (!text) return json({ ok: false, msg: "没有要翻译的内容" }, 400);
       const to = b.to === "en" ? "en" : b.to === "zh" ? "zh" : (cjkRatio(text) >= 0.5 ? "en" : "zh");
       try {
-        const mt = await mtTranslate(env, text, to); let out = mt.text, via = mt.via; const tried = mt.errs.slice();
+        const mt = await mtTranslate(env, text, to, false, providerContext); let out = mt.text, via = mt.via; const tried = mt.errs.slice();
         if (!out) {
-          const r = await tryAllFree([{ role: "system", content: "你是翻译。把用户给的文字翻成" + (to === "en" ? "英文" : "简体中文") + "，保留段落、列表和换行，只输出译文，不要解释。" }, { role: "user", content: text }], env, async () => {}, false, "", { raw: true });
-          out = r && r.text; via = r ? "聊天模型 " + r.from : "";
+          const fallbackCall = await providerAccountChat(env, routeAuth.user, routeAuth.accountId, {
+            task_id: String(b.task_id || ("translate-" + crypto.randomUUID().replace(/-/g, ""))) + "-fallback",
+            agent_id: "translation-fallback", model: providerModel,
+            messages: [{ role: "system", content: "你是翻译。把用户给的文字翻成" + (to === "en" ? "英文" : "简体中文") + "，保留段落、列表和换行，只输出译文，不要解释。" }, { role: "user", content: text }],
+            max_output_tokens: 4096, timeout_ms: 30000,
+            allow_fallback: b.allow_fallback === true,
+            fallback_account_ids: providerContext.fallbackAccountIds
+          });
+          out = fallbackCall.ok ? fallbackCall.text : ""; via = fallbackCall.ok ? "Model Gateway " + fallbackCall.provider : "";
         }
         if (!out) return json({ ok: false, msg: "翻译失败：" + (tried.length ? tried.join("；") + "；" : "") + "翻译模型和聊天模型都没有返回", tried }, 502);
         const res = { ok: true, to, text: out, via, tried };
         if (b.summary) {
           const zhText = (to === "zh" ? out : text).slice(0, 9000);
           try {
-            const s = await tryAllFree([{ role: "system", content: "你是总结助手。用简体中文总结用户给的文章：第一行写“结论：”加一句话结论；然后列 5 条要点，每条一行，以“1. ”到“5. ”开头。不要多余解释，不要重复原文。" }, { role: "user", content: zhText }], env, async () => {}, false, "", { raw: true });
-            if (s && s.text) { res.summary = s.text; res.summaryVia = s.from; } else res.summaryErr = "聊天模型没有返回总结";
+            const summaryCall = await providerAccountChat(env, routeAuth.user, routeAuth.accountId, {
+              task_id: String(b.task_id || ("translate-" + crypto.randomUUID().replace(/-/g, ""))) + "-summary",
+              agent_id: "translation-summary", model: providerModel,
+              messages: [{ role: "system", content: "你是总结助手。用简体中文总结用户给的文章：第一行写“结论：”加一句话结论；然后列 5 条要点，每条一行，以“1. ”到“5. ”开头。不要多余解释，不要重复原文。" }, { role: "user", content: zhText }],
+              max_output_tokens: 1600, timeout_ms: 30000,
+              allow_fallback: b.allow_fallback === true,
+              fallback_account_ids: providerContext.fallbackAccountIds
+            });
+            if (summaryCall.ok && summaryCall.text) { res.summary = summaryCall.text; res.summaryVia = summaryCall.provider; } else res.summaryErr = "账户模型没有返回总结：" + String(summaryCall.code || "UNKNOWN");
           } catch (e) { res.summaryErr = "总结失败：" + e.message; }
         }
         return json(res);
