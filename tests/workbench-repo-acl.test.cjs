@@ -293,7 +293,7 @@ test('TSP-056: confirm HTTP route preserves repository ACL 403 and KV outage 503
 });
 test('TSP-057: non-owner branch write attempts are rejected before current-branch reads or lock side effects', async () => {
   const start = worker.indexOf('async function codeWorkbenchWithLock(');
-  const end = worker.indexOf('\\nasync function codeWorkbenchBranchCreate(', start + 1);
+  const end = worker.indexOf('\nasync function codeWorkbenchBranchCreate(', start + 1);
   assert.ok(start >= 0 && end > start, 'workbench lock helper source exists');
   let currentReads = 0, lockCalls = 0;
   const sandbox = {
@@ -305,7 +305,7 @@ test('TSP-057: non-owner branch write attempts are rejected before current-branc
     codeWorkbenchLockCall: async () => { lockCalls++; return { ok: true }; },
     codeWorkbenchLocalLockControllers: new Map()
   };
-  vm.runInNewContext(worker.slice(start, end) + '\\nglobalThis.run = codeWorkbenchWithLock;', sandbox);
+  vm.runInNewContext(worker.slice(start, end) + '\nglobalThis.run = codeWorkbenchWithLock;', sandbox);
   const denied = await sandbox.run({ GH_PAT: 'configured', CODE_CLAIMS: {} }, 'guest', 'owner/app', 'save', async () => ({ ok: true }));
   assert.equal(denied.status, 403);
   assert.equal(currentReads, 0, 'non-owner must not trigger branch-current reads or preview refreshes');
