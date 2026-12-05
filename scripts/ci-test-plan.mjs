@@ -83,7 +83,7 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
         add(l1, ["ci-test-plan", "secret-canary-scan", "workflow-trigger-contract"]);
         add(l2, ["workflow-cache-coordination", "workbench-live-e2e-contract"]);
         l3 = true;
-        if (/playwright|wrangler/.test(file)) l4 = true;
+        if (/playwright/.test(file)) l4 = true;
         continue;
       }
 
