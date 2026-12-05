@@ -324,3 +324,7 @@ Orchestrator 可按任务角色分派不同 ProviderAccount 上的模型/Agent�
 
 ### 16.4 本能力的独立验收边界
 必须覆盖账户绑定/解绑、多个账户选择、OAuth/API Key/CLI/Runtime 各自能力边界、过期/撤销、额度不足、Provider 不可用、账户跨用户串用、无授权调用、降级路由和审计归因。此能力映射到 P0 身份/Trust、P1 Orchestrator、P2 Model/Runtime Gateway、P5 Trust、P6 Audit；它不改变任何既有验收分母。
+
+## Provider Account dual-ingress contract (2026-12-06)
+
+Model & Runtime Gateway accepts two parallel Provider account ingress paths: Provider-official account authorization (OAuth or another documented native protocol) and a user-owned official API Key. They share ProviderAccount ownership, Credential Store, capability checks, budgets, Model Gateway policy and audit contracts, but retain distinct auth adapters, credential types, lifecycle and evidence. AgentOS coordinates models available through either path. Provider support is explicit and per-provider; unsupported auth methods remain disabled. The API-Key implementation currently present in G0 is one implemented path, not the complete target. See [PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md](./PROVIDER-ACCOUNT-DUAL-INGRESS-ARCHITECTURE.md).
