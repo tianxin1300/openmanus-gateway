@@ -62,22 +62,23 @@ test('TOOL-POLICY-002: malformed argument containers fail closed', () => {
 test('TOOL-POLICY-003: undeclared top-level arguments are rejected', () => {
   const tool = { name: 'search_messages', params: 'keyword: search; from / to: dates' };
   const valid = { keyword: 'x', from: '2026-01-01', to: '2026-01-02' };
-  assert.equal(policyFor(tool, valid).ok, true);
+  assert.equal(policyFor(tool, valid, [tool], undefined, 'oc_current123').ok, true);
   const result = policyFor(tool, { ...valid, bypass: true });
   assert.equal(result.reason, 'unknown_args');
   assert.deepEqual(Array.from(result.fields), ['bypass']);
 });
 
 test('FSP-034: typed resource claims fail closed when the persisted resource type is missing or mismatched', () => {
-  const tool = { name: 'add_to_group', params: 'chat: group; members: ids', write: true };
-  const args = { chat: 'Project', members: ['ou_123456'] };
+  const tool = { name: 'add_to_group', params: 'chat_id: selected group id; members: ids', write: true };
+  const args = { chat_id: 'oc_project123', members: ['ou_123456'] };
+  const chatRef = { kind: 'feishu_chat', token: args.chat_id, type: 'chat_id' };
   assert.equal(policyFor(tool, args).ok, true);
   assert.equal(
-    policyFor(tool, args, [tool], [{ kind: 'feishu_user', token: 'ou_123456', type: '' }]).reason,
+    policyFor(tool, args, [tool], [chatRef, { kind: 'feishu_user', token: 'ou_123456', type: '' }]).reason,
     'group_member_not_selected_from_server_directory'
   );
   assert.equal(
-    policyFor(tool, args, [tool], [{ kind: 'feishu_user', token: 'ou_123456', type: 'chat_id' }]).reason,
+    policyFor(tool, args, [tool], [chatRef, { kind: 'feishu_user', token: 'ou_123456', type: 'chat_id' }]).reason,
     'group_member_not_selected_from_server_directory'
   );
 });
@@ -92,8 +93,8 @@ test('TOOL-POLICY-004: the policy gate runs before confirmation, ownership check
 
 
 test('TOOL-POLICY-005: slash-separated parameter aliases are all declared', () => {
-  const tool = { name: 'search_messages', params: 'keyword: query; chat: group; from / to: date range' };
-  assert.equal(policyFor(tool, { keyword: 'x', chat: 'team', from: '2026-01-01', to: '2026-01-02' }).ok, true);
+  const tool = { name: 'search_messages', params: 'keyword: query; chat_id: selected group id; from / to: date range' };
+  assert.equal(policyFor(tool, { keyword: 'x', chat_id: 'oc_team123', from: '2026-01-01', to: '2026-01-02' }).ok, true);
 });
 
 test('TOOL-POLICY-006: full-width separators and explicit aliases are parsed', () => {
@@ -180,7 +181,7 @@ test('TOOL-POLICY-010: shared policy decision rejects missing or mismatched type
   assert.equal(sandbox.decide({ ...scope, requiredResources, resourceClaims: [{ kind: 'drive_file', token: 'file-1', type: '' }] }).reason, 'policy_resource_not_selected');
   assert.equal(sandbox.decide({ ...scope, requiredResources, resourceClaims: [{ kind: 'drive_file', token: 'file-1', type: 'folder' }] }).reason, 'policy_resource_not_selected');
   assert.equal(sandbox.decide({ ...scope, requiredResources, resourceClaims: [{ kind: 'drive_file', token: 'file-1', type: 'file' }] }).ok, true);
-  assert.equal(sandbox.decide({ ...scope, requiredResources, resourceClaims: [{ kind: 'drive_file', token: 'file-1', type: 'file', selected: false }] }).reason, 'drive_resource_not_selected_in_task');
+  assert.equal(sandbox.decide({ ...scope, requiredResources, resourceClaims: [{ kind: 'drive_file', token: 'file-1', type: 'file', selected: false }] }).reason, 'policy_resource_not_selected');
 });
 
 test('TOOL-POLICY-011: shared policy decision rejects unsupported operations and unsafe workflow access modes', () => {
@@ -382,22 +383,24 @@ test('TOOL-POLICY-016: uncheckpointed branch creation requires a persisted owner
 
 test('FSP-035: group membership denies untyped identifiers and requires a selected directory identity', () => {
   const tool = { name: 'add_to_group', params: 'chat: group; members: ids', write: true };
+  const chatId = 'oc_project123';
+  const chatRef = { kind: 'feishu_chat', token: chatId, type: 'chat_id' };
   for (const member of ['alice@example.com', 'not-an-open-id', 'ou_short']) {
     assert.equal(
-      policyFor(tool, { chat: 'Project', members: [member] }).reason,
+      policyFor(tool, { chat_id: chatId, members: [member] }).reason,
       'group_member_not_selected_from_server_directory',
       'unrecognized member identifier must fail closed: ' + member
     );
   }
-  assert.equal(policyFor(tool, { chat: 'Project', members: [''] }).reason, 'arg_type_or_value_invalid');
+  assert.equal(policyFor(tool, { chat_id: chatId, members: [''] }).reason, 'arg_type_or_value_invalid');
   const selectedId = 'ou_user-123';
   assert.equal(
-    policyFor(tool, { chat: 'Project', members: [selectedId] }, [tool], []).reason,
+    policyFor(tool, { chat_id: chatId, members: [selectedId] }, [tool], [chatRef]).reason,
     'group_member_not_selected_from_server_directory'
   );
   assert.equal(
-    policyFor(tool, { chat: 'Project', members: [selectedId] }, [tool], [
-      { kind: 'feishu_user', token: selectedId, type: 'open_id' }
+    policyFor(tool, { chat_id: chatId, members: [selectedId] }, [tool], [
+      chatRef, { kind: 'feishu_user', token: selectedId, type: 'open_id' }
     ]).ok,
     true
   );
