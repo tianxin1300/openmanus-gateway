@@ -410,3 +410,8 @@ PR #978 is the current SIWC follow-on branch, stacked on PR #953. Validated code
 ## SIWC acceptance handoff
 
 The SIWC local auth, refresh, revocation and Responses SSE implementation passed L1 955/955 on source/test SHA `c5094d15edb8deafdf9d3fdf7d8306dad7484bed` (Run #47583747826). L3 failed before any E2E mutation because the GitHub Actions installation token hit its core API rate limit (HTTP 403, remaining 0); Workbench transaction skipped and L4 skipped. Do not mark Local Runtime accepted. After quota reset, run one exact-scope L3 and clean only the known stale E2E refs listed in `PROJECT-MEMORY.md`; preserve the intentional installation-freeze branch. PR #978 remains Draft and stacked on #953.
+
+
+## SIWC Local Runtime handoff update
+
+The latest exact source/test SHA `b53911d2f43328706e185fe9835b83fcf2e267a1` passed Run #47584334193: L1 70/70 selected tests, L3 GitHub lifecycle and Workbench merge transaction both PASS, L2 NOT REQUIRED, L4 SKIPPED, installation freeze SUCCESS. Temporary refs were cleaned, main SHA unchanged. PR #978 remains Draft and stacked on PR #953. Continue with CLI/process lifecycle and the owner-bound AgentOS outbound task bridge; do not treat Local Runtime as end-to-end accepted yet.
