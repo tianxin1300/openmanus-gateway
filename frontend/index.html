@@ -3248,6 +3248,7 @@ function renderProviderAccountSettings(box) {
   section.appendChild(artEl("strong", "", "AI 平台账户"));
   section.appendChild(artEl("small", "settings-note", "当前仅开放官方 API Key 接入：保存后必须通过 Provider 官方模型列表验证才可调用。OAuth、订阅会话和浏览器登录尚未开放。密钥只提交给服务端加密保存，不写入本地存储。"));
   const status = artEl("div", "settings-note", "正在读取账户…");
+  status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite");
   section.appendChild(status);
   const form = artEl("div", "settings-note");
   form.style.cssText = "display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:10px";
@@ -3297,6 +3298,7 @@ function renderProviderAccountSettings(box) {
   serviceSection.appendChild(artEl("strong", "", "服务 Agent 模型账户绑定"));
   serviceSection.appendChild(artEl("small", "settings-note", "为 Feishu Agent 和 Cron Issue Agent 分别指定已验证账户与模型。绑定由服务端按当前登录用户保存并审计；未绑定、账户撤销或模型失效时默认拒绝调用。"));
   const bindingStatus = artEl("div", "settings-note", "正在读取服务绑定…");
+  bindingStatus.setAttribute("role", "status"); bindingStatus.setAttribute("aria-live", "polite");
   serviceSection.appendChild(bindingStatus);
   const bindingList = artEl("div", "");
   serviceSection.appendChild(bindingList);
@@ -3310,6 +3312,7 @@ function renderProviderAccountSettings(box) {
     card.style.cssText = "padding:10px;margin:8px 0";
     card.appendChild(artEl("b", "", service.label));
     const message = artEl("div", "settings-note", "正在读取绑定…");
+    message.setAttribute("role", "status"); message.setAttribute("aria-live", "polite");
     card.appendChild(message);
     bindingList.appendChild(card);
     try {
@@ -3318,7 +3321,7 @@ function renderProviderAccountSettings(box) {
       if (!response.ok || !data.ok) throw new Error(data.code || "BINDING_READ_FAILED");
       const current = data.binding || null;
       message.textContent = current ? "当前绑定：" + (accounts.find(a => a.account_id === current.provider_account_id)?.display_name || current.provider_account_id.slice(0, 8)) + " · " + current.provider_model : "尚未绑定";
-      const eligible = accounts.filter(a => a.status === "verified" && a.verification_status === "verified" && Array.isArray(a.verified_models) && a.verified_models.length);
+      const eligible = accounts.filter(a => a.status === "verified" && a.verification_status === "verified" && a.auth_grant && a.auth_grant.status === "active" && (!a.expires_at || Date.parse(a.expires_at) > Date.now()) && Array.isArray(a.verified_models) && a.verified_models.length);
       const accountSelect = document.createElement("select");
       accountSelect.setAttribute("aria-label", service.label + " ProviderAccount");
       accountSelect.appendChild(new Option(eligible.length ? "选择已验证账户" : "暂无已验证账户", ""));
@@ -3397,7 +3400,8 @@ function renderProviderAccountSettings(box) {
         const row = artEl("div", "settings-note");
         row.style.cssText = "padding:9px 10px;margin:7px 0";
         const title = artEl("b", "", (account.display_name || providerLabels[account.provider] || account.provider) + " · " + (providerLabels[account.provider] || account.provider));
-        const state = account.status === "verified" && account.verification_status === "verified" ? "已验证" : account.status === "revoked" ? "已撤销" : "未验证";
+        const expired = !!(account.expires_at && Date.parse(account.expires_at) <= Date.now());
+        const state = account.status === "revoked" ? "已撤销" : expired ? "授权已过期" : account.status === "verified" && account.verification_status === "verified" && account.auth_grant && account.auth_grant.status === "active" ? "已验证" : "未验证";
         const detail = artEl("small", "settings-note", state + (account.verified_models && account.verified_models.length ? " · " + account.verified_models.length + " 个可用模型" : ""));
         row.append(title, detail);
         const actions = artEl("div", "");

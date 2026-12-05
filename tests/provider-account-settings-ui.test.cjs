@@ -24,6 +24,8 @@ test('PACC-UI-002: account is verified against the Provider before it is offered
   assert.match(source, /\/verify/);
   assert.match(source, /account\.status === "verified"/);
   assert.match(source, /account\.verification_status === "verified"/);
+  assert.match(source, /a\.auth_grant\.status === "active"/);
+  assert.match(source, /Date\.parse\(a\.expires_at\) > Date\.now\(\)/);
   assert.match(source, /account\.verified_models/);
 });
 
@@ -39,6 +41,7 @@ test('PACC-UI-003: Feishu and Cron service bindings use only authenticated owner
 test('PACC-UI-004: mobile settings controls remain full-width and wrap action buttons', () => {
   assert.match(source, /width:100%;min-width:0;box-sizing:border-box/);
   assert.match(source, /flex-wrap:wrap/);
+  assert.match(source, /aria-live", "polite"/);
   assert.match(source, /grid-template-columns:minmax\(0,1fr\)/);
 });
 
