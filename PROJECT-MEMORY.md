@@ -604,3 +604,16 @@ This snapshot supersedes the earlier `2766aa5...` verification snapshot for the 
 - **Not yet accepted:** exact head Actions pending. Added after initial OAuth slice: serialized refresh-token rotation, revocation/sign-out with retained account mapping, account-scoped model listing and Responses SSE transport with `store:false`/`stream:true` and strict field/tool allowlists. Runtime CLI/lifecycle, eligibility/error mapping, AgentOS task bridge, Google ADC/Vertex local transport, installation and device/real-account E2E remain OPEN. No Worker/KV/DO route or cloud credential path added.
 
 - Multi-account concurrency hardening: `ProviderLocalVault.withVaultLock()` serializes all encrypted-document mutations across processes, reloads the current file under lock, preserves updates across distinct accounts and same-instance async tasks, and recovers only dead same-host lock owners. Unknown/foreign-host lock owners fail closed. Direct `put`, `clearTokens`, `delete`, host-ID initialization and SIWC refresh/reauthorization/sign-out now use this shared lock. PLR-VAULT-012..015 and SIWC-INFER-015 cover locking, stale lock recovery, cross-account write preservation and cross-instance refresh rotation. Exact-head validation remains pending.
+
+
+## PR #978 — SIWC local authorization exact-head validation (2026-12-06)
+
+- PR: [#978](https://github.com/tianxin1300/openmanus-gateway/pull/978), still Draft/open; no main merge or production deployment.
+- Validated HEAD: `7220444160500fe28d5572e2eb9626f5d0ebe1af` (the code/test tree validated by the run below; subsequent commits in this documentation follow-up do not alter code or tests).
+- Actions: [Run 47583834248](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47583834248), overall **SUCCESS**.
+- L1: **49/49 PASS**, 0 failures. The focused set includes the vault, SIWC authorization, SIWC inference and CI impact-plan regression suites.
+- L2: **NOT REQUIRED** by impact selection. L3/L4: **SKIPPED** by impact selection; no Worker/GitHub lifecycle or browser/device claim is made. Installation-freeze status: **SUCCESS**.
+- Earlier red L1 runs were diagnosed and superseded: Run 47583414709 had 27 failures from `LOCAL_VAULT_WRITE_LOCK_REQUIRED`; Run 47583675669 had 32 failures from the missing `AsyncLocalStorage` import. The vault now uses async-context-aware reentrancy, and the import is present. The later L1 run on the validated code/test tree passes.
+- Earlier L3 failures (Runs 47583414709, 47583550666 and 47583709428) were GitHub API installation rate-limit HTTP 403s after the disposable lifecycle probe had created/cleaned its refs; they were not product-code assertions. The impact planner now avoids running that unrelated L3 probe for Local Runtime-only changes.
+- This validates mocked/local SIWC, vault concurrency and request-contract tests only. It does **not** establish real-account acceptance or a complete usable Local Runtime.
+- Still OPEN: runtime CLI/process lifecycle and unlock UX, secure account selection, authenticated local control plane/pairing, outbound user-controlled Runtime ↔ AgentOS task bridge, server-authoritative owner/task/project/grant binding, consent/revocation/replay/cancellation/audit integration, Google user ADC/Vertex transport, installation/supervision and real-device/real-account acceptance.
