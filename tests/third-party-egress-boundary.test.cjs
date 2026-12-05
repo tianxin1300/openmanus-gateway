@@ -179,3 +179,27 @@ test('EGRESS-012: shared egress boundary rejects unsafe targets before invoking 
   await assert.rejects(() => sandbox.invoke(env, 'https://public.example/private', { headers: { Cookie: 'session=secret' } }), /authentication or cookie headers/);
   assert.equal(egressCalls, 0, 'unsafe URL, method, body or credential headers must be rejected before the VPC binding is called');
 });
+
+test('EGRESS-013: shared egress adapter rejects credential headers in tuple-array HeadersInit', async () => {
+  const helper = sliceBetween('async function rpEgressFetch(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const sandbox = { Object, Error, URL, String, Array, rpPrivate: () => false };
+  vm.runInNewContext(helper + '\nglobalThis.invoke = rpEgressFetch;', sandbox);
+  let egressCalls = 0, received;
+  const env = { EGRESS: { fetch: async (_url, options) => { egressCalls++; received = options; return 'ok'; } } };
+  for (const headers of [
+    [['Authorization', 'Bearer secret']],
+    [['Proxy-Authorization', 'Basic secret']],
+    [['Cookie', 'session=secret']],
+    [['Cookie2', 'session=secret']],
+    [['X-API-Key', 'secret']],
+    [['X-Auth-Token', 'secret']]
+  ]) {
+    await assert.rejects(() => sandbox.invoke(env, 'https://public.example/path', { headers }),
+      /authentication or cookie headers/);
+  }
+  assert.equal(egressCalls, 0, 'tuple-array credential headers must be rejected before EGRESS');
+  const safeHeaders = [['Accept', 'text/plain']];
+  assert.equal(await sandbox.invoke(env, 'https://public.example/path', { headers: safeHeaders }), 'ok');
+  assert.equal(egressCalls, 1);
+  assert.deepEqual(received.headers, safeHeaders);
+});
