@@ -95,3 +95,7 @@ Do not interpret this implementation as approval for a paid or remotely hosted S
 - L3 did **not** pass. GitHub Actions installation token returned HTTP 403 (`x-ratelimit-limit: 5000`, `used: 5000`, `remaining: 0`, reset `2026-12-05T23:47:11Z`) on the initial read-only `GET refs/heads/main`, before any branch/PR E2E mutation. Workbench merge transaction was skipped; L4 SKIPPED.
 - Subsequent CI planner contract commit `7220444160500fe28d5572e2eb9626f5d0ebe1af` passed its focused L1 run #47583834248; that change did not require L3 and is not an L3 substitute.
 - PR #978 remains Draft and stacked on PR #953. No main merge or production deployment. Exact L3 rerun and stale disposable-ref cleanup remain pending rate-limit recovery.
+
+- The secure local CLI is implemented at `provider-local-runtime/cli.cjs`: `init`, `accounts`, `login [--account ID] [--plan-usage]`, `models --account ID`, `responses --account ID --model SLUG` (prompt from stdin), and `logout --account ID`. It reads the vault passphrase from an interactive TTY without echo, refuses passphrases in argv/environment, prints no tokens, and requires opening the loopback authorization URL on the same machine.
+
+- CLI validation: source/test SHA `3433460cd22e66c8163557181a9489e9327eacf7`, Run #47584690427: L1 57/57 PASS across five files; L2 NOT REQUIRED; L3 SKIPPED by impact analysis for CLI-only changes; L4 SKIPPED; installation freeze SUCCESS. Core SIWC L3 remains PASS on SHA `b53911d2f43328706e185fe9835b83fcf2e267a1` in Run #47584334193.
