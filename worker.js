@@ -5184,6 +5184,28 @@ async function runBackupTest(env, msgs, which) {
   return "【测试备用】\n" + lines.join("\n");
 }
 async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = false, requested = "", opts = {}) {
+  // Legacy environment-key rotation is no longer an executable model route.
+  // Any caller must provide a server-derived user + verified ProviderAccount context.
+  const providerContext = opts && opts.providerContext;
+  if (!providerContext || !providerContext.user || !providerContext.accountId || !providerContext.model) return null;
+  const baseMessages = keepMultimodal(rawMsgs).filter((m) => typeof m.content === "string" ? m.content : Array.isArray(m.content) && m.content.length);
+  if (!baseMessages.length) return null;
+  const withRules = opts.raw ? baseMessages : mergeSys(baseMessages, WORK_SYSTEM_PROMPT + workRuntime());
+  const withTask = (!opts.raw && opts.taskCard) ? mergeSys(withRules, workTaskCard(opts.taskCard.task, opts.taskCard.files, opts.taskCard.focus, opts.taskCard.sample)) : withRules;
+  const memory = opts.raw ? "" : memoryNote(opts.memory);
+  const messages = memory ? mergeSys(withTask, memory) : withTask;
+  const result = await providerAccountChat(env, providerContext.user, providerContext.accountId, {
+    task_id: providerContext.taskId || ("model-gateway-" + crypto.randomUUID().replace(/-/g, "")),
+    agent_id: providerContext.agentId || "model-gateway",
+    model: providerContext.model,
+    messages,
+    max_output_tokens: Number(opts.max_output_tokens) || 4096,
+    timeout_ms: Math.max(1000, Math.min(30000, Number(opts.timeout_ms) || 20000)),
+    allow_fallback: Array.isArray(providerContext.fallbackAccountIds) && providerContext.fallbackAccountIds.length > 0,
+    fallback_account_ids: providerContext.fallbackAccountIds || []
+  });
+  if (!result.ok || !String(result.text || "").trim()) return null;
+  return { text: String(result.text), from: String(result.provider || "ProviderAccount") + ":" + String(result.model || providerContext.model), streamed: false, err: "", usage: result.usage || null, cost_usd: result.cost_usd };
   // 工作模式：把交付规则（中文输出 / 回答结构 / 链接）合进 system，前端自带的 system（文件协议）保留在后面
   const base = keepMultimodal(rawMsgs).filter((m) => typeof m.content === "string" ? m.content : Array.isArray(m.content) && m.content.length);
   if (!base.length) return null;
