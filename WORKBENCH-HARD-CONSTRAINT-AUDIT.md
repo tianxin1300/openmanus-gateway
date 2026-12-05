@@ -1425,3 +1425,12 @@ Connection-time DNS rebinding and Gateway/VPC egress enforcement still require e
 - Current PR head `4c4901ae12a3d3cedc118771e55d60be94693453` differs from tested code/test SHA only by the documentation update to this strategy file; no source or test files changed after the tested SHA. PR base remains current main `3cd5adc96314b7090d05c47539213338ee278361`; branch is 0 commits behind main.
 
 **Workbench hard-constraint item 3 remains OPEN.** This closes the local L1/L2 and GitHub lifecycle validation for the current source changes, not the Cloudflare DNS/Gateway/VPC or isolated Worker runtime proof gates. Keep PR #399 Draft and unmerged; no Pages Preview, Worker deployment, production merge or Cloudflare resource mutation occurred.
+
+
+## 2026-12-05 13:50 +08 — group membership resource-scope default-deny fix
+
+- Found a policy-layer gap in `fsToolPolicyCheck`: `create_group` / `add_to_group` only required a selected directory claim when a member matched the narrow `ou_[A-Za-z0-9]+` pattern. Other non-empty strings (for example an email or malformed identifier) bypassed the resource-claim branch and were rejected only later by `fsMemberIds`. No external side effect was observed, but authorization must deny before reaching the executor.
+- Policy now accepts only the current bound sender or a syntactically valid Feishu open_id with a typed server-selected `feishu_user/open_id` claim. All other member strings fail closed at the policy gate.
+- Aligned the dangerous-operation matcher and `fsMemberIds` parser with the same valid open_id character/length contract (`ou_[A-Za-z0-9_-]{6,128}`) so valid underscore/hyphen IDs still require confirmation and can be normalized consistently.
+- Added FSP-035 coverage for email/malformed/short IDs, missing typed resource claims, valid selected open_id, and executor normalization. Test helper fixtures now use valid open_id lengths.
+- This is a local policy hardening change; no Feishu API was called and no group/member state was changed. Awaiting targeted/full L1/L2 verification on the exact updated SHA.
