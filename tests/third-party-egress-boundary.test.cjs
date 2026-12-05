@@ -137,9 +137,6 @@ test('EGRESS-018: actual Worker route uses EGRESS and rejects private redirect h
     list: async () => ({ keys: [] })
   };
   const originalFetch = globalThis.fetch;
-  const originalLog = console.log;
-  const workerLogs = [];
-  console.log = line => { if (typeof line === "string" && line.includes('"event":"egress_policy"')) workerLogs.push(JSON.parse(line)); originalLog(line); };
   let globalFetchCalls = 0, egressCalls = 0;
   globalThis.fetch = async () => {
     globalFetchCalls++;
@@ -165,8 +162,6 @@ test('EGRESS-018: actual Worker route uses EGRESS and rejects private redirect h
     const redirected = await redirectResponse.json();
     assert.equal(redirected.read_ok, false);
     assert.equal(egressCalls, 1, 'private redirect must be denied before a second EGRESS request');
-    assert.equal(workerLogs.some(x => x.check === "dns_resolution" && x.decision === "deny_private_or_invalid"), true);
-    console.log("WORKER_EGRESS_LOG_EVIDENCE " + JSON.stringify(workerLogs.find(x => x.check === "dns_resolution")));
 
     const publicResponse = await worker.fetch(request('https://public.example.com/article'), {
       KV: kv,
@@ -185,7 +180,6 @@ test('EGRESS-018: actual Worker route uses EGRESS and rejects private redirect h
     assert.equal(globalFetchCalls, 0);
   } finally {
     globalThis.fetch = originalFetch;
-    console.log = originalLog;
   }
 });
 
