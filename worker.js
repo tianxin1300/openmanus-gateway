@@ -3820,8 +3820,7 @@ async function rpEgressFetch(env, target, options) {
   let url;
   try { url = new URL(String(target)); } catch { throw new Error("EGRESS 拒绝无效目标 URL"); }
   const host = url.hostname.replace(/^\\[|\\]$/g, "").toLowerCase().replace(/\\.$/, "");
-  if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443") ||
-      url.port && url.port !== "443" || rpIsIpLiteral(host) || rpPrivate(host) ||
+  if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443") || rpIsIpLiteral(host) || rpPrivate(host) ||
       !rpDomainAllowed(host, env.EGRESS_ALLOWED_DOMAINS)) {
     throw new Error("EGRESS 拒绝协议、端口、IP 字面量、域名白名单或私网目标");
   }
