@@ -112,9 +112,9 @@ test('EGRESS-009: the shared egress adapter forces manual redirects even if a ca
   assert.equal(received.method, 'GET');
 });
 test('EGRESS-010: search evidence reader uses controlled egress and rejects private redirect destinations', async () => {
-  const adapter = sliceBetween('async function rpEgressFetch(', '\\nconst CODE_SEARCH_EVIDENCE_TTL');
+  const adapter = sliceBetween('async function rpEgressFetch(', '\nconst CODE_SEARCH_EVIDENCE_TTL');
   const start = worker.indexOf('async function codeSearchReadSource(');
-  const end = worker.indexOf('\\nasync function ', start + 1);
+  const end = worker.indexOf('\nasync function ', start + 1);
   assert.ok(start >= 0 && end > start, 'search evidence reader source exists');
   let egressCalls = 0, globalCalls = 0;
   const sandbox = {
@@ -124,7 +124,7 @@ test('EGRESS-010: search evidence reader uses controlled egress and rejects priv
     rpHtml: raw => ({ title: '', desc: '', body: String(raw) }),
     fetch: async () => { globalCalls++; throw new Error('global fetch bypass'); }
   };
-  vm.runInNewContext(adapter + '\\n' + worker.slice(start, end) + '\\nglobalThis.read = codeSearchReadSource;', sandbox);
+  vm.runInNewContext(adapter + '\n' + worker.slice(start, end) + '\nglobalThis.read = codeSearchReadSource;', sandbox);
   const result = await sandbox.read('https://public.example/redirect', {
     EGRESS: { fetch: async (_url, options) => {
       egressCalls++;
