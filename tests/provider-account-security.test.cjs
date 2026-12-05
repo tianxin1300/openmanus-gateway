@@ -472,7 +472,25 @@ test('PACC-G1-012: primary model routes and codeLLM reject missing user-account 
   assert.match(worker, /if \(path === "\/v1\/chat\/completions" && request.method === "POST"\)[\s\S]{0,1800}providerAccountRouteContext/);
   assert.match(worker, /if \(path === "\/api\/code" && request.method === "POST"\)[\s\S]{0,1000}providerAccountRouteContext/);
   assert.match(worker, /if \(path === "\/api\/code\/complete" && request.method === "POST"\)[\s\S]{0,1000}providerAccountRouteContext/);
+  assert.match(worker, /if \(path === "\/api\/file\/ai" && request.method === "POST"\)[\s\S]{0,1000}providerAccountRouteContext/);
+  assert.match(worker, /if \(path === "\/api\/translate" && request.method === "POST"\)[\s\S]{0,1800}providerAccountRouteContext/);
+  assert.match(worker, /async function aggTranslate\(env, text, to, providerContext\)/);
+  assert.match(worker, /async function rivaTranslate\(env, text, to = "zh", providerContext\)/);
   assert.match(worker, /provider_account_id: providerContext && providerContext.accountId/);
   assert.match(worker, /accountId: pending.provider_account_id/);
   assert.match(worker, /未回退到环境级共享密钥/);
+});
+
+test('PACC-G1-014: file AI and translation model fallbacks are routed through verified ProviderAccounts', () => {
+  assert.match(worker, /const accountCall = await providerAccountChat\(env, routeAuth.user, routeAuth.accountId/);
+  assert.match(worker, /const fallbackCall = await providerAccountChat\(env, routeAuth.user, routeAuth.accountId/);
+  assert.match(worker, /const summaryCall = await providerAccountChat\(env, routeAuth.user, routeAuth.accountId/);
+  const aggStart = worker.indexOf('async function aggTranslate(');
+  const aggEnd = worker.indexOf('async function mtTranslate(', aggStart);
+  assert.ok(aggStart >= 0 && aggEnd > aggStart);
+  assert.ok(!worker.slice(aggStart, aggEnd).includes('tryAllFree('), 'aggregate translation must not use legacy shared-key model routing');
+  const rivaStart = worker.indexOf('async function rivaTranslate(');
+  const rivaEnd = worker.indexOf('// 用户说“翻译”', rivaStart);
+  assert.ok(rivaStart >= 0 && rivaEnd > rivaStart);
+  assert.ok(!worker.slice(rivaStart, rivaEnd).includes('NVIDIA_KEYS'));
 });
