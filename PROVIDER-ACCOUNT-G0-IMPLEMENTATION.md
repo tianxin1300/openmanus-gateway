@@ -298,3 +298,10 @@ This snapshot supersedes older branch-head references above; historical runs rem
 - **Installation freeze:** SUCCESS; no dependencies or browsers installed.
 - **Feature boundary:** text chat and model discovery are implemented. Function calling, streaming and multimodal payloads are not exposed by the current Gateway adapter. No real Cerebras account/key/model request was used; third-party model terms and actual account eligibility remain user/provider acceptance items.
 - **Overall G0 remains OPEN.** PR #721 remains Draft; no main merge or production deployment.
+
+
+### Z.ai / GLM Developer API candidate — 2026-12-06
+
+Z.ai Standard API Key is a documented general API credential; official Quick Start uses Bearer auth and `https://api.z.ai/api/paas/v4/chat/completions`. The current Terms of Use and Additional API Services Terms explicitly permit integration into customer applications/downstream systems for End Users, while requiring end-user agreements, user management, monitoring/warnings/emergency response, accurate model disclosures and content safeguards. API keys must remain secret and server-side. GLM Coding Plan keys/endpoints are separate from Standard API Keys and restricted to coding scenarios.
+
+The official OpenAPI currently does not document a `GET /models` operation, but ProviderAccount verification currently expects model-list discovery. Do not assume an undocumented endpoint or silently bill a user during verification. Z.ai is a strong next direct model-brand API candidate, but remains unimplemented pending a no-surprise-billing verification/manual model selection design and confirmation that product End User obligations are covered. Full source and status are in `PROVIDER-AUTH-CAPABILITY-MATRIX.md`.

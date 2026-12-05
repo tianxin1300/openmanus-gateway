@@ -141,3 +141,10 @@ Official sources:
 ### Cerebras Inference ProviderAccount surface (2026-12-06)
 
 Cerebras is an additional user-owned API-Key ingress and inference platform, not a separate model-owning brand. It uses Bearer authentication, `/v1/models` verification and `/v1/chat/completions` dispatch. The Gateway maps output limits to Cerebras' `max_completion_tokens` field. Keys remain encrypted and owner-scoped; no key pooling or cross-user use. Current Gateway support is text chat/model discovery only; function calling, streaming and multimodal payloads are not exposed. The code/mock verification is recorded in `ACCEPTANCE.md`; no live Cerebras account acceptance is claimed.
+
+
+### Z.ai / GLM Developer API candidate — 2026-12-06
+
+Z.ai Standard API Key is a documented general API credential; official Quick Start uses Bearer auth and `https://api.z.ai/api/paas/v4/chat/completions`. The current Terms of Use and Additional API Services Terms explicitly permit integration into customer applications/downstream systems for End Users, while requiring end-user agreements, user management, monitoring/warnings/emergency response, accurate model disclosures and content safeguards. API keys must remain secret and server-side. GLM Coding Plan keys/endpoints are separate from Standard API Keys and restricted to coding scenarios.
+
+The official OpenAPI currently does not document a `GET /models` operation, but ProviderAccount verification currently expects model-list discovery. Do not assume an undocumented endpoint or silently bill a user during verification. Z.ai is a strong next direct model-brand API candidate, but remains unimplemented pending a no-surprise-billing verification/manual model selection design and confirmation that product End User obligations are covered. Full source and status are in `PROVIDER-AUTH-CAPABILITY-MATRIX.md`.

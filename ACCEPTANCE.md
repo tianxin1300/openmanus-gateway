@@ -2244,3 +2244,10 @@ Official sources:
 - L1 915/915 PASS; L2 NOT REQUIRED; L3 PASS; L4 SKIPPED; installation freeze SUCCESS. L3 cleaned disposable refs and left main SHA unchanged.
 - The adapter uses `GET /v1/models`, Bearer auth, `POST /v1/chat/completions`, and the documented `max_completion_tokens` field. The current Gateway surface is text-only; native tool calling, streaming and multimodal payloads are not yet exposed.
 - No live Cerebras key or model request was made. Do not mark real Provider acceptance, overall G0, merge, deployment or production health complete.
+
+
+### Z.ai / GLM Developer API candidate — 2026-12-06
+
+Z.ai Standard API Key is a documented general API credential; official Quick Start uses Bearer auth and `https://api.z.ai/api/paas/v4/chat/completions`. The current Terms of Use and Additional API Services Terms explicitly permit integration into customer applications/downstream systems for End Users, while requiring end-user agreements, user management, monitoring/warnings/emergency response, accurate model disclosures and content safeguards. API keys must remain secret and server-side. GLM Coding Plan keys/endpoints are separate from Standard API Keys and restricted to coding scenarios.
+
+The official OpenAPI currently does not document a `GET /models` operation, but ProviderAccount verification currently expects model-list discovery. Do not assume an undocumented endpoint or silently bill a user during verification. Z.ai is a strong next direct model-brand API candidate, but remains unimplemented pending a no-surprise-billing verification/manual model selection design and confirmation that product End User obligations are covered. Full source and status are in `PROVIDER-AUTH-CAPABILITY-MATRIX.md`.
