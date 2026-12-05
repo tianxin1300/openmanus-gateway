@@ -349,3 +349,13 @@ Model Gateway 的扩展单位是 Provider API surface，而不是简单的品牌
 统一官方接入矩阵见 PR #721 的 `PROVIDER-AUTH-CAPABILITY-MATRIX.md`。当前九个 API-Key adapter entry 不等于九个模型所有者品牌或九个真实账户验收结果。下一批候选及授权边界按该矩阵管理；不得因 OpenAI-compatible 请求格式而跳过 Provider-specific adapter、条款核验或真实调用验收。
 
 云端 AgentOS 可以编排用户授权的远程 API 调用和本地 Runtime task bridge，但 Local Runtime 专属令牌必须留在用户控制环境；Meta 聚合器授权、OpenAI SIWC Plan Usage 和其他供应商特殊条款均由服务端策略强制执行。
+
+
+### Google model ingress boundary — 2026-12-06
+
+Google's three relevant surfaces must remain separate:
+- Gemini Developer API: user-owned AI Studio API Key; existing cloud ProviderAccount adapter.
+- Gemini CLI Google-account login: authenticates to Gemini Code Assist (including eligible Google AI Pro/Ultra plans). Google's official Gemini CLI terms prohibit third-party tools/services from directly accessing the backend using CLI OAuth. 聚合体 must not collect or reuse these tokens.
+- Vertex AI GenAI API: separate Google Cloud API. User ADC credentials stay in user-controlled Local Runtime; Cloud project/IAM/region/billing apply. A service account or workload identity is a distinct cloud principal, not the user's consumer Google AI subscription.
+
+PR #721 code/test SHA `01ad177d764376d009bce61f8fe8329e9519a59a` adds pre-persistence denials for Gemini CLI OAuth and cloud-stored user ADC; PACC-G0-056/057 pass in Run [47576252627](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47576252627). This is a negative-guard acceptance only; it is not a real Google account or Vertex model-call integration.
