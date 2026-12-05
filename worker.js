@@ -4226,6 +4226,10 @@ async function providerAccountTranscribe(env, user, accountId, model, audio) {
   if (!loaded.ok) return { ok: false, status: 403, code: loaded.code || "ACCOUNT_NOT_AUTHORIZED" };
   if (!providerServiceModelAllowed("audio_transcription", loaded.account.provider, model) || !loaded.account.verified_models.includes(model)) return { ok: false, status: 403, code: "TRANSCRIPTION_MODEL_NOT_VERIFIED_OR_UNSUPPORTED" };
   if (!audio || typeof audio.arrayBuffer !== "function" || !audio.size || audio.size > 20 * 1024 * 1024) return { ok: false, status: audio && audio.size > 20 * 1024 * 1024 ? 413 : 400, code: "AUDIO_INVALID" };
+  const mime = String(audio.type || "").split(";")[0].trim().toLowerCase();
+  const extensions = { "audio/webm": "webm", "audio/wav": "wav", "audio/x-wav": "wav", "audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/mp4": "m4a", "audio/m4a": "m4a", "audio/x-m4a": "m4a", "audio/ogg": "ogg", "audio/flac": "flac", "audio/x-flac": "flac", "audio/mpga": "mpga" };
+  const ext = extensions[mime];
+  if (!ext) return { ok: false, status: 415, code: "AUDIO_FORMAT_UNSUPPORTED" };
   const endpoint = loaded.account.provider === "groq"
     ? "https://api.groq.com/openai/v1/audio/transcriptions"
     : "https://api.openai.com/v1/audio/transcriptions";
@@ -4233,7 +4237,6 @@ async function providerAccountTranscribe(env, user, accountId, model, audio) {
   try { intent = await providerAuditAppend(env, user, { event_type: "provider_media.transcription_intent", account_id: accountId, provider: loaded.account.provider, model, audio_bytes: audio.size }); }
   catch { return { ok: false, status: 503, code: "MEDIA_AUDIT_UNAVAILABLE" }; }
   try {
-    const ext = /webm/i.test(String(audio.type || "")) ? "webm" : /wav/i.test(String(audio.type || "")) ? "wav" : /mpeg|mp3/i.test(String(audio.type || "")) ? "mp3" : /ogg/i.test(String(audio.type || "")) ? "ogg" : /mp4|m4a/i.test(String(audio.type || "")) ? "m4a" : "webm";
     const form = new FormData();
     form.append("file", audio, "voice." + ext);
     form.append("model", model);
