@@ -199,7 +199,9 @@ test('TOOL-POLICY-011: shared policy decision rejects unsupported operations and
 });
 
 test('MODEL-PROVIDER-001: provider requests require HTTPS and an approved provider host', () => {
-  const source = worker.slice(worker.indexOf('const MODEL_PROVIDER_HOSTS ='), worker.indexOf('\nasync function getGroqModel('));
+  const networkPolicy = worker.slice(worker.indexOf('function rpIpv6Groups('), worker.indexOf('\nconst RP_LOGIN ='));
+  const providerPolicy = worker.slice(worker.indexOf('const MODEL_PROVIDER_HOSTS ='), worker.indexOf('\nasync function getGroqModel('));
+  const source = networkPolicy + '\n' + providerPolicy;
   const sandbox = { URL, Set };
   vm.runInNewContext(source + '\nglobalThis.providerUrl = modelProviderUrl;', sandbox);
   assert.match(sandbox.providerUrl('https://api.groq.com/openai/v1/chat/completions'), /^https:/);
@@ -210,7 +212,9 @@ test('MODEL-PROVIDER-001: provider requests require HTTPS and an approved provid
 });
 
 test('MODEL-PROVIDER-002: configured Toter and Coze origins are allowed only as public HTTPS hosts', () => {
-  const source = worker.slice(worker.indexOf('const MODEL_PROVIDER_HOSTS ='), worker.indexOf('\nasync function getGroqModel('));
+  const networkPolicy = worker.slice(worker.indexOf('function rpIpv6Groups('), worker.indexOf('\nconst RP_LOGIN ='));
+  const providerPolicy = worker.slice(worker.indexOf('const MODEL_PROVIDER_HOSTS ='), worker.indexOf('\nasync function getGroqModel('));
+  const source = networkPolicy + '\n' + providerPolicy;
   const sandbox = { URL, Set };
   vm.runInNewContext(source + '\nglobalThis.providerUrl = modelProviderUrl;', sandbox);
   assert.match(sandbox.providerUrl('https://custom-llm.example.net/v1/chat/completions', 'Toter'), /^https:/);
@@ -220,7 +224,9 @@ test('MODEL-PROVIDER-002: configured Toter and Coze origins are allowed only as 
 });
 
 test('MODEL-PROVIDER-003: all provider fetches disable redirects before sending credentials', async () => {
-  const source = worker.slice(worker.indexOf('const MODEL_PROVIDER_HOSTS ='), worker.indexOf('\nasync function getGroqModel('));
+  const networkPolicy = worker.slice(worker.indexOf('function rpIpv6Groups('), worker.indexOf('\nconst RP_LOGIN ='));
+  const providerPolicy = worker.slice(worker.indexOf('const MODEL_PROVIDER_HOSTS ='), worker.indexOf('\nasync function getGroqModel('));
+  const source = networkPolicy + '\n' + providerPolicy;
   let seen = null;
   const sandbox = { URL, Set, fetch: async (url, init) => { seen = { url, init }; return { ok: true, status: 200 }; } };
   vm.runInNewContext(source + '\nglobalThis.providerFetch = modelProviderFetch;', sandbox);
