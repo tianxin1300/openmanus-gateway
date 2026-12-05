@@ -265,6 +265,22 @@ class ProviderLocalVault {
     return this.document.host_id;
   }
 
+  async reload() {
+    this.assertUnlocked();
+    const raw = await readPrivateFile(this.filePath);
+    if (raw == null) throw fail('LOCAL_VAULT_FILE_MISSING');
+    let envelope;
+    try { envelope = JSON.parse(raw); } catch { throw fail('LOCAL_VAULT_ENVELOPE_INVALID'); }
+    const next = decryptDocument(envelope, this.key);
+    if (!Object.hasOwn(next, 'host_id')) next.host_id = null;
+    if (next.host_id != null && !/^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(next.host_id)) {
+      throw fail('LOCAL_VAULT_HOST_ID_INVALID');
+    }
+    if (this.document.host_id && next.host_id !== this.document.host_id) throw fail('LOCAL_VAULT_HOST_ID_CHANGED');
+    this.document = next;
+    return true;
+  }
+
   async withAccountLock(accountId, operation, options = {}) {
     this.assertUnlocked();
     if (typeof operation !== 'function') throw fail('LOCAL_ACCOUNT_LOCK_OPERATION_INVALID');
@@ -315,6 +331,7 @@ class ProviderLocalVault {
         created_at: new Date().toISOString()
       }), 'utf8');
       await handle.sync();
+      await this.reload();
       return await operation();
     } finally {
       if (handle) await handle.close().catch(() => {});
