@@ -223,6 +223,15 @@ test('MODEL-PROVIDER-002: configured Toter and Coze origins are allowed only as 
   assert.throws(() => sandbox.providerUrl('http://custom-llm.example.net/v1/chat/completions', 'Coze'), /未获允许/);
 });
 
+test('DIFY-001: custom Dify base URLs use the public HTTPS guard and reject redirects', () => {
+  const chat = worker.slice(worker.indexOf('async function difyChat0('), worker.indexOf('\nasync function ', worker.indexOf('async function difyChat0(') + 10));
+  const probe = worker.slice(worker.indexOf('const dify = probe("dify"'), worker.indexOf('const feishu = probe("feishu"'));
+  assert.match(chat, /modelProviderUrl\(base \+ "\/chat-messages", "Dify"\)/);
+  assert.match(chat, /redirect: "error"/);
+  assert.match(probe, /modelProviderUrl\(base \+ "\/info", "Dify"\)/);
+  assert.match(probe, /redirect: "error"/);
+});
+
 test('MODEL-PROVIDER-003: all provider fetches disable redirects before sending credentials', async () => {
   const networkPolicy = worker.slice(worker.indexOf('function rpIpv6Groups('), worker.indexOf('\nconst RP_LOGIN ='));
   const providerPolicy = worker.slice(worker.indexOf('const MODEL_PROVIDER_HOSTS ='), worker.indexOf('\nasync function getGroqModel('));
