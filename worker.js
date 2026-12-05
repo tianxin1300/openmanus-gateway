@@ -1189,7 +1189,7 @@ async function codeWorkbenchBranchDiscardUnlocked(env, user, body = {}) {
   const taskId = codeTaskId(record.task_id);
   if (!taskId) {
     // 兼容旧版未绑定 task_id 的用户私有分支记录；只允许基于当前服务端记录的精确 repo/branch 做显式丢弃。
-    const branchClaim = { kind: "workbench_branch_record", token: String(record.branch), type: String(repo).toLowerCase() + "@" + String(record.baseBranch || "main") };
+    const branchClaim = { kind: "workbench_branch_record", token: String(record.branch), type: String(repo).toLowerCase() + "@" + String(record.baseBranch || "main"), selected: true };
     const branchSession = "code:" + String(repo).toLowerCase() + ":" + String(record.branch);
     const legacyPolicy = workbenchPolicyDecision({
       operation: "workbench.branch.discard", mode: "user_task", channel: "workbench_code", principal: user,
@@ -1572,8 +1572,8 @@ async function codeRollbackUnlocked(env, user, body) {
   }
   const changedPaths = [...new Set(rawPaths)];
   const historyId = String(item.id || "");
-  const historyClaim = { kind: "workbench_history", token: historyId, type: targetRepo + "@" + base };
-  const pathClaims = changedPaths.map(path => ({ kind: "workbench_path", token: path, type: "file" }));
+  const historyClaim = { kind: "workbench_history", token: historyId, type: targetRepo + "@" + base, selected: true };
+  const pathClaims = changedPaths.map(path => ({ kind: "workbench_path", token: path, type: "file", selected: true }));
   const historySession = "code:" + targetRepo + ":" + base;
   const rollbackPolicy = workbenchPolicyDecision({
     operation: "workbench.rollback", mode: "user_task", channel: "workbench_code", principal: user,
@@ -2365,7 +2365,7 @@ function workbenchPolicyDecision(input = {}) {
   for (const resource of required) {
     if (!resource || typeof resource.kind !== "string" || typeof resource.token !== "string" || !resource.token) return { ok: false, reason: "policy_resource_requirement_invalid" };
     const expectedType = resource.type == null ? "" : String(resource.type).toLowerCase();
-    const found = claims.some((claim) => claim && claim.selected !== false && claim.kind === resource.kind && claim.token === resource.token && (!expectedType || (typeof claim.type === "string" && claim.type.length > 0 && claim.type.toLowerCase() === expectedType)));
+    const found = claims.some((claim) => claim && claim.selected === true && claim.kind === resource.kind && claim.token === resource.token && (!expectedType || (typeof claim.type === "string" && claim.type.length > 0 && claim.type.toLowerCase() === expectedType)));
     if (!found) return { ok: false, reason: resource.reason || "policy_resource_not_selected", resource: { kind: resource.kind, token: resource.token, type: resource.type || "" } };
   }
   return { ok: true, operation, scope: scopeDecision.scope };
@@ -2419,8 +2419,8 @@ function codeWorkbenchPolicyEvaluate(input = {}) {
   if (paths.some(path => !path || !codePathOk(path) || !codeTaskManifestAllowsPath(manifest, path) || !claimPaths.includes(path))) {
     return { ok: false, reason: "workbench_path_not_selected_in_task" };
   }
-  const taskClaim = { kind: "workbench_task", token: taskId, type: repo + "@" + ref };
-  const resourceClaims = [taskClaim, ...claimPaths.map(path => ({ kind: "workbench_path", token: path, type: "file" }))];
+  const taskClaim = { kind: "workbench_task", token: taskId, type: repo + "@" + ref, selected: true };
+  const resourceClaims = [taskClaim, ...claimPaths.map(path => ({ kind: "workbench_path", token: path, type: "file", selected: true }))];
   const requiredResources = [taskClaim, ...paths.map(path => ({ kind: "workbench_path", token: path, type: "file" }))];
   const session = "code:" + repo + ":" + ref;
   return workbenchPolicyDecision({
@@ -3276,7 +3276,7 @@ async function codePendingDiscard(env, user, repo, pending, internalAutoDebug = 
     }
     discardPolicy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.discard", user, repo: scopeRepo, ref: branchName, taskId, taskRecord, manifest, paths: scopePaths });
   } else {
-    const branchClaim = { kind: "workbench_branch_record", token: branchName, type: scopeRepo + "@" + String(p.baseBranch || "main") };
+    const branchClaim = { kind: "workbench_branch_record", token: branchName, type: scopeRepo + "@" + String(p.baseBranch || "main"), selected: true };
     const branchSession = "code:" + scopeRepo + ":" + branchName;
     discardPolicy = workbenchPolicyDecision({
       operation: "workbench.branch.discard", mode: "user_task", channel: "workbench_code", principal: user,
@@ -9485,7 +9485,7 @@ async function fsResourceGet(env, key) {
   try {
     const rec = await env.KV.get(key, "json");
     if (!rec || !Array.isArray(rec.refs) || Date.now() - Number(rec.at || 0) > FS_TASK_TTL) return [];
-    return rec.refs.filter((x) => x && typeof x.kind === "string" && typeof x.token === "string" && x.token && x.token.length <= 512).slice(-100);
+    return rec.refs.filter((x) => x && typeof x.kind === "string" && typeof x.token === "string" && x.token && x.token.length <= 512).map((x) => ({ ...x, selected: x.selected === true })).slice(-100);
   } catch { return []; }
 }
 async function fsResourceRemember(cx, incoming) {
@@ -9497,7 +9497,7 @@ async function fsResourceRemember(cx, incoming) {
     if (!token || token.length > 512 || !kind || kind.length > 40) continue;
     const type = String(item.type || "").slice(0, 40);
     const name = String(item.name || item.label || "").trim().slice(0, 120);
-    const selected = item.selected !== false;
+    const selected = item.selected === true;
     const ref = { kind, token, type, ...(name ? { name } : {}), selected, at: Date.now() };
     const idx = refs.findIndex((x) => x && x.kind === kind && x.token === token && String(x.type || "") === type);
     if (idx >= 0) {
@@ -10036,7 +10036,7 @@ async function fsTSearchMsgs(cx, a) {
   const q = String(a.keyword || "").trim(); if (!q) return { ok: false, text: "缺 keyword：用户没说要找什么词。回一句“搜哪个关键词？”等用户补充；不准拿指令原话（如“搜聊天记录”）当关键词。" };
   let cid = String(a.chat_id || "").trim(), cname = "";
   if (cid) {
-    const selected = (Array.isArray(cx.resourceRefs) ? cx.resourceRefs : []).find((x) => x && x.kind === "feishu_chat" && x.token === cid && x.type === "chat_id" && x.selected !== false);
+    const selected = (Array.isArray(cx.resourceRefs) ? cx.resourceRefs : []).find((x) => x && x.kind === "feishu_chat" && x.token === cid && x.type === "chat_id" && x.selected === true);
     if (!selected) return { ok: false, text: "群未在当前会话中从目录选择：先用 find_chat 查找并让用户选定。" };
     cname = String(selected.name || "所选群");
   } else {
