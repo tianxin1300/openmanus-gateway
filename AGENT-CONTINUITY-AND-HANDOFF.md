@@ -353,8 +353,8 @@ This section is the current status authority. Earlier statements in this file th
 ## 2026-12-07 — PR #1270 current-head verification (supersedes earlier head snapshots)
 
 - Main base: `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`.
-- PR #1270 branch: `docs/post-merge-architecture-handoff-20261207`; exact current HEAD: `903d87921d422be6275d2af03262dae606c0a652`; PR remains Draft and unmerged.
-- Exact-head `test-project` Run [47705030484](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47705030484): L1 831/831 PASS; L2 NOT_REQUIRED; L3 PASS (GitHub branch/PR lifecycle and Workbench merge/CAS E2E); L4 SKIPPED; installation-freeze status PASS and no install step executed.
+- PR #1270 branch: `docs/post-merge-architecture-handoff-20261207`; exact verified HEAD at this update: `0fcf4196d4046d3ecf944883895752a398d76a69`; PR remains Draft and unmerged.
+- Exact-head `test-project` Run [47710297848](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47710297848): L1 831/831 PASS; L2 NOT_REQUIRED; L3 PASS (GitHub branch/PR lifecycle and Workbench merge/CAS E2E); L4 SKIPPED; installation-freeze status PASS and no install step executed.
 - This run verifies the documentation integration and static review records only. It does not close any P0–P7 stage, GPA gate, Provider Account/Local Runtime, Workbench hard-constraint item 3, Billing lifecycle, or full architecture acceptance.
 - No merge, main write, production build/deployment, Cloudflare resource mutation, secret change, live payment or funds movement occurred.
 - Current document authority remains: GLOBAL-PRODUCT-ARCHITECTURE (product decisions), CORE-CAPABILITY-ARCHITECTURE (eight modules), AI-TEAM-ROADMAP (only P0–P7 sequence), ARCHITECTURE-VERIFIED-GAP-REGISTER (architecture-to-code crosswalk), ACCEPTANCE and specialist ledgers (independent evidence/denominators), this file (handoff only). The Workbench 14-item track is a separate acceptance scope, never a competing global roadmap.
