@@ -43,7 +43,7 @@ test('TOOL-POLICY-004: the policy gate runs before confirmation, ownership check
   const execAt = worker.indexOf('async function fsAgentExec(');
   const gateAt = worker.indexOf('const policy = fsToolPolicyCheck(tool, args);', execAt);
   const dangerAt = worker.indexOf('const dangerous =', execAt);
-  const runAt = worker.indexOf('return await tool.run(cx,args)', execAt);
+  const runAt = worker.indexOf('return await fsToolPolicyExecute(cx,tool,args,approvedRef)', execAt);
   assert.ok(execAt >= 0 && gateAt > execAt && dangerAt > gateAt && runAt > dangerAt);
 });
 
@@ -61,37 +61,27 @@ test('TOOL-POLICY-006: full-width separators and explicit aliases are parsed', (
 });
 
 test('TOOL-POLICY-007: runtime executor blocks side effects for malformed and undeclared arguments', async () => {
-  const registered = { name: 'safe_write', params: 'value: text', write: false, run: async () => { calls++; return { ok: true }; } };
-  let calls = 0;
-  const execStart = worker.indexOf('async function fsAgentExec(');
-  const execEnd = worker.indexOf('\nasync function fsAgentRun(', execStart);
-  assert.ok(execStart >= 0 && execEnd > execStart);
-  const fsWriteStart = worker.indexOf('const fsIsWrite =');
-  assert.ok(fsWriteStart >= 0 && fsWriteStart < execStart, 'write policy helper precedes executor');
-  const sandbox = {
-    FS_TOOLS: [registered], FS_MAX_WRITES: 5,
-    fsPendSet: async () => {}, fsPendDel: async () => {},
-    fsPendingApprovalMatches: async (cx,pending,tool) => !!(cx.userConfirmedPending && pending && pending.tool===tool.name &&
-      pending.actor_user_id===cx.memoryUser && pending.chat_id===cx.chat && pending.task_id===cx.taskId &&
-      pending.correlation_id===cx.correlationId && pending.agent_run_id===cx.agentRunId &&
-      pending.agent_id===cx.agentId && pending.args_fingerprint==='fp'),
-    Date, String, Object, Array, Math, JSON
-  };
-  vm.runInNewContext(worker.slice(start, execEnd) + '\nglobalThis.exec = fsAgentExec;', sandbox);
-  const cx = {};
-  const extra = await sandbox.exec(cx, registered, { value: 'x', bypass: true }, false);
-  assert.equal(extra.ok, false);
-  assert.equal(calls, 0);
-  const malformed = await sandbox.exec(cx, registered, ['x'], false);
-  assert.equal(malformed.ok, false);
-  assert.equal(calls, 0);
-  const foreign = { ...registered };
-  const cloned = await sandbox.exec(cx, foreign, { value: 'x' }, false);
-  assert.equal(cloned.ok, false);
-  assert.equal(calls, 0);
-  const valid = await sandbox.exec(cx, registered, { value: 'x' }, false);
-  assert.equal(valid.ok, true);
-  assert.equal(calls, 1);
+  const registered={name:'safe_write',params:'value: text',write:false,run:async()=>{calls++;return{ok:true,text:'done'};}};
+  let calls=0;
+  const execStart=worker.indexOf('async function fsAgentExec('),execEnd=worker.indexOf('\\nasync function fsAgentRun(',execStart);
+  assert.ok(execStart>=0&&execEnd>execStart);
+  const sandbox={FS_TOOLS:[registered],FS_MAX_WRITES:5,fsPendSet:async()=>{},fsPendDel:async()=>{},
+    fsPendingApprovalMatches:async()=>false,fsPendingApprovalCreate:async()=>({}),fsOwns:async()=>true,
+    fsToolArgsFingerprint:async()=> 'fp',
+    providerAuditAppend:async(_env,user,event)=>({...event,event_id:'d'.repeat(32),actor_user_id:user,occurred_at:new Date().toISOString()}),
+    Date,String,Object,Array,Set,Math,JSON};
+  vm.runInNewContext(worker.slice(start,execEnd)+'\\nglobalThis.exec=fsAgentExec;',sandbox);
+  const cx={env:{},pkey:'p',memoryUser:'user-1',chat:'chat-1',taskId:'task-1',correlationId:'a'.repeat(32),
+    agentRunId:'b'.repeat(32),agentId:'web_chat_agent',repo:'',projectId:'',msg:{},writeN:0};
+  const extra=await sandbox.exec(cx,registered,{value:'x',bypass:true},false);
+  assert.equal(extra.ok,false);assert.equal(calls,0);
+  const malformed=await sandbox.exec(cx,registered,['x'],false);
+  assert.equal(malformed.ok,false);assert.equal(calls,0);
+  const foreign={...registered};
+  const cloned=await sandbox.exec(cx,foreign,{value:'x'},false);
+  assert.equal(cloned.ok,false);assert.equal(calls,0);
+  const valid=await sandbox.exec(cx,registered,{value:'x'},false);
+  assert.equal(valid.ok,true);assert.equal(calls,1);
 });
 
 
@@ -115,7 +105,9 @@ test('TOOL-POLICY-009: model-supplied confirmed=true cannot authorize a dangerou
       pending.actor_user_id===cx.memoryUser&&pending.chat_id===cx.chat&&pending.task_id===cx.taskId&&
       pending.correlation_id===cx.correlationId&&pending.agent_run_id===cx.agentRunId&&pending.agent_id===cx.agentId&&pending.args_fingerprint==='fp'),
     fsPendingApprovalCreate:async()=>{throw new Error('unexpected new approval');},fsOwns:async()=>true,
-    FS_PEND_TTL:300000,Date,String,Object,Array,Math,JSON};
+    fsToolArgsFingerprint:async()=> 'fp',
+    providerAuditAppend:async(_env,user,event)=>({...event,event_id:'d'.repeat(32),actor_user_id:user,occurred_at:new Date().toISOString()}),
+    FS_PEND_TTL:300000,Date,String,Object,Array,Set,Math,JSON};
   vm.runInNewContext(worker.slice(start,execEnd)+'\nglobalThis.exec=fsAgentExec;',sandbox);
   const pending={tool:'delete_record',args:{record_id:'approved-target'},at:Date.now(),actor_user_id:'user-1',chat_id:'chat-1',
     task_id:'task-1',correlation_id:'a'.repeat(32),agent_run_id:'b'.repeat(32),agent_id:'web_chat_agent',
@@ -158,4 +150,33 @@ test('TOOL-POLICY-010: pending approval is bound to the same user, chat, task, c
   const continuation={...cx,pend:{...pending},userConfirmedPending:true};
   assert.equal(sandbox.restore(continuation,'继续'),true);
   assert.equal(continuation.userConfirmedPending,false,'generic continue is not an approval phrase');
+});
+
+
+test('TOOL-POLICY-011: tool execution requires an owner/task-bound policy audit decision before side effects', async () => {
+  const start=worker.indexOf('const fsIsWrite ='),end=worker.indexOf('async function fsAgentExec(',start);
+  assert.ok(start>=0&&end>start);
+  const events=[];
+  const tool={name:'safe_read',params:'query: search text',write:false,run:async()=>({ok:true,text:'done'})};
+  const sandbox={FS_TOOLS:[tool],FS_MAX_WRITES:5,fsToolPolicyCheck:()=>({ok:true}),fsIsWrite:()=>false,
+    fsToolArgsFingerprint:async()=> 'fingerprint-1',
+    providerAuditAppend:async(_env,user,event)=>{events.push({...event,actor_user_id:user});return{...event,event_id:'e'.repeat(32),actor_user_id:user};},
+    Date,String,Object,Array,Set,Math,JSON};
+  vm.runInNewContext(worker.slice(start,end)+'\\nglobalThis.decide=fsToolPolicyDecision;',sandbox);
+  const cx={env:{},memoryUser:'user-1',taskId:'task-1',correlationId:'a'.repeat(32),agentRunId:'b'.repeat(32),agentId:'web_chat_agent',repo:'owner/repo'};
+  const allowed=await sandbox.decide(cx,tool,{query:'hello'},null);
+  assert.equal(allowed.ok,true);
+  assert.equal(events[0].event_type,'policy.decision');
+  assert.equal(events[0].policy_version,'g0-agent-tool-policy/1');
+  assert.equal(events[0].action,'tool.read');
+  assert.equal(events[0].decision,'allow');
+  assert.equal(events[0].actor_user_id,'user-1');
+  assert.equal(events[0].resource_scope.resource_fingerprint,'fingerprint-1');
+  const unknown=await sandbox.decide(cx,{...tool,name:'unregistered'},{query:'hello'},null);
+  assert.equal(unknown.ok,false);
+  assert.equal(events.at(-1).decision,'deny');
+  const failSandbox={...sandbox,providerAuditAppend:async()=>{throw new Error('audit unavailable');}};
+  vm.runInNewContext(worker.slice(start,end)+'\\nglobalThis.decide=fsToolPolicyDecision;',failSandbox);
+  const failed=await failSandbox.decide(cx,tool,{query:'hello'},null);
+  assert.equal(failed.code,'TOOL_POLICY_AUDIT_UNAVAILABLE');
 });
