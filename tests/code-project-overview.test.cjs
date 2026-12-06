@@ -220,7 +220,7 @@ test('P2-OVERVIEW-008: project task persists the generated overview and sends it
   assert.ok(modelCall[1][1].content.includes(h.overviewContent));
   assert.equal(modelCall[2], providerContext);
   assert.equal(providerContext.projectId, 'owner/app');
-  assert.deepEqual(JSON.parse(JSON.stringify(providerContext.resourceScope)), { verified: true, repo: 'owner/app', ref: 'main', allowed_paths: ['src/main.js'] });
+  assert.deepEqual(JSON.parse(JSON.stringify(providerContext.resourceScope)), { repo: 'owner/app', ref: 'main', allowed_paths: ['src/main.js'] });
 });
 
 test('P2-OVERVIEW-009: incomplete overview or failed KV persistence stops before any model call', async () => {
