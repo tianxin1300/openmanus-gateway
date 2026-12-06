@@ -51,6 +51,7 @@ async function makePaidOrder(harness, overrides = {}) {
 function assertBillingError(error, code) {
   assert.ok(error instanceof BillingError);
   assert.equal(error.code, code);
+  return true;
 }
 
 test('BILLING-SERVICE-001: order creation is idempotent for the same owner and intent', async () => {
