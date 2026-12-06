@@ -1038,6 +1038,11 @@ async function codeWorkbenchBranchPreviewUnlocked(env, user, repo, taskIdValue) 
   const current = await codeWorkbenchBranchCurrent(env, user, repo);
   if (!current.ok || !current.active) return { ok: false, msg: "当前项目没有活动临时分支" };
   if (!codeTaskMatches(current.task_id, taskIdValue)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前预览分支不匹配" };
+  const workflowContext = await codeWorkflowContext(env, user, { repo, ref: current.branch, task_id: current.task_id });
+  if (!workflowContext.ok) return workflowContext;
+  if (workflowContext.task_id !== codeTaskId(current.task_id) || workflowContext.ref !== current.branch) {
+    return { ok: false, status: 409, manifest_violation: true, msg: "预览工作流上下文与当前任务分支不一致，已拒绝分发。" };
+  }
   if (current.preview_status === "ready" && current.preview_url) {
     return { ok: true, task_id: codeTaskId(current.task_id) || "", preview_url: current.preview_url, request_id: current.preview_request_id, branch: current.branch, state: "ready", preview_status: "ready" };
   }
@@ -2171,6 +2176,36 @@ function codeTaskMatches(storedTaskId, suppliedTaskId) {
   const stored = codeTaskId(rawStored), supplied = codeTaskId(suppliedTaskId);
   return !!stored && !!supplied && supplied === stored;
 }
+async function codeWorkbenchManifestDiffScope(env, repo, branchRecord, manifest) {
+  const baseRef = String(branchRecord && branchRecord.baseBranch || "");
+  const branch = String(branchRecord && branchRecord.branch || "");
+  if (!baseRef || !/^code\\//i.test(branch) || !manifest || !Array.isArray(manifest.allowed_paths)) {
+    return { ok: false, status: 409, manifest_violation: true, msg: "Workbench 分支缺少可验证的 Manifest 差异范围，已拒绝启动工作流。" };
+  }
+  const url = "https://api.github.com/repos/" + repo + "/compare/" +
+    encodeURIComponent(baseRef) + "..." + encodeURIComponent(branch) + "?per_page=100";
+  const compared = await codeGhApi(env, url);
+  if (!compared.ok || !compared.data || !Array.isArray(compared.data.files) || compared.data.files.length >= 300) {
+    return { ok: false, status: 502, msg: "无法取得完整的 Workbench 分支差异清单，已 fail closed；未启动预览或验证。" };
+  }
+  const allowed = new Set(manifest.allowed_paths);
+  const violations = [];
+  for (const file of compared.data.files) {
+    const paths = [file && file.filename, file && file.previous_filename].filter(Boolean).map(String);
+    if (!paths.length) violations.push("(missing-path)");
+    for (const path of paths) {
+      if (!codePathOk(path) || codePathProtected(path) || !allowed.has(path)) violations.push(path);
+    }
+  }
+  if (violations.length) {
+    return {
+      ok: false, status: 403, manifest_violation: true,
+      out_of_scope_paths: [...new Set(violations)].slice(0, 20),
+      msg: "临时分支包含任务 Manifest allowed_paths 之外的文件改动，已拒绝向 Preview/Verify 工作流分发。"
+    };
+  }
+  return { ok: true, files: compared.data.files };
+}
 async function codeWorkflowContext(env, user, body = {}) {
   const repo = String(body && body.repo || codeVerifyRepo(env)).trim(), ref = codeVerifyRef(body && body.ref);
   if (!ref) return { ok: false, msg: "ref 不合法：只允许分支名或 7-64 位 commit SHA" };
@@ -2204,6 +2239,8 @@ async function codeWorkflowContext(env, user, body = {}) {
         String(checkpoint.base_sha || "") !== String(branchRecord.baseCommit || "")) {
       return { ok: false, status: 409, msg: "Workbench 任务所有者、Manifest 或基线检查点与活动分支不一致，已拒绝启动工作流" };
     }
+    const diffScope = await codeWorkbenchManifestDiffScope(env, repo, branchRecord, manifest);
+    if (!diffScope.ok) return diffScope;
     return { ok: true, repo, ref, task_id: taskId };
   }
 
@@ -2324,6 +2361,15 @@ async function codeVerifyStart(env, user, body) {
 
   const lock = await codeRunnerLockCall(env, user, "claim", { request_id: requestId, repo, ref, started_at: new Date().toISOString(), operation: "verify" });
   if (!lock || !lock.ok) return { ok: false, status: 409, msg: lock && lock.msg || "同一仓库分支已有任务，验证未启动", active_request_id: lock && lock.active && lock.active.request_id };
+  if (/^code\\//i.test(ref)) {
+    const lockedContext = await codeWorkflowContext(env, user, body);
+    if (!lockedContext.ok || lockedContext.repo !== repo || lockedContext.ref !== ref || lockedContext.task_id !== taskId) {
+      await codeRunnerLockCall(env, user, "release", { request_id: requestId, repo, ref });
+      return lockedContext.ok
+        ? { ok: false, status: 409, manifest_violation: true, msg: "获取验证锁后任务范围或分支绑定发生变化，已拒绝分发。" }
+        : lockedContext;
+    }
+  }
   const api = "https://api.github.com/repos/" + repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW + "/dispatches";
   const dispatched = await codeGhApi(env, api, { method: "POST", body: JSON.stringify({ ref, inputs: { request_id: requestId, ref } }), headers: { "Content-Type": "application/json" } });
   if (!dispatched.ok) {
