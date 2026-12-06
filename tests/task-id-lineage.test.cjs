@@ -122,10 +122,17 @@ test('TASK-LINEAGE-10: workflow dispatch binds task_id to the authenticated proj
       codeVerifyRef: value => value || 'main',
       codeRepoOk: (_env, repo) => repo === 'owner/project',
       codeWorkbenchBranchKey: () => 'branch-key',
-      codeNewTaskId: () => 'task-generated'
+      codeNewTaskId: () => 'task-generated',
+      codePathOk: value => typeof value === 'string' && !!value && !value.startsWith('/') && !value.split('/').some(part => !part || part === '.' || part === '..'),
+      codeTaskManifestNormalize: value => value && value.version === 1 ? value : null,
+      codeTaskLoad: async (_env, user, repo, taskId) => ({
+        owner_user: user, repo, task_id: taskId,
+        task_manifest: { version: 1, objective: 'test task', base_ref: 'main', allowed_paths: ['src/app.js'], expected_outputs: ['test'], exit_checks: ['scope'] },
+        checkpoint: { version: 1, branch: 'code/feature', base_ref: 'main', base_sha: 'a'.repeat(40), files: {} }
+      })
     }
   );
-  const record = { branch: 'code/feature', task_id: 'task-expected' };
+  const record = { branch: 'code/feature', task_id: 'task-expected', status: 'active', baseBranch: 'main', baseCommit: 'a'.repeat(40) };
   const env = { KV: { get: async () => record, put: async () => {} } };
   const mismatch = await context(env, 'user', { repo: 'owner/project', ref: 'code/feature', task_id: 'task-other-123' });
   assert.equal(mismatch.status, 409);
