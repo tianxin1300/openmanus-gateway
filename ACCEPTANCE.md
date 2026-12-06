@@ -2418,3 +2418,23 @@ The later PR #721 documentation head `e1515a4e714ba898260076ecbe909677a297a5ce` 
 - Workbench 第三项工具策略审计仍为 **OPEN / NOT ACCEPTED**。本批只关闭三个具体缺口，不能等同于全路由核销。
 - 尚未完成：Workbench 所有 HTTP handler 与内部 helper 的完整清单；统一 policy decision/执行审计覆盖；全部 repo/ref/path/network-host 资源边界；默认拒绝和直接调用/旧入口/伪造 task/跨用户/竞态绕过矩阵；Preview/Verification dispatch 及 Local Runtime 等跨入口边界；L3/L4/真实运行时证据。
 - 不得将 L1 929/929 PASS 写成第三项整体完成。PR #721 保持 Draft，不合并 main、不部署生产。
+
+
+## 2026-12-06 — Workbench 工具策略审计 batch 3（仍 OPEN；PR #721）
+
+**代码变更**
+- 本批代码/测试 SHA：`1a3a1496393e5dd397f89c5f79be6262db6a3293`（以下文档更新为后续 docs-only commits）。PR #721 仍 Draft/open，未合并 main。
+- `codeAutoDebugRepair` 增加 Manifest 与 task checkpoint 的双向基线绑定：checkpoint version/branch/base_ref/base_sha 必须与服务端 Manifest 和当前活动分支记录一致，且检查发生在 GitHub 文件读取和 Provider/model 调用之前。
+- `codeCompleteSuggestion` 原先只验证 CODE_REPOS、受保护路径和当前活动分支，未把请求文件限制到任务 Manifest。现在从服务端活动分支派生 task_id，核验可选的调用方 task_id，重载 owner/repo/task 记录，检查 `allowed_paths`、checkpoint branch/base_ref/base_sha，并在模型调用前拒绝越权文件或身份。
+- completion Provider context 使用服务端 task_id，不再把调用方提供的 task_id 当作权威值。
+
+**测试与验证**
+- P2-AUTO-012：14 种身份/仓库/task/Manifest/路径/分支/checkpoint 拒绝 + 1 个合法范围正向控制；拒绝时 GitHub 读取、写入、GitHub API 和 Provider/model 调用均为 0。
+- P2-COMPLETE-007/008：越权文件、伪造 task_id、错误 owner、checkpoint 基线漂移均在模型调用前拒绝；P2-COMPLETE-003 同时验证 traversal 与受保护路径。
+- 当前 Worker 函数与对应测试回调的隔离动态 harness：completion 8 项 PASS；P2-AUTO-012 PASS。该结果不是官方 Node L1/Actions 验收。
+- 旧 Run 47659760781 的 929/929 对应旧 SHA `2afa4d44d592e314d197413804d072e4388d4a73`，不得用于证明当前 SHA。当前 SHA `1a3a1496393e5dd397f89c5f79be6262db6a3293` 尚无可检索的 PR-event Actions Run：L1 PENDING；L2 NOT DETERMINED；L3/L4 NOT RUN。
+
+**未核销范围**
+- Workbench 第三项继续 **OPEN / NOT ACCEPTED**。当前只整改 auto-repair 的任务基线绑定和 AI completion 的 Manifest 路径绕过；尚未完成所有 HTTP handler、内部 helper、直接入口和跨入口资源授权的完整矩阵。
+- 继续核对 project/task/ref/file/branch/Preview/Verify/retry/cancel/refresh/logs/rollback/discard/merge/confirm、审批指纹、网络 host scope、审计事件及并发/重放/跨用户绕过。
+- 不合并 main、不部署生产、不修改 Cloudflare 资源或 Secret。
