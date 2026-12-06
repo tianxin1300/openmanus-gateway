@@ -71,6 +71,10 @@ test('TOOL-POLICY-007: runtime executor blocks side effects for malformed and un
   const sandbox = {
     FS_TOOLS: [registered], FS_MAX_WRITES: 5,
     fsPendSet: async () => {}, fsPendDel: async () => {},
+    fsPendingApprovalMatches: async (cx,pending,tool) => !!(cx.userConfirmedPending && pending && pending.tool===tool.name &&
+      pending.actor_user_id===cx.memoryUser && pending.chat_id===cx.chat && pending.task_id===cx.taskId &&
+      pending.correlation_id===cx.correlationId && pending.agent_run_id===cx.agentRunId &&
+      pending.agent_id===cx.agentId && pending.args_fingerprint==='fp'),
     Date, String, Object, Array, Math, JSON
   };
   vm.runInNewContext(worker.slice(start, execEnd) + '\nglobalThis.exec = fsAgentExec;', sandbox);
@@ -99,4 +103,58 @@ test('TOOL-POLICY-008: real search_messages contract preserves chat_id as a vali
   };
   assert.equal(policyFor(tool, { keyword: '报销', chat_id: 'oc_123' }).ok, true);
   assert.equal(policyFor(tool, { keyword: '报销', chat: '项目群' }).ok, true);
+});
+
+
+test('TOOL-POLICY-009: model-supplied confirmed=true cannot authorize a dangerous tool', async () => {
+  let calls=0;
+  const dangerous={name:'delete_record',params:'record_id: target',danger:true,run:async(_cx,args)=>{calls++;return{ok:true,args};}};
+  const execStart=worker.indexOf('async function fsAgentExec('),execEnd=worker.indexOf('\nasync function fsAgentRun(',execStart);
+  const fsWriteStart=worker.indexOf('const fsIsWrite =');
+  const sandbox={FS_TOOLS:[dangerous],FS_MAX_WRITES:5,fsPendSet:async()=>{},fsPendDel:async()=>{},
+    fsPendingApprovalMatches:async(cx,pending,tool)=>!!(cx.userConfirmedPending&&pending&&pending.tool===tool.name&&
+      pending.actor_user_id===cx.memoryUser&&pending.chat_id===cx.chat&&pending.task_id===cx.taskId&&
+      pending.correlation_id===cx.correlationId&&pending.agent_run_id===cx.agentRunId&&pending.agent_id===cx.agentId&&pending.args_fingerprint==='fp'),
+    fsPendingApprovalCreate:async()=>{throw new Error('unexpected new approval');},fsOwns:async()=>true,
+    FS_PEND_TTL:300000,Date,String,Object,Array,Math,JSON};
+  vm.runInNewContext(worker.slice(fsWriteStart,execEnd)+'\nglobalThis.exec=fsAgentExec;',sandbox);
+  const pending={tool:'delete_record',args:{record_id:'approved-target'},at:Date.now(),actor_user_id:'user-1',chat_id:'chat-1',
+    task_id:'task-1',correlation_id:'a'.repeat(32),agent_run_id:'b'.repeat(32),agent_id:'web_chat_agent',
+    approval_id:'c'.repeat(32),approval_kind:'dangerous_tool',args_fingerprint:'fp'};
+  const cx={env:{},pkey:'pending',pend:pending,memoryUser:'user-1',chat:'chat-1',taskId:'task-1',
+    correlationId:'a'.repeat(32),agentRunId:'b'.repeat(32),agentId:'web_chat_agent',userConfirmedPending:false,writeN:0,msg:{}};
+  const forged=await sandbox.exec(cx,dangerous,{record_id:'attacker-target'},true);
+  assert.equal(forged.held,true);
+  assert.equal(calls,0,'model confirmed=true is ignored without a current-user confirmation');
+  cx.userConfirmedPending=true;
+  const approved=await sandbox.exec(cx,dangerous,{record_id:'attacker-target'},false);
+  assert.equal(approved.ok,true);
+  assert.equal(approved.args.record_id,'approved-target','the approved stored parameters are executed, never model-rewritten parameters');
+  assert.equal(calls,1);
+});
+
+test('TOOL-POLICY-010: pending approval is bound to the same user, chat, task, correlation and Agent-run', async () => {
+  const start=worker.indexOf('function fsExplicitApprovalText('),end=worker.indexOf('function fsToolPolicyCheck(',start);
+  assert.ok(start>=0&&end>start);
+  const sandbox={FS_PEND_TTL:300000,Date,String,Set,fsToolArgsFingerprint:async()=> 'fp'};
+  vm.runInNewContext(worker.slice(start,end)+'\nglobalThis.restore=fsPendingApprovalRestore;globalThis.matches=fsPendingApprovalMatches;',sandbox);
+  const pending={tool:'delete_record',args:{record_id:'x'},at:Date.now(),actor_user_id:'user-1',chat_id:'chat-1',
+    task_id:'task-1',correlation_id:'a'.repeat(32),agent_run_id:'b'.repeat(32),agent_id:'web_chat_agent',
+    approval_id:'c'.repeat(32),approval_kind:'dangerous_tool',args_fingerprint:'fp'};
+  const cx={pend:{...pending},memoryUser:'user-1',chat:'chat-1'};
+  assert.equal(sandbox.restore(cx,'确认'),true);
+  assert.equal(cx.taskId,'task-1');
+  assert.equal(cx.correlationId,'a'.repeat(32));
+  assert.equal(cx.agentRunId,'b'.repeat(32));
+  assert.equal(cx.userConfirmedPending,true);
+  const tool={name:'delete_record'};
+  assert.equal(await sandbox.matches(cx,pending,tool),true);
+  const wrongTask={...cx,taskId:'task-other'};
+  assert.equal(await sandbox.matches(wrongTask,pending,tool),false);
+  const wrongUser={...cx,memoryUser:'user-2'};
+  assert.equal(await sandbox.matches(wrongUser,pending,tool),false);
+  const notConfirmed={...cx,userConfirmedPending:false};
+  assert.equal(await sandbox.matches(notConfirmed,pending,tool),false);
+  assert.equal(sandbox.restore({...cx,pend:{...pending}},'继续'),true);
+  assert.equal(cx.userConfirmedPending,true);
 });
