@@ -333,3 +333,9 @@ This section is the current status authority. Earlier statements in this file th
 - Removed non-read-only branch-current's implicit legacy task/checkpoint promotion because it attempted to create a checkpoint without a Manifest and could leave an orphan task record. Live unbound legacy branches now fail 409; explicit branch-create is the only supported rebind path with a validated Manifest.
 - Preserved stale recovery: read-only legacy branch inspection denies without GitHub I/O; non-read-only stale/discard recovery may do a branch-ref GET and process 404 before denying a live unbound branch. P1-039/P1-041 caught this compatibility boundary; TSP-069 fixture's missing codeGitRefUrl was fixed after log review.
 - §14.1 WB3-08 records this issue and exact evidence. The complete route × principal × task/resource × failure/bypass matrix remains open; no Workbench item-3 closure is claimed.
+
+## 2026-12-07 #399 continuation — verify route binding
+
+- #399 exact tested head `61126b7b530fa89fbb06bf0a30311878198fb1c4`; Run [47703888620](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47703888620): L1 1040/1040 PASS, L2 not selected, L3/L4 SKIPPED.
+- TSP-070 exercises actual POST `/api/code/verify` Worker.fetch: configured task KV read failure on a valid owner/task-bound non-main branch returns 503 before runner lock or GitHub dispatch (zero GitHub calls, zero KV writes). Missing KV/non-main denial remains covered by TSP-032/033/064/065 at the real codeWorkflowContext boundary because user authentication itself requires KV token lookup.
+- Current actual Worker.fetch task-policy coverage is still only branch-current and verify. All other branch, pending/confirm, recovery, preview, merge, deploy/both and provider-adapter routes remain in the route × principal × resource × failure/bypass audit denominator. Workbench item 3 stays OPEN.
