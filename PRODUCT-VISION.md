@@ -354,3 +354,23 @@ This is an architectural reservation only: USDT and BTC are the requested crypto
 ## 2026-12-06 — Provider-neutral payment channels
 
 The product billing architecture uses provider-neutral contracts and pluggable adapters; product code must not hard-code Stripe or any single payment vendor. Define four direct-payment channel families now. Priority 1 first launch: Lemon Squeezy card/USD with USD-denominated orders. Priority 2: reserve crypto (USDT/BTC) capability from the first launch architecture, with live checkout gated by security/provider/jurisdiction acceptance. Paddle and Stripe remain optional alternative card adapters. Alipay and WeChat Pay remain a later CNY/RMB regional phase. Coinbase Commerce and NOWPayments are candidate crypto adapters. Apple App Store and Google Play remain separate store-billing adapters; Gumroad may remain an optional creator-commerce adapter. USD remains the default public reference currency, while payment-method availability and settlement/presentment currencies are region/provider configuration. This is an architectural reservation only, not a live integration or authorization to process real payments.
+
+
+---
+
+## 2026-12-06 — Final product-layer clarification: Universal Agent Engine, Scenario Agents and P7 ecosystem
+
+This decision supersedes earlier 2026-12-03 wording in this document that described Marketplace as outside the product direction or only a remote option. Those paragraphs remain historical decision records; they must not be used to remove third-party Agent publishing from the already-approved P0–P7 final vision.
+
+The product has three connected layers:
+1. **Universal Agent Engine / Total Agent:** the governed orchestration engine that understands goals, plans, selects and coordinates Agents, routes the user's authorized models/runtimes, invokes governed tools, supervises work, recovers, verifies and delivers.
+2. **Scenario Agents:** first-party and third-party domain packages that run as workloads on the shared engine. Examples may include healthcare information, legal information, learning, writing and software engineering. They do not bring a parallel model gateway, tool authorization or governance stack.
+3. **Agent Developer Ecosystem:** P7 standards, SDK/authoring, validation, compatibility, publisher identity, signing/trust, Registry/discovery, publication, distribution and later marketplace/commercial surfaces.
+
+P0–P6 are the reusable engine and governance foundation; P7 is the open ecosystem built around it. Scenario Agents are P1 workloads. P7 owns independent developer publishing and distribution. P5 governs both first-party and third-party packages. A package manifest expresses requested capabilities; it never grants permissions. The Total Agent is a policy-enforcing control point, not an unrestricted super-agent.
+
+P7 is part of the final vision and is not a new P8. P0–P6 execution and governance acceptance remain the near-term engineering priority. P7 contracts and interoperability can be developed where real integration requires them; a broad public marketplace rollout follows demonstrated independent Agent interoperability and accepted security controls.
+
+Possible monetization surfaces include the platform subscription, paid Agent packages with a platform fee, and optional developer verification/distribution services. These remain commercial hypotheses: no 30% take rate, USD 99/year certification, USD 19.90 package price, user count or revenue forecast is approved. Reuse Billing & Entitlements and keep product/Agent entitlements separate from BYOA model-provider usage. Lemon Squeezy is the priority-1 first-launch card/USD direction, but its ability to onboard third-party sellers or split marketplace payouts is not assumed; creator payout requires a separate provider, legal, tax, dispute and accounting gate.
+
+The authoritative implementation crosswalk remains ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12 on the architecture mapping branch. Do not create a duplicate matrix or change P0–P7, AG-01–AG-10, GPA-01–GPA-10, AgentOS UCK, UEAP, Workbench or Audit Core acceptance denominators.
