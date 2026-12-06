@@ -185,7 +185,7 @@ AI 在受控的项目工作区中修改代码，用户掌握变更审核和版�
 
 ---
 
-## 2026-12-03 战略方向同步（补充，不覆盖历史验收记录）
+## Historical snapshot (2026-12-03; superseded by GLOBAL-PRODUCT-ARCHITECTURE.md and the P0–P7 roadmap)
 
 聚合体长期定位调整为 **Agent 世界的 Git + GitHub Protocol Layer**：让不同开发者、模型和 Runtime 的 Agent 能被描述、发现、授权、调用、协作与验证。执行原则是 **短期做标准、中期做协作、长期形成开放 Agent Network**，而不是先建 Agent 商店。
 
@@ -209,7 +209,7 @@ AI 在受控的项目工作区中修改代码，用户掌握变更审核和版�
 
 > This dated text is retained as historical context only. Current product terminology and layers are owned by GLOBAL-PRODUCT-ARCHITECTURE.md; Total Agent is the single product master gate.
 
-## 2026-12-03 战略纠偏：AI Team 是主产品，Agent Infrastructure 是长期底座
+## Historical snapshot (2026-12-03; prior AI Team / Agent Infrastructure framing superseded)
 
 本节明确覆盖本文件此前追加的“Agent Infrastructure 是产品主线/近期首要战略工作”表述；此前内容保留为历史讨论记录，不再作为当前执行优先级。
 
@@ -223,7 +223,7 @@ AI 在受控的项目工作区中修改代码，用户掌握变更审核和版�
 
 产品愿景以用户可感知的团队协作为首要价值；“Agent 世界的 Git + GitHub Protocol Layer”降为长期技术愿景。
 
-统一主路线图：[AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md)。Agent Infrastructure 文档仅描述长期底层演进，不得反向覆盖 AI Team 主线。规划、实现、测试、真实运行、合并和生产部署状态继续分开记录；既有历史验收不因战略调整而被改写。
+Historical note: the 2026-12-03 wording above predates the confirmed Total Agent product layers and final P0–P7 vision. Current product decisions belong to GLOBAL-PRODUCT-ARCHITECTURE.md; only P0–P7 sequencing belongs to AI-TEAM-ROADMAP.md. Do not use this snapshot to defer Agent Store from the final vision or to redefine the current product. Historical implementation and acceptance evidence remains unchanged.
 
 
 ## 2026-12-03 产品补充：AI Team 配套 Tool Hub
