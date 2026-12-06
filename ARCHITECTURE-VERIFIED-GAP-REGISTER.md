@@ -780,15 +780,16 @@ The next merge proposal must list exact PR numbers, exact current head SHAs, ref
 
 ### 14.6 下一轮固定核对顺序
 
-1. **锁定证据基线：** 读取 main SHA、#1270 branch/PR 最新 head、#399/#679/#721/#951/#952/#953/#978/#1095 当前 head/compare；核对 Actions run 实际 head_sha。先解决文档与 PR body 的证据不一致。
-2. **Workbench 第 3 项优先：** 从 #399 抽取实际 task-scope Worker 代码，逐路由列出授权入口/adapter/bypass；先补最小真实 handler 测试，再决定可移植代码。不得把 L1 1035/1035 或 L3 SKIPPED 写成整体通过。
-3. **Provider 家族：** 完成 #679/#721 逐模型入口授权映射；确定 local trust model 后在 #951/#953 选择唯一 Vault；之后集成 #952，最后审查 #978 OAuth/bridge/workflow。
-4. **独立控制面：** 刷新 #1095、#424 基线；分别审计 #361、#363、#403，不把 Billing、UEAP 或健康检查混成 Workbench 授权验收。
-5. **更新证据：** 每项只记录精确 SHA、测试范围、run ID、PASS/SKIPPED/NOT RUN；局部测试修正标为 PARTIAL；完整核销回写原有专项账本与 ACCEPTANCE.md。
-6. **合并门禁：** 代码切片审计、依赖刷新、精确头测试和集成顺序整理完毕后，才提交包含 PR、SHA、文件切片、测试证据与排除项的合并清单；本节不授权合并或生产部署。
+1. **锁定证据基线：** 读取 main SHA、#1270 branch/PR 最新 head、#399/#679/#721/#951/#952/#953/#978/#1095 当前 head/compare；核对 Actions run 实际 head_sha。旧 SHA/run 只作为 dated evidence。
+2. **Workbench 第 3 项优先：** 以 #399 已有的 Manifest/checkpoint/strictRead/统一策略实现作为候选安全基线，但不整体合并其 926-ahead/2-behind 分叉分支。当前真实 Worker.fetch task-policy 负向覆盖只有 branch-current 与 verify 两条；先补其余实际入口/adapter/bypass 路由，再提取最小可移植代码切片。
+3. **Provider 接入不得回退 Workbench：** #721 当前 432-ahead/2-behind 分支包含有效 Provider G0 实现，但其 `/api/code/complete` 仍使用旧 Workbench task resolver（PA-07），并且当前精确 L1 Run `47708735325` 为 920/941 PASS、21 FAIL，L3/L4 SKIPPED。不得整支合并。先建立基于当前 main + 已确认 Workbench 安全基线的集成分支，再逐段移植 Provider 身份、AuthGrant、Model Gateway、DO lifecycle 和模型路由；每个入口同时保留 task Manifest、readOnly、strictRead、统一策略和真实 Worker.fetch 测试。
+4. **Vault 与 Local Runtime 先决决策：** #951 与 #953 是竞争实现，不是叠加层。先确定 single-OS-user vault 或 multi-principal local service trust model；#953 的 open/O_NOFOLLOW/fstat race 防护与 #951 的 owner/provider/grant 记录隔离/per-record lock 各有优势和残余缺口。完成 symlink-swap、跨 principal、并发/崩溃锁恢复与 plaintext zeroization 测试后只选一套；#952 的注入式 orchestration stub 必须接入所选真实 Vault/Grant/Transport 后才有整合价值。
+5. **SIWC/bridge 后置：** #978 基于 #953 且包含 OAuth、CLI、signed pairing、Worker bridge、workflow 多主题改动；其旧 SHA L1–L4 证据不代表当前 head。只有 Provider G0 与 Vault trust model 稳定后，才按 OAuth callback/state/PKCE、token audience/expiry/revoke、origin/egress 和 task binding 分片审计。
+6. **独立控制面：** 刷新 #1095、#424 基线；分别审计 #361、#363、#403，不把 Billing、UEAP 或健康检查混成 Workbench 授权验收。
+7. **更新证据：** 每项只记录精确 SHA、测试范围、run ID、PASS/SKIPPED/NOT RUN；局部测试修正标为 PARTIAL；完整核销回写原有专项账本与 ACCEPTANCE.md。
+8. **合并门禁：** 代码切片审计、依赖刷新、精确头测试和集成顺序整理完毕后，才提交包含 PR、SHA、文件切片、测试证据与排除项的合并清单；本节不授权合并或生产部署。
 
 **本节状态声明：** 这是已发现问题的交接索引，不代表已完成整改。Workbench 第 3 项、Provider Account/Local Runtime、Billing live integration、Relay/deployment authorization、UEAP event/audit 均未整体核销。
-
 
 ## 15. End-to-end objective → implementation → evidence → feedback traceability contract
 
