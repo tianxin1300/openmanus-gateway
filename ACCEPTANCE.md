@@ -2376,3 +2376,17 @@ Branch `feat/provider-siwc-local-auth-20261206` is stacked on PR #953. It adds t
 - Source/test SHA `3433460cd22e66c8163557181a9489e9327eacf7`, Run #47584690427: L1 57/57 PASS across five files; L2 NOT REQUIRED; L3 SKIPPED by impact analysis for this local-only CLI change; L4 SKIPPED; installation freeze SUCCESS.
 - Core SIWC local auth/model transport L3 is separately PASS on SHA `b53911d2f43328706e185fe9835b83fcf2e267a1` in Run #47584334193.
 - Remaining: background process supervision/unlock recovery, owner-bound AgentOS outbound task bridge, Google ADC/Vertex local transport, installation and real-account/device acceptance.
+
+
+## PR #978 — Local Runtime pairing and signed task execution follow-on (2026-12-06)
+
+This record supersedes earlier statements that the Local Runtime has no pairing CLI or outbound task bridge. Those components now exist as a partial execution path; the full Local Runtime and G0 acceptance remain OPEN.
+
+- Code/test HEAD validated: `6c5ef57d967d41edebaa3ee3f214a1345865f746`.
+- Actions Run [47588693227](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47588693227): L1 **254/254 PASS**, L2 **723/723 PASS**, L3 **PASS**, installation-freeze status **SUCCESS**.
+- L1 additions: PLR-VAULT-017..018 (encrypted Ed25519 runtime identity and durable pending ack), PLR-CLI-008..009 (explicit-account pairing and signed polling/ack recovery), LRTB-004 (idempotent ack) and LRTB-008 (lease/consent expiry audit events).
+- L3 verified disposable GitHub lifecycle and Workbench merge transaction, cleanup, non-fast-forward CAS rejection, and unchanged `main` SHA.
+- L4 **ENVIRONMENT_BLOCKED**: prepared Wrangler/Playwright cache missing; workflow refused installation (exit 78). Secret canary scan passed across 8 output files. No install or deployment was attempted.
+- Implemented partial path: local encrypted Ed25519 identity; `pair` CLI requires explicit `--account` selection and submits public key/account metadata only; Worker DO task queue supports signed runtime claim/ack, expiry, cancellation and idempotent ack; `serve` executes local SIWC requests and persists encrypted pending results before ack.
+- Still OPEN: Workbench pairing UI; AgentOS/Model Gateway dispatch integration; UEAP task/project/correlation/agent-run binding; server-authoritative approvalRef + operation fingerprint; unified Audit Event Core/Evidence Ledger integration; lease heartbeat; process supervision/install/recovery; Google user ADC/Vertex transport; real Worker/DO Preview, real provider account and device acceptance.
+- PR #978 remains Draft/open and stacked on PR #953. No main merge or production deployment.
