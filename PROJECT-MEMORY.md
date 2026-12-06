@@ -411,3 +411,14 @@ Run 47384651827 on code/test SHA 1bb79749be402d4cab17a512ac4256078f405dce execut
 The authoritative product decision is [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md). Durable constraints: global market; USD-first commercial model; BYOA with both supported official account authorization and user-supplied API keys; local-first Total Agent; serverless-first minimal cloud control plane; Email + Google + Apple sign-in from the first product version; English-first UI, errors, API vocabulary, logs, and new normative documentation; Simplified Chinese second. Reserve a provider-neutral Billing & Entitlements interface with future Stripe, Lemon Squeezy, and Apple App Store adapters. Do not select exact prices, billing periods, lifetime packaging, or a payment vendor yet. Product subscription entitlements are separate from model-provider usage charges. User project content, agent memory, and provider credentials stay local by default; cloud persistence/sync requires explicit purpose, consent, minimization, and lifecycle controls.
 
 Execution pause/resume: the previously discussed Workbench auto-repair Manifest reverse-authorization test work was explicitly paused while this product architecture was being fixed. Do not silently resume it or represent it as completed. First reconcile the architecture and acceptance mapping; then select the next implementation slice from actual repository evidence.
+
+
+## 2026-12-06 — Global USD distribution decision (latest)
+
+- Product positioning: global AI Total Agent; English-first, Simplified Chinese second.
+- Public website, product introduction, pricing and checkout presentation use USD as the default currency; do not default to CNY/RMB.
+- Distribution targets Apple App Store and Google Play. Reserve direct checkout/payment adapters for Stripe, Lemon Squeezy, and Gumroad.
+- Do not integrate WeChat Pay.
+- Do not make company incorporation or mainland-China filing an architectural prerequisite for this solo-developer product. Do not promise universal eligibility: provider onboarding, identity verification, tax forms, payout access, and legal duties remain jurisdiction/provider-specific.
+- Exact prices, plans, billing cadence, first direct-payment vendor, and launch jurisdiction remain undecided.
+- Normative source: [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md). These are product decisions, not payment integrations or launch/legal acceptance evidence.
