@@ -50,13 +50,15 @@ All provider and identity endpoints are mocked in tests; no real user account or
 
 ## Remaining implementation and acceptance
 
-This is not yet a complete usable SIWC Model Runtime:
+The official SIWC local authorization and OpenAI Plan Usage transport are implemented with Mock coverage. The Local Runtime now also has an encrypted Ed25519 identity, explicit-account pairing CLI, signed task polling/acknowledgement and durable pending-ack recovery. It is still not an end-to-end accepted SIWC Model Runtime.
 
-1. Model/account eligibility mapping and terminal error recovery; no silent API-key or other-provider fallback.
-2. Local runtime process/CLI lifecycle, unlock UX, account selection, cancellation and secure browser handoff.
-3. The user-controlled outbound AgentOS task bridge, including owner/account/task binding, consent, expiry, replay protection, cancellation and audit correlation.
-4. Google user ADC discovery/refresh and Vertex AI local transport as a separate provider adapter.
-5. Installation/supervision, update/recovery, real-device and real-account acceptance.
+1. Workbench pairing UI and guided secure browser handoff are not implemented; the current `pair` command consumes a one-time code created through an authenticated Gateway API.
+2. AgentOS `aiTeamRun` / Model Gateway does not yet dispatch through the Local Runtime bridge. Worker-generated task IDs are not bound to UEAP task/project/correlation/agent-run IDs.
+3. The bridge's owner-authenticated `user_approved` enqueue flag and short-lived consent ID are not yet a server-authoritative `approvalRef` bound to an exact operation fingerprint and policy version.
+4. Local Runtime Durable Object events are not yet integrated with the unified Audit Event Core/Evidence Ledger; approval, task, model and delivery evidence cannot yet be reconstructed from one cross-module timeline.
+5. Lease heartbeat/renewal, runtime process supervision, install/update signature, unlock recovery, backup/restore and multi-process service locking remain OPEN.
+6. Google user ADC discovery/refresh and Vertex AI local transport remain separate provider work; service-account/WIF is not user ADC.
+7. Real Worker/DO Preview, real SIWC account login, live model invocation and real-device acceptance remain OPEN.
 
 OpenAI documentation:
 - https://developers.openai.com/siwc/token-sharing-open-source
@@ -99,3 +101,12 @@ Do not interpret this implementation as approval for a paid or remotely hosted S
 - The secure local CLI is implemented at `provider-local-runtime/cli.cjs`: `init`, `accounts`, `login [--account ID] [--plan-usage]`, `models --account ID`, `responses --account ID --model SLUG` (prompt from stdin), and `logout --account ID`. It reads the vault passphrase from an interactive TTY without echo, refuses passphrases in argv/environment, prints no tokens, and requires opening the loopback authorization URL on the same machine.
 
 - CLI validation: source/test SHA `3433460cd22e66c8163557181a9489e9327eacf7`, Run #47584690427: L1 57/57 PASS across five files; L2 NOT REQUIRED; L3 SKIPPED by impact analysis for CLI-only changes; L4 SKIPPED; installation freeze SUCCESS. Core SIWC L3 remains PASS on SHA `b53911d2f43328706e185fe9835b83fcf2e267a1` in Run #47584334193.
+
+
+## Local Runtime bridge follow-on — exact-head evidence (2026-12-06)
+
+- PR #978 HEAD `6c5ef57d967d41edebaa3ee3f214a1345865f746`, Actions Run [47588693227](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47588693227).
+- L1 **254/254 PASS**; L2 **723/723 PASS**; L3 **PASS**; installation-freeze status **SUCCESS**.
+- New coverage includes explicit account selection for pairing, metadata-only pairing payloads, Ed25519 signed claim/ack, idempotent acknowledgement, durable encrypted pending-ack recovery, lease/consent expiry event records and revocation cancellation events.
+- L4 **ENVIRONMENT_BLOCKED** because the prepared Wrangler/Playwright cache is missing. The workflow refused to install dependencies; the independent secret-canary scan passed.
+- Mocked tests do not establish real SIWC account acceptance or production/Preview deployment. PR #978 remains Draft; no main merge or production deployment.
