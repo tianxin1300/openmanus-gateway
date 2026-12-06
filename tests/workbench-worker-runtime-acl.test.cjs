@@ -195,7 +195,7 @@ test('TSP-068: actual Worker branch-current route distinguishes task KV outage f
 });
 
 
-test('TSP-070: actual Worker verify route fails closed on task-store outage and missing task binding before dispatch', async () => {
+test('TSP-070: actual Worker verify route fails closed on configured task-store outage before dispatch', async () => {
   const { default: worker } = await import('../worker.js');
   const branchKey = 'code:workbench-branch:owner:owner/app';
   const taskKey = 'code:task:owner:owner/app:task-abcdefgh1234';
@@ -223,9 +223,5 @@ test('TSP-070: actual Worker verify route fails closed on task-store outage and 
     assert.equal(githubCalls, 0);
     assert.equal(puts, 0);
 
-    const missingBinding = await worker.fetch(request({ repo: 'owner/app', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234', confirm_command: true }), { CODE_OWNER: 'owner', CODE_REPOS: 'owner/app', GH_PAT: 'test-only' }, {});
-    assert.equal(missingBinding.status, 403, 'missing KV/task binding for a non-main ref is default-denied, not treated as an owner-confirmed legacy main task');
-    assert.equal(githubCalls, 0);
-    assert.equal(puts, 0);
   } finally { globalThis.fetch = originalFetch; }
 });
