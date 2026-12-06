@@ -428,4 +428,11 @@ This section extends the existing P0–P7 / AG-01–AG-10 map to the product-own
 
 - The first billing PR run on head `b9e64c584d4b83b52cadffc762f82bd987b7abf0`, Run `47669925467`, completed L1 **855/855 PASS** and L3 **PASS**; L2 was skipped because the CI impact planner did not yet recognize the new `billing/` module, and L4 was skipped by impact policy.
 - This was treated as a real test-selection gap, not accepted as sufficient integration coverage. PR #1095 now adds a billing-specific mapping in `scripts/ci-test-plan.mjs`: billing source/docs select `tests/billing-contracts.test.cjs` as L1 and `tests/billing-service.test.cjs` as L2. The mapping is covered by new planner regression tests in `tests/ci-test-plan.test.cjs`.
-- PR #1095 current head after this correction: `6f2929127d5e430e266821d44d957f5ba0d060e1`. Exact-head Actions evidence is pending. Do not reuse Run `47669925467` as evidence for this newer SHA.
+- PR #1095 current head after the correction: `2ab2b66e9762e52ae75ff8fe9390efa85382055c`. Exact-head Run `47670243159`: L1 PASS (24 targeted tests); L2 PASS (32 targeted integration/regression tests, including all 17 billing-service tests); L3 PASS (GitHub lifecycle and Workbench merge/CAS E2E, disposable refs cleaned, main SHA unchanged); L4 SKIPPED by impact policy. This is contract/mock slice evidence only, not live payment acceptance.
+
+
+### 11.4 Billing contract exact-head verification (2026-12-06)
+
+- The billing CI planner now routes source/docs changes to L1 contract tests and L2 service integration tests, with regression coverage proving the service suite is not accidentally folded into L1.
+- PR #1095 exact head `2ab2b66e9762e52ae75ff8fe9390efa85382055c`, Run `47670243159`: L1 PASS (24 tests), L2 PASS (32 tests), L3 PASS (GitHub lifecycle and Workbench merge/CAS E2E), L4 SKIPPED by impact plan.
+- The billing service slice is locally/mock verified only. No durable production persistence, Stripe, crypto processor, regional payment adapters, store billing, Worker route, or live payment is accepted.
