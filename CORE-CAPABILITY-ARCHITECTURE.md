@@ -307,3 +307,14 @@ P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 ## Payment provider abstraction alignment (2026-12-06)
 
 Billing & Entitlements is a provider-neutral core. Domain services depend on internal contracts, never directly on Stripe or another vendor SDK. Four direct-payment channel families are reserved: card/USD (Stripe and Lemon Squeezy), crypto (USDT/BTC; Coinbase Commerce and NOWPayments adapter slots), Alipay, and WeChat Pay. Apple App Store and Google Play remain distinct store-purchase adapters; Gumroad is optional. USD remains the default public reference currency, with regional payment methods and settlement/presentment currencies configured independently. Reservation only; no live payment implementation is implied.
+
+
+## Payment channel activation phases (2026-12-06)
+
+The four payment channel interfaces are defined together, but launch activation is phased:
+
+- **Initial launch:** Stripe card payments and cryptocurrency checkout (USDT/BTC), with USD-denominated product prices and orders. Stripe is the initial card adapter. Coinbase Commerce and NOWPayments are candidate crypto adapters; select one only after provider, asset/network, custody, and jurisdiction review. Lemon Squeezy is a future alternative card adapter.
+- **Later phase:** Alipay and WeChat Pay adapters for CNY/RMB collection, enabled only after regional provider eligibility and compliance acceptance.
+- **Global default:** USD remains the public reference pricing currency. Later CNY collection is a regional payment option, not a change to the global default.
+
+All adapters implement the same provider-neutral order, verified-payment-event, refund/revocation, reconciliation, and entitlement contracts. These are architecture and sequencing decisions, not evidence that any payment adapter is implemented or live.
