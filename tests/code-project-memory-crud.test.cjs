@@ -14,6 +14,7 @@ function loadCrud() {
   const sandbox = {
     CODE_PROJECT_CONTEXT_PATH: 'PROJECT_CONTEXT.md',
     codeRepoOk: (_env, repo) => repo === 'owner/app',
+    codeOwnerGuard: (_env, user) => user === 'owner' ? '' : '只有主人账号能修改共享项目说明',
     codePathOk: value => typeof value === 'string' && !!value && !value.startsWith('/') && !value.split('/').includes('..'),
     codePathProtected: value => /(^|\/)\.env(?:$|[.\/])/.test(String(value || '')),
     codeMemoryKey: (user, repo) => 'code:memory:' + user + ':' + repo,
@@ -35,23 +36,23 @@ function kvHarness(initial = {}) {
 test('P2-CONTEXT-CRUD-001: project context edits preserve generated metadata and reject secrets or oversized content', async () => {
   const api = loadCrud(), key = 'code:project-context:owner/app';
   const h = kvHarness({ [key]: { path: 'PROJECT_CONTEXT.md', repo: 'owner/app', ref: 'main', fileCount: 18, content: 'generated context' } });
-  const result = await api.codeProjectContextUpdate(h.env, 'owner/app', { content: '# Updated project context\nArchitecture stays as-is.' });
+  const result = await api.codeProjectContextUpdate(h.env, 'owner', 'owner/app', { content: '# Updated project context\nArchitecture stays as-is.' });
   assert.equal(result.ok, true); assert.equal(result.context.ref, 'main'); assert.equal(result.context.fileCount, 18); assert.equal(result.context.edited, true);
   assert.match(result.context.content, /Updated project context/);
-  const secret = await api.codeProjectContextUpdate(h.env, 'owner/app', { content: 'OPENROUTER_API_KEY=sk-abcdefghijklmnopqrstuvwxyz123456' });
+  const secret = await api.codeProjectContextUpdate(h.env, 'owner', 'owner/app', { content: 'OPENROUTER_API_KEY=sk-abcdefghijklmnopqrstuvwxyz123456' });
   assert.equal(secret.ok, false); assert.equal(secret.status, 400);
-  const oversized = await api.codeProjectContextUpdate(h.env, 'owner/app', { content: 'x'.repeat(32001) });
+  const oversized = await api.codeProjectContextUpdate(h.env, 'owner', 'owner/app', { content: 'x'.repeat(32001) });
   assert.equal(oversized.ok, false); assert.equal(oversized.status, 400);
 });
 test('P2-CONTEXT-CRUD-002: context update fails closed on KV errors and clear deletes only the selected repo key', async () => {
   const api = loadCrud(), h = kvHarness({ 'code:project-context:owner/app': { content: 'old' }, 'code:project-context:owner/other': { content: 'other' } });
   h.fail('get');
-  const readFailed = await api.codeProjectContextUpdate(h.env, 'owner/app', { content: 'new content' });
+  const readFailed = await api.codeProjectContextUpdate(h.env, 'owner', 'owner/app', { content: 'new content' });
   assert.equal(readFailed.ok, false); assert.equal(h.calls.some(call => call[0] === 'put'), false);
   h.fail('get', false); h.fail('put');
-  const writeFailed = await api.codeProjectContextUpdate(h.env, 'owner/app', { content: 'new content' });
+  const writeFailed = await api.codeProjectContextUpdate(h.env, 'owner', 'owner/app', { content: 'new content' });
   assert.equal(writeFailed.ok, false); h.fail('put', false);
-  const cleared = await api.codeProjectContextClear(h.env, 'owner/app');
+  const cleared = await api.codeProjectContextClear(h.env, 'owner', 'owner/app');
   assert.equal(cleared.cleared, true); assert.equal(h.store.has('code:project-context:owner/app'), false); assert.equal(h.store.has('code:project-context:owner/other'), true);
 });
 test('P2-MEM-CRUD-001: project memory supports scoped create, edit, delete and clear-all', async () => {
@@ -87,6 +88,8 @@ test('P2-MEM-CRUD-003: authenticated routes guard project context and memory CRU
   const contextRoute = worker.slice(contextStart, contextEnd);
   assert.ok(contextRoute.indexOf('if (!user)') < contextRoute.indexOf('codeProjectContextUpdate'));
   assert.ok(contextRoute.indexOf('if (!codeRepoOk(env, repo))') < contextRoute.indexOf('codeProjectContextUpdate'));
+  assert.ok(contextRoute.includes('codeProjectContextUpdate(env, user, repo, body)'));
+  assert.ok(contextRoute.includes('codeProjectContextClear(env, user, repo)'));
   const memoryStart = worker.indexOf('path === "/api/code/memory"'), memoryEnd = worker.indexOf('path === "/api/code" && request.method === "POST"', memoryStart);
   const memoryRoute = worker.slice(memoryStart, memoryEnd);
   assert.ok(memoryRoute.indexOf('if (!user)') < memoryRoute.indexOf('codeMemoryManage'));
