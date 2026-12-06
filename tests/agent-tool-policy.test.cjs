@@ -136,17 +136,18 @@ test('TOOL-POLICY-010: pending approval is bound to the same user, chat, task, c
   const start=worker.indexOf('function fsExplicitApprovalText('),end=worker.indexOf('function fsToolPolicyCheck(',start);
   assert.ok(start>=0&&end>start);
   const sandbox={FS_PEND_TTL:300000,Date,String,Set,TextEncoder,crypto:require('node:crypto').webcrypto};
-  vm.runInNewContext(worker.slice(start,end)+'\nglobalThis.restore=fsPendingApprovalRestore;globalThis.matches=fsPendingApprovalMatches;',sandbox);
+  vm.runInNewContext(worker.slice(start,end)+'\\nglobalThis.restore=fsPendingApprovalRestore;globalThis.matches=fsPendingApprovalMatches;globalThis.fingerprint=fsToolArgsFingerprint;',sandbox);
+  const tool={name:'delete_record'};
   const pending={tool:'delete_record',args:{record_id:'x'},at:Date.now(),actor_user_id:'user-1',chat_id:'chat-1',
     task_id:'task-1',correlation_id:'a'.repeat(32),agent_run_id:'b'.repeat(32),agent_id:'web_chat_agent',
-    approval_id:'c'.repeat(32),approval_kind:'dangerous_tool',args_fingerprint:'fp'};
+    approval_id:'c'.repeat(32),approval_kind:'dangerous_tool',args_fingerprint:''};
+  pending.args_fingerprint=await sandbox.fingerprint(tool,pending.args);
   const cx={pend:{...pending},memoryUser:'user-1',chat:'chat-1'};
   assert.equal(sandbox.restore(cx,'确认'),true);
   assert.equal(cx.taskId,'task-1');
   assert.equal(cx.correlationId,'a'.repeat(32));
   assert.equal(cx.agentRunId,'b'.repeat(32));
   assert.equal(cx.userConfirmedPending,true);
-  const tool={name:'delete_record'};
   assert.equal(await sandbox.matches(cx,pending,tool),true);
   const wrongTask={...cx,taskId:'task-other'};
   assert.equal(await sandbox.matches(wrongTask,pending,tool),false);
