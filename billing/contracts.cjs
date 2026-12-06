@@ -4,7 +4,7 @@ const VERIFIED_EVENT = Symbol('verified-payment-event');
 
 const PAYMENT_CHANNELS = Object.freeze({
   card: Object.freeze({ phase: 'initial', orderCurrency: 'USD', assets: [] }),
-  crypto: Object.freeze({ phase: 'initial', orderCurrency: 'USD', assets: ['USDT', 'BTC'] }),
+  crypto: Object.freeze({ phase: 'later', orderCurrency: 'USD', assets: ['USDT', 'USDC'] }),
   alipay: Object.freeze({ phase: 'later', orderCurrency: 'CNY', assets: [] }),
   wechat_pay: Object.freeze({ phase: 'later', orderCurrency: 'CNY', assets: [] })
 });
@@ -50,6 +50,9 @@ function normalizeOrder(input, now = new Date().toISOString()) {
   if (typeof amountMinor !== 'number' || !Number.isSafeInteger(amountMinor) || amountMinor <= 0) fail('BILLING_INVALID_AMOUNT', 'amountMinor must be a positive safe integer');
   const purchaseType = input.purchaseType || 'one_time';
   if (!['one_time', 'subscription'].includes(purchaseType)) fail('BILLING_INVALID_PURCHASE_TYPE', 'Unsupported purchase type');
+  if (purchaseType === 'subscription' && channelFamily !== 'card') {
+    fail('BILLING_RECURRING_NOT_SUPPORTED_FOR_CHANNEL', 'This payment channel supports one-time purchases only');
+  }
   return Object.freeze({
     orderId: requiredString(input.orderId, 'BILLING_INVALID_ORDER_ID', 'orderId', 120),
     userId: requiredString(input.userId, 'BILLING_INVALID_CUSTOMER', 'userId', 160),
