@@ -4289,7 +4289,7 @@ async function providerAccountRecordChatSuccess(env,user,id,input={}) {
   const correlation_id=String(input.correlation_id||"").trim().toLowerCase(),agent_run_id=String(input.agent_run_id||"").trim().toLowerCase();
   if(!task_id||!agent_id||!model)return{ok:false,status:400,code:"CHAT_CAPABILITY_CONTEXT_INVALID"};
   if((correlation_id&&!/^[a-f0-9]{32}$/.test(correlation_id))||(agent_run_id&&!/^[a-f0-9]{32}$/.test(agent_run_id)))return{ok:false,status:400,code:"CHAT_EXECUTION_CONTEXT_INVALID"};
-  const capabilityScope=input.resource_scope?providerExecutionScopeNormalize(env,input.project_id,{...input.resource_scope,verified:true}):{};
+  const capabilityScope=input.resource_scope?await providerExecutionScopeResolve(env,user,task_id,input.project_id,input.resource_scope):{};
   if(input.resource_scope&&!capabilityScope)return{ok:false,status:403,code:"EXECUTION_RESOURCE_SCOPE_INVALID"};
   const capabilities=[...new Set([...(record.verified_capabilities||[]),"chat:completions"])];
   const allowedOperations=[...new Set([...(record.auth_grant.allowed_operations||[]),"chat:completions"])];
@@ -4417,7 +4417,7 @@ async function providerAccountChat(env,user,id,input){
   const agent_run_id=input.agent_run_id==null?crypto.randomUUID().replace(/-/g,""):String(input.agent_run_id).trim().toLowerCase();
   if(!/^[a-f0-9]{32}$/.test(correlation_id)||!/^[a-f0-9]{32}$/.test(agent_run_id))return{ok:false,status:400,code:"MODEL_EXECUTION_CONTEXT_INVALID"};
   const hasScopeClaim=input.project_id!=null||input.resource_scope!=null;
-  const executionScopeFields=hasScopeClaim?providerExecutionScopeNormalize(env,input.project_id,input.resource_scope):{};
+  const executionScopeFields=hasScopeClaim?await providerExecutionScopeResolve(env,user,task_id,input.project_id,input.resource_scope):{};
   if(hasScopeClaim&&!executionScopeFields)return{ok:false,status:403,code:"EXECUTION_RESOURCE_SCOPE_INVALID"};
   if(!Array.isArray(loaded.account.verified_models)||!loaded.account.verified_models.includes(model))return{ok:false,status:403,code:"MODEL_NOT_VERIFIED"};
   let messages;try{messages=providerNormalizeMessages(input.messages);}catch(e){return{ok:false,status:400,code:e.message};}
@@ -4450,13 +4450,19 @@ async function providerAccountChat(env,user,id,input){
     if(input.allow_fallback===true){for(const fallbackId of fallbackIds){if(!PROVIDER_ACCOUNT_ID_RE.test(String(fallbackId))||fallbackId===id)continue;const fallback=await providerAccountChat(env,user,String(fallbackId),{...input,allow_fallback:false,fallback_account_ids:[]});if(fallback.ok){await providerAuditAppend(env,user,{event_type:"model_call.fallback",task_id,agent_id,correlation_id,agent_run_id,...executionScopeFields,from_account_id:id,to_account_id:String(fallbackId),provider:fallback.provider,model:fallback.model});return{...fallback,fallback_from_account_id:id};}}}
     return{ok:false,status:e.lifecycleStatus||502,code:String(e.message||"MODEL_CALL_FAILED").slice(0,80),correlation_id,agent_run_id};}
 }
-function providerExecutionScopeNormalize(env,projectId,scope){
-  if(!scope||typeof scope!=="object"||Array.isArray(scope)||scope.verified!==true)return null;
+async function providerExecutionScopeResolve(env,user,taskId,projectId,scope){
+  if(!scope||typeof scope!=="object"||Array.isArray(scope))return null;
+  const allowedKeys=new Set(["version","verified","repo","ref","base_ref","allowed_paths"]);
+  if(Object.keys(scope).some(key=>!allowedKeys.has(key))||(scope.version!=null&&Number(scope.version)!==1))return null;
   const repo=String(scope.repo||"").trim(),project=String(projectId||"").trim(),ref=codeVerifyRef(scope.ref||scope.base_ref||"");
   const raw=Array.isArray(scope.allowed_paths)?scope.allowed_paths:[];
   if(!repo||repo.toLowerCase()!==project.toLowerCase()||!codeRepoOk(env,repo)||!ref||!raw.length||raw.length>100)return null;
   const allowed_paths=[...new Set(raw.map(path=>String(path||"").trim()))].sort();
   if(allowed_paths.length!==raw.length||allowed_paths.some(path=>!codePathOk(path)||codePathProtected(path)))return null;
+  const task=await codeTaskLoad(env,user,repo,taskId).catch(()=>null);
+  const manifest=task&&codeTaskManifestNormalize(task.task_manifest);
+  if(!task||String(task.owner_user||"")!==String(user||"")||String(task.repo||"").toLowerCase()!==repo.toLowerCase()||
+    !manifest||manifest.base_ref!==ref||JSON.stringify(manifest.allowed_paths)!==JSON.stringify(allowed_paths))return null;
   return{project_id:repo.toLowerCase(),resource_scope:{version:1,repo:repo.toLowerCase(),ref,allowed_paths}};
 }
 async function providerAuditList(env,user,limit=100){
