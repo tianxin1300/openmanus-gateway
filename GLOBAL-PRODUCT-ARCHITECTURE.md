@@ -169,3 +169,58 @@ USD is the global default public reference currency and the initial launch order
 Reserve a provider-neutral Crypto Payment Adapter as the priority-2 payment capability in the first-launch architecture within Billing & Entitlements. The adapter slot and contract must exist from launch; live checkout activation remains separately gated. It must not bypass the shared order and entitlement lifecycle. Before any production integration, define and test supported asset/network allowlists, quote currency and expiry, exchange-rate source and volatility handling, payment-address/invoice binding, confirmation/finality policy, underpayment/overpayment/expiry handling, idempotent event processing, replay protection, refund/charge-dispute policy where applicable, reconciliation, sanctions/AML and jurisdictional compliance responsibilities, and provider custody/security boundaries. Never request or store users' seed phrases or private keys. Prefer a regulated payment processor or a narrowly scoped non-custodial integration only after an explicit vendor/jurisdiction decision. Cryptocurrency receipts must remain separate from BYOA provider credentials and model-usage charges.
 
 USDT and BTC capability is reserved from the first launch architecture, but no chain/network allowlist, crypto provider, wallet/custody model, accounting treatment, or live checkout integration has been selected or accepted. Coinbase Commerce and NOWPayments are candidate adapters only. Initial product orders are USD-denominated; crypto payment quotes must bind to those orders. No real funds movement is authorized.
+
+
+## 8. Universal Agent Engine and scenario-based Agent products (user-confirmed 2026-12-06)
+
+### Product definition
+
+OpenManus Gateway is not a single-purpose business Agent. It is a **globally reusable Agent orchestration engine** that powers multiple commercial, domain-specific, and user-defined Agents. The shared AgentOS / Universal Agent Engine is the product's core platform capability; scenario Agents are composable products or packages running on that engine.
+
+The Total Agent is the orchestration and governance authority for a task. It interprets the user's goal, builds a bounded plan, selects and coordinates specialist Agents, routes work to authorized model providers and tools, validates outputs, handles failures and handoffs, and produces traceable deliverables. "Total Agent as the master gate" means that agent selection, context access, tool execution, side effects, and delivery remain subject to explicit identity, authorization, scope, policy, and approval checks. It does not mean an unrestricted super-agent.
+
+### Shared engine versus scenario Agent
+
+Keep the following concerns in the reusable engine rather than duplicating them in each business Agent:
+
+- Unified cognitive kernel: context assembly, planning, memory interfaces, reasoning budgets, and task decomposition.
+- Agent runtime and lifecycle: identity, capabilities, bounded execution, delegation, handoff, cancellation, timeout, retry, recovery, and independent review.
+- Model/runtime gateway: provider-neutral capability discovery and routing across user-authorized official account connections and user-supplied API-key connections, subject to provider terms and regional availability.
+- Tool Hub: tool registry, typed contracts, server-side authorization, resource scopes, approval binding, secret isolation, and default-deny behavior.
+- Workflow and task engine: durable task state, dependencies, checkpoints, idempotency, concurrency controls, and verifiable completion.
+- Trust and governance: actor and authorization context, policy decisions, audit lineage, provenance, redaction, and evidence queries.
+- Localization and regional policy: language, time zone, data residency/transfer constraints, provider availability, and jurisdiction-specific capability controls.
+- Billing and entitlements: product subscription and Agent/package entitlements remain separate from BYOA model-provider usage charges.
+
+A **Scenario Agent** is a versioned, declarative package composed from:
+1. role, target users, domain boundaries, and task catalogue;
+2. domain knowledge and retrieval/source policy;
+3. task templates, workflow graphs, and completion criteria;
+4. specialist Agent roles and delegation/handoff rules;
+5. required model capabilities and allowed provider classes (not hard-coded vendor credentials);
+6. tool capability declarations and least-privilege resource scopes;
+7. risk classification, human approval points, and prohibited actions;
+8. localization, region availability, privacy/retention, and compliance policy references;
+9. package version, compatibility requirements, evaluation suite, and release metadata.
+
+Scenario packages configure and extend the engine; they cannot override platform identity, authorization, tenant isolation, secret handling, audit, safety, or final side-effect validation. Missing or invalid package policy must fail closed.
+
+### Commercial and ecosystem model
+
+The platform may provide first-party scenario Agents and, in a later phase, a third-party Agent catalogue/marketplace and Agent Builder. Examples include software engineering, enterprise operations, cross-border commerce, personal productivity, finance operations, and healthcare information workflows. These are product directions, not claims that those Agents already exist or are clinically/financially certified.
+
+The same scenario package may run for users in different countries only where its providers, tools, data flows, and activities are legally and contractually available. The engine is globally reusable; provider access, localization, data transfer, regulated activities, and payment methods remain region-aware and policy-gated. Do not promise universal service availability.
+
+The commercial boundary remains BYOA: users connect their own authorized provider accounts or API keys. The platform may charge for orchestration, runtime, workbench, and scenario-Agent entitlements; it must not pool, resell, or silently absorb users' model-provider usage charges.
+
+### Domain applications and high-risk scenarios
+
+A vertical application (for example, a healthcare companion) may reuse the engine's architecture and compatible runtime components without becoming a Workbench project or sharing its identity, deployment, data store, secrets, or authorization boundary by default. Cross-product integration requires an explicit, separately reviewed interface and user consent.
+
+High-impact domains must supply domain-specific controls in addition to the common engine controls. In healthcare, Agents may organize records, explain source-backed information, prepare visit summaries, and identify missing or conflicting data; they must not turn model consensus into a diagnosis, prescription, or treatment decision. Clinical decisions remain with qualified clinicians, with appropriate human confirmation and escalation.
+
+### Implementation status and acceptance
+
+**Status: PRODUCT DIRECTION CONFIRMED / IMPLEMENTATION NOT YET MAPPED OR ACCEPTED.** This section is an architectural decision, not evidence that a universal runtime, package manifest, Agent marketplace, or scenario Agent has been implemented.
+
+The existing architecture-verified gap register (PR #667) remains the single crosswalk for mapping this direction to current code and existing P0–P7, AG-01–AG-10, AgentOS UCK, UEAP, Workbench, and security acceptance ledgers. Do not create a duplicate matrix or reduce any existing acceptance denominator. Add implementation references, positive and negative tests, policy-bypass tests, exact-SHA evidence, and gate-level status to that existing register after inspecting current main and relevant PR branches.
