@@ -191,6 +191,16 @@ test('test-project gates artifact upload and generated PR content on the canary 
 });
 
 
+test('test-project skips external L3/L4 work when fast validation fails', () => {
+  const testProject = fs.readFileSync(
+    path.join(__dirname, '..', '.github', 'workflows', 'test-project.yml'),
+    'utf8'
+  );
+  assert.match(testProject, /l3-e2e:[\\s\\S]*?needs: fast-validation[\\s\\S]*?if: \\$\\{\\{ needs\\.fast-validation\\.result == 'success' && needs\\.fast-validation\\.outputs\\.l3_required/);
+  assert.match(testProject, /l4-device-matrix:[\\s\\S]*?needs: fast-validation[\\s\\S]*?if: \\$\\{\\{ needs\\.fast-validation\\.result == 'success' && needs\\.fast-validation\\.outputs\\.l4_required/);
+  assert.doesNotMatch(testProject, /if: \\$\\{\\{ always\\(\\) && needs\\.fast-validation\\.outputs\\.l[34]_required/);
+});
+
 test('both Cloudflare E2E workflows wait/retry transient secret registration and avoid a redundant deploy', () => {
   const autoDebugWorkflow = fs.readFileSync(
     path.join(__dirname, '..', '.github', 'workflows', 'code-auto-debug-cloudflare-e2e.yml'),
