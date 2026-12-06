@@ -236,7 +236,10 @@ export class LocalRuntimeTaskDO {
       const tasks = await this.state.storage.list({ prefix: 'task:' });
       for (const [key, task] of tasks) {
         if (task.status === 'pending' || task.status === 'leased') {
-          await this.state.storage.put(key, { ...task, status: 'cancelled', lease_token: null, cancelled_at: new Date().toISOString() });
+          await this.state.storage.put(key, { ...task, status: 'cancelled', lease_token: null, lease_expires_at: null, cancelled_at: new Date().toISOString() });
+          await this.appendEvent('local_runtime.task_cancelled', {
+            actor: 'owner', task_id: task.task_id, account_id: task.account_id, code: 'LOCAL_RUNTIME_REVOKED'
+          });
         }
       }
       const event_id = await this.appendEvent('local_runtime.revoked', { actor: 'owner' });
@@ -322,11 +325,17 @@ export class LocalRuntimeTaskDO {
         }
         if (task.status === 'leased' && task.lease_expires_at <= now) {
           await this.state.storage.put(key, { ...task, status: 'pending', lease_token: null, lease_expires_at: null });
+          await this.appendEvent('local_runtime.task_lease_expired', {
+            actor: 'runtime', task_id: task.task_id, account_id: task.account_id
+          });
           task.status = 'pending';
         }
         if (task.status !== 'pending' || task.runtime_id !== runtime.runtime_id) continue;
         if (task.consent_expires_at <= now) {
           await this.state.storage.put(key, { ...task, status: 'expired', error_code: 'LOCAL_CONSENT_EXPIRED' });
+          await this.appendEvent('local_runtime.task_expired', {
+            actor: 'runtime', task_id: task.task_id, account_id: task.account_id, code: 'LOCAL_CONSENT_EXPIRED'
+          });
           continue;
         }
         const lease_token = b64url(crypto.getRandomValues(new Uint8Array(24)));
