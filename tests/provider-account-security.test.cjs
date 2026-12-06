@@ -1462,6 +1462,6 @@ test('PACC-G0-065: unverified project/resource claims fail closed and Workbench 
   assert.ok(codeStart>=0&&manifestSaved>codeStart&&taskReload>manifestSaved&&scopeAttach>taskReload&&firstModelCall>scopeAttach,
     'Workbench must reload the owner-scoped task manifest before attaching its resource scope to Provider calls');
   assert.match(worker,/resource_scope: providerContext\.resourceScope/);
-  assert.match(worker,/const executionScopeFields=hasScopeClaim\?providerExecutionScopeNormalize/);
+  assert.match(worker,/const executionScopeFields=hasScopeClaim\?await providerExecutionScopeResolve/);
   assert.match(worker,/\.\.\.executionScopeFields/);
 });
