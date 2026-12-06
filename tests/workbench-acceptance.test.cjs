@@ -508,7 +508,7 @@ test('ACCEPTANCE PERMISSION-01: unauthorized identities cannot create, save, rev
     codeDeleteBranch: async () => ({ ok: true }), codeGitRefUrl: (r, ref) => 'https://api.github.com/repos/' + r + '/git/ref/' + ref,
     codeVerifyRef: x => x, codePathOk: () => true
   });
-  const mergeEnv = { KV: { get: async () => ({ project: 'p', repo, branch: 'code/p', baseBranch: 'main', baseCommit: 'base' }), delete: async () => {} } };
+  const mergeEnv = { KV: { get: async () => ({ status: 'active', project: 'p', repo, branch: 'code/p', baseBranch: 'main', baseCommit: 'base' }), delete: async () => {} } };
   const merged = await authorizedMerge(mergeEnv, 'owner', { repo, branch: 'code/p' });
   assert.equal(merged.ok, true);
   assert.equal(history[0].actor, 'owner', 'merge history records the authenticated actor');
@@ -572,7 +572,7 @@ test('ACCEPTANCE MULTI-REVIEW-01: mixed file review keeps accepted files and rej
     'new-name.js': { base: null, branch: 'renamed-content' },
     'deleted.js': { base: 'must-stay', branch: null }
   };
-  const record = { repo, branch: 'code/mixed', baseBranch: 'main', baseCommit: 'base', project: 'mixed', task_id: 'task-mixed-review-01' };
+  const record = { status: 'active', repo, branch: 'code/mixed', baseBranch: 'main', baseCommit: 'base', project: 'mixed', task_id: 'task-mixed-review-01' };
   const kv = { async get() { return record; }, async put(_k, value) { Object.assign(record, JSON.parse(value)); }, async delete() {} };
   const deletedPaths = [], restored = [];
   const reject = runFunction(sourceOf('async function codeWorkbenchBranchRejectFileUnlocked(', 'async function codeWorkbenchBranchPreview('), 'codeWorkbenchBranchRejectFile', {
@@ -1627,7 +1627,7 @@ test('ACCEPTANCE WORKBENCH-CAS-CONFLICT-01: GitHub 422 non-fast-forward is surfa
     codeVerifyRef: x => x,
     codePathOk: () => true
   });
-  const result = await merge({ KV: { get: async () => ({ repo, branch: 'code/p', baseBranch: 'main', baseCommit: 'a'.repeat(40), project: 'p' }) } }, 'actor', { repo, branch: 'code/p' });
+  const result = await merge({ KV: { get: async () => ({ status: 'active', repo, branch: 'code/p', baseBranch: 'main', baseCommit: 'a'.repeat(40), project: 'p' }) } }, 'actor', { repo, branch: 'code/p' });
   assert.equal(result.ok, false);
   assert.equal(result.conflict, true);
   assert.match(result.msg, /Update is not a fast forward/);
@@ -1955,7 +1955,7 @@ test('ACCEPTANCE MERGE-PROTECTED-RENAME-01: renaming a protected source file to 
     }
   });
   const result = await merge({
-    KV: { get: async () => ({ repo: 'tianxin1300/openmanus-gateway', branch: 'code/task', baseBranch: 'main', baseCommit: 'base-sha', project: 'project' }) }
+    KV: { get: async () => ({ status: 'active', repo: 'tianxin1300/openmanus-gateway', branch: 'code/task', baseBranch: 'main', baseCommit: 'base-sha', project: 'project' }) }
   }, 'owner', { repo: 'tianxin1300/openmanus-gateway', branch: 'code/task' });
   assert.equal(result.ok, false);
   assert.equal(result.status, 403);

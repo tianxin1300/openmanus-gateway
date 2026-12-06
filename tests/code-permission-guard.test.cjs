@@ -642,6 +642,7 @@ test('P2-PERM-021: merge refuses checkpoint-failed or unknown branch states befo
   const merge = load(source, 'codeWorkbenchBranchMergeUnlocked', {
     codeRepoOk: () => true,
     codePushGuard: () => '',
+    codeWorkbenchBranchKey: () => 'branch-key',
     codeTaskMatches: (stored, supplied) => stored === supplied,
     codeTaskId: value => String(value || ''),
     codeTaskLoad: async () => { taskLoads++; return null; },
