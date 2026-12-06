@@ -5,7 +5,7 @@
 
 ## Cloudflare Actions 权限：**已授权**
 
-> 本文第 2 节与第 10 节是 2026-12-03 当前状态权威快照；其余设计与阶段记录保留历史语境，旧入口状态不得覆盖当前快照。
+> 本文第 2 节与第 10 节是 2026-12-03 的历史代码/状态快照，不是当前架构或验收状态。当前产品定义以 GLOBAL-PRODUCT-ARCHITECTURE.md 为准；本文只拥有单个 Agent 的认知内核设计，当前代码状态必须重新核对 main 和精确 SHA。
 
 > # **仓库已授权 GitHub Actions 使用 Cloudflare API Token 与 Account ID Secrets，且 Cloudflare 构建权限已授权。** 凭据位于 GitHub → Settings → Secrets and variables → Actions，由指定工作流按步骤注入；Token 明文不得进入源码或日志。工作流位置、用途和作用范围统一见 [CLOUDFLARE-ACTIONS-AUTHORIZATION.md](./CLOUDFLARE-ACTIONS-AUTHORIZATION.md)。
 
