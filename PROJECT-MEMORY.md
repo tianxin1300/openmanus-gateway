@@ -5,7 +5,7 @@
 - Only current roadmap: [AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md), P0–P7. Legacy P0.5/P0–P5 route paragraphs below are historical and superseded.
 - Architecture-to-code crosswalk: [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md).
 - Acceptance evidence: [ACCEPTANCE.md](./ACCEPTANCE.md); preserve all independent acceptance denominators.
-- Product layers: Universal Agent Engine / Total Agent; Scenario Agents; P7 Agent Developer Ecosystem / Agent Store. Scenario Agents are P1 workloads; third-party publishing/distribution is P7.
+- Product layers: (1) Universal Agent Engine / Total Agent — one product; the Total Agent is its single root orchestration Agent and master gate; (2) Scenario Agents, coordinated as P1 workloads; (3) P7 Agent Developer Ecosystem / Agent Store for third-party publishing/distribution.
 - Total Agent is local-first by default; BYOA official account authorization and user API keys are parallel modes. AgentOS is a single-Agent cognitive kernel, not the team orchestrator.
 - Payment direction: Lemon Squeezy priority 1 card/USD; crypto USDT/BTC priority 2 with capability reserved from initial architecture and live activation separately gated; Paddle/Stripe optional alternatives; Alipay/WeChat later regional CNY channels. No live payments or creator payouts are authorized or implied.
 
