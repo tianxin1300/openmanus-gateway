@@ -686,6 +686,20 @@ The following are GitHub compare results for the current branch refs; `ahead/beh
 
 These results strengthen the disposition above: do not use PR ancestry as a proxy for dependency correctness, and do not merge broad stale branches simply because GitHub reports mergeable.
 
+### 13.2.2 Local vault and runtime source review — static findings, not acceptance
+
+A direct source/test comparison was performed for #953, #951 and #952 to avoid selecting a vault solely from branch age or test count.
+
+| Candidate | Source-level strengths | Unresolved review items |
+|---|---|---|
+| #953 — provider-local-runtime/vault.cjs | Passphrase-derived scrypt key; AES-256-GCM authenticated document; strict credential/auth-mode allowlists; metadata-only list; POSIX 0700/0600; directory realpath check; file open with O_NOFOLLOW and fstat inode/device comparison; atomic same-directory write and fsync; rollback of in-memory mutation on persistence failure. | One encrypted document is keyed by local credential ID rather than an operation-time trusted principal; confirm single-owner process boundary and caller isolation. No explicit inter-process mutation lock was identified in the inspected implementation; concurrent whole-document writers could overwrite each other's updates. Review close/unlock lifecycle and memory-copy behavior. |
+| #951 — runtime/local/provider-token-vault.mjs | Owner is derived through injected trusted resolveOwner(principal); caller-supplied ownerId is rejected; per-owner/provider/grant file ID; AAD binds owner/provider/grant/key version; keyProvider supports key-version selection; put/delete use exclusive per-record lock files; tokens reject browser-cookie/arbitrary fields. | readSafeFile performs lstat followed by readFile(path), without O_NOFOLLOW or post-open inode/device verification, leaving a symlink-swap/TOCTOU hardening gap. Directory validation checks only the final path component and does not canonicalize the full path. In get(), malformed decrypted JSON can throw before the plaintext Buffer is wiped. Lock files have no demonstrated stale-lock recovery after process termination. Add targeted tests/fixes before selecting this as the shared implementation. |
+| #952 — runtime/local-runtime-core.mjs | Requires a trusted authorizationVerifier; checks local execution target, principal/runtime owner equality, user-controlled runtime identity, active user/runtime/provider/auth-mode grant, and user/approved-automation initiator before credential lookup or provider transport. Tests cover cross-user, cloud-target, revoked/mismatched grant and missing credential denial. | This is an orchestration boundary contract, not the verifier, grant store, credential vault, transport or real runtime. Tests stub the verifier/store/transport; they do not prove cryptographic proof validation, persistence, replay resistance, process isolation or real provider invocation. |
+
+**Selection rule:** #953 currently has stronger filesystem race defenses and simpler single-local-user unlock semantics; #951 has a more explicit principal/owner-scoped per-grant storage contract and mutation lock. Neither is accepted as-is. The correct choice depends on the final local-runtime trust model (single OS-user vault versus multi-principal local service). If #951 is selected, first harden safe file opening, directory canonicalization, plaintext zeroization and stale-lock recovery. If #953 is selected, bind credential operations to the authenticated local principal and add safe multi-process mutation semantics. Do not combine both vaults or create a third abstraction before resolving this decision.
+
+These are static code-review findings only. No exploit reproduction or new security regression test was run for these findings in this mapping update; GPA-05/06 and Local Runtime remain OPEN / NOT ACCEPTED.
+
 ### 13.3 Exact-head evidence and status limits
 
 - PR #1270 head `0ed3ff96156fd408f2598f968e1354b36e9ab1ac`, Run `47694996741`: L1 831/831 PASS, L2 NOT_REQUIRED, L3 PASS, L4 SKIPPED. This validates the tested documentation integration head, not every PR mapped above.
