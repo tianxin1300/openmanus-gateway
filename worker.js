@@ -10502,7 +10502,7 @@ function fsToolPolicyCheck(tool, args) {
   return { ok: true };
 }
 const fsIsWrite = (t, a) => typeof t.write === "function" ? !!t.write(a) : !!t.write;
-async function fsAgentExec(cx, tool, args, modelConfirmed) {
+async function fsAgentExec(cx, tool, args) {
   const policy = fsToolPolicyCheck(tool, args);
   if (!policy.ok) return { ok:false,text:"策略拒绝：工具未登记、参数结构无效或包含未声明字段（"+policy.reason+(policy.fields?": "+policy.fields.join(","):"")+"）" };
   args = args && typeof args === "object" ? args : {};
