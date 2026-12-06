@@ -28,7 +28,7 @@ function parseArgs(argv) {
   const command = argv[0];
   if (!COMMANDS.has(command)) throw cliFail('CLI_COMMAND_UNSUPPORTED');
   const result = {
-    command, vaultDir: DEFAULT_VAULT_DIR, accountId: null, model: null,
+    command, vaultDir: DEFAULT_VAULT_DIR, accountId: null, accountIds: [], model: null,
     planUsage: false, gateway: null, deviceLabel: null
   };
   for (let i = 1; i < argv.length; i++) {
@@ -43,7 +43,10 @@ function parseArgs(argv) {
       const value = argv[++i];
       if (!value || value.startsWith('--')) throw cliFail('CLI_FLAG_VALUE_REQUIRED');
       if (arg === '--vault-dir') result.vaultDir = path.resolve(value);
-      if (arg === '--account') result.accountId = value;
+      if (arg === '--account') {
+        if (command === 'pair') result.accountIds.push(value);
+        else result.accountId = value;
+      }
       if (arg === '--model') result.model = value;
       if (arg === '--gateway') result.gateway = value;
       if (arg === '--device-label') result.deviceLabel = value;
@@ -59,6 +62,9 @@ function parseArgs(argv) {
     throw cliFail('CLI_ACCOUNT_AND_MODEL_REQUIRED');
   }
   if (command === 'pair' && !result.gateway) throw cliFail('CLI_GATEWAY_REQUIRED');
+  if (command === 'pair' && !result.accountIds.length) throw cliFail('CLI_ACCOUNT_REQUIRED');
+  if (command === 'pair' && new Set(result.accountIds).size !== result.accountIds.length) throw cliFail('CLI_ACCOUNT_DUPLICATE');
+  if (command !== 'pair' && result.accountIds.length) throw cliFail('CLI_FLAG_NOT_ALLOWED');
   if (command !== 'pair' && (result.gateway || result.deviceLabel)) throw cliFail('CLI_FLAG_NOT_ALLOWED');
   if (command === 'pair' && (result.accountId || result.model || result.planUsage)) throw cliFail('CLI_FLAG_NOT_ALLOWED');
   if (command === 'serve' && (result.accountId || result.model || result.planUsage)) throw cliFail('CLI_FLAG_NOT_ALLOWED');
@@ -139,7 +145,7 @@ function helpText() {
     '  models --account ID [--vault-dir DIR]',
     '  responses --account ID --model SLUG [--vault-dir DIR] < prompt.txt',
     '  logout --account ID [--vault-dir DIR]',
-    '  pair --gateway HTTPS_ORIGIN [--device-label LABEL] [--vault-dir DIR]',
+    '  pair --gateway HTTPS_ORIGIN --account ID [--account ID...] [--device-label LABEL] [--vault-dir DIR]',
     '  serve [--vault-dir DIR]',
     '',
     'The vault passphrase is read interactively without echo and is never accepted in argv or environment variables.',
@@ -170,17 +176,23 @@ async function parseGatewayResponse(response) {
   return payload;
 }
 
-async function pairLocalRuntime({ vault, gateway, pairingCode, deviceLabel = 'Local Runtime', fetchImpl = globalThis.fetch, listModelsImpl = listSiwcModels }) {
+async function pairLocalRuntime({ vault, gateway, pairingCode, accountIds, deviceLabel = 'Local Runtime', fetchImpl = globalThis.fetch, listModelsImpl = listSiwcModels }) {
   const gatewayUrl = normalizeGatewayOrigin(gateway);
   if (typeof pairingCode !== 'string' || !/^[A-Za-z0-9_-]{30,40}$/.test(pairingCode)) throw cliFail('CLI_PAIRING_CODE_INVALID');
   const current = vault.getRuntimeIdentity();
   if (current && current.runtime_id) throw cliFail('CLI_RUNTIME_ALREADY_PAIRED');
+  if (!Array.isArray(accountIds) || !accountIds.length || accountIds.some(id => typeof id !== 'string') ||
+      new Set(accountIds).size !== accountIds.length) throw cliFail('CLI_ACCOUNT_REQUIRED');
   const hostId = await vault.getOrCreateHostId();
   const identity = await vault.getOrCreateRuntimeIdentity();
+  const metadataById = new Map(vault.list().map(account => [account.id, account]));
   const accounts = [];
-  for (const metadata of vault.list()) {
-    if (metadata.provider !== 'openai' || metadata.auth_mode !== 'openai_chatgpt_siwc' ||
-        !SIWC_PLAN_SCOPES.every(scope => (metadata.scopes || []).includes(scope))) continue;
+  for (const accountId of accountIds) {
+    const metadata = metadataById.get(accountId);
+    if (!metadata || metadata.provider !== 'openai' || metadata.auth_mode !== 'openai_chatgpt_siwc' ||
+        !SIWC_PLAN_SCOPES.every(scope => (metadata.scopes || []).includes(scope))) {
+      throw cliFail('CLI_LOCAL_ACCOUNT_NOT_PLAN_USAGE_ELIGIBLE');
+    }
     const credential = vault.get(metadata.id, { allowExpired: true });
     if (!credential || typeof credential.subject !== 'string' || !credential.subject) {
       throw cliFail('CLI_LOCAL_ACCOUNT_IDENTITY_INVALID');
@@ -196,7 +208,6 @@ async function pairLocalRuntime({ vault, gateway, pairingCode, deviceLabel = 'Lo
       models: models.map(model => ({ slug: model.slug, display_name: model.display_name || model.slug }))
     });
   }
-  if (!accounts.length) throw cliFail('CLI_NO_PLAN_USAGE_ACCOUNTS');
   let response;
   try {
     response = await fetchImpl(gatewayUrl + '/api/local-runtime/pair/complete', {
@@ -408,7 +419,7 @@ async function runCli(options = {}) {
     if (args.command === 'pair') {
       const pairingCode = await readSecretImpl('Pairing code: ', stdin, stdout);
       const result = await pairLocalRuntime({
-        vault, gateway: args.gateway, pairingCode, deviceLabel: args.deviceLabel || 'Local Runtime', fetchImpl,
+        vault, gateway: args.gateway, pairingCode, accountIds: args.accountIds, deviceLabel: args.deviceLabel || 'Local Runtime', fetchImpl,
         listModelsImpl: deps.listSiwcModels || listSiwcModels
       });
       stdout.write('Local Runtime paired: ' + result.runtime_id + '\\n');
