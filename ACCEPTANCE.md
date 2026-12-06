@@ -2199,3 +2199,35 @@ Workbench 十项硬约束、Workbench 14/17 项、AgentOS UCK 与 Audit Core 十
 - L4 **ENVIRONMENT_BLOCKED**: prepared Wrangler/Playwright cache missing; no installation attempted; secret-canary scan passed.
 - Implemented partial Local Runtime path: encrypted Ed25519 identity/pending ack, explicit-account `pair`, signed polling `serve`, local SIWC Responses execution, idempotent ack and task expiry/revocation event records.
 - Still OPEN: AgentOS/Model Gateway integration, UEAP task/project/correlation/agent-run binding, server-authoritative approvalRef/fingerprint, unified Audit Core/Evidence Ledger, lease renewal, Workbench pairing UI, process supervision, Vertex ADC, real Preview/account/device acceptance. PR #978 remains Draft; no main merge/deploy.
+
+
+---
+
+## 2026-12-06 — P0–P7 Scenario Agent and third-party ecosystem acceptance mapping
+
+This is an acceptance mapping supplement for the already-approved P0–P7 vision. It does not create P8, replace the architecture verified-gap register, or reduce any existing acceptance denominator. The authoritative crosswalk is ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12.
+
+### Product-layer acceptance boundaries
+
+- **Universal Agent Engine (P0–P6):** the Total Agent must coordinate real tasks across authorized Agents/models/tools, preserve task/project/tenant boundaries, supervise execution, recover from failures and verify delivery. A chat response or model fallback is not a completed orchestration loop.
+- **Scenario Agents:** first-party and third-party packages must declare versioned purpose, schemas, capability requirements, requested scopes, risk, approval points, workflow composition, compatibility and evaluation evidence. Package metadata is not authority.
+- **P7 Developer Ecosystem:** authoring/SDK, schema validation, independent Agent interoperability, publisher provenance/signatures, Registry/discovery, publication, install/update/revoke/takedown and later commercial distribution require separate evidence.
+
+### Mandatory negative and adversarial acceptance
+
+1. Reject malformed, unsigned, forged, revoked or tampered package releases.
+2. Reject package version/dependency substitution and incompatible runtime contracts.
+3. Reject permission escalation, unknown capabilities, stale consent and user-supplied forged account/grant references.
+4. Reject cross-user, cross-tenant, cross-project and cross-task data/resource access.
+5. Reject direct tool/model invocation that bypasses the Total Agent, P5 policy, Tool Hub or Workbench authorization boundary.
+6. Require exact task/project/run binding and authoritative approval for protected side effects; reject replayed, expired or operation-mismatched approvals.
+7. Verify cancellation, timeout, resource/network isolation, uninstall, grant revocation, emergency takedown and rollback.
+8. Verify audit evidence for allow, deny, failure, approval, execution, update and revocation without recording secrets.
+9. Verify independent Agent implementations and real authorized handoff; internal first-party self-calls alone do not prove P7 interoperability.
+10. Verify commercial events, entitlements, refund/revocation and seller payout only when that capability is separately implemented and accepted.
+
+### Commercial assumptions are not acceptance criteria
+
+A 30% platform fee, USD 99/year verification fee, USD 19.90 package price, a claimed subscriber count or revenue projection is not a confirmed product decision or acceptance result. Lemon Squeezy is the priority-1 first-launch SaaS card/USD direction; its support for marketplace seller onboarding or split payouts is not assumed. Creator payout, tax, legal, dispute and provider capabilities require separate acceptance. BYOA model usage billing remains distinct from platform subscription and Agent-package entitlements.
+
+Documentation alignment does not prove implementation. Every accepted item still requires exact source/PR SHA, relevant positive and negative tests, runtime evidence where applicable, and explicit status at the existing gate.
