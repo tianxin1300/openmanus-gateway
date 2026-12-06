@@ -51,3 +51,103 @@ This is an architectural reservation only: USDT and BTC are the requested crypto
 ## Payment abstraction correction — 2026-12-06
 
 The Billing & Entitlements core must expose provider-neutral contracts and must not hard-code Stripe. Reserve four direct-payment channel families: card/USD (Stripe, Lemon Squeezy); crypto (USDT, BTC; Coinbase Commerce and NOWPayments adapter slots); Alipay; and WeChat Pay. Apple App Store and Google Play are separate store-billing adapters. Gumroad is optional. USD remains the default public reference currency; regional methods and settlement currencies are configurable. This is an interface reservation only; no live payment integration, merchant onboarding, credentials, or real funds movement is authorized.
+
+
+---
+
+## GPT handoff — architecture mapping and implementation backlog (2026-12-06)
+
+**Handoff status:** Architecture decisions are synchronized; the complete implementation-to-architecture mapping is NOT DONE. This section is the current execution queue. It must be refreshed against live repository state before each new work session.
+
+### 1. Verified repository / PR snapshot
+
+- Repository: `tianxin1300/openmanus-gateway`.
+- Current documentation workstream: PR [#1080](https://github.com/tianxin1300/openmanus-gateway/pull/1080), branch `docs/global-product-architecture-20261206`.
+- PR #1080 was rechecked at handoff time: **OPEN + DRAFT + UNMERGED**.
+- Exact branch HEAD at the recheck: `77ab5b3d40b1634a779cf6aee8eff4840d533e39`.
+- PR base was reported as `main` at `3cd5adc96314b7090d05c47539213338ee278361`. Recheck current main before further changes; this is a snapshot, not a guarantee that main has not moved.
+- Root `AGENTS.md` was not found at this branch/ref (GitHub contents API returned 404). Do not invent its contents; check whether repository instructions exist at another path or on the refreshed base branch.
+- Core decision documents already synchronized on this branch: `GLOBAL-PRODUCT-ARCHITECTURE.md`, `PRODUCT-VISION.md`, `CORE-CAPABILITY-ARCHITECTURE.md`, `AGENTOS-COGNITIVE-ARCHITECTURE.md`, `PROJECT-MEMORY.md`, `ACCEPTANCE.md`, and this handoff file.
+- Exact-HEAD Actions evidence was found for run `47667271307` on this SHA: L1 unit tests **PASS**; L3 GitHub lifecycle and Workbench merge API E2E **PASS**; L2 affected-module tests **SKIPPED / not required for this docs-only change**; L4 browser/device/isolated-preview matrix **SKIPPED**. This is not full product acceptance, not payment implementation evidence, and not an architecture-mapping result.
+- No merge, production deployment, live payment integration, merchant onboarding, real charge, or funds movement is authorized by this handoff.
+
+### 2. First priority — complete the architecture-to-implementation mapping
+
+Do not start by adding another broad architecture narrative. Produce one evidence-backed capability matrix by inspecting current `main`, all relevant open/frozen/closed PR material, implementation files, tests, and existing acceptance records.
+
+For each capability, record:
+- Target architecture requirement and stable gate / capability ID.
+- Current implementation location (real file paths, exported functions/classes/routes and relevant line ranges).
+- Existing tests and their actual scope.
+- Historical acceptance evidence (PR, full commit SHA, workflow run/job, runtime evidence where applicable).
+- Status using distinct values: `IMPLEMENTED`, `PARTIAL`, `MISSING`, `RISK`, `PLANNED`, or `ACCEPTED`. Do not infer `ACCEPTED` from code presence or a single passing test.
+- Concrete gap, dependency, remediation slice, negative/security test, and acceptance criteria.
+
+Map at least these architecture domains and their cross-cutting dependencies:
+
+1. AI Team Orchestrator — multi-agent task decomposition, delegation, handoff, coordination, independent review, stop/cancel/recovery.
+2. AgentOS / Unified Cognitive Kernel — context assembly, memory, planning, reasoning, model selection, bounded tool use.
+3. Model & Runtime Gateway / BYOA — official provider-account authorization AND user-supplied API-key modes; provider account ownership, lifecycle, scopes, revocation, capability grants, routing, usage boundary.
+4. Workbench / Project Workspace — project admission, `CODE_REPOS` whitelist, task Manifest, repo/ref/path/network scope, task binding, checkpoints, verification, delivery evidence, authorization re-checks and bypass resistance.
+5. Tool Hub — tool registry/capabilities, server-side authorization, resource scopes, approval binding, default-deny, audit and secret redaction.
+6. Workflow Engine — task lifecycle, durable state, idempotency, concurrency, retries, cancellation, recovery, scheduling and event lineage.
+7. Trust & Governance — stable Actor, authorization context, policy decisions, approvals, audit events, correlation IDs, replay resistance and evidence queries.
+8. Knowledge & Observability — local-first memory/project context, provenance, retention, diagnostics, telemetry minimization and traceability.
+9. Identity and account recovery — Email, Google, Apple, provider-neutral identity, account linking, session/device lifecycle.
+10. Billing & Entitlements — product subscription separation from BYOA model-provider usage, provider-neutral orders/events/refunds/entitlements and payment adapters.
+11. Localization and global readiness — English-first UI/errors/API/logs/docs, stable error codes/localization keys, time zones, regional availability and privacy obligations.
+12. Local-first runtime and data custody — local Total Agent, local provider-secret vault, local project/memory defaults, minimal cloud control plane, explicit cloud sync/remote execution consent.
+13. Cross-platform onboarding and distribution — mobile/desktop identity, entitlement restoration, Apple App Store and Google Play store adapters.
+
+The matrix must map existing Workbench 14-item, Workbench hard-constraint, AgentOS UCK, UEAP, security and historical acceptance denominators without renumbering, shrinking, or silently replacing them. Reconcile already-accepted work into a frozen completed inventory so it is not rebuilt. Include relevant PRs regardless of Draft/closed/frozen state; compare current base/head and patches before classifying a feature as absent or duplicated.
+
+### 3. Known unresolved work — do not mark complete
+
+- **Workbench Manifest reverse-authorization / third-item audit:** remains unresolved and was explicitly paused. Prior discussion found test fixtures that do not consistently model real task Manifest constraints and tests that can simulate success without proving the real Worker authorization chain. Resume only after the architecture mapping identifies the exact current code path and acceptance scope. Tests must prove server-side authorization, project/repo/ref/path/network scope, task-to-Manifest binding, default-deny, revalidation at the final side-effect boundary, and resistance to direct-route/provider-gateway/legacy-entry bypasses. Mocked helper success alone is insufficient.
+- **Unified Audit Core / UEAP cross-entry continuity:** documentation describes the target, but code coverage across all entry points, stable actor/authorization context, task/correlation/agent-run IDs, event continuity, queryability and failure/denial/cancel evidence still require code-level mapping and proof. Do not infer system-wide completion from Workbench or one provider adapter.
+- **Global Product Architecture gates GPA-01–GPA-10:** all remain `PLANNED / NOT YET ACCEPTED` until each has implementation references, positive and negative/security tests, exact-SHA evidence, and explicit gate-level review. They do not replace existing acceptance denominators.
+- Do not reopen already frozen work or rerun old failed workflows without first identifying a current, changed target SHA and a specific reason.
+
+### 4. Payment implementation sequence — mandatory order
+
+**Current state:** Architecture and phase decisions only. No payment runtime implementation is claimed.
+
+1. **First: provider-neutral payment contract + Mock Adapter.**
+   - Inspect existing billing/order/subscription/entitlement code before adding abstractions.
+   - Define internal contracts for order/payment intent, checkout session, verified payment event, refund/revocation, subscription change, reconciliation, idempotency and entitlement grant/revoke.
+   - Keep the billing core vendor-neutral; provider-specific metadata must be namespaced and must not leak into shared domain assumptions.
+   - Implement deterministic Mock Adapter(s) and contract tests first. Cover valid success, rejection, malformed/forged event, invalid signature/authenticity result, replay, duplicate delivery/idempotency, out-of-order events, account/order mismatch, amount/currency mismatch, expiry, under/overpayment, refund/revocation, subscription renewal/cancellation/expiry and default-deny entitlement behavior.
+   - No real vendor SDK, credentials, checkout or charge is needed for this phase.
+
+2. **Second: initial launch adapters — Stripe and crypto.**
+   - Stripe is the initial card/USD adapter.
+   - Crypto initial asset families: USDT and BTC. Select a processor only after provider, jurisdiction, custody and security review; Coinbase Commerce and NOWPayments are candidates, not a decision to integrate both.
+   - Orders/public reference pricing remain USD-denominated. Crypto quote records must bind the USD order to exact asset/network amount, quote currency/rate/source/expiry and payment invoice/address; never treat USDT networks as interchangeable.
+   - Before production, cover allowlists, finality/confirmations, under/overpayment, expiry, replay/idempotency, reconciliation, refunds/disputes where applicable, sanctions/AML and custody boundaries. Never request/store seed phrases or private keys.
+   - Vendor-specific live acceptance is a separate later gate and requires explicit authorization.
+
+3. **Third: later regional adapters — Alipay and WeChat Pay.**
+   - Activate only in a later phase for CNY/RMB collection, after regional eligibility/compliance and provider review.
+   - USD remains the global public pricing default; regional presentment/settlement currency is explicit configuration and recorded per transaction.
+   - Do not implement these ahead of the provider-neutral contract and initial adapters.
+
+4. Apple App Store and Google Play are separate store-billing adapters with their own purchase verification and server-notification lifecycles. Gumroad is optional; Lemon Squeezy is a future card alternative. These are not reasons to bypass the shared billing contract.
+
+### 5. Execution order after this handoff
+
+1. Refresh live PR #1080 state, exact head SHA, current main SHA, open PR list, relevant branches and latest Actions runs. Confirm this branch is still based on the expected main and identify conflicts/drift.
+2. Read current project instructions and authoritative docs, including `PROJECT-MEMORY.md`, `ACCEPTANCE.md`, `GLOBAL-PRODUCT-ARCHITECTURE.md`, `CORE-CAPABILITY-ARCHITECTURE.md`, `AGENTOS-COGNITIVE-ARCHITECTURE.md`, `AGENTOS-AUDIT-GOVERNANCE.md`, `DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md`, and relevant module-specific documents.
+3. Build the evidence-backed architecture capability matrix and completed/partial/missing/risk inventory. This is the next required deliverable; do not skip directly to payment adapters.
+4. Reconcile matrix entries against existing acceptance history and all relevant PR patches; freeze already accepted capabilities with exact evidence.
+5. Select one highest-priority, independently implementable real code gap. Implement on an isolated branch; do not change unrelated UI or add unnecessary frameworks/dependencies.
+6. Add targeted positive, negative, authorization, scope, replay, bypass and recovery tests appropriate to that slice. Run available L1/L2 and permitted L3/L4 independently; inspect full failure logs before any retry.
+7. Record exact full SHA, test scope, workflow run/job, skipped/blocked layers and residual risks. Update this handoff and the authoritative acceptance record from evidence.
+8. Continue to the payment contract + Mock Adapter only after confirming the existing billing implementation and documenting the actual gap. Then follow the payment sequence above.
+
+### 6. Hard boundaries
+
+- PR #1080 remains Draft and unmerged unless the product owner explicitly authorizes merge.
+- No production deployment, production configuration change, secret change, real Cloudflare resource mutation, merchant onboarding, live payment, real charge, crypto custody or funds movement without separate explicit authorization.
+- Preserve the existing installation/dependency freeze and Build-disabled policy; do not run installation or Build steps in violation of repository policy.
+- Missing remote credentials or live vendor access may limit only the corresponding external acceptance layer. Continue local contracts, Mock Adapter, static checks and deterministic tests.
+- Distinguish architecture decision, code implementation, commit, test pass, acceptance, merge, deployment and production health. A document update or a passing subset is never whole-project acceptance.
