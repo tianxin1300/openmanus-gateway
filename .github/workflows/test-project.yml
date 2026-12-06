@@ -698,10 +698,22 @@ jobs:
           echo "::add-mask::$SECRET_CANARY"
           printf 'SECRET_CANARY=%s\n' "$SECRET_CANARY" >> "$GITHUB_ENV"
 
+      - name: Require dedicated Cloudflare Pages deployment token
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.fast-validation.outputs.l4_required == 'true' }}
+        env:
+          CLOUDFLARE_PAGES_DEPLOY_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_DEPLOY_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CLOUDFLARE_PAGES_DEPLOY_TOKEN:-}" ]; then
+            echo "::error::Missing CLOUDFLARE_PAGES_DEPLOY_TOKEN with Cloudflare Pages:Edit. Keep CLOUDFLARE_API_TOKEN read-only for diagnostics."
+            exit 78
+          fi
+
       - name: Deploy isolated Cloudflare Pages PR preview
         if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && needs.fast-validation.outputs.l4_required == 'true' }}
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          # Dedicated Pages write token; CLOUDFLARE_API_TOKEN remains read-only for diagnostics.
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_DEPLOY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         working-directory: frontend
         shell: bash
