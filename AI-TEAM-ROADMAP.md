@@ -18,7 +18,7 @@ The product has three connected layers:
 
 1. **Universal Agent Engine / Total Agent** — one product and orchestration system: the Total Agent is its single root Agent and governed control point, coordinating all Scenario Agents.
 2. **Scenario Agents** — first-party and third-party domain packages running as bounded workloads on the shared engine.
-3. **P7 Agent Developer Ecosystem / Agent Store** — standards, SDK/authoring, validation, provenance/signing, Registry/discovery, publishing, distribution and later commercial marketplace surfaces.
+3. **P7 Agent Developer Ecosystem / Agent Store** — standards, SDK/authoring, validation, provenance/signing, Registry/discovery, publishing and distribution. The initial Store release is developer distribution only; paid listings, seller onboarding, commissions, revenue share, split payouts and creator withdrawals are excluded and belong to a later separately accepted commercial phase.
 
 These three product layers are not the eight capability modules and are not the P0–P7 priority sequence. Scenario Agents are P1 workloads; third-party publishing and distribution belong to P7. The Total Agent is a policy-enforcing control point, not an unrestricted super-agent.
 
@@ -33,12 +33,13 @@ These three product layers are not the eight capability modules and are not the 
 | **P4** | Workflow Engine | Durable task graphs, scheduling, dependencies, checkpoints, cancellation, bounded retries, idempotency, recovery and compensation. | State-transition, concurrency, crash/restart, duplicate/replay, cancellation and recovery tests with durable evidence. |
 | **P5** | Trust & Governance | Cross-cutting identity, tenant/resource/task authorization, policy enforcement, approvals, isolation, secret handling, publisher trust, revocation, abuse response and high-risk domain controls. | Real server/runtime enforcement, default-deny, bypass resistance, approval binding, revocation and audit evidence. Governance starts in P0; P5 consolidates the full system capability. |
 | **P6** | Knowledge & Observability | Scoped memory/context, provenance, source-to-result evidence, audit queries, telemetry, evaluation, quality, cost and operational observability. | User/project/tenant isolation, correction/deletion lifecycle, provenance integrity, privacy controls and evidence query tests. |
-| **P7** | Open infrastructure and Agent Developer Ecosystem | Versioned Agent Manifest/Capability contracts, interoperability, SDK/authoring, source import, isolated validation/build, publisher provenance, signing, Registry/discovery, publishing, distribution, updates, revocation and later Agent Store commerce. | At least two independently implemented Agents/runtimes interoperate through published contracts; package supply-chain, signature, install/run authorization, lifecycle and abuse/takedown gates pass. Public marketplace rollout follows accepted P0–P6 governance foundations. |
+| **P7** | Open infrastructure and Agent Developer Ecosystem | Versioned Agent Manifest/Capability contracts shared by first- and third-party Agents; interoperability, SDK/authoring, source import, isolated validation/build, publisher provenance, signing, Registry/discovery, publishing, developer distribution, installation, updates and revocation. Initial Store launch is non-commercial developer distribution only. | At least two independently implemented Agents/runtimes interoperate through the shared published contracts; package supply-chain, signature, install/run authorization, lifecycle and abuse/takedown gates pass. Seller onboarding, paid listings, commissions, split payouts and creator withdrawals are explicitly out of initial scope and require a later independent commercial acceptance. |
 
 ## 3. Cross-cutting architecture rules
 
 - **Local-first:** the user's local Total Agent owns default planning/orchestration and task execution. Cloud services are a minimal, purpose-bound control plane; remote execution or cloud copies of user content require explicit authorization.
 - **BYOA dual mode:** supported official provider account authorization and user-supplied API keys are parallel connection modes. Neither implies the other. Provider-specific OAuth, consumer subscriptions, developer APIs, CLI entitlements and local runtimes must remain distinct.
+- **One Manifest governance contract:** first-party and third-party Scenario Agents use the same versioned Manifest/Capability schema, validation and invocation contract. The Manifest declares requested capabilities; it never grants them. Server/runtime re-checks user/tenant identity, ProviderAccount/AuthGrant or API-key ownership, project/task/resource scope, current policy, approval and revocation at execution; first-party Agents have no implicit privilege.
 - **No credential or permission inheritance:** a Scenario Agent Manifest declares requested capabilities; it does not grant them. The server/runtime re-checks the user's identity, provider grant/API-key ownership, project/task/resource scope, policy and approvals at execution.
 - **Security from P0:** default-deny, least privilege, secret isolation, audit, stop conditions, bounded retries and independent verification are mandatory in every phase, not deferred until P5.
 - **Tool Hub ≠ Agent Store:** P3 supplies tools to the engine; P7 distributes versioned Agent packages/workloads.
@@ -52,6 +53,8 @@ These three product layers are not the eight capability modules and are not the 
 P0 is the foundation and must be reconciled continuously. P1–P6 close the reusable execution and governance loop. P7 is the final open ecosystem destination; P7 contracts and interoperability work may proceed incrementally where a real integration requires them, but broad third-party runtime and public Agent Store commerce depend on the relevant P0–P6 controls.
 
 The sequence is not a waterfall that blocks all parallel work. Independent architecture, contract, local implementation and mock testing may proceed where dependencies are explicit. A missing remote provider, cloud binding or heavyweight test environment blocks only the evidence layer that requires it; it does not stop independent engineering work.
+
+For P7, the initial Agent Store launch is limited to developer-facing authoring, validation, provenance/signing, Registry/discovery, publishing and package distribution. No commercial seller marketplace or payout capability is implied by a successful distribution release.
 
 ## 5. Acceptance and status discipline
 
