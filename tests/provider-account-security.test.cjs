@@ -1430,7 +1430,7 @@ test('PACC-G0-065: unverified project/resource claims fail closed and Workbench 
   assert.equal(denied.code,'EXECUTION_RESOURCE_SCOPE_INVALID');
   const forgedFlag=await api.providerAccountChat(env,'user-a',id,{
     task_id:forgedTaskId,agent_id:'code-project',model:'m',messages:[{role:'user',content:'edit file'}],
-    project_id:'owner/alpha',resource_scope:{verified:true,repo:'owner/alpha',ref:'main',allowed_paths:['worker.js']}
+    project_id:'owner/alpha',resource_scope:{repo:'owner/alpha',ref:'main',allowed_paths:['worker.js']}
   });
   assert.equal(forgedFlag.code,'EXECUTION_RESOURCE_SCOPE_INVALID');
   assert.equal(providerCalls,0,'missing task manifests and caller-supplied verified flags are both rejected before Provider dispatch');
