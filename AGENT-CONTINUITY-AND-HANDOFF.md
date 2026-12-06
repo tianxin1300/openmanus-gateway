@@ -339,3 +339,13 @@ This section is the current status authority. Earlier statements in this file th
 - #399 exact tested head `61126b7b530fa89fbb06bf0a30311878198fb1c4`; Run [47703888620](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47703888620): L1 1040/1040 PASS, L2 not selected, L3/L4 SKIPPED.
 - TSP-070 exercises actual POST `/api/code/verify` Worker.fetch: configured task KV read failure on a valid owner/task-bound non-main branch returns 503 before runner lock or GitHub dispatch (zero GitHub calls, zero KV writes). Missing KV/non-main denial remains covered by TSP-032/033/064/065 at the real codeWorkflowContext boundary because user authentication itself requires KV token lookup.
 - Current actual Worker.fetch task-policy coverage is still only branch-current and verify. All other branch, pending/confirm, recovery, preview, merge, deploy/both and provider-adapter routes remain in the route × principal × resource × failure/bypass audit denominator. Workbench item 3 stays OPEN.
+
+## 2026-12-07 Provider branch code-level crosswalk refresh
+
+- Updated §14.2 PA-01..PA-06 in `ARCHITECTURE-VERIFIED-GAP-REGISTER.md` from static source inspection, not PR-description assumptions.
+- #721 `worker.js` contains 9 identified business call sites for `providerAccountRouteContext` (probe, Cron execution/config update, file AI, translation, chat, code completion, code assistant, OpenAI-compatible/Dify); Feishu/image/audio use separate `providerServiceBindingLoad` paths. The helper resolves Bearer identity via `userFromReq`, requires body account ID and loads only owner-scoped verified/active/unexpired grants. This is entrypoint mapping only; full HTTP negative/bypass matrix remains OPEN.
+- Provider capability writeback is routed through `PROVIDER_ACCOUNT_MUTATIONS`; `providerAccountRecordChatSuccess` reloads the account, validates a recent policy-decision record and execution scope, then writes capability/audit state. Concurrent model-success vs revoke/rotate and audit rollback failure remain unproven.
+- #952's authorization verifier, grant store, credential store and transport are injected interfaces; its isolated 7-case harness is not repository L1/build evidence.
+- #951 and #953 remain alternative vault implementations, not a merge candidate pair. #953 has stronger filesystem race defenses; #951 has stronger owner/provider/grant record isolation and per-record lock. Trust model decision and exploit tests remain outstanding.
+- #978's OAuth/CLI/bridge feature set is broad and stacked on #953; its cited complete L1-L4 run targets old SHA `147c042...`, not current PR head. Do not treat it as current-head acceptance.
+- No PR merged, no production deployment or Cloudflare resource mutation.
