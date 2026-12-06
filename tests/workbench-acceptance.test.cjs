@@ -320,11 +320,12 @@ test('ACCEPTANCE WORKBENCH-PREVIEW-SCOPE-01: Workbench only exposes this reposit
 });
 
 
-test('ACCEPTANCE PLAYWRIGHT-DEPS-01: browser runtime libraries are fail-closed verified and launch smoke coverage is retained', () => {
+test('ACCEPTANCE PLAYWRIGHT-DEPS-01: pinned Playwright container supplies browser libraries and launch smoke coverage is retained', () => {
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/test-project.yml'), 'utf8');
   const action = fs.readFileSync(path.join(root, '.github/actions/installation-cache/action.yml'), 'utf8');
-  // Consumer workflow restores prepared browsers and must not install OS dependencies.
-  assert.ok(workflow.includes('uses: ./.github/actions/installation-cache'));
+  // L4 uses the version-matched official image: browser binaries and OS libraries travel together.
+  assert.ok(workflow.includes('image: mcr.microsoft.com/playwright:v1.56.1-noble'));
+  assert.ok(workflow.includes('PLAYWRIGHT_BROWSERS_PATH: /ms-playwright'));
   assert.doesNotMatch(workflow, /playwright install-deps/);
   assert.doesNotMatch(workflow, /npx playwright install/);
   // The shared action verifies runner image libraries and blocks (exit 78) instead of installing.
@@ -332,9 +333,9 @@ test('ACCEPTANCE PLAYWRIGHT-DEPS-01: browser runtime libraries are fail-closed v
   assert.match(action, /ENVIRONMENT_BLOCKED: runner image lacks browser libraries/);
   assert.match(action, /\[ "\$missing" -eq 0 \] \|\| exit 78/);
   assert.match(action, /-name chrome -o -name MiniBrowser/);
-  // Actual launch smoke coverage remains, running against prepared Chromium.
-  assert.ok(workflow.includes('chromium.launch({ headless: true })'));
-  assert.ok(workflow.includes('browser.newPage()'));
+  // Both engines are launched before preview deployment and device E2E.
+  assert.ok(workflow.includes('for (const type of [chromium, webkit])'));
+  assert.ok(workflow.includes('type.launch({ headless: true })'));
   assert.ok(workflow.includes('browser.close()'));
   assert.ok(workflow.includes('./node_modules/.bin/playwright test --project=chromium-iphone'));
   assert.ok(workflow.includes('./node_modules/.bin/playwright test --project=webkit-ipad9'));
