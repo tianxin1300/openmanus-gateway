@@ -254,13 +254,13 @@ test('LRTB-006: signed runtime routes bind method, path, body, timestamp and one
 });
 
 test('LRTB-008: lease and consent expiry transitions are recorded in the runtime event ledger', async t => {
-  const { runtime, state } = await makeRuntime(t);
+  const { runtime, storage } = await makeRuntime(t);
   const queued = await call(runtime, '/tasks/enqueue', taskEnvelope());
   const taskId = queued.body.task.task_id;
   const taskKey = 'task:' + taskId;
-  const task = await state.storage.get(taskKey);
+  const task = await storage.get(taskKey);
 
-  await state.storage.put(taskKey, {
+  await storage.put(taskKey, {
     ...task, status: 'leased', lease_token: 'expired-lease-token',
     lease_expires_at: Date.now() - 1
   });
