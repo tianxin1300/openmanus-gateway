@@ -640,23 +640,51 @@ export async function handleLocalRuntimeRoute(request, env, url, authUser) {
       return json(200, await callDo(ns.get(id), '/runtime/revoke', { owner }));
     }
 
+    if (path === '/api/local-runtime/tasks/prepare' && request.method === 'POST') {
+      const owner = await authUser(request, env, url);
+      if (!owner) return json(401, { ok: false, code: 'AUTH_REQUIRED' });
+      const body = await parseBody(request);
+      const runtimeId = String(body.runtime_id || '');
+      let id;
+      try { id = ns.idFromString(runtimeId); } catch { return json(400, { ok: false, code: 'LOCAL_RUNTIME_ID_INVALID' }); }
+      const result = await callDo(ns.get(id), '/tasks/prepare', {
+        owner, runtime_id: runtimeId, account_id: body.account_id,
+        provider: body.provider, model: body.model, request: body.request
+      });
+      return json(201, result);
+    }
+
+    if (path === '/api/local-runtime/tasks/approve' && request.method === 'POST') {
+      const owner = await authUser(request, env, url);
+      if (!owner) return json(401, { ok: false, code: 'AUTH_REQUIRED' });
+      const body = await parseBody(request);
+      const runtimeId = String(body.runtime_id || '');
+      let id;
+      try { id = ns.idFromString(runtimeId); } catch { return json(400, { ok: false, code: 'LOCAL_RUNTIME_ID_INVALID' }); }
+      const result = await callDo(ns.get(id), '/tasks/approve', {
+        owner, runtime_id: runtimeId, approval_ref: body.approval_ref
+      });
+      return json(200, result);
+    }
+
     if (path === '/api/local-runtime/tasks/enqueue' && request.method === 'POST') {
       const owner = await authUser(request, env, url);
       if (!owner) return json(401, { ok: false, code: 'AUTH_REQUIRED' });
       const body = await parseBody(request);
-      if (body.user_approved !== true) return json(403, { ok: false, code: 'LOCAL_RUNTIME_USER_CONSENT_REQUIRED' });
-      const id = ns.idFromString(String(body.runtime_id || ''));
-      const task_id = crypto.randomUUID();
-      const consent_id = crypto.randomUUID();
+      if (typeof body.approval_ref !== 'string' || !body.approval_ref) {
+        return json(403, { ok: false, code: 'LOCAL_RUNTIME_APPROVAL_REQUIRED' });
+      }
+      const runtimeId = String(body.runtime_id || '');
+      let id;
+      try { id = ns.idFromString(runtimeId); } catch { return json(400, { ok: false, code: 'LOCAL_RUNTIME_ID_INVALID' }); }
       const now = Date.now();
       const result = await callDo(ns.get(id), '/tasks/enqueue', {
-        owner, runtime_id: String(body.runtime_id), task_id,
+        owner, runtime_id: runtimeId, task_id: crypto.randomUUID(),
         account_id: body.account_id, provider: body.provider, model: body.model,
-        request: body.request, consent_id,
-        consent_expires_at: now + 5 * 60 * 1000,
+        request: body.request, approval_ref: body.approval_ref,
         expires_at: now + 10 * 60 * 1000
       });
-      return json(202, { ok: true, task: result.task, consent_id, event_id: result.event_id });
+      return json(202, { ok: true, task: result.task, event_id: result.event_id });
     }
 
     if (path === '/api/local-runtime/tasks/status' && request.method === 'GET') {
