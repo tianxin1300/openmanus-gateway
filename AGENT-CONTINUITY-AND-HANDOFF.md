@@ -272,3 +272,14 @@ Use the following authority boundaries; do not copy the full architecture into t
 - Acceptance evidence: ACCEPTANCE.md and specialized ledgers.
 
 Three product layers, eight capability modules, P0–P7 priorities, and audit/acceptance namespaces are different views. Scenario Agents are P1 workloads; third-party publishing/distribution is P7. AgentOS is the single-Agent cognitive kernel; Total Agent is the team-level orchestrator. GitHub is an initial P7 source integration, not the runtime or exclusive publisher source; GitHub Marketplace is not the Agent Store.
+
+## 2026-12-07 — Architecture documentation cleanup: current PR topology and evidence
+
+The architecture documents are now separated by ownership; the two documentation PRs have **no overlapping changed files**.
+
+- **PR #1080 — product/module architecture:** branch `docs/global-product-architecture-20261206`, head `a84f8cfa18c239d768fbf1fd03f49b0fb30259db`. Owns GLOBAL-PRODUCT-ARCHITECTURE, PRODUCT-VISION, CORE-CAPABILITY-ARCHITECTURE, AGENTOS-COGNITIVE-ARCHITECTURE, PROJECT-MEMORY and this continuity handoff. Exact-head test-project Run [47679192368](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47679192368): L1 PASS; L2 NOT_REQUIRED (impact-plan skipped); L3 PASS; L4 SKIPPED; overall workflow SUCCESS.
+- **PR #667 — roadmap/crosswalk/evidence:** branch `docs/architecture-verified-gap-register-20261206`, head `d041fcaef227350e5b1e91c1d99c1237b67cdc0a`. Owns AI-TEAM-ROADMAP, ARCHITECTURE-VERIFIED-GAP-REGISTER, ACCEPTANCE additions, AGENTOS-AUDIT-GOVERNANCE and DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF. Exact-head test-project Run [47679098721](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47679098721): L1 PASS; L2 NOT_REQUIRED (impact-plan skipped); L3 PASS; L4 SKIPPED; overall workflow SUCCESS. It also contains one targeted test-project merge-CAS fixture adjustment (accepted_paths/confirm_delete); no Worker runtime source changed.
+- Both PRs remain Open + Draft and unmerged. Main remains `3cd5adc96314b7090d05c47539213338ee278361`. No production deployment, vendor onboarding, payment activation, GitHub App registration or Marketplace listing occurred.
+- The Relay correctly prevented a duplicate dispatch for PR #1080's exact SHA because the automatic PR run was already active.
+
+**Interpretation:** these are documentation architecture checks, not full product acceptance. L4 was skipped, and none of the mapped GitHub importer/build/sign/Registry/Agent Store/creator-payout capabilities are thereby implemented.
