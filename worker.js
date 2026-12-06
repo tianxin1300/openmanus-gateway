@@ -2572,7 +2572,9 @@ function codeProjectContextHasSecret(value) {
   const text = String(value || "");
   return codeProjectContextRedact(text) !== text;
 }
-async function codeProjectContextUpdate(env, repo, body = {}) {
+async function codeProjectContextUpdate(env, user, repo, body = {}) {
+  const ownerGuard = codeOwnerGuard(env, user, "修改项目说明");
+  if (ownerGuard) return { ok: false, status: 403, msg: ownerGuard };
   const key = "code:project-context:" + String(repo || "").trim().toLowerCase();
   const content = String(body.content == null ? "" : body.content);
   if (!env.KV || typeof env.KV.get !== "function" || typeof env.KV.put !== "function") return { ok: false, status: 503, msg: "项目上下文存储暂不可用" };
@@ -2590,7 +2592,9 @@ async function codeProjectContextUpdate(env, repo, body = {}) {
   catch { return { ok: false, status: 503, msg: "保存项目说明失败" }; }
   return { ok: true, context };
 }
-async function codeProjectContextClear(env, repo) {
+async function codeProjectContextClear(env, user, repo) {
+  const ownerGuard = codeOwnerGuard(env, user, "清空项目说明");
+  if (ownerGuard) return { ok: false, status: 403, msg: ownerGuard };
   const key = "code:project-context:" + String(repo || "").trim().toLowerCase();
   if (!env.KV || typeof env.KV.delete !== "function") return { ok: false, status: 503, msg: "项目上下文存储暂不可用" };
   try { await env.KV.delete(key); return { ok: true, cleared: true }; }
@@ -12410,7 +12414,7 @@ async function handle(request, env, ctx) {
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const repo = String(body.repo || "").trim().toLowerCase();
       if (!codeRepoOk(env, repo)) return json({ ok: false, msg: "仓库不在 CODE_REPOS 授权名单内" }, 403);
-      const result = request.method === "PUT" ? await codeProjectContextUpdate(env, repo, body) : await codeProjectContextClear(env, repo);
+      const result = request.method === "PUT" ? await codeProjectContextUpdate(env, user, repo, body) : await codeProjectContextClear(env, user, repo);
       return json(result, result.ok ? 200 : (result.status || 400));
     }
     if (path === "/api/code/memory" && ["GET", "POST", "PUT", "DELETE"].includes(request.method)) {

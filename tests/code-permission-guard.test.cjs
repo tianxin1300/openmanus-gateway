@@ -587,3 +587,35 @@ test('P2-PERM-019: authenticated execution routes preserve identity and reject n
     assert.equal(invoked[invoked.length - 1].denied, false);
   }
 });
+
+
+test('P2-PERM-019: shared project context update and clear are owner-gated at the service boundary', async () => {
+  const source = sourceOf('async function codeProjectContextUpdate(', 'async function codeMemoryManage(');
+  const helpers = load(source, '({ codeProjectContextUpdate, codeProjectContextClear })', {
+    CODE_PROJECT_CONTEXT_PATH: 'PROJECT_CONTEXT.md',
+    codeOwnerGuard: (env, user) => user === env.CODE_OWNER ? '' : '只有主人账号能修改共享项目说明',
+    codeProjectContextHasSecret: () => false
+  });
+  const calls = [];
+  const env = {
+    CODE_OWNER: 'owner',
+    KV: {
+      async get(key) { calls.push(['get', key]); return null; },
+      async put(key) { calls.push(['put', key]); },
+      async delete(key) { calls.push(['delete', key]); }
+    }
+  };
+  const deniedUpdate = await helpers.codeProjectContextUpdate(env, 'other-user', 'owner/repo', { content: 'attacker context' });
+  assert.equal(deniedUpdate.ok, false);
+  assert.equal(deniedUpdate.status, 403);
+  const deniedClear = await helpers.codeProjectContextClear(env, 'other-user', 'owner/repo');
+  assert.equal(deniedClear.ok, false);
+  assert.equal(deniedClear.status, 403);
+  assert.deepEqual(calls, [], 'non-owner must not read or mutate shared project context storage');
+
+  const saved = await helpers.codeProjectContextUpdate(env, 'owner', 'owner/repo', { content: 'approved project context' });
+  assert.equal(saved.ok, true);
+  const cleared = await helpers.codeProjectContextClear(env, 'owner', 'owner/repo');
+  assert.equal(cleared.ok, true);
+  assert.deepEqual(calls.map(call => call[0]), ['get', 'put', 'delete']);
+});
