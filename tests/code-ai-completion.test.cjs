@@ -58,6 +58,7 @@ test('P2-COMPLETE-002: completion denies repositories outside CODE_REPOS and nev
 test('P2-COMPLETE-003: completion refuses protected paths, main branch, and non-owned active branches', async () => {
   const { api } = load();
   assert.equal((await api.codeCompleteSuggestion({ CODE_REPOS: 'owner/app' }, 'u', request({ path: '.env' }))).status, 400);
+  assert.equal((await api.codeCompleteSuggestion({ CODE_REPOS: 'owner/app' }, 'u', request({ path: '../secrets.txt' }))).status, 400);
   assert.equal((await api.codeCompleteSuggestion({ CODE_REPOS: 'owner/app' }, 'u', request({ ref: 'main' }))).status, 409);
   const foreign = load({ current: { ok: true, active: true, branch: 'code/other-task' } });
   assert.equal((await foreign.api.codeCompleteSuggestion({ CODE_REPOS: 'owner/app' }, 'u', request())).status, 409);
