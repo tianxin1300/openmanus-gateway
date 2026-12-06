@@ -4094,7 +4094,7 @@ async function providerCredentialLoad(env, user, accountId) {
     if (!sealed) return { ok: false, code: "CREDENTIAL_MISSING" };
     const credential = await providerCredentialOpen(env, { user, account_id: accountId, provider: record.provider }, sealed);
     return { ok: true, account: providerAccountView(record), credential };
-  } catch { return { ok: false, code: "CREDENTIAL_UNAVAILABLE" }; }
+  } catch { return { ok: false, status: 503, code: "CREDENTIAL_UNAVAILABLE" }; }
 }
 async function providerAccountRouteContext(request, env, url, body) {
   const user = await providerAccountAuthUser(request, env, url);
@@ -4112,7 +4112,7 @@ async function providerAccountRouteContext(request, env, url, body) {
     if (requestedFallbacks.length !== binding.fallback_account_ids.length || requestedFallbacks.some((id, index) => id !== String(binding.fallback_account_ids[index]))) return { ok: false, status: 403, code: "SERVICE_FALLBACK_BINDING_MISMATCH" };
   }
   const loaded = await providerCredentialLoad(env, user, accountId);
-  if (!loaded.ok) return { ok: false, status: 403, code: loaded.code || "ACCOUNT_NOT_AUTHORIZED" };
+  if (!loaded.ok) return { ok: false, status: loaded.status || 403, code: loaded.code || "ACCOUNT_NOT_AUTHORIZED" };
   return { ok: true, user, account: loaded.account, accountId };
 }
 
@@ -4134,14 +4134,14 @@ async function providerServiceBindingLoad(env, user, service) {
   const accountId = String(binding.provider_account_id || ""), model = String(binding.provider_model || "").trim();
   if (!PROVIDER_ACCOUNT_ID_RE.test(accountId) || !model || model.length > 160) return { ok: false, code: "SERVICE_BINDING_INVALID" };
   const primary = await providerCredentialLoad(env, user, accountId);
-  if (!primary.ok) return { ok: false, code: primary.code || "SERVICE_ACCOUNT_NOT_AUTHORIZED" };
+  if (!primary.ok) return { ok: false, status: primary.status || 403, code: primary.code || "SERVICE_ACCOUNT_NOT_AUTHORIZED" };
   if (!Array.isArray(primary.account.verified_models) || !primary.account.verified_models.includes(model)) return { ok: false, code: "SERVICE_MODEL_NOT_VERIFIED" };
   if (!providerServiceModelAllowed(service, primary.account.provider, model)) return { ok: false, code: "SERVICE_MODEL_CAPABILITY_UNSUPPORTED" };
   const fallbackIds = Array.isArray(binding.fallback_account_ids) ? binding.fallback_account_ids.map(String) : [];
   if (fallbackIds.length > 3 || new Set(fallbackIds).size !== fallbackIds.length || fallbackIds.some(id => !PROVIDER_ACCOUNT_ID_RE.test(id) || id === accountId)) return { ok: false, code: "SERVICE_FALLBACK_INVALID" };
   for (const id of fallbackIds) {
     const fallback = await providerCredentialLoad(env, user, id);
-    if (!fallback.ok) return { ok: false, code: fallback.code || "SERVICE_FALLBACK_NOT_AUTHORIZED" };
+    if (!fallback.ok) return { ok: false, status: fallback.status || 403, code: fallback.code || "SERVICE_FALLBACK_NOT_AUTHORIZED" };
     if (!Array.isArray(fallback.account.verified_models) || !fallback.account.verified_models.includes(model)) return { ok: false, code: "SERVICE_FALLBACK_MODEL_NOT_VERIFIED" };
     if (!providerServiceModelAllowed(service, fallback.account.provider, model)) return { ok: false, code: "SERVICE_FALLBACK_CAPABILITY_UNSUPPORTED" };
   }
@@ -4179,14 +4179,14 @@ async function providerServiceBindingEndpoint(request, env, url) {
   const accountId = String(body.provider_account_id || "").trim(), model = String(body.provider_model || "").trim();
   if (!PROVIDER_ACCOUNT_ID_RE.test(accountId) || !model || model.length > 160) return json({ ok: false, code: "SERVICE_BINDING_INPUT_INVALID" }, 400);
   const primary = await providerCredentialLoad(env, user, accountId);
-  if (!primary.ok) return json({ ok: false, code: primary.code || "ACCOUNT_NOT_AUTHORIZED" }, 403);
+  if (!primary.ok) return json({ ok: false, code: primary.code || "ACCOUNT_NOT_AUTHORIZED" }, primary.status || 403);
   if (!Array.isArray(primary.account.verified_models) || !primary.account.verified_models.includes(model)) return json({ ok: false, code: "SERVICE_MODEL_NOT_VERIFIED" }, 403);
   if (!providerServiceModelAllowed(service, primary.account.provider, model)) return json({ ok: false, code: "SERVICE_MODEL_CAPABILITY_UNSUPPORTED" }, 403);
   const fallbackIds = Array.isArray(body.fallback_account_ids) ? body.fallback_account_ids.map(String) : [];
   if (fallbackIds.length > 3 || new Set(fallbackIds).size !== fallbackIds.length || fallbackIds.some(id => !PROVIDER_ACCOUNT_ID_RE.test(id) || id === accountId)) return json({ ok: false, code: "SERVICE_FALLBACK_INVALID" }, 400);
   for (const id of fallbackIds) {
     const fallback = await providerCredentialLoad(env, user, id);
-    if (!fallback.ok) return json({ ok: false, code: fallback.code || "FALLBACK_ACCOUNT_NOT_AUTHORIZED" }, 403);
+    if (!fallback.ok) return json({ ok: false, code: fallback.code || "FALLBACK_ACCOUNT_NOT_AUTHORIZED" }, fallback.status || 403);
     if (!Array.isArray(fallback.account.verified_models) || !fallback.account.verified_models.includes(model)) return json({ ok: false, code: "SERVICE_FALLBACK_MODEL_NOT_VERIFIED" }, 403);
     if (!providerServiceModelAllowed(service, fallback.account.provider, model)) return json({ ok: false, code: "SERVICE_FALLBACK_CAPABILITY_UNSUPPORTED" }, 403);
   }
@@ -4535,7 +4535,7 @@ async function providerCredentialRotate(env,user,id,input){
 
 async function providerAccountImageGenerate(env, user, accountId, model, input) {
   const loaded = await providerCredentialLoad(env, user, accountId);
-  if (!loaded.ok) return { ok: false, status: 403, code: loaded.code || "ACCOUNT_NOT_AUTHORIZED" };
+  if (!loaded.ok) return { ok: false, status: loaded.status || 403, code: loaded.code || "ACCOUNT_NOT_AUTHORIZED" };
   if (!providerServiceModelAllowed("image_generation", loaded.account.provider, model) || !loaded.account.verified_models.includes(model)) return { ok: false, status: 403, code: "IMAGE_MODEL_NOT_VERIFIED_OR_UNSUPPORTED" };
   const prompt = String(input && input.prompt || "").trim();
   if (!prompt || prompt.length > 4000) return { ok: false, status: 400, code: "IMAGE_PROMPT_INVALID" };
