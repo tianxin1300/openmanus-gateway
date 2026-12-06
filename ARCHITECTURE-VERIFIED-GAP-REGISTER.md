@@ -435,21 +435,19 @@ This section extends the existing P0–P7 / AG-01–AG-10 map to the product-own
 
 - The billing CI planner now routes source/docs changes to L1 contract tests and L2 service integration tests, with regression coverage proving the service suite is not accidentally folded into L1.
 - PR #1095 exact head `2ab2b66e9762e52ae75ff8fe9390efa85382055c`, Run `47670243159`: L1 PASS (24 tests), L2 PASS (32 tests), L3 PASS (GitHub lifecycle and Workbench merge/CAS E2E), L4 SKIPPED by impact plan.
-- The billing service slice is locally/mock verified only. No durable production persistence, Stripe, crypto processor, regional payment adapters, store billing, Worker route, or live payment is accepted.
+- The billing service slice is locally/mock verified only. No durable production persistence, Paddle/Coinbase Commerce adapter, regional payment adapter, store billing, Worker route, or live payment is accepted.
 
 
-### 11.5 Payment-provider activation decision revision (2026-12-06 16:04Z)
+### 11.5 Payment-provider and Credits rollout alignment (2026-12-07)
 
-The product owner revised the provider sequence after the earlier crosswalk snapshot. This revision supersedes all earlier statements in this register that described Stripe + crypto as the initial launch.
+This register is an implementation crosswalk, not the authority for product payment decisions. The current provider sequence and Credits scope are owned by [GLOBAL-PRODUCT-ARCHITECTURE.md §4](./GLOBAL-PRODUCT-ARCHITECTURE.md).
 
-- **First launch:** Lemon Squeezy card/USD checkout against USD-denominated orders.
-- **Fallback / alternative:** Paddle as an alternative Merchant of Record provider. It is not a requirement to integrate Paddle alongside Lemon Squeezy at first launch.
-- **Reserved later:** Stripe direct card processing and crypto checkout (USDT/BTC). Coinbase Commerce and NOWPayments remain candidates for the later crypto adapter; neither is selected.
-- **Later regional phase:** Alipay and WeChat Pay for CNY/RMB collection.
-- Apple App Store and Google Play remain separate store-billing adapters; Gumroad remains optional.
-- USD remains the global public reference currency. This decision changes provider sequencing, not the provider-neutral billing contracts.
-- PR #1095's current code is still vendor-neutral contract + Mock Adapter only. It does not implement Lemon Squeezy, Paddle, Stripe, crypto, Alipay, WeChat Pay, or store billing. GPA-01/03/04 remain unaccepted.
-
+- **Priority 1 / first launch:** Paddle card payments for USD-denominated subscriptions only. No stored-value Credits, top-ups, or unified cross-product balance at launch.
+- **Priority 2 / reserved:** Coinbase Commerce adapter capability for USDT and USDC; live checkout requires separate provider/network/custody/security/jurisdiction acceptance.
+- **Later regional channels:** Alipay and WeChat Pay.
+- **Post-listing phase:** approximately 2–3 months after listing, target OpenRouter-style USD-funded Credits. Initial illustrative conversion: $10 = 1,000 Credits; intended spend includes Pro, plugins and templates. This is not launch scope or an implemented ledger.
+- Platform Credits and entitlements remain separate from BYOA model-provider usage and invoices.
+- PR #1095's current code remains vendor-neutral contract + Mock Adapter only. It does not implement Paddle, Coinbase Commerce, Alipay, WeChat Pay, store billing, durable production persistence, or live payments. GPA-01/03/04 remain unaccepted.
 
 ---
 
@@ -510,7 +508,7 @@ Minimum P7 acceptance must include independent third-party packages and publishe
 
 Potential revenue surfaces are (a) the user's 聚合体 subscription, (b) paid Scenario Agent/package purchases with a platform fee, and (c) optional developer services such as verification or enhanced distribution. These are **commercial hypotheses**, not approved prices, take rates, customer counts or revenue forecasts. Do not record 30% commission, USD 99/year certification, USD 19.90 package pricing or any subscriber count as a confirmed decision.
 
-The user's product subscription and Agent/package entitlements remain separate from BYOA model-provider usage and charges. Lemon Squeezy is the current priority-1 first-launch card/USD direction; the architecture must not assume that it supports third-party marketplace split payments, seller onboarding or creator payouts. Those require a separate provider capability/terms and jurisdiction review. Crypto remains a reserved priority-2 capability with live activation separately gated; Paddle/Stripe are optional alternatives; Alipay/WeChat Pay are later regional channels. No live payment, seller payout, real charge or funds movement is authorized by this mapping.
+The user's product subscription and Agent/package entitlements remain separate from BYOA model-provider usage and charges. The current subscription-first and post-listing Credits sequence is defined only in GLOBAL-PRODUCT-ARCHITECTURE.md §4. Do not infer third-party seller onboarding or creator payout from platform subscription billing; those require separate provider capability, legal/tax, dispute and accounting acceptance. No live payment, seller payout, real charge or funds movement is authorized by this mapping.
 
 ### 12.6 First-party scenario boundary
 
