@@ -443,11 +443,11 @@ This section extends the existing P0–P7 / AG-01–AG-10 map to the product-own
 This register is an implementation crosswalk, not the authority for payment decisions. The current provider sequence and Credits scope are owned by [GLOBAL-PRODUCT-ARCHITECTURE.md §4](./GLOBAL-PRODUCT-ARCHITECTURE.md).
 
 - **First launch — Paddle:** card + Alipay manual top-ups into the unified USD-denominated Credits account and immutable ledger. This is not a subscription-only launch.
-- **Approximately 2–3 weeks later — Coinbase Commerce:** USDT/USDC crypto top-ups, only after exact network, provider account, custody/security, jurisdiction and end-to-end acceptance.
+- **Crypto phase target — approximately 2–3 weeks later, conditional:** USDT/USDC top-ups through a provider-neutral adapter. Coinbase Commerce has been sunset (Commerce portal closed 2026-03-31); Coinbase Business is only a candidate successor, currently limited to US/Singapore applicants per Coinbase's transition notice. Do not claim a Coinbase crypto launch until a viable provider and jurisdiction are accepted.
 - **Later — WeChat Pay:** regional channel; not in the first launch.
 - **Automatic recharge:** deferred until the Credits ledger and provider lifecycle are live and accepted. Alipay cannot be saved for future use and must not be assumed eligible for automatic recharge.
 - **Credits:** initial illustrative USD conversion $10 = 1,000 Credits; eligible platform spend includes Pro, plugins and templates. Credits do not pay BYOA model-provider usage. Alipay transactions are CNY and location-restricted; record actual paid currency and a traceable FX conversion before issuing USD-denominated Credits.
-- PR #1095's current code remains vendor-neutral contract + Mock Adapter only. It does not implement Paddle, Coinbase Commerce, Alipay, WeChat Pay, durable production persistence, or live payments. GPA-01/03/04 remain unaccepted.
+- PR #1095's current code remains vendor-neutral contract + Mock Adapter only. It does not implement Paddle, any currently available crypto provider, Alipay, WeChat Pay, durable production persistence, or live payments. GPA-01/03/04 remain unaccepted.
 
 
 ---
