@@ -410,3 +410,39 @@ test('PLR-VAULT-017: Ed25519 runtime identity and gateway registration persist o
   assert.equal(restored.private_key_jwk.d, identity.private_key_jwk.d);
   reopened.close();
 });
+
+
+test('PLR-VAULT-018: pending runtime acknowledgements are encrypted, validated, and replayable after restart', async t => {
+  const directory = await fixture(t);
+  const vault = await new ProviderLocalVault(directory).unlock(passphrase);
+  await vault.getOrCreateHostId();
+  await vault.getOrCreateRuntimeIdentity();
+  await vault.saveRuntimeRegistration({
+    runtimeId: 'runtime-id-00000001',
+    gatewayUrl: 'https://gateway.example.test/'
+  });
+  const ack = {
+    runtime_id: 'runtime-id-00000001',
+    task_id: '123e4567-e89b-42d3-a456-426614174000',
+    account_id: 'openai-local-account-01',
+    lease_token: 'lease-token-value-0123456789',
+    outcome: 'completed',
+    result: { text: 'completed response', usage: { total_tokens: 4 } }
+  };
+  await assert.rejects(vault.savePendingRuntimeAck({ ...ack, task_id: 'not-a-uuid' }),
+    error => error.code === 'LOCAL_RUNTIME_PENDING_ACK_INVALID');
+  assert.equal(vault.getPendingRuntimeAck(), null);
+
+  await vault.savePendingRuntimeAck(ack);
+  assert.deepEqual(vault.getPendingRuntimeAck(), ack);
+  const raw = await fs.readFile(vault.filePath, 'utf8');
+  assert.doesNotMatch(raw, /completed response|lease-token-value/);
+  vault.close();
+
+  const reopened = await new ProviderLocalVault(directory).unlock(passphrase);
+  assert.deepEqual(reopened.getPendingRuntimeAck(), ack);
+  await reopened.clearPendingRuntimeAck(ack.task_id);
+  assert.equal(reopened.getPendingRuntimeAck(), null);
+  await assert.rejects(reopened.clearRuntimeRegistration(), error => error.code === 'LOCAL_RUNTIME_PENDING_ACK_EXISTS');
+  reopened.close();
+});
