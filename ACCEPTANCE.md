@@ -2190,3 +2190,12 @@ Sources: https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/s
 3. **交付层**：代码、专属测试、完整 SHA、Actions Run/Job、真实运行层级和剩余风险均有证据；SKIPPED/BLOCKED/Mock 不得记为真实 E2E PASS。
 
 Workbench 十项硬约束、Workbench 14/17 项、AgentOS UCK 与 Audit Core 十项保持独立分母；交叉映射不增加、不合并、不自动核销任何一项。PR #667 的文档映射本身不构成代码实现或整体验收通过。
+
+
+## PR #978 — Local Runtime pairing and signed task execution status
+
+- Exact code/test SHA `6c5ef57d967d41edebaa3ee3f214a1345865f746`, Run [47588693227](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47588693227).
+- L1 **254/254 PASS**; L2 **723/723 PASS**; L3 **PASS**; installation-freeze **SUCCESS**.
+- L4 **ENVIRONMENT_BLOCKED**: prepared Wrangler/Playwright cache missing; no installation attempted; secret-canary scan passed.
+- Implemented partial Local Runtime path: encrypted Ed25519 identity/pending ack, explicit-account `pair`, signed polling `serve`, local SIWC Responses execution, idempotent ack and task expiry/revocation event records.
+- Still OPEN: AgentOS/Model Gateway integration, UEAP task/project/correlation/agent-run binding, server-authoritative approvalRef/fingerprint, unified Audit Core/Evidence Ledger, lease renewal, Workbench pairing UI, process supervision, Vertex ADC, real Preview/account/device acceptance. PR #978 remains Draft; no main merge/deploy.
