@@ -3,6 +3,8 @@ const assert = require("node:assert/strict");
 const buildTestPlan = async input => (await import("../scripts/ci-test-plan.mjs")).buildTestPlan(input);
 
 const allTests = [
+  "tests/billing-contracts.test.cjs",
+  "tests/billing-service.test.cjs",
   "tests/agent-context-unification.test.cjs",
   "tests/agent-conversation-capability.test.cjs",
   "tests/agent-tool-policy.test.cjs",
@@ -67,4 +69,14 @@ test("empty diff falls back to the full Node test set", async () => {
   const plan = await buildTestPlan({ changed: [], allTests });
   assert.deepEqual(plan.l1Files, [...allTests].sort());
   assert.equal(plan.l3Required, true);
+});
+
+test("billing domain and implementation-doc changes select L1 contracts plus L2 service integration", async () => {
+  for (const changed of [["billing/contracts.cjs", "billing/service.cjs"], ["BILLING-IMPLEMENTATION.md"]]) {
+    const plan = await buildTestPlan({ changed, allTests });
+    assert.deepEqual(plan.l1Files, ["tests/billing-contracts.test.cjs"]);
+    assert.deepEqual(plan.l2Files, ["tests/billing-service.test.cjs"]);
+    assert.equal(plan.l3Required, false);
+    assert.equal(plan.l4Required, false);
+  }
 });
