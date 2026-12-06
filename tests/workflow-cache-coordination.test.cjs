@@ -69,6 +69,6 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   assert.match(action, /ENVIRONMENT_BLOCKED: runner image lacks browser libraries/);
   assert.match(prepare, /npm install --no-save/);
   assert.match(prepare, /if: steps\.node-cache\.outputs\.cache-hit != 'true'/);
-  assert.match(prepare, /node_modules\\/\\.bin\\/wrangler --version/);
+  assert.ok(prepare.includes('./node_modules/.bin/wrangler --version'));
   assert.doesNotMatch(prepare, /playwright install chromium webkit/);
 });
