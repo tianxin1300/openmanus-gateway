@@ -273,13 +273,18 @@ Use the following authority boundaries; do not copy the full architecture into t
 
 Three product layers, eight capability modules, P0–P7 priorities, and audit/acceptance namespaces are different views. Scenario Agents are P1 workloads; third-party publishing/distribution is P7. AgentOS is the single-Agent cognitive kernel; Total Agent is the team-level orchestrator. GitHub is an initial P7 source integration, not the runtime or exclusive publisher source; GitHub Marketplace is not the Agent Store.
 
-## 2026-12-07 — Architecture documentation cleanup: current PR topology and evidence
+## 2026-12-07 — Architecture documentation cleanup: PR ownership and verification discipline
 
-The architecture documents are now separated by ownership; the two documentation PRs have **no overlapping changed files**.
+The architecture documentation work is split across two existing Draft PRs with disjoint changed-file sets:
 
-- **PR #1080 — product/module architecture:** branch `docs/global-product-architecture-20261206`, head `a84f8cfa18c239d768fbf1fd03f49b0fb30259db`. Owns GLOBAL-PRODUCT-ARCHITECTURE, PRODUCT-VISION, CORE-CAPABILITY-ARCHITECTURE, AGENTOS-COGNITIVE-ARCHITECTURE, PROJECT-MEMORY and this continuity handoff. Exact-head test-project Run [47679192368](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47679192368): L1 PASS; L2 NOT_REQUIRED (impact-plan skipped); L3 PASS; L4 SKIPPED; overall workflow SUCCESS.
-- **PR #667 — roadmap/crosswalk/evidence:** branch `docs/architecture-verified-gap-register-20261206`, head `d041fcaef227350e5b1e91c1d99c1237b67cdc0a`. Owns AI-TEAM-ROADMAP, ARCHITECTURE-VERIFIED-GAP-REGISTER, ACCEPTANCE additions, AGENTOS-AUDIT-GOVERNANCE and DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF. Exact-head test-project Run [47679098721](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47679098721): L1 PASS; L2 NOT_REQUIRED (impact-plan skipped); L3 PASS; L4 SKIPPED; overall workflow SUCCESS. It also contains one targeted test-project merge-CAS fixture adjustment (accepted_paths/confirm_delete); no Worker runtime source changed.
-- Both PRs remain Open + Draft and unmerged. Main remains `3cd5adc96314b7090d05c47539213338ee278361`. No production deployment, vendor onboarding, payment activation, GitHub App registration or Marketplace listing occurred.
-- The Relay correctly prevented a duplicate dispatch for PR #1080's exact SHA because the automatic PR run was already active.
+- **PR #1080 — product/module architecture:** [current PR](https://github.com/tianxin1300/openmanus-gateway/pull/1080). Owns GLOBAL-PRODUCT-ARCHITECTURE, PRODUCT-VISION, CORE-CAPABILITY-ARCHITECTURE, AGENTOS-COGNITIVE-ARCHITECTURE, PROJECT-MEMORY and this continuity handoff.
+- **PR #667 — roadmap/crosswalk/evidence:** [current PR](https://github.com/tianxin1300/openmanus-gateway/pull/667). Owns AI-TEAM-ROADMAP, ARCHITECTURE-VERIFIED-GAP-REGISTER, ACCEPTANCE additions, AGENTOS-AUDIT-GOVERNANCE and DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF. It also contains one targeted test-project merge-CAS fixture adjustment (accepted_paths/confirm_delete); no Worker runtime source changed.
 
-**Interpretation:** these are documentation architecture checks, not full product acceptance. L4 was skipped, and none of the mapped GitHub importer/build/sign/Registry/Agent Store/creator-payout capabilities are thereby implemented.
+**Last exact-head evidence snapshot before this handoff edit:**
+- PR #667 head `d041fcaef227350e5b1e91c1d99c1237b67cdc0a`, Run [47679098721](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47679098721): L1 PASS; L2 NOT_REQUIRED; L3 PASS; L4 SKIPPED.
+- PR #1080 head `2358c7f74b13fcbc88c6062212483f55debbb91c`, Run [47679474888](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47679474888): L1 PASS; L2 NOT_REQUIRED; L3 PASS; L4 SKIPPED.
+- Both exact-head workflow runs completed successfully. L4 was skipped; these are documentation verification runs, not product acceptance.
+
+Always refresh each PR's live head SHA and latest exact-SHA Actions run before relying on this snapshot. PR descriptions are the current evidence pointer and must be updated after any subsequent branch commit. Both PRs remain Open + Draft and unmerged. Main remains `3cd5adc96314b7090d05c47539213338ee278361`; no production deployment, vendor onboarding, payment activation, GitHub App registration or Marketplace listing occurred.
+
+The controlled Relay correctly detected that PR #1080's exact SHA already had an active automatic PR run and skipped the duplicate dispatch.
