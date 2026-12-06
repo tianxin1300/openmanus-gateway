@@ -313,7 +313,7 @@ The PR #721 official capability matrix now records a terms review of four additi
 - **PR #721 implementation evidence:** code/test SHA `527f3682712a6aec4831d00e4cc9eccc334b87e1`; [Actions Run 47579368661](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47579368661) overall SUCCESS. L1 915/915 PASS; L2 NOT REQUIRED; L3 PASS (GitHub lifecycle and Workbench merge transaction E2E, disposable refs cleaned, CAS conflict rejected, main unchanged); L4 SKIPPED; installation freeze SUCCESS. This supersedes the older PR #721 code/test SHA `2766aa5...` evidence.
 - **PR #667 documentation evidence:** SHA `bb31f0e0a9d74ce081a853ef8849e6eb96eb4695`; [Actions Run 47579259257](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47579259257) overall SUCCESS. L1 831/831 PASS; L2 NOT REQUIRED; L3 PASS; L4 SKIPPED; installation freeze SUCCESS.
 - Subsequent changes on PR #667 are documentation-only across architecture, product vision, AI Team roadmap, acceptance, memory and handoff files. No Worker/frontend/test implementation changed. The latest docs-only head has not received a separate Actions run.
-- Neither PR was merged to main or deployed to production. These runs do not establish real Provider account acceptance or overall G0 completion.
+- Historical snapshot (2026-12-06): neither PR had yet been merged to main or deployed to production. This is superseded by the 2026-12-07 documentation merge record; no production deployment occurred. These runs do not establish real Provider account acceptance or overall G0 completion.
 
 
 ### Z.ai additional third-party-system restriction — 2026-12-06
@@ -589,3 +589,11 @@ Do not mark GitHub source linking, import, build isolation, provenance attestati
 7. Only then evaluate Agent Store commercial surfaces and creator payouts through separate legal, tax, seller-onboarding, dispute, accounting and payment-provider gates.
 
 The above is a P7 decomposition under the existing roadmap. P0–P6 execution/governance closure remains the prerequisite for broad third-party runtime and commerce rollout; narrowly scoped P7 contracts and source-link research may proceed in parallel where required by a concrete integration.
+
+
+## 2026-12-07 — PR #667 / #1080 post-merge status (documentation only)
+
+- PR #667 was merged first at `7a5dd2de6595e4ddc02c2bda6e85cb6b4a1e148a`; PR #1080 was merged second at `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`.
+- The verified `main` HEAD at this check was `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`.
+- Exact-head pre-merge workflow runs #47690148513 (#667) and #47690920200 (#1080) succeeded. No post-merge push workflow run, check-run or status context was returned for the merge SHA; post-merge CI is therefore NOT VERIFIED, not PASS.
+- This records documentation integration only. It does not close Provider-account/G0, Agent Store, P0–P7, or any independent acceptance denominator. No production deployment or payment activation occurred.
