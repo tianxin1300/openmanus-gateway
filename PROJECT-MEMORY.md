@@ -422,3 +422,10 @@ Execution pause/resume: the previously discussed Workbench auto-repair Manifest 
 - Do not make company incorporation or mainland-China filing an architectural prerequisite for this solo-developer product. Do not promise universal eligibility: provider onboarding, identity verification, tax forms, payout access, and legal duties remain jurisdiction/provider-specific.
 - Exact prices, plans, billing cadence, first direct-payment vendor, and launch jurisdiction remain undecided.
 - Normative source: [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md). These are product decisions, not payment integrations or launch/legal acceptance evidence.
+
+
+## Cryptocurrency payment channel reservation (2026-12-06)
+
+Reserve a provider-neutral Crypto Payment Adapter as an optional future payment channel within Billing & Entitlements. It must not bypass the shared order and entitlement lifecycle. Before any production integration, define and test supported asset/network allowlists, quote currency and expiry, exchange-rate source and volatility handling, payment-address/invoice binding, confirmation/finality policy, underpayment/overpayment/expiry handling, idempotent event processing, replay protection, refund/charge-dispute policy where applicable, reconciliation, sanctions/AML and jurisdictional compliance responsibilities, and provider custody/security boundaries. Never request or store users' seed phrases or private keys. Prefer a regulated payment processor or a narrowly scoped non-custodial integration only after an explicit vendor/jurisdiction decision. Cryptocurrency receipts must remain separate from BYOA provider credentials and model-usage charges.
+
+This is an architectural reservation only: no chain, token, wallet, processor, custody model, accounting treatment, or live payment integration is selected or accepted. No real funds movement is authorized.
