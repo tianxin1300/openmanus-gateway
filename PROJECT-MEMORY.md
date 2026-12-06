@@ -641,3 +641,17 @@ This snapshot supersedes the earlier `2766aa5...` verification snapshot for the 
 - PLR-CLI-001..007 cover argument allowlists, local vault init/list, mocked login handoff, model listing, Responses streaming, logout status and error redaction.
 - Source/test SHA `3433460cd22e66c8163557181a9489e9327eacf7`, Run #47584690427: L1 57/57 PASS across five files; L2 NOT REQUIRED; L3 SKIPPED by impact-based planning for CLI-only local changes; L4 SKIPPED; installation freeze SUCCESS.
 - Core SIWC auth/refresh/revocation/model/Responses L3 remains PASS on SHA `b53911d2f43328706e185fe9835b83fcf2e267a1`, Run #47584334193. CLI does not yet bridge AgentOS tasks; background service/supervision, task bridge, Google ADC/Vertex, install and real-account/device acceptance remain open.
+
+
+## 2026-12-06 — Local Runtime signed execution path update
+
+PR #978 now contains a partial usable local execution path, not merely a vault primitive:
+- Vault stores an Ed25519 runtime keypair encrypted at rest and a durable pending acknowledgement receipt; PLR-VAULT-017..018.
+- CLI `pair --gateway ... --account ID [--account ID...]` requires explicit account selection, uses a one-time pairing code, and sends only public key/account metadata.
+- CLI `serve` signs runtime claim/ack requests, invokes selected local SIWC Plan Usage accounts, and replays encrypted pending acknowledgements after a lost response without repeating the model call; PLR-CLI-008..009.
+- Worker DO now records task lease/consent expiry and runtime-revocation task cancellation events; acknowledgements are idempotent for exact repeats and reject altered replay; LRTB-004/005/008.
+- CI impact plan selects vault, SIWC, inference, CLI and task-bridge suites.
+
+Exact code/test SHA `6c5ef57d967d41edebaa3ee3f214a1345865f746`, Run #47588693227: L1 254/254 PASS, L2 723/723 PASS, L3 PASS, L4 ENVIRONMENT_BLOCKED (prepared Wrangler/Playwright cache missing; no installation attempted; secret-canary scan passed), installation-freeze SUCCESS. This does not establish real account/Worker Preview/device acceptance.
+
+Still open: Workbench pairing UI; AgentOS/Model Gateway integration and UEAP task/project/correlation binding; server-authoritative approvalRef/operation fingerprint; unified Audit Event Core/Evidence Ledger; lease heartbeat; process supervision/install/recovery; Google user ADC/Vertex; real provider and device acceptance. PR #978 remains Draft; no main merge/deploy.
