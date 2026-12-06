@@ -458,6 +458,8 @@ async function codeLLM(env, msgs, budgetMs, providerContext) {
     task_id: providerContext.taskId || ("code-" + crypto.randomUUID().replace(/-/g, "")),
     correlation_id: providerContext.correlationId,
     agent_run_id: providerContext.agentRunId,
+    project_id: providerContext.projectId,
+    resource_scope: providerContext.resourceScope,
     agent_id: providerContext.agentId || "code-assistant",
     model: providerContext.model,
     messages: msgs,
@@ -3417,6 +3419,16 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     exit_checks: ["所有修改路径均属于 allowed_paths", "每个 SEARCH 原文必须精确匹配基线文件", "临时分支文件检查点必须先于写入持久化", "自动验证工作流必须针对本任务临时分支运行"] };
   const manifestSaved = await codeTaskRecord(env, user, scopeRepo, taskId, { execution_mode: "ai_code", task_manifest: taskManifest, status: "running", stage: "manifest_locked", event: { type: "task_manifest_locked", allowed_paths: taskManifest.allowed_paths, base_ref: branch } }).catch(() => null);
   if (!manifestSaved || !manifestSaved.task_manifest) return { ok: false, task_id: taskId, reply: "❌ 任务范围清单未能持久化或已与既有清单冲突，已停止模型调用。" };
+  const authoritativeTask = await codeTaskLoad(env, user, scopeRepo, taskId).catch(() => null);
+  const authoritativeManifest = authoritativeTask && codeTaskManifestNormalize(authoritativeTask.task_manifest);
+  if (!authoritativeTask || String(authoritativeTask.owner_user || "") !== String(user || "") || String(authoritativeTask.repo || "").toLowerCase() !== scopeRepo.toLowerCase() || !authoritativeManifest || JSON.stringify(authoritativeManifest.allowed_paths) !== JSON.stringify(taskManifest.allowed_paths)) {
+    return { ok: false, task_id: taskId, reply: "❌ 无法从服务端重新确认任务所有者、项目和锁定路径清单，已在模型调用前拒绝。" };
+  }
+  if (providerContext && typeof providerContext === "object") {
+    providerContext.taskId = taskId;
+    providerContext.projectId = scopeRepo.toLowerCase();
+    providerContext.resourceScope = { verified: true, repo: scopeRepo, ref: authoritativeManifest.base_ref, allowed_paths: authoritativeManifest.allowed_paths };
+  }
   const turns = (Array.isArray(history) ? history : []).filter((m) => m && (m.role === "user" || m.role === "assistant")).map((m) => ({ role: m.role, content: textOf(m.content).replace(/\s+/g, " ").trim().slice(0, 1200) })).filter((m) => m.content);
   while (turns.length && turns[turns.length - 1].role === "user") turns.pop();   // 末尾的用户话就是当前这句（req 里已有）
   const prior = turns.slice(-6), kwText = [req.slice(0, 300), ...prior.filter((m) => m.role === "user").slice(-2).map((m) => m.content.slice(0, 150))].join(" ");
@@ -4271,15 +4283,17 @@ async function providerAccountRecordChatSuccess(env,user,id,input={}) {
   const correlation_id=String(input.correlation_id||"").trim().toLowerCase(),agent_run_id=String(input.agent_run_id||"").trim().toLowerCase();
   if(!task_id||!agent_id||!model)return{ok:false,status:400,code:"CHAT_CAPABILITY_CONTEXT_INVALID"};
   if((correlation_id&&!/^[a-f0-9]{32}$/.test(correlation_id))||(agent_run_id&&!/^[a-f0-9]{32}$/.test(agent_run_id)))return{ok:false,status:400,code:"CHAT_EXECUTION_CONTEXT_INVALID"};
+  const capabilityScope=input.resource_scope?providerExecutionScopeNormalize(env,input.project_id,{...input.resource_scope,verified:true}):{};
+  if(input.resource_scope&&!capabilityScope)return{ok:false,status:403,code:"EXECUTION_RESOURCE_SCOPE_INVALID"};
   const capabilities=[...new Set([...(record.verified_capabilities||[]),"chat:completions"])];
   const allowedOperations=[...new Set([...(record.auth_grant.allowed_operations||[]),"chat:completions"])];
   const next={...record,verified_capabilities:capabilities,auth_grant:{...record.auth_grant,allowed_operations:allowedOperations},last_chat_verified_at:new Date().toISOString()};
   let intent;
-  try{intent=await providerAuditAppend(env,user,{event_type:"provider_account.capability_verification_intent",account_id:id,provider:record.provider,capability:"chat:completions",task_id,agent_id,model,...(correlation_id?{correlation_id}:{}),...(agent_run_id?{agent_run_id}:{})});}
+  try{intent=await providerAuditAppend(env,user,{event_type:"provider_account.capability_verification_intent",account_id:id,provider:record.provider,capability:"chat:completions",task_id,agent_id,model,...(correlation_id?{correlation_id}:{}),...(agent_run_id?{agent_run_id}:{}),...(capabilityScope||{})});}
   catch{return{ok:false,status:503,code:"CAPABILITY_AUDIT_UNAVAILABLE"};}
   try{await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(next));}
   catch{return{ok:false,status:503,code:"CAPABILITY_PERSIST_FAILED"};}
-  try{await providerAuditAppend(env,user,{event_type:"provider_account.capability_verified",account_id:id,provider:record.provider,capability:"chat:completions",task_id,agent_id,model,intent_event_id:intent.event_id,...(correlation_id?{correlation_id}:{}),...(agent_run_id?{agent_run_id}:{})});}
+  try{await providerAuditAppend(env,user,{event_type:"provider_account.capability_verified",account_id:id,provider:record.provider,capability:"chat:completions",task_id,agent_id,model,intent_event_id:intent.event_id,...(correlation_id?{correlation_id}:{}),...(agent_run_id?{agent_run_id}:{}),...(capabilityScope||{})});}
   catch{
     try{await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(record));}
     catch{return{ok:false,status:503,code:"CAPABILITY_AUDIT_ROLLBACK_FAILED"};}
@@ -4396,15 +4410,18 @@ async function providerAccountChat(env,user,id,input){
   const correlation_id=input.correlation_id==null?crypto.randomUUID().replace(/-/g,""):String(input.correlation_id).trim().toLowerCase();
   const agent_run_id=input.agent_run_id==null?crypto.randomUUID().replace(/-/g,""):String(input.agent_run_id).trim().toLowerCase();
   if(!/^[a-f0-9]{32}$/.test(correlation_id)||!/^[a-f0-9]{32}$/.test(agent_run_id))return{ok:false,status:400,code:"MODEL_EXECUTION_CONTEXT_INVALID"};
+  const hasScopeClaim=input.project_id!=null||input.resource_scope!=null;
+  const executionScopeFields=hasScopeClaim?providerExecutionScopeNormalize(env,input.project_id,input.resource_scope):{};
+  if(hasScopeClaim&&!executionScopeFields)return{ok:false,status:403,code:"EXECUTION_RESOURCE_SCOPE_INVALID"};
   if(!Array.isArray(loaded.account.verified_models)||!loaded.account.verified_models.includes(model))return{ok:false,status:403,code:"MODEL_NOT_VERIFIED"};
   let messages;try{messages=providerNormalizeMessages(input.messages);}catch(e){return{ok:false,status:400,code:e.message};}
   const maxTokens=Math.max(1,Math.min(4096,Number(input.max_output_tokens)||1024));
   let price;try{price=providerPrice(env,model);}catch(e){return{ok:false,status:503,code:e.message};}
-  let intent;try{intent=await providerAuditAppend(env,user,{event_type:"model_call.intent",task_id,agent_id,correlation_id,agent_run_id,account_id:id,provider:loaded.account.provider,model,max_output_tokens:maxTokens});}catch{return{ok:false,status:503,code:"MODEL_AUDIT_UNAVAILABLE"};}
+  let intent;try{intent=await providerAuditAppend(env,user,{event_type:"model_call.intent",task_id,agent_id,correlation_id,agent_run_id,...executionScopeFields,account_id:id,provider:loaded.account.provider,model,max_output_tokens:maxTokens});}catch{return{ok:false,status:503,code:"MODEL_AUDIT_UNAVAILABLE"};}
   if(input.max_cost_usd!=null){
     const cap=Number(input.max_cost_usd);if(!Number.isFinite(cap)||cap<=0||!price)return{ok:false,status:400,code:"COST_GUARD_UNAVAILABLE",audit_event_id:intent.event_id};
     const estimate=(Math.ceil(messages.reduce((n,m)=>n+m.content.length,0)/3)*price.input+maxTokens*price.output)/1e6;
-    if(estimate>cap){await providerAuditAppend(env,user,{event_type:"model_call.budget_rejected",task_id,agent_id,correlation_id,agent_run_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,estimated_cost_usd:Number(estimate.toFixed(8)),max_cost_usd:cap});return{ok:false,status:429,code:"COST_BUDGET_EXCEEDED",audit_event_id:intent.event_id};}
+    if(estimate>cap){await providerAuditAppend(env,user,{event_type:"model_call.budget_rejected",task_id,agent_id,correlation_id,agent_run_id,...executionScopeFields,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,estimated_cost_usd:Number(estimate.toFixed(8)),max_cost_usd:cap});return{ok:false,status:429,code:"COST_BUDGET_EXCEEDED",audit_event_id:intent.event_id};}
   }
   try{
     let url,body,headers=providerHeaders(loaded.account.provider,loaded.credential);
@@ -4412,20 +4429,29 @@ async function providerAccountChat(env,user,id,input){
     else if(cfg.kind==="google"){url=cfg.base+"/models/"+encodeURIComponent(model)+":generateContent";body={contents:messages.filter(m=>m.role!=="system").map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{maxOutputTokens:maxTokens}};}
     else if(loaded.account.provider==="cerebras"){url=cfg.base+"/chat/completions";body={model,messages,max_completion_tokens:maxTokens};}
     else{url=cfg.base+"/chat/completions";body={model,messages,max_tokens:maxTokens};}
-    await providerAuditAppend(env,user,{event_type:"model_call.dispatched",task_id,agent_id,correlation_id,agent_run_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id});
+    await providerAuditAppend(env,user,{event_type:"model_call.dispatched",task_id,agent_id,correlation_id,agent_run_id,...executionScopeFields,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id});
     const result=await providerJson(url,{method:"POST",headers,body:JSON.stringify(body)},Number(input.timeout_ms)||20000);
     let text="",usage=result.usage||(cfg.kind==="google"?{prompt_tokens:result.usageMetadata?.promptTokenCount||0,completion_tokens:result.usageMetadata?.candidatesTokenCount||0}:{});
     if(cfg.kind==="anthropic")text=(result.content||[]).filter(x=>x.type==="text").map(x=>x.text).join("\n");
     else if(cfg.kind==="google")text=result.candidates?.[0]?.content?.parts?.map(x=>x.text||"").join("\n")||"";
     else text=result.choices?.[0]?.message?.content||"";
     if(!text.trim())throw Error("PROVIDER_EMPTY_RESPONSE");
-    const capabilityUpdate=await providerAccountMutationDispatch(env,user,id,"record_chat_success",{task_id,agent_id,model,correlation_id,agent_run_id});
+    const capabilityUpdate=await providerAccountMutationDispatch(env,user,id,"record_chat_success",{task_id,agent_id,model,correlation_id,agent_run_id,...executionScopeFields});
     if(!capabilityUpdate.ok){const failure=new Error(capabilityUpdate.code||"ACCOUNT_NOT_ACTIVE_AFTER_CALL");failure.lifecycleStatus=capabilityUpdate.status||409;throw failure;}
-    const costs=providerCost(env,model,usage),done=await providerAuditAppend(env,user,{event_type:"model_call.completed",task_id,agent_id,correlation_id,agent_run_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,usage,...costs});
+    const costs=providerCost(env,model,usage),done=await providerAuditAppend(env,user,{event_type:"model_call.completed",task_id,agent_id,correlation_id,agent_run_id,...executionScopeFields,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,usage,...costs});
     return{ok:true,task_id,agent_id,text:text.slice(0,50000),provider:loaded.account.provider,model,usage,...costs,correlation_id,agent_run_id,audit_event_id:done.event_id};
-  }catch(e){await providerAuditAppend(env,user,{event_type:"model_call.failed",task_id,agent_id,correlation_id,agent_run_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,error_code:String(e.message||"MODEL_CALL_FAILED").slice(0,80)}).catch(()=>{});const fallbackIds=Array.isArray(input.fallback_account_ids)?input.fallback_account_ids.slice(0,3):[];
-    if(input.allow_fallback===true){for(const fallbackId of fallbackIds){if(!PROVIDER_ACCOUNT_ID_RE.test(String(fallbackId))||fallbackId===id)continue;const fallback=await providerAccountChat(env,user,String(fallbackId),{...input,allow_fallback:false,fallback_account_ids:[]});if(fallback.ok){await providerAuditAppend(env,user,{event_type:"model_call.fallback",task_id,agent_id,from_account_id:id,to_account_id:String(fallbackId),provider:fallback.provider,model:fallback.model});return{...fallback,fallback_from_account_id:id};}}}
+  }catch(e){await providerAuditAppend(env,user,{event_type:"model_call.failed",task_id,agent_id,correlation_id,agent_run_id,...executionScopeFields,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,error_code:String(e.message||"MODEL_CALL_FAILED").slice(0,80)}).catch(()=>{});const fallbackIds=Array.isArray(input.fallback_account_ids)?input.fallback_account_ids.slice(0,3):[];
+    if(input.allow_fallback===true){for(const fallbackId of fallbackIds){if(!PROVIDER_ACCOUNT_ID_RE.test(String(fallbackId))||fallbackId===id)continue;const fallback=await providerAccountChat(env,user,String(fallbackId),{...input,allow_fallback:false,fallback_account_ids:[]});if(fallback.ok){await providerAuditAppend(env,user,{event_type:"model_call.fallback",task_id,agent_id,correlation_id,agent_run_id,...executionScopeFields,from_account_id:id,to_account_id:String(fallbackId),provider:fallback.provider,model:fallback.model});return{...fallback,fallback_from_account_id:id};}}}
     return{ok:false,status:e.lifecycleStatus||502,code:String(e.message||"MODEL_CALL_FAILED").slice(0,80),correlation_id,agent_run_id};}
+}
+function providerExecutionScopeNormalize(env,projectId,scope){
+  if(!scope||typeof scope!=="object"||Array.isArray(scope)||scope.verified!==true)return null;
+  const repo=String(scope.repo||"").trim(),project=String(projectId||"").trim(),ref=codeVerifyRef(scope.ref||scope.base_ref||"");
+  const raw=Array.isArray(scope.allowed_paths)?scope.allowed_paths:[];
+  if(!repo||repo.toLowerCase()!==project.toLowerCase()||!codeRepoOk(env,repo)||!ref||!raw.length||raw.length>100)return null;
+  const allowed_paths=[...new Set(raw.map(path=>String(path||"").trim()))].sort();
+  if(allowed_paths.length!==raw.length||allowed_paths.some(path=>!codePathOk(path)||codePathProtected(path)))return null;
+  return{project_id:repo.toLowerCase(),resource_scope:{version:1,repo:repo.toLowerCase(),ref,allowed_paths}};
 }
 async function providerAuditList(env,user,limit=100){
   if(!env.KV||typeof env.KV.list!=="function")throw Error("AUDIT_STORE_UNAVAILABLE");
