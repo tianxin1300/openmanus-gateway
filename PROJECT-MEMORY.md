@@ -600,7 +600,7 @@ GitHub Marketplace (GitHub Apps/Actions) is separate from 聚合体 Agent Store 
 
 Repository contents and build scripts are untrusted. Never execute imported code in a user's runtime or expose ambient/provider secrets to build jobs. A Manifest requests capabilities; it never grants them. P0/P5 re-check identity, user-owned provider grants/API-key grants, task/project/resource scope and approval at install/run. P6 preserves source-to-artifact-to-run provenance. P7 must retain local SDK/CLI and other authorized Git-provider paths.
 
-Detailed lifecycle and acceptance criteria are maintained only in ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12.8–§12.12 on PR #667. This is architecture mapping only; no importer, isolated builder, signer, Registry, Agent Store, GitHub App, Marketplace listing or creator payout is claimed implemented or accepted. No P8 or new acceptance denominator.
+Detailed lifecycle and acceptance criteria are maintained only in the main-authoritative ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12.8–§12.12. This is architecture mapping only; no importer, isolated builder, signer, Registry, Agent Store, GitHub App, Marketplace listing or creator payout is claimed implemented or accepted. No P8 or new acceptance denominator.
 
 
 ## 2026-12-07 — PR #667 / #1080 post-merge status (documentation only)
@@ -609,3 +609,15 @@ Detailed lifecycle and acceptance criteria are maintained only in ARCHITECTURE-V
 - The verified `main` HEAD at this check was `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`.
 - Exact-head pre-merge workflow runs #47690148513 (#667) and #47690920200 (#1080) succeeded. No post-merge push workflow run, check-run or status context was returned for the merge SHA; post-merge CI is therefore NOT VERIFIED, not PASS.
 - This records documentation integration only. It does not close Provider-account/G0, Agent Store, P0–P7, or any independent acceptance denominator. No production deployment or payment activation occurred.
+
+
+## 2026-12-07 — Open PR integration map refreshed
+
+The current open-PR inventory contains 21 PRs. The unique architecture crosswalk and integration dispositions are maintained in ARCHITECTURE-VERIFIED-GAP-REGISTER.md §13 (PR #1270 Draft; not merged). Do not use PR numbers or GitHub mergeable flags as the merge order. The register records current branch ancestry divergence and separates:
+- Workbench task authorization (#399), legacy Manifest/UI extraction (#355), and UEAP event/audit work (#403);
+- Provider account/gateway (#679/#721), competing local vaults (#953/#951), owner-bound local runtime (#952), and SIWC/bridge integration (#978);
+- Billing contracts/mock adapter (#1095), independent of P7 paid Agent Store commerce;
+- Relay serialization (#424), owner-only production deploy gate (#361), and read-only health check (#363);
+- documentation/history-only source PRs (#455/#407/#430/#428/#296/#328/#324).
+
+No PR merge, branch deletion, production dispatch, Build/Preview/deploy, live payment or funds movement is authorized by this inventory.
