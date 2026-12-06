@@ -1,6 +1,5 @@
 'use strict';
 
-const { randomUUID } = require('node:crypto');
 const {
   BillingError,
   normalizeOrder,
@@ -24,13 +23,19 @@ function sameOrderIntent(existing, candidate) {
     existing.purchaseType === candidate.purchaseType;
 }
 
-function createBillingService({ adapter, store, clock = () => new Date().toISOString() } = {}) {
+function defaultIdGenerator() {
+  const cryptoApi = globalThis.crypto;
+  if (!cryptoApi || typeof cryptoApi.randomUUID !== 'function') fail('BILLING_ID_GENERATOR_UNAVAILABLE', 'A cryptographic UUID generator is required', 500);
+  return cryptoApi.randomUUID();
+}
+
+function createBillingService({ adapter, store, clock = () => new Date().toISOString(), idGenerator = defaultIdGenerator } = {}) {
   assertPaymentAdapter(adapter);
   if (!store || typeof store.transaction !== 'function') fail('BILLING_INVALID_STORE', 'Atomic billing store is required');
 
   return Object.freeze({
     async createOrder(input) {
-      const order = normalizeOrder({ ...input, orderId: input.orderId || 'ord_' + randomUUID() }, clock());
+      const order = normalizeOrder({ ...input, orderId: input.orderId || 'ord_' + idGenerator() }, clock());
       if (order.channelFamily !== adapter.channelFamily) {
         fail('BILLING_ADAPTER_CHANNEL_MISMATCH', 'Order channel does not match configured adapter');
       }
@@ -139,7 +144,7 @@ function createBillingService({ adapter, store, clock = () => new Date().toISOSt
       if (!Number.isSafeInteger(amountMinor) || amountMinor !== order.amountMinor) {
         fail('BILLING_INVALID_REFUND_AMOUNT', 'This initial contract supports full-order refunds only');
       }
-      const refundId = String(input.refundId || 'ref_' + randomUUID());
+      const refundId = String(input.refundId || 'ref_' + idGenerator());
       const result = await adapter.refund({ refundId, orderId: order.orderId, amountMinor, currency: order.currency, reason: String(input.reason || '') });
       if (!result || result.providerId !== adapter.providerId || result.refundId !== refundId || result.orderId !== order.orderId) {
         fail('BILLING_INVALID_REFUND_RESULT', 'Adapter returned an invalid refund result', 502);
