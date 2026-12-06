@@ -1369,7 +1369,7 @@ test('PACC-G0-064: all public model routes derive canonical execution IDs and Ag
   assert.match(worker,/task_id: crypto\.randomUUID\(\)\.replace\(/);
   assert.match(worker,/agent_id: "openai-compatible-api"/);
 
-  const fileAiStart=worker.indexOf('if (path === "/api/file-ai"');
+  const fileAiStart=worker.indexOf('if (path === "/api/file/ai"');
   const fileAiEnd=worker.indexOf('// ---- 翻译诊断',fileAiStart);
   assert.ok(fileAiStart>=0&&fileAiEnd>fileAiStart);
   const fileAi=worker.slice(fileAiStart,fileAiEnd);
