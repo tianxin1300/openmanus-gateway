@@ -3016,10 +3016,16 @@ async function codeAutoDebugRepair(env, user, pending) {
       return { ok: false, msg: "自动修复无法从服务端确认任务所有者、项目和锁定路径范围，已在 GitHub 读取或写入及模型调用前拒绝。" };
     }
     const currentBranch = await codeWorkbenchBranchCurrent(env, user, repo);
+    const taskCheckpoint = authoritativeTask.checkpoint;
     if (!currentBranch || !currentBranch.ok || !currentBranch.active ||
         String(currentBranch.branch || "") !== String(branch || "") ||
-        !codeTaskMatches(currentBranch.task_id, pending.task_id)) {
-      return { ok: false, msg: "自动修复的临时分支与服务端任务绑定不一致或已失效，已在 GitHub 文件读取、写入及模型调用前拒绝。" };
+        !codeTaskMatches(currentBranch.task_id, pending.task_id) ||
+        !taskCheckpoint || taskCheckpoint.version !== 1 ||
+        String(taskCheckpoint.branch || "") !== String(branch || "") ||
+        String(taskCheckpoint.base_ref || "") !== String(authoritativeManifest.base_ref || "") ||
+        String(currentBranch.baseBranch || "") !== String(authoritativeManifest.base_ref || "") ||
+        String(taskCheckpoint.base_sha || "") !== String(currentBranch.baseCommit || "")) {
+      return { ok: false, msg: "自动修复的临时分支、任务检查点或 Manifest 基线绑定不一致或已失效，已在 GitHub 文件读取、写入及模型调用前拒绝。" };
     }
     const files = {}, shas = {};
     for (const path of paths) {
