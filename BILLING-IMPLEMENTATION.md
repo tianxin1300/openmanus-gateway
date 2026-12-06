@@ -52,7 +52,7 @@ The architecture-to-implementation crosswalk is maintained in [ARCHITECTURE-VERI
 
 1. The in-memory store is a test fixture. A production persistence adapter must provide atomic transaction/idempotency semantics and durable reconciliation.
 2. Subscription renewal, grace period, cancellation-at-period-end, expiry and entitlement restoration require a dedicated lifecycle extension and tests.
-3. Paddle first-launch card adapter is not implemented. Phase 1 is Paddle USD card subscriptions only; provider eligibility, merchant approval and end-to-end acceptance remain required before activation. Do not substitute Lemon Squeezy or Stripe without a new product decision.
+3. Paddle first-launch card adapter is not implemented. Phase 1 is Paddle USD card subscriptions only; provider eligibility, merchant approval and end-to-end acceptance remain required before activation. Do not substitute another payment provider without a new product decision.
 4. Coinbase Payments crypto top-ups are reserved for Phase 2 and are not implemented. The selected asset direction is USDT/USDC, one-time only. USD-order quote binding, exact supported network allowlists, rate source, expiry, confirmations/finality, under/overpayment, refund and reconciliation remain open.
 5. Alipay and WeChat Pay are reserved later-phase adapters only; no live regional collection is enabled.
 6. Apple/Google store purchase verification and server notifications are separate adapter work.
