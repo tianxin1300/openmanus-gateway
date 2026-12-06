@@ -13,7 +13,7 @@ Build a global, USD-first, English-first, BYOA multi-agent platform whose local-
 - BYOA supports both official provider account authorization and user-supplied API keys.
 - The Total Agent, project context, memories, and provider secrets are local-first; cloud services are a minimal, serverless-first control plane, not the default user-data host.
 - Email, Google, and Apple sign-in are first-version requirements.
-- Reserve provider-neutral Billing & Entitlements contracts and adapters: card/USD (Stripe and Lemon Squeezy), crypto (USDT/BTC with Coinbase Commerce and NOWPayments adapter slots), Alipay, WeChat Pay, plus separate Apple App Store and Google Play store-billing adapters. Gumroad remains optional.
+- Define four provider-neutral channel adapters. Initial launch: Stripe card/USD and crypto (USDT/BTC), with USD-denominated orders. Later phase: Alipay and WeChat Pay for CNY/RMB collection. Lemon Squeezy is a future card alternative; Coinbase Commerce and NOWPayments are candidate crypto adapters. Apple App Store and Google Play are separate store adapters; Gumroad is optional.
 - USD-first pricing is configurable. Exact prices, billing periods, lifetime plans, and payment-vendor selection are deliberately undecided.
 - English is the default UI, error, API, log, and normative-document language; Simplified Chinese is secondary.
 - Product subscription entitlements are separate from BYOA model-provider usage charges.
@@ -35,8 +35,8 @@ Before the next implementation slice: refresh main and open PR state, inspect th
 
 ## 2026-12-06 — Latest commercial direction update
 
-- USD is the default public reference currency across website, product introduction, and public pricing; regional payment presentment and settlement currencies are provider/region configuration, and CNY/RMB is not the global default. Alipay and WeChat Pay are reserved as separate regional payment-channel adapters; neither changes USD as the default public reference currency.
-- Distribution targets Apple App Store and Google Play. Four provider-neutral direct-payment channel families are reserved: card/USD (Stripe and Lemon Squeezy), crypto (USDT/BTC with Coinbase Commerce and NOWPayments adapter slots), Alipay, and WeChat Pay; Gumroad remains optional.
+- USD is the global public pricing default. Initial launch: Stripe + crypto (USDT/BTC), with USD-denominated orders. Later phase: Alipay and WeChat Pay accept CNY/RMB through regional configuration; USD remains the global default.
+- Distribution targets Apple App Store and Google Play. Four provider-neutral direct-payment channel families are reserved. Initial launch enables Stripe card/USD and crypto (USDT/BTC), with USD-denominated orders. Later phase enables Alipay and WeChat Pay for CNY/RMB collection. Lemon Squeezy is a future card alternative; Coinbase Commerce and NOWPayments are candidate crypto adapters; Gumroad remains optional.
 - Do not make company incorporation or mainland-China filing an architectural prerequisite. Provider account eligibility, KYC, tax documentation, payout availability, and legal duties remain dependent on jurisdiction and provider rules; do not promise universal individual-account eligibility.
 - Exact price points, packaging, cadence, and first direct-payment vendor remain undecided. No live payment integration or real charge is authorized by this clarification.
 
