@@ -131,6 +131,7 @@ function loadProjectTask(stubs) {
 
 function projectTaskHarness(overrides = {}) {
   const calls = [];
+  let savedTask = null;
   const overviewContent = '# PROJECT_CONTEXT.md\n\nUNIQUE_PROJECT_OVERVIEW_FOR_MODEL\n\n## 完整文件结构\n- src/main.js\n';
   const env = {
     CODE_CLAIMS: {},
@@ -145,7 +146,9 @@ function projectTaskHarness(overrides = {}) {
     codePendingRepo: (_env, repo) => repo,
     codeTaskId: value => /^task-[a-z0-9-]+$/.test(String(value || '')) ? String(value) : '',
     codeNewTaskId: () => 'task-generated-fallback',
-    codeTaskRecord: async (...args) => { calls.push(['task.record', ...args]); const patch = args[4] || {}; return { ok: true, task_manifest: patch.task_manifest || undefined }; },
+    codeTaskRecord: async (...args) => { calls.push(['task.record', ...args]); const patch = args[4] || {}; if (patch.task_manifest) savedTask = { owner_user: args[1], repo: args[2], task_id: args[3], task_manifest: patch.task_manifest }; return { ok: true, task_manifest: patch.task_manifest || undefined }; },
+    codeTaskLoad: async (_env, user, repo, taskId) => savedTask && savedTask.owner_user === user && savedTask.repo === repo && savedTask.task_id === taskId ? savedTask : null,
+    codeTaskManifestNormalize: value => value && value.version === 1 && Array.isArray(value.allowed_paths) ? value : null,
     codePendingLoad: async () => null,
     codePendingActive: () => false,
     codeFileTree: async (_env, repo, ref) => {
