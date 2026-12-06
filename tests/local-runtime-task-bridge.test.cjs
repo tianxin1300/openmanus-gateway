@@ -387,3 +387,48 @@ test('LRTB-007: authenticated owner pairing and explicit enqueue consent are enf
   const unauthenticated = new Request('https://gateway.test/api/local-runtime/status?runtime_id=' + runtimeId);
   assert.equal((await handleLocalRuntimeRoute(unauthenticated, env, new URL(unauthenticated.url), authUser)).status, 401);
 });
+
+
+test('LRTB-009: approval expires, binds the exact request fingerprint, and cannot authorize a second task', async t => {
+  const { runtime, storage } = await makeRuntime(t);
+  const envelope = taskEnvelope();
+  const prepared = await call(runtime, '/tasks/prepare', envelope);
+  assert.equal(prepared.status, 201);
+  const approval_ref = prepared.body.approval_ref;
+  assert.ok(approval_ref);
+
+  const approved = await call(runtime, '/tasks/approve', {
+    owner, runtime_id: runtimeId, approval_ref
+  });
+  assert.equal(approved.status, 200);
+
+  const tamperedRequest = JSON.parse(JSON.stringify(envelope.request));
+  tamperedRequest.input[0].content = 'tampered after approval';
+  assert.equal((await call(runtime, '/tasks/enqueue', {
+    ...envelope, request: tamperedRequest, approval_ref
+  })).status, 403);
+
+  const accepted = await call(runtime, '/tasks/enqueue', { ...envelope, approval_ref });
+  assert.equal(accepted.status, 202);
+  const idempotent = await call(runtime, '/tasks/enqueue', { ...envelope, approval_ref });
+  assert.equal(idempotent.status, 200);
+  assert.equal(idempotent.body.idempotent, true);
+
+  const secondTask = taskEnvelope();
+  assert.equal((await call(runtime, '/tasks/enqueue', {
+    ...secondTask, approval_ref
+  })).status, 403);
+
+  const expiringEnvelope = taskEnvelope();
+  const expiring = await call(runtime, '/tasks/prepare', expiringEnvelope);
+  assert.equal(expiring.status, 201);
+  const approvalHash = crypto.createHash('sha256').update(expiring.body.approval_ref).digest('hex');
+  const approvalRecord = await storage.get('approval:' + approvalHash);
+  assert.ok(approvalRecord);
+  await storage.put('approval:' + approvalHash, {
+    ...approvalRecord, expires_at: Date.now() - 1
+  });
+  assert.equal((await call(runtime, '/tasks/approve', {
+    owner, runtime_id: runtimeId, approval_ref: expiring.body.approval_ref
+  })).status, 409);
+});
