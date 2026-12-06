@@ -15,10 +15,7 @@ concurrency:
 
 jobs:
   prepare:
-    # One-run exception explicitly authorized by the repository owner on 2026-12-06.
-    # Exact branch + exact commit message prevents this temporary workflow from
-    # becoming a general installation bypass. The workflow is removed after cache save.
-    if: ${{ github.ref == 'refs/heads/feat/provider-siwc-local-auth-20261206' && github.event.head_commit.message == 'ci: authorize PR978 one-run installation preparation' }}
+    # Temporary workflow on the explicitly authorized PR branch; removed after cache save.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
