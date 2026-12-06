@@ -84,7 +84,7 @@ test('TASK-MANIFEST-06: AI task target files are read only after the server Mani
   const user = 'owner', repo = 'owner/app', taskId = 'task-manifest-0001';
   async function attempt({ failManifest = false } = {}) {
     const state = { manifest: null, targetReads: [], modelCalls: 0 };
-    const box = run(source + '\\nglobalThis.runProject = codeProject;', {
+    const box = run(source + '\nglobalThis.runProject = codeProject;', {
       codePendingRepo: () => repo,
       codeOwnerGuard: () => '',
       codeTaskId: value => String(value || ''),
@@ -115,6 +115,9 @@ test('TASK-MANIFEST-06: AI task target files are read only after the server Mani
       codeKeywords: () => [],
       codePick: () => [],
       codeShow: () => 'file excerpt',
+      codeParseEdits: () => [],
+      codeEditProposalNormalize: () => null,
+      codeCut: value => String(value),
       codeLLM: async () => { state.modelCalls++; return { text: 'ASK: confirm the scope', from: 'test-model' }; }
     });
     const env = { KV: { put: async () => {}, get: async () => null }, CODE_CLAIMS: {} };
