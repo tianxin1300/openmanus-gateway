@@ -253,6 +253,36 @@ test('LRTB-006: signed runtime routes bind method, path, body, timestamp and one
   assert.equal(alteredResponse.status, 409);
 });
 
+test('LRTB-008: lease and consent expiry transitions are recorded in the runtime event ledger', async t => {
+  const { runtime, state } = await makeRuntime(t);
+  const queued = await call(runtime, '/tasks/enqueue', taskEnvelope());
+  const taskId = queued.body.task.task_id;
+  const taskKey = 'task:' + taskId;
+  const task = await state.storage.get(taskKey);
+
+  await state.storage.put(taskKey, {
+    ...task, status: 'leased', lease_token: 'expired-lease-token',
+    lease_expires_at: Date.now() - 1
+  });
+  const reclaimed = await call(runtime, '/tasks/claim', { runtime_id: runtimeId });
+  assert.equal(reclaimed.body.task.task_id, taskId);
+
+  await state.storage.put(taskKey, {
+    ...reclaimed.body.task, status: 'pending', lease_token: null,
+    lease_expires_at: null, consent_expires_at: Date.now() - 1
+  });
+  const noClaim = await call(runtime, '/tasks/claim', { runtime_id: runtimeId });
+  assert.equal(noClaim.body.task, null);
+  const events = await call(runtime, '/events/list', { owner });
+  assert.ok(events.body.events.some(event =>
+    event.type === 'local_runtime.task_lease_expired' && event.task_id === taskId
+  ));
+  assert.ok(events.body.events.some(event =>
+    event.type === 'local_runtime.task_expired' && event.task_id === taskId &&
+    event.code === 'LOCAL_CONSENT_EXPIRED'
+  ));
+});
+
 test('LRTB-007: authenticated owner pairing and explicit enqueue consent are enforced at Worker routes', async t => {
   const storage = new MemoryStorage();
   const keys = crypto.generateKeyPairSync('ed25519');
