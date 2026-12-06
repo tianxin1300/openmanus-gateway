@@ -39,7 +39,7 @@ Authentication proves account identity; it does not grant access to a user's loc
 
 Create a provider-neutral **Billing & Entitlements** boundary before integrating any payment vendor. The user-confirmed commercial sequence is:
 - **Priority 1 — First launch:** Paddle card payments and USD-denominated subscriptions. The first release is subscription billing only; do not ship stored-value Credits, top-ups, or a unified spend balance in this launch.
-- **Priority 2 — Reserved crypto channel:** Coinbase Commerce adapter capability for USDT and USDC. Reserve the contract and adapter boundary; live crypto checkout requires a separate provider, network, custody, security, and jurisdiction acceptance gate.
+- **Priority 2 — Reserved crypto channel:** Coinbase Commerce adapter capability for USDT and USDC. Reserve the contract and adapter boundary; live crypto checkout requires a separate provider-account, exact network allowlist, custody, security, and jurisdiction acceptance gate. Every crypto payment must bind an explicit asset/network quote, USD order amount, rate source, expiry, invoice/address, confirmation/finality policy, and under/overpayment handling.
 - **Later regional channels:** Alipay and WeChat Pay, subject to provider eligibility and regional compliance.
 - Apple App Store and Google Play remain separate store-billing adapters with their own purchase verification and notification lifecycles.
 
@@ -54,7 +54,7 @@ Do not hard-code any provider into product features. The core domain owns:
 - Subscription lifecycle states, grace periods, cancellation, refund/revocation, renewal, expiry, and reconciliation.
 - Idempotent webhook/event processing and auditable state transitions.
 
-Each provider adapter translates its own checkout, webhook/notification, refund, subscription, and transaction semantics into the internal billing contract. Verify signatures/authenticity before processing; enforce idempotency, replay protection, ordering/reconciliation, and least-privilege credentials. Never trust a client-side "payment succeeded" callback as proof of purchase.
+Each provider adapter translates its own checkout, webhook/notification, refund, subscription, and transaction semantics into the internal billing contract. Verify signatures/authenticity before processing; enforce idempotency, replay protection, ordering/reconciliation, and least-privilege credentials. Never trust a client-side "payment succeeded" callback as proof of purchase. The core records canonical order/account binding and verified events; adapters own provider checkout creation, webhook signature verification, provider status translation and provider-specific API calls.
 
 App Store purchases must use Apple's supported transaction verification and server-notification mechanisms. Google Play purchases must use supported Play Billing verification and Real-time Developer Notifications. Preserve provider-specific merchant, tax, checkout, refund, and subscription responsibilities behind adapters.
 
@@ -129,26 +129,8 @@ Confirmed by the product owner:
 - BYOA supports both official provider-account authorization and user API keys.
 - Local-first Total Agent; serverless-first with a minimal cloud control plane.
 - English-first product and documentation; Simplified Chinese second.
-- Payment provider, channel priority, and Credits staging are owned exclusively by §4 and the staged rollout section below. No other document or historical decision record may override them.
+- Payment provider, channel priority, and Credits staging are owned exclusively by §4. No other document or historical decision record may override them.
 - Do not require company incorporation or mainland-China filing as an architectural prerequisite; provider eligibility and local legal/tax duties remain jurisdiction-dependent.
-
-## Provider-neutral payment contract and staged rollout (authoritative)
-
-This section owns the payment architecture and sequence. Other documents must link here rather than restating vendor priority or Credits rules.
-
-- **Priority 1 / first launch:** Paddle card checkout for USD subscriptions only. No stored-value Credits, top-ups, wallet balance, or cross-product spend balance in the initial release.
-- **Priority 2 / reserved:** Coinbase Commerce adapter for USDT and USDC. The interface may be reserved in the architecture; live checkout remains separately gated by exact supported networks, provider account approval, custody/security review, jurisdiction checks, and end-to-end acceptance.
-- **Later regional channels:** Alipay and WeChat Pay.
-- **After listing, approximately 2–3 months later:** target an OpenRouter-style USD-funded Credits account balance. Initial illustrative conversion is $10 = 1,000 Credits. Credits are intended for eligible platform purchases such as Pro, plugins, and templates. This phase requires a separately accepted ledger, reconciliation, refund/chargeback, idempotency, entitlement-consumption, and consumer-policy design. It is not in first-launch scope.
-- Apple App Store and Google Play remain distinct store billing channels with platform-mandated purchase verification. They do not redefine the direct Paddle launch sequence.
-
-The core owns provider-neutral orders, account binding, verified payment events, subscription state, entitlement grants/revocations, idempotency, refunds, reconciliation, and audit history. Provider adapters own checkout creation, webhook signature verification, provider status translation, and provider-specific API calls. Unverified client redirects never grant entitlements.
-
-Credits, once launched, are an internal platform stored-value ledger. They are not BYOA provider credits, do not pay model-provider invoices, and do not pool or resell model usage. No cash-out or user-to-user transfer is implied. The balance must be backed by immutable, auditable ledger entries; a displayed balance is a projection, not the accounting source of truth.
-
-Paddle's individual-account eligibility, supported jurisdictions, KYC, tax documentation, subscription capabilities, payout availability, and legal duties must be verified before onboarding and live charging. The user is a solo developer; company incorporation or mainland-China filing must not be hard-coded as an architectural prerequisite, but no universal provider eligibility is promised.
-
-No vendor credentials, merchant onboarding, live checkout, real charge, crypto custody, or funds movement is authorized by this architecture update.
 
 ## 10. Universal Agent Engine and scenario-based Agent products (user-confirmed 2026-12-06)
 
