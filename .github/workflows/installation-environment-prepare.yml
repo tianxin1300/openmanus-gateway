@@ -2,11 +2,6 @@ name: installation-environment-prepare
 run-name: installation environment prepare · ${{ github.event.inputs.request_id || 'manual' }}
 
 on:
-  # Temporary push trigger is restricted to PR #978's branch and removed after
-  # its owner-authorized one-run cache preparation completes.
-  push:
-    branches:
-      - feat/provider-siwc-local-auth-20261206
   workflow_dispatch:
     inputs:
       request_id:
@@ -35,7 +30,7 @@ concurrency:
 
 jobs:
   installation-freeze-status:
-    if: ${{ github.event_name == 'workflow_dispatch' && vars.GLOBAL_INSTALLATION_FREEZE != 'false' }}
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - name: Report frozen installation state
@@ -46,23 +41,22 @@ jobs:
           echo "No package, browser, or system dependency installation was attempted."
           echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE" >> "$GITHUB_STEP_SUMMARY"
   installation-authorization-status:
-    if: ${{ github.event_name == 'workflow_dispatch' && vars.GLOBAL_INSTALLATION_FREEZE == 'false' && inputs.authorize_installation != 'yes' }}
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' && inputs.authorize_installation != 'yes' }}
     runs-on: ubuntu-latest
     steps:
       - name: Report missing one-run authorization
         run: |
           echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: explicit one-run installation authorization was not supplied."
   prepare:
-    # Manual preparation requires both gates. The temporary PR #978 push path is
-    # enabled only for the already owner-authorized one-run cache preparation.
-    if: ${{ (github.event_name == 'workflow_dispatch' && vars.GLOBAL_INSTALLATION_FREEZE == 'false' && inputs.authorize_installation == 'yes') || github.event_name == 'push' }}
+    # Fail closed: both the repository freeze switch and one-run approval are required.
+    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' && inputs.authorize_installation == 'yes' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout authorized ref
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.ref_name || 'main' }}
+          ref: ${{ inputs.ref || 'main' }}
 
       - name: Setup Node
         uses: actions/setup-node@v4
