@@ -508,3 +508,26 @@ This does not close AG-01/03/05/07/10:
 - AG-05 lacks server-authoritative approvalRef + operation fingerprint + policy-version binding; current enqueue consent is owner-authenticated `user_approved` plus short-lived consent ID.
 - AG-10 local DO events are not integrated into unified Audit Event Core/Evidence Ledger or cross-module evidence queries.
 - L4 Preview, real provider account/model and device acceptance remain open.
+
+
+---
+
+## 2026-12-06 — P7 publisher, Scenario Agent and marketplace governance mapping
+
+Third-party Agent publishing is within the existing P7 final vision. It introduces no new audit module or denominator. Reuse AG-01–AG-10 and the existing Audit Core.
+
+Required governance coverage:
+- **AG-01 Identity & authorization:** publisher identity and ownership; user/tenant identity; install/uninstall; account/grant ownership; scope consent, renewal, expiry and revocation.
+- **AG-02 Task lifecycle:** Agent package/version and publisher bound to task, project, run and handoff; preserve parent/child run lineage.
+- **AG-03 Model invocation:** record non-secret provider/account/grant references, selected model/runtime, routing reason, Agent/package version, budget owner and outcome; enforce the user's BYOA grants.
+- **AG-04 Tool/external connector:** publisher provenance, tool source/version/license, requested capability, resolved grant and data egress scope.
+- **AG-05 Human approval:** bind high-risk data access, external communication, financial/legal/health-related side effects and permission expansion to an authoritative approval reference, exact operation fingerprint and policy version.
+- **AG-06 Delivery/evidence:** preserve package version, inputs/outputs references, validation/evaluation results, approvals, execution evidence, rollback and delivery status.
+- **AG-07 Project/resource isolation:** bind package execution to authorized project/resource IDs and task scope; reject cross-tenant and out-of-scope references.
+- **AG-08 Agent/runtime behavior:** isolate execution, enforce resource/network limits, cancellation, timeout, dependency integrity and recovery.
+- **AG-09 Policy/configuration:** record review status, allow/deny decisions, capability policy, ranking/placement policy and emergency disable changes.
+- **AG-10 Audit integrity:** append tamper-evident lifecycle events for submit, validate, sign, publish, discover, install, grant, execute, update, revoke, uninstall, takedown and payout/refund; keep secrets and raw credentials out of evidence.
+
+A publisher's Manifest, signature, paid verification badge, rating or marketplace listing is never an authorization grant. Runtime authorization must be re-evaluated at execution time using server-authoritative identity, task/project binding, policy version and active user grants. Missing evidence, invalid signatures, revoked releases, scope mismatch, stale approval or audit write failure must fail closed for protected operations.
+
+Commercial ranking, sponsored placement and certification must be transparent and must not imply that payment buys elevated execution permissions or a security guarantee. Marketplace seller onboarding, revenue share, payout, refunds, tax and disputes require separate Billing & Entitlements and jurisdiction/provider acceptance; no particular commission or certification price is approved.
