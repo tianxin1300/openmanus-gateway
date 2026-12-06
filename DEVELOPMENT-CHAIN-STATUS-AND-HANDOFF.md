@@ -375,3 +375,13 @@ This snapshot supersedes the earlier `2766aa5...` verification snapshot for the 
 - **Installation freeze:** SUCCESS; no dependencies/browsers installed.
 - Subsequent commits are documentation-only. The compare from this code/test SHA to the current PR head shows changes only in the Provider authorization matrix and acceptance/handoff/memory records; `worker.js`, frontend and tests are unchanged. The docs-only head itself has not received a separate Actions run.
 - **Acceptance boundary:** Google Gemini CLI OAuth remains prohibited; Gemini Developer API Key remains supported; Vertex AI user ADC remains Local-Runtime-only. Cerebras has API-Key adapter code and Mock verification only; no live account request. OpenAI SIWC Local Runtime, Meta written authorization, Z.ai agentic-terms clarification, Perplexity/Together/Fireworks/Moonshot hosted-BYOK terms clarification, real Provider credentials and full G0 acceptance remain open. PR #721 remains Draft; no main merge or production deployment.
+
+
+## 2026-12-06 — G0 continuation handoff
+
+- Current G0 working branch: `feat/provider-g0-gateway-guard-20261206` (PR #721, Draft, stacked on PR #679).
+- Latest exact code/test SHA: `b24b99b8730b2aa8b0b316be31e650ae2b20d381`.
+- Run [47597914058](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47597914058): SUCCESS; L1 917/917 PASS; L2 NOT REQUIRED; L3/L4 SKIPPED.
+- First UEAP slice: correlation ID + distinct Agent run IDs across the current three-provider AI Team and Provider model audit chain. State: IMPLEMENTED_NOT_INTEGRATED.
+- Next work must continue with server-derived project/task/resource scope and Policy Decision, then propagate UEAP through Web Chat, Feishu, Code Assist/auto-repair, translation, Dify, scheduled and connector paths; connect Local Runtime approvalRef to common approval/audit events; unify Evidence Ledger and high-impact fail-closed behavior.
+- Do not merge main or deploy production. Before additional changes, inspect current PR #721/#679/#951/#952/#953/#978 heads and any dependent branch movement. Preserve the two fixed failed-run test-order records; do not blindly rerun them.
