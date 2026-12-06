@@ -2951,6 +2951,12 @@ async function codeAutoDebugRepair(env, user, pending) {
       if (!current.ok || !current.exists) return { ok: false, msg: "读取临时分支文件失败：" + path + "：" + (current.msg || "文件不存在") };
       files[path] = current.text; shas[path] = current.sha;
     }
+    const authoritativeTask = await codeTaskLoad(env, user, repo, pending.task_id).catch(() => null);
+    const authoritativeManifest = authoritativeTask && codeTaskManifestNormalize(authoritativeTask.task_manifest);
+    if (!authoritativeTask || String(authoritativeTask.owner_user || "") !== String(user || "") || String(authoritativeTask.repo || "").toLowerCase() !== repo.toLowerCase() || String(authoritativeTask.task_id || "") !== String(pending.task_id || "") || !authoritativeManifest || paths.some(path => !authoritativeManifest.allowed_paths.includes(path))) {
+      return { ok: false, msg: "自动修复无法从服务端确认任务所有者、项目和锁定路径范围，已在模型调用前拒绝。" };
+    }
+    const providerContext = { user, accountId: pending.provider_account_id, model: pending.provider_model, taskId: pending.task_id, agentId: "code-auto-repair", fallbackAccountIds: pending.provider_fallback_account_ids, projectId: repo.toLowerCase(), resourceScope: { verified: true, repo, ref: authoritativeManifest.base_ref, allowed_paths: authoritativeManifest.allowed_paths } };
     const context = env.KV ? await env.KV.get("code:project-context:" + repo.toLowerCase(), "json").catch(() => null) : null;
     const auto = pending.auto_debug || {};
     const system = codeEditRules({ names: [pending.project || "项目"], repo }) +
@@ -3009,7 +3015,7 @@ async function codeAutoDebugRepair(env, user, pending) {
       "\n本次任务涉及文件及改动位置：",
       fileContexts
     ].join("\n");
-    const response = await codeLLM(env, [{ role: "system", content: system }, { role: "user", content: userMessage }], 60000, { user, accountId: pending.provider_account_id, model: pending.provider_model, taskId: pending.task_id, agentId: "code-auto-repair", fallbackAccountIds: pending.provider_fallback_account_ids });
+    const response = await codeLLM(env, [{ role: "system", content: system }, { role: "user", content: userMessage }], 60000, providerContext);
     if (!response.text) return { ok: false, msg: "自动修复模型不可用：" + ((response.tried || []).join("；") || "没有模型返回内容") };
     const proposal = codeEditProposalNormalize(response.text);
     if (!proposal) return { ok: false, msg: "模型没有返回符合 schema_version=1 的完整 SEARCH/REPLACE 修复提案" };
