@@ -654,7 +654,7 @@ The P-stage names and module names below are copied from the canonical `CORE-CAP
 | #296 | Legacy 14-phase acceptance/handoff snapshot | Historical acceptance context only; not a current P-stage definition | Do not merge as a current roadmap or acceptance authority. Preserve only historical evidence that is still absent from current ACCEPTANCE; current P0–P7 and separate denominators govern. |
 | #328 | Controlled workflow dispatch Relay evidence | P4 Workflow Engine; P5 audit/authorization evidence | Documentation-only historical evidence. Extract exact run/authorization facts only if still missing; current Relay implementation belongs to #424 and the existing controlled path. |
 | #324 | PR #314 Cloudflare diagnosis and secret-isolation history | P0 engineering evidence; P5 Trust & Governance | Documentation-only historical snapshot. Do not reintroduce stale PR/run statuses or superseded blockers; retain only verified facts missing from current acceptance/handoff. |
-| #1270 | Canonical architecture/governance documentation integration | All P0–P7 as crosswalk; eight modules as taxonomy; GPA-01–10 and existing acceptance ledgers remain separate | Current documentation integration branch. It records #667/#1080 post-merge facts, P7 future dual-ledger economics and the refreshed PR map. Exact verified head `6bda24550a8f17c10317b165f155a3455e159afa`; Run `47710524458` passed L1 831/831 and L3; L2 NOT_REQUIRED, L4 SKIPPED. Draft/unmerged; documentation/static-review evidence only, no merge or deployment. |
+| #1270 | Canonical architecture/governance documentation integration | All P0–P7 as crosswalk; eight modules as taxonomy; GPA-01–10 and existing acceptance ledgers remain separate | Current documentation integration branch. It records #667/#1080 post-merge facts, P7 future dual-ledger economics, the refreshed PR map and §15 traceability contract. Exact verified head `622b5f1f64282cded987ecfef8e2720db9723f1d`; Run `47710795107` passed L1 831/831 and L3; L2 NOT_REQUIRED, L4 SKIPPED. Draft/unmerged; documentation/static-review evidence only, no merge or deployment. |
 
 ### 13.2 Conflict families and dependency-aware integration order
 
@@ -713,7 +713,7 @@ These are static code-review findings only. No exploit reproduction or new secur
 
 ### 13.3 Exact-head evidence and status limits
 
-- Historical PR #1270 head `0ed3ff96156fd408f2598f968e1354b36e9ab1ac`, Run `47694996741`: L1 831/831 PASS, L2 NOT_REQUIRED, L3 PASS, L4 SKIPPED. Superseded by latest recorded exact head at this update: PR #1270 head `6bda24550a8f17c10317b165f155a3455e159afa`, Run `47710524458`: L1 831/831 PASS, L2 NOT_REQUIRED, L3 PASS, L4 SKIPPED. Both runs validate documentation/static-review scope only, not every PR mapped above.
+- Historical PR #1270 head `0ed3ff96156fd408f2598f968e1354b36e9ab1ac`, Run `47694996741`: L1 831/831 PASS, L2 NOT_REQUIRED, L3 PASS, L4 SKIPPED. Superseded by latest exact-head evidence at this update: PR #1270 head `622b5f1f64282cded987ecfef8e2720db9723f1d`, Run `47710795107`: L1 831/831 PASS, L2 NOT_REQUIRED, L3 PASS, L4 SKIPPED. Both runs validate documentation/static-review scope only, not every PR mapped above.
 - PR #1095 head `865f665640bdf7c77b9a97d50e2969af989c54ec`, Run `47695710226`: L1 857/857 PASS, L2 NOT_REQUIRED for this contracts/tests/docs-only delta, L3 PASS, L4 SKIPPED. This is Mock contract evidence only. PR base remains at `3cd5adc96314b7090d05c47539213338ee278361`, while the current main snapshot is `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`; refresh and revalidate before merge consideration.
 - PR #721/#679/#953/#951/#952/#978 and #399/#403/#355 have not been accepted by this crosswalk. Their current heads and base relationships were re-read on 2026-12-07; historical run results do not prove the current head.
 - All other listed PRs remain open. No merge, branch deletion, production dispatch, Build, Preview, production deployment, secret change, live payment or funds movement was performed.
@@ -772,7 +772,7 @@ The next merge proposal must list exact PR numbers, exact current head SHAs, ref
 
 | ID | 已发现的问题 / 影响 | 涉及 PR / 文档 | 尚需动作与核销标准 | 状态 |
 |---|---|---|---|---|
-| INT-01 | #1270 PR body 与分支文件中的测试 SHA/历史 run 记录存在不一致风险；快照出现过 75f263…、2fe172…、0ed3ff… 等头部记录，不能混用。 | #1270 body、§13.3、branch ref | 每次更新重读 PR 当前 head SHA、branch ref SHA、compare 和 Actions run head_sha；统一证据索引。 | OPEN |
+| INT-01 | Historical #1270 head/run snapshots once diverged across PR body, register and branch handoff. | #1270 body, branch ref, §13.3, Actions | RESOLVED for the current snapshot: re-read PR #1270 metadata and branch HEAD `622b5f1f64282cded987ecfef8e2720db9723f1d`, confirmed base `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`, compare 56 ahead / 0 behind, verified exact-head Run `47710795107`, and synchronized the PR body. Older SHAs/runs remain explicitly historical; repeat this read-back after every subsequent branch update. | RESOLVED |
 | INT-02 | #1270 §13 是 21 个开放 PR 的初步 crosswalk，不等于 21 个 PR 都完成代码语义/安全审计。 | #1270 §13 | 按本清单分族逐个完成代码审查；历史文档 PR 只做事实去重。 | OPEN |
 | INT-03 | 分支祖先关系/文件重叠不代表可安全整体合并；#399/#721/#978/#1095 均存在大范围 divergence。 | #399/#721/#978/#1095 等 | 基于当前 main 做最小代码切片提取与依赖顺序验证；记录排除的旧文件/重复实现。 | OPEN |
 | INT-04 | handoff 含部分历史状态和阶段目标快照，可能与当前权威 P0–P7/Global Product Architecture 有过时表述。 | handoff、PROJECT-MEMORY、ACCEPTANCE | 仅更新当前快照并保留历史来源；架构决策回链唯一权威文档；验收分母保持独立。 | OPEN |
