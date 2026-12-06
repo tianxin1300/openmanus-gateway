@@ -7,7 +7,7 @@
 This implementation follows the product-owner-confirmed direction in PR [#1080](https://github.com/tianxin1300/openmanus-gateway/pull/1080):
 
 - The Billing & Entitlements core depends on internal contracts, not vendor SDKs.
-- Four direct-payment families are represented: card/USD and crypto/USD-order (USDT/BTC) for the initial phase; Alipay/CNY and WeChat Pay/CNY reserved for a later phase.
+- Four direct-payment families are represented: first-launch card/USD via Lemon Squeezy (Paddle is the fallback / alternative Merchant of Record provider); Stripe direct card processing and crypto/USD-order (USDT/BTC) are reserved for a later phase; Alipay/CNY and WeChat Pay/CNY are reserved for a later regional phase.
 - Apple App Store and Google Play remain separate store-billing adapters; Gumroad is optional.
 - Product entitlements are distinct from BYOA model-provider usage and credentials.
 - No live checkout, merchant onboarding, vendor credentials, real charge, crypto custody, or funds movement is included.
@@ -52,8 +52,8 @@ The architecture-to-implementation crosswalk and historical acceptance mapping i
 
 1. The in-memory store is a test fixture. A production persistence adapter must provide atomic transaction/idempotency semantics and durable reconciliation.
 2. Subscription renewal, grace period, cancellation-at-period-end, expiry and entitlement restoration require a dedicated lifecycle extension and tests.
-3. Real Stripe adapter is not implemented. Signature verification, checkout, refunds, subscriptions and reconciliation must be added only after this shared contract is reviewed.
-4. Crypto checkout is not implemented. USD-order quote binding, exact USDT/BTC asset/network allowlists, rate source, expiry, confirmations/finality, under/overpayment, refund and reconciliation remain open.
+3. Lemon Squeezy first-launch adapter is not implemented. Paddle is the fallback / alternative Merchant of Record option and is not planned for simultaneous first-launch integration. Stripe direct card adapter is reserved for a later phase; vendor-specific checkout, webhook verification, refunds, subscriptions and reconciliation must be implemented only after the shared contract and provider eligibility are reviewed.
+4. Crypto checkout is reserved for a later phase and is not implemented. USD-order quote binding, exact USDT/BTC asset/network allowlists, rate source, expiry, confirmations/finality, under/overpayment, refund and reconciliation remain open.
 5. Alipay and WeChat Pay are reserved later-phase adapters only; no live regional collection is enabled.
 6. Apple/Google store purchase verification and server notifications are separate adapter work.
 7. The service is not wired to Worker routes, user-facing UI, or production entitlements. No account or payment data is persisted to Cloudflare.
