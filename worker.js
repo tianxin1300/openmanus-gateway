@@ -2956,8 +2956,13 @@ async function codeAutoDebugRepair(env, user, pending) {
   return await codeWorkbenchWithLock(env, user, repo, "auto-debug-repair", async () => {
     const paths = [...new Set((pending.edits || []).map((edit) => String(edit.path || "")).filter(Boolean))];
     if (!paths.length) return { ok: false, msg: "待修复任务没有可定位的变更文件" };
-    // Resolve the owner-scoped task and immutable resource Manifest before any
-    // GitHub read. A pending edit list is mutable workflow state, not authority.
+    // Check the authenticated owner/repository/path policy first, without I/O.
+    // Then resolve the owner-scoped task and immutable Manifest before any GitHub read.
+    // A pending edit list is mutable workflow state, not authority.
+    for (const path of paths) {
+      const guard = codePushGuard(env, user, repo, path);
+      if (guard) return { ok: false, msg: "自动修复写入被权限策略拒绝：" + path + "：" + guard };
+    }
     const authoritativeTask = await codeTaskLoad(env, user, repo, pending.task_id).catch(() => null);
     const authoritativeManifest = authoritativeTask && codeTaskManifestNormalize(authoritativeTask.task_manifest);
     if (!authoritativeTask || String(authoritativeTask.owner_user || "") !== String(user || "") || String(authoritativeTask.repo || "").toLowerCase() !== repo.toLowerCase() || String(authoritativeTask.task_id || "") !== String(pending.task_id || "") || !authoritativeManifest || paths.some(path => !authoritativeManifest.allowed_paths.includes(path))) {
@@ -2965,8 +2970,6 @@ async function codeAutoDebugRepair(env, user, pending) {
     }
     const files = {}, shas = {};
     for (const path of paths) {
-      const guard = codePushGuard(env, user, repo, path);
-      if (guard) return { ok: false, msg: "自动修复写入被权限策略拒绝：" + path + "：" + guard };
       const current = await codeGetFile(env, repo, path, branch);
       if (!current.ok || !current.exists) return { ok: false, msg: "读取临时分支文件失败：" + path + "：" + (current.msg || "文件不存在") };
       files[path] = current.text; shas[path] = current.sha;
