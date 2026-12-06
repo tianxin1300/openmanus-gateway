@@ -721,3 +721,67 @@ These are static code-review findings only. No exploit reproduction or new secur
 ### 13.4 Owner confirmation gate
 
 The next merge proposal must list exact PR numbers, exact current head SHAs, refreshed base SHAs, selected code slices, tests and evidence, plus explicitly excluded stale/duplicate files. This map itself does not authorize merging any PR. The owner will be asked to confirm only after the remaining code-level comparisons and exact-head verification are complete.
+
+
+## 14. 持续整改与交接核对清单 — 发现项登记（2026-12-07）
+
+**用途：** 本节是 §13 PR crosswalk 的可执行缺口索引，不新增架构阶段或验收分母。每项必须按“发现 → 代码整改 → 针对性测试 → 精确 SHA 证据 → 对应专项账本核销”推进。状态定义：OPEN=缺口/审计未闭合；PARTIAL=局部修复或测试完成、整体未验收；DEPENDENCY=需先选择/刷新依赖；NOT_STARTED=尚未完成代码级审计。
+
+### 14.1 P0/P4/P5 — Workbench 第 3 项：服务端工具策略与任务范围
+
+| ID | 已发现的问题 / 影响 | 代码位置 / PR | 已有证据（边界） | 尚需整改与核销标准 | 状态 |
+|---|---|---|---|---|---|
+| WB3-01 | main 的 codeTaskLoad() 将 KV 读取异常捕获并转成 null，把存储故障与任务不存在混为一谈，授权链无法区分 503 与 403。 | main worker.js（此前读取 blob SHA 98930ccf9d18c474d8570cf85fc7a44e64e7aa47）；#399 | #399 增加 strictRead；测试 SHA 5fdd5cc6581f995693d1dc2a1d2f071164926513，Run 47697761304：L1 1035/1035 PASS；L3/L4 SKIPPED。 | 在当前基线整合 strict-read 语义；分别断言 KV 故障→503、任务缺失/失效→403；覆盖实际 HTTP handler。 | PARTIAL |
+| WB3-02 | 旧 TSP-034 harness 未加载真实 codeTaskLoad，ReferenceError 被 catch 转成 503，测试未证明 KV 故障。 | #399 tests/workbench-tool-scope-policy.test.cjs | 已修复为执行真实 Worker source slice，覆盖读失败、任务不存在、有效任务；首次红叉是重复声明 codeTaskKey，已修复。 | 保留回归并扩展实际路由集成测试，防止测试退化为模拟成功。 | PARTIAL |
+| WB3-03 | 尚未证明所有任务绑定入口都从服务端权威存储重载 Manifest/checkpoint，并一致校验 owner、repo、ref、task、allowed_paths/resource scope。 | #399 worker.js；Workbench route/adapter tests | 目前只有局部 context 测试，不代表所有调用入口。 | 枚举 branch create/save/verify/preview/merge/discard、provider adapter、自动修复/多模态入口；拒绝客户端伪造或陈旧 Manifest。 | OPEN |
+| WB3-04 | 全路由默认拒绝和绕过审计未完成；一个 helper/route 通过不能证明其他入口、别名或 adapter 无旁路。 | #399/#403/#355；worker.js、Workbench tests | #399 broad/diverged；#403 UEAP/event 分支不能代替授权审计；#355 是旧 Manifest/UI 分支。 | 覆盖无身份/无任务、缺失/损坏 Manifest、错误 owner/repo/ref/path、跨用户、撤销 grant、过期 checkpoint、直接 adapter/provider 调用和 route alias 绕过。 | OPEN |
+| WB3-05 | KV binding 缺失（开发环境预期）与 binding 存在但读取失败，必须区分测试语义。 | Worker route tests / #399 | 有 strictRead 局部测试，无完整故障矩阵。 | absent binding 按开发契约处理；configured binding read failure 必须 fail closed/503；不得混写成同一种 KV unavailable。 | OPEN |
+| WB3-06 | Workbench 第 3 项整体仍未核销；L1 1035/1035 不证明服务端授权全链路、L3 Worker runtime 或完整绕过防护。 | Workbench 专项账本、ACCEPTANCE.md、#399 | Run 47697761304 的 L3/L4 SKIPPED（manual workflow_dispatch）。 | 建立 route × principal × task/resource × failure/bypass 矩阵，覆盖真实 Worker handler；按原专项分母逐项核销。 | OPEN |
+
+### 14.2 P0/P2/P4/P5 — Provider Account 与 Local Runtime
+
+| ID | 已发现的问题 / 影响 | 代码位置 / PR | 已有证据（边界） | 尚需整改与核销标准 | 状态 |
+|---|---|---|---|---|---|
+| PA-01 | Provider 分支祖先关系严重分叉；#721 不是 #679 的窄增量，不能整体堆叠或合并。 | #679/#721 | compare #679→#721 diverged 380 ahead/2 behind；跨 Worker、UI、Issue Agent、测试和架构文档。 | 在当前 main 重建依赖图，逐入口提取 account binding；每个模型入口核验服务端 actor/account ownership 与 AuthGrant。 | DEPENDENCY |
+| PA-02 | 尚未证明所有模型调用入口均绑定当前登录用户拥有的 ProviderAccount/AuthGrant；旧入口可能未纳入同一授权链。 | #721/#679；Worker chat/code/Issue/Cron/API adapters | 当前 crosswalk 仅识别代码范围，未完成逐入口安全闭环。 | 逐一审计 Web Chat、Code Mode/Assist、OpenAI-compatible API、Issue/Cron、Feishu/Dify；覆盖跨用户、伪造 account/grant、撤销、过期、并发切换和模型成功后写回授权能力。 | OPEN |
+| PA-03 | #953 与 #951 是竞争 Vault 设计：#953 文件 race 防护较强但缺少明确多进程锁及操作时 principal isolation；#951 owner/grant scoped 与 per-record lock 较强，但有文件打开 TOCTOU、路径 canonicalization、明文 Buffer 清零时序和 stale-lock recovery 缺口。 | #953 provider-local-runtime/vault.cjs；#951 runtime/local/provider-token-vault.mjs | 已完成静态源码比较；未完成 exploit reproduction 或安全回归测试。 | 明确 single-OS-user vault 或 multi-principal local service trust model；只选择一套。按选择结果修复并测试 symlink-swap、路径逃逸、并发写、崩溃锁恢复、跨 principal 访问和 plaintext zeroization。 | DEPENDENCY |
+| PA-04 | #952 只证明 orchestration contract；授权 verifier、grant store、vault、transport 均为 stub，不能证明真实凭据验证、持久化、重放防护或进程隔离。 | #952 runtime/local-runtime-core.mjs | 静态 review；stub tests 覆盖 owner mismatch、cloud target、revoked/mismatched grant、missing credential denial。 | 与选定 Vault/Provider Gateway 集成；测试证明验证、grant 生命周期、并发撤销、replay、transport 前授权和本地执行隔离。 | OPEN |
+| PA-05 | #978 混合 SIWC OAuth、CLI、bridge、vault、workflow 和大量测试/文档，不能按 OAuth patch 直接接受；相对 #953 diverged。 | #978 | compare #953→#978 diverged 196 ahead/1 behind；旧 SHA workflow 证据不代表当前头。 | 拆分 OAuth callback/state/PKCE、session→local task binding、bridge、CLI 与 workflow delta；审计 CSRF/replay/state fixation、redirect allowlist、token audience/expiry/revoke、origin/egress 和 secret redaction。 | OPEN |
+| PA-06 | Provider lifecycle 串行化还必须覆盖模型调用成功后的授权能力写回；仅保护创建/删除或 token refresh 不足。 | #721/#978 Provider lifecycle | 历史专项讨论已指出该路径必要，当前 crosswalk 无完整精确测试证据。 | 添加并发模型成功→capability persistence 与 revoke/rotate 竞争测试，确保旧请求不能复活或覆盖已撤销/换代 grant。 | OPEN |
+
+### 14.3 GPA-01/03/04 — Billing & Entitlements
+
+| ID | 已发现的问题 / 影响 | 代码位置 / PR | 已有证据（边界） | 尚需整改与核销标准 | 状态 |
+|---|---|---|---|---|---|
+| BILL-01 | #1095 仅有 provider-neutral contracts + Mock Adapter，未接 Worker route、production persistence 或真实支付 provider。 | #1095 billing/* | SHA 865f665640bdf7c77b9a97d50e2969af989c54ec，Run 47695710226：L1 857/857 PASS、L3 PASS、L4 SKIPPED；Mock only。 | 刷新 main base 后复验；按 GPA 分阶段接 durable store、Worker routes、Paddle subscriptions/webhooks、续费/取消/宽限/过期/退款/对账；真实支付须另行授权。 | PARTIAL |
+| BILL-02 | Payment lifecycle 缺续费、grace/expiry、cancel-at-period-end、partial refund、durable replay/reconciliation 等完整语义。 | #1095 contracts/service/mock | Mock 覆盖签名、owner/order/session/amount/currency、重复事件和部分退款基础切片，不代表真实 provider 行为。 | 对合法/非法状态转移、乱序/重放/冲突、原子幂等与恢复建测试；真实 provider webhook 独立验收。 | OPEN |
+| BILL-03 | Agent 商业化账本、卖家资格、佣金、开发者结算与退款争议尚未实现；不得混入首发 Agent Store 或 BYOA 模型账单。 | P7 future commercial phase；GPA；#1095 之外 | 架构决策已记录；无实现证据。 | 后续独立商业阶段定义 seller/KYC/tax/refund/dispute/payout acceptance；Credits 不得支付 BYOA 模型账单。 | NOT_STARTED |
+
+### 14.4 P0/P4/P5/P6 — Relay、交付授权与健康证据
+
+| ID | 已发现的问题 / 影响 | 代码位置 / PR | 已有证据（边界） | 尚需整改与核销标准 | 状态 |
+|---|---|---|---|---|---|
+| DEL-01 | Relay #424 变更窄，但分支落后/分叉；旧证据不足以证明当前基线串行化与非 FIFO caveat。 | #424 workflow + tests | 此前 compare main→#424 落后 17 commits；未在当前 main 刷新。 | 提取最小 workflow/test delta，验证并发 dispatch、重复评论、取消/重试和非 FIFO 语义；先查明旧事件再考虑触发。 | DEPENDENCY |
+| DEL-02 | owner-only production deployment authorization 的主体身份、精确 SHA、成功 test-project 绑定、allowlist、重放/竞态和“merge 不等于 deploy”尚未全链路证明。 | #361 | 当前仅有 PR crosswalk；本轮未完成代码级审计。 | 用真实 handler/workflow 验证非 owner、错误 SHA、旧 run、重复/并发审批、错误分支及 merge-only 不部署；不执行生产部署。 | NOT_STARTED |
+| DEL-03 | read-only production health workflow 需证明无 secret 写入、部署、模型调用或其他副作用；HTTP 200 不能替代部署/功能验收。 | #363 | 仅有 broad branch/文件重叠识别。 | 提取最小 workflow，审查 action/脚本权限与网络副作用；用 mock/只读测试证明零写入并验证结果来源。 | NOT_STARTED |
+| DEL-04 | #403 UEAP event/audit 与 #399 task authorization 目标不同；事件链不能替代授权门禁，且需证明事件写入失败时的 fail-closed/可靠性。 | #403 | 分支高度分叉；尚未完成精确代码路径审计。 | 审计 actor attribution、事件顺序、持久化失败、脱敏、幂等/重放、取消/恢复；证明 event 不会反向授予 capability。 | OPEN |
+
+### 14.5 分支整合与证据卫生
+
+| ID | 已发现的问题 / 影响 | 涉及 PR / 文档 | 尚需动作与核销标准 | 状态 |
+|---|---|---|---|---|
+| INT-01 | #1270 PR body 与分支文件中的测试 SHA/历史 run 记录存在不一致风险；快照出现过 75f263…、2fe172…、0ed3ff… 等头部记录，不能混用。 | #1270 body、§13.3、branch ref | 每次更新重读 PR 当前 head SHA、branch ref SHA、compare 和 Actions run head_sha；统一证据索引。 | OPEN |
+| INT-02 | #1270 §13 是 21 个开放 PR 的初步 crosswalk，不等于 21 个 PR 都完成代码语义/安全审计。 | #1270 §13 | 按本清单分族逐个完成代码审查；历史文档 PR 只做事实去重。 | OPEN |
+| INT-03 | 分支祖先关系/文件重叠不代表可安全整体合并；#399/#721/#978/#1095 均存在大范围 divergence。 | #399/#721/#978/#1095 等 | 基于当前 main 做最小代码切片提取与依赖顺序验证；记录排除的旧文件/重复实现。 | OPEN |
+| INT-04 | handoff 含部分历史状态和阶段目标快照，可能与当前权威 P0–P7/Global Product Architecture 有过时表述。 | handoff、PROJECT-MEMORY、ACCEPTANCE | 仅更新当前快照并保留历史来源；架构决策回链唯一权威文档；验收分母保持独立。 | OPEN |
+
+### 14.6 下一轮固定核对顺序
+
+1. **锁定证据基线：** 读取 main SHA、#1270 branch/PR 最新 head、#399/#679/#721/#951/#952/#953/#978/#1095 当前 head/compare；核对 Actions run 实际 head_sha。先解决文档与 PR body 的证据不一致。
+2. **Workbench 第 3 项优先：** 从 #399 抽取实际 task-scope Worker 代码，逐路由列出授权入口/adapter/bypass；先补最小真实 handler 测试，再决定可移植代码。不得把 L1 1035/1035 或 L3 SKIPPED 写成整体通过。
+3. **Provider 家族：** 完成 #679/#721 逐模型入口授权映射；确定 local trust model 后在 #951/#953 选择唯一 Vault；之后集成 #952，最后审查 #978 OAuth/bridge/workflow。
+4. **独立控制面：** 刷新 #1095、#424 基线；分别审计 #361、#363、#403，不把 Billing、UEAP 或健康检查混成 Workbench 授权验收。
+5. **更新证据：** 每项只记录精确 SHA、测试范围、run ID、PASS/SKIPPED/NOT RUN；局部测试修正标为 PARTIAL；完整核销回写原有专项账本与 ACCEPTANCE.md。
+6. **合并门禁：** 代码切片审计、依赖刷新、精确头测试和集成顺序整理完毕后，才提交包含 PR、SHA、文件切片、测试证据与排除项的合并清单；本节不授权合并或生产部署。
+
+**本节状态声明：** 这是已发现问题的交接索引，不代表已完成整改。Workbench 第 3 项、Provider Account/Local Runtime、Billing live integration、Relay/deployment authorization、UEAP event/audit 均未整体核销。
