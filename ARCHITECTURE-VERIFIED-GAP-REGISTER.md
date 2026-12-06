@@ -230,3 +230,14 @@ This is a partial G0 gap closure only. L1 uses a mocked DO namespace/in-memory K
 The Worker now exposes per-Provider auth capability metadata and rejects explicitly requested but unimplemented auth modes. The official-source matrix distinguishes Google Gemini's documented OAuth authorization-code flow (not yet implemented), OpenAI API WIF / Codex workspace WIF, Anthropic service-account WIF / App Attest, and prohibited third-party Claude.ai credential/session reuse. Other Provider OAuth modes remain unverified and disabled.
 
 Evidence: PACC-G0-050/051 PASS; code/test SHA `a91bd9277a8f04a7ce0c15516805d693bca74cd1`; Run [47570846792](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47570846792), L1 905/905 PASS, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED. The registry does not implement any OAuth flow and does not close the official-account authorization gap. See [PROVIDER-AUTH-CAPABILITY-MATRIX.md](./PROVIDER-AUTH-CAPABILITY-MATRIX.md).
+
+
+## 2026-12-06 — G0 implementation progress after baseline mapping
+
+**New verified slice:** Provider Gateway / AI Team correlation binding.
+
+- Code/test SHA `b24b99b8730b2aa8b0b316be31e650ae2b20d381`; Run [47597914058](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47597914058): L1 917/917 PASS; L2 NOT REQUIRED; L3/L4 SKIPPED.
+- Implemented: shared task-level `correlation_id`, per-Agent `agent_run_id`, explicit handoff edge identity, schema-v2 correlated model/audit events, and malformed-ID rejection before Provider dispatch.
+- Classification: **IMPLEMENTED_NOT_INTEGRATED**, not VERIFIED_REUSABLE and not overall G0 acceptance. Only the ProviderAccount Model Gateway / current three-provider AI Team helper are covered.
+- Preserve the existing G0 records and PRs: #679 (encrypted owner-scoped ProviderAccount lifecycle), #721 (provider verification and primary Model Gateway enforcement), #951/#952/#953/#978 (Local Runtime vault, execution core, and SIWC bridge stack). They remain Draft/stacked; do not treat their local validation as main-merged or overall G0 completion.
+- Remaining P0 gaps: end-to-end UEAP Task Envelope with server-derived project/repo/ref/path scope; unified server-side Policy Decision and approval linkage; correlation propagation through every internal model/tool entrypoint; Audit Core/Evidence Ledger integration and high-impact fail-closed persistence; complete lifecycle/refresh/revoke/scope and real-runtime acceptance.
