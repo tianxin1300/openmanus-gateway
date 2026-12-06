@@ -37,16 +37,13 @@ Authentication proves account identity; it does not grant access to a user's loc
 
 ## 4. Billing and payment abstraction (provider-neutral core; launch priorities selected)
 
-Create a provider-neutral **Billing & Entitlements** boundary before integrating any payment vendor. Reserve adapter implementations for:
-- **Priority 1 — Card / USD:** Lemon Squeezy is the first-launch payment provider.
-- **Priority 2 — Cryptocurrency:** reserve the crypto payment capability and provider-neutral adapter slot from the first launch architecture. Actual crypto checkout activation follows its own security, provider, asset/network, custody, and jurisdiction acceptance gate.
-- Paddle remains an optional alternative Merchant of Record adapter; Stripe remains an optional future direct card-processing adapter. Neither is a first-launch dependency or selected fallback.
-- Cryptocurrency channel: USDT and BTC are in the initial launch scope; Coinbase Commerce and NOWPayments are candidate adapters, not a commitment to integrate both. Exact networks require an explicit allowlist.
-- Alipay channel: reserved future adapter, activated in a later phase for CNY/RMB collection.
-- WeChat Pay channel: reserved future adapter, activated in a later phase for CNY/RMB collection.
-- Apple App Store (in-app purchase and App Store server notification lifecycle).
-- Google Play (Play Billing purchase verification and Real-time Developer Notifications lifecycle).
-- Gumroad (creator-commerce checkout and supported payment/product event lifecycle).
+Create a provider-neutral **Billing & Entitlements** boundary before integrating any payment vendor. The user-confirmed commercial sequence is:
+- **Priority 1 — First launch:** Paddle card payments and USD-denominated subscriptions. The first release is subscription billing only; do not ship stored-value Credits, top-ups, or a unified spend balance in this launch.
+- **Priority 2 — Reserved crypto channel:** Coinbase Commerce adapter capability for USDT and USDC. Reserve the contract and adapter boundary; live crypto checkout requires a separate provider, network, custody, security, and jurisdiction acceptance gate.
+- **Later regional channels:** Alipay and WeChat Pay, subject to provider eligibility and regional compliance.
+- Apple App Store and Google Play remain separate store-billing adapters with their own purchase verification and notification lifecycles.
+
+Paddle is the selected priority-1 card/subscription provider direction. Its actual individual-account eligibility, supported jurisdictions, subscription capabilities, tax/payout terms, and launch availability must be verified before onboarding or live charging; this product decision is not evidence that an account has been approved.
 
 Do not hard-code any provider into product features. The core domain owns:
 - Product/plan and price catalog identifiers (configuration-driven).
@@ -59,15 +56,15 @@ Do not hard-code any provider into product features. The core domain owns:
 
 Each provider adapter translates its own checkout, webhook/notification, refund, subscription, and transaction semantics into the internal billing contract. Verify signatures/authenticity before processing; enforce idempotency, replay protection, ordering/reconciliation, and least-privilege credentials. Never trust a client-side "payment succeeded" callback as proof of purchase.
 
-App Store purchases must use Apple's supported transaction verification and server-notification mechanisms. Google Play purchases must use supported Play Billing verification and Real-time Developer Notifications. Stripe, Lemon Squeezy, and Gumroad have different merchant, tax, checkout, refund, and subscription responsibilities; preserve those differences behind adapters. Target both Apple App Store and Google Play distribution.
+App Store purchases must use Apple's supported transaction verification and server-notification mechanisms. Google Play purchases must use supported Play Billing verification and Real-time Developer Notifications. Preserve provider-specific merchant, tax, checkout, refund, and subscription responsibilities behind adapters.
 
-**Payment priority confirmed 2026-12-06, clarified 16:07Z:** design provider-neutral payment families now. **Priority 1 — first launch:** Lemon Squeezy for card payments and USD-denominated orders. **Priority 2 — reserve from first launch:** cryptocurrency capability (USDT/BTC) and its provider-neutral adapter slot must be present in the initial architecture; actual checkout activation is gated by processor, asset/network, custody, security, and jurisdiction acceptance. Paddle is an optional alternative Merchant of Record adapter and Stripe an optional future direct card-processing adapter; neither is selected as a launch fallback. **Later regional phase:** Alipay and WeChat Pay for CNY/RMB collection, subject to provider and jurisdiction eligibility. Apple App Store and Google Play store billing are separate adapters; Gumroad is optional.
+**Credits roadmap (not part of first launch):** approximately 2–3 months after the product is listed/launched, the billing system is intended to evolve toward an OpenRouter-style stored-value balance. Users will be able to add USD-denominated funds and receive Credits at the initial illustrative conversion **$10 = 1,000 Credits**. The account balance is intended to be spendable across eligible 聚合体 platform products, including Pro, plugins, and templates. This is a future product target, not a launch feature or a claim that the ledger exists. Before implementation, define immutable ledger entries, account ownership, purchase verification, idempotency, balance projection/reconciliation, refunds/chargebacks, expiry policy, negative-balance handling, and entitlement consumption. No cash-out or peer-to-peer transfer is implied. Credits do not pay BYOA model-provider invoices or replace provider-side usage billing.
 
-**Solo-developer constraint:** do not make company incorporation or a mainland-China filing an architectural prerequisite. Support eligible individual accounts where a provider allows them. Account eligibility, identity verification, tax forms, payout availability, and legal duties remain jurisdiction- and provider-dependent; never promise universal no-company/no-registration eligibility.
+**Solo-developer constraint:** do not make company incorporation or a mainland-China filing an architectural prerequisite. Paddle eligibility, identity verification, tax forms, payout availability, supported jurisdictions, and legal duties remain provider- and jurisdiction-dependent; verify them before onboarding or launch, and do not promise universal individual-account eligibility.
 
-**Not decided today:** exact price (for example $9.90 or $19), monthly/annual/lifetime packaging, free tier, trial, discounts, launch country, and crypto processor/network/custody model. Lemon Squeezy is selected as the priority-1 first-launch card provider; crypto is priority 2 and reserved in the first-launch architecture. Paddle and Stripe remain optional alternatives, not selected fallbacks.
+**Not decided today:** final subscription price/tiers, billing cadence, free tier, trial, discounts, listing date, crypto networks/custody model, and the detailed Credits ledger/consumer-protection policy. Paddle subscription checkout is the priority-1 first-launch direction; Coinbase Commerce USDT/USDC is priority 2 and reserved for a separately gated activation. Alipay and WeChat Pay are later regional channels.
 
-Model-provider billing is separate from product billing. BYOA model charges remain between the user and their model provider unless a future, explicitly approved product decision changes that boundary.
+Model-provider billing is separate from product billing. BYOA model charges remain between the user and their model provider; platform Credits, when introduced, are not a pooled balance for model-provider charges.
 
 ## 5. Local-first data and execution boundaries
 
@@ -140,36 +137,23 @@ Confirmed by the product owner on 2026-12-06:
 
 
 
-## Provider-neutral payment channel contract (2026-12-06)
+## Provider-neutral payment contract and staged rollout (authoritative)
 
-The Billing & Entitlements core MUST depend only on internal payment contracts, never directly on a vendor SDK or a single provider. Define stable abstractions such as PaymentProviderAdapter, PaymentIntent, CheckoutSession, VerifiedPaymentEvent, RefundRequest, SubscriptionChange, and EntitlementGrant/Revocation. Each adapter translates its provider's semantics into these internal contracts; provider-specific fields remain namespaced metadata and cannot become cross-provider assumptions.
+This section owns the payment architecture and sequence. Other documents must link here rather than restating vendor priority or Credits rules.
 
-Reserve four channel families:
-1. **Priority 1 — Card / USD:** Lemon Squeezy is the first-launch adapter.
-2. **Priority 2 — Cryptocurrency:** reserve USDT/BTC capability and a provider-neutral adapter slot from the first launch; live checkout requires a separate acceptance gate.
-3. **Optional card alternatives:** Paddle (Merchant of Record) and Stripe (direct processing) are not selected launch fallbacks.
-Coinbase Commerce and NOWPayments remain candidate crypto adapters; select a provider only after provider, asset/network, custody, security, and jurisdiction review. Supported asset/network combinations must be explicitly allowlisted.
-3. **Alipay / CNY:** reserved future adapter, activated in a later phase.
-4. **WeChat Pay / CNY:** reserved future adapter, activated in a later phase.
+- **Priority 1 / first launch:** Paddle card checkout for USD subscriptions only. No stored-value Credits, top-ups, wallet balance, or cross-product spend balance in the initial release.
+- **Priority 2 / reserved:** Coinbase Commerce adapter for USDT and USDC. The interface may be reserved in the architecture; live checkout remains separately gated by exact supported networks, provider account approval, custody/security review, jurisdiction checks, and end-to-end acceptance.
+- **Later regional channels:** Alipay and WeChat Pay.
+- **After listing, approximately 2–3 months later:** target an OpenRouter-style USD-funded Credits account balance. Initial illustrative conversion is $10 = 1,000 Credits. Credits are intended for eligible platform purchases such as Pro, plugins, and templates. This phase requires a separately accepted ledger, reconciliation, refund/chargeback, idempotency, entitlement-consumption, and consumer-policy design. It is not in first-launch scope.
+- Apple App Store and Google Play remain distinct store billing channels with platform-mandated purchase verification. They do not redefine the direct Paddle launch sequence.
 
-Apple App Store and Google Play store billing remain separate store-purchase adapters with their required verification lifecycles. Gumroad may remain an optional creator-commerce adapter; it is not a replacement for any of the four channel families.
+The core owns provider-neutral orders, account binding, verified payment events, subscription state, entitlement grants/revocations, idempotency, refunds, reconciliation, and audit history. Provider adapters own checkout creation, webhook signature verification, provider status translation, and provider-specific API calls. Unverified client redirects never grant entitlements.
 
-The shared core owns order identity, amount/currency policy, customer/account binding, verified transaction state, idempotency, entitlement transitions, refunds/revocations, reconciliation references, audit events, and error normalization. Adapters own provider-specific checkout creation, signature/authenticity verification, webhook/notification parsing, provider status mapping, and provider API calls. Never grant entitlements from a client redirect or unverified callback. Enforce replay protection, idempotent event handling, least-privilege credentials, and reconciliation across all adapters.
+Credits, once launched, are an internal platform stored-value ledger. They are not BYOA provider credits, do not pay model-provider invoices, and do not pool or resell model usage. No cash-out or user-to-user transfer is implied. The balance must be backed by immutable, auditable ledger entries; a displayed balance is a projection, not the accounting source of truth.
 
-USD is the global default public reference currency and the initial launch order/accounting currency. Initial crypto checkout quotes and records bind to a USD-denominated order with an explicit quote currency, rate source, and expiry. In a later phase, Alipay and WeChat Pay may accept CNY/RMB through regional configuration; this does not change the global USD default. This is interface reservation only: no merchant onboarding, vendor credentials, SDK integration, live checkout, real charge, crypto custody, or funds movement is authorized. Lemon Squeezy is the selected priority-1 launch direction; the crypto processor and exact network/custody model remain undecided.
+Paddle's individual-account eligibility, supported jurisdictions, KYC, tax documentation, subscription capabilities, payout availability, and legal duties must be verified before onboarding and live charging. The user is a solo developer; company incorporation or mainland-China filing must not be hard-coded as an architectural prerequisite, but no universal provider eligibility is promised.
 
-## Initial launch and later payment activation phases (2026-12-06)
-
-**First payment launch:** enable Lemon Squeezy checkout for USD-denominated orders. From the first launch architecture, reserve the crypto (USDT/BTC) capability and provider-neutral adapter slot as priority 2; live crypto checkout is enabled only after its separate processor, asset/network, custody, security, and jurisdiction gate. When activated, checkout must create a time-bounded quote against the USD order amount and persist quote rate/source/expiry and exact asset/network amount. For USDT, never assume networks are interchangeable. Coinbase Commerce and NOWPayments remain candidate processors, not a decision to integrate both. Paddle (Merchant of Record) and Stripe (direct processing) remain optional card alternatives, not selected fallbacks.
-
-**Later phase:** enable Alipay and WeChat Pay adapters for CNY/RMB collection. Keep local presentment and settlement currencies explicit in order/payment records, while USD remains the global public reference pricing default. Activation requires separate provider eligibility, regional compliance, and end-to-end acceptance. Defining interfaces now does not activate the channels.
-
-## Cryptocurrency payment channel reservation (2026-12-06)
-
-Reserve a provider-neutral Crypto Payment Adapter as the priority-2 payment capability in the first-launch architecture within Billing & Entitlements. The adapter slot and contract must exist from launch; live checkout activation remains separately gated. It must not bypass the shared order and entitlement lifecycle. Before any production integration, define and test supported asset/network allowlists, quote currency and expiry, exchange-rate source and volatility handling, payment-address/invoice binding, confirmation/finality policy, underpayment/overpayment/expiry handling, idempotent event processing, replay protection, refund/charge-dispute policy where applicable, reconciliation, sanctions/AML and jurisdictional compliance responsibilities, and provider custody/security boundaries. Never request or store users' seed phrases or private keys. Prefer a regulated payment processor or a narrowly scoped non-custodial integration only after an explicit vendor/jurisdiction decision. Cryptocurrency receipts must remain separate from BYOA provider credentials and model-usage charges.
-
-USDT and BTC capability is reserved from the first launch architecture, but no chain/network allowlist, crypto provider, wallet/custody model, accounting treatment, or live checkout integration has been selected or accepted. Coinbase Commerce and NOWPayments are candidate adapters only. Initial product orders are USD-denominated; crypto payment quotes must bind to those orders. No real funds movement is authorized.
-
+No vendor credentials, merchant onboarding, live checkout, real charge, crypto custody, or funds movement is authorized by this architecture update.
 
 ## 10. Universal Agent Engine and scenario-based Agent products (user-confirmed 2026-12-06)
 
