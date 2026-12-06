@@ -329,3 +329,19 @@ This snapshot supersedes the earlier `2766aa5...` verification snapshot for the 
 ### Subsequent documentation-head validation — 2026-12-06
 
 The later PR #721 documentation head `e1515a4e714ba898260076ecbe909677a297a5ce` was also checked by [Actions Run 47579591146](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47579591146), overall SUCCESS: L1 915/915 PASS; L2 NOT REQUIRED; L3 PASS; L4 SKIPPED; installation freeze SUCCESS. This supersedes the earlier statement that the docs-only head had not received a separate run. The changes from tested code/test SHA `527f368...` to this documentation head did not alter `worker.js`, frontend or tests.
+
+
+## 2026-12-06 — G0 UEAP correlation first integration slice
+
+**Status: IMPLEMENTED_NOT_INTEGRATED. Overall G0 remains OPEN.**
+
+- Code/test SHA: `b24b99b8730b2aa8b0b316be31e650ae2b20d381`.
+- Exact-head test-project Run [47597914058](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47597914058): **SUCCESS**; L1 **917/917 PASS**; L2 **NOT REQUIRED** by the impact plan; L3 **SKIPPED**; L4 **SKIPPED**.
+- `providerAccountChat()` now creates/validates a correlation ID and agent-run ID, and binds them to model intent, dispatch, completion, failure, budget/fallback, and post-call capability audit events.
+- `aiTeamRun()` creates one task-level `correlation_id` and distinct Planner/Executor/Reviewer `agent_run_id` values. Both handoff events bind sender and receiver run IDs; model-call and capability events inherit the same correlation.
+- Correlated events use Audit Event Schema v2; legacy lifecycle events without execution correlation remain schema v1. Invalid supplied identifiers are rejected before Provider dispatch.
+- Audit payloads retain only bounded metadata and identifiers; prompts and credentials are not copied into events.
+
+**Failure triage:** Runs 47597748061 and 47597836976 failed only in the new handoff-order assertion. The audit query is newest-first and equal timestamps make order assumptions unstable. The test was corrected to assert the two handoff edges as an unordered set; no authorization or runtime behavior was weakened. The final exact-SHA run above passed all 917 selected Node tests.
+
+**Not yet integrated / not accepted:** this slice covers the ProviderAccount Model Gateway and the existing three-provider AI Team helper only. It does not yet propagate one correlation through every Web Chat, Feishu, Code Assist/auto-repair, translation, Dify, scheduled-task, and connector entrypoint; it does not yet bind project/repo/ref/path scope through a server-derived UEAP Task Envelope or unified Policy Decision; it does not make the existing per-user Provider audit rows a complete tamper-evident Evidence Ledger. PR #721 remains Draft and stacked on PR #679; no main merge or production deployment occurred.
