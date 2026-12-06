@@ -207,7 +207,7 @@ test('P2-AUTO-012: auto-repair validates owner task, allowed paths and active br
     codePushGuard: () => '',
     codeGetFile: async (_env, _repo, path) => { reads.push(path); return { ok: true, exists: true, text: 'secret-adjacent source', sha: 'sha' }; }
   };
-  vm.runInNewContext(repairSource + '\\n' + 'globalThis.__repair = codeAutoDebugRepair;', sandbox);
+  vm.runInNewContext(repairSource + '\n' + 'globalThis.__repair = codeAutoDebugRepair;', sandbox);
   const pending = { id: 'pending-1', repo: 'owner/app', branch: 'code/task', task_id: 'task-12345678', edits: [{ path: 'src/outside.js', old: 'old', new: 'new' }] };
   const outOfScope = await sandbox.__repair({}, 'owner', pending);
   assert.equal(outOfScope.ok, false);
