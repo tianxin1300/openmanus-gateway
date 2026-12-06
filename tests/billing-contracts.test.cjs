@@ -52,6 +52,7 @@ test('BILLING-CONTRACT-003: reject invalid amount, currency, channel and purchas
   errorCode(() => normalizeOrder({ ...base, purchaseType: 'freeform' }), 'BILLING_INVALID_PURCHASE_TYPE');
   errorCode(() => normalizeOrder({ ...base, channelFamily: 'crypto', purchaseType: 'subscription' }), 'BILLING_RECURRING_NOT_SUPPORTED_FOR_CHANNEL');
   errorCode(() => normalizeOrder({ ...base, channelFamily: 'alipay', currency: 'CNY', purchaseType: 'subscription' }), 'BILLING_RECURRING_NOT_SUPPORTED_FOR_CHANNEL');
+  errorCode(() => normalizeOrder({ ...base, channelFamily: 'wechat_pay', currency: 'CNY', purchaseType: 'subscription' }), 'BILLING_RECURRING_NOT_SUPPORTED_FOR_CHANNEL');
 });
 
 test('BILLING-CONTRACT-004: regional channel contracts reserve CNY without activating live adapters', () => {
