@@ -594,7 +594,7 @@ test('ACCEPTANCE MULTI-REVIEW-01: mixed file review keeps accepted files and rej
       deletedPaths.push(p); files[p].branch = null; return { ok: true };
     }
   });
-  const renameRejected = await reject({ KV: kv }, 'owner', { repo, path: 'new-name.js', previous_path: 'old-name.js', branch: record.branch });
+  const renameRejected = await reject({ KV: kv }, 'owner', { repo, path: 'new-name.js', previous_path: 'old-name.js', branch: record.branch, task_id: record.task_id });
   assert.equal(renameRejected.ok, true);
   assert.equal(files['old-name.js'].branch, 'original-name', 'renamed source path is restored');
   assert.equal(files['new-name.js'].branch, null, 'renamed destination path is removed');
@@ -880,7 +880,7 @@ test('ACCEPTANCE WORKBENCH-LOCK-SCOPE-01: save, review, discard and preview also
     codeWorkbenchWithLock: lock,
     codeWorkbenchBranchPreviewUnlocked: async () => ({ ok: true, preview: true })
   });
-  assert.equal((await reject({}, 'reviewer', { repo: 'owner/repo', path: 'a.js' })).reviewed, true);
+  assert.equal((await reject({}, 'reviewer', { repo: 'owner/repo', path: 'a.js', task_id: 'task-review-12345678' })).reviewed, true);
   assert.equal((await discard({}, 'owner', { repo: 'owner/repo' })).discarded, true);
   assert.equal((await save({}, 'owner', { repo: 'owner/repo' })).saved, true);
   assert.equal((await preview({}, 'owner', 'owner/repo')).preview, true);
@@ -923,7 +923,7 @@ test('ACCEPTANCE MULTI-REVIEW-RECOVERY-01: failed rename rejection preserves a r
     async put() { auditWrites++; }
   };
   const env = { KV: kv };
-  const first = await reject(env, 'reviewer', { repo, path: 'new.js', previous_path: 'old.js', branch: record.branch });
+  const first = await reject(env, 'reviewer', { repo, path: 'new.js', previous_path: 'old.js', branch: record.branch, task_id: record.task_id });
   assert.equal(first.ok, false);
   assert.equal(files['old.js'].branch, 'original', 'rename source is restored before destination deletion');
   assert.equal(files['new.js'].branch, 'renamed', 'failed deletion leaves destination intact for retry');

@@ -322,7 +322,7 @@ const wb2ReviewCases=[
 for(const [id,label,filePath,previousPath] of wb2ReviewCases){
   testCase('WB2-REVIEW-'+id,'多文件审核',JSON.stringify({path:filePath,previous_path:previousPath}),'codeWorkbenchBranchRejectFileUnlocked','restore base content and audit decision','拒绝操作未恢复源文件/重命名源路径或未记录审核事件',async()=>{
     const h=wb2RejectHarness();
-    const result=await h.fn.codeWorkbenchBranchRejectFileUnlocked(h.env,'owner',{repo:'owner/repo',path:filePath,...(previousPath?{previous_path:previousPath}:{})});
+    const result=await h.fn.codeWorkbenchBranchRejectFileUnlocked(h.env,'owner',{repo:'owner/repo',path:filePath,task_id:'task-wb2-review-12345678',...(previousPath?{previous_path:previousPath}:{})});
     if(id==='015') { assert.equal(result.ok,false,label); assert.equal(h.state.writes.length,0,label); }
     else { assert.equal(result.ok,true,label); assert.ok(h.state.reads.length>0,label); assert.ok(h.state.audits.length>0,label); }
   });

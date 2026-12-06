@@ -274,8 +274,8 @@ test('P2-PERM-010: file rejection is owner-gated and requires explicit delete co
     codeCut: value => value
   });
   const env = { KV: { async get() { return { branch: 'code/task' }; }, async put() {} } };
-  assert.equal((await reject(env, 'other', { repo: 'owner/repo', path: 'new.js', branch: 'code/task', confirm_delete: true })).ok, false);
-  assert.equal((await reject(env, 'owner', { repo: 'owner/repo', path: 'new.js', branch: 'code/task' })).confirmation_required, true);
+  assert.equal((await reject(env, 'other', { repo: 'owner/repo', path: 'new.js', branch: 'code/task', task_id: 'task-perm-001', confirm_delete: true })).ok, false);
+  assert.equal((await reject(env, 'owner', { repo: 'owner/repo', path: 'new.js', branch: 'code/task', task_id: 'task-perm-001' })).confirmation_required, true);
   assert.equal(deletes, 0, 'no delete may occur before confirmation');
   const accepted = await reject(env, 'owner', { repo: 'owner/repo', path: 'new.js', branch: 'code/task', confirm_delete: true });
   assert.equal(accepted.ok, true);
