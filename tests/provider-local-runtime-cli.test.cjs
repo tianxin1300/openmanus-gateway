@@ -39,9 +39,10 @@ test('PLR-CLI-001: parser supports only explicit local runtime commands and reje
   assert.equal(parseArgs(['--help']).command, 'help');
   assert.equal(parseArgs(['login', '--plan-usage']).planUsage, true);
   assert.equal(parseArgs(['models', '--account', 'account-1']).accountId, 'account-1');
-  assert.equal(parseArgs(['pair', '--gateway', 'https://gateway.example.test']).gateway, 'https://gateway.example.test');
+  assert.equal(parseArgs(['pair', '--gateway', 'https://gateway.example.test', '--account', 'account-1']).gateway, 'https://gateway.example.test');
   assert.equal(parseArgs(['serve']).command, 'serve');
   assert.throws(() => parseArgs(['pair']), error => error.code === 'CLI_GATEWAY_REQUIRED');
+  assert.throws(() => parseArgs(['pair', '--gateway', 'https://gateway.example.test']), error => error.code === 'CLI_ACCOUNT_REQUIRED');
   assert.throws(() => parseArgs(['serve', '--gateway', 'https://gateway.example.test']), error => error.code === 'CLI_FLAG_NOT_ALLOWED');
   assert.throws(() => parseArgs(['models']), error => error.code === 'CLI_ACCOUNT_REQUIRED');
   assert.throws(() => parseArgs(['responses', '--account', 'account-1']), error => error.code === 'CLI_ACCOUNT_AND_MODEL_REQUIRED');
@@ -188,7 +189,7 @@ test('PLR-CLI-008: pairing sends only account metadata and persists the returned
     }
   };
   const result = await pairLocalRuntime({
-    vault, gateway: 'https://gateway.example.test/', pairingCode: 'A'.repeat(32),
+    vault, gateway: 'https://gateway.example.test/', pairingCode: 'A'.repeat(32), accountIds: ['openai-local-account-01'],
     listModelsImpl: async () => [{ slug: 'gpt-local', display_name: 'GPT Local' }],
     fetchImpl: async (url, init) => {
       assert.equal(url, 'https://gateway.example.test/api/local-runtime/pair/complete');
