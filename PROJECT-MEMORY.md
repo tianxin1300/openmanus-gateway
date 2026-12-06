@@ -621,3 +621,6 @@ The current open-PR inventory contains 21 PRs. The unique architecture crosswalk
 - documentation/history-only source PRs (#455/#407/#430/#428/#296/#328/#324).
 
 No PR merge, branch deletion, production dispatch, Build/Preview/deploy, live payment or funds movement is authorized by this inventory.
+
+
+Latest exact-head evidence for the PR #1270 crosswalk: head 4e456a631f4c8d6986dd87e81251ca1a208d3214, test-project Run 47697000806 (L1 831/831 PASS, L2 NOT_REQUIRED, L3 PASS, L4 SKIPPED). This validates documentation and static source-review records only; it does not accept Provider Account, Local Runtime, Workbench tool-policy, Billing or P0–P7 as complete.
