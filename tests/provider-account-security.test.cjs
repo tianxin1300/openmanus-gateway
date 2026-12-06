@@ -1440,13 +1440,19 @@ test('PACC-G0-065: unverified project/resource claims fail closed and Workbench 
   assert.equal(accepted.ok,true);
   assert.equal(providerCalls,1);
   const scopedEvents=await api.providerAuditList(env,'user-a');
-  const scopedIntent=scopedEvents.find(event=>event.event_type==='model_call.intent'&&event.task_id==='scope-valid-task');
+  const scopedIntent=scopedEvents.find(event=>event.event_type==='model_call.intent'&&event.task_id===validTaskId);
   assert.ok(scopedIntent);
   assert.equal(scopedIntent.project_id,'owner/alpha');
   assert.deepEqual(scopedIntent.resource_scope,{version:1,repo:'owner/alpha',ref:'main',allowed_paths:['worker.js']});
-  const scopedCapability=scopedEvents.find(event=>event.event_type==='provider_account.capability_verified'&&event.task_id==='scope-valid-task');
+  const scopedCapability=scopedEvents.find(event=>event.event_type==='provider_account.capability_verified'&&event.task_id===validTaskId);
   assert.ok(scopedCapability);
   assert.equal(scopedCapability.project_id,'owner/alpha');
+  const widened=await api.providerAccountChat(env,'user-a',id,{
+    task_id:validTaskId,agent_id:'code-project',model:'m',messages:[{role:'user',content:'edit file'}],
+    project_id:'owner/alpha',resource_scope:{verified:true,repo:'owner/alpha',ref:'main',allowed_paths:['worker.js','secrets.txt']}
+  });
+  assert.equal(widened.code,'EXECUTION_RESOURCE_SCOPE_INVALID');
+  assert.equal(providerCalls,1,'scope widening beyond the immutable task manifest is rejected before another Provider call');
 
   const codeStart=worker.indexOf('async function codeProject');
   const manifestSaved=worker.indexOf('const manifestSaved = await codeTaskRecord',codeStart);
