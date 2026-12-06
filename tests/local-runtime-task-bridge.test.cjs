@@ -86,6 +86,20 @@ async function call(runtime, path, body) {
   return { status: response.status, body: await response.json() };
 }
 
+async function enqueueApproved(runtime, overrides = {}) {
+  const envelope = taskEnvelope(overrides);
+  const prepared = await call(runtime, '/tasks/prepare', envelope);
+  assert.equal(prepared.status, 201);
+  const approved = await call(runtime, '/tasks/approve', {
+    owner: envelope.owner, runtime_id: envelope.runtime_id,
+    approval_ref: prepared.body.approval_ref
+  });
+  assert.equal(approved.status, 200);
+  return call(runtime, '/tasks/enqueue', {
+    ...envelope, approval_ref: prepared.body.approval_ref
+  });
+}
+
 test('LRTB-001: pairing binds one owner, host, Ed25519 public key and verified local account metadata', async t => {
   const { runtime } = await makeRuntime(t);
   const status = await call(runtime, '/runtime/status', { owner });
@@ -122,21 +136,21 @@ test('LRTB-003: task enqueue is owner/account/model/consent bound and rejects un
   assert.equal((await call(runtime, '/tasks/enqueue', taskEnvelope({ owner: 'other-user' }))).status, 403);
   assert.equal((await call(runtime, '/tasks/enqueue', taskEnvelope({ account_id: 'other-account' }))).status, 403);
   assert.equal((await call(runtime, '/tasks/enqueue', taskEnvelope({ model: 'unbound-model' }))).status, 403);
-  assert.equal((await call(runtime, '/tasks/enqueue', taskEnvelope({ consent_expires_at: Date.now() - 1 }))).status, 400);
+  assert.equal((await call(runtime, '/tasks/enqueue', taskEnvelope({ expires_at: Date.now() - 1 }))).status, 400);
   assert.equal((await call(runtime, '/tasks/enqueue', taskEnvelope({
     request: { model: 'gpt-local', input: [{ role: 'system', content: 'bypass' }] }
   }))).status, 400);
   assert.equal((await call(runtime, '/tasks/enqueue', taskEnvelope({
     request: { model: 'gpt-local', input: [{ role: 'user', content: 'x' }], store: true }
   }))).status, 400);
-  const accepted = await call(runtime, '/tasks/enqueue', taskEnvelope());
+  const accepted = await enqueueApproved(runtime);
   assert.equal(accepted.status, 202);
   assert.equal(accepted.body.task.status, 'pending');
 });
 
 test('LRTB-004: claim lease, replay protection, account-bound acknowledgement and audit events', async t => {
   const { runtime } = await makeRuntime(t);
-  const queued = await call(runtime, '/tasks/enqueue', taskEnvelope());
+  const queued = await enqueueApproved(runtime);
   const taskId = queued.body.task.task_id;
   const claimed = await call(runtime, '/tasks/claim', { runtime_id: runtimeId });
   assert.equal(claimed.status, 200);
@@ -169,12 +183,12 @@ test('LRTB-004: claim lease, replay protection, account-bound acknowledgement an
 
 test('LRTB-005: cancellation, lease expiry and runtime revocation fail closed', async t => {
   const { runtime } = await makeRuntime(t);
-  const queued = await call(runtime, '/tasks/enqueue', taskEnvelope());
+  const queued = await enqueueApproved(runtime);
   const taskId = queued.body.task.task_id;
   assert.equal((await call(runtime, '/tasks/cancel', { owner: 'other-user', task_id: taskId })).status, 404);
   assert.equal((await call(runtime, '/tasks/cancel', { owner, task_id: taskId })).status, 200);
   assert.equal((await call(runtime, '/tasks/claim', { runtime_id: runtimeId })).body.task, null);
-  const revokeQueued = await call(runtime, '/tasks/enqueue', taskEnvelope());
+  const revokeQueued = await enqueueApproved(runtime);
   const revokeTaskId = revokeQueued.body.task.task_id;
   assert.equal((await call(runtime, '/runtime/revoke', { owner })).status, 200);
   assert.equal((await call(runtime, '/tasks/claim', { runtime_id: runtimeId })).status, 403);
@@ -190,7 +204,7 @@ test('LRTB-005: cancellation, lease expiry and runtime revocation fail closed', 
 
 test('LRTB-006: signed runtime routes bind method, path, body, timestamp and one-time nonce', async t => {
   const { runtime, keys, publicKeyJwk } = await makeRuntime(t);
-  const queued = await call(runtime, '/tasks/enqueue', taskEnvelope());
+  const queued = await enqueueApproved(runtime);
   const taskId = queued.body.task.task_id;
   const namespace = {
     idFromName: () => ({ toString: () => runtimeId }),
@@ -255,7 +269,7 @@ test('LRTB-006: signed runtime routes bind method, path, body, timestamp and one
 
 test('LRTB-008: lease and consent expiry transitions are recorded in the runtime event ledger', async t => {
   const { runtime, storage } = await makeRuntime(t);
-  const queued = await call(runtime, '/tasks/enqueue', taskEnvelope());
+  const queued = await enqueueApproved(runtime);
   const taskId = queued.body.task.task_id;
   const taskKey = 'task:' + taskId;
   const task = await storage.get(taskKey);
