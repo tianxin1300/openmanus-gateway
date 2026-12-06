@@ -446,3 +446,14 @@ This is the existing P0–P7 vision, not P8. P0–P6 provide the reusable execut
 Do not reuse historical 2026-12-03 statements that say Marketplace is outside the product direction as the current roadmap. Those statements remain historical; the 2026-12-06 clarification supersedes them. Keep P0–P6 closure first; P7 is still part of the final destination and may advance incrementally when real interoperability needs it.
 
 Commercial assumptions (30% revenue share, USD 99/year verification, USD 19.90 package price, user counts and revenue projections) are unvalidated and must not be written as decisions. Lemon Squeezy is priority-1 first-launch card/USD for platform billing; do not assume marketplace split payouts or third-party seller onboarding. BYOA model usage remains separate from product and Agent-package entitlements. See ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12 for the sole architecture-to-code crosswalk.
+
+
+## 2026-12-07 — GitHub developer supply chain is part of the existing P7 vision
+
+GitHub is the initial upstream source/collaboration integration for P7, not the Agent runtime and not the exclusive publisher path. The platform boundary is: GitHub manages source repositories, Issues/PRs, CI evidence and releases; 聚合体 owns source validation, isolated build, dependency/permission review, immutable artifact provenance/signing, Registry/Agent Store publication, consent-bound installation, governed execution, updates, revocation and takedown.
+
+GitHub Marketplace (GitHub Apps/Actions) is separate from 聚合体 Agent Store (portable Scenario Agent packages). A future GitHub App listing is optional and subject to GitHub's rules; it is neither an Agent Store listing nor an Agent security certification. Do not imply an official partnership.
+
+Repository contents and build scripts are untrusted. Never execute imported code in a user's runtime or expose ambient/provider secrets to build jobs. A Manifest requests capabilities; it never grants them. P0/P5 re-check identity, user-owned provider grants/API-key grants, task/project/resource scope and approval at install/run. P6 preserves source-to-artifact-to-run provenance. P7 must retain local SDK/CLI and other authorized Git-provider paths.
+
+Detailed lifecycle and acceptance criteria are maintained only in ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12.8–§12.12 on PR #667. This is architecture mapping only; no importer, isolated builder, signer, Registry, Agent Store, GitHub App, Marketplace listing or creator payout is claimed implemented or accepted. No P8 or new acceptance denominator.
