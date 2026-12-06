@@ -35,7 +35,7 @@ Use a provider-neutral identity model. External identity-provider subject IDs ar
 
 Authentication proves account identity; it does not grant access to a user's local files, provider accounts, API keys, or remote execution. Those require separate, scoped authorization.
 
-## 4. Billing and payment abstraction (reserve now; select vendors later)
+## 4. Billing and payment abstraction (provider-neutral core; launch priorities selected)
 
 Create a provider-neutral **Billing & Entitlements** boundary before integrating any payment vendor. Reserve adapter implementations for:
 - **Priority 1 — Card / USD:** Lemon Squeezy is the first-launch payment provider.
@@ -118,12 +118,12 @@ Each gate requires implementation evidence, targeted tests (including negative, 
 ## 8. Delivery sequence
 
 1. Establish provider-neutral identity, local account/device identity, and account-linking contracts.
-2. Establish Billing & Entitlements contracts and fake/test adapters; no vendor selection or live charges required.
-3. Establish local secret vault and local Total Agent runtime boundaries.
-4. Establish English-first localization and stable error-code conventions.
-5. Implement provider adapters one at a time after vendor/legal/platform capability review.
-6. Verify local-first privacy, account recovery, entitlement restoration, and cross-device behavior.
-7. Only then make pricing, packaging, and launch-market decisions.
+2. Establish Billing & Entitlements contracts, normalized order/transaction/entitlement states, and mock adapters.
+3. Verify Lemon Squeezy individual-account and jurisdiction eligibility, product-policy fit, tax/payout requirements, and merchant responsibilities; then implement its priority-1 adapter behind the shared contract. Selection of the launch direction does not authorize merchant onboarding or live charges.
+4. Reserve the crypto (USDT/BTC) adapter contract in the initial architecture. Implement or activate live checkout only after explicit processor, network, custody, security, accounting, and jurisdiction acceptance.
+5. Establish the local secret vault and local Total Agent runtime; provider credentials remain in user-controlled local secure storage by default.
+6. Establish English-first localization and stable machine-readable error-code conventions.
+7. Verify local-first privacy, account recovery, entitlement restoration, and cross-device behavior. Decide prices, plans, billing cadence, and launch jurisdictions separately; do not defer or reopen the already-selected Lemon Squeezy priority-1 direction.
 
 ## 9. Decision record
 
@@ -136,7 +136,7 @@ Confirmed by the product owner on 2026-12-06:
 - Define four provider-neutral direct-payment channel families now. Priority 1: Lemon Squeezy card/USD for first launch. Priority 2: reserve crypto (USDT/BTC) capability and adapter slot from the first launch architecture; activate live checkout only after its separate security/provider/jurisdiction gate. Paddle (alternative Merchant of Record) and Stripe (direct card processing) remain optional future adapters, not selected fallbacks. Later regional phases activate Alipay and WeChat Pay for CNY/RMB. Coinbase Commerce and NOWPayments remain candidate crypto processors, not selected integrations. Gumroad remains optional. Apple App Store and Google Play remain separate store adapters.
 - First-launch public pricing and Lemon Squeezy orders use USD. Crypto (USDT/BTC) capability is reserved from the first launch architecture as priority 2; when activated, crypto checkout must bind a time-bounded asset/network quote to the USD-denominated order. Later Alipay/WeChat activation may offer CNY/RMB collection through explicit regional currency configuration; USD remains the global default public price currency.
 - Do not require company incorporation or mainland-China filing as an architectural prerequisite; provider eligibility and local legal/tax duties remain jurisdiction-dependent.
-- Defer exact prices, billing periods, lifetime packaging, and first direct-payment vendor.
+- Defer exact prices, billing periods, lifetime packaging, and launch jurisdictions. Lemon Squeezy is already selected as the priority-1 first-launch card/USD direction; vendor eligibility and live activation still require verification and separate authorization.
 
 
 
@@ -149,8 +149,8 @@ Reserve four channel families:
 2. **Priority 2 — Cryptocurrency:** reserve USDT/BTC capability and a provider-neutral adapter slot from the first launch; live checkout requires a separate acceptance gate.
 3. **Optional card alternatives:** Paddle (Merchant of Record) and Stripe (direct processing) are not selected launch fallbacks.
 Coinbase Commerce and NOWPayments remain candidate crypto adapters; select a provider only after provider, asset/network, custody, security, and jurisdiction review. Supported asset/network combinations must be explicitly allowlisted.
-3. **Alipay / CNY:** reserved future adapter, activated in a later phase.
-4. **WeChat Pay / CNY:** reserved future adapter, activated in a later phase.
+4. **Alipay / CNY:** reserved future adapter, activated in a later phase.
+5. **WeChat Pay / CNY:** reserved future adapter, activated in a later phase.
 
 Apple App Store and Google Play store billing remain separate store-purchase adapters with their required verification lifecycles. Gumroad may remain an optional creator-commerce adapter; it is not a replacement for any of the four channel families.
 
@@ -171,7 +171,7 @@ Reserve a provider-neutral Crypto Payment Adapter as the priority-2 payment capa
 USDT and BTC capability is reserved from the first launch architecture, but no chain/network allowlist, crypto provider, wallet/custody model, accounting treatment, or live checkout integration has been selected or accepted. Coinbase Commerce and NOWPayments are candidate adapters only. Initial product orders are USD-denominated; crypto payment quotes must bind to those orders. No real funds movement is authorized.
 
 
-## 8. Universal Agent Engine and scenario-based Agent products (user-confirmed 2026-12-06)
+## 10. Universal Agent Engine and scenario-based Agent products (user-confirmed 2026-12-06)
 
 ### P0–P7 alignment clarification (2026-12-06)
 
@@ -248,7 +248,7 @@ High-impact domains must supply domain-specific controls in addition to the comm
 The existing architecture-verified gap register (PR #667) remains the single crosswalk for mapping this direction to current code and existing P0–P7, AG-01–AG-10, AgentOS UCK, UEAP, Workbench, and security acceptance ledgers. Do not create a duplicate matrix or reduce any existing acceptance denominator. Add implementation references, positive and negative tests, policy-bypass tests, exact-SHA evidence, and gate-level status to that existing register after inspecting current main and relevant PR branches.
 
 
-## 2026-12-07 — GitHub developer supply chain is part of the existing P7 vision
+## 11. GitHub developer supply chain is part of the existing P7 vision
 
 GitHub is the initial upstream source/collaboration integration for P7, not the Agent runtime and not the exclusive publisher path. The platform boundary is: GitHub manages source repositories, Issues/PRs, CI evidence and releases; 聚合体 owns source validation, isolated build, dependency/permission review, immutable artifact provenance/signing, Registry/Agent Store publication, consent-bound installation, governed execution, updates, revocation and takedown.
 
@@ -257,3 +257,16 @@ GitHub Marketplace (GitHub Apps/Actions) is separate from 聚合体 Agent Store 
 Repository contents and build scripts are untrusted. Never execute imported code in a user's runtime or expose ambient/provider secrets to build jobs. A Manifest requests capabilities; it never grants them. P0/P5 re-check identity, user-owned provider grants/API-key grants, task/project/resource scope and approval at install/run. P6 preserves source-to-artifact-to-run provenance. P7 must retain local SDK/CLI and other authorized Git-provider paths.
 
 Detailed lifecycle and acceptance criteria are maintained only in ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12.8–§12.12 on PR #667. This is architecture mapping only; no importer, isolated builder, signer, Registry, Agent Store, GitHub App, Marketplace listing or creator payout is claimed implemented or accepted. No P8 or new acceptance denominator.
+
+## Architecture vocabulary and document authority
+
+The architecture uses four orthogonal views. They must not be presented as competing module lists:
+
+- **Three product layers** describe what the platform delivers: (1) Universal Agent Engine / Total Agent, (2) first-party and third-party Scenario Agents, and (3) the P7 Agent Developer Ecosystem / Agent Store.
+- **Eight capability modules** describe the engine's internal responsibilities; their canonical definitions and interfaces live in CORE-CAPABILITY-ARCHITECTURE.md.
+- **P0–P7** describe the single global build-priority sequence; the current roadmap lives in AI-TEAM-ROADMAP.md. P0–P6 form the reusable execution/governance foundation; P7 opens the developer ecosystem. Scenario Agents are P1 workloads, not another priority track.
+- **Acceptance and audit ledgers** describe proof obligations, not product layers or roadmap phases. ARCHITECTURE-VERIFIED-GAP-REGISTER.md is the sole architecture-to-code crosswalk; ACCEPTANCE.md and the specialized AgentOS/Workbench ledgers retain their independent denominators.
+
+Authority order: user-confirmed product decisions in this document → capability/module definitions in CORE-CAPABILITY-ARCHITECTURE.md → P0–P7 sequencing in AI-TEAM-ROADMAP.md → implementation mapping in ARCHITECTURE-VERIFIED-GAP-REGISTER.md → evidence/status in ACCEPTANCE.md. PROJECT-MEMORY.md and AGENT-CONTINUITY-AND-HANDOFF.md summarize and link to these sources; they do not redefine them. Historical dated snapshots remain evidence only where explicitly superseded.
+
+The local-first rule applies to the **default control and execution location**, not to a prohibition on all cloud services: the user's local Total Agent owns planning/orchestration and default task execution; provider calls should use local credentials and direct supported provider paths where possible. Cloud services are optional, minimal, purpose-bound control-plane or provider-required callback components. Any remote execution or cloud copy of user content requires explicit authorization and must not silently move the default trust boundary.
