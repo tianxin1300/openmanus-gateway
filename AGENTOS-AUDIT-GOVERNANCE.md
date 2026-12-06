@@ -187,7 +187,7 @@ WAIVED 不是 PASS。例外必须注明批准人、原因、范围、补偿控�
 
 | 产品模块 | 主要审计接入 |
 |---|---|
-| AI Team Orchestrator | AG-01、AG-02、AG-03、AG-05、AG-10 |
+| Total Agent | AG-01、AG-02、AG-03、AG-05、AG-10 |
 | AgentOS | AG-01、AG-02、AG-03、AG-08、AG-10 |
 | Tool Hub | AG-01、AG-04、AG-05、AG-09、AG-10 |
 | Workbench | AG-01、AG-02、AG-05、AG-06、AG-07、AG-10 |
