@@ -47,7 +47,7 @@ function normalizeOrder(input, now = new Date().toISOString()) {
     fail('BILLING_CHANNEL_CURRENCY_MISMATCH', 'Order currency is incompatible with the selected payment channel');
   }
   const amountMinor = input.amountMinor;
-  if (typeof amountMinor !== 'number' || !Number.isSafeInteger(amountMinor) || amountMinor <= 0 fail('BILLING_INVALID_AMOUNT', 'amountMinor must be a positive safe integer');
+  if (typeof amountMinor !== 'number' || !Number.isSafeInteger(amountMinor) || amountMinor <= 0) fail('BILLING_INVALID_AMOUNT', 'amountMinor must be a positive safe integer');
   const purchaseType = input.purchaseType || 'one_time';
   if (!['one_time', 'subscription'].includes(purchaseType)) fail('BILLING_INVALID_PURCHASE_TYPE', 'Unsupported purchase type');
   return Object.freeze({
@@ -73,7 +73,7 @@ function createVerifiedPaymentEvent(input) {
   const type = requiredString(input.type, 'BILLING_INVALID_EVENT_TYPE', 'type', 64);
   if (!PAYMENT_EVENT_TYPES.includes(type)) fail('BILLING_UNSUPPORTED_EVENT', 'Unsupported payment event type');
   const amountMinor = input.amountMinor;
-  if (typeof amountMinor !== 'number' || !Number.isSafeInteger(amountMinor) || amountMinor <= 0 fail('BILLING_INVALID_EVENT_AMOUNT', 'Event amount must be a positive safe integer');
+  if (typeof amountMinor !== 'number' || !Number.isSafeInteger(amountMinor) || amountMinor <= 0) fail('BILLING_INVALID_EVENT_AMOUNT', 'Event amount must be a positive safe integer');
   const event = {
     providerId: requiredString(input.providerId, 'BILLING_INVALID_PROVIDER', 'providerId', 80),
     eventId: requiredString(input.eventId, 'BILLING_INVALID_EVENT_ID', 'eventId', 180),
