@@ -1351,3 +1351,44 @@ test('PACC-G0-063: direct ProviderAccount chat derives task, actor, correlation,
   assert.equal(Object.hasOwn(intent,'project_id')||Object.hasOwn(intent,'resource_scope')||Object.hasOwn(intent,'policy_decision_id')||Object.hasOwn(intent,'approval_ref'),false,'client resource and approval claims are not persisted as trusted execution context');
   assert.equal(providerCalls,2,'only the account verification and one authorized model call reach the provider');
 });
+
+
+test('PACC-G0-064: all public model routes derive canonical execution IDs and Agent identity server-side', () => {
+  const accountRouteStart=worker.indexOf('if (match && request.method === "POST" && match[2] === "chat/completions")');
+  const accountRouteEnd=worker.indexOf('if (request.method === "DELETE" && match',accountRouteStart);
+  assert.ok(accountRouteStart>=0&&accountRouteEnd>accountRouteStart);
+  const accountRoute=worker.slice(accountRouteStart,accountRouteEnd);
+  assert.match(accountRoute,/task_id: crypto\.randomUUID\(\)/);
+  assert.match(accountRoute,/agent_id: "provider-account-api"/);
+  assert.match(accountRoute,/correlation_id: crypto\.randomUUID\(\)/);
+  assert.match(accountRoute,/agent_run_id: crypto\.randomUUID\(\)/);
+  assert.doesNotMatch(accountRoute,/task_id:\s*body\.task_id|agent_id:\s*body\.agent_id/);
+
+  assert.match(worker,/taskId: crypto\.randomUUID\(\)\.replace\(/);
+  assert.match(worker,/clientTaskRef: typeof b\.task_id === "string"/);
+  assert.match(worker,/task_id: crypto\.randomUUID\(\)\.replace\(/);
+  assert.match(worker,/agent_id: "openai-compatible-api"/);
+
+  const fileAiStart=worker.indexOf('if (path === "/api/file-ai"');
+  const fileAiEnd=worker.indexOf('// ---- 翻译诊断',fileAiStart);
+  assert.ok(fileAiStart>=0&&fileAiEnd>fileAiStart);
+  const fileAi=worker.slice(fileAiStart,fileAiEnd);
+  assert.match(fileAi,/task_id: crypto\.randomUUID\(\)/);
+  assert.match(fileAi,/correlation_id: crypto\.randomUUID\(\)/);
+  assert.match(fileAi,/agent_run_id: crypto\.randomUUID\(\)/);
+
+  const translateStart=worker.indexOf('if (path === "/api/translate" && request.method === "POST")');
+  const translateEnd=worker.indexOf('// ---- v29 记忆',translateStart);
+  assert.ok(translateStart>=0&&translateEnd>translateStart);
+  const translate=worker.slice(translateStart,translateEnd);
+  assert.match(translate,/taskId: crypto\.randomUUID\(\)/);
+  assert.match(translate,/correlationId: crypto\.randomUUID\(\)/);
+  assert.match(translate,/task_id: providerContext\.taskId/);
+
+  const aggStart=worker.indexOf('async function aggTranslate');
+  const aggEnd=worker.indexOf('const mtText',aggStart);
+  assert.ok(aggStart>=0&&aggEnd>aggStart);
+  const agg=worker.slice(aggStart,aggEnd);
+  assert.match(agg,/correlation_id: providerContext\.correlationId/);
+  assert.match(agg,/agent_run_id: providerContext\.agentRunId/);
+});
