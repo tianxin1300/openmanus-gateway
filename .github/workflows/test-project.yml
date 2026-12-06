@@ -642,6 +642,35 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           run-id: ${{ steps.prepared-tooling.outputs.run_id }}
 
+      - name: Rebuild executable CLI shims after artifact extraction
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const { spawnSync } = require('node:child_process');
+          for (const [packageName, commandName] of [['wrangler', 'wrangler'], ['@playwright/test', 'playwright']]) {
+            const packageFile = path.resolve('node_modules', packageName, 'package.json');
+            const metadata = JSON.parse(fs.readFileSync(packageFile, 'utf8'));
+            const bin = typeof metadata.bin === 'string' ? metadata.bin : metadata.bin?.[commandName];
+            if (!bin) throw new Error('Missing ' + commandName + ' bin metadata in ' + packageName);
+            const target = path.resolve(path.dirname(packageFile), bin);
+            if (!fs.existsSync(target)) throw new Error('Missing CLI target: ' + target);
+            const wrapper = path.resolve('node_modules/.bin', commandName);
+            fs.mkdirSync(path.dirname(wrapper), { recursive: true });
+            fs.rmSync(wrapper, { force: true });
+            const source = '#!/usr/bin/env node\n' +
+              'const { spawnSync } = require("node:child_process");\n' +
+              'const result = spawnSync(process.execPath, [' + JSON.stringify(target) + ', ...process.argv.slice(2)], { stdio: "inherit" });\n' +
+              'if (result.error) throw result.error;\n' +
+              'process.exit(result.status ?? 1);\n';
+            fs.writeFileSync(wrapper, source, { mode: 0o755 });
+          }
+          NODE
+          test -x node_modules/.bin/wrangler
+          test -x node_modules/.bin/playwright
+
       - name: Verify container browser runtime and pinned Playwright package
         shell: bash
         run: |

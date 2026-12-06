@@ -327,6 +327,7 @@ test('ACCEPTANCE PLAYWRIGHT-DEPS-01: pinned Playwright container supplies browse
   assert.ok(workflow.includes('image: mcr.microsoft.com/playwright:v1.56.1-noble'));
   assert.ok(workflow.includes('PLAYWRIGHT_BROWSERS_PATH: /ms-playwright'));
   assert.ok(workflow.includes('../node_modules/.bin/wrangler pages deploy .'), 'frontend deploy must resolve the root prepared Wrangler artifact');
+  assert.ok(workflow.includes('Rebuild executable CLI shims after artifact extraction'));
   assert.doesNotMatch(workflow, /playwright install-deps/);
   assert.doesNotMatch(workflow, /npx playwright install/);
   // The shared action verifies runner image libraries and blocks (exit 78) instead of installing.
