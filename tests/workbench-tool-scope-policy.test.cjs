@@ -1550,28 +1550,61 @@ test('TSP-033: an explicit task binding still requires persisted task state when
 });
 
 
-test('TSP-034: a task-record KV read failure is distinguished from a missing task and fails closed', async () => {
-  const source = sourceBetween('async function codeWorkflowContext(', '\nasync function codeVerifyStart');
+test('TSP-034: real codeTaskLoad distinguishes KV outage from missing task and fails closed', async () => {
+  const contextSource = sourceBetween('async function codeWorkflowContext(', '\nasync function codeVerifyStart');
+  const taskKeySource = sourceBetween('const codeTaskKey =', '\nasync function codeTaskRecord');
+  const taskLoadSource = sourceBetween('async function codeTaskLoad(', '\n\nasync function codeVerifyStart');
   const branchRecord = { branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234' };
+  const storedTask = {
+    owner_user: 'user-1',
+    repo: 'owner/repo',
+    task_id: 'task-abcdefgh1234',
+    task_manifest: {
+      version: 1, objective: 'change a file', base_ref: 'main',
+      allowed_paths: ['worker.js'], expected_outputs: ['updated worker'], exit_checks: ['tests pass']
+    },
+    checkpoint: {
+      version: 1, branch: 'code/task-abcdefgh', base_ref: 'main',
+      base_sha: 'a'.repeat(40), files: { 'worker.js': { base_blob_sha: 'b'.repeat(40) } }
+    }
+  };
   const sandbox = {
     String, URL, Date, JSON, Object, Array, Number, RegExp,
     codeVerifyRef: value => typeof value === 'string' && /^[A-Za-z0-9._/-]{1,120}$/.test(value) && !value.includes('..') ? value : null,
     codeRepoOk: (_env, repo) => repo === 'owner/repo',
     codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '').trim()) ? String(value).trim() : '',
-    codeTaskMatches: (stored, supplied) => !stored || !supplied || stored === supplied,
-    codeWorkbenchBranchKey: () => 'branch-record'
+    codeTaskMatches: (stored, supplied) => !!stored && !!supplied && stored === supplied,
+    codeTaskManifestNormalize: value => value && value.version === 1 && typeof value.base_ref === 'string' && Array.isArray(value.allowed_paths) ? value : null,
+    codeWorkbenchBranchKey: () => 'branch-record',
+    codeWorkbenchPolicyEvaluate: () => ({ ok: true, scope: { access: 'write' } })
   };
-  vm.runInNewContext(source + '\n' + 'globalThis.resolve = codeWorkflowContext;', sandbox);
-  const env = { KV: { get: async key => {
+  vm.runInNewContext(taskKeySource + '\n' + taskLoadSource + '\n' + contextSource + '\nglobalThis.resolve = codeWorkflowContext;', sandbox);
+
+  const failedReads = [];
+  const outage = await sandbox.resolve({ KV: { get: async key => {
+    failedReads.push(key);
     if (key === 'branch-record') return branchRecord;
     throw new Error('simulated task-record KV outage');
-  } } };
-  const result = await sandbox.resolve(env, 'user-1', {
+  } } }, 'user-1', {
     repo: 'owner/repo', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234'
   });
-  assert.equal(result.ok, false);
-  assert.equal(result.status, 503);
-  assert.match(result.msg, /读取持久化任务记录失败/);
+  assert.equal(outage.ok, false);
+  assert.equal(outage.status, 503);
+  assert.match(outage.msg, /读取持久化任务记录失败/);
+  assert.deepEqual(failedReads, ['branch-record', 'code:task:user-1:owner/repo:task-abcdefgh1234']);
+
+  const missing = await sandbox.resolve({ KV: { get: async key => key === 'branch-record' ? branchRecord : null } }, 'user-1', {
+    repo: 'owner/repo', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234'
+  });
+  assert.equal(missing.ok, false);
+  assert.equal(missing.status, 403);
+  assert.match(missing.msg, /未形成一致的服务端授权绑定/);
+
+  const valid = await sandbox.resolve({ KV: { get: async key => key === 'branch-record' ? branchRecord : storedTask } }, 'user-1', {
+    repo: 'owner/repo', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234'
+  });
+  assert.equal(valid.ok, true);
+  assert.equal(valid.task_id, 'task-abcdefgh1234');
 });
 
 
