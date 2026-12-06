@@ -5276,6 +5276,8 @@ async function mtRun(one, env, text, to, gap) {
 const AGG_TR_SKIP = ["Cerebras", "DeepSeek", "Zhipu", "NVIDIA", "Poe", "Coze", "Volcano", "Toter", "Toter2", "CFAI", "Claude"];   // 只留 Groq / OpenRouter / Gemini
 function trDir(text) { return cjkRatio(String(text || "")) > 0.5 ? "en" : "zh"; }   // 中文 > 50% 当中文翻英文；否则当英文翻中文
 async function aggTranslate(env, text, to, providerContext) {
+  providerContext.correlationId = providerContext.correlationId || crypto.randomUUID().replace(/-/g, "");
+  providerContext.agentRunId = providerContext.agentRunId || crypto.randomUUID().replace(/-/g, "");
   const srcLang = to === "en" ? "中文" : "英文", dstLang = to === "en" ? "英文" : "简体中文";
   const sys = "你是翻译。原文是" + srcLang + "，翻成" + dstLang + "。先确认原文语言再翻，不要翻错方向，不要中文翻中文、英文翻英文。保留段落、列表、换行、专有名词和数字。只输出译文，不加解释、前言、引号。";
   const chunks = mtChunks(String(text).slice(0, 12000), 3000), outs = [];
@@ -5283,6 +5285,8 @@ async function aggTranslate(env, text, to, providerContext) {
     if (!providerContext || !providerContext.user || !providerContext.accountId || !providerContext.model) return "";
     const r = await providerAccountChat(env, providerContext.user, providerContext.accountId, {
       task_id: providerContext.taskId || ("translate-" + crypto.randomUUID().replace(/-/g, "")),
+      correlation_id: providerContext.correlationId,
+      agent_run_id: providerContext.agentRunId,
       agent_id: providerContext.agentId || "translation",
       model: providerContext.model,
       messages: [{ role: "system", content: sys }, { role: "user", content: ch }],
@@ -5482,8 +5486,12 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
   const withTask = (!opts.raw && opts.taskCard) ? mergeSys(withRules, workTaskCard(opts.taskCard.task, opts.taskCard.files, opts.taskCard.focus, opts.taskCard.sample)) : withRules;
   const memory = opts.raw ? "" : memoryNote(opts.memory);
   const messages = memory ? mergeSys(withTask, memory) : withTask;
+  providerContext.correlationId = providerContext.correlationId || crypto.randomUUID().replace(/-/g, "");
+  providerContext.agentRunId = providerContext.agentRunId || crypto.randomUUID().replace(/-/g, "");
   const result = await providerAccountChat(env, providerContext.user, providerContext.accountId, {
     task_id: providerContext.taskId || ("model-gateway-" + crypto.randomUUID().replace(/-/g, "")),
+    correlation_id: providerContext.correlationId,
+    agent_run_id: providerContext.agentRunId,
     agent_id: providerContext.agentId || "model-gateway",
     model: providerContext.model,
     messages,
@@ -10272,6 +10280,7 @@ function fsAgentHistoryMessages(history, currentText) {
 async function runWorkChat(o) {
   const env = o.env, cx = o.cx, text = String(o.text == null ? (cx.userText || "") : o.text).trim();
   cx.userText = text;
+  cx.taskId = cx.taskId || crypto.randomUUID().replace(/-/g, "");
   cx.correlationId = cx.correlationId || crypto.randomUUID().replace(/-/g, "");
   cx.agentRunId = cx.agentRunId || crypto.randomUUID().replace(/-/g, "");
   cx.T = cx.T || fsTables(env);
@@ -11914,7 +11923,9 @@ async function handle(request, env, ctx) {
       }
       try {
         const accountCall = await providerAccountChat(env, routeAuth.user, routeAuth.accountId, {
-          task_id: String(b.task_id || ("file-ai-" + crypto.randomUUID().replace(/-/g, ""))),
+          task_id: crypto.randomUUID().replace(/-/g, ""),
+          correlation_id: crypto.randomUUID().replace(/-/g, ""),
+          agent_run_id: crypto.randomUUID().replace(/-/g, ""),
           agent_id: "file-ai-" + task, model: providerModel,
           messages: [{ role: "system", content: sys }, { role: "user", content: text }],
           max_output_tokens: task === "translate" ? 4096 : 1600, timeout_ms: 30000,
@@ -11922,7 +11933,7 @@ async function handle(request, env, ctx) {
           fallback_account_ids: Array.isArray(b.fallback_account_ids) ? b.fallback_account_ids.slice(0, 3) : []
         });
         if (!accountCall.ok || !accountCall.text) return json({ ok: false, code: accountCall.code || "PROVIDER_CALL_FAILED", msg: "账户模型调用失败；已阻止环境级共享密钥回退。" }, accountCall.status || 502);
-        return json({ ok: true, task, to, text: accountCall.text, via: accountCall.provider || "", provider_account_id: routeAuth.accountId });
+        return json({ ok: true, task, to, text: accountCall.text, via: accountCall.provider || "", provider_account_id: routeAuth.accountId, task_id: accountCall.task_id, correlation_id: accountCall.correlation_id, agent_run_id: accountCall.agent_run_id });
       } catch (e) { return json({ ok: false, msg: "处理失败：" + e.message }, 502); }
     }
     // ---- 翻译诊断：各引擎配没配、通不通、多快（不返回密钥）----
@@ -11958,12 +11969,13 @@ async function handle(request, env, ctx) {
       if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code, msg: "翻译模型调用必须绑定当前登录用户已验证的 ProviderAccount；未调用环境级共享密钥。" }, routeAuth.status);
       const providerModel = String(b.provider_model || b.model || "").trim();
       if (!providerModel) return json({ ok: false, code: "PROVIDER_MODEL_REQUIRED" }, 400);
-      const providerContext = { user: routeAuth.user, accountId: routeAuth.accountId, model: providerModel, taskId: b.task_id, correlationId: crypto.randomUUID().replace(/-/g, ""), agentId: "translation", fallbackAccountIds: Array.isArray(b.fallback_account_ids) ? b.fallback_account_ids.slice(0, 3) : [] };
+      const clientTaskRef = typeof b.task_id === "string" ? b.task_id.trim().slice(0, 80) : "";
+      const providerContext = { user: routeAuth.user, accountId: routeAuth.accountId, model: providerModel, taskId: crypto.randomUUID().replace(/-/g, ""), correlationId: crypto.randomUUID().replace(/-/g, ""), agentId: "translation", fallbackAccountIds: Array.isArray(b.fallback_account_ids) ? b.fallback_account_ids.slice(0, 3) : [] };
       try {
         const mt = await mtTranslate(env, text, to, false, providerContext); let out = mt.text, via = mt.via; const tried = mt.errs.slice();
         if (!out) {
           const fallbackCall = await providerAccountChat(env, routeAuth.user, routeAuth.accountId, {
-            task_id: String(b.task_id || ("translate-" + crypto.randomUUID().replace(/-/g, ""))) + "-fallback",
+            task_id: providerContext.taskId,
             correlation_id: providerContext.correlationId, agent_run_id: crypto.randomUUID().replace(/-/g, ""),
             agent_id: "translation-fallback", model: providerModel,
             messages: [{ role: "system", content: "你是翻译。把用户给的文字翻成" + (to === "en" ? "英文" : "简体中文") + "，保留段落、列表和换行，只输出译文，不要解释。" }, { role: "user", content: text }],
@@ -11979,7 +11991,7 @@ async function handle(request, env, ctx) {
           const zhText = (to === "zh" ? out : text).slice(0, 9000);
           try {
             const summaryCall = await providerAccountChat(env, routeAuth.user, routeAuth.accountId, {
-              task_id: String(b.task_id || ("translate-" + crypto.randomUUID().replace(/-/g, ""))) + "-summary",
+              task_id: providerContext.taskId,
               correlation_id: providerContext.correlationId, agent_run_id: crypto.randomUUID().replace(/-/g, ""),
               agent_id: "translation-summary", model: providerModel,
               messages: [{ role: "system", content: "你是总结助手。用简体中文总结用户给的文章：第一行写“结论：”加一句话结论；然后列 5 条要点，每条一行，以“1. ”到“5. ”开头。不要多余解释，不要重复原文。" }, { role: "user", content: zhText }],
@@ -11990,6 +12002,7 @@ async function handle(request, env, ctx) {
             if (summaryCall.ok && summaryCall.text) { res.summary = summaryCall.text; res.summaryVia = summaryCall.provider; } else res.summaryErr = "账户模型没有返回总结：" + String(summaryCall.code || "UNKNOWN");
           } catch (e) { res.summaryErr = "总结失败：" + e.message; }
         }
+        res.task_id = providerContext.taskId; res.correlation_id = providerContext.correlationId; res.client_task_ref = clientTaskRef || undefined;
         return json(res);
       } catch (e) { return json({ ok: false, msg: "翻译失败：" + e.message }, 502); }
     }
@@ -12468,9 +12481,12 @@ async function handle(request, env, ctx) {
       }
       const selectedModel = String(b.provider_model || b.model || "").trim();
       if (!selectedModel) return json({ error: "PROVIDER_MODEL_REQUIRED", message: "请求必须指定已验证账户可用的模型。" }, 400);
+      const clientTaskRef = typeof b.task_id === "string" ? b.task_id.trim().slice(0, 80) : "";
       const accountCall = await providerAccountChat(env, routeAuth.user, routeAuth.accountId, {
-        task_id: String(b.task_id || ("openai-api-" + crypto.randomUUID().replace(/-/g, ""))),
-        agent_id: String(b.agent_id || "openai-compatible-api"),
+        task_id: crypto.randomUUID().replace(/-/g, ""),
+        correlation_id: crypto.randomUUID().replace(/-/g, ""),
+        agent_run_id: crypto.randomUUID().replace(/-/g, ""),
+        agent_id: "openai-compatible-api",
         model: selectedModel,
         messages: Array.isArray(b.messages) ? b.messages : [{ role: "user", content: String(b.prompt || "") }],
         max_output_tokens: b.max_tokens,
@@ -12482,11 +12498,12 @@ async function handle(request, env, ctx) {
       if (!accountCall.ok) return json({ error: accountCall.code || "PROVIDER_CALL_FAILED" }, accountCall.status || 502);
       const completionId = "chatcmpl-" + rand(12), createdAt = Math.floor(Date.now() / 1000);
       const completion = { id: completionId, object: "chat.completion", created: createdAt, model: selectedModel,
+        task_id: accountCall.task_id, correlation_id: accountCall.correlation_id, agent_run_id: accountCall.agent_run_id, client_task_ref: clientTaskRef || undefined,
         choices: [{ index: 0, message: { role: "assistant", content: accountCall.text }, finish_reason: "stop" }],
         usage: accountCall.usage || { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
         provider: accountCall.provider, provider_account_id: routeAuth.accountId, cost_usd: accountCall.cost_usd };
       if (b.stream === true) {
-        const payload = "data: " + JSON.stringify({ id: completionId, object: "chat.completion.chunk", created: createdAt, model: selectedModel, choices: [{ index: 0, delta: { role: "assistant", content: accountCall.text }, finish_reason: null }] }) + "\n\n" +
+        const payload = "data: " + JSON.stringify({ id: completionId, object: "chat.completion.chunk", created: createdAt, model: selectedModel, meta: { task_id: accountCall.task_id, correlation_id: accountCall.correlation_id, agent_run_id: accountCall.agent_run_id, client_task_ref: clientTaskRef || undefined }, choices: [{ index: 0, delta: { role: "assistant", content: accountCall.text }, finish_reason: null }] }) + "\n\n" +
           "data: " + JSON.stringify({ id: completionId, object: "chat.completion.chunk", created: createdAt, model: selectedModel, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] }) + "\n\n" + "data: [DONE]\n\n";
         return new Response(payload, { headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache", ...CORS } });
       }
