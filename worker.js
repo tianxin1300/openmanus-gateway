@@ -2956,6 +2956,13 @@ async function codeAutoDebugRepair(env, user, pending) {
   return await codeWorkbenchWithLock(env, user, repo, "auto-debug-repair", async () => {
     const paths = [...new Set((pending.edits || []).map((edit) => String(edit.path || "")).filter(Boolean))];
     if (!paths.length) return { ok: false, msg: "待修复任务没有可定位的变更文件" };
+    // Resolve the owner-scoped task and immutable resource Manifest before any
+    // GitHub read. A pending edit list is mutable workflow state, not authority.
+    const authoritativeTask = await codeTaskLoad(env, user, repo, pending.task_id).catch(() => null);
+    const authoritativeManifest = authoritativeTask && codeTaskManifestNormalize(authoritativeTask.task_manifest);
+    if (!authoritativeTask || String(authoritativeTask.owner_user || "") !== String(user || "") || String(authoritativeTask.repo || "").toLowerCase() !== repo.toLowerCase() || String(authoritativeTask.task_id || "") !== String(pending.task_id || "") || !authoritativeManifest || paths.some(path => !authoritativeManifest.allowed_paths.includes(path))) {
+      return { ok: false, msg: "自动修复无法从服务端确认任务所有者、项目和锁定路径范围，已在 GitHub 读取或写入及模型调用前拒绝。" };
+    }
     const files = {}, shas = {};
     for (const path of paths) {
       const guard = codePushGuard(env, user, repo, path);
@@ -2963,11 +2970,6 @@ async function codeAutoDebugRepair(env, user, pending) {
       const current = await codeGetFile(env, repo, path, branch);
       if (!current.ok || !current.exists) return { ok: false, msg: "读取临时分支文件失败：" + path + "：" + (current.msg || "文件不存在") };
       files[path] = current.text; shas[path] = current.sha;
-    }
-    const authoritativeTask = await codeTaskLoad(env, user, repo, pending.task_id).catch(() => null);
-    const authoritativeManifest = authoritativeTask && codeTaskManifestNormalize(authoritativeTask.task_manifest);
-    if (!authoritativeTask || String(authoritativeTask.owner_user || "") !== String(user || "") || String(authoritativeTask.repo || "").toLowerCase() !== repo.toLowerCase() || String(authoritativeTask.task_id || "") !== String(pending.task_id || "") || !authoritativeManifest || paths.some(path => !authoritativeManifest.allowed_paths.includes(path))) {
-      return { ok: false, msg: "自动修复无法从服务端确认任务所有者、项目和锁定路径范围，已在模型调用前拒绝。" };
     }
     const providerContext = { user, accountId: pending.provider_account_id, model: pending.provider_model, taskId: pending.task_id, agentId: "code-auto-repair", fallbackAccountIds: pending.provider_fallback_account_ids, projectId: repo.toLowerCase(), resourceScope: { repo, ref: authoritativeManifest.base_ref, allowed_paths: authoritativeManifest.allowed_paths } };
     const context = env.KV ? await env.KV.get("code:project-context:" + repo.toLowerCase(), "json").catch(() => null) : null;

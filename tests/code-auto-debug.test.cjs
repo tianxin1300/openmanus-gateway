@@ -264,3 +264,30 @@ test('P2-STRUCTURED-002: code tasks reject the entire edit set when any block re
   const repairEnd = worker.indexOf('async function codeAutoDebugTick(', repairStart);
   assert.ok(worker.slice(repairStart, repairEnd).includes('codeEditProposalNormalize(response.text)'));
 });
+
+
+test('P2-AUTO-012: auto-repair validates owner task and immutable allowed paths before any GitHub file read', async () => {
+  const start = worker.indexOf('async function codeAutoDebugRepair(');
+  const end = worker.indexOf('async function codeAutoDebugTick(', start);
+  const repairSource = worker.slice(start, end);
+  assert.ok(start >= 0 && end > start, 'auto-repair function exists');
+  const reads = [];
+  const sandbox = {
+    codeWorkbenchWithLock: async (_env, _user, _repo, _operation, run) => run(),
+    codeTaskLoad: async (_env, owner, repo, taskId) => ({
+      owner_user: owner, repo, task_id: taskId,
+      task_manifest: { version: 1, objective: 'bounded repair', base_ref: 'main', allowed_paths: ['src/allowed.js'], expected_outputs: ['repair'], exit_checks: ['scope'] }
+    }),
+    codeTaskManifestNormalize: manifest => manifest,
+    codePushGuard: () => '',
+    codeGetFile: async (_env, _repo, path) => { reads.push(path); return { ok: true, exists: true, text: 'secret-adjacent source', sha: 'sha' }; }
+  };
+  vm.runInNewContext(repairSource + '\nglobalThis.__repair = codeAutoDebugRepair;', sandbox);
+  const result = await sandbox.__repair({}, 'owner', {
+    id: 'pending-1', repo: 'owner/app', branch: 'code/task', task_id: 'task-12345678',
+    edits: [{ path: 'src/outside.js', old: 'old', new: 'new' }]
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.msg, /GitHub 读取或写入及模型调用前拒绝/);
+  assert.deepEqual(reads, [], 'out-of-scope task paths must be rejected before GitHub reads');
+});
