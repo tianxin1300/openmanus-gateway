@@ -3425,8 +3425,8 @@ async function codeAutoDebugRepair(env, user, pending) {
     }
     const scopedTaskId = codeTaskId(pending.task_id);
     let taskRecord;
-    try { taskRecord = await codeTaskLoad(env, user, repo, scopedTaskId); }
-    catch { return { ok: false, status: 403, manifest_violation: true, msg: "自动修复任务范围读取失败，已拒绝读取或写入文件。" }; }
+    try { taskRecord = await codeTaskLoad(env, user, repo, scopedTaskId, { strictRead: true }); }
+    catch { return { ok: false, status: 503, manifest_violation: true, msg: "自动修复任务范围读取失败，已拒绝读取或写入文件。" }; }
     const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
     const checkpoint = taskRecord && taskRecord.checkpoint;
     if (!scopedTaskId || !taskRecord || !manifest || !checkpoint || Number(checkpoint.version) !== 1 ||
@@ -3562,7 +3562,8 @@ async function codeAutoDebugTick(env, user, repo, pending) {
   const rollback = async (reason, conclusion, run, errorLines, failedStep) => {
     const taskId = codeTaskId(pending.task_id);
     let taskRecord = null;
-    try { taskRecord = taskId ? await codeTaskLoad(env, user, repo, taskId) : null; } catch { taskRecord = null; }
+    try { taskRecord = taskId ? await codeTaskLoad(env, user, repo, taskId, { strictRead: true }) : null; }
+    catch { return { ok: false, status: 503, pending, rolled_back: false, rollback_failed: true, msg: "读取自动回滚任务授权记录失败，已保留临时分支。" }; }
     const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
     const checkpoint = taskRecord && taskRecord.checkpoint;
     const rollbackPolicy = codeWorkbenchPolicyEvaluate({ operation: "workbench.auto_debug.rollback", user, repo, ref: pending.branch, taskId, taskRecord, manifest, paths: Object.keys(checkpoint && checkpoint.files || {}) });
@@ -4260,7 +4261,8 @@ async function codeConfirm(env, user, yes, input = {}) {
   if (!yes) {
     const discardTaskId = codeTaskId(pending.task_id);
     let discardTaskRecord = null;
-    try { discardTaskRecord = discardTaskId ? await codeTaskLoad(env, user, scopeRepo, discardTaskId) : null; } catch { discardTaskRecord = null; }
+    try { discardTaskRecord = discardTaskId ? await codeTaskLoad(env, user, scopeRepo, discardTaskId, { strictRead: true }) : null; }
+    catch { return await finish("failed", { ok: false, pending: true, status: 503, manifest_violation: true, reply: "读取待丢弃任务授权记录失败，已保留临时分支。" }, pending.edits); }
     const discardManifest = discardTaskRecord && codeTaskManifestNormalize(discardTaskRecord.task_manifest);
     const discardPolicy = codeWorkbenchPolicyEvaluate({ operation: "workbench.confirm.discard", user, repo: scopeRepo, ref: pending.branch, taskId: discardTaskId, taskRecord: discardTaskRecord, manifest: discardManifest, paths: pending.edits.map(edit => String(edit.path || "")) });
     if (!discardPolicy.ok) return await finish("failed", { ok: false, pending: true, manifest_violation: true, reply: "统一策略拒绝丢弃待处理任务：" + discardPolicy.reason }, pending.edits);
@@ -4282,8 +4284,8 @@ async function codeConfirm(env, user, yes, input = {}) {
     if (bad) return await finish("failed", { ok: false, pending: true, permission_denied: true, reply: "权限策略拒绝：" + bad }, claim.pending.edits);
   }
   let taskRecord;
-  try { taskRecord = await codeTaskLoad(env, user, scopeRepo, taskId); }
-  catch { return await finish("failed", { ok: false, pending: true, manifest_violation: true, reply: "任务范围记录读取失败，已在文件读取/恢复/合并前拒绝。" }, claim.pending.edits); }
+  try { taskRecord = await codeTaskLoad(env, user, scopeRepo, taskId, { strictRead: true }); }
+  catch { return await finish("failed", { ok: false, pending: true, status: 503, manifest_violation: true, reply: "任务范围记录读取失败，已在文件读取/恢复/合并前拒绝。" }, claim.pending.edits); }
   const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
   const checkpoint = taskRecord && taskRecord.checkpoint;
   if (!taskId || claim.pending.repo !== scopeRepo || !taskRecord || !manifest || !checkpoint ||
@@ -13156,7 +13158,9 @@ async function handle(request, env, ctx) {
       if (!repo) return json({ ok: false, msg: "缺少项目参数 repo" }, 400);
       const access = await codeRepoReadAccess(env, user, repo);
       if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
-      let task = await codeTaskLoad(env, user, repo, taskId);
+      let task;
+      try { task = await codeTaskLoad(env, user, repo, taskId, { strictRead: true }); }
+      catch { return json({ ok: false, msg: "读取持久化任务记录失败，拒绝继续读取任务详情。" }, 503); }
       if (!task) return json({ ok: false, msg: "当前用户和项目没有该 task_id 的记录" }, 404);
       if (task.preview_mode === "pages" && task.preview_status === "pending" && task.preview_request_id && task.branch) {
         const refreshed = await codeWorkbenchPagesPreviewRefresh(env, task);
