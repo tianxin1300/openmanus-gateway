@@ -2341,7 +2341,7 @@ This record documents only the verification scope below. It does not accept P0â€
 
 | PR / exact head | Run | L1 | L2 | L3 | L4 | Result boundary |
 |---|---:|---|---|---|---|---|
-| #1270 408e889be1c1757d7b62c9f55ce790bcf4d40fc8 | [47696269266](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47696269266) | 831/831 PASS | NOT_REQUIRED | PASS | SKIPPED | Documentation/governance integration and open-PR crosswalk only. No PR merge or deployment. |
+| #1270 4e456a631f4c8d6986dd87e81251ca1a208d3214 | [47697000806](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47697000806) | 831/831 PASS | NOT_REQUIRED | PASS | SKIPPED | Documentation/governance integration, 21-PR crosswalk and static vault source comparison only. No PR merge or deployment. |
 | #1095 865f665640bdf7c77b9a97d50e2969af989c54ec | [47695710226](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47695710226) | 857/857 PASS | NOT_REQUIRED for this contracts/tests/docs delta | PASS | SKIPPED | Provider-neutral Billing Mock contract only; no live payment, durable persistence or Worker integration. |
 
 For both runs, installation-freeze reporting completed without installing dependencies, browsers or system packages. L3 covered GitHub branch/PR lifecycle and Workbench merge/CAS API E2E with disposable refs cleaned and main unchanged. L4 was skipped by impact policy; it is not a pass. The #1095 base remains behind/diverged from current main and must be refreshed and retested before merge consideration.
