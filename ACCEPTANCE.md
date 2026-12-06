@@ -2011,3 +2011,10 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 The new global product architecture gates are defined in [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md). GPA-01–GPA-10 form a separate architecture acceptance namespace and **must not** be merged into or used to reduce existing Workbench 14-item, AgentOS, UEAP, security, or historical test denominators.
 
 At introduction, GPA-01–GPA-10 are **PLANNED / NOT YET ACCEPTED**. No implementation or test evidence is inferred from this documentation change. Each gate must later record code references, positive and negative test evidence, privacy/security coverage, exact commit SHA, and any external dependency limitation. Provider-neutral payment contracts and fake adapters can be implemented and tested without live Stripe/Lemon Squeezy/App Store credentials or real charges. Vendor-specific acceptance remains a later integration layer.
+
+
+## 2026-12-06 — GPA commercial distribution clarification
+
+The global commercial direction is English-first and USD-first for all public website, product introduction, pricing, and checkout price presentation. Target distribution/payment channels: Apple App Store and Google Play; reserve direct web adapters for Stripe, Lemon Squeezy, and Gumroad. WeChat Pay is out of scope; CNY/RMB is not the default public price currency. Do not architecturally require company incorporation or mainland-China filing, while provider eligibility and jurisdiction-specific legal/tax duties must be verified before launch.
+
+This clarification extends GPA-03 (provider-neutral billing adapters) and GPA-08 (English-first localization); it creates no accepted implementation status. Store purchase verification, direct-provider webhook integrity, refunds, entitlement lifecycle, and real payout acceptance remain unimplemented/unverified until supported by code and evidence. See [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md).
