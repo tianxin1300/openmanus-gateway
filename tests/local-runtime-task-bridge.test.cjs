@@ -268,7 +268,7 @@ test('LRTB-008: lease and consent expiry transitions are recorded in the runtime
   assert.equal(reclaimed.body.task.task_id, taskId);
 
   await state.storage.put(taskKey, {
-    ...reclaimed.body.task, status: 'pending', lease_token: null,
+    ...task, status: 'pending', lease_token: null,
     lease_expires_at: null, consent_expires_at: Date.now() - 1
   });
   const noClaim = await call(runtime, '/tasks/claim', { runtime_id: runtimeId });
