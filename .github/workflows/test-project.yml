@@ -679,7 +679,7 @@ jobs:
           test "$PREVIEW_BRANCH" != "main"
           echo "PREVIEW_BRANCH=$PREVIEW_BRANCH" >> "$GITHUB_ENV"
           set +e
-          ./node_modules/.bin/wrangler pages deploy . --project-name zhineng --branch "$PREVIEW_BRANCH" --commit-dirty=true > /tmp/pages-preview-deploy.log 2>&1
+          ../node_modules/.bin/wrangler pages deploy . --project-name zhineng --branch "$PREVIEW_BRANCH" --commit-dirty=true > /tmp/pages-preview-deploy.log 2>&1
           DEPLOY_STATUS=$?
           set -e
           if ! node ../scripts/secret-canary-scan.mjs --paths /tmp/pages-preview-deploy.log; then
