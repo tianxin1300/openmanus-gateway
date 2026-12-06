@@ -1329,6 +1329,7 @@ test('PACC-G0-063: direct ProviderAccount chat derives task, actor, correlation,
   const spoofCorrelation='a'.repeat(32),spoofAgentRun='b'.repeat(32);
   const response=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts/'+id+'/chat/completions','POST','token-a',{
     task_id:'client-chosen-task',agent_id:'admin-agent',correlation_id:spoofCorrelation,agent_run_id:spoofAgentRun,
+    project_id:'victim-project',resource_scope:{repo:'victim/repo',ref:'main'},policy_decision_id:'forged-approval',approval_ref:'forged-approval-ref',
     model:'m',messages:[{role:'user',content:'hello'}]
   }),env,new URL('https://worker.test/api/provider-accounts/'+id+'/chat/completions')));
   assert.equal(response.status,200);
@@ -1347,5 +1348,6 @@ test('PACC-G0-063: direct ProviderAccount chat derives task, actor, correlation,
   assert.equal(intent.agent_id,'provider-account-api');
   assert.notEqual(intent.correlation_id,spoofCorrelation);
   assert.notEqual(intent.agent_run_id,spoofAgentRun);
+  assert.equal(Object.hasOwn(intent,'project_id')||Object.hasOwn(intent,'resource_scope')||Object.hasOwn(intent,'policy_decision_id')||Object.hasOwn(intent,'approval_ref'),false,'client resource and approval claims are not persisted as trusted execution context');
   assert.equal(providerCalls,2,'only the account verification and one authorized model call reach the provider');
 });
