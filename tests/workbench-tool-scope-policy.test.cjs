@@ -2023,7 +2023,7 @@ test('FSP-058: server search and list results remain candidates until explicit u
 
 
 test('TSP-066: branch-current task lookup propagates KV outage as 503 instead of missing-task denial', async () => {
-  const source = sourceBetween('async function codeWorkbenchBranchCurrent(', '\\nasync function codeWorkbenchBranchCreateUnlocked(');
+  const source = sourceBetween('async function codeWorkbenchBranchCurrent(', '\nasync function codeWorkbenchBranchCreateUnlocked(');
   let lookupOptions = null;
   const sandbox = {
     String, Object, Array,
