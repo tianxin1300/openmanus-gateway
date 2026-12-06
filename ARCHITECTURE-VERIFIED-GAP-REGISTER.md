@@ -442,11 +442,11 @@ This section extends the existing P0–P7 / AG-01–AG-10 map to the product-own
 
 This register is an implementation crosswalk, not the authority for payment decisions. The current provider sequence and Credits scope are owned by [GLOBAL-PRODUCT-ARCHITECTURE.md §4](./GLOBAL-PRODUCT-ARCHITECTURE.md).
 
-- **First launch — Paddle:** card + Alipay manual top-ups into the unified USD-denominated Credits account and immutable ledger. This is not a subscription-only launch.
-- **Crypto phase target — approximately 2–3 weeks later, conditional:** USDT/USDC top-ups through a provider-neutral adapter. Coinbase Payments has been sunset (Commerce portal closed 2026-03-31); Coinbase Business is only a candidate successor, currently limited to US/Singapore applicants per Coinbase's transition notice. Do not claim a Coinbase crypto launch until a viable provider and jurisdiction are accepted.
+- **Phase 1 — first launch:** Paddle USD card subscriptions only. No Credits, top-ups, Alipay, or automatic recharge.
+- **Phase 2 crypto target — approximately 2–3 weeks after first launch:** Coinbase Payments at https://payments.coinbase.com for USDT/USDC one-time top-ups. Intended wallet options: Coinbase Wallet, MetaMask, Phantom, Trust Wallet, Rabby, Solflare, Rainbow, OKX Wallet, and WalletConnect. Validate account eligibility, exact supported assets/networks, jurisdiction, payment verification, and end-to-end acceptance before live activation.
 - **Later — WeChat Pay:** regional channel; not in the first launch.
-- **Automatic recharge:** deferred until the Credits ledger and provider lifecycle are live and accepted. Alipay cannot be saved for future use and must not be assumed eligible for automatic recharge.
-- **Credits:** initial illustrative USD conversion $10 = 1,000 Credits; eligible platform spend includes Pro, plugins and templates. Credits do not pay BYOA model-provider usage. Alipay transactions are CNY and location-restricted; record actual paid currency and a traceable FX conversion before issuing USD-denominated Credits.
+- **No saved methods or automatic recharge** in either phase. Crypto and Alipay top-ups are one-time only.
+- **Phase 2 Credits target — approximately 2–3 months after listing:** OpenRouter-style USD balance, initially $10 = 1,000 Credits, for Pro, plugins and templates. Paddle Alipay one-time top-ups launch with Credits, require separate approval, and are subject to China/CNY/location restrictions; they cannot be saved or automatically recharged. Credits do not pay BYOA model-provider usage. Use the same stable user ID as Phase 1 subscriptions.
 - PR #1095's current code remains vendor-neutral contract + Mock Adapter only. It does not implement Paddle, any currently available crypto provider, Alipay, WeChat Pay, durable production persistence, or live payments. GPA-01/03/04 remain unaccepted.
 
 
