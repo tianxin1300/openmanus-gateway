@@ -48,7 +48,7 @@ The product uses one customer identity across two consecutive commercial phases.
 
 ### Phase 2 — staged rollout
 
-1. **Crypto one-time top-up — target 2–3 weeks after first launch.** The selected product direction is Coinbase Payments for USDT/USDC, one-time top-ups only. No recurring crypto charges, saved crypto payment method, or automatic recharge. Coinbase Commerce availability is a hard provider gate: Use Coinbase Payments at https://payments.coinbase.com for the one-time USDT/USDC top-up channel. The intended wallet connection options are Coinbase Wallet, MetaMask, Phantom, Trust Wallet, Rabby, Solflare, Rainbow, OKX Wallet, and WalletConnect. Do not refer to the retired Coinbase Commerce product or describe it as an integration target. Provider account eligibility, supported assets/networks, jurisdiction, payment verification, and end-to-end acceptance remain launch gates.
+1. **Crypto one-time top-up — target 2–3 weeks after first launch.** The selected product direction is Coinbase Payments for USDT/USDC, one-time top-ups only. No recurring crypto charges, saved crypto payment method, or automatic recharge. Use Coinbase Payments at https://payments.coinbase.com for the one-time USDT/USDC top-up channel. The intended wallet connection options are Coinbase Wallet, MetaMask, Phantom, Trust Wallet, Rabby, Solflare, Rainbow, OKX Wallet, and WalletConnect. Do not refer to the retired Coinbase Commerce product or describe it as an integration target. Provider account eligibility, supported assets/networks, jurisdiction, payment verification, and end-to-end acceptance remain launch gates.
 2. **OpenRouter-style Credits — target 2–3 months after listing.** Add a USD-denominated Credits balance and immutable ledger, initially **$10 = 1,000 Credits**. Credits can purchase **Pro, plugins, and templates**. The account is linked to the same stable user ID used for Phase 1 subscriptions.
 3. **Alipay — together with the Credits phase.** Paddle Alipay is one-time top-up only, requires separate Paddle approval, is subject to supported customer location and CNY transaction rules, cannot be saved for future use, and must not be used for automatic recharge. Record the actual CNY amount and a traceable FX quote/source/time before granting USD-denominated Credits. Do not present Alipay as a Phase 1 method.
 4. **WeChat Pay** remains a later regional channel, not part of either initial phase.
@@ -63,7 +63,7 @@ The product uses one customer identity across two consecutive commercial phases.
 
 ### Provider and rollout acceptance
 
-Paddle subscription billing, Coinbase Commerce crypto top-ups, and later Paddle Alipay Credits top-ups use provider-specific adapters behind a vendor-neutral billing contract. Do not conflate provider selection with implementation or launch acceptance. Coinbase Payments is the selected crypto provider direction; provider account eligibility, supported assets/networks, jurisdiction, payment verification, and end-to-end acceptance remain required before live activation.
+Paddle subscription billing, Coinbase Payments crypto top-ups, and later Paddle Alipay Credits top-ups use provider-specific adapters behind a vendor-neutral billing contract. Do not conflate provider selection with implementation or launch acceptance. Coinbase Payments is the selected crypto provider direction; provider account eligibility, supported assets/networks, jurisdiction, payment verification, and end-to-end acceptance remain required before live activation.
 
 No live merchant onboarding, payment credentials, checkout, real charge, or funds movement is authorized by this architecture update.
 
@@ -102,7 +102,7 @@ These are new global architecture gates. They do not replace, renumber, or reduc
 
 - **GPA-01 — Product boundary:** product subscription billing is independent from BYOA model-provider billing.
 - **GPA-02 — Identity readiness:** Email, Google, and Apple sign-in fit one provider-neutral account and account-linking model.
-- **GPA-03 — Provider-neutral billing:** use the Paddle card + Alipay Credits top-up first launch, a provider-neutral USDT/USDC crypto phase targeted approximately 2–3 weeks later only after a currently available provider is selected, and automatic recharge only after the Credits system is live, as defined in §4.
+- **GPA-03 — Provider-neutral billing:** use Phase 1 Paddle USD card subscriptions only; Phase 2 adds Coinbase Payments USDT/USDC one-time top-ups targeted 2–3 weeks after first launch and the USD Credits ledger targeted 2–3 months after listing, with Paddle Alipay one-time top-ups alongside Credits. Follow §4 for the sole authority.
 - **GPA-04 — Payment integrity:** verified provider events, signatures, idempotency, replay resistance, reconciliation, refunds/revocations, and lifecycle transitions are covered.
 - **GPA-05 — Local-first secrets:** provider keys and refresh credentials remain in user-controlled local secure storage by default; tests prove no accidental server/log persistence.
 - **GPA-06 — Local-first data:** project content, agent memory, and task state remain local by default; cloud sync requires explicit user choice and scoped consent.
@@ -117,11 +117,11 @@ Each gate requires implementation evidence, targeted tests (including negative, 
 
 1. Establish provider-neutral identity, local account/device identity, and account-linking contracts.
 2. Establish Billing & Entitlements contracts, normalized order/transaction/entitlement states, and mock adapters.
-3. Verify Paddle individual-account and jurisdiction eligibility, card top-up support, Alipay approval/location/CNY restrictions, tax/payout requirements, and merchant responsibilities; then implement its first-launch top-up adapter behind the shared contract. Selection does not authorize merchant onboarding or live charges.
+3. Verify Paddle individual-account and jurisdiction eligibility, USD card subscription support, tax/payout requirements, and merchant responsibilities; then implement its Phase 1 subscription adapter behind the shared contract. Selection does not authorize merchant onboarding or live charges.
 4. Implement the provider-neutral USDT/USDC top-up adapter as the planned second rollout approximately 2–3 weeks after first launch. Coinbase Payments is the selected provider at https://payments.coinbase.com; validate account eligibility, supported assets/networks, jurisdiction, webhook verification, and end-to-end acceptance before live checkout.
 5. Establish the local secret vault and local Total Agent runtime; provider credentials remain in user-controlled local secure storage by default.
 6. Establish English-first localization and stable machine-readable error-code conventions.
-7. Verify local-first privacy, account recovery, entitlement restoration, and cross-device behavior. The Credits account and manual top-up ledger are part of the first launch; automatic recharge is deferred until the ledger and provider lifecycle are live and accepted.
+7. Verify local-first privacy, account recovery, entitlement restoration, and cross-device behavior. The Credits account and manual top-up ledger are a Phase 2 target approximately 2–3 months after listing; no Credits or top-ups are part of Phase 1.
 
 ## 9. Decision record
 
