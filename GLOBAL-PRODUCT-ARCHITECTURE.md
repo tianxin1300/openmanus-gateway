@@ -142,13 +142,15 @@ Confirmed by the product owner:
 The only build-priority sequence is [AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md). This product document does not redefine or duplicate phase descriptions:
 - P0–P6 establish the reusable execution and governance foundation of this one Total Agent product.
 - Scenario Agents are bounded P1 workloads coordinated by the Total Agent.
-- P7 is the final developer ecosystem for third-party Agent authoring, validation, trust, publishing and distribution; broad public marketplace/commercial surfaces follow accepted P0–P6 controls.
+- P7 is the developer ecosystem for Agent authoring, validation, trust, publishing and distribution. **The initial Agent Store release is developer distribution only**: authoring, validation, provenance/signing, Registry/discovery, publication, installation and version distribution. It excludes paid listings, seller onboarding, commissions, revenue share, split payouts, creator withdrawals and other commercial marketplace transactions. Those require a later, separately approved commercial phase and independent provider, legal, tax, refund, dispute and payout acceptance; they are not part of Store first launch.
 - The eight internal capability-module definitions belong only to [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md).
 - Architecture-to-code mapping belongs only to [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md); acceptance evidence belongs to [ACCEPTANCE.md](./ACCEPTANCE.md).
 
 This is the already-approved P0–P7 vision, not a new product line, P8, or a new acceptance denominator.
 
 Commercial scenario Agents are packaged applications/workflows that exercise the same P0–P6 engine under P5 governance. First-party scenario packages can be developed as product capabilities; third-party packages enter through P7 contracts and trust controls. Neither may bypass platform policy, user consent, tenant isolation, tool authorization, audit, or final side-effect validation.
+
+**One Manifest governance contract for first- and third-party Agents:** both use the same versioned Agent Manifest, Capability schema, validation rules and runtime invocation contract. A Manifest/Capability declares requested capabilities and scopes; it never grants authority. The server/runtime independently verifies the authenticated user and tenant, ownership of the selected ProviderAccount/AuthGrant or user-supplied API key, project/task/resource scope, current policy, required human approval and revocation state at execution time. First-party Agents receive no implicit privilege over third-party Agents. Missing, stale, forged or unverifiable authorization is denied by default.
 
 The existing `ARCHITECTURE-VERIFIED-GAP-REGISTER.md` remains the single architecture-to-code crosswalk. Keep all existing P0–P7, AG-01–AG-10, AgentOS UCK, UEAP, Workbench and Audit Core acceptance denominators unchanged. Do not create a duplicate roadmap, acceptance ledger, or architecture matrix.
 
