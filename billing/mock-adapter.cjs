@@ -23,7 +23,7 @@ class MockPaymentAdapter {
     this._refunds = new Map();
   }
 
-  async createCheckoutSession(orderInput) {
+  async createCheckoutSession(orderInput, options = {}) {
     const order = normalizeOrder(orderInput);
     if (order.channelFamily !== this.channelFamily) {
       billingFail('BILLING_ADAPTER_CHANNEL_MISMATCH', 'Order channel does not match adapter');
@@ -36,6 +36,7 @@ class MockPaymentAdapter {
       orderId: order.orderId,
       status: 'open',
       checkoutUrl: 'https://mock.invalid/checkout/' + encodeURIComponent(sessionId),
+      idempotencyKey: String(options.idempotencyKey || ''),
       expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString()
     });
     this._sessions.set(sessionId, session);
@@ -76,7 +77,13 @@ class MockPaymentAdapter {
     if (!refundId || !orderId || !Number.isSafeInteger(amountMinor) || amountMinor <= 0) {
       billingFail('BILLING_INVALID_REFUND', 'Refund request is invalid');
     }
-    if (this._refunds.has(refundId)) return this._refunds.get(refundId);
+    if (this._refunds.has(refundId)) {
+      const existing = this._refunds.get(refundId);
+      if (existing.orderId !== orderId || existing.amountMinor !== amountMinor) {
+        billingFail('BILLING_REFUND_ID_CONFLICT', 'Refund ID was reused with different details', 409);
+      }
+      return existing;
+    }
     const result = Object.freeze({
       providerId: this.providerId,
       refundId,
