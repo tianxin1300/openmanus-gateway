@@ -38,10 +38,10 @@ Authentication proves account identity; it does not grant access to a user's loc
 ## 4. Billing and payment abstraction (reserve now; select vendors later)
 
 Create a provider-neutral **Billing & Entitlements** boundary before integrating any payment vendor. Reserve adapter implementations for:
-- Card / USD channel: Stripe and Lemon Squeezy adapters (provider choice remains configurable).
-- Cryptocurrency channel: USDT and BTC, with Coinbase Commerce and NOWPayments adapter slots reserved; asset/network support remains an explicit future allowlist decision.
-- Alipay channel: a provider-neutral Alipay adapter slot.
-- WeChat Pay channel: a provider-neutral WeChat Pay adapter slot.
+- Card / USD channel: Stripe is the initial launch adapter; Lemon Squeezy is a reserved future alternative, not a launch dependency.
+- Cryptocurrency channel: USDT and BTC are in the initial launch scope; Coinbase Commerce and NOWPayments are candidate adapters, not a commitment to integrate both. Exact networks require an explicit allowlist.
+- Alipay channel: reserved future adapter, activated in a later phase for CNY/RMB collection.
+- WeChat Pay channel: reserved future adapter, activated in a later phase for CNY/RMB collection.
 - Apple App Store (in-app purchase and App Store server notification lifecycle).
 - Google Play (Play Billing purchase verification and Real-time Developer Notifications lifecycle).
 - Gumroad (creator-commerce checkout and supported payment/product event lifecycle).
@@ -59,7 +59,7 @@ Each provider adapter translates its own checkout, webhook/notification, refund,
 
 App Store purchases must use Apple's supported transaction verification and server-notification mechanisms. Google Play purchases must use supported Play Billing verification and Real-time Developer Notifications. Stripe, Lemon Squeezy, and Gumroad have different merchant, tax, checkout, refund, and subscription responsibilities; preserve those differences behind adapters. Target both Apple App Store and Google Play distribution.
 
-**Distribution and payment direction confirmed 2026-12-06:** target Apple App Store and Google Play distribution. Reserve four provider-neutral direct-payment channel families: (1) card/USD via Stripe and Lemon Squeezy; (2) crypto via USDT/BTC with Coinbase Commerce and NOWPayments adapter slots; (3) Alipay; and (4) WeChat Pay. Gumroad remains an optional creator-commerce adapter, not a fifth channel requirement. USD remains the default public reference currency; local payment methods and settlement currencies are configured by region and provider.
+**Distribution and payment direction confirmed 2026-12-06:** design all four provider-neutral channel families now, but activate them in phases. **Initial launch:** Stripe card payments and cryptocurrency (USDT/BTC), with USD-denominated orders and global public pricing. Coinbase Commerce and NOWPayments are candidate crypto adapters, not simultaneous launch requirements. **Later phase:** activate Alipay and WeChat Pay adapters for CNY/RMB collection, subject to provider and jurisdiction eligibility. Lemon Squeezy is a possible future card adapter. Gumroad is optional. Apple App Store and Google Play store billing are separate adapters.
 
 **Solo-developer constraint:** do not make company incorporation or a mainland-China filing an architectural prerequisite. Support eligible individual accounts where a provider allows them. Account eligibility, identity verification, tax forms, payout availability, and legal duties remain jurisdiction- and provider-dependent; never promise universal no-company/no-registration eligibility.
 
@@ -102,7 +102,7 @@ These are new global architecture gates. They do not replace, renumber, or reduc
 
 - **GPA-01 — Product boundary:** product subscription billing is independent from BYOA model-provider billing.
 - **GPA-02 — Identity readiness:** Email, Google, and Apple sign-in fit one provider-neutral account and account-linking model.
-- **GPA-03 — Provider-neutral billing:** Apple App Store, Google Play, card/USD (Stripe and Lemon Squeezy), crypto (USDT/BTC via Coinbase Commerce and NOWPayments adapter slots), Alipay, WeChat Pay, and optional Gumroad can be added without rewriting entitlement consumers.
+- **GPA-03 — Provider-neutral billing:** all four channel families fit the shared contracts; initial launch adapters are Stripe and crypto (USDT/BTC), while Alipay/CNY and WeChat Pay/CNY remain reserved for a later phase; store adapters remain separate.
 - **GPA-04 — Payment integrity:** verified provider events, signatures, idempotency, replay resistance, reconciliation, refunds/revocations, and lifecycle transitions are covered.
 - **GPA-05 — Local-first secrets:** provider keys and refresh credentials remain in user-controlled local secure storage by default; tests prove no accidental server/log persistence.
 - **GPA-06 — Local-first data:** project content, agent memory, and task state remain local by default; cloud sync requires explicit user choice and scoped consent.
@@ -131,8 +131,8 @@ Confirmed by the product owner on 2026-12-06:
 - Local-first Total Agent.
 - Serverless-first architecture with a minimal cloud control plane.
 - English-first product and documentation; Simplified Chinese second.
-- Target Apple App Store and Google Play distribution; reserve card/USD (Stripe and Lemon Squeezy), crypto (USDT/BTC with Coinbase Commerce and NOWPayments adapter slots), Alipay, and WeChat Pay as four provider-neutral direct-payment channel families. Gumroad remains an optional adapter.
-- Use USD for default public pricing; support region-appropriate payment methods and settlement currencies without changing the public default to CNY/RMB.
+- Define four provider-neutral direct-payment channel families now. Initial launch activates Stripe card/USD and crypto (USDT/BTC); later phases activate Alipay and WeChat Pay for CNY/RMB. Coinbase Commerce and NOWPayments are candidate crypto adapters; Lemon Squeezy is an optional future card adapter. Gumroad remains optional. Apple App Store and Google Play remain separate store adapters.
+- Initial launch uses USD public pricing and USD-denominated orders for Stripe and crypto checkout. Later Alipay/WeChat activation may offer CNY/RMB collection through explicit regional currency configuration; USD remains the global default public price currency.
 - Do not require company incorporation or mainland-China filing as an architectural prerequisite; provider eligibility and local legal/tax duties remain jurisdiction-dependent.
 - Defer exact prices, billing periods, lifetime packaging, and first direct-payment vendor.
 
@@ -143,19 +143,25 @@ Confirmed by the product owner on 2026-12-06:
 The Billing & Entitlements core MUST depend only on internal payment contracts, never directly on a vendor SDK or a single provider. Define stable abstractions such as PaymentProviderAdapter, PaymentIntent, CheckoutSession, VerifiedPaymentEvent, RefundRequest, SubscriptionChange, and EntitlementGrant/Revocation. Each adapter translates its provider's semantics into these internal contracts; provider-specific fields remain namespaced metadata and cannot become cross-provider assumptions.
 
 Reserve four channel families:
-1. **Card / USD:** Stripe and Lemon Squeezy adapters.
-2. **Cryptocurrency:** USDT and BTC; reserve Coinbase Commerce and NOWPayments adapter slots. Supported asset/network combinations must be explicitly allowlisted at implementation time.
-3. **Alipay:** a separate Alipay adapter.
-4. **WeChat Pay:** a separate WeChat Pay adapter.
+1. **Card / USD:** Stripe is the initial adapter; Lemon Squeezy is a future alternative.
+2. **Cryptocurrency:** USDT and BTC are in the initial launch scope; Coinbase Commerce and NOWPayments are candidate adapters. Supported asset/network combinations must be explicitly allowlisted.
+3. **Alipay / CNY:** reserved future adapter, activated in a later phase.
+4. **WeChat Pay / CNY:** reserved future adapter, activated in a later phase.
 
 Apple App Store and Google Play store billing remain separate store-purchase adapters with their required verification lifecycles. Gumroad may remain an optional creator-commerce adapter; it is not a replacement for any of the four channel families.
 
 The shared core owns order identity, amount/currency policy, customer/account binding, verified transaction state, idempotency, entitlement transitions, refunds/revocations, reconciliation references, audit events, and error normalization. Adapters own provider-specific checkout creation, signature/authenticity verification, webhook/notification parsing, provider status mapping, and provider API calls. Never grant entitlements from a client redirect or unverified callback. Enforce replay protection, idempotent event handling, least-privilege credentials, and reconciliation across all adapters.
 
-USD remains the default public reference currency. Payment-method availability, presentment currency, settlement currency, fees, refunds, and eligibility are provider- and jurisdiction-dependent configuration; Alipay/WeChat support does not make CNY/RMB the global default. This is interface reservation only: no vendor account, credentials, SDK, live checkout, real charge, crypto custody, or funds movement is selected or authorized.
+USD is the global default public reference currency and the initial launch order/accounting currency. Initial crypto checkout quotes and records bind to a USD-denominated order with an explicit quote currency, rate source, and expiry. In a later phase, Alipay and WeChat Pay may accept CNY/RMB through regional configuration; this does not change the global USD default. This is interface reservation only: no vendor account, credentials, SDK, live checkout, real charge, crypto custody, or funds movement is selected or authorized.
+
+## Initial launch and later payment activation phases (2026-12-06)
+
+**Initial launch:** enable Stripe card checkout and crypto checkout for USDT/BTC. Product catalog prices and order/accounting reference amounts are USD-denominated. Crypto checkout must create a time-bounded quote against the USD order amount and persist quote rate/source/expiry and exact asset/network amount. For USDT, never assume networks are interchangeable. Coinbase Commerce and NOWPayments are candidate adapters, not a decision to integrate both. Stripe is the initial card adapter; Lemon Squeezy remains an optional future alternative.
+
+**Later phase:** enable Alipay and WeChat Pay adapters for CNY/RMB collection. Keep local presentment and settlement currencies explicit in order/payment records, while USD remains the global public reference pricing default. Activation requires separate provider eligibility, regional compliance, and end-to-end acceptance. Defining interfaces now does not activate the channels.
 
 ## Cryptocurrency payment channel reservation (2026-12-06)
 
 Reserve a provider-neutral Crypto Payment Adapter as an optional future payment channel within Billing & Entitlements. It must not bypass the shared order and entitlement lifecycle. Before any production integration, define and test supported asset/network allowlists, quote currency and expiry, exchange-rate source and volatility handling, payment-address/invoice binding, confirmation/finality policy, underpayment/overpayment/expiry handling, idempotent event processing, replay protection, refund/charge-dispute policy where applicable, reconciliation, sanctions/AML and jurisdictional compliance responsibilities, and provider custody/security boundaries. Never request or store users' seed phrases or private keys. Prefer a regulated payment processor or a narrowly scoped non-custodial integration only after an explicit vendor/jurisdiction decision. Cryptocurrency receipts must remain separate from BYOA provider credentials and model-usage charges.
 
-This is an architectural reservation only: USDT and BTC are the requested crypto asset families, and Coinbase Commerce/NOWPayments are reserved adapter candidates; exact supported networks, provider selection, wallet/custody model, accounting treatment, and live integration are not selected or accepted. No real funds movement is authorized.
+USDT and BTC are in the intended initial launch scope, but no chain/network allowlist, crypto provider, wallet/custody model, accounting treatment, or live integration has been selected or accepted. Coinbase Commerce and NOWPayments are candidate adapters only. Initial product orders are USD-denominated; crypto payment quotes must bind to those orders. No real funds movement is authorized.
