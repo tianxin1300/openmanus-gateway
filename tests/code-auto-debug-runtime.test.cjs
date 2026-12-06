@@ -299,6 +299,11 @@ test('P2-AUTO-RUNTIME-005: repair uses the existing model chain, applies only ta
     {
       codeGetFile, codeLLM, codeParseEdits, codeApply, codeUpdateFile, codeGhApi,
       codePushGuard: () => '',
+      codeTaskLoad: async (_env, user, repo, taskId) => ({
+        owner_user: user, repo, task_id: taskId,
+        task_manifest: { version: 1, objective: 'repair task', base_ref: 'main', allowed_paths: ['src/app.js'], expected_outputs: ['repair'], exit_checks: ['verify'] }
+      }),
+      codeTaskManifestNormalize: value => value && value.version === 1 ? value : null,
       codePendingUpdate, codeAutoDebugTestIntegrity: () => ({ ok: true }), codeEditRules: () => 'existing edit rules',
       codeGitRefUrl: (_repo, ref) => 'https://api.github.com/repos/owner/repo/git/ref/' + ref,
       codeCut: value => String(value),
