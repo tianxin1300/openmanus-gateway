@@ -56,7 +56,8 @@ function createBillingService({ adapter, store, clock = () => new Date().toISOSt
       if (!order) fail('BILLING_ORDER_NOT_FOUND', 'Order does not exist', 404);
       if (!userId || order.userId !== String(userId)) fail('BILLING_CUSTOMER_MISMATCH', 'Authenticated customer does not own this order', 403);
       if (order.status !== 'pending') fail('BILLING_ORDER_NOT_PAYABLE', 'Order is not payable', 409);
-      const session = await adapter.createCheckoutSession(order);
+      if (order.checkoutSession) return order.checkoutSession;
+      const session = await adapter.createCheckoutSession(order, { idempotencyKey: order.idempotencyKey + ':checkout' });
       if (!session || session.providerId !== adapter.providerId ||
           session.channelFamily !== adapter.channelFamily ||
           session.orderId !== order.orderId || !session.checkoutSessionId) {
@@ -65,6 +66,7 @@ function createBillingService({ adapter, store, clock = () => new Date().toISOSt
       return store.transaction(async tx => {
         const current = tx.getOrder(order.orderId);
         if (!current || current.status !== 'pending') fail('BILLING_ORDER_NOT_PAYABLE', 'Order changed before checkout could be recorded', 409);
+        if (current.checkoutSession) return current.checkoutSession;
         if (current.checkoutSessionId && current.checkoutSessionId !== session.checkoutSessionId) {
           fail('BILLING_CHECKOUT_SESSION_CONFLICT', 'Order already has a different checkout session', 409);
         }
@@ -72,6 +74,7 @@ function createBillingService({ adapter, store, clock = () => new Date().toISOSt
           ...current,
           providerId: adapter.providerId,
           checkoutSessionId: session.checkoutSessionId,
+          checkoutSession: session,
           updatedAt: clock()
         });
         tx.setOrder(updated);
@@ -145,12 +148,26 @@ function createBillingService({ adapter, store, clock = () => new Date().toISOSt
         fail('BILLING_INVALID_REFUND_AMOUNT', 'This initial contract supports full-order refunds only');
       }
       const refundId = String(input.refundId || 'ref_' + idGenerator());
+      const refundKey = adapter.providerId + ':' + order.userId + ':' + refundId;
+      const requestFingerprint = JSON.stringify([order.orderId, amountMinor, order.currency]);
+      const existing = await store.transaction(async tx => tx.getRefund(refundKey));
+      if (existing) {
+        if (existing.requestFingerprint !== requestFingerprint) fail('BILLING_REFUND_ID_CONFLICT', 'Refund ID was reused with different details', 409);
+        if (existing.status !== 'requested') return existing;
+      } else {
+        await store.transaction(async tx => tx.setRefund(refundKey, Object.freeze({
+          providerId: adapter.providerId, refundId, orderId: order.orderId,
+          amountMinor, currency: order.currency, status: 'requested', requestFingerprint
+        })));
+      }
       const result = await adapter.refund({ refundId, orderId: order.orderId, amountMinor, currency: order.currency, reason: String(input.reason || '') });
-      if (!result || result.providerId !== adapter.providerId || result.refundId !== refundId || result.orderId !== order.orderId) {
+      if (!result || result.providerId !== adapter.providerId || result.refundId !== refundId ||
+          result.orderId !== order.orderId || !['accepted', 'pending', 'succeeded'].includes(result.status)) {
         fail('BILLING_INVALID_REFUND_RESULT', 'Adapter returned an invalid refund result', 502);
       }
-      await store.transaction(async tx => tx.setRefund(refundId, result));
-      return result;
+      const recorded = Object.freeze({ ...result, amountMinor, currency: order.currency, requestFingerprint });
+      await store.transaction(async tx => tx.setRefund(refundKey, recorded));
+      return recorded;
     },
 
     async reconcile(reference) {
