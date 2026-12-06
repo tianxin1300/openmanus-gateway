@@ -2251,3 +2251,43 @@ Documentation alignment does not prove implementation. Every accepted item still
 GitHub Marketplace (GitHub Apps/Actions) is not the 聚合体 Agent Store (portable Scenario Agent packages). GitHub is the initial source integration, not the only permitted publisher path. Existing GitHub repository access, Actions success, a Manifest schema or documentation do not satisfy any row above. No GitHub partnership, GitHub Marketplace listing, production App registration, new OAuth scope, live payment or creator payout is claimed or authorized.
 
 Existing P0–P7, AG-01–AG-10, GPA-01–GPA-10, Workbench, AgentOS UCK, UEAP and Audit Core acceptance denominators remain unchanged.
+
+## 2026-12-06 — Global Product Architecture acceptance gates (GPA-01–GPA-10)
+
+The new global product architecture gates are defined in [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md). GPA-01–GPA-10 form a separate architecture acceptance namespace and **must not** be merged into or used to reduce existing Workbench 14-item, AgentOS, UEAP, security, or historical test denominators.
+
+At introduction, GPA-01–GPA-10 are **PLANNED / NOT YET ACCEPTED**. No implementation or test evidence is inferred from this documentation change. Each gate must later record code references, positive and negative test evidence, privacy/security coverage, exact commit SHA, and any external dependency limitation. Provider-neutral payment contracts and fake adapters can be implemented and tested without live Stripe/crypto processor credentials or real charges. Priority 1 first payment launch acceptance scope is Lemon Squeezy for USD-denominated orders. Priority 2 is reserving crypto (USDT/BTC) capability and an adapter slot from the first launch architecture; live checkout requires a separate security/provider/jurisdiction acceptance gate. Paddle and Stripe are optional alternative card adapters, not selected fallbacks. Alipay/CNY and WeChat Pay/CNY remain later regional adapter acceptance scopes. Vendor-specific acceptance remains a later integration layer.
+
+
+## 2026-12-06 — GPA commercial distribution clarification
+
+The global commercial direction is English-first and USD-first for public website, product introduction, and public pricing; checkout presentment/settlement currency may vary by provider and region. Target distribution includes Apple App Store and Google Play as separate store adapters. Four provider-neutral direct-payment channel families are defined now. Priority 1 first launch: Lemon Squeezy card/USD with USD-denominated orders. Priority 2: crypto (USDT/BTC) capability and adapter slot reserved from the first launch architecture; live activation is separately gated. Paddle and Stripe are optional alternative card adapters. Regional phase: Alipay and WeChat Pay for CNY/RMB collection. Coinbase Commerce and NOWPayments remain candidate crypto adapters; Gumroad is optional. USD remains the global public pricing default. Do not architecturally require company incorporation or mainland-China filing, while provider eligibility and jurisdiction-specific legal/tax duties must be verified before launch.
+
+This clarification extends GPA-03 (provider-neutral billing adapters) and GPA-08 (English-first localization); it creates no accepted implementation status. Store purchase verification, direct-provider webhook integrity, refunds, entitlement lifecycle, and real payout acceptance remain unimplemented/unverified until supported by code and evidence. See [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md).
+
+
+## Cryptocurrency payment channel reservation (2026-12-06)
+
+Reserve a provider-neutral Crypto Payment Adapter as priority 2 from the first-launch architecture within Billing & Entitlements. The adapter slot and contract must exist from launch; live checkout activation remains separately gated. It must not bypass the shared order and entitlement lifecycle. Before any production integration, define and test supported asset/network allowlists, quote currency and expiry, exchange-rate source and volatility handling, payment-address/invoice binding, confirmation/finality policy, underpayment/overpayment/expiry handling, idempotent event processing, replay protection, refund/charge-dispute policy where applicable, reconciliation, sanctions/AML and jurisdictional compliance responsibilities, and provider custody/security boundaries. Never request or store users' seed phrases or private keys. Prefer a regulated payment processor or a narrowly scoped non-custodial integration only after an explicit vendor/jurisdiction decision. Cryptocurrency receipts must remain separate from BYOA provider credentials and model-usage charges.
+
+This is an architectural reservation only: USDT and BTC are the requested crypto asset families, but exact supported networks, selected processor, wallet/custody model, accounting treatment, and live integration are not selected or accepted. No real funds movement is authorized.
+
+
+## 2026-12-06 — Payment adapter abstraction correction (PLANNED)
+
+The billing core must be vendor-neutral and consume internal payment contracts only. Four direct-payment channel families are reserved: card/USD (priority-1 first-launch Lemon Squeezy; optional Paddle Merchant of Record and Stripe direct-processing alternatives), cryptocurrency (priority-2 capability reserved from first launch with candidate Coinbase Commerce and NOWPayments adapters; live activation separately gated), Alipay, and WeChat Pay. Apple App Store and Google Play remain separate store-billing adapters; Gumroad is optional. USD remains the default public reference currency, while regional method availability and settlement/presentment currencies are configurable.
+
+**Acceptance status: PLANNED / NOT IMPLEMENTED / NOT ACCEPTED.** Future tests must prove adapter contract conformance, signature verification, idempotency, replay resistance, amount/currency and account binding, lifecycle mapping, refunds/revocations, reconciliation, failure isolation, and default-deny behavior for unverified events. No vendor account, live checkout, real charge, or funds movement is authorized by this reservation.
+
+
+---
+
+## 2026-12-06 — Product vision alignment: P7 third-party Agent ecosystem
+
+The P7 developer ecosystem is part of the user's existing final P0–P7 vision. This entry supersedes older strategic wording that excluded Marketplace from the product destination, without deleting historical records or changing acceptance denominators.
+
+P7 scope includes Manifest/Capability contracts, independent Agent interoperability, developer authoring/SDK, deterministic validation, publisher provenance and signatures, Registry/discovery, publishing, distribution, versioning, revocation and (later) marketplace/commercial distribution. Scenario Agents are P1 workloads; P5 Trust & Governance governs all first-party and third-party packages. Tool Hub remains P3 and is not the Agent Marketplace.
+
+The public marketplace is not the next implementation task. P0–P6 execution and governance must be accepted first; P7 standards/interoperability can advance incrementally when real integration requires it. Marketplace acceptance must cover publisher trust, package tampering, permission escalation, tenant/task/project isolation, task-bound grants, approval, audit, revocation, rollback and takedown, plus independent Agent interoperability.
+
+Commercial assumptions such as 30% commission, USD 99/year certification, USD 19.90 package pricing, subscriber counts and revenue projections are not confirmed decisions. Lemon Squeezy first-launch SaaS checkout does not imply seller onboarding or split payout support. Creator payout requires separate provider/legal/tax/dispute/accounting acceptance. No implementation or marketplace acceptance is claimed here.
