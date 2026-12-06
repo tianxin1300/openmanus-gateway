@@ -308,3 +308,14 @@ This section is the current status authority. Earlier statements in this file th
 - #951 与 #953 是竞争 Vault 方案，必须先确定本地 trust model，只选择一套，不得叠加成第三套。
 - #1095 Mock Billing contracts 不等于 Worker/durable/live provider Billing；GPA-01/03/04 继续按原账本验收。
 - 不得合并 PR、部署生产、改 Secrets 或执行真实资金操作，除非获得针对该动作的明确授权。
+
+
+## 2026-12-07 execution continuation — Workbench #399 (single execution line; §14 is its register)
+
+- This is a continuation of the existing #399 → Provider dependency audit, not a second workstream. §14 is the durable issue/evidence register; code review, remediation and tests remain the execution line.
+- PR #399 current tested head: `e8909afd9e700656f1e909f7854edfd5c63037e1`; branch `audit/tool-policy-task-scope-20261203`; base SHA `3cd5adc96314b7090d05c47539213338ee278361`. Compare against main `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`: 911 ahead / 2 behind, diverged. Do not merge this branch wholesale; isolate required code slices after full dependency audit.
+- Remediation: strict task KV read propagation now enabled in branch-current/diff/reject-file/save-file/preview/code-completion authorization paths. Current exact test Run [47702159030](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47702159030): L1 1036/1036 PASS; L2 not selected; L3/L4 SKIPPED. It is not complete Workbench item-3 acceptance.
+- Two intermediate failures on Runs `47701962325` and `47702063601` were read from full logs: both were newly added test harness delimiter/escaping defects, not production-code regressions. Corrected and rerun; final exact-head run passed.
+- Remaining #399 gap: non-strict `codeTaskLoad()` call sites remain in auto-debug repair/tick, confirm, task detail, and checkpoint helper flows. These need call-site-by-call-site authorization and failure semantics review. Actual Worker.fetch route × principal × task/resource × failure/bypass coverage is still incomplete. Workbench item 3 remains OPEN.
+- §14.1 WB3-01/02/06/07 contains the matching issue and evidence updates. Continue there without rediscovering already fixed TSP-034/TSP-066 findings.
+- No merge, main write, production deployment, or Cloudflare resource mutation occurred.
