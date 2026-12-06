@@ -14,7 +14,7 @@ Build a global, USD-first, English-first, BYOA multi-agent platform whose local-
 - The Total Agent, project context, memories, and provider secrets are local-first; cloud services are a minimal, serverless-first control plane, not the default user-data host.
 - Email, Google, and Apple sign-in are first-version requirements.
 - Define four provider-neutral channel adapters. Priority 1 first launch: Lemon Squeezy card/USD with USD-denominated orders. Priority 2: reserve crypto (USDT/BTC) capability and adapter slot from the first launch architecture; live checkout has a separate acceptance gate. Paddle and Stripe remain optional alternative card adapters. Later phase: Alipay and WeChat Pay for CNY/RMB collection. Coinbase Commerce and NOWPayments remain candidate crypto adapters. Apple App Store and Google Play are separate store adapters; Gumroad is optional.
-- USD-first pricing is configurable. Exact prices, billing periods, lifetime plans, and payment-vendor selection are deliberately undecided.
+- USD is the global public reference currency. Lemon Squeezy is the priority-1 first-launch card/USD direction; crypto (USDT/BTC) is priority 2 with an adapter slot reserved from initial architecture and live activation separately gated. Exact prices, billing periods, lifetime plans, and launch jurisdiction remain undecided.
 - English is the default UI, error, API, log, and normative-document language; Simplified Chinese is secondary.
 - Product subscription entitlements are separate from BYOA model-provider usage charges.
 
@@ -38,7 +38,7 @@ Before the next implementation slice: refresh main and open PR state, inspect th
 - USD is the global public pricing default. Priority 1 first launch: Lemon Squeezy for USD-denominated orders. Priority 2: crypto (USDT/BTC) capability and adapter slot reserved from the first launch architecture, with live checkout separately gated. Paddle and Stripe remain optional alternative card adapters. Later phase: Alipay and WeChat Pay accept CNY/RMB through regional configuration; USD remains the global default.
 - Distribution targets Apple App Store and Google Play. Four provider-neutral direct-payment channel families are reserved. Priority 1 first launch enables Lemon Squeezy card/USD with USD-denominated orders. Priority 2 reserves crypto (USDT/BTC) capability and adapter slot from the first launch architecture; live checkout has a separate acceptance gate. Paddle and Stripe remain optional alternative card adapters. Later phase enables Alipay and WeChat Pay for CNY/RMB collection. Coinbase Commerce and NOWPayments are candidate crypto adapters; Gumroad remains optional.
 - Do not make company incorporation or mainland-China filing an architectural prerequisite. Provider account eligibility, KYC, tax documentation, payout availability, and legal duties remain dependent on jurisdiction and provider rules; do not promise universal individual-account eligibility.
-- Exact price points, packaging, cadence, and first direct-payment vendor remain undecided. No live payment integration or real charge is authorized by this clarification.
+- Exact price points, packaging, cadence, and launch jurisdiction remain undecided. Lemon Squeezy is the priority-1 first-launch card/USD direction; no live payment integration, merchant onboarding or real charge is authorized by this clarification.
 
 
 ## Cryptocurrency payment channel reservation (2026-12-06)
@@ -50,7 +50,7 @@ This is an architectural reservation only: USDT and BTC are the requested crypto
 
 ## Payment abstraction correction — 2026-12-06
 
-The Billing & Entitlements core must expose provider-neutral contracts and must not hard-code Stripe. Reserve four direct-payment channel families: card/USD (Stripe, Lemon Squeezy); crypto (USDT, BTC; Coinbase Commerce and NOWPayments adapter slots); Alipay; and WeChat Pay. Apple App Store and Google Play are separate store-billing adapters. Gumroad is optional. USD remains the default public reference currency; regional methods and settlement currencies are configurable. This is an interface reservation only; no live payment integration, merchant onboarding, credentials, or real funds movement is authorized.
+The Billing & Entitlements core must expose provider-neutral contracts and must not hard-code a vendor. Priority 1 first-launch card/USD direction: Lemon Squeezy. Priority 2: reserve crypto (USDT/BTC) capability and adapter slot from initial architecture; Coinbase Commerce and NOWPayments are candidates only and live activation requires a separate gate. Paddle (Merchant of Record) and Stripe (direct processing) are optional alternative card adapters, not selected fallbacks. Alipay and WeChat Pay are later CNY/RMB regional adapters. Apple App Store and Google Play are separate store-billing adapters; Gumroad is optional. USD remains the global public reference currency. No live payment integration, merchant onboarding, credentials, or real funds movement is authorized.
 
 
 ---
@@ -261,3 +261,14 @@ The GitHub developer supply chain is now mapped into the existing P7 ecosystem i
 - Source repositories and build scripts are untrusted. Import must pin immutable source, never execute in the user's runtime, isolate build jobs from secrets, sign immutable artifacts, and re-check user/task authorization at install and run.
 
 **Status:** architecture mapping updated on the PR branches only. This does not complete the entire implementation-to-architecture matrix and does not claim GitHub import, isolated builder, artifact signing, Registry, Agent Store or creator payouts are implemented. No merge, production deployment, GitHub App registration, new OAuth scope, Marketplace listing or payment activation is included. PR #667 and #1080 remain Draft pending separate review and explicit merge authorization.
+
+## Current architecture source map (2026-12-07)
+
+Use the following authority boundaries; do not copy the full architecture into this handoff:
+- Product decisions: GLOBAL-PRODUCT-ARCHITECTURE.md.
+- Eight capability modules: CORE-CAPABILITY-ARCHITECTURE.md.
+- Single P0–P7 roadmap: AI-TEAM-ROADMAP.md.
+- Architecture-to-code crosswalk: ARCHITECTURE-VERIFIED-GAP-REGISTER.md.
+- Acceptance evidence: ACCEPTANCE.md and specialized ledgers.
+
+Three product layers, eight capability modules, P0–P7 priorities, and audit/acceptance namespaces are different views. Scenario Agents are P1 workloads; third-party publishing/distribution is P7. AgentOS is the single-Agent cognitive kernel; Total Agent is the team-level orchestrator. GitHub is an initial P7 source integration, not the runtime or exclusive publisher source; GitHub Marketplace is not the Agent Store.
