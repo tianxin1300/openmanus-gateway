@@ -4092,7 +4092,27 @@ async function providerAccountsEndpoint(request, env, url) {
   const match = /^\/api\/provider-accounts\/([a-f0-9]{32})(?:\/(verify|rotate|chat\/completions))?$/.exec(url.pathname);
   if (match && request.method === "POST" && match[2] === "rotate") { let body; try { body = await request.json(); } catch { return json({ ok: false, code: "INVALID_JSON" }, 400); } const result = await providerAccountMutationDispatch(env, user, match[1], "rotate", body || {}); return json(result, result.ok ? 200 : (result.status || 502)); }
   if (match && request.method === "POST" && match[2] === "verify") { let body = {}; try { body = await request.json(); } catch {} const result = await providerAccountMutationDispatch(env, user, match[1], "verify", body || {}); return json(result, result.ok ? 200 : (result.status || 502)); }
-  if (match && request.method === "POST" && match[2] === "chat/completions") { let body; try { body = await request.json(); } catch { return json({ ok: false, code: "INVALID_JSON" }, 400); } const result = await providerAccountChat(env, user, match[1], body || {}); return json(result, result.ok ? 200 : (result.status || 502)); }
+  if (match && request.method === "POST" && match[2] === "chat/completions") {
+    let body; try { body = await request.json(); } catch { return json({ ok: false, code: "INVALID_JSON" }, 400); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return json({ ok: false, code: "INVALID_BODY" }, 400);
+    const clientTaskRef = typeof body.task_id === "string" ? body.task_id.trim().slice(0, 80) : "";
+    const input = {
+      task_id: crypto.randomUUID().replace(/-/g, ""),
+      agent_id: "provider-account-api",
+      correlation_id: crypto.randomUUID().replace(/-/g, ""),
+      agent_run_id: crypto.randomUUID().replace(/-/g, ""),
+      model: body.model,
+      messages: body.messages,
+      max_output_tokens: body.max_output_tokens,
+      timeout_ms: body.timeout_ms,
+      max_cost_usd: body.max_cost_usd,
+      allow_fallback: body.allow_fallback === true,
+      fallback_account_ids: Array.isArray(body.fallback_account_ids) ? body.fallback_account_ids.slice(0, 3) : []
+    };
+    const result = await providerAccountChat(env, user, match[1], input);
+    if (result.ok && clientTaskRef) result.client_task_ref = clientTaskRef;
+    return json(result, result.ok ? 200 : (result.status || 502));
+  }
   if (request.method === "DELETE" && match && !match[2]) {
     const result = await providerAccountMutationDispatch(env, user, match[1], "revoke");
     return json(result, result.ok ? 200 : (result.status || 503));
