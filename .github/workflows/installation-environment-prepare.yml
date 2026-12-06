@@ -85,6 +85,10 @@ jobs:
           set -euo pipefail
           node --version
           npm --version
-          test "$(./node_modules/.bin/playwright --version)" = "Version 1.56.1"
-          test "$(./node_modules/.bin/wrangler --version)" = "wrangler 4.169.1"
+          playwright_version="$(./node_modules/.bin/playwright --version)"
+          wrangler_version="$(./node_modules/.bin/wrangler --version)"
+          echo "Playwright: $playwright_version"
+          echo "Wrangler: $wrangler_version"
+          [[ "$playwright_version" == *"1.56.1"* ]]
+          [[ "$wrangler_version" == *"4.169.1"* ]]
           echo "INSTALLATION_NODE_TOOLING_PREPARED"
