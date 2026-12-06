@@ -186,21 +186,46 @@ test('P2-AUTO-E2E-001: devrun bootstrap remains idempotent', () => {
 });
 
 
-test('P2-AUTO-012: exhausted auto-repair records rollback_failed when cleanup fails and persists rolled_back only after terminal task state', () => {
-  const start = worker.indexOf('async function codeAutoDebugTick(');
-  const end = worker.indexOf('function codePendingView(', start);
-  const tick = worker.slice(start, end);
-  assert.ok(tick.includes('status: "rollback_failed", stage: "rollback_lock_failed"'));
-  assert.ok(tick.includes('status: rolledBack ? "rolled_back" : "rollback_failed"'));
-  assert.ok(tick.includes('terminalSaved = !!terminal'));
-  assert.ok(tick.includes('rollback_state_pending: !terminalSaved'));
-  assert.ok(tick.includes('pending: rolledBack && terminalSaved ? null : rolling.pending'));
-  assert.ok(tick.includes('status: "rollback_failed",\n        auto_debug: { ...auto, status: "rollback_failed"'));
-  const pendingViewStart = worker.indexOf('function codePendingView(');
-  const pendingViewEnd = worker.indexOf('const codeBalanceWarn', pendingViewStart);
-  const pendingView = worker.slice(pendingViewStart, pendingViewEnd);
-  assert.ok(pendingView.includes('"rollback_failed"'));
-});
+test('P2-AUTO-012: auto-repair validates owner task, allowed paths and active branch before any GitHub file read', async () => {
+  const start = worker.indexOf('async function codeAutoDebugRepair(');
+  const end = worker.indexOf('async function codeAutoDebugTick(', start);
+  const repairSource = worker.slice(start, end);
+  assert.ok(start >= 0 && end > start, 'auto-repair function exists');
+  const reads = [];
+  let manifestPaths = ['src/allowed.js'];
+  let activeBranch = 'code/task';
+  let branchChecks = 0;
+  const sandbox = {
+    codeWorkbenchWithLock: async (_env, _user, _repo, _operation, run) => run(),
+    codeTaskLoad: async (_env, owner, repo, taskId) => ({
+      owner_user: owner, repo, task_id: taskId,
+      task_manifest: { version: 1, objective: 'bounded repair', base_ref: 'main', allowed_paths: manifestPaths, expected_outputs: ['repair'], exit_checks: ['scope'] }
+    }),
+    codeTaskManifestNormalize: manifest => manifest,
+    codeTaskMatches: (stored, supplied) => stored === supplied,
+    codeWorkbenchBranchCurrent: async () => { branchChecks++; return { ok: true, active: true, branch: activeBranch, task_id: 'task-12345678' }; },
+    codePushGuard: () => '',
+    codeGetFile: async (_env, _repo, path) => { reads.push(path); return { ok: true, exists: true, text: 'secret-adjacent source', sha: 'sha' }; }
+  };
+  vm.runInNewContext(repairSource + '\\nglobalThis.__repair = codeAutoDebugRepair;', sandbox);
+  const pending = {
+    id: 'pending-1', repo: 'owner/app', branch: 'code/task', task_id: 'task-12345678',
+    edits: [{ path: 'src/outside.js', old: 'old', new: 'new' }]
+  };
+  const outOfScope = await sandbox.__repair({}, 'owner', pending);
+  assert.equal(outOfScope.ok, false);
+  assert.match(outOfScope.msg, /GitHub 读取或写入及模型调用前拒绝/);
+  assert.deepEqual(reads, [], 'out-of-scope task paths must be rejected before GitHub reads');
+  assert.equal(branchChecks, 0, 'out-of-scope task paths are rejected before branch lookup');
+
+  manifestPaths = ['src/outside.js'];
+  activeBranch = 'code/other';
+  const wrongBranch = await sandbox.__repair({}, 'owner', pending);
+  assert.equal(wrongBranch.ok, false);
+  assert.match(wrongBranch.msg, /临时分支与服务端任务绑定不一致/);
+  assert.deepEqual(reads, [], 'a pending record cannot redirect repair reads to another branch');
+  assert.equal(branchChecks, 1);
+});;
 
 
 

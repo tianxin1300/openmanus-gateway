@@ -2968,6 +2968,12 @@ async function codeAutoDebugRepair(env, user, pending) {
     if (!authoritativeTask || String(authoritativeTask.owner_user || "") !== String(user || "") || String(authoritativeTask.repo || "").toLowerCase() !== repo.toLowerCase() || String(authoritativeTask.task_id || "") !== String(pending.task_id || "") || !authoritativeManifest || paths.some(path => !authoritativeManifest.allowed_paths.includes(path))) {
       return { ok: false, msg: "自动修复无法从服务端确认任务所有者、项目和锁定路径范围，已在 GitHub 读取或写入及模型调用前拒绝。" };
     }
+    const currentBranch = await codeWorkbenchBranchCurrent(env, user, repo);
+    if (!currentBranch || !currentBranch.ok || !currentBranch.active ||
+        String(currentBranch.branch || "") !== String(branch || "") ||
+        !codeTaskMatches(currentBranch.task_id, pending.task_id)) {
+      return { ok: false, msg: "自动修复的临时分支与服务端任务绑定不一致或已失效，已在 GitHub 文件读取、写入及模型调用前拒绝。" };
+    }
     const files = {}, shas = {};
     for (const path of paths) {
       const current = await codeGetFile(env, repo, path, branch);
