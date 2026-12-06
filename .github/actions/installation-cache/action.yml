@@ -23,17 +23,33 @@ runs:
       with:
         path: node_modules
         key: installation-node22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}-playwright-1.56.1-wrangler-4.135.0
+        restore-keys: |
+          installation-node22-${{ runner.os }}-${{ runner.arch }}-
     - name: Require prepared Node tooling
       shell: bash
       run: |
         set -euo pipefail
-        if [ "${{ inputs.wrangler }}" = "true" ] && [ ! -x ./node_modules/.bin/wrangler ]; then
-          echo "::error::ENVIRONMENT_BLOCKED: prepared Wrangler cache is missing; no installation was attempted. Run the separately authorized installation-environment-prepare workflow first."
-          exit 78
+        if [ "${{ inputs.wrangler }}" = "true" ]; then
+          if [ ! -x ./node_modules/.bin/wrangler ]; then
+            echo "::error::ENVIRONMENT_BLOCKED: prepared Wrangler cache is missing; no installation was attempted. Run the separately authorized installation-environment-prepare workflow first."
+            exit 78
+          fi
+          wrangler_version="$(./node_modules/.bin/wrangler --version)"
+          if [ "$wrangler_version" != "4.135.0" ]; then
+            echo "::error::ENVIRONMENT_BLOCKED: restored Wrangler version mismatch (expected 4.135.0, got $wrangler_version); refusing stale tooling."
+            exit 78
+          fi
         fi
-        if [ "${{ inputs.playwright }}" = "true" ] && [ ! -x ./node_modules/.bin/playwright ]; then
-          echo "::error::ENVIRONMENT_BLOCKED: prepared Playwright package is missing; no installation was attempted."
-          exit 78
+        if [ "${{ inputs.playwright }}" = "true" ]; then
+          if [ ! -x ./node_modules/.bin/playwright ]; then
+            echo "::error::ENVIRONMENT_BLOCKED: prepared Playwright package is missing; no installation was attempted."
+            exit 78
+          fi
+          playwright_version="$(node -p "require('@playwright/test/package.json').version")"
+          if [ "$playwright_version" != "1.56.1" ]; then
+            echo "::error::ENVIRONMENT_BLOCKED: restored Playwright version mismatch (expected 1.56.1, got $playwright_version); refusing stale tooling."
+            exit 78
+          fi
         fi
     - name: Restore prepared Playwright browser cache
       if: inputs.playwright == 'true'
