@@ -453,3 +453,7 @@ Orchestrator 应基于任务角色、模型能力、用户明确偏好、账户�
 
 
 凭据安全补充：现有 Feishu OAuth 是外部协作平台授权，其 fsUSeal() 在 FEISHU_TOKEN_KEY 缺失时会把记录退回明文 JSON；不得将其直接复用于 AI Provider 凭据。AI Provider Credential Store 必须强制加密、密钥版本化并支持轮换；缺密钥、密文损坏或未知密钥版本时 fail-closed，绝无明文 fallback。
+
+## 2026-12-06 — AgentOS 在最终架构与审计链中的位置
+
+AgentOS 是单个 Agent 的认知内核，不承担 AI Team Orchestrator 的团队级任务分工，也不替代 Model/Runtime Gateway、Trust Policy 或 Audit Core。其 P0/P1/P6 接入缺口、已有 ContextBuilder/记忆能力复用证据，以及 AG-01/02/03/08/10 的代码入口和验收要求，统一见 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md)。任何新增记忆、模型调用、工具动作和跨 Agent handoff 必须使用可信 Actor/Project/Task/Correlation 上下文；文档接入不代表 UEAP/Audit Event Core 已在所有入口实现。
