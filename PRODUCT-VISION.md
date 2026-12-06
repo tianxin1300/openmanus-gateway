@@ -330,8 +330,125 @@ UEAP 统一任务信封、Actor、task/correlation/parent/run ID、授权上下�
 **对 GPT 对话的交接要求：** 新对话开始项目工作时，先读取 PROJECT-MEMORY.md 与 DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md，再核对当前 main、相关 PR、最近完整 SHA 和真实 Actions 证据；不得只依赖旧对话摘要或历史快照。执行中持续维护这两份权威文件及本文件所属专题文档中的状态。
 
 
-
 ---
+
+## 2026-12-06 产品主定位纠偏：用户自有多品牌 AI Team
+
+本节覆盖本文早期“聚合体就是多项目开发工作台”的单一定位表述。此前第 1～9 节关于项目隔离、Workbench、GitHub、测试、Preview 和交付的内容继续有效，但应重新理解为 **AI Team 的重要执行场景与工程工作台能力**，不是聚合体产品边界的全部。
+
+**聚合体的主产品是：用户把自己拥有或获授权使用的不同品牌 AI 平台账户连接进来，聚合体负责让这些 AI 在统一任务、权限和审计体系下组成团队，完成规划、分工、执行、交接、互审、纠错、验证和交付。** 用户提供 AI 账户/可用额度，聚合体提供账户管理、AgentOS 认知内核、Team Orchestrator、工具与项目工作区、治理和交付能力。不能把多模型 API 轮换等同于用户账户接入，也不能把多次模型调用等同于多 Agent 团队协作。
+
+### 用户账户与 AI 资源对象
+- Provider：AI 品牌/服务提供方。
+- ProviderAccount：用户在某个 Provider 的账户；允许一个用户绑定多个品牌及同品牌多个账户。
+- AuthGrant：Provider 对该账户授予聚合体的授权及 scope、有效期、撤销状态。
+- CredentialRef：受控凭据系统中的非秘密引用。
+- Model：某账户授权范围内实际可调用的模型。
+- Agent：承担 Planner、Executor、Reviewer 等角色的执行主体。
+- Runtime：模型、CLI、远程 Agent 或本地 Agent 实际运行的环境。
+
+账户归属由聚合体服务端认证身份确定；请求体 user_id/account_id 不能选择或覆盖归属。每次模型调用必须绑定有效 ProviderAccount/AuthGrant，并记录额度/计费归属。失败回退只允许在同一授权主体、策略允许的账户集合内有界执行，禁止跨用户/租户借用账户。
+
+### 官方接入与安全边界
+逐 Provider 核实正式支持的 OAuth/授权 API、官方 API Key、官方 CLI/订阅认证和本地 Runtime；分别记录权限 scope、条款、费用、额度、过期/刷新/撤销与错误语义。网页订阅不自动等于 API 权限。禁止抓取或复用浏览器 Cookie、网页会话令牌、密码，禁止绕过供应商登录、订阅或访问控制。AI Provider 凭据必须由强制加密的 Credential Store 保存；缺少加密密钥、密文损坏或密钥版本未知时 fail-closed，绝不明文降级。现有 Feishu OAuth 属于外部协作平台授权，不能当作 AI Provider OAuth；其可选加密并允许明文 fallback 的 fsUSeal() 也不得复用为 AI 凭据存储。
+
+### 多品牌团队与 Workbench 的关系
+Team Orchestrator 根据任务角色、模型能力、用户授权、额度预算和策略选择不同 ProviderAccount 上的 AI；Planner → Executor → Reviewer 之间传递结构化 handoff，记录账户、模型、角色、上下文范围、决策、成本、结果和证据。上下文只传递任务所需且经项目/资源权限裁剪的内容，不自动转发私有会话历史或秘密。
+
+Workbench 是 AI Team 可调用的项目执行环境：承接仓库准入、项目/任务隔离、代码修改、工具执行、测试、Preview、PR 和交付。其他 Agent 工作场景也可接入同一 Orchestrator/AgentOS，不应把 AI Team 限制成代码 Agent。
+
+### 当前代码缺口（按源码初盘，未核销）
+main 的 codeLLM()/fsLLMMsgs() 使用 Worker 环境级供应商 Key 和 provider/model fallback；runWorkChat() 是单 Agent 工具循环。当前初盘未发现用户级 ProviderAccount/AuthGrant 数据模型、账户级路由、AI Provider 授权生命周期或跨品牌结构化团队 handoff。现有 Feishu OAuth 仅证明外部平台授权路径存在，不证明 AI Provider 账户接入。以上缺口统一登记于 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md) 第 9 节，并按 [ACCEPTANCE.md](./ACCEPTANCE.md) 的 COG-PROVIDER-ACCOUNT-TEAM-20261206-001 核销；本节文档更新不代表代码已实现、测试通过或整体产品验收完成。
+
+
+
+## OpenAI 官方 ChatGPT 账户接入补充：Sign in with ChatGPT（SIWC）
+
+OpenAI ChatGPT 账户登录必须纳入聚合体 Provider 官方接入矩阵，不能因为它不是通用 OpenAI API Platform OAuth 就将其遗漏。SIWC 有两个独立授权面：
+
+- **身份登录**：OIDC + PKCE，身份 scopes 为 `openid profile email`，用于验证 ChatGPT 身份和关联聚合体本地账户；不授予 ChatGPT 对话访问，也不授予通用 API 权限。
+- **ChatGPT Plan Usage**：可选的独立 Responses API scope/consent，仅适用于符合资格的请求和用户额度；不能从身份登录或 Plus/Pro 订阅状态推断已获授权。
+
+**强制运行与凭据边界：** SIWC access/refresh token 的持久化存储必须位于用户控制的本地环境；Plan Usage 请求必须由用户本地 Runtime 或仅由该用户控制的远程 Runtime 发出。禁止把 SIWC token 写入聚合体共享 Cloudflare Worker KV/DO、禁止云端共享代理/跨用户触发、额度池化/转移/转售/分享、账号轮换规避限额。用户后台自动化需明确授权。开源/本地集成路径不自动授权收费或远程托管 SaaS；后者须先取得 OpenAI 对应批准/资格。
+
+**当前状态：** 官方 SIWC 能力已确认；聚合体身份登录和 Plan Usage 均尚未实现。现有 ProviderAccount API Key 路径继续并行，不得将 SIWC token 塞入 API Key credential store。代码整改必须由用户控制的 Local Runtime 持有 token，并通过受限任务桥接与云端 AgentOS 协作。
+
+官方依据：
+- https://developers.openai.com/siwc/quickstart
+- https://developers.openai.com/siwc/token-sharing-open-source
+- https://openai.com/policies/sign-in-with-chatgpt-terms/（2026-11-04 生效）
+
+
+## Meta AI brand coverage and Meta Model API authorization boundary (2026-12-06)
+
+Meta AI is included in the supported-brand inventory, with two distinct products/paths:
+
+1. **Consumer Meta AI:** users access meta.ai and Meta apps with an existing Meta Account. Public official materials do not document a third-party OAuth grant for an external AgentOS to consume a user's Meta AI entitlement, saved history, or app session. Do not equate Facebook Login with Meta AI model authorization; do not collect passwords, scrape cookies, or reuse browser sessions.
+2. **Meta Model API:** Meta separately offers a developer API for designated Meta models (including Muse Spark). It uses a Meta/Managed Account plus billing and API key; it is not the consumer Meta AI login/subscription.
+3. **Terms gate:** Meta Model API Terms restrict key sharing and prohibit providing the Services/keys through a model aggregator, API gateway, proxy or similar service unless Meta expressly authorizes it in writing. Thus 聚合体 must not accept Meta Model API keys into the shared ProviderAccount/Gateway until written Meta authorization explicitly covers aggregator/gateway use.
+4. Meta's AUP restricts automated agents that evade oversight or safeguards; any future approved integration must retain user authorization and human oversight.
+
+**Current gap/status:** consumer Meta AI account connection and model access are not implemented; Meta Model API is officially documented but gated on written aggregator authorization. No Meta key/session is accepted by the current Gateway.
+
+Official sources:
+- https://ai.meta.com/meta-ai/assistant/
+- https://dev.meta.ai/help
+- https://dev.meta.ai/help/accounts-and-login/sign-up
+- https://dev.meta.ai/legal/terms-of-service
+- https://dev.meta.ai/legal/acceptable-use-policy
+
+
+## 多品牌账户接入范围与边界（2026-12-06）
+
+聚合体面向用户连接自己拥有或获授权使用的多品牌 AI 平台账户。官方账号授权与用户自有 API Key 是并行入口；消费者订阅、开发者 API、订阅计划 Key、服务账号/WIF 和 Local Runtime 是不同授权面，不得相互推断或混用。
+
+官方接入可行性矩阵（品牌/API surface、OAuth、API Key、订阅 Key、Local Runtime、条款限制及当前代码状态）维护在 PR #721 的 `PROVIDER-AUTH-CAPABILITY-MATRIX.md`。当前十个 API-Key adapter entry 仅代表代码层存在适配器，不代表十个独立模型品牌或十家真实账户已验收；Cerebras 属推理平台，不计为独立模型所有者品牌。Meta 聚合器授权、OpenAI SIWC 本地运行、Anthropic Claude.ai session 限制，以及 Google Gemini CLI OAuth 禁止第三方复用、Vertex AI ADC 独立 Local Runtime 的边界必须保留。
+
+长期品牌覆盖目标以逐家通过真实账户/模型调用闭环为准，不以列表数量、协议兼容或 Mock 测试计数。未完成官方来源核验、服务条款审查和聚合体端到端验收的候选品牌保持 disabled/research-pending。
+
+
+### Cerebras inference platform status (2026-12-06)
+
+Cerebras Inference is included as an additional user-owned API-Key ingress platform. It is not counted as a separate model-owning brand because it hosts models from third-party model owners. Its current 聚合体 adapter is code/mock verified for text chat and model discovery only; it does not yet expose provider-native function calling, streaming or multimodal. Real Cerebras account acceptance remains open.
+
+
+### Z.ai / GLM Developer API — next direct model-brand candidate (2026-12-06)
+
+Z.ai's official Terms of Use (last updated 2026-04-14) and Additional Terms for API Services expressly permit developers to integrate the API into customer applications/downstream systems for End Users. This is a promising direct model-brand API route, separate from consumer Z.ai chat login and the GLM Coding Plan.
+
+However, the API Terms require the application developer to establish End User agreements and provide user management, monitoring/warnings/emergency response, accurate model disclosures and content safeguards. API keys must remain secret and server-side; model outputs must not be used to train/optimize competing models; high-risk decision-making is prohibited. GLM Coding Plan keys/endpoints are separate from Standard API Keys and restricted to coding scenarios.
+
+The official Standard API Quick Start documents `https://api.z.ai/api/paas/v4/chat/completions` with Bearer authentication. The published OpenAPI currently does not document a `GET /models` operation, while the existing ProviderAccount verifier expects model discovery. Therefore Z.ai remains disabled and unimplemented: the Additional API Terms also prohibit any use for decision-making activities, which may conflict with AgentOS planning, orchestration, tool selection and reviewer verdicts. Obtain written clarification covering those exact agentic uses before considering it for AI Team. Separately, design a transparent verification strategy because no official GET /models operation is published and a chat probe may incur charges. Full source and status are in PR #721's `PROVIDER-AUTH-CAPABILITY-MATRIX.md`.
+
+
+### Z.ai AgentOS terms correction — 2026-12-06
+
+The official Additional Terms for API Services include a broad prohibition on **any employment of Z.ai for decision-making activities**, in addition to the separately enumerated high-risk decision restrictions. This is a material fit issue for 聚合体: AgentOS may use a model to plan tasks, select tools, orchestrate executors, review outputs or recommend next actions. The terms do not define the phrase narrowly, and the general downstream-app integration grant does not clearly override this restriction.
+
+**Architecture disposition:** Z.ai/GLM remains disabled and unimplemented in the shared ProviderAccount/Gateway and AI Team until Z.ai provides written clarification or express authorization covering these specific agentic uses. Do not treat the downstream integration grant alone as sufficient. Also retain the no-GET-/models gap: any future model verification probe may incur usage charges and must be clearly disclosed with explicit user confirmation.
+
+Official source: https://chat.z.ai/legal-agreement/terms-of-service (Terms last updated 2026-04-14; Additional Terms for API Services, §1(f)(iv)); OpenAPI: https://docs.z.ai/openapi.json.
+
+
+### Additional hosted BYOK terms findings — 2026-12-06
+
+The PR #721 official capability matrix now records a terms review of four additional API providers:
+
+- **Perplexity Sonar/Agent API:** its API Terms grant use inside Customer Applications for End Users, but the licence is non-sublicensable/non-transferable; Authorized User accounts cannot be made accessible to third parties and API keys are Perplexity Confidential Information. A hosted BYOK Gateway that stores and uses each end user's key needs written confirmation.
+- **Together AI:** ToS updated 2026-05-19 prohibit using the Service to develop a competitive product and prohibit transferring/reselling/licensing the Service or offering it standalone; API keys are personal/non-transferable. A multi-provider AgentOS/Gateway needs express written permission.
+- **Fireworks AI:** published terms limit use to personal/internal business purposes, make API keys personal/non-transferable and restrict service transfer/sublicensing/resale. Hosted multi-tenant BYOK requires applicable enterprise terms or written permission.
+- **Moonshot/Kimi OpenPlatform:** terms positively grant API integration into Customer Applications and offering to End Users, but also prohibit potentially competitive applications and API-key transfer to/from/with third parties. Kimi API, Kimi Code and Kimi Membership are separate products; API region and key must match. Hosted BYOK custody/AgentOS use requires written clarification.
+
+**Disposition:** these are documented API candidates, not enabled integrations. Do not infer permission for a third-party operated multi-tenant Gateway from OpenAI-compatible endpoints or API-key availability. The exact source URLs and clause details are in PR #721 `PROVIDER-AUTH-CAPABILITY-MATRIX.md`.
+
+
+### Z.ai additional third-party-system restriction — 2026-12-06
+
+A full read of Z.ai's official Terms (last updated 2026-04-14) shows an additional restriction: Additional API Terms §1(f)(x) prohibit access to or use of Z.ai services through unauthorized third-party software, plugins, add-ons or systems, while §1(a) allows integration into the developer's own applications/downstream systems. The terms do not clearly settle whether a third-party-operated hosted AgentOS/Gateway is an authorized integration. §1(f)(iv) also prohibits any employment for decision-making activities.
+
+**Disposition:** keep Z.ai disabled until explicit written authorization covers the hosted third-party Gateway, each end user's own API key/account, and AgentOS planning, tool selection, orchestration and review. No Z.ai provider code, UI or model route is enabled.
+
+Source: https://chat.z.ai/legal-agreement/terms-of-service (Terms last updated 2026-04-14; Additional API Terms §1(a), §1(f)(iv), §1(f)(x), §1(f)(xii)).
 
 ## 2026-12-06 — Global product direction (authoritative)
 
