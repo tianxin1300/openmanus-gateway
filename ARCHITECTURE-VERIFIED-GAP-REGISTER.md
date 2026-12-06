@@ -422,3 +422,10 @@ This section extends the existing P0–P7 / AG-01–AG-10 map to the product-own
 3. Before Stripe/crypto implementation, extend the shared contract for subscription lifecycle, durable transaction semantics, reconciliation and provider-specific metadata without introducing vendor coupling.
 4. Reconcile the ProviderAccount/Local Runtime stacked branches against current parent heads; inspect each diff and preserve only unique code with exact evidence.
 5. Keep Workbench third-item Manifest reverse-authorization work separate; its prior pause is not silently lifted by this crosswalk.
+
+
+### 11.3 Billing test-plan coverage correction (2026-12-06)
+
+- The first billing PR run on head `b9e64c584d4b83b52cadffc762f82bd987b7abf0`, Run `47669925467`, completed L1 **855/855 PASS** and L3 **PASS**; L2 was skipped because the CI impact planner did not yet recognize the new `billing/` module, and L4 was skipped by impact policy.
+- This was treated as a real test-selection gap, not accepted as sufficient integration coverage. PR #1095 now adds a billing-specific mapping in `scripts/ci-test-plan.mjs`: billing source/docs select `tests/billing-contracts.test.cjs` as L1 and `tests/billing-service.test.cjs` as L2. The mapping is covered by new planner regression tests in `tests/ci-test-plan.test.cjs`.
+- PR #1095 current head after this correction: `6f2929127d5e430e266821d44d957f5ba0d060e1`. Exact-head Actions evidence is pending. Do not reuse Run `47669925467` as evidence for this newer SHA.
