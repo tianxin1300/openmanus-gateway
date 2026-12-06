@@ -225,12 +225,22 @@ test('LRTB-006: signed runtime routes bind method, path, body, timestamp and one
   assert.equal(replayResponse.status, 409);
 
   const ackPath = '/api/local-runtime/tasks/ack';
-  const ackRequest = await signedRequest(ackPath, {
+  const ackBody = {
     runtime_id: runtimeId, task_id: taskId, lease_token: claim.task.lease_token,
     account_id: accountId, outcome: 'completed', result: { text: 'signed result' }
-  });
+  };
+  const ackRequest = await signedRequest(ackPath, ackBody);
   const ackResponse = await handleLocalRuntimeRoute(ackRequest, env, new URL(ackRequest.url), authUser);
   assert.equal(ackResponse.status, 200);
+
+  const repeatedAck = await signedRequest(ackPath, ackBody);
+  const repeatedResponse = await handleLocalRuntimeRoute(repeatedAck, env, new URL(repeatedAck.url), authUser);
+  assert.equal(repeatedResponse.status, 200);
+  assert.equal((await repeatedResponse.json()).idempotent, true);
+
+  const alteredAck = await signedRequest(ackPath, { ...ackBody, result: { text: 'altered result' } });
+  const alteredResponse = await handleLocalRuntimeRoute(alteredAck, env, new URL(alteredAck.url), authUser);
+  assert.equal(alteredResponse.status, 409);
 });
 
 test('LRTB-007: authenticated owner pairing and explicit enqueue consent are enforced at Worker routes', async t => {
