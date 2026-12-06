@@ -80,7 +80,7 @@ test('TASK-MANIFEST-04: out-of-scope Workbench save is denied before GitHub file
 });
 
 test('TASK-MANIFEST-06: AI task target files are read only after the server Manifest is persisted and reloaded', async () => {
-  const source = functionSource('codeProject', 'function codeSearchEvidenceKey');
+  const source = functionSource('codeProject', 'async function codeConfirm(');
   const user = 'owner', repo = 'owner/app', taskId = 'task-manifest-0001';
   async function attempt({ failManifest = false } = {}) {
     const state = { manifest: null, targetReads: [], modelCalls: 0 };
