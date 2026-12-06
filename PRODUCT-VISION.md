@@ -426,7 +426,7 @@ Global product, identity, local-first and BYOA decisions are owned by [GLOBAL-PR
 
 ## Payment and Credits rollout (reference only)
 
-The authoritative payment decision is in [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md#4-billing-and-payment-abstraction-provider-neutral-core-launch-priorities-selected) and its staged rollout section. First launch: Paddle USD subscriptions only. Coinbase Commerce USDT/USDC is reserved priority 2; Alipay and WeChat Pay are later regional channels. OpenRouter-style USD-funded Credits ($10 = 1,000 Credits as the initial illustrative conversion, spendable on Pro/plugins/templates) is a post-listing target approximately 2–3 months later, not a launch feature. Credits never pay BYOA model-provider usage charges.
+The authoritative payment decision is in [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md#4-billing-payments-and-openrouter-style-credits-authoritative) and its staged rollout section. First launch: Paddle card + Alipay manual Credits top-ups backed by a unified USD-denominated ledger. Coinbase Commerce USDT/USDC follows approximately 2–3 weeks later; WeChat Pay is a later regional channel. Automatic recharge and saved-payment-method management follow only after the Credits ledger and provider lifecycle are live and accepted. Initial illustrative USD conversion: $10 = 1,000 Credits, spendable on Pro/plugins/templates. Credits never pay BYOA model-provider usage charges.
 
 ## 2026-12-06 — Final product-layer decision (reference)
 
