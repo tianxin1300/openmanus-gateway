@@ -190,3 +190,23 @@ The matrix must map existing Workbench 14-item, Workbench hard-constraint, Agent
 3. Reconcile #667 / #1080 documentation overlap and branch dependencies before any merge decision.
 4. Continue payment contract closure with subscription lifecycle, durable transaction-store contract and reconciliation tests before implementing Stripe or crypto adapters.
 5. Keep Stripe + crypto as the next adapter phase; Alipay + WeChat Pay remain later-phase CNY adapters. No live vendor onboarding or real payment is authorized.
+
+
+---
+
+## 2026-12-06 latest evidence correction — supersedes earlier handoff snapshots
+
+This section supersedes earlier head/run values in this file where they conflict.
+
+- **Architecture register PR #667:** current head `64190fbe9f3a607946a421fafa434c01ddbcf2ba`; GPA-01–GPA-10 crosswalk is appended to the existing P0–P7 / AG-01–AG-10 register. It remains Draft/unmerged. The earlier #667 exact-head runs do not apply to this newest mapping SHA; no exact-SHA Actions run was found for this mapping commit.
+- **Global architecture PR #1080:** before this handoff append, head was `0de249fbd5c89f0327dc4d71eb9e71db6ffa96ed`; this new handoff append creates another docs-only head. It remains Draft/unmerged; do not infer CI pass from earlier docs commits.
+- **Billing contract PR #1095:** current head `2ab2b66e9762e52ae75ff8fe9390efa85382055c`; exact-head Run `47670243159` completed SUCCESS.
+  - L1 PASS: 24 targeted tests.
+  - L2 PASS: 32 targeted integration/regression tests, including all 17 billing-service tests.
+  - L3 PASS: GitHub branch/PR lifecycle and Workbench merge/CAS API E2E; disposable refs were cleaned and main SHA remained unchanged.
+  - L4 SKIPPED by impact plan; no browser/device/preview acceptance was required for this server-side contract slice.
+  - The earlier first-run syntax failure and later assertion-helper failure were fixed on subsequent SHAs. The L2 planner gap was then fixed and verified on this exact head.
+- PR #1095 remains Draft/unmerged. This is exact-SHA mock/contract verification only. The in-memory store is not production persistence; no live payment vendor, Stripe SDK, crypto processor, merchant credential, Worker route, checkout, charge or funds movement exists.
+- **Payment next gate:** before Stripe/crypto adapters, complete subscription lifecycle semantics, durable store contract, reconciliation and provider-event ordering policy. Then implement Stripe and one selected crypto adapter after vendor/jurisdiction review. Alipay and WeChat Pay remain later CNY phase.
+- The Workbench Manifest reverse-authorization / third-item audit remains paused and unaccepted. Do not silently resume it or count this billing work toward Workbench acceptance.
+- Active ProviderAccount/Local Runtime PR branches remain non-linear/behind their current parent heads as recorded in the architecture register. Reconcile their dependency chain before integration; do not stack new work on stale parents.
