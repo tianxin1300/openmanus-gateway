@@ -357,10 +357,22 @@ export class LocalRuntimeTaskDO {
       const key = 'task:' + String(body.task_id || '');
       const task = await this.state.storage.get(key);
       if (!task || task.runtime_id !== runtime.runtime_id) throw fail('LOCAL_RUNTIME_TASK_NOT_FOUND', 404);
+      if (!['completed', 'failed', 'rejected'].includes(body.outcome)) throw fail('LOCAL_RUNTIME_TASK_OUTCOME_INVALID');
+      const ackFingerprint = await sha256Hex(JSON.stringify({
+        runtime_id: body.runtime_id, task_id: body.task_id, account_id: body.account_id,
+        lease_token: body.lease_token, outcome: body.outcome,
+        result: body.outcome === 'completed' ? body.result : null,
+        error_code: body.outcome === 'completed' ? null : body.error_code || null
+      }));
+      if (['completed', 'failed', 'rejected'].includes(task.status)) {
+        if (task.ack_fingerprint === ackFingerprint) {
+          return json(200, { ok: true, task: safeTaskView(task), event_id: task.event_id || null, idempotent: true });
+        }
+        throw fail('LOCAL_RUNTIME_TASK_LEASE_INVALID', 409);
+      }
       if (task.status !== 'leased' || task.lease_expires_at <= Date.now() || task.expires_at <= Date.now() ||
           task.consent_expires_at <= Date.now() || typeof body.lease_token !== 'string' || body.lease_token !== task.lease_token ||
           body.account_id !== task.account_id) throw fail('LOCAL_RUNTIME_TASK_LEASE_INVALID', 409);
-      if (!['completed', 'failed', 'rejected'].includes(body.outcome)) throw fail('LOCAL_RUNTIME_TASK_OUTCOME_INVALID');
       let result = null, error_code = null;
       if (body.outcome === 'completed') {
         if (!body.result || typeof body.result.text !== 'string' || body.result.text.length > 200000) throw fail('LOCAL_RUNTIME_TASK_RESULT_INVALID');
@@ -374,7 +386,7 @@ export class LocalRuntimeTaskDO {
         error_code = /^[A-Z0-9_]{1,96}$/.test(String(body.error_code || '')) ? body.error_code : 'LOCAL_RUNTIME_TASK_FAILED';
       }
       const updated = {
-        ...task, status: body.outcome, result, error_code,
+        ...task, status: body.outcome, result, error_code, ack_fingerprint: ackFingerprint,
         lease_token: null, lease_expires_at: null, completed_at: new Date().toISOString()
       };
       await this.state.storage.put(key, updated);
