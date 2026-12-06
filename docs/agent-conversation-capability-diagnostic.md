@@ -182,6 +182,10 @@
 
 ---
 
+## Historical snapshot (2026-12-03; superseded by GLOBAL-PRODUCT-ARCHITECTURE.md)
+
+> This dated wording is retained only as historical context. The current product is the Universal Agent Engine with one Total Agent root; AgentOS is a single-Agent cognitive kernel; eight modules are technical capabilities; P0–P7 are build priorities.
+
 ## 2026-12-03 战略纠偏：AI Team 是主产品，Agent Infrastructure 是长期底座
 
 本节明确覆盖本文件此前追加的“Agent Infrastructure 是产品主线/近期首要战略工作”表述；此前内容保留为历史讨论记录，不再作为当前执行优先级。
