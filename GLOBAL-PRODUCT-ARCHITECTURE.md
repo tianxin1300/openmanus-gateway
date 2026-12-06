@@ -35,36 +35,44 @@ Use a provider-neutral identity model. External identity-provider subject IDs ar
 
 Authentication proves account identity; it does not grant access to a user's local files, provider accounts, API keys, or remote execution. Those require separate, scoped authorization.
 
-## 4. Billing and payment abstraction (provider-neutral core; launch priorities selected)
+## 4. Billing, payments, and OpenRouter-style Credits (authoritative)
 
-Create a provider-neutral **Billing & Entitlements** boundary before integrating any payment vendor. The user-confirmed commercial sequence is:
-- **Priority 1 — First launch:** Paddle card payments and USD-denominated subscriptions. The first release is subscription billing only; do not ship stored-value Credits, top-ups, or a unified spend balance in this launch.
-- **Priority 2 — Reserved crypto channel:** Coinbase Commerce adapter capability for USDT and USDC. Reserve the contract and adapter boundary; live crypto checkout requires a separate provider-account, exact network allowlist, custody, security, and jurisdiction acceptance gate. Every crypto payment must bind an explicit asset/network quote, USD order amount, rate source, expiry, invoice/address, confirmation/finality policy, and under/overpayment handling.
-- **Later regional channels:** Alipay and WeChat Pay, subject to provider eligibility and regional compliance.
-- Apple App Store and Google Play remain separate store-billing adapters with their own purchase verification and notification lifecycles.
+The product's final payment experience is a single **USD-denominated Credits balance** funded through multiple payment rails. Users choose **Add Credits**, select an available payment method, complete provider checkout, and receive Credits only after the server verifies the payment event. One balance is used for eligible 聚合体 products; payment providers remain replaceable adapters.
 
-Paddle is the selected priority-1 card/subscription provider direction. Its actual individual-account eligibility, supported jurisdictions, subscription capabilities, tax/payout terms, and launch availability must be verified before onboarding or live charging; this product decision is not evidence that an account has been approved.
+### Provider and rollout sequence (user-confirmed 2026-12-07)
 
-Do not hard-code any provider into product features. The core domain owns:
-- Product/plan and price catalog identifiers (configuration-driven).
-- Internal customer/account mapping.
-- Checkout intent and provider checkout-session references.
-- Verified payment/subscription transaction records.
-- A normalized entitlement projection consumed by product features.
-- Subscription lifecycle states, grace periods, cancellation, refund/revocation, renewal, expiry, and reconciliation.
-- Idempotent webhook/event processing and auditable state transitions.
+1. **First launch — Paddle: credit/debit cards + Alipay.** Paddle is the payment provider for both. Cards are the global-first method; Alipay is an additional China-local method subject to Paddle approval, supported customer location, currency and product restrictions. The first launch includes the Credits account/ledger and manual top-ups; it is not a subscription-only release.
+2. **Approximately 2–3 weeks after first launch — Coinbase Commerce crypto.** Add a separate crypto top-up method through Coinbase Commerce. Initial requested stablecoin assets are USDT and USDC; exact supported networks, availability, account approval, custody and jurisdiction checks must be verified before activation. Do not promise every chain or country.
+3. **Later — automatic recharge and saved-payment-method management.** Add only after the Credits ledger, provider event processing, reconciliation, refunds/chargebacks, and balance safeguards are live and accepted. Automatic recharge is not a first-launch feature. It must be opt-in, have user-defined thresholds/limits, clear receipts and notifications, cancellation, retry bounds, and fraud/abuse controls. Use only payment methods that Paddle actually permits to be saved and charged off-session; Alipay does not support saved payment methods and must not be presented as eligible for automatic recharge.
+4. **Later regional channel — WeChat Pay.** Keep an adapter slot for a future regional phase; it is not in the first-launch method set.
+5. Apple App Store and Google Play remain separate store-billing adapters with platform-specific purchase verification and notification lifecycles; they do not redefine the direct Paddle/Coinbase rollout.
 
-Each provider adapter translates its own checkout, webhook/notification, refund, subscription, and transaction semantics into the internal billing contract. Verify signatures/authenticity before processing; enforce idempotency, replay protection, ordering/reconciliation, and least-privilege credentials. Never trust a client-side "payment succeeded" callback as proof of purchase. The core records canonical order/account binding and verified events; adapters own provider checkout creation, webhook signature verification, provider status translation and provider-specific API calls.
+### Add Credits and balance semantics
 
-App Store purchases must use Apple's supported transaction verification and server-notification mechanisms. Google Play purchases must use supported Play Billing verification and Real-time Developer Notifications. Preserve provider-specific merchant, tax, checkout, refund, and subscription responsibilities behind adapters.
+- The initial illustrative USD conversion is **$10 = 1,000 Credits**. Final packs, minimums, rounding, FX source and display rules remain configurable and require commercial/legal acceptance.
+- Credits are an internal platform stored-value ledger. Eligible spending includes **Pro, plugins, and templates**. One account balance is shared across these eligible platform products; the UI should show available balance, transaction history, top-up state, and clear purchase confirmation.
+- Paddle checkout may settle a card top-up in USD. Paddle's Alipay method is currently documented for China-addressed customers and CNY transactions and requires separate Paddle approval. For Alipay, record the actual CNY amount, currency, provider transaction, and authoritative FX quote/source/time used to convert the net eligible amount into USD-denominated Credits. Never silently treat CNY as USD or promise a $10 Alipay charge.
+- Credits are granted only from verified, account-bound, idempotently processed provider events. Client redirects or success screens never grant balance.
+- Credits do **not** pay BYOA model-provider invoices, pool model usage, or replace provider-side billing. The user's model usage remains between the user and their chosen AI provider.
+- No cash-out, peer-to-peer transfer, or external-money remittance is implied.
 
-**Credits roadmap (not part of first launch):** approximately 2–3 months after the product is listed/launched, the billing system is intended to evolve toward an OpenRouter-style stored-value balance. Users will be able to add USD-denominated funds and receive Credits at the initial illustrative conversion **$10 = 1,000 Credits**. The account balance is intended to be spendable across eligible 聚合体 platform products, including Pro, plugins, and templates. This is a future product target, not a launch feature or a claim that the ledger exists. Before implementation, define immutable ledger entries, account ownership, purchase verification, idempotency, balance projection/reconciliation, refunds/chargebacks, expiry policy, negative-balance handling, and entitlement consumption. No cash-out or peer-to-peer transfer is implied. Credits do not pay BYOA model-provider invoices or replace provider-side usage billing.
+### Ledger, provider adapters, and safety requirements
 
-**Solo-developer constraint:** do not make company incorporation or a mainland-China filing an architectural prerequisite. Paddle eligibility, identity verification, tax forms, payout availability, supported jurisdictions, and legal duties remain provider- and jurisdiction-dependent; verify them before onboarding or launch, and do not promise universal individual-account eligibility.
+The billing core owns customer/account binding, product and price catalog, checkout intents, immutable ledger entries, balance projection, verified transaction records, Credits grants/debits/reversals, entitlement consumption, refunds/chargebacks, reconciliation, and auditable state transitions. The ledger—not a mutable balance field—is the accounting source of truth.
 
-**Not decided today:** final subscription price/tiers, billing cadence, free tier, trial, discounts, listing date, crypto networks/custody model, and the detailed Credits ledger/consumer-protection policy. Paddle subscription checkout is the priority-1 first-launch direction; Coinbase Commerce USDT/USDC is priority 2 and reserved for a separately gated activation. Alipay and WeChat Pay are later regional channels.
+Paddle and Coinbase Commerce adapters translate provider checkout, webhook authenticity, transaction state, refund/reversal and reconciliation into the internal contract. Verify signatures/authenticity before processing; enforce idempotency, replay protection, ordering, amount/currency/account binding, and least-privilege credentials. Define underpayment, overpayment, expiry, partial payment, refund, chargeback, negative-balance and entitlement-revocation behavior before launch. Never request or store crypto seed phrases/private keys.
 
-Model-provider billing is separate from product billing. BYOA model charges remain between the user and their model provider; platform Credits, when introduced, are not a pooled balance for model-provider charges.
+The UI reference is OpenRouter's Credits experience: **Add Credits**, a **Use cryptocurrency** switch/method selector, and later **Add payment method / automatic recharge** controls. This is a product interaction reference, not a claim that OpenRouter's implementation or provider contracts are copied.
+
+### Provider eligibility and launch gates
+
+Paddle's individual-account eligibility, supported jurisdictions, KYC, tax documentation, payout availability, Alipay approval, product-policy fit and legal duties must be verified before onboarding and live charging. Paddle's Alipay support is restricted by customer location/currency and method-specific rules; its payment-method documentation says Alipay cannot be saved for future use. The product decision does not mean the user's merchant account or Alipay access is approved.
+
+Coinbase Commerce activation requires a separate provider/account, exact network/asset allowlist, security/custody, jurisdiction and end-to-end acceptance gate. No live merchant onboarding, payment credentials, checkout, real charge or funds movement is authorized by this architecture update.
+
+**Solo-developer constraint:** do not make company incorporation or a mainland-China filing an architectural prerequisite. Provider eligibility and jurisdiction-specific legal/tax duties remain dependent on actual provider terms and the user's location.
+
+Model-provider billing remains separate from platform Credits. Credits are for 聚合体 products only.
 
 ## 5. Local-first data and execution boundaries
 
