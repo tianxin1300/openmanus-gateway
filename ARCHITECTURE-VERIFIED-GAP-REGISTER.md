@@ -461,7 +461,7 @@ The product owner revised the provider sequence after the earlier crosswalk snap
 
 | Product layer | Responsibility | P-stage ownership |
 |---|---|---|
-| Universal Agent Engine / Total Agent | Understand intent; plan work; select and coordinate Agents; route authorized models; invoke tools; supervise execution; recover; verify and deliver results. | P0 foundation + P1 orchestration, backed by P2–P6 |
+| Universal Agent Engine / Total Agent (one product; Total Agent is its root Agent) | The Total Agent is the single root orchestration Agent of the Universal Agent Engine: it understands intent, plans work, selects and coordinates all Scenario Agents, routes authorized models, invokes governed tools, supervises execution, recovers, verifies and delivers results. | P0 foundation + P1 orchestration, backed by P2–P6 |
 | Scenario Agents | First-party and third-party domain packages such as healthcare information, legal information, learning, writing and software engineering. They declare domain behavior and required capabilities; they do not own a parallel model/tool/security stack. | Workloads executed by P1 on P0–P6; package interoperability and external distribution use P7 |
 | Agent Developer Ecosystem | Developer authoring, validation, compatibility, signing/trust, publication, discovery, installation, versioning, revocation and (later) commercial distribution. | P7, governed by P5 and monetized through existing Billing & Entitlements contracts |
 
