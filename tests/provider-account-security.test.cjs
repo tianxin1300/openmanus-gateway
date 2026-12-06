@@ -1208,3 +1208,67 @@ test('PACC-G0-051: requested OAuth auth_mode cannot silently fall through to API
   assert.equal((await api.providerAccountList(env,'user-a')).length,0);
   assert.equal([...KV.values.keys()].some(key=>key.startsWith('provider-credential:v1:user-a:')),false);
 });
+
+
+test('PACC-G0-060: UEAP correlation and per-agent run identity span the complete three-provider handoff', async () => {
+  const api=load(async(url,init)=>{
+    const u=String(url);
+    if(!init.method||init.method==='GET'){
+      if(u.includes('generativelanguage.googleapis.com'))return new Response(JSON.stringify({models:[{name:'models/gemini-test'}]}),{status:200});
+      return new Response(JSON.stringify({data:[{id:'team-model'}]}),{status:200});
+    }
+    if(u.includes('generativelanguage.googleapis.com'))return new Response(JSON.stringify({candidates:[{content:{parts:[{text:'PASS Google role'}]}}]}),{status:200});
+    if(u.includes('anthropic.com'))return new Response(JSON.stringify({content:[{type:'text',text:'PASS Anthropic role'}]}),{status:200});
+    return new Response(JSON.stringify({choices:[{message:{content:'PASS OpenAI role'}}],usage:{prompt_tokens:10,completion_tokens:10}}),{status:200});
+  });
+  const KV=makeKv(),env=envFor(KV),ids=[];
+  attachMutationCoordinator(api,env);
+  for(const provider of ['openai','anthropic','google']){
+    const created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider,api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
+    ids.push(created.body.account.account_id);
+    assert.equal((await api.providerVerifyAccount(env,'user-a',ids.at(-1))).ok,true);
+  }
+  const result=await api.aiTeamRun(env,'user-a',{task:'Draft a test strategy',acceptance:'Include edge cases and review',roles:{
+    planner:{account_id:ids[0],model:'team-model'},
+    executor:{account_id:ids[1],model:'team-model'},
+    reviewer:{account_id:ids[2],model:'gemini-test'}
+  }});
+  assert.equal(result.ok,true);
+  assert.match(result.correlation_id,/^[a-f0-9]{32}$/);
+  assert.deepEqual(Object.keys(result.agent_run_ids).sort(),['executor','planner','reviewer']);
+  assert.equal(new Set(Object.values(result.agent_run_ids)).size,3);
+  const events=await api.providerAuditList(env,'user-a');
+  const taskEvents=events.filter(event=>event.task_id===result.task_id);
+  assert.ok(taskEvents.length>=14,'task, handoff, model and capability events are all retained');
+  assert.ok(taskEvents.every(event=>event.correlation_id===result.correlation_id),'every task event shares one correlation ID');
+  assert.ok(taskEvents.every(event=>event.schema_version===2),'correlated events use Audit Event Schema v2');
+  for(const role of ['planner','executor','reviewer']){
+    assert.ok(taskEvents.some(event=>event.agent_id===role&&event.agent_run_id===result.agent_run_ids[role]),role+' model events bind the correct agent run');
+  }
+  const handoffs=taskEvents.filter(event=>event.event_type==='ai_team.handoff');
+  assert.equal(handoffs.length,2);
+  assert.deepEqual(handoffs.map(event=>[event.from_agent_run_id,event.to_agent_run_id]),[
+    [result.agent_run_ids.planner,result.agent_run_ids.executor],
+    [result.agent_run_ids.executor,result.agent_run_ids.reviewer]
+  ]);
+  assert.equal(taskEvents.some(event=>Object.hasOwn(event,'messages')||Object.hasOwn(event,'credential')||Object.hasOwn(event,'api_key')),false,'audit events must not copy prompts or credentials');
+});
+
+test('PACC-G0-061: malformed caller correlation or agent-run identifiers are rejected before Provider dispatch', async () => {
+  let calls=0;
+  const api=load(async(url,init)=>{
+    if(!init.method||init.method==='GET')return new Response(JSON.stringify({data:[{id:'m'}]}),{status:200});
+    calls++;
+    return new Response(JSON.stringify({choices:[{message:{content:'ok'}}]}),{status:200});
+  });
+  const KV=makeKv(),env=envFor(KV);
+  const created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
+  const id=created.body.account.account_id;
+  assert.equal((await api.providerVerifyAccount(env,'user-a',id)).ok,true);
+  const base={task_id:'ueap-invalid',agent_id:'executor',model:'m',messages:[{role:'user',content:'hello'}]};
+  const badCorrelation=await api.providerAccountChat(env,'user-a',id,{...base,correlation_id:'not-a-correlation-id'});
+  const badAgentRun=await api.providerAccountChat(env,'user-a',id,{...base,agent_run_id:'not-an-agent-run-id'});
+  assert.equal(badCorrelation.code,'MODEL_EXECUTION_CONTEXT_INVALID');
+  assert.equal(badAgentRun.code,'MODEL_EXECUTION_CONTEXT_INVALID');
+  assert.equal(calls,0,'only the verification GET is permitted; invalid execution context cannot dispatch chat');
+});
