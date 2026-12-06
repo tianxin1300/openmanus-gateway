@@ -332,6 +332,12 @@ test('ACCEPTANCE PLAYWRIGHT-DEPS-01: pinned Playwright container supplies browse
   assert.match(workflow, /Require Cloudflare API token for isolated Pages preview[\s\S]*?shell: bash/);
   assert.ok(workflow.includes('CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}'));
   assert.ok(!workflow.includes('CLOUDFLARE_PAGES_DEPLOY_TOKEN'), 'Pages preview must reuse the existing repository token instead of requiring a second secret');
+  assert.ok(workflow.includes('WRANGLER_LOG_SOURCE="${HOME}/.config/.wrangler/logs"'),
+    'Wrangler detailed diagnostics must be retained when Pages deployment fails');
+  assert.ok(workflow.includes('SCAN_PATHS+=(/tmp/wrangler-logs)'),
+    'Wrangler detailed diagnostics must pass through the canary scan before publication');
+  assert.ok(workflow.includes('/tmp/wrangler-logs/'),
+    'the scanned Wrangler diagnostic logs must be included in the run artifact');
   assert.ok(workflow.includes('chmod 755 node_modules/@esbuild/linux-x64/bin/esbuild'), 'artifact extraction must restore the esbuild executable bit');
   assert.doesNotMatch(workflow, /playwright install-deps/);
   assert.doesNotMatch(workflow, /npx playwright install/);
