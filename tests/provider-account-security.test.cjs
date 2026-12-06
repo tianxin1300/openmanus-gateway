@@ -1557,7 +1557,7 @@ test('PACC-G0-067: service-binding audit rollback failure leaves the persisted b
   assert.equal((await api.providerVerifyAccount(env, 'user-a', accountId)).ok, true);
   let auditWrites = 0, rollbackFails = false;
   KV.fail.put = key => {
-    if (String(key).startsWith(api.providerAuditKey('user-a'))) { auditWrites++; return auditWrites === 2; }
+    if (String(key).startsWith('provider-audit:user-a:')) { auditWrites++; return auditWrites === 2; }
     return false;
   };
   KV.fail.delete = key => rollbackFails && String(key).includes('cron_issue_agent');
