@@ -252,7 +252,7 @@ This summary is a navigation/continuity aid. It does not override the linked nor
 
 ---
 
-## 2026-12-03 战略方向同步（补充，不覆盖历史验收记录）
+## Historical snapshot (2026-12-03; superseded by GLOBAL-PRODUCT-ARCHITECTURE.md and the P0–P7 roadmap)
 
 聚合体长期定位调整为 **Agent 世界的 Git + GitHub Protocol Layer**：让不同开发者、模型和 Runtime 的 Agent 能被描述、发现、授权、调用、协作与验证。执行原则是 **短期做标准、中期做协作、长期形成开放 Agent Network**，而不是先建 Agent 商店。
 
@@ -267,7 +267,7 @@ Historical five-stage reference (2026-12-03; superseded): the following sequence
 
 验收必须包含至少两个独立实现、不同模型或不同 Runtime 的 Agent，通过公开协议完成授权后的真实任务交接。聚合体内部两个自有 Agent 互调只能算内部集成测试。Marketplace、10,000 注册 Agent 和高并发规模化均为长期目标，不是当前阶段的功能承诺。
 
-将“先标准、再协作、后网络生态”作为长期战略记忆；不得提前开发 Marketplace，不把注册 Agent 数量等同并发执行量，不强制外部 Agent 使用聚合体模型或 Runtime。所有路线调整必须复用已有实现并遵循历史验收→main/PR 对照→最小缺口→测试→合并→交接。
+Historical strategy note only: the current product layers and P7 developer ecosystem are defined by GLOBAL-PRODUCT-ARCHITECTURE.md; the only active sequence is P0–P7 in AI-TEAM-ROADMAP.md. Do not apply this superseded 2026-12-03 deferral of Agent Store.
 
 
 ---
