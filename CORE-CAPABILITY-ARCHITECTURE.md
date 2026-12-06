@@ -447,7 +447,7 @@ All adapters implement the same provider-neutral order, verified-payment-event, 
 
 The Universal Agent Engine, Scenario Agents and Agent Developer Ecosystem are product-layer views of the existing architecture, not additional modules or a new roadmap.
 
-- **Universal Agent Engine:** AgentOS cognition + AI Team Orchestrator + Model & Runtime Gateway + Tool Hub + Workflow Engine + Trust & Governance + Knowledge & Observability. The Total Agent coordinates work but cannot bypass identity, grant, scope, task binding, approval or audit.
+- **Universal Agent Engine / Total Agent (one product):** the integrated Agent system comprising AgentOS cognition, the Total Agent's root orchestration, Model & Runtime Gateway, Tool Hub, Workflow Engine, Trust & Governance, and Knowledge & Observability. The Total Agent is the single root Agent and master gate that coordinates all Scenario Agents; it cannot bypass identity, grant, scope, task binding, approval or audit.
 - **Scenario Agents:** versioned first-party or third-party packages running on the existing engine. Their manifests declare purpose, schemas, capability requirements, requested scopes, risk, approvals, workflow composition, compatibility and evaluation evidence. They do not own provider credentials or self-authorize.
 - **Agent Developer Ecosystem:** P7 standards, SDK/authoring, validation, publisher provenance/signing, Registry/discovery, publication and distribution; later marketplace surfaces depend on independent interoperability and accepted P0–P6 governance.
 
