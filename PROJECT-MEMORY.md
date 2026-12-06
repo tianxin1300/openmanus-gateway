@@ -558,3 +558,8 @@ Source: https://chat.z.ai/legal-agreement/terms-of-service (Terms last updated 2
 Google documents a Vertex AI Express Mode API-key path, but it is Preview/Pre-GA and intended for rapid prototyping/testing; Google's own API-key guide recommends ADC for production. Express Mode is a separate Google Cloud billing/quota surface, not Google AI Pro/Ultra consumer subscription usage, and does not provide customer-accessible Data Access audit logs. Standard Cloud API keys do not identify a principal; Vertex AI API-key use requiring IAM identity uses service-account-bound authorization keys, which are a distinct cloud workload principal. Production disposition: keep user ADC in user-controlled Local Runtime; treat service accounts/WIF as a separately administered cloud identity. Do not treat Express Mode keys as a production hosted Gateway OAuth alternative.
 
 Sources: https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/express-mode/overview ; https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/api-keys ; https://docs.cloud.google.com/docs/authentication/api-keys.
+
+
+## 2026-12-06 — 最终架构与审计映射权威入口
+
+聚合体 P0–P7 最终架构、历史成果复用位置、集成缺口、AG-01～AG-10 逐项映射、ProviderAccount/Local Runtime 相关 PR 的依赖关系及验收标准，统一以 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md) 为跨账本索引。新任务必须先定位其 P 阶段、AG 审计项、前置依赖、代码入口和既有验收证据，再实施真实缺口。该台账是映射，不是实现完成声明；任何状态以精确 SHA、代码、测试和真实运行证据为准。
