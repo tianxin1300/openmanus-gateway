@@ -9346,14 +9346,14 @@ async function fsPendingApprovalCreate(cx,tool,args,kind) {
   const safeArgs=JSON.parse(JSON.stringify(args&&typeof args==="object"?args:{}));
   return{tool:String(tool.name),args:safeArgs,at:Date.now(),actor_user_id:String(cx.memoryUser||""),chat_id:String(cx.chat||""),
     task_id:String(cx.taskId||""),correlation_id:String(cx.correlationId||""),agent_run_id:String(cx.agentRunId||""),
-    agent_id:String(cx.agentId||"web_chat_agent"),approval_id:crypto.randomUUID().replace(/-/g,""),approval_kind:String(kind||"dangerous_tool"),
+    agent_id:String(cx.agentId||"web_chat_agent"),approval_id:crypto.randomUUID().replace(/-/g,""),approval_kind:String(kind||"dangerous_tool"),project_repo:String(cx.repo||"").trim().toLowerCase(),project_id:String(cx.projectId||"").trim(),
     args_fingerprint:await fsToolArgsFingerprint(tool,safeArgs)};
 }
 function fsPendingApprovalRestore(cx,text) {
   const p=cx&&cx.pend;if(!p){if(cx)cx.userConfirmedPending=false;return false;}
   const age=Date.now()-Number(p.at||0),user=String(cx.memoryUser||""),chat=String(cx.chat||"");
   if(age<0||age>=FS_PEND_TTL||!user||p.actor_user_id!==user||p.chat_id!==chat||
-    !p.task_id||!/^[a-f0-9]{32}$/.test(String(p.correlation_id||""))||!/^[a-f0-9]{32}$/.test(String(p.agent_run_id||""))||
+    !p.task_id||String(p.project_repo||"")!==String(cx.repo||"").trim().toLowerCase()||String(p.project_id||"")!==String(cx.projectId||"").trim()||!/^[a-f0-9]{32}$/.test(String(p.correlation_id||""))||!/^[a-f0-9]{32}$/.test(String(p.agent_run_id||""))||
     !/^[a-f0-9]{32}$/.test(String(p.approval_id||""))||!p.args_fingerprint){cx.pend=null;cx.userConfirmedPending=false;return false;}
   cx.taskId=String(p.task_id);cx.correlationId=String(p.correlation_id);cx.agentRunId=String(p.agent_run_id);cx.agentId=String(p.agent_id||"web_chat_agent");
   cx.userConfirmedPending=fsExplicitApprovalText(text);return true;
@@ -9362,7 +9362,8 @@ async function fsPendingApprovalMatches(cx,pending,tool) {
   if(!cx||cx.userConfirmedPending!==true||!pending||pending.tool!==String(tool&&tool.name||""))return false;
   if(pending.actor_user_id!==String(cx.memoryUser||"")||pending.chat_id!==String(cx.chat||"")||
     pending.task_id!==String(cx.taskId||"")||pending.correlation_id!==String(cx.correlationId||"")||
-    pending.agent_run_id!==String(cx.agentRunId||"")||pending.agent_id!==String(cx.agentId||"web_chat_agent"))return false;
+    pending.agent_run_id!==String(cx.agentRunId||"")||pending.agent_id!==String(cx.agentId||"web_chat_agent")||
+    String(pending.project_repo||"")!==String(cx.repo||"").trim().toLowerCase()||String(pending.project_id||"")!==String(cx.projectId||"").trim())return false;
   const age=Date.now()-Number(pending.at||0);if(age<0||age>=FS_PEND_TTL)return false;
   if(!/^[a-f0-9]{32}$/.test(String(pending.approval_id||"")))return false;
   return await fsToolArgsFingerprint(tool,pending.args)===String(pending.args_fingerprint||"");
