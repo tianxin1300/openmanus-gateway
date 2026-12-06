@@ -88,7 +88,7 @@ Local-first does not mean "no cloud" and serverless does not mean "no persistent
 - **Provider Account Vault:** local secret storage and provider account lifecycle; never expose raw secrets to the UI or logs.
 - **Model & Runtime Gateway:** provider-neutral model capability/routing interface with OAuth and API-key adapters.
 - **Billing & Entitlements:** provider-neutral plans, checkout intents, verified transactions, subscription state, and entitlements.
-- **Payment Provider Adapters:** Lemon Squeezy is the priority-1 first-launch card/USD direction; crypto (USDT/BTC) is priority 2 with an adapter contract reserved from launch and live activation gated separately; Paddle and Stripe are optional alternative card adapters; Alipay and WeChat Pay are later regional adapters; Apple App Store and Google Play are separate store adapters; Gumroad is optional.
+- **Payment Provider Adapters:** follow the staged rollout in §4 and its authoritative payment contract below; this module list does not define a separate vendor sequence.
 - **Cloud Control Plane:** minimal identity, entitlement sync, update distribution, optional coordination, and abuse/security controls.
 - **Workbench / Project Workspace:** local project isolation, task manifests, checkpoints, verification, audit, and delivery.
 - **Localization:** English default (en), Simplified Chinese secondary (zh-CN), stable error codes, translated display strings.
@@ -101,7 +101,7 @@ These are new global architecture gates. They do not replace, renumber, or reduc
 
 - **GPA-01 — Product boundary:** product subscription billing is independent from BYOA model-provider billing.
 - **GPA-02 — Identity readiness:** Email, Google, and Apple sign-in fit one provider-neutral account and account-linking model.
-- **GPA-03 — Provider-neutral billing:** the shared contracts cover all four direct-payment families. Priority 1 is Lemon Squeezy for first-launch card/USD. Priority 2 is crypto (USDT/BTC), whose adapter capability must be reserved from the first launch; live checkout activation has a separate acceptance gate. Paddle and Stripe remain optional alternative card adapters; Alipay/CNY and WeChat Pay/CNY remain a later regional phase; store adapters remain separate.
+- **GPA-03 — Provider-neutral billing:** use the Paddle subscription-first launch, Coinbase Commerce USDT/USDC reserved crypto channel, later Alipay/WeChat Pay, and post-listing Credits phase defined in §4.
 - **GPA-04 — Payment integrity:** verified provider events, signatures, idempotency, replay resistance, reconciliation, refunds/revocations, and lifecycle transitions are covered.
 - **GPA-05 — Local-first secrets:** provider keys and refresh credentials remain in user-controlled local secure storage by default; tests prove no accidental server/log persistence.
 - **GPA-06 — Local-first data:** project content, agent memory, and task state remain local by default; cloud sync requires explicit user choice and scoped consent.
@@ -116,26 +116,21 @@ Each gate requires implementation evidence, targeted tests (including negative, 
 
 1. Establish provider-neutral identity, local account/device identity, and account-linking contracts.
 2. Establish Billing & Entitlements contracts, normalized order/transaction/entitlement states, and mock adapters.
-3. Verify Lemon Squeezy individual-account and jurisdiction eligibility, product-policy fit, tax/payout requirements, and merchant responsibilities; then implement its priority-1 adapter behind the shared contract. Selection of the launch direction does not authorize merchant onboarding or live charges.
-4. Reserve the crypto (USDT/BTC) adapter contract in the initial architecture. Implement or activate live checkout only after explicit processor, network, custody, security, accounting, and jurisdiction acceptance.
+3. Verify Paddle individual-account and jurisdiction eligibility, subscription/product-policy fit, tax/payout requirements, and merchant responsibilities; then implement its priority-1 subscription adapter behind the shared contract. Selection does not authorize merchant onboarding or live charges.
+4. Reserve the Coinbase Commerce USDT/USDC adapter contract; activate live checkout only after explicit provider, network, custody, security, and jurisdiction acceptance.
 5. Establish the local secret vault and local Total Agent runtime; provider credentials remain in user-controlled local secure storage by default.
 6. Establish English-first localization and stable machine-readable error-code conventions.
-7. Verify local-first privacy, account recovery, entitlement restoration, and cross-device behavior. Decide prices, plans, billing cadence, and launch jurisdictions separately; do not defer or reopen the already-selected Lemon Squeezy priority-1 direction.
+7. Verify local-first privacy, account recovery, entitlement restoration, and cross-device behavior. Credits are a separate post-listing phase approximately 2–3 months after launch, not part of the initial subscription release.
 
 ## 9. Decision record
 
-Confirmed by the product owner on 2026-12-06:
+Confirmed by the product owner:
 - Global market and USD-first commercialization.
-- BYOA, supporting both official account authorization and user API keys.
-- Local-first Total Agent.
-- Serverless-first architecture with a minimal cloud control plane.
+- BYOA supports both official provider-account authorization and user API keys.
+- Local-first Total Agent; serverless-first with a minimal cloud control plane.
 - English-first product and documentation; Simplified Chinese second.
-- Define four provider-neutral direct-payment channel families now. Priority 1: Lemon Squeezy card/USD for first launch. Priority 2: reserve crypto (USDT/BTC) capability and adapter slot from the first launch architecture; activate live checkout only after its separate security/provider/jurisdiction gate. Paddle (alternative Merchant of Record) and Stripe (direct card processing) remain optional future adapters, not selected fallbacks. Later regional phases activate Alipay and WeChat Pay for CNY/RMB. Coinbase Commerce and NOWPayments remain candidate crypto processors, not selected integrations. Gumroad remains optional. Apple App Store and Google Play remain separate store adapters.
-- First-launch public pricing and Lemon Squeezy orders use USD. Crypto (USDT/BTC) capability is reserved from the first launch architecture as priority 2; when activated, crypto checkout must bind a time-bounded asset/network quote to the USD-denominated order. Later Alipay/WeChat activation may offer CNY/RMB collection through explicit regional currency configuration; USD remains the global default public price currency.
+- Payment provider, channel priority, and Credits staging are owned exclusively by §4 and the staged rollout section below. No other document or historical decision record may override them.
 - Do not require company incorporation or mainland-China filing as an architectural prerequisite; provider eligibility and local legal/tax duties remain jurisdiction-dependent.
-- Defer exact prices, billing periods, lifetime packaging, and launch jurisdictions. Lemon Squeezy is already selected as the priority-1 first-launch card/USD direction; vendor eligibility and live activation still require verification and separate authorization.
-
-
 
 ## Provider-neutral payment contract and staged rollout (authoritative)
 
