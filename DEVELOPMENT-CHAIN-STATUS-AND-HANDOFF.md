@@ -1,5 +1,7 @@
 # 开发链路状态与跨对话交接基线
 
+> **Document ownership (2026-12-07):** This file owns engineering execution, branch/PR workflow and cross-conversation handoff only. Product decisions belong to GLOBAL-PRODUCT-ARCHITECTURE.md; eight capability-module boundaries to CORE-CAPABILITY-ARCHITECTURE.md; the only P0–P7 priority sequence to AI-TEAM-ROADMAP.md; architecture-to-code mapping to ARCHITECTURE-VERIFIED-GAP-REGISTER.md; acceptance evidence to ACCEPTANCE.md; AgentOS cognition and AG audit/governance design to their respective specialist documents. This handoff must link to those authorities rather than redefine them.
+
 > 更新时间：2026-12-04  
 > 权威基线：main `998283bf28118d6bb8a95ea8d85b3e54d7331ea7`  
 > 用途：新对话、分支 Agent、代码执行 Agent 接手时，先读取本文件，避免把“日常开发可继续”误判为“所有验收/部署门禁已解除”，也避免因重复诊断造成返工。  
