@@ -16,6 +16,12 @@ function loadFunction(startText, endText, stubs) {
     codeEditProposalNormalize: stubs.codeEditProposalNormalize || (reply => { const edits = typeof stubs.codeParseEdits === 'function' ? stubs.codeParseEdits(reply) : []; return edits.length ? { schema_version: 1, edits } : null; }),
     codeWorkbenchWithLock: stubs.codeWorkbenchWithLock || (async (_env, _user, _repo, _operation, run) => run()),
     codeVerifyFailureTargets: stubs.codeVerifyFailureTargets || (() => null),
+    codeTaskLoad: stubs.codeTaskLoad || (async (_env, user, repo, taskId) => ({
+      owner_user: user, repo, task_id: taskId,
+      task_manifest: { version: 1, objective: 'test repair task', base_ref: 'main',
+        allowed_paths: ['src/app.js', 'frontend/devrun.js'], expected_outputs: ['bounded repair'], exit_checks: ['verification'] }
+    })),
+    codeTaskManifestNormalize: stubs.codeTaskManifestNormalize || (value => value && value.version === 1 ? value : null),
     Date, String, Number, Object, Array, Set, Map, RegExp, JSON, Math,
   };
   vm.runInNewContext(
