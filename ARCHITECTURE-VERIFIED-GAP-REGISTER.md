@@ -440,14 +440,15 @@ This section extends the existing P0–P7 / AG-01–AG-10 map to the product-own
 
 ### 11.5 Payment-provider and Credits rollout alignment (2026-12-07)
 
-This register is an implementation crosswalk, not the authority for product payment decisions. The current provider sequence and Credits scope are owned by [GLOBAL-PRODUCT-ARCHITECTURE.md §4](./GLOBAL-PRODUCT-ARCHITECTURE.md).
+This register is an implementation crosswalk, not the authority for payment decisions. The current provider sequence and Credits scope are owned by [GLOBAL-PRODUCT-ARCHITECTURE.md §4](./GLOBAL-PRODUCT-ARCHITECTURE.md).
 
-- **Priority 1 / first launch:** Paddle card payments for USD-denominated subscriptions only. No stored-value Credits, top-ups, or unified cross-product balance at launch.
-- **Priority 2 / reserved:** Coinbase Commerce adapter capability for USDT and USDC; live checkout requires separate provider/network/custody/security/jurisdiction acceptance.
-- **Later regional channels:** Alipay and WeChat Pay.
-- **Post-listing phase:** approximately 2–3 months after listing, target OpenRouter-style USD-funded Credits. Initial illustrative conversion: $10 = 1,000 Credits; intended spend includes Pro, plugins and templates. This is not launch scope or an implemented ledger.
-- Platform Credits and entitlements remain separate from BYOA model-provider usage and invoices.
-- PR #1095's current code remains vendor-neutral contract + Mock Adapter only. It does not implement Paddle, Coinbase Commerce, Alipay, WeChat Pay, store billing, durable production persistence, or live payments. GPA-01/03/04 remain unaccepted.
+- **First launch — Paddle:** card + Alipay manual top-ups into the unified USD-denominated Credits account and immutable ledger. This is not a subscription-only launch.
+- **Approximately 2–3 weeks later — Coinbase Commerce:** USDT/USDC crypto top-ups, only after exact network, provider account, custody/security, jurisdiction and end-to-end acceptance.
+- **Later — WeChat Pay:** regional channel; not in the first launch.
+- **Automatic recharge:** deferred until the Credits ledger and provider lifecycle are live and accepted. Alipay cannot be saved for future use and must not be assumed eligible for automatic recharge.
+- **Credits:** initial illustrative USD conversion $10 = 1,000 Credits; eligible platform spend includes Pro, plugins and templates. Credits do not pay BYOA model-provider usage. Alipay transactions are CNY and location-restricted; record actual paid currency and a traceable FX conversion before issuing USD-denominated Credits.
+- PR #1095's current code remains vendor-neutral contract + Mock Adapter only. It does not implement Paddle, Coinbase Commerce, Alipay, WeChat Pay, durable production persistence, or live payments. GPA-01/03/04 remain unaccepted.
+
 
 ---
 
