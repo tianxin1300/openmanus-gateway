@@ -21,6 +21,8 @@ const allTests = [
   "tests/workflow-trigger-contract.test.cjs",
   "tests/local-runtime-task-bridge.test.cjs",
   "tests/provider-local-runtime-cli.test.cjs",
+  "tests/local-runtime-task-bridge.test.cjs",
+  "tests/provider-local-runtime-cli.test.cjs",
   "tests/provider-local-runtime-vault.test.cjs",
   "tests/provider-local-runtime-siwc.test.cjs",
   "tests/provider-local-runtime-siwc-inference.test.cjs"
