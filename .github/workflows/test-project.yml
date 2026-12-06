@@ -727,8 +727,17 @@ jobs:
           ../node_modules/.bin/wrangler pages deploy . --project-name zhineng --branch "$PREVIEW_BRANCH" --commit-dirty=true > /tmp/pages-preview-deploy.log 2>&1
           DEPLOY_STATUS=$?
           set -e
-          if ! node ../scripts/secret-canary-scan.mjs --paths /tmp/pages-preview-deploy.log; then
-            echo "::error::Pages Preview deploy output failed secret-canary inspection; captured output was withheld."
+          # Preserve Wrangler's detailed diagnostic log as well as stdout/stderr.
+          # The CLI's generic failure line alone is insufficient to triage provider-side errors.
+          WRANGLER_LOG_SOURCE="${HOME}/.config/.wrangler/logs"
+          if [ -d "$WRANGLER_LOG_SOURCE" ]; then
+            mkdir -p /tmp/wrangler-logs
+            cp -a "$WRANGLER_LOG_SOURCE"/. /tmp/wrangler-logs/
+          fi
+          SCAN_PATHS=(/tmp/pages-preview-deploy.log)
+          if [ -d /tmp/wrangler-logs ]; then SCAN_PATHS+=(/tmp/wrangler-logs); fi
+          if ! node ../scripts/secret-canary-scan.mjs --paths "${SCAN_PATHS[@]}"; then
+            echo "::error::Pages Preview deploy output or Wrangler diagnostic log failed secret-canary inspection; captured output was withheld."
             exit 1
           fi
           cat /tmp/pages-preview-deploy.log
@@ -815,7 +824,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          CANDIDATE_PATHS=(test-results playwright-report /tmp/pages-preview-deploy.log)
+          CANDIDATE_PATHS=(test-results playwright-report /tmp/pages-preview-deploy.log /tmp/wrangler-logs)
           SCAN_PATHS=()
           for candidate in "${CANDIDATE_PATHS[@]}"; do
             if [ -e "$candidate" ]; then
@@ -845,6 +854,7 @@ jobs:
             test-results/
             playwright-report/
             /tmp/pages-preview-deploy.log
+            /tmp/wrangler-logs/
           if-no-files-found: warn
           retention-days: 7
 
