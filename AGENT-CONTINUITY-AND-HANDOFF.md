@@ -282,18 +282,18 @@ This section is the current status authority. Earlier statements in this file th
 - Official provider-account modes must respect the provider's plan/terms. Do not fabricate per-call costs if the provider does not expose trustworthy usage pricing.
 - Existing Credits scope in GLOBAL-PRODUCT-ARCHITECTURE.md §4 remains unchanged (Pro/plugins/templates only; never BYOA model usage). This update does not authorize Agent purchases from Credits, pooled model credits, seller onboarding, live Agent sales, payouts, live payment integration or real funds movement.
 - Canonical mapping added to GLOBAL-PRODUCT-ARCHITECTURE.md §10, ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12.13, AI-TEAM-ROADMAP.md P7, and ACCEPTANCE.md as future criteria. All remain PLANNED / NOT IMPLEMENTED / NOT ACCEPTED.
-- PR #1270 remains Draft and unmerged. Its current head at this handoff update is 408e889be1c1757d7b62c9f55ce790bcf4d40fc8; compare against main is 17 commits ahead / 0 behind, mergeable at GitHub's textual level only. The architecture register §13 maps all 21 open PRs and records dependency/divergence evidence. Exact-head test-project Run 47696269266: L1 831/831 PASS, L2 NOT_REQUIRED, L3 PASS (GitHub branch/PR lifecycle and Workbench merge/CAS E2E; disposable refs cleaned; main unchanged), L4 SKIPPED. Installation freeze guard PASS; no install step executed.
+- Historical snapshot at the 2026-12-07 P7 commerce handoff: PR #1270 head `408e889be1c1757d7b62c9f55ce790bcf4d40fc8`, compare 17 ahead / 0 behind, Run `47696269266`. This snapshot is superseded by the current exact-head status recorded at the end of this file; retain it only as historical evidence.
 - Changed files in this alignment: GLOBAL-PRODUCT-ARCHITECTURE.md, ARCHITECTURE-VERIFIED-GAP-REGISTER.md, AI-TEAM-ROADMAP.md, ACCEPTANCE.md, PROJECT-MEMORY.md, and this handoff. Read-back consistency checks confirmed the dual-ledger mapping, unchanged Credits boundary, non-commercial initial Store boundary and future/not-accepted status.
 - PR head 92c5f1d1fea55149d0a6e499567ba0bc6cd43c80 was validated by test-project Run 47694813960 (workflow run triggered for that PR head; L1 executed against GitHub's generated merge ref a322d482e1359b7cb31645a26619bcd635e3bf06): L1 831/831 PASS; L2 NOT_REQUIRED; L3 PASS (GitHub branch/PR lifecycle and Workbench merge/CAS E2E; disposable refs cleaned; main SHA unchanged); L4 SKIPPED by impact policy. Installation-freeze guard reported BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE as expected; no dependency/browser/system install was attempted. This evidence is for the stated pre-handoff-update PR head, not automatically for any later head.
 - No production build/deployment, live payment, seller onboarding, payout, or remote funds operation was performed or authorized by this entry.
 
 ## 2026-12-07 — Open PR architecture crosswalk refresh
 
-- Re-enumerated all 21 open PRs and refreshed each PR's base/head SHA, changed-file list, draft state and GitHub mergeability.
+- Historical inventory snapshot: 21 open PRs were enumerated on 2026-12-07, with base/head SHA, changed-file list, draft state and textual mergeability refreshed. The count and states are not a live inventory; re-query GitHub before any integration action.
 - Added the sole architecture-to-code integration map in ARCHITECTURE-VERIFIED-GAP-REGISTER.md §13: every open PR is mapped to the canonical P0–P7 sequence, eight capability modules, GPA/UEAP/Workbench evidence where applicable, and a concrete integrate/extract/defer disposition.
 - Compared the main technical dependency families. Provider branches are materially diverged (including #679→#721, #721→#953/#951/#952 and #953→#978); #953 and #951 are competing vault implementations, not sequential additive PRs. Workbench #399 is a broad branch with Worker/egress/test/doc changes; #355 is stale against main; #403 is a separate UEAP event/workflow extraction. Billing #1095 is separate from Agent Store commerce and needs a current-main refresh.
 - The documentation-only PRs #455/#407/#430/#428/#296/#328/#324 are historical/source material, not seven independently mergeable product features. #1270 is the consolidation branch; only unique current facts should be extracted.
-- This is an integration map, not an acceptance claim. All 21 PRs remain open; no PR was merged or deleted. No Build, Preview, production deployment, secret change, live payment or funds movement was performed.
+- This is an integration map, not an acceptance claim. The PR states in this dated inventory are a snapshot only; subsequent merges and branch updates must be checked against current GitHub state. No Build, Preview, production deployment, secret change, live payment or funds movement was authorized by this snapshot.
 
 
 ## 2026-12-07 — 持续整改缺口交接索引
@@ -349,3 +349,12 @@ This section is the current status authority. Earlier statements in this file th
 - #951 and #953 remain alternative vault implementations, not a merge candidate pair. #953 has stronger filesystem race defenses; #951 has stronger owner/provider/grant record isolation and per-record lock. Trust model decision and exploit tests remain outstanding.
 - #978's OAuth/CLI/bridge feature set is broad and stacked on #953; its cited complete L1-L4 run targets old SHA `147c042...`, not current PR head. Do not treat it as current-head acceptance.
 - No PR merged, no production deployment or Cloudflare resource mutation.
+
+## 2026-12-07 — PR #1270 current-head verification (supersedes earlier head snapshots)
+
+- Main base: `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`.
+- PR #1270 branch: `docs/post-merge-architecture-handoff-20261207`; exact current HEAD: `903d87921d422be6275d2af03262dae606c0a652`; PR remains Draft and unmerged.
+- Exact-head `test-project` Run [47705030484](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47705030484): L1 831/831 PASS; L2 NOT_REQUIRED; L3 PASS (GitHub branch/PR lifecycle and Workbench merge/CAS E2E); L4 SKIPPED; installation-freeze status PASS and no install step executed.
+- This run verifies the documentation integration and static review records only. It does not close any P0–P7 stage, GPA gate, Provider Account/Local Runtime, Workbench hard-constraint item 3, Billing lifecycle, or full architecture acceptance.
+- No merge, main write, production build/deployment, Cloudflare resource mutation, secret change, live payment or funds movement occurred.
+- Current document authority remains: GLOBAL-PRODUCT-ARCHITECTURE (product decisions), CORE-CAPABILITY-ARCHITECTURE (eight modules), AI-TEAM-ROADMAP (only P0–P7 sequence), ARCHITECTURE-VERIFIED-GAP-REGISTER (architecture-to-code crosswalk), ACCEPTANCE and specialist ledgers (independent evidence/denominators), this file (handoff only). The Workbench 14-item track is a separate acceptance scope, never a competing global roadmap.
