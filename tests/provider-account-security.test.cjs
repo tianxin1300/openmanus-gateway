@@ -52,6 +52,16 @@ function load(fetchImpl = async () => new Response(JSON.stringify({ data: [{ id:
     codeVerifyRef: value => /^[A-Za-z0-9._/-]{1,120}$/.test(String(value || '')) ? String(value) : '',
     codePathOk: value => typeof value === 'string' && !!value && !value.startsWith('/') && !value.split('/').includes('..'),
     codePathProtected: () => false,
+    codeTaskLoad: async (env,user,repo,taskId) => {
+      const key='code:task:'+String(user||'').slice(0,120)+':'+String(repo||'').trim().toLowerCase().slice(0,160)+':'+String(taskId||'').slice(0,120);
+      const raw=await env.KV.get(key,'json');
+      const item=typeof raw==='string'?JSON.parse(raw):raw;
+      return item&&String(item.owner_user||'')===String(user||'')&&String(item.repo||'').toLowerCase()===String(repo||'').toLowerCase()&&String(item.task_id||'')===String(taskId||'')?item:null;
+    },
+    codeTaskManifestNormalize: value => {
+      if(!value||typeof value!=='object'||Array.isArray(value)||value.version!==1||typeof value.objective!=='string'||typeof value.base_ref!=='string'||!Array.isArray(value.allowed_paths)||!Array.isArray(value.expected_outputs)||!Array.isArray(value.exit_checks))return null;
+      return {version:1,objective:value.objective.replace(/\\s+/g,' ').trim(),base_ref:value.base_ref,allowed_paths:[...value.allowed_paths].sort(),expected_outputs:value.expected_outputs,exit_checks:value.exit_checks};
+    },
     encodeURIComponent, btoa, atob,
     json: (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }),
     userFromReq: async request => {
@@ -1410,16 +1420,20 @@ test('PACC-G0-065: unverified project/resource claims fail closed and Workbench 
   const created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
   const id=created.body.account.account_id;
   assert.equal((await api.providerVerifyAccount(env,'user-a',id)).ok,true);
+  const forgedTaskId='task-forged-scope-0001';
   const denied=await api.providerAccountChat(env,'user-a',id,{
-    task_id:'scope-test-task',agent_id:'code-project',model:'m',messages:[{role:'user',content:'edit file'}],
-    project_id:'attacker/repo',
-    resource_scope:{verified:true,repo:'attacker/repo',ref:'main',allowed_paths:['worker.js']}
+    task_id:forgedTaskId,agent_id:'code-project',model:'m',messages:[{role:'user',content:'edit file'}],
+    project_id:'owner/alpha',
+    resource_scope:{verified:true,repo:'owner/alpha',ref:'main',allowed_paths:['worker.js']}
   });
   assert.equal(denied.status,403);
   assert.equal(denied.code,'EXECUTION_RESOURCE_SCOPE_INVALID');
-  assert.equal(providerCalls,0,'unverified project/resource claims cannot reach the Provider');
+  assert.equal(providerCalls,0,'a caller-supplied verified flag without an owner-scoped task manifest cannot reach the Provider');
+  const validTaskId='task-scope-valid-0001';
+  const manifest={version:1,objective:'edit one file',base_ref:'main',allowed_paths:['worker.js'],expected_outputs:['bounded change'],exit_checks:['tests pass']};
+  KV.values.set('code:task:user-a:owner/alpha:'+validTaskId,JSON.stringify({task_id:validTaskId,owner_user:'user-a',repo:'owner/alpha',task_manifest:manifest}));
   const accepted=await api.providerAccountChat(env,'user-a',id,{
-    task_id:'scope-valid-task',agent_id:'code-project',model:'m',messages:[{role:'user',content:'edit file'}],
+    task_id:validTaskId,agent_id:'code-project',model:'m',messages:[{role:'user',content:'edit file'}],
     project_id:'owner/alpha',
     resource_scope:{verified:true,repo:'owner/alpha',ref:'main',allowed_paths:['worker.js']}
   });
