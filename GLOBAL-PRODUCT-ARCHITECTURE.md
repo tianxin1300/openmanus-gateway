@@ -16,7 +16,7 @@ The platform sells the orchestration/workbench product and its subscription enti
 ## 2. Non-negotiable architecture decisions
 
 1. **Global from day one.** Design for international users, time zones, locales, regional availability, privacy obligations, and accessible onboarding.
-2. **USD-first global commerce.** USD is the default public reference currency for the website, product introduction, pricing, and checkout presentation. Do not display CNY/RMB as the default or integrate WeChat Pay. Price points, billing periods, trials, plans, and one-time purchases remain configuration, not architectural constants.
+2. **USD-first global commerce.** USD is the default public reference currency for the website, product introduction, and public pricing. Payment-channel availability and settlement currencies are adapter- and region-specific; supporting Alipay or WeChat Pay does not make CNY/RMB the default public price currency. Price points, billing periods, trials, plans, and one-time purchases remain configuration, not architectural constants.
 3. **BYOA with parallel connection modes.** Support (a) official provider account authorization where the provider offers a supported OAuth/account flow and (b) user-supplied provider API keys. Neither mode replaces the other. Provider terms and supported scopes must be respected.
 4. **Local-first Total Agent.** The primary orchestrator, project context, user-controlled secrets, and default task execution live on the user's device/runtime. Cloud execution is opt-in and separately authorized.
 5. **Serverless-first, not serverless-only.** Cloud services may provide identity, billing, entitlement synchronization, device/account coordination, updates, and minimal control-plane functions. Do not make a centralized application database the default home for user prompts, project files, agent memory, or provider credentials.
@@ -38,8 +38,10 @@ Authentication proves account identity; it does not grant access to a user's loc
 ## 4. Billing and payment abstraction (reserve now; select vendors later)
 
 Create a provider-neutral **Billing & Entitlements** boundary before integrating any payment vendor. Reserve adapter implementations for:
-- Stripe (web checkout and supported billing lifecycle).
-- Lemon Squeezy (merchant-of-record checkout and subscription lifecycle).
+- Card / USD channel: Stripe and Lemon Squeezy adapters (provider choice remains configurable).
+- Cryptocurrency channel: USDT and BTC, with Coinbase Commerce and NOWPayments adapter slots reserved; asset/network support remains an explicit future allowlist decision.
+- Alipay channel: a provider-neutral Alipay adapter slot.
+- WeChat Pay channel: a provider-neutral WeChat Pay adapter slot.
 - Apple App Store (in-app purchase and App Store server notification lifecycle).
 - Google Play (Play Billing purchase verification and Real-time Developer Notifications lifecycle).
 - Gumroad (creator-commerce checkout and supported payment/product event lifecycle).
@@ -57,7 +59,7 @@ Each provider adapter translates its own checkout, webhook/notification, refund,
 
 App Store purchases must use Apple's supported transaction verification and server-notification mechanisms. Google Play purchases must use supported Play Billing verification and Real-time Developer Notifications. Stripe, Lemon Squeezy, and Gumroad have different merchant, tax, checkout, refund, and subscription responsibilities; preserve those differences behind adapters. Target both Apple App Store and Google Play distribution.
 
-**Distribution and payment direction confirmed 2026-12-06:** target Apple App Store and Google Play distribution, with store-managed purchases/settlement subject to each store's developer and regional rules; also reserve direct web checkout adapters for Stripe, Lemon Squeezy, and Gumroad. Do not integrate WeChat Pay or make CNY/RMB the default public price currency.
+**Distribution and payment direction confirmed 2026-12-06:** target Apple App Store and Google Play distribution. Reserve four provider-neutral direct-payment channel families: (1) card/USD via Stripe and Lemon Squeezy; (2) crypto via USDT/BTC with Coinbase Commerce and NOWPayments adapter slots; (3) Alipay; and (4) WeChat Pay. Gumroad remains an optional creator-commerce adapter, not a fifth channel requirement. USD remains the default public reference currency; local payment methods and settlement currencies are configured by region and provider.
 
 **Solo-developer constraint:** do not make company incorporation or a mainland-China filing an architectural prerequisite. Support eligible individual accounts where a provider allows them. Account eligibility, identity verification, tax forms, payout availability, and legal duties remain jurisdiction- and provider-dependent; never promise universal no-company/no-registration eligibility.
 
@@ -100,7 +102,7 @@ These are new global architecture gates. They do not replace, renumber, or reduc
 
 - **GPA-01 — Product boundary:** product subscription billing is independent from BYOA model-provider billing.
 - **GPA-02 — Identity readiness:** Email, Google, and Apple sign-in fit one provider-neutral account and account-linking model.
-- **GPA-03 — Provider-neutral billing:** Apple App Store, Google Play, Stripe, Lemon Squeezy, Gumroad, and a future cryptocurrency payment adapter can be added without rewriting entitlement consumers.
+- **GPA-03 — Provider-neutral billing:** Apple App Store, Google Play, card/USD (Stripe and Lemon Squeezy), crypto (USDT/BTC via Coinbase Commerce and NOWPayments adapter slots), Alipay, WeChat Pay, and optional Gumroad can be added without rewriting entitlement consumers.
 - **GPA-04 — Payment integrity:** verified provider events, signatures, idempotency, replay resistance, reconciliation, refunds/revocations, and lifecycle transitions are covered.
 - **GPA-05 — Local-first secrets:** provider keys and refresh credentials remain in user-controlled local secure storage by default; tests prove no accidental server/log persistence.
 - **GPA-06 — Local-first data:** project content, agent memory, and task state remain local by default; cloud sync requires explicit user choice and scoped consent.
@@ -129,11 +131,28 @@ Confirmed by the product owner on 2026-12-06:
 - Local-first Total Agent.
 - Serverless-first architecture with a minimal cloud control plane.
 - English-first product and documentation; Simplified Chinese second.
-- Target Apple App Store and Google Play distribution, and reserve direct web payment adapters for Stripe, Lemon Squeezy, and Gumroad.
-- Use USD for public pricing; do not integrate WeChat Pay or default to CNY/RMB.
+- Target Apple App Store and Google Play distribution; reserve card/USD (Stripe and Lemon Squeezy), crypto (USDT/BTC with Coinbase Commerce and NOWPayments adapter slots), Alipay, and WeChat Pay as four provider-neutral direct-payment channel families. Gumroad remains an optional adapter.
+- Use USD for default public pricing; support region-appropriate payment methods and settlement currencies without changing the public default to CNY/RMB.
 - Do not require company incorporation or mainland-China filing as an architectural prerequisite; provider eligibility and local legal/tax duties remain jurisdiction-dependent.
 - Defer exact prices, billing periods, lifetime packaging, and first direct-payment vendor.
 
+
+
+## Provider-neutral payment channel contract (2026-12-06)
+
+The Billing & Entitlements core MUST depend only on internal payment contracts, never directly on a vendor SDK or a single provider. Define stable abstractions such as PaymentProviderAdapter, PaymentIntent, CheckoutSession, VerifiedPaymentEvent, RefundRequest, SubscriptionChange, and EntitlementGrant/Revocation. Each adapter translates its provider's semantics into these internal contracts; provider-specific fields remain namespaced metadata and cannot become cross-provider assumptions.
+
+Reserve four channel families:
+1. **Card / USD:** Stripe and Lemon Squeezy adapters.
+2. **Cryptocurrency:** USDT and BTC; reserve Coinbase Commerce and NOWPayments adapter slots. Supported asset/network combinations must be explicitly allowlisted at implementation time.
+3. **Alipay:** a separate Alipay adapter.
+4. **WeChat Pay:** a separate WeChat Pay adapter.
+
+Apple App Store and Google Play store billing remain separate store-purchase adapters with their required verification lifecycles. Gumroad may remain an optional creator-commerce adapter; it is not a replacement for any of the four channel families.
+
+The shared core owns order identity, amount/currency policy, customer/account binding, verified transaction state, idempotency, entitlement transitions, refunds/revocations, reconciliation references, audit events, and error normalization. Adapters own provider-specific checkout creation, signature/authenticity verification, webhook/notification parsing, provider status mapping, and provider API calls. Never grant entitlements from a client redirect or unverified callback. Enforce replay protection, idempotent event handling, least-privilege credentials, and reconciliation across all adapters.
+
+USD remains the default public reference currency. Payment-method availability, presentment currency, settlement currency, fees, refunds, and eligibility are provider- and jurisdiction-dependent configuration; Alipay/WeChat support does not make CNY/RMB the global default. This is interface reservation only: no vendor account, credentials, SDK, live checkout, real charge, crypto custody, or funds movement is selected or authorized.
 
 ## Cryptocurrency payment channel reservation (2026-12-06)
 
