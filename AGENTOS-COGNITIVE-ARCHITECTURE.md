@@ -336,6 +336,10 @@ AgentOS 是单个 Agent 的认知内核，不是 Agent Network 本身。它为�
 
 > The following dated text records an earlier framing only. Current product terminology is: Total Agent is the single product master gate; AgentOS is one Agent's cognitive kernel; the eight modules are technical capabilities; P0–P7 are build priorities. Do not use this historical snapshot to redefine current product layers or roadmap.
 
+## Historical snapshot (2026-12-03; superseded by the 2026-12-06 Total Agent decision)
+
+> This dated framing is retained as history only. AgentOS owns single-Agent cognition; Total Agent is the single root orchestration product; P0–P7 is the only build-priority sequence.
+
 ## 2026-12-03 战略纠偏：AI Team 是主产品，Agent Infrastructure 是长期底座
 
 本节明确覆盖本文件此前追加的“Agent Infrastructure 是产品主线/近期首要战略工作”表述；此前内容保留为历史讨论记录，不再作为当前执行优先级。
@@ -348,7 +352,7 @@ AgentOS 是单个 Agent 的认知内核，不是 Agent Network 本身。它为�
 
 连接边界：网页订阅（如 Plus/Pro）不自动等于第三方 API 权限。必须区分官方 OAuth、官方 API、CLI 订阅认证和本地 Runtime；逐供应商验证支持方式、计费、权限与条款。不得把浏览器 Cookie、网页会话或密码当通用 API。
 
-AgentOS 负责单个 Agent 的认知、记忆、规划与工具使用；跨 Agent 的任务分解、角色协调和交接由 AI Team Orchestrator 负责。
+AgentOS 负责单个 Agent 的认知、记忆、规划与工具使用；跨 Agent 的任务分解、角色协调和交接由 Total Agent 负责。
 
 统一主路线图：[AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md)。Agent Infrastructure 文档仅描述长期底层演进，不得反向覆盖 AI Team 主线。规划、实现、测试、真实运行、合并和生产部署状态继续分开记录；既有历史验收不因战略调整而被改写。
 
@@ -464,7 +468,7 @@ Orchestrator 应基于任务角色、模型能力、用户明确偏好、账户�
 
 ## 2026-12-06 — AgentOS 在最终架构与审计链中的位置
 
-AgentOS 是单个 Agent 的认知内核，不承担 AI Team Orchestrator 的团队级任务分工，也不替代 Model/Runtime Gateway、Trust Policy 或 Audit Core。其 P0/P1/P6 接入缺口、已有 ContextBuilder/记忆能力复用证据，以及 AG-01/02/03/08/10 的代码入口和验收要求，统一见 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md)。任何新增记忆、模型调用、工具动作和跨 Agent handoff 必须使用可信 Actor/Project/Task/Correlation 上下文；文档接入不代表 UEAP/Audit Event Core 已在所有入口实现。
+AgentOS 是单个 Agent 的认知内核，不承担 Total Agent 的跨 Agent 团队级任务分工，也不替代 Model/Runtime Gateway、Trust Policy 或 Audit Core。其 P0/P1/P6 接入缺口、已有 ContextBuilder/记忆能力复用证据，以及 AG-01/02/03/08/10 的代码入口和验收要求，统一见 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md)。任何新增记忆、模型调用、工具动作和跨 Agent handoff 必须使用可信 Actor/Project/Task/Correlation 上下文；文档接入不代表 UEAP/Audit Event Core 已在所有入口实现。
 
 
 ---
