@@ -28,7 +28,7 @@ function loadFunction(name, deps = {}) {
   const helperNames = ["codeTaskId", "codeTaskMatches", "codeDeleteConfirmation", "codePathProtected", "codeTaskManifestNormalize"]
     .filter(helper => helper !== name);
   const helpers = [taskIdDeclaration[0], pathOkDeclaration[0], ...helperNames.map(sourceFor)].join("\n");
-  const sandbox = { URL, Request, Response, Date, console, codeTaskLoad: async (_env, owner, taskRepo, id) => ({ owner_user: owner, repo: taskRepo, task_id: id, task_manifest: { version: 1, objective: "test task", base_ref: "main", allowed_paths: ["app.js", "src/app.js", "src/allowed.js", "src/escape.js", "src/new.js", "src/old.js", "a.js"], expected_outputs: ["test output"], exit_checks: ["scope is enforced"] } }), codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target), codeTaskCheckpointSnapshot: async () => null, ...deps };
+  const sandbox = { URL, Request, Response, Date, console, codeVerifyRef: value => value || "main", codeTaskLoad: async (_env, owner, taskRepo, id) => ({ owner_user: owner, repo: taskRepo, task_id: id, task_manifest: { version: 1, objective: "test task", base_ref: "main", allowed_paths: ["app.js", "src/app.js", "src/allowed.js", "src/escape.js", "src/new.js", "src/old.js", "a.js"], expected_outputs: ["test output"], exit_checks: ["scope is enforced"] } }), codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target), codeTaskCheckpointSnapshot: async () => null, ...deps };
   vm.runInNewContext(helpers + "\n" + sourceFor(name) + "\nglobalThis.subject = " + name + ";", sandbox, {
     filename: "worker-" + name + ".vm.js",
     timeout: 1000

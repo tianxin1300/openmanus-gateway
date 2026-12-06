@@ -625,8 +625,8 @@ test('ACCEPTANCE MULTI-REVIEW-01: mixed file review keeps accepted files and rej
     codeGitRefUrl: (r, ref) => 'https://api.github.com/repos/' + r + '/git/ref/' + ref,
     codeVerifyRef: x => x, codePathOk: () => true
   });
-  const merged = await merge({ KV: kv }, 'owner', { repo, branch: record.branch, accepted_paths: ['keep.js', 'add.js'] });
-  assert.equal(merged.ok, true);
+  const merged = await merge({ KV: kv }, 'owner', { repo, branch: record.branch, task_id: record.task_id, accepted_paths: ['keep.js', 'add.js'] });
+  assert.equal(merged.ok, true, JSON.stringify(merged));
   assert.deepEqual(rejected.map(x => x.path).sort(), ['deleted.js', 'new-name.js']);
   const renameCall = rejected.find(x => x.path === 'new-name.js');
   assert.equal(renameCall.previous_path, 'old-name.js', 'rename source is included in rejection');
@@ -986,7 +986,7 @@ test('ACCEPTANCE RENAME-REJECT-RESTORE-FAIL-01: failed source restoration never 
   const body = { repo, path: 'new-name.js', previous_path: 'old-name.js', branch: record.branch, task_id: record.task_id };
 
   const first = await reject(env, 'reviewer', body);
-  assert.equal(first.ok, false);
+  assert.equal(first.ok, false, JSON.stringify(first));
   assert.equal(first.msg, '恢复基线文件失败：simulated source restore failure');
   assert.equal(files['old-name.js'].branch, null, 'failed source restore leaves source untouched');
   assert.equal(files['new-name.js'].branch, 'renamed-content', 'destination remains intact when source restoration fails');
