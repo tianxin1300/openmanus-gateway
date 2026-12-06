@@ -1312,3 +1312,40 @@ test('PACC-G0-062: Web Chat, Code Agent, Feishu, and translation adapters propag
   assert.match(rivaBlock,/correlation_id: providerContext\.correlationId/);
   assert.match(rivaBlock,/agent_run_id: crypto\.randomUUID/);
 });
+
+
+test('PACC-G0-063: direct ProviderAccount chat derives task, actor, correlation, and agent-run identity on the server', async () => {
+  let providerCalls=0;
+  const api=load(async(url,init)=>{
+    providerCalls++;
+    if(!init.method||init.method==='GET')return new Response(JSON.stringify({data:[{id:'m'}]}),{status:200});
+    return new Response(JSON.stringify({choices:[{message:{content:'server identity accepted'}}],usage:{prompt_tokens:2,completion_tokens:3}}),{status:200});
+  });
+  const KV=makeKv(),env=envFor(KV);
+  attachMutationCoordinator(api,env);
+  const created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
+  const id=created.body.account.account_id;
+  assert.equal((await api.providerVerifyAccount(env,'user-a',id)).ok,true);
+  const spoofCorrelation='a'.repeat(32),spoofAgentRun='b'.repeat(32);
+  const response=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts/'+id+'/chat/completions','POST','token-a',{
+    task_id:'client-chosen-task',agent_id:'admin-agent',correlation_id:spoofCorrelation,agent_run_id:spoofAgentRun,
+    model:'m',messages:[{role:'user',content:'hello'}]
+  }),env,new URL('https://worker.test/api/provider-accounts/'+id+'/chat/completions')));
+  assert.equal(response.status,200);
+  assert.equal(response.body.ok,true);
+  assert.equal(response.body.client_task_ref,'client-chosen-task');
+  assert.notEqual(response.body.task_id,'client-chosen-task');
+  assert.notEqual(response.body.correlation_id,spoofCorrelation);
+  assert.notEqual(response.body.agent_run_id,spoofAgentRun);
+  assert.match(response.body.task_id,/^[a-f0-9]{32}$/);
+  assert.match(response.body.correlation_id,/^[a-f0-9]{32}$/);
+  assert.match(response.body.agent_run_id,/^[a-f0-9]{32}$/);
+  const events=await api.providerAuditList(env,'user-a');
+  const intent=events.find(event=>event.event_type==='model_call.intent'&&event.task_id===response.body.task_id);
+  assert.ok(intent);
+  assert.equal(intent.actor_user_id,'user-a');
+  assert.equal(intent.agent_id,'provider-account-api');
+  assert.notEqual(intent.correlation_id,spoofCorrelation);
+  assert.notEqual(intent.agent_run_id,spoofAgentRun);
+  assert.equal(providerCalls,2,'only the account verification and one authorized model call reach the provider');
+});
