@@ -464,7 +464,7 @@ test('PACC-G1-011: model dispatch is blocked when the intent audit store is unav
   const KV=makeKv(),env=envFor(KV),c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts'))),id=c.body.account.account_id;
   await api.providerVerifyAccount(env,'user-a',id);KV.fail.put=key=>key.startsWith('provider-audit:');
   const result=await api.providerAccountChat(env,'user-a',id,{task_id:'audit-fail',agent_id:'planner',model:'m',messages:[{role:'user',content:'hello'}]});
-  assert.equal(result.code,'MODEL_AUDIT_UNAVAILABLE');assert.equal(calls,0,'failed intent audit must stop before provider dispatch');
+  assert.equal(result.code,'MODEL_AUDIT_UNAVAILABLE');assert.equal(calls,0,'provider dispatch must not occur when the intent audit store is unavailable');
 });
 
 
