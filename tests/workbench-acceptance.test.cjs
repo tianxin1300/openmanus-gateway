@@ -577,6 +577,9 @@ test('ACCEPTANCE MULTI-REVIEW-01: mixed file review keeps accepted files and rej
   const reject = runFunction(sourceOf('async function codeWorkbenchBranchRejectFileUnlocked(', 'async function codeWorkbenchBranchPreview('), 'codeWorkbenchBranchRejectFile', {
     codeRepoOk: () => true, codePathOk: () => true, codePushGuard: () => '',
     codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, ...record }),
+    codeTaskLoad: async () => ({ owner_user: 'reviewer', repo, task_id: record.task_id,
+      task_manifest: { version: 1, objective: 'rename recovery', base_ref: 'main', allowed_paths: ['old.js', 'new.js'],
+        expected_outputs: ['restore rename'], exit_checks: ['paths remain scoped'] } }),
     codeWorkbenchBranchKey: () => 'key',
     codeGhUrl: (r, p) => 'https://api.github.com/repos/' + r + '/contents/' + p,
     codeGetFile: async (_e, _r, p, ref) => {
@@ -896,7 +899,7 @@ test('ACCEPTANCE MULTI-REVIEW-RECOVERY-01: failed rename rejection preserves a r
     'old.js': { base: 'original', branch: null },
     'new.js': { base: null, branch: 'renamed' }
   };
-  const record = { repo, branch: 'code/rename-recovery', baseBranch: 'main', baseCommit: 'base', project: 'p' };
+  const record = { repo, branch: 'code/rename-recovery', baseBranch: 'main', baseCommit: 'base', project: 'p', task_id: 'task-rename-recovery-01' };
   let auditWrites = 0, deleteAttempts = 0;
   const reject = runFunction(sourceOf('async function codeWorkbenchBranchRejectFileUnlocked(', 'async function codeWorkbenchBranchRejectFile('), 'codeWorkbenchBranchRejectFileUnlocked', {
     codeRepoOk: () => true, codePathOk: p => !!p && !p.includes('..'), codePushGuard: () => '',
@@ -934,7 +937,7 @@ test('ACCEPTANCE MULTI-REVIEW-RECOVERY-01: failed rename rejection preserves a r
 
 test('ACCEPTANCE RENAME-REJECT-RESTORE-FAIL-01: failed source restoration never deletes the renamed destination or records a completed review', async () => {
   const repo = 'tianxin1300/openmanus-gateway';
-  const record = { repo, branch: 'code/rename-restore-fail', baseBranch: 'main', baseCommit: 'base', project: 'rename-restore-fail' };
+  const record = { repo, branch: 'code/rename-restore-fail', baseBranch: 'main', baseCommit: 'base', project: 'rename-restore-fail', task_id: 'task-rename-restore-01' };
   const files = {
     'old-name.js': { base: 'original-source', branch: null },
     'new-name.js': { base: null, branch: 'renamed-content' }
@@ -950,6 +953,9 @@ test('ACCEPTANCE RENAME-REJECT-RESTORE-FAIL-01: failed source restoration never 
       codePathOk: () => true,
       codePushGuard: () => '',
       codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, ...record }),
+      codeTaskLoad: async () => ({ owner_user: 'reviewer', repo, task_id: record.task_id,
+        task_manifest: { version: 1, objective: 'rename restore recovery', base_ref: 'main', allowed_paths: ['old-name.js', 'new-name.js'],
+          expected_outputs: ['restore rename'], exit_checks: ['paths remain scoped'] } }),
       codeWorkbenchBranchKey: () => 'rename-record',
       codeGhUrl: (_repo, path) => 'https://api.github.com/repos/' + repo + '/contents/' + path,
       codeGetFile: async (_env, _repo, path, ref) => {
@@ -993,6 +999,52 @@ test('ACCEPTANCE RENAME-REJECT-RESTORE-FAIL-01: failed source restoration never 
   assert.equal(files['new-name.js'].branch, null);
   assert.equal(destinationDeleteCalls, 1);
   assert.equal(auditWrites, 1, 'only the successful retry records the review');
+});
+
+test('WB-TOOL-SCOPE-REJECT-001: reject-file enforces the owner task manifest before any GitHub access', async () => {
+  const repo = 'owner/repo';
+  const taskId = 'task-review-0001';
+  const manifest = { version: 1, objective: 'review only the authorized file', base_ref: 'main',
+    allowed_paths: ['src/allowed.js'], expected_outputs: ['review scoped file'], exit_checks: ['all reviewed paths remain in scope'] };
+  let reads = 0, writes = 0, audits = 0;
+  const reject = runFunction(
+    sourceOf('async function codeWorkbenchBranchRejectFileUnlocked(', 'async function codeWorkbenchBranchRejectFile('),
+    'codeWorkbenchBranchRejectFileUnlocked',
+    {
+      codeRepoOk: () => true,
+      codePathOk: p => !!p && !p.startsWith('/') && !p.split('/').includes('..'),
+      codePushGuard: () => '',
+      codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/review', task_id: taskId, baseCommit: 'base-sha' }),
+      codeTaskLoad: async () => ({ owner_user: 'reviewer', repo, task_id: taskId, task_manifest: manifest }),
+      codeTaskManifestAllowsPath: (value, path) => Array.isArray(value && value.allowed_paths) && value.allowed_paths.includes(path),
+      codeWorkbenchBranchKey: () => 'review-key',
+      codeGetFile: async () => { reads++; return { ok: true, exists: true, text: 'edited', sha: 'blob-sha' }; },
+      codeUpdateFile: async () => { writes++; return { ok: true }; },
+      codeGhUrl: (_repo, path) => 'https://api.github.com/contents/' + path,
+      codeGhApi: async () => { writes++; return { ok: true }; }
+    }
+  );
+  const env = { KV: { get: async () => ({ review_events: [] }), put: async () => { audits++; } } };
+  const outsideTarget = await reject(env, 'reviewer', { repo, path: 'src/outside.js', branch: 'code/review', task_id: taskId, confirm_delete: true });
+  assert.equal(outsideTarget.ok, false);
+  assert.equal(outsideTarget.status, 403);
+  assert.equal(outsideTarget.manifest_violation, true);
+  assert.equal(reads, 0, 'out-of-scope target is denied before GitHub reads');
+  assert.equal(writes, 0, 'out-of-scope target is denied before GitHub writes');
+  assert.equal(audits, 0, 'a denied review is not recorded as completed');
+
+  const outsideRenameSource = await reject(env, 'reviewer', { repo, path: 'src/allowed.js', previous_path: 'src/outside.js',
+    branch: 'code/review', task_id: taskId, confirm_delete: true });
+  assert.equal(outsideRenameSource.ok, false);
+  assert.equal(outsideRenameSource.status, 403);
+  assert.equal(reads, 0, 'out-of-scope rename source is denied before GitHub reads');
+  assert.equal(writes, 0, 'out-of-scope rename source is denied before GitHub writes');
+
+  const allowed = await reject(env, 'reviewer', { repo, path: 'src/allowed.js', branch: 'code/review', task_id: taskId, confirm_delete: true });
+  assert.equal(allowed.ok, true, 'the exact owner/task/path scope remains usable');
+  assert.ok(reads > 0);
+  assert.ok(writes > 0);
+  assert.equal(audits, 1);
 });
 
 test('ACCEPTANCE CREATE-CLEANUP-01: KV persistence failure cleans the new branch or reports an orphan', async () => {

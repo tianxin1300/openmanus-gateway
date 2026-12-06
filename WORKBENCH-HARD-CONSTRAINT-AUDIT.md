@@ -818,3 +818,12 @@ Run 47384651827 on code/test SHA 1bb79749be402d4cab17a512ac4256078f405dce execut
 - 本次 PR Run 未执行 Build、依赖安装、隔离 Preview 或 Worker 部署。
 - 早先 workflow_dispatch Run `47384651827` 是当前 PR-event 运行前的 fallback 记录；它只证明 L1 879/879 PASS，L2 未选取，L3/L4 未运行。当前 PR-event Run `47385447871` 才是当前完整 head 的 L1/L3 证据。
 - PR #399 仍为 Draft；Workbench 第三项工具策略审计尚未完整核销。不得将当前范围测试成功等同于第三项完整验收。
+
+
+## 2026-12-06 — Workbench tool-policy audit, batch 1 (PR #721)
+
+- Static review found a concrete scope gap in `codeWorkbenchBranchRejectFileUnlocked`: unlike save and merge, it checked repository/path/task identity but did not reload the owner-scoped task Manifest or require both the rejected destination and rename source to belong to `allowed_paths` before reading/writing GitHub content.
+- The Worker now requires a valid server task ID, reloads the task through owner/repository/task-scoped `codeTaskLoad`, validates the stored owner/repository/task identity and normalized Manifest, and rejects any out-of-scope destination or previous path before GitHub access.
+- Regression test `WB-TOOL-SCOPE-REJECT-001` covers an out-of-scope target, an out-of-scope rename source, and an allowed in-scope review; it asserts zero GitHub reads/writes and zero completion-audit writes on denial.
+- This is one repaired Workbench path, not a complete tool-policy audit. Remaining inventory includes every Workbench API route, project/repository selection, task/ref binding, preview/verification dispatch, auto-repair, rollback/discard, merge and any direct helper/route bypass. Item 3 remains OPEN pending adversarial route-by-route verification and exact-head test evidence.
+- No main merge, production deployment, Cloudflare resource mutation or secret change.

@@ -920,6 +920,19 @@ async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
   const current = await codeWorkbenchBranchCurrent(env, user, repo);
   if (!current.ok || !current.active || (body.branch && body.branch !== current.branch)) return { ok: false, msg: "临时分支已变化，请刷新后重试" };
   if (!codeTaskMatches(current.task_id, body.task_id)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝审核操作" };
+  const taskId = codeTaskId(current.task_id);
+  if (!taskId) return { ok: false, status: 403, manifest_violation: true, msg: "当前临时分支缺少有效 task_id，已拒绝审核操作。" };
+  let taskRecord;
+  try { taskRecord = await codeTaskLoad(env, user, repo, taskId); }
+  catch { return { ok: false, status: 403, manifest_violation: true, msg: "任务范围清单读取失败，已拒绝审核操作。" }; }
+  const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
+  const reviewPaths = [...new Set([path, String(body.previous_path || "")].filter(Boolean))];
+  if (!taskRecord || String(taskRecord.owner_user || "") !== String(user || "") ||
+      String(taskRecord.repo || "").toLowerCase() !== repo.toLowerCase() ||
+      String(taskRecord.task_id || "") !== taskId || !manifest ||
+      reviewPaths.some(target => !codeTaskManifestAllowsPath(taskRecord.task_manifest, target))) {
+    return { ok: false, status: 403, manifest_violation: true, msg: "拒绝文件改动的目标路径不属于当前任务创建时锁定的 allowed_paths，已在 GitHub 读取或写入前拒绝。" };
+  }
   const guard = codePushGuard(env, user, repo, path);
   if (guard) return { ok: false, msg: guard };
   if (!codeDeleteConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, msg: "拒绝文件改动可能恢复或删除文件，必须先明确确认。" };
