@@ -136,7 +136,7 @@ test('TOOL-POLICY-010: pending approval is bound to the same user, chat, task, c
   const start=worker.indexOf('function fsExplicitApprovalText('),end=worker.indexOf('function fsToolPolicyCheck(',start);
   assert.ok(start>=0&&end>start);
   const sandbox={FS_PEND_TTL:300000,Date,String,Set,TextEncoder,crypto:require('node:crypto').webcrypto};
-  vm.runInNewContext(worker.slice(start,end)+'\\nglobalThis.restore=fsPendingApprovalRestore;globalThis.matches=fsPendingApprovalMatches;globalThis.fingerprint=fsToolArgsFingerprint;',sandbox);
+  vm.runInNewContext(worker.slice(start,end)+'\nglobalThis.restore=fsPendingApprovalRestore;globalThis.matches=fsPendingApprovalMatches;globalThis.fingerprint=fsToolArgsFingerprint;',sandbox);
   const tool={name:'delete_record'};
   const pending={tool:'delete_record',args:{record_id:'x'},at:Date.now(),actor_user_id:'user-1',chat_id:'chat-1',
     task_id:'task-1',correlation_id:'a'.repeat(32),agent_run_id:'b'.repeat(32),agent_id:'web_chat_agent',
