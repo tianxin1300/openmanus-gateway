@@ -416,9 +416,8 @@ Execution pause/resume: the previously discussed Workbench auto-repair Manifest 
 ## 2026-12-06 — Global USD distribution decision (latest)
 
 - Product positioning: global AI Total Agent; English-first, Simplified Chinese second.
-- Public website, product introduction, pricing and checkout presentation use USD as the default currency; do not default to CNY/RMB.
-- Distribution targets Apple App Store and Google Play. Reserve direct checkout/payment adapters for Stripe, Lemon Squeezy, and Gumroad.
-- Do not integrate WeChat Pay.
+- USD is the global public pricing default. Initial launch is Stripe + crypto (USDT/BTC), with USD-denominated orders. Alipay and WeChat Pay are reserved for a later CNY/RMB collection phase.
+- Initial direct-payment launch: Stripe card/USD + cryptocurrency (USDT/BTC). Lemon Squeezy is a possible future card adapter; Coinbase Commerce and NOWPayments are candidate crypto adapters. Alipay and WeChat Pay are reserved now for later CNY/RMB collection. App Store and Google Play remain separate store adapters; Gumroad is optional.
 - Do not make company incorporation or mainland-China filing an architectural prerequisite for this solo-developer product. Do not promise universal eligibility: provider onboarding, identity verification, tax forms, payout access, and legal duties remain jurisdiction/provider-specific.
 - Exact prices, plans, billing cadence, first direct-payment vendor, and launch jurisdiction remain undecided.
 - Normative source: [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md). These are product decisions, not payment integrations or launch/legal acceptance evidence.
@@ -433,4 +432,4 @@ This is an architectural reservation only: USDT and BTC are the requested crypto
 
 ## 2026-12-06 — Payment abstraction correction
 
-Payment core is provider-neutral and adapter-based; never hard-code Stripe or any vendor into product/business logic. Reserve four direct-payment channel families: (1) card/USD — Stripe and Lemon Squeezy; (2) crypto — USDT and BTC, with Coinbase Commerce and NOWPayments adapter slots; (3) Alipay; (4) WeChat Pay. App Store and Google Play billing are separate store adapters. Gumroad is optional creator-commerce support, not a substitute for these four channels. USD remains the default public reference currency; local method availability and settlement/presentment currencies are provider/region configuration. No live payment, merchant onboarding, credentials, or real funds movement is authorized.
+Payment core is provider-neutral and adapter-based; never hard-code Stripe or any vendor into product/business logic. Define four direct-payment channel families now. Initial launch enables Stripe card/USD and crypto (USDT/BTC), using USD-denominated orders. Later phase enables Alipay and WeChat Pay for CNY/RMB collection. Lemon Squeezy is a future card alternative; Coinbase Commerce and NOWPayments are candidate crypto adapters. App Store and Google Play billing are separate store adapters. Gumroad is optional creator-commerce support, not a substitute for these four channels. USD remains the default public reference currency; local method availability and settlement/presentment currencies are provider/region configuration. No live payment, merchant onboarding, credentials, or real funds movement is authorized.
