@@ -457,3 +457,18 @@ Orchestrator 应基于任务角色、模型能力、用户明确偏好、账户�
 ## 2026-12-06 — AgentOS 在最终架构与审计链中的位置
 
 AgentOS 是单个 Agent 的认知内核，不承担 AI Team Orchestrator 的团队级任务分工，也不替代 Model/Runtime Gateway、Trust Policy 或 Audit Core。其 P0/P1/P6 接入缺口、已有 ContextBuilder/记忆能力复用证据，以及 AG-01/02/03/08/10 的代码入口和验收要求，统一见 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md)。任何新增记忆、模型调用、工具动作和跨 Agent handoff 必须使用可信 Actor/Project/Task/Correlation 上下文；文档接入不代表 UEAP/Audit Event Core 已在所有入口实现。
+
+
+---
+
+## 2026-12-06 — AgentOS cognition within the Universal Agent Engine
+
+AgentOS remains the single-Agent cognitive kernel: perception/understanding, context selection, memory, planning, action selection, reflection and result formation. It is not by itself the entire multi-Agent platform and does not own unrestricted authority.
+
+The P1 Total Agent / AI Team Orchestrator coordinates multiple AgentOS instances and Scenario Agents. It decomposes user goals, selects suitable Agents, assigns bounded tasks, manages handoffs, reconciles results, handles failures and produces a verified delivery. P2 supplies authorized model/runtime capabilities; P3 supplies governed tools; P4 supplies durable workflow execution; P5 authorizes and constrains all actions; P6 provides scoped knowledge and evidence. P7 defines the contracts through which independently developed Agents can be described, validated, discovered and published.
+
+A Scenario Agent is a versioned workload/package, not a new cognitive kernel. Its Manifest declares domain purpose, schemas, model/tool/runtime capability requirements, requested permission scopes, risk, human approval points, workflow composition, localization/jurisdiction constraints and evaluation evidence. The platform must resolve each requested capability against the current user, account/grant, task/project and policy context. A package cannot self-authorize, widen a grant, bypass task binding or access another tenant.
+
+Third-party Agents are untrusted executables or instructions until provenance, signature, compatibility, policy and runtime isolation checks pass. Trust status, paid placement and user ratings are separate signals; none substitutes for authorization or security review. The Total Agent is a policy-enforcing control point, not a superuser.
+
+P7 Agent Builder/Registry/Marketplace surfaces remain part of the final roadmap, sequenced after the P0–P6 runtime and governance foundations are accepted. This clarification supersedes earlier historical wording in this document that said Marketplace was not part of the product direction; historical records remain intact, but must not be used to remove P7 from the final vision.
