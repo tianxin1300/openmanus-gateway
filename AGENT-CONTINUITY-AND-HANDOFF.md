@@ -368,3 +368,12 @@ This section is the current status authority. Earlier statements in this file th
 - Provider lifecycle evidence is stronger than the old handoff snapshot: #721's current L1 log for Run `47708735325` shows PACC-G0-045/046/047/048/066 PASS, including queued revoke vs chat-success capability writeback and audit-failure rollback. The overall run still FAILED (920/941; 21 failed); L3/L4 were SKIPPED. Workbench failures include auto-debug runtime, task lineage/Manifest helpers and merge acceptance mismatches. Do not treat the Provider subset passing as full PR acceptance.
 - Dependency compares against main `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`: #399 is 926 ahead / 2 behind; #721 is 432 ahead / 2 behind; #721→#953 is diverged 19 ahead / 156 behind; #721→#951 is diverged 15 ahead / 156 behind; #953→#978 is diverged 196 ahead / 1 behind. #951/#953 remain competing Vault implementations. These counts are dated exact-SHA snapshots, not live inventory.
 - No code merge, main write, production deployment, Cloudflare mutation, secret change or real account/payment operation occurred. Next code work must establish one current-main Workbench baseline, then transplant Provider slices with the PA-07 contract and repeat exact-head tests.
+
+
+## 2026-12-07 — latest architecture crosswalk evidence snapshot
+
+- PR #1270 latest documentation head: `ed5c1179b3e601bac3af81288c51ca2ee860476e`; base main: `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`; 61 ahead / 0 behind; 8 changed files; Open + Draft + unmerged.
+- Exact-head Run [47712656516](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47712656516): L1 831/831 PASS; L2 NOT_REQUIRED; L3 PASS; L4 SKIPPED; installation-freeze status PASS. This verifies documentation/crosswalk scope only.
+- CORE-CAPABILITY-ARCHITECTURE.md §5 no longer duplicates the P0–P7 table; AI-TEAM-ROADMAP.md is the sole phase/exit-criteria authority. CORE §8/§9 H0 status is explicitly historical.
+- The latest PA-07 Provider × Workbench authorization mismatch and revised dependency-aware integration order are recorded in ARCHITECTURE-VERIFIED-GAP-REGISTER.md §§14.2 and 14.6. Do not treat this documentation update as code remediation or Workbench item-3/Provider/Vault acceptance.
+- Main remains `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`; no merge, main write, production deployment, Cloudflare mutation, secret change or live payment operation occurred.
