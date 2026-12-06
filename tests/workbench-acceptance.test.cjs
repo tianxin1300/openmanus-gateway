@@ -30,7 +30,7 @@ function runFunction(source, name, globals) {
     const next = { ...old, ...patch, task_id: id, task_manifest: patch.task_manifest || old.task_manifest || null, checkpoint };
     taskRecords.set(id, next);
     return next;
-  }, codeTaskLoad: async (_env, user, repo, id) => taskRecords.get(id) || ({ owner_user: user, repo, task_id: id, task_manifest: { version: 1, objective: "test task", base_ref: "main", allowed_paths: ["a.js", "app.js", "src/app.js", "src/allowed.js", "src/cleanup.js", "src/next.js", "src/concurrent.js", "src/checkpoint.js", "new.js", "old.js", "new-name.js", "old-name.js", "old-name.js", "deleted.js", "add.js", "keep.js"], expected_outputs: ["test output"], exit_checks: ["scope is enforced"] } }), codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target), codeTaskCheckpointSnapshot: async () => null, codeOwnerGuard: () => "", codeDeleteConfirmation: () => true, codeMergeConfirmation: () => true, codeRollbackConfirmation: () => true, codePathOk: path => typeof path === 'string' && !!path && !path.startsWith('/') && !path.split('/').some(part => !part || part === '.' || part === '..'), codePathProtected: () => false, codeRunnerLockCall: async () => ({ ok: true }), ...globals, URL, Date, Math, JSON, Set, Map, Promise, AbortController, AbortSignal, console, codeWorkbenchLocalLockControllers: globals.codeWorkbenchLocalLockControllers || new Map(), setInterval: globals.setInterval || setInterval, clearInterval: globals.clearInterval || clearInterval, crypto: globals.crypto || require('node:crypto').webcrypto, codeGitRefWriteUrl: globals.codeGitRefWriteUrl || ((repo, ref) => 'https://api.github.com/repos/' + repo + '/git/refs/' + String(ref).split('/').map(encodeURIComponent).join('/')), codeWorkbenchWithLock: globals.codeWorkbenchWithLock || (async (_env, _user, _repo, _operation, run) => run()) };
+  }, codeTaskLoad: async (_env, user, repo, id) => taskRecords.get(id) || ({ owner_user: user, repo, task_id: id, task_manifest: { version: 1, objective: "test task", base_ref: "main", allowed_paths: ["a.js", "app.js", "src/app.js", "src/allowed.js", "src/cleanup.js", "src/next.js", "src/concurrent.js", "src/checkpoint.js", "new.js", "old.js", "new-name.js", "old-name.js", "old-name.js", "deleted.js", "add.js", "keep.js", "shared.txt"], expected_outputs: ["test output"], exit_checks: ["scope is enforced"] } }), codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target), codeTaskCheckpointSnapshot: async () => null, codeOwnerGuard: () => "", codeDeleteConfirmation: () => true, codeMergeConfirmation: () => true, codeRollbackConfirmation: () => true, codePathOk: path => typeof path === 'string' && !!path && !path.startsWith('/') && !path.split('/').some(part => !part || part === '.' || part === '..'), codePathProtected: () => false, codeRunnerLockCall: async () => ({ ok: true }), ...globals, URL, Date, Math, JSON, Set, Map, Promise, AbortController, AbortSignal, console, codeWorkbenchLocalLockControllers: globals.codeWorkbenchLocalLockControllers || new Map(), setInterval: globals.setInterval || setInterval, clearInterval: globals.clearInterval || clearInterval, crypto: globals.crypto || require('node:crypto').webcrypto, codeGitRefWriteUrl: globals.codeGitRefWriteUrl || ((repo, ref) => 'https://api.github.com/repos/' + repo + '/git/refs/' + String(ref).split('/').map(encodeURIComponent).join('/')), codeWorkbenchWithLock: globals.codeWorkbenchWithLock || (async (_env, _user, _repo, _operation, run) => run()) };
   vm.runInNewContext(deliveryEvidenceNormalizeSource + '\n' + source + '\nglobalThis.__tested = ' + name + ';', sandbox);
   return sandbox.__tested;
 }
@@ -61,7 +61,7 @@ function makeRejectHarness(overrides = {}) {
 
 function makeMergeHarness(options = {}) {
   const state = {
-    record: { status: 'active', ...(options.record || { project: 'p', repo: 'owner/repo', branch: 'code/p', baseBranch: 'main', baseCommit: 'base-sha' }) },
+    record: { status: 'active', task_id: 'task-merge-harness-001', project: 'p', repo: 'owner/repo', branch: 'code/p', baseBranch: 'main', baseCommit: 'base-sha', ...(options.record || {}) },
     history: [], mergeCalls: 0, deleteCalls: 0, kvDeleteCalls: 0
   };
   const merge = runFunction(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeWorkbenchBranchMerge('), 'codeWorkbenchBranchMergeUnlocked', {
@@ -158,7 +158,7 @@ test('ACCEPTANCE REVIEW-01: rejected file is absent from the final merge diff', 
 
 test('ACCEPTANCE CONFLICT-01: concurrent same-file edit blocks merge and preserves main', async () => {
   const before = { 'shared.txt': 'person-B-version' }, main = { ...before };
-  const record = { status: 'active', project: 'acceptance', repo: 'tianxin1300/openmanus-gateway', branch: 'code/acceptance-conflict', baseBranch: 'main', baseCommit: 'old-base-sha' };
+  const record = { status: 'active', task_id: 'task-conflict-0001', project: 'acceptance', repo: 'tianxin1300/openmanus-gateway', branch: 'code/acceptance-conflict', baseBranch: 'main', baseCommit: 'old-base-sha' };
   const merge = runFunction(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeMemoryAppend('), 'codeWorkbenchBranchMerge', {
     codeRepoOk: () => true, codePushGuard: () => '', codeWorkbenchBranchKey: () => 'key',
     codeGhApi: async (_env, url) => {
@@ -170,7 +170,7 @@ test('ACCEPTANCE CONFLICT-01: concurrent same-file edit blocks merge and preserv
     codeGitRefUrl: (repo, ref) => 'https://api.github.com/repos/' + repo + '/git/ref/' + ref,
     codeVerifyRef: x => x
   });
-  const result = await merge({ KV: { get: async () => record } }, 'owner', { repo: record.repo, branch: record.branch });
+  const result = await merge({ KV: { get: async () => record } }, 'owner', { repo: record.repo, branch: record.branch, task_id: record.task_id });
   assert.equal(result.ok, false);
   assert.equal(result.conflict, true);
   assert.deepEqual(main, before);
@@ -508,8 +508,8 @@ test('ACCEPTANCE PERMISSION-01: unauthorized identities cannot create, save, rev
     codeDeleteBranch: async () => ({ ok: true }), codeGitRefUrl: (r, ref) => 'https://api.github.com/repos/' + r + '/git/ref/' + ref,
     codeVerifyRef: x => x, codePathOk: () => true
   });
-  const mergeEnv = { KV: { get: async () => ({ status: 'active', project: 'p', repo, branch: 'code/p', baseBranch: 'main', baseCommit: 'base' }), delete: async () => {} } };
-  const merged = await authorizedMerge(mergeEnv, 'owner', { repo, branch: 'code/p' });
+  const mergeEnv = { KV: { get: async () => ({ status: 'active', task_id: 'task-authorized-0001', project: 'p', repo, branch: 'code/p', baseBranch: 'main', baseCommit: 'base' }), delete: async () => {} } };
+  const merged = await authorizedMerge(mergeEnv, 'owner', { repo, branch: 'code/p', task_id: 'task-authorized-0001' });
   assert.equal(merged.ok, true);
   assert.equal(history[0].actor, 'owner', 'merge history records the authenticated actor');
 });
@@ -1627,7 +1627,7 @@ test('ACCEPTANCE WORKBENCH-CAS-CONFLICT-01: GitHub 422 non-fast-forward is surfa
     codeVerifyRef: x => x,
     codePathOk: () => true
   });
-  const result = await merge({ KV: { get: async () => ({ status: 'active', repo, branch: 'code/p', baseBranch: 'main', baseCommit: 'a'.repeat(40), project: 'p' }) } }, 'actor', { repo, branch: 'code/p' });
+  const result = await merge({ KV: { get: async () => ({ status: 'active', task_id: 'task-cas-conflict-0001', repo, branch: 'code/p', baseBranch: 'main', baseCommit: 'a'.repeat(40), project: 'p' }) } }, 'actor', { repo, branch: 'code/p', task_id: 'task-cas-conflict-0001' });
   assert.equal(result.ok, false);
   assert.equal(result.conflict, true);
   assert.match(result.msg, /Update is not a fast forward/);
@@ -1955,8 +1955,8 @@ test('ACCEPTANCE MERGE-PROTECTED-RENAME-01: renaming a protected source file to 
     }
   });
   const result = await merge({
-    KV: { get: async () => ({ status: 'active', repo: 'tianxin1300/openmanus-gateway', branch: 'code/task', baseBranch: 'main', baseCommit: 'base-sha', project: 'project' }) }
-  }, 'owner', { repo: 'tianxin1300/openmanus-gateway', branch: 'code/task' });
+    KV: { get: async () => ({ status: 'active', task_id: 'task-protected-rename-0001', repo: 'tianxin1300/openmanus-gateway', branch: 'code/task', baseBranch: 'main', baseCommit: 'base-sha', project: 'project' }) }
+  }, 'owner', { repo: 'tianxin1300/openmanus-gateway', branch: 'code/task', task_id: 'task-protected-rename-0001' });
   assert.equal(result.ok, false);
   assert.equal(result.status, 403);
   assert.match(result.msg, /受保护文件/);
