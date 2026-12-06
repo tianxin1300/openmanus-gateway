@@ -44,7 +44,11 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   assert.doesNotMatch(l4Job, /GLOBAL_INSTALLATION_FREEZE/);
   assert.ok(l4Job.includes('uses: ./.github/actions/installation-cache'));
   assert.ok(l4Job.includes('wrangler: ${{ github.event_name == \'pull_request\' }}'));
-  assert.ok(l4Job.includes('playwright: ${{ github.event_name == \'pull_request\' }}'));
+  assert.ok(l4Job.includes('playwright: false'));
+  assert.ok(l4Job.includes('image: mcr.microsoft.com/playwright:v1.56.1-noble'));
+  assert.ok(l4Job.includes('PLAYWRIGHT_BROWSERS_PATH: /ms-playwright'));
+  assert.ok(l4Job.includes('Verify container browser runtime and pinned Playwright package'));
+  assert.ok(l4Job.includes('browser launch PASS'));
   assert.ok(l4Job.includes('Deploy isolated Cloudflare Pages PR preview'));
   assert.ok(l4Job.includes('Verify Pages Preview in Chromium before device E2E'));
   assert.ok(l4Job.includes('Playwright UI E2E · WebKit · iPad 9th generation'));
@@ -63,8 +67,8 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   assert.match(action, /ENVIRONMENT_BLOCKED: prepared Wrangler cache is missing/);
   assert.match(action, /ENVIRONMENT_BLOCKED: prepared Playwright browser cache is incomplete/);
   assert.match(action, /ENVIRONMENT_BLOCKED: runner image lacks browser libraries/);
-  assert.match(prepare, /playwright install chromium webkit/);
   assert.match(prepare, /npm install --no-save/);
-  assert.match(prepare, /if: steps\.browser-cache\.outputs\.cache-hit != 'true'/);
   assert.match(prepare, /if: steps\.node-cache\.outputs\.cache-hit != 'true'/);
+  assert.match(prepare, /wrangler \(\[0-9\]/);
+  assert.doesNotMatch(prepare, /playwright install chromium webkit/);
 });
