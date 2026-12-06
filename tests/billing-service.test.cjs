@@ -7,6 +7,8 @@ const { MockPaymentAdapter } = require('../billing/mock-adapter.cjs');
 const { InMemoryBillingStore } = require('../billing/in-memory-store.cjs');
 const { createBillingService } = require('../billing/service.cjs');
 
+let fixtureCounter = 0;
+
 function makeHarness() {
   const adapter = new MockPaymentAdapter({ providerId: 'mock-card', channelFamily: 'card', signingSecret: 'test-only-secret-0123456789' });
   const store = new InMemoryBillingStore();
@@ -17,17 +19,17 @@ function makeHarness() {
 
 async function makePaidOrder(harness, overrides = {}) {
   const order = await harness.service.createOrder({
-    orderId: 'order-' + Math.random().toString(16).slice(2),
+    orderId: 'order-fixture-' + (++fixtureCounter),
     userId: 'user-1',
     productId: 'product-pro',
     entitlementKey: 'pro',
-    idempotencyKey: 'idem-' + Math.random().toString(16).slice(2),
+    idempotencyKey: 'idem-fixture-' + fixtureCounter,
     amountMinor: 1990,
     currency: 'USD',
     channelFamily: 'card',
     ...overrides
   });
-  const session = await harness.service.createCheckout(order.orderId);
+  const session = await harness.service.createCheckout(order.orderId, order.userId);
   const event = {
     providerId: 'mock-card',
     eventId: 'evt-' + order.orderId,
@@ -63,7 +65,7 @@ test('BILLING-SERVICE-001: order creation is idempotent for the same owner and i
 test('BILLING-SERVICE-002: checkout session is bound to the exact order and provider', async () => {
   const h = makeHarness();
   const order = await h.service.createOrder({ orderId: 'order-checkout', userId: 'u', productId: 'p', entitlementKey: 'pro', idempotencyKey: 'i', amountMinor: 100, currency: 'USD', channelFamily: 'card' });
-  const session = await h.service.createCheckout(order.orderId);
+  const session = await h.service.createCheckout(order.orderId, order.userId);
   assert.equal(session.orderId, order.orderId);
   assert.equal(session.providerId, 'mock-card');
   const snapshot = await h.store.snapshot();
@@ -83,7 +85,7 @@ test('BILLING-SERVICE-003: verified success grants a product entitlement, not pr
 test('BILLING-SERVICE-004: invalid signature and malformed payload never change order or entitlement', async () => {
   const h = makeHarness();
   const order = await h.service.createOrder({ orderId: 'order-signature', userId: 'u', productId: 'p', entitlementKey: 'pro', idempotencyKey: 'i', amountMinor: 100, currency: 'USD', channelFamily: 'card' });
-  const session = await h.service.createCheckout(order.orderId);
+  const session = await h.service.createCheckout(order.orderId, order.userId);
   const signed = h.adapter.signEvent({ providerId: 'mock-card', eventId: 'e', orderId: order.orderId, customerId: 'u', paymentId: 'p', checkoutSessionId: session.checkoutSessionId, type: 'payment.succeeded', amountMinor: 100, currency: 'USD', occurredAt: '2026-12-06T00:00:00Z' });
   await assert.rejects(() => h.service.processWebhook({ ...signed, signature: 'sha256=' + '0'.repeat(64) }), error => error.code === 'BILLING_INVALID_SIGNATURE');
   await assert.rejects(() => h.service.processWebhook({ rawBody: '{bad', signature: 'bad' }), error => error.code === 'BILLING_INVALID_SIGNATURE');
@@ -154,7 +156,7 @@ test('BILLING-SERVICE-009: out-of-order refund and repeated terminal events are 
 test('BILLING-SERVICE-010: verified refund request does not revoke entitlement until a verified refund event arrives', async () => {
   const h = makeHarness();
   const { order, session, result } = await makePaidOrder(h);
-  const request = await h.service.requestRefund({ orderId: order.orderId, amountMinor: 1990, refundId: 'refund-1' });
+  const request = await h.service.requestRefund({ orderId: order.orderId, userId: order.userId, amountMinor: 1990, refundId: 'refund-1' });
   assert.equal(request.status, 'accepted');
   assert.equal(result.entitlement.status, 'active');
   const refundEvent = h.adapter.signEvent({ providerId: 'mock-card', eventId: 'refund-confirmed', orderId: order.orderId, customerId: order.userId, paymentId: 'pay-' + order.orderId, checkoutSessionId: session.checkoutSessionId, type: 'payment.refunded', amountMinor: order.amountMinor, currency: order.currency, occurredAt: '2026-12-06T00:01:00Z' });
@@ -166,17 +168,19 @@ test('BILLING-SERVICE-010: verified refund request does not revoke entitlement u
 test('BILLING-SERVICE-011: refund cannot exceed paid amount and cannot be requested for unpaid order', async () => {
   const h = makeHarness();
   const order = await h.service.createOrder({ orderId: 'order-refund-unpaid', userId: 'u', productId: 'p', entitlementKey: 'pro', idempotencyKey: 'i', amountMinor: 100, currency: 'USD', channelFamily: 'card' });
-  await assert.rejects(() => h.service.requestRefund({ orderId: order.orderId }), error => error.code === 'BILLING_ORDER_NOT_REFUNDABLE');
+  await assert.rejects(() => h.service.requestRefund({ orderId: order.orderId, userId: order.userId }), error => error.code === 'BILLING_ORDER_NOT_REFUNDABLE');
   const { order: paid } = await makePaidOrder(h);
-  await assert.rejects(() => h.service.requestRefund({ orderId: paid.orderId, amountMinor: paid.amountMinor + 1 }), error => error.code === 'BILLING_INVALID_REFUND_AMOUNT');
+  await assert.rejects(() => h.service.requestRefund({ orderId: paid.orderId, userId: paid.userId, amountMinor: paid.amountMinor + 1 }), error => error.code === 'BILLING_INVALID_REFUND_AMOUNT');
 });
 
 test('BILLING-SERVICE-012: concurrent duplicate webhook deliveries commit one entitlement', async () => {
   const h = makeHarness();
-  const { signed } = await makePaidOrder(h);
+  const order = await h.service.createOrder({ orderId: 'order-concurrent', userId: 'u', productId: 'p', entitlementKey: 'pro', idempotencyKey: 'i', amountMinor: 100, currency: 'USD', channelFamily: 'card' });
+  const session = await h.service.createCheckout(order.orderId, order.userId);
+  const signed = h.adapter.signEvent({ providerId: 'mock-card', eventId: 'evt-concurrent', orderId: order.orderId, customerId: order.userId, paymentId: 'pay-concurrent', checkoutSessionId: session.checkoutSessionId, type: 'payment.succeeded', amountMinor: order.amountMinor, currency: order.currency, occurredAt: '2026-12-06T00:00:00Z' });
   const results = await Promise.all(Array.from({ length: 8 }, () => h.service.processWebhook(signed)));
-  assert.equal(results.filter(x => !x.duplicate).length, 0);
-  assert.equal(results.filter(x => x.duplicate).length, 8);
+  assert.equal(results.filter(x => !x.duplicate).length, 1);
+  assert.equal(results.filter(x => x.duplicate).length, 7);
   assert.equal((await h.store.snapshot()).entitlements.length, 1);
 });
 
@@ -188,5 +192,12 @@ test('BILLING-SERVICE-013: channel adapter cannot be used for a different paymen
 test('BILLING-SERVICE-014: checkout cannot be created after the order reaches a terminal state', async () => {
   const h = makeHarness();
   const { order } = await makePaidOrder(h);
-  await assert.rejects(() => h.service.createCheckout(order.orderId), error => error.code === 'BILLING_ORDER_NOT_PAYABLE');
+  await assert.rejects(() => h.service.createCheckout(order.orderId, order.userId), error => error.code === 'BILLING_ORDER_NOT_PAYABLE');
+});
+
+test('BILLING-SERVICE-015: another customer cannot create checkout or refund an order', async () => {
+  const h = makeHarness();
+  const order = await h.service.createOrder({ orderId: 'order-cross-user', userId: 'owner-a', productId: 'p', entitlementKey: 'pro', idempotencyKey: 'i', amountMinor: 100, currency: 'USD', channelFamily: 'card' });
+  await assert.rejects(() => h.service.createCheckout(order.orderId, 'owner-b'), error => error.code === 'BILLING_CUSTOMER_MISMATCH');
+  await assert.rejects(() => h.service.requestRefund({ orderId: order.orderId, userId: 'owner-b' }), error => error.code === 'BILLING_CUSTOMER_MISMATCH');
 });
