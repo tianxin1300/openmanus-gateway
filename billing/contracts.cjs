@@ -63,6 +63,7 @@ function normalizeOrder(input, now = new Date().toISOString()) {
     status: 'pending',
     providerId: null,
     checkoutSessionId: null,
+    checkoutSession: null,
     createdAt: String(input.createdAt || now),
     updatedAt: String(input.createdAt || now)
   });
