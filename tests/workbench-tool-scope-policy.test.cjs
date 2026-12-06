@@ -1552,8 +1552,6 @@ test('TSP-033: an explicit task binding still requires persisted task state when
 
 test('TSP-034: real codeTaskLoad distinguishes KV outage from missing task and fails closed', async () => {
   const contextSource = sourceBetween('async function codeWorkflowContext(', '\nasync function codeVerifyStart');
-  const taskKeySource = sourceBetween('const codeTaskKey =', '\nasync function codeTaskRecord');
-  const taskLoadSource = sourceBetween('async function codeTaskLoad(', '\n\nasync function codeVerifyStart');
   const branchRecord = { branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234' };
   const storedTask = {
     owner_user: 'user-1',
@@ -1578,7 +1576,8 @@ test('TSP-034: real codeTaskLoad distinguishes KV outage from missing task and f
     codeWorkbenchBranchKey: () => 'branch-record',
     codeWorkbenchPolicyEvaluate: () => ({ ok: true, scope: { access: 'write' } })
   };
-  vm.runInNewContext(taskKeySource + '\n' + taskLoadSource + '\n' + contextSource + '\nglobalThis.resolve = codeWorkflowContext;', sandbox);
+  // contextSource spans codeWorkflowContext through codeTaskLoad, so it already contains the real task key/loader definitions.
+  vm.runInNewContext(contextSource + '\nglobalThis.resolve = codeWorkflowContext;', sandbox);
 
   const failedReads = [];
   const outage = await sandbox.resolve({ KV: { get: async key => {
