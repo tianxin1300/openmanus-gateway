@@ -191,7 +191,7 @@ The **Agent Store distributes Agent Packages; it does not sell a user's live Age
 
 ### Commercial and ecosystem model
 
-The platform may provide first-party scenario Agents and, in a later phase, a third-party Agent catalogue/marketplace and Agent Builder. Examples include software engineering, enterprise operations, cross-border commerce, personal productivity, finance operations, and healthcare information workflows. These are product directions, not claims that those Agents already exist or are clinically/financially certified.
+The platform may provide first-party Scenario Agents. The initial P7 Agent Store release provides third-party developer authoring, validation, publication and non-commercial package distribution; a paid third-party Agent catalogue/marketplace and creator monetization are later, separately accepted capabilities. Examples include software engineering, enterprise operations, cross-border commerce, personal productivity, finance operations, and healthcare information workflows. These are product directions, not claims that those Agents already exist or are clinically/financially certified.
 
 The same scenario package may run for users in different countries only where its providers, tools, data flows, and activities are legally and contractually available. The engine is globally reusable; provider access, localization, data transfer, regulated activities, and payment methods remain region-aware and policy-gated. Do not promise universal service availability.
 
