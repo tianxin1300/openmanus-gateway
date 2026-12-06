@@ -340,7 +340,7 @@ AgentOS 是单个 Agent 的认知内核，不是 Agent Network 本身。它为�
 
 > This dated framing is retained as history only. AgentOS owns single-Agent cognition; Total Agent is the single root orchestration product; P0–P7 is the only build-priority sequence.
 
-## 2026-12-03 战略纠偏：AI Team 是主产品，Agent Infrastructure 是长期底座
+## Historical snapshot (2026-12-03; superseded product hierarchy)
 
 本节明确覆盖本文件此前追加的“Agent Infrastructure 是产品主线/近期首要战略工作”表述；此前内容保留为历史讨论记录，不再作为当前执行优先级。
 
