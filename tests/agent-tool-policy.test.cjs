@@ -63,14 +63,14 @@ test('TOOL-POLICY-006: full-width separators and explicit aliases are parsed', (
 test('TOOL-POLICY-007: runtime executor blocks side effects for malformed and undeclared arguments', async () => {
   const registered={name:'safe_write',params:'value: text',write:false,run:async()=>{calls++;return{ok:true,text:'done'};}};
   let calls=0;
-  const execStart=worker.indexOf('async function fsAgentExec('),execEnd=worker.indexOf('\\nasync function fsAgentRun(',execStart);
+  const execStart=worker.indexOf('async function fsAgentExec('),execEnd=worker.indexOf('\nasync function fsAgentRun(',execStart);
   assert.ok(execStart>=0&&execEnd>execStart);
   const sandbox={FS_TOOLS:[registered],FS_MAX_WRITES:5,fsPendSet:async()=>{},fsPendDel:async()=>{},
     fsPendingApprovalMatches:async()=>false,fsPendingApprovalCreate:async()=>({}),fsOwns:async()=>true,
     fsToolArgsFingerprint:async()=> 'fp',
     providerAuditAppend:async(_env,user,event)=>({...event,event_id:'d'.repeat(32),actor_user_id:user,occurred_at:new Date().toISOString()}),
     Date,String,Object,Array,Set,Math,JSON};
-  vm.runInNewContext(worker.slice(start,execEnd)+'\\nglobalThis.exec=fsAgentExec;',sandbox);
+  vm.runInNewContext(worker.slice(start,execEnd)+'\nglobalThis.exec=fsAgentExec;',sandbox);
   const cx={env:{},pkey:'p',memoryUser:'user-1',chat:'chat-1',taskId:'task-1',correlationId:'a'.repeat(32),
     agentRunId:'b'.repeat(32),agentId:'web_chat_agent',repo:'',projectId:'',msg:{},writeN:0};
   const extra=await sandbox.exec(cx,registered,{value:'x',bypass:true},false);
@@ -162,7 +162,7 @@ test('TOOL-POLICY-011: tool execution requires an owner/task-bound policy audit 
     fsToolArgsFingerprint:async()=> 'fingerprint-1',
     providerAuditAppend:async(_env,user,event)=>{events.push({...event,actor_user_id:user});return{...event,event_id:'e'.repeat(32),actor_user_id:user};},
     Date,String,Object,Array,Set,Math,JSON};
-  vm.runInNewContext(worker.slice(start,end)+'\\nglobalThis.decide=fsToolPolicyDecision;',sandbox);
+  vm.runInNewContext(worker.slice(start,end)+'\nglobalThis.decide=fsToolPolicyDecision;',sandbox);
   const cx={env:{},memoryUser:'user-1',taskId:'task-1',correlationId:'a'.repeat(32),agentRunId:'b'.repeat(32),agentId:'web_chat_agent',repo:'owner/repo'};
   const allowed=await sandbox.decide(cx,tool,{query:'hello'},null);
   assert.equal(allowed.ok,true);
@@ -176,7 +176,7 @@ test('TOOL-POLICY-011: tool execution requires an owner/task-bound policy audit 
   assert.equal(unknown.ok,false);
   assert.equal(events.at(-1).decision,'deny');
   const failSandbox={...sandbox,providerAuditAppend:async()=>{throw new Error('audit unavailable');}};
-  vm.runInNewContext(worker.slice(start,end)+'\\nglobalThis.decide=fsToolPolicyDecision;',failSandbox);
+  vm.runInNewContext(worker.slice(start,end)+'\nglobalThis.decide=fsToolPolicyDecision;',failSandbox);
   const failed=await failSandbox.decide(cx,tool,{query:'hello'},null);
   assert.equal(failed.code,'TOOL_POLICY_AUDIT_UNAVAILABLE');
 });
