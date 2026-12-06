@@ -72,11 +72,17 @@ test("empty diff falls back to the full Node test set", async () => {
 });
 
 test("billing domain and implementation-doc changes select L1 contracts plus L2 service integration", async () => {
-  for (const changed of [["billing/contracts.cjs", "billing/service.cjs"], ["BILLING-IMPLEMENTATION.md"]]) {
+  for (const changed of [["billing/contracts.cjs", "billing/service.cjs", "tests/billing-service.test.cjs"], ["BILLING-IMPLEMENTATION.md"]]) {
     const plan = await buildTestPlan({ changed, allTests });
     assert.deepEqual(plan.l1Files, ["tests/billing-contracts.test.cjs"]);
     assert.deepEqual(plan.l2Files, ["tests/billing-service.test.cjs"]);
     assert.equal(plan.l3Required, false);
     assert.equal(plan.l4Required, false);
   }
+});
+
+test("editing only the billing service integration suite keeps a contract unit suite in L1", async () => {
+  const plan = await buildTestPlan({ changed: ["tests/billing-service.test.cjs"], allTests });
+  assert.deepEqual(plan.l1Files, ["tests/billing-contracts.test.cjs"]);
+  assert.deepEqual(plan.l2Files, ["tests/billing-service.test.cjs"]);
 });
