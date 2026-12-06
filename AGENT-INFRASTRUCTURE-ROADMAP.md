@@ -1,14 +1,16 @@
-# 聚合体 Agent Infrastructure：长期底层标准、互操作与开放网络路线图
+# 聚合体 Agent Infrastructure：历史技术演进记录
+
+> **Superseded historical reference (2026-12-07):** This document is not an active product strategy or roadmap. Its former five-stage sequence and statements that defer Agent Store/marketplace are historical only. The sole current priority sequence is P0–P7 in [AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md); product decisions and the three product layers are owned by [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md); the eight capability-module boundaries are owned by [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md). Preserve this file only as dated historical technical context.
 
 - 版本：2026-12-03
-- 状态：战略规划；不是实现完成声明
+- 状态：已被 2026-12-06 用户确认的 Total Agent / P0–P7 最终架构取代；仅保留历史参考，不作为当前规划或实现/验收声明
 - 仓库：tianxin1300/openmanus-gateway
 
-## 1. 定位与优先级（长期底层路线，非当前主产品）
+## Historical snapshot: 2026-12-03 positioning and five-stage priority (superseded)
 
 **本文件不是当前主产品路线图。** 当前主产品是聚合体 AI Team，目标是让用户连接自己已有或获授权使用的多个 AI，并让它们完成真实团队协作。Agent Infrastructure 是从真实 AI Team 协作需求中沉淀的长期技术底座，包含 Manifest、Capability、互操作协议、Registry、Scheduler 与开放 Network。
 
-本文件后续五阶段设计保留为长期技术演进素材；实施顺序必须服从 [AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md)，不得先于 AI Team 的真实用户价值闭环而单独扩张。
+本文件后续五阶段设计仅保留为历史技术演进素材，不再作为当前执行顺序或验收依据；所有当前工作必须服从 [AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md) 的 P0–P7。
 
 ## 2. 终局愿景与近期边界
 
@@ -118,14 +120,14 @@ ACP = Agent Collaboration Protocol（聚合体 Agent 协作协议），目前仅
 
 ## 2026-12-03 优先级纠偏
 
-AI Team 是当前主产品，Agent Infrastructure 是长期底层演进路线。原五阶段顺序仅作为后置基础设施路线，不构成当前开发优先级。请以 [AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md) 为主路线图。
+本段是 2026-12-03 历史快照，已由 GLOBAL-PRODUCT-ARCHITECTURE.md 2026-12-06 的最终产品定义取代：Total Agent 是唯一总 Agent 产品主闸；AgentOS 是单 Agent 认知内核；八大模块是技术能力；P0–P7 是唯一建设顺序。原五阶段仅作为历史基础设施演进记录，不构成当前优先级。请以 [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md) 和 [AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md) 为准.
 
 
 ---
 
 ## 2026-12-03 — 聚合体核心能力架构统一索引
 
-本文件涉及的产品/技术/验收内容统一服从 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的八大模块与分阶段路线：AI Team Orchestrator、AgentOS、Tool Hub、Workbench、Model & Runtime Gateway、Workflow Engine、Trust & Governance、Knowledge & Observability。AI Team Orchestrator 是当前产品主线；Agent Infrastructure 是由真实协作需求驱动的长期底层演进方向。
+本文件涉及的产品/技术/验收内容统一服从 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的八大模块与分阶段路线：Total Agent Orchestration、AgentOS、Tool Hub、Workbench、Model & Runtime Gateway、Workflow Engine、Trust & Governance、Knowledge & Observability。AI Team Orchestrator 是当前产品主线；Agent Infrastructure 是由真实协作需求驱动的长期底层演进方向。
 
 **状态纪律：** 核心架构属于目标规划，不代表相关功能已经实现或验收；各模块现状必须以 main 代码、测试、真实运行和 SHA/Actions 证据核实。安全治理从 P0 起横切所有模块。优先查历史验收、main 与现有 PR/分支，再补真实缺口；通过的改动及时合并，不重复造轮子，不改变 Workbench 14 项及既有硬约束分母。
 

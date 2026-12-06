@@ -2,18 +2,29 @@
 
 - 版本：2026-12-04
 - 状态：目标架构与推进路线；不是实现/测试/验收声明
-- 产品主线：AI Team Orchestrator 优先
+- 产品主线：Universal Agent Engine / Total Agent（唯一总 Agent 产品）
 - 从属文档：[AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md)、[TOOL-HUB-ROADMAP.md](./TOOL-HUB-ROADMAP.md)
+
+## Architecture taxonomy and authority (2026-12-07)
+
+This document is the canonical definition of the eight capability modules and their interfaces. It must not be confused with the other architecture views:
+
+- **Three product layers:** Universal Agent Engine / Total Agent; Scenario Agents; P7 Agent Developer Ecosystem / Agent Store.
+- **Eight capability modules:** the modules defined in §2 below. These describe responsibilities inside the platform; they are not eight product tiers.
+- **P0–P7:** the single build-priority sequence defined in AI-TEAM-ROADMAP.md. P0–P6 establish the reusable execution/governance engine; P7 opens the developer ecosystem. Scenario Agents are P1 workloads.
+- **Acceptance ledgers:** AG-01–AG-10, AgentOS UCK, UEAP, Workbench and Audit Core retain their own scopes and denominators; they are not roadmap phases.
+
+Authority: GLOBAL-PRODUCT-ARCHITECTURE.md owns user-confirmed product decisions and product-layer boundaries; this document owns the eight capability-module boundaries; AI-TEAM-ROADMAP.md owns the sole P0–P7 priority sequence; ARCHITECTURE-VERIFIED-GAP-REGISTER.md owns the architecture-to-code crosswalk; ACCEPTANCE.md owns acceptance evidence/status. AGENTOS-COGNITIVE-ARCHITECTURE.md owns the single-Agent cognitive kernel; AGENTOS-AUDIT-GOVERNANCE.md owns the AG-01–AG-10 governance/audit design; AGENT-CONTINUITY-AND-HANDOFF.md is a continuity/navigation summary, not a separate normative authority; DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md owns engineering execution handoff. Other documents summarize and link to these sources; they must not redefine them. Historical snapshots remain historical where superseded.
 
 ## 1. 产品定义
 
-**聚合体 AI Team：让用户拥有的多个 AI，第一次像一个团队一样工作。**
+**聚合体是全球化、本地优先、BYOA 的 Universal Agent Engine / Total Agent 产品。** 用户连接自己拥有或获授权使用的多品牌 AI 账户和 API Key，由唯一 Total Agent 统筹模型、Scenario Agents、工具、项目与工作流，完成可验证的复杂任务。AgentOS 是每个 Agent 的认知内核，不是总编排器。
 
 聚合体不是模型列表、聊天窗口集合或单一 Agent，而是把用户合法连接的模型、Agent、Runtime 与工具组织成可规划、可分工、可交接、可互审、可恢复、可验收、可交付的团队工作系统。
 
 ## 2. 八大核心能力模块
 
-### 1) AI Team Orchestrator｜AI 团队指挥中心
+### 1) Total Agent Orchestration｜总 Agent 统筹与调度
 理解用户目标和验收标准；拆解任务、分配角色、管理依赖与并行；选择合适模型/Agent/Runtime；组织上下文共享、结构化交接、互审、冲突协调、取消、恢复和最终交付。必须具备停止条件、预算与权限边界，不能无限循环或无界重试。
 
 ### 2) AgentOS｜智能体认知内核
@@ -62,13 +73,13 @@ Trust & Governance 与 Knowledge & Observability 横切所有环节。任何模�
 | 优先级 | 阶段 | 目标 | 验收重点 |
 |---|---|---|---|
 | P0 | 既有底座收尾 | AgentOS、Gateway/Router、Worker Runtime、Workbench 14 项和既有承诺 | 历史验收、SHA、Actions、Preview、真实运行逐项核实 |
-| P1 | AI Team Orchestrator | 任务拆解、角色分工、依赖、交接、互审、停止与交付 | 两个不同模型/Agent/Runtime 的真实端到端协作 |
+| P1 | Total Agent orchestration | 任务拆解、角色分工、依赖、交接、互审、停止与交付 | 两个不同模型/Agent/Runtime 的真实端到端协作 |
 | P2 | Model & Runtime Gateway | 合法连接、能力发现、统一调用、路由与故障处理 | 官方授权矩阵、真实调用、限流/超时/撤权测试 |
 | P3 | Tool Hub | 目录、工具生命周期和受控调用 | H0 现状盘点后逐步实现 H1-H3 |
 | P4 | Workflow Engine | 可恢复、可取消、可审计的任务自动化 | 检查点、幂等、失败恢复、停止条件 |
 | P5 | Trust & Governance | 全链路安全与审批治理 | 越权负向测试、凭据安全、审批、审计与撤权 |
 | P6 | Knowledge & Observability | 团队记忆、轨迹、质量、成本和交付追踪 | 来源/权限隔离、纠错、成本与质量证据 |
-| P7 | 开放基础设施与生态 | Manifest、Capability、Registry、联邦与生态 | 由真实互操作需求驱动，不预先承诺规模 |
+| P7 | Agent Developer Ecosystem / Agent Store | 第一方与第三方共用 Manifest/Capability 契约、互操作、SDK/authoring、隔离验证、来源证明/签名、Registry/discovery、发布与初始非商业开发者分发；商业卖家入驻、抽成/分账与创作者提现后置并单独验收 | 至少两个独立 Agent 实现互操作；供应链、签名、授权运行、生命周期和撤销门禁通过；首发不含付费市场或分账 |
 
 安全治理不是等到 P5 才开始；默认拒绝、最小权限、密钥保护、审计、停止条件和反重复执行从 P0 起就是每项功能的强制门槛。Tool Hub 的 H0 是当前可立即执行的盘点任务，不代表 P3 已实现。
 
@@ -203,7 +214,7 @@ P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 
 | 模块 | UEAP 接入职责 |
 |---|---|
-| AI Team Orchestrator | 真正控制规划拆分、Agent 分配、依赖/并发、交接、预算、审批等待、取消/恢复和停止条件 |
+| Total Agent orchestration | 真正控制规划拆分、Agent 分配、依赖/并发、交接、预算、审批等待、取消/恢复和停止条件 |
 | AgentOS | 将各入口请求规范化为 Task Envelope，提供认知上下文、记忆引用和计划/决策事件 |
 | Tool Hub | 工具发现/连接/调用携带 task、actor、correlation 与 authorization context，返回调用证据 |
 | Workbench | 代码 Agent 首个试点；关联 Manifest、分支、Diff、checkpoint、测试、Preview、PR、merge/deploy |
@@ -225,7 +236,7 @@ P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 
 ### 15.1 与既有权威账本的关系
 
-- 本文件第 5 节仍是唯一产品阶段路线：P0 既有底座收尾；P1 AI Team Orchestrator；P2–P7 为后续模块建设。
+- 本文件不再定义产品路线。P0–P7 唯一建设顺序由 AI-TEAM-ROADMAP.md 维护；本节仅保留 2026-12-04 的历史证据快照。
 - `ACCEPTANCE.md` 继续分别维护 AgentOS UCK/五层能力、Workbench 自动验收与 WORKBENCH-01～17、TASK-LINEAGE/TASK-WORKFLOW 等独立分母。
 - `WORKBENCH-HARD-CONSTRAINT-AUDIT.md` 继续维护十项工作台硬约束，不因本节改变分母或历史状态。
 - `AGENTOS-AUDIT-GOVERNANCE.md` 维护 Audit Core、十个审计模块、十二个质量审计领域及认知整改核销状态；架构文档不作为代码实现证据。
@@ -242,13 +253,13 @@ P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 | P0-X5 审计与证据链 | P0 Audit Core / Knowledge & Observability / UEAP | 部分完成 | 已有 `AGENTOS-AUDIT-GOVERNANCE.md` 统一架构；main 已有 task/actor 历史和 Delivery Evidence 等分散基础；PR #403 增加 Agent 模型调用事件主体归属修复。 | Audit Event Schema 的统一写入、审计先写后执行、审批绑定、跨模块 correlation 查询、完整 Evidence Ledger 和审计存储故障 fail-closed 尚未证明完整实现。 |
 | P0-X6 失败恢复与防死循环 | P0 / Workflow Engine / AgentOS UCK / 硬约束 6、9 | 部分完成 | 已有模型请求级 timeout/fallback、有界循环、任务取消、checkpoint/rollback 和 Actions job timeout。 | 全任务 deadline、取消传播到模型/工具/GitHub/Preview、失败统一终态与回滚、Issue Agent 429 回队列仍未闭环。 |
 | P0-X7 分层测试与证据复用 | P0 全部模块 / ACCEPTANCE / 硬约束 4、10 | 部分完成 | main 有 Node、契约、Playwright、Preview、真实 Runtime 等分层测试；PR #420/#421/#422 的当前 SHA 验证记录可复核；test-project 已有成功证据缓存与协调测试。 | 安装冻结期间浏览器/真实 Worker 验证明确受阻；每个 PR 当前 SHA 的适用测试仍须核对；不得把 skipped、旧 SHA 或缓存命中误作完整 E2E。 |
-| P0-X8 核心产品闭环 | P1 AI Team Orchestrator（不是 P0 新阶段） | P1 规划已定义；实现未核销 | CORE 第 14 节已有双模型只读 Planner→Executor→Reviewer 首个切片设计；现有单 Agent/工具循环可复用。 | 尚无两个不同模型/Agent/Runtime 的真实端到端团队协作证据。此项保留为 P1 产品闭环目标，不得倒置 P0–P7 优先级。 |
+| P0-X8 核心产品闭环 | P1 Total Agent orchestration（不是 P0 新阶段） | P1 规划已定义；实现未核销 | CORE 第 14 节已有双模型只读 Planner→Executor→Reviewer 首个切片设计；现有单 Agent/工具循环可复用。 | 尚无两个不同模型/Agent/Runtime 的真实端到端团队协作证据。此项保留为 P1 产品闭环目标，不得倒置 P0–P7 优先级。 |
 
 ### 15.3 当前 P0 判定与下一步
 
 1. **P0 仍未整体收尾。** 八个横切维度目前没有任何一项可仅凭现有文档和局部证据整体核销；其中 X1、X2、X3、X4、X5、X6、X7 均为部分完成。
 2. **P0 的实际分母不变。** Workbench 十项硬约束、Workbench 14/17 项验收、AgentOS UCK 和 Audit Core 各自保持独立分母与历史记录；不得将它们相加成一个新百分比。
-3. **P1 不冒充 P0。** X8 是 P1 AI Team Orchestrator 的最终产品闭环目标；可以做只读准备和能力盘点，但不能以它替代 P0 底座收尾。
+3. **P1 不冒充 P0。** X8 是 P1 Total Agent orchestration 的最终产品闭环目标；可以做只读准备和能力盘点，但不能以它替代 P0 底座收尾。
 4. **下一步先核销有代码落点的真实阻塞：** 继续复核剩余 Actions 入口的触发/去重矩阵（PR #425 已移除 apply-v105 直接写 main 旁路，但合并后的首次 workflow_dispatch/Relay 实际运行仍待验证）；检查依赖适配层与离线测试边界；对 UEAP 入口逐个做 task/actor/correlation 覆盖盘点；优先审查任务级 scope、秘密隔离、全任务 deadline 与证据缺失 fail-closed。
 5. 每项继续遵守历史验收 → main → 相关 PR/分支 → 最小缺口 → 当前 SHA 测试 → 真实运行 → 合并 → main 复验 → 权威文档回写。全局安装冻结未解除前，安装依赖型验证统一标记 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`；不触发生产部署。
 
@@ -294,3 +305,156 @@ P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 - 环境阻塞、依赖冻结、外部服务不可用、workflow 解析失败、代码测试失败必须分开记录。不得将 BLOCKED/SKIPPED/NOT RUN 伪装成 PASS，也不得将某个层级的阻塞扩大成全项目停工。
 
 **对 GPT 对话的交接要求：** 新对话开始项目工作时，先读取 PROJECT-MEMORY.md 与 DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md，再核对当前 main、相关 PR、最近完整 SHA 和真实 Actions 证据；不得只依赖旧对话摘要或历史快照。执行中持续维护这两份权威文件及本文件所属专题文档中的状态。
+
+
+## 2026-12-06 — 历史核销成果与最终架构集成缺口台账
+
+新增权威交叉映射：[ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md)。该台账将历史已合并/已核销成果映射到 P0–P7，区分 VERIFIED_REUSABLE、IMPLEMENTED_NOT_INTEGRATED、GAP_NOT_VERIFIED，并记录首批 G0/G1/G2 集成缺口。它不重置 Workbench 十项硬约束、Workbench 14/17 项、AgentOS UCK、Audit Core 十模块/十二质量领域的独立分母，也不把局部 PASS 扩大成整层完成。
+
+当前架构判断：优先复用 PR #377 认知上下文、PR #389 Feishu 身份映射、PR #385 Capability/Dify 门禁、Workbench Manifest/task lineage、现有模型池与 Actions/Preview 证据链；真正的跨模块缺口集中在统一 Execution Context/UEAP 贯穿、Policy Decision/resource scope、Audit Core 事件写入与 Evidence Ledger、任务状态机、Model/Runtime Adapter、Tool Hub 生命周期、双 Agent 真实协作和统一观测查询。详细证据边界与整改门槛以台账为准。
+
+
+## 16. 产品核心能力纠偏：用户自有多品牌 AI 账户与协作
+
+聚合体的核心产品不是“把多个模型 API 放进一个聊天框”，而是：**用户将自己有权使用的不同品牌 AI 平台账户/运行时接入聚合体，由聚合体在用户授权边界内组织它们成为可协作的 AI 团队。** 用户账户资源、Provider、模型、Agent、Runtime 是不同对象，不得混称为“模型列表”。
+
+### 16.1 统一对象与边界
+- Provider：品牌/服务提供方；ProviderAccount：某个聚合体用户绑定的该 Provider 账户；AuthGrant：该账户授予聚合体的特定授权；CredentialRef：凭据保管系统中的非秘密引用；Model：账户授权范围内可调用的模型；Agent：承担角色与任务的执行主体；Runtime：模型或 Agent 实际运行环境。
+- 一个用户可绑定多个品牌、同品牌多个账户；账户归属必须绑定已认证的聚合体 user/tenant，不能由请求体 user_id/account_id 指定或覆盖。
+- Agent 调用必须显式选择一个当前有效且属于当前用户/租户的 ProviderAccount/AuthGrant，并校验模型能力、授权 scope、账户状态、额度/预算与策略；不得因某账户失败而静默借用其他用户或未授权账户。
+- 凭据只存受控 Secret/Credential Store；数据库、UEAP、审计和日志仅保存随机/稳定引用、授权元数据和脱敏摘要，不保存 Token、API Key、密码、Cookie、浏览器会话或私钥。凭据必须强制加密；加密密钥缺失、密文损坏或密钥版本未知时 fail-closed，禁止任何明文 fallback。现有 Feishu fsUSeal() 在 FEISHU_TOKEN_KEY 缺失时会回退明文，不得直接复用作 AI 凭据存储。
+
+### 16.2 官方授权模式矩阵
+分别适配并逐 Provider 记录官方支持状态：OAuth/授权 API、官方 API Key、官方 CLI/订阅认证、本地用户自托管 Runtime。网页订阅权益不自动授予第三方 API 权限；只有供应商明确支持且条款允许的 OAuth/CLI 路径才可使用对应订阅权益。不得抓取或复用网页 Cookie/会话令牌，不绕过登录、验证码、订阅或访问控制。每个适配器需有授权范围、计费主体、额度查询能力、过期/刷新/撤销机制、服务条款链接与故障语义。
+
+### 16.3 多品牌 AI 团队协作
+Orchestrator 可按任务角色分派不同 ProviderAccount 上的模型/Agent，例如规划、执行、审查；角色不绑定固定品牌。每次 handoff 保留 task/correlation/agent_run 关联、输入输出摘要、账户引用、模型标识、授权决策、预算消耗和结果证据。共享上下文按用户/项目/任务授权裁剪；不得把某一账户的私有会话历史自动泄露给另一 Provider 或 Agent。
+
+### 16.4 本能力的独立验收边界
+必须覆盖账户绑定/解绑、多个账户选择、OAuth/API Key/CLI/Runtime 各自能力边界、过期/撤销、额度不足、Provider 不可用、账户跨用户串用、无授权调用、降级路由和审计归因。此能力映射到 P0 身份/Trust、P1 Orchestrator、P2 Model/Runtime Gateway、P5 Trust、P6 Audit；它不改变任何既有验收分母。
+
+
+## Meta AI brand coverage and Meta Model API authorization boundary (2026-12-06)
+
+Meta AI is included in the supported-brand inventory, with two distinct products/paths:
+
+1. **Consumer Meta AI:** users access meta.ai and Meta apps with an existing Meta Account. Public official materials do not document a third-party OAuth grant for an external AgentOS to consume a user's Meta AI entitlement, saved history, or app session. Do not equate Facebook Login with Meta AI model authorization; do not collect passwords, scrape cookies, or reuse browser sessions.
+2. **Meta Model API:** Meta separately offers a developer API for designated Meta models (including Muse Spark). It uses a Meta/Managed Account plus billing and API key; it is not the consumer Meta AI login/subscription.
+3. **Terms gate:** Meta Model API Terms restrict key sharing and prohibit providing the Services/keys through a model aggregator, API gateway, proxy or similar service unless Meta expressly authorizes it in writing. Thus 聚合体 must not accept Meta Model API keys into the shared ProviderAccount/Gateway until written Meta authorization explicitly covers aggregator/gateway use.
+4. Meta's AUP restricts automated agents that evade oversight or safeguards; any future approved integration must retain user authorization and human oversight.
+
+**Current gap/status:** consumer Meta AI account connection and model access are not implemented; Meta Model API is officially documented but gated on written aggregator authorization. No Meta key/session is accepted by the current Gateway.
+
+Official sources:
+- https://ai.meta.com/meta-ai/assistant/
+- https://dev.meta.ai/help
+- https://dev.meta.ai/help/accounts-and-login/sign-up
+- https://dev.meta.ai/legal/terms-of-service
+- https://dev.meta.ai/legal/acceptable-use-policy
+
+
+## Provider / Runtime 多品牌接入扩展（2026-12-06）
+
+Model Gateway 的扩展单位是 Provider API surface，而不是简单的品牌字符串。每个 surface 必须声明官方认证方式、账户/租户主体、credential 类型、endpoint/region、模型目录、能力协议、额度计费、refresh/revoke、条款限制和 runtime placement。Provider 的消费者 App、开发者 API、订阅计划 Key、Workload Identity 与本地 CLI/session 需要独立建模。
+
+统一官方接入矩阵见 PR #721 的 `PROVIDER-AUTH-CAPABILITY-MATRIX.md`。当前十个 API-Key adapter entry 不等于十个模型所有者品牌或十个真实账户验收结果；Cerebras 是推理平台，且其新 adapter 尚待真实账户调用验收。下一批候选及授权边界按该矩阵管理；不得因 OpenAI-compatible 请求格式而跳过 Provider-specific adapter、条款核验或真实调用验收。
+
+云端 AgentOS 可以编排用户授权的远程 API 调用和本地 Runtime task bridge，但 Local Runtime 专属令牌必须留在用户控制环境；Meta 聚合器授权、OpenAI SIWC Plan Usage 和其他供应商特殊条款均由服务端策略强制执行。
+
+
+### Google model ingress boundary — 2026-12-06
+
+Google's three relevant surfaces must remain separate:
+- Gemini Developer API: user-owned AI Studio API Key; existing cloud ProviderAccount adapter.
+- Gemini CLI Google-account login: authenticates to Gemini Code Assist (including eligible Google AI Pro/Ultra plans). Google's official Gemini CLI terms prohibit third-party tools/services from directly accessing the backend using CLI OAuth. 聚合体 must not collect or reuse these tokens.
+- Vertex AI GenAI API: separate Google Cloud API. User ADC credentials stay in user-controlled Local Runtime; Cloud project/IAM/region/billing apply. A service account or workload identity is a distinct cloud principal, not the user's consumer Google AI subscription.
+
+PR #721 code/test SHA `01ad177d764376d009bce61f8fe8329e9519a59a` adds pre-persistence denials for Gemini CLI OAuth and cloud-stored user ADC; PACC-G0-056/057 pass in Run [47576252627](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47576252627). This is a negative-guard acceptance only; it is not a real Google account or Vertex model-call integration.
+
+
+### Cerebras Gateway capability boundary — 2026-12-06
+
+Cerebras is the tenth API-Key adapter but an inference platform, not a model-owning brand. The official adapter uses owner-scoped encrypted API Key, Bearer auth, model discovery and chat completions with `max_completion_tokens`. Current Gateway exposes text chat only; native function calling, streaming and multimodal inputs remain unsupported in this adapter. Exact code/test SHA `d8113260b183fe43573f3938761bff5620e5b7d0`, Run [47577424628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47577424628): L1 915/915 PASS, L3 PASS, L2 NOT REQUIRED, L4 SKIPPED. No live Cerebras account/model call is claimed.
+
+
+### Z.ai / GLM Developer API — next direct model-brand candidate (2026-12-06)
+
+Z.ai's official Terms of Use (last updated 2026-04-14) and Additional Terms for API Services expressly permit developers to integrate the API into customer applications/downstream systems for End Users. This is a promising direct model-brand API route, separate from consumer Z.ai chat login and the GLM Coding Plan.
+
+However, the API Terms require the application developer to establish End User agreements and provide user management, monitoring/warnings/emergency response, accurate model disclosures and content safeguards. API keys must remain secret and server-side; model outputs must not be used to train/optimize competing models; high-risk decision-making is prohibited. GLM Coding Plan keys/endpoints are separate from Standard API Keys and restricted to coding scenarios.
+
+The official Standard API Quick Start documents `https://api.z.ai/api/paas/v4/chat/completions` with Bearer authentication. The published OpenAPI currently does not document a `GET /models` operation, while the existing ProviderAccount verifier expects model discovery. Therefore Z.ai remains disabled and unimplemented: the Additional API Terms also prohibit any use for decision-making activities, which may conflict with AgentOS planning, orchestration, tool selection and reviewer verdicts. Obtain written clarification covering those exact agentic uses before considering it for AI Team. Separately, design a transparent verification strategy because no official GET /models operation is published and a chat probe may incur charges. Full source and status are in PR #721's `PROVIDER-AUTH-CAPABILITY-MATRIX.md`.
+
+
+### Z.ai AgentOS terms correction — 2026-12-06
+
+The official Additional Terms for API Services include a broad prohibition on **any employment of Z.ai for decision-making activities**, in addition to the separately enumerated high-risk decision restrictions. This is a material fit issue for 聚合体: AgentOS may use a model to plan tasks, select tools, orchestrate executors, review outputs or recommend next actions. The terms do not define the phrase narrowly, and the general downstream-app integration grant does not clearly override this restriction.
+
+**Architecture disposition:** Z.ai/GLM remains disabled and unimplemented in the shared ProviderAccount/Gateway and AI Team until Z.ai provides written clarification or express authorization covering these specific agentic uses. Do not treat the downstream integration grant alone as sufficient. Also retain the no-GET-/models gap: any future model verification probe may incur usage charges and must be clearly disclosed with explicit user confirmation.
+
+Official source: https://chat.z.ai/legal-agreement/terms-of-service (Terms last updated 2026-04-14; Additional Terms for API Services, §1(f)(iv)); OpenAPI: https://docs.z.ai/openapi.json.
+
+
+### Additional hosted BYOK terms findings — 2026-12-06
+
+The PR #721 official capability matrix now records a terms review of four additional API providers:
+
+- **Perplexity Sonar/Agent API:** its API Terms grant use inside Customer Applications for End Users, but the licence is non-sublicensable/non-transferable; Authorized User accounts cannot be made accessible to third parties and API keys are Perplexity Confidential Information. A hosted BYOK Gateway that stores and uses each end user's key needs written confirmation.
+- **Together AI:** ToS updated 2026-05-19 prohibit using the Service to develop a competitive product and prohibit transferring/reselling/licensing the Service or offering it standalone; API keys are personal/non-transferable. A multi-provider AgentOS/Gateway needs express written permission.
+- **Fireworks AI:** published terms limit use to personal/internal business purposes, make API keys personal/non-transferable and restrict service transfer/sublicensing/resale. Hosted multi-tenant BYOK requires applicable enterprise terms or written permission.
+- **Moonshot/Kimi OpenPlatform:** terms positively grant API integration into Customer Applications and offering to End Users, but also prohibit potentially competitive applications and API-key transfer to/from/with third parties. Kimi API, Kimi Code and Kimi Membership are separate products; API region and key must match. Hosted BYOK custody/AgentOS use requires written clarification.
+
+**Disposition:** these are documented API candidates, not enabled integrations. Do not infer permission for a third-party operated multi-tenant Gateway from OpenAI-compatible endpoints or API-key availability. The exact source URLs and clause details are in PR #721 `PROVIDER-AUTH-CAPABILITY-MATRIX.md`.
+
+
+### Z.ai additional third-party-system restriction — 2026-12-06
+
+A full read of Z.ai's official Terms (last updated 2026-04-14) shows an additional restriction: Additional API Terms §1(f)(x) prohibit access to or use of Z.ai services through unauthorized third-party software, plugins, add-ons or systems, while §1(a) allows integration into the developer's own applications/downstream systems. The terms do not clearly settle whether a third-party-operated hosted AgentOS/Gateway is an authorized integration. §1(f)(iv) also prohibits any employment for decision-making activities.
+
+**Disposition:** keep Z.ai disabled until explicit written authorization covers the hosted third-party Gateway, each end user's own API key/account, and AgentOS planning, tool selection, orchestration and review. No Z.ai provider code, UI or model route is enabled.
+
+Source: https://chat.z.ai/legal-agreement/terms-of-service (Terms last updated 2026-04-14; Additional API Terms §1(a), §1(f)(iv), §1(f)(x), §1(f)(xii)).
+
+
+## 2026-12-06 — 架构节点与审计十项的统一核销索引
+
+本文件定义八大能力模块和 P0–P7 依赖路线；跨模块历史成果、真实缺口、AG-01～AG-10 映射、Provider/Local Runtime PR 定位及最低验收标准统一见 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md)。该台账不改变本文件的产品主线和阶段优先级，也不把审计项合并为架构阶段。安全/身份/任务/审计是 P0 前置契约并横切所有阶段；P2 Provider Gateway 与用户控制 Runtime 必须建立在可信账户和授权基础上，P1 跨品牌协作只能消费已授权的模型/Agent/Runtime。
+
+## 2026-12-06 — Global, local-first, BYOA architecture constraints (authoritative)
+
+[GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md) owns global product decisions, including local-first execution, dual BYOA modes, identity, localization and the payment/Credits rollout. This document owns only the eight capability-module boundaries. Do not copy vendor priority or payment activation rules here.
+
+The Billing & Entitlements capability implements the single two-phase decision in GLOBAL-PRODUCT-ARCHITECTURE.md §4: Phase 1 is Paddle USD card subscriptions only, with no Credits, top-ups, Alipay, or automatic recharge. Phase 2 adds Coinbase Payments USDT/USDC one-time top-ups targeted 2–3 weeks after first launch (subject to provider account, network, jurisdiction, and end-to-end acceptance), then the OpenRouter-style USD Credits ledger targeted 2–3 months after listing ($10 = 1,000 Credits) for Pro/plugins/templates, with Paddle Alipay one-time top-ups alongside Credits subject to approval and CNY/location rules. Both phases use the same user ID. No saved methods or automatic recharge are in scope. Credits never pay BYOA model-provider usage. These are target decisions, not implementation or acceptance evidence.
+
+Existing acceptance denominators remain unchanged.
+
+## 2026-12-06 — Three-layer platform mapping to the existing core modules
+
+The Universal Agent Engine, Scenario Agents and Agent Developer Ecosystem are product-layer views of the existing architecture, not additional modules or a new roadmap.
+
+- **Universal Agent Engine / Total Agent (one product):** the integrated Agent system comprising AgentOS cognition, the Total Agent's root orchestration, Model & Runtime Gateway, Tool Hub, Workflow Engine, Trust & Governance, and Knowledge & Observability. The Total Agent is the single root Agent and master gate that coordinates all Scenario Agents; it cannot bypass identity, grant, scope, task binding, approval or audit.
+- **Scenario Agents:** versioned first-party or third-party packages running on the existing engine. Their manifests declare purpose, schemas, capability requirements, requested scopes, risk, approvals, workflow composition, compatibility and evaluation evidence. They do not own provider credentials or self-authorize.
+- **Agent Developer Ecosystem:** P7 standards, SDK/authoring, validation, publisher provenance/signing, Registry/discovery, publication and distribution; later marketplace surfaces depend on independent interoperability and accepted P0–P6 governance.
+
+P0–P6 remain the execution and governance foundation; P7 is the open ecosystem layer. Scenario Agents are P1 workloads, and P5 governs their trust and permissions. Tool Hub is P3 tool supply/governance, not an Agent marketplace. This clarification does not add P8 or alter existing acceptance denominators.
+
+Commercial package entitlements must reuse Billing & Entitlements and remain separate from BYOA model-provider usage. Do not assume Paddle's subscription billing decision includes third-party seller onboarding or split payouts; those require a separate capability and jurisdiction gate. See ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12 for the authoritative detailed crosswalk.
+## P7 developer supply chain: GitHub source to governed Agent distribution (2026-12-07)
+
+P7 includes an upstream developer supply chain, not merely a catalogue. GitHub is the preferred first source integration for repository-based Agent development, while the platform must remain source-provider-neutral over time.
+
+The canonical flow is:
+
+`authorized source link → pinned commit/release import → isolated build/validation → dependency/license/security review → capability/permission review → immutable artifact + signed provenance → Registry publication → explicit user install/grants → governed runtime → update/revoke/takedown`
+
+Responsibilities are deliberately split:
+- GitHub provides source collaboration, review history, releases and CI evidence.
+- P7 provides Agent Manifest/Capability versioning, SDK/authoring, import contracts, package validation, provenance, signatures, Registry/discovery and distribution.
+- P0/P5 provide identity, provider-account/API-key grants, tenant/project/task/resource scope, approvals, default-deny and runtime enforcement.
+- P4 provides durable package validation/install/update/revocation workflows.
+- P6 provides source-to-artifact-to-run traceability, evidence retention, evaluation and operational visibility.
+- Billing & Entitlements may later support paid Agent packages, but creator onboarding, split payouts, refunds, tax, disputes and accounting require separate acceptance. The Paddle first-launch subscription direction is not evidence of marketplace payout support.
+
+GitHub Marketplace and the Agent Store are distinct: the former lists GitHub Apps/Actions under GitHub policy; the latter distributes portable Scenario Agents that run under 聚合体 governance. Neither listing nor CI success substitutes for package security review. Do not execute repository code during import or expose user/provider secrets to build jobs. A Manifest requests capabilities; it never grants them.
+
+The detailed lifecycle and acceptance criteria are maintained only in [ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12.8–§12.12](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md). This mapping does not assert implementation or acceptance and does not add P8.

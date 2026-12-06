@@ -1,7 +1,11 @@
 # AgentOS 统一认知内核（Unified Cognitive Kernel）
+
+> **Current architecture alignment (2026-12-07):** This document owns the single-Agent cognitive kernel only. It does not define the Total Agent/team orchestrator, the global product layers, or the current roadmap. The current product decision is in [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md), module boundaries in [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md), and the only priority sequence in [AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md). Historical 2026-12-03 code/status and P0–P5 route sections remain evidence only. AgentOS is the cognitive kernel of an individual Agent; Total Agent / P1 Orchestrator coordinates multiple Agents. Scenario Agents are bounded P1 workloads; P7 governs third-party authoring and distribution.
+
+
 ## Cloudflare Actions 权限：**已授权**
 
-> 本文第 2 节与第 10 节是 2026-12-03 当前状态权威快照；其余设计与阶段记录保留历史语境，旧入口状态不得覆盖当前快照。
+> 本文第 2 节与第 10 节是 2026-12-03 的历史代码/状态快照，不是当前架构或验收状态。当前产品定义以 GLOBAL-PRODUCT-ARCHITECTURE.md 为准；本文只拥有单个 Agent 的认知内核设计，当前代码状态必须重新核对 main 和精确 SHA。
 
 > # **仓库已授权 GitHub Actions 使用 Cloudflare API Token 与 Account ID Secrets，且 Cloudflare 构建权限已授权。** 凭据位于 GitHub → Settings → Secrets and variables → Actions，由指定工作流按步骤注入；Token 明文不得进入源码或日志。工作流位置、用途和作用范围统一见 [CLOUDFLARE-ACTIONS-AUTHORIZATION.md](./CLOUDFLARE-ACTIONS-AUTHORIZATION.md)。
 
@@ -308,11 +312,11 @@ PR #385 的首次完整测试在 `TOOL-POLICY-007` 失败，原因定位为测�
 
 ---
 
-## 2026-12-03 战略方向同步（补充，不覆盖历史验收记录）
+## Historical snapshot (2026-12-03; superseded by GLOBAL-PRODUCT-ARCHITECTURE.md and the P0–P7 roadmap)
 
 聚合体长期定位调整为 **Agent 世界的 Git + GitHub Protocol Layer**：让不同开发者、模型和 Runtime 的 Agent 能被描述、发现、授权、调用、协作与验证。执行原则是 **短期做标准、中期做协作、长期形成开放 Agent Network**，而不是先建 Agent 商店。
 
-五阶段路线与验收门槛以 [AGENT-INFRASTRUCTURE-ROADMAP.md](./AGENT-INFRASTRUCTURE-ROADMAP.md) 为统一规划来源：
+Historical five-stage reference (2026-12-03; superseded): the following sequence is retained only as a dated technical discussion. It is not an active product strategy, priority sequence or acceptance plan. The only current priority sequence is P0–P7 in [AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md); product decisions are owned by [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md):
 1. Agent Manifest 与 Capability Schema：统一身份、版本、能力、权限、输入输出和 Runtime 描述。
 2. Agent Registry：先做注册、版本与能力发现，不做 Marketplace。
 3. Agent-to-Agent：打通跨实现身份识别、授权、任务调用、生命周期、交接和结构化结果。
@@ -328,28 +332,36 @@ AgentOS 是单个 Agent 的认知内核，不是 Agent Network 本身。它为�
 
 ---
 
-## 2026-12-03 战略纠偏：AI Team 是主产品，Agent Infrastructure 是长期底座
+## Historical snapshot (2026-12-03; superseded by GLOBAL-PRODUCT-ARCHITECTURE.md 2026-12-06): prior AI Team / Agent Infrastructure terminology
+
+> The following dated text records an earlier framing only. Current product terminology is: Total Agent is the single product master gate; AgentOS is one Agent's cognitive kernel; the eight modules are technical capabilities; P0–P7 are build priorities. Do not use this historical snapshot to redefine current product layers or roadmap.
+
+## Historical snapshot (2026-12-03; superseded by the 2026-12-06 Total Agent decision)
+
+> This dated framing is retained as history only. AgentOS owns single-Agent cognition; Total Agent is the single root orchestration product; P0–P7 is the only build-priority sequence.
+
+## Historical snapshot (2026-12-03; superseded product hierarchy)
 
 本节明确覆盖本文件此前追加的“Agent Infrastructure 是产品主线/近期首要战略工作”表述；此前内容保留为历史讨论记录，不再作为当前执行优先级。
 
-**聚合体当前主产品是 AI Team Orchestrator：让用户合法连接自己拥有或获授权使用的多个 AI、Agent 与 Runtime，并让它们围绕同一任务完成规划、分工、上下文交接、协作、互审、验证和交付。** 不是先建设通用 Agent Registry、开放网络或 Marketplace。
+**聚合体当前主产品是 Total Agent Orchestration：让用户合法连接自己拥有或获授权使用的多个 AI、Agent 与 Runtime，并让它们围绕同一任务完成规划、分工、上下文交接、协作、互审、验证和交付。** 不是先建设通用 Agent Registry、开放网络或 Marketplace。
 
 主次关系：AI Team 是面向用户的价值与产品主线；AgentOS 是单个 Agent 的认知内核；Gateway/Router/Runtime 是接入与执行底座；Workbench 14 项是首个真实执行场景并独立验收；Agent Manifest、Capability、ACP/A2A 互操作、Registry、Scheduler 与 Agent Network 从真实协作需求中逐步沉淀，属于长期基础设施路线。
 
-当前路线：P0 收尾现有 AgentOS/Workbench 与既有承诺；P1 盘点现有连接器并验证官方 OAuth/API Key/本地 CLI 或 Runtime 接入；P2 做至少两个不同模型或 Agent/Runtime 的真实协作闭环；P3 补团队记忆、权限、审计、取消、恢复、成本和人工审批；P4 抽象 Manifest/Capability/互操作协议；P5 再评估 Registry、开放网络和 Marketplace。
+**Historical route snapshot (2026-12-03; superseded):** the P0–P5 sequence in this paragraph is retained as historical context only. The current and only roadmap is P0–P7 in [AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md); P7 includes third-party Agent publishing and the Agent Store final vision.
 
 连接边界：网页订阅（如 Plus/Pro）不自动等于第三方 API 权限。必须区分官方 OAuth、官方 API、CLI 订阅认证和本地 Runtime；逐供应商验证支持方式、计费、权限与条款。不得把浏览器 Cookie、网页会话或密码当通用 API。
 
-AgentOS 负责单个 Agent 的认知、记忆、规划与工具使用；跨 Agent 的任务分解、角色协调和交接由 AI Team Orchestrator 负责。
+AgentOS 负责单个 Agent 的认知、记忆、规划与工具使用；跨 Agent 的任务分解、角色协调和交接由 Total Agent 负责。
 
-统一主路线图：[AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md)。Agent Infrastructure 文档仅描述长期底层演进，不得反向覆盖 AI Team 主线。规划、实现、测试、真实运行、合并和生产部署状态继续分开记录；既有历史验收不因战略调整而被改写。
+当前产品决策与三层产品结构以 [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md) 为准；唯一建设优先级以 [AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md) 的 P0–P7 为准。旧 Agent Infrastructure 五阶段与 AI Team 主线表述仅为历史记录，不构成当前路线。规划、实现、测试、真实运行、合并和生产部署状态继续分开记录；既有历史验收不因战略调整而被改写。
 
 
 ---
 
 ## 2026-12-03 — 聚合体核心能力架构统一索引
 
-本文件涉及的产品/技术/验收内容统一服从 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的八大模块与分阶段路线：AI Team Orchestrator、AgentOS、Tool Hub、Workbench、Model & Runtime Gateway、Workflow Engine、Trust & Governance、Knowledge & Observability。AI Team Orchestrator 是当前产品主线；Agent Infrastructure 是由真实协作需求驱动的长期底层演进方向。
+本文件涉及的产品/技术/验收内容统一服从 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的八大模块与分阶段路线：Total Agent Orchestration、AgentOS、Tool Hub、Workbench、Model & Runtime Gateway、Workflow Engine、Trust & Governance、Knowledge & Observability。Total Agent Orchestration 是当前产品主线；Agent Infrastructure 是由真实协作需求驱动的长期底层演进方向。
 
 **状态纪律：** 核心架构属于目标规划，不代表相关功能已经实现或验收；各模块现状必须以 main 代码、测试、真实运行和 SHA/Actions 证据核实。安全治理从 P0 起横切所有模块。优先查历史验收、main 与现有 PR/分支，再补真实缺口；通过的改动及时合并，不重复造轮子，不改变 Workbench 14 项及既有硬约束分母。
 
@@ -432,3 +444,47 @@ Workbench 代码 Agent 是首个垂直试点：任务对话、项目/分支 Mani
 - 环境阻塞、依赖冻结、外部服务不可用、workflow 解析失败、代码测试失败必须分开记录。不得将 BLOCKED/SKIPPED/NOT RUN 伪装成 PASS，也不得将某个层级的阻塞扩大成全项目停工。
 
 **对 GPT 对话的交接要求：** 新对话开始项目工作时，先读取 PROJECT-MEMORY.md 与 DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md，再核对当前 main、相关 PR、最近完整 SHA 和真实 Actions 证据；不得只依赖旧对话摘要或历史快照。执行中持续维护这两份权威文件及本文件所属专题文档中的状态。
+
+
+## 2026-12-06 — UCK 历史成果复用与跨模块接入缺口
+
+跨最终架构的历史成果与缺口统一登记于 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md)。PR #377 的共享认知上下文属于 VERIFIED_REUSABLE 的已合并切片，不应重新实现；但它只覆盖已列明入口，不代表所有入口和 Agent 都已统一。后续重点是把统一 Execution Context/UEAP、task/correlation/agent_run 关联、可信授权上下文、预算/deadline/cancel 和 evidenceRefs 接入实际执行路径。AgentOS UCK 原有分母和每项历史证据保持不变；不得以架构台账代替 UCK 核销。
+
+
+## 2026-12-06 — 用户自有多品牌 AI 账户协作认知（产品主语纠偏）
+
+聚合体面向的核心用户路径是：用户登录/授权自己已有的不同品牌 AI 平台账户，将其绑定到聚合体；AgentOS 在用户授权、Provider 条款和账户额度边界内调度不同品牌模型/Agent/Runtime，形成可规划、执行、互审和交付的 AI 团队。**多模型 API 路由只是底层能力，不等于多品牌用户账户接入，更不等于 AI Team 协作。**
+
+统一对象：Provider（品牌/服务方）、ProviderAccount（用户在该平台的账户）、AuthGrant（授权范围及生命周期）、CredentialRef（凭据安全引用）、Model（账户可用模型）、Agent（角色化执行主体）、Runtime（执行环境）。用户可绑定多个 Provider 和同品牌多个账户；认证用户是账户归属唯一可信来源，禁止请求体字段选择其他 user/account。
+
+Orchestrator 应基于任务角色、模型能力、用户明确偏好、账户授权 scope、账户健康状态、额度/预算和策略决策选择 ProviderAccount；每次执行/交接记录 provider/account 引用、auth mode、model ID、agent role/run、policy decision、预算与脱敏结果。账户不可用时只可在同一用户已授权且策略允许的账户集合内有界回退，并明确记录切换；不得静默跨用户、跨租户、跨项目或使用未授权账户。
+
+授权适配按 Provider 区分官方 OAuth、官方 API Key、官方 CLI/订阅认证与用户自托管 Runtime。网页订阅不自动等于 API 权限；仅使用供应商正式支持且条款允许的路径。禁止抓取 Cookie、复用网页会话或绕过访问控制。跨 Provider handoff 只传递任务所需且经权限裁剪的上下文，不自动转发私有会话历史、秘密或不必要个人数据。
+
+本认知映射 P0 身份/授权、P1 Team Orchestrator、P2 Model/Runtime Gateway、P5 Trust、P6 Audit。它是产品能力定义与缺口映射，不代表代码已实现；必须按当前 SHA 对账户生命周期、跨用户隔离、真实授权、额度路由、协作 handoff 和审计进行独立核销，且不改变 AgentOS UCK、Workbench 或 Audit Core 原有验收分母。
+
+
+凭据安全补充：现有 Feishu OAuth 是外部协作平台授权，其 fsUSeal() 在 FEISHU_TOKEN_KEY 缺失时会把记录退回明文 JSON；不得将其直接复用于 AI Provider 凭据。AI Provider Credential Store 必须强制加密、密钥版本化并支持轮换；缺密钥、密文损坏或未知密钥版本时 fail-closed，绝无明文 fallback。
+
+## 2026-12-06 — AgentOS 在最终架构与审计链中的位置
+
+AgentOS 是单个 Agent 的认知内核，不承担 Total Agent 的跨 Agent 团队级任务分工，也不替代 Model/Runtime Gateway、Trust Policy 或 Audit Core。其 P0/P1/P6 接入缺口、已有 ContextBuilder/记忆能力复用证据，以及 AG-01/02/03/08/10 的代码入口和验收要求，统一见 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md)。任何新增记忆、模型调用、工具动作和跨 Agent handoff 必须使用可信 Actor/Project/Task/Correlation 上下文；文档接入不代表 UEAP/Audit Event Core 已在所有入口实现。
+
+
+---
+
+## 2026-12-06 — AgentOS cognition within the Universal Agent Engine
+
+AgentOS remains the single-Agent cognitive kernel: perception/understanding, context selection, memory, planning, action selection, reflection and result formation. It is not by itself the entire multi-Agent platform and does not own unrestricted authority.
+
+The P1 Total Agent / Total Agent Orchestration coordinates multiple AgentOS instances and Scenario Agents. It decomposes user goals, selects suitable Agents, assigns bounded tasks, manages handoffs, reconciles results, handles failures and produces a verified delivery. P2 supplies authorized model/runtime capabilities; P3 supplies governed tools; P4 supplies durable workflow execution; P5 authorizes and constrains all actions; P6 provides scoped knowledge and evidence. P7 defines the contracts through which independently developed Agents can be described, validated, discovered and published.
+
+A Scenario Agent is a versioned workload/package, not a new cognitive kernel. Its Manifest declares domain purpose, schemas, model/tool/runtime capability requirements, requested permission scopes, risk, human approval points, workflow composition, localization/jurisdiction constraints and evaluation evidence. The platform must resolve each requested capability against the current user, account/grant, task/project and policy context. A package cannot self-authorize, widen a grant, bypass task binding or access another tenant.
+
+Third-party Agents are untrusted executables or instructions until provenance, signature, compatibility, policy and runtime isolation checks pass. Trust status, paid placement and user ratings are separate signals; none substitutes for authorization or security review. The Total Agent is a policy-enforcing control point, not a superuser.
+
+P7 Agent Builder/Registry/Marketplace surfaces remain part of the final roadmap, sequenced after the P0–P6 runtime and governance foundations are accepted. This clarification supersedes earlier historical wording in this document that said Marketplace was not part of the product direction; historical records remain intact, but must not be used to remove P7 from the final vision.
+
+## 2026-12-06 — Local Total Agent and provider-secret boundary
+
+The AgentOS target is now explicitly a **local-first Total Agent**. Its default cognition, planning, memory, project context, tool orchestration, and task execution run in the user's local runtime. A cloud service may provide bounded optional coordination, identity, entitlement synchronization, and updates, but must not become the mandatory execution brain or default repository for user prompts, project files, memories, or provider credentials. Provider OAuth credentials and API keys are managed through a local secure vault by default. Official account authorization and user-supplied API keys are parallel Model Gateway adapters. See [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md). This is a target constraint; current runtime coverage must be measured and accepted separately.
