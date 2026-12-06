@@ -601,6 +601,7 @@ jobs:
           playwright: ${{ github.event_name == 'pull_request' }}
 
       - name: Create masked output-scan canary
+        if: always()
         shell: bash
         run: |
           set -euo pipefail
