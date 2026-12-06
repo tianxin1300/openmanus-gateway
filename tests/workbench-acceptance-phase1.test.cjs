@@ -16,7 +16,7 @@ function sliceSource(start, end) {
 function evaluate(source, expose, globals = {}) {
   const taskId = value => { const id = String(value || "").trim(); return /^[A-Za-z0-9][A-Za-z0-9._:-]{7,119}$/.test(id) ? id : ""; };
   const sandbox = {
-    codeTaskId: taskId, codeTaskMatches: (stored, supplied) => !String(stored || "").trim() || (!!taskId(stored) && taskId(stored) === taskId(supplied)), codeNewTaskId: () => "task-12345678-1234-4123-8123-123456789abc", codeTaskRecord: async () => null,
+    codeTaskId: taskId, codeTaskMatches: (stored, supplied) => !String(stored || "").trim() || (!!taskId(stored) && taskId(stored) === taskId(supplied)), codeTaskManifestNormalize: value => value && typeof value === 'object' && String(value.objective || '').trim() && Array.isArray(value.allowed_paths) && value.allowed_paths.length && Array.isArray(value.expected_outputs) && value.expected_outputs.length && Array.isArray(value.exit_checks) && value.exit_checks.length ? value : null, codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target), codeNewTaskId: () => "task-12345678-1234-4123-8123-123456789abc", codeTaskRecord: async () => null,
     codeRunnerLockCall: async () => ({ ok: true }),
     ...globals, codeOwnerGuard: globals.codeOwnerGuard || (() => ""), codeDeleteConfirmation: globals.codeDeleteConfirmation || (() => true), codeMergeConfirmation: globals.codeMergeConfirmation || (() => true), codeRollbackConfirmation: globals.codeRollbackConfirmation || (() => true), URL, Date, Math, JSON, Set, Map, Promise, AbortController,
     AbortSignal, console, crypto: require('node:crypto').webcrypto,
@@ -285,7 +285,8 @@ const wb2RejectSource=sliceSource('async function codeWorkbenchBranchRejectFileU
 const wb2RejectHarness=(overrides={})=>{
   const state={reads:[],writes:[],audits:[],deleted:[]};
   const fn=evaluate(wb2RejectSource,'codeWorkbenchBranchRejectFileUnlocked',{
-    codeRepoOk:()=>true,codePathOk,codePushGuard:()=>'',codeWorkbenchBranchCurrent:async()=>({ok:true,active:true,branch:'code/review',baseCommit:'base-sha'}),
+    codeRepoOk:()=>true,codePathOk,codePushGuard:()=>'',codeWorkbenchBranchCurrent:async()=>({ok:true,active:true,branch:'code/review',task_id:'task-wb2-review-12345678',baseCommit:'base-sha'}),
+    codeTaskLoad:async()=>({owner_user:'owner',repo:'owner/repo',task_id:'task-wb2-review-12345678',task_manifest:{version:1,objective:'exercise review path restoration',base_ref:'main',allowed_paths:['src/a.js','src/api/router.js','frontend/studio.js','docs/guide.md','tests/a.test.cjs','src/new-name.js','src/old-name.js','src/new/router.js','src/old/router.js','frontend/new.js','frontend/old.js','docs/new.md','docs/old.md','src/new-file.js','assets/new/icon.svg','tests/new.fixture.json','one/config.json','two/config.json','public/assets/app.css','package.json'],expected_outputs:['restore requested files'],exit_checks:['all paths are manifest-scoped']}}),
     codeWorkbenchBranchKey:()=> 'wb2-review-key',
     codeGetFile:async(_env,_repo,filePath,ref)=>{state.reads.push({filePath,ref});return {ok:true,exists:true,text:ref==='base-sha'?'base-content':'edited-content',sha:'blob-'+filePath};},
     codeUpdateFile:async(_env,_repo,filePath)=>{state.writes.push(filePath);return{ok:true};},
