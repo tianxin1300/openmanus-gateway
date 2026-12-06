@@ -16,7 +16,7 @@ The platform sells the orchestration/workbench product and its subscription enti
 ## 2. Non-negotiable architecture decisions
 
 1. **Global from day one.** Design for international users, time zones, locales, regional availability, privacy obligations, and accessible onboarding.
-2. **USD-first commerce.** USD is the initial commercial reference currency. Price points, billing periods, trials, plans, and one-time purchases are configuration, not architectural constants.
+2. **USD-first global commerce.** USD is the default public reference currency for the website, product introduction, pricing, and checkout presentation. Do not display CNY/RMB as the default or integrate WeChat Pay. Price points, billing periods, trials, plans, and one-time purchases remain configuration, not architectural constants.
 3. **BYOA with parallel connection modes.** Support (a) official provider account authorization where the provider offers a supported OAuth/account flow and (b) user-supplied provider API keys. Neither mode replaces the other. Provider terms and supported scopes must be respected.
 4. **Local-first Total Agent.** The primary orchestrator, project context, user-controlled secrets, and default task execution live on the user's device/runtime. Cloud execution is opt-in and separately authorized.
 5. **Serverless-first, not serverless-only.** Cloud services may provide identity, billing, entitlement synchronization, device/account coordination, updates, and minimal control-plane functions. Do not make a centralized application database the default home for user prompts, project files, agent memory, or provider credentials.
@@ -41,6 +41,8 @@ Create a provider-neutral **Billing & Entitlements** boundary before integrating
 - Stripe (web checkout and supported billing lifecycle).
 - Lemon Squeezy (merchant-of-record checkout and subscription lifecycle).
 - Apple App Store (in-app purchase and App Store server notification lifecycle).
+- Google Play (Play Billing purchase verification and Real-time Developer Notifications lifecycle).
+- Gumroad (creator-commerce checkout and supported payment/product event lifecycle).
 
 Do not hard-code any provider into product features. The core domain owns:
 - Product/plan and price catalog identifiers (configuration-driven).
@@ -53,9 +55,13 @@ Do not hard-code any provider into product features. The core domain owns:
 
 Each provider adapter translates its own checkout, webhook/notification, refund, subscription, and transaction semantics into the internal billing contract. Verify signatures/authenticity before processing; enforce idempotency, replay protection, ordering/reconciliation, and least-privilege credentials. Never trust a client-side "payment succeeded" callback as proof of purchase.
 
-App Store purchases must use Apple's supported transaction verification and server-notification mechanisms and follow applicable platform rules. Stripe and Lemon Squeezy have different merchant, tax, checkout, and subscription responsibilities; preserve those differences behind adapters rather than pretending their semantics are identical.
+App Store purchases must use Apple's supported transaction verification and server-notification mechanisms. Google Play purchases must use supported Play Billing verification and Real-time Developer Notifications. Stripe, Lemon Squeezy, and Gumroad have different merchant, tax, checkout, refund, and subscription responsibilities; preserve those differences behind adapters. Target both Apple App Store and Google Play distribution.
 
-**Not decided today:** exact price (for example $9.90 or $19), monthly/annual/lifetime packaging, free tier, trial, discounts, launch country, and the first payment vendor. These remain commercial configuration and launch decisions. The architecture must not depend on any of them.
+**Distribution and payment direction confirmed 2026-12-06:** target Apple App Store and Google Play distribution, with store-managed purchases/settlement subject to each store's developer and regional rules; also reserve direct web checkout adapters for Stripe, Lemon Squeezy, and Gumroad. Do not integrate WeChat Pay or make CNY/RMB the default public price currency.
+
+**Solo-developer constraint:** do not make company incorporation or a mainland-China filing an architectural prerequisite. Support eligible individual accounts where a provider allows them. Account eligibility, identity verification, tax forms, payout availability, and legal duties remain jurisdiction- and provider-dependent; never promise universal no-company/no-registration eligibility.
+
+**Not decided today:** exact price (for example $9.90 or $19), monthly/annual/lifetime packaging, free tier, trial, discounts, launch country, and the first payment vendor. These remain commercial configuration and launch decisions.
 
 Model-provider billing is separate from product billing. BYOA model charges remain between the user and their model provider unless a future, explicitly approved product decision changes that boundary.
 
@@ -81,7 +87,7 @@ Local-first does not mean "no cloud" and serverless does not mean "no persistent
 - **Provider Account Vault:** local secret storage and provider account lifecycle; never expose raw secrets to the UI or logs.
 - **Model & Runtime Gateway:** provider-neutral model capability/routing interface with OAuth and API-key adapters.
 - **Billing & Entitlements:** provider-neutral plans, checkout intents, verified transactions, subscription state, and entitlements.
-- **Payment Provider Adapters:** Stripe, Lemon Squeezy, and Apple App Store implementations behind the billing contract.
+- **Payment Provider Adapters:** Apple App Store, Google Play, Stripe, Lemon Squeezy, and Gumroad implementations behind the billing contract.
 - **Cloud Control Plane:** minimal identity, entitlement sync, update distribution, optional coordination, and abuse/security controls.
 - **Workbench / Project Workspace:** local project isolation, task manifests, checkpoints, verification, audit, and delivery.
 - **Localization:** English default (en), Simplified Chinese secondary (zh-CN), stable error codes, translated display strings.
@@ -94,7 +100,7 @@ These are new global architecture gates. They do not replace, renumber, or reduc
 
 - **GPA-01 — Product boundary:** product subscription billing is independent from BYOA model-provider billing.
 - **GPA-02 — Identity readiness:** Email, Google, and Apple sign-in fit one provider-neutral account and account-linking model.
-- **GPA-03 — Provider-neutral billing:** Stripe, Lemon Squeezy, and App Store can be added as adapters without rewriting entitlement consumers.
+- **GPA-03 — Provider-neutral billing:** Apple App Store, Google Play, Stripe, Lemon Squeezy, and Gumroad can be added as adapters without rewriting entitlement consumers.
 - **GPA-04 — Payment integrity:** verified provider events, signatures, idempotency, replay resistance, reconciliation, refunds/revocations, and lifecycle transitions are covered.
 - **GPA-05 — Local-first secrets:** provider keys and refresh credentials remain in user-controlled local secure storage by default; tests prove no accidental server/log persistence.
 - **GPA-06 — Local-first data:** project content, agent memory, and task state remain local by default; cloud sync requires explicit user choice and scoped consent.
@@ -123,5 +129,7 @@ Confirmed by the product owner on 2026-12-06:
 - Local-first Total Agent.
 - Serverless-first architecture with a minimal cloud control plane.
 - English-first product and documentation; Simplified Chinese second.
-- Reserve provider-neutral payment integration points for Stripe, Lemon Squeezy, and Apple App Store.
-- Defer exact prices, billing periods, lifetime packaging, and vendor selection.
+- Target Apple App Store and Google Play distribution, and reserve direct web payment adapters for Stripe, Lemon Squeezy, and Gumroad.
+- Use USD for public pricing; do not integrate WeChat Pay or default to CNY/RMB.
+- Do not require company incorporation or mainland-China filing as an architectural prerequisite; provider eligibility and local legal/tax duties remain jurisdiction-dependent.
+- Defer exact prices, billing periods, lifetime packaging, and first direct-payment vendor.
