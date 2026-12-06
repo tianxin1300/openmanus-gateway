@@ -2020,3 +2020,33 @@ test('FSP-058: server search and list results remain candidates until explicit u
   assert.match(worker.slice(worker.indexOf('function fsResourceUserSelected('), worker.indexOf('async function fsResourceGet')), /text\.indexOf\(token\)/);
   assert.match(worker.slice(worker.indexOf('function fsResourceUserSelected('), worker.indexOf('async function fsResourceGet')), /tokenAt \+ token\.length/);
 });
+
+
+test('TSP-066: branch-current task lookup propagates KV outage as 503 instead of missing-task denial', async () => {
+  const source = sourceBetween('async function codeWorkbenchBranchCurrent(', '\\nasync function codeWorkbenchBranchCreateUnlocked(');
+  let lookupOptions = null;
+  const sandbox = {
+    String, Object, Array,
+    codeVerifyRef: value => typeof value === 'string' && value.startsWith('code/') && !value.includes('..') ? value : null,
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '',
+    codeRepoOk: (_env, repo) => repo === 'owner/repo',
+    codeWorkbenchBranchKey: () => 'branch-record',
+    codeGhApi: async () => ({ ok: true, status: 200 }),
+    codeGitRefUrl: (_repo, ref) => ref,
+    codeTaskLoad: async (_env, _user, _repo, _taskId, options) => {
+      lookupOptions = options;
+      if (options && options.strictRead === true) throw new Error('simulated task KV outage');
+      return null;
+    },
+    codeTaskManifestNormalize: value => value || null,
+    codePreviewConfig: () => null
+  };
+  vm.runInNewContext(source + '\\nglobalThis.currentBranch = codeWorkbenchBranchCurrent;', sandbox);
+  const result = await sandbox.currentBranch({
+    KV: { get: async () => ({ branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234', baseCommit: 'a'.repeat(40), baseBranch: 'main' }) }
+  }, 'user-1', 'owner/repo');
+  assert.equal(lookupOptions.strictRead, true, 'branch resolver must request strict persisted-task reads');
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 503);
+  assert.match(result.msg, /读取持久化任务记录失败/);
+});
