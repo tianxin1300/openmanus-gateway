@@ -158,3 +158,19 @@ H0 main 源码初查尚未发现 Team Orchestrator、团队任务状态或结构
 - 环境阻塞、依赖冻结、外部服务不可用、workflow 解析失败、代码测试失败必须分开记录。不得将 BLOCKED/SKIPPED/NOT RUN 伪装成 PASS，也不得将某个层级的阻塞扩大成全项目停工。
 
 **对 GPT 对话的交接要求：** 新对话开始项目工作时，先读取 PROJECT-MEMORY.md 与 DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md，再核对当前 main、相关 PR、最近完整 SHA 和真实 Actions 证据；不得只依赖旧对话摘要或历史快照。执行中持续维护这两份权威文件及本文件所属专题文档中的状态。
+
+
+## 9. 2026-12-06 产品定位细化：用户自有 ProviderAccount
+
+第 1 节“用户连接自己合法拥有或获授权使用的 AI”具体落实为用户自有账户接入，而非仅由平台管理员在 Worker 环境变量中配置共享 API Key。产品统一对象为 Provider、ProviderAccount、AuthGrant、CredentialRef、Model、Agent、Runtime；同一用户可绑定多个品牌和同品牌多个账户，账户归属由聚合体服务端认证身份确定。
+
+每个 Provider 必须建立官方接入矩阵：OAuth/授权 API、官方 API Key、官方 CLI/订阅认证、本地 Runtime 是否支持；scope、计费主体、额度查询、刷新/过期/撤销、条款和故障语义。网页订阅不自动授予 API 权限；禁止 Cookie/网页会话/密码抓取与绕过访问控制。当前 Worker 环境级 Provider keys 和 Feishu OAuth 均不能冒充用户自有 AI 账户体系。
+
+AI Team 路由每次必须选择当前用户授权的 ProviderAccount/AuthGrant；账户切换、额度归属、失败回退、授权失效和调用成本必须可追溯。回退仅允许在同一授权主体、策略许可的账户集合内有界执行。Planner/Executor/Reviewer 可以跨不同品牌账户协作，但共享上下文必须按项目/任务/资源 scope 最小化，不能转发私有会话历史或秘密。
+
+此节是 P1 接入矩阵和 P2 AI Team 的细化要求。ProviderAccount 生命周期、account-aware Model Gateway、跨品牌 handoff、AG-01/03 等审计均未因本路线图文字而完成；按 ACCEPTANCE.md 中 COG-PROVIDER-ACCOUNT-TEAM-20261206-001 的验收标准逐项核销。
+
+
+## Implementation checkpoint — 2026-12-06
+
+The first executable ProviderAccount-to-Team slice is on PR #679: verified account registration, explicit Model Gateway calls, same-user fallback, and a synchronous Planner → Executor → Reviewer handoff across three distinct providers. This is an integration milestone, not the minimum viable AI Team acceptance: durable task lifecycle, pause/resume/cancel, human approvals, full internal-route migration, reliable budget accounting, canonical audit integration, and live provider acceptance remain open.

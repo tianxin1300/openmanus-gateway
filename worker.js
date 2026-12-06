@@ -3754,7 +3754,7 @@ const json = (o, status = 200) => new Response(JSON.stringify(o), { status, head
 const xmlEsc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c]));
 // KV 的 metadata 总共不能超过 1024 字节：prompt/name 太长会让 put 直接抛错(生成图片/语音、上传都会 500)。统一在这里截断。
 const KV_BLOCK = { until: 0 };      // KV 写入额度爆了（“put() limit exceeded”）以后，这个时间点之前非关键写入直接跳过，不再每次都撞错
-const KV_HARD = /^(todos|tasks|user|history|projects|file|share|kb|fb|token|loc|rl|memory):|^mem:(todo|note):|^agg$/;      // 用户数据 / 登录：写失败必须报错，不能假装保存了；其余（日志、缓存、去重、token 缓存、热榜缓存、聊天记忆…）都算非关键
+const KV_HARD = /^(todos|tasks|user|history|projects|file|share|kb|fb|token|loc|rl|memory|provider-account|provider-credential):|^mem:(todo|note):|^agg$/;      // 用户数据 / 登录：写失败必须报错，不能假装保存了；其余（日志、缓存、去重、token 缓存、热榜缓存、聊天记忆…）都算非关键
 function safeKV(kv) {
   if (!kv) return kv;
   const quota = (e) => /limit exceeded/i.test(String(e && e.message || e));
@@ -3831,6 +3831,327 @@ async function feishuAdminAuth(request, env, url) {
 
 
 const getKeys = (s) => String(s || "").split(",").map((x) => x.trim()).filter(Boolean);
+
+// ===== ProviderAccount G0: user-owned API-key accounts with mandatory envelope encryption =====
+const PROVIDER_ACCOUNT_PROVIDERS = new Set(["openai", "anthropic", "google", "openrouter", "groq", "nvidia", "deepseek", "mistral", "xai"]);
+const PROVIDER_ACCOUNT_ID_RE = /^[a-f0-9]{32}$/;
+function providerCredentialKeyring(env) {
+  const raw = String(env.PROVIDER_CREDENTIAL_KEYRING || "");
+  if (!raw) throw new Error("PROVIDER_CREDENTIAL_KEYRING_MISSING");
+  let keys;
+  try { keys = JSON.parse(raw); } catch { throw new Error("PROVIDER_CREDENTIAL_KEYRING_INVALID"); }
+  if (!keys || typeof keys !== "object" || Array.isArray(keys)) throw new Error("PROVIDER_CREDENTIAL_KEYRING_INVALID");
+  const activeVersion = String(env.PROVIDER_CREDENTIAL_ACTIVE_KEY_VERSION || "");
+  if (!/^[A-Za-z0-9._-]{1,32}$/.test(activeVersion) || typeof keys[activeVersion] !== "string" || keys[activeVersion].length < 43) throw new Error("PROVIDER_CREDENTIAL_ACTIVE_KEY_UNAVAILABLE");
+  return { keys, activeVersion };
+}
+async function providerCredentialCryptoKey(env, version, usage) {
+  const ring = providerCredentialKeyring(env), material = ring.keys[String(version || "")];
+  if (typeof material !== "string" || material.length < 43) throw new Error("PROVIDER_CREDENTIAL_KEY_VERSION_UNKNOWN");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(material));
+  return crypto.subtle.importKey("raw", digest, { name: "AES-GCM" }, false, [usage]);
+}
+function providerCredentialAad(version, user, accountId, provider) {
+  return new TextEncoder().encode(["provider-credential-v1", version, user, accountId, provider].join("|"));
+}
+function providerBytesToBase64(bytes) {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+async function providerCredentialSeal(env, context, secret) {
+  const ring = providerCredentialKeyring(env), version = ring.activeVersion;
+  const key = await providerCredentialCryptoKey(env, version, "encrypt");
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const plain = new TextEncoder().encode(String(secret));
+  const encrypted = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: providerCredentialAad(version, context.user, context.account_id, context.provider) }, key, plain));
+  const packed = new Uint8Array(iv.length + encrypted.length);
+  packed.set(iv, 0); packed.set(encrypted, iv.length);
+  return "pcred:v1:" + version + ":" + providerBytesToBase64(packed);
+}
+async function providerCredentialOpen(env, context, sealed) {
+  const match = /^pcred:v1:([A-Za-z0-9._-]{1,32}):([A-Za-z0-9+/=]+)$/.exec(String(sealed || ""));
+  if (!match) throw new Error("PROVIDER_CREDENTIAL_CIPHERTEXT_INVALID");
+  const version = match[1], key = await providerCredentialCryptoKey(env, version, "decrypt");
+  let packed;
+  try { packed = Uint8Array.from(atob(match[2]), c => c.charCodeAt(0)); } catch { throw new Error("PROVIDER_CREDENTIAL_CIPHERTEXT_INVALID"); }
+  if (packed.length < 29) throw new Error("PROVIDER_CREDENTIAL_CIPHERTEXT_INVALID");
+  try {
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: packed.slice(0, 12), additionalData: providerCredentialAad(version, context.user, context.account_id, context.provider) }, key, packed.slice(12));
+    return new TextDecoder().decode(plain);
+  } catch { throw new Error("PROVIDER_CREDENTIAL_DECRYPT_FAILED"); }
+}
+const providerAccountPrefix = user => "provider-account:v1:" + encodeURIComponent(String(user)) + ":";
+const providerCredentialStorageKey = (user, accountId) => "provider-credential:v1:" + encodeURIComponent(String(user)) + ":" + accountId;
+function providerAccountView(record) {
+  return { account_id: record.account_id, provider: record.provider, display_name: record.display_name, auth_mode: record.auth_mode, credential_ref: record.credential_ref, auth_grant: record.auth_grant, status: record.status, verification_status: record.verification_status || "not_verified", verified_at: record.verified_at || null, expires_at: record.auth_grant && record.auth_grant.expires_at || null, verified_capabilities: record.verified_capabilities || [], created_at: record.created_at, updated_at: record.updated_at };
+}
+async function providerAccountAuthUser(request, env, url) {
+  if (!/^Bearer\s+\S+$/.test(String(request.headers.get("Authorization") || ""))) return null;
+  const user = await userFromReq(request, env, url, "");
+  return typeof user === "string" && user.trim() ? user : null;
+}
+async function providerAccountList(env, user) {
+  if (!env.KV || typeof env.KV.list !== "function") throw new Error("PROVIDER_ACCOUNT_STORAGE_UNAVAILABLE");
+  const prefix = providerAccountPrefix(user), rows = [];
+  let cursor, pages = 0;
+  do {
+    const page = await env.KV.list({ prefix, limit: 1000, ...(cursor ? { cursor } : {}) });
+    for (const item of page.keys || []) {
+      const raw = await env.KV.get(item.name, "json");
+      if (!raw) continue;
+      const record = typeof raw === "string" ? JSON.parse(raw) : raw;
+      if (record && record.status !== "deleted") rows.push(providerAccountView(record));
+      if (rows.length >= 1000) throw new Error("PROVIDER_ACCOUNT_LIMIT_EXCEEDED");
+    }
+    cursor = page.list_complete ? undefined : page.cursor;
+    pages++;
+    if (cursor && pages >= 10) throw new Error("PROVIDER_ACCOUNT_LIMIT_EXCEEDED");
+  } while (cursor);
+  return rows.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+}
+async function providerCredentialLoad(env, user, accountId) {
+  if (!PROVIDER_ACCOUNT_ID_RE.test(String(accountId || ""))) return { ok: false, code: "ACCOUNT_NOT_FOUND" };
+  try {
+    const raw = await env.KV.get(providerAccountPrefix(user) + accountId, "json");
+    const record = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (!record || record.status !== "verified" || record.verification_status !== "verified" || !record.auth_grant || record.auth_grant.status !== "active") return { ok: false, code: "ACCOUNT_NOT_VERIFIED_OR_REVOKED" };
+    if (record.auth_grant.expires_at && Date.parse(record.auth_grant.expires_at) <= Date.now()) return { ok: false, code: "ACCOUNT_GRANT_EXPIRED" };
+    const sealed = await env.KV.get(providerCredentialStorageKey(user, accountId));
+    if (!sealed) return { ok: false, code: "CREDENTIAL_MISSING" };
+    const credential = await providerCredentialOpen(env, { user, account_id: accountId, provider: record.provider }, sealed);
+    return { ok: true, account: providerAccountView(record), credential };
+  } catch { return { ok: false, code: "CREDENTIAL_UNAVAILABLE" }; }
+}
+async function providerAccountsEndpoint(request, env, url) {
+  const user = await providerAccountAuthUser(request, env, url);
+  if (!user) return json({ ok: false, code: "AUTH_REQUIRED", msg: "需要有效的登录 Bearer Token" }, 401);
+  if (!env.KV) return json({ ok: false, code: "STORAGE_UNAVAILABLE", msg: "账户存储当前不可用" }, 503);
+  if (request.method === "GET" && url.pathname === "/api/provider-accounts") {
+    try { return json({ ok: true, credential_mode: "user_supplied_api_key", provider_validation: "not_performed", providers: [...PROVIDER_ACCOUNT_PROVIDERS], accounts: await providerAccountList(env, user) }); }
+    catch { return json({ ok: false, code: "ACCOUNT_READ_FAILED", msg: "账户列表读取失败，未返回不完整结果" }, 503); }
+  }
+  if (request.method === "POST" && url.pathname === "/api/provider-accounts") {
+    let body;
+    try { body = await request.json(); } catch { return json({ ok: false, code: "INVALID_JSON", msg: "请求内容不是有效 JSON" }, 400); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return json({ ok: false, code: "INVALID_BODY", msg: "请求内容格式不正确" }, 400);
+    if (["user_id", "owner_id", "tenant_id", "account_id", "provider_account_id", "credential_ref"].some(k => Object.prototype.hasOwnProperty.call(body, k))) return json({ ok: false, code: "IDENTITY_FIELDS_FORBIDDEN", msg: "账户归属和引用由服务端生成，不能由请求指定" }, 400);
+    const provider = String(body.provider || "").trim().toLowerCase();
+    const apiKey = typeof body.api_key === "string" ? body.api_key.trim() : "";
+    const displayName = String(body.display_name || provider).trim().slice(0, 80);
+    if (!PROVIDER_ACCOUNT_PROVIDERS.has(provider)) return json({ ok: false, code: "PROVIDER_UNSUPPORTED", msg: "当前尚未开放该 Provider 的账户接入" }, 400);
+    if (apiKey.length < 16 || apiKey.length > 8192) return json({ ok: false, code: "API_KEY_INVALID", msg: "API Key 长度无效" }, 400);
+    const accountId = crypto.randomUUID().replace(/-/g, "").toLowerCase();
+    const context = { user, account_id: accountId, provider };
+    const credentialRef = crypto.randomUUID().replace(/-/g, "").toLowerCase();
+    const now = new Date().toISOString();
+    const expiryMs = body.expires_at == null || body.expires_at === "" ? null : Date.parse(body.expires_at);
+    if (expiryMs !== null && (!Number.isFinite(expiryMs) || expiryMs <= Date.now())) return json({ ok: false, code: "GRANT_EXPIRY_INVALID" }, 400);
+    const expiresAt = expiryMs === null ? null : new Date(expiryMs).toISOString();
+    let sealed;
+    try { sealed = await providerCredentialSeal(env, context, apiKey); }
+    catch { return json({ ok: false, code: "CREDENTIAL_ENCRYPTION_UNAVAILABLE", msg: "凭据加密配置不可用；未保存账户或密钥" }, 503); }
+    let currentAccounts;
+    try { currentAccounts = await providerAccountList(env, user); }
+    catch { return json({ ok: false, code: "ACCOUNT_READ_FAILED", msg: "无法确认当前账户数量；未保存新账户" }, 503); }
+    if (currentAccounts.filter(account => account.status !== "revoked").length >= 50) return json({ ok: false, code: "ACCOUNT_LIMIT_REACHED", msg: "每个用户最多保留 50 个未撤销 ProviderAccount" }, 429);
+    const record = { account_id: accountId, provider, display_name: displayName || provider, auth_mode: "api_key", credential_ref: credentialRef, auth_grant: { kind: "user_supplied_api_key", status: "registered", granted_at: now, expires_at: expiresAt, revoked_at: null }, status: "unverified", verification_status: "not_verified", created_at: now, updated_at: now };
+    try {
+      await env.KV.put(providerCredentialStorageKey(user, accountId), sealed);
+      await env.KV.put(providerAccountPrefix(user) + accountId, JSON.stringify(record));
+    } catch {
+      let cleaned = true;
+      try { await env.KV.delete(providerCredentialStorageKey(user, accountId)); } catch { cleaned = false; }
+      return json({ ok: false, code: cleaned ? "ACCOUNT_PERSIST_FAILED" : "ACCOUNT_PERSIST_FAILED_CREDENTIAL_ORPHANED", msg: cleaned ? "账户保存失败；未确认保存成功" : "账户元数据保存失败且加密凭据清理失败；该孤立密文不可调用，需后续清理" }, 503);
+    }
+    try { await providerAuditAppend(env, user, { event_type: "provider_account.created", account_id: accountId, provider, auth_mode: "api_key", grant_status: "registered" }); }
+    catch {
+      let cleaned = true;
+      try { await env.KV.delete(providerAccountPrefix(user) + accountId); } catch { cleaned = false; }
+      try { await env.KV.delete(providerCredentialStorageKey(user, accountId)); } catch { cleaned = false; }
+      return json({ ok: false, code: cleaned ? "ACCOUNT_AUDIT_PERSIST_FAILED" : "ACCOUNT_AUDIT_ROLLBACK_FAILED" }, 503);
+    }
+    return json({ ok: true, account: providerAccountView(record) }, 201);
+  }
+  const match = /^\/api\/provider-accounts\/([a-f0-9]{32})(?:\/(verify|rotate|chat\/completions))?$/.exec(url.pathname);
+  if (match && request.method === "POST" && match[2] === "rotate") { let body; try { body = await request.json(); } catch { return json({ ok: false, code: "INVALID_JSON" }, 400); } const result = await providerCredentialRotate(env, user, match[1], body || {}); return json(result, result.ok ? 200 : (result.status || 502)); }
+  if (match && request.method === "POST" && match[2] === "verify") { const result = await providerVerifyAccount(env, user, match[1]); return json(result, result.ok ? 200 : (result.status || 502)); }
+  if (match && request.method === "POST" && match[2] === "chat/completions") { let body; try { body = await request.json(); } catch { return json({ ok: false, code: "INVALID_JSON" }, 400); } const result = await providerAccountChat(env, user, match[1], body || {}); return json(result, result.ok ? 200 : (result.status || 502)); }
+  if (request.method === "DELETE" && match && !match[2]) {
+    const accountId = match[1], metaKey = providerAccountPrefix(user) + accountId;
+    let record;
+    try { const raw = await env.KV.get(metaKey, "json"); record = typeof raw === "string" ? JSON.parse(raw) : raw; }
+    catch { return json({ ok: false, code: "ACCOUNT_READ_FAILED", msg: "账户状态暂时无法确认" }, 503); }
+    if (!record) return json({ ok: false, code: "ACCOUNT_NOT_FOUND", msg: "账户不存在" }, 404);
+    if (record.status !== "revoked") {
+      const now = new Date().toISOString();
+      const revoked = { ...record, status: "revoked", updated_at: now, auth_grant: { ...(record.auth_grant || {}), status: "revoked", revoked_at: now } };
+      try { await env.KV.put(metaKey, JSON.stringify(revoked)); }
+      catch { return json({ ok: false, code: "REVOCATION_PERSIST_FAILED", msg: "撤销状态未能持久化；凭据未删除" }, 503); }
+      try { await providerAuditAppend(env, user, { event_type: "provider_account.revoked", account_id: accountId, provider: record.provider, auth_mode: record.auth_mode }); }
+      catch { return json({ ok: false, code: "REVOCATION_AUDIT_PERSIST_FAILED", msg: "账户已本地撤销，但审计写入失败；凭据保留且调用仍被拒绝" }, 503); }
+      record = revoked;
+    }
+    try { await env.KV.delete(providerCredentialStorageKey(user, accountId)); }
+    catch { return json({ ok: false, code: "CREDENTIAL_DELETE_FAILED", msg: "账户已标记撤销，但凭据清理失败；后续调用必须拒绝" }, 503); }
+    return json({ ok: true, revoked: true, account: providerAccountView(record) });
+  }
+  return json({ ok: false, code: "NOT_FOUND", msg: "账户接口不存在" }, 404);
+}
+
+
+// ===== Unified Provider Model Gateway, AI Team and Audit =====
+const PROVIDER_MODEL_ENDPOINTS = {
+  openai:{base:"https://api.openai.com/v1",kind:"openai"}, openrouter:{base:"https://openrouter.ai/api/v1",kind:"openai"},
+  groq:{base:"https://api.groq.com/openai/v1",kind:"openai"}, nvidia:{base:"https://integrate.api.nvidia.com/v1",kind:"openai"},
+  deepseek:{base:"https://api.deepseek.com",kind:"openai"}, mistral:{base:"https://api.mistral.ai/v1",kind:"openai"},
+  xai:{base:"https://api.x.ai/v1",kind:"openai"}, anthropic:{base:"https://api.anthropic.com/v1",kind:"anthropic"},
+  google:{base:"https://generativelanguage.googleapis.com/v1beta",kind:"google"}
+};
+function providerAuditKey(user,id){return "provider-audit:"+encodeURIComponent(String(user))+":"+id;}
+async function providerAuditAppend(env,user,event){
+  if(!env.KV||typeof env.KV.put!=="function")throw new Error("AUDIT_STORE_UNAVAILABLE");
+  const event_id=crypto.randomUUID().replace(/-/g,"");
+  const row={schema_version:1,event_id,occurred_at:new Date().toISOString(),actor_user_id:user,...event};
+  await env.KV.put(providerAuditKey(user,event_id),JSON.stringify(row)); return row;
+}
+async function providerOwnedRecord(env,user,id){
+  if(!PROVIDER_ACCOUNT_ID_RE.test(String(id||"")))return null;
+  const raw=await env.KV.get(providerAccountPrefix(user)+id,"json");return typeof raw==="string"?JSON.parse(raw):raw;
+}
+function providerHeaders(provider,key){
+  if(provider==="anthropic")return {"x-api-key":key,"anthropic-version":"2023-06-01","content-type":"application/json"};
+  if(provider==="google")return {"x-goog-api-key":key,"content-type":"application/json"};
+  return {Authorization:"Bearer "+key,"content-type":"application/json"};
+}
+async function providerJson(url,init,timeout=20000){
+  const r=await fetch(url,{...init,signal:AbortSignal.timeout(Math.max(1000,Math.min(30000,timeout)))});
+  const raw=await r.text();let data=null;try{data=raw?JSON.parse(raw):null;}catch{}
+  if(!r.ok)throw Object.assign(new Error("PROVIDER_HTTP_"+r.status),{status:r.status});
+  if(!data||typeof data!=="object")throw new Error("PROVIDER_RESPONSE_INVALID");return data;
+}
+async function providerVerifyAccount(env,user,id){
+  const record=await providerOwnedRecord(env,user,id),cfg=record&&PROVIDER_MODEL_ENDPOINTS[record.provider];
+  if(!record||record.status==="revoked")return{ok:false,status:404,code:"ACCOUNT_NOT_FOUND"};
+  if(!cfg)return{ok:false,status:400,code:"PROVIDER_VERIFICATION_UNSUPPORTED"};
+  let key;try{const sealed=await env.KV.get(providerCredentialStorageKey(user,id));if(!sealed)throw Error();key=await providerCredentialOpen(env,{user,account_id:id,provider:record.provider},sealed);}catch{return{ok:false,status:503,code:"CREDENTIAL_UNAVAILABLE"};}
+  try{
+    let models=[];
+    if(cfg.kind==="anthropic"){const x=await providerJson(cfg.base+"/models?limit=1",{headers:providerHeaders(record.provider,key)});models=(x.data||[]).map(v=>v.id).filter(Boolean);}
+    else if(cfg.kind==="google"){const x=await providerJson(cfg.base+"/models",{headers:providerHeaders(record.provider,key)});models=(x.models||[]).map(v=>String(v.name||"").replace(/^models\//,"")).filter(Boolean);}
+    else{const x=await providerJson(cfg.base+"/models",{headers:providerHeaders(record.provider,key)});models=(x.data||[]).map(v=>v.id).filter(Boolean);}
+    if(!models.length)return{ok:false,status:502,code:"PROVIDER_NO_MODELS"};
+    const now=new Date().toISOString();
+    if(record.auth_grant && record.auth_grant.expires_at && Date.parse(record.auth_grant.expires_at)<=Date.now())return{ok:false,status:403,code:"ACCOUNT_GRANT_EXPIRED"};
+    const verified={...record,status:"verified",verification_status:"verified",verified_at:now,updated_at:now,
+      verified_capabilities:["models:list"],auth_grant:{...(record.auth_grant||{}),status:"active",activated_at:now,last_verified_at:now,scope_status:"provider_key_scope_not_introspectable",allowed_operations:["models:list","chat:completions"]}};
+    const probe=await providerAuditAppend(env,user,{event_type:"provider_account.verification_probe_succeeded",account_id:id,provider:record.provider,auth_mode:record.auth_mode,capabilities:verified.verified_capabilities});
+    await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(verified));
+    try{await providerAuditAppend(env,user,{event_type:"provider_account.verified",account_id:id,provider:record.provider,auth_mode:record.auth_mode,grant_status:"active",capabilities:verified.verified_capabilities,probe_event_id:probe.event_id});}
+    catch{await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(record));return{ok:false,status:503,code:"VERIFICATION_AUDIT_PERSIST_FAILED"};}
+    return{ok:true,account:providerAccountView(verified),models:models.slice(0,100)};
+  }catch(e){await providerAuditAppend(env,user,{event_type:"provider_account.verification_failed",account_id:id,provider:record.provider,error_code:String(e.message||"VERIFY_FAILED").slice(0,80)}).catch(()=>{});return{ok:false,status:502,code:String(e.message||"VERIFY_FAILED").slice(0,80)};}
+}
+async function providerCredentialRotate(env,user,id,input){
+  const record=await providerOwnedRecord(env,user,id);
+  if(!record||record.status==="revoked")return{ok:false,status:404,code:"ACCOUNT_NOT_FOUND"};
+  const key=typeof input.api_key==="string"?input.api_key.trim():"";
+  if(key.length<16||key.length>8192)return{ok:false,status:400,code:"API_KEY_INVALID"};
+  let sealed;try{sealed=await providerCredentialSeal(env,{user,account_id:id,provider:record.provider},key);}catch{return{ok:false,status:503,code:"CREDENTIAL_ENCRYPTION_UNAVAILABLE"};}
+  let old;try{old=await env.KV.get(providerCredentialStorageKey(user,id));}catch{return{ok:false,status:503,code:"CREDENTIAL_READ_FAILED"};}
+  const now=new Date().toISOString(),next={...record,status:"unverified",verification_status:"not_verified",verified_at:null,updated_at:now,
+    auth_grant:{...(record.auth_grant||{}),status:"registered",rotated_at:now,last_verified_at:null}};
+  let intent;try{intent=await providerAuditAppend(env,user,{event_type:"provider_account.credential_rotation_intent",account_id:id,provider:record.provider,auth_mode:record.auth_mode});}catch{return{ok:false,status:503,code:"ROTATION_AUDIT_UNAVAILABLE"};}
+  try{await env.KV.put(providerCredentialStorageKey(user,id),sealed);await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(next));}
+  catch{try{if(old)await env.KV.put(providerCredentialStorageKey(user,id),old);else await env.KV.delete(providerCredentialStorageKey(user,id));}catch{return{ok:false,status:503,code:"CREDENTIAL_ROTATION_ROLLBACK_FAILED"};}return{ok:false,status:503,code:"CREDENTIAL_ROTATION_FAILED"};}
+  try{await providerAuditAppend(env,user,{event_type:"provider_account.credential_rotated",account_id:id,provider:record.provider,auth_mode:record.auth_mode,intent_event_id:intent.event_id});}
+  catch{try{await env.KV.put(providerCredentialStorageKey(user,id),old);await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(record));}catch{return{ok:false,status:503,code:"CREDENTIAL_ROTATION_AUDIT_ROLLBACK_FAILED"};}return{ok:false,status:503,code:"CREDENTIAL_ROTATION_AUDIT_FAILED"};}
+  return{ok:true,account:providerAccountView(next),requires_verification:true};
+}
+function providerNormalizeMessages(messages){
+  if(!Array.isArray(messages)||!messages.length||messages.length>40)throw Error("MESSAGES_INVALID");
+  let size=0;const out=messages.map(m=>{if(!m||!["system","user","assistant"].includes(m.role)||typeof m.content!=="string")throw Error("MESSAGES_INVALID");size+=m.content.length;return{role:m.role,content:m.content.slice(0,12000)};});
+  if(size>40000)throw Error("MESSAGES_TOO_LARGE");return out;
+}
+function providerPrice(env,model){
+  let all={};try{all=JSON.parse(String(env.PROVIDER_MODEL_PRICING_JSON||"{}"));}catch{throw Error("PRICING_CONFIG_INVALID");}
+  const p=all[model];if(!p||!Number.isFinite(Number(p.input_per_million))||!Number.isFinite(Number(p.output_per_million)))return null;
+  return{input:Number(p.input_per_million),output:Number(p.output_per_million)};
+}
+function providerCost(env,model,usage){
+  const p=providerPrice(env,model);if(!p)return{cost_usd:null,pricing_status:"not_configured"};
+  const a=Number(usage.prompt_tokens??usage.input_tokens??0),b=Number(usage.completion_tokens??usage.output_tokens??0);
+  return{cost_usd:Number(((a*p.input+b*p.output)/1e6).toFixed(8)),pricing_status:"configured"};
+}
+async function providerAccountPrompt(env,user,id,model,messages,taskId,agentId,fallbackIds){
+  if(!user||!id||!model)return "";
+  const result=await providerAccountChat(env,user,id,{task_id:taskId||("chat-"+crypto.randomUUID().replace(/-/g,"")),agent_id:agentId||"agent",model,messages,max_output_tokens:1400,allow_fallback:Array.isArray(fallbackIds)&&fallbackIds.length>0,fallback_account_ids:fallbackIds||[]});
+  return result.ok?result.text:"";
+}
+async function providerAccountChat(env,user,id,input){
+  const loaded=await providerCredentialLoad(env,user,id);if(!loaded.ok)return{ok:false,status:403,code:loaded.code};
+  const cfg=PROVIDER_MODEL_ENDPOINTS[loaded.account.provider];if(!cfg)return{ok:false,status:400,code:"PROVIDER_UNSUPPORTED"};
+  const model=String(input.model||"").trim().slice(0,160),task_id=String(input.task_id||"").trim().slice(0,80),agent_id=String(input.agent_id||"").trim().slice(0,80);
+  if(!model||!task_id||!agent_id)return{ok:false,status:400,code:"MODEL_TASK_AGENT_REQUIRED"};
+  let messages;try{messages=providerNormalizeMessages(input.messages);}catch(e){return{ok:false,status:400,code:e.message};}
+  const maxTokens=Math.max(1,Math.min(4096,Number(input.max_output_tokens)||1024));
+  let price;try{price=providerPrice(env,model);}catch(e){return{ok:false,status:503,code:e.message};}
+  let intent;try{intent=await providerAuditAppend(env,user,{event_type:"model_call.intent",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,max_output_tokens:maxTokens});}catch{return{ok:false,status:503,code:"MODEL_AUDIT_UNAVAILABLE"};}
+  if(input.max_cost_usd!=null){
+    const cap=Number(input.max_cost_usd);if(!Number.isFinite(cap)||cap<=0||!price)return{ok:false,status:400,code:"COST_GUARD_UNAVAILABLE",audit_event_id:intent.event_id};
+    const estimate=(Math.ceil(messages.reduce((n,m)=>n+m.content.length,0)/3)*price.input+maxTokens*price.output)/1e6;
+    if(estimate>cap){await providerAuditAppend(env,user,{event_type:"model_call.budget_rejected",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,estimated_cost_usd:Number(estimate.toFixed(8)),max_cost_usd:cap});return{ok:false,status:429,code:"COST_BUDGET_EXCEEDED",audit_event_id:intent.event_id};}
+  }
+  try{
+    let url,body,headers=providerHeaders(loaded.account.provider,loaded.credential);
+    if(cfg.kind==="anthropic"){url=cfg.base+"/messages";body={model,max_tokens:maxTokens,system:messages.filter(m=>m.role==="system").map(m=>m.content).join("\n"),messages:messages.filter(m=>m.role!=="system")};}
+    else if(cfg.kind==="google"){url=cfg.base+"/models/"+encodeURIComponent(model)+":generateContent";body={contents:messages.filter(m=>m.role!=="system").map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{maxOutputTokens:maxTokens}};}
+    else{url=cfg.base+"/chat/completions";body={model,messages,max_tokens:maxTokens};}
+    await providerAuditAppend(env,user,{event_type:"model_call.dispatched",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id});
+    const result=await providerJson(url,{method:"POST",headers,body:JSON.stringify(body)},Number(input.timeout_ms)||20000);
+    let text="",usage=result.usage||(cfg.kind==="google"?{prompt_tokens:result.usageMetadata?.promptTokenCount||0,completion_tokens:result.usageMetadata?.candidatesTokenCount||0}:{});
+    if(cfg.kind==="anthropic")text=(result.content||[]).filter(x=>x.type==="text").map(x=>x.text).join("\n");
+    else if(cfg.kind==="google")text=result.candidates?.[0]?.content?.parts?.map(x=>x.text||"").join("\n")||"";
+    else text=result.choices?.[0]?.message?.content||"";
+    if(!text.trim())throw Error("PROVIDER_EMPTY_RESPONSE");
+    const liveRecord=await providerOwnedRecord(env,user,id);
+    if(!liveRecord||liveRecord.status!=="verified"||!liveRecord.auth_grant||liveRecord.auth_grant.status!=="active")throw Error("ACCOUNT_REVOKED_DURING_CALL");
+    const capabilities=[...new Set([...(liveRecord.verified_capabilities||[]),"chat:completions"])];
+    await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify({...liveRecord,verified_capabilities:capabilities,last_chat_verified_at:new Date().toISOString()}));
+    await providerAuditAppend(env,user,{event_type:"provider_account.capability_verified",account_id:id,provider:loaded.account.provider,capability:"chat:completions",task_id,agent_id,model});
+    const costs=providerCost(env,model,usage),done=await providerAuditAppend(env,user,{event_type:"model_call.completed",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,usage,...costs});
+    return{ok:true,text:text.slice(0,50000),provider:loaded.account.provider,model,usage,...costs,audit_event_id:done.event_id};
+  }catch(e){await providerAuditAppend(env,user,{event_type:"model_call.failed",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,error_code:String(e.message||"MODEL_CALL_FAILED").slice(0,80)}).catch(()=>{});const fallbackIds=Array.isArray(input.fallback_account_ids)?input.fallback_account_ids.slice(0,3):[];
+    if(input.allow_fallback===true){for(const fallbackId of fallbackIds){if(!PROVIDER_ACCOUNT_ID_RE.test(String(fallbackId))||fallbackId===id)continue;const fallback=await providerAccountChat(env,user,String(fallbackId),{...input,allow_fallback:false,fallback_account_ids:[]});if(fallback.ok){await providerAuditAppend(env,user,{event_type:"model_call.fallback",task_id,agent_id,from_account_id:id,to_account_id:String(fallbackId),provider:fallback.provider,model:fallback.model});return{...fallback,fallback_from_account_id:id};}}}
+    return{ok:false,status:502,code:String(e.message||"MODEL_CALL_FAILED").slice(0,80)};}
+}
+async function providerAuditList(env,user,limit=100){
+  if(!env.KV||typeof env.KV.list!=="function")throw Error("AUDIT_STORE_UNAVAILABLE");
+  const prefix="provider-audit:"+encodeURIComponent(String(user))+":",page=await env.KV.list({prefix,limit:Math.max(1,Math.min(200,limit))}),rows=[];
+  for(const key of page.keys||[]){const raw=await env.KV.get(key.name,"json");if(raw)rows.push(typeof raw==="string"?JSON.parse(raw):raw);}
+  return rows.sort((a,b)=>String(b.occurred_at).localeCompare(String(a.occurred_at)));
+}
+async function aiTeamRun(env,user,input){
+  const task=String(input.task||"").trim().slice(0,10000),acceptance=String(input.acceptance||"").trim().slice(0,3000),roles=input.roles;
+  if(!task||!acceptance||!roles||!roles.planner||!roles.executor||!roles.reviewer)return{ok:false,status:400,code:"TEAM_INPUT_INVALID"};
+  const names=["planner","executor","reviewer"],ids=names.map(n=>String(roles[n].account_id||""));
+  if(ids.some(id=>!PROVIDER_ACCOUNT_ID_RE.test(id))||new Set(ids).size!==3)return{ok:false,status:400,code:"TEAM_ACCOUNTS_INVALID"};
+  const records=[];for(const id of ids){const r=await providerOwnedRecord(env,user,id);if(!r||r.status!=="verified"||!r.auth_grant||r.auth_grant.status!=="active")return{ok:false,status:403,code:"TEAM_ACCOUNT_NOT_AUTHORIZED"};records.push(r);}
+  if(new Set(records.map(r=>r.provider)).size!==3)return{ok:false,status:400,code:"TEAM_REQUIRES_THREE_PROVIDERS"};
+  const task_id=crypto.randomUUID().replace(/-/g,""),start=await providerAuditAppend(env,user,{event_type:"ai_team.task.started",task_id,acceptance,roles:Object.fromEntries(names.map((n,i)=>[n,{account_id:ids[i],provider:records[i].provider}]))});
+  const call=async(role,prompt)=>providerAccountChat(env,user,ids[names.indexOf(role)],{task_id,agent_id:role,model:roles[role].model,max_output_tokens:1200,timeout_ms:8000,messages:[{role:"system",content:"You are the "+role+" in a bounded three-provider AI team. Follow only the task and acceptance criteria. Do not claim external tool execution."},{role:"user",content:prompt}]});
+  const plan=await call("planner","Task:\n"+task+"\nAcceptance:\n"+acceptance+"\nProduce a numbered plan and risks.");
+  if(!plan.ok){await providerAuditAppend(env,user,{event_type:"ai_team.task.stopped",task_id,stage:"planner",error_code:plan.code});return{ok:false,status:502,task_id,code:"TEAM_PLANNER_FAILED"};}
+  await providerAuditAppend(env,user,{event_type:"ai_team.handoff",task_id,from_agent:"planner",to_agent:"executor",from_account_id:ids[0],to_account_id:ids[1],payload_chars:plan.text.length});
+  const execution=await call("executor","Task:\n"+task+"\nAcceptance:\n"+acceptance+"\nPlanner handoff:\n"+plan.text.slice(0,8000)+"\nProduce the deliverable. No external actions.");
+  if(!execution.ok){await providerAuditAppend(env,user,{event_type:"ai_team.task.stopped",task_id,stage:"executor",error_code:execution.code});return{ok:false,status:502,task_id,code:"TEAM_EXECUTOR_FAILED",plan:plan.text};}
+  await providerAuditAppend(env,user,{event_type:"ai_team.handoff",task_id,from_agent:"executor",to_agent:"reviewer",from_account_id:ids[1],to_account_id:ids[2],payload_chars:execution.text.length});
+  const review=await call("reviewer","Task:\n"+task+"\nAcceptance:\n"+acceptance+"\nPlan:\n"+plan.text.slice(0,4000)+"\nExecutor handoff:\n"+execution.text.slice(0,10000)+"\nReturn PASS or NEEDS_REVISION with reasons.");
+  if(!review.ok){await providerAuditAppend(env,user,{event_type:"ai_team.task.stopped",task_id,stage:"reviewer",error_code:review.code});return{ok:false,status:502,task_id,code:"TEAM_REVIEWER_FAILED",plan:plan.text,execution:execution.text};}
+  const done=await providerAuditAppend(env,user,{event_type:"ai_team.task.completed",task_id,started_event_id:start.event_id,reviewer_verdict:review.text.slice(0,1500),account_ids:ids});
+  return{ok:true,task_id,state:"reviewed",planner:{provider:plan.provider,model:plan.model,handoff:plan.text},executor:{provider:execution.provider,model:execution.model,handoff:execution.text},reviewer:{provider:review.provider,model:review.model,verdict:review.text},audit_event_id:done.event_id};
+}
+
 function keepMultimodal(msgs) {
   return msgs.map((m) => {
     if (typeof m.content === "string") return { role: m.role, content: m.content };
@@ -9746,9 +10067,9 @@ async function runWorkChat(o) {
   let reply = "", direct = false, decided = false, awaiting = false, taskDone = false, taskNote = "", taskIntent = null, modelFail = "", bad = 0;
   for (let step = 0; step < FS_AGENT_MAX_STEPS; step++) {
     const left = cx.deadline - Date.now(); if (left < 3500) { modelFail = modelFail || "时间用完了"; break; }
-    const info = {}; let raw = await fsLLMMsgs(env, msgs, info, Math.min(18000, left - 5000), (x) => !!fsAgentParse(x));
+    const info = {}; let raw = cx.providerAccountId ? await providerAccountPrompt(env, cx.memoryUser, cx.providerAccountId, cx.providerModel, msgs, cx.taskId || cx.chat, "web_chat_agent", cx.providerFallbackAccountIds) : await fsLLMMsgs(env, msgs, info, Math.min(18000, left - 5000), (x) => !!fsAgentParse(x));
     if (!raw && !cx.steps.length && cx.deadline - Date.now() > 4000) {      // v99z：全体模型都没回出有效 JSON → 用最小 system（时间 + 工具表，不带长静态提示词）再试一次：大提示词压垮小模型、全员空回复时的兑底
-      const info2 = {}, fallbackMsgs = [{ role: "system", content: fsAgentSystem(cx) + cognitive.systemPrompt }, ...cognitive.history, { role: "user", content: text }], raw2 = await fsLLMMsgs(env, fallbackMsgs, info2, Math.min(9000, cx.deadline - Date.now() - 1500), (x) => !!fsAgentParse(x));
+      const info2 = {}, fallbackMsgs = [{ role: "system", content: fsAgentSystem(cx) + cognitive.systemPrompt }, ...cognitive.history, { role: "user", content: text }], raw2 = cx.providerAccountId ? await providerAccountPrompt(env, cx.memoryUser, cx.providerAccountId, cx.providerModel, fallbackMsgs, cx.taskId || cx.chat, "web_chat_agent", cx.providerFallbackAccountIds) : await fsLLMMsgs(env, fallbackMsgs, info2, Math.min(9000, cx.deadline - Date.now() - 1500), (x) => !!fsAgentParse(x));
       if (raw2) { raw = raw2; info.tried = info2.tried; info.from = info2.from; }
     }
     if (!raw) { modelFail = "模型没接上（" + (info.tried || []).join("；") + "）"; console.error("[llm] agent 全部模型没接上：" + modelFail); break; }
@@ -10586,6 +10907,9 @@ async function handle(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
     if (request.method === "OPTIONS") return new Response("", { headers: CORS });
+    if (path === "/api/provider-accounts" || /^\/api\/provider-accounts\/[a-f0-9]{32}(?:\/(?:verify|rotate|chat\/completions))?$/.test(path)) return await providerAccountsEndpoint(request, env, url);
+    if (path === "/api/ai-team/run" && request.method === "POST") { const user = await providerAccountAuthUser(request, env, url); if (!user) return json({ ok: false, code: "AUTH_REQUIRED" }, 401); let body; try { body = await request.json(); } catch { return json({ ok: false, code: "INVALID_JSON" }, 400); } const result = await aiTeamRun(env, user, body || {}); return json(result, result.ok ? 200 : (result.status || 502)); }
+    if (path === "/api/provider-audit" && request.method === "GET") { const user = await providerAccountAuthUser(request, env, url); if (!user) return json({ ok: false, code: "AUTH_REQUIRED" }, 401); try { return json({ ok: true, events: await providerAuditList(env, user, Number(url.searchParams.get("limit")) || 100) }); } catch { return json({ ok: false, code: "AUDIT_READ_FAILED" }, 503); } }
     if (path === "/api/feishu/bind/start" && request.method === "POST") return await feishuBindStart(request, env, url);
     if (path === "/api/feishu/bind" && request.method === "GET") return await feishuBindStatus(request, env, url);
     if (path === "/api/feishu/bind" && request.method === "DELETE") return await feishuBindRemove(request, env, url);
@@ -11672,7 +11996,7 @@ async function handle(request, env, ctx) {
       const who = String(user || b.who || "web"), chat = String(b.chat || b.chat_id || ("web:" + who));
       const pkey = fsPendKey(chat, who), tkey = fsTurnKey(chat, who);
       const selectedRepo = String(b.repo || b.project_repo || "").trim();
-      const cx = { request, env, ctx, chat, tag: "", msg: {}, openId: String(b.open_id || ""), memoryUser: user || "", repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: await fsTurnGet(env, tkey), pend: await fsPendGet(env, pkey), task: await fsTaskGet(env, fsTaskKey(chat, who)), taskKey: fsTaskKey(chat, who), wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
+      const cx = { request, env, ctx, chat, tag: "", msg: {}, openId: String(b.open_id || ""), memoryUser: user || "", providerAccountId: String(b.provider_account_id || ""), providerModel: String(b.provider_model || b.model || ""), providerFallbackAccountIds: Array.isArray(b.fallback_account_ids) ? b.fallback_account_ids.slice(0, 3) : [], taskId: String(b.task_id || ""), repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: await fsTurnGet(env, tkey), pend: await fsPendGet(env, pkey), task: await fsTaskGet(env, fsTaskKey(chat, who)), taskKey: fsTaskKey(chat, who), wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
       const history = Array.isArray(b.history) ? b.history : [];
       let r; try { r = await runWorkChat({ env, request, ctx, text, cx, history }); } catch (e) { return json({ ok: false, msg: "聊天核心出错：" + String(e && e.message || e).slice(0, 200) }, 500); }
       if (r.awaiting && r.reply) await fsTurnSet(env, tkey, { user: text, reply: String(r.reply).slice(0, 400), at: Date.now() });
@@ -12024,6 +12348,7 @@ async function handle(request, env, ctx) {
           // v91：长期记忆的用户（登录用户 > AGENT_USER）+ 原生 Function Calling。Dify 的 FunctionCalling 策略会带 tools 过来：
           // 4 种 role 原样转给 Groq，Groq 回 tool_calls 就按 OpenAI 格式（content:null）回给 Dify；Groq 全部失败才退回下面原来的纯文本流程
           const lmUser = await lmUserOf(request, env, url, b.token);
+          if (b.provider_account_id && ((Array.isArray(b.tools) && b.tools.length && b.tool_choice !== "none") || String(b.provider || "") === "Dify Agent")) { const msg = "当前 ProviderAccount 路由不支持本次请求携带的 Dify/工具调用；已拒绝请求，未回退到环境级共享密钥。"; if (wantStream) { await write(sse(msg)); await write(chunk({}, "stop")); await write("data: [DONE]\\n\\n"); } else await write(JSON.stringify({ id: cid, object: "chat.completion", choices: [{ message: { role: "assistant", content: msg }, finish_reason: "stop" }] })); return; }
           if (Array.isArray(b.tools) && b.tools.length && b.tool_choice !== "none") {
             let tmsgs = toolMsgs(b.messages);
             const cognitive = await agentContextBuild(env, { user: lmUser, channel: "openai_api", includeProjectMemory: false, includePreferences: false });
@@ -12218,7 +12543,15 @@ async function handle(request, env, ctx) {
           const tm = lastText.match(/^\s*测试备用\s*(poe|coze|火山豆包|火山|豆包|volcano|toter2|toter|肖恩ai备用|肖恩ai|肖恩)?\s*[:：]?\s*/i);
           if (tm) msgs2 = stripLastUser(msgs2, tm[0], lastText.slice(tm[0].length).trim() ? "" : "你好");
           const which = tm && tm[1] ? (normProvider(tm[1]) || "") : "";
-          const freeFirst = tm ? { text: await runBackupTest(env, msgs2, which), from: "测试备用", streamed: false, err: "" } : (hotCtx ? await hotGuard(env, msgs2, hotCtxM, requested, requestedModel, mem) : await tryAllFree(msgs2, env, emit, wantStream, requested, { model: requestedModel, memory: mem }));
+          let freeFirst;
+          if (tm) freeFirst = { text: await runBackupTest(env, msgs2, which), from: "测试备用", streamed: false, err: "" };
+          else if (b.provider_account_id) {
+            if (!lmUser) freeFirst = { text: "ProviderAccount 调用失败：需要当前登录用户身份，未回退到环境级共享密钥。", from: "ProviderAccount", streamed: false, err: "AUTH_REQUIRED" };
+            else {
+              const accountCall = await providerAccountChat(env, lmUser, String(b.provider_account_id), { task_id: String(b.task_id || crypto.randomUUID().replace(/-/g, "")), agent_id: "openai_api_chat", model: requestedModel || String(b.model || ""), messages: msgs2.filter(m => ["system","user","assistant"].includes(m.role)).map(m => ({ role: m.role, content: typeof m.content === "string" ? m.content : JSON.stringify(m.content) })), max_output_tokens: Number(b.max_tokens) || 1024, max_cost_usd: b.max_cost_usd, allow_fallback: b.allow_account_fallback === true, fallback_account_ids: b.fallback_account_ids });
+              freeFirst = accountCall.ok ? { text: accountCall.text, from: accountCall.provider + ":" + accountCall.model, streamed: false, err: "", usage: accountCall.usage, cost_usd: accountCall.cost_usd } : { text: "ProviderAccount 调用失败（" + accountCall.code + "）；已阻止环境级共享密钥回退。", from: "ProviderAccount", streamed: false, err: accountCall.code };
+            }
+          } else freeFirst = hotCtx ? await hotGuard(env, msgs2, hotCtxM, requested, requestedModel, mem) : await tryAllFree(msgs2, env, emit, wantStream, requested, { model: requestedModel, memory: mem });
           let interrupted = "";
           if (freeFirst) {
             if (!freeFirst.streamed) await emit(freeFirst.text);

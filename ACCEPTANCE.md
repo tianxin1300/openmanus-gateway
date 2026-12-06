@@ -2001,3 +2001,38 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 环境阻塞、依赖冻结、外部服务不可用、workflow 解析失败、代码测试失败必须分开记录。不得将 BLOCKED/SKIPPED/NOT RUN 伪装成 PASS，也不得将某个层级的阻塞扩大成全项目停工。
 
 **对 GPT 对话的交接要求：** 新对话开始项目工作时，先读取 PROJECT-MEMORY.md 与 DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md，再核对当前 main、相关 PR、最近完整 SHA 和真实 Actions 证据；不得只依赖旧对话摘要或历史快照。执行中持续维护这两份权威文件及本文件所属专题文档中的状态。
+
+
+## 2026-12-06 — 最终架构历史核销成果与集成缺口索引
+
+新增跨账本映射：[ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md)。该文档只负责把历史核销成果映射到 P0–P7，并标注已完成可复用、已有实现但未集成、尚未实现/证据不足三类状态；不新增或重置任何既有验收分母。Workbench 十项硬约束、Workbench 14/17 项、AgentOS UCK、Audit Core 十个审计模块及十二个质量领域仍以各自账本和当前 SHA/Run 为准。本文列出的历史 PASS 不能外推为全架构 PASS；当前 G0 集成缺口必须逐项建立代码映射和测试证据。
+
+
+## 2026-12-06 — 用户自有多品牌 AI 账户与 AI Team 协作验收契约
+
+- **认知 ID：** COG-PROVIDER-ACCOUNT-TEAM-20261206-001
+- **整改 ID：** REM-PROVIDER-ACCOUNT-TEAM-20261206-001
+- **状态：** COGNITION_SYNCED / IMPLEMENTATION_NOT_STARTED（本条只定义产品和验收边界；代码状态须按当前 SHA 另行核实）。
+- **产品定义：** 用户绑定自己有权使用的不同品牌 AI 平台账户，聚合体在用户授权、Provider 条款和账户额度边界内调度不同品牌模型/Agent/Runtime，完成规划、执行、交接、互审、纠错和交付。多模型 API 路由不是账户接入的替代品，也不是多 Agent 团队协作的验收证据。
+- **统一对象：** Provider、ProviderAccount、AuthGrant、CredentialRef、Model、Agent、Runtime；账户归属由服务端认证身份确定，客户端 user_id/account_id 不具备身份效力。
+- **授权边界：** 分别支持并验证供应商正式提供的 OAuth/API、API Key、官方 CLI/订阅认证及本地 Runtime；网页订阅不自动等于 API 权限。禁止抓取 Cookie/网页会话、密码复用和绕过访问控制。秘密只存受控凭据系统，事件只记录非秘密引用。加密密钥缺失、密文损坏、密钥版本未知或解密失败必须 fail-closed，验证不存在明文 fallback；不得直接复用 Feishu fsUSeal() 的可选加密实现。
+- **路由边界：** 每次模型调用绑定当前用户/tenant 有效的账户和授权；只允许在同一授权主体、策略允许的账户集合内回退；额度不足、撤销、过期、scope 收缩和 Provider 故障必须显式记录，不得静默跨用户/跨租户借用账户。
+- **协作验收：** 至少两个不同品牌 ProviderAccount 上的 Planner/Executor/Reviewer 角色完成真实或受控 Runtime 的分工、handoff、互审、冲突处理和交付；共享上下文按任务与资源 scope 裁剪，不转发私有会话历史或秘密。
+- **安全测试：** 正常绑定/解绑、多账户选择、无授权调用、伪造账户归属、跨用户/租户访问、撤销后调用、刷新失败、额度耗尽、fallback 绕过、账户信息泄露和审计秘密扫描。
+- **审计要求：** AG-01/03/04/05/09/10 记录账户绑定、授权生命周期、Provider/account/grant 引用、模型调用、路由原因、额度/费用归属、fallback、拒绝和撤销；绝不记录 Token/API Key/Cookie/密码/私钥。
+- **核销规则：** 本契约不改变 Workbench 十项硬约束、Workbench 14/17 项、AgentOS UCK、Audit Core 十模块/十二领域分母。只有代码、针对性测试、当前 SHA、Actions/Runtime 证据及对应独立审核均通过，才能把实现状态从 GAP_NOT_VERIFIED 推进到 VERIFIED；文档同步本身不核销代码缺口。
+
+
+## 2026-12-06 — ProviderAccount / Model Gateway / AI Team first integrated code slice
+
+Acceptance contract: `PACC-G0/G1-20261206`. Implementation evidence is tracked in `PROVIDER-ACCOUNT-G0-IMPLEMENTATION.md` and tests `tests/provider-account-security.test.cjs`.
+
+Implemented in the isolated feature branch:
+- ProviderAccount create/list/revoke/verify/credential-rotate with server-derived owner and optional locally enforced grant expiry.
+- AES-GCM versioned Credential Store, no plaintext fallback, same-user isolation and re-verification after rotation.
+- Explicit account-aware calls in `/api/chat` and `/v1/chat/completions`; explicit selection never falls back to Worker-shared provider keys.
+- Provider adapters for OpenAI-compatible APIs, Anthropic Messages and Google GenerateContent; provider models-list verification.
+- Explicit same-user fallback list (maximum three accounts), per-call cost ceiling when model pricing is configured, and token/timeout caps.
+- Three-provider Planner/Executor/Reviewer synchronous handoff and user-scoped account/model/task audit events.
+
+Not accepted yet: provider OAuth/refresh/provider-side revocation, provider scope introspection, complete migration of every internal model path, race-safe aggregate quota/billing, durable Team task queue/recovery/cancel/approval, cryptographic audit ledger/Audit Core integration, UI, and live provider/production validation. This implementation slice does not close the overall G0/G1 acceptance contract.

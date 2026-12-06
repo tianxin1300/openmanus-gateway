@@ -432,3 +432,24 @@ Workbench 代码 Agent 是首个垂直试点：任务对话、项目/分支 Mani
 - 环境阻塞、依赖冻结、外部服务不可用、workflow 解析失败、代码测试失败必须分开记录。不得将 BLOCKED/SKIPPED/NOT RUN 伪装成 PASS，也不得将某个层级的阻塞扩大成全项目停工。
 
 **对 GPT 对话的交接要求：** 新对话开始项目工作时，先读取 PROJECT-MEMORY.md 与 DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md，再核对当前 main、相关 PR、最近完整 SHA 和真实 Actions 证据；不得只依赖旧对话摘要或历史快照。执行中持续维护这两份权威文件及本文件所属专题文档中的状态。
+
+
+## 2026-12-06 — UCK 历史成果复用与跨模块接入缺口
+
+跨最终架构的历史成果与缺口统一登记于 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md)。PR #377 的共享认知上下文属于 VERIFIED_REUSABLE 的已合并切片，不应重新实现；但它只覆盖已列明入口，不代表所有入口和 Agent 都已统一。后续重点是把统一 Execution Context/UEAP、task/correlation/agent_run 关联、可信授权上下文、预算/deadline/cancel 和 evidenceRefs 接入实际执行路径。AgentOS UCK 原有分母和每项历史证据保持不变；不得以架构台账代替 UCK 核销。
+
+
+## 2026-12-06 — 用户自有多品牌 AI 账户协作认知（产品主语纠偏）
+
+聚合体面向的核心用户路径是：用户登录/授权自己已有的不同品牌 AI 平台账户，将其绑定到聚合体；AgentOS 在用户授权、Provider 条款和账户额度边界内调度不同品牌模型/Agent/Runtime，形成可规划、执行、互审和交付的 AI 团队。**多模型 API 路由只是底层能力，不等于多品牌用户账户接入，更不等于 AI Team 协作。**
+
+统一对象：Provider（品牌/服务方）、ProviderAccount（用户在该平台的账户）、AuthGrant（授权范围及生命周期）、CredentialRef（凭据安全引用）、Model（账户可用模型）、Agent（角色化执行主体）、Runtime（执行环境）。用户可绑定多个 Provider 和同品牌多个账户；认证用户是账户归属唯一可信来源，禁止请求体字段选择其他 user/account。
+
+Orchestrator 应基于任务角色、模型能力、用户明确偏好、账户授权 scope、账户健康状态、额度/预算和策略决策选择 ProviderAccount；每次执行/交接记录 provider/account 引用、auth mode、model ID、agent role/run、policy decision、预算与脱敏结果。账户不可用时只可在同一用户已授权且策略允许的账户集合内有界回退，并明确记录切换；不得静默跨用户、跨租户、跨项目或使用未授权账户。
+
+授权适配按 Provider 区分官方 OAuth、官方 API Key、官方 CLI/订阅认证与用户自托管 Runtime。网页订阅不自动等于 API 权限；仅使用供应商正式支持且条款允许的路径。禁止抓取 Cookie、复用网页会话或绕过访问控制。跨 Provider handoff 只传递任务所需且经权限裁剪的上下文，不自动转发私有会话历史、秘密或不必要个人数据。
+
+本认知映射 P0 身份/授权、P1 Team Orchestrator、P2 Model/Runtime Gateway、P5 Trust、P6 Audit。它是产品能力定义与缺口映射，不代表代码已实现；必须按当前 SHA 对账户生命周期、跨用户隔离、真实授权、额度路由、协作 handoff 和审计进行独立核销，且不改变 AgentOS UCK、Workbench 或 Audit Core 原有验收分母。
+
+
+凭据安全补充：现有 Feishu OAuth 是外部协作平台授权，其 fsUSeal() 在 FEISHU_TOKEN_KEY 缺失时会把记录退回明文 JSON；不得将其直接复用于 AI Provider 凭据。AI Provider Credential Store 必须强制加密、密钥版本化并支持轮换；缺密钥、密文损坏或未知密钥版本时 fail-closed，绝无明文 fallback。

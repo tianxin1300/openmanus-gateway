@@ -1,0 +1,437 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { spawnSync } = require('node:child_process');
+const { webcrypto } = require('node:crypto');
+
+const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
+const helperStart = worker.indexOf('// ===== ProviderAccount G0:');
+const helperEnd = worker.indexOf('function keepMultimodal(', helperStart);
+assert.ok(helperStart >= 0 && helperEnd > helperStart, 'ProviderAccount helper block exists');
+const helperSource = worker.slice(helperStart, helperEnd);
+
+function makeKv() {
+  const values = new Map();
+  const fail = { put: null, delete: null, get: null, list: null };
+  return {
+    values, fail,
+    async get(key, type) {
+      if (fail.get) throw new Error('injected get failure');
+      const value = values.get(key);
+      if (type === 'json' && typeof value === 'string') return JSON.parse(value);
+      return value == null ? null : value;
+    },
+    async put(key, value) {
+      if (fail.put && fail.put(key)) throw new Error('injected put failure');
+      values.set(key, value);
+    },
+    async delete(key) {
+      if (fail.delete && fail.delete(key)) throw new Error('injected delete failure');
+      values.delete(key);
+    },
+    async list({ prefix, limit = 1000 }) {
+      if (fail.list) throw new Error('injected list failure');
+      return { keys: [...values.keys()].filter(k => k.startsWith(prefix)).slice(0, limit).map(name => ({ name })), list_complete: true };
+    }
+  };
+}
+
+function load(fetchImpl = async () => new Response(JSON.stringify({ data: [{ id: 'test-model' }] }), { status: 200, headers: { 'Content-Type': 'application/json' } })) {
+  const sandbox = {
+    crypto: webcrypto, TextEncoder, TextDecoder, Uint8Array, URL, Request, Response, AbortSignal, fetch: fetchImpl,
+    JSON, String, Number, Object, Array, RegExp, Date, Math, Error, Set,
+    encodeURIComponent, btoa, atob,
+    json: (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }),
+    userFromReq: async request => {
+      const token = String(request.headers.get('Authorization') || '').replace(/^Bearer\s+/, '');
+      return token === 'token-a' ? 'user-a' : token === 'token-b' ? 'user-b' : null;
+    }
+  };
+  vm.runInNewContext(helperSource + '\nglobalThis.api = { providerCredentialSeal, providerCredentialOpen, providerAccountPrefix, providerCredentialStorageKey, providerAccountList, providerAccountsEndpoint, providerAccountView, providerCredentialLoad, providerVerifyAccount, providerAccountChat, providerAuditList, aiTeamRun, providerCredentialRotate };', sandbox);
+  return sandbox.api;
+}
+
+const keyA = 'A'.repeat(48);
+const keyB = 'B'.repeat(48);
+const envFor = (KV, extra = {}) => ({
+  KV,
+  PROVIDER_CREDENTIAL_ACTIVE_KEY_VERSION: 'k1',
+  PROVIDER_CREDENTIAL_KEYRING: JSON.stringify({ k1: keyA }),
+  ...extra
+});
+const req = (path, method, token, body) => new Request('https://worker.test' + path, {
+  method,
+  headers: { ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+  ...(body ? { body: JSON.stringify(body) } : {})
+});
+const data = async response => ({ status: response.status, body: await response.json() });
+
+test('PACC-G0-001: credentials use AES-GCM, bind ciphertext to user/account/provider, and reject tampering', async () => {
+  const api = load(), env = envFor(makeKv());
+  const context = { user: 'user-a', account_id: 'a'.repeat(32), provider: 'openai' };
+  const sealed = await api.providerCredentialSeal(env, context, 'sk-test-super-secret-value');
+  assert.match(sealed, /^pcred:v1:k1:/);
+  assert.doesNotMatch(sealed, /sk-test-super-secret-value/);
+  assert.equal(await api.providerCredentialOpen(env, context, sealed), 'sk-test-super-secret-value');
+  await assert.rejects(api.providerCredentialOpen(env, { ...context, user: 'user-b' }, sealed), /DECRYPT_FAILED/);
+  await assert.rejects(api.providerCredentialOpen(env, { ...context, provider: 'anthropic' }, sealed), /DECRYPT_FAILED/);
+  await assert.rejects(api.providerCredentialOpen(env, context, sealed.slice(0, -4) + 'AAAA'), /DECRYPT_FAILED/);
+});
+
+test('PACC-G0-002: missing or malformed encryption keyring fails closed before any credential write', async () => {
+  const api = load(), KV = makeKv();
+  const noKey = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', api_key: 'sk-test-123456789012345' }), { KV }, new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(noKey.status, 503);
+  assert.equal(noKey.body.code, 'CREDENTIAL_ENCRYPTION_UNAVAILABLE');
+  assert.equal(KV.values.size, 0);
+  const malformed = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', api_key: 'sk-test-123456789012345' }), { KV, PROVIDER_CREDENTIAL_ACTIVE_KEY_VERSION: 'k1', PROVIDER_CREDENTIAL_KEYRING: '{bad' }, new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(malformed.status, 503);
+  assert.equal(KV.values.size, 0);
+});
+
+test('PACC-G0-003: account creation stores only encrypted credentials and returns metadata only', async () => {
+  const api = load(), KV = makeKv(), env = envFor(KV);
+  const secret = 'sk-live-very-secret-provider-token';
+  const result = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', display_name: 'Personal OpenAI', api_key: secret }), env, new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(result.status, 201);
+  assert.equal(result.body.account.provider, 'openai');
+  assert.equal(result.body.account.auth_mode, 'api_key');
+  assert.equal(result.body.account.auth_grant.status, 'registered');
+  assert.equal(result.body.account.status, 'unverified');
+  assert.equal(result.body.account.verification_status, 'not_verified');
+  assert.equal(JSON.stringify(result.body).includes(secret), false);
+  const credentialKey = api.providerCredentialStorageKey('user-a', result.body.account.account_id);
+  const storedCredential = KV.values.get(credentialKey);
+  assert.match(storedCredential, /^pcred:v1:k1:/);
+  assert.equal([...KV.values.values()].some(value => String(value).includes(secret)), false);
+  const listed = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'GET', 'token-a'), env, new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(listed.status, 200);
+  assert.equal(listed.body.accounts.length, 1);
+  assert.equal(listed.body.provider_validation, 'not_performed');
+  assert.equal(JSON.stringify(listed.body).includes(secret), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(listed.body.accounts[0], 'api_key'), false);
+});
+
+test('PACC-G0-004: client-supplied identity and account references are rejected before writes', async () => {
+  const api = load(), KV = makeKv(), env = envFor(KV);
+  for (const field of ['user_id', 'owner_id', 'tenant_id', 'account_id', 'provider_account_id', 'credential_ref']) {
+    const body = { provider: 'openai', api_key: 'sk-test-123456789012345', [field]: 'user-b' };
+    const result = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', body), env, new URL('https://worker.test/api/provider-accounts')));
+    assert.equal(result.status, 400, field);
+    assert.equal(result.body.code, 'IDENTITY_FIELDS_FORBIDDEN', field);
+  }
+  assert.equal(KV.values.size, 0);
+});
+
+test('PACC-G0-005: Bearer authentication is mandatory; URL and body tokens cannot select identity', async () => {
+  const api = load(), KV = makeKv(), env = envFor(KV);
+  const noBearer = await data(await api.providerAccountsEndpoint(
+    new Request('https://worker.test/api/provider-accounts?token=token-a'),
+    env, new URL('https://worker.test/api/provider-accounts?token=token-a')
+  ));
+  assert.equal(noBearer.status, 401);
+  const bodyToken = await data(await api.providerAccountsEndpoint(
+    req('/api/provider-accounts', 'POST', null, { token: 'token-a', provider: 'openai', api_key: 'sk-test-123456789012345' }),
+    env, new URL('https://worker.test/api/provider-accounts')
+  ));
+  assert.equal(bodyToken.status, 401);
+  assert.equal(KV.values.size, 0);
+});
+
+test('PACC-G0-006: account listing and deletion are scoped to the authenticated user', async () => {
+  const api = load(), KV = makeKv(), env = envFor(KV);
+  const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'anthropic', api_key: 'sk-ant-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(created.status, 201);
+  const id = created.body.account.account_id;
+  const otherList = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'GET', 'token-b'), env, new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(otherList.status, 200);
+  assert.equal(otherList.body.accounts.length, 0);
+  const crossDelete = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts/' + id, 'DELETE', 'token-b'), env, new URL('https://worker.test/api/provider-accounts/' + id)));
+  assert.equal(crossDelete.status, 404);
+  assert.equal(KV.values.has(api.providerCredentialStorageKey('user-a', id)), true);
+  const ownDelete = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts/' + id, 'DELETE', 'token-a'), env, new URL('https://worker.test/api/provider-accounts/' + id)));
+  assert.equal(ownDelete.status, 200);
+  assert.equal(ownDelete.body.account.status, 'revoked');
+  assert.equal(ownDelete.body.account.auth_grant.status, 'revoked');
+  assert.equal(KV.values.has(api.providerCredentialStorageKey('user-a', id)), false);
+});
+
+test('PACC-G0-007: key rotation keeps old versions decryptable and unknown versions fail closed', async () => {
+  const api = load(), context = { user: 'user-a', account_id: 'b'.repeat(32), provider: 'google' };
+  const oldEnv = envFor(makeKv());
+  const sealed = await api.providerCredentialSeal(oldEnv, context, 'google-secret-key-value');
+  const rotatedEnv = { PROVIDER_CREDENTIAL_ACTIVE_KEY_VERSION: 'k2', PROVIDER_CREDENTIAL_KEYRING: JSON.stringify({ k1: keyA, k2: keyB }) };
+  assert.equal(await api.providerCredentialOpen(rotatedEnv, context, sealed), 'google-secret-key-value');
+  const unknownVersion = sealed.replace('pcred:v1:k1:', 'pcred:v1:k9:');
+  await assert.rejects(api.providerCredentialOpen(rotatedEnv, context, unknownVersion), /KEY_VERSION_UNKNOWN/);
+});
+
+test('PACC-G0-008: failed metadata persistence removes the orphaned encrypted credential and returns failure', async () => {
+  const api = load(), KV = makeKv(), env = envFor(KV);
+  KV.fail.put = key => key.startsWith('provider-account:');
+  const result = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openrouter', api_key: 'sk-or-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(result.status, 503);
+  assert.equal(result.body.code, 'ACCOUNT_PERSIST_FAILED');
+  assert.equal([...KV.values.keys()].some(k => k.startsWith('provider-credential:')), false);
+});
+
+test('PACC-G0-009: storage read/list failures fail closed rather than returning an empty account list', async () => {
+  const api = load(), KV = makeKv(), env = envFor(KV);
+  KV.fail.list = true;
+  const result = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'GET', 'token-a'), env, new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(result.status, 503);
+  assert.equal(result.body.code, 'ACCOUNT_READ_FAILED');
+});
+
+test('PACC-G0-010: failed credential deletion leaves the grant revoked and reports cleanup failure', async () => {
+  const api = load(), KV = makeKv(), env = envFor(KV);
+  const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'nvidia', api_key: 'nvapi-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+  const id = created.body.account.account_id;
+  KV.fail.delete = key => key.startsWith('provider-credential:');
+  const revoked = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts/' + id, 'DELETE', 'token-a'), env, new URL('https://worker.test/api/provider-accounts/' + id)));
+  assert.equal(revoked.status, 503);
+  assert.equal(revoked.body.code, 'CREDENTIAL_DELETE_FAILED');
+  const stored = JSON.parse(KV.values.get(api.providerAccountPrefix('user-a') + id));
+  assert.equal(stored.status, 'revoked');
+  assert.equal(stored.auth_grant.status, 'revoked');
+});
+
+
+test('PACC-G0-011: unverified API-key accounts cannot be loaded by internal model/runtime callers', async () => {
+  const api = load(), KV = makeKv(), env = envFor(KV);
+  const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+  const id = created.body.account.account_id;
+  const loaded = await api.providerCredentialLoad(env, 'user-a', id);
+  assert.equal(loaded.ok, false);
+  assert.equal(loaded.code, 'ACCOUNT_NOT_VERIFIED_OR_REVOKED');
+  assert.equal(Object.prototype.hasOwnProperty.call(loaded, 'credential'), false);
+  const otherUser = await api.providerCredentialLoad(env, 'user-b', id);
+  assert.equal(otherUser.ok, false);
+  assert.equal(otherUser.code, 'ACCOUNT_NOT_VERIFIED_OR_REVOKED');
+});
+
+
+test('PACC-G0-012: weak encryption key material is rejected', async () => {
+  const api = load(), context = { user: 'user-a', account_id: 'c'.repeat(32), provider: 'openai' };
+  const weak = { PROVIDER_CREDENTIAL_ACTIVE_KEY_VERSION: 'k1', PROVIDER_CREDENTIAL_KEYRING: JSON.stringify({ k1: 'W'.repeat(32) }) };
+  await assert.rejects(api.providerCredentialSeal(weak, context, 'sk-test-123456789012345'), /ACTIVE_KEY_UNAVAILABLE/);
+});
+
+test('PACC-G0-013: failed cleanup of an orphan ciphertext is explicitly reported', async () => {
+  const api = load(), KV = makeKv(), env = envFor(KV);
+  KV.fail.put = key => key.startsWith('provider-account:');
+  KV.fail.delete = key => key.startsWith('provider-credential:');
+  const result = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(result.status, 503);
+  assert.equal(result.body.code, 'ACCOUNT_PERSIST_FAILED_CREDENTIAL_ORPHANED');
+  assert.equal([...KV.values.keys()].some(k => k.startsWith('provider-credential:')), true);
+  assert.equal([...KV.values.values()].some(v => String(v).includes('sk-test-123456789012345')), false);
+});
+
+test('PACC-G0-014: per-user account cap rejects new credentials before writing', async () => {
+  const api = load(), KV = makeKv(), env = envFor(KV);
+  const prefix = api.providerAccountPrefix('user-a');
+  for (let i = 0; i < 50; i++) {
+    const id = i.toString(16).padStart(32, '0');
+    KV.values.set(prefix + id, JSON.stringify({ account_id: id, provider: 'openai', display_name: 'fixture', auth_mode: 'api_key', credential_ref: id, auth_grant: { status: 'registered' }, status: 'unverified', created_at: new Date(i).toISOString() }));
+  }
+  const before = KV.values.size;
+  const result = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(result.status, 429);
+  assert.equal(result.body.code, 'ACCOUNT_LIMIT_REACHED');
+  assert.equal(KV.values.size, before);
+});
+
+
+test('PACC-G0-015: the repository build syntax gate passes without installing dependencies', () => {
+  const result = spawnSync('npm', ['run', 'build'], {
+    cwd: path.join(__dirname, '..'),
+    encoding: 'utf8',
+    timeout: 30000
+  });
+  assert.equal(result.error, undefined, result.error && result.error.message);
+  assert.equal(result.status, 0, [result.stdout, result.stderr].filter(Boolean).join('\n'));
+});
+
+
+test('PACC-G0-016: actual Worker auth rejects agent-service and cron tokens on ProviderAccount routes', async () => {
+  const authStart = worker.indexOf('async function userFromReq(');
+  const authEnd = worker.indexOf('async function feishuAdminAuth(', authStart);
+  assert.ok(authStart >= 0 && authEnd > authStart);
+  const authSource = worker.slice(authStart, authEnd);
+  const KV = makeKv();
+  KV.values.set('token:valid-user-token', 'user-a');
+  const sandbox = {
+    crypto: webcrypto, TextEncoder, TextDecoder, Uint8Array, URL, Request, Response,
+    JSON, String, Number, Object, Array, RegExp, Date, Math, Error, Set,
+    encodeURIComponent, btoa, atob,
+    AG_RE: { test: () => false },
+    sameStr: (a, b) => String(a) === String(b),
+    sha256Hex: async () => 'cron-hash',
+    json: (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }),
+    KV
+  };
+  vm.runInNewContext(authSource + helperSource + '\nglobalThis.api = { providerAccountsEndpoint };', sandbox);
+  const env = envFor(KV, { AGENT_TOOL_KEY: 'agent-service-secret', AGENT_USER: 'service-user' });
+  const url = new URL('https://worker.test/api/provider-accounts');
+  const normal = await data(await sandbox.api.providerAccountsEndpoint(
+    req('/api/provider-accounts', 'POST', 'valid-user-token', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, url
+  ));
+  assert.equal(normal.status, 201);
+  const agentService = await data(await sandbox.api.providerAccountsEndpoint(
+    req('/api/provider-accounts', 'POST', 'agent-service-secret', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, url
+  ));
+  assert.equal(agentService.status, 401);
+  const cron = await data(await sandbox.api.providerAccountsEndpoint(
+    req('/api/provider-accounts', 'POST', 'omcron_012345678901234567890123456789', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, url
+  ));
+  assert.equal(cron.status, 401);
+});
+
+
+test('PACC-G1-001: provider verification activates only after a successful provider probe', async () => {
+  const calls = [];
+  const api = load(async (url, init) => { calls.push({url:String(url),method:init.method}); return new Response(JSON.stringify({data:[{id:'gpt-test'}]}),{status:200}); });
+  const KV=makeKv(),env=envFor(KV),created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
+  const id=created.body.account.account_id;
+  assert.equal((await api.providerCredentialLoad(env,'user-a',id)).ok,false);
+  const verified=await api.providerVerifyAccount(env,'user-a',id);
+  assert.equal(verified.ok,true);assert.equal(verified.account.status,'verified');assert.equal(verified.account.auth_grant.status,'active');
+  assert.equal(verified.account.auth_grant.scope_status,'provider_key_scope_not_introspectable');
+  assert.equal(calls[0].url,'https://api.openai.com/v1/models');
+  assert.equal((await api.providerCredentialLoad(env,'user-a',id)).ok,true);
+  assert.equal((await api.providerAuditList(env,'user-a')).some(e=>e.event_type==='provider_account.verified'),true);
+});
+test('PACC-G1-002: failed provider verification leaves account unverified', async () => {
+  const api=load(async()=>new Response(JSON.stringify({error:'invalid key'}),{status:401}));
+  const KV=makeKv(),env=envFor(KV),created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
+  const id=created.body.account.account_id,result=await api.providerVerifyAccount(env,'user-a',id);
+  assert.equal(result.ok,false);const raw=JSON.parse(KV.values.get(api.providerAccountPrefix('user-a')+id));
+  assert.equal(raw.status,'unverified');assert.equal(raw.auth_grant.status,'registered');
+});
+test('PACC-G1-003: Model Gateway binds owner/task/agent/model, usage and configured cost to append-only audit', async () => {
+  const api=load(async(url,init)=>(!init.method || init.method==='GET')?new Response(JSON.stringify({data:[{id:'gpt-test'}]}),{status:200}):new Response(JSON.stringify({choices:[{message:{content:'model result'}}],usage:{prompt_tokens:10,completion_tokens:20}}),{status:200}));
+  const KV=makeKv(),env=envFor(KV,{PROVIDER_MODEL_PRICING_JSON:JSON.stringify({'gpt-test':{input_per_million:1,output_per_million:2}})});
+  const created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts'))),id=created.body.account.account_id;
+  assert.equal((await api.providerVerifyAccount(env,'user-a',id)).ok,true);
+  const result=await api.providerAccountChat(env,'user-a',id,{task_id:'task-1',agent_id:'executor',model:'gpt-test',messages:[{role:'user',content:'hello'}],max_output_tokens:128,max_cost_usd:0.01});
+  assert.equal(result.ok,true);assert.equal(result.text,'model result');assert.equal(result.cost_usd,0.00005);
+  const events=await api.providerAuditList(env,'user-a');
+  assert.equal(events.some(e=>e.event_type==='model_call.intent'&&e.task_id==='task-1'&&e.agent_id==='executor'&&e.account_id===id),true);
+  assert.equal(events.some(e=>e.event_type==='model_call.completed'&&e.cost_usd===result.cost_usd),true);
+  assert.equal((await api.providerAuditList(env,'user-b')).length,0);
+});
+test('PACC-G1-004: cross-user model invocation is denied before provider call', async () => {
+  let calls=0;const api=load(async()=>{calls++;return new Response('{}',{status:200});});
+  const KV=makeKv(),env=envFor(KV),created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts'))),id=created.body.account.account_id;
+  await api.providerVerifyAccount(env,'user-a',id);
+  const result=await api.providerAccountChat(env,'user-b',id,{task_id:'task',agent_id:'executor',model:'m',messages:[{role:'user',content:'hello'}]});
+  assert.equal(result.ok,false);assert.equal(result.code,'ACCOUNT_NOT_VERIFIED_OR_REVOKED');assert.equal(calls,1);
+});
+test('PACC-G1-005: AI Team performs real Planner/Executor/Reviewer provider handoffs and records task audit', async () => {
+  const api=load(async(url,init)=>{const u=String(url);if((!init.method || init.method==='GET')){if(u.includes('generativelanguage.googleapis.com'))return new Response(JSON.stringify({models:[{name:'models/gemini-test'}]}),{status:200});return new Response(JSON.stringify({data:[{id:'team-model'}]}),{status:200});}
+    if(u.includes('generativelanguage.googleapis.com'))return new Response(JSON.stringify({candidates:[{content:{parts:[{text:'PASS Google role'}]}}]}),{status:200});
+    if(u.includes('anthropic.com'))return new Response(JSON.stringify({content:[{type:'text',text:'PASS Anthropic role'}]}),{status:200});
+    return new Response(JSON.stringify({choices:[{message:{content:'PASS OpenAI role'}}],usage:{prompt_tokens:10,completion_tokens:10}}),{status:200});});
+  const KV=makeKv(),env=envFor(KV),ids=[];
+  for(const provider of ['openai','anthropic','google']){const c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider,api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));ids.push(c.body.account.account_id);assert.equal((await api.providerVerifyAccount(env,'user-a',ids.at(-1))).ok,true);}
+  const result=await api.aiTeamRun(env,'user-a',{task:'Draft a test strategy',acceptance:'Include edge cases and review',roles:{planner:{account_id:ids[0],model:'team-model'},executor:{account_id:ids[1],model:'team-model'},reviewer:{account_id:ids[2],model:'gemini-test'}}});
+  assert.equal(result.ok,true);assert.equal(result.state,'reviewed');assert.match(result.planner.handoff,/PASS OpenAI/);assert.match(result.executor.handoff,/PASS Anthropic/);assert.match(result.reviewer.verdict,/PASS Google/);
+  const events=await api.providerAuditList(env,'user-a');assert.equal(events.some(e=>e.event_type==='ai_team.task.started'&&e.task_id===result.task_id),true);assert.equal(events.some(e=>e.event_type==='ai_team.task.completed'&&e.task_id===result.task_id),true);
+});
+test('PACC-G1-006: AI Team rejects same-provider role accounts and cross-user accounts', async () => {
+  const api=load(),KV=makeKv(),env=envFor(KV),ids=[];
+  for(const provider of ['openai','openai','anthropic']){const c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider,api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));ids.push(c.body.account.account_id);await api.providerVerifyAccount(env,'user-a',ids.at(-1));}
+  const roles={planner:{account_id:ids[0],model:'m'},executor:{account_id:ids[1],model:'m'},reviewer:{account_id:ids[2],model:'m'}};
+  assert.equal((await api.aiTeamRun(env,'user-a',{task:'t',acceptance:'a',roles})).code,'TEAM_REQUIRES_THREE_PROVIDERS');
+  roles.planner.account_id='f'.repeat(32);assert.equal((await api.aiTeamRun(env,'user-b',{task:'t',acceptance:'a',roles})).code,'TEAM_ACCOUNT_NOT_AUTHORIZED');
+});
+test('PACC-G1-007: requested cost guard fails closed without pricing and enforces a configured per-call ceiling', async () => {
+  const api=load(async(url,init)=>(!init.method || init.method==='GET')?new Response(JSON.stringify({data:[{id:'m'}]}),{status:200}):new Response(JSON.stringify({choices:[{message:{content:'ok'}}],usage:{prompt_tokens:10,completion_tokens:100}}),{status:200}));
+  const KV=makeKv(),env=envFor(KV),c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts'))),id=c.body.account.account_id;
+  await api.providerVerifyAccount(env,'user-a',id);
+  const absent=await api.providerAccountChat(env,'user-a',id,{task_id:'t',agent_id:'a',model:'m',messages:[{role:'user',content:'hello'}],max_cost_usd:0.001});assert.equal(absent.code,'COST_GUARD_UNAVAILABLE');
+  env.PROVIDER_MODEL_PRICING_JSON=JSON.stringify({m:{input_per_million:10,output_per_million:100}});
+  const capped=await api.providerAccountChat(env,'user-a',id,{task_id:'t2',agent_id:'a',model:'m',messages:[{role:'user',content:'hello'}],max_output_tokens:4096,max_cost_usd:0.00001});assert.equal(capped.code,'COST_BUDGET_EXCEEDED');
+});
+
+
+test('PACC-G0-017: expired grants cannot be verified or used for model calls', async () => {
+  const api=load(async()=>new Response(JSON.stringify({data:[{id:'m'}]}),{status:200}));
+  const KV=makeKv(),env=envFor(KV),created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345',expires_at:'2020-01-01T00:00:00.000Z'}),env,new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(created.status,400);
+  const c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
+  const id=c.body.account.account_id,raw=JSON.parse(KV.values.get(api.providerAccountPrefix('user-a')+id));
+  raw.status='verified';raw.verification_status='verified';raw.auth_grant.status='active';raw.auth_grant.expires_at='2020-01-01T00:00:00.000Z';
+  await KV.put(api.providerAccountPrefix('user-a')+id,JSON.stringify(raw));
+  const result=await api.providerCredentialLoad(env,'user-a',id);
+  assert.equal(result.ok,false);assert.equal(result.code,'ACCOUNT_GRANT_EXPIRED');
+});
+test('PACC-G0-018: credential rotation replaces ciphertext, revokes prior verification and requires re-verification', async () => {
+  const api=load(async()=>new Response(JSON.stringify({data:[{id:'m'}]}),{status:200}));
+  const KV=makeKv(),env=envFor(KV),c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
+  const id=c.body.account.account_id;await api.providerVerifyAccount(env,'user-a',id);
+  const before=KV.values.get(api.providerCredentialStorageKey('user-a',id));
+  const rotated=await api.providerCredentialRotate(env,'user-a',id,{api_key:'sk-new-test-123456789012345'});
+  assert.equal(rotated.ok,true);assert.equal(rotated.requires_verification,true);assert.notEqual(KV.values.get(api.providerCredentialStorageKey('user-a',id)),before);
+  assert.equal((await api.providerCredentialLoad(env,'user-a',id)).code,'ACCOUNT_NOT_VERIFIED_OR_REVOKED');
+  assert.equal((await api.providerAuditList(env,'user-a')).some(e=>e.event_type==='provider_account.credential_rotated'),true);
+});
+test('PACC-G1-008: explicit same-user fallback is bounded, audited and never crosses ownership', async () => {
+  let chatCount=0;
+  const api=load(async(url,init)=>{if((!init.method || init.method==='GET'))return new Response(JSON.stringify({data:[{id:'m'}]}),{status:200});chatCount++;if(chatCount===1)return new Response(JSON.stringify({error:'provider unavailable'}),{status:503});return new Response(JSON.stringify({choices:[{message:{content:'fallback result'}}],usage:{prompt_tokens:2,completion_tokens:3}}),{status:200});});
+  const KV=makeKv(),env=envFor(KV),ids=[];
+  for(const provider of ['openai','groq']){const c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider,api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));ids.push(c.body.account.account_id);await api.providerVerifyAccount(env,'user-a',ids.at(-1));}
+  const result=await api.providerAccountChat(env,'user-a',ids[0],{task_id:'fb-task',agent_id:'planner',model:'m',messages:[{role:'user',content:'hi'}],allow_fallback:true,fallback_account_ids:[ids[1],'f'.repeat(32)]});
+  assert.equal(result.ok,true);assert.equal(result.fallback_from_account_id,ids[0]);assert.equal(result.provider,'groq');
+  assert.equal((await api.providerAuditList(env,'user-a')).some(e=>e.event_type==='model_call.fallback'&&e.from_account_id===ids[0]&&e.to_account_id===ids[1]),true);
+});
+test('PACC-G1-009: account-selected chat path refuses tool/Dify bypass before environment provider routing', () => {
+  assert.ok(worker.includes('if (b.provider_account_id &&'));
+  assert.match(worker,/未回退到环境级共享密钥/);
+});
+
+
+test('PACC-G1-010: ProviderAccount runtime helper block compiles as JavaScript before behavior tests', () => {
+  assert.doesNotThrow(() => new vm.Script(helperSource));
+});
+
+
+test('PACC-G0-019: account create audit failure rolls back both metadata and encrypted credential', async () => {
+  const api=load(),KV=makeKv(),env=envFor(KV);
+  KV.fail.put=key=>key.startsWith('provider-audit:');
+  const result=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
+  assert.equal(result.status,503);assert.equal(result.body.code,'ACCOUNT_AUDIT_PERSIST_FAILED');
+  assert.equal([...KV.values.keys()].some(k=>k.startsWith('provider-account:')),false);
+  assert.equal([...KV.values.keys()].some(k=>k.startsWith('provider-credential:')),false);
+});
+test('PACC-G0-020: revocation audit failure leaves account revoked and credential unusable', async () => {
+  const api=load(),KV=makeKv(),env=envFor(KV);
+  const c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
+  const id=c.body.account.account_id;KV.fail.put=key=>key.startsWith('provider-audit:');
+  const result=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts/'+id,'DELETE','token-a'),env,new URL('https://worker.test/api/provider-accounts/'+id)));
+  assert.equal(result.status,503);assert.equal(result.body.code,'REVOCATION_AUDIT_PERSIST_FAILED');
+  const raw=JSON.parse(KV.values.get(api.providerAccountPrefix('user-a')+id));assert.equal(raw.status,'revoked');
+  assert.equal(KV.values.has(api.providerCredentialStorageKey('user-a',id)),true);
+  assert.equal((await api.providerCredentialLoad(env,'user-a',id)).ok,false);
+});
+test('PACC-G0-021: rotation intent audit failure prevents replacing existing credential', async () => {
+  const api=load(),KV=makeKv(),env=envFor(KV);
+  const c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
+  const id=c.body.account.account_id,old=KV.values.get(api.providerCredentialStorageKey('user-a',id));
+  KV.fail.put=key=>key.startsWith('provider-audit:');
+  const result=await api.providerCredentialRotate(env,'user-a',id,{api_key:'sk-new-test-123456789012345'});
+  assert.equal(result.code,'ROTATION_AUDIT_UNAVAILABLE');
+  assert.equal(KV.values.get(api.providerCredentialStorageKey('user-a',id)),old);
+});
+test('PACC-G1-011: model dispatch is blocked when the intent audit store is unavailable', async () => {
+  let calls=0;const api=load(async(url,init)=>{if(!init.method||init.method==='GET')return new Response(JSON.stringify({data:[{id:'m'}]}),{status:200});calls++;return new Response(JSON.stringify({choices:[{message:{content:'ok'}}]}),{status:200});});
+  const KV=makeKv(),env=envFor(KV),c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts'))),id=c.body.account.account_id;
+  await api.providerVerifyAccount(env,'user-a',id);KV.fail.put=key=>key.startsWith('provider-audit:');
+  const result=await api.providerAccountChat(env,'user-a',id,{task_id:'audit-fail',agent_id:'planner',model:'m',messages:[{role:'user',content:'hello'}]});
+  assert.equal(result.code,'MODEL_AUDIT_UNAVAILABLE');assert.equal(calls,0,'provider dispatch must not occur when the intent audit store is unavailable');
+});

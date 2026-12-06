@@ -468,3 +468,35 @@ UEAP 不另造事件系统；所有动作写入第 3 节 Audit Event Schema，�
 - 环境阻塞、依赖冻结、外部服务不可用、workflow 解析失败、代码测试失败必须分开记录。不得将 BLOCKED/SKIPPED/NOT RUN 伪装成 PASS，也不得将某个层级的阻塞扩大成全项目停工。
 
 **对 GPT 对话的交接要求：** 新对话开始项目工作时，先读取 PROJECT-MEMORY.md 与 DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md，再核对当前 main、相关 PR、最近完整 SHA 和真实 Actions 证据；不得只依赖旧对话摘要或历史快照。执行中持续维护这两份权威文件及本文件所属专题文档中的状态。
+
+
+## 2026-12-06 — Audit Core 与历史治理成果的架构缺口映射
+
+历史可复用的身份映射、Capability 门禁、Manifest、危险操作审批、任务历史和 Delivery Evidence 已映射到 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md)。它们属于分散治理基础，不等于统一 Audit Core 已完整实现。当前 G0 缺口仍包括统一版本化事件写入、审计先写后执行、跨模块 correlation 查询、Evidence Ledger、拒绝/失败/取消/重试记录，以及审计存储故障 fail-closed。不得新建第二套任务存储或审计数据库；先复用现有模块并补统一适配和可验证接入。
+
+
+## 2026-12-06 — ProviderAccount / AuthGrant 审计映射
+
+用户自有多品牌 AI 账户是聚合体核心资源，必须纳入现有十个审计模块，不新增审计分母或第二套日志系统：
+
+- **AG-01 身份与授权**：账户绑定/解绑、账户归属 user/tenant、OAuth consent、API Key/CLI 授权登记、scope 变化、刷新/过期/撤销、授权主体变化、拒绝与跨用户访问拦截。
+- **AG-03 模型调用**：每次调用使用的 provider_id、非秘密 provider_account_ref、auth_mode、auth_grant_ref、model ID/version、Agent role/run、路由原因、预算/额度归属、耗时、费用估算、限流/降级/重试和结果。
+- **AG-04 工具与外部连接器**：Provider adapter/CLI/Runtime 的来源、版本、授权能力、外部数据传递范围和执行结果。
+- **AG-05 人工审批**：需要人工同意的账户绑定、授权 scope 扩大、账户共享/组织级授权和高风险数据外发，审批必须绑定精确 ProviderAccount/AuthGrant/scope/operation fingerprint。
+- **AG-09 系统配置与治理**：账户默认路由、模型白名单、预算/额度阈值、自动回退规则和 Provider adapter 配置变更。
+- **AG-10 审计完整性**：审计查询和导出受独立授权；绝不记录 OAuth Token、API Key、密码、Cookie、refresh token、私钥或原始 Authorization header。
+
+事件 Schema 可增加非秘密字段 provider_id、provider_account_ref、auth_grant_ref、auth_mode、credential_ref、billing_owner_ref、routing_reason、fallback_from_account_ref。Provider Credential Store 必须强制加密、支持密钥版本与轮换；密钥缺失/解密失败时 fail-closed，绝不回退明文。现有 Feishu fsUSeal() 的可选加密模式不满足该要求，不可直接复用。字段必须是服务端解析/生成的引用，不能信任客户端提交的 account/user 字段；credential_ref 不得可反查秘密值。审计记录账户切换、授权拒绝、额度耗尽、授权失效和 fallback 结果，确保能够回答“谁的哪个账户，在何种授权下，被哪个 Agent 用于哪次模型调用”。
+
+
+## ProviderAccount / AI Team event mapping (implementation slice 2026-12-06)
+
+The first ProviderAccount runtime slice emits user-scoped events through `providerAuditAppend`:
+- `provider_account.verification_probe_succeeded`, `provider_account.verified`, `provider_account.verification_failed`
+- `provider_account.credential_rotated`
+- `model_call.intent`, `model_call.dispatched`, `model_call.completed`, `model_call.failed`, `model_call.budget_rejected`, `model_call.fallback`
+- `ai_team.task.started`, `ai_team.task.stopped`, `ai_team.task.completed`
+
+Event fields bind actor user, account, provider, task, agent, model, usage, configured cost and correlation references where available. Raw credentials and handoff contents are excluded. `GET /api/provider-audit` is scoped to the authenticated user.
+
+This is a bridge, not yet canonical Audit Core/UEAP integration: events are KV records with application-level append-only behavior, not a cryptographic hash chain; durable retention, tamper evidence, export authorization and cross-service correlation remain open. Keep the existing Audit Core schema authoritative and migrate these events through its adapter before claiming unified audit acceptance.

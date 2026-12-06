@@ -294,3 +294,30 @@ P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 - 环境阻塞、依赖冻结、外部服务不可用、workflow 解析失败、代码测试失败必须分开记录。不得将 BLOCKED/SKIPPED/NOT RUN 伪装成 PASS，也不得将某个层级的阻塞扩大成全项目停工。
 
 **对 GPT 对话的交接要求：** 新对话开始项目工作时，先读取 PROJECT-MEMORY.md 与 DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md，再核对当前 main、相关 PR、最近完整 SHA 和真实 Actions 证据；不得只依赖旧对话摘要或历史快照。执行中持续维护这两份权威文件及本文件所属专题文档中的状态。
+
+
+## 2026-12-06 — 历史核销成果与最终架构集成缺口台账
+
+新增权威交叉映射：[ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md)。该台账将历史已合并/已核销成果映射到 P0–P7，区分 VERIFIED_REUSABLE、IMPLEMENTED_NOT_INTEGRATED、GAP_NOT_VERIFIED，并记录首批 G0/G1/G2 集成缺口。它不重置 Workbench 十项硬约束、Workbench 14/17 项、AgentOS UCK、Audit Core 十模块/十二质量领域的独立分母，也不把局部 PASS 扩大成整层完成。
+
+当前架构判断：优先复用 PR #377 认知上下文、PR #389 Feishu 身份映射、PR #385 Capability/Dify 门禁、Workbench Manifest/task lineage、现有模型池与 Actions/Preview 证据链；真正的跨模块缺口集中在统一 Execution Context/UEAP 贯穿、Policy Decision/resource scope、Audit Core 事件写入与 Evidence Ledger、任务状态机、Model/Runtime Adapter、Tool Hub 生命周期、双 Agent 真实协作和统一观测查询。详细证据边界与整改门槛以台账为准。
+
+
+## 16. 产品核心能力纠偏：用户自有多品牌 AI 账户与协作
+
+聚合体的核心产品不是“把多个模型 API 放进一个聊天框”，而是：**用户将自己有权使用的不同品牌 AI 平台账户/运行时接入聚合体，由聚合体在用户授权边界内组织它们成为可协作的 AI 团队。** 用户账户资源、Provider、模型、Agent、Runtime 是不同对象，不得混称为“模型列表”。
+
+### 16.1 统一对象与边界
+- Provider：品牌/服务提供方；ProviderAccount：某个聚合体用户绑定的该 Provider 账户；AuthGrant：该账户授予聚合体的特定授权；CredentialRef：凭据保管系统中的非秘密引用；Model：账户授权范围内可调用的模型；Agent：承担角色与任务的执行主体；Runtime：模型或 Agent 实际运行环境。
+- 一个用户可绑定多个品牌、同品牌多个账户；账户归属必须绑定已认证的聚合体 user/tenant，不能由请求体 user_id/account_id 指定或覆盖。
+- Agent 调用必须显式选择一个当前有效且属于当前用户/租户的 ProviderAccount/AuthGrant，并校验模型能力、授权 scope、账户状态、额度/预算与策略；不得因某账户失败而静默借用其他用户或未授权账户。
+- 凭据只存受控 Secret/Credential Store；数据库、UEAP、审计和日志仅保存随机/稳定引用、授权元数据和脱敏摘要，不保存 Token、API Key、密码、Cookie、浏览器会话或私钥。凭据必须强制加密；加密密钥缺失、密文损坏或密钥版本未知时 fail-closed，禁止任何明文 fallback。现有 Feishu fsUSeal() 在 FEISHU_TOKEN_KEY 缺失时会回退明文，不得直接复用作 AI 凭据存储。
+
+### 16.2 官方授权模式矩阵
+分别适配并逐 Provider 记录官方支持状态：OAuth/授权 API、官方 API Key、官方 CLI/订阅认证、本地用户自托管 Runtime。网页订阅权益不自动授予第三方 API 权限；只有供应商明确支持且条款允许的 OAuth/CLI 路径才可使用对应订阅权益。不得抓取或复用网页 Cookie/会话令牌，不绕过登录、验证码、订阅或访问控制。每个适配器需有授权范围、计费主体、额度查询能力、过期/刷新/撤销机制、服务条款链接与故障语义。
+
+### 16.3 多品牌 AI 团队协作
+Orchestrator 可按任务角色分派不同 ProviderAccount 上的模型/Agent，例如规划、执行、审查；角色不绑定固定品牌。每次 handoff 保留 task/correlation/agent_run 关联、输入输出摘要、账户引用、模型标识、授权决策、预算消耗和结果证据。共享上下文按用户/项目/任务授权裁剪；不得把某一账户的私有会话历史自动泄露给另一 Provider 或 Agent。
+
+### 16.4 本能力的独立验收边界
+必须覆盖账户绑定/解绑、多个账户选择、OAuth/API Key/CLI/Runtime 各自能力边界、过期/撤销、额度不足、Provider 不可用、账户跨用户串用、无授权调用、降级路由和审计归因。此能力映射到 P0 身份/Trust、P1 Orchestrator、P2 Model/Runtime Gateway、P5 Trust、P6 Audit；它不改变任何既有验收分母。
