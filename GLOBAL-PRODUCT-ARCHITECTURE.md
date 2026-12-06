@@ -149,8 +149,8 @@ Reserve four channel families:
 2. **Priority 2 — Cryptocurrency:** reserve USDT/BTC capability and a provider-neutral adapter slot from the first launch; live checkout requires a separate acceptance gate.
 3. **Optional card alternatives:** Paddle (Merchant of Record) and Stripe (direct processing) are not selected launch fallbacks.
 Coinbase Commerce and NOWPayments remain candidate crypto adapters; select a provider only after provider, asset/network, custody, security, and jurisdiction review. Supported asset/network combinations must be explicitly allowlisted.
-4. **Alipay / CNY:** reserved future adapter, activated in a later phase.
-5. **WeChat Pay / CNY:** reserved future adapter, activated in a later phase.
+3. **Alipay / CNY:** reserved future adapter, activated in a later phase.
+4. **WeChat Pay / CNY:** reserved future adapter, activated in a later phase.
 
 Apple App Store and Google Play store billing remain separate store-purchase adapters with their required verification lifecycles. Gumroad may remain an optional creator-commerce adapter; it is not a replacement for any of the four channel families.
 
