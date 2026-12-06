@@ -374,3 +374,17 @@ P7 is part of the final vision and is not a new P8. P0–P6 execution and govern
 Possible monetization surfaces include the platform subscription, paid Agent packages with a platform fee, and optional developer verification/distribution services. These remain commercial hypotheses: no 30% take rate, USD 99/year certification, USD 19.90 package price, user count or revenue forecast is approved. Reuse Billing & Entitlements and keep product/Agent entitlements separate from BYOA model-provider usage. Lemon Squeezy is the priority-1 first-launch card/USD direction, but its ability to onboard third-party sellers or split marketplace payouts is not assumed; creator payout requires a separate provider, legal, tax, dispute and accounting gate.
 
 The authoritative implementation crosswalk remains ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12 on the architecture mapping branch. Do not create a duplicate matrix or change P0–P7, AG-01–AG-10, GPA-01–GPA-10, AgentOS UCK, UEAP, Workbench or Audit Core acceptance denominators.
+## GitHub developer supply chain and Agent Store boundary (2026-12-07)
+
+GitHub is the preferred initial developer source and collaboration integration for the existing P7 ecosystem: developers can author Agent packages in repositories, collaborate through Issues and pull requests, attach CI evidence, and publish versioned source releases. 聚合体 is responsible for what happens after source intake: validating the package, building it in isolation, verifying dependencies and requested permissions, producing an immutable signed artifact, publishing it to the Agent Registry/Store, and governing installation, execution, updates, revocation and takedown.
+
+The boundary is explicit:
+
+- **GitHub** manages source collaboration and source history; it does not authorize an Agent to access a 聚合体 user's models, tools, projects or data.
+- **Universal Agent Engine / P0–P6** manages runtime orchestration and all identity, grants, scopes, approvals, isolation, audit and delivery decisions.
+- **P7 Agent Developer Ecosystem / Agent Store** manages package contracts, developer tooling, validation, provenance, signing, Registry/discovery, distribution and later package commerce.
+- **GitHub Marketplace** is a separate channel for GitHub Apps and Actions. It is not the 聚合体 Agent Store, and a GitHub Marketplace listing is not an Agent security certification.
+
+Repository contents and build scripts are untrusted. A pinned commit/release must pass isolated build and validation; no ambient secrets are exposed; the resulting artifact is immutable and signed; runtime authorization is independently evaluated for each user/task. GitHub is the first integration, not the only publishing source. This direction is part of the existing P7 final vision, not a new phase or P8.
+
+This is an architecture decision and mapping only. It does not claim an importer, isolated builder, signer, Registry, Agent Store, GitHub App, Marketplace listing, official partnership or creator payout flow is implemented or accepted.
