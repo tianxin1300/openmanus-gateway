@@ -2404,3 +2404,11 @@ Validated code/test HEAD: `45d702bdb0526fd44a9dd6fcecd0b6ee2b4384b8`. Actions Ru
 - Required to finish L4: add the separate GitHub Actions secret `CLOUDFLARE_PAGES_DEPLOY_TOKEN` with Cloudflare Pages:Edit on the target account/project `zhineng`. Keep `CLOUDFLARE_API_TOKEN` read-only for diagnostics; the workflow now fails closed before the API call if the dedicated secret is missing. Then rerun the isolated Preview and all four devices. No production deployment or main merge occurred.
 
 PR #978 remains Draft and stacked on PR #953. L4 is not accepted until the real Preview and device matrix pass.
+
+
+## Cloudflare Pages Preview 凭据收敛（2026-12-06）
+
+- 用户明确选择复用既有 `CLOUDFLARE_API_TOKEN`，不新增 `CLOUDFLARE_PAGES_DEPLOY_TOKEN`。Cloudflare Token 的权限调整由用户在 Cloudflare 控制台完成；仓库 Actions Secret 仍沿用原名称和值，不要求用户在聊天中提供令牌。
+- `test-project.yml` 的 L4 预检与隔离 Pages Preview 上传统一读取 `secrets.CLOUDFLARE_API_TOKEN`；预检在 API 调用前 fail closed。该令牌现承担诊断与隔离 Pages Preview 所需权限，具体最小权限应以 Cloudflare 实际授权为准。
+- 仅允许创建非生产 PR Preview 分支（`pr32-e2e-*`）；不改变 Pages 自动生产部署关闭状态，不部署生产。
+- 历史 `CLOUDFLARE_PAGES_DEPLOY_TOKEN` 缺失失败属于旧配置下的预检结果；代码收敛后必须针对当前 HEAD 重新运行 L4，并检查失败 job 完整日志。此前 L1/L2/L3 证据不自动代表新 SHA 已验收。
