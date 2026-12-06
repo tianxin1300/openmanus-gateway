@@ -35,7 +35,7 @@ Before the next implementation slice: refresh main and open PR state, inspect th
 
 All active payment and Credits decisions are owned by [GLOBAL-PRODUCT-ARCHITECTURE.md §4](./GLOBAL-PRODUCT-ARCHITECTURE.md). First launch: Paddle USD subscriptions only, with no Credits/top-up balance. Coinbase Commerce USDT/USDC is reserved priority 2 behind a separate live-activation gate. Alipay and WeChat Pay are later regional channels. An OpenRouter-style USD-funded Credits balance ($10 = 1,000 illustrative Credits for Pro/plugins/templates) is a post-listing target approximately 2–3 months later, not a launch feature. Credits never pay BYOA model-provider usage. Historical payment snapshots in this handoff are superseded and must not be used as current decisions.
 
-Paddle account eligibility, supported jurisdictions, KYC, tax, payout and subscription capabilities require verification before onboarding or live charging. No live payment, merchant onboarding or funds movement is authorized by this architecture update.
+Paddle account eligibility, supported jurisdictions, KYC, tax, payout, Alipay approval and CNY/location restrictions require verification before onboarding or live charging. Paddle Alipay cannot be saved for future use; automatic recharge must not assume Alipay eligibility. No live payment, merchant onboarding or funds movement is authorized by this architecture update.
 
 
 
@@ -99,11 +99,11 @@ The matrix must map existing Workbench 14-item, Workbench hard-constraint, Agent
 **Current state:** architecture and phase decisions only; no payment runtime implementation is claimed.
 
 1. Establish and test provider-neutral order, payment-event, subscription, refund/revocation, reconciliation, idempotency and entitlement contracts with deterministic Mock Adapters.
-2. First launch is Paddle USD subscription billing only. Verify provider eligibility, supported jurisdictions, tax/payout requirements and subscription capabilities before onboarding. Do not add a stored-value Credits balance or top-up flow to the launch scope.
-3. Reserve Coinbase Commerce for USDT/USDC as priority 2. Live activation requires an explicit provider/network/custody/security/jurisdiction gate and end-to-end acceptance.
-4. Add Alipay and WeChat Pay only in a later regional phase.
-5. Approximately 2–3 months after listing, plan a separate Credits-balance upgrade: USD top-ups, illustrative initial conversion $10 = 1,000 Credits, and spend on eligible platform products such as Pro, plugins and templates. Design immutable ledger, verified purchase events, account binding, idempotency, refunds/chargebacks, reconciliation and entitlement consumption before implementation.
-6. Credits are platform stored value only; they do not pay BYOA model-provider usage. No cash-out or peer transfer is implied. Apple App Store and Google Play billing remain separate store adapters.
+2. First launch is Paddle card + Alipay manual Credits top-ups backed by a unified USD-denominated ledger. Verify provider eligibility, supported jurisdictions, tax/payout requirements, Alipay approval, and CNY/location restrictions before onboarding. Do not ship automatic recharge in the first launch.
+3. Roll out Coinbase Commerce for USDT/USDC approximately 2–3 weeks after first launch. Live activation requires an explicit provider/network/custody/security/jurisdiction gate and end-to-end acceptance.
+4. Alipay is part of the first launch through Paddle, subject to approval and China/CNY restrictions; WeChat Pay remains a later regional channel.
+5. The Credits balance and manual top-up ledger are part of the first launch. Initial illustrative USD conversion: $10 = 1,000 Credits. Credits can purchase eligible platform products such as Pro, plugins and templates. Implement immutable ledger, verified purchase events, account binding, idempotency, refunds/chargebacks, reconciliation and entitlement consumption before launch.
+6. Add automatic recharge and saved-payment-method management only after the Credits ledger and provider lifecycle are live and accepted; Alipay is not eligible for saved-method auto-recharge. Credits are platform stored value only; they do not pay BYOA model-provider usage. No cash-out or peer transfer is implied. Apple App Store and Google Play billing remain separate store adapters.
 
 The authoritative payment decision and contract are in GLOBAL-PRODUCT-ARCHITECTURE.md §4. This handoff is an execution pointer, not a competing payment specification.
 
@@ -163,7 +163,7 @@ The authoritative payment decision and contract are in GLOBAL-PRODUCT-ARCHITECTU
 2. Update PR #1095 body and this handoff with the current exact SHA and actual test layers; keep Draft.
 3. Reconcile #667 / #1080 documentation overlap and branch dependencies before any merge decision.
 4. Continue payment contract closure according to GLOBAL-PRODUCT-ARCHITECTURE.md §4; do not implement a vendor adapter until the provider-neutral contract and phase-specific acceptance gates are ready.
-5. Keep Paddle USD subscription billing as the priority-1 first-launch direction; Coinbase Commerce USDT/USDC is reserved priority 2; Alipay and WeChat Pay are later. Credits remain a post-listing phase.
+5. Keep Paddle card + Alipay manual Credits top-ups as first launch; Coinbase Commerce USDT/USDC follows approximately 2–3 weeks later; WeChat Pay is later. Automatic recharge follows only after the Credits ledger and provider lifecycle are live and accepted.
 
 
 ---
@@ -181,7 +181,7 @@ This section supersedes earlier head/run values in this file where they conflict
   - L4 SKIPPED by impact plan; no browser/device/preview acceptance was required for this server-side contract slice.
   - The earlier first-run syntax failure and later assertion-helper failure were fixed on subsequent SHAs. The L2 planner gap was then fixed and verified on this exact head.
 - PR #1095 remains Draft/unmerged. This is exact-SHA mock/contract verification only. The in-memory store is not production persistence; no live payment vendor, Stripe SDK, crypto processor, merchant credential, Worker route, checkout, charge or funds movement exists.
-- **Payment next gate:** follow GLOBAL-PRODUCT-ARCHITECTURE.md §4; first launch Paddle subscriptions only, then separately gated Coinbase Commerce USDT/USDC, regional Alipay/WeChat, and post-listing Credits.
+- **Payment next gate:** follow GLOBAL-PRODUCT-ARCHITECTURE.md §4; first launch Paddle card + Alipay manual Credits top-ups, then Coinbase Commerce USDT/USDC approximately 2–3 weeks later; WeChat Pay later; automatic recharge after the Credits ledger is live and accepted.
 - The Workbench Manifest reverse-authorization / third-item audit remains paused and unaccepted. Do not silently resume it or count this billing work toward Workbench acceptance.
 - Active ProviderAccount/Local Runtime PR branches remain non-linear/behind their current parent heads as recorded in the architecture register. Reconcile their dependency chain before integration; do not stack new work on stale parents.
 
