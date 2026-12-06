@@ -148,7 +148,7 @@ The only build-priority sequence is [AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md). 
 
 This is the already-approved P0–P7 vision, not a new product line, P8, or a new acceptance denominator.
 
-Commercial scenario Agents are packaged applications/workflows that exercise the same P0–P6 engine under P5 governance. First-party scenario packages can be developed as product capabilities; third-party packages enter through P7 contracts and trust controls. Neither may bypass platform policy, user consent, tenant isolation, tool authorization, audit, or final side-effect validation.
+Scenario Agent packages are applications/workflows that exercise the same P0–P6 engine under P5 governance; package distribution and any later monetization remain subject to the P7 launch boundary below. First-party scenario packages can be developed as product capabilities; third-party packages enter through P7 contracts and trust controls. Neither may bypass platform policy, user consent, tenant isolation, tool authorization, audit, or final side-effect validation.
 
 **One Manifest governance contract for first- and third-party Agents:** both use the same versioned Agent Manifest, Capability schema, validation rules and runtime invocation contract. A Manifest/Capability declares requested capabilities and scopes; it never grants authority. The server/runtime independently verifies the authenticated user and tenant, ownership of the selected ProviderAccount/AuthGrant or user-supplied API key, project/task/resource scope, current policy, required human approval and revocation state at execution time. First-party Agents receive no implicit privilege over third-party Agents. Missing, stale, forged or unverifiable authorization is denied by default.
 
