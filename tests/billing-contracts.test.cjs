@@ -20,14 +20,14 @@ function errorCode(fn, code) {
 test('BILLING-CONTRACT-001: four direct-payment channel families have explicit phase and currency boundaries', () => {
   assert.deepEqual(Object.keys(PAYMENT_CHANNELS), ['card', 'crypto', 'alipay', 'wechat_pay']);
   assert.equal(PAYMENT_CHANNELS.card.phase, 'initial');
-  assert.equal(PAYMENT_CHANNELS.crypto.phase, 'initial');
+  assert.equal(PAYMENT_CHANNELS.crypto.phase, 'later');
   assert.equal(PAYMENT_CHANNELS.alipay.phase, 'later');
   assert.equal(PAYMENT_CHANNELS.wechat_pay.phase, 'later');
   assert.equal(PAYMENT_CHANNELS.card.orderCurrency, 'USD');
   assert.equal(PAYMENT_CHANNELS.crypto.orderCurrency, 'USD');
   assert.equal(PAYMENT_CHANNELS.alipay.orderCurrency, 'CNY');
   assert.equal(PAYMENT_CHANNELS.wechat_pay.orderCurrency, 'CNY');
-  assert.deepEqual(PAYMENT_CHANNELS.crypto.assets, ['USDT', 'BTC']);
+  assert.deepEqual(PAYMENT_CHANNELS.crypto.assets, ['USDT', 'USDC']);
 });
 
 test('BILLING-CONTRACT-002: normalize valid USD card order and exclude provider-specific fields', () => {
@@ -50,6 +50,8 @@ test('BILLING-CONTRACT-003: reject invalid amount, currency, channel and purchas
   errorCode(() => normalizeOrder({ ...base, currency: 'EUR' }), 'BILLING_CHANNEL_CURRENCY_MISMATCH');
   errorCode(() => normalizeOrder({ ...base, channelFamily: 'unknown' }), 'BILLING_UNSUPPORTED_CHANNEL');
   errorCode(() => normalizeOrder({ ...base, purchaseType: 'freeform' }), 'BILLING_INVALID_PURCHASE_TYPE');
+  errorCode(() => normalizeOrder({ ...base, channelFamily: 'crypto', purchaseType: 'subscription' }), 'BILLING_RECURRING_NOT_SUPPORTED_FOR_CHANNEL');
+  errorCode(() => normalizeOrder({ ...base, channelFamily: 'alipay', currency: 'CNY', purchaseType: 'subscription' }), 'BILLING_RECURRING_NOT_SUPPORTED_FOR_CHANNEL');
 });
 
 test('BILLING-CONTRACT-004: regional channel contracts reserve CNY without activating live adapters', () => {
