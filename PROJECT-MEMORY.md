@@ -1,3 +1,18 @@
+# Current architecture memory — authoritative summary (2026-12-07)
+
+- Product decisions: [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md).
+- Eight capability-module boundaries: [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md).
+- Only current roadmap: [AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md), P0–P7. Legacy P0.5/P0–P5 route paragraphs below are historical and superseded.
+- Architecture-to-code crosswalk: [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md).
+- Acceptance evidence: [ACCEPTANCE.md](./ACCEPTANCE.md); preserve all independent acceptance denominators.
+- Product layers: Universal Agent Engine / Total Agent; Scenario Agents; P7 Agent Developer Ecosystem / Agent Store. Scenario Agents are P1 workloads; third-party publishing/distribution is P7.
+- Total Agent is local-first by default; BYOA official account authorization and user API keys are parallel modes. AgentOS is a single-Agent cognitive kernel, not the team orchestrator.
+- Payment direction: Lemon Squeezy priority 1 card/USD; crypto USDT/BTC priority 2 with capability reserved from initial architecture and live activation separately gated; Paddle/Stripe optional alternatives; Alipay/WeChat later regional CNY channels. No live payments or creator payouts are authorized or implied.
+
+This summary is a navigation/continuity aid. It does not override the linked normative sources and does not claim implementation or acceptance.
+
+---
+
 # 🚨 永久协作规则：GitHub Connector 与受控 Workflow Relay（必须遵守）
 
 ## 名称、位置与职责边界（不要混淆）
@@ -264,7 +279,7 @@
 
 主次关系：AI Team 是面向用户的价值与产品主线；AgentOS 是单个 Agent 的认知内核；Gateway/Router/Runtime 是接入与执行底座；Workbench 14 项是首个真实执行场景并独立验收；Agent Manifest、Capability、ACP/A2A 互操作、Registry、Scheduler 与 Agent Network 从真实协作需求中逐步沉淀，属于长期基础设施路线。
 
-当前路线：P0 收尾现有 AgentOS/Workbench 与既有承诺；P1 盘点现有连接器并验证官方 OAuth/API Key/本地 CLI 或 Runtime 接入；P2 做至少两个不同模型或 Agent/Runtime 的真实协作闭环；P3 补团队记忆、权限、审计、取消、恢复、成本和人工审批；P4 抽象 Manifest/Capability/互操作协议；P5 再评估 Registry、开放网络和 Marketplace。
+**Historical route snapshot (2026-12-03; superseded):** the P0–P5 sequence in this paragraph is retained only as historical context. The current and only roadmap is P0–P7 in [AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md); P7 includes third-party Agent publishing and the Agent Store final vision.
 
 连接边界：网页订阅（如 Plus/Pro）不自动等于第三方 API 权限。必须区分官方 OAuth、官方 API、CLI 订阅认证和本地 Runtime；逐供应商验证支持方式、计费、权限与条款。不得把浏览器 Cookie、网页会话或密码当通用 API。
 
@@ -419,7 +434,7 @@ Execution pause/resume: the previously discussed Workbench auto-repair Manifest 
 - USD is the global public pricing default. First payment launch priority 1: Lemon Squeezy with USD-denominated orders. Priority 2: crypto (USDT/BTC) capability and adapter slot reserved from the first launch architecture; live checkout has a separate acceptance gate. Paddle and Stripe remain optional alternative card adapters. Alipay and WeChat Pay are reserved for a later CNY/RMB collection phase.
 - Priority 1: Lemon Squeezy card/USD for first launch. Priority 2: reserve crypto (USDT/BTC) capability and adapter slot from the first launch architecture; Coinbase Commerce and NOWPayments remain candidate processors and live checkout requires a separate acceptance gate. Paddle and Stripe are optional alternative card adapters. Alipay and WeChat Pay remain reserved for later CNY/RMB collection. App Store and Google Play remain separate store adapters; Gumroad is optional.
 - Do not make company incorporation or mainland-China filing an architectural prerequisite for this solo-developer product. Do not promise universal eligibility: provider onboarding, identity verification, tax forms, payout access, and legal duties remain jurisdiction/provider-specific.
-- Exact prices, plans, billing cadence, first direct-payment vendor, and launch jurisdiction remain undecided.
+- Exact prices, plans, billing cadence, and launch jurisdiction remain undecided. Lemon Squeezy is already selected as the priority-1 first-launch card/USD direction; eligibility and live activation remain separately gated.
 - Normative source: [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md). These are product decisions, not payment integrations or launch/legal acceptance evidence.
 
 
