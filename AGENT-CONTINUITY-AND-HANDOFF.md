@@ -253,3 +253,10 @@ The architecture documentation work is split across two existing Draft PRs with 
 Always refresh each PR's live head SHA and latest exact-SHA Actions run before relying on this snapshot. PR descriptions are the current evidence pointer and must be updated after any subsequent branch commit. Both PRs remain Open + Draft and unmerged. Main remains `3cd5adc96314b7090d05c47539213338ee278361`; no production deployment, vendor onboarding, payment activation, GitHub App registration or Marketplace listing occurred.
 
 The controlled Relay correctly detected that PR #1080's exact SHA already had an active automatic PR run and skipped the duplicate dispatch.
+
+
+## Exact-head documentation validation — 2026-12-07
+
+- **PR #1080:** exact head `14cc3eabbfcf0f54a1d96273c2b5e337a7ea9aae`; `test-project` Run [47690548424](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47690548424) completed SUCCESS. Installation-freeze check PASS; L1/L2 impact job SUCCESS with L2 skipped as documentation-only / not required; L3 GitHub lifecycle and Workbench merge/CAS E2E PASS; L4 SKIPPED by impact policy.
+- **PR #667:** exact head `68d84654eafa38e8e3bab236fe0e93cbed720bf3`; `test-project` Run [47690148513](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47690148513) completed SUCCESS. Installation-freeze check PASS; L1/L2 impact job SUCCESS with L2 skipped as documentation-only / not required; L3 GitHub lifecycle and Workbench merge/CAS E2E PASS; L4 SKIPPED by impact policy.
+- These are exact-head workflow checks, not full product acceptance, Agent Store implementation acceptance, provider-account acceptance or P0–P7 completion. The two PRs remain Draft and unmerged; no main write or production deployment occurred.
