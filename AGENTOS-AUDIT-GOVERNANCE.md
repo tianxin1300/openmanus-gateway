@@ -496,3 +496,15 @@ UEAP 不另造事件系统；所有动作写入第 3 节 Audit Event Schema，�
 依赖顺序：P0 身份/任务/授权/审计事件契约先建立；P2 ProviderAccount-aware Model/Runtime Gateway 消费可信账户与授权；P1 Orchestrator 在已授权模型/Agent/Runtime 上完成跨品牌分工与交接；P3 Tool Hub、P4 Workflow 分别提供受控工具和可恢复任务执行；P5 Trust 对全部阶段持续强制；P6 Knowledge/Observability 贯穿记录证据；P7 只在真实互操作闭环后抽象生态协议。P1 与 P2 的产品路线优先级仍服从 CORE-CAPABILITY-ARCHITECTURE.md，以上是安全/技术前置依赖，不重写产品优先级。
 
 Workbench 十项硬约束仍是独立分母。AG-01～AG-10 的映射不代表 Workbench 任一项自动销项；尤其 Workbench 第 3 项必须按专项账本核验服务端授权、资源范围、任务绑定、默认拒绝和绕过防护。
+
+
+## 2026-12-06 — Local Runtime implementation evidence overlay
+
+PR #978 now supplies partial P0/P2/P5/P6 evidence: encrypted local Ed25519 runtime identity; explicit-account pairing; signed runtime claim/ack; local SIWC invocation; encrypted pending acknowledgement recovery; and DO events for ack, expiry, cancellation and revocation. Exact source/test SHA `6c5ef57d967d41edebaa3ee3f214a1345865f746`, Run #47588693227: L1 254/254, L2 723/723, L3 PASS, L4 ENVIRONMENT_BLOCKED, installation freeze SUCCESS.
+
+This does not close AG-01/03/05/07/10:
+- AG-01/07 still lack UEAP task/project/correlation/agent-run and runtime grant binding.
+- AG-03 lacks AgentOS/Model Gateway dispatch into Local Runtime.
+- AG-05 lacks server-authoritative approvalRef + operation fingerprint + policy-version binding; current enqueue consent is owner-authenticated `user_approved` plus short-lived consent ID.
+- AG-10 local DO events are not integrated into unified Audit Event Core/Evidence Ledger or cross-module evidence queries.
+- L4 Preview, real provider account/model and device acceptance remain open.
