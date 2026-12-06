@@ -16,7 +16,7 @@ Build a globally reusable, local-first, BYOA Universal Agent Engine. Users conne
 
 The product has three connected layers:
 
-1. **Universal Agent Engine / Total Agent** — the governed orchestration control point.
+1. **Universal Agent Engine / Total Agent** — one product and orchestration system: the Total Agent is its single root Agent and governed control point, coordinating all Scenario Agents.
 2. **Scenario Agents** — first-party and third-party domain packages running as bounded workloads on the shared engine.
 3. **P7 Agent Developer Ecosystem / Agent Store** — standards, SDK/authoring, validation, provenance/signing, Registry/discovery, publishing, distribution and later commercial marketplace surfaces.
 
