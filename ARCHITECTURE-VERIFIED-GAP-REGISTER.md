@@ -597,3 +597,28 @@ The above is a P7 decomposition under the existing roadmap. P0–P6 execution/go
 - The verified `main` HEAD at this check was `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`.
 - Exact-head pre-merge workflow runs #47690148513 (#667) and #47690920200 (#1080) succeeded. No post-merge push workflow run, check-run or status context was returned for the merge SHA; post-merge CI is therefore NOT VERIFIED, not PASS.
 - This records documentation integration only. It does not close Provider-account/G0, Agent Store, P0–P7, or any independent acceptance denominator. No production deployment or payment activation occurred.
+
+
+## 12.13 P7 Agent commerce and dual-ledger economics — future commercial phase (2026-12-07)
+
+**Decision:** The long-term P7 Agent ecosystem includes paid Scenario Agent products. Developers may price their Agent service; buyers pay the Agent-service fee; the developer receives a configurable contracted share and the platform receives a configurable commission. This is distinct from the initial P7 developer-distribution release. It does not change the P0–P7 roadmap, initial Store launch boundary, or any existing acceptance denominator.
+
+| Economic surface | Architecture mapping | Required record / enforcement | Current status |
+|---|---|---|---|
+| Paid Agent product and entitlement | P7 Agent Store; P1 Scenario Agent workload; P0 identity/account; P5 Trust | Immutable package/version + publisher ownership, product/pricing, buyer order, payment verification, entitlement grant/expiry/revocation and task-time entitlement check | **PLANNED / NOT IMPLEMENTED / NOT ACCEPTED** |
+| Developer revenue share and platform commission | P7 commercial marketplace; Billing & Entitlements; P6 accounting/observability | Configurable contractual share, gross/net calculation, platform commission, append-only ledger, refund/dispute adjustments, settlement and payout references; no fixed 70/30 assumption | **PLANNED / NOT IMPLEMENTED / NOT ACCEPTED** |
+| BYOA model-provider usage | P2 Model & Runtime Gateway; P5 authorization; P6 usage evidence | Server-injected non-secret providerAccount/AuthGrant/API-key grant reference, model/provider, user/task/run linkage and provider-sourced usage/cost data where available; provider bills the user's own account | **Existing BYOA direction; per-invocation cost attribution depends on provider capability and is NOT universally verified** |
+| Credits / stored value | Global Product Architecture §4; GPA-01/03/04 | Existing Credits remain restricted to Pro/plugins/templates. Agent purchases from Credits and any model-usage debit are excluded unless separately decided and accepted | **Current boundary unchanged** |
+| Unified customer experience | Billing & Entitlements plus Agent commerce ledger | Consolidated invoice/receipt/usage view may present Agent fee and model usage together, while preserving separate payees, ledger entries, refund ownership and provider billing source | **PRODUCT DIRECTION; NOT IMPLEMENTED** |
+
+### Required economic and authorization invariants
+
+1. Agent-service revenue, platform commission, developer payable, refunds and payouts must be represented as separate attributable ledger entries. Never treat gross checkout receipts as developer earnings or platform revenue.
+2. Provider model usage is not Agent revenue. BYOA API-key calls are billed by the provider to the user's own account. Official account/session modes must respect the provider plan and terms; do not invent per-call monetary costs when no trustworthy provider cost feed exists.
+3. Every paid Agent invocation checks buyer entitlement and current publisher/package status, then independently re-authorizes provider grants, task/project/resource scope, tools and approvals. Purchase does not grant model, file, project, or tool permissions.
+4. A refund, chargeback, subscription expiry, seller suspension, package revocation or takedown must trigger the defined entitlement and future-invocation behavior; already-running work must follow bounded cancellation/compensation policy.
+5. The system must support configurable prices, currencies, billing periods, commission terms and payout rules. Illustrative prices and 70/30 examples are not product commitments.
+6. Refunds, disputes, tax, seller KYC/eligibility, sanctions/jurisdiction restrictions, payout provider capabilities, settlement reconciliation, fraud and accounting controls require independent acceptance before live seller commerce.
+7. Customer-facing consolidated balance/invoice display is a presentation layer only. It must not merge Agent stored value with BYOA provider billing or imply that the platform has paid a provider invoice.
+
+**Non-goals for this decision:** no live checkout, merchant onboarding, seller payouts, custody of provider credentials, pooled model credits, automatic recharge, or real funds movement is authorized. Do not expand the current §4 Credits scope. The initial P7 Store remains non-commercial developer distribution.
