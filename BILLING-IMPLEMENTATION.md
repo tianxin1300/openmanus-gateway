@@ -4,7 +4,7 @@
 
 ## Architecture alignment
 
-This implementation follows the product-owner-confirmed direction in PR [#1080](https://github.com/tianxin1300/openmanus-gateway/pull/1080):
+This implementation follows [GLOBAL-PRODUCT-ARCHITECTURE.md §4](https://github.com/tianxin1300/openmanus-gateway/blob/main/GLOBAL-PRODUCT-ARCHITECTURE.md), which is the sole current payment authority:
 
 - The Billing & Entitlements core depends on internal contracts, not vendor SDKs.
 - Four provider-neutral payment channel families are represented: Phase 1 supports Paddle card/USD subscriptions only; Phase 2 reserves Coinbase Payments for one-time USD-denominated USDT/USDC top-ups; Paddle Alipay one-time CNY top-ups are reserved alongside the later Credits phase subject to separate provider approval and customer-location rules; WeChat Pay remains a later regional channel. Crypto and regional channels are one-time only; no automatic recharge or saved payment methods.
@@ -12,7 +12,7 @@ This implementation follows the product-owner-confirmed direction in PR [#1080](
 - Product entitlements are distinct from BYOA model-provider usage and credentials.
 - No live checkout, merchant onboarding, vendor credentials, real charge, crypto custody, or funds movement is included.
 
-The architecture-to-implementation crosswalk and historical acceptance mapping is maintained in [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](https://github.com/tianxin1300/openmanus-gateway/blob/docs/architecture-verified-gap-register-20261206/ARCHITECTURE-VERIFIED-GAP-REGISTER.md) (PR #667). That register is a separate Draft documentation workstream; this code slice does not claim that its mapping is merged into main.
+The architecture-to-implementation crosswalk is maintained in [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](https://github.com/tianxin1300/openmanus-gateway/blob/main/ARCHITECTURE-VERIFIED-GAP-REGISTER.md). PR #667 and PR #1080 have been merged into main; this code slice does not claim that GPA-01/03/04 or live payment capability is accepted.
 
 ## Code map
 
