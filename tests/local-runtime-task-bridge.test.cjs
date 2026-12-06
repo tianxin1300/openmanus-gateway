@@ -338,24 +338,51 @@ test('LRTB-007: authenticated owner pairing and explicit enqueue consent are enf
 
   const enqueueBody = {
     runtime_id: runtimeId, account_id: accountId, provider: 'openai',
-    model: 'gpt-local', request: { model: 'gpt-local', input: [{ role: 'user', content: 'approved task' }] },
-    user_approved: true
+    model: 'gpt-local', request: { model: 'gpt-local', input: [{ role: 'user', content: 'approved task' }] }
   };
-  const denied = new Request('https://gateway.test/api/local-runtime/tasks/enqueue', {
+  const ownerPost = (path, body) => new Request('https://gateway.test' + path, {
     method: 'POST', headers: { authorization: 'Bearer user-token', 'content-type': 'application/json' },
-    body: JSON.stringify({ ...enqueueBody, user_approved: false })
+    body: JSON.stringify(body)
   });
+
+  const unauthenticatedPrepare = ownerPost('/api/local-runtime/tasks/prepare', enqueueBody);
+  unauthenticatedPrepare.headers.delete('authorization');
+  assert.equal((await handleLocalRuntimeRoute(
+    unauthenticatedPrepare, env, new URL(unauthenticatedPrepare.url), authUser
+  )).status, 401);
+
+  const denied = ownerPost('/api/local-runtime/tasks/enqueue', enqueueBody);
   assert.equal((await handleLocalRuntimeRoute(denied, env, new URL(denied.url), authUser)).status, 403);
 
-  const accepted = new Request('https://gateway.test/api/local-runtime/tasks/enqueue', {
-    method: 'POST', headers: { authorization: 'Bearer user-token', 'content-type': 'application/json' },
-    body: JSON.stringify(enqueueBody)
+  const prepare = ownerPost('/api/local-runtime/tasks/prepare', enqueueBody);
+  const prepareResponse = await handleLocalRuntimeRoute(prepare, env, new URL(prepare.url), authUser);
+  assert.equal(prepareResponse.status, 201);
+  const prepared = await prepareResponse.json();
+  assert.ok(prepared.approval_ref);
+  assert.equal((await call(runtime, '/tasks/approve', {
+    owner: 'another-user', runtime_id: runtimeId, approval_ref: prepared.approval_ref
+  })).status, 403);
+
+  const approve = ownerPost('/api/local-runtime/tasks/approve', {
+    runtime_id: runtimeId, approval_ref: prepared.approval_ref
+  });
+  const approveResponse = await handleLocalRuntimeRoute(approve, env, new URL(approve.url), authUser);
+  assert.equal(approveResponse.status, 200);
+
+  const accepted = ownerPost('/api/local-runtime/tasks/enqueue', {
+    ...enqueueBody, approval_ref: prepared.approval_ref
   });
   const acceptedResponse = await handleLocalRuntimeRoute(accepted, env, new URL(accepted.url), authUser);
   assert.equal(acceptedResponse.status, 202);
   const queued = await acceptedResponse.json();
   assert.equal(queued.task.status, 'pending');
-  assert.ok(queued.consent_id);
+  assert.ok(queued.task.task_id);
+  assert.equal(Object.hasOwn(queued, 'consent_id'), false);
+
+  const replay = ownerPost('/api/local-runtime/tasks/enqueue', {
+    ...enqueueBody, approval_ref: prepared.approval_ref
+  });
+  assert.equal((await handleLocalRuntimeRoute(replay, env, new URL(replay.url), authUser)).status, 403);
 
   const unauthenticated = new Request('https://gateway.test/api/local-runtime/status?runtime_id=' + runtimeId);
   assert.equal((await handleLocalRuntimeRoute(unauthenticated, env, new URL(unauthenticated.url), authUser)).status, 401);
