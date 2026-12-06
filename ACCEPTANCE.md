@@ -2333,3 +2333,17 @@ The product may later present an aggregated invoice or usage summary, but the un
 - Separate model usage evidence and BYOA provider billing ownership; no invented costs when the provider does not expose reliable usage pricing.
 
 **Status: PRODUCT DIRECTION CONFIRMED / IMPLEMENTATION NOT MAPPED TO CODE / NOT IMPLEMENTED / NOT ACCEPTED.** No seller onboarding, live Agent sales, commission collection, creator payout, pooled model usage, live checkout or real funds movement is authorized by this entry.
+
+
+## 2026-12-07 — Exact-head verification for architecture integration work
+
+This record documents only the verification scope below. It does not accept P0–P7, GPA-01–GPA-10, Agent Store, Provider Account, Local Runtime, Workbench tool-policy audit, or any separate acceptance denominator.
+
+| PR / exact head | Run | L1 | L2 | L3 | L4 | Result boundary |
+|---|---:|---|---|---|---|---|
+| #1270 408e889be1c1757d7b62c9f55ce790bcf4d40fc8 | [47696269266](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47696269266) | 831/831 PASS | NOT_REQUIRED | PASS | SKIPPED | Documentation/governance integration and open-PR crosswalk only. No PR merge or deployment. |
+| #1095 865f665640bdf7c77b9a97d50e2969af989c54ec | [47695710226](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47695710226) | 857/857 PASS | NOT_REQUIRED for this contracts/tests/docs delta | PASS | SKIPPED | Provider-neutral Billing Mock contract only; no live payment, durable persistence or Worker integration. |
+
+For both runs, installation-freeze reporting completed without installing dependencies, browsers or system packages. L3 covered GitHub branch/PR lifecycle and Workbench merge/CAS API E2E with disposable refs cleaned and main unchanged. L4 was skipped by impact policy; it is not a pass. The #1095 base remains behind/diverged from current main and must be refreshed and retested before merge consideration.
+
+The current open-PR inventory and architecture mapping are in ARCHITECTURE-VERIFIED-GAP-REGISTER.md §13. The mapping is not a completion claim and does not authorize merge, production deployment, live checkout, seller onboarding or funds movement.
