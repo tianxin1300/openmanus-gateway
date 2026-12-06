@@ -1271,3 +1271,44 @@ test('PACC-G0-061: malformed caller correlation or agent-run identifiers are rej
   assert.equal(badAgentRun.code,'MODEL_EXECUTION_CONTEXT_INVALID');
   assert.equal(calls,0,'only the verification GET is permitted; invalid execution context cannot dispatch chat');
 });
+
+
+test('PACC-G0-062: Web Chat, Code Agent, Feishu, and translation adapters propagate one server-created UEAP correlation', () => {
+  const codeStart=worker.indexOf('async function codeLLM');
+  const codeEnd=worker.indexOf('const codeGhHeaders',codeStart);
+  assert.ok(codeStart>=0&&codeEnd>codeStart);
+  const codeBlock=worker.slice(codeStart,codeEnd);
+  assert.match(codeBlock,/providerContext\.correlationId = providerContext\.correlationId \|\| crypto\.randomUUID\(\)/);
+  assert.match(codeBlock,/correlation_id: providerContext\.correlationId/);
+  assert.match(codeBlock,/agent_run_id: providerContext\.agentRunId/);
+
+  const promptStart=worker.indexOf('async function providerAccountPrompt');
+  const promptEnd=worker.indexOf('async function providerAccountChat',promptStart);
+  assert.ok(promptStart>=0&&promptEnd>promptStart);
+  const promptBlock=worker.slice(promptStart,promptEnd);
+  assert.match(promptBlock,/executionContext=\{\}/);
+  assert.match(promptBlock,/correlation_id:executionContext\.correlationId/);
+  assert.match(promptBlock,/agent_run_id:executionContext\.agentRunId/);
+
+  const feishuStart=worker.indexOf('async function fsLLMMsgs');
+  const feishuEnd=worker.indexOf('// ===== v99z 模型探针',feishuStart);
+  assert.ok(feishuStart>=0&&feishuEnd>feishuStart);
+  const feishuBlock=worker.slice(feishuStart,feishuEnd);
+  assert.match(feishuBlock,/providerContext\.correlationId = providerContext\.correlationId/);
+  assert.match(feishuBlock,/correlation_id: providerContext\.correlationId/);
+  assert.match(feishuBlock,/agent_run_id: providerContext\.agentRunId/);
+
+  const chatStart=worker.indexOf('async function runWorkChat');
+  assert.ok(chatStart>=0);
+  const chatBlock=worker.slice(chatStart,chatStart+45000);
+  assert.match(chatBlock,/cx\.correlationId = cx\.correlationId \|\| crypto\.randomUUID\(\)/);
+  assert.match(chatBlock,/cx\.agentRunId = cx\.agentRunId \|\| crypto\.randomUUID\(\)/);
+  assert.match(chatBlock,/correlationId: cx\.correlationId, agentRunId: cx\.agentRunId/);
+
+  const rivaStart=worker.indexOf('async function rivaTranslate');
+  const rivaEnd=worker.indexOf('async function preTranslate',rivaStart);
+  assert.ok(rivaStart>=0&&rivaEnd>rivaStart);
+  const rivaBlock=worker.slice(rivaStart,rivaEnd);
+  assert.match(rivaBlock,/correlation_id: providerContext\.correlationId/);
+  assert.match(rivaBlock,/agent_run_id: crypto\.randomUUID/);
+});
