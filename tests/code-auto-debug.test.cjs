@@ -134,7 +134,7 @@ test('P2-AUTO-007: auto-repair only applies edits against files already changed 
   assert.ok(repair.includes('const changedPaths = [...new Set(applied.done.map'));
   assert.ok(repair.includes('codeTaskLoad(env, user, repo, pending.task_id)'));
   assert.ok(repair.includes('paths.some(path => !authoritativeManifest.allowed_paths.includes(path))'));
-  assert.ok(repair.includes('resourceScope: { verified: true, repo, ref: authoritativeManifest.base_ref, allowed_paths: authoritativeManifest.allowed_paths }'));
+  assert.ok(repair.includes('resourceScope: { repo, ref: authoritativeManifest.base_ref, allowed_paths: authoritativeManifest.allowed_paths }'));
   assert.ok(repair.includes('], 60000, providerContext)'));
 });
 
