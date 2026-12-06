@@ -112,7 +112,7 @@ The matrix must map existing Workbench 14-item, Workbench hard-constraint, Agent
 
 ### 6. Hard boundaries
 
-- PR #1080 remains Draft and unmerged unless the product owner explicitly authorizes merge.
+- Historical pre-merge guard: PR #1080 was Draft and unmerged until the product owner authorized its 2026-12-07 merge. The separate restrictions below remain in force: no production deployment, production configuration/secret changes, merchant onboarding, live payment, charge, custody or funds movement without separate explicit authorization.
 - No production deployment, production configuration change, secret change, real Cloudflare resource mutation, merchant onboarding, live payment, real charge, crypto custody or funds movement without separate explicit authorization.
 - Preserve the existing installation/dependency freeze and Build-disabled policy; do not run installation or Build steps in violation of repository policy.
 - Missing remote credentials or live vendor access may limit only the corresponding external acceptance layer. Continue local contracts, Mock Adapter, static checks and deterministic tests.
@@ -225,7 +225,7 @@ The GitHub developer supply chain is now mapped into the existing P7 ecosystem i
 - GitHub is the first source integration, not an exclusive publishing path; local SDK/CLI and other authorized Git providers remain in the P7 design.
 - Source repositories and build scripts are untrusted. Import must pin immutable source, never execute in the user's runtime, isolate build jobs from secrets, sign immutable artifacts, and re-check user/task authorization at install and run.
 
-**Status:** architecture mapping updated on the PR branches only. This does not complete the entire implementation-to-architecture matrix and does not claim GitHub import, isolated builder, artifact signing, Registry, Agent Store or creator payouts are implemented. No merge, production deployment, GitHub App registration, new OAuth scope, Marketplace listing or payment activation is included. PR #667 and #1080 remain Draft pending separate review and explicit merge authorization.
+**Status:** architecture mapping updated on the PR branches only. This does not complete the entire implementation-to-architecture matrix and does not claim GitHub import, isolated builder, artifact signing, Registry, Agent Store or creator payouts are implemented. No merge, production deployment, GitHub App registration, new OAuth scope, Marketplace listing or payment activation is included. Historical snapshot at the time this architecture note was written: PR #667 and #1080 were Draft and awaiting authorization. Both were subsequently merged on 2026-12-07; see the Post-merge status section below.
 
 ## Current architecture source map (2026-12-07)
 
@@ -250,7 +250,7 @@ The architecture documentation work is split across two existing Draft PRs with 
 - PR #1080 head `2358c7f74b13fcbc88c6062212483f55debbb91c`, Run [47679474888](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47679474888): L1 PASS; L2 NOT_REQUIRED; L3 PASS; L4 SKIPPED.
 - Both exact-head workflow runs completed successfully. L4 was skipped; these are documentation verification runs, not product acceptance.
 
-Always refresh each PR's live head SHA and latest exact-SHA Actions run before relying on this snapshot. PR descriptions are the current evidence pointer and must be updated after any subsequent branch commit. Both PRs remain Open + Draft and unmerged. Main remains `3cd5adc96314b7090d05c47539213338ee278361`; no production deployment, vendor onboarding, payment activation, GitHub App registration or Marketplace listing occurred.
+Always refresh each PR's live head SHA and latest exact-SHA Actions run before relying on this snapshot. PR descriptions are the current evidence pointer and must be updated after any subsequent branch commit. Historical pre-merge snapshot: both PRs were Open + Draft and main was `3cd5adc96314b7090d05c47539213338ee278361`. This status was superseded by the 2026-12-07 merge record below. No production deployment, vendor onboarding, payment activation, GitHub App registration or Marketplace listing occurred.
 
 The controlled Relay correctly detected that PR #1080's exact SHA already had an active automatic PR run and skipped the duplicate dispatch.
 
