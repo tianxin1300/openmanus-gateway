@@ -10,7 +10,7 @@
 
 **本文件不是当前主产品路线图。** 当前主产品是聚合体 AI Team，目标是让用户连接自己已有或获授权使用的多个 AI，并让它们完成真实团队协作。Agent Infrastructure 是从真实 AI Team 协作需求中沉淀的长期技术底座，包含 Manifest、Capability、互操作协议、Registry、Scheduler 与开放 Network。
 
-本文件后续五阶段设计保留为长期技术演进素材；实施顺序必须服从 [AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md)，不得先于 AI Team 的真实用户价值闭环而单独扩张。
+本文件后续五阶段设计仅保留为历史技术演进素材，不再作为当前执行顺序或验收依据；所有当前工作必须服从 [AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md) 的 P0–P7。
 
 ## 2. 终局愿景与近期边界
 
