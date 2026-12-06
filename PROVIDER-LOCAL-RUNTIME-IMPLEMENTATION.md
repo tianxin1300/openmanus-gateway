@@ -32,16 +32,25 @@ The first slice deliberately implements only a local encrypted credential vault:
 - PLR-VAULT-007: expiry, delete and locked-state behavior.
 - PLR-VAULT-008: injected atomic-rename failures roll back in-memory create/delete changes.
 
-## Explicitly not implemented
+## Implemented foundation and remaining integration
 
-This foundation is not yet an executable Provider Local Runtime. The following remain separate implementation and acceptance items:
+This branch now contains more than a vault primitive, but it is still **not an end-to-end accepted Local Runtime**.
 
-1. SIWC OIDC discovery, PKCE, dynamic client registration, loopback callback/state/nonce validation, ID-token verification, serialized refresh rotation and revocation/sign-out are implemented separately in `PROVIDER-SIWC-LOCAL-AUTH.md`.
-2. Google ADC discovery and refresh using supported Google credential flows; service-account/WIF is a separate principal and must not be silently treated as user ADC.
-3. OpenAI eligible Responses API Plan Usage transport, model listing and SSE completion/error handling are implemented separately in `PROVIDER-SIWC-LOCAL-AUTH.md`; Vertex AI local transport, timeout/cancellation and usage reporting remain OPEN.
-4. A loopback-only or private-network runtime control plane with authenticated pairing, origin/CSRF protection, replay-resistant request IDs and strict task/account binding.
-5. The outbound user-controlled Runtime ↔ cloud AgentOS task bridge, including owner binding, consent, expiry, bounded polling, cancellation, idempotency, checkpoint/recovery and audit correlation.
-6. Runtime installation/update/signature, process supervision, secure unlock UX, backup/recovery and real-device acceptance.
+Implemented code:
+1. SIWC OIDC discovery, PKCE, dynamic client registration, loopback callback/state/nonce validation, ID-token verification, serialized refresh rotation, revocation/sign-out, account-scoped model listing and Responses SSE transport are recorded in `PROVIDER-SIWC-LOCAL-AUTH.md`.
+2. The Worker exposes owner-authenticated pairing start/cancel/status/revoke routes and a one-time pairing-code completion route. The local CLI persists an Ed25519 signing identity inside the encrypted vault and `pair` submits only its public key plus explicitly selected Plan Usage account metadata; provider tokens remain local.
+3. The Worker Durable Object provides an owner/runtime/account/model-bound task queue, short-lived consent and task expiry, signed Ed25519 runtime claim/ack requests, timestamp/nonce replay protection, cancellation, lease expiry, per-task cancellation/expiry events and idempotent acknowledgements.
+4. The local CLI `serve` command polls and signs requests, invokes the selected local SIWC account, and acknowledges results. Before sending an acknowledgement it persists an encrypted local pending receipt; a lost acknowledgement response is replayed without invoking the model twice.
+5. CI impact mapping now selects the CLI, vault, SIWC, inference and signed task-bridge suites for Local Runtime changes.
+
+Still OPEN and not implied by those implementations:
+1. No Workbench UI yet starts pairing or guides the user through copying the one-time pairing code; pairing-code creation is currently an authenticated Gateway API operation.
+2. The bridge is not yet integrated with AgentOS `aiTeamRun` / Model Gateway. Worker-generated local task IDs are not bound to the upstream UEAP `task_id`, `project_id`, `correlation_id` or `agent_run_id`.
+3. The enqueue route currently relies on an owner-authenticated explicit `user_approved` request and a short-lived consent ID. It does not yet consume a server-authoritative `approvalRef` bound to an operation fingerprint, exact account/model/request and policy version.
+4. Local Durable Object events are not yet written to the unified Audit Event Core/Evidence Ledger; cross-module audit queries, approval linkage and task/result correlation remain OPEN.
+5. There is no lease heartbeat/renewal, process supervision, install/update signature, secure unlock recovery, backup/restore UX or multi-process runtime service lock.
+6. Google user ADC discovery/refresh and Vertex AI local transport remain separate work; service-account/WIF is a different principal and must not be silently treated as user ADC.
+7. No real Worker/DO Preview, real provider account, real model invocation or iPad/iPhone device acceptance has been completed.
 
 All encrypted vault mutations now run under one cross-process vault write lock. The lock reloads the latest encrypted document before mutation, serializes writes across different account IDs, recovers only demonstrably dead same-host owners, and fails closed on unknown/foreign owners. Tests cover cross-instance refresh rotation, same-instance concurrent tasks, concurrent different-account writes, stale same-host lock recovery and foreign-host lock denial.
 
@@ -78,4 +87,20 @@ Source/test SHA `b53911d2f43328706e185fe9835b83fcf2e267a1`, Run #47584334193: L1
 
 ## Local CLI
 
-`provider-local-runtime/cli.cjs` provides a secure interactive entry point: `init`, `accounts`, `login`, `models`, `responses` and `logout`. The passphrase is read from a TTY without echo; argv/environment passphrases are rejected. The authorization URL must be opened on the same machine as the loopback callback. CLI test contract PLR-CLI-001..007 passed in Run #47584690427 (L1 57/57; L2 NOT REQUIRED; L3 not required for this local-only change).
+`provider-local-runtime/cli.cjs` provides `init`, `accounts`, `login`, `models`, `responses`, `logout`, `pair` and `serve`.
+
+- The vault passphrase is read from a TTY without echo; argv/environment passphrases are rejected.
+- `login` opens the official authorization URL and receives the callback on the same machine.
+- `pair --gateway HTTPS_ORIGIN --account ID [--account ID...]` requires explicit account selection and a one-time pairing code. It sends public-key/account metadata only; no token or credential value is uploaded.
+- `serve` loads the encrypted Ed25519 runtime identity, polls signed task claims, invokes the selected local SIWC account, and posts signed acknowledgements. A pending result is persisted encrypted before acknowledgement so a lost response does not trigger a second model invocation.
+- PLR-CLI-001..009 and the task bridge/vault suites are included in the Local Runtime impact test plan.
+
+
+## Latest exact-head validation — 2026-12-06
+
+- PR #978 HEAD: `6c5ef57d967d41edebaa3ee3f214a1345865f746`.
+- Actions Run [47588693227](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47588693227): L1 **254/254 PASS**, L2 **723/723 PASS**, L3 **PASS**, installation-freeze status **SUCCESS**.
+- L3 logs confirm disposable branches/PR were cleaned, the Workbench merge transaction and non-fast-forward CAS checks passed, and `main` SHA remained unchanged.
+- L4 **FAIL / ENVIRONMENT_BLOCKED**: the prepared Wrangler/Playwright `node_modules` cache is unavailable. The job deliberately refused installation (exit 78); the secret canary scan itself passed and found no canary in 8 inspected output files. No package/browser install was attempted.
+- L1 includes PLR-VAULT-017..018, PLR-CLI-008..009, LRTB-004 and LRTB-008; the test planner also selects CLI and bridge suites explicitly.
+- This proves mocked local pairing/task execution contracts and repository GitHub lifecycle, not real Cloudflare Worker/DO preview, real account login, real provider calls, AgentOS UEAP integration or device acceptance. PR #978 remains Draft/open; no main merge or production deployment.
