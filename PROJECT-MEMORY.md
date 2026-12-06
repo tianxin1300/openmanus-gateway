@@ -573,3 +573,12 @@ This snapshot supersedes the earlier `2766aa5...` verification snapshot for the 
 - **Installation freeze:** SUCCESS; no dependencies/browsers installed.
 - Subsequent commits are documentation-only. The compare from this code/test SHA to the current PR head shows changes only in the Provider authorization matrix and acceptance/handoff/memory records; `worker.js`, frontend and tests are unchanged. The docs-only head itself has not received a separate Actions run.
 - **Acceptance boundary:** Google Gemini CLI OAuth remains prohibited; Gemini Developer API Key remains supported; Vertex AI user ADC remains Local-Runtime-only. Cerebras has API-Key adapter code and Mock verification only; no live account request. OpenAI SIWC Local Runtime, Meta written authorization, Z.ai agentic-terms clarification, Perplexity/Together/Fireworks/Moonshot hosted-BYOK terms clarification, real Provider credentials and full G0 acceptance remain open. PR #721 remains Draft; no main merge or production deployment.
+
+
+## 2026-12-06 G0 execution checkpoint
+
+- G0 remains OPEN. Existing records/PRs #679, #721, #951, #952, #953, #978 are implementation素材 and must be checked before further work; do not rebuild account encryption, Provider verification, or Local Runtime SIWC work already present in those branches.
+- New G0 UEAP first slice on PR #721 branch `feat/provider-g0-gateway-guard-20261206`: SHA `b24b99b8730b2aa8b0b316be31e650ae2b20d381`; Run `47597914058`; L1 917/917 PASS, L2 NOT REQUIRED, L3/L4 SKIPPED.
+- Added shared `correlation_id` and per-Agent `agent_run_id` across the existing three-provider AI Team and Provider model audit chain. State is IMPLEMENTED_NOT_INTEGRATED, not G0 completion.
+- Next G0 gap is server-derived project/task/resource scope and Policy Decision plus propagation through all other model/tool entrypoints and common Evidence Ledger. PR #721 remains Draft; no main merge or production deployment.
+- Failure triage for this slice is recorded in PROVIDER-ACCOUNT-G0-IMPLEMENTATION.md and ACCEPTANCE.md; do not repeat the two fixed test-order failures.
