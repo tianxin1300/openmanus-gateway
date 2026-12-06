@@ -116,7 +116,7 @@ test('TOOL-POLICY-009: model-supplied confirmed=true cannot authorize a dangerou
       pending.correlation_id===cx.correlationId&&pending.agent_run_id===cx.agentRunId&&pending.agent_id===cx.agentId&&pending.args_fingerprint==='fp'),
     fsPendingApprovalCreate:async()=>{throw new Error('unexpected new approval');},fsOwns:async()=>true,
     FS_PEND_TTL:300000,Date,String,Object,Array,Math,JSON};
-  vm.runInNewContext(worker.slice(fsWriteStart,execEnd)+'\nglobalThis.exec=fsAgentExec;',sandbox);
+  vm.runInNewContext(worker.slice(start,execEnd)+'\nglobalThis.exec=fsAgentExec;',sandbox);
   const pending={tool:'delete_record',args:{record_id:'approved-target'},at:Date.now(),actor_user_id:'user-1',chat_id:'chat-1',
     task_id:'task-1',correlation_id:'a'.repeat(32),agent_run_id:'b'.repeat(32),agent_id:'web_chat_agent',
     approval_id:'c'.repeat(32),approval_kind:'dangerous_tool',args_fingerprint:'fp'};
