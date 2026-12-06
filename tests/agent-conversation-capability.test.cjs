@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { webcrypto } = require('node:crypto');
 
 const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
 const frontend = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'index.html'), 'utf8');
@@ -24,6 +25,7 @@ function loadAgent({ responses = [], toolResult = { ok: true, text: 'READ_RESULT
   let cursor = 0;
   const tool = { name: 'read_probe', desc: 'Read-only diagnostic tool', params: '', run: async () => toolResult };
   const sandbox = {
+    crypto: webcrypto,
     Date, String, Number, Math, JSON, Object, Array, Set, Map, RegExp,
     WORK_SYSTEM_PROMPT: 'BASE_SYSTEM_PROMPT',
     lmLoad: async (_env, user) => user ? 'USER_MEMORY_CONTEXT' : '',
