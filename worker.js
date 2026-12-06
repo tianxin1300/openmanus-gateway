@@ -811,8 +811,8 @@ async function codeWorkbenchBranchCurrent(env, user, repo, options = {}) {
   catch { return { ok: false, status: 503, active: false, repo, msg: "读取当前任务分支授权记录失败，拒绝继续 Workbench 操作。" }; }
   if (record != null && (typeof record !== "object" || Array.isArray(record) || !String(record.branch || "").trim() || !/^code\/[A-Za-z0-9._\/-]+$/.test(String(record.branch || "").trim()) || String(record.branch || "").trim().split("/").some(segment => segment === "." || segment === "..") || (typeof codeVerifyRef === "function" && !codeVerifyRef(String(record.branch || "").trim())) || (record.task_id !== undefined && record.task_id !== null && record.task_id !== "" && (typeof record.task_id !== "string" || !codeTaskId(record.task_id))))) return { ok: false, status: 503, active: false, repo, msg: "当前任务分支授权记录格式或绑定无效，拒绝继续 Workbench 操作。" };
   if (!record) return { ok: true, active: false, repo };
-  if (options.readOnly && !codeTaskId(record.task_id)) return { ok: false, status: 409, active: false, repo, branch: record.branch, checkpoint_failed: true,
-    msg: "该旧版分支记录尚未绑定任务检查点；只读请求不得自动补建或修改任务记录，请由主人执行受控修复。" };
+  if (!codeTaskId(record.task_id)) return { ok: false, status: 409, active: false, repo, branch: record.branch, checkpoint_failed: true,
+    msg: "该旧版分支记录尚未绑定任务 Manifest/检查点；禁止由分支读取、保存或预览路径自动补造任务授权，请先由主人通过显式任务创建重新绑定或丢弃该旧分支。" };
   const previewConfig = typeof codePreviewConfig === "function" ? codePreviewConfig(repo) : null;
   if (!record.preview_mode && previewConfig) {
     record.preview_mode = previewConfig.mode;
@@ -829,23 +829,6 @@ async function codeWorkbenchBranchCurrent(env, user, repo, options = {}) {
   }
   if (record.status === "checkpoint_cleanup_required") {
     return { ok: false, active: false, repo, branch: record.branch, checkpoint_failed: true, msg: "该临时分支的任务检查点未能持久化，已禁止继续写入；请先清理该分支。" };
-  }
-  if (!codeTaskId(record.task_id)) {
-    const linkedTaskId = codeNewTaskId(), baseSha = String(record.baseCommit || "");
-    if (!/^[0-9a-f]{40}$/i.test(baseSha)) return { ok: false, active: false, repo, branch: record.branch, checkpoint_failed: true, msg: "现有临时分支缺少有效基线 SHA，无法建立安全检查点；请重新创建任务分支。" };
-    try {
-      const checkpointRecord = await codeTaskRecord(env, user, repo, linkedTaskId, {
-        project: record.project || repo, status: "running", stage: "branch_linked", branch: record.branch,
-        base_branch: record.baseBranch || "main", base_sha: baseSha,
-        checkpoint: { base_ref: record.baseBranch || "main", base_sha: baseSha, branch: record.branch, files: {} },
-        event: { type: "legacy_branch_linked", branch: record.branch }
-      });
-      if (!checkpointRecord || !checkpointRecord.checkpoint || !checkpointRecord.task_manifest) throw new Error("任务检查点或不可变范围清单未能持久化");
-      record.task_id = linkedTaskId;
-      await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 });
-    } catch (error) {
-      return { ok: false, active: false, repo, branch: record.branch, checkpoint_failed: true, msg: "为现有临时分支补建任务检查点失败，已阻止后续写入：" + (error && error.message || "KV 写入失败") };
-    }
   }
   let taskRecord;
   try { taskRecord = await codeTaskLoad(env, user, repo, record.task_id, { strictRead: true }); }
