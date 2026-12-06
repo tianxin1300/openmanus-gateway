@@ -86,5 +86,5 @@ jobs:
           node --version
           npm --version
           test "$(./node_modules/.bin/playwright --version)" = "Version 1.56.1"
-          test "$(./node_modules/.bin/wrangler --version | sed -nE 's/.*wrangler ([0-9]+\\.[0-9]+\\.[0-9]+).*/\\1/p')" = "4.169.1"
+          test "$(./node_modules/.bin/wrangler --version)" = "wrangler 4.169.1"
           echo "INSTALLATION_NODE_TOOLING_PREPARED"
