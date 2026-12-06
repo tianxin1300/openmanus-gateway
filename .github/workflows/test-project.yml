@@ -700,6 +700,7 @@ jobs:
 
       - name: Require dedicated Cloudflare Pages deployment token
         if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.fast-validation.outputs.l4_required == 'true' }}
+        shell: bash
         env:
           CLOUDFLARE_PAGES_DEPLOY_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_DEPLOY_TOKEN }}
         run: |

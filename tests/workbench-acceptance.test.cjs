@@ -329,6 +329,7 @@ test('ACCEPTANCE PLAYWRIGHT-DEPS-01: pinned Playwright container supplies browse
   assert.ok(workflow.includes('../node_modules/.bin/wrangler pages deploy .'), 'frontend deploy must resolve the root prepared Wrangler artifact');
   assert.ok(workflow.includes('Rebuild executable CLI shims after artifact extraction'));
   assert.ok(workflow.includes('Require dedicated Cloudflare Pages deployment token'));
+  assert.match(workflow, /Require dedicated Cloudflare Pages deployment token[\s\S]*?shell: bash/);
   assert.ok(workflow.includes('CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_DEPLOY_TOKEN }}'));
   assert.ok(!workflow.includes('CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}'), 'read-only diagnostic token must never be used for Pages upload');
   assert.ok(workflow.includes('chmod 755 node_modules/@esbuild/linux-x64/bin/esbuild'), 'artifact extraction must restore the esbuild executable bit');
