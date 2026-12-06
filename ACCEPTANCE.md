@@ -2001,3 +2001,13 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - 环境阻塞、依赖冻结、外部服务不可用、workflow 解析失败、代码测试失败必须分开记录。不得将 BLOCKED/SKIPPED/NOT RUN 伪装成 PASS，也不得将某个层级的阻塞扩大成全项目停工。
 
 **对 GPT 对话的交接要求：** 新对话开始项目工作时，先读取 PROJECT-MEMORY.md 与 DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md，再核对当前 main、相关 PR、最近完整 SHA 和真实 Actions 证据；不得只依赖旧对话摘要或历史快照。执行中持续维护这两份权威文件及本文件所属专题文档中的状态。
+
+
+
+---
+
+## 2026-12-06 — Global Product Architecture acceptance gates (GPA-01–GPA-10)
+
+The new global product architecture gates are defined in [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md). GPA-01–GPA-10 form a separate architecture acceptance namespace and **must not** be merged into or used to reduce existing Workbench 14-item, AgentOS, UEAP, security, or historical test denominators.
+
+At introduction, GPA-01–GPA-10 are **PLANNED / NOT YET ACCEPTED**. No implementation or test evidence is inferred from this documentation change. Each gate must later record code references, positive and negative test evidence, privacy/security coverage, exact commit SHA, and any external dependency limitation. Provider-neutral payment contracts and fake adapters can be implemented and tested without live Stripe/Lemon Squeezy/App Store credentials or real charges. Vendor-specific acceptance remains a later integration layer.

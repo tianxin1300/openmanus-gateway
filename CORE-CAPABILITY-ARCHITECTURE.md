@@ -294,3 +294,11 @@ P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 - 环境阻塞、依赖冻结、外部服务不可用、workflow 解析失败、代码测试失败必须分开记录。不得将 BLOCKED/SKIPPED/NOT RUN 伪装成 PASS，也不得将某个层级的阻塞扩大成全项目停工。
 
 **对 GPT 对话的交接要求：** 新对话开始项目工作时，先读取 PROJECT-MEMORY.md 与 DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md，再核对当前 main、相关 PR、最近完整 SHA 和真实 Actions 证据；不得只依赖旧对话摘要或历史快照。执行中持续维护这两份权威文件及本文件所属专题文档中的状态。
+
+
+
+---
+
+## 2026-12-06 — Global, local-first, BYOA architecture constraints (authoritative)
+
+[GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md) is the authoritative cross-cutting architecture decision. All eight capability modules and P0–P7 work must respect: local Total Agent by default; local provider-secret and project-data custody; minimal serverless cloud control plane; parallel official-account authorization and user API-key connection modes; Email/Google/Apple identity; provider-neutral Billing & Entitlements with reserved Stripe, Lemon Squeezy, and App Store adapters; USD-first but configuration-driven pricing; English-first UI/errors/API/logs/new normative docs with Simplified Chinese second. Billing entitlements must remain independent of model-provider usage billing. No vendor, price, billing period, or lifetime plan is selected by this decision. These constraints do not change existing acceptance denominators or imply implementation is complete.

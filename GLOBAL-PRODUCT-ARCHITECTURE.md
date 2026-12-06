@@ -1,0 +1,127 @@
+# Global Product Architecture
+
+**Status:** User-confirmed architectural direction, 2026-12-06  
+**Product:** OpenManus Gateway ("聚合体")  
+**Normative language:** English  
+**Secondary language:** Simplified Chinese
+
+This document is the authoritative product-architecture decision record for global commercialization. It defines durable architectural constraints, not implementation or acceptance claims. Existing historical Chinese documentation remains valid as historical evidence; new normative product, API, UI, error, operational, and architecture documentation must be authored in English first, with Simplified Chinese as the secondary locale.
+
+## 1. Product mission
+
+Build a global, local-first, serverless-first, BYOA multi-agent platform. A user connects AI accounts and API credentials that the user already owns or is authorized to use. The user's **Total Agent** runs locally and coordinates multiple model brands, agents, tools, projects, and workflows to complete complex work.
+
+The platform sells the orchestration/workbench product and its subscription entitlements. It does not depend on reselling model tokens, centrally pooling customer API keys, or proxying model usage through an operator-owned model account.
+
+## 2. Non-negotiable architecture decisions
+
+1. **Global from day one.** Design for international users, time zones, locales, regional availability, privacy obligations, and accessible onboarding.
+2. **USD-first commerce.** USD is the initial commercial reference currency. Price points, billing periods, trials, plans, and one-time purchases are configuration, not architectural constants.
+3. **BYOA with parallel connection modes.** Support (a) official provider account authorization where the provider offers a supported OAuth/account flow and (b) user-supplied provider API keys. Neither mode replaces the other. Provider terms and supported scopes must be respected.
+4. **Local-first Total Agent.** The primary orchestrator, project context, user-controlled secrets, and default task execution live on the user's device/runtime. Cloud execution is opt-in and separately authorized.
+5. **Serverless-first, not serverless-only.** Cloud services may provide identity, billing, entitlement synchronization, device/account coordination, updates, and minimal control-plane functions. Do not make a centralized application database the default home for user prompts, project files, agent memory, or provider credentials.
+6. **Data minimization.** Keep user content and provider secrets local by default. Any optional cloud synchronization or telemetry must be explicit, purpose-limited, secure, exportable, and deletable. Never log secrets or full credential material.
+7. **English-first product.** English is the default UI, onboarding, API terminology, stable error messages, logs, support-facing diagnostics, and normative documentation language. Simplified Chinese is the second locale. Use localization keys and stable machine-readable error codes; do not make clients parse translated prose.
+8. **Mobile-aware, cross-platform.** Preserve a compact, professional mobile-first experience while supporting desktop local runtimes and project workflows.
+
+## 3. Identity and sign-in foundation
+
+The first product identity design must reserve and support:
+- Email-based sign-in and account recovery.
+- Sign in with Google.
+- Sign in with Apple.
+
+Use a provider-neutral identity model. External identity-provider subject IDs are linked to one internal account; email addresses are attributes, not the sole immutable identity key. Account linking, duplicate-account resolution, recovery, session revocation, device enrollment, and subscription restoration must be designed explicitly. Do not assume that a provider email is always present, verified, or stable.
+
+Authentication proves account identity; it does not grant access to a user's local files, provider accounts, API keys, or remote execution. Those require separate, scoped authorization.
+
+## 4. Billing and payment abstraction (reserve now; select vendors later)
+
+Create a provider-neutral **Billing & Entitlements** boundary before integrating any payment vendor. Reserve adapter implementations for:
+- Stripe (web checkout and supported billing lifecycle).
+- Lemon Squeezy (merchant-of-record checkout and subscription lifecycle).
+- Apple App Store (in-app purchase and App Store server notification lifecycle).
+
+Do not hard-code any provider into product features. The core domain owns:
+- Product/plan and price catalog identifiers (configuration-driven).
+- Internal customer/account mapping.
+- Checkout intent and provider checkout-session references.
+- Verified payment/subscription transaction records.
+- A normalized entitlement projection consumed by product features.
+- Subscription lifecycle states, grace periods, cancellation, refund/revocation, renewal, expiry, and reconciliation.
+- Idempotent webhook/event processing and auditable state transitions.
+
+Each provider adapter translates its own checkout, webhook/notification, refund, subscription, and transaction semantics into the internal billing contract. Verify signatures/authenticity before processing; enforce idempotency, replay protection, ordering/reconciliation, and least-privilege credentials. Never trust a client-side "payment succeeded" callback as proof of purchase.
+
+App Store purchases must use Apple's supported transaction verification and server-notification mechanisms and follow applicable platform rules. Stripe and Lemon Squeezy have different merchant, tax, checkout, and subscription responsibilities; preserve those differences behind adapters rather than pretending their semantics are identical.
+
+**Not decided today:** exact price (for example $9.90 or $19), monthly/annual/lifetime packaging, free tier, trial, discounts, launch country, and the first payment vendor. These remain commercial configuration and launch decisions. The architecture must not depend on any of them.
+
+Model-provider billing is separate from product billing. BYOA model charges remain between the user and their model provider unless a future, explicitly approved product decision changes that boundary.
+
+## 5. Local-first data and execution boundaries
+
+| Data or capability | Default home | Cloud behavior |
+|---|---|---|
+| Provider API keys and refresh credentials | User-controlled local secure storage | Never centrally store by default |
+| Agent memory and project context | Local encrypted storage | Optional explicit sync only |
+| Project files, source trees, checkpoints | Local workspace | Remote copies only with explicit task authorization |
+| Total Agent orchestration | Local runtime | Cloud coordination is optional and bounded |
+| Identity and account recovery | Minimal identity service | Store only required identity/account metadata |
+| Billing transactions and entitlements | Billing control plane | Store minimum legally/operationally required records |
+| Product diagnostics | Local by default, privacy-filtered | Opt-in/minimized telemetry |
+| Software updates and public catalog metadata | Cloud/CDN | No customer project content required |
+
+Local-first does not mean "no cloud" and serverless does not mean "no persistent state". Identity, fraud prevention, payment reconciliation, entitlement continuity, and security audit may require limited server-side records. Document each retained field, purpose, retention period, access policy, export/delete behavior, and legal basis before implementation.
+
+## 6. Required module boundaries
+
+- **Identity Adapter:** Email, Google, and Apple authentication; account linking and recovery.
+- **Local Agent Runtime / AgentOS:** local Total Agent, cognition, memory, planning, tool policy, and execution.
+- **Provider Account Vault:** local secret storage and provider account lifecycle; never expose raw secrets to the UI or logs.
+- **Model & Runtime Gateway:** provider-neutral model capability/routing interface with OAuth and API-key adapters.
+- **Billing & Entitlements:** provider-neutral plans, checkout intents, verified transactions, subscription state, and entitlements.
+- **Payment Provider Adapters:** Stripe, Lemon Squeezy, and Apple App Store implementations behind the billing contract.
+- **Cloud Control Plane:** minimal identity, entitlement sync, update distribution, optional coordination, and abuse/security controls.
+- **Workbench / Project Workspace:** local project isolation, task manifests, checkpoints, verification, audit, and delivery.
+- **Localization:** English default (en), Simplified Chinese secondary (zh-CN), stable error codes, translated display strings.
+
+No module may bypass the relevant boundary by directly coupling product logic to a payment SDK, identity provider, model provider, or cloud database.
+
+## 7. Architecture acceptance gates
+
+These are new global architecture gates. They do not replace, renumber, or reduce existing Workbench 14-item, AgentOS, UEAP, security, or historical acceptance denominators.
+
+- **GPA-01 — Product boundary:** product subscription billing is independent from BYOA model-provider billing.
+- **GPA-02 — Identity readiness:** Email, Google, and Apple sign-in fit one provider-neutral account and account-linking model.
+- **GPA-03 — Provider-neutral billing:** Stripe, Lemon Squeezy, and App Store can be added as adapters without rewriting entitlement consumers.
+- **GPA-04 — Payment integrity:** verified provider events, signatures, idempotency, replay resistance, reconciliation, refunds/revocations, and lifecycle transitions are covered.
+- **GPA-05 — Local-first secrets:** provider keys and refresh credentials remain in user-controlled local secure storage by default; tests prove no accidental server/log persistence.
+- **GPA-06 — Local-first data:** project content, agent memory, and task state remain local by default; cloud sync requires explicit user choice and scoped consent.
+- **GPA-07 — Local Total Agent:** core orchestration and tool execution can run without a mandatory always-on application server.
+- **GPA-08 — English-first localization:** default UI, errors, API vocabulary, logs, and new normative docs are English; Simplified Chinese is a secondary locale; error codes remain stable.
+- **GPA-09 — Cloud minimization:** every server-side data field has a documented purpose, retention, access, and deletion/export policy.
+- **GPA-10 — Cross-platform onboarding:** identity, entitlement restoration, and local-device enrollment work across supported mobile and desktop clients.
+
+Each gate requires implementation evidence, targeted tests (including negative, abuse, replay, and privacy paths), and an explicit status. A design document alone is PLANNED, not IMPLEMENTED or ACCEPTED.
+
+## 8. Delivery sequence
+
+1. Establish provider-neutral identity, local account/device identity, and account-linking contracts.
+2. Establish Billing & Entitlements contracts and fake/test adapters; no vendor selection or live charges required.
+3. Establish local secret vault and local Total Agent runtime boundaries.
+4. Establish English-first localization and stable error-code conventions.
+5. Implement provider adapters one at a time after vendor/legal/platform capability review.
+6. Verify local-first privacy, account recovery, entitlement restoration, and cross-device behavior.
+7. Only then make pricing, packaging, and launch-market decisions.
+
+## 9. Decision record
+
+Confirmed by the product owner on 2026-12-06:
+- Global market and USD-first commercialization.
+- BYOA, supporting both official account authorization and user API keys.
+- Local-first Total Agent.
+- Serverless-first architecture with a minimal cloud control plane.
+- English-first product and documentation; Simplified Chinese second.
+- Reserve provider-neutral payment integration points for Stripe, Lemon Squeezy, and Apple App Store.
+- Defer exact prices, billing periods, lifetime packaging, and vendor selection.
