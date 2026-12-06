@@ -1424,11 +1424,16 @@ test('PACC-G0-065: unverified project/resource claims fail closed and Workbench 
   const denied=await api.providerAccountChat(env,'user-a',id,{
     task_id:forgedTaskId,agent_id:'code-project',model:'m',messages:[{role:'user',content:'edit file'}],
     project_id:'owner/alpha',
-    resource_scope:{verified:true,repo:'owner/alpha',ref:'main',allowed_paths:['worker.js']}
+    resource_scope:{repo:'owner/alpha',ref:'main',allowed_paths:['worker.js']}
   });
   assert.equal(denied.status,403);
   assert.equal(denied.code,'EXECUTION_RESOURCE_SCOPE_INVALID');
-  assert.equal(providerCalls,0,'a caller-supplied verified flag without an owner-scoped task manifest cannot reach the Provider');
+  const forgedFlag=await api.providerAccountChat(env,'user-a',id,{
+    task_id:forgedTaskId,agent_id:'code-project',model:'m',messages:[{role:'user',content:'edit file'}],
+    project_id:'owner/alpha',resource_scope:{verified:true,repo:'owner/alpha',ref:'main',allowed_paths:['worker.js']}
+  });
+  assert.equal(forgedFlag.code,'EXECUTION_RESOURCE_SCOPE_INVALID');
+  assert.equal(providerCalls,0,'missing task manifests and caller-supplied verified flags are both rejected before Provider dispatch');
   const validTaskId='task-scope-valid-0001';
   const manifest={version:1,objective:'edit one file',base_ref:'main',allowed_paths:['worker.js'],expected_outputs:['bounded change'],exit_checks:['tests pass']};
   KV.values.set('code:task:user-a:owner/alpha:'+validTaskId,JSON.stringify({task_id:validTaskId,owner_user:'user-a',repo:'owner/alpha',task_manifest:manifest}));
@@ -1449,7 +1454,7 @@ test('PACC-G0-065: unverified project/resource claims fail closed and Workbench 
   assert.equal(scopedCapability.project_id,'owner/alpha');
   const widened=await api.providerAccountChat(env,'user-a',id,{
     task_id:validTaskId,agent_id:'code-project',model:'m',messages:[{role:'user',content:'edit file'}],
-    project_id:'owner/alpha',resource_scope:{verified:true,repo:'owner/alpha',ref:'main',allowed_paths:['worker.js','secrets.txt']}
+    project_id:'owner/alpha',resource_scope:{repo:'owner/alpha',ref:'main',allowed_paths:['worker.js','secrets.txt']}
   });
   assert.equal(widened.code,'EXECUTION_RESOURCE_SCOPE_INVALID');
   assert.equal(providerCalls,1,'scope widening beyond the immutable task manifest is rejected before another Provider call');
