@@ -677,3 +677,13 @@ Still open: Workbench pairing/approval UI; AgentOS/Model Gateway dispatch and UE
 - `test-project.yml` 的 L4 预检与隔离 Pages Preview 上传统一读取 `secrets.CLOUDFLARE_API_TOKEN`；预检在 API 调用前 fail closed。该令牌现承担诊断与隔离 Pages Preview 所需权限，具体最小权限应以 Cloudflare 实际授权为准。
 - 仅允许创建非生产 PR Preview 分支（`pr32-e2e-*`）；不改变 Pages 自动生产部署关闭状态，不部署生产。
 - 历史 `CLOUDFLARE_PAGES_DEPLOY_TOKEN` 缺失失败属于旧配置下的预检结果；代码收敛后必须针对当前 HEAD 重新运行 L4，并检查失败 job 完整日志。此前 L1/L2/L3 证据不自动代表新 SHA 已验收。
+
+
+## 单令牌 L4 最终验收证据（2026-12-06）
+
+- 最新验证 Run [#47593635736](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47593635736) 对应完整 HEAD SHA `147c042b6733be4d66ff4ffc16144cc10c01564c`，workflow conclusion SUCCESS。
+- L1：323/323 PASS；L2：655/655 PASS；L3：PASS（真实 GitHub disposable PR 创建/关闭、Workbench 两父提交合并、非快进 CAS 冲突保护；所有临时 Git refs 清理，main SHA 未变化）；安装冻结状态 PASS。
+- L4：PASS。现有 `CLOUDFLARE_API_TOKEN` 预检通过；Wrangler 4.169.1 创建隔离 Pages Preview，Preview HTTP 200 且 Workbench 入口与 `studio.js` 存在；Chromium 稳定性探测连续通过；四设备 Playwright 各 33/33 PASS（Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9th generation），共 132/132 PASS。输出 Secret Canary 扫描通过（18 个输出文件），报告/截图 artifact ID `15964605318` 已上传。
+- 本次 Preview：`https://0310545a.zhineng-et5.pages.dev`，临时分支 `pr32-e2e-47593635736-1`。这是隔离验收预览，不是生产部署；当前 workflow 未配置 Pages deployment 自动清理步骤，因此该 Preview deployment 仍保留在 Pages，不能误报已清理。生产部署配置未修改。
+- 该 Run 的全部四个 job 均为 SUCCESS；无失败 job，无需重跑。旧的双令牌预检失败仅属于历史 SHA，已由单令牌配置后的成功 Run 取代。
+- 验收边界：本次证明 L1/L2/L3/L4 对该 SHA 的验证链路通过；不代表 PR #978 整体功能、人工审批 UI、AgentOS/Model Gateway 集成或真实用户账号验收全部完成。PR #978 仍 Draft、未合并；未部署生产。
