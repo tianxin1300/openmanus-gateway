@@ -330,3 +330,39 @@ Source: https://chat.z.ai/legal-agreement/terms-of-service (Terms last updated 2
 Google documents a Vertex AI Express Mode API-key path, but it is Preview/Pre-GA and intended for rapid prototyping/testing; Google's own API-key guide recommends ADC for production. Express Mode is a separate Google Cloud billing/quota surface, not Google AI Pro/Ultra consumer subscription usage, and does not provide customer-accessible Data Access audit logs. Standard Cloud API keys do not identify a principal; Vertex AI API-key use requiring IAM identity uses service-account-bound authorization keys, which are a distinct cloud workload principal. Production disposition: keep user ADC in user-controlled Local Runtime; treat service accounts/WIF as a separately administered cloud identity. Do not treat Express Mode keys as a production hosted Gateway OAuth alternative.
 
 Sources: https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/express-mode/overview ; https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/api-keys ; https://docs.cloud.google.com/docs/authentication/api-keys.
+
+
+## 10. Audit 十项 × P0–P7 × 验收证据逐项映射（2026-12-06）
+
+本节把 AGENTOS-AUDIT-GOVERNANCE.md 的 AG-01～AG-10 映射到 CORE-CAPABILITY-ARCHITECTURE.md 的 P0～P7。它是跨账本索引，不改变任何审计分母；“主要归属”表示责任模块，“横切归属”表示必须消费同一事件/策略契约，不表示相关代码已完成。
+
+| 审计项 | 主要架构阶段/模块 | 必须接入的模块 | 代码核查入口/证据对象 | 最低验收标准（独立测试不可互相替代） |
+|---|---|---|---|---|
+| AG-01 身份与授权 | P0 身份/租户/项目上下文；P5 Trust | 全部 P0–P7 | ProviderAccount/AuthGrant、登录身份映射、CODE_REPOS、Manifest、服务端 Actor/Policy | 正向认证；匿名/伪造 user_id/跨租户/跨项目/跨账户拒绝；撤权立即生效；入口与直连 API 一致 |
+| AG-02 任务与决策 | P0 UEAP；P1 Orchestrator；P4 Workflow | AgentOS、Workbench、Gateway、Tool Hub | task_id/parent_task_id/correlation_id/agent_run_id、Task Envelope、任务状态机、计划/交接 | 任务父子关系和计划版本可追踪；乱序/重放/非法状态迁移拒绝；取消/恢复/超时与幂等正确；多 Agent handoff 证据完整 |
+| AG-03 模型调用 | P2 Model & Runtime Gateway | Orchestrator、AgentOS、Workflow、Trust、Observability | ProviderAccount/AuthGrant、Model Adapter、账户级路由、调用 intent/outcome | 只能调用当前用户获授权账户与 scope；模型/账户归因准确；超时/限流/费用/降级记录；撤权、跨用户和未授权 fallback 拒绝 |
+| AG-04 工具与外部连接器 | P3 Tool Hub；P5 Policy | Orchestrator、Workbench、Workflow、Observability | AGENT_TOOL_CAPABILITIES、MCP/Connector registry、工具参数 schema、resourceScope | 服务端白名单与完整参数校验；任务/项目/网络 scope 强制；匿名、别名、嵌套参数和直连绕过拒绝；调用结果可追踪 |
+| AG-05 人工审批 | P0 审批引用契约；P5 Trust | Orchestrator、Tool Hub、Workbench、Workflow、Gateway | approvalRef、operation_fingerprint、nonce、策略版本、审批记录 | 审批绑定 actor/action/resource/参数/SHA/环境/有效期；参数变化、过期、重放、重复消费、撤回均拒绝；审批后仍核验实际执行结果 |
+| AG-06 代码与 Git | P0 Task/Manifest；P4 Workflow；Workbench | Orchestrator、Trust、Observability | CODE_REPOS、Manifest/allowed_paths、Git diff、CAS、PR、Actions、merge SHA | 仓库/分支/路径和 base/head SHA 服务端绑定；越权写/主分支写/TOCTOU 拒绝；Diff、测试、review、merge 证据闭环 |
+| AG-07 Runtime 与执行环境 | P2 Gateway/Runtime；P5 Trust | AgentOS、Tool Hub、Workbench、Workflow | Local Runtime enrollment/owner、runtime identity、sandbox、egress policy、credential boundary | Runtime owner 与任务/项目/账户绑定；未配对/伪造/撤权 Runtime 拒绝；网络/文件/命令隔离；取消、超时、崩溃恢复；秘密不跨边界 |
+| AG-08 记忆与知识变更 | P6 Knowledge & Observability；P0 Actor/Project scope | AgentOS、Orchestrator、Workbench | 用户/项目记忆 API、source/version/ref、纠正记录、context builder | 来源、作者、项目范围、版本和引用可追踪；跨项目读取/写入拒绝；读失败不得覆盖旧数据；用户纠正后回忆一致 |
+| AG-09 系统配置与治理 | P5 Trust；P2/P3/P4 配置面 | Gateway、Tool Hub、Workflow、Orchestrator | provider capability registry、tool policy、workflow config、budget/quota、审批策略版本 | 配置变更有授权/审批/版本/回滚；未授权变更拒绝；策略版本变更使旧审批失效；运行时实际策略与审计记录一致 |
+| AG-10 审计日志自身完整性 | P0 Audit Core；P6 Knowledge & Observability | 全部 P0–P7 | Audit Event Core、Evidence Ledger、查询/导出/保留/备份/恢复 | 事件先写后执行；拒绝/失败/未知/取消也留痕；查询/导出/策略修改可审计；访问隔离、篡改检测、备份恢复和存储故障 fail-closed |
+
+### 10.1 与 Workbench 十项硬约束的交叉关系
+
+Workbench 十项仍由 WORKBENCH-HARD-CONSTRAINT-AUDIT.md 独立判定；AG-01～AG-10 只提供控制/证据映射，不改变其核销状态。权威交叉表见 AGENTOS-AUDIT-GOVERNANCE.md 第 8 节。特别是 Workbench 第 3 项工具白名单仍需独立完成服务端授权、资源范围、任务绑定、默认拒绝和绕过防护；PR #385 的 Dify/Capability 子集、PR #399 的出网子集均不能单独销项。
+
+### 10.2 Provider / Local Runtime 工作的架构定位
+
+- PR #667：架构认知、历史核销映射与缺口台账；不实现运行时功能。
+- PR #679：ProviderAccount 加密凭据与账户生命周期底座，归 P0/P5，并为 P2 提供 owner-scoped account contract。
+- PR #721：官方认证适配、API Key 双入口、授权验证与账户绑定 Model Gateway，归 P0/P2/P5；Provider 条款不允许的接入必须 fail-closed。
+- PR #978：SIWC 本地授权与 Local Runtime 凭据路径，归 P0/P2/P5/P6；仅为本地授权/凭据子链，不能代表 Local Runtime enrollment、可信 task bridge、AgentOS 调用和完整 Runtime 审计已完成。
+- PR #399：Workbench 工具/出网执行边界，归 P0/P3/P5/P6；仍按 Workbench 第 3 项独立验收。
+
+这些 PR 形成依赖关系而非平行功能清单：P0 身份/账户/任务/策略契约 → P2 ProviderAccount-aware Gateway 与用户控制 Runtime → P1 Orchestrator 真实跨品牌协作；P3 Tool Hub 与 P4 Workflow 提供受控工具和可恢复执行；P5 Trust 横切每个副作用；P6 Audit/Evidence 为每个阶段提供可复核证据。P7 生态协议只能在真实协作闭环后抽象。
+
+### 10.3 当前状态纪律
+
+本次建立的是逐项映射，不自动提升实现状态。PR #679/#721/#978/#399 仍须以当前 HEAD、代码入口、专属正负向测试和真实运行证据分别判定；PR #978 的 Mock/L1 PASS 或 L3 SKIPPED 不能核销 AG-07、AG-03 或 Local Runtime 整体。PR #721 的 API Key adapter 数量不能当作品牌真实账户端到端验收数量。Workbench 十项、AgentOS UCK、Audit Core 十项和 Workbench 14/17 项分母继续互相独立。
