@@ -22,7 +22,9 @@ runs:
       uses: actions/cache@v4
       with:
         path: node_modules
-        key: installation-node22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}-playwright-1.56.1-wrangler-4.135.0
+        key: installation-node22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}-playwright-1.56.1-wrangler-4.169.1
+        restore-keys: |
+          node-cache-Linux-x64-npm-${{ hashFiles('package-lock.json') }}
         restore-keys: |
           installation-node22-${{ runner.os }}-${{ runner.arch }}-
     - name: Require prepared Node tooling
@@ -35,8 +37,8 @@ runs:
             exit 78
           fi
           wrangler_version="$(./node_modules/.bin/wrangler --version)"
-          if [ "$wrangler_version" != "4.135.0" ]; then
-            echo "::error::ENVIRONMENT_BLOCKED: restored Wrangler version mismatch (expected 4.135.0, got $wrangler_version); refusing stale tooling."
+          if [ "$wrangler_version" != "4.169.1" ]; then
+            echo "::error::ENVIRONMENT_BLOCKED: restored Wrangler version mismatch (expected 4.169.1, got $wrangler_version); refusing stale tooling."
             exit 78
           fi
         fi
@@ -58,6 +60,8 @@ runs:
       with:
         path: ~/.cache/ms-playwright
         key: installation-playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-chromium-webkit-v1
+        restore-keys: |
+          Linux-X64-playwright-1.56.1-browsers-v2
     - name: Require prepared browsers and runner libraries
       if: inputs.playwright == 'true'
       shell: bash
