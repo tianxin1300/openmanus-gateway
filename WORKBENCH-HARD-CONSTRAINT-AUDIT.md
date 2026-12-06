@@ -56,7 +56,7 @@
 |---:|---|---|---|---|
 | 1 | 原子任务拆分 / 不可变任务范围 Manifest | **本轮约定的 Manifest 验收通过，已合并 main** | task_id、服务端任务清单、allowed_paths 保存/合并门禁、完整 E2E | **本轮范围内不可绕过**；任务拆分 schema 的进一步强化仍属后续结构化输出工作 |
 | 2 | 结构化输出 | **已核消：PR #376 合并 main** | Manifest、Edit Proposal、Verification Result、Delivery Evidence、Agent Tool Definition / Tool Call 契约及 PR E2E | **本轮范围通过**；出现新缺口时按证据重开 |
-| 3 | 工具白名单 | **整改中：PR #385 扩展中** | FS_TOOLS 参数门禁 + Dify 路由能力表、Bearer 身份与服务主体隔离 | **仍有缺口**：任务级 repo/ref/path/network-host 策略与真实 Worker 绕过证明待完成 |
+| 3 | 工具白名单与资源策略 | **整改中：G0-2 + Workbench batch 2** | FS_TOOLS 参数门禁、服务端审批绑定；Workbench Manifest、task_id、owner guard、active-branch 校验 | **仍有缺口**：Workbench 全路由统一策略/审计、完整绕过矩阵、network-host 约束及 L3/L4 真实验收待完成 |
 | 4 | 强制验证 | 部分硬约束 | Actions 测试、自动修复、Preview 工作流 | **能**：Preview 未完成/失败时仍有进入审核/接受的路径 |
 | 5 | 文件化记忆 | 部分硬约束 | 项目全景、偏好、项目记忆、验收文档 | **能**：没有所有入口统一必读清单及版本快照门禁 |
 | 6 | 失败回滚 | 部分硬约束 | 临时分支、checkpoint/blob 检查、修复上限、回滚路径 | **部分能**：失败类型未全部收敛到同一终态状态机 |
@@ -827,3 +827,14 @@ Run 47384651827 on code/test SHA 1bb79749be402d4cab17a512ac4256078f405dce execut
 - Regression test `WB-TOOL-SCOPE-REJECT-001` covers an out-of-scope target, an out-of-scope rename source, and an allowed in-scope review; it asserts zero GitHub reads/writes and zero completion-audit writes on denial.
 - This is one repaired Workbench path, not a complete tool-policy audit. Remaining inventory includes every Workbench API route, project/repository selection, task/ref binding, preview/verification dispatch, auto-repair, rollback/discard, merge and any direct helper/route bypass. Item 3 remains OPEN pending adversarial route-by-route verification and exact-head test evidence.
 - No main merge, production deployment, Cloudflare resource mutation or secret change.
+
+
+## 2026-12-06 — Workbench tool-policy audit, batch 2 (PR #721; item 3 remains OPEN)
+
+- Exact PR head / code-test SHA: `2afa4d44d592e314d197413804d072e4388d4a73`. [Run 47659760781](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47659760781) SUCCESS: L1 929/929 PASS; L2 NOT REQUIRED; L3/L4 SKIPPED. No Build, browser/device, real Preview or Worker runtime result is claimed.
+- **Auto-repair read-order gap fixed:** `codeAutoDebugRepair` previously read GitHub files from mutable `pending.edits` before reloading the authoritative task Manifest. It now checks owner/repo/path policy, reloads exact owner/repo/task identity and Manifest, verifies every path against immutable `allowed_paths`, then confirms the active Workbench branch and matching `task_id`; only then may it read file contents. P2-AUTO-012 proves an out-of-scope path and a redirected/stale branch both cause zero GitHub file reads.
+- **Shared project-context ownership gap fixed:** project context is stored under a repo-global KV key. `codeProjectContextUpdate` and `codeProjectContextClear` now enforce CODE_OWNER at their own service boundary; the HTTP route passes the authenticated user. P2-PERM-019 proves non-owner update/clear return 403 with zero KV get/put/delete, while the owner path succeeds.
+- **Direct helper bypass fixed:** `codeProject` previously wrote `code:project-context:<repo>` directly before the later file-write owner guard. It now checks CODE_OWNER before task creation, repository tree reads, project overview generation or shared context writes. P2-PERM-020 asserts this ordering.
+- Test-harness triage: Run 47658582916 exposed missing auto-repair active-branch dependencies; Run 47659342318 exposed old project-context CRUD fixtures without the new owner guard; Run 47659642819 exposed the codeProject overview fixture without the new owner guard. These fixtures were corrected without weakening product checks; final exact-head Run 47659760781 passed 929/929.
+- **Item 3 is still OPEN / NOT ACCEPTED.** This batch closes only the three evidenced gaps above. Remaining work: enumerate every Workbench HTTP handler and internal helper; establish policy-decision and execution-audit coverage for each operation; verify all repo/ref/path/network-host scopes; prove default-deny and direct-helper/legacy-route/forged-task/cross-user/race bypass resistance; cover Preview/Verification and Local Runtime/cross-entrypoint edges; obtain applicable L3/L4 and real runtime evidence.
+- PR #721 remains Draft/open. No main merge, production deployment, Cloudflare resource mutation or Secret change.

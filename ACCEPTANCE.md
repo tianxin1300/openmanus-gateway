@@ -2389,3 +2389,32 @@ The later PR #721 documentation head `e1515a4e714ba898260076ecbe909677a297a5ce` 
 - Regression test `WB-TOOL-SCOPE-REJECT-001` covers an out-of-scope target, an out-of-scope rename source, and an allowed in-scope review; it asserts zero GitHub reads/writes and zero completion-audit writes on denial.
 - This is one repaired Workbench path, not a complete tool-policy audit. Remaining inventory includes every Workbench API route, project/repository selection, task/ref binding, preview/verification dispatch, auto-repair, rollback/discard, merge and any direct helper/route bypass. Item 3 remains OPEN pending adversarial route-by-route verification and exact-head test evidence.
 - No main merge, production deployment, Cloudflare resource mutation or secret change.
+
+
+## 2026-12-06 — Workbench 工具策略审计 batch 2（未整体验收）
+
+**代码与验收证据**
+- PR #721：Draft/open，分支 `feat/provider-g0-gateway-guard-20261206`；当前 head `2afa4d44d592e314d197413804d072e4388d4a73`。
+- Exact-head Actions Run [47659760781](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47659760781)：SUCCESS；L1 **929/929 PASS**；L2 **NOT REQUIRED**；L3 **SKIPPED**；L4 **SKIPPED**；installation-freeze **SKIPPED**。本次没有 Build、浏览器设备、真实 Preview 或 Worker 运行时验收证据。
+- 本次未合并 main、未部署生产、未修改 Cloudflare 资源或 Secret。
+
+**本批真实代码缺口与整改**
+1. `codeAutoDebugRepair` 原先先读取 `pending.edits` 指定的 GitHub 文件，之后才核验任务 Manifest。已改为 owner/repo/path guard → 服务端 task owner/repo/task_id + Manifest allowed_paths → 活动分支/task_id 绑定 → GitHub 文件读取。越界路径和错误分支均在文件读取/模型调用/写入前拒绝。
+2. `codeProjectContextUpdate` 与 `codeProjectContextClear` 修改 repo 级共享 KV，原先只依赖登录和 CODE_REPOS。现在在 helper 本身执行 CODE_OWNER 校验，并由路由传入认证 user，避免只在 UI/路由层保护。
+3. `codeProject` 原先可在后续文件写入检查前直接覆盖共享项目上下文，绕过独立 helper。现在在任务记录创建、仓库文件树读取、项目全景生成和共享 KV 写入前先执行 owner guard。
+
+**新增/更新测试**
+- P2-AUTO-012：越界路径及活动分支不匹配均拒绝，GitHub 文件读取计数为 0。
+- P2-PERM-019：非 owner 更新/清空共享项目上下文均 403 且 KV get/put/delete 为 0；owner 路径正常。
+- P2-PERM-020：codeProject owner guard 必须早于 task record、文件树、共享上下文写入及文件读取。
+- 更新 P2-AUTO-RUNTIME 与 P2-CONTEXT-CRUD / P2-OVERVIEW harness，注入新的服务端依赖/owner 契约；未降低产品 guard。
+
+**失败日志与修复记录**
+- Run 47658582916：4 个 auto-repair runtime 测试夹具缺少 `codeWorkbenchBranchCurrent` / task match 依赖；补齐与 pending task/branch 一致的 stub。
+- Run 47659342318：2 个 project-context CRUD 测试夹具未注入新的 owner guard；补齐 helper 依赖并更新调用签名。
+- Run 47659642819：2 个 codeProject overview harness 未注入 owner guard；补齐测试依赖。最终 Run 47659760781 在精确 head 上 929/929 通过。
+
+**验收边界**
+- Workbench 第三项工具策略审计仍为 **OPEN / NOT ACCEPTED**。本批只关闭三个具体缺口，不能等同于全路由核销。
+- 尚未完成：Workbench 所有 HTTP handler 与内部 helper 的完整清单；统一 policy decision/执行审计覆盖；全部 repo/ref/path/network-host 资源边界；默认拒绝和直接调用/旧入口/伪造 task/跨用户/竞态绕过矩阵；Preview/Verification dispatch 及 Local Runtime 等跨入口边界；L3/L4/真实运行时证据。
+- 不得将 L1 929/929 PASS 写成第三项整体完成。PR #721 保持 Draft，不合并 main、不部署生产。

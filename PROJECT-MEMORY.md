@@ -653,3 +653,13 @@ This snapshot supersedes the earlier `2766aa5...` verification snapshot for the 
 - Regression test `WB-TOOL-SCOPE-REJECT-001` covers an out-of-scope target, an out-of-scope rename source, and an allowed in-scope review; it asserts zero GitHub reads/writes and zero completion-audit writes on denial.
 - This is one repaired Workbench path, not a complete tool-policy audit. Remaining inventory includes every Workbench API route, project/repository selection, task/ref binding, preview/verification dispatch, auto-repair, rollback/discard, merge and any direct helper/route bypass. Item 3 remains OPEN pending adversarial route-by-route verification and exact-head test evidence.
 - No main merge, production deployment, Cloudflare resource mutation or secret change.
+
+
+## 2026-12-06 — Workbench 工具策略审计 batch 2（仍 OPEN）
+
+- 当前 PR #721 Draft head / code-test SHA：`2afa4d44d592e314d197413804d072e4388d4a73`；Actions Run [47659760781](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47659760781) SUCCESS，L1 929/929 PASS，L2 NOT REQUIRED，L3/L4 SKIPPED。未合并 main，未部署生产。
+- 修复 `codeAutoDebugRepair` 的授权顺序：先执行 owner/repo/path guard，再加载并核对服务端任务 owner/repo/task_id 与 Manifest allowed_paths，再确认活动临时分支仍绑定同一 task_id，最后才读取 GitHub 文件。P2-AUTO-012 覆盖越界路径和错误活动分支，两种拒绝都要求 GitHub 文件读取数为 0。
+- 共享项目上下文是 repo 级 KV：`codeProjectContextUpdate` / `codeProjectContextClear` 现在在 helper 边界执行 CODE_OWNER 校验；路由显式传入认证 user。P2-PERM-019 覆盖非 owner 零 KV 读写及 owner 正常更新/清空。
+- 发现并封堵直接 helper 绕过：`codeProject` 曾在后续文件写入权限检查前直接覆盖 repo 级 `code:project-context:`。现在在任务创建、文件树读取、项目全景生成和共享 KV 写入前执行 owner guard；P2-PERM-020 验证顺序。
+- 测试失败均已按日志修正测试 harness，没有放宽产品授权：Run 47658582916 暴露 runtime harness 缺少活动分支依赖；Run 47659342318 暴露 project-context CRUD harness 缺少 owner guard；Run 47659642819 暴露 codeProject harness 缺少 owner guard。最终精确 SHA Run 47659760781 通过 929/929。
+- **Workbench 第三项仍 OPEN**：本批只核实并整改上述路径，不代表全 Workbench 工具策略已完成。尚需完成所有路由/内部 helper 清单、每个动作的服务端 policy decision/审计覆盖、task/ref/path/network-host 资源范围、默认拒绝和绕过矩阵，以及适用的 L3/L4/真实运行时验证。PR #721 仍 Draft。
