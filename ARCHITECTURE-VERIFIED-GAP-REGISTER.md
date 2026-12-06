@@ -462,7 +462,7 @@ This register is an implementation crosswalk, not the authority for payment deci
 |---|---|---|
 | Universal Agent Engine / Total Agent (one product; Total Agent is its root Agent) | The Total Agent is the single root orchestration Agent of the Universal Agent Engine: it understands intent, plans work, selects and coordinates all Scenario Agents, routes authorized models, invokes governed tools, supervises execution, recovers, verifies and delivers results. | P0 foundation + P1 orchestration, backed by P2–P6 |
 | Scenario Agents | First-party and third-party domain packages such as healthcare information, legal information, learning, writing and software engineering. They declare domain behavior and required capabilities; they do not own a parallel model/tool/security stack. | Workloads executed by P1 on P0–P6; package interoperability and external distribution use P7 |
-| Agent Developer Ecosystem | Developer authoring, validation, compatibility, signing/trust, publication, discovery, installation, versioning, revocation and (later) commercial distribution. | P7, governed by P5 and monetized through existing Billing & Entitlements contracts |
+| Agent Developer Ecosystem / Agent Store | Developer authoring, validation, compatibility, signing/trust, publication, discovery, installation, versioning and package distribution. **Initial Store release is developer distribution only**; paid listings, seller onboarding, commissions, revenue share, split payouts and creator withdrawals are excluded. | P7, governed by P5; commercial marketplace capabilities are a later, separately accepted phase |
 
 The Total Agent is a **policy-enforcing control point**, not an unrestricted super-agent. Agent selection, context access, model-account use, tool invocation, side effects, data export and delivery must all pass identity, ownership, scope, task binding, policy and approval checks. Default deny applies whenever the authorization evidence is absent, stale, mismatched or unverifiable.
 
@@ -481,6 +481,8 @@ P0–P6 form the governed execution engine. P7 opens that engine to independent 
 
 ### 12.3 Scenario Agent package contract
 
+First-party and third-party Scenario Agents MUST use the same versioned Agent Manifest and Capability schemas, validation rules, compatibility contract and runtime invocation contract. There is no privileged first-party Manifest dialect. A package's Manifest and Capability declarations are untrusted requests, never grants; the server/runtime independently authorizes every invocation against the authenticated user/tenant, ProviderAccount/AuthGrant or API-key ownership, project/task/resource scope, current policy, required approval and revocation state. Missing, stale, forged or unverifiable authorization is denied by default.
+
 A Scenario Agent package should be declarative, versioned and portable. At minimum it must identify:
 - stable Agent/package ID, publisher identity, version, provenance and compatibility range;
 - purpose, domain, instructions/policy references, supported task types and explicit non-goals;
@@ -495,13 +497,13 @@ Package metadata is an untrusted request, not an authorization grant. The platfo
 
 ### 12.4 P7 lifecycle and acceptance gates
 
-1. **Author:** documented Manifest/Capability schema and a minimal SDK/reference package; no platform-specific secret embedded in the package.
+1. **Author:** one documented versioned Manifest/Capability schema and a minimal SDK/reference package shared by first- and third-party Agents; no platform-specific secret embedded in the package.
 2. **Validate:** schema/version compatibility, deterministic package validation, dependency and provenance checks, static security checks, evaluation suite and declared capability comparison.
 3. **Trust:** publisher identity, signed immutable release artifacts, review/risk status, revocation and security-response path. A paid badge or sponsored placement must never be represented as a security approval.
 4. **Publish/discover:** Registry metadata, version pinning, compatibility filters, transparent publisher and permission information, abuse reporting and takedown.
 5. **Install/run:** explicit user consent, least privilege, per-task authorization, isolated execution, policy enforcement, audit trail and resource limits.
 6. **Update/remove:** signed upgrade, diffed permission changes, rollback, uninstall, grant revocation and evidence retention.
-7. **Commercialize (later):** paid packages, subscription/usage entitlements, refunds, creator payout and platform fee only after legal, tax, payment-provider, seller-onboarding, dispute and accounting acceptance.
+7. **Commercialize (later; not in the initial Store release):** paid packages, seller onboarding, commissions/platform fees, revenue share, split payouts, creator withdrawals, refunds and subscription/usage entitlements only after separate legal, tax, payment-provider, seller-onboarding, dispute and accounting acceptance.
 
 Minimum P7 acceptance must include independent third-party packages and publisher identities; malicious/forged manifest and signature rejection; version/dependency tampering; permission escalation and cross-tenant access denial; revoked/expired grant denial; tool/model routing bypass attempts; task/project binding; side-effect approval; audit/evidence completeness; rollback/takedown; and compatibility across at least two independently implemented Agents or runtimes. Internal first-party Agent-to-Agent calls alone do not prove an open ecosystem.
 
@@ -524,7 +526,7 @@ GitHub is the preferred initial source-control integration for developer workflo
 
 - **GitHub:** source repositories, developer collaboration, Issues/PR review, Actions-based CI evidence, tags/releases and source provenance.
 - **聚合体 Universal Agent Engine:** runtime identity, user authorization, Agent selection/orchestration, model and tool access, task execution, isolation, audit, recovery and delivery.
-- **聚合体 P7 Agent Registry / Store:** validated immutable Agent package releases, compatibility and trust metadata, discovery, installation, version lifecycle, revocation and (only after separate acceptance) package commerce.
+- **聚合体 P7 Agent Registry / Store:** validated immutable Agent package releases, compatibility and trust metadata, discovery, developer publication/distribution, installation, version lifecycle and revocation. Initial launch is non-commercial developer distribution only; package commerce and creator payouts are later capabilities requiring separate acceptance.
 
 This is a strategic integration boundary, not a claim of GitHub partnership, endorsement, Marketplace approval or an already implemented GitHub importer.
 
