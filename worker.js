@@ -2179,7 +2179,7 @@ function codeTaskMatches(storedTaskId, suppliedTaskId) {
 async function codeWorkbenchManifestDiffScope(env, repo, branchRecord, manifest) {
   const baseRef = String(branchRecord && branchRecord.baseBranch || "");
   const branch = String(branchRecord && branchRecord.branch || "");
-  if (!baseRef || !/^code\\//i.test(branch) || !manifest || !Array.isArray(manifest.allowed_paths)) {
+  if (!baseRef || !/^code\//i.test(branch) || !manifest || !Array.isArray(manifest.allowed_paths)) {
     return { ok: false, status: 409, manifest_violation: true, msg: "Workbench 分支缺少可验证的 Manifest 差异范围，已拒绝启动工作流。" };
   }
   const url = "https://api.github.com/repos/" + repo + "/compare/" +
@@ -2361,7 +2361,7 @@ async function codeVerifyStart(env, user, body) {
 
   const lock = await codeRunnerLockCall(env, user, "claim", { request_id: requestId, repo, ref, started_at: new Date().toISOString(), operation: "verify" });
   if (!lock || !lock.ok) return { ok: false, status: 409, msg: lock && lock.msg || "同一仓库分支已有任务，验证未启动", active_request_id: lock && lock.active && lock.active.request_id };
-  if (/^code\\//i.test(ref)) {
+  if (/^code\//i.test(ref)) {
     const lockedContext = await codeWorkflowContext(env, user, body);
     if (!lockedContext.ok || lockedContext.repo !== repo || lockedContext.ref !== ref || lockedContext.task_id !== taskId) {
       await codeRunnerLockCall(env, user, "release", { request_id: requestId, repo, ref });
