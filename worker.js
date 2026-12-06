@@ -4159,8 +4159,10 @@ const PROVIDER_MODEL_ENDPOINTS = {
 function providerAuditKey(user,id){return "provider-audit:"+encodeURIComponent(String(user))+":"+id;}
 async function providerAuditAppend(env,user,event){
   if(!env.KV||typeof env.KV.put!=="function")throw new Error("AUDIT_STORE_UNAVAILABLE");
+  const correlation_id=event&&event.correlation_id!=null?String(event.correlation_id).trim().toLowerCase():"";
+  if(correlation_id&&!/^[a-f0-9]{32}$/.test(correlation_id))throw new Error("AUDIT_CORRELATION_ID_INVALID");
   const event_id=crypto.randomUUID().replace(/-/g,"");
-  const row={schema_version:1,event_id,occurred_at:new Date().toISOString(),actor_user_id:user,...event};
+  const row={...event,schema_version:correlation_id?2:1,event_id,occurred_at:new Date().toISOString(),actor_user_id:user,...(correlation_id?{correlation_id}:{})};
   await env.KV.put(providerAuditKey(user,event_id),JSON.stringify(row)); return row;
 }
 async function providerOwnedRecord(env,user,id){
@@ -4242,16 +4244,18 @@ async function providerAccountRecordChatSuccess(env,user,id,input={}) {
   const record=await providerOwnedRecord(env,user,id);
   if(!record||record.status!=="verified"||!record.auth_grant||record.auth_grant.status!=="active")return{ok:false,status:409,code:"ACCOUNT_NOT_ACTIVE_AFTER_CALL"};
   const task_id=String(input.task_id||"").slice(0,80),agent_id=String(input.agent_id||"").slice(0,80),model=String(input.model||"").slice(0,160);
+  const correlation_id=String(input.correlation_id||"").trim().toLowerCase(),agent_run_id=String(input.agent_run_id||"").trim().toLowerCase();
   if(!task_id||!agent_id||!model)return{ok:false,status:400,code:"CHAT_CAPABILITY_CONTEXT_INVALID"};
+  if((correlation_id&&!/^[a-f0-9]{32}$/.test(correlation_id))||(agent_run_id&&!/^[a-f0-9]{32}$/.test(agent_run_id)))return{ok:false,status:400,code:"CHAT_EXECUTION_CONTEXT_INVALID"};
   const capabilities=[...new Set([...(record.verified_capabilities||[]),"chat:completions"])];
   const allowedOperations=[...new Set([...(record.auth_grant.allowed_operations||[]),"chat:completions"])];
   const next={...record,verified_capabilities:capabilities,auth_grant:{...record.auth_grant,allowed_operations:allowedOperations},last_chat_verified_at:new Date().toISOString()};
   let intent;
-  try{intent=await providerAuditAppend(env,user,{event_type:"provider_account.capability_verification_intent",account_id:id,provider:record.provider,capability:"chat:completions",task_id,agent_id,model});}
+  try{intent=await providerAuditAppend(env,user,{event_type:"provider_account.capability_verification_intent",account_id:id,provider:record.provider,capability:"chat:completions",task_id,agent_id,model,...(correlation_id?{correlation_id}:{}),...(agent_run_id?{agent_run_id}:{})});}
   catch{return{ok:false,status:503,code:"CAPABILITY_AUDIT_UNAVAILABLE"};}
   try{await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(next));}
   catch{return{ok:false,status:503,code:"CAPABILITY_PERSIST_FAILED"};}
-  try{await providerAuditAppend(env,user,{event_type:"provider_account.capability_verified",account_id:id,provider:record.provider,capability:"chat:completions",task_id,agent_id,model,intent_event_id:intent.event_id});}
+  try{await providerAuditAppend(env,user,{event_type:"provider_account.capability_verified",account_id:id,provider:record.provider,capability:"chat:completions",task_id,agent_id,model,intent_event_id:intent.event_id,...(correlation_id?{correlation_id}:{}),...(agent_run_id?{agent_run_id}:{})});}
   catch{
     try{await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(record));}
     catch{return{ok:false,status:503,code:"CAPABILITY_AUDIT_ROLLBACK_FAILED"};}
@@ -4365,15 +4369,18 @@ async function providerAccountChat(env,user,id,input){
   const cfg=PROVIDER_MODEL_ENDPOINTS[loaded.account.provider];if(!cfg)return{ok:false,status:400,code:"PROVIDER_UNSUPPORTED"};
   const model=String(input.model||"").trim().slice(0,160),task_id=String(input.task_id||"").trim().slice(0,80),agent_id=String(input.agent_id||"").trim().slice(0,80);
   if(!model||!task_id||!agent_id)return{ok:false,status:400,code:"MODEL_TASK_AGENT_REQUIRED"};
+  const correlation_id=input.correlation_id==null?crypto.randomUUID().replace(/-/g,""):String(input.correlation_id).trim().toLowerCase();
+  const agent_run_id=input.agent_run_id==null?crypto.randomUUID().replace(/-/g,""):String(input.agent_run_id).trim().toLowerCase();
+  if(!/^[a-f0-9]{32}$/.test(correlation_id)||!/^[a-f0-9]{32}$/.test(agent_run_id))return{ok:false,status:400,code:"MODEL_EXECUTION_CONTEXT_INVALID"};
   if(!Array.isArray(loaded.account.verified_models)||!loaded.account.verified_models.includes(model))return{ok:false,status:403,code:"MODEL_NOT_VERIFIED"};
   let messages;try{messages=providerNormalizeMessages(input.messages);}catch(e){return{ok:false,status:400,code:e.message};}
   const maxTokens=Math.max(1,Math.min(4096,Number(input.max_output_tokens)||1024));
   let price;try{price=providerPrice(env,model);}catch(e){return{ok:false,status:503,code:e.message};}
-  let intent;try{intent=await providerAuditAppend(env,user,{event_type:"model_call.intent",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,max_output_tokens:maxTokens});}catch{return{ok:false,status:503,code:"MODEL_AUDIT_UNAVAILABLE"};}
+  let intent;try{intent=await providerAuditAppend(env,user,{event_type:"model_call.intent",task_id,agent_id,correlation_id,agent_run_id,account_id:id,provider:loaded.account.provider,model,max_output_tokens:maxTokens});}catch{return{ok:false,status:503,code:"MODEL_AUDIT_UNAVAILABLE"};}
   if(input.max_cost_usd!=null){
     const cap=Number(input.max_cost_usd);if(!Number.isFinite(cap)||cap<=0||!price)return{ok:false,status:400,code:"COST_GUARD_UNAVAILABLE",audit_event_id:intent.event_id};
     const estimate=(Math.ceil(messages.reduce((n,m)=>n+m.content.length,0)/3)*price.input+maxTokens*price.output)/1e6;
-    if(estimate>cap){await providerAuditAppend(env,user,{event_type:"model_call.budget_rejected",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,estimated_cost_usd:Number(estimate.toFixed(8)),max_cost_usd:cap});return{ok:false,status:429,code:"COST_BUDGET_EXCEEDED",audit_event_id:intent.event_id};}
+    if(estimate>cap){await providerAuditAppend(env,user,{event_type:"model_call.budget_rejected",task_id,agent_id,correlation_id,agent_run_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,estimated_cost_usd:Number(estimate.toFixed(8)),max_cost_usd:cap});return{ok:false,status:429,code:"COST_BUDGET_EXCEEDED",audit_event_id:intent.event_id};}
   }
   try{
     let url,body,headers=providerHeaders(loaded.account.provider,loaded.credential);
@@ -4381,20 +4388,20 @@ async function providerAccountChat(env,user,id,input){
     else if(cfg.kind==="google"){url=cfg.base+"/models/"+encodeURIComponent(model)+":generateContent";body={contents:messages.filter(m=>m.role!=="system").map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{maxOutputTokens:maxTokens}};}
     else if(loaded.account.provider==="cerebras"){url=cfg.base+"/chat/completions";body={model,messages,max_completion_tokens:maxTokens};}
     else{url=cfg.base+"/chat/completions";body={model,messages,max_tokens:maxTokens};}
-    await providerAuditAppend(env,user,{event_type:"model_call.dispatched",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id});
+    await providerAuditAppend(env,user,{event_type:"model_call.dispatched",task_id,agent_id,correlation_id,agent_run_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id});
     const result=await providerJson(url,{method:"POST",headers,body:JSON.stringify(body)},Number(input.timeout_ms)||20000);
     let text="",usage=result.usage||(cfg.kind==="google"?{prompt_tokens:result.usageMetadata?.promptTokenCount||0,completion_tokens:result.usageMetadata?.candidatesTokenCount||0}:{});
     if(cfg.kind==="anthropic")text=(result.content||[]).filter(x=>x.type==="text").map(x=>x.text).join("\n");
     else if(cfg.kind==="google")text=result.candidates?.[0]?.content?.parts?.map(x=>x.text||"").join("\n")||"";
     else text=result.choices?.[0]?.message?.content||"";
     if(!text.trim())throw Error("PROVIDER_EMPTY_RESPONSE");
-    const capabilityUpdate=await providerAccountMutationDispatch(env,user,id,"record_chat_success",{task_id,agent_id,model});
+    const capabilityUpdate=await providerAccountMutationDispatch(env,user,id,"record_chat_success",{task_id,agent_id,model,correlation_id,agent_run_id});
     if(!capabilityUpdate.ok){const failure=new Error(capabilityUpdate.code||"ACCOUNT_NOT_ACTIVE_AFTER_CALL");failure.lifecycleStatus=capabilityUpdate.status||409;throw failure;}
-    const costs=providerCost(env,model,usage),done=await providerAuditAppend(env,user,{event_type:"model_call.completed",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,usage,...costs});
-    return{ok:true,text:text.slice(0,50000),provider:loaded.account.provider,model,usage,...costs,audit_event_id:done.event_id};
-  }catch(e){await providerAuditAppend(env,user,{event_type:"model_call.failed",task_id,agent_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,error_code:String(e.message||"MODEL_CALL_FAILED").slice(0,80)}).catch(()=>{});const fallbackIds=Array.isArray(input.fallback_account_ids)?input.fallback_account_ids.slice(0,3):[];
+    const costs=providerCost(env,model,usage),done=await providerAuditAppend(env,user,{event_type:"model_call.completed",task_id,agent_id,correlation_id,agent_run_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,usage,...costs});
+    return{ok:true,text:text.slice(0,50000),provider:loaded.account.provider,model,usage,...costs,correlation_id,agent_run_id,audit_event_id:done.event_id};
+  }catch(e){await providerAuditAppend(env,user,{event_type:"model_call.failed",task_id,agent_id,correlation_id,agent_run_id,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,error_code:String(e.message||"MODEL_CALL_FAILED").slice(0,80)}).catch(()=>{});const fallbackIds=Array.isArray(input.fallback_account_ids)?input.fallback_account_ids.slice(0,3):[];
     if(input.allow_fallback===true){for(const fallbackId of fallbackIds){if(!PROVIDER_ACCOUNT_ID_RE.test(String(fallbackId))||fallbackId===id)continue;const fallback=await providerAccountChat(env,user,String(fallbackId),{...input,allow_fallback:false,fallback_account_ids:[]});if(fallback.ok){await providerAuditAppend(env,user,{event_type:"model_call.fallback",task_id,agent_id,from_account_id:id,to_account_id:String(fallbackId),provider:fallback.provider,model:fallback.model});return{...fallback,fallback_from_account_id:id};}}}
-    return{ok:false,status:e.lifecycleStatus||502,code:String(e.message||"MODEL_CALL_FAILED").slice(0,80)};}
+    return{ok:false,status:e.lifecycleStatus||502,code:String(e.message||"MODEL_CALL_FAILED").slice(0,80),correlation_id,agent_run_id};}
 }
 async function providerAuditList(env,user,limit=100){
   if(!env.KV||typeof env.KV.list!=="function")throw Error("AUDIT_STORE_UNAVAILABLE");
@@ -4409,18 +4416,20 @@ async function aiTeamRun(env,user,input){
   if(ids.some(id=>!PROVIDER_ACCOUNT_ID_RE.test(id))||new Set(ids).size!==3)return{ok:false,status:400,code:"TEAM_ACCOUNTS_INVALID"};
   const records=[];for(const id of ids){const r=await providerOwnedRecord(env,user,id);if(!r||r.status!=="verified"||!r.auth_grant||r.auth_grant.status!=="active")return{ok:false,status:403,code:"TEAM_ACCOUNT_NOT_AUTHORIZED"};records.push(r);}
   if(new Set(records.map(r=>r.provider)).size!==3)return{ok:false,status:400,code:"TEAM_REQUIRES_THREE_PROVIDERS"};
-  const task_id=crypto.randomUUID().replace(/-/g,""),start=await providerAuditAppend(env,user,{event_type:"ai_team.task.started",task_id,acceptance,roles:Object.fromEntries(names.map((n,i)=>[n,{account_id:ids[i],provider:records[i].provider}]))});
-  const call=async(role,prompt)=>providerAccountChat(env,user,ids[names.indexOf(role)],{task_id,agent_id:role,model:roles[role].model,max_output_tokens:1200,timeout_ms:8000,messages:[{role:"system",content:"You are the "+role+" in a bounded three-provider AI team. Follow only the task and acceptance criteria. Do not claim external tool execution."},{role:"user",content:prompt}]});
+  const task_id=crypto.randomUUID().replace(/-/g,""),correlation_id=crypto.randomUUID().replace(/-/g,"");
+  const agent_run_ids=Object.fromEntries(names.map(name=>[name,crypto.randomUUID().replace(/-/g,"")]));
+  const start=await providerAuditAppend(env,user,{event_type:"ai_team.task.started",task_id,correlation_id,acceptance,roles:Object.fromEntries(names.map((n,i)=>[n,{account_id:ids[i],provider:records[i].provider,agent_run_id:agent_run_ids[n]}]))});
+  const call=async(role,prompt)=>providerAccountChat(env,user,ids[names.indexOf(role)],{task_id,correlation_id,agent_run_id:agent_run_ids[role],agent_id:role,model:roles[role].model,max_output_tokens:1200,timeout_ms:8000,messages:[{role:"system",content:"You are the "+role+" in a bounded three-provider AI team. Follow only the task and acceptance criteria. Do not claim external tool execution."},{role:"user",content:prompt}]});
   const plan=await call("planner","Task:\n"+task+"\nAcceptance:\n"+acceptance+"\nProduce a numbered plan and risks.");
-  if(!plan.ok){await providerAuditAppend(env,user,{event_type:"ai_team.task.stopped",task_id,stage:"planner",error_code:plan.code});return{ok:false,status:502,task_id,code:"TEAM_PLANNER_FAILED"};}
-  await providerAuditAppend(env,user,{event_type:"ai_team.handoff",task_id,from_agent:"planner",to_agent:"executor",from_account_id:ids[0],to_account_id:ids[1],payload_chars:plan.text.length});
+  if(!plan.ok){await providerAuditAppend(env,user,{event_type:"ai_team.task.stopped",task_id,correlation_id,stage:"planner",error_code:plan.code});return{ok:false,status:502,task_id,code:"TEAM_PLANNER_FAILED"};}
+  await providerAuditAppend(env,user,{event_type:"ai_team.handoff",task_id,correlation_id,from_agent:"planner",to_agent:"executor",from_agent_run_id:agent_run_ids.planner,to_agent_run_id:agent_run_ids.executor,from_account_id:ids[0],to_account_id:ids[1],payload_chars:plan.text.length});
   const execution=await call("executor","Task:\n"+task+"\nAcceptance:\n"+acceptance+"\nPlanner handoff:\n"+plan.text.slice(0,8000)+"\nProduce the deliverable. No external actions.");
-  if(!execution.ok){await providerAuditAppend(env,user,{event_type:"ai_team.task.stopped",task_id,stage:"executor",error_code:execution.code});return{ok:false,status:502,task_id,code:"TEAM_EXECUTOR_FAILED",plan:plan.text};}
-  await providerAuditAppend(env,user,{event_type:"ai_team.handoff",task_id,from_agent:"executor",to_agent:"reviewer",from_account_id:ids[1],to_account_id:ids[2],payload_chars:execution.text.length});
+  if(!execution.ok){await providerAuditAppend(env,user,{event_type:"ai_team.task.stopped",task_id,correlation_id,stage:"executor",error_code:execution.code});return{ok:false,status:502,task_id,code:"TEAM_EXECUTOR_FAILED",plan:plan.text};}
+  await providerAuditAppend(env,user,{event_type:"ai_team.handoff",task_id,correlation_id,from_agent:"executor",to_agent:"reviewer",from_agent_run_id:agent_run_ids.executor,to_agent_run_id:agent_run_ids.reviewer,from_account_id:ids[1],to_account_id:ids[2],payload_chars:execution.text.length});
   const review=await call("reviewer","Task:\n"+task+"\nAcceptance:\n"+acceptance+"\nPlan:\n"+plan.text.slice(0,4000)+"\nExecutor handoff:\n"+execution.text.slice(0,10000)+"\nReturn PASS or NEEDS_REVISION with reasons.");
-  if(!review.ok){await providerAuditAppend(env,user,{event_type:"ai_team.task.stopped",task_id,stage:"reviewer",error_code:review.code});return{ok:false,status:502,task_id,code:"TEAM_REVIEWER_FAILED",plan:plan.text,execution:execution.text};}
-  const done=await providerAuditAppend(env,user,{event_type:"ai_team.task.completed",task_id,started_event_id:start.event_id,reviewer_verdict:review.text.slice(0,1500),account_ids:ids});
-  return{ok:true,task_id,state:"reviewed",planner:{provider:plan.provider,model:plan.model,handoff:plan.text},executor:{provider:execution.provider,model:execution.model,handoff:execution.text},reviewer:{provider:review.provider,model:review.model,verdict:review.text},audit_event_id:done.event_id};
+  if(!review.ok){await providerAuditAppend(env,user,{event_type:"ai_team.task.stopped",task_id,correlation_id,stage:"reviewer",error_code:review.code});return{ok:false,status:502,task_id,code:"TEAM_REVIEWER_FAILED",plan:plan.text,execution:execution.text};}
+  const done=await providerAuditAppend(env,user,{event_type:"ai_team.task.completed",task_id,correlation_id,started_event_id:start.event_id,reviewer_verdict:review.text.slice(0,1500),account_ids:ids,agent_run_ids});
+  return{ok:true,task_id,correlation_id,agent_run_ids,state:"reviewed",planner:{provider:plan.provider,model:plan.model,handoff:plan.text},executor:{provider:execution.provider,model:execution.model,handoff:execution.text},reviewer:{provider:review.provider,model:review.model,verdict:review.text},audit_event_id:done.event_id};
 }
 
 function keepMultimodal(msgs) {
