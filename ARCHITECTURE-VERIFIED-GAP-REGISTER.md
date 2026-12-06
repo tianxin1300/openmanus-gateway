@@ -1,7 +1,7 @@
 # 聚合体最终架构：历史核销成果映射与集成缺口台账
 
 - 日期：2026-12-06
-- 基线 main：`3cd5adc96314b7090d05c47539213338ee278361`
+- Original source-inspection baseline main: `3cd5adc96314b7090d05c47539213338ee278361` (historical; used for the initial 2026-12-06 code scan). The refreshed repository-wide PR inventory baseline is recorded in §13 and supersedes this SHA for current branch comparisons.
 - 本文状态：架构映射与整改入口；不是代码验收或整体架构完成声明
 - 对应目标：Total Agent orchestration 主产品 + AgentOS 认知内核 + Model/Runtime Gateway + Tool Hub + Workbench + Workflow Engine + Trust/Governance + Knowledge/Observability + 统一基础设施
 - 关联权威文档：[CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md)、[AGENTOS-COGNITIVE-ARCHITECTURE.md](./AGENTOS-COGNITIVE-ARCHITECTURE.md)、[AGENTOS-AUDIT-GOVERNANCE.md](./AGENTOS-AUDIT-GOVERNANCE.md)、[ACCEPTANCE.md](./ACCEPTANCE.md)、[WORKBENCH-HARD-CONSTRAINT-AUDIT.md](./WORKBENCH-HARD-CONSTRAINT-AUDIT.md)
@@ -654,7 +654,7 @@ The P-stage names and module names below are copied from the canonical `CORE-CAP
 | #296 | Legacy 14-phase acceptance/handoff snapshot | Historical acceptance context only; not a current P-stage definition | Do not merge as a current roadmap or acceptance authority. Preserve only historical evidence that is still absent from current ACCEPTANCE; current P0–P7 and separate denominators govern. |
 | #328 | Controlled workflow dispatch Relay evidence | P4 Workflow Engine; P5 audit/authorization evidence | Documentation-only historical evidence. Extract exact run/authorization facts only if still missing; current Relay implementation belongs to #424 and the existing controlled path. |
 | #324 | PR #314 Cloudflare diagnosis and secret-isolation history | P0 engineering evidence; P5 Trust & Governance | Documentation-only historical snapshot. Do not reintroduce stale PR/run statuses or superseded blockers; retain only verified facts missing from current acceptance/handoff. |
-| #1270 | Canonical architecture/governance documentation integration | All P0–P7 as crosswalk; eight modules as taxonomy; GPA-01–10 and existing acceptance ledgers remain separate | Current documentation integration branch. It records #667/#1080 post-merge facts, P7 future dual-ledger economics and this refreshed PR map. Draft/unmerged; exact-head test-project Run 47694996741 passed L1 831/831 and L3; no merge or deployment. |
+| #1270 | Canonical architecture/governance documentation integration | All P0–P7 as crosswalk; eight modules as taxonomy; GPA-01–10 and existing acceptance ledgers remain separate | Current documentation integration branch. It records #667/#1080 post-merge facts, P7 future dual-ledger economics and the refreshed PR map. Exact current HEAD `903d87921d422be6275d2af03262dae606c0a652`; Run `47705030484` passed L1 831/831 and L3; L2 NOT_REQUIRED, L4 SKIPPED. Draft/unmerged; documentation/static-review evidence only, no merge or deployment. |
 
 ### 13.2 Conflict families and dependency-aware integration order
 
@@ -713,7 +713,7 @@ These are static code-review findings only. No exploit reproduction or new secur
 
 ### 13.3 Exact-head evidence and status limits
 
-- PR #1270 head `0ed3ff96156fd408f2598f968e1354b36e9ab1ac`, Run `47694996741`: L1 831/831 PASS, L2 NOT_REQUIRED, L3 PASS, L4 SKIPPED. This validates the tested documentation integration head, not every PR mapped above.
+- Historical PR #1270 head `0ed3ff96156fd408f2598f968e1354b36e9ab1ac`, Run `47694996741`: L1 831/831 PASS, L2 NOT_REQUIRED, L3 PASS, L4 SKIPPED. Superseded by current exact-head evidence: PR #1270 head `903d87921d422be6275d2af03262dae606c0a652`, Run `47705030484`: L1 831/831 PASS, L2 NOT_REQUIRED, L3 PASS, L4 SKIPPED. Both runs validate documentation/static-review scope only, not every PR mapped above.
 - PR #1095 head `865f665640bdf7c77b9a97d50e2969af989c54ec`, Run `47695710226`: L1 857/857 PASS, L2 NOT_REQUIRED for this contracts/tests/docs-only delta, L3 PASS, L4 SKIPPED. This is Mock contract evidence only. PR base remains at `3cd5adc96314b7090d05c47539213338ee278361`, while the current main snapshot is `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`; refresh and revalidate before merge consideration.
 - PR #721/#679/#953/#951/#952/#978 and #399/#403/#355 have not been accepted by this crosswalk. Their current heads and base relationships were re-read on 2026-12-07; historical run results do not prove the current head.
 - All other listed PRs remain open. No merge, branch deletion, production dispatch, Build, Preview, production deployment, secret change, live payment or funds movement was performed.
