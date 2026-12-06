@@ -193,3 +193,39 @@ test('TSP-068: actual Worker branch-current route distinguishes task KV outage f
     assert.equal(githubReads, 2);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+
+test('TSP-070: actual Worker verify route fails closed on task-store outage and missing task binding before dispatch', async () => {
+  const { default: worker } = await import('../worker.js');
+  const branchKey = 'code:workbench-branch:owner:owner/app';
+  const taskKey = 'code:task:owner:owner/app:task-abcdefgh1234';
+  const data = new Map([['token:owner-token', 'owner'], [branchKey, JSON.stringify({ branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234' })]]);
+  let puts = 0, githubCalls = 0;
+  const kv = {
+    async get(key, type) {
+      key = String(key);
+      if (key === taskKey) throw new Error('task store unavailable');
+      const value = data.get(key);
+      if (value == null) return null;
+      return type === 'json' ? JSON.parse(String(value)) : value;
+    },
+    async put(key, value) { puts++; data.set(String(key), String(value)); },
+    async delete(key) { data.delete(String(key)); },
+    async list({ prefix = '' } = {}) { return { keys: [...data.keys()].filter(key => key.startsWith(prefix)).map(name => ({ name })) }; }
+  };
+  const env = { KV: kv, CODE_OWNER: 'owner', CODE_REPOS: 'owner/app', GH_PAT: 'test-only' };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { githubCalls++; return new Response('{}', { status: 204 }); };
+  const request = (body) => new Request('https://worker.test/api/code/verify', { method: 'POST', headers: { Authorization: 'Bearer owner-token', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  try {
+    const outage = await worker.fetch(request({ repo: 'owner/app', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234', confirm_command: true }), env, {});
+    assert.equal(outage.status, 503, 'configured task-store read failure must stop verification before workflow dispatch');
+    assert.equal(githubCalls, 0);
+    assert.equal(puts, 0);
+
+    const missingBinding = await worker.fetch(request({ repo: 'owner/app', ref: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234', confirm_command: true }), { CODE_OWNER: 'owner', CODE_REPOS: 'owner/app', GH_PAT: 'test-only' }, {});
+    assert.equal(missingBinding.status, 403, 'missing KV/task binding for a non-main ref is default-denied, not treated as an owner-confirmed legacy main task');
+    assert.equal(githubCalls, 0);
+    assert.equal(puts, 0);
+  } finally { globalThis.fetch = originalFetch; }
+});
