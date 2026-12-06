@@ -97,7 +97,7 @@ test('BILLING-SERVICE-004: invalid signature and malformed payload never change 
 test('BILLING-SERVICE-005: signed but mismatched amount or currency is rejected', async () => {
   const h = makeHarness();
   const order = await h.service.createOrder({ orderId: 'order-amount', userId: 'u', productId: 'p', entitlementKey: 'pro', idempotencyKey: 'i', amountMinor: 100, currency: 'USD', channelFamily: 'card' });
-  const session = await h.service.createCheckout(order.orderId);
+  const session = await h.service.createCheckout(order.orderId, order.userId);
   for (const change of [{ amountMinor: 99 }, { currency: 'CNY' }]) {
     const signed = h.adapter.signEvent({ providerId: 'mock-card', eventId: 'evt-' + JSON.stringify(change), orderId: order.orderId, customerId: 'u', paymentId: 'pay', checkoutSessionId: session.checkoutSessionId, type: 'payment.succeeded', amountMinor: change.amountMinor || 100, currency: change.currency || 'USD', occurredAt: '2026-12-06T00:00:00Z' });
     await assert.rejects(() => h.service.processWebhook(signed), error => error.code === 'BILLING_AMOUNT_CURRENCY_MISMATCH');
@@ -110,7 +110,7 @@ test('BILLING-SERVICE-005: signed but mismatched amount or currency is rejected'
 test('BILLING-SERVICE-006: customer, provider, order and checkout-session binding are enforced', async () => {
   const h = makeHarness();
   const order = await h.service.createOrder({ orderId: 'order-owner', userId: 'user-a', productId: 'p', entitlementKey: 'pro', idempotencyKey: 'i', amountMinor: 100, currency: 'USD', channelFamily: 'card' });
-  const session = await h.service.createCheckout(order.orderId);
+  const session = await h.service.createCheckout(order.orderId, order.userId);
   const variants = [
     { customerId: 'user-b', code: 'BILLING_CUSTOMER_MISMATCH' },
     { providerId: 'other-provider', code: 'BILLING_PROVIDER_MISMATCH' },
@@ -144,7 +144,7 @@ test('BILLING-SERVICE-008: provider event ID reuse with different content is rej
 test('BILLING-SERVICE-009: out-of-order refund and repeated terminal events are rejected', async () => {
   const h = makeHarness();
   const order = await h.service.createOrder({ orderId: 'order-ordering', userId: 'u', productId: 'p', entitlementKey: 'pro', idempotencyKey: 'i', amountMinor: 100, currency: 'USD', channelFamily: 'card' });
-  const session = await h.service.createCheckout(order.orderId);
+  const session = await h.service.createCheckout(order.orderId, order.userId);
   const refund = h.adapter.signEvent({ providerId: 'mock-card', eventId: 'refund-first', orderId: order.orderId, customerId: 'u', paymentId: 'pay', checkoutSessionId: session.checkoutSessionId, type: 'payment.refunded', amountMinor: 100, currency: 'USD', occurredAt: '2026-12-06T00:00:00Z' });
   await assert.rejects(() => h.service.processWebhook(refund), error => error.code === 'BILLING_INVALID_STATE_TRANSITION');
   const success = h.adapter.signEvent({ providerId: 'mock-card', eventId: 'success-first', orderId: order.orderId, customerId: 'u', paymentId: 'pay', checkoutSessionId: session.checkoutSessionId, type: 'payment.succeeded', amountMinor: 100, currency: 'USD', occurredAt: '2026-12-06T00:00:00Z' });
