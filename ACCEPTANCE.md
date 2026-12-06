@@ -2390,3 +2390,17 @@ This record supersedes earlier statements that the Local Runtime has no pairing 
 - Implemented partial path: local encrypted Ed25519 identity; `pair` CLI requires explicit `--account` selection and submits public key/account metadata only; Worker DO task queue supports signed runtime claim/ack, expiry, cancellation and idempotent ack; `serve` executes local SIWC requests and persists encrypted pending results before ack.
 - Still OPEN: Workbench pairing UI; AgentOS/Model Gateway dispatch integration; UEAP task/project/correlation/agent-run binding; server-authoritative approvalRef + operation fingerprint; unified Audit Event Core/Evidence Ledger integration; lease heartbeat; process supervision/install/recovery; Google user ADC/Vertex transport; real Worker/DO Preview, real provider account and device acceptance.
 - PR #978 remains Draft/open and stacked on PR #953. No main merge or production deployment.
+
+
+## 2026-12-06 — PR #978 approval bridge and latest L1–L4 evidence
+
+Validated code/test HEAD: `74e2575dad7d15acfd968db169eb4dfe09e6d77f`. Actions Run [47591657628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47591657628):
+- L1 **322/322 PASS**; L2 **655/655 PASS**.
+- L3 **PASS**: disposable PR #1056 created, verified open/unmerged, closed; temporary branches/test commit cleaned. Worker Workbench merge E2E verified two-parent merge history and merged file on disposable refs; non-fast-forward CAS rejected while preserving the competing commit. `main` SHA remained unchanged.
+- L4 **FAIL / ENVIRONMENT_BLOCKED**, not accepted: pinned Playwright container, prepared tooling artifact, CLI shim reconstruction, esbuild executable permission and Chromium/WebKit launch smoke all passed. Cloudflare Pages Preview upload then failed at `/accounts/.../pages/projects/zhineng/upload-token` with Authentication error **10000** using `CLOUDFLARE_API_TOKEN`. Preview verification and four device runs were skipped because deployment did not occur.
+- Environment preparation run [47591009543](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47591009543) successfully prepared pinned Node tooling and published the lockfile-hash artifact. The one-run trigger was removed and the global installation freeze restored. No permanent installation bypass remains.
+- Worker Local Runtime routes added: `POST /api/local-runtime/tasks/prepare`, `/approve`, `/enqueue`. Approval references are hashed at rest and bound to owner/runtime/account/provider/model/request fingerprint, five-minute expiry and one-time consumption. Tests cover unauthenticated, unapproved, wrong-owner, tampered and replayed flows.
+- Human-visible Workbench approval UI and AgentOS/Model Gateway dispatch are still OPEN. This endpoint-level approval does not complete the user-facing AgentOS task lifecycle.
+- Required to finish L4: replace or update the diagnostic `CLOUDFLARE_API_TOKEN` GitHub secret with a valid token authorized for Cloudflare Pages:Edit on account/project `zhineng`, then rerun the isolated Preview and all four devices. No production deployment or main merge occurred.
+
+PR #978 remains Draft and stacked on PR #953. L4 is not accepted until the real Preview and device matrix pass.
