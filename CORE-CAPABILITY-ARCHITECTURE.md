@@ -5,6 +5,19 @@
 - 产品主线：AI Team Orchestrator 优先
 - 从属文档：[AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md)、[TOOL-HUB-ROADMAP.md](./TOOL-HUB-ROADMAP.md)
 
+
+
+## Architecture taxonomy and authority (2026-12-07)
+
+This document is the canonical definition of the eight capability modules and their interfaces. It must not be confused with the other architecture views:
+
+- **Three product layers:** Universal Agent Engine / Total Agent; Scenario Agents; P7 Agent Developer Ecosystem / Agent Store.
+- **Eight capability modules:** the modules defined in §2 below. These describe responsibilities inside the platform; they are not eight product tiers.
+- **P0–P7:** the single build-priority sequence defined in AI-TEAM-ROADMAP.md. P0–P6 establish the reusable execution/governance engine; P7 opens the developer ecosystem. Scenario Agents are P1 workloads.
+- **Acceptance ledgers:** AG-01–AG-10, AgentOS UCK, UEAP, Workbench and Audit Core retain their own scopes and denominators; they are not roadmap phases.
+
+Authority: GLOBAL-PRODUCT-ARCHITECTURE.md owns user-confirmed product decisions; this document owns module boundaries; AI-TEAM-ROADMAP.md owns P0–P7 sequencing; ARCHITECTURE-VERIFIED-GAP-REGISTER.md owns the architecture-to-code crosswalk; ACCEPTANCE.md owns evidence/status. Other documents summarize and link to these sources. Historical snapshots remain historical where superseded.
+
 ## 1. 产品定义
 
 **聚合体 AI Team：让用户拥有的多个 AI，第一次像一个团队一样工作。**
