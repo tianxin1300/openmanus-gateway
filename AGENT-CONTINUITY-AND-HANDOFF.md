@@ -1,8 +1,8 @@
 # Agent Continuity & Project Handoff
 
-**Snapshot:** 2026-12-06  
+**Snapshot:** 2026-12-07  
 **Repository:** tianxin1300/openmanus-gateway  
-**Main SHA checked:** 3cd5adc96314b7090d05c47539213338ee278361
+**Main SHA checked:** bc3f95c6b26414c346198db3d6d456dd0be0c8e6
 
 ## Product mission
 
@@ -274,3 +274,13 @@ The product owner explicitly authorized the sequence PR #667 → PR #1080. Both 
 - No production deployment, production configuration change, payment activation, vendor onboarding, or live funds movement was performed or authorized by this merge approval.
 
 This section is the current status authority. Earlier statements in this file that either PR is still Draft/unmerged, that their file sets overlap, or that main remains at the old baseline are historical snapshots superseded by this record. The three product decisions remain unchanged: local-first user control; shared first-/third-party Manifest governance with server-side authorization; P7 Store initial release limited to Agent development, validation and non-commercial distribution.
+
+## 2026-12-07 — P7 Agent commerce architecture alignment
+
+- Confirmed the future P7 commercial direction: developers may publish paid Scenario Agents; buyers purchase Agent-service entitlements; developers receive configurable revenue share and the platform receives configurable commission. No commission rate, package price, or payout schedule is fixed.
+- Agent-service fees, developer payables, platform commission, refunds and payouts belong to a separate attributable Agent-commerce ledger. BYOA model usage remains provider-billed to the user's own provider account and is separately recorded; an aggregated invoice/receipt is presentation only.
+- Official provider-account modes must respect the provider's plan/terms. Do not fabricate per-call costs if the provider does not expose trustworthy usage pricing.
+- Existing Credits scope in GLOBAL-PRODUCT-ARCHITECTURE.md §4 remains unchanged (Pro/plugins/templates only; never BYOA model usage). This update does not authorize Agent purchases from Credits, pooled model credits, seller onboarding, live Agent sales, payouts, live payment integration or real funds movement.
+- Canonical mapping added to GLOBAL-PRODUCT-ARCHITECTURE.md §10, ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12.13, AI-TEAM-ROADMAP.md P7, and ACCEPTANCE.md as future criteria. All remain PLANNED / NOT IMPLEMENTED / NOT ACCEPTED.
+- PR #1270 remains Draft. Current integration branch is 12 commits ahead of main bc3f95c6b26414c346198db3d6d456dd0be0c8e6 and 0 behind. Latest known commit: 8fdd5d679cacfc40e2f66e43ec6ac7228a0eb762.
+- Changed files in this alignment: GLOBAL-PRODUCT-ARCHITECTURE.md, ARCHITECTURE-VERIFIED-GAP-REGISTER.md, AI-TEAM-ROADMAP.md, ACCEPTANCE.md, PROJECT-MEMORY.md, and this handoff. Documentation/read-back consistency checks are in progress; no installation-dependent workflow, preview, production build/deployment, live payment or remote funds operation is authorized by this entry.
