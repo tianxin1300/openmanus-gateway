@@ -10505,6 +10505,48 @@ function fsToolPolicyCheck(tool, args) {
   return { ok: true };
 }
 const fsIsWrite = (t, a) => typeof t.write === "function" ? !!t.write(a) : !!t.write;
+const AGENT_TOOL_POLICY_VERSION="g0-agent-tool-policy/1";
+async function fsToolPolicyDecision(cx,tool,args,approvedRef) {
+  const user=String(cx&&cx.memoryUser||""),task_id=String(cx&&cx.taskId||"");
+  const correlation_id=String(cx&&cx.correlationId||"").toLowerCase(),agent_run_id=String(cx&&cx.agentRunId||"").toLowerCase();
+  const agent_id=String(cx&&cx.agentId||"web_chat_agent"),tool_name=String(tool&&tool.name||"");
+  const write=fsIsWrite(tool,args),dangerous=typeof tool.danger==="function"?!!tool.danger(args):!!tool.danger;
+  const approval_required=dangerous||!!(approvedRef&&approvedRef.approval_kind==="write_budget_continue");
+  const resource_fingerprint=await fsToolArgsFingerprint(tool,args);
+  let reason_code="REGISTERED_TOOL_EXECUTION";
+  if(!user||!task_id||!/^[a-f0-9]{32}$/.test(correlation_id)||!/^[a-f0-9]{32}$/.test(agent_run_id)||!agent_id)reason_code="TOOL_EXECUTION_CONTEXT_INVALID";
+  else if(!Array.isArray(FS_TOOLS)||!FS_TOOLS.includes(tool)||!fsToolPolicyCheck(tool,args).ok)reason_code="TOOL_NOT_AUTHORIZED";
+  else if(approval_required&&(!approvedRef||approvedRef.user_confirmed!==true||approvedRef.actor_user_id!==user||
+    approvedRef.task_id!==task_id||approvedRef.correlation_id!==correlation_id||approvedRef.agent_run_id!==agent_run_id||
+    approvedRef.agent_id!==agent_id||approvedRef.args_fingerprint!==resource_fingerprint||
+    !/^[a-f0-9]{32}$/.test(String(approvedRef.approval_id||""))))reason_code="TOOL_APPROVAL_REQUIRED";
+  const decision=reason_code==="REGISTERED_TOOL_EXECUTION"?"allow":"deny";
+  let event;
+  try{event=await providerAuditAppend(cx.env,user,{event_type:"policy.decision",policy_version:AGENT_TOOL_POLICY_VERSION,
+    action:write?"tool.write":"tool.read",decision,reason_code,actor_type:"authenticated_user_agent",agent_id,task_id,correlation_id,agent_run_id,
+    tool_name,resource_fingerprint,resource_scope:{tool_name,resource_fingerprint,project_repo:String(cx.repo||"").trim().toLowerCase(),project_id:String(cx.projectId||"").trim()},
+    approval_required,approval_ref:approval_required?String(approvedRef&&approvedRef.approval_id||""):null,approved_by_user:approval_required&&decision==="allow"});}
+  catch{return{ok:false,code:"TOOL_POLICY_AUDIT_UNAVAILABLE",text:"工具授权审计不可用，本次未执行"};}
+  if(decision!=="allow")return{ok:false,code:reason_code,policy_decision_id:event.event_id,text:"工具策略拒绝，本次未执行"};
+  return{ok:true,policy_decision_id:event.event_id,policy_version:AGENT_TOOL_POLICY_VERSION,action:write?"tool.write":"tool.read",resource_fingerprint};
+}
+async function fsToolPolicyExecute(cx,tool,args,approvedRef) {
+  const decision=await fsToolPolicyDecision(cx,tool,args,approvedRef);
+  if(!decision.ok)return{ok:false,held:true,text:decision.text,code:decision.code};
+  let result;
+  try{result=await tool.run(cx,args);}
+  catch(e){
+    try{await providerAuditAppend(cx.env,cx.memoryUser,{event_type:"tool.execution.failed",policy_decision_id:decision.policy_decision_id,policy_version:decision.policy_version,
+      action:decision.action,task_id:cx.taskId,agent_id:cx.agentId,correlation_id:cx.correlationId,agent_run_id:cx.agentRunId,
+      tool_name:tool.name,resource_fingerprint:decision.resource_fingerprint,result_ok:false});}catch{}
+    return{ok:false,text:"出错："+String(e&&e.message||e).slice(0,200),policy_decision_id:decision.policy_decision_id};
+  }
+  try{await providerAuditAppend(cx.env,cx.memoryUser,{event_type:"tool.execution.completed",policy_decision_id:decision.policy_decision_id,policy_version:decision.policy_version,
+    action:decision.action,task_id:cx.taskId,agent_id:cx.agentId,correlation_id:cx.correlationId,agent_run_id:cx.agentRunId,
+    tool_name:tool.name,resource_fingerprint:decision.resource_fingerprint,result_ok:!!(result&&result.ok)});}
+  catch{if(result&&typeof result==="object")result.audit_warning="工具已返回结果，但执行结果审计写入失败，需要核对";else result={ok:false,text:"工具已执行，但执行结果审计写入失败，需要核对"};}
+  return result&&typeof result==="object"?{...result,policy_decision_id:decision.policy_decision_id}:{ok:true,result,policy_decision_id:decision.policy_decision_id};
+}
 async function fsAgentExec(cx, tool, args) {
   const policy = fsToolPolicyCheck(tool, args);
   if (!policy.ok) return { ok:false,text:"策略拒绝：工具未登记、参数结构无效或包含未声明字段（"+policy.reason+(policy.fields?": "+policy.fields.join(","):"")+"）" };
@@ -10543,7 +10585,7 @@ async function fsAgentExec(cx, tool, args) {
   }
   if (fsIsWrite(tool,args)) cx.writeN=(cx.writeN||0)+1;
   if (fsIsWrite(tool,args) && !(await fsOwns(cx.env,cx.msg))) { cx.aborted=true; return { ok:false,aborted:true,text:"这条消息已被另一个实例处理" }; }
-  try { return await tool.run(cx,args); } catch(e) { return { ok:false,text:"出错："+String(e&&e.message||e).slice(0,200) }; }
+  return await fsToolPolicyExecute(cx,tool,args,approvedRef);
 }
 async function fsAgentRun(request, env, ctx, chat, tag, p, sid, msg, rec) {      // → { err }（"" = 已发出）
   const t0 = Date.now(), openId = String(sid.open_id || "").trim(), who = openId || String(sid.user_id || "") || "anon", T = fsTables(env), pkey = fsPendKey(chat, who);
@@ -10601,6 +10643,7 @@ async function feishuAgentPlan(request, env, ctx, url) {      // /api/feishu/age
   if (!binding.ok) return json({ ok: false, code: binding.code || "PROVIDER_ACCOUNT_BINDING_REQUIRED" }, 403);
   const t0 = Date.now(), cx = { request, ctx, env, T: fsTables(env), providerAccountId: binding.provider_account_id, providerModel: binding.provider_model, providerFallbackAccountIds: binding.fallback_account_ids, memoryUser: auth.user, taskId: "feishu-plan-" + crypto.randomUUID().replace(/-/g, ""), pend: null, last: null, userText: text, openId: "plan-test", chat: "", tag: "", msg: {}, deadline: t0 + 55000, materials: [], links: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
   const providerContext = { user: auth.user, accountId: binding.provider_account_id, model: binding.provider_model, taskId: cx.taskId, correlationId: crypto.randomUUID().replace(/-/g, ""), agentRunId: crypto.randomUUID().replace(/-/g, ""), agentId: "feishu-agent-plan", fallbackAccountIds: binding.fallback_account_ids };
+  cx.correlationId=providerContext.correlationId;cx.agentRunId=providerContext.agentRunId;cx.agentId=providerContext.agentId;
   const msgs = [{ role: "system", content: WORK_SYSTEM_PROMPT + workRuntime() + "\n\n" + fsAgentSystem(cx) }, { role: "user", content: text }], trace = []; let final = null, stopped = "";
   for (let step = 0; step < FS_AGENT_MAX_STEPS; step++) {
     const info = {}, tt = Date.now(), raw = await fsLLMMsgs(env, msgs, info, 25000, (x) => !!fsAgentParse(x), providerContext);
@@ -10614,7 +10657,7 @@ async function feishuAgentPlan(request, env, ctx, url) {      // /api/feishu/age
     const policy = fsToolPolicyCheck(tool, args);
     if (!policy.ok) { item.executed = false; item.error = "工具参数策略拒绝：" + policy.reason; stopped = "工具参数策略拒绝"; break; }
     if (fsIsWrite(tool, args)) { item.executed = false; item.note = "写类工具：agent-plan 只记录会这样调，不执行" + ((typeof tool.danger === "function" ? tool.danger(d.args) : tool.danger) ? "（危险操作，真实对话里会先问确认）" : ""); stopped = "停在写类工具 " + tool.name; break; }
-    let res; try { res = await tool.run(cx, args); } catch (e) { res = { ok: false, text: "出错：" + String(e && e.message || e).slice(0, 200) }; }
+    let res = await fsToolPolicyExecute(cx,tool,args,null);
     item.executed = true; item.result = { ok: !!res.ok, text: String(res.text).slice(0, 1500) };
     if (res.direct && res.ok) { final = { reply: res.text }; break; }
     msgs.push({ role: "user", content: "[工具结果] " + tool.name + "：" + (res.ok ? "成功" : "失败") + "\n" + String(res.text).slice(0, res.keep || 2500) + (res.links && res.links.length ? "\n可用链接（回复时用 Markdown 链接，自行决定标题，不要裸 URL）：" + res.links.map((l) => String(l.url || "")).filter(Boolean).join("\n") : "") + "\n（请继续：调下一个工具，或输出 {\"reply\":\"…\"} 回用户。）" });
