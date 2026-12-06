@@ -2050,3 +2050,28 @@ test('TSP-066: branch-current task lookup propagates KV outage as 503 instead of
   assert.equal(result.status, 503);
   assert.match(result.msg, /读取持久化任务记录失败/);
 });
+
+
+test('TSP-067: recovery, confirmation and task-detail authorization readers use strict task KV semantics', () => {
+  const repairStart = worker.indexOf('async function codeAutoDebugRepair(');
+  const tickStart = worker.indexOf('async function codeAutoDebugTick(', repairStart);
+  const repair = worker.slice(repairStart, tickStart);
+  assert.ok(repairStart >= 0 && tickStart > repairStart);
+  assert.match(repair, /codeTaskLoad\(env, user, repo, scopedTaskId, \{ strictRead: true \}\)/);
+  assert.match(repair, /status: 503/);
+
+  const confirmStart = worker.indexOf('async function codeConfirm(');
+  const confirmEnd = worker.indexOf('\nasync function ', confirmStart + 10);
+  const confirm = worker.slice(confirmStart, confirmEnd);
+  assert.ok(confirmStart >= 0 && confirmEnd > confirmStart);
+  assert.equal((confirm.match(/codeTaskLoad\([^;]+strictRead: true/g) || []).length, 2, 'discard and apply paths both require strict persisted-task reads');
+  assert.match(confirm, /status: 503/);
+  assert.ok(confirm.indexOf('strictRead: true') < confirm.indexOf('codeDeleteBranch'), 'task authorization must be read before branch deletion');
+
+  const taskRouteStart = worker.indexOf('if (path === "/api/code/tasks" && request.method === "GET")');
+  const taskRouteEnd = worker.indexOf('if (path === "/api/code/history"', taskRouteStart);
+  const taskRoute = worker.slice(taskRouteStart, taskRouteEnd);
+  assert.ok(taskRouteStart >= 0 && taskRouteEnd > taskRouteStart);
+  assert.match(taskRoute, /codeTaskLoad\(env, user, repo, taskId, \{ strictRead: true \}\)/);
+  assert.match(taskRoute, /return json\(\{ ok: false, msg: "读取持久化任务记录失败[^\n]+\}, 503\)/);
+});
