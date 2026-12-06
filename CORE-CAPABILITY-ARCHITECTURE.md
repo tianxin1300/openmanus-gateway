@@ -14,11 +14,11 @@ This document is the canonical definition of the eight capability modules and th
 - **P0–P7:** the single build-priority sequence defined in AI-TEAM-ROADMAP.md. P0–P6 establish the reusable execution/governance engine; P7 opens the developer ecosystem. Scenario Agents are P1 workloads.
 - **Acceptance ledgers:** AG-01–AG-10, AgentOS UCK, UEAP, Workbench and Audit Core retain their own scopes and denominators; they are not roadmap phases.
 
-Authority: GLOBAL-PRODUCT-ARCHITECTURE.md owns user-confirmed product decisions; this document owns module boundaries; AI-TEAM-ROADMAP.md owns P0–P7 sequencing; ARCHITECTURE-VERIFIED-GAP-REGISTER.md owns the architecture-to-code crosswalk; ACCEPTANCE.md owns evidence/status. Other documents summarize and link to these sources. Historical snapshots remain historical where superseded.
+Authority: GLOBAL-PRODUCT-ARCHITECTURE.md owns user-confirmed product decisions and product-layer boundaries; this document owns the eight capability-module boundaries; AI-TEAM-ROADMAP.md owns the sole P0–P7 priority sequence; ARCHITECTURE-VERIFIED-GAP-REGISTER.md owns the architecture-to-code crosswalk; ACCEPTANCE.md owns acceptance evidence/status. AGENTOS-COGNITIVE-ARCHITECTURE.md owns the single-Agent cognitive kernel; AGENTOS-AUDIT-GOVERNANCE.md owns the AG-01–AG-10 governance/audit design; DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md owns engineering execution handoff. Other documents summarize and link to these sources; they must not redefine them. Historical snapshots remain historical where superseded.
 
 ## 1. 产品定义
 
-**聚合体 AI Team：让用户拥有的多个 AI，第一次像一个团队一样工作。**
+**聚合体是全球化、本地优先、BYOA 的 Universal Agent Engine / Total Agent 产品。** 用户连接自己拥有或获授权使用的多品牌 AI 账户和 API Key，由唯一 Total Agent 统筹模型、Scenario Agents、工具、项目与工作流，完成可验证的复杂任务。AgentOS 是每个 Agent 的认知内核，不是总编排器。
 
 聚合体不是模型列表、聊天窗口集合或单一 Agent，而是把用户合法连接的模型、Agent、Runtime 与工具组织成可规划、可分工、可交接、可互审、可恢复、可验收、可交付的团队工作系统。
 
