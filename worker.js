@@ -9304,7 +9304,7 @@ async function fsSearch(env, q) {
 // 流程：用户一句话 → 把【工具列表 + FEISHU_BITABLE_TABLES 里的表名 + 当前时间】给模型 → 模型输出 JSON（{"tool":..,"args":{..}} 或 {"reply":".."}）
 //      → Worker 真去调飞书 API → 结果喂回模型 → 模型继续调下一个工具，或用 reply 一句话回用户。
 // 新需求 = 在 FS_TOOLS 里加一项（name / desc / params / run），模型看工具列表就会调，不用写任何识别规则。
-// 危险操作（danger）只确认一次：第一次调用被 Worker 拦下并记一条“待确认”（内存 + KV 5 分钟）；用户下一句表示同意（模型自己判断意思），模型再调同一个工具并带 confirmed:true，Worker 对上待确认记录才执行。
+// 危险操作（danger）只确认一次：第一次调用被 Worker 拦下并记一条绑定用户/聊天/任务/Agent-run/参数指纹的待确认；只有当前用户消息本身是明确确认语句时才可执行。模型输出的 confirmed 字段不构成授权。
 const FS_MAX_WRITES = 10, FS_AGENT_MAX_STEPS = 6, FS_AGENT_TOTAL_MS = 28500, FS_PEND_TTL = 300000;
 const FS_NOFS = "Worker 没配置 FEISHU_APP_ID / FEISHU_APP_SECRET，飞书这一步没做。";
 const FS_TURN = new Map();      // 上一轮“我问了用户一句、在等回答”：只有模型输出 awaiting:true 才存（内存 + KV 10 分钟），下一句带进提示，让模型从对话里自己判断
@@ -9333,6 +9333,40 @@ async function fsPendGet(env, key) {
 }
 async function fsPendSet(env, key, rec) { FS_PEND.set(key, rec); if (env.KV) { try { await env.KV.put(key, JSON.stringify(rec), { expirationTtl: 360 }); } catch {} } }
 async function fsPendDel(env, key) { FS_PEND.delete(key); if (env.KV) { try { await env.KV.delete(key); } catch {} } }
+function fsExplicitApprovalText(text) {
+  const value=String(text||"").trim().toLowerCase().replace(/[。.!！?？]+$/g,"").trim();
+  return new Set(["确认","确认执行","是","是的","可以","好","好的","行","同意","执行","删吧","建吧","yes","confirm","approved"]).has(value);
+}
+async function fsToolArgsFingerprint(tool,args) {
+  const bytes=new TextEncoder().encode(JSON.stringify({tool:String(tool&&tool.name||""),args:args&&typeof args==="object"?args:{}}));
+  const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+  return Array.from(digest,x=>x.toString(16).padStart(2,"0")).join("");
+}
+async function fsPendingApprovalCreate(cx,tool,args,kind) {
+  const safeArgs=JSON.parse(JSON.stringify(args&&typeof args==="object"?args:{}));
+  return{tool:String(tool.name),args:safeArgs,at:Date.now(),actor_user_id:String(cx.memoryUser||""),chat_id:String(cx.chat||""),
+    task_id:String(cx.taskId||""),correlation_id:String(cx.correlationId||""),agent_run_id:String(cx.agentRunId||""),
+    agent_id:String(cx.agentId||"web_chat_agent"),approval_id:crypto.randomUUID().replace(/-/g,""),approval_kind:String(kind||"dangerous_tool"),
+    args_fingerprint:await fsToolArgsFingerprint(tool,safeArgs)};
+}
+function fsPendingApprovalRestore(cx,text) {
+  const p=cx&&cx.pend;if(!p){if(cx)cx.userConfirmedPending=false;return false;}
+  const age=Date.now()-Number(p.at||0),user=String(cx.memoryUser||""),chat=String(cx.chat||"");
+  if(age<0||age>=FS_PEND_TTL||!user||p.actor_user_id!==user||p.chat_id!==chat||
+    !p.task_id||!/^[a-f0-9]{32}$/.test(String(p.correlation_id||""))||!/^[a-f0-9]{32}$/.test(String(p.agent_run_id||""))||
+    !/^[a-f0-9]{32}$/.test(String(p.approval_id||""))||!p.args_fingerprint){cx.pend=null;cx.userConfirmedPending=false;return false;}
+  cx.taskId=String(p.task_id);cx.correlationId=String(p.correlation_id);cx.agentRunId=String(p.agent_run_id);cx.agentId=String(p.agent_id||"web_chat_agent");
+  cx.userConfirmedPending=fsExplicitApprovalText(text);return true;
+}
+async function fsPendingApprovalMatches(cx,pending,tool) {
+  if(!cx||cx.userConfirmedPending!==true||!pending||pending.tool!==String(tool&&tool.name||""))return false;
+  if(pending.actor_user_id!==String(cx.memoryUser||"")||pending.chat_id!==String(cx.chat||"")||
+    pending.task_id!==String(cx.taskId||"")||pending.correlation_id!==String(cx.correlationId||"")||
+    pending.agent_run_id!==String(cx.agentRunId||"")||pending.agent_id!==String(cx.agentId||"web_chat_agent"))return false;
+  const age=Date.now()-Number(pending.at||0);if(age<0||age>=FS_PEND_TTL)return false;
+  if(!/^[a-f0-9]{32}$/.test(String(pending.approval_id||"")))return false;
+  return await fsToolArgsFingerprint(tool,pending.args)===String(pending.args_fingerprint||"");
+}
 const FS_TASK = new Map(), FS_TASK_TTL = 1800000;      // 还没办完的任务（30 分钟）：只有模型说办完 / 用户取消（task_done）、或这轮写类工具全成功时才清；闲聊回复不清；模型超时 / 都没接上 → 保存结构化 intent、已做步骤和卡住的那一步，下一轮依据结构化状态继续
 const fsTaskKey = (chat, who) => "fstask:" + chat + ":" + who;
 async function fsTaskGet(env, key) {
@@ -10360,6 +10394,7 @@ async function runWorkChat(o) {
   cx.taskId = cx.taskId || crypto.randomUUID().replace(/-/g, "");
   cx.correlationId = cx.correlationId || crypto.randomUUID().replace(/-/g, "");
   cx.agentRunId = cx.agentRunId || crypto.randomUUID().replace(/-/g, "");
+  cx.agentId = cx.agentId || "web_chat_agent";
   cx.T = cx.T || fsTables(env);
   const cognitive = await agentContextBuild(env, {
     user: cx.memoryUser, repo: cx.repo, history: o.history, currentText: text,
@@ -10382,7 +10417,7 @@ async function runWorkChat(o) {
     if (!d.tool) { reply = d.reply; awaiting = !!d.awaiting; taskDone = !!d.taskDone; taskNote = d.task || ""; taskIntent = d.intent && typeof d.intent === "object" ? d.intent : null; break; }
     const tool = FS_TOOLS.find((x) => x.name === d.tool);      // 模型可见完整工具表；执行前由 fsToolPolicyCheck 做服务端登记/参数校验
     if (!tool) { msgs.push({ role: "user", content: "[系统] 没有叫「" + d.tool + "」的工具。可用工具见【工具】列表，请重新输出 JSON。" }); continue; }
-    const res = await fsAgentExec(cx, tool, d.args, d.confirmed);
+    const res = await fsAgentExec(cx, tool, d.args);
     cx.steps.push({ tool: tool.name, ok: !!res.ok, text: res.text, wikiSpaces: res.wikiSpaces, held: !!res.held, args: d.args || {}, w: fsIsWrite(tool, d.args || {}) });
     if (res.held) { reply = cx.confirmQ; awaiting = false; break; }
     if (res.aborted) return { reply: "", direct: false, aborted: true, steps: cx.steps, decided: true };
@@ -10467,31 +10502,45 @@ function fsToolPolicyCheck(tool, args) {
   return { ok: true };
 }
 const fsIsWrite = (t, a) => typeof t.write === "function" ? !!t.write(a) : !!t.write;
-async function fsAgentExec(cx, tool, args, confirmed) {
+async function fsAgentExec(cx, tool, args, modelConfirmed) {
   const policy = fsToolPolicyCheck(tool, args);
-  if (!policy.ok) return { ok: false, text: "策略拒绝：工具未登记、参数结构无效或包含未声明字段（" + policy.reason + (policy.fields ? ": " + policy.fields.join(",") : "") + "）" };      // → { ok, text, links?, direct?, held?, aborted? }
+  if (!policy.ok) return { ok:false,text:"策略拒绝：工具未登记、参数结构无效或包含未声明字段（"+policy.reason+(policy.fields?": "+policy.fields.join(","):"")+"）" };
   args = args && typeof args === "object" ? args : {};
-  const danger = (typeof tool.danger === "function" ? !!tool.danger(args) : !!tool.danger) || !!(confirmed && cx.pend && cx.pend.tool === tool.name);      // v99t：用户已确认且有被拦下的那一条 → 一定走“被拦下时的参数”，模型这次只带 confirmed 也不会丢内容
-  if (danger) {
-    const pend = cx.pend && cx.pend.tool === tool.name ? cx.pend : null;
-    if (!(confirmed && pend)) {      // 第一次：拦下，记一条待确认，只让模型去问用户
-      const what = tool.confirmText ? tool.confirmText(args, cx) : "执行 " + tool.name;
-      cx.pendNew = true; cx.pend = { tool: tool.name, args, at: Date.now() }; await fsPendSet(cx.env, cx.pkey, cx.pend);
-      cx.confirmQ = tool.confirmBody ? "⚠️ 要" + what + "，确认吗？\n\n" + tool.confirmBody(args, cx) + "\n\n回复“确认”或“是”就执行，回别的就取消。" : "⚠️ 要" + what + "，确认吗？回复“确认”或“是”就执行，回别的就取消。";      // v99t：带 confirmBody 的工具，确认问句下面直接贴内容
-      return { ok: false, held: true, text: "【未执行】这是危险操作，必须先让用户确认。现在只输出 {\"reply\":\"要" + what + "，确认吗？回复确认或是就执行\"}，不要再调工具。" };
+  const pending = cx.pend && cx.pend.tool === tool.name ? cx.pend : null;
+  const pendingApproved = pending ? await fsPendingApprovalMatches(cx,pending,tool) : false;
+  const dangerous = typeof tool.danger === "function" ? !!tool.danger(args) : !!tool.danger;
+  const pendingNeedsApproval = !!(pending && (pending.approval_kind==="dangerous_tool"||pending.approval_kind==="write_budget_continue"));
+  let approvedRef = null;
+  if (dangerous || pendingNeedsApproval) {
+    if (!pendingApproved) {
+      if (!pending) {
+        const what = tool.confirmText ? tool.confirmText(args,cx) : "执行 "+tool.name;
+        cx.pend = await fsPendingApprovalCreate(cx,tool,args,"dangerous_tool");
+        cx.pendNew = true; await fsPendSet(cx.env,cx.pkey,cx.pend);
+        cx.confirmQ = tool.confirmBody ? "⚠️ 要"+what+"，确认吗？\n\n"+tool.confirmBody(args,cx)+"\n\n回复“确认”或“是”就执行，回别的就取消。" : "⚠️ 要"+what+"，确认吗？回复“确认”或“是”就执行，回别的就取消。";
+      } else {
+        const what = tool.confirmText ? tool.confirmText(pending.args,cx) : "执行 "+tool.name;
+        cx.pendNew = true; cx.confirmQ = "⚠️ 仍有一项待确认操作："+what+"。请明确回复“确认”或“是”执行原参数，回别的就取消。";
+      }
+      return { ok:false,held:true,text:"【未执行】当前用户消息没有对这条绑定操作作出明确确认；模型输出的 confirmed 字段不构成授权。" };
     }
-    args = pend.args; await fsPendDel(cx.env, cx.pkey); cx.pend = null; cx.pendUsed = true;      // 确认后执行的是“被拦下时的参数”，不是模型这次重新写的
-  } else if (cx.pend && !cx.pendNew) { await fsPendDel(cx.env, cx.pkey); cx.pend = null; }      // 用户转去做别的事：待确认作废
-  // v99u 边界：写类工具一轮次数有上限，超了问用户。模型怎么规划都行，越不过这条。
-    if (fsIsWrite(tool, args) && (cx.writeN || 0) >= FS_MAX_WRITES && !(confirmed && cx.pend && cx.pend.tool === tool.name)) {      // 超了不直接停：记成待确认，问用户还要不要继续，用户说继续就按这次的参数执行
-      cx.pendNew = true; cx.pend = { tool: tool.name, args, at: Date.now() }; await fsPendSet(cx.env, cx.pkey, cx.pend);
-      cx.confirmQ = "这一轮已经连续写了 " + FS_MAX_WRITES + " 次，还要继续写吗？回复“确认”或“是”就继续，回别的就停。";
-      return { ok: false, held: true, text: "【未执行】这一轮写操作已达 " + FS_MAX_WRITES + " 次，必须先问用户还要不要继续。现在只输出 {\"reply\":\"已经写了 " + FS_MAX_WRITES + " 次，还要继续写吗？\"}，不要再调工具。" };
+    args = pending.args;
+    approvedRef = { ...pending, user_confirmed:true };
+    await fsPendDel(cx.env,cx.pkey);cx.pend=null;cx.pendUsed=true;
+  } else if (cx.pend && !cx.pendNew && !cx.userConfirmedPending) {
+    await fsPendDel(cx.env,cx.pkey);cx.pend=null;
+  }
+  if (fsIsWrite(tool,args) && (cx.writeN||0)>=FS_MAX_WRITES && !approvedRef) {
+    if (!pending) {
+      cx.pend=await fsPendingApprovalCreate(cx,tool,args,"write_budget_continue");
+      cx.pendNew=true;await fsPendSet(cx.env,cx.pkey,cx.pend);
     }
-    if (fsIsWrite(tool, args)) cx.writeN = (cx.writeN || 0) + 1;
-  if (fsIsWrite(tool, args) && !(await fsOwns(cx.env, cx.msg))) { cx.aborted = true; return { ok: false, aborted: true, text: "这条消息已被另一个实例处理" }; }
-  // v99p：不发送处理中间消息，整条事件只由 fsAgentRun 最后统一回复一次。
-  try { return await tool.run(cx, args); } catch (e) { return { ok: false, text: "出错：" + String(e && e.message || e).slice(0, 200) }; }
+    cx.confirmQ="这一轮已经连续写了 "+FS_MAX_WRITES+" 次，还要继续写吗？回复“确认”或“是”就继续，回别的就停。";
+    return{ok:false,held:true,text:"【未执行】写操作次数达到上限，必须等待当前用户明确确认。"};
+  }
+  if (fsIsWrite(tool,args)) cx.writeN=(cx.writeN||0)+1;
+  if (fsIsWrite(tool,args) && !(await fsOwns(cx.env,cx.msg))) { cx.aborted=true; return { ok:false,aborted:true,text:"这条消息已被另一个实例处理" }; }
+  try { return await tool.run(cx,args); } catch(e) { return { ok:false,text:"出错："+String(e&&e.message||e).slice(0,200) }; }
 }
 async function fsAgentRun(request, env, ctx, chat, tag, p, sid, msg, rec) {      // → { err }（"" = 已发出）
   const t0 = Date.now(), openId = String(sid.open_id || "").trim(), who = openId || String(sid.user_id || "") || "anon", T = fsTables(env), pkey = fsPendKey(chat, who);
@@ -10507,6 +10556,7 @@ async function fsAgentRun(request, env, ctx, chat, tag, p, sid, msg, rec) {     
     return { err: "" };
   }
   const cx = { request, env, ctx, chat, tag, msg, openId, memoryUser, providerAccountId: providerBinding.provider_account_id, providerModel: providerBinding.provider_model, providerFallbackAccountIds: providerBinding.fallback_account_ids, channel: "feishu", T, userText: p.text, deadline: t0 + FS_AGENT_TOTAL_MS, materials: [], links: [], pkey, tkey: fsTurnKey(chat, who), last: await fsTurnGet(env, fsTurnKey(chat, who)), pend: await fsPendGet(env, fsPendKey(chat, who)), task: await fsTaskGet(env, fsTaskKey(chat, who)), taskKey: fsTaskKey(chat, who), wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
+  fsPendingApprovalRestore(cx,p.text);
   for (const st of ((cx.task && cx.task.steps) || []).slice().reverse()) if (Array.isArray(st.wikiSpaces) && st.wikiSpaces.length) { cx.wikiSpaces = st.wikiSpaces.map((x) => ({ id: fsWikiSid(x.id), name: String(x.name || ""), desc: String(x.desc || "") })); break; }
   try {      // 读文件按来源分流：先看这条消息里有没有飞书链接（走云盘接口），没有再看聊天里有没有上传的文件（走聊天接口）；不看关键词
     cx.link = null; for (const u of (String(p.text || "").match(/https?:\/\/[^\s)）\]>"']+/g) || [])) { const f0 = feishuParse(u); if (f0) { cx.link = f0; cx.linkUrl = u; break; } }
@@ -12221,8 +12271,10 @@ async function handle(request, env, ctx) {
       const pkey = fsPendKey(chat, who), tkey = fsTurnKey(chat, who);
       const selectedRepo = String(b.repo || b.project_repo || "").trim();
       const cx = { request, env, ctx, chat, tag: "", msg: {}, openId: String(b.open_id || ""), memoryUser: user || "", providerAccountId: routeAuth.accountId, providerModel, providerFallbackAccountIds: Array.isArray(b.fallback_account_ids) ? b.fallback_account_ids.slice(0, 3) : [], taskId: crypto.randomUUID().replace(/-/g, ""), clientTaskRef: typeof b.task_id === "string" ? b.task_id.trim().slice(0, 80) : "", repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: await fsTurnGet(env, tkey), pend: await fsPendGet(env, pkey), task: await fsTaskGet(env, fsTaskKey(chat, who)), taskKey: fsTaskKey(chat, who), wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
+      fsPendingApprovalRestore(cx,text);
       const history = Array.isArray(b.history) ? b.history : [];
       let r; try { r = await runWorkChat({ env, request, ctx, text, cx, history }); } catch (e) { return json({ ok: false, msg: "聊天核心出错：" + String(e && e.message || e).slice(0, 200) }, 500); }
+      if (cx.pend && !cx.pendNew && !cx.pendUsed && !cx.userConfirmedPending) await fsPendDel(env,pkey);
       if (r.awaiting && r.reply) await fsTurnSet(env, tkey, { user: text, reply: String(r.reply).slice(0, 400), at: Date.now() });
       const payload = { ok: true, build: FS_BUILD, reply: r.reply || "", task_id: cx.taskId, correlation_id: cx.correlationId, agent_run_id: cx.agentRunId, client_task_ref: cx.clientTaskRef || undefined, awaiting: !!r.awaiting, confirm: r.confirmQ || "", tools: (r.steps || []).map((x) => x.tool), steps: (r.steps || []).map((x) => ({ tool: x.tool, ok: !!x.ok, held: !!x.held, text: String(x.text || "").slice(0, 1200) })) };
       if (String(env.APP_ENV || "") === "preview") {
