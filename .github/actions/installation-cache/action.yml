@@ -35,7 +35,7 @@ runs:
             echo "::error::ENVIRONMENT_BLOCKED: prepared Wrangler cache is missing; no installation was attempted. Run the separately authorized installation-environment-prepare workflow first."
             exit 78
           fi
-          wrangler_version="$(./node_modules/.bin/wrangler --version)"
+          wrangler_version="$(./node_modules/.bin/wrangler --version | sed -nE 's/.*wrangler ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p')"
           if [ "$wrangler_version" != "4.169.1" ]; then
             echo "::error::ENVIRONMENT_BLOCKED: restored Wrangler version mismatch (expected 4.169.1, got $wrangler_version); refusing stale tooling."
             exit 78
