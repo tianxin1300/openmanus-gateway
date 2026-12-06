@@ -149,3 +149,47 @@ test('TSP-050: actual Worker fetch enforces owner/default-deny/grant/revoke and 
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test('TSP-068: actual Worker branch-current route distinguishes task KV outage from missing task before mutations', async () => {
+  const { default: worker } = await import('../worker.js');
+  const branchKey = 'code:workbench-branch:owner:owner/app';
+  const taskKey = 'code:task:owner:owner/app:task-abcdefgh1234';
+  const branchRecord = { branch: 'code/task-abcdefgh', task_id: 'task-abcdefgh1234', baseCommit: 'a'.repeat(40), baseBranch: 'main' };
+  const data = new Map([['token:owner-token', 'owner'], [branchKey, JSON.stringify(branchRecord)]]);
+  let failTaskRead = true, puts = 0, deletes = 0, githubReads = 0;
+  const kv = {
+    async get(key, type) {
+      key = String(key);
+      if (key === taskKey && failTaskRead) throw new Error('task KV unavailable');
+      const value = data.get(key);
+      if (value == null) return null;
+      return type === 'json' ? JSON.parse(String(value)) : value;
+    },
+    async put(key, value) { puts++; data.set(String(key), String(value)); },
+    async delete(key) { deletes++; data.delete(String(key)); },
+    async list({ prefix = '' } = {}) { return { keys: [...data.keys()].filter(key => key.startsWith(prefix)).map(name => ({ name })) }; }
+  };
+  const env = { KV: kv, CODE_OWNER: 'owner', CODE_REPOS: 'owner/app', GH_PAT: 'test-only' };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    githubReads++;
+    return new Response(JSON.stringify({ object: { sha: 'b'.repeat(40) } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const request = () => new Request('https://worker.test/api/code/branch/current?repo=owner%2Fapp', { headers: { Authorization: 'Bearer owner-token' } });
+    const outage = await worker.fetch(request(), env, {});
+    assert.equal(outage.status, 503, 'configured task KV read failure must remain a service-unavailable result');
+    assert.match((await outage.json()).msg, /读取持久化任务记录失败/);
+    assert.equal(puts, 0);
+    assert.equal(deletes, 0);
+    assert.equal(githubReads, 1, 'only the read-only branch-ref lookup may occur before task authorization is confirmed');
+
+    failTaskRead = false;
+    const missing = await worker.fetch(request(), env, {});
+    assert.equal(missing.status, 403, 'a genuinely absent persisted task is forbidden, not a KV outage');
+    assert.equal(puts, 0);
+    assert.equal(deletes, 0);
+    assert.equal(githubReads, 2);
+  } finally { globalThis.fetch = originalFetch; }
+});
