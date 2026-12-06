@@ -326,3 +326,10 @@ This section is the current status authority. Earlier statements in this file th
 - All identified authorization-critical `codeTaskLoad()` call sites now request strict reads. Remaining `codeTaskCheckpointSnapshot()` call is post-GitHub-mutation history evidence, not pre-authorization; define recoverable evidence-gap behavior so an evidence read outage does not misreport a completed remote mutation.
 - Actual Worker.fetch route × principal × task/resource × failure/bypass integration matrix remains open. Workbench item 3 remains OPEN; do not treat these L1 passes as full acceptance.
 - Continue #399 code audit and only then Provider family review; §14 is the same execution line's evidence register, not a second workstream.
+
+## 2026-12-07 #399 continuation — legacy branch promotion closure
+
+- #399 latest exact tested head `fe961104d44fc5707d12324b627e2ddb76bd7398`; Run [47703476532](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47703476532): L1 1039/1039 PASS; L2 not selected; L3/L4 SKIPPED.
+- Removed non-read-only branch-current's implicit legacy task/checkpoint promotion because it attempted to create a checkpoint without a Manifest and could leave an orphan task record. Live unbound legacy branches now fail 409; explicit branch-create is the only supported rebind path with a validated Manifest.
+- Preserved stale recovery: read-only legacy branch inspection denies without GitHub I/O; non-read-only stale/discard recovery may do a branch-ref GET and process 404 before denying a live unbound branch. P1-039/P1-041 caught this compatibility boundary; TSP-069 fixture's missing codeGitRefUrl was fixed after log review.
+- §14.1 WB3-08 records this issue and exact evidence. The complete route × principal × task/resource × failure/bypass matrix remains open; no Workbench item-3 closure is claimed.
