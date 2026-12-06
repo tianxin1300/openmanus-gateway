@@ -51,6 +51,21 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
         continue;
       }
 
+      // Documentation is validated alongside changed code; it should not force an unrelated full-suite/L3 GitHub API run.
+      if (file.endsWith(".md")) continue;
+
+      // Local Runtime source changes select vault, SIWC, CLI and signed task-bridge contracts.
+      if (file.startsWith("provider-local-runtime/")) {
+        add(l1, ["provider-local-runtime-vault", "provider-local-runtime-siwc", "provider-local-runtime-siwc-inference", "provider-local-runtime-cli", "local-runtime-task-bridge"]);
+        continue;
+      }
+
+      // The planner's own behavior is verified by its focused contract tests; GitHub lifecycle E2E is unrelated.
+      if (file === "scripts/ci-test-plan.mjs") {
+        add(l1, ["ci-test-plan"]);
+        continue;
+      }
+
       if (file === "worker.js") {
         add(l1, ["structured-output-contracts", "agent-conversation-capability", "workflow-trigger-contract"]);
         tests.forEach((name) => { if (!l1.has(name)) l2.add(name); });

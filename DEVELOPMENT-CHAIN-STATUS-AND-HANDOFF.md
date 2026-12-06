@@ -393,3 +393,71 @@ Follow-up hardening added PLR-VAULT-008 for atomic write rollback and rejects sy
 - L3 **PASS**: GitHub branch/PR lifecycle E2E and Workbench merge transaction E2E passed. Logs confirmed disposable branches and PR #967 were closed/cleaned, merge transaction history and two-parent commit were correct, non-fast-forward CAS conflict preserved the competing commit, and `main` SHA remained unchanged.
 - L4 **SKIPPED**: no browser/device matrix or isolated Preview was selected for this module-only change.
 - This is vault unit/contract and repository GitHub lifecycle evidence. It does not prove a running Local Runtime, real SIWC/Vertex authentication, real provider requests, Cloudflare Runtime, or device acceptance. PR #953 remains Draft; no main merge or production deployment.
+
+
+## SIWC local authorization handoff — 2026-12-06
+
+The next stacked branch `feat/provider-siwc-local-auth-20261206` builds on the encrypted local vault. It implements the official OpenAI OSS SIWC authorization-code/PKCE registration flow, loopback-only callback, state/nonce validation, issued client ID persistence, OIDC discovery/JWKS signature validation and optional Plan Usage scope checks before local vault storage. All OpenAI network calls in tests are mocked. Do not mark the Local Runtime usable yet: exact-head Actions validation is pending, and refresh/revocation, Responses API invocation, SSE, model discovery, local process lifecycle, AgentOS task bridge, Google ADC/Vertex and device acceptance remain open.
+
+The vault write path was strengthened to serialize all document mutations across independent local runtime processes and account IDs. It reloads the encrypted document after acquiring the global lock, recovers only dead same-host lock owners, and fails closed for unknown/foreign lock owners. Regression coverage is PLR-VAULT-012..015 and SIWC-INFER-015, including same-instance concurrent async writes. Validate the latest exact branch head before acceptance.
+
+
+## SIWC local authorization — superseding exact-head handoff (2026-12-06)
+
+PR #978 is the current SIWC follow-on branch, stacked on PR #953. Validated code/test tree SHA is `7220444160500fe28d5572e2eb9626f5d0ebe1af`; Actions Run [47583834248](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47583834248) is overall SUCCESS with L1 **49/49 PASS**, L2 NOT REQUIRED, L3/L4 SKIPPED by impact selection, and installation-freeze SUCCESS. The older note above saying refresh/revocation, model listing and Responses SSE remain unimplemented is superseded: those local SIWC functions are implemented and covered by Mock tests. This is not a complete Local Runtime; CLI/process lifecycle, authenticated local control plane, outbound AgentOS task bridge, runtime/task/account authorization binding, Google user ADC/Vertex transport, installation/supervision and real-device/real-account acceptance remain OPEN. PR #978 remains Draft; no main merge or production deployment.
+
+
+## SIWC acceptance handoff
+
+The SIWC local auth, refresh, revocation and Responses SSE implementation passed L1 955/955 on source/test SHA `c5094d15edb8deafdf9d3fdf7d8306dad7484bed` (Run #47583747826). L3 failed before any E2E mutation because the GitHub Actions installation token hit its core API rate limit (HTTP 403, remaining 0); Workbench transaction skipped and L4 skipped. Do not mark Local Runtime accepted. After quota reset, run one exact-scope L3 and clean only the known stale E2E refs listed in `PROJECT-MEMORY.md`; preserve the intentional installation-freeze branch. PR #978 remains Draft and stacked on #953.
+
+
+## SIWC Local Runtime handoff update
+
+The latest exact source/test SHA `b53911d2f43328706e185fe9835b83fcf2e267a1` passed Run #47584334193: L1 70/70 selected tests, L3 GitHub lifecycle and Workbench merge transaction both PASS, L2 NOT REQUIRED, L4 SKIPPED, installation freeze SUCCESS. Temporary refs were cleaned, main SHA unchanged. PR #978 remains Draft and stacked on PR #953. Continue with CLI/process lifecycle and the owner-bound AgentOS outbound task bridge; do not treat Local Runtime as end-to-end accepted yet.
+
+
+## Local Runtime CLI handoff
+
+The local SIWC CLI is now implemented and its focused tests passed (source/test SHA `3433460cd22e66c8163557181a9489e9327eacf7`, Run #47584690427, L1 57/57). Core SIWC L3 remains PASS on `b53911d2f43328706e185fe9835b83fcf2e267a1` / Run #47584334193. Next engineering gap is the user-controlled outbound AgentOS task bridge with owner/account/task binding, consent, expiry, replay protection, cancellation and audit correlation; do not claim the Local Runtime is fully integrated until this is implemented and tested.
+
+
+## 2026-12-06 — Local Runtime execution bridge handoff (superseding prior CLI/bridge status)
+
+PR #978 HEAD `6c5ef57d967d41edebaa3ee3f214a1345865f746`, Run #47588693227:
+- L1 254/254 PASS; L2 723/723 PASS; L3 PASS; installation freeze SUCCESS.
+- L4 failed only at prepared Wrangler/Playwright cache restore (ENVIRONMENT_BLOCKED, exit 78, no install attempted); secret-canary scan passed.
+- New implemented slice: encrypted Ed25519 runtime identity + durable pending ack in local vault; explicit-account `pair` CLI; signed polling/execution `serve` CLI; DO idempotent ack; task expiry/lease expiry/revocation events; focused CI test mapping.
+- Do not claim full Local Runtime acceptance. Remaining integration blockers are Workbench pairing UI, AgentOS/Model Gateway dispatch, UEAP task/project/correlation binding, server-authoritative approvalRef/fingerprint, unified Audit Core/Evidence Ledger, lease renewal, process supervision/install/recovery, Google user ADC/Vertex, and real provider/device acceptance.
+- PR #978 remains Draft/open, base PR #953 branch, no main merge or production deployment.
+
+
+## 2026-12-06 — PR #978 explicit approval bridge and L4 Cloudflare authorization handoff
+
+The prior entry at SHA `6c5ef57d967d41edebaa3ee3f214a1345865f746` is superseded for the approval bridge and L4 environment diagnosis.
+
+- Validated code/test SHA: `45d702bdb0526fd44a9dd6fcecd0b6ee2b4384b8`; Run [47593095032](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47593095032): L1 **323/323 PASS**, L2 **655/655 PASS**, L3 **PASS**, L4 **FAIL / ENVIRONMENT_BLOCKED**.
+- L3 disposable GitHub lifecycle created/closed PR #1056, deleted temporary branches/commit, and left `main` unchanged. Workbench merge E2E verified two-parent history and merged file, rejected non-fast-forward CAS while preserving competing commit `57ea0ad1a504104486528ada216608704a4e8802`, cleaned all temporary refs, and left `main` unchanged.
+- Worker Local Runtime task bridge now has owner-authenticated `/api/local-runtime/tasks/prepare`, `/approve`, `/enqueue`. The DO hashes approval references and binds them to owner/runtime/account/provider/model/request fingerprint; five-minute expiry and one-time consumption are enforced. Missing, expired, replayed and request-mismatched approvals fail closed. LRTB tests now exercise prepare → approve → enqueue and route authorization.
+- Do not overstate this as the completed user-facing approval workflow: Workbench human-confirmation UI, AgentOS/Model Gateway dispatch, UEAP task/project/correlation binding and unified Audit Core/Evidence Ledger integration remain OPEN.
+- L4 environment is now prepared correctly: Node 22, Wrangler 4.169.1, Playwright 1.56.1; version-matched Playwright container; lockfile-hash artifact; CLI shim and esbuild executable permission recovery. Chromium/WebKit launch smoke passed. Owner-authorized preparation artifact run [47591009543](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47591009543) succeeded. Temporary push trigger removed; global installation freeze restored.
+- L4's remaining blocker is the missing dedicated write secret, not cache or browser setup. An earlier attempt confirmed the diagnostic `CLOUDFLARE_API_TOKEN` returns Authentication error **10000** on the Pages upload-token API. The workflow now keeps that token read-only and requires `CLOUDFLARE_PAGES_DEPLOY_TOKEN` with Cloudflare Pages:Edit; Run #47593095032 confirms the new secret is empty in the job environment; the Bash preflight fails closed before the API call. Preview was not created and all four device runs were skipped. Prepared tooling and browser smoke passed again. Do not retry with the diagnostic read-only token or classify L4 as PASS.
+- PR head includes documentation-only handoff updates after the validated code/test SHA `45d702bdb0526fd44a9dd6fcecd0b6ee2b4384b8`; no source/test changes followed that validated SHA.
+
+
+## Cloudflare Pages Preview 凭据收敛（2026-12-06）
+
+- 用户明确选择复用既有 `CLOUDFLARE_API_TOKEN`，不新增 `CLOUDFLARE_PAGES_DEPLOY_TOKEN`。Cloudflare Token 的权限调整由用户在 Cloudflare 控制台完成；仓库 Actions Secret 仍沿用原名称和值，不要求用户在聊天中提供令牌。
+- `test-project.yml` 的 L4 预检与隔离 Pages Preview 上传统一读取 `secrets.CLOUDFLARE_API_TOKEN`；预检在 API 调用前 fail closed。该令牌现承担诊断与隔离 Pages Preview 所需权限，具体最小权限应以 Cloudflare 实际授权为准。
+- 仅允许创建非生产 PR Preview 分支（`pr32-e2e-*`）；不改变 Pages 自动生产部署关闭状态，不部署生产。
+- 历史 `CLOUDFLARE_PAGES_DEPLOY_TOKEN` 缺失失败属于旧配置下的预检结果；代码收敛后必须针对当前 HEAD 重新运行 L4，并检查失败 job 完整日志。此前 L1/L2/L3 证据不自动代表新 SHA 已验收。
+
+
+## 单令牌 L4 最终验收证据（2026-12-06）
+
+- 最新验证 Run [#47593635736](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47593635736) 对应完整 HEAD SHA `147c042b6733be4d66ff4ffc16144cc10c01564c`，workflow conclusion SUCCESS。
+- L1：323/323 PASS；L2：655/655 PASS；L3：PASS（真实 GitHub disposable PR 创建/关闭、Workbench 两父提交合并、非快进 CAS 冲突保护；所有临时 Git refs 清理，main SHA 未变化）；安装冻结状态 PASS。
+- L4：PASS。现有 `CLOUDFLARE_API_TOKEN` 预检通过；Wrangler 4.169.1 创建隔离 Pages Preview，Preview HTTP 200 且 Workbench 入口与 `studio.js` 存在；Chromium 稳定性探测连续通过；四设备 Playwright 各 33/33 PASS（Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9th generation），共 132/132 PASS。输出 Secret Canary 扫描通过（18 个输出文件），报告/截图 artifact ID `15964605318` 已上传。
+- 本次 Preview：`https://0310545a.zhineng-et5.pages.dev`，临时分支 `pr32-e2e-47593635736-1`。这是隔离验收预览，不是生产部署；当前 workflow 未配置 Pages deployment 自动清理步骤，因此该 Preview deployment 仍保留在 Pages，不能误报已清理。生产部署配置未修改。
+- 该 Run 的全部四个 job 均为 SUCCESS；无失败 job，无需重跑。旧的双令牌预检失败仅属于历史 SHA，已由单令牌配置后的成功 Run 取代。
+- 验收边界：本次证明 L1/L2/L3/L4 对该 SHA 的验证链路通过；不代表 PR #978 整体功能、人工审批 UI、AgentOS/Model Gateway 集成或真实用户账号验收全部完成。PR #978 仍 Draft、未合并；未部署生产。

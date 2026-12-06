@@ -68,39 +68,29 @@ jobs:
         uses: actions/cache@v4
         with:
           path: node_modules
-          key: installation-node22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}-playwright-1.56.1-wrangler-4.135.0
+          key: installation-node22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}-playwright-1.56.1-wrangler-4.169.1
 
       - name: Install pinned tooling only on cache miss
         if: steps.node-cache.outputs.cache-hit != 'true'
-        run: npm install --no-save --no-package-lock --no-audit --no-fund @playwright/test@1.56.1 wrangler@4.135.0
+        run: npm install --no-save --no-package-lock --no-audit --no-fund @playwright/test@1.56.1 wrangler@4.169.1
 
-      - name: Restore reusable Playwright browsers
-        id: browser-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: installation-playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-chromium-webkit-v1
-
-      - name: Install pinned browsers only on cache miss
-        if: steps.browser-cache.outputs.cache-hit != 'true'
-        run: ./node_modules/.bin/playwright install chromium webkit
-
-      - name: Verify prepared environment and runner libraries
+      - name: Verify prepared Node tooling
         run: |
           set -euo pipefail
           node --version
           npm --version
-          ./node_modules/.bin/playwright --version
-          ./node_modules/.bin/wrangler --version
-          test -d ~/.cache/ms-playwright
-          missing=0
-          while IFS= read -r executable; do
-            [ -n "$executable" ] || continue
-            libs="$(ldd "$executable" 2>/dev/null | awk '/not found/ {print $1}')"
-            if [ -n "$libs" ]; then
-              echo "::error::Runner image lacks browser libraries for $executable: $libs"
-              missing=1
-            fi
-          done < <(find ~/.cache/ms-playwright -type f \( -name chrome -o -name MiniBrowser \))
-          [ "$missing" -eq 0 ] || exit 78
-          echo "INSTALLATION_ENVIRONMENT_PREPARED"
+          playwright_version="$(./node_modules/.bin/playwright --version)"
+          wrangler_version="$(./node_modules/.bin/wrangler --version)"
+          echo "Playwright: $playwright_version"
+          echo "Wrangler: $wrangler_version"
+          [[ "$playwright_version" == *"1.56.1"* ]]
+          [[ "$wrangler_version" == *"4.169.1"* ]]
+          echo "INSTALLATION_NODE_TOOLING_PREPARED"
+
+      - name: Publish prepared Node tooling for PR #978 validation
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr978-node-tooling-${{ hashFiles('package-lock.json') }}
+          path: node_modules/
+          if-no-files-found: error
+          retention-days: 1

@@ -153,3 +153,17 @@ The official OpenAPI currently does not document a `GET /models` operation, but 
 ## 2026-12-06 — Provider Local Runtime implementation status
 
 The local authorization plane is being implemented independently of the shared cloud ProviderAccount credential store. The first implementation slice is only an encrypted local vault, documented in [PROVIDER-LOCAL-RUNTIME-IMPLEMENTATION.md](./PROVIDER-LOCAL-RUNTIME-IMPLEMENTATION.md). It is not yet a running Local Runtime and does not complete SIWC or Vertex AI ADC. Do not expose vault secret retrieval through an unauthenticated local HTTP route or forward these credentials to Worker KV/DO. The remaining transport, task-bridge, token lifecycle and acceptance boundaries are listed in that implementation record.
+
+
+## 2026-12-06 — SIWC local OAuth implementation status
+
+A separate user-controlled SIWC local authorization and inference path now implements dynamic registration + OAuth PKCE, loopback callback, OIDC/JWKS verification, local encrypted-vault persistence, serialized refresh rotation, revocation/sign-out, account-scoped model listing and Responses SSE transport. See `PROVIDER-SIWC-LOCAL-AUTH.md`. This is not a cloud OAuth endpoint and does not authorize Worker/KV/DO token storage.
+
+Exact mocked validation: PR #978 code/test tree SHA `7220444160500fe28d5572e2eb9626f5d0ebe1af`, Actions Run [47583834248](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47583834248), L1 49/49 PASS; L2 NOT REQUIRED; L3/L4 SKIPPED by impact selection; installation freeze SUCCESS. This does not complete the executable Local Runtime. CLI/process lifecycle, authenticated pairing/control plane, outbound AgentOS task bridge, server-authoritative owner/task/project/grant binding, Google user ADC/Vertex transport, installation/supervision and real-device/real-account acceptance remain OPEN.
+
+
+## 2026-12-06 — Local Runtime execution path status
+
+The dual-ingress architecture now has a partial implementation for the user-controlled SIWC path: encrypted local Ed25519 runtime identity, explicit-account pairing CLI, Worker Durable Object task queue, signed claim/ack, local SIWC execution and encrypted pending-ack recovery. This remains separate from the cloud API-Key ProviderAccount Gateway; SIWC access/refresh tokens are not uploaded to Worker KV/DO.
+
+The bridge is not yet a complete AgentOS ingress. AgentOS/Model Gateway does not dispatch through it; UEAP task/project/correlation/agent-run binding, server-authoritative approvalRef/fingerprint, unified Audit Core/Evidence Ledger integration, lease renewal, process supervision, Google user ADC/Vertex transport and real Preview/account/device acceptance remain OPEN. Exact code/test evidence and test scope are recorded in `ACCEPTANCE.md` under the PR #978 follow-on.
