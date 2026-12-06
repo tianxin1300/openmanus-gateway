@@ -22,6 +22,10 @@ function loadFunction(startText, endText, stubs) {
         allowed_paths: ['src/app.js', 'frontend/devrun.js'], expected_outputs: ['bounded repair'], exit_checks: ['verification'] }
     })),
     codeTaskManifestNormalize: stubs.codeTaskManifestNormalize || (value => value && value.version === 1 ? value : null),
+    codeTaskMatches: stubs.codeTaskMatches || ((stored, supplied) => String(stored || "") === String(supplied || "")),
+    codeWorkbenchBranchCurrent: stubs.codeWorkbenchBranchCurrent || (async () => ({
+      ok: true, active: true, branch: "code/task-1", task_id: "task-12345678-1234-4234-9234-123456789abc"
+    })),
     Date, String, Number, Object, Array, Set, Map, RegExp, JSON, Math,
   };
   vm.runInNewContext(
