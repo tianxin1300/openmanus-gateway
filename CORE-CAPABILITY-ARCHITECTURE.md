@@ -93,9 +93,9 @@ Trust & Governance 与 Knowledge & Observability 横切所有环节。任何模�
 
 执行顺序固定为：历史验收记录 → main 已有实现 → 相关 PR/分支差异 → 真实缺口 → 最小实现 → 测试 → 独立预览/真实运行 → 合并 → main 验证 → 更新权威文档。通过的工作及时合并，不堆积重复 PR；生产部署需明确授权。
 
-## 8. 当前状态与下一步
+## 8. Historical H0 status and next-step snapshot (2026-12-03; superseded by the current P0–P7 roadmap and architecture gap register)
 
-截至 2026-12-03，本文件是目标架构，不表示八大模块全部存在。当前优先执行 P0 既有承诺收尾，并并行开展 P1/P3 的只读能力盘点。第一份盘点产物应逐模块列出 main/PR/分支中的现有代码、测试和真实运行证据，标注已有/部分具备/缺失/不可安全复用，禁止先开发再查重。
+截至 2026-12-03，本段仅记录当时的目标架构与初步盘点安排，不代表当前阶段优先级或八大模块已经实现。当前唯一建设顺序以 AI-TEAM-ROADMAP.md 为准；当前架构—代码差距与整改顺序以 ARCHITECTURE-VERIFIED-GAP-REGISTER.md 为准。保留本段作为历史决策与盘点证据，不得据此恢复旧的 P0/P1/P3 临时优先级。
 
 
 ## 9. H0 仓库现状初盘（main 代码检索，2026-12-03）
