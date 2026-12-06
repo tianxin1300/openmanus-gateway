@@ -445,7 +445,7 @@ The product billing architecture uses provider-neutral contracts and pluggable a
 This decision supersedes earlier 2026-12-03 wording in this document that described Marketplace as outside the product direction or only a remote option. Those paragraphs remain historical decision records; they must not be used to remove third-party Agent publishing from the already-approved P0–P7 final vision.
 
 The product has three connected layers:
-1. **Universal Agent Engine / Total Agent:** the governed orchestration engine that understands goals, plans, selects and coordinates Agents, routes the user's authorized models/runtimes, invokes governed tools, supervises work, recovers, verifies and delivers.
+1. **Universal Agent Engine / Total Agent:** one product. The Total Agent is the engine's single root Agent and master gate: it understands goals, plans, selects and coordinates all Scenario Agents, routes the user's authorized models/runtimes, invokes governed tools, supervises work, recovers, verifies and delivers.
 2. **Scenario Agents:** first-party and third-party domain packages that run as workloads on the shared engine. Examples may include healthcare information, legal information, learning, writing and software engineering. They do not bring a parallel model gateway, tool authorization or governance stack.
 3. **Agent Developer Ecosystem:** P7 standards, SDK/authoring, validation, compatibility, publisher identity, signing/trust, Registry/discovery, publication, distribution and later marketplace/commercial surfaces.
 
