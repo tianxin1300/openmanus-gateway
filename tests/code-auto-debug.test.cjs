@@ -186,44 +186,92 @@ test('P2-AUTO-E2E-001: devrun bootstrap remains idempotent', () => {
 });
 
 
-test('P2-AUTO-012: auto-repair validates owner task, allowed paths and active branch before any GitHub file read', async () => {
+test('P2-AUTO-012: auto-repair rejects forged task identity, scope and branch/checkpoint drift before any external side effect', async () => {
   const start = worker.indexOf('async function codeAutoDebugRepair(');
   const end = worker.indexOf('async function codeAutoDebugTick(', start);
   const repairSource = worker.slice(start, end);
   assert.ok(start >= 0 && end > start, 'auto-repair function exists');
-  const reads = [];
-  let manifestPaths = ['src/allowed.js'];
-  let activeBranch = 'code/task';
-  let branchChecks = 0;
-  const sandbox = {
-    codeWorkbenchWithLock: async (_env, _user, _repo, _operation, run) => run(),
-    codeTaskLoad: async (_env, owner, repo, taskId) => ({
-      owner_user: owner, repo, task_id: taskId,
-      task_manifest: { version: 1, objective: 'bounded repair', base_ref: 'main', allowed_paths: manifestPaths, expected_outputs: ['repair'], exit_checks: ['scope'] }
-    }),
-    codeTaskManifestNormalize: manifest => manifest,
-    codeTaskMatches: (stored, supplied) => stored === supplied,
-    codeWorkbenchBranchCurrent: async () => { branchChecks++; return { ok: true, active: true, branch: activeBranch, task_id: 'task-12345678' }; },
-    codePushGuard: () => '',
-    codeGetFile: async (_env, _repo, path) => { reads.push(path); return { ok: true, exists: true, text: 'secret-adjacent source', sha: 'sha' }; }
+
+  const taskId = 'task-12345678';
+  const baseManifest = {
+    version: 1, objective: 'bounded repair', base_ref: 'main',
+    allowed_paths: ['src/allowed.js'], expected_outputs: ['repair'], exit_checks: ['scope']
   };
-  vm.runInNewContext(repairSource + '\n' + 'globalThis.__repair = codeAutoDebugRepair;', sandbox);
-  const pending = { id: 'pending-1', repo: 'owner/app', branch: 'code/task', task_id: 'task-12345678', edits: [{ path: 'src/outside.js', old: 'old', new: 'new' }] };
-  const outOfScope = await sandbox.__repair({}, 'owner', pending);
-  assert.equal(outOfScope.ok, false);
-  assert.match(outOfScope.msg, /GitHub 读取或写入及模型调用前拒绝/);
-  assert.deepEqual(reads, [], 'out-of-scope task paths must be rejected before GitHub reads');
-  assert.equal(branchChecks, 0, 'out-of-scope task paths are rejected before branch lookup');
-  manifestPaths = ['src/outside.js'];
-  activeBranch = 'code/other';
-  const wrongBranch = await sandbox.__repair({}, 'owner', pending);
-  assert.equal(wrongBranch.ok, false);
-  assert.match(wrongBranch.msg, /临时分支与服务端任务绑定不一致/);
-  assert.deepEqual(reads, [], 'a pending record cannot redirect repair reads to another branch');
-  assert.equal(branchChecks, 1);
-});;;
+  const baseCheckpoint = {
+    version: 1, branch: 'code/task', base_ref: 'main', base_sha: 'base-sha'
+  };
+  const baseBranch = {
+    ok: true, active: true, branch: 'code/task', task_id: taskId,
+    baseBranch: 'main', baseCommit: 'base-sha'
+  };
+  const baseTask = () => ({
+    owner_user: 'owner', repo: 'owner/app', task_id: taskId,
+    task_manifest: { ...baseManifest }, checkpoint: { ...baseCheckpoint }
+  });
 
+  async function attempt({ task = baseTask(), branchState = { ...baseBranch }, path = 'src/allowed.js' } = {}) {
+    const effects = { reads: [], writes: [], modelCalls: 0, githubCalls: 0 };
+    const sandbox = {
+      codeWorkbenchWithLock: async (_env, _user, _repo, _operation, run) => run(),
+      codeTaskLoad: async () => task,
+      codeTaskManifestNormalize: manifest => manifest && manifest.version === 1 &&
+        Array.isArray(manifest.allowed_paths) ? manifest : null,
+      codeTaskMatches: (stored, supplied) => stored === supplied,
+      codeWorkbenchBranchCurrent: async () => branchState,
+      codePushGuard: () => '',
+      codeGetFile: async (_env, _repo, filePath) => {
+        effects.reads.push(filePath);
+        return { ok: true, exists: true, text: 'source', sha: 'blob-sha' };
+      },
+      codeLLM: async () => { effects.modelCalls++; return { text: 'ASK: no safe repair proposal' }; },
+      codeEditProposalNormalize: () => null,
+      codeGhApi: async () => { effects.githubCalls++; return { ok: true }; },
+      codeUpdateFile: async () => { effects.writes.push(path); return { ok: true }; },
+      codeEditRules: () => 'rules',
+      codeCut: value => String(value),
+      codeAutoDebugTestIntegrity: () => ({ ok: true })
+    };
+    vm.runInNewContext(repairSource + '\n' + 'globalThis.__repair = codeAutoDebugRepair;', sandbox);
+    const result = await sandbox.__repair({ KV: { get: async () => null } }, 'owner', {
+      id: 'pending-1', repo: 'owner/app', branch: 'code/task', task_id: taskId,
+      edits: [{ path, old: 'old', new: 'new' }]
+    });
+    return { result, effects };
+  }
 
+  const deniedCases = [
+    ['wrong task owner', { task: { ...baseTask(), owner_user: 'intruder' } }],
+    ['wrong repository', { task: { ...baseTask(), repo: 'owner/other' } }],
+    ['wrong task id', { task: { ...baseTask(), task_id: 'task-forged-1234' } }],
+    ['missing manifest', { task: { ...baseTask(), task_manifest: null } }],
+    ['out-of-scope path', { path: 'src/outside.js' }],
+    ['wrong active branch', { branchState: { ...baseBranch, branch: 'code/other' } }],
+    ['wrong active task', { branchState: { ...baseBranch, task_id: 'task-other-1234' } }],
+    ['missing checkpoint', { task: { ...baseTask(), checkpoint: null } }],
+    ['checkpoint branch drift', { task: { ...baseTask(), checkpoint: { ...baseCheckpoint, branch: 'code/other' } } }],
+    ['checkpoint base-ref drift', { task: { ...baseTask(), checkpoint: { ...baseCheckpoint, base_ref: 'release' } } }],
+    ['manifest base-ref drift', { task: { ...baseTask(), task_manifest: { ...baseManifest, base_ref: 'release' } } }],
+    ['branch base-ref drift', { branchState: { ...baseBranch, baseBranch: 'release' } }],
+    ['checkpoint base-sha drift', { task: { ...baseTask(), checkpoint: { ...baseCheckpoint, base_sha: 'other-base-sha' } } }],
+    ['branch base-sha drift', { branchState: { ...baseBranch, baseCommit: 'other-base-sha' } }]
+  ];
+
+  for (const [label, options] of deniedCases) {
+    const { result, effects } = await attempt(options);
+    assert.equal(result.ok, false, label);
+    assert.deepEqual(effects.reads, [], label + ': no GitHub file reads');
+    assert.equal(effects.writes.length, 0, label + ': no GitHub file writes');
+    assert.equal(effects.githubCalls, 0, label + ': no GitHub API calls');
+    assert.equal(effects.modelCalls, 0, label + ': no Provider/model calls');
+  }
+
+  const allowed = await attempt();
+  assert.equal(allowed.result.ok, false, 'valid scope reaches the model and then fails closed on the intentionally invalid proposal');
+  assert.deepEqual(allowed.effects.reads, ['src/allowed.js']);
+  assert.equal(allowed.effects.modelCalls, 1, 'valid owner/task/manifest/checkpoint scope may reach model execution');
+  assert.equal(allowed.effects.writes.length, 0);
+  assert.equal(allowed.effects.githubCalls, 0);
+});
 
 test('P2-TEST-CLOSURE-001: verification diagnostics publish the failing TAP test and redact secrets in a bounded Check Run', async () => {
   const workflow = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'verify-project.yml'), 'utf8');
@@ -287,28 +335,4 @@ test('P2-STRUCTURED-002: code tasks reject the entire edit set when any block re
 });
 
 
-test('P2-AUTO-012: auto-repair validates owner task and immutable allowed paths before any GitHub file read', async () => {
-  const start = worker.indexOf('async function codeAutoDebugRepair(');
-  const end = worker.indexOf('async function codeAutoDebugTick(', start);
-  const repairSource = worker.slice(start, end);
-  assert.ok(start >= 0 && end > start, 'auto-repair function exists');
-  const reads = [];
-  const sandbox = {
-    codeWorkbenchWithLock: async (_env, _user, _repo, _operation, run) => run(),
-    codeTaskLoad: async (_env, owner, repo, taskId) => ({
-      owner_user: owner, repo, task_id: taskId,
-      task_manifest: { version: 1, objective: 'bounded repair', base_ref: 'main', allowed_paths: ['src/allowed.js'], expected_outputs: ['repair'], exit_checks: ['scope'] }
-    }),
-    codeTaskManifestNormalize: manifest => manifest,
-    codePushGuard: () => '',
-    codeGetFile: async (_env, _repo, path) => { reads.push(path); return { ok: true, exists: true, text: 'secret-adjacent source', sha: 'sha' }; }
-  };
-  vm.runInNewContext(repairSource + '\nglobalThis.__repair = codeAutoDebugRepair;', sandbox);
-  const result = await sandbox.__repair({}, 'owner', {
-    id: 'pending-1', repo: 'owner/app', branch: 'code/task', task_id: 'task-12345678',
-    edits: [{ path: 'src/outside.js', old: 'old', new: 'new' }]
-  });
-  assert.equal(result.ok, false);
-  assert.match(result.msg, /GitHub 读取或写入及模型调用前拒绝/);
-  assert.deepEqual(reads, [], 'out-of-scope task paths must be rejected before GitHub reads');
-});
+
