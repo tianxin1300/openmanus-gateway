@@ -214,8 +214,10 @@ Keep the following concerns in the reusable engine rather than duplicating them 
 - Localization and regional policy: language, time zone, data residency/transfer constraints, provider availability, and jurisdiction-specific capability controls.
 - Billing and entitlements: product subscription and Agent/package entitlements remain separate from BYOA model-provider usage charges.
 
-A **Scenario Agent** is a versioned, declarative package composed from:
-1. role, target users, domain boundaries, and task catalogue;
+A **Scenario Agent** is a logical, bounded domain workload running on the shared engine. It defines a role or coordinated set of specialist roles, target users, domain boundaries, supported tasks, knowledge policy and completion criteria.
+
+An **Agent Package** is the immutable, versioned distribution artifact used to validate, sign, publish, install, update and revoke one or more Scenario Agents. It contains or references:
+1. role definitions, target users, domain boundaries, and task catalogue;
 2. domain knowledge and retrieval/source policy;
 3. task templates, workflow graphs, and completion criteria;
 4. specialist Agent roles and delegation/handoff rules;
@@ -223,9 +225,9 @@ A **Scenario Agent** is a versioned, declarative package composed from:
 6. tool capability declarations and least-privilege resource scopes;
 7. risk classification, human approval points, and prohibited actions;
 8. localization, region availability, privacy/retention, and compliance policy references;
-9. package version, compatibility requirements, evaluation suite, and release metadata.
+9. package version, compatibility requirements, evaluation suite, source provenance and release metadata.
 
-Scenario packages configure and extend the engine; they cannot override platform identity, authorization, tenant isolation, secret handling, audit, safety, or final side-effect validation. Missing or invalid package policy must fail closed.
+The **Agent Store distributes Agent Packages; it does not sell a user's live Agent identity or grant runtime authority.** Installing a package creates or updates a pinned Scenario Agent workload, subject to explicit user consent and fresh P0/P5 authorization. Package capabilities are requests, never grants. Scenario Agents and packages cannot override platform identity, authorization, tenant isolation, secret handling, audit, safety, or final side-effect validation. Missing or invalid package policy must fail closed.
 
 ### Commercial and ecosystem model
 
