@@ -48,6 +48,10 @@ function load(fetchImpl = async () => new Response(JSON.stringify({ data: [{ id:
   const sandbox = {
     crypto: webcrypto, TextEncoder, TextDecoder, Uint8Array, URL, Request, Response, AbortSignal, FormData, Blob, File, fetch: fetchImpl,
     JSON, String, Number, Object, Array, RegExp, Date, Math, Error, Set,
+    codeRepoOk: (_env, repo) => repo === 'owner/alpha',
+    codeVerifyRef: value => /^[A-Za-z0-9._/-]{1,120}$/.test(String(value || '')) ? String(value) : '',
+    codePathOk: value => typeof value === 'string' && !!value && !value.startsWith('/') && !value.split('/').includes('..'),
+    codePathProtected: () => false,
     encodeURIComponent, btoa, atob,
     json: (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }),
     userFromReq: async request => {
@@ -1391,4 +1395,37 @@ test('PACC-G0-064: all public model routes derive canonical execution IDs and Ag
   const agg=worker.slice(aggStart,aggEnd);
   assert.match(agg,/correlation_id: providerContext\.correlationId/);
   assert.match(agg,/agent_run_id: providerContext\.agentRunId/);
+});
+
+
+test('PACC-G0-065: unverified project/resource claims fail closed and Workbench scope is attached only after server task-manifest reload', async () => {
+  let providerCalls=0;
+  const api=load(async(url,init)=>{
+    if(!init.method||init.method==='GET')return new Response(JSON.stringify({data:[{id:'m'}]}),{status:200});
+    providerCalls++;
+    return new Response(JSON.stringify({choices:[{message:{content:'should not be called'}}]}),{status:200});
+  });
+  const KV=makeKv(),env=envFor(KV);
+  const created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
+  const id=created.body.account.account_id;
+  assert.equal((await api.providerVerifyAccount(env,'user-a',id)).ok,true);
+  const denied=await api.providerAccountChat(env,'user-a',id,{
+    task_id:'scope-test-task',agent_id:'code-project',model:'m',messages:[{role:'user',content:'edit file'}],
+    project_id:'attacker/repo',
+    resource_scope:{verified:true,repo:'attacker/repo',ref:'main',allowed_paths:['worker.js']}
+  });
+  assert.equal(denied.status,403);
+  assert.equal(denied.code,'EXECUTION_RESOURCE_SCOPE_INVALID');
+  assert.equal(providerCalls,0,'unverified project/resource claims cannot reach the Provider');
+
+  const codeStart=worker.indexOf('async function codeProject');
+  const manifestSaved=worker.indexOf('const manifestSaved = await codeTaskRecord',codeStart);
+  const taskReload=worker.indexOf('const authoritativeTask = await codeTaskLoad',manifestSaved);
+  const scopeAttach=worker.indexOf('providerContext.resourceScope =',taskReload);
+  const firstModelCall=worker.indexOf('await codeLLM',scopeAttach);
+  assert.ok(codeStart>=0&&manifestSaved>codeStart&&taskReload>manifestSaved&&scopeAttach>taskReload&&firstModelCall>scopeAttach,
+    'Workbench must reload the owner-scoped task manifest before attaching its resource scope to Provider calls');
+  assert.match(worker,/resource_scope: providerContext\.resourceScope/);
+  assert.match(worker,/const executionScopeFields=hasScopeClaim\?providerExecutionScopeNormalize/);
+  assert.match(worker,/\.\.\.executionScopeFields/);
 });
