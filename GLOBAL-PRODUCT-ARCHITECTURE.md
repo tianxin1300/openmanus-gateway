@@ -87,7 +87,7 @@ Local-first does not mean "no cloud" and serverless does not mean "no persistent
 - **Provider Account Vault:** local secret storage and provider account lifecycle; never expose raw secrets to the UI or logs.
 - **Model & Runtime Gateway:** provider-neutral model capability/routing interface with OAuth and API-key adapters.
 - **Billing & Entitlements:** provider-neutral plans, checkout intents, verified transactions, subscription state, and entitlements.
-- **Payment Provider Adapters:** Apple App Store, Google Play, Stripe, Lemon Squeezy, and Gumroad implementations behind the billing contract.
+- **Payment Provider Adapters:** Apple App Store, Google Play, Stripe, Lemon Squeezy, Gumroad, and an optional future cryptocurrency payment adapter behind the billing contract.
 - **Cloud Control Plane:** minimal identity, entitlement sync, update distribution, optional coordination, and abuse/security controls.
 - **Workbench / Project Workspace:** local project isolation, task manifests, checkpoints, verification, audit, and delivery.
 - **Localization:** English default (en), Simplified Chinese secondary (zh-CN), stable error codes, translated display strings.
@@ -100,7 +100,7 @@ These are new global architecture gates. They do not replace, renumber, or reduc
 
 - **GPA-01 — Product boundary:** product subscription billing is independent from BYOA model-provider billing.
 - **GPA-02 — Identity readiness:** Email, Google, and Apple sign-in fit one provider-neutral account and account-linking model.
-- **GPA-03 — Provider-neutral billing:** Apple App Store, Google Play, Stripe, Lemon Squeezy, and Gumroad can be added as adapters without rewriting entitlement consumers.
+- **GPA-03 — Provider-neutral billing:** Apple App Store, Google Play, Stripe, Lemon Squeezy, Gumroad, and a future cryptocurrency payment adapter can be added without rewriting entitlement consumers.
 - **GPA-04 — Payment integrity:** verified provider events, signatures, idempotency, replay resistance, reconciliation, refunds/revocations, and lifecycle transitions are covered.
 - **GPA-05 — Local-first secrets:** provider keys and refresh credentials remain in user-controlled local secure storage by default; tests prove no accidental server/log persistence.
 - **GPA-06 — Local-first data:** project content, agent memory, and task state remain local by default; cloud sync requires explicit user choice and scoped consent.
@@ -133,3 +133,10 @@ Confirmed by the product owner on 2026-12-06:
 - Use USD for public pricing; do not integrate WeChat Pay or default to CNY/RMB.
 - Do not require company incorporation or mainland-China filing as an architectural prerequisite; provider eligibility and local legal/tax duties remain jurisdiction-dependent.
 - Defer exact prices, billing periods, lifetime packaging, and first direct-payment vendor.
+
+
+## Cryptocurrency payment channel reservation (2026-12-06)
+
+Reserve a provider-neutral Crypto Payment Adapter as an optional future payment channel within Billing & Entitlements. It must not bypass the shared order and entitlement lifecycle. Before any production integration, define and test supported asset/network allowlists, quote currency and expiry, exchange-rate source and volatility handling, payment-address/invoice binding, confirmation/finality policy, underpayment/overpayment/expiry handling, idempotent event processing, replay protection, refund/charge-dispute policy where applicable, reconciliation, sanctions/AML and jurisdictional compliance responsibilities, and provider custody/security boundaries. Never request or store users' seed phrases or private keys. Prefer a regulated payment processor or a narrowly scoped non-custodial integration only after an explicit vendor/jurisdiction decision. Cryptocurrency receipts must remain separate from BYOA provider credentials and model-usage charges.
+
+This is an architectural reservation only: no chain, token, wallet, processor, custody model, accounting treatment, or live payment integration is selected or accepted. No real funds movement is authorized.
