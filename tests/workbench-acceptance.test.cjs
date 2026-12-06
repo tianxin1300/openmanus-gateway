@@ -61,7 +61,7 @@ function makeRejectHarness(overrides = {}) {
 
 function makeMergeHarness(options = {}) {
   const state = {
-    record: { project: 'p', repo: 'owner/repo', branch: 'code/p', baseBranch: 'main', baseCommit: 'base-sha', status: 'active' },
+    record: { status: 'active', ...(options.record || { project: 'p', repo: 'owner/repo', branch: 'code/p', baseBranch: 'main', baseCommit: 'base-sha' }) },
     history: [], mergeCalls: 0, deleteCalls: 0, kvDeleteCalls: 0
   };
   const merge = runFunction(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeWorkbenchBranchMerge('), 'codeWorkbenchBranchMergeUnlocked', {
@@ -128,7 +128,7 @@ test('ACCEPTANCE MAIN-01: direct main write is rejected by the workbench write g
 test('ACCEPTANCE REVIEW-01: rejected file is absent from the final merge diff', async () => {
   const main = { 'keep.txt': 'main-keep', 'reject.txt': 'base-value' };
   const branch = { ...main, 'keep.txt': 'accepted-value', 'reject.txt': 'rejected-value' };
-  const record = { project: 'acceptance', repo: 'tianxin1300/openmanus-gateway', branch: 'code/acceptance-001', baseBranch: 'main', baseCommit: 'base-sha' };
+  const record = { status: 'active', project: 'acceptance', repo: 'tianxin1300/openmanus-gateway', branch: 'code/acceptance-001', baseBranch: 'main', baseCommit: 'base-sha' };
   const history = [];
   let mergedFiles;
   const merge = runFunction(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeMemoryAppend('), 'codeWorkbenchBranchMerge', {
@@ -158,7 +158,7 @@ test('ACCEPTANCE REVIEW-01: rejected file is absent from the final merge diff', 
 
 test('ACCEPTANCE CONFLICT-01: concurrent same-file edit blocks merge and preserves main', async () => {
   const before = { 'shared.txt': 'person-B-version' }, main = { ...before };
-  const record = { project: 'acceptance', repo: 'tianxin1300/openmanus-gateway', branch: 'code/acceptance-conflict', baseBranch: 'main', baseCommit: 'old-base-sha' };
+  const record = { status: 'active', project: 'acceptance', repo: 'tianxin1300/openmanus-gateway', branch: 'code/acceptance-conflict', baseBranch: 'main', baseCommit: 'old-base-sha' };
   const merge = runFunction(sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeMemoryAppend('), 'codeWorkbenchBranchMerge', {
     codeRepoOk: () => true, codePushGuard: () => '', codeWorkbenchBranchKey: () => 'key',
     codeGhApi: async (_env, url) => {

@@ -378,9 +378,9 @@ test("WB-REVIEW-07: failure to delete a rejected new file is reported and is not
 });
 
 function mergeHarness(options = {}) {
-  const record = options.record || {
+  const record = { status: "active", ...(options.record || {
     branch, baseBranch: "main", baseCommit: baseSha, project: "project", preview_url: ""
-  };
+  }) };
   const kv = makeKV({ [branchKey]: record });
   const compareQueue = (options.compares || [[{ filename: "src/app.js" }]]).slice();
   const calls = { gh: [], rejects: [], merges: [], deletes: [], history: [] };
