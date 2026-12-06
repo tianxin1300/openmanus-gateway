@@ -3,7 +3,7 @@
 - 日期：2026-12-06
 - 基线 main：`3cd5adc96314b7090d05c47539213338ee278361`
 - 本文状态：架构映射与整改入口；不是代码验收或整体架构完成声明
-- 对应目标：AI Team Orchestrator 主产品 + AgentOS 认知内核 + Model/Runtime Gateway + Tool Hub + Workbench + Workflow Engine + Trust/Governance + Knowledge/Observability + 统一基础设施
+- 对应目标：Total Agent orchestration 主产品 + AgentOS 认知内核 + Model/Runtime Gateway + Tool Hub + Workbench + Workflow Engine + Trust/Governance + Knowledge/Observability + 统一基础设施
 - 关联权威文档：[CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md)、[AGENTOS-COGNITIVE-ARCHITECTURE.md](./AGENTOS-COGNITIVE-ARCHITECTURE.md)、[AGENTOS-AUDIT-GOVERNANCE.md](./AGENTOS-AUDIT-GOVERNANCE.md)、[ACCEPTANCE.md](./ACCEPTANCE.md)、[WORKBENCH-HARD-CONSTRAINT-AUDIT.md](./WORKBENCH-HARD-CONSTRAINT-AUDIT.md)
 
 ## 1. 本轮架构纠偏结论
@@ -42,7 +42,7 @@
 | P0 UEAP / Task Envelope | task_id、task lineage、任务历史、部分 checkpoint/Manifest 已有 | 全入口 task_id、parent_task_id、correlation_id、agent_run_id、deadline、budget、cancel、approvalRef、evidenceRefs 一致；状态机由服务端校验 | IMPLEMENTED_NOT_INTEGRATED |
 | P0 Audit Event Core / Evidence Ledger | 任务事件、工具/模型记录、Actions、Verification Result、Delivery Evidence 分散存在；Audit Governance 已定义事件 Schema | 统一版本化事件写入、审计先写后执行、跨模块 correlation 查询、证据引用不可变性、存储故障 fail-closed、Actor/授权/结果归因 | GAP_NOT_VERIFIED |
 | P0 Trust/Governance | Capability、Bearer、Manifest、危险操作审批和部分 fail-closed 已有 | 统一 policy decision、任务/租户/资源 scope、approval 与精确参数摘要绑定、撤权传播、所有执行面反绕过、密钥隔离 | IMPLEMENTED_NOT_INTEGRATED |
-| P1 AI Team Orchestrator | Agent 单体执行、模型轮换、上下文、工具循环、只读 Planner 设计素材存在 | 两个以上独立 Agent/模型/Runtime 的真实分工、任务图、依赖/并行、handoff、互审、冲突裁决、预算、停止、取消/恢复和最终交付 | GAP_NOT_VERIFIED |
+| P1 Total Agent orchestration | Agent 单体执行、模型轮换、上下文、工具循环、只读 Planner 设计素材存在 | 两个以上独立 Agent/模型/Runtime 的真实分工、任务图、依赖/并行、handoff、互审、冲突裁决、预算、停止、取消/恢复和最终交付 | GAP_NOT_VERIFIED |
 | P2 Model & Runtime Gateway | 既有 codeLLM()/模型池、部分 provider adapter 和模型调用入口 | 统一 ModelRequest/Response/Capability/Runtime Adapter；统一身份、预算、超时、限流、重试、降级、成本/延迟与审计；支持本地/远程 Runtime | IMPLEMENTED_NOT_INTEGRATED |
 | P3 Tool Hub | 工具 API、OpenAPI 描述、Capability 门禁、Connector/MCP 相关素材 | 通用目录/Registry、来源/许可证/版本/制品校验、安装/连接/启停/升级/撤权生命周期、跨 Runtime 兼容和用户管理面 | GAP_NOT_VERIFIED |
 | P4 Workflow Engine | Cron/Issue Agent、Actions、task status、timeout、checkpoint/rollback 的局部实现 | 通用队列/Scheduler、持久化状态机、幂等键、全任务 deadline、取消传播、失败恢复、重试预算、补偿动作和跨 Agent 子工作流 | IMPLEMENTED_NOT_INTEGRATED |
@@ -94,7 +94,7 @@ PR #399 当前查询到的 head 为 `20e33d219768c9140c48728316c03975b9df2120`�
 | G0 | ProviderAccount 身份归属与 AuthGrant 生命周期 | 服务端认证身份绑定账户；同品牌多账户；OAuth/API Key/CLI/Runtime 授权登记；scope、过期、刷新、撤销、跨用户拒绝 | P0 + P5 |
 | G0 | AI Credential Store 强制加密 | 凭据只存受控加密存储；密钥版本/轮换；缺密钥、密文损坏、解密失败 fail-closed；秘密扫描 | P0 + P5 + P6 |
 | G1 | ProviderAccount-aware Model Gateway 与额度治理 | provider capability、auth source、账户级模型选择、计费/额度归属、同一用户授权集内有界 fallback、撤销传播和审计 | P2 + P5 + P6 |
-| G1 | 跨品牌 AI Team Orchestrator | Planner/Executor/Reviewer 使用不同已授权 ProviderAccount；handoff 上下文裁剪、互审、冲突、预算、停止和交付 | P1 + P2 + P5 |
+| G1 | 跨品牌 Total Agent orchestration | Planner/Executor/Reviewer 使用不同已授权 ProviderAccount；handoff 上下文裁剪、互审、冲突、预算、停止和交付 | P1 + P2 + P5 |
 | G1 | 模型/Runtime Adapter 统一 | provider capability、auth source、预算、超时、限流、降级、取消传播、结果审计 | P2 |
 | G1 | Tool Hub Registry 与生命周期 | 目录/来源/许可证/版本/制品校验/安装连接撤权；调用仍由 P5 policy 门禁 | P3 + P5 |
 | G1 | 两 Agent/两 Runtime 的真实团队闭环 | Planner→Executor→Reviewer，独立角色、交接、互审、冲突、停止、证据和交付 | P1 |
@@ -468,7 +468,7 @@ The Total Agent is a **policy-enforcing control point**, not an unrestricted sup
 ### 12.2 P0–P7 responsibility mapping
 
 - **P0 — Foundation:** AgentOS single-Agent cognition, identity/session and task foundations, Gateway/Runtime foundations, Workbench execution boundary and shared contracts.
-- **P1 — AI Team Orchestrator:** Total Agent and multi-Agent planning, delegation, handoff, review, recovery and delivery. Scenario Agents are orchestrated workloads, not a competing orchestration architecture.
+- **P1 — Total Agent orchestration:** Total Agent and multi-Agent planning, delegation, handoff, review, recovery and delivery. Scenario Agents are orchestrated workloads, not a competing orchestration architecture.
 - **P2 — Model & Runtime Gateway:** provider-neutral model/runtime capability routing. Official provider-account authorization and user-supplied API keys remain parallel BYOA connection modes; local runtimes remain a separate user-controlled execution path. A capability declaration never grants an account or model permission.
 - **P3 — Tool Hub:** tool discovery, installation, provenance, permission declarations, user grants, execution and revocation. Tool Hub is not the Agent Marketplace.
 - **P4 — Workflow Engine:** durable task lifecycle, dependency execution, retries, cancellation, compensation and recovery.
