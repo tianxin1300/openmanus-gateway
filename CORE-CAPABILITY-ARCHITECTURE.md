@@ -333,3 +333,22 @@ The Universal Agent Engine, Scenario Agents and Agent Developer Ecosystem are pr
 P0–P6 remain the execution and governance foundation; P7 is the open ecosystem layer. Scenario Agents are P1 workloads, and P5 governs their trust and permissions. Tool Hub is P3 tool supply/governance, not an Agent marketplace. This clarification does not add P8 or alter existing acceptance denominators.
 
 Commercial package entitlements must reuse Billing & Entitlements and remain separate from BYOA model-provider usage. Do not assume Lemon Squeezy supports third-party seller onboarding or split payouts; those require a separate capability and jurisdiction gate. See ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12 for the authoritative detailed crosswalk.
+## P7 developer supply chain: GitHub source to governed Agent distribution (2026-12-07)
+
+P7 includes an upstream developer supply chain, not merely a catalogue. GitHub is the preferred first source integration for repository-based Agent development, while the platform must remain source-provider-neutral over time.
+
+The canonical flow is:
+
+`authorized source link → pinned commit/release import → isolated build/validation → dependency/license/security review → capability/permission review → immutable artifact + signed provenance → Registry publication → explicit user install/grants → governed runtime → update/revoke/takedown`
+
+Responsibilities are deliberately split:
+- GitHub provides source collaboration, review history, releases and CI evidence.
+- P7 provides Agent Manifest/Capability versioning, SDK/authoring, import contracts, package validation, provenance, signatures, Registry/discovery and distribution.
+- P0/P5 provide identity, provider-account/API-key grants, tenant/project/task/resource scope, approvals, default-deny and runtime enforcement.
+- P4 provides durable package validation/install/update/revocation workflows.
+- P6 provides source-to-artifact-to-run traceability, evidence retention, evaluation and operational visibility.
+- Billing & Entitlements may later support paid Agent packages, but creator onboarding, split payouts, refunds, tax, disputes and accounting require separate acceptance. The Lemon Squeezy first-launch SaaS direction is not evidence of marketplace payout support.
+
+GitHub Marketplace and the Agent Store are distinct: the former lists GitHub Apps/Actions under GitHub policy; the latter distributes portable Scenario Agents that run under 聚合体 governance. Neither listing nor CI success substitutes for package security review. Do not execute repository code during import or expose user/provider secrets to build jobs. A Manifest requests capabilities; it never grants them.
+
+The detailed lifecycle and acceptance criteria are maintained only in [ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12.8–§12.12](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md). This mapping does not assert implementation or acceptance and does not add P8.
