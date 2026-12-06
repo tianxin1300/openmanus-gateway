@@ -248,3 +248,23 @@ Source: https://chat.z.ai/legal-agreement/terms-of-service (Terms last updated 2
 ## 2026-12-06 — 路线依赖与审计验收交叉索引
 
 本路线图定义 AI Team Orchestrator 的产品推进目标；P0–P7 技术依赖、AG-01～AG-10 审计映射、历史核销成果和当前真实集成缺口统一以 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md) 为交叉台账。产品里程碑优先级不因技术依赖表而重排，但每个里程碑必须先满足其身份、授权、任务、Runtime 和审计前置条件。ProviderAccount/API Key 与用户控制 Local Runtime 是并行接入路径，不能混用凭据边界；真实跨品牌协作必须通过不同品牌、已授权账户和实际模型调用验收。
+
+
+---
+
+## 2026-12-06 — Scenario Agents and third-party publishing are part of the existing P0–P7 vision
+
+This is a clarification of the existing roadmap, not a new roadmap or P8. The platform has three product layers:
+1. **Universal Agent Engine / Total Agent:** the governed orchestrator that understands intent, plans, delegates, routes authorized models, invokes tools, supervises execution, recovers and verifies delivery.
+2. **Scenario Agents:** first-party and third-party domain packages running as workloads on the same engine. A package declares purpose, schemas, capability requirements, requested scopes, risk, approvals, workflows, compatibility and evaluation evidence.
+3. **Agent Developer Ecosystem:** P7 authoring, validation, signing, Registry/discovery, publishing, distribution and later commercial marketplace surfaces.
+
+P0–P6 deliver the reusable execution and governance engine: P0 foundation; P1 AI Team Orchestrator; P2 Model & Runtime Gateway; P3 Tool Hub; P4 Workflow Engine; P5 Trust & Governance; P6 Knowledge & Observability. P7 opens the ecosystem through Agent Manifest/Capability, protocol interoperability, independent Agent compatibility, developer tooling, trust metadata, publication and distribution.
+
+Scenario Agents are P1 workloads, not separate platform stacks. First-party packages and third-party packages use the same runtime contracts, while third-party publication and distribution are P7 responsibilities. P5 remains mandatory for both: publisher provenance, package signatures, least-privilege grants, tenant/task/project isolation, human approvals, audit, revocation and abuse response. A package manifest is a request for capabilities, never proof of authorization.
+
+**Sequencing:** continue the existing P0–P6 execution/governance closure first. P7 standards and interoperability work may be pulled forward only where required by a real integration; broad developer marketplace rollout follows demonstrated independent Agent interoperability and accepted security controls. This does not defer P7 out of the final vision.
+
+**Commercialization hypotheses (not decisions):** platform subscription, paid Agent packages/revenue share, and optional developer verification/distribution services are possible revenue surfaces. Prices, take rate, certification fees, user counts and revenue projections are unvalidated. Billing must reuse the existing provider-neutral Billing & Entitlements contract; do not assume the selected Lemon Squeezy first-launch SaaS checkout can perform marketplace seller onboarding or split payouts. Creator payout capability requires its own provider, tax, legal, dispute and accounting gate.
+
+See ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12 for the authoritative P0–P7/package/security/monetization crosswalk. Do not create a duplicate acceptance matrix or change any existing denominator.
