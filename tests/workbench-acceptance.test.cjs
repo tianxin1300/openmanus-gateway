@@ -30,7 +30,7 @@ function runFunction(source, name, globals) {
     const next = { ...old, ...patch, task_id: id, task_manifest: patch.task_manifest || old.task_manifest || null, checkpoint };
     taskRecords.set(id, next);
     return next;
-  }, codeTaskLoad: async (_env, _user, _repo, id) => taskRecords.get(id) || ({ task_manifest: { version: 1, objective: "test task", base_ref: "main", allowed_paths: ["a.js", "app.js", "src/app.js", "src/allowed.js", "src/cleanup.js", "src/next.js", "src/concurrent.js", "src/checkpoint.js", "new.js", "old.js", "new-name.js", "old-name.js"], expected_outputs: ["test output"], exit_checks: ["scope is enforced"] } }), codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target), codeTaskCheckpointSnapshot: async () => null, codeOwnerGuard: () => "", codeDeleteConfirmation: () => true, codeMergeConfirmation: () => true, codeRollbackConfirmation: () => true, codePathOk: path => typeof path === 'string' && !!path && !path.startsWith('/') && !path.split('/').some(part => !part || part === '.' || part === '..'), codePathProtected: () => false, codeRunnerLockCall: async () => ({ ok: true }), ...globals, URL, Date, Math, JSON, Set, Map, Promise, AbortController, AbortSignal, console, codeWorkbenchLocalLockControllers: globals.codeWorkbenchLocalLockControllers || new Map(), setInterval: globals.setInterval || setInterval, clearInterval: globals.clearInterval || clearInterval, crypto: globals.crypto || require('node:crypto').webcrypto, codeGitRefWriteUrl: globals.codeGitRefWriteUrl || ((repo, ref) => 'https://api.github.com/repos/' + repo + '/git/refs/' + String(ref).split('/').map(encodeURIComponent).join('/')), codeWorkbenchWithLock: globals.codeWorkbenchWithLock || (async (_env, _user, _repo, _operation, run) => run()) };
+  }, codeTaskLoad: async (_env, user, repo, id) => taskRecords.get(id) || ({ owner_user: user, repo, task_id: id, task_manifest: { version: 1, objective: "test task", base_ref: "main", allowed_paths: ["a.js", "app.js", "src/app.js", "src/allowed.js", "src/cleanup.js", "src/next.js", "src/concurrent.js", "src/checkpoint.js", "new.js", "old.js", "new-name.js", "old-name.js", "old-name.js", "deleted.js", "add.js", "keep.js"], expected_outputs: ["test output"], exit_checks: ["scope is enforced"] } }), codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target), codeTaskCheckpointSnapshot: async () => null, codeOwnerGuard: () => "", codeDeleteConfirmation: () => true, codeMergeConfirmation: () => true, codeRollbackConfirmation: () => true, codePathOk: path => typeof path === 'string' && !!path && !path.startsWith('/') && !path.split('/').some(part => !part || part === '.' || part === '..'), codePathProtected: () => false, codeRunnerLockCall: async () => ({ ok: true }), ...globals, URL, Date, Math, JSON, Set, Map, Promise, AbortController, AbortSignal, console, codeWorkbenchLocalLockControllers: globals.codeWorkbenchLocalLockControllers || new Map(), setInterval: globals.setInterval || setInterval, clearInterval: globals.clearInterval || clearInterval, crypto: globals.crypto || require('node:crypto').webcrypto, codeGitRefWriteUrl: globals.codeGitRefWriteUrl || ((repo, ref) => 'https://api.github.com/repos/' + repo + '/git/refs/' + String(ref).split('/').map(encodeURIComponent).join('/')), codeWorkbenchWithLock: globals.codeWorkbenchWithLock || (async (_env, _user, _repo, _operation, run) => run()) };
   vm.runInNewContext(deliveryEvidenceNormalizeSource + '\n' + source + '\nglobalThis.__tested = ' + name + ';', sandbox);
   return sandbox.__tested;
 }
@@ -572,14 +572,14 @@ test('ACCEPTANCE MULTI-REVIEW-01: mixed file review keeps accepted files and rej
     'new-name.js': { base: null, branch: 'renamed-content' },
     'deleted.js': { base: 'must-stay', branch: null }
   };
-  const record = { repo, branch: 'code/mixed', baseBranch: 'main', baseCommit: 'base', project: 'mixed' };
+  const record = { repo, branch: 'code/mixed', baseBranch: 'main', baseCommit: 'base', project: 'mixed', task_id: 'task-mixed-review-01' };
   const kv = { async get() { return record; }, async put(_k, value) { Object.assign(record, JSON.parse(value)); }, async delete() {} };
   const deletedPaths = [], restored = [];
   const reject = runFunction(sourceOf('async function codeWorkbenchBranchRejectFileUnlocked(', 'async function codeWorkbenchBranchPreview('), 'codeWorkbenchBranchRejectFile', {
     codeRepoOk: () => true, codePathOk: () => true, codePushGuard: () => '',
     codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, ...record }),
     codeTaskLoad: async () => ({ owner_user: 'reviewer', repo, task_id: record.task_id,
-      task_manifest: { version: 1, objective: 'rename recovery', base_ref: 'main', allowed_paths: ['old.js', 'new.js'],
+      task_manifest: { version: 1, objective: 'rename recovery', base_ref: 'main', allowed_paths: ['old.js', 'new.js', 'old-name.js', 'new-name.js', 'deleted.js', 'add.js', 'keep.js'],
         expected_outputs: ['restore rename'], exit_checks: ['paths remain scoped'] } }),
     codeWorkbenchBranchKey: () => 'key',
     codeGhUrl: (r, p) => 'https://api.github.com/repos/' + r + '/contents/' + p,
@@ -928,7 +928,7 @@ test('ACCEPTANCE MULTI-REVIEW-RECOVERY-01: failed rename rejection preserves a r
   assert.equal(files['old.js'].branch, 'original', 'rename source is restored before destination deletion');
   assert.equal(files['new.js'].branch, 'renamed', 'failed deletion leaves destination intact for retry');
   assert.equal(auditWrites, 0, 'failed partial rejection is not recorded as a completed review');
-  const second = await reject(env, 'reviewer', { repo, path: 'new.js', previous_path: 'old.js', branch: record.branch });
+  const second = await reject(env, 'reviewer', { repo, path: 'new.js', previous_path: 'old.js', branch: record.branch, task_id: record.task_id });
   assert.equal(second.ok, true);
   assert.equal(files['old.js'].branch, 'original');
   assert.equal(files['new.js'].branch, null);
@@ -1638,7 +1638,7 @@ test('ACCEPTANCE RENAME-REJECT-MERGE-01: real rename rejection restores the sour
   const repo = 'owner/repo';
   const baseSha = 'a'.repeat(40);
   const branchSha = 'b'.repeat(40);
-  const record = { repo, branch: 'code/rename-regression', baseBranch: 'main', baseCommit: baseSha, project: 'rename-regression', status: 'active' };
+  const record = { repo, branch: 'code/rename-regression', baseBranch: 'main', baseCommit: baseSha, project: 'rename-regression', task_id: 'task-rename-regression-01', status: 'active' };
   const files = {
     'keep.js': { base: 'base-keep', branch: 'edited-keep' },
     'old-name.js': { base: 'original-source', branch: null },
@@ -1721,7 +1721,7 @@ test('ACCEPTANCE RENAME-REJECT-MERGE-01: real rename rejection restores the sour
   );
 
   const result = await merge({ KV: kv }, 'reviewer', {
-    repo, branch: record.branch, accepted_paths: ['keep.js']
+    repo, branch: record.branch, task_id: record.task_id, accepted_paths: ['keep.js']
   });
 
   assert.equal(result.ok, true);
