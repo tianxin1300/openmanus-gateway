@@ -268,3 +268,15 @@ Scenario Agents are P1 workloads, not separate platform stacks. First-party pack
 **Commercialization hypotheses (not decisions):** platform subscription, paid Agent packages/revenue share, and optional developer verification/distribution services are possible revenue surfaces. Prices, take rate, certification fees, user counts and revenue projections are unvalidated. Billing must reuse the existing provider-neutral Billing & Entitlements contract; do not assume the selected Lemon Squeezy first-launch SaaS checkout can perform marketplace seller onboarding or split payouts. Creator payout capability requires its own provider, tax, legal, dispute and accounting gate.
 
 See ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12 for the authoritative P0–P7/package/security/monetization crosswalk. Do not create a duplicate acceptance matrix or change any existing denominator.
+## 2026-12-07 — GitHub developer supply chain mapped into the existing P7 vision
+
+GitHub is the initial upstream source-control and developer-collaboration integration for P7, not the Agent runtime, not the Agent Store, and not an exclusive publisher path.
+
+- GitHub supplies repositories, Issues/PR collaboration, CI evidence, tags/releases and source provenance.
+- 聚合体 owns the governed Agent lifecycle: pinned source import → isolated validation/build → dependency and permission review → immutable signed artifact → P7 Registry publication → consent-bound install/run → version/revoke/takedown.
+- A repository is untrusted input. Never execute imported repository code in a user's runtime, expose ambient secrets to build scripts, or treat a Manifest's capability request as an authorization grant.
+- P0/P5 must re-check user identity, owned provider grants/API-key grants, task/project/resource scope and approval at execution. P6 records source-to-artifact-to-run provenance and evidence.
+- GitHub Marketplace distributes GitHub Apps/Actions under GitHub's own rules; 聚合体 Agent Store distributes portable Scenario Agent packages under 聚合体's P0–P6 governance. A future GitHub App listing is optional and is not an Agent Store listing or a security certification.
+- GitHub is the first source integration, not the only one. P7 must retain local SDK/CLI and other authorized Git-provider publishing paths.
+
+The detailed source/build/sign/publish/install/revoke lifecycle and adversarial acceptance gates are in [ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12.8–§12.12](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md). This is an architecture mapping only: no importer, sandbox builder, signer, Registry, Agent Store, GitHub partnership or commercial payout flow is claimed implemented or accepted. No P8 or duplicate roadmap is created.
