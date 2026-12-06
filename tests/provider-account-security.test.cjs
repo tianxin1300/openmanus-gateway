@@ -69,7 +69,7 @@ function load(fetchImpl = async () => new Response(JSON.stringify({ data: [{ id:
       return token === 'token-a' || token === 'omcron_test' ? 'user-a' : token === 'token-b' ? 'user-b' : null;
     }
   };
-  vm.runInNewContext(helperSource + '\n' + mutationClassSource + '\nglobalThis.api = { providerCredentialSeal, providerCredentialOpen, providerAccountPrefix, providerCredentialStorageKey, providerAccountList, providerAccountsEndpoint, providerAccountView, providerCredentialLoad, providerVerifyAccount, providerAccountChat, providerAuditList, aiTeamRun, providerCredentialRotate, providerAccountRevoke, providerAccountMutationDispatch, providerAccountMutationExecute, ProviderAccountMutationDO, providerAccountRouteContext, providerServiceBindingEndpoint, providerServiceBindingLoad, providerServiceModelAllowed, providerAccountImageGenerate, providerAccountTranscribe, PROVIDER_SERVICE_BINDINGS, PROVIDER_AUTH_ADAPTERS };', sandbox);
+  vm.runInNewContext(helperSource + '\n' + mutationClassSource + '\nglobalThis.api = { providerCredentialSeal, providerCredentialOpen, providerAccountPrefix, providerCredentialStorageKey, providerAccountList, providerAccountsEndpoint, providerAccountView, providerCredentialLoad, providerVerifyAccount, providerAccountChat, providerAuditAppend, providerAuditKey, providerPolicyEvaluateModelCall, PROVIDER_POLICY_VERSION, providerAuditList, aiTeamRun, providerCredentialRotate, providerAccountRevoke, providerAccountMutationDispatch, providerAccountMutationExecute, ProviderAccountMutationDO, providerAccountRouteContext, providerServiceBindingEndpoint, providerServiceBindingLoad, providerServiceModelAllowed, providerAccountImageGenerate, providerAccountTranscribe, PROVIDER_SERVICE_BINDINGS, PROVIDER_AUTH_ADAPTERS };', sandbox);
   return sandbox.api;
 }
 
@@ -396,9 +396,9 @@ test('PACC-G1-007: requested cost guard fails closed without pricing and enforce
   const api=load(async(url,init)=>(!init.method || init.method==='GET')?new Response(JSON.stringify({data:[{id:'m'}]}),{status:200}):new Response(JSON.stringify({choices:[{message:{content:'ok'}}],usage:{prompt_tokens:10,completion_tokens:100}}),{status:200}));
   const KV=makeKv(),env=envFor(KV),c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts'))),id=c.body.account.account_id;
   await api.providerVerifyAccount(env,'user-a',id);
-  const absent=await api.providerAccountChat(env,'user-a',id,{task_id:'t',agent_id:'a',model:'m',messages:[{role:'user',content:'hello'}],max_cost_usd:0.001});assert.equal(absent.code,'COST_GUARD_UNAVAILABLE');
+  const absent=await api.providerAccountChat(env,'user-a',id,{task_id:'t',agent_id:'provider-account-probe',model:'m',messages:[{role:'user',content:'hello'}],max_cost_usd:0.001});assert.equal(absent.code,'COST_GUARD_UNAVAILABLE');
   env.PROVIDER_MODEL_PRICING_JSON=JSON.stringify({m:{input_per_million:10,output_per_million:100}});
-  const capped=await api.providerAccountChat(env,'user-a',id,{task_id:'t2',agent_id:'a',model:'m',messages:[{role:'user',content:'hello'}],max_output_tokens:4096,max_cost_usd:0.00001});assert.equal(capped.code,'COST_BUDGET_EXCEEDED');
+  const capped=await api.providerAccountChat(env,'user-a',id,{task_id:'t2',agent_id:'provider-account-probe',model:'m',messages:[{role:'user',content:'hello'}],max_output_tokens:4096,max_cost_usd:0.00001});assert.equal(capped.code,'COST_BUDGET_EXCEEDED');
 });
 
 
@@ -478,7 +478,7 @@ test('PACC-G1-011: model dispatch is blocked when the intent audit store is unav
   const KV=makeKv(),env=envFor(KV),c=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts'))),id=c.body.account.account_id;
   await api.providerVerifyAccount(env,'user-a',id);KV.fail.put=key=>key.startsWith('provider-audit:');
   const result=await api.providerAccountChat(env,'user-a',id,{task_id:'audit-fail',agent_id:'planner',model:'m',messages:[{role:'user',content:'hello'}]});
-  assert.equal(result.code,'MODEL_AUDIT_UNAVAILABLE');assert.equal(calls,0,'provider dispatch must not occur when the intent audit store is unavailable');
+  assert.equal(result.code,'MODEL_POLICY_AUDIT_UNAVAILABLE');assert.equal(calls,0,'provider dispatch must not occur when the policy decision audit store is unavailable');
 });
 
 
@@ -635,7 +635,7 @@ test('PACC-G0-038: model-list verification does not grant chat capability until 
   let record = JSON.parse(KV.values.get(api.providerAccountPrefix('user-a') + id));
   assert.deepEqual(Array.from(record.verified_capabilities), ['models:list']);
   assert.deepEqual(Array.from(record.auth_grant.allowed_operations), ['models:list']);
-  const called = await api.providerAccountChat(env, 'user-a', id, { task_id: 'capability-test', agent_id: 'test', model: 'gpt-test', messages: [{ role: 'user', content: 'Reply OK' }] });
+  const called = await api.providerAccountChat(env, 'user-a', id, { task_id: 'capability-test', agent_id: 'provider-account-probe', model: 'gpt-test', messages: [{ role: 'user', content: 'Reply OK' }] });
   assert.equal(called.ok, true);
   record = JSON.parse(KV.values.get(api.providerAccountPrefix('user-a') + id));
   assert.deepEqual(Array.from(record.verified_capabilities).sort(), ['chat:completions', 'models:list']);
@@ -651,7 +651,7 @@ test('PACC-G0-039: rejected model call never promotes chat capability in AuthGra
   const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
   const id = created.body.account.account_id;
   assert.equal((await api.providerVerifyAccount(env, 'user-a', id)).ok, true);
-  const called = await api.providerAccountChat(env, 'user-a', id, { task_id: 'capability-denied', agent_id: 'test', model: 'gpt-test', messages: [{ role: 'user', content: 'Reply OK' }] });
+  const called = await api.providerAccountChat(env, 'user-a', id, { task_id: 'capability-denied', agent_id: 'provider-account-probe', model: 'gpt-test', messages: [{ role: 'user', content: 'Reply OK' }] });
   assert.equal(called.ok, false);
   assert.equal(called.code, 'PROVIDER_HTTP_403');
   const record = JSON.parse(KV.values.get(api.providerAccountPrefix('user-a') + id));
@@ -1042,9 +1042,19 @@ test('PACC-G0-048: capability audit failure rolls back chat capability before re
   const created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
   const id=created.body.account.account_id;
   assert.equal((await api.providerAccountMutationDispatch(env,'user-a',id,'verify')).ok,true);
+  const correlationId='a'.repeat(32),agentRunId='b'.repeat(32),policyDecisionId='c'.repeat(32);
+  KV.values.set('provider-audit:user-a:'+policyDecisionId,JSON.stringify({
+    event_id:policyDecisionId,event_type:'policy.decision',policy_version:api.PROVIDER_POLICY_VERSION,
+    action:'provider.model.invoke',decision:'allow',actor_user_id:'user-a',task_id:'audit-rollback',
+    agent_id:'executor',account_id:id,model:'gpt-test',correlation_id:correlationId,agent_run_id:agentRunId,
+    occurred_at:new Date().toISOString()
+  }));
   let auditWrites=0;
   KV.fail.put=key=>key.startsWith('provider-audit:')&&++auditWrites===2;
-  const result=await api.providerAccountMutationDispatch(env,'user-a',id,'record_chat_success',{task_id:'audit-rollback',agent_id:'executor',model:'gpt-test'});
+  const result=await api.providerAccountMutationDispatch(env,'user-a',id,'record_chat_success',{
+    task_id:'audit-rollback',agent_id:'executor',model:'gpt-test',correlation_id:correlationId,agent_run_id:agentRunId,
+    policy_decision_id:policyDecisionId,policy_version:api.PROVIDER_POLICY_VERSION
+  });
   assert.equal(result.ok,false);
   assert.equal(result.status,503);
   assert.equal(result.code,'CAPABILITY_AUDIT_PERSIST_FAILED');
@@ -1453,12 +1463,18 @@ test('PACC-G0-065: unverified project/resource claims fail closed and Workbench 
   assert.equal(accepted.ok,true);
   assert.equal(providerCalls,1);
   const scopedEvents=await api.providerAuditList(env,'user-a');
+  const scopedPolicy=scopedEvents.find(event=>event.event_type==='policy.decision'&&event.task_id===validTaskId&&event.decision==='allow');
+  assert.ok(scopedPolicy);
+  assert.equal(scopedPolicy.policy_version,api.PROVIDER_POLICY_VERSION);
   const scopedIntent=scopedEvents.find(event=>event.event_type==='model_call.intent'&&event.task_id===validTaskId);
   assert.ok(scopedIntent);
+  assert.equal(scopedIntent.policy_decision_id,scopedPolicy.event_id);
+  assert.equal(scopedIntent.policy_version,api.PROVIDER_POLICY_VERSION);
   assert.equal(scopedIntent.project_id,'owner/alpha');
   assert.deepEqual(scopedIntent.resource_scope,{version:1,repo:'owner/alpha',ref:'main',allowed_paths:['worker.js']});
   const scopedCapability=scopedEvents.find(event=>event.event_type==='provider_account.capability_verified'&&event.task_id===validTaskId);
   assert.ok(scopedCapability);
+  assert.equal(scopedCapability.policy_decision_id,scopedPolicy.event_id);
   assert.equal(scopedCapability.project_id,'owner/alpha');
   const widened=await api.providerAccountChat(env,'user-a',id,{
     task_id:validTaskId,agent_id:'code-project',model:'m',messages:[{role:'user',content:'edit file'}],
@@ -1477,4 +1493,47 @@ test('PACC-G0-065: unverified project/resource claims fail closed and Workbench 
   assert.match(worker,/resource_scope: providerContext\.resourceScope/);
   assert.match(worker,/const executionScopeFields=hasScopeClaim\?await providerExecutionScopeResolve/);
   assert.match(worker,/\.\.\.executionScopeFields/);
+});
+
+
+test('PACC-G0-066: versioned Provider policy decision defaults to deny, is written before dispatch and binds capability writeback', async () => {
+  let KV,providerCalls=0,policySeenAtDispatch=false;
+  const api=load(async(url,init)=>{
+    if(!init.method||init.method==='GET')return new Response(JSON.stringify({data:[{id:'m'}]}),{status:200});
+    providerCalls++;
+    const rows=[...KV.values.entries()].filter(([key])=>key.startsWith('provider-audit:user-a:')).map(([,value])=>JSON.parse(value));
+    const decision=rows.find(event=>event.event_type==='policy.decision'&&event.decision==='allow');
+    const intent=rows.find(event=>event.event_type==='model_call.intent'&&decision&&event.policy_decision_id===decision.event_id);
+    assert.ok(decision,'policy decision must be persisted before Provider dispatch');
+    assert.ok(intent,'model intent must reference the persisted policy decision before Provider dispatch');
+    policySeenAtDispatch=true;
+    return new Response(JSON.stringify({choices:[{message:{content:'policy-bound response'}}],usage:{prompt_tokens:2,completion_tokens:3}}),{status:200});
+  });
+  KV=makeKv();const env=envFor(KV);attachMutationCoordinator(api,env);
+  const created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
+  const id=created.body.account.account_id;
+  assert.equal((await api.providerVerifyAccount(env,'user-a',id)).ok,true);
+  const allowed=await api.providerAccountChat(env,'user-a',id,{task_id:'policy-task',agent_id:'provider-account-probe',model:'m',messages:[{role:'user',content:'hello'}]});
+  assert.equal(allowed.ok,true);
+  assert.equal(policySeenAtDispatch,true);
+  const events=await api.providerAuditList(env,'user-a');
+  const decision=events.find(event=>event.event_type==='policy.decision'&&event.task_id==='policy-task');
+  assert.equal(decision.decision,'allow');
+  assert.equal(decision.action,'provider.model.invoke');
+  assert.equal(decision.policy_version,api.PROVIDER_POLICY_VERSION);
+  for(const type of ['model_call.intent','model_call.dispatched','provider_account.capability_verified','model_call.completed']){
+    const event=events.find(row=>row.event_type===type&&row.task_id==='policy-task');
+    assert.ok(event,'missing '+type);
+    assert.equal(event.policy_decision_id,decision.event_id);
+    assert.equal(event.policy_version,api.PROVIDER_POLICY_VERSION);
+  }
+  const denied=await api.providerAccountChat(env,'user-a',id,{task_id:'policy-denied',agent_id:'unregistered-agent',model:'m',messages:[{role:'user',content:'hello'}]});
+  assert.equal(denied.status,403);
+  assert.equal(denied.code,'POLICY_AGENT_NOT_REGISTERED');
+  assert.equal(providerCalls,2,'only verification and the allowed model call may reach the Provider');
+  const denyEvent=events.find(event=>event.event_type==='policy.decision'&&event.task_id==='policy-denied');
+  assert.equal(denyEvent,undefined,'denial is written to the same audit ledger after the read above');
+  const refreshed=await api.providerAuditList(env,'user-a');
+  assert.equal(refreshed.find(event=>event.event_type==='policy.decision'&&event.task_id==='policy-denied').decision,'deny');
+  assert.equal(api.providerPolicyEvaluateModelCall({action:'provider.tool.execute'}).reason_code,'POLICY_ACTION_UNSUPPORTED');
 });
