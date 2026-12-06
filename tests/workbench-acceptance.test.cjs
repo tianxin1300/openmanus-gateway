@@ -987,7 +987,7 @@ test('ACCEPTANCE RENAME-REJECT-RESTORE-FAIL-01: failed source restoration never 
 
   const first = await reject(env, 'reviewer', body);
   assert.equal(first.ok, false, JSON.stringify({ first, record, body, manifest: { version: 1, objective: 'rename restore recovery', base_ref: 'main', allowed_paths: ['old-name.js', 'new-name.js'], expected_outputs: ['restore rename'], exit_checks: ['paths remain scoped'] } }));
-  assert.equal(first.msg, '恢复基线文件失败：simulated source restore failure');
+  assert.equal(first.msg, '恢复基线文件失败：simulated source restore failure', JSON.stringify({ first, record, body }));
   assert.equal(files['old-name.js'].branch, null, 'failed source restore leaves source untouched');
   assert.equal(files['new-name.js'].branch, 'renamed-content', 'destination remains intact when source restoration fails');
   assert.equal(destinationDeleteCalls, 0, 'destination deletion must not run after source restoration failure');
