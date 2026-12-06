@@ -60,7 +60,7 @@ For P7, the initial Agent Store launch is limited to developer-facing authoring,
 
 Every capability is tracked independently as: DECIDED, PLANNED, IMPLEMENTED, UNIT-TESTED, INTEGRATION-TESTED, REAL-RUN-VERIFIED, MERGED, DEPLOYED and PRODUCTION-HEALTHY. These states are not interchangeable.
 
-- The roadmap does not replace P0–P7 acceptance mapping in the architecture register.
+- Every phase objective and exit criterion must map through the architecture register to existing code/reuse evidence, a uniquely identified engineering work item, explicit dependencies and authorization boundaries, a verification contract, exact-SHA evidence, residual risks and a feedback/update decision. The roadmap does not replace P0–P7 acceptance mapping in the architecture register.
 - Existing AG-01–AG-10, GPA-01–GPA-10, AgentOS UCK, UEAP, Workbench 14-item/10-hard-constraint and Audit Core denominators remain independent and unchanged.
 - A document, schema, mock, single test, skipped workflow or historical SHA cannot prove an entire capability accepted.
 - The architecture register is the sole architecture-to-code crosswalk. `ACCEPTANCE.md` and specialized ledgers retain test and acceptance evidence.
