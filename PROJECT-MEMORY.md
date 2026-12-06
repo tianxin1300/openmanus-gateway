@@ -7,7 +7,7 @@
 - Acceptance evidence: [ACCEPTANCE.md](./ACCEPTANCE.md); preserve all independent acceptance denominators.
 - Product layers: (1) Universal Agent Engine / Total Agent — one product; the Total Agent is its single root orchestration Agent and master gate; (2) Scenario Agents, coordinated as P1 workloads; (3) P7 Agent Developer Ecosystem / Agent Store for third-party publishing/distribution.
 - Total Agent is local-first by default; BYOA official account authorization and user API keys are parallel modes. AgentOS is a single-Agent cognitive kernel, not the team orchestrator.
-- Payment direction: see GLOBAL-PRODUCT-ARCHITECTURE.md §4 and its staged rollout. First launch is Paddle USD subscriptions only; Coinbase Commerce USDT/USDC is reserved priority 2; Alipay/WeChat Pay are later regional channels; Credits are a post-listing target (~2–3 months), not first-launch scope. Credits are for platform purchases, never BYOA model-provider usage.
+- Payment direction: see GLOBAL-PRODUCT-ARCHITECTURE.md §4 (sole authority). First launch: Paddle card + Alipay manual Credits top-ups and a unified USD-denominated Credits ledger. Coinbase Commerce USDT/USDC follows approximately 2–3 weeks later after separate network/security/jurisdiction acceptance. Automatic recharge is deferred until the Credits ledger and payment lifecycle are live and accepted. WeChat Pay is a later regional channel. Credits buy eligible platform products, never BYOA model-provider usage.
 
 This summary is a navigation/continuity aid. It does not override the linked normative sources and does not claim implementation or acceptance.
 
