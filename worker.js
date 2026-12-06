@@ -4199,6 +4199,29 @@ const PROVIDER_MODEL_ENDPOINTS = {
   google:{base:"https://generativelanguage.googleapis.com/v1beta",kind:"google"}
 };
 function providerAuditKey(user,id){return "provider-audit:"+encodeURIComponent(String(user))+":"+id;}
+const PROVIDER_POLICY_VERSION="g0-provider-policy/1";
+const PROVIDER_POLICY_MODEL_AGENTS=new Set([
+  "provider-account-api","openai-compatible-api","openai_api_chat","provider-account-probe",
+  "code-assistant","code-project","code-auto-repair","translation","riva-translation-adapter",
+  "model-gateway","scheduled-task","feishu-agent","translation-fallback","translation-summary",
+  "cron-issue-agent","planner","executor","reviewer","agent"
+]);
+function providerPolicyEvaluateModelCall(input={}){
+  const action=String(input.action||""),agent_id=String(input.agent_id||"");
+  const task_id=String(input.task_id||""),correlation_id=String(input.correlation_id||"").toLowerCase(),agent_run_id=String(input.agent_run_id||"").toLowerCase();
+  const project_id=String(input.project_id||"").toLowerCase(),scope=input.resource_scope&&typeof input.resource_scope==="object"?input.resource_scope:null;
+  const requiresScope=agent_id==="code-project"||agent_id==="code-auto-repair";
+  let reason_code="POLICY_ALLOW";
+  if(action!=="provider.model.invoke")reason_code="POLICY_ACTION_UNSUPPORTED";
+  else if(!input.user||input.account_owner_matches!==true)reason_code="POLICY_ACTOR_NOT_AUTHENTICATED";
+  else if(!task_id||!agent_id||!/^[a-f0-9]{32}$/.test(correlation_id)||!/^[a-f0-9]{32}$/.test(agent_run_id))reason_code="POLICY_EXECUTION_CONTEXT_INVALID";
+  else if(!PROVIDER_POLICY_MODEL_AGENTS.has(agent_id)&&!/^file-ai-[a-z0-9_-]{1,48}$/i.test(agent_id))reason_code="POLICY_AGENT_NOT_REGISTERED";
+  else if(!PROVIDER_ACCOUNT_ID_RE.test(String(input.account_id||""))||!input.provider||!input.model)reason_code="POLICY_RESOURCE_INVALID";
+  else if(input.model_verified!==true)reason_code="MODEL_NOT_VERIFIED";
+  else if(requiresScope&&(!project_id||!scope))reason_code="EXECUTION_RESOURCE_SCOPE_REQUIRED";
+  else if(scope&&(!project_id||String(scope.repo||"").toLowerCase()!==project_id||scope.version!==1||!Array.isArray(scope.allowed_paths)||!scope.allowed_paths.length))reason_code="EXECUTION_RESOURCE_SCOPE_INVALID";
+  return{policy_version:PROVIDER_POLICY_VERSION,action,decision:reason_code==="POLICY_ALLOW"?"allow":"deny",reason_code,actor_type:"authenticated_user_agent",resource_type:"provider_model",approval_required:false,approval_ref:null};
+}
 async function providerAuditAppend(env,user,event){
   if(!env.KV||typeof env.KV.put!=="function")throw new Error("AUDIT_STORE_UNAVAILABLE");
   const correlation_id=event&&event.correlation_id!=null?String(event.correlation_id).trim().toLowerCase():"";
@@ -4291,15 +4314,26 @@ async function providerAccountRecordChatSuccess(env,user,id,input={}) {
   if((correlation_id&&!/^[a-f0-9]{32}$/.test(correlation_id))||(agent_run_id&&!/^[a-f0-9]{32}$/.test(agent_run_id)))return{ok:false,status:400,code:"CHAT_EXECUTION_CONTEXT_INVALID"};
   const capabilityScope=input.resource_scope?await providerExecutionScopeResolve(env,user,task_id,input.project_id,input.resource_scope):{};
   if(input.resource_scope&&!capabilityScope)return{ok:false,status:403,code:"EXECUTION_RESOURCE_SCOPE_INVALID"};
+  const policyDecisionId=String(input.policy_decision_id||"").trim().toLowerCase(),policyVersion=String(input.policy_version||"");
+  if(!/^[a-f0-9]{32}$/.test(policyDecisionId)||policyVersion!==PROVIDER_POLICY_VERSION||!correlation_id||!agent_run_id)return{ok:false,status:403,code:"POLICY_DECISION_REQUIRED"};
+  let policyDecision;try{const raw=await env.KV.get(providerAuditKey(user,policyDecisionId),"json");policyDecision=typeof raw==="string"?JSON.parse(raw):raw;}catch{return{ok:false,status:503,code:"POLICY_DECISION_READ_FAILED"};}
+  const expectedScope=capabilityScope&&capabilityScope.resource_scope||null;
+  if(!policyDecision||policyDecision.event_id!==policyDecisionId||policyDecision.event_type!=="policy.decision"||policyDecision.decision!=="allow"||policyDecision.action!=="provider.model.invoke"||
+    policyDecision.policy_version!==PROVIDER_POLICY_VERSION||policyDecision.actor_user_id!==user||policyDecision.task_id!==task_id||policyDecision.agent_id!==agent_id||
+    policyDecision.account_id!==id||policyDecision.model!==model||policyDecision.correlation_id!==correlation_id||policyDecision.agent_run_id!==agent_run_id||
+    String(policyDecision.project_id||"")!==String(capabilityScope&&capabilityScope.project_id||"")||
+    JSON.stringify(policyDecision.resource_scope||null)!==JSON.stringify(expectedScope))return{ok:false,status:403,code:"POLICY_DECISION_INVALID"};
+  const decisionAt=Date.parse(policyDecision.occurred_at||"");
+  if(!Number.isFinite(decisionAt)||decisionAt>Date.now()+30000||Date.now()-decisionAt>5*60*1000)return{ok:false,status:403,code:"POLICY_DECISION_EXPIRED"};
   const capabilities=[...new Set([...(record.verified_capabilities||[]),"chat:completions"])];
   const allowedOperations=[...new Set([...(record.auth_grant.allowed_operations||[]),"chat:completions"])];
   const next={...record,verified_capabilities:capabilities,auth_grant:{...record.auth_grant,allowed_operations:allowedOperations},last_chat_verified_at:new Date().toISOString()};
   let intent;
-  try{intent=await providerAuditAppend(env,user,{event_type:"provider_account.capability_verification_intent",account_id:id,provider:record.provider,capability:"chat:completions",task_id,agent_id,model,...(correlation_id?{correlation_id}:{}),...(agent_run_id?{agent_run_id}:{}),...(capabilityScope||{})});}
+  try{intent=await providerAuditAppend(env,user,{event_type:"provider_account.capability_verification_intent",policy_decision_id:policyDecisionId,policy_version:policyVersion,account_id:id,provider:record.provider,capability:"chat:completions",task_id,agent_id,model,...(correlation_id?{correlation_id}:{}),...(agent_run_id?{agent_run_id}:{}),...(capabilityScope||{})});}
   catch{return{ok:false,status:503,code:"CAPABILITY_AUDIT_UNAVAILABLE"};}
   try{await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(next));}
   catch{return{ok:false,status:503,code:"CAPABILITY_PERSIST_FAILED"};}
-  try{await providerAuditAppend(env,user,{event_type:"provider_account.capability_verified",account_id:id,provider:record.provider,capability:"chat:completions",task_id,agent_id,model,intent_event_id:intent.event_id,...(correlation_id?{correlation_id}:{}),...(agent_run_id?{agent_run_id}:{}),...(capabilityScope||{})});}
+  try{await providerAuditAppend(env,user,{event_type:"provider_account.capability_verified",policy_decision_id:policyDecisionId,policy_version:policyVersion,account_id:id,provider:record.provider,capability:"chat:completions",task_id,agent_id,model,intent_event_id:intent.event_id,...(correlation_id?{correlation_id}:{}),...(agent_run_id?{agent_run_id}:{}),...(capabilityScope||{})});}
   catch{
     try{await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(record));}
     catch{return{ok:false,status:503,code:"CAPABILITY_AUDIT_ROLLBACK_FAILED"};}
@@ -4417,19 +4451,22 @@ async function providerAccountChat(env,user,id,input){
   const agent_run_id=input.agent_run_id==null?crypto.randomUUID().replace(/-/g,""):String(input.agent_run_id).trim().toLowerCase();
   if(!/^[a-f0-9]{32}$/.test(correlation_id)||!/^[a-f0-9]{32}$/.test(agent_run_id))return{ok:false,status:400,code:"MODEL_EXECUTION_CONTEXT_INVALID"};
   const hasScopeClaim=input.project_id!=null||input.resource_scope!=null;
-  const requiresResourceScope=agent_id==="code-project"||agent_id==="code-auto-repair";
-  if(requiresResourceScope&&!hasScopeClaim)return{ok:false,status:403,code:"EXECUTION_RESOURCE_SCOPE_REQUIRED"};
   const executionScopeFields=hasScopeClaim?await providerExecutionScopeResolve(env,user,task_id,input.project_id,input.resource_scope):{};
   if(hasScopeClaim&&!executionScopeFields)return{ok:false,status:403,code:"EXECUTION_RESOURCE_SCOPE_INVALID"};
-  if(!Array.isArray(loaded.account.verified_models)||!loaded.account.verified_models.includes(model))return{ok:false,status:403,code:"MODEL_NOT_VERIFIED"};
+  const modelVerified=Array.isArray(loaded.account.verified_models)&&loaded.account.verified_models.includes(model);
+  if(!modelVerified)return{ok:false,status:403,code:"MODEL_NOT_VERIFIED"};
+  const policy=providerPolicyEvaluateModelCall({action:"provider.model.invoke",user,task_id,agent_id,correlation_id,agent_run_id,account_id:id,account_owner_matches:loaded.account.account_id===id,provider:loaded.account.provider,model,model_verified:modelVerified,project_id:executionScopeFields&&executionScopeFields.project_id,resource_scope:executionScopeFields&&executionScopeFields.resource_scope});
+  let policyEvent;try{policyEvent=await providerAuditAppend(env,user,{event_type:"policy.decision",...policy,task_id,agent_id,correlation_id,agent_run_id,account_id:id,provider:loaded.account.provider,model,...executionScopeFields});}catch{return{ok:false,status:503,code:"MODEL_POLICY_AUDIT_UNAVAILABLE"};}
+  if(policy.decision!=="allow")return{ok:false,status:403,code:policy.reason_code,policy_decision_id:policyEvent.event_id,policy_version:policy.policy_version};
+  const policyFields={policy_decision_id:policyEvent.event_id,policy_version:policy.policy_version,policy_action:policy.action};
   let messages;try{messages=providerNormalizeMessages(input.messages);}catch(e){return{ok:false,status:400,code:e.message};}
   const maxTokens=Math.max(1,Math.min(4096,Number(input.max_output_tokens)||1024));
   let price;try{price=providerPrice(env,model);}catch(e){return{ok:false,status:503,code:e.message};}
-  let intent;try{intent=await providerAuditAppend(env,user,{event_type:"model_call.intent",task_id,agent_id,correlation_id,agent_run_id,...executionScopeFields,account_id:id,provider:loaded.account.provider,model,max_output_tokens:maxTokens});}catch{return{ok:false,status:503,code:"MODEL_AUDIT_UNAVAILABLE"};}
+  let intent;try{intent=await providerAuditAppend(env,user,{event_type:"model_call.intent",task_id,agent_id,correlation_id,agent_run_id,...policyFields,...executionScopeFields,account_id:id,provider:loaded.account.provider,model,max_output_tokens:maxTokens});}catch{return{ok:false,status:503,code:"MODEL_AUDIT_UNAVAILABLE"};}
   if(input.max_cost_usd!=null){
     const cap=Number(input.max_cost_usd);if(!Number.isFinite(cap)||cap<=0||!price)return{ok:false,status:400,code:"COST_GUARD_UNAVAILABLE",audit_event_id:intent.event_id};
     const estimate=(Math.ceil(messages.reduce((n,m)=>n+m.content.length,0)/3)*price.input+maxTokens*price.output)/1e6;
-    if(estimate>cap){await providerAuditAppend(env,user,{event_type:"model_call.budget_rejected",task_id,agent_id,correlation_id,agent_run_id,...executionScopeFields,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,estimated_cost_usd:Number(estimate.toFixed(8)),max_cost_usd:cap});return{ok:false,status:429,code:"COST_BUDGET_EXCEEDED",audit_event_id:intent.event_id};}
+    if(estimate>cap){await providerAuditAppend(env,user,{event_type:"model_call.budget_rejected",task_id,agent_id,correlation_id,agent_run_id,...policyFields,...executionScopeFields,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,estimated_cost_usd:Number(estimate.toFixed(8)),max_cost_usd:cap});return{ok:false,status:429,code:"COST_BUDGET_EXCEEDED",audit_event_id:intent.event_id};}
   }
   try{
     let url,body,headers=providerHeaders(loaded.account.provider,loaded.credential);
@@ -4437,19 +4474,19 @@ async function providerAccountChat(env,user,id,input){
     else if(cfg.kind==="google"){url=cfg.base+"/models/"+encodeURIComponent(model)+":generateContent";body={contents:messages.filter(m=>m.role!=="system").map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{maxOutputTokens:maxTokens}};}
     else if(loaded.account.provider==="cerebras"){url=cfg.base+"/chat/completions";body={model,messages,max_completion_tokens:maxTokens};}
     else{url=cfg.base+"/chat/completions";body={model,messages,max_tokens:maxTokens};}
-    await providerAuditAppend(env,user,{event_type:"model_call.dispatched",task_id,agent_id,correlation_id,agent_run_id,...executionScopeFields,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id});
+    await providerAuditAppend(env,user,{event_type:"model_call.dispatched",task_id,agent_id,correlation_id,agent_run_id,...policyFields,...executionScopeFields,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id});
     const result=await providerJson(url,{method:"POST",headers,body:JSON.stringify(body)},Number(input.timeout_ms)||20000);
     let text="",usage=result.usage||(cfg.kind==="google"?{prompt_tokens:result.usageMetadata?.promptTokenCount||0,completion_tokens:result.usageMetadata?.candidatesTokenCount||0}:{});
     if(cfg.kind==="anthropic")text=(result.content||[]).filter(x=>x.type==="text").map(x=>x.text).join("\n");
     else if(cfg.kind==="google")text=result.candidates?.[0]?.content?.parts?.map(x=>x.text||"").join("\n")||"";
     else text=result.choices?.[0]?.message?.content||"";
     if(!text.trim())throw Error("PROVIDER_EMPTY_RESPONSE");
-    const capabilityUpdate=await providerAccountMutationDispatch(env,user,id,"record_chat_success",{task_id,agent_id,model,correlation_id,agent_run_id,...executionScopeFields});
+    const capabilityUpdate=await providerAccountMutationDispatch(env,user,id,"record_chat_success",{task_id,agent_id,model,correlation_id,agent_run_id,...policyFields,...executionScopeFields});
     if(!capabilityUpdate.ok){const failure=new Error(capabilityUpdate.code||"ACCOUNT_NOT_ACTIVE_AFTER_CALL");failure.lifecycleStatus=capabilityUpdate.status||409;throw failure;}
-    const costs=providerCost(env,model,usage),done=await providerAuditAppend(env,user,{event_type:"model_call.completed",task_id,agent_id,correlation_id,agent_run_id,...executionScopeFields,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,usage,...costs});
+    const costs=providerCost(env,model,usage),done=await providerAuditAppend(env,user,{event_type:"model_call.completed",task_id,agent_id,correlation_id,agent_run_id,...policyFields,...executionScopeFields,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,usage,...costs});
     return{ok:true,task_id,agent_id,text:text.slice(0,50000),provider:loaded.account.provider,model,usage,...costs,correlation_id,agent_run_id,audit_event_id:done.event_id};
-  }catch(e){await providerAuditAppend(env,user,{event_type:"model_call.failed",task_id,agent_id,correlation_id,agent_run_id,...executionScopeFields,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,error_code:String(e.message||"MODEL_CALL_FAILED").slice(0,80)}).catch(()=>{});const fallbackIds=Array.isArray(input.fallback_account_ids)?input.fallback_account_ids.slice(0,3):[];
-    if(input.allow_fallback===true){for(const fallbackId of fallbackIds){if(!PROVIDER_ACCOUNT_ID_RE.test(String(fallbackId))||fallbackId===id)continue;const fallback=await providerAccountChat(env,user,String(fallbackId),{...input,allow_fallback:false,fallback_account_ids:[]});if(fallback.ok){await providerAuditAppend(env,user,{event_type:"model_call.fallback",task_id,agent_id,correlation_id,agent_run_id,...executionScopeFields,from_account_id:id,to_account_id:String(fallbackId),provider:fallback.provider,model:fallback.model});return{...fallback,fallback_from_account_id:id};}}}
+  }catch(e){await providerAuditAppend(env,user,{event_type:"model_call.failed",task_id,agent_id,correlation_id,agent_run_id,...policyFields,...executionScopeFields,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,error_code:String(e.message||"MODEL_CALL_FAILED").slice(0,80)}).catch(()=>{});const fallbackIds=Array.isArray(input.fallback_account_ids)?input.fallback_account_ids.slice(0,3):[];
+    if(input.allow_fallback===true){for(const fallbackId of fallbackIds){if(!PROVIDER_ACCOUNT_ID_RE.test(String(fallbackId))||fallbackId===id)continue;const fallback=await providerAccountChat(env,user,String(fallbackId),{...input,allow_fallback:false,fallback_account_ids:[]});if(fallback.ok){await providerAuditAppend(env,user,{event_type:"model_call.fallback",task_id,agent_id,correlation_id,agent_run_id,...policyFields,...executionScopeFields,from_account_id:id,to_account_id:String(fallbackId),provider:fallback.provider,model:fallback.model});return{...fallback,fallback_from_account_id:id};}}}
     return{ok:false,status:e.lifecycleStatus||502,code:String(e.message||"MODEL_CALL_FAILED").slice(0,80),correlation_id,agent_run_id};}
 }
 async function providerExecutionScopeResolve(env,user,taskId,projectId,scope){
