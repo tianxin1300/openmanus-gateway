@@ -145,6 +145,8 @@ test('TOOL-POLICY-010: pending approval is bound to the same user, chat, task, c
   assert.equal(await sandbox.matches(wrongTask,pending,tool),false);
   const wrongUser={...cx,memoryUser:'user-2'};
   assert.equal(await sandbox.matches(wrongUser,pending,tool),false);
+  const wrongProject={...cx,repo:'owner/other'};
+  assert.equal(await sandbox.matches(wrongProject,pending,tool),false);
   const notConfirmed={...cx,userConfirmedPending:false};
   assert.equal(await sandbox.matches(notConfirmed,pending,tool),false);
   const continuation={...cx,pend:{...pending},userConfirmedPending:true};
@@ -175,6 +177,18 @@ test('TOOL-POLICY-011: tool execution requires an owner/task-bound policy audit 
   const unknown=await sandbox.decide(cx,{...tool,name:'unregistered'},{query:'hello'},null);
   assert.equal(unknown.ok,false);
   assert.equal(events.at(-1).decision,'deny');
+  const dangerous={...tool,name:'dangerous_write',danger:true};
+  sandbox.FS_TOOLS.push(dangerous);
+  const unapproved=await sandbox.decide(cx,dangerous,{query:'hello'},null);
+  assert.equal(unapproved.ok,false);
+  assert.equal(events.at(-1).reason_code,'TOOL_APPROVAL_REQUIRED');
+  const approval={approval_id:'c'.repeat(32),user_confirmed:true,actor_user_id:'user-1',task_id:'task-1',
+    correlation_id:'a'.repeat(32),agent_run_id:'b'.repeat(32),agent_id:'web_chat_agent',args_fingerprint:'fingerprint-1',approval_kind:'dangerous_tool'};
+  const approved=await sandbox.decide(cx,dangerous,{query:'hello'},approval);
+  assert.equal(approved.ok,true);
+  assert.equal(events.at(-1).approval_required,true);
+  assert.equal(events.at(-1).approved_by_user,true);
+  assert.equal(events.at(-1).approval_ref,approval.approval_id);
   const failSandbox={...sandbox,providerAuditAppend:async()=>{throw new Error('audit unavailable');}};
   vm.runInNewContext(worker.slice(start,end)+'\nglobalThis.decide=fsToolPolicyDecision;',failSandbox);
   const failed=await failSandbox.decide(cx,tool,{query:'hello'},null);
