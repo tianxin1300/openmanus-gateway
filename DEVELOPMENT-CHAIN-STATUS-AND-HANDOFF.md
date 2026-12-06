@@ -334,3 +334,10 @@ Sources: https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/s
 ## 2026-12-06 — 架构—审计—验收唯一交叉台账
 
 跨 P0–P7、AG-01～AG-10、ProviderAccount/Local Runtime、Workbench 与历史合并成果的统一映射见 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md)。接手任务先读取该台账并按其依赖关系选择真实缺口；不得把 PR 存在、文档映射或局部 L1/L3 通过视为架构节点验收。Workbench 十项硬约束、Workbench 14/17 项、AgentOS UCK 和 Audit Core 十项继续独立核销。
+
+
+## 2026-12-06 — PR #978 Local Runtime partial execution evidence
+
+The latest Local Runtime code/test tree validated at SHA `6c5ef57d967d41edebaa3ee3f214a1345865f746`, Run #47588693227: L1 254/254 PASS, L2 723/723 PASS, L3 PASS, L4 ENVIRONMENT_BLOCKED (prepared Wrangler/Playwright cache missing; no installation attempted; secret-canary scan passed), installation freeze SUCCESS. It adds encrypted Ed25519 identity/pending ack, explicit-account pairing CLI, signed polling/serve, local SIWC invocation, idempotent acknowledgements and lifecycle audit events.
+
+This is not full G0/Local Runtime acceptance. AgentOS/Model Gateway integration, UEAP task/project/correlation binding, server-authoritative approvalRef/fingerprint, unified Audit Core/Evidence Ledger, lease renewal, pairing UI, process supervision, Vertex ADC, real Preview/account/device acceptance remain open. See `ARCHITECTURE-VERIFIED-GAP-REGISTER.md` §10 for P0–P7/AG mapping. PR #978 remains Draft; no main merge/deployment.
