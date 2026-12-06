@@ -449,3 +449,73 @@ The product owner revised the provider sequence after the earlier crosswalk snap
 - Apple App Store and Google Play remain separate store-billing adapters; Gumroad remains optional.
 - USD remains the global public reference currency. This decision changes provider sequencing, not the provider-neutral billing contracts.
 - PR #1095's current code is still vendor-neutral contract + Mock Adapter only. It does not implement Lemon Squeezy, Paddle, Stripe, crypto, Alipay, WeChat Pay, or store billing. GPA-01/03/04 remain unaccepted.
+
+
+---
+
+## 12. Universal Agent Engine, Scenario Agents and P7 Developer Ecosystem crosswalk (2026-12-06)
+
+**Decision status: USER-CONFIRMED PRODUCT DIRECTION. Implementation and acceptance remain open unless separately evidenced.** This section translates the existing P0–P7 final vision into a platform architecture. It does not add P8, create a second roadmap, or reduce any existing acceptance denominator.
+
+### 12.1 Three product layers, one governed platform
+
+| Product layer | Responsibility | P-stage ownership |
+|---|---|---|
+| Universal Agent Engine / Total Agent | Understand intent; plan work; select and coordinate Agents; route authorized models; invoke tools; supervise execution; recover; verify and deliver results. | P0 foundation + P1 orchestration, backed by P2–P6 |
+| Scenario Agents | First-party and third-party domain packages such as healthcare information, legal information, learning, writing and software engineering. They declare domain behavior and required capabilities; they do not own a parallel model/tool/security stack. | Workloads executed by P1 on P0–P6; package interoperability and external distribution use P7 |
+| Agent Developer Ecosystem | Developer authoring, validation, compatibility, signing/trust, publication, discovery, installation, versioning, revocation and (later) commercial distribution. | P7, governed by P5 and monetized through existing Billing & Entitlements contracts |
+
+The Total Agent is a **policy-enforcing control point**, not an unrestricted super-agent. Agent selection, context access, model-account use, tool invocation, side effects, data export and delivery must all pass identity, ownership, scope, task binding, policy and approval checks. Default deny applies whenever the authorization evidence is absent, stale, mismatched or unverifiable.
+
+### 12.2 P0–P7 responsibility mapping
+
+- **P0 — Foundation:** AgentOS single-Agent cognition, identity/session and task foundations, Gateway/Runtime foundations, Workbench execution boundary and shared contracts.
+- **P1 — AI Team Orchestrator:** Total Agent and multi-Agent planning, delegation, handoff, review, recovery and delivery. Scenario Agents are orchestrated workloads, not a competing orchestration architecture.
+- **P2 — Model & Runtime Gateway:** provider-neutral model/runtime capability routing. Official provider-account authorization and user-supplied API keys remain parallel BYOA connection modes; local runtimes remain a separate user-controlled execution path. A capability declaration never grants an account or model permission.
+- **P3 — Tool Hub:** tool discovery, installation, provenance, permission declarations, user grants, execution and revocation. Tool Hub is not the Agent Marketplace.
+- **P4 — Workflow Engine:** durable task lifecycle, dependency execution, retries, cancellation, compensation and recovery.
+- **P5 — Trust & Governance:** developer and Agent identity, provenance/signatures, package review, user consent, tenant isolation, capability scopes, policy enforcement, human approval, abuse response and revocation across every layer.
+- **P6 — Knowledge & Observability:** scoped knowledge/context, provenance, memory boundaries, run traces, evaluation evidence and audit/operational observability.
+- **P7 — Open Infrastructure & Ecosystem:** Agent Manifest/Capability contracts, protocol interoperability (including appropriate MCP/A2A/ACP boundaries), Registry/discovery, developer tooling/SDK, validation, signing/trust metadata, publishing, distribution and the longer-term Agent Network.
+
+P0–P6 form the governed execution engine. P7 opens that engine to independent implementations and developers. P7 contract design and compatibility research may proceed when needed by real P1/P2 integrations; a public catalogue/marketplace and commercial ecosystem rollout remain sequenced after the P0–P6 execution and governance foundations are accepted. This sequencing does not remove P7 from the final vision.
+
+### 12.3 Scenario Agent package contract
+
+A Scenario Agent package should be declarative, versioned and portable. At minimum it must identify:
+- stable Agent/package ID, publisher identity, version, provenance and compatibility range;
+- purpose, domain, instructions/policy references, supported task types and explicit non-goals;
+- input/output schemas, required context/data classes and retention expectations;
+- capability requirements (model features, tools, runtime, network/data access) without embedding provider secrets;
+- requested permission scopes, risk classification, side-effect declarations and human approval points;
+- workflow/child-Agent composition and handoff contracts;
+- localization, jurisdiction/data-residency constraints and accessibility requirements;
+- evaluation suite, test evidence, known limitations and update/revocation metadata.
+
+Package metadata is an untrusted request, not an authorization grant. The platform resolves each requested capability against the installing user's identity, owned ProviderAccount/AuthGrant or API-key grant, task/project scope, policy and explicit consent. Missing, overbroad, revoked or unverifiable grants fail closed. No package can read another user's data, enumerate secrets, silently widen scopes, bypass Workbench/Tool Hub gates, or authorize its own side effects.
+
+### 12.4 P7 lifecycle and acceptance gates
+
+1. **Author:** documented Manifest/Capability schema and a minimal SDK/reference package; no platform-specific secret embedded in the package.
+2. **Validate:** schema/version compatibility, deterministic package validation, dependency and provenance checks, static security checks, evaluation suite and declared capability comparison.
+3. **Trust:** publisher identity, signed immutable release artifacts, review/risk status, revocation and security-response path. A paid badge or sponsored placement must never be represented as a security approval.
+4. **Publish/discover:** Registry metadata, version pinning, compatibility filters, transparent publisher and permission information, abuse reporting and takedown.
+5. **Install/run:** explicit user consent, least privilege, per-task authorization, isolated execution, policy enforcement, audit trail and resource limits.
+6. **Update/remove:** signed upgrade, diffed permission changes, rollback, uninstall, grant revocation and evidence retention.
+7. **Commercialize (later):** paid packages, subscription/usage entitlements, refunds, creator payout and platform fee only after legal, tax, payment-provider, seller-onboarding, dispute and accounting acceptance.
+
+Minimum P7 acceptance must include independent third-party packages and publisher identities; malicious/forged manifest and signature rejection; version/dependency tampering; permission escalation and cross-tenant access denial; revoked/expired grant denial; tool/model routing bypass attempts; task/project binding; side-effect approval; audit/evidence completeness; rollback/takedown; and compatibility across at least two independently implemented Agents or runtimes. Internal first-party Agent-to-Agent calls alone do not prove an open ecosystem.
+
+### 12.5 Monetization boundary and unverified assumptions
+
+Potential revenue surfaces are (a) the user's 聚合体 subscription, (b) paid Scenario Agent/package purchases with a platform fee, and (c) optional developer services such as verification or enhanced distribution. These are **commercial hypotheses**, not approved prices, take rates, customer counts or revenue forecasts. Do not record 30% commission, USD 99/year certification, USD 19.90 package pricing or any subscriber count as a confirmed decision.
+
+The user's product subscription and Agent/package entitlements remain separate from BYOA model-provider usage and charges. Lemon Squeezy is the current priority-1 first-launch card/USD direction; the architecture must not assume that it supports third-party marketplace split payments, seller onboarding or creator payouts. Those require a separate provider capability/terms and jurisdiction review. Crypto remains a reserved priority-2 capability with live activation separately gated; Paddle/Stripe are optional alternatives; Alipay/WeChat Pay are later regional channels. No live payment, seller payout, real charge or funds movement is authorized by this mapping.
+
+### 12.6 First-party scenario boundary
+
+A first-party scenario package (including a future healthcare-information companion) may reuse the AgentOS/Orchestrator/Model Gateway/Tool Hub/Workflow/Governance contracts, but it does not automatically share another product's repository, deployment, identity, data store, secrets or runtime authority. High-impact domains require domain-specific evidence, human review and escalation; a model consensus is not a professional diagnosis, legal opinion or other regulated decision.
+
+### 12.7 Evidence and status discipline
+
+This is architecture-to-code mapping, not implementation evidence. The current crosswalk must continue to point to real source files, exact PR/head SHAs, tests and runtime evidence. Keep existing P0–P7, AG-01–AG-10, GPA-01–GPA-10, AgentOS UCK, UEAP, Workbench and Audit Core denominators unchanged. Do not create a parallel completion ledger. P7 is not accepted merely because a Manifest draft, Registry endpoint or catalogue UI exists.
