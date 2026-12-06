@@ -2075,3 +2075,26 @@ test('TSP-067: recovery, confirmation and task-detail authorization readers use 
   assert.match(taskRoute, /codeTaskLoad\(env, user, repo, taskId, \{ strictRead: true \}\)/);
   assert.match(taskRoute, /return json\(\{ ok: false, msg: "读取持久化任务记录失败[^\n]+\}, 503\)/);
 });
+
+
+test('TSP-069: non-read-only branch actions cannot auto-promote a legacy branch into an unmanifested task', async () => {
+  const source = sourceBetween('async function codeWorkbenchBranchCurrent(', '\nasync function codeWorkbenchBranchCreateUnlocked(');
+  let githubCalls = 0, taskRecordWrites = 0;
+  const sandbox = {
+    String, Object, Array,
+    codeVerifyRef: value => typeof value === 'string' && value.startsWith('code/') && !value.includes('..') ? value : null,
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '',
+    codeRepoOk: (_env, repo) => repo === 'owner/repo',
+    codeWorkbenchBranchKey: () => 'branch-record',
+    codeGhApi: async () => { githubCalls++; return { ok: true, status: 200 }; },
+    codeTaskRecord: async () => { taskRecordWrites++; return { checkpoint: {}, task_manifest: null }; },
+    codePreviewConfig: () => null
+  };
+  vm.runInNewContext(source + '\n' + 'globalThis.currentBranch = codeWorkbenchBranchCurrent;', sandbox);
+  const result = await sandbox.currentBranch({ KV: { get: async () => ({ branch: 'code/legacy-task', baseCommit: 'a'.repeat(40), baseBranch: 'main' }) } }, 'user-1', 'owner/repo');
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 409);
+  assert.match(result.msg, /禁止.*自动补造任务授权/);
+  assert.equal(githubCalls, 0, 'legacy promotion must stop before GitHub branch inspection');
+  assert.equal(taskRecordWrites, 0, 'legacy promotion must not create orphan task/checkpoint state');
+});
