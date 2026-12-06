@@ -32,6 +32,13 @@ async function sha256Hex(value) {
   const digest = await crypto.subtle.digest('SHA-256', encoder.encode(String(value)));
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
+function canonicalJson(value) {
+  if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']';
+  if (value && typeof value === 'object') {
+    return '{' + Object.keys(value).sort().map(key => JSON.stringify(key) + ':' + canonicalJson(value[key])).join(',') + '}';
+  }
+  return JSON.stringify(value);
+}
 function validPublicJwk(value) {
   return value && value.kty === 'OKP' && value.crv === 'Ed25519' &&
     typeof value.x === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value.x) &&
@@ -104,7 +111,10 @@ export class LocalRuntimeTaskDO {
       ...(fields.task_id ? { task_id: fields.task_id } : {}),
       ...(fields.account_id ? { account_id: fields.account_id } : {}),
       ...(fields.actor ? { actor: fields.actor } : {}),
-      ...(fields.code ? { code: fields.code } : {})
+      ...(fields.code ? { code: fields.code } : {}),
+      ...(fields.model ? { model: fields.model } : {}),
+      ...(fields.approval_ref_hash ? { approval_ref_hash: fields.approval_ref_hash } : {}),
+      ...(fields.request_fingerprint ? { request_fingerprint: fields.request_fingerprint } : {})
     };
     await this.state.storage.put('event:' + event_id, event);
     return event_id;
@@ -124,6 +134,8 @@ export class LocalRuntimeTaskDO {
         case '/auth/nonce': return await this.consumeNonce(body);
         case '/runtime/status': return await this.runtimeStatus(body);
         case '/runtime/revoke': return await this.revokeRuntime(body);
+        case '/tasks/prepare': return await this.prepareTask(body);
+        case '/tasks/approve': return await this.approveTask(body);
         case '/tasks/enqueue': return await this.enqueue(body);
         case '/tasks/claim': return await this.claim(body);
         case '/tasks/ack': return await this.ack(body);
@@ -247,43 +259,131 @@ export class LocalRuntimeTaskDO {
     });
   }
 
-  async enqueue(body) {
+  validateBoundTaskRequest(runtime, body) {
+    if (!runtime || runtime.status !== 'active' || runtime.owner !== body.owner ||
+        runtime.runtime_id !== body.runtime_id) throw fail('LOCAL_RUNTIME_OWNER_MISMATCH', 403);
+    if (!ACCOUNT_ID_RE.test(String(body.account_id || '')) || body.provider !== 'openai' ||
+        typeof body.model !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(body.model)) {
+      throw fail('LOCAL_RUNTIME_TASK_ENVELOPE_INVALID');
+    }
+    const account = runtime.accounts.find(item => item.account_id === body.account_id && item.provider === body.provider);
+    if (!account) throw fail('LOCAL_RUNTIME_ACCOUNT_NOT_BOUND', 403);
+    if (!account.models.some(item => item.slug === body.model)) throw fail('LOCAL_RUNTIME_MODEL_NOT_BOUND', 403);
+    const request = body.request;
+    const allowedRequestKeys = new Set(['model', 'input', 'instructions', 'max_output_tokens']);
+    if (!request || Object.keys(request).some(key => !allowedRequestKeys.has(key)) ||
+        request.model !== body.model || !Array.isArray(request.input) ||
+        request.input.length < 1 || request.input.length > 40 ||
+        request.input.some(item => !item || Object.keys(item).some(key => !['role', 'content'].includes(key)) ||
+          !['user', 'assistant', 'developer'].includes(item.role) ||
+          typeof item.content !== 'string' || item.content.length > 16000) ||
+        (request.instructions != null && (typeof request.instructions !== 'string' || request.instructions.length > 8000)) ||
+        (request.max_output_tokens != null && (!Number.isInteger(request.max_output_tokens) || request.max_output_tokens < 1 || request.max_output_tokens > 32768)) ||
+        JSON.stringify(request).length > 128000) {
+      throw fail('LOCAL_RUNTIME_TASK_REQUEST_INVALID');
+    }
+    return request;
+  }
+
+  async taskFingerprint(body) {
+    return sha256Hex(canonicalJson({
+      runtime_id: body.runtime_id, account_id: body.account_id,
+      provider: body.provider, model: body.model, request: body.request
+    }));
+  }
+
+  async prepareTask(body) {
+    return this.runSerialized(async () => {
+      const runtime = await this.state.storage.get('runtime');
+      this.validateBoundTaskRequest(runtime, body);
+      const request_fingerprint = await this.taskFingerprint(body);
+      const approval_ref = b64url(crypto.getRandomValues(new Uint8Array(32)));
+      const approval_ref_hash = await sha256Hex(approval_ref);
+      const now = Date.now();
+      const approval = {
+        approval_ref_hash, runtime_id: runtime.runtime_id, owner: runtime.owner,
+        account_id: body.account_id, provider: body.provider, model: body.model,
+        request_fingerprint, status: 'pending',
+        created_at: new Date(now).toISOString(), expires_at: now + 5 * 60 * 1000
+      };
+      await this.state.storage.put('approval:' + approval_ref_hash, approval);
+      const event_id = await this.appendEvent('local_runtime.task_approval_prepared', {
+        actor: 'owner', account_id: body.account_id, model: body.model,
+        approval_ref_hash, request_fingerprint
+      });
+      return json(201, {
+        ok: true, approval_ref, request_fingerprint,
+        expires_at: approval.expires_at, event_id
+      });
+    });
+  }
+
+  async approveTask(body) {
     return this.runSerialized(async () => {
       const runtime = await this.state.storage.get('runtime');
       if (!runtime || runtime.status !== 'active' || runtime.owner !== body.owner ||
           runtime.runtime_id !== body.runtime_id) throw fail('LOCAL_RUNTIME_OWNER_MISMATCH', 403);
-      if (!UUID_RE.test(String(body.task_id || '')) || !ACCOUNT_ID_RE.test(String(body.account_id || '')) ||
-          body.provider !== 'openai' || typeof body.model !== 'string' ||
-          !Number.isInteger(body.expires_at) || body.expires_at <= Date.now() ||
-          body.expires_at > Date.now() + 10 * 60 * 1000 ||
-          !UUID_RE.test(String(body.consent_id || '')) || !Number.isInteger(body.consent_expires_at) ||
-          body.consent_expires_at <= Date.now() || body.consent_expires_at > body.expires_at) {
+      if (typeof body.approval_ref !== 'string' || !/^[A-Za-z0-9_-]{40,50}$/.test(body.approval_ref)) {
+        throw fail('LOCAL_RUNTIME_APPROVAL_REQUIRED', 403);
+      }
+      const approval_ref_hash = await sha256Hex(body.approval_ref);
+      const key = 'approval:' + approval_ref_hash;
+      const approval = await this.state.storage.get(key);
+      if (!approval || approval.owner !== runtime.owner || approval.runtime_id !== runtime.runtime_id) {
+        throw fail('LOCAL_RUNTIME_APPROVAL_NOT_FOUND', 404);
+      }
+      if (approval.status !== 'pending') throw fail('LOCAL_RUNTIME_APPROVAL_ALREADY_USED', 409);
+      if (approval.expires_at <= Date.now()) throw fail('LOCAL_RUNTIME_APPROVAL_EXPIRED', 409);
+      const approved = { ...approval, status: 'approved', approved_at: new Date().toISOString() };
+      await this.state.storage.put(key, approved);
+      const event_id = await this.appendEvent('local_runtime.task_approved', {
+        actor: 'owner', account_id: approval.account_id, model: approval.model,
+        approval_ref_hash, request_fingerprint: approval.request_fingerprint
+      });
+      return json(200, {
+        ok: true, approval_ref_hash, request_fingerprint: approval.request_fingerprint,
+        expires_at: approval.expires_at, event_id
+      });
+    });
+  }
+
+  async enqueue(body) {
+    return this.runSerialized(async () => {
+      const runtime = await this.state.storage.get('runtime');
+      const request = this.validateBoundTaskRequest(runtime, body);
+      if (!UUID_RE.test(String(body.task_id || '')) || !Number.isInteger(body.expires_at) ||
+          body.expires_at <= Date.now() || body.expires_at > Date.now() + 10 * 60 * 1000) {
         throw fail('LOCAL_RUNTIME_TASK_ENVELOPE_INVALID');
       }
-      const account = runtime.accounts.find(item => item.account_id === body.account_id && item.provider === body.provider);
-      if (!account) throw fail('LOCAL_RUNTIME_ACCOUNT_NOT_BOUND', 403);
-      if (!account.models.some(item => item.slug === body.model)) throw fail('LOCAL_RUNTIME_MODEL_NOT_BOUND', 403);
-      const request = body.request;
-      const allowedRequestKeys = new Set(['model', 'input', 'instructions', 'max_output_tokens']);
-      if (!request || Object.keys(request).some(key => !allowedRequestKeys.has(key)) ||
-          request.model !== body.model || !Array.isArray(request.input) ||
-          request.input.length < 1 || request.input.length > 40 ||
-          request.input.some(item => !item || Object.keys(item).some(key => !['role', 'content'].includes(key)) ||
-            !['user', 'assistant', 'developer'].includes(item.role) ||
-            typeof item.content !== 'string' || item.content.length > 16000) ||
-          (request.instructions != null && (typeof request.instructions !== 'string' || request.instructions.length > 8000)) ||
-          (request.max_output_tokens != null && (!Number.isInteger(request.max_output_tokens) || request.max_output_tokens < 1 || request.max_output_tokens > 32768)) ||
-          JSON.stringify(request).length > 128000) {
-        throw fail('LOCAL_RUNTIME_TASK_REQUEST_INVALID');
+      if (typeof body.approval_ref !== 'string' || !/^[A-Za-z0-9_-]{40,50}$/.test(body.approval_ref)) {
+        throw fail('LOCAL_RUNTIME_APPROVAL_REQUIRED', 403);
       }
+      const approval_ref_hash = await sha256Hex(body.approval_ref);
+      const request_fingerprint = await this.taskFingerprint({ ...body, request });
       const key = 'task:' + body.task_id;
       const existing = await this.state.storage.get(key);
       if (existing) {
-        if (existing.runtime_id === body.runtime_id && existing.account_id === body.account_id) return json(200, { ok: true, task: safeTaskView(existing), idempotent: true });
+        if (existing.runtime_id === body.runtime_id && existing.account_id === body.account_id &&
+            existing.request_fingerprint === request_fingerprint && existing.approval_ref_hash === approval_ref_hash) {
+          return json(200, { ok: true, task: safeTaskView(existing), idempotent: true });
+        }
         throw fail('LOCAL_RUNTIME_TASK_ID_CONFLICT', 409);
+      }
+      const approvalKey = 'approval:' + approval_ref_hash;
+      const approval = await this.state.storage.get(approvalKey);
+      if (!approval || approval.owner !== runtime.owner || approval.runtime_id !== runtime.runtime_id) {
+        throw fail('LOCAL_RUNTIME_APPROVAL_NOT_FOUND', 404);
+      }
+      if (approval.status !== 'approved') throw fail('LOCAL_RUNTIME_APPROVAL_REQUIRED', 403);
+      if (approval.expires_at <= Date.now()) throw fail('LOCAL_RUNTIME_APPROVAL_EXPIRED', 409);
+      if (approval.account_id !== body.account_id || approval.provider !== body.provider ||
+          approval.model !== body.model || approval.request_fingerprint !== request_fingerprint) {
+        throw fail('LOCAL_RUNTIME_APPROVAL_BINDING_MISMATCH', 403);
       }
       const tasks = await this.state.storage.list({ prefix: 'task:' });
       if (tasks.size >= 100) throw fail('LOCAL_RUNTIME_QUEUE_FULL', 429);
+      const now = Date.now();
+      const consent_id = crypto.randomUUID();
       const task = {
         task_id: body.task_id,
         runtime_id: runtime.runtime_id,
@@ -292,9 +392,11 @@ export class LocalRuntimeTaskDO {
         provider: body.provider,
         model: body.model,
         request,
-        consent_id: body.consent_id,
-        consent_expires_at: body.consent_expires_at,
-        created_at: new Date().toISOString(),
+        request_fingerprint,
+        approval_ref_hash,
+        consent_id,
+        consent_expires_at: Math.min(now + 5 * 60 * 1000, body.expires_at),
+        created_at: new Date(now).toISOString(),
         expires_at: body.expires_at,
         status: 'pending',
         lease_token: null,
@@ -302,8 +404,14 @@ export class LocalRuntimeTaskDO {
         result: null,
         error_code: null
       };
+      await this.state.storage.put(approvalKey, {
+        ...approval, status: 'consumed', consumed_at: new Date(now).toISOString(), task_id: task.task_id
+      });
       await this.state.storage.put(key, task);
-      const event_id = await this.appendEvent('local_runtime.task_enqueued', { actor: 'owner', task_id: task.task_id, account_id: task.account_id });
+      const event_id = await this.appendEvent('local_runtime.task_enqueued', {
+        actor: 'owner', task_id: task.task_id, account_id: task.account_id,
+        model: task.model, approval_ref_hash, request_fingerprint
+      });
       task.event_id = event_id;
       await this.state.storage.put(key, task);
       return json(202, { ok: true, task: safeTaskView(task), event_id });
