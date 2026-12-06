@@ -143,6 +143,7 @@ function projectTaskHarness(overrides = {}) {
     }
   };
   const stubs = {
+    codeOwnerGuard: () => '',
     codePendingRepo: (_env, repo) => repo,
     codeTaskId: value => /^task-[a-z0-9-]+$/.test(String(value || '')) ? String(value) : '',
     codeNewTaskId: () => 'task-generated-fallback',
