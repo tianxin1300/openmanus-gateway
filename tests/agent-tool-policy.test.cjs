@@ -177,7 +177,7 @@ test('TOOL-POLICY-011: tool execution requires an owner/task-bound policy audit 
   const unknown=await sandbox.decide(cx,{...tool,name:'unregistered'},{query:'hello'},null);
   assert.equal(unknown.ok,false);
   assert.equal(events.at(-1).decision,'deny');
-  const dangerous={...tool,name:'dangerous_write',danger:true};
+  const dangerous={...tool,name:'dangerous_write',danger:true,write:true};
   sandbox.FS_TOOLS.push(dangerous);
   const unapproved=await sandbox.decide(cx,dangerous,{query:'hello'},null);
   assert.equal(unapproved.ok,false);
