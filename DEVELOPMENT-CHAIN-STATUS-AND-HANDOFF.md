@@ -443,3 +443,11 @@ The prior entry at SHA `6c5ef57d967d41edebaa3ee3f214a1345865f746` is superseded 
 - L4 environment is now prepared correctly: Node 22, Wrangler 4.169.1, Playwright 1.56.1; version-matched Playwright container; lockfile-hash artifact; CLI shim and esbuild executable permission recovery. Chromium/WebKit launch smoke passed. Owner-authorized preparation artifact run [47591009543](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47591009543) succeeded. Temporary push trigger removed; global installation freeze restored.
 - L4's remaining blocker is the missing dedicated write secret, not cache or browser setup. An earlier attempt confirmed the diagnostic `CLOUDFLARE_API_TOKEN` returns Authentication error **10000** on the Pages upload-token API. The workflow now keeps that token read-only and requires `CLOUDFLARE_PAGES_DEPLOY_TOKEN` with Cloudflare Pages:Edit; Run #47593095032 confirms the new secret is empty in the job environment; the Bash preflight fails closed before the API call. Preview was not created and all four device runs were skipped. Prepared tooling and browser smoke passed again. Do not retry with the diagnostic read-only token or classify L4 as PASS.
 - PR head includes documentation-only handoff updates after the validated code/test SHA `45d702bdb0526fd44a9dd6fcecd0b6ee2b4384b8`; no source/test changes followed that validated SHA.
+
+
+## Cloudflare Pages Preview 凭据收敛（2026-12-06）
+
+- 用户明确选择复用既有 `CLOUDFLARE_API_TOKEN`，不新增 `CLOUDFLARE_PAGES_DEPLOY_TOKEN`。Cloudflare Token 的权限调整由用户在 Cloudflare 控制台完成；仓库 Actions Secret 仍沿用原名称和值，不要求用户在聊天中提供令牌。
+- `test-project.yml` 的 L4 预检与隔离 Pages Preview 上传统一读取 `secrets.CLOUDFLARE_API_TOKEN`；预检在 API 调用前 fail closed。该令牌现承担诊断与隔离 Pages Preview 所需权限，具体最小权限应以 Cloudflare 实际授权为准。
+- 仅允许创建非生产 PR Preview 分支（`pr32-e2e-*`）；不改变 Pages 自动生产部署关闭状态，不部署生产。
+- 历史 `CLOUDFLARE_PAGES_DEPLOY_TOKEN` 缺失失败属于旧配置下的预检结果；代码收敛后必须针对当前 HEAD 重新运行 L4，并检查失败 job 完整日志。此前 L1/L2/L3 证据不自动代表新 SHA 已验收。
