@@ -3508,25 +3508,33 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   if (!targets.length) targets = proj.files.filter((p) => allPaths.includes(p));
   targets = [...new Set(targets)].filter((p) => !codePathProtected(p));
   if (!targets.length) return { ok: false, reply: "❌ 没有定位到可修改文件。请给出仓库内的完整文件路径；受保护文件不能修改。" };
-  const files = {}, baseSha = {};
+  // Lock the user-selected target scope before reading any task-target file content.
   for (const p of targets) {
     const bad = codePushGuard(env, user, proj.repo, p);
     if (bad) return { ok: false, reply: "⚠️ 不能改 " + p + "：" + bad };
-    const g = await codeGetFile(env, proj.repo, p, branch);
-    if (!g.ok) return { ok: false, reply: "❌ 读 " + proj.repo + " 的 " + p + " 失败：" + g.msg };
-    if (g.exists) { files[p] = g.text; baseSha[p] = g.sha || ""; }
   }
-  if (!Object.keys(files).length) return { ok: false, reply: "❌ 在 " + proj.repo + "@main 里没找到目标文件：" + targets.join(" / ") };
-  const taskManifest = { version: 1, objective: req, base_ref: branch, allowed_paths: Object.keys(files).sort(),
+  const taskManifest = { version: 1, objective: req, base_ref: branch, allowed_paths: targets.slice().sort(),
     expected_outputs: ["仅修改任务允许路径内的文件，并在临时分支生成可审查改动"],
     exit_checks: ["所有修改路径均属于 allowed_paths", "每个 SEARCH 原文必须精确匹配基线文件", "临时分支文件检查点必须先于写入持久化", "自动验证工作流必须针对本任务临时分支运行"] };
   const manifestSaved = await codeTaskRecord(env, user, scopeRepo, taskId, { execution_mode: "ai_code", task_manifest: taskManifest, status: "running", stage: "manifest_locked", event: { type: "task_manifest_locked", allowed_paths: taskManifest.allowed_paths, base_ref: branch } }).catch(() => null);
   if (!manifestSaved || !manifestSaved.task_manifest) return { ok: false, task_id: taskId, reply: "❌ 任务范围清单未能持久化或已与既有清单冲突，已停止模型调用。" };
   const authoritativeTask = await codeTaskLoad(env, user, scopeRepo, taskId).catch(() => null);
   const authoritativeManifest = authoritativeTask && codeTaskManifestNormalize(authoritativeTask.task_manifest);
-  if (!authoritativeTask || String(authoritativeTask.owner_user || "") !== String(user || "") || String(authoritativeTask.repo || "").toLowerCase() !== scopeRepo.toLowerCase() || !authoritativeManifest || JSON.stringify(authoritativeManifest.allowed_paths) !== JSON.stringify(taskManifest.allowed_paths)) {
-    return { ok: false, task_id: taskId, reply: "❌ 无法从服务端重新确认任务所有者、项目和锁定路径清单，已在模型调用前拒绝。" };
+  if (!authoritativeTask || String(authoritativeTask.owner_user || "") !== String(user || "") ||
+      String(authoritativeTask.repo || "").toLowerCase() !== scopeRepo.toLowerCase() ||
+      String(authoritativeTask.task_id || "") !== taskId || !authoritativeManifest ||
+      authoritativeManifest.base_ref !== branch ||
+      JSON.stringify(authoritativeManifest.allowed_paths) !== JSON.stringify(taskManifest.allowed_paths)) {
+    return { ok: false, task_id: taskId, reply: "❌ 无法从服务端重新确认任务所有者、项目、基线和锁定路径清单，已在文件读取或模型调用前拒绝。" };
   }
+  const files = {}, baseSha = {};
+  for (const p of authoritativeManifest.allowed_paths) {
+    const g = await codeGetFile(env, proj.repo, p, branch);
+    if (!g.ok || !g.exists) return { ok: false, task_id: taskId, reply: "❌ 读取已锁定任务文件 " + p + " 失败：" + (g.msg || "文件不存在，可能已变化") };
+    files[p] = g.text;
+    baseSha[p] = g.sha || "";
+  }
+  if (!Object.keys(files).length) return { ok: false, task_id: taskId, reply: "❌ 任务清单没有可读取的目标文件，已停止模型调用。" };
   if (providerContext && typeof providerContext === "object") {
     providerContext.taskId = taskId;
     providerContext.projectId = scopeRepo.toLowerCase();
