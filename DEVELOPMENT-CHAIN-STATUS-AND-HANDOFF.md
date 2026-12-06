@@ -420,3 +420,13 @@ The latest exact source/test SHA `b53911d2f43328706e185fe9835b83fcf2e267a1` pass
 ## Local Runtime CLI handoff
 
 The local SIWC CLI is now implemented and its focused tests passed (source/test SHA `3433460cd22e66c8163557181a9489e9327eacf7`, Run #47584690427, L1 57/57). Core SIWC L3 remains PASS on `b53911d2f43328706e185fe9835b83fcf2e267a1` / Run #47584334193. Next engineering gap is the user-controlled outbound AgentOS task bridge with owner/account/task binding, consent, expiry, replay protection, cancellation and audit correlation; do not claim the Local Runtime is fully integrated until this is implemented and tested.
+
+
+## 2026-12-06 — Local Runtime execution bridge handoff (superseding prior CLI/bridge status)
+
+PR #978 HEAD `6c5ef57d967d41edebaa3ee3f214a1345865f746`, Run #47588693227:
+- L1 254/254 PASS; L2 723/723 PASS; L3 PASS; installation freeze SUCCESS.
+- L4 failed only at prepared Wrangler/Playwright cache restore (ENVIRONMENT_BLOCKED, exit 78, no install attempted); secret-canary scan passed.
+- New implemented slice: encrypted Ed25519 runtime identity + durable pending ack in local vault; explicit-account `pair` CLI; signed polling/execution `serve` CLI; DO idempotent ack; task expiry/lease expiry/revocation events; focused CI test mapping.
+- Do not claim full Local Runtime acceptance. Remaining integration blockers are Workbench pairing UI, AgentOS/Model Gateway dispatch, UEAP task/project/correlation binding, server-authoritative approvalRef/fingerprint, unified Audit Core/Evidence Ledger, lease renewal, process supervision/install/recovery, Google user ADC/Vertex, and real provider/device acceptance.
+- PR #978 remains Draft/open, base PR #953 branch, no main merge or production deployment.
