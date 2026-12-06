@@ -179,8 +179,8 @@ function projectTaskHarness(overrides = {}) {
     codeKeywords: () => [],
     codePick: value => value,
     codeShow: (path, content) => '### ' + path + '\n' + content,
-    codeLLM: async (_env, messages) => {
-      calls.push(['model', messages]);
+    codeLLM: async (_env, messages, _budgetMs, providerContext) => {
+      calls.push(['model', messages, providerContext]);
       return { text: 'ASK: Which behavior should be prioritized?', from: 'test-model' };
     },
     codeParseEdits: () => [],
@@ -194,11 +194,12 @@ function projectTaskHarness(overrides = {}) {
 
 test('P2-OVERVIEW-008: project task persists the generated overview and sends its exact content to the model before editing', async () => {
   const h = projectTaskHarness();
+  const providerContext = { user: 'user-1', accountId: 'a'.repeat(32), model: 'test-model', taskId: 'task-project-context-001', agentId: 'code-project' };
   const result = await h.invoke(
     h.env, 'user-1',
     { names: ['Demo'], repo: 'owner/app', files: ['src/main.js'] },
     'Please update src/main.js after understanding the project',
-    [], false, 'task-project-context-001'
+    [], false, 'task-project-context-001', '', providerContext
   );
 
   assert.equal(result.ok, true);
@@ -217,6 +218,9 @@ test('P2-OVERVIEW-008: project task persists the generated overview and sends it
   const modelCall = h.calls.find(call => call[0] === 'model');
   assert.match(modelCall[1][1].content, /【项目全景文件：PROJECT_CONTEXT\.md】/);
   assert.ok(modelCall[1][1].content.includes(h.overviewContent));
+  assert.equal(modelCall[2], providerContext);
+  assert.equal(providerContext.projectId, 'owner/app');
+  assert.deepEqual(providerContext.resourceScope, { verified: true, repo: 'owner/app', ref: 'main', allowed_paths: ['src/main.js'] });
 });
 
 test('P2-OVERVIEW-009: incomplete overview or failed KV persistence stops before any model call', async () => {
