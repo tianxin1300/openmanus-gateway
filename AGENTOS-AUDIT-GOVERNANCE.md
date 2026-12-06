@@ -23,7 +23,7 @@ Identity → Authorization → Task/Decision → Model/Tool/Runtime → Approval
 
 审计横跨八大核心模块，不成为与它们重复建设的第二套业务系统：
 
-- AI Team Orchestrator：记录规划、角色分工、Agent 交接、冲突裁决和停止原因。
+- AI Total Agent：记录规划、角色分工、Agent 交接、冲突裁决和停止原因。
 - AgentOS：记录上下文来源、记忆引用、纠正和认知决策的必要元数据。
 - Tool Hub：记录工具来源、版本、安装、连接、授权、调用与撤权。
 - Workbench：记录仓库、分支、Manifest、Diff、测试、PR、合并和部署链。
