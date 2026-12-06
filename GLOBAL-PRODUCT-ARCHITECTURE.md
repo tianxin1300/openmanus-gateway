@@ -241,6 +241,15 @@ Repository contents and build scripts are untrusted. Never execute imported code
 
 Detailed lifecycle and acceptance criteria are maintained only in ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12.8–§12.12 on PR #667. This is architecture mapping only; no importer, isolated builder, signer, Registry, Agent Store, GitHub App, Marketplace listing or creator payout is claimed implemented or accepted. No P8 or new acceptance denominator.
 
+## Canonical terminology — non-interchangeable terms
+
+- **Total Agent:** the single root Agent and policy-enforcing master gate of the Universal Agent Engine; it is the one user-facing orchestration product, not one of many peer products.
+- **AgentOS:** the cognitive kernel of one individual Agent. It is an internal technical capability, not a separate product and not the multi-Agent orchestrator.
+- **Eight capability modules:** internal technical responsibility boundaries of the platform. They are not eight products, product tiers, or a replacement for the three product layers.
+- **P0–P7:** the one global engineering build-priority sequence. These are priorities/phases, not products, capability modules, or acceptance namespaces.
+
+Never use “AI Team”, “AgentOS”, “eight modules”, or “P0–P7” interchangeably. The three product layers are the Universal Agent Engine / Total Agent, Scenario Agents, and the P7 Agent Developer Ecosystem.
+
 ## Architecture vocabulary and document authority
 
 The architecture uses four orthogonal views. They must not be presented as competing module lists:
