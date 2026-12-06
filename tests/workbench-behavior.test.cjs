@@ -28,7 +28,7 @@ function loadFunction(name, deps = {}) {
   const helperNames = ["codeTaskId", "codeTaskMatches", "codeDeleteConfirmation", "codePathProtected", "codeTaskManifestNormalize"]
     .filter(helper => helper !== name);
   const helpers = [taskIdDeclaration[0], pathOkDeclaration[0], ...helperNames.map(sourceFor)].join("\n");
-  const sandbox = { URL, Request, Response, Date, console, codeTaskLoad: async () => ({ task_manifest: { version: 1, objective: "test task", base_ref: "main", allowed_paths: ["app.js", "src/app.js", "src/allowed.js", "src/escape.js", "a.js"], expected_outputs: ["test output"], exit_checks: ["scope is enforced"] } }), codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target), codeTaskCheckpointSnapshot: async () => null, ...deps };
+  const sandbox = { URL, Request, Response, Date, console, codeTaskLoad: async (_env, owner, taskRepo, id) => ({ owner_user: owner, repo: taskRepo, task_id: id, task_manifest: { version: 1, objective: "test task", base_ref: "main", allowed_paths: ["app.js", "src/app.js", "src/allowed.js", "src/escape.js", "src/new.js", "src/old.js", "a.js"], expected_outputs: ["test output"], exit_checks: ["scope is enforced"] } }), codeTaskManifestAllowsPath: (manifest, target) => !!manifest && Array.isArray(manifest.allowed_paths) && manifest.allowed_paths.includes(target), codeTaskCheckpointSnapshot: async () => null, ...deps };
   vm.runInNewContext(helpers + "\n" + sourceFor(name) + "\nglobalThis.subject = " + name + ";", sandbox, {
     filename: "worker-" + name + ".vm.js",
     timeout: 1000
@@ -301,7 +301,7 @@ test("WB-REVIEW-04: renamed-file rejection restores the old path and deletes the
   };
   const reject = loadFunction("codeWorkbenchBranchRejectFileUnlocked", {
     ...standardGuardDeps(),
-    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch, baseCommit: baseSha }),
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch, task_id: "task-review-12345678", baseCommit: baseSha }),
     codeWorkbenchBranchKey: () => branchKey,
     codeGhUrl: (_repo, filePath) => "https://api.github.com/repos/" + repo + "/contents/" + filePath,
     codeGetFile: async (_env, _repo, filePath, ref) => files[ref + ":" + filePath],
@@ -315,7 +315,7 @@ test("WB-REVIEW-04: renamed-file rejection restores the old path and deletes the
     }
   });
   const result = await reject({ KV: kv }, user, {
-    repo, branch, path: "src/new.js", confirm_delete: true, previous_path: "src/old.js", confirm_delete: true
+    repo, branch, task_id: "task-review-12345678", path: "src/new.js", confirm_delete: true, previous_path: "src/old.js", confirm_delete: true
   });
   assert.equal(result.ok, true);
   assert.equal(updates.length, 1);
@@ -333,7 +333,7 @@ test("WB-REVIEW-05: rejecting a newly added file deletes only the staged file", 
   const deleted = [];
   const reject = loadFunction("codeWorkbenchBranchRejectFileUnlocked", {
     ...standardGuardDeps(),
-    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch, baseCommit: baseSha }),
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch, task_id: "task-review-12345678", baseCommit: baseSha }),
     codeWorkbenchBranchKey: () => branchKey,
     codeGhUrl: (_repo, filePath) => "https://api.github.com/repos/" + repo + "/contents/" + filePath,
     codeGetFile: async (_env, _repo, _path, ref) => ref === baseSha
@@ -341,7 +341,7 @@ test("WB-REVIEW-05: rejecting a newly added file deletes only the staged file", 
       : { ok: true, exists: true, sha: headSha },
     codeGhApi: async (_env, _url, options) => { deleted.push(options); return { ok: true }; }
   });
-  const result = await reject({ KV: makeKV() }, user, { repo, branch, path: "src/new.js", confirm_delete: true });
+  const result = await reject({ KV: makeKV() }, user, { repo, branch, task_id: "task-review-12345678", path: "src/new.js", confirm_delete: true });
   assert.equal(result.ok, true);
   assert.equal(deleted.length, 1);
   assert.equal(deleted[0].method, "DELETE");
@@ -363,7 +363,7 @@ test("WB-REVIEW-07: failure to delete a rejected new file is reported and is not
   const kv = makeKV({ [branchKey]: { branch, review_events: [] } });
   const reject = loadFunction("codeWorkbenchBranchRejectFileUnlocked", {
     ...standardGuardDeps(),
-    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch, baseCommit: baseSha }),
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch, task_id: "task-review-12345678", baseCommit: baseSha }),
     codeWorkbenchBranchKey: () => branchKey,
     codeGhUrl: (_repo, filePath) => "https://api.github.com/repos/" + repo + "/contents/" + filePath,
     codeGetFile: async (_env, _repo, _path, ref) => ref === baseSha
@@ -371,7 +371,7 @@ test("WB-REVIEW-07: failure to delete a rejected new file is reported and is not
       : { ok: true, exists: true, sha: headSha },
     codeGhApi: async () => ({ ok: false, status: 403, msg: "denied" })
   });
-  const result = await reject({ KV: kv }, user, { repo, branch, path: "src/new.js", confirm_delete: true });
+  const result = await reject({ KV: kv }, user, { repo, branch, task_id: "task-review-12345678", path: "src/new.js", confirm_delete: true });
   assert.equal(result.ok, false);
   assert.match(result.msg, /删除新增文件失败/);
   assert.equal((await kv.get(branchKey, "json")).review_events.length, 0);

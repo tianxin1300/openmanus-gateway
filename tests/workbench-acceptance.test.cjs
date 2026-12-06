@@ -954,7 +954,7 @@ test('ACCEPTANCE RENAME-REJECT-RESTORE-FAIL-01: failed source restoration never 
       codePathOk: () => true,
       codePushGuard: () => '',
       codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, ...record }),
-      codeTaskLoad: async () => ({ owner_user: 'reviewer', repo, task_id: record.task_id,
+      codeTaskLoad: async () => ({ owner_user: 'owner', repo, task_id: record.task_id,
         task_manifest: { version: 1, objective: 'rename restore recovery', base_ref: 'main', allowed_paths: ['old-name.js', 'new-name.js'],
           expected_outputs: ['restore rename'], exit_checks: ['paths remain scoped'] } }),
       codeWorkbenchBranchKey: () => 'rename-record',
@@ -983,7 +983,7 @@ test('ACCEPTANCE RENAME-REJECT-RESTORE-FAIL-01: failed source restoration never 
     async put() { auditWrites++; }
   };
   const env = { KV: kv };
-  const body = { repo, path: 'new-name.js', previous_path: 'old-name.js', branch: record.branch };
+  const body = { repo, path: 'new-name.js', previous_path: 'old-name.js', branch: record.branch, task_id: record.task_id };
 
   const first = await reject(env, 'reviewer', body);
   assert.equal(first.ok, false);
