@@ -232,3 +232,21 @@ Agent Builder and an Agent catalogue/marketplace are P7 ecosystem surfaces, sequ
 The GLOBAL-PRODUCT-ARCHITECTURE.md section 'Universal Agent Engine and scenario-based Agent products' now includes this explicit P0–P7 crosswalk. The existing ARCHITECTURE-VERIFIED-GAP-REGISTER.md remains the single architecture-to-code crosswalk; do not create a duplicate matrix or alter any P0–P7, AG-01–AG-10, AgentOS UCK, UEAP, Workbench or Audit Core acceptance denominator.
 
 Status remains PRODUCT DIRECTION CONFIRMED / IMPLEMENTATION MAPPING AND ACCEPTANCE REQUIRED. This documentation update does not claim that the universal runtime, scenario package contract, Agent Builder, marketplace, or third-party publishing is implemented or accepted.
+
+
+---
+
+## 2026-12-06 — Handoff: three-layer P0–P7 Agent platform mapping
+
+The user's final vision is a platform, not only a multi-model chat product:
+- **Universal Agent Engine / Total Agent:** P0 foundation + P1 orchestration, backed by authorized P2 model/runtime capabilities, P3 tools, P4 workflows, P5 governance and P6 knowledge/observability.
+- **Scenario Agents:** first-party and third-party domain packages executed as bounded P1 workloads on the same engine.
+- **P7 Agent Developer Ecosystem:** Manifest/Capability standards, interoperability, developer SDK/authoring, validation, provenance/signing, Registry/discovery, publishing, distribution and later marketplace/commercial surfaces.
+
+This clarifies the already-approved P0–P7 destination; do not add P8. Earlier 2026-12-03 statements in PRODUCT-VISION, AI-TEAM-ROADMAP, AgentOS Cognitive Architecture and PROJECT-MEMORY that deferred or excluded Marketplace are historical and superseded by the 2026-12-06 decision. P0–P6 execution/governance closure remains the engineering priority; P7 remains the final ecosystem destination.
+
+Safety invariant: packages request capabilities but cannot grant themselves access. At runtime, resolve publisher/package identity, signature/version, user-owned ProviderAccount/AuthGrant or API-key grant, task/project scope, policy and human approval. Enforce least privilege, default deny, tenant isolation, audit, revocation, rollback and takedown. Paid certification or placement is not security approval.
+
+Commercial pricing, commission, developer verification fees, user counts and revenue forecasts remain hypotheses. Lemon Squeezy is priority-1 first-launch platform card/USD; do not assume marketplace seller onboarding or split payouts. Creator payouts need separate vendor, legal, tax, dispute and accounting acceptance. BYOA model charges remain distinct from platform subscription/package entitlements.
+
+Authoritative crosswalk: ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12 on PR #667 branch. No code implementation or acceptance is implied by these documentation updates.
