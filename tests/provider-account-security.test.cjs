@@ -16,7 +16,9 @@ const helperSource = worker.slice(helperStart, helperEnd);
 const mutationClassStart=worker.indexOf('export class ProviderAccountMutationDO');
 const mutationClassEnd=worker.indexOf('export default WORKER_DEFAULT;',mutationClassStart);
 assert.ok(mutationClassStart>=0&&mutationClassEnd>mutationClassStart,'ProviderAccountMutationDO class exists');
-const mutationClassSource=worker.slice(mutationClassStart,mutationClassEnd).replace('export class ProviderAccountMutationDO','class ProviderAccountMutationDO');
+const mutationClassSource=worker.slice(mutationClassStart,mutationClassEnd)
+  .replace('export class ProviderAccountMutationDO','class ProviderAccountMutationDO')
+  .replace(/^\\s*export\\s+\\{\\s*LocalRuntimeTaskDO\\s*\\};?\\s*$/m, '');
 
 function makeKv() {
   const values = new Map();
