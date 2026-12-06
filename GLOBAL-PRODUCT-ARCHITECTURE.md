@@ -152,7 +152,7 @@ No vendor credentials, merchant onboarding, live checkout, real charge, crypto c
 
 ## 10. Universal Agent Engine and scenario-based Agent products (user-confirmed 2026-12-06)
 
-**Terminology and product boundary (confirmed 2026-12-07):** Universal Agent Engine and Total Agent are not two separate products or a platform-plus-independent-root-agent stack. Universal Agent Engine is the product/engine name; the user's Total Agent is the engine's single root orchestration Agent and policy-enforcing master gate. It coordinates all Scenario Agents and routes their authorized model, tool, workflow and knowledge capabilities. AgentOS remains the cognitive kernel of each individual Agent; Scenario Agents are bounded workloads coordinated by the Total Agent.
+**Terminology and product boundary (confirmed 2026-12-07):** Universal Agent Engine / Total Agent is one product, not two products or a platform-plus-independent-root-agent stack. It has exactly one root orchestration Agent, also called the Total Agent, which is the policy-enforcing master gate. It coordinates all Scenario Agents and routes their authorized model, tool, workflow and knowledge capabilities. AgentOS remains the cognitive kernel of each individual Agent; Scenario Agents are bounded workloads coordinated by the Total Agent.
 
 ### P0–P7 alignment clarification (2026-12-06)
 
@@ -243,7 +243,7 @@ Detailed lifecycle and acceptance criteria are maintained only in ARCHITECTURE-V
 
 ## Canonical terminology — non-interchangeable terms
 
-- **Total Agent:** the single root Agent and policy-enforcing master gate of the Universal Agent Engine; it is the one user-facing orchestration product, not one of many peer products.
+- **Total Agent / Universal Agent Engine:** two names for the same single product. It has exactly one root Agent—the Total Agent—which is the policy-enforcing master gate that coordinates all Scenario Agents. There is no separate Universal Agent Engine product plus a second Total Agent product.
 - **AgentOS:** the cognitive kernel of one individual Agent. It is an internal technical capability, not a separate product and not the multi-Agent orchestrator.
 - **Eight capability modules:** internal technical responsibility boundaries of the platform. They are not eight products, product tiers, or a replacement for the three product layers.
 - **P0–P7:** the one global engineering build-priority sequence. These are priorities/phases, not products, capability modules, or acceptance namespaces.
