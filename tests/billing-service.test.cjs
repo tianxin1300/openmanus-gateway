@@ -202,3 +202,22 @@ test('BILLING-SERVICE-015: another customer cannot create checkout or refund an 
   await assert.rejects(() => h.service.createCheckout(order.orderId, 'owner-b'), error => error.code === 'BILLING_CUSTOMER_MISMATCH');
   await assert.rejects(() => h.service.requestRefund({ orderId: order.orderId, userId: 'owner-b' }), error => error.code === 'BILLING_CUSTOMER_MISMATCH');
 });
+
+test('BILLING-SERVICE-016: repeated checkout requests reuse one persisted provider session', async () => {
+  const h = makeHarness();
+  const order = await h.service.createOrder({ orderId: 'order-checkout-idem', userId: 'u', productId: 'p', entitlementKey: 'pro', idempotencyKey: 'i', amountMinor: 100, currency: 'USD', channelFamily: 'card' });
+  const first = await h.service.createCheckout(order.orderId, order.userId);
+  const second = await h.service.createCheckout(order.orderId, order.userId);
+  assert.equal(first.checkoutSessionId, second.checkoutSessionId);
+  const snapshot = await h.store.snapshot();
+  assert.equal(snapshot.orders[0].checkoutSessionId, first.checkoutSessionId);
+});
+
+test('BILLING-SERVICE-017: refund idempotency prevents duplicate provider refunds and rejects key reuse', async () => {
+  const h = makeHarness();
+  const { order } = await makePaidOrder(h);
+  const first = await h.service.requestRefund({ orderId: order.orderId, userId: order.userId, amountMinor: order.amountMinor, refundId: 'refund-idem' });
+  const second = await h.service.requestRefund({ orderId: order.orderId, userId: order.userId, amountMinor: order.amountMinor, refundId: 'refund-idem' });
+  assert.equal(first.refundId, second.refundId);
+  await assert.rejects(() => h.service.requestRefund({ orderId: order.orderId, userId: order.userId, amountMinor: order.amountMinor - 1, refundId: 'refund-idem' }), error => error.code === 'BILLING_INVALID_REFUND_AMOUNT');
+});
