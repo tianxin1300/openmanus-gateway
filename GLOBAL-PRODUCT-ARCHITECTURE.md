@@ -136,22 +136,16 @@ Confirmed by the product owner:
 
 **Terminology and product boundary (confirmed 2026-12-07):** Universal Agent Engine / Total Agent is one product, not two products or a platform-plus-independent-root-agent stack. It has exactly one root orchestration Agent, also called the Total Agent, which is the policy-enforcing master gate. It coordinates all Scenario Agents and routes their authorized model, tool, workflow and knowledge capabilities. AgentOS remains the cognitive kernel of each individual Agent; Scenario Agents are bounded workloads coordinated by the Total Agent.
 
-### P0–P7 alignment clarification (2026-12-06)
+### P0–P7 relationship (reference, not a second roadmap)
 
-This is **not a new product direction or an additional roadmap track**. It restates the already-approved P0–P7 final vision in product language. The authoritative priority model remains the single P0–P7 roadmap; this section must be read as a cross-cutting description of that roadmap, not as a replacement or expansion of it.
+The only build-priority sequence is [AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md). This product document does not redefine or duplicate phase descriptions:
+- P0–P6 establish the reusable execution and governance foundation of this one Total Agent product.
+- Scenario Agents are bounded P1 workloads coordinated by the Total Agent.
+- P7 is the final developer ecosystem for third-party Agent authoring, validation, trust, publishing and distribution; broad public marketplace/commercial surfaces follow accepted P0–P6 controls.
+- The eight internal capability-module definitions belong only to [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md).
+- Architecture-to-code mapping belongs only to [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md); acceptance evidence belongs to [ACCEPTANCE.md](./ACCEPTANCE.md).
 
-| Existing priority | Role in the universal Agent engine and scenario-Agent vision |
-|---|---|
-| P0 — existing platform foundations and commitments | Complete and secure the AgentOS, Gateway/Router, Runtime, Workbench, task/context, identity and delivery foundations. |
-| P1 — Total Agent orchestration | The Total Agent coordinates specialist Agents, roles, plans, handoffs, review, recovery and delivery. Scenario-specific Agent teams are real user-facing workloads of this orchestrator, not separate orchestration engines. |
-| P2 — Model & Runtime Gateway | Connect user-authorized provider accounts, API-key integrations and permitted local/remote runtimes through provider-neutral capability and invocation contracts. |
-| P3 — Tool Hub | Discover and govern tools/connectors with typed capabilities, least privilege, lifecycle and execution-boundary enforcement. |
-| P4 — Workflow Engine | Supply durable scheduling, task graphs, dependencies, checkpoints, cancellation, retries, recovery and bounded execution. |
-| P5 — Trust & Governance | Enforce identity, tenant/resource/task scope, approvals, policy decisions, secret isolation, audit and high-risk domain controls. |
-| P6 — Knowledge & Observability | Supply scoped memory/context, provenance, evidence, telemetry, evaluation, cost/quality analysis and audit queries. |
-| P7 — Open infrastructure and ecosystem | Standardize Agent Manifest/Capability, lifecycle and interoperability (including appropriate MCP/A2A/ACP boundaries), Registry/discovery, trust/signing, compatibility, third-party developer publishing/distribution, and the longer-term Agent Network. |
-
-The Universal Agent Engine / Total Agent is therefore the integrated product outcome of P0–P6: P1 supplies the Total Agent's root orchestration capability, while P2–P6 supply its model/runtime, tools, workflows, governance and knowledge/observability foundations. P7 opens the developer ecosystem around this same engine; it does not introduce a second orchestration product. Third-party Agent authoring, validation, signing, publishing, discovery and distribution are already part of the P7 final vision; they are not a new P8, a new product line, or a reason to prioritize a marketplace before the P0–P6 execution and governance foundations are accepted. Agent Builder and an Agent catalogue/marketplace are P7 ecosystem surfaces, sequenced after the core platform and real interoperability needs.
+This is the already-approved P0–P7 vision, not a new product line, P8, or a new acceptance denominator.
 
 Commercial scenario Agents are packaged applications/workflows that exercise the same P0–P6 engine under P5 governance. First-party scenario packages can be developed as product capabilities; third-party packages enter through P7 contracts and trust controls. Neither may bypass platform policy, user consent, tenant isolation, tool authorization, audit, or final side-effect validation.
 
