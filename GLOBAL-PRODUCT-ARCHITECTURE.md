@@ -173,6 +173,28 @@ USDT and BTC capability is reserved from the first launch architecture, but no c
 
 ## 8. Universal Agent Engine and scenario-based Agent products (user-confirmed 2026-12-06)
 
+### P0–P7 alignment clarification (2026-12-06)
+
+This is **not a new product direction or an additional roadmap track**. It restates the already-approved P0–P7 final vision in product language. The authoritative priority model remains the single P0–P7 roadmap; this section must be read as a cross-cutting description of that roadmap, not as a replacement or expansion of it.
+
+| Existing priority | Role in the universal Agent engine and scenario-Agent vision |
+|---|---|
+| P0 — existing platform foundations and commitments | Complete and secure the AgentOS, Gateway/Router, Runtime, Workbench, task/context, identity and delivery foundations. |
+| P1 — AI Team Orchestrator | The Total Agent coordinates specialist Agents, roles, plans, handoffs, review, recovery and delivery. Scenario-specific Agent teams are real user-facing workloads of this orchestrator, not separate orchestration engines. |
+| P2 — Model & Runtime Gateway | Connect user-authorized provider accounts, API-key integrations and permitted local/remote runtimes through provider-neutral capability and invocation contracts. |
+| P3 — Tool Hub | Discover and govern tools/connectors with typed capabilities, least privilege, lifecycle and execution-boundary enforcement. |
+| P4 — Workflow Engine | Supply durable scheduling, task graphs, dependencies, checkpoints, cancellation, retries, recovery and bounded execution. |
+| P5 — Trust & Governance | Enforce identity, tenant/resource/task scope, approvals, policy decisions, secret isolation, audit and high-risk domain controls. |
+| P6 — Knowledge & Observability | Supply scoped memory/context, provenance, evidence, telemetry, evaluation, cost/quality analysis and audit queries. |
+| P7 — Open infrastructure and ecosystem | Standardize Agent Manifest/Capability, lifecycle and interoperability (including appropriate MCP/A2A/ACP boundaries), Registry/discovery, trust/signing, compatibility, third-party developer publishing/distribution, and the longer-term Agent Network. |
+
+The reusable engine is therefore the integrated outcome of P0–P6, with P1 providing the user-visible team orchestration and P7 opening the ecosystem around it. Third-party Agent authoring, validation, signing, publishing, discovery and distribution are already part of the P7 final vision; they are not a new P8, a new product line, or a reason to prioritize a marketplace before the P0–P6 execution and governance foundations are accepted. Agent Builder and an Agent catalogue/marketplace are P7 ecosystem surfaces, sequenced after the core platform and real interoperability needs.
+
+Commercial scenario Agents are packaged applications/workflows that exercise the same P0–P6 engine under P5 governance. First-party scenario packages can be developed as product capabilities; third-party packages enter through P7 contracts and trust controls. Neither may bypass platform policy, user consent, tenant isolation, tool authorization, audit, or final side-effect validation.
+
+The existing `ARCHITECTURE-VERIFIED-GAP-REGISTER.md` remains the single architecture-to-code crosswalk. Keep all existing P0–P7, AG-01–AG-10, AgentOS UCK, UEAP, Workbench and Audit Core acceptance denominators unchanged. Do not create a duplicate roadmap, acceptance ledger, or architecture matrix.
+
+
 ### Product definition
 
 OpenManus Gateway is not a single-purpose business Agent. It is a **globally reusable Agent orchestration engine** that powers multiple commercial, domain-specific, and user-defined Agents. The shared AgentOS / Universal Agent Engine is the product's core platform capability; scenario Agents are composable products or packages running on that engine.
