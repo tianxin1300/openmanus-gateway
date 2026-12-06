@@ -503,3 +503,16 @@ The first ProviderAccount runtime slice emits user-scoped events through `provid
 Event fields bind actor user, account, provider, task, agent, model, usage, configured cost and correlation references where available. Raw credentials and handoff contents are excluded. `GET /api/provider-audit` is scoped to the authenticated user.
 
 This is a bridge, not yet canonical Audit Core/UEAP integration: events are KV records with application-level append-only behavior, not a cryptographic hash chain; durable retention, tamper evidence, export authorization and cross-service correlation remain open. Keep the existing Audit Core schema authoritative and migrate these events through its adapter before claiming unified audit acceptance.
+
+
+## 2026-12-06 — Local Runtime bridge audit status
+
+PR #978 adds a partial Local Runtime execution path. Its local Durable Object event stream is useful runtime evidence but is **not** the unified Audit Event Core/Evidence Ledger and does not close AG-01/03/05/07/10.
+
+- AG-01/AG-07 partial: owner-bound runtime, host identity, Ed25519 public-key pairing, selected account/provider/model binding and signed runtime requests exist. Project scope, upstream UEAP task identity, Agent run identity and task-to-runtime grant binding remain OPEN.
+- AG-03 partial: local SIWC Plan Usage model discovery and Responses transport execute through the local CLI service. AgentOS/Model Gateway does not yet dispatch to this Local Runtime; no cross-brand orchestration acceptance is implied.
+- AG-05 OPEN: enqueue currently accepts an owner-authenticated explicit `user_approved` flag and short-lived consent ID. A server-authoritative approvalRef bound to actor/action/resource/account/model/request fingerprint/policy version is not implemented.
+- AG-10 partial: Local Runtime DO records pairing, claim/ack, lease/consent expiry, cancellation and revocation events; exact ack replay is idempotent and local pending results are encrypted. Events are not yet emitted to the unified Audit Event Core with project/task/correlation linkage, integrity/retention/query/export guarantees.
+- L4 preview remains environment-blocked by missing prepared Wrangler/Playwright cache; no installation was attempted.
+
+Exact source/test SHA `6c5ef57d967d41edebaa3ee3f214a1345865f746`, Run #47588693227: L1 254/254, L2 723/723, L3 PASS, L4 ENVIRONMENT_BLOCKED, installation freeze SUCCESS. This evidence does not close any whole AG item.
