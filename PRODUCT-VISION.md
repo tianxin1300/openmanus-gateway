@@ -414,31 +414,11 @@ Source: https://chat.z.ai/legal-agreement/terms-of-service (Terms last updated 2
 
 ## 2026-12-06 — Global product direction (authoritative)
 
-The global, local-first, BYOA, USD-first, English-first product architecture is now governed by [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md). It supersedes any older product wording that implies a centrally hosted model-usage service or makes the cloud server the default home for user project data. The Total Agent runs locally by default. Provider account OAuth and user-supplied API keys are parallel connection modes. Email, Google, and Apple sign-in are first-version identity requirements. Reserve a provider-neutral Billing & Entitlements boundary for Stripe, Lemon Squeezy, and Apple App Store; exact prices, billing periods, packaging, and vendor selection remain undecided commercial configuration. English is the default product and documentation language; Simplified Chinese is the secondary locale. This is an architectural decision, not an implementation/acceptance claim.
+Global product, identity, local-first and BYOA decisions are owned by [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md). This document does not redefine those decisions.
 
+## Payment and Credits rollout (reference only)
 
-## 2026-12-06 — Global distribution and USD commerce direction
-
-The product is a global AI Total Agent, not a China-market-only product. English is the default product/UI/website/intro/pricing language; Simplified Chinese is the secondary locale. All public website, product introduction, and public pricing use USD as the global default. First payment launch uses Lemon Squeezy for USD-denominated orders (priority 1). Crypto (USDT/BTC) is priority 2 and its capability/adapter slot is reserved from the first launch architecture; live checkout requires a separate acceptance gate. Paddle and Stripe remain optional alternative card adapters, not selected launch fallbacks. Alipay and WeChat Pay are reserved now and activated later for CNY/RMB collection; CNY/RMB is not the global default public price currency.
-
-Distribution targets both Apple App Store and Google Play. Store billing uses each store's supported purchase and verification lifecycle. First direct-payment launch uses Lemon Squeezy behind the provider-neutral billing contract (priority 1). Crypto (USDT/BTC) is priority 2 and is reserved in the first-launch architecture, with live activation gated separately. Paddle (Merchant of Record) and Stripe (direct card processing) remain optional alternative card adapters. Gumroad is optional. Alipay and WeChat Pay have reserved adapter slots for a later CNY/RMB phase. Keep a provider-neutral Billing & Entitlements core.
-
-The product must not architecturally require the solo developer to incorporate a company or complete a mainland-China filing before launch. This is not a guarantee that every store/payment provider accepts every individual account: eligibility, identity checks, tax documentation, payout availability, and legal obligations depend on jurisdiction and provider policy. See [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md).
-
-
-## Cryptocurrency payment channel reservation (2026-12-06)
-
-Reserve a provider-neutral Crypto Payment Adapter as priority 2 from the first-launch architecture within Billing & Entitlements. The adapter slot and contract must exist from launch; live checkout activation remains separately gated. It must not bypass the shared order and entitlement lifecycle. Before any production integration, define and test supported asset/network allowlists, quote currency and expiry, exchange-rate source and volatility handling, payment-address/invoice binding, confirmation/finality policy, underpayment/overpayment/expiry handling, idempotent event processing, replay protection, refund/charge-dispute policy where applicable, reconciliation, sanctions/AML and jurisdictional compliance responsibilities, and provider custody/security boundaries. Never request or store users' seed phrases or private keys. Prefer a regulated payment processor or a narrowly scoped non-custodial integration only after an explicit vendor/jurisdiction decision. Cryptocurrency receipts must remain separate from BYOA provider credentials and model-usage charges.
-
-This is an architectural reservation only: USDT and BTC are the requested crypto asset families, but exact supported networks, selected processor, wallet/custody model, accounting treatment, and live integration are not selected or accepted. No real funds movement is authorized.
-
-
-## 2026-12-06 — Provider-neutral payment channels
-
-The product billing architecture uses provider-neutral contracts and pluggable adapters; product code must not hard-code Stripe or any single payment vendor. Define four direct-payment channel families now. Priority 1 first launch: Lemon Squeezy card/USD with USD-denominated orders. Priority 2: reserve crypto (USDT/BTC) capability from the first launch architecture, with live checkout gated by security/provider/jurisdiction acceptance. Paddle and Stripe remain optional alternative card adapters. Alipay and WeChat Pay remain a later CNY/RMB regional phase. Coinbase Commerce and NOWPayments are candidate crypto adapters. Apple App Store and Google Play remain separate store-billing adapters; Gumroad may remain an optional creator-commerce adapter. USD remains the default public reference currency, while payment-method availability and settlement/presentment currencies are region/provider configuration. This is an architectural reservation only, not a live integration or authorization to process real payments.
-
-
----
+The authoritative payment decision is in [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md#4-billing-and-payment-abstraction-provider-neutral-core-launch-priorities-selected) and its staged rollout section. First launch: Paddle USD subscriptions only. Coinbase Commerce USDT/USDC is reserved priority 2; Alipay and WeChat Pay are later regional channels. OpenRouter-style USD-funded Credits ($10 = 1,000 Credits as the initial illustrative conversion, spendable on Pro/plugins/templates) is a post-listing target approximately 2–3 months later, not a launch feature. Credits never pay BYOA model-provider usage charges.
 
 ## 2026-12-06 — Final product-layer clarification: Universal Agent Engine, Scenario Agents and P7 ecosystem
 
