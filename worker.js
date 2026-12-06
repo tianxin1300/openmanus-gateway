@@ -1291,6 +1291,24 @@ async function codeCompleteSuggestion(env, user, body = {}) {
   }
   const current = await codeWorkbenchBranchCurrent(env, user, repo);
   if (!current || !current.ok || !current.active || current.branch !== ref) return { ok: false, status: 409, msg: "当前临时分支不属于本用户的活动任务，已拒绝补全。" };
+  const taskId = codeTaskId(current.task_id);
+  if (!taskId || (body.task_id && !codeTaskMatches(current.task_id, body.task_id))) {
+    return { ok: false, status: 409, manifest_violation: true, msg: "AI 补全请求与当前服务端任务不匹配，已在模型调用前拒绝。" };
+  }
+  const taskRecord = await codeTaskLoad(env, user, repo, taskId).catch(() => null);
+  const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
+  const checkpoint = taskRecord && taskRecord.checkpoint;
+  if (!taskRecord || String(taskRecord.owner_user || "") !== String(user || "") ||
+      String(taskRecord.repo || "").toLowerCase() !== repo.toLowerCase() ||
+      String(taskRecord.task_id || "") !== taskId || !manifest ||
+      !manifest.allowed_paths.includes(file) ||
+      !checkpoint || checkpoint.version !== 1 ||
+      String(checkpoint.branch || "") !== ref ||
+      String(checkpoint.base_ref || "") !== String(manifest.base_ref || "") ||
+      String(current.baseBranch || "") !== String(manifest.base_ref || "") ||
+      String(checkpoint.base_sha || "") !== String(current.baseCommit || "")) {
+    return { ok: false, status: 403, manifest_violation: true, msg: "AI 补全文件不属于当前任务创建时锁定的 allowed_paths，或任务基线检查点不匹配；已在模型调用前拒绝。" };
+  }
   const start = Math.min(selectionStart, cursor), end = Math.max(selectionEnd, cursor);
   const prefix = content.slice(Math.max(0, start - 9000), start);
   const selected = content.slice(start, end);
@@ -1299,7 +1317,7 @@ async function codeCompleteSuggestion(env, user, body = {}) {
     { role: "system", content: "你是代码编辑器的局部补全助手。根据当前文件、光标前后文和选区，生成紧接选区/光标处需要插入的最小代码片段。只输出待插入代码，不要 Markdown 代码围栏、解释、重复已有前后文或整文件。遵循文件现有语言、命名、格式和项目风格；不要引入新依赖；不要执行工具、写文件或声称已修改文件。若上下文不足，返回空字符串。" },
     { role: "user", content: "项目：" + repo + "\n文件：" + file + "\n\n光标前文（尾部）：\n" + prefix + "\n\n当前选区：\n" + selected + "\n\n光标后文：\n" + suffix }
   ];
-  const result = await codeLLM(env, messages, 25000, { user, accountId: body.provider_account_id, model: body.provider_model || body.model, taskId: body.task_id, agentId: "code-complete", fallbackAccountIds: body.fallback_account_ids });
+  const result = await codeLLM(env, messages, 25000, { user, accountId: body.provider_account_id, model: body.provider_model || body.model, taskId, agentId: "code-complete", fallbackAccountIds: body.fallback_account_ids });
   if (!result || !result.text) return { ok: false, status: 502, msg: "代码模型暂不可用，未生成补全。" };
   let suggestion = String(result.text).trim();
   const fenced = /^\x60\x60\x60[^\n]*\n([\s\S]*?)\n\x60\x60\x60$/.exec(suggestion);
