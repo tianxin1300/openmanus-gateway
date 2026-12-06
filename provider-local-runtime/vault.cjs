@@ -110,6 +110,51 @@ function validateCredential(input) {
   };
 }
 
+function validateRuntimeIdentity(value) {
+  if (value == null) return null;
+  const publicKey = value.public_key_jwk;
+  const privateKey = value.private_key_jwk;
+  if (!publicKey || !privateKey || publicKey.kty !== 'OKP' || privateKey.kty !== 'OKP' ||
+      publicKey.crv !== 'Ed25519' || privateKey.crv !== 'Ed25519' ||
+      typeof publicKey.x !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(publicKey.x) ||
+      typeof privateKey.x !== 'string' || privateKey.x !== publicKey.x ||
+      typeof privateKey.d !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(privateKey.d) ||
+      Object.prototype.hasOwnProperty.call(publicKey, 'd')) {
+    throw fail('LOCAL_RUNTIME_IDENTITY_INVALID');
+  }
+  try {
+    const key = crypto.createPrivateKey({ key: privateKey, format: 'jwk' });
+    const derived = crypto.createPublicKey(key).export({ format: 'jwk' });
+    if (derived.x !== publicKey.x) throw fail('LOCAL_RUNTIME_IDENTITY_INVALID');
+  } catch {
+    throw fail('LOCAL_RUNTIME_IDENTITY_INVALID');
+  }
+  const runtimeId = value.runtime_id == null ? null : String(value.runtime_id);
+  if (runtimeId != null && !/^[A-Za-z0-9_-]{16,128}$/.test(runtimeId)) {
+    throw fail('LOCAL_RUNTIME_IDENTITY_INVALID');
+  }
+  let gatewayUrl = null;
+  if (value.gateway_url != null) {
+    let parsed;
+    try { parsed = new URL(String(value.gateway_url)); } catch { throw fail('LOCAL_RUNTIME_GATEWAY_URL_INVALID'); }
+    const loopback = parsed.hostname === '127.0.0.1' || parsed.hostname === '::1' || parsed.hostname === 'localhost';
+    if ((parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && loopback)) ||
+        parsed.username || parsed.password || parsed.search || parsed.hash || parsed.pathname !== '/') {
+      throw fail('LOCAL_RUNTIME_GATEWAY_URL_INVALID');
+    }
+    gatewayUrl = parsed.origin;
+  }
+  if ((runtimeId == null) !== (gatewayUrl == null)) throw fail('LOCAL_RUNTIME_REGISTRATION_INCOMPLETE');
+  const deviceLabel = String(value.device_label || 'Local Runtime').trim().slice(0, 80);
+  return {
+    public_key_jwk: { kty: 'OKP', crv: 'Ed25519', x: publicKey.x },
+    private_key_jwk: { kty: 'OKP', crv: 'Ed25519', x: privateKey.x, d: privateKey.d },
+    runtime_id: runtimeId,
+    gateway_url: gatewayUrl,
+    device_label: deviceLabel
+  };
+}
+
 function publicCredential(record) {
   return {
     id: record.id,
@@ -165,6 +210,8 @@ function decryptDocument(envelope, key) {
         typeof document.credentials !== 'object' || Array.isArray(document.credentials)) {
       throw fail('LOCAL_VAULT_DOCUMENT_INVALID');
     }
+    if (!Object.hasOwn(document, 'runtime_identity')) document.runtime_identity = null;
+    document.runtime_identity = validateRuntimeIdentity(document.runtime_identity);
     return document;
   } finally {
     if (plaintext) plaintext.fill(0);
@@ -240,7 +287,7 @@ class ProviderLocalVault {
     if (raw == null) {
       this.salt = crypto.randomBytes(16);
       this.key = deriveKey(passphrase, this.salt);
-      this.document = { schema_version: FORMAT_VERSION, host_id: null, credentials: {} };
+      this.document = { schema_version: FORMAT_VERSION, host_id: null, credentials: {}, runtime_identity: null };
     } else {
       let envelope;
       try { envelope = JSON.parse(raw); } catch { throw fail('LOCAL_VAULT_ENVELOPE_INVALID'); }
@@ -270,6 +317,65 @@ class ProviderLocalVault {
     });
   }
 
+  async getOrCreateRuntimeIdentity() {
+    this.assertUnlocked();
+    if (this.document.runtime_identity) return structuredClone(this.document.runtime_identity);
+    return this.withVaultLock(async () => {
+      if (this.document.runtime_identity) return structuredClone(this.document.runtime_identity);
+      const pair = crypto.generateKeyPairSync('ed25519');
+      const identity = {
+        public_key_jwk: pair.publicKey.export({ format: 'jwk' }),
+        private_key_jwk: pair.privateKey.export({ format: 'jwk' }),
+        runtime_id: null,
+        gateway_url: null,
+        device_label: 'Local Runtime'
+      };
+      this.document.runtime_identity = validateRuntimeIdentity(identity);
+      try { await this.persist(); }
+      catch (error) { this.document.runtime_identity = null; throw error; }
+      return structuredClone(this.document.runtime_identity);
+    });
+  }
+
+  getRuntimeIdentity() {
+    this.assertUnlocked();
+    return this.document.runtime_identity ? structuredClone(this.document.runtime_identity) : null;
+  }
+
+  async saveRuntimeRegistration({ runtimeId, gatewayUrl, deviceLabel } = {}) {
+    this.assertUnlocked();
+    return this.withVaultLock(async () => {
+      if (!this.document.runtime_identity) throw fail('LOCAL_RUNTIME_IDENTITY_NOT_INITIALIZED');
+      const previous = this.document.runtime_identity;
+      this.document.runtime_identity = validateRuntimeIdentity({
+        ...previous,
+        runtime_id: runtimeId,
+        gateway_url: gatewayUrl,
+        device_label: deviceLabel || previous.device_label
+      });
+      try { await this.persist(); }
+      catch (error) { this.document.runtime_identity = previous; throw error; }
+      return {
+        runtime_id: this.document.runtime_identity.runtime_id,
+        gateway_url: this.document.runtime_identity.gateway_url,
+        device_label: this.document.runtime_identity.device_label,
+        public_key_jwk: { ...this.document.runtime_identity.public_key_jwk }
+      };
+    });
+  }
+
+  async clearRuntimeRegistration() {
+    this.assertUnlocked();
+    return this.withVaultLock(async () => {
+      if (!this.document.runtime_identity) return false;
+      const previous = this.document.runtime_identity;
+      this.document.runtime_identity = { ...previous, runtime_id: null, gateway_url: null };
+      try { await this.persist(); }
+      catch (error) { this.document.runtime_identity = previous; throw error; }
+      return true;
+    });
+  }
+
   async reload() {
     this.assertUnlocked();
     const raw = await readPrivateFile(this.filePath);
@@ -281,6 +387,8 @@ class ProviderLocalVault {
     try { envelope = JSON.parse(raw); } catch { throw fail('LOCAL_VAULT_ENVELOPE_INVALID'); }
     const next = decryptDocument(envelope, this.key);
     if (!Object.hasOwn(next, 'host_id')) next.host_id = null;
+    if (!Object.hasOwn(next, 'runtime_identity')) next.runtime_identity = null;
+    next.runtime_identity = validateRuntimeIdentity(next.runtime_identity);
     if (next.host_id != null && !/^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(next.host_id)) {
       throw fail('LOCAL_VAULT_HOST_ID_INVALID');
     }
@@ -476,6 +584,7 @@ class ProviderLocalVault {
     if (this.key) this.key.fill(0);
     if (this.salt) this.salt.fill(0);
     if (this.document) {
+      if (this.document.runtime_identity && this.document.runtime_identity.private_key_jwk) this.document.runtime_identity.private_key_jwk.d = '';
       for (const record of Object.values(this.document.credentials || {})) {
         if (record.access_token) record.access_token = '';
         if (record.refresh_token) record.refresh_token = '';
