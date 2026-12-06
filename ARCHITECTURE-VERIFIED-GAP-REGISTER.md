@@ -690,7 +690,7 @@ These results strengthen the disposition above: do not use PR ancestry as a prox
 
 A source-level test review found that the previous TSP-034 harness extracted codeWorkflowContext but omitted the real codeTaskLoad function. Its ReferenceError was caught by the same fail-closed catch and produced HTTP 503, so the test did not prove the named KV outage behavior.
 
-The test now executes the real Worker source slice containing codeWorkflowContext, codeTaskKey and codeTaskLoad, with three distinct cases:
+Main's current codeTaskLoad at worker.js (main blob SHA 98930ccf9d18c474d8570cf85fc7a44e64e7aa47) catches KV read errors and converts them to null, conflating a storage outage with a genuinely absent task. The #399 branch adds strictRead behavior and uses it from task-bound codeWorkflowContext, which returns 503 rather than downgrading authorization. The test now executes the real Worker source slice containing codeWorkflowContext, codeTaskKey and codeTaskLoad, with three distinct cases:
 - Task-record KV read throws: strictRead propagates the actual KV error and codeWorkflowContext returns 503.
 - Task record is absent: codeTaskLoad returns null and codeWorkflowContext returns 403.
 - Valid owner/repo/task/manifest/checkpoint record: context resolves successfully.
