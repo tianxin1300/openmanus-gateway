@@ -106,7 +106,7 @@ The matrix must map existing Workbench 14-item, Workbench hard-constraint, Agent
 5. Paddle Alipay one-time top-ups launch with Credits in Phase 2, require separate Paddle approval, are subject to China/CNY/location restrictions, cannot be saved, and cannot be automatically recharged. WeChat Pay remains a later regional channel.
 6. No saved payment methods or automatic recharge are in scope. Credits never pay BYOA model-provider usage. Implement immutable ledger, verified purchase events, account binding, idempotency, refunds/chargebacks, reconciliation and entitlement consumption before Credits launch.
 
-8. Continue to the payment contract + Mock Adapter only after confirming the existing billing implementation and documenting the actual gap. Then follow the payment sequence above.
+7. Continue to the payment contract + Mock Adapter only after confirming the existing billing implementation and documenting the actual gap. Then follow the payment sequence above.
 
 ### 6. Hard boundaries
 
