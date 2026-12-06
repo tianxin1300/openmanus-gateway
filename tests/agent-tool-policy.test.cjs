@@ -110,7 +110,6 @@ test('TOOL-POLICY-009: model-supplied confirmed=true cannot authorize a dangerou
   let calls=0;
   const dangerous={name:'delete_record',params:'record_id: target',danger:true,run:async(_cx,args)=>{calls++;return{ok:true,args};}};
   const execStart=worker.indexOf('async function fsAgentExec('),execEnd=worker.indexOf('\nasync function fsAgentRun(',execStart);
-  const fsWriteStart=worker.indexOf('const fsIsWrite =');
   const sandbox={FS_TOOLS:[dangerous],FS_MAX_WRITES:5,fsPendSet:async()=>{},fsPendDel:async()=>{},
     fsPendingApprovalMatches:async(cx,pending,tool)=>!!(cx.userConfirmedPending&&pending&&pending.tool===tool.name&&
       pending.actor_user_id===cx.memoryUser&&pending.chat_id===cx.chat&&pending.task_id===cx.taskId&&
@@ -155,6 +154,7 @@ test('TOOL-POLICY-010: pending approval is bound to the same user, chat, task, c
   assert.equal(await sandbox.matches(wrongUser,pending,tool),false);
   const notConfirmed={...cx,userConfirmedPending:false};
   assert.equal(await sandbox.matches(notConfirmed,pending,tool),false);
-  assert.equal(sandbox.restore({...cx,pend:{...pending}},'继续'),true);
-  assert.equal(cx.userConfirmedPending,true);
+  const continuation={...cx,pend:{...pending},userConfirmedPending:true};
+  assert.equal(sandbox.restore(continuation,'继续'),true);
+  assert.equal(continuation.userConfirmedPending,false,'generic continue is not an approval phrase');
 });
