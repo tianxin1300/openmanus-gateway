@@ -239,7 +239,7 @@ Status remains PRODUCT DIRECTION CONFIRMED / IMPLEMENTATION MAPPING AND ACCEPTAN
 ## 2026-12-06 — Handoff: three-layer P0–P7 Agent platform mapping
 
 The user's final vision is a platform, not only a multi-model chat product:
-- **Universal Agent Engine / Total Agent:** P0 foundation + P1 orchestration, backed by authorized P2 model/runtime capabilities, P3 tools, P4 workflows, P5 governance and P6 knowledge/observability.
+- **Universal Agent Engine / Total Agent (one product):** the Total Agent is the engine's single root orchestration Agent and master gate; P0–P6 provide its foundations and authorized model/runtime, tool, workflow, governance and knowledge/observability capabilities.
 - **Scenario Agents:** first-party and third-party domain packages executed as bounded P1 workloads on the same engine.
 - **P7 Agent Developer Ecosystem:** Manifest/Capability standards, interoperability, developer SDK/authoring, validation, provenance/signing, Registry/discovery, publishing, distribution and later marketplace/commercial surfaces.
 
