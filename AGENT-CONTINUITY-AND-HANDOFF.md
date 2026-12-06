@@ -250,3 +250,14 @@ Safety invariant: packages request capabilities but cannot grant themselves acce
 Commercial pricing, commission, developer verification fees, user counts and revenue forecasts remain hypotheses. Lemon Squeezy is priority-1 first-launch platform card/USD; do not assume marketplace seller onboarding or split payouts. Creator payouts need separate vendor, legal, tax, dispute and accounting acceptance. BYOA model charges remain distinct from platform subscription/package entitlements.
 
 Authoritative crosswalk: ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12 on PR #667 branch. No code implementation or acceptance is implied by these documentation updates.
+## 2026-12-07 — GitHub-to-Agent Store architecture mapping handoff
+
+The GitHub developer supply chain is now mapped into the existing P7 ecosystem in the architecture workstream:
+- PR #667 owns the detailed P7 source/build/sign/Registry/install/run/revoke lifecycle and adversarial acceptance crosswalk in ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12.8–§12.12.
+- PR #667 AI-TEAM-ROADMAP adds the short P7 cross-reference.
+- PR #1080 PRODUCT-VISION and CORE-CAPABILITY-ARCHITECTURE explain the GitHub / Universal Agent Engine / Agent Store responsibility boundary.
+- GitHub Marketplace (GitHub Apps/Actions) is explicitly distinct from 聚合体 Agent Store (portable Scenario Agent packages).
+- GitHub is the first source integration, not an exclusive publishing path; local SDK/CLI and other authorized Git providers remain in the P7 design.
+- Source repositories and build scripts are untrusted. Import must pin immutable source, never execute in the user's runtime, isolate build jobs from secrets, sign immutable artifacts, and re-check user/task authorization at install and run.
+
+**Status:** architecture mapping updated on the PR branches only. This does not complete the entire implementation-to-architecture matrix and does not claim GitHub import, isolated builder, artifact signing, Registry, Agent Store or creator payouts are implemented. No merge, production deployment, GitHub App registration, new OAuth scope, Marketplace listing or payment activation is included. PR #667 and #1080 remain Draft pending separate review and explicit merge authorization.
