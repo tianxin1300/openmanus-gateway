@@ -847,7 +847,9 @@ async function codeWorkbenchBranchCurrent(env, user, repo, options = {}) {
       return { ok: false, active: false, repo, branch: record.branch, checkpoint_failed: true, msg: "为现有临时分支补建任务检查点失败，已阻止后续写入：" + (error && error.message || "KV 写入失败") };
     }
   }
-  const taskRecord = await codeTaskLoad(env, user, repo, record.task_id).catch(() => null);
+  let taskRecord;
+  try { taskRecord = await codeTaskLoad(env, user, repo, record.task_id, { strictRead: true }); }
+  catch { return { ok: false, status: 503, active: false, repo, branch: record.branch, checkpoint_failed: true, msg: "读取持久化任务记录失败，拒绝继续 Workbench 操作。" }; }
   const checkpoint = taskRecord && taskRecord.checkpoint;
   if (!checkpoint || checkpoint.version !== 1 ||
       String(checkpoint.branch || "") !== String(record.branch || "") ||
@@ -968,8 +970,8 @@ async function codeWorkbenchBranchDiff(env, user, repo) {
   if (!current.ok || !current.active) return { ok: false, status: current.status || 409, msg: current.msg || "当前项目没有活动临时分支" };
   const taskId = codeTaskId(current.task_id);
   let taskRecord;
-  try { taskRecord = await codeTaskLoad(env, user, repo, taskId); }
-  catch { return { ok: false, status: 403, manifest_violation: true, msg: "分支差异任务范围读取失败，已拒绝读取。" }; }
+  try { taskRecord = await codeTaskLoad(env, user, repo, taskId, { strictRead: true }); }
+  catch { return { ok: false, status: 503, manifest_violation: true, msg: "分支差异任务范围读取失败，已拒绝读取。" }; }
   const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
   const scopePolicy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.diff", user, repo, ref: current.branch, taskId, taskRecord, manifest, paths: [], access: "read" });
   if (!scopePolicy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝读取分支差异：" + scopePolicy.reason };
@@ -1001,8 +1003,8 @@ async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
   const paths = [...new Set([String(body.previous_path || ""), path].filter(Boolean))];
   const taskId = codeTaskId(current.task_id);
   let taskRecord;
-  try { taskRecord = await codeTaskLoad(env, user, repo, taskId); }
-  catch { return { ok: false, status: 403, manifest_violation: true, msg: "任务范围清单读取失败，已拒绝审核操作。" }; }
+  try { taskRecord = await codeTaskLoad(env, user, repo, taskId, { strictRead: true }); }
+  catch { return { ok: false, status: 503, manifest_violation: true, msg: "任务范围清单读取失败，已拒绝审核操作。" }; }
   const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
   const checkpoint = taskRecord && taskRecord.checkpoint;
   if (!taskId || !taskRecord || !manifest || !checkpoint || Number(checkpoint.version) !== 1 ||
@@ -1059,8 +1061,8 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
   const taskId = codeTaskId(current.task_id);
   if (!taskId) return { ok: false, checkpoint_failed: true, msg: "当前临时分支缺少有效 task_id，已拒绝写入。" };
   let taskRecord;
-  try { taskRecord = await codeTaskLoad(env, user, repo, taskId); }
-  catch { return { ok: false, checkpoint_failed: true, msg: "任务范围清单读取失败，已拒绝保存。" }; }
+  try { taskRecord = await codeTaskLoad(env, user, repo, taskId, { strictRead: true }); }
+  catch { return { ok: false, status: 503, checkpoint_failed: true, msg: "任务范围清单读取失败，已拒绝保存。" }; }
   if (!taskRecord || !taskRecord.task_manifest || !codeTaskManifestAllowsPath(taskRecord.task_manifest, path)) return { ok: false, status: 403, manifest_violation: true, msg: "文件路径不在该任务创建时锁定的 allowed_paths 中，或任务缺少有效范围清单；已在 GitHub 写入前拒绝。" };
   const policy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.save_file", user, repo, ref: branch, taskId, taskRecord, paths: [path], requireCheckpointPaths: false });
   if (!policy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝保存文件：" + policy.reason };
@@ -1121,8 +1123,8 @@ async function codeWorkbenchBranchPreviewUnlocked(env, user, repo, taskIdValue) 
   if (!codeTaskMatches(current.task_id, taskIdValue)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前预览分支不匹配" };
   const taskId = codeTaskId(current.task_id);
   let taskRecord;
-  try { taskRecord = await codeTaskLoad(env, user, repo, taskId); }
-  catch { return { ok: false, status: 403, manifest_violation: true, msg: "任务范围清单读取失败，已拒绝预览。" }; }
+  try { taskRecord = await codeTaskLoad(env, user, repo, taskId, { strictRead: true }); }
+  catch { return { ok: false, status: 503, manifest_violation: true, msg: "任务范围清单读取失败，已拒绝预览。" }; }
   const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
   const checkpoint = taskRecord && taskRecord.checkpoint;
   if (!taskId || !taskRecord || !manifest || !checkpoint || Number(checkpoint.version) !== 1 ||
@@ -1435,8 +1437,8 @@ async function codeCompleteSuggestion(env, user, body = {}) {
   if (!current || !current.ok || !current.active || current.branch !== ref) return { ok: false, status: 409, msg: "当前临时分支不属于本用户的活动任务，已拒绝补全。" };
   const taskId = codeTaskId(current.task_id);
   let taskRecord;
-  try { taskRecord = await codeTaskLoad(env, user, repo, taskId); }
-  catch { return { ok: false, status: 403, manifest_violation: true, msg: "补全任务范围读取失败，已拒绝调用模型。" }; }
+  try { taskRecord = await codeTaskLoad(env, user, repo, taskId, { strictRead: true }); }
+  catch { return { ok: false, status: 503, manifest_violation: true, msg: "补全任务范围读取失败，已拒绝调用模型。" }; }
   const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
   const policy = codeWorkbenchPolicyEvaluate({ operation: "workbench.code.complete", user, repo, ref, taskId, taskRecord, manifest, paths: [file], access: "read", requireCheckpointPaths: false });
   if (!policy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝代码补全：" + policy.reason };
