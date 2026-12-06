@@ -184,7 +184,7 @@ The user's confirmation clarifies that the universal Agent orchestration engine,
 
 Preserve the original priority boundaries:
 - P0: complete existing AgentOS/Gateway/Runtime/Workbench and foundational commitments.
-- P1: AI Team Orchestrator — Total Agent plans, delegates, coordinates, reviews, recovers and delivers specialist Agent work. Scenario-specific Agent teams are workloads on this same orchestrator.
+- P1: Total Agent orchestration — the single Total Agent plans, delegates, coordinates, reviews, recovers and delivers specialist Agent work. Scenario Agents are bounded workloads on this same orchestrator.
 - P2: Model & Runtime Gateway.
 - P3: Tool Hub.
 - P4: Workflow Engine.
