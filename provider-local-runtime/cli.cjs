@@ -181,7 +181,7 @@ async function pairLocalRuntime({ vault, gateway, pairingCode, deviceLabel = 'Lo
   for (const metadata of vault.list()) {
     if (metadata.provider !== 'openai' || metadata.auth_mode !== 'openai_chatgpt_siwc' ||
         !SIWC_PLAN_SCOPES.every(scope => (metadata.scopes || []).includes(scope))) continue;
-    const credential = vault.get(metadata.id);
+    const credential = vault.get(metadata.id, { allowExpired: true });
     if (!credential || typeof credential.subject !== 'string' || !credential.subject) {
       throw cliFail('CLI_LOCAL_ACCOUNT_IDENTITY_INVALID');
     }
@@ -271,7 +271,10 @@ async function runRuntimeService({
         redirect: 'error',
         ...(signal ? { signal } : {})
       });
-    } catch { throw cliFail('LOCAL_RUNTIME_GATEWAY_NETWORK'); }
+    } catch {
+      if (signal && signal.aborted) throw cliFail('CLI_CANCELLED');
+      throw cliFail('LOCAL_RUNTIME_GATEWAY_NETWORK');
+    }
     return parseGatewayResponse(response);
   };
   const sendPendingAck = async () => {
@@ -467,9 +470,16 @@ async function runCli(options = {}) {
 }
 
 if (require.main === module) {
-  runCli().then(code => { process.exitCode = code; }).catch(error => {
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  runCli({ signal: controller.signal }).then(code => { process.exitCode = code; }).catch(error => {
     process.stderr.write('ERROR ' + safeError(error) + '\n');
     process.exitCode = 1;
+  }).finally(() => {
+    process.off('SIGINT', stop);
+    process.off('SIGTERM', stop);
   });
 }
 
