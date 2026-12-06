@@ -146,12 +146,33 @@ function validateRuntimeIdentity(value) {
   }
   if ((runtimeId == null) !== (gatewayUrl == null)) throw fail('LOCAL_RUNTIME_REGISTRATION_INCOMPLETE');
   const deviceLabel = String(value.device_label || 'Local Runtime').trim().slice(0, 80);
+  let pendingAck = null;
+  if (value.pending_ack != null) {
+    const body = value.pending_ack.body;
+    if (!runtimeId || !body || body.runtime_id !== runtimeId ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(body.task_id || '')) ||
+        typeof body.lease_token !== 'string' || body.lease_token.length < 20 || body.lease_token.length > 128 ||
+        typeof body.account_id !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(body.account_id) ||
+        !['completed', 'failed', 'rejected'].includes(body.outcome)) {
+      throw fail('LOCAL_RUNTIME_PENDING_ACK_INVALID');
+    }
+    if (body.outcome === 'completed' && (!body.result || typeof body.result.text !== 'string' || body.result.text.length > 200000)) {
+      throw fail('LOCAL_RUNTIME_PENDING_ACK_INVALID');
+    }
+    if (body.outcome !== 'completed' && !/^[A-Z0-9_]{1,96}$/.test(String(body.error_code || ''))) {
+      throw fail('LOCAL_RUNTIME_PENDING_ACK_INVALID');
+    }
+    const createdAt = Date.parse(value.pending_ack.created_at);
+    if (!Number.isFinite(createdAt)) throw fail('LOCAL_RUNTIME_PENDING_ACK_INVALID');
+    pendingAck = { body: structuredClone(body), created_at: new Date(createdAt).toISOString() };
+  }
   return {
     public_key_jwk: { kty: 'OKP', crv: 'Ed25519', x: publicKey.x },
     private_key_jwk: { kty: 'OKP', crv: 'Ed25519', x: privateKey.x, d: privateKey.d },
     runtime_id: runtimeId,
     gateway_url: gatewayUrl,
-    device_label: deviceLabel
+    device_label: deviceLabel,
+    pending_ack: pendingAck
   };
 }
 
@@ -364,10 +385,48 @@ class ProviderLocalVault {
     });
   }
 
+  getPendingRuntimeAck() {
+    this.assertUnlocked();
+    const pending = this.document.runtime_identity && this.document.runtime_identity.pending_ack;
+    return pending ? structuredClone(pending.body) : null;
+  }
+
+  async savePendingRuntimeAck(body) {
+    this.assertUnlocked();
+    return this.withVaultLock(async () => {
+      const identity = this.document.runtime_identity;
+      if (!identity || !identity.runtime_id) throw fail('LOCAL_RUNTIME_NOT_PAIRED');
+      const previous = identity.pending_ack;
+      identity.pending_ack = { body: structuredClone(body), created_at: new Date().toISOString() };
+      this.document.runtime_identity = validateRuntimeIdentity(identity);
+      try { await this.persist(); }
+      catch (error) {
+        this.document.runtime_identity.pending_ack = previous;
+        throw error;
+      }
+      return true;
+    });
+  }
+
+  async clearPendingRuntimeAck(taskId) {
+    this.assertUnlocked();
+    return this.withVaultLock(async () => {
+      const identity = this.document.runtime_identity;
+      if (!identity || !identity.pending_ack) return false;
+      if (identity.pending_ack.body.task_id !== taskId) throw fail('LOCAL_RUNTIME_PENDING_ACK_MISMATCH');
+      const previous = identity.pending_ack;
+      identity.pending_ack = null;
+      try { await this.persist(); }
+      catch (error) { identity.pending_ack = previous; throw error; }
+      return true;
+    });
+  }
+
   async clearRuntimeRegistration() {
     this.assertUnlocked();
     return this.withVaultLock(async () => {
       if (!this.document.runtime_identity) return false;
+      if (this.document.runtime_identity.pending_ack) throw fail('LOCAL_RUNTIME_PENDING_ACK_EXISTS');
       const previous = this.document.runtime_identity;
       this.document.runtime_identity = { ...previous, runtime_id: null, gateway_url: null };
       try { await this.persist(); }
