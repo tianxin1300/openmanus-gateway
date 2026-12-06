@@ -1114,7 +1114,8 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   const guard = codePushGuard(env, user, repo, "frontend/index.html"); if (guard) return { ok: false, msg: guard };
   const key = codeWorkbenchBranchKey(user, repo), record = await env.KV.get(key, "json").catch(() => null);
   if (!record || !record.branch || (body.branch && body.branch !== record.branch)) return { ok: false, msg: "当前项目没有匹配的临时分支" };
-  if (!codeTaskMatches(record.task_id, body.task_id)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝合并。" };
+  const taskId = codeTaskId(record.task_id);
+  if (!taskId || !codeTaskMatches(record.task_id, body.task_id)) return { ok: false, conflict: true, status: 409, manifest_violation: true, msg: "当前临时分支缺少有效 task_id 或请求 task_id 不匹配，已拒绝合并。" };
   if (String(record.status || "").startsWith("discard_")) return { ok: false, discard_recovery: true, msg: "临时分支已删除，当前仅允许重试丢弃清理，不能保存或合并" };
   if (["merged_cleanup_failed", "merged_history_failed", "merged_record_cleanup_failed"].includes(record.status)) {
     if (record.status === "merged_history_failed" && record.history_row) {
@@ -1157,7 +1158,6 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
         ? "该临时分支的任务检查点未能持久化，只允许清理，不允许合并。"
         : "临时分支状态不是 active，已默认拒绝合并；请先核对任务状态或清理分支。" };
   }
-  const taskId = codeTaskId(record.task_id);
   let taskRecord = null;
   if (taskId) {
     try { taskRecord = await codeTaskLoad(env, user, repo, taskId); }
