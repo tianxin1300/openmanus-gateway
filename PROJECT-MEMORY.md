@@ -563,3 +563,10 @@ Sources: https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/s
 ## 2026-12-06 — 最终架构与审计映射权威入口
 
 聚合体 P0–P7 最终架构、历史成果复用位置、集成缺口、AG-01～AG-10 逐项映射、ProviderAccount/Local Runtime 相关 PR 的依赖关系及验收标准，统一以 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md) 为跨账本索引。新任务必须先定位其 P 阶段、AG 审计项、前置依赖、代码入口和既有验收证据，再实施真实缺口。该台账是映射，不是实现完成声明；任何状态以精确 SHA、代码、测试和真实运行证据为准。
+
+
+## 2026-12-06 — Local Runtime partial execution status (supersedes prior no-bridge note)
+
+PR #978 now has a partial local execution path: encrypted Ed25519 runtime identity and pending acknowledgement in vault; CLI `pair` with explicit `--account` selection; CLI `serve` with signed claim/ack and SIWC model execution; idempotent DO acknowledgements; lease/consent expiry and revocation cancellation events. Exact code/test SHA `6c5ef57d967d41edebaa3ee3f214a1345865f746`, Run #47588693227: L1 254/254, L2 723/723, L3 PASS, L4 ENVIRONMENT_BLOCKED (prepared Wrangler/Playwright cache absent; no install attempted; secret-canary scan passed), installation freeze SUCCESS.
+
+Remaining: Workbench pairing UI; AgentOS/Model Gateway dispatch; UEAP task/project/correlation/agent-run binding; server-authoritative approvalRef/fingerprint; unified Audit Core/Evidence Ledger; lease heartbeat; process supervision/install/recovery; Google user ADC/Vertex; real Worker Preview/account/device acceptance. PR #978 remains Draft and no main merge/deploy.
