@@ -174,8 +174,18 @@ test('LRTB-005: cancellation, lease expiry and runtime revocation fail closed', 
   assert.equal((await call(runtime, '/tasks/cancel', { owner: 'other-user', task_id: taskId })).status, 404);
   assert.equal((await call(runtime, '/tasks/cancel', { owner, task_id: taskId })).status, 200);
   assert.equal((await call(runtime, '/tasks/claim', { runtime_id: runtimeId })).body.task, null);
+  const revokeQueued = await call(runtime, '/tasks/enqueue', taskEnvelope());
+  const revokeTaskId = revokeQueued.body.task.task_id;
   assert.equal((await call(runtime, '/runtime/revoke', { owner })).status, 200);
   assert.equal((await call(runtime, '/tasks/claim', { runtime_id: runtimeId })).status, 403);
+  const revokedTask = await call(runtime, '/tasks/status', { owner, task_id: revokeTaskId });
+  assert.equal(revokedTask.body.task.status, 'cancelled');
+  const events = await call(runtime, '/events/list', { owner });
+  assert.ok(events.body.events.some(event =>
+    event.type === 'local_runtime.task_cancelled' &&
+    event.task_id === revokeTaskId &&
+    event.code === 'LOCAL_RUNTIME_REVOKED'
+  ));
 });
 
 test('LRTB-006: signed runtime routes bind method, path, body, timestamp and one-time nonce', async t => {
