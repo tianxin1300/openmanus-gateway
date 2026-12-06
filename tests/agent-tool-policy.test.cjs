@@ -42,8 +42,8 @@ test('TOOL-POLICY-003: undeclared top-level arguments are rejected', () => {
 test('TOOL-POLICY-004: the policy gate runs before confirmation, ownership checks and tool side effects', () => {
   const execAt = worker.indexOf('async function fsAgentExec(');
   const gateAt = worker.indexOf('const policy = fsToolPolicyCheck(tool, args);', execAt);
-  const dangerAt = worker.indexOf('const danger =', execAt);
-  const runAt = worker.indexOf('return await tool.run(cx, args)', execAt);
+  const dangerAt = worker.indexOf('const dangerous =', execAt);
+  const runAt = worker.indexOf('return await tool.run(cx,args)', execAt);
   assert.ok(execAt >= 0 && gateAt > execAt && dangerAt > gateAt && runAt > dangerAt);
 });
 
@@ -135,7 +135,7 @@ test('TOOL-POLICY-009: model-supplied confirmed=true cannot authorize a dangerou
 test('TOOL-POLICY-010: pending approval is bound to the same user, chat, task, correlation and Agent-run', async () => {
   const start=worker.indexOf('function fsExplicitApprovalText('),end=worker.indexOf('function fsToolPolicyCheck(',start);
   assert.ok(start>=0&&end>start);
-  const sandbox={FS_PEND_TTL:300000,Date,String,Set,fsToolArgsFingerprint:async()=> 'fp'};
+  const sandbox={FS_PEND_TTL:300000,Date,String,Set,TextEncoder,crypto:require('node:crypto').webcrypto};
   vm.runInNewContext(worker.slice(start,end)+'\nglobalThis.restore=fsPendingApprovalRestore;globalThis.matches=fsPendingApprovalMatches;',sandbox);
   const pending={tool:'delete_record',args:{record_id:'x'},at:Date.now(),actor_user_id:'user-1',chat_id:'chat-1',
     task_id:'task-1',correlation_id:'a'.repeat(32),agent_run_id:'b'.repeat(32),agent_id:'web_chat_agent',
