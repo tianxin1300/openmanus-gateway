@@ -403,3 +403,8 @@ A full read of Z.ai's official Terms (last updated 2026-04-14) shows an addition
 **Disposition:** keep Z.ai disabled until explicit written authorization covers the hosted third-party Gateway, each end user's own API key/account, and AgentOS planning, tool selection, orchestration and review. No Z.ai provider code, UI or model route is enabled.
 
 Source: https://chat.z.ai/legal-agreement/terms-of-service (Terms last updated 2026-04-14; Additional API Terms §1(a), §1(f)(iv), §1(f)(x), §1(f)(xii)).
+
+
+## 2026-12-06 — 架构节点与审计十项的统一核销索引
+
+本文件定义八大能力模块和 P0–P7 依赖路线；跨模块历史成果、真实缺口、AG-01～AG-10 映射、Provider/Local Runtime PR 定位及最低验收标准统一见 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md)。该台账不改变本文件的产品主线和阶段优先级，也不把审计项合并为架构阶段。安全/身份/任务/审计是 P0 前置契约并横切所有阶段；P2 Provider Gateway 与用户控制 Runtime 必须建立在可信账户和授权基础上，P1 跨品牌协作只能消费已授权的模型/Agent/Runtime。
