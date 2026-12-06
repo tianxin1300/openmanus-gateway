@@ -435,7 +435,7 @@ This section extends the existing P0–P7 / AG-01–AG-10 map to the product-own
 
 - The billing CI planner now routes source/docs changes to L1 contract tests and L2 service integration tests, with regression coverage proving the service suite is not accidentally folded into L1.
 - PR #1095 exact head `2ab2b66e9762e52ae75ff8fe9390efa85382055c`, Run `47670243159`: L1 PASS (24 tests), L2 PASS (32 tests), L3 PASS (GitHub lifecycle and Workbench merge/CAS E2E), L4 SKIPPED by impact plan.
-- The billing service slice is locally/mock verified only. No durable production persistence, Paddle/Coinbase Commerce adapter, regional payment adapter, store billing, Worker route, or live payment is accepted.
+- The billing service slice is locally/mock verified only. No durable production persistence, Paddle/Coinbase Payments adapter, regional payment adapter, store billing, Worker route, or live payment is accepted.
 
 
 ### 11.5 Payment-provider and Credits rollout alignment (2026-12-07)
@@ -443,7 +443,7 @@ This section extends the existing P0–P7 / AG-01–AG-10 map to the product-own
 This register is an implementation crosswalk, not the authority for payment decisions. The current provider sequence and Credits scope are owned by [GLOBAL-PRODUCT-ARCHITECTURE.md §4](./GLOBAL-PRODUCT-ARCHITECTURE.md).
 
 - **First launch — Paddle:** card + Alipay manual top-ups into the unified USD-denominated Credits account and immutable ledger. This is not a subscription-only launch.
-- **Crypto phase target — approximately 2–3 weeks later, conditional:** USDT/USDC top-ups through a provider-neutral adapter. Coinbase Commerce has been sunset (Commerce portal closed 2026-03-31); Coinbase Business is only a candidate successor, currently limited to US/Singapore applicants per Coinbase's transition notice. Do not claim a Coinbase crypto launch until a viable provider and jurisdiction are accepted.
+- **Crypto phase target — approximately 2–3 weeks later, conditional:** USDT/USDC top-ups through a provider-neutral adapter. Coinbase Payments has been sunset (Commerce portal closed 2026-03-31); Coinbase Business is only a candidate successor, currently limited to US/Singapore applicants per Coinbase's transition notice. Do not claim a Coinbase crypto launch until a viable provider and jurisdiction are accepted.
 - **Later — WeChat Pay:** regional channel; not in the first launch.
 - **Automatic recharge:** deferred until the Credits ledger and provider lifecycle are live and accepted. Alipay cannot be saved for future use and must not be assumed eligible for automatic recharge.
 - **Credits:** initial illustrative USD conversion $10 = 1,000 Credits; eligible platform spend includes Pro, plugins and templates. Credits do not pay BYOA model-provider usage. Alipay transactions are CNY and location-restricted; record actual paid currency and a traceable FX conversion before issuing USD-denominated Credits.
