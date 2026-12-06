@@ -452,8 +452,12 @@ async function codeLLM(env, msgs, budgetMs, providerContext) {
   if (!providerContext || !providerContext.user || !providerContext.accountId || !providerContext.model) {
     return { text: "", tried: ["PROVIDER_ACCOUNT_CONTEXT_REQUIRED: legacy environment-key routing is disabled"] };
   }
+  providerContext.correlationId = providerContext.correlationId || crypto.randomUUID().replace(/-/g, "");
+  providerContext.agentRunId = providerContext.agentRunId || crypto.randomUUID().replace(/-/g, "");
   const result = await providerAccountChat(env, providerContext.user, providerContext.accountId, {
     task_id: providerContext.taskId || ("code-" + crypto.randomUUID().replace(/-/g, "")),
+    correlation_id: providerContext.correlationId,
+    agent_run_id: providerContext.agentRunId,
     agent_id: providerContext.agentId || "code-assistant",
     model: providerContext.model,
     messages: msgs,
@@ -4359,9 +4363,9 @@ function providerCost(env,model,usage){
   const a=Number(usage.prompt_tokens??usage.input_tokens??0),b=Number(usage.completion_tokens??usage.output_tokens??0);
   return{cost_usd:Number(((a*p.input+b*p.output)/1e6).toFixed(8)),pricing_status:"configured"};
 }
-async function providerAccountPrompt(env,user,id,model,messages,taskId,agentId,fallbackIds){
+async function providerAccountPrompt(env,user,id,model,messages,taskId,agentId,fallbackIds,executionContext={}){
   if(!user||!id||!model)return "";
-  const result=await providerAccountChat(env,user,id,{task_id:taskId||("chat-"+crypto.randomUUID().replace(/-/g,"")),agent_id:agentId||"agent",model,messages,max_output_tokens:1400,allow_fallback:Array.isArray(fallbackIds)&&fallbackIds.length>0,fallback_account_ids:fallbackIds||[]});
+  const result=await providerAccountChat(env,user,id,{task_id:taskId||("chat-"+crypto.randomUUID().replace(/-/g,"")),correlation_id:executionContext.correlationId||crypto.randomUUID().replace(/-/g,""),agent_run_id:executionContext.agentRunId||crypto.randomUUID().replace(/-/g,""),agent_id:agentId||"agent",model,messages,max_output_tokens:1400,allow_fallback:Array.isArray(fallbackIds)&&fallbackIds.length>0,fallback_account_ids:fallbackIds||[]});
   return result.ok?result.text:"";
 }
 async function providerAccountChat(env,user,id,input){
@@ -5312,8 +5316,11 @@ async function rivaTranslate(env, text, to = "zh", providerContext) {
   if (cur) chunks.push(cur);
   const out = [];
   for (const ch of chunks.slice(0, 4)) {
-    const result = await providerAccountChat(env, providerContext.user, providerContext.accountId, {
+    providerContext.correlationId = providerContext.correlationId || crypto.randomUUID().replace(/-/g, "");
+  const result = await providerAccountChat(env, providerContext.user, providerContext.accountId, {
       task_id: (providerContext.taskId || ("riva-translate-" + crypto.randomUUID().replace(/-/g, ""))) + "-" + out.length,
+      correlation_id: providerContext.correlationId,
+      agent_run_id: crypto.randomUUID().replace(/-/g, ""),
       agent_id: "riva-translation-adapter",
       model: providerContext.model,
       messages: [{ role: "user", content: "Translate the following text into " + lang + ". Keep the original paragraphs, lists and line breaks. Output only the translation.\n\n" + ch }],
@@ -8904,8 +8911,12 @@ async function fsLLMMsgs(env, msgs, info, total, accept, providerContext) {
     info.tried.push("PROVIDER_ACCOUNT_CONTEXT_REQUIRED: Feishu/service model calls cannot use environment-level keys");
     return "";
   }
+  providerContext.correlationId = providerContext.correlationId || crypto.randomUUID().replace(/-/g, "");
+  providerContext.agentRunId = providerContext.agentRunId || crypto.randomUUID().replace(/-/g, "");
   const result = await providerAccountChat(env, providerContext.user, providerContext.accountId, {
     task_id: providerContext.taskId || ("feishu-" + crypto.randomUUID().replace(/-/g, "")),
+    correlation_id: providerContext.correlationId,
+    agent_run_id: providerContext.agentRunId,
     agent_id: providerContext.agentId || "feishu-agent",
     model: providerContext.model,
     messages: Array.isArray(msgs) ? msgs : [],
@@ -10241,6 +10252,8 @@ function fsAgentHistoryMessages(history, currentText) {
 async function runWorkChat(o) {
   const env = o.env, cx = o.cx, text = String(o.text == null ? (cx.userText || "") : o.text).trim();
   cx.userText = text;
+  cx.correlationId = cx.correlationId || crypto.randomUUID().replace(/-/g, "");
+  cx.agentRunId = cx.agentRunId || crypto.randomUUID().replace(/-/g, "");
   cx.T = cx.T || fsTables(env);
   const cognitive = await agentContextBuild(env, {
     user: cx.memoryUser, repo: cx.repo, history: o.history, currentText: text,
@@ -10252,9 +10265,9 @@ async function runWorkChat(o) {
   let reply = "", direct = false, decided = false, awaiting = false, taskDone = false, taskNote = "", taskIntent = null, modelFail = "", bad = 0;
   for (let step = 0; step < FS_AGENT_MAX_STEPS; step++) {
     const left = cx.deadline - Date.now(); if (left < 3500) { modelFail = modelFail || "时间用完了"; break; }
-    const info = {}; let raw = cx.providerAccountId ? await providerAccountPrompt(env, cx.memoryUser, cx.providerAccountId, cx.providerModel, msgs, cx.taskId || cx.chat, "web_chat_agent", cx.providerFallbackAccountIds) : await fsLLMMsgs(env, msgs, info, Math.min(18000, left - 5000), (x) => !!fsAgentParse(x));
+    const info = {}; let raw = cx.providerAccountId ? await providerAccountPrompt(env, cx.memoryUser, cx.providerAccountId, cx.providerModel, msgs, cx.taskId || cx.chat, "web_chat_agent", cx.providerFallbackAccountIds, { correlationId: cx.correlationId, agentRunId: cx.agentRunId }) : await fsLLMMsgs(env, msgs, info, Math.min(18000, left - 5000), (x) => !!fsAgentParse(x));
     if (!raw && !cx.steps.length && cx.deadline - Date.now() > 4000) {      // v99z：全体模型都没回出有效 JSON → 用最小 system（时间 + 工具表，不带长静态提示词）再试一次：大提示词压垮小模型、全员空回复时的兑底
-      const info2 = {}, fallbackMsgs = [{ role: "system", content: fsAgentSystem(cx) + cognitive.systemPrompt }, ...cognitive.history, { role: "user", content: text }], raw2 = cx.providerAccountId ? await providerAccountPrompt(env, cx.memoryUser, cx.providerAccountId, cx.providerModel, fallbackMsgs, cx.taskId || cx.chat, "web_chat_agent", cx.providerFallbackAccountIds) : await fsLLMMsgs(env, fallbackMsgs, info2, Math.min(9000, cx.deadline - Date.now() - 1500), (x) => !!fsAgentParse(x));
+      const info2 = {}, fallbackMsgs = [{ role: "system", content: fsAgentSystem(cx) + cognitive.systemPrompt }, ...cognitive.history, { role: "user", content: text }], raw2 = cx.providerAccountId ? await providerAccountPrompt(env, cx.memoryUser, cx.providerAccountId, cx.providerModel, fallbackMsgs, cx.taskId || cx.chat, "web_chat_agent", cx.providerFallbackAccountIds, { correlationId: cx.correlationId, agentRunId: cx.agentRunId }) : await fsLLMMsgs(env, fallbackMsgs, info2, Math.min(9000, cx.deadline - Date.now() - 1500), (x) => !!fsAgentParse(x));
       if (raw2) { raw = raw2; info.tried = info2.tried; info.from = info2.from; }
     }
     if (!raw) { modelFail = "模型没接上（" + (info.tried || []).join("；") + "）"; console.error("[llm] agent 全部模型没接上：" + modelFail); break; }
@@ -10428,7 +10441,7 @@ async function feishuAgentPlan(request, env, ctx, url) {      // /api/feishu/age
   const binding = await providerServiceBindingLoad(env, auth.user, "feishu_agent");
   if (!binding.ok) return json({ ok: false, code: binding.code || "PROVIDER_ACCOUNT_BINDING_REQUIRED" }, 403);
   const t0 = Date.now(), cx = { request, ctx, env, T: fsTables(env), providerAccountId: binding.provider_account_id, providerModel: binding.provider_model, providerFallbackAccountIds: binding.fallback_account_ids, memoryUser: auth.user, taskId: "feishu-plan-" + crypto.randomUUID().replace(/-/g, ""), pend: null, last: null, userText: text, openId: "plan-test", chat: "", tag: "", msg: {}, deadline: t0 + 55000, materials: [], links: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
-  const providerContext = { user: auth.user, accountId: binding.provider_account_id, model: binding.provider_model, taskId: cx.taskId, agentId: "feishu-agent-plan", fallbackAccountIds: binding.fallback_account_ids };
+  const providerContext = { user: auth.user, accountId: binding.provider_account_id, model: binding.provider_model, taskId: cx.taskId, correlationId: crypto.randomUUID().replace(/-/g, ""), agentRunId: crypto.randomUUID().replace(/-/g, ""), agentId: "feishu-agent-plan", fallbackAccountIds: binding.fallback_account_ids };
   const msgs = [{ role: "system", content: WORK_SYSTEM_PROMPT + workRuntime() + "\n\n" + fsAgentSystem(cx) }, { role: "user", content: text }], trace = []; let final = null, stopped = "";
   for (let step = 0; step < FS_AGENT_MAX_STEPS; step++) {
     const info = {}, tt = Date.now(), raw = await fsLLMMsgs(env, msgs, info, 25000, (x) => !!fsAgentParse(x), providerContext);
@@ -11925,12 +11938,13 @@ async function handle(request, env, ctx) {
       if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code, msg: "翻译模型调用必须绑定当前登录用户已验证的 ProviderAccount；未调用环境级共享密钥。" }, routeAuth.status);
       const providerModel = String(b.provider_model || b.model || "").trim();
       if (!providerModel) return json({ ok: false, code: "PROVIDER_MODEL_REQUIRED" }, 400);
-      const providerContext = { user: routeAuth.user, accountId: routeAuth.accountId, model: providerModel, taskId: b.task_id, agentId: "translation", fallbackAccountIds: Array.isArray(b.fallback_account_ids) ? b.fallback_account_ids.slice(0, 3) : [] };
+      const providerContext = { user: routeAuth.user, accountId: routeAuth.accountId, model: providerModel, taskId: b.task_id, correlationId: crypto.randomUUID().replace(/-/g, ""), agentId: "translation", fallbackAccountIds: Array.isArray(b.fallback_account_ids) ? b.fallback_account_ids.slice(0, 3) : [] };
       try {
         const mt = await mtTranslate(env, text, to, false, providerContext); let out = mt.text, via = mt.via; const tried = mt.errs.slice();
         if (!out) {
           const fallbackCall = await providerAccountChat(env, routeAuth.user, routeAuth.accountId, {
             task_id: String(b.task_id || ("translate-" + crypto.randomUUID().replace(/-/g, ""))) + "-fallback",
+            correlation_id: providerContext.correlationId, agent_run_id: crypto.randomUUID().replace(/-/g, ""),
             agent_id: "translation-fallback", model: providerModel,
             messages: [{ role: "system", content: "你是翻译。把用户给的文字翻成" + (to === "en" ? "英文" : "简体中文") + "，保留段落、列表和换行，只输出译文，不要解释。" }, { role: "user", content: text }],
             max_output_tokens: 4096, timeout_ms: 30000,
@@ -11946,6 +11960,7 @@ async function handle(request, env, ctx) {
           try {
             const summaryCall = await providerAccountChat(env, routeAuth.user, routeAuth.accountId, {
               task_id: String(b.task_id || ("translate-" + crypto.randomUUID().replace(/-/g, ""))) + "-summary",
+              correlation_id: providerContext.correlationId, agent_run_id: crypto.randomUUID().replace(/-/g, ""),
               agent_id: "translation-summary", model: providerModel,
               messages: [{ role: "system", content: "你是总结助手。用简体中文总结用户给的文章：第一行写“结论：”加一句话结论；然后列 5 条要点，每条一行，以“1. ”到“5. ”开头。不要多余解释，不要重复原文。" }, { role: "user", content: zhText }],
               max_output_tokens: 1600, timeout_ms: 30000,
