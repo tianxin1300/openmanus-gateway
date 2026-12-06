@@ -519,3 +519,72 @@ A first-party scenario package (including a future healthcare-information compan
 ### 12.7 Evidence and status discipline
 
 This is architecture-to-code mapping, not implementation evidence. The current crosswalk must continue to point to real source files, exact PR/head SHAs, tests and runtime evidence. Keep existing P0–P7, AG-01–AG-10, GPA-01–GPA-10, AgentOS UCK, UEAP, Workbench and Audit Core denominators unchanged. Do not create a parallel completion ledger. P7 is not accepted merely because a Manifest draft, Registry endpoint or catalogue UI exists.
+### 12.8 GitHub as an upstream Agent development and supply-chain source
+
+GitHub is the preferred initial source-control integration for developer workflows, not the owner of Agent runtime authority and not the only permitted publisher source. The platform boundary is:
+
+- **GitHub:** source repositories, developer collaboration, Issues/PR review, Actions-based CI evidence, tags/releases and source provenance.
+- **聚合体 Universal Agent Engine:** runtime identity, user authorization, Agent selection/orchestration, model and tool access, task execution, isolation, audit, recovery and delivery.
+- **聚合体 P7 Agent Registry / Store:** validated immutable Agent package releases, compatibility and trust metadata, discovery, installation, version lifecycle, revocation and (only after separate acceptance) package commerce.
+
+This is a strategic integration boundary, not a claim of GitHub partnership, endorsement, Marketplace approval or an already implemented GitHub importer.
+
+A GitHub repository or release is **untrusted source input**. Importing it must never execute repository code directly in the user's runtime or grant the package its requested capabilities. The intended supply-chain path is:
+
+1. Link/import a repository or a pinned release/commit through an explicitly authorized GitHub connection; record repository identity, owner, source URL, commit SHA/tag and import actor.
+2. Resolve a versioned Agent Manifest and package descriptor from a declared path; reject ambiguous, missing or unsupported manifests.
+3. Build in an isolated, ephemeral, least-privilege environment with no ambient user secrets, no production credentials and no unrestricted network. Treat build scripts, dependencies, generated files and test output as untrusted.
+4. Validate schema and compatibility; inspect dependency lock/provenance, licenses, dependency risks, requested capabilities, permissions, data classes, network destinations, side effects and declared runtime requirements.
+5. Run deterministic tests, package evaluation and security checks. Record toolchain, inputs, logs, test results and source-to-artifact mapping as evidence.
+6. Produce an immutable artifact digest and signed release statement binding publisher identity, source repository, exact commit, manifest digest, dependency/build provenance, evaluation evidence and artifact digest. A mutable branch name or Git tag alone is not an immutable release identity.
+7. Publish the verified artifact and metadata to the P7 Registry. Installation pins an artifact digest/version and independently requests user grants; it never trusts the repository's own claims as authorization.
+8. At run time, P0/P5 re-check the installing user's identity, owned ProviderAccount/AuthGrant or API-key grant, task/project/resource scope, policy and approvals. Developer packages never receive provider credentials; the runtime receives only narrowly scoped capabilities.
+9. Updates are new immutable releases with a permission diff and revalidation. Revocation, publisher compromise, vulnerable dependencies, takedown and rollback must stop new installs and prevent revoked artifacts/grants from continuing to run.
+
+The pipeline must preserve provenance from source commit to artifact, install, execution and audit evidence. A successful GitHub Actions run is supporting evidence, not a platform trust decision; the platform must verify evidence origin and bind it to the exact source and artifact digest.
+
+### 12.9 GitHub Marketplace is not the Agent Store
+
+These are separate distribution surfaces with different products and trust boundaries:
+
+| Surface | What is distributed | Primary execution / billing boundary |
+|---|---|---|
+| GitHub Marketplace | GitHub Apps, Actions and extensions to GitHub workflows | GitHub's marketplace listing, installation and billing rules |
+| 聚合体 Agent Store | Portable Scenario Agent packages and Agent capabilities that run through the 聚合体 engine | 聚合体 Registry, user grants, P0–P6 runtime governance and its Billing & Entitlements contracts |
+
+A GitHub App that connects repositories to 聚合体 may later be listed in GitHub Marketplace, subject to GitHub's current eligibility, publisher verification, organization and billing requirements. That does not make the Agent packages themselves GitHub Marketplace Apps, and a listing is not evidence that an Agent is safe or compatible. Conversely, an Agent Store package need not be a GitHub App and must support other authorized source/publishing paths over time (for example local SDK/CLI publishing and other Git providers).
+
+Do not imply an official GitHub partnership, preferential API access, automatic Marketplace eligibility or a revenue arrangement. GitHub is an initial developer source integration, not a platform dependency or exclusive gatekeeper.
+
+### 12.10 P7 GitHub-source acceptance gates
+
+The GitHub integration is a P7 capability and must be evaluated against the existing P0/P5/P6 controls; it does not create a new acceptance denominator. Its gate sequence is:
+
+- **Source-link gate:** OAuth/app installation scope is minimal; repository access is user-authorized; unlink/revocation is effective; cross-user and private-repository access is denied.
+- **Import gate:** exact commit/release pinning, manifest discovery, malformed/hostile repository rejection, oversized archive and path traversal defenses, submodule/LFS handling policy, and no execution during import.
+- **Build-isolation gate:** ephemeral sandbox, resource/time limits, no ambient credentials, controlled egress, dependency pinning, reproducibility/provenance and cleanup after success/failure/cancellation.
+- **Validation gate:** schema compatibility, dependency/license/security checks, capability-to-permission comparison, evaluation evidence and explicit risk classification.
+- **Artifact-trust gate:** immutable digest, publisher identity, signing-key lifecycle, signature verification, source-to-artifact attestation, tamper rejection and key revocation.
+- **Install/run gate:** explicit consent, least-privilege grant, per-task reauthorization, tenant/project/task binding, secret non-disclosure, side-effect approvals, isolation, audit and resource budgets.
+- **Lifecycle gate:** version pinning, upgrade permission diff, rollback, uninstall, grant revocation, publisher suspension, package takedown and evidence retention.
+- **Portability gate:** at least one non-GitHub publishing/import path and at least two independently implemented Agents or runtimes must interoperate through the published contracts before claiming an open ecosystem.
+
+Adversarial tests must include forged repository identity, unauthorized private repository, changed branch after pinning, malicious install/build hooks, dependency substitution, manifest privilege escalation, forged signature, revoked signing key, artifact digest mismatch, cross-tenant install/run, direct runtime invocation bypass, stale/revoked user grant, malicious update and takedown propagation. Each test must exercise the real server/runtime boundary rather than a helper mocked to return success.
+
+### 12.11 Current implementation status — explicit non-claims
+
+At this documentation snapshot, the GitHub-to-Agent supply-chain design is **MAPPED / NOT IMPLEMENTED / NOT ACCEPTED** unless a separate exact-SHA code and test record proves an individual slice. Existing GitHub Connector, repository/PR/Actions workflows and Workbench repository operations are reusable developer infrastructure; they do not prove an Agent package importer, isolated package builder, artifact signer, P7 Registry, Agent Store, or marketplace seller/payout lifecycle exists.
+
+Do not mark GitHub source linking, import, build isolation, provenance attestation, signing, Registry publication, Agent Store installation, third-party runtime compatibility or creator payouts as implemented based only on GitHub repository access, Actions success, a Manifest schema, or documentation. No production GitHub App registration, new OAuth scopes, webhook installation, live Marketplace listing, vendor agreement or payment/payout integration is authorized by this mapping.
+
+### 12.12 P7 execution order and non-duplication
+
+1. Reuse existing GitHub Connector / repository admission / Workbench project boundary; inventory actual OAuth/app scopes and server-side repo authorization before adding a new integration.
+2. Define versioned Agent package/Manifest and source-provenance contracts within the existing P7 schema work; do not create a second manifest or capability system.
+3. Implement read-only source linking and pinned import with no code execution.
+4. Implement isolated validation/build and evidence capture; reuse existing Actions only where their trust, isolation and exact-SHA evidence meet the contract.
+5. Implement immutable artifact signing/verification and Registry publication.
+6. Implement consent-bound install/run, upgrade/revoke/takedown through P0/P5/P6.
+7. Only then evaluate Agent Store commercial surfaces and creator payouts through separate legal, tax, seller-onboarding, dispute, accounting and payment-provider gates.
+
+The above is a P7 decomposition under the existing roadmap. P0–P6 execution/governance closure remains the prerequisite for broad third-party runtime and commerce rollout; narrowly scoped P7 contracts and source-link research may proceed in parallel where required by a concrete integration.
