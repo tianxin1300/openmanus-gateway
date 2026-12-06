@@ -358,7 +358,7 @@ Workbench 十项仍由 WORKBENCH-HARD-CONSTRAINT-AUDIT.md 独立判定；AG-01�
 - PR #667：架构认知、历史核销映射与缺口台账；不实现运行时功能。
 - PR #679：ProviderAccount 加密凭据与账户生命周期底座，归 P0/P5，并为 P2 提供 owner-scoped account contract。
 - PR #721：官方认证适配、API Key 双入口、授权验证与账户绑定 Model Gateway，归 P0/P2/P5；Provider 条款不允许的接入必须 fail-closed。
-- PR #978：SIWC 本地授权与 Local Runtime 凭据路径，归 P0/P2/P5/P6；仅为本地授权/凭据子链，不能代表 Local Runtime enrollment、可信 task bridge、AgentOS 调用和完整 Runtime 审计已完成。
+- PR #978：SIWC 本地授权与 Local Runtime 部分执行链，归 P0/P2/P5/P6；现已实现加密 Ed25519 Runtime 身份、显式账户 pairing CLI、签名任务 claim/ack、DO 任务队列、幂等 ack、加密 pending-ack 恢复和部分本地事件。仍未接入 AgentOS/Model Gateway/UEAP，缺少 project/task/correlation/agent-run 绑定、服务端 approvalRef/操作指纹、统一 Audit Core、lease heartbeat、Workbench pairing UI、Runtime supervision 与真实 Preview/账户/设备验收。
 - PR #399：Workbench 工具/出网执行边界，归 P0/P3/P5/P6；仍按 Workbench 第 3 项独立验收。
 
 这些 PR 形成依赖关系而非平行功能清单：P0 身份/账户/任务/策略契约 → P2 ProviderAccount-aware Gateway 与用户控制 Runtime → P1 Orchestrator 真实跨品牌协作；P3 Tool Hub 与 P4 Workflow 提供受控工具和可恢复执行；P5 Trust 横切每个副作用；P6 Audit/Evidence 为每个阶段提供可复核证据。P7 生态协议只能在真实协作闭环后抽象。
@@ -366,3 +366,21 @@ Workbench 十项仍由 WORKBENCH-HARD-CONSTRAINT-AUDIT.md 独立判定；AG-01�
 ### 10.3 当前状态纪律
 
 本次建立的是逐项映射，不自动提升实现状态。PR #679/#721/#978/#399 仍须以当前 HEAD、代码入口、专属正负向测试和真实运行证据分别判定；PR #978 的 Mock/L1 PASS 或 L3 SKIPPED 不能核销 AG-07、AG-03 或 Local Runtime 整体。PR #721 的 API Key adapter 数量不能当作品牌真实账户端到端验收数量。Workbench 十项、AgentOS UCK、Audit Core 十项和 Workbench 14/17 项分母继续互相独立。
+
+
+## 2026-12-06 — PR #978 Local Runtime 部分执行链状态更新
+
+PR #978 当前已从“仅本地凭据底座”推进到“本地账户 pairing + 签名任务执行”子链。精确代码/测试 SHA `6c5ef57d967d41edebaa3ee3f214a1345865f746`，Run #47588693227：L1 254/254 PASS、L2 723/723 PASS、L3 PASS；L4 因 prepared Wrangler/Playwright cache 缺失 ENVIRONMENT_BLOCKED，拒绝安装；secret-canary 扫描通过；installation freeze SUCCESS。
+
+新增实现证据：
+- `provider-local-runtime/vault.cjs`：加密持久化 Ed25519 Runtime 私钥、公钥及 pending acknowledgement receipt。
+- `provider-local-runtime/cli.cjs`：`pair` 要求显式选择一个或多个 Plan Usage 账户；`serve` 执行签名 claim/ack、SIWC 模型调用及 pending ack 恢复。
+- `provider-local-runtime/bridge-worker.mjs`：DO 任务队列、签名运行时认证、ack 幂等、lease/consent expiry 和 revoke cancellation 事件。
+- 测试：PLR-VAULT-017..018、PLR-CLI-008..009、LRTB-004/008，CI planner 纳入 CLI 与 bridge suites。
+
+架构核销状态仍为部分实现：
+- P0/AG-01/AG-07：owner/runtime/account/model 绑定已覆盖；UEAP task/project/correlation/agent-run 和 runtime grant 绑定未完成。
+- P2/AG-03：Local SIWC 传输与任务执行子链存在；AgentOS/Model Gateway 尚未调用 Local Runtime。
+- P5/AG-05：当前是 owner-authenticated `user_approved` + 短期 consent ID；缺 server-authoritative approvalRef、操作指纹和策略版本绑定。
+- P6/AG-10：本地 DO event ledger 有部分事件；未接统一 Audit Event Core/Evidence Ledger、完整查询/保留/完整性和跨模块关联。
+- Local Runtime 整体仍 OPEN；L4 Preview、真实账户、真实模型调用和设备验收未完成。PR #978 仍 Draft，未合并 main，未生产部署。
