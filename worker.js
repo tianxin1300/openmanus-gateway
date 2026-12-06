@@ -10395,6 +10395,8 @@ async function runWorkChat(o) {
   cx.correlationId = cx.correlationId || crypto.randomUUID().replace(/-/g, "");
   cx.agentRunId = cx.agentRunId || crypto.randomUUID().replace(/-/g, "");
   cx.agentId = cx.agentId || "web_chat_agent";
+  cx.userConfirmedPending = cx.userConfirmedPending === true;
+  if(cx.pend&&!cx.userConfirmedPending){await fsPendDel(env,cx.pkey);cx.pend=null;}
   cx.T = cx.T || fsTables(env);
   const cognitive = await agentContextBuild(env, {
     user: cx.memoryUser, repo: cx.repo, history: o.history, currentText: text,
@@ -12274,7 +12276,7 @@ async function handle(request, env, ctx) {
       fsPendingApprovalRestore(cx,text);
       const history = Array.isArray(b.history) ? b.history : [];
       let r; try { r = await runWorkChat({ env, request, ctx, text, cx, history }); } catch (e) { return json({ ok: false, msg: "聊天核心出错：" + String(e && e.message || e).slice(0, 200) }, 500); }
-      if (cx.pend && !cx.pendNew && !cx.pendUsed && !cx.userConfirmedPending) await fsPendDel(env,pkey);
+      if (cx.pend && !cx.pendNew && !cx.pendUsed) await fsPendDel(env,pkey);
       if (r.awaiting && r.reply) await fsTurnSet(env, tkey, { user: text, reply: String(r.reply).slice(0, 400), at: Date.now() });
       const payload = { ok: true, build: FS_BUILD, reply: r.reply || "", task_id: cx.taskId, correlation_id: cx.correlationId, agent_run_id: cx.agentRunId, client_task_ref: cx.clientTaskRef || undefined, awaiting: !!r.awaiting, confirm: r.confirmQ || "", tools: (r.steps || []).map((x) => x.tool), steps: (r.steps || []).map((x) => ({ tool: x.tool, ok: !!x.ok, held: !!x.held, text: String(x.text || "").slice(0, 1200) })) };
       if (String(env.APP_ENV || "") === "preview") {
