@@ -619,3 +619,18 @@ test('P2-PERM-019: shared project context update and clear are owner-gated at th
   assert.equal(cleared.ok, true);
   assert.deepEqual(calls.map(call => call[0]), ['get', 'put', 'delete']);
 });
+
+
+test('P2-PERM-020: project code generation owner-checks before task creation, repository reads or shared context writes', () => {
+  const project = sourceOf('async function codeProject(', 'async function codeConfirm(');
+  const ownerCheck = project.indexOf('codeOwnerGuard(env, user, "执行项目代码任务")');
+  assert.ok(ownerCheck >= 0);
+  for (const effect of [
+    'codeTaskRecord(env, user, scopeRepo, taskId',
+    'codeFileTree(env, proj.repo, branch)',
+    'env.KV.put("code:project-context:"',
+    'codeGetFile(env, proj.repo'
+  ]) {
+    assert.ok(ownerCheck < project.indexOf(effect), 'owner check must precede ' + effect);
+  }
+});

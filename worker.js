@@ -3394,6 +3394,8 @@ async function codeSearchRecordUsage(env, user, repo, taskId, entries, answer) {
 async function codeProject(env, user, proj, req, history, ui, taskIdValue, parentTaskIdValue, providerContext) {
   const branch = String(env.CODE_BASE_BRANCH || "main"), deadline = Date.now() + 170000, tag = proj.names[0], scopeRepo = codePendingRepo(env, proj.repo);
   if (!scopeRepo) return { ok: false, reply: "当前项目不在 CODE_REPOS 授权名单内，拒绝读取或写入待处理修改。" };
+  const ownerGuard = codeOwnerGuard(env, user, "执行项目代码任务");
+  if (ownerGuard) return { ok: false, status: 403, reply: ownerGuard };
   if (!req) return { ok: false, reply: "想改什么？请说明功能，或给出文件名 / 路径（例如 studio.js、tests/example.test.js）。（你现在在代码模式里，直接说就行。）" };
   if (!env.KV || !env.CODE_CLAIMS) return { ok: false, reply: "❌ 代码推送需要 CODE_CLAIMS Durable Object 绑定，未启用 KV 模拟锁" };
   const taskId = codeTaskId(taskIdValue) || codeNewTaskId(), parentTaskId = codeTaskId(parentTaskIdValue);
