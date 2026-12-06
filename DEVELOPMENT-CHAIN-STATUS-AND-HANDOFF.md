@@ -468,3 +468,13 @@ This snapshot supersedes the earlier `2766aa5...` verification snapshot for the 
 - **Workbench 第三项仍 OPEN**：本批只核实并整改上述路径，不代表全 Workbench 工具策略已完成。尚需完成所有路由/内部 helper 清单、每个动作的服务端 policy decision/审计覆盖、task/ref/path/network-host 资源范围、默认拒绝和绕过矩阵，以及适用的 L3/L4/真实运行时验证。PR #721 仍 Draft。
 
 **下一批执行入口**：继续从 Workbench handler/helper inventory 入手，按 route → service helper → GitHub/KV/Provider side effect 绘制调用图；先找出未走 owner/task/Manifest/policy gate 的真实路径，再做单点修复与零副作用拒绝测试。不要重复本批已核销的 auto-repair 读取顺序、共享 context helper owner gate 和 codeProject 直接写入入口。
+
+## 2026-12-06 — Workbench tool-policy audit batch 3 handoff (PR #721; still OPEN)
+
+- PR #721 is still Draft/open on `feat/provider-g0-gateway-guard-20261206`. Code/test SHA before these docs-only commits: `1a3a1496393e5dd397f89c5f79be6262db6a3293`.
+- Auto-repair now checks persisted checkpoint version/branch/base_ref/base_sha against the server Manifest and active branch before GitHub reads or model calls. P2-AUTO-012 consolidates duplicate IDs and tests 14 denial cases plus an allowed positive control.
+- AI completion now binds the file path and Provider call to the server-owned task ID, exact owner/repo/task record, immutable allowed_paths and matching checkpoint. A caller-supplied task_id is only checked for equality; it is not used as authority. P2-COMPLETE-007/008 cover out-of-scope path, forged task, wrong owner and checkpoint drift; P2-COMPLETE-003 covers traversal/protected paths.
+- Isolated dynamic harness against the current Worker source: 8 completion tests PASS and P2-AUTO-012 PASS. This is not official Node L1 evidence. Run 47659760781 is for the earlier SHA 2afa4d4 and must not be reused for current code. Current SHA 1a3a149 has no retrievable PR-event Actions run: L1 PENDING; L2 NOT DETERMINED; L3/L4 NOT RUN.
+- First-pass route scan found 35 literal method/path matches but did not include compound-method routes or all internal helper entrypoints; do not treat it as the final denominator.
+- Next work: continue handler → helper → side-effect mapping and adversarial checks for project/task selection, file read/write, branch create/diff/preview/merge/discard, verify/deploy/retry/cancel/refresh/logs, rollback, confirm/approval, auto-repair, completion, context/memory, and direct helper paths. Keep item 3 OPEN until every applicable operation has code evidence, denial/positive tests, audit linkage and appropriate L1-L4 evidence.
+- No main merge, production deployment, Cloudflare resource mutation or Secret change.
