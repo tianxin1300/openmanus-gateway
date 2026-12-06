@@ -226,6 +226,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Create masked output-scan canary
+        if: always()
         shell: bash
         run: |
           set -euo pipefail
