@@ -424,7 +424,7 @@ Source: https://chat.z.ai/legal-agreement/terms-of-service (Terms last updated 2
 
 [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md) owns global product decisions, including local-first execution, dual BYOA modes, identity, localization and the payment/Credits rollout. This document owns only the eight capability-module boundaries. Do not copy vendor priority or payment activation rules here.
 
-The Billing & Entitlements capability must implement the provider-neutral contracts and staged rollout defined in GLOBAL-PRODUCT-ARCHITECTURE.md §4: Paddle USD subscriptions for first launch; Coinbase Commerce USDT/USDC reserved as priority 2; Alipay/WeChat Pay later; OpenRouter-style platform Credits after listing (approximately 2–3 months), not in launch scope. Platform Credits never pay BYOA model-provider usage. These are target decisions, not implementation or acceptance evidence.
+The Billing & Entitlements capability must implement the provider-neutral contracts and staged rollout defined in GLOBAL-PRODUCT-ARCHITECTURE.md §4: first launch is Paddle card + Alipay manual Credits top-ups with a unified USD-denominated Credits ledger; Coinbase Commerce USDT/USDC follows approximately 2–3 weeks later after separate activation acceptance; WeChat Pay is a later regional channel; automatic recharge follows only after the Credits ledger and provider lifecycle are live and accepted. Platform Credits never pay BYOA model-provider usage. These are target decisions, not implementation or acceptance evidence.
 
 Existing acceptance denominators remain unchanged.
 
