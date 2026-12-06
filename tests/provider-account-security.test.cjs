@@ -1543,3 +1543,37 @@ test('PACC-G0-066: versioned Provider policy decision defaults to deny, is writt
   assert.equal(refreshed.find(event=>event.event_type==='policy.decision'&&event.task_id==='policy-denied').decision,'deny');
   assert.equal(api.providerPolicyEvaluateModelCall({action:'provider.tool.execute'}).reason_code,'POLICY_ACTION_UNSUPPORTED');
 });
+
+
+test('PACC-G0-067: service-binding audit rollback failure leaves the persisted binding disabled', async () => {
+  const api = load(async (_url, init) => {
+    if (!init.method || init.method === 'GET') return new Response(JSON.stringify({ data: [{ id: 'test-model' }] }), { status: 200 });
+    return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), { status: 200 });
+  });
+  const KV = makeKv(), env = envFor(KV);
+  attachMutationCoordinator(api, env);
+  const created = await data(await api.providerAccountsEndpoint(req('/api/provider-accounts', 'POST', 'token-a', { provider: 'openai', api_key: 'sk-test-123456789012345' }), env, new URL('https://worker.test/api/provider-accounts')));
+  const accountId = created.body.account.account_id;
+  assert.equal((await api.providerVerifyAccount(env, 'user-a', accountId)).ok, true);
+  let auditWrites = 0, rollbackFails = false;
+  KV.fail.put = key => {
+    if (String(key).startsWith(api.providerAuditKey('user-a'))) { auditWrites++; return auditWrites === 2; }
+    return false;
+  };
+  KV.fail.delete = key => rollbackFails && String(key).includes('cron_issue_agent');
+  rollbackFails = true;
+  const response = await data(await api.providerServiceBindingEndpoint(
+    req('/api/provider-account-bindings/cron_issue_agent', 'PUT', 'token-a', { provider_account_id: accountId, provider_model: 'test-model' }),
+    env, new URL('https://worker.test/api/provider-account-bindings/cron_issue_agent')
+  ));
+  assert.equal(response.status, 503);
+  assert.equal(response.body.code, 'SERVICE_BINDING_AUDIT_ROLLBACK_FAILED');
+  const bindingEntry = [...KV.values.entries()].find(([key]) => String(key).includes('cron_issue_agent'));
+  assert.ok(bindingEntry, 'failed rollback leaves the intermediate record available for inspection');
+  const persisted = JSON.parse(bindingEntry[1]);
+  assert.equal(persisted.enabled, false, 'no binding may remain usable without durable audit authorization');
+  assert.equal(persisted.state, 'pending_audit');
+  const loaded = await api.providerServiceBindingLoad(env, 'user-a', 'cron_issue_agent');
+  assert.equal(loaded.ok, false);
+  assert.equal(loaded.code, 'SERVICE_BINDING_NOT_CONFIGURED');
+});
