@@ -219,5 +219,6 @@ test('BILLING-SERVICE-017: refund idempotency prevents duplicate provider refund
   const first = await h.service.requestRefund({ orderId: order.orderId, userId: order.userId, amountMinor: order.amountMinor, refundId: 'refund-idem' });
   const second = await h.service.requestRefund({ orderId: order.orderId, userId: order.userId, amountMinor: order.amountMinor, refundId: 'refund-idem' });
   assert.equal(first.refundId, second.refundId);
-  await assert.rejects(() => h.service.requestRefund({ orderId: order.orderId, userId: order.userId, amountMinor: order.amountMinor - 1, refundId: 'refund-idem' }), error => error.code === 'BILLING_INVALID_REFUND_AMOUNT');
+  const other = await makePaidOrder(h);
+  await assert.rejects(() => h.service.requestRefund({ orderId: other.order.orderId, userId: other.order.userId, amountMinor: other.order.amountMinor, refundId: 'refund-idem' }), error => error.code === 'BILLING_REFUND_ID_CONFLICT');
 });
