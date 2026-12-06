@@ -88,7 +88,7 @@ Orchestrator 根据任务需求、工具 Capability、用户授权和策略选�
 
 ## 8. 与 AI Team 路线的关系
 
-Tool Hub 是 AI Team 的工具供给与治理层，不替代 AgentOS、Team Orchestrator、Workbench 或 Agent Infrastructure。MCP 是优先支持的工具互操作方式之一；Agent-to-Agent 与 Tool invocation 不应混为一谈。Agent Registry/Network/Marketplace 仍属于更长期的开放生态，不因建立 Tool Hub 而提前启动。
+Tool Hub 是 Universal Agent Engine / Total Agent 的 P3 工具供给与治理能力，不是独立产品，不替代 AgentOS、Workbench 或 Total Agent。MCP 是优先支持的工具互操作方式之一；Agent-to-Agent 与 Tool invocation 不应混为一谈。Agent Registry/Network/Agent Store 属于既定 P7 最终开放生态，按 P0–P6 治理基础成熟度分阶段推进；Tool Hub 不替代或取消 P7.
 
 当前状态：仅完成产品规划定义；H0 仓库盘点尚未开始，H1-H3 均未实现或验收。
 
