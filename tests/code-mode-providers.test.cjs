@@ -1134,6 +1134,7 @@ test('local HTTP integration: frontend-style API request reaches the real Worker
   const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'openmanus-worker-http-'));
   const modulePath = path.join(tempDir, 'worker.mjs');
   await fs.promises.copyFile(path.join(root, 'worker.js'), modulePath);
+  await fs.promises.cp(path.join(root, 'provider-local-runtime'), path.join(tempDir, 'provider-local-runtime'), { recursive: true });
   let server;
   try {
     const workerModule = await import(pathToFileURL(modulePath).href + '?test=' + Date.now());
