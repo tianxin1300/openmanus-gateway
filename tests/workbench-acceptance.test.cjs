@@ -328,6 +328,7 @@ test('ACCEPTANCE PLAYWRIGHT-DEPS-01: pinned Playwright container supplies browse
   assert.ok(workflow.includes('PLAYWRIGHT_BROWSERS_PATH: /ms-playwright'));
   assert.ok(workflow.includes('../node_modules/.bin/wrangler pages deploy .'), 'frontend deploy must resolve the root prepared Wrangler artifact');
   assert.ok(workflow.includes('Rebuild executable CLI shims after artifact extraction'));
+  assert.ok(workflow.includes('chmod 755 node_modules/@esbuild/linux-x64/bin/esbuild'), 'artifact extraction must restore the esbuild executable bit');
   assert.doesNotMatch(workflow, /playwright install-deps/);
   assert.doesNotMatch(workflow, /npx playwright install/);
   // The shared action verifies runner image libraries and blocks (exit 78) instead of installing.

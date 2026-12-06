@@ -670,6 +670,9 @@ jobs:
           NODE
           test -x node_modules/.bin/wrangler
           test -x node_modules/.bin/playwright
+          test -f node_modules/@esbuild/linux-x64/bin/esbuild
+          chmod 755 node_modules/@esbuild/linux-x64/bin/esbuild
+          test -x node_modules/@esbuild/linux-x64/bin/esbuild
 
       - name: Verify container browser runtime and pinned Playwright package
         shell: bash
