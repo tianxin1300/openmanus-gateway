@@ -626,7 +626,7 @@ The above is a P7 decomposition under the existing roadmap. P0–P6 execution/go
 
 ## 13. Open-PR architecture and integration crosswalk — refreshed 2026-12-07
 
-**Snapshot baseline:** main `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`; 21 open PRs enumerated. This is a repository-wide triage and integration map, not a declaration that all PR code has passed semantic/security review. GitHub's `mergeable` flag is only a textual mergeability hint, not an architecture or acceptance verdict. All candidate PRs remain unmerged pending owner approval.
+**Snapshot baseline:** main `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`; 21 open PRs enumerated at the time of this scan. This inventory is dated, not a live PR count. This is a repository-wide triage and integration map, not a declaration that all PR code has passed semantic/security review. GitHub's `mergeable` flag is only a textual mergeability hint, not an architecture or acceptance verdict. All candidate PRs remain unmerged pending owner approval.
 
 ### 13.1 P0–P7 and eight-module ownership
 
@@ -787,3 +787,58 @@ The next merge proposal must list exact PR numbers, exact current head SHAs, ref
 6. **合并门禁：** 代码切片审计、依赖刷新、精确头测试和集成顺序整理完毕后，才提交包含 PR、SHA、文件切片、测试证据与排除项的合并清单；本节不授权合并或生产部署。
 
 **本节状态声明：** 这是已发现问题的交接索引，不代表已完成整改。Workbench 第 3 项、Provider Account/Local Runtime、Billing live integration、Relay/deployment authorization、UEAP event/audit 均未整体核销。
+
+
+## 15. End-to-end objective → implementation → evidence → feedback traceability contract
+
+This section closes the planning/engineering traceability gap. It is a governance and indexing contract, not a new roadmap, P-stage, acceptance denominator or claim that the mapped capabilities are implemented. P0–P7 remains the only global priority sequence; the eight capability modules remain the only internal module taxonomy; existing AG, GPA, UCK, UEAP, Workbench and Audit Core denominators remain independent.
+
+### 15.1 Required traceability chain
+
+Every material product objective or architecture exit criterion must be traceable through this sequence:
+
+1. **Product objective:** user outcome and explicit non-goals, owned by GLOBAL-PRODUCT-ARCHITECTURE.md.
+2. **Architecture capability:** one or more P0–P7 stages and eight-module owners, with the normative contract and security boundary.
+3. **Verified starting point:** current-main code entrypoints, reusable merged work, relevant tests, exact SHA, and existing PR/branch material. Distinguish reusable, implemented-not-integrated, and unverified gap.
+4. **Engineering work item:** one stable work-item ID, one owning branch/PR/workstream, bounded changed paths, explicit dependencies, and a named completion/stop condition. Do not create a second work item for an already-owned gap.
+5. **Verification contract:** observable positive, negative, unauthorized, bypass, failure, concurrency/replay, recovery and side-effect assertions as applicable; state which layers are required and which are not applicable.
+6. **Delivery evidence:** exact full commit SHA, changed paths, test inventory, workflow/run/job, outcome, environment and evidence limitations. A run must actually target the stated SHA and scope.
+7. **Acceptance disposition:** update the original specialist acceptance ledger and this crosswalk without changing its denominator; keep partial work partial and skipped/blocked/not-run distinct.
+8. **Feedback:** post-merge/runtime/incident findings either close the mapped gap with evidence or create a new linked gap/decision; update roadmap dependencies only when the architecture decision itself changes.
+
+### 15.2 Minimum fields for each tracked work item
+
+| Field | Required content |
+|---|---|
+| work_item_id | Stable unique ID from the owning gap/acceptance ledger; no duplicate IDs across conversations or branches |
+| objective | User outcome and measurable acceptance result |
+| architecture_map | P-stage(s), module(s), and relevant GPA/AG/UEAP/Workbench/UCK/Audit mapping |
+| source_baseline | Current main SHA plus exact source paths/entrypoints and reusable implementation evidence |
+| owner | One active PR/branch/workstream; linked dependencies and conflict families |
+| scope | Allowed changed paths, explicit non-goals, authorization and external-side-effect boundaries |
+| verification | Required assertions and L1/L2/L3/L4 applicability; no blanket green status |
+| evidence | Full tested SHA, run/job IDs, logs/results, cleanup and post-merge evidence where applicable |
+| disposition | VERIFIED_REUSABLE, IMPLEMENTED_NOT_INTEGRATED, GAP_NOT_VERIFIED, or a precisely scoped accepted state |
+| residual_risk | Unverified routes, environments, providers, devices, policy bypasses or operational conditions |
+| feedback_action | Close, continue, split only for an independent boundary, or return to product/architecture decision |
+
+### 15.3 State and closure rules
+
+- DECIDED and PLANNED describe intent only. IMPLEMENTED requires code. UNIT_TESTED and INTEGRATION_TESTED require matching test evidence. REAL_RUN_VERIFIED requires the relevant real runtime/provider/environment evidence. MERGED, DEPLOYED and PRODUCTION_HEALTHY require their own independent GitHub/deployment/health evidence.
+- PARTIAL is never a closure state. One successful test, L1/L3 alone, a Mock, a documentation change, an open/mergeable PR, or an older SHA cannot close a broader security or architecture item.
+- Required negative tests must cover identity/owner, tenant/project, task, resource/ref/path, stale/missing Manifest, revoked grant, forged client fields, direct-route and adapter bypass, persistence failure, and pre-side-effect ordering where relevant.
+- NOT_REQUIRED must include an impact-based reason. SKIPPED, NOT_RUN, ENVIRONMENT_BLOCKED, EXTERNAL_DEPENDENCY_BLOCKED and AUTHORIZATION_BLOCKED remain separate outcomes.
+- An item closes only when its own acceptance contract is satisfied, the full-SHA evidence is current, the owning specialist ledger is updated, and residual risks are either resolved or explicitly accepted by the authorized owner.
+
+### 15.4 Planning and delivery feedback loop
+
+GLOBAL-PRODUCT-ARCHITECTURE decision → AI-TEAM-ROADMAP priority/exit criterion → this register architecture/code crosswalk → one engineering work item and owning branch → targeted verification and exact evidence → original acceptance ledger → merge/deploy/health evidence when authorized → runtime/incident feedback → refreshed gap and dependency map.
+
+A newly discovered implementation fact may update the crosswalk without changing product direction. A change to user outcome, product boundary, commercial rule, provider permission or phase priority must first be recorded in the document that owns that decision; downstream architecture, tasks and tests then follow it. No downstream PR body, historical snapshot or acceptance note may silently redefine a product decision.
+
+### 15.5 Current governance status
+
+- The document authority map and P0–P7 roadmap are defined; this does not mean every objective has complete code-level traceability or acceptance.
+- §13 remains a dated PR/dependency snapshot and must be refreshed before integration decisions.
+- §14 remains the active issue/evidence register for the existing Workbench/Provider execution line; do not duplicate it under §15.
+- Each P0–P7 exit criterion must be checked against this contract during execution. Unmapped criteria remain GAP_NOT_VERIFIED until assigned and evidenced.
