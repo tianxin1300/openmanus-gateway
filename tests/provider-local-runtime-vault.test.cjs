@@ -441,8 +441,8 @@ test('PLR-VAULT-018: pending runtime acknowledgements are encrypted, validated, 
 
   const reopened = await new ProviderLocalVault(directory).unlock(passphrase);
   assert.deepEqual(reopened.getPendingRuntimeAck(), ack);
+  await assert.rejects(reopened.clearRuntimeRegistration(), error => error.code === 'LOCAL_RUNTIME_PENDING_ACK_EXISTS');
   await reopened.clearPendingRuntimeAck(ack.task_id);
   assert.equal(reopened.getPendingRuntimeAck(), null);
-  await assert.rejects(reopened.clearRuntimeRegistration(), error => error.code === 'LOCAL_RUNTIME_PENDING_ACK_EXISTS');
   reopened.close();
 });
