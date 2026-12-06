@@ -205,6 +205,10 @@ AI 在受控的项目工作区中修改代码，用户掌握变更审核和版�
 
 ---
 
+## Historical snapshot (2026-12-03; superseded by the 2026-12-06 Total Agent decision): prior AI Team / Agent Infrastructure framing
+
+> This dated text is retained as historical context only. Current product terminology and layers are owned by GLOBAL-PRODUCT-ARCHITECTURE.md; Total Agent is the single product master gate.
+
 ## 2026-12-03 战略纠偏：AI Team 是主产品，Agent Infrastructure 是长期底座
 
 本节明确覆盖本文件此前追加的“Agent Infrastructure 是产品主线/近期首要战略工作”表述；此前内容保留为历史讨论记录，不再作为当前执行优先级。
