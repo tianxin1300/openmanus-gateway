@@ -2153,20 +2153,57 @@ async function codeWorkflowContext(env, user, body = {}) {
   if (!codeRepoOk(env, repo)) return { ok: false, msg: "工作流仓库不在 CODE_REPOS 授权名单内" };
   const requested = String(body && body.task_id || "");
   if (requested && !codeTaskId(requested)) return { ok: false, msg: "task_id 不合法" };
-  let taskId = codeTaskId(requested);
-  if (env.KV) {
-    const key = codeWorkbenchBranchKey(user, repo), branchRecord = await env.KV.get(key, "json").catch(() => null);
-    if (branchRecord && String(branchRecord.branch || "") === ref) {
-      if (!codeTaskMatches(branchRecord.task_id, taskId)) return { ok: false, status: 409, msg: "task_id 与当前项目临时分支不匹配，已拒绝启动工作流" };
-      taskId = codeTaskId(branchRecord.task_id) || taskId || codeNewTaskId();
-      if (!codeTaskId(branchRecord.task_id)) {
-        branchRecord.task_id = taskId; branchRecord.updated_at = new Date().toISOString();
-        await env.KV.put(key, JSON.stringify(branchRecord), { expirationTtl: 2592000 });
-        await codeTaskRecord(env, user, repo, taskId, { project: branchRecord.project || repo, status: "running", stage: "branch_linked", branch: branchRecord.branch, base_branch: branchRecord.baseBranch || "main", base_sha: branchRecord.baseCommit || "", event: { type: "legacy_branch_linked", branch: branchRecord.branch } });
-      }
+  const key = codeWorkbenchBranchKey(user, repo);
+  const branchRecord = env.KV ? await env.KV.get(key, "json").catch(() => null) : null;
+  const isWorkbenchRef = /^code\//i.test(ref);
+
+  // A Workbench branch is never a generic workflow ref: it must resolve to the
+  // caller's active branch record and its immutable owner-scoped task checkpoint.
+  if (isWorkbenchRef) {
+    if (!branchRecord || String(branchRecord.branch || "") !== ref || branchRecord.status !== "active") {
+      return { ok: false, status: 409, msg: "Workbench 临时分支没有当前用户的活动服务端记录，已拒绝启动工作流" };
     }
+    const taskId = codeTaskId(branchRecord.task_id);
+    if (!taskId || !codeTaskMatches(taskId, requested)) {
+      return { ok: false, status: 409, msg: "Workbench 临时分支缺少匹配的 task_id，已拒绝启动工作流" };
+    }
+    const taskRecord = await codeTaskLoad(env, user, repo, taskId).catch(() => null);
+    const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
+    const checkpoint = taskRecord && taskRecord.checkpoint;
+    if (!taskRecord || String(taskRecord.owner_user || "") !== String(user || "") ||
+        String(taskRecord.repo || "").toLowerCase() !== repo.toLowerCase() ||
+        String(taskRecord.task_id || "") !== taskId || !manifest ||
+        manifest.base_ref !== String(branchRecord.baseBranch || "main") ||
+        !checkpoint || checkpoint.version !== 1 ||
+        String(checkpoint.branch || "") !== ref ||
+        String(checkpoint.base_ref || "main") !== String(branchRecord.baseBranch || "main") ||
+        String(checkpoint.base_sha || "") !== String(branchRecord.baseCommit || "")) {
+      return { ok: false, status: 409, msg: "Workbench 任务所有者、Manifest 或基线检查点与活动分支不一致，已拒绝启动工作流" };
+    }
+    return { ok: true, repo, ref, task_id: taskId };
   }
-  return { ok: true, repo, ref, task_id: taskId || codeNewTaskId() };
+
+  // Non-Workbench refs may be verified independently, but a client-supplied
+  // task_id is accepted only when the server can reload that exact task and
+  // prove its owner, repository and immutable base-ref binding.
+  if (requested) {
+    const taskRecord = await codeTaskLoad(env, user, repo, requested).catch(() => null);
+    const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
+    if (!taskRecord || String(taskRecord.owner_user || "") !== String(user || "") ||
+        String(taskRecord.repo || "").toLowerCase() !== repo.toLowerCase() ||
+        String(taskRecord.task_id || "") !== requested || !manifest || manifest.base_ref !== ref) {
+      return { ok: false, status: 409, msg: "调用方 task_id 未能通过服务端所有者、仓库和基线范围核验，已拒绝启动工作流" };
+    }
+    const checkpoint = taskRecord.checkpoint;
+    if (checkpoint && (!branchRecord || branchRecord.status !== "active" ||
+        String(branchRecord.task_id || "") !== requested ||
+        String(branchRecord.branch || "") !== String(checkpoint.branch || "") ||
+        String(branchRecord.baseCommit || "") !== String(checkpoint.base_sha || ""))) {
+      return { ok: false, status: 409, msg: "任务检查点与当前用户的活动分支记录不一致，已拒绝启动工作流" };
+    }
+    return { ok: true, repo, ref, task_id: requested };
+  }
+  return { ok: true, repo, ref, task_id: codeNewTaskId() };
 }
 const codeTaskKey = (user, repo, taskId) => "code:task:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160) + ":" + String(taskId || "").slice(0, 120);
 async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
