@@ -207,17 +207,13 @@ test('P2-AUTO-012: auto-repair validates owner task, allowed paths and active br
     codePushGuard: () => '',
     codeGetFile: async (_env, _repo, path) => { reads.push(path); return { ok: true, exists: true, text: 'secret-adjacent source', sha: 'sha' }; }
   };
-  vm.runInNewContext(repairSource + '\\nglobalThis.__repair = codeAutoDebugRepair;', sandbox);
-  const pending = {
-    id: 'pending-1', repo: 'owner/app', branch: 'code/task', task_id: 'task-12345678',
-    edits: [{ path: 'src/outside.js', old: 'old', new: 'new' }]
-  };
+  vm.runInNewContext(repairSource + '\\n' + 'globalThis.__repair = codeAutoDebugRepair;', sandbox);
+  const pending = { id: 'pending-1', repo: 'owner/app', branch: 'code/task', task_id: 'task-12345678', edits: [{ path: 'src/outside.js', old: 'old', new: 'new' }] };
   const outOfScope = await sandbox.__repair({}, 'owner', pending);
   assert.equal(outOfScope.ok, false);
   assert.match(outOfScope.msg, /GitHub 读取或写入及模型调用前拒绝/);
   assert.deepEqual(reads, [], 'out-of-scope task paths must be rejected before GitHub reads');
   assert.equal(branchChecks, 0, 'out-of-scope task paths are rejected before branch lookup');
-
   manifestPaths = ['src/outside.js'];
   activeBranch = 'code/other';
   const wrongBranch = await sandbox.__repair({}, 'owner', pending);
@@ -225,7 +221,7 @@ test('P2-AUTO-012: auto-repair validates owner task, allowed paths and active br
   assert.match(wrongBranch.msg, /临时分支与服务端任务绑定不一致/);
   assert.deepEqual(reads, [], 'a pending record cannot redirect repair reads to another branch');
   assert.equal(branchChecks, 1);
-});;
+});;;
 
 
 
