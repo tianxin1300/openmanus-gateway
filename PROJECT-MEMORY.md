@@ -433,3 +433,16 @@ This is an architectural reservation only: USDT and BTC are the requested crypto
 ## 2026-12-06 — Payment abstraction correction
 
 Payment core is provider-neutral and adapter-based; never hard-code a vendor into product/business logic. Priority 1 first-launch card/USD provider: Lemon Squeezy. Priority 2: crypto (USDT/BTC) capability and adapter slot reserved from the first launch architecture, with live checkout separately gated; Coinbase Commerce and NOWPayments are candidate processors. Paddle (Merchant of Record) and Stripe (direct processing) remain optional alternative card adapters, not selected fallbacks. Later phase enables Alipay and WeChat Pay for CNY/RMB collection. App Store and Google Play billing are separate store adapters. Gumroad is optional creator-commerce support, not a substitute for these four channels. USD remains the default public reference currency; local method availability and settlement/presentment currencies are provider/region configuration. No live payment, merchant onboarding, credentials, or real funds movement is authorized.
+
+
+---
+
+## 2026-12-06 — Permanent product memory: P0–P7 is a three-layer Agent platform
+
+The confirmed final product is a Universal Agent Engine with three connected layers: (1) the Total Agent / P1 Orchestrator as the governed control point; (2) first-party and third-party Scenario Agents as versioned workloads; and (3) the P7 developer ecosystem for standards, SDK/authoring, validation, signing, Registry/discovery, publishing and distribution, followed by commercial marketplace surfaces when the core is ready.
+
+This is the existing P0–P7 vision, not P8. P0–P6 provide the reusable execution/governance engine; P7 opens it to independent developers. Scenario Agents run through the same P0–P6 contracts. P5 governs publisher trust, signatures, scopes, consent, tenant/task/project isolation, approval, audit, revocation and abuse response. A Manifest is a capability request, never authorization. Tool Hub remains P3 and is not the Agent Marketplace.
+
+Do not reuse historical 2026-12-03 statements that say Marketplace is outside the product direction as the current roadmap. Those statements remain historical; the 2026-12-06 clarification supersedes them. Keep P0–P6 closure first; P7 is still part of the final destination and may advance incrementally when real interoperability needs it.
+
+Commercial assumptions (30% revenue share, USD 99/year verification, USD 19.90 package price, user counts and revenue projections) are unvalidated and must not be written as decisions. Lemon Squeezy is priority-1 first-launch card/USD for platform billing; do not assume marketplace split payouts or third-party seller onboarding. BYOA model usage remains separate from product and Agent-package entitlements. See ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12 for the sole architecture-to-code crosswalk.
