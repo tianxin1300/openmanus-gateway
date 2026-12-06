@@ -13,10 +13,8 @@ Build a global, USD-first, English-first, BYOA multi-agent platform whose local-
 - BYOA supports both official provider account authorization and user-supplied API keys.
 - The Total Agent, project context, memories, and provider secrets are local-first; cloud services are a minimal, serverless-first control plane, not the default user-data host.
 - Email, Google, and Apple sign-in are first-version requirements.
-- Define four provider-neutral channel adapters. Priority 1 first launch: Lemon Squeezy card/USD with USD-denominated orders. Priority 2: reserve crypto (USDT/BTC) capability and adapter slot from the first launch architecture; live checkout has a separate acceptance gate. Paddle and Stripe remain optional alternative card adapters. Later phase: Alipay and WeChat Pay for CNY/RMB collection. Coinbase Commerce and NOWPayments remain candidate crypto adapters. Apple App Store and Google Play are separate store adapters; Gumroad is optional.
-- USD is the global public reference currency. Lemon Squeezy is the priority-1 first-launch card/USD direction; crypto (USDT/BTC) is priority 2 with an adapter slot reserved from initial architecture and live activation separately gated. Exact prices, billing periods, lifetime plans, and launch jurisdiction remain undecided.
-- English is the default UI, error, API, log, and normative-document language; Simplified Chinese is secondary.
-- Product subscription entitlements are separate from BYOA model-provider usage charges.
+- Payment authority: [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md). First launch is Paddle USD subscriptions only; no Credits/top-up balance at launch. Coinbase Commerce USDT/USDC is reserved priority 2; Alipay/WeChat Pay are later regional channels. OpenRouter-style Credits ($10 = 1,000 illustrative Credits) is a post-listing target approximately 2–3 months later for eligible platform purchases such as Pro, plugins, and templates. Credits do not pay BYOA model-provider usage.
+- No live payment integration, merchant onboarding, credentials, or real funds movement is authorized by this architecture decision.
 
 ## Current execution boundaries
 
