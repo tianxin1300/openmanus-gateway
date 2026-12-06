@@ -13,7 +13,7 @@ Build a global, USD-first, English-first, BYOA multi-agent platform whose local-
 - BYOA supports both official provider account authorization and user-supplied API keys.
 - The Total Agent, project context, memories, and provider secrets are local-first; cloud services are a minimal, serverless-first control plane, not the default user-data host.
 - Email, Google, and Apple sign-in are first-version requirements.
-- Payment authority: [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md). First launch is Paddle card + Alipay manual Credits top-ups with a unified USD-denominated Credits ledger. Coinbase Commerce USDT/USDC follows approximately 2–3 weeks later after separate activation acceptance; WeChat Pay is later. Automatic recharge follows only after the Credits ledger and provider lifecycle are live and accepted. Credits buy eligible platform products such as Pro, plugins and templates; they never pay BYOA model-provider usage.
+- Payment authority: [GLOBAL-PRODUCT-ARCHITECTURE.md §4](./GLOBAL-PRODUCT-ARCHITECTURE.md). Phase 1: Paddle USD card subscriptions only; no Credits, top-ups, Alipay, or automatic recharge. Phase 2: Coinbase Commerce USDT/USDC one-time top-ups targeted 2–3 weeks after first launch (blocked pending a currently supported Coinbase Commerce merchant route); OpenRouter-style Credits targeted 2–3 months after listing ($10 = 1,000 Credits) for Pro/plugins/templates; Paddle Alipay one-time top-ups launch with Credits, subject to separate approval and CNY/location restrictions. Same stable user ID links subscription and Credits. WeChat Pay later. No saved methods or automatic recharge. Credits never pay BYOA model-provider usage.
 - No live payment integration, merchant onboarding, credentials, or real funds movement is authorized by this architecture decision.
 
 ## Current execution boundaries
@@ -31,15 +31,16 @@ The new GPA-01–GPA-10 gates are separate from existing Workbench, AgentOS, UEA
 Before the next implementation slice: refresh main and open PR state, inspect the relevant code and existing tests, select one genuine gap, implement on an isolated branch, add positive/negative/security tests, inspect failures, record exact SHA and evidence, and update this handoff. Do not merge main or deploy production without explicit authorization.
 
 
-## Payment and Credits decision pointer (supersedes earlier dated payment snapshots)
+## Payment and Credits decision pointer
 
-All active payment and Credits decisions are owned by [GLOBAL-PRODUCT-ARCHITECTURE.md §4](./GLOBAL-PRODUCT-ARCHITECTURE.md). First launch: Paddle card + Alipay manual Credits top-ups with a unified USD-denominated ledger. Coinbase Commerce USDT/USDC follows approximately 2–3 weeks later after separate network/security/jurisdiction acceptance. Automatic recharge and saved-payment-method management are deferred until the Credits ledger and provider lifecycle are live and accepted. WeChat Pay is a later regional channel. Credits buy eligible platform products such as Pro, plugins, and templates; they never pay BYOA model-provider usage. Historical payment snapshots in this handoff are superseded.
+[GLOBAL-PRODUCT-ARCHITECTURE.md §4](./GLOBAL-PRODUCT-ARCHITECTURE.md) is the sole authority; this handoff must not define an alternative payment sequence.
 
-Paddle account eligibility, supported jurisdictions, KYC, tax, payout, Alipay approval and CNY/location restrictions require verification before onboarding or live charging. Paddle Alipay cannot be saved for future use; automatic recharge must not assume Alipay eligibility. No live payment, merchant onboarding or funds movement is authorized by this architecture update.
+- Phase 1: Paddle USD card subscriptions only. No Credits, top-ups, Alipay, or automatic recharge.
+- Phase 2: Coinbase Commerce USDT/USDC one-time top-ups targeted 2–3 weeks after first launch, subject to the documented Commerce sunset/provider availability gate. OpenRouter-style Credits targeted 2–3 months after listing ($10 = 1,000 Credits) for Pro, plugins and templates. Paddle Alipay one-time top-ups launch alongside Credits, subject to separate approval and CNY/location restrictions.
+- The same stable user ID links Phase 1 subscription and Phase 2 Credits. WeChat Pay is a later regional channel.
+- No saved payment methods or automatic recharge. Credits never pay BYOA model-provider usage.
+- These are product decisions, not evidence of provider approval, implementation, live charging or launch acceptance.
 
-
-
----
 
 ## GPT handoff — architecture mapping and implementation backlog (2026-12-06)
 
