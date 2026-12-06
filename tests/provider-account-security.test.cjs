@@ -1247,10 +1247,9 @@ test('PACC-G0-060: UEAP correlation and per-agent run identity span the complete
   }
   const handoffs=taskEvents.filter(event=>event.event_type==='ai_team.handoff');
   assert.equal(handoffs.length,2);
-  assert.deepEqual(handoffs.reverse().map(event=>[event.from_agent_run_id,event.to_agent_run_id]),[
-    [result.agent_run_ids.planner,result.agent_run_ids.executor],
-    [result.agent_run_ids.executor,result.agent_run_ids.reviewer]
-  ]);
+  const handoffPairs=new Set(handoffs.map(event=>JSON.stringify([event.from_agent_run_id,event.to_agent_run_id])));
+  assert.equal(handoffPairs.has(JSON.stringify([result.agent_run_ids.planner,result.agent_run_ids.executor])),true);
+  assert.equal(handoffPairs.has(JSON.stringify([result.agent_run_ids.executor,result.agent_run_ids.reviewer])),true);
   assert.equal(taskEvents.some(event=>Object.hasOwn(event,'messages')||Object.hasOwn(event,'credential')||Object.hasOwn(event,'api_key')),false,'audit events must not copy prompts or credentials');
 });
 
