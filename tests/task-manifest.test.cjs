@@ -78,3 +78,56 @@ test('TASK-MANIFEST-04: out-of-scope Workbench save is denied before GitHub file
   assert.ok(check < body.indexOf('codeGetFile(env, repo, path, branch)'));
   assert.ok(check < body.indexOf('codeUpdateFile(env, repo, path'));
 });
+
+test('TASK-MANIFEST-06: AI task target files are read only after the server Manifest is persisted and reloaded', async () => {
+  const source = functionSource('codeProject', 'function codeSearchEvidenceKey');
+  const user = 'owner', repo = 'owner/app', taskId = 'task-manifest-0001';
+  async function attempt({ failManifest = false } = {}) {
+    const state = { manifest: null, targetReads: [], modelCalls: 0 };
+    const box = run(source + '\\nglobalThis.runProject = codeProject;', {
+      codePendingRepo: () => repo,
+      codeOwnerGuard: () => '',
+      codeTaskId: value => String(value || ''),
+      codeNewTaskId: () => taskId,
+      codeTaskRecord: async (_env, _user, _repo, id, patch = {}) => {
+        if (patch.task_manifest) {
+          if (failManifest) return null;
+          state.manifest = patch.task_manifest;
+        }
+        return { task_id: id, ...(state.manifest ? { task_manifest: state.manifest } : {}) };
+      },
+      codePendingLoad: async () => null,
+      codePendingActive: () => false,
+      codeFileTree: async () => ({ ok: true, files: ['src/allowed.js'] }),
+      codeProjectOverview: async () => ({ ok: true, path: 'PROJECT_CONTEXT.md', repo, ref: 'main', purpose: 'test', fileCount: 1, content: 'safe overview' }),
+      codePathProtected: () => false,
+      codePathOk: () => true,
+      codePushGuard: () => '',
+      codeTaskManifestNormalize: value => value && value.version === 1 ? { ...value, allowed_paths: [...value.allowed_paths].sort() } : null,
+      codeTaskLoad: async (_env, owner, taskRepo, id) => state.manifest ? { owner_user: owner, repo: taskRepo, task_id: id, task_manifest: state.manifest } : null,
+      codeGetFile: async (_env, _repo, path) => {
+        if (!state.manifest) throw new Error('target file read before Manifest lock');
+        state.targetReads.push(path);
+        return { ok: true, exists: true, text: 'const value = 1;', sha: 'base-sha' };
+      },
+      agentContextBuild: async () => ({ systemPrompt: '' }),
+      codeEditRules: () => 'rules',
+      codeKeywords: () => [],
+      codePick: () => [],
+      codeShow: () => 'file excerpt',
+      codeLLM: async () => { state.modelCalls++; return { text: 'ASK: confirm the scope', from: 'test-model' }; }
+    });
+    const env = { KV: { put: async () => {}, get: async () => null }, CODE_CLAIMS: {} };
+    const result = await box.runProject(env, user, { names: ['聚合体'], repo, files: ['src/allowed.js'] }, '请修改 src/allowed.js', [], true, taskId, '', {});
+    return { result, state };
+  }
+  const success = await attempt();
+  assert.equal(success.result.ask, true);
+  assert.deepEqual(success.state.targetReads, ['src/allowed.js']);
+  assert.deepEqual(success.state.manifest.allowed_paths, ['src/allowed.js']);
+  assert.equal(success.state.modelCalls, 1);
+  const denied = await attempt({ failManifest: true });
+  assert.equal(denied.result.ok, false);
+  assert.deepEqual(denied.state.targetReads, []);
+  assert.equal(denied.state.modelCalls, 0);
+});
