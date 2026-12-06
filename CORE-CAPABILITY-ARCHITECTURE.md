@@ -236,7 +236,7 @@ P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 
 ### 15.1 与既有权威账本的关系
 
-- 本文件第 5 节仍是唯一产品阶段路线：P0 既有底座收尾；P1 AI Team Orchestrator；P2–P7 为后续模块建设。
+- 本文件不再定义产品路线。P0–P7 唯一建设顺序由 AI-TEAM-ROADMAP.md 维护；本节仅保留 2026-12-04 的历史证据快照。
 - `ACCEPTANCE.md` 继续分别维护 AgentOS UCK/五层能力、Workbench 自动验收与 WORKBENCH-01～17、TASK-LINEAGE/TASK-WORKFLOW 等独立分母。
 - `WORKBENCH-HARD-CONSTRAINT-AUDIT.md` 继续维护十项工作台硬约束，不因本节改变分母或历史状态。
 - `AGENTOS-AUDIT-GOVERNANCE.md` 维护 Audit Core、十个审计模块、十二个质量审计领域及认知整改核销状态；架构文档不作为代码实现证据。
@@ -253,13 +253,13 @@ P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 | P0-X5 审计与证据链 | P0 Audit Core / Knowledge & Observability / UEAP | 部分完成 | 已有 `AGENTOS-AUDIT-GOVERNANCE.md` 统一架构；main 已有 task/actor 历史和 Delivery Evidence 等分散基础；PR #403 增加 Agent 模型调用事件主体归属修复。 | Audit Event Schema 的统一写入、审计先写后执行、审批绑定、跨模块 correlation 查询、完整 Evidence Ledger 和审计存储故障 fail-closed 尚未证明完整实现。 |
 | P0-X6 失败恢复与防死循环 | P0 / Workflow Engine / AgentOS UCK / 硬约束 6、9 | 部分完成 | 已有模型请求级 timeout/fallback、有界循环、任务取消、checkpoint/rollback 和 Actions job timeout。 | 全任务 deadline、取消传播到模型/工具/GitHub/Preview、失败统一终态与回滚、Issue Agent 429 回队列仍未闭环。 |
 | P0-X7 分层测试与证据复用 | P0 全部模块 / ACCEPTANCE / 硬约束 4、10 | 部分完成 | main 有 Node、契约、Playwright、Preview、真实 Runtime 等分层测试；PR #420/#421/#422 的当前 SHA 验证记录可复核；test-project 已有成功证据缓存与协调测试。 | 安装冻结期间浏览器/真实 Worker 验证明确受阻；每个 PR 当前 SHA 的适用测试仍须核对；不得把 skipped、旧 SHA 或缓存命中误作完整 E2E。 |
-| P0-X8 核心产品闭环 | P1 AI Team Orchestrator（不是 P0 新阶段） | P1 规划已定义；实现未核销 | CORE 第 14 节已有双模型只读 Planner→Executor→Reviewer 首个切片设计；现有单 Agent/工具循环可复用。 | 尚无两个不同模型/Agent/Runtime 的真实端到端团队协作证据。此项保留为 P1 产品闭环目标，不得倒置 P0–P7 优先级。 |
+| P0-X8 核心产品闭环 | P1 Total Agent orchestration（不是 P0 新阶段） | P1 规划已定义；实现未核销 | CORE 第 14 节已有双模型只读 Planner→Executor→Reviewer 首个切片设计；现有单 Agent/工具循环可复用。 | 尚无两个不同模型/Agent/Runtime 的真实端到端团队协作证据。此项保留为 P1 产品闭环目标，不得倒置 P0–P7 优先级。 |
 
 ### 15.3 当前 P0 判定与下一步
 
 1. **P0 仍未整体收尾。** 八个横切维度目前没有任何一项可仅凭现有文档和局部证据整体核销；其中 X1、X2、X3、X4、X5、X6、X7 均为部分完成。
 2. **P0 的实际分母不变。** Workbench 十项硬约束、Workbench 14/17 项验收、AgentOS UCK 和 Audit Core 各自保持独立分母与历史记录；不得将它们相加成一个新百分比。
-3. **P1 不冒充 P0。** X8 是 P1 AI Team Orchestrator 的最终产品闭环目标；可以做只读准备和能力盘点，但不能以它替代 P0 底座收尾。
+3. **P1 不冒充 P0。** X8 是 P1 Total Agent orchestration 的最终产品闭环目标；可以做只读准备和能力盘点，但不能以它替代 P0 底座收尾。
 4. **下一步先核销有代码落点的真实阻塞：** 继续复核剩余 Actions 入口的触发/去重矩阵（PR #425 已移除 apply-v105 直接写 main 旁路，但合并后的首次 workflow_dispatch/Relay 实际运行仍待验证）；检查依赖适配层与离线测试边界；对 UEAP 入口逐个做 task/actor/correlation 覆盖盘点；优先审查任务级 scope、秘密隔离、全任务 deadline 与证据缺失 fail-closed。
 5. 每项继续遵守历史验收 → main → 相关 PR/分支 → 最小缺口 → 当前 SHA 测试 → 真实运行 → 合并 → main 复验 → 权威文档回写。全局安装冻结未解除前，安装依赖型验证统一标记 `BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE`；不触发生产部署。
 
