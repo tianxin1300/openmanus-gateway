@@ -2,7 +2,7 @@
 
 - 版本：2026-12-04
 - 状态：目标架构与推进路线；不是实现/测试/验收声明
-- 产品主线：AI Team Orchestrator 优先
+- 产品主线：Universal Agent Engine / Total Agent（唯一总 Agent 产品）
 - 从属文档：[AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md)、[TOOL-HUB-ROADMAP.md](./TOOL-HUB-ROADMAP.md)
 
 ## Architecture taxonomy and authority (2026-12-07)
@@ -24,7 +24,7 @@ Authority: GLOBAL-PRODUCT-ARCHITECTURE.md owns user-confirmed product decisions;
 
 ## 2. 八大核心能力模块
 
-### 1) AI Team Orchestrator｜AI 团队指挥中心
+### 1) Total Agent Orchestration｜总 Agent 统筹与调度
 理解用户目标和验收标准；拆解任务、分配角色、管理依赖与并行；选择合适模型/Agent/Runtime；组织上下文共享、结构化交接、互审、冲突协调、取消、恢复和最终交付。必须具备停止条件、预算与权限边界，不能无限循环或无界重试。
 
 ### 2) AgentOS｜智能体认知内核
@@ -73,7 +73,7 @@ Trust & Governance 与 Knowledge & Observability 横切所有环节。任何模�
 | 优先级 | 阶段 | 目标 | 验收重点 |
 |---|---|---|---|
 | P0 | 既有底座收尾 | AgentOS、Gateway/Router、Worker Runtime、Workbench 14 项和既有承诺 | 历史验收、SHA、Actions、Preview、真实运行逐项核实 |
-| P1 | AI Team Orchestrator | 任务拆解、角色分工、依赖、交接、互审、停止与交付 | 两个不同模型/Agent/Runtime 的真实端到端协作 |
+| P1 | Total Agent orchestration | 任务拆解、角色分工、依赖、交接、互审、停止与交付 | 两个不同模型/Agent/Runtime 的真实端到端协作 |
 | P2 | Model & Runtime Gateway | 合法连接、能力发现、统一调用、路由与故障处理 | 官方授权矩阵、真实调用、限流/超时/撤权测试 |
 | P3 | Tool Hub | 目录、工具生命周期和受控调用 | H0 现状盘点后逐步实现 H1-H3 |
 | P4 | Workflow Engine | 可恢复、可取消、可审计的任务自动化 | 检查点、幂等、失败恢复、停止条件 |
@@ -422,26 +422,11 @@ Source: https://chat.z.ai/legal-agreement/terms-of-service (Terms last updated 2
 
 ## 2026-12-06 — Global, local-first, BYOA architecture constraints (authoritative)
 
-[GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md) is the authoritative cross-cutting architecture decision. All eight capability modules and P0–P7 work must respect: local Total Agent by default; local provider-secret and project-data custody; minimal serverless cloud control plane; parallel official-account authorization and user API-key connection modes; Email/Google/Apple identity; provider-neutral Billing & Entitlements contracts with four direct-payment families: priority-1 first-launch Lemon Squeezy card/USD; priority-2 crypto (USDT/BTC) capability reserved from the first launch architecture with separate live-activation gate; optional Paddle Merchant of Record and Stripe direct-card alternatives; later Alipay/CNY and WeChat Pay/CNY adapters; separate App Store/Google Play adapters; USD-first but configuration-driven pricing; English-first UI/errors/API/logs/new normative docs with Simplified Chinese second. Billing entitlements must remain independent of model-provider usage billing. Lemon Squeezy is selected as the priority-1 first-launch card/USD direction; crypto (USDT/BTC) is priority 2 with a reserved adapter slot and a separate live-activation gate. Paddle and Stripe are optional card alternatives, not selected fallbacks. Exact prices, billing periods and lifetime plans remain undecided. These constraints do not change existing acceptance denominators or imply implementation is complete.
+[GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md) owns global product decisions, including local-first execution, dual BYOA modes, identity, localization and the payment/Credits rollout. This document owns only the eight capability-module boundaries. Do not copy vendor priority or payment activation rules here.
 
+The Billing & Entitlements capability must implement the provider-neutral contracts and staged rollout defined in GLOBAL-PRODUCT-ARCHITECTURE.md §4: Paddle USD subscriptions for first launch; Coinbase Commerce USDT/USDC reserved as priority 2; Alipay/WeChat Pay later; OpenRouter-style platform Credits after listing (approximately 2–3 months), not in launch scope. Platform Credits never pay BYOA model-provider usage. These are target decisions, not implementation or acceptance evidence.
 
-## Payment provider abstraction alignment (2026-12-06)
-
-Billing & Entitlements is a provider-neutral core. Domain services depend on internal contracts, never directly on Stripe or another vendor SDK. Four direct-payment channel families are reserved: card/USD (priority-1 first launch Lemon Squeezy; optional Paddle Merchant of Record and Stripe direct-processing alternatives), crypto (priority-2 capability and provider-neutral adapter slot reserved from first launch; Coinbase Commerce and NOWPayments candidate slots, live activation gated separately), Alipay, and WeChat Pay. Apple App Store and Google Play remain distinct store-purchase adapters; Gumroad is optional. USD remains the default public reference currency, with regional payment methods and settlement/presentment currencies configured independently. Reservation only; no live payment implementation is implied.
-
-
-## Payment channel activation phases (2026-12-06)
-
-The four payment channel interfaces are defined together, but launch activation is phased:
-
-- **Priority 1 first payment launch:** Lemon Squeezy card payments with USD-denominated product prices and orders. **Priority 2:** reserve crypto (USDT/BTC) capability and adapter slot from the first launch architecture; live checkout activation requires a separate provider, asset/network, custody, security, and jurisdiction gate. Paddle and Stripe remain optional alternative card adapters. Coinbase Commerce and NOWPayments are candidate crypto processors.
-- **Later phase:** Alipay and WeChat Pay adapters for CNY/RMB collection, enabled only after regional provider eligibility and compliance acceptance.
-- **Global default:** USD remains the public reference pricing currency. Later CNY collection is a regional payment option, not a change to the global default.
-
-All adapters implement the same provider-neutral order, verified-payment-event, refund/revocation, reconciliation, and entitlement contracts. These are architecture and sequencing decisions, not evidence that any payment adapter is implemented or live.
-
-
----
+Existing acceptance denominators remain unchanged.
 
 ## 2026-12-06 — Three-layer platform mapping to the existing core modules
 
