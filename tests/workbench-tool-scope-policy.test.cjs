@@ -2086,6 +2086,7 @@ test('TSP-069: non-read-only branch actions cannot auto-promote a legacy branch 
     codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : '',
     codeRepoOk: (_env, repo) => repo === 'owner/repo',
     codeWorkbenchBranchKey: () => 'branch-record',
+    codeGitRefUrl: (_repo, ref) => ref,
     codeGhApi: async () => { githubCalls++; return { ok: true, status: 200 }; },
     codeTaskRecord: async () => { taskRecordWrites++; return { checkpoint: {}, task_manifest: null }; },
     codePreviewConfig: () => null
