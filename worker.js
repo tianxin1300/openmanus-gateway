@@ -4417,6 +4417,8 @@ async function providerAccountChat(env,user,id,input){
   const agent_run_id=input.agent_run_id==null?crypto.randomUUID().replace(/-/g,""):String(input.agent_run_id).trim().toLowerCase();
   if(!/^[a-f0-9]{32}$/.test(correlation_id)||!/^[a-f0-9]{32}$/.test(agent_run_id))return{ok:false,status:400,code:"MODEL_EXECUTION_CONTEXT_INVALID"};
   const hasScopeClaim=input.project_id!=null||input.resource_scope!=null;
+  const requiresResourceScope=agent_id==="code-project"||agent_id==="code-auto-repair";
+  if(requiresResourceScope&&!hasScopeClaim)return{ok:false,status:403,code:"EXECUTION_RESOURCE_SCOPE_REQUIRED"};
   const executionScopeFields=hasScopeClaim?await providerExecutionScopeResolve(env,user,task_id,input.project_id,input.resource_scope):{};
   if(hasScopeClaim&&!executionScopeFields)return{ok:false,status:403,code:"EXECUTION_RESOURCE_SCOPE_INVALID"};
   if(!Array.isArray(loaded.account.verified_models)||!loaded.account.verified_models.includes(model))return{ok:false,status:403,code:"MODEL_NOT_VERIFIED"};
