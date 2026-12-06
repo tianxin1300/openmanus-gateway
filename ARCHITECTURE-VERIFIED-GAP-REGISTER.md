@@ -436,3 +436,16 @@ This section extends the existing P0–P7 / AG-01–AG-10 map to the product-own
 - The billing CI planner now routes source/docs changes to L1 contract tests and L2 service integration tests, with regression coverage proving the service suite is not accidentally folded into L1.
 - PR #1095 exact head `2ab2b66e9762e52ae75ff8fe9390efa85382055c`, Run `47670243159`: L1 PASS (24 tests), L2 PASS (32 tests), L3 PASS (GitHub lifecycle and Workbench merge/CAS E2E), L4 SKIPPED by impact plan.
 - The billing service slice is locally/mock verified only. No durable production persistence, Stripe, crypto processor, regional payment adapters, store billing, Worker route, or live payment is accepted.
+
+
+### 11.5 Payment-provider activation decision revision (2026-12-06 16:04Z)
+
+The product owner revised the provider sequence after the earlier crosswalk snapshot. This revision supersedes all earlier statements in this register that described Stripe + crypto as the initial launch.
+
+- **First launch:** Lemon Squeezy card/USD checkout against USD-denominated orders.
+- **Fallback / alternative:** Paddle as an alternative Merchant of Record provider. It is not a requirement to integrate Paddle alongside Lemon Squeezy at first launch.
+- **Reserved later:** Stripe direct card processing and crypto checkout (USDT/BTC). Coinbase Commerce and NOWPayments remain candidates for the later crypto adapter; neither is selected.
+- **Later regional phase:** Alipay and WeChat Pay for CNY/RMB collection.
+- Apple App Store and Google Play remain separate store-billing adapters; Gumroad remains optional.
+- USD remains the global public reference currency. This decision changes provider sequencing, not the provider-neutral billing contracts.
+- PR #1095's current code is still vendor-neutral contract + Mock Adapter only. It does not implement Lemon Squeezy, Paddle, Stripe, crypto, Alipay, WeChat Pay, or store billing. GPA-01/03/04 remain unaccepted.
