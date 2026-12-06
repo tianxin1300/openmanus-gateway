@@ -79,7 +79,7 @@ Trust & Governance 与 Knowledge & Observability 横切所有环节。任何模�
 | P4 | Workflow Engine | 可恢复、可取消、可审计的任务自动化 | 检查点、幂等、失败恢复、停止条件 |
 | P5 | Trust & Governance | 全链路安全与审批治理 | 越权负向测试、凭据安全、审批、审计与撤权 |
 | P6 | Knowledge & Observability | 团队记忆、轨迹、质量、成本和交付追踪 | 来源/权限隔离、纠错、成本与质量证据 |
-| P7 | 开放基础设施与生态 | Manifest、Capability、Registry、联邦与生态 | 由真实互操作需求驱动，不预先承诺规模 |
+| P7 | Agent Developer Ecosystem / Agent Store | 第一方与第三方共用 Manifest/Capability 契约、互操作、SDK/authoring、隔离验证、来源证明/签名、Registry/discovery、发布与初始非商业开发者分发；商业卖家入驻、抽成/分账与创作者提现后置并单独验收 | 至少两个独立 Agent 实现互操作；供应链、签名、授权运行、生命周期和撤销门禁通过；首发不含付费市场或分账 |
 
 安全治理不是等到 P5 才开始；默认拒绝、最小权限、密钥保护、审计、停止条件和反重复执行从 P0 起就是每项功能的强制门槛。Tool Hub 的 H0 是当前可立即执行的盘点任务，不代表 P3 已实现。
 
