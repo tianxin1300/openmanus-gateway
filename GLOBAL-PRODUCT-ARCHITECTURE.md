@@ -161,7 +161,7 @@ This is **not a new product direction or an additional roadmap track**. It resta
 | Existing priority | Role in the universal Agent engine and scenario-Agent vision |
 |---|---|
 | P0 — existing platform foundations and commitments | Complete and secure the AgentOS, Gateway/Router, Runtime, Workbench, task/context, identity and delivery foundations. |
-| P1 — AI Team Orchestrator | The Total Agent coordinates specialist Agents, roles, plans, handoffs, review, recovery and delivery. Scenario-specific Agent teams are real user-facing workloads of this orchestrator, not separate orchestration engines. |
+| P1 — Total Agent orchestration | The Total Agent coordinates specialist Agents, roles, plans, handoffs, review, recovery and delivery. Scenario-specific Agent teams are real user-facing workloads of this orchestrator, not separate orchestration engines. |
 | P2 — Model & Runtime Gateway | Connect user-authorized provider accounts, API-key integrations and permitted local/remote runtimes through provider-neutral capability and invocation contracts. |
 | P3 — Tool Hub | Discover and govern tools/connectors with typed capabilities, least privilege, lifecycle and execution-boundary enforcement. |
 | P4 — Workflow Engine | Supply durable scheduling, task graphs, dependencies, checkpoints, cancellation, retries, recovery and bounded execution. |
