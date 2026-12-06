@@ -71,11 +71,15 @@ test("provider local runtime source plus docs selects only its focused suites wi
     changed: [
       "provider-local-runtime/vault.cjs",
       "provider-local-runtime/siwc.cjs",
+      "provider-local-runtime/cli.cjs",
+      "provider-local-runtime/bridge-worker.mjs",
       "PROVIDER-SIWC-LOCAL-AUTH.md"
     ],
     allTests
   });
   assert.deepEqual(plan.l1Files, [
+    "tests/local-runtime-task-bridge.test.cjs",
+    "tests/provider-local-runtime-cli.test.cjs",
     "tests/provider-local-runtime-siwc-inference.test.cjs",
     "tests/provider-local-runtime-siwc.test.cjs",
     "tests/provider-local-runtime-vault.test.cjs"
