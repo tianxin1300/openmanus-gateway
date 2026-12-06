@@ -192,7 +192,7 @@ Preserve the original priority boundaries:
 - P6: Knowledge & Observability.
 - P7: open infrastructure and ecosystem — Agent Manifest/Capability, lifecycle/interoperability, Registry/discovery, trust/signing, compatibility, third-party developer authoring/validation/publishing/distribution, and longer-term Agent Network.
 
-Agent Builder and an Agent catalogue/marketplace are P7 ecosystem surfaces, sequenced after P0–P6 foundations and real interoperability needs; do not create P8 or elevate marketplace ahead of the core execution/governance loop. First-party scenario packages can exercise P0–P6; third-party packages are admitted through P7 contracts and P5 trust controls. Neither can override identity, tenant isolation, user consent, tool/resource scope, audit, safety or final side-effect validation.
+The initial P7 Agent Store release is developer distribution only: authoring, validation, provenance/signing, Registry/discovery, publication, installation and version distribution. Paid listings, seller onboarding, commissions, revenue share, split payouts and creator withdrawals are later commercial capabilities requiring separate acceptance after P0–P6 governance and real interoperability gates; do not create P8. First-party scenario packages can exercise P0–P6; third-party packages are admitted through P7 contracts and P5 trust controls. Neither can override identity, tenant isolation, user consent, tool/resource scope, audit, safety or final side-effect validation.
 
 The GLOBAL-PRODUCT-ARCHITECTURE.md section 'Universal Agent Engine and scenario-based Agent products' now includes this explicit P0–P7 crosswalk. The existing ARCHITECTURE-VERIFIED-GAP-REGISTER.md remains the single architecture-to-code crosswalk; do not create a duplicate matrix or alter any P0–P7, AG-01–AG-10, AgentOS UCK, UEAP, Workbench or Audit Core acceptance denominator.
 
@@ -206,7 +206,7 @@ Status remains PRODUCT DIRECTION CONFIRMED / IMPLEMENTATION MAPPING AND ACCEPTAN
 The user's final vision is a platform, not only a multi-model chat product:
 - **Universal Agent Engine / Total Agent (one product):** the Total Agent is the engine's single root orchestration Agent and master gate; P0–P6 provide its foundations and authorized model/runtime, tool, workflow, governance and knowledge/observability capabilities.
 - **Scenario Agents:** first-party and third-party domain packages executed as bounded P1 workloads on the same engine.
-- **P7 Agent Developer Ecosystem:** Manifest/Capability standards, interoperability, developer SDK/authoring, validation, provenance/signing, Registry/discovery, publishing, distribution and later marketplace/commercial surfaces.
+- **P7 Agent Developer Ecosystem:** shared Manifest/Capability standards, interoperability, developer SDK/authoring, validation, provenance/signing, Registry/discovery, publishing and initial non-commercial package distribution; commercial marketplace and creator payouts are later separately accepted capabilities.
 
 This clarifies the already-approved P0–P7 destination; do not add P8. Earlier 2026-12-03 statements in PRODUCT-VISION, AI-TEAM-ROADMAP, AgentOS Cognitive Architecture and PROJECT-MEMORY that deferred or excluded Marketplace are historical and superseded by the 2026-12-06 decision. P0–P6 execution/governance closure remains the engineering priority; P7 remains the final ecosystem destination.
 
