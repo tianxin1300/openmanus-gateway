@@ -61,7 +61,7 @@ This summary is a navigation/continuity aid. It does not override the linked nor
 
 ## 项目与协作约定
 - 仓库：tianxin1300/openmanus-gateway（项目名：聚合体）。
-- 主线目标：按已约定的 14 项阶段目标推进 AI 驱动的多项目开发、管理、验证与交付工作台。
+- Workbench-specific scope: the historical 14-item Workbench acceptance track is an independent product-scenario ledger, not the global product roadmap. The only global build-priority sequence is P0–P7 in `AI-TEAM-ROADMAP.md`; preserve the Workbench denominator and evidence without treating it as a competing project phase plan.
 - 每个新任务/分支先读本文件和相关验收文档；先扫仓库现有实现，再决定是否补充，避免重复造轮子。
 - 所有 PR/分支（包括 Draft、关闭、冻结项）都是功能素材，必须参与全局查重和差异审计。PR 状态不等于功能价值：main 已有的去重，main 缺失且依赖完整的独有功能提取整合并验证；不得整包覆盖未经核验的历史。
 - 不部署生产，除非用户明确授权。合并 main 不等于授权生产部署。
@@ -623,4 +623,4 @@ The current open-PR inventory contains 21 PRs. The unique architecture crosswalk
 No PR merge, branch deletion, production dispatch, Build/Preview/deploy, live payment or funds movement is authorized by this inventory.
 
 
-Latest exact-head evidence for the PR #1270 crosswalk: head 4e456a631f4c8d6986dd87e81251ca1a208d3214, test-project Run 47697000806 (L1 831/831 PASS, L2 NOT_REQUIRED, L3 PASS, L4 SKIPPED). This validates documentation and static source-review records only; it does not accept Provider Account, Local Runtime, Workbench tool-policy, Billing or P0–P7 as complete.
+Latest exact-head evidence for PR #1270: head `903d87921d422be6275d2af03262dae606c0a652`; `test-project` Run [47705030484](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47705030484) completed SUCCESS. L1 831/831 PASS; L2 NOT_REQUIRED for this documentation/static-review delta; L3 GitHub lifecycle and Workbench merge/CAS E2E PASS; L4 SKIPPED; installation-freeze status PASS with no installation. This validates only the documentation integration and recorded static source-review scope. It does not accept Provider Account, Local Runtime, Workbench tool-policy, Billing or P0–P7 as complete; PR #1270 remains Draft/unmerged and no production deployment occurred.
