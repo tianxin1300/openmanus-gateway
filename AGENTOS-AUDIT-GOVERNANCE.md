@@ -512,3 +512,14 @@ This is a bridge, not yet canonical Audit Core/UEAP integration: events are KV r
 - Exact code/test SHA `b24b99b8730b2aa8b0b316be31e650ae2b20d381`; Run [47597914058](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47597914058): L1 917/917 PASS, L2 NOT REQUIRED, L3 SKIPPED, L4 SKIPPED.
 - State: **IMPLEMENTED_NOT_INTEGRATED**. This is not UEAP-wide adoption and does not close G0 or declare Audit Core complete.
 - Remaining G0 work: server-derived project/task/resource scope and policy decision; propagate correlation/agent-run identity through all model and tool entrypoints; connect Local Runtime approval references to the common approval event contract; unify Evidence Ledger/query/retention and high-impact fail-closed writes; add bypass, cross-project, revoke, replay, and storage-failure coverage.
+
+
+## 2026-12-06 — UEAP correlation propagation across existing model entrypoints
+
+- Code/test SHA: `b3bd41b8dd23923cb7a42eb07479dfc1795c9869`.
+- Exact-head test-project Run [47598425188](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47598425188): **SUCCESS**; L1 **918/918 PASS**; L2 **NOT REQUIRED**; L3 **SKIPPED**; L4 **SKIPPED**.
+- Server-generated `correlation_id` and per-agent `agent_run_id` now propagate through the current Web Chat `runWorkChat` → `providerAccountPrompt` path, repeated Code Agent `codeLLM` calls, Feishu `fsLLMMsgs` loops, and translation/Riva/fallback/summary Provider calls.
+- Provider context objects retain their IDs across repeated model calls in the same execution. Separate translation sub-agents receive distinct run IDs while sharing the parent correlation.
+- PACC-G0-062 adds regression contracts for these propagation paths. The first run, 47598339534, exposed a test-harness mismatch: the isolated `runWorkChat` VM omitted the Worker runtime `crypto` global. The harness now injects Node `webcrypto`, matching the Worker runtime contract; the final run passed 918/918. This was a test-harness fix, not a relaxation of product behavior.
+
+**Still not G0-complete:** this propagation does not yet create a server-derived project/repo/ref/path resource scope or unified Policy Decision, does not bridge every Dify/connector/scheduled/automation route, and does not provide a complete tamper-evident Evidence Ledger. Overall G0 remains OPEN; this is IMPLEMENTED_NOT_INTEGRATED.
