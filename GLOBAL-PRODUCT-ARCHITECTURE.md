@@ -173,6 +173,8 @@ USDT and BTC capability is reserved from the first launch architecture, but no c
 
 ## 10. Universal Agent Engine and scenario-based Agent products (user-confirmed 2026-12-06)
 
+**Terminology and product boundary (confirmed 2026-12-07):** Universal Agent Engine and Total Agent are not two separate products or a platform-plus-independent-root-agent stack. Universal Agent Engine is the product/engine name; the user's Total Agent is the engine's single root orchestration Agent and policy-enforcing master gate. It coordinates all Scenario Agents and routes their authorized model, tool, workflow and knowledge capabilities. AgentOS remains the cognitive kernel of each individual Agent; Scenario Agents are bounded workloads coordinated by the Total Agent.
+
 ### P0–P7 alignment clarification (2026-12-06)
 
 This is **not a new product direction or an additional roadmap track**. It restates the already-approved P0–P7 final vision in product language. The authoritative priority model remains the single P0–P7 roadmap; this section must be read as a cross-cutting description of that roadmap, not as a replacement or expansion of it.
@@ -188,7 +190,7 @@ This is **not a new product direction or an additional roadmap track**. It resta
 | P6 — Knowledge & Observability | Supply scoped memory/context, provenance, evidence, telemetry, evaluation, cost/quality analysis and audit queries. |
 | P7 — Open infrastructure and ecosystem | Standardize Agent Manifest/Capability, lifecycle and interoperability (including appropriate MCP/A2A/ACP boundaries), Registry/discovery, trust/signing, compatibility, third-party developer publishing/distribution, and the longer-term Agent Network. |
 
-The reusable engine is therefore the integrated outcome of P0–P6, with P1 providing the user-visible team orchestration and P7 opening the ecosystem around it. Third-party Agent authoring, validation, signing, publishing, discovery and distribution are already part of the P7 final vision; they are not a new P8, a new product line, or a reason to prioritize a marketplace before the P0–P6 execution and governance foundations are accepted. Agent Builder and an Agent catalogue/marketplace are P7 ecosystem surfaces, sequenced after the core platform and real interoperability needs.
+The Universal Agent Engine / Total Agent is therefore the integrated product outcome of P0–P6: P1 supplies the Total Agent's root orchestration capability, while P2–P6 supply its model/runtime, tools, workflows, governance and knowledge/observability foundations. P7 opens the developer ecosystem around this same engine; it does not introduce a second orchestration product. Third-party Agent authoring, validation, signing, publishing, discovery and distribution are already part of the P7 final vision; they are not a new P8, a new product line, or a reason to prioritize a marketplace before the P0–P6 execution and governance foundations are accepted. Agent Builder and an Agent catalogue/marketplace are P7 ecosystem surfaces, sequenced after the core platform and real interoperability needs.
 
 Commercial scenario Agents are packaged applications/workflows that exercise the same P0–P6 engine under P5 governance. First-party scenario packages can be developed as product capabilities; third-party packages enter through P7 contracts and trust controls. Neither may bypass platform policy, user consent, tenant isolation, tool authorization, audit, or final side-effect validation.
 
