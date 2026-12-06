@@ -45,7 +45,7 @@ These three product layers are not the eight capability modules and are not the 
 - **AgentOS ≠ Total Agent:** AgentOS is the cognitive kernel of an individual Agent; Total Agent is the single root orchestrator and coordinates Scenario Agents and governs task-level execution.
 - **Workbench ≠ whole product:** Workbench is a controlled project execution and delivery environment and remains independently accepted against its existing denominators.
 - **UEAP ≠ Audit Core:** UEAP defines execution/handoff contracts and lifecycle; Audit Core records attributable facts and evidence. Neither substitutes for the other.
-- **Commerce separation:** first launch Paddle card + Alipay manual Credits top-ups with a unified USD-denominated ledger; Coinbase Commerce USDT/USDC follows approximately 2–3 weeks later after separate activation acceptance; WeChat Pay is later; automatic recharge follows only after the Credits ledger and provider lifecycle are live and accepted. Credits buy eligible platform products and never BYOA model-provider usage. See GLOBAL-PRODUCT-ARCHITECTURE.md §4 for the sole payment authority.
+- **Commerce separation:** first launch Paddle card + Alipay manual Credits top-ups with a unified USD-denominated ledger; Coinbase Payments USDT/USDC follows approximately 2–3 weeks later after separate activation acceptance; WeChat Pay is later; automatic recharge follows only after the Credits ledger and provider lifecycle are live and accepted. Credits buy eligible platform products and never BYOA model-provider usage. See GLOBAL-PRODUCT-ARCHITECTURE.md §4 for the sole payment authority.
 
 ## 4. Dependency and sequencing rules
 
