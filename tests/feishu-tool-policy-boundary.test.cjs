@@ -98,6 +98,11 @@ test('FEISHU-ADMIN-004: agent-plan still executes a valid read tool after policy
     fsLLMMsgs: async () => ++round === 1 ? JSON.stringify({ tool: 'read_data', args: { query: 'x' } }) : JSON.stringify({ reply: 'done' }),
     fsAgentParse: raw => JSON.parse(raw),
     fsIsWrite: () => false,
+    fsToolPolicyExecute: async (cx, tool, args) => {
+      assert.equal(cx.memoryUser,'owner-account');
+      assert.equal(cx.agentId,'feishu-agent-plan');
+      return await tool.run(cx,args);
+    },
     json: body => ({ body, status: 200 })
   };
   vm.runInNewContext(policy + '\n' + plan + '\nglobalThis.plan = feishuAgentPlan;', sandbox);
