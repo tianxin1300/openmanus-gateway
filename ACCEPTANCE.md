@@ -2342,3 +2342,15 @@ The later PR #721 documentation head `e1515a4e714ba898260076ecbe909677a297a5ce` 
 - Failed-run triage: Run 47599069690 failed because the new static contract test used the wrong route path (`/api/file-ai`); the actual route is `/api/file/ai`. The test anchor was corrected; final run above passed. No product assertion was weakened.
 
 **Remaining G0 gaps:** Workbench task/repository/ref/path ownership still needs a single server-derived UEAP resource scope and Policy Decision; Local Runtime approval references still need the common approval contract; Dify, connector, scheduled and other service-principal paths still need end-to-end actor/resource binding; the Evidence Ledger is not yet a unified tamper-evident event chain. Overall G0 remains OPEN.
+
+
+## 2026-12-06 — server-owned task/Agent identity across public Provider routes
+
+- Code/test SHA: `01bcb42c2565827478b461e0cf59943733d41506`.
+- Exact-head Run [47599150226](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47599150226): **SUCCESS**, L1 **920/920 PASS**, L2 **NOT REQUIRED**, L3/L4 **SKIPPED**.
+- Direct ProviderAccount chat no longer forwards caller-supplied task/agent/correlation/run IDs or project/resource/policy/approval claims. It creates a server-owned task, fixed `provider-account-api` actor label, correlation and Agent-run IDs; the old client task label is returned only as `client_task_ref`.
+- Web Chat, File AI, Translate and OpenAI-compatible Provider routes also use server-generated execution IDs. Translation subcalls share one task/correlation and receive distinct Agent-run IDs. The response exposes trace IDs where the API contract supports it.
+- PACC-G0-063 verifies the direct route dynamically with forged task/agent/correlation/run IDs and forged project/resource/policy/approval claims. PACC-G0-064 protects server-derived IDs and Agent labels across the other public route implementations.
+- Failed-run triage: Run 47599069690 failed because the new test used `/api/file-ai`, but the actual route is `/api/file/ai`; corrected the test anchor. Final exact-head Run 47599150226 passed all 920 tests.
+
+**Still open:** Workbench's task/repo/ref/path manifest is enforced by its existing code workflow, but is not yet attached to Provider model audit as a verified resource scope; the shared UEAP Policy Decision and approval linkage are not implemented end-to-end; remaining service-principal, connector, Dify and scheduled execution paths still need complete actor/resource mapping; Evidence Ledger remains incomplete. G0 is not accepted or closed.
