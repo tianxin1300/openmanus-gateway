@@ -2303,3 +2303,33 @@ Commercial assumptions such as 30% commission, USD 99/year certification, USD 19
 - The verified `main` HEAD at this check was `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`.
 - Exact-head pre-merge workflow runs #47690148513 (#667) and #47690920200 (#1080) succeeded. No post-merge push workflow run, check-run or status context was returned for the merge SHA; post-merge CI is therefore NOT VERIFIED, not PASS.
 - This records documentation integration only. It does not close Provider-account/G0, Agent Store, P0–P7, or any independent acceptance denominator. No production deployment or payment activation occurred.
+
+
+## 2026-12-07 — P7 paid Agent commerce and separate model-cost accounting (FUTURE / NOT ACCEPTED)
+
+This records the user's confirmed long-term commercial direction within the existing P7 Agent Developer Ecosystem. It does not change the initial non-commercial Agent Store release, the P0–P7 sequence, GPA-01–GPA-10 denominator, or §4 Credits restrictions.
+
+A developer may eventually publish a paid Scenario Agent. A buyer pays for the Agent's service/entitlement; the developer receives a configurable contracted revenue share and the platform receives a configurable commission. Pricing may support one-time purchase, subscription or metered Agent-service access. No example price or 70/30 split is a confirmed price or commission policy.
+
+The architecture must preserve two separate economic records:
+
+- **Agent commerce:** buyer, publisher, immutable package/version, price, order, verified payment, entitlement lifecycle, gross Agent fee, platform commission, developer payable, refunds, disputes, tax, reconciliation and payout.
+- **BYOA provider usage:** user-owned ProviderAccount/AuthGrant or API-key grant, provider/model, task/run linkage, provider-sourced usage/cost where available, and provider billing ownership. The user's provider account pays its own model provider. Do not infer exact monetary cost from call counts or claim platform-funded model usage.
+
+The product may later present an aggregated invoice or usage summary, but the underlying payees, transactions, ledger entries, refund ownership and provider billing remain distinct. Agent purchase does not grant access to user models, API keys, files, projects, tools or runtime resources; all are separately authorized at invocation.
+
+**Credits remain unchanged:** under GLOBAL-PRODUCT-ARCHITECTURE.md §4, Credits buy Pro, plugins and templates only. They do not pay BYOA model-provider invoices. This update does not authorize Agent purchases from Credits or a pooled model-credit wallet. Any such expansion requires a separate explicit product decision and legal/accounting acceptance.
+
+### Later P7 commercial acceptance criteria (not a new acceptance denominator)
+
+- Seller identity, ownership, eligibility, tax and jurisdiction checks.
+- Immutable Agent package/version, publisher provenance and price binding.
+- Buyer disclosure, consent, checkout, verified/idempotent payment events and entitlement grant.
+- Configurable commission/revenue-share contracts and append-only attributable accounting.
+- Refund, partial-refund, expiry, dispute/chargeback and entitlement-revocation lifecycle.
+- Settlement, reconciliation, payout-provider eligibility, payout controls and tax reporting.
+- Fraud/abuse controls, seller suspension, package takedown, audit and buyer/seller isolation.
+- Invocation-time entitlement verification plus independent P0/P5 authorization for provider accounts, API keys, project/task/resource scope, tools and approvals.
+- Separate model usage evidence and BYOA provider billing ownership; no invented costs when the provider does not expose reliable usage pricing.
+
+**Status: PRODUCT DIRECTION CONFIRMED / IMPLEMENTATION NOT MAPPED TO CODE / NOT IMPLEMENTED / NOT ACCEPTED.** No seller onboarding, live Agent sales, commission collection, creator payout, pooled model usage, live checkout or real funds movement is authorized by this entry.
