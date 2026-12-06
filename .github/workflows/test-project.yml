@@ -601,11 +601,46 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Restore prepared Node tooling only
-        uses: ./.github/actions/installation-cache
+      - name: Locate matching prepared Node tooling artifact
+        id: prepared-tooling
+        uses: actions/github-script@v7
+        env:
+          PACKAGE_LOCK_HASH: ${{ hashFiles('package-lock.json') }}
+          PREPARED_BRANCH: ${{ github.head_ref }}
         with:
-          wrangler: ${{ github.event_name == 'pull_request' }}
-          playwright: false
+          script: |
+            const expectedName = 'pr978-node-tooling-' + process.env.PACKAGE_LOCK_HASH;
+            const branch = process.env.PREPARED_BRANCH;
+            const runs = await github.rest.actions.listWorkflowRuns({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 'installation-environment-prepare.yml',
+              branch,
+              status: 'success',
+              per_page: 30
+            });
+            for (const run of runs.data.workflow_runs) {
+              if (run.head_branch !== branch) continue;
+              const artifacts = await github.rest.actions.listWorkflowRunArtifacts({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                run_id: run.id
+              });
+              if (artifacts.data.artifacts.some(item => item.name === expectedName && !item.expired)) {
+                core.setOutput('run_id', String(run.id));
+                core.info('Using prepared Node tooling artifact from run ' + run.id + ' (' + run.head_sha + ').');
+                return;
+              }
+            }
+            core.setFailed('PREPARED_NODE_TOOLING_ARTIFACT_MISSING: ' + expectedName + ' for ' + branch);
+
+      - name: Download prepared Node tooling artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: pr978-node-tooling-${{ hashFiles('package-lock.json') }}
+          path: .
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ steps.prepared-tooling.outputs.run_id }}
 
       - name: Verify container browser runtime and pinned Playwright package
         shell: bash
