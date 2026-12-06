@@ -213,7 +213,7 @@ AI 在受控的项目工作区中修改代码，用户掌握变更审核和版�
 
 本节明确覆盖本文件此前追加的“Agent Infrastructure 是产品主线/近期首要战略工作”表述；此前内容保留为历史讨论记录，不再作为当前执行优先级。
 
-**聚合体当前主产品是 AI Team Orchestrator：让用户合法连接自己拥有或获授权使用的多个 AI、Agent 与 Runtime，并让它们围绕同一任务完成规划、分工、上下文交接、协作、互审、验证和交付。** 不是先建设通用 Agent Registry、开放网络或 Marketplace。
+**聚合体当前主产品是 Total Agent orchestration：让用户合法连接自己拥有或获授权使用的多个 AI、Agent 与 Runtime，并让它们围绕同一任务完成规划、分工、上下文交接、协作、互审、验证和交付。** 不是先建设通用 Agent Registry、开放网络或 Marketplace。
 
 主次关系：AI Team 是面向用户的价值与产品主线；AgentOS 是单个 Agent 的认知内核；Gateway/Router/Runtime 是接入与执行底座；Workbench 14 项是首个真实执行场景并独立验收；Agent Manifest、Capability、ACP/A2A 互操作、Registry、Scheduler 与 Agent Network 从真实协作需求中逐步沉淀，属于长期基础设施路线。
 
@@ -237,9 +237,13 @@ Tool Hub 首期先盘点仓库现有 MCP、Connector、工具注册、权限和 
 
 ---
 
+## Historical module index (2026-12-03; terminology superseded)
+
+> The module list below is a dated snapshot. Current module names are owned by CORE-CAPABILITY-ARCHITECTURE.md; Total Agent is the product master gate and AgentOS is single-Agent cognition.
+
 ## 2026-12-03 — 聚合体核心能力架构统一索引
 
-本文件涉及的产品/技术/验收内容统一服从 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的八大模块与分阶段路线：AI Team Orchestrator、AgentOS、Tool Hub、Workbench、Model & Runtime Gateway、Workflow Engine、Trust & Governance、Knowledge & Observability。AI Team Orchestrator 是当前产品主线；Agent Infrastructure 是由真实协作需求驱动的长期底层演进方向。
+本文件涉及的产品/技术/验收内容统一服从 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的八大模块与分阶段路线：Total Agent orchestration、AgentOS、Tool Hub、Workbench、Model & Runtime Gateway、Workflow Engine、Trust & Governance、Knowledge & Observability。Total Agent orchestration 是当前产品主线；Agent Infrastructure 是由真实协作需求驱动的长期底层演进方向。
 
 **状态纪律：** 核心架构属于目标规划，不代表相关功能已经实现或验收；各模块现状必须以 main 代码、测试、真实运行和 SHA/Actions 证据核实。安全治理从 P0 起横切所有模块。优先查历史验收、main 与现有 PR/分支，再补真实缺口；通过的改动及时合并，不重复造轮子，不改变 Workbench 14 项及既有硬约束分母。
 
@@ -260,7 +264,7 @@ Tool Hub 首期先盘点仓库现有 MCP、Connector、工具注册、权限和 
 
 UEAP 统一任务信封、Actor、task/correlation/parent/run ID、授权上下文、计划、任务交接、状态迁移、取消/恢复和证据引用。共同执行节奏为：接收目标 → 绑定项目/上下文/权限 → 规划 → 授权 → 分配 → 执行/交接 → 独立验证 → 审批 → 交付或明确失败状态。
 
-必须区分：Audit Event Core 负责记录事实；UEAP 负责定义 Agent 共同执行契约；AI Team Orchestrator 负责真正调度、分工、并发、交接、预算、恢复和停止。审计日志本身不会自动指挥 Agent，统一 Prompt 也不能替代服务端权限与状态机。
+必须区分：Audit Event Core 负责记录事实；UEAP 负责定义 Agent 共同执行契约；Total Agent orchestration 负责真正调度、分工、并发、交接、预算、恢复和停止。审计日志本身不会自动指挥 Agent，统一 Prompt 也不能替代服务端权限与状态机。
 
 首个工程试点是 Workbench 代码 Agent：把用户对话任务、项目/分支、Manifest、代码与模型/工具调用、测试、Preview、PR、审批、合并和部署证据关联到同一 correlation_id。先复用现有 task history、task lineage、checkpoint、Verification Result、Delivery Evidence 和门禁；未接入入口明确标记 LEGACY_UNBRIDGED。此为渐进接入目标，不代表当前所有 Agent 已统一。
 
