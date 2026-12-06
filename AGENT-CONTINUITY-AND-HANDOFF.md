@@ -260,3 +260,17 @@ The controlled Relay correctly detected that PR #1080's exact SHA already had an
 - **PR #1080:** exact head `14cc3eabbfcf0f54a1d96273c2b5e337a7ea9aae`; `test-project` Run [47690548424](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47690548424) completed SUCCESS. Installation-freeze check PASS; L1/L2 impact job SUCCESS with L2 skipped as documentation-only / not required; L3 GitHub lifecycle and Workbench merge/CAS E2E PASS; L4 SKIPPED by impact policy.
 - **PR #667:** exact head `68d84654eafa38e8e3bab236fe0e93cbed720bf3`; `test-project` Run [47690148513](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47690148513) completed SUCCESS. Installation-freeze check PASS; L1/L2 impact job SUCCESS with L2 skipped as documentation-only / not required; L3 GitHub lifecycle and Workbench merge/CAS E2E PASS; L4 SKIPPED by impact policy.
 - These are exact-head workflow checks, not full product acceptance, Agent Store implementation acceptance, provider-account acceptance or P0–P7 completion. The two PRs remain Draft and unmerged; no main write or production deployment occurred.
+
+## Post-merge status — 2026-12-07 (supersedes earlier open/Draft snapshots)
+
+The product owner explicitly authorized the sequence PR #667 → PR #1080. Both documentation workstreams are now merged into `main`:
+
+- PR [#667](https://github.com/tianxin1300/openmanus-gateway/pull/667): merged first; squash merge commit `7a5dd2de6595e4ddc02c2bda6e85cb6b4a1e148a`.
+- PR [#1080](https://github.com/tianxin1300/openmanus-gateway/pull/1080): merged second; squash merge commit `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`.
+- Current `main` HEAD at verification: `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`.
+- Their changed-file sets were verified disjoint (PR #667: 6 paths; PR #1080: 14 paths; overlap: 0). The post-merge main copies of GLOBAL-PRODUCT-ARCHITECTURE, AI-TEAM-ROADMAP, ARCHITECTURE-VERIFIED-GAP-REGISTER, ACCEPTANCE, PROJECT-MEMORY, AGENT-CONTINUITY-AND-HANDOFF and DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF were read back successfully.
+- The exact-head PR workflow evidence remains: #667 head `68d84654eafa38e8e3bab236fe0e93cbed720bf3`, Run [47690148513](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47690148513); #1080 head `f7869cc11b2cfe224cd11ccdedde0233bd89bbda`, Run [47690920200](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47690920200). These are pre-merge exact-head checks, not a post-merge workflow result or full product acceptance.
+- At the post-merge check, no push-triggered workflow run was returned for the merge SHA and GitHub reported zero check-runs / zero status contexts (status pending). Do not label post-merge CI as passed; continue to monitor separately if a required main-branch validation is expected.
+- No production deployment, production configuration change, payment activation, vendor onboarding, or live funds movement was performed or authorized by this merge approval.
+
+This section is the current status authority. Earlier statements in this file that either PR is still Draft/unmerged, that their file sets overlap, or that main remains at the old baseline are historical snapshots superseded by this record. The three product decisions remain unchanged: local-first user control; shared first-/third-party Manifest governance with server-side authorization; P7 Store initial release limited to Agent development, validation and non-commercial distribution.
