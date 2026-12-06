@@ -151,3 +151,42 @@ The matrix must map existing Workbench 14-item, Workbench hard-constraint, Agent
 - Preserve the existing installation/dependency freeze and Build-disabled policy; do not run installation or Build steps in violation of repository policy.
 - Missing remote credentials or live vendor access may limit only the corresponding external acceptance layer. Continue local contracts, Mock Adapter, static checks and deterministic tests.
 - Distinguish architecture decision, code implementation, commit, test pass, acceptance, merge, deployment and production health. A document update or a passing subset is never whole-project acceptance.
+
+
+---
+
+## 2026-12-06 execution update — architecture crosswalk found and billing contract started
+
+### Architecture mapping: reuse the existing register, do not create a duplicate
+
+- A pre-existing architecture mapping workstream was discovered: PR #667, branch `docs/architecture-verified-gap-register-20261206`, file `ARCHITECTURE-VERIFIED-GAP-REGISTER.md`.
+- That register already maps the original P0–P7, AG-01–AG-10, historical acceptance and ProviderAccount / Agent Team boundaries. A new GPA-01–GPA-10 crosswalk was appended there; do not create a second architecture matrix.
+- PR #667 current head after the crosswalk append: `c109b269d2a0e152f1bd3b312b4e02000866bc85`. It remains OPEN / DRAFT / UNMERGED. Its earlier exact-head run `47589080533` belongs to the prior head `43275b6...`, not the new crosswalk head; new exact-SHA evidence is not yet available.
+- The GPA crosswalk records main as password login/register only, no verified Google/Apple account linking or recovery, no product billing subsystem, no local Total Agent integration, and no established English-first localization framework. It distinguishes main evidence from implementation present only on open PR branches.
+- PR #667 and PR #1080 both target main and overlap on normative architecture documents. Reconcile their document overlap into one canonical integration path before merging either; do not treat either Draft branch as main.
+
+### Payment implementation: first contract + Mock Adapter slice
+
+- PR #1095: https://github.com/tianxin1300/openmanus-gateway/pull/1095
+- Branch: `feat/billing-contracts-mock-20261206`
+- Current head at this update: `b9e64c584d4b83b52cadffc762f82bd987b7abf0`.
+- Added provider-neutral contracts, billing service, test-only HMAC Mock Adapter, test-only transactional in-memory store, and 24 targeted contract/service tests (7 contract tests + 17 service tests).
+- Coverage includes channel phase/currency rules, order idempotency, customer-bound checkout/refund, adapter signature verification, exact provider/order/session/amount/currency binding, replay conflict, atomic duplicate webhook delivery, legal state transitions, entitlement grant/revocation and refund idempotency.
+- First exact-head run `47669500192` failed on a missing parenthesis in amount validation; fixed on the next SHA. Run `47669663064` then exposed one test-predicate bug (the rejection helper did not return true); all 853 L1 tests passed on subsequent old head `fd9f2b6...` in run `47669741271`.
+- The current head `b9e64c5...` includes additional checkout/refund idempotency changes; exact-head run `47669925467` is in progress. Do not reuse the older L1 PASS as current-head evidence.
+- L2 was skipped by the impact plan; L4 was skipped. L3 is independently scheduled by the workflow and must be checked on the current exact SHA.
+- This is not a live payment implementation and does not complete GPA-01/03/04. No Worker routes, production persistence, vendor SDKs, merchant credentials, real charges or funds movement are included.
+
+### Active branch topology warning
+
+- PR #721 is based on an older ProviderAccount parent than the current #679 head. The comparison showed branch divergence, not a clean fast-forward.
+- PR #953 / #951 / #952 are based on an older #721 base; PR #978 is stacked on #953. These branches must be reconciled and their unique code deduplicated before integration. Do not infer composability from separate PR test runs.
+- The Workbench Manifest reverse-authorization / third-item audit remains explicitly paused and unaccepted. This general progress instruction does not silently lift that pause.
+
+### Next execution steps
+
+1. Inspect PR #1095 run `47669925467` to completion; if L1 fails, read the failing test/log and fix the root cause before another run. Confirm L3 separately.
+2. Update PR #1095 body and this handoff with the current exact SHA and actual test layers; keep Draft.
+3. Reconcile #667 / #1080 documentation overlap and branch dependencies before any merge decision.
+4. Continue payment contract closure with subscription lifecycle, durable transaction-store contract and reconciliation tests before implementing Stripe or crypto adapters.
+5. Keep Stripe + crypto as the next adapter phase; Alipay + WeChat Pay remain later-phase CNY adapters. No live vendor onboarding or real payment is authorized.
