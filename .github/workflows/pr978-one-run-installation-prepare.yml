@@ -1,0 +1,100 @@
+name: pr978-one-run-installation-prepare
+run-name: PR978 one-run installation preparation
+
+on:
+  push:
+    branches:
+      - feat/provider-siwc-local-auth-20261206
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr978-one-run-installation-prepare
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    # One-run exception explicitly authorized by the repository owner on 2026-12-06.
+    # Exact branch + exact commit message prevents this temporary workflow from
+    # becoming a general installation bypass. The workflow is removed after cache save.
+    if: ${{ github.ref == 'refs/heads/feat/provider-siwc-local-auth-20261206' && github.event.head_commit.message == 'ci: authorize PR978 one-run installation preparation' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact PR branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/provider-siwc-local-auth-20261206
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Restore exact lockfile tooling cache
+        id: node-cache
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: installation-node22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}-playwright-1.56.1-wrangler-4.169.1
+
+      - name: Install pinned tooling on cache miss (one-run authorization)
+        if: steps.node-cache.outputs.cache-hit != 'true'
+        run: npm install --no-save --no-package-lock --no-audit --no-fund @playwright/test@1.56.1 wrangler@4.169.1
+
+      - name: Verify pinned tooling
+        run: |
+          set -euo pipefail
+          node --version
+          test "$(./node_modules/.bin/wrangler --version | sed -nE 's/.*wrangler ([0-9]+\\.[0-9]+\\.[0-9]+).*/\\1/p')" = "4.169.1"
+          test "$(node -p "require('@playwright/test/package.json').version")" = "1.56.1"
+
+      - name: Restore exact Playwright browser cache
+        id: browser-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: installation-playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-chromium-webkit-v1
+
+      - name: Install Chromium and WebKit on cache miss
+        if: steps.browser-cache.outputs.cache-hit != 'true'
+        run: ./node_modules/.bin/playwright install chromium webkit
+
+      - name: Verify browser binaries and runner libraries
+        run: |
+          set -euo pipefail
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const { chromium, webkit } = require('@playwright/test');
+          for (const browser of [chromium, webkit]) {
+            if (!fs.existsSync(browser.executablePath())) throw new Error('Missing prepared browser: ' + browser.executablePath());
+          }
+          NODE
+          missing=0
+          while IFS= read -r executable; do
+            [ -n "$executable" ] || continue
+            libs="$(ldd "$executable" 2>/dev/null | awk '/not found/ {print $1}')"
+            if [ -n "$libs" ]; then
+              echo "::error::Missing browser libraries for $executable: $libs"
+              missing=1
+            fi
+          done < <(find ~/.cache/ms-playwright -type f \( -name chrome -o -name MiniBrowser \))
+          [ "$missing" -eq 0 ]
+
+      - name: Save exact tooling cache
+        if: steps.node-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: node_modules
+          key: installation-node22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}-playwright-1.56.1-wrangler-4.169.1
+
+      - name: Save exact browser cache
+        if: steps.browser-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: installation-playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-chromium-webkit-v1
+
+      - name: Confirm one-run cache preparation
+        run: echo "PR978_ONE_RUN_INSTALLATION_PREPARED"
