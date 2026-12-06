@@ -1151,6 +1151,12 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
     }
     return { ok: true, merged: true, branch_deleted: true, branch: record.branch, cleanup_retry: true };
   }
+  if (record.status !== "active") {
+    return { ok: false, status: 409, checkpoint_failed: record.status === "checkpoint_cleanup_required",
+      msg: record.status === "checkpoint_cleanup_required"
+        ? "该临时分支的任务检查点未能持久化，只允许清理，不允许合并。"
+        : "临时分支状态不是 active，已默认拒绝合并；请先核对任务状态或清理分支。" };
+  }
   const taskId = codeTaskId(record.task_id);
   let taskRecord = null;
   if (taskId) {

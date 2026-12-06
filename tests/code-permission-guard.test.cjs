@@ -634,3 +634,26 @@ test('P2-PERM-020: project code generation owner-checks before task creation, re
     assert.ok(ownerCheck < project.indexOf(effect), 'owner check must precede ' + effect);
   }
 });
+
+
+test('P2-PERM-021: merge refuses checkpoint-failed or unknown branch states before GitHub compare', async () => {
+  const source = sourceOf('async function codeWorkbenchBranchMergeUnlocked(', 'async function codeWorkbenchBranchMerge(');
+  let githubCalls = 0, taskLoads = 0;
+  const merge = load(source, 'codeWorkbenchBranchMergeUnlocked', {
+    codeRepoOk: () => true,
+    codePushGuard: () => '',
+    codeTaskMatches: (stored, supplied) => stored === supplied,
+    codeTaskId: value => String(value || ''),
+    codeTaskLoad: async () => { taskLoads++; return null; },
+    codeGhApi: async () => { githubCalls++; return { ok: true, data: {} }; }
+  });
+  for (const status of ['checkpoint_cleanup_required', 'unknown_legacy_state']) {
+    const env = { KV: { get: async () => ({ status, branch: 'code/task', task_id: 'task-12345678', baseBranch: 'main', baseCommit: 'a'.repeat(40) }) } };
+    const result = await merge(env, 'owner', { repo: 'owner/repo', branch: 'code/task', task_id: 'task-12345678' });
+    assert.equal(result.ok, false);
+    assert.equal(result.status, 409);
+    assert.equal(result.checkpoint_failed, status === 'checkpoint_cleanup_required');
+  }
+  assert.equal(githubCalls, 0, 'non-active branch states must not reach GitHub compare or mutation');
+  assert.equal(taskLoads, 0, 'non-active branch states must not load or advance a task');
+});
