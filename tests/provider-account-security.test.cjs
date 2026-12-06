@@ -1406,6 +1406,7 @@ test('PACC-G0-065: unverified project/resource claims fail closed and Workbench 
     return new Response(JSON.stringify({choices:[{message:{content:'should not be called'}}]}),{status:200});
   });
   const KV=makeKv(),env=envFor(KV);
+  attachMutationCoordinator(api,env);
   const created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
   const id=created.body.account.account_id;
   assert.equal((await api.providerVerifyAccount(env,'user-a',id)).ok,true);
@@ -1417,6 +1418,21 @@ test('PACC-G0-065: unverified project/resource claims fail closed and Workbench 
   assert.equal(denied.status,403);
   assert.equal(denied.code,'EXECUTION_RESOURCE_SCOPE_INVALID');
   assert.equal(providerCalls,0,'unverified project/resource claims cannot reach the Provider');
+  const accepted=await api.providerAccountChat(env,'user-a',id,{
+    task_id:'scope-valid-task',agent_id:'code-project',model:'m',messages:[{role:'user',content:'edit file'}],
+    project_id:'owner/alpha',
+    resource_scope:{verified:true,repo:'owner/alpha',ref:'main',allowed_paths:['worker.js']}
+  });
+  assert.equal(accepted.ok,true);
+  assert.equal(providerCalls,1);
+  const scopedEvents=await api.providerAuditList(env,'user-a');
+  const scopedIntent=scopedEvents.find(event=>event.event_type==='model_call.intent'&&event.task_id==='scope-valid-task');
+  assert.ok(scopedIntent);
+  assert.equal(scopedIntent.project_id,'owner/alpha');
+  assert.deepEqual(scopedIntent.resource_scope,{version:1,repo:'owner/alpha',ref:'main',allowed_paths:['worker.js']});
+  const scopedCapability=scopedEvents.find(event=>event.event_type==='provider_account.capability_verified'&&event.task_id==='scope-valid-task');
+  assert.ok(scopedCapability);
+  assert.equal(scopedCapability.project_id,'owner/alpha');
 
   const codeStart=worker.indexOf('async function codeProject');
   const manifestSaved=worker.indexOf('const manifestSaved = await codeTaskRecord',codeStart);
