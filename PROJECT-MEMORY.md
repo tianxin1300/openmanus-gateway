@@ -271,6 +271,10 @@ This summary is a navigation/continuity aid. It does not override the linked nor
 
 ---
 
+## Historical snapshot (2026-12-03; superseded by GLOBAL-PRODUCT-ARCHITECTURE.md 2026-12-06): prior AI Team / Agent Infrastructure terminology
+
+> The following dated text records an earlier framing only. Current product terminology is: Total Agent is the single product master gate; AgentOS is one Agent's cognitive kernel; the eight modules are technical capabilities; P0–P7 are build priorities. Do not use this historical snapshot to redefine current product layers or roadmap.
+
 ## 2026-12-03 战略纠偏：AI Team 是主产品，Agent Infrastructure 是长期底座（历史快照）
 
 **Historical decision snapshot, superseded by the user-confirmed 2026-12-06 P0–P7 final vision.** The older statements below that defer Agent Store/Marketplace, limit the route to P0–P5, or position Agent Infrastructure as the primary near-term product are retained only as historical context. The current final destination includes P7 third-party Agent publishing and the Agent Store; the current sequence is defined only in AI-TEAM-ROADMAP.md.
