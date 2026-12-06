@@ -51,6 +51,12 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
         continue;
       }
 
+      if (file === "BILLING-IMPLEMENTATION.md" || file.startsWith("billing/")) {
+        add(l1, ["billing-contracts"]);
+        add(l2, ["billing-service"]);
+        continue;
+      }
+
       if (file === "worker.js") {
         add(l1, ["structured-output-contracts", "agent-conversation-capability", "workflow-trigger-contract"]);
         tests.forEach((name) => { if (!l1.has(name)) l2.add(name); });
