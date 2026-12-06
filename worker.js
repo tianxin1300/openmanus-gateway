@@ -4194,12 +4194,31 @@ async function providerServiceBindingEndpoint(request, env, url) {
   let previous; try { previous = await env.KV.get(key, "json"); } catch { return json({ ok: false, code: "SERVICE_BINDING_READ_FAILED" }, 503); }
   let intent; try { intent = await providerAuditAppend(env, user, { event_type: "provider_service_binding.update_intent", service, account_id: accountId, previous_account_id: previous && previous.provider_account_id || "" }); }
   catch { return json({ ok: false, code: "SERVICE_BINDING_AUDIT_UNAVAILABLE" }, 503); }
-  try { await env.KV.put(key, JSON.stringify(next)); } catch { return json({ ok: false, code: "SERVICE_BINDING_PERSIST_FAILED" }, 503); }
-  try { await providerAuditAppend(env, user, { event_type: "provider_service_binding.updated", service, account_id: accountId, model, fallback_count: fallbackIds.length, intent_event_id: intent.event_id }); }
-  catch {
+
+  // Never publish an enabled binding before its audit authorization is durable.
+  // If a later audit/activation step fails, the persisted intermediate state is disabled.
+  const pending = { ...next, enabled: false, state: "pending_audit", update_intent_event_id: intent.event_id };
+  try { await env.KV.put(key, JSON.stringify(pending)); }
+  catch { return json({ ok: false, code: "SERVICE_BINDING_PERSIST_FAILED" }, 503); }
+
+  let authorization;
+  try {
+    authorization = await providerAuditAppend(env, user, {
+      event_type: "provider_service_binding.update_authorized", service, account_id: accountId,
+      model, fallback_count: fallbackIds.length, intent_event_id: intent.event_id
+    });
+  } catch {
     try { if (previous) await env.KV.put(key, JSON.stringify(previous)); else await env.KV.delete(key); }
     catch { return json({ ok: false, code: "SERVICE_BINDING_AUDIT_ROLLBACK_FAILED" }, 503); }
     return json({ ok: false, code: "SERVICE_BINDING_AUDIT_FAILED" }, 503);
+  }
+
+  const active = { ...next, audit_event_id: authorization.event_id, update_intent_event_id: intent.event_id };
+  try { await env.KV.put(key, JSON.stringify(active)); }
+  catch {
+    try { if (previous) await env.KV.put(key, JSON.stringify(previous)); else await env.KV.delete(key); }
+    catch { return json({ ok: false, code: "SERVICE_BINDING_ACTIVATION_ROLLBACK_FAILED" }, 503); }
+    return json({ ok: false, code: "SERVICE_BINDING_ACTIVATION_FAILED" }, 503);
   }
   return json({ ok: true, binding: { service, provider_account_id: accountId, provider_model: model, fallback_account_ids: fallbackIds } });
 }
