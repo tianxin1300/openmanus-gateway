@@ -663,3 +663,13 @@ This snapshot supersedes the earlier `2766aa5...` verification snapshot for the 
 - 发现并封堵直接 helper 绕过：`codeProject` 曾在后续文件写入权限检查前直接覆盖 repo 级 `code:project-context:`。现在在任务创建、文件树读取、项目全景生成和共享 KV 写入前执行 owner guard；P2-PERM-020 验证顺序。
 - 测试失败均已按日志修正测试 harness，没有放宽产品授权：Run 47658582916 暴露 runtime harness 缺少活动分支依赖；Run 47659342318 暴露 project-context CRUD harness 缺少 owner guard；Run 47659642819 暴露 codeProject harness 缺少 owner guard。最终精确 SHA Run 47659760781 通过 929/929。
 - **Workbench 第三项仍 OPEN**：本批只核实并整改上述路径，不代表全 Workbench 工具策略已完成。尚需完成所有路由/内部 helper 清单、每个动作的服务端 policy decision/审计覆盖、task/ref/path/network-host 资源范围、默认拒绝和绕过矩阵，以及适用的 L3/L4/真实运行时验证。PR #721 仍 Draft。
+
+
+## 2026-12-06 — Workbench tool-policy audit batch 3 (PR #721; OPEN)
+
+- Code/test SHA before docs-only updates: `1a3a1496393e5dd397f89c5f79be6262db6a3293`; PR #721 remains Draft/open.
+- Fixed a second auto-repair boundary: the server-owned task checkpoint version/branch/base_ref/base_sha must match the immutable Manifest and active branch record before GitHub reads or Provider/model calls. P2-AUTO-012 now has 14 deny cases and an allowed-scope positive control; isolated dynamic harness PASS.
+- Fixed AI completion Manifest bypass: `codeCompleteSuggestion` now derives task ID from the server-owned branch, checks any caller-supplied task ID, reloads exact owner/repo/task record, validates allowed_paths and checkpoint baseline, and validates the path before Provider dispatch. Provider context uses server-derived task ID.
+- P2-COMPLETE-007/008 cover out-of-scope path, forged task ID, wrong owner and checkpoint drift; P2-COMPLETE-003 covers traversal/protected paths. Isolated dynamic harness: 8 completion tests PASS plus P2-AUTO-012 PASS. This is not official L1 evidence.
+- Prior Run 47659760781 (929/929) applies only to SHA `2afa4d44d592e314d197413804d072e4388d4a73`; current code/test SHA `1a3a1496393e5dd397f89c5f79be6262db6a3293` has no retrievable PR-event Actions run yet. L1 PENDING; L2 NOT DETERMINED; L3/L4 NOT RUN.
+- Workbench third item remains OPEN. Route/helper inventory and operation-by-operation policy, approval, path/ref/host, default-deny, bypass and audit verification remain. No main merge or production deployment.
