@@ -2215,7 +2215,7 @@ This is an acceptance mapping supplement for the already-approved P0–P7 vision
 
 - **Universal Agent Engine (P0–P6):** the Total Agent must coordinate real tasks across authorized Agents/models/tools, preserve task/project/tenant boundaries, supervise execution, recover from failures and verify delivery. A chat response or model fallback is not a completed orchestration loop.
 - **Scenario Agents:** first-party and third-party packages must declare versioned purpose, schemas, capability requirements, requested scopes, risk, approval points, workflow composition, compatibility and evaluation evidence. Package metadata is not authority.
-- **P7 Developer Ecosystem:** authoring/SDK, schema validation, independent Agent interoperability, publisher provenance/signatures, Registry/discovery, publication, install/update/revoke/takedown and later commercial distribution require separate evidence.
+- **P7 Developer Ecosystem / Agent Store:** initial release covers developer authoring/SDK, shared Manifest/Capability schema validation, independent Agent interoperability, publisher provenance/signatures, Registry/discovery, publication, package distribution, install/update/revoke/takedown. It is not a commercial marketplace launch: paid listings, seller onboarding, commissions, revenue share, split payouts and creator withdrawals are excluded. Those require a later independent commercial acceptance.
 
 ### Mandatory negative and adversarial acceptance
 
@@ -2228,11 +2228,11 @@ This is an acceptance mapping supplement for the already-approved P0–P7 vision
 7. Verify cancellation, timeout, resource/network isolation, uninstall, grant revocation, emergency takedown and rollback.
 8. Verify audit evidence for allow, deny, failure, approval, execution, update and revocation without recording secrets.
 9. Verify independent Agent implementations and real authorized handoff; internal first-party self-calls alone do not prove P7 interoperability.
-10. Verify commercial events, entitlements, refund/revocation and seller payout only when that capability is separately implemented and accepted.
+10. Commercial events, paid entitlements, refunds, commissions and seller/creator payouts are out of scope for the initial Store release; test them only in a later separately authorized commercial phase after the relevant provider/legal/tax/accounting contracts exist.
 
 ### Commercial assumptions are not acceptance criteria
 
-A 30% platform fee, USD 99/year verification fee, USD 19.90 package price, a claimed subscriber count or revenue projection is not a confirmed product decision or acceptance result. Payment provider sequencing and Credits rollout are owned by GLOBAL-PRODUCT-ARCHITECTURE.md §4. Do not infer third-party seller onboarding or split payouts from platform subscription billing; creator payout, tax, legal, dispute and provider capabilities require separate acceptance. BYOA model usage billing remains distinct from platform subscription, Credits and Agent-package entitlements.
+A 30% platform fee, USD 99/year verification fee, USD 19.90 package price, a claimed subscriber count or revenue projection is not a confirmed product decision or acceptance result. Payment provider sequencing and Credits rollout are owned by GLOBAL-PRODUCT-ARCHITECTURE.md §4. The initial Store release is developer distribution only; do not infer seller onboarding, paid package sales or split payouts from platform subscription billing. Creator payout, tax, legal, dispute and provider capabilities require a later separate decision and acceptance. BYOA model usage billing remains distinct from platform subscription, Credits and Agent-package entitlements.
 
 Documentation alignment does not prove implementation. Every accepted item still requires exact source/PR SHA, relevant positive and negative tests, runtime evidence where applicable, and explicit status at the existing gate.
 
