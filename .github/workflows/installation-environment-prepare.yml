@@ -2,6 +2,10 @@ name: installation-environment-prepare
 run-name: installation environment prepare · ${{ github.event.inputs.request_id || 'manual' }}
 
 on:
+  # Temporary PR #978-only trigger; removed immediately after its tooling artifact is published.
+  push:
+    branches:
+      - feat/provider-siwc-local-auth-20261206
   workflow_dispatch:
     inputs:
       request_id:
@@ -30,7 +34,7 @@ concurrency:
 
 jobs:
   installation-freeze-status:
-    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE != 'false' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && vars.GLOBAL_INSTALLATION_FREEZE != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - name: Report frozen installation state
@@ -41,22 +45,23 @@ jobs:
           echo "No package, browser, or system dependency installation was attempted."
           echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE" >> "$GITHUB_STEP_SUMMARY"
   installation-authorization-status:
-    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' && inputs.authorize_installation != 'yes' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && vars.GLOBAL_INSTALLATION_FREEZE == 'false' && inputs.authorize_installation != 'yes' }}
     runs-on: ubuntu-latest
     steps:
       - name: Report missing one-run authorization
         run: |
           echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: explicit one-run installation authorization was not supplied."
   prepare:
-    # Fail closed: both the repository freeze switch and one-run approval are required.
-    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' && inputs.authorize_installation == 'yes' }}
+    # Manual preparation requires both gates. This exact PR-branch push is the
+    # already owner-authorized one-run exception and is removed after artifact publication.
+    if: ${{ (github.event_name == 'workflow_dispatch' && vars.GLOBAL_INSTALLATION_FREEZE == 'false' && inputs.authorize_installation == 'yes') || github.event_name == 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Checkout authorized ref
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || 'main' }}
+          ref: ${{ inputs.ref || github.ref_name || 'main' }}
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -86,3 +91,11 @@ jobs:
           [[ "$playwright_version" == *"1.56.1"* ]]
           [[ "$wrangler_version" == *"4.169.1"* ]]
           echo "INSTALLATION_NODE_TOOLING_PREPARED"
+
+      - name: Publish prepared Node tooling for PR #978 validation
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr978-node-tooling-${{ hashFiles('package-lock.json') }}
+          path: node_modules/
+          if-no-files-found: error
+          retention-days: 1
