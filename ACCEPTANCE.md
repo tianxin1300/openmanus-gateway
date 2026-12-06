@@ -1866,7 +1866,7 @@ Historical five-stage reference (2026-12-03; superseded): the following sequence
 
 > This dated wording is retained as historical evidence only. Current product terminology: Total Agent is the single product master gate; AgentOS is one Agent's cognitive kernel; the eight modules are technical capabilities; P0–P7 are build priorities. See the global architecture authority.
 
-## 2026-12-03 战略纠偏：AI Team 是主产品，Agent Infrastructure 是长期底座
+## Historical snapshot (2026-12-03; superseded product hierarchy)
 
 本节明确覆盖本文件此前追加的“Agent Infrastructure 是产品主线/近期首要战略工作”表述；此前内容保留为历史讨论记录，不再作为当前执行优先级。
 
@@ -2290,8 +2290,8 @@ The billing core must be vendor-neutral and consume internal payment contracts o
 
 The P7 developer ecosystem is part of the user's existing final P0–P7 vision. This entry supersedes older strategic wording that excluded Marketplace from the product destination, without deleting historical records or changing acceptance denominators.
 
-P7 scope includes Manifest/Capability contracts, independent Agent interoperability, developer authoring/SDK, deterministic validation, publisher provenance and signatures, Registry/discovery, publishing, distribution, versioning, revocation and (later) marketplace/commercial distribution. Scenario Agents are P1 workloads; P5 Trust & Governance governs all first-party and third-party packages. Tool Hub remains P3 and is not the Agent Marketplace.
+P7 scope includes shared Manifest/Capability contracts, independent Agent interoperability, developer authoring/SDK, deterministic validation, publisher provenance and signatures, Registry/discovery, publishing, developer distribution, versioning and revocation. The initial Agent Store release is non-commercial developer distribution only; paid listings, seller onboarding, commissions, revenue share, split payouts and creator withdrawals belong to a later separately accepted commercial phase. Scenario Agents are P1 workloads; P5 Trust & Governance governs all first-party and third-party packages. Tool Hub remains P3 and is not the Agent Marketplace.
 
-The public marketplace is not the next implementation task. P0–P6 execution and governance must be accepted first; P7 standards/interoperability can advance incrementally when real integration requires it. Marketplace acceptance must cover publisher trust, package tampering, permission escalation, tenant/task/project isolation, task-bound grants, approval, audit, revocation, rollback and takedown, plus independent Agent interoperability.
+The initial Agent Store release is developer distribution, not a commercial seller marketplace. P0–P6 execution and governance must be accepted before broad third-party runtime/commercial rollout; P7 standards/interoperability and developer distribution may advance incrementally when real integration requires them. Later commercial marketplace acceptance must cover seller onboarding, commissions/split payouts, refunds, tax, disputes, accounting, publisher trust, package tampering, permission escalation, tenant/task/project isolation, task-bound grants, approval, audit, revocation, rollback and takedown, plus independent Agent interoperability.
 
 Commercial assumptions such as 30% commission, USD 99/year certification, USD 19.90 package pricing, subscriber counts and revenue projections are not confirmed decisions. Paddle first-launch subscription billing does not imply seller onboarding or split payout support. Creator payout requires separate provider/legal/tax/dispute/accounting acceptance. No implementation or marketplace acceptance is claimed here.
