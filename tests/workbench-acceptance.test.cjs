@@ -954,7 +954,7 @@ test('ACCEPTANCE RENAME-REJECT-RESTORE-FAIL-01: failed source restoration never 
       codePathOk: () => true,
       codePushGuard: () => '',
       codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, ...record }),
-      codeTaskLoad: async () => ({ owner_user: 'owner', repo, task_id: record.task_id,
+      codeTaskLoad: async () => ({ owner_user: 'reviewer', repo, task_id: record.task_id,
         task_manifest: { version: 1, objective: 'rename restore recovery', base_ref: 'main', allowed_paths: ['old-name.js', 'new-name.js'],
           expected_outputs: ['restore rename'], exit_checks: ['paths remain scoped'] } }),
       codeWorkbenchBranchKey: () => 'rename-record',
