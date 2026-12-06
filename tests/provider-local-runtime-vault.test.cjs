@@ -368,3 +368,45 @@ test('PLR-VAULT-016: vault persistence requires the write lock and missing initi
     error => error.code === 'LOCAL_VAULT_FILE_MISSING');
   vault.close();
 });
+
+
+test('PLR-VAULT-017: Ed25519 runtime identity and gateway registration persist only inside the encrypted vault', async t => {
+  const directory = await fixture(t);
+  const vault = await new ProviderLocalVault(directory).unlock(passphrase);
+  await vault.getOrCreateHostId();
+
+  const originalPersist = vault.persist.bind(vault);
+  vault.persist = async () => { throw Object.assign(new Error('injected persistence failure'), { code: 'INJECTED_PERSIST_FAILURE' }); };
+  await assert.rejects(vault.getOrCreateRuntimeIdentity(), error => error.code === 'INJECTED_PERSIST_FAILURE');
+  assert.equal(vault.getRuntimeIdentity(), null);
+  vault.persist = originalPersist;
+
+  const identity = await vault.getOrCreateRuntimeIdentity();
+  assert.equal(identity.public_key_jwk.kty, 'OKP');
+  assert.equal(identity.public_key_jwk.crv, 'Ed25519');
+  assert.equal(typeof identity.private_key_jwk.d, 'string');
+  assert.equal(identity.public_key_jwk.d, undefined);
+  await assert.rejects(
+    vault.saveRuntimeRegistration({ runtimeId: 'runtime-id-00000001', gatewayUrl: 'http://gateway.example.test/' }),
+    error => error.code === 'LOCAL_RUNTIME_GATEWAY_URL_INVALID'
+  );
+  assert.equal(vault.getRuntimeIdentity().runtime_id, null);
+
+  await vault.saveRuntimeRegistration({
+    runtimeId: 'runtime-id-00000001',
+    gatewayUrl: 'https://gateway.example.test/',
+    deviceLabel: 'Test iPad'
+  });
+  const persisted = await fs.readFile(vault.filePath, 'utf8');
+  assert.doesNotMatch(persisted, new RegExp(identity.private_key_jwk.d));
+  vault.close();
+
+  const reopened = await new ProviderLocalVault(directory).unlock(passphrase);
+  const restored = reopened.getRuntimeIdentity();
+  assert.equal(restored.runtime_id, 'runtime-id-00000001');
+  assert.equal(restored.gateway_url, 'https://gateway.example.test');
+  assert.equal(restored.device_label, 'Test iPad');
+  assert.deepEqual(restored.public_key_jwk, identity.public_key_jwk);
+  assert.equal(restored.private_key_jwk.d, identity.private_key_jwk.d);
+  reopened.close();
+});
