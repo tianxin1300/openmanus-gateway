@@ -342,3 +342,10 @@ The product is a global AI Total Agent, not a China-market-only product. English
 Distribution targets both Apple App Store and Google Play. Store billing uses each store's supported purchase and verification lifecycle. Direct web checkout adapters are reserved for Stripe, Lemon Squeezy, and Gumroad. Keep a provider-neutral Billing & Entitlements core; do not select a vendor or hard-code prices/package terms yet.
 
 The product must not architecturally require the solo developer to incorporate a company or complete a mainland-China filing before launch. This is not a guarantee that every store/payment provider accepts every individual account: eligibility, identity checks, tax documentation, payout availability, and legal obligations depend on jurisdiction and provider policy. See [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md).
+
+
+## Cryptocurrency payment channel reservation (2026-12-06)
+
+Reserve a provider-neutral Crypto Payment Adapter as an optional future payment channel within Billing & Entitlements. It must not bypass the shared order and entitlement lifecycle. Before any production integration, define and test supported asset/network allowlists, quote currency and expiry, exchange-rate source and volatility handling, payment-address/invoice binding, confirmation/finality policy, underpayment/overpayment/expiry handling, idempotent event processing, replay protection, refund/charge-dispute policy where applicable, reconciliation, sanctions/AML and jurisdictional compliance responsibilities, and provider custody/security boundaries. Never request or store users' seed phrases or private keys. Prefer a regulated payment processor or a narrowly scoped non-custodial integration only after an explicit vendor/jurisdiction decision. Cryptocurrency receipts must remain separate from BYOA provider credentials and model-usage charges.
+
+This is an architectural reservation only: no chain, token, wallet, processor, custody model, accounting treatment, or live payment integration is selected or accepted. No real funds movement is authorized.
