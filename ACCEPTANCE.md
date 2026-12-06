@@ -2318,3 +2318,14 @@ The later PR #721 documentation head `e1515a4e714ba898260076ecbe909677a297a5ce` 
 - PACC-G0-061: malformed correlation/agent-run IDs rejected before Provider dispatch.
 - Scope limit: this is one Provider Gateway / three-provider AI Team integration slice. It does not close G0, UEAP-wide entrypoint coverage, project/resource Policy Decision, Audit Core/Evidence Ledger, or real Provider/Runtime acceptance. PR #721 remains Draft and stacked; no main merge or production deployment.
 - Failed-run triage: 47597748061 and 47597836976 exposed an unstable order assertion against newest-first audit results; changed to order-independent handoff-edge assertions. Final exact-SHA run passed.
+
+
+## 2026-12-06 — UEAP correlation propagation across existing model entrypoints
+
+- Code/test SHA: `b3bd41b8dd23923cb7a42eb07479dfc1795c9869`.
+- Exact-head test-project Run [47598425188](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47598425188): **SUCCESS**; L1 **918/918 PASS**; L2 **NOT REQUIRED**; L3 **SKIPPED**; L4 **SKIPPED**.
+- Server-generated `correlation_id` and per-agent `agent_run_id` now propagate through the current Web Chat `runWorkChat` → `providerAccountPrompt` path, repeated Code Agent `codeLLM` calls, Feishu `fsLLMMsgs` loops, and translation/Riva/fallback/summary Provider calls.
+- Provider context objects retain their IDs across repeated model calls in the same execution. Separate translation sub-agents receive distinct run IDs while sharing the parent correlation.
+- PACC-G0-062 adds regression contracts for these propagation paths. The first run, 47598339534, exposed a test-harness mismatch: the isolated `runWorkChat` VM omitted the Worker runtime `crypto` global. The harness now injects Node `webcrypto`, matching the Worker runtime contract; the final run passed 918/918. This was a test-harness fix, not a relaxation of product behavior.
+
+**Still not G0-complete:** this propagation does not yet create a server-derived project/repo/ref/path resource scope or unified Policy Decision, does not bridge every Dify/connector/scheduled/automation route, and does not provide a complete tamper-evident Evidence Ledger. Overall G0 remains OPEN; this is IMPLEMENTED_NOT_INTEGRATED.
