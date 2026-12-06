@@ -243,3 +243,8 @@ A full read of Z.ai's official Terms (last updated 2026-04-14) shows an addition
 **Disposition:** keep Z.ai disabled until explicit written authorization covers the hosted third-party Gateway, each end user's own API key/account, and AgentOS planning, tool selection, orchestration and review. No Z.ai provider code, UI or model route is enabled.
 
 Source: https://chat.z.ai/legal-agreement/terms-of-service (Terms last updated 2026-04-14; Additional API Terms §1(a), §1(f)(iv), §1(f)(x), §1(f)(xii)).
+
+
+## 2026-12-06 — 路线依赖与审计验收交叉索引
+
+本路线图定义 AI Team Orchestrator 的产品推进目标；P0–P7 技术依赖、AG-01～AG-10 审计映射、历史核销成果和当前真实集成缺口统一以 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md) 为交叉台账。产品里程碑优先级不因技术依赖表而重排，但每个里程碑必须先满足其身份、授权、任务、Runtime 和审计前置条件。ProviderAccount/API Key 与用户控制 Local Runtime 是并行接入路径，不能混用凭据边界；真实跨品牌协作必须通过不同品牌、已授权账户和实际模型调用验收。
