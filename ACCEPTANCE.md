@@ -2178,3 +2178,15 @@ Source: https://chat.z.ai/legal-agreement/terms-of-service (Terms last updated 2
 Google documents a Vertex AI Express Mode API-key path, but it is Preview/Pre-GA and intended for rapid prototyping/testing; Google's own API-key guide recommends ADC for production. Express Mode is a separate Google Cloud billing/quota surface, not Google AI Pro/Ultra consumer subscription usage, and does not provide customer-accessible Data Access audit logs. Standard Cloud API keys do not identify a principal; Vertex AI API-key use requiring IAM identity uses service-account-bound authorization keys, which are a distinct cloud workload principal. Production disposition: keep user ADC in user-controlled Local Runtime; treat service accounts/WIF as a separately administered cloud identity. Do not treat Express Mode keys as a production hosted Gateway OAuth alternative.
 
 Sources: https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/express-mode/overview ; https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/api-keys ; https://docs.cloud.google.com/docs/authentication/api-keys.
+
+
+## 2026-12-06 — 最终架构 × 审计十项 × 验收标准统一索引
+
+本次架构映射的唯一交叉台账为 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md) 第 10 节。它逐项列出 AG-01～AG-10 对应的 P0–P7 架构阶段、责任模块、代码证据对象和最低验收标准，并明确 Provider/Local Runtime 相关 PR 的架构定位及依赖顺序。
+
+验收时必须同时满足三层关系：
+1. **架构层**：目标 P 节点及其前置依赖已满足；不能先实现下游功能再补造上游身份/授权契约。
+2. **审计层**：对应 AG 项的服务端控制、事件和拒绝/失败路径已实现；不能用文档映射或其他 AG 项的测试代替。
+3. **交付层**：代码、专属测试、完整 SHA、Actions Run/Job、真实运行层级和剩余风险均有证据；SKIPPED/BLOCKED/Mock 不得记为真实 E2E PASS。
+
+Workbench 十项硬约束、Workbench 14/17 项、AgentOS UCK 与 Audit Core 十项保持独立分母；交叉映射不增加、不合并、不自动核销任何一项。PR #667 的文档映射本身不构成代码实现或整体验收通过。
