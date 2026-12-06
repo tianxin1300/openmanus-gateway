@@ -1,4 +1,6 @@
 # AGENTOS-AUDIT-GOVERNANCE
+
+> **Authority boundary (2026-12-07):** This document owns AG-01–AG-10 audit/governance design, event contracts and audit acceptance methods only. It does not redefine the product layers, eight capability modules, P0–P7 roadmap or implementation status. Refer to GLOBAL-PRODUCT-ARCHITECTURE.md for product decisions, CORE-CAPABILITY-ARCHITECTURE.md for module boundaries, AI-TEAM-ROADMAP.md for priorities, ARCHITECTURE-VERIFIED-GAP-REGISTER.md for architecture-to-code mapping, and ACCEPTANCE.md for evidence/status.
 ## 聚合体统一审计与治理架构
 
 - 更新时间：2026-12-03
@@ -23,7 +25,7 @@ Identity → Authorization → Task/Decision → Model/Tool/Runtime → Approval
 
 审计横跨八大核心模块，不成为与它们重复建设的第二套业务系统：
 
-- AI Team Orchestrator：记录规划、角色分工、Agent 交接、冲突裁决和停止原因。
+- Total Agent：记录规划、角色分工、Agent 交接、冲突裁决和停止原因。
 - AgentOS：记录上下文来源、记忆引用、纠正和认知决策的必要元数据。
 - Tool Hub：记录工具来源、版本、安装、连接、授权、调用与撤权。
 - Workbench：记录仓库、分支、Manifest、Diff、测试、PR、合并和部署链。
@@ -187,7 +189,7 @@ WAIVED 不是 PASS。例外必须注明批准人、原因、范围、补偿控�
 
 | 产品模块 | 主要审计接入 |
 |---|---|
-| AI Team Orchestrator | AG-01、AG-02、AG-03、AG-05、AG-10 |
+| Total Agent | AG-01、AG-02、AG-03、AG-05、AG-10 |
 | AgentOS | AG-01、AG-02、AG-03、AG-08、AG-10 |
 | Tool Hub | AG-01、AG-04、AG-05、AG-09、AG-10 |
 | Workbench | AG-01、AG-02、AG-05、AG-06、AG-07、AG-10 |
@@ -468,3 +470,66 @@ UEAP 不另造事件系统；所有动作写入第 3 节 Audit Event Schema，�
 - 环境阻塞、依赖冻结、外部服务不可用、workflow 解析失败、代码测试失败必须分开记录。不得将 BLOCKED/SKIPPED/NOT RUN 伪装成 PASS，也不得将某个层级的阻塞扩大成全项目停工。
 
 **对 GPT 对话的交接要求：** 新对话开始项目工作时，先读取 PROJECT-MEMORY.md 与 DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md，再核对当前 main、相关 PR、最近完整 SHA 和真实 Actions 证据；不得只依赖旧对话摘要或历史快照。执行中持续维护这两份权威文件及本文件所属专题文档中的状态。
+
+
+## 2026-12-06 — Audit Core 与历史治理成果的架构缺口映射
+
+历史可复用的身份映射、Capability 门禁、Manifest、危险操作审批、任务历史和 Delivery Evidence 已映射到 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md)。它们属于分散治理基础，不等于统一 Audit Core 已完整实现。当前 G0 缺口仍包括统一版本化事件写入、审计先写后执行、跨模块 correlation 查询、Evidence Ledger、拒绝/失败/取消/重试记录，以及审计存储故障 fail-closed。不得新建第二套任务存储或审计数据库；先复用现有模块并补统一适配和可验证接入。
+
+
+## 2026-12-06 — ProviderAccount / AuthGrant 审计映射
+
+用户自有多品牌 AI 账户是聚合体核心资源，必须纳入现有十个审计模块，不新增审计分母或第二套日志系统：
+
+- **AG-01 身份与授权**：账户绑定/解绑、账户归属 user/tenant、OAuth consent、API Key/CLI 授权登记、scope 变化、刷新/过期/撤销、授权主体变化、拒绝与跨用户访问拦截。
+- **AG-03 模型调用**：每次调用使用的 provider_id、非秘密 provider_account_ref、auth_mode、auth_grant_ref、model ID/version、Agent role/run、路由原因、预算/额度归属、耗时、费用估算、限流/降级/重试和结果。
+- **AG-04 工具与外部连接器**：Provider adapter/CLI/Runtime 的来源、版本、授权能力、外部数据传递范围和执行结果。
+- **AG-05 人工审批**：需要人工同意的账户绑定、授权 scope 扩大、账户共享/组织级授权和高风险数据外发，审批必须绑定精确 ProviderAccount/AuthGrant/scope/operation fingerprint。
+- **AG-09 系统配置与治理**：账户默认路由、模型白名单、预算/额度阈值、自动回退规则和 Provider adapter 配置变更。
+- **AG-10 审计完整性**：审计查询和导出受独立授权；绝不记录 OAuth Token、API Key、密码、Cookie、refresh token、私钥或原始 Authorization header。
+
+事件 Schema 可增加非秘密字段 provider_id、provider_account_ref、auth_grant_ref、auth_mode、credential_ref、billing_owner_ref、routing_reason、fallback_from_account_ref。Provider Credential Store 必须强制加密、支持密钥版本与轮换；密钥缺失/解密失败时 fail-closed，绝不回退明文。现有 Feishu fsUSeal() 的可选加密模式不满足该要求，不可直接复用。字段必须是服务端解析/生成的引用，不能信任客户端提交的 account/user 字段；credential_ref 不得可反查秘密值。审计记录账户切换、授权拒绝、额度耗尽、授权失效和 fallback 结果，确保能够回答“谁的哪个账户，在何种授权下，被哪个 Agent 用于哪次模型调用”。
+
+
+## 2026-12-06 — P0–P7 与 AG-01～AG-10 依赖映射补充
+
+权威逐项交叉台账见 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md) 第 10 节。本文件第 7 节的“产品模块→审计项”是责任归属映射；第 10 节台账进一步明确每个 AG 项的 P 阶段、代码证据对象和最低验收标准。两层映射不可混为一张完成清单。
+
+依赖顺序：P0 身份/任务/授权/审计事件契约先建立；P2 ProviderAccount-aware Model/Runtime Gateway 消费可信账户与授权；P1 Orchestrator 在已授权模型/Agent/Runtime 上完成跨品牌分工与交接；P3 Tool Hub、P4 Workflow 分别提供受控工具和可恢复任务执行；P5 Trust 对全部阶段持续强制；P6 Knowledge/Observability 贯穿记录证据；P7 只在真实互操作闭环后抽象生态协议。P1 与 P2 的产品路线优先级仍服从 CORE-CAPABILITY-ARCHITECTURE.md，以上是安全/技术前置依赖，不重写产品优先级。
+
+Workbench 十项硬约束仍是独立分母。AG-01～AG-10 的映射不代表 Workbench 任一项自动销项；尤其 Workbench 第 3 项必须按专项账本核验服务端授权、资源范围、任务绑定、默认拒绝和绕过防护。
+
+
+## 2026-12-06 — Local Runtime implementation evidence overlay
+
+PR #978 now supplies partial P0/P2/P5/P6 evidence: encrypted local Ed25519 runtime identity; explicit-account pairing; signed runtime claim/ack; local SIWC invocation; encrypted pending acknowledgement recovery; and DO events for ack, expiry, cancellation and revocation. Exact source/test SHA `6c5ef57d967d41edebaa3ee3f214a1345865f746`, Run #47588693227: L1 254/254, L2 723/723, L3 PASS, L4 ENVIRONMENT_BLOCKED, installation freeze SUCCESS.
+
+This does not close AG-01/03/05/07/10:
+- AG-01/07 still lack UEAP task/project/correlation/agent-run and runtime grant binding.
+- AG-03 lacks AgentOS/Model Gateway dispatch into Local Runtime.
+- AG-05 lacks server-authoritative approvalRef + operation fingerprint + policy-version binding; current enqueue consent is owner-authenticated `user_approved` plus short-lived consent ID.
+- AG-10 local DO events are not integrated into unified Audit Event Core/Evidence Ledger or cross-module evidence queries.
+- L4 Preview, real provider account/model and device acceptance remain open.
+
+
+---
+
+## 2026-12-06 — P7 publisher, Scenario Agent and marketplace governance mapping
+
+Third-party Agent publishing is within the existing P7 final vision. It introduces no new audit module or denominator. Reuse AG-01–AG-10 and the existing Audit Core.
+
+Required governance coverage:
+- **AG-01 Identity & authorization:** publisher identity and ownership; user/tenant identity; install/uninstall; account/grant ownership; scope consent, renewal, expiry and revocation.
+- **AG-02 Task lifecycle:** Agent package/version and publisher bound to task, project, run and handoff; preserve parent/child run lineage.
+- **AG-03 Model invocation:** record non-secret provider/account/grant references, selected model/runtime, routing reason, Agent/package version, budget owner and outcome; enforce the user's BYOA grants.
+- **AG-04 Tool/external connector:** publisher provenance, tool source/version/license, requested capability, resolved grant and data egress scope.
+- **AG-05 Human approval:** bind high-risk data access, external communication, financial/legal/health-related side effects and permission expansion to an authoritative approval reference, exact operation fingerprint and policy version.
+- **AG-06 Delivery/evidence:** preserve package version, inputs/outputs references, validation/evaluation results, approvals, execution evidence, rollback and delivery status.
+- **AG-07 Project/resource isolation:** bind package execution to authorized project/resource IDs and task scope; reject cross-tenant and out-of-scope references.
+- **AG-08 Agent/runtime behavior:** isolate execution, enforce resource/network limits, cancellation, timeout, dependency integrity and recovery.
+- **AG-09 Policy/configuration:** record review status, allow/deny decisions, capability policy, ranking/placement policy and emergency disable changes.
+- **AG-10 Audit integrity:** append tamper-evident lifecycle events for submit, validate, sign, publish, discover, install, grant, execute, update, revoke, uninstall, takedown and payout/refund; keep secrets and raw credentials out of evidence.
+
+A publisher's Manifest, signature, paid verification badge, rating or marketplace listing is never an authorization grant. Runtime authorization must be re-evaluated at execution time using server-authoritative identity, task/project binding, policy version and active user grants. Missing evidence, invalid signatures, revoked releases, scope mismatch, stale approval or audit write failure must fail closed for protected operations.
+
+Commercial ranking, sponsored placement and certification must be transparent and must not imply that payment buys elevated execution permissions or a security guarantee. Marketplace seller onboarding, revenue share, payout, refunds, tax and disputes require separate Billing & Entitlements and jurisdiction/provider acceptance; no particular commission or certification price is approved.

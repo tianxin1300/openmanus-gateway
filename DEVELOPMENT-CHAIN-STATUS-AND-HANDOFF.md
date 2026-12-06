@@ -1,5 +1,7 @@
 # 开发链路状态与跨对话交接基线
 
+> **Document ownership (2026-12-07):** This file owns engineering execution, branch/PR workflow and cross-conversation handoff only. Product decisions belong to GLOBAL-PRODUCT-ARCHITECTURE.md; eight capability-module boundaries to CORE-CAPABILITY-ARCHITECTURE.md; the only P0–P7 priority sequence to AI-TEAM-ROADMAP.md; architecture-to-code mapping to ARCHITECTURE-VERIFIED-GAP-REGISTER.md; acceptance evidence to ACCEPTANCE.md; AgentOS cognition and AG audit/governance design to their respective specialist documents. This handoff must link to those authorities rather than redefine them.
+
 > 更新时间：2026-12-04  
 > 权威基线：main `998283bf28118d6bb8a95ea8d85b3e54d7331ea7`  
 > 用途：新对话、分支 Agent、代码执行 Agent 接手时，先读取本文件，避免把“日常开发可继续”误判为“所有验收/部署门禁已解除”，也避免因重复诊断造成返工。  
@@ -165,3 +167,223 @@
 - 环境阻塞、依赖冻结、外部服务不可用、workflow 解析失败、代码测试失败必须分开记录。不得将 BLOCKED/SKIPPED/NOT RUN 伪装成 PASS，也不得将某个层级的阻塞扩大成全项目停工。
 
 **对 GPT 对话的交接要求：** 新对话开始项目工作时，先读取 PROJECT-MEMORY.md 与 DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md，再核对当前 main、相关 PR、最近完整 SHA 和真实 Actions 证据；不得只依赖旧对话摘要或历史快照。执行中持续维护这两份权威文件及本文件所属专题文档中的状态。
+
+
+## 2026-12-06 — 架构缺口台账接手入口
+
+新对话/执行 Agent 在读取本文件和 PROJECT-MEMORY 后，必须先读 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md)，按其“已核销可复用 / 已实现未集成 / 尚未实现或证据不足”映射选择真实缺口。先检查 main 与相关 PR 的实现、SHA、测试，再决定是否补接入；不得重建已有身份、记忆、Manifest、Capability、task lineage、模型列表、任务存储或验收机制。G0 优先项为统一 Execution Context/UEAP、服务端 Policy Decision/resource scope、Audit Core/Evidence Ledger、任务状态机；PR #399 仍按独立 Workbench 第三项标准推进，不因本台账提前核销。本文档更新不代表代码、测试、合并或部署完成。
+
+
+## 2026-12-06 交接：ProviderAccount 与多品牌 AI Team 产品认知
+
+当前产品主语已明确：用户绑定自己有权使用的多个品牌 AI 平台账户，由聚合体在授权/额度/条款边界内组织多品牌 AI 完成分工、交接、互审和交付。后续开发不能只完成 provider/model API 轮换就宣称完成多品牌账户接入或 AI Team。
+
+先读 ARCHITECTURE-VERIFIED-GAP-REGISTER.md 第 9 节、CORE-CAPABILITY-ARCHITECTURE.md 第 16 节、AGENTOS-COGNITIVE-ARCHITECTURE.md 对应认知段、AGENTOS-AUDIT-GOVERNANCE.md ProviderAccount 审计映射及 ACCEPTANCE.md 的 COG-PROVIDER-ACCOUNT-TEAM-20261206-001。执行顺序：
+1. 在 main 和所有相关 PR 中盘点 Provider/Account/AuthGrant/Credential/Model/Runtime 现有实现、调用路径和历史验收；严禁重复建设。
+2. 先完成账户归属与授权生命周期（服务端身份、绑定/解绑、scope、过期/撤销、秘密引用与隔离）。注意：worker.js 的 Feishu fsUSeal() 在 FEISHU_TOKEN_KEY 缺失时退回明文，不能复制到 AI Provider 凭据；必须实现强制加密、密钥版本/轮换和缺密钥 fail-closed。
+3. 再完成 Account-aware Model Gateway（模型能力、账户选择、额度/计费归属、同用户授权集内有界 fallback）。
+4. 再完成 Team Orchestrator 的跨品牌角色分工、handoff、上下文裁剪、互审、冲突处理和交付。
+5. 同步 AG-01/03/04/05/09/10 事件与查询；测试覆盖跨用户、伪造 account ref、撤销、过期、额度耗尽、fallback 绕过和秘密泄露。
+
+认知/文档状态不等于代码实现状态。每个整改必须记录完整 SHA、测试范围和 Run/Job；真实 Provider OAuth/额度或远程 Runtime 无法在开发环境使用时，只标记相应远程层级待验，继续推进本地 Adapter、Mock 授权、静态分析和隔离测试。保持 Draft/临时分支隔离，不合并 main、不生产部署，除非另有明确授权。
+
+
+源码定位基线（PR #667 base commit 3cd5adc96314b7090d05c47539213338ee278361；worker.js blob SHA 98930ccf9d18c474d8570cf85fc7a44e64e7aa47）：codeLLM() 约第 450 行、fsLLMMsgs() 约第 8248 行、runWorkChat() 约第 9735 行、Feishu fsUSeal() 约第 9326 行。先从这些现有入口与调用关系盘点，不重建模型池/聊天循环；先解决账户身份、强制加密与 ProviderAccount 授权路由。
+
+
+
+## OpenAI 官方 ChatGPT 账户接入补充：Sign in with ChatGPT（SIWC）
+
+OpenAI ChatGPT 账户登录必须纳入聚合体 Provider 官方接入矩阵，不能因为它不是通用 OpenAI API Platform OAuth 就将其遗漏。SIWC 有两个独立授权面：
+
+- **身份登录**：OIDC + PKCE，身份 scopes 为 `openid profile email`，用于验证 ChatGPT 身份和关联聚合体本地账户；不授予 ChatGPT 对话访问，也不授予通用 API 权限。
+- **ChatGPT Plan Usage**：可选的独立 Responses API scope/consent，仅适用于符合资格的请求和用户额度；不能从身份登录或 Plus/Pro 订阅状态推断已获授权。
+
+**强制运行与凭据边界：** SIWC access/refresh token 的持久化存储必须位于用户控制的本地环境；Plan Usage 请求必须由用户本地 Runtime 或仅由该用户控制的远程 Runtime 发出。禁止把 SIWC token 写入聚合体共享 Cloudflare Worker KV/DO、禁止云端共享代理/跨用户触发、额度池化/转移/转售/分享、账号轮换规避限额。用户后台自动化需明确授权。开源/本地集成路径不自动授权收费或远程托管 SaaS；后者须先取得 OpenAI 对应批准/资格。
+
+**当前状态：** 官方 SIWC 能力已确认；聚合体身份登录和 Plan Usage 均尚未实现。现有 ProviderAccount API Key 路径继续并行，不得将 SIWC token 塞入 API Key credential store。代码整改必须由用户控制的 Local Runtime 持有 token，并通过受限任务桥接与云端 AgentOS 协作。
+
+官方依据：
+- https://developers.openai.com/siwc/quickstart
+- https://developers.openai.com/siwc/token-sharing-open-source
+- https://openai.com/policies/sign-in-with-chatgpt-terms/（2026-11-04 生效）
+
+
+## Meta AI brand coverage and Meta Model API authorization boundary (2026-12-06)
+
+Meta AI is included in the supported-brand inventory, with two distinct products/paths:
+
+1. **Consumer Meta AI:** users access meta.ai and Meta apps with an existing Meta Account. Public official materials do not document a third-party OAuth grant for an external AgentOS to consume a user's Meta AI entitlement, saved history, or app session. Do not equate Facebook Login with Meta AI model authorization; do not collect passwords, scrape cookies, or reuse browser sessions.
+2. **Meta Model API:** Meta separately offers a developer API for designated Meta models (including Muse Spark). It uses a Meta/Managed Account plus billing and API key; it is not the consumer Meta AI login/subscription.
+3. **Terms gate:** Meta Model API Terms restrict key sharing and prohibit providing the Services/keys through a model aggregator, API gateway, proxy or similar service unless Meta expressly authorizes it in writing. Thus 聚合体 must not accept Meta Model API keys into the shared ProviderAccount/Gateway until written Meta authorization explicitly covers aggregator/gateway use.
+4. Meta's AUP restricts automated agents that evade oversight or safeguards; any future approved integration must retain user authorization and human oversight.
+
+**Current gap/status:** consumer Meta AI account connection and model access are not implemented; Meta Model API is officially documented but gated on written aggregator authorization. No Meta key/session is accepted by the current Gateway.
+
+Official sources:
+- https://ai.meta.com/meta-ai/assistant/
+- https://dev.meta.ai/help
+- https://dev.meta.ai/help/accounts-and-login/sign-up
+- https://dev.meta.ai/legal/terms-of-service
+- https://dev.meta.ai/legal/acceptable-use-policy
+
+
+## Provider 多品牌覆盖矩阵交接（2026-12-06）
+
+本轮将品牌接入可行性矩阵扩展到 API Key、官方 OAuth、订阅计划 Key、Local Runtime、WIF、消费者账户及聚合器条款限制。权威矩阵位于 PR #721 的 `PROVIDER-AUTH-CAPABILITY-MATRIX.md`；PR #667 的产品愿景、AI Team 路线、核心能力架构和架构缺口台账已同步对应产品认知。
+
+**当前状态：研究/架构记录已更新，未新增 Provider 实现或验收。** 现有十个 API-Key adapter entry 不能直接作为十个独立模型品牌或十家真实账户验收通过的数字；Cerebras 是推理平台而非独立模型所有者品牌，其新 adapter 的真实账户/模型调用验收尚未完成。下一批候选是 Alibaba Cloud Model Studio/Qwen、Cohere、MiniMax；Perplexity、Together AI、Fireworks AI、Moonshot/Kimi 保持 research pending。OpenAI SIWC Plan Usage 走用户控制 Local Runtime；Meta Model API 等待书面聚合器授权；Google Gemini CLI OAuth 禁止第三方复用，Gemini Developer API Key 已有，Vertex AI ADC 作为独立 Google Cloud/Local Runtime 路线评估；Anthropic Claude.ai consumer session 不得复用为第三方 API 凭据。
+
+后续执行必须先核对 PR #721 最新 HEAD 与精确 SHA 测试证据，再选择一个候选 Provider 做官方条款审查、独立 adapter、模型目录验证、真实调用、异常/越权/撤销测试和审计。不要因文档出现候选品牌就开放 capability registry 或 Provider allowlist。
+
+
+### Provider terms gate handoff — 2026-12-06
+
+The expanded PR #721 matrix now includes a terms gate for the next three API-documented candidates. Alibaba Cloud Model Studio/Qwen has a written-permission restriction on resale of the service/platform models; Cohere's located public Terms prohibit timesharing/service-bureau availability absent prior written permission and must be reconciled with any current enterprise/API Subscription Agreement; MiniMax terms restrict sublicensing/distribution and transfer of paid entitlements absent written consent. Keep shared hosted Gateway adapters disabled pending the applicable contract/permission decision. Do not start code implementation based only on API docs. Any local user-controlled runtime proposal must be separately assessed against the same provider terms.
+
+
+### Google Gemini guard evidence handoff (2026-12-06)
+
+PR #721 code/test SHA `01ad177d764376d009bce61f8fe8329e9519a59a`, Run [47576252627](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47576252627): L1 912/912 PASS (PACC-G0-050/056/057), L2 NOT REQUIRED, L3 PASS, L4 SKIPPED, installation freeze SUCCESS. Google Gemini CLI OAuth is explicitly denied; Vertex AI user ADC cannot be stored remotely pending Local Runtime. This does not constitute a real account/model integration or overall G0 acceptance. Current PR #721 has subsequent docs-only commits and remains Draft.
+
+
+### Cerebras adapter verification handoff (2026-12-06)
+
+- PR #721 code/test SHA `d8113260b183fe43573f3938761bff5620e5b7d0`; Run [47577424628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47577424628).
+- L1 915/915 PASS (PACC-G0-050/056/057/058/059 and PACC-UI-010); L2 NOT REQUIRED; L3 PASS; L4 SKIPPED; installation freeze SUCCESS.
+- Cerebras is a tenth API-Key adapter and inference platform, not a distinct model-owner brand. Current gateway support is text chat/model discovery; function calling, streaming and multimodal are not exposed. No live account/model call.
+- Current PR #721 head `ed2b2e22ec871b924023500adff181c37333d607` is docs-only relative to tested code/test SHA. No main merge or production deployment; G0 remains OPEN.
+
+
+### Z.ai / GLM Developer API — next direct model-brand candidate (2026-12-06)
+
+Z.ai's official Terms of Use (last updated 2026-04-14) and Additional Terms for API Services expressly permit developers to integrate the API into customer applications/downstream systems for End Users. This is a promising direct model-brand API route, separate from consumer Z.ai chat login and the GLM Coding Plan.
+
+However, the API Terms require the application developer to establish End User agreements and provide user management, monitoring/warnings/emergency response, accurate model disclosures and content safeguards. API keys must remain secret and server-side; model outputs must not be used to train/optimize competing models; high-risk decision-making is prohibited. GLM Coding Plan keys/endpoints are separate from Standard API Keys and restricted to coding scenarios.
+
+The official Standard API Quick Start documents `https://api.z.ai/api/paas/v4/chat/completions` with Bearer authentication. The published OpenAPI currently does not document a `GET /models` operation, while the existing ProviderAccount verifier expects model discovery. Therefore Z.ai remains disabled and unimplemented: the Additional API Terms also prohibit any use for decision-making activities, which may conflict with AgentOS planning, orchestration, tool selection and reviewer verdicts. Obtain written clarification covering those exact agentic uses before considering it for AI Team. Separately, design a transparent verification strategy because no official GET /models operation is published and a chat probe may incur charges. Full source and status are in PR #721's `PROVIDER-AUTH-CAPABILITY-MATRIX.md`.
+
+
+### PR #667 architecture docs exact-SHA handoff (2026-12-06)
+
+- Tested docs HEAD: `5394f7ae1b5bc0668676d1159b769a1149593612`.
+- Run [47578222061](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47578222061): L1 831/831 PASS; L2 NOT REQUIRED; L3 PASS; L4 SKIPPED; installation freeze SUCCESS.
+- L3 cleaned temporary GitHub refs and verified main SHA unchanged. No main merge or production deployment. PR #667 remains Draft.
+
+
+### Z.ai AgentOS terms correction — 2026-12-06
+
+The official Additional Terms for API Services include a broad prohibition on **any employment of Z.ai for decision-making activities**, in addition to the separately enumerated high-risk decision restrictions. This is a material fit issue for 聚合体: AgentOS may use a model to plan tasks, select tools, orchestrate executors, review outputs or recommend next actions. The terms do not define the phrase narrowly, and the general downstream-app integration grant does not clearly override this restriction.
+
+**Architecture disposition:** Z.ai/GLM remains disabled and unimplemented in the shared ProviderAccount/Gateway and AI Team until Z.ai provides written clarification or express authorization covering these specific agentic uses. Do not treat the downstream integration grant alone as sufficient. Also retain the no-GET-/models gap: any future model verification probe may incur usage charges and must be clearly disclosed with explicit user confirmation.
+
+Official source: https://chat.z.ai/legal-agreement/terms-of-service (Terms last updated 2026-04-14; Additional Terms for API Services, §1(f)(iv)); OpenAPI: https://docs.z.ai/openapi.json.
+
+
+### Provider authorization correction — exact-SHA regression evidence (2026-12-06)
+
+PR #721 code/test SHA `2766aa5e17a151f50ee239eb91d923b15c0a1121`, Actions Run [47578983456](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47578983456), overall SUCCESS:
+- L1: 915/915 PASS, 0 failures; PACC-G0-050/051/052/053/054/055/056/057/058/059 and PACC-UI-010 passed.
+- L2: NOT REQUIRED by impact selection.
+- L3: PASS; GitHub lifecycle and Workbench merge transaction E2E passed, disposable refs cleaned, CAS race rejected safely, main SHA unchanged.
+- L4: SKIPPED; no browser/device/real Cloudflare preview acceptance.
+- Installation freeze: SUCCESS; no dependencies/browsers installed.
+
+This verifies the Google Gemini CLI OAuth denial and Vertex ADC Local-Runtime boundary, along with existing OpenAI SIWC/Meta/Cerebras guards. It does not validate real Google/Cerebras accounts, SIWC Local Runtime, Meta authorization or overall G0. PR #721 remains Draft; no main merge or production deployment. Subsequent commits on PR #721 are documentation-only; the current tested Worker/frontend/test blobs are unchanged. PR #667 itself is a separate documentation-only Draft and has no separate Actions acceptance.
+
+
+### Additional hosted BYOK terms findings — 2026-12-06
+
+The PR #721 official capability matrix now records a terms review of four additional API providers:
+
+- **Perplexity Sonar/Agent API:** its API Terms grant use inside Customer Applications for End Users, but the licence is non-sublicensable/non-transferable; Authorized User accounts cannot be made accessible to third parties and API keys are Perplexity Confidential Information. A hosted BYOK Gateway that stores and uses each end user's key needs written confirmation.
+- **Together AI:** ToS updated 2026-05-19 prohibit using the Service to develop a competitive product and prohibit transferring/reselling/licensing the Service or offering it standalone; API keys are personal/non-transferable. A multi-provider AgentOS/Gateway needs express written permission.
+- **Fireworks AI:** published terms limit use to personal/internal business purposes, make API keys personal/non-transferable and restrict service transfer/sublicensing/resale. Hosted multi-tenant BYOK requires applicable enterprise terms or written permission.
+- **Moonshot/Kimi OpenPlatform:** terms positively grant API integration into Customer Applications and offering to End Users, but also prohibit potentially competitive applications and API-key transfer to/from/with third parties. Kimi API, Kimi Code and Kimi Membership are separate products; API region and key must match. Hosted BYOK custody/AgentOS use requires written clarification.
+
+**Disposition:** these are documented API candidates, not enabled integrations. Do not infer permission for a third-party operated multi-tenant Gateway from OpenAI-compatible endpoints or API-key availability. The exact source URLs and clause details are in PR #721 `PROVIDER-AUTH-CAPABILITY-MATRIX.md`.
+
+
+### Superseding provider coverage verification — 2026-12-06
+
+- **PR #721 implementation evidence:** code/test SHA `527f3682712a6aec4831d00e4cc9eccc334b87e1`; [Actions Run 47579368661](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47579368661) overall SUCCESS. L1 915/915 PASS; L2 NOT REQUIRED; L3 PASS (GitHub lifecycle and Workbench merge transaction E2E, disposable refs cleaned, CAS conflict rejected, main unchanged); L4 SKIPPED; installation freeze SUCCESS. This supersedes the older PR #721 code/test SHA `2766aa5...` evidence.
+- **PR #667 documentation evidence:** SHA `bb31f0e0a9d74ce081a853ef8849e6eb96eb4695`; [Actions Run 47579259257](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47579259257) overall SUCCESS. L1 831/831 PASS; L2 NOT REQUIRED; L3 PASS; L4 SKIPPED; installation freeze SUCCESS.
+- Subsequent changes on PR #667 are documentation-only across architecture, product vision, AI Team roadmap, acceptance, memory and handoff files. No Worker/frontend/test implementation changed. The latest docs-only head has not received a separate Actions run.
+- Neither PR was merged to main or deployed to production. These runs do not establish real Provider account acceptance or overall G0 completion.
+
+
+### Latest PR #667 documentation-head validation — 2026-12-06
+
+The latest PR #667 documentation head `24c35b996632704f2529dd92bafe4ffd59302f8d` was checked by [Actions Run 47579646831](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47579646831), overall SUCCESS: L1 831/831 PASS; L2 NOT REQUIRED; L3 PASS; L4 SKIPPED; installation freeze SUCCESS. This exact run head matches the latest documentation commit at the time of the run. The PR contains documentation-only changes; it does not claim new Worker/provider code acceptance.
+
+
+### Z.ai additional third-party-system restriction — 2026-12-06
+
+A full read of Z.ai's official Terms (last updated 2026-04-14) shows an additional restriction: Additional API Terms §1(f)(x) prohibit access to or use of Z.ai services through unauthorized third-party software, plugins, add-ons or systems, while §1(a) allows integration into the developer's own applications/downstream systems. The terms do not clearly settle whether a third-party-operated hosted AgentOS/Gateway is an authorized integration. §1(f)(iv) also prohibits any employment for decision-making activities.
+
+**Disposition:** keep Z.ai disabled until explicit written authorization covers the hosted third-party Gateway, each end user's own API key/account, and AgentOS planning, tool selection, orchestration and review. No Z.ai provider code, UI or model route is enabled.
+
+Source: https://chat.z.ai/legal-agreement/terms-of-service (Terms last updated 2026-04-14; Additional API Terms §1(a), §1(f)(iv), §1(f)(x), §1(f)(xii)).
+
+
+### Google Vertex AI Express Mode / API-key nuance — 2026-12-06
+
+Google documents a Vertex AI Express Mode API-key path, but it is Preview/Pre-GA and intended for rapid prototyping/testing; Google's own API-key guide recommends ADC for production. Express Mode is a separate Google Cloud billing/quota surface, not Google AI Pro/Ultra consumer subscription usage, and does not provide customer-accessible Data Access audit logs. Standard Cloud API keys do not identify a principal; Vertex AI API-key use requiring IAM identity uses service-account-bound authorization keys, which are a distinct cloud workload principal. Production disposition: keep user ADC in user-controlled Local Runtime; treat service accounts/WIF as a separately administered cloud identity. Do not treat Express Mode keys as a production hosted Gateway OAuth alternative.
+
+Sources: https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/express-mode/overview ; https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/start/api-keys ; https://docs.cloud.google.com/docs/authentication/api-keys.
+
+
+## 2026-12-06 — 架构—审计—验收唯一交叉台账
+
+跨 P0–P7、AG-01～AG-10、ProviderAccount/Local Runtime、Workbench 与历史合并成果的统一映射见 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md)。接手任务先读取该台账并按其依赖关系选择真实缺口；不得把 PR 存在、文档映射或局部 L1/L3 通过视为架构节点验收。Workbench 十项硬约束、Workbench 14/17 项、AgentOS UCK 和 Audit Core 十项继续独立核销。
+
+
+## 2026-12-06 — PR #978 Local Runtime partial execution evidence
+
+The latest Local Runtime code/test tree validated at SHA `6c5ef57d967d41edebaa3ee3f214a1345865f746`, Run #47588693227: L1 254/254 PASS, L2 723/723 PASS, L3 PASS, L4 ENVIRONMENT_BLOCKED (prepared Wrangler/Playwright cache missing; no installation attempted; secret-canary scan passed), installation freeze SUCCESS. It adds encrypted Ed25519 identity/pending ack, explicit-account pairing CLI, signed polling/serve, local SIWC invocation, idempotent acknowledgements and lifecycle audit events.
+
+This is not full G0/Local Runtime acceptance. AgentOS/Model Gateway integration, UEAP task/project/correlation binding, server-authoritative approvalRef/fingerprint, unified Audit Core/Evidence Ledger, lease renewal, pairing UI, process supervision, Vertex ADC, real Preview/account/device acceptance remain open. See `ARCHITECTURE-VERIFIED-GAP-REGISTER.md` §10 for P0–P7/AG mapping. PR #978 remains Draft; no main merge/deployment.
+
+## GitHub Connector → controlled Relay → Actions operating contract (moved from PRODUCT-VISION.md)
+
+The following is an operational handoff procedure, not product architecture. It is retained here so the product vision remains focused on product decisions and capability boundaries.
+
+# 🚨 永久协作规则：GitHub Connector 与受控 Workflow Relay（必须遵守）
+
+## 名称、位置与职责边界（不要混淆）
+
+### 1. GitHub Connector 是什么、在哪里
+- **GitHub Connector** 指 ChatGPT 中连接用户 GitHub 账号/仓库的连接器（也可在 ChatGPT 产品界面中归类为 GitHub App/Connector）。它属于 ChatGPT 的连接能力，不是本仓库的 npm 依赖、源码目录、GitHub Actions workflow，也不是用户需要部署到 Cloudflare 的服务。
+- **入口位置：** 在 ChatGPT 的设置中进入 **Apps / Connectors（应用/连接器）**，查找 GitHub 并完成账号授权；具体菜单名称可能随 ChatGPT 客户端版本调整。连接后，当前对话可通过 GitHub Connector 提供的工具读取和操作该授权账号有权访问的仓库。
+- **权限范围：** 以用户在 GitHub 授权/安装时授予的权限及仓库访问范围为准。连接器可用操作由当前会话实际提供的工具决定；不能假定拥有未授予的权限，也不能把“能读取”推断成“能写入”或“能触发任意 workflow”。
+- **在本项目中的用途：** 读取仓库文件、分支、提交、PR、Issue、评论和 Actions 运行信息；在权限允许且用户授权的范围内，创建/更新分支文件、提交、PR 元数据和评论等。实际操作前应检查目标分支、文件 SHA、PR head SHA 和授权边界。
+
+### 2. 仓库里的受控 Relay 是什么
+- 仓库路径：`.github/workflows/controlled-workflow-dispatch-relay.yml`。
+- 它是项目自身的 GitHub Actions 工作流，不是 GitHub Connector。它监听 PR 的 `issue_comment` 事件，识别并校验约定格式的 `/dispatch` 评论、目标 workflow 白名单、目标分支及参数，再使用仓库 Secret `DISPATCH_TOKEN` 请求 GitHub API 发起真正的 `workflow_dispatch`。
+- PR #77 是本项目已验证的调度入口 PR。助手通过 GitHub Connector 在 PR #77 创建顶层评论，Relay 收到事件后才执行调度。Relay 不会因为助手在聊天里写出一段命令就自动运行。
+
+### 3. GitHub Actions 是什么
+- GitHub Actions 是 GitHub 托管的自动化执行环境；真正的测试、构建、预览和验证任务在这里运行。
+- Connector 创建评论只是发出触发事件；Relay 成功校验并调用 API（预期 HTTP 204）后，目标 workflow 才会启动。评论成功 ≠ Relay 成功 ≠ 目标 workflow 成功，必须逐层核实。
+
+## 🚨 永久操作规则：必须由助手执行 Connector → Relay → Actions
+> **不要再要求用户手动发布调度评论，也不要因为 Connector 没有原生 `workflow_dispatch` 动作就判断无法调度。历史已验证：助手可以通过 GitHub Connector 创建 PR 评论，触发仓库内的受控中继工作流。**
+
+**标准执行链：**
+1. 先读取目标 PR 的最新 head branch 与完整 head SHA，并确认目标 workflow 在白名单中。
+2. 使用 GitHub Connector 的 `mcp__GitHub__add_comment_to_issue`，向专用中继 PR **#77** 创建顶层评论，格式为：
+   `/dispatch {"workflow":"test-project.yml","ref":"目标分支名","inputs":{}}`
+   workflow、ref 和 inputs 必须替换为本次真实目标；不得猜测。
+3. 记录 Connector 返回的 comment ID，并重新读取 PR #77 评论，确认评论确实创建且内容准确。
+4. 查询 Actions，确认该评论触发 `controlled-workflow-dispatch-relay.yml` 的 `issue_comment` Run；检查 relay 日志中的校验结果及 GitHub API `workflow_dispatch` 成功响应（HTTP 204）。
+5. 再确认目标 workflow Run 已启动，并核对其 `event=workflow_dispatch`、目标分支和 `head_sha` 与第 1 步记录的最新 SHA 完全一致。只报告实际查证到的状态。
+6. 若评论已创建但 relay 尚未出现，继续查询和排查事件延迟/过滤条件；**在查清第一条评论是否被处理前，不得重复发评论**，防止重复消耗 Actions。
+7. 若 relay 或目标 Run 失败，读取 Jobs/Logs，定位原因，在隔离分支最小修复，再按同一链路重新调度。
+
+**硬性边界：** 不要求用户代发评论；不把“评论创建成功”说成“workflow 已启动”；不把旧 SHA 的成功 Run 当作新 head 的验证；不把 skipped 当作 passed；未获明确授权不合并、不改 main、不部署生产。若 Connector 动作或 relay 确实不可用，先给出具体错误证据，再说明阻塞点，不得凭记忆否认已验证能力。
+
+**已验证的历史依据：** PR #77 的 Connector 评论曾成功触发 relay Run `46782823422`（成功，HTTP 204），随后触发 `verify-project` Run `46782835180`（成功，709/709 测试及构建通过）。这条机制是项目既定操作路径，换对话也必须继续遵守。
+
+---
+
