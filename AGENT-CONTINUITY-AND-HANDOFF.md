@@ -294,3 +294,17 @@ This section is the current status authority. Earlier statements in this file th
 - Compared the main technical dependency families. Provider branches are materially diverged (including #679→#721, #721→#953/#951/#952 and #953→#978); #953 and #951 are competing vault implementations, not sequential additive PRs. Workbench #399 is a broad branch with Worker/egress/test/doc changes; #355 is stale against main; #403 is a separate UEAP event/workflow extraction. Billing #1095 is separate from Agent Store commerce and needs a current-main refresh.
 - The documentation-only PRs #455/#407/#430/#428/#296/#328/#324 are historical/source material, not seven independently mergeable product features. #1270 is the consolidation branch; only unique current facts should be extracted.
 - This is an integration map, not an acceptance claim. All 21 PRs remain open; no PR was merged or deleted. No Build, Preview, production deployment, secret change, live payment or funds movement was performed.
+
+
+## 2026-12-07 — 持续整改缺口交接索引
+
+**唯一缺口索引：** [ARCHITECTURE-VERIFIED-GAP-REGISTER.md §14](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md)。后续对话必须先核对该节及 §13，再读取相关 PR 当前 head 和 Actions 的精确 head_sha，不得仅凭本 handoff 的旧快照继续工作。
+
+本轮登记 Workbench 第 3 项任务授权/全路由绕过、Provider Account 与 Local Vault/Runtime、Billing 生命周期、Relay/部署授权/只读健康检查、UEAP 事件审计，以及 PR/文档证据一致性等缺口。每项含唯一 ID、发现影响、代码/PR 位置、现有证据边界、下一步核销标准和状态。**清单是未完成项索引，不是验收通过声明。**
+
+交接执行约束：
+- 先更新 main/PR/branch/run 精确 SHA；旧 run 只有在代码 SHA、测试范围和环境完全一致时才可复用。
+- Workbench #399 的 TSP-034 harness 修正（SHA 5fdd5cc6581f995693d1dc2a1d2f071164926513，Run 47697761304，L1 1035/1035）仅为 PARTIAL；L3/L4 SKIPPED，不得据此核销第 3 项。
+- #951 与 #953 是竞争 Vault 方案，必须先确定本地 trust model，只选择一套，不得叠加成第三套。
+- #1095 Mock Billing contracts 不等于 Worker/durable/live provider Billing；GPA-01/03/04 继续按原账本验收。
+- 不得合并 PR、部署生产、改 Secrets 或执行真实资金操作，除非获得针对该动作的明确授权。
