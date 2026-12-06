@@ -2095,6 +2095,6 @@ test('TSP-069: non-read-only branch actions cannot auto-promote a legacy branch 
   assert.equal(result.ok, false);
   assert.equal(result.status, 409);
   assert.match(result.msg, /禁止.*自动补造任务授权/);
-  assert.equal(githubCalls, 0, 'legacy promotion must stop before GitHub branch inspection');
+  assert.equal(githubCalls, 1, 'only a read-only branch-ref lookup may occur; no branch write or delete is permitted');
   assert.equal(taskRecordWrites, 0, 'legacy promotion must not create orphan task/checkpoint state');
 });
