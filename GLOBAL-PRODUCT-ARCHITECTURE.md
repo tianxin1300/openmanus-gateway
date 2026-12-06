@@ -91,7 +91,7 @@ Local-first does not mean "no cloud" and serverless does not mean "no persistent
 - **Provider Account Vault:** local secret storage and provider account lifecycle; never expose raw secrets to the UI or logs.
 - **Model & Runtime Gateway:** provider-neutral model capability/routing interface with OAuth and API-key adapters.
 - **Billing & Entitlements:** provider-neutral plans, checkout intents, verified transactions, subscription state, and entitlements.
-- **Payment Provider Adapters:** card/USD (Stripe and Lemon Squeezy), crypto (USDT/BTC via Coinbase Commerce and NOWPayments adapter slots), Alipay, WeChat Pay, separate Apple App Store and Google Play store adapters, and optional Gumroad behind the billing contract.
+- **Payment Provider Adapters:** Lemon Squeezy is the priority-1 first-launch card/USD direction; crypto (USDT/BTC) is priority 2 with an adapter contract reserved from launch and live activation gated separately; Paddle and Stripe are optional alternative card adapters; Alipay and WeChat Pay are later regional adapters; Apple App Store and Google Play are separate store adapters; Gumroad is optional.
 - **Cloud Control Plane:** minimal identity, entitlement sync, update distribution, optional coordination, and abuse/security controls.
 - **Workbench / Project Workspace:** local project isolation, task manifests, checkpoints, verification, audit, and delivery.
 - **Localization:** English default (en), Simplified Chinese secondary (zh-CN), stable error codes, translated display strings.
