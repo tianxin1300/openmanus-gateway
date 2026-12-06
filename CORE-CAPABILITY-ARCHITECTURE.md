@@ -318,3 +318,18 @@ The four payment channel interfaces are defined together, but launch activation 
 - **Global default:** USD remains the public reference pricing currency. Later CNY collection is a regional payment option, not a change to the global default.
 
 All adapters implement the same provider-neutral order, verified-payment-event, refund/revocation, reconciliation, and entitlement contracts. These are architecture and sequencing decisions, not evidence that any payment adapter is implemented or live.
+
+
+---
+
+## 2026-12-06 — Three-layer platform mapping to the existing core modules
+
+The Universal Agent Engine, Scenario Agents and Agent Developer Ecosystem are product-layer views of the existing architecture, not additional modules or a new roadmap.
+
+- **Universal Agent Engine:** AgentOS cognition + AI Team Orchestrator + Model & Runtime Gateway + Tool Hub + Workflow Engine + Trust & Governance + Knowledge & Observability. The Total Agent coordinates work but cannot bypass identity, grant, scope, task binding, approval or audit.
+- **Scenario Agents:** versioned first-party or third-party packages running on the existing engine. Their manifests declare purpose, schemas, capability requirements, requested scopes, risk, approvals, workflow composition, compatibility and evaluation evidence. They do not own provider credentials or self-authorize.
+- **Agent Developer Ecosystem:** P7 standards, SDK/authoring, validation, publisher provenance/signing, Registry/discovery, publication and distribution; later marketplace surfaces depend on independent interoperability and accepted P0–P6 governance.
+
+P0–P6 remain the execution and governance foundation; P7 is the open ecosystem layer. Scenario Agents are P1 workloads, and P5 governs their trust and permissions. Tool Hub is P3 tool supply/governance, not an Agent marketplace. This clarification does not add P8 or alter existing acceptance denominators.
+
+Commercial package entitlements must reuse Billing & Entitlements and remain separate from BYOA model-provider usage. Do not assume Lemon Squeezy supports third-party seller onboarding or split payouts; those require a separate capability and jurisdiction gate. See ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12 for the authoritative detailed crosswalk.
