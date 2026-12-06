@@ -47,6 +47,7 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   assert.ok(l4Job.includes('Locate matching prepared Node tooling artifact'));
   assert.ok(l4Job.includes('listWorkflowRunArtifacts'));
   assert.ok(l4Job.includes('Download prepared Node tooling artifact'));
+  assert.ok(l4Job.includes('path: node_modules'));
   assert.ok(l4Job.includes('pr978-node-tooling-'));
   assert.ok(l4Job.includes('image: mcr.microsoft.com/playwright:v1.56.1-noble'));
   assert.ok(l4Job.includes('PLAYWRIGHT_BROWSERS_PATH: /ms-playwright'));
