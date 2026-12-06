@@ -46,9 +46,10 @@ function createBillingService({ adapter, store, clock = () => new Date().toISOSt
       });
     },
 
-    async createCheckout(orderId) {
+    async createCheckout(orderId, userId) {
       const order = await store.transaction(async tx => tx.getOrder(String(orderId)));
       if (!order) fail('BILLING_ORDER_NOT_FOUND', 'Order does not exist', 404);
+      if (!userId || order.userId !== String(userId)) fail('BILLING_CUSTOMER_MISMATCH', 'Authenticated customer does not own this order', 403);
       if (order.status !== 'pending') fail('BILLING_ORDER_NOT_PAYABLE', 'Order is not payable', 409);
       const session = await adapter.createCheckoutSession(order);
       if (!session || session.providerId !== adapter.providerId ||
@@ -132,10 +133,11 @@ function createBillingService({ adapter, store, clock = () => new Date().toISOSt
     async requestRefund(input) {
       const order = await store.transaction(async tx => tx.getOrder(String(input.orderId || '')));
       if (!order) fail('BILLING_ORDER_NOT_FOUND', 'Order does not exist', 404);
+      if (!input.userId || order.userId !== String(input.userId)) fail('BILLING_CUSTOMER_MISMATCH', 'Authenticated customer does not own this order', 403);
       if (order.status !== 'paid') fail('BILLING_ORDER_NOT_REFUNDABLE', 'Only paid orders can be refunded', 409);
       const amountMinor = Number(input.amountMinor == null ? order.amountMinor : input.amountMinor);
-      if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0 || amountMinor > order.amountMinor) {
-        fail('BILLING_INVALID_REFUND_AMOUNT', 'Refund amount is outside the paid order amount');
+      if (!Number.isSafeInteger(amountMinor) || amountMinor !== order.amountMinor) {
+        fail('BILLING_INVALID_REFUND_AMOUNT', 'This initial contract supports full-order refunds only');
       }
       const refundId = String(input.refundId || 'ref_' + randomUUID());
       const result = await adapter.refund({ refundId, orderId: order.orderId, amountMinor, currency: order.currency, reason: String(input.reason || '') });
