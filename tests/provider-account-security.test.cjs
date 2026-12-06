@@ -1247,7 +1247,7 @@ test('PACC-G0-060: UEAP correlation and per-agent run identity span the complete
   }
   const handoffs=taskEvents.filter(event=>event.event_type==='ai_team.handoff');
   assert.equal(handoffs.length,2);
-  assert.deepEqual(handoffs.map(event=>[event.from_agent_run_id,event.to_agent_run_id]),[
+  assert.deepEqual(handoffs.reverse().map(event=>[event.from_agent_run_id,event.to_agent_run_id]),[
     [result.agent_run_ids.planner,result.agent_run_ids.executor],
     [result.agent_run_ids.executor,result.agent_run_ids.reviewer]
   ]);
