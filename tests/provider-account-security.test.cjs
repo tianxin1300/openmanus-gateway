@@ -1420,6 +1420,14 @@ test('PACC-G0-065: unverified project/resource claims fail closed and Workbench 
   const created=await data(await api.providerAccountsEndpoint(req('/api/provider-accounts','POST','token-a',{provider:'openai',api_key:'sk-test-123456789012345'}),env,new URL('https://worker.test/api/provider-accounts')));
   const id=created.body.account.account_id;
   assert.equal((await api.providerVerifyAccount(env,'user-a',id)).ok,true);
+  for(const agent_id of ['code-project','code-auto-repair']){
+    const missingScope=await api.providerAccountChat(env,'user-a',id,{
+      task_id:'task-no-scope-0001',agent_id,model:'m',messages:[{role:'user',content:'edit file'}]
+    });
+    assert.equal(missingScope.status,403);
+    assert.equal(missingScope.code,'EXECUTION_RESOURCE_SCOPE_REQUIRED');
+  }
+  assert.equal(providerCalls,0,'Workbench and auto-repair agents cannot dispatch without an explicit resource scope');
   const forgedTaskId='task-forged-scope-0001';
   const denied=await api.providerAccountChat(env,'user-a',id,{
     task_id:forgedTaskId,agent_id:'code-project',model:'m',messages:[{role:'user',content:'edit file'}],
