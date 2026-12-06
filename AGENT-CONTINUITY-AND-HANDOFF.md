@@ -31,3 +31,11 @@ Build a global, USD-first, English-first, BYOA multi-agent platform whose local-
 The new GPA-01–GPA-10 gates are separate from existing Workbench, AgentOS, UEAP, and security acceptance namespaces. They begin as PLANNED / NOT YET ACCEPTED. A document update is not implementation; local/mock tests are not live vendor acceptance; live payment acceptance must never charge real users without explicit authorization.
 
 Before the next implementation slice: refresh main and open PR state, inspect the relevant code and existing tests, select one genuine gap, implement on an isolated branch, add positive/negative/security tests, inspect failures, record exact SHA and evidence, and update this handoff. Do not merge main or deploy production without explicit authorization.
+
+
+## 2026-12-06 — Latest commercial direction update
+
+- USD is the default public price currency across website, product introduction, pricing, and checkout presentation; CNY/RMB is not the default. WeChat Pay is explicitly out of scope.
+- Distribution targets Apple App Store and Google Play. Direct web payment adapters are reserved for Stripe, Lemon Squeezy, and Gumroad.
+- Do not make company incorporation or mainland-China filing an architectural prerequisite. Provider account eligibility, KYC, tax documentation, payout availability, and legal duties remain dependent on jurisdiction and provider rules; do not promise universal individual-account eligibility.
+- Exact price points, packaging, cadence, and first direct-payment vendor remain undecided. No live payment integration or real charge is authorized by this clarification.
