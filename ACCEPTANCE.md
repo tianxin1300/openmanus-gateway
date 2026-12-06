@@ -2231,3 +2231,23 @@ This is an acceptance mapping supplement for the already-approved P0–P7 vision
 A 30% platform fee, USD 99/year verification fee, USD 19.90 package price, a claimed subscriber count or revenue projection is not a confirmed product decision or acceptance result. Lemon Squeezy is the priority-1 first-launch SaaS card/USD direction; its support for marketplace seller onboarding or split payouts is not assumed. Creator payout, tax, legal, dispute and provider capabilities require separate acceptance. BYOA model usage billing remains distinct from platform subscription and Agent-package entitlements.
 
 Documentation alignment does not prove implementation. Every accepted item still requires exact source/PR SHA, relevant positive and negative tests, runtime evidence where applicable, and explicit status at the existing gate.
+
+
+## P7 GitHub developer supply-chain mapping — 2026-12-07
+
+**Status: ARCHITECTURE MAPPED / IMPLEMENTATION NOT ACCEPTED.** This is an acceptance boundary, not a passed gate or a new denominator. The detailed lifecycle and adversarial criteria are maintained in `ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12.8–§12.12`.
+
+| Capability slice | Required evidence before acceptance | Current status |
+|---|---|---|
+| Authorized GitHub source link | Minimal OAuth/App scopes; owner/repository authorization; unlink/revocation; cross-user/private-repository denial | NOT IMPLEMENTED / NOT ACCEPTED |
+| Pinned source import | Immutable commit/release pin; manifest validation; hostile archive/path handling; no execution during import | NOT IMPLEMENTED / NOT ACCEPTED |
+| Isolated build and validation | Ephemeral least-privilege sandbox; no ambient secrets; controlled egress; dependency/license/security review; deterministic evaluation and cleanup | NOT IMPLEMENTED / NOT ACCEPTED |
+| Artifact provenance and signing | Immutable artifact digest; publisher identity; source-to-artifact attestation; signature verification; tamper and key-revocation tests | NOT IMPLEMENTED / NOT ACCEPTED |
+| P7 Registry / Agent Store publication | Versioned metadata, compatibility, discoverability, publisher trust, abuse/takedown and artifact pinning | NOT IMPLEMENTED / NOT ACCEPTED |
+| Install and runtime governance | Explicit user consent; per-task identity/grant/scope re-check; default-deny; isolation; approvals; audit; secret non-disclosure | NOT IMPLEMENTED / NOT ACCEPTED |
+| Update, revoke and recover | Permission diff; signed update; rollback; uninstall; grant/publisher/artifact revocation; takedown propagation | NOT IMPLEMENTED / NOT ACCEPTED |
+| Agent Store commerce and creator payout | Separate seller onboarding, provider capability, legal/tax, refunds/disputes, reconciliation and accounting acceptance | NOT SELECTED / NOT IMPLEMENTED |
+
+GitHub Marketplace (GitHub Apps/Actions) is not the 聚合体 Agent Store (portable Scenario Agent packages). GitHub is the initial source integration, not the only permitted publisher path. Existing GitHub repository access, Actions success, a Manifest schema or documentation do not satisfy any row above. No GitHub partnership, GitHub Marketplace listing, production App registration, new OAuth scope, live payment or creator payout is claimed or authorized.
+
+Existing P0–P7, AG-01–AG-10, GPA-01–GPA-10, Workbench, AgentOS UCK, UEAP and Audit Core acceptance denominators remain unchanged.
