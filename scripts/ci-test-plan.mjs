@@ -54,9 +54,9 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
       // Documentation is validated alongside changed code; it should not force an unrelated full-suite/L3 GitHub API run.
       if (file.endsWith(".md")) continue;
 
-      // Local provider runtime changes are covered by their own vault, SIWC and inference suites.
+      // Local Runtime source changes select vault, SIWC, CLI and signed task-bridge contracts.
       if (file.startsWith("provider-local-runtime/")) {
-        add(l1, ["provider-local-runtime-vault", "provider-local-runtime-siwc", "provider-local-runtime-siwc-inference"]);
+        add(l1, ["provider-local-runtime-vault", "provider-local-runtime-siwc", "provider-local-runtime-siwc-inference", "provider-local-runtime-cli", "local-runtime-task-bridge"]);
         continue;
       }
 
