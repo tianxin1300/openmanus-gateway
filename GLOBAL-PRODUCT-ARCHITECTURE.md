@@ -89,7 +89,7 @@ Local-first does not mean "no cloud" and serverless does not mean "no persistent
 - **Provider Account Vault:** local secret storage and provider account lifecycle; never expose raw secrets to the UI or logs.
 - **Model & Runtime Gateway:** provider-neutral model capability/routing interface with OAuth and API-key adapters.
 - **Billing & Entitlements:** provider-neutral plans, checkout intents, verified transactions, subscription state, and entitlements.
-- **Payment Provider Adapters:** Apple App Store, Google Play, Stripe, Lemon Squeezy, Gumroad, and an optional future cryptocurrency payment adapter behind the billing contract.
+- **Payment Provider Adapters:** card/USD (Stripe and Lemon Squeezy), crypto (USDT/BTC via Coinbase Commerce and NOWPayments adapter slots), Alipay, WeChat Pay, separate Apple App Store and Google Play store adapters, and optional Gumroad behind the billing contract.
 - **Cloud Control Plane:** minimal identity, entitlement sync, update distribution, optional coordination, and abuse/security controls.
 - **Workbench / Project Workspace:** local project isolation, task manifests, checkpoints, verification, audit, and delivery.
 - **Localization:** English default (en), Simplified Chinese secondary (zh-CN), stable error codes, translated display strings.
@@ -158,4 +158,4 @@ USD remains the default public reference currency. Payment-method availability, 
 
 Reserve a provider-neutral Crypto Payment Adapter as an optional future payment channel within Billing & Entitlements. It must not bypass the shared order and entitlement lifecycle. Before any production integration, define and test supported asset/network allowlists, quote currency and expiry, exchange-rate source and volatility handling, payment-address/invoice binding, confirmation/finality policy, underpayment/overpayment/expiry handling, idempotent event processing, replay protection, refund/charge-dispute policy where applicable, reconciliation, sanctions/AML and jurisdictional compliance responsibilities, and provider custody/security boundaries. Never request or store users' seed phrases or private keys. Prefer a regulated payment processor or a narrowly scoped non-custodial integration only after an explicit vendor/jurisdiction decision. Cryptocurrency receipts must remain separate from BYOA provider credentials and model-usage charges.
 
-This is an architectural reservation only: no chain, token, wallet, processor, custody model, accounting treatment, or live payment integration is selected or accepted. No real funds movement is authorized.
+This is an architectural reservation only: USDT and BTC are the requested crypto asset families, and Coinbase Commerce/NOWPayments are reserved adapter candidates; exact supported networks, provider selection, wallet/custody model, accounting treatment, and live integration are not selected or accepted. No real funds movement is authorized.
