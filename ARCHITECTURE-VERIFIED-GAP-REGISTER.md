@@ -252,3 +252,16 @@ Evidence: PACC-G0-050/051 PASS; code/test SHA `a91bd9277a8f04a7ce0c15516805d693b
 - PACC-G0-062 adds regression contracts for these propagation paths. The first run, 47598339534, exposed a test-harness mismatch: the isolated `runWorkChat` VM omitted the Worker runtime `crypto` global. The harness now injects Node `webcrypto`, matching the Worker runtime contract; the final run passed 918/918. This was a test-harness fix, not a relaxation of product behavior.
 
 **Still not G0-complete:** this propagation does not yet create a server-derived project/repo/ref/path resource scope or unified Policy Decision, does not bridge every Dify/connector/scheduled/automation route, and does not provide a complete tamper-evident Evidence Ledger. Overall G0 remains OPEN; this is IMPLEMENTED_NOT_INTEGRATED.
+
+
+## 2026-12-06 — server-authoritative execution identity on public model routes
+
+- Code/test SHA: `01bcb42c2565827478b461e0cf59943733d41506`.
+- Exact-head test-project Run [47599150226](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47599150226): **SUCCESS**; L1 **920/920 PASS**; L2 **NOT REQUIRED**; L3 **SKIPPED**; L4 **SKIPPED**.
+- The direct `/api/provider-accounts/:id/chat/completions` route now constructs a strict allowlisted model input. The server generates canonical task, agent, correlation, and agent-run IDs; caller-supplied identity/resource/policy/approval claims are not forwarded. A caller task label is returned only as `client_task_ref`.
+- `/api/chat`, `/api/file/ai`, `/api/translate`, and the account-aware `/v1/chat/completions` route now use server-generated execution IDs and fixed server-side Agent labels. Translation model/fallback/summary calls share the server task and correlation while using distinct Agent-run IDs.
+- `aggTranslate`, `tryAllFree`, `rivaTranslate`, `fsLLMMsgs`, `codeLLM`, and Web Chat Provider prompts propagate the execution context rather than independently trusting client labels.
+- PACC-G0-063 dynamically verifies the direct ProviderAccount route ignores spoofed task/agent/correlation/run IDs and drops forged project/resource/policy/approval claims. PACC-G0-064 protects the other public route contracts.
+- Failed-run triage: Run 47599069690 failed because the new static contract test used the wrong route path (`/api/file-ai`); the actual route is `/api/file/ai`. The test anchor was corrected; final run above passed. No product assertion was weakened.
+
+**Remaining G0 gaps:** Workbench task/repository/ref/path ownership still needs a single server-derived UEAP resource scope and Policy Decision; Local Runtime approval references still need the common approval contract; Dify, connector, scheduled and other service-principal paths still need end-to-end actor/resource binding; the Evidence Ledger is not yet a unified tamper-evident event chain. Overall G0 remains OPEN.
