@@ -589,16 +589,38 @@ jobs:
     needs: fast-validation
     if: ${{ always() && needs.fast-validation.outputs.l4_required == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
+    container:
+      # Browser binaries and their OS libraries are not portable cache artifacts.
+      # Use the version-matched official image for a deterministic WebKit/Chromium runtime.
+      image: mcr.microsoft.com/playwright:v1.56.1-noble
+      options: --ipc=host
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
     timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Restore prepared tooling only for browser/preview PR validation
+      - name: Restore prepared Node tooling only
         uses: ./.github/actions/installation-cache
         with:
           wrangler: ${{ github.event_name == 'pull_request' }}
-          playwright: ${{ github.event_name == 'pull_request' }}
+          playwright: false
+
+      - name: Verify container browser runtime and pinned Playwright package
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e "if (process.versions.node.split('.')[0] !== '22') throw new Error('Playwright container must provide Node 22.');"
+          test "$(node -p "require('@playwright/test/package.json').version")" = "1.56.1"
+          node --input-type=module <<'NODE'
+          import { chromium, webkit } from '@playwright/test';
+          for (const type of [chromium, webkit]) {
+            const browser = await type.launch({ headless: true });
+            await browser.close();
+            console.log(type.name + ' browser launch PASS');
+          }
+          NODE
 
       - name: Create masked output-scan canary
         if: always()
