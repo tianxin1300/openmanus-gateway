@@ -1,4 +1,6 @@
 # AGENTOS-AUDIT-GOVERNANCE
+
+> **Authority boundary (2026-12-07):** This document owns AG-01–AG-10 audit/governance design, event contracts and audit acceptance methods only. It does not redefine the product layers, eight capability modules, P0–P7 roadmap or implementation status. Refer to GLOBAL-PRODUCT-ARCHITECTURE.md for product decisions, CORE-CAPABILITY-ARCHITECTURE.md for module boundaries, AI-TEAM-ROADMAP.md for priorities, ARCHITECTURE-VERIFIED-GAP-REGISTER.md for architecture-to-code mapping, and ACCEPTANCE.md for evidence/status.
 ## 聚合体统一审计与治理架构
 
 - 更新时间：2026-12-03
