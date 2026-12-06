@@ -377,3 +377,12 @@ This section is the current status authority. Earlier statements in this file th
 - CORE-CAPABILITY-ARCHITECTURE.md §5 no longer duplicates the P0–P7 table; AI-TEAM-ROADMAP.md is the sole phase/exit-criteria authority. CORE §8/§9 H0 status is explicitly historical.
 - The latest PA-07 Provider × Workbench authorization mismatch and revised dependency-aware integration order are recorded in ARCHITECTURE-VERIFIED-GAP-REGISTER.md §§14.2 and 14.6. Do not treat this documentation update as code remediation or Workbench item-3/Provider/Vault acceptance.
 - Main remains `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`; no merge, main write, production deployment, Cloudflare mutation, secret change or live payment operation occurred.
+
+
+## 2026-12-07 — P0–P7 current-main crosswalk added
+
+- Gap Register §13.1.1 now maps each P0–P7 stage to current-main code anchors, existing tests/workflows, and explicit exit gaps using baseline `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`. `TRACE-P0`…`TRACE-P7` are crosswalk IDs only, not a new acceptance denominator.
+- The crosswalk confirms that P1 collaboration, P2 user-owned Provider Account/Local Runtime, P3 generic Tool Hub, P4 general durable Workflow Engine, P5 unified server-side policy, P6 provenance/cost/quality observability and P7 Agent Registry/SDK/package lifecycle are not accepted as complete on current main.
+- Exact PR #1270 head for this crosswalk commit: `3146c9326c358e661c245f9193c22631826b0dd8`; base main `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`. Run [47713273222](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47713273222): L1 831/831 PASS; L2 NOT_REQUIRED; L3 PASS; L4 SKIPPED; installation-freeze status PASS.
+- This is current-main code/test mapping, not P-stage acceptance. The next implementation task must come from the owning gap/acceptance ledger; no stage can close from one crosswalk or one L1/L3 run.
+- PR #1270 remains Draft/unmerged. Main unchanged; no production deployment, Cloudflare mutation, secret change or live payment operation.
