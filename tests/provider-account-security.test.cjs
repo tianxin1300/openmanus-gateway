@@ -1577,3 +1577,18 @@ test('PACC-G0-067: service-binding audit rollback failure leaves the persisted b
   assert.equal(loaded.ok, false);
   assert.equal(loaded.code, 'SERVICE_BINDING_NOT_CONFIGURED');
 });
+
+
+test('PACC-G0-0900: credential-store outage is not misreported as an authorization denial', async () => {
+  const api = load(), KV = makeKv(), env = envFor(KV);
+  const id = 'a'.repeat(32);
+  KV.fail.get = true;
+  const loaded = await api.providerCredentialLoad(env, 'user-a', id);
+  assert.equal(loaded.ok, false);
+  assert.equal(loaded.status, 503);
+  assert.equal(loaded.code, 'CREDENTIAL_UNAVAILABLE');
+  const context = await api.providerAccountRouteContext(req('/api/provider-accounts/' + id + '/chat/completions', 'POST', 'token-a', { provider_account_id: id }), env, new URL('https://worker.test/api/provider-accounts/' + id + '/chat/completions'), { provider_account_id: id });
+  assert.equal(context.ok, false);
+  assert.equal(context.status, 503, 'storage outage must remain service-unavailable');
+  assert.equal(context.code, 'CREDENTIAL_UNAVAILABLE');
+});
