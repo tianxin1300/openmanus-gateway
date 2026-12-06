@@ -380,7 +380,7 @@ class ProviderLocalVault {
     this.assertUnlocked();
     const raw = await readPrivateFile(this.filePath);
     if (raw == null) {
-      if (this.document.host_id || Object.keys(this.document.credentials || {}).length) throw fail('LOCAL_VAULT_FILE_MISSING');
+      if (this.document.host_id || this.document.runtime_identity || Object.keys(this.document.credentials || {}).length) throw fail('LOCAL_VAULT_FILE_MISSING');
       return false;
     }
     let envelope;
