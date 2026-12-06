@@ -319,3 +319,10 @@ This section is the current status authority. Earlier statements in this file th
 - Remaining #399 gap: non-strict `codeTaskLoad()` call sites remain in auto-debug repair/tick, confirm, task detail, and checkpoint helper flows. These need call-site-by-call-site authorization and failure semantics review. Actual Worker.fetch route × principal × task/resource × failure/bypass coverage is still incomplete. Workbench item 3 remains OPEN.
 - §14.1 WB3-01/02/06/07 contains the matching issue and evidence updates. Continue there without rediscovering already fixed TSP-034/TSP-066 findings.
 - No merge, main write, production deployment, or Cloudflare resource mutation occurred.
+
+## 2026-12-07 #399 continuation — second KV error-semantics slice
+
+- #399 exact tested head `38d7942e0758781ea83610c6cec504e8d51c8926`; Run [47702550713](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47702550713): L1 1037/1037 PASS, L2 not selected, L3/L4 SKIPPED. TSP-067 guards strict task reads in auto-debug repair/rollback, confirm discard/apply, and `/api/code/tasks` detail.
+- All identified authorization-critical `codeTaskLoad()` call sites now request strict reads. Remaining `codeTaskCheckpointSnapshot()` call is post-GitHub-mutation history evidence, not pre-authorization; define recoverable evidence-gap behavior so an evidence read outage does not misreport a completed remote mutation.
+- Actual Worker.fetch route × principal × task/resource × failure/bypass integration matrix remains open. Workbench item 3 remains OPEN; do not treat these L1 passes as full acceptance.
+- Continue #399 code audit and only then Provider family review; §14 is the same execution line's evidence register, not a second workstream.
