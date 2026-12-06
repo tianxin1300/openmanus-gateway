@@ -134,3 +134,93 @@ test('TASK-MANIFEST-06: AI task target files are read only after the server Mani
   assert.deepEqual(denied.state.targetReads, []);
   assert.equal(denied.state.modelCalls, 0);
 });
+
+test('TASK-MANIFEST-07: Workbench workflow context rejects out-of-scope file and rename-source diffs before dispatch', async () => {
+  const source = functionSource('codeWorkbenchManifestDiffScope', 'const codeTaskKey =');
+  const user = 'owner', repo = 'owner/app', taskId = 'task-manifest-0001';
+  const branchRecord = { branch: 'code/task', status: 'active', task_id: taskId, baseBranch: 'main', baseCommit: 'base-sha' };
+  const taskRecord = {
+    owner_user: user, repo, task_id: taskId,
+    task_manifest: { version: 1, objective: 'scope', base_ref: 'main', allowed_paths: ['src/allowed.js'], expected_outputs: ['scope'], exit_checks: ['scope'] },
+    checkpoint: { version: 1, branch: 'code/task', base_ref: 'main', base_sha: 'base-sha' }
+  };
+  async function check(files, apiOk = true) {
+    const calls = [];
+    const box = run(source + '\nglobalThis.context = codeWorkflowContext;', {
+      codeRepoOk: () => true,
+      codeVerifyRepo: () => repo,
+      codeVerifyRef: value => String(value || ''),
+      codeWorkbenchBranchKey: () => 'branch-key',
+      codeTaskId: value => /^[A-Za-z0-9._:-]{8,120}$/.test(String(value || '')) ? String(value) : '',
+      codeTaskMatches: (stored, supplied) => !!stored && !!supplied && String(stored) === String(supplied),
+      codeTaskLoad: async () => taskRecord,
+      codeTaskManifestNormalize: value => value,
+      codePathOk: value => typeof value === 'string' && !!value && !value.startsWith('/') && !value.split('/').includes('..'),
+      codePathProtected: value => value === '.env',
+      codeGhApi: async (_env, url) => { calls.push(url); return apiOk ? { ok: true, data: { files } } : { ok: false, status: 503, msg: 'compare unavailable' }; }
+    });
+    const env = { KV: { get: async () => branchRecord } };
+    return { result: await box.context(env, user, { repo, ref: branchRecord.branch, task_id: taskId }), calls };
+  }
+  const outside = await check([{ filename: 'src/outside.js', patch: 'PRIVATE' }]);
+  assert.equal(outside.result.ok, false); assert.equal(outside.result.status, 403); assert.equal(outside.result.manifest_violation, true);
+  assert.equal(outside.calls.length, 1);
+  const rename = await check([{ filename: 'src/allowed.js', previous_filename: 'src/outside.js', patch: 'PRIVATE' }]);
+  assert.equal(rename.result.ok, false); assert.ok(rename.result.out_of_scope_paths.includes('src/outside.js'));
+  const allowed = await check([{ filename: 'src/allowed.js', patch: 'safe' }]);
+  assert.equal(allowed.result.ok, true); assert.equal(allowed.result.task_id, taskId);
+  const unavailable = await check([], false);
+  assert.equal(unavailable.result.ok, false); assert.equal(unavailable.result.status, 502);
+  const truncated = await check(Array.from({ length: 300 }, (_, i) => ({ filename: 'src/allowed.js', patch: String(i) })));
+  assert.equal(truncated.result.ok, false); assert.equal(truncated.result.status, 502);
+});
+
+test('TASK-MANIFEST-08: Preview checks Manifest diff scope even when a cached preview is ready', async () => {
+  const source = functionSource('codeWorkbenchBranchPreviewUnlocked', 'async function codeWorkbenchBranchPreview(');
+  const state = { contextCalls: 0, dispatches: 0, kvWrites: 0 };
+  const box = run(source + '\nglobalThis.preview = codeWorkbenchBranchPreviewUnlocked;', {
+    codePushGuard: () => '',
+    codePreviewConfig: () => ({ supported: true }),
+    codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, branch: 'code/task', task_id: 'task-manifest-0001', preview_status: 'ready', preview_url: 'https://preview.invalid' }),
+    codeTaskMatches: (stored, supplied) => stored === supplied,
+    codeTaskId: value => String(value || ''),
+    codeWorkflowContext: async () => { state.contextCalls++; return { ok: false, status: 403, manifest_violation: true }; },
+    codeGhApi: async () => { state.dispatches++; return { ok: true }; },
+    codeWorkbenchBranchKey: () => 'branch-key'
+  });
+  const env = { KV: { put: async () => { state.kvWrites++; } } };
+  const result = await box.preview(env, 'owner', 'owner/app', 'task-manifest-0001');
+  assert.equal(result.ok, false); assert.equal(result.manifest_violation, true);
+  assert.equal(state.contextCalls, 1); assert.equal(state.dispatches, 0); assert.equal(state.kvWrites, 0);
+});
+
+test('TASK-MANIFEST-09: Verify rechecks task scope after acquiring the runner lock and releases without dispatch on drift', async () => {
+  const source = functionSource('codeVerifyStart', 'function codeVerifyRedact(');
+  const state = { contextCalls: 0, releases: 0, dispatches: 0, persists: 0 };
+  const repo = 'owner/app', ref = 'code/task', taskId = 'task-manifest-0001';
+  const box = run(source + '\nglobalThis.verify = codeVerifyStart;', {
+    codeOwnerGuard: () => '',
+    codeCommandConfirmation: () => true,
+    codeWorkflowContext: async () => {
+      state.contextCalls++;
+      return state.contextCalls === 1
+        ? { ok: true, repo, ref, task_id: taskId }
+        : { ok: false, status: 403, manifest_violation: true, msg: 'scope changed' };
+    },
+    codeRunnerLockCall: async (_env, _user, operation) => {
+      if (operation === 'release') state.releases++;
+      return { ok: true };
+    },
+    CODE_VERIFY_WORKFLOW: 'verify-project.yml',
+    codeGhApi: async () => { state.dispatches++; return { ok: true }; },
+    codeVerifyKey: () => 'verify-key',
+    codePersistRun: async () => { state.persists++; },
+    codeVerifyPreview: () => '',
+    codeRunLogKey: () => 'run-log',
+    rand: () => '123456'
+  });
+  const result = await box.verify({ KV: { put: async () => {} } }, 'owner', { repo, ref, task_id: taskId });
+  assert.equal(result.ok, false); assert.equal(result.manifest_violation, true);
+  assert.equal(state.contextCalls, 2); assert.equal(state.releases, 1);
+  assert.equal(state.dispatches, 0); assert.equal(state.persists, 0);
+});
