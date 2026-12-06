@@ -333,3 +333,12 @@ UEAP 统一任务信封、Actor、task/correlation/parent/run ID、授权上下�
 ## 2026-12-06 — Global product direction (authoritative)
 
 The global, local-first, BYOA, USD-first, English-first product architecture is now governed by [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md). It supersedes any older product wording that implies a centrally hosted model-usage service or makes the cloud server the default home for user project data. The Total Agent runs locally by default. Provider account OAuth and user-supplied API keys are parallel connection modes. Email, Google, and Apple sign-in are first-version identity requirements. Reserve a provider-neutral Billing & Entitlements boundary for Stripe, Lemon Squeezy, and Apple App Store; exact prices, billing periods, packaging, and vendor selection remain undecided commercial configuration. English is the default product and documentation language; Simplified Chinese is the secondary locale. This is an architectural decision, not an implementation/acceptance claim.
+
+
+## 2026-12-06 — Global distribution and USD commerce direction
+
+The product is a global AI Total Agent, not a China-market-only product. English is the default product/UI/website/intro/pricing language; Simplified Chinese is the secondary locale. All public website, product introduction, pricing, and checkout price presentation uses USD as the default reference currency. Do not make CNY/RMB the default public price currency and do not integrate WeChat Pay.
+
+Distribution targets both Apple App Store and Google Play. Store billing uses each store's supported purchase and verification lifecycle. Direct web checkout adapters are reserved for Stripe, Lemon Squeezy, and Gumroad. Keep a provider-neutral Billing & Entitlements core; do not select a vendor or hard-code prices/package terms yet.
+
+The product must not architecturally require the solo developer to incorporate a company or complete a mainland-China filing before launch. This is not a guarantee that every store/payment provider accepts every individual account: eligibility, identity checks, tax documentation, payout availability, and legal obligations depend on jurisdiction and provider policy. See [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md).
