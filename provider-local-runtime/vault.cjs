@@ -396,12 +396,15 @@ class ProviderLocalVault {
     return this.withVaultLock(async () => {
       const identity = this.document.runtime_identity;
       if (!identity || !identity.runtime_id) throw fail('LOCAL_RUNTIME_NOT_PAIRED');
-      const previous = identity.pending_ack;
-      identity.pending_ack = { body: structuredClone(body), created_at: new Date().toISOString() };
-      this.document.runtime_identity = validateRuntimeIdentity(identity);
+      const previous = identity;
+      const next = validateRuntimeIdentity({
+        ...identity,
+        pending_ack: { body: structuredClone(body), created_at: new Date().toISOString() }
+      });
+      this.document.runtime_identity = next;
       try { await this.persist(); }
       catch (error) {
-        this.document.runtime_identity.pending_ack = previous;
+        this.document.runtime_identity = previous;
         throw error;
       }
       return true;
