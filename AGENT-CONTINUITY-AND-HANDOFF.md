@@ -211,3 +211,24 @@ This section supersedes earlier head/run values in this file where they conflict
 - **Payment next gate:** before Stripe/crypto adapters, complete subscription lifecycle semantics, durable store contract, reconciliation and provider-event ordering policy. Implement the Lemon Squeezy adapter first. Then implement the crypto adapter after the shared contract and crypto-specific provider, asset/network, custody, security, and jurisdiction gates are accepted. Alipay and WeChat Pay remain later CNY phase.
 - The Workbench Manifest reverse-authorization / third-item audit remains paused and unaccepted. Do not silently resume it or count this billing work toward Workbench acceptance.
 - Active ProviderAccount/Local Runtime PR branches remain non-linear/behind their current parent heads as recorded in the architecture register. Reconcile their dependency chain before integration; do not stack new work on stale parents.
+
+
+## P0–P7 final vision clarification — scenario Agents and third-party publishing (2026-12-06)
+
+The user's confirmation clarifies that the universal Agent orchestration engine, pluggable commercial scenario Agents, and third-party developer Agent publishing are **the existing P0–P7 final vision**, not a new product direction or additional roadmap.
+
+Preserve the original priority boundaries:
+- P0: complete existing AgentOS/Gateway/Runtime/Workbench and foundational commitments.
+- P1: AI Team Orchestrator — Total Agent plans, delegates, coordinates, reviews, recovers and delivers specialist Agent work. Scenario-specific Agent teams are workloads on this same orchestrator.
+- P2: Model & Runtime Gateway.
+- P3: Tool Hub.
+- P4: Workflow Engine.
+- P5: Trust & Governance.
+- P6: Knowledge & Observability.
+- P7: open infrastructure and ecosystem — Agent Manifest/Capability, lifecycle/interoperability, Registry/discovery, trust/signing, compatibility, third-party developer authoring/validation/publishing/distribution, and longer-term Agent Network.
+
+Agent Builder and an Agent catalogue/marketplace are P7 ecosystem surfaces, sequenced after P0–P6 foundations and real interoperability needs; do not create P8 or elevate marketplace ahead of the core execution/governance loop. First-party scenario packages can exercise P0–P6; third-party packages are admitted through P7 contracts and P5 trust controls. Neither can override identity, tenant isolation, user consent, tool/resource scope, audit, safety or final side-effect validation.
+
+The GLOBAL-PRODUCT-ARCHITECTURE.md section 'Universal Agent Engine and scenario-based Agent products' now includes this explicit P0–P7 crosswalk. The existing ARCHITECTURE-VERIFIED-GAP-REGISTER.md remains the single architecture-to-code crosswalk; do not create a duplicate matrix or alter any P0–P7, AG-01–AG-10, AgentOS UCK, UEAP, Workbench or Audit Core acceptance denominator.
+
+Status remains PRODUCT DIRECTION CONFIRMED / IMPLEMENTATION MAPPING AND ACCEPTANCE REQUIRED. This documentation update does not claim that the universal runtime, scenario package contract, Agent Builder, marketplace, or third-party publishing is implemented or accepted.
