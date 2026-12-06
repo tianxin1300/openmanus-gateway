@@ -286,7 +286,7 @@ const wb2RejectHarness=(overrides={})=>{
   const state={reads:[],writes:[],audits:[],deleted:[]};
   const fn=evaluate(wb2RejectSource,'codeWorkbenchBranchRejectFileUnlocked',{
     codeRepoOk:()=>true,codePathOk,codePushGuard:()=>'',codeWorkbenchBranchCurrent:async()=>({ok:true,active:true,branch:'code/review',task_id:'task-wb2-review-12345678',baseCommit:'base-sha'}),
-    codeTaskLoad:async()=>({owner_user:'owner',repo:'owner/repo',task_id:'task-wb2-review-12345678',task_manifest:{version:1,objective:'exercise review path restoration',base_ref:'main',allowed_paths:['src/a.js','src/api/router.js','frontend/studio.js','docs/guide.md','tests/a.test.cjs','src/new-name.js','src/old-name.js','src/new/router.js','src/old/router.js','frontend/new.js','frontend/old.js','docs/new.md','docs/old.md','src/new-file.js','assets/new/icon.svg','tests/new.fixture.json','one/config.json','two/config.json','public/assets/app.css','package.json','src/my-file.js','src/my_file.js','v2/2026/change.js'],expected_outputs:['restore requested files'],exit_checks:['all paths are manifest-scoped']}}),
+    codeTaskLoad:async()=>({owner_user:'owner',repo:'owner/repo',task_id:'task-wb2-review-12345678',task_manifest:{version:1,objective:'exercise review path restoration',base_ref:'main',allowed_paths:['src/a.js','src/api/router.js','frontend/studio.js','docs/guide.md','tests/a.test.cjs','src/new-name.js','src/old-name.js','src/new/router.js','src/old/router.js','frontend/new.js','frontend/old.js','docs/new.md','docs/old.md','src/new-file.js','assets/new/icon.svg','tests/new.fixture.json','one/config.json','two/config.json','public/assets/app.css','package.json'],expected_outputs:['restore requested files'],exit_checks:['all paths are manifest-scoped']}}),
     codeWorkbenchBranchKey:()=> 'wb2-review-key',
     codeGetFile:async(_env,_repo,filePath,ref)=>{state.reads.push({filePath,ref});return {ok:true,exists:true,text:ref==='base-sha'?'base-content':'edited-content',sha:'blob-'+filePath};},
     codeUpdateFile:async(_env,_repo,filePath)=>{state.writes.push(filePath);return{ok:true};},
@@ -322,7 +322,7 @@ const wb2ReviewCases=[
 for(const [id,label,filePath,previousPath] of wb2ReviewCases){
   testCase('WB2-REVIEW-'+id,'多文件审核',JSON.stringify({path:filePath,previous_path:previousPath}),'codeWorkbenchBranchRejectFileUnlocked','restore base content and audit decision','拒绝操作未恢复源文件/重命名源路径或未记录审核事件',async()=>{
     const h=wb2RejectHarness();
-    const result=await h.fn.codeWorkbenchBranchRejectFileUnlocked(h.env,'owner',{repo:'owner/repo',path:filePath,task_id:'task-wb2-review-12345678',...(previousPath?{previous_path:previousPath}:{})});
+    const result=await h.fn.codeWorkbenchBranchRejectFileUnlocked(h.env,'owner',{repo:'owner/repo',path:filePath,...(previousPath?{previous_path:previousPath}:{})});
     if(id==='015') { assert.equal(result.ok,false,label); assert.equal(h.state.writes.length,0,label); }
     else { assert.equal(result.ok,true,label); assert.ok(h.state.reads.length>0,label); assert.ok(h.state.audits.length>0,label); }
   });

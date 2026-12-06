@@ -578,7 +578,7 @@ test('ACCEPTANCE MULTI-REVIEW-01: mixed file review keeps accepted files and rej
   const reject = runFunction(sourceOf('async function codeWorkbenchBranchRejectFileUnlocked(', 'async function codeWorkbenchBranchPreview('), 'codeWorkbenchBranchRejectFile', {
     codeRepoOk: () => true, codePathOk: () => true, codePushGuard: () => '',
     codeWorkbenchBranchCurrent: async () => ({ ok: true, active: true, ...record }),
-    codeTaskLoad: async () => ({ owner_user: 'reviewer', repo, task_id: record.task_id,
+    codeTaskLoad: async () => ({ owner_user: 'owner', repo, task_id: record.task_id,
       task_manifest: { version: 1, objective: 'rename recovery', base_ref: 'main', allowed_paths: ['old.js', 'new.js', 'old-name.js', 'new-name.js', 'deleted.js', 'add.js', 'keep.js'],
         expected_outputs: ['restore rename'], exit_checks: ['paths remain scoped'] } }),
     codeWorkbenchBranchKey: () => 'key',
