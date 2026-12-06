@@ -1,6 +1,7 @@
 # AgentOS 统一认知内核（Unified Cognitive Kernel）
 
-> **Current architecture alignment (2026-12-07):** This document owns the single-Agent cognitive kernel only. It does not define the Total Agent/team orchestrator, the global product layers, or the current roadmap. The current product decision is in [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md), module boundaries in [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md), and the only priority sequence in [AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md). The 2026-12-03 code/status snapshot and P0–P5 route below are historical evidence; they must not be treated as the current product or roadmap state. AgentOS is the cognitive kernel of an individual Agent; Total Agent / P1 Orchestrator coordinates multiple Agents. Scenario Agents are bounded P1 workloads; P7 governs third-party authoring and distribution.
+> **Current architecture alignment (2026-12-07):** This document owns the single-Agent cognitive kernel only. It does not define the Total Agent/team orchestrator, the global product layers, or the current roadmap. The current product decision is in [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md), module boundaries in [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md), and the only priority sequence in [AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md). Historical 2026-12-03 code/status and P0–P5 route sections remain evidence only. AgentOS is the cognitive kernel of an individual Agent; Total Agent / P1 Orchestrator coordinates multiple Agents. Scenario Agents are bounded P1 workloads; P7 governs third-party authoring and distribution.
+
 
 ## Cloudflare Actions 权限：**已授权**
 
@@ -437,8 +438,44 @@ Workbench 代码 Agent 是首个垂直试点：任务对话、项目/分支 Mani
 **对 GPT 对话的交接要求：** 新对话开始项目工作时，先读取 PROJECT-MEMORY.md 与 DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md，再核对当前 main、相关 PR、最近完整 SHA 和真实 Actions 证据；不得只依赖旧对话摘要或历史快照。执行中持续维护这两份权威文件及本文件所属专题文档中的状态。
 
 
+## 2026-12-06 — UCK 历史成果复用与跨模块接入缺口
+
+跨最终架构的历史成果与缺口统一登记于 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md)。PR #377 的共享认知上下文属于 VERIFIED_REUSABLE 的已合并切片，不应重新实现；但它只覆盖已列明入口，不代表所有入口和 Agent 都已统一。后续重点是把统一 Execution Context/UEAP、task/correlation/agent_run 关联、可信授权上下文、预算/deadline/cancel 和 evidenceRefs 接入实际执行路径。AgentOS UCK 原有分母和每项历史证据保持不变；不得以架构台账代替 UCK 核销。
+
+
+## 2026-12-06 — 用户自有多品牌 AI 账户协作认知（产品主语纠偏）
+
+聚合体面向的核心用户路径是：用户登录/授权自己已有的不同品牌 AI 平台账户，将其绑定到聚合体；AgentOS 在用户授权、Provider 条款和账户额度边界内调度不同品牌模型/Agent/Runtime，形成可规划、执行、互审和交付的 AI 团队。**多模型 API 路由只是底层能力，不等于多品牌用户账户接入，更不等于 AI Team 协作。**
+
+统一对象：Provider（品牌/服务方）、ProviderAccount（用户在该平台的账户）、AuthGrant（授权范围及生命周期）、CredentialRef（凭据安全引用）、Model（账户可用模型）、Agent（角色化执行主体）、Runtime（执行环境）。用户可绑定多个 Provider 和同品牌多个账户；认证用户是账户归属唯一可信来源，禁止请求体字段选择其他 user/account。
+
+Orchestrator 应基于任务角色、模型能力、用户明确偏好、账户授权 scope、账户健康状态、额度/预算和策略决策选择 ProviderAccount；每次执行/交接记录 provider/account 引用、auth mode、model ID、agent role/run、policy decision、预算与脱敏结果。账户不可用时只可在同一用户已授权且策略允许的账户集合内有界回退，并明确记录切换；不得静默跨用户、跨租户、跨项目或使用未授权账户。
+
+授权适配按 Provider 区分官方 OAuth、官方 API Key、官方 CLI/订阅认证与用户自托管 Runtime。网页订阅不自动等于 API 权限；仅使用供应商正式支持且条款允许的路径。禁止抓取 Cookie、复用网页会话或绕过访问控制。跨 Provider handoff 只传递任务所需且经权限裁剪的上下文，不自动转发私有会话历史、秘密或不必要个人数据。
+
+本认知映射 P0 身份/授权、P1 Team Orchestrator、P2 Model/Runtime Gateway、P5 Trust、P6 Audit。它是产品能力定义与缺口映射，不代表代码已实现；必须按当前 SHA 对账户生命周期、跨用户隔离、真实授权、额度路由、协作 handoff 和审计进行独立核销，且不改变 AgentOS UCK、Workbench 或 Audit Core 原有验收分母。
+
+
+凭据安全补充：现有 Feishu OAuth 是外部协作平台授权，其 fsUSeal() 在 FEISHU_TOKEN_KEY 缺失时会把记录退回明文 JSON；不得将其直接复用于 AI Provider 凭据。AI Provider Credential Store 必须强制加密、密钥版本化并支持轮换；缺密钥、密文损坏或未知密钥版本时 fail-closed，绝无明文 fallback。
+
+## 2026-12-06 — AgentOS 在最终架构与审计链中的位置
+
+AgentOS 是单个 Agent 的认知内核，不承担 AI Team Orchestrator 的团队级任务分工，也不替代 Model/Runtime Gateway、Trust Policy 或 Audit Core。其 P0/P1/P6 接入缺口、已有 ContextBuilder/记忆能力复用证据，以及 AG-01/02/03/08/10 的代码入口和验收要求，统一见 [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md)。任何新增记忆、模型调用、工具动作和跨 Agent handoff 必须使用可信 Actor/Project/Task/Correlation 上下文；文档接入不代表 UEAP/Audit Event Core 已在所有入口实现。
+
 
 ---
+
+## 2026-12-06 — AgentOS cognition within the Universal Agent Engine
+
+AgentOS remains the single-Agent cognitive kernel: perception/understanding, context selection, memory, planning, action selection, reflection and result formation. It is not by itself the entire multi-Agent platform and does not own unrestricted authority.
+
+The P1 Total Agent / AI Team Orchestrator coordinates multiple AgentOS instances and Scenario Agents. It decomposes user goals, selects suitable Agents, assigns bounded tasks, manages handoffs, reconciles results, handles failures and produces a verified delivery. P2 supplies authorized model/runtime capabilities; P3 supplies governed tools; P4 supplies durable workflow execution; P5 authorizes and constrains all actions; P6 provides scoped knowledge and evidence. P7 defines the contracts through which independently developed Agents can be described, validated, discovered and published.
+
+A Scenario Agent is a versioned workload/package, not a new cognitive kernel. Its Manifest declares domain purpose, schemas, model/tool/runtime capability requirements, requested permission scopes, risk, human approval points, workflow composition, localization/jurisdiction constraints and evaluation evidence. The platform must resolve each requested capability against the current user, account/grant, task/project and policy context. A package cannot self-authorize, widen a grant, bypass task binding or access another tenant.
+
+Third-party Agents are untrusted executables or instructions until provenance, signature, compatibility, policy and runtime isolation checks pass. Trust status, paid placement and user ratings are separate signals; none substitutes for authorization or security review. The Total Agent is a policy-enforcing control point, not a superuser.
+
+P7 Agent Builder/Registry/Marketplace surfaces remain part of the final roadmap, sequenced after the P0–P6 runtime and governance foundations are accepted. This clarification supersedes earlier historical wording in this document that said Marketplace was not part of the product direction; historical records remain intact, but must not be used to remove P7 from the final vision.
 
 ## 2026-12-06 — Local Total Agent and provider-secret boundary
 
