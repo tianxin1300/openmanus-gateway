@@ -1,10 +1,12 @@
-# 聚合体 Agent Infrastructure：长期底层标准、互操作与开放网络路线图
+# 聚合体 Agent Infrastructure：历史技术演进记录
+
+> **Superseded historical reference (2026-12-07):** This document is not an active product strategy or roadmap. Its former five-stage sequence and statements that defer Agent Store/marketplace are historical only. The sole current priority sequence is P0–P7 in [AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md); product decisions and the three product layers are owned by [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md); the eight capability-module boundaries are owned by [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md). Preserve this file only as dated historical technical context.
 
 - 版本：2026-12-03
-- 状态：战略规划；不是实现完成声明
+- 状态：已被 2026-12-06 用户确认的 Total Agent / P0–P7 最终架构取代；仅保留历史参考，不作为当前规划或实现/验收声明
 - 仓库：tianxin1300/openmanus-gateway
 
-## 1. 定位与优先级（长期底层路线，非当前主产品）
+## Historical snapshot: 2026-12-03 positioning and five-stage priority (superseded)
 
 **本文件不是当前主产品路线图。** 当前主产品是聚合体 AI Team，目标是让用户连接自己已有或获授权使用的多个 AI，并让它们完成真实团队协作。Agent Infrastructure 是从真实 AI Team 协作需求中沉淀的长期技术底座，包含 Manifest、Capability、互操作协议、Registry、Scheduler 与开放 Network。
 
