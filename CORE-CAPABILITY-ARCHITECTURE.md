@@ -214,7 +214,7 @@ P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 
 | 模块 | UEAP 接入职责 |
 |---|---|
-| AI Team Orchestrator | 真正控制规划拆分、Agent 分配、依赖/并发、交接、预算、审批等待、取消/恢复和停止条件 |
+| Total Agent orchestration | 真正控制规划拆分、Agent 分配、依赖/并发、交接、预算、审批等待、取消/恢复和停止条件 |
 | AgentOS | 将各入口请求规范化为 Task Envelope，提供认知上下文、记忆引用和计划/决策事件 |
 | Tool Hub | 工具发现/连接/调用携带 task、actor、correlation 与 authorization context，返回调用证据 |
 | Workbench | 代码 Agent 首个试点；关联 Manifest、分支、Diff、checkpoint、测试、Preview、PR、merge/deploy |
