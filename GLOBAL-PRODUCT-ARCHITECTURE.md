@@ -111,7 +111,7 @@ These are new global architecture gates. They do not replace, renumber, or reduc
 
 - **GPA-01 — Product boundary:** product subscription billing is independent from BYOA model-provider billing.
 - **GPA-02 — Identity readiness:** Email, Google, and Apple sign-in fit one provider-neutral account and account-linking model.
-- **GPA-03 — Provider-neutral billing:** use the Paddle card + Alipay Credits top-up first launch, Coinbase Commerce crypto phase approximately 2–3 weeks later, and automatic recharge only after the Credits system is live, as defined in §4.
+- **GPA-03 — Provider-neutral billing:** use the Paddle card + Alipay Credits top-up first launch, a provider-neutral USDT/USDC crypto phase targeted approximately 2–3 weeks later only after a currently available provider is selected, and automatic recharge only after the Credits system is live, as defined in §4.
 - **GPA-04 — Payment integrity:** verified provider events, signatures, idempotency, replay resistance, reconciliation, refunds/revocations, and lifecycle transitions are covered.
 - **GPA-05 — Local-first secrets:** provider keys and refresh credentials remain in user-controlled local secure storage by default; tests prove no accidental server/log persistence.
 - **GPA-06 — Local-first data:** project content, agent memory, and task state remain local by default; cloud sync requires explicit user choice and scoped consent.
@@ -127,7 +127,7 @@ Each gate requires implementation evidence, targeted tests (including negative, 
 1. Establish provider-neutral identity, local account/device identity, and account-linking contracts.
 2. Establish Billing & Entitlements contracts, normalized order/transaction/entitlement states, and mock adapters.
 3. Verify Paddle individual-account and jurisdiction eligibility, card top-up support, Alipay approval/location/CNY restrictions, tax/payout requirements, and merchant responsibilities; then implement its first-launch top-up adapter behind the shared contract. Selection does not authorize merchant onboarding or live charges.
-4. Implement the Coinbase Commerce USDT/USDC top-up adapter as the planned second rollout approximately 2–3 weeks after first launch; activate live checkout only after explicit provider, network, custody, security, and jurisdiction acceptance.
+4. Implement the provider-neutral USDT/USDC top-up adapter as the planned second rollout approximately 2–3 weeks after first launch. Coinbase Commerce is sunset; select and approve a currently available provider before live checkout.
 5. Establish the local secret vault and local Total Agent runtime; provider credentials remain in user-controlled local secure storage by default.
 6. Establish English-first localization and stable machine-readable error-code conventions.
 7. Verify local-first privacy, account recovery, entitlement restoration, and cross-device behavior. The Credits account and manual top-up ledger are part of the first launch; automatic recharge is deferred until the ledger and provider lifecycle are live and accepted.
