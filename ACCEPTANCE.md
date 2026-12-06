@@ -2308,3 +2308,13 @@ This snapshot supersedes the earlier `2766aa5...` verification snapshot for the 
 ### Subsequent documentation-head validation — 2026-12-06
 
 The later PR #721 documentation head `e1515a4e714ba898260076ecbe909677a297a5ce` was also checked by [Actions Run 47579591146](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47579591146), overall SUCCESS: L1 915/915 PASS; L2 NOT REQUIRED; L3 PASS; L4 SKIPPED; installation freeze SUCCESS. This supersedes the earlier statement that the docs-only head had not received a separate run. The changes from tested code/test SHA `527f368...` to this documentation head did not alter `worker.js`, frontend or tests.
+
+
+## 2026-12-06 — G0 UEAP correlation slice (PR #721)
+
+- Exact code/test SHA: `b24b99b8730b2aa8b0b316be31e650ae2b20d381`.
+- Actions: [test-project Run 47597914058](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47597914058) — SUCCESS; L1 917/917 PASS; L2 NOT REQUIRED; L3 SKIPPED; L4 SKIPPED.
+- PACC-G0-060: shared correlation ID across AI Team start, Provider model calls, capability audit events, two handoffs and completion; distinct per-role agent-run IDs and no prompt/credential copies in audit events.
+- PACC-G0-061: malformed correlation/agent-run IDs rejected before Provider dispatch.
+- Scope limit: this is one Provider Gateway / three-provider AI Team integration slice. It does not close G0, UEAP-wide entrypoint coverage, project/resource Policy Decision, Audit Core/Evidence Ledger, or real Provider/Runtime acceptance. PR #721 remains Draft and stacked; no main merge or production deployment.
+- Failed-run triage: 47597748061 and 47597836976 exposed an unstable order assertion against newest-first audit results; changed to order-independent handoff-edge assertions. Final exact-SHA run passed.
