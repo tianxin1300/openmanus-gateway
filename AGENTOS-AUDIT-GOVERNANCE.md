@@ -503,3 +503,12 @@ The first ProviderAccount runtime slice emits user-scoped events through `provid
 Event fields bind actor user, account, provider, task, agent, model, usage, configured cost and correlation references where available. Raw credentials and handoff contents are excluded. `GET /api/provider-audit` is scoped to the authenticated user.
 
 This is a bridge, not yet canonical Audit Core/UEAP integration: events are KV records with application-level append-only behavior, not a cryptographic hash chain; durable retention, tamper evidence, export authorization and cross-service correlation remain open. Keep the existing Audit Core schema authoritative and migrate these events through its adapter before claiming unified audit acceptance.
+
+
+## 2026-12-06 — UEAP correlation implementation evidence (first slice only)
+
+- `providerAccountChat()` and `aiTeamRun()` now carry a shared `correlation_id` and per-role `agent_run_id` through the existing Provider model-call and AI Team handoff audit events.
+- Correlated events are written as schema v2; uncorrelated legacy lifecycle events remain schema v1 for compatibility.
+- Exact code/test SHA `b24b99b8730b2aa8b0b316be31e650ae2b20d381`; Run [47597914058](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47597914058): L1 917/917 PASS, L2 NOT REQUIRED, L3 SKIPPED, L4 SKIPPED.
+- State: **IMPLEMENTED_NOT_INTEGRATED**. This is not UEAP-wide adoption and does not close G0 or declare Audit Core complete.
+- Remaining G0 work: server-derived project/task/resource scope and policy decision; propagate correlation/agent-run identity through all model and tool entrypoints; connect Local Runtime approval references to the common approval event contract; unify Evidence Ledger/query/retention and high-impact fail-closed writes; add bypass, cross-project, revoke, replay, and storage-failure coverage.
