@@ -2956,7 +2956,7 @@ async function codeAutoDebugRepair(env, user, pending) {
     if (!authoritativeTask || String(authoritativeTask.owner_user || "") !== String(user || "") || String(authoritativeTask.repo || "").toLowerCase() !== repo.toLowerCase() || String(authoritativeTask.task_id || "") !== String(pending.task_id || "") || !authoritativeManifest || paths.some(path => !authoritativeManifest.allowed_paths.includes(path))) {
       return { ok: false, msg: "自动修复无法从服务端确认任务所有者、项目和锁定路径范围，已在模型调用前拒绝。" };
     }
-    const providerContext = { user, accountId: pending.provider_account_id, model: pending.provider_model, taskId: pending.task_id, agentId: "code-auto-repair", fallbackAccountIds: pending.provider_fallback_account_ids, projectId: repo.toLowerCase(), resourceScope: { verified: true, repo, ref: authoritativeManifest.base_ref, allowed_paths: authoritativeManifest.allowed_paths } };
+    const providerContext = { user, accountId: pending.provider_account_id, model: pending.provider_model, taskId: pending.task_id, agentId: "code-auto-repair", fallbackAccountIds: pending.provider_fallback_account_ids, projectId: repo.toLowerCase(), resourceScope: { repo, ref: authoritativeManifest.base_ref, allowed_paths: authoritativeManifest.allowed_paths } };
     const context = env.KV ? await env.KV.get("code:project-context:" + repo.toLowerCase(), "json").catch(() => null) : null;
     const auto = pending.auto_debug || {};
     const system = codeEditRules({ names: [pending.project || "项目"], repo }) +
@@ -3433,7 +3433,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   if (providerContext && typeof providerContext === "object") {
     providerContext.taskId = taskId;
     providerContext.projectId = scopeRepo.toLowerCase();
-    providerContext.resourceScope = { verified: true, repo: scopeRepo, ref: authoritativeManifest.base_ref, allowed_paths: authoritativeManifest.allowed_paths };
+    providerContext.resourceScope = { repo: scopeRepo, ref: authoritativeManifest.base_ref, allowed_paths: authoritativeManifest.allowed_paths };
   }
   const turns = (Array.isArray(history) ? history : []).filter((m) => m && (m.role === "user" || m.role === "assistant")).map((m) => ({ role: m.role, content: textOf(m.content).replace(/\s+/g, " ").trim().slice(0, 1200) })).filter((m) => m.content);
   while (turns.length && turns[turns.length - 1].role === "user") turns.pop();   // 末尾的用户话就是当前这句（req 里已有）
@@ -4452,7 +4452,7 @@ async function providerAccountChat(env,user,id,input){
 }
 async function providerExecutionScopeResolve(env,user,taskId,projectId,scope){
   if(!scope||typeof scope!=="object"||Array.isArray(scope))return null;
-  const allowedKeys=new Set(["version","verified","repo","ref","base_ref","allowed_paths"]);
+  const allowedKeys=new Set(["version","repo","ref","base_ref","allowed_paths"]);
   if(Object.keys(scope).some(key=>!allowedKeys.has(key))||(scope.version!=null&&Number(scope.version)!==1))return null;
   const repo=String(scope.repo||"").trim(),project=String(projectId||"").trim(),ref=codeVerifyRef(scope.ref||scope.base_ref||"");
   const raw=Array.isArray(scope.allowed_paths)?scope.allowed_paths:[];
