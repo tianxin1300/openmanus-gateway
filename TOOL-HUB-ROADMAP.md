@@ -2,7 +2,7 @@
 
 - 版本：2026-12-03
 - 状态：产品规划与验收标准；尚不代表目录、安装器或工具运行时已经实现
-- 从属关系：AI Team 的工具供给与治理入口，不是独立的 Agent Marketplace
+- 从属关系：Universal Agent Engine / Total Agent 的 P3 工具供给与治理能力，不是独立的 Agent Marketplace
 
 ## 1. 产品定位
 
@@ -97,7 +97,7 @@ Tool Hub 是 Universal Agent Engine / Total Agent 的 P3 工具供给与治理�
 
 ## 2026-12-03 — 聚合体核心能力架构统一索引
 
-本文件涉及的产品/技术/验收内容统一服从 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的八大模块与分阶段路线：AI Team Orchestrator、AgentOS、Tool Hub、Workbench、Model & Runtime Gateway、Workflow Engine、Trust & Governance、Knowledge & Observability。AI Team Orchestrator 是当前产品主线；Agent Infrastructure 是由真实协作需求驱动的长期底层演进方向。
+本文件涉及的产品/技术/验收内容统一服从 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md) 的八大模块与分阶段路线：Total Agent orchestration、AgentOS、Tool Hub、Workbench、Model & Runtime Gateway、Workflow Engine、Trust & Governance、Knowledge & Observability。Total Agent orchestration 是当前产品主线；Agent Infrastructure 是由真实协作需求驱动的长期底层演进方向。
 
 **状态纪律：** 核心架构属于目标规划，不代表相关功能已经实现或验收；各模块现状必须以 main 代码、测试、真实运行和 SHA/Actions 证据核实。安全治理从 P0 起横切所有模块。优先查历史验收、main 与现有 PR/分支，再补真实缺口；通过的改动及时合并，不重复造轮子，不改变 Workbench 14 项及既有硬约束分母。
 
