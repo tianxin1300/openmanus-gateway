@@ -37,7 +37,13 @@
 
 ---
 
-# OpenManus Gateway — 代码自动化验收规程
+ # OpenManus Gateway — 代码自动化验收规程
+
+> **Document ownership:** this file owns acceptance evidence and status only. Product decisions belong to GLOBAL-PRODUCT-ARCHITECTURE.md; eight capability-module boundaries belong to CORE-CAPABILITY-ARCHITECTURE.md; the only global build-priority sequence is P0–P7 in AI-TEAM-ROADMAP.md; architecture-to-code mapping belongs to ARCHITECTURE-VERIFIED-GAP-REGISTER.md; this file and specialist ledgers preserve independent acceptance denominators. The Workbench 14-item track is a Workbench-specific acceptance scope, not a competing global roadmap.
+>
+> **Snapshot discipline:** dated main/PR status sections are historical at their stated SHA and time. Use the latest exact-head record and current GitHub evidence; never infer current status from an older snapshot. SKIPPED, NOT RUN, BLOCKED and NOT REQUIRED are not interchangeable.
+>
+> The Connector → controlled Relay instructions above are an operational handoff retained for continuity; repository-wide operating authority is AGENTS.md and the current handoff documents.
 
 > 本文件是代码工作台验收索引，区分 Node.js 自动化测试、Playwright UI E2E 和尚未具备专属自动化测试的待验项。最近一次完整 main test-project Run ID 46490827960（代码 SHA bedc0f80504421f7316cd0594bd6a1cf92cc4971）为 408 项通过、0 项失败、0 项跳过；npm run build 成功。该次 main push 的独立 Pages Preview、四组移动端 Playwright、GitHub lifecycle E2E 与 Workbench merge E2E 均为 skipped，不能算通过。Playwright UI 文件当前有 13 个场景，分别在 Chromium · iPhone、WebKit · iPhone、WebKit · iPhone 13 Pro、WebKit · iPad 9th generation 四个项目执行；不计入 Node TAP 项数。
 
@@ -45,7 +51,7 @@
 
 **产品：聚合体 AgentOS — 多模型智能协作与自主交付平台。** 五层能力是对现有 UCK-01～12 的归类，不新增第二阶段 14 项工作台目标，也不以工作台按钮、状态机、部署门禁或单纯 CI 通过替代真实智能能力验收。
 
-### 当前主支快照（2026-12-03，main ce241bed0fe19a09eae59665aef47efc9c77e6c5）
+### Historical AgentOS/main snapshot (2026-12-03, main ce241bed0fe19a09eae59665aef47efc9c77e6c5; superseded by later exact-head records)
 
 - PR #377 统一认知内核已合并，merge SHA 90e5113ef83fc1264dfae59f3e9ce7f21c60431a。完整验收 Run 46976555366：776/776 tests、Build、四设备、GitHub lifecycle、Workbench merge transaction 通过。该项完成共享 ContextBuilder，不代表五层全部完成。
 - PR #389 Feishu 身份绑定已合并，merge SHA d9478757eb752efb511f172945d2da39bb0ae8fe。完整验收 Run 46986315583：793/793 tests、Build、四设备、GitHub lifecycle、Workbench merge transaction 通过。
@@ -74,7 +80,7 @@
 
 **执行约束：**先检查历史验收、main、相关 PR 与现有测试；只补可复现缺口；真实模型行为必须在隔离 Preview 验收；失败/未运行/skipped 不得记为 PASS；每项通过后按既定门槛合并并同步本权威清单。其他独立审计十项不属于 AgentOS 五层进度。
 
-## 1. 唯一执行入口与判定规则## 1. 唯一执行入口与判定规则
+## 1. 唯一执行入口与判定规则
 
 在仓库根目录执行：
 
