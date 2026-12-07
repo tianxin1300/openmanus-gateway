@@ -883,3 +883,12 @@ Verified test-log examples from the exact test run:
 - Tests: TSP-072, TSP-073, WB-MERGE-09, WB-MERGE-10; acceptance fixture now models successful task-event persistence. Exact-head Run [47786718839](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47786718839): L1 1047/1047 PASS, L2 NOT_REQUIRED, L3/L4 SKIPPED. Initial red Run [47786039180] was triaged and corrected; no test assertions were weakened.
 - Workbench item 3 remains OPEN / NOT ACCEPTED. Continue route × principal × task/resource × failure/bypass coverage and Provider integration crosswalk. Do not mark the entire audit item complete from L1 evidence.
 - No PR merge, main write, production deployment, Cloudflare resource mutation or secret change.
+
+
+## 2026-12-07 — Active execution handoff: Provider identity and Manifest reload follow-up
+
+- Active branch: `audit/tool-policy-task-scope-20261203`; PR #399 remains Open + Draft. Current main baseline: `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`. This branch is a broad historical candidate (981 ahead / 2 behind at the last compare); do not merge wholesale.
+- Exact code/test SHA: `2206fd6b3db1174925ed79a52f43fd454df8375d`; Run [47840275264](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47840275264): L1 987/1015 PASS, 28 FAIL; L2 109/110 PASS, 1 FAIL; L3/L4 SKIPPED.
+- Implemented: server-derived `code-assistant` identity for `POST /api/code`; strict reload of the persisted owner-scoped task Manifest before attaching Provider resource scope; duplicate Worker declaration removal; missing repo ACL key helper; bounded L1/L2 output capture; exact merge-base fallback for manual workflow dispatch.
+- Relevant passing regressions: PACC-G0-065, P2-OVERVIEW-008/009/010, TSP-050. Remaining L1 failures include ProviderAccount/codeLLM legacy-contract mismatches and CodeRunnerDO test extraction; L2 has one automation-token assertion failure. Do not treat these as accepted; inspect each root cause before another run.
+- Next action: continue the Provider/Workbench identity crosswalk across every model/Agent entry point, then address the remaining relevant L1 failures and verify exact SHA. Keep PR #399 Draft; no merge, main write, production deployment, Cloudflare mutation or secret change.
