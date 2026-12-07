@@ -861,3 +861,37 @@ A newly discovered implementation fact may update the crosswalk without changing
 - §13 remains a dated PR/dependency snapshot and must be refreshed before integration decisions.
 - §14 remains the active issue/evidence register for the existing Workbench/Provider execution line; do not duplicate it under §15.
 - Each P0–P7 exit criterion must be checked against this contract during execution. Unmapped criteria remain GAP_NOT_VERIFIED until assigned and evidenced.
+
+
+## 16. Historical merged-PR audit — current-main baseline and first inventory (2026-12-07)
+
+**Disposition: PARTIAL INVENTORY / NOT A CODE ACCEPTANCE.** This section records the first bounded audit pass over the 100 most recently returned merged-PR records and the exact current-main source fingerprints. It is not a claim that the entire repository history, every historical PR, or every frontend/backend path has been semantically reviewed.
+
+### 16.1 Current main source fingerprints
+
+- Main baseline at this audit: `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`.
+- `worker.js` blob: `98930ccf9d18c474d8570cf85fc7a44e64e7aa47` (1,058,983 characters).
+- `frontend/index.html` blob: `9c122d8361397ecd62f264a3bd851c37e506e1c5` (646,835 characters).
+- `frontend/studio.js` blob: `34d526f8e0c9f9d771eacb333ba650ec800e3cae`.
+- `frontend/functions/_middleware.js` blob: `f76a4bd4223542cf5038bb8b5713a112c860be91`.
+- Static source fingerprint on this exact main: `worker.js` contains the legacy `codeLLM()`, `runWorkChat()`, `codeTaskLoad()`, `fsToolPolicyCheck()` and `AGENT_TOOL_CAPABILITIES` paths, but no `ProviderAccount`, `AuthGrant`, `providerAccountRouteContext` or `strictRead` identifiers. The inspected frontend entry has no Provider-account API/UI identifiers and retains the Code Mode `/api/code/complete` surface.
+- This is evidence that the current main runtime has not yet integrated the ProviderAccount/AuthGrant architecture present in unmerged Provider work. It is not evidence that every frontend/backend file is obsolete; each contract and entrypoint must be checked against its owning PR and current callers.
+
+### 16.2 Merged-PR change families identified from the recent history window
+
+- **Architecture/product documentation:** #667 and #1080 are documentation/governance changes (with #667 also adjusting the test-project workflow fixture); neither implements ProviderAccount runtime integration.
+- **Agent identity/context/tool boundaries:** #389 changes `frontend/index.html`, `worker.js` and identity/context tests; #387 changes `worker.js` and Feishu memory-isolation tests; #385 changes `worker.js`, AgentOS/Dify/Feishu policy tests and the Workbench UI test.
+- **Agent context and Workbench task contracts:** #377 changes `worker.js`, Cron workflow/docs and context/memory tests; #376 changes `worker.js`, Workbench acceptance/runtime tests and structured-output contracts; #367 changes `worker.js`, `frontend/index.html` and Manifest/task-lifecycle tests; #348 changes `worker.js` and Manifest/project-overview tests.
+- **Workbench authorization, task checkpoints and runtime:** #340, #259, #239 and #255 modify `worker.js` and associated permission/checkpoint/rollback tests. These are high-priority source families for a current-main route-by-route audit, not proof that all later Workbench routes are covered.
+- **Frontend/mobile and project context:** #333, #307, #297, #293, #283, #224, #219 and #215 include frontend entry changes and/or Workbench UI tests. Their final behavior must be evaluated on the current combined `frontend/index.html` + `frontend/studio.js` + Worker API contract, not by treating each merged PR as an isolated final UI.
+- **Cross-cutting workflow/test infrastructure:** #431/#435, #418–#422, #350, #333 and #290 modify workflow definitions, test planning, cache/freeze behavior or preview readiness. Do not equate their historical green runs with current exact-head validation.
+
+### 16.3 Confirmed scope gaps and audit rules
+
+1. The #667/#1080 merges updated architecture documents; they did not update the current Worker/Frontend runtime to the new ProviderAccount/AuthGrant model. The gap is an integration backlog, not a reason to rewrite unrelated UI or discard reusable merged code.
+2. Current main still exposes legacy Code Mode and single-Agent entrypoints. The Provider/Local Runtime stack (#679/#721/#951/#952/#953/#978) remains a separate unmerged dependency family and must be reconciled against the current Workbench authorization/task contract before integration; no whole branch is accepted by ancestry or green subset tests.
+3. For each merged code PR family, inspect the merge commit and surviving current-main implementation, enumerate all callers and API/UI contracts, compare later overrides/reverts, then add real Worker/API tests for positive, negative, cross-owner, cross-project, stale-task, missing-binding, failure and bypass paths. UI changes additionally require current mobile Chromium/WebKit coverage where applicable.
+4. Historical PR runs are provenance only. Current acceptance requires exact current-main or exact candidate SHA evidence. Skipped L2/L4, mocked helpers, stale branch runs and docs-only validation cannot close runtime acceptance.
+5. The initial 100-PR window is not the complete history. Continue with paginated merged-PR inventory and targeted source-family review; do not mark this audit complete until the full relevant merged history and surviving source paths are reconciled.
+
+**Current result:** architecture-document consolidation is being validated separately in PR #1270. The historical merged-code audit remains **OPEN / PARTIAL**. No production deployment or main merge is authorized by this record.
