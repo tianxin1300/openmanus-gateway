@@ -74,7 +74,7 @@ For each capability, record:
 
 Map at least these architecture domains and their cross-cutting dependencies:
 
-1. AI Team Orchestrator — multi-agent task decomposition, delegation, handoff, coordination, independent review, stop/cancel/recovery.
+1. Total Agent orchestration — multi-agent task decomposition, delegation, handoff, coordination, independent review, stop/cancel/recovery.
 2. AgentOS / Unified Cognitive Kernel — context assembly, memory, planning, reasoning, model selection, bounded tool use.
 3. Model & Runtime Gateway / BYOA — official provider-account authorization AND user-supplied API-key modes; provider account ownership, lifecycle, scopes, revocation, capability grants, routing, usage boundary.
 4. Workbench / Project Workspace — project admission, `CODE_REPOS` whitelist, task Manifest, repo/ref/path/network scope, task binding, checkpoints, verification, delivery evidence, authorization re-checks and bypass resistance.
