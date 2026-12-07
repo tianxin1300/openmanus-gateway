@@ -182,7 +182,7 @@
 1. 在 main 和所有相关 PR 中盘点 Provider/Account/AuthGrant/Credential/Model/Runtime 现有实现、调用路径和历史验收；严禁重复建设。
 2. 先完成账户归属与授权生命周期（服务端身份、绑定/解绑、scope、过期/撤销、秘密引用与隔离）。注意：worker.js 的 Feishu fsUSeal() 在 FEISHU_TOKEN_KEY 缺失时退回明文，不能复制到 AI Provider 凭据；必须实现强制加密、密钥版本/轮换和缺密钥 fail-closed。
 3. 再完成 Account-aware Model Gateway（模型能力、账户选择、额度/计费归属、同用户授权集内有界 fallback）。
-4. 再完成 Team Orchestrator 的跨品牌角色分工、handoff、上下文裁剪、互审、冲突处理和交付。
+4. 再完成 Total Agent orchestration 的跨品牌角色分工、handoff、上下文裁剪、互审、冲突处理和交付。
 5. 同步 AG-01/03/04/05/09/10 事件与查询；测试覆盖跨用户、伪造 account ref、撤销、过期、额度耗尽、fallback 绕过和秘密泄露。
 
 认知/文档状态不等于代码实现状态。每个整改必须记录完整 SHA、测试范围和 Run/Job；真实 Provider OAuth/额度或远程 Runtime 无法在开发环境使用时，只标记相应远程层级待验，继续推进本地 Adapter、Mock 授权、静态分析和隔离测试。保持 Draft/临时分支隔离，不合并 main、不生产部署，除非另有明确授权。
