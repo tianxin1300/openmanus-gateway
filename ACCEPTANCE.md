@@ -2770,3 +2770,12 @@ Verified test-log examples from the exact test run:
 - No deployment, merge or production operation occurred. PR #399 remains Draft/unmerged.
 - This change does not consolidate fixed-provider/model/Feishu/map/DO service calls into the same egress adapter; it covers the existing arbitrary URL reader and search-source reader call paths. It also does not implement tenant credential storage or the full tenant-scoped KV/DO/R2 data-access layer; those belong to the wider Trust/Governance and tenant resource-boundary work.
 - Workbench hard-constraint item 3 remains OPEN overall. This record closes only the egress execution-layer sub-scope once its code/test evidence is accepted; it does not waive other item-3 proof gates.
+
+
+## 2026-12-07 — Workbench item 3: task-store failure propagation regression (PR #399)
+
+- **Code:** `codeWorkbenchWithLock()` now preserves the status and security flags returned by `codeWorkbenchBranchCurrent()`; a configured task-store outage remains HTTP 503 rather than being rewritten to 409. Added actual Worker.fetch regression `TSP-071` for save-file, reject-file and merge routes. The test injects task KV read failure and asserts no KV write/delete or GitHub write side effect.
+- **Exact candidate head:** `bf54ce2d34bbe72d79d24a115359ecd1b146efc9`.
+- **Actions Run [47724298740](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47724298740):** L1 **1041/1041 PASS**; L2 NOT_REQUIRED; L3 SKIPPED; L4 SKIPPED. This is L1 test evidence only, not full item-3 acceptance.
+- A separate L3 workflow-dispatch attempt [47723746935](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47723746935) was blocked by GitHub API HTTP 403 `Resource not accessible by integration` when creating a disposable ref; it did not reach the Workbench merge E2E assertion. The temporary dispatch eligibility edit was restored to the original workflow blob. No main ref, Cloudflare resource or production deployment was changed.
+- **Status remains OPEN / NOT ACCEPTED.** The added regression closes one error-propagation defect only. Full service authorization, task/manifest/resource binding, default deny, all execution-surface bypasses, real isolated Worker runtime and account-side egress gates remain required. PR #399 remains Draft/unmerged.
