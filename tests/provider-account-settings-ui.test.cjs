@@ -64,8 +64,17 @@ test('PACC-UI-006: rotation resets prior verification, re-verifies, and clears t
   assert.match(source, /密钥轮换并重新验证成功/);
 });
 
-test('PACC-UI-007: unsupported service bindings are not exposed before runtime routes are integrated', () => {
-  assert.doesNotMatch(source, /provider-account-bindings|feishu_agent|cron_issue_agent|image_generation|audio_transcription/);
+test('PACC-UI-007: Workbench binding selects only a verified owner account and a model returned by verification', () => {
+  assert.match(source, /\/api\/provider-account-bindings\/workbench_agent/);
+  assert.match(source, /account\.status === "verified"/);
+  assert.match(source, /account\.verification_status === "verified"/);
+  assert.match(source, /account\.auth_grant\.status === "active"/);
+  assert.match(source, /account\.verified_models/);
+  assert.match(source, /provider_account_id: workbenchAccount\.value/);
+  assert.match(source, /provider_model: workbenchModel\.value/);
+  assert.match(source, /fallback_account_ids: \[\]/);
+  assert.match(source, /method: "DELETE"[\s\S]*?confirm: true/);
+  assert.doesNotMatch(source, /feishu_agent|cron_issue_agent|image_generation|audio_transcription/);
   assert.match(source, /只有验证通过且未撤销的账户可供已接入的调用入口使用/);
 });
 
