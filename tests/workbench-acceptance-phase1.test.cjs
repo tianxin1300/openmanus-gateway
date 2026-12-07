@@ -293,6 +293,7 @@ const wb2RejectHarness=(allowedPaths=[],overrides={})=>{
     codeTaskManifestNormalize:value=>value&&value.version===1&&Array.isArray(value.allowed_paths)?value:null,
     codeTaskManifestAllowsPath:(value,file)=>!!value&&value.allowed_paths.includes(file),
     codeTaskLoad:async(_env,user,repo,id)=>id===taskId?({owner_user:user,repo,task_id:id,task_manifest:manifest,checkpoint}):null,
+    codeTaskRecord:async(_env,user,repo,id,patch)=>({owner_user:user,repo,task_id:id,...patch}),
     codeWorkbenchBranchKey:()=> 'wb2-review-key',
     codeGetFile:async(_env,_repo,filePath,ref)=>{state.reads.push({filePath,ref});return {ok:true,exists:true,text:ref==='base-sha'?'base-content':'edited-content',sha:'blob-'+filePath};},
     codeUpdateFile:async(_env,_repo,filePath)=>{state.writes.push(filePath);return{ok:true};},
