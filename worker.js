@@ -13192,9 +13192,12 @@ async function handle(request, env, ctx) {
     }
     if (path === "/api/code/complete" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
-      const user = await userFromReq(request, env, url, String(body.token || ""));
-      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      const result = await codeCompleteSuggestion(env, user, body);
+      const routeAuth = await providerAccountRouteContext(request, env, url, body, "workbench_agent");
+      if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code }, routeAuth.status || 403);
+      body.provider_account_id = routeAuth.accountId;
+      body.provider_model = routeAuth.providerModel;
+      body.fallback_account_ids = routeAuth.fallbackAccountIds;
+      const result = await codeCompleteSuggestion(env, routeAuth.user, body);
       return json(result, result.ok ? 200 : (result.status || 400));
     }
     if (path === "/api/code/preferences" && (request.method === "GET" || request.method === "PUT")) {
