@@ -1272,11 +1272,24 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   try { taskRecord = taskId ? await codeTaskLoad(env, user, repo, taskId, { strictRead: true }) : null; }
   catch { return { ok: false, status: 503, manifest_violation: true, msg: "任务范围清单读取失败，已阻止合并。" }; }
   const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
+  const persistCommittedTaskState = async (sha) => {
+    if (!taskId) return true;
+    const verificationRunIds = (Array.isArray(taskRecord && taskRecord.runs) ? taskRecord.runs : []).filter(item => item && (item.kind === "verify" || String(item.workflow || "").includes("verify"))).map(item => String(item.run_id || "")).filter(id => /^\\d{1,24}$/.test(id));
+    const deliveryEvidence = codeDeliveryEvidenceNormalize({ version: 1, task_id: record.task_id, repo, branch: record.branch, commit_sha: String(sha || ""),
+      preview: { status: record.preview_status || (record.preview_url ? "ready" : "skipped"), url: record.preview_url || "", run_id: record.preview_run_id || "" },
+      verification_run_ids: verificationRunIds, recorded_at: new Date().toISOString() });
+    try {
+      const saved = await codeTaskRecord(env, user, repo, record.task_id, { status: "committed", stage: "committed", branch: record.branch, commit_sha: String(sha || ""),
+        ...(deliveryEvidence ? { delivery_evidence: deliveryEvidence } : {}),
+        event: { type: "committed", commit_sha: String(sha || ""), branch: record.branch, delivery_evidence: !!deliveryEvidence } });
+      return !!saved;
+    } catch (_) { return false; }
+  };
   if (!taskId || !taskRecord || String(taskRecord.owner_user || "") !== String(user || "") || String(taskRecord.repo || "").toLowerCase() !== String(repo).toLowerCase() || String(taskRecord.task_id || "") !== taskId || !manifest || !taskRecord.checkpoint || Number(taskRecord.checkpoint.version) !== 1 || String(taskRecord.checkpoint.branch || "") !== record.branch || String(taskRecord.checkpoint.base_ref || "") !== manifest.base_ref || String(taskRecord.checkpoint.base_sha || "") !== String(record.baseCommit || "") || !/^[0-9a-f]{40}$/i.test(String(taskRecord.checkpoint.base_sha || ""))) return { ok: false, status: 403, manifest_violation: true, msg: "临时分支缺少可验证的任务记录、Manifest 或检查点，已阻止合并。" };
   const mergeScope = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.merge", user, repo, ref: record.branch, taskId, taskRecord, manifest, paths: [] });
   if (!mergeScope.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝合并：" + mergeScope.reason };
   if (String(record.status || "").startsWith("discard_")) return { ok: false, discard_recovery: true, msg: "临时分支已删除，当前仅允许重试丢弃清理，不能保存或合并" };
-  if (["merged_cleanup_failed", "merged_history_failed", "merged_record_cleanup_failed"].includes(record.status)) {
+  if (["merged_cleanup_failed", "merged_history_failed", "merged_record_cleanup_failed", "merged_task_record_failed"].includes(record.status)) {
     if (record.status === "merged_history_failed" && record.history_row) {
       try {
         const savedHistory = await codeHistoryLoad(env, user, repo);
@@ -1301,6 +1314,13 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
       await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }).catch(() => null);
       return { ok: false, msg: "合并已完成，但临时分支清理仍失败：" + cleanup.msg, merged: true, branch_deleted: false };
     }
+    const taskStateSaved = await persistCommittedTaskState(record.commit_sha);
+    if (!taskStateSaved) {
+      record.status = "merged_task_record_failed"; record.task_state_error = "task_record_write_failed"; record.updated_at = new Date().toISOString();
+      try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); } catch (_) {}
+      return { ok: false, status: 503, merged: true, history_saved: true, branch_deleted: true, task_state_saved: false, commit_sha: record.commit_sha,
+        msg: "GitHub 合并和历史记录已完成，但任务提交状态未能持久化；恢复记录已保留，请重试任务状态收敛。" };
+    }
     try {
       await env.KV.delete(key);
     } catch (recordError) {
@@ -1309,7 +1329,7 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
       await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }).catch(() => null);
       return { ok: false, merged: true, branch_deleted: true, record_cleanup_failed: true, msg: "临时分支已删除，但本地状态记录清理失败；可重试清理记录：" + (recordError && recordError.message || "KV 删除失败") };
     }
-    return { ok: true, merged: true, branch_deleted: true, branch: record.branch, cleanup_retry: true };
+    return { ok: true, merged: true, branch_deleted: true, branch: record.branch, cleanup_retry: true, task_state_saved: true };
   }
   const enforceManifest = !!manifest;
   const compareUrl = "https://api.github.com/repos/" + repo + "/compare/" + encodeURIComponent(record.baseBranch) + "..." + encodeURIComponent(record.branch);
@@ -1403,6 +1423,13 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
     try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); } catch (_) {}
     return { ok: false, merged: true, branch_deleted: false, commit_sha: commitSha, files, msg: "已合并到 main，但删除临时分支失败：" + deleted.msg };
   }
+  const taskStateSaved = await persistCommittedTaskState(commitSha);
+  if (!taskStateSaved) {
+    record.status = "merged_task_record_failed"; record.commit_sha = commitSha; record.task_state_error = "task_record_write_failed"; record.updated_at = new Date().toISOString();
+    try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); } catch (_) {}
+    return { ok: false, status: 503, merged: true, history_saved: true, branch_deleted: true, task_state_saved: false, commit_sha: commitSha, files,
+      msg: "GitHub 合并和历史记录已完成，但任务提交状态未能持久化；恢复记录已保留，请重试任务状态收敛。" };
+  }
   try {
     await env.KV.delete(key);
   } catch (recordError) {
@@ -1410,16 +1437,7 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
     try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); } catch (_) {}
     return { ok: false, merged: true, branch_deleted: true, record_cleanup_failed: true, commit_sha: commitSha, files, msg: "临时分支已删除，但本地状态记录清理失败；可重试清理记录：" + (recordError && recordError.message || "KV 删除失败") };
   }
-  if (codeTaskId(record.task_id)) {
-    const verificationRunIds = (Array.isArray(taskRecord && taskRecord.runs) ? taskRecord.runs : []).filter(item => item && (item.kind === "verify" || String(item.workflow || "").includes("verify"))).map(item => String(item.run_id || "")).filter(id => /^\\d{1,24}$/.test(id));
-    const deliveryEvidence = codeDeliveryEvidenceNormalize({ version: 1, task_id: record.task_id, repo, branch: record.branch, commit_sha: commitSha,
-      preview: { status: record.preview_status || (record.preview_url ? "ready" : "skipped"), url: record.preview_url || "", run_id: record.preview_run_id || "" },
-      verification_run_ids: verificationRunIds, recorded_at: new Date().toISOString() });
-    await codeTaskRecord(env, user, repo, record.task_id, { status: "committed", stage: "committed", branch: record.branch, commit_sha: commitSha,
-      ...(deliveryEvidence ? { delivery_evidence: deliveryEvidence } : {}),
-      event: { type: "committed", commit_sha: commitSha, branch: record.branch, delivery_evidence: !!deliveryEvidence } });
-  }
-  return { ok: true, merged: true, branch_deleted: true, commit_sha: commitSha, files, task_id: codeTaskId(record.task_id) || "", history_id: row.id, preview_url: row.preview_url, reply: "已合并到 " + record.baseBranch + "，临时分支已删除。" };
+  return { ok: true, merged: true, branch_deleted: true, task_state_saved: true, commit_sha: commitSha, files, task_id: codeTaskId(record.task_id) || "", history_id: row.id, preview_url: row.preview_url, reply: "已合并到 " + record.baseBranch + "，临时分支已删除。" };
 }
 async function codeWorkbenchBranchMerge(env, user, body = {}) {
   const repo = String(body.repo || "");
