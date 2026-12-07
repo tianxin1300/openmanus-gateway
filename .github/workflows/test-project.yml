@@ -218,7 +218,7 @@ jobs:
   l3-e2e:
     name: L3 integration E2E (GitHub lifecycle and merge APIs)
     needs: fast-validation
-    if: ${{ always() && needs.fast-validation.outputs.l3_required == 'true' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/code/workbench-acceptance-phase1-20261128')) }}
+    if: ${{ always() && needs.fast-validation.outputs.l3_required == 'true' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/code/workbench-acceptance-phase1-20261128' || github.ref == 'refs/heads/audit/workbench-item3-isolated-20261208'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -237,7 +237,7 @@ jobs:
       # to same-repository PRs and never targets main. The generated PR's own
       # workflow run skips this step to prevent recursive test-PR creation.
       - name: GitHub branch and pull-request lifecycle E2E
-        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'e2e/workbench-')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/code/workbench-acceptance-phase1-20261128') }}
+        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'e2e/workbench-')) || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/code/workbench-acceptance-phase1-20261128' || github.ref == 'refs/heads/audit/workbench-item3-isolated-20261208')) }}
         uses: actions/github-script@v7
         with:
           script: |
@@ -376,7 +376,7 @@ jobs:
       # Execute the exact Worker merge helper against disposable GitHub refs.
       # This exercises the real GitHub Git Data + merge endpoints without touching main.
       - name: Workbench merge transaction GitHub API E2E
-        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'e2e/workbench-')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/code/workbench-acceptance-phase1-20261128') }}
+        if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'e2e/workbench-')) || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/code/workbench-acceptance-phase1-20261128' || github.ref == 'refs/heads/audit/workbench-item3-isolated-20261208')) }}
         uses: actions/github-script@v7
         with:
           script: |
