@@ -12623,7 +12623,7 @@ async function handle(request, env, ctx) {
     const path = url.pathname;
     if (request.method === "OPTIONS") return new Response("", { headers: CORS });
     if (path.startsWith("/api/provider-account-bindings/")) return await providerServiceBindingEndpoint(request, env, url);
-    if (path === "/api/provider-accounts" || /^\\/api\\/provider-accounts\\/[a-f0-9]{32}(?:\\/(?:verify|rotate|chat\\/completions))?$/.test(path)) return await providerAccountsEndpoint(request, env, url);
+    if (path === "/api/provider-accounts" || path.startsWith("/api/provider-accounts/")) return await providerAccountsEndpoint(request, env, url);
     if (path === "/api/ai-team/run" && request.method === "POST") {
       const user = await providerAccountAuthUser(request, env, url);
       if (!user) return json({ ok: false, code: "AUTH_REQUIRED" }, 401);
