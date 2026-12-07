@@ -3307,7 +3307,7 @@ function renderProviderAccountSettings(box) {
   section.appendChild(refreshButton);
   box.append(section, serviceSection);
   let accounts = [];
-  const serviceNames = [{ id: "feishu_agent", label: "Feishu Agent" }, { id: "cron_issue_agent", label: "Cron Issue Agent" }, { id: "workbench_agent", label: "Workbench Code Agent" }, { id: "image_generation", label: "图像生成" }, { id: "audio_transcription", label: "语音识别" }];
+  const serviceNames = [{ id: "feishu_agent", label: "Feishu Agent" }, { id: "cron_issue_agent", label: "Cron Issue Agent" }, { id: "workbench_agent", label: "Workbench Code Agent" }, { id: "web_chat", label: "Web Chat / Total Agent" }, { id: "image_generation", label: "图像生成" }, { id: "audio_transcription", label: "语音识别" }];
   async function loadBinding(service) {
     const card = artEl("div", "settings-note");
     card.style.cssText = "padding:10px;margin:8px 0";
