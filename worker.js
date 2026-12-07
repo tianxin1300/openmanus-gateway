@@ -4062,7 +4062,7 @@ async function codeSearchRecordUsage(env, user, repo, taskId, entries, answer) {
 }
 
 async function codeProject(env, user, proj, req, history, ui, taskIdValue, parentTaskIdValue, providerContext) {
-  const branch = String(env.CODE_BASE_BRANCH || "main"), deadline = Date.now() + 170000, tag = proj.names[0], scopeRepo = codePendingRepo(env, proj.repo);
+  const branch = String(env.CODE_BASE_BRANCH || "main"), deadline = Date.now() + Math.min(420000, Math.max(15000, Number(providerContext && providerContext.budgetMs) || 170000)), tag = proj.names[0], scopeRepo = codePendingRepo(env, proj.repo);
   if (!scopeRepo) return { ok: false, reply: "当前项目不在 CODE_REPOS 授权名单内，拒绝读取或写入待处理修改。" };
   const readAccess = await codeRepoReadAccess(env, user, scopeRepo);
   if (!readAccess.ok) return { ok: false, status: readAccess.status, reply: readAccess.status === 503 ? "仓库读取 ACL 无法验证，已拒绝启动代码任务。" : "当前用户没有该仓库的读取权限，已拒绝启动代码任务。" };
