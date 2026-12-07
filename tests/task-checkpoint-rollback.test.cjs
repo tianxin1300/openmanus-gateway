@@ -167,7 +167,7 @@ test('P2-CHECKPOINT-011: checkpoint snapshot propagates task KV read failure and
   vm.runInNewContext(
     worker.slice(start, end) +
       String.fromCharCode(10) +
-      'globalThis.snapshot = codeTaskCheckpointSnapshot; globalThis.snapshotSafe = codeTaskCheckpointSnapshotSafe;',
+      'globalThis.snapshot = codeTaskCheckpointSnapshot;',
     sandbox
   );
 
@@ -176,10 +176,6 @@ test('P2-CHECKPOINT-011: checkpoint snapshot propagates task KV read failure and
     /simulated task KV read outage/
   );
   assert.equal(readOptions.strictRead, true, 'snapshot must distinguish a KV outage from a missing task');
-
-  const safe = await sandbox.snapshotSafe({}, 'user-a', repo, taskId, ['src/app.js']);
-  assert.equal(safe.checkpoint, null);
-  assert.equal(safe.checkpoint_error, 'task_record_read_failed');
 });
 
 test('P2-CHECKPOINT-012: all post-merge history paths preserve checkpoint evidence gaps without rereading task detail after write', () => {
@@ -187,15 +183,15 @@ test('P2-CHECKPOINT-012: all post-merge history paths preserve checkpoint eviden
   const mergeEnd = worker.indexOf('async function codeWorkbenchBranchMerge(', mergeStart);
   assert.ok(mergeStart >= 0 && mergeEnd > mergeStart);
   const workbenchMerge = worker.slice(mergeStart, mergeEnd);
-  assert.match(workbenchMerge, /codeTaskCheckpointSnapshotSafe\(env, user, repo, record\.task_id, files\)/);
+  assert.match(workbenchMerge, /try \{ checkpoint = await codeTaskCheckpointSnapshot\(env, user, repo, record\.task_id, files\); \}\\s*catch \{ checkpointError = "task_record_read_failed"; \}/);
   assert.match(workbenchMerge, /checkpoint_status: "unavailable"/);
-  assert.match(workbenchMerge, /checkpoint_error: checkpointResult\.checkpoint_error/);
+  assert.match(workbenchMerge, /checkpoint_error: checkpointError/);
 
   const confirmStart = worker.indexOf('async function codeConfirm(');
   const confirmEnd = worker.indexOf('\nasync function ', confirmStart + 10);
   assert.ok(confirmStart >= 0 && confirmEnd > confirmStart);
   const confirm = worker.slice(confirmStart, confirmEnd);
-  assert.equal((confirm.match(/codeTaskCheckpointSnapshotSafe\(/g) || []).length, 2);
+  assert.equal((confirm.match(/try \{ checkpoint = await codeTaskCheckpointSnapshot\(/g) || []).length, 2);
   assert.equal((confirm.match(/checkpoint_status: "unavailable"/g) || []).length, 2);
 
   const routeStart = worker.indexOf('if (path === "/api/code/tasks" && request.method === "GET")');
