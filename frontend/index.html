@@ -3246,7 +3246,7 @@ function renderProviderAccountSettings(box) {
   const labels = { openai: "OpenAI", anthropic: "Anthropic", google: "Google Gemini", openrouter: "OpenRouter", groq: "Groq", nvidia: "NVIDIA", deepseek: "DeepSeek", mistral: "Mistral", xai: "xAI", cerebras: "Cerebras Inference" };
   const section = artEl("section", "settings-token-section");
   section.appendChild(artEl("strong", "", "AI 平台账户"));
-  section.appendChild(artEl("small", "settings-note", "当前已实现用户自有官方 API Key 的加密账户管理。官方账户 OAuth/设备授权仍按各 Provider 的官方能力逐项接入；未实现的授权方式不会冒充支持。Google Gemini CLI 登录不等于 Gemini Developer API 授权，网页订阅也不自动包含 API 额度。保存的 API Key 由服务端加密，不写入浏览器本地存储。"));
+  section.appendChild(artEl("small", "settings-note", "当前已实现用户自有官方 API Key 的加密账户管理。官方账户 OAuth/设备授权仍按各 Provider 的官方能力逐项接入；未实现的授权方式不会冒充支持。OpenAI ChatGPT SIWC 身份登录与可选 Plan Usage 是两种独立授权，目前尚未接入，Plan Usage 令牌必须留在用户控制的 Local Runtime。Google Gemini CLI OAuth 仅用于 Gemini Code Assist，第三方服务不得复用；Vertex AI 用户 ADC 也必须留在用户控制的 Local Runtime。网页订阅不自动包含 API 额度。保存的 API Key 由服务端加密，不写入浏览器本地存储。"));
   const status = artEl("div", "settings-note", "正在读取账户…");
   status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite");
   section.appendChild(status);
