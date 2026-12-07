@@ -531,17 +531,6 @@ async function codeRepoAclManage(env, actor, body = {}, method = "PUT") {
     return { ok: true, granted: true, repo, user: targetUser, permission: "read" };
   } catch { return { ok: false, status: 503, msg: "仓库读取 ACL 写入失败。" }; }
 }
-const codePathOk = (p) => /^[A-Za-z0-9._\-\/]{1,200}$/.test(String(p)) && !String(p).split("/").some((s) => s === "" || s === "." || s === "..");
-const CODE_VERIFY_WORKFLOW = "verify-project.yml";
-const codeVerifyRepo = (env) => String(env.CODE_REPO || "tianxin1300/openmanus-gateway").trim();
-const codeVerifyRef = (ref) => {
-  const value = ref === undefined || ref === null ? "main" : String(ref);
-  if (value.length < 1 || value.length > 120 || value !== value.trim() || /[\r\n'"`;$]|\$\(|&&/.test(value)) return null;
-  if (/^[0-9a-fA-F]{7,64}$/.test(value)) return value;
-  if (!/^[A-Za-z0-9._/-]+$/.test(value) || value.split("/").some((part) => !part || part === "." || part === "..")) return null;
-  return value;
-};
-const codeVerifyKey = (user) => "code:verify:" + String(user || "").slice(0, 160);
 function codeVerifyPreview(env, runId) {
   const raw = String(env.CODE_PREVIEW_URL || env.PREVIEW_URL || "").trim();
   if (!/^https?:\/\//i.test(raw)) return "";
