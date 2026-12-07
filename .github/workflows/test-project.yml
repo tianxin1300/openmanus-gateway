@@ -52,8 +52,18 @@ jobs:
       - name: Build L1/L2 test plan from changed files
         id: plan
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: node scripts/ci-test-plan.mjs --base "$BASE_SHA"
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            BASE_SHA="$(git merge-base origin/main HEAD)"
+          fi
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "ENVIRONMENT_BLOCKED: unable to resolve exact main merge-base for workflow_dispatch." >&2
+            exit 78
+          fi
+          node scripts/ci-test-plan.mjs --base "$BASE_SHA"
 
       - name: Restore PASS evidence for exact SHA and exact test scope
         id: evidence-cache
