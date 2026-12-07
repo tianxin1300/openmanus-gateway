@@ -75,7 +75,7 @@ test('P2-PREF-006: preferences API requires login and CODE_REPOS authorization f
   const routeEnd = worker.indexOf('path === "/api/code/project-context"', routeStart);
   const route = worker.slice(routeStart, routeEnd);
   assert.ok(route.indexOf('if (!user)') < route.indexOf('codePreferencesLoad'));
-  assert.match(route, /if \(!codeRepoOk\(env, repo\)\)/);
+  assert.ok(route.includes('codeRepoReadAccess(env, user, repo)'));
 });
 
 test('P2-PREF-007: personal style is shared across projects while project style remains repo-scoped', async () => {

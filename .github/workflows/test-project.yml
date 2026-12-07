@@ -411,8 +411,15 @@ jobs:
             // declarations in the VM sandbox rather than stubbing or weakening them.
             const taskHelpersStart = worker.indexOf('const CODE_TASK_ID_RE =');
             const taskHelpersEnd = worker.indexOf('const codeTaskKey =', taskHelpersStart);
-            if (start < 0 || end <= start || mergeStart < 0 || mergeEnd <= mergeStart || taskHelpersStart < 0 || taskHelpersEnd <= taskHelpersStart) {
-              throw new Error('Could not isolate Worker merge source and task identity helpers');
+            const taskKeyStart = worker.indexOf('const codeTaskKey =');
+            const taskKeyEnd = worker.indexOf('\n', taskKeyStart);
+            const taskRecordStart = worker.indexOf('async function codeTaskRecord(');
+            const taskLoadEnd = worker.indexOf('\n\nasync function codeVerifyStart', taskRecordStart);
+            if (start < 0 || end <= start || mergeStart < 0 || mergeEnd <= mergeStart ||
+                taskHelpersStart < 0 || taskHelpersEnd <= taskHelpersStart ||
+                taskKeyStart < 0 || taskKeyEnd <= taskKeyStart ||
+                taskRecordStart < 0 || taskLoadEnd <= taskRecordStart) {
+              throw new Error('Could not isolate Worker merge source and task identity/lookup helpers');
             }
             const ghApi = async (_env, url, options = {}) => {
               try {
@@ -478,6 +485,8 @@ jobs:
             };
             vm.runInNewContext(
               worker.slice(start, end) + '\n' + worker.slice(taskHelpersStart, taskHelpersEnd) +
+              '\n' + worker.slice(taskKeyStart, taskKeyEnd) +
+              '\n' + worker.slice(taskRecordStart, taskLoadEnd) +
               '\n' + worker.slice(mergeStart, mergeEnd) +
               '\nglobalThis.__merge = codeMergeTempBranch; globalThis.__workbenchMerge = codeWorkbenchBranchMergeUnlocked;',
               sandbox
@@ -498,15 +507,30 @@ jobs:
                 tree: tree.data.sha, parents: [baseSha]
               });
               await github.rest.git.updateRef({ owner, repo, ref: `heads/${headBranch}`, sha: headCommit.data.sha, force: false });
-              let workbenchRecord = { project: 'e2e', repo: `${owner}/${repo}`, branch: headBranch, baseBranch, baseCommit: baseSha, status: 'active' };
+              const workbenchTaskId = `task-e2e-${runKey}`;
+              const makeTaskRecord = (taskId, taskBranch, taskBase, paths) => ({
+                owner_user: 'github-actions-e2e', repo: `${owner}/${repo}`, task_id: taskId,
+                task_manifest: {
+                  version: 1, objective: 'Exercise the real Worker merge transaction',
+                  base_ref: taskBase, allowed_paths: paths,
+                  expected_outputs: ['The accepted staged file is merged'],
+                  exit_checks: ['The merge commit contains the accepted staged file']
+                },
+                checkpoint: {
+                  version: 1, branch: taskBranch, base_ref: taskBase, base_sha: baseSha,
+                  files: Object.fromEntries(paths.map(path => [path, { base_sha: baseSha }]))
+                }
+              });
+              let workbenchRecord = { project: 'e2e', repo: `${owner}/${repo}`, branch: headBranch, baseBranch, baseCommit: baseSha, task_id: workbenchTaskId, status: 'active' };
+              let workbenchTask = makeTaskRecord(workbenchTaskId, headBranch, baseBranch, [filePath]);
               const workbenchEnv = { KV: {
-                get: async () => workbenchRecord,
-                delete: async () => { workbenchRecord = null; },
-                put: async (_key, value) => { workbenchRecord = JSON.parse(value); }
+                get: async key => key === 'e2e-workbench-record' ? workbenchRecord : String(key).startsWith('code:task:') ? workbenchTask : null,
+                delete: async key => { if (key === 'e2e-workbench-record') workbenchRecord = null; else if (String(key).startsWith('code:task:')) workbenchTask = null; },
+                put: async (key, value) => { if (key === 'e2e-workbench-record') workbenchRecord = JSON.parse(value); else if (String(key).startsWith('code:task:')) workbenchTask = JSON.parse(value); }
               } };
               result = await sandbox.__workbenchMerge(
                 workbenchEnv, 'github-actions-e2e',
-                { repo: `${owner}/${repo}`, branch: headBranch, accepted_paths: [filePath], confirm_delete: true, summary: `real Worker workbench merge E2E ${runKey}` }
+                { repo: `${owner}/${repo}`, branch: headBranch, task_id: workbenchTaskId, accepted_paths: [filePath], confirm_delete: true, summary: `real Worker workbench merge E2E ${runKey}` }
               );
               if (!result.ok || !result.branch_deleted) throw new Error(`Full Worker workbench merge failed against real GitHub API: ${result.msg}`);
               if (workbenchRecord !== null) throw new Error('Successful workbench merge did not clear its branch record');
@@ -538,16 +562,18 @@ jobs:
                 tree: casTree.data.sha, parents: [baseSha]
               });
               await github.rest.git.updateRef({ owner, repo, ref: `heads/${casHeadBranch}`, sha: casHeadCommit.data.sha, force: false });
-              let casRecord = { project: 'e2e-cas', repo: `${owner}/${repo}`, branch: casHeadBranch, baseBranch: casBaseBranch, baseCommit: baseSha, status: 'active' };
+              const casTaskId = `task-e2e-cas-${runKey}`;
+              let casRecord = { project: 'e2e-cas', repo: `${owner}/${repo}`, branch: casHeadBranch, baseBranch: casBaseBranch, baseCommit: baseSha, task_id: casTaskId, status: 'active' };
+              let casTask = makeTaskRecord(casTaskId, casHeadBranch, casBaseBranch, [casFilePath]);
               const casEnv = { KV: {
-                get: async () => casRecord,
-                delete: async () => { casRecord = null; },
-                put: async (_key, value) => { casRecord = JSON.parse(value); }
+                get: async key => key === 'e2e-workbench-record' ? casRecord : String(key).startsWith('code:task:') ? casTask : null,
+                delete: async key => { if (key === 'e2e-workbench-record') casRecord = null; else if (String(key).startsWith('code:task:')) casTask = null; },
+                put: async (key, value) => { if (key === 'e2e-workbench-record') casRecord = JSON.parse(value); else if (String(key).startsWith('code:task:')) casTask = JSON.parse(value); }
               } };
               injectRace = true;
               const casResult = await sandbox.__workbenchMerge(
                 casEnv, 'github-actions-e2e',
-                { repo: `${owner}/${repo}`, branch: casHeadBranch, accepted_paths: [casFilePath], confirm_delete: true, summary: `real Worker workbench CAS E2E ${runKey}` }
+                { repo: `${owner}/${repo}`, branch: casHeadBranch, task_id: casTaskId, summary: `real Worker workbench CAS E2E ${runKey}` }
               );
               if (casResult.ok || !casResult.conflict) {
                 throw new Error(`Full Worker workbench merge failed to surface concurrent base conflict: ${JSON.stringify(casResult)}`);

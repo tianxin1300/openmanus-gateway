@@ -14,6 +14,7 @@ function loadRollback(stubs) {
   const end = worker.indexOf(endText, start);
   assert.ok(start >= 0 && end > start, 'rollback implementation must exist');
   const sandbox = {
+    workbenchPolicyDecision: () => ({ ok: true }),
     ...stubs,
     Date, String, Number, Object, Array, Set, Map, Promise, JSON, Math,
     encodeURIComponent

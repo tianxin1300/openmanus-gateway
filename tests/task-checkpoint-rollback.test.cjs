@@ -140,10 +140,63 @@ test('P2-CHECKPOINT-009: AI task persists the base checkpoint before staging and
   const project = worker.slice(start, end);
   const checkpoint = project.indexOf('const checkpointFiles = Object.fromEntries');
   const persisted = project.indexOf('await codeTaskRecord(env, user, scopeRepo, taskId', checkpoint);
-  const read = project.indexOf('await codeGetFile(env, proj.repo, path, temp.branch)', persisted);
+  const read = project.indexOf('await codeGetFile(env, proj.repo, path, temp.branch, user)', persisted);
   const compare = project.indexOf('current.sha !== expectedBlob', read);
   const write = project.indexOf('await codeUpdateFile(env, proj.repo, path, final.out[path]', compare);
   assert.ok(checkpoint >= 0 && persisted > checkpoint);
   assert.ok(read > persisted && compare > read && write > compare);
   assert.match(project.slice(compare, write), /checkpoint_conflict/);
+});
+
+
+test('P2-CHECKPOINT-011: checkpoint snapshot propagates task KV read failure', async () => {
+  const start = worker.indexOf('async function codeTaskCheckpointSnapshot(');
+  const end = worker.indexOf('async function codeTaskLoad(', start);
+  assert.ok(start >= 0 && end > start);
+  let readOptions = null;
+  const sandbox = {
+    codeTaskLoad: async (_env, _user, _repo, _taskId, options) => {
+      readOptions = options;
+      throw new Error('simulated task KV read outage');
+    },
+    codeTaskManifestNormalize: value => value || null,
+    codePathOk: value => typeof value === 'string' && !!value && !value.startsWith('/') && !value.split('/').some(part => !part || part === '.' || part === '..'),
+    codePathProtected: () => false,
+    String, Array, Set, Object
+  };
+  vm.runInNewContext(
+    worker.slice(start, end) +
+      String.fromCharCode(10) +
+      'globalThis.snapshot = codeTaskCheckpointSnapshot;',
+    sandbox
+  );
+
+  await assert.rejects(
+    () => sandbox.snapshot({}, 'user-a', repo, taskId, ['src/app.js']),
+    /simulated task KV read outage/
+  );
+  assert.equal(readOptions.strictRead, true, 'snapshot must distinguish a KV outage from a missing task');
+});
+
+test('P2-CHECKPOINT-012: all post-merge history paths preserve checkpoint evidence gaps without rereading task detail after write', () => {
+  const mergeStart = worker.indexOf('async function codeWorkbenchBranchMergeUnlocked(');
+  const mergeEnd = worker.indexOf('async function codeWorkbenchBranchMerge(', mergeStart);
+  assert.ok(mergeStart >= 0 && mergeEnd > mergeStart);
+  const workbenchMerge = worker.slice(mergeStart, mergeEnd);
+  assert.match(workbenchMerge, /try \{ checkpoint = await codeTaskCheckpointSnapshot\(env, user, repo, record\.task_id, files\); \}\s*catch \{ checkpointError = "task_record_read_failed"; \}/);
+  assert.match(workbenchMerge, /checkpoint_status: "unavailable"/);
+  assert.match(workbenchMerge, /checkpoint_error: checkpointError/);
+
+  const confirmStart = worker.indexOf('async function codeConfirm(');
+  const confirmEnd = worker.indexOf('\nasync function ', confirmStart + 10);
+  assert.ok(confirmStart >= 0 && confirmEnd > confirmStart);
+  const confirm = worker.slice(confirmStart, confirmEnd);
+  assert.equal((confirm.match(/try \{ checkpoint = await codeTaskCheckpointSnapshot\(/g) || []).length, 2);
+  assert.equal((confirm.match(/checkpoint_status: "unavailable"/g) || []).length, 2);
+
+  const routeStart = worker.indexOf('if (path === "/api/code/tasks" && request.method === "GET")');
+  const routeEnd = worker.indexOf('if (path === "/api/code/history"', routeStart);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart);
+  const taskRoute = worker.slice(routeStart, routeEnd);
+  assert.doesNotMatch(taskRoute, /task = await codeTaskLoad\(env, user, repo, taskId\) \|\| task/);
 });

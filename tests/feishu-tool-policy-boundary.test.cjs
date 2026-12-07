@@ -14,6 +14,13 @@ function sourceBetween(startText, endText) {
   return worker.slice(start, end);
 }
 
+function policySource() {
+  const shared = sourceBetween('function workbenchPolicyScopeResolve(', '\nfunction codeTaskManifestAllowsPath');
+  const schema = sourceBetween('const FS_TOOL_ARGUMENT_SCHEMAS =', 'function fsToolPolicyCheck(');
+  const fsPolicy = sourceBetween('function fsToolPolicyCheck(', '\nconst fsIsWrite');
+  return shared + '\n' + schema + '\n' + fsPolicy;
+}
+
 function loadAdminAuth() {
   const source = sourceBetween('async function feishuAdminAuth(', '\nconst getKeys =');
   const sandbox = {
@@ -59,19 +66,20 @@ test('FEISHU-ADMIN-002: Feishu diagnostic routes authenticate before reading log
 });
 
 test('FEISHU-ADMIN-003: agent-plan rejects undeclared args before invoking a read tool', async () => {
-  const policy = sourceBetween('function fsToolPolicyCheck(', '\nconst fsIsWrite =');
+  const policy = policySource();
   const plan = sourceBetween('async function feishuAgentPlan(', '// ---------- 只读自检');
   let calls = 0;
-  const tool = { name: 'read_data', params: 'query: search text', write: false, run: async () => { calls++; return { ok: true, text: 'data' }; } };
+  const tool = { name: 'search', params: 'query: search text', write: false, run: async () => { calls++; return { ok: true, text: 'data' }; } };
   const sandbox = {
     URL, Request, Date, String, JSON, Array, Math,
     FS_BUILD: 'test', FS_AGENT_MAX_STEPS: 2, FS_TOOLS: [tool],
     WORK_SYSTEM_PROMPT: '',
     fsTables: () => ({}), workRuntime: () => '', fsAgentSystem: () => '',
     feishuAdminAuth: async () => ({ ok: true, user: 'owner-account' }),
-    fsLLMMsgs: async () => JSON.stringify({ tool: 'read_data', args: { query: 'x', bypass: true } }),
+    fsLLMMsgs: async () => JSON.stringify({ tool: 'search', args: { query: 'x', bypass: true } }),
     fsAgentParse: raw => JSON.parse(raw),
     fsIsWrite: () => false,
+    fsToolRun: async (cx, tool, args) => tool.run(cx, args),
     json: body => ({ body, status: 200 })
   };
   vm.runInNewContext(policy + '\n' + plan + '\nglobalThis.plan = feishuAgentPlan;', sandbox);
@@ -83,19 +91,20 @@ test('FEISHU-ADMIN-003: agent-plan rejects undeclared args before invoking a rea
 });
 
 test('FEISHU-ADMIN-004: agent-plan still executes a valid read tool after policy approval', async () => {
-  const policy = sourceBetween('function fsToolPolicyCheck(', '\nconst fsIsWrite =');
+  const policy = policySource();
   const plan = sourceBetween('async function feishuAgentPlan(', '// ---------- 只读自检');
   let calls = 0, round = 0;
-  const tool = { name: 'read_data', params: 'query: search text', write: false, run: async (_cx, args) => { calls++; assert.equal(args.query, 'x'); return { ok: true, text: 'data' }; } };
+  const tool = { name: 'search', params: 'query: search text', write: false, run: async (_cx, args) => { calls++; assert.equal(args.query, 'x'); return { ok: true, text: 'data' }; } };
   const sandbox = {
     URL, Request, Date, String, JSON, Array, Math,
     FS_BUILD: 'test', FS_AGENT_MAX_STEPS: 2, FS_TOOLS: [tool],
     WORK_SYSTEM_PROMPT: '',
     fsTables: () => ({}), workRuntime: () => '', fsAgentSystem: () => '',
     feishuAdminAuth: async () => ({ ok: true, user: 'owner-account' }),
-    fsLLMMsgs: async () => ++round === 1 ? JSON.stringify({ tool: 'read_data', args: { query: 'x' } }) : JSON.stringify({ reply: 'done' }),
+    fsLLMMsgs: async () => ++round === 1 ? JSON.stringify({ tool: 'search', args: { query: 'x' } }) : JSON.stringify({ reply: 'done' }),
     fsAgentParse: raw => JSON.parse(raw),
     fsIsWrite: () => false,
+    fsToolRun: async (cx, tool, args) => tool.run(cx, args),
     json: body => ({ body, status: 200 })
   };
   vm.runInNewContext(policy + '\n' + plan + '\nglobalThis.plan = feishuAgentPlan;', sandbox);
@@ -103,4 +112,33 @@ test('FEISHU-ADMIN-004: agent-plan still executes a valid read tool after policy
   const result = await sandbox.plan(new Request(url), { AGENT_USER: 'owner-account' }, {}, url);
   assert.equal(calls, 1);
   assert.equal(result.body.final.reply, 'done');
+});
+
+
+test('FEISHU-TOOL-001: file downloads use the shared Feishu origin and redirect guard', () => {
+  const download = sourceBetween('async function feishuDownload(', '\nasync function feishuReadFile');
+  assert.match(download, /fsFeishuFetch\(base,/);
+  assert.doesNotMatch(download, /\bfetch\s*\(/);
+});
+
+test('FEISHU-TOOL-002: shared Feishu fetch blocks untrusted origins and disables redirects', async () => {
+  const source = sourceBetween('const FEISHU_API_ORIGINS =', '\nconst FS_EXTERNAL_API_RULES =');
+  let calls = 0, captured = null;
+  const sandbox = {
+    URL, String, Set,
+    fetch: async (url, options) => {
+      calls++; captured = { url: String(url), options };
+      return { ok: true, status: 200 };
+    }
+  };
+  vm.runInNewContext(source + '\nglobalThis.safeFetch = fsFeishuFetch;', sandbox);
+  await sandbox.safeFetch('https://open.feishu.cn', '/open-apis/drive/v1/files/file-token/download', {
+    headers: { Authorization: 'Bearer masked-test-token' }
+  });
+  assert.equal(captured.options.redirect, 'error');
+  assert.equal(captured.url, 'https://open.feishu.cn/open-apis/drive/v1/files/file-token/download');
+  assert.throws(() => sandbox.safeFetch('https://attacker.example', '/open-apis/drive/v1/files/file-token/download', {
+    headers: { Authorization: 'Bearer masked-test-token' }
+  }), /origin.*path policy/);
+  assert.equal(calls, 1);
 });
