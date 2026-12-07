@@ -13178,7 +13178,9 @@ async function handle(request, env, ctx) {
     if (path === "/api/code/repos" && request.method === "GET") {
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      const items = codeRepoList(env).map((full_name) => {
+      const readable = await codeRepoReadableList(env, user);
+      if (!readable.ok) return json({ ok: false, msg: "仓库读取 ACL 无法验证，拒绝返回项目列表。" }, 503);
+      const items = readable.repos.map((full_name) => {
         const parts = full_name.split("/");
         const previewConfig = codePreviewConfig(full_name);
         return { full_name, owner: parts[0], repo: parts[1], label: parts[1], preview_mode: previewConfig ? previewConfig.mode : "none", preview_supported: !!previewConfig };
@@ -13188,7 +13190,10 @@ async function handle(request, env, ctx) {
     if (path === "/api/code/projects" && request.method === "GET") {
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      return json({ ok: true, source: "CODE_REPOS", projects: codeWorkbenchProjectList(env) }, 200);
+      const readable = await codeRepoReadableList(env, user);
+      if (!readable.ok) return json({ ok: false, msg: "仓库读取 ACL 无法验证，拒绝返回项目列表。" }, 503);
+      const projects = codeWorkbenchProjectList(env).filter(project => readable.repos.includes(project.repo));
+      return json({ ok: true, source: "CODE_REPOS", projects }, 200);
     }
     if (path === "/api/code/complete" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
@@ -13200,13 +13205,21 @@ async function handle(request, env, ctx) {
       const result = await codeCompleteSuggestion(env, routeAuth.user, body);
       return json(result, result.ok ? 200 : (result.status || 400));
     }
+    if (path === "/api/code/repo-acl" && (request.method === "PUT" || request.method === "DELETE")) {
+      const body = request.method === "PUT" ? await request.json().catch(() => ({})) : Object.fromEntries(url.searchParams.entries());
+      const user = await userFromReq(request, env, url, String(body.token || ""));
+      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const result = await codeRepoAclManage(env, user, body, request.method);
+      return json(result, result.ok ? 200 : (result.status || 400));
+    }
     if (path === "/api/code/preferences" && (request.method === "GET" || request.method === "PUT")) {
       const body = request.method === "PUT" ? await request.json().catch(() => ({})) : {};
       const user = await userFromReq(request, env, url, String(body.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const repo = String(request.method === "GET" ? url.searchParams.get("repo") || "" : body.repo || "").trim().toLowerCase();
       if (!repo) return json({ ok: false, msg: "缺少项目参数 repo" }, 400);
-      if (!codeRepoOk(env, repo)) return json({ ok: false, msg: "项目不在 CODE_REPOS 授权名单内" }, 403);
+      const access = await codeRepoReadAccess(env, user, repo);
+      if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
       if (request.method === "GET") return json({ ok: true, preferences: await codePreferencesLoad(env, user, repo) || { personal_style: "", project_style: "" } });
       const saved = await codePreferencesSave(env, user, repo, body.preferences || {});
       return json(saved, saved.ok ? 200 : (saved.status || 400));
@@ -13215,7 +13228,8 @@ async function handle(request, env, ctx) {
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const repo = String(url.searchParams.get("repo") || "").trim().toLowerCase();
-      if (!codeRepoOk(env, repo)) return json({ ok: false, msg: "仓库不在 CODE_REPOS 授权名单内" }, 403);
+      const access = await codeRepoReadAccess(env, user, repo);
+      if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
       try {
         const context = env.KV ? await env.KV.get("code:project-context:" + repo, "json") : null;
         return context ? json({ ok: true, context }) : json({ ok: false, msg: "项目全景文件尚未生成" }, 404);
@@ -13228,7 +13242,10 @@ async function handle(request, env, ctx) {
       const user = await userFromReq(request, env, url, String(body.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const repo = String(body.repo || "").trim().toLowerCase();
-      if (!codeRepoOk(env, repo)) return json({ ok: false, msg: "仓库不在 CODE_REPOS 授权名单内" }, 403);
+      const access = await codeRepoReadAccess(env, user, repo);
+      if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
+      const ownerGuard = codeOwnerGuard(env, user, "修改项目共享上下文");
+      if (ownerGuard) return json({ ok: false, msg: ownerGuard }, 403);
       const result = request.method === "PUT" ? await codeProjectContextUpdate(env, repo, body) : await codeProjectContextClear(env, repo);
       return json(result, result.ok ? 200 : (result.status || 400));
     }
@@ -13237,7 +13254,8 @@ async function handle(request, env, ctx) {
       const user = await userFromReq(request, env, url, String(body.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const repo = String(request.method === "GET" ? url.searchParams.get("repo") || "" : body.repo || "").trim().toLowerCase();
-      if (!codeRepoOk(env, repo)) return json({ ok: false, msg: "仓库不在 CODE_REPOS 授权名单内" }, 403);
+      const access = await codeRepoReadAccess(env, user, repo);
+      if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
       const result = await codeMemoryManage(env, user, repo, request.method, body);
       return json(result, result.ok ? 200 : (result.status || 400));
     }
@@ -13256,63 +13274,68 @@ async function handle(request, env, ctx) {
     if (path === "/api/code/file" && request.method === "GET") {
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      const g = await codeGetFile(env, String(url.searchParams.get("repo") || ""), String(url.searchParams.get("path") || ""), String(url.searchParams.get("ref") || ""));
-      return json(g.ok ? { ok: true, exists: !!g.exists, size: g.size || 0, sha: g.sha || "", content: g.text || "" } : g, g.ok ? 200 : 400);
+      const g = await codeGetFile(env, String(url.searchParams.get("repo") || ""), String(url.searchParams.get("path") || ""), String(url.searchParams.get("ref") || ""), user);
+      return json(g.ok ? { ok: true, exists: !!g.exists, size: g.size || 0, sha: g.sha || "", content: g.text || "" } : g, g.ok ? 200 : (g.status || 400));
     }
     if (path === "/api/code/branch/current" && request.method === "GET") {
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const repo = String(url.searchParams.get("repo") || "");
-      const r = await codeWorkbenchBranchCurrent(env, user, repo);
-      return json(r, r.ok ? 200 : 400);
+      const access = await codeRepoReadAccess(env, user, repo);
+      if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
+      const r = await codeWorkbenchBranchCurrent(env, user, repo, { readOnly: true });
+      return json(r, r.ok ? 200 : (r.status || 400));
     }
     if (path === "/api/code/branch/create" && request.method === "POST") {
       const b = await request.json().catch(() => ({})), user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const r = await codeWorkbenchBranchCreate(env, user, b);
-      return json(r, r.ok ? 200 : 400);
+      return json(r, r.ok ? 200 : (r.status || 400));
     }
     if (path === "/api/code/branch/diff" && request.method === "GET") {
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      const r = await codeWorkbenchBranchDiff(env, user, String(url.searchParams.get("repo") || ""));
-      return json(r, r.ok ? 200 : 400);
+      const repo = String(url.searchParams.get("repo") || "");
+      const access = await codeRepoReadAccess(env, user, repo);
+      if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
+      const r = await codeWorkbenchBranchDiff(env, user, repo);
+      return json(r, r.ok ? 200 : (r.status || 400));
     }
     if (path === "/api/code/branch/reject-file" && request.method === "POST") {
       const b = await request.json().catch(() => ({})), user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const r = await codeWorkbenchBranchRejectFile(env, user, b);
-      return json(r, r.ok ? 200 : 400);
+      return json(r, r.ok ? 200 : (r.status || 400));
     }
     if (path === "/api/code/branch/save-file" && request.method === "POST") {
       const b = await request.json().catch(() => ({})), user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const r = await codeWorkbenchBranchSaveFile(env, user, b);
-      return json(r, r.ok ? 200 : (r.conflict ? 409 : 400));
+      return json(r, r.ok ? 200 : (r.conflict ? 409 : (r.status || 400)));
     }
     if (path === "/api/code/branch/preview" && request.method === "POST") {
       const b = await request.json().catch(() => ({})), user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const r = await codeWorkbenchBranchPreview(env, user, String(b.repo || ""), b.task_id);
-      return json(r, r.ok ? 200 : 400);
+      return json(r, r.ok ? 200 : (r.status || 400));
     }
     if (path === "/api/code/branch/merge" && request.method === "POST") {
       const b = await request.json().catch(() => ({})), user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const r = await codeWorkbenchBranchMerge(env, user, b);
-      return json(r, r.ok ? 200 : (r.conflict ? 409 : 400));
+      return json(r, r.ok ? 200 : (r.conflict ? 409 : (r.status || 400)));
     }
     if (path === "/api/code/branch/discard" && request.method === "POST") {
       const b = await request.json().catch(() => ({})), user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const r = await codeWorkbenchBranchDiscard(env, user, b);
-      return json(r, r.ok ? 200 : 400);
+      return json(r, r.ok ? 200 : (r.status || 400));
     }
     if (path === "/api/code/tree" && request.method === "GET") {
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      const r = await codeFileTree(env, String(url.searchParams.get("repo") || ""), String(url.searchParams.get("ref") || "main"));
-      return json(r, r.ok ? 200 : 400);
+      const r = await codeFileTree(env, String(url.searchParams.get("repo") || ""), String(url.searchParams.get("ref") || "main"), user);
+      return json(r, r.ok ? 200 : (r.status || 400));
     }
 
     // ---- v108：复用现有 GitHub 仓库，触发独立 verify-project workflow 并把结果回传开发台 ----
@@ -13334,7 +13357,7 @@ async function handle(request, env, ctx) {
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const r = await codeVerifyStatus(env, user);
-      return json(r, r.ok ? 200 : 404);
+      return json(r, r.ok ? 200 : (r.status || 404));
     }
     if (path === "/api/code/deploy" && request.method === "POST") {
       // 兼容前端可能发来的 text/plain Accept：统一成 application/json，避免 Validate deployment inputs 因 Accept 拒绝
@@ -13349,7 +13372,7 @@ async function handle(request, env, ctx) {
     }
     if (path === "/api/code/deploy" && request.method === "GET") {
       const user = await userFromReq(request, env, url, ""); if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      const r = await codeDeployStatus(env, user); return json(r, r.ok ? 200 : 404);
+      const r = await codeDeployStatus(env, user); return json(r, r.ok ? 200 : (r.status || 404));
     }
     if (path === "/api/code/cancel" && request.method === "POST") {
       const b = await request.json().catch(() => ({}));
@@ -13369,22 +13392,27 @@ async function handle(request, env, ctx) {
       const user = await userFromReq(request, env, url, ""); if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const repo = String(url.searchParams.get("repo") || "").trim();
       if (!repo) return json({ ok: false, msg: "缺少项目参数 repo" }, 400);
-      if (!codeRepoOk(env, repo)) return json({ ok: false, msg: "项目不在 CODE_REPOS 授权名单内" }, 403);
+      const access = await codeRepoReadAccess(env, user, repo);
+      if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
       const r = await codeRunLogs(env, user, repo, url.searchParams.get("run_id")); return json(r, r.ok ? 200 : 404);
     }
     if (path === "/api/code/runs" && request.method === "GET") {
       const user = await userFromReq(request, env, url, ""); if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const repo = String(url.searchParams.get("repo") || "").trim();
       if (!repo) return json({ ok: false, msg: "缺少项目参数 repo" }, 400);
-      if (!codeRepoOk(env, repo)) return json({ ok: false, msg: "项目不在 CODE_REPOS 授权名单内" }, 403);
+      const access = await codeRepoReadAccess(env, user, repo);
+      if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
       return json(await codeRuns(env, user, repo));
     }
     if (path === "/api/code/tasks" && request.method === "GET") {
       const user = await userFromReq(request, env, url, ""); if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const repo = String(url.searchParams.get("repo") || "").trim(), taskId = String(url.searchParams.get("task_id") || "");
       if (!repo) return json({ ok: false, msg: "缺少项目参数 repo" }, 400);
-      if (!codeRepoOk(env, repo)) return json({ ok: false, msg: "项目不在 CODE_REPOS 授权名单内" }, 403);
-      let task = await codeTaskLoad(env, user, repo, taskId);
+      const access = await codeRepoReadAccess(env, user, repo);
+      if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
+      let task;
+      try { task = await codeTaskLoad(env, user, repo, taskId, { strictRead: true }); }
+      catch { return json({ ok: false, msg: "读取持久化任务记录失败，拒绝继续读取任务详情。" }, 503); }
       if (!task) return json({ ok: false, msg: "当前用户和项目没有该 task_id 的记录" }, 404);
       if (task.preview_mode === "pages" && task.preview_status === "pending" && task.preview_request_id && task.branch) {
         const refreshed = await codeWorkbenchPagesPreviewRefresh(env, task);
@@ -13398,7 +13426,6 @@ async function handle(request, env, ctx) {
             run_record: { request_id: task.preview_request_id, kind: "preview", workflow: "deploy-branch-preview.yml", run_id: task.preview_run_id || "", status: task.preview_run_status || "queued", conclusion: task.preview_run_conclusion || null, run_url: task.preview_run_url || "", ref: task.branch },
             event: { type: previewStage, request_id: task.preview_request_id, run_id: task.preview_run_id || "", run_url: task.preview_run_url || "", preview_url: task.preview_url || "", error: task.preview_error || "" }
           });
-          task = await codeTaskLoad(env, user, repo, taskId) || task;
         }
       }
       return json({ ok: true, task });
@@ -13407,14 +13434,15 @@ async function handle(request, env, ctx) {
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const repo = String(url.searchParams.get("repo") || "");
-      if (!codeRepoOk(env, repo)) return json({ ok: false, msg: "项目不在 CODE_REPOS 授权名单内" }, 403);
+      const access = await codeRepoReadAccess(env, user, repo);
+      if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
       return json({ ok: true, history: await codeHistoryLoad(env, user, repo) });
     }
     if (path === "/api/code/rollback" && request.method === "POST") {
       const b = await request.json().catch(() => ({})), user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const r = await codeRollback(env, user, b);
-      return json(r, r.ok ? 200 : 400);
+      return json(r, r.ok ? 200 : (r.status || 400));
     }
 
     // ---- v108：强制清空（改动预览面板右上角按钮）——清 KV/DO 待处理记录 + 删临时分支，一步到位 ----
@@ -13422,6 +13450,8 @@ async function handle(request, env, ctx) {
       const b = await request.json().catch(() => ({}));
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const ownerGuard = codeOwnerGuard(env, user, "清空待处理修改");
+      if (ownerGuard) return json({ ok: false, msg: ownerGuard }, 403);
       const r = await codePendingDiscard(env, user, String(b.repo || ""));
       return json(r, r.ok ? 200 : (r.status || 502));
     }
@@ -13443,13 +13473,13 @@ async function handle(request, env, ctx) {
       const user = await userFromReq(request, env, url, String(b.token || ""));
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const r = await codeBothStart(env, user, { repo: b.repo, ref: b.ref, task_id: b.task_id });
-      return json(r, r.ok ? 200 : 400);
+      return json(r, r.ok ? 200 : (r.status || 400));
     }
     if (path === "/api/code/both" && request.method === "GET") {
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const r = await codeBothStatus(env, user);
-      return json(r, r.ok ? 200 : 400);
+      return json(r, r.ok ? 200 : (r.status || 400));
     }
 
     // ---- v105：代码助手的预览面板接口（全部要登录）----
@@ -13457,20 +13487,32 @@ async function handle(request, env, ctx) {
     if (path === "/api/code/pending" && request.method === "GET") {
       const user = await userFromReq(request, env, url, "");
       if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      const repo = String(url.searchParams.get("repo") || "");
-      let pend = await codePendingLoad(env, user, repo);
+      const repo = String(url.searchParams.get("repo") || "").trim().toLowerCase();
+      if (!repo) return json({ ok: false, msg: "缺少项目参数 repo" }, 400);
+      const readAccess = await codeRepoReadAccess(env, user, repo);
+      if (!readAccess.ok) return json({ ok: false, msg: readAccess.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, readAccess.status);
+      const ownerGuard = codeOwnerGuard(env, user, "推进或清理待处理任务");
+      const canAdvance = !ownerGuard;
+      let pend;
+      try { pend = await codePendingLoad(env, user, repo, { allowExpiryCleanup: canAdvance }); }
+      catch { return json({ ok: false, msg: "读取持久化待处理任务状态失败，拒绝将状态显示为空。" }, 503); }
       let autoDebugResult = null;
-      if (pend && ["verifying", "repairing", "rolling_back"].includes(pend.status)) {
+      if (canAdvance && pend && ["verifying", "repairing", "rolling_back"].includes(pend.status)) {
         const tick = await codeAutoDebugTick(env, user, repo, pend);
         if (tick && tick.pending) pend = tick.pending;
         else {
-          pend = await codePendingLoad(env, user, repo);
+          try { pend = await codePendingLoad(env, user, repo); }
+          catch { return json({ ok: false, msg: "刷新持久化待处理任务状态失败，拒绝将状态显示为空。" }, 503); }
           autoDebugResult = tick && tick.result || null;
         }
       }
       if (codePendingActive(pend) && pend.repo && pend.branch) {
         const alive = await codeGhApi(env, codeGitRefUrl(pend.repo, "heads/" + pend.branch));
-        if (!alive.ok && alive.status === 404) { await codePendingDiscard(env, user, repo, pend); return json({ ok: true, pending: null, expired: true }); }
+        if (!alive.ok && alive.status === 404) {
+          if (!canAdvance) return json({ ok: false, msg: ownerGuard }, 403);
+          await codePendingDiscard(env, user, repo, pend);
+          return json({ ok: true, pending: null, expired: true });
+        }
       }
       if (!pend && !autoDebugResult && env.KV) autoDebugResult = await env.KV.get("code:auto-debug-result:" + user + ":" + String(repo).toLowerCase(), "json").catch(() => null);
       return json({ ok: true, pending: codePendingView(pend), auto_debug_result: autoDebugResult });
@@ -13483,7 +13525,7 @@ async function handle(request, env, ctx) {
       if (!yes && !no) return json({ ok: false, msg: "yes 必须是 true（推）或 false（不推）" }, 400);
       if (!b.pending_id || !Number.isInteger(Number(b.version)) || !b.project || !b.operation_id) return json({ ok: false, msg: "确认请求必须带 pending_id、version、project、operation_id" }, 400);
       const r = await codeConfirm(env, user, yes, { repo: String(b.repo || ""), pending_id: String(b.pending_id), version: Number(b.version), project: String(b.project), operation_id: String(b.operation_id), task_id: String(b.task_id || ""), accepted_paths: Array.isArray(b.accepted_paths) ? b.accepted_paths.map(String).slice(0, 100) : null, confirm_delete: b.confirm_delete === true, conflict_resolutions: b.conflict_resolutions && typeof b.conflict_resolutions === "object" ? b.conflict_resolutions : {} });
-      return json(r, r.ok ? 200 : 400);
+      return json(r, r.ok ? 200 : (r.status || 400));
     }
 
     // ---- 对话（SSE 流式）----
