@@ -4737,7 +4737,7 @@ async function pdfText(buf) {
     return o;
   };
   const STR = "\\((?:[^()\\\\]|\\\\.)*\\)|<[0-9A-Fa-f\\s]*>";
-  const re = new RegExp("\\[((?:[^\\]\\\\]|\\\\.)*)\\]\\s*TJ|(" + STR + ")\\s*(?:Tj|'|\")|(T\\*)|([-\\d.]+)\\s+([-\\d.]+)\\s+T[dD]|\\/([^\\s\\/<>\\[\\]()]+)\\s+[-\\d.]+\\s+Tf", "g"), reS = new RegExp(STR + "|-?[\\d.]+", "g");
+  const re = new RegExp("\\[((?:[^\\]\\\\]|\\\\.)*)\\]\\s*TJ|(" + STR + ")\\s*(?:Tj|'|\")|(T\\*)|([-\\d.]+)\\s+([-\\d.]+)\\s+T[dD]|\/([^\\s\/<>\\[\\]()]+)\\s+[-\\d.]+\\s+Tf", "g"), reS = new RegExp(STR + "|-?[\\d.]+", "g");
   let cm = null;
   for (const d of decoded) {
     if (!/\bBT\b/.test(d) || !/T[jJ]/.test(d)) continue;
@@ -9858,7 +9858,7 @@ async function fsFindChat(env, q) {
 function fsMsgNorm(m) {
   const raw = String(m.body && m.body.content || ""); let text = "";
   try { const c = JSON.parse(raw); if (m.msg_type === "text") text = String(c.text || ""); else if (m.msg_type === "post") { const rows = c.content || (c.zh_cn && c.zh_cn.content) || []; text = [c.title || (c.zh_cn && c.zh_cn.title), ...rows.flat().map((x) => x && (x.text || x.href || ""))].filter(Boolean).join(" "); } } catch {}
-  return { id: String(m.message_id || ""), ts: Number(m.create_time) || 0, type: String(m.msg_type || ""), text, raw: raw.replace(/\\\//g, "/"), from: m.sender && m.sender.sender_type === "app" ? "机器人" : String(m.sender && m.sender.id || "") };
+  return { id: String(m.message_id || ""), ts: Number(m.create_time) || 0, type: String(m.msg_type || ""), text, raw: raw.replace(/\\//g, "/"), from: m.sender && m.sender.sender_type === "app" ? "机器人" : String(m.sender && m.sender.id || "") };
 }
 async function fsListMsgs(env, chatId, o) {      // 读一个群的历史消息（新→旧），最多 o.max 条
   const out = [], max = (o && o.max) || 100; let pt = "";
@@ -9980,7 +9980,7 @@ async function fsTReadFile(cx, a) {
 }
 async function fsTUpload(cx, a) {
   if (!feishuHasEnv(cx.env)) return { ok: false, text: FS_NOFS };
-  let name = String(a.name || a.file_name || "").trim().replace(/[\\/]/g, "_").slice(0, 100); const content = String(a.content == null ? "" : a.content);
+  let name = String(a.name || a.file_name || "").trim().replace(/[\/]/g, "_").slice(0, 100); const content = String(a.content == null ? "" : a.content);
   if (!name) return { ok: false, text: "缺少 name（文件名）：没说就按内容起一个。" }; if (!content.trim()) return { ok: false, text: "缺少 content（文本内容）：这里只能上传文字内容（txt / md / csv 等）。" };
   if (!/\.[A-Za-z0-9]{1,8}$/.test(name)) name += ".txt";
   const bytes = new TextEncoder().encode(content.slice(0, 300000));
@@ -11285,7 +11285,7 @@ async function handle(request, env, ctx) {
     const path = url.pathname;
     if (request.method === "OPTIONS") return new Response("", { headers: CORS });
     if (path.startsWith("/api/provider-account-bindings/")) return await providerServiceBindingEndpoint(request, env, url);
-    if (path === "/api/provider-accounts" || /^\\/api\\/provider-accounts\\/[a-f0-9]{32}(?:\\/(?:verify|rotate|chat\\/completions))?$/.test(path)) return await providerAccountsEndpoint(request, env, url);
+    if (path === "/api/provider-accounts" || /^\/api\/provider-accounts\/[a-f0-9]{32}(?:\/(?:verify|rotate|chat\/completions))?$/.test(path)) return await providerAccountsEndpoint(request, env, url);
     if (path === "/api/feishu/bind/start" && request.method === "POST") return await feishuBindStart(request, env, url);
     if (path === "/api/feishu/bind" && request.method === "GET") return await feishuBindStatus(request, env, url);
     if (path === "/api/feishu/bind" && request.method === "DELETE") return await feishuBindRemove(request, env, url);
