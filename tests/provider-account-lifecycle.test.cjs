@@ -14,7 +14,7 @@ const helperEnd = worker.indexOf('function keepMultimodal(', helperStart);
 assert.ok(helperStart >= 0 && helperEnd > helperStart, 'ProviderAccount helper block exists');
 const helperSource = worker.slice(helperStart, helperEnd);
 const mutationClassStart=worker.indexOf('class ProviderAccountMutationDO');
-const mutationClassEnd=worker.indexOf('export class CodeRunnerDO',mutationClassStart);
+const mutationClassEnd=worker.indexOf('export default WORKER_DEFAULT;',mutationClassStart);
 assert.ok(mutationClassStart>=0&&mutationClassEnd>mutationClassStart,'ProviderAccountMutationDO class exists');
 const mutationClassSource=worker.slice(mutationClassStart,mutationClassEnd);
 
