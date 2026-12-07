@@ -1732,3 +1732,12 @@ Verified test-log examples from the exact test run:
 - No deployment, merge or production operation occurred. PR #399 remains Draft/unmerged.
 - This change does not consolidate fixed-provider/model/Feishu/map/DO service calls into the same egress adapter; it covers the existing arbitrary URL reader and search-source reader call paths. It also does not implement tenant credential storage or the full tenant-scoped KV/DO/R2 data-access layer; those belong to the wider Trust/Governance and tenant resource-boundary work.
 - Workbench hard-constraint item 3 remains OPEN overall. This record closes only the egress execution-layer sub-scope once its code/test evidence is accepted; it does not waive other item-3 proof gates.
+
+
+## 2026-12-07 — Latest PR #399 code evidence (item 3 remains OPEN)
+
+- Latest PR #399 head: `bf54ce2d34bbe72d79d24a115359ecd1b146efc9` (branch `audit/tool-policy-task-scope-20261203`).
+- Added actual Worker.fetch regression TSP-071 for save-file, reject-file and merge under task KV outage. Fixed `codeWorkbenchWithLock()` to preserve downstream 503 and security flags rather than converting every branch-current failure into 409.
+- Exact-head Run [47724298740](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47724298740): L1 **1041/1041 PASS**, 0 failed, 0 skipped; L2 NOT_REQUIRED; L3 SKIPPED; L4 SKIPPED.
+- L3 diagnostic Run [47723746935](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47723746935) was attempted on an intermediate SHA using temporary workflow-dispatch eligibility. GitHub API returned 403 `Resource not accessible by integration` at disposable ref creation, before Worker merge assertions. The temporary workflow edit was restored exactly; no disposable refs, PRs, Cloudflare resources or main refs were changed.
+- **No acceptance count changes:** Workbench hard-constraint item 3 remains OPEN. This does not complete the full Worker route matrix, all tool surfaces, task/resource scope, egress/DNS policy, isolated runtime bypass tests or L2/L3/L4 evidence. PR #399 remains Draft/unmerged; no main merge or deployment.
