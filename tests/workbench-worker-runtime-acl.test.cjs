@@ -369,3 +369,118 @@ test('TSP-072: actual Worker pending route distinguishes pending KV outage from 
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test('TSP-073: actual Worker reject-file reports partial completion when task audit persistence fails after GitHub restore', async () => {
+  const { default: worker } = await import('../worker.js');
+  const taskId = 'task-abcdefgh1234';
+  const branch = 'code/task-abcdefgh';
+  const branchKey = 'code:workbench-branch:owner:owner/app';
+  const taskKey = 'code:task:owner:owner/app:' + taskId;
+  const manifest = {
+    version: 1, objective: 'Restore the reviewed README change',
+    base_ref: 'main', allowed_paths: ['README.md'],
+    expected_outputs: ['README restored to base'], exit_checks: ['review event persisted']
+  };
+  const taskRecord = {
+    owner_user: 'owner', repo: 'owner/app', task_id: taskId,
+    task_manifest: manifest,
+    checkpoint: {
+      version: 1, base_ref: 'main', base_sha: 'a'.repeat(40),
+      branch, created_at: new Date().toISOString(),
+      files: { 'README.md': { base_blob_sha: 'a'.repeat(40) } }
+    }
+  };
+  const branchRecord = {
+    repo: 'owner/app', project: 'app', branch, task_id: taskId,
+    baseBranch: 'main', baseCommit: 'a'.repeat(40), status: 'active'
+  };
+  const data = new Map([
+    ['token:owner-token', 'owner'],
+    [branchKey, JSON.stringify(branchRecord)],
+    [taskKey, JSON.stringify(taskRecord)]
+  ]);
+  let taskReads = 0, branchAuditWrites = 0, taskWrites = 0, githubRestoreWrites = 0;
+  const kv = {
+    async get(key, type) {
+      key = String(key);
+      if (key === taskKey) {
+        taskReads++;
+        if (taskReads >= 4) throw new Error('task audit KV read unavailable after GitHub restore');
+      }
+      const value = data.get(key);
+      if (value == null) return null;
+      return type === 'json' ? JSON.parse(String(value)) : value;
+    },
+    async put(key, value) {
+      key = String(key);
+      if (key === branchKey) branchAuditWrites++;
+      if (key === taskKey) taskWrites++;
+      data.set(key, String(value));
+    },
+    async delete(key) { data.delete(String(key)); },
+    async list({ prefix = '' } = {}) {
+      return { keys: [...data.keys()].filter(key => key.startsWith(prefix)).map(name => ({ name })) };
+    }
+  };
+  const lockNamespace = {
+    idFromName: name => name,
+    get: () => ({
+      async fetch() { return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
+    })
+  };
+  const env = {
+    KV: kv, CODE_OWNER: 'owner', CODE_REPOS: 'owner/app', GH_PAT: 'test-only',
+    CODE_CLAIMS: lockNamespace, CODE_RUNNER: lockNamespace
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input), method = String(init.method || 'GET').toUpperCase();
+    if (method === 'GET' && url.includes('/git/ref/heads/')) {
+      return new Response(JSON.stringify({ object: { sha: 'a'.repeat(40) } }), {
+        status: 200, headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    if (method === 'GET' && url.includes('/contents/README.md')) {
+      const isBase = url.includes('ref=main');
+      return new Response(JSON.stringify({
+        type: 'file', content: Buffer.from(isBase ? 'base content' : 'staged content').toString('base64'),
+        sha: isBase ? 'a'.repeat(40) : 'b'.repeat(40), size: 12
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (method === 'PUT' && url.includes('/contents/README.md')) {
+      githubRestoreWrites++;
+      return new Response(JSON.stringify({ content: { sha: 'c'.repeat(40) }, commit: { sha: 'd'.repeat(40) } }), {
+        status: 201, headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    return new Response(JSON.stringify({ message: 'unexpected GitHub request' }), {
+      status: 404, headers: { 'Content-Type': 'application/json' }
+    });
+  };
+  const request = new Request('https://worker.test/api/code/branch/reject-file', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer owner-token', 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      repo: 'owner/app', path: 'README.md', branch, task_id: taskId, confirm_delete: true
+    })
+  });
+  try {
+    const response = await worker.fetch(request, env, {});
+    assert.equal(response.status, 503, 'a successful GitHub restore with incomplete task audit must not return full success');
+    const payload = await response.json();
+    assert.equal(payload.ok, false);
+    assert.equal(payload.rejected, true, 'the response must disclose that the GitHub restore already happened');
+    assert.equal(payload.partial, true);
+    assert.equal(payload.audit_saved, true);
+    assert.equal(payload.task_event_saved, false);
+    assert.equal(githubRestoreWrites, 1, 'the authorized baseline restore happened exactly once');
+    assert.equal(branchAuditWrites, 1, 'the branch record contains the actor/path audit event');
+    assert.equal(taskWrites, 0, 'failed task read must not overwrite the durable task record');
+    const savedBranch = JSON.parse(data.get(branchKey));
+    assert.equal(savedBranch.review_events.at(-1).actor, 'owner');
+    assert.equal(savedBranch.review_events.at(-1).path, 'README.md');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
