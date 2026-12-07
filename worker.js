@@ -464,7 +464,7 @@ async function codeLLM(env, msgs, budgetMs, providerContext) {
     model: providerContext.model,
     messages: msgs,
     max_output_tokens: 4096,
-    timeout_ms: Math.max(1000, Math.min(30000, Number(budgetMs) || 20000)),
+    timeout_ms: Math.max(1000, Math.min(Number(providerContext.timeoutMs) || 30000, Number(budgetMs) || 20000)),
     allow_fallback: Array.isArray(providerContext.fallbackAccountIds) && providerContext.fallbackAccountIds.length > 0,
     fallback_account_ids: providerContext.fallbackAccountIds || []
   });
@@ -3550,7 +3550,9 @@ async function codeAutoDebugRepair(env, user, pending) {
     const providerContext = { user, accountId: String(pending.provider_account_id || ""), model: String(pending.provider_model || ""),
       fallbackAccountIds: Array.isArray(pending.provider_fallback_account_ids) ? pending.provider_fallback_account_ids.map(String).slice(0, 3) : [],
       taskId: scopedTaskId, projectId: repo.toLowerCase(),
-      resourceScope: { version: 1, repo: repo.toLowerCase(), ref: manifest.base_ref, allowed_paths: manifest.allowed_paths }, agentId: "code-auto-repair" };
+      resourceScope: { version: 1, repo: repo.toLowerCase(), ref: manifest.base_ref, allowed_paths: manifest.allowed_paths },
+      agentId: pending.provider_agent_id === "cron-issue-agent" ? "cron-issue-agent" : "code-auto-repair",
+      timeoutMs: pending.provider_agent_id === "cron-issue-agent" ? 60000 : 30000 };
     const response = await codeLLM(env, [{ role: "system", content: system }, { role: "user", content: userMessage }], 60000, providerContext);
     if (!response.text) return { ok: false, msg: "自动修复模型不可用：" + ((response.tried || []).join("；") || "没有模型返回内容") };
     const proposal = codeEditProposalNormalize(response.text);
@@ -4127,7 +4129,9 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   if (!manifestSaved || !manifestSaved.task_manifest) return { ok: false, task_id: taskId, reply: "❌ 任务范围清单未能持久化或已与既有清单冲突，已停止模型调用。" };
   if (!providerContext || !providerContext.accountId || !providerContext.model) return { ok: false, task_id: taskId, status: 403, reply: "❌ 未配置已验证的 Workbench ProviderAccount 服务绑定，已拒绝调用共享环境模型。" };
   const scopedProviderContext = { ...providerContext, taskId, projectId: scopeRepo.toLowerCase(),
-    resourceScope: { version: 1, repo: scopeRepo.toLowerCase(), ref: taskManifest.base_ref, allowed_paths: taskManifest.allowed_paths }, agentId: "code-project" };
+    resourceScope: { version: 1, repo: scopeRepo.toLowerCase(), ref: taskManifest.base_ref, allowed_paths: taskManifest.allowed_paths },
+    agentId: providerContext.agentId === "cron-issue-agent" ? "cron-issue-agent" : "code-project",
+    timeoutMs: providerContext.timeoutMs, budgetMs: providerContext.budgetMs };
   const createPolicy = codeWorkbenchPolicyEvaluate({
     operation: "workbench.branch.create", user, repo: scopeRepo, ref: branch, taskId,
     taskRecord: manifestSaved, manifest: taskManifest, paths: Object.keys(files), allowUncheckpointedTask: true
@@ -4265,6 +4269,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     provider_account_id: String(scopedProviderContext.accountId || ""),
     provider_model: String(scopedProviderContext.model || ""),
     provider_fallback_account_ids: Array.isArray(scopedProviderContext.fallbackAccountIds) ? scopedProviderContext.fallbackAccountIds.slice(0, 3) : [],
+    provider_agent_id: String(scopedProviderContext.agentId || "code-project"),
     edits: good.map((g, i) => ({ path: final.done[i] ? final.done[i].path : g.path, line: final.done[i] ? final.done[i].line : 0, old: g.old, new: g.new })),
     baseSha, summary, warn, at: Date.now(), updatedAt: Date.now(), created_at: Date.now()
   };
@@ -4466,7 +4471,9 @@ async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, rep
   const taskId = codeTaskId(o.task_id) || codeNewTaskId();
   const providerContext = { user, accountId: String(o.provider_account_id || ""), model: String(o.provider_model || ""),
     fallbackAccountIds: Array.isArray(o.fallback_account_ids) ? o.fallback_account_ids.map(String).slice(0, 3) : [],
-    taskId, agentId: "code-assistant" };
+    taskId, agentId: String(o.agent_id || "code-assistant"),
+    timeoutMs: Number(o.timeoutMs) || (String(o.agent_id || "") === "cron-issue-agent" ? 60000 : 30000),
+    budgetMs: Number(o.budgetMs) || 110000 };
   const kind = codeShortcutKind(text), inCode = !!(o.inCode || o.forced);
   if (kind === "confirm") {
     // Do not let a read-only user trigger fallback expiry cleanup while resolving a chat confirmation.
@@ -13813,7 +13820,8 @@ async function handle(request, env, ctx) {
       const r = await codeChatEntry(env, routeAuth.user, String(b.text == null ? (b.prompt || "") : b.text), b.history, {
         inCode: true, forced: b.code_mode === true, project: String(b.code_project || ""), ui: b.code_mode === true,
         task_id: b.task_id, parent_task_id: b.parent_task_id, provider_account_id: routeAuth.accountId,
-        provider_model: routeAuth.providerModel, fallback_account_ids: routeAuth.fallbackAccountIds
+        provider_model: routeAuth.providerModel, fallback_account_ids: routeAuth.fallbackAccountIds,
+        agent_id: String(b.agent_id || "code-assistant"), budgetMs: Math.min(420000, Math.max(15000, Number(b.code_budget_ms) || 110000))
       });
       return json(r, r.ok ? 200 : (r.status || 502));
     }
