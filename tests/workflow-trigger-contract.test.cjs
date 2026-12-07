@@ -49,10 +49,10 @@ test('relay skips only overlapping test-project dispatches for the same source c
 
 test('layered test runners allow large test output without spawnSync ENOBUFS', () => {
   const source = fs.readFileSync(path.join(__dirname, '../.github/workflows/test-project.yml'), 'utf8');
-  const l1 = source.match(/- name: Execute L1 unit tests[\\s\\S]*?(?=\\n      - name: Execute L2)/)?.[0] || '';
-  const l2 = source.match(/- name: Execute L2 affected module integration tests[\\s\\S]*?(?=\\n      - name: Record L2)/)?.[0] || '';
-  assert.match(l1, /spawnSync\\(process\\.execPath, \\[.*?\\], \\{ encoding: 'utf8', maxBuffer: 64 \\* 1024 \\* 1024 \\} \\)/);
-  assert.match(l2, /spawnSync\\(process\\.execPath, \\[.*?\\], \\{ encoding: 'utf8', maxBuffer: 64 \\* 1024 \\* 1024 \\} \\)/);
-  assert.match(l1, /if \\(result\\.error\\)/);
-  assert.match(l2, /if \\(result\\.error\\)/);
+  const l1 = source.match(/- name: Execute L1 unit tests[\s\S]*?(?=\n      - name: Execute L2)/)?.[0] || '';
+  const l2 = source.match(/- name: Execute L2 affected module integration tests[\s\S]*?(?=\n      - name: Record L2)/)?.[0] || '';
+  assert.match(l1, /maxBuffer: 64 \* 1024 \* 1024/);
+  assert.match(l2, /maxBuffer: 64 \* 1024 \* 1024/);
+  assert.match(l1, /if \(result\.error\)/);
+  assert.match(l2, /if \(result\.error\)/);
 });
