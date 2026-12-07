@@ -27,7 +27,7 @@ test('PACC-UI-002: account is verified against the Provider before it can be tre
   assert.match(source, /\/verify/);
   assert.match(source, /account\.status === "verified"/);
   assert.match(source, /account\.verification_status === "verified"/);
-  assert.match(source, /a\.auth_grant\.status === "active"/);
+  assert.match(source, /account\.auth_grant && account\.auth_grant\.status === "active"/);
   assert.match(source, /Date\.parse\(account\.expires_at\) <= Date\.now\(\)/);
   assert.match(source, /account\.verified_models/);
 });
