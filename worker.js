@@ -3831,6 +3831,704 @@ async function feishuAdminAuth(request, env, url) {
 
 
 const getKeys = (s) => String(s || "").split(",").map((x) => x.trim()).filter(Boolean);
+// ===== ProviderAccount G0: user-owned API-key accounts with mandatory envelope encryption =====
+const PROVIDER_ACCOUNT_PROVIDERS = new Set(["openai", "anthropic", "google", "openrouter", "groq", "nvidia", "deepseek", "mistral", "xai", "cerebras"]);
+const PROVIDER_ACCOUNT_ID_RE = /^[a-f0-9]{32}$/;
+function providerCredentialKeyring(env) {
+  const raw = String(env.PROVIDER_CREDENTIAL_KEYRING || "");
+  if (!raw) throw new Error("PROVIDER_CREDENTIAL_KEYRING_MISSING");
+  let keys;
+  try { keys = JSON.parse(raw); } catch { throw new Error("PROVIDER_CREDENTIAL_KEYRING_INVALID"); }
+  if (!keys || typeof keys !== "object" || Array.isArray(keys)) throw new Error("PROVIDER_CREDENTIAL_KEYRING_INVALID");
+  const activeVersion = String(env.PROVIDER_CREDENTIAL_ACTIVE_KEY_VERSION || "");
+  if (!/^[A-Za-z0-9._-]{1,32}$/.test(activeVersion) || typeof keys[activeVersion] !== "string" || keys[activeVersion].length < 43) throw new Error("PROVIDER_CREDENTIAL_ACTIVE_KEY_UNAVAILABLE");
+  return { keys, activeVersion };
+}
+async function providerCredentialCryptoKey(env, version, usage) {
+  const ring = providerCredentialKeyring(env), material = ring.keys[String(version || "")];
+  if (typeof material !== "string" || material.length < 43) throw new Error("PROVIDER_CREDENTIAL_KEY_VERSION_UNKNOWN");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(material));
+  return crypto.subtle.importKey("raw", digest, { name: "AES-GCM" }, false, [usage]);
+}
+function providerCredentialAad(version, user, accountId, provider) {
+  return new TextEncoder().encode(["provider-credential-v1", version, user, accountId, provider].join("|"));
+}
+function providerBytesToBase64(bytes) {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+async function providerCredentialSeal(env, context, secret) {
+  const ring = providerCredentialKeyring(env), version = ring.activeVersion;
+  const key = await providerCredentialCryptoKey(env, version, "encrypt");
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const plain = new TextEncoder().encode(String(secret));
+  const encrypted = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: providerCredentialAad(version, context.user, context.account_id, context.provider) }, key, plain));
+  const packed = new Uint8Array(iv.length + encrypted.length);
+  packed.set(iv, 0); packed.set(encrypted, iv.length);
+  return "pcred:v1:" + version + ":" + providerBytesToBase64(packed);
+}
+async function providerCredentialOpen(env, context, sealed) {
+  const match = /^pcred:v1:([A-Za-z0-9._-]{1,32}):([A-Za-z0-9+/=]+)$/.exec(String(sealed || ""));
+  if (!match) throw new Error("PROVIDER_CREDENTIAL_CIPHERTEXT_INVALID");
+  const version = match[1], key = await providerCredentialCryptoKey(env, version, "decrypt");
+  let packed;
+  try { packed = Uint8Array.from(atob(match[2]), c => c.charCodeAt(0)); } catch { throw new Error("PROVIDER_CREDENTIAL_CIPHERTEXT_INVALID"); }
+  if (packed.length < 29) throw new Error("PROVIDER_CREDENTIAL_CIPHERTEXT_INVALID");
+  try {
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: packed.slice(0, 12), additionalData: providerCredentialAad(version, context.user, context.account_id, context.provider) }, key, packed.slice(12));
+    return new TextDecoder().decode(plain);
+  } catch { throw new Error("PROVIDER_CREDENTIAL_DECRYPT_FAILED"); }
+}
+const providerAccountPrefix = user => "provider-account:v1:" + encodeURIComponent(String(user)) + ":";
+const providerCredentialStorageKey = (user, accountId) => "provider-credential:v1:" + encodeURIComponent(String(user)) + ":" + accountId;
+function providerAccountView(record) {
+  return { account_id: record.account_id, provider: record.provider, display_name: record.display_name, auth_mode: record.auth_mode, credential_ref: record.credential_ref, auth_grant: record.auth_grant, status: record.status, verification_status: record.verification_status || "not_verified", verified_at: record.verified_at || null, expires_at: record.auth_grant && record.auth_grant.expires_at || null, verified_capabilities: record.verified_capabilities || [], verified_models: Array.isArray(record.verified_models) ? record.verified_models.slice(0, 100) : [], created_at: record.created_at, updated_at: record.updated_at };
+}
+async function providerAccountAuthUser(request, env, url) {
+  if (!/^Bearer\s+\S+$/.test(String(request.headers.get("Authorization") || ""))) return null;
+  const user = await userFromReq(request, env, url, "");
+  return typeof user === "string" && user.trim() ? user : null;
+}
+async function providerAccountList(env, user) {
+  if (!env.KV || typeof env.KV.list !== "function") throw new Error("PROVIDER_ACCOUNT_STORAGE_UNAVAILABLE");
+  const prefix = providerAccountPrefix(user), rows = [];
+  let cursor, pages = 0;
+  do {
+    const page = await env.KV.list({ prefix, limit: 1000, ...(cursor ? { cursor } : {}) });
+    for (const item of page.keys || []) {
+      const raw = await env.KV.get(item.name, "json");
+      if (!raw) continue;
+      const record = typeof raw === "string" ? JSON.parse(raw) : raw;
+      if (record && record.status !== "deleted") rows.push(providerAccountView(record));
+      if (rows.length >= 1000) throw new Error("PROVIDER_ACCOUNT_LIMIT_EXCEEDED");
+    }
+    cursor = page.list_complete ? undefined : page.cursor;
+    pages++;
+    if (cursor && pages >= 10) throw new Error("PROVIDER_ACCOUNT_LIMIT_EXCEEDED");
+  } while (cursor);
+  return rows.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+}
+async function providerCredentialLoad(env, user, accountId) {
+  if (!PROVIDER_ACCOUNT_ID_RE.test(String(accountId || ""))) return { ok: false, code: "ACCOUNT_NOT_FOUND" };
+  try {
+    const raw = await env.KV.get(providerAccountPrefix(user) + accountId, "json");
+    const record = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (!record || record.status !== "verified" || record.verification_status !== "verified" || !record.auth_grant || record.auth_grant.status !== "active") return { ok: false, code: "ACCOUNT_NOT_VERIFIED_OR_REVOKED" };
+    if (record.auth_grant.expires_at && Date.parse(record.auth_grant.expires_at) <= Date.now()) return { ok: false, code: "ACCOUNT_GRANT_EXPIRED" };
+    const sealed = await env.KV.get(providerCredentialStorageKey(user, accountId));
+    if (!sealed) return { ok: false, code: "CREDENTIAL_MISSING" };
+    const credential = await providerCredentialOpen(env, { user, account_id: accountId, provider: record.provider }, sealed);
+    return { ok: true, account: providerAccountView(record), credential };
+  } catch { return { ok: false, status: 503, code: "CREDENTIAL_UNAVAILABLE" }; }
+}
+async function providerAccountRouteContext(request, env, url, body) {
+  const user = await providerAccountAuthUser(request, env, url);
+  if (!user) return { ok: false, status: 401, code: "AUTH_REQUIRED" };
+  const accountId = String(body && body.provider_account_id || "").trim();
+  if (!accountId) return { ok: false, status: 403, code: "PROVIDER_ACCOUNT_REQUIRED" };
+  const bearer = String(request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  if (bearer.startsWith("omcron_")) {
+    const binding = await providerServiceBindingLoad(env, user, "cron_issue_agent");
+    if (!binding.ok) return { ok: false, status: 403, code: binding.code || "SERVICE_BINDING_NOT_CONFIGURED" };
+    if (accountId !== binding.provider_account_id) return { ok: false, status: 403, code: "SERVICE_ACCOUNT_BINDING_MISMATCH" };
+    if (String(body && body.model || "").trim() !== binding.provider_model) return { ok: false, status: 403, code: "SERVICE_MODEL_BINDING_MISMATCH" };
+    if (String(body && body.agent_id || "") !== "cron-issue-agent" || !String(body && body.task_id || "").startsWith("cron-issue-")) return { ok: false, status: 403, code: "SERVICE_AGENT_IDENTITY_MISMATCH" };
+    const requestedFallbacks = Array.isArray(body && body.fallback_account_ids) ? body.fallback_account_ids.map(String) : [];
+    if (requestedFallbacks.length !== binding.fallback_account_ids.length || requestedFallbacks.some((id, index) => id !== String(binding.fallback_account_ids[index]))) return { ok: false, status: 403, code: "SERVICE_FALLBACK_BINDING_MISMATCH" };
+  }
+  const loaded = await providerCredentialLoad(env, user, accountId);
+  if (!loaded.ok) return { ok: false, status: loaded.status || 403, code: loaded.code || "ACCOUNT_NOT_AUTHORIZED" };
+  return { ok: true, user, account: loaded.account, accountId };
+}
+
+const PROVIDER_SERVICE_BINDINGS = new Set(["feishu_agent", "cron_issue_agent", "image_generation", "audio_transcription"]);
+function providerServiceModelAllowed(service, provider, model) {
+  const id = String(model || "");
+  if (service === "image_generation") return provider === "openai" && /^gpt-image-(?:2(?:\.5|\.6)?(?:-|$)|1\.5(?:-|$))/.test(id);
+  if (service === "audio_transcription") return (provider === "openai" && /^gpt-transcribe(?:-|$)/.test(id)) || (provider === "groq" && /^whisper-large-v3(?:-turbo)?$/.test(id));
+  return true;
+}
+const providerServiceBindingKey = (user, service) => "provider-service-binding:v1:" + encodeURIComponent(String(user)) + ":" + service;
+async function providerServiceBindingLoad(env, user, service) {
+  if (!user || !PROVIDER_SERVICE_BINDINGS.has(String(service || ""))) return { ok: false, code: "SERVICE_BINDING_INVALID" };
+  if (!env.KV) return { ok: false, code: "SERVICE_BINDING_STORAGE_UNAVAILABLE" };
+  let binding;
+  try { const raw = await env.KV.get(providerServiceBindingKey(user, service), "json"); binding = typeof raw === "string" ? JSON.parse(raw) : raw; }
+  catch { return { ok: false, code: "SERVICE_BINDING_READ_FAILED" }; }
+  if (!binding || binding.enabled !== true || binding.service !== service || binding.user_id !== user) return { ok: false, code: "SERVICE_BINDING_NOT_CONFIGURED" };
+  const accountId = String(binding.provider_account_id || ""), model = String(binding.provider_model || "").trim();
+  if (!PROVIDER_ACCOUNT_ID_RE.test(accountId) || !model || model.length > 160) return { ok: false, code: "SERVICE_BINDING_INVALID" };
+  const primary = await providerCredentialLoad(env, user, accountId);
+  if (!primary.ok) return { ok: false, status: primary.status || 403, code: primary.code || "SERVICE_ACCOUNT_NOT_AUTHORIZED" };
+  if (!Array.isArray(primary.account.verified_models) || !primary.account.verified_models.includes(model)) return { ok: false, code: "SERVICE_MODEL_NOT_VERIFIED" };
+  if (!providerServiceModelAllowed(service, primary.account.provider, model)) return { ok: false, code: "SERVICE_MODEL_CAPABILITY_UNSUPPORTED" };
+  const fallbackIds = Array.isArray(binding.fallback_account_ids) ? binding.fallback_account_ids.map(String) : [];
+  if (fallbackIds.length > 3 || new Set(fallbackIds).size !== fallbackIds.length || fallbackIds.some(id => !PROVIDER_ACCOUNT_ID_RE.test(id) || id === accountId)) return { ok: false, code: "SERVICE_FALLBACK_INVALID" };
+  for (const id of fallbackIds) {
+    const fallback = await providerCredentialLoad(env, user, id);
+    if (!fallback.ok) return { ok: false, status: fallback.status || 403, code: fallback.code || "SERVICE_FALLBACK_NOT_AUTHORIZED" };
+    if (!Array.isArray(fallback.account.verified_models) || !fallback.account.verified_models.includes(model)) return { ok: false, code: "SERVICE_FALLBACK_MODEL_NOT_VERIFIED" };
+    if (!providerServiceModelAllowed(service, fallback.account.provider, model)) return { ok: false, code: "SERVICE_FALLBACK_CAPABILITY_UNSUPPORTED" };
+  }
+  return { ok: true, service, user, provider_account_id: accountId, provider_model: model, fallback_account_ids: fallbackIds };
+}
+async function providerServiceBindingEndpoint(request, env, url) {
+  const match = new RegExp("^/api/provider-account-bindings/([a-z0-9_]+)$").exec(url.pathname);
+  if (!match || !PROVIDER_SERVICE_BINDINGS.has(match[1])) return json({ ok: false, code: "SERVICE_BINDING_NOT_FOUND" }, 404);
+  const user = await providerAccountAuthUser(request, env, url);
+  if (!user) return json({ ok: false, code: "AUTH_REQUIRED" }, 401);
+  if (!env.KV) return json({ ok: false, code: "STORAGE_UNAVAILABLE" }, 503);
+  const service = match[1], key = providerServiceBindingKey(user, service);
+  if (request.method === "GET") {
+    const loaded = await providerServiceBindingLoad(env, user, service);
+    if (!loaded.ok && loaded.code === "SERVICE_BINDING_NOT_CONFIGURED") return json({ ok: true, binding: null });
+    if (!loaded.ok) return json({ ok: false, code: loaded.code }, 503);
+    return json({ ok: true, binding: { service, provider_account_id: loaded.provider_account_id, provider_model: loaded.provider_model, fallback_account_ids: loaded.fallback_account_ids } });
+  }
+  if (request.method === "DELETE") {
+    const body = await request.json().catch(() => ({}));
+    if (body.confirm !== true) return json({ ok: false, code: "EXPLICIT_CONFIRMATION_REQUIRED" }, 400);
+    let previous; try { previous = await env.KV.get(key, "json"); } catch { return json({ ok: false, code: "SERVICE_BINDING_READ_FAILED" }, 503); }
+    if (!previous) return json({ ok: true, unbound: false });
+    try { await providerAuditAppend(env, user, { event_type: "provider_service_binding.revocation_intent", service, account_id: previous.provider_account_id || "" }); }
+    catch { return json({ ok: false, code: "SERVICE_BINDING_AUDIT_UNAVAILABLE" }, 503); }
+    try { await env.KV.delete(key); } catch { return json({ ok: false, code: "SERVICE_BINDING_DELETE_FAILED" }, 503); }
+    try { await providerAuditAppend(env, user, { event_type: "provider_service_binding.revoked", service, account_id: previous.provider_account_id || "" }); }
+    catch { try { await env.KV.put(key, JSON.stringify(previous)); } catch {} return json({ ok: false, code: "SERVICE_BINDING_AUDIT_FAILED" }, 503); }
+    return json({ ok: true, unbound: true });
+  }
+  if (request.method !== "PUT") return json({ ok: false, code: "METHOD_NOT_ALLOWED" }, 405);
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ ok: false, code: "INVALID_BODY" }, 400);
+  if (["user_id", "owner_id", "tenant_id", "credential", "api_key", "secret"].some(k => Object.prototype.hasOwnProperty.call(body, k))) return json({ ok: false, code: "IDENTITY_OR_SECRET_FIELDS_FORBIDDEN" }, 400);
+  const accountId = String(body.provider_account_id || "").trim(), model = String(body.provider_model || "").trim();
+  if (!PROVIDER_ACCOUNT_ID_RE.test(accountId) || !model || model.length > 160) return json({ ok: false, code: "SERVICE_BINDING_INPUT_INVALID" }, 400);
+  const primary = await providerCredentialLoad(env, user, accountId);
+  if (!primary.ok) return json({ ok: false, code: primary.code || "ACCOUNT_NOT_AUTHORIZED" }, primary.status || 403);
+  if (!Array.isArray(primary.account.verified_models) || !primary.account.verified_models.includes(model)) return json({ ok: false, code: "SERVICE_MODEL_NOT_VERIFIED" }, 403);
+  if (!providerServiceModelAllowed(service, primary.account.provider, model)) return json({ ok: false, code: "SERVICE_MODEL_CAPABILITY_UNSUPPORTED" }, 403);
+  const fallbackIds = Array.isArray(body.fallback_account_ids) ? body.fallback_account_ids.map(String) : [];
+  if (fallbackIds.length > 3 || new Set(fallbackIds).size !== fallbackIds.length || fallbackIds.some(id => !PROVIDER_ACCOUNT_ID_RE.test(id) || id === accountId)) return json({ ok: false, code: "SERVICE_FALLBACK_INVALID" }, 400);
+  for (const id of fallbackIds) {
+    const fallback = await providerCredentialLoad(env, user, id);
+    if (!fallback.ok) return json({ ok: false, code: fallback.code || "FALLBACK_ACCOUNT_NOT_AUTHORIZED" }, fallback.status || 403);
+    if (!Array.isArray(fallback.account.verified_models) || !fallback.account.verified_models.includes(model)) return json({ ok: false, code: "SERVICE_FALLBACK_MODEL_NOT_VERIFIED" }, 403);
+    if (!providerServiceModelAllowed(service, fallback.account.provider, model)) return json({ ok: false, code: "SERVICE_FALLBACK_CAPABILITY_UNSUPPORTED" }, 403);
+  }
+  const next = { service, user_id: user, provider_account_id: accountId, provider_model: model, fallback_account_ids: fallbackIds, enabled: true, updated_at: new Date().toISOString() };
+  let previous; try { previous = await env.KV.get(key, "json"); } catch { return json({ ok: false, code: "SERVICE_BINDING_READ_FAILED" }, 503); }
+  let intent; try { intent = await providerAuditAppend(env, user, { event_type: "provider_service_binding.update_intent", service, account_id: accountId, previous_account_id: previous && previous.provider_account_id || "" }); }
+  catch { return json({ ok: false, code: "SERVICE_BINDING_AUDIT_UNAVAILABLE" }, 503); }
+
+  // Never publish an enabled binding before its audit authorization is durable.
+  // If a later audit/activation step fails, the persisted intermediate state is disabled.
+  const pending = { ...next, enabled: false, state: "pending_audit", update_intent_event_id: intent.event_id };
+  try { await env.KV.put(key, JSON.stringify(pending)); }
+  catch { return json({ ok: false, code: "SERVICE_BINDING_PERSIST_FAILED" }, 503); }
+
+  let authorization;
+  try {
+    authorization = await providerAuditAppend(env, user, {
+      event_type: "provider_service_binding.update_authorized", service, account_id: accountId,
+      model, fallback_count: fallbackIds.length, intent_event_id: intent.event_id
+    });
+  } catch {
+    try { if (previous) await env.KV.put(key, JSON.stringify(previous)); else await env.KV.delete(key); }
+    catch { return json({ ok: false, code: "SERVICE_BINDING_AUDIT_ROLLBACK_FAILED" }, 503); }
+    return json({ ok: false, code: "SERVICE_BINDING_AUDIT_FAILED" }, 503);
+  }
+
+  const active = { ...next, audit_event_id: authorization.event_id, update_intent_event_id: intent.event_id };
+  try { await env.KV.put(key, JSON.stringify(active)); }
+  catch {
+    try { if (previous) await env.KV.put(key, JSON.stringify(previous)); else await env.KV.delete(key); }
+    catch { return json({ ok: false, code: "SERVICE_BINDING_ACTIVATION_ROLLBACK_FAILED" }, 503); }
+    return json({ ok: false, code: "SERVICE_BINDING_ACTIVATION_FAILED" }, 503);
+  }
+  return json({ ok: true, binding: { service, provider_account_id: accountId, provider_model: model, fallback_account_ids: fallbackIds } });
+}
+async function providerAccountsEndpoint(request, env, url) {
+  const user = await providerAccountAuthUser(request, env, url);
+  if (!user) return json({ ok: false, code: "AUTH_REQUIRED", msg: "需要有效的登录 Bearer Token" }, 401);
+  if (!env.KV) return json({ ok: false, code: "STORAGE_UNAVAILABLE", msg: "账户存储当前不可用" }, 503);
+  if (request.method === "GET" && url.pathname === "/api/provider-accounts") {
+    try { return json({ ok: true, credential_mode: "user_supplied_api_key", provider_validation: "not_performed", providers: [...PROVIDER_ACCOUNT_PROVIDERS], auth_capabilities: PROVIDER_AUTH_CAPABILITIES, accounts: await providerAccountList(env, user) }); }
+    catch { return json({ ok: false, code: "ACCOUNT_READ_FAILED", msg: "账户列表读取失败，未返回不完整结果" }, 503); }
+  }
+  if (request.method === "POST" && url.pathname === "/api/provider-accounts") {
+    let body;
+    try { body = await request.json(); } catch { return json({ ok: false, code: "INVALID_JSON", msg: "请求内容不是有效 JSON" }, 400); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return json({ ok: false, code: "INVALID_BODY", msg: "请求内容格式不正确" }, 400);
+    if (["user_id", "owner_id", "tenant_id", "account_id", "provider_account_id", "credential_ref"].some(k => Object.prototype.hasOwnProperty.call(body, k))) return json({ ok: false, code: "IDENTITY_FIELDS_FORBIDDEN", msg: "账户归属和引用由服务端生成，不能由请求指定" }, 400);
+    const provider = String(body.provider || "").trim().toLowerCase();
+    if (body.auth_mode === "openai_chatgpt_siwc") return json({ ok: false, code: "AUTH_MODE_REQUIRES_USER_CONTROLLED_RUNTIME", msg: "ChatGPT SIWC 不能存入云端 ProviderAccount 凭据库；必须由用户控制的本地或自托管 Runtime 按官方流程持有令牌" }, 400);
+    if (provider === "google" && body.auth_mode === "google_gemini_cli_oauth") return json({ ok: false, code: "PROVIDER_TERMS_PROHIBIT_THIRD_PARTY_OAUTH", msg: "Google Gemini CLI 的 Google 账号 OAuth 仅用于 Gemini Code Assist；Google 条款禁止第三方工具/服务复用该 OAuth 访问后端服务。请使用官方 Gemini API Key，或独立配置 Vertex AI 授权" }, 403);
+    if (provider === "google" && body.auth_mode === "google_vertex_ai_adc") return json({ ok: false, code: "AUTH_MODE_REQUIRES_USER_CONTROLLED_RUNTIME", msg: "用户 ADC 凭据必须由用户控制的 Local Runtime 持有；尚未实现云端 Vertex AI 授权适配器" }, 400);
+    if (provider === "meta" && body.auth_mode === "meta_model_api") return json({ ok: false, code: "PROVIDER_TERMS_REQUIRE_WRITTEN_AUTHORIZATION", msg: "Meta Model API 条款限制通过模型聚合器/API Gateway/代理提供服务；取得 Meta 明确书面授权前，不接受该账户或 API Key" }, 403);
+    if (body.auth_mode !== undefined && body.auth_mode !== "api_key") return json({ ok: false, code: "AUTH_MODE_NOT_IMPLEMENTED", msg: "该 Provider 的此认证方式尚未实现；请勿将其视为已连接账户" }, 400);
+    const apiKey = typeof body.api_key === "string" ? body.api_key.trim() : "";
+    const displayName = String(body.display_name || provider).trim().slice(0, 80);
+    if (!PROVIDER_ACCOUNT_PROVIDERS.has(provider)) return json({ ok: false, code: "PROVIDER_UNSUPPORTED", msg: "当前尚未开放该 Provider 的账户接入" }, 400);
+    if (apiKey.length < 16 || apiKey.length > 8192) return json({ ok: false, code: "API_KEY_INVALID", msg: "API Key 长度无效" }, 400);
+    const accountId = crypto.randomUUID().replace(/-/g, "").toLowerCase();
+    const context = { user, account_id: accountId, provider };
+    const credentialRef = crypto.randomUUID().replace(/-/g, "").toLowerCase();
+    const now = new Date().toISOString();
+    const expiryMs = body.expires_at == null || body.expires_at === "" ? null : Date.parse(body.expires_at);
+    if (expiryMs !== null && (!Number.isFinite(expiryMs) || expiryMs <= Date.now())) return json({ ok: false, code: "GRANT_EXPIRY_INVALID" }, 400);
+    const expiresAt = expiryMs === null ? null : new Date(expiryMs).toISOString();
+    let sealed;
+    try { sealed = await providerCredentialSeal(env, context, apiKey); }
+    catch { return json({ ok: false, code: "CREDENTIAL_ENCRYPTION_UNAVAILABLE", msg: "凭据加密配置不可用；未保存账户或密钥" }, 503); }
+    let currentAccounts;
+    try { currentAccounts = await providerAccountList(env, user); }
+    catch { return json({ ok: false, code: "ACCOUNT_READ_FAILED", msg: "无法确认当前账户数量；未保存新账户" }, 503); }
+    if (currentAccounts.filter(account => account.status !== "revoked").length >= 50) return json({ ok: false, code: "ACCOUNT_LIMIT_REACHED", msg: "每个用户最多保留 50 个未撤销 ProviderAccount" }, 429);
+    const record = { account_id: accountId, provider, display_name: displayName || provider, auth_mode: "api_key", credential_ref: credentialRef, auth_grant: { kind: "user_supplied_api_key", status: "registered", granted_at: now, expires_at: expiresAt, revoked_at: null }, status: "unverified", verification_status: "not_verified", created_at: now, updated_at: now };
+    try {
+      await env.KV.put(providerCredentialStorageKey(user, accountId), sealed);
+      await env.KV.put(providerAccountPrefix(user) + accountId, JSON.stringify(record));
+    } catch {
+      let cleaned = true;
+      try { await env.KV.delete(providerCredentialStorageKey(user, accountId)); } catch { cleaned = false; }
+      return json({ ok: false, code: cleaned ? "ACCOUNT_PERSIST_FAILED" : "ACCOUNT_PERSIST_FAILED_CREDENTIAL_ORPHANED", msg: cleaned ? "账户保存失败；未确认保存成功" : "账户元数据保存失败且加密凭据清理失败；该孤立密文不可调用，需后续清理" }, 503);
+    }
+    try { await providerAuditAppend(env, user, { event_type: "provider_account.created", account_id: accountId, provider, auth_mode: "api_key", grant_status: "registered" }); }
+    catch {
+      let cleaned = true;
+      try { await env.KV.delete(providerAccountPrefix(user) + accountId); } catch { cleaned = false; }
+      try { await env.KV.delete(providerCredentialStorageKey(user, accountId)); } catch { cleaned = false; }
+      return json({ ok: false, code: cleaned ? "ACCOUNT_AUDIT_PERSIST_FAILED" : "ACCOUNT_AUDIT_ROLLBACK_FAILED" }, 503);
+    }
+    return json({ ok: true, account: providerAccountView(record) }, 201);
+  }
+  const match = /^\/api\/provider-accounts\/([a-f0-9]{32})(?:\/(verify|rotate|chat\/completions))?$/.exec(url.pathname);
+  if (match && request.method === "POST" && match[2] === "rotate") { let body; try { body = await request.json(); } catch { return json({ ok: false, code: "INVALID_JSON" }, 400); } const result = await providerAccountMutationDispatch(env, user, match[1], "rotate", body || {}); return json(result, result.ok ? 200 : (result.status || 502)); }
+  if (match && request.method === "POST" && match[2] === "verify") { let body = {}; try { body = await request.json(); } catch {} const result = await providerAccountMutationDispatch(env, user, match[1], "verify", body || {}); return json(result, result.ok ? 200 : (result.status || 502)); }
+  if (match && request.method === "POST" && match[2] === "chat/completions") {
+    let body; try { body = await request.json(); } catch { return json({ ok: false, code: "INVALID_JSON" }, 400); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return json({ ok: false, code: "INVALID_BODY" }, 400);
+    const clientTaskRef = typeof body.task_id === "string" ? body.task_id.trim().slice(0, 80) : "";
+    const input = {
+      task_id: crypto.randomUUID().replace(/-/g, ""),
+      agent_id: "provider-account-api",
+      correlation_id: crypto.randomUUID().replace(/-/g, ""),
+      agent_run_id: crypto.randomUUID().replace(/-/g, ""),
+      model: body.model,
+      messages: body.messages,
+      max_output_tokens: body.max_output_tokens,
+      timeout_ms: body.timeout_ms,
+      max_cost_usd: body.max_cost_usd,
+      allow_fallback: body.allow_fallback === true,
+      fallback_account_ids: Array.isArray(body.fallback_account_ids) ? body.fallback_account_ids.slice(0, 3) : []
+    };
+    const result = await providerAccountChat(env, user, match[1], input);
+    if (result.ok && clientTaskRef) result.client_task_ref = clientTaskRef;
+    return json(result, result.ok ? 200 : (result.status || 502));
+  }
+  if (request.method === "DELETE" && match && !match[2]) {
+    const result = await providerAccountMutationDispatch(env, user, match[1], "revoke");
+    return json(result, result.ok ? 200 : (result.status || 503));
+  }
+  return json({ ok: false, code: "NOT_FOUND", msg: "账户接口不存在" }, 404);
+}
+
+
+// ===== Unified Provider Model Gateway, AI Team and Audit =====
+// Provider auth is deliberately explicit: only vendor-supported API-key auth is enabled in this slice.
+// OAuth, subscription sessions and CLI tokens stay unsupported until each vendor documents a supported flow.
+const PROVIDER_AUTH_ADAPTERS = Object.freeze({
+  openai: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
+  anthropic: { auth_mode: "api_key", auth_header: "x-api-key", verification_path: "/models?limit=1", protocol: "anthropic" },
+  google: { auth_mode: "api_key", auth_header: "x-goog-api-key", verification_path: "/models", protocol: "google" },
+  openrouter: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
+  groq: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
+  nvidia: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
+  deepseek: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
+  mistral: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
+  xai: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
+  cerebras: { auth_mode: "api_key", auth_header: "Authorization", verification_path: "/models", protocol: "openai" },
+});
+const PROVIDER_AUTH_CAPABILITIES = Object.freeze({
+  openai: {
+    api_key: { status: "implemented", principal: "user-owned OpenAI API project key" },
+    official_account_oauth: { status: "not_available_for_general_api", note: "ChatGPT consumer sign-in is not a general OpenAI API Platform credential; do not treat it as API-key OAuth" },
+    chatgpt_sign_in_with_chatgpt: {
+      identity: { status: "official_documented_not_implemented", scopes: ["openid", "profile", "email"], purpose: "OpenAI account sign-in and local account linking only; identity scopes do not grant API or conversation access" },
+      plan_usage: { status: "official_documented_not_implemented", scopes: ["chatgpt.tokens.use.direct", "resource.invoke", "offline_access"], api: "eligible Responses API requests only", eligibility: "open-source partners and selected private clients; plan eligibility and limits apply", runtime: "user-controlled local runtime or a remote runtime controlled only by that user", token_storage: "persistent access/refresh tokens must remain local and under user control", cloudflare_worker_kv_do: "prohibited", pooling_or_cross_user_use: "prohibited", paid_or_remotely_hosted_app: "OpenAI approval/eligibility must be obtained before offering plan usage" }
+    },
+    workload_identity_federation: { status: "official_documented_not_implemented", principal: "OpenAI API project service account" },
+    codex_workspace_federation: { status: "separate_managed_workspace_beta_not_implemented", principal: "managed ChatGPT workspace user or service account" }
+  },
+  anthropic: {
+    api_key: { status: "implemented", principal: "user-owned Claude Developer API key" },
+    claude_ai_subscription_login: { status: "prohibited_for_third_party_apps", note: "Do not collect or intermediate Claude.ai login credentials or session tokens" },
+    workload_identity_federation: { status: "official_documented_not_implemented", principal: "Anthropic organization service account" },
+    app_attest: { status: "native_ios_macos_only_not_implemented" }
+  },
+  meta: {
+    consumer_meta_ai: { status: "official_consumer_service_no_public_third_party_model_api_auth_verified", account: "existing Meta Account", surfaces: ["meta.ai", "Meta AI app", "Facebook", "Instagram", "Messenger", "WhatsApp"], note: "Meta account sign-in to Meta AI is a consumer product login; it does not establish a documented third-party OAuth grant or authorize access to the user's Meta AI conversations/usage from an external agent" },
+    meta_model_api: { status: "official_api_documented_written_authorization_required_for_aggregator", model: "Muse Spark and designated Meta Models", account: "Meta Account or Managed Account", api_key: "official Meta Model API key", key_sharing: "prohibited_without_prior_written_permission", aggregator_or_gateway: "resale or providing access through a model aggregator/API gateway/proxy is prohibited unless Meta expressly authorizes it in writing", enabled_in_gateway: false, note: "Do not accept Meta Model API keys into the shared ProviderAccount/Gateway until written Meta authorization explicitly covers the aggregator/gateway use" }
+  },
+  google: {
+    api_key: { status: "implemented", principal: "user-owned Gemini Developer API key" },
+    gemini_developer_api_oauth: { status: "not_available_for_general_api", note: "Google Gemini Developer API authentication is documented with API keys; do not infer a third-party user OAuth grant from Gemini CLI Google-account sign-in" },
+    gemini_cli_google_account_login: { status: "prohibited_for_third_party_apps", product: "Gemini Code Assist via Gemini CLI", entitlement: "Google Account including eligible Google AI Pro/Ultra and Code Assist plans", credential_handling: "Gemini CLI local cache only", third_party_agent_access: "prohibited by applicable Gemini CLI terms; no token reuse or intermediation" },
+    vertex_ai_adc: { status: "official_documented_not_implemented", principal: "Google Cloud IAM user ADC or service account", runtime: "user-controlled local runtime for user ADC; service-account/workload identity is a separate cloud principal", billing: "user's Google Cloud project; separate Vertex AI API and billing; not Google AI Pro/Ultra consumer subscription quota" }
+  },
+  cerebras: {
+    api_key: { status: "implemented", principal: "user-owned Cerebras Inference API key", endpoint: "https://api.cerebras.ai/v1", auth: "Bearer", server_side_key_management: "official docs recommend secure server-side key management; credential remains owner-scoped and encrypted", app_integration: "official terms permit API integration within customer applications for end users when a valid API key is used", key_transfer: "prohibited", gateway_surface: { text_chat: "implemented", model_discovery: "implemented", function_calling: "not_exposed_by_current_gateway", streaming: "not_exposed_by_current_gateway", multimodal: "not_exposed_by_current_gateway" }, model_terms: "third-party model-specific terms still apply" }
+  },
+  openrouter: { api_key: { status: "implemented" }, official_account_oauth: { status: "not_verified_disabled" } },
+  groq: { api_key: { status: "implemented" }, official_account_oauth: { status: "not_verified_disabled" } },
+  nvidia: { api_key: { status: "implemented" }, official_account_oauth: { status: "not_verified_disabled" } },
+  deepseek: { api_key: { status: "implemented" }, official_account_oauth: { status: "not_verified_disabled" } },
+  mistral: { api_key: { status: "implemented" }, official_account_oauth: { status: "not_verified_disabled" } },
+  xai: { api_key: { status: "implemented" }, official_account_oauth: { status: "not_verified_disabled" } }
+});
+const PROVIDER_MODEL_ENDPOINTS = {
+  openai:{base:"https://api.openai.com/v1",kind:"openai"}, openrouter:{base:"https://openrouter.ai/api/v1",kind:"openai"},
+  groq:{base:"https://api.groq.com/openai/v1",kind:"openai"}, nvidia:{base:"https://integrate.api.nvidia.com/v1",kind:"openai"},
+  deepseek:{base:"https://api.deepseek.com",kind:"openai"}, mistral:{base:"https://api.mistral.ai/v1",kind:"openai"},
+  xai:{base:"https://api.x.ai/v1",kind:"openai"}, cerebras:{base:"https://api.cerebras.ai/v1",kind:"openai"}, anthropic:{base:"https://api.anthropic.com/v1",kind:"anthropic"},
+  google:{base:"https://generativelanguage.googleapis.com/v1beta",kind:"google"}
+};
+function providerAuditKey(user,id){return "provider-audit:"+encodeURIComponent(String(user))+":"+id;}
+const PROVIDER_POLICY_VERSION="g0-provider-policy/1";
+const PROVIDER_POLICY_MODEL_AGENTS=new Set([
+  "provider-account-api","openai-compatible-api","openai_api_chat","provider-account-probe",
+  "code-assistant","code-project","code-auto-repair","translation","riva-translation-adapter",
+  "model-gateway","scheduled-task","feishu-agent","translation-fallback","translation-summary",
+  "cron-issue-agent","planner","executor","reviewer","agent"
+]);
+function providerPolicyEvaluateModelCall(input={}){
+  const action=String(input.action||""),agent_id=String(input.agent_id||"");
+  const task_id=String(input.task_id||""),correlation_id=String(input.correlation_id||"").toLowerCase(),agent_run_id=String(input.agent_run_id||"").toLowerCase();
+  const project_id=String(input.project_id||"").toLowerCase(),scope=input.resource_scope&&typeof input.resource_scope==="object"?input.resource_scope:null;
+  const requiresScope=agent_id==="code-project"||agent_id==="code-auto-repair";
+  let reason_code="POLICY_ALLOW";
+  if(action!=="provider.model.invoke")reason_code="POLICY_ACTION_UNSUPPORTED";
+  else if(!input.user||input.account_owner_matches!==true)reason_code="POLICY_ACTOR_NOT_AUTHENTICATED";
+  else if(!task_id||!agent_id||!/^[a-f0-9]{32}$/.test(correlation_id)||!/^[a-f0-9]{32}$/.test(agent_run_id))reason_code="POLICY_EXECUTION_CONTEXT_INVALID";
+  else if(!PROVIDER_POLICY_MODEL_AGENTS.has(agent_id)&&!/^file-ai-[a-z0-9_-]{1,48}$/i.test(agent_id))reason_code="POLICY_AGENT_NOT_REGISTERED";
+  else if(!PROVIDER_ACCOUNT_ID_RE.test(String(input.account_id||""))||!input.provider||!input.model)reason_code="POLICY_RESOURCE_INVALID";
+  else if(input.model_verified!==true)reason_code="MODEL_NOT_VERIFIED";
+  else if(requiresScope&&(!project_id||!scope))reason_code="EXECUTION_RESOURCE_SCOPE_REQUIRED";
+  else if(scope&&(!project_id||String(scope.repo||"").toLowerCase()!==project_id||scope.version!==1||!Array.isArray(scope.allowed_paths)||!scope.allowed_paths.length))reason_code="EXECUTION_RESOURCE_SCOPE_INVALID";
+  return{policy_version:PROVIDER_POLICY_VERSION,action,decision:reason_code==="POLICY_ALLOW"?"allow":"deny",reason_code,actor_type:"authenticated_user_agent",resource_type:"provider_model",approval_required:false,approval_ref:null};
+}
+async function providerAuditAppend(env,user,event){
+  if(!env.KV||typeof env.KV.put!=="function")throw new Error("AUDIT_STORE_UNAVAILABLE");
+  const correlation_id=event&&event.correlation_id!=null?String(event.correlation_id).trim().toLowerCase():"";
+  if(correlation_id&&!/^[a-f0-9]{32}$/.test(correlation_id))throw new Error("AUDIT_CORRELATION_ID_INVALID");
+  const event_id=crypto.randomUUID().replace(/-/g,"");
+  const row={...event,schema_version:correlation_id?2:1,event_id,occurred_at:new Date().toISOString(),actor_user_id:user,...(correlation_id?{correlation_id}:{})};
+  await env.KV.put(providerAuditKey(user,event_id),JSON.stringify(row)); return row;
+}
+async function providerOwnedRecord(env,user,id){
+  if(!PROVIDER_ACCOUNT_ID_RE.test(String(id||"")))return null;
+  const raw=await env.KV.get(providerAccountPrefix(user)+id,"json");return typeof raw==="string"?JSON.parse(raw):raw;
+}
+function providerHeaders(provider,key){
+  if(provider==="anthropic")return {"x-api-key":key,"anthropic-version":"2023-06-01","content-type":"application/json"};
+  if(provider==="google")return {"x-goog-api-key":key,"content-type":"application/json"};
+  return {Authorization:"Bearer "+key,"content-type":"application/json"};
+}
+async function providerJson(url,init,timeout=20000){
+  const r=await fetch(url,{...init,signal:AbortSignal.timeout(Math.max(1000,Math.min(30000,timeout)))});
+  const raw=await r.text();let data=null;try{data=raw?JSON.parse(raw):null;}catch{}
+  if(!r.ok)throw Object.assign(new Error("PROVIDER_HTTP_"+r.status),{status:r.status});
+  if(!data||typeof data!=="object")throw new Error("PROVIDER_RESPONSE_INVALID");return data;
+}
+async function providerAccountMutationDispatch(env,user,id,operation,payload={}) {
+  if (!env || !env.PROVIDER_ACCOUNT_MUTATIONS || typeof env.PROVIDER_ACCOUNT_MUTATIONS.idFromName !== "function" || typeof env.PROVIDER_ACCOUNT_MUTATIONS.get !== "function") return {ok:false,status:503,code:"PROVIDER_ACCOUNT_MUTATION_COORDINATOR_UNAVAILABLE"};
+  if (typeof user !== "string" || !user.trim() || user.length>256 || !PROVIDER_ACCOUNT_ID_RE.test(String(id||""))) return {ok:false,status:400,code:"PROVIDER_ACCOUNT_MUTATION_CONTEXT_INVALID"};
+  try {
+    const name="provider-account:"+encodeURIComponent(user)+":"+id;
+    const stub=env.PROVIDER_ACCOUNT_MUTATIONS.get(env.PROVIDER_ACCOUNT_MUTATIONS.idFromName(name));
+    const response=await stub.fetch("https://provider-account-mutations/mutate",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({user,account_id:id,operation,payload})});
+    const result=await response.json().catch(()=>null);
+    if(!result||typeof result!=="object")return{ok:false,status:503,code:"PROVIDER_ACCOUNT_MUTATION_RESPONSE_INVALID"};
+    return {...result,status:result.status||response.status};
+  } catch { return {ok:false,status:503,code:"PROVIDER_ACCOUNT_MUTATION_COORDINATOR_FAILED"}; }
+}
+async function providerAccountMutationExecute(env,user,id,operation,payload={}) {
+  if(operation==="verify")return providerVerifyAccount(env,user,id,payload||{});
+  if(operation==="rotate")return providerCredentialRotate(env,user,id,payload);
+  if(operation==="revoke")return providerAccountRevoke(env,user,id);
+  if(operation==="record_chat_success")return providerAccountRecordChatSuccess(env,user,id,payload);
+  return {ok:false,status:400,code:"PROVIDER_ACCOUNT_MUTATION_UNSUPPORTED"};
+}
+async function providerVerifyAccount(env,user,id){
+  const record=await providerOwnedRecord(env,user,id),cfg=record&&PROVIDER_MODEL_ENDPOINTS[record.provider],adapter=record&&PROVIDER_AUTH_ADAPTERS[record.provider];
+  if(!record||record.status==="revoked"||(record.auth_grant&&record.auth_grant.status==="revoked"))return{ok:false,status:404,code:"ACCOUNT_NOT_FOUND"};
+  if(record.auth_grant && record.auth_grant.expires_at && Date.parse(record.auth_grant.expires_at)<=Date.now())return{ok:false,status:403,code:"ACCOUNT_GRANT_EXPIRED"};
+  if(!cfg||!adapter||record.auth_mode!==adapter.auth_mode)return{ok:false,status:400,code:"PROVIDER_VERIFICATION_UNSUPPORTED"};
+  let key,sealed;try{sealed=await env.KV.get(providerCredentialStorageKey(user,id));if(!sealed)throw Error();key=await providerCredentialOpen(env,{user,account_id:id,provider:record.provider},sealed);}catch{return{ok:false,status:503,code:"CREDENTIAL_UNAVAILABLE"};}
+  try{
+    let models=[];
+    if(cfg.kind==="anthropic"){const x=await providerJson(cfg.base+adapter.verification_path,{headers:providerHeaders(record.provider,key)});models=(x.data||[]).map(v=>v.id).filter(Boolean);}
+    else if(cfg.kind==="google"){const x=await providerJson(cfg.base+adapter.verification_path,{headers:providerHeaders(record.provider,key)});models=(x.models||[]).map(v=>String(v.name||"").replace(/^models\//,"")).filter(Boolean);}
+    else{const x=await providerJson(cfg.base+adapter.verification_path,{headers:providerHeaders(record.provider,key)});models=(x.data||[]).map(v=>v.id).filter(Boolean);}
+    if(!models.length)return{ok:false,status:502,code:"PROVIDER_NO_MODELS"};
+    const now=new Date().toISOString();
+    let latest,currentSealed;try{latest=await providerOwnedRecord(env,user,id);currentSealed=await env.KV.get(providerCredentialStorageKey(user,id));}catch{return{ok:false,status:503,code:"ACCOUNT_STATE_RECHECK_FAILED"};}
+    if(!latest||latest.status==="revoked"||(latest.auth_grant&&latest.auth_grant.status==="revoked"))return{ok:false,status:409,code:"ACCOUNT_REVOKED_DURING_VERIFICATION"};
+    if(latest.updated_at!==record.updated_at||currentSealed!==sealed)return{ok:false,status:409,code:"ACCOUNT_CHANGED_DURING_VERIFICATION"};
+    if(latest.auth_grant&&latest.auth_grant.expires_at&&Date.parse(latest.auth_grant.expires_at)<=Date.now())return{ok:false,status:403,code:"ACCOUNT_GRANT_EXPIRED"};
+    const verified={...latest,status:"verified",verification_status:"verified",verified_at:now,updated_at:now,
+      verified_capabilities:["models:list"],verified_models:models.slice(0,100),auth_grant:{...(record.auth_grant||{}),status:"active",activated_at:now,last_verified_at:now,scope_status:"provider_key_scope_not_introspectable",allowed_operations:["models:list"]}};
+    const probe=await providerAuditAppend(env,user,{event_type:"provider_account.verification_probe_succeeded",account_id:id,provider:record.provider,auth_mode:record.auth_mode,capabilities:verified.verified_capabilities});
+    await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(verified));
+    try{await providerAuditAppend(env,user,{event_type:"provider_account.verified",account_id:id,provider:record.provider,auth_mode:record.auth_mode,grant_status:"active",capabilities:verified.verified_capabilities,probe_event_id:probe.event_id});}
+    catch{await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(record));return{ok:false,status:503,code:"VERIFICATION_AUDIT_PERSIST_FAILED"};}
+    return{ok:true,account:providerAccountView(verified),models:models.slice(0,100)};
+  }catch(e){await providerAuditAppend(env,user,{event_type:"provider_account.verification_failed",account_id:id,provider:record.provider,error_code:String(e.message||"VERIFY_FAILED").slice(0,80)}).catch(()=>{});return{ok:false,status:502,code:String(e.message||"VERIFY_FAILED").slice(0,80)};}
+}
+async function providerAccountRevoke(env,user,id){
+  const metaKey=providerAccountPrefix(user)+id; let record;
+  try { const raw=await env.KV.get(metaKey,"json"); record=typeof raw==="string"?JSON.parse(raw):raw; }
+  catch { return {ok:false,status:503,code:"ACCOUNT_READ_FAILED"}; }
+  if(!record)return {ok:false,status:404,code:"ACCOUNT_NOT_FOUND"};
+  if(record.status!=="revoked"){
+    const now=new Date().toISOString();
+    const revoked={...record,status:"revoked",updated_at:now,auth_grant:{...(record.auth_grant||{}),status:"revoked",revoked_at:now}};
+    try { await env.KV.put(metaKey,JSON.stringify(revoked)); } catch { return {ok:false,status:503,code:"REVOCATION_PERSIST_FAILED"}; }
+    try { await providerAuditAppend(env,user,{event_type:"provider_account.revoked",account_id:id,provider:record.provider,auth_mode:record.auth_mode}); } catch { return {ok:false,status:503,code:"REVOCATION_AUDIT_PERSIST_FAILED"}; }
+    record=revoked;
+  }
+  try { await env.KV.delete(providerCredentialStorageKey(user,id)); } catch { return {ok:false,status:503,code:"CREDENTIAL_DELETE_FAILED"}; }
+  return {ok:true,status:200,revoked:true,account:providerAccountView(record)};
+}
+async function providerAccountRecordChatSuccess(env,user,id,input={}) {
+  const record=await providerOwnedRecord(env,user,id);
+  if(!record||record.status!=="verified"||!record.auth_grant||record.auth_grant.status!=="active")return{ok:false,status:409,code:"ACCOUNT_NOT_ACTIVE_AFTER_CALL"};
+  const task_id=String(input.task_id||"").slice(0,80),agent_id=String(input.agent_id||"").slice(0,80),model=String(input.model||"").slice(0,160);
+  const correlation_id=String(input.correlation_id||"").trim().toLowerCase(),agent_run_id=String(input.agent_run_id||"").trim().toLowerCase();
+  if(!task_id||!agent_id||!model)return{ok:false,status:400,code:"CHAT_CAPABILITY_CONTEXT_INVALID"};
+  if((correlation_id&&!/^[a-f0-9]{32}$/.test(correlation_id))||(agent_run_id&&!/^[a-f0-9]{32}$/.test(agent_run_id)))return{ok:false,status:400,code:"CHAT_EXECUTION_CONTEXT_INVALID"};
+  const capabilityScope=input.resource_scope?await providerExecutionScopeResolve(env,user,task_id,input.project_id,input.resource_scope):{};
+  if(input.resource_scope&&!capabilityScope)return{ok:false,status:403,code:"EXECUTION_RESOURCE_SCOPE_INVALID"};
+  const policyDecisionId=String(input.policy_decision_id||"").trim().toLowerCase(),policyVersion=String(input.policy_version||"");
+  if(!/^[a-f0-9]{32}$/.test(policyDecisionId)||policyVersion!==PROVIDER_POLICY_VERSION||!correlation_id||!agent_run_id)return{ok:false,status:403,code:"POLICY_DECISION_REQUIRED"};
+  let policyDecision;try{const raw=await env.KV.get(providerAuditKey(user,policyDecisionId),"json");policyDecision=typeof raw==="string"?JSON.parse(raw):raw;}catch{return{ok:false,status:503,code:"POLICY_DECISION_READ_FAILED"};}
+  const expectedScope=capabilityScope&&capabilityScope.resource_scope||null;
+  if(!policyDecision||policyDecision.event_id!==policyDecisionId||policyDecision.event_type!=="policy.decision"||policyDecision.decision!=="allow"||policyDecision.action!=="provider.model.invoke"||
+    policyDecision.policy_version!==PROVIDER_POLICY_VERSION||policyDecision.actor_user_id!==user||policyDecision.task_id!==task_id||policyDecision.agent_id!==agent_id||
+    policyDecision.account_id!==id||policyDecision.model!==model||policyDecision.correlation_id!==correlation_id||policyDecision.agent_run_id!==agent_run_id||
+    String(policyDecision.project_id||"")!==String(capabilityScope&&capabilityScope.project_id||"")||
+    JSON.stringify(policyDecision.resource_scope||null)!==JSON.stringify(expectedScope))return{ok:false,status:403,code:"POLICY_DECISION_INVALID"};
+  const decisionAt=Date.parse(policyDecision.occurred_at||"");
+  if(!Number.isFinite(decisionAt)||decisionAt>Date.now()+30000||Date.now()-decisionAt>5*60*1000)return{ok:false,status:403,code:"POLICY_DECISION_EXPIRED"};
+  const capabilities=[...new Set([...(record.verified_capabilities||[]),"chat:completions"])];
+  const allowedOperations=[...new Set([...(record.auth_grant.allowed_operations||[]),"chat:completions"])];
+  const next={...record,verified_capabilities:capabilities,auth_grant:{...record.auth_grant,allowed_operations:allowedOperations},last_chat_verified_at:new Date().toISOString()};
+  let intent;
+  try{intent=await providerAuditAppend(env,user,{event_type:"provider_account.capability_verification_intent",policy_decision_id:policyDecisionId,policy_version:policyVersion,account_id:id,provider:record.provider,capability:"chat:completions",task_id,agent_id,model,...(correlation_id?{correlation_id}:{}),...(agent_run_id?{agent_run_id}:{}),...(capabilityScope||{})});}
+  catch{return{ok:false,status:503,code:"CAPABILITY_AUDIT_UNAVAILABLE"};}
+  try{await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(next));}
+  catch{return{ok:false,status:503,code:"CAPABILITY_PERSIST_FAILED"};}
+  try{await providerAuditAppend(env,user,{event_type:"provider_account.capability_verified",policy_decision_id:policyDecisionId,policy_version:policyVersion,account_id:id,provider:record.provider,capability:"chat:completions",task_id,agent_id,model,intent_event_id:intent.event_id,...(correlation_id?{correlation_id}:{}),...(agent_run_id?{agent_run_id}:{}),...(capabilityScope||{})});}
+  catch{
+    try{await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(record));}
+    catch{return{ok:false,status:503,code:"CAPABILITY_AUDIT_ROLLBACK_FAILED"};}
+    return{ok:false,status:503,code:"CAPABILITY_AUDIT_PERSIST_FAILED"};
+  }
+  return{ok:true,account:providerAccountView(next)};
+}
+async function providerCredentialRotate(env,user,id,input){
+  const record=await providerOwnedRecord(env,user,id);
+  if(!record||record.status==="revoked"||(record.auth_grant&&record.auth_grant.status==="revoked"))return{ok:false,status:404,code:"ACCOUNT_NOT_FOUND"};
+  const key=typeof input.api_key==="string"?input.api_key.trim():"";
+  if(key.length<16||key.length>8192)return{ok:false,status:400,code:"API_KEY_INVALID"};
+  let nextExpiry=record.auth_grant&&record.auth_grant.expires_at||null;
+  if(Object.prototype.hasOwnProperty.call(input,"expires_at")){
+    if(input.expires_at==null||input.expires_at==="")nextExpiry=null;
+    else{const expiryMs=Date.parse(input.expires_at);if(!Number.isFinite(expiryMs)||expiryMs<=Date.now())return{ok:false,status:400,code:"GRANT_EXPIRY_INVALID"};nextExpiry=new Date(expiryMs).toISOString();}
+  }
+  let sealed;try{sealed=await providerCredentialSeal(env,{user,account_id:id,provider:record.provider},key);}catch{return{ok:false,status:503,code:"CREDENTIAL_ENCRYPTION_UNAVAILABLE"};}
+  let old;try{old=await env.KV.get(providerCredentialStorageKey(user,id));}catch{return{ok:false,status:503,code:"CREDENTIAL_READ_FAILED"};}
+  const now=new Date().toISOString(),next={...record,status:"unverified",verification_status:"not_verified",verified_at:null,verified_models:[],updated_at:now,
+    auth_grant:{...(record.auth_grant||{}),status:"registered",expires_at:nextExpiry,rotated_at:now,last_verified_at:null}};
+  let intent;try{intent=await providerAuditAppend(env,user,{event_type:"provider_account.credential_rotation_intent",account_id:id,provider:record.provider,auth_mode:record.auth_mode});}catch{return{ok:false,status:503,code:"ROTATION_AUDIT_UNAVAILABLE"};}
+  try{await env.KV.put(providerCredentialStorageKey(user,id),sealed);await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(next));}
+  catch{try{if(old)await env.KV.put(providerCredentialStorageKey(user,id),old);else await env.KV.delete(providerCredentialStorageKey(user,id));}catch{return{ok:false,status:503,code:"CREDENTIAL_ROTATION_ROLLBACK_FAILED"};}return{ok:false,status:503,code:"CREDENTIAL_ROTATION_FAILED"};}
+  try{await providerAuditAppend(env,user,{event_type:"provider_account.credential_rotated",account_id:id,provider:record.provider,auth_mode:record.auth_mode,intent_event_id:intent.event_id});}
+  catch{try{await env.KV.put(providerCredentialStorageKey(user,id),old);await env.KV.put(providerAccountPrefix(user)+id,JSON.stringify(record));}catch{return{ok:false,status:503,code:"CREDENTIAL_ROTATION_AUDIT_ROLLBACK_FAILED"};}return{ok:false,status:503,code:"CREDENTIAL_ROTATION_AUDIT_FAILED"};}
+  return{ok:true,account:providerAccountView(next),requires_verification:true};
+}
+
+async function providerAccountImageGenerate(env, user, accountId, model, input) {
+  const loaded = await providerCredentialLoad(env, user, accountId);
+  if (!loaded.ok) return { ok: false, status: loaded.status || 403, code: loaded.code || "ACCOUNT_NOT_AUTHORIZED" };
+  if (!providerServiceModelAllowed("image_generation", loaded.account.provider, model) || !loaded.account.verified_models.includes(model)) return { ok: false, status: 403, code: "IMAGE_MODEL_NOT_VERIFIED_OR_UNSUPPORTED" };
+  const prompt = String(input && input.prompt || "").trim();
+  if (!prompt || prompt.length > 4000) return { ok: false, status: 400, code: "IMAGE_PROMPT_INVALID" };
+  const sizes = new Set(["1024x1024", "1536x1024", "1024x1536"]);
+  const size = sizes.has(String(input.size || "")) ? String(input.size) : "1024x1024";
+  let intent;
+  try { intent = await providerAuditAppend(env, user, { event_type: "provider_media.image_generation_intent", account_id: accountId, provider: loaded.account.provider, model, prompt_length: prompt.length, size }); }
+  catch { return { ok: false, status: 503, code: "MEDIA_AUDIT_UNAVAILABLE" }; }
+  try {
+    const result = await providerJson(PROVIDER_MODEL_ENDPOINTS.openai.base + "/images/generations", {
+      method: "POST",
+      headers: providerHeaders(loaded.account.provider, loaded.credential),
+      body: JSON.stringify({ model, prompt, size, n: 1, quality: "auto", output_format: "png", moderation: "auto" })
+    }, 30000);
+    const encoded = result && Array.isArray(result.data) && result.data[0] && result.data[0].b64_json;
+    if (typeof encoded !== "string" || encoded.length < 64 || encoded.length > 24 * 1024 * 1024) return { ok: false, status: 502, code: "IMAGE_RESPONSE_INVALID" };
+    await providerAuditAppend(env, user, { event_type: "provider_media.image_generation_succeeded", account_id: accountId, provider: loaded.account.provider, model, intent_event_id: intent.event_id });
+    return { ok: true, data_url: "data:image/png;base64," + encoded, revised_prompt: String(result.data[0].revised_prompt || "").slice(0, 4000) };
+  } catch (error) {
+    await providerAuditAppend(env, user, { event_type: "provider_media.image_generation_failed", account_id: accountId, provider: loaded.account.provider, model, intent_event_id: intent.event_id, error_code: String(error.message || "IMAGE_GENERATION_FAILED").slice(0, 80) }).catch(() => {});
+    return { ok: false, status: 502, code: String(error.message || "IMAGE_GENERATION_FAILED").slice(0, 80) };
+  }
+}
+async function providerAccountTranscribe(env, user, accountId, model, audio) {
+  const loaded = await providerCredentialLoad(env, user, accountId);
+  if (!loaded.ok) return { ok: false, status: 403, code: loaded.code || "ACCOUNT_NOT_AUTHORIZED" };
+  if (!providerServiceModelAllowed("audio_transcription", loaded.account.provider, model) || !loaded.account.verified_models.includes(model)) return { ok: false, status: 403, code: "TRANSCRIPTION_MODEL_NOT_VERIFIED_OR_UNSUPPORTED" };
+  if (!audio || typeof audio.arrayBuffer !== "function" || !audio.size || audio.size > 20 * 1024 * 1024) return { ok: false, status: audio && audio.size > 20 * 1024 * 1024 ? 413 : 400, code: "AUDIO_INVALID" };
+  const mime = String(audio.type || "").split(";")[0].trim().toLowerCase();
+  const extensions = { "audio/webm": "webm", "audio/wav": "wav", "audio/x-wav": "wav", "audio/mpeg": "mp3", "audio/mp3": "mp3", "audio/mp4": "m4a", "audio/m4a": "m4a", "audio/x-m4a": "m4a", "audio/ogg": "ogg", "audio/flac": "flac", "audio/x-flac": "flac", "audio/mpga": "mpga" };
+  const ext = extensions[mime];
+  if (!ext) return { ok: false, status: 415, code: "AUDIO_FORMAT_UNSUPPORTED" };
+  const endpoint = loaded.account.provider === "groq"
+    ? "https://api.groq.com/openai/v1/audio/transcriptions"
+    : "https://api.openai.com/v1/audio/transcriptions";
+  let intent;
+  try { intent = await providerAuditAppend(env, user, { event_type: "provider_media.transcription_intent", account_id: accountId, provider: loaded.account.provider, model, audio_bytes: audio.size }); }
+  catch { return { ok: false, status: 503, code: "MEDIA_AUDIT_UNAVAILABLE" }; }
+  try {
+    const form = new FormData();
+    form.append("file", audio, "voice." + ext);
+    form.append("model", model);
+    const response = await fetch(endpoint, { method: "POST", headers: { Authorization: "Bearer " + loaded.credential }, body: form, signal: AbortSignal.timeout(60000) });
+    const raw = await response.text();
+    let data = null; try { data = raw ? JSON.parse(raw) : null; } catch {}
+    if (!response.ok) throw new Error("PROVIDER_HTTP_" + response.status);
+    const text = String(data && data.text || "").trim();
+    if (!text || text.length > 50000) throw new Error("TRANSCRIPTION_RESPONSE_INVALID");
+    await providerAuditAppend(env, user, { event_type: "provider_media.transcription_succeeded", account_id: accountId, provider: loaded.account.provider, model, intent_event_id: intent.event_id, transcript_length: text.length });
+    return { ok: true, text };
+  } catch (error) {
+    await providerAuditAppend(env, user, { event_type: "provider_media.transcription_failed", account_id: accountId, provider: loaded.account.provider, model, intent_event_id: intent.event_id, error_code: String(error.message || "TRANSCRIPTION_FAILED").slice(0, 80) }).catch(() => {});
+    return { ok: false, status: 502, code: String(error.message || "TRANSCRIPTION_FAILED").slice(0, 80) };
+  }
+}
+
+function providerNormalizeMessages(messages){
+  if(!Array.isArray(messages)||!messages.length||messages.length>40)throw Error("MESSAGES_INVALID");
+  let size=0;const out=messages.map(m=>{if(!m||!["system","user","assistant"].includes(m.role)||typeof m.content!=="string")throw Error("MESSAGES_INVALID");size+=m.content.length;return{role:m.role,content:m.content.slice(0,12000)};});
+  if(size>40000)throw Error("MESSAGES_TOO_LARGE");return out;
+}
+function providerPrice(env,model){
+  let all={};try{all=JSON.parse(String(env.PROVIDER_MODEL_PRICING_JSON||"{}"));}catch{throw Error("PRICING_CONFIG_INVALID");}
+  const p=all[model];if(!p||!Number.isFinite(Number(p.input_per_million))||!Number.isFinite(Number(p.output_per_million)))return null;
+  return{input:Number(p.input_per_million),output:Number(p.output_per_million)};
+}
+function providerCost(env,model,usage){
+  const p=providerPrice(env,model);if(!p)return{cost_usd:null,pricing_status:"not_configured"};
+  const a=Number(usage.prompt_tokens??usage.input_tokens??0),b=Number(usage.completion_tokens??usage.output_tokens??0);
+  return{cost_usd:Number(((a*p.input+b*p.output)/1e6).toFixed(8)),pricing_status:"configured"};
+}
+async function providerAccountPrompt(env,user,id,model,messages,taskId,agentId,fallbackIds,executionContext={}){
+  if(!user||!id||!model)return "";
+  const result=await providerAccountChat(env,user,id,{task_id:taskId||("chat-"+crypto.randomUUID().replace(/-/g,"")),correlation_id:executionContext.correlationId||crypto.randomUUID().replace(/-/g,""),agent_run_id:executionContext.agentRunId||crypto.randomUUID().replace(/-/g,""),agent_id:agentId||"agent",model,messages,max_output_tokens:1400,allow_fallback:Array.isArray(fallbackIds)&&fallbackIds.length>0,fallback_account_ids:fallbackIds||[]});
+  return result.ok?result.text:"";
+}
+async function providerAccountChat(env,user,id,input){
+  const loaded=await providerCredentialLoad(env,user,id);if(!loaded.ok)return{ok:false,status:403,code:loaded.code};
+  const cfg=PROVIDER_MODEL_ENDPOINTS[loaded.account.provider];if(!cfg)return{ok:false,status:400,code:"PROVIDER_UNSUPPORTED"};
+  const model=String(input.model||"").trim().slice(0,160),task_id=String(input.task_id||"").trim().slice(0,80),agent_id=String(input.agent_id||"").trim().slice(0,80);
+  if(!model||!task_id||!agent_id)return{ok:false,status:400,code:"MODEL_TASK_AGENT_REQUIRED"};
+  const correlation_id=input.correlation_id==null?crypto.randomUUID().replace(/-/g,""):String(input.correlation_id).trim().toLowerCase();
+  const agent_run_id=input.agent_run_id==null?crypto.randomUUID().replace(/-/g,""):String(input.agent_run_id).trim().toLowerCase();
+  if(!/^[a-f0-9]{32}$/.test(correlation_id)||!/^[a-f0-9]{32}$/.test(agent_run_id))return{ok:false,status:400,code:"MODEL_EXECUTION_CONTEXT_INVALID"};
+  const hasScopeClaim=input.project_id!=null||input.resource_scope!=null;
+  const executionScopeFields=hasScopeClaim?await providerExecutionScopeResolve(env,user,task_id,input.project_id,input.resource_scope):{};
+  if(hasScopeClaim&&!executionScopeFields)return{ok:false,status:403,code:"EXECUTION_RESOURCE_SCOPE_INVALID"};
+  const modelVerified=Array.isArray(loaded.account.verified_models)&&loaded.account.verified_models.includes(model);
+  if(!modelVerified)return{ok:false,status:403,code:"MODEL_NOT_VERIFIED"};
+  const policy=providerPolicyEvaluateModelCall({action:"provider.model.invoke",user,task_id,agent_id,correlation_id,agent_run_id,account_id:id,account_owner_matches:loaded.account.account_id===id,provider:loaded.account.provider,model,model_verified:modelVerified,project_id:executionScopeFields&&executionScopeFields.project_id,resource_scope:executionScopeFields&&executionScopeFields.resource_scope});
+  let policyEvent;try{policyEvent=await providerAuditAppend(env,user,{event_type:"policy.decision",...policy,task_id,agent_id,correlation_id,agent_run_id,account_id:id,provider:loaded.account.provider,model,...executionScopeFields});}catch{return{ok:false,status:503,code:"MODEL_POLICY_AUDIT_UNAVAILABLE"};}
+  if(policy.decision!=="allow")return{ok:false,status:403,code:policy.reason_code,policy_decision_id:policyEvent.event_id,policy_version:policy.policy_version};
+  const policyFields={policy_decision_id:policyEvent.event_id,policy_version:policy.policy_version,policy_action:policy.action};
+  let messages;try{messages=providerNormalizeMessages(input.messages);}catch(e){return{ok:false,status:400,code:e.message};}
+  const maxTokens=Math.max(1,Math.min(4096,Number(input.max_output_tokens)||1024));
+  let price;try{price=providerPrice(env,model);}catch(e){return{ok:false,status:503,code:e.message};}
+  let intent;try{intent=await providerAuditAppend(env,user,{event_type:"model_call.intent",task_id,agent_id,correlation_id,agent_run_id,...policyFields,...executionScopeFields,account_id:id,provider:loaded.account.provider,model,max_output_tokens:maxTokens});}catch{return{ok:false,status:503,code:"MODEL_AUDIT_UNAVAILABLE"};}
+  if(input.max_cost_usd!=null){
+    const cap=Number(input.max_cost_usd);if(!Number.isFinite(cap)||cap<=0||!price)return{ok:false,status:400,code:"COST_GUARD_UNAVAILABLE",audit_event_id:intent.event_id};
+    const estimate=(Math.ceil(messages.reduce((n,m)=>n+m.content.length,0)/3)*price.input+maxTokens*price.output)/1e6;
+    if(estimate>cap){await providerAuditAppend(env,user,{event_type:"model_call.budget_rejected",task_id,agent_id,correlation_id,agent_run_id,...policyFields,...executionScopeFields,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,estimated_cost_usd:Number(estimate.toFixed(8)),max_cost_usd:cap});return{ok:false,status:429,code:"COST_BUDGET_EXCEEDED",audit_event_id:intent.event_id};}
+  }
+  try{
+    let url,body,headers=providerHeaders(loaded.account.provider,loaded.credential);
+    if(cfg.kind==="anthropic"){url=cfg.base+"/messages";body={model,max_tokens:maxTokens,system:messages.filter(m=>m.role==="system").map(m=>m.content).join("\n"),messages:messages.filter(m=>m.role!=="system")};}
+    else if(cfg.kind==="google"){url=cfg.base+"/models/"+encodeURIComponent(model)+":generateContent";body={contents:messages.filter(m=>m.role!=="system").map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{maxOutputTokens:maxTokens}};}
+    else if(loaded.account.provider==="cerebras"){url=cfg.base+"/chat/completions";body={model,messages,max_completion_tokens:maxTokens};}
+    else{url=cfg.base+"/chat/completions";body={model,messages,max_tokens:maxTokens};}
+    await providerAuditAppend(env,user,{event_type:"model_call.dispatched",task_id,agent_id,correlation_id,agent_run_id,...policyFields,...executionScopeFields,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id});
+    const result=await providerJson(url,{method:"POST",headers,body:JSON.stringify(body)},Number(input.timeout_ms)||20000);
+    let text="",usage=result.usage||(cfg.kind==="google"?{prompt_tokens:result.usageMetadata?.promptTokenCount||0,completion_tokens:result.usageMetadata?.candidatesTokenCount||0}:{});
+    if(cfg.kind==="anthropic")text=(result.content||[]).filter(x=>x.type==="text").map(x=>x.text).join("\n");
+    else if(cfg.kind==="google")text=result.candidates?.[0]?.content?.parts?.map(x=>x.text||"").join("\n")||"";
+    else text=result.choices?.[0]?.message?.content||"";
+    if(!text.trim())throw Error("PROVIDER_EMPTY_RESPONSE");
+    const capabilityUpdate=await providerAccountMutationDispatch(env,user,id,"record_chat_success",{task_id,agent_id,model,correlation_id,agent_run_id,...policyFields,...executionScopeFields});
+    if(!capabilityUpdate.ok){const failure=new Error(capabilityUpdate.code||"ACCOUNT_NOT_ACTIVE_AFTER_CALL");failure.lifecycleStatus=capabilityUpdate.status||409;throw failure;}
+    const costs=providerCost(env,model,usage),done=await providerAuditAppend(env,user,{event_type:"model_call.completed",task_id,agent_id,correlation_id,agent_run_id,...policyFields,...executionScopeFields,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,usage,...costs});
+    return{ok:true,task_id,agent_id,text:text.slice(0,50000),provider:loaded.account.provider,model,usage,...costs,correlation_id,agent_run_id,audit_event_id:done.event_id};
+  }catch(e){await providerAuditAppend(env,user,{event_type:"model_call.failed",task_id,agent_id,correlation_id,agent_run_id,...policyFields,...executionScopeFields,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,error_code:String(e.message||"MODEL_CALL_FAILED").slice(0,80)}).catch(()=>{});const fallbackIds=Array.isArray(input.fallback_account_ids)?input.fallback_account_ids.slice(0,3):[];
+    if(input.allow_fallback===true){for(const fallbackId of fallbackIds){if(!PROVIDER_ACCOUNT_ID_RE.test(String(fallbackId))||fallbackId===id)continue;const fallback=await providerAccountChat(env,user,String(fallbackId),{...input,allow_fallback:false,fallback_account_ids:[]});if(fallback.ok){await providerAuditAppend(env,user,{event_type:"model_call.fallback",task_id,agent_id,correlation_id,agent_run_id,...policyFields,...executionScopeFields,from_account_id:id,to_account_id:String(fallbackId),provider:fallback.provider,model:fallback.model});return{...fallback,fallback_from_account_id:id};}}}
+    return{ok:false,status:e.lifecycleStatus||502,code:String(e.message||"MODEL_CALL_FAILED").slice(0,80),correlation_id,agent_run_id};}
+}
+async function providerExecutionScopeResolve(env,user,taskId,projectId,scope){
+  if(!scope||typeof scope!=="object"||Array.isArray(scope))return null;
+  const allowedKeys=new Set(["version","repo","ref","base_ref","allowed_paths"]);
+  if(Object.keys(scope).some(key=>!allowedKeys.has(key))||(scope.version!=null&&Number(scope.version)!==1))return null;
+  const repo=String(scope.repo||"").trim(),project=String(projectId||"").trim(),ref=codeVerifyRef(scope.ref||scope.base_ref||"");
+  const raw=Array.isArray(scope.allowed_paths)?scope.allowed_paths:[];
+  if(!repo||repo.toLowerCase()!==project.toLowerCase()||!codeRepoOk(env,repo)||!ref||!raw.length||raw.length>100)return null;
+  const allowed_paths=[...new Set(raw.map(path=>String(path||"").trim()))].sort();
+  if(allowed_paths.length!==raw.length||allowed_paths.some(path=>!codePathOk(path)||codePathProtected(path)))return null;
+  const task=await codeTaskLoad(env,user,repo,taskId).catch(()=>null);
+  const manifest=task&&codeTaskManifestNormalize(task.task_manifest);
+  if(!task||String(task.owner_user||"")!==String(user||"")||String(task.repo||"").toLowerCase()!==repo.toLowerCase()||
+    !manifest||manifest.base_ref!==ref||JSON.stringify(manifest.allowed_paths)!==JSON.stringify(allowed_paths))return null;
+  return{project_id:repo.toLowerCase(),resource_scope:{version:1,repo:repo.toLowerCase(),ref,allowed_paths}};
+}
+async function providerAuditList(env,user,limit=100){
+  if(!env.KV||typeof env.KV.list!=="function")throw Error("AUDIT_STORE_UNAVAILABLE");
+  const prefix="provider-audit:"+encodeURIComponent(String(user))+":",page=await env.KV.list({prefix,limit:Math.max(1,Math.min(200,limit))}),rows=[];
+  for(const key of page.keys||[]){const raw=await env.KV.get(key.name,"json");if(raw)rows.push(typeof raw==="string"?JSON.parse(raw):raw);}
+  return rows.sort((a,b)=>String(b.occurred_at).localeCompare(String(a.occurred_at)));
+}
+async function aiTeamRun(env,user,input){
+  const task=String(input.task||"").trim().slice(0,10000),acceptance=String(input.acceptance||"").trim().slice(0,3000),roles=input.roles;
+  if(!task||!acceptance||!roles||!roles.planner||!roles.executor||!roles.reviewer)return{ok:false,status:400,code:"TEAM_INPUT_INVALID"};
+  const names=["planner","executor","reviewer"],ids=names.map(n=>String(roles[n].account_id||""));
+  if(ids.some(id=>!PROVIDER_ACCOUNT_ID_RE.test(id))||new Set(ids).size!==3)return{ok:false,status:400,code:"TEAM_ACCOUNTS_INVALID"};
+  const records=[];for(const id of ids){const r=await providerOwnedRecord(env,user,id);if(!r||r.status!=="verified"||!r.auth_grant||r.auth_grant.status!=="active")return{ok:false,status:403,code:"TEAM_ACCOUNT_NOT_AUTHORIZED"};records.push(r);}
+  if(new Set(records.map(r=>r.provider)).size!==3)return{ok:false,status:400,code:"TEAM_REQUIRES_THREE_PROVIDERS"};
+  const task_id=crypto.randomUUID().replace(/-/g,""),correlation_id=crypto.randomUUID().replace(/-/g,"");
+  const agent_run_ids=Object.fromEntries(names.map(name=>[name,crypto.randomUUID().replace(/-/g,"")]));
+  const start=await providerAuditAppend(env,user,{event_type:"ai_team.task.started",task_id,correlation_id,acceptance,roles:Object.fromEntries(names.map((n,i)=>[n,{account_id:ids[i],provider:records[i].provider,agent_run_id:agent_run_ids[n]}]))});
+  const call=async(role,prompt)=>providerAccountChat(env,user,ids[names.indexOf(role)],{task_id,correlation_id,agent_run_id:agent_run_ids[role],agent_id:role,model:roles[role].model,max_output_tokens:1200,timeout_ms:8000,messages:[{role:"system",content:"You are the "+role+" in a bounded three-provider AI team. Follow only the task and acceptance criteria. Do not claim external tool execution."},{role:"user",content:prompt}]});
+  const plan=await call("planner","Task:\n"+task+"\nAcceptance:\n"+acceptance+"\nProduce a numbered plan and risks.");
+  if(!plan.ok){await providerAuditAppend(env,user,{event_type:"ai_team.task.stopped",task_id,correlation_id,stage:"planner",error_code:plan.code});return{ok:false,status:502,task_id,code:"TEAM_PLANNER_FAILED"};}
+  await providerAuditAppend(env,user,{event_type:"ai_team.handoff",task_id,correlation_id,from_agent:"planner",to_agent:"executor",from_agent_run_id:agent_run_ids.planner,to_agent_run_id:agent_run_ids.executor,from_account_id:ids[0],to_account_id:ids[1],payload_chars:plan.text.length});
+  const execution=await call("executor","Task:\n"+task+"\nAcceptance:\n"+acceptance+"\nPlanner handoff:\n"+plan.text.slice(0,8000)+"\nProduce the deliverable. No external actions.");
+  if(!execution.ok){await providerAuditAppend(env,user,{event_type:"ai_team.task.stopped",task_id,correlation_id,stage:"executor",error_code:execution.code});return{ok:false,status:502,task_id,code:"TEAM_EXECUTOR_FAILED",plan:plan.text};}
+  await providerAuditAppend(env,user,{event_type:"ai_team.handoff",task_id,correlation_id,from_agent:"executor",to_agent:"reviewer",from_agent_run_id:agent_run_ids.executor,to_agent_run_id:agent_run_ids.reviewer,from_account_id:ids[1],to_account_id:ids[2],payload_chars:execution.text.length});
+  const review=await call("reviewer","Task:\n"+task+"\nAcceptance:\n"+acceptance+"\nPlan:\n"+plan.text.slice(0,4000)+"\nExecutor handoff:\n"+execution.text.slice(0,10000)+"\nReturn PASS or NEEDS_REVISION with reasons.");
+  if(!review.ok){await providerAuditAppend(env,user,{event_type:"ai_team.task.stopped",task_id,correlation_id,stage:"reviewer",error_code:review.code});return{ok:false,status:502,task_id,code:"TEAM_REVIEWER_FAILED",plan:plan.text,execution:execution.text};}
+  const done=await providerAuditAppend(env,user,{event_type:"ai_team.task.completed",task_id,correlation_id,started_event_id:start.event_id,reviewer_verdict:review.text.slice(0,1500),account_ids:ids,agent_run_ids});
+  return{ok:true,task_id,correlation_id,agent_run_ids,state:"reviewed",planner:{provider:plan.provider,model:plan.model,handoff:plan.text},executor:{provider:execution.provider,model:execution.model,handoff:execution.text},reviewer:{provider:review.provider,model:review.model,verdict:review.text},audit_event_id:done.event_id};
+}
+
 function keepMultimodal(msgs) {
   return msgs.map((m) => {
     if (typeof m.content === "string") return { role: m.role, content: m.content };
@@ -10586,6 +11284,8 @@ async function handle(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
     if (request.method === "OPTIONS") return new Response("", { headers: CORS });
+    if (path.startsWith("/api/provider-account-bindings/")) return await providerServiceBindingEndpoint(request, env, url);
+    if (path === "/api/provider-accounts" || /^\\/api\\/provider-accounts\\/[a-f0-9]{32}(?:\\/(?:verify|rotate|chat\\/completions))?$/.test(path)) return await providerAccountsEndpoint(request, env, url);
     if (path === "/api/feishu/bind/start" && request.method === "POST") return await feishuBindStart(request, env, url);
     if (path === "/api/feishu/bind" && request.method === "GET") return await feishuBindStatus(request, env, url);
     if (path === "/api/feishu/bind" && request.method === "DELETE") return await feishuBindRemove(request, env, url);
@@ -12672,4 +13372,17 @@ export class CodeRunnerDO {
   }
 }
 
+export class ProviderAccountMutationDO {
+  constructor(state,env){this.state=state;this.env=env||{};this.tail=Promise.resolve();}
+  async fetch(request){
+    if(request.method!=="POST"||new URL(request.url).pathname!=="/mutate") return new Response(JSON.stringify({ok:false,status:404,code:"MUTATION_ROUTE_NOT_FOUND"}),{status:404,headers:{"content-type":"application/json"}});
+    let body;try{body=await request.json();}catch{body=null;}
+    if(!body||typeof body!=="object"||Array.isArray(body)||typeof body.user!=="string"||!body.user.trim()||body.user.length>256||!PROVIDER_ACCOUNT_ID_RE.test(String(body.account_id||""))||!["verify","rotate","revoke","record_chat_success"].includes(body.operation)||(["rotate","record_chat_success"].includes(body.operation)&&(!body.payload||typeof body.payload!=="object"||Array.isArray(body.payload)))) return new Response(JSON.stringify({ok:false,status:400,code:"MUTATION_INPUT_INVALID"}),{status:400,headers:{"content-type":"application/json"}});
+    const run=this.tail.then(()=>providerAccountMutationExecute(this.env,body.user,body.account_id,body.operation,body.payload||{}));
+    this.tail=run.then(()=>undefined,()=>undefined);
+    let result;try{result=await run;}catch{result={ok:false,status:503,code:"PROVIDER_ACCOUNT_MUTATION_FAILED"};}
+    const status=result.status||(result.ok?200:502);
+    return new Response(JSON.stringify(result),{status,headers:{"content-type":"application/json"}});
+  }
+}
 export default WORKER_DEFAULT;
