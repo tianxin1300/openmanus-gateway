@@ -64,7 +64,7 @@ Authority: GLOBAL-PRODUCT-ARCHITECTURE.md owns user-confirmed product decisions 
 
 ## 4. 模块协作关系
 
-用户目标与验收标准 → Team Orchestrator 规划与分工 → AgentOS 提供认知能力 → Model/Runtime Gateway 提供执行端 → Tool Hub 提供受控工具 → Workflow Engine 管理任务生命周期 → Workbench 承载代码/项目类真实工作 → 独立验证与交付。
+用户目标与验收标准 → Total Agent orchestration 规划与分工 → 各 Agent 的 AgentOS 认知内核提供能力 → Model/Runtime Gateway 提供执行端 → Tool Hub 提供受控工具 → Workflow Engine 管理任务生命周期 → Workbench 承载代码/项目类真实工作 → 独立验证与交付。
 
 Trust & Governance 与 Knowledge & Observability 横切所有环节。任何模块都不得绕过权限策略、审计、停止条件和独立验收。
 
