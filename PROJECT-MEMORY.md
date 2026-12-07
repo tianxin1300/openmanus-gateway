@@ -1084,3 +1084,8 @@ Verified test-log examples from the exact test run:
 - No deployment, merge or production operation occurred. PR #399 remains Draft/unmerged.
 - This change does not consolidate fixed-provider/model/Feishu/map/DO service calls into the same egress adapter; it covers the existing arbitrary URL reader and search-source reader call paths. It also does not implement tenant credential storage or the full tenant-scoped KV/DO/R2 data-access layer; those belong to the wider Trust/Governance and tenant resource-boundary work.
 - Workbench hard-constraint item 3 remains OPEN overall. This record closes only the egress execution-layer sub-scope once its code/test evidence is accepted; it does not waive other item-3 proof gates.
+
+
+## 2026-12-07 — Provider identity / task Manifest audit checkpoint
+
+The active Workbench item-3 follow-up is tracked in `docs/TOOL-POLICY-TASK-SCOPE-FOLLOWUP.md` and the latest handoff. Exact candidate SHA `2206fd6b3db1174925ed79a52f43fd454df8375d`, Run `47840275264`: L1 987/1015 PASS with 28 failures; L2 109/110 PASS with one failure; L3/L4 skipped. PACC-G0-065, P2-OVERVIEW-008/009/010 and TSP-050 pass; item 3 remains OPEN / NOT ACCEPTED. PR #399 remains Draft and its broad historical branch must not be merged wholesale.
