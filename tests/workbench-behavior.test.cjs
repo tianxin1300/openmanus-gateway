@@ -428,7 +428,7 @@ function mergeHarness(options = {}) {
   const taskRecord = suppliedTaskRecord === null ? null : defaultTaskRecord;
   const kv = makeKV({ [branchKey]: record });
   const compareQueue = (options.compares || [[{ filename: "src/app.js" }]]).slice();
-  const calls = { gh: [], rejects: [], merges: [], deletes: [], history: [] };
+  const calls = { gh: [], rejects: [], merges: [], deletes: [], history: [], taskRecords: [] };
   const mergeImpl = loadFunction("codeWorkbenchBranchMergeUnlocked", {
     codeRepoOk: () => true,
     codePushGuard: (_env, _user, _repo, filePath) => options.guard && options.guard(filePath) || "",
@@ -457,6 +457,12 @@ function mergeHarness(options = {}) {
     },
     codeHistoryLoad: async () => [],
     codeHistorySave: async (_env, _user, rows) => { calls.history.push(rows); },
+    codeTaskRecord: async (_env, _user, _repo, id, patch) => {
+      calls.taskRecords.push({ id, patch });
+      if (options.taskRecordResult === null) return null;
+      if (typeof options.taskRecordResult === "function") return options.taskRecordResult(calls.taskRecords.length, id, patch);
+      return { ...(taskRecord || {}), task_id: id, ...patch };
+    },
     codeDeleteBranch: async (...args) => {
       calls.deletes.push(args);
       return options.deleteResult || { ok: true };
@@ -969,4 +975,37 @@ test("WB-PREVIEW-04: malformed preview hosts are rejected even when the workflow
   assert.equal(record.preview_status, "failed");
   assert.equal(record.preview_url, "");
   assert.match(record.preview_error, /地址不合法/);
+});
+
+
+test("WB-MERGE-09: task commit-state persistence failure after GitHub merge keeps a retryable recovery record", async () => {
+  const h = mergeHarness({ taskRecordResult: null });
+  const result = await h.merge({ KV: h.kv }, user, { repo, branch });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 503);
+  assert.equal(result.merged, true);
+  assert.equal(result.history_saved, true);
+  assert.equal(result.branch_deleted, true);
+  assert.equal(result.task_state_saved, false);
+  assert.equal(h.calls.merges.length, 1, 'the GitHub merge already happened exactly once');
+  assert.equal(h.calls.deletes.length, 1, 'the temporary GitHub branch was deleted');
+  const retained = await h.kv.get(branchKey, "json");
+  assert.equal(retained.status, "merged_task_record_failed");
+  assert.equal(retained.commit_sha, mergeSha);
+  assert.equal(h.kv.values.has(branchKey), true, 'the local recovery record must remain until task state is reconciled');
+});
+
+test("WB-MERGE-10: retrying merged task-state persistence does not merge a second time", async () => {
+  const h = mergeHarness({ record: {
+    task_id: "task-12345678", branch, baseBranch: "main", baseCommit: baseSha, project: "project",
+    status: "merged_task_record_failed", commit_sha: mergeSha
+  } });
+  const result = await h.merge({ KV: h.kv }, user, { repo, branch });
+  assert.equal(result.ok, true);
+  assert.equal(result.cleanup_retry, true);
+  assert.equal(result.task_state_saved, true);
+  assert.equal(h.calls.merges.length, 0, 'recovery must never repeat the already completed GitHub merge');
+  assert.equal(h.calls.gh.length, 0, 'recovery uses persisted merge evidence and must not re-read or re-merge GitHub');
+  assert.equal(h.calls.taskRecords.length, 1);
+  assert.equal(h.kv.values.has(branchKey), false, 'recovery record is removed only after task state is saved');
 });
