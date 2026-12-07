@@ -487,6 +487,15 @@ const codeVerifyRef = (ref) => {
   return value;
 };
 const codeVerifyKey = (user) => "code:verify:" + String(user || "").slice(0, 160);
+const codeRepoAclKey = async (user, repo) => {
+  const principal = String(user || "").trim();
+  const scope = String(repo || "").trim().toLowerCase();
+  if (!principal || principal.length > 160 || /[\\u0000-\\u001f\\u007f]/.test(principal) ||
+      !/^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$/.test(scope)) {
+    throw new Error("invalid repository ACL key scope");
+  }
+  return "code:repo-acl:" + encodeURIComponent(principal) + ":" + encodeURIComponent(scope);
+};
 async function codeRepoReadAccess(env, user, repo) {
   const scope = String(repo || "").trim().toLowerCase(), principal = String(user || "").trim();
   if (!principal || !codeRepoOk(env, scope)) return { ok: false, status: 403, reason: "repository_not_allowlisted" };
