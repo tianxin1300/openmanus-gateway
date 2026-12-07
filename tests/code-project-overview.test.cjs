@@ -140,6 +140,7 @@ function loadProjectTask(stubs) {
 
 function projectTaskHarness(overrides = {}) {
   const calls = [];
+  const taskRecords = new Map();
   const overviewContent = '# PROJECT_CONTEXT.md\n\nUNIQUE_PROJECT_OVERVIEW_FOR_MODEL\n\n## 完整文件结构\n- src/main.js\n';
   const env = {
     CODE_CLAIMS: {},
@@ -157,7 +158,15 @@ function projectTaskHarness(overrides = {}) {
     codeTaskRecord: async (...args) => {
       calls.push(['task.record', ...args]);
       const patch = args[4] || {};
-      return { ok: true, owner_user: args[1], repo: args[2], task_id: args[3], task_manifest: patch.task_manifest || undefined };
+      const record = { ok: true, owner_user: args[1], repo: args[2], task_id: args[3], task_manifest: patch.task_manifest || undefined };
+      taskRecords.set(args[3], record);
+      return record;
+    },
+    codeTaskLoad: async (_env, user, repo, taskId) => {
+      calls.push(['task.load', user, repo, taskId]);
+      if (overrides.taskLoad !== undefined) return overrides.taskLoad;
+      const record = taskRecords.get(taskId);
+      return record && record.owner_user === user && record.repo === repo ? record : null;
     },
     codePendingLoad: async () => null,
     codePendingActive: () => false,
