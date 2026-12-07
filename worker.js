@@ -14112,6 +14112,36 @@ async function handle(request, env, ctx) {
 
     // ---- 对话（SSE 流式）----
     if (path === "/v1/chat/completions" && request.method === "POST") {
+      const cronAuthHeader = request.headers.get("Authorization") || "";
+      if (/^Bearer\\s+omcron_/.test(cronAuthHeader)) {
+        const rawCron = await request.text();
+        if (rawCron.length > 400000) return json({ error: "REQUEST_TOO_LARGE" }, 413);
+        let cronBody = {}; try { cronBody = JSON.parse(rawCron); } catch { return json({ error: "INVALID_JSON" }, 400); }
+        const routeAuth = await providerAccountRouteContext(request, env, url, cronBody);
+        if (!routeAuth.ok) return json({ error: routeAuth.code || "PROVIDER_ACCOUNT_REQUIRED" }, routeAuth.status || 403);
+        if ((Array.isArray(cronBody.tools) && cronBody.tools.length && cronBody.tool_choice !== "none") || cronBody.code_mode === true || cronBody.code_mode === "true") return json({ error: "CRON_TOOL_CALLS_NOT_SUPPORTED" }, 409);
+        const model = String(routeAuth.providerModel || "").trim();
+        if (!model) return json({ error: "PROVIDER_MODEL_REQUIRED" }, 400);
+        const taskId = String(cronBody.task_id || "").trim();
+        const accountCall = await providerAccountChat(env, routeAuth.user, routeAuth.accountId, {
+          task_id: taskId, correlation_id: crypto.randomUUID().replace(/-/g, ""), agent_run_id: crypto.randomUUID().replace(/-/g, ""),
+          agent_id: "cron-issue-agent", model,
+          messages: Array.isArray(cronBody.messages) ? cronBody.messages : [{ role: "user", content: String(cronBody.message || cronBody.prompt || "") }],
+          max_output_tokens: cronBody.max_tokens,
+          timeout_ms: Math.max(1000, Math.min(60000, Number(cronBody.code_budget_ms) || Number(cronBody.timeout_ms) || 30000)),
+          allow_fallback: routeAuth.fallbackAccountIds.length > 0,
+          fallback_account_ids: routeAuth.fallbackAccountIds.slice(0, 3)
+        });
+        if (!accountCall.ok) return json({ error: accountCall.code || "PROVIDER_CALL_FAILED" }, accountCall.status || 502);
+        return json({
+          id: "chatcmpl-" + rand(12), object: "chat.completion", created: Math.floor(Date.now() / 1000), model,
+          task_id: accountCall.task_id, correlation_id: accountCall.correlation_id, agent_run_id: accountCall.agent_run_id,
+          client_task_ref: taskId,
+          choices: [{ index: 0, message: { role: "assistant", content: accountCall.text }, finish_reason: "stop" }],
+          usage: accountCall.usage || { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+          provider: accountCall.provider, provider_account_id: routeAuth.accountId, cost_usd: accountCall.cost_usd
+        });
+      }
       const authHeader = request.headers.get("Authorization") || "";
       if (/^Bearer\s+omcron_/.test(authHeader) && !(await userFromReq(request, env, url))) return json({ error: "自动化令牌无效或已撤销", choices: [{ message: { role: "assistant", content: "❌ 自动化令牌无效或已撤销" } }] }, 401);
       if (env.REQUIRE_LOGIN === "1" && !(await userFromReq(request, env, url))) return json({ error: "请先登录", choices: [{ message: { role: "assistant", content: "❌ 请先登录" } }] }, 401);
