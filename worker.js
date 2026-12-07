@@ -748,7 +748,13 @@ async function codeWorkbenchWithLock(env, user, repo, operation, run, scopeRefVa
   let branchState = null;
   if (typeof codeWorkbenchBranchCurrent === "function") {
     branchState = await codeWorkbenchBranchCurrent(env, user, repo);
-    if (!branchState || branchState.ok !== true) return { ok: false, status: 409, msg: branchState && branchState.msg || "无法确认当前工作分支，已拒绝无统一锁执行" };
+    if (!branchState || branchState.ok !== true) return {
+      ok: false,
+      status: Number(branchState && branchState.status) || 409,
+      ...(branchState && branchState.checkpoint_failed ? { checkpoint_failed: true } : {}),
+      ...(branchState && branchState.manifest_violation ? { manifest_violation: true } : {}),
+      msg: branchState && branchState.msg || "无法确认当前工作分支，已拒绝无统一锁执行"
+    };
   }
   const activeRef = branchState && branchState.active ? String(branchState.branch || "") : "main";
   const scopeRef = String(scopeRefValue || activeRef || "main").trim();
