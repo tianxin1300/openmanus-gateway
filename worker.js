@@ -447,32 +447,80 @@ const CODE_NVIDIA_MODELS = [
   "kimi-k3.1-pro"
 ];
 const CODE_PUSH_LIMIT = 40000;   // 被改的原文件超过这个字数，不让模型整份重写，也不推送
-async function codeLLM(env, msgs, budgetMs) {
-  const tried = [], t0 = Date.now(), budget = Math.max(15000, Number(budgetMs) || 110000), targets = [];
-  // 代码模式不使用肖恩AI（Toter）；普通聊天的供应商配置保持不变。
-  for (const m of [...new Set([...getKeys(env.CODE_MODELS), ...CODE_OR_MODELS])]) targets.push({ name: "OpenRouter", url: "https://openrouter.ai/api/v1/chat/completions", keys: getKeys(env.OPENROUTER_KEYS), model: m });
-  for (const m of CODE_GROQ_MODELS) targets.push({ name: "Groq", url: "https://api.groq.com/openai/v1/chat/completions", keys: getKeys(env.GROQ_KEYS || env.GROQ_API_KEY), model: m });
-  for (const m of CODE_NVIDIA_MODELS) targets.push({ name: "NVIDIA", url: "https://integrate.api.nvidia.com/v1/chat/completions", keys: getKeys(env.NVIDIA_KEYS), model: m });
-  for (const t of targets) {
-    for (const key of t.keys) {
-      const left = budget - (Date.now() - t0); if (left < 8000) return { text: "", tried };
-      try {
-        const r = await fetch(t.url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + key }, body: JSON.stringify({ model: t.model, messages: msgs, temperature: 0.2, max_tokens: 16000 }), signal: T(Math.min(60000, left)) });
-        if (!r.ok) { tried.push(t.name + "·" + t.model + " HTTP " + r.status); if (r.status === 404) break; continue; }
-        const j = await r.json().catch(() => null), c = j && j.choices && j.choices[0];
-        const text = c && c.message && typeof c.message.content === "string" ? c.message.content.trim() : "";
-        if (!text) { tried.push(t.name + "·" + t.model + " 空回复"); continue; }
-        return { text, from: t.name + " · " + t.model, truncated: c.finish_reason === "length", tried };
-      } catch (e) { tried.push(t.name + "·" + t.model + " " + (e && e.name === "TimeoutError" ? "超时" : String(e && e.message || e).slice(0, 60))); }
-    }
+async function codeLLM(env, msgs, budgetMs, providerContext) {
+  const tried = [];
+  if (!providerContext || !providerContext.user || !providerContext.accountId || !providerContext.model) {
+    return { text: "", tried: ["PROVIDER_ACCOUNT_CONTEXT_REQUIRED: legacy environment-key routing is disabled"] };
   }
-  return { text: "", tried };
+  providerContext.correlationId = providerContext.correlationId || crypto.randomUUID().replace(/-/g, "");
+  providerContext.agentRunId = providerContext.agentRunId || crypto.randomUUID().replace(/-/g, "");
+  const result = await providerAccountChat(env, providerContext.user, providerContext.accountId, {
+    task_id: providerContext.taskId || ("code-" + crypto.randomUUID().replace(/-/g, "")),
+    correlation_id: providerContext.correlationId,
+    agent_run_id: providerContext.agentRunId,
+    project_id: providerContext.projectId,
+    resource_scope: providerContext.resourceScope,
+    agent_id: providerContext.agentId || "code-assistant",
+    model: providerContext.model,
+    messages: msgs,
+    max_output_tokens: 4096,
+    timeout_ms: Math.max(1000, Math.min(Number(providerContext.timeoutMs) || 30000, Number(budgetMs) || 20000)),
+    allow_fallback: Array.isArray(providerContext.fallbackAccountIds) && providerContext.fallbackAccountIds.length > 0,
+    fallback_account_ids: providerContext.fallbackAccountIds || []
+  });
+  if (!result.ok) return { text: "", tried: [String(result.code || "PROVIDER_ACCOUNT_CALL_FAILED")] };
+  return { text: result.text, from: result.provider + " · " + result.model, truncated: false, tried };
 }
 // GitHub 读写：用 REST（Worker 里不能用 MCP），等价于 MCP 的 get_file / update_file，用你已有的 GH_PAT（要有 Contents 写权限才能推送）
 const codeGhHeaders = (env) => ({ Authorization: "Bearer " + env.GH_PAT, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "openmanus-gateway" });
 const codeGhUrl = (repo, path) => "https://api.github.com/repos/" + repo + "/contents/" + path.split("/").map(encodeURIComponent).join("/");
 const codeRepoList = (env) => { const seen = new Set(); return String(env && env.CODE_REPOS || "").split(",").map((x) => x.trim()).filter((x) => /^[A-Za-z0-9_.\-]+\/[A-Za-z0-9_.\-]+$/.test(x)).filter((x) => { const key = x.toLowerCase(); if (seen.has(key)) return false; seen.add(key); return true; }); };
 const codeRepoOk = (env, repo) => /^[A-Za-z0-9_.\-]+\/[A-Za-z0-9_.\-]+$/.test(String(repo)) && codeRepoList(env).some((allowed) => allowed.toLowerCase() === String(repo).toLowerCase());
+const codeRepoAclKey = async (user, repo) => "code:repo-acl:" + await sha256Hex(encodeURIComponent(String(user || "")) + "|" + encodeURIComponent(String(repo || "").trim().toLowerCase()));
+function codeRepoReadAccess(env, user, repo) {
+  const scope = String(repo || "").trim().toLowerCase(), principal = String(user || "").trim();
+  if (!principal || !codeRepoOk(env, scope)) return { ok: false, status: 403, reason: "repository_not_allowlisted" };
+  const owner = String(env && (env.CODE_OWNER || env.AGENT_USER) || "").trim();
+  if (!owner) return { ok: false, status: 503, reason: "repository_owner_not_configured" };
+  if (sameStr(principal, owner)) return { ok: true, owner: true, repo: scope, user: principal };
+  if (!env || !env.KV) return { ok: false, status: 503, reason: "repository_acl_store_unavailable" };
+  let record;
+  try { record = await env.KV.get(await codeRepoAclKey(principal, scope), "json"); }
+  catch { return { ok: false, status: 503, reason: "repository_acl_read_failed" }; }
+  if (record == null) return { ok: false, status: 403, reason: "repository_read_not_granted" };
+  if (!record || typeof record !== "object" || Array.isArray(record) || record.version !== 1 ||
+      String(record.repo || "").trim().toLowerCase() !== scope || String(record.user || "") !== principal ||
+      record.permission !== "read" || String(record.granted_by || "") !== owner || !String(record.granted_at || "")) {
+    return { ok: false, status: 503, reason: "repository_acl_record_invalid" };
+  }
+  return { ok: true, owner: false, repo: scope, user: principal };
+}
+function codeRepoReadableList(env, user) {
+  const readable = [];
+  for (const repo of codeRepoList(env)) {
+    const access = await codeRepoReadAccess(env, user, repo);
+    if (access.status === 503) return { ok: false, status: 503, repos: [] };
+    if (access.ok) readable.push(repo);
+  }
+  return { ok: true, repos: readable };
+}
+function codeRepoAclManage(env, actor, body = {}, method = "PUT") {
+  const owner = String(env && (env.CODE_OWNER || env.AGENT_USER) || "").trim();
+  if (!owner) return { ok: false, status: 503, msg: "未配置 CODE_OWNER，拒绝管理仓库读取 ACL。" };
+  if (!sameStr(actor, owner)) return { ok: false, status: 403, msg: "只有 CODE_OWNER 可以管理仓库读取 ACL。" };
+  const repo = String(body.repo || "").trim().toLowerCase(), targetUser = String(body.user || "").trim();
+  if (!codeRepoOk(env, repo) || !targetUser || targetUser.length > 160 || /[\u0000-\u001f\u007f]/.test(targetUser)) return { ok: false, status: 400, msg: "repo 或目标用户标识无效。" };
+  if (!env.KV) return { ok: false, status: 503, msg: "ACL 存储不可用。" };
+  let key;
+  try { key = await codeRepoAclKey(targetUser, repo); } catch { return { ok: false, status: 503, msg: "生成 ACL 键失败。" }; }
+  try {
+    if (method === "DELETE") { await env.KV.delete(key); return { ok: true, revoked: true, repo, user: targetUser }; }
+    if (body.permission !== "read") return { ok: false, status: 400, msg: "ACL 只支持明确授予 read 权限。" };
+    const record = { version: 1, repo, user: targetUser, permission: "read", granted_by: owner, granted_at: new Date().toISOString() };
+    await env.KV.put(key, JSON.stringify(record));
+    return { ok: true, granted: true, repo, user: targetUser, permission: "read" };
+  } catch { return { ok: false, status: 503, msg: "仓库读取 ACL 写入失败。" }; }
+}
 const codePathOk = (p) => /^[A-Za-z0-9._\-\/]{1,200}$/.test(String(p)) && !String(p).split("/").some((s) => s === "" || s === "." || s === "..");
 const CODE_VERIFY_WORKFLOW = "verify-project.yml";
 const codeVerifyRepo = (env) => String(env.CODE_REPO || "tianxin1300/openmanus-gateway").trim();
@@ -2121,6 +2169,120 @@ function agToolChoiceNormalize(value, tools) {
   const name = String(value.function && value.function.name || "");
   return tools.some(tool => tool.function.name === name) ? { type: "function", function: { name } } : null;
 }
+function workbenchPolicyScopeResolve(input = {}) {
+  const mode = String(input.mode || ""), channel = String(input.channel || "");
+  const principal = String(input.principal || "").trim();
+  const session = String(input.session || "").trim();
+  const taskKey = String(input.taskKey || "").trim();
+  const access = input.access === "write" ? "write" : "read";
+  if (!["user_task", "admin_readonly"].includes(mode)) return { ok: false, reason: "unsupported_policy_mode" };
+  if (!principal) return { ok: false, reason: "policy_principal_missing" };
+  if (!session) return { ok: false, reason: "policy_session_missing" };
+  if (input.expectedPrincipal != null && (!String(input.expectedPrincipal).trim() || principal !== String(input.expectedPrincipal).trim())) return { ok: false, reason: "policy_principal_mismatch" };
+  if (input.expectedSession != null && (!String(input.expectedSession).trim() || session !== String(input.expectedSession).trim())) return { ok: false, reason: "policy_session_mismatch" };
+  if (input.requireTask !== false && !taskKey) return { ok: false, reason: "policy_task_key_missing" };
+  if (input.expectedTaskKey != null && taskKey !== String(input.expectedTaskKey)) return { ok: false, reason: "policy_task_binding_mismatch" };
+  if (input.repo != null && input.expectedRepo != null && String(input.repo).trim().toLowerCase() !== String(input.expectedRepo).trim().toLowerCase()) return { ok: false, reason: "policy_repo_mismatch" };
+  if (input.ref != null && input.expectedRef != null && String(input.ref) !== String(input.expectedRef)) return { ok: false, reason: "policy_ref_mismatch" };
+  if (mode === "admin_readonly" && (channel !== "admin_plan" || access === "write")) return { ok: false, reason: "admin_policy_read_only" };
+  if (mode === "user_task" && !["web_chat", "feishu", "workbench_code"].includes(channel)) return { ok: false, reason: "unsupported_policy_channel" };
+  return { ok: true, scope: { version: 1, mode, channel, principal, session, taskKey, access, repo: input.repo == null ? "" : String(input.repo), ref: input.ref == null ? "" : String(input.ref) } };
+}
+const WORKBENCH_POLICY_OPERATIONS = Object.freeze({
+  "workbench.workflow.verify": "write",
+  "workbench.workflow.deploy": "write",
+  "workbench.workflow.both": "write",
+  "workbench.branch.create": "write",
+  "workbench.branch.diff": "read",
+  "workbench.branch.reject_file": "write",
+  "workbench.branch.save_file": "write",
+  "workbench.branch.preview": "write",
+  "workbench.branch.discard": "write",
+  "workbench.branch.merge": "write",
+  "workbench.rollback": "write",
+  "workbench.auto_debug.repair": "write",
+  "workbench.auto_debug.rollback": "write",
+  "workbench.confirm.accept": "write",
+  "workbench.confirm.discard": "write",
+  "workbench.code.complete": "read"
+});
+function workbenchPolicyDecision(input = {}) {
+  const operation = String(input.operation || "").trim();
+  const isWorkbenchAction = Object.prototype.hasOwnProperty.call(WORKBENCH_POLICY_OPERATIONS, operation);
+  const isFsTool = /^fs_tools\.[a-z][a-z0-9_]{0,79}$/.test(operation);
+  if (!isWorkbenchAction && !isFsTool) return { ok: false, reason: "unsupported_policy_operation" };
+  const mode = String(input.mode || "");
+  const access = input.access === "write" ? "write" : "read";
+  if (isWorkbenchAction && (mode !== "user_task" || WORKBENCH_POLICY_OPERATIONS[operation] !== access)) return { ok: false, reason: "workbench_operation_scope_or_access_mismatch" };
+  if (isFsTool && mode === "admin_readonly" && access !== "read") return { ok: false, reason: "admin_policy_read_only" };
+  const scopeDecision = workbenchPolicyScopeResolve(input);
+  if (!scopeDecision.ok) return scopeDecision;
+  const claims = Array.isArray(input.resourceClaims) ? input.resourceClaims : [];
+  const required = Array.isArray(input.requiredResources) ? input.requiredResources : [];
+  for (const resource of required) {
+    if (!resource || typeof resource.kind !== "string" || typeof resource.token !== "string" || !resource.token) return { ok: false, reason: "policy_resource_requirement_invalid" };
+    const expectedType = resource.type == null ? "" : String(resource.type).toLowerCase();
+    const found = claims.some((claim) => claim && claim.selected === true && claim.kind === resource.kind && claim.token === resource.token && (!expectedType || (typeof claim.type === "string" && claim.type.length > 0 && claim.type.toLowerCase() === expectedType)));
+    if (!found) return { ok: false, reason: resource.reason || "policy_resource_not_selected", resource: { kind: resource.kind, token: resource.token, type: resource.type || "" } };
+  }
+  return { ok: true, operation, scope: scopeDecision.scope };
+}
+function codeWorkbenchPolicyEvaluate(input = {}) {
+  const operation = String(input.operation || "");
+  const repo = String(input.repo || "").trim().toLowerCase();
+  const ref = String(input.ref || "").trim();
+  const user = String(input.user || "").trim();
+  const taskId = codeTaskId(input.taskId);
+  const taskRecord = input.taskRecord && typeof input.taskRecord === "object" ? input.taskRecord : null;
+  const persistedManifest = taskRecord ? codeTaskManifestNormalize(taskRecord.task_manifest) : null;
+  const suppliedManifest = input.manifest == null ? null : codeTaskManifestNormalize(input.manifest);
+  const manifest = taskRecord ? persistedManifest : suppliedManifest;
+  if (taskRecord && input.manifest != null &&
+      (!suppliedManifest || !persistedManifest || JSON.stringify(suppliedManifest) !== JSON.stringify(persistedManifest))) {
+    return { ok: false, reason: "workbench_task_manifest_binding_mismatch" };
+  }
+  if (!repo || !ref || !user || !taskId || !manifest) return { ok: false, reason: "workbench_task_scope_incomplete" };
+  const allowUnpersistedTask = input.allowUnpersistedTask === true;
+  const allowUncheckpointedTask = input.allowUncheckpointedTask === true;
+  if (allowUnpersistedTask && allowUncheckpointedTask) return { ok: false, reason: "workbench_task_initialization_mode_conflict" };
+  if ((allowUnpersistedTask || allowUncheckpointedTask) && operation !== "workbench.branch.create") {
+    return { ok: false, reason: "uncheckpointed_task_not_allowed_for_operation" };
+  }
+  let claimPaths = manifest.allowed_paths.slice();
+  if (allowUnpersistedTask) {
+    // Only the explicit initial branch-create path may authorize from a validated manifest before KV persistence.
+    if (taskRecord) return { ok: false, reason: "workbench_unpersisted_task_record_conflict" };
+  } else if (allowUncheckpointedTask) {
+    // AI code planning persists the immutable manifest before model invocation; require that exact server record,
+    // while allowing the branch checkpoint to be created by the subsequent branch-create transaction.
+    if (!taskRecord || String(taskRecord.owner_user || "") !== user ||
+        String(taskRecord.repo || "").trim().toLowerCase() !== repo || String(taskRecord.task_id || "") !== taskId ||
+        !persistedManifest) return { ok: false, reason: "workbench_task_record_binding_mismatch" };
+  } else {
+    const checkpoint = taskRecord && taskRecord.checkpoint;
+    if (!taskRecord || String(taskRecord.owner_user || "") !== user ||
+        String(taskRecord.repo || "").trim().toLowerCase() !== repo || String(taskRecord.task_id || "") !== taskId ||
+        !checkpoint || Number(checkpoint.version) !== 1 || String(checkpoint.branch || "") !== ref ||
+        String(checkpoint.base_ref || "") !== manifest.base_ref || !/^[0-9a-f]{40}$/i.test(String(checkpoint.base_sha || ""))) {
+      return { ok: false, reason: "workbench_task_record_binding_mismatch" };
+    }
+    claimPaths = input.requireCheckpointPaths === false ? manifest.allowed_paths.slice() : Object.keys(checkpoint.files || {});
+  }
+  const paths = [...new Set((Array.isArray(input.paths) ? input.paths : []).map(value => String(value || "")))];
+  if (paths.some(path => !path || !codePathOk(path) || !codeTaskManifestAllowsPath(manifest, path) || !claimPaths.includes(path))) {
+    return { ok: false, reason: "workbench_path_not_selected_in_task" };
+  }
+  const taskClaim = { kind: "workbench_task", token: taskId, type: repo + "@" + ref, selected: true };
+  const resourceClaims = [taskClaim, ...claimPaths.map(path => ({ kind: "workbench_path", token: path, type: "file", selected: true }))];
+  const requiredResources = [taskClaim, ...paths.map(path => ({ kind: "workbench_path", token: path, type: "file" }))];
+  const session = "code:" + repo + ":" + ref;
+  return workbenchPolicyDecision({
+    operation, mode: "user_task", channel: "workbench_code", principal: user,
+    session, taskKey: taskId, expectedPrincipal: user, expectedSession: session,
+    expectedTaskKey: taskId, repo, expectedRepo: repo, ref, expectedRef: ref,
+    access: input.access === "read" ? "read" : "write", resourceClaims, requiredResources
+  });
+}
 function codeTaskManifestAllowsPath(manifest, path) {
   const normalized = codeTaskManifestNormalize(manifest), target = String(path || "");
   return !!normalized && codePathOk(target) && !codePathProtected(target) && normalized.allowed_paths.includes(target);
@@ -2228,10 +2390,18 @@ async function codeTaskCheckpointSnapshot(env, user, repo, taskIdValue, paths) {
   }
   return { version: 1, base_ref: checkpoint.base_ref, base_sha: checkpoint.base_sha, branch: checkpoint.branch, created_at: checkpoint.created_at, files };
 }
-async function codeTaskLoad(env, user, repo, taskIdValue) {
+async function codeTaskLoad(env, user, repo, taskIdValue, options = {}) {
   const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
   if (!taskId || !scope || !codeRepoOk(env, scope)) return null;
-  const item = env.KV ? await env.KV.get(codeTaskKey(user, scope, taskId), "json").catch(() => null) : null;
+  let item = null;
+  if (env.KV) {
+    try {
+      item = await env.KV.get(codeTaskKey(user, scope, taskId), "json");
+    } catch (error) {
+      if (options && options.strictRead === true) throw error;
+      item = null;
+    }
+  }
   return item && String(item.owner_user || "") === String(user || "") && String(item.repo || "").toLowerCase() === scope.toLowerCase() && String(item.task_id || "") === taskId ? item : null;
 }
 
@@ -2660,7 +2830,7 @@ function codeParse(raw) {
   return { text: t.trim(), repo, path, push };
 }
 function codeBlocks(text) { const out = [], re = /```[^\n`]*\n([\s\S]*?)```/g; let m; while ((m = re.exec(String(text)))) out.push({ code: m[1] }); return out; }
-async function codeAssist(env, user, raw, history, budgetMs) {
+async function codeAssist(env, user, raw, history, budgetMs, providerContext) {
   const d = codeParse(raw), notes = [], branch = String(env.CODE_PUSH_BRANCH || "main");
   if (!d.text) return { ok: false, reply: "请告诉我要写什么代码。" };
   const memRepo = d.repo || String(env.CODE_REPOS || "").split(",").map((s) => s.trim()).filter(Boolean)[0] || "";
@@ -2674,14 +2844,14 @@ async function codeAssist(env, user, raw, history, budgetMs) {
   try { sys += codePreferencesPrompt(await codePreferencesLoad(env, user, memRepo)); } catch (_) {}
   await codeMemoryAppend(env, user, memRepo, { action: "用户", text: d.text.slice(0, 500) }).catch(() => {});
   if (d.repo && d.path) {
-    const g = await codeGetFile(env, d.repo, d.path, branch);
+    const g = await codeGetFile(env, d.repo, d.path, branch, user);
     if (!g.ok) return { ok: false, reply: "❌ 读文件失败：" + g.msg };
     if (g.exists) { cur = g; sys += "\n\n【当前文件 " + d.path + "】修改时保留原有全部功能，输出整份新文件：\n```\n" + g.text.slice(0, 60000) + "\n```"; }
     else notes.push("（" + d.path + " 在 " + d.repo + "@" + branch + " 里还不存在，按新文件处理）");
   }
   const hist = (Array.isArray(history) ? history : []).filter((m) => m && (m.role === "user" || m.role === "assistant")).map((m) => ({ role: m.role, content: textOf(m.content).slice(0, 12000) })).filter((m) => m.content);
   while (hist.length && hist[hist.length - 1].role === "user") hist.pop();   // 最后一条用户话用去掉口令后的 d.text 替代
-  const r = await codeLLM(env, [{ role: "system", content: sys }, ...hist.slice(-10), { role: "user", content: d.text }], budgetMs);
+  const r = await codeLLM(env, [{ role: "system", content: sys }, ...hist.slice(-10), { role: "user", content: d.text }], budgetMs, providerContext);
   if (!r.text) return { ok: false, reply: "❌ 代码模型都没接上：" + (r.tried.join("；") || "没有可用的 OPENROUTER_KEYS / GROQ_KEYS") };
   let pushed = false;
   if (d.push) {
@@ -3354,9 +3524,13 @@ async function codeSearchRecordUsage(env, user, repo, taskId, entries, answer) {
   return { ok: true, citations: used.map(item => "- [" + item.title + "](" + item.url + ")（" + item.time + "）").join("\n") };
 }
 
-async function codeProject(env, user, proj, req, history, ui, taskIdValue, parentTaskIdValue) {
-  const branch = String(env.CODE_BASE_BRANCH || "main"), deadline = Date.now() + 170000, tag = proj.names[0], scopeRepo = codePendingRepo(env, proj.repo);
+async function codeProject(env, user, proj, req, history, ui, taskIdValue, parentTaskIdValue, providerContext) {
+  const branch = String(env.CODE_BASE_BRANCH || "main"), deadline = Date.now() + Math.min(420000, Math.max(15000, Number(providerContext && providerContext.budgetMs) || 170000)), tag = proj.names[0], scopeRepo = codePendingRepo(env, proj.repo);
   if (!scopeRepo) return { ok: false, reply: "当前项目不在 CODE_REPOS 授权名单内，拒绝读取或写入待处理修改。" };
+  const readAccess = await codeRepoReadAccess(env, user, scopeRepo);
+  if (!readAccess.ok) return { ok: false, status: readAccess.status, reply: readAccess.status === 503 ? "仓库读取 ACL 无法验证，已拒绝启动代码任务。" : "当前用户没有该仓库的读取权限，已拒绝启动代码任务。" };
+  const ownerGuard = codeOwnerGuard(env, user, "修改项目代码");
+  if (ownerGuard) return { ok: false, status: 403, reply: ownerGuard };
   if (!req) return { ok: false, reply: "想改什么？请说明功能，或给出文件名 / 路径（例如 studio.js、tests/example.test.js）。（你现在在代码模式里，直接说就行。）" };
   if (!env.KV || !env.CODE_CLAIMS) return { ok: false, reply: "❌ 代码推送需要 CODE_CLAIMS Durable Object 绑定，未启用 KV 模拟锁" };
   const taskId = codeTaskId(taskIdValue) || codeNewTaskId(), parentTaskId = codeTaskId(parentTaskIdValue);
@@ -3374,9 +3548,9 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     if (codeTaskId(previous.task_id)) await codeTaskRecord(env, user, scopeRepo, previous.task_id, { status: "discarded", stage: "discarded", event: { type: "superseded_by_new_task", replacement_task_id: taskId } });
     console.log("[code] auto-discard on new message", JSON.stringify({ user: String(user).slice(0, 40), branch: previous.branch, branch_deleted: discarded.branch_deleted, branch_already_gone: discarded.branch_already_gone, cleared: discarded.cleared }));
   }
-  const tree = await codeFileTree(env, proj.repo, branch);
+  const tree = await codeFileTree(env, proj.repo, branch, user);
   if (!tree.ok) return { ok: false, reply: "❌ 读取仓库文件列表失败：" + tree.msg };
-  const overview = await codeProjectOverview(env, proj.repo, branch, tree);
+  const overview = await codeProjectOverview(env, proj.repo, branch, tree, codeGetFile, user);
   if (!overview.ok) return { ok: false, reply: "❌ 生成项目全景失败：" + overview.msg };
   try {
     await env.KV.put("code:project-context:" + proj.repo.toLowerCase(), JSON.stringify({
@@ -3406,7 +3580,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   for (const p of targets) {
     const bad = codePushGuard(env, user, proj.repo, p);
     if (bad) return { ok: false, reply: "⚠️ 不能改 " + p + "：" + bad };
-    const g = await codeGetFile(env, proj.repo, p, branch);
+    const g = await codeGetFile(env, proj.repo, p, branch, user);
     if (!g.ok) return { ok: false, reply: "❌ 读 " + proj.repo + " 的 " + p + " 失败：" + g.msg };
     if (g.exists) { files[p] = g.text; baseSha[p] = g.sha || ""; }
   }
@@ -3416,6 +3590,16 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     exit_checks: ["所有修改路径均属于 allowed_paths", "每个 SEARCH 原文必须精确匹配基线文件", "临时分支文件检查点必须先于写入持久化", "自动验证工作流必须针对本任务临时分支运行"] };
   const manifestSaved = await codeTaskRecord(env, user, scopeRepo, taskId, { execution_mode: "ai_code", task_manifest: taskManifest, status: "running", stage: "manifest_locked", event: { type: "task_manifest_locked", allowed_paths: taskManifest.allowed_paths, base_ref: branch } }).catch(() => null);
   if (!manifestSaved || !manifestSaved.task_manifest) return { ok: false, task_id: taskId, reply: "❌ 任务范围清单未能持久化或已与既有清单冲突，已停止模型调用。" };
+  if (!providerContext || !providerContext.accountId || !providerContext.model) return { ok: false, task_id: taskId, status: 403, reply: "❌ 未配置已验证的 Workbench ProviderAccount 服务绑定，已拒绝调用共享环境模型。" };
+  const scopedProviderContext = { ...providerContext, taskId, projectId: scopeRepo.toLowerCase(),
+    resourceScope: { version: 1, repo: scopeRepo.toLowerCase(), ref: taskManifest.base_ref, allowed_paths: taskManifest.allowed_paths },
+    agentId: providerContext.agentId === "cron-issue-agent" ? "cron-issue-agent" : "code-project",
+    timeoutMs: providerContext.timeoutMs, budgetMs: providerContext.budgetMs };
+  const createPolicy = codeWorkbenchPolicyEvaluate({
+    operation: "workbench.branch.create", user, repo: scopeRepo, ref: branch, taskId,
+    taskRecord: manifestSaved, manifest: taskManifest, paths: Object.keys(files), allowUncheckpointedTask: true
+  });
+  if (!createPolicy.ok) return { ok: false, task_id: taskId, manifest_violation: true, reply: "❌ 统一策略拒绝创建代码临时分支：" + createPolicy.reason };
   const turns = (Array.isArray(history) ? history : []).filter((m) => m && (m.role === "user" || m.role === "assistant")).map((m) => ({ role: m.role, content: textOf(m.content).replace(/\s+/g, " ").trim().slice(0, 1200) })).filter((m) => m.content);
   while (turns.length && turns[turns.length - 1].role === "user") turns.pop();   // 末尾的用户话就是当前这句（req 里已有）
   const prior = turns.slice(-6), kwText = [req.slice(0, 300), ...prior.filter((m) => m.role === "user").slice(-2).map((m) => m.content.slice(0, 150))].join(" ");
@@ -3423,8 +3607,8 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   const sys = codeEditRules(proj) + preferencePrompt + "\n\n【只读联网检索工具】需要最新外部资料时，只输出一行 NEED_SEARCH: 搜索问题。系统只调用现有只读 Search Pool，最多两次；不接受指定连接器或 URL。来源必须是 HTTPS 且可读取原文，证据只保存在当前用户/项目/任务隔离的私有 KV 中。收到结果后再继续分析；最终修改说明必须引用实际使用的来源 URL。", buildUser = (extra, note) => bg + "需求（最新一句）：" + req + "\n\n【项目全景文件：" + overview.path + "】\n" + overview.content + "\n\n【相关片段】\n" + Object.keys(files).map((p) => codeShow(p, files[p], codePick(files[p], codeKeywords(kwText, extra), 16000))).join("\n") + (note || "");
   let extra = [], msgs = [{ role: "system", content: sys }, { role: "user", content: buildUser(extra) }], good = [], last = null, model = "", more = 0, fixes = 0, nudges = 0, searchCount = 0, searchEntries = [], searchCitations = "", res = { done: [], errs: [], out: files };
   for (let call = 0; call < 7; call++) {
-    const r = await codeLLM(env, msgs, deadline - Date.now());
-    if (!r.text) return { ok: false, reply: "❌ 代码模型都没接上：" + (r.tried.join("；") || "没有可用的 OPENROUTER_KEYS / GROQ_KEYS") };
+    const r = await codeLLM(env, msgs, deadline - Date.now(), scopedProviderContext);
+    if (!r.text) return { ok: false, task_id: taskId, reply: "❌ 已绑定的 ProviderAccount 暂不可用：" + (r.tried.join("；") || "模型调用未返回内容") };
     model = r.from; last = r.text;
     const searchRequest = !/[<=>]{5,}/.test(r.text) && !codeParseEdits(r.text).length && /^\s*NEED_SEARCH\s*[:：]\s*(.+)\s*$/im.exec(r.text);
     if (searchRequest) {
@@ -3482,8 +3666,9 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   const temp = await codeCreateTempBranch(env, proj.repo, proj.repo.split("/").pop(), branch);
   if (!temp.ok) return { ok: false, reply: "❌ 不能为「" + tag + "」创建独立临时分支：" + temp.msg };
   const checkpointFiles = Object.fromEntries([...new Set(final.done.map((d) => d.path))].map((path) => [path, { base_blob_sha: baseSha[path] || null }]));
+  let checkpointRecord = null;
   try {
-    const checkpointRecord = await codeTaskRecord(env, user, scopeRepo, taskId, {
+    checkpointRecord = await codeTaskRecord(env, user, scopeRepo, taskId, {
       status: "running", stage: "checkpoint_created", branch: temp.branch, base_branch: temp.base, base_sha: temp.sha,
       checkpoint: { base_ref: temp.base, base_sha: temp.sha, branch: temp.branch, files: checkpointFiles },
       event: { type: "checkpoint_created", base_ref: temp.base, base_sha: temp.sha, branch: temp.branch, paths: Object.keys(checkpointFiles) }
@@ -3496,7 +3681,16 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   const pendingId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + "-" + Math.random().toString(36).slice(2));
   const stagedPaths = [...new Set(final.done.map((d) => d.path))];
   for (const path of stagedPaths) {
-    const current = await codeGetFile(env, proj.repo, path, temp.branch);
+    const writePolicy = codeWorkbenchPolicyEvaluate({
+      operation: "workbench.branch.save_file", user, repo: scopeRepo, ref: temp.branch, taskId,
+      taskRecord: checkpointRecord, manifest: taskManifest, paths: [path]
+    });
+    if (!writePolicy.ok) {
+      await codeDeleteBranch(env, proj.repo, temp.branch);
+      await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "write_policy_denied", event: { type: "write_policy_denied", path, reason: writePolicy.reason } }).catch(() => null);
+      return { ok: false, task_id: taskId, manifest_violation: true, reply: "❌ 统一策略拒绝写入临时分支：" + writePolicy.reason + "；临时分支已清理。" };
+    }
+    const current = await codeGetFile(env, proj.repo, path, temp.branch, user);
     if (!current.ok || !current.exists) {
       await codeDeleteBranch(env, proj.repo, temp.branch);
       await codeTaskRecord(env, user, scopeRepo, taskId, { status: "failure", stage: "checkpoint_file_missing", event: { type: "checkpoint_file_missing", path } }).catch(() => null);
@@ -3535,6 +3729,10 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     baseBranch: temp.base, baseCommit: temp.sha, staged_on_branch: true,
     preview_url: "", preview_error: "", preview_request_id: "", preview_status: "not_started",
     status: pendingStatus, auto_debug: autoDebug,
+    provider_account_id: String(scopedProviderContext.accountId || ""),
+    provider_model: String(scopedProviderContext.model || ""),
+    provider_fallback_account_ids: Array.isArray(scopedProviderContext.fallbackAccountIds) ? scopedProviderContext.fallbackAccountIds.slice(0, 3) : [],
+    provider_agent_id: String(scopedProviderContext.agentId || "code-project"),
     edits: good.map((g, i) => ({ path: final.done[i] ? final.done[i].path : g.path, line: final.done[i] ? final.done[i].line : 0, old: g.old, new: g.new })),
     baseSha, summary, warn, at: Date.now(), updatedAt: Date.now(), created_at: Date.now()
   };
@@ -3553,6 +3751,10 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
 async function codeConfirm(env, user, yes, input = {}) {
   const scopeRepo = codePendingRepo(env, input.repo);
   if (!scopeRepo) return { ok: false, reply: "确认请求缺少有效项目仓库，已拒绝操作。" };
+  const readAccess = await codeRepoReadAccess(env, user, scopeRepo);
+  if (!readAccess.ok) return { ok: false, status: readAccess.status, reply: readAccess.status === 503 ? "仓库读取 ACL 无法验证，已拒绝确认或丢弃。" : "当前用户没有该仓库的读取权限，已拒绝确认或丢弃。" };
+  const ownerGuard = codeOwnerGuard(env, user, "确认或丢弃代码修改");
+  if (ownerGuard) return { ok: false, status: 403, reply: ownerGuard };
   const pending = await codePendingLoad(env, user, scopeRepo);
   if (!pending || !Array.isArray(pending.edits) || !pending.edits.length) return { ok: false, reply: "没有待推送的修改（可能放了超过 1 小时，已经过期）。" };
   const taskId = codeTaskId(pending.task_id) || codeTaskId(input.task_id);
@@ -3576,6 +3778,13 @@ async function codeConfirm(env, user, yes, input = {}) {
     return finalResult;
   };
   if (!yes) {
+    const discardTaskId = codeTaskId(pending.task_id);
+    let discardTaskRecord = null;
+    try { discardTaskRecord = discardTaskId ? await codeTaskLoad(env, user, scopeRepo, discardTaskId, { strictRead: true }) : null; }
+    catch { return await finish("failed", { ok: false, pending: true, status: 503, manifest_violation: true, reply: "读取待丢弃任务授权记录失败，已保留临时分支。" }, pending.edits); }
+    const discardManifest = discardTaskRecord && codeTaskManifestNormalize(discardTaskRecord.task_manifest);
+    const discardPolicy = codeWorkbenchPolicyEvaluate({ operation: "workbench.confirm.discard", user, repo: scopeRepo, ref: pending.branch, taskId: discardTaskId, taskRecord: discardTaskRecord, manifest: discardManifest, paths: pending.edits.map(edit => String(edit.path || "")) });
+    if (!discardPolicy.ok) return await finish("failed", { ok: false, pending: true, manifest_violation: true, reply: "统一策略拒绝丢弃待处理任务：" + discardPolicy.reason }, pending.edits);
     // v108：丢弃 = 删临时分支（尽力而为，删失败也不把记录留着卡死）→ 一定清掉待处理记录。
     const removed = await codeDeleteBranch(env, pend.repo, pend.branch);
     const note = removed.ok ? "临时分支已删除" : removed.status === 404 ? "临时分支本来就不存在" : "⚠️ 临时分支删除失败（" + removed.msg + "），可稍后在 GitHub 手动删 " + pend.branch;
@@ -3586,15 +3795,37 @@ async function codeConfirm(env, user, yes, input = {}) {
     if (!removed.ok) return await finish("failed", { ok: false, pending: true, status: "failed", reply: "❌ 没有接受的文件，且临时分支删除失败，请重试。" }, claim.pending.edits);
     return await finish("discarded", { ok: true, discarded: true, consumed: true, status: "discarded", branch_deleted: true, reply: "没有接受的文件，已跳过全部修改并删除临时分支。" }, claim.pending.edits);
   }
+  // Revalidate the entire original proposal, including files that will be restored,
+  // before any GitHub read/write or merge side effect.
+  const scopePaths = [...new Set((claim.pending.edits || []).map(edit => String(edit.path || "")).filter(Boolean))];
+  for (const path of scopePaths) {
+    const bad = codePushGuard(env, user, scopeRepo, path);
+    if (bad) return await finish("failed", { ok: false, pending: true, permission_denied: true, reply: "权限策略拒绝：" + bad }, claim.pending.edits);
+  }
+  let taskRecord;
+  try { taskRecord = await codeTaskLoad(env, user, scopeRepo, taskId, { strictRead: true }); }
+  catch { return await finish("failed", { ok: false, pending: true, status: 503, manifest_violation: true, reply: "任务范围记录读取失败，已在文件读取/恢复/合并前拒绝。" }, claim.pending.edits); }
+  const manifest = taskRecord && codeTaskManifestNormalize(taskRecord.task_manifest);
+  const checkpoint = taskRecord && taskRecord.checkpoint;
+  if (!taskId || claim.pending.repo !== scopeRepo || !taskRecord || !manifest || !checkpoint ||
+      Number(checkpoint.version) !== 1 || String(checkpoint.branch || "") !== String(claim.pending.branch || "") ||
+      String(checkpoint.base_ref || "") !== manifest.base_ref || String(claim.pending.baseBranch || "") !== manifest.base_ref ||
+      String(checkpoint.base_sha || "") !== String(claim.pending.baseCommit || "") ||
+      !/^[0-9a-f]{40}$/i.test(String(checkpoint.base_sha || "")) || !scopePaths.length) {
+    return await finish("failed", { ok: false, pending: true, manifest_violation: true, reply: "待处理修改与任务 ID、仓库、分支、Manifest 或不可变检查点不一致，已拒绝推送。" }, claim.pending.edits);
+  }
+  for (const path of scopePaths) {
+    if (!codePathOk(path) || !codeTaskManifestAllowsPath(manifest, path) || !Object.prototype.hasOwnProperty.call(checkpoint.files || {}, path)) {
+      return await finish("failed", { ok: false, pending: true, manifest_violation: true, reply: "待处理路径不在任务创建时锁定的 allowed_paths/检查点中，已拒绝推送：" + path }, claim.pending.edits);
+    }
+  }
+  const acceptPolicy = codeWorkbenchPolicyEvaluate({ operation: "workbench.confirm.accept", user, repo: scopeRepo, ref: claim.pending.branch, taskId, taskRecord, manifest, paths: scopePaths });
+  if (!acceptPolicy.ok) return await finish("failed", { ok: false, pending: true, manifest_violation: true, reply: "统一策略拒绝接受待处理修改：" + acceptPolicy.reason }, claim.pending.edits);
   try {
     let paths = [...new Set(pend.edits.map((e) => e.path))];
-    for (const path of paths) {
-      const bad = codePushGuard(env, user, pend.repo, path);
-      if (bad) return await finish("failed", { ok: false, pending: true, reply: "⚠️ 没推送：" + bad }, pend.edits);
-    }
     const files = {}, shas = {};
     for (const path of paths) {
-      const g = await codeGetFile(env, pend.repo, path, pend.branch);
+      const g = await codeGetFile(env, pend.repo, path, pend.branch, user);
       if (!g.ok || !g.exists) return await finish("conflict", { ok: false, pending: true, conflict: true, reply: "❌ 没推送：重新读 " + path + " 失败" + (g.msg ? "（" + g.msg + "）" : "") + "。修改仍保留，请刷新后重试。" }, pend.edits);
       files[path] = g.text; shas[path] = g.sha;
     }
@@ -3605,16 +3836,16 @@ async function codeConfirm(env, user, yes, input = {}) {
       const allPaths = [...new Set(claim.pending.edits.map((e) => e.path))];
       const accepted = new Set(pend.edits.map((e) => e.path));
       for (const path of allPaths.filter((p) => !accepted.has(p))) {
-        const base = await codeGetFile(env, pend.repo, path, pend.baseCommit || pend.baseBranch);
-        const current = await codeGetFile(env, pend.repo, path, pend.branch);
+        const base = await codeGetFile(env, pend.repo, path, pend.baseCommit || pend.baseBranch, user);
+        const current = await codeGetFile(env, pend.repo, path, pend.branch, user);
         if (!base.ok || !base.exists || !current.ok || !current.exists) return await finish("failed", { ok: false, pending: true, reply: "拒绝文件 " + path + " 时无法安全恢复基线内容，临时分支仍保留。" }, claim.pending.edits);
         const restored = await codeUpdateFile(env, pend.repo, path, base.text, "OpenManus: reject " + path, pend.branch, current.sha);
         if (!restored.ok) return await finish("failed", { ok: false, pending: true, reply: "恢复被拒绝文件失败：" + path + "：" + restored.msg }, claim.pending.edits);
       }
       const conflicts = [];
       for (const path of paths) {
-        const base = await codeGetFile(env, pend.repo, path, pend.baseCommit || pend.baseBranch);
-        const current = await codeGetFile(env, pend.repo, path, pend.branch);
+        const base = await codeGetFile(env, pend.repo, path, pend.baseCommit || pend.baseBranch, user);
+        const current = await codeGetFile(env, pend.repo, path, pend.branch, user);
         const mine = base.ok && base.exists ? codeApply({ [path]: base.text }, claim.pending.edits.filter((e) => e.path === path)) : { errs: [{ msg: "无法读取基线" }] };
         if (!current.ok || !current.exists || mine.errs.length || current.text !== mine.out[path]) {
           conflicts.push({ path, mine: mine.errs.length ? "" : codeCut(mine.out[path], 12000), theirs: current.ok ? codeCut(current.text || "", 12000) : "", merge: "" });
@@ -3625,7 +3856,7 @@ async function codeConfirm(env, user, yes, input = {}) {
       for (const c of conflicts) {
         const choice = resolutions[c.path];
         if (choice.choice === "theirs") continue;
-        const current = await codeGetFile(env, pend.repo, c.path, pend.branch);
+        const current = await codeGetFile(env, pend.repo, c.path, pend.branch, user);
         let content = "";
         if (choice.choice === "merge") content = String(choice.content || "");
         else if (choice.choice === "mine") content = c.mine;
@@ -3643,7 +3874,7 @@ async function codeConfirm(env, user, yes, input = {}) {
       let content = "";
       if (choice.choice === "merge") content = String(choice.content || "");
       else if (choice.choice === "mine") {
-        const base = await codeGetFile(env, pend.repo, path, pend.baseCommit || pend.baseBranch);
+        const base = await codeGetFile(env, pend.repo, path, pend.baseCommit || pend.baseBranch, user);
         const mine = base.ok && base.exists ? codeApply({ [path]: base.text }, pend.edits.filter((e) => e.path === path)) : { errs: [{ msg: "无法读取基线" }] };
         if (mine.errs.length) return await finish("conflict", { ok: false, pending: true, conflict: true, reply: "文件 " + path + " 无法生成我的版本，请改用合并文本。" }, pend.edits);
         content = mine.out[path];
@@ -3658,7 +3889,11 @@ async function codeConfirm(env, user, yes, input = {}) {
     if (!paths.length) {
       const merged = await codeMergeTempBranch(env, pend.repo, pend.branch, pend.baseBranch || String(env.CODE_PUSH_BRANCH || "main"), "AI: " + pend.summary);
       if (!merged.ok) return await finish("conflict", { ok: false, pending: true, conflict: true, reply: "冲突解决后仍无法合并：" + merged.msg }, pend.edits);
-      const rows = await codeHistoryLoad(env, user, pend.repo), checkpoint = await codeTaskCheckpointSnapshot(env, user, pend.repo, pend.task_id, Object.keys(files)), record = { id: "push-" + Date.now().toString(36), task_id: pend.task_id || "", repo: pend.repo, project: pend.project, baseBranch: pend.baseBranch || "main", commit_sha: String((merged.data && merged.data.sha) || ""), previous_sha: pend.baseCommit || "", checkpoint, at: new Date().toISOString(), summary: pend.summary, files: Object.keys(files), preview_url: pend.preview_url || codeTempPreview(pend.branch, pend.repo) };
+      const rows = await codeHistoryLoad(env, user, pend.repo);
+      let checkpoint = null, checkpointError = "";
+      try { checkpoint = await codeTaskCheckpointSnapshot(env, user, pend.repo, pend.task_id, Object.keys(files)); }
+      catch { checkpointError = "task_record_read_failed"; }
+      const record = { id: "push-" + Date.now().toString(36), task_id: pend.task_id || "", repo: pend.repo, project: pend.project, baseBranch: pend.baseBranch || "main", commit_sha: String((merged.data && merged.data.sha) || ""), previous_sha: pend.baseCommit || "", checkpoint, ...(checkpointError ? { checkpoint_status: "unavailable", checkpoint_error: checkpointError } : {}), at: new Date().toISOString(), summary: pend.summary, files: Object.keys(files), preview_url: pend.preview_url || codeTempPreview(pend.branch, pend.repo) };
       await codeHistorySave(env, user, pend.repo, [record, ...rows]);
       const removed = await codeDeleteBranch(env, pend.repo, pend.branch);
       return await finish("applied", { ok: true, pushed: true, consumed: true, status: "applied", merged: true, commit_sha: record.commit_sha, branch_deleted: !!removed.ok, history_id: record.id, reply: "✅ 冲突已解决并合并到 " + (pend.baseBranch || "main") }, []);
@@ -3681,7 +3916,10 @@ async function codeConfirm(env, user, yes, input = {}) {
     if (!merged.ok) return await finish("conflict", { ok: false, pending: true, conflict: true, status: "conflict", reply: lines.join("\n") + "\n❌ 临时分支未能合并到 " + (pend.baseBranch || "main") + "：" + merged.msg + "。临时分支仍保留，可重试或删除。" }, pend.edits);
     const commitSha = String((merged.data && merged.data.sha) || "");
     const rows = await codeHistoryLoad(env, user, pend.repo);
-    const checkpoint = await codeTaskCheckpointSnapshot(env, user, pend.repo, pend.task_id, paths), record = { id: "push-" + Date.now().toString(36), task_id: pend.task_id || "", actor: String(user), repo: pend.repo, project: pend.project, baseBranch: pend.baseBranch || "main", commit_sha: commitSha, previous_sha: pend.baseCommit || "", checkpoint, at: new Date().toISOString(), summary: pend.summary, files: paths, preview_url: pend.preview_url || codeTempPreview(pend.branch, pend.repo) };
+    let checkpoint = null, checkpointError = "";
+    try { checkpoint = await codeTaskCheckpointSnapshot(env, user, pend.repo, pend.task_id, paths); }
+    catch { checkpointError = "task_record_read_failed"; }
+    const record = { id: "push-" + Date.now().toString(36), task_id: pend.task_id || "", actor: String(user), repo: pend.repo, project: pend.project, baseBranch: pend.baseBranch || "main", commit_sha: commitSha, previous_sha: pend.baseCommit || "", checkpoint, ...(checkpointError ? { checkpoint_status: "unavailable", checkpoint_error: checkpointError } : {}), at: new Date().toISOString(), summary: pend.summary, files: paths, preview_url: pend.preview_url || codeTempPreview(pend.branch, pend.repo) };
     await codeHistorySave(env, user, pend.repo, [record, ...rows]);
     const removed = await codeDeleteBranch(env, pend.repo, pend.branch);
     return await finish("applied", { ok: true, pushed: true, consumed: true, status: "applied", merged: true, commit_sha: commitSha, branch_deleted: !!removed.ok, history_id: record.id, reply: lines.join("\n") + "\n✅ 已合并到 " + (pend.baseBranch || "main") + (removed.ok ? "，临时分支已删除。" : "；临时分支删除失败，请稍后清理：" + removed.msg) }, []);
@@ -3694,8 +3932,16 @@ async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, rep
   o = o && typeof o === "object" ? o : { inCode: !!o };
   if (o.task_id && !codeTaskId(o.task_id)) return { ok: false, reply: "任务 ID 不合法，已停止代码任务。" };
   const taskId = codeTaskId(o.task_id) || codeNewTaskId();
+  const providerContext = { user, accountId: String(o.provider_account_id || ""), model: String(o.provider_model || ""),
+    fallbackAccountIds: Array.isArray(o.fallback_account_ids) ? o.fallback_account_ids.map(String).slice(0, 3) : [],
+    taskId, agentId: String(o.agent_id || "code-assistant"),
+    timeoutMs: Number(o.timeoutMs) || (String(o.agent_id || "") === "cron-issue-agent" ? 60000 : 30000),
+    budgetMs: Number(o.budgetMs) || 110000 };
   const kind = codeShortcutKind(text), inCode = !!(o.inCode || o.forced);
   if (kind === "confirm") {
+    // Do not let a read-only user trigger fallback expiry cleanup while resolving a chat confirmation.
+    const ownerGuard = codeOwnerGuard(env, user, "确认或丢弃代码修改");
+    if (ownerGuard) return { ok: false, status: 403, reply: ownerGuard };
     const requestedProject = String(o.project || "");
     const selectedProject = codeProjectRegistry(env).find((p) => p.repo.toLowerCase() === requestedProject.toLowerCase() || p.names.some((name) => name.toLowerCase() === requestedProject.toLowerCase()));
     const pendingRepo = selectedProject ? selectedProject.repo : requestedProject;
@@ -3709,9 +3955,9 @@ async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, rep
     const proj = codeProjectRegistry(env).find((p) => p.names.some((candidate) => candidate.toLowerCase() === name.toLowerCase()));
     if (!proj) return { ok: false, reply: "❌ 当前项目不在 Worker 的 CODE_REPOS 授权白名单内，已拒绝读取或写入。请先由管理员把 owner/repo 加入 CODE_REPOS。" };
     const req = String(text).replace(CODE_TRIGGER_RE, " ").replace(/^[\s,，:：、]+/, "").trim();
-    return await codeProject(env, user, proj, req, history, !!o.ui, taskId, o.parent_task_id);
+    return await codeProject(env, user, proj, req, history, !!o.ui, taskId, o.parent_task_id, providerContext);
   }
-  return inCode ? await codeAssist(env, user, text, history, o.budgetMs) : null;
+  return inCode ? await codeAssist(env, user, text, history, o.budgetMs, providerContext) : null;
 }
 // 前端带 stream:true → SSE 流式(每 5 秒心跳)；老前端不带 → 一整段 JSON(等待时发空格保活)
 // 需要：KV 绑定(变量名 KV)、REG_TOKEN；可选：GROQ_KEYS / OPENROUTER_KEYS / GEMINI_KEYS(逗号分隔)、AGG_URL、
@@ -3731,7 +3977,7 @@ async function edgeTtsWs(text, voice, ratePct) {
   const hashBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(BigInt(t) * 10000000n) + TOKEN));
   const gec = [...new Uint8Array(hashBuf)].map((b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
   const cid = crypto.randomUUID().replace(/-/g, "");
-  const resp = await fetch(`https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken=${TOKEN}&Sec-MS-GEC=${gec}&Sec-MS-GEC-Version=${VER}&ConnectionId=${cid}`, { headers: { Upgrade: "websocket", Origin: "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold", "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0", Pragma: "no-cache", "Cache-Control": "no-cache" } });
+  const resp = await fetch(`https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken=${TOKEN}&Sec-MS-GEC=${gec}&Sec-MS-GEC-Version=${VER}&ConnectionId=${cid}`, { headers: { Upgrade: "websocket", Origin: "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold", "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0", Pragma: "no-cache", "Cache-Control": "no-cache" }, redirect: "error" });
   const ws = resp.webSocket; if (!ws) throw new Error("WebSocket 没连上（HTTP " + resp.status + "）");
   ws.accept();
   return await new Promise((resolve, reject) => {
@@ -3922,27 +4168,38 @@ async function providerCredentialLoad(env, user, accountId) {
     return { ok: true, account: providerAccountView(record), credential };
   } catch { return { ok: false, status: 503, code: "CREDENTIAL_UNAVAILABLE" }; }
 }
-async function providerAccountRouteContext(request, env, url, body) {
+async function providerAccountRouteContext(request, env, url, body, serviceId) {
   const user = await providerAccountAuthUser(request, env, url);
   if (!user) return { ok: false, status: 401, code: "AUTH_REQUIRED" };
-  const accountId = String(body && body.provider_account_id || "").trim();
-  if (!accountId) return { ok: false, status: 403, code: "PROVIDER_ACCOUNT_REQUIRED" };
   const bearer = String(request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  let accountId = String(body && body.provider_account_id || "").trim();
+  let providerModel = String(body && (body.provider_model || body.model) || "").trim();
+  let fallbackAccountIds = Array.isArray(body && body.fallback_account_ids) ? body.fallback_account_ids.map(String) : [];
+  const service = bearer.startsWith("omcron_") ? "cron_issue_agent" : String(serviceId || "");
+  if (!accountId && service) {
+    const binding = await providerServiceBindingLoad(env, user, service);
+    if (!binding.ok) return { ok: false, status: 403, code: binding.code || "SERVICE_BINDING_NOT_CONFIGURED" };
+    accountId = binding.provider_account_id;
+    if (!providerModel) providerModel = binding.provider_model;
+    if (!fallbackAccountIds.length) fallbackAccountIds = binding.fallback_account_ids;
+  }
+  if (!accountId) return { ok: false, status: 403, code: "PROVIDER_ACCOUNT_REQUIRED" };
   if (bearer.startsWith("omcron_")) {
     const binding = await providerServiceBindingLoad(env, user, "cron_issue_agent");
     if (!binding.ok) return { ok: false, status: 403, code: binding.code || "SERVICE_BINDING_NOT_CONFIGURED" };
     if (accountId !== binding.provider_account_id) return { ok: false, status: 403, code: "SERVICE_ACCOUNT_BINDING_MISMATCH" };
-    if (String(body && body.model || "").trim() !== binding.provider_model) return { ok: false, status: 403, code: "SERVICE_MODEL_BINDING_MISMATCH" };
+    if (providerModel !== binding.provider_model) return { ok: false, status: 403, code: "SERVICE_MODEL_BINDING_MISMATCH" };
     if (String(body && body.agent_id || "") !== "cron-issue-agent" || !String(body && body.task_id || "").startsWith("cron-issue-")) return { ok: false, status: 403, code: "SERVICE_AGENT_IDENTITY_MISMATCH" };
     const requestedFallbacks = Array.isArray(body && body.fallback_account_ids) ? body.fallback_account_ids.map(String) : [];
-    if (requestedFallbacks.length !== binding.fallback_account_ids.length || requestedFallbacks.some((id, index) => id !== String(binding.fallback_account_ids[index]))) return { ok: false, status: 403, code: "SERVICE_FALLBACK_BINDING_MISMATCH" };
+    if (requestedFallbacks.length && (requestedFallbacks.length !== binding.fallback_account_ids.length || requestedFallbacks.some((id, index) => id !== String(binding.fallback_account_ids[index])))) return { ok: false, status: 403, code: "SERVICE_FALLBACK_BINDING_MISMATCH" };
+    fallbackAccountIds = binding.fallback_account_ids;
   }
   const loaded = await providerCredentialLoad(env, user, accountId);
-  if (!loaded.ok) return { ok: false, status: loaded.status || 403, code: loaded.code || "ACCOUNT_NOT_AUTHORIZED" };
-  return { ok: true, user, account: loaded.account, accountId };
+  if (!loaded.ok) return { ok: false, status: 403, code: loaded.code || "ACCOUNT_NOT_AUTHORIZED" };
+  return { ok: true, user, account: loaded.account, accountId, providerModel, fallbackAccountIds };
 }
 
-const PROVIDER_SERVICE_BINDINGS = new Set(["feishu_agent", "cron_issue_agent", "image_generation", "audio_transcription"]);
+const PROVIDER_SERVICE_BINDINGS = new Set(["feishu_agent", "cron_issue_agent", "image_generation", "audio_transcription", "workbench_agent"]);
 function providerServiceModelAllowed(service, provider, model) {
   const id = String(model || "");
   if (service === "image_generation") return provider === "openai" && /^gpt-image-(?:2(?:\.5|\.6)?(?:-|$)|1\.5(?:-|$))/.test(id);
@@ -4447,8 +4704,12 @@ async function providerAccountChat(env,user,id,input){
   const agent_run_id=input.agent_run_id==null?crypto.randomUUID().replace(/-/g,""):String(input.agent_run_id).trim().toLowerCase();
   if(!/^[a-f0-9]{32}$/.test(correlation_id)||!/^[a-f0-9]{32}$/.test(agent_run_id))return{ok:false,status:400,code:"MODEL_EXECUTION_CONTEXT_INVALID"};
   const hasScopeClaim=input.project_id!=null||input.resource_scope!=null;
-  const executionScopeFields=hasScopeClaim?await providerExecutionScopeResolve(env,user,task_id,input.project_id,input.resource_scope):{};
-  if(hasScopeClaim&&!executionScopeFields)return{ok:false,status:403,code:"EXECUTION_RESOURCE_SCOPE_INVALID"};
+  let executionScopeFields={};
+  if(hasScopeClaim){
+    try{executionScopeFields=await providerExecutionScopeResolve(env,user,task_id,input.project_id,input.resource_scope);}
+    catch{return{ok:false,status:503,code:"TASK_RECORD_UNAVAILABLE"};}
+    if(!executionScopeFields)return{ok:false,status:403,code:"EXECUTION_RESOURCE_SCOPE_INVALID"};
+  }
   const modelVerified=Array.isArray(loaded.account.verified_models)&&loaded.account.verified_models.includes(model);
   if(!modelVerified)return{ok:false,status:403,code:"MODEL_NOT_VERIFIED"};
   const policy=providerPolicyEvaluateModelCall({action:"provider.model.invoke",user,task_id,agent_id,correlation_id,agent_run_id,account_id:id,account_owner_matches:loaded.account.account_id===id,provider:loaded.account.provider,model,model_verified:modelVerified,project_id:executionScopeFields&&executionScopeFields.project_id,resource_scope:executionScopeFields&&executionScopeFields.resource_scope});
@@ -4483,7 +4744,7 @@ async function providerAccountChat(env,user,id,input){
     return{ok:true,task_id,agent_id,text:text.slice(0,50000),provider:loaded.account.provider,model,usage,...costs,correlation_id,agent_run_id,audit_event_id:done.event_id};
   }catch(e){await providerAuditAppend(env,user,{event_type:"model_call.failed",task_id,agent_id,correlation_id,agent_run_id,...policyFields,...executionScopeFields,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,error_code:String(e.message||"MODEL_CALL_FAILED").slice(0,80)}).catch(()=>{});const fallbackIds=Array.isArray(input.fallback_account_ids)?input.fallback_account_ids.slice(0,3):[];
     if(input.allow_fallback===true){for(const fallbackId of fallbackIds){if(!PROVIDER_ACCOUNT_ID_RE.test(String(fallbackId))||fallbackId===id)continue;const fallback=await providerAccountChat(env,user,String(fallbackId),{...input,allow_fallback:false,fallback_account_ids:[]});if(fallback.ok){await providerAuditAppend(env,user,{event_type:"model_call.fallback",task_id,agent_id,correlation_id,agent_run_id,...policyFields,...executionScopeFields,from_account_id:id,to_account_id:String(fallbackId),provider:fallback.provider,model:fallback.model});return{...fallback,fallback_from_account_id:id};}}}
-    return{ok:false,status:e.lifecycleStatus||502,code:String(e.message||"MODEL_CALL_FAILED").slice(0,80),correlation_id,agent_run_id};}
+    return{ok:false,status:e.lifecycleStatus||e.status||502,code:String(e.message||"MODEL_CALL_FAILED").slice(0,80),correlation_id,agent_run_id};}
 }
 async function providerExecutionScopeResolve(env,user,taskId,projectId,scope){
   if(!scope||typeof scope!=="object"||Array.isArray(scope))return null;
@@ -4494,7 +4755,7 @@ async function providerExecutionScopeResolve(env,user,taskId,projectId,scope){
   if(!repo||repo.toLowerCase()!==project.toLowerCase()||!codeRepoOk(env,repo)||!ref||!raw.length||raw.length>100)return null;
   const allowed_paths=[...new Set(raw.map(path=>String(path||"").trim()))].sort();
   if(allowed_paths.length!==raw.length||allowed_paths.some(path=>!codePathOk(path)||codePathProtected(path)))return null;
-  const task=await codeTaskLoad(env,user,repo,taskId).catch(()=>null);
+  const task=await codeTaskLoad(env,user,repo,taskId,{strictRead:true});
   const manifest=task&&codeTaskManifestNormalize(task.task_manifest);
   if(!task||String(task.owner_user||"")!==String(user||"")||String(task.repo||"").toLowerCase()!==repo.toLowerCase()||
     !manifest||manifest.base_ref!==ref||JSON.stringify(manifest.allowed_paths)!==JSON.stringify(allowed_paths))return null;
@@ -12451,10 +12712,15 @@ async function handle(request, env, ctx) {
     }
     if (path === "/api/code" && request.method === "POST") {
       const b = await request.json().catch(() => ({}));
-      const user = await userFromReq(request, env, url, String(b.token || ""));
-      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
-      const r = await codeChatEntry(env, user, String(b.text == null ? (b.prompt || "") : b.text), b.history, { inCode: true, forced: b.code_mode === true, project: String(b.code_project || ""), ui: b.code_mode === true, task_id: b.task_id, parent_task_id: b.parent_task_id });
-      return json(r, r.ok ? 200 : 502);
+      const routeAuth = await providerAccountRouteContext(request, env, url, b, "workbench_agent");
+      if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code }, routeAuth.status || 403);
+      const r = await codeChatEntry(env, routeAuth.user, String(b.text == null ? (b.prompt || "") : b.text), b.history, {
+        inCode: true, forced: b.code_mode === true, project: String(b.code_project || ""), ui: b.code_mode === true,
+        task_id: b.task_id, parent_task_id: b.parent_task_id, provider_account_id: routeAuth.accountId,
+        provider_model: routeAuth.providerModel, fallback_account_ids: routeAuth.fallbackAccountIds,
+        agent_id: String(b.agent_id || "code-assistant"), budgetMs: Math.min(420000, Math.max(15000, Number(b.code_budget_ms) || 110000))
+      });
+      return json(r, r.ok ? 200 : (r.status || 502));
     }
     if (path === "/api/code/file" && request.method === "GET") {
       const user = await userFromReq(request, env, url, "");
