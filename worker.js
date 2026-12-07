@@ -1025,14 +1025,27 @@ async function codeWorkbenchBranchRejectFileUnlocked(env, user, body = {}) {
       if (!deleted.ok) return { ok: false, msg: "删除新增文件失败：" + deleted.msg };
     }
   }
-  const audit = await env.KV.get(codeWorkbenchBranchKey(user, repo), "json").catch(() => null);
-  if (audit) {
+  let auditSaved = false, taskEventSaved = false;
+  try {
+    const audit = { ...current };
+    delete audit.ok;
+    delete audit.active;
     audit.last_reviewed_by = String(user);
     audit.review_events = [...(Array.isArray(audit.review_events) ? audit.review_events : []), { action: "reject_file", task_id: current.task_id || "", path, previous_path: String(body.previous_path || ""), actor: String(user), at: new Date().toISOString() }].slice(-100);
     await env.KV.put(codeWorkbenchBranchKey(user, repo), JSON.stringify(audit), { expirationTtl: 2592000 });
+    auditSaved = true;
+  } catch (_) {}
+  if (taskId) {
+    try {
+      const taskEvent = await codeTaskRecord(env, user, repo, taskId, { status: "running", stage: "reviewing", branch: current.branch, event: { type: "file_rejected", path, previous_path: String(body.previous_path || ""), actor: String(user) } });
+      taskEventSaved = !!taskEvent;
+    } catch (_) {}
   }
-  if (taskId) await codeTaskRecord(env, user, repo, taskId, { status: "running", stage: "reviewing", branch: current.branch, event: { type: "file_rejected", path, previous_path: String(body.previous_path || ""), actor: String(user) } });
-  return { ok: true, rejected: true, task_id: taskId || "", path, previous_path: String(body.previous_path || "") };
+  if (!auditSaved || (taskId && !taskEventSaved)) {
+    return { ok: false, status: 503, rejected: true, partial: true, task_id: taskId || "", path, previous_path: String(body.previous_path || ""), audit_saved: auditSaved, task_event_saved: taskEventSaved,
+      msg: "文件已恢复到基线，但操作者/任务审计事件未完整持久化；请刷新核对后重试审计。" };
+  }
+  return { ok: true, rejected: true, task_id: taskId || "", path, previous_path: String(body.previous_path || ""), audit_saved: auditSaved, task_event_saved: taskEventSaved };
 }
 async function codeWorkbenchBranchRejectFile(env, user, body = {}) {
   const repo = String(body.repo || "");
