@@ -157,7 +157,7 @@ The existing `ARCHITECTURE-VERIFIED-GAP-REGISTER.md` remains the single architec
 
 ### Product definition
 
-OpenManus Gateway is not a single-purpose business Agent. It is a **globally reusable Agent orchestration engine** that powers multiple commercial, domain-specific, and user-defined Agents. The shared AgentOS / Universal Agent Engine is the product's core platform capability; scenario Agents are composable products or packages running on that engine.
+OpenManus Gateway is not a single-purpose business Agent. It is a **globally reusable Agent orchestration engine** that powers multiple commercial, domain-specific, and user-defined Agents. The Universal Agent Engine, governed by the single Total Agent, is the product's core orchestration system. AgentOS provides the cognitive kernel for each individual Agent running within that system; scenario Agents are composable products or packages executed by the engine.
 
 The Total Agent is the orchestration and governance authority for a task. It interprets the user's goal, builds a bounded plan, selects and coordinates specialist Agents, routes work to authorized model providers and tools, validates outputs, handles failures and handoffs, and produces traceable deliverables. "Total Agent as the master gate" means that agent selection, context access, tool execution, side effects, and delivery remain subject to explicit identity, authorization, scope, policy, and approval checks. It does not mean an unrestricted super-agent.
 
