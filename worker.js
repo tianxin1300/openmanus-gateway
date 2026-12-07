@@ -4737,7 +4737,7 @@ async function providerAccountRouteContext(request, env, url, body, serviceId) {
   if (!loaded.ok) return { ok: false, status: 403, code: loaded.code || "ACCOUNT_NOT_AUTHORIZED" };
   return { ok: true, user, account: loaded.account, accountId, providerModel, fallbackAccountIds };
 }
-const PROVIDER_SERVICE_BINDINGS = new Set(["feishu_agent", "cron_issue_agent", "image_generation", "audio_transcription", "workbench_agent"]);
+const PROVIDER_SERVICE_BINDINGS = new Set(["feishu_agent", "cron_issue_agent", "image_generation", "audio_transcription", "workbench_agent", "web_chat"]);
 function providerServiceModelAllowed(service, provider, model) {
   const id = String(model || "");
   if (service === "image_generation") return provider === "openai" && /^gpt-image-(?:2(?:\.5|\.6)?(?:-|$)|1\.5(?:-|$))/.test(id);
