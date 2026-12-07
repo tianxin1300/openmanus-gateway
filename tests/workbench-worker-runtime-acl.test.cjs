@@ -308,3 +308,64 @@ test('TSP-071: actual Worker save/reject/merge routes fail closed on task-store 
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test('TSP-072: actual Worker pending route distinguishes pending KV outage from a genuinely absent pending record', async () => {
+  const { default: worker } = await import('../worker.js');
+  const pendingKey = 'code:pend:owner:owner/app';
+  const autoDebugKey = 'code:auto-debug-result:owner:owner/app';
+  const data = new Map([['token:owner-token', 'owner']]);
+  let failPendingRead = true, pendingReads = 0, autoDebugReads = 0, puts = 0, deletes = 0, githubCalls = 0;
+  const kv = {
+    async get(key, type) {
+      key = String(key);
+      if (key === pendingKey) {
+        pendingReads++;
+        if (failPendingRead) throw new Error('pending KV unavailable');
+      }
+      if (key === autoDebugKey) autoDebugReads++;
+      const value = data.get(key);
+      if (value == null) return null;
+      return type === 'json' ? JSON.parse(String(value)) : value;
+    },
+    async put(key, value) { puts++; data.set(String(key), String(value)); },
+    async delete(key) { deletes++; data.delete(String(key)); },
+    async list({ prefix = '' } = {}) {
+      return { keys: [...data.keys()].filter(key => key.startsWith(prefix)).map(name => ({ name })) };
+    }
+  };
+  const env = { KV: kv, CODE_OWNER: 'owner', CODE_REPOS: 'owner/app', GH_PAT: 'test-only' };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    githubCalls++;
+    return new Response(JSON.stringify({ message: 'unexpected GitHub request' }), {
+      status: 404, headers: { 'Content-Type': 'application/json' }
+    });
+  };
+  const request = () => new Request('https://worker.test/api/code/pending?repo=owner%2Fapp', {
+    headers: { Authorization: 'Bearer owner-token' }
+  });
+  try {
+    const outage = await worker.fetch(request(), env, {});
+    assert.equal(outage.status, 503, 'pending KV outage must not be presented as an empty pending list');
+    assert.match((await outage.json()).msg, /读取持久化待处理任务状态失败/);
+    assert.equal(pendingReads, 1);
+    assert.equal(autoDebugReads, 0, 'must stop before reading the secondary auto-debug result as if pending were absent');
+    assert.equal(githubCalls, 0);
+    assert.equal(puts, 0);
+    assert.equal(deletes, 0);
+
+    failPendingRead = false;
+    const missing = await worker.fetch(request(), env, {});
+    assert.equal(missing.status, 200);
+    const payload = await missing.json();
+    assert.equal(payload.pending, null, 'a successful KV read with no record is a genuine empty state');
+    assert.equal(pendingReads, 2);
+    assert.equal(autoDebugReads, 1);
+    assert.equal(githubCalls, 0);
+    assert.equal(puts, 0);
+    assert.equal(deletes, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
