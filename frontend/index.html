@@ -3243,10 +3243,10 @@ function fillVoices() {
 function saveVoice() { lsSet("openmanus_voice_settings", JSON.stringify(window.omVoiceSettings)); }
 function renderProviderAccountSettings(box) {
   const providers = ["openai", "anthropic", "google", "openrouter", "groq", "nvidia", "deepseek", "mistral", "xai", "cerebras"];
-  const providerLabels = { openai: "OpenAI", anthropic: "Anthropic", google: "Google Gemini", openrouter: "OpenRouter", groq: "Groq", nvidia: "NVIDIA", deepseek: "DeepSeek", mistral: "Mistral", xai: "xAI", cerebras: "Cerebras Inference" };
+  const labels = { openai: "OpenAI", anthropic: "Anthropic", google: "Google Gemini", openrouter: "OpenRouter", groq: "Groq", nvidia: "NVIDIA", deepseek: "DeepSeek", mistral: "Mistral", xai: "xAI", cerebras: "Cerebras Inference" };
   const section = artEl("section", "settings-token-section");
   section.appendChild(artEl("strong", "", "AI 平台账户"));
-  section.appendChild(artEl("small", "settings-note", "当前接入以用户自有官方 API Key 为主。OpenAI 官方 ChatGPT 登录（SIWC）是并行路径：身份登录与可选 Plan Usage 分开授权，目前尚未接入；Plan Usage 令牌必须由用户控制的本地/自托管 Runtime 持有，不能存入云端 Worker。Google Gemini CLI 的 Google 账号 OAuth 仅用于 Gemini Code Assist，Google 条款禁止第三方工具/服务复用；Google Gemini Developer API 仍使用官方 API Key，Google AI Pro/Ultra 订阅额度不是通用 Developer API 权益；Vertex AI 用户 ADC 尚未接入且必须留在用户控制的 Local Runtime。Cerebras Inference API Key 可作为独立推理平台接入，具体模型仍受各自模型许可约束。保存 API Key 后由服务端加密保存，不写入本地存储。"));
+  section.appendChild(artEl("small", "settings-note", "当前已实现用户自有官方 API Key 的加密账户管理。官方账户 OAuth/设备授权仍按各 Provider 的官方能力逐项接入；未实现的授权方式不会冒充支持。Google Gemini CLI 登录不等于 Gemini Developer API 授权，网页订阅也不自动包含 API 额度。保存的 API Key 由服务端加密，不写入浏览器本地存储。"));
   const status = artEl("div", "settings-note", "正在读取账户…");
   status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite");
   section.appendChild(status);
@@ -3254,16 +3254,21 @@ function renderProviderAccountSettings(box) {
   form.style.cssText = "display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:10px";
   const providerSelect = document.createElement("select");
   providerSelect.setAttribute("aria-label", "AI 平台");
-  providers.forEach(provider => providerSelect.appendChild(new Option(providerLabels[provider] || provider, provider)));
+  providers.forEach(provider => providerSelect.appendChild(new Option(labels[provider], provider)));
   const displayName = document.createElement("input");
   displayName.type = "text"; displayName.maxLength = 80; displayName.placeholder = "账户显示名称（可选）"; displayName.setAttribute("aria-label", "账户显示名称");
   const apiKeyInput = document.createElement("input");
   apiKeyInput.type = "password"; apiKeyInput.autocomplete = "off"; apiKeyInput.autocapitalize = "off"; apiKeyInput.spellcheck = false;
-  apiKeyInput.placeholder = "粘贴 Provider API Key"; apiKeyInput.setAttribute("aria-label", "Provider API Key");
-  const expiryInput = document.createElement("input"); expiryInput.type = "datetime-local"; expiryInput.setAttribute("aria-label", "本地授权截止时间（可选）"); expiryInput.title = "仅在聚合体本地限制该账户的使用期限，不代表 Provider 官方授权期限";
+  apiKeyInput.placeholder = "粘贴 Provider 官方 API Key"; apiKeyInput.setAttribute("aria-label", "Provider API Key");
+  const expiryInput = document.createElement("input");
+  expiryInput.type = "datetime-local"; expiryInput.setAttribute("aria-label", "本地授权截止时间（可选）");
+  expiryInput.title = "仅在聚合体本地限制该账户的使用期限，不代表 Provider 官方授权期限";
   const styleControl = element => { element.style.cssText = "display:block;width:100%;min-width:0;box-sizing:border-box;min-height:40px;padding:9px 10px;border:1px solid #dce3eb;border-radius:8px;background:#fff;color:#263445;font:inherit;font-size:13px"; };
   [providerSelect, displayName, apiKeyInput, expiryInput].forEach(styleControl);
   form.append(providerSelect, displayName, apiKeyInput, expiryInput);
+  const accountList = artEl("div", "");
+  let accounts = [];
+  const refreshButton = setBtn("刷新账户", () => refreshAccounts(), "settings-token-copy");
   const addButton = setBtn("添加并验证账户", async () => {
     if (!authToken) { status.textContent = "请先登录当前聚合体账号。"; return; }
     const key = apiKeyInput.value.trim();
@@ -3275,15 +3280,15 @@ function renderProviderAccountSettings(box) {
         body: JSON.stringify({ provider: providerSelect.value, display_name: displayName.value.trim(), api_key: key, expires_at: expiryInput.value ? new Date(expiryInput.value).toISOString() : null })
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data.ok || !data.account || !data.account.account_id) throw new Error(data.msg || data.code || "账户保存失败");
-      status.textContent = "账户已加密保存，正在向 Provider 官方接口验证…";
-      const verifyResponse = await authFetch(GATEWAY + "/api/provider-accounts/" + encodeURIComponent(data.account.account_id) + "/verify", {
-        method: "POST", headers: { "Accept": "application/json" }
-      });
-      const verified = await verifyResponse.json().catch(() => ({}));
-      if (!verifyResponse.ok || !verified.ok) status.textContent = "账户已保存，但连接验证未通过（" + String(verified.code || "VERIFY_FAILED") + "）；该账户仍不可用于模型调用。";
-      else status.textContent = "官方连接验证通过 · 已登记 " + (verified.models || []).length + " 个可用模型。";
-      displayName.value = ""; expiryInput.value = ""; await refreshAccounts();
+      if (!response.ok || !data.ok || !data.account || !data.account.account_id) throw new Error(data.code || "账户保存失败");
+      status.textContent = "账户已加密保存，正在验证 Provider API…";
+      const verifiedResponse = await authFetch(GATEWAY + "/api/provider-accounts/" + encodeURIComponent(data.account.account_id) + "/verify", { method: "POST", headers: { "Accept": "application/json" } });
+      const verified = await verifiedResponse.json().catch(() => ({}));
+      status.textContent = !verifiedResponse.ok || !verified.ok
+        ? "账户已保存，但验证未通过（" + String(verified.code || "VERIFY_FAILED") + "）；该账户仍不可用于模型调用。"
+        : "Provider API 验证通过 · 已登记 " + (verified.models || []).length + " 个模型。";
+      displayName.value = ""; expiryInput.value = "";
+      await refreshAccounts();
     } catch (error) {
       status.textContent = "账户接入失败：" + String(error.message || error);
     } finally {
@@ -3292,105 +3297,11 @@ function renderProviderAccountSettings(box) {
     }
   }, "settings-token-copy");
   form.appendChild(addButton);
-  section.appendChild(form);
-  const accountList = artEl("div", "");
-  section.appendChild(accountList);
-  const serviceSection = artEl("section", "settings-token-section");
-  serviceSection.appendChild(artEl("strong", "", "服务 Agent 模型账户绑定"));
-  serviceSection.appendChild(artEl("small", "settings-note", "为 Feishu Agent、Cron Issue Agent、图像生成和语音识别分别指定已验证账户与模型。绑定由服务端按当前登录用户保存并审计；未绑定、账户撤销或模型失效时默认拒绝调用。图像生成当前仅开放 OpenAI GPT Image；语音识别当前仅开放 OpenAI gpt-transcribe 与 Groq Whisper。"));
-  const bindingStatus = artEl("div", "settings-note", "正在读取服务绑定…");
-  bindingStatus.setAttribute("role", "status"); bindingStatus.setAttribute("aria-live", "polite");
-  serviceSection.appendChild(bindingStatus);
-  const bindingList = artEl("div", "");
-  serviceSection.appendChild(bindingList);
-  const refreshButton = setBtn("刷新账户与服务绑定", () => refreshAccounts(), "settings-token-copy");
-  section.appendChild(refreshButton);
-  box.append(section, serviceSection);
-  let accounts = [];
-  const serviceNames = [{ id: "feishu_agent", label: "Feishu Agent" }, { id: "cron_issue_agent", label: "Cron Issue Agent" }, { id: "image_generation", label: "图像生成" }, { id: "audio_transcription", label: "语音识别" }];
-  async function loadBinding(service) {
-    const card = artEl("div", "settings-note");
-    card.style.cssText = "padding:10px;margin:8px 0";
-    card.appendChild(artEl("b", "", service.label));
-    const message = artEl("div", "settings-note", "正在读取绑定…");
-    message.setAttribute("role", "status"); message.setAttribute("aria-live", "polite");
-    card.appendChild(message);
-    bindingList.appendChild(card);
-    try {
-      const response = await authFetch(GATEWAY + "/api/provider-account-bindings/" + service.id, { cache: "no-store", headers: { "Accept": "application/json" } });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data.ok) throw new Error(data.code || "BINDING_READ_FAILED");
-      const current = data.binding || null;
-      message.textContent = current ? "当前绑定：" + (accounts.find(a => a.account_id === current.provider_account_id)?.display_name || current.provider_account_id.slice(0, 8)) + " · " + current.provider_model : "尚未绑定";
-      const serviceModels = account => (account.verified_models || []).filter(model => {
-        if (service.id === "image_generation") return account.provider === "openai" && /^gpt-image-(?:2(?:\.5|\.6)?(?:-|$)|1\.5(?:-|$))/.test(model);
-        if (service.id === "audio_transcription") return (account.provider === "openai" && /^gpt-transcribe(?:-|$)/.test(model)) || (account.provider === "groq" && /^whisper-large-v3(?:-turbo)?$/.test(model));
-        return true;
-      });
-      const eligible = accounts.filter(a => a.status === "verified" && a.verification_status === "verified" && a.auth_grant && a.auth_grant.status === "active" && (!a.expires_at || Date.parse(a.expires_at) > Date.now()) && serviceModels(a).length);
-      const accountSelect = document.createElement("select");
-      accountSelect.setAttribute("aria-label", service.label + " ProviderAccount");
-      accountSelect.appendChild(new Option(eligible.length ? "选择已验证账户" : "暂无已验证账户", ""));
-      eligible.forEach(a => accountSelect.appendChild(new Option((a.display_name || providerLabels[a.provider] || a.provider) + " · " + (providerLabels[a.provider] || a.provider), a.account_id)));
-      accountSelect.value = current && eligible.some(a => a.account_id === current.provider_account_id) ? current.provider_account_id : "";
-      const modelSelect = document.createElement("select");
-      modelSelect.setAttribute("aria-label", service.label + " 模型");
-      const fillModels = preferred => {
-        modelSelect.replaceChildren();
-        const account = eligible.find(a => a.account_id === accountSelect.value);
-        modelSelect.appendChild(new Option(account ? "选择已验证模型" : "先选择已验证账户", ""));
-        (account && serviceModels(account) || []).forEach(model => modelSelect.appendChild(new Option(model, model)));
-        modelSelect.value = account && account.verified_models.includes(preferred) ? preferred : "";
-      };
-      fillModels(current && current.provider_model || "");
-      accountSelect.onchange = () => fillModels("");
-      [accountSelect, modelSelect].forEach(styleControl);
-      card.append(accountSelect, modelSelect);
-      const actions = artEl("div", "");
-      actions.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;margin-top:8px";
-      const save = setBtn("保存绑定", async () => {
-        if (!accountSelect.value || !modelSelect.value) { message.textContent = "请选择已验证账户和模型。"; return; }
-        save.disabled = true;
-        try {
-          const saved = await authFetch(GATEWAY + "/api/provider-account-bindings/" + service.id, {
-            method: "PUT", headers: { "Content-Type": "application/json", "Accept": "application/json" },
-            body: JSON.stringify({ provider_account_id: accountSelect.value, provider_model: modelSelect.value, fallback_account_ids: [] })
-          });
-          const result = await saved.json().catch(() => ({}));
-          if (!saved.ok || !result.ok) throw new Error(result.code || "BINDING_SAVE_FAILED");
-          message.textContent = "绑定已保存并写入审计记录 · " + modelSelect.value;
-        } catch (error) { message.textContent = "绑定保存失败：" + String(error.message || error); }
-        finally { save.disabled = false; }
-      }, "settings-token-copy");
-      actions.appendChild(save);
-      if (current) {
-        const remove = setBtn("解除绑定", async () => {
-          if (!window.confirm("解除 " + service.label + " 的模型账户绑定？服务将立即因缺少绑定而拒绝模型调用。")) return;
-          remove.disabled = true;
-          try {
-            const deleted = await authFetch(GATEWAY + "/api/provider-account-bindings/" + service.id, {
-              method: "DELETE", headers: { "Content-Type": "application/json", "Accept": "application/json" },
-              body: JSON.stringify({ confirm: true })
-            });
-            const result = await deleted.json().catch(() => ({}));
-            if (!deleted.ok || !result.ok) throw new Error(result.code || "BINDING_REVOKE_FAILED");
-            message.textContent = "服务账户绑定已解除。";
-            await refreshAccounts();
-          } catch (error) { message.textContent = "解除失败：" + String(error.message || error); }
-          finally { remove.disabled = false; }
-        }, "settings-token-copy");
-        actions.appendChild(remove);
-      }
-      card.appendChild(actions);
-      if (!eligible.length) message.textContent += "；请先添加并验证 ProviderAccount。";
-    } catch (error) {
-      message.textContent = "绑定状态读取失败：" + String(error.message || error);
-    }
-  }
+  section.append(form, refreshButton, accountList);
+  box.appendChild(section);
   async function refreshAccounts() {
     if (!authToken) {
       status.textContent = "请先登录当前聚合体账号，才能管理自己的 ProviderAccount。";
-      bindingStatus.textContent = "请先登录，再配置服务绑定。";
       addButton.disabled = true; refreshButton.disabled = true; return;
     }
     refreshButton.disabled = true;
@@ -3399,17 +3310,16 @@ function renderProviderAccountSettings(box) {
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.ok) throw new Error(data.code || "ACCOUNT_READ_FAILED");
       accounts = Array.isArray(data.accounts) ? data.accounts : [];
-      status.textContent = "已读取 " + accounts.length + " 个账户；只有官方验证通过的账户可以绑定和调用。";
+      status.textContent = "已读取 " + accounts.length + " 个账户；只有验证通过且未撤销的账户可供已接入的调用入口使用。";
       accountList.replaceChildren();
       if (!accounts.length) accountList.appendChild(artEl("div", "settings-note", "尚未添加 AI 平台账户。"));
       accounts.forEach(account => {
         const row = artEl("div", "settings-note");
         row.style.cssText = "padding:9px 10px;margin:7px 0";
-        const title = artEl("b", "", (account.display_name || providerLabels[account.provider] || account.provider) + " · " + (providerLabels[account.provider] || account.provider));
+        const title = artEl("b", "", (account.display_name || labels[account.provider] || account.provider) + " · " + (labels[account.provider] || account.provider));
         const expired = !!(account.expires_at && Date.parse(account.expires_at) <= Date.now());
-        const state = account.status === "revoked" ? "已撤销" : expired ? "授权已过期" : account.status === "verified" && account.verification_status === "verified" && account.auth_grant && account.auth_grant.status === "active" ? "已验证" : "未验证";
-        const expiryLabel = account.expires_at ? " · 本地截止 " + new Date(account.expires_at).toLocaleString() : "";
-        const detail = artEl("small", "settings-note", state + (account.verified_models && account.verified_models.length ? " · " + account.verified_models.length + " 个可用模型" : "") + expiryLabel);
+        const state = account.status === "revoked" ? "已撤销" : expired ? "本地授权已过期" : account.status === "verified" && account.verification_status === "verified" && account.auth_grant && account.auth_grant.status === "active" ? "已验证" : "未验证";
+        const detail = artEl("small", "settings-note", state + (account.verified_models && account.verified_models.length ? " · " + account.verified_models.length + " 个模型" : "") + (account.expires_at ? " · 本地截止 " + new Date(account.expires_at).toLocaleString() : ""));
         row.append(title, detail);
         const actions = artEl("div", "");
         actions.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;margin-top:7px";
@@ -3419,12 +3329,10 @@ function renderProviderAccountSettings(box) {
           rotateInput.placeholder = "新 API Key（轮换后需重新验证）"; rotateInput.setAttribute("aria-label", (account.display_name || account.provider) + " 新 API Key");
           styleControl(rotateInput);
           const rotateExpiry = document.createElement("input"); rotateExpiry.type = "datetime-local"; rotateExpiry.setAttribute("aria-label", "轮换后本地授权截止时间（可选）"); styleControl(rotateExpiry);
-          actions.append(rotateInput, rotateExpiry);
-          actions.appendChild(setBtn("轮换密钥", async () => {
+          const rotateButton = setBtn("轮换密钥", async () => {
             const nextKey = rotateInput.value.trim();
             if (nextKey.length < 16) { status.textContent = "新 API Key 长度不足；未提交。"; return; }
-            const rotateButton = actions.querySelector("button");
-            if (rotateButton) rotateButton.disabled = true;
+            rotateButton.disabled = true;
             try {
               const rotated = await authFetch(GATEWAY + "/api/provider-accounts/" + encodeURIComponent(account.account_id) + "/rotate", {
                 method: "POST", headers: { "Content-Type": "application/json", "Accept": "application/json" },
@@ -3432,45 +3340,47 @@ function renderProviderAccountSettings(box) {
               });
               const result = await rotated.json().catch(() => ({}));
               if (!rotated.ok || !result.ok) throw new Error(result.code || "CREDENTIAL_ROTATION_FAILED");
-              const verifiedResponse = await authFetch(GATEWAY + "/api/provider-accounts/" + encodeURIComponent(account.account_id) + "/verify", { method: "POST", headers: { "Accept": "application/json" } });
-              const verified = await verifiedResponse.json().catch(() => ({}));
-              const rotationMessage = !verifiedResponse.ok || !verified.ok
-                ? "密钥已轮换，但新凭据验证失败（" + String(verified.code || "VERIFY_FAILED") + "）；账户保持未验证，不能调用模型。"
+              const verifyResponse = await authFetch(GATEWAY + "/api/provider-accounts/" + encodeURIComponent(account.account_id) + "/verify", { method: "POST", headers: { "Accept": "application/json" } });
+              const verified = await verifyResponse.json().catch(() => ({}));
+              status.textContent = !verifyResponse.ok || !verified.ok
+                ? "密钥已轮换，但新凭据验证失败（" + String(verified.code || "VERIFY_FAILED") + "）；账户保持未验证。"
                 : "密钥轮换并重新验证成功 · " + (verified.models || []).length + " 个模型。";
+              rotateInput.value = ""; rotateExpiry.value = "";
               await refreshAccounts();
-              status.textContent = rotationMessage;
-            } catch (error) { status.textContent = "密钥轮换失败：" + String(error.message || error); }
-            finally { rotateInput.value = ""; if (rotateButton) rotateButton.disabled = false; }
-          }, "settings-token-copy"));
-          actions.appendChild(setBtn(account.status === "verified" ? "重新验证" : "验证连接", async () => {
+            } catch (error) {
+              status.textContent = "密钥轮换失败：" + String(error.message || error);
+            } finally { rotateButton.disabled = false; }
+          }, "settings-token-copy");
+          const verifyButton = setBtn("重新验证", async () => {
+            verifyButton.disabled = true;
             try {
-              const verifiedResponse = await authFetch(GATEWAY + "/api/provider-accounts/" + encodeURIComponent(account.account_id) + "/verify", { method: "POST", headers: { "Accept": "application/json" } });
-              const result = await verifiedResponse.json().catch(() => ({}));
-              if (!verifiedResponse.ok || !result.ok) throw new Error(result.code || "VERIFY_FAILED");
-              status.textContent = "官方连接验证通过 · " + (result.models || []).length + " 个模型。";
+              const resultResponse = await authFetch(GATEWAY + "/api/provider-accounts/" + encodeURIComponent(account.account_id) + "/verify", { method: "POST", headers: { "Accept": "application/json" } });
+              const result = await resultResponse.json().catch(() => ({}));
+              if (!resultResponse.ok || !result.ok) throw new Error(result.code || "VERIFY_FAILED");
+              status.textContent = "Provider API 验证通过 · " + (result.models || []).length + " 个模型。";
+              await refreshAccounts();
             } catch (error) { status.textContent = "验证失败：" + String(error.message || error); }
-            await refreshAccounts();
-          }, "settings-token-copy"));
-          actions.appendChild(setBtn("撤销账户", async () => {
-            if (!window.confirm("撤销 " + (account.display_name || account.provider) + "？撤销后该账户不能再调用；使用它的服务绑定也将失效。")) return;
+            finally { verifyButton.disabled = false; }
+          }, "settings-token-copy");
+          const revokeButton = setBtn("撤销账户", async () => {
+            if (!window.confirm("撤销 " + (account.display_name || account.provider) + "？撤销后该账户不能再调用。")) return;
+            revokeButton.disabled = true;
             try {
               const revoked = await authFetch(GATEWAY + "/api/provider-accounts/" + encodeURIComponent(account.account_id), { method: "DELETE", headers: { "Accept": "application/json" } });
               const result = await revoked.json().catch(() => ({}));
               if (!revoked.ok || !result.ok) throw new Error(result.code || "REVOCATION_FAILED");
-              status.textContent = "账户已撤销；相关服务绑定将因账户无效而拒绝调用。";
+              status.textContent = "账户已撤销。";
+              await refreshAccounts();
             } catch (error) { status.textContent = "撤销失败：" + String(error.message || error); }
-            await refreshAccounts();
-          }, "settings-token-copy"));
+            finally { revokeButton.disabled = false; }
+          }, "settings-token-copy");
+          actions.append(rotateInput, rotateExpiry, rotateButton, verifyButton, revokeButton);
         }
         row.appendChild(actions); accountList.appendChild(row);
       });
-      bindingList.replaceChildren();
-      bindingStatus.textContent = "服务绑定按当前用户隔离；请选择已验证账户。";
-      await Promise.all(serviceNames.map(loadBinding));
     } catch (error) {
       status.textContent = "账户列表读取失败：" + String(error.message || error);
-      bindingStatus.textContent = "账户状态不可确认，暂不提供服务绑定操作。";
-      bindingList.replaceChildren();
+      accountList.replaceChildren();
     } finally { refreshButton.disabled = false; }
   }
   if (!authToken) addButton.disabled = true;
