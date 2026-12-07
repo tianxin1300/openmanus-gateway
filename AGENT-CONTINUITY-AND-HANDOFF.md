@@ -398,3 +398,13 @@ This section is the current status authority. Earlier statements in this file th
 - Current main `worker.js` still has legacy `codeLLM()`, `runWorkChat()` and `codeTaskLoad()` paths and does not yet contain ProviderAccount/AuthGrant integration identifiers. The newer Provider stack remains in unmerged branches; reconcile it with Workbench task authorization rather than merging old branches wholesale.
 - Next execution remains the same continuous audit: review surviving current-main source and every relevant caller for each merged code family, prove whether historical behavior still exists or was superseded, implement only confirmed gaps, add real Worker/API/UI regression tests, then validate exact candidate SHA. Do not equate historical PR success with current architecture acceptance.
 - No main merge, production deployment, Cloudflare resource mutation, secret change, or live payment operation occurred.
+
+
+## 2026-12-07 — exact-head validation and source-gap confirmation
+
+- Latest PR #1270 head: `8ea0a5c8fe72327d97407652b192fc18be546c2a`; exact-head Run [47722561184](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47722561184) completed SUCCESS.
+- Run scope: installation-freeze status PASS; L1 831/831 PASS, 0 failures; L2 NOT_REQUIRED; L3 PASS (GitHub branch/PR lifecycle and Workbench merge/CAS API E2E); L4 SKIPPED. This is documentation/governance and source-crosswalk validation, not browser/device/isolated Preview or runtime acceptance.
+- The initial merged-history audit has confirmed concrete current-main integration gaps: no ProviderAccount route/model or Provider settings UI on main; the Provider #721 candidate contains a Provider settings UI and providerAccountRouteContext, while #399 contains typed tool-schema/shared policy and strict task-read changes absent from main.
+- A concrete incompatibility is recorded in Gap Register §16.4–§16.5: #721's task reader still collapses KV errors, whereas #399 introduces strictRead for authorization-critical callsites. #399 and #721 are both based on stale parents and materially diverged; neither branch may be merged wholesale.
+- Historical merged PR audit remains PARTIAL. The next code-level step is to reconcile Provider UI/API with the newer Workbench policy/task contract, then exercise the real Worker.fetch route matrix (owner/principal × repo/ref/task/manifest/resource × KV failure/revocation × bypass) before any integration acceptance.
+- PR #1270 remains Draft/unmerged. No main merge, production deployment, Cloudflare resource mutation, secret change or live payment operation occurred.
