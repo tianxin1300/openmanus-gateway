@@ -4116,9 +4116,9 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     exit_checks: ["所有修改路径均属于 allowed_paths", "每个 SEARCH 原文必须精确匹配基线文件", "临时分支文件检查点必须先于写入持久化", "自动验证工作流必须针对本任务临时分支运行"] };
   const manifestSaved = await codeTaskRecord(env, user, scopeRepo, taskId, { execution_mode: "ai_code", task_manifest: taskManifest, status: "running", stage: "manifest_locked", event: { type: "task_manifest_locked", allowed_paths: taskManifest.allowed_paths, base_ref: branch } }).catch(() => null);
   if (!manifestSaved || !manifestSaved.task_manifest) return { ok: false, task_id: taskId, reply: "❌ 任务范围清单未能持久化或已与既有清单冲突，已停止模型调用。" };
-  let authoritativeTask = null;
-  try { authoritativeTask = await codeTaskLoad(env, user, scopeRepo, taskId, { strictRead: true }); }
-  catch { return { ok: false, task_id: taskId, status: 503, reply: "❌ 无法重新读取持久化任务清单，已拒绝 Provider 调用。" }; }
+  let taskReloadFailed = false;
+  const authoritativeTask = await codeTaskLoad(env, user, scopeRepo, taskId, { strictRead: true }).catch(() => { taskReloadFailed = true; return null; });
+  if (taskReloadFailed) return { ok: false, task_id: taskId, status: 503, reply: "❌ 无法重新读取持久化任务清单，已拒绝 Provider 调用。" };
   const authoritativeManifest = authoritativeTask && codeTaskManifestNormalize(authoritativeTask.task_manifest);
   if (!authoritativeTask || !authoritativeManifest ||
       JSON.stringify(authoritativeManifest) !== JSON.stringify(codeTaskManifestNormalize(taskManifest))) {
