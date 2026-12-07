@@ -2779,3 +2779,10 @@ Verified test-log examples from the exact test run:
 - **Actions Run [47724298740](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47724298740):** L1 **1041/1041 PASS**; L2 NOT_REQUIRED; L3 SKIPPED; L4 SKIPPED. This is L1 test evidence only, not full item-3 acceptance.
 - A separate L3 workflow-dispatch attempt [47723746935](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47723746935) was blocked by GitHub API HTTP 403 `Resource not accessible by integration` when creating a disposable ref; it did not reach the Workbench merge E2E assertion. The temporary dispatch eligibility edit was restored to the original workflow blob. No main ref, Cloudflare resource or production deployment was changed.
 - **Status remains OPEN / NOT ACCEPTED.** The added regression closes one error-propagation defect only. Full service authorization, task/manifest/resource binding, default deny, all execution-surface bypasses, real isolated Worker runtime and account-side egress gates remain required. PR #399 remains Draft/unmerged.
+
+
+### Exact final candidate head after evidence-record updates
+
+- Final PR #399 candidate head for this audit slice: `6c1667ec3c7ff0e3aeedfdb5bea67eeea3c4fd07`.
+- Exact-head Run [47724609582](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47724609582) completed SUCCESS: L1 **1041/1041 PASS**, 0 failures, 0 skipped; L2 NOT_REQUIRED; L3 SKIPPED; L4 SKIPPED. This run includes the evidence-record updates and the Worker/test source unchanged from the preceding 1041/1041 pass.
+- L3 remains separately blocked by the earlier workflow_dispatch GitHub API 403; do not treat it as PASS or as a code assertion failure.
