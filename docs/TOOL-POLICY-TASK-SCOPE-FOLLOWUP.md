@@ -854,3 +854,10 @@ The item remains OPEN. Do not enable screenshot execution, add provider fallback
 - **Exact-head Run [47724298740](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47724298740):** L1 **1041/1041 PASS**, 0 failures, 0 skipped; L2 NOT_REQUIRED; L3 SKIPPED; L4 SKIPPED. Installation-freeze status was skipped for this manual workflow-dispatch run; no dependency installation was attempted.
 - **L3 diagnostic attempt:** Run [47723746935](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47723746935) used temporary workflow-dispatch eligibility on intermediate SHA `d369f2925ce4fe6d9ae4881f6363dda520bdb12e`. L3 failed with HTTP 403 `Resource not accessible by integration` while attempting to create its disposable Git ref; it did not reach the Worker merge assertions. The temporary four-condition allowlist edit was restored exactly (workflow blob `e88306d429026c8cd2e00e75b07b5ee258d74ec9`, restore commit `64c95c75cdd9663ba54e224d5865cf9528b80155`). No disposable branch, PR, Cloudflare resource or main ref was created/changed.
 - **Disposition:** this closes only the task-store error-status propagation slice. Workbench hard-constraint item 3 remains OPEN pending full real Worker route × identity × task/resource × failure/bypass coverage, L2/L3/L4 evidence and account-side DNS/egress/isolated runtime proof. PR #399 remains Draft/unmerged; no main merge or deployment occurred.
+
+
+### Exact final candidate head after evidence-record updates
+
+- Final PR #399 candidate head for this audit slice: `6c1667ec3c7ff0e3aeedfdb5bea67eeea3c4fd07`.
+- Exact-head Run [47724609582](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47724609582) completed SUCCESS: L1 **1041/1041 PASS**, 0 failures, 0 skipped; L2 NOT_REQUIRED; L3 SKIPPED; L4 SKIPPED. This run includes the evidence-record updates and the Worker/test source unchanged from the preceding 1041/1041 pass.
+- L3 remains separately blocked by the earlier workflow_dispatch GitHub API 403; do not treat it as PASS or as a code assertion failure.
