@@ -4684,27 +4684,37 @@ async function providerCredentialLoad(env, user, accountId) {
     return { ok: true, account: providerAccountView(record), credential };
   } catch { return { ok: false, code: "CREDENTIAL_UNAVAILABLE" }; }
 }
-async function providerAccountRouteContext(request, env, url, body) {
+async function providerAccountRouteContext(request, env, url, body, serviceId) {
   const user = await providerAccountAuthUser(request, env, url);
   if (!user) return { ok: false, status: 401, code: "AUTH_REQUIRED" };
-  const accountId = String(body && body.provider_account_id || "").trim();
-  if (!accountId) return { ok: false, status: 403, code: "PROVIDER_ACCOUNT_REQUIRED" };
   const bearer = String(request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  let accountId = String(body && body.provider_account_id || "").trim();
+  let providerModel = String(body && (body.provider_model || body.model) || "").trim();
+  let fallbackAccountIds = Array.isArray(body && body.fallback_account_ids) ? body.fallback_account_ids.map(String) : [];
+  const service = bearer.startsWith("omcron_") ? "cron_issue_agent" : String(serviceId || "");
+  if (!accountId && service) {
+    const binding = await providerServiceBindingLoad(env, user, service);
+    if (!binding.ok) return { ok: false, status: 403, code: binding.code || "SERVICE_BINDING_NOT_CONFIGURED" };
+    accountId = binding.provider_account_id;
+    if (!providerModel) providerModel = binding.provider_model;
+    if (!fallbackAccountIds.length) fallbackAccountIds = binding.fallback_account_ids;
+  }
+  if (!accountId) return { ok: false, status: 403, code: "PROVIDER_ACCOUNT_REQUIRED" };
   if (bearer.startsWith("omcron_")) {
     const binding = await providerServiceBindingLoad(env, user, "cron_issue_agent");
     if (!binding.ok) return { ok: false, status: 403, code: binding.code || "SERVICE_BINDING_NOT_CONFIGURED" };
     if (accountId !== binding.provider_account_id) return { ok: false, status: 403, code: "SERVICE_ACCOUNT_BINDING_MISMATCH" };
-    if (String(body && body.model || "").trim() !== binding.provider_model) return { ok: false, status: 403, code: "SERVICE_MODEL_BINDING_MISMATCH" };
+    if (providerModel !== binding.provider_model) return { ok: false, status: 403, code: "SERVICE_MODEL_BINDING_MISMATCH" };
     if (String(body && body.agent_id || "") !== "cron-issue-agent" || !String(body && body.task_id || "").startsWith("cron-issue-")) return { ok: false, status: 403, code: "SERVICE_AGENT_IDENTITY_MISMATCH" };
     const requestedFallbacks = Array.isArray(body && body.fallback_account_ids) ? body.fallback_account_ids.map(String) : [];
-    if (requestedFallbacks.length !== binding.fallback_account_ids.length || requestedFallbacks.some((id, index) => id !== String(binding.fallback_account_ids[index]))) return { ok: false, status: 403, code: "SERVICE_FALLBACK_BINDING_MISMATCH" };
+    if (requestedFallbacks.length && (requestedFallbacks.length !== binding.fallback_account_ids.length || requestedFallbacks.some((id, index) => id !== String(binding.fallback_account_ids[index])))) return { ok: false, status: 403, code: "SERVICE_FALLBACK_BINDING_MISMATCH" };
+    fallbackAccountIds = binding.fallback_account_ids;
   }
   const loaded = await providerCredentialLoad(env, user, accountId);
   if (!loaded.ok) return { ok: false, status: 403, code: loaded.code || "ACCOUNT_NOT_AUTHORIZED" };
-  return { ok: true, user, account: loaded.account, accountId };
+  return { ok: true, user, account: loaded.account, accountId, providerModel, fallbackAccountIds };
 }
-
-const PROVIDER_SERVICE_BINDINGS = new Set(["feishu_agent", "cron_issue_agent", "image_generation", "audio_transcription"]);
+const PROVIDER_SERVICE_BINDINGS = new Set(["feishu_agent", "cron_issue_agent", "image_generation", "audio_transcription", "workbench_agent"]);
 function providerServiceModelAllowed(service, provider, model) {
   const id = String(model || "");
   if (service === "image_generation") return provider === "openai" && /^gpt-image-(?:2(?:\.5|\.6)?(?:-|$)|1\.5(?:-|$))/.test(id);
@@ -5261,11 +5271,9 @@ async function providerExecutionScopeResolve(env,user,taskId,projectId,scope){
   const allowed_paths=[...new Set(raw.map(path=>String(path||"").trim()))].sort();
   if(allowed_paths.length!==raw.length||allowed_paths.some(path=>!codePathOk(path)||codePathProtected(path)))return null;
   const task=await codeTaskLoad(env,user,repo,taskId,{strictRead:true});
-  const manifest=task&&codeTaskManifestNormalize(task.task_manifest),checkpoint=task&&task.checkpoint;
+  const manifest=task&&codeTaskManifestNormalize(task.task_manifest);
   if(!task||String(task.owner_user||"")!==String(user||"")||String(task.repo||"").toLowerCase()!==repo.toLowerCase()||
-    !manifest||manifest.base_ref!==ref||JSON.stringify(manifest.allowed_paths)!==JSON.stringify(allowed_paths)||
-    !checkpoint||checkpoint.base_ref!==ref||!/^([a-f0-9]{40})$/i.test(String(checkpoint.base_sha||""))||
-    !checkpoint.branch||!checkpoint.files||allowed_paths.some(path=>!Object.prototype.hasOwnProperty.call(checkpoint.files,path)))return null;
+    !manifest||manifest.base_ref!==ref||JSON.stringify(manifest.allowed_paths)!==JSON.stringify(allowed_paths))return null;
   return{project_id:repo.toLowerCase(),resource_scope:{version:1,repo:repo.toLowerCase(),ref,allowed_paths}};
 }
 async function providerAuditList(env,user,limit=100){
