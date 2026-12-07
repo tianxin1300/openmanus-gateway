@@ -4116,14 +4116,24 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     exit_checks: ["所有修改路径均属于 allowed_paths", "每个 SEARCH 原文必须精确匹配基线文件", "临时分支文件检查点必须先于写入持久化", "自动验证工作流必须针对本任务临时分支运行"] };
   const manifestSaved = await codeTaskRecord(env, user, scopeRepo, taskId, { execution_mode: "ai_code", task_manifest: taskManifest, status: "running", stage: "manifest_locked", event: { type: "task_manifest_locked", allowed_paths: taskManifest.allowed_paths, base_ref: branch } }).catch(() => null);
   if (!manifestSaved || !manifestSaved.task_manifest) return { ok: false, task_id: taskId, reply: "❌ 任务范围清单未能持久化或已与既有清单冲突，已停止模型调用。" };
+  let authoritativeTask = null;
+  try { authoritativeTask = await codeTaskLoad(env, user, scopeRepo, taskId, { strictRead: true }); }
+  catch { return { ok: false, task_id: taskId, status: 503, reply: "❌ 无法重新读取持久化任务清单，已拒绝 Provider 调用。" }; }
+  const authoritativeManifest = authoritativeTask && codeTaskManifestNormalize(authoritativeTask.task_manifest);
+  if (!authoritativeTask || !authoritativeManifest ||
+      JSON.stringify(authoritativeManifest) !== JSON.stringify(codeTaskManifestNormalize(taskManifest))) {
+    return { ok: false, task_id: taskId, status: 403, reply: "❌ 持久化任务清单不存在、归属不匹配或内容发生变化，已拒绝 Provider 调用。" };
+  }
   if (!providerContext || !providerContext.accountId || !providerContext.model) return { ok: false, task_id: taskId, status: 403, reply: "❌ 未配置已验证的 Workbench ProviderAccount 服务绑定，已拒绝调用共享环境模型。" };
-  const scopedProviderContext = { ...providerContext, taskId, projectId: scopeRepo.toLowerCase(),
-    resourceScope: { version: 1, repo: scopeRepo.toLowerCase(), ref: taskManifest.base_ref, allowed_paths: taskManifest.allowed_paths },
+  providerContext.taskId = taskId;
+  providerContext.projectId = scopeRepo.toLowerCase();
+  providerContext.resourceScope = { version: 1, repo: scopeRepo.toLowerCase(), ref: authoritativeManifest.base_ref, allowed_paths: authoritativeManifest.allowed_paths };
+  const scopedProviderContext = { ...providerContext,
     agentId: providerContext.agentId === "cron-issue-agent" ? "cron-issue-agent" : "code-project",
     timeoutMs: providerContext.timeoutMs, budgetMs: providerContext.budgetMs };
   const createPolicy = codeWorkbenchPolicyEvaluate({
     operation: "workbench.branch.create", user, repo: scopeRepo, ref: branch, taskId,
-    taskRecord: manifestSaved, manifest: taskManifest, paths: Object.keys(files), allowUncheckpointedTask: true
+    taskRecord: authoritativeTask, manifest: authoritativeManifest, paths: Object.keys(files), allowUncheckpointedTask: true
   });
   if (!createPolicy.ok) return { ok: false, task_id: taskId, manifest_violation: true, reply: "❌ 统一策略拒绝创建代码临时分支：" + createPolicy.reason };
   const turns = (Array.isArray(history) ? history : []).filter((m) => m && (m.role === "user" || m.role === "assistant")).map((m) => ({ role: m.role, content: textOf(m.content).replace(/\s+/g, " ").trim().slice(0, 1200) })).filter((m) => m.content);
