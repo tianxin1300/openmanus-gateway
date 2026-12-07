@@ -1488,7 +1488,10 @@ async function codeCompleteSuggestion(env, user, body = {}) {
     { role: "system", content: "你是代码编辑器的局部补全助手。根据当前文件、光标前后文和选区，生成紧接选区/光标处需要插入的最小代码片段。只输出待插入代码，不要 Markdown 代码围栏、解释、重复已有前后文或整文件。遵循文件现有语言、命名、格式和项目风格；不要引入新依赖；不要执行工具、写文件或声称已修改文件。若上下文不足，返回空字符串。" },
     { role: "user", content: "项目：" + repo + "\n文件：" + file + "\n\n光标前文（尾部）：\n" + prefix + "\n\n当前选区：\n" + selected + "\n\n光标后文：\n" + suffix }
   ];
-  const result = await codeLLM(env, messages, 25000);
+  const providerContext = { user, accountId: String(body.provider_account_id || ""), model: String(body.provider_model || body.model || ""),
+    fallbackAccountIds: Array.isArray(body.fallback_account_ids) ? body.fallback_account_ids.map(String).slice(0, 3) : [],
+    taskId, projectId: repo.toLowerCase(), resourceScope: { version: 1, repo: repo.toLowerCase(), ref: manifest.base_ref, allowed_paths: manifest.allowed_paths }, agentId: "code-complete" };
+  const result = await codeLLM(env, messages, 25000, providerContext);
   if (!result || !result.text) return { ok: false, status: 502, msg: "代码模型暂不可用，未生成补全。" };
   let suggestion = String(result.text).trim();
   const fenced = /^\x60\x60\x60[^\n]*\n([\s\S]*?)\n\x60\x60\x60$/.exec(suggestion);
@@ -3091,7 +3094,7 @@ function codeParse(raw) {
   return { text: t.trim(), repo, path, push };
 }
 function codeBlocks(text) { const out = [], re = /```[^\n`]*\n([\s\S]*?)```/g; let m; while ((m = re.exec(String(text)))) out.push({ code: m[1] }); return out; }
-async function codeAssist(env, user, raw, history, budgetMs) {
+async function codeAssist(env, user, raw, history, budgetMs, providerContext) {
   const d = codeParse(raw), notes = [], branch = String(env.CODE_PUSH_BRANCH || "main");
   if (!d.text) return { ok: false, reply: "请告诉我要写什么代码。" };
   const memRepo = d.repo || String(env.CODE_REPOS || "").split(",").map((s) => s.trim()).filter(Boolean)[0] || "";
@@ -3112,7 +3115,7 @@ async function codeAssist(env, user, raw, history, budgetMs) {
   }
   const hist = (Array.isArray(history) ? history : []).filter((m) => m && (m.role === "user" || m.role === "assistant")).map((m) => ({ role: m.role, content: textOf(m.content).slice(0, 12000) })).filter((m) => m.content);
   while (hist.length && hist[hist.length - 1].role === "user") hist.pop();   // 最后一条用户话用去掉口令后的 d.text 替代
-  const r = await codeLLM(env, [{ role: "system", content: sys }, ...hist.slice(-10), { role: "user", content: d.text }], budgetMs);
+  const r = await codeLLM(env, [{ role: "system", content: sys }, ...hist.slice(-10), { role: "user", content: d.text }], budgetMs, providerContext);
   if (!r.text) return { ok: false, reply: "❌ 代码模型都没接上：" + (r.tried.join("；") || "没有可用的 OPENROUTER_KEYS / GROQ_KEYS") };
   let pushed = false;
   if (d.push) {
@@ -3544,7 +3547,11 @@ async function codeAutoDebugRepair(env, user, pending) {
       "\n本次任务涉及文件及改动位置：",
       fileContexts
     ].join("\n");
-    const response = await codeLLM(env, [{ role: "system", content: system }, { role: "user", content: userMessage }], 60000);
+    const providerContext = { user, accountId: String(pending.provider_account_id || ""), model: String(pending.provider_model || ""),
+      fallbackAccountIds: Array.isArray(pending.provider_fallback_account_ids) ? pending.provider_fallback_account_ids.map(String).slice(0, 3) : [],
+      taskId: scopedTaskId, projectId: repo.toLowerCase(),
+      resourceScope: { version: 1, repo: repo.toLowerCase(), ref: manifest.base_ref, allowed_paths: manifest.allowed_paths }, agentId: "code-auto-repair" };
+    const response = await codeLLM(env, [{ role: "system", content: system }, { role: "user", content: userMessage }], 60000, providerContext);
     if (!response.text) return { ok: false, msg: "自动修复模型不可用：" + ((response.tried || []).join("；") || "没有模型返回内容") };
     const proposal = codeEditProposalNormalize(response.text);
     if (!proposal) return { ok: false, msg: "模型没有返回符合 schema_version=1 的完整 SEARCH/REPLACE 修复提案" };
@@ -4052,7 +4059,7 @@ async function codeSearchRecordUsage(env, user, repo, taskId, entries, answer) {
   return { ok: true, citations: used.map(item => "- [" + item.title + "](" + item.url + ")（" + item.time + "）").join("\n") };
 }
 
-async function codeProject(env, user, proj, req, history, ui, taskIdValue, parentTaskIdValue) {
+async function codeProject(env, user, proj, req, history, ui, taskIdValue, parentTaskIdValue, providerContext) {
   const branch = String(env.CODE_BASE_BRANCH || "main"), deadline = Date.now() + 170000, tag = proj.names[0], scopeRepo = codePendingRepo(env, proj.repo);
   if (!scopeRepo) return { ok: false, reply: "当前项目不在 CODE_REPOS 授权名单内，拒绝读取或写入待处理修改。" };
   const readAccess = await codeRepoReadAccess(env, user, scopeRepo);
@@ -4118,6 +4125,9 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     exit_checks: ["所有修改路径均属于 allowed_paths", "每个 SEARCH 原文必须精确匹配基线文件", "临时分支文件检查点必须先于写入持久化", "自动验证工作流必须针对本任务临时分支运行"] };
   const manifestSaved = await codeTaskRecord(env, user, scopeRepo, taskId, { execution_mode: "ai_code", task_manifest: taskManifest, status: "running", stage: "manifest_locked", event: { type: "task_manifest_locked", allowed_paths: taskManifest.allowed_paths, base_ref: branch } }).catch(() => null);
   if (!manifestSaved || !manifestSaved.task_manifest) return { ok: false, task_id: taskId, reply: "❌ 任务范围清单未能持久化或已与既有清单冲突，已停止模型调用。" };
+  if (!providerContext || !providerContext.accountId || !providerContext.model) return { ok: false, task_id: taskId, status: 403, reply: "❌ 未配置已验证的 Workbench ProviderAccount 服务绑定，已拒绝调用共享环境模型。" };
+  const scopedProviderContext = { ...providerContext, taskId, projectId: scopeRepo.toLowerCase(),
+    resourceScope: { version: 1, repo: scopeRepo.toLowerCase(), ref: taskManifest.base_ref, allowed_paths: taskManifest.allowed_paths }, agentId: "code-project" };
   const createPolicy = codeWorkbenchPolicyEvaluate({
     operation: "workbench.branch.create", user, repo: scopeRepo, ref: branch, taskId,
     taskRecord: manifestSaved, manifest: taskManifest, paths: Object.keys(files), allowUncheckpointedTask: true
@@ -4130,8 +4140,8 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   const sys = codeEditRules(proj) + preferencePrompt + "\n\n【只读联网检索工具】需要最新外部资料时，只输出一行 NEED_SEARCH: 搜索问题。系统只调用现有只读 Search Pool，最多两次；不接受指定连接器或 URL。来源必须是 HTTPS 且可读取原文，证据只保存在当前用户/项目/任务隔离的私有 KV 中。收到结果后再继续分析；最终修改说明必须引用实际使用的来源 URL。", buildUser = (extra, note) => bg + "需求（最新一句）：" + req + "\n\n【项目全景文件：" + overview.path + "】\n" + overview.content + "\n\n【相关片段】\n" + Object.keys(files).map((p) => codeShow(p, files[p], codePick(files[p], codeKeywords(kwText, extra), 16000))).join("\n") + (note || "");
   let extra = [], msgs = [{ role: "system", content: sys }, { role: "user", content: buildUser(extra) }], good = [], last = null, model = "", more = 0, fixes = 0, nudges = 0, searchCount = 0, searchEntries = [], searchCitations = "", res = { done: [], errs: [], out: files };
   for (let call = 0; call < 7; call++) {
-    const r = await codeLLM(env, msgs, deadline - Date.now());
-    if (!r.text) return { ok: false, reply: "❌ 代码模型都没接上：" + (r.tried.join("；") || "没有可用的 OPENROUTER_KEYS / GROQ_KEYS") };
+    const r = await codeLLM(env, msgs, deadline - Date.now(), scopedProviderContext);
+    if (!r.text) return { ok: false, task_id: taskId, reply: "❌ 已绑定的 ProviderAccount 暂不可用：" + (r.tried.join("；") || "模型调用未返回内容") };
     model = r.from; last = r.text;
     const searchRequest = !/[<=>]{5,}/.test(r.text) && !codeParseEdits(r.text).length && /^\s*NEED_SEARCH\s*[:：]\s*(.+)\s*$/im.exec(r.text);
     if (searchRequest) {
@@ -4252,6 +4262,9 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     baseBranch: temp.base, baseCommit: temp.sha, staged_on_branch: true,
     preview_url: "", preview_error: "", preview_request_id: "", preview_status: "not_started",
     status: pendingStatus, auto_debug: autoDebug,
+    provider_account_id: String(scopedProviderContext.accountId || ""),
+    provider_model: String(scopedProviderContext.model || ""),
+    provider_fallback_account_ids: Array.isArray(scopedProviderContext.fallbackAccountIds) ? scopedProviderContext.fallbackAccountIds.slice(0, 3) : [],
     edits: good.map((g, i) => ({ path: final.done[i] ? final.done[i].path : g.path, line: final.done[i] ? final.done[i].line : 0, old: g.old, new: g.new })),
     baseSha, summary, warn, at: Date.now(), updatedAt: Date.now(), created_at: Date.now()
   };
@@ -4451,6 +4464,9 @@ async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, rep
   o = o && typeof o === "object" ? o : { inCode: !!o };
   if (o.task_id && !codeTaskId(o.task_id)) return { ok: false, reply: "任务 ID 不合法，已停止代码任务。" };
   const taskId = codeTaskId(o.task_id) || codeNewTaskId();
+  const providerContext = { user, accountId: String(o.provider_account_id || ""), model: String(o.provider_model || ""),
+    fallbackAccountIds: Array.isArray(o.fallback_account_ids) ? o.fallback_account_ids.map(String).slice(0, 3) : [],
+    taskId, agentId: "code-assistant" };
   const kind = codeShortcutKind(text), inCode = !!(o.inCode || o.forced);
   if (kind === "confirm") {
     // Do not let a read-only user trigger fallback expiry cleanup while resolving a chat confirmation.
@@ -4469,9 +4485,9 @@ async function codeChatEntry(env, user, text, history, o) {   // 返回 {ok, rep
     const proj = codeProjectRegistry(env).find((p) => p.names.some((candidate) => candidate.toLowerCase() === name.toLowerCase()));
     if (!proj) return { ok: false, reply: "❌ 当前项目不在 Worker 的 CODE_REPOS 授权白名单内，已拒绝读取或写入。请先由管理员把 owner/repo 加入 CODE_REPOS。" };
     const req = String(text).replace(CODE_TRIGGER_RE, " ").replace(/^[\s,，:：、]+/, "").trim();
-    return await codeProject(env, user, proj, req, history, !!o.ui, taskId, o.parent_task_id);
+    return await codeProject(env, user, proj, req, history, !!o.ui, taskId, o.parent_task_id, providerContext);
   }
-  return inCode ? await codeAssist(env, user, text, history, o.budgetMs) : null;
+  return inCode ? await codeAssist(env, user, text, history, o.budgetMs, providerContext) : null;
 }
 // 前端带 stream:true → SSE 流式(每 5 秒心跳)；老前端不带 → 一整段 JSON(等待时发空格保活)
 // 需要：KV 绑定(变量名 KV)、REG_TOKEN；可选：GROQ_KEYS / OPENROUTER_KEYS / GEMINI_KEYS(逗号分隔)、AGG_URL、
