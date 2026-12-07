@@ -12598,6 +12598,22 @@ async function handle(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
     if (request.method === "OPTIONS") return new Response("", { headers: CORS });
+    if (path.startsWith("/api/provider-account-bindings/")) return await providerServiceBindingEndpoint(request, env, url);
+    if (path === "/api/provider-accounts" || /^\\/api\\/provider-accounts\\/[a-f0-9]{32}(?:\\/(?:verify|rotate|chat\\/completions))?$/.test(path)) return await providerAccountsEndpoint(request, env, url);
+    if (path === "/api/ai-team/run" && request.method === "POST") {
+      const user = await providerAccountAuthUser(request, env, url);
+      if (!user) return json({ ok: false, code: "AUTH_REQUIRED" }, 401);
+      let body; try { body = await request.json(); } catch { return json({ ok: false, code: "INVALID_JSON" }, 400); }
+      const result = await aiTeamRun(env, user, body || {});
+      return json(result, result.ok ? 200 : (result.status || 502));
+    }
+    if (path === "/api/provider-audit" && request.method === "GET") {
+      const user = await providerAccountAuthUser(request, env, url);
+      if (!user) return json({ ok: false, code: "AUTH_REQUIRED" }, 401);
+      try { return json({ ok: true, events: await providerAuditList(env, user, Number(url.searchParams.get("limit")) || 100) }); }
+      catch { return json({ ok: false, code: "AUDIT_READ_FAILED" }, 503); }
+    }
+    if (path === "/api/debug/llmprobe" && request.method === "GET") return await llmProbeReport(request, env, url);
     if (path === "/api/feishu/bind/start" && request.method === "POST") return await feishuBindStart(request, env, url);
     if (path === "/api/feishu/bind" && request.method === "GET") return await feishuBindStatus(request, env, url);
     if (path === "/api/feishu/bind" && request.method === "DELETE") return await feishuBindRemove(request, env, url);
