@@ -207,9 +207,11 @@ function projectTaskHarness(overrides = {}) {
     codeParseEdits: () => [],
     codeCut: value => String(value)
   };
+  const providerContext = { accountId: 'test-provider-account', model: 'test-model', agentId: 'code-project', budgetMs: 30000 };
+  const invoke = loadProjectTask(stubs);
   return {
-    calls, env, overviewContent,
-    invoke: loadProjectTask(stubs)
+    calls, env, overviewContent, providerContext,
+    invoke: (...args) => invoke(...args, null, providerContext)
   };
 }
 
