@@ -149,7 +149,7 @@ test('P2-CHECKPOINT-009: AI task persists the base checkpoint before staging and
 });
 
 
-test('P2-CHECKPOINT-011: checkpoint snapshot propagates task KV read failure and safe wrapper records an evidence gap', async () => {
+test('P2-CHECKPOINT-011: checkpoint snapshot propagates task KV read failure', async () => {
   const start = worker.indexOf('async function codeTaskCheckpointSnapshot(');
   const end = worker.indexOf('async function codeTaskLoad(', start);
   assert.ok(start >= 0 && end > start);
@@ -183,7 +183,7 @@ test('P2-CHECKPOINT-012: all post-merge history paths preserve checkpoint eviden
   const mergeEnd = worker.indexOf('async function codeWorkbenchBranchMerge(', mergeStart);
   assert.ok(mergeStart >= 0 && mergeEnd > mergeStart);
   const workbenchMerge = worker.slice(mergeStart, mergeEnd);
-  assert.match(workbenchMerge, /try \{ checkpoint = await codeTaskCheckpointSnapshot\(env, user, repo, record\.task_id, files\); \}\\s*catch \{ checkpointError = "task_record_read_failed"; \}/);
+  assert.match(workbenchMerge, /try \{ checkpoint = await codeTaskCheckpointSnapshot\(env, user, repo, record\.task_id, files\); \}\s*catch \{ checkpointError = "task_record_read_failed"; \}/);
   assert.match(workbenchMerge, /checkpoint_status: "unavailable"/);
   assert.match(workbenchMerge, /checkpoint_error: checkpointError/);
 
