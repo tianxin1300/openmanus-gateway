@@ -172,7 +172,7 @@ The roadmap maps each P-stage to the relevant modules. Trust & Governance requir
 
 ## 14. P1 首个实现切片：双模型只读团队协作
 
-H0 main 源码初查没有发现 Team Orchestrator、团队任务状态或结构化 Agent handoff。当前 `runWorkChat()` 是单 Agent 工具循环，`codeLLM()` 是 provider/model fallback，`fsLLMMsgs()` 是多供应商并发尝试并返回首个有效回复。它们可以复用，但不可被误记为团队编排。
+H0 main 源码初查没有发现 Total Agent orchestration system、团队任务状态或结构化 Agent handoff。当前 `runWorkChat()` 是单 Agent 工具循环，`codeLLM()` 是 provider/model fallback，`fsLLMMsgs()` 是多供应商并发尝试并返回首个有效回复。它们可以复用，但不可被误记为团队编排。
 
 P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 - Planner 结构化输出任务目标、依赖、步骤与验收标准。
@@ -217,7 +217,7 @@ P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 | Trust & Governance | 服务端授权、风险分级、精确审批绑定、拒绝策略、先审计后执行与 fail-closed |
 | Knowledge & Observability | 关联记忆/知识引用、证据查询、质量/成本指标、覆盖率和审计完整性 |
 
-**三层边界：** Audit Event Core 记录不可抵赖的执行事实；UEAP 定义 Agent 共同执行契约；Team Orchestrator 决定谁在何时执行什么。任何一层都不能冒充另外两层。仅增加审计日志不会自动让分支 Agent 统一节奏；只有入口适配、服务端状态机与 Orchestrator 控制接入后，才可逐步认定统一执行。
+**三层边界：** Audit Event Core 记录不可抵赖的执行事实；UEAP 定义 Agent 共同执行契约；Total Agent 决定谁在何时执行什么。任何一层都不能冒充另外两层。仅增加审计日志不会自动让分支 Agent 统一节奏；只有入口适配、服务端状态机与 Orchestrator 控制接入后，才可逐步认定统一执行。
 
 统一关联字段至少包括 project_id、task_id、parent_task_id、correlation_id、agent_run_id、稳定 Actor、authorization_context、审批引用和 evidence_refs。子任务继承 correlation_id；单次 request_id 不能替代端到端关联 ID。各模块保留专用 API，但不得另造不兼容的任务身份和状态机。
 
