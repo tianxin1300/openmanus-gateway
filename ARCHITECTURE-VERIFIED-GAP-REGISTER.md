@@ -150,7 +150,7 @@ PR #399 当前查询到的 head 为 `20e33d219768c9140c48728316c03975b9df2120`�
 | ProviderAccount 身份与归属 | P0 / P5 | 聚合体用户认证、Feishu 稳定身份映射 | 服务端绑定当前 user/tenant；同品牌多账户；解绑/撤销；跨用户/租户串用默认拒绝 | GAP_NOT_VERIFIED |
 | AuthGrant 与授权生命周期 | P0 / P2 / P5 | 已有 Provider/model 配置和部分凭据路径（需按 main 核实） | 按 Provider 实现官方 OAuth/API Key/CLI/Runtime 授权；scope 最小化；过期、刷新、撤销、故障 fail-closed；不暴露秘密 | GAP_NOT_VERIFIED |
 | ProviderAccount-aware Model Gateway | P2 | main 的 codeLLM() 使用 Worker 环境级 OPENROUTER_KEYS/GROQ_KEYS/NVIDIA_KEYS 等配置，执行 provider/model fallback | 当前未发现按用户绑定 ProviderAccount/AuthGrant 的服务端数据模型或账户级调用选择；需实现账户归属、授权解析、额度/计费归属、同用户授权集内有界回退；跨用户/未授权拒绝。worker.js 的 fsUSeal() 在 FEISHU_TOKEN_KEY 缺失时退回明文 JSON，不能复用于 AI 凭据；新 Credential Store 必须在加密密钥缺失/解密失败时 fail-closed，并具备版本化密钥轮换 | GAP_NOT_VERIFIED |
-| Account-aware Team Orchestrator | P1 | 单 Agent 工具循环、共享上下文和模型 fallback | Planner/Executor/Reviewer 可使用不同已授权品牌账户；交接上下文裁剪；账户选择、失败切换、互审与停止可追溯 | GAP_NOT_VERIFIED |
+| Account-aware Total Agent orchestration | P1 | 单 Agent 工具循环、共享上下文和模型 fallback | Planner/Executor/Reviewer 可使用不同已授权品牌账户；交接上下文裁剪；账户选择、失败切换、互审与停止可追溯 | GAP_NOT_VERIFIED |
 | ProviderAccount 审计 | P6 / AG-01/03/04/05/09/10 | AG 事件 Schema 已定义身份、模型和授权字段 | 当前未发现 account/grant 引用与 ProviderAccount 生命周期事件；增加非秘密 account/grant/auth_mode/billing_owner 引用，记录绑定、撤销、路由、额度、fallback；查询能回答调用账户归属 | GAP_NOT_VERIFIED |
 | Provider 授权与成本验收 | P2 / P5 / P6 | 既有模型路由与请求级超时/fallback | 分开记录订阅权益/API 计费/CLI 授权；额度耗尽、撤销、过期和费用估算测试；不得跨用户自动借用额度 | GAP_NOT_VERIFIED |
 
@@ -176,7 +176,7 @@ PR #399 当前查询到的 head 为 `20e33d219768c9140c48728316c03975b9df2120`�
 - worker.js 当前模型池通过 Worker 环境变量配置供应商密钥（如 OPENROUTER_KEYS、GROQ_KEYS、NVIDIA_KEYS 等），codeLLM() 构建 Provider/Model 目标并执行 fallback；这是服务端共享配置，不是用户逐个绑定的 ProviderAccount/AuthGrant。
 - worker.js 已有 Feishu OAuth 授权码、刷新令牌、scope 与用户令牌隔离实现，但它是 Feishu 外部协作平台授权，不能当作 OpenAI/Anthropic/Google 等 AI Provider 的 OAuth 接入。其 fsUSeal() 在 FEISHU_TOKEN_KEY 缺失时返回明文 JSON，因此不能直接复制为 AI 凭据存储；AI Credential Store 必须强制加密且无明文 fallback。
 - AI-TEAM-ROADMAP.md 已规划“用户连接自己合法拥有或获授权使用的 AI 模型、Agent 与 Runtime”，并区分官方 OAuth/API Key/CLI/本地 Runtime；本次将其细化为 ProviderAccount/AuthGrant 生命周期、账户级路由和审计验收。
-- CORE-CAPABILITY-ARCHITECTURE.md 与 AI-TEAM-ROADMAP.md 均说明现有 codeLLM()/runWorkChat() 不是 Team Orchestrator；main 初盘未发现结构化多 Agent handoff 闭环。
+- CORE-CAPABILITY-ARCHITECTURE.md 与 AI-TEAM-ROADMAP.md 均说明现有 codeLLM()/runWorkChat() 不是 Total Agent orchestration；main 初盘未发现结构化多 Agent handoff 闭环。
 - 因此：ProviderAccount 账户管理、AI Provider 授权生命周期、账户级路由/额度隔离、account-aware 审计，以及真实跨品牌账户协作均为未核销缺口。不得将现有 provider fallback、Feishu OAuth 或模型探针误记为上述能力完成。
 
 源码映射属于初盘证据，不等于完整代码审计；后续整改必须继续检查所有入口、凭据持久化、租户 scope、直连路由和 fallback 旁路。
