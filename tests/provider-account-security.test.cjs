@@ -1399,6 +1399,13 @@ test('PACC-G0-064: all public model routes derive canonical execution IDs and Ag
   assert.match(worker,/task_id: crypto\.randomUUID\(\)\.replace\(/);
   assert.match(worker,/agent_id: "openai-compatible-api"/);
 
+  const workbenchCodeStart=worker.indexOf('if (path === "/api/code" && request.method === "POST")');
+  const workbenchCodeEnd=worker.indexOf('if (path === "/api/code/file"',workbenchCodeStart);
+  assert.ok(workbenchCodeStart>=0&&workbenchCodeEnd>workbenchCodeStart);
+  const workbenchCode=worker.slice(workbenchCodeStart,workbenchCodeEnd);
+  assert.match(workbenchCode,/agent_id: "code-assistant"/);
+  assert.doesNotMatch(workbenchCode,/agent_id: String\(b\.agent_id/,'Workbench callers cannot spoof a different Agent identity in Provider audit events');
+
   const fileAiStart=worker.indexOf('if (path === "/api/file/ai"');
   const fileAiEnd=worker.indexOf('// ---- 翻译诊断',fileAiStart);
   assert.ok(fileAiStart>=0&&fileAiEnd>fileAiStart);
