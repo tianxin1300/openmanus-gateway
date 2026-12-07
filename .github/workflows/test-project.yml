@@ -573,7 +573,7 @@ jobs:
               injectRace = true;
               const casResult = await sandbox.__workbenchMerge(
                 casEnv, 'github-actions-e2e',
-                { repo: `${owner}/${repo}`, branch: casHeadBranch, task_id: casTaskId, summary: `real Worker workbench CAS E2E ${runKey}` }
+                { repo: `${owner}/${repo}`, branch: casHeadBranch, task_id: casTaskId, accepted_paths: [casFilePath], summary: `real Worker workbench CAS E2E ${runKey}` }
               );
               if (casResult.ok || !casResult.conflict) {
                 throw new Error(`Full Worker workbench merge failed to surface concurrent base conflict: ${JSON.stringify(casResult)}`);
