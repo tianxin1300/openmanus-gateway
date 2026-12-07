@@ -1894,9 +1894,9 @@ Historical five-stage reference (2026-12-03; superseded): the following sequence
 ## 2026-12-03 — Tool Hub（开源工具中心）纳入 AI Team 路线
 
 - **状态：产品规划已同步；未实现、未测试、未验收、未合并 main。** 本记录不新增已完成代码验收项，不改变 Workbench 14 项或既有验收分母。
-- **产品边界：** Tool Hub 是 Universal Agent Engine / Total Agent 的 P3 工具发现与治理能力，负责目录、来源/许可证/版本/依赖/权限信息、下载、安装、连接、授权、启停、升级和卸载；不是 Agent Marketplace，也不替代 AgentOS、Team Orchestrator 或 Workbench。
+- **产品边界：** Tool Hub 是 Universal Agent Engine / Total Agent 的 P3 工具发现与治理能力，负责目录、来源/许可证/版本/依赖/权限信息、下载、安装、连接、授权、启停、升级和卸载；不是 Agent Marketplace，也不替代 AgentOS、Total Agent orchestration 或 Workbench。
 - **下一步 H0：** 先盘点 main 与所有相关 PR/分支中的 MCP、Connector、Tool Registry、工具调用接口、Runtime、权限策略和现有 UI，输出已有/部分具备/缺失/不可安全复用矩阵，避免重复开发。
-- **规划阶段：** H1 精选可浏览目录；H2 受控安装与连接管理；H3 Orchestrator 按 Capability 与授权策略选择工具并形成可审计调用链。详细定义见 [TOOL-HUB-ROADMAP.md](./TOOL-HUB-ROADMAP.md)。
+- **规划阶段：** H1 精选可浏览目录；H2 受控安装与连接管理；H3 Total Agent 按 Capability 与授权策略选择工具并形成可审计调用链。详细定义见 [TOOL-HUB-ROADMAP.md](./TOOL-HUB-ROADMAP.md)。
 - **强制安全验收：** 下载不得暗中执行；安装不得自动授权；连接成功不得默认开放调用；来源、许可证、固定版本与制品校验需可追溯；默认拒绝、最小权限、隔离运行、凭据安全注入、负向越权测试、撤权/禁用/卸载/回滚和审计必须覆盖；高影响外部操作需人工审批。
 - **验收纪律：** 只有真实工具完成发现→下载/安装→连接→最小授权→调用→独立验证→撤权/卸载闭环，并具备 SHA、Actions、Preview 和真实运行证据，才可将对应阶段标记为完成。
 
@@ -1975,7 +1975,7 @@ Historical five-stage reference (2026-12-03; superseded): the following sequence
 - **认知 ID：** COG-UEAP-20261203-001
 - **整改 ID：** REM-UEAP-20261203-001（代码整改尚未启动；本次只完成架构/验收契约同步）
 - **状态：** COGNITION_SYNCED。统一协议已写入 Audit Governance、AgentOS Cognitive Architecture、Core Capability Architecture 与 Product Vision；不代表 main 代码已接入。
-- **协议分层：** Audit Event Core 记录事实；UEAP 规定共同任务信封、生命周期、Agent 交接和状态迁移；Team Orchestrator 负责真实调度、分工、并发、预算、审批等待、取消、恢复和停止条件。三者不得混为一谈。
+- **协议分层：** Audit Event Core 记录事实；UEAP 规定共同任务信封、生命周期、Agent 交接和状态迁移；Total Agent orchestration 负责真实调度、分工、并发、预算、审批等待、取消、恢复和停止条件。三者不得混为一谈。
 - **统一节奏：** 接收 → 上下文/权限绑定 → 规划 → 授权 → 分配/接受 → 执行/交接 → 独立验证 → 审批 → 交付或明确失败/阻断/取消。
 - **关联契约：** 顶层任务创建 task_id/correlation_id；子任务独立 task_id、继承 correlation_id、关联 parent_task_id；Agent 执行生成 agent_run_id。request_id 不替代 correlation_id。任务信封必须携带稳定 Actor、授权上下文、资源范围、取消/预算/截止时间和证据引用。
 - **首个试点：** Workbench 代码 Agent 端到端流程；优先复用 main 已有 codeTaskRecord/codeTaskLoad、任务事件历史、task lineage、Manifest、checkpoint、Verification Result、Delivery Evidence、Actions Run 关联和现有权限门禁。未接入入口标记 LEGACY_UNBRIDGED 并披露覆盖率。
