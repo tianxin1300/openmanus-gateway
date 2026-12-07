@@ -2801,3 +2801,11 @@ Verified test-log examples from the exact test run:
 - Fixed pending KV outage semantics (TSP-072), reject-file partial audit reporting after irreversible GitHub restore (TSP-073), and retryable merge task-state persistence (WB-MERGE-09/10). Successful merge history/branch deletion is no longer reported as fully complete if the task commit state did not persist; recovery retains the commit SHA and avoids a second merge.
 - Exact-head Run [47786718839](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47786718839): L1 **1047/1047 PASS**, 0 failures, 0 skipped; L2 NOT_REQUIRED; L3/L4 SKIPPED. Run [47786039180] was inspected: 19 failures came from a legacy unit fixture returning null for a successful task-record write; the fixture now models a successful persisted task event, while TSP-073 tests the real failure path.
 - Status remains PARTIAL. This does not accept Workbench hard-constraint item 3, Provider integration, complete route/bypass coverage, L3 or L4. PR #399 remains Draft/unmerged; no main merge or production deployment.
+
+
+## 2026-12-07 — Workbench item 3 Provider identity / task Manifest follow-up (PARTIAL)
+
+- Exact candidate SHA: `2206fd6b3db1174925ed79a52f43fd454df8375d`; Run [47840275264](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47840275264).
+- L1: 987/1015 PASS, 28 FAIL. L2: 109/110 PASS, 1 FAIL. L3/L4: SKIPPED. No layer is declared fully passing.
+- Focused cases passing: PACC-G0-065, P2-OVERVIEW-008/009/010, TSP-050. Code changes include server-fixed `code-assistant` identity for `POST /api/code`, strict persisted task Manifest reload before Provider scope attachment, duplicate Worker declaration removal, and deterministic owner-scoped repo ACL key generation.
+- Workbench item 3 remains OPEN / NOT ACCEPTED. The full run still contains 28 L1 failures and one L2 failure; Provider/Agent identity coverage and other call entry points remain incomplete. PR #399 remains Draft/unmerged. No production deployment or Cloudflare mutation.
