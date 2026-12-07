@@ -895,3 +895,16 @@ A newly discovered implementation fact may update the crosswalk without changing
 5. The initial 100-PR window is not the complete history. Continue with paginated merged-PR inventory and targeted source-family review; do not mark this audit complete until the full relevant merged history and surviving source paths are reconciled.
 
 **Current result:** architecture-document consolidation is being validated separately in PR #1270. The historical merged-code audit remains **OPEN / PARTIAL**. No production deployment or main merge is authorized by this record.
+
+
+### 16.4 Cross-branch source verification — Workbench task reads × Provider integration
+
+The first code-level comparison confirms that the historical merge audit must reconcile *surviving implementation contracts*, not simply replay merged PRs:
+
+- **Current main:** `worker.js` `codeTaskLoad(env, user, repo, taskIdValue)` performs `env.KV.get(...).catch(() => null)`. A KV read exception is collapsed into the same `null` result as a missing record. Current-main task authorization callers therefore cannot distinguish “no task” from “task store unavailable” at this helper boundary.
+- **Workbench #399 candidate:** PR head `61126b7b530fa89fbb06bf0a30311878198fb1c4` resolves to Worker blob `3ddecf26fe2bc59da457c5fffc7da309641b9e8c`. Its helper adds an explicit `{ strictRead: true }` mode and 16 strict callsites covering authorization-critical routes/helpers, including task detail, branch/task binding and auto-debug repair. One remaining non-strict call is in a post-GitHub-mutation checkpoint/history snapshot helper; it must retain explicit recoverable evidence-gap semantics and must not be mistaken for an authorization read. The full Worker.fetch route × principal × task/resource × failure/bypass matrix remains OPEN.
+- **Provider #721 candidate:** PR head `58598d5cd590207d41de4e34b53aa90b779dcd8a` resolves to Worker blob `92383a81c4763b47e1b847c91622f8343cd5217c`. It contains `providerAccountRouteContext`, but its `codeTaskLoad` still collapses KV exceptions with `.catch(() => null)` and does not include #399's `strictRead` contract.
+- **Dependency conflict:** compared with current main `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`, #399 is 926 ahead / 2 behind (46 changed files); #721 is 432 ahead / 2 behind (48 changed files). Their shared Worker changes are not safely composable by merging either branch wholesale. The integration must preserve ProviderAccount-aware model context while porting the newer Workbench strict task-read, repo ACL, Manifest binding and unified policy behavior.
+- **Acceptance implication:** this is a confirmed current-main gap and a concrete cross-branch incompatibility, not a completed remediation. The next code slice must add/verify real KV failure injection through Worker.fetch for every authorization-critical caller, prove that read failure returns an explicit unavailable/deny result before GitHub or other side effects, and separately test the post-mutation evidence-snapshot path. Provider identity, revocation and model-success writeback tests remain separate requirements.
+
+This finding is attached to the existing Workbench item-3 and Provider G0 acceptance scopes; it creates no new acceptance denominator and does not authorize merging #399 or #721.
