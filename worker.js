@@ -13849,7 +13849,7 @@ async function handle(request, env, ctx) {
         inCode: true, forced: b.code_mode === true, project: String(b.code_project || ""), ui: b.code_mode === true,
         task_id: b.task_id, parent_task_id: b.parent_task_id, provider_account_id: routeAuth.accountId,
         provider_model: routeAuth.providerModel, fallback_account_ids: routeAuth.fallbackAccountIds,
-        agent_id: String(b.agent_id || "code-assistant"), budgetMs: Math.min(420000, Math.max(15000, Number(b.code_budget_ms) || 110000))
+        agent_id: "code-assistant", budgetMs: Math.min(420000, Math.max(15000, Number(b.code_budget_ms) || 110000))
       });
       return json(r, r.ok ? 200 : (r.status || 502));
     }
