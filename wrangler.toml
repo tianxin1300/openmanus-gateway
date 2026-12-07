@@ -24,5 +24,8 @@ new_sqlite_classes = ["CodeClaimDO"]
 tag = "code-runner-v1"
 new_sqlite_classes = ["CodeRunnerDO"]
 
+# No network binding: Worker egress is fail-closed until a dedicated policy-enforcing
+# resolver/transport is provided. Gateway DNS/HTTP rules are inactive and not security evidence.
+
 [triggers]
 crons = ["0 0 * * *"]

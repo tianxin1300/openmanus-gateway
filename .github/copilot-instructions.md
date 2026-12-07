@@ -1,0 +1,5 @@
+# Repository-wide Copilot instructions
+
+Before any repository task, read the root `AGENTS.md` and follow it as the single shared agent contract. Then read `AGENT-CONTINUITY-AND-HANDOFF.md`, `ACCEPTANCE.md`, `PROJECT-MEMORY.md`, and the relevant module constraints.
+
+Do not create duplicate work. Reconcile open PRs, branch heads, acceptance records and exact-SHA test evidence before editing. Continue independent work when L2/L3 external dependencies are blocked; follow `ENGINEERING-DEPENDENCY-ISOLATION.md`. Preserve authorization, approval, persistence, lock, recovery, audit, privacy and secret-handling semantics. Distinguish design from implementation and local/mock evidence from remote/production evidence. Every handoff must include exact SHAs, changed paths, tests/run IDs, blockers, authorization boundary and one next action.

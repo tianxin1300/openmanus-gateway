@@ -13,8 +13,13 @@ function load(overrides = {}) {
   const sandbox = {
     String, Number, Math, JSON, RegExp, Array, Object,
     codeRepoOk: (env, repo) => String(env.CODE_REPOS || '').split(',').map(x => x.trim().toLowerCase()).includes(String(repo || '').trim().toLowerCase()),
+    codeRepoReadAccess: async (env, user, repo) => String(env.CODE_REPOS || '').split(',').map(x => x.trim().toLowerCase()).includes(String(repo || '').trim().toLowerCase()) ? { ok: true } : { ok: false, status: 403 },
     codePathProtected: p => /(^|\/)(?:\.env|secrets?|private|certs?)(?:\/|$)|(?:\.pem|\.key)$/i.test(p),
-    codeWorkbenchBranchCurrent: async (_env, user, repo) => overrides.current || { ok: true, active: true, branch: 'code/task-1', user, repo },
+    codeWorkbenchBranchCurrent: async (_env, user, repo) => overrides.current || { ok: true, active: true, branch: 'code/task-1', task_id: 'task-12345678', user, repo },
+    codeTaskId: value => String(value || '').trim(),
+    codeTaskLoad: async (_env, user, repo, taskId) => ({ owner_user: user, repo, task_id: taskId, task_manifest: { version: 1, objective: 'completion test', base_ref: 'main', allowed_paths: ['src/app.js'], expected_outputs: ['suggestion'], exit_checks: ['bounded'] }, checkpoint: { version: 1, branch: 'code/task-1', base_ref: 'main', base_sha: 'a'.repeat(40), files: {} } }),
+    codeTaskManifestNormalize: value => value,
+    codeWorkbenchPolicyEvaluate: () => ({ ok: true }),
     codeLLM: async (_env, messages, budget) => { calls.model.push({ messages, budget }); return overrides.model || { text: 'const nextValue = 42;', from: 'test-model' }; }
   };
   vm.runInNewContext(worker.slice(start, end) + '\nglobalThis.api = { codeCompleteSuggestion };', sandbox);

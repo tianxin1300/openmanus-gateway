@@ -17,7 +17,7 @@ function loadOverview() {
   const guardEnd = worker.indexOf('function codePushGuard(', guardStart);
   assert.ok(allowStart >= 0 && allowEnd > allowStart);
   assert.ok(guardStart >= 0 && guardEnd > guardStart);
-  const sandbox = { Set, Map, String, JSON, RegExp, Object, Array, getKeys: value => String(value || '').split(',').map(item => item.trim()).filter(Boolean) };
+  const sandbox = { Set, Map, String, JSON, RegExp, Object, Array, sameStr: (a, b) => String(a).toLowerCase() === String(b).toLowerCase(), codeRepoReadAccess: async (env, user, repo) => user === 'owner' && String(env.CODE_REPOS || '').split(',').map(x => x.trim().toLowerCase()).includes(String(repo).toLowerCase()) ? { ok: true } : { ok: false, status: 403 }, getKeys: value => String(value || '').split(',').map(item => item.trim()).filter(Boolean) };
   vm.runInNewContext(
     worker.slice(allowStart, allowEnd) +
     worker.slice(guardStart, guardEnd) +
@@ -33,13 +33,13 @@ test('P2-OVERVIEW-001: project overview reads the complete safe file tree and ex
   const reads = [];
   const files = ['README.md', 'package.json', 'src/main.js', 'src/routes/api.js', 'tests/app.test.js', '.env', 'secrets/prod.json', 'certs/client.pem'];
   const result = await api.codeProjectOverview(
-    { CODE_REPOS: 'owner/app' }, 'owner/app', 'main', { ok: true, files },
+    { CODE_OWNER: 'owner', CODE_REPOS: 'owner/app' }, 'owner/app', 'main', { ok: true, files },
     async (_env, _repo, file) => {
       reads.push(file);
       if (file === 'README.md') return { ok: true, exists: true, text: '# App\n\nA workflow automation service for project delivery.' };
       if (file === 'package.json') return { ok: true, exists: true, text: '{"name":"app","description":"A project delivery service","scripts":{"test":"node --test","build":"node build.js"},"dependencies":{"hono":"^4.0.0"}}' };
       return { ok: true, exists: false };
-    }
+    }, 'owner'
   );
   assert.equal(result.ok, true);
   assert.equal(result.fileCount, 5);
@@ -62,8 +62,8 @@ test('P2-OVERVIEW-003: oversized project trees fail closed instead of giving Age
   const api = loadOverview();
   const files = Array.from({ length: 1800 }, (_, i) => 'src/generated/module-' + i + '.js');
   const result = await api.codeProjectOverview(
-    { CODE_REPOS: 'owner/app' }, 'owner/app', 'main', { ok: true, files },
-    async () => ({ ok: true, exists: false })
+    { CODE_OWNER: 'owner', CODE_REPOS: 'owner/app' }, 'owner/app', 'main', { ok: true, files },
+    async () => ({ ok: true, exists: false }), 'owner'
   );
   assert.equal(result.ok, false);
   assert.match(result.msg, /安全上下文上限/);
@@ -73,8 +73,8 @@ test('P2-OVERVIEW-007: incomplete GitHub trees fail closed before any documentat
   const api = loadOverview();
   let reads = 0;
   const result = await api.codeProjectOverview(
-    { CODE_REPOS: 'owner/app' }, 'owner/app', 'main', { ok: true, files: ['README.md'], truncated: true },
-    async () => { reads++; return { ok: true, exists: true, text: 'not complete' }; }
+    { CODE_OWNER: 'owner', CODE_REPOS: 'owner/app' }, 'owner/app', 'main', { ok: true, files: ['README.md'], truncated: true },
+    async () => { reads++; return { ok: true, exists: true, text: 'not complete' }; }, 'owner'
   );
   assert.equal(result.ok, false);
   assert.match(result.msg, /文件树不完整/);
@@ -85,8 +85,8 @@ test('P2-OVERVIEW-004: repositories outside CODE_REPOS are denied before reading
   const api = loadOverview();
   let reads = 0;
   const result = await api.codeProjectOverview(
-    { CODE_REPOS: 'owner/allowed' }, 'owner/denied', 'main', { ok: true, files: ['README.md'] },
-    async () => { reads++; return { ok: true, exists: true, text: 'not allowed' }; }
+    { CODE_OWNER: 'owner', CODE_REPOS: 'owner/allowed' }, 'owner/denied', 'main', { ok: true, files: ['README.md'] },
+    async () => { reads++; return { ok: true, exists: true, text: 'not allowed' }; }, 'owner'
   );
   assert.equal(result.ok, false);
   assert.equal(reads, 0);
@@ -116,13 +116,22 @@ test('P2-OVERVIEW-006: project overview path filtering excludes sensitive direct
 function loadProjectTask(stubs) {
   const start = worker.indexOf('async function codeProject(');
   const end = worker.indexOf('async function codeConfirm(', start);
+  const manifestStart = worker.indexOf('function codeTaskManifestNormalize(');
+  const manifestEnd = worker.indexOf('\nfunction workbenchPolicyScopeResolve(', manifestStart);
+  const pathContract = worker.match(/^const codePathOk = .*;$/m);
   assert.ok(start >= 0 && end > start, 'project task implementation exists');
+  assert.ok(manifestStart >= 0 && manifestEnd > manifestStart && pathContract, 'real task manifest and path contracts exist');
   const sandbox = {
     ...stubs,
+    codeRepoReadAccess: stubs.codeRepoReadAccess || (async () => ({ ok: true })),
+    codeOwnerGuard: stubs.codeOwnerGuard || (() => ""),
+    codeVerifyRef: stubs.codeVerifyRef || ((ref) => ref === 'main' ? 'main' : null),
     codeEditProposalNormalize: stubs.codeEditProposalNormalize || (() => null),
     Date, String, Number, Object, Array, Set, Map, RegExp, JSON, Math,
   };
   vm.runInNewContext(
+    pathContract[0] + '\n' +
+    worker.slice(manifestStart, manifestEnd) + '\n' +
     worker.slice(start, end) + '\nglobalThis.invoke = codeProject;',
     sandbox
   );
@@ -145,7 +154,11 @@ function projectTaskHarness(overrides = {}) {
     codePendingRepo: (_env, repo) => repo,
     codeTaskId: value => /^task-[a-z0-9-]+$/.test(String(value || '')) ? String(value) : '',
     codeNewTaskId: () => 'task-generated-fallback',
-    codeTaskRecord: async (...args) => { calls.push(['task.record', ...args]); const patch = args[4] || {}; return { ok: true, task_manifest: patch.task_manifest || undefined }; },
+    codeTaskRecord: async (...args) => {
+      calls.push(['task.record', ...args]);
+      const patch = args[4] || {};
+      return { ok: true, owner_user: args[1], repo: args[2], task_id: args[3], task_manifest: patch.task_manifest || undefined };
+    },
     codePendingLoad: async () => null,
     codePendingActive: () => false,
     codeFileTree: async (_env, repo, ref) => {
@@ -167,6 +180,8 @@ function projectTaskHarness(overrides = {}) {
     codePreferencesPrompt: () => '',
     codePathProtected: path => String(path).startsWith('.env'),
     codePushGuard: () => '',
+    codeWorkbenchPolicyEvaluate: input => { calls.push(['policy', input]); return overrides.policy || { ok: true }; },
+    codeCreateTempBranch: async () => { calls.push(['branch.create']); return { ok: true, branch: 'code/test', base: 'main', sha: 'a'.repeat(40) }; },
     codeGetFile: async (_env, repo, path, ref) => {
       calls.push(['read.file', repo, path, ref]);
       return { ok: true, exists: true, sha: 'a'.repeat(40), text: 'export const value = 1;\n' };
@@ -238,4 +253,27 @@ test('P2-OVERVIEW-009: incomplete overview or failed KV persistence stops before
   assert.equal(kvResult.ok, false);
   assert.match(kvResult.reply, /项目全景文件写入 KV 失败/);
   assert.equal(failedKV.calls.some(call => call[0] === 'model'), false);
+});
+
+
+test('P2-OVERVIEW-010: AI project task refuses branch creation when unified task policy denies', async () => {
+  const h = projectTaskHarness({ policy: { ok: false, reason: 'workbench_task_scope_incomplete' } });
+  const result = await h.invoke(
+    h.env, 'user-1',
+    { names: ['Demo'], repo: 'owner/app', files: ['src/main.js'] },
+    'Please update src/main.js after understanding the project',
+    [], false, 'task-project-context-policy-deny'
+  );
+  assert.equal(result.ok, false);
+  assert.match(result.reply, /统一策略拒绝创建代码临时分支/);
+  const policy = h.calls.find(call => call[0] === 'policy');
+  assert.equal(policy[1].operation, 'workbench.branch.create');
+  assert.equal(policy[1].allowUnpersistedTask, undefined);
+  assert.equal(policy[1].allowUncheckpointedTask, true);
+  assert.equal(policy[1].taskRecord.owner_user, 'user-1');
+  assert.equal(policy[1].taskRecord.repo, 'owner/app');
+  assert.equal(policy[1].taskRecord.task_id, policy[1].taskId);
+  assert.deepEqual(Array.from(policy[1].taskRecord.task_manifest.allowed_paths), ['src/main.js']);
+  assert.equal(h.calls.some(call => call[0] === 'model'), false);
+  assert.equal(h.calls.some(call => call[0] === 'branch.create'), false);
 });

@@ -68,3 +68,26 @@ test("empty diff falls back to the full Node test set", async () => {
   assert.deepEqual(plan.l1Files, [...allTests].sort());
   assert.equal(plan.l3Required, true);
 });
+
+test("documentation mixed with worker entry changes preserves separate L1 and L2 coverage", async () => {
+  const plan = await buildTestPlan({ changed: ["worker.js", ".github/copilot-instructions.md", "PROJECT-MEMORY.md"], allTests });
+  assert.ok(plan.l1Files.includes("tests/agent-conversation-capability.test.cjs"));
+  assert.ok(plan.l2Files.includes("tests/workbench-behavior.test.cjs"));
+  assert.equal(plan.l1Files.length + plan.l2Files.length, allTests.length);
+  assert.equal(plan.fallbackReason, "");
+});
+
+test("documentation-only changes retain the conservative full-suite fallback", async () => {
+  const plan = await buildTestPlan({ changed: ["PROJECT-MEMORY.md", ".github/copilot-instructions.md"], allTests });
+  assert.deepEqual(plan.l1Files, [...allTests].sort());
+  assert.deepEqual(plan.l2Files, []);
+  assert.equal(plan.fallbackReason, "empty-l1-selection");
+});
+
+test("Worker Wrangler config changes select integration validation without the browser device matrix", async () => {
+  const plan = await buildTestPlan({ changed: ["wrangler.toml"], allTests });
+  assert.ok(plan.l1Files.includes("tests/ci-test-plan.test.cjs"));
+  assert.ok(plan.l2Files.includes("tests/workflow-cache-coordination.test.cjs"));
+  assert.equal(plan.l3Required, true);
+  assert.equal(plan.l4Required, false);
+});

@@ -16,6 +16,19 @@ function loadFunction(startText, endText, stubs) {
     codeEditProposalNormalize: stubs.codeEditProposalNormalize || (reply => { const edits = typeof stubs.codeParseEdits === 'function' ? stubs.codeParseEdits(reply) : []; return edits.length ? { schema_version: 1, edits } : null; }),
     codeWorkbenchWithLock: stubs.codeWorkbenchWithLock || (async (_env, _user, _repo, _operation, run) => run()),
     codeVerifyFailureTargets: stubs.codeVerifyFailureTargets || (() => null),
+    codeTaskId: stubs.codeTaskId || (value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '')) ? String(value) : ''),
+    codeTaskManifestNormalize: stubs.codeTaskManifestNormalize || (value => value && value.version === 1 && Array.isArray(value.allowed_paths) ? value : null),
+    codeTaskManifestAllowsPath: stubs.codeTaskManifestAllowsPath || ((manifest, file) => !!manifest && manifest.allowed_paths.includes(file)),
+    codeTaskRecord: stubs.codeTaskRecord || (async (_env, _user, _repo, taskId, patch) => ({ task_id: taskId, ...patch })),
+    codeWorkbenchPolicyEvaluate: stubs.codeWorkbenchPolicyEvaluate || (() => ({ ok: true })),
+    codeTaskLoad: stubs.codeTaskLoad || (async (_env, user, repo, taskId) => {
+      const paths = ['src/app.js', 'frontend/devrun.js', 'tests/sample.test.cjs', 'tests/fail.test.cjs', 'tests/failure.test.cjs'];
+      return {
+        owner_user: user, repo, task_id: taskId,
+        task_manifest: { version: 1, objective: 'test task', base_ref: 'main', allowed_paths: paths, expected_outputs: ['test output'], exit_checks: ['tests pass'] },
+        checkpoint: { version: 1, branch: 'code/task-1', base_ref: 'main', base_sha: 'a'.repeat(40), files: Object.fromEntries(paths.map(file => [file, { base_blob_sha: 'b'.repeat(40) }])) }
+      };
+    }),
     Date, String, Number, Object, Array, Set, Map, RegExp, JSON, Math,
   };
   vm.runInNewContext(
@@ -32,6 +45,7 @@ function failedPending(overrides = {}) {
     project: '聚合体',
     repo: 'tianxin1300/openmanus-gateway',
     branch: 'code/task-1',
+    baseCommit: 'a'.repeat(40),
     status: 'verifying',
     edits: [{ path: 'src/app.js', old: 'before', new: 'after' }],
     auto_debug: {
