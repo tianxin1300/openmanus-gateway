@@ -865,3 +865,12 @@ Verified test-log examples from the exact test run:
 - No deployment, merge or production operation occurred. PR #399 remains Draft/unmerged.
 - This change does not consolidate fixed-provider/model/Feishu/map/DO service calls into the same egress adapter; it covers the existing arbitrary URL reader and search-source reader call paths. It also does not implement tenant credential storage or the full tenant-scoped KV/DO/R2 data-access layer; those belong to the wider Trust/Governance and tenant resource-boundary work.
 - Workbench hard-constraint item 3 remains OPEN overall. This record closes only the egress execution-layer sub-scope once its code/test evidence is accepted; it does not waive other item-3 proof gates.
+
+## 2026-12-07 — Active execution handoff: PR #399 checkpoint persistence slice
+
+- Active branch: `audit/tool-policy-task-scope-20261203` (PR #399, Draft; do not merge wholesale). Main baseline remains `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`; this branch is a broad historical candidate and must be reconciled by source slice, not merged as a whole.
+- Latest exact candidate/test SHA: `556a48f9e879f2161a4d7be236488f12d8c22b72`; Worker source commit `af2f59002dbc0398c14afe148c14f4902e4d358a`; test/evidence commit `556a48f9e879f2161a4d7be236488f12d8c22b72`.
+- Changed implementation: strict checkpoint snapshot task read; inline post-merge catch records `checkpoint_status=unavailable` and `checkpoint_error=task_record_read_failed` across the Workbench merge and both pending conflict-merge paths; redundant `/api/code/tasks` reread removed.
+- Tests: P2-CHECKPOINT-011 and P2-CHECKPOINT-012. Exact-head Run [47784969917](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47784969917): L1 1043/1043 PASS; L2 NOT_REQUIRED; L3/L4 SKIPPED. Initial red Run [47784641964] was inspected and corrected; its 10 failures were test harness extraction failures caused by an out-of-scope helper, not a production logic failure.
+- Workbench item 3 remains OPEN / NOT ACCEPTED. No PR merge, main write, production deployment, Cloudflare mutation or secret change.
+- Next action: continue the remaining Worker.fetch route × principal × task/resource × failure/bypass matrix and Provider-account integration source crosswalk, keeping #399 and #721 as source material only. Preserve L3/L4 as unverified until real isolated runtime evidence exists.
