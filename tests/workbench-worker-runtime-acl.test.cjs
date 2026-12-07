@@ -225,3 +225,86 @@ test('TSP-070: actual Worker verify route fails closed on configured task-store 
 
   } finally { globalThis.fetch = originalFetch; }
 });
+
+
+test('TSP-071: actual Worker save/reject/merge routes fail closed on task-store outage before GitHub writes', async () => {
+  const { default: worker } = await import('../worker.js');
+  const taskId = 'task-abcdefgh1234';
+  const branch = 'code/task-abcdefgh';
+  const branchKey = 'code:workbench-branch:owner:owner/app';
+  const taskKey = 'code:task:owner:owner/app:' + taskId;
+  const data = new Map([
+    ['token:owner-token', 'owner'],
+    [branchKey, JSON.stringify({
+      repo: 'owner/app', branch, task_id: taskId,
+      baseCommit: 'a'.repeat(40), baseBranch: 'main'
+    })]
+  ]);
+  let taskReadAttempts = 0, kvPuts = 0, kvDeletes = 0;
+  const kv = {
+    async get(key, type) {
+      key = String(key);
+      if (key === taskKey) {
+        taskReadAttempts++;
+        throw new Error('task store unavailable');
+      }
+      const value = data.get(key);
+      if (value == null) return null;
+      return type === 'json' ? JSON.parse(String(value)) : value;
+    },
+    async put(key, value) { kvPuts++; data.set(String(key), String(value)); },
+    async delete(key) { kvDeletes++; data.delete(String(key)); },
+    async list({ prefix = '' } = {}) {
+      return { keys: [...data.keys()].filter(key => key.startsWith(prefix)).map(name => ({ name })) };
+    }
+  };
+  const env = { KV: kv, CODE_OWNER: 'owner', CODE_REPOS: 'owner/app', GH_PAT: 'test-only' };
+  const originalFetch = globalThis.fetch;
+  const githubRequests = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input), method = String(init.method || 'GET').toUpperCase();
+    githubRequests.push({ url, method });
+    if (method === 'GET' && url.includes('/git/ref/heads/')) {
+      return new Response(JSON.stringify({ object: { sha: 'a'.repeat(40) } }), {
+        status: 200, headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    return new Response(JSON.stringify({ message: 'unexpected GitHub side effect' }), {
+      status: 500, headers: { 'Content-Type': 'application/json' }
+    });
+  };
+  const call = (path, body) => worker.fetch(new Request('https://worker.test' + path, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer owner-token', 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  }), env, {});
+  try {
+    const save = await call('/api/code/branch/save-file', {
+      repo: 'owner/app', path: 'README.md', branch, task_id: taskId,
+      content: 'changed', sha: 'b'.repeat(40)
+    });
+    assert.equal(save.status, 503, 'save-file must surface a task-store outage, not treat it as a missing task');
+    assert.match((await save.json()).msg, /任务范围清单读取失败/);
+
+    const reject = await call('/api/code/branch/reject-file', {
+      repo: 'owner/app', path: 'README.md', branch, task_id: taskId,
+      confirm_delete: true
+    });
+    assert.equal(reject.status, 503, 'reject-file must fail closed before reading/restoring files');
+    assert.match((await reject.json()).msg, /任务范围清单读取失败/);
+
+    const merge = await call('/api/code/branch/merge', {
+      repo: 'owner/app', branch, task_id: taskId, confirm_merge: true
+    });
+    assert.equal(merge.status, 503, 'merge must fail closed when the task manifest cannot be read');
+    assert.match((await merge.json()).msg, /任务范围清单读取失败/);
+
+    assert.ok(taskReadAttempts >= 3, 'each real Worker route must reach the injected task-store failure');
+    assert.equal(kvPuts, 0, 'no checkpoint or task state may be written after authorization-store failure');
+    assert.equal(kvDeletes, 0, 'no pending/branch/task record may be deleted after authorization-store failure');
+    assert.equal(githubRequests.filter(request => request.method !== 'GET').length, 0,
+      'no GitHub write, preview dispatch or merge request may occur after task-store failure');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
