@@ -2786,3 +2786,11 @@ Verified test-log examples from the exact test run:
 - Final PR #399 candidate head for this audit slice: `6c1667ec3c7ff0e3aeedfdb5bea67eeea3c4fd07`.
 - Exact-head Run [47724609582](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47724609582) completed SUCCESS: L1 **1041/1041 PASS**, 0 failures, 0 skipped; L2 NOT_REQUIRED; L3 SKIPPED; L4 SKIPPED. This run includes the evidence-record updates and the Worker/test source unchanged from the preceding 1041/1041 pass.
 - L3 remains separately blocked by the earlier workflow_dispatch GitHub API 403; do not treat it as PASS or as a code assertion failure.
+
+## 2026-12-07 — PR #399 checkpoint read-failure follow-up (PARTIAL)
+
+- Exact candidate SHA: `556a48f9e879f2161a4d7be236488f12d8c22b72`; Worker implementation commit: `af2f59002dbc0398c14afe148c14f4902e4d358a`.
+- `codeTaskCheckpointSnapshot()` now uses strict task-record reads. Post-merge callers persist an explicit unavailable checkpoint marker on read failure and continue the merge-history/cleanup path. `/api/code/tasks` no longer performs a redundant non-strict task reread after preview refresh.
+- Regression cases: P2-CHECKPOINT-011 and P2-CHECKPOINT-012.
+- Exact-head Run [47784969917](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47784969917): L1 **1043/1043 PASS**, 0 failures, 0 skipped; L2 NOT_REQUIRED; L3 SKIPPED; L4 SKIPPED. Installation-freeze status job SKIPPED for this workflow_dispatch ref. The earlier red Run [47784641964](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47784641964) was triaged: 10 failures shared one harness-extraction root cause (`codeTaskCheckpointSnapshotSafe` was outside the extracted function); the implementation was revised inline and the final exact-head run passed.
+- Status: this persistence/evidence slice is L1-verified only. It does not accept Workbench hard-constraint item 3, Provider integration, full Workbench route/bypass coverage, L3 or L4. PR #399 remains Draft/unmerged; main and production remain unchanged.
