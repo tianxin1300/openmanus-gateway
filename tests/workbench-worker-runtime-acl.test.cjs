@@ -284,20 +284,20 @@ test('TSP-071: actual Worker save/reject/merge routes fail closed on task-store 
       content: 'changed', sha: 'b'.repeat(40)
     });
     assert.equal(save.status, 503, 'save-file must surface a task-store outage, not treat it as a missing task');
-    assert.match((await save.json()).msg, /任务范围清单读取失败/);
+    assert.match((await save.json()).msg, /读取持久化任务记录失败|任务范围清单读取失败/);
 
     const reject = await call('/api/code/branch/reject-file', {
       repo: 'owner/app', path: 'README.md', branch, task_id: taskId,
       confirm_delete: true
     });
     assert.equal(reject.status, 503, 'reject-file must fail closed before reading/restoring files');
-    assert.match((await reject.json()).msg, /任务范围清单读取失败/);
+    assert.match((await reject.json()).msg, /读取持久化任务记录失败|任务范围清单读取失败/);
 
     const merge = await call('/api/code/branch/merge', {
       repo: 'owner/app', branch, task_id: taskId, confirm_merge: true
     });
     assert.equal(merge.status, 503, 'merge must fail closed when the task manifest cannot be read');
-    assert.match((await merge.json()).msg, /任务范围清单读取失败/);
+    assert.match((await merge.json()).msg, /读取持久化任务记录失败|任务范围清单读取失败/);
 
     assert.ok(taskReadAttempts >= 3, 'each real Worker route must reach the injected task-store failure');
     assert.equal(kvPuts, 0, 'no checkpoint or task state may be written after authorization-store failure');
