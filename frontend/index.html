@@ -3268,6 +3268,45 @@ function renderProviderAccountSettings(box) {
   form.append(providerSelect, displayName, apiKeyInput, expiryInput);
   const accountList = artEl("div", "");
   let accounts = [];
+  const workbenchBinding = artEl("section", "settings-token-section");
+  workbenchBinding.appendChild(artEl("strong", "", "Workbench 代码模型账户"));
+  workbenchBinding.appendChild(artEl("small", "settings-note", "为代码工作台指定本账号拥有且已通过 Provider 验证的账户和模型。服务端每次调用都会重新校验账户归属、授权状态、模型和当前任务 Manifest；未绑定时默认拒绝代码模型调用。"));
+  const workbenchBindingStatus = artEl("div", "settings-note", "正在读取 Workbench 绑定…");
+  workbenchBindingStatus.setAttribute("role", "status"); workbenchBindingStatus.setAttribute("aria-live", "polite");
+  const workbenchAccount = document.createElement("select"); workbenchAccount.setAttribute("aria-label", "Workbench ProviderAccount");
+  const workbenchModel = document.createElement("select"); workbenchModel.setAttribute("aria-label", "Workbench 模型");
+  const workbenchSave = setBtn("保存 Workbench 绑定", async () => {
+    if (!workbenchAccount.value || !workbenchModel.value) { workbenchBindingStatus.textContent = "请选择已验证账户和模型。"; return; }
+    workbenchSave.disabled = true;
+    try {
+      const response = await authFetch(GATEWAY + "/api/provider-account-bindings/workbench_agent", {
+        method: "PUT", headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify({ provider_account_id: workbenchAccount.value, provider_model: workbenchModel.value, fallback_account_ids: [] })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.ok) throw new Error(result.code || "WORKBENCH_BINDING_FAILED");
+      workbenchBindingStatus.textContent = "Workbench 模型账户绑定已保存并通过服务端校验。";
+    } catch (error) { workbenchBindingStatus.textContent = "Workbench 绑定失败：" + String(error.message || error); }
+    finally { workbenchSave.disabled = false; }
+  }, "settings-token-copy");
+  const workbenchUnbind = setBtn("解除绑定", async () => {
+    if (!window.confirm("解除 Workbench 模型账户绑定？解除后代码模型调用将默认拒绝，直到重新绑定。")) return;
+    workbenchUnbind.disabled = true;
+    try {
+      const response = await authFetch(GATEWAY + "/api/provider-account-bindings/workbench_agent", {
+        method: "DELETE", headers: { "Content-Type": "application/json", "Accept": "application/json" },
+        body: JSON.stringify({ confirm: true })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.ok) throw new Error(result.code || "WORKBENCH_UNBIND_FAILED");
+      workbenchBindingStatus.textContent = "Workbench 模型账户绑定已解除。";
+    } catch (error) { workbenchBindingStatus.textContent = "解除绑定失败：" + String(error.message || error); }
+    finally { workbenchUnbind.disabled = false; }
+  }, "settings-token-copy");
+  [workbenchAccount, workbenchModel].forEach(styleControl);
+  workbenchBinding.append(workbenchBindingStatus, workbenchAccount, workbenchModel, workbenchSave, workbenchUnbind);
+  section.appendChild(workbenchBinding);
+
   const refreshButton = setBtn("刷新账户", () => refreshAccounts(), "settings-token-copy");
   const addButton = setBtn("添加并验证账户", async () => {
     if (!authToken) { status.textContent = "请先登录当前聚合体账号。"; return; }
@@ -3299,6 +3338,39 @@ function renderProviderAccountSettings(box) {
   form.appendChild(addButton);
   section.append(form, refreshButton, accountList);
   box.appendChild(section);
+  async function refreshWorkbenchBinding() {
+    workbenchAccount.replaceChildren(new Option("请选择已验证账户", ""));
+    workbenchModel.replaceChildren(new Option("请选择模型", ""));
+    const eligible = accounts.filter(account => account && account.status === "verified" && account.verification_status === "verified" &&
+      account.auth_grant && account.auth_grant.status === "active" &&
+      !(account.expires_at && Date.parse(account.expires_at) <= Date.now()) &&
+      Array.isArray(account.verified_models) && account.verified_models.length);
+    eligible.forEach(account => workbenchAccount.appendChild(new Option((account.display_name || labels[account.provider] || account.provider) + " · " + account.provider, account.account_id)));
+    const fillModels = preferred => {
+      workbenchModel.replaceChildren(new Option("请选择模型", ""));
+      const account = eligible.find(item => item.account_id === workbenchAccount.value);
+      (account ? account.verified_models : []).forEach(model => workbenchModel.appendChild(new Option(model, model)));
+      if (preferred && Array.from(workbenchModel.options).some(option => option.value === preferred)) workbenchModel.value = preferred;
+    };
+    workbenchAccount.onchange = () => fillModels("");
+    try {
+      const response = await authFetch(GATEWAY + "/api/provider-account-bindings/workbench_agent", { cache: "no-store", headers: { "Accept": "application/json" } });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.ok) throw new Error(data.code || "WORKBENCH_BINDING_READ_FAILED");
+      const binding = data.binding || null;
+      if (binding && eligible.some(account => account.account_id === binding.provider_account_id)) {
+        workbenchAccount.value = binding.provider_account_id;
+        fillModels(binding.provider_model);
+        workbenchBindingStatus.textContent = "当前绑定：" + binding.provider_model + " · 服务端每次调用重新校验。";
+      } else {
+        fillModels("");
+        workbenchBindingStatus.textContent = eligible.length ? "尚未绑定 Workbench 模型账户。" : "尚无已验证且未过期的账户；请先添加并验证 API Key。";
+      }
+    } catch (error) {
+      workbenchBindingStatus.textContent = "Workbench 绑定状态不可确认：" + String(error.message || error);
+      workbenchAccount.disabled = true; workbenchModel.disabled = true; workbenchSave.disabled = true;
+    }
+  }
   async function refreshAccounts() {
     if (!authToken) {
       status.textContent = "请先登录当前聚合体账号，才能管理自己的 ProviderAccount。";
@@ -3378,6 +3450,7 @@ function renderProviderAccountSettings(box) {
         }
         row.appendChild(actions); accountList.appendChild(row);
       });
+      await refreshWorkbenchBinding();
     } catch (error) {
       status.textContent = "账户列表读取失败：" + String(error.message || error);
       accountList.replaceChildren();
