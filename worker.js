@@ -4992,7 +4992,7 @@ const PROVIDER_MODEL_ENDPOINTS = {
 function providerAuditKey(user,id){return "provider-audit:"+encodeURIComponent(String(user))+":"+id;}
 const PROVIDER_POLICY_VERSION="g0-provider-policy/1";
 const PROVIDER_POLICY_MODEL_AGENTS=new Set([
-  "provider-account-api","openai-compatible-api","openai_api_chat","provider-account-probe",
+  "provider-account-api","openai-compatible-api","openai_api_chat","provider-account-probe","total-agent",
   "code-assistant","code-project","code-auto-repair","translation","riva-translation-adapter",
   "model-gateway","scheduled-task","feishu-agent","translation-fallback","translation-summary",
   "cron-issue-agent","planner","executor","reviewer","agent"
@@ -9885,9 +9885,32 @@ async function fsZhipu(env, msgs, ms) {      // 智谱直连（关掉“深度�
   return { text: "", why };
 }
 async function fsLLM(env, sys, user, info, total) { return await fsLLMMsgs(env, [{ role: "system", content: sys }, { role: "user", content: user }], info, total || 15000); }
-async function fsLLMMsgs(env, msgs, info, total, accept) {      // 多轮 messages；accept(text) 不通过算这家失败、换下一家（Agent 用它要求输出合法 JSON）。原 fsLLM：写文档正文 / 总结专用：不合并 WORK_SYSTEM_PROMPT、不带记忆、不走天气/热榜拦截；info 里带回“谁出的 / 各家为什么没成”
+async function fsLLMMsgs(env, msgs, info, total, accept, providerContext) {      // 多轮 messages；accept(text) 不通过算这家失败、换下一家（Agent 用它要求输出合法 JSON）。原 fsLLM：写文档正文 / 总结专用：不合并 WORK_SYSTEM_PROMPT、不带记忆、不走天气/热榜拦截；info 里带回“谁出的 / 各家为什么没成”
   info = info || {}; info.tried = []; info.from = "";
   total = total || 15000; const t0 = Date.now();
+  if (providerContext) {
+    if (!providerContext.user || !providerContext.accountId || !providerContext.model || !providerContext.taskId) {
+      info.tried.push("PROVIDER_ACCOUNT_CONTEXT_REQUIRED"); return "";
+    }
+    const result = await providerAccountChat(env, providerContext.user, providerContext.accountId, {
+      task_id: providerContext.taskId,
+      correlation_id: crypto.randomUUID().replace(/-/g, ""),
+      agent_run_id: crypto.randomUUID().replace(/-/g, ""),
+      agent_id: providerContext.agentId || "total-agent",
+      model: providerContext.model,
+      messages: msgs,
+      timeout_ms: Math.max(1000, Math.min(Number(providerContext.timeoutMs) || 60000, Number(total) || 15000)),
+      allow_fallback: Array.isArray(providerContext.fallbackAccountIds) && providerContext.fallbackAccountIds.length > 0,
+      fallback_account_ids: Array.isArray(providerContext.fallbackAccountIds) ? providerContext.fallbackAccountIds.slice(0, 3) : []
+    });
+    if (!result.ok) { info.tried.push(String(result.code || "PROVIDER_ACCOUNT_CALL_FAILED")); return ""; }
+    const output = String(result.text || "").trim();
+    if (!output) { info.tried.push("PROVIDER_EMPTY_RESPONSE"); return ""; }
+    if (accept && !accept(output)) { info.tried.push("PROVIDER_OUTPUT_INVALID"); return ""; }
+    info.from = String(result.provider || "ProviderAccount") + " · " + String(result.model || providerContext.model);
+    info.provider_audit_event_id = result.audit_event_id || "";
+    return output;
+  }
   const plan = fsLlmPlan(env).filter((n) => { if (fsHasKey(env, n)) return true; if (FS_LLM_FIRST.includes(n)) info.tried.push(n + "：没配置密钥"); return false; });
   if (!plan.length) return "";
   return await new Promise((resolve) => {
@@ -11542,9 +11565,9 @@ async function runWorkChat(o) {
   let reply = "", direct = false, decided = false, awaiting = false, taskDone = false, taskNote = "", taskIntent = null, modelFail = "", bad = 0;
   for (let step = 0; step < FS_AGENT_MAX_STEPS; step++) {
     const left = cx.deadline - Date.now(); if (left < 3500) { modelFail = modelFail || "时间用完了"; break; }
-    const info = {}; let raw = await fsLLMMsgs(env, msgs, info, Math.min(18000, left - 5000), (x) => !!fsAgentParse(x));
+    const info = {}; let raw = await fsLLMMsgs(env, msgs, info, Math.min(18000, left - 5000), (x) => !!fsAgentParse(x), cx.providerContext);
     if (!raw && !cx.steps.length && cx.deadline - Date.now() > 4000) {      // v99z：全体模型都没回出有效 JSON → 用最小 system（时间 + 工具表，不带长静态提示词）再试一次：大提示词压垮小模型、全员空回复时的兑底
-      const info2 = {}, fallbackMsgs = [{ role: "system", content: fsAgentSystem(cx) + cognitive.systemPrompt }, ...cognitive.history, { role: "user", content: text }], raw2 = await fsLLMMsgs(env, fallbackMsgs, info2, Math.min(9000, cx.deadline - Date.now() - 1500), (x) => !!fsAgentParse(x));
+      const info2 = {}, fallbackMsgs = [{ role: "system", content: fsAgentSystem(cx) + cognitive.systemPrompt }, ...cognitive.history, { role: "user", content: text }], raw2 = await fsLLMMsgs(env, fallbackMsgs, info2, Math.min(9000, cx.deadline - Date.now() - 1500), (x) => !!fsAgentParse(x), cx.providerContext);
       if (raw2) { raw = raw2; info.tried = info2.tried; info.from = info2.from; }
     }
     if (!raw) { modelFail = "模型没接上（" + (info.tried || []).join("；") + "）"; console.error("[llm] agent 全部模型没接上：" + modelFail); break; }
@@ -13704,10 +13727,12 @@ async function handle(request, env, ctx) {
     // ---- v99x：/api/chat —— 前端和飞书同一个脑子（同一个 runWorkChat / 同一份 WORK_SYSTEM_PROMPT / 同一张 FS_TOOLS / 同一个模型轮换）----
     if (path === "/api/chat" && request.method === "POST") {
       const b = await request.json().catch(() => ({}));
+      const routeAuth = await providerAccountRouteContext(request, env, url, b, "web_chat");
+      if (!routeAuth.ok) return json({ ok: false, code: routeAuth.code, msg: "网页 Agent 必须绑定当前登录用户已验证的 ProviderAccount；未调用环境级共享密钥。" }, routeAuth.status || 403);
       const text = String(b.text == null ? (b.message || b.q || "") : b.text).trim();
       if (!text) return json({ ok: false, msg: "缺少 text" }, 400);
-      const user = await userFromReq(request, env, url, String(b.token || "")).catch(() => null);
-      const who = String(user || "web"), chat = String(b.chat || b.chat_id || ("web:" + who));
+      const user = routeAuth.user;
+      const who = String(user), chat = String(b.chat || b.chat_id || ("web:" + who));
       // Never accept caller-supplied who/open_id as an authorization identity.
       const binding = user ? await fsIdentityCall(env, "lookup-user", { user_id: user }) : null;
       const boundOpenId = binding && binding.ok && binding.bound && /^ou_[A-Za-z0-9_-]{6,128}$/.test(String(binding.open_id || "")) ? String(binding.open_id) : "";
@@ -13715,7 +13740,10 @@ async function handle(request, env, ctx) {
       let userLink = null, userLinkUrl = "";
       for (const candidate of (text.match(/https?:\/\/[^\s)）\]>"']+/g) || [])) { const parsed = feishuParse(candidate); if (parsed) { userLink = parsed; userLinkUrl = candidate; break; } }
       const selectedRepo = String(b.repo || b.project_repo || "").trim();
-      const cx = { request, env, ctx, chat, tag: "", msg: {}, openId: boundOpenId, feishuIdentityBound: !!boundOpenId, memoryUser: user || "", repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", toolPolicy: { version: 1, mode: "user_task", channel: "web_chat", principal: String(user || ""), session: chat, taskKey }, link: userLink, linkUrl: userLinkUrl, resourceKey, resourceRefs: await fsResourceGet(env, resourceKey), userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: await fsTurnGet(env, tkey), pend: await fsPendGet(env, pkey), task: await fsTaskGet(env, taskKey), taskKey, wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
+      const taskId = crypto.randomUUID().replace(/-/g, "");
+      const providerContext = { user, accountId: routeAuth.accountId, model: routeAuth.providerModel,
+        fallbackAccountIds: routeAuth.fallbackAccountIds, taskId, agentId: "total-agent", timeoutMs: 60000 };
+      const cx = { request, env, ctx, chat, tag: "", msg: {}, openId: boundOpenId, feishuIdentityBound: !!boundOpenId, memoryUser: user || "", repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", providerContext, taskId, toolPolicy: { version: 1, mode: "user_task", channel: "web_chat", principal: String(user || ""), session: chat, taskKey }, link: userLink, linkUrl: userLinkUrl, resourceKey, resourceRefs: await fsResourceGet(env, resourceKey), userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: await fsTurnGet(env, tkey), pend: await fsPendGet(env, pkey), task: await fsTaskGet(env, taskKey), taskKey, wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
       const history = Array.isArray(b.history) ? b.history : [];
       let r; try { r = await runWorkChat({ env, request, ctx, text, cx, history }); } catch (e) { return json({ ok: false, msg: "聊天核心出错：" + String(e && e.message || e).slice(0, 200) }, 500); }
       if (r.awaiting && r.reply) await fsTurnSet(env, tkey, { user: text, reply: String(r.reply).slice(0, 400), at: Date.now() });
