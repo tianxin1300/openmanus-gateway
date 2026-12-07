@@ -4171,34 +4171,29 @@ async function providerCredentialLoad(env, user, accountId) {
 async function providerAccountRouteContext(request, env, url, body, serviceId) {
   const user = await providerAccountAuthUser(request, env, url);
   if (!user) return { ok: false, status: 401, code: "AUTH_REQUIRED" };
-  const bearer = String(request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  const bearer = String(request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
   let accountId = String(body && body.provider_account_id || "").trim();
   let providerModel = String(body && (body.provider_model || body.model) || "").trim();
   let fallbackAccountIds = Array.isArray(body && body.fallback_account_ids) ? body.fallback_account_ids.map(String) : [];
   const service = bearer.startsWith("omcron_") ? "cron_issue_agent" : String(serviceId || "");
-  if (!accountId && service) {
+  if (service) {
     const binding = await providerServiceBindingLoad(env, user, service);
     if (!binding.ok) return { ok: false, status: 403, code: binding.code || "SERVICE_BINDING_NOT_CONFIGURED" };
+    if (accountId && accountId !== binding.provider_account_id) return { ok: false, status: 403, code: "SERVICE_ACCOUNT_BINDING_MISMATCH" };
+    if (providerModel && providerModel !== binding.provider_model) return { ok: false, status: 403, code: "SERVICE_MODEL_BINDING_MISMATCH" };
+    if (fallbackAccountIds.length && (fallbackAccountIds.length !== binding.fallback_account_ids.length || fallbackAccountIds.some((id, index) => id !== String(binding.fallback_account_ids[index])))) return { ok: false, status: 403, code: "SERVICE_FALLBACK_BINDING_MISMATCH" };
     accountId = binding.provider_account_id;
-    if (!providerModel) providerModel = binding.provider_model;
-    if (!fallbackAccountIds.length) fallbackAccountIds = binding.fallback_account_ids;
+    providerModel = binding.provider_model;
+    fallbackAccountIds = binding.fallback_account_ids;
   }
   if (!accountId) return { ok: false, status: 403, code: "PROVIDER_ACCOUNT_REQUIRED" };
   if (bearer.startsWith("omcron_")) {
-    const binding = await providerServiceBindingLoad(env, user, "cron_issue_agent");
-    if (!binding.ok) return { ok: false, status: 403, code: binding.code || "SERVICE_BINDING_NOT_CONFIGURED" };
-    if (accountId !== binding.provider_account_id) return { ok: false, status: 403, code: "SERVICE_ACCOUNT_BINDING_MISMATCH" };
-    if (providerModel !== binding.provider_model) return { ok: false, status: 403, code: "SERVICE_MODEL_BINDING_MISMATCH" };
     if (String(body && body.agent_id || "") !== "cron-issue-agent" || !String(body && body.task_id || "").startsWith("cron-issue-")) return { ok: false, status: 403, code: "SERVICE_AGENT_IDENTITY_MISMATCH" };
-    const requestedFallbacks = Array.isArray(body && body.fallback_account_ids) ? body.fallback_account_ids.map(String) : [];
-    if (requestedFallbacks.length && (requestedFallbacks.length !== binding.fallback_account_ids.length || requestedFallbacks.some((id, index) => id !== String(binding.fallback_account_ids[index])))) return { ok: false, status: 403, code: "SERVICE_FALLBACK_BINDING_MISMATCH" };
-    fallbackAccountIds = binding.fallback_account_ids;
   }
   const loaded = await providerCredentialLoad(env, user, accountId);
-  if (!loaded.ok) return { ok: false, status: 403, code: loaded.code || "ACCOUNT_NOT_AUTHORIZED" };
+  if (!loaded.ok) return { ok: false, status: loaded.status || 403, code: loaded.code || "ACCOUNT_NOT_AUTHORIZED" };
   return { ok: true, user, account: loaded.account, accountId, providerModel, fallbackAccountIds };
 }
-
 const PROVIDER_SERVICE_BINDINGS = new Set(["feishu_agent", "cron_issue_agent", "image_generation", "audio_transcription", "workbench_agent"]);
 function providerServiceModelAllowed(service, provider, model) {
   const id = String(model || "");
