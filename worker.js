@@ -3218,7 +3218,7 @@ async function codePendingLoad(env, user, repo, options = {}) {
   if (d.ok) return null;
   if (d.configured === false && env.KV) {
     const key = "code:pend:" + user + ":" + scopeRepo;
-    const p = await env.KV.get(key, "json").catch(() => null);
+    const p = await env.KV.get(key, "json");
     if (p && String(p.repo || "").toLowerCase() !== scopeRepo) return null;
     if (p && p.created_at && Date.now() - p.created_at > CODE_PENDING_TTL_MS) {
       // A read-only ACL must never turn a status read into branch deletion or KV cleanup.
@@ -13243,13 +13243,16 @@ async function handle(request, env, ctx) {
       if (!readAccess.ok) return json({ ok: false, msg: readAccess.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, readAccess.status);
       const ownerGuard = codeOwnerGuard(env, user, "推进或清理待处理任务");
       const canAdvance = !ownerGuard;
-      let pend = await codePendingLoad(env, user, repo, { allowExpiryCleanup: canAdvance });
+      let pend;
+      try { pend = await codePendingLoad(env, user, repo, { allowExpiryCleanup: canAdvance }); }
+      catch { return json({ ok: false, msg: "读取持久化待处理任务状态失败，拒绝将状态显示为空。" }, 503); }
       let autoDebugResult = null;
       if (canAdvance && pend && ["verifying", "repairing", "rolling_back"].includes(pend.status)) {
         const tick = await codeAutoDebugTick(env, user, repo, pend);
         if (tick && tick.pending) pend = tick.pending;
         else {
-          pend = await codePendingLoad(env, user, repo);
+          try { pend = await codePendingLoad(env, user, repo); }
+          catch { return json({ ok: false, msg: "刷新持久化待处理任务状态失败，拒绝将状态显示为空。" }, 503); }
           autoDebugResult = tick && tick.result || null;
         }
       }
