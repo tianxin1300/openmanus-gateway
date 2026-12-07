@@ -258,7 +258,7 @@ test('TSP-071: actual Worker save/reject/merge routes fail closed on task-store 
       return { keys: [...data.keys()].filter(key => key.startsWith(prefix)).map(name => ({ name })) };
     }
   };
-  const env = { KV: kv, CODE_OWNER: 'owner', CODE_REPOS: 'owner/app', GH_PAT: 'test-only' };
+  const env = { KV: kv, CODE_OWNER: 'owner', CODE_REPOS: 'owner/app', GH_PAT: 'test-only', CODE_CLAIMS: {} };
   const originalFetch = globalThis.fetch;
   const githubRequests = [];
   globalThis.fetch = async (input, init = {}) => {
