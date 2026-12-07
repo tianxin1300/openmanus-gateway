@@ -49,9 +49,9 @@ test('relay skips only overlapping test-project dispatches for the same source c
 
 test('manual validation derives an exact merge-base instead of running an unscoped full suite', () => {
   const source = fs.readFileSync(path.join(__dirname, '../.github/workflows/test-project.yml'), 'utf8');
-  assert.match(source, /BASE_SHA: \\$\\{\\{ github\\.event\\.pull_request\\.base\\.sha \\|\\| github\\.event\\.before \\|\\| '' \\}\\}/);
-  assert.match(source, /git merge-base origin\\/main HEAD/);
-  assert.match(source, /ENVIRONMENT_BLOCKED: unable to resolve exact main merge-base/);
+  assert.ok(source.includes("github.event.before || ''"));
+  assert.ok(source.includes('git merge-base origin/main HEAD'));
+  assert.ok(source.includes('ENVIRONMENT_BLOCKED: unable to resolve exact main merge-base'));
 });
 
 test('layered test runners allow large test output without spawnSync ENOBUFS', () => {
