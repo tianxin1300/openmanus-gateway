@@ -1369,8 +1369,8 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   }
   if (!commitSha) return { ok: false, merged: true, msg: "GitHub 已合并，但读取合并提交 SHA 失败；临时分支保留，需人工核对。" };
   const history = await codeHistoryLoad(env, user, repo);
-  const checkpoint = codeTaskId(record.task_id) ? await codeTaskCheckpointSnapshot(env, user, repo, record.task_id, files) : null;
-  const row = { id: "workbench-" + Date.now().toString(36), task_id: record.task_id || "", kind: "commit", actor: String(user), repo, project: record.project, baseBranch: record.baseBranch, commit_sha: commitSha, previous_sha: previousSha, checkpoint, at: new Date().toISOString(), summary: String(body.summary || "开发台推送"), files, preview_url: record.preview_url || "" };
+  const checkpointResult = codeTaskId(record.task_id) ? await codeTaskCheckpointSnapshotSafe(env, user, repo, record.task_id, files) : { checkpoint: null, checkpoint_error: "" };
+  const row = { id: "workbench-" + Date.now().toString(36), task_id: record.task_id || "", kind: "commit", actor: String(user), repo, project: record.project, baseBranch: record.baseBranch, commit_sha: commitSha, previous_sha: previousSha, checkpoint: checkpointResult.checkpoint, ...(checkpointResult.checkpoint_error ? { checkpoint_status: "unavailable", checkpoint_error: checkpointResult.checkpoint_error } : {}), at: new Date().toISOString(), summary: String(body.summary || "开发台推送"), files, preview_url: record.preview_url || "" };
   try {
     await codeHistorySave(env, user, [row, ...history]);
   } catch (historyError) {
@@ -2582,7 +2582,7 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   return record;
 }
 async function codeTaskCheckpointSnapshot(env, user, repo, taskIdValue, paths) {
-  const task = await codeTaskLoad(env, user, repo, taskIdValue), checkpoint = task && task.checkpoint;
+  const task = await codeTaskLoad(env, user, repo, taskIdValue, { strictRead: true }), checkpoint = task && task.checkpoint;
   const manifest = task && task.task_manifest ? codeTaskManifestNormalize(task.task_manifest) : null;
   if ((task && task.task_manifest && !manifest) || !checkpoint || checkpoint.version !== 1 || !Array.isArray(paths)) return null;
   const files = {};
@@ -2592,6 +2592,13 @@ async function codeTaskCheckpointSnapshot(env, user, repo, taskIdValue, paths) {
     files[rawPath] = checkpoint.files[rawPath];
   }
   return { version: 1, base_ref: checkpoint.base_ref, base_sha: checkpoint.base_sha, branch: checkpoint.branch, created_at: checkpoint.created_at, files };
+}
+async function codeTaskCheckpointSnapshotSafe(env, user, repo, taskIdValue, paths) {
+  try {
+    return { checkpoint: await codeTaskCheckpointSnapshot(env, user, repo, taskIdValue, paths), checkpoint_error: "" };
+  } catch (_) {
+    return { checkpoint: null, checkpoint_error: "task_record_read_failed" };
+  }
 }
 async function codeTaskLoad(env, user, repo, taskIdValue, options = {}) {
   const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
@@ -4361,7 +4368,7 @@ async function codeConfirm(env, user, yes, input = {}) {
     if (!paths.length) {
       const merged = await codeMergeTempBranch(env, pend.repo, pend.branch, pend.baseBranch || String(env.CODE_PUSH_BRANCH || "main"), "AI: " + pend.summary);
       if (!merged.ok) return await finish("conflict", { ok: false, pending: true, conflict: true, reply: "冲突解决后仍无法合并：" + merged.msg }, pend.edits);
-      const rows = await codeHistoryLoad(env, user, pend.repo), checkpoint = await codeTaskCheckpointSnapshot(env, user, pend.repo, pend.task_id, Object.keys(files)), record = { id: "push-" + Date.now().toString(36), task_id: pend.task_id || "", repo: pend.repo, project: pend.project, baseBranch: pend.baseBranch || "main", commit_sha: String((merged.data && merged.data.sha) || ""), previous_sha: pend.baseCommit || "", checkpoint, at: new Date().toISOString(), summary: pend.summary, files: Object.keys(files), preview_url: pend.preview_url || codeTempPreview(pend.branch, pend.repo) };
+      const rows = await codeHistoryLoad(env, user, pend.repo), checkpointResult = await codeTaskCheckpointSnapshotSafe(env, user, pend.repo, pend.task_id, Object.keys(files)), record = { id: "push-" + Date.now().toString(36), task_id: pend.task_id || "", repo: pend.repo, project: pend.project, baseBranch: pend.baseBranch || "main", commit_sha: String((merged.data && merged.data.sha) || ""), previous_sha: pend.baseCommit || "", checkpoint: checkpointResult.checkpoint, ...(checkpointResult.checkpoint_error ? { checkpoint_status: "unavailable", checkpoint_error: checkpointResult.checkpoint_error } : {}), at: new Date().toISOString(), summary: pend.summary, files: Object.keys(files), preview_url: pend.preview_url || codeTempPreview(pend.branch, pend.repo) };
       await codeHistorySave(env, user, pend.repo, [record, ...rows]);
       const removed = await codeDeleteBranch(env, pend.repo, pend.branch);
       return await finish("applied", { ok: true, pushed: true, consumed: true, status: "applied", merged: true, commit_sha: record.commit_sha, branch_deleted: !!removed.ok, history_id: record.id, reply: "✅ 冲突已解决并合并到 " + (pend.baseBranch || "main") }, []);
@@ -4384,7 +4391,7 @@ async function codeConfirm(env, user, yes, input = {}) {
     if (!merged.ok) return await finish("conflict", { ok: false, pending: true, conflict: true, status: "conflict", reply: lines.join("\n") + "\n❌ 临时分支未能合并到 " + (pend.baseBranch || "main") + "：" + merged.msg + "。临时分支仍保留，可重试或删除。" }, pend.edits);
     const commitSha = String((merged.data && merged.data.sha) || "");
     const rows = await codeHistoryLoad(env, user, pend.repo);
-    const checkpoint = await codeTaskCheckpointSnapshot(env, user, pend.repo, pend.task_id, paths), record = { id: "push-" + Date.now().toString(36), task_id: pend.task_id || "", actor: String(user), repo: pend.repo, project: pend.project, baseBranch: pend.baseBranch || "main", commit_sha: commitSha, previous_sha: pend.baseCommit || "", checkpoint, at: new Date().toISOString(), summary: pend.summary, files: paths, preview_url: pend.preview_url || codeTempPreview(pend.branch, pend.repo) };
+    const checkpointResult = await codeTaskCheckpointSnapshotSafe(env, user, pend.repo, pend.task_id, paths), record = { id: "push-" + Date.now().toString(36), task_id: pend.task_id || "", actor: String(user), repo: pend.repo, project: pend.project, baseBranch: pend.baseBranch || "main", commit_sha: commitSha, previous_sha: pend.baseCommit || "", checkpoint: checkpointResult.checkpoint, ...(checkpointResult.checkpoint_error ? { checkpoint_status: "unavailable", checkpoint_error: checkpointResult.checkpoint_error } : {}), at: new Date().toISOString(), summary: pend.summary, files: paths, preview_url: pend.preview_url || codeTempPreview(pend.branch, pend.repo) };
     await codeHistorySave(env, user, pend.repo, [record, ...rows]);
     const removed = await codeDeleteBranch(env, pend.repo, pend.branch);
     return await finish("applied", { ok: true, pushed: true, consumed: true, status: "applied", merged: true, commit_sha: commitSha, branch_deleted: !!removed.ok, history_id: record.id, reply: lines.join("\n") + "\n✅ 已合并到 " + (pend.baseBranch || "main") + (removed.ok ? "，临时分支已删除。" : "；临时分支删除失败，请稍后清理：" + removed.msg) }, []);
@@ -13165,7 +13172,6 @@ async function handle(request, env, ctx) {
             run_record: { request_id: task.preview_request_id, kind: "preview", workflow: "deploy-branch-preview.yml", run_id: task.preview_run_id || "", status: task.preview_run_status || "queued", conclusion: task.preview_run_conclusion || null, run_url: task.preview_run_url || "", ref: task.branch },
             event: { type: previewStage, request_id: task.preview_request_id, run_id: task.preview_run_id || "", run_url: task.preview_run_url || "", preview_url: task.preview_url || "", error: task.preview_error || "" }
           });
-          task = await codeTaskLoad(env, user, repo, taskId) || task;
         }
       }
       return json({ ok: true, task });
