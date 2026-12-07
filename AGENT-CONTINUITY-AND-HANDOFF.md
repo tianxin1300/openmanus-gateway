@@ -874,3 +874,12 @@ Verified test-log examples from the exact test run:
 - Tests: P2-CHECKPOINT-011 and P2-CHECKPOINT-012. Exact-head Run [47784969917](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47784969917): L1 1043/1043 PASS; L2 NOT_REQUIRED; L3/L4 SKIPPED. Initial red Run [47784641964] was inspected and corrected; its 10 failures were test harness extraction failures caused by an out-of-scope helper, not a production logic failure.
 - Workbench item 3 remains OPEN / NOT ACCEPTED. No PR merge, main write, production deployment, Cloudflare mutation or secret change.
 - Next action: continue the remaining Worker.fetch route × principal × task/resource × failure/bypass matrix and Provider-account integration source crosswalk, keeping #399 and #721 as source material only. Preserve L3/L4 as unverified until real isolated runtime evidence exists.
+
+## 2026-12-07 — Active execution handoff: pending and delivery state integrity
+
+- Active branch: `audit/tool-policy-task-scope-20261203`; PR #399 remains Draft. Main baseline: `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`. Do not merge this broad 953-ahead/2-behind historical candidate wholesale.
+- Latest exact code/test SHA: `ba4bdd22475d63c2d1a5fe53e15e9a941c289bb8`; current Worker blob `961fa40971b6b8e738f8b41d8730e5c5b637aa3f`; current merge behavior test blob `5e7d5ccaea2439b18a8660c8b99d3818288a77ba`; current Worker runtime ACL test blob `0a9587942f518ebf4b68d64d8790ccb2932cc291`; current phase-1 acceptance fixture blob `10f1b27e2164a3f09d869dfee1af15b4385a0674`.
+- Implemented: strict pending-state KV read semantics with 503 on outage; reject-file reports explicit partial completion if task/branch audit persistence fails after the GitHub restore; merge task-state persistence occurs before deleting recovery state and can be retried under `merged_task_record_failed` without a second GitHub merge.
+- Tests: TSP-072, TSP-073, WB-MERGE-09, WB-MERGE-10; acceptance fixture now models successful task-event persistence. Exact-head Run [47786718839](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47786718839): L1 1047/1047 PASS, L2 NOT_REQUIRED, L3/L4 SKIPPED. Initial red Run [47786039180] was triaged and corrected; no test assertions were weakened.
+- Workbench item 3 remains OPEN / NOT ACCEPTED. Continue route × principal × task/resource × failure/bypass coverage and Provider integration crosswalk. Do not mark the entire audit item complete from L1 evidence.
+- No PR merge, main write, production deployment, Cloudflare resource mutation or secret change.
