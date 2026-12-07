@@ -4171,7 +4171,7 @@ async function providerCredentialLoad(env, user, accountId) {
 async function providerAccountRouteContext(request, env, url, body, serviceId) {
   const user = await providerAccountAuthUser(request, env, url);
   if (!user) return { ok: false, status: 401, code: "AUTH_REQUIRED" };
-  const bearer = String(request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+  const bearer = String(request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
   let accountId = String(body && body.provider_account_id || "").trim();
   let providerModel = String(body && (body.provider_model || body.model) || "").trim();
   let fallbackAccountIds = Array.isArray(body && body.fallback_account_ids) ? body.fallback_account_ids.map(String) : [];
