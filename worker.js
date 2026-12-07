@@ -5282,7 +5282,7 @@ async function providerAccountChat(env,user,id,input){
     return{ok:true,task_id,agent_id,text:text.slice(0,50000),provider:loaded.account.provider,model,usage,...costs,correlation_id,agent_run_id,audit_event_id:done.event_id};
   }catch(e){await providerAuditAppend(env,user,{event_type:"model_call.failed",task_id,agent_id,correlation_id,agent_run_id,...policyFields,...executionScopeFields,account_id:id,provider:loaded.account.provider,model,intent_event_id:intent.event_id,error_code:String(e.message||"MODEL_CALL_FAILED").slice(0,80)}).catch(()=>{});const fallbackIds=Array.isArray(input.fallback_account_ids)?input.fallback_account_ids.slice(0,3):[];
     if(input.allow_fallback===true){for(const fallbackId of fallbackIds){if(!PROVIDER_ACCOUNT_ID_RE.test(String(fallbackId))||fallbackId===id)continue;const fallback=await providerAccountChat(env,user,String(fallbackId),{...input,allow_fallback:false,fallback_account_ids:[]});if(fallback.ok){await providerAuditAppend(env,user,{event_type:"model_call.fallback",task_id,agent_id,correlation_id,agent_run_id,...policyFields,...executionScopeFields,from_account_id:id,to_account_id:String(fallbackId),provider:fallback.provider,model:fallback.model});return{...fallback,fallback_from_account_id:id};}}}
-    return{ok:false,status:e.lifecycleStatus||502,code:String(e.message||"MODEL_CALL_FAILED").slice(0,80),correlation_id,agent_run_id};}
+    return{ok:false,status:e.lifecycleStatus||e.status||502,code:String(e.message||"MODEL_CALL_FAILED").slice(0,80),correlation_id,agent_run_id};}
 }
 async function providerExecutionScopeResolve(env,user,taskId,projectId,scope){
   if(!scope||typeof scope!=="object"||Array.isArray(scope))return null;
