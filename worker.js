@@ -10595,11 +10595,10 @@ async function agentRegistryRoute(request, env, url) {
   if (!env.KV) return json({ ok: false, msg: "Agent 注册表需要 KV 持久化，当前不可用" }, 503);
   const prefix = AGENT_REGISTRY_PREFIX + encodeURIComponent(String(user).slice(0, 120)) + ":";
   if (request.method === "GET") {
-    const listed = await env.KV.list({ prefix, limit: 50 }).catch(() => null);
-    if (!listed) return json({ ok: false, msg: "读取 Agent 注册表失败" }, 503);
+    let listed; try { listed = await env.KV.list({ prefix, limit: 1000 }); } catch { return json({ ok: false, msg: "读取 Agent 注册表失败" }, 503); }
     const agents = [];
     for (const key of listed.keys || []) {
-      const item = await env.KV.get(key.name, "json").catch(() => null);
+      let item; try { item = await env.KV.get(key.name, "json"); } catch { return json({ ok: false, msg: "读取 Agent 登记项失败" }, 503); }
       if (item && item.owner_user === String(user)) agents.push({
         id: item.id, name: item.name, runtime: item.runtime, capabilities: item.capabilities,
         description: item.description, state: "declared_unverified", verified: false,
@@ -10617,9 +10616,9 @@ async function agentRegistryRoute(request, env, url) {
   const id = agentRegistryId(body.id);
   if (!id) return json({ ok: false, msg: "id 必须为 2–64 位小写字母、数字、点、下划线或连字符" }, 400);
   if (request.method === "DELETE") {
-    const key = prefix + id, current = await env.KV.get(key, "json").catch(() => null);
+    const key = prefix + id; let current; try { current = await env.KV.get(key, "json"); } catch { return json({ ok: false, msg: "读取 Agent 登记项失败" }, 503); }
     if (!current || current.owner_user !== String(user)) return json({ ok: false, msg: "Agent 不存在或不属于当前账号" }, 404);
-    await env.KV.delete(key);
+    try { await env.KV.delete(key); } catch { return json({ ok: false, msg: "删除 Agent 登记项失败" }, 503); }
     return json({ ok: true, deleted: id });
   }
   const name = String(body.name || "").trim().slice(0, 80);
@@ -10630,7 +10629,7 @@ async function agentRegistryRoute(request, env, url) {
   if (!name || !allowedRuntime.includes(runtime) || !capabilities.length || capabilities.some(x => x.length > 80)) {
     return json({ ok: false, msg: "必须提供名称、受支持的协议类型（a2a / mcp / local）和至少一项能力声明" }, 400);
   }
-  const key = prefix + id, existing = await env.KV.get(key, "json").catch(() => null);
+  const key = prefix + id; let existing; try { existing = await env.KV.get(key, "json"); } catch { return json({ ok: false, msg: "读取现有 Agent 登记项失败，拒绝覆盖" }, 503); }
   if (existing && existing.owner_user !== String(user)) return json({ ok: false, msg: "注册项冲突，拒绝覆盖" }, 409);
   const now = new Date().toISOString();
   const record = {
