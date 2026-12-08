@@ -6682,7 +6682,7 @@ async function loadWorkbenchTree() {
     const data = await wbApi("/api/code/tree?repo=" + encodeURIComponent(workbenchRepoFull()) + "&ref=" + encodeURIComponent(REPO.branch || "main"), { cache: "no-store" });
     workbenchFiles = Array.isArray(data.files) ? data.files : [];
     renderWorkbenchTree();
-  } catch (error) { list.textContent = "暂无文件"; list.title = error && error.message ? String(error.message) : ""; }
+  } catch (error) { list.textContent = "文件树读取失败：" + (error.message || String(error)); }
 }
 function renderWorkbenchTree() {
   const list = g("wb-file-list"); if (!list) return;
@@ -6698,7 +6698,7 @@ function renderWorkbenchTree() {
     button.addEventListener("click", () => openWorkbenchFile(path));
     list.appendChild(button);
   });
-  if (!visible.length) list.textContent = query ? "没有匹配文件" : "暂无文件";
+  if (!visible.length) list.textContent = "没有匹配文件";
 }
 async function openWorkbenchFile(path) {
   if (dirty && !confirm("当前文件有未保存修改，切换文件会丢弃这些修改，继续？")) return;
@@ -7053,12 +7053,7 @@ function srcdocOf(code) {   // 复用主页面预览用的 ART_PROBE（报错回
 }
 function renderPreview() {
   if (!ed) return;
-  const code = String(ed.get() || "");
-  if (!code.trim()) {
-    g("wb-preview").srcdoc = "<!doctype html><html lang='zh-CN'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><style>html,body{height:100%;margin:0}body{display:grid;place-items:center;background:#f8f9fc;color:#98a2b3;font:13px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}</style><body>暂无预览</body></html>";
-    syncLocalTaskPreview();
-    return;
-  }
+  const code = ed.get();
   if (/\.html?$/i.test(FILE)) g("wb-preview").srcdoc = srcdocOf(code);
   else {
     const escaped = code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -7098,10 +7093,7 @@ async function loadFile() {
     say("已从 GitHub 分支 " + REPO.branch + " 读取 " + FILE + "（" + Math.round(text.length / 1024) + " KB）");
     renderWorkbenchTree(); renderPreview(); return true;
   } catch (error) {
-    curSha = null;
-    if (ed) { ed.set(""); dirty = false; renderPreview(); }
-    say("文件暂不可用；可先浏览工作台面板。", true);
-    return false;
+    curSha = null; say("读取失败：" + (error.message || String(error)) + "。没有回退读取 main 或线上页面。", true); return false;
   }
 }
 async function requestAiCompletion() {
@@ -7704,39 +7696,12 @@ document.querySelectorAll("#wb-studio-tabs [data-wbpanel]").forEach(button => {
 async function openWb() {
   mountWorkbenchChat(); setWorkbenchPanel("chat");
   document.body.classList.add("wb-open"); g("wb").setAttribute("aria-hidden", "false"); amdOn();
-
-  // UI 与远程项目能力解耦：授权/分支服务暂不可用时，仍初始化编辑器并保留可浏览的工作台。
-  let projectError = null;
-  try { await loadWorkbenchProjects(); }
-  catch (error) { projectError = error; }
-
-  if (!inited) {
-    try { say("正在加载编辑器 …"); await initEditor(); inited = true; }
-    catch (error) { say("编辑器暂不可用。", true); }
-  }
-
-  if (projectError) {
-    activeBranchRecord = null; REPO.branch = "main";
-    workbenchFiles = []; workbenchChanges = [];
-    updateWorkbenchBranchUI(); renderWorkbenchTree();
-    if (ed) { ed.set(""); dirty = false; renderPreview(); }
-    say("仓库暂未连接；工作台仍可浏览。", true);
-    return;
-  }
-
   try {
-    try { await ensureWorkbenchBranch(); }
-    catch (error) {
-      // 分支创建失败不应阻断 main 的只读文件浏览和页面预览。
-      activeBranchRecord = null; REPO.branch = "main";
-      updateWorkbenchBranchUI();
-      say("临时分支暂不可用；当前以只读方式打开项目。", true);
-    }
+    await loadWorkbenchProjects();
+    if (!inited) { inited = true; say("正在加载编辑器 …"); await initEditor(); }
+    await ensureWorkbenchBranch();
     await Promise.all([loadFile(), loadWorkbenchTree(), loadWorkbenchChanges(), loadWorkbenchVersions()]);
-  } catch (error) {
-    say("项目内容暂不可用；工作台仍可浏览。", true);
-    if (ed) renderPreview();
-  }
+  } catch (error) { say("开发台初始化失败：" + (error.message || String(error)), true); }
 }
 function closeWb() { document.body.classList.remove("wb-open"); g("wb").setAttribute("aria-hidden", "true"); restoreWorkbenchChat(); amdOff(); }
 g("wb-open").addEventListener("click", openWb);

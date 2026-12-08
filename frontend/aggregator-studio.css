@@ -61,14 +61,3 @@
  #wb-chat .wb-studio-panel-head span{display:none}
  #wb-bar #wb-file{display:none}
 }
-
-
-/* Build Studio recovery states: keep failures quiet and preserve usable panel layout. */
-#wb-chain { display:none!important; }
-#wb-state { flex:0 1 auto!important; max-width:min(28vw,220px)!important; min-width:0!important; margin:0 4px!important; font-size:10px!important; line-height:1.25!important; color:#98a2b3!important; overflow:hidden!important; text-overflow:ellipsis!important; white-space:nowrap!important; }
-#wb-state.warn { color:#b7791f!important; }
-#wb-file-list:empty::before { content:"暂无文件"; display:block; padding:10px 7px; color:#98a2b3; font:12px/1.5 system-ui,sans-serif; }
-#wb-preview { background:#f8f9fc!important; }
-@media(max-width:900px) {
-  #wb-state { max-width:110px!important; font-size:9px!important; }
-}
