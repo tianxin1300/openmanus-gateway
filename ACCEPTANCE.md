@@ -2301,3 +2301,14 @@ Commercial assumptions such as 30% commission, USD 99/year certification, USD 19
 The current integration tree passed the complete Node suite with 1058/1058 tests, 0 failures, and 0 skips. `npm run lint` and `npm run build` passed. The targeted Workbench ACL, task-scope, resource-scope, and egress suite passed 177/177. The local Node runtime returned HTTP 200 for `/healthz` and `/`, and returned HTTP 401 for unauthenticated Agent Registry access.
 
 This is local evidence for the integrated code tree. It does not close the separately defined Workbench third-item/live reverse-authorization gate, browser/device acceptance, provider-account interoperability, or Cloudflare deployment gate. Cloudflare deployment is pending because Wrangler is unauthenticated in the current environment; repository Actions workflow files are disabled and are not used as a substitute.
+
+
+## 2026-12-09 sandbox integration correction
+
+- 当前 main 基线：`24d354db33ef3d8ca1dd439f232dd10f17e2c86e`；用户提供的 `7ad5e6487943bd6952abea0e6c97846dc878b9fe` 已为祖先。
+- 指定历史分支已完成逐项差异审计。没有整支覆盖 main。Workbench ACL、Manifest、资源范围和 egress 相关实现已在当前 main；Agent Registry、Total Agent 工作区和 Node local runtime 也已保留。
+- 本次只恢复 16 个 `.github/workflows/*.yml.disabled` 的标准文件名。workflow 内容未改，未触发 Actions；这是为了让原始静态回归测试读取既定路径。
+- `npm test`：1058/1058 通过，0 失败，0 跳过。
+- `npm run build`：通过。
+- 本地 HTTP：`/healthz` 返回 200；首页标题为 `聚合体 · AI 工作空间`；未登录 `/api/agents/registry` 返回 401；路径穿越返回 404。
+- 未验收：真实 Cloudflare 部署和线上健康、Workbench 第三项远程 runtime、浏览器/设备矩阵、真实 provider-account 互操作、P0–P7 全量产品验收和真实多 Agent 外部端到端调度。

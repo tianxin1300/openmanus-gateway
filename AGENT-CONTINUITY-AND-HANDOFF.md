@@ -274,3 +274,14 @@ The current integration branch contains the auditable Workbench security slice f
 Local verification on the integration tree is 1058/1058 Node tests passed with no failures or skips; lint and build passed. Local runtime health and unauthenticated registry denial were checked over HTTP. The Workbench Manifest reverse-authorization/third-item acceptance remains a separately tracked gate and is not closed by local tests alone.
 
 All GitHub Actions workflow files are disabled for this repository. Cloudflare deployment remains pending because the sandbox has no Wrangler authentication or injected Cloudflare token/account variables. The repository's Actions Secret values are not exportable into this session.
+
+
+## 2026-12-09 sandbox integration handoff
+
+本轮目标是接手 `tianxin1300/openmanus-gateway`，审计指定历史分支，保留有效实现，恢复可运行主线并完成本地完整验证。当前基线为 `24d354db33ef3d8ca1dd439f232dd10f17e2c86e`；用户给出的 `7ad5e6487943bd6952abea0e6c97846dc878b9fe` 已为祖先。
+
+已审计 `audit/workbench-item3-isolated-20261208`、`docs/unified-engineering-principles-20261208`、`preview/disable-github-actions-20261208`、`preview/google-ai-studio-build-workspace-20261208`、`preview/node-local-runtime-20261208` 和 `preview/validated-local-runtime-20261208`。当前 main 已保留 Workbench `CODE_REPOS`、Manifest、resource ACL、egress、Agent Registry、Total Agent 工作区和 Node local runtime。没有整支覆盖历史分支。
+
+本轮代码变更只恢复 16 个 `.github/workflows/*.yml.disabled` 的标准 `.yml` 路径。workflow 内容未改，未 dispatch Actions。`npm test` 为 1058 passed / 0 failed / 0 skipped；`npm run build` 通过；本地 Node runtime `/healthz` 返回 HTTP 200；首页标题为 `聚合体 · AI 工作空间`；未登录 Agent Registry 返回 HTTP 401；路径穿越返回 HTTP 404。
+
+Cloudflare/线上部署、线上 HTTP 健康、浏览器/设备矩阵、Workbench 第三项远程 runtime、provider-account 互操作、P0–P7 全量验收和真实多 Agent 外部端到端调度仍未验证。本次不读取或写入 Secret，不触发远程 Actions，不执行生产部署。下一步是提交本轮 workflow 路径修复并推送 main，然后回读远程 main SHA；部署保持未完成，除非存在可用且获授权的部署凭据与运行入口。

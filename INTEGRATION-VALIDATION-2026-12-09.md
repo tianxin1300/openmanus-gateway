@@ -32,3 +32,13 @@ All repository workflow files are renamed to `.disabled`; local tests, build, an
 ## Acceptance boundary
 
 The local security and regression gates above pass. Workbench third-item acceptance, live Cloudflare deployment, live provider-account interoperability, and full-device/browser acceptance remain separate gates and are not marked complete by this record.
+
+## Current main correction
+
+本次重新核对确认当前 `main` 初始 SHA 为 `24d354db33ef3d8ca1dd439f232dd10f17e2c86e`，用户提供的 `7ad5e6487943bd6952abea0e6c97846dc878b9fe` 已是其祖先。Workbench ACL、任务 Manifest、资源范围和 egress 代码已在当前主线；Agent Registry、Total Agent 工作区和 Node 本地 runtime 也已保留。
+
+原始回归测试依赖 `.github/workflows/*.yml` 的静态配置。此前将这些文件改名为 `.disabled` 导致 24 个读取失败。本次只恢复 16 个既有 workflow 的文件名，未改 workflow 内容，未执行 dispatch，也未依赖 GitHub Actions。
+
+复验结果：`npm test` 为 **1058/1058 passed, 0 failed, 0 skipped**；`npm run build` 通过；本地 `/healthz` 为 HTTP 200；首页为 `聚合体 · AI 工作空间`；未登录 Agent Registry 为 HTTP 401；路径穿越请求为 HTTP 404。
+
+当前仍未完成真实 Cloudflare 部署、线上 HTTP 健康检查、浏览器/设备矩阵、Workbench 第三项远程 runtime 审计、provider-account 互操作和 P0–P7 全量验收。
