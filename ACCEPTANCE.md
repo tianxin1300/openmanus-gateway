@@ -37,7 +37,13 @@
 
 ---
 
-# OpenManus Gateway — 代码自动化验收规程
+ # OpenManus Gateway — 代码自动化验收规程
+
+> **Document ownership:** this file owns acceptance evidence and status only. Product decisions belong to GLOBAL-PRODUCT-ARCHITECTURE.md; eight capability-module boundaries belong to CORE-CAPABILITY-ARCHITECTURE.md; the only global build-priority sequence is P0–P7 in AI-TEAM-ROADMAP.md; architecture-to-code mapping belongs to ARCHITECTURE-VERIFIED-GAP-REGISTER.md; this file and specialist ledgers preserve independent acceptance denominators. The Workbench 14-item track is a Workbench-specific acceptance scope, not a competing global roadmap.
+>
+> **Snapshot discipline:** dated main/PR status sections are historical at their stated SHA and time. Use the latest exact-head record and current GitHub evidence; never infer current status from an older snapshot. SKIPPED, NOT RUN, BLOCKED and NOT REQUIRED are not interchangeable.
+>
+> The Connector → controlled Relay instructions above are an operational handoff retained for continuity; repository-wide operating authority is AGENTS.md and the current handoff documents.
 
 > 本文件是代码工作台验收索引，区分 Node.js 自动化测试、Playwright UI E2E 和尚未具备专属自动化测试的待验项。最近一次完整 main test-project Run ID 46490827960（代码 SHA bedc0f80504421f7316cd0594bd6a1cf92cc4971）为 408 项通过、0 项失败、0 项跳过；npm run build 成功。该次 main push 的独立 Pages Preview、四组移动端 Playwright、GitHub lifecycle E2E 与 Workbench merge E2E 均为 skipped，不能算通过。Playwright UI 文件当前有 13 个场景，分别在 Chromium · iPhone、WebKit · iPhone、WebKit · iPhone 13 Pro、WebKit · iPad 9th generation 四个项目执行；不计入 Node TAP 项数。
 
@@ -45,7 +51,7 @@
 
 **产品：聚合体 AgentOS — 多模型智能协作与自主交付平台。** 五层能力是对现有 UCK-01～12 的归类，不新增第二阶段 14 项工作台目标，也不以工作台按钮、状态机、部署门禁或单纯 CI 通过替代真实智能能力验收。
 
-### 当前主支快照（2026-12-03，main ce241bed0fe19a09eae59665aef47efc9c77e6c5）
+### Historical AgentOS/main snapshot (2026-12-03, main ce241bed0fe19a09eae59665aef47efc9c77e6c5; superseded by later exact-head records)
 
 - PR #377 统一认知内核已合并，merge SHA 90e5113ef83fc1264dfae59f3e9ce7f21c60431a。完整验收 Run 46976555366：776/776 tests、Build、四设备、GitHub lifecycle、Workbench merge transaction 通过。该项完成共享 ContextBuilder，不代表五层全部完成。
 - PR #389 Feishu 身份绑定已合并，merge SHA d9478757eb752efb511f172945d2da39bb0ae8fe。完整验收 Run 46986315583：793/793 tests、Build、四设备、GitHub lifecycle、Workbench merge transaction 通过。
@@ -74,7 +80,7 @@
 
 **执行约束：**先检查历史验收、main、相关 PR 与现有测试；只补可复现缺口；真实模型行为必须在隔离 Preview 验收；失败/未运行/skipped 不得记为 PASS；每项通过后按既定门槛合并并同步本权威清单。其他独立审计十项不属于 AgentOS 五层进度。
 
-## 1. 唯一执行入口与判定规则## 1. 唯一执行入口与判定规则
+## 1. 唯一执行入口与判定规则
 
 在仓库根目录执行：
 
@@ -1888,9 +1894,9 @@ Historical five-stage reference (2026-12-03; superseded): the following sequence
 ## 2026-12-03 — Tool Hub（开源工具中心）纳入 AI Team 路线
 
 - **状态：产品规划已同步；未实现、未测试、未验收、未合并 main。** 本记录不新增已完成代码验收项，不改变 Workbench 14 项或既有验收分母。
-- **产品边界：** Tool Hub 是 Universal Agent Engine / Total Agent 的 P3 工具发现与治理能力，负责目录、来源/许可证/版本/依赖/权限信息、下载、安装、连接、授权、启停、升级和卸载；不是 Agent Marketplace，也不替代 AgentOS、Team Orchestrator 或 Workbench。
+- **产品边界：** Tool Hub 是 Universal Agent Engine / Total Agent 的 P3 工具发现与治理能力，负责目录、来源/许可证/版本/依赖/权限信息、下载、安装、连接、授权、启停、升级和卸载；不是 Agent Marketplace，也不替代 AgentOS、Total Agent orchestration 或 Workbench。
 - **下一步 H0：** 先盘点 main 与所有相关 PR/分支中的 MCP、Connector、Tool Registry、工具调用接口、Runtime、权限策略和现有 UI，输出已有/部分具备/缺失/不可安全复用矩阵，避免重复开发。
-- **规划阶段：** H1 精选可浏览目录；H2 受控安装与连接管理；H3 Orchestrator 按 Capability 与授权策略选择工具并形成可审计调用链。详细定义见 [TOOL-HUB-ROADMAP.md](./TOOL-HUB-ROADMAP.md)。
+- **规划阶段：** H1 精选可浏览目录；H2 受控安装与连接管理；H3 Total Agent 按 Capability 与授权策略选择工具并形成可审计调用链。详细定义见 [TOOL-HUB-ROADMAP.md](./TOOL-HUB-ROADMAP.md)。
 - **强制安全验收：** 下载不得暗中执行；安装不得自动授权；连接成功不得默认开放调用；来源、许可证、固定版本与制品校验需可追溯；默认拒绝、最小权限、隔离运行、凭据安全注入、负向越权测试、撤权/禁用/卸载/回滚和审计必须覆盖；高影响外部操作需人工审批。
 - **验收纪律：** 只有真实工具完成发现→下载/安装→连接→最小授权→调用→独立验证→撤权/卸载闭环，并具备 SHA、Actions、Preview 和真实运行证据，才可将对应阶段标记为完成。
 
@@ -1969,7 +1975,7 @@ Historical five-stage reference (2026-12-03; superseded): the following sequence
 - **认知 ID：** COG-UEAP-20261203-001
 - **整改 ID：** REM-UEAP-20261203-001（代码整改尚未启动；本次只完成架构/验收契约同步）
 - **状态：** COGNITION_SYNCED。统一协议已写入 Audit Governance、AgentOS Cognitive Architecture、Core Capability Architecture 与 Product Vision；不代表 main 代码已接入。
-- **协议分层：** Audit Event Core 记录事实；UEAP 规定共同任务信封、生命周期、Agent 交接和状态迁移；Team Orchestrator 负责真实调度、分工、并发、预算、审批等待、取消、恢复和停止条件。三者不得混为一谈。
+- **协议分层：** Audit Event Core 记录事实；UEAP 规定共同任务信封、生命周期、Agent 交接和状态迁移；Total Agent orchestration 负责真实调度、分工、并发、预算、审批等待、取消、恢复和停止条件。三者不得混为一谈。
 - **统一节奏：** 接收 → 上下文/权限绑定 → 规划 → 授权 → 分配/接受 → 执行/交接 → 独立验证 → 审批 → 交付或明确失败/阻断/取消。
 - **关联契约：** 顶层任务创建 task_id/correlation_id；子任务独立 task_id、继承 correlation_id、关联 parent_task_id；Agent 执行生成 agent_run_id。request_id 不替代 correlation_id。任务信封必须携带稳定 Actor、授权上下文、资源范围、取消/预算/截止时间和证据引用。
 - **首个试点：** Workbench 代码 Agent 端到端流程；优先复用 main 已有 codeTaskRecord/codeTaskLoad、任务事件历史、task lineage、Manifest、checkpoint、Verification Result、Delivery Evidence、Actions Run 关联和现有权限门禁。未接入入口标记 LEGACY_UNBRIDGED 并披露覆盖率。
@@ -2119,7 +2125,7 @@ The official Standard API Quick Start documents `https://api.z.ai/api/paas/v4/ch
 - Actions Run [47578222061](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47578222061): overall SUCCESS.
 - L1: 831/831 PASS; L2 NOT REQUIRED; L3 PASS (GitHub branch/PR lifecycle and Workbench merge transaction); L4 SKIPPED; installation freeze SUCCESS.
 - L3 created and deleted disposable refs, verified main SHA unchanged and merge transaction cleanup. This is documentation/architecture branch verification, not Provider runtime acceptance.
-- PR #667 remains Draft; no main merge or production deployment.
+- Historical snapshot (2026-12-06): PR #667 remained Draft with no main merge or production deployment at that time. It was merged on 2026-12-07; this documentation merge does not establish Provider runtime acceptance or overall G0 completion.
 
 
 ### Z.ai AgentOS terms correction — 2026-12-06
@@ -2160,7 +2166,7 @@ The PR #721 official capability matrix now records a terms review of four additi
 - **PR #721 implementation evidence:** code/test SHA `527f3682712a6aec4831d00e4cc9eccc334b87e1`; [Actions Run 47579368661](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47579368661) overall SUCCESS. L1 915/915 PASS; L2 NOT REQUIRED; L3 PASS (GitHub lifecycle and Workbench merge transaction E2E, disposable refs cleaned, CAS conflict rejected, main unchanged); L4 SKIPPED; installation freeze SUCCESS. This supersedes the older PR #721 code/test SHA `2766aa5...` evidence.
 - **PR #667 documentation evidence:** SHA `bb31f0e0a9d74ce081a853ef8849e6eb96eb4695`; [Actions Run 47579259257](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47579259257) overall SUCCESS. L1 831/831 PASS; L2 NOT REQUIRED; L3 PASS; L4 SKIPPED; installation freeze SUCCESS.
 - Subsequent changes on PR #667 are documentation-only across architecture, product vision, AI Team roadmap, acceptance, memory and handoff files. No Worker/frontend/test implementation changed. The latest docs-only head has not received a separate Actions run.
-- Neither PR was merged to main or deployed to production. These runs do not establish real Provider account acceptance or overall G0 completion.
+- Historical snapshot (2026-12-06): neither PR had yet been merged to main or deployed to production. This is superseded by the 2026-12-07 documentation merge record; no production deployment occurred. These runs do not establish real Provider account acceptance or overall G0 completion.
 
 
 ### Latest PR #667 documentation-head validation — 2026-12-06
@@ -2295,3 +2301,55 @@ P7 scope includes shared Manifest/Capability contracts, independent Agent intero
 The initial Agent Store release is developer distribution, not a commercial seller marketplace. P0–P6 execution and governance must be accepted before broad third-party runtime/commercial rollout; P7 standards/interoperability and developer distribution may advance incrementally when real integration requires them. Later commercial marketplace acceptance must cover seller onboarding, commissions/split payouts, refunds, tax, disputes, accounting, publisher trust, package tampering, permission escalation, tenant/task/project isolation, task-bound grants, approval, audit, revocation, rollback and takedown, plus independent Agent interoperability.
 
 Commercial assumptions such as 30% commission, USD 99/year certification, USD 19.90 package pricing, subscriber counts and revenue projections are not confirmed decisions. Paddle first-launch subscription billing does not imply seller onboarding or split payout support. Creator payout requires separate provider/legal/tax/dispute/accounting acceptance. No implementation or marketplace acceptance is claimed here.
+
+
+## 2026-12-07 — PR #667 / #1080 post-merge status (documentation only)
+
+- PR #667 was merged first at `7a5dd2de6595e4ddc02c2bda6e85cb6b4a1e148a`; PR #1080 was merged second at `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`.
+- The verified `main` HEAD at this check was `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`.
+- Exact-head pre-merge workflow runs #47690148513 (#667) and #47690920200 (#1080) succeeded. No post-merge push workflow run, check-run or status context was returned for the merge SHA; post-merge CI is therefore NOT VERIFIED, not PASS.
+- This records documentation integration only. It does not close Provider-account/G0, Agent Store, P0–P7, or any independent acceptance denominator. No production deployment or payment activation occurred.
+
+
+## 2026-12-07 — P7 paid Agent commerce and separate model-cost accounting (FUTURE / NOT ACCEPTED)
+
+This records the user's confirmed long-term commercial direction within the existing P7 Agent Developer Ecosystem. It does not change the initial non-commercial Agent Store release, the P0–P7 sequence, GPA-01–GPA-10 denominator, or §4 Credits restrictions.
+
+A developer may eventually publish a paid Scenario Agent. A buyer pays for the Agent's service/entitlement; the developer receives a configurable contracted revenue share and the platform receives a configurable commission. Pricing may support one-time purchase, subscription or metered Agent-service access. No example price or 70/30 split is a confirmed price or commission policy.
+
+The architecture must preserve two separate economic records:
+
+- **Agent commerce:** buyer, publisher, immutable package/version, price, order, verified payment, entitlement lifecycle, gross Agent fee, platform commission, developer payable, refunds, disputes, tax, reconciliation and payout.
+- **BYOA provider usage:** user-owned ProviderAccount/AuthGrant or API-key grant, provider/model, task/run linkage, provider-sourced usage/cost where available, and provider billing ownership. The user's provider account pays its own model provider. Do not infer exact monetary cost from call counts or claim platform-funded model usage.
+
+The product may later present an aggregated invoice or usage summary, but the underlying payees, transactions, ledger entries, refund ownership and provider billing remain distinct. Agent purchase does not grant access to user models, API keys, files, projects, tools or runtime resources; all are separately authorized at invocation.
+
+**Credits remain unchanged:** under GLOBAL-PRODUCT-ARCHITECTURE.md §4, Credits buy Pro, plugins and templates only. They do not pay BYOA model-provider invoices. This update does not authorize Agent purchases from Credits or a pooled model-credit wallet. Any such expansion requires a separate explicit product decision and legal/accounting acceptance.
+
+### Later P7 commercial acceptance criteria (not a new acceptance denominator)
+
+- Seller identity, ownership, eligibility, tax and jurisdiction checks.
+- Immutable Agent package/version, publisher provenance and price binding.
+- Buyer disclosure, consent, checkout, verified/idempotent payment events and entitlement grant.
+- Configurable commission/revenue-share contracts and append-only attributable accounting.
+- Refund, partial-refund, expiry, dispute/chargeback and entitlement-revocation lifecycle.
+- Settlement, reconciliation, payout-provider eligibility, payout controls and tax reporting.
+- Fraud/abuse controls, seller suspension, package takedown, audit and buyer/seller isolation.
+- Invocation-time entitlement verification plus independent P0/P5 authorization for provider accounts, API keys, project/task/resource scope, tools and approvals.
+- Separate model usage evidence and BYOA provider billing ownership; no invented costs when the provider does not expose reliable usage pricing.
+
+**Status: PRODUCT DIRECTION CONFIRMED / IMPLEMENTATION NOT MAPPED TO CODE / NOT IMPLEMENTED / NOT ACCEPTED.** No seller onboarding, live Agent sales, commission collection, creator payout, pooled model usage, live checkout or real funds movement is authorized by this entry.
+
+
+## 2026-12-07 — Exact-head verification for architecture integration work
+
+This record documents only the verification scope below. It does not accept P0–P7, GPA-01–GPA-10, Agent Store, Provider Account, Local Runtime, Workbench tool-policy audit, or any separate acceptance denominator.
+
+| PR / exact head | Run | L1 | L2 | L3 | L4 | Result boundary |
+|---|---:|---|---|---|---|---|
+| #1270 4e456a631f4c8d6986dd87e81251ca1a208d3214 | [47697000806](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47697000806) | 831/831 PASS | NOT_REQUIRED | PASS | SKIPPED | Historical documentation/governance integration head; superseded by the current-head record below. |\n| #1270 903d87921d422be6275d2af03262dae606c0a652 | [47705030484](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47705030484) | 831/831 PASS | NOT_REQUIRED | PASS | SKIPPED | Historical exact PR head; superseded by the traceability-update head below. |\n| #1270 0fcf4196d4046d3ecf944883895752a398d76a69 | [47710297848](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47710297848) | 831/831 PASS | NOT_REQUIRED | PASS | SKIPPED | Historical exact head including the initial objective-to-delivery traceability contract; superseded by the latest verification record below. |\n| #1270 6bda24550a8f17c10317b165f155a3455e159afa | [47710524458](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47710524458) | 831/831 PASS | NOT_REQUIRED | PASS | SKIPPED | Exact head including synchronized memory, acceptance, handoff and gap-register evidence. Documentation/static crosswalk only; no implementation acceptance, merge or deployment. |
+| #1095 865f665640bdf7c77b9a97d50e2969af989c54ec | [47695710226](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47695710226) | 857/857 PASS | NOT_REQUIRED for this contracts/tests/docs delta | PASS | SKIPPED | Provider-neutral Billing Mock contract only; no live payment, durable persistence or Worker integration. |
+
+For both runs, installation-freeze reporting completed without installing dependencies, browsers or system packages. L3 covered GitHub branch/PR lifecycle and Workbench merge/CAS API E2E with disposable refs cleaned and main unchanged. L4 was skipped by impact policy; it is not a pass. The #1095 base remains behind/diverged from current main and must be refreshed and retested before merge consideration.
+
+The current open-PR inventory and architecture mapping are in ARCHITECTURE-VERIFIED-GAP-REGISTER.md §13. The mapping is not a completion claim and does not authorize merge, production deployment, live checkout, seller onboarding or funds movement.

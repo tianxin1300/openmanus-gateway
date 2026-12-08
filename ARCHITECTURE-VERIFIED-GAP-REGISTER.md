@@ -1,7 +1,7 @@
 # 聚合体最终架构：历史核销成果映射与集成缺口台账
 
 - 日期：2026-12-06
-- 基线 main：`3cd5adc96314b7090d05c47539213338ee278361`
+- Original source-inspection baseline main: `3cd5adc96314b7090d05c47539213338ee278361` (historical; used for the initial 2026-12-06 code scan). The refreshed repository-wide PR inventory baseline is recorded in §13 and supersedes this SHA for current branch comparisons.
 - 本文状态：架构映射与整改入口；不是代码验收或整体架构完成声明
 - 对应目标：Total Agent orchestration 主产品 + AgentOS 认知内核 + Model/Runtime Gateway + Tool Hub + Workbench + Workflow Engine + Trust/Governance + Knowledge/Observability + 统一基础设施
 - 关联权威文档：[CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md)、[AGENTOS-COGNITIVE-ARCHITECTURE.md](./AGENTOS-COGNITIVE-ARCHITECTURE.md)、[AGENTOS-AUDIT-GOVERNANCE.md](./AGENTOS-AUDIT-GOVERNANCE.md)、[ACCEPTANCE.md](./ACCEPTANCE.md)、[WORKBENCH-HARD-CONSTRAINT-AUDIT.md](./WORKBENCH-HARD-CONSTRAINT-AUDIT.md)
@@ -150,7 +150,7 @@ PR #399 当前查询到的 head 为 `20e33d219768c9140c48728316c03975b9df2120`�
 | ProviderAccount 身份与归属 | P0 / P5 | 聚合体用户认证、Feishu 稳定身份映射 | 服务端绑定当前 user/tenant；同品牌多账户；解绑/撤销；跨用户/租户串用默认拒绝 | GAP_NOT_VERIFIED |
 | AuthGrant 与授权生命周期 | P0 / P2 / P5 | 已有 Provider/model 配置和部分凭据路径（需按 main 核实） | 按 Provider 实现官方 OAuth/API Key/CLI/Runtime 授权；scope 最小化；过期、刷新、撤销、故障 fail-closed；不暴露秘密 | GAP_NOT_VERIFIED |
 | ProviderAccount-aware Model Gateway | P2 | main 的 codeLLM() 使用 Worker 环境级 OPENROUTER_KEYS/GROQ_KEYS/NVIDIA_KEYS 等配置，执行 provider/model fallback | 当前未发现按用户绑定 ProviderAccount/AuthGrant 的服务端数据模型或账户级调用选择；需实现账户归属、授权解析、额度/计费归属、同用户授权集内有界回退；跨用户/未授权拒绝。worker.js 的 fsUSeal() 在 FEISHU_TOKEN_KEY 缺失时退回明文 JSON，不能复用于 AI 凭据；新 Credential Store 必须在加密密钥缺失/解密失败时 fail-closed，并具备版本化密钥轮换 | GAP_NOT_VERIFIED |
-| Account-aware Team Orchestrator | P1 | 单 Agent 工具循环、共享上下文和模型 fallback | Planner/Executor/Reviewer 可使用不同已授权品牌账户；交接上下文裁剪；账户选择、失败切换、互审与停止可追溯 | GAP_NOT_VERIFIED |
+| Account-aware Total Agent orchestration | P1 | 单 Agent 工具循环、共享上下文和模型 fallback | Planner/Executor/Reviewer 可使用不同已授权品牌账户；交接上下文裁剪；账户选择、失败切换、互审与停止可追溯 | GAP_NOT_VERIFIED |
 | ProviderAccount 审计 | P6 / AG-01/03/04/05/09/10 | AG 事件 Schema 已定义身份、模型和授权字段 | 当前未发现 account/grant 引用与 ProviderAccount 生命周期事件；增加非秘密 account/grant/auth_mode/billing_owner 引用，记录绑定、撤销、路由、额度、fallback；查询能回答调用账户归属 | GAP_NOT_VERIFIED |
 | Provider 授权与成本验收 | P2 / P5 / P6 | 既有模型路由与请求级超时/fallback | 分开记录订阅权益/API 计费/CLI 授权；额度耗尽、撤销、过期和费用估算测试；不得跨用户自动借用额度 | GAP_NOT_VERIFIED |
 
@@ -176,7 +176,7 @@ PR #399 当前查询到的 head 为 `20e33d219768c9140c48728316c03975b9df2120`�
 - worker.js 当前模型池通过 Worker 环境变量配置供应商密钥（如 OPENROUTER_KEYS、GROQ_KEYS、NVIDIA_KEYS 等），codeLLM() 构建 Provider/Model 目标并执行 fallback；这是服务端共享配置，不是用户逐个绑定的 ProviderAccount/AuthGrant。
 - worker.js 已有 Feishu OAuth 授权码、刷新令牌、scope 与用户令牌隔离实现，但它是 Feishu 外部协作平台授权，不能当作 OpenAI/Anthropic/Google 等 AI Provider 的 OAuth 接入。其 fsUSeal() 在 FEISHU_TOKEN_KEY 缺失时返回明文 JSON，因此不能直接复制为 AI 凭据存储；AI Credential Store 必须强制加密且无明文 fallback。
 - AI-TEAM-ROADMAP.md 已规划“用户连接自己合法拥有或获授权使用的 AI 模型、Agent 与 Runtime”，并区分官方 OAuth/API Key/CLI/本地 Runtime；本次将其细化为 ProviderAccount/AuthGrant 生命周期、账户级路由和审计验收。
-- CORE-CAPABILITY-ARCHITECTURE.md 与 AI-TEAM-ROADMAP.md 均说明现有 codeLLM()/runWorkChat() 不是 Team Orchestrator；main 初盘未发现结构化多 Agent handoff 闭环。
+- CORE-CAPABILITY-ARCHITECTURE.md 与 AI-TEAM-ROADMAP.md 均说明现有 codeLLM()/runWorkChat() 不是 Total Agent orchestration；main 初盘未发现结构化多 Agent handoff 闭环。
 - 因此：ProviderAccount 账户管理、AI Provider 授权生命周期、账户级路由/额度隔离、account-aware 审计，以及真实跨品牌账户协作均为未核销缺口。不得将现有 provider fallback、Feishu OAuth 或模型探针误记为上述能力完成。
 
 源码映射属于初盘证据，不等于完整代码审计；后续整改必须继续检查所有入口、凭据持久化、租户 scope、直连路由和 fallback 旁路。
@@ -313,7 +313,7 @@ The PR #721 official capability matrix now records a terms review of four additi
 - **PR #721 implementation evidence:** code/test SHA `527f3682712a6aec4831d00e4cc9eccc334b87e1`; [Actions Run 47579368661](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47579368661) overall SUCCESS. L1 915/915 PASS; L2 NOT REQUIRED; L3 PASS (GitHub lifecycle and Workbench merge transaction E2E, disposable refs cleaned, CAS conflict rejected, main unchanged); L4 SKIPPED; installation freeze SUCCESS. This supersedes the older PR #721 code/test SHA `2766aa5...` evidence.
 - **PR #667 documentation evidence:** SHA `bb31f0e0a9d74ce081a853ef8849e6eb96eb4695`; [Actions Run 47579259257](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47579259257) overall SUCCESS. L1 831/831 PASS; L2 NOT REQUIRED; L3 PASS; L4 SKIPPED; installation freeze SUCCESS.
 - Subsequent changes on PR #667 are documentation-only across architecture, product vision, AI Team roadmap, acceptance, memory and handoff files. No Worker/frontend/test implementation changed. The latest docs-only head has not received a separate Actions run.
-- Neither PR was merged to main or deployed to production. These runs do not establish real Provider account acceptance or overall G0 completion.
+- Historical snapshot (2026-12-06): neither PR had yet been merged to main or deployed to production. This is superseded by the 2026-12-07 documentation merge record; no production deployment occurred. These runs do not establish real Provider account acceptance or overall G0 completion.
 
 
 ### Z.ai additional third-party-system restriction — 2026-12-06
@@ -589,3 +589,331 @@ Do not mark GitHub source linking, import, build isolation, provenance attestati
 7. Only then evaluate Agent Store commercial surfaces and creator payouts through separate legal, tax, seller-onboarding, dispute, accounting and payment-provider gates.
 
 The above is a P7 decomposition under the existing roadmap. P0–P6 execution/governance closure remains the prerequisite for broad third-party runtime and commerce rollout; narrowly scoped P7 contracts and source-link research may proceed in parallel where required by a concrete integration.
+
+
+## 2026-12-07 — PR #667 / #1080 post-merge status (documentation only)
+
+- PR #667 was merged first at `7a5dd2de6595e4ddc02c2bda6e85cb6b4a1e148a`; PR #1080 was merged second at `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`.
+- The verified `main` HEAD at this check was `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`.
+- Exact-head pre-merge workflow runs #47690148513 (#667) and #47690920200 (#1080) succeeded. No post-merge push workflow run, check-run or status context was returned for the merge SHA; post-merge CI is therefore NOT VERIFIED, not PASS.
+- This records documentation integration only. It does not close Provider-account/G0, Agent Store, P0–P7, or any independent acceptance denominator. No production deployment or payment activation occurred.
+
+
+## 12.13 P7 Agent commerce and dual-ledger economics — future commercial phase (2026-12-07)
+
+**Decision:** The long-term P7 Agent ecosystem includes paid Scenario Agent products. Developers may price their Agent service; buyers pay the Agent-service fee; the developer receives a configurable contracted share and the platform receives a configurable commission. This is distinct from the initial P7 developer-distribution release. It does not change the P0–P7 roadmap, initial Store launch boundary, or any existing acceptance denominator.
+
+| Economic surface | Architecture mapping | Required record / enforcement | Current status |
+|---|---|---|---|
+| Paid Agent product and entitlement | P7 Agent Store; P1 Scenario Agent workload; P0 identity/account; P5 Trust | Immutable package/version + publisher ownership, product/pricing, buyer order, payment verification, entitlement grant/expiry/revocation and task-time entitlement check | **PLANNED / NOT IMPLEMENTED / NOT ACCEPTED** |
+| Developer revenue share and platform commission | P7 commercial marketplace; Billing & Entitlements; P6 accounting/observability | Configurable contractual share, gross/net calculation, platform commission, append-only ledger, refund/dispute adjustments, settlement and payout references; no fixed 70/30 assumption | **PLANNED / NOT IMPLEMENTED / NOT ACCEPTED** |
+| BYOA model-provider usage | P2 Model & Runtime Gateway; P5 authorization; P6 usage evidence | Server-injected non-secret providerAccount/AuthGrant/API-key grant reference, model/provider, user/task/run linkage and provider-sourced usage/cost data where available; provider bills the user's own account | **Existing BYOA direction; per-invocation cost attribution depends on provider capability and is NOT universally verified** |
+| Credits / stored value | Global Product Architecture §4; GPA-01/03/04 | Existing Credits remain restricted to Pro/plugins/templates. Agent purchases from Credits and any model-usage debit are excluded unless separately decided and accepted | **Current boundary unchanged** |
+| Unified customer experience | Billing & Entitlements plus Agent commerce ledger | Consolidated invoice/receipt/usage view may present Agent fee and model usage together, while preserving separate payees, ledger entries, refund ownership and provider billing source | **PRODUCT DIRECTION; NOT IMPLEMENTED** |
+
+### Required economic and authorization invariants
+
+1. Agent-service revenue, platform commission, developer payable, refunds and payouts must be represented as separate attributable ledger entries. Never treat gross checkout receipts as developer earnings or platform revenue.
+2. Provider model usage is not Agent revenue. BYOA API-key calls are billed by the provider to the user's own account. Official account/session modes must respect the provider plan and terms; do not invent per-call monetary costs when no trustworthy provider cost feed exists.
+3. Every paid Agent invocation checks buyer entitlement and current publisher/package status, then independently re-authorizes provider grants, task/project/resource scope, tools and approvals. Purchase does not grant model, file, project, or tool permissions.
+4. A refund, chargeback, subscription expiry, seller suspension, package revocation or takedown must trigger the defined entitlement and future-invocation behavior; already-running work must follow bounded cancellation/compensation policy.
+5. The system must support configurable prices, currencies, billing periods, commission terms and payout rules. Illustrative prices and 70/30 examples are not product commitments.
+6. Refunds, disputes, tax, seller KYC/eligibility, sanctions/jurisdiction restrictions, payout provider capabilities, settlement reconciliation, fraud and accounting controls require independent acceptance before live seller commerce.
+7. Customer-facing consolidated balance/invoice display is a presentation layer only. It must not merge Agent stored value with BYOA provider billing or imply that the platform has paid a provider invoice.
+
+**Non-goals for this decision:** no live checkout, merchant onboarding, seller payouts, custody of provider credentials, pooled model credits, automatic recharge, or real funds movement is authorized. Do not expand the current §4 Credits scope. The initial P7 Store remains non-commercial developer distribution.
+
+
+## 13. Open-PR architecture and integration crosswalk — refreshed 2026-12-07
+
+**Snapshot baseline:** main `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`; 21 open PRs enumerated at the time of this scan. This inventory is dated, not a live PR count. This is a repository-wide triage and integration map, not a declaration that all PR code has passed semantic/security review. GitHub's `mergeable` flag is only a textual mergeability hint, not an architecture or acceptance verdict. All candidate PRs remain unmerged pending owner approval.
+
+### 13.1 P0–P7 and eight-module ownership
+
+The P-stage names and module names below are copied from the canonical `CORE-CAPABILITY-ARCHITECTURE.md` and `AI-TEAM-ROADMAP.md`; a PR may cross several stages/modules. P0–P7 remains the only build-priority sequence.
+
+| PR | Current change family | Architecture mapping | Integration disposition |
+|---|---|---|---|
+| #679 | ProviderAccount encrypted account lifecycle | P0 existing identity/security foundation; P2 Model & Runtime Gateway; P5 Trust & Governance; GPA-05 | Code candidate, but Worker-side encrypted account custody is not the local-first default. Its compare against main is diverged (49 ahead / 2 behind) and includes broad Worker, UI, governance-doc and test changes. Review account ownership, AuthGrant lifecycle, secret exposure and revoke paths; extract only the verified account lifecycle slice. |
+| #721 | Bind model entrypoints to verified user accounts | P0; P2 Model & Runtime Gateway; P5 Trust & Governance; GPA-05 | Declares #679 as base, but compare #679 → #721 is diverged (380 ahead / 2 behind) and the diff spans Worker, UI, Issue Agent, many tests and canonical docs. This is not a narrow additive gateway patch. Reconcile current #679/main ancestry and extract/audit every model entrypoint plus negative/bypass paths; do not integrate as a clean stack today. |
+| #953 | Local encrypted credential vault foundation | P0 local-first boundary; P2 Model & Runtime Gateway; P5 Trust & Governance; GPA-05/06 | Candidate local-vault implementation; stacked on an older #721 base. Compare against #951 before choosing or extracting a single implementation. |
+| #951 | Alternative local Provider token vault | P0; P2 Model & Runtime Gateway; P5 Trust & Governance; GPA-05/06 | Competes with #953 on vault paths. Treat as an alternative implementation, not an additive layer. Security review must select one design or explicitly extract unique non-overlapping pieces. |
+| #952 | Owner-bound local execution core | P0; P2 Model & Runtime Gateway; P4 Workflow Engine; P5 Trust & Governance; GPA-06/07/10 | Depends on an older #721 base and overlaps the local-runtime foundation. Preserve only after owner/device/task binding and local execution isolation are checked against the selected vault path. |
+| #978 | Local SIWC OAuth authorization and runtime task bridge | P0; P2 Model & Runtime Gateway; P4 Workflow Engine; P5 Trust & Governance; P6 Knowledge & Observability; GPA-05/06/07/10 | Compare #953 → #978 is diverged (196 ahead / 1 behind); its diff includes broad test-project/installation workflow edits, CLI, SIWC, bridge, vault and many tests/docs. It is a later integration layer, not independently mergeable before selected vault/gateway dependencies. Existing evidence is scoped to older exact SHAs; re-audit workflow changes and current-head security tests. |
+| #399 | Bind Workbench workflow actions to persisted task scope | P0 Workbench commitments; P4 Workflow Engine; P5 Trust & Governance; Workbench hard-constraint item 3 | High-priority but broad code candidate: compare against main is diverged (909 ahead / 2 behind) and includes ~1.6k Worker additions, extensive egress policy/tests, workflow changes and large historical docs. Isolate the task-scope/security diff from unrelated egress and documentation changes. Verify server-authoritative Manifest reload, repo/ref/path binding, default deny and every route/adapter bypass; earlier L3 is not full tool-policy closure. On 2026-12-07, TSP-034's test harness was corrected to execute real codeTaskLoad: exact SHA 5fdd5cc6581f995693d1dc2a1d2f071164926513, Run 47697761304 L1 1035/1035 PASS; L3/L4 SKIPPED on manual dispatch. This is one regression-test correction, not item-3 acceptance. |
+| #355 | Manual Workbench task Manifest/UI path | P0 Workbench commitments; P4 Workflow Engine; P5 Trust & Governance | Do not merge whole branch: its older Worker/UI contract differs from the current main Manifest API. Extract only a proven missing UI capture or regression fix after comparing current main and #399. |
+| #403 | UEAP Workbench event/audit pilot | P0 existing execution chain; P1 Total Agent orchestration evidence; P5 Trust & Governance; P6 Knowledge & Observability; UEAP | Broad cross-cutting code/workflow/doc branch. Relative compare with #399 is heavily diverged (48 ahead / 920 behind) and the unique diff includes worker events, UEAP tests and local-runtime/cloud E2E workflows. Audit exact event ordering, actor attribution, fail-closed persistence, redaction and workflow side effects; extract only unique UEAP code after checking current main. |
+| #424 | Serialize controlled workflow-dispatch Relay requests | P4 Workflow Engine; P5 Trust & Governance; engineering delivery support | Narrow code candidate (Relay workflow + trigger contract test). Refresh against current main, preserve the non-FIFO concurrency caveat, then run exact-head contract and lifecycle evidence. No production dispatch is implied. |
+| #361 | Owner-only production deployment authorization gate | P0 delivery safety; P5 Trust & Governance; Workbench delivery gate | Security-sensitive candidate. Rebase/extract only after verifying owner identity, exact current main SHA, exact successful test-project binding, allowlist, replay/race resistance and that merge alone cannot deploy. Does not authorize a production deployment. |
+| #363 | Read-only Pages/Worker production health workflow | P0 delivery evidence; P6 Knowledge & Observability; P5 read-only authorization boundary | Broad branch contains unrelated workflow, Worker, UI, tests and docs. Extract only the read-only health-check workflow/tests after verifying no secret, write, model-call or deployment side effect. A health check is not deployment acceptance. |
+| #1095 | Provider-neutral Billing & Entitlements contracts + Mock Adapter | GPA-01/03/04; P0 identity/entitlement foundation; P5 Trust & Governance; P6 accounting evidence. Future Agent commerce is separately mapped under P7 §12.13. | Independent billing-domain code candidate; not a P7 Agent Store implementation. Corrected stale provider rollout: Paddle USD card subscriptions first; Coinbase Payments USDT/USDC one-time top-ups later; Alipay one-time CNY with later Credits subject to approval; WeChat Pay later. Mock only, not live billing. Exact current head L1/L3 PASS; base is two commits behind/diverged and must be refreshed before merge consideration. |
+| #455 | GPT entrypoint and Cloudflare Actions authorization records | P0 engineering governance; P5 Trust & Governance | Documentation-only candidate. Extract only still-current entrypoint and verified authorization facts; never invent token scopes. Overlaps AGENTS/PROJECT-MEMORY and newer handoff authority. |
+| #407 | External dependency isolation policy and broad governance docs | P0 engineering process; P5 Trust & Governance | Documentation-only source material. Its AGENTS/dependency-freeze rules were incorporated into #1270, but its broad architecture and historical docs must not overwrite current canonical decisions. Extract only unique still-valid rules. |
+| #430 | Disabled-build policy handoff correction | P0 engineering safety; P5 change authorization | Single-document historical correction. Superseded/overlaps current handoff and #1270; preserve only if a fact is absent from the current authoritative handoff. No Build/Preview/Deploy is authorized. |
+| #428 | Disabled-build policy and blocker-removal evidence | P0 engineering safety; P5 change authorization | Documentation-only overlap with #430/#407/#1270. Reconcile exact evidence and preserve history; do not merge its older snapshots wholesale. |
+| #296 | Legacy 14-phase acceptance/handoff snapshot | Historical acceptance context only; not a current P-stage definition | Do not merge as a current roadmap or acceptance authority. Preserve only historical evidence that is still absent from current ACCEPTANCE; current P0–P7 and separate denominators govern. |
+| #328 | Controlled workflow dispatch Relay evidence | P4 Workflow Engine; P5 audit/authorization evidence | Documentation-only historical evidence. Extract exact run/authorization facts only if still missing; current Relay implementation belongs to #424 and the existing controlled path. |
+| #324 | PR #314 Cloudflare diagnosis and secret-isolation history | P0 engineering evidence; P5 Trust & Governance | Documentation-only historical snapshot. Do not reintroduce stale PR/run statuses or superseded blockers; retain only verified facts missing from current acceptance/handoff. |
+| #1270 | Canonical architecture/governance documentation integration | All P0–P7 as crosswalk; eight modules as taxonomy; GPA-01–10 and existing acceptance ledgers remain separate | Current documentation integration branch. It records #667/#1080 post-merge facts, P7 future dual-ledger economics, the refreshed PR map and §15 traceability contract. Exact verified head `622b5f1f64282cded987ecfef8e2720db9723f1d`; Run `47710795107` passed L1 831/831 and L3; L2 NOT_REQUIRED, L4 SKIPPED. Draft/unmerged; documentation/static-review evidence only, no merge or deployment. |
+
+### 13.1.1 Current-main P0–P7 exit-evidence crosswalk (baseline-only, 2026-12-07)
+
+This table instantiates the §15 traceability contract against **main only** at `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`. Branch-only candidates (#399, #721, #951/#953/#978, etc.) are not counted as current-main implementation. `TRACE-P0`…`TRACE-P7` are crosswalk row IDs, not new acceptance items or a changed acceptance denominator.
+
+| Trace ID / Stage | Current-main implementation anchors | Existing tests / workflow evidence | Exit gap and disposition |
+|---|---|---|---|
+| TRACE-P0 — Existing foundations and commitments | `userFromReq` (worker.js:3809), `codeOwnerGuard` (1840), `codeTaskRecord` (2156), `codeTaskLoad` (2231), `codeWorkflowContext` (2134), `codeVerifyStart` (2239), `codeLLM` (450), `codeMemoryLoad` (1343). | `automation-token`, `code-permission-guard`, `task-manifest`, `task-id-lineage`, `task-checkpoint-rollback`, `workbench-acceptance`, `workbench-secret-isolation`. | Existing identity, model routing, task and Workbench foundations exist, but P0 is a closure stage across historical commitments. Workbench item 3 and Provider Account/Local Runtime are not in main; historical passes do not close them. **PARTIAL**. |
+| TRACE-P1 — Total Agent orchestration | `agentContextBuild` (9657), `runWorkChat` (9735), `FS_TOOLS` (top-level registry), `fsAgentExec` (9845), `fsLLMMsgs` (8248). | `agent-context-unification`, `agent-conversation-capability`, `agent-tool-policy`, `structured-output-contracts`, `issue-agent-context`. | Main contains a single model-driven tool loop and shared context foundation; this is not evidence of two independent specialist Agents/models with structured handoff and independent review. P1-A real collaboration and P1-B an authorized real Workbench task independently verified remain separate required exits. **PARTIAL**. |
+| TRACE-P2 — Model & Runtime Gateway | `codeLLM` (450), `fsLLMMsgs` (8248), code-mode provider/fallback routing and provider diagnostics. | `code-mode-providers`, `code-mode-web-search`, `agent-conversation-capability`. | Existing env-configured model routing is not user-owned Provider Account authorization. Current main has no `providerAccountRouteContext`, verified AuthGrant/credential vault lifecycle or local Provider Runtime gateway; #721 is a branch candidate with PA-07 integration risk. Official auth/API-key/local-runtime matrix and cross-user/revoke tests remain open. **PARTIAL**. |
+| TRACE-P3 — Tool Hub | `FS_TOOLS`, `fsToolPolicyCheck` (9829), `fsAgentExec` (9845), plus existing Feishu/Dify adapters. | `agent-tool-policy`, `feishu-tool-policy-boundary`, `dify-agent-trust-boundary`. | Main has a bounded first-party tool table and adapter-specific trust checks, but the current-main tree contains no verified generic Connector/Tool Registry, discovery/install/connect/upgrade/uninstall lifecycle or typed capability catalog. These adapters do not satisfy the Tool Hub exit contract. **NOT_IMPLEMENTED / NOT_VERIFIED**. |
+| TRACE-P4 — Workflow Engine | `codeTaskRecord` (2156), `codeTaskLoad` (2231), `codeWorkflowContext` (2134), `codeRunnerLockCall` (1517), `codeVerifyStart` (2239), `.github/workflows/cron-issue-agent.yml`. | `task-manifest`, `task-id-workflow-context`, `workflow-cache-coordination`, `workflow-trigger-contract`, `code-verify-targeted-rerun`, Cron Issue Agent workflow tests. | Main has task metadata, project verification dispatch, runner lock and one scheduled Issue Agent workflow; it does not yet prove a generic durable cross-Agent task graph with dependency scheduling, cancellation, crash/restart recovery, idempotency and compensation. **PARTIAL**. |
+| TRACE-P5 — Trust & Governance | `userFromReq` (3809), `codeOwnerGuard` (1840), `fsToolPolicyCheck` (9829), `codeWorkflowContext` (2134), adapter-specific Dify/Feishu trust boundaries. | `code-permission-guard`, `feishu-identity-binding`, `feishu-tool-policy-boundary`, `dify-agent-trust-boundary`, `workbench-secret-isolation`, `secret-canary-scan`. | Current main has scattered owner/route/tool checks, but no unified `workbenchPolicyDecision`/Manifest-bound policy engine across actual Workbench entrypoints; #399 contains candidate hardening but is not merged. Provider policy/DO lifecycle is also branch-only. Server-side resource/task binding, default-deny and bypass closure across every route remain open. **PARTIAL**. |
+| TRACE-P6 — Knowledge & Observability | `agentContextBuild` (9657), `codeMemoryLoad` (1343), `lmLoad` (10443), task events/history and diagnostic report paths. | `code-memory-isolation`, `code-project-memory-crud`, `feishu-memory-isolation`, `agent-context-unification`, `diag-report`. | User/project memory and operational records exist, but a unified provenance-preserving audit query, model/tool cost and latency attribution, quality/evaluation telemetry and complete privacy/deletion lifecycle are not verified as one system. **PARTIAL**. |
+| TRACE-P7 — Agent Developer Ecosystem | No current-main generic Agent Manifest/Capability registry, SDK/authoring package, publisher registry, signed package pipeline or Agent install/update/revoke lifecycle was identified in the repository tree at this baseline. | No current-main end-to-end interoperability, signed-package, install/run authorization or takedown test suite was identified. | P7 remains a planned future developer ecosystem. Initial non-commercial distribution and later commercial Agent commerce remain separate gates; neither is an implemented or accepted capability. **NOT_IMPLEMENTED**. |
+
+**Crosswalk limit:** these are source/test anchors and explicit exit gaps, not stage acceptance. P1–P7 do not become complete because a related lower-level test passes. The next work item must be selected from the owning specialist ledger and this table, with exact current-main baseline, one owning branch, route-level negative tests and independent exit evidence.
+
+### 13.2 Conflict families and dependency-aware integration order
+
+These are technical dependency families, not a replacement for the P0–P7 product priority order.
+
+1. **Workbench task authorization first:** reconcile #399 with current main and #355's unique UI requirements. #403's UEAP event work is a separate cross-cutting slice; it must not be used as a substitute for #399's server-side authorization acceptance. Each requires real positive, negative, cross-user, wrong-repo/ref/path, stale-manifest, missing-manifest and bypass tests.
+2. **Provider identity and local runtime:** #679 → #721 is the intended account/gateway dependency, but #721's base is stale. Choose between #953 and #951 after a direct code/security comparison; only then evaluate #952 and #978 against that chosen vault and refreshed gateway. No branch should be merged wholesale based on stack ancestry or historical run evidence.
+3. **Billing contracts independently:** #1095 is a separate Billing & Entitlements domain. Refresh its base to current main, verify CI planner routes service changes to L2, then keep GPA-01/03/04 open until durable storage, live provider adapters, Worker integration and payment lifecycle acceptance exist. It does not implement paid Agent listings, developer payout or P7 commerce.
+4. **Delivery and workflow safety:** #424 Relay serialization, #361 owner-only deploy authorization and #363 read-only health checks are distinct controls. Reconcile and verify each independently; no production workflow dispatch or deployment is authorized by this map.
+5. **Documentation extraction last:** #455/#407/#430/#428/#296/#328/#324 contain overlapping or historical snapshots. #1270 is the consolidation surface; take only unique current facts, preserve historical records as historical, and reject stale phase models or duplicated authorities.
+
+### 13.2.1 Refreshed compare evidence (2026-12-07)
+
+The following are GitHub compare results for the current branch refs; `ahead/behind` is commit-graph information, not a count of semantically unique features. A diverged result means the branches must be reconciled, not automatically merged.
+
+| Comparison | Result | Integration consequence |
+|---|---|---|
+| #679 vs main | diverged, 49 ahead / 2 behind | Refresh base; isolate ProviderAccount implementation from broad docs/UI/test changes. |
+| #679 → #721 | diverged, 380 ahead / 2 behind | #721 is not a small clean child patch; its changed files include Worker, UI, Issue Agent, many tests and architecture docs. Rebuild the dependency chain on current main. |
+| #721 → #953 | diverged, 19 ahead / 151 behind | #953 adds a vault implementation but its history is far from current #721; treat as extraction, not fast-forward stack. |
+| #721 → #951 | diverged, 15 ahead / 151 behind | Alternative vault is also heavily diverged; compare implementation and security properties directly with #953. |
+| #953 vs #951 | diverged, 15 ahead / 19 behind | They are competing vault implementations, not two sequential additive PRs. |
+| #721 → #952 | diverged, 7 ahead / 151 behind | Local runtime core is small in file count but based on a stale ancestry; port only after the selected gateway/vault foundation is established. |
+| #953 → #978 | diverged, 196 ahead / 1 behind | #978 contains extensive SIWC/CLI/bridge code and workflow changes; review the workflow delta as well as runtime code. |
+| #399 vs main | diverged, 909 ahead / 2 behind | The task-scope branch is broad; isolate its authorization implementation from egress-policy and documentation changes before integration. |
+| #355 vs main | diverged, 16 ahead / 74 behind | Stale Manifest/UI branch; do not merge wholesale. |
+| #399 → #403 | diverged, 48 ahead / 920 behind | UEAP's workflow and event changes are a separate extraction from #399's task-scope implementation. |
+| #1095 vs main | diverged, 30 ahead / 2 behind | Billing code is isolated by domain but requires base refresh and exact-head retest before merge. |
+
+These results strengthen the disposition above: do not use PR ancestry as a proxy for dependency correctness, and do not merge broad stale branches simply because GitHub reports mergeable.
+
+### 13.2.3 Workbench task-store failure test correction — PR #399 (2026-12-07)
+
+A source-level test review found that the previous TSP-034 harness extracted codeWorkflowContext but omitted the real codeTaskLoad function. Its ReferenceError was caught by the same fail-closed catch and produced HTTP 503, so the test did not prove the named KV outage behavior.
+
+Main's current codeTaskLoad at worker.js (main blob SHA 98930ccf9d18c474d8570cf85fc7a44e64e7aa47) catches KV read errors and converts them to null, conflating a storage outage with a genuinely absent task. The #399 branch adds strictRead behavior and uses it from task-bound codeWorkflowContext, which returns 503 rather than downgrading authorization. The test now executes the real Worker source slice containing codeWorkflowContext, codeTaskKey and codeTaskLoad, with three distinct cases:
+- Task-record KV read throws: strictRead propagates the actual KV error and codeWorkflowContext returns 503.
+- Task record is absent: codeTaskLoad returns null and codeWorkflowContext returns 403.
+- Valid owner/repo/task/manifest/checkpoint record: context resolves successfully.
+
+Exact code/test SHA `5fdd5cc6581f995693d1dc2a1d2f071164926513`; controlled test-project Run `47697761304`: L1 1035/1035 PASS, L2 NOT_REQUIRED, L3 SKIPPED, L4 SKIPPED. This manual-dispatch run did not attempt dependency/browser/system installation. PR #399 remains Draft/diverged; the correction improves one test's evidence quality and does not close Workbench hard-constraint item 3 or the full server-side tool-policy audit.
+
+### 13.2.2 Local vault and runtime source review — static findings, not acceptance
+
+A direct source/test comparison was performed for #953, #951 and #952 to avoid selecting a vault solely from branch age or test count.
+
+| Candidate | Source-level strengths | Unresolved review items |
+|---|---|---|
+| #953 — provider-local-runtime/vault.cjs | Passphrase-derived scrypt key; AES-256-GCM authenticated document; strict credential/auth-mode allowlists; metadata-only list; POSIX 0700/0600; directory realpath check; file open with O_NOFOLLOW and fstat inode/device comparison; atomic same-directory write and fsync; rollback of in-memory mutation on persistence failure. | One encrypted document is keyed by local credential ID rather than an operation-time trusted principal; confirm single-owner process boundary and caller isolation. No explicit inter-process mutation lock was identified in the inspected implementation; concurrent whole-document writers could overwrite each other's updates. Review close/unlock lifecycle and memory-copy behavior. |
+| #951 — runtime/local/provider-token-vault.mjs | Owner is derived through injected trusted resolveOwner(principal); caller-supplied ownerId is rejected; per-owner/provider/grant file ID; AAD binds owner/provider/grant/key version; keyProvider supports key-version selection; put/delete use exclusive per-record lock files; tokens reject browser-cookie/arbitrary fields. | readSafeFile performs lstat followed by readFile(path), without O_NOFOLLOW or post-open inode/device verification, leaving a symlink-swap/TOCTOU hardening gap. Directory validation checks only the final path component and does not canonicalize the full path. In get(), malformed decrypted JSON can throw before the plaintext Buffer is wiped. Lock files have no demonstrated stale-lock recovery after process termination. Add targeted tests/fixes before selecting this as the shared implementation. |
+| #952 — runtime/local-runtime-core.mjs | Requires a trusted authorizationVerifier; checks local execution target, principal/runtime owner equality, user-controlled runtime identity, active user/runtime/provider/auth-mode grant, and user/approved-automation initiator before credential lookup or provider transport. Tests cover cross-user, cloud-target, revoked/mismatched grant and missing credential denial. | This is an orchestration boundary contract, not the verifier, grant store, credential vault, transport or real runtime. Tests stub the verifier/store/transport; they do not prove cryptographic proof validation, persistence, replay resistance, process isolation or real provider invocation. |
+
+**Selection rule:** #953 currently has stronger filesystem race defenses and simpler single-local-user unlock semantics; #951 has a more explicit principal/owner-scoped per-grant storage contract and mutation lock. Neither is accepted as-is. The correct choice depends on the final local-runtime trust model (single OS-user vault versus multi-principal local service). If #951 is selected, first harden safe file opening, directory canonicalization, plaintext zeroization and stale-lock recovery. If #953 is selected, bind credential operations to the authenticated local principal and add safe multi-process mutation semantics. Do not combine both vaults or create a third abstraction before resolving this decision.
+
+These are static code-review findings only. No exploit reproduction or new security regression test was run for these findings in this mapping update; GPA-05/06 and Local Runtime remain OPEN / NOT ACCEPTED.
+
+### 13.3 Exact-head evidence and status limits
+
+- Historical PR #1270 head `0ed3ff96156fd408f2598f968e1354b36e9ab1ac`, Run `47694996741`: L1 831/831 PASS, L2 NOT_REQUIRED, L3 PASS, L4 SKIPPED. Superseded by latest exact-head evidence at this update: PR #1270 head `622b5f1f64282cded987ecfef8e2720db9723f1d`, Run `47710795107`: L1 831/831 PASS, L2 NOT_REQUIRED, L3 PASS, L4 SKIPPED. Both runs validate documentation/static-review scope only, not every PR mapped above.
+- PR #1095 head `865f665640bdf7c77b9a97d50e2969af989c54ec`, Run `47695710226`: L1 857/857 PASS, L2 NOT_REQUIRED for this contracts/tests/docs-only delta, L3 PASS, L4 SKIPPED. This is Mock contract evidence only. PR base remains at `3cd5adc96314b7090d05c47539213338ee278361`, while the current main snapshot is `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`; refresh and revalidate before merge consideration.
+- PR #721/#679/#953/#951/#952/#978 and #399/#403/#355 have not been accepted by this crosswalk. Their current heads and base relationships were re-read on 2026-12-07; historical run results do not prove the current head.
+- All other listed PRs remain open. No merge, branch deletion, production dispatch, Build, Preview, production deployment, secret change, live payment or funds movement was performed.
+
+### 13.4 Owner confirmation gate
+
+The next merge proposal must list exact PR numbers, exact current head SHAs, refreshed base SHAs, selected code slices, tests and evidence, plus explicitly excluded stale/duplicate files. This map itself does not authorize merging any PR. The owner will be asked to confirm only after the remaining code-level comparisons and exact-head verification are complete.
+
+
+## 14. 持续整改与交接核对清单 — 发现项登记（2026-12-07）
+
+**用途：** 本节是 §13 PR crosswalk 的可执行缺口索引，不新增架构阶段或验收分母。每项必须按“发现 → 代码整改 → 针对性测试 → 精确 SHA 证据 → 对应专项账本核销”推进。状态定义：OPEN=缺口/审计未闭合；PARTIAL=局部修复或测试完成、整体未验收；DEPENDENCY=需先选择/刷新依赖；NOT_STARTED=尚未完成代码级审计。
+
+### 14.1 P0/P4/P5 — Workbench 第 3 项：服务端工具策略与任务范围
+
+| ID | 已发现的问题 / 影响 | 代码位置 / PR | 已有证据（边界） | 尚需整改与核销标准 | 状态 |
+|---|---|---|---|---|---|
+| WB3-01 | main 的 codeTaskLoad() 默认仍把 KV 读取异常转成 null；#399 已在所有识别出的授权关键调用点启用 strictRead，默认吞错只保留在 post-mutation checkpoint evidence helper。 | main worker.js；#399 worker.js | 当前精确测试头 `61126b7b530fa89fbb06bf0a30311878198fb1c4`；Run `47703888620` L1 1040/1040 PASS；TSP-068/070 为真实 Worker.fetch 路由。 | 核验 `codeTaskCheckpointSnapshot()` 在 GitHub mutation 后的证据缺失状态如何报告/修复；扩展真实 Worker.fetch 到其他任务/分支/审批路由；main 仍未整合此修复。 | PARTIAL |
+| WB3-02 | 旧 TSP-034 harness 曾未加载真实 codeTaskLoad，ReferenceError 被 catch 转成 503，未证明 KV 故障。 | #399 tests/workbench-tool-scope-policy.test.cjs、tests/workbench-worker-runtime-acl.test.cjs | TSP-034 真实 loader 修复 Run `47697761304`；TSP-066/067 strictRead 调用点；TSP-068 branch-current Worker.fetch；TSP-069 禁止隐式 legacy task promotion；TSP-070 verify Worker.fetch。最新 Run `47703888620` 精确头 `61126b7b530fa89fbb06bf0a30311878198fb1c4` L1 1040/1040 PASS。 | 保留这些回归；继续扩展真实 Worker.fetch 到其余路由和绕过路径，不把局部路由覆盖当整体验收。 | PARTIAL |
+| WB3-03 | 尚未证明所有任务绑定入口都从服务端权威存储重载 Manifest/checkpoint，并一致校验 owner、repo、ref、task、allowed_paths/resource scope。 | #399 worker.js；Workbench route/adapter tests | 目前只有局部 context 测试，不代表所有调用入口。 | 枚举 branch create/save/verify/preview/merge/discard、provider adapter、自动修复/多模态入口；拒绝客户端伪造或陈旧 Manifest。 | OPEN |
+| WB3-04 | 全路由默认拒绝和绕过审计未完成；一个 helper/route 通过不能证明其他入口、别名或 adapter 无旁路。 | #399/#403/#355；worker.js、Workbench tests | #399 broad/diverged；#403 UEAP/event 分支不能代替授权审计；#355 是旧 Manifest/UI 分支。 | 覆盖无身份/无任务、缺失/损坏 Manifest、错误 owner/repo/ref/path、跨用户、撤销 grant、过期 checkpoint、直接 adapter/provider 调用和 route alias 绕过。 | OPEN |
+| WB3-05 | KV binding 缺失（开发环境预期）与 binding 存在但读取失败，必须区分测试语义。 | Worker route tests / #399 | 有 strictRead 局部测试，无完整故障矩阵。 | absent binding 按开发契约处理；configured binding read failure 必须 fail closed/503；不得混写成同一种 KV unavailable。 | OPEN |
+| WB3-06 | Workbench 第 3 项整体仍未核销；当前真实 Worker.fetch 只覆盖 branch-current 与 verify 两条路由，L3/L4 仍未运行。 | Workbench 专项账本、ACCEPTANCE.md、#399 | TSP-068：`/api/code/branch/current` task KV outage→503、task missing→403、0 KV writes/deletes；TSP-070：POST `/api/code/verify` task KV outage→503、0 GitHub dispatch/0 KV writes。Run `47703888620` L1 1040/1040 PASS；L3/L4 SKIPPED。 | 覆盖 branch create/diff/reject/save/preview/merge/discard、deploy/both、pending/confirm/rollback/auto-debug 等真实 HTTP 路由 × principal × task/resource × failure/bypass；补 L3 runtime。 | OPEN |
+| WB3-07 | auto-debug repair/rollback、confirm discard/apply、task detail 的授权关键读取已 strictRead；checkpoint snapshot 是 post-GitHub-mutation history evidence，不是授权前置读取。 | #399 worker.js：`codeAutoDebugRepair`、`codeAutoDebugTick`、`codeConfirm`、`/api/code/tasks`、`codeTaskCheckpointSnapshot` | TSP-067 Run `47702550713` L1 1037/1037；TSP-068 Run `47702827033`、TSP-070 Run `47703888620` 真实 Worker.fetch；最新 Run `47703888620` 精确头 `61126b7b530fa89fbb06bf0a30311878198fb1c4` L1 1040/1040 PASS。 | 明确 post-side-effect checkpoint evidence 缺失时的 warning/repairable 状态，不伪造 GitHub mutation 失败或完成；为 evidence repair 补测试。 | PARTIAL |
+| WB3-08 | 旧版无 task_id 分支的非只读 current resolver 曾尝试自动创建 task/checkpoint，却没有有效 Manifest，可能留下 orphan task record；隐式 task promotion 不应作为授权迁移。 | #399 `codeWorkbenchBranchCurrent()`、TSP-069、P1-039/P1-041 | 已删除隐式 promotion；read-only 旧分支默认拒绝且不触发 GitHub；非只读 stale cleanup 保留只读 ref GET/404 清理，live unbound branch 返回 409；显式 branch-create 才可用 validated Manifest 重新绑定。TSP-069 最终 Run `47703476532`；最新 Run `47703888620` L1 1040/1040 PASS。 | 增加真实 Worker.fetch 的 live legacy branch save/preview 拒绝测试；核实显式 branch-create 重新绑定路径对 owner/repo/base/Manifest/task collision 的全部约束。 | PARTIAL |
+
+### 14.2 P0/P2/P4/P5 — Provider Account 与 Local Runtime
+
+| ID | 已发现的问题 / 影响 | 代码位置 / PR | 已有证据（边界） | 尚需整改与核销标准 | 状态 |
+|---|---|---|---|---|---|
+| PA-01 | Provider 分支祖先关系严重分叉；#721 不是 #679 的窄增量，不能整体堆叠或合并。 | #679/#721 | PR 声明 #721 以 #679 为 base，但 compare #679→#721 diverged 380 ahead/2 behind；跨 Worker、UI、Issue Agent、测试和架构文档。#679 先提供 owner-scoped encrypted account CRUD；#721 进一步包含 Workbench scope、Provider policy、tool approval 等多主题。 | 以当前 main 为基线逐文件/逐功能提取，不以 PR base 关系当作可合并依赖；每个入口核验服务端 actor/account ownership 与 AuthGrant。 | DEPENDENCY |
+| PA-02 | 尚未证明所有模型调用入口均绑定当前登录用户拥有的 ProviderAccount/AuthGrant；旧入口可能未纳入同一授权链。 | #721/#679；Worker chat/code/Issue/Cron/API adapters | 在 #721 `worker.js` 观察到 providerAccountRouteContext 被用于 probe、Cron、Cron 配置变更、文件 AI、翻译、`/api/chat`、code completion、code assistant、OpenAI-compatible/Dify 等 9 个业务入口；helper 通过 Bearer→userFromReq、body.provider_account_id、owner-scoped providerCredentialLoad 检查 verified/active/expiry。Feishu/image/audio 走独立 providerServiceBindingLoad。当前只是静态入口映射，无完整 HTTP 路由负向/跨用户测试矩阵证据。 | 逐入口补真实 Worker.fetch 测试：跨用户 account、伪造 owner/account/grant、过期/撤销、KV 故障、模型/服务不匹配、Dify/工具/流式/音频/图像绕过；核对模型调用后 capability writeback 的并发撤销竞争。 | OPEN |
+| PA-03 | #953 与 #951 是竞争 Vault 设计：#953 文件 race 防护较强但缺少明确多进程锁及操作时 principal isolation；#951 owner/grant scoped 与 per-record lock 较强，但有文件打开 TOCTOU、路径 canonicalization、明文 Buffer 清零时序和 stale-lock recovery 缺口。 | #953 provider-local-runtime/vault.cjs；#951 runtime/local/provider-token-vault.mjs | 源码复核：#953 使用 scrypt→AES-256-GCM、AAD、realpath、O_NOFOLLOW、fstat inode/device、同目录原子写/fsync/rollback；#951 按 owner/provider/grant 分记录、AAD 绑定、keyProvider、per-record lock，但 readSafeFile 仍 lstat→readFile，未见 open 后 inode recheck。均未做 exploit reproduction。 | 明确 single-OS-user vault 或 multi-principal local service trust model；只选择一套。按选择结果修复并测试 symlink-swap、路径逃逸、并发写、崩溃锁恢复、跨 principal 访问和 plaintext zeroization。 | DEPENDENCY |
+| PA-04 | #952 只证明 orchestration contract；授权 verifier、grant store、vault、transport 均为 stub，不能证明真实凭据验证、持久化、重放防护或进程隔离。 | #952 runtime/local-runtime-core.mjs | 源码复核确认依赖注入的 authorizationVerifier、grantStore、credentialStore、transport；PR 描述的 7 个隔离 harness cases 不是 repository full L1，L1/build/L2/L3/L4 均未执行。 | 与选定 Vault/Provider Gateway 集成；测试证明真实验证、grant 生命周期、并发撤销、replay、transport 前授权和本地执行隔离；补完整仓库 L1。 | OPEN |
+| PA-05 | #978 混合 SIWC OAuth、CLI、bridge、vault、workflow 和大量测试/文档，不能按 OAuth patch 直接接受；相对 #953 diverged。 | #978 | PR 声明 stacked on #953；compare #953→#978 diverged 196 ahead/1 behind。源码/PR body确认含 dynamic client registration、loopback callback、state/nonce/PKCE、OIDC JWKS 验签、refresh rotation、CLI、signed runtime pairing、Worker prepare/approve/enqueue DO bridge；PR 声称 L1/L2/L3/L4 均通过，但证据针对旧 code/test SHA `147c042...`，不代表当前 head。 | 逐项核实 OAuth callback/state/PKCE、session→local task binding、bridge、CLI 与 workflow delta；审计 CSRF/replay/state fixation、redirect allowlist、token audience/expiry/revoke、origin/egress、secret redaction，并在当前精确 head 重跑对应层。 | OPEN |
+| PA-06 | Provider lifecycle 串行化还必须覆盖模型调用成功后的授权能力写回；仅保护创建/删除或 token refresh 不足。 | #721/#978 Provider lifecycle | #721 `providerAccountMutationDispatch` 把 rotate/verify/revoke/record_chat_success 交给 `PROVIDER_ACCOUNT_MUTATIONS` 协调器；`providerAccountRecordChatSuccess` 重载 verified/active account、校验五分钟内 policy decision、task/agent/account/model/correlation/project/resource scope，再写 capability 和审计。静态路径存在，但当前未见并发模型成功→capability persistence 与 revoke/rotate 竞争的完整测试证据。 | 增加并发模型成功→capability persistence 与 revoke/rotate 竞争测试，确保旧请求不能复活或覆盖已撤销/换代 grant；验证 audit write/rollback failure 和 DO serialization。 | OPEN |
+| PA-07 | Provider #721 的 `/api/code/complete` 已加 ProviderAccount 身份/账户门禁，但其 Workbench 子路径仍是旧实现：`codeWorkbenchBranchCurrent()` 不支持只读拒绝并会自动补链 legacy task；`codeTaskLoad()` 将 KV 读取异常吞成 null；`codeCompleteSuggestion()` 未复用 #399 的 strictRead、readOnly、task_id 显式匹配和统一 `codeWorkbenchPolicyEvaluate`。这是跨 PR 的授权契约回退风险，不等于已证明可利用的越权漏洞。 | #721 `worker.js` (`providerAccountRouteContext`、`codeCompleteSuggestion`、`codeWorkbenchBranchCurrent`、`codeTaskLoad`) 对照 #399 `worker.js` 同名入口 | 静态源码对照：#721 在模型入口先验证用户 ProviderAccount，但 Workbench 任务边界仍旧；#399 的同一补全路径先检查 repo ACL、readOnly branch、显式 task_id、strictRead 和统一策略，再调用模型。#721 exact head `58598d5cd590207d41de4e34b53aa90b779dcd8a` Run `47708735325`：L1 920/941 PASS、21 FAIL，L3/L4 SKIPPED；其中 PACC-G0-045/046/047/048/066 在该次 L1 中 PASS，Workbench auto-debug/task-lineage/Manifest/merge 测试因 worker helper/行为与测试契约不匹配而失败。 | 不得整支合并 #721。以已加固 Workbench 路径为安全基线，移植 Provider-aware `codeLLM` 上下文时保留 `readOnly`、Manifest/checkpoint/task_id、strictRead、统一策略和真实 Worker.fetch 负向测试；另补 KV absent vs configured-read-failure、跨用户/错任务/越权路径与 legacy promotion 拒绝。完成后刷新 Provider 分支并对精确 SHA 重新跑 L1/L2/L3。 | OPEN |
+
+### 14.3 GPA-01/03/04 — Billing & Entitlements
+
+| ID | 已发现的问题 / 影响 | 代码位置 / PR | 已有证据（边界） | 尚需整改与核销标准 | 状态 |
+|---|---|---|---|---|---|
+| BILL-01 | #1095 仅有 provider-neutral contracts + Mock Adapter，未接 Worker route、production persistence 或真实支付 provider。 | #1095 billing/* | SHA 865f665640bdf7c77b9a97d50e2969af989c54ec，Run 47695710226：L1 857/857 PASS、L3 PASS、L4 SKIPPED；Mock only。 | 刷新 main base 后复验；按 GPA 分阶段接 durable store、Worker routes、Paddle subscriptions/webhooks、续费/取消/宽限/过期/退款/对账；真实支付须另行授权。 | PARTIAL |
+| BILL-02 | Payment lifecycle 缺续费、grace/expiry、cancel-at-period-end、partial refund、durable replay/reconciliation 等完整语义。 | #1095 contracts/service/mock | Mock 覆盖签名、owner/order/session/amount/currency、重复事件和部分退款基础切片，不代表真实 provider 行为。 | 对合法/非法状态转移、乱序/重放/冲突、原子幂等与恢复建测试；真实 provider webhook 独立验收。 | OPEN |
+| BILL-03 | Agent 商业化账本、卖家资格、佣金、开发者结算与退款争议尚未实现；不得混入首发 Agent Store 或 BYOA 模型账单。 | P7 future commercial phase；GPA；#1095 之外 | 架构决策已记录；无实现证据。 | 后续独立商业阶段定义 seller/KYC/tax/refund/dispute/payout acceptance；Credits 不得支付 BYOA 模型账单。 | NOT_STARTED |
+
+### 14.4 P0/P4/P5/P6 — Relay、交付授权与健康证据
+
+| ID | 已发现的问题 / 影响 | 代码位置 / PR | 已有证据（边界） | 尚需整改与核销标准 | 状态 |
+|---|---|---|---|---|---|
+| DEL-01 | Relay #424 变更窄，但分支落后/分叉；旧证据不足以证明当前基线串行化与非 FIFO caveat。 | #424 workflow + tests | 此前 compare main→#424 落后 17 commits；未在当前 main 刷新。 | 提取最小 workflow/test delta，验证并发 dispatch、重复评论、取消/重试和非 FIFO 语义；先查明旧事件再考虑触发。 | DEPENDENCY |
+| DEL-02 | owner-only production deployment authorization 的主体身份、精确 SHA、成功 test-project 绑定、allowlist、重放/竞态和“merge 不等于 deploy”尚未全链路证明。 | #361 | 当前仅有 PR crosswalk；本轮未完成代码级审计。 | 用真实 handler/workflow 验证非 owner、错误 SHA、旧 run、重复/并发审批、错误分支及 merge-only 不部署；不执行生产部署。 | NOT_STARTED |
+| DEL-03 | read-only production health workflow 需证明无 secret 写入、部署、模型调用或其他副作用；HTTP 200 不能替代部署/功能验收。 | #363 | 仅有 broad branch/文件重叠识别。 | 提取最小 workflow，审查 action/脚本权限与网络副作用；用 mock/只读测试证明零写入并验证结果来源。 | NOT_STARTED |
+| DEL-04 | #403 UEAP event/audit 与 #399 task authorization 目标不同；事件链不能替代授权门禁，且需证明事件写入失败时的 fail-closed/可靠性。 | #403 | 分支高度分叉；尚未完成精确代码路径审计。 | 审计 actor attribution、事件顺序、持久化失败、脱敏、幂等/重放、取消/恢复；证明 event 不会反向授予 capability。 | OPEN |
+
+### 14.5 分支整合与证据卫生
+
+| ID | 已发现的问题 / 影响 | 涉及 PR / 文档 | 尚需动作与核销标准 | 状态 |
+|---|---|---|---|---|
+| INT-01 | Historical #1270 head/run snapshots once diverged across PR body, register and branch handoff. | #1270 body, branch ref, §13.3, Actions | RESOLVED for the current snapshot: re-read PR #1270 metadata and branch HEAD `622b5f1f64282cded987ecfef8e2720db9723f1d`, confirmed base `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`, compare 56 ahead / 0 behind, verified exact-head Run `47710795107`, and synchronized the PR body. Older SHAs/runs remain explicitly historical; repeat this read-back after every subsequent branch update. | RESOLVED |
+| INT-02 | #1270 §13 是 21 个开放 PR 的初步 crosswalk，不等于 21 个 PR 都完成代码语义/安全审计。 | #1270 §13 | 按本清单分族逐个完成代码审查；历史文档 PR 只做事实去重。 | OPEN |
+| INT-03 | 分支祖先关系/文件重叠不代表可安全整体合并；#399/#721/#978/#1095 均存在大范围 divergence。 | #399/#721/#978/#1095 等 | 基于当前 main 做最小代码切片提取与依赖顺序验证；记录排除的旧文件/重复实现。 | OPEN |
+| INT-04 | handoff 含部分历史状态和阶段目标快照，可能与当前权威 P0–P7/Global Product Architecture 有过时表述。 | handoff、PROJECT-MEMORY、ACCEPTANCE | 仅更新当前快照并保留历史来源；架构决策回链唯一权威文档；验收分母保持独立。 | OPEN |
+
+### 14.6 下一轮固定核对顺序
+
+1. **锁定证据基线：** 读取 main SHA、#1270 branch/PR 最新 head、#399/#679/#721/#951/#952/#953/#978/#1095 当前 head/compare；核对 Actions run 实际 head_sha。旧 SHA/run 只作为 dated evidence。
+2. **Workbench 第 3 项优先：** 以 #399 已有的 Manifest/checkpoint/strictRead/统一策略实现作为候选安全基线，但不整体合并其 926-ahead/2-behind 分叉分支。当前真实 Worker.fetch task-policy 负向覆盖只有 branch-current 与 verify 两条；先补其余实际入口/adapter/bypass 路由，再提取最小可移植代码切片。
+3. **Provider 接入不得回退 Workbench：** #721 当前 432-ahead/2-behind 分支包含有效 Provider G0 实现，但其 `/api/code/complete` 仍使用旧 Workbench task resolver（PA-07），并且当前精确 L1 Run `47708735325` 为 920/941 PASS、21 FAIL，L3/L4 SKIPPED。不得整支合并。先建立基于当前 main + 已确认 Workbench 安全基线的集成分支，再逐段移植 Provider 身份、AuthGrant、Model Gateway、DO lifecycle 和模型路由；每个入口同时保留 task Manifest、readOnly、strictRead、统一策略和真实 Worker.fetch 测试。
+4. **Vault 与 Local Runtime 先决决策：** #951 与 #953 是竞争实现，不是叠加层。先确定 single-OS-user vault 或 multi-principal local service trust model；#953 的 open/O_NOFOLLOW/fstat race 防护与 #951 的 owner/provider/grant 记录隔离/per-record lock 各有优势和残余缺口。完成 symlink-swap、跨 principal、并发/崩溃锁恢复与 plaintext zeroization 测试后只选一套；#952 的注入式 orchestration stub 必须接入所选真实 Vault/Grant/Transport 后才有整合价值。
+5. **SIWC/bridge 后置：** #978 基于 #953 且包含 OAuth、CLI、signed pairing、Worker bridge、workflow 多主题改动；其旧 SHA L1–L4 证据不代表当前 head。只有 Provider G0 与 Vault trust model 稳定后，才按 OAuth callback/state/PKCE、token audience/expiry/revoke、origin/egress 和 task binding 分片审计。
+6. **独立控制面：** 刷新 #1095、#424 基线；分别审计 #361、#363、#403，不把 Billing、UEAP 或健康检查混成 Workbench 授权验收。
+7. **更新证据：** 每项只记录精确 SHA、测试范围、run ID、PASS/SKIPPED/NOT RUN；局部测试修正标为 PARTIAL；完整核销回写原有专项账本与 ACCEPTANCE.md。
+8. **合并门禁：** 代码切片审计、依赖刷新、精确头测试和集成顺序整理完毕后，才提交包含 PR、SHA、文件切片、测试证据与排除项的合并清单；本节不授权合并或生产部署。
+
+**本节状态声明：** 这是已发现问题的交接索引，不代表已完成整改。Workbench 第 3 项、Provider Account/Local Runtime、Billing live integration、Relay/deployment authorization、UEAP event/audit 均未整体核销。
+
+## 15. End-to-end objective → implementation → evidence → feedback traceability contract
+
+This section closes the planning/engineering traceability gap. It is a governance and indexing contract, not a new roadmap, P-stage, acceptance denominator or claim that the mapped capabilities are implemented. P0–P7 remains the only global priority sequence; the eight capability modules remain the only internal module taxonomy; existing AG, GPA, UCK, UEAP, Workbench and Audit Core denominators remain independent.
+
+### 15.1 Required traceability chain
+
+Every material product objective or architecture exit criterion must be traceable through this sequence:
+
+1. **Product objective:** user outcome and explicit non-goals, owned by GLOBAL-PRODUCT-ARCHITECTURE.md.
+2. **Architecture capability:** one or more P0–P7 stages and eight-module owners, with the normative contract and security boundary.
+3. **Verified starting point:** current-main code entrypoints, reusable merged work, relevant tests, exact SHA, and existing PR/branch material. Distinguish reusable, implemented-not-integrated, and unverified gap.
+4. **Engineering work item:** one stable work-item ID, one owning branch/PR/workstream, bounded changed paths, explicit dependencies, and a named completion/stop condition. Do not create a second work item for an already-owned gap.
+5. **Verification contract:** observable positive, negative, unauthorized, bypass, failure, concurrency/replay, recovery and side-effect assertions as applicable; state which layers are required and which are not applicable.
+6. **Delivery evidence:** exact full commit SHA, changed paths, test inventory, workflow/run/job, outcome, environment and evidence limitations. A run must actually target the stated SHA and scope.
+7. **Acceptance disposition:** update the original specialist acceptance ledger and this crosswalk without changing its denominator; keep partial work partial and skipped/blocked/not-run distinct.
+8. **Feedback:** post-merge/runtime/incident findings either close the mapped gap with evidence or create a new linked gap/decision; update roadmap dependencies only when the architecture decision itself changes.
+
+### 15.2 Minimum fields for each tracked work item
+
+| Field | Required content |
+|---|---|
+| work_item_id | Stable unique ID from the owning gap/acceptance ledger; no duplicate IDs across conversations or branches |
+| objective | User outcome and measurable acceptance result |
+| architecture_map | P-stage(s), module(s), and relevant GPA/AG/UEAP/Workbench/UCK/Audit mapping |
+| source_baseline | Current main SHA plus exact source paths/entrypoints and reusable implementation evidence |
+| owner | One active PR/branch/workstream; linked dependencies and conflict families |
+| scope | Allowed changed paths, explicit non-goals, authorization and external-side-effect boundaries |
+| verification | Required assertions and L1/L2/L3/L4 applicability; no blanket green status |
+| evidence | Full tested SHA, run/job IDs, logs/results, cleanup and post-merge evidence where applicable |
+| disposition | VERIFIED_REUSABLE, IMPLEMENTED_NOT_INTEGRATED, GAP_NOT_VERIFIED, or a precisely scoped accepted state |
+| residual_risk | Unverified routes, environments, providers, devices, policy bypasses or operational conditions |
+| feedback_action | Close, continue, split only for an independent boundary, or return to product/architecture decision |
+
+### 15.3 State and closure rules
+
+- DECIDED and PLANNED describe intent only. IMPLEMENTED requires code. UNIT_TESTED and INTEGRATION_TESTED require matching test evidence. REAL_RUN_VERIFIED requires the relevant real runtime/provider/environment evidence. MERGED, DEPLOYED and PRODUCTION_HEALTHY require their own independent GitHub/deployment/health evidence.
+- PARTIAL is never a closure state. One successful test, L1/L3 alone, a Mock, a documentation change, an open/mergeable PR, or an older SHA cannot close a broader security or architecture item.
+- Required negative tests must cover identity/owner, tenant/project, task, resource/ref/path, stale/missing Manifest, revoked grant, forged client fields, direct-route and adapter bypass, persistence failure, and pre-side-effect ordering where relevant.
+- NOT_REQUIRED must include an impact-based reason. SKIPPED, NOT_RUN, ENVIRONMENT_BLOCKED, EXTERNAL_DEPENDENCY_BLOCKED and AUTHORIZATION_BLOCKED remain separate outcomes.
+- An item closes only when its own acceptance contract is satisfied, the full-SHA evidence is current, the owning specialist ledger is updated, and residual risks are either resolved or explicitly accepted by the authorized owner.
+
+### 15.4 Planning and delivery feedback loop
+
+GLOBAL-PRODUCT-ARCHITECTURE decision → AI-TEAM-ROADMAP priority/exit criterion → this register architecture/code crosswalk → one engineering work item and owning branch → targeted verification and exact evidence → original acceptance ledger → merge/deploy/health evidence when authorized → runtime/incident feedback → refreshed gap and dependency map.
+
+A newly discovered implementation fact may update the crosswalk without changing product direction. A change to user outcome, product boundary, commercial rule, provider permission or phase priority must first be recorded in the document that owns that decision; downstream architecture, tasks and tests then follow it. No downstream PR body, historical snapshot or acceptance note may silently redefine a product decision.
+
+### 15.5 Current governance status
+
+- The document authority map and P0–P7 roadmap are defined; this does not mean every objective has complete code-level traceability or acceptance.
+- §13 remains a dated PR/dependency snapshot and must be refreshed before integration decisions.
+- §14 remains the active issue/evidence register for the existing Workbench/Provider execution line; do not duplicate it under §15.
+- Each P0–P7 exit criterion must be checked against this contract during execution. Unmapped criteria remain GAP_NOT_VERIFIED until assigned and evidenced.
+
+
+## 16. Historical merged-PR audit — current-main baseline and first inventory (2026-12-07)
+
+**Disposition: PARTIAL INVENTORY / NOT A CODE ACCEPTANCE.** This section records the first bounded audit pass over the 100 most recently returned merged-PR records and the exact current-main source fingerprints. It is not a claim that the entire repository history, every historical PR, or every frontend/backend path has been semantically reviewed.
+
+### 16.1 Current main source fingerprints
+
+- Main baseline at this audit: `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`.
+- `worker.js` blob: `98930ccf9d18c474d8570cf85fc7a44e64e7aa47` (1,058,983 characters).
+- `frontend/index.html` blob: `9c122d8361397ecd62f264a3bd851c37e506e1c5` (646,835 characters).
+- `frontend/studio.js` blob: `34d526f8e0c9f9d771eacb333ba650ec800e3cae`.
+- `frontend/functions/_middleware.js` blob: `f76a4bd4223542cf5038bb8b5713a112c860be91`.
+- Static source fingerprint on this exact main: `worker.js` contains the legacy `codeLLM()`, `runWorkChat()`, `codeTaskLoad()`, `fsToolPolicyCheck()` and `AGENT_TOOL_CAPABILITIES` paths, but no `ProviderAccount`, `AuthGrant`, `providerAccountRouteContext` or `strictRead` identifiers. The inspected frontend entry has no Provider-account API/UI identifiers and retains the Code Mode `/api/code/complete` surface.
+- This is evidence that the current main runtime has not yet integrated the ProviderAccount/AuthGrant architecture present in unmerged Provider work. It is not evidence that every frontend/backend file is obsolete; each contract and entrypoint must be checked against its owning PR and current callers.
+
+### 16.2 Merged-PR change families identified from the recent history window
+
+- **Architecture/product documentation:** #667 and #1080 are documentation/governance changes (with #667 also adjusting the test-project workflow fixture); neither implements ProviderAccount runtime integration.
+- **Agent identity/context/tool boundaries:** #389 changes `frontend/index.html`, `worker.js` and identity/context tests; #387 changes `worker.js` and Feishu memory-isolation tests; #385 changes `worker.js`, AgentOS/Dify/Feishu policy tests and the Workbench UI test.
+- **Agent context and Workbench task contracts:** #377 changes `worker.js`, Cron workflow/docs and context/memory tests; #376 changes `worker.js`, Workbench acceptance/runtime tests and structured-output contracts; #367 changes `worker.js`, `frontend/index.html` and Manifest/task-lifecycle tests; #348 changes `worker.js` and Manifest/project-overview tests.
+- **Workbench authorization, task checkpoints and runtime:** #340, #259, #239 and #255 modify `worker.js` and associated permission/checkpoint/rollback tests. These are high-priority source families for a current-main route-by-route audit, not proof that all later Workbench routes are covered.
+- **Frontend/mobile and project context:** #333, #307, #297, #293, #283, #224, #219 and #215 include frontend entry changes and/or Workbench UI tests. Their final behavior must be evaluated on the current combined `frontend/index.html` + `frontend/studio.js` + Worker API contract, not by treating each merged PR as an isolated final UI.
+- **Cross-cutting workflow/test infrastructure:** #431/#435, #418–#422, #350, #333 and #290 modify workflow definitions, test planning, cache/freeze behavior or preview readiness. Do not equate their historical green runs with current exact-head validation.
+
+### 16.3 Confirmed scope gaps and audit rules
+
+1. The #667/#1080 merges updated architecture documents; they did not update the current Worker/Frontend runtime to the new ProviderAccount/AuthGrant model. The gap is an integration backlog, not a reason to rewrite unrelated UI or discard reusable merged code.
+2. Current main still exposes legacy Code Mode and single-Agent entrypoints. The Provider/Local Runtime stack (#679/#721/#951/#952/#953/#978) remains a separate unmerged dependency family and must be reconciled against the current Workbench authorization/task contract before integration; no whole branch is accepted by ancestry or green subset tests.
+3. For each merged code PR family, inspect the merge commit and surviving current-main implementation, enumerate all callers and API/UI contracts, compare later overrides/reverts, then add real Worker/API tests for positive, negative, cross-owner, cross-project, stale-task, missing-binding, failure and bypass paths. UI changes additionally require current mobile Chromium/WebKit coverage where applicable.
+4. Historical PR runs are provenance only. Current acceptance requires exact current-main or exact candidate SHA evidence. Skipped L2/L4, mocked helpers, stale branch runs and docs-only validation cannot close runtime acceptance.
+5. The initial 100-PR window is not the complete history. Continue with paginated merged-PR inventory and targeted source-family review; do not mark this audit complete until the full relevant merged history and surviving source paths are reconciled.
+
+**Current result:** architecture-document consolidation is being validated separately in PR #1270. The historical merged-code audit remains **OPEN / PARTIAL**. No production deployment or main merge is authorized by this record.
+
+
+### 16.4 Cross-branch source verification — Workbench task reads × Provider integration
+
+The first code-level comparison confirms that the historical merge audit must reconcile *surviving implementation contracts*, not simply replay merged PRs:
+
+- **Current main:** `worker.js` `codeTaskLoad(env, user, repo, taskIdValue)` performs `env.KV.get(...).catch(() => null)`. A KV read exception is collapsed into the same `null` result as a missing record. Current-main task authorization callers therefore cannot distinguish “no task” from “task store unavailable” at this helper boundary.
+- **Workbench #399 candidate:** PR head `61126b7b530fa89fbb06bf0a30311878198fb1c4` resolves to Worker blob `3ddecf26fe2bc59da457c5fffc7da309641b9e8c`. Its helper adds an explicit `{ strictRead: true }` mode and 16 strict callsites covering authorization-critical routes/helpers, including task detail, branch/task binding and auto-debug repair. One remaining non-strict call is in a post-GitHub-mutation checkpoint/history snapshot helper; it must retain explicit recoverable evidence-gap semantics and must not be mistaken for an authorization read. The full Worker.fetch route × principal × task/resource × failure/bypass matrix remains OPEN.
+- **Provider #721 candidate:** PR head `58598d5cd590207d41de4e34b53aa90b779dcd8a` resolves to Worker blob `92383a81c4763b47e1b847c91622f8343cd5217c`. It contains `providerAccountRouteContext`, but its `codeTaskLoad` still collapses KV exceptions with `.catch(() => null)` and does not include #399's `strictRead` contract.
+- **Dependency conflict:** compared with current main `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`, #399 is 926 ahead / 2 behind (46 changed files); #721 is 432 ahead / 2 behind (48 changed files). Their shared Worker changes are not safely composable by merging either branch wholesale. The integration must preserve ProviderAccount-aware model context while porting the newer Workbench strict task-read, repo ACL, Manifest binding and unified policy behavior.
+- **Acceptance implication:** this is a confirmed current-main gap and a concrete cross-branch incompatibility, not a completed remediation. The next code slice must add/verify real KV failure injection through Worker.fetch for every authorization-critical caller, prove that read failure returns an explicit unavailable/deny result before GitHub or other side effects, and separately test the post-mutation evidence-snapshot path. Provider identity, revocation and model-success writeback tests remain separate requirements.
+
+This finding is attached to the existing Workbench item-3 and Provider G0 acceptance scopes; it creates no new acceptance denominator and does not authorize merging #399 or #721.
+
+
+### 16.5 Frontend/backend version drift confirmed at the Provider × Tool Policy boundary
+
+- **Current main frontend:** `frontend/index.html` blob `9c122d8361397ecd62f264a3bd851c37e506e1c5` has no ProviderAccount/Provider-connection UI identifiers in the inspected source. The Provider #721 candidate frontend blob `595f706ae21a48cddf536c5f5e05d28754c0f5f2` contains `renderProviderAccountSettings()`, account creation/verification, and owner-bound service-binding calls; its `provider-account-settings-ui.test.cjs` defines PACC-UI-001..004. Thus the user-facing account-connection capability is not integrated into current main.
+- **Current main Worker:** blob `98930ccf9d18c474d8570cf85fc7a44e64e7aa47` has no Provider-account route context or ProviderAccount model identifiers. Provider #721 Worker candidate blob `92383a81c4763b47e1b847c91622f8343cd5217c` contains `providerAccountRouteContext`; its candidate branch adds provider-account security and settings tests. This is a candidate implementation, not a main capability or completed acceptance.
+- **Tool schema drift:** current-main `fsToolPolicyCheck(tool, args)` verifies registered object identity, object-shaped arguments and declared top-level keys, but does not implement the typed executable schema gate present in #399's Worker. The #399 branch adds shared policy evaluation and TOOL-SCHEMA-001..005 tests for required fields, wrong types, conditional/resource selectors and fail-closed behavior when a registered tool lacks a schema. Current main therefore remains behind this candidate contract.
+- **Provider ingress limitation:** the #721 settings UI tests explicitly describe the current connection as user-owned official API-key-first; Google account OAuth is limited to Gemini Code Assist CLI, while Vertex AI user ADC is not integrated and remains in Local Runtime. Therefore the #721 candidate does not prove a generic official-account OAuth path for every Provider. Preserve the dual-ingress architecture, but only expose each Provider's formally supported OAuth/CLI/API-key mode after its own authorization and terms verification.\n- **Policy contract difference:** #721 contains a shared `fsToolPolicyDecision()` path and task context fields, but its `fsToolPolicyCheck(tool, args)` remains the legacy declared-top-level-key parser. #399 upgrades this boundary to executable typed schema validation (`fsToolArgsValidate`) and shared resource/task policy; integration must preserve the typed-schema and resource-selection gates, not just copy the Provider routes.\n- **Integration rule:** do not replace the entire frontend or Worker with either candidate branch. Preserve existing mobile Workbench, chat, Feishu, project and delivery behavior; extract Provider account UI/API slices from #721 and typed tool/task policy slices from #399, then reconcile their shared API, identity, task, resource and audit contracts. The Provider branch must inherit the newer task-read and tool-policy guarantees before it is eligible for integration.
+- **Acceptance boundary:** these findings establish concrete current-main integration gaps. They do not prove #721's Provider account lifecycle is fully accepted, do not close Workbench item 3, and do not establish end-to-end OAuth for every provider. Provider-specific official OAuth/CLI/API-key support must be evaluated against the provider capability/terms matrix, not inferred from a generic account form.

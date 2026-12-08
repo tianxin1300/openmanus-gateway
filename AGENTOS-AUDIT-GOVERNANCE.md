@@ -378,7 +378,7 @@ P0 验收：能从一个任务 ID 还原用户目标、执行者、授权范围�
 
 1. **Audit Event Core（事实记录层）**：提供统一版本化事件 Schema、持久化、证据引用、查询、脱敏和完整性控制。回答“实际发生了什么”，不决定下一步由谁执行。
 2. **Agent Execution Protocol（共同执行契约）**：规定 Agent 如何接收任务、继承身份与关联 ID、提交计划、声明能力需求、交接上下文、回报结果、取消/恢复和结束任务。回答“所有 Agent 必须按什么节奏协作”。
-3. **Team Orchestrator（控制与调度层）**：负责任务拆分、Agent/模型/工具选择、依赖与并发、交接路由、预算/截止时间、审批等待、冲突裁决、重试/恢复和停止条件。真正控制“下一步谁做什么”。不能把审计日志或 Prompt 当作 Orchestrator。
+3. **Total Agent orchestration（统一控制与调度层）**：负责任务拆分、Agent/模型/工具选择、依赖与并发、交接路由、预算/截止时间、审批等待、冲突裁决、重试/恢复和停止条件。真正控制“下一步谁做什么”。不能把审计日志或 Prompt 当作调度系统本身。
 
 三层共享同一任务与事件身份。不得由各 Agent 自建互不兼容的 task 状态、审计表或第二套任务存储。
 
@@ -421,7 +421,7 @@ UEAP 不另造事件系统；所有动作写入第 3 节 Audit Event Schema，�
 ### 15.5 入口接入点与渐进覆盖
 
 - **AgentOS 入口适配器**：Web Chat、Feishu、Code Mode/Code Assist、OpenAI-compatible API、Dify、Scheduled Tasks、Issue/Cron 将请求规范化为 Task Envelope；保留各入口协议，不强迫共用一个 HTTP endpoint。
-- **Team Orchestrator**：消费已授权任务与计划，负责分配、并发、交接、等待、取消、恢复和停止。
+- **Total Agent orchestration**：消费已授权任务与计划，负责分配、并发、交接、等待、取消、恢复和停止。
 - **Workbench**：把项目/仓库/ref/Manifest/allowed_paths、临时分支、Diff、checkpoint、测试、Preview、PR、merge/deploy 作为可追踪任务步骤。
 - **Model & Runtime Gateway / Tool Hub**：每次模型、Runtime、MCP/API/Connector 调用继承任务与授权上下文，返回结构化结果与证据。
 - **Knowledge & Observability**：记忆读写、知识引用、成本/质量观测关联同一任务；不得将未经验证的 Agent 推断写成事实记忆。
@@ -437,7 +437,7 @@ UEAP 不另造事件系统；所有动作写入第 3 节 Audit Event Schema，�
 实施顺序：
 - P0：协议与 Schema 版本；Task Envelope；Actor/授权上下文；task/correlation/parent/run ID 贯穿；服务端状态机；审批绑定；拒绝/失败/取消事件；高影响动作先审计后执行、fail-closed；覆盖率与反绕过测试。
 - P1：Workbench 代码 Agent 端到端试点，关联模型/工具、分支、Diff、测试、Preview、PR、审批、merge SHA；独立 Reviewer 验证。
-- P2：逐个接入其他 AgentOS 入口、Team Orchestrator、Tool Hub、Model/Runtime 与记忆入口；提供统一查询、覆盖率和恢复能力。
+- P2：逐个接入其他 AgentOS 入口、Total Agent orchestration、Tool Hub、Model/Runtime 与记忆入口；提供统一查询、覆盖率和恢复能力。
 - P3：跨实现 Agent 协议互操作、质量评分、异常检测与审计完整性增强。
 
 每阶段分别记录规划、实现、测试、真实运行、合并和部署；任何未接入入口均明确标记。UEAP 不改变 Workbench 十项硬约束、Workbench 14 项或 AgentOS UCK 的既有验收分母。

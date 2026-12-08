@@ -306,7 +306,7 @@ UEAP 统一任务信封、Actor、task/correlation/parent/run ID、授权上下�
 
 本节覆盖本文早期“聚合体就是多项目开发工作台”的单一定位表述。此前第 1～9 节关于项目隔离、Workbench、GitHub、测试、Preview 和交付的内容继续有效，但应重新理解为 **AI Team 的重要执行场景与工程工作台能力**，不是聚合体产品边界的全部。
 
-**聚合体的主产品是：用户把自己拥有或获授权使用的不同品牌 AI 平台账户连接进来，聚合体负责让这些 AI 在统一任务、权限和审计体系下组成团队，完成规划、分工、执行、交接、互审、纠错、验证和交付。** 用户提供 AI 账户/可用额度，聚合体提供账户管理、AgentOS 认知内核、Team Orchestrator、工具与项目工作区、治理和交付能力。不能把多模型 API 轮换等同于用户账户接入，也不能把多次模型调用等同于多 Agent 团队协作。
+**聚合体的主产品是：用户把自己拥有或获授权使用的不同品牌 AI 平台账户连接进来，聚合体负责让这些 AI 在统一任务、权限和审计体系下组成团队，完成规划、分工、执行、交接、互审、纠错、验证和交付。** 用户提供 AI 账户/可用额度，聚合体提供账户管理、AgentOS 认知内核、Total Agent orchestration、工具与项目工作区、治理和交付能力。不能把多模型 API 轮换等同于用户账户接入，也不能把多次模型调用等同于多 Agent 团队协作。
 
 ### 用户账户与 AI 资源对象
 - Provider：AI 品牌/服务提供方。
@@ -323,7 +323,7 @@ UEAP 统一任务信封、Actor、task/correlation/parent/run ID、授权上下�
 逐 Provider 核实正式支持的 OAuth/授权 API、官方 API Key、官方 CLI/订阅认证和本地 Runtime；分别记录权限 scope、条款、费用、额度、过期/刷新/撤销与错误语义。网页订阅不自动等于 API 权限。禁止抓取或复用浏览器 Cookie、网页会话令牌、密码，禁止绕过供应商登录、订阅或访问控制。AI Provider 凭据必须由强制加密的 Credential Store 保存；缺少加密密钥、密文损坏或密钥版本未知时 fail-closed，绝不明文降级。现有 Feishu OAuth 属于外部协作平台授权，不能当作 AI Provider OAuth；其可选加密并允许明文 fallback 的 fsUSeal() 也不得复用为 AI 凭据存储。
 
 ### 多品牌团队与 Workbench 的关系
-Team Orchestrator 根据任务角色、模型能力、用户授权、额度预算和策略选择不同 ProviderAccount 上的 AI；Planner → Executor → Reviewer 之间传递结构化 handoff，记录账户、模型、角色、上下文范围、决策、成本、结果和证据。上下文只传递任务所需且经项目/资源权限裁剪的内容，不自动转发私有会话历史或秘密。
+Total Agent orchestration 根据任务角色、模型能力、用户授权、额度预算和策略选择不同 ProviderAccount 上的 AI；Planner → Executor → Reviewer 之间传递结构化 handoff，记录账户、模型、角色、上下文范围、决策、成本、结果和证据。上下文只传递任务所需且经项目/资源权限裁剪的内容，不自动转发私有会话历史或秘密。
 
 Workbench 是 AI Team 可调用的项目执行环境：承接仓库准入、项目/任务隔离、代码修改、工具执行、测试、Preview、PR 和交付。其他 Agent 工作场景也可接入同一 Orchestrator/AgentOS，不应把 AI Team 限制成代码 Agent。
 

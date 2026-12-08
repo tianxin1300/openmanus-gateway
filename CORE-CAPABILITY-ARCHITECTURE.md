@@ -64,24 +64,16 @@ Authority: GLOBAL-PRODUCT-ARCHITECTURE.md owns user-confirmed product decisions 
 
 ## 4. 模块协作关系
 
-用户目标与验收标准 → Team Orchestrator 规划与分工 → AgentOS 提供认知能力 → Model/Runtime Gateway 提供执行端 → Tool Hub 提供受控工具 → Workflow Engine 管理任务生命周期 → Workbench 承载代码/项目类真实工作 → 独立验证与交付。
+用户目标与验收标准 → Total Agent orchestration 规划与分工 → 各 Agent 的 AgentOS 认知内核提供能力 → Model/Runtime Gateway 提供执行端 → Tool Hub 提供受控工具 → Workflow Engine 管理任务生命周期 → Workbench 承载代码/项目类真实工作 → 独立验证与交付。
 
 Trust & Governance 与 Knowledge & Observability 横切所有环节。任何模块都不得绕过权限策略、审计、停止条件和独立验收。
 
-## 5. 推进顺序与里程碑
+## 5. Priority and sequencing authority
 
-| 优先级 | 阶段 | 目标 | 验收重点 |
-|---|---|---|---|
-| P0 | 既有底座收尾 | AgentOS、Gateway/Router、Worker Runtime、Workbench 14 项和既有承诺 | 历史验收、SHA、Actions、Preview、真实运行逐项核实 |
-| P1 | Total Agent orchestration | 任务拆解、角色分工、依赖、交接、互审、停止与交付 | 两个不同模型/Agent/Runtime 的真实端到端协作 |
-| P2 | Model & Runtime Gateway | 合法连接、能力发现、统一调用、路由与故障处理 | 官方授权矩阵、真实调用、限流/超时/撤权测试 |
-| P3 | Tool Hub | 目录、工具生命周期和受控调用 | H0 现状盘点后逐步实现 H1-H3 |
-| P4 | Workflow Engine | 可恢复、可取消、可审计的任务自动化 | 检查点、幂等、失败恢复、停止条件 |
-| P5 | Trust & Governance | 全链路安全与审批治理 | 越权负向测试、凭据安全、审批、审计与撤权 |
-| P6 | Knowledge & Observability | 团队记忆、轨迹、质量、成本和交付追踪 | 来源/权限隔离、纠错、成本与质量证据 |
-| P7 | Agent Developer Ecosystem / Agent Store | 第一方与第三方共用 Manifest/Capability 契约、互操作、SDK/authoring、隔离验证、来源证明/签名、Registry/discovery、发布与初始非商业开发者分发；商业卖家入驻、抽成/分账与创作者提现后置并单独验收 | 至少两个独立 Agent 实现互操作；供应链、签名、授权运行、生命周期和撤销门禁通过；首发不含付费市场或分账 |
+This document defines the eight capability modules and their interfaces; it does not define or duplicate the global delivery phases. The **only** P0–P7 sequence, phase scope, dependencies and exit criteria are owned by `AI-TEAM-ROADMAP.md`. This section intentionally contains no second phase table so the two documents cannot drift.
 
-安全治理不是等到 P5 才开始；默认拒绝、最小权限、密钥保护、审计、停止条件和反重复执行从 P0 起就是每项功能的强制门槛。Tool Hub 的 H0 是当前可立即执行的盘点任务，不代表 P3 已实现。
+The roadmap maps each P-stage to the relevant modules. Trust & Governance requirements are cross-cutting and mandatory from P0; they do not wait until P5. Tool Hub H0 inventory is a discovery task recorded in the architecture gap register, not evidence that P3 is implemented or accepted.
+
 
 ## 6. 连接合规边界
 
@@ -93,12 +85,14 @@ Trust & Governance 与 Knowledge & Observability 横切所有环节。任何模�
 
 执行顺序固定为：历史验收记录 → main 已有实现 → 相关 PR/分支差异 → 真实缺口 → 最小实现 → 测试 → 独立预览/真实运行 → 合并 → main 验证 → 更新权威文档。通过的工作及时合并，不堆积重复 PR；生产部署需明确授权。
 
-## 8. 当前状态与下一步
+## 8. Historical H0 status and next-step snapshot (2026-12-03; superseded by the current P0–P7 roadmap and architecture gap register)
 
-截至 2026-12-03，本文件是目标架构，不表示八大模块全部存在。当前优先执行 P0 既有承诺收尾，并并行开展 P1/P3 的只读能力盘点。第一份盘点产物应逐模块列出 main/PR/分支中的现有代码、测试和真实运行证据，标注已有/部分具备/缺失/不可安全复用，禁止先开发再查重。
+截至 2026-12-03，本段仅记录当时的目标架构与初步盘点安排，不代表当前阶段优先级或八大模块已经实现。当前唯一建设顺序以 AI-TEAM-ROADMAP.md 为准；当前架构—代码差距与整改顺序以 ARCHITECTURE-VERIFIED-GAP-REGISTER.md 为准。保留本段作为历史决策与盘点证据，不得据此恢复旧的 P0/P1/P3 临时优先级。
 
 
 ## 9. H0 仓库现状初盘（main 代码检索，2026-12-03）
+
+> **Historical snapshot (2026-12-03; not a live repository inventory or current next-step list).** Preserve this section as historical discovery evidence only. Current branch/PR/code mapping and unresolved work are maintained in `ARCHITECTURE-VERIFIED-GAP-REGISTER.md` §§13–14; current phase priority and exit criteria are maintained only in `AI-TEAM-ROADMAP.md`. Do not restart the old H0 checklist without refreshing main, relevant PR heads and exact-SHA evidence.
 
 > 这是基于 main 代码与测试文件的初步证据盘点，不等于完整代码审计或真实运行验收；后续仍需逐个入口核对实现、权限边界、分支差异和实际运行。
 
@@ -178,7 +172,7 @@ Trust & Governance 与 Knowledge & Observability 横切所有环节。任何模�
 
 ## 14. P1 首个实现切片：双模型只读团队协作
 
-H0 main 源码初查没有发现 Team Orchestrator、团队任务状态或结构化 Agent handoff。当前 `runWorkChat()` 是单 Agent 工具循环，`codeLLM()` 是 provider/model fallback，`fsLLMMsgs()` 是多供应商并发尝试并返回首个有效回复。它们可以复用，但不可被误记为团队编排。
+H0 main 源码初查没有发现 Total Agent orchestration system、团队任务状态或结构化 Agent handoff。当前 `runWorkChat()` 是单 Agent 工具循环，`codeLLM()` 是 provider/model fallback，`fsLLMMsgs()` 是多供应商并发尝试并返回首个有效回复。它们可以复用，但不可被误记为团队编排。
 
 P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 - Planner 结构化输出任务目标、依赖、步骤与验收标准。
@@ -223,7 +217,7 @@ P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 | Trust & Governance | 服务端授权、风险分级、精确审批绑定、拒绝策略、先审计后执行与 fail-closed |
 | Knowledge & Observability | 关联记忆/知识引用、证据查询、质量/成本指标、覆盖率和审计完整性 |
 
-**三层边界：** Audit Event Core 记录不可抵赖的执行事实；UEAP 定义 Agent 共同执行契约；Team Orchestrator 决定谁在何时执行什么。任何一层都不能冒充另外两层。仅增加审计日志不会自动让分支 Agent 统一节奏；只有入口适配、服务端状态机与 Orchestrator 控制接入后，才可逐步认定统一执行。
+**三层边界：** Audit Event Core 记录不可抵赖的执行事实；UEAP 定义 Agent 共同执行契约；Total Agent 决定谁在何时执行什么。任何一层都不能冒充另外两层。仅增加审计日志不会自动让分支 Agent 统一节奏；只有入口适配、服务端状态机与 Orchestrator 控制接入后，才可逐步认定统一执行。
 
 统一关联字段至少包括 project_id、task_id、parent_task_id、correlation_id、agent_run_id、稳定 Actor、authorization_context、审批引用和 evidence_refs。子任务继承 correlation_id；单次 request_id 不能替代端到端关联 ID。各模块保留专用 API，但不得另造不兼容的任务身份和状态机。
 

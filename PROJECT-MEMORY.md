@@ -9,6 +9,7 @@
 - Total Agent is local-first by default; BYOA official account authorization and user API keys are parallel modes. AgentOS is a single-Agent cognitive kernel, not the team orchestrator.
 - First- and third-party Scenario Agents use the same versioned Manifest/Capability schemas and validation/runtime contract. Manifests request capabilities; server-side identity, account/key ownership, task/project/resource scope, policy, approval and revocation checks authorize each invocation. No implicit first-party privilege.
 - Payment direction: GLOBAL-PRODUCT-ARCHITECTURE.md §4 is the sole authority. Phase 1: Paddle card subscriptions in USD only; no Credits, top-ups, Alipay, or automatic recharge. Phase 2: Coinbase Payments USDT/USDC one-time top-ups targeted 2–3 weeks after launch, subject to provider account, network, jurisdiction, payment verification, and end-to-end acceptance; OpenRouter-style Credits targeted 2–3 months after listing ($10 = 1,000 Credits) for Pro/plugins/templates; Paddle Alipay one-time top-ups launch with Credits subject to approval and CNY/location rules. Same stable user ID links both phases. WeChat Pay later. No saved methods or automatic recharge. Credits never pay BYOA model-provider usage.
+- Future P7 commercial direction: paid Scenario Agents create a separate Agent-commerce ledger (buyer fee, publisher share, platform commission, refunds, settlement/payout); BYOA model usage remains provider-billed to the user's own account and is tracked separately. A unified invoice is presentation only. GLOBAL-PRODUCT-ARCHITECTURE.md §10 owns the decision; §4 Credits remain limited to Pro/plugins/templates and never pay BYOA model usage. No paid Agent Store or payout implementation is claimed.
 
 This summary is a navigation/continuity aid. It does not override the linked normative sources and does not claim implementation or acceptance.
 
@@ -60,7 +61,7 @@ This summary is a navigation/continuity aid. It does not override the linked nor
 
 ## 项目与协作约定
 - 仓库：tianxin1300/openmanus-gateway（项目名：聚合体）。
-- 主线目标：按已约定的 14 项阶段目标推进 AI 驱动的多项目开发、管理、验证与交付工作台。
+- Workbench-specific scope: the historical 14-item Workbench acceptance track is an independent product-scenario ledger, not the global product roadmap. The only global build-priority sequence is P0–P7 in `AI-TEAM-ROADMAP.md`; preserve the Workbench denominator and evidence without treating it as a competing project phase plan.
 - 每个新任务/分支先读本文件和相关验收文档；先扫仓库现有实现，再决定是否补充，避免重复造轮子。
 - 所有 PR/分支（包括 Draft、关闭、冻结项）都是功能素材，必须参与全局查重和差异审计。PR 状态不等于功能价值：main 已有的去重，main 缺失且依赖完整的独有功能提取整合并验证；不得整包覆盖未经核验的历史。
 - 不部署生产，除非用户明确授权。合并 main 不等于授权生产部署。
@@ -520,7 +521,7 @@ The official Standard API Quick Start documents `https://api.z.ai/api/paas/v4/ch
 
 ### PR #667 architecture branch verification (2026-12-06)
 
-Docs HEAD `5394f7ae1b5bc0668676d1159b769a1149593612`, Run [47578222061](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47578222061): L1 831/831 PASS, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED, installation freeze SUCCESS. L3 cleaned disposable refs and left main SHA unchanged. This validates the docs branch's test scope and GitHub lifecycle, not real Provider credentials/model calls. PR #667 remains Draft.
+Docs HEAD `5394f7ae1b5bc0668676d1159b769a1149593612`, Run [47578222061](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47578222061): L1 831/831 PASS, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED, installation freeze SUCCESS. L3 cleaned disposable refs and left main SHA unchanged. This validates the docs branch's test scope and GitHub lifecycle, not real Provider credentials/model calls. Historical snapshot (2026-12-06): PR #667 remained Draft at that time; it was merged on 2026-12-07 (see post-merge status below).
 
 
 ### Z.ai AgentOS terms correction — 2026-12-06
@@ -561,7 +562,7 @@ The PR #721 official capability matrix now records a terms review of four additi
 - **PR #721 implementation evidence:** code/test SHA `527f3682712a6aec4831d00e4cc9eccc334b87e1`; [Actions Run 47579368661](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47579368661) overall SUCCESS. L1 915/915 PASS; L2 NOT REQUIRED; L3 PASS (GitHub lifecycle and Workbench merge transaction E2E, disposable refs cleaned, CAS conflict rejected, main unchanged); L4 SKIPPED; installation freeze SUCCESS. This supersedes the older PR #721 code/test SHA `2766aa5...` evidence.
 - **PR #667 documentation evidence:** SHA `bb31f0e0a9d74ce081a853ef8849e6eb96eb4695`; [Actions Run 47579259257](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47579259257) overall SUCCESS. L1 831/831 PASS; L2 NOT REQUIRED; L3 PASS; L4 SKIPPED; installation freeze SUCCESS.
 - Subsequent changes on PR #667 are documentation-only across architecture, product vision, AI Team roadmap, acceptance, memory and handoff files. No Worker/frontend/test implementation changed. The latest docs-only head has not received a separate Actions run.
-- Neither PR was merged to main or deployed to production. These runs do not establish real Provider account acceptance or overall G0 completion.
+- Historical snapshot (2026-12-06): neither PR had yet been merged to main or deployed to production. This statement is superseded by the 2026-12-07 merge record; no production deployment occurred. These runs do not establish real Provider account acceptance or overall G0 completion.
 
 
 ### Z.ai additional third-party-system restriction — 2026-12-06
@@ -599,4 +600,39 @@ GitHub Marketplace (GitHub Apps/Actions) is separate from 聚合体 Agent Store 
 
 Repository contents and build scripts are untrusted. Never execute imported code in a user's runtime or expose ambient/provider secrets to build jobs. A Manifest requests capabilities; it never grants them. P0/P5 re-check identity, user-owned provider grants/API-key grants, task/project/resource scope and approval at install/run. P6 preserves source-to-artifact-to-run provenance. P7 must retain local SDK/CLI and other authorized Git-provider paths.
 
-Detailed lifecycle and acceptance criteria are maintained only in ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12.8–§12.12 on PR #667. This is architecture mapping only; no importer, isolated builder, signer, Registry, Agent Store, GitHub App, Marketplace listing or creator payout is claimed implemented or accepted. No P8 or new acceptance denominator.
+Detailed lifecycle and acceptance criteria are maintained only in the main-authoritative ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12.8–§12.12. This is architecture mapping only; no importer, isolated builder, signer, Registry, Agent Store, GitHub App, Marketplace listing or creator payout is claimed implemented or accepted. No P8 or new acceptance denominator.
+
+
+## 2026-12-07 — PR #667 / #1080 post-merge status (documentation only)
+
+- PR #667 was merged first at `7a5dd2de6595e4ddc02c2bda6e85cb6b4a1e148a`; PR #1080 was merged second at `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`.
+- The verified `main` HEAD at this check was `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`.
+- Exact-head pre-merge workflow runs #47690148513 (#667) and #47690920200 (#1080) succeeded. No post-merge push workflow run, check-run or status context was returned for the merge SHA; post-merge CI is therefore NOT VERIFIED, not PASS.
+- This records documentation integration only. It does not close Provider-account/G0, Agent Store, P0–P7, or any independent acceptance denominator. No production deployment or payment activation occurred.
+
+
+## 2026-12-07 — Open PR integration map refreshed
+
+The current open-PR inventory contains 21 PRs. The unique architecture crosswalk and integration dispositions are maintained in ARCHITECTURE-VERIFIED-GAP-REGISTER.md §13 (PR #1270 Draft; not merged). Do not use PR numbers or GitHub mergeable flags as the merge order. The register records current branch ancestry divergence and separates:
+- Workbench task authorization (#399), legacy Manifest/UI extraction (#355), and UEAP event/audit work (#403);
+- Provider account/gateway (#679/#721), competing local vaults (#953/#951), owner-bound local runtime (#952), and SIWC/bridge integration (#978);
+- Billing contracts/mock adapter (#1095), independent of P7 paid Agent Store commerce;
+- Relay serialization (#424), owner-only production deploy gate (#361), and read-only health check (#363);
+- documentation/history-only source PRs (#455/#407/#430/#428/#296/#328/#324).
+
+No PR merge, branch deletion, production dispatch, Build/Preview/deploy, live payment or funds movement is authorized by this inventory.
+
+
+Exact-head evidence for PR #1270 at the 2026-12-07 traceability update: head `6bda24550a8f17c10317b165f155a3455e159afa`; `test-project` Run [47710524458](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47710524458) completed SUCCESS. L1 831/831 PASS; L2 NOT_REQUIRED for this documentation/static-review delta; L3 GitHub lifecycle and Workbench merge/CAS E2E PASS; L4 SKIPPED; installation-freeze status PASS with no installation. This validates only the documentation integration and recorded static source-review scope. It does not accept Provider Account, Local Runtime, Workbench tool-policy, Billing or P0–P7 as complete; PR #1270 remains Draft/unmerged and no production deployment occurred.
+
+
+## 2026-12-07 — unified historical-merge audit: current verified state
+
+- Current main baseline remains `bc3f95c6b26414c346198db3d6d456dd0be0c8e6`. PR #667 and #1080 were documentation/governance integrations, not Worker/Frontend runtime upgrades.
+- The initial audit enumerated the latest 100 merged-PR records and inspected the changed-file families most relevant to current architecture. This is a **PARTIAL** history audit, not a complete review of every merged PR or every surviving code path.
+- Current main still lacks ProviderAccount API/route context and Provider settings UI. The unmerged Provider #721 candidate has the UI and `providerAccountRouteContext`, but retains legacy task-read and top-level prose-based tool argument checks; its provider ingress is API-key-first, with Google OAuth limited to Gemini Code Assist CLI in the inspected UI contract.
+- Workbench #399 candidate contains strict task reads at 16 authorization-critical callsites and typed tool schema/resource policy. A further actual Worker.fetch test TSP-071 exposed and fixed `codeWorkbenchWithLock()` flattening a downstream task-store 503 into 409. Current PR #399 head is `5a5d841a9badf041bd0b01235a50484e68b39595`; source/test blobs at `6c1667ec3c7ff0e3aeedfdb5bea67eeea3c4fd07` are unchanged in the final head; Run [47724609582](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47724609582) L1 1041/1041 PASS, L2 NOT_REQUIRED, L3/L4 SKIPPED. Workbench hard-constraint item 3 remains OPEN.
+- The L3 workflow-dispatch diagnostic for #399 was blocked by GitHub API 403 `Resource not accessible by integration` before disposable ref creation; it is not L3 PASS and not a Worker code assertion failure. Temporary workflow eligibility was restored exactly. No Cloudflare resources or main refs were changed.
+- Current PR #1270 is the existing architecture/documentation consolidation branch, head `2a8fad79f8e3c669a6ec9e24fa3c8c670405ff30`; Run [47723185205](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47723185205) L1 831/831 PASS, L2 NOT_REQUIRED, L3 PASS, L4 SKIPPED. It remains Draft/unmerged.
+- Integration rule: do not merge #399 or #721 wholesale. Extract the Provider account/UI/API slices and reconcile them with the newer Workbench strict task-read, typed schema, Manifest/resource scope and audit contract. Continue auditing surviving current-main callers and frontend/backend API contracts by evidence, not by PR ancestry.
+- No main merge, production deployment, Cloudflare resource mutation, secret change, live payment or funds movement occurred.
