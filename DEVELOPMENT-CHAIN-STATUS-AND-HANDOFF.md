@@ -14,7 +14,7 @@
 可直接继续：
 - 读取仓库、分析需求、查历史验收与现有 PR/分支；
 - 在独立临时分支编码、提交、推送、创建/更新 Draft PR；
-- 运行不依赖新增工具安装的 Node tests、依赖无关测试和 Build；
+- 运行不依赖新增工具安装的 Node tests / 契约测试；Build 已禁用，不得擅自触发。
 - 使用本地 mock / simulator / 可替换适配层推进功能与契约测试；
 - 对已有失败读取真实 Actions Job/Logs，最小修复并在同一隔离分支复验。
 
@@ -30,7 +30,7 @@
 ## 2. 当前可复核基线
 
 ### main
-- main SHA：`998283bf28118d6bb8a95ea8d85b3e54d7331ea7`（本次文档更新的起点）。
+- main SHA：`535adbd603840fd16425c6c2e1ae45b8d7311d08`（当前 main HEAD，已与 main ref 比对确认）。
 - 仓库默认分支为 `main`。
 - 日常开发不需要等待 PR #403 合并，也不需要为普通 Node tests / Build 打开全局安装冻结。
 
@@ -48,12 +48,14 @@
 
 全局安装冻结是对**安装新工具、依赖和真实外部执行环境**的保护，不是停止整个软件开发。
 
+**独立约束：BUILD_DISABLED = ACTIVE（用户明确决定）。** 这与全局依赖安装冻结不是同一开关：即使某项 Node tests 不需要安装依赖，也不得顺带触发 `npm run build`，或启动会执行 Build 的 Actions / Preview / 部署工作流。只有用户明确改变决定后才可恢复。
+
 | 工作类型 | 冻结期间状态 | 正确做法 |
 |---|---|---|
 | 代码阅读、架构分析、文档更新 | 可继续 | 直接执行 |
 | 临时分支编码、commit、PR | 可继续 | 隔离分支，先查历史和文件所有权 |
 | 已有依赖可运行的 Node tests | 可继续 | 使用仓库现有环境 |
-| 依赖无关 Build / verify | 可继续 | 记录准确 SHA 和 Run |
+| Build（本地或 Actions） | 用户已禁用 | 不运行 `npm run build`，不触发包含 Build 的 workflow；等待用户明确变更决定 |
 | 需要新安装工具的测试 | 受限 | 先判断是否可用现有 runner、mock 或本地工具；不要擅自解除冻结 |
 | Browser / GitHub API E2E | 当前受冻结条件控制 | 记录 skipped，不得冒充通过；继续可运行的本地契约覆盖 |
 | Pages branch Preview | 当前受冻结条件控制 | 不把“代码可构建”写成 Preview 已部署 |
@@ -62,8 +64,8 @@
 | Cron Issue Agent | 真实外部副作用受门禁保护 | 不为普通开发擅自启动定时处理 |
 
 ### 关键 workflow 入口
-- `.github/workflows/test-project.yml`：`fast-validation` 可执行 Node tests / Build；Browser + GitHub API E2E 的 `test` job 受 `GLOBAL_INSTALLATION_FREEZE == 'false'` 条件控制。冻结状态报告 job 不是 fast-validation 的前置阻断。
-- `.github/workflows/verify-project.yml`：dependency-free tests / Build 路径；仍需 runner 已提供所需 Node 版本。
+- `.github/workflows/test-project.yml`：`fast-validation` 同时执行 Node tests 与 `npm run build`，因此在 Build 禁用期间不得触发该 workflow；Browser + GitHub API E2E 另受 `GLOBAL_INSTALLATION_FREEZE == 'false'` 控制。
+- `.github/workflows/verify-project.yml`：包含 dependency-free tests 与 Build；Build 禁用期间不得触发该 workflow。
 - `.github/workflows/deploy-branch-preview.yml`：Preview 部署受全局冻结条件保护。
 - `.github/workflows/workbench-local-runtime-e2e.yml`：必须同时满足全局冻结关闭和 `AUTOMATION_BUILD_ENABLED=true`，并手动 dispatch。
 - `.github/workflows/code-auto-debug-cloudflare-e2e.yml` / `.github/workflows/workbench-cloudflare-e2e.yml`：真实 Cloudflare 资源路径受保护；不能用 mock 测试结果替代。
@@ -87,7 +89,7 @@
 3. **核对已有工作**：查 open PR、Draft PR、分支、commit、Actions 和历史验收；检查文件所有权及重叠修改，避免重复实现或覆盖新文档。
 4. **定义本轮边界**：写清目标、非目标、允许修改文件、冻结文件、外部副作用和验收类型。
 5. **只补真实缺口**：已有实现和有效证据不重复造轮子；旧记录与新证据冲突时，以当前 main / 精确 SHA / 新鲜 Actions 为准，并保留历史记录。
-6. **先做可运行验证**：运行适用 Node tests / Build；能用本地模拟继续的，不因远程资源门禁停工。
+6. **先做可运行验证**：可运行不依赖安装的 Node tests / 契约测试；Build 已禁用，不得触发本地或远程 Build。能用本地模拟继续的，不因远程资源门禁停工。
 7. **真实 E2E 分层**：明确区分 unit/contract/mock、Browser E2E、Pages Preview、真实 Worker Runtime、真实 Cloudflare DO/KV、生产健康检查。每一层单独记录 PASS / FAIL / SKIPPED / BLOCKED / NOT RUN。
 8. **失败先查日志**：读取失败 Job 的完整日志和步骤，不得重复派发旧 Run、盲目重试或凭猜测连续修改 workflow。
 9. **通过及时交付**：目标验收完成后按仓库规则更新 PR；满足合并条件就及时合并，不无故堆积。未满足门槛则保留 Draft 并明确唯一剩余阻塞。
@@ -119,7 +121,7 @@
 
 ## 8. 交接结论
 
-截至本次核对，正确的工作方式是：**继续正常项目开发；在不打开高风险全局门禁的前提下，把本地实现、契约测试、Node tests 和 Build 推进到可合并状态；将 Browser / Preview / Runtime / 真实 Cloudflare 资源 / Cron 作为独立验证层，按授权与资源条件处理。**
+截至本次核对，正确的工作方式是：**继续正常项目开发；在不打开高风险全局门禁的前提下，把本地实现、契约测试和 Node tests 推进到可合并状态；Build 由用户明确禁用，不得擅自触发；Browser / Preview / Runtime / 真实 Cloudflare 资源 / Cron 作为独立验证层，按授权与资源条件处理。**
 
 新对话必须先读本文件并核对当前 main 与 PR 状态。若实际 workflow、SHA 或 Actions 证据已变化，以最新仓库事实更新本文件，不得照搬旧状态。
 
