@@ -33,6 +33,12 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
     fullNodeFallback(reason || "missing-or-empty-diff");
   } else {
     for (const file of [...changed].sort()) {
+      if (file === "tests/billing-service.test.cjs") {
+        add(l1, ["billing-contracts"]);
+        l2.add(file);
+        continue;
+      }
+
       if (file.startsWith("tests/")) {
         if (file.endsWith(".test.cjs") && tests.includes(file)) l1.add(file);
         const base = file.split("/").pop();
@@ -48,6 +54,12 @@ export function buildTestPlan({ changed, allTests, fallbackReason = "" }) {
         } else if (!group && !tests.includes(file)) {
           fullNodeFallback("unmapped-test-change");
         }
+        continue;
+      }
+
+      if (file === "BILLING-IMPLEMENTATION.md" || file.startsWith("billing/")) {
+        add(l1, ["billing-contracts"]);
+        add(l2, ["billing-service"]);
         continue;
       }
 
