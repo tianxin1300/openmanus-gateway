@@ -10646,6 +10646,8 @@ async function handle(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
     if (request.method === "OPTIONS") return new Response("", { headers: CORS });
+    const agentRegistryResponse = await agentRegistryRoute(request, env, url);
+    if (agentRegistryResponse) return agentRegistryResponse;
     if (path === "/api/feishu/bind/start" && request.method === "POST") return await feishuBindStart(request, env, url);
     if (path === "/api/feishu/bind" && request.method === "GET") return await feishuBindStatus(request, env, url);
     if (path === "/api/feishu/bind" && request.method === "DELETE") return await feishuBindRemove(request, env, url);
