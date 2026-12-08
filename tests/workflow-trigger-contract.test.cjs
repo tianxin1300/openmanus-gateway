@@ -46,3 +46,21 @@ test('relay skips only overlapping test-project dispatches for the same source c
   assert.match(relay, /SKIP_DUPLICATE_ACTIVE_DISPATCH/);
   assert.match(relay, /Completed runs remain retryable/);
 });
+
+
+test('dispatch relay serializes requests for the same relay thread or manual target', () => {
+  const relay = fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
+  assert.match(relay, /^concurrency:\\s*$/m);
+  assert.match(relay, /group: controlled-workflow-dispatch-relay-\\$\\{\\{/);
+  assert.match(relay, /cancel-in-progress: false/);
+  assert.match(relay, /github\\.event\\.issue\\.number \\|\\| format\\(/);
+});
+
+test('installation preparation is a single exact Relay exception with explicit one-run approval', () => {
+  const relay = fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
+  assert.match(relay, /explicit_installation_prepare = lower == "installation-environment-prepare\\.yml"/);
+  assert.match(relay, /not explicit_installation_prepare/);
+  assert.match(relay, /required = \\{"request_id", "ref", "authorize_installation"\\}/);
+  assert.match(relay, /set\\(inputs\\) != required or ref != "main" or inputs\\.get\\("ref"\\) != "main" or inputs\\.get\\("authorize_installation"\\) != "yes"/);
+  assert.match(relay, /preview-env-\\[a-z0-9-\\]\\{8,80\\}/);
+});
