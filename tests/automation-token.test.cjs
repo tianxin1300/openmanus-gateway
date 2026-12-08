@@ -46,8 +46,9 @@ test('个人中心提供独立 Cron 令牌生成、复制、撤销，不保存�
   assert.doesNotMatch(frontend, /localStorage\.setItem\([^\n]*automation/i);
 });
 
-test('PR 60 Pages preview may target only its dedicated preview Worker', () => {
+test('Pages branch previews require an explicit non-production Worker Preview gateway', () => {
   assert.ok(frontend.includes('location.hostname.endsWith(".pages.dev")'));
-  assert.match(frontend, /openmanus-gateway-pr60-preview/);
-  assert.ok(frontend.includes('workers\\.dev'));
+  assert.match(frontend, /candidate\.hostname\.endsWith\("\.workers\.dev"\)/);
+  assert.match(frontend, /return pagesPreview \? "" : production/);
+  assert.doesNotMatch(frontend, /openmanus-gateway-pr60-preview/);
 });
