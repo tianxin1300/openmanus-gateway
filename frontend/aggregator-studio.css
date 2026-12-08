@@ -61,17 +61,3 @@
  #wb-chat .wb-studio-panel-head span{display:none}
  #wb-bar #wb-file{display:none}
 }
-
-
-/* Single composer surface: flatten the field wrapper and keep only the outer frame. */
-#box .composer-field{display:contents!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;padding:0!important;margin:0!important}
-#box .composer-meta{display:none!important}
-#box #loc-toggle,#box #mic{display:none!important}
-#box #inp{flex:1 1 auto!important;min-width:0!important;width:100%!important;min-height:42px!important;height:42px!important;max-height:160px!important;padding:10px 4px!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;outline:0!important}
-@media(max-width:900px){
-  #wb-chat #box{display:flex!important;align-items:center!important;gap:8px!important;padding:5px 8px!important;border:1px solid #dfe5df!important;border-radius:16px!important;background:#fff!important;box-shadow:0 2px 8px rgba(30,55,35,.06)!important}
-  #wb-chat #box:focus-within{border-color:#9bbda0!important;box-shadow:0 0 0 2px rgba(75,135,83,.10)!important}
-  #wb-chat #box #clip{flex:0 0 36px!important;width:36px!important;height:36px!important;border:0!important;border-radius:50%!important;background:transparent!important;box-shadow:none!important}
-  #wb-chat #box #inp{height:38px!important;min-height:38px!important;padding:8px 2px!important;font-size:16px!important}
-  #wb-chat #box #send{flex:0 0 36px!important;width:36px!important;min-width:36px!important;height:36px!important;border-radius:50%!important;padding:0!important}
-}
