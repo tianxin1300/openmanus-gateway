@@ -93,3 +93,13 @@ test('AGREG-REG-006: persistence failure fails closed instead of reporting a sav
   assert.equal(result.status, 503);
   assert.equal(result.body.ok, false);
 });
+
+test('AGREG-REG-007: KV read and delete failures fail closed', async () => {
+  const route = loadRegistry(), env = makeEnv('alice');
+  env.KV.list = async () => { throw new Error('KV list unavailable'); };
+  assert.equal((await route(request('GET'), env, url)).status, 503);
+  env.KV.list = async () => ({ keys: [] });
+  env.KV.get = async () => { throw new Error('KV read unavailable'); };
+  assert.equal((await route(request('POST', { id: 'read-fails', name: 'Read Fails', runtime: 'mcp', capabilities: ['search'] }), env, url)).status, 503);
+  assert.equal((await route(request('DELETE', { id: 'delete-fails' }), env, url)).status, 503);
+});
