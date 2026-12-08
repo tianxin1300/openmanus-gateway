@@ -4,6 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
+const { spawnSync } = require('node:child_process');
 
 // Guard the trigger map: duplicate YAML keys can leave an Actions run with zero jobs.
 test('test-project validates on PR/manual entry and does not rerun on main merge push', () => {
@@ -63,4 +65,66 @@ test('installation preparation is a single exact Relay exception with explicit o
   assert.match(relay, /required = \{"request_id", "ref", "authorize_installation"\}/);
   assert.match(relay, /set\(inputs\) != required or ref != "main" or inputs\.get\("ref"\) != "main" or inputs\.get\("authorize_installation"\) != "yes"/);
   assert.match(relay, /preview-env-\[a-z0-9-\]\{8,80\}/);
+});
+
+
+function runRelayRequestValidation({ workflow, ref, inputs }) {
+  const relay = fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
+  const step = relay.match(/- name: Parse and validate dispatch request[\s\S]*?run: \|\n([\s\S]*?)\n      - name: Dispatch through GitHub API/);
+  assert.ok(step, 'Relay validation step must be extractable');
+  const python = step[1].match(/python3 - <<'PY'\n([\s\S]*?)\n          PY/);
+  assert.ok(python, 'Relay Python validator must be extractable');
+  const script = python[1].split('\n').map(line => line.replace(/^          /, '')).join('\n');
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-policy-'));
+  const output = path.join(directory, 'github-output.txt');
+  try {
+    const result = spawnSync('python3', ['-c', script], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        EVENT_NAME: 'workflow_dispatch',
+        CURRENT_REPOSITORY: 'tianxin1300/openmanus-gateway',
+        MANUAL_WORKFLOW: workflow,
+        MANUAL_REF: ref,
+        MANUAL_INPUTS: JSON.stringify(inputs),
+        GITHUB_OUTPUT: output
+      }
+    });
+    return { ...result, output: fs.existsSync(output) ? fs.readFileSync(output, 'utf8') : '' };
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+test('Relay accepts only the exact, main-bound, explicitly approved installation preparation request', () => {
+  const accepted = runRelayRequestValidation({
+    workflow: 'installation-environment-prepare.yml',
+    ref: 'main',
+    inputs: {
+      request_id: 'preview-env-20261208-0145',
+      ref: 'main',
+      authorize_installation: 'yes'
+    }
+  });
+  assert.equal(accepted.status, 0, accepted.stderr);
+  assert.match(accepted.output, /request_b64=/);
+});
+
+test('Relay rejects installation preparation without explicit approval or with widened scope', () => {
+  const cases = [
+    { ref: 'main', inputs: { request_id: 'preview-env-20261208-0145', ref: 'main' } },
+    { ref: 'main', inputs: { request_id: 'preview-env-20261208-0145', ref: 'main', authorize_installation: 'no' } },
+    { ref: 'feature/other', inputs: { request_id: 'preview-env-20261208-0145', ref: 'feature/other', authorize_installation: 'yes' } },
+    { ref: 'main', inputs: { request_id: 'preview-env-20261208-0145', ref: 'main', authorize_installation: 'yes', extra: 'true' } },
+    { ref: 'main', inputs: { request_id: 'not-preview-env', ref: 'main', authorize_installation: 'yes' } }
+  ];
+  for (const request of cases) {
+    const rejected = runRelayRequestValidation({
+      workflow: 'installation-environment-prepare.yml',
+      ref: request.ref,
+      inputs: request.inputs
+    });
+    assert.notEqual(rejected.status, 0, 'invalid installation preparation request must be denied');
+    assert.equal(rejected.output, '', 'denied request must not produce a dispatch payload');
+  }
 });
