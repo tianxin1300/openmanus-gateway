@@ -266,3 +266,11 @@ The controlled Relay correctly detected that PR #1080's exact SHA already had an
 - 本地服务默认绑定 `127.0.0.1`。核心实现来自 `preview/validated-local-runtime-20261208`，未覆盖 main 的 Worker、前端或 GitHub Actions。
 - 最新迁移提交：`fb42f213b958982b7174a87ea46b3cbba40b6324`（包含此前连续提交）。
 - 当前证据仅为 GitHub main 文件写入及回读成功；本地 Node 测试、build、HTTP 冒烟及完整回归均未执行。下一步应在可用本地 Node >=22 环境运行 `npm test`、`npm run build`，修复真实失败后再记录验收；不得用 Actions 代跑。
+
+## 2026-12-09 execution handoff — security slice integrated locally
+
+The current integration branch contains the auditable Workbench security slice from `audit/workbench-item3-isolated-20261208`: repository ACL, default-deny task/Manifest and resource-scope checks, controlled provider egress, redirect/private-host rejection, and regression coverage. Main's Agent Registry, local Node runtime, frontend Workbench, and existing tests were preserved during conflict resolution.
+
+Local verification on the integration tree is 1058/1058 Node tests passed with no failures or skips; lint and build passed. Local runtime health and unauthenticated registry denial were checked over HTTP. The Workbench Manifest reverse-authorization/third-item acceptance remains a separately tracked gate and is not closed by local tests alone.
+
+All GitHub Actions workflow files are disabled for this repository. Cloudflare deployment remains pending because the sandbox has no Wrangler authentication or injected Cloudflare token/account variables. The repository's Actions Secret values are not exportable into this session.

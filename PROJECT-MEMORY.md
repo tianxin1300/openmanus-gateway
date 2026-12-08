@@ -609,3 +609,11 @@ Detailed lifecycle and acceptance criteria are maintained only in ARCHITECTURE-V
 - 迁移提交：`30f22a358a2a051f6ef2dbbc2f43c33ecded1248`、`98354181a21d77231fbed5651e03d4ef28973b8a`、`cfcbeb7c8f00ffc002e6e1f70c671c8cef4a0013`、`179fd0910d9a07813782b66d39c68ed508ea1139`、`3c2373f018352b6bf6bd8349bc52ced4493ceb11`、`fb42f213b958982b7174a87ea46b3cbba40b6324`。
 - 状态：文件已写入 main 并回读核实；本轮未能在本地 Node 沙箱执行 `npm test` / `npm run build`，不得标记为测试通过或验收完成。GitHub Actions 未触发。
 - 未迁移旧分支的整份 `package.json` / `package-lock.json`、前端/Worker 差异及工作流变更；这些需逐项核实，不能随本地运行时一并覆盖。
+
+## 2026-12-09 — Workbench 安全策略与本地 runtime 整合
+
+本轮从 `origin/main` `7ad5e6487943bd6952abea0e6c97846dc878b9fe` 出发，逐分支审查 `audit/workbench-item3-isolated-20261208`、六个指定历史分支的差异，没有整体合并落后分支。已将 audit 分支中可验证的 Worker 仓库 ACL、任务 Manifest/资源范围策略、统一工具策略和受控 egress 代码及测试移植到整合树，同时保留 main 已有 Agent Registry、Node local runtime 和 Workbench UI。
+
+整合树本地证据：`node --test tests/*.test.cjs` 为 1058/1058，通过 0 失败、0 跳过；`npm run lint` 和 `npm run build` 通过；WorkBench policy/egress 定向集为 177/177。Node runtime `/healthz` HTTP 200，前端 `/` HTTP 200，未登录 Agent Registry HTTP 401。记录文件为 `INTEGRATION-VALIDATION-2026-12-09.md`。
+
+本轮将 `.github/workflows/*.yml` 全部改名为 `.disabled`，不依赖 GitHub Actions。Cloudflare 部署尚未完成：当前沙箱没有 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID`，Wrangler 未认证；仓库工作流引用这些 Secret，但 Secret 值不能从 GitHub Actions 反向导出。不得把本地测试或历史 Preview URL 写成当前线上部署证据。
