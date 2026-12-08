@@ -260,3 +260,9 @@ The controlled Relay correctly detected that PR #1080's exact SHA already had an
 - **PR #1080:** exact head `14cc3eabbfcf0f54a1d96273c2b5e337a7ea9aae`; `test-project` Run [47690548424](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47690548424) completed SUCCESS. Installation-freeze check PASS; L1/L2 impact job SUCCESS with L2 skipped as documentation-only / not required; L3 GitHub lifecycle and Workbench merge/CAS E2E PASS; L4 SKIPPED by impact policy.
 - **PR #667:** exact head `68d84654eafa38e8e3bab236fe0e93cbed720bf3`; `test-project` Run [47690148513](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47690148513) completed SUCCESS. Installation-freeze check PASS; L1/L2 impact job SUCCESS with L2 skipped as documentation-only / not required; L3 GitHub lifecycle and Workbench merge/CAS E2E PASS; L4 SKIPPED by impact policy.
 - These are exact-head workflow checks, not full product acceptance, Agent Store implementation acceptance, provider-account acceptance or P0–P7 completion. The two PRs remain Draft and unmerged; no main write or production deployment occurred.
+
+## 2026-12-09 handoff：local Node runtime 已迁入 main，待本地验收
+- main 已新增 `server.js`、`.env.example`、`metadata.json`、`tests/local-runtime.test.cjs`；`package.json` 增加 ESM/Node >=22 与 dev/start/lint/build，`package-lock.json` 版本同步 1.1.0。
+- 本地服务默认绑定 `127.0.0.1`。核心实现来自 `preview/validated-local-runtime-20261208`，未覆盖 main 的 Worker、前端或 GitHub Actions。
+- 最新迁移提交：`fb42f213b958982b7174a87ea46b3cbba40b6324`（包含此前连续提交）。
+- 当前证据仅为 GitHub main 文件写入及回读成功；本地 Node 测试、build、HTTP 冒烟及完整回归均未执行。下一步应在可用本地 Node >=22 环境运行 `npm test`、`npm run build`，修复真实失败后再记录验收；不得用 Actions 代跑。
