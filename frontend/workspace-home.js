@@ -40,6 +40,8 @@ function workspaceHomeHTML() {
     '<article class="workspace-layer"><span class="workspace-layer-index">03</span><div><b>Model & Tool Gateway</b><p>连接获授权的模型、Runtime 与工具，并执行权限门禁</p></div></article>' +
     '<article class="workspace-layer"><span class="workspace-layer-index">04</span><div><b>Workbench & Workflow</b><p>项目执行、自动化、测试验证、审计与可追踪交付</p></div></article>' +
     '</div></section>' +
+    '<section class="workspace-section workspace-agent-registry" id="workspace-agent-registry"><div class="workspace-section-heading"><div><span class="workspace-section-kicker">AGENT REGISTRY</span><h2>登记你的 Agent</h2></div><span>先声明能力，再完成连接验证</span></div>' +
+    '<div class="workspace-registry-layout"><form id="workspace-agent-form" class="workspace-registry-form"><label>Agent 名称<input name="name" maxlength="80" required placeholder="例如：代码审查 Agent"></label><label>唯一 ID<input name="id" maxlength="64" required pattern="[a-z0-9][a-z0-9._-]{1,63}" placeholder="例如：code-reviewer"></label><label>运行协议<select name="runtime"><option value="a2a">A2A</option><option value="mcp">MCP</option><option value="local">本地 Runtime</option></select></label><label>能力声明<input name="capabilities" required placeholder="代码审查, 测试分析, 文档生成"></label><label class="workspace-registry-description">说明（可选）<input name="description" maxlength="240" placeholder="Agent 的职责和适用任务"></label><button class="workspace-primary" type="submit">登记 Agent</button><p class="workspace-registry-note">安全状态：新登记项默认“未验证 / 不可调度”。当前只保存能力声明，不接收远程 URL、API Key 或其他凭据。</p></form><div class="workspace-registry-results"><div class="workspace-registry-results-head"><b>已登记的 Agent</b><button type="button" class="workspace-registry-refresh" id="workspace-agent-refresh">刷新</button></div><div id="workspace-agent-list" aria-live="polite"><p class="workspace-registry-empty">正在读取账号下的 Agent 登记…</p></div></div></div></section>' +
     '<section class="workspace-section workspace-capabilities"><div class="workspace-section-heading"><div><span class="workspace-section-kicker">CONNECTED CAPABILITIES</span><h2>工具与日常能力</h2></div><span>保留现有功能入口</span></div>' +
     '<div class="map-panel map-card"><div class="mc-h"><span class="suggestion-icon">⌖</span><span class="mc-t">地图与位置服务</span></div><div class="mp-t">附近站点、地点搜索与路线规划；结果标明实际数据来源</div><div class="mp-t">快速查询</div><div class="map-chips mc-quick"><button type="button" data-nb="bus" data-r="500">公交站</button><button type="button" data-nb="subway" data-r="1000">地铁站</button><button type="button" data-nb="hospital" data-r="1000">医院</button><button type="button" data-nb="bank" data-r="1000">银行</button></div><div class="map-chips mc-main"><button type="button" data-nb="" data-r="0">全部分类</button><button type="button" data-map="open">查路线</button></div></div>' + homeCardsHTML() + '</section></div>';
 }
@@ -51,4 +53,70 @@ function homeCardsHTML() {
   const panes = HOME_CATS.map(x => '<div class="cat-grid" data-pane="' + x.id + '"' + (x.id === cur ? "" : " hidden") + '>' + x.cards.map(k =>
     '<button class="suggestion" type="button"' + (k.info ? ' data-info="' + k.info + '"' : k.task ? ' data-task="1"' : k.tr ? ' data-tr="1"' : k.fp ? ' data-fp="1"' : k.pick ? ' data-pick="' + esc(k.prompt) + '"' : ' data-prompt="' + esc(k.prompt) + '"') + '><span class="suggestion-icon">' + k.i + '</span><span class="suggestion-title">' + k.t + '</span><span class="suggestion-copy">' + k.c + '</span></button>').join("") + '</div>').join("");
   return '<div class="cat-box"><div class="cat-tabs">' + tabs + '</div>' + panes + '</div>';
+}
+
+
+/* Agent registry UI uses the authenticated same-origin Worker session. */
+async function workspaceLoadAgentRegistry() {
+  const list = document.getElementById("workspace-agent-list");
+  if (!list) return;
+  list.textContent = "正在读取…";
+  try {
+    const response = await fetch("/api/agents/registry", { credentials: "same-origin", headers: { Accept: "application/json" } });
+    const data = await response.json();
+    if (!response.ok || !data.ok) throw new Error(data.msg || "读取失败");
+    list.replaceChildren();
+    if (!data.agents.length) {
+      const empty = document.createElement("p"); empty.className = "workspace-registry-empty";
+      empty.textContent = "还没有登记 Agent。登记后仍需完成协议握手和身份验证，才能进入可调度状态。";
+      list.appendChild(empty); return;
+    }
+    for (const agent of data.agents) {
+      const card = document.createElement("article"); card.className = "workspace-agent-entry";
+      const main = document.createElement("div"); main.className = "workspace-agent-entry-main";
+      const name = document.createElement("b"); name.textContent = agent.name;
+      const meta = document.createElement("span"); meta.textContent = agent.id + " · " + String(agent.runtime || "").toUpperCase();
+      const caps = document.createElement("p"); caps.textContent = (agent.capabilities || []).join(" · ");
+      const state = document.createElement("span"); state.className = "workspace-agent-state"; state.textContent = "未验证 · 不可调度";
+      main.append(name, meta, caps, state);
+      const remove = document.createElement("button"); remove.type = "button"; remove.className = "workspace-agent-remove"; remove.textContent = "移除"; remove.dataset.agentRemove = agent.id;
+      card.append(main, remove); list.appendChild(card);
+    }
+  } catch (error) {
+    list.textContent = "Agent 注册表暂不可用：" + String(error && error.message || error);
+  }
+}
+if (typeof document !== "undefined" && !window.__workspaceAgentRegistryBound) {
+  window.__workspaceAgentRegistryBound = true;
+  document.addEventListener("DOMContentLoaded", workspaceLoadAgentRegistry);
+  document.addEventListener("click", async event => {
+    if (event.target && event.target.id === "workspace-agent-refresh") workspaceLoadAgentRegistry();
+    const remove = event.target && event.target.closest && event.target.closest("[data-agent-remove]");
+    if (remove) {
+      if (!confirm("移除这个 Agent 的登记信息？")) return;
+      const response = await fetch("/api/agents/registry", { method: "DELETE", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: remove.dataset.agentRemove }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.ok) alert(data.msg || "移除失败"); else workspaceLoadAgentRegistry();
+    }
+  });
+  document.addEventListener("submit", async event => {
+    if (!event.target || event.target.id !== "workspace-agent-form") return;
+    event.preventDefault();
+    const form = event.target, values = new FormData(form);
+    const body = {
+      id: String(values.get("id") || "").trim(),
+      name: String(values.get("name") || "").trim(),
+      runtime: String(values.get("runtime") || ""),
+      capabilities: String(values.get("capabilities") || "").split(/[,，、;；]/).map(x => x.trim()).filter(Boolean),
+      description: String(values.get("description") || "").trim()
+    };
+    const submit = form.querySelector('button[type="submit"]'); submit.disabled = true;
+    try {
+      const response = await fetch("/api/agents/registry", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(body) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.ok) throw new Error(data.msg || "登记失败");
+      form.reset(); workspaceLoadAgentRegistry();
+    } catch (error) { alert(String(error && error.message || error)); }
+    finally { submit.disabled = false; }
+  });
 }
