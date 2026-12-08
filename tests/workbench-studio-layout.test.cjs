@@ -1,0 +1,34 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const html = fs.readFileSync(path.join(__dirname, '../frontend/index.html'), 'utf8');
+const css = fs.readFileSync(path.join(__dirname, '../frontend/aggregator-studio.css'), 'utf8');
+const worker = fs.readFileSync(path.join(__dirname, '../worker.js'), 'utf8');
+
+test('Build Studio composes the existing Agent chat, project editor and live preview as three real panes', () => {
+  for (const id of ['wb-chat', 'wb-left', 'wb-right', 'wb-studio-tabs']) {
+    assert.ok(html.includes('id="' + id + '"'), id + ' must exist in the actual workbench DOM');
+  }
+  assert.ok(html.includes('const wbChatNodeIds = ["status", "msgs", "msel-bar", "tobottom", "comp"]'));
+  assert.ok(html.includes('const node = g(id)'));
+  assert.match(html, /function mountWorkbenchChat\(\)/);
+  assert.match(html, /function restoreWorkbenchChat\(\)/);
+  assert.match(html, /mountWorkbenchChat\(\); setWorkbenchPanel\("chat"\)/);
+  assert.match(html, /restoreWorkbenchChat\(\)/);
+  assert.match(html, /aggregator-studio\.css\?v=20261209-buildstudio-1/);
+  assert.match(css, /grid-template-columns:\s*minmax\(270px,\s*30fr\) minmax\(390px,\s*40fr\) minmax\(300px,\s*30fr\)/);
+  assert.match(css, /#wb-main\[data-panel="chat"\] #wb-chat/);
+  assert.match(css, /#wb-studio-tabs button\[aria-pressed="true"\]/);
+  assert.match(css, /@media\s*\(max-width:\s*900px\)/);
+});
+
+test('Build Studio reuses the authenticated chat and existing Workbench Worker contracts', () => {
+  for (const route of ['/api/code/projects', '/api/code/file', '/api/code/tree', '/api/code/branch/save-file', '/api/code/branch/preview']) {
+    assert.ok(html.includes(route), 'frontend must continue using ' + route);
+  }
+  assert.ok(worker.includes('path === "/api/chat"'), 'Worker chat route must remain present');
+  for (const route of ['/api/code/projects', '/api/code/file', '/api/code/tree', '/api/code/branch/save-file', '/api/code/branch/preview']) {
+    assert.ok(worker.includes('path === "' + route + '"'), 'Worker route must remain present: ' + route);
+  }
+});

@@ -63,7 +63,7 @@ async function workspaceLoadAgentRegistry() {
   list.textContent = "正在读取…";
   try {
     if (!GATEWAY) throw new Error("当前 Pages 预览未配置对应 Worker Preview 地址；请通过 ?gateway=https://...workers.dev 指定本分支预览 Worker。");
-    const response = await fetch(GATEWAY + "/api/agents/registry", { headers: { Accept: "application/json" } });
+    const response = await fetch(GATEWAY + "/api/agents/registry", { headers: { Accept: "application/json", ...(authToken ? { Authorization: "Bearer " + authToken } : {}) } });
     const data = await response.json();
     if (!response.ok || !data.ok) throw new Error(data.msg || "读取失败");
     list.replaceChildren();
@@ -96,7 +96,7 @@ if (typeof document !== "undefined" && !window.__workspaceAgentRegistryBound) {
     if (remove) {
       if (!confirm("移除这个 Agent 的登记信息？")) return;
       if (!GATEWAY) throw new Error("当前 Pages 预览未配置对应 Worker Preview 地址；请通过 ?gateway=https://...workers.dev 指定本分支预览 Worker。");
-      const response = await fetch(GATEWAY + "/api/agents/registry", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: remove.dataset.agentRemove }) });
+      const response = await fetch(GATEWAY + "/api/agents/registry", { method: "DELETE", headers: { "Content-Type": "application/json", ...(authToken ? { Authorization: "Bearer " + authToken } : {}) }, body: JSON.stringify({ id: remove.dataset.agentRemove }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.ok) alert(data.msg || "移除失败"); else workspaceLoadAgentRegistry();
     }
@@ -115,7 +115,7 @@ if (typeof document !== "undefined" && !window.__workspaceAgentRegistryBound) {
     const submit = form.querySelector('button[type="submit"]'); submit.disabled = true;
     try {
       if (!GATEWAY) throw new Error("当前 Pages 预览未配置对应 Worker Preview 地址；请通过 ?gateway=https://...workers.dev 指定本分支预览 Worker。");
-      const response = await fetch(GATEWAY + "/api/agents/registry", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(body) });
+      const response = await fetch(GATEWAY + "/api/agents/registry", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", ...(authToken ? { Authorization: "Bearer " + authToken } : {}) }, body: JSON.stringify(body) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.ok) throw new Error(data.msg || "登记失败");
       form.reset(); workspaceLoadAgentRegistry();

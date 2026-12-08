@@ -285,3 +285,12 @@ All GitHub Actions workflow files are disabled for this repository. Cloudflare d
 本轮代码变更只恢复 16 个 `.github/workflows/*.yml.disabled` 的标准 `.yml` 路径。workflow 内容未改，未 dispatch Actions。`npm test` 为 1058 passed / 0 failed / 0 skipped；`npm run build` 通过；本地 Node runtime `/healthz` 返回 HTTP 200；首页标题为 `聚合体 · AI 工作空间`；未登录 Agent Registry 返回 HTTP 401；路径穿越返回 HTTP 404。
 
 Cloudflare/线上部署、线上 HTTP 健康、浏览器/设备矩阵、Workbench 第三项远程 runtime、provider-account 互操作、P0–P7 全量验收和真实多 Agent 外部端到端调度仍未验证。本次不读取或写入 Secret，不触发远程 Actions，不执行生产部署。下一步是提交本轮 workflow 路径修复并推送 main，然后回读远程 main SHA；部署保持未完成，除非存在可用且获授权的部署凭据与运行入口。
+
+
+## 2026-12-09：六分支有效成果实际整合
+- 从本地完整镜像逐文件审计六个历史分支；未覆盖 main 中更完整的 Worker 安全实现。
+- 从 `preview/google-ai-studio-build-workspace-20261208` 整合 Build Studio 三栏工作台、移动端面板切换、样式和 `tests/workbench-studio-layout.test.cjs`。
+- 从 `preview/validated-local-runtime-20261208` 整合 Agent Registry 的 Bearer token 请求头，覆盖读取、创建和删除。
+- Node local runtime、Workbench ACL、Manifest、资源范围和 egress 测试主体已经存在于 main，未重复覆盖。
+- 首次整合测试发现前端样式误插入内嵌预览字符串，导致 4 个既有脚本解析测试失败；已改为仅在文档末尾挂载样式并复测通过。
+- `npm test`：1060/1060 通过，0 失败，0 跳过。`npm run build`、`node --check frontend/workspace-home.js`、`node --check worker.js`、`node --check server.js` 均通过。

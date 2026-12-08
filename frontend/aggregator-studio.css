@@ -1,0 +1,63 @@
+/* 聚合体 Build Studio：复用既有聊天、项目文件、编辑器和预览，不复制业务状态或另造后端。 */
+#wb{background:#f5f7fb!important;color:#202938!important;color-scheme:light!important}
+#wb-bar{min-height:54px;padding:7px 12px!important;gap:7px!important;background:#fff!important;color:#202938!important;border-bottom:1px solid #e4e8ef!important}
+#wb-bar strong{color:#202938!important;font-size:13px!important}
+#wb-bar #wb-state,#wb-bar #wb-file,#wb-bar #wb-branch{color:#667085!important}
+#wb-bar button{min-height:34px;padding:5px 9px!important;border:1px solid #e4e8ef!important;border-radius:8px!important;background:#fff!important;color:#475467!important;box-shadow:none!important}
+#wb-bar button:hover{background:#f3f6fc!important;color:#2457bd!important}
+#wb-bar #wb-save{background:#3569d4!important;color:#fff!important;border-color:#3569d4!important}
+#wb-bar #wb-push,#wb-bar #wb-deploy{background:#fff!important;color:#475467!important}
+#wb-bar #wb-discard{background:#fff!important;color:#a33b43!important}
+#wb-chain{flex:0 0 auto;min-height:0;background:#fff;border-bottom:1px solid #e4e8ef}
+#wb-studio-tabs{display:none}
+#wb-main{display:grid!important;grid-template-columns:minmax(270px,30fr) minmax(390px,40fr) minmax(300px,30fr);flex:1 1 0!important;min-height:0;overflow:hidden;background:#f5f7fb!important}
+#wb-chat{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;background:#f8f9fc;border-right:1px solid #e4e8ef}
+.wb-studio-panel-head{flex:0 0 42px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 13px;background:#fff;border-bottom:1px solid #e4e8ef}
+.wb-studio-panel-head strong{color:#273244;font-size:12px;font-weight:700}
+.wb-studio-panel-head span{color:#98a2b3;font-size:10px;white-space:nowrap}
+#wb-chat #status{align-self:center;width:auto;max-width:calc(100% - 20px);margin:8px 10px 0!important;padding:5px 9px!important;font-size:10px!important}
+#wb-chat #msgs{flex:1 1 0;min-height:0;overflow:auto;padding:12px 10px 16px!important;scroll-behavior:auto}
+#wb-chat #msgs .row{gap:7px;margin-bottom:12px}
+#wb-chat #msgs .row:before{flex-basis:27px;width:27px;height:27px;border-radius:9px}
+#wb-chat #msgs .bub{max-width:calc(100% - 34px);padding:10px 11px;font-size:12px;line-height:1.65}
+#wb-chat #tobottom{right:14px;bottom:116px}
+#wb-chat #comp{flex:0 0 auto;width:100%;padding:9px 10px calc(9px + env(safe-area-inset-bottom))!important;border-top:1px solid #e4e8ef!important;background:#fff!important}
+#wb-chat #composer-inner{max-width:none}
+#wb-chat #box{gap:6px;padding:6px;border-radius:12px;box-shadow:none!important}
+#wb-chat #inp{font-size:13px}
+#wb-chat #vis{gap:7px;font-size:10px}
+#wb-chat #msel-bar{max-height:28vh;overflow:auto}
+#wb-left{display:flex!important;flex-direction:row;width:auto!important;min-width:0;min-height:0;flex:none!important;overflow:hidden;border-right:1px solid #30394a!important;border-bottom:0!important}
+#wb-files{flex:0 0 150px;width:150px}
+#wb-editor{flex:1 1 0;min-width:0}
+#wb-right{display:flex!important;flex:none!important;width:auto!important;max-width:none!important;min-width:0;min-height:0;max-height:none!important;overflow:hidden;border-left:1px solid #e4e8ef!important}
+#wb-right .wb-rhead{background:#fff!important;border-bottom:1px solid #e4e8ef!important}
+#wb-right .wb-tab{color:#667085!important}
+#wb-right .wb-tab.on{background:#edf3ff!important;color:#2457bd!important;box-shadow:none!important}
+#wb-right .wb-pane{min-height:0}
+#wb-term{border-top:1px solid #30394a!important}
+@media(max-width:1100px){
+ #wb-main{grid-template-columns:minmax(250px,29fr) minmax(340px,39fr) minmax(280px,32fr)!important}
+ #wb-files{flex-basis:126px;width:126px}
+ #wb-bar{overflow-x:auto!important;overflow-y:hidden!important}
+}
+@media(max-width:900px){
+ #wb-studio-tabs{display:flex!important;flex:0 0 44px;align-items:center;gap:6px;padding:5px 9px;overflow-x:auto;background:#fff;border-bottom:1px solid #e4e8ef}
+ #wb-studio-tabs button{flex:1 0 auto;min-height:32px;padding:5px 11px;border:1px solid #e4e8ef;border-radius:8px;background:#fff;color:#667085;font-size:11px;font-weight:650;white-space:nowrap}
+ #wb-studio-tabs button[aria-pressed="true"]{border-color:#cbdaf5;background:#edf3ff;color:#2457bd}
+ #wb-main{display:block!important;position:relative;flex:1 1 0!important;min-height:0}
+ #wb-chat,#wb-left,#wb-right{display:none!important;position:absolute;inset:0;width:100%!important;height:100%;min-height:0;max-height:none!important;border:0!important}
+ #wb-main[data-panel="chat"] #wb-chat,#wb-main[data-panel="code"] #wb-left,#wb-main[data-panel="preview"] #wb-right{display:flex!important}
+ #wb-left{flex-direction:row!important}
+ #wb-files{flex:0 0 128px!important;width:128px!important;display:flex!important}
+ #wb-editor{flex:1 1 0!important;width:auto!important;min-width:0!important}
+ #wb-right{flex-direction:column!important}
+ #wb-chat #msgs{padding:12px 11px 16px!important}
+ #wb-chat #comp{padding-bottom:calc(10px + env(safe-area-inset-bottom))!important}
+ #wb-term{flex-basis:min(22vh,150px)!important;min-height:84px!important;max-height:28%!important}
+}
+@media(max-width:390px){
+ #wb-files{flex-basis:108px!important;width:108px!important}
+ #wb-chat .wb-studio-panel-head span{display:none}
+ #wb-bar #wb-file{display:none}
+}
