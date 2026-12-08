@@ -20,6 +20,12 @@ on:
   issue_comment:
     types: [created]
 
+concurrency:
+  # Serialize comment-triggered relays on the dedicated relay PR and manual
+  # dispatches for the same target workflow/ref. Never cancel an active relay.
+  group: controlled-workflow-dispatch-relay-${{ github.event.issue.number || format('{0}-{1}', github.event.inputs.target_workflow || 'manual', github.event.inputs.target_ref || github.ref) }}
+  cancel-in-progress: false
+
 permissions: {}
 
 jobs:
@@ -110,6 +116,8 @@ jobs:
           elif lower in blocked or re.search(r"(?:^|[-_])(prod|production|release|publish|live)(?:[-_.]|$)", lower):
               raise SystemExit("Production/release/live workflows are never dispatchable through this relay")
           explicit_preview = lower in {"deploy-worker-preview.yml", "deploy-branch-preview.yml"}
+          # One exact preparation workflow is allowed only with an explicit one-run install approval.
+          explicit_installation_prepare = lower == "installation-environment-prepare.yml"
           category_patterns = (
               r"^test[-_].*\.ya?ml$",
               r".*[-_]tests?\.ya?ml$",
@@ -121,7 +129,7 @@ jobs:
               r"^preview[-_].*\.ya?ml$",
               r".*[-_]preview\.ya?ml$",
           )
-          if not explicit_preview and lower not in production_deploys and not any(re.fullmatch(p, lower) for p in category_patterns):
+          if not explicit_preview and not explicit_installation_prepare and lower not in production_deploys and not any(re.fullmatch(p, lower) for p in category_patterns):
               raise SystemExit("Workflow filename is outside the test/preview/E2E/verification allowlist")
           if lower == "deploy-worker-preview.yml":
               required = {"action", "repository", "ref", "request_id", "preview_name"}
@@ -145,6 +153,12 @@ jobs:
                   raise SystemExit("Branch Preview requires only ref/request_id and matching ref")
               if "request_id" in inputs and len(str(inputs["request_id"])) > 160:
                   raise SystemExit("Invalid Branch Preview request ID")
+          if lower == "installation-environment-prepare.yml":
+              required = {"request_id", "ref", "authorize_installation"}
+              if set(inputs) != required or ref != "main" or inputs.get("ref") != "main" or inputs.get("authorize_installation") != "yes":
+                  raise SystemExit("Installation preparation requires exact request_id/ref/authorize_installation inputs, main ref, and explicit yes approval")
+              if not re.fullmatch(r"preview-env-[a-z0-9-]{8,80}", str(inputs["request_id"])):
+                  raise SystemExit("Installation preparation request_id must use the preview-env prefix")
           if lower == "verify-project.yml":
               if set(inputs) - {"ref", "request_id"} or inputs.get("ref") != ref:
                   raise SystemExit("verify-project requires only ref/request_id and matching ref")
