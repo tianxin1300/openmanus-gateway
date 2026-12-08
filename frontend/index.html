@@ -822,17 +822,21 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
 <script>
 const GATEWAY = (() => {
   const production = "https://openmanus-gateway.tianxinyuan881.workers.dev";
+  const pagesPreview = location.hostname.endsWith(".pages.dev");
   try {
-    const candidate = new URL(new URLSearchParams(location.search).get("gateway") || "");
+    const raw = new URLSearchParams(location.search).get("gateway") || "";
+    const candidate = new URL(raw);
     const expectedHost = location.hostname.replace(/^3000(?=--|-)/, "8787");
     const localPreview = candidate.protocol === "https:" && candidate.hostname === expectedHost && candidate.pathname === "/" && !candidate.username && !candidate.password;
-    const branchPreview = location.hostname.endsWith(".pages.dev") &&
+    const workerPreview = pagesPreview &&
       candidate.protocol === "https:" &&
-      /^openmanus-gateway-pr60-preview\.[a-z0-9-]+\.workers\.dev$/.test(candidate.hostname) &&
+      candidate.hostname.endsWith(".workers.dev") &&
+      candidate.hostname !== "openmanus-gateway.tianxinyuan881.workers.dev" &&
       candidate.pathname === "/" && !candidate.username && !candidate.password;
-    if (localPreview || branchPreview) return candidate.origin;
+    if (localPreview || workerPreview) return candidate.origin;
   } catch (_) {}
-  return production;
+  // Never silently send a Pages branch preview to the production Worker.
+  return pagesPreview ? "" : production;
 })();
 /* v68：百度地图浏览器端 JS AK（浏览器类 AK，本来就会出现在页面里；服务端 BAIDU_MAP_AK 仍只在 Worker）。前端没有任何腾讯地图 SK。 */
 const BAIDU_MAP_JS_AK = "G9v6x75GVWRzm2R6Db8pey7nihuO3buL";
