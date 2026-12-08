@@ -1,0 +1,195 @@
+/* 聚合体产品工作空间设计系统
+ * Inspired by Google AI Studio's focused prompt workspace and multi-pane build flow.
+ * This stylesheet is intentionally additive: existing feature DOM and event contracts stay intact.
+ */
+:root {
+  color-scheme: light;
+  --agg-ink: #202938;
+  --agg-muted: #667085;
+  --agg-subtle: #98a2b3;
+  --agg-line: #e4e8ef;
+  --agg-panel: #ffffff;
+  --agg-canvas: #f7f8fb;
+  --agg-accent: #3569d4;
+  --agg-accent-strong: #2457bd;
+  --agg-accent-soft: #edf3ff;
+  --agg-radius: 14px;
+  --agg-shadow: 0 8px 28px rgba(27, 39, 61, .055);
+}
+
+html, body { background: var(--agg-canvas) !important; color: var(--agg-ink) !important; }
+body { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif !important; }
+button { font-family: inherit; }
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid #6b95e8 !important; outline-offset: 2px !important;
+}
+
+/* Primary navigation */
+#side {
+  width: 264px !important; padding: 18px 13px 12px !important;
+  background: #fff !important; color: var(--agg-ink) !important;
+  border-right: 1px solid var(--agg-line) !important;
+  box-shadow: 2px 0 14px rgba(24, 39, 75, .025) !important;
+}
+.brand { padding: 3px 8px 20px !important; gap: 10px !important; }
+.brand-mark {
+  width: 36px !important; height: 36px !important; border-radius: 11px !important;
+  background: linear-gradient(145deg, #4f83e4, #285dc5) !important;
+  box-shadow: 0 5px 13px rgba(53, 105, 212, .2) !important; font-size: 15px !important;
+}
+.brand-name { color: #202938 !important; font-size: 15px !important; letter-spacing: -.2px !important; }
+.brand-caption { color: #8993a5 !important; }
+#side .top { padding-bottom: 14px !important; }
+#new, #side #new {
+  min-height: 42px !important; border-radius: 11px !important; text-align: left !important;
+  background: var(--agg-accent) !important; box-shadow: 0 5px 14px rgba(53, 105, 212, .16) !important;
+}
+#new:hover { background: var(--agg-accent-strong) !important; }
+.om-side-heading, .list-label { color: #7d8798 !important; }
+.om-project-item, .item { color: #566174 !important; border-radius: 9px !important; }
+.om-project-item:hover, .om-project-item.on, .item:hover, .item.on {
+  background: #edf3ff !important; border-color: #dce7fb !important; color: #2859b5 !important;
+}
+.item:before { color: #8d9ab0 !important; }
+#model-list button { color: #566174 !important; border-radius: 8px !important; }
+#model-list button.on, #model-list button:hover { background: var(--agg-accent-soft) !important; color: #2859b5 !important; }
+.om-user-settings { border-top-color: var(--agg-line) !important; color: var(--agg-ink) !important; }
+.om-avatar { background: #eaf1ff !important; color: #315fb7 !important; }
+
+/* Workspace top bar and conversation surface */
+#main { background: var(--agg-canvas) !important; }
+#head {
+  min-height: 62px !important; padding: 10px clamp(16px, 3vw, 34px) !important;
+  background: rgba(255,255,255,.94) !important; border-bottom: 1px solid var(--agg-line) !important;
+  backdrop-filter: blur(12px) !important;
+}
+#head h3 { color: #273244 !important; font-size: 14px !important; font-weight: 650 !important; }
+#head .sec, .head-actions .header-action {
+  background: #fff !important; color: #566174 !important; border: 1px solid var(--agg-line) !important;
+  border-radius: 9px !important; box-shadow: none !important;
+}
+#head .sec:hover, .head-actions .header-action:hover { background: #f3f6fc !important; color: #2859b5 !important; border-color: #d5e1f8 !important; }
+#status {
+  margin-top: 12px !important; padding: 6px 11px !important; border-color: var(--agg-line) !important;
+  color: #687386 !important; box-shadow: none !important; background: #fff !important;
+}
+#msgs { padding: 24px clamp(16px, 4vw, 54px) 28px !important; }
+#msgs .row { max-width: 980px !important; }
+.assistant .bub { border-color: #e7eaf0 !important; box-shadow: 0 4px 14px rgba(27,39,61,.035) !important; }
+.user .bub { background: linear-gradient(135deg, #4778dc, #3569d4) !important; }
+#comp { background: linear-gradient(180deg, rgba(247,248,251,0), #f7f8fb 28%) !important; }
+#box.composer-box { border-color: #dce2eb !important; border-radius: 16px !important; box-shadow: 0 8px 28px rgba(27,39,61,.075) !important; }
+#box.composer-box:focus-within { border-color: #8eafea !important; box-shadow: 0 0 0 3px rgba(53,105,212,.09), 0 8px 28px rgba(27,39,61,.075) !important; }
+#send { background: var(--agg-accent) !important; border-radius: 10px !important; }
+#send:hover { background: var(--agg-accent-strong) !important; }
+
+/* AI Studio-inspired home workspace */
+#empty.workspace-home { width: min(100%, 1080px) !important; margin: 0 auto !important; padding: 12px 0 30px !important; }
+.workspace-hero {
+  position: relative; overflow: hidden; padding: clamp(24px, 4vw, 42px) !important;
+  border: 1px solid #e1e8f4 !important; border-radius: 20px !important;
+  background: radial-gradient(ellipse at 92% 8%, rgba(116,157,236,.17), transparent 38%), linear-gradient(135deg, #fff 0%, #fbfcff 62%, #f1f6ff 100%) !important;
+  box-shadow: var(--agg-shadow) !important;
+}
+.workspace-eyebrow { display:flex; align-items:center; gap:8px; color:#5f76a1; font-size:10px; font-weight:750; letter-spacing:1.35px; }
+.workspace-status-dot { width:7px; height:7px; border-radius:50%; background:#4d80df; box-shadow:0 0 0 4px #e6efff; }
+.workspace-title { margin:18px 0 10px !important; color:#1e293b !important; font-size:clamp(28px, 4.2vw, 43px) !important; line-height:1.17 !important; letter-spacing:-1.35px !important; font-weight:760 !important; }
+.workspace-title span { color:#3569d4 !important; }
+.workspace-description { max-width:680px; margin:0 !important; color:#68758a !important; font-size:14px !important; line-height:1.85 !important; }
+.workspace-hero-actions { display:flex; flex-wrap:wrap; gap:9px; margin-top:24px; }
+.workspace-hero-actions button { min-height:40px; padding:0 16px !important; border-radius:10px !important; font-size:13px !important; }
+.workspace-primary { background:#3569d4 !important; color:#fff !important; box-shadow:0 5px 14px rgba(53,105,212,.18) !important; }
+.workspace-primary:hover { background:#2457bd !important; }
+.workspace-secondary { background:#fff !important; color:#40516d !important; border:1px solid #dfe5ef !important; box-shadow:none !important; }
+.workspace-secondary:hover { background:#f4f7fc !important; }
+.workspace-hero-meta { display:flex; align-items:center; flex-wrap:wrap; gap:11px; margin-top:22px; color:#8a95a7; font-size:11px; }
+.workspace-hero-meta b { color:#53647f; font-weight:650; }
+.workspace-meta-separator { width:1px; height:12px; background:#dce3ee; }
+.workspace-section { margin-top:28px; }
+.workspace-section-heading { display:flex; align-items:end; justify-content:space-between; gap:12px; margin-bottom:13px; }
+.workspace-section-kicker { color:#8a98ad; font-size:9px; font-weight:750; letter-spacing:1.25px; }
+.workspace-section-heading h2 { margin:3px 0 0 !important; color:#273244 !important; font-size:17px !important; font-weight:700 !important; letter-spacing:-.25px; }
+.workspace-section-heading>span { color:#929bad; font-size:11px; }
+.workspace-starter-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:11px; }
+.workspace-starter {
+  position:relative; display:flex; flex-direction:column; align-items:flex-start; min-height:146px;
+  padding:16px !important; border:1px solid #e4e8ef !important; border-radius:14px !important;
+  background:#fff !important; color:#2e394b !important; text-align:left !important;
+  box-shadow:0 3px 12px rgba(27,39,61,.025) !important; transition:transform .16s,border-color .16s,box-shadow .16s !important;
+}
+.workspace-starter:hover { transform:translateY(-2px); border-color:#cbdaf5 !important; background:#fff !important; box-shadow:0 9px 22px rgba(45,83,151,.08) !important; }
+.workspace-starter-icon { display:grid; place-items:center; width:31px; height:31px; margin-bottom:13px; border-radius:9px; background:#edf3ff; color:#3569d4; font-size:16px; }
+.workspace-starter-title { font-size:13px; font-weight:700; color:#2b3547; }
+.workspace-starter-copy { margin-top:6px; color:#7b8799; font-size:11px; line-height:1.6; font-weight:450; }
+.workspace-starter-arrow { position:absolute; top:15px; right:15px; color:#9aa8be; font-size:13px; }
+.workspace-capabilities { padding-top:2px; }
+.workspace-capabilities .map-card, .workspace-capabilities .cat-box { border:1px solid #e4e8ef !important; border-radius:14px !important; background:#fff !important; box-shadow:0 3px 12px rgba(27,39,61,.025) !important; }
+.workspace-capabilities .map-card { padding:16px !important; margin-bottom:12px !important; }
+.workspace-capabilities .map-chips button, .workspace-capabilities .cat-tabs button { border-radius:8px !important; }
+.workspace-capabilities .cat-tabs { border-bottom-color:#edf0f5 !important; }
+.workspace-capabilities .cat-tab { color:#718096 !important; }
+.workspace-capabilities .cat-tab.on { color:#2f63c6 !important; border-color:#3569d4 !important; }
+.workspace-capabilities .suggestion { border-color:#e8ecf3 !important; background:#fff !important; border-radius:11px !important; }
+.workspace-capabilities .suggestion:hover { border-color:#cbdaf5 !important; background:#f8faff !important; }
+
+/* Existing preview, settings and build surfaces inherit the same neutral product shell. */
+#preview-pane { background:#fff !important; border-left:1px solid var(--agg-line) !important; box-shadow:-8px 0 24px rgba(27,39,61,.035) !important; }
+.preview-head { background:#fff !important; border-bottom:1px solid var(--agg-line) !important; color:#344054 !important; }
+#settings-mask .settings-card { border:1px solid var(--agg-line) !important; border-radius:16px !important; box-shadow:0 24px 70px rgba(16,24,40,.18) !important; }
+#settings-mask .settings-head { border-bottom-color:var(--agg-line) !important; }
+
+@media (max-width: 1100px) {
+  #side { width:264px !important; }
+  #empty.workspace-home { padding:8px 0 22px !important; }
+  .workspace-starter-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 700px) {
+  #head { min-height:54px !important; padding:8px 12px !important; }
+  #head h3 { font-size:13px !important; }
+  #msgs { padding:14px 12px 18px !important; }
+  #empty.workspace-home { padding:4px 0 18px !important; }
+  .workspace-hero { padding:22px 18px !important; border-radius:16px !important; }
+  .workspace-title { margin-top:15px !important; font-size:29px !important; letter-spacing:-.8px !important; }
+  .workspace-description { font-size:12px !important; line-height:1.75 !important; }
+  .workspace-hero-actions { margin-top:18px; }
+  .workspace-hero-actions button { flex:1 1 auto; }
+  .workspace-hero-meta { margin-top:16px; gap:8px; font-size:10px; }
+  .workspace-section { margin-top:21px; }
+  .workspace-section-heading { align-items:flex-start; flex-direction:column; gap:4px; }
+  .workspace-starter-grid { gap:8px; }
+  .workspace-starter { min-height:132px; padding:12px !important; }
+  .workspace-starter-icon { width:28px; height:28px; margin-bottom:10px; }
+  .workspace-starter-title { font-size:12px; }
+  .workspace-starter-copy { font-size:10px; line-height:1.5; }
+  .workspace-capabilities .map-card { padding:12px !important; }
+}
+@media (max-width: 380px) {
+  .workspace-starter-grid { grid-template-columns:1fr; }
+  .workspace-starter { min-height:unset; }
+  .workspace-starter-copy { max-width:260px; }
+}
+
+/* Recolor legacy capability widgets so the complete home surface uses one blue system. */
+.workspace-capabilities .suggestion-icon,
+.workspace-capabilities .map-card .suggestion-icon {
+  background: #edf3ff !important;
+  color: #3569d4 !important;
+}
+.workspace-capabilities .map-chips button {
+  border: 1px solid #dce7fb !important;
+  background: #edf3ff !important;
+  color: #2859b5 !important;
+}
+.workspace-capabilities .cat-tabs .cat-tab {
+  border: 1px solid transparent !important;
+  background: #f3f6fb !important;
+  color: #52627a !important;
+}
+.workspace-capabilities .cat-tabs .cat-tab.on {
+  border-color: #3569d4 !important;
+  background: #3569d4 !important;
+  color: #fff !important;
+}
+.workspace-capabilities .suggestion {
+  color: #2e394b !important;
+}

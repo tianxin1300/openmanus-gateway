@@ -3,7 +3,7 @@
 <!-- v99l：所有“正在…”加载提示统一为纯文字“…正在X”，去掉了全部 emoji / 图标（⌛⏳🔎🖼✍⏱ 等）；接口与 Worker 路由核对一致。 -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<title>OpenManus AI 助手</title>
+<title>聚合体 · AI 工作空间</title>
 
 
 <style>
@@ -515,7 +515,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 #auth-card{width:min(420px,100%);background:#fbfdfb;border:1px solid #dbe8dc;border-radius:24px;padding:30px;box-shadow:0 24px 80px #08180e66;color:#19362a}
 .auth-brand{display:flex;align-items:center;gap:12px;margin-bottom:22px}.auth-mark{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:#dceedd;color:#287447;font-weight:800;font-size:21px}.auth-title{font-size:22px;font-weight:800;margin:0 0 6px}.auth-sub{font-size:13px;color:#71867a;margin:0 0 22px}.auth-field{width:100%;padding:13px 14px;border:1px solid #dfe9df;border-radius:12px;background:#fff;color:#19362a;margin:7px 0;font:inherit}.auth-field:focus{outline:2px solid #b9d9bd;border-color:#72aa7a}.auth-actions{display:flex;gap:9px;margin-top:14px}.auth-actions button{flex:1}.auth-error{min-height:20px;margin-top:10px;color:#bd4f55;font-size:12px}.auth-switch{margin-top:18px;text-align:center;color:#71867a;font-size:12px}.auth-switch button{padding:0;background:none;color:#287447;box-shadow:none;font-size:12px}
 
-/* OpenManus 三栏工作台：在原 index(3).html 基础上增量布局 */
+/* 聚合体三栏工作空间 */
 #side{width:260px;flex:0 0 260px;padding:16px 12px 12px;background:#f7f7f9;color:#393844;border-right:1px solid #e8e7ed;overflow:hidden}
 .om-brand{padding:4px 6px 16px;gap:9px;border-bottom:1px solid #e8e7ed}.om-brand-copy{min-width:0;flex:1}.om-brand .brand-mark{width:34px;height:34px;border-radius:11px;background:linear-gradient(145deg,#8a72e8,#54aeb6);box-shadow:0 5px 14px #7463c52b}.om-brand .brand-name{color:#302e3a;font-size:15px}.om-brand .brand-caption{color:#858391}.side-icon-btn{width:28px;height:28px;display:grid;place-items:center;padding:0;border-radius:8px;background:transparent;color:#898795;font-size:17px;box-shadow:none}.side-icon-btn:hover{background:#efedf8;color:#51448b;box-shadow:none}
 .om-side-scroll{flex:1;min-height:0;overflow:auto;padding:13px 2px 10px}.om-new-chat{width:100%;margin:0 0 16px;padding:9px 11px;border-radius:10px;background:linear-gradient(120deg,#816bdd,#7165c8);color:#fff;text-align:left;font-size:12px;box-shadow:0 5px 14px #7c6bd02b}.om-new-chat:hover{background:linear-gradient(120deg,#725fcf,#6358ba);box-shadow:0 7px 16px #7c6bd033}.om-side-section{margin:0 0 17px}.om-side-heading{display:flex;align-items:center;justify-content:space-between;padding:0 7px 7px;color:#92909d;font-size:11px;font-weight:750;letter-spacing:.3px}.om-mini-btn{width:23px;height:23px;padding:0;border-radius:7px;background:transparent;color:#9996a7;font-size:15px;line-height:1;box-shadow:none}.om-mini-btn:hover{background:#efedf8;color:#51448b;box-shadow:none}.om-search-wrap{display:none;margin:0 2px 7px}.om-search-wrap.on{display:block}.om-search-wrap input{width:100%;padding:8px 10px;border:1px solid #e3e1ec;border-radius:9px;background:#fff;color:#413f4d;font-size:12px;outline:0}.om-search-wrap input:focus{border-color:#baaef2;box-shadow:0 0 0 3px #8a72e81c}
@@ -726,16 +726,17 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
   #wb-bar #wb-close{position:fixed!important;top:calc(8px + env(safe-area-inset-top,0px))!important;right:8px!important;z-index:400!important;min-width:36px!important;box-shadow:0 0 0 6px #1b2230!important}
 }
 </style>
+<link rel="stylesheet" href="/aggregator-workspace.css?v=20261208">
 </head>
-<body>
+<body data-product="aggregator">
 <aside id="side">
-  <div class="brand om-brand"><div class="brand-mark">M</div><div class="om-brand-copy"><div class="brand-name">OpenManus</div><div class="brand-caption">智能对话助手</div></div><button id="side-search" class="side-icon-btn" type="button" aria-label="搜索" title="搜索">⌕</button><button id="side-close" class="side-icon-btn" type="button" aria-label="收起导航栏" title="收起导航栏">☰</button></div>
+  <div class="brand om-brand"><div class="brand-mark" aria-hidden="true">聚</div><div class="om-brand-copy"><div class="brand-name">聚合体</div><div class="brand-caption">AI 工作空间</div></div><button id="side-search" class="side-icon-btn" type="button" aria-label="搜索" title="搜索">⌕</button><button id="side-close" class="side-icon-btn" type="button" aria-label="收起导航栏" title="收起导航栏">☰</button></div>
   <div class="om-side-scroll">
     <button id="new" class="om-new-chat" type="button" title="新建一个对话" aria-label="新建一个对话">＋ 新对话</button>
     <section class="om-side-section"><div class="om-side-heading"><span>项目</span><button id="project-add" class="om-mini-btn" type="button" title="新建项目">＋</button></div><div id="project-list" class="om-project-list"><button class="om-project-item on" type="button" data-project="全部对话"><span class="om-project-dot">◈</span><span>全部对话</span></button><button class="om-project-item" type="button" data-project="工作项目"><span class="om-project-dot">◇</span><span>工作项目</span></button></div></section>
         <section class="om-side-section"><button id="kb-open" class="om-project-item" type="button" title="我的论文、查过的链接、草稿"><span class="om-project-dot">▥</span><span>我的资料</span></button></section>
     <section class="om-side-section om-recent-section"><div class="om-side-heading"><span>最近</span><span style="display:flex;gap:4px"><button id="side-select-toggle" class="om-mini-btn" type="button" title="多选删除对话" aria-label="多选删除对话">☑</button><button id="side-search-toggle" class="om-mini-btn" type="button" title="搜索对话">⌕</button></span></div><div class="search-wrap om-search-wrap"><input id="chat-search" type="search" placeholder="搜索对话内容或文件名" aria-label="搜索最近对话"></div><div id="sel-bar" class="sel-bar" hidden><b id="sel-count">已选 0 个</b><button type="button" id="sel-all">全选</button><button type="button" id="sel-del" class="danger" disabled>删除</button><button type="button" id="sel-done">完成</button></div><div id="list"></div><button id="view-all" class="om-view-all" type="button">查看全部 <span>›</span></button><button id="wipe" class="sec om-wipe" type="button" title="删除本地保存的全部对话" aria-label="清空全部对话">清空全部对话</button></section>
-    <section class="om-side-section"><div class="om-side-heading"><span>模型</span><span id="current-model" class="om-current-model">OpenManus</span></div><div id="model-list" class="om-model-list"><button type="button" data-model="Groq"><span>G</span>Groq</button><button type="button" data-model="Gemini"><span>✦</span>Gemini</button><button type="button" data-model="肖恩AI"><span>肖</span>肖恩AI</button><button type="button" data-model="OpenRouter"><span>O</span>OpenRouter</button><button type="button" data-model="英伟达"><span>N</span>英伟达</button><button type="button" data-model="智谱"><span>智</span>智谱</button><button type="button" data-model="GitHub Models"><span>GH</span>GitHub Models</button><button type="button" data-model="Poe"><span>P</span>Poe</button><button type="button" data-model="Coze"><span>C</span>Coze</button><button type="button" data-model="火山豆包"><span>火</span>火山豆包</button><button type="button" data-model="Dify Agent"><span>D</span>Dify 智能体</button></div></section>
+    <section class="om-side-section"><div class="om-side-heading"><span>模型</span><span id="current-model" class="om-current-model">自动选择</span></div><div id="model-list" class="om-model-list"><button type="button" data-model="Groq"><span>G</span>Groq</button><button type="button" data-model="Gemini"><span>✦</span>Gemini</button><button type="button" data-model="肖恩AI"><span>肖</span>肖恩AI</button><button type="button" data-model="OpenRouter"><span>O</span>OpenRouter</button><button type="button" data-model="英伟达"><span>N</span>英伟达</button><button type="button" data-model="智谱"><span>智</span>智谱</button><button type="button" data-model="GitHub Models"><span>GH</span>GitHub Models</button><button type="button" data-model="Poe"><span>P</span>Poe</button><button type="button" data-model="Coze"><span>C</span>Coze</button><button type="button" data-model="火山豆包"><span>火</span>火山豆包</button><button type="button" data-model="Dify Agent"><span>D</span>Dify 智能体</button></div></section>
     <section class="om-side-section"><div class="om-side-heading"><span>文件 / 资料库</span><button id="library-refresh" class="om-mini-btn" type="button" title="刷新资料库">↻</button></div><div id="library-list" class="om-library-list"><div class="om-library-empty">当前对话中的文件会显示在这里</div></div></section>
   </div>
   <button id="user-settings" class="om-user-settings" type="button"><span class="om-avatar">M</span><span class="om-user-copy"><b>用户设置</b><small>账户与应用设置</small></span><span>›</span></button>
@@ -744,7 +745,7 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
 <section id="main">
   <div id="head">
     <button id="menu" class="sec menu-button" type="button" aria-label="收起对话列表" aria-expanded="true" title="收起对话列表"><span aria-hidden="true">☰</span></button>
-    <div class="head-title"><span class="title-mark" aria-hidden="true">✦</span><h3 id="title">OpenManus AI 助手</h3></div>
+    <div class="head-title"><span class="title-mark" aria-hidden="true">✦</span><h3 id="title">聚合体工作空间</h3></div>
     <span class="sp"></span>
     <div class="head-actions" role="toolbar" aria-label="对话操作">
       <button id="header-new" class="sec header-action" type="button" title="新建对话"><span class="action-icon" aria-hidden="true">＋</span><span class="action-label">新对话</span></button>
@@ -816,7 +817,8 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
 </div></div>
 <div id="connector-mask" aria-hidden="true"><div id="connector-card" role="dialog" aria-label="连接器"><div class="attach-head"><strong>连接器</strong><button id="connector-x" class="sheet-close" type="button" aria-label="关闭连接器">×</button></div><p class="connector-copy">连接外部服务后，可以把资料库、任务和工具带入对话。</p><div id="connector-items" class="connector-items"><button type="button" data-connector="资料库">▥ <span>资料库</span><em>未连接</em></button><button type="button" data-connector="任务服务">☷ <span>任务服务</span><em>未连接</em></button><button type="button" data-connector="创作工具">✣ <span>创作工具</span><em>未连接</em></button></div></div></div>
 
-<div id="auth-mask" role="dialog" aria-modal="true" aria-label="登录 OpenManus"><div id="auth-card"><div class="auth-brand"><div class="auth-mark">M</div><div><h1 class="auth-title">登录 OpenManus</h1><p class="auth-sub">登录后才能使用聊天、历史记录和文件上传</p></div></div><form id="auth-form"><input id="auth-user" class="auth-field" autocomplete="username" placeholder="手机号或邮箱" required><input id="auth-pw" class="auth-field" type="password" autocomplete="current-password" placeholder="密码（至少 6 位）" required><div id="auth-error" class="auth-error" role="alert"></div><div class="auth-actions"><button id="auth-submit" type="submit">登录</button><button id="auth-register" class="sec" type="button">注册账号</button></div></form><div class="auth-switch">账号由 OpenManus 网关管理，Token 仅保存在当前浏览器</div></div></div>
+<div id="auth-mask" role="dialog" aria-modal="true" aria-label="登录聚合体"><div id="auth-card"><div class="auth-brand"><div class="auth-mark">M</div><div><h1 class="auth-title">登录聚合体</h1><p class="auth-sub">登录后才能使用聊天、历史记录和文件上传</p></div></div><form id="auth-form"><input id="auth-user" class="auth-field" autocomplete="username" placeholder="手机号或邮箱" required><input id="auth-pw" class="auth-field" type="password" autocomplete="current-password" placeholder="密码（至少 6 位）" required><div id="auth-error" class="auth-error" role="alert"></div><div class="auth-actions"><button id="auth-submit" type="submit">登录</button><button id="auth-register" class="sec" type="button">注册账号</button></div></form><div class="auth-switch">账号由聚合体网关管理，Token 仅保存在当前浏览器</div></div></div>
+<script src="/workspace-home.js"></script>
 <script>
 const GATEWAY = (() => {
   const production = "https://openmanus-gateway.tianxinyuan881.workers.dev";
@@ -1180,30 +1182,7 @@ function byteLen(s) { return new TextEncoder().encode(String(s || "")).length; }
 function netErr(e) { return e && e.message === "Failed to fetch" ? "网络连接失败" : (e && e.message) || "未知错误"; }
 
 /* ---------- 首页功能卡片（分类）：工作效率 / 信息查询 ---------- */
-const HOME_CATS = [
-  {id: "work", name: "工作效率", cards: [
-    {i: "◷", t: "提醒 / 待办", c: "说一句“明天 9 点提醒我…”就记下", prompt: "明天上午9点提醒我："},
-    {i: "✉", t: "邮件 / 日程", c: "起草邮件、拟时间安排（不读你的邮箱）", prompt: "帮我起草一封邮件。收件人：；事由：；语气：礼貌简洁。"},
-    {i: "文", t: "翻译 / 总结", c: "输入框粘贴文章，翻译、提炼要点（聚合体翻译，备用百度 / 有道）", tr: true},
-    {i: "▤", t: "文件处理", c: "传 PDF / Excel / Word，读出文字，翻译、提炼要点（不保存文件）", fp: true},
-    {i: "⏱", t: "定时任务", c: "每天 / 工作日 / 每周自动跑一次", task: true}
-  ]},
-  {id: "info", name: "信息查询", cards: [
-    {i: "☁", t: "天气", c: "实时 + 未来 7 天（Open-Meteo）", info: "weather"},
-    {i: "◉", t: "新闻 / 热搜", c: "免费热搜 + 今日新闻，点进去是官方入口", info: "news"},
-    {i: "¥", t: "股票 / 汇率 / 金价", c: "免费联网行情，附来源", info: "quote"},
-    {i: "⇄", t: "快递 / 火车 / 航班", c: "官方查询入口：顺丰 / 菜鸟 / 12306 / 智行 / 航旅纵横", info: "logi"}
-  ]}
-];
-function homeCardsHTML() {
-  let cur = "work"; try { cur = localStorage.getItem("om_home_cat") || "work"; } catch (e) {}
-  if (!HOME_CATS.some(x => x.id === cur)) cur = "work";
-  const esc = x => String(x).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-  const tabs = HOME_CATS.map(x => '<button type="button" class="cat-tab' + (x.id === cur ? " on" : "") + '" data-cat="' + x.id + '">' + x.name + '</button>').join("");
-  const panes = HOME_CATS.map(x => '<div class="cat-grid" data-pane="' + x.id + '"' + (x.id === cur ? "" : " hidden") + '>' + x.cards.map(k =>
-    '<button class="suggestion" type="button"' + (k.info ? ' data-info="' + k.info + '"' : k.task ? ' data-task="1"' : k.tr ? ' data-tr="1"' : k.fp ? ' data-fp="1"' : k.pick ? ' data-pick="' + esc(k.prompt) + '"' : ' data-prompt="' + esc(k.prompt) + '"') + '><span class="suggestion-icon">' + k.i + '</span><span class="suggestion-title">' + k.t + '</span><span class="suggestion-copy">' + k.c + '</span></button>').join("") + '</div>').join("");
-  return '<div class="cat-box"><div class="cat-tabs">' + tabs + '</div>' + panes + '</div>';
-}
+/* 首页内容由 workspace-home.js 提供。 */
 
 /* ---------- 聊天里的文件卡片 ---------- */
 function artCard(a) {
@@ -1452,7 +1431,7 @@ function autoOpenArtifacts(am) {   // 非流式 / 一次性返回的回复也要
 }
 function notifyDone(am) {
   if (!PREFS.notify || !document.hidden || am.failed || !("Notification" in window) || Notification.permission !== "granted") return;
-  try { new Notification("OpenManus", {body: "回复已生成：" + String(am.text || "").replace(/\s+/g, " ").slice(0, 60)}); } catch (e) {}
+  try { new Notification("聚合体", {body: "回复已生成：" + String(am.text || "").replace(/\s+/g, " ").slice(0, 60)}); } catch (e) {}
 }
 
 function openArtifact(id, opt = {}) {
@@ -1859,9 +1838,13 @@ function render() {
   updateArtUI();
   const box = $("msgs"); box.innerHTML = "";
   const c = getChat();
-  $("title").textContent = c ? c.title : "OpenManus AI 助手";
+  $("title").textContent = c ? c.title : "聚合体工作空间";
   if (!c || !c.msgs.length) {
-    box.innerHTML = '<div id="empty"><div class="welcome-hero"><div class="welcome-copy"><span class="welcome-kicker">✦ 你的专属智能助手</span><div class="welcome-title">像山林与溪流一样，<br>让思路自然展开。</div><p class="welcome-subtitle">可以直接提问、整理思路，或上传文档让助手帮你分析。选一个方向开始，也可以输入自己的问题。</p></div></div><div class="suggestions"><div class="map-panel map-card"><div class="mc-h"><span class="suggestion-icon">⌖</span><span class="mc-t">地图查询助手</span></div><div class="mp-t">附近站点 · 路线 · 导航，结果标明百度 / 高德 / 腾讯来源</div><div class="mp-t">常用附近</div><div class="map-chips mc-quick"><button type="button" data-nb="bus" data-r="500">公交站</button><button type="button" data-nb="subway" data-r="1000">地铁站</button><button type="button" data-nb="hospital" data-r="1000">医院</button><button type="button" data-nb="bank" data-r="1000">银行</button></div><div class="map-chips mc-main"><button type="button" data-nb="" data-r="0">📍 全部分类</button><button type="button" data-map="open">🧭 查路线</button></div></div>'+homeCardsHTML()+'</div></div>';
+    box.innerHTML = workspaceHomeHTML();
+    const workspaceModel = document.getElementById("workspace-current-model");
+    const currentModel = document.getElementById("current-model");
+    if (workspaceModel && currentModel) workspaceModel.textContent = currentModel.textContent || "自动选择";
+    box.querySelectorAll("[data-open-workbench]").forEach(btn => btn.addEventListener("click", () => { const trigger = document.getElementById("wb-open"); if (trigger) trigger.click(); }));
     box.querySelectorAll("[data-map]").forEach(btn => btn.onclick = () => { if (window.rtOpen) window.rtOpen(); });
     box.querySelectorAll("[data-prompt]").forEach(btn => btn.onclick = () => { $("inp").value = btn.dataset.prompt; $("inp").focus(); $("inp").dispatchEvent(new Event("input")); });
     box.querySelectorAll("[data-pick]").forEach(btn => btn.onclick = () => { $("inp").value = btn.dataset.pick; $("inp").dispatchEvent(new Event("input")); const f = $("file"); if (f) f.click(); });
@@ -2546,7 +2529,7 @@ async function shareChat() {
     try {
       const r = await authFetch(GATEWAY + "/api/shares", {
         method: "POST", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({title: c.title || "OpenManus 对话", content: chatAsText(c)})
+        body: JSON.stringify({title: c.title || "聚合体对话", content: chatAsText(c)})
       });
       const j = await r.json().catch(() => ({}));
       const sh = j.share || j; const raw = sh.url || sh.link || sh.share_url || sh.shareUrl || (sh.id ? "/s/" + sh.id : (sh.share_id ? "/s/" + sh.share_id : ""));
@@ -2603,7 +2586,7 @@ $("photo-file").onchange = e => { addFiles([...e.target.files], "image"); e.targ
 $("image-file").onchange = e => { addFiles([...e.target.files], "image"); e.target.value = ""; };
 async function listServerFiles() { try { const r = await authFetch(GATEWAY + "/api/files?limit=50", {cache:"no-store"}); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.message || "文件列表请求失败"); const names = (d.items || []).map(x => x.name + (x.expires_at ? "（" + new Date(x.expires_at).toLocaleDateString() + "过期）" : "")); toast(names.length ? "服务端文件：" + names.join("、") : "服务端暂无文件"); } catch (e) { toast("文件列表不可用：" + e.message); } }
 async function listLibrary() { try { const r = await authFetch(GATEWAY + "/api/library", {cache:"no-store"}); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.message || "资料库请求失败"); toast((d.items || []).length ? "资料库已有 " + d.items.length + " 项" : "资料库暂无内容"); } catch (e) { toast("资料库不可用：" + e.message); } }
-async function addCurrentToProject() { const c = getChat(); if (!c || !c.msgs.length) return toast("当前没有可添加的对话"); try { const list = await (await authFetch(GATEWAY + "/api/projects", {cache:"no-store"})).json(); let project = list.items?.[0]; if (!project) { const cr = await authFetch(GATEWAY + "/api/projects", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"OpenManus 对话项目"})}); project = (await cr.json()).project; } if (!project?.id) throw new Error("项目创建失败"); const ir = await authFetch(GATEWAY + "/api/projects/" + encodeURIComponent(project.id) + "/items", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:c.id,title:c.title,chat_id:c.id,content:chatAsText(c)})}); const d = await ir.json().catch(() => ({})); if (!ir.ok || !d.ok) throw new Error(d.message || "项目写入失败"); toast("已添加到项目：" + project.name); } catch (e) { toast("添加到项目失败：" + e.message); } }
+async function addCurrentToProject() { const c = getChat(); if (!c || !c.msgs.length) return toast("当前没有可添加的对话"); try { const list = await (await authFetch(GATEWAY + "/api/projects", {cache:"no-store"})).json(); let project = list.items?.[0]; if (!project) { const cr = await authFetch(GATEWAY + "/api/projects", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"聚合体对话项目"})}); project = (await cr.json()).project; } if (!project?.id) throw new Error("项目创建失败"); const ir = await authFetch(GATEWAY + "/api/projects/" + encodeURIComponent(project.id) + "/items", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:c.id,title:c.title,chat_id:c.id,content:chatAsText(c)})}); const d = await ir.json().catch(() => ({})); if (!ir.ok || !d.ok) throw new Error(d.message || "项目写入失败"); toast("已添加到项目：" + project.name); } catch (e) { toast("添加到项目失败：" + e.message); } }
 $("open-library").onclick = listLibrary;
 $("open-tasks").onclick = () => { closeAttachSheet(); showSettings("tasks"); };
 $("open-skills").onclick = () => { closeAttachSheet(); showSettings("skills"); };
@@ -3155,7 +3138,7 @@ function workTask(preset) { if (window.omTaskPanel) window.omTaskPanel(preset); 
 <aside id="preview-pane" aria-label="资料预览"><div class="preview-head"><strong id="preview-title">资料预览</strong><div class="preview-head-actions"><a id="preview-download-current" class="preview-head-download disabled" href="#" download aria-disabled="true">下载</a><button id="preview-close" class="preview-close" type="button" aria-label="关闭资料预览">关闭 ×</button></div></div><div id="art-bar" hidden></div><div id="preview-body" class="preview-body"><div class="preview-empty">点击对话中的图片、文件或音频<br>在这里直接预览</div></div></aside>
 <div id="settings-mask" aria-hidden="true"><div class="settings-card" role="dialog" aria-label="用户设置"><div class="settings-head"><strong id="settings-title">用户设置</strong><button id="settings-close" class="settings-close" type="button" aria-label="关闭设置">×</button></div><div id="settings-main" class="settings-view"><button class="settings-row" data-setting-view="profile"><span>个人资料</span><span class="arrow">›</span></button><button class="settings-row" data-setting-view="billing"><span>账单</span><span class="arrow">›</span></button><button class="settings-row" data-setting-view="notifications"><span>通知</span><span class="arrow">›</span></button><button class="settings-row" data-setting-view="privacy"><span>隐私</span><span class="arrow">›</span></button><button class="settings-row" data-setting-view="shares"><span>共享链接</span><span class="arrow">›</span></button><div class="settings-subtitle">应用</div><button class="settings-row" data-setting-view="features"><span>功能</span><span class="arrow">›</span></button><button class="settings-row" data-setting-view="connectors"><span>连接器</span><span class="arrow">›</span></button><button class="settings-row" data-setting-view="voice"><span>语音</span><span class="arrow">›</span></button><div class="settings-control"><span>链接打开方式</span><span>默认浏览器</span></div><div class="settings-control"><span>触感反馈</span><button id="haptic-toggle" class="settings-toggle on" type="button" aria-label="触感反馈开关"><i></i></button></div></div><div id="settings-detail" class="settings-view" hidden><button id="settings-back" class="settings-row" type="button"><span>‹ 返回设置</span><span></span></button><div id="settings-detail-content"></div></div></div></div>
 <script>
-/* ---------- OpenManus 三栏扩展（基于 index(3).html 增量加入） ---------- */
+/* ---------- 聚合体三栏工作空间 ---------- */
 let selectedProvider = lsGet("openmanus_selected_provider", "") || "Groq";
 window.omVoiceSettings = (() => { try { const v = JSON.parse(localStorage.getItem("openmanus_voice_settings") || "{}"); return v && typeof v === "object" ? v : {}; } catch (e) { return {}; } })();
 window.omVoiceSettings.language = "zh-CN";
@@ -3641,7 +3624,7 @@ const tokenSection = artEl("section", "settings-token-section");
       await Promise.all([loadPreferences(), loadProjectContext(), loadProjectMemory()]);
     }).catch(error => { status.textContent = "读取授权项目失败：" + String(error.message || error); });
   } else if (view === "billing") {
-    note("当前通过 OpenManus 网关使用免费额度（例如生成图片的次数），前端不展示账单明细。额度用完时会在对应功能里提示。");
+    note("当前通过聚合体网关使用免费额度（例如生成图片的次数），前端不展示账单明细。额度用完时会在对应功能里提示。");
   } else if (view === "notifications") {
     box.appendChild(setRow("回复完成时系统通知（页面在后台时）", setToggle("notify", on => { if (on && "Notification" in window && Notification.permission === "default") Notification.requestPermission(); if (on && !("Notification" in window)) toast("此浏览器不支持系统通知"); })));
     note("只有你切到别的标签页或应用、且已允许通知时才会弹出。");
@@ -3768,7 +3751,7 @@ const CODE_PROVIDER_MODELS = {
   "英伟达": ["nemotron-3-super-550b-a55b", "nemotron-3.5-super-vl-120b-a12b", "minimax-m3.1-flash", "glm-5-3-flash", "laguna-xs-2.1", "stepfun-step-5-preview", "mistral-large-4", "kimi-k3.1-pro"]
 };
 function codeModeOn() { return !!(window.omStudio && window.omStudio.state.on); }
-function updateModelLabel() { const m = selModels[selectedProvider]; $("current-model").textContent = selectedProvider + (m ? " · " + shortModel(m) : ""); }
+function updateModelLabel() { const m = selModels[selectedProvider], label = selectedProvider + (m ? " · " + shortModel(m) : ""); $("current-model").textContent = label; const homeLabel = $("workspace-current-model"); if (homeLabel) homeLabel.textContent = label; }
 function renderModelMenu() {
   const list = $("model-list"); if (!list) return;
   if (codeProviderBlocked(selectedProvider)) {
@@ -7710,7 +7693,7 @@ function openLocalTaskPreview() {
   localPreviewWindow = previewWindow;
   const doc = previewWindow.document;
   doc.open();
-  doc.write("<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'><title>OpenManus 独立预览与运行结果</title><style>*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#eef2f6;color:#253044}.workspace{height:100dvh;min-height:0;display:grid;grid-template-rows:minmax(0,1fr) minmax(180px,34%);gap:8px;padding:8px}.panel{min-height:0;overflow:hidden;background:#fff;border:1px solid #dce3ec;border-radius:10px;display:flex;flex-direction:column}.panel-head{flex:0 0 38px;display:flex;align-items:center;padding:0 12px;background:#f5f7fa;border-bottom:1px solid #e1e6ee;font-size:13px;font-weight:700}.panel-body{flex:1;min-height:0;overflow:auto;padding:10px}#local-preview-frame{display:block;width:100%;height:100%;min-height:0;border:0;background:#fff}#local-run-result-content pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}#local-run-chain{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}#local-run-chain .wb-chain-step{padding:4px 7px;border-radius:6px;background:#eef2f7;font-size:11px}#local-run-chain .ok{color:#236c3b;background:#e8f5eb}#local-run-chain .bad{color:#a52c2c;background:#fbecec}#local-run-logs{margin-top:8px;padding:8px;background:#17202d;color:#e5edf8;border-radius:7px;font:11px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow:auto;max-height:110px}@media(max-width:700px){.workspace{grid-template-rows:minmax(0,1fr) minmax(190px,40%);padding:5px;gap:5px}.panel{border-radius:8px}}</style></head><body><main class='workspace'><section class='panel' aria-label='本地预览区域'><header class='panel-head'>本地预览</header><iframe id='local-preview-frame' title='当前代码预览' sandbox='allow-scripts allow-forms allow-modals allow-popups allow-downloads'></iframe></section><section class='panel' aria-label='运行结果区域'><header class='panel-head'>运行结果与日志</header><div class='panel-body'><div id='local-run-chain'></div><div id='local-run-result-content'><div>等待运行结果…</div></div><pre id='local-run-logs'>等待 Pages / Worker 运行输出…</pre></div></section></main></body></html>");
+  doc.write("<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'><title>聚合体 · 独立预览与运行结果</title><style>*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#eef2f6;color:#253044}.workspace{height:100dvh;min-height:0;display:grid;grid-template-rows:minmax(0,1fr) minmax(180px,34%);gap:8px;padding:8px}.panel{min-height:0;overflow:hidden;background:#fff;border:1px solid #dce3ec;border-radius:10px;display:flex;flex-direction:column}.panel-head{flex:0 0 38px;display:flex;align-items:center;padding:0 12px;background:#f5f7fa;border-bottom:1px solid #e1e6ee;font-size:13px;font-weight:700}.panel-body{flex:1;min-height:0;overflow:auto;padding:10px}#local-preview-frame{display:block;width:100%;height:100%;min-height:0;border:0;background:#fff}#local-run-result-content pre{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}#local-run-chain{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}#local-run-chain .wb-chain-step{padding:4px 7px;border-radius:6px;background:#eef2f7;font-size:11px}#local-run-chain .ok{color:#236c3b;background:#e8f5eb}#local-run-chain .bad{color:#a52c2c;background:#fbecec}#local-run-logs{margin-top:8px;padding:8px;background:#17202d;color:#e5edf8;border-radius:7px;font:11px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow:auto;max-height:110px}@media(max-width:700px){.workspace{grid-template-rows:minmax(0,1fr) minmax(190px,40%);padding:5px;gap:5px}.panel{border-radius:8px}}</style></head><body><main class='workspace'><section class='panel' aria-label='本地预览区域'><header class='panel-head'>本地预览</header><iframe id='local-preview-frame' title='当前代码预览' sandbox='allow-scripts allow-forms allow-modals allow-popups allow-downloads'></iframe></section><section class='panel' aria-label='运行结果区域'><header class='panel-head'>运行结果与日志</header><div class='panel-body'><div id='local-run-chain'></div><div id='local-run-result-content'><div>等待运行结果…</div></div><pre id='local-run-logs'>等待 Pages / Worker 运行输出…</pre></div></section></main></body></html>");
   doc.close();
   syncLocalTaskPreview();
   return true;
