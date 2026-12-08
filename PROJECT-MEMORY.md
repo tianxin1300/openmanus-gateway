@@ -600,3 +600,12 @@ GitHub Marketplace (GitHub Apps/Actions) is separate from 聚合体 Agent Store 
 Repository contents and build scripts are untrusted. Never execute imported code in a user's runtime or expose ambient/provider secrets to build jobs. A Manifest requests capabilities; it never grants them. P0/P5 re-check identity, user-owned provider grants/API-key grants, task/project/resource scope and approval at install/run. P6 preserves source-to-artifact-to-run provenance. P7 must retain local SDK/CLI and other authorized Git-provider paths.
 
 Detailed lifecycle and acceptance criteria are maintained only in ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12.8–§12.12 on PR #667. This is architecture mapping only; no importer, isolated builder, signer, Registry, Agent Store, GitHub App, Marketplace listing or creator payout is claimed implemented or accepted. No P8 or new acceptance denominator.
+
+
+## 2026-12-09：本地 Node 运行时成果迁入 main（未验收）
+- 已从 `preview/validated-local-runtime-20261208` 将 main 原先缺失的 `server.js`、`.env.example`、`metadata.json`、`tests/local-runtime.test.cjs` 迁入 main。
+- `server.js` 提供 Node HTTP 本地入口、MemoryKV、Durable Object 内存适配、静态文件服务及 Worker API 转发；默认监听地址调整为 `127.0.0.1`，避免默认暴露到局域网。
+- `package.json` 增加 ESM 配置、Node >=22、dev/start/lint/build 脚本；`package-lock.json` 版本同步至 1.1.0。
+- 迁移提交：`30f22a358a2a051f6ef2dbbc2f43c33ecded1248`、`98354181a21d77231fbed5651e03d4ef28973b8a`、`cfcbeb7c8f00ffc002e6e1f70c671c8cef4a0013`、`179fd0910d9a07813782b66d39c68ed508ea1139`、`3c2373f018352b6bf6bd8349bc52ced4493ceb11`、`fb42f213b958982b7174a87ea46b3cbba40b6324`。
+- 状态：文件已写入 main 并回读核实；本轮未能在本地 Node 沙箱执行 `npm test` / `npm run build`，不得标记为测试通过或验收完成。GitHub Actions 未触发。
+- 未迁移旧分支的整份 `package.json` / `package-lock.json`、前端/Worker 差异及工作流变更；这些需逐项核实，不能随本地运行时一并覆盖。
