@@ -260,3 +260,42 @@ The controlled Relay correctly detected that PR #1080's exact SHA already had an
 - **PR #1080:** exact head `14cc3eabbfcf0f54a1d96273c2b5e337a7ea9aae`; `test-project` Run [47690548424](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47690548424) completed SUCCESS. Installation-freeze check PASS; L1/L2 impact job SUCCESS with L2 skipped as documentation-only / not required; L3 GitHub lifecycle and Workbench merge/CAS E2E PASS; L4 SKIPPED by impact policy.
 - **PR #667:** exact head `68d84654eafa38e8e3bab236fe0e93cbed720bf3`; `test-project` Run [47690148513](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47690148513) completed SUCCESS. Installation-freeze check PASS; L1/L2 impact job SUCCESS with L2 skipped as documentation-only / not required; L3 GitHub lifecycle and Workbench merge/CAS E2E PASS; L4 SKIPPED by impact policy.
 - These are exact-head workflow checks, not full product acceptance, Agent Store implementation acceptance, provider-account acceptance or P0–P7 completion. The two PRs remain Draft and unmerged; no main write or production deployment occurred.
+
+## Unified Engineering Delivery Contract (2026-12-08)
+
+This contract governs how the complete **聚合体 / OpenManus Gateway** product is advanced across P0–P7. It supplements (and does not replace) this document's specific authority or acceptance denominator.
+
+### Delivery unit: integrated system capability
+
+The delivery objective is a coherent, integrated, verified and auditable system capability—not a PR count, isolated feature, test count, document update, or status report. Every change must be traced back to the product mission, the authoritative P0–P7 roadmap, and the relevant architecture/module boundaries.
+
+### Required engineering loop
+
+1. **Establish facts first:** inspect the current repository state, canonical architecture and roadmap, relevant implementation, existing acceptance records, historical fixes, and current branch/SHA. Reuse valid accepted work; do not repeat it without a changed threat model, interface, regression, or evidence gap.
+2. **Map system impact:** identify affected modules and complete frontend/backend paths, including identity, authorization, project/resource scope, task lifecycle, Agent orchestration, model/provider routing, tool execution, data/context, audit events, approval/revocation, and delivery.
+3. **Implement the real gap:** change production code and integration boundaries where required. Planning, architecture prose, test-only edits, and documentation synchronization do not substitute for implementation.
+4. **Verify adversarially:** test normal, invalid, failure, cross-user, cross-project, privilege-escalation, direct-call, alternate-entry, replay, bypass, revocation, recovery, and end-to-end paths as applicable. Verify server-side authorization, exact resource/task binding, default-deny behavior, side-effect ordering, and auditability—not only UI hiding or mocked policy decisions.
+5. **Validate the integrated outcome:** run focused tests first, then the impacted regression/build/static-analysis and end-to-end layers. Inspect complete failure logs, determine root causes, fix them, and rerun. A passing test subset is evidence only for its declared scope.
+6. **Record evidence precisely:** record full commit SHA, tested source/test SHA, branch/base, exact commands and test scope, counts and skipped layers, run links/logs, integration state, and remaining gaps. Distinguish implemented, locally tested, CI-passed, independently accepted, merged, deployed, and production-healthy states.
+7. **Close the loop:** update the authoritative project memory, architecture-to-code gap register, acceptance ledger, and continuity handoff as applicable. Preserve each ledger's own scope and denominator; do not inflate one result into system-wide acceptance.
+
+### System-level review questions
+
+Every meaningful delivery must answer:
+- Does it advance a defined P0–P7 outcome and fit the product's authoritative architecture?
+- Are the affected modules integrated through explicit contracts rather than parallel or duplicated implementations?
+- Does identity and authorization remain correct across UI, API, background jobs, Agents, tools, provider accounts, and internal service calls?
+- Are project, task, resource and tenant boundaries enforced server-side and rechecked at execution time?
+- Are approvals, revocation, audit trails, replay protection, failure recovery and safe side-effect ordering preserved?
+- Can the delivered outcome be reproduced and independently verified from exact-SHA evidence?
+
+### Non-goals and operating boundaries
+
+- Do not optimize for PR volume or create branches/PRs without a concrete integration or review need.
+- Do not treat an isolated test, L1 pass, mock, docs-only update, skipped layer, or historical SHA as full module/system acceptance.
+- Do not re-run already sufficient historical evidence unless the relevant code, threat model, dependency, interface or acceptance requirement changed.
+- Do not replace code remediation with planning, reporting, or documentation.
+- Do not merge to main, deploy production, or mutate real cloud resources without the required explicit authorization. Continue all safe local and isolated work that does not require that authorization.
+- Keep the P0–P7 roadmap as the sole global priority sequence; acceptance ledgers remain independent evidence systems, not competing roadmaps.
+
+This contract is a durable collaboration and execution rule. The current implementation state and open gaps must still be established from repository code and current evidence; this text makes no claim that any phase or system capability is complete.
