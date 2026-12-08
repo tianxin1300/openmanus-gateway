@@ -193,3 +193,65 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .workspace-capabilities .suggestion {
   color: #2e394b !important;
 }
+
+
+/* Total Agent command center: task-first hierarchy and compact responsive layout. */
+.workspace-command-center { max-width: 1160px !important; padding: 10px 0 34px !important; }
+.workspace-command-center .workspace-hero {
+  padding: clamp(22px, 3.2vw, 36px) !important;
+  border-color: #dce5f4 !important;
+  background:
+    radial-gradient(ellipse at 90% 5%, rgba(84,133,225,.16), transparent 34%),
+    linear-gradient(128deg,#fff 0%,#fbfcff 54%,#f0f5ff 100%) !important;
+}
+.workspace-hero-layout { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(230px,.8fr); gap:28px; align-items:center; }
+.workspace-command-center .workspace-title { max-width:650px; font-size:clamp(29px,4.2vw,46px) !important; }
+.workspace-flow-card {
+  min-width:0; padding:17px 18px; border:1px solid #e0e8f6; border-radius:15px;
+  background:rgba(255,255,255,.82); box-shadow:0 7px 22px rgba(35,65,120,.045);
+}
+.workspace-flow-heading { color:#34445f; font-size:12px; font-weight:750; letter-spacing:.2px; }
+.workspace-flow-steps { display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin-top:13px; }
+.workspace-flow-steps span { padding:7px 9px; border-radius:8px; background:#edf3ff; color:#315da9; font-size:10px; font-weight:700; }
+.workspace-flow-steps i { color:#a0aec2; font-size:11px; font-style:normal; }
+.workspace-flow-card p { margin:12px 0 0; color:#8490a2; font-size:10px; line-height:1.65; }
+.workspace-command-center .workspace-hero-meta { border-top:1px solid #e9eef7; padding-top:14px; }
+.workspace-studio-section { margin-top:25px; }
+.workspace-command-center .workspace-starter-grid { grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+.workspace-command-center .workspace-starter { min-height:158px; padding:17px !important; }
+.workspace-command-center .workspace-starter-title { font-size:14px; }
+.workspace-command-center .workspace-starter-copy { font-size:11px; line-height:1.7; }
+.workspace-architecture { margin-top:30px; }
+.workspace-layer-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+.workspace-layer {
+  display:flex; gap:12px; min-height:118px; padding:15px 14px; border:1px solid #e4e9f1;
+  border-radius:13px; background:#fff; box-shadow:0 3px 12px rgba(27,39,61,.025);
+}
+.workspace-layer-index { flex:0 0 27px; color:#7c9bd2; font-size:11px; font-weight:800; letter-spacing:.4px; }
+.workspace-layer b { display:block; color:#2b3a52; font-size:12px; font-weight:750; }
+.workspace-layer p { margin:7px 0 0; color:#7b8799; font-size:10px; line-height:1.65; }
+.workspace-command-center .workspace-capabilities { margin-top:30px; }
+@media (max-width: 980px) {
+  .workspace-hero-layout { grid-template-columns:1fr; gap:20px; }
+  .workspace-flow-card { max-width:none; }
+  .workspace-layer-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .workspace-command-center .workspace-starter-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 700px) {
+  .workspace-command-center { padding:4px 0 20px !important; }
+  .workspace-command-center .workspace-hero { padding:20px 16px !important; }
+  .workspace-command-center .workspace-title { font-size:29px !important; line-height:1.22 !important; }
+  .workspace-flow-card { padding:13px; }
+  .workspace-flow-steps { gap:5px; }
+  .workspace-flow-steps span { padding:6px 7px; font-size:9px; }
+  .workspace-layer-grid { grid-template-columns:1fr; gap:8px; }
+  .workspace-layer { min-height:unset; padding:12px; }
+  .workspace-command-center .workspace-starter-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .workspace-command-center .workspace-starter { min-height:142px; padding:12px !important; }
+  .workspace-command-center .workspace-starter-title { font-size:12px; }
+  .workspace-command-center .workspace-starter-copy { font-size:10px; }
+}
+@media (max-width: 360px) {
+  .workspace-command-center .workspace-starter-grid { grid-template-columns:1fr; }
+  .workspace-command-center .workspace-starter { min-height:unset; }
+}
