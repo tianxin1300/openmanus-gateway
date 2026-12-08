@@ -937,7 +937,7 @@ test('FSP-021: destructive approval executes only the exact persisted arguments 
     resourceRefs: [{ kind: 'drive_file', token: 'selected-file', type: '', selected: true }, { kind: 'drive_file', token: 'other-selected-file', type: '', selected: true }],
     pend: null, writeN: 0, msg: {}
   };
-  
+
   const held = await sandbox.execute(cx, tool, { file_token: 'selected-file' }, false);
   assert.equal(held.held, true); assert.equal(calls, 0); assert.ok(saved && saved.approval);
   cx.pend = saved;
@@ -1095,7 +1095,7 @@ test('FSP-022: altered persisted approval arguments fail closed before tool side
     resourceRefs: [{ kind: 'drive_file', token: 'selected-file', type: '', selected: true }, { kind: 'drive_file', token: 'other-selected-file', type: '', selected: true }],
     pend: null, writeN: 0, msg: {}
   };
-  
+
   await sandbox.execute(cx, tool, { file_token: 'selected-file' }, false);
   cx.pend = saved; cx.pend.args.file_token = 'attacker-file';
   const result = await sandbox.execute(cx, tool, { file_token: 'selected-file' }, true);
@@ -1440,7 +1440,7 @@ test('FSP-023: expired destructive approval is rejected before invoking the runn
     resourceRefs: [{ kind: 'drive_file', token: 'selected-file', type: '', selected: true }, { kind: 'drive_file', token: 'other-selected-file', type: '', selected: true }],
     pend: null, writeN: 0, msg: {}
   };
-  
+
   await sandbox.execute(cx, tool, { file_token: 'selected-file' }, false);
   cx.pend = saved; cx.pend.approval.expires_at = Date.now() - 1;
   const result = await sandbox.execute(cx, tool, { file_token: 'selected-file' }, true);
