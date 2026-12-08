@@ -85,3 +85,11 @@ test('AGREG-REG-005: malformed IDs, unsupported runtimes and empty capability de
   ];
   for (const payload of cases) assert.equal((await route(request('POST', payload), env, url)).status, 400);
 });
+
+test('AGREG-REG-006: persistence failure fails closed instead of reporting a saved Agent', async () => {
+  const route = loadRegistry(), env = makeEnv('alice');
+  env.KV.put = async () => { throw new Error('KV write unavailable'); };
+  const result = await route(request('POST', { id: 'write-fails', name: 'Write Fails', runtime: 'mcp', capabilities: ['search'] }), env, url);
+  assert.equal(result.status, 503);
+  assert.equal(result.body.ok, false);
+});
