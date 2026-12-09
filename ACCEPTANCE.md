@@ -2336,3 +2336,14 @@ This is local evidence for the integrated code tree. It does not close the separ
 ## 2026-12-10 精确 SHA Actions 复验结果
 
 最终 main 文档提交 SHA `7dfb8e235052a53524494966ff2486a3e5ccbaeb` 的 [verify-project Run 48385729277](https://github.com/tianxin1300/openmanus-gateway/actions/runs/48385729277) 已成功完成。该 run 由 `workflow_dispatch` 启动，head SHA 与目标提交精确匹配；`Setup Node 22`、`Verify Node 22`、`npm test`、`npm run build` 和验证摘要步骤均为成功。定向测试输入为空，未执行 targeted rerun；完整 npm 测试和构建实际执行。该证据只覆盖项目依赖无关测试/构建工作流，不代表浏览器设备、Cloudflare、生产部署或 Workbench 第三项远程验收已完成。
+
+
+## 2026-12-10 — PR #1346 Studio 入口与 Pages readiness 最终对齐
+
+- PR：[#1346](https://github.com/tianxin1300/openmanus-gateway/pull/1346)，原分支 `fix/studio-pages-readiness-entry`，本轮代码与测试提交为 `021fe85149338440691fd3cb121b5a0a30b58f2f`；此前提交 `1f359648403a3498dc139813f6e45316068bb860` 保留 Pages 相对入口和 `studioCount`/`studioLoaded` readiness 契约。
+- 修复前问题：`frontend/studio.js` 在 IIFE 开头设置 `window.__omStudio = true`，同步初始化异常时仍可能留下成功标记；本轮将标记移到 `init()` 完成 `mountToggle`、项目加载启动、状态节点初始化和 `window.omStudio` API 暴露之后。
+- readiness 仍要求真实相对脚本标签存在、`studioCount > 0`、`studioLoaded === true`，并保留 HTTP 状态、Cloudflare 占位页排除、连续成功和网络重试逻辑。
+- 回归测试覆盖脚本标签缺失、标签存在但脚本未执行、初始化同步异常、初始化完成和网络暂时失败后恢复。针对性测试 `node --test tests/code-mode-providers.test.cjs tests/workbench-acceptance.test.cjs`：159/159 pass，0 fail。
+- 本地验证：`npm test` 与 `npm run build` 将在该提交推送后重新执行；静态入口检查确认 `frontend/index.html` 加载 `studio.js?v=20261209-4`，根目录 `studio.js` 不存在。
+- Actions 状态：本轮提交尚未推送时，旧 SHA `1f359648...` 的 PR Checks 为 L1/L2 success、L3 success、L4 browser/device/isolated preview skipped、Cloudflare Pages success、Cloudflare Workers Builds 外部检查 failure。新 SHA 的 Checks 待推送后重新取得。
+- 本轮未部署或访问 Cloudflare Pages 预览；模拟 readiness 测试不作为真实 Pages 浏览器验收证据。生产部署未触发。
