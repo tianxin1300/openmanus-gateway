@@ -90,10 +90,6 @@ jobs:
               echo "::error::Runner image lacks browser libraries for $executable: $libs"
               missing=1
             fi
-          done < <(node - <<'NODE'
-          const { chromium, webkit } = require('@playwright/test');
-          process.stdout.write([chromium.executablePath(), webkit.executablePath()].join('\n') + '\n');
-          NODE
-          )
+          done < <(find ~/.cache/ms-playwright -type f \( -name chrome -o -name MiniBrowser \) ! -path '*/minibrowser-wpe/*')
           [ "$missing" -eq 0 ] || exit 78
           echo "INSTALLATION_ENVIRONMENT_PREPARED"
