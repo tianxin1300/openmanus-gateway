@@ -87,7 +87,7 @@ async function serveStatic(pathname, response, staticRoot) {
   if (target !== root && !target.startsWith(root + path.sep)) return false;
   try {
     const body = await readFile(target);
-    response.writeHead(200, { 'content-type': MIME.get(path.extname(target)) || 'application/octet-stream', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' });
+    response.writeHead(200, { 'content-type': MIME.get(path.extname(target)) || 'application/octet-stream', 'cache-control': 'no-store, no-cache, must-revalidate', 'pragma': 'no-cache', 'expires': '0', 'x-content-type-options': 'nosniff' });
     response.end(body);
     return true;
   } catch { return false; }
@@ -108,7 +108,8 @@ export function createServer({ env = createLocalEnv(), root = ROOT, workerImpl =
         res.end('window.DEPLOY_CONFIG = Object.freeze({ API_BASE: "" });');
         return;
       }
-      if (!['/api', '/v1', '/s'].some((prefix) => url.pathname === prefix || url.pathname.startsWith(prefix + '/'))) {
+      const isWorkerRoute = ['/api', '/v1', '/s', '/agg', '/debug', '/register', '/feishu'].some((prefix) => url.pathname === prefix || url.pathname.startsWith(prefix + '/')) || url.pathname === '/openmanus_tools.yaml' || url.pathname === '/openmanus_tools.yml';
+      if (!isWorkerRoute) {
         if (await serveStatic(url.pathname, res, staticRoot)) return;
         res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); res.end('Not Found'); return;
       }
@@ -121,7 +122,10 @@ export function createServer({ env = createLocalEnv(), root = ROOT, workerImpl =
       const responseHeaders = Object.fromEntries(response.headers.entries());
       res.writeHead(response.status, responseHeaders);
       if (req.method === 'HEAD' || !response.body) { res.end(); return; }
-      res.end(Buffer.from(await response.arrayBuffer()));
+      for await (const chunk of response.body) {
+        if (!res.write(chunk)) await new Promise((resolve) => res.once('drain', resolve));
+      }
+      res.end();
     } catch (error) {
       console.error('[local-server]', error);
       if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' });
@@ -131,7 +135,7 @@ export function createServer({ env = createLocalEnv(), root = ROOT, workerImpl =
   return server;
 }
 
-export function startServer({ port = Number(process.env.PORT || 3000), host = process.env.HOST || '127.0.0.1', ...options } = {}) {
+export function startServer({ port = Number(process.env.PORT || 3000), host = process.env.HOST || '0.0.0.0', ...options } = {}) {
   const server = createServer(options);
   server.listen(port, host, () => console.log(`聚合体本地服务已启动：http://${host}:${port}`));
   return server;

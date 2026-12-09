@@ -133,7 +133,9 @@
     ".om-btn:disabled{opacity:.5;cursor:default}",
     "#om-both-start{height:30px;padding:0 12px;border:1px solid #d8cfee;border-radius:13px;background:#f2effb;color:#5d4a9b;font:inherit;font-size:12px;font-weight:700;white-space:nowrap;cursor:pointer}",
     "#om-both-start:disabled{opacity:.55;cursor:wait}",
-    "#om-both-status{flex:1 1 100%;min-width:0;font-size:11px;color:var(--muted,#71867a);white-space:pre-wrap;overflow-wrap:anywhere}",
+    "#om-both-status{flex:1 1 100%;min-width:0;order:99;font-size:11px;color:var(--muted,#71867a);white-space:pre-wrap;overflow-wrap:anywhere}",
+    "#om-both-status:empty{display:none}",
+    "#composer-toolbar #om-code-bar{display:contents}",
     "#om-both-status a{color:inherit;text-decoration:underline}",
     ".om-file-actions{display:flex;gap:6px;padding:7px 10px;border-top:1px solid var(--line,#dfe9df)}",
     ".om-file-actions button,.om-history button{height:28px;padding:0 10px;border:1px solid var(--line,#dfe9df);border-radius:7px;background:#fff;color:#58725e;font-size:11px;cursor:pointer}",
@@ -189,10 +191,12 @@
       if (state.on) { toast("代码模式已开：之后每条消息都直接改「" + state.project + "」的代码"); check(); }
       else { toast("代码模式已关：回到普通聊天"); hide(); }
     });
+    var toolbar = document.getElementById("composer-toolbar");
     var inner = document.getElementById("composer-inner");
-    if (inner) {
+    if (toolbar || inner) {
       var bar = el("div"); bar.id = "om-code-bar"; bar.appendChild(box); bar.appendChild(sel); bar.appendChild(hintEl); bar.appendChild(bothBtn); bar.appendChild(historyBtn); bar.appendChild(bothStatus);
-      inner.insertBefore(bar, inner.firstChild);   // 放在输入框区域最上面；输入框收起时它也跟着收起
+      if (toolbar) toolbar.insertBefore(bar, toolbar.firstChild);
+      else inner.insertBefore(bar, inner.firstChild);   // 放在输入框区域最上面；输入框收起时它也跟着收起
     } else { box.classList.add("om-float"); document.body.appendChild(box); document.body.appendChild(sel); sel.style.cssText = "position:fixed;left:130px;bottom:94px;z-index:999"; }   // 页面上没有输入框区域时的备用位置
     syncToggle();
   }

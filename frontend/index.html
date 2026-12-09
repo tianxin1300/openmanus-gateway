@@ -7,7 +7,99 @@
 
 
 <style>
-:root{color-scheme:light;--ink:#19362a;--muted:#71867a;--line:#dfe9df;--panel:#fff;--canvas:#f4f8f2;--accent:#287447;--accent-dark:#1d6039;--nav:#10291f;--nav-soft:#1d4030}
+:root {
+  color-scheme: light dark;
+  --canvas: #f7f8fb;
+  --panel: #ffffff;
+  --ink: #202938;
+  --muted: #667085;
+  --line: #e4e8ef;
+  --accent: #3569d4;
+  --accent-strong: #2457bd;
+  --nav: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --canvas: #121214;
+    --panel: #1c1c1e;
+    --ink: #f4f4f5;
+    --muted: #a1a1aa;
+    --line: #27272a;
+    --accent: #3a3a3c;
+    --accent-strong: #48484a;
+    --nav: #1c1c1e;
+    --box-bg: #242428;
+    --box-border: #3a3a3c;
+  }
+  body { background: #121214 !important; color: #f4f4f5 !important; }
+  #main, #msgs { background: #121214 !important; }
+  #side { background: #1c1c1e !important; color: #f4f4f5 !important; border-right-color: #27272a !important; }
+  #head { background: rgba(28,28,30,.94) !important; border-bottom-color: #27272a !important; color: #f4f4f5 !important; }
+  #head h3 { color: #ffffff !important; }
+  #head .sec, .head-actions .header-action, #menu, #more { background: #2c2c2e !important; color: #f4f4f5 !important; border: 1px solid #3a3a3c !important; }
+  #head .sec:hover, .head-actions .header-action:hover, #menu:hover, #more:hover { background: #3a3a3c !important; color: #ffffff !important; }
+  .brand-name { color: #ffffff !important; }
+  .brand-caption { color: #a1a1aa !important; }
+  .brand-mark { background: #2c2c2e !important; color: #ffffff !important; border: 1px solid #3a3a3c !important; box-shadow: none !important; }
+  #new, #side #new { background: #2c2c2e !important; color: #ffffff !important; border: 1px solid #3a3a3c !important; box-shadow: none !important; }
+  #new:hover, #side #new:hover { background: #3a3a3c !important; }
+  .om-side-heading, .list-label { color: #a1a1aa !important; }
+  .om-project-item, .item { color: #d4d4d8 !important; background: transparent !important; border-color: transparent !important; }
+  .om-project-item:hover, .om-project-item.on, .item:hover, .item.on { background: #2c2c2e !important; border-color: #3a3a3c !important; color: #ffffff !important; }
+  .item:before { color: #a1a1aa !important; }
+  #user-settings { background: #1c1c1e !important; border-top-color: #27272a !important; color: #f4f4f5 !important; }
+  .om-avatar { background: #2c2c2e !important; color: #f4f4f5 !important; }
+  #wipe { background: #242428 !important; color: #a1a1aa !important; border: 1px solid #27272a !important; }
+  #wipe:hover { background: #2c2c2e !important; color: #ffffff !important; }
+  #status { background: #1c1c1e !important; border-color: #27272a !important; color: #a1a1aa !important; box-shadow: none !important; }
+  #status:before { background: #71717a !important; }
+  .row:before { background: #2c2c2e !important; color: #d4d4d8 !important; border: 1px solid #3a3a3c !important; }
+  .assistant .bub { background: #1c1c1e !important; border: 1px solid #27272a !important; color: #f4f4f5 !important; box-shadow: none !important; }
+  .assistant .bub h1, .assistant .bub h2, .assistant .bub h3, .assistant .bub strong, .assistant .bub b { color: #ffffff !important; }
+  .assistant .bub p, .assistant .bub li, .assistant .bub span { color: #f4f4f5 !important; }
+  .user .bub { background: #2c2c2e !important; color: #ffffff !important; border: 1px solid #3a3a3c !important; box-shadow: none !important; }
+  .user .bub > div { color: #ffffff !important; }
+  .bub blockquote { background: #242428 !important; border-left-color: #52525b !important; color: #d4d4d8 !important; }
+  .bub code:not(pre code) { background: #27272a !important; color: #e4e4e7 !important; border: 1px solid #3f3f46 !important; }
+  .bub pre { background: #18181b !important; color: #f4f4f5 !important; border: 1px solid #27272a !important; }
+  .cp { background: #27272a !important; color: #f4f4f5 !important; border: 1px solid #3f3f46 !important; }
+  #comp { background: #121214 !important; border-top-color: #27272a !important; }
+  #comp-pill { background: #242428 !important; border-color: #3a3a3c !important; color: #a1a1aa !important; }
+  #box, #box.composer-box { background: #242428 !important; border-color: #3a3a3c !important; box-shadow: none !important; }
+  #box:focus-within, #box.composer-box:focus-within { border-color: #52525b !important; box-shadow: 0 0 0 2px rgba(255,255,255,.08) !important; }
+  #box textarea, #inp, textarea { background: transparent !important; color: #ffffff !important; }
+  textarea::placeholder { color: #71717a !important; }
+  #send { background: #2c2c2e !important; color: #ffffff !important; border: 1px solid #3a3a3c !important; }
+  #send:hover { background: #3a3a3c !important; }
+  #clip, #pill-mic, #loc-toggle, #mic { background: #2c2c2e !important; color: #d4d4d8 !important; border: 1px solid #3a3a3c !important; }
+  #tobottom { background: #2c2c2e !important; color: #ffffff !important; border: 1px solid #3a3a3c !important; }
+  .suggestion { background: #1c1c1e !important; border-color: #27272a !important; color: #f4f4f5 !important; box-shadow: none !important; }
+  .suggestion:hover { background: #242428 !important; border-color: #3a3a3c !important; color: #ffffff !important; }
+  .suggestion-title { color: #ffffff !important; }
+  .suggestion-copy { color: #a1a1aa !important; }
+  .suggestion-icon { background: #2c2c2e !important; color: #d4d4d8 !important; }
+  .welcome-hero { background: #1c1c1e !important; border-color: #27272a !important; color: #f4f4f5 !important; box-shadow: none !important; }
+  .welcome-title { color: #ffffff !important; }
+  .welcome-subtitle { color: #a1a1aa !important; }
+  #preview-pane { background: #18181b !important; border-left-color: #27272a !important; color: #f4f4f5 !important; }
+  .preview-head { background: #1c1c1e !important; border-bottom-color: #27272a !important; color: #f4f4f5 !important; }
+  #msel-bar { background: #1c1c1e !important; border-top-color: #27272a !important; color: #f4f4f5 !important; }
+  #msel-bar button { background: #2c2c2e !important; color: #f4f4f5 !important; border: 1px solid #3a3a3c !important; }
+  #msel-bar .ms-done { background: #3a3a3c !important; color: #ffffff !important; }
+  #msel-exp { background: #1c1c1e !important; border-color: #27272a !important; }
+  #msel-exp button { color: #f4f4f5 !important; }
+  #msel-exp button:hover { background: #2c2c2e !important; }
+  /* Functional accents to preserve in dark mode */
+  a, .bub a { color: #60a5fa !important; text-decoration: underline !important; }
+  .om-diff { background: #18181b !important; border: 1px solid #27272a !important; color: #f4f4f5 !important; }
+  .om-del { background: rgba(239, 68, 68, 0.22) !important; color: #fca5a5 !important; }
+  .om-add { background: rgba(34, 197, 94, 0.22) !important; color: #86efac !important; }
+  .om-warn, .note { background: rgba(245, 158, 11, 0.18) !important; color: #fde047 !important; border: 1px solid rgba(245, 158, 11, 0.35) !important; }
+  .om-st.om-okc, .toolhub-row em.ok { color: #86efac !important; }
+  .om-st.om-errc, .bad, .danger { color: #fca5a5 !important; }
+  #om-code-toggle { background: #2563eb !important; color: #ffffff !important; border-color: #3b82f6 !important; }
+}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{position:fixed;left:0;right:0;top:var(--app-visual-top,0px);height:var(--app-visual-height,100dvh);font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:var(--canvas);color:var(--ink);display:flex;overflow:hidden}
@@ -162,102 +254,57 @@ textarea::placeholder{color:#a0a8b8}
  .suggestions{margin-top:19px}
  .welcome-title{font-size:26px}
 }
-.brand-mark{background:linear-gradient(145deg,#b6d96c,#438d51);box-shadow:0 6px 18px #54a65b40}
-#new{background:linear-gradient(120deg,#2c8050,#247353);box-shadow:0 8px 20px #20633c40}
-#new:hover{background:linear-gradient(120deg,#3a9660,#16847c)}
-.list-label{color:#91aa97}
-.item{color:#ccddce}
-.item:before{color:#8bad91}
-.item:hover,.item.on{background:#1c3d2c;border-color:#315a3e;color:#fff}
-.item .x{color:#a0b6a1}
-#wipe{background:#1b3929;color:#b4c8b5}
-#wipe:hover{background:#284a34;color:#fff}
-#head{background:#fbfdf9ed;border-bottom-color:#e3ebe2}
-#status{background:#f8fcf7;color:#5f8069;border-color:#dfeadf;box-shadow:0 2px 8px #245a3010}
-#status:before{background:#69a56f}
-.row:before{background:#e3f0dc;color:#39764a}
-.user .bub{background:linear-gradient(135deg,#358653,#187d78);box-shadow:0 6px 18px #27774730}
-.assistant .bub{border-color:#e3ebe1;color:#30473a;box-shadow:0 5px 18px #28482d08}
-.bub h1,.bub h2,.bub h3,.bub strong{color:#214b32}
-.bub blockquote{border-left-color:#66a777;color:#607d67;background:#f2f8f0}
-.bub code:not(pre code){background:#eef5e9;color:#347148}
-.bub pre{background:#10271e;color:#e3f1df;border-color:#254535}
-.cp{background:#294c37;color:#e8f5e6}
-.cp:hover{background:#386649}
+.brand-mark{background:var(--accent);color:#fff}
+#new{background:var(--accent);color:#fff}
+#new:hover{background:var(--accent-strong)}
+.list-label{color:var(--muted)}
+.item{color:var(--muted)}
+.item:before{color:var(--muted)}
+.item:hover,.item.on{background:var(--nav-soft,#f1f5f9);border-color:var(--line);color:var(--ink)}
+.item .x{color:var(--muted)}
+#wipe{background:var(--line);color:var(--muted)}
+#wipe:hover{background:var(--line);color:var(--ink)}
+#head{background:var(--panel);border-bottom-color:var(--line)}
+#status{background:var(--panel);color:var(--muted);border-color:var(--line)}
+#status:before{background:var(--muted)}
+.row:before{background:var(--line);color:var(--ink)}
+.user .bub{background:var(--accent);color:#fff}
+.assistant .bub{border-color:var(--line);color:var(--ink);background:var(--panel)}
+.bub h1,.bub h2,.bub h3,.bub strong{color:var(--ink)}
+.bub blockquote{border-left-color:var(--accent);color:var(--muted);background:var(--canvas)}
+.bub code:not(pre code){background:var(--canvas);color:var(--ink)}
+.bub pre{background:#18181b;color:#f4f4f5;border-color:#27272a}
+.cp{background:#27272a;color:#f4f4f5}
+.cp:hover{background:#3f3f46}
 #empty{max-width:940px;margin:clamp(24px,7vh,70px) auto 30px}
-.welcome-hero{display:grid;padding:26px 28px;background:linear-gradient(120deg,#f0f7ed,#f8fbf6 60%,#e9f5ed);border:1px solid #deeadc;border-radius:24px;box-shadow:0 15px 40px #244c2e0d;text-align:left;overflow:hidden;position:relative}
+.welcome-hero{display:grid;padding:26px 28px;background:var(--panel);border:1px solid var(--line);border-radius:24px;text-align:left;overflow:hidden;position:relative}
 .welcome-copy{position:relative;z-index:1}
-.welcome-kicker{background:#e3f1dc;color:#39754a}
-.welcome-title{color:#193b28;letter-spacing:-.8px}
-.welcome-subtitle{margin:0;max-width:470px;color:#718576}
+.welcome-kicker{background:var(--line);color:var(--ink)}
+.welcome-title{color:var(--ink);letter-spacing:-.8px}
+.welcome-subtitle{margin:0;max-width:470px;color:var(--muted)}
 .suggestions{max-width:none;margin:16px auto 0;gap:10px}
-.suggestion{background:#fff;border-color:#e1eadf;color:#31483a;box-shadow:0 5px 18px #244c2e08}
-.suggestion:hover{background:#fff;color:#294b35;border-color:#a9c99e;box-shadow:0 10px 24px #244c2e13}
-.suggestion-icon{background:#edf5e8;color:#428052}
-.suggestion-copy{color:#819083}
-#comp{background:linear-gradient(180deg,#f4f8f2,#fbfdf9);border-top-color:#e1eae0}
-#box{border-color:#dce8dc;box-shadow:0 7px 24px #244c2e0c}
-#box:focus-within{border-color:#82b38a;box-shadow:0 0 0 3px #398b5420,0 8px 25px #284b300b}
-textarea{color:#253f30}
-textarea::placeholder{color:#91a194}
-#clip{color:#426a4e;background:#edf4e9}
-#clip:hover{color:#2d643d;background:#e3efdf}
-#send{background:linear-gradient(120deg,#32834f,#167c76)}
-#send:hover{background:linear-gradient(120deg,#287348,#0e6d68)}
-#vis{color:#7a8d7d}
-#vis input{accent-color:#32834f}
-.tools button{background:#edf4e9;color:#58725e}
-.tools button:hover{background:#e1eedc;color:#365a40}
+.suggestion{background:var(--panel);border-color:var(--line);color:var(--ink)}
+.suggestion:hover{background:var(--panel);border-color:var(--accent);color:var(--ink)}
+.suggestion-icon{background:var(--canvas);color:var(--accent)}
+.suggestion-copy{color:var(--muted)}
+#comp{background:var(--panel);border-top-color:var(--line)}
+#box{border-color:var(--line)}
+#box:focus-within{border-color:var(--accent)}
+textarea{color:var(--ink)}
+textarea::placeholder{color:var(--muted)}
+#clip{color:var(--ink);background:var(--canvas)}
+#clip:hover{background:var(--line)}
+#send{background:var(--accent);color:#fff}
+#send:hover{background:var(--accent-strong)}
+#vis{color:var(--muted)}
+#vis input{accent-color:var(--accent)}
+.tools button{background:var(--canvas);color:var(--muted)}
+.tools button:hover{background:var(--line);color:var(--ink)}
 @media(max-width:700px){
  #empty{margin:24px auto 20px}
  .welcome-hero{gap:17px;padding:21px 18px;border-radius:20px}
  .suggestions{margin-top:12px}
 }
-#side{background:#f7f7f9;color:#393844;border-right:1px solid #e8e7ed}
-.brand-mark{background:linear-gradient(145deg,#8a72e8,#54aeb6);box-shadow:0 5px 14px #7463c52b}
-.brand-name{color:#302e3a}
-.brand-caption{color:#858391}
-.list-label{color:#92909d}
-.item{color:#5b5967}
-.item:before{color:#9995aa}
-.item:hover,.item.on{background:#efedf8;border-color:#e4e0f3;color:#51448b}
-.item .x{color:#9693a0}
-#new{background:linear-gradient(120deg,#816bdd,#7165c8);box-shadow:0 5px 14px #7362c526}
-#new:hover{background:linear-gradient(120deg,#755ed1,#6658bd)}
-#wipe{background:#efedf3;color:#6b6878}
-#wipe:hover{background:#e8e5ef;color:#504c60}
-#head{background:#fff;border-bottom-color:#e9e8ee}
-#status{background:#fff;color:#777583;border-color:#e9e8ef;box-shadow:0 2px 8px #24213608}
-#status:before{background:#9583df}
-.row:before{background:#f0edfc;color:#7865cc}
-.user .bub{background:linear-gradient(135deg,#8270d6,#7087c6);box-shadow:0 4px 13px #6b5bb424}
-.assistant .bub{border-color:#e9e8ef;color:#393844;box-shadow:0 5px 18px #26243a08}
-.bub h1,.bub h2,.bub h3,.bub strong{color:#34313f}
-.bub blockquote{border-left-color:#9785df;color:#706c7c;background:#f7f6fb}
-.bub code:not(pre code){background:#f1eff7;color:#6653ad}
-.bub pre{background:#24232c;color:#eeedf5;border-color:#393743}
-.cp{background:#44414f;color:#f5f4f8}
-.cp:hover{background:#5a5668}
-#empty{color:#302e3a}
-.welcome-hero{background:linear-gradient(120deg,#fff,#faf9fc 62%,#f5f3fb);border-color:#ebe9f1;box-shadow:0 10px 28px #29263808}
-.welcome-title{color:#302d3b}
-.welcome-kicker{background:#f0edfc;color:#7160c4}
-.suggestion{border-color:#e9e8ef;color:#464451;box-shadow:0 5px 18px #29263808}
-.suggestion:hover{border-color:#d6d0ef;box-shadow:0 7px 18px #2926380d;color:#413b57}
-.suggestion-icon{background:#f1effb;color:#7867c4}
-.suggestion-copy{color:#858391}
-#comp{background:linear-gradient(180deg,#f7f7f9,#fff);border-top-color:#e8e7ed}
-#box{border-color:#e4e3ea;box-shadow:0 7px 24px #2926380c}
-#box:focus-within{border-color:#b6a9e9;box-shadow:0 0 0 3px #8069d51b,0 8px 25px #29263808}
-textarea{color:#34323e}
-textarea::placeholder{color:#a09eaa}
-#clip{color:#7060b6;background:#f1eff9}
-#clip:hover{color:#5f50a4;background:#e9e5f6}
-#send{background:linear-gradient(120deg,#816bdd,#7165c8)}
-#send:hover{background:linear-gradient(120deg,#755ed1,#6658bd)}
-#vis{color:#858391}
-.tools button{background:#f1eff7;color:#6d687d}
-.tools button:hover{background:#e8e5f1;color:#514b66}
 @media(max-width:820px){
  #side{position:fixed;left:-290px;top:0;bottom:0;z-index:5;transition:left .22s;width:276px;box-shadow:12px 0 30px #24372a16}
  #side.open{left:0}
@@ -283,54 +330,6 @@ textarea::placeholder{color:#a09eaa}
  .suggestions{grid-template-columns:1fr}
 }
 .brand-mark svg{display:block;width:25px;height:25px}
-#side{background:#e5ede2;color:#3f5b45;border-right:1px solid #d8e4d5}
-.brand-mark{background:linear-gradient(145deg,#a8c591,#7da786);box-shadow:0 4px 12px #638b6b25}
-.brand-name{color:#35523c}
-.brand-caption{color:#788b78}
-.list-label{color:#82927f}
-.item{color:#516b55}
-.item:before{color:#829d7f}
-.item:hover,.item.on{background:#d8e5d4;border-color:#ccddc8;color:#365940}
-.item .x{color:#839784}
-#new{background:#789b7c;box-shadow:0 5px 12px #557d5c20}
-#new:hover{background:#6e9273}
-#wipe{background:#d9e5d5;color:#5a735c}
-#wipe:hover{background:#d0dfcc;color:#425f48}
-#head{background:#fbfdf9ed;border-bottom-color:#e3ebe2}
-#status{background:#f8fcf7;color:#5f8069;border-color:#dfeadf;box-shadow:0 2px 8px #245a3010}
-#status:before{background:#69a56f}
-.row:before{background:#e3f0dc;color:#39764a}
-.user .bub{background:linear-gradient(135deg,#789d78,#709b91);box-shadow:0 4px 12px #557d5c20}
-.assistant .bub{border-color:#e3ebe1;color:#30473a;box-shadow:0 5px 18px #28482d08}
-.bub h1,.bub h2,.bub h3,.bub strong{color:#214b32}
-.bub blockquote{border-left-color:#66a777;color:#607d67;background:#f2f8f0}
-.bub code:not(pre code){background:#eef5e9;color:#347148}
-.bub pre{background:#10271e;color:#e3f1df;border-color:#254535}
-.cp{background:#294c37;color:#e8f5e6}
-.cp:hover{background:#386649}
-#empty{color:#19362a}
-.welcome-hero{grid-template-columns:1fr;background:linear-gradient(120deg,#f2f7ef,#f8faf6 60%,#eff6ef);border-color:#e5ece1;box-shadow:0 10px 28px #244c2e08;padding:32px 36px}
-.welcome-copy{max-width:720px}
-.welcome-title{color:#2f4934}
-.welcome-kicker{background:#eaf2e5;color:#658267}
-.welcome-subtitle{color:#718576}
-.suggestion{border-color:#e1eadf;color:#31483a;box-shadow:0 5px 18px #244c2e08}
-.suggestion:hover{border-color:#c2d3bd;box-shadow:0 7px 18px #244c2e0c;color:#294b35}
-.suggestion-icon{background:#edf5e8;color:#428052}
-.suggestion-copy{color:#819083}
-#comp{background:linear-gradient(180deg,#f4f8f2,#fbfdf9);border-top-color:#e1eae0}
-#box{border-color:#dce8dc;box-shadow:0 7px 24px #244c2e0c}
-#box:focus-within{border-color:#82b38a;box-shadow:0 0 0 3px #398b5420,0 8px 25px #284b300b}
-textarea{color:#253f30}
-textarea::placeholder{color:#91a194}
-#clip{color:#426a4e;background:#edf4e9}
-#clip:hover{color:#2d643d;background:#e3efdf}
-#send{background:linear-gradient(120deg,#789b7c,#6c958d)}
-#send:hover{background:linear-gradient(120deg,#6e9273,#60867e)}
-#vis{color:#7a8d7d}
-#vis input{accent-color:#32834f}
-.tools button{background:#edf4e9;color:#58725e}
-.tools button:hover{background:#e1eedc;color:#365a40}
 #side{flex:0 0 276px;transition:width .22s,flex-basis .22s,padding .22s,border-color .22s,left .22s}
 body.sidebar-collapsed #side{width:0;flex-basis:0;padding-left:0;padding-right:0;border-right-width:0;overflow:hidden}
 body.sidebar-collapsed #side>*{opacity:0;pointer-events:none}
@@ -418,6 +417,7 @@ body.sidebar-open #side-scrim{display:block}
 
 /* 构建细节：统一键盘焦点与可见按钮反馈 */
 button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #a9cda4;outline-offset:2px}
+#box textarea:focus,#box textarea:focus-visible,#inp:focus,#inp:focus-visible{outline:0!important;outline-width:0!important;outline-style:none!important;box-shadow:none!important}
 .suggestion{cursor:pointer}
 .suggestions .map-assist{grid-column:1/-1}.map-chips{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;margin:-2px 0 2px}.map-panel{grid-column:1/-1;background:#fff;border:1px solid #e3ece4;border-radius:16px;padding:4px 14px 10px}.map-panel>summary{cursor:pointer;font-weight:700;font-size:15px;padding:10px 0;color:#2d4a35;list-style:none}.map-panel>summary::-webkit-details-marker{display:none}.map-panel>summary::after{content:"▾";float:right;color:#6b7a70}.map-panel:not([open])>summary::after{content:"▸"}.mp-g{margin:6px 0 4px}.mp-t{font-size:12px;color:#6b7a70;margin:2px 2px 6px}.map-card{padding:12px 14px 12px}.map-card .mc-h{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px;color:#2d4a35}.map-card .mp-t{margin:4px 0 10px}.map-card .map-chips{margin:0 0 10px}.map-card .map-chips:last-child{margin-bottom:0}.map-card .mc-quick button{flex:0 0 auto;min-width:0;padding:7px 13px;font-size:13px}.map-card .map-chips button{flex:1;min-width:140px;padding:10px 13px;font-size:14px}
 .map-chips button{padding:7px 13px;border-radius:999px;border:1px solid #d3e4cf;background:#f1f7ee;color:#2d6a3f;font-size:13px;font-weight:650}.suggestions .suggestion:not(.map-assist){padding:11px 14px}.suggestions .suggestion:not(.map-assist) .suggestion-icon{display:inline-grid;margin:0 8px 0 0;vertical-align:middle}.suggestions .suggestion:not(.map-assist) .suggestion-title{vertical-align:middle}
@@ -434,30 +434,28 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 .composer-attach span{display:block;transform:translateY(-1px)}
 .composer-attach:hover{background:#e5f1e1;border-color:#bcd6b9;color:#356c40;box-shadow:0 5px 12px rgba(55,101,59,.12)}
 .composer-attach:active{background:#dcebd9;transform:translateY(1px);box-shadow:none}
-.composer-field{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
-.composer-field textarea{display:block;width:100%;min-height:40px;max-height:160px;padding:9px 4px 3px;border:0;outline:0;resize:none;background:transparent;color:#253b2b;font-size:14px;line-height:1.55;overflow-y:auto}
-.composer-field textarea::placeholder{color:#96a49a}
-/* 输入框由 JS 按内容自动增高，达到上限后内部滚动 */
-.composer-field textarea{flex:0 0 auto!important;height:40px;min-height:40px;max-height:180px!important;overflow-y:hidden;overscroll-behavior:contain}
-.composer-meta{height:18px;display:flex;align-items:center;gap:8px;color:#94a197;font-size:10px;line-height:1}
-#input-hint{flex:1}
-#charcount{min-width:25px;text-align:right;color:#a4afa6}
-#clearinp{display:none;width:18px;height:18px;padding:0;border-radius:50%;background:#eef4eb;color:#76907a;font-size:14px;line-height:16px;box-shadow:none}
-#clearinp.on{display:inline-grid;place-items:center}
-#clearinp:hover{background:#e1ecdf;color:#416a48;box-shadow:none}
-#send{height:40px;min-width:72px;padding:0 16px;border-radius:12px;background:linear-gradient(135deg,#709b76,#5f8d7d);color:#fff;box-shadow:0 5px 13px rgba(76,127,83,.22);transition:background .18s,transform .18s,box-shadow .18s}
+.composer-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;margin:0 0 8px;padding:0 2px}
+#composer-toolbar #om-code-bar{margin:0!important;padding:0!important;gap:6px!important;align-items:center}
+#om-both-status:empty{display:none!important}
+.composer-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:0;padding:0}
+#composer-actions #loc-toggle{height:30px;padding:0 11px;border-radius:13px;font-size:12px}
+#composer-actions .composer-mic{width:auto;height:30px;flex:none;display:inline-flex;align-items:center;gap:5px;padding:0 11px;border:1px solid #d9e7d7;border-radius:13px;background:#f1f7ee;color:#4d7d55;font-size:12px;font-weight:650}
+#composer-actions .composer-mic:hover{background:#e5f1e1;border-color:#bcd6b9;color:#356c40}
+#composer-actions .composer-mic.rec{background:#e5604f;border-color:#e5604f;color:#fff}
+#box textarea{flex:1 1 0;min-width:0;display:block;height:40px;min-height:40px;max-height:180px!important;padding:9px 4px;border:0;outline:0!important;box-shadow:none!important;resize:none;background:transparent;color:#253b2b;font-size:14px;line-height:1.55;overflow-y:hidden;overscroll-behavior:contain}
+#box textarea::placeholder{color:#96a49a}
+#send{height:40px;min-width:72px;padding:0 16px;border-radius:12px;background:var(--accent);color:#fff;box-shadow:none;transition:background .18s,transform .18s}
 #send:before{content:"➤";margin-right:6px;font-size:12px}
 #send.is-stop:before{content:"■"}
-#send:hover{background:linear-gradient(135deg,#608e67,#4f7d6f);box-shadow:0 7px 16px rgba(76,127,83,.27)}
-#send.is-stop{background:linear-gradient(135deg,#b2786d,#a56565)}
-#send.is-stop:hover{background:linear-gradient(135deg,#a5685f,#925858)}
+#send:hover{background:var(--accent-strong)}
+#send.is-stop{background:#dc2626}
+#send.is-stop:hover{background:#b91c1c}
 #vis{padding-top:9px}
 @media(max-width:700px){
  #comp{padding:9px 12px calc(11px + env(safe-area-inset-bottom))}
  .composer-box{gap:6px;padding:6px;border-radius:16px}
  .composer-attach{width:38px;height:38px;flex-basis:38px;border-radius:11px;font-size:22px}
- .composer-field textarea{min-height:38px;padding:8px 2px 3px;font-size:16px}
- .composer-meta{font-size:9px}
+ #box textarea{min-height:38px;padding:8px 2px;font-size:16px}
  #send{height:38px;min-width:62px;padding:0 12px}
 }
 
@@ -517,8 +515,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 
 /* 聚合体三栏工作空间 */
 #side{width:260px;flex:0 0 260px;padding:16px 12px 12px;background:#f7f7f9;color:#393844;border-right:1px solid #e8e7ed;overflow:hidden}
-.om-brand{padding:4px 6px 16px;gap:9px;border-bottom:1px solid #e8e7ed}.om-brand-copy{min-width:0;flex:1}.om-brand .brand-mark{width:34px;height:34px;border-radius:11px;background:linear-gradient(145deg,#8a72e8,#54aeb6);box-shadow:0 5px 14px #7463c52b}.om-brand .brand-name{color:#302e3a;font-size:15px}.om-brand .brand-caption{color:#858391}.side-icon-btn{width:28px;height:28px;display:grid;place-items:center;padding:0;border-radius:8px;background:transparent;color:#898795;font-size:17px;box-shadow:none}.side-icon-btn:hover{background:#efedf8;color:#51448b;box-shadow:none}
-.om-side-scroll{flex:1;min-height:0;overflow:auto;padding:13px 2px 10px}.om-new-chat{width:100%;margin:0 0 16px;padding:9px 11px;border-radius:10px;background:linear-gradient(120deg,#816bdd,#7165c8);color:#fff;text-align:left;font-size:12px;box-shadow:0 5px 14px #7c6bd02b}.om-new-chat:hover{background:linear-gradient(120deg,#725fcf,#6358ba);box-shadow:0 7px 16px #7c6bd033}.om-side-section{margin:0 0 17px}.om-side-heading{display:flex;align-items:center;justify-content:space-between;padding:0 7px 7px;color:#92909d;font-size:11px;font-weight:750;letter-spacing:.3px}.om-mini-btn{width:23px;height:23px;padding:0;border-radius:7px;background:transparent;color:#9996a7;font-size:15px;line-height:1;box-shadow:none}.om-mini-btn:hover{background:#efedf8;color:#51448b;box-shadow:none}.om-search-wrap{display:none;margin:0 2px 7px}.om-search-wrap.on{display:block}.om-search-wrap input{width:100%;padding:8px 10px;border:1px solid #e3e1ec;border-radius:9px;background:#fff;color:#413f4d;font-size:12px;outline:0}.om-search-wrap input:focus{border-color:#baaef2;box-shadow:0 0 0 3px #8a72e81c}
+.om-brand{padding:4px 6px 16px;gap:9px;border-bottom:1px solid #e8e7ed}.om-brand-copy{min-width:0;flex:1}.om-brand .brand-mark{width:34px;height:34px;border-radius:11px;background:var(--agg-accent,#2563eb);color:#fff;box-shadow:none}.om-brand .brand-name{color:#302e3a;font-size:15px}.om-brand .brand-caption{color:#858391}.side-icon-btn{width:28px;height:28px;display:grid;place-items:center;padding:0;border-radius:8px;background:transparent;color:#898795;font-size:17px;box-shadow:none}.side-icon-btn:hover{background:#efedf8;color:#51448b;box-shadow:none}
+.om-side-scroll{flex:1;min-height:0;overflow:auto;padding:13px 2px 10px}.om-new-chat{width:100%;margin:0 0 16px;padding:9px 11px;border-radius:10px;background:var(--agg-accent,#2563eb);color:#fff;text-align:left;font-size:12px;box-shadow:none}.om-new-chat:hover{background:var(--agg-accent-strong,#1d4ed8)}.om-side-section{margin:0 0 17px}.om-side-heading{display:flex;align-items:center;justify-content:space-between;padding:0 7px 7px;color:#92909d;font-size:11px;font-weight:750;letter-spacing:.3px}.om-mini-btn{width:23px;height:23px;padding:0;border-radius:7px;background:transparent;color:#9996a7;font-size:15px;line-height:1;box-shadow:none}.om-mini-btn:hover{background:#efedf8;color:#51448b;box-shadow:none}.om-search-wrap{display:none;margin:0 2px 7px}.om-search-wrap.on{display:block}.om-search-wrap input{width:100%;padding:8px 10px;border:1px solid #e3e1ec;border-radius:9px;background:#fff;color:#413f4d;font-size:12px;outline:0}.om-search-wrap input:focus{border-color:#baaef2;box-shadow:0 0 0 3px #8a72e81c}
 .om-project-list,.om-model-list,.om-library-list{display:grid;gap:3px}.om-project-item,.om-model-list button,.om-library-item{display:flex;align-items:center;gap:8px;width:100%;min-height:33px;padding:7px 9px;border-radius:9px;background:transparent;color:#64616f;text-align:left;font-size:12px;font-weight:550;box-shadow:none}.om-project-item:hover,.om-project-item.on,.om-model-list button:hover,.om-model-list button.on,.om-library-item:hover{background:#efedf8;color:#51448b;box-shadow:none}.om-project-dot{width:20px;color:#8b7bdc;text-align:center}.om-model-list{grid-template-columns:1fr 1fr}.om-model-list button{min-width:0;padding:7px 6px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.om-model-list button span{display:grid;place-items:center;width:21px;height:21px;flex:0 0 21px;border-radius:6px;background:#eef0fb;color:#7463c5;font-size:10px;font-weight:750}.om-current-model{max-width:112px;padding:3px 7px;border-radius:999px;background:#efedf8;color:#7463c5;font-size:9px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.om-library-item{font-size:11px}.om-library-item .om-file-icon{display:grid;place-items:center;width:22px;height:22px;border-radius:6px;background:#edf5e8;color:#5b8d61}.om-library-item .om-file-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.om-library-empty{padding:7px 8px;color:#aaa8b3;font-size:10px;line-height:1.5}.om-view-all{display:block;width:100%;padding:7px 9px;background:transparent;color:#807b91;text-align:left;font-size:11px;box-shadow:none}.om-view-all:hover{background:#f0eef8;color:#5e51a0;box-shadow:none}.om-view-all span{float:right;font-size:16px}.om-wipe{width:100%;margin-top:5px;padding:6px 8px!important;background:transparent!important;color:#aaa7b0!important;font-size:10px!important;text-align:left;box-shadow:none!important}.om-wipe:hover{background:#f9eeee!important;color:#a65f68!important}.om-user-settings{display:flex;align-items:center;gap:9px;width:100%;padding:10px 8px;border-top:1px solid #e8e7ed;border-radius:0;background:transparent;color:#5a5765;text-align:left;box-shadow:none}.om-user-settings:hover{background:#efedf8;color:#51448b;box-shadow:none}.om-avatar{display:grid;place-items:center;width:28px;height:28px;border-radius:9px;background:#e5e1fa;color:#6c5bc4;font-size:12px;font-weight:800}.om-user-copy{display:flex;flex-direction:column;gap:2px;flex:1}.om-user-copy b{font-size:12px}.om-user-copy small{font-size:10px;color:#aaa8b3;font-weight:400}
 #preview-pane{display:none;flex:0 0 420px;width:420px;min-width:0;flex-direction:column;background:#fbfdfb;border-left:1px solid #e1e9df;color:#304936;box-shadow:-8px 0 25px #244c2e08}.preview-open #preview-pane{display:flex}.preview-head{height:58px;flex:0 0 58px;display:flex;align-items:center;justify-content:space-between;padding:0 14px;border-bottom:1px solid #e1e9df;background:#fff}.preview-head strong{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.preview-close{width:30px;height:30px;padding:0;border-radius:9px;background:#eef4ec;color:#718674;font-size:20px;box-shadow:none}.preview-close:hover{background:#e2eee0;color:#3b6541;box-shadow:none}.preview-body{flex:1;min-height:0;overflow:auto;padding:18px}.preview-empty{height:100%;display:grid;place-items:center;text-align:center;color:#9aaa9c;font-size:12px;line-height:1.7}.preview-body img{display:block;max-width:100%;max-height:70vh;margin:0 auto;border-radius:12px}.preview-body iframe{width:100%;height:calc(100vh - 130px);border:1px solid #dfe9df;border-radius:10px;background:#fff}.preview-body audio,.preview-body video{display:block;width:100%;margin:10px 0}.preview-body video{max-height:70vh;background:#17241c;border-radius:10px}.preview-actions{display:flex;gap:8px;justify-content:center;margin-top:14px}.preview-download{display:inline-block;padding:8px 12px;border-radius:9px;background:#287447;color:#fff;text-decoration:none;font-size:12px;font-weight:650}.preview-copy{padding:8px 12px!important;font-size:12px!important}.preview-table{width:100%;border-collapse:collapse;font-size:11px;background:#fff}.preview-table th,.preview-table td{border:1px solid #dfe9df;padding:6px 7px;text-align:left;vertical-align:top}.preview-table th{background:#edf5e8;color:#315f39}.preview-code{margin:0;padding:14px;background:#10271e;color:#e3f1df;border-radius:11px;overflow:auto;font-size:12px;line-height:1.7;white-space:pre-wrap;word-break:break-word}.preview-text{white-space:pre-wrap;line-height:1.7;font-size:13px;color:#405d45}.message-file{cursor:pointer}.message-file:hover{outline:2px solid #b9d9bd;outline-offset:1px}.message-file{border:0;font:inherit;text-align:left;cursor:pointer}.file-preview-label,.library-preview-label{margin-left:auto;padding:2px 6px;border-radius:999px;background:#dff0dc;color:#3e7547;font-size:10px;white-space:nowrap}.user .file-preview-label{background:rgba(255,255,255,.22);color:#fff}.om-library-item{cursor:pointer}.om-library-item .library-preview-label{flex:0 0 auto}
 #settings-mask{position:fixed;inset:0;z-index:120;display:none;align-items:center;justify-content:center;padding:20px;background:#17241c66;backdrop-filter:blur(4px)}#settings-mask.on{display:flex}.settings-card{width:min(520px,100%);max-height:min(82vh,720px);overflow:auto;background:#fbfdfb;border:1px solid #dce8da;border-radius:20px;box-shadow:0 20px 60px #19362a30;color:#304936}.settings-head{display:flex;align-items:center;justify-content:space-between;padding:16px 18px;border-bottom:1px solid #e2ebe0}.settings-head strong{font-size:16px}.settings-close{width:30px;height:30px;padding:0;border-radius:9px;background:#eef4ec;color:#718674;font-size:20px;box-shadow:none}.settings-close:hover{background:#e2eee0;color:#3b6541;box-shadow:none}.settings-view{padding:10px 12px 16px}.settings-view[hidden]{display:none}.settings-row{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:12px 10px;border:0;border-bottom:1px solid #edf2eb;border-radius:9px;background:transparent;color:#405d45;text-align:left;font-size:13px;box-shadow:none}.settings-row:hover{background:#edf5eb;color:#315f39;box-shadow:none}.settings-row small{display:block;color:#9aa99b;font-size:10px;margin-top:3px}.settings-row .arrow{color:#9aa99b;font-size:18px}.settings-subtitle{padding:10px 10px 7px;color:#909f91;font-size:11px;font-weight:750}.settings-control{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 10px;color:#405d45;font-size:12px}.settings-control input[type=range]{accent-color:#5d9867}.settings-control select{padding:7px 9px;border:1px solid #dce8da;border-radius:8px;background:#fff;color:#405d45}.settings-toggle{width:38px;height:22px;padding:2px;border-radius:99px;background:#cbd8cb;box-shadow:none}.settings-toggle.on{background:#5d9867}.settings-toggle i{display:block;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .18s}.settings-toggle.on i{transform:translateX(16px)}
@@ -609,19 +607,37 @@ mark.hit-mark{background:#ffe58a;color:inherit;border-radius:3px;padding:0 1px}
 }
 
 /* v2：左边栏改成和主页同一套绿色 */
-#side{background:#f3f7f1!important;color:#3f5b45!important;border-right:1px solid #e1eadf!important}
-.om-brand-sub,.om-side-heading,.om-library-empty,.om-user-copy small{color:#93a596!important}
-.om-new-chat{background:#3f7a4c!important;color:#fff!important;box-shadow:0 5px 14px #3f7a4c2b!important}
-.om-new-chat:hover{background:#33683f!important}
-.om-mini-btn{color:#8aa08d!important}
-.om-project-item,.om-model-list button,.om-library-item,.om-user-settings,.om-view-all{color:#55705a!important}
-.om-mini-btn:hover,.om-project-item:hover,.om-project-item.on,.om-model-list button:hover,.om-model-list button.on,.om-library-item:hover,.om-user-settings:hover,.om-view-all:hover{background:#e3eee0!important;color:#2f5c39!important}
-.om-project-dot,.om-model-list button span,.om-current-model{color:#4f8a5a!important}
-.om-model-list button span,.om-current-model,.om-avatar{background:#e3eee0!important;color:#3f7a4c!important}
-.om-user-settings{border-top-color:#e1eadf!important}
-.om-search-wrap input{border-color:#dbe6d8!important}.om-search-wrap input:focus{border-color:#9cc3a0!important;box-shadow:0 0 0 3px #5d986722!important}
-#side .x{opacity:.55}#side .x:hover{opacity:1;color:#b4534f!important;background:#f8ecea!important}
-#side .om-brand-mark,#side .brand-mark,#side [class*=brand-mark],#side [class*=logo]{background:linear-gradient(145deg,#5d9867,#3f7a4c)!important;color:#fff!important;box-shadow:0 5px 14px #3f7a4c33!important}
+@media (prefers-color-scheme: light) {
+  #side{background:#f7f8fa!important;color:#202938!important;border-right:1px solid #e4e8ef!important}
+  .om-brand-sub,.om-side-heading,.om-library-empty,.om-user-copy small{color:#64748b!important}
+  .om-new-chat{background:#2563eb!important;color:#fff!important;box-shadow:0 4px 12px rgba(37,99,235,.2)!important}
+  .om-new-chat:hover{background:#1d4ed8!important}
+  .om-mini-btn{color:#64748b!important}
+  .om-project-item,.om-model-list button,.om-library-item,.om-user-settings,.om-view-all{color:#334155!important}
+  .om-mini-btn:hover,.om-project-item:hover,.om-project-item.on,.om-model-list button:hover,.om-model-list button.on,.om-library-item:hover,.om-user-settings:hover,.om-view-all:hover{background:#edf2f7!important;color:#0f172a!important}
+  .om-project-dot,.om-model-list button span,.om-current-model{color:#2563eb!important}
+  .om-model-list button span,.om-current-model,.om-avatar{background:#edf2f7!important;color:#2563eb!important}
+  .om-user-settings{border-top-color:#e4e8ef!important}
+  .om-search-wrap input{border-color:#cbd5e1!important}.om-search-wrap input:focus{border-color:#3b82f6!important;box-shadow:0 0 0 3px rgba(59,130,246,.15)!important}
+  #side .x{opacity:.55}#side .x:hover{opacity:1;color:#b4534f!important;background:#f8ecea!important}
+  #side .om-brand-mark,#side .brand-mark,#side [class*=brand-mark],#side [class*=logo]{background:#2563eb!important;color:#fff!important;box-shadow:0 4px 12px rgba(37,99,235,.2)!important}
+}
+@media (prefers-color-scheme: dark) {
+  #side{background:#1c1c1e!important;color:#f4f4f5!important;border-right:1px solid #27272a!important}
+  .om-brand-sub,.om-side-heading,.om-library-empty,.om-user-copy small{color:#a1a1aa!important}
+  .om-new-chat{background:#2c2c2e!important;color:#ffffff!important;border:1px solid #3a3a3c!important;box-shadow:none!important}
+  .om-new-chat:hover{background:#3a3a3c!important}
+  .om-mini-btn{color:#a1a1aa!important}
+  .om-project-item,.om-model-list button,.om-library-item,.om-user-settings,.om-view-all{color:#d4d4d8!important}
+  .om-mini-btn:hover,.om-project-item:hover,.om-project-item.on,.om-model-list button:hover,.om-model-list button.on,.om-library-item:hover,.om-user-settings:hover,.om-view-all:hover{background:#2c2c2e!important;color:#ffffff!important}
+  .om-project-dot,.om-model-list button span,.om-current-model{color:#d4d4d8!important}
+  .om-model-list button span,.om-current-model,.om-avatar{background:#2c2c2e!important;color:#f4f4f5!important}
+  .om-user-settings{border-top-color:#27272a!important}
+  .om-search-wrap input{background:#242428!important;border-color:#3a3a3c!important;color:#ffffff!important}
+  .om-search-wrap input:focus{border-color:#52525b!important;box-shadow:0 0 0 2px rgba(255,255,255,.08)!important}
+  #side .x{opacity:.7}#side .x:hover{opacity:1;color:#fca5a5!important;background:#3a2020!important}
+  #side .om-brand-mark,#side .brand-mark,#side [class*=brand-mark],#side [class*=logo]{background:#2c2c2e!important;color:#ffffff!important;border:1px solid #3a3a3c!important;box-shadow:none!important}
+}
 /* v2：线条图标 */
 .om-ic{display:inline-flex;width:15px;height:15px;vertical-align:-3px;margin-right:4px}
 .om-ic svg{width:100%;height:100%;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -723,10 +739,10 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
   #wb-bar button{flex:0 0 auto!important;min-height:36px!important;padding:5px 9px!important;font-size:11px!important}
   /* Keep the close action reachable even when the action row overflows horizontally. */
   #wb-bar{padding-right:52px!important}
-  #wb-bar #wb-close{position:fixed!important;top:calc(8px + env(safe-area-inset-top,0px))!important;right:8px!important;z-index:400!important;min-width:36px!important;box-shadow:0 0 0 6px #1b2230!important}
+  #wb-bar #wb-close{position:fixed!important;top:calc(8px + env(safe-area-inset-top,0px))!important;right:8px!important;z-index:400!important;min-width:36px!important;box-shadow:0 2px 8px rgba(0,0,0,0.25)!important}
 }
 </style>
-<link rel="stylesheet" href="/aggregator-workspace.css?v=20261208">
+<link rel="stylesheet" href="/aggregator-workspace.css?v=20261209-4">
 </head>
 <body data-product="aggregator">
 <aside id="side">
@@ -785,14 +801,36 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
     <div id="comp-pill" role="button" tabindex="0" aria-label="展开输入框"><span id="pill-text">写回复…</span><button id="pill-mic" class="composer-mic" type="button" title="语音输入" aria-label="语音输入"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><span class="pill-up" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></span></div>
     <div id="composer-inner">
     <div id="att"></div>
+    <div id="toolhub-popover" class="toolhub-popover" role="dialog" aria-label="Tool Hub 授权工具集" hidden>
+      <div class="toolhub-pop-head">
+        <strong id="toolhub-pop-title">Tool Hub · 授权工具与技能</strong>
+        <button id="toolhub-refresh" class="sec" type="button">刷新状态</button>
+      </div>
+      <div class="toolhub-pop-body">
+        <div class="toolhub-quick-row">
+          <button id="toolhub-q-web" class="toolhub-quick-btn" type="button">联网搜索</button>
+          <button id="toolhub-q-fetch" class="toolhub-quick-btn" type="button">自动读链接</button>
+          <button id="toolhub-q-vision" class="toolhub-quick-btn" type="button">模型看图</button>
+        </div>
+        <div id="toolhub-list" class="toolhub-list"><div class="toolhub-row"><span>点击后从后端读取授权工具状态</span><em>待读取</em></div></div>
+      </div>
+    </div>
+    <div id="composer-toolbar" class="composer-toolbar">
+      <div id="composer-actions" class="composer-actions" aria-label="输入辅助工具">
+        <button id="loc-toggle" class="loc-t" type="button" aria-pressed="false" title="定位开关：打开后，“附近…”实时用你当前的经纬度"><i></i><span>定位关</span></button>
+        <button id="mic" class="composer-mic" type="button" title="语音输入：点一下开始/结束，长按说话，松开结束" aria-label="语音输入"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>语音</span></button>
+      </div>
+      <div class="intent-router-controls" aria-label="意图路由器">
+        <button id="toolhub-chip" class="intent-toolhub-btn" type="button" aria-expanded="false" aria-controls="toolhub-popover" title="查看并切换已授权 Tool Hub 工具集">工具集</button>
+        <div id="intent-mode-switch" class="intent-mode-switch" role="group" aria-label="执行模式切换">
+          <button type="button" data-exec-mode="direct" aria-pressed="true" title="Direct：直接响应并执行">Direct</button>
+          <button type="button" data-exec-mode="plan" aria-pressed="false" title="Plan：先输出认知规划与工具边界，再执行">Plan</button>
+        </div>
+      </div>
+    </div>
     <div id="box" class="composer-box" role="group" aria-label="消息输入区">
       <button id="clip" class="sec composer-attach" type="button" title="添加到对话" aria-label="添加到对话"><span aria-hidden="true">＋</span></button>
-      <div class="composer-field">
-        <textarea id="inp" rows="1" placeholder="写回复…" aria-label="消息输入框"></textarea>
-        <div class="composer-meta"><span id="input-hint">Enter 发送 · Shift+Enter 换行</span><span id="charcount">0</span><button id="clearinp" type="button" title="清空输入内容" aria-label="清空输入内容">×</button></div>
-      </div>
-      <button id="loc-toggle" class="loc-t" type="button" aria-pressed="false" title="定位开关：打开后，“附近…”实时用你当前的经纬度"><i></i><span>定位关</span></button>
-      <button id="mic" class="composer-mic" type="button" title="语音输入：点一下开始/结束，长按说话，松开结束" aria-label="语音输入"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+      <textarea id="inp" rows="1" placeholder="写回复…" aria-label="消息输入框"></textarea>
       <button id="send" type="button" title="发送消息（Enter）" aria-label="发送消息">发送</button>
     </div>
     <div id="tr-tray" hidden></div>
@@ -818,7 +856,9 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
 <div id="connector-mask" aria-hidden="true"><div id="connector-card" role="dialog" aria-label="连接器"><div class="attach-head"><strong>连接器</strong><button id="connector-x" class="sheet-close" type="button" aria-label="关闭连接器">×</button></div><p class="connector-copy">连接外部服务后，可以把资料库、任务和工具带入对话。</p><div id="connector-items" class="connector-items"><button type="button" data-connector="资料库">▥ <span>资料库</span><em>未连接</em></button><button type="button" data-connector="任务服务">☷ <span>任务服务</span><em>未连接</em></button><button type="button" data-connector="创作工具">✣ <span>创作工具</span><em>未连接</em></button></div></div></div>
 
 <div id="auth-mask" role="dialog" aria-modal="true" aria-label="登录聚合体"><div id="auth-card"><div class="auth-brand"><div class="auth-mark">M</div><div><h1 class="auth-title">登录聚合体</h1><p class="auth-sub">登录后才能使用聊天、历史记录和文件上传</p></div></div><form id="auth-form"><input id="auth-user" class="auth-field" autocomplete="username" placeholder="手机号或邮箱" required><input id="auth-pw" class="auth-field" type="password" autocomplete="current-password" placeholder="密码（至少 6 位）" required><div id="auth-error" class="auth-error" role="alert"></div><div class="auth-actions"><button id="auth-submit" type="submit">登录</button><button id="auth-register" class="sec" type="button">注册账号</button></div></form><div class="auth-switch">账号由聚合体网关管理，Token 仅保存在当前浏览器</div></div></div>
-<script src="/workspace-home.js"></script>
+<script src="/deploy-config.js"></script>
+<script src="/workspace-stores.js?v=20261209-4"></script>
+<script src="/workspace-home.js?v=20261209-4"></script>
 <script>
 const GATEWAY = (() => {
   const production = "https://openmanus-gateway.tianxinyuan881.workers.dev";
@@ -835,6 +875,7 @@ const GATEWAY = (() => {
       candidate.pathname === "/" && !candidate.username && !candidate.password;
     if (localPreview || workerPreview) return candidate.origin;
   } catch (_) {}
+  if (window.DEPLOY_CONFIG && typeof window.DEPLOY_CONFIG.API_BASE === "string") return window.DEPLOY_CONFIG.API_BASE;
   // Never silently send a Pages branch preview to the production Worker.
   return pagesPreview ? "" : production;
 })();
@@ -1848,9 +1889,23 @@ function render() {
     const workspaceModel = document.getElementById("workspace-current-model");
     const currentModel = document.getElementById("current-model");
     if (workspaceModel && currentModel) workspaceModel.textContent = currentModel.textContent || "自动选择";
-    box.querySelectorAll("[data-open-workbench]").forEach(btn => btn.addEventListener("click", () => { const trigger = document.getElementById("wb-open"); if (trigger) trigger.click(); }));
+    box.querySelectorAll("[data-open-workbench]").forEach(btn => btn.addEventListener("click", () => {
+      if (btn.dataset.executionMode && window.WorkspaceStores) window.WorkspaceStores.SessionStore.setExecutionMode(btn.dataset.executionMode);
+      if (btn.dataset.prompt && $("inp")) { $("inp").value = btn.dataset.prompt; $("inp").dispatchEvent(new Event("input")); }
+      const reqTab = btn.dataset.openWorkbench;
+      if (reqTab) window.__wbRequestedTab = reqTab;
+      const trigger = document.getElementById("wb-open");
+      if (trigger) trigger.click();
+    }));
     box.querySelectorAll("[data-map]").forEach(btn => btn.onclick = () => { if (window.rtOpen) window.rtOpen(); });
-    box.querySelectorAll("[data-prompt]").forEach(btn => btn.onclick = () => { $("inp").value = btn.dataset.prompt; $("inp").focus(); $("inp").dispatchEvent(new Event("input")); });
+    box.querySelectorAll("[data-prompt]").forEach(btn => {
+      if (btn.hasAttribute("data-open-workbench")) return;
+      btn.onclick = () => {
+        if (btn.dataset.executionMode && window.WorkspaceStores) window.WorkspaceStores.SessionStore.setExecutionMode(btn.dataset.executionMode);
+        if (btn.dataset.enableWebsearch) { PREFS.webSearch = true; savePrefs(); syncWebUI(); }
+        $("inp").value = btn.dataset.prompt; $("inp").focus(); $("inp").dispatchEvent(new Event("input"));
+      };
+    });
     box.querySelectorAll("[data-pick]").forEach(btn => btn.onclick = () => { $("inp").value = btn.dataset.pick; $("inp").dispatchEvent(new Event("input")); const f = $("file"); if (f) f.click(); });
     box.querySelectorAll("[data-task]").forEach(btn => btn.onclick = () => workTask());
     box.querySelectorAll("[data-info]").forEach(btn => btn.onclick = () => { if (window.omInfoPanel) window.omInfoPanel(btn.dataset.info); else toast("面板还没加载好，请刷新页面"); });
@@ -2055,6 +2110,10 @@ async function send() {
   const um = {at: Date.now(), role: "user", task_id: newTaskId(), text: text || "(仅上传文件)", parent_task_id: priorTask ? priorTask.task_id : "", ctx, files: pending.map(p => ({name: p.name, kind: p.kind, type: p.type, size: p.size, thumb: p.thumb, serverId: p.serverId || null, expiresDays: p.serverExpiresDays || null, uploadWarn: p.uploadWarn || null, transferred: !p.uploadWarn})), notes};
   const taskId = um.task_id;
   window.__omActiveTaskId = taskId;
+  if (window.WorkspaceStores) {
+    window.WorkspaceStores.SessionStore.set({ chatId: c.id, taskId });
+    window.WorkspaceStores.SessionStore.pushTrace({ stage: "understand", action: "提交目标", detail: (text || "(仅上传文件)").slice(0, 120), status: window.WorkspaceStores.SessionStore.get().executionMode });
+  }
   if (hardClassify(text) && !pending.length) um.mode = "route";   // 难任务：先出 3 条路线，不出结果
   if (window.__omCtxExtra) { um.ctx = (um.ctx || um.text) + window.__omCtxExtra; window.__omCtxExtra = ""; }   // v71：提取全部链接模式
   c.msgs.push(um);
@@ -2292,7 +2351,11 @@ function buildMessages(c, am) {
   const ctx = um.ctx || um.text, imgs = imgCache.get(um) || [];
   const last = imgs.length ? [{type: "text", text: ctx}].concat(imgs.map(u => ({type: "image_url", image_url: {url: u}}))) : ctx;
   if (am.cont) return [{role: "system", content: CONT_SYSTEM}, {role: "user", content: ctx}];
-  const sys = [{role: "system", content: ARTIFACT_PROTOCOL}]; if (um.mode === "route") sys.push({role: "system", content: HARD_ROUTE_PROMPT});
+  const sys = [{role: "system", content: ARTIFACT_PROTOCOL}];
+  if (window.WorkspaceStores && window.WorkspaceStores.SessionStore.get().executionMode === "plan") {
+    sys.push({role: "system", content: "当前处于 Plan（认知规划）模式：先给出简明的步骤拆解、所需工具/权限范围与验收标准，再执行具体步骤；严禁伪造未实际执行的工具或验证结果。"});
+  }
+  if (um.mode === "route") sys.push({role: "system", content: HARD_ROUTE_PROMPT});
   return sys.concat(history, [{role: "user", content: last}]);
 }
 function retry(am) {
@@ -2369,9 +2432,14 @@ async function requestReply(c, am) {
   const taskMessage = c.msgs[c.msgs.indexOf(am) - 1] || {};
   const chatTaskId = taskMessage.task_id || (taskMessage.task_id = newTaskId());
   if (codeModeOn()) { window.__openmanusActiveTaskId = chatTaskId; window.__omActiveTaskId = chatTaskId; }
+  const execMode = window.WorkspaceStores ? window.WorkspaceStores.SessionStore.get().executionMode : "direct";
+  if (window.WorkspaceStores) {
+    window.WorkspaceStores.SessionStore.set({ chatId: c.id, busy: true, taskId: chatTaskId });
+    window.WorkspaceStores.SessionStore.pushTrace({ stage: execMode === "plan" ? "plan" : "execute", action: "调用模型网关", tool: modelField() || "auto", detail: "模式：" + execMode, status: "running" });
+  }
   const post = stream => authFetch(GATEWAY + "/v1/chat/completions", {
     method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(Object.assign({model: modelField(), messages, message: taskMessage.text || "", project_id: projKey(c), location_context: requestLocation, task_id: chatTaskId, parent_task_id: taskMessage.parent_task_id || ""}, stream ? {stream: true} : {}, providerField())),
+    body: JSON.stringify(Object.assign({model: modelField(), messages, message: taskMessage.text || "", project_id: projKey(c), location_context: requestLocation, task_id: chatTaskId, parent_task_id: taskMessage.parent_task_id || "", execution_mode: execMode}, stream ? {stream: true} : {}, providerField())),
     signal: ctrl.signal
   });
   let reply = "", extra = {};
@@ -2412,6 +2480,15 @@ async function requestReply(c, am) {
   } finally {
     clearInterval(tick); clearTimeout(killer); if (raf) cancelAnimationFrame(raf);
     busy = false; ctrl = null; $("send").textContent = "发送"; $("send").classList.remove("is-stop");
+    if (window.WorkspaceStores) window.WorkspaceStores.SessionStore.set({ busy: false });
+  }
+  if (window.WorkspaceStores) {
+    window.WorkspaceStores.SessionStore.pushTrace({
+      stage: "reflect",
+      action: am.failed ? "执行失败" : "完成回复",
+      status: am.failed ? "error" : "ok",
+      detail: am.failed ? String(am.text || "").slice(0, 120) : ("输出 " + String(am.text || "").length + " 字符")
+    });
   }
   await autoContinuePartial(c, am);
   save(); render(); autoOpenArtifacts(am); notifyDone(am);
@@ -2567,13 +2644,13 @@ async function importShared() {
 $("send").onclick = () => window.send();
 $("inp").addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && (e.ctrlKey || e.metaKey || (!e.shiftKey && !sidebarMedia.matches))) { e.preventDefault(); window.send(); } });
 function updateInputUI() {
-  const t = $("inp"), count = Array.from(t.value).length;
-  t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 160) + "px";
-  $("charcount").textContent = count;
-  $("clearinp").classList.toggle("on", count > 0);
+  const t = $("inp");
+  if (!t) return;
+  t.style.height = "auto";
+  t.style.height = Math.min(180, Math.max(40, t.scrollHeight)) + "px";
+  t.style.overflowY = t.scrollHeight > 180 ? "auto" : "hidden";
 }
 $("inp").addEventListener("input", updateInputUI);
-$("clearinp").onclick = () => { $("inp").value = ""; updateInputUI(); $("inp").focus(); };
 function openAttachSheet() { $("attach-mask").classList.add("on"); $("attach-mask").setAttribute("aria-hidden", "false"); }
 function closeAttachSheet() { $("attach-mask").classList.remove("on"); $("attach-mask").setAttribute("aria-hidden", "true"); }
 function openConnectorSheet() { closeAttachSheet(); $("connector-mask").classList.add("on"); $("connector-mask").setAttribute("aria-hidden", "false"); refreshConnectorCard(); }
@@ -4575,8 +4652,8 @@ function splitParts(md, lim = EXP_PART_CP) {
 })();
 </script>
 <style id="v31-composer-css">
-/* v31：输入框像 Claude——只留 ＋ / 输入 / 麦克风 / 发送，其余说明文字全部收掉；可折叠 */
-#vis,.composer-meta,#input-hint,#charcount,#clearinp,.key-hint{display:none!important}
+/* v31：输入框只留 ＋ / 输入 / 发送，定位开关和语音放到输入框外侧；可折叠 */
+#vis,.key-hint{display:none!important}
 #comp{position:relative}
 #send{width:40px!important;min-width:40px!important;height:40px!important;padding:0!important;border-radius:50%!important;font-size:0!important;display:grid;place-items:center;flex:0 0 40px}
 #send::before{content:"↑";font-size:22px;font-weight:700;line-height:1;color:#fff}
@@ -4596,7 +4673,7 @@ function splitParts(md, lim = EXP_PART_CP) {
 #atg-opts{margin:12px 2px 2px;padding-top:10px;border-top:1px solid #e3ece4}
 #atg-opts label{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 4px;font-size:14px;color:#2c4234}
 #atg-opts input{width:20px;height:20px;accent-color:#4f8a5c}
-@media(max-width:700px){.composer-mic{width:36px;height:36px;flex-basis:36px}#send{width:38px!important;min-width:38px!important;height:38px!important;flex-basis:38px}}
+@media(max-width:700px){#pill-mic.composer-mic{width:36px;height:36px;flex-basis:36px}#send{width:38px!important;min-width:38px!important;height:38px!important;flex-basis:38px}}
 #more-menu.more-menu button{display:grid!important;grid-template-columns:25px minmax(0,1fr) 14px!important;grid-template-rows:auto!important;align-items:center!important;height:auto!important;writing-mode:horizontal-tb!important}#more-menu .mm-label{font-style:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;display:block;writing-mode:horizontal-tb}#more-menu button>*{grid-row:1!important}.user .tools.edit-tools{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .more-button{letter-spacing:0!important;overflow:hidden;white-space:nowrap;padding:0!important;flex:0 0 auto}.row.user .edit-tools{opacity:1!important;margin-top:6px}.row.user .edit-tools button{display:inline-flex;align-items:center;gap:4px;border-radius:999px;background:#ffffff26!important;color:#ffffffe6!important;padding:3px 10px!important}.row.user .edit-tools button:hover{background:#ffffff40!important}
 #more-menu.more-menu{background:#fcfefb!important}
@@ -4695,12 +4772,9 @@ function splitParts(md, lim = EXP_PART_CP) {
   #comp{padding:6px 8px calc(7px + env(safe-area-inset-bottom))!important}
   #box{gap:4px!important;padding:5px!important;border-radius:14px!important}
   #clip{width:34px!important;height:34px!important;flex:0 0 34px!important;border-radius:10px!important}
-  .composer-field{min-width:0!important}
-  .composer-field textarea{min-height:36px!important;max-height:112px!important;padding:7px 2px 2px!important;font-size:16px!important;line-height:1.45!important}
-  .composer-mic{width:34px!important;height:34px!important;flex:0 0 34px!important}
+  #box textarea,.composer-field textarea{min-height:36px!important;max-height:112px!important;padding:7px 2px!important;font-size:16px!important;line-height:1.45!important}
+  #pill-mic.composer-mic{width:34px!important;height:34px!important;flex:0 0 34px!important}
   #send{width:36px!important;min-width:36px!important;height:36px!important;flex-basis:36px!important}
-  #loc-toggle{max-width:34px!important;min-width:34px!important;height:34px!important;padding:0!important;overflow:hidden!important}
-  #loc-toggle span{display:none!important}
   #att{gap:5px!important;margin-bottom:5px!important;max-height:62px;overflow:auto}
   #att .chip{max-width:100%;font-size:10px!important}
   #tr-tray,#fp-tray{margin-top:5px!important;padding:8px!important;border-radius:11px!important}
@@ -4852,7 +4926,7 @@ stop:'<rect x="6" y="6" width="12" height="12" rx="2"/>',
 save:'<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'};
 const M=[["📋","copy"],["🔊","speak"],["🔈","speak"],["🌐","globe"],["🗑️","trash"],["🗑","trash"],["✏️","edit"],["✎","edit"],["🔄","redo"],["🔁","redo"],["⏹️","stop"],["⏹","stop"],["⏸️","stop"],["⏸","stop"],["💾","save"]];
 const ic=k=>'<span class="om-ic" aria-hidden="true"><svg viewBox="0 0 24 24">'+P[k]+'</svg></span>';
-function fix(b){if(b.closest('#more-menu,.suggestions,.create-grid'))return;if(b.querySelector('.om-ic')&&!b._omT)return;const t=b.textContent;if(b._omT===t)return;for(const[e,k]of M){if(t.trimStart().startsWith(e)){const rest=t.trimStart().slice(e.length).trim();b.innerHTML=ic(k)+(rest?'<span>'+rest.replace(/[&<]/g,c=>c=="&"?"&amp;":"&lt;")+'</span>':'');b.classList.toggle('om-ic-only',!rest);b._omT=b.textContent;return;}}}
+function fix(b){if(b.closest('#more-menu,.suggestions,.create-grid,.workspace-home'))return;if(b.querySelector('.om-ic')&&!b._omT)return;const t=b.textContent;if(b._omT===t)return;for(const[e,k]of M){if(t.trimStart().startsWith(e)){const rest=t.trimStart().slice(e.length).trim();b.innerHTML=ic(k)+(rest?'<span>'+rest.replace(/[&<]/g,c=>c=="&"?"&amp;":"&lt;")+'</span>':'');b.classList.toggle('om-ic-only',!rest);b._omT=b.textContent;return;}}}
 const run=r=>{(r.querySelectorAll?r:document).querySelectorAll('button').forEach(fix)};
 new MutationObserver(ms=>{for(const m of ms){const n=m.target.nodeType===1?m.target:m.target.parentElement;if(!n)continue;const b=n.closest&&n.closest('button');if(b)fix(b);m.addedNodes.forEach(a=>{if(a.nodeType===1){if(a.tagName==='BUTTON')fix(a);run(a);}});}}).observe(document.documentElement,{childList:true,subtree:true,characterData:true});
 document.addEventListener('DOMContentLoaded',()=>run(document));run(document);
@@ -6396,14 +6470,18 @@ const bestPlace = (list, q) => {
       <div id="wb-editor"></div>
     </div>
     <div id="wb-right">
-    <div class="wb-rhead">
-        <button class="wb-tab on" type="button" data-wbtab="prev">实时预览</button>
-        <button class="wb-tab" type="button" data-wbtab="run">运行结果</button>
+    <div class="wb-rhead" role="tablist" aria-label="画布视图切换">
+        <button class="wb-tab on" type="button" data-wbtab="prev" role="tab" aria-selected="true">Preview</button>
+        <button class="wb-tab" type="button" data-wbtab="run" role="tab" aria-selected="false">Sandbox</button>
+        <button class="wb-tab" type="button" data-wbtab="trace" role="tab" aria-selected="false">Trace</button>
+        <button class="wb-tab" type="button" data-wbtab="artifacts" role="tab" aria-selected="false">Artifacts</button>
         <span class="sp"></span>
-        <button id="wb-prev-refresh" class="sec wb-mini" type="button" title="重新渲染预览">刷新</button>
+        <button id="wb-prev-refresh" class="sec wb-mini" type="button" title="刷新当前画布视图">刷新</button>
       </div>
       <iframe id="wb-preview" class="wb-pane on" title="实时预览" sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads"></iframe>
       <div id="wb-res" class="wb-pane"></div>
+      <div id="wb-trace" class="wb-pane" aria-label="Agent Trace 与工具策略面板"></div>
+      <div id="wb-artifacts" class="wb-pane" aria-label="本次会话产物库"></div>
     </div>
   </div>
   <div id="wb-term" aria-label="Pages 与 Worker 运行日志">
@@ -6594,7 +6672,26 @@ async function wbApi(path, options = {}) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data.ok === false) {
     const error = new Error(data.msg || ("请求失败（HTTP " + response.status + "）"));
-    error.data = data; error.status = response.status; throw error;
+    error.data = data; error.status = response.status;
+    if (window.WorkspaceStores && response.status >= 400) {
+      window.WorkspaceStores.SessionStore.pushTrace({
+        stage: response.status === 403 ? "policy" : "sandbox",
+        tool: path.split("?")[0],
+        action: response.status === 403 ? "权限门禁拦截" : "接口返回异常",
+        status: response.status === 403 ? "blocked" : "error",
+        detail: error.message
+      });
+    }
+    throw error;
+  }
+  if (window.WorkspaceStores && (options.method === "POST" || /branch\/(create|save-file|merge|discard|preview)|verify|deploy/.test(path))) {
+    window.WorkspaceStores.SessionStore.pushTrace({
+      stage: "sandbox",
+      tool: path.split("?")[0],
+      action: "CodeRunner / 工作台操作",
+      status: "ok",
+      detail: data.branch || data.request_id || data.run_id || "已完成"
+    });
   }
   return data;
 }
@@ -7066,11 +7163,176 @@ function renderPreview() {
   }
   syncLocalTaskPreview();
 }
-function showTab(which) {
-  document.querySelectorAll("#wb .wb-tab").forEach(b => b.classList.toggle("on", b.dataset.wbtab === which));
+function renderWorkbenchSandboxFallback() {
   const res = g("wb-res");
-  g("wb-preview").classList.toggle("on", which === "prev");
-  res.classList.toggle("on", which === "run");
+  if (!res || res.childElementCount > 0) return;
+  const wrap = document.createElement("div");
+  const cardEl = document.createElement("div"); cardEl.className = "wb-studio-card";
+  const head = document.createElement("div"); head.className = "wb-studio-card-head";
+  const title = document.createElement("strong"); title.textContent = "Code / Sandbox 运行态（CodeRunnerDO）";
+  const badge = document.createElement("span"); badge.textContent = activeBranchRecord && activeBranchRecord.branch ? activeBranchRecord.branch : "未连接活动分支";
+  head.append(title, badge);
+  const meta = document.createElement("div"); meta.className = "wb-trace-row";
+  const p1 = document.createElement("p"); p1.textContent = "仓库：" + workbenchRepoFull() + " · 当前文件：" + FILE + (dirty ? "（有未保存修改）" : "");
+  const p2 = document.createElement("p"); p2.textContent = "待审核变更：" + (Array.isArray(workbenchChanges) ? workbenchChanges.length : 0) + " 项 · 预览状态：" + ((activeBranchRecord && activeBranchRecord.preview_status) || "未触发");
+  meta.append(p1, p2);
+  cardEl.append(head, meta);
+  wrap.appendChild(cardEl);
+  res.appendChild(wrap);
+}
+function renderWorkbenchTracePane() {
+  const host = g("wb-trace"); if (!host) return;
+  host.replaceChildren();
+  const stores = window.WorkspaceStores;
+  const sess = stores ? stores.SessionStore.get() : { busy: false, executionMode: "direct", traces: [] };
+  const toolState = stores ? stores.ToolHubStore.get() : { status: "idle", connectors: [], error: "" };
+
+  const stageCard = document.createElement("div"); stageCard.className = "wb-studio-card";
+  const stageHead = document.createElement("div"); stageHead.className = "wb-studio-card-head";
+  const stageTitle = document.createElement("strong"); stageTitle.textContent = "AgentOS 认知阶段与执行链";
+  const modeSpan = document.createElement("span"); modeSpan.textContent = "模式：" + (sess.executionMode === "plan" ? "Plan（认知规划）" : "Direct（直接执行）");
+  stageHead.append(stageTitle, modeSpan);
+  const stages = document.createElement("div"); stages.className = "wb-trace-stages";
+  const lastStage = sess.traces.length ? sess.traces[sess.traces.length - 1].stage : "";
+  [["understand","目标解析"],["plan","规划拆解"],["tool","Tool Hub"],["sandbox","沙箱执行"],["policy","权限门禁"],["reflect","验证交付"]].forEach(([key, label]) => {
+    const chip = document.createElement("span");
+    chip.className = "wb-trace-stage" + (lastStage === key ? " on" : sess.traces.some(t => t.stage === key && t.status === "ok") ? " ok" : "");
+    chip.textContent = label;
+    stages.appendChild(chip);
+  });
+  stageCard.append(stageHead, stages);
+  host.appendChild(stageCard);
+
+  const traceCard = document.createElement("div"); traceCard.className = "wb-studio-card";
+  const traceHead = document.createElement("div"); traceHead.className = "wb-studio-card-head";
+  const traceTitle = document.createElement("strong"); traceTitle.textContent = "执行轨迹记录（真实事件）";
+  const traceCount = document.createElement("span"); traceCount.textContent = sess.traces.length + " 条";
+  traceHead.append(traceTitle, traceCount);
+  traceCard.appendChild(traceHead);
+  if (!sess.traces.length) {
+    const empty = document.createElement("div"); empty.className = "wb-trace-row";
+    const p = document.createElement("p"); p.textContent = "当前会话还没有模型调用、工具执行或权限拦截事件。发送消息或操作工作台分支后将在此显示。";
+    empty.appendChild(p); traceCard.appendChild(empty);
+  } else {
+    sess.traces.slice().reverse().slice(0, 20).forEach(item => {
+      const row = document.createElement("div"); row.className = "wb-trace-row";
+      const b = document.createElement("b"); b.textContent = item.action || item.stage;
+      const small = document.createElement("small");
+      small.textContent = [item.tool, item.status, new Date(item.at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })].filter(Boolean).join(" · ");
+      const p = document.createElement("p"); p.textContent = item.detail || "—";
+      row.append(b, small, p);
+      traceCard.appendChild(row);
+    });
+  }
+  host.appendChild(traceCard);
+
+  const policyCard = document.createElement("div"); policyCard.className = "wb-studio-card";
+  const det = document.createElement("details"); det.className = "wb-trace-details";
+  if (stores && stores.CanvasViewStore.get().traceExpanded) det.open = true;
+  det.addEventListener("toggle", () => { if (stores) stores.CanvasViewStore.setTraceExpanded(det.open); });
+  const sum = document.createElement("summary");
+  sum.textContent = "Tool Hub 授权与安全边界（默认折叠 · " + (toolState.status === "ready" ? toolState.connectors.filter(c => c.status === "connected").length + " 个已连" : (toolState.status === "unauth" ? "未登录" : "待刷新")) + "）";
+  det.appendChild(sum);
+  const body = document.createElement("div"); body.style.marginTop = "8px";
+  const repoLine = document.createElement("div"); repoLine.className = "wb-trace-row";
+  const rp = document.createElement("p"); rp.textContent = "工作区写边界：" + (activeBranchRecord && activeBranchRecord.branch ? "仅允许写入临时分支 " + activeBranchRecord.branch : "未激活临时分支（只读保护）");
+  repoLine.appendChild(rp); body.appendChild(repoLine);
+  if (toolState.status === "ready" && toolState.connectors.length) {
+    toolState.connectors.forEach(conn => {
+      const row = document.createElement("div"); row.className = "wb-trace-row";
+      const cb = document.createElement("b"); cb.textContent = conn.name || conn.id;
+      const cs = document.createElement("small"); cs.textContent = conn.status === "connected" ? "已授权" : "未配置";
+      row.append(cb, cs); body.appendChild(row);
+    });
+  } else {
+    const info = document.createElement("div"); info.className = "wb-trace-row";
+    const ip = document.createElement("p"); ip.textContent = toolState.error || "登录后可从 /api/connectors 拉取实时授权清单。";
+    info.appendChild(ip); body.appendChild(info);
+  }
+  det.appendChild(body); policyCard.appendChild(det); host.appendChild(policyCard);
+}
+function renderWorkbenchArtifactsPane() {
+  const host = g("wb-artifacts"); if (!host) return;
+  host.replaceChildren();
+  const chat = typeof getChat === "function" ? getChat() : null;
+  const arts = chat && typeof latestArtifacts === "function" ? latestArtifacts(chat) : [];
+  const uploads = [];
+  (chat && Array.isArray(chat.msgs) ? chat.msgs : []).forEach(m => (m.files || []).forEach(f => uploads.push(f)));
+  const changes = Array.isArray(workbenchChanges) ? workbenchChanges : [];
+
+  const summary = document.createElement("div"); summary.className = "wb-studio-card";
+  const head = document.createElement("div"); head.className = "wb-studio-card-head";
+  const st = document.createElement("strong"); st.textContent = "会话产物库（Artifacts & Files）";
+  const cnt = document.createElement("span"); cnt.textContent = (arts.length + uploads.length + changes.length) + " 项";
+  head.append(st, cnt);
+  summary.appendChild(head);
+  const closedArts = arts.filter(a => a && a.closed && a.name);
+  if (closedArts.length && typeof downloadBundle === "function") {
+    const packBtn = document.createElement("button"); packBtn.type = "button"; packBtn.className = "sec";
+    packBtn.textContent = "一键打包全部生成产物（ZIP · " + closedArts.length + " 个）";
+    packBtn.onclick = () => downloadBundle(closedArts);
+    summary.appendChild(packBtn);
+  } else {
+    const note = document.createElement("div"); note.className = "wb-trace-row";
+    const np = document.createElement("p"); np.textContent = "对话中生成的 HTML/代码/Markdown 成品、上传文件及临时分支修改文件都会集中列在这里。";
+    note.appendChild(np); summary.appendChild(note);
+  }
+  host.appendChild(summary);
+
+  arts.forEach(a => {
+    const row = document.createElement("div"); row.className = "wb-art-row";
+    const meta = document.createElement("div"); meta.className = "wb-art-meta";
+    const b = document.createElement("b"); b.textContent = a.name || "未命名产物";
+    const sm = document.createElement("small"); sm.textContent = (a.kind || "code") + " · " + (a.closed ? "已生成" : "生成中") + " · " + String(a.code || "").length + " 字符";
+    meta.append(b, sm);
+    const acts = document.createElement("div"); acts.className = "wb-art-actions";
+    const openBtn = document.createElement("button"); openBtn.type = "button"; openBtn.className = "sec"; openBtn.textContent = "打开";
+    openBtn.onclick = () => { if (typeof openArtifact === "function") openArtifact(a.id); };
+    const dlBtn = document.createElement("button"); dlBtn.type = "button"; dlBtn.className = "sec"; dlBtn.textContent = "下载";
+    dlBtn.onclick = () => {
+      const u = URL.createObjectURL(new Blob([String(a.code || "")], { type: "text/plain;charset=utf-8" }));
+      const link = document.createElement("a"); link.href = u; link.download = a.name || "artifact.txt";
+      document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(u), 3000);
+    };
+    acts.append(openBtn, dlBtn);
+    row.append(meta, acts); host.appendChild(row);
+  });
+
+  changes.forEach(ch => {
+    const row = document.createElement("div"); row.className = "wb-art-row";
+    const meta = document.createElement("div"); meta.className = "wb-art-meta";
+    const b = document.createElement("b"); b.textContent = ch.path || "";
+    const sm = document.createElement("small"); sm.textContent = "分支改动 · +" + (ch.additions || 0) + " −" + (ch.deletions || 0);
+    meta.append(b, sm);
+    host.appendChild(row);
+    row.appendChild(meta);
+  });
+
+  uploads.forEach(f => {
+    const row = document.createElement("div"); row.className = "wb-art-row";
+    const meta = document.createElement("div"); meta.className = "wb-art-meta";
+    const b = document.createElement("b"); b.textContent = f.name || "附件";
+    const sm = document.createElement("small"); sm.textContent = "会话附件 · " + (f.kind || "file");
+    meta.append(b, sm); row.appendChild(meta); host.appendChild(row);
+  });
+}
+function showTab(which) {
+  const normalized = window.WorkspaceStores ? window.WorkspaceStores.CanvasViewStore.normalizeTab(which) : which;
+  if (window.WorkspaceStores) window.WorkspaceStores.CanvasViewStore.setTab(normalized);
+  document.querySelectorAll("#wb .wb-tab").forEach(b => {
+    const on = b.dataset.wbtab === normalized;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-selected", on ? "true" : "false");
+  });
+  const res = g("wb-res"), trace = g("wb-trace"), artifacts = g("wb-artifacts");
+  g("wb-preview").classList.toggle("on", normalized === "prev");
+  if (res) res.classList.toggle("on", normalized === "run");
+  if (trace) trace.classList.toggle("on", normalized === "trace");
+  if (artifacts) artifacts.classList.toggle("on", normalized === "artifacts");
+  if (normalized === "run") renderWorkbenchSandboxFallback();
+  if (normalized === "trace") renderWorkbenchTracePane();
+  if (normalized === "artifacts") renderWorkbenchArtifactsPane();
 }
 function card(title, body, bad) {
   const res = g("wb-res"); res.innerHTML = "";
@@ -7703,6 +7965,10 @@ document.querySelectorAll("#wb-studio-tabs [data-wbpanel]").forEach(button => {
 
 async function openWb() {
   mountWorkbenchChat(); setWorkbenchPanel("chat");
+  if (window.WorkspaceStores) window.WorkspaceStores.WorkbenchModeStore.setMode("workbench");
+  const requestedTab = window.__wbRequestedTab || "";
+  window.__wbRequestedTab = "";
+  if (requestedTab) showTab(requestedTab);
   document.body.classList.add("wb-open"); g("wb").setAttribute("aria-hidden", "false"); amdOn();
 
   // UI 与远程项目能力解耦：授权/分支服务暂不可用时，仍初始化编辑器并保留可浏览的工作台。
@@ -7720,6 +7986,7 @@ async function openWb() {
     workbenchFiles = []; workbenchChanges = [];
     updateWorkbenchBranchUI(); renderWorkbenchTree();
     if (ed) { ed.set(""); dirty = false; renderPreview(); }
+    if (requestedTab) showTab(requestedTab);
     say("仓库暂未连接；工作台仍可浏览。", true);
     return;
   }
@@ -7733,12 +8000,17 @@ async function openWb() {
       say("临时分支暂不可用；当前以只读方式打开项目。", true);
     }
     await Promise.all([loadFile(), loadWorkbenchTree(), loadWorkbenchChanges(), loadWorkbenchVersions()]);
+    if (requestedTab) showTab(requestedTab);
   } catch (error) {
     say("项目内容暂不可用；工作台仍可浏览。", true);
     if (ed) renderPreview();
+    if (requestedTab) showTab(requestedTab);
   }
 }
-function closeWb() { document.body.classList.remove("wb-open"); g("wb").setAttribute("aria-hidden", "true"); restoreWorkbenchChat(); amdOff(); }
+function closeWb() {
+  document.body.classList.remove("wb-open"); g("wb").setAttribute("aria-hidden", "true"); restoreWorkbenchChat(); amdOff();
+  if (window.WorkspaceStores) window.WorkspaceStores.WorkbenchModeStore.setMode("launchpad");
+}
 g("wb-open").addEventListener("click", openWb);
 let localPreviewWindow = null;
 function syncLocalTaskPreview() {
@@ -7788,7 +8060,12 @@ g("wb-local-preview").addEventListener("click", () => {
   try { openLocalTaskPreview(); } catch (error) { say(error.message || String(error), true); }
 });
 g("wb-reload").addEventListener("click", () => { if (!ed) return; if (dirty && !confirm("重新读取会丢掉未保存的修改，继续？")) return; loadFile(); });
-g("wb-prev-refresh").addEventListener("click", renderPreview);
+g("wb-prev-refresh").addEventListener("click", () => {
+  const curTab = window.WorkspaceStores ? window.WorkspaceStores.CanvasViewStore.get().tab : "prev";
+  if (curTab === "trace") renderWorkbenchTracePane();
+  else if (curTab === "artifacts") renderWorkbenchArtifactsPane();
+  else renderPreview();
+});
 document.querySelectorAll("#wb .wb-tab").forEach(b => b.addEventListener("click", () => showTab(b.dataset.wbtab)));
 document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s" && document.body.classList.contains("wb-open")) { e.preventDefault(); save(); } });
 /* 登录框加关闭：右上角 × 或点框外都能关（开发台层级也已高于登录遮罩） */
@@ -7799,9 +8076,96 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
   x.addEventListener("click", close); c.appendChild(x);
   m.addEventListener("mousedown", e => { if (e.target === m) close(); });
 })();
+/* 意图路由器（Tool Hub 动态工具集 + Plan/Direct 切换 + Trace 自动联动） */
+(function () {
+  const stores = window.WorkspaceStores;
+  if (!stores) return;
+  const chip = g("toolhub-chip"), pop = g("toolhub-popover"), list = g("toolhub-list"), refreshBtn = g("toolhub-refresh");
+  const modeWrap = g("intent-mode-switch"), qWeb = g("toolhub-q-web"), qFetch = g("toolhub-q-fetch"), qVision = g("toolhub-q-vision");
+  const syncModeUI = () => {
+    const mode = stores.SessionStore.get().executionMode;
+    if (modeWrap) modeWrap.querySelectorAll("[data-exec-mode]").forEach(btn => {
+      btn.setAttribute("aria-pressed", btn.dataset.execMode === mode ? "true" : "false");
+    });
+  };
+  const syncQuickBtns = () => {
+    const ws = document.getElementById("websearch"), af = document.getElementById("autofetch"), vs = document.getElementById("vision");
+    if (qWeb && ws) qWeb.classList.toggle("on", !!ws.checked);
+    if (qFetch && af) qFetch.classList.toggle("on", !!af.checked);
+    if (qVision && vs) qVision.classList.toggle("on", !!vs.checked);
+  };
+  const renderToolHub = () => {
+    const st = stores.ToolHubStore.get();
+    syncQuickBtns();
+    if (chip) {
+      const okCount = (st.connectors || []).filter(c => c.status === "connected").length;
+      chip.textContent = st.status === "ready" ? ("工具集 (" + okCount + ")") : "工具集";
+      chip.classList.toggle("on", !!(pop && !pop.hidden));
+    }
+    if (!list) return;
+    list.replaceChildren();
+    if (st.status === "loading") {
+      const r = document.createElement("div"); r.className = "toolhub-row";
+      const s = document.createElement("span"); s.textContent = "正在从后端读取授权工具集…";
+      r.appendChild(s); list.appendChild(r); return;
+    }
+    if (st.status !== "ready") {
+      const r = document.createElement("div"); r.className = "toolhub-row";
+      const s = document.createElement("span"); s.textContent = st.error || "登录后从 /api/connectors 读取真实状态";
+      const e = document.createElement("em"); e.textContent = st.status === "unauth" ? "未登录" : "未就绪";
+      r.append(s, e); list.appendChild(r); return;
+    }
+    st.connectors.forEach(conn => {
+      const r = document.createElement("div"); r.className = "toolhub-row";
+      const s = document.createElement("span"); s.textContent = conn.name || conn.id;
+      const e = document.createElement("em");
+      const ok = conn.status === "connected";
+      e.className = ok ? "ok" : "";
+      e.textContent = ok ? "已连接" : "未配置";
+      r.append(s, e); list.appendChild(r);
+    });
+  };
+  const refreshTools = () => stores.ToolHubStore.refresh({
+    gateway: typeof GATEWAY !== "undefined" ? GATEWAY : "",
+    hasAuth: () => typeof authToken !== "undefined" && !!authToken,
+    fetchImpl: typeof authFetch === "function" ? authFetch : fetch
+  });
+  stores.SessionStore.subscribe(() => {
+    syncModeUI();
+    if (stores.CanvasViewStore.get().tab === "trace" && document.body.classList.contains("wb-open")) renderWorkbenchTracePane();
+  });
+  stores.ToolHubStore.subscribe(renderToolHub);
+  if (modeWrap) modeWrap.querySelectorAll("[data-exec-mode]").forEach(btn => {
+    btn.addEventListener("click", () => stores.SessionStore.setExecutionMode(btn.dataset.execMode));
+  });
+  const bindMirror = (btn, targetId) => {
+    if (!btn) return;
+    btn.addEventListener("click", () => {
+      const target = document.getElementById(targetId);
+      if (target) { target.click(); syncQuickBtns(); }
+    });
+  };
+  bindMirror(qWeb, "websearch"); bindMirror(qFetch, "autofetch"); bindMirror(qVision, "vision");
+  if (refreshBtn) refreshBtn.addEventListener("click", refreshTools);
+  if (chip && pop) {
+    chip.addEventListener("click", () => {
+      pop.hidden = !pop.hidden;
+      chip.setAttribute("aria-expanded", pop.hidden ? "false" : "true");
+      chip.classList.toggle("on", !pop.hidden);
+      if (!pop.hidden) refreshTools();
+    });
+    document.addEventListener("mousedown", e => {
+      if (!pop.hidden && !pop.contains(e.target) && e.target !== chip && !chip.contains(e.target)) {
+        pop.hidden = true; chip.setAttribute("aria-expanded", "false"); chip.classList.remove("on");
+      }
+    });
+  }
+  syncModeUI(); renderToolHub();
+  if (typeof authToken !== "undefined" && authToken) refreshTools();
+})();
 })();
 </script>
-<script src="studio.js"></script>
+<script src="studio.js?v=20261209-4"></script>
 
 <style id="wb-mobile-runlogs-final">
 @media(max-width:1100px){
@@ -7829,5 +8193,5 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
   }
 }
 </style>
-<link rel="stylesheet" href="/aggregator-studio.css?v=20261209-buildstudio-1">
+<link rel="stylesheet" href="/aggregator-studio.css?v=20261209-buildstudio-1&rev=4">
 </body></html>
