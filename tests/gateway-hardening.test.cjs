@@ -126,7 +126,44 @@ test('Worker /api/chat enforces REQUIRE_LOGIN when set, blocks anonymous repo/co
   }
 });
 
-test('Shared GatewayClient handles URL resolution, Bearer headers, 401 clearing, todoAsk, and ToolHubStore', async () => {
+test('Worker /api/chat rejects an anonymous model fs_tools write before execution and persistence', async () => {
+  const { default: worker } = await import('../worker.js');
+  const { kv, writes } = createKv();
+  const modelCalls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    modelCalls.push(String(url));
+    return new Response(JSON.stringify({
+      choices: [{ message: { content: modelCalls.length === 1
+        ? JSON.stringify({ tool: 'create_doc', args: { title: '匿名不应写入', content: 'blocked' } })
+        : JSON.stringify({ reply: '已按策略拒绝该写入。' }) } }]
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  try {
+    const res = await worker.fetch(
+      new Request('https://worker.test/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: '请创建一篇文档' })
+      }),
+      { KV: kv, GROQ_KEYS: 'mock-key', FEISHU_APP_ID: 'app', FEISHU_APP_SECRET: 'secret' },
+      {}
+    );
+    assert.equal(res.status, 200);
+    const payload = await res.json();
+    assert.deepEqual(payload.tools, ['create_doc']);
+    assert.equal(payload.steps[0].ok, false);
+    assert.match(payload.steps[0].text, /策略拒绝/);
+    assert.equal(modelCalls.length, 2, 'only the two model turns should run; no Feishu write call may occur');
+    assert.equal(modelCalls.some(url => url.includes('open.feishu.cn')), false);
+    assert.equal(writes.length, 0, 'anonymous rejected writes must not persist to KV');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Shared GatewayClient keeps Bearer same-origin, preserves 401/403/503 responses, and keeps existing callers working', async () => {
   const storage = new Map([['openmanus_token', 'tok-local']]);
   const calls = [];
   let unauthorizedMsg = '';
@@ -153,6 +190,12 @@ test('Shared GatewayClient handles URL resolution, Bearer headers, 401 clearing,
       }
       if (String(url).endsWith('/api/unauthorized')) {
         return { ok: false, status: 401, async text() { return ''; }, async json() { return {}; } };
+      }
+      if (String(url).endsWith('/api/forbidden')) {
+        return { ok: false, status: 403, async text() { return ''; }, async json() { return {}; } };
+      }
+      if (String(url).endsWith('/api/unavailable')) {
+        return { ok: false, status: 503, async text() { return ''; }, async json() { return {}; } };
       }
       return { ok: true, status: 200, async text() { return JSON.stringify({ ok: true, reply: '来自 GatewayClient' }); } };
     }
@@ -188,12 +231,36 @@ test('Shared GatewayClient handles URL resolution, Bearer headers, 401 clearing,
   assert.equal(calls[1].url, 'https://preview.example.workers.dev/api/connectors');
   assert.equal(calls[1].headers.get('Authorization'), 'Bearer tok-local');
 
-  // 401 clears token and invokes unauthorized handler
+  // Same-origin requests inject the token; third-party absolute URLs never do.
+  const sameOrigin = await sandbox.GatewayClient.fetch('/api/same-origin');
+  assert.equal(calls[calls.length - 1].headers.get('Authorization'), 'Bearer tok-local');
+  await sandbox.GatewayClient.fetch('https://third-party.example/api/data');
+  assert.equal(calls[calls.length - 1].headers.get('Authorization'), null);
+  await sandbox.GatewayClient.fetch('http://preview.example.workers.dev/api/data');
+  assert.equal(calls[calls.length - 1].headers.get('Authorization'), null);
+  await sandbox.GatewayClient.fetch('https://preview.example.workers.dev:8443/api/data');
+  assert.equal(calls[calls.length - 1].headers.get('Authorization'), null);
+  assert.equal(sandbox.GatewayClient.resolveRequestUrl('/api/relative'), 'https://preview.example.workers.dev/api/relative');
+  assert.throws(() => sandbox.GatewayClient.resolveRequestUrl('javascript:alert(1)'), /Invalid request URL/);
+
+  // 401 clears token and invokes unauthorized handler while preserving Response.
   sandbox.GatewayClient.setUnauthorizedHandler(msg => { unauthorizedMsg = msg; });
-  await assert.rejects(() => sandbox.GatewayClient.fetch('/api/unauthorized'), /登录已失效/);
+  const unauthorized = await sandbox.GatewayClient.fetch('/api/unauthorized');
+  assert.equal(unauthorized.status, 401);
   assert.equal(unauthorizedMsg, '登录已失效，请重新登录');
   assert.equal(sandbox.GatewayClient.getToken(), '');
   assert.equal(storage.has('openmanus_token'), false);
+
+  const errors = [];
+  sandbox.GatewayClient.setResponseErrorHandler((message, response) => errors.push({ message, response }));
+  const forbidden = await sandbox.GatewayClient.fetch('/api/forbidden');
+  const unavailable = await sandbox.GatewayClient.fetch('/api/unavailable');
+  assert.equal(forbidden.status, 403);
+  assert.equal(unavailable.status, 503);
+  assert.deepEqual(errors.map(item => [item.message, item.response.status]), [
+    ['权限不足，无法完成此操作', 403],
+    ['服务暂不可用，请稍后重试', 503]
+  ]);
 });
 
 test('Control Tower exported API snippet matches real Worker /api/chat contract', () => {

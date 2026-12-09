@@ -370,6 +370,7 @@ test("Workbench & Control Tower never expose credentials or API keys and CTApi h
   const offline = await CTApi.probeHealth("");
   assert.equal(offline.connected, false);
   assert.equal(offline.mode, "demo");
+  assert.equal(offline.scope, "infrastructure_only");
 
   const failed = await CTApi.probeHealth("https://example.workers.dev", async () => ({
     ok: false,
@@ -388,6 +389,13 @@ test("Workbench & Control Tower never expose credentials or API keys and CTApi h
   assert.equal(live.connected, true);
   assert.equal(live.mode, "live_health_only");
   assert.equal(live.runtime, "cloudflare-workers");
+  assert.equal(live.scope, "infrastructure_only");
+
+  const rendered = loadControlTower();
+  rendered.sandbox.window.CTApp.getState().gatewayHealth = live;
+  rendered.sandbox.window.CTApp.render();
+  assert.match(rendered.rootEl.textContent, /演示数据/);
+  assert.doesNotMatch(rendered.rootEl.textContent, /已连接实时网关/);
 
   const demo = CTData.createDemoState();
   const manifest = CTApi.buildAssistantManifest(demo.assistants[0], "zh-CN");

@@ -12,6 +12,7 @@
   var memoryToken = null;
   var customBaseUrl = null;
   var unauthorizedHandler = null;
+  var responseErrorHandler = null;
 
   function readStorage(key) {
     try {
@@ -99,6 +100,10 @@
     unauthorizedHandler = typeof fn === "function" ? fn : null;
   }
 
+  function setResponseErrorHandler(fn) {
+    responseErrorHandler = typeof fn === "function" ? fn : null;
+  }
+
   function buildAuthHeaders(headersInit) {
     var HeadersCtor = root.Headers || Headers;
     var headers = new HeadersCtor(headersInit || {});
@@ -111,10 +116,30 @@
 
   function resolveRequestUrl(pathOrUrl) {
     var raw = String(pathOrUrl || "");
-    if (/^https?:\/\//i.test(raw)) return raw;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(raw) || /^\/\//.test(raw)) {
+      try {
+        var absolute = new URL(raw, getBaseUrl() || (root.location && root.location.href) || undefined);
+        if (absolute.protocol !== "http:" && absolute.protocol !== "https:") throw new Error("unsupported protocol");
+        return absolute.href;
+      } catch (_) {
+        throw new TypeError("Invalid request URL");
+      }
+    }
     var base = getBaseUrl();
     if (!raw) return base;
     return base + (raw.charAt(0) === "/" ? raw : "/" + raw);
+  }
+
+  function gatewayOrigin() {
+    var base = getBaseUrl();
+    if (!base) return "";
+    try {
+      var parsed = new URL(base, (root.location && root.location.href) || undefined);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+      return parsed.origin;
+    } catch (_) {
+      return "";
+    }
   }
 
   async function gatewayFetch(pathOrUrl, options) {
@@ -125,14 +150,23 @@
     var fetchOpts = Object.assign({}, opts);
     delete fetchOpts.fetchImpl;
     delete fetchOpts.rawUnauthorized;
-    fetchOpts.headers = buildAuthHeaders(opts.headers);
 
     var url = resolveRequestUrl(pathOrUrl);
+    var targetOrigin = "";
+    try { targetOrigin = new URL(url, (root.location && root.location.href) || undefined).origin; } catch (_) { throw new TypeError("Invalid request URL"); }
+    var headers = new (root.Headers || Headers)(opts.headers || {});
+    if (targetOrigin && gatewayOrigin() && targetOrigin === gatewayOrigin()) {
+      headers = buildAuthHeaders(headers);
+    }
+    fetchOpts.headers = headers;
     var res = await fetchImpl(url, fetchOpts);
-    if (res && res.status === 401 && !opts.rawUnauthorized) {
-      setToken("");
-      if (unauthorizedHandler) unauthorizedHandler("登录已失效，请重新登录");
-      throw new Error("登录已失效");
+    if (res && !opts.rawUnauthorized && [401, 403, 503].indexOf(res.status) !== -1) {
+      if (res.status === 401) {
+        setToken("");
+        if (unauthorizedHandler) unauthorizedHandler("登录已失效，请重新登录", res);
+      } else if (responseErrorHandler) {
+        responseErrorHandler(res.status === 403 ? "权限不足，无法完成此操作" : "服务暂不可用，请稍后重试", res);
+      }
     }
     return res;
   }
@@ -163,6 +197,7 @@
     setToken: setToken,
     isAuthenticated: isAuthenticated,
     setUnauthorizedHandler: setUnauthorizedHandler,
+    setResponseErrorHandler: setResponseErrorHandler,
     buildAuthHeaders: buildAuthHeaders,
     resolveRequestUrl: resolveRequestUrl,
     fetch: gatewayFetch,

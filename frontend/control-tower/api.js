@@ -67,6 +67,7 @@
         mode: "demo",
         status: 0,
         runtime: "standalone-demo",
+        scope: "infrastructure_only",
         checkedAt: new Date().toISOString()
       };
     }
@@ -78,6 +79,7 @@
         mode: "demo",
         status: 0,
         runtime: "no-fetch-available",
+        scope: "infrastructure_only",
         checkedAt: new Date().toISOString()
       };
     }
@@ -98,6 +100,7 @@
         mode: res.ok ? "live_health_only" : "demo",
         status: res.status || 0,
         runtime: data.runtime || (res.ok ? "openmanus-gateway" : "unavailable"),
+        scope: data.probe_scope || "infrastructure_only",
         checkedAt: new Date().toISOString()
       };
     } catch (err) {
@@ -107,6 +110,7 @@
         mode: "demo",
         status: 0,
         runtime: "unreachable",
+        scope: "infrastructure_only",
         checkedAt: new Date().toISOString()
       };
     }

@@ -38,10 +38,12 @@
       sourceBadgeDemo: "演示数据",
       sourceBadgeLive: "已连接实时网关",
       sourceBadgeOffline: "未连接实时后端",
+      infrastructureReachable: "网关可达（仅基础设施）",
       sourceNoteDemo: "独立前端原型（演示数据 · 未连接实时网关）",
       sourceNoteLive: "已验证网关 /healthz（未接入模块仍标注为演示）",
       sourceBannerDemo: "当前运行在独立前端演示模式：所有助手、任务、连接与审批记录均为演示数据，尚未连接 openmanus-gateway 实时后端。",
       sourceBannerLive: "已验证网关健康状态：当前显示已连接端点的实时摘要，未接入模块仍明确标注。",
+      sourceBannerHealthOnly: "网关基础设施可达（/healthz）；助手、任务、连接与审批仍为演示数据，尚未接入实时业务 API。",
       sourceLearnMore: "接入边界说明",
 
       // 1. AI Workbench (Primary Default Experience — Calm Bolt.new style Launchpad)
@@ -337,10 +339,12 @@
       sourceBadgeDemo: "Demo Data",
       sourceBadgeLive: "Connected Live Data",
       sourceBadgeOffline: "Not Yet Connected",
+      infrastructureReachable: "Gateway Reachable (Infrastructure Only)",
       sourceNoteDemo: "Standalone prototype (Demo Data · Not Yet Connected)",
       sourceNoteLive: "Gateway /healthz verified (unintegrated views remain Demo)",
       sourceBannerDemo: "Running in standalone frontend prototype mode: assistants, tasks, connections, and audit records shown here are Demo Data and not connected to a live openmanus-gateway backend.",
       sourceBannerLive: "Gateway health verified: showing live endpoint status where connected while unintegrated views remain labeled.",
+      sourceBannerHealthOnly: "Gateway infrastructure is reachable (/healthz); assistants, tasks, connections, and approvals remain Demo Data with no live business API connected.",
       sourceLearnMore: "Architecture & boundary",
 
       // 1. AI Workbench

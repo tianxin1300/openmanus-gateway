@@ -68,6 +68,7 @@
       mode: "demo",
       status: 0,
       runtime: "standalone-demo",
+      scope: "infrastructure_only",
       checkedAt: ""
     },
     modal: null,
@@ -162,10 +163,14 @@
   }
 
   function renderDataBadge() {
-    if (state.gatewayHealth.connected) {
-      return h("span", { className: "ct-status ct-status-ok", text: t("sourceBadgeLive") });
-    }
     return h("span", { className: "ct-status ct-status-warn", text: t("sourceBadgeDemo") });
+  }
+
+  function renderInfrastructureBadge() {
+    return h("span", {
+      className: state.gatewayHealth.connected ? "ct-status ct-status-ok" : "ct-status ct-status-warn",
+      text: state.gatewayHealth.connected ? t("infrastructureReachable") : t("sourceBadgeOffline")
+    });
   }
 
   function renderManagementHead(titleText, descText) {
@@ -452,7 +457,7 @@
 
     var centerChildren = [
       h("div", { className: "ct-wb-hero" }, [
-        h("p", { className: "ct-wb-kicker", text: state.gatewayHealth.connected ? t("sourceNoteLive") : t("sourceNoteDemo") }),
+        h("p", { className: "ct-wb-kicker", text: t("sourceNoteDemo") }),
         h("h2", { className: "ct-launchpad-title", text: t("wbGoalLabel") }),
         h("p", { className: "ct-launchpad-desc", text: t("wbSubtitle") })
       ]),
@@ -1691,10 +1696,7 @@
         h("div", { className: "ct-card" }, [
           h("div", { className: "ct-assistant-top" }, [
             h("strong", { text: t("diagHealthTitle") }),
-            h("span", {
-              className: state.gatewayHealth.connected ? "ct-status ct-status-ok" : "ct-status ct-status-warn",
-              text: state.gatewayHealth.connected ? t("sourceBadgeLive") : t("sourceBadgeOffline")
-            })
+            renderInfrastructureBadge()
           ]),
           h("p", { className: "ct-meta-line ct-tabular", text: healthMsg }),
           h("p", {
@@ -1772,6 +1774,7 @@
                   mode: "demo",
                   status: 0,
                   runtime: "standalone-demo",
+                  scope: "infrastructure_only",
                   checkedAt: ""
                 };
                 showToast(t("gatewayUrlCleared"));
@@ -2009,7 +2012,7 @@
         renderDataBadge(),
         h("p", {
           className: "ct-source-note",
-          text: state.gatewayHealth.connected ? t("sourceBannerLive") : t("sourceBannerDemo")
+          text: state.gatewayHealth.connected ? t("sourceBannerHealthOnly") : t("sourceBannerDemo")
         }),
         h("button", {
           type: "button",
