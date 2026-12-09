@@ -11939,6 +11939,18 @@ async function handle(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
     if (request.method === "OPTIONS") return new Response("", { headers: CORS });
+    if (path === "/healthz" && (request.method === "GET" || request.method === "HEAD")) {
+      const body = request.method === "HEAD" ? null : JSON.stringify({
+        ok: true,
+        runtime: "cloudflare-worker",
+        status: "ok",
+        probe_scope: "infrastructure_only"
+      });
+      return new Response(body, {
+        status: 200,
+        headers: { ...JH, "Cache-Control": "no-store" }
+      });
+    }
     const agentRegistryResponse = await agentRegistryRoute(request, env, url);
     if (agentRegistryResponse) return agentRegistryResponse;
     if (path === "/api/feishu/bind/start" && request.method === "POST") return await feishuBindStart(request, env, url);
@@ -11954,14 +11966,6 @@ async function handle(request, env, ctx) {
     if (path === "/api/feishu/selftest" && request.method === "GET") return await feishuSelfTest(request, env);      // v96：不用去群里试，直接自检解密 + @ 清洗
     if (path === "/api/debug/llmprobe" && request.method === "GET") return await llmProbeReport(env, url);      // v99z 模型探针：逐源试“在线?”，要 ?token=REG_TOKEN
     if ((path === "/openmanus_tools.yaml" || path === "/openmanus_tools.yml") && (request.method === "GET" || request.method === "HEAD")) return new Response(request.method === "HEAD" ? null : OPENMANUS_TOOLS_YAML, { headers: { "Content-Type": "text/yaml; charset=utf-8", "Content-Disposition": "inline; filename=\"openmanus_tools.yaml\"", "Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*" } });
-
-    if (path === "/api/code/deploy" && request.method === "POST") {
-      const acc = request.headers.get("Accept") || "";
-      if (acc.includes("text/plain") && !acc.includes("application/json")) {
-        const h = new Headers(request.headers); h.set("Accept", "application/json");
-        request = new Request(request, { headers: h });
-      }
-    }
     const stored = env.KV ? await env.KV.get("agg") : null;
     const AGG = (stored || env.AGG_URL || "").replace(/\/$/, "");
     const source = stored ? "kv" : (env.AGG_URL ? "env" : "none");
@@ -13003,18 +13007,22 @@ async function handle(request, env, ctx) {
       const text = String(b.text == null ? (b.message || b.q || "") : b.text).trim();
       if (!text) return json({ ok: false, msg: "缺少 text" }, 400);
       const user = await userFromReq(request, env, url, String(b.token || "")).catch(() => null);
-      const who = String(user || "web"), chat = String(b.chat || b.chat_id || ("web:" + who));
+      if (env.REQUIRE_LOGIN === "1" && !user) return json({ ok: false, msg: "请先登录" }, 401);
+      const selectedRepo = String(b.repo || b.project_repo || "").trim();
+      const codeRequested = b.code_mode === true || b.code_mode === "true";
+      if (!user && (selectedRepo || codeRequested)) return json({ ok: false, msg: "代码模式或项目操作请先登录" }, 401);
+      const anonScope = "anon:" + ((typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2));
+      const who = user ? String(user) : anonScope, chat = user ? String(b.chat || b.chat_id || ("web:" + who)) : anonScope;
       // Never accept caller-supplied who/open_id as an authorization identity.
       const binding = user ? await fsIdentityCall(env, "lookup-user", { user_id: user }) : null;
       const boundOpenId = binding && binding.ok && binding.bound && /^ou_[A-Za-z0-9_-]{6,128}$/.test(String(binding.open_id || "")) ? String(binding.open_id) : "";
       const pkey = fsPendKey(chat, who), tkey = fsTurnKey(chat, who), taskKey = fsTaskKey(chat, who), resourceKey = fsResourceKey(chat, who);
       let userLink = null, userLinkUrl = "";
       for (const candidate of (text.match(/https?:\/\/[^\s)）\]>"']+/g) || [])) { const parsed = feishuParse(candidate); if (parsed) { userLink = parsed; userLinkUrl = candidate; break; } }
-      const selectedRepo = String(b.repo || b.project_repo || "").trim();
-      const cx = { request, env, ctx, chat, tag: "", msg: {}, openId: boundOpenId, feishuIdentityBound: !!boundOpenId, memoryUser: user || "", repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", toolPolicy: { version: 1, mode: "user_task", channel: "web_chat", principal: String(user || ""), session: chat, taskKey }, link: userLink, linkUrl: userLinkUrl, resourceKey, resourceRefs: await fsResourceGet(env, resourceKey), userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: await fsTurnGet(env, tkey), pend: await fsPendGet(env, pkey), task: await fsTaskGet(env, taskKey), taskKey, wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
+      const cx = { request, env, ctx, chat, tag: "", msg: {}, openId: boundOpenId, feishuIdentityBound: !!boundOpenId, memoryUser: user || "", repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", toolPolicy: { version: 1, mode: "user_task", channel: "web_chat", principal: String(user || ""), session: chat, taskKey }, link: userLink, linkUrl: userLinkUrl, resourceKey, resourceRefs: user ? await fsResourceGet(env, resourceKey) : [], userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: user ? await fsTurnGet(env, tkey) : null, pend: user ? await fsPendGet(env, pkey) : null, task: user ? await fsTaskGet(env, taskKey) : null, taskKey, wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
       const history = Array.isArray(b.history) ? b.history : [];
       let r; try { r = await runWorkChat({ env, request, ctx, text, cx, history }); } catch (e) { return json({ ok: false, msg: "聊天核心出错：" + String(e && e.message || e).slice(0, 200) }, 500); }
-      if (r.awaiting && r.reply) await fsTurnSet(env, tkey, { user: text, reply: String(r.reply).slice(0, 400), at: Date.now() });
+      if (user && r.awaiting && r.reply) await fsTurnSet(env, tkey, { user: text, reply: String(r.reply).slice(0, 400), at: Date.now() });
       const payload = { ok: true, build: FS_BUILD, reply: r.reply || "", awaiting: !!r.awaiting, confirm: r.confirmQ || "", tools: (r.steps || []).map((x) => x.tool), steps: (r.steps || []).map((x) => ({ tool: x.tool, ok: !!x.ok, held: !!x.held, text: String(x.text || "").slice(0, 1200) })) };
       if (String(env.APP_ENV || "") === "preview") {
         const failure = String(r.modelFail || "");

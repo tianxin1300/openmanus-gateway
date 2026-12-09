@@ -33,10 +33,23 @@
   state.on = ls(KEY_ON) === "1";
   var saved = ls(KEY_PROJ); if (saved) state.project = saved;
 
-  function gw() { try { return typeof GATEWAY !== "undefined" ? GATEWAY : ""; } catch (e) { return ""; } }
-  function loggedIn() { try { return typeof authToken === "undefined" ? true : !!authToken; } catch (e) { return true; } }
-  // 优先用页面自己的 authFetch（带登录 token，过期会自动弹登录框）；没有就自己带 token
+  function gw() {
+    try {
+      if (typeof window !== "undefined" && window.GatewayClient && typeof window.GatewayClient.getBaseUrl === "function") return window.GatewayClient.getBaseUrl();
+      return typeof GATEWAY !== "undefined" ? GATEWAY : "";
+    } catch (e) { return ""; }
+  }
+  function loggedIn() {
+    try {
+      if (typeof window !== "undefined" && window.GatewayClient && typeof window.GatewayClient.isAuthenticated === "function") return window.GatewayClient.isAuthenticated();
+      return typeof authToken === "undefined" ? true : !!authToken;
+    } catch (e) { return true; }
+  }
+  // 优先用统一 GatewayClient 或页面自己的 authFetch（带登录 token，过期会自动弹登录框）；没有就自己带 token
   function api(path, opt) {
+    if (typeof window !== "undefined" && window.GatewayClient && typeof window.GatewayClient.fetch === "function") {
+      return window.GatewayClient.fetch(path, opt || {});
+    }
     var f = (typeof authFetch === "function") ? authFetch : function (u, o) {
       var h = new Headers((o && o.headers) || {}), t = ls("openmanus_token");
       if (t) h.set("Authorization", "Bearer " + t);

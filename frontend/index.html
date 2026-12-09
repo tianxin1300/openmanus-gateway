@@ -853,38 +853,53 @@ button.om-ic-only .om-ic{margin:0;width:16px;height:16px}
 
 <div id="auth-mask" role="dialog" aria-modal="true" aria-label="登录聚合体"><div id="auth-card"><div class="auth-brand"><div class="auth-mark">M</div><div><h1 class="auth-title">登录聚合体</h1><p class="auth-sub">登录后才能使用聊天、历史记录和文件上传</p></div></div><form id="auth-form"><input id="auth-user" class="auth-field" autocomplete="username" placeholder="手机号或邮箱" required><input id="auth-pw" class="auth-field" type="password" autocomplete="current-password" placeholder="密码（至少 6 位）" required><div id="auth-error" class="auth-error" role="alert"></div><div class="auth-actions"><button id="auth-submit" type="submit">登录</button><button id="auth-register" class="sec" type="button">注册账号</button></div></form><div class="auth-switch">账号由聚合体网关管理，Token 仅保存在当前浏览器</div></div></div>
 <script src="/deploy-config.js"></script>
+<script src="/gateway-client.js?v=20261209-1"></script>
 <script src="/workspace-stores.js?v=20261209-4"></script>
 <script src="/workspace-home.js?v=20261209-4"></script>
 <script>
-const GATEWAY = (() => {
-  const production = "https://openmanus-gateway.tianxinyuan881.workers.dev";
-  const pagesPreview = location.hostname.endsWith(".pages.dev");
-  try {
-    const raw = new URLSearchParams(location.search).get("gateway") || "";
-    const candidate = new URL(raw);
-    const expectedHost = location.hostname.replace(/^3000(?=--|-)/, "8787");
-    const localPreview = candidate.protocol === "https:" && candidate.hostname === expectedHost && candidate.pathname === "/" && !candidate.username && !candidate.password;
-    const workerPreview = pagesPreview &&
-      candidate.protocol === "https:" &&
-      candidate.hostname.endsWith(".workers.dev") &&
-      candidate.hostname !== "openmanus-gateway.tianxinyuan881.workers.dev" &&
-      candidate.pathname === "/" && !candidate.username && !candidate.password;
-    if (localPreview || workerPreview) return candidate.origin;
-  } catch (_) {}
-  if (window.DEPLOY_CONFIG && typeof window.DEPLOY_CONFIG.API_BASE === "string") return window.DEPLOY_CONFIG.API_BASE;
-  // Never silently send a Pages branch preview to the production Worker.
-  return pagesPreview ? "" : production;
-})();
+const GATEWAY = (typeof window !== "undefined" && window.GatewayClient && typeof window.GatewayClient.getBaseUrl === "function")
+  ? window.GatewayClient.getBaseUrl()
+  : (() => {
+    const production = "https://openmanus-gateway.tianxinyuan881.workers.dev";
+    const pagesPreview = location.hostname.endsWith(".pages.dev");
+    try {
+      const raw = new URLSearchParams(location.search).get("gateway") || "";
+      const candidate = new URL(raw);
+      const expectedHost = location.hostname.replace(/^3000(?=--|-)/, "8787");
+      const localPreview = candidate.protocol === "https:" && candidate.hostname === expectedHost && candidate.pathname === "/" && !candidate.username && !candidate.password;
+      const workerPreview = pagesPreview &&
+        candidate.protocol === "https:" &&
+        candidate.hostname.endsWith(".workers.dev") &&
+        candidate.hostname !== "openmanus-gateway.tianxinyuan881.workers.dev" &&
+        candidate.pathname === "/" && !candidate.username && !candidate.password;
+      if (localPreview || workerPreview) return candidate.origin;
+    } catch (_) {}
+    if (window.DEPLOY_CONFIG && typeof window.DEPLOY_CONFIG.API_BASE === "string") return window.DEPLOY_CONFIG.API_BASE;
+    // Never silently send a Pages branch preview to the production Worker.
+    return pagesPreview ? "" : production;
+  })();
 /* v68：百度地图浏览器端 JS AK（浏览器类 AK，本来就会出现在页面里；服务端 BAIDU_MAP_AK 仍只在 Worker）。前端没有任何腾讯地图 SK。 */
 const BAIDU_MAP_JS_AK = "G9v6x75GVWRzm2R6Db8pey7nihuO3buL";
-const AUTH_KEY = "openmanus_token";
-let authToken = ""; try { authToken = localStorage.getItem(AUTH_KEY) || ""; } catch (e) {}
+const AUTH_KEY = (typeof window !== "undefined" && window.GatewayClient && window.GatewayClient.AUTH_KEY) || "openmanus_token";
+let authToken = (typeof window !== "undefined" && window.GatewayClient && typeof window.GatewayClient.getToken === "function") ? window.GatewayClient.getToken() : "";
+if (!authToken) { try { authToken = localStorage.getItem(AUTH_KEY) || ""; } catch (e) {} }
 let authBusy = false;
-function setAuthToken(token) { authToken = String(token || ""); try { if (authToken) localStorage.setItem(AUTH_KEY, authToken); else localStorage.removeItem(AUTH_KEY); } catch (e) {} }
+function setAuthToken(token) {
+  authToken = (typeof window !== "undefined" && window.GatewayClient && typeof window.GatewayClient.setToken === "function")
+    ? window.GatewayClient.setToken(token)
+    : String(token || "");
+  try { if (authToken) localStorage.setItem(AUTH_KEY, authToken); else localStorage.removeItem(AUTH_KEY); } catch (e) {}
+}
 function showAuth(message = "") { $("auth-mask").classList.remove("hidden"); $("auth-error").textContent = message; document.body.classList.add("auth-locked"); setTimeout(() => $("auth-user").focus(), 0); }
 function hideAuth() { $("auth-mask").classList.add("hidden"); document.body.classList.remove("auth-locked"); }
 function logout(message = "") { cloudReady = false; setAuthToken(""); showAuth(message || "请先登录"); }
+if (typeof window !== "undefined" && window.GatewayClient && typeof window.GatewayClient.setUnauthorizedHandler === "function") {
+  window.GatewayClient.setUnauthorizedHandler((msg) => logout(msg));
+}
 async function authFetch(url, options = {}) {
+  if (typeof window !== "undefined" && window.GatewayClient && typeof window.GatewayClient.fetch === "function") {
+    return window.GatewayClient.fetch(url, options);
+  }
   const headers = new Headers(options.headers || {});
   if (authToken) headers.set("Authorization", "Bearer " + authToken);
   const res = await fetch(url, {...options, headers});
@@ -7044,7 +7059,13 @@ async function todoAsk(prompt) {
           .slice(-12)
           .map(m => ({ role: m.role, content: m.text.trim().slice(-3000) }))
       : [];
-    const r = await fetch("/api/chat", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({message: prompt, history, stream: false})});
+    const chatFetch = (typeof GatewayClient !== "undefined" && typeof GatewayClient.fetch === "function")
+      ? GatewayClient.fetch
+      : (typeof authFetch === "function" ? authFetch : fetch);
+    const chatBase = (typeof GatewayClient !== "undefined" && typeof GatewayClient.getBaseUrl === "function")
+      ? GatewayClient.getBaseUrl()
+      : (typeof GATEWAY !== "undefined" ? GATEWAY : "");
+    const r = await chatFetch(chatBase + "/api/chat", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({message: prompt, history, stream: false})});
     raw = await r.text();
   } catch (_) { raw = ""; }
   let t = String(raw || "").trim();
@@ -8122,9 +8143,9 @@ document.addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.ke
     });
   };
   const refreshTools = () => stores.ToolHubStore.refresh({
-    gateway: typeof GATEWAY !== "undefined" ? GATEWAY : "",
-    hasAuth: () => typeof authToken !== "undefined" && !!authToken,
-    fetchImpl: typeof authFetch === "function" ? authFetch : fetch
+    gateway: (typeof GatewayClient !== "undefined" && typeof GatewayClient.getBaseUrl === "function") ? GatewayClient.getBaseUrl() : (typeof GATEWAY !== "undefined" ? GATEWAY : ""),
+    hasAuth: () => (typeof GatewayClient !== "undefined" && typeof GatewayClient.isAuthenticated === "function") ? GatewayClient.isAuthenticated() : (typeof authToken !== "undefined" && !!authToken),
+    fetchImpl: (typeof GatewayClient !== "undefined" && typeof GatewayClient.fetch === "function") ? GatewayClient.fetch : (typeof authFetch === "function" ? authFetch : fetch)
   });
   stores.SessionStore.subscribe(() => {
     syncModeUI();

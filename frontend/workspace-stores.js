@@ -134,8 +134,9 @@
         groups: []
       });
     }
-    var gateway = String(opts.gateway || "");
-    var fetchImpl = opts.fetchImpl || root.fetch.bind(root);
+    var client = root.GatewayClient;
+    var gateway = opts.gateway !== undefined ? String(opts.gateway || "") : (client && typeof client.getBaseUrl === "function" ? client.getBaseUrl() : "");
+    var fetchImpl = opts.fetchImpl || (client && typeof client.fetch === "function" ? client.fetch.bind(client) : root.fetch.bind(root));
     ToolHubStore.set({ status: "loading", error: "" });
     try {
       var res = await fetchImpl(gateway + "/api/connectors", { cache: "no-store" });

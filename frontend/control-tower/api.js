@@ -140,9 +140,11 @@
 
   function buildGatewayClientSnippet(baseUrl, assistant) {
     var clean = sanitizeGatewayUrl(baseUrl) || "https://your-gateway.example.workers.dev";
+    var manifestRef = assistant && assistant.id ? String(assistant.id) : "default";
     return [
-      "// Standalone openmanus-gateway client adapter (never embed secrets in frontend code)",
-      "export async function runControlTowerTask(sessionBearerToken, userPrompt) {",
+      "// Standalone openmanus-gateway /api/chat adapter (never embed secrets in frontend code)",
+      "// Note: Control Tower manifest fields (assistant=" + manifestRef + ", execMode, modelPref, temperature, maxTokens) are local prototype metadata; Worker /api/chat currently accepts message/text, chat_id, history, and optional repo.",
+      "export async function runControlTowerTask(sessionBearerToken, userPrompt, chatId) {",
       "  const response = await fetch(\"" + clean + "/api/chat\", {",
       "    method: \"POST\",",
       "    headers: {",
@@ -150,12 +152,9 @@
       "      \"Authorization\": \"Bearer \" + sessionBearerToken",
       "    },",
       "    body: JSON.stringify({",
-      "      assistant_id: \"" + assistant.id + "\",",
-      "      execution_mode: \"" + assistant.execMode + "\",",
-      "      model_preference: \"" + assistant.modelPref + "\",",
-      "      temperature: " + assistant.temperature + ",",
-      "      max_tokens: " + assistant.maxTokens + ",",
-      "      prompt: userPrompt",
+      "      message: userPrompt,",
+      "      chat_id: chatId || undefined,",
+      "      stream: false",
       "    })",
       "  });",
       "  if (!response.ok) {",
