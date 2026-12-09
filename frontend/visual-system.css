@@ -1,0 +1,60 @@
+/* OpenManus Gateway — final visual system layer. Loaded after legacy inline styles. */
+:root{color-scheme:light dark;--vs-bg:#f5f6f8;--vs-surface:#fff;--vs-surface-2:#eef0f3;--vs-surface-3:#e5e8ec;--vs-text:#20242b;--vs-muted:#69727e;--vs-line:#d9dee5;--vs-focus:#aeb6c1;--vs-link:#2563eb;--vs-warn:#d18a12;--vs-ok:#23834b;--vs-danger:#c84b4b}
+@media(prefers-color-scheme:dark){:root{--vs-bg:#101113;--vs-surface:#181a1d;--vs-surface-2:#22252a;--vs-surface-3:#2b2f35;--vs-text:#f3f4f6;--vs-muted:#a2a8b2;--vs-line:#2d3239;--vs-focus:#4a515b;--vs-link:#84b2ff;--vs-warn:#f2bf53;--vs-ok:#7bd69b;--vs-danger:#ff9d9d}}
+html,body{background:var(--vs-bg)!important;color:var(--vs-text)!important}
+#main,#msgs,#comp,#side{background:var(--vs-bg)!important;color:var(--vs-text)!important}
+#head{background:color-mix(in srgb,var(--vs-surface) 94%,transparent)!important;border-bottom:1px solid var(--vs-line)!important;color:var(--vs-text)!important;box-shadow:none!important;backdrop-filter:blur(18px)!important}
+#head h3,.head-title h3,.brand-name{color:var(--vs-text)!important}
+#head .header-action,#head .menu-button,#head .more-button,#head .sec{height:36px!important;min-height:36px!important;width:36px!important;padding:0!important;display:inline-grid!important;place-items:center!important;border:1px solid var(--vs-line)!important;border-radius:10px!important;background:var(--vs-surface-2)!important;color:var(--vs-text)!important;box-shadow:none!important}
+#head .header-action:hover,#head .menu-button:hover,#head .more-button:hover,#head .more-button[aria-expanded=true]{background:var(--vs-surface-3)!important;border-color:var(--vs-focus)!important;color:var(--vs-text)!important;box-shadow:none!important}
+#head .action-icon{width:20px!important;height:20px!important;border-radius:6px!important;background:transparent!important;color:inherit!important}
+#head .action-label{display:none!important}
+#more-menu{position:absolute!important;right:12px!important;top:calc(100% + 8px)!important;width:min(300px,calc(100vw - 24px))!important;padding:8px!important;border:1px solid var(--vs-line)!important;border-radius:16px!important;background:var(--vs-surface)!important;box-shadow:0 20px 50px rgba(0,0,0,.28)!important;backdrop-filter:blur(20px)!important}
+#more-menu button{display:grid!important;grid-template-columns:30px 1fr 18px!important;align-items:center!important;gap:10px!important;min-height:42px!important;padding:7px 10px!important;border:0!important;border-radius:10px!important;background:transparent!important;color:var(--vs-text)!important;box-shadow:none!important}
+#more-menu button:hover{background:var(--vs-surface-2)!important;color:var(--vs-text)!important}
+#more-menu button span{width:28px!important;height:28px!important;display:grid!important;place-items:center!important;border-radius:8px!important;background:var(--vs-surface-2)!important;color:var(--vs-muted)!important}
+#more-menu button i{color:var(--vs-muted)!important}
+#more-menu button.danger{color:var(--vs-danger)!important}
+
+/* Conversation cards remain neutral; semantic code, links and warnings keep their meaning. */
+#msgs .row .bub,#wb-chat #msgs .bub{background:var(--vs-surface)!important;color:var(--vs-text)!important;border:1px solid var(--vs-line)!important;box-shadow:none!important}
+#msgs .bub h1,#msgs .bub h2,#msgs .bub h3,#msgs .bub strong,#wb-chat #msgs .bub h1,#wb-chat #msgs .bub h2,#wb-chat #msgs .bub h3,#wb-chat #msgs .bub strong{color:var(--vs-text)!important}
+#msgs .bub a,#wb-chat #msgs .bub a{color:var(--vs-link)!important}
+#msgs .bub blockquote,#wb-chat #msgs .bub blockquote{background:var(--vs-surface-2)!important;border-left-color:var(--vs-line)!important;color:var(--vs-muted)!important}
+#msgs .bub code:not(pre code),#wb-chat #msgs .bub code:not(pre code){background:var(--vs-surface-2)!important;color:var(--vs-text)!important;border-color:var(--vs-line)!important}
+#msgs .bub pre,#wb-chat #msgs .bub pre{background:#0c0d0f!important;color:#edf1f5!important;border-color:#252a31!important}
+
+/* Bottom tools: one neutral control family, equal height, no blue/green/purple mixture. */
+#composer-toolbar,#om-code-bar,#composer-actions{display:flex!important;align-items:center!important;gap:7px!important;flex-wrap:nowrap!important}
+#composer-toolbar{overflow-x:auto!important;scrollbar-width:none!important}
+#composer-toolbar::-webkit-scrollbar{display:none!important}
+#composer-toolbar button,#om-code-bar button,#composer-actions button,#composer-toolbar select{height:32px!important;min-height:32px!important;padding:0 12px!important;border:1px solid var(--vs-line)!important;border-radius:10px!important;background:var(--vs-surface-2)!important;color:var(--vs-text)!important;box-shadow:none!important;font-size:12px!important;white-space:nowrap!important}
+#composer-toolbar button:hover,#om-code-bar button:hover,#composer-actions button:hover{background:var(--vs-surface-3)!important;border-color:var(--vs-focus)!important}
+#om-code-toggle.om-on,#om-code-toggle{background:var(--vs-surface-2)!important;color:var(--vs-text)!important;border-color:var(--vs-line)!important}
+#om-code-toggle.om-on i{background:var(--vs-ok)!important}
+#om-code-project{background:var(--vs-surface-2)!important;color:var(--vs-text)!important;border-color:var(--vs-line)!important}
+#om-both-start{background:var(--vs-surface-2)!important;color:var(--vs-text)!important;border-color:var(--vs-line)!important}
+#om-code-bar .om-refresh{background:var(--vs-surface-2)!important;color:var(--vs-text)!important;border-color:var(--vs-line)!important}
+#box,#box.composer-box,#wb-chat #box{background:var(--vs-surface-2)!important;border:1px solid var(--vs-line)!important;box-shadow:none!important}
+#box:focus-within,#box.composer-box:focus-within,#wb-chat #box:focus-within{border-color:var(--vs-focus)!important;box-shadow:0 0 0 2px color-mix(in srgb,var(--vs-text) 10%,transparent)!important}
+#box textarea,#wb-chat #inp{color:var(--vs-text)!important;background:transparent!important}
+#box textarea::placeholder{color:var(--vs-muted)!important}
+#clip,.composer-attach,#send,#loc-toggle,#mic,#pill-mic{background:var(--vs-surface-3)!important;color:var(--vs-text)!important;border:1px solid var(--vs-line)!important;box-shadow:none!important}
+#send:hover,#clip:hover,.composer-attach:hover,#loc-toggle:hover,#mic:hover,#pill-mic:hover{background:var(--vs-focus)!important}
+
+/* Sheets and dialogs use the same panel surface instead of bright white cards. */
+#attach-mask,#connector-mask,#sum-mask,#settings-mask{background:rgba(0,0,0,.68)!important}
+#attach-sheet,#connector-card,#sum-card,.settings-card,#om-code-panel{background:var(--vs-surface)!important;color:var(--vs-text)!important;border:1px solid var(--vs-line)!important;box-shadow:0 20px 60px rgba(0,0,0,.42)!important}
+#attach-sheet button,#connector-card button,.settings-row,.settings-close,#sum-card button{background:var(--vs-surface-2)!important;color:var(--vs-text)!important;border-color:var(--vs-line)!important}
+#attach-sheet button:hover,#connector-card button:hover,.settings-row:hover{background:var(--vs-surface-3)!important}
+
+/* Build Studio inherits the same neutral top bar and control tokens. */
+#wb,#wb-main,#wb-chat,#wb-left,#wb-right,#wb-editor,#wb-trace,#wb-artifacts,#wb-term{background:var(--vs-bg)!important;color:var(--vs-text)!important}
+#wb-bar,.wb-studio-panel-head,#wb-right .wb-rhead,#wb-studio-tabs,#wb-chat #comp{background:var(--vs-surface)!important;color:var(--vs-text)!important;border-color:var(--vs-line)!important}
+#wb-bar button,#wb-bar select,#wb-studio-tabs button,#wb-right .wb-tab{height:32px!important;min-height:32px!important;padding:0 10px!important;border:1px solid var(--vs-line)!important;border-radius:8px!important;background:var(--vs-surface-2)!important;color:var(--vs-text)!important;box-shadow:none!important}
+#wb-bar button:hover,#wb-studio-tabs button:hover,#wb-right .wb-tab:hover{background:var(--vs-surface-3)!important;border-color:var(--vs-focus)!important}
+#wb-bar #wb-save{background:var(--vs-surface-3)!important;color:var(--vs-text)!important;border-color:var(--vs-focus)!important}
+#wb-bar #wb-discard{color:var(--vs-danger)!important}
+.wb-studio-card,.wb-art-row,#wb-runlogs>summary{background:var(--vs-surface)!important;color:var(--vs-text)!important;border-color:var(--vs-line)!important}
+
+@media(max-width:600px){#head{min-height:62px!important;padding:10px 12px!important}#head .header-action,#head .menu-button,#head .more-button{width:38px!important;height:38px!important;min-height:38px!important}#head .head-actions{gap:6px!important}#more-menu{right:10px!important;top:calc(100% + 8px)!important;width:min(310px,calc(100vw - 20px))!important}#composer-toolbar{margin-bottom:8px!important;padding-bottom:2px!important}#composer-toolbar button,#om-code-bar button,#composer-actions button{height:34px!important;min-height:34px!important;padding:0 11px!important}#box{border-radius:15px!important}}
