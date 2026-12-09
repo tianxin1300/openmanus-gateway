@@ -2164,10 +2164,16 @@ test('ACCEPTANCE WORKBENCH-PAGES-PREVIEW-04: browser readiness rejects the Cloud
   assert.deepEqual(delayed, { ready: true, attempts: 3 });
 
   const incomplete = await waitForPagesPreview(createPage([
+    { status: 200, placeholder: false, entry: true, studio: false, studioLoaded: false },
+    { status: 200, placeholder: false, entry: true, studio: false, studioLoaded: false }
+  ]), url, { attempts: 2, intervalMs: 0 });
+  assert.deepEqual(incomplete, { ready: false, attempts: 2 });
+
+  const scriptLoadFailed = await waitForPagesPreview(createPage([
     { status: 200, placeholder: false, entry: true, studio: true, studioLoaded: false },
     { status: 200, placeholder: false, entry: true, studio: true, studioLoaded: false }
   ]), url, { attempts: 2, intervalMs: 0 });
-  assert.deepEqual(incomplete, { ready: false, attempts: 2 });
+  assert.deepEqual(scriptLoadFailed, { ready: false, attempts: 2 });
 
   const transient = await waitForPagesPreview(createPage([
     { error: true },
