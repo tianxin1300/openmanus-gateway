@@ -666,7 +666,7 @@ jobs:
           for attempt in $(seq 1 60); do
             if curl --fail --silent --show-error --max-time 10 "$PREVIEW_URL" -o /tmp/pages-preview-index.html \
               && grep -q 'id="wb-open"' /tmp/pages-preview-index.html \
-              && grep -q 'studio.js' /tmp/pages-preview-index.html; then
+              && grep -Eq '<script src="studio\.js[?" ]' /tmp/pages-preview-index.html; then
               echo "Preview application content is ready: HTTP 200, workbench entry and studio.js are present."
               exit 0
             fi
@@ -694,8 +694,8 @@ jobs:
               intervalMs: 5000,
               requiredConsecutiveSuccesses: 2,
               navigationTimeoutMs: 10000,
-              onAttempt: ({ attempt, status, placeholderCount, entryCount, studioCount, ready }) => {
-                console.log(`Browser preview probe ${attempt}/12: HTTP ${status ?? "network-error"}, placeholder=${placeholderCount}, wb-open=${entryCount}, studio.js=${studioCount}, ready=${ready}`);
+              onAttempt: ({ attempt, status, placeholderCount, entryCount, studioCount, studioLoaded, ready }) => {
+                console.log(`Browser preview probe ${attempt}/12: HTTP ${status ?? "network-error"}, placeholder=${placeholderCount}, wb-open=${entryCount}, studio.js=${studioCount}, studioLoaded=${studioLoaded}, ready=${ready}`);
               }
             });
             if (!result.ready) {

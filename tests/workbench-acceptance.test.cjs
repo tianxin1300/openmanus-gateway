@@ -2151,27 +2151,28 @@ test('ACCEPTANCE WORKBENCH-PAGES-PREVIEW-04: browser readiness rejects the Cloud
             : (current?.studio ? 1 : 0)
         };
       },
+      async evaluate() { return current?.studioLoaded ?? current?.studio ?? false; },
       async waitForTimeout() {}
     };
   };
 
   const delayed = await waitForPagesPreview(createPage([
     { status: 404, placeholder: true, entry: false, studio: false },
-    { status: 200, placeholder: false, entry: true, studio: true },
-    { status: 200, placeholder: false, entry: true, studio: true }
+    { status: 200, placeholder: false, entry: true, studio: true, studioLoaded: true },
+    { status: 200, placeholder: false, entry: true, studio: true, studioLoaded: true }
   ]), url, { attempts: 3, intervalMs: 0 });
   assert.deepEqual(delayed, { ready: true, attempts: 3 });
 
   const incomplete = await waitForPagesPreview(createPage([
-    { status: 200, placeholder: false, entry: true, studio: false },
-    { status: 200, placeholder: false, entry: true, studio: false }
+    { status: 200, placeholder: false, entry: true, studio: true, studioLoaded: false },
+    { status: 200, placeholder: false, entry: true, studio: true, studioLoaded: false }
   ]), url, { attempts: 2, intervalMs: 0 });
   assert.deepEqual(incomplete, { ready: false, attempts: 2 });
 
   const transient = await waitForPagesPreview(createPage([
     { error: true },
-    { status: 200, placeholder: false, entry: true, studio: true },
-    { status: 200, placeholder: false, entry: true, studio: true }
+    { status: 200, placeholder: false, entry: true, studio: true, studioLoaded: true },
+    { status: 200, placeholder: false, entry: true, studio: true, studioLoaded: true }
   ]), url, { attempts: 3, intervalMs: 0 });
   assert.deepEqual(transient, { ready: true, attempts: 3 });
 });

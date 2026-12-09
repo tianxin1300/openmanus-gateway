@@ -37,10 +37,18 @@ export async function waitForPagesPreview(page, url, {
         return 0;
       }
     };
-    const [placeholderCount, entryCount, studioCount] = await Promise.all([
+    const safeEvaluate = async expression => {
+      try {
+        return await page.evaluate(expression);
+      } catch {
+        return false;
+      }
+    };
+    const [placeholderCount, entryCount, studioCount, studioLoaded] = await Promise.all([
       safeCount(page.getByRole("heading", { name: "Nothing is here yet" })),
       safeCount(page.locator("#wb-open")),
-      safeCount(page.locator('script[src*="studio.js"]'))
+      safeCount(page.locator('script[src*="studio.js"]')),
+      safeEvaluate(() => window.__omStudio === true)
     ]);
     const status = response && typeof response.status === "function"
       ? response.status()
@@ -48,10 +56,11 @@ export async function waitForPagesPreview(page, url, {
     const ready = status === 200
       && placeholderCount === 0
       && entryCount > 0
-      && studioCount > 0;
+      && studioCount > 0
+      && studioLoaded;
 
     consecutiveReady = ready ? consecutiveReady + 1 : 0;
-    onAttempt({ attempt, status, placeholderCount, entryCount, studioCount, ready });
+    onAttempt({ attempt, status, placeholderCount, entryCount, studioCount, studioLoaded, ready });
 
     if (consecutiveReady >= requiredConsecutiveSuccesses) {
       return { ready: true, attempts: attempt };
