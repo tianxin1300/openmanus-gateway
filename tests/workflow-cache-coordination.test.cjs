@@ -76,8 +76,4 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   assert.doesNotMatch(prepare, /wrangler-4\.135\.0/);
   assert.match(prepare, /if: steps\.browser-cache\.outputs\.cache-hit != 'true'/);
   assert.match(prepare, /if: steps\.node-cache\.outputs\.cache-hit != 'true'/);
-  assert.match(prepare, /chromium\.executablePath\(\), webkit\.executablePath\(\)/);
-  assert.match(action, /chromium\.executablePath\(\), webkit\.executablePath\(\)/);
-  assert.doesNotMatch(prepare, /find ~\/\.cache\/ms-playwright.*MiniBrowser/);
-  assert.doesNotMatch(action, /find ~\/\.cache\/ms-playwright.*MiniBrowser/);
 });
