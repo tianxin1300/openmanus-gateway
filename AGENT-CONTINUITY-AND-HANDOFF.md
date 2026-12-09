@@ -303,3 +303,8 @@ Cloudflare/线上部署、线上 HTTP 健康、浏览器/设备矩阵、Workbenc
 Actions 总开关已启用，允许所有 Actions，未要求 SHA pinning。运行 [48384445923](https://github.com/tianxin1300/openmanus-gateway/actions/runs/48384445923) 证明精确 SHA dispatch 链路可创建 run，head SHA 为 `5241ed7e29afd7b500ad5e260b545538bf0944f7`；失败原因是 runner Node 20 与旧 Node 22 门禁冲突，退出码 78，不是 YAML 或 Actions 总开关失败。用户已授权全面解除安装冻结，代码改为使用 `actions/setup-node@v4` 准备 Node 22；依赖安装仍要求安装准备工作流的显式 `authorize_installation=yes`。GitHub 集成无 Actions variables 写权限，设置 `GLOBAL_INSTALLATION_FREEZE=false` 的 API 请求返回 403，不能记录为已成功修改。
 
 本地验证为 `npm test` 1080/1080 PASS、`npm run build` PASS、前端/Worker/Node runtime `--check` PASS、新增输入栏定向测试 3/3 PASS。未触发 `deploy-worker.yml`、`deploy-project.yml` 或任何 Cloudflare 生产部署；生产工作流继续保持 `workflow_dispatch` 与 `GLOBAL_INSTALLATION_FREEZE` 门控。线上、Cloudflare、浏览器/设备矩阵和 Workbench 第三项远程验收仍未完成。下一步是在最新 main 提交上手动 dispatch `verify-project.yml`，使用完整 SHA、空 `test_files`、空 `test_names`，并记录 Node 22、完整测试、构建和结论。
+
+
+## 2026-12-10 — 精确 SHA Actions 复验完成
+
+最终 main SHA `7dfb8e235052a53524494966ff2486a3e5ccbaeb` 的 [verify-project Run 48385729277](https://github.com/tianxin1300/openmanus-gateway/actions/runs/48385729277) 已 SUCCESS。该 run 由 `workflow_dispatch` 创建，精确匹配目标 head SHA；Node 22 setup/验证、`npm test` 和 `npm run build` 全部成功，空的 `test_files` 与 `test_names` 使 targeted rerun 正确跳过。远程 CI 的 Node 22 环境阻碍已解除。浏览器/设备、Cloudflare、生产部署和 Workbench 第三项远程验收仍保持未完成状态。

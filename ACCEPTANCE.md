@@ -2331,3 +2331,8 @@ This is local evidence for the integrated code tree. It does not close the separ
 输入栏修复后，`#box` 直接包含 `#clip`、`#inp`、`#send`，不包含 `.composer-field`、`#loc-toggle`、`#mic`；定位和话筒位于外部 `.composer-controls`；折叠药丸不再包含 `#pill-mic`。新增 `tests/composer-structure.test.cjs`。本地证据为 `npm test` 1080/1080 通过、0 失败、0 跳过；`npm run build` 通过；三个 runtime/frontend `--check` 通过；输入栏定向测试 3/3 通过；`git diff --check` 通过。
 
 仓库变量 API 写入仍返回 `403 Resource not accessible by integration`，因此没有声称 `GLOBAL_INSTALLATION_FREEZE` 变量已被 API 修改。非生产 CI、安装和调度工作流已在代码中移除该冻结依赖；生产部署门控保留为安全边界。待完成的远程证据是在最新 main 提交上重新 dispatch `verify-project.yml`，记录新的 run ID、Node 22 准备结果、完整测试和构建结论；该远程运行完成前不将远程 CI 标为通过。
+
+
+## 2026-12-10 精确 SHA Actions 复验结果
+
+最终 main 文档提交 SHA `7dfb8e235052a53524494966ff2486a3e5ccbaeb` 的 [verify-project Run 48385729277](https://github.com/tianxin1300/openmanus-gateway/actions/runs/48385729277) 已成功完成。该 run 由 `workflow_dispatch` 启动，head SHA 与目标提交精确匹配；`Setup Node 22`、`Verify Node 22`、`npm test`、`npm run build` 和验证摘要步骤均为成功。定向测试输入为空，未执行 targeted rerun；完整 npm 测试和构建实际执行。该证据只覆盖项目依赖无关测试/构建工作流，不代表浏览器设备、Cloudflare、生产部署或 Workbench 第三项远程验收已完成。
