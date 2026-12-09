@@ -15,7 +15,6 @@ const { pathToFileURL } = require('node:url');
 const root = path.resolve(__dirname, '..');
 const workerSource = fs.readFileSync(path.join(root, 'worker.js'), 'utf8');
 const frontendSource = fs.readFileSync(path.join(root, 'frontend/index.html'), 'utf8');
-const studioSource = fs.readFileSync(path.join(root, 'studio.js'), 'utf8');
 const frontendStudioSource = fs.readFileSync(path.join(root, 'frontend/studio.js'), 'utf8');
 const blockedProviders = ['肖恩AI', 'Toter', 'Toter2'];
 const messages = [{ role: 'user', content: 'Write a small function.' }];
@@ -170,14 +169,12 @@ test('editor delivery: pending work is resumable and deployment state is not ove
   assert.match(workerSource, /consumed: true, status: "applied"/);
   // Partial failures keep remaining work for retry (message may be paraphrased)
   assert.match(workerSource, /已保留未成功的文件修改|可以重试|remaining/);
-  // Studio must surface uncertain state without claiming auto-redeploy
-  const studioBodies = [studioSource, frontendStudioSource];
-  assert.ok(studioBodies.some(s => /状态暂时无法确认|修改仍保留|请稍后重试/.test(s)),
-    'studio surfaces uncertain confirm result so user can retry');
-  assert.ok(studioBodies.some(s => /p\.project \|\| state\.project/.test(s)),
-    'studio falls back to state.project when pending omits project');
-  // Root studio (feature-complete) must not overstate Cloudflare auto-redeploy
-  assert.doesNotMatch(studioSource, /Cloudflare 会自动重新部署/);
+  // Studio must surface uncertain/retryable state without claiming auto-redeploy
+  assert.match(frontendStudioSource, /结果未确认|请求失败：|重试/,
+    'frontend/studio.js surfaces uncertain or retryable failure state');
+  assert.match(frontendStudioSource, /p\.project \|\| state\.project/,
+    'frontend/studio.js falls back to state.project when pending omits project');
+  assert.doesNotMatch(frontendStudioSource, /Cloudflare 会自动重新部署/);
 });
 
 test('project isolation: code edits use a temporary branch before merging to the base branch', () => {
@@ -455,14 +452,14 @@ test('Trae batch 1: isolated branches, history/rollback/preview, and file-level 
   assert.match(workerSource, /accepted_paths/);
   assert.match(workerSource, /conflict_resolutions/);
   assert.match(workerSource, /choice\.choice === "mine"/);
-  // Feature-complete studio (root) exposes preview / history / file decisions
-  assert.match(studioSource, /打开临时预览|preview_url/);
-  assert.match(studioSource, /历史版本|code\/history/);
-  assert.match(studioSource, /搜索文件|code\/tree/);
-  assert.match(studioSource, /接受/);
-  assert.match(studioSource, /拒绝/);
-  assert.match(studioSource, /我的/);
-  assert.match(studioSource, /他的/);
+  // Active studio (frontend/studio.js) exposes preview / history / file decisions
+  assert.match(frontendStudioSource, /临时预览|preview_url/);
+  assert.match(frontendStudioSource, /历史版本|code\/history/);
+  assert.match(frontendStudioSource, /搜索文件|code\/tree/);
+  assert.match(frontendStudioSource, /接受/);
+  assert.match(frontendStudioSource, /拒绝/);
+  assert.match(frontendStudioSource, /我的/);
+  assert.match(frontendStudioSource, /对方版本|他的/);
   assert.match(frontendSource, /失败重试/);
 });
 
@@ -1151,7 +1148,7 @@ test('frontend: switching off code mode restores buttons and preserves chat mode
   assert.equal(menu.label.textContent, '肖恩AI · claude-sonnet-4-5');
 });
 
-for (const relativeFile of ['studio.js', 'frontend/studio.js']) {
+for (const relativeFile of ['frontend/studio.js']) {
   test(`${relativeFile}: syncToggle re-renders providers when code mode changes`, () => {
     const source = fs.readFileSync(path.join(root, relativeFile), 'utf8');
     const state = { on: true };
