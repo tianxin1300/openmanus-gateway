@@ -2344,6 +2344,6 @@ This is local evidence for the integrated code tree. It does not close the separ
 - 修复前问题：`frontend/studio.js` 在 IIFE 开头设置 `window.__omStudio = true`，同步初始化异常时仍可能留下成功标记；本轮将标记移到 `init()` 完成 `mountToggle`、项目加载启动、状态节点初始化和 `window.omStudio` API 暴露之后。
 - readiness 仍要求真实相对脚本标签存在、`studioCount > 0`、`studioLoaded === true`，并保留 HTTP 状态、Cloudflare 占位页排除、连续成功和网络重试逻辑。
 - 回归测试覆盖脚本标签缺失、标签存在但脚本未执行、初始化同步异常、初始化完成和网络暂时失败后恢复。针对性测试 `node --test tests/code-mode-providers.test.cjs tests/workbench-acceptance.test.cjs`：159/159 pass，0 fail。
-- 本地验证：`npm test` 与 `npm run build` 将在该提交推送后重新执行；静态入口检查确认 `frontend/index.html` 加载 `studio.js?v=20261209-4`，根目录 `studio.js` 不存在。
-- Actions 状态：本轮提交尚未推送时，旧 SHA `1f359648...` 的 PR Checks 为 L1/L2 success、L3 success、L4 browser/device/isolated preview skipped、Cloudflare Pages success、Cloudflare Workers Builds 外部检查 failure。新 SHA 的 Checks 待推送后重新取得。
+- 本地验证：`npm test` 为 1081/1081 pass、0 fail、0 skipped；`npm run build` 通过；静态入口检查确认 `frontend/index.html` 加载 `studio.js?v=20261209-4`，根目录 `studio.js` 不存在。
+- 最新 SHA `b1b65c3b78ec1942d3bfac85db876784050911c6` 的 test-project Run [48391940227](https://github.com/tianxin1300/openmanus-gateway/actions/runs/48391940227)：L1/L2 success，L3 GitHub lifecycle/Workbench merge E2E success；L4 browser/device/isolated preview 因缺少预置 Wrangler cache 被 `ENVIRONMENT_BLOCKED` 阻断，未执行 Pages Preview 或设备测试。Cloudflare Workers Builds 外部检查 failure；Cloudflare Pages check 最终 success。上述 L4 阻断和外部 Workers failure 不归因于本次 Studio 代码。
 - 本轮未部署或访问 Cloudflare Pages 预览；模拟 readiness 测试不作为真实 Pages 浏览器验收证据。生产部署未触发。

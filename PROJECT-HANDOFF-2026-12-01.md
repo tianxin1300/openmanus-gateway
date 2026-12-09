@@ -899,5 +899,5 @@ Historical statement from 2026-12-03: the former AI Team / Agent Infrastructure 
 - 继续使用 PR [#1346](https://github.com/tianxin1300/openmanus-gateway/pull/1346) 原分支 `fix/studio-pages-readiness-entry`，未另开 PR。代码与测试精确提交 SHA：`021fe85149338440691fd3cb121b5a0a30b58f2f`。
 - 真实缺口是 `frontend/studio.js` 过早设置 `window.__omStudio`。现仅在 `init()` 完成同步初始化且已暴露 `window.omStudio` 后设置；同步异常不会发布成功标记。Pages readiness 保留脚本标签、`studioCount`、`studioLoaded`、连续成功和网络重试条件。
 - 修改文件：`frontend/studio.js`、`tests/code-mode-providers.test.cjs`、`tests/workbench-acceptance.test.cjs`，以及本次验收记录文件。未恢复根目录 `studio.js`，未增加依赖，未改变生产部署门控。
-- 已验证：针对性 Node 测试 159/159 pass；初始化顺序和相对入口静态检查 pass。`npm test`、`npm run build` 和推送后的 PR Checks 待本轮继续执行并以最新 SHA 记录。
-- 未验证：本轮尚未运行真实 Cloudflare Pages 浏览器预览；模拟 readiness 不能替代真实预览。旧 SHA 的 PR Checks 已知 L1/L2、L3、Pages 成功，L4 skipped，Cloudflare Workers 外部检查 failure；不得套用到新 SHA。
+- 已验证：针对性 Node 测试 159/159 pass；`npm test` 为 1081/1081 pass、0 fail、0 skipped；`npm run build` 通过；初始化顺序和相对入口静态检查 pass。推送后远端分支 SHA 与本地 `b1b65c3b78ec1942d3bfac85db876784050911c6` 一致。
+- 最新 test-project Run [48391940227](https://github.com/tianxin1300/openmanus-gateway/actions/runs/48391940227) 的 L1/L2、L3 success；L4 因缺少预置 Wrangler cache 返回 `ENVIRONMENT_BLOCKED`，未运行真实 Pages Preview 和设备 E2E。Cloudflare Workers Builds 外部检查 failure，Cloudflare Pages check 最终 success。模拟 readiness 不能替代真实浏览器验收；生产部署未触发。
