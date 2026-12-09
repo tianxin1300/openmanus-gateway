@@ -126,10 +126,50 @@ test('Worker /api/chat enforces REQUIRE_LOGIN when set, blocks anonymous repo/co
   }
 });
 
+test('Worker /api/chat rejects an anonymous model write-tool call before execution and persistence', async () => {
+  const { default: worker } = await import('../worker.js');
+  const { kv, reads, writes } = createKv();
+  const modelCalls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    modelCalls.push(String(url));
+    assert.match(String(url), /api\.groq\.com\/openai\/v1\/chat\/completions/, 'anonymous tool test must reach only the mocked model endpoint');
+    return new Response(JSON.stringify({
+      choices: [{ message: { content: JSON.stringify({
+        tool: 'create_doc',
+        args: { title: '不应创建', content: '匿名写入测试' }
+      }) } }]
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  try {
+    const response = await worker.fetch(
+      new Request('https://worker.test/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: '请创建一份文档' })
+      }),
+      { KV: kv, GROQ_KEYS: 'mock-key-for-local-test' },
+      {}
+    );
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    assert.equal(payload.ok, true);
+    assert.ok(payload.steps.length >= 1);
+    assert.ok(payload.steps.every(step => step.tool === 'create_doc' && step.ok === false && /策略拒绝/.test(step.text)));
+    assert.ok(modelCalls.length >= 1);
+    assert.equal(writes.length, 0, 'anonymous rejected write must not persist KV state');
+    assert.equal(reads.some(key => key.startsWith('fspend:') || key.startsWith('fsturn:')), false, 'anonymous rejected write must not read pending or turn state');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('Shared GatewayClient handles URL resolution, Bearer headers, 401 clearing, todoAsk, and ToolHubStore', async () => {
   const storage = new Map([['openmanus_token', 'tok-local']]);
   const calls = [];
   let unauthorizedMsg = '';
+  const statusEvents = [];
   const sandbox = {
     window: null,
     location: { hostname: 'chat.example.pages.dev', search: '?gateway=https://evil.example/' },
@@ -174,7 +214,21 @@ test('Shared GatewayClient handles URL resolution, Bearer headers, 401 clearing,
   sandbox.GatewayClient.setBaseUrl('https://preview.example.workers.dev');
   assert.equal(sandbox.GatewayClient.getBaseUrl(), 'https://preview.example.workers.dev');
 
+  // Only the configured Gateway origin receives the automatic token.
+  await sandbox.GatewayClient.fetch('/api/same-origin');
+  assert.equal(calls.at(-1).url, 'https://preview.example.workers.dev/api/same-origin');
+  assert.equal(calls.at(-1).headers.get('Authorization'), 'Bearer tok-local');
+  await sandbox.GatewayClient.fetch('https://third-party.example/api/data');
+  assert.equal(calls.at(-1).headers.get('Authorization'), null);
+  await sandbox.GatewayClient.fetch('http://preview.example.workers.dev/api/data');
+  assert.equal(calls.at(-1).headers.get('Authorization'), null);
+  await sandbox.GatewayClient.fetch('https://preview.example.workers.dev:8443/api/data');
+  assert.equal(calls.at(-1).headers.get('Authorization'), null);
+  assert.equal(sandbox.GatewayClient.resolveRequestUrl('api/relative'), 'https://preview.example.workers.dev/api/relative');
+  assert.throws(() => sandbox.GatewayClient.resolveRequestUrl('javascript:alert(1)'), /请求 URL 无效/);
+
   // todoAsk uses GatewayClient base + Bearer token
+  calls.length = 0;
   const reply = await sandbox.todoAsk('拆解步骤');
   assert.equal(reply, '来自 GatewayClient');
   assert.equal(calls[0].url, 'https://preview.example.workers.dev/api/chat');
@@ -188,12 +242,31 @@ test('Shared GatewayClient handles URL resolution, Bearer headers, 401 clearing,
   assert.equal(calls[1].url, 'https://preview.example.workers.dev/api/connectors');
   assert.equal(calls[1].headers.get('Authorization'), 'Bearer tok-local');
 
-  // 401 clears token and invokes unauthorized handler
+  // 401 clears token and invokes unauthorized handler while preserving Response.
   sandbox.GatewayClient.setUnauthorizedHandler(msg => { unauthorizedMsg = msg; });
-  await assert.rejects(() => sandbox.GatewayClient.fetch('/api/unauthorized'), /登录已失效/);
+  sandbox.GatewayClient.setStatusHandler(event => statusEvents.push(event));
+  const unauthorized = await sandbox.GatewayClient.fetch('/api/unauthorized');
+  assert.equal(unauthorized.status, 401);
   assert.equal(unauthorizedMsg, '登录已失效，请重新登录');
+  assert.equal(statusEvents.at(-1).message, '登录已失效，请重新登录');
   assert.equal(sandbox.GatewayClient.getToken(), '');
   assert.equal(storage.has('openmanus_token'), false);
+
+  storage.set('openmanus_token', 'tok-still-valid');
+  sandbox.GatewayClient.setToken('tok-still-valid');
+  sandbox.fetch = async (url, opts) => {
+    calls.push({ url, headers: new Headers(opts && opts.headers) });
+    const status = String(url).endsWith('/forbidden') ? 403 : 503;
+    return { ok: false, status, async json() { return {}; } };
+  };
+  const forbidden = await sandbox.GatewayClient.fetch('/forbidden');
+  assert.equal(forbidden.status, 403);
+  assert.equal(statusEvents.at(-1).message, '权限不足，无法完成此请求');
+  assert.equal(sandbox.GatewayClient.getToken(), 'tok-still-valid');
+  const unavailable = await sandbox.GatewayClient.fetch('/unavailable');
+  assert.equal(unavailable.status, 503);
+  assert.equal(statusEvents.at(-1).message, '网关服务暂不可用，请稍后重试');
+  assert.equal(sandbox.GatewayClient.getToken(), 'tok-still-valid');
 });
 
 test('Control Tower exported API snippet matches real Worker /api/chat contract', () => {

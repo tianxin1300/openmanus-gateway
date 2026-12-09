@@ -162,10 +162,14 @@
   }
 
   function renderDataBadge() {
-    if (state.gatewayHealth.connected) {
-      return h("span", { className: "ct-status ct-status-ok", text: t("sourceBadgeLive") });
-    }
     return h("span", { className: "ct-status ct-status-warn", text: t("sourceBadgeDemo") });
+  }
+
+  function renderInfrastructureBadge() {
+    return h("span", {
+      className: state.gatewayHealth.connected ? "ct-status ct-status-ok" : "ct-status ct-status-warn",
+      text: state.gatewayHealth.connected ? t("sourceBadgeInfrastructure") : t("sourceBadgeOffline")
+    });
   }
 
   function renderManagementHead(titleText, descText) {
@@ -452,7 +456,7 @@
 
     var centerChildren = [
       h("div", { className: "ct-wb-hero" }, [
-        h("p", { className: "ct-wb-kicker", text: state.gatewayHealth.connected ? t("sourceNoteLive") : t("sourceNoteDemo") }),
+        h("p", { className: "ct-wb-kicker", text: state.gatewayHealth.connected ? t("sourceNoteInfrastructure") : t("sourceNoteDemo") }),
         h("h2", { className: "ct-launchpad-title", text: t("wbGoalLabel") }),
         h("p", { className: "ct-launchpad-desc", text: t("wbSubtitle") })
       ]),
@@ -1693,7 +1697,7 @@
             h("strong", { text: t("diagHealthTitle") }),
             h("span", {
               className: state.gatewayHealth.connected ? "ct-status ct-status-ok" : "ct-status ct-status-warn",
-              text: state.gatewayHealth.connected ? t("sourceBadgeLive") : t("sourceBadgeOffline")
+              text: state.gatewayHealth.connected ? t("sourceBadgeInfrastructure") : t("sourceBadgeOffline")
             })
           ]),
           h("p", { className: "ct-meta-line ct-tabular", text: healthMsg }),
@@ -2006,10 +2010,11 @@
         ]);
       })),
       h("div", { className: "ct-sidebar-footer" }, [
+        renderInfrastructureBadge(),
         renderDataBadge(),
         h("p", {
           className: "ct-source-note",
-          text: state.gatewayHealth.connected ? t("sourceBannerLive") : t("sourceBannerDemo")
+          text: state.gatewayHealth.connected ? t("sourceBannerInfrastructure") : t("sourceBannerDemo")
         }),
         h("button", {
           type: "button",

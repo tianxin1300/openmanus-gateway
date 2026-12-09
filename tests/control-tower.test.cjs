@@ -389,6 +389,13 @@ test("Workbench & Control Tower never expose credentials or API keys and CTApi h
   assert.equal(live.mode, "live_health_only");
   assert.equal(live.runtime, "cloudflare-workers");
 
+  const state = sandbox.window.CTApp.getState();
+  state.gatewayHealth = live;
+  sandbox.window.CTApp.render();
+  assert.match(rootEl.textContent, /网关可达（基础设施）/);
+  assert.match(rootEl.textContent, /演示数据/);
+  assert.doesNotMatch(rootEl.textContent, /已连接实时网关/);
+
   const demo = CTData.createDemoState();
   const manifest = CTApi.buildAssistantManifest(demo.assistants[0], "zh-CN");
   assert.equal(manifest.securityGuarantees.secretsExposedInFrontend, false);

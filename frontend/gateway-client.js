@@ -12,6 +12,7 @@
   var memoryToken = null;
   var customBaseUrl = null;
   var unauthorizedHandler = null;
+  var statusHandler = null;
 
   function readStorage(key) {
     try {
@@ -75,7 +76,13 @@
       customBaseUrl = null;
       return getBaseUrl();
     }
-    customBaseUrl = String(url).trim().replace(/\/+$/, "");
+    var clean = String(url).trim().replace(/\/+$/, "");
+    if (!clean) {
+      customBaseUrl = "";
+      return customBaseUrl;
+    }
+    parseHttpUrl(clean, "Gateway 地址");
+    customBaseUrl = clean;
     return customBaseUrl;
   }
 
@@ -99,6 +106,20 @@
     unauthorizedHandler = typeof fn === "function" ? fn : null;
   }
 
+  function setStatusHandler(fn) {
+    statusHandler = typeof fn === "function" ? fn : null;
+  }
+
+  function parseHttpUrl(raw, label) {
+    try {
+      var parsed = new URL(String(raw));
+      if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.username || parsed.password) throw new Error("invalid");
+      return parsed;
+    } catch (_) {
+      throw new Error((label || "URL") + " 无效");
+    }
+  }
+
   function buildAuthHeaders(headersInit) {
     var HeadersCtor = root.Headers || Headers;
     var headers = new HeadersCtor(headersInit || {});
@@ -109,11 +130,31 @@
     return headers;
   }
 
+  function buildScopedAuthHeaders(headersInit, targetUrl) {
+    var HeadersCtor = root.Headers || Headers;
+    var headers = new HeadersCtor(headersInit || {});
+    var token = getToken();
+    var gateway = null;
+    var target = null;
+    try {
+      if (getBaseUrl()) gateway = parseHttpUrl(getBaseUrl(), "Gateway 地址");
+      target = parseHttpUrl(targetUrl, "请求 URL");
+    } catch (_) {
+      return headers;
+    }
+    if (token && gateway && target.origin === gateway.origin && !headers.has("Authorization")) {
+      headers.set("Authorization", "Bearer " + token);
+    }
+    return headers;
+  }
+
   function resolveRequestUrl(pathOrUrl) {
     var raw = String(pathOrUrl || "");
-    if (/^https?:\/\//i.test(raw)) return raw;
+    if (/^https?:\/\//i.test(raw)) return parseHttpUrl(raw, "请求 URL").href;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) throw new Error("请求 URL 无效");
     var base = getBaseUrl();
-    if (!raw) return base;
+    if (!base) return raw || "";
+    parseHttpUrl(base, "Gateway 地址");
     return base + (raw.charAt(0) === "/" ? raw : "/" + raw);
   }
 
@@ -125,14 +166,17 @@
     var fetchOpts = Object.assign({}, opts);
     delete fetchOpts.fetchImpl;
     delete fetchOpts.rawUnauthorized;
-    fetchOpts.headers = buildAuthHeaders(opts.headers);
 
     var url = resolveRequestUrl(pathOrUrl);
+    fetchOpts.headers = buildScopedAuthHeaders(opts.headers, url);
     var res = await fetchImpl(url, fetchOpts);
+    if (res && (res.status === 401 || res.status === 403 || res.status === 503)) {
+      var statusMessages = { 401: "登录已失效，请重新登录", 403: "权限不足，无法完成此请求", 503: "网关服务暂不可用，请稍后重试" };
+      if (statusHandler) statusHandler({ status: res.status, message: statusMessages[res.status], response: res });
+    }
     if (res && res.status === 401 && !opts.rawUnauthorized) {
       setToken("");
       if (unauthorizedHandler) unauthorizedHandler("登录已失效，请重新登录");
-      throw new Error("登录已失效");
     }
     return res;
   }
@@ -163,6 +207,7 @@
     setToken: setToken,
     isAuthenticated: isAuthenticated,
     setUnauthorizedHandler: setUnauthorizedHandler,
+    setStatusHandler: setStatusHandler,
     buildAuthHeaders: buildAuthHeaders,
     resolveRequestUrl: resolveRequestUrl,
     fetch: gatewayFetch,
