@@ -79,5 +79,9 @@ runs:
             echo "::error::ENVIRONMENT_BLOCKED: runner image lacks browser libraries for $executable: $libs"
             missing=1
           fi
-        done < <(find ~/.cache/ms-playwright -type f \( -name chrome -o -name MiniBrowser \))
+        done < <(node - <<'NODE'
+        const { chromium, webkit } = require('@playwright/test');
+        process.stdout.write([chromium.executablePath(), webkit.executablePath()].join('\n') + '\n');
+        NODE
+        )
         [ "$missing" -eq 0 ] || exit 78
