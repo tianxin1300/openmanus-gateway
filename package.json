@@ -7,7 +7,7 @@
     "start": "node server.js",
     "test": "node --test tests/*.test.cjs",
     "lint": "node --check server.js && node --check worker.js",
-    "build": "npm run lint && node --check frontend/workspace-home.js && node --check frontend/studio.js && node --check studio.js"
+    "build": "npm run lint && node --check frontend/workspace-home.js && node --check frontend/studio.js"
   },
   "type": "module",
   "engines": {
