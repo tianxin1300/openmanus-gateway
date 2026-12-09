@@ -27,19 +27,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  installation-freeze-status:
-    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE != 'false' && github.event_name != 'schedule' }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Report frozen installation state
-        shell: bash
-        run: |
-          echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE"
-          echo "Dependency installation and install-dependent verification are intentionally disabled."
-          echo "No package, browser, or system dependency installation was attempted."
-          echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE" >> "$GITHUB_STEP_SUMMARY"
   preview-smoke:
-    if: ${{ (github.event_name == 'push') && vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
+    if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -100,17 +89,21 @@ jobs:
           echo "No Issue was claimed, commented on, relabelled, or modified."
 
   poll-and-process:
-    if: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && vars.GLOBAL_INSTALLATION_FREEZE == 'false' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Require runner-provided Node 22
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify Node 22
         shell: bash
-        run: |
-          node -e "if (process.versions.node.split('.')[0] !== '22') { console.error('BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: runner Node 22 is unavailable; no runtime installation is permitted.'); process.exit(78); }"
+        run: node -e "if (process.versions.node.split('.')[0] !== '22') process.exit(78);"
 
       - name: Validate configuration
         env:

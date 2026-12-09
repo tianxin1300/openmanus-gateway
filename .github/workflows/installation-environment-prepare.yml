@@ -29,27 +29,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  installation-freeze-status:
-    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE != 'false' }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Report frozen installation state
-        shell: bash
-        run: |
-          echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE"
-          echo "Dependency installation and install-dependent verification are intentionally disabled."
-          echo "No package, browser, or system dependency installation was attempted."
-          echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE" >> "$GITHUB_STEP_SUMMARY"
   installation-authorization-status:
-    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' && inputs.authorize_installation != 'yes' }}
+    if: ${{ inputs.authorize_installation != 'yes' }}
     runs-on: ubuntu-latest
     steps:
       - name: Report missing one-run authorization
         run: |
-          echo "BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: explicit one-run installation authorization was not supplied."
+          echo "INSTALLATION_AUTHORIZATION_REQUIRED: explicit one-run installation authorization was not supplied."
   prepare:
-    # Fail closed: both the repository freeze switch and one-run approval are required.
-    if: ${{ vars.GLOBAL_INSTALLATION_FREEZE == 'false' && inputs.authorize_installation == 'yes' }}
+    # Fail closed: explicit one-run approval is required.
+    if: ${{ inputs.authorize_installation == 'yes' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

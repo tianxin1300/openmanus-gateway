@@ -32,7 +32,7 @@ test('Issue Agent does not silently mark work complete when required context is 
 test('Cron Issue Agent polls every 30 minutes on the default branch and keeps one-issue-per-run behavior', () => {
   const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/cron-issue-agent.yml'), 'utf8');
   assert.match(workflow, /schedule:\s*\n\s*- cron: ["']\*\/30 \* \* \* \*["']/);
-  assert.match(workflow, /poll-and-process:\s*\n\s+if: \$\{\{ \(github\.event_name == 'workflow_dispatch' \|\| github\.event_name == 'schedule'\) && vars\.GLOBAL_INSTALLATION_FREEZE == 'false' \}\}/);
+  assert.match(workflow, /poll-and-process:\s*\n\s+if: \$\{\{ github\.event_name == 'workflow_dispatch' \|\| github\.event_name == 'schedule' \}\}/);
   assert.match(agent, /const issue = selectQueueIssue\(found\)/);
   assert.match(agent, /function selectQueueIssue\(found\)[\s\S]*?found\.find\(item => item && !item\.pull_request\)/);
   assert.doesNotMatch(agent, /for \(const issue of found\)/);

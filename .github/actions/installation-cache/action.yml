@@ -12,11 +12,13 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Require runner-provided Node 22
+    - name: Setup Node 22
+      uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - name: Verify Node 22
       shell: bash
-      run: |
-        set -euo pipefail
-        node -e "if (process.versions.node.split('.')[0] !== '22') { console.error('ENVIRONMENT_BLOCKED: runner Node 22 is unavailable; no runtime installation was attempted.'); process.exit(78); }"
+      run: node -e "if (process.versions.node.split('.')[0] !== '22') process.exit(78);"
     - name: Restore prepared Node tooling
       id: node-cache
       uses: actions/cache@v4

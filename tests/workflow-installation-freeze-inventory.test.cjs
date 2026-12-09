@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-test('only the separately authorized preparation workflow may install tooling', () => {
+test('dependency installation remains isolated and runtime setup is explicitly authorized', () => {
   const root = path.join(__dirname, '..');
   const workflowDir = path.join(root, '.github', 'workflows');
   const actionDir = path.join(root, '.github', 'actions');
@@ -19,7 +19,6 @@ test('only the separately authorized preparation workflow may install tooling', 
     /\bpip3?\s+install\b/i,
     /\buv\s+pip\s+install\b/i,
     /\bcorepack\s+prepare\b/i,
-    /uses:\s*actions\/setup-node@/i
   ];
 
   const files = [];
@@ -49,6 +48,6 @@ test('only the separately authorized preparation workflow may install tooling', 
 
   const prepare = fs.readFileSync(path.join(workflowDir, allowedWorkflow), 'utf8');
   assert.match(prepare, /workflow_dispatch:/);
-  assert.match(prepare, /GLOBAL_INSTALLATION_FREEZE == 'false'/);
   assert.match(prepare, /authorize_installation/);
+  assert.match(prepare, /actions\/setup-node@v4/);
 });

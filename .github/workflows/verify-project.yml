@@ -45,10 +45,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - name: Require runner-provided Node 22
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify Node 22
         shell: bash
-        run: |
-          node -e "if (process.versions.node.split('.')[0] !== '22') { console.error('BLOCKED_BY_GLOBAL_INSTALLATION_FREEZE: runner Node 22 is unavailable; no runtime installation is permitted.'); process.exit(78); }"
+        run: node -e "if (process.versions.node.split('.')[0] !== '22') process.exit(78);"
 
       - name: Validate verification inputs
         shell: bash

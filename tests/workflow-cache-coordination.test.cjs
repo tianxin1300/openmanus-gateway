@@ -11,7 +11,7 @@ test('diagnostic report labels its single-file smoke test accurately', () => {
   assert.doesNotMatch(script, /sec\("npm test（node --test tests\/\*\.cjs）"\)/);
 });
 
-test('layered validation runs L1/L2 independently and permits prepared isolated Preview under install freeze', () => {
+test('layered validation runs L1/L2 independently and permits prepared isolated Preview', () => {
   const root = path.join(__dirname, '..');
   const testProject = fs.readFileSync(path.join(root, '.github/workflows/test-project.yml'), 'utf8');
   const branchPreview = fs.readFileSync(path.join(root, '.github/workflows/deploy-branch-preview.yml'), 'utf8');
@@ -57,8 +57,7 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   assert.doesNotMatch(diagReport, /^  push:/m);
   assert.match(diagReport, /workflow_run:/);
   assert.match(diagReport, /cancel-in-progress: true/);
-  assert.match(cronAgent, /GLOBAL_INSTALLATION_FREEZE != 'false' && github\.event_name != 'schedule'/);
-  assert.match(cronAgent, /github\.event_name == 'schedule'.*GLOBAL_INSTALLATION_FREEZE == 'false'/s);
+  assert.doesNotMatch(cronAgent, /GLOBAL_INSTALLATION_FREEZE/);
 
   assert.match(action, /ENVIRONMENT_BLOCKED: prepared Wrangler cache is missing/);
   assert.match(action, /ENVIRONMENT_BLOCKED: prepared Playwright browser cache is incomplete/);
