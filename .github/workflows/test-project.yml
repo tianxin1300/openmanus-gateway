@@ -619,6 +619,7 @@ jobs:
           playwright: ${{ github.event_name == 'pull_request' }}
 
       - name: Create masked output-scan canary
+        id: output-canary
         shell: bash
         run: |
           set -euo pipefail
@@ -666,7 +667,7 @@ jobs:
           for attempt in $(seq 1 60); do
             if curl --fail --silent --show-error --max-time 10 "$PREVIEW_URL" -o /tmp/pages-preview-index.html \
               && grep -q 'id="wb-open"' /tmp/pages-preview-index.html \
-              && grep -q 'studio.js' /tmp/pages-preview-index.html; then
+              && grep -Eq '<script src="studio\.js[?" ]' /tmp/pages-preview-index.html; then
               echo "Preview application content is ready: HTTP 200, workbench entry and studio.js are present."
               exit 0
             fi
@@ -694,8 +695,8 @@ jobs:
               intervalMs: 5000,
               requiredConsecutiveSuccesses: 2,
               navigationTimeoutMs: 10000,
-              onAttempt: ({ attempt, status, placeholderCount, entryCount, studioCount, ready }) => {
-                console.log(`Browser preview probe ${attempt}/12: HTTP ${status ?? "network-error"}, placeholder=${placeholderCount}, wb-open=${entryCount}, studio.js=${studioCount}, ready=${ready}`);
+              onAttempt: ({ attempt, status, placeholderCount, entryCount, studioCount, studioLoaded, ready }) => {
+                console.log(`Browser preview probe ${attempt}/12: HTTP ${status ?? "network-error"}, placeholder=${placeholderCount}, wb-open=${entryCount}, studio.js=${studioCount}, studioLoaded=${studioLoaded}, ready=${ready}`);
               }
             });
             if (!result.ready) {
@@ -726,7 +727,7 @@ jobs:
       - name: Scan summaries, Playwright outputs and preview logs before artifact publication
         id: scan-artifacts
         # Push runs do not create PR preview or Playwright output paths.
-        if: ${{ always() && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && needs.fast-validation.outputs.l4_required == 'true' }}
+        if: ${{ always() && steps.output-canary.outcome == 'success' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && needs.fast-validation.outputs.l4_required == 'true' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -745,11 +746,23 @@ jobs:
             done
           fi
           if [ "${#SCAN_PATHS[@]}" -eq 0 ]; then
-            echo "FAIL: no existing output surface was available to scan." >&2
-            exit 2
+            echo "DIAGNOSTICS_SKIPPED: no output surface was produced; the preceding step remains authoritative." >> "$GITHUB_STEP_SUMMARY"
+            echo "safe=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           node scripts/secret-canary-scan.mjs --paths "${SCAN_PATHS[@]}"
           echo "safe=true" >> "$GITHUB_OUTPUT"
+
+      - name: Record bounded L4 diagnostic status
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.output-canary.outcome }}" != "success" ]; then
+            echo "DIAGNOSTICS_SKIPPED: output canary was not generated because a prior L4 step failed; the original failure remains authoritative." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "${{ steps.scan-artifacts.outcome }}" = "failure" ]; then
+            echo "DIAGNOSTICS_FAILURE: bounded output scan failed; captured output was not published." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Upload Playwright reports and screenshots
         if: ${{ always() && steps.scan-artifacts.outputs.safe == 'true' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !startsWith(github.head_ref, 'e2e/workbench-'))) }}

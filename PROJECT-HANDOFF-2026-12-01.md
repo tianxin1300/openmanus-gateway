@@ -892,3 +892,12 @@ Historical statement from 2026-12-03: the former AI Team / Agent Infrastructure 
 - 环境阻塞、依赖冻结、外部服务不可用、workflow 解析失败、代码测试失败必须分开记录。不得将 BLOCKED/SKIPPED/NOT RUN 伪装成 PASS，也不得将某个层级的阻塞扩大成全项目停工。
 
 **对 GPT 对话的交接要求：** 新对话开始项目工作时，先读取 PROJECT-MEMORY.md 与 DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md，再核对当前 main、相关 PR、最近完整 SHA 和真实 Actions 证据；不得只依赖旧对话摘要或历史快照。执行中持续维护这两份权威文件及本文件所属专题文档中的状态。
+
+
+## 2026-12-10 — PR #1346 Studio readiness 修复续验
+
+- 继续使用 PR [#1346](https://github.com/tianxin1300/openmanus-gateway/pull/1346) 原分支 `fix/studio-pages-readiness-entry`，未另开 PR。代码与测试精确提交 SHA：`021fe85149338440691fd3cb121b5a0a30b58f2f`。
+- 真实缺口是 `frontend/studio.js` 过早设置 `window.__omStudio`。现仅在 `init()` 完成同步初始化且已暴露 `window.omStudio` 后设置；同步异常不会发布成功标记。Pages readiness 保留脚本标签、`studioCount`、`studioLoaded`、连续成功和网络重试条件。
+- 修改文件：`frontend/studio.js`、`tests/code-mode-providers.test.cjs`、`tests/workbench-acceptance.test.cjs`，以及本次验收记录文件。未恢复根目录 `studio.js`，未增加依赖，未改变生产部署门控。
+- 已验证：针对性 Node 测试 159/159 pass；`npm test` 为 1081/1081 pass、0 fail、0 skipped；`npm run build` 通过；初始化顺序和相对入口静态检查 pass。推送后远端分支 SHA 与本地 `b1b65c3b78ec1942d3bfac85db876784050911c6` 一致。
+- 最新 test-project Run [48391940227](https://github.com/tianxin1300/openmanus-gateway/actions/runs/48391940227) 的 L1/L2、L3 success；L4 因缺少预置 Wrangler cache 返回 `ENVIRONMENT_BLOCKED`，未运行真实 Pages Preview 和设备 E2E。Cloudflare Workers Builds 外部检查 failure，Cloudflare Pages check 最终 success。模拟 readiness 不能替代真实浏览器验收；生产部署未触发。

@@ -27,6 +27,12 @@ test('apply-v105 publishes only an isolated proposal branch and opens a PR', () 
   assert.doesNotMatch(workflow, /github\.rest\.pulls\.merge/);
 });
 
+test('apply-v105 validates the migrated frontend studio.js entry without restoring a root file', () => {
+  assert.match(workflow, /studio\\\.js\(\?:\\\?\[\^\" \]\*\)\?/);
+  assert.doesNotMatch(workflow, /tag = '<script src="studio\.js"><\/script>'/);
+  assert.doesNotMatch(workflow, /s = s\.replace\(anchor/);
+});
+
 test('diagnostic entrypoint cannot commit or push and does not run install-dependent builds', () => {
   assert.match(entrypoint, /diag_v110\.py/);
   assert.doesNotMatch(diagnostic, /git", "push/);

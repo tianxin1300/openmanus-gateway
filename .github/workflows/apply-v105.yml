@@ -57,21 +57,10 @@ jobs:
           p = "frontend/index.html"
           with open(p, encoding="utf-8", newline="") as f:
               s = f.read()
-          tag = '<script src="studio.js"></script>'
-          if tag not in s:
-              matches = []
-              for nl in ("\n", "\r\n"):
-                  anchor = "</script>" + nl + "</body></html>"
-                  if s.count(anchor) == 1:
-                      matches.append((nl, anchor))
-              if len(matches) != 1:
-                  raise SystemExit("Expected exactly one unique closing script/body anchor")
-              nl, anchor = matches[0]
-              s = s.replace(anchor, "</script>" + nl + tag + nl + "</body></html>")
-              with open(p, "w", encoding="utf-8", newline="") as f:
-                  f.write(s)
-          if s.count(tag) != 1:
-              raise SystemExit("studio.js script tag must occur exactly once")
+          import re
+          matches = re.findall(r'<script\s+src="studio\.js(?:\?[^" ]*)?"></script>', s)
+          if len(matches) != 1:
+              raise SystemExit(f"studio.js script tag must occur exactly once, found {len(matches)}")
           PY
 
       - name: Commit and push proposal branch only

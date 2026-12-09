@@ -48,6 +48,10 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   assert.ok(l4Job.includes('Deploy isolated Cloudflare Pages PR preview'));
   assert.ok(l4Job.includes('Verify Pages Preview in Chromium before device E2E'));
   assert.ok(l4Job.includes('Playwright UI E2E · WebKit · iPad 9th generation'));
+  assert.match(l4Job, /id: output-canary/);
+  assert.match(l4Job, /steps\.output-canary\.outcome == 'success'/);
+  assert.match(l4Job, /DIAGNOSTICS_SKIPPED: output canary was not generated/);
+  assert.match(l4Job, /DIAGNOSTICS_FAILURE: bounded output scan failed/);
   assert.doesNotMatch(testProject, /^  push:/m);
   assert.doesNotMatch(testProject, /npm run build/);
   assert.doesNotMatch(testProject, /npm install|npx --yes|playwright install/);
@@ -62,8 +66,14 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   assert.match(action, /ENVIRONMENT_BLOCKED: prepared Wrangler cache is missing/);
   assert.match(action, /ENVIRONMENT_BLOCKED: prepared Playwright browser cache is incomplete/);
   assert.match(action, /ENVIRONMENT_BLOCKED: runner image lacks browser libraries/);
+  assert.match(action, /playwright-1\.56\.1-wrangler-4\.169\.1/);
+  assert.doesNotMatch(action, /wrangler-4\.135\.0/);
+  assert.match(action, /restored Wrangler version mismatch/);
+  assert.match(action, /Linux-\$\{\{ runner\.arch \}\}-playwright-1\.56\.1-browsers-v2/);
   assert.match(prepare, /playwright install chromium webkit/);
   assert.match(prepare, /npm install --no-save/);
+  assert.match(prepare, /playwright-1\.56\.1-wrangler-4\.169\.1/);
+  assert.doesNotMatch(prepare, /wrangler-4\.135\.0/);
   assert.match(prepare, /if: steps\.browser-cache\.outputs\.cache-hit != 'true'/);
   assert.match(prepare, /if: steps\.node-cache\.outputs\.cache-hit != 'true'/);
 });

@@ -24,7 +24,9 @@ runs:
       uses: actions/cache@v4
       with:
         path: node_modules
-        key: installation-node22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}-playwright-1.56.1-wrangler-4.135.0
+        key: installation-node22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}-playwright-1.56.1-wrangler-4.169.1
+        restore-keys: |
+          installation-node22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}-playwright-1.56.1-wrangler-
     - name: Require prepared Node tooling
       shell: bash
       run: |
@@ -32,6 +34,13 @@ runs:
         if [ "${{ inputs.wrangler }}" = "true" ] && [ ! -x ./node_modules/.bin/wrangler ]; then
           echo "::error::ENVIRONMENT_BLOCKED: prepared Wrangler cache is missing; no installation was attempted. Run the separately authorized installation-environment-prepare workflow first."
           exit 78
+        fi
+        if [ "${{ inputs.wrangler }}" = "true" ]; then
+          wrangler_version="$(./node_modules/.bin/wrangler --version)"
+          if [ "$wrangler_version" != "4.169.1" ]; then
+            echo "::error::ENVIRONMENT_BLOCKED: restored Wrangler version mismatch (expected 4.169.1, got $wrangler_version); refusing stale tooling."
+            exit 78
+          fi
         fi
         if [ "${{ inputs.playwright }}" = "true" ] && [ ! -x ./node_modules/.bin/playwright ]; then
           echo "::error::ENVIRONMENT_BLOCKED: prepared Playwright package is missing; no installation was attempted."
@@ -44,6 +53,9 @@ runs:
       with:
         path: ~/.cache/ms-playwright
         key: installation-playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-chromium-webkit-v1
+        restore-keys: |
+          installation-playwright-${{ runner.os }}-${{ runner.arch }}-
+          Linux-${{ runner.arch }}-playwright-1.56.1-browsers-v2
     - name: Require prepared browsers and runner libraries
       if: inputs.playwright == 'true'
       shell: bash
