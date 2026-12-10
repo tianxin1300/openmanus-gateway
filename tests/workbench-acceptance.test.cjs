@@ -2050,10 +2050,11 @@ test('P2-CHECKPOINT-007: first original blob checkpoint is durable before manual
       order.push(patch.checkpoint_files ? 'checkpoint' : 'event');
       return { task_id: id, checkpoint: { version: 1, files: { 'src/app.js': { base_blob_sha: originalSha } } } };
     },
+    codeWorkbenchBranchKey: () => 'save-key',
     codeUpdateFile: async () => { order.push('write'); return { ok: true, url: 'https://github.com/example/commit/1' }; }
   });
   const env = { KV: {
-    get: async () => ({ save_events: [] }),
+    get: async () => ({ branch: 'code/save', save_events: [] }),
     put: async () => {}
   } };
   const result = await save(env, 'owner', {

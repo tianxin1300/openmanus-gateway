@@ -936,6 +936,7 @@ async function codeWorkbenchBranchCreateUnlocked(env, user, body = {}) {
       project, status: "running", stage: "branch_created", branch: record.branch,
       base_branch: record.baseBranch, base_sha: record.baseCommit,
       checkpoint: { base_ref: record.baseBranch, base_sha: record.baseCommit, branch: record.branch, files: {} },
+      ...(typeof codeWorkbenchExecutionContext === "function" ? { execution_context: codeWorkbenchExecutionContext(user, repo, record.branch, taskId, "workbench.branch.create", policy) } : {}),
       task_manifest: taskManifest,
       event: { type: "branch_created", branch: record.branch, base_sha: record.baseCommit, checkpoint: true, manifest_version: taskManifest.version }
     });
@@ -1078,6 +1079,7 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
     checkpointRecord = await codeTaskRecord(env, user, repo, taskId, {
       status: "running", stage: "editing", branch,
       checkpoint_files: [{ path, base_blob_sha: file.sha }],
+      ...(typeof codeWorkbenchExecutionContext === "function" ? { execution_context: codeWorkbenchExecutionContext(user, repo, branch, taskId, "workbench.branch.save_file", policy) } : {}),
       event: { type: "file_checkpointed", path, base_blob_sha: file.sha, actor: String(user) }
     });
   } catch (checkpointError) {
@@ -1089,7 +1091,7 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
   const saved = await codeUpdateFile(env, repo, path, body.content, String(body.message || ("Workbench: update " + path)), branch, file.sha);
   if (!saved.ok) return { ok: false, msg: "保存到临时分支失败：" + (saved.msg || "GitHub 写入失败") };
   const updated = await codeGetFile(env, repo, path, branch, user);
-  if (!updated.ok || !updated.exists || !updated.sha) return { ok: true, saved: true, task_id: codeTaskId(current.task_id) || "", sha: "", refresh_required: true, audit_saved: false, msg: "文件已写入；新 SHA 暂时无法确认，请重新读取文件" };
+  if (!updated.ok || !updated.exists || !updated.sha) return { ok: false, status: 503, saved: true, partial: true, task_id: codeTaskId(current.task_id) || "", sha: "", refresh_required: true, audit_saved: false, msg: "文件可能已写入，但新 SHA 和操作者审计无法确认；交付未成功，请重新读取文件后恢复" };
   let auditSaved = false, auditWarning = "";
   try {
     const key = codeWorkbenchBranchKey(user, repo), record = await env.KV.get(key, "json");
@@ -1105,6 +1107,7 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
   try {
     const taskEvent = await codeTaskRecord(env, user, repo, taskId, {
       status: "running", stage: "editing", branch,
+      ...(typeof codeWorkbenchExecutionContext === "function" ? { execution_context: codeWorkbenchExecutionContext(user, repo, branch, taskId, "workbench.branch.save_file", policy) } : {}),
       event: { type: "file_saved", path, previous_sha: file.sha, new_sha: updated.sha, actor: String(user), audit_saved: auditSaved }
     });
     if (!taskEvent) { taskEventSaved = false; taskWarning = "文件已保存，但任务事件记录未能更新；原始版本检查点已保留。"; }
@@ -1112,7 +1115,8 @@ async function codeWorkbenchBranchSaveFileUnlocked(env, user, body = {}) {
     taskEventSaved = false;
     taskWarning = "文件已保存，但任务事件记录更新失败；原始版本检查点已保留。";
   }
-  return { ok: true, saved: true, task_id: taskId, sha: updated.sha, url: saved.url || "", audit_saved: auditSaved, audit_warning: [auditWarning, taskWarning].filter(Boolean).join("；"), task_event_saved: taskEventSaved };
+  if (!auditSaved || !taskEventSaved) return { ok: false, status: 503, saved: true, partial: true, task_id: taskId, sha: updated.sha, url: saved.url || "", audit_saved: auditSaved, audit_warning: [auditWarning, taskWarning].filter(Boolean).join("；"), task_event_saved: taskEventSaved, msg: "文件已写入临时分支，但交付审计未完整保存；已保留任务检查点，请恢复审计后重试" };
+  return { ok: true, saved: true, task_id: taskId, sha: updated.sha, url: saved.url || "", audit_saved: true, audit_warning: "", task_event_saved: true };
 }
 async function codeWorkbenchBranchSaveFile(env, user, body = {}) {
   const repo = String(body.repo || "");
@@ -1163,7 +1167,10 @@ async function codeWorkbenchBranchPreviewUnlocked(env, user, repo, taskIdValue) 
   current.preview_started_by = String(user);
   current.preview_events = [...(Array.isArray(current.preview_events) ? current.preview_events : []), { actor: String(user), task_id: taskId, request_id: requestId, at: current.preview_started_at, mode: "pages" }].slice(-100);
   await env.KV.put(codeWorkbenchBranchKey(user, repo), JSON.stringify(current), { expirationTtl: 2592000 });
-  await codeTaskRecord(env, user, repo, taskId, { status: "running", stage: "preview_dispatched", branch: current.branch, preview_request_id: requestId, preview_status: "pending", preview_mode: "pages", event: { type: "preview_dispatched", request_id: requestId, branch: current.branch } });
+  let previewTask;
+  try { previewTask = await codeTaskRecord(env, user, repo, taskId, { status: "running", stage: "preview_dispatched", branch: current.branch, preview_request_id: requestId, preview_status: "pending", preview_mode: "pages", ...(typeof codeWorkbenchExecutionContext === "function" ? { execution_context: codeWorkbenchExecutionContext(user, repo, current.branch, taskId, "workbench.branch.preview", policy, requestId) } : {}), event: { type: "preview_dispatched", request_id: requestId, branch: current.branch } }); }
+  catch (_) { previewTask = null; }
+  if (!previewTask) return { ok: false, status: 503, dispatched: true, partial: true, task_id: taskId, request_id: requestId, msg: "Pages Preview 已启动，但统一任务审计未能持久化；预览状态已保留，请重试状态收敛。" };
   return { ok: true, task_id: taskId, preview_url: "", request_id: requestId, branch: current.branch, state: "dispatched", preview_status: "pending", msg: "Pages Preview 已启动，等待分支预览地址通过 HTTP 200 和 Playwright 验证" };
 }
 async function codeWorkbenchBranchPreview(env, user, repo, taskIdValue) {
@@ -2292,6 +2299,26 @@ function codeDeliveryEvidenceNormalize(value) {
   return { version: 1, task_id: taskId, repo, branch, commit_sha: commitSha, preview, pull_request: pullRequest,
     verification_run_ids: [...new Set(ids.map(String))], recorded_at: String(value.recorded_at || new Date().toISOString()) };
 }
+function codeExecutionContextNormalize(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || value.version !== 1) return null;
+  const allowed = new Set(["version", "user", "repo", "ref", "task_id", "operation", "session", "policy", "request_id", "at"]);
+  if (Object.keys(value).some(key => !allowed.has(key))) return null;
+  const user = String(value.user || "").trim(), repo = String(value.repo || "").trim();
+  const ref = String(value.ref || "").trim(), taskId = codeTaskId(value.task_id);
+  const operation = String(value.operation || "").trim(), session = String(value.session || "").trim();
+  if (!user || user.length > 200 || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || !codeVerifyRef(ref) || !taskId ||
+      !/^workbench\.[a-z0-9_.-]{1,120}$/.test(operation) || !session || session.length > 300) return null;
+  const policy = value.policy;
+  if (!policy || typeof policy !== "object" || Array.isArray(policy) || policy.ok !== true ||
+      !policy.scope || typeof policy.scope !== "object" || policy.scope.taskKey !== taskId ||
+      String(policy.scope.principal || "") !== user || String(policy.scope.repo || "").toLowerCase() !== repo.toLowerCase() ||
+      String(policy.scope.ref || "") !== ref) return null;
+  const requestId = value.request_id == null ? "" : String(value.request_id);
+  if (requestId.length > 200) return null;
+  const at = value.at == null ? new Date().toISOString() : String(value.at);
+  if (!Number.isFinite(Date.parse(at))) return null;
+  return { version: 1, user, repo, ref, task_id: taskId, operation, session, policy: { ok: true, scope: { ...policy.scope } }, request_id: requestId, at };
+}
 function agToolCallNormalize(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const id = String(value.id || ""), type = String(value.type || ""), fn = value.function;
@@ -2458,6 +2485,9 @@ function codeWorkbenchPolicyEvaluate(input = {}) {
     access: input.access === "read" ? "read" : "write", resourceClaims, requiredResources
   });
 }
+function codeWorkbenchExecutionContext(user, repo, ref, taskId, operation, policy, requestId = "") {
+  return { version: 1, user: String(user || ""), repo: String(repo || ""), ref: String(ref || ""), task_id: codeTaskId(taskId), operation: String(operation || ""), session: "code:" + String(repo || "").toLowerCase() + ":" + String(ref || ""), policy, request_id: String(requestId || ""), at: new Date().toISOString() };
+}
 function codeTaskMatches(storedTaskId, suppliedTaskId) {
   const rawStored = String(storedTaskId || "").trim();
   if (!rawStored) return true;
@@ -2557,7 +2587,7 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   try { old = await env.KV.get(key, "json"); } catch { return null; }
   if (old == null) old = {};
   if (typeof old !== "object" || Array.isArray(old)) return null;
-  const { event, run_record, checkpoint, checkpoint_files, task_manifest, verification_result, delivery_evidence, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
+  const { event, run_record, checkpoint, checkpoint_files, task_manifest, verification_result, delivery_evidence, execution_context, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
   let savedManifest = old.task_manifest && typeof old.task_manifest === "object" ? old.task_manifest : null;
   if (task_manifest !== undefined) {
     const incomingManifest = codeTaskManifestNormalize(task_manifest);
@@ -2571,6 +2601,14 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   let savedDelivery = old.delivery_evidence ? codeDeliveryEvidenceNormalize(old.delivery_evidence) : null;
   if (old.delivery_evidence && !savedDelivery) return null;
   if (delivery_evidence !== undefined) { savedDelivery = codeDeliveryEvidenceNormalize(delivery_evidence); if (!savedDelivery) return null; }
+  let savedContext = old.execution_context ? codeExecutionContextNormalize(old.execution_context) : null;
+  if (old.execution_context && !savedContext) return null;
+  if (execution_context !== undefined) {
+    const incomingContext = codeExecutionContextNormalize(execution_context);
+    if (!incomingContext) return null;
+    if (savedContext && JSON.stringify(savedContext) !== JSON.stringify(incomingContext)) return null;
+    savedContext = incomingContext;
+  }
   let savedCheckpoint = old.checkpoint && typeof old.checkpoint === "object" ? old.checkpoint : null;
   if (checkpoint && typeof checkpoint === "object") {
     const incomingBase = String(checkpoint.base_sha || ""), incomingBranch = String(checkpoint.branch || "");
@@ -2612,7 +2650,7 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
     linkedRuns.forEach(item => { const at = runs.findIndex(x => x.request_id === item.request_id); if (at >= 0) runs[at] = { ...runs[at], ...item }; else runs.unshift(item); });
   }
   if (event && typeof event === "object") events.push({ type: String(event.type || fields.stage || fields.status || "updated"), at: new Date().toISOString(), ...event });
-  const record = { ...old, ...fields, ...(savedCheckpoint ? { checkpoint: savedCheckpoint } : {}), ...(savedManifest ? { task_manifest: savedManifest } : {}), ...(savedVerification ? { verification_result: savedVerification } : {}), ...(savedDelivery ? { delivery_evidence: savedDelivery } : {}), task_id: taskId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
+  const record = { ...old, ...fields, ...(savedCheckpoint ? { checkpoint: savedCheckpoint } : {}), ...(savedManifest ? { task_manifest: savedManifest } : {}), ...(savedVerification ? { verification_result: savedVerification } : {}), ...(savedDelivery ? { delivery_evidence: savedDelivery } : {}), ...(savedContext ? { execution_context: savedContext } : {}), task_id: taskId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
   await env.KV.put(key, JSON.stringify(record), { expirationTtl: 31536000 });
   return record;
 }
@@ -10372,12 +10410,12 @@ async function fsCryptoKey(env) {
   return crypto.subtle.importKey("raw", await crypto.subtle.digest("SHA-256", new TextEncoder().encode(k)), "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 async function fsUSeal(env, obj) {
-  const s = JSON.stringify(obj), key = await fsCryptoKey(env); if (!key) return s;
+  const s = JSON.stringify(obj), key = await fsCryptoKey(env); if (!key) throw new Error("FEISHU_TOKEN_KEY 未配置，拒绝以明文保存令牌");
   const iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(s)));
   const buf = new Uint8Array(12 + ct.length); buf.set(iv); buf.set(ct, 12); let b = ""; for (const x of buf) b += String.fromCharCode(x); return "enc1:" + btoa(b);
 }
 async function fsUOpen(env, raw) {
-  if (!raw) return null; if (!String(raw).startsWith("enc1:")) { try { return JSON.parse(raw); } catch { return null; } }
+  if (!raw || !String(raw).startsWith("enc1:")) return null;
   const key = await fsCryptoKey(env); if (!key) return null;
   try { const b = Uint8Array.from(atob(String(raw).slice(5)), (c) => c.charCodeAt(0)); return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.slice(0, 12) }, key, b.slice(12)))); } catch { return null; }
 }
@@ -10421,7 +10459,8 @@ async function fsUserToken(env, open, need, force) {      // → { tok, rec } | 
         return { err: "刷新授权暂时失败（" + r.msg + "），稍后再试一次" };
       }
       const nr = { ...r.rec, refresh_token: r.rec.refresh_token || base.refresh_token, scope: r.rec.scope || base.scope, name: base.name || "", open_id: open };
-      await fsUPut(env, open, nr); return { rec: nr };
+      if (!(await fsUPut(env, open, nr))) return { err: "刷新授权令牌已取得，但安全保存失败；为避免丢失一次性 refresh_token，本次不会继续调用，请修复 KV 或 FEISHU_TOKEN_KEY 后重试" };
+      return { rec: nr };
     })().finally(() => setTimeout(() => FS_UFLIGHT.delete(open), 3000));
     FS_UFLIGHT.set(open, p);
   }
@@ -10430,6 +10469,7 @@ async function fsUserToken(env, open, need, force) {      // → { tok, rec } | 
 }
 async function fsAuthLink(cx, group, rec) {
   if (!cx.env.KV) return { err: "授权要把令牌存起来，Worker 还没绑定 KV。" };
+  if (!String(cx.env.FEISHU_TOKEN_KEY || "").trim()) return { err: "授权令牌必须加密保存，当前未配置 FEISHU_TOKEN_KEY。" };
   const origin = fsOrigin(cx.env, cx.request); if (!origin) return { err: "拿不到 Worker 对外地址（可设变量 PUBLIC_BASE_URL）。" };
   const scopes = [...new Set(["offline_access", ...String(rec && rec.scope || "").split(/\s+/).filter(Boolean), ...fsUScopes(cx.env, group)])];
   const n = crypto.randomUUID().replace(/-/g, "");
@@ -10472,13 +10512,14 @@ async function feishuOAuthCallback(request, env, ctx) {
   const u = new URL(request.url), code = u.searchParams.get("code") || "", n = u.searchParams.get("state") || "", er = u.searchParams.get("error") || "";
   const st = env.KV && n ? await env.KV.get("fsoauth:" + n, "json") : null;
   if (!st) return fsHtml("授权链接已过期", "回飞书，把刚才的话再发一次，机器人会给你新的授权链接。", 400);
+  if (!String(env.FEISHU_TOKEN_KEY || "").trim()) return fsHtml("授权暂不可用", "服务端未配置安全令牌密钥，未执行授权交换。", 503);
   if (er || !code) return fsHtml("没有授权成功", er === "access_denied" ? "你点了拒绝。需要时回飞书再说一次，会给新的链接。" : "飞书返回：" + (er || "没有授权码") + "。如果提示应用没开通某权限，到开放平台给应用开通并发布版本：" + fsOAuthScopes(st).join("、"), 400);
   const r = await fsOAuthToken(env, { grant_type: "authorization_code", code, redirect_uri: fsOrigin(env, request) + "/api/feishu/oauth/callback" });
   if (!r.ok) return fsHtml("换令牌失败", r.msg + "（检查：重定向 URL 是否已在开放平台登记为 " + fsOrigin(env, request) + "/api/feishu/oauth/callback）", 502);
   const me = await fsUApi(env, r.rec.access_token, "GET", "/open-apis/authen/v1/user_info"), open = me.ok && me.data && me.data.open_id;
   if (!open) return fsHtml("没认出授权的是谁", "授权拿到了，但读不到你的身份信息，没有保存。", 502);
   if (st.who && open !== st.who) return fsHtml("授权账号不对", "你用另一个飞书账号授权了，和发消息的不是同一个人，没有保存。请用发消息的那个账号重新点链接。", 403);
-  if (!(await fsUPut(env, open, { ...r.rec, open_id: open, name: String(me.data.name || "") }))) return fsHtml("没存上", "令牌没能写入 KV，稍后再试。", 502);
+  if (!(await fsUPut(env, open, { ...r.rec, open_id: open, name: String(me.data.name || "") }))) return fsHtml("没存上", "令牌未能安全写入 KV，未完成授权。稍后再试。", 502);
   try { await env.KV.delete("fsoauth:" + n); } catch {}
   // v99p：不在 OAuth callback 主动往群里发第二条消息；后续由 Agent 继续原任务。
   return fsHtml("授权成功", "授权已完成，可以返回对话。");
@@ -11248,7 +11289,7 @@ async function feishuToolCheck(env, request) {
   { const P = async (p) => { const r = await fsApi(env, "GET", p); return r.ok ? { ok: true } : { ok: false, err: fsApiErr(r) }; };      // v99f 第 1 批：只读探针，看每类权限开了没
     const [dr, dl, ws, ct, ch] = await Promise.all([P("/open-apis/drive/explorer/v2/root_folder/meta"), P("/open-apis/drive/v1/files?page_size=1"), P("/open-apis/wiki/v2/spaces?page_size=5"), P("/open-apis/contact/v3/users/find_by_department?department_id=0&department_id_type=open_department_id&user_id_type=open_id&page_size=1"), P("/open-apis/im/v1/chats?page_size=5")]);
     out.batch1 = { drive_root: dr, drive_list: dl, wiki_spaces: ws, contact: ct, chats: ch }; }
-  out.oauth = { redirect_uri_to_register: fsOrigin(env, request) + "/api/feishu/oauth/callback", kv_bound: !!env.KV, token_encrypted: !!env.FEISHU_TOKEN_KEY, scopes: { cal: fsUScopes(env, "cal"), drive: fsUScopes(env, "drive") }, note: "把 redirect_uri_to_register 登记到开放平台“安全设置 → 重定向 URL”；给应用开通 scopes 里的用户身份权限并发布版本；没设 FEISHU_TOKEN_KEY 时令牌明文存在 KV" };
+  out.oauth = { redirect_uri_to_register: fsOrigin(env, request) + "/api/feishu/oauth/callback", kv_bound: !!env.KV, token_encrypted: !!env.FEISHU_TOKEN_KEY, scopes: { cal: fsUScopes(env, "cal"), drive: fsUScopes(env, "drive") }, note: "把 redirect_uri_to_register 登记到开放平台“安全设置 → 重定向 URL”；给应用开通 scopes 里的用户身份权限并发布版本；必须配置 FEISHU_TOKEN_KEY 才会启用用户令牌授权" };
   out.ok = out.bitable.every((x) => x.ok) && out.calendar.ok;
   return json(out);
 }
