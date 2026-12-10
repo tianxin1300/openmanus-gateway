@@ -1,0 +1,58 @@
+# P0 执行上下文与交付矩阵
+
+日期：2026-12-11
+分支：`fix/p0-agent-execution-chain`
+基线：`a7a8de1410760ee40ee8cc0025119472ba832624`
+
+## 本轮已实现
+
+| 阶段 | 代码入口 | 持久化内容 | 状态 |
+|---|---|---|---|
+| S1 | Feishu OAuth、refresh、toolcheck | 加密 token、fail-closed、保存失败传播 | 已实现，已提交，已验证 |
+| S2 | `codeTaskRecord`、`codeWorkbenchExecutionContext` | user、repo、ref、task_id、operation、session、policy decision、request_id | 已实现，已提交，已验证 |
+| S4 save | `/api/code/branch/save-file` | checkpoint、真实文件 SHA、操作者审计、任务事件 | 已实现，已提交，已验证 |
+| S4 verify | `/api/code/verify`、`codeVerifyStart` | verify 前授权意图、request_id、Runner lock、run record | 已实现，待本轮提交，已定向验证 |
+| S4 preview | `/api/code/branch/preview` | Pages request_id、pending 状态、任务上下文和事件 | 已实现，已提交，已验证 |
+| S4 merge | `/api/code/branch/merge` | merge 前授权、真实 commit SHA、history、delivery evidence、可恢复失败状态 | 已实现，待本轮提交，已定向验证 |
+| S4 discard | `/api/code/branch/discard` | discard 前授权、分支删除、history、任务事件、恢复记录 | 已实现，待本轮提交，已定向验证 |
+
+## 统一上下文约束
+
+`execution_context` 使用版本 `1`，服务端校验以下绑定：
+
+- `user` 必须存在。
+- `repo` 必须是合法的 owner/repository 形式。
+- `ref` 必须是合法分支或 commit SHA。
+- `task_id` 必须符合服务端 task ID 规则。
+- `operation` 必须是 Workbench 操作。
+- `policy.ok` 必须为 true。
+- policy scope 的 principal、repo、ref、taskKey 必须与执行上下文一致。
+- 同一任务允许更新 operation，但不能改变 user、repo、ref、task_id。
+
+审计写入失败时，执行入口在外部副作用前返回 `503` 并拒绝继续。外部副作用已经发生时，返回 `partial` 或可恢复状态，并保留恢复记录。
+
+## S5 入口盘点
+
+| 入口 | 当前共享上下文 | 当前策略/审计 | 缺口 |
+|---|---|---|---|
+| Web `/api/chat` | 通过 `runWorkChat`、用户会话、历史上下文 | Feishu/工具策略复用较多 | 尚未把全部 chat request 固化为统一 task envelope |
+| Feishu `runWorkChat` | 与 Web 共用 `runWorkChat`、Feishu principal 和 session | Feishu scope、resource claims、事件已有 | 与 Workbench task_id 的跨入口关联仍不完整 |
+| Workbench Code Mode | task_id、Manifest、checkpoint、DO lock、policy、events、runs | 本轮已补齐 save/verify/preview/merge/discard 关键阶段 | 最终统一查询接口仍待补齐 |
+| OpenAI-compatible API | 通过聊天/Agent 兼容层进入 Worker | 入口级 auth 存在 | task envelope、budget、checkpoint 需继续核对 |
+| Dify | Worker 中有 Dify provider 和 Agent tool 入口 | provider/Agent tool 认证存在 | 与统一 task_id、policy decision、delivery evidence 未完全贯通 |
+| Issue Agent | 有长期令牌和 Agent 入口 | 独立 token 边界存在 | 需要统一 user/project/task/event 关联 |
+| Cron/Schedule | `/api/tasks/schedules`、scheduled handler、`agentContextBuild(channel=schedule)` | schedule 入口和运行状态存在 | 与 Workbench task/Manifest/交付证据尚未统一 |
+| Agent Registry/MCP | `/api/agents/registry`、MCP provider 调用、GitHub REST 等价实现 | provider/协议能力声明存在 | MCP connector 的外部 schema 与调用证据需在 connector 侧继续核验 |
+
+本矩阵是代码盘点和当前实现状态记录，不替代真实外部验收。未运行的 Actions、Pages Preview、Cloudflare Worker Preview 和固定 digest L4 实验仍标记为未验证。
+
+## 验证记录
+
+- `node --test tests/p0-feishu-hardening.test.cjs tests/workbench-behavior.test.cjs`：55/55 通过。
+- `node --test tests/workbench-behavior.test.cjs tests/workbench-acceptance.test.cjs tests/workbench-worker-runtime-acl.test.cjs`：124/124 通过。
+- `npm test`：1084/1084 通过。
+- `npm run build`：通过。
+- `npm run lint`：通过。
+- `git diff --check`：通过。
+- 真实 Pages/Chromium/WebKit/Cloudflare Preview：本轮未执行。
+- 生产部署、生产变量、生产 KV：未触碰。

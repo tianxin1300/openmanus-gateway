@@ -1200,6 +1200,7 @@ async function codeWorkbenchBranchDiscardUnlocked(env, user, body = {}) {
   if (!record.task_id && body.task_id) return { ok: false, conflict: true, status: 409, msg: "旧版分支没有 task_id 绑定，拒绝借用外部 task_id 丢弃。" };
   if (!codeTaskMatches(record.task_id, body.task_id)) return { ok: false, conflict: true, status: 409, msg: "task_id 与当前临时分支不匹配，已拒绝丢弃。" };
   const taskId = codeTaskId(record.task_id);
+  let discardPolicy = null;
   if (!taskId) {
     // 兼容旧版未绑定 task_id 的用户私有分支记录；只允许基于当前服务端记录的精确 repo/branch 做显式丢弃。
     const branchClaim = { kind: "workbench_branch_record", token: String(record.branch), type: String(repo).toLowerCase() + "@" + String(record.baseBranch || "main"), selected: true };
@@ -1212,6 +1213,7 @@ async function codeWorkbenchBranchDiscardUnlocked(env, user, body = {}) {
       resourceClaims: [branchClaim], requiredResources: [branchClaim]
     });
     if (!legacyPolicy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝丢弃旧版分支：" + legacyPolicy.reason };
+    discardPolicy = legacyPolicy;
   } else {
     let taskRecord;
     try { taskRecord = await codeTaskLoad(env, user, repo, taskId, { strictRead: true }); }
@@ -1223,6 +1225,13 @@ async function codeWorkbenchBranchDiscardUnlocked(env, user, body = {}) {
     }
     const policy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.discard", user, repo, ref: record.branch, taskId, taskRecord, manifest, paths: Object.keys(checkpoint.files || {}) });
     if (!policy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝丢弃分支：" + policy.reason };
+    discardPolicy = policy;
+  }
+  if (taskId && discardPolicy && typeof codeTaskRecord === "function" && typeof codeWorkbenchExecutionContext === "function" && typeof codeExecutionContextNormalize === "function") {
+    let discardAuthorized;
+    try { discardAuthorized = await codeTaskRecord(env, user, repo, taskId, { status: "authorizing", stage: "discard_authorized", branch: record.branch, execution_context: codeWorkbenchExecutionContext(user, repo, record.branch, taskId, "workbench.branch.discard", discardPolicy), event: { type: "discard_authorized", branch: record.branch, policy: discardPolicy } }); }
+    catch (_) { discardAuthorized = null; }
+    if (!discardAuthorized) return { ok: false, status: 503, audit_failed: true, msg: "丢弃授权审计未能持久化，已拒绝删除 GitHub 分支。" };
   }
   const deleted = await codeDeleteBranch(env, repo, record.branch);
   if (!deleted.ok && deleted.status !== 404) return { ok: false, msg: "GitHub 删除临时分支失败，记录保留：" + deleted.msg };
@@ -1248,7 +1257,12 @@ async function codeWorkbenchBranchDiscardUnlocked(env, user, body = {}) {
     await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }).catch(() => null);
     return { ok: false, discarded: true, branch_deleted: true, audit_saved: true, msg: "临时分支已删除且审计已记录，但状态记录清理失败；刷新后仍可重试清理：" + (recordError && recordError.message || "KV 删除失败") };
   }
-  if (codeTaskId(record.task_id)) await codeTaskRecord(env, user, repo, record.task_id, { status: "discarded", stage: "discarded", branch: record.branch, event: { type: "discarded", branch: record.branch } });
+  if (codeTaskId(record.task_id)) {
+    let discardedTask;
+    try { discardedTask = await codeTaskRecord(env, user, repo, record.task_id, { status: "discarded", stage: "discarded", branch: record.branch, ...(typeof codeWorkbenchExecutionContext === "function" && discardPolicy ? { execution_context: codeWorkbenchExecutionContext(user, repo, record.branch, record.task_id, "workbench.branch.discard", discardPolicy) } : {}), event: { type: "discarded", branch: record.branch } }); }
+    catch (_) { discardedTask = null; }
+    if (!discardedTask) return { ok: false, status: 503, discarded: true, branch_deleted: true, audit_saved: true, task_event_saved: false, msg: "临时分支已删除，但任务丢弃事件未能持久化；恢复记录已保留，请重试状态收敛。" };
+  }
   return { ok: true, discarded: true, task_id: codeTaskId(record.task_id) || "", branch: record.branch, main_untouched: true, audit_saved: true };
 }
 async function codeWorkbenchBranchDiscard(env, user, body = {}) {
@@ -1383,6 +1397,13 @@ async function codeWorkbenchBranchMergeUnlocked(env, user, body = {}) {
   const mergePaths = fileChanges.flatMap(change => [String(change.filename || ""), String(change.previous_filename || "")].filter(Boolean));
   const pathPolicy = codeWorkbenchPolicyEvaluate({ operation: "workbench.branch.merge", user, repo, ref: record.branch, taskId, taskRecord, manifest, paths: mergePaths });
   if (!pathPolicy.ok) return { ok: false, status: 403, manifest_violation: true, msg: "统一策略拒绝合并文件：" + pathPolicy.reason };
+  const mergeContext = typeof codeWorkbenchExecutionContext === "function" ? codeWorkbenchExecutionContext(user, repo, record.branch, taskId, "workbench.branch.merge", pathPolicy) : null;
+  if (taskId && mergeContext && typeof codeTaskRecord === "function" && typeof codeExecutionContextNormalize === "function") {
+    let mergeAuthorized;
+    try { mergeAuthorized = await codeTaskRecord(env, user, repo, taskId, { status: "authorizing", stage: "merge_authorized", branch: record.branch, execution_context: mergeContext, event: { type: "merge_authorized", branch: record.branch, paths: mergePaths, policy: pathPolicy } }); }
+    catch (_) { mergeAuthorized = null; }
+    if (!mergeAuthorized) return { ok: false, status: 503, audit_failed: true, msg: "合并授权审计未能持久化，已拒绝执行 GitHub 合并。" };
+  }
   if (!files.length) {
     const deleted = await codeDeleteBranch(env, repo, record.branch);
     if (!deleted.ok && deleted.status !== 404) return { ok: false, msg: "没有文件改动，但临时分支删除失败：" + deleted.msg };
@@ -2606,7 +2627,8 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   if (execution_context !== undefined) {
     const incomingContext = codeExecutionContextNormalize(execution_context);
     if (!incomingContext) return null;
-    if (savedContext && JSON.stringify(savedContext) !== JSON.stringify(incomingContext)) return null;
+    if (incomingContext.user !== String(user || "") || incomingContext.repo.toLowerCase() !== scope.toLowerCase() || incomingContext.task_id !== taskId) return null;
+    if (savedContext && (savedContext.user !== incomingContext.user || savedContext.repo.toLowerCase() !== incomingContext.repo.toLowerCase() || savedContext.ref !== incomingContext.ref || savedContext.task_id !== incomingContext.task_id)) return null;
     savedContext = incomingContext;
   }
   let savedCheckpoint = old.checkpoint && typeof old.checkpoint === "object" ? old.checkpoint : null;
@@ -2693,6 +2715,19 @@ async function codeVerifyStart(env, user, body) {
 
   const lock = await codeRunnerLockCall(env, user, "claim", { request_id: requestId, repo, ref, started_at: new Date().toISOString(), operation: "verify" });
   if (!lock || !lock.ok) return { ok: false, status: 409, msg: lock && lock.msg || "同一仓库分支已有任务，验证未启动", active_request_id: lock && lock.active && lock.active.request_id };
+  const verifyPolicy = { ok: true, scope: context.policy_scope };
+  if (taskId && typeof codeTaskRecord === "function" && typeof codeWorkbenchExecutionContext === "function" && typeof codeExecutionContextNormalize === "function") {
+    let authorized;
+    try {
+      authorized = await codeTaskRecord(env, user, repo, taskId, { status: "authorizing", stage: "verify_authorized", branch: ref,
+        execution_context: codeWorkbenchExecutionContext(user, repo, ref, taskId, "workbench.workflow.verify", verifyPolicy, requestId),
+        event: { type: "verify_authorized", request_id: requestId, ref, policy: verifyPolicy } });
+    } catch (_) { authorized = null; }
+    if (!authorized) {
+      await codeRunnerLockCall(env, user, "release", { request_id: requestId, repo, ref });
+      return { ok: false, status: 503, audit_failed: true, msg: "验证授权审计未能持久化，已拒绝启动外部验证。" };
+    }
+  }
   const api = "https://api.github.com/repos/" + repo + "/actions/workflows/" + CODE_VERIFY_WORKFLOW + "/dispatches";
   const dispatched = await codeGhApi(env, api, { method: "POST", body: JSON.stringify({ ref, inputs: { request_id: requestId, ref } }), headers: { "Content-Type": "application/json" } });
   if (!dispatched.ok) {
