@@ -343,6 +343,8 @@ async function openWorkbench(page) {
   await expect(page.locator("#auth-mask")).toBeHidden();
   await page.locator("#wb-open").click();
   await expect(page.locator("#wb")).toBeVisible();
+  await page.locator('#wb-studio-tabs [data-wbpanel="code"]').click();
+  await expect(page.locator('#wb-studio-tabs [data-wbpanel="code"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator("#wb-branch")).toContainText("code/");
 }
 

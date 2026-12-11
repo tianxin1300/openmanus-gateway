@@ -36,6 +36,8 @@ async function openMobileWorkbench(page) {
   await expect(page.locator('#auth-mask')).toBeHidden();
   await page.locator('#wb-open').click();
   await expect(page.locator('#wb')).toBeVisible();
+  await page.locator('#wb-studio-tabs [data-wbpanel="code"]').click();
+  await expect(page.locator('#wb-studio-tabs [data-wbpanel="code"]')).toHaveAttribute('aria-pressed', 'true');
 }
 
 test('WB3-MOBILE-003: document root does not overflow device width', async ({ page }) => {
