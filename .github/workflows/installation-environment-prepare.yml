@@ -88,7 +88,7 @@ jobs:
             # L4 runs inside the pinned Playwright container, which supplies
             # WPE/WebKit libraries unavailable on the ubuntu preparation host.
             case "$executable" in
-              */webkit-*/minibrowser-wpe/bin/MiniBrowser) continue ;;
+              */MiniBrowser) continue ;;
             esac
             libs="$(ldd "$executable" 2>/dev/null | awk '/not found/ {print $1}')"
             if [ -n "$libs" ]; then
