@@ -11643,6 +11643,164 @@ async function feishuEvent(request, env, ctx) {
   return json({ code: 0 });      // 先回 200，真正的处理放后台；不是“@机器人 / 提醒我 / 测试飞书”的消息在 fsHandleMessage 里直接跳过
 }
 
+// ================= Slack 渠道集成（Webhook 验签、@Gemini 事件监听、中文回复） =================
+const SLACK_SEEN = new Map();
+function slackSeen(eventId) {
+  if (!eventId) return false;
+  const now = Date.now();
+  for (const [k, v] of SLACK_SEEN) if (now - v > 300000) SLACK_SEEN.delete(k);
+  if (SLACK_SEEN.has(eventId)) return true;
+  SLACK_SEEN.set(eventId, now);
+  return false;
+}
+
+async function slackVerifySignature(secret, timestamp, rawBody, signature) {
+  if (!secret || !timestamp || !signature) return false;
+  const now = Math.floor(Date.now() / 1000);
+  const ts = Number(timestamp);
+  if (!Number.isFinite(ts) || Math.abs(now - ts) > 300) return false;
+  const enc = new TextEncoder();
+  try {
+    const key = await crypto.subtle.importKey(
+      "raw",
+      enc.encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"]
+    );
+    const sigBuf = await crypto.subtle.sign("HMAC", key, enc.encode("v0:" + timestamp + ":" + rawBody));
+    const hex = "v0=" + Array.from(new Uint8Array(sigBuf), (b) => b.toString(16).padStart(2, "0")).join("");
+    return sameStr(hex, signature);
+  } catch {
+    return false;
+  }
+}
+
+async function slackPostMessage(env, channel, text, threadTs) {
+  const token = String(env.SLACK_BOT_TOKEN || "").trim();
+  if (!token) {
+    console.error("[slack] 缺少 SLACK_BOT_TOKEN");
+    return { ok: false, error: "missing_slack_bot_token" };
+  }
+  const payload = {
+    channel: String(channel || ""),
+    text: String(text || "")
+  };
+  if (threadTs) payload.thread_ts = String(threadTs);
+  const fetchImpl = typeof env.fetch === "function" ? env.fetch : globalThis.fetch;
+  const res = await fetchImpl("https://slack.com/api/chat.postMessage", {
+    method: "POST",
+    headers: {
+      "Authorization": "Bearer " + token,
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    body: JSON.stringify(payload)
+  });
+  return await res.json().catch(() => ({ ok: false }));
+}
+
+async function slackCallGemini(env, prompt) {
+  const keys = getKeys(env.GEMINI_API_KEY || env.GEMINI_KEYS);
+  if (!keys.length) return { ok: false, error: "未在 Worker 环境变量中配置 GEMINI_API_KEY" };
+  const systemPrompt = "你是在 Slack 运行的 AI 助手 Gemini。无论用户使用什么语言提问，你都必须并且始终使用清晰、准确、自然的中文进行回答。";
+  const msgs = [
+    { role: "system", content: systemPrompt },
+    { role: "user", content: prompt }
+  ];
+  // 1. 尝试工程内置 tryGemini
+  for (const key of keys) {
+    try {
+      const ans = await tryGemini(msgs, key);
+      if (ans && typeof ans === "string" && ans.trim()) return { ok: true, reply: ans.trim() };
+    } catch {}
+  }
+  // 2. 备用直接请求 Gemini 端点
+  const fetchImpl = typeof env.fetch === "function" ? env.fetch : globalThis.fetch;
+  for (const key of keys) {
+    for (const model of ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]) {
+      try {
+        const res = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+          method: "POST",
+          headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [
+              { role: "user", parts: [{ text: systemPrompt + "\n\n用户问题：" + prompt }] }
+            ],
+            generationConfig: { maxOutputTokens: 8192 }
+          })
+        });
+        if (!res.ok) continue;
+        const data = await res.json().catch(() => ({}));
+        const text = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
+        if (text) return { ok: true, reply: text };
+      } catch {}
+    }
+  }
+  return { ok: false, error: "Gemini 模型暂无法连接或未返回内容" };
+}
+
+async function slackHandleEvent(env, ev) {
+  const raw = String(ev && ev.text || "").trim();
+  let prompt = raw.replace(/<@[A-Z0-9]+(?:\|[^>]+)?>/gi, "").trim();
+  prompt = prompt.replace(/^@?gemini[:,\s]*/i, "").trim();
+  if (!prompt) prompt = "你好！请问有什么我可以帮你的？";
+  const res = await slackCallGemini(env, prompt);
+  const reply = res.ok ? res.reply : ("❌ 回复失败：" + (res.error || "调用 Gemini 异常"));
+  const threadTs = ev.thread_ts || ev.ts;
+  return await slackPostMessage(env, ev.channel, reply, threadTs);
+}
+
+async function slackEvent(request, env, ctx) {
+  if (request.method === "GET") {
+    return json({
+      ok: true,
+      endpoint: "/api/slack/events",
+      status: "ready",
+      signing_secret_configured: !!String(env.SLACK_SIGNING_SECRET || "").trim(),
+      bot_token_configured: !!String(env.SLACK_BOT_TOKEN || "").trim(),
+      gemini_configured: !!(String(env.GEMINI_API_KEY || "").trim() || String(env.GEMINI_KEYS || "").trim())
+    });
+  }
+  if (request.method !== "POST") return json({ ok: false, msg: "只接受 POST" }, 405);
+  const hd = request.headers;
+  const timestamp = String(hd.get("x-slack-request-timestamp") || "");
+  const signature = String(hd.get("x-slack-signature") || "");
+  const raw = await request.text();
+  const secret = String(env.SLACK_SIGNING_SECRET || "").trim();
+  if (!secret) {
+    console.warn("[slack] 未配置 SLACK_SIGNING_SECRET");
+    return json({ ok: false, error: "SLACK_SIGNING_SECRET 未配置" }, 500);
+  }
+  const valid = await slackVerifySignature(secret, timestamp, raw, signature);
+  if (!valid) {
+    console.warn("[slack] 签名校验失败或请求已过期");
+    return json({ ok: false, error: "invalid_signature" }, 401);
+  }
+  let body = {};
+  try { body = JSON.parse(raw); } catch { body = {}; }
+  if (body.type === "url_verification" && body.challenge != null) {
+    return json({ challenge: body.challenge });
+  }
+  if (body.type === "event_callback") {
+    const ev = body.event || {};
+    const eventId = String(body.event_id || ev.client_msg_id || ev.ts || "");
+    if (eventId && slackSeen(eventId)) {
+      return json({ ok: true, duplicate: true });
+    }
+    if (ev.subtype === "bot_message" || ev.bot_id) {
+      return json({ ok: true, ignored: "bot_message" });
+    }
+    const isMention = ev.type === "app_mention" || (ev.type === "message" && !ev.subtype && (ev.channel_type === "im" || /<@[A-Z0-9]+>|@?gemini/i.test(ev.text || "")));
+    if (!isMention) {
+      return json({ ok: true, ignored: "unhandled_event" });
+    }
+    const task = slackHandleEvent(env, ev).catch((err) => console.error("[slack] 处理异常:", err && err.message || err));
+    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(task);
+    return json({ ok: true });
+  }
+  return json({ ok: true, ignored: "unhandled_payload" });
+}
+
 // ---- v91：输出时把露出来的含 % 的长链接藏起来（百分号编码的，如 hk01 那种）：裸链接 → [域名](链接)，链接还在只是不露；已经是 [来源名](链接) 的、不带 % 的短链接都不动 ----
 const _U = "[A-Za-z0-9\\-._~:/?#@!$&*+,;=%]";
 const _reHold = [new RegExp("\\[[^\\]\\n]{0,100}$"), new RegExp("\\[[^\\]\\n]*\\]\\([^)\\n]*$"), new RegExp("\\[[^\\]\\n]*\\]$"), new RegExp("https?://" + _U + "*$"), /(?:h|ht|htt|https?:?\/?)$/, new RegExp("[(（]\s*(?:https?://" + _U + "*|https?:?/?|h|ht|htt)?$")];
@@ -11957,6 +12115,7 @@ async function handle(request, env, ctx) {
     if (path === "/api/feishu/bind" && request.method === "GET") return await feishuBindStatus(request, env, url);
     if (path === "/api/feishu/bind" && request.method === "DELETE") return await feishuBindRemove(request, env, url);
     if (path === "/api/feishu/event" && (request.method === "POST" || request.method === "GET")) return await feishuEvent(request, env, ctx);   // v95：飞书事件订阅回调（自己校验 token，不走登录）
+    if ((path === "/api/slack/events" || path === "/slack/events") && (request.method === "POST" || request.method === "GET")) return await slackEvent(request, env, ctx);   // Slack 事件回调与 @Gemini 监听
     if (path === "/api/feishu/relaylog" && request.method === "POST") return await feishuRelayLog(request, env);      // v96：relay 把“转给 Worker 成没成”回写到这里
     if ((path === "/api/feishu/logs" || path === "/feishu/logs" || path === "/feishu/logs/") && request.method === "GET") return await feishuLogs(request, env, url);      // v96：调试页 /feishu/logs（最近 5 条收到的消息）
     if (path === "/api/feishu/agent-plan" && request.method === "GET") return await feishuAgentPlan(request, env, ctx, url);      // 读类工具真执行、写类工具只记录；看模型的完整决策链
