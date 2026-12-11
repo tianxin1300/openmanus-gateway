@@ -72,6 +72,8 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   assert.match(action, /container_runtime/);
   assert.match(action, /PLAYWRIGHT_BROWSERS_PATH/);
   assert.match(action, /ENVIRONMENT_BLOCKED: runner image lacks browser libraries/);
+  assert.match(action, /minibrowser-wpe/);
+  assert.match(action, /LD_LIBRARY_PATH=.*ldd/);
   assert.match(prepare, /prepare-l4-container/);
   assert.match(prepare, /container-v1/);
   assert.match(prepare, /playwright install chromium webkit/);

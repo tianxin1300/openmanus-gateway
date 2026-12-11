@@ -69,9 +69,20 @@ runs:
         }
         NODE
         missing=0
+        library_paths=()
+        while IFS= read -r library_dir; do
+          [ -n "$library_dir" ] || continue
+          library_paths+=("$library_dir")
+        done < <(find "$browser_root" -type d \( \
+          -path '*/minibrowser-gtk' -o -path '*/minibrowser-gtk/bin' -o \
+          -path '*/minibrowser-gtk/lib' -o -path '*/minibrowser-gtk/sys/lib' -o \
+          -path '*/minibrowser-wpe' -o -path '*/minibrowser-wpe/bin' -o \
+          -path '*/minibrowser-wpe/lib' -o -path '*/minibrowser-wpe/sys/lib' \
+        \) -print)
+        browser_ld_library_path="$(IFS=:; echo "${library_paths[*]}")"
         while IFS= read -r executable; do
           [ -n "$executable" ] || continue
-          libs="$(ldd "$executable" 2>/dev/null | awk '/not found/ {print $1}')"
+          libs="$(LD_LIBRARY_PATH="$browser_ld_library_path${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$executable" 2>/dev/null | awk '/not found/ {print $1}')"
           if [ -n "$libs" ]; then
             echo "::error::ENVIRONMENT_BLOCKED: runner image lacks browser libraries for $executable: $libs"
             missing=1
