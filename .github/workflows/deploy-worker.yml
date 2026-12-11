@@ -16,6 +16,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: deploy-worker-${{ github.event.inputs.ref || github.ref }}
@@ -91,8 +92,86 @@ jobs:
           git checkout --force --detach "$target"
           echo "Checked out $(git rev-parse HEAD)"
 
-      - name: Restore prepared installation environment
-        uses: ./.github/actions/installation-cache
+      - name: Setup Node 22 for prepared deployment tooling
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Locate latest successful prepared Node tooling artifact
+        id: prepared-tooling
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const runs = await github.rest.actions.listWorkflowRuns({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 'installation-environment-prepare.yml',
+              status: 'success',
+              per_page: 30
+            });
+            for (const run of runs.data.workflow_runs) {
+              const artifacts = await github.rest.actions.listWorkflowRunArtifacts({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                run_id: run.id
+              });
+              const artifact = artifacts.data.artifacts.find(item =>
+                item.name.startsWith('pr978-node-tooling-') && !item.expired
+              );
+              if (artifact) {
+                core.setOutput('run_id', String(run.id));
+                core.setOutput('artifact_name', artifact.name);
+                core.info('Using prepared tooling artifact ' + artifact.name +
+                  ' from prepare run ' + run.id + ' (' + run.head_branch +
+                  '@' + run.head_sha + ').');
+                return;
+              }
+            }
+            core.setFailed('PREPARED_NODE_TOOLING_ARTIFACT_MISSING: no unexpired artifact from a successful installation-environment-prepare run was found.');
+
+      - name: Download prepared Node tooling artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.prepared-tooling.outputs.artifact_name }}
+          path: node_modules
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ steps.prepared-tooling.outputs.run_id }}
+
+      - name: Rebuild executable Wrangler CLI shim after artifact extraction
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const packageFile = path.resolve('node_modules/wrangler/package.json');
+          const metadata = JSON.parse(fs.readFileSync(packageFile, 'utf8'));
+          const bin = typeof metadata.bin === 'string' ? metadata.bin : metadata.bin?.wrangler;
+          if (!bin) throw new Error('Missing Wrangler bin metadata');
+          const target = path.resolve(path.dirname(packageFile), bin);
+          if (!fs.existsSync(target)) throw new Error('Missing Wrangler CLI target: ' + target);
+          const wrapper = path.resolve('node_modules/.bin/wrangler');
+          fs.mkdirSync(path.dirname(wrapper), { recursive: true });
+          fs.rmSync(wrapper, { force: true });
+          const source = '#!/usr/bin/env node\\n' +
+            'const { spawnSync } = require("node:child_process");\\n' +
+            'const result = spawnSync(process.execPath, [' + JSON.stringify(target) + ', ...process.argv.slice(2)], { stdio: "inherit" });\\n' +
+            'if (result.error) throw result.error;\\n' +
+            'process.exit(result.status ?? 1);\\n';
+          fs.writeFileSync(wrapper, source, { mode: 0o755 });
+          NODE
+          test -x node_modules/.bin/wrangler
+
+      - name: Verify prepared Wrangler package and CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          package_version="$(node -p "require('./node_modules/wrangler/package.json').version")"
+          cli_version="$(./node_modules/.bin/wrangler --version)"
+          echo "Prepared Wrangler package: $package_version"
+          echo "Prepared Wrangler CLI: $cli_version"
+          test "$package_version" = "4.169.1"
+          [[ "$cli_version" == *"4.169.1"* ]]
 
       - name: Confirm Cloudflare credentials
         shell: bash
