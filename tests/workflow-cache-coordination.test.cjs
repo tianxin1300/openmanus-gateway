@@ -47,6 +47,8 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   assert.ok(l4Job.includes('playwright: true'));
   assert.ok(testProject.includes('authorize_l4'));
   assert.ok(testProject.includes("inputs.ref == 'fix/p0-agent-execution-chain'"));
+  assert.ok(fastJob.includes('Force L4 for explicitly authorized P0 dispatch'));
+  assert.ok(fastJob.includes('steps.plan.outputs.l4_required'));
   assert.ok(l4Job.includes('Deploy isolated Cloudflare Pages PR preview'));
   assert.ok(l4Job.includes('Verify Pages Preview in Chromium before device E2E'));
   assert.ok(l4Job.includes('Playwright UI E2E · WebKit · iPad 9th generation'));

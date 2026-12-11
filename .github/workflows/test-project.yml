@@ -40,7 +40,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       l3_required: ${{ steps.plan.outputs.l3_required }}
-      l4_required: ${{ steps.plan.outputs.l4_required }}
+      l4_required: ${{ steps.force_l4.outputs.l4_required }}
     steps:
       - name: Checkout full history for exact base-to-head impact analysis
         uses: actions/checkout@v4
@@ -61,6 +61,10 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: node scripts/ci-test-plan.mjs --base "$BASE_SHA"
+
+      - name: Force L4 for explicitly authorized P0 dispatch
+        id: force_l4
+        run: echo "l4_required=${{ (github.event_name == 'workflow_dispatch' && inputs.ref == 'fix/p0-agent-execution-chain' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes') && 'true' || steps.plan.outputs.l4_required }}" >> "$GITHUB_OUTPUT"
 
       - name: Restore PASS evidence for exact SHA and exact test scope
         id: evidence-cache
