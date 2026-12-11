@@ -79,6 +79,7 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   assert.ok(prepare.includes("require('./node_modules/@playwright/test/package.json').version"), 'prepare must verify Playwright package version directly');
   assert.ok(prepare.includes('./node_modules/.bin/wrangler --version'), 'prepare must retain CLI-level Wrangler verification');
   assert.ok(action.includes('-tooling-v2'), 'consumer cache key must match refreshed tooling namespace');
-  assert.doesNotMatch(action, /restore-keys:/, 'consumer must not fall back to older tooling caches');
+  const nodeToolingCacheBlock = action.split('    - name: Restore prepared Playwright browser cache')[0];
+  assert.doesNotMatch(nodeToolingCacheBlock, /restore-keys:/, 'consumer must not fall back to older Node tooling caches');
   assert.doesNotMatch(prepare, /playwright install chromium webkit/);
 });
