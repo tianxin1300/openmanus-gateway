@@ -85,6 +85,7 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   assert.ok(deployWorker.includes("workflow_id: 'installation-environment-prepare.yml'"), 'Worker deployment must locate a successful prepare run');
   assert.ok(deployWorker.includes("item.name.startsWith('pr978-node-tooling-')"), 'Worker deployment must locate the prepared tooling artifact independent of branch lockfile hash');
   assert.ok(deployWorker.includes('uses: actions/download-artifact@v4'), 'Worker deployment must download the prepared artifact from its source run');
+  assert.ok(deployWorker.includes('chmod 755 node_modules/@esbuild/linux-x64/bin/esbuild'), 'Worker deployment must restore the executable esbuild binary after artifact extraction');
   assert.ok(deployWorker.includes('steps.prepared-tooling.outputs.run_id'), 'Worker deployment must download from the exact prepare run');
   assert.ok(deployWorker.includes("test \"$package_version\" = \"4.169.1\""), 'Worker deployment must verify the pinned Wrangler package version');
   assert.doesNotMatch(deployWorker, /uses: \.\/\.github\/actions\/installation-cache/, 'Worker deployment must not restore a branch-scoped cache from a different deployment ref');
