@@ -161,6 +161,9 @@ jobs:
           fs.writeFileSync(wrapper, source, { mode: 0o755 });
           NODE
           test -x node_modules/.bin/wrangler
+          test -f node_modules/@esbuild/linux-x64/bin/esbuild
+          chmod 755 node_modules/@esbuild/linux-x64/bin/esbuild
+          test -x node_modules/@esbuild/linux-x64/bin/esbuild
 
       - name: Verify prepared Wrangler package and CLI
         shell: bash
