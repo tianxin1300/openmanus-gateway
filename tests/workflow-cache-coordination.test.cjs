@@ -74,6 +74,11 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   assert.match(action, /ENVIRONMENT_BLOCKED: runner image lacks browser libraries/);
   assert.match(prepare, /npm install --no-save/);
   assert.match(prepare, /if: steps\.node-cache\.outputs\.cache-hit != 'true'/);
-  assert.ok(prepare.includes('./node_modules/.bin/wrangler --version'));
+  assert.ok(prepare.includes('-tooling-v2'), 'prepare cache key must invalidate stale tooling archives');
+  assert.ok(prepare.includes("require('./node_modules/wrangler/package.json').version"), 'prepare must verify Wrangler package version directly');
+  assert.ok(prepare.includes("require('./node_modules/@playwright/test/package.json').version"), 'prepare must verify Playwright package version directly');
+  assert.ok(prepare.includes('./node_modules/.bin/wrangler --version'), 'prepare must retain CLI-level Wrangler verification');
+  assert.ok(action.includes('-tooling-v2'), 'consumer cache key must match refreshed tooling namespace');
+  assert.doesNotMatch(action, /restore-keys:/, 'consumer must not fall back to older tooling caches');
   assert.doesNotMatch(prepare, /playwright install chromium webkit/);
 });
