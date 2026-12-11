@@ -8,13 +8,15 @@
 
 | 阶段 | 代码入口 | 持久化内容 | 状态 |
 |---|---|---|---|
-| S1 | Feishu OAuth、refresh、toolcheck | 加密 token、fail-closed、保存失败传播 | 已实现，已提交，已验证 |
-| S2 | `codeTaskRecord`、`codeWorkbenchExecutionContext` | user、repo、ref、task_id、operation、session、policy decision、request_id | 已实现，已提交，已验证 |
+| S1 Feishu 安全 | Feishu OAuth、refresh、toolcheck、用户 token 存储 | 加密 token、fail-closed、保存失败传播、诊断提示 | 已实现，已提交，已定向和全量验证；MCP Connector 真实发现/认证/调用仍未完成独立核验 |
+| S2 统一执行上下文与审计 | `codeTaskRecord`、`codeWorkbenchExecutionContext`、Workbench policy | user、repo、ref、task_id、operation、session、policy decision、request_id、失败恢复记录 | Workbench 关键链路已实现、已提交、已验证；跨入口统一 envelope 尚未完成 |
+| S3 固定环境与 L4 验收 | `.github/workflows/test-project.yml`、Pages readiness、安装缓存 | 固定 digest、Chromium/WebKit 四项目、Pages Preview、外部 HTTP、资源清理 | 固定 digest 和静态门禁已实现、已提交、已静态验证；真实 Actions、Pages、Worker Preview、四浏览器运行尚未完成 |
 | S4 save | `/api/code/branch/save-file` | checkpoint、真实文件 SHA、操作者审计、任务事件 | 已实现，已提交，已验证 |
-| S4 verify | `/api/code/verify`、`codeVerifyStart` | verify 前授权意图、request_id、Runner lock、run record | 已实现，已提交，已定向验证 |
-| S4 preview | `/api/code/branch/preview` | Pages request_id、pending 状态、任务上下文和事件 | 已实现，已提交，已验证 |
-| S4 merge | `/api/code/branch/merge` | merge 前授权、真实 commit SHA、history、delivery evidence、可恢复失败状态 | 已实现，已提交，已定向验证 |
-| S4 discard | `/api/code/branch/discard` | discard 前授权、分支删除、history、任务事件、恢复记录 | 已实现，已提交，已定向验证 |
+| S4 verify | `/api/code/verify`、`codeVerifyStart` | verify 前授权意图、request_id、Runner lock、run record | 已实现，已提交，已定向验证；真实 Actions verify 尚未完成 |
+| S4 preview | `/api/code/branch/preview` | Pages request_id、pending 状态、任务上下文和事件 | 已实现，已提交，已验证；真实 Pages Preview 尚未完成 |
+| S4 merge | `/api/code/branch/merge` | merge 前授权、真实 commit SHA、history、delivery evidence、可恢复失败状态 | 已实现，已提交，已定向验证；真实 GitHub merge/审计故障恢复尚未完成 |
+| S4 discard | `/api/code/branch/discard` | discard 前授权、分支删除、history、任务事件、恢复记录 | 已实现，已提交，已定向验证；真实 GitHub discard/恢复验收尚未完成 |
+| S5 AgentOS/UEAP/Total Agent 与入口统一 | `runWorkChat`、AgentOS context、Dify、Issue/Cron、Agent Registry/MCP、Workbench | user、channel、task_id、project/repo、Manifest、policy、budget、checkpoint、events/trace | 已完成入口盘点；统一 task envelope、策略和事件关联尚未全部接入，未达到验收完成 |
 
 ## 统一上下文约束
 
