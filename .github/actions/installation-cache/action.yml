@@ -82,7 +82,7 @@ runs:
         browser_ld_library_path="$(IFS=:; echo "${library_paths[*]}")"
         while IFS= read -r executable; do
           [ -n "$executable" ] || continue
-          libs="$(LD_LIBRARY_PATH="$browser_ld_library_path${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$executable" 2>/dev/null | awk '/not found/ {print $1}')"
+          libs="$(LD_LIBRARY_PATH="$browser_ld_library_path${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$executable" 2>/dev/null | awk '/not found/ {print $1}')" || true
           if [ -n "$libs" ]; then
             echo "::error::ENVIRONMENT_BLOCKED: runner image lacks browser libraries for $executable: $libs"
             missing=1
