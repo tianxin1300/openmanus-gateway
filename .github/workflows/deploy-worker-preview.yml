@@ -85,8 +85,9 @@ jobs:
           kv_id = os.environ["KV_NAMESPACE_ID"]
           if action not in ("create", "delete"):
               raise SystemExit("Invalid action")
-          if not ref.startswith("code/") or not 1 <= len(ref) <= 120 or ref != ref.strip() or not re.fullmatch(r"[A-Za-z0-9._/-]+", ref) or any(x in ("", ".", "..") for x in ref.split("/")):
-              raise SystemExit("Invalid target ref")
+          authorized_ref = ref == "fix/p0-agent-execution-chain" or ref.startswith("code/")
+          if not authorized_ref or not 1 <= len(ref) <= 120 or ref != ref.strip() or not re.fullmatch(r"[A-Za-z0-9._/-]+", ref) or any(x in ("", ".", "..") for x in ref.split("/")):
+              raise SystemExit("Invalid or unauthorized target ref")
           if not re.fullmatch(r"[A-Za-z0-9._:-]{8,160}", request_id):
               raise SystemExit("Invalid request ID")
           if not re.fullmatch(r"wb-[a-z0-9][a-z0-9-]{1,48}", preview):
