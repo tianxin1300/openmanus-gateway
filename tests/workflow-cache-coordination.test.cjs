@@ -21,6 +21,7 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   const diagReport = fs.readFileSync(path.join(root, '.github/workflows/diag-report.yml'), 'utf8');
   const cronAgent = fs.readFileSync(path.join(root, '.github/workflows/cron-issue-agent.yml'), 'utf8');
   const action = fs.readFileSync(path.join(root, '.github/actions/installation-cache/action.yml'), 'utf8');
+  const deployWorker = fs.readFileSync(path.join(root, '.github/workflows/deploy-worker.yml'), 'utf8');
 
   for (const [label, source] of [['test-project', testProject], ['branch-preview', branchPreview], ['code-auto-debug', codeAutoDebug]]) {
     assert.ok(source.includes('uses: ./.github/actions/installation-cache'), label + ' must restore prepared tools');
@@ -66,4 +67,16 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   assert.match(prepare, /npm install --no-save/);
   assert.match(prepare, /if: steps\.browser-cache\.outputs\.cache-hit != 'true'/);
   assert.match(prepare, /if: steps\.node-cache\.outputs\.cache-hit != 'true'/);
+  assert.ok(prepare.includes('-tooling-v2'), 'prepare cache key must invalidate stale tooling archives');
+  assert.ok(prepare.includes('wrangler@4.169.1'), 'prepare must install the current Wrangler pin');
+  assert.ok(prepare.includes('uses: actions/upload-artifact@v4'), 'prepare must publish the prepared tooling Artifact');
+  assert.ok(prepare.includes('pr978-node-tooling-'), 'prepare Artifact must use the shared tooling name prefix');
+  assert.ok(deployWorker.includes("workflow_id: 'installation-environment-prepare.yml'"), 'Worker deployment must locate a successful prepare run');
+  assert.ok(deployWorker.includes("item.name.startsWith('pr978-node-tooling-')"), 'Worker deployment must locate the prepared Artifact independent of branch lockfile hash');
+  assert.ok(deployWorker.includes('uses: actions/download-artifact@v4'), 'Worker deployment must download the prepared Artifact from its source run');
+  assert.ok(deployWorker.includes('steps.prepared-tooling.outputs.run_id'), 'Worker deployment must download from the exact prepare run');
+  assert.ok(deployWorker.includes('chmod 755 node_modules/@esbuild/linux-x64/bin/esbuild'), 'Worker deployment must restore executable esbuild after Artifact extraction');
+  assert.ok(deployWorker.includes('test "$package_version" = "4.169.1"'), 'Worker deployment must verify the pinned Wrangler package version');
+  assert.doesNotMatch(deployWorker, /uses: \.\/\.github\/actions\/installation-cache/, 'Worker deployment must not restore a branch-scoped cache from a different deployment ref');
+  assert.match(deployWorker, /actions: read/, 'Worker deployment needs read access to locate prepared workflow Artifacts');
 });
