@@ -11,10 +11,10 @@
 | S1 | Feishu OAuth、refresh、toolcheck | 加密 token、fail-closed、保存失败传播 | 已实现，已提交，已验证 |
 | S2 | `codeTaskRecord`、`codeWorkbenchExecutionContext` | user、repo、ref、task_id、operation、session、policy decision、request_id | 已实现，已提交，已验证 |
 | S4 save | `/api/code/branch/save-file` | checkpoint、真实文件 SHA、操作者审计、任务事件 | 已实现，已提交，已验证 |
-| S4 verify | `/api/code/verify`、`codeVerifyStart` | verify 前授权意图、request_id、Runner lock、run record | 已实现，待本轮提交，已定向验证 |
+| S4 verify | `/api/code/verify`、`codeVerifyStart` | verify 前授权意图、request_id、Runner lock、run record | 已实现，已提交，已定向验证 |
 | S4 preview | `/api/code/branch/preview` | Pages request_id、pending 状态、任务上下文和事件 | 已实现，已提交，已验证 |
-| S4 merge | `/api/code/branch/merge` | merge 前授权、真实 commit SHA、history、delivery evidence、可恢复失败状态 | 已实现，待本轮提交，已定向验证 |
-| S4 discard | `/api/code/branch/discard` | discard 前授权、分支删除、history、任务事件、恢复记录 | 已实现，待本轮提交，已定向验证 |
+| S4 merge | `/api/code/branch/merge` | merge 前授权、真实 commit SHA、history、delivery evidence、可恢复失败状态 | 已实现，已提交，已定向验证 |
+| S4 discard | `/api/code/branch/discard` | discard 前授权、分支删除、history、任务事件、恢复记录 | 已实现，已提交，已定向验证 |
 
 ## 统一上下文约束
 
@@ -50,9 +50,11 @@
 
 - `node --test tests/p0-feishu-hardening.test.cjs tests/workbench-behavior.test.cjs`：55/55 通过。
 - `node --test tests/workbench-behavior.test.cjs tests/workbench-acceptance.test.cjs tests/workbench-worker-runtime-acl.test.cjs`：124/124 通过。
-- `npm test`：1084/1084 通过。
+- `node --test tests/workbench-execution-context.test.cjs`：1/1 通过。
+- `npm test`：1085/1085 通过。
 - `npm run build`：通过。
 - `npm run lint`：通过。
 - `git diff --check`：通过。
 - 真实 Pages/Chromium/WebKit/Cloudflare Preview：本轮未执行。
+- S3 workflow 静态核查：原 workflow 缺少 `container:` 和固定 digest；已补充官方 Playwright `v1.56.1-noble` 固定 digest，但尚未有匹配该提交的 Actions 运行证据。
 - 生产部署、生产变量、生产 KV：未触碰。
