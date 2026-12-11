@@ -2,7 +2,7 @@
 
 日期：2026-12-11
 分支：`fix/p0-agent-execution-chain`
-当前 HEAD：`920af824a18bc2b78865004d27b30adfcab25917`（远端同步，工作区待本次矩阵提交后保持干净）
+代码验证 SHA：`016c36ee5c888aeeb0873b050d5e7bc222d83cf5`；本矩阵随后仅追加验收记录提交。
 
 ## 本轮已实现
 
@@ -61,6 +61,8 @@
 - 环境准备 `48780056110`（`cf234454`）：success；L4 `48780059536`：failure，Chromium `26 passed / 7 failed`，WebKit 三项目因前序失败未执行。
 - 最新环境准备 `48781478193`（`920af824`）：success；L4 `48781482002`：failure，Chromium `26 passed / 7 failed`，WebKit 三项目因前序失败未执行；L1/L2 与 L3 job 均 success。
 - 最新 L4 已实际恢复 prepared tooling、完成 Pages Preview/browser readiness 前置链路；失败集中在 `WB3-MOBILE-016`、mobile viewport、merged-history recovery、merge conflict、discard-audit recovery、mobile AI completion 两项。不能把 WebKit skipped 记为通过。
+- 矩阵提交后的 exact SHA `016c36ee5c888aeeb0873b050d5e7bc222d83cf5`：环境准备 `48782919186` success；L4 `48782927383` failure；L1/L2 与 L3 success。Pages Preview `https://bec7bfd5.zhineng-et5.pages.dev` HTTP 200 且 Chromium 连续两次 ready；`container-v1` Node cache 与 `/ms-playwright` 浏览器预检成功，未临时安装。
+- `48782927383` 的 Chromium iPhone 14 实际结果为 `25 passed / 7 failed / 1 flaky`；失败为 `workbench-mobile-preview.spec.cjs:188`、`workbench-ui.spec.cjs:450/509/551/569/671/921`，flaky 为 `workbench-ui.spec.cjs:888`。Chromium 失败导致 `webkit-iphone`、`webkit-iphone13pro`、`webkit-ipad9` 未执行，不能记为通过；secret canary 检查 135 个输出文件通过，诊断保留原始 L4 失败。
 - S3 根因证据：`48762876475` 在旧 SHA `472b4f30` 的宿主 runner 保存了 `installation-node22-...-4.135.0`；`48763102078` 在固定容器中使用 `HOME=/github/home`、`PLAYWRIGHT_BROWSERS_PATH=/ms-playwright`，同名宿主缓存未命中，因而 Wrangler 缺失并阻断 L4。
 - S3 修复：宿主缓存改为 `host-v1`，固定容器新增 `container-v1` Node tooling cache；L4 使用容器契约并复用镜像内置浏览器，不现场安装浏览器；前置失败时 artifact scan 跳过并写入有界诊断摘要。
 - S3 workflow 静态核查：固定 digest、四个浏览器项目、缓存路径和诊断门禁均已保留；上述三次 exact-SHA Actions 已提供环境恢复与 L4 失败证据。
