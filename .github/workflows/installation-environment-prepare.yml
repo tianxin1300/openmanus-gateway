@@ -68,7 +68,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: node_modules
-          key: installation-node22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}-playwright-1.56.1-wrangler-4.169.1
+          key: installation-node22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}-playwright-1.56.1-wrangler-4.169.1-tooling-v2
 
       - name: Install pinned tooling only on cache miss
         if: steps.node-cache.outputs.cache-hit != 'true'
@@ -79,12 +79,20 @@ jobs:
           set -euo pipefail
           node --version
           npm --version
-          playwright_version="$(./node_modules/.bin/playwright --version)"
-          wrangler_version="$(./node_modules/.bin/wrangler --version)"
-          echo "Playwright: $playwright_version"
-          echo "Wrangler: $wrangler_version"
-          [[ "$playwright_version" == *"1.56.1"* ]]
-          [[ "$wrangler_version" == *"4.169.1"* ]]
+          test -x ./node_modules/.bin/playwright
+          test -x ./node_modules/.bin/wrangler
+          playwright_package_version="$(node -p "require('./node_modules/@playwright/test/package.json').version")"
+          wrangler_package_version="$(node -p "require('./node_modules/wrangler/package.json').version")"
+          playwright_cli_version="$(./node_modules/.bin/playwright --version)"
+          wrangler_cli_version="$(./node_modules/.bin/wrangler --version)"
+          echo "Playwright package: $playwright_package_version"
+          echo "Playwright CLI: $playwright_cli_version"
+          echo "Wrangler package: $wrangler_package_version"
+          echo "Wrangler CLI: $wrangler_cli_version"
+          test "$playwright_package_version" = "1.56.1"
+          test "$wrangler_package_version" = "4.169.1"
+          [[ "$playwright_cli_version" == *"1.56.1"* ]]
+          [[ "$wrangler_cli_version" == *"4.169.1"* ]]
           echo "INSTALLATION_NODE_TOOLING_PREPARED"
 
       - name: Publish prepared Node tooling for PR #978 validation
