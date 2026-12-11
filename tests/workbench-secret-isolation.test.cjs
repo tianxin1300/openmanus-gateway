@@ -169,7 +169,7 @@ test('test-project gates artifact upload and generated PR content on the canary 
     'artifact scan must run only when same-repository PR E2E outputs exist');
   assert.match(source.slice(upload, upload + 500), /steps\.scan-artifacts\.outputs\.safe == 'true'/);
   const scanBlock = source.slice(artifactScan, upload);
-  assert.match(scanBlock, /CANDIDATE_PATHS=\(test-results playwright-report \/tmp\/pages-preview-deploy\.log\)/);
+  assert.match(scanBlock, /CANDIDATE_PATHS=\(test-results playwright-report \/tmp\/pages-preview-deploy\.log \/tmp\/wrangler-logs\)/);
   assert.match(scanBlock, /if \[ -e "\$candidate" \]; then[\s\S]*SCAN_PATHS\+=\("\$candidate"\)/);
   assert.match(scanBlock, /-f "\$GITHUB_STEP_SUMMARY"/);
   assert.match(scanBlock, /no existing output surface was available to scan/);
@@ -182,12 +182,24 @@ test('test-project gates artifact upload and generated PR content on the canary 
   const testPrint = source.indexOf('cat "$TEST_OUTPUT"', testScan);
   assert.ok(testCapture >= 0 && testScan > testCapture && testPrint > testScan, 'test stdout/stderr must be scanned before printing');
   const pagesDeployCapture = source.indexOf('> /tmp/pages-preview-deploy.log 2>&1');
-  const pagesDeployScan = source.indexOf('node ../scripts/secret-canary-scan.mjs --paths /tmp/pages-preview-deploy.log');
+  const wranglerLogCapture = source.indexOf('cp -a "$WRANGLER_LOG_SOURCE"/. /tmp/wrangler-logs/', pagesDeployCapture);
+  const pagesDeployScan = source.indexOf('node ../scripts/secret-canary-scan.mjs --paths "${SCAN_PATHS[@]}"', pagesDeployCapture);
   const pagesDeployPrint = source.indexOf('cat /tmp/pages-preview-deploy.log', pagesDeployScan);
-  assert.ok(pagesDeployCapture >= 0 && pagesDeployScan > pagesDeployCapture && pagesDeployPrint > pagesDeployScan,
-    'Pages preview deploy output must be scanned before printing');
+  assert.ok(pagesDeployCapture >= 0 && wranglerLogCapture > pagesDeployCapture
+    && pagesDeployScan > wranglerLogCapture && pagesDeployPrint > pagesDeployScan,
+    'Pages stdout/stderr and detailed Wrangler logs must be scanned before printing');
 });
 
+
+test('test-project skips external L3/L4 work when fast validation fails', () => {
+  const testProject = fs.readFileSync(
+    path.join(__dirname, '..', '.github', 'workflows', 'test-project.yml'),
+    'utf8'
+  );
+  assert.match(testProject, /l3-e2e:[\s\S]*?needs: fast-validation[\s\S]*?if: \$\{\{ needs\.fast-validation\.result == 'success' && needs\.fast-validation\.outputs\.l3_required/);
+  assert.match(testProject, /l4-device-matrix:[\s\S]*?needs: fast-validation[\s\S]*?if: \$\{\{ needs\.fast-validation\.result == 'success' && needs\.fast-validation\.outputs\.l4_required/);
+  assert.doesNotMatch(testProject, /if: \$\{\{ always\(\) && needs\.fast-validation\.outputs\.l[34]_required/);
+});
 
 test('both Cloudflare E2E workflows wait/retry transient secret registration and avoid a redundant deploy', () => {
   const autoDebugWorkflow = fs.readFileSync(

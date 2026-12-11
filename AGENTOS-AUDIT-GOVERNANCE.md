@@ -503,3 +503,21 @@ The first ProviderAccount runtime slice emits user-scoped events through `provid
 Event fields bind actor user, account, provider, task, agent, model, usage, configured cost and correlation references where available. Raw credentials and handoff contents are excluded. `GET /api/provider-audit` is scoped to the authenticated user.
 
 This is a bridge, not yet canonical Audit Core/UEAP integration: events are KV records with application-level append-only behavior, not a cryptographic hash chain; durable retention, tamper evidence, export authorization and cross-service correlation remain open. Keep the existing Audit Core schema authoritative and migrate these events through its adapter before claiming unified audit acceptance.
+
+
+## 2026-12-06 — Local Runtime bridge audit status
+
+PR #978 adds a partial Local Runtime execution path. Its local Durable Object event stream is useful runtime evidence but is **not** the unified Audit Event Core/Evidence Ledger and does not close AG-01/03/05/07/10.
+
+- AG-01/AG-07 partial: owner-bound runtime, host identity, Ed25519 public-key pairing, selected account/provider/model binding and signed runtime requests exist. Project scope, upstream UEAP task identity, Agent run identity and task-to-runtime grant binding remain OPEN.
+- AG-03 partial: local SIWC Plan Usage model discovery and Responses transport execute through the local CLI service. AgentOS/Model Gateway does not yet dispatch to this Local Runtime; no cross-brand orchestration acceptance is implied.
+- AG-05 PARTIAL (PR #978 current code): the Local Runtime bridge no longer relies on a client-supplied `user_approved` boolean. `/tasks/prepare` issues a random approval reference and stores only its SHA-256 hash; `/tasks/approve` requires the authenticated runtime owner, enforces pending/expiry checks, and `/tasks/enqueue` verifies approved state, owner/runtime, account/provider/model, exact request fingerprint, five-minute expiry and one-time consumption. The reference is single-use and enqueue is idempotent for the exact task/fingerprint. **Still OPEN:** this approval is not yet a canonical UEAP Policy Decision; it does not yet bind a server-derived project/task/agentRun resource scope, action/resource policy version, or a unified Audit Core event before execution. Workbench human-confirmation UI and AgentOS dispatch are also not connected.
+- AG-10 partial: Local Runtime DO records pairing, claim/ack, lease/consent expiry, cancellation and revocation events; exact ack replay is idempotent and local pending results are encrypted. Events are not yet emitted to the unified Audit Event Core with project/task/correlation linkage, integrity/retention/query/export guarantees.
+- L4 preview remains environment-blocked by missing prepared Wrangler/Playwright cache; no installation was attempted.
+
+Exact source/test SHA `6c5ef57d967d41edebaa3ee3f214a1345865f746`, Run #47588693227: L1 254/254, L2 723/723, L3 PASS, L4 ENVIRONMENT_BLOCKED, installation freeze SUCCESS. This evidence does not close any whole AG item.
+
+
+### PR #978 follow-up correction — 2026-12-06
+
+The earlier AG-05 bullet above described an obsolete bridge implementation and is superseded by the current PR #978 code. Current source evidence: `provider-local-runtime/bridge-worker.mjs`, `prepareTask()`, `approveTask()`, and `enqueue()`. The current approval-reference behavior and remaining integration boundary are stated in the corrected bullet. The older L4 cache-blocked run below is historical evidence only; it is superseded for the current PR #978 branch by its newer L1/L2/L3/L4 workflow runs, which must be evaluated against their exact head SHA and final job conclusions. Do not treat either historical run or a still-running L4 job as current full acceptance.

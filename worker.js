@@ -1,3 +1,4 @@
+import { handleLocalRuntimeRoute, LocalRuntimeTaskDO } from "./provider-local-runtime/bridge-worker.mjs";
 // openmanus-gateway v99y：一个脑子。飞书消息不再自己猜意图，直接调前端同一个 runWorkChat（同一份 WORK_SYSTEM_PROMPT / 同一个模型轮换 / 同一张 FS_TOOLS）。选哪个工具完全由模型自己定：代码里没有关键词分流、没有白名单、没有预调工具，只给任务结构（工具表 + 会话态 + 多轮循环 + 最终自由文本）。删掉飞书先猜意图那层 / 关键词 if-else / 写文档先搜一遍 / 待办提醒与待办表混用。
 // v100：新增「代码助手」（CODE_SYSTEM_PROMPT / codeLLM / codeAssist，OpenRouter 免费代码模型 → Groq llama-3.3-70b 兜底；可经 GitHub REST 读写文件）。其余代码一行没改。
 // v102/v103：新增备用模型「肖恩AI」(go.toter.me，OpenAI 兼容)：环境变量 TOTER_API_KEY（必填）/ TOTER_BASE（主接口）/ TOTER_BASE_BACKUP（备用接口）/ TOTER_MODELS。排在火山豆包之后，前面的都不通才用。口令“测试备用 toter”可单独测试。
@@ -11097,6 +11098,8 @@ async function handle(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
     if (request.method === "OPTIONS") return new Response("", { headers: CORS });
+    const localRuntimeResponse = await handleLocalRuntimeRoute(request, env, url, providerAccountAuthUser);
+    if (localRuntimeResponse) return localRuntimeResponse;
     if (path.startsWith("/api/provider-account-bindings/")) return await providerServiceBindingEndpoint(request, env, url);
     if (path === "/api/provider-accounts" || /^\/api\/provider-accounts\/[a-f0-9]{32}(?:\/(?:verify|rotate|chat\/completions))?$/.test(path)) return await providerAccountsEndpoint(request, env, url);
     if (path === "/api/ai-team/run" && request.method === "POST") { const user = await providerAccountAuthUser(request, env, url); if (!user) return json({ ok: false, code: "AUTH_REQUIRED" }, 401); let body; try { body = await request.json(); } catch { return json({ ok: false, code: "INVALID_JSON" }, 400); } const result = await aiTeamRun(env, user, body || {}); return json(result, result.ok ? 200 : (result.status || 502)); }
@@ -13144,4 +13147,5 @@ export class ProviderAccountMutationDO {
     return new Response(JSON.stringify(result),{status,headers:{"content-type":"application/json"}});
   }
 }
+export { LocalRuntimeTaskDO };
 export default WORKER_DEFAULT;

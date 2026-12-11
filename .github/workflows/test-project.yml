@@ -218,7 +218,7 @@ jobs:
   l3-e2e:
     name: L3 integration E2E (GitHub lifecycle and merge APIs)
     needs: fast-validation
-    if: ${{ always() && needs.fast-validation.outputs.l3_required == 'true' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/code/workbench-acceptance-phase1-20261128')) }}
+    if: ${{ needs.fast-validation.result == 'success' && needs.fast-validation.outputs.l3_required == 'true' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/code/workbench-acceptance-phase1-20261128')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -226,6 +226,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Create masked output-scan canary
+        if: always()
         shell: bash
         run: |
           set -euo pipefail
@@ -589,20 +590,110 @@ jobs:
   l4-device-matrix:
     name: L4 browser, device and isolated preview matrix
     needs: fast-validation
-    if: ${{ always() && needs.fast-validation.outputs.l4_required == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ needs.fast-validation.result == 'success' && needs.fast-validation.outputs.l4_required == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
+    container:
+      # Browser binaries and their OS libraries are not portable cache artifacts.
+      # Use the version-matched official image for a deterministic WebKit/Chromium runtime.
+      image: mcr.microsoft.com/playwright:v1.56.1-noble
+      options: --ipc=host
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
     timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Restore prepared tooling only for browser/preview PR validation
-        uses: ./.github/actions/installation-cache
+      - name: Locate matching prepared Node tooling artifact
+        id: prepared-tooling
+        uses: actions/github-script@v7
+        env:
+          PACKAGE_LOCK_HASH: ${{ hashFiles('package-lock.json') }}
+          PREPARED_BRANCH: ${{ github.head_ref }}
         with:
-          wrangler: ${{ github.event_name == 'pull_request' }}
-          playwright: ${{ github.event_name == 'pull_request' }}
+          script: |
+            const expectedName = 'pr978-node-tooling-' + process.env.PACKAGE_LOCK_HASH;
+            const branch = process.env.PREPARED_BRANCH;
+            const runs = await github.rest.actions.listWorkflowRuns({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 'installation-environment-prepare.yml',
+              branch,
+              status: 'success',
+              per_page: 30
+            });
+            for (const run of runs.data.workflow_runs) {
+              if (run.head_branch !== branch) continue;
+              const artifacts = await github.rest.actions.listWorkflowRunArtifacts({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                run_id: run.id
+              });
+              if (artifacts.data.artifacts.some(item => item.name === expectedName && !item.expired)) {
+                core.setOutput('run_id', String(run.id));
+                core.info('Using prepared Node tooling artifact from run ' + run.id + ' (' + run.head_sha + ').');
+                return;
+              }
+            }
+            core.setFailed('PREPARED_NODE_TOOLING_ARTIFACT_MISSING: ' + expectedName + ' for ' + branch);
+
+      - name: Download prepared Node tooling artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: pr978-node-tooling-${{ hashFiles('package-lock.json') }}
+          path: node_modules
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ steps.prepared-tooling.outputs.run_id }}
+
+      - name: Rebuild executable CLI shims after artifact extraction
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const { spawnSync } = require('node:child_process');
+          for (const [packageName, commandName] of [['wrangler', 'wrangler'], ['@playwright/test', 'playwright']]) {
+            const packageFile = path.resolve('node_modules', packageName, 'package.json');
+            const metadata = JSON.parse(fs.readFileSync(packageFile, 'utf8'));
+            const bin = typeof metadata.bin === 'string' ? metadata.bin : metadata.bin?.[commandName];
+            if (!bin) throw new Error('Missing ' + commandName + ' bin metadata in ' + packageName);
+            const target = path.resolve(path.dirname(packageFile), bin);
+            if (!fs.existsSync(target)) throw new Error('Missing CLI target: ' + target);
+            const wrapper = path.resolve('node_modules/.bin', commandName);
+            fs.mkdirSync(path.dirname(wrapper), { recursive: true });
+            fs.rmSync(wrapper, { force: true });
+            const source = '#!/usr/bin/env node\n' +
+              'const { spawnSync } = require("node:child_process");\n' +
+              'const result = spawnSync(process.execPath, [' + JSON.stringify(target) + ', ...process.argv.slice(2)], { stdio: "inherit" });\n' +
+              'if (result.error) throw result.error;\n' +
+              'process.exit(result.status ?? 1);\n';
+            fs.writeFileSync(wrapper, source, { mode: 0o755 });
+          }
+          NODE
+          test -x node_modules/.bin/wrangler
+          test -x node_modules/.bin/playwright
+          test -f node_modules/@esbuild/linux-x64/bin/esbuild
+          chmod 755 node_modules/@esbuild/linux-x64/bin/esbuild
+          test -x node_modules/@esbuild/linux-x64/bin/esbuild
+
+      - name: Verify container browser runtime and pinned Playwright package
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e "if (process.versions.node.split('.')[0] !== '22') throw new Error('Playwright container must provide Node 22.');"
+          test "$(node -p "require('@playwright/test/package.json').version")" = "1.56.1"
+          node --input-type=module <<'NODE'
+          import { chromium, webkit } from '@playwright/test';
+          for (const type of [chromium, webkit]) {
+            const browser = await type.launch({ headless: true });
+            await browser.close();
+            console.log(type.name + ' browser launch PASS');
+          }
+          NODE
 
       - name: Create masked output-scan canary
+        if: always()
         shell: bash
         run: |
           set -euo pipefail
@@ -610,9 +701,22 @@ jobs:
           echo "::add-mask::$SECRET_CANARY"
           printf 'SECRET_CANARY=%s\n' "$SECRET_CANARY" >> "$GITHUB_ENV"
 
+      - name: Require Cloudflare API token for isolated Pages preview
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.fast-validation.outputs.l4_required == 'true' }}
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "::error::Missing CLOUDFLARE_API_TOKEN. Configure the existing token with the required Cloudflare Pages:Edit permission."
+            exit 78
+          fi
+
       - name: Deploy isolated Cloudflare Pages PR preview
         if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) && needs.fast-validation.outputs.l4_required == 'true' }}
         env:
+          # Reuse the repository's existing Cloudflare API token for isolated Pages Preview only.
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         working-directory: frontend
@@ -623,11 +727,20 @@ jobs:
           test "$PREVIEW_BRANCH" != "main"
           echo "PREVIEW_BRANCH=$PREVIEW_BRANCH" >> "$GITHUB_ENV"
           set +e
-          ./node_modules/.bin/wrangler pages deploy . --project-name zhineng --branch "$PREVIEW_BRANCH" --commit-dirty=true > /tmp/pages-preview-deploy.log 2>&1
+          ../node_modules/.bin/wrangler pages deploy . --project-name zhineng --branch "$PREVIEW_BRANCH" --commit-dirty=true > /tmp/pages-preview-deploy.log 2>&1
           DEPLOY_STATUS=$?
           set -e
-          if ! node ../scripts/secret-canary-scan.mjs --paths /tmp/pages-preview-deploy.log; then
-            echo "::error::Pages Preview deploy output failed secret-canary inspection; captured output was withheld."
+          # Preserve Wrangler's detailed diagnostic log as well as stdout/stderr.
+          # The CLI's generic failure line alone is insufficient to triage provider-side errors.
+          WRANGLER_LOG_SOURCE="${HOME}/.config/.wrangler/logs"
+          if [ -d "$WRANGLER_LOG_SOURCE" ]; then
+            mkdir -p /tmp/wrangler-logs
+            cp -a "$WRANGLER_LOG_SOURCE"/. /tmp/wrangler-logs/
+          fi
+          SCAN_PATHS=(/tmp/pages-preview-deploy.log)
+          if [ -d /tmp/wrangler-logs ]; then SCAN_PATHS+=(/tmp/wrangler-logs); fi
+          if ! node ../scripts/secret-canary-scan.mjs --paths "${SCAN_PATHS[@]}"; then
+            echo "::error::Pages Preview deploy output or Wrangler diagnostic log failed secret-canary inspection; captured output was withheld."
             exit 1
           fi
           cat /tmp/pages-preview-deploy.log
@@ -714,7 +827,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          CANDIDATE_PATHS=(test-results playwright-report /tmp/pages-preview-deploy.log)
+          CANDIDATE_PATHS=(test-results playwright-report /tmp/pages-preview-deploy.log /tmp/wrangler-logs)
           SCAN_PATHS=()
           for candidate in "${CANDIDATE_PATHS[@]}"; do
             if [ -e "$candidate" ]; then
@@ -744,6 +857,7 @@ jobs:
             test-results/
             playwright-report/
             /tmp/pages-preview-deploy.log
+            /tmp/wrangler-logs/
           if-no-files-found: warn
           retention-days: 7
 

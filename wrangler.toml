@@ -19,6 +19,9 @@ class_name = "CodeRunnerDO"
 [[durable_objects.bindings]]
 name = "PROVIDER_ACCOUNT_MUTATIONS"
 class_name = "ProviderAccountMutationDO"
+[[durable_objects.bindings]]
+name = "LOCAL_RUNTIME_TASKS"
+class_name = "LocalRuntimeTaskDO"
 
 [[migrations]]
 tag = "code-claims-v1"
@@ -32,3 +35,7 @@ new_sqlite_classes = ["ProviderAccountMutationDO"]
 
 [triggers]
 crons = ["0 0 * * *"]
+
+[[migrations]]
+tag = "local-runtime-tasks-v1"
+new_sqlite_classes = ["LocalRuntimeTaskDO"]
