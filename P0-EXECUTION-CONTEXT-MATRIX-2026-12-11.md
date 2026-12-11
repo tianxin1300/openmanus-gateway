@@ -2,7 +2,7 @@
 
 日期：2026-12-11
 分支：`fix/p0-agent-execution-chain`
-基线：`d1bf8ca27fa255cbca2daec36355f4bfb59aed78`
+当前 HEAD：`920af824a18bc2b78865004d27b30adfcab25917`（远端同步，工作区待本次矩阵提交后保持干净）
 
 ## 本轮已实现
 
@@ -10,7 +10,7 @@
 |---|---|---|---|
 | S1 Feishu 安全 | Feishu OAuth、refresh、toolcheck、用户 token 存储 | 加密 token、fail-closed、保存失败传播、诊断提示 | 已实现，已提交，已定向和全量验证；MCP Connector 真实发现/认证/调用仍未完成独立核验 |
 | S2 统一执行上下文与审计 | `codeTaskRecord`、`codeWorkbenchExecutionContext`、Workbench policy | user、repo、ref、task_id、operation、session、policy decision、request_id、失败恢复记录 | Workbench 关键链路已实现、已提交、已验证；跨入口统一 envelope 尚未完成 |
-| S3 固定环境与 L4 验收 | `.github/workflows/test-project.yml`、Pages readiness、安装缓存 | 固定 digest、Chromium/WebKit 四项目、Pages Preview、外部 HTTP、资源清理 | 已修复宿主机/固定容器缓存契约和 Canary 次级失败；待最新 SHA 的环境准备、Pages Preview 与四浏览器真实 Actions 验证 |
+| S3 固定环境与 L4 验收 | `.github/workflows/test-project.yml`、Pages readiness、安装缓存 | 固定 digest、Chromium/WebKit 四项目、Pages Preview、外部 HTTP、资源清理 | 缓存契约和 Canary 次级失败已修复；最新 SHA 环境准备成功，L4 Chromium 仍有 7 项移动 Workbench UI 失败，三个 WebKit 项目因 Chromium 前序失败未执行 |
 | S4 save | `/api/code/branch/save-file` | checkpoint、真实文件 SHA、操作者审计、任务事件 | 已实现，已提交，已验证 |
 | S4 verify | `/api/code/verify`、`codeVerifyStart` | verify 前授权意图、request_id、Runner lock、run record | 已实现，已提交，已定向验证；真实 Actions verify 尚未完成 |
 | S4 preview | `/api/code/branch/preview` | Pages request_id、pending 状态、任务上下文和事件 | 已实现，已提交，已验证；真实 Pages Preview 尚未完成 |
@@ -46,7 +46,7 @@
 | Cron/Schedule | `/api/tasks/schedules`、scheduled handler、`agentContextBuild(channel=schedule)` | schedule 入口和运行状态存在 | 与 Workbench task/Manifest/交付证据尚未统一 |
 | Agent Registry/MCP | `/api/agents/registry`、MCP provider 调用、GitHub REST 等价实现 | provider/协议能力声明存在 | MCP connector 的外部 schema 与调用证据需在 connector 侧继续核验 |
 
-本矩阵是代码盘点和当前实现状态记录，不替代真实外部验收。未运行的 Actions、Pages Preview、Cloudflare Worker Preview 和固定 digest L4 实验仍标记为未验证。
+本矩阵是代码盘点和当前实现状态记录，不替代真实外部验收。Worker Preview、S4 外部交付闭环、S5 剩余入口统一和四浏览器全通过仍未验证。
 
 ## 验证记录
 
@@ -57,8 +57,12 @@
 - `npm run build`：通过。
 - `npm run lint`：通过。
 - `git diff --check`：通过。
-- 真实 Pages/Chromium/WebKit/Cloudflare Preview：本轮未执行。
+- 环境准备 `48778317503`（`74ca1e00`）：success；L4 `48778321413`：failure，Chromium `26 passed / 7 failed`，WebKit iPhone 14、iPhone 13 Pro、iPad 9 因 Chromium 前序失败未执行。
+- 环境准备 `48780056110`（`cf234454`）：success；L4 `48780059536`：failure，Chromium `26 passed / 7 failed`，WebKit 三项目因前序失败未执行。
+- 最新环境准备 `48781478193`（`920af824`）：success；L4 `48781482002`：failure，Chromium `26 passed / 7 failed`，WebKit 三项目因前序失败未执行；L1/L2 与 L3 job 均 success。
+- 最新 L4 已实际恢复 prepared tooling、完成 Pages Preview/browser readiness 前置链路；失败集中在 `WB3-MOBILE-016`、mobile viewport、merged-history recovery、merge conflict、discard-audit recovery、mobile AI completion 两项。不能把 WebKit skipped 记为通过。
 - S3 根因证据：`48762876475` 在旧 SHA `472b4f30` 的宿主 runner 保存了 `installation-node22-...-4.135.0`；`48763102078` 在固定容器中使用 `HOME=/github/home`、`PLAYWRIGHT_BROWSERS_PATH=/ms-playwright`，同名宿主缓存未命中，因而 Wrangler 缺失并阻断 L4。
 - S3 修复：宿主缓存改为 `host-v1`，固定容器新增 `container-v1` Node tooling cache；L4 使用容器契约并复用镜像内置浏览器，不现场安装浏览器；前置失败时 artifact scan 跳过并写入有界诊断摘要。
-- S3 workflow 静态核查：固定 digest、四个浏览器项目、缓存路径和诊断门禁均已保留；尚未有包含本轮修复的 Actions 运行证据。
+- S3 workflow 静态核查：固定 digest、四个浏览器项目、缓存路径和诊断门禁均已保留；上述三次 exact-SHA Actions 已提供环境恢复与 L4 失败证据。
+- 本轮新增提交：`74ca1e00` 修复移动工具栏关闭按钮和输出区移动布局；`cf234454` 为移动输出区显式分配 grid 行；`920af824` 将移动输出区固定在运行日志上方。三次 exact-SHA L4 均仍为同一 7 项失败，说明该 UI 根因尚未闭环。
 - 生产部署、生产变量、生产 KV：未触碰。
