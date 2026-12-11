@@ -10777,6 +10777,29 @@ function workToolSpec(list) {
 // 普通 Agent 对话上下文：只接收调用方显式传入的 user/assistant 历史；不接受 system/tool 角色。
 // 最近 12 条、总计最多 12,000 字符，每条最多 3,000 字符；当前 user 消息由 runWorkChat 单独追加。
 // AgentOS 统一上下文构建器：所有内部入口复用同一记忆分层与信任边界；不执行 KV 写入。
+function agentExecutionEnvelope(input = {}) {
+  const user = String(input.user || "").trim().slice(0, 120);
+  const repo = String(input.repo || "").trim().toLowerCase().slice(0, 160);
+  const rawTaskId = String(input.task_id || "").trim();
+  const taskId = /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(rawTaskId) ? rawTaskId : "";
+  const requestId = String(input.request_id || "").trim().slice(0, 160);
+  return {
+    version: 1,
+    actor: user,
+    user,
+    channel: String(input.channel || input.source || "unknown").trim().slice(0, 40),
+    source: String(input.source || input.channel || "unknown").trim().slice(0, 40),
+    repo,
+    ref: String(input.ref || "").trim().slice(0, 160),
+    task_id: taskId,
+    operation: String(input.operation || "execute").trim().slice(0, 80),
+    request_id: requestId,
+    policy: input.policy && typeof input.policy === "object" ? input.policy : null,
+    budget: input.budget && typeof input.budget === "object" ? input.budget : null,
+    checkpoint: input.checkpoint && typeof input.checkpoint === "object" ? input.checkpoint : null,
+    trace_id: String(input.trace_id || requestId || taskId || "").trim().slice(0, 160)
+  };
+}
 async function agentContextBuild(env, input = {}) {
   const user = String(input.user || "").trim().slice(0, 120);
   const repo = String(input.repo || "").trim().toLowerCase().slice(0, 160);
@@ -10826,6 +10849,7 @@ async function agentContextBuild(env, input = {}) {
     channel: String(input.channel || "unknown").slice(0, 40),
     userBound: !!user,
     repoBound: !!(repo && codeRepoOk(env, repo)),
+    execution: agentExecutionEnvelope(input),
     systemPrompt: parts.join(""),
     history: fsAgentHistoryMessages(input.history, input.currentText)
   };
@@ -10861,7 +10885,10 @@ async function runWorkChat(o) {
   cx.T = cx.T || fsTables(env);
   const cognitive = await agentContextBuild(env, {
     user: cx.memoryUser, repo: cx.repo, history: o.history, currentText: text,
-    channel: cx.channel || "work_chat"
+    channel: cx.channel || "work_chat", source: cx.source || cx.channel || "work_chat",
+    ref: cx.ref, task_id: cx.task_id, operation: cx.operation || "chat",
+    request_id: cx.request_id, policy: cx.toolPolicy, budget: { deadline_at: cx.deadline },
+    trace_id: cx.trace_id
   });
   // v99z：统一认知上下文附加在完整 system prompt 上；紧凑 fallback 也保留同一份记忆边界。
   const baseSystem = WORK_SYSTEM_PROMPT + workRuntime() + "\n\n" + fsAgentSystem(cx) + cognitive.systemPrompt;
@@ -10894,7 +10921,7 @@ async function runWorkChat(o) {
     else if (cx.steps.length) reply = cx.steps.slice(-3).map((s) => (s.ok ? "✅ " : "❌ ") + s.text).join("\n") + (modelFail ? "\n（没来得及总结。回复「继续」我再接着办。）" : "");
     else reply = "❌ 这次没处理成：模型这轮没接上，任务已记下。回复「继续」我再试一次。";
   }
-  return { reply, direct, awaiting, taskDone, taskNote, taskIntent, modelFail, decided, steps: cx.steps, confirmQ: cx.confirmQ };
+  return { reply, direct, awaiting, taskDone, taskNote, taskIntent, modelFail, decided, steps: cx.steps, confirmQ: cx.confirmQ, execution: cognitive.execution };
 }
 function fsAgentSystem(cx) {
   const now = Date.now(), tom = fsFullStamp(now + 86400e3).slice(0, 10), T = cx.T, N = T.list.length;
@@ -11242,7 +11269,7 @@ async function fsAgentRun(request, env, ctx, chat, tag, p, sid, msg, rec) {     
   rec.memory_binding = memoryUser ? "bound" : "unbound";
   rec.tools = [];
   const taskKey = fsTaskKey(chat, who), turnKey = fsTurnKey(chat, who), resourceKey = fsResourceKey(chat, who);
-  const cx = { request, env, ctx, chat, tag, msg, openId, memoryUser, channel: "feishu", feishuIdentityBound: !!openId, toolPolicy: { version: 1, mode: "user_task", channel: "feishu", principal: openId, session: chat, taskKey: fsTaskKey(chat, openId) }, T, userText: p.text, deadline: t0 + FS_AGENT_TOTAL_MS, materials: [], links: [], resourceKey, resourceRefs: await fsResourceGet(env, resourceKey), pkey, tkey: turnKey, last: await fsTurnGet(env, turnKey), pend: await fsPendGet(env, pkey), task: await fsTaskGet(env, taskKey), taskKey, wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
+  const cx = { request, env, ctx, chat, tag, msg, openId, memoryUser, channel: "feishu", source: "feishu", feishuIdentityBound: !!openId, task_id: codeTaskId(p.task_id), operation: "chat", request_id: String(p.request_id || request.headers.get("X-Request-ID") || "").slice(0, 160), trace_id: String(p.trace_id || "").slice(0, 160), ref: String(p.ref || "").slice(0, 160), toolPolicy: { version: 1, mode: "user_task", channel: "feishu", principal: openId, session: chat, taskKey: fsTaskKey(chat, openId) }, T, userText: p.text, deadline: t0 + FS_AGENT_TOTAL_MS, materials: [], links: [], resourceKey, resourceRefs: await fsResourceGet(env, resourceKey), pkey, tkey: turnKey, last: await fsTurnGet(env, turnKey), pend: await fsPendGet(env, pkey), task: await fsTaskGet(env, taskKey), taskKey, wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
   for (const st of ((cx.task && cx.task.steps) || []).slice().reverse()) if (Array.isArray(st.wikiSpaces) && st.wikiSpaces.length) { cx.wikiSpaces = st.wikiSpaces.map((x) => ({ id: fsWikiSid(x.id), name: String(x.name || ""), desc: String(x.desc || "") })); break; }
   try {      // 读文件按来源分流：先看这条消息里有没有飞书链接（走云盘接口），没有再看聊天里有没有上传的文件（走聊天接口）；不看关键词
     cx.link = null; for (const u of (String(p.text || "").match(/https?:\/\/[^\s)）\]>"']+/g) || [])) { const f0 = feishuParse(u); if (f0) { cx.link = f0; cx.linkUrl = u; break; } }
@@ -13095,11 +13122,11 @@ async function handle(request, env, ctx) {
       const pkey = fsPendKey(chat, who), tkey = fsTurnKey(chat, who), taskKey = fsTaskKey(chat, who), resourceKey = fsResourceKey(chat, who);
       let userLink = null, userLinkUrl = "";
       for (const candidate of (text.match(/https?:\/\/[^\s)）\]>"']+/g) || [])) { const parsed = feishuParse(candidate); if (parsed) { userLink = parsed; userLinkUrl = candidate; break; } }
-      const cx = { request, env, ctx, chat, tag: "", msg: {}, openId: boundOpenId, feishuIdentityBound: !!boundOpenId, memoryUser: user || "", repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", toolPolicy: { version: 1, mode: "user_task", channel: "web_chat", principal: String(user || ""), session: chat, taskKey }, link: userLink, linkUrl: userLinkUrl, resourceKey, resourceRefs: user ? await fsResourceGet(env, resourceKey) : [], userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: user ? await fsTurnGet(env, tkey) : null, pend: user ? await fsPendGet(env, pkey) : null, task: user ? await fsTaskGet(env, taskKey) : null, taskKey, wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
+      const cx = { request, env, ctx, chat, tag: "", msg: {}, openId: boundOpenId, feishuIdentityBound: !!boundOpenId, memoryUser: user || "", repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", source: "web", task_id: codeTaskId(b.task_id), operation: "chat", request_id: String(b.request_id || request.headers.get("X-Request-ID") || "").slice(0, 160), trace_id: String(b.trace_id || "").slice(0, 160), ref: String(b.ref || "").slice(0, 160), toolPolicy: { version: 1, mode: "user_task", channel: "web_chat", principal: String(user || ""), session: chat, taskKey }, link: userLink, linkUrl: userLinkUrl, resourceKey, resourceRefs: user ? await fsResourceGet(env, resourceKey) : [], userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: user ? await fsTurnGet(env, tkey) : null, pend: user ? await fsPendGet(env, pkey) : null, task: user ? await fsTaskGet(env, taskKey) : null, taskKey, wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
       const history = Array.isArray(b.history) ? b.history : [];
       let r; try { r = await runWorkChat({ env, request, ctx, text, cx, history }); } catch (e) { return json({ ok: false, msg: "聊天核心出错：" + String(e && e.message || e).slice(0, 200) }, 500); }
       if (user && r.awaiting && r.reply) await fsTurnSet(env, tkey, { user: text, reply: String(r.reply).slice(0, 400), at: Date.now() });
-      const payload = { ok: true, build: FS_BUILD, reply: r.reply || "", awaiting: !!r.awaiting, confirm: r.confirmQ || "", tools: (r.steps || []).map((x) => x.tool), steps: (r.steps || []).map((x) => ({ tool: x.tool, ok: !!x.ok, held: !!x.held, text: String(x.text || "").slice(0, 1200) })) };
+      const payload = { ok: true, build: FS_BUILD, reply: r.reply || "", awaiting: !!r.awaiting, confirm: r.confirmQ || "", execution: r.execution || null, tools: (r.steps || []).map((x) => x.tool), steps: (r.steps || []).map((x) => ({ tool: x.tool, ok: !!x.ok, held: !!x.held, text: String(x.text || "").slice(0, 1200) })) };
       if (String(env.APP_ENV || "") === "preview") {
         const failure = String(r.modelFail || "");
         const failureClass = !failure ? "" : /(?:429|限流|rate.?limit)/i.test(failure) ? "rate_limited" : /(?:超时|timeout|超过 .*秒)/i.test(failure) ? "timeout" : /(?:没配置密钥|401|403|unauthorized|forbidden|api.?key)/i.test(failure) ? "credential_or_access" : /(?:合法 JSON|JSON)/i.test(failure) ? "invalid_model_output" : "provider_failure";

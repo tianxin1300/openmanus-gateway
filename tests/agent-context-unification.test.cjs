@@ -12,7 +12,9 @@ function loadContext() {
   const redactEnd = worker.indexOf('async function codeProjectOverview', redactStart);
   const start = worker.indexOf('async function agentContextBuild(env, input = {})');
   const end = worker.indexOf('function fsAgentHistoryMessages(', start);
-  assert.ok(redactStart >= 0 && redactEnd > redactStart && start >= 0 && end > start, 'redactor and AgentOS context builder exist');
+  const envelopeStart = worker.indexOf('function agentExecutionEnvelope(', start - 5000);
+  const envelopeEnd = worker.indexOf('async function agentContextBuild(', envelopeStart);
+  assert.ok(redactStart >= 0 && redactEnd > redactStart && envelopeStart >= 0 && envelopeEnd > envelopeStart && start >= 0 && end > start, 'redactor, execution envelope, and AgentOS context builder exist');
   const calls = [];
   const sandbox = {
     String, Number, Math, Array, JSON,
@@ -35,7 +37,7 @@ function loadContext() {
       .filter(x => x && ['user', 'assistant'].includes(x.role) && x.content !== currentText)
       .slice(-12)
   };
-  vm.runInNewContext(worker.slice(redactStart, redactEnd) + worker.slice(start, end) + '\nglobalThis.api = { agentContextBuild };', sandbox);
+  vm.runInNewContext(worker.slice(redactStart, redactEnd) + worker.slice(envelopeStart, envelopeEnd) + worker.slice(start, end) + '\nglobalThis.api = { agentContextBuild };', sandbox);
   return { api: sandbox.api, calls };
 }
 

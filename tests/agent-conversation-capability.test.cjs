@@ -13,11 +13,13 @@ function loadAgent({ responses = [], toolResult = { ok: true, text: 'READ_RESULT
   const parseStart = worker.indexOf('function fsAgentParse(');
   const parseEnd = worker.indexOf('function fsFixJson(', parseStart);
   const contextStart = worker.indexOf('async function agentContextBuild(env, input = {})');
+  const envelopeStart = worker.indexOf('function agentExecutionEnvelope(', contextStart - 5000);
+  const envelopeEnd = worker.indexOf('async function agentContextBuild(', envelopeStart);
   const historyStart = worker.indexOf('function fsAgentHistoryMessages(');
   const runStart = worker.indexOf('async function runWorkChat(o)');
   const runEnd = worker.indexOf('function fsAgentSystem(cx)', runStart);
   assert.ok(parseStart >= 0 && parseEnd > parseStart, 'fsAgentParse exists');
-  assert.ok(contextStart >= 0 && historyStart > contextStart && runStart > historyStart, 'shared cognitive context and history helpers exist');
+  assert.ok(envelopeStart >= 0 && envelopeEnd > envelopeStart && contextStart >= 0 && historyStart > contextStart && runStart > historyStart, 'execution envelope, shared cognitive context and history helpers exist');
   assert.ok(runStart >= 0 && runEnd > runStart, 'runWorkChat exists');
 
   const calls = [];
@@ -51,6 +53,7 @@ function loadAgent({ responses = [], toolResult = { ok: true, text: 'READ_RESULT
   };
   vm.runInNewContext(
     worker.slice(parseStart, parseEnd) +
+    worker.slice(envelopeStart, envelopeEnd) +
     worker.slice(contextStart, runStart) +
     worker.slice(runStart, runEnd) +
     '\nglobalThis.api = { fsAgentParse, fsAgentHistoryMessages, runWorkChat };',

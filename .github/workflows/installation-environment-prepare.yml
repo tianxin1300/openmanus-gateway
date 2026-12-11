@@ -85,6 +85,11 @@ jobs:
           missing=0
           while IFS= read -r executable; do
             [ -n "$executable" ] || continue
+            # L4 runs inside the pinned Playwright container, which supplies
+            # WPE/WebKit libraries unavailable on the ubuntu preparation host.
+            case "$executable" in
+              */webkit-*/minibrowser-wpe/bin/MiniBrowser) continue ;;
+            esac
             libs="$(ldd "$executable" 2>/dev/null | awk '/not found/ {print $1}')"
             if [ -n "$libs" ]; then
               echo "::error::Runner image lacks browser libraries for $executable: $libs"

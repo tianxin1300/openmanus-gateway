@@ -43,8 +43,10 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   assert.ok(l4Job.includes("needs.fast-validation.outputs.l4_required == 'true'"));
   assert.doesNotMatch(l4Job, /GLOBAL_INSTALLATION_FREEZE/);
   assert.ok(l4Job.includes('uses: ./.github/actions/installation-cache'));
-  assert.ok(l4Job.includes('wrangler: ${{ github.event_name == \'pull_request\' }}'));
-  assert.ok(l4Job.includes('playwright: ${{ github.event_name == \'pull_request\' }}'));
+  assert.ok(l4Job.includes('wrangler: true'));
+  assert.ok(l4Job.includes('playwright: true'));
+  assert.ok(testProject.includes('authorize_l4'));
+  assert.ok(testProject.includes("inputs.ref == 'fix/p0-agent-execution-chain'"));
   assert.ok(l4Job.includes('Deploy isolated Cloudflare Pages PR preview'));
   assert.ok(l4Job.includes('Verify Pages Preview in Chromium before device E2E'));
   assert.ok(l4Job.includes('Playwright UI E2E · WebKit · iPad 9th generation'));
