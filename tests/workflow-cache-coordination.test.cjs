@@ -17,6 +17,7 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   const branchPreview = fs.readFileSync(path.join(root, '.github/workflows/deploy-branch-preview.yml'), 'utf8');
   const codeAutoDebug = fs.readFileSync(path.join(root, '.github/workflows/code-auto-debug-cloudflare-e2e.yml'), 'utf8');
   const prepare = fs.readFileSync(path.join(root, '.github/workflows/installation-environment-prepare.yml'), 'utf8');
+  const wrangler = fs.readFileSync(path.join(root, 'wrangler.toml'), 'utf8');
   const verifyProject = fs.readFileSync(path.join(root, '.github/workflows/verify-project.yml'), 'utf8');
   const diagReport = fs.readFileSync(path.join(root, '.github/workflows/diag-report.yml'), 'utf8');
   const cronAgent = fs.readFileSync(path.join(root, '.github/workflows/cron-issue-agent.yml'), 'utf8');
@@ -79,4 +80,5 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   assert.ok(deployWorker.includes('test "$package_version" = "4.169.1"'), 'Worker deployment must verify the pinned Wrangler package version');
   assert.doesNotMatch(deployWorker, /uses: \.\/\.github\/actions\/installation-cache/, 'Worker deployment must not restore a branch-scoped cache from a different deployment ref');
   assert.match(deployWorker, /actions: read/, 'Worker deployment needs read access to locate prepared workflow Artifacts');
+  assert.match(wrangler, /^name = "openmanus-gateway"$/m, 'main Worker deployment must target the formal Worker, not a temporary PR preview');
 });

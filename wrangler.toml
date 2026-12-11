@@ -1,4 +1,4 @@
-name = "openmanus-gateway-pr60-preview"
+name = "openmanus-gateway"
 main = "worker.js"
 compatibility_date = "2025-01-01"
 keep_vars = true
