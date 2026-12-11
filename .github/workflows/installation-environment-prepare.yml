@@ -57,7 +57,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: node_modules
-          key: installation-node22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}-playwright-1.56.1-wrangler-4.135.0
+          key: installation-node22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}-playwright-1.56.1-wrangler-4.135.0-host-v1
 
       - name: Install pinned tooling only on cache miss
         if: steps.node-cache.outputs.cache-hit != 'true'
@@ -68,7 +68,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: installation-playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-chromium-webkit-v1
+          key: installation-playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-chromium-webkit-host-v1
 
       - name: Install pinned browsers only on cache miss
         if: steps.browser-cache.outputs.cache-hit != 'true'
@@ -98,3 +98,54 @@ jobs:
           done < <(find ~/.cache/ms-playwright -type f \( -name chrome -o -name MiniBrowser \))
           [ "$missing" -eq 0 ] || exit 78
           echo "INSTALLATION_ENVIRONMENT_PREPARED"
+
+  prepare-l4-container:
+    # The L4 consumer runs inside this exact image. Prepare its node_modules
+    # cache in the same runtime instead of crossing the host/container cache
+    # path and cache-version boundary.
+    if: ${{ inputs.authorize_installation == 'yes' }}
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.56.1-noble@sha256:f1e7e01021efd65dd1a2c56064be399f3e4de00fd021ac561325f2bfbb2b837a
+      options: --ipc=host
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+    timeout-minutes: 20
+    steps:
+      - name: Checkout authorized ref
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || 'main' }}
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Restore reusable L4 container Node tooling
+        id: node-cache
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: installation-node22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}-playwright-1.56.1-wrangler-4.135.0-container-v1
+
+      - name: Install pinned tooling only on cache miss
+        if: steps.node-cache.outputs.cache-hit != 'true'
+        run: npm install --no-save --no-package-lock --no-audit --no-fund @playwright/test@1.56.1 wrangler@4.135.0
+
+      - name: Verify L4 container tooling and built-in browsers
+        run: |
+          set -euo pipefail
+          node --version
+          ./node_modules/.bin/playwright --version
+          ./node_modules/.bin/wrangler --version
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const { chromium, webkit } = require('@playwright/test');
+          for (const browser of [chromium, webkit]) {
+            const executable = browser.executablePath();
+            if (!fs.existsSync(executable)) throw new Error(`missing built-in browser: ${executable}`);
+            console.log(`BUILT_IN_BROWSER=${executable}`);
+          }
+          NODE
+          echo "L4_CONTAINER_ENVIRONMENT_PREPARED"

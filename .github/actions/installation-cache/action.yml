@@ -9,6 +9,10 @@ inputs:
     description: Require Playwright package and browser cache
     required: false
     default: "false"
+  container_runtime:
+    description: Use the fixed Playwright container's node cache and built-in browsers
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
@@ -24,7 +28,7 @@ runs:
       uses: actions/cache@v4
       with:
         path: node_modules
-        key: installation-node22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}-playwright-1.56.1-wrangler-4.135.0
+        key: installation-node22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}-playwright-1.56.1-wrangler-4.135.0-${{ inputs.container_runtime == 'true' && 'container-v1' || 'host-v1' }}
     - name: Require prepared Node tooling
       shell: bash
       run: |
@@ -37,24 +41,29 @@ runs:
           echo "::error::ENVIRONMENT_BLOCKED: prepared Playwright package is missing; no installation was attempted."
           exit 78
         fi
-    - name: Restore prepared Playwright browser cache
-      if: inputs.playwright == 'true'
+    - name: Restore prepared Playwright browser cache on host runners
+      if: inputs.playwright == 'true' && inputs.container_runtime != 'true'
       id: browser-cache
       uses: actions/cache@v4
       with:
         path: ~/.cache/ms-playwright
-        key: installation-playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-chromium-webkit-v1
+        key: installation-playwright-${{ runner.os }}-${{ runner.arch }}-1.56.1-chromium-webkit-host-v1
     - name: Require prepared browsers and runner libraries
       if: inputs.playwright == 'true'
       shell: bash
       run: |
         set -euo pipefail
+        browser_root="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"
+        if [ ! -d "$browser_root" ]; then
+          echo "::error::ENVIRONMENT_BLOCKED: prepared Playwright browser root is missing at $browser_root; no installation was attempted."
+          exit 78
+        fi
         node - <<'NODE'
         const fs = require('node:fs');
         const { chromium, webkit } = require('@playwright/test');
         for (const browser of [chromium, webkit]) {
           if (!fs.existsSync(browser.executablePath())) {
-            console.error('ENVIRONMENT_BLOCKED: prepared Playwright browser cache is incomplete; no installation was attempted.');
+            console.error(`ENVIRONMENT_BLOCKED: prepared Playwright browser executable is missing at ${browser.executablePath()}; no installation was attempted.`);
             process.exit(78);
           }
         }
@@ -67,5 +76,5 @@ runs:
             echo "::error::ENVIRONMENT_BLOCKED: runner image lacks browser libraries for $executable: $libs"
             missing=1
           fi
-        done < <(find ~/.cache/ms-playwright -type f \( -name chrome -o -name MiniBrowser \))
+        done < <(find "$browser_root" -type f \( -name chrome -o -name MiniBrowser \))
         [ "$missing" -eq 0 ] || exit 78

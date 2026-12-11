@@ -45,6 +45,10 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   assert.ok(l4Job.includes('uses: ./.github/actions/installation-cache'));
   assert.ok(l4Job.includes('wrangler: true'));
   assert.ok(l4Job.includes('playwright: true'));
+  assert.ok(l4Job.includes('container_runtime: true'));
+  assert.ok(l4Job.includes('steps.output-canary.outcome == \'success\''));
+  assert.ok(l4Job.includes('DIAGNOSTICS_SKIPPED'));
+  assert.ok(l4Job.includes('Record bounded L4 diagnostic status'));
   assert.ok(testProject.includes('authorize_l4'));
   assert.ok(testProject.includes("inputs.ref == 'fix/p0-agent-execution-chain'"));
   assert.ok(fastJob.includes('Force L4 for explicitly authorized P0 dispatch'));
@@ -64,9 +68,14 @@ test('layered validation runs L1/L2 independently and permits prepared isolated 
   assert.doesNotMatch(cronAgent, /GLOBAL_INSTALLATION_FREEZE/);
 
   assert.match(action, /ENVIRONMENT_BLOCKED: prepared Wrangler cache is missing/);
-  assert.match(action, /ENVIRONMENT_BLOCKED: prepared Playwright browser cache is incomplete/);
+  assert.match(action, /ENVIRONMENT_BLOCKED: prepared Playwright browser executable is missing/);
+  assert.match(action, /container_runtime/);
+  assert.match(action, /PLAYWRIGHT_BROWSERS_PATH/);
   assert.match(action, /ENVIRONMENT_BLOCKED: runner image lacks browser libraries/);
+  assert.match(prepare, /prepare-l4-container/);
+  assert.match(prepare, /container-v1/);
   assert.match(prepare, /playwright install chromium webkit/);
+  assert.match(prepare, /L4_CONTAINER_ENVIRONMENT_PREPARED/);
   assert.match(prepare, /npm install --no-save/);
   assert.match(prepare, /if: steps\.browser-cache\.outputs\.cache-hit != 'true'/);
   assert.match(prepare, /if: steps\.node-cache\.outputs\.cache-hit != 'true'/);

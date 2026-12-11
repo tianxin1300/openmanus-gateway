@@ -175,7 +175,9 @@ test('test-project gates artifact upload and generated PR content on the canary 
   assert.match(scanBlock, /CANDIDATE_PATHS=\(test-results playwright-report \/tmp\/pages-preview-deploy\.log\)/);
   assert.match(scanBlock, /if \[ -e "\$candidate" \]; then[\s\S]*SCAN_PATHS\+=\("\$candidate"\)/);
   assert.match(scanBlock, /-f "\$GITHUB_STEP_SUMMARY"/);
-  assert.match(scanBlock, /no existing output surface was available to scan/);
+  assert.match(scanBlock, /steps\.output-canary\.outcome == 'success'/);
+  assert.match(scanBlock, /DIAGNOSTICS_SKIPPED: no output surface was produced/);
+  assert.match(scanBlock, /Record bounded L4 diagnostic status/);
   assert.doesNotMatch(scanBlock, /SCAN_PATHS=\(test-results playwright-report \/tmp\/pages-preview-deploy\.log\)/);
   const prCheck = source.indexOf('prTitle.includes(canary) || prBody.includes(canary)');
   const prCreate = source.indexOf('github.rest.pulls.create', prCheck);

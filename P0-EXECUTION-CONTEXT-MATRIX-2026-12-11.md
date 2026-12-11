@@ -2,7 +2,7 @@
 
 日期：2026-12-11
 分支：`fix/p0-agent-execution-chain`
-基线：`a7a8de1410760ee40ee8cc0025119472ba832624`
+基线：`d1bf8ca27fa255cbca2daec36355f4bfb59aed78`
 
 ## 本轮已实现
 
@@ -10,7 +10,7 @@
 |---|---|---|---|
 | S1 Feishu 安全 | Feishu OAuth、refresh、toolcheck、用户 token 存储 | 加密 token、fail-closed、保存失败传播、诊断提示 | 已实现，已提交，已定向和全量验证；MCP Connector 真实发现/认证/调用仍未完成独立核验 |
 | S2 统一执行上下文与审计 | `codeTaskRecord`、`codeWorkbenchExecutionContext`、Workbench policy | user、repo、ref、task_id、operation、session、policy decision、request_id、失败恢复记录 | Workbench 关键链路已实现、已提交、已验证；跨入口统一 envelope 尚未完成 |
-| S3 固定环境与 L4 验收 | `.github/workflows/test-project.yml`、Pages readiness、安装缓存 | 固定 digest、Chromium/WebKit 四项目、Pages Preview、外部 HTTP、资源清理 | 固定 digest 和静态门禁已实现、已提交、已静态验证；真实 Actions、Pages、Worker Preview、四浏览器运行尚未完成 |
+| S3 固定环境与 L4 验收 | `.github/workflows/test-project.yml`、Pages readiness、安装缓存 | 固定 digest、Chromium/WebKit 四项目、Pages Preview、外部 HTTP、资源清理 | 已修复宿主机/固定容器缓存契约和 Canary 次级失败；待最新 SHA 的环境准备、Pages Preview 与四浏览器真实 Actions 验证 |
 | S4 save | `/api/code/branch/save-file` | checkpoint、真实文件 SHA、操作者审计、任务事件 | 已实现，已提交，已验证 |
 | S4 verify | `/api/code/verify`、`codeVerifyStart` | verify 前授权意图、request_id、Runner lock、run record | 已实现，已提交，已定向验证；真实 Actions verify 尚未完成 |
 | S4 preview | `/api/code/branch/preview` | Pages request_id、pending 状态、任务上下文和事件 | 已实现，已提交，已验证；真实 Pages Preview 尚未完成 |
@@ -58,5 +58,7 @@
 - `npm run lint`：通过。
 - `git diff --check`：通过。
 - 真实 Pages/Chromium/WebKit/Cloudflare Preview：本轮未执行。
-- S3 workflow 静态核查：原 workflow 缺少 `container:` 和固定 digest；已补充官方 Playwright `v1.56.1-noble` 固定 digest，但尚未有匹配该提交的 Actions 运行证据。
+- S3 根因证据：`48762876475` 在旧 SHA `472b4f30` 的宿主 runner 保存了 `installation-node22-...-4.135.0`；`48763102078` 在固定容器中使用 `HOME=/github/home`、`PLAYWRIGHT_BROWSERS_PATH=/ms-playwright`，同名宿主缓存未命中，因而 Wrangler 缺失并阻断 L4。
+- S3 修复：宿主缓存改为 `host-v1`，固定容器新增 `container-v1` Node tooling cache；L4 使用容器契约并复用镜像内置浏览器，不现场安装浏览器；前置失败时 artifact scan 跳过并写入有界诊断摘要。
+- S3 workflow 静态核查：固定 digest、四个浏览器项目、缓存路径和诊断门禁均已保留；尚未有包含本轮修复的 Actions 运行证据。
 - 生产部署、生产变量、生产 KV：未触碰。
