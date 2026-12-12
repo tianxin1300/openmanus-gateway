@@ -2322,13 +2322,13 @@ function codeDeliveryEvidenceNormalize(value) {
 }
 function codeExecutionContextNormalize(value) {
   if (!value || typeof value !== "object" || Array.isArray(value) || value.version !== 1) return null;
-  const allowed = new Set(["version", "user", "repo", "ref", "task_id", "operation", "session", "policy", "request_id", "at"]);
+  const allowed = new Set(["version", "user", "repo", "ref", "task_id", "operation", "session", "policy", "request_id", "trace_id", "at"]);
   if (Object.keys(value).some(key => !allowed.has(key))) return null;
   const user = String(value.user || "").trim(), repo = String(value.repo || "").trim();
   const ref = String(value.ref || "").trim(), taskId = codeTaskId(value.task_id);
   const operation = String(value.operation || "").trim(), session = String(value.session || "").trim();
   if (!user || user.length > 200 || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || !codeVerifyRef(ref) || !taskId ||
-      !/^workbench\.[a-z0-9_.-]{1,120}$/.test(operation) || !session || session.length > 300) return null;
+      !/^(?:workbench|channel)\.[a-z0-9_.-]{1,120}$/.test(operation) || !session || session.length > 300) return null;
   const policy = value.policy;
   if (!policy || typeof policy !== "object" || Array.isArray(policy) || policy.ok !== true ||
       !policy.scope || typeof policy.scope !== "object" || policy.scope.taskKey !== taskId ||
@@ -2338,7 +2338,9 @@ function codeExecutionContextNormalize(value) {
   if (requestId.length > 200) return null;
   const at = value.at == null ? new Date().toISOString() : String(value.at);
   if (!Number.isFinite(Date.parse(at))) return null;
-  return { version: 1, user, repo, ref, task_id: taskId, operation, session, policy: { ok: true, scope: { ...policy.scope } }, request_id: requestId, at };
+  const traceId = value.trace_id == null ? requestId : String(value.trace_id);
+  if (traceId.length > 200) return null;
+  return { version: 1, user, repo, ref, task_id: taskId, operation, session, policy: { ok: true, scope: { ...policy.scope } }, request_id: requestId, trace_id: traceId, at };
 }
 function agToolCallNormalize(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -2404,7 +2406,7 @@ function workbenchPolicyScopeResolve(input = {}) {
   if (input.repo != null && input.expectedRepo != null && String(input.repo).trim().toLowerCase() !== String(input.expectedRepo).trim().toLowerCase()) return { ok: false, reason: "policy_repo_mismatch" };
   if (input.ref != null && input.expectedRef != null && String(input.ref) !== String(input.expectedRef)) return { ok: false, reason: "policy_ref_mismatch" };
   if (mode === "admin_readonly" && (channel !== "admin_plan" || access === "write")) return { ok: false, reason: "admin_policy_read_only" };
-  if (mode === "user_task" && !["web_chat", "feishu", "workbench_code"].includes(channel)) return { ok: false, reason: "unsupported_policy_channel" };
+  if (mode === "user_task" && !["web_chat", "feishu", "slack", "workbench_code"].includes(channel)) return { ok: false, reason: "unsupported_policy_channel" };
   return { ok: true, scope: { version: 1, mode, channel, principal, session, taskKey, access, repo: input.repo == null ? "" : String(input.repo), ref: input.ref == null ? "" : String(input.ref) } };
 }
 const WORKBENCH_POLICY_OPERATIONS = Object.freeze({
@@ -2507,7 +2509,7 @@ function codeWorkbenchPolicyEvaluate(input = {}) {
   });
 }
 function codeWorkbenchExecutionContext(user, repo, ref, taskId, operation, policy, requestId = "") {
-  return { version: 1, user: String(user || ""), repo: String(repo || ""), ref: String(ref || ""), task_id: codeTaskId(taskId), operation: String(operation || ""), session: "code:" + String(repo || "").toLowerCase() + ":" + String(ref || ""), policy, request_id: String(requestId || ""), at: new Date().toISOString() };
+  return { version: 1, user: String(user || ""), repo: String(repo || ""), ref: String(ref || ""), task_id: codeTaskId(taskId), operation: String(operation || ""), session: "code:" + String(repo || "").toLowerCase() + ":" + String(ref || ""), policy, request_id: String(requestId || ""), trace_id: String(requestId || ""), at: new Date().toISOString() };
 }
 function codeTaskMatches(storedTaskId, suppliedTaskId) {
   const rawStored = String(storedTaskId || "").trim();
@@ -11741,10 +11743,226 @@ async function feishuEvent(request, env, ctx) {
     await fsLogPut(env, { at_ms: t0, t: new Date(t0).toISOString(), chat_id: String(em.chat_id || ""), msg_id: String(em.message_id || ""), msg_type: String(em.message_type || "event"), via: String(hd.get("x-feishu-relay") || "worker"), raw: "（token 对不上，没处理）" + (type ? " 类型=" + type : ""), text: "", action: "拒收：token 不对", reply: "收到 " + token.length + " 位 / 配置 " + vt.length + " 位", ms: Date.now() - t0 });
     return json({ code: 1, msg: "token 不对，或 Worker 没配置 FEISHU_VERIFY_TOKEN" }, 403);
   }
-  if (type === "im.message.receive_v1" && body.event) ctx.waitUntil(fsHandleMessage(request, env, ctx, body.event).catch((e) => console.error("[feishu] 处理失败", e && e.message || e)));
+  if (type === "im.message.receive_v1" && body.event) {
+    const message = body.event.message || {}, sender = body.event.sender && body.event.sender.sender_id || {};
+    const eventId = String(body.header && body.header.event_id || message.message_id || crypto.randomUUID());
+    const taskId = codeTaskId(body.event.task_id) || codeNewTaskId();
+    const requestId = "feishu-" + eventId;
+    const execution = codeChannelExecutionContext("feishu", "feishu:" + String(sender.open_id || sender.user_id || "anonymous").slice(0, 160), taskId, requestId, "feishu:" + String(message.chat_id || "unknown"));
+    if (!execution) return json({ code: 1, msg: "execution context rejected" }, 503);
+    if (env.KV && !(await codeChannelExecutionRecord(env, execution, { type: "event_received", event_id: eventId, chat_id: String(message.chat_id || "") }, { status: "accepted", stage: "event_received" }))) return json({ code: 1, msg: "execution audit unavailable" }, 503);
+    const task = (async () => {
+      try {
+        await fsHandleMessage(request, { ...env, __OPENMANUS_EXECUTION_TASK_ID: taskId }, ctx, body.event);
+        await codeChannelExecutionRecord(env, execution, { type: "handler_completed", event_id: eventId }, { status: "completed", stage: "handler_completed" });
+      } catch (error) {
+        await codeChannelExecutionRecord(env, execution, { type: "handler_failed", error: String(error && error.message || error).slice(0, 200) }, { status: "failed", stage: "handler_failed" }).catch(() => null);
+        console.error("[feishu] 处理失败", error && error.message || error);
+      }
+    })();
+    ctx.waitUntil(task);
+  }
   console.log("[feishu] 事件 " + (type || "?") + " 已回 200，用时 " + (Date.now() - t0) + "ms，" + from);
   return json({ code: 0 });      // 先回 200，真正的处理放后台；不是“@机器人 / 提醒我 / 测试飞书”的消息在 fsHandleMessage 里直接跳过
 }
+
+// 跨入口 execution envelope：非仓库 Workbench 入口也必须保留 task/trace/policy/audit 关联。
+function codeChannelExecutionContext(channel, principal, taskId, requestId, session) {
+  const user = String(principal || '').trim(), id = codeTaskId(taskId), req = String(requestId || '').trim();
+  const repo = 'channel/' + String(channel || '').trim().toLowerCase(), ref = 'events';
+  const policy = workbenchPolicyScopeResolve({ mode: 'user_task', channel: String(channel || ''), principal: user, session: String(session || ''), taskKey: id, access: 'write', repo, ref, requireTask: true, expectedPrincipal: user, expectedSession: String(session || ''), expectedTaskKey: id, expectedRepo: repo, expectedRef: ref });
+  if (!policy.ok) return null;
+  return { version: 1, user, repo, ref, task_id: id, operation: 'channel.' + String(channel || '').toLowerCase() + '.event', session: String(session || ''), policy, request_id: req, trace_id: req, at: new Date().toISOString() };
+}
+async function codeChannelExecutionRecord(env, context, event, fields = {}) {
+  const normalized = codeExecutionContextNormalize(context);
+  if (!normalized || !env.KV || typeof env.KV.get !== 'function' || typeof env.KV.put !== 'function') return null;
+  const key = 'execution:channel:' + normalized.repo.split('/')[1] + ':' + normalized.task_id;
+  let old = null;
+  try { old = await env.KV.get(key, 'json'); } catch { return null; }
+  if (!old || typeof old !== 'object' || Array.isArray(old)) old = {};
+  const events = Array.isArray(old.events) ? [...old.events] : [];
+  if (event && typeof event === 'object') events.push({ type: String(event.type || 'updated'), at: new Date().toISOString(), ...event });
+  const next = { ...old, ...fields, task_id: normalized.task_id, execution_context: normalized, request_id: normalized.request_id, trace_id: normalized.trace_id || normalized.request_id, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), events: events.slice(-100) };
+  try { await env.KV.put(key, JSON.stringify(next), { expirationTtl: 31536000 }); return next; } catch { return null; }
+}
+
+// ================= Slack 渠道集成（Webhook 验签、@Gemini 事件监听、中文回复） =================
+const SLACK_SEEN = new Map();
+function slackSeen(eventId) {
+  if (!eventId) return false;
+  const now = Date.now();
+  for (const [k, v] of SLACK_SEEN) if (now - v > 300000) SLACK_SEEN.delete(k);
+  if (SLACK_SEEN.has(eventId)) return true;
+  SLACK_SEEN.set(eventId, now);
+  return false;
+}
+
+async function slackVerifySignature(secret, timestamp, rawBody, signature) {
+  if (!secret || !timestamp || !signature) return false;
+  const now = Math.floor(Date.now() / 1000);
+  const ts = Number(timestamp);
+  if (!Number.isFinite(ts) || Math.abs(now - ts) > 300) return false;
+  const enc = new TextEncoder();
+  try {
+    const key = await crypto.subtle.importKey(
+      "raw",
+      enc.encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"]
+    );
+    const sigBuf = await crypto.subtle.sign("HMAC", key, enc.encode("v0:" + timestamp + ":" + rawBody));
+    const hex = "v0=" + Array.from(new Uint8Array(sigBuf), (b) => b.toString(16).padStart(2, "0")).join("");
+    return sameStr(hex, signature);
+  } catch {
+    return false;
+  }
+}
+
+async function slackPostMessage(env, channel, text, threadTs) {
+  const token = String(env.SLACK_BOT_TOKEN || "").trim();
+  if (!token) {
+    console.error("[slack] 缺少 SLACK_BOT_TOKEN");
+    return { ok: false, error: "missing_slack_bot_token" };
+  }
+  const payload = {
+    channel: String(channel || ""),
+    text: String(text || "")
+  };
+  if (threadTs) payload.thread_ts = String(threadTs);
+  const fetchImpl = typeof env.fetch === "function" ? env.fetch : globalThis.fetch;
+  const res = await fetchImpl("https://slack.com/api/chat.postMessage", {
+    method: "POST",
+    headers: {
+      "Authorization": "Bearer " + token,
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    body: JSON.stringify(payload)
+  });
+  return await res.json().catch(() => ({ ok: false }));
+}
+
+async function slackCallGemini(env, prompt) {
+  const keys = getKeys(env.GEMINI_API_KEY || env.GEMINI_KEYS);
+  if (!keys.length) return { ok: false, error: "未在 Worker 环境变量中配置 GEMINI_API_KEY" };
+  const systemPrompt = "你是在 Slack 运行的 AI 助手 Gemini。无论用户使用什么语言提问，你都必须并且始终使用清晰、准确、自然的中文进行回答。";
+  const msgs = [
+    { role: "system", content: systemPrompt },
+    { role: "user", content: prompt }
+  ];
+  // 1. 尝试工程内置 tryGemini
+  for (const key of keys) {
+    try {
+      const ans = await tryGemini(msgs, key);
+      if (ans && typeof ans === "string" && ans.trim()) return { ok: true, reply: ans.trim() };
+    } catch {}
+  }
+  // 2. 备用直接请求 Gemini 端点
+  const fetchImpl = typeof env.fetch === "function" ? env.fetch : globalThis.fetch;
+  for (const key of keys) {
+    for (const model of ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]) {
+      try {
+        const res = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+          method: "POST",
+          headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [
+              { role: "user", parts: [{ text: systemPrompt + "\n\n用户问题：" + prompt }] }
+            ],
+            generationConfig: { maxOutputTokens: 8192 }
+          })
+        });
+        if (!res.ok) continue;
+        const data = await res.json().catch(() => ({}));
+        const text = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
+        if (text) return { ok: true, reply: text };
+      } catch {}
+    }
+  }
+  return { ok: false, error: "Gemini 模型暂无法连接或未返回内容" };
+}
+
+async function slackHandleEvent(env, ev, execution) {
+  const raw = String(ev && ev.text || "").trim();
+  let prompt = raw.replace(/<@[A-Z0-9]+(?:\|[^>]+)?>/gi, "").trim();
+  prompt = prompt.replace(/^@?gemini[:,\s]*/i, "").trim();
+  if (!prompt) prompt = "你好！请问有什么我可以帮你的？";
+  let res;
+  try { res = await slackCallGemini(env, prompt); }
+  catch (error) {
+    await codeChannelExecutionRecord(env, execution, { type: "model_failed", error: String(error && error.message || error).slice(0, 200) }, { status: "failed", stage: "model_failed" });
+    throw error;
+  }
+  const reply = res.ok ? res.reply : ("❌ 回复失败：" + (res.error || "调用 Gemini 异常"));
+  const threadTs = ev.thread_ts || ev.ts;
+  const posted = await slackPostMessage(env, ev.channel, reply, threadTs);
+  await codeChannelExecutionRecord(env, execution, { type: posted && posted.ok ? "reply_sent" : "reply_failed", channel: String(ev.channel || ""), event_id: String(ev.event_id || "") }, { status: posted && posted.ok ? "completed" : "failed", stage: posted && posted.ok ? "reply_sent" : "reply_failed" });
+  return posted;
+}
+
+async function slackEvent(request, env, ctx) {
+  if (request.method === "GET") {
+    return json({
+      ok: true,
+      endpoint: "/api/slack/events",
+      status: "ready",
+      signing_secret_configured: !!String(env.SLACK_SIGNING_SECRET || "").trim(),
+      bot_token_configured: !!String(env.SLACK_BOT_TOKEN || "").trim(),
+      gemini_configured: !!(String(env.GEMINI_API_KEY || "").trim() || String(env.GEMINI_KEYS || "").trim())
+    });
+  }
+  if (request.method !== "POST") return json({ ok: false, msg: "只接受 POST" }, 405);
+  const hd = request.headers;
+  const timestamp = String(hd.get("x-slack-request-timestamp") || "");
+  const signature = String(hd.get("x-slack-signature") || "");
+  const raw = await request.text();
+  const secret = String(env.SLACK_SIGNING_SECRET || "").trim();
+  if (!secret) {
+    console.warn("[slack] 未配置 SLACK_SIGNING_SECRET");
+    return json({ ok: false, error: "SLACK_SIGNING_SECRET 未配置" }, 500);
+  }
+  const valid = await slackVerifySignature(secret, timestamp, raw, signature);
+  if (!valid) {
+    console.warn("[slack] 签名校验失败或请求已过期");
+    return json({ ok: false, error: "invalid_signature" }, 401);
+  }
+  let body = {};
+  try { body = JSON.parse(raw); } catch { body = {}; }
+  if (body.type === "url_verification" && body.challenge != null) {
+    return json({ challenge: body.challenge });
+  }
+  if (body.type === "event_callback") {
+    const ev = body.event || {};
+    const eventId = String(body.event_id || ev.client_msg_id || ev.ts || "");
+    if (eventId && slackSeen(eventId)) {
+      return json({ ok: true, duplicate: true });
+    }
+    if (ev.subtype === "bot_message" || ev.bot_id) {
+      return json({ ok: true, ignored: "bot_message" });
+    }
+    const isMention = ev.type === "app_mention" || (ev.type === "message" && !ev.subtype && (ev.channel_type === "im" || /<@[A-Z0-9]+>|@?gemini/i.test(ev.text || "")));
+    if (!isMention) {
+      return json({ ok: true, ignored: "unhandled_event" });
+    }
+    const requestId = "slack-" + (eventId || (crypto.randomUUID ? crypto.randomUUID() : rand(12)));
+    const taskId = codeNewTaskId();
+    const principal = "slack:" + String(ev.user || ev.bot_id || "anonymous").slice(0, 160);
+    const execution = codeChannelExecutionContext("slack", principal, taskId, requestId, "slack:" + String(ev.channel || "unknown"));
+    if (!execution) return json({ ok: false, error: "execution_context_rejected" }, 503);
+    if (env.KV && !(await codeChannelExecutionRecord(env, execution, { type: "event_received", event_id: eventId, channel: String(ev.channel || "") }, { status: "accepted", stage: "event_received" }))) {
+      return json({ ok: false, error: "execution_audit_unavailable" }, 503);
+    }
+    const task = slackHandleEvent(env, ev, execution).catch(async (err) => {
+      await codeChannelExecutionRecord(env, execution, { type: "event_failed", error: String(err && err.message || err).slice(0, 200) }, { status: "failed", stage: "event_failed" }).catch(() => null);
+      console.error("[slack] 处理异常:", err && err.message || err);
+    });
+    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(task);
+    return json({ ok: true, task_id: taskId, request_id: requestId, trace_id: requestId });
+  }
+  return json({ ok: true, ignored: "unhandled_payload" });
+}
+
 
 // ---- v91：输出时把露出来的含 % 的长链接藏起来（百分号编码的，如 hk01 那种）：裸链接 → [域名](链接)，链接还在只是不露；已经是 [来源名](链接) 的、不带 % 的短链接都不动 ----
 const _U = "[A-Za-z0-9\\-._~:/?#@!$&*+,;=%]";
@@ -12059,7 +12277,8 @@ async function handle(request, env, ctx) {
     if (path === "/api/feishu/bind/start" && request.method === "POST") return await feishuBindStart(request, env, url);
     if (path === "/api/feishu/bind" && request.method === "GET") return await feishuBindStatus(request, env, url);
     if (path === "/api/feishu/bind" && request.method === "DELETE") return await feishuBindRemove(request, env, url);
-    if (path === "/api/feishu/event" && (request.method === "POST" || request.method === "GET")) return await feishuEvent(request, env, ctx);   // v95：飞书事件订阅回调（自己校验 token，不走登录）
+    if (path === "/api/feishu/event" && (request.method === "POST" || request.method === "GET")) return await feishuEvent(request, env, ctx);
+    if ((path === "/api/slack/events" || path === "/slack/events") && (request.method === "POST" || request.method === "GET")) return await slackEvent(request, env, ctx);   // Slack 事件回调：独立验签，不走登录
     if (path === "/api/feishu/relaylog" && request.method === "POST") return await feishuRelayLog(request, env);      // v96：relay 把“转给 Worker 成没成”回写到这里
     if ((path === "/api/feishu/logs" || path === "/feishu/logs" || path === "/feishu/logs/") && request.method === "GET") return await feishuLogs(request, env, url);      // v96：调试页 /feishu/logs（最近 5 条收到的消息）
     if (path === "/api/feishu/agent-plan" && request.method === "GET") return await feishuAgentPlan(request, env, ctx, url);      // 读类工具真执行、写类工具只记录；看模型的完整决策链
@@ -13116,17 +13335,28 @@ async function handle(request, env, ctx) {
       if (!user && (selectedRepo || codeRequested)) return json({ ok: false, msg: "代码模式或项目操作请先登录" }, 401);
       const anonScope = "anon:" + ((typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2));
       const who = user ? String(user) : anonScope, chat = user ? String(b.chat || b.chat_id || ("web:" + who)) : anonScope;
+      const taskId = codeTaskId(b.task_id) || codeNewTaskId();
+      const requestId = String(b.request_id || request.headers.get("X-Request-ID") || "web-" + taskId).slice(0, 160);
+      const traceId = String(b.trace_id || request.headers.get("X-Trace-ID") || requestId).slice(0, 160);
+      const execution = codeChannelExecutionContext("web_chat", who, taskId, requestId, chat);
+      if (!execution) return json({ ok: false, msg: "execution context rejected" }, 503);
+      execution.trace_id = traceId;
+      if (env.KV && !(await codeChannelExecutionRecord(env, execution, { type: "request_received", path: path }, { status: "accepted", stage: "request_received" }))) return json({ ok: false, msg: "execution audit unavailable" }, 503);
       // Never accept caller-supplied who/open_id as an authorization identity.
       const binding = user ? await fsIdentityCall(env, "lookup-user", { user_id: user }) : null;
       const boundOpenId = binding && binding.ok && binding.bound && /^ou_[A-Za-z0-9_-]{6,128}$/.test(String(binding.open_id || "")) ? String(binding.open_id) : "";
       const pkey = fsPendKey(chat, who), tkey = fsTurnKey(chat, who), taskKey = fsTaskKey(chat, who), resourceKey = fsResourceKey(chat, who);
       let userLink = null, userLinkUrl = "";
       for (const candidate of (text.match(/https?:\/\/[^\s)）\]>"']+/g) || [])) { const parsed = feishuParse(candidate); if (parsed) { userLink = parsed; userLinkUrl = candidate; break; } }
-      const cx = { request, env, ctx, chat, tag: "", msg: {}, openId: boundOpenId, feishuIdentityBound: !!boundOpenId, memoryUser: user || "", repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", source: "web", task_id: codeTaskId(b.task_id), operation: "chat", request_id: String(b.request_id || request.headers.get("X-Request-ID") || "").slice(0, 160), trace_id: String(b.trace_id || "").slice(0, 160), ref: String(b.ref || "").slice(0, 160), toolPolicy: { version: 1, mode: "user_task", channel: "web_chat", principal: String(user || ""), session: chat, taskKey }, link: userLink, linkUrl: userLinkUrl, resourceKey, resourceRefs: user ? await fsResourceGet(env, resourceKey) : [], userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: user ? await fsTurnGet(env, tkey) : null, pend: user ? await fsPendGet(env, pkey) : null, task: user ? await fsTaskGet(env, taskKey) : null, taskKey, wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
+      const cx = { request, env, ctx, chat, task_id: taskId, tag: "", msg: {}, openId: boundOpenId, feishuIdentityBound: !!boundOpenId, memoryUser: user || "", repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", source: "web", operation: "chat", request_id: requestId, trace_id: traceId, ref: String(b.ref || "").slice(0, 160), toolPolicy: { version: 1, mode: "user_task", channel: "web_chat", principal: String(user || ""), session: chat, taskKey }, link: userLink, linkUrl: userLinkUrl, resourceKey, resourceRefs: user ? await fsResourceGet(env, resourceKey) : [], userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: user ? await fsTurnGet(env, tkey) : null, pend: user ? await fsPendGet(env, pkey) : null, task: user ? await fsTaskGet(env, taskKey) : null, taskKey, wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
       const history = Array.isArray(b.history) ? b.history : [];
-      let r; try { r = await runWorkChat({ env, request, ctx, text, cx, history }); } catch (e) { return json({ ok: false, msg: "聊天核心出错：" + String(e && e.message || e).slice(0, 200) }, 500); }
+      let r; try { r = await runWorkChat({ env, request, ctx, text, cx, history }); } catch (e) {
+        await codeChannelExecutionRecord(env, execution, { type: "handler_failed", error: String(e && e.message || e).slice(0, 200) }, { status: "failed", stage: "handler_failed" }).catch(() => null);
+        return json({ ok: false, msg: "聊天核心出错：" + String(e && e.message || e).slice(0, 200) }, 500);
+      }
+      await codeChannelExecutionRecord(env, execution, { type: "response_ready", tool_count: Array.isArray(r.steps) ? r.steps.length : 0 }, { status: "completed", stage: "response_ready" });
       if (user && r.awaiting && r.reply) await fsTurnSet(env, tkey, { user: text, reply: String(r.reply).slice(0, 400), at: Date.now() });
-      const payload = { ok: true, build: FS_BUILD, reply: r.reply || "", awaiting: !!r.awaiting, confirm: r.confirmQ || "", execution: r.execution || null, tools: (r.steps || []).map((x) => x.tool), steps: (r.steps || []).map((x) => ({ tool: x.tool, ok: !!x.ok, held: !!x.held, text: String(x.text || "").slice(0, 1200) })) };
+      const payload = { ok: true, build: FS_BUILD, task_id: taskId, request_id: requestId, trace_id: traceId, policy: execution.policy.scope, reply: r.reply || "", awaiting: !!r.awaiting, confirm: r.confirmQ || "", execution: r.execution || null, tools: (r.steps || []).map((x) => x.tool), steps: (r.steps || []).map((x) => ({ tool: x.tool, ok: !!x.ok, held: !!x.held, text: String(x.text || "").slice(0, 1200) })) };
       if (String(env.APP_ENV || "") === "preview") {
         const failure = String(r.modelFail || "");
         const failureClass = !failure ? "" : /(?:429|限流|rate.?limit)/i.test(failure) ? "rate_limited" : /(?:超时|timeout|超过 .*秒)/i.test(failure) ? "timeout" : /(?:没配置密钥|401|403|unauthorized|forbidden|api.?key)/i.test(failure) ? "credential_or_access" : /(?:合法 JSON|JSON)/i.test(failure) ? "invalid_model_output" : "provider_failure";
