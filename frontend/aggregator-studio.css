@@ -75,7 +75,7 @@
  #wb-studio-tabs button[aria-pressed="true"]{border-color:var(--om-btn-primary-border,#18181b);background:var(--om-btn-primary-bg,#18181b);color:var(--om-btn-primary-ink,#fff)}
  #wb-main{display:block!important;position:relative;flex:1 1 0!important;min-height:0}
  #wb-chat,#wb-left,#wb-right{display:none!important;position:absolute;inset:0;width:100%!important;height:100%!important;min-height:0!important;max-height:none!important;border:0!important}
- #wb-main[data-panel="chat"] #wb-chat,#wb-main[data-panel="code"] #wb-left,#wb-main[data-panel="preview"] #wb-right{display:flex!important}
+ #wb-main[data-panel="chat"] #wb-chat,#wb-main[data-panel="code"] #wb-left,#wb-main[data-panel="code"] #wb-right,#wb-main[data-panel="preview"] #wb-right{display:flex!important}
  #wb-left{flex-direction:row!important}
  #wb-files{flex:0 0 128px!important;width:128px!important;display:flex!important}
  #wb-editor{flex:1 1 0!important;width:auto!important;min-width:0!important}
@@ -89,4 +89,3 @@
  #wb-chat .wb-studio-panel-head span{display:none}
  #wb-bar #wb-file{display:none}
 }
-

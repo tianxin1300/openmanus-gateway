@@ -23,6 +23,13 @@ test('Build Studio composes the existing Agent chat, project editor and live pre
   assert.match(css, /@media\s*\(max-width:\s*900px\)/);
 });
 
+test('mobile code mode keeps the editor and result pane mounted together', () => {
+  assert.match(css, /#wb-main\[data-panel="code"\] #wb-left,/);
+  assert.match(css, /#wb-main\[data-panel="code"\] #wb-right,#wb-main\[data-panel="preview"\] #wb-right\{display:flex!important\}/,
+    'mobile code mode must not hide the result pane while the editor is selected');
+  assert.match(css, /#wb-chat,#wb-left,#wb-right\{display:none!important/);
+});
+
 test('Build Studio reuses the authenticated chat and existing Workbench Worker contracts', () => {
   for (const route of ['/api/code/projects', '/api/code/file', '/api/code/tree', '/api/code/branch/save-file', '/api/code/branch/preview']) {
     assert.ok(html.includes(route), 'frontend must continue using ' + route);
