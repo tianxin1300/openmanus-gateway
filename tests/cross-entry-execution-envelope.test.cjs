@@ -1,0 +1,40 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const worker = fs.readFileSync(path.join(__dirname, '..', 'worker.js'), 'utf8');
+const issueAgent = fs.readFileSync(path.join(__dirname, '..', '.github', 'scripts', 'issue-agent.mjs'), 'utf8');
+
+test('S5-OPENAI-ENVELOPE-01: OpenAI-compatible entry exposes correlation headers and lifecycle audit', () => {
+  const start = worker.indexOf('if (path === "/v1/chat/completions" && request.method === "POST")');
+  const end = worker.indexOf('// 不存在的 /api/ 接口要明确报错', start);
+  assert.ok(start >= 0 && end > start);
+  const route = worker.slice(start, end);
+  assert.match(route, /codeChannelExecutionContext\("openai_api"/);
+  assert.match(route, /codeChannelExecutionRecord\(env, apiExecution, \{ type: "request_received"/);
+  assert.match(route, /X-OpenManus-Task-Id/);
+  assert.match(route, /X-OpenManus-Request-Id/);
+  assert.match(route, /X-OpenManus-Trace-Id/);
+  assert.match(route, /type: apiOutcome === "completed" \? "response_ready" : "handler_failed"/);
+});
+
+test('S5-SCHEDULE-ENVELOPE-01: scheduled execution records start and terminal lifecycle events', () => {
+  const start = worker.indexOf('async scheduled(event, env, ctx)');
+  const end = worker.indexOf('// ================= v90：Dify', start);
+  assert.ok(start >= 0 && end > start);
+  const scheduled = worker.slice(start, end);
+  assert.match(scheduled, /codeChannelExecutionContext\("schedule"/);
+  assert.match(scheduled, /type: "execution_started"/);
+  assert.match(scheduled, /type: scheduledFailed \? "execution_failed" : "execution_completed"/);
+});
+
+test('S5-ISSUE-AGENT-ENVELOPE-01: Issue Agent forwards and logs backend correlation IDs', () => {
+  assert.match(issueAgent, /"X-OpenManus-Task-Id": taskId/);
+  assert.match(issueAgent, /"X-Request-Id": requestId/);
+  assert.match(issueAgent, /task_id: taskId/);
+  assert.match(issueAgent, /request_id: requestId/);
+  assert.match(issueAgent, /log\("backend_execution"/);
+  assert.match(issueAgent, /X-OpenManus-Trace-Id/);
+});

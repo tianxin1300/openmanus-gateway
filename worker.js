@@ -2406,7 +2406,7 @@ function workbenchPolicyScopeResolve(input = {}) {
   if (input.repo != null && input.expectedRepo != null && String(input.repo).trim().toLowerCase() !== String(input.expectedRepo).trim().toLowerCase()) return { ok: false, reason: "policy_repo_mismatch" };
   if (input.ref != null && input.expectedRef != null && String(input.ref) !== String(input.expectedRef)) return { ok: false, reason: "policy_ref_mismatch" };
   if (mode === "admin_readonly" && (channel !== "admin_plan" || access === "write")) return { ok: false, reason: "admin_policy_read_only" };
-  if (mode === "user_task" && !["web_chat", "feishu", "slack", "workbench_code"].includes(channel)) return { ok: false, reason: "unsupported_policy_channel" };
+  if (mode === "user_task" && !["web_chat", "feishu", "slack", "openai_api", "agent_tool", "dify", "schedule", "issue_agent", "workbench_code"].includes(channel)) return { ok: false, reason: "unsupported_policy_channel" };
   return { ok: true, scope: { version: 1, mode, channel, principal, session, taskKey, access, repo: input.repo == null ? "" : String(input.repo), ref: input.ref == null ? "" : String(input.ref) } };
 }
 const WORKBENCH_POLICY_OPERATIONS = Object.freeze({
@@ -8690,12 +8690,17 @@ const WORKER_DEFAULT = {
   },
   async scheduled(event, env, ctx) {
     const e2 = { ...env, KV: safeKV(env.KV) };
-    const cronMin = new Date(event && event.scheduledTime || Date.now()).getUTCMinutes(), fiveMin = cronMin % 5 === 0;
-    if (fiveMin) console.log("[cron] start", JSON.stringify({ scheduled: true, has_kv: !!env.KV, has_hot_key: !!String(env.TANG_HOT_KEY || env.TGMENG_KEY || "").trim(), at: new Date().toISOString() }));
+    const scheduledAt = event && event.scheduledTime || Date.now();
+    const scheduledTaskId = codeNewTaskId(), scheduledRequestId = "schedule-" + String(scheduledAt);
+    const scheduledExecution = codeChannelExecutionContext("schedule", "system:schedule", scheduledTaskId, scheduledRequestId, "schedule:" + scheduledAt);
+    const cronMin = new Date(scheduledAt).getUTCMinutes(), fiveMin = cronMin % 5 === 0;
+    if (fiveMin) console.log("[cron] start", JSON.stringify({ scheduled: true, task_id: scheduledTaskId, request_id: scheduledRequestId, has_kv: !!env.KV, has_hot_key: !!String(env.TANG_HOT_KEY || env.TGMENG_KEY || "").trim(), at: new Date().toISOString() }));
     ctx.waitUntil((async () => {
+      let scheduledFailed = false;
+      if (scheduledExecution) await codeChannelExecutionRecord(e2, scheduledExecution, { type: "execution_started", scheduled_time: scheduledAt }, { status: "accepted", stage: "execution_started" });
       try { const r = await agCronReminders(e2); if (r.sent || r.msg) console.log("[cron] reminders", JSON.stringify({ sent: r.sent || 0, pending: r.pending || 0, msg: r.msg || "" })); }
-      catch (e) { console.error("[cron] reminders failed", e && e.message || e); }
-      try { const swept = await codePendingSweep(e2); if (swept.count) console.log("[cron] pending-sweep", JSON.stringify(swept)); } catch (e) { console.error("[cron] pending-sweep failed", e && e.message || e); }   // v108：过期待处理改动兜底清理
+      catch (e) { scheduledFailed = true; console.error("[cron] reminders failed", e && e.message || e); }
+      try { const swept = await codePendingSweep(e2); if (swept.count) console.log("[cron] pending-sweep", JSON.stringify(swept)); } catch (e) { scheduledFailed = true; console.error("[cron] pending-sweep failed", e && e.message || e); }   // v108：过期待处理改动兜底清理
       try {      // v99k：早报——北京时间（UTC+8）08 点这一小时内每分钟都会尝试，morning:<北京日期> 防重复；没日程 / 没待办也发；成败都写日志
         const bj = agParts(event && event.scheduledTime || Date.now());
         if (bj.h === 8) {
@@ -8705,12 +8710,16 @@ const WORKER_DEFAULT = {
           else console.log("[cron] morning fail", JSON.stringify({ ok: false, reason: r.msg || "未知" }));
         }
       }
-      catch (e) { console.error("[cron] morning fail", String(e && e.message || e).slice(0, 160)); }
-      if (!fiveMin) return;                                           // v90：Cron 改成每分钟一次后，热榜 / 定时任务 / 糖果指数仍然只在整 5 分钟跑，额度不变
+      catch (e) { scheduledFailed = true; console.error("[cron] morning fail", String(e && e.message || e).slice(0, 160)); }
+      if (!fiveMin) {
+        if (scheduledExecution) await codeChannelExecutionRecord(e2, scheduledExecution, { type: scheduledFailed ? "execution_failed" : "execution_completed" }, { status: scheduledFailed ? "failed" : "completed", stage: scheduledFailed ? "execution_failed" : "execution_completed" });
+        return;
+      }                                           // v90：Cron 改成每分钟一次后，热榜 / 定时任务 / 糖果指数仍然只在整 5 分钟跑，额度不变
       try { const r = await refreshHotList(e2); console.log("[cron] hot done", JSON.stringify({ ok: r.ok, skipped: !!r.skipped, error: r.error || "" })); }
-      catch (e) { console.error("[cron] hot uncaught", e && e.stack || e); }
-      try { const n = await runDueTasks(e2); console.log("[cron] tasks done", n); } catch (e) { console.error("[cron] tasks failed", e && e.stack || e); }
-      try { const r = await refreshCandy(e2); console.log("[cron] candy done", JSON.stringify({ ok: r.ok, skipped: !!r.skipped })); } catch (e) { console.error("[cron] candy failed", e && e.stack || e); }
+      catch (e) { scheduledFailed = true; console.error("[cron] hot uncaught", e && e.stack || e); }
+      try { const n = await runDueTasks(e2); console.log("[cron] tasks done", n); } catch (e) { scheduledFailed = true; console.error("[cron] tasks failed", e && e.stack || e); }
+      try { const r = await refreshCandy(e2); console.log("[cron] candy done", JSON.stringify({ ok: r.ok, skipped: !!r.skipped })); } catch (e) { scheduledFailed = true; console.error("[cron] candy failed", e && e.stack || e); }
+      if (scheduledExecution) await codeChannelExecutionRecord(e2, scheduledExecution, { type: scheduledFailed ? "execution_failed" : "execution_completed" }, { status: scheduledFailed ? "failed" : "completed", stage: scheduledFailed ? "execution_failed" : "execution_completed" });
       console.log("[cron] finish", new Date().toISOString());
     })());
   }   // v89：Cron 先真实刷新热榜并记录每一步，再执行其他任务
@@ -13719,6 +13728,13 @@ async function handle(request, env, ctx) {
       const raw = await request.text();
       if (raw.length > 400000) return json({ error: "请求太大", choices: [{ message: { role: "assistant", content: "❌ 请求太大" } }] }, 413);
       let b = {}; try { b = JSON.parse(raw); } catch {}
+      const apiTaskId = codeTaskId(b.task_id) || codeNewTaskId();
+      const apiRequestId = String(request.headers.get("x-request-id") || b.request_id || ("openai-" + apiTaskId)).slice(0, 160);
+      const apiPrincipal = (await userFromReq(request, env, url, String(b.token || "")).catch(() => "")) || "anonymous";
+      const apiExecution = codeChannelExecutionContext("openai_api", apiPrincipal, apiTaskId, apiRequestId, "openai:" + apiRequestId);
+      if (!apiExecution) return json({ error: "execution_context_rejected" }, 503);
+      if (env.KV && !(await codeChannelExecutionRecord(env, apiExecution, { type: "request_received", path }, { status: "accepted", stage: "request_received" }))) return json({ error: "execution_audit_unavailable" }, 503);
+      let apiOutcome = "completed";
       const msgs = (Array.isArray(b.messages) ? b.messages : [{ role: "user", content: String(b.prompt || "") }])
         .map((m) => m && m.role === "tool" ? { role: "user", content: "【工具返回】" + (typeof m.content === "string" ? m.content : textOf(m.content)) } : m)   // v91：只有“工具都失败、退回纯文本”时才用到；正常 Function Calling 走下面的 b.messages 原样转发
         .filter((m) => m && ["system", "user", "assistant"].includes(m.role)).slice(-40);
@@ -13958,14 +13974,22 @@ async function handle(request, env, ctx) {
           if (wantStream) await write("data: [DONE]\n\n");
           else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
         } catch (e) {
+          apiOutcome = "failed";
           if (wantStream) await write(sse("❌ " + e.message));
           else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: "❌ " + e.message } }] }));
-        } finally { clearInterval(ping); await writer.close().catch(() => {}); }
+        } finally {
+          clearInterval(ping); await writer.close().catch(() => {});
+          if (env.KV) await codeChannelExecutionRecord(env, apiExecution, { type: apiOutcome === "completed" ? "response_ready" : "handler_failed" }, { status: apiOutcome, stage: apiOutcome === "completed" ? "response_ready" : "handler_failed" }).catch(() => null);
+        }
       })());
 
-      return new Response(readable, { headers: wantStream
+      const responseHeaders = wantStream
         ? { ...CORS, "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform" }
-        : { ...JH, "Cache-Control": "no-cache, no-transform" } });
+        : { ...JH, "Cache-Control": "no-cache, no-transform" };
+      responseHeaders["X-OpenManus-Task-Id"] = apiTaskId;
+      responseHeaders["X-OpenManus-Request-Id"] = apiRequestId;
+      responseHeaders["X-OpenManus-Trace-Id"] = apiExecution.trace_id;
+      return new Response(readable, { headers: responseHeaders });
     }
 
     // 不存在的 /api/ 接口要明确报错，不能假装成功
