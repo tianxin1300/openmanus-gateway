@@ -28,8 +28,12 @@ test('mobile code mode keeps the editor and result pane mounted together', () =>
   assert.match(css, /#wb-main\[data-panel="code"\] #wb-right,#wb-main\[data-panel="preview"\] #wb-right\{display:flex!important\}/,
     'mobile code mode must not hide the result pane while the editor is selected');
   assert.match(css, /#wb-chat,#wb-left,#wb-right\{display:none!important/);
-  assert.match(html, /#wb-right\{display:flex!important;position:absolute!important;top:auto!important;left:0!important;right:0!important;bottom:0!important/,
-    'mobile result pane must be anchored to the bottom instead of retaining inset top:0');
+  assert.match(html, /#wb-main\{position:relative!important;display:grid!important;grid-template-rows:minmax\(0,1fr\) minmax\(120px,25%\)!important/,
+    'mobile workbench must use non-overlapping editor and result rows');
+  assert.match(html, /#wb-chat,#wb-left,#wb-right\{position:static!important;inset:auto!important/,
+    'mobile panes must not retain absolute inset positioning that lets the preview intercept editor clicks');
+  assert.doesNotMatch(html, /#wb-right\{display:flex!important;position:absolute!important;top:auto!important;left:0!important;right:0!important;bottom:0!important/,
+    'mobile result pane must not be implemented as an overlay');
 });
 
 test('Build Studio reuses the authenticated chat and existing Workbench Worker contracts', () => {
