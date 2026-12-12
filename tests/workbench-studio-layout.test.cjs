@@ -28,6 +28,8 @@ test('mobile code mode keeps the editor and result pane mounted together', () =>
   assert.match(css, /#wb-main\[data-panel="code"\] #wb-right,#wb-main\[data-panel="preview"\] #wb-right\{display:flex!important\}/,
     'mobile code mode must not hide the result pane while the editor is selected');
   assert.match(css, /#wb-chat,#wb-left,#wb-right\{display:none!important/);
+  assert.match(html, /#wb-right\{display:flex!important;position:absolute!important;top:auto!important;left:0!important;right:0!important;bottom:0!important/,
+    'mobile result pane must be anchored to the bottom instead of retaining inset top:0');
 });
 
 test('Build Studio reuses the authenticated chat and existing Workbench Worker contracts', () => {
