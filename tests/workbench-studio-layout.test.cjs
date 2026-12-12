@@ -34,6 +34,8 @@ test('mobile code mode keeps the editor and result pane mounted together', () =>
     'mobile panes must not retain absolute inset positioning that lets the preview intercept editor clicks');
   assert.doesNotMatch(html, /#wb-right\{display:flex!important;position:absolute!important;top:auto!important;left:0!important;right:0!important;bottom:0!important/,
     'mobile result pane must not be implemented as an overlay');
+  assert.match(html, /@media\(max-width:1100px\) and \(max-height:420px\)[\s\S]*#wb-term\{flex:0 0 90px!important;min-height:90px!important;max-height:90px!important\}/,
+    'short mobile viewports must shrink the run-log pane instead of overflowing the visual viewport');
 });
 
 test('Build Studio reuses the authenticated chat and existing Workbench Worker contracts', () => {
