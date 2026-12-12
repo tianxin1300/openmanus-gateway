@@ -67,4 +67,6 @@
 - S3 修复：宿主缓存改为 `host-v1`，固定容器新增 `container-v1` Node tooling cache；L4 使用容器契约并复用镜像内置浏览器，不现场安装浏览器；前置失败时 artifact scan 跳过并写入有界诊断摘要。
 - S3 workflow 静态核查：固定 digest、四个浏览器项目、缓存路径和诊断门禁均已保留；上述三次 exact-SHA Actions 已提供环境恢复与 L4 失败证据。
 - 本轮新增提交：`74ca1e00` 修复移动工具栏关闭按钮和输出区移动布局；`cf234454` 为移动输出区显式分配 grid 行；`920af824` 将移动输出区固定在运行日志上方。三次 exact-SHA L4 均仍为同一 7 项失败，说明该 UI 根因尚未闭环。
+- 最新 exact-SHA `8a0b45a68fc8a62c576afc9c006f864d693e58e4` 的 L4 `48792280405` 保留了同一组 7 项 Chromium iPhone 14 失败；失败截图和 trace 显示页面已进入 `#wb-main[data-panel="code"]`，但 `frontend/aggregator-studio.css` 的移动通用规则先将 `#wb-chat,#wb-left,#wb-right` 设为 `display:none!important`，后续选择器只恢复 `#wb-left`，导致整个 `#wb-right` 结果 pane（预览、结果、状态提示和 AI 应用按钮）不可见。该证据说明七项失败共享移动 Workbench pane 可见性根因，不是七个独立的后端生命周期故障；其中 fixture UI 用例也不等同于真实 S4 外部交付验收。
+- 修复提交 `f30959a373407c7463849cc2a47c394103d69226`：在 `@media(max-width:900px)` 中为 `#wb-main[data-panel="code"] #wb-right` 增加与 `#wb-left` 同级的 `display:flex!important` 覆盖；同步在 `tests/workbench-studio-layout.test.cjs` 增加静态回归契约。定向静态测试 8/8 通过，`npm run lint`、`npm run build`、`git diff --check` 通过；尚未以该 SHA 部署新 Pages Preview，Chromium/WebKit 新 L4 尚未执行。
 - 生产部署、生产变量、生产 KV：未触碰。
