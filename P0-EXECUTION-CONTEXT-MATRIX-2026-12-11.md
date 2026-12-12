@@ -2,7 +2,7 @@
 
 日期：2026-12-11
 分支：`fix/p0-agent-execution-chain`
-代码验证 SHA：`016c36ee5c888aeeb0873b050d5e7bc222d83cf5`；本矩阵随后仅追加验收记录提交。
+代码验证 SHA：`8321d942af58e39796c861295cae4daf87daf1c3`；本矩阵随后仅追加验收记录提交。
 
 ## 本轮已实现
 
@@ -10,7 +10,7 @@
 |---|---|---|---|
 | S1 Feishu 安全 | Feishu OAuth、refresh、toolcheck、用户 token 存储 | 加密 token、fail-closed、保存失败传播、诊断提示 | 已实现，已提交，已定向和全量验证；MCP Connector 真实发现/认证/调用仍未完成独立核验 |
 | S2 统一执行上下文与审计 | `codeTaskRecord`、`codeWorkbenchExecutionContext`、Workbench policy | user、repo、ref、task_id、operation、session、policy decision、request_id、失败恢复记录 | Workbench 关键链路已实现、已提交、已验证；跨入口统一 envelope 尚未完成 |
-| S3 固定环境与 L4 验收 | `.github/workflows/test-project.yml`、Pages readiness、安装缓存 | 固定 digest、Chromium/WebKit 四项目、Pages Preview、外部 HTTP、资源清理 | 缓存契约和 Canary 次级失败已修复；最新 SHA 环境准备成功，L4 Chromium 仍有 7 项移动 Workbench UI 失败，三个 WebKit 项目因 Chromium 前序失败未执行 |
+| S3 固定环境与 L4 验收 | `.github/workflows/test-project.yml`、Pages readiness、安装缓存 | 固定 digest、Chromium/WebKit 四项目、Pages Preview、外部 HTTP、资源清理 | 缓存契约和 Canary 次级失败已修复；`8321d942` 的 Pages readiness、Chromium iPhone 14 和三个 WebKit 项目均真实通过 |
 | S4 save | `/api/code/branch/save-file` | checkpoint、真实文件 SHA、操作者审计、任务事件 | 已实现，已提交，已验证 |
 | S4 verify | `/api/code/verify`、`codeVerifyStart` | verify 前授权意图、request_id、Runner lock、run record | 已实现，已提交，已定向验证；真实 Actions verify 尚未完成 |
 | S4 preview | `/api/code/branch/preview` | Pages request_id、pending 状态、任务上下文和事件 | 已实现，已提交，已验证；真实 Pages Preview 尚未完成 |
@@ -46,7 +46,7 @@
 | Cron/Schedule | `/api/tasks/schedules`、scheduled handler、`agentContextBuild(channel=schedule)` | schedule 入口和运行状态存在 | 与 Workbench task/Manifest/交付证据尚未统一 |
 | Agent Registry/MCP | `/api/agents/registry`、MCP provider 调用、GitHub REST 等价实现 | provider/协议能力声明存在 | MCP connector 的外部 schema 与调用证据需在 connector 侧继续核验 |
 
-本矩阵是代码盘点和当前实现状态记录，不替代真实外部验收。Worker Preview、S4 外部交付闭环、S5 剩余入口统一和四浏览器全通过仍未验证。
+本矩阵是代码盘点和当前实现状态记录，不替代真实外部验收。`8321d942` 已完成四浏览器 L4 验证；Worker Preview、S4 外部交付闭环和 S5 剩余入口统一仍未全部验收。
 
 ## 验证记录
 
@@ -71,4 +71,7 @@
 - 修复提交 `f30959a373407c7463849cc2a47c394103d69226`：在 `@media(max-width:900px)` 中为 `#wb-main[data-panel="code"] #wb-right` 增加与 `#wb-left` 同级的 `display:flex!important` 覆盖；同步在 `tests/workbench-studio-layout.test.cjs` 增加静态回归契约。定向静态测试 8/8 通过，`npm run lint`、`npm run build`、`git diff --check` 通过；尚未以该 SHA 部署新 Pages Preview，Chromium/WebKit 新 L4 尚未执行。
 - exact-SHA `3172904901cb75af5950a26972f72269e06a6b89` 的环境准备 `48918833712` 成功，L1/L2 `150452977569` 与 L3 `150453202056` 成功；L4 `150453202004` 对应 workflow `48918947854` 失败，Chromium iPhone 14 为 `20 passed / 13 failed`，WebKit iPhone 14、iPhone 13 Pro、iPad 9 因 Chromium 前序失败而 skipped。新日志显示 `#wb-preview` iframe 拦截编辑器操作按钮 pointer events；根因为移动规则中的 `#wb-chat,#wb-left,#wb-right{...position:absolute;inset:0}` 与后续 `#wb-right` 的 bottom/height 规则同时生效，未清除 `top:0`，使右侧 pane 从顶部覆盖编辑器。该结果确认第一轮显示修复消除了原先“右 pane hidden”表现，但暴露了同一定位规则的第二层 cascade 缺陷。
 - 修复提交 `0eb3b043aee312e76595e061cd8b3810bd15b28f`：在 `frontend/index.html` 的实际移动定位覆盖中增加 `top:auto!important`，并在 `tests/workbench-studio-layout.test.cjs` 锁定底部锚定契约；静态回归 8/8、`npm run lint`、`npm run build`、`git diff --check` 均通过。该 SHA 尚未部署新 Pages Preview，新的 Chromium/WebKit L4 尚未执行。
+- 最终移动布局修复链提交 `61a59e65` 至 `8321d942`：将移动 Workbench 改为不重叠的 Grid 两行布局，明确 Chat/Code/Preview 面板显示范围，并为 390×360 短视口分配工具栏、状态链、标签、编辑区和 90px 日志区空间；同步保留布局静态契约和真实 viewport 回归证据。
+- exact-SHA `8321d942af58e39796c861295cae4daf87daf1c3` 的 Actions run `48944266590`：L1/L2 job `150536265009` success，L3 job `150536469320` success，L4 job `150536469309` success。Pages Preview readiness、Secret Canary、Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9th generation 均为 success，四项目均实际执行而非 skipped；L4 artifact `workbench-playwright-48944266590-1`，digest `sha256:1f719f48c8ca2a3b8f40c4e1322b8b53081cca33313d5a72b542a7c6466beeef`。
+- `8321d942` 当前已推送到 `origin/fix/p0-agent-execution-chain`，未合并 main、未部署生产。远端 `main` 为 `1093ad5363363bce12a01ecc07522bfb2f6a9f2b`；整改分支相对 main 为 ahead 33、behind 3，main 独有提交为 `2e26834d`（Slack 入口）、`76a519f5`（prepared tooling artifact 部署链）和 `1093ad53`（正式 Worker 名称）。这些提交与整改分支在 `worker.js`、安装 workflow、缓存测试和 `wrangler.toml` 存在重叠，需单独整合分析，不能直接以当前 L4 证据替代整合后验证。
 - 生产部署、生产变量、生产 KV：未触碰。
