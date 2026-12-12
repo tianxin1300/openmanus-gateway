@@ -503,6 +503,7 @@ test("mobile workbench shows Pages and Worker logs without a fake terminal and k
   });
   await expect.poll(fitsViewport).toMatchObject({ all: true });
   await page.setViewportSize({ width: 390, height: 360 });
+  console.log("FITS_SHORT", JSON.stringify(await fitsViewport()));
   await expect.poll(fitsViewport).toMatchObject({ all: true });
   await page.setViewportSize({ width: 390, height: 640 });
   await expect.poll(fitsViewport).toMatchObject({ all: true });
