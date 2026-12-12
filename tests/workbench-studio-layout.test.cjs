@@ -36,6 +36,10 @@ test('mobile code mode keeps the editor and result pane mounted together', () =>
     'mobile result pane must not be implemented as an overlay');
   assert.match(html, /@media\(max-width:1100px\) and \(max-height:420px\)[\s\S]*#wb-term\{flex:0 0 90px!important;min-height:90px!important;max-height:90px!important\}/,
     'short mobile viewports must shrink the run-log pane instead of overflowing the visual viewport');
+  assert.match(html, /#wb\{display:grid!important;grid-template-rows:48px minmax\(0,1fr\) 90px!important/,
+    'short mobile viewports must allocate the toolbar, editor/result area, and logs within one fixed visual-viewport budget');
+  assert.match(html, /#wb-bar\{height:48px!important;min-height:48px!important;max-height:48px!important/,
+    'short mobile toolbar must have a bounded row so it cannot consume the editor or logs row');
 });
 
 test('Build Studio reuses the authenticated chat and existing Workbench Worker contracts', () => {

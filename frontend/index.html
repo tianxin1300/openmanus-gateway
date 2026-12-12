@@ -6402,6 +6402,8 @@ const bestPlace = (list, q) => {
 /* Very short mobile viewports must keep the editor and run-log panes inside
    the visual viewport. The normal 160px log minimum is too large at 390x360. */
 @media(max-width:1100px) and (max-height:420px){
+  #wb{display:grid!important;grid-template-rows:48px minmax(0,1fr) 90px!important;height:var(--wb-visual-height,100dvh)!important;min-height:0!important}
+  #wb-bar{height:48px!important;min-height:48px!important;max-height:48px!important;overflow-x:auto!important;overflow-y:hidden!important}
   #wb-main{grid-template-rows:minmax(80px,1fr) minmax(80px,25%)!important}
   #wb-term{flex:0 0 90px!important;min-height:90px!important;max-height:90px!important}
 }
