@@ -480,7 +480,7 @@ test("mobile workbench shows Pages and Worker logs without a fake terminal and k
     const height = Math.max(240, viewport ? viewport.height : window.innerHeight);
     const top = Math.max(0, viewport ? viewport.offsetTop : 0);
     const toolbar = document.querySelector("#wb-bar").getBoundingClientRect();
-    return {
+    const result = {
       all: Math.abs(wbRect.top - top) <= 2
         && Math.abs(wbRect.height - height) <= 2
         && toolbar.height <= 58
@@ -498,6 +498,8 @@ test("mobile workbench shows Pages and Worker logs without a fake terminal and k
       logsBottom: logsRect.bottom,
       workbenchBottom: wbRect.bottom
     };
+    console.log("FITS_VIEWPORT", JSON.stringify(result));
+    return result;
   });
   await expect.poll(fitsViewport).toMatchObject({ all: true });
   await page.setViewportSize({ width: 390, height: 360 });
