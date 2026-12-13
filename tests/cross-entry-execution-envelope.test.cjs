@@ -12,6 +12,8 @@ test('S5-OPENAI-ENVELOPE-01: OpenAI-compatible entry exposes correlation headers
   const end = worker.indexOf('// 不存在的 /api/ 接口要明确报错', start);
   assert.ok(start >= 0 && end > start);
   const route = worker.slice(start, end);
+  assert.match(route, /codeChannelExecutionParentTaskResolve\(env, "openai_api", apiPrincipal, b\.parent_task_id, apiTaskId\)/);
+  assert.match(route, /apiParent\.parent_task_id \? \{ parent_task_id: apiParent\.parent_task_id \} : \{\}/);
   assert.match(route, /codeChannelExecutionContext\("openai_api"/);
   assert.match(route, /codeChannelExecutionRecord\(env, apiExecution, \{ type: "request_received"/);
   assert.match(route, /type: "intent_declared", intent: "chat_completion"/);
@@ -21,6 +23,11 @@ test('S5-OPENAI-ENVELOPE-01: OpenAI-compatible entry exposes correlation headers
   assert.match(route, /X-OpenManus-Trace-Id/);
   assert.match(route, /const terminalType = apiOutcome === "completed" \? "response_ready" : "handler_failed"/);
   assert.match(route, /type: terminalType/);
+  const resolverStart = worker.indexOf('async function codeChannelExecutionParentTaskResolve(');
+  const resolverEnd = worker.indexOf('const CODE_CHANNEL_RECORD_LOCKS', resolverStart);
+  const resolver = worker.slice(resolverStart, resolverEnd);
+  assert.match(resolver, /record\.audit_status !== 'complete'/);
+  assert.match(resolver, /parent\.repo !== expectedRepo \|\| parent\.user !== user \|\| parent\.ueap\.actor !== user/);
 });
 
 test('S2-AUDIT-FAIL-CLOSED-01: OpenAI terminal audit failure is observable and cannot remain completed', () => {

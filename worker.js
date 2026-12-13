@@ -11878,6 +11878,23 @@ function codeChannelExecutionContext(channel, principal, taskId, requestId, sess
   return { version: 1, user, repo, ref, task_id: id, operation: 'channel.' + String(channel || '').toLowerCase() + '.event', session: String(session || ''), policy, request_id: req, trace_id: req,
     ueap: { actor: user, tenant: '', project: '', parent_task_id: '', agent_run_id: id, deadline: null, budget: null, cancel: false, timeout: false, recovery: '', approval_ref: '', evidence_refs: [], ...ueapOverrides }, at: new Date().toISOString() };
 }
+async function codeChannelExecutionParentTaskResolve(env, channel, principal, parentTaskId, childTaskId) {
+  if (parentTaskId == null || String(parentTaskId).trim() === '') return { ok: true, parent_task_id: '' };
+  const parentId = codeTaskId(parentTaskId), childId = codeTaskId(childTaskId);
+  if (!parentId || !childId || parentId === childId) return { ok: false, status: 400, error: 'parent_task_invalid' };
+  const user = String(principal || '').trim(), expectedRepo = 'channel/' + String(channel || '').trim().toLowerCase();
+  if (!user || user === 'anonymous') return { ok: false, status: 403, error: 'parent_task_forbidden' };
+  if (!env.KV || typeof env.KV.get !== 'function') return { ok: false, status: 503, error: 'parent_task_lookup_unavailable' };
+  let record;
+  try { record = await env.KV.get('execution:channel:' + expectedRepo.slice('channel/'.length) + ':' + parentId, 'json'); }
+  catch { return { ok: false, status: 503, error: 'parent_task_lookup_unavailable' }; }
+  const parent = record && codeExecutionContextNormalize(record.execution_context);
+  if (!record || record.audit_status !== 'complete' || !parent || parent.task_id !== parentId ||
+      parent.repo !== expectedRepo || parent.user !== user || parent.ueap.actor !== user) {
+    return { ok: false, status: 403, error: 'parent_task_forbidden' };
+  }
+  return { ok: true, parent_task_id: parentId };
+}
 const CODE_CHANNEL_RECORD_LOCKS = new Map();
 async function codeChannelExecutionRecord(env, context, event, fields = {}) {
   const normalized = codeExecutionContextNormalize(context);
@@ -14062,7 +14079,10 @@ async function handle(request, env, ctx) {
       const apiTaskId = codeTaskId(b.task_id) || codeNewTaskId();
       const apiRequestId = String(request.headers.get("x-request-id") || b.request_id || ("openai-" + apiTaskId)).slice(0, 160);
       const apiPrincipal = (await userFromReq(request, env, url, String(b.token || "")).catch(() => "")) || "anonymous";
-      const apiExecution = codeChannelExecutionContext("openai_api", apiPrincipal, apiTaskId, apiRequestId, "openai:" + apiRequestId);
+      const apiParent = await codeChannelExecutionParentTaskResolve(env, "openai_api", apiPrincipal, b.parent_task_id, apiTaskId);
+      if (!apiParent.ok) return json({ error: apiParent.error }, apiParent.status);
+      const apiExecution = codeChannelExecutionContext("openai_api", apiPrincipal, apiTaskId, apiRequestId, "openai:" + apiRequestId,
+        apiParent.parent_task_id ? { parent_task_id: apiParent.parent_task_id } : {});
       if (!apiExecution) return json({ error: "execution_context_rejected" }, 503);
       if (!(await codeChannelExecutionRecord(env, apiExecution, { type: "request_received", path }, { status: "accepted", stage: "request_received" }))) return json({ error: "execution_audit_unavailable" }, 503);
       let apiOutcome = "completed";
