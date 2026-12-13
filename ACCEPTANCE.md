@@ -2342,3 +2342,18 @@ This is local evidence for the integrated code tree. It does not close the separ
 - Remote branch `fix/p0-agent-execution-chain` was inspected at `21a192d8bdf73befb54193d22476b27a3b4e2c3f`; `main` remained `1093ad5363363bce12a01ecc07522bfb2f6a9f2b`.
 - That documentation commit unintentionally replaced the historical contents of `ACCEPTANCE.md` (2,338 lines at its parent) and `PROJECT-MEMORY.md` (619 lines at its parent) with short append notes. Both files have been restored from parent `07a43df3411f486d83eb1b3cb9eec4ac256739cd`; the existing P0 execution matrix update is retained.
 - This correction is documentation-only. It does not change the code-validation SHA, create new test or Actions evidence, or mark P0/S5 accepted. No `main` merge, production deployment, production variable, KV, or data operation was performed.
+
+
+## 2026-12-13 Evidence Ledger 窗口滚动恢复与完整性校验（工作树验证）
+
+- 审阅基线：`5029f2476f5bebec67d1652c9c6859489e6ae62c`，分支 `fix/p0-agent-execution-chain`；该基线不是本条代码修复的提交 SHA。
+- 可复现缺陷：首次 Ledger 行写入失败后，后续成功事件可能将主记录提前标记为 `complete`；且主记录仅保留最近 100 条事件，导致超过窗口后早期缺项不可恢复；完整记录的缺行也可能未被一致性检查发现。
+- 当前未提交修复：保留待恢复 Ledger 事件；后续写入前恢复不完整记录；完整性验证分页检查预期序号连续性及 user/repo/task/correlation/request/trace 绑定；查询检测到 complete 记录缺行时尝试恢复，失败则 fail-closed。KV 不提供跨写事务原子性，本实现不宣称原子事务。
+- 同步回归：新增超过 100 条后早期缺项恢复、1001 条分页完整性验证、complete 主记录缺行拒绝、真实 `Worker.fetch` 查询分页测试；更新 KV cursor 与真实 execution-context fixture。
+- 当前工作树验证（非提交 SHA 证据）：Ledger 两个定向测试文件 `16/16` 通过（0 skipped）；`npm run lint` 通过；`git diff --check` 通过。继承的本轮上次完整测试记录为 `npm test` `1122/1122`、0 failed、0 skipped，但该结果属于当时工作树；本次提交前全量测试仍待重跑。
+- 当前代码改动尚未提交/推送，故无最终 SHA Actions 证据。P0/S5 仍未完成；本项局部 Ledger 修复不代表跨入口审计、授权和恢复闭环完成。
+
+
+### 本轮全量测试结果更正
+
+上述提交前待重跑项已于当前工作树完成：`npm test` `1122/1122` 通过，0 failed、0 skipped（日志 `/tmp/p0-ledger-npm-test.log`）。该结果仍是提交前工作树证据，不可冒充最终提交 SHA 的 Actions 验证。

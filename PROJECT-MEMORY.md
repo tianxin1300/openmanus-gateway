@@ -622,3 +622,13 @@ Detailed lifecycle and acceptance criteria are maintained only in ARCHITECTURE-V
 ## 2026-12-13 — Restore historical acceptance and project-memory records
 
 Remote `fix/p0-agent-execution-chain` was at `21a192d8bdf73befb54193d22476b27a3b4e2c3f`; `main` was `1093ad5363363bce12a01ecc07522bfb2f6a9f2b`. The latest docs commit had unintentionally truncated `ACCEPTANCE.md` and this file. Their full contents were restored from parent `07a43df3411f486d83eb1b3cb9eec4ac256739cd`, then this correction was appended. The valid Evidence Ledger record in the P0 execution matrix remains. This is documentation repair only; it adds no test/Actions evidence and does not change P0/S5 acceptance status. No `main` merge or production operation occurred.
+
+
+## 2026-12-13 Evidence Ledger 窗口滚动缺项恢复补充
+
+在 `5029f2476f5bebec67d1652c9c6859489e6ae62c` 工作树上发现 Ledger 序号 1 写入失败后，序号 2 的成功事件可能错误地将主记录置为 complete；当主记录最近 100 条事件窗口滚动后，早期缺项可能失去恢复材料。当前未提交改动让主记录保留 pending 事件，后续追加时先恢复并检查 Ledger 序号连续性、上下文绑定和 KV cursor 多页结果；正式查询遇到 complete 主记录缺行时尝试恢复，无法恢复则拒绝返回完整证据。KV 多 key 写入不具备跨 isolate 原子保证，不得描述为事务原子性。
+
+本次当前工作树实测：`node --test tests/evidence-ledger-runtime.test.cjs tests/evidence-ledger-api-runtime.test.cjs` 16/16 通过，`npm run lint` 与 `git diff --check` 通过；此前同一修复迭代已有完整 `npm test` 1122/1122、0 failed/0 skipped 记录，但属于未提交工作树，需提交前重跑并在最终 SHA 触发 Actions。现有精确 SHA Actions `49107163161` 只绑定 `5029f247…`，不能验证本轮代码。P0/S5 仍未完成，当前没有提交、推送或集成状态更新。
+
+
+本轮提交前工作树全量 `npm test` 已重新执行并通过 `1122/1122`，0 failed、0 skipped，日志 `/tmp/p0-ledger-npm-test.log`。该结果不绑定最终提交 SHA；仍须依赖最终 SHA Actions 记录。

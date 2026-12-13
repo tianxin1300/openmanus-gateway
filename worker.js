@@ -11873,12 +11873,15 @@ async function codeChannelExecutionRecord(env, context, event, fields = {}) {
     nextEvent.correlation_id = correlationId;
     nextEvent.task_id = normalized.task_id;
     nextEvent.evidence_id = correlationId + ':' + String(sequence);
+    const pendingLedgerEvents = Array.isArray(old.pending_ledger_events) ? [...old.pending_ledger_events] : [];
+    if (!pendingLedgerEvents.some(item => item && item.evidence_id === nextEvent.evidence_id)) pendingLedgerEvents.push(nextEvent);
     if (idempotencyKey) { nextEvent.idempotency_key = idempotencyKey; idempotency[idempotencyKey] = nextEvent.evidence_id; }
     events.push(nextEvent);
     const next = { ...old, ...fields, task_id: normalized.task_id, execution_context: normalized,
       request_id: normalized.request_id, trace_id: normalized.trace_id || normalized.request_id,
       evidence_sequence: sequence, audit_idempotency: idempotency, audit_status: 'pending', audit_error: '',
-      created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), events: events.slice(-100) };
+      created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), events: events.slice(-100),
+      pending_ledger_events: pendingLedgerEvents };
     try {
       await env.KV.put(key, JSON.stringify(next), { expirationTtl: 31536000 });
     } catch (error) {
@@ -11896,7 +11899,11 @@ async function codeChannelExecutionRecord(env, context, event, fields = {}) {
       try { await env.KV.put(key, JSON.stringify(partial), { expirationTtl: 31536000 }); } catch {}
       return null;
     }
-    const complete = { ...next, audit_status: 'complete', audit_error: '', updated_at: new Date().toISOString() };
+    if ((Number(old.evidence_sequence) > 0 && old.audit_status !== 'complete') || pendingLedgerEvents.length > 1) {
+      const recovered = await codeChannelExecutionLedgerRecover(env, normalized);
+      return recovered && recovered.audit_status === 'complete' ? recovered : null;
+    }
+    const complete = { ...next, audit_status: 'complete', audit_error: '', updated_at: new Date().toISOString(), pending_ledger_events: [] };
     try { await env.KV.put(key, JSON.stringify(complete), { expirationTtl: 31536000 }); } catch { return null; }
     return complete;
   } finally {
@@ -11922,6 +11929,38 @@ async function codeChannelExecutionLedgerRead(env, context, limit = 100) {
     return entries.sort((a, b) => String(a.evidence_id || '').localeCompare(String(b.evidence_id || ''), undefined, { numeric: true })).slice(-bounded);
   } catch { return null; }
 }
+async function codeChannelExecutionLedgerIsComplete(env, context, expected) {
+  const normalized = codeExecutionContextNormalize(context), count = Math.max(0, Number(expected) || 0);
+  if (!normalized || !env.KV || typeof env.KV.get !== 'function' || typeof env.KV.list !== 'function') return false;
+  if (!count) return true;
+  const prefix = 'evidence:ledger:' + normalized.repo.split('/')[1] + ':' + normalized.task_id + ':';
+  try {
+    const sequences = new Set(), cursors = new Set(), correlationId = normalized.trace_id || normalized.request_id || normalized.task_id;
+    let cursor = '';
+    do {
+      const listed = await env.KV.list({ prefix, limit: 1000, ...(cursor ? { cursor } : {}) });
+      if (!listed || !Array.isArray(listed.keys) || typeof listed.list_complete !== 'boolean') return false;
+      const keys = listed.keys;
+      for (const item of keys) {
+        const name = String(item && item.name || ''), match = name.match(/:(\d+)$/), sequence = match ? Number(match[1]) : 0;
+        if (!sequence || sequence > count || name !== prefix + String(sequence) || sequences.has(sequence)) return false;
+        const value = await env.KV.get(name, 'json'), execution = value && value.execution_context;
+        if (!value || value.evidence_id !== correlationId + ':' + sequence || value.correlation_id !== correlationId ||
+            value.task_id !== normalized.task_id || value.request_id !== normalized.request_id || value.trace_id !== normalized.trace_id ||
+            !execution || execution.user !== normalized.user || String(execution.repo || '').toLowerCase() !== normalized.repo.toLowerCase()) return false;
+        sequences.add(sequence);
+      }
+      if (listed.list_complete) cursor = '';
+      else {
+        const nextCursor = String(listed.cursor || '');
+        if (!nextCursor || cursors.has(nextCursor)) return false;
+        cursors.add(nextCursor);
+        cursor = nextCursor;
+      }
+    } while (cursor);
+    return sequences.size === count;
+  } catch { return false; }
+}
 async function codeChannelExecutionLedgerRecover(env, context, limit = 1000) {
   const normalized = codeExecutionContextNormalize(context);
   if (!normalized || !env.KV || typeof env.KV.get !== 'function' || typeof env.KV.put !== 'function' || typeof env.KV.list !== 'function') return null;
@@ -11929,27 +11968,30 @@ async function codeChannelExecutionLedgerRecover(env, context, limit = 1000) {
   try {
     const primary = await env.KV.get(primaryKey, 'json');
     if (!primary || primary.execution_context && (primary.execution_context.user !== normalized.user || String(primary.execution_context.repo || '').toLowerCase() !== normalized.repo.toLowerCase())) return null;
-    const events = Array.isArray(primary.events) ? primary.events : [];
+    const events = [...(Array.isArray(primary.events) ? primary.events : []), ...(Array.isArray(primary.pending_ledger_events) ? primary.pending_ledger_events : [])];
+    const uniqueEvents = new Map();
+    for (const event of events) if (event && event.evidence_id) uniqueEvents.set(String(event.evidence_id), event);
     const max = Math.min(1000, Math.max(1, Number(limit) || 1000));
-    for (const event of events.slice(-max)) {
+    const pendingEvents = [];
+    for (const event of [...uniqueEvents.values()].slice(-max)) {
       const evidenceId = String(event && event.evidence_id || ''), match = evidenceId.match(/^(.*):(\d+)$/);
       if (!match || String(event.correlation_id || '') !== (normalized.trace_id || normalized.request_id || normalized.task_id)) continue;
       const ledgerKey = 'evidence:ledger:' + channel + ':' + normalized.task_id + ':' + match[2];
       const existing = await env.KV.get(ledgerKey, 'json');
       if (existing) continue;
-      await env.KV.put(ledgerKey, JSON.stringify({ version: 1, evidence_id: evidenceId, correlation_id: event.correlation_id,
-        task_id: normalized.task_id, request_id: normalized.request_id, trace_id: normalized.trace_id,
-        execution_context: normalized, event, fields: {} }), { expirationTtl: 31536000 });
+      try {
+        await env.KV.put(ledgerKey, JSON.stringify({ version: 1, evidence_id: evidenceId, correlation_id: event.correlation_id,
+          task_id: normalized.task_id, request_id: normalized.request_id, trace_id: normalized.trace_id,
+          execution_context: normalized, event, fields: {} }), { expirationTtl: 31536000 });
+      } catch { pendingEvents.push(event); }
     }
-    const listed = await env.KV.list({ prefix: 'evidence:ledger:' + channel + ':' + normalized.task_id + ':', limit: 1000 });
     const expected = Math.max(0, Number(primary.evidence_sequence) || 0);
-    const count = listed && Array.isArray(listed.keys) ? listed.keys.length : 0;
-    if (expected && count < expected) {
-      const partial = { ...primary, audit_status: 'partial', audit_error: 'evidence_ledger_incomplete', updated_at: new Date().toISOString() };
+    if (!await codeChannelExecutionLedgerIsComplete(env, normalized, expected)) {
+      const partial = { ...primary, pending_ledger_events: pendingEvents, audit_status: 'partial', audit_error: 'evidence_ledger_incomplete', updated_at: new Date().toISOString() };
       await env.KV.put(primaryKey, JSON.stringify(partial), { expirationTtl: 31536000 });
       return null;
     }
-    const complete = { ...primary, audit_status: 'complete', audit_error: '', updated_at: new Date().toISOString() };
+    const complete = { ...primary, pending_ledger_events: [], audit_status: 'complete', audit_error: '', updated_at: new Date().toISOString() };
     await env.KV.put(primaryKey, JSON.stringify(complete), { expirationTtl: 31536000 });
     return complete;
   } catch { return null; }
@@ -11967,6 +12009,12 @@ async function codeChannelExecutionEvidenceQuery(env, { user, repo, taskId, corr
     if (primary.audit_status === 'partial' || primary.audit_status === 'pending') {
       const recovered = await codeChannelExecutionLedgerRecover(env, primary.execution_context);
       if (!recovered || recovered.audit_status !== 'complete') return { ok: false, status: 503, reason: 'evidence_partial', audit_error: String(primary.audit_error || 'evidence_incomplete') };
+      primary = recovered;
+    }
+    const expected = Math.max(0, Number(primary.evidence_sequence) || 0);
+    if (primary.audit_status === 'complete' && expected && !await codeChannelExecutionLedgerIsComplete(env, primary.execution_context, expected)) {
+      const recovered = await codeChannelExecutionLedgerRecover(env, primary.execution_context);
+      if (!recovered || recovered.audit_status !== 'complete') return { ok: false, status: 503, reason: 'evidence_partial', audit_error: 'evidence_ledger_incomplete' };
       primary = recovered;
     }
     const listed = await env.KV.list({ prefix: 'evidence:ledger:' + channel + ':' + id + ':', limit: bounded, ...(cursor ? { cursor } : {}) });

@@ -12,7 +12,7 @@ const sandbox = { Date, console, Map, Promise, String, Number, Math, Array, Obje
   codeExecutionContextNormalize: value => value,
   codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '').trim()) ? String(value).trim() : '' };
 vm.runInNewContext(source.slice(start, end) + '\n' +
-  'globalThis.record = codeChannelExecutionRecord; globalThis.read = codeChannelExecutionLedgerRead; globalThis.recover = codeChannelExecutionLedgerRecover; globalThis.query = codeChannelExecutionEvidenceQuery;', sandbox);
+  'globalThis.record = codeChannelExecutionRecord; globalThis.read = codeChannelExecutionLedgerRead; globalThis.recover = codeChannelExecutionLedgerRecover; globalThis.query = codeChannelExecutionEvidenceQuery; globalThis.isComplete = codeChannelExecutionLedgerIsComplete;', sandbox);
 
 function context(user = 'alice', task = 'task-ledger-1', request = 'req-ledger-1') {
   return { version: 1, user, repo: 'channel/openai_api', ref: 'events', task_id: task,
@@ -25,7 +25,11 @@ function kv(fail = () => false) {
   return { rows,
     async get(key, type) { if (fail('get', key)) throw new Error('get failed'); const v = rows.get(key); return type === 'json' && typeof v === 'string' ? JSON.parse(v) : v ?? null; },
     async put(key, value) { if (fail('put', key, value)) throw new Error('put failed'); rows.set(key, value); },
-    async list({ prefix, limit }) { return { keys: [...rows.keys()].filter(k => k.startsWith(prefix)).slice(0, limit).map(name => ({ name })) }; }
+    async list({ prefix, limit, cursor }) {
+      const matching = [...rows.keys()].filter(k => k.startsWith(prefix)), offset = Number(cursor) || 0;
+      const keys = matching.slice(offset, offset + limit).map(name => ({ name })), next = offset + keys.length;
+      return { list_complete: next >= matching.length, cursor: String(next), keys };
+    }
   };
 }
 
@@ -131,4 +135,37 @@ test('S2-LEDGER-RUNTIME-09: formal query recovers when the ledger exists but fin
   assert.equal(result.ok, true);
   assert.equal(result.entries.length, 1);
   assert.equal(JSON.parse(env.KV.rows.get('execution:channel:openai_api:task-ledger-1')).audit_status, 'complete');
+});
+
+test('S2-LEDGER-RUNTIME-10: an early missing ledger row remains recoverable after the primary event window rolls over', async () => {
+  let failFirstLedgerRow = true;
+  const env = { KV: kv((op, key) => op === 'put' && failFirstLedgerRow && key === 'evidence:ledger:openai_api:task-ledger-1:1') }, cx = context();
+  assert.equal(await sandbox.record(env, cx, { type: 'step', event_id: 'rollover-1' }, {}), null);
+  for (let i = 2; i <= 105; i++) {
+    assert.equal(await sandbox.record(env, cx, { type: 'step', event_id: 'rollover-' + i }, {}), null);
+  }
+  const partial = JSON.parse(env.KV.rows.get('execution:channel:openai_api:task-ledger-1'));
+  assert.equal(partial.audit_status, 'partial');
+  assert.equal(partial.evidence_sequence, 105);
+  assert.equal(partial.events.length, 100);
+  assert.equal(partial.events.some(event => event.evidence_id === 'req-ledger-1:1'), false);
+  assert.ok(partial.pending_ledger_events.some(event => event.evidence_id === 'req-ledger-1:1'));
+  failFirstLedgerRow = false;
+  const result = await sandbox.query(env, { user: 'alice', repo: 'channel/openai_api', taskId: 'task-ledger-1', correlationId: 'req-ledger-1', requestId: 'req-ledger-1', limit: 100 });
+  assert.equal(result.ok, true);
+  assert.equal(env.KV.rows.has('evidence:ledger:openai_api:task-ledger-1:1'), true);
+  const complete = JSON.parse(env.KV.rows.get('execution:channel:openai_api:task-ledger-1'));
+  assert.equal(complete.audit_status, 'complete');
+  assert.deepEqual(complete.pending_ledger_events, []);
+});
+
+test('S2-LEDGER-RUNTIME-11: completeness verification follows KV cursor pages beyond 1000 ledger rows', async () => {
+  const env = { KV: kv() }, cx = context(), prefix = 'evidence:ledger:openai_api:' + cx.task_id + ':';
+  for (let i = 1; i <= 1001; i++) env.KV.rows.set(prefix + i, JSON.stringify({
+    evidence_id: 'req-ledger-1:' + i, correlation_id: 'req-ledger-1', task_id: cx.task_id,
+    request_id: cx.request_id, trace_id: cx.trace_id, execution_context: cx
+  }));
+  assert.equal(await sandbox.isComplete(env, cx, 1001), true);
+  env.KV.rows.delete(prefix + 1001);
+  assert.equal(await sandbox.isComplete(env, cx, 1001), false);
 });

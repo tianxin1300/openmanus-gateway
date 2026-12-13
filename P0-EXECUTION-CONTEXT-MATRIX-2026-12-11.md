@@ -94,3 +94,13 @@
 - 完整回归：`npm test` 1098/1098 通过，0 failed、0 skipped。
 - 语法/静态：`node --check worker.js`、`node --check .github/scripts/issue-agent.mjs`、`git diff --check` 通过；本轮未运行 `npm run build`，遵循当前仓库 Build 禁用规则。
 - 本轮尚未为新代码 SHA 重新触发 L3/L4；既有 `1df33bf7` 的 Run `49077677866` 证据仍只绑定旧代码 SHA，不能外推为 `09a741b8` 的新 L3/L4 通过。
+
+
+## 2026-12-13 Evidence Ledger 当前工作树增量（未提交）
+
+Ledger 两项真实运行时测试文件通过 `16/16`：新增滚动超过 100 条后早期缺项恢复、complete 主记录缺行 fail-closed、真实 `Worker.fetch` cursor 翻页，以及 1001 条事件的 KV cursor 完整性核验。`npm run lint` 和 `git diff --check` 通过；继承记录中的 `npm test` 1122/1122 仅绑定先前未提交工作树，本轮提交前需重跑。当前变更涉及 `worker.js` 与两项 Ledger runtime tests，尚无该代码最终 SHA 的 Actions 结果。
+
+状态：Ledger 该局部缺陷已在工作树实现并经定向验证；未提交、未推送、未集成 main、未部署、未验收。P0/S5 继续未完成；跨入口执行上下文、Tool Policy、终态审计与恢复、Workbench 历史承诺、全部历史 PR 与 main 独有成果的安全整合准备仍需按证据核销，不可由本轮 Ledger 测试替代。
+
+
+提交前工作树全量 `npm test` 已重跑：`1122/1122` 通过，0 failed、0 skipped（日志 `/tmp/p0-ledger-npm-test.log`）。此为本地工作树结果，最终 SHA 的 Actions 尚待验证。
