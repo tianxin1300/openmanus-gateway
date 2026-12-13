@@ -11964,7 +11964,7 @@ async function codeChannelExecutionEvidenceQuery(env, { user, repo, taskId, corr
   try {
     let primary = await env.KV.get(primaryKey, 'json');
     if (!primary || !primary.execution_context || primary.execution_context.user !== principal || String(primary.execution_context.repo || '').toLowerCase() !== scopeRepo) return { ok: false, status: 404, reason: 'evidence_not_found' };
-    if (primary.audit_status === 'partial') {
+    if (primary.audit_status === 'partial' || primary.audit_status === 'pending') {
       const recovered = await codeChannelExecutionLedgerRecover(env, primary.execution_context);
       if (!recovered || recovered.audit_status !== 'complete') return { ok: false, status: 503, reason: 'evidence_partial', audit_error: String(primary.audit_error || 'evidence_incomplete') };
       primary = recovered;

@@ -115,3 +115,20 @@ test('S2-LEDGER-RUNTIME-08: formal query recovers a recoverable partial record b
   assert.equal(result.entries.length, 1);
   assert.equal(JSON.parse(env.KV.rows.get('execution:channel:openai_api:task-ledger-1')).audit_status, 'complete');
 });
+
+test('S2-LEDGER-RUNTIME-09: formal query recovers when the ledger exists but final primary write failed', async () => {
+  let failFinalPrimary = true;
+  const env = { KV: kv((op, key, value) => {
+    if (!failFinalPrimary || op !== 'put' || !key.startsWith('execution:channel:')) return false;
+    try { return JSON.parse(value).audit_status === 'complete'; } catch { return false; }
+  }) }, cx = context();
+  assert.equal(await sandbox.record(env, cx, { type: 'terminal', event_id: 'pending-recover-1' }, { status: 'completed' }), null);
+  const pending = JSON.parse(env.KV.rows.get('execution:channel:openai_api:task-ledger-1'));
+  assert.equal(pending.audit_status, 'pending');
+  assert.ok(env.KV.rows.has('evidence:ledger:openai_api:task-ledger-1:1'));
+  failFinalPrimary = false;
+  const result = await sandbox.query(env, { user: 'alice', repo: 'channel/openai_api', taskId: 'task-ledger-1', correlationId: 'req-ledger-1', requestId: 'req-ledger-1' });
+  assert.equal(result.ok, true);
+  assert.equal(result.entries.length, 1);
+  assert.equal(JSON.parse(env.KV.rows.get('execution:channel:openai_api:task-ledger-1')).audit_status, 'complete');
+});
