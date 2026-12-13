@@ -14,6 +14,8 @@ test('S5-OPENAI-ENVELOPE-01: OpenAI-compatible entry exposes correlation headers
   const route = worker.slice(start, end);
   assert.match(route, /codeChannelExecutionContext\("openai_api"/);
   assert.match(route, /codeChannelExecutionRecord\(env, apiExecution, \{ type: "request_received"/);
+  assert.match(route, /type: "intent_declared", intent: "chat_completion"/);
+  assert.match(route, /type: "authorization_decided", decision: "allow"/);
   assert.match(route, /X-OpenManus-Task-Id/);
   assert.match(route, /X-OpenManus-Request-Id/);
   assert.match(route, /X-OpenManus-Trace-Id/);
@@ -37,6 +39,8 @@ test('S5-SCHEDULE-ENVELOPE-01: scheduled execution records start and terminal li
   const scheduled = worker.slice(start, end);
   assert.match(scheduled, /codeChannelExecutionContext\("schedule"/);
   assert.match(scheduled, /type: "execution_started"/);
+  assert.match(scheduled, /type: "intent_declared", intent: "run_scheduled_work"/);
+  assert.match(scheduled, /type: "authorization_decided", decision: "allow"/);
   assert.match(scheduled, /const terminalType = scheduledFailed \? "execution_failed" : "execution_completed"/);
   assert.match(scheduled, /await finishScheduled\(\)/);
 });
@@ -63,9 +67,13 @@ test('S5-SCHEDULE-TASK-UEAP-01: due tasks inherit the cron parent and persist ch
   assert.match(due, /codeChannelExecutionContext\("schedule_task"/);
   assert.match(due, /parent_task_id: parentExecution && parentExecution\.task_id/);
   assert.match(due, /type: "task_execution_started"/);
+  assert.match(due, /type: "intent_declared", intent: "run_scheduled_task"/);
+  assert.match(due, /type: "authorization_decided", decision: "allow"/);
   assert.match(due, /type: status === "ok" \? "task_execution_completed" : "task_execution_failed"/);
   assert.match(due, /定时任务执行审计不可用，已拒绝执行/);
   assert.match(worker, /runDueTasks\(e2, scheduledExecution\)/);
+  assert.match(worker, /async function codeChannelExecutionLedgerRead\(env, context, limit = 100\)/);
+  assert.match(worker, /evidence:ledger:/);
 });
 
 test('S2-CHANNEL-AUDIT-FAIL-CLOSED-01: channel handlers do not ignore terminal audit failure', () => {

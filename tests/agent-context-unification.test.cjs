@@ -184,6 +184,6 @@ test('UCK-CTX-008: scheduled task owner is passed through to the shared memory c
   assert.doesNotMatch(modelCalls[1][0].content, /MEMORY_CONTEXT_FOR:alice/);
   assert.equal(records.get('tasks:alice')[0].last_status, 'ok');
   assert.equal(records.get('tasks:bob')[0].last_status, 'ok');
-  assert.deepEqual(auditEvents.map((item) => item.event.type), ['task_execution_started', 'task_execution_completed', 'task_execution_started', 'task_execution_completed']);
+  assert.deepEqual(auditEvents.map((item) => item.event.type), ['task_execution_started', 'intent_declared', 'authorization_decided', 'task_execution_completed', 'task_execution_started', 'intent_declared', 'authorization_decided', 'task_execution_completed']);
   assert.ok(auditEvents.every((item) => item.execution.ueap.recovery === 'retry_next_schedule'));
 });

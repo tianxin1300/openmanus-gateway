@@ -7479,7 +7479,9 @@ async function runDueTasks(env, parentExecution = null) {
         parent_task_id: parentExecution && parentExecution.task_id || "", agent_run_id: parentExecution && parentExecution.ueap && parentExecution.ueap.agent_run_id || "", recovery: "retry_next_schedule"
       });
       const taskAudit = async (event, fields) => taskExecution && codeChannelExecutionRecord(env, taskExecution, event, fields);
-      if (!taskExecution || !(await taskAudit({ type: "task_execution_started", source_task_id: String(t.id || "") }, { status: "accepted", stage: "task_execution_started" }))) {
+      if (!taskExecution || !(await taskAudit({ type: "task_execution_started", source_task_id: String(t.id || "") }, { status: "accepted", stage: "task_execution_started" })) ||
+          !(await taskAudit({ type: "intent_declared", intent: "run_scheduled_task", source_task_id: String(t.id || "") }, { status: "accepted", stage: "intent_declared" })) ||
+          !(await taskAudit({ type: "authorization_decided", decision: "allow", source_task_id: String(t.id || "") }, { status: "accepted", stage: "authorization_decided" }))) {
         const skipped = (await env.KV.get(k.name, "json")) || [], current = skipped.find((x) => x.id === t.id);
         if (current) { current.last_run_at = Date.now(); current.last_status = "audit_failed"; current.last_result = "定时任务执行审计不可用，已拒绝执行"; await env.KV.put(k.name, JSON.stringify(skipped)); }
         throw new Error("scheduled task execution audit unavailable at start");
@@ -8745,6 +8747,8 @@ const WORKER_DEFAULT = {
         return;
       }
       if (!(await writeScheduledAudit({ type: "execution_started", scheduled_time: scheduledAt }, { status: "accepted", stage: "execution_started" }))) return;
+      if (!(await writeScheduledAudit({ type: "intent_declared", intent: "run_scheduled_work" }, { status: "accepted", stage: "intent_declared" }))) return;
+      if (!(await writeScheduledAudit({ type: "authorization_decided", decision: "allow" }, { status: "accepted", stage: "authorization_decided" }))) return;
       const finishScheduled = async () => {
         const terminalType = scheduledFailed ? "execution_failed" : "execution_completed";
         if (!(await writeScheduledAudit({ type: terminalType }, { status: scheduledFailed ? "failed" : "completed", stage: terminalType }))) {
@@ -11865,6 +11869,21 @@ async function codeChannelExecutionRecord(env, context, event, fields = {}) {
     return next;
   } catch { return null; }
 }
+async function codeChannelExecutionLedgerRead(env, context, limit = 100) {
+  const normalized = codeExecutionContextNormalize(context);
+  if (!normalized || !env.KV || typeof env.KV.list !== 'function' || typeof env.KV.get !== 'function') return null;
+  const bounded = Math.min(1000, Math.max(1, Number(limit) || 100));
+  const prefix = 'evidence:ledger:' + normalized.repo.split('/')[1] + ':' + normalized.task_id + ':';
+  try {
+    const listed = await env.KV.list({ prefix, limit: bounded });
+    const entries = [];
+    for (const item of (listed && Array.isArray(listed.keys) ? listed.keys : [])) {
+      const value = await env.KV.get(item.name, 'json');
+      if (value && typeof value === 'object' && value.task_id === normalized.task_id && value.correlation_id === (normalized.trace_id || normalized.request_id || normalized.task_id)) entries.push(value);
+    }
+    return entries.sort((a, b) => String(a.evidence_id || '').localeCompare(String(b.evidence_id || ''), undefined, { numeric: true })).slice(-bounded);
+  } catch { return null; }
+}
 
 // ================= Slack 渠道集成（Webhook 验签、@Gemini 事件监听、中文回复） =================
 const SLACK_SEEN = new Map();
@@ -13814,6 +13833,8 @@ async function handle(request, env, ctx) {
       const msgs = (Array.isArray(b.messages) ? b.messages : [{ role: "user", content: String(b.prompt || "") }])
         .map((m) => m && m.role === "tool" ? { role: "user", content: "【工具返回】" + (typeof m.content === "string" ? m.content : textOf(m.content)) } : m)   // v91：只有“工具都失败、退回纯文本”时才用到；正常 Function Calling 走下面的 b.messages 原样转发
         .filter((m) => m && ["system", "user", "assistant"].includes(m.role)).slice(-40);
+      if (env.KV && (!(await codeChannelExecutionRecord(env, apiExecution, { type: "intent_declared", intent: "chat_completion" }, { status: "accepted", stage: "intent_declared" })) ||
+          !(await codeChannelExecutionRecord(env, apiExecution, { type: "authorization_decided", decision: "allow" }, { status: "accepted", stage: "authorization_decided" })))) return json({ error: "execution_audit_unavailable" }, 503);
 
       // 前端带 stream:true 就返回 SSE 流；老前端不带，就返回一整段 JSON（等待期间只发空格保活）
       const wantStream = b.stream === true;
