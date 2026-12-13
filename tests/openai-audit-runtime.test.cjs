@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 async function call(env, body = {}) {
   const { default: worker } = await import('../worker.js');
   return worker.fetch(new Request('https://worker.test/v1/chat/completions', {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
+    method: 'POST', headers: { 'content-type': 'application/json', ...(body.stream ? { 'x-request-id': 'runtime-openai-stream' } : { 'x-request-id': 'runtime-openai-json' }) }, body: JSON.stringify(body)
   }), env, { waitUntil() {} });
 }
 
@@ -52,4 +52,28 @@ test('S2-OPENAI-RUNTIME-03: authorization audit write failure rejects before mod
     assert.equal(upstreamCalled, false);
     assert.match(await response.text(), /execution_audit_unavailable/);
   } finally { globalThis.fetch = original; }
+});
+
+test('S2-OPENAI-RUNTIME-04: non-streaming business JSON is withheld when terminal audit persistence fails', async () => {
+  const KV = auditKV(11);
+  const response = await call({ KV }, { task_id: 'runtime-terminal-json', messages: [{ role: 'user', content: 'test' }] });
+  const body = await response.text();
+  assert.equal(response.status, 200, 'stream wrapper returns before background completion');
+  assert.match(body, /execution_audit_unavailable/);
+  assert.doesNotMatch(body, /chat\.completion/);
+  const taskId = response.headers.get('x-openmanus-task-id');
+  const primary = JSON.parse(KV.rows.get('execution:channel:openai_api:' + taskId));
+  assert.equal(primary.audit_status, 'partial');
+});
+
+test('S2-OPENAI-RUNTIME-05: SSE never emits [DONE] before terminal audit persistence succeeds', async () => {
+  const KV = auditKV(11);
+  const response = await call({ KV }, { task_id: 'runtime-terminal-sse', stream: true, messages: [{ role: 'user', content: 'test' }] });
+  const body = await response.text();
+  assert.equal(response.headers.get('content-type').includes('text/event-stream'), true);
+  assert.doesNotMatch(body, /data: \[DONE\]/);
+  assert.match(body, /执行审计未能完成/);
+  const taskId = response.headers.get('x-openmanus-task-id');
+  const primary = JSON.parse(KV.rows.get('execution:channel:openai_api:' + taskId));
+  assert.equal(primary.audit_status, 'partial');
 });

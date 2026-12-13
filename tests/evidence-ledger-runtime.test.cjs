@@ -9,9 +9,10 @@ const start = source.indexOf('const CODE_CHANNEL_RECORD_LOCKS = new Map();');
 const end = source.indexOf('\n// ================= Slack 渠道集成', start);
 assert.ok(start >= 0 && end > start);
 const sandbox = { Date, console, Map, Promise, String, Number, Math, Array, Object, Set,
-  codeExecutionContextNormalize: value => value };
+  codeExecutionContextNormalize: value => value,
+  codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || '').trim()) ? String(value).trim() : '' };
 vm.runInNewContext(source.slice(start, end) + '\n' +
-  'globalThis.record = codeChannelExecutionRecord; globalThis.read = codeChannelExecutionLedgerRead;', sandbox);
+  'globalThis.record = codeChannelExecutionRecord; globalThis.read = codeChannelExecutionLedgerRead; globalThis.recover = codeChannelExecutionLedgerRecover; globalThis.query = codeChannelExecutionEvidenceQuery;', sandbox);
 
 function context(user = 'alice', task = 'task-ledger-1', request = 'req-ledger-1') {
   return { version: 1, user, repo: 'channel/openai_api', ref: 'events', task_id: task,
@@ -67,4 +68,39 @@ test('S2-LEDGER-RUNTIME-04: ledger read is scoped by task, correlation, reposito
   assert.equal(rows.length, 1);
   assert.equal(rows[0].execution_context.user, 'alice');
   assert.equal(rows[0].event.type, 'visible');
+});
+
+test('S2-LEDGER-RUNTIME-05: partial ledger can recover missing rows without declaring completeness early', async () => {
+  let failLedger = true;
+  const env = { KV: kv((op, key) => failLedger && op === 'put' && key.startsWith('evidence:ledger:')) }, cx = context();
+  assert.equal(await sandbox.record(env, cx, { type: 'terminal', event_id: 'recover-1' }, { status: 'completed' }), null);
+  const partial = JSON.parse(env.KV.rows.get('execution:channel:openai_api:task-ledger-1'));
+  assert.equal(partial.audit_status, 'partial');
+  failLedger = false;
+  assert.ok(await sandbox.recover(env, cx));
+  const complete = JSON.parse(env.KV.rows.get('execution:channel:openai_api:task-ledger-1'));
+  assert.equal(complete.audit_status, 'complete');
+  assert.ok(env.KV.rows.has('evidence:ledger:openai_api:task-ledger-1:1'));
+});
+
+test('S2-LEDGER-RUNTIME-06: formal evidence query enforces user, repo, task, correlation and request binding', async () => {
+  const env = { KV: kv() }, cx = context('alice', 'task-query001', 'req-query');
+  await sandbox.record(env, cx, { type: 'visible', event_id: 'query-1' }, {});
+  const ok = await sandbox.query(env, { user: 'alice', repo: 'channel/openai_api', taskId: 'task-query001', correlationId: 'req-query', requestId: 'req-query', limit: 10 });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.entries.length, 1);
+  const crossUser = await sandbox.query(env, { user: 'bob', repo: 'channel/openai_api', taskId: 'task-query001', correlationId: 'req-query', requestId: 'req-query' });
+  assert.equal(crossUser.status, 404);
+  const wrongCorrelation = await sandbox.query(env, { user: 'alice', repo: 'channel/openai_api', taskId: 'task-query001', correlationId: 'wrong', requestId: 'req-query' });
+  assert.equal(wrongCorrelation.entries.length, 0);
+  const missingBinding = await sandbox.query(env, { user: 'alice', repo: 'channel/openai_api', taskId: 'task-query001', correlationId: 'req-query' });
+  assert.equal(missingBinding.status, 400);
+});
+
+test('S2-LEDGER-RUNTIME-07: formal query refuses a partial primary record', async () => {
+  const env = { KV: kv((op, key) => op === 'put' && key.startsWith('evidence:ledger:')) }, cx = context();
+  assert.equal(await sandbox.record(env, cx, { type: 'terminal', event_id: 'partial-query' }, {}), null);
+  const result = await sandbox.query(env, { user: 'alice', repo: 'channel/openai_api', taskId: 'task-ledger-1', correlationId: 'req-ledger-1', requestId: 'req-ledger-1' });
+  assert.equal(result.reason, 'evidence_partial');
+  assert.equal(result.status, 503);
 });

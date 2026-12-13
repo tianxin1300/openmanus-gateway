@@ -11922,6 +11922,61 @@ async function codeChannelExecutionLedgerRead(env, context, limit = 100) {
     return entries.sort((a, b) => String(a.evidence_id || '').localeCompare(String(b.evidence_id || ''), undefined, { numeric: true })).slice(-bounded);
   } catch { return null; }
 }
+async function codeChannelExecutionLedgerRecover(env, context, limit = 1000) {
+  const normalized = codeExecutionContextNormalize(context);
+  if (!normalized || !env.KV || typeof env.KV.get !== 'function' || typeof env.KV.put !== 'function' || typeof env.KV.list !== 'function') return null;
+  const channel = normalized.repo.split('/')[1], primaryKey = 'execution:channel:' + channel + ':' + normalized.task_id;
+  try {
+    const primary = await env.KV.get(primaryKey, 'json');
+    if (!primary || primary.execution_context && primary.execution_context.user !== normalized.user) return null;
+    const events = Array.isArray(primary.events) ? primary.events : [];
+    const max = Math.min(1000, Math.max(1, Number(limit) || 1000));
+    for (const event of events.slice(-max)) {
+      const evidenceId = String(event && event.evidence_id || ''), match = evidenceId.match(/^(.*):(\d+)$/);
+      if (!match || String(event.correlation_id || '') !== (normalized.trace_id || normalized.request_id || normalized.task_id)) continue;
+      const ledgerKey = 'evidence:ledger:' + channel + ':' + normalized.task_id + ':' + match[2];
+      const existing = await env.KV.get(ledgerKey, 'json');
+      if (existing) continue;
+      await env.KV.put(ledgerKey, JSON.stringify({ version: 1, evidence_id: evidenceId, correlation_id: event.correlation_id,
+        task_id: normalized.task_id, request_id: normalized.request_id, trace_id: normalized.trace_id,
+        execution_context: normalized, event, fields: {} }), { expirationTtl: 31536000 });
+    }
+    const listed = await env.KV.list({ prefix: 'evidence:ledger:' + channel + ':' + normalized.task_id + ':', limit: 1000 });
+    const expected = Math.max(0, Number(primary.evidence_sequence) || 0);
+    const count = listed && Array.isArray(listed.keys) ? listed.keys.length : 0;
+    if (expected && count < expected) {
+      const partial = { ...primary, audit_status: 'partial', audit_error: 'evidence_ledger_incomplete', updated_at: new Date().toISOString() };
+      await env.KV.put(primaryKey, JSON.stringify(partial), { expirationTtl: 31536000 });
+      return null;
+    }
+    const complete = { ...primary, audit_status: 'complete', audit_error: '', updated_at: new Date().toISOString() };
+    await env.KV.put(primaryKey, JSON.stringify(complete), { expirationTtl: 31536000 });
+    return complete;
+  } catch { return null; }
+}
+async function codeChannelExecutionEvidenceQuery(env, { user, repo, taskId, correlationId, requestId, traceId, limit = 100, cursor = '' } = {}) {
+  const principal = String(user || '').trim(), scopeRepo = String(repo || '').trim().toLowerCase(), id = codeTaskId(taskId);
+  const correlation = String(correlationId || '').trim(), request = String(requestId || '').trim(), trace = String(traceId || '').trim();
+  if (!principal || !/^channel\/[a-z0-9_.-]{1,120}$/i.test(scopeRepo) || !id || !correlation || (!request && !trace) ||
+      correlation.length > 200 || request.length > 200 || trace.length > 200 || !env.KV || typeof env.KV.get !== 'function' || typeof env.KV.list !== 'function') return { ok: false, status: 400, reason: 'invalid_evidence_scope' };
+  const channel = scopeRepo.slice('channel/'.length), primaryKey = 'execution:channel:' + channel + ':' + id;
+  const bounded = Math.min(100, Math.max(1, Number(limit) || 100));
+  try {
+    const primary = await env.KV.get(primaryKey, 'json');
+    if (!primary || !primary.execution_context || primary.execution_context.user !== principal || String(primary.execution_context.repo || '').toLowerCase() !== scopeRepo) return { ok: false, status: 404, reason: 'evidence_not_found' };
+    if (primary.audit_status === 'partial') return { ok: false, status: 503, reason: 'evidence_partial', audit_error: String(primary.audit_error || 'evidence_incomplete') };
+    const listed = await env.KV.list({ prefix: 'evidence:ledger:' + channel + ':' + id + ':', limit: bounded, ...(cursor ? { cursor } : {}) });
+    const entries = [];
+    for (const item of (listed && Array.isArray(listed.keys) ? listed.keys : [])) {
+      const value = await env.KV.get(item.name, 'json');
+      if (!value || value.task_id !== id || value.correlation_id !== correlation ||
+          !value.execution_context || value.execution_context.user !== principal || String(value.execution_context.repo || '').toLowerCase() !== scopeRepo ||
+          (request && value.request_id !== request) || (trace && value.trace_id !== trace)) continue;
+      entries.push(value);
+    }
+    return { ok: true, entries: entries.sort((a, b) => String(a.evidence_id || '').localeCompare(String(b.evidence_id || ''), undefined, { numeric: true })), next_cursor: listed && listed.list_complete === false ? String(listed.cursor || '') : '' };
+  } catch { return { ok: false, status: 503, reason: 'evidence_read_failed' }; }
+}
 
 // ================= Slack 渠道集成（Webhook 验签、@Gemini 事件监听、中文回复） =================
 const SLACK_SEEN = new Map();
@@ -13729,6 +13784,19 @@ async function handle(request, env, ctx) {
       if (!access.ok) return json({ ok: false, msg: access.status === 503 ? "仓库读取 ACL 无法验证。" : "当前用户没有该仓库的读取权限。" }, access.status);
       return json(await codeRuns(env, user, repo));
     }
+    if (path === "/api/code/evidence" && request.method === "GET") {
+      let user;
+      try { user = await userFromReq(request, env, url, ""); } catch { return json({ ok: false, msg: "证据查询身份存储不可用。" }, 503); }
+      if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
+      const repo = String(url.searchParams.get("repo") || "").trim().toLowerCase(), taskId = String(url.searchParams.get("task_id") || "").trim();
+      const correlationId = String(url.searchParams.get("correlation_id") || "").trim(), requestId = String(url.searchParams.get("request_id") || "").trim();
+      const traceId = String(url.searchParams.get("trace_id") || "").trim(), cursor = String(url.searchParams.get("cursor") || "").trim();
+      if (!/^channel\/[a-z0-9_.-]{1,120}$/i.test(repo)) return json({ ok: false, msg: "证据查询必须使用明确的 channel/* 虚拟仓库范围。" }, 400);
+      if (!taskId || !correlationId || (!requestId && !traceId)) return json({ ok: false, msg: "证据查询必须同时绑定 task_id、correlation_id 以及 request_id 或 trace_id。" }, 400);
+      const result = await codeChannelExecutionEvidenceQuery(env, { user, repo, taskId, correlationId, requestId, traceId, limit: url.searchParams.get("limit"), cursor });
+      if (!result.ok) return json({ ok: false, msg: result.reason === "evidence_partial" ? "证据仍处于 partial 状态，拒绝伪装为完整结果。" : "证据查询失败：" + result.reason }, result.status || 503);
+      return json({ ok: true, user, repo, task_id: taskId, correlation_id: correlationId, request_id: requestId, trace_id: traceId, entries: result.entries, next_cursor: result.next_cursor || "" });
+    }
     if (path === "/api/code/tasks" && request.method === "GET") {
       const user = await userFromReq(request, env, url, ""); if (!user) return json({ ok: false, msg: "未登录，token失效" }, 401);
       const repo = String(url.searchParams.get("repo") || "").trim(), taskId = String(url.searchParams.get("task_id") || "");
@@ -13879,10 +13947,15 @@ async function handle(request, env, ctx) {
       const { readable, writable } = new TransformStream();
       const writer = writable.getWriter();
       const enc = new TextEncoder();
-      const rawWrite = (s) => writer.write(enc.encode(s)).catch(() => {});
+      const responseBuffer = [];
+      let responseFlushed = false, streamDoneRequested = false;
+      const rawWrite = (s) => {
+        if (!wantStream && !responseFlushed) { responseBuffer.push(s); return Promise.resolve(); }
+        return writer.write(enc.encode(s)).catch(() => {});
+      };
       const san = linkSanitizer();   // v91：流式时挡住“可能还没写完的链接”，写完判断含 % 就整段去掉
       const write = async (s) => {
-        if (s === "data: [DONE]\n\n") { const rest = san.flush(); if (rest) await rawWrite(sse(rest)); return rawWrite(s); }   // 结束前把扣住的尾巴放出来
+        if (s === "data: [DONE]\n\n") { streamDoneRequested = true; const rest = san.flush(); if (rest) await rawWrite(sse(rest)); return; }   // 终态审计成功后才真正写 DONE
         return rawWrite(s.charAt(0) === "d" || s.charAt(0) === "{" ? cleanLinks(s) : s);   // 整段输出（非流式 JSON / 工具轮文本）直接清；保活的空格不动
       };
       const sse = (t) => "data: " + JSON.stringify({ choices: [{ delta: { content: t } }] }) + "\n\n";
@@ -13934,7 +14007,7 @@ async function handle(request, env, ctx) {
             } catch (e) { await emit("代码助手出错：" + String(e && e.message || e).slice(0, 200)); handled = true; }
             if (handled) {
               if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
-              clearInterval(ping); await writer.close().catch(() => {}); return;
+              clearInterval(ping); return;
             }
           }
           // v94：口令“测试早报”——马上推 1 条早报到飞书，不等 8 点
@@ -13942,7 +14015,7 @@ async function handle(request, env, ctx) {
             try { const r = await agMorningBrief(env, { force: true }); await emit(r.ok ? "✅ 早报已推送到飞书群（下面是推送的内容）\n\n" + r.preview : "❌ 早报没推出去：" + r.msg + (r.preview ? "\n\n（本来要推的内容）\n\n" + r.preview : "")); }
             catch (e) { await emit("❌ 早报失败：" + String(e && e.message || e).slice(0, 160)); }
             if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
-            clearInterval(ping); await writer.close().catch(()=>{}); return;
+            clearInterval(ping); return;
           }
           // 地图周边请求在模型前强制走统一接口，避免模型编“无法定位”、表格或虚构地点。
           const nearbyQ = lastText.length <= 200 && !/【文件[:：]/.test(lastText) ? parseChatNearby(lastText) : null;
@@ -13967,7 +14040,7 @@ async function handle(request, env, ctx) {
               else await emit(nearbyReply(await placeNearby(env, nearbyQ.keyword, center, nearbyQ.radius)));
             } catch (e) { await emit("周边地图查询失败：" + String(e.message || e)); }
             if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
-            clearInterval(ping); await writer.close().catch(()=>{}); return;
+            clearInterval(ping); return;
           }
           // v89：天气优先使用前端 navigator.geolocation 的坐标；没有坐标就询问用户，绝不默认北京或使用 IP 定位。
           const weatherQ = lastText.length <= 200 && !/【文件[:：]/.test(lastText) && !/```/.test(lastText) && /天气|气温|温度|下雨|下雪|降雨|降水|带伞|穿什么|未来\s*7\s*天|未来七天/.test(lastText);
@@ -13977,7 +14050,7 @@ async function handle(request, env, ctx) {
               await emit(!place && !loc ? "没拿到你的定位，你在上海吗？请确认城市，或打开定位后再问一次。" : weatherDirectReply(await cWeather(lastText, env, loc)));
             } catch (e) { await emit("天气查询失败：" + String(e && e.message || e).slice(0, 180)); }
             if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
-            clearInterval(ping); await writer.close().catch(()=>{}); return;
+            clearInterval(ping); return;
           }
           // v88：热搜 / 热榜优先读糖果梦热榜缓存；问新闻时在后面附带今日新闻。
           // 只处理短消息，附件或长文中的“热搜”不应劫持正常问答。
@@ -13985,7 +14058,7 @@ async function handle(request, env, ctx) {
           if (lastText.length <= 20 && /^\s*(?:帮我)?(?:清空|清除|清掉|清)(?:一下)?(?:所有|全部)?(?:的)?待办(?:事项|列表)?\s*$/.test(lastText)) {
             try { const r = lmUser ? await agTodo(env, lmUser, "clear", {}) : null; await emit(r ? "✅ " + r.msg + "（网页和飞书用的是同一份待办）" : "没拿到你的账号，清不了待办。"); } catch (e) { await emit("清待办失败：" + String(e && e.message || e).slice(0, 120)); }
             if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
-            clearInterval(ping); await writer.close().catch(() => {}); return;
+            clearInterval(ping); return;
           }
           const hotPromptQ = lastText.length <= 200 && !/【文件[:：]/.test(lastText) && !/```/.test(lastText) && !/^\s*测试早报\s*$/.test(lastText) && /今日早报|今天早报|早报|今日热榜|今天热榜|热榜新闻|今天有什么新闻|今日有什么新闻|今天.{0,4}新闻|今日新闻/.test(lastText);
           let hotCtx = "";
@@ -13999,7 +14072,7 @@ async function handle(request, env, ctx) {
               else await emit("糖果梦热榜暂不可用：没有返回热榜缓存或最近一次抓取错误未记录。请点击首页热榜面板中的“刷新”重试。");
             } catch (e) { await emit("读取糖果梦热榜缓存失败：" + String(e && e.message || e).slice(0, 160)); }
             if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
-            clearInterval(ping); await writer.close().catch(()=>{}); return;
+            clearInterval(ping); return;
           }
           // v87：糖果指数 / 招采：短消息、没带附件时，直接调糖果梦接口回复（数字、顺序、链接全部来自接口，不经过模型）
           const tangQ = lastText.length <= 120 && !/【文件[:：]/.test(lastText) && !/```/.test(lastText) ? tangIntent(lastText) : null;
@@ -14007,7 +14080,7 @@ async function handle(request, env, ctx) {
             try { await emit(tangQ.type === "candy" ? await candyReply(env, tangQ.cats) : await procureReply(env, tangQ)); }
             catch (e) { await emit((tangQ.type === "candy" ? "糖果指数" : "招采") + "没查到：" + String(e && e.message || e).slice(0, 200) + "。我不会编数据。"); }
             if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
-            clearInterval(ping); await writer.close().catch(()=>{}); return;
+            clearInterval(ping); return;
           }
           // v23：只拦“短消息、没带附件”的搜索意图。前端会把附件全文拼进消息，长文档里提到 GitHub 不该被劫持。
           const isGithubQ = lastText.length <= 200 && !/【文件[:：]/.test(lastText) && /github/i.test(lastText) && /(搜|查|找|仓库|repo)/i.test(lastText);
@@ -14029,7 +14102,7 @@ async function handle(request, env, ctx) {
               } catch(e) { await emit("GitHub 连接器没调通："+e.message); }
             }
             if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
-            clearInterval(ping); await writer.close().catch(()=>{}); return;
+            clearInterval(ping); return;
           }
           // v90：选了“Dify Agent”：整句话交给 Dify 主 Agent（它自己决定用搜索 / 待办 / 收藏 / 翻译 / 地图），对话上下文由 Dify 按会话保存
           if (String(b.provider || "") === "Dify Agent") {
@@ -14039,7 +14112,7 @@ async function handle(request, env, ctx) {
               else { const r = await difyChat(env, du, lastText, b.project_id); await emit(r.answer || "（Dify 没有返回内容）"); }
             } catch (e) { await emit("Dify 智能体出错：" + String(e && e.message || e)); }
             if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
-            clearInterval(ping); await writer.close().catch(()=>{}); return;
+            clearInterval(ping); return;
           }
           // 工作模式：先走云端大模型，Kaggle 当备用（Kaggle 断了也不影响干活）
           const requested = normProvider(b.provider);
@@ -14052,7 +14125,7 @@ async function handle(request, env, ctx) {
               if (mt.text) {
                 await emit(mt.text);
                 if (wantStream) await write("data: [DONE]\n\n"); else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: collected || "(空回复)" } }] }));
-                clearInterval(ping); await writer.close().catch(() => {}); return;
+                clearInterval(ping); return;
               }
             }
           } catch {}
@@ -14119,9 +14192,18 @@ async function handle(request, env, ctx) {
           if (!terminal) {
             apiOutcome = "audit_failed";
             console.error("[openai] terminal execution audit unavailable", apiTaskId);
-            // Do not silently leave a successful stream when its terminal evidence is absent.
-            if (wantStream) await write(sse("❌ 执行审计未能完成，结果不可确认"));
-            else await write(JSON.stringify({ error: "execution_audit_unavailable", choices: [{ message: { role: "assistant", content: "❌ 执行审计未能完成，结果不可确认" } }] }));
+            // Non-streaming output is still buffered; streaming output may already contain deltas,
+            // but it never receives the success terminator when terminal evidence is absent.
+            responseBuffer.length = 0;
+            responseFlushed = true;
+            if (wantStream) await rawWrite(sse("❌ 执行审计未能完成，结果不可确认"));
+            else await rawWrite(JSON.stringify({ error: "execution_audit_unavailable", choices: [{ message: { role: "assistant", content: "❌ 执行审计未能完成，结果不可确认" } }] }));
+          } else if (wantStream) {
+            if (streamDoneRequested) await rawWrite("data: [DONE]\n\n");
+          } else {
+            responseFlushed = true;
+            for (const buffered of responseBuffer) await writer.write(enc.encode(buffered)).catch(() => {});
+            responseBuffer.length = 0;
           }
           await writer.close().catch(() => {});
         }
