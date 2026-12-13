@@ -155,3 +155,39 @@ test('S5-OPENAI-PARENT-RUNTIME-04: incomplete parent evidence and unavailable KV
     globalThis.fetch = originalFetch;
   }
 });
+
+test('S5-OPENAI-PARENT-RUNTIME-05: inconsistent parent record identity or channel is rejected', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    throw new Error('model provider must not be called for a rejected parent');
+  };
+  try {
+    const env = { KV: fixtureKV() };
+    const makeRecord = (taskId) => ({
+      task_id: taskId,
+      audit_status: 'complete',
+      execution_context: {
+        version: 1, user: 'alice', repo: 'channel/openai_api', ref: 'events',
+        task_id: taskId, operation: 'channel.openai_api.event',
+        session: 'openai:' + taskId, request_id: 'request-' + taskId,
+        trace_id: 'request-' + taskId, at: new Date().toISOString(),
+        policy: { ok: true, scope: { taskKey: taskId, principal: 'alice', repo: 'channel/openai_api', ref: 'events', channel: 'openai_api' } },
+        ueap: { actor: 'alice', parent_task_id: '', agent_run_id: taskId }
+      }
+    });
+
+    const wrongId = makeRecord('task-parent-runtime08');
+    wrongId.task_id = 'task-other-runtime08';
+    env.KV.rows.set('execution:channel:openai_api:task-parent-runtime08', JSON.stringify(wrongId));
+    const mismatchedId = await postCompletion(env, requestBody('alice-token', 'task-child-runtime08', 'task-parent-runtime08'));
+    assert.equal(mismatchedId.response.status, 403);
+
+    const wrongChannel = makeRecord('task-parent-runtime09');
+    wrongChannel.execution_context.policy.scope.channel = 'dify';
+    env.KV.rows.set('execution:channel:openai_api:task-parent-runtime09', JSON.stringify(wrongChannel));
+    const mismatchedChannel = await postCompletion(env, requestBody('alice-token', 'task-child-runtime09', 'task-parent-runtime09'));
+    assert.equal(mismatchedChannel.response.status, 403);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

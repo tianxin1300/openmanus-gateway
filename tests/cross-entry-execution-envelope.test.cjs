@@ -27,7 +27,9 @@ test('S5-OPENAI-ENVELOPE-01: OpenAI-compatible entry exposes correlation headers
   const resolverEnd = worker.indexOf('const CODE_CHANNEL_RECORD_LOCKS', resolverStart);
   const resolver = worker.slice(resolverStart, resolverEnd);
   assert.match(resolver, /record\.audit_status !== 'complete'/);
-  assert.match(resolver, /parent\.repo !== expectedRepo \|\| parent\.user !== user \|\| parent\.ueap\.actor !== user/);
+  assert.match(resolver, /String\(record\.task_id \|\| ''\) !== parentId/);
+  assert.match(resolver, /parent\.policy\.scope\.channel !== String\(channel \|\| ''\)\.trim\(\)\.toLowerCase\(\)/);
+  assert.match(resolver, /parent\.user !== user \|\| parent\.ueap\.actor !== user/);
 });
 
 test('S2-AUDIT-FAIL-CLOSED-01: OpenAI terminal audit failure is observable and cannot remain completed', () => {

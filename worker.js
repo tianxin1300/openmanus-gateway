@@ -11889,8 +11889,9 @@ async function codeChannelExecutionParentTaskResolve(env, channel, principal, pa
   try { record = await env.KV.get('execution:channel:' + expectedRepo.slice('channel/'.length) + ':' + parentId, 'json'); }
   catch { return { ok: false, status: 503, error: 'parent_task_lookup_unavailable' }; }
   const parent = record && codeExecutionContextNormalize(record.execution_context);
-  if (!record || record.audit_status !== 'complete' || !parent || parent.task_id !== parentId ||
-      parent.repo !== expectedRepo || parent.user !== user || parent.ueap.actor !== user) {
+  if (!record || String(record.task_id || '') !== parentId || record.audit_status !== 'complete' || !parent ||
+      parent.task_id !== parentId || parent.repo !== expectedRepo || parent.operation !== 'channel.' + String(channel || '').trim().toLowerCase() + '.event' ||
+      parent.policy.scope.channel !== String(channel || '').trim().toLowerCase() || parent.user !== user || parent.ueap.actor !== user) {
     return { ok: false, status: 403, error: 'parent_task_forbidden' };
   }
   return { ok: true, parent_task_id: parentId };
