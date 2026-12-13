@@ -958,6 +958,7 @@ test("mobile run verification stops when saving is cancelled", async ({ page }) 
   await page.locator("#wb-file-list button").filter({ hasText: "README.md" }).click();
 
   const editor = page.locator("#wb-editor textarea");
+  await expect(editor).toHaveValue(state.fileContents["README.md"]);
   const edited = "# 聚合体\n\n本次修改尚未保存。\n";
   await editor.fill(edited);
   await expect(page.locator("#wb-state")).toContainText("有未保存的修改");
