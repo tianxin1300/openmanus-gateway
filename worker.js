@@ -4600,7 +4600,7 @@ const json = (o, status = 200) => new Response(JSON.stringify(o), { status, head
 const xmlEsc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c]));
 // KV 的 metadata 总共不能超过 1024 字节：prompt/name 太长会让 put 直接抛错(生成图片/语音、上传都会 500)。统一在这里截断。
 const KV_BLOCK = { until: 0 };      // KV 写入额度爆了（“put() limit exceeded”）以后，这个时间点之前非关键写入直接跳过，不再每次都撞错
-const KV_HARD = /^(todos|tasks|user|history|projects|file|share|kb|fb|token|loc|rl|memory|code:repo-acl):|^mem:(todo|note):|^agg$/;      // 用户数据 / 登录：写失败必须报错，不能假装保存了；其余（日志、缓存、去重、token 缓存、热榜缓存、聊天记忆…）都算非关键
+const KV_HARD = /^(todos|tasks|user|history|projects|file|share|kb|fb|token|loc|rl|memory|code:repo-acl):|^mem:(todo|note):|^agg$|^execution:channel:|^evidence:ledger:/;      // 用户数据 / 登录：写失败必须报错，不能假装保存了；其余（日志、缓存、去重、token 缓存、热榜缓存、聊天记忆…）都算非关键
 function safeKV(kv) {
   if (!kv) return kv;
   const quota = (e) => /limit exceeded/i.test(String(e && e.message || e));
@@ -11816,7 +11816,7 @@ async function feishuEvent(request, env, ctx) {
     const requestId = "feishu-" + eventId;
     const execution = codeChannelExecutionContext("feishu", "feishu:" + String(sender.open_id || sender.user_id || "anonymous").slice(0, 160), taskId, requestId, "feishu:" + String(message.chat_id || "unknown"));
     if (!execution) return json({ code: 1, msg: "execution context rejected" }, 503);
-    if (env.KV && !(await codeChannelExecutionRecord(env, execution, { type: "event_received", event_id: eventId, chat_id: String(message.chat_id || "") }, { status: "accepted", stage: "event_received" }))) return json({ code: 1, msg: "execution audit unavailable" }, 503);
+    if (!(await codeChannelExecutionRecord(env, execution, { type: "event_received", event_id: eventId, chat_id: String(message.chat_id || "") }, { status: "accepted", stage: "event_received" }))) return json({ code: 1, msg: "execution audit unavailable" }, 503);
     const task = (async () => {
       try {
         await fsHandleMessage(request, { ...env, __OPENMANUS_EXECUTION_TASK_ID: taskId }, ctx, body.event);
@@ -11844,30 +11844,65 @@ function codeChannelExecutionContext(channel, principal, taskId, requestId, sess
   return { version: 1, user, repo, ref, task_id: id, operation: 'channel.' + String(channel || '').toLowerCase() + '.event', session: String(session || ''), policy, request_id: req, trace_id: req,
     ueap: { actor: user, tenant: '', project: '', parent_task_id: '', agent_run_id: id, deadline: null, budget: null, cancel: false, timeout: false, recovery: '', approval_ref: '', evidence_refs: [], ...ueapOverrides }, at: new Date().toISOString() };
 }
+const CODE_CHANNEL_RECORD_LOCKS = new Map();
 async function codeChannelExecutionRecord(env, context, event, fields = {}) {
   const normalized = codeExecutionContextNormalize(context);
   if (!normalized || !env.KV || typeof env.KV.get !== 'function' || typeof env.KV.put !== 'function') return null;
-  const key = 'execution:channel:' + normalized.repo.split('/')[1] + ':' + normalized.task_id;
-  let old = null;
-  try { old = await env.KV.get(key, 'json'); } catch { return null; }
-  if (!old || typeof old !== 'object' || Array.isArray(old)) old = {};
-  const events = Array.isArray(old.events) ? [...old.events] : [];
-  const nextEvent = event && typeof event === 'object' ? { type: String(event.type || 'updated'), at: new Date().toISOString(), ...event } : null;
-  if (nextEvent) {
-    nextEvent.correlation_id = normalized.trace_id || normalized.request_id || normalized.task_id;
-    nextEvent.task_id = normalized.task_id;
-    nextEvent.evidence_id = (normalized.trace_id || normalized.request_id || normalized.task_id) + ':' + String(events.length + 1);
-    events.push(nextEvent);
-  }
-  const next = { ...old, ...fields, task_id: normalized.task_id, execution_context: normalized, request_id: normalized.request_id, trace_id: normalized.trace_id || normalized.request_id, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), events: events.slice(-100) };
+  const channel = normalized.repo.split('/')[1], key = 'execution:channel:' + channel + ':' + normalized.task_id;
+  const previous = CODE_CHANNEL_RECORD_LOCKS.get(key) || Promise.resolve();
+  let release;
+  const current = new Promise(resolve => { release = resolve; });
+  const queued = previous.then(() => current);
+  CODE_CHANNEL_RECORD_LOCKS.set(key, queued);
+  await previous;
   try {
-    await env.KV.put(key, JSON.stringify(next), { expirationTtl: 31536000 });
-    if (nextEvent) {
-      const ledgerKey = 'evidence:ledger:' + normalized.repo.split('/')[1] + ':' + normalized.task_id + ':' + nextEvent.evidence_id.split(':').pop();
-      await env.KV.put(ledgerKey, JSON.stringify({ version: 1, evidence_id: nextEvent.evidence_id, correlation_id: nextEvent.correlation_id, task_id: normalized.task_id, request_id: normalized.request_id, trace_id: normalized.trace_id, execution_context: normalized, event: nextEvent, fields: { ...fields } }), { expirationTtl: 31536000 });
+    let old = null;
+    try { old = await env.KV.get(key, 'json'); } catch { return null; }
+    if (!old || typeof old !== 'object' || Array.isArray(old)) old = {};
+    const events = Array.isArray(old.events) ? [...old.events] : [];
+    const idempotency = old.audit_idempotency && typeof old.audit_idempotency === 'object' && !Array.isArray(old.audit_idempotency) ? { ...old.audit_idempotency } : {};
+    const nextEvent = event && typeof event === 'object' ? { type: String(event.type || 'updated'), at: new Date().toISOString(), ...event } : null;
+    if (!nextEvent) return null;
+    const correlationId = normalized.trace_id || normalized.request_id || normalized.task_id;
+    const idempotencyKey = String(nextEvent.idempotency_key || nextEvent.event_id || '').trim();
+    if (idempotencyKey) {
+      const duplicate = events.find(item => String(item && (item.idempotency_key || item.event_id) || '') === idempotencyKey);
+      if (duplicate || idempotency[idempotencyKey]) return { ...old, events };
     }
-    return next;
-  } catch { return null; }
+    const sequence = Math.max(0, Number(old.evidence_sequence) || 0) + 1;
+    nextEvent.correlation_id = correlationId;
+    nextEvent.task_id = normalized.task_id;
+    nextEvent.evidence_id = correlationId + ':' + String(sequence);
+    if (idempotencyKey) { nextEvent.idempotency_key = idempotencyKey; idempotency[idempotencyKey] = nextEvent.evidence_id; }
+    events.push(nextEvent);
+    const next = { ...old, ...fields, task_id: normalized.task_id, execution_context: normalized,
+      request_id: normalized.request_id, trace_id: normalized.trace_id || normalized.request_id,
+      evidence_sequence: sequence, audit_idempotency: idempotency, audit_status: 'pending', audit_error: '',
+      created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), events: events.slice(-100) };
+    try {
+      await env.KV.put(key, JSON.stringify(next), { expirationTtl: 31536000 });
+    } catch (error) {
+      return null;
+    }
+    const ledgerKey = 'evidence:ledger:' + channel + ':' + normalized.task_id + ':' + String(sequence);
+    const ledger = { version: 1, evidence_id: nextEvent.evidence_id, correlation_id: correlationId,
+      task_id: normalized.task_id, request_id: normalized.request_id, trace_id: normalized.trace_id,
+      execution_context: normalized, event: nextEvent, fields: { ...fields } };
+    try {
+      await env.KV.put(ledgerKey, JSON.stringify(ledger), { expirationTtl: 31536000 });
+    } catch (error) {
+      const partial = { ...next, audit_status: 'partial', audit_error: 'evidence_ledger_write_failed',
+        updated_at: new Date().toISOString() };
+      try { await env.KV.put(key, JSON.stringify(partial), { expirationTtl: 31536000 }); } catch {}
+      return null;
+    }
+    const complete = { ...next, audit_status: 'complete', audit_error: '', updated_at: new Date().toISOString() };
+    try { await env.KV.put(key, JSON.stringify(complete), { expirationTtl: 31536000 }); } catch { return null; }
+    return complete;
+  } finally {
+    release();
+    if (CODE_CHANNEL_RECORD_LOCKS.get(key) === queued) CODE_CHANNEL_RECORD_LOCKS.delete(key);
+  }
 }
 async function codeChannelExecutionLedgerRead(env, context, limit = 100) {
   const normalized = codeExecutionContextNormalize(context);
@@ -11879,7 +11914,10 @@ async function codeChannelExecutionLedgerRead(env, context, limit = 100) {
     const entries = [];
     for (const item of (listed && Array.isArray(listed.keys) ? listed.keys : [])) {
       const value = await env.KV.get(item.name, 'json');
-      if (value && typeof value === 'object' && value.task_id === normalized.task_id && value.correlation_id === (normalized.trace_id || normalized.request_id || normalized.task_id)) entries.push(value);
+      if (value && typeof value === 'object' && value.task_id === normalized.task_id &&
+          value.correlation_id === (normalized.trace_id || normalized.request_id || normalized.task_id) &&
+          value.execution_context && value.execution_context.user === normalized.user &&
+          value.execution_context.repo === normalized.repo) entries.push(value);
     }
     return entries.sort((a, b) => String(a.evidence_id || '').localeCompare(String(b.evidence_id || ''), undefined, { numeric: true })).slice(-bounded);
   } catch { return null; }
@@ -12048,7 +12086,7 @@ async function slackEvent(request, env, ctx) {
     const principal = "slack:" + String(ev.user || ev.bot_id || "anonymous").slice(0, 160);
     const execution = codeChannelExecutionContext("slack", principal, taskId, requestId, "slack:" + String(ev.channel || "unknown"));
     if (!execution) return json({ ok: false, error: "execution_context_rejected" }, 503);
-    if (env.KV && !(await codeChannelExecutionRecord(env, execution, { type: "event_received", event_id: eventId, channel: String(ev.channel || "") }, { status: "accepted", stage: "event_received" }))) {
+    if (!(await codeChannelExecutionRecord(env, execution, { type: "event_received", event_id: eventId, channel: String(ev.channel || "") }, { status: "accepted", stage: "event_received" }))) {
       return json({ ok: false, error: "execution_audit_unavailable" }, 503);
     }
     const task = slackHandleEvent(env, ev, execution).catch(async (err) => {
@@ -13442,7 +13480,7 @@ async function handle(request, env, ctx) {
       const execution = codeChannelExecutionContext("web_chat", who, taskId, requestId, chat);
       if (!execution) return json({ ok: false, msg: "execution context rejected" }, 503);
       execution.trace_id = traceId;
-      if (env.KV && !(await codeChannelExecutionRecord(env, execution, { type: "request_received", path: path }, { status: "accepted", stage: "request_received" }))) return json({ ok: false, msg: "execution audit unavailable" }, 503);
+      if (!(await codeChannelExecutionRecord(env, execution, { type: "request_received", path: path }, { status: "accepted", stage: "request_received" }))) return json({ ok: false, msg: "execution audit unavailable" }, 503);
       // Never accept caller-supplied who/open_id as an authorization identity.
       const binding = user ? await fsIdentityCall(env, "lookup-user", { user_id: user }) : null;
       const boundOpenId = binding && binding.ok && binding.bound && /^ou_[A-Za-z0-9_-]{6,128}$/.test(String(binding.open_id || "")) ? String(binding.open_id) : "";
@@ -13828,13 +13866,13 @@ async function handle(request, env, ctx) {
       const apiPrincipal = (await userFromReq(request, env, url, String(b.token || "")).catch(() => "")) || "anonymous";
       const apiExecution = codeChannelExecutionContext("openai_api", apiPrincipal, apiTaskId, apiRequestId, "openai:" + apiRequestId);
       if (!apiExecution) return json({ error: "execution_context_rejected" }, 503);
-      if (env.KV && !(await codeChannelExecutionRecord(env, apiExecution, { type: "request_received", path }, { status: "accepted", stage: "request_received" }))) return json({ error: "execution_audit_unavailable" }, 503);
+      if (!(await codeChannelExecutionRecord(env, apiExecution, { type: "request_received", path }, { status: "accepted", stage: "request_received" }))) return json({ error: "execution_audit_unavailable" }, 503);
       let apiOutcome = "completed";
       const msgs = (Array.isArray(b.messages) ? b.messages : [{ role: "user", content: String(b.prompt || "") }])
         .map((m) => m && m.role === "tool" ? { role: "user", content: "【工具返回】" + (typeof m.content === "string" ? m.content : textOf(m.content)) } : m)   // v91：只有“工具都失败、退回纯文本”时才用到；正常 Function Calling 走下面的 b.messages 原样转发
         .filter((m) => m && ["system", "user", "assistant"].includes(m.role)).slice(-40);
-      if (env.KV && (!(await codeChannelExecutionRecord(env, apiExecution, { type: "intent_declared", intent: "chat_completion" }, { status: "accepted", stage: "intent_declared" })) ||
-          !(await codeChannelExecutionRecord(env, apiExecution, { type: "authorization_decided", decision: "allow" }, { status: "accepted", stage: "authorization_decided" })))) return json({ error: "execution_audit_unavailable" }, 503);
+      if (!(await codeChannelExecutionRecord(env, apiExecution, { type: "intent_declared", intent: "chat_completion" }, { status: "accepted", stage: "intent_declared" })) ||
+          !(await codeChannelExecutionRecord(env, apiExecution, { type: "authorization_decided", decision: "allow" }, { status: "accepted", stage: "authorization_decided" }))) return json({ error: "execution_audit_unavailable" }, 503);
 
       // 前端带 stream:true 就返回 SSE 流；老前端不带，就返回一整段 JSON（等待期间只发空格保活）
       const wantStream = b.stream === true;
@@ -14075,15 +14113,17 @@ async function handle(request, env, ctx) {
           if (wantStream) await write(sse("❌ " + e.message));
           else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: "❌ " + e.message } }] }));
         } finally {
-          clearInterval(ping); await writer.close().catch(() => {});
-          if (env.KV) {
-            const terminalType = apiOutcome === "completed" ? "response_ready" : "handler_failed";
-            const terminal = await codeChannelExecutionRecord(env, apiExecution, { type: terminalType }, { status: apiOutcome, stage: terminalType });
-            if (!terminal) {
-              apiOutcome = "audit_failed";
-              console.error("[openai] terminal execution audit unavailable", apiTaskId);
-            }
+          clearInterval(ping);
+          const terminalType = apiOutcome === "completed" ? "response_ready" : "handler_failed";
+          const terminal = await codeChannelExecutionRecord(env, apiExecution, { type: terminalType }, { status: apiOutcome, stage: terminalType });
+          if (!terminal) {
+            apiOutcome = "audit_failed";
+            console.error("[openai] terminal execution audit unavailable", apiTaskId);
+            // Do not silently leave a successful stream when its terminal evidence is absent.
+            if (wantStream) await write(sse("❌ 执行审计未能完成，结果不可确认"));
+            else await write(JSON.stringify({ error: "execution_audit_unavailable", choices: [{ message: { role: "assistant", content: "❌ 执行审计未能完成，结果不可确认" } }] }));
           }
+          await writer.close().catch(() => {});
         }
       })());
 
