@@ -732,19 +732,27 @@ jobs:
 
       - name: Playwright UI E2E · Chromium · iPhone 14
         if: ${{ (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref == 'fix/p0-agent-execution-chain' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes'))) && needs.fast-validation.outputs.l4_required == 'true' }}
-        run: ./node_modules/.bin/playwright test --project=chromium-iphone
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/chromium-iphone
+        run: ./node_modules/.bin/playwright test --project=chromium-iphone --output=test-results/chromium-iphone
 
       - name: Playwright UI E2E · WebKit · iPhone 14
         if: ${{ (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref == 'fix/p0-agent-execution-chain' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes'))) && needs.fast-validation.outputs.l4_required == 'true' }}
-        run: ./node_modules/.bin/playwright test --project=webkit-iphone
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/webkit-iphone
+        run: ./node_modules/.bin/playwright test --project=webkit-iphone --output=test-results/webkit-iphone
 
       - name: Playwright UI E2E · WebKit · iPhone 13 Pro
         if: ${{ (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref == 'fix/p0-agent-execution-chain' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes'))) && needs.fast-validation.outputs.l4_required == 'true' }}
-        run: ./node_modules/.bin/playwright test --project=webkit-iphone13pro
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/webkit-iphone13pro
+        run: ./node_modules/.bin/playwright test --project=webkit-iphone13pro --output=test-results/webkit-iphone13pro
 
       - name: Playwright UI E2E · WebKit · iPad 9th generation
         if: ${{ (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && inputs.ref == 'fix/p0-agent-execution-chain' && github.ref == format('refs/heads/{0}', inputs.ref) && inputs.authorize_l4 == 'yes'))) && needs.fast-validation.outputs.l4_required == 'true' }}
-        run: ./node_modules/.bin/playwright test --project=webkit-ipad9
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/webkit-ipad9
+        run: ./node_modules/.bin/playwright test --project=webkit-ipad9 --output=test-results/webkit-ipad9
 
       - name: Scan summaries, Playwright outputs and preview logs before artifact publication
         id: scan-artifacts

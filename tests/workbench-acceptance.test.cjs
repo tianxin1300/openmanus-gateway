@@ -363,6 +363,10 @@ test('ACCEPTANCE PLAYWRIGHT-DEPS-01: browser runtime libraries are fail-closed v
   assert.ok(workflow.includes('browser.close()'));
   assert.ok(workflow.includes('./node_modules/.bin/playwright test --project=chromium-iphone'));
   assert.ok(workflow.includes('./node_modules/.bin/playwright test --project=webkit-ipad9'));
+  for (const project of ["chromium-iphone", "webkit-iphone", "webkit-iphone13pro", "webkit-ipad9"]) {
+    assert.ok(workflow.includes(`PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/${project}`));
+    assert.ok(workflow.includes(`--output=test-results/${project}`));
+  }
 });
 
 test('ACCEPTANCE WORKBENCH-PAGES-PREVIEW-03: Pages workflow verifies the immutable deployment URL and retains a bounded branch alias for diagnostics', () => {
