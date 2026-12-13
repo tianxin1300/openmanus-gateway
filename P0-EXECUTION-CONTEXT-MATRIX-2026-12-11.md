@@ -2,7 +2,7 @@
 
 日期：2026-12-11
 分支：`fix/p0-agent-execution-chain`
-代码验证 SHA：`09a741b8`；本矩阵随后仅追加验收记录提交。
+代码验证 SHA：`07a43df3411f486d83eb1b3cb9eec4ac256739cd`；本矩阵随后仅追加验收记录提交。
 
 ## 本轮已实现
 
@@ -77,6 +77,13 @@
 - 当前代码 SHA `1df33bf7cc48050577519a785487c7f5aa1fddac` 的定向回归：Slack 真实 `Worker.fetch`/执行上下文 `6/6`；Dify/Agent 工具信任边界与 provider `105/105`；Feishu S1 安全与跨入口审计 `9/9`。这些测试覆盖真实 Worker handler 和受控边界，但不替代 S5 全部入口的真实外部凭据、模型、取消/超时和恢复验收。
 - `1df33bf7` 当前已推送到 `origin/fix/p0-agent-execution-chain`，未合并 main、未部署生产。远端 `main` 为 `1093ad5363363bce12a01ecc07522bfb2f6a9f2b`；当前整改分支相对 main 为 ahead 37、behind 3，main 独有提交为 `2e26834d`（Slack 入口）、`76a519f5`（prepared tooling artifact 部署链）和 `1093ad53`（正式 Worker 名称）。这些提交与整改分支在 `worker.js`、安装 workflow、缓存测试和 `wrangler.toml` 存在重叠，需单独整合分析，不能直接以当前 L4 证据替代整合后验证。
 - 生产部署、生产变量、生产 KV：未触碰。
+
+## 2026-12-13 Evidence Ledger 查询与恢复补充
+
+- 代码提交 `265de9ae` 已实现 OpenAI 终态审计闭环、Evidence Ledger 正式查询与 partial 恢复；提交 `59c99290` 将可恢复 partial 自动接入正式查询，并加强 owner/repo 绑定。
+- 当前代码提交 `07a43df3411f486d83eb1b3cb9eec4ac256739cd` 进一步覆盖“Ledger 已写成功、主记录终态写失败”留下的 `pending` 主记录：正式查询仅在恢复验证完整 Ledger 后返回证据，恢复失败仍返回 `503`，不将 partial/pending 伪装为完整结果。新增 `S2-LEDGER-RUNTIME-09`。
+- 当前本地验证：Evidence/OpenAI 定向 `17/17`；`npm test` `1118/1118`，0 failed、0 skipped；`npm run lint` 和 `git diff --check` 通过。
+- Actions Run `49103916536` 精确绑定父提交 `59c99290`，L1/L2、L3、L4 均 success，L4 四项目均实际执行；该运行不得外推为当前 `07a43df3` 的 Actions 证据。当前 SHA 的新 Actions 需单独记录。
 
 ## 2026-12-13 本轮 P0 整合与 Scheduled 审计证据
 
