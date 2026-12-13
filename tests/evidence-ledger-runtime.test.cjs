@@ -104,3 +104,14 @@ test('S2-LEDGER-RUNTIME-07: formal query refuses a partial primary record', asyn
   assert.equal(result.reason, 'evidence_partial');
   assert.equal(result.status, 503);
 });
+
+test('S2-LEDGER-RUNTIME-08: formal query recovers a recoverable partial record before returning evidence', async () => {
+  let failLedger = true;
+  const env = { KV: kv((op, key) => failLedger && op === 'put' && key.startsWith('evidence:ledger:')) }, cx = context();
+  assert.equal(await sandbox.record(env, cx, { type: 'terminal', event_id: 'query-recover-1' }, {}), null);
+  failLedger = false;
+  const result = await sandbox.query(env, { user: 'alice', repo: 'channel/openai_api', taskId: 'task-ledger-1', correlationId: 'req-ledger-1', requestId: 'req-ledger-1' });
+  assert.equal(result.ok, true);
+  assert.equal(result.entries.length, 1);
+  assert.equal(JSON.parse(env.KV.rows.get('execution:channel:openai_api:task-ledger-1')).audit_status, 'complete');
+});

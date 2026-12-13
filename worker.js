@@ -11928,7 +11928,7 @@ async function codeChannelExecutionLedgerRecover(env, context, limit = 1000) {
   const channel = normalized.repo.split('/')[1], primaryKey = 'execution:channel:' + channel + ':' + normalized.task_id;
   try {
     const primary = await env.KV.get(primaryKey, 'json');
-    if (!primary || primary.execution_context && primary.execution_context.user !== normalized.user) return null;
+    if (!primary || primary.execution_context && (primary.execution_context.user !== normalized.user || String(primary.execution_context.repo || '').toLowerCase() !== normalized.repo.toLowerCase())) return null;
     const events = Array.isArray(primary.events) ? primary.events : [];
     const max = Math.min(1000, Math.max(1, Number(limit) || 1000));
     for (const event of events.slice(-max)) {
@@ -11962,9 +11962,13 @@ async function codeChannelExecutionEvidenceQuery(env, { user, repo, taskId, corr
   const channel = scopeRepo.slice('channel/'.length), primaryKey = 'execution:channel:' + channel + ':' + id;
   const bounded = Math.min(100, Math.max(1, Number(limit) || 100));
   try {
-    const primary = await env.KV.get(primaryKey, 'json');
+    let primary = await env.KV.get(primaryKey, 'json');
     if (!primary || !primary.execution_context || primary.execution_context.user !== principal || String(primary.execution_context.repo || '').toLowerCase() !== scopeRepo) return { ok: false, status: 404, reason: 'evidence_not_found' };
-    if (primary.audit_status === 'partial') return { ok: false, status: 503, reason: 'evidence_partial', audit_error: String(primary.audit_error || 'evidence_incomplete') };
+    if (primary.audit_status === 'partial') {
+      const recovered = await codeChannelExecutionLedgerRecover(env, primary.execution_context);
+      if (!recovered || recovered.audit_status !== 'complete') return { ok: false, status: 503, reason: 'evidence_partial', audit_error: String(primary.audit_error || 'evidence_incomplete') };
+      primary = recovered;
+    }
     const listed = await env.KV.list({ prefix: 'evidence:ledger:' + channel + ':' + id + ':', limit: bounded, ...(cursor ? { cursor } : {}) });
     const entries = [];
     for (const item of (listed && Array.isArray(listed.keys) ? listed.keys : [])) {
