@@ -2322,7 +2322,7 @@ function codeDeliveryEvidenceNormalize(value) {
 }
 function codeExecutionContextNormalize(value) {
   if (!value || typeof value !== "object" || Array.isArray(value) || value.version !== 1) return null;
-  const allowed = new Set(["version", "user", "repo", "ref", "task_id", "operation", "session", "policy", "request_id", "trace_id", "at"]);
+  const allowed = new Set(["version", "user", "repo", "ref", "task_id", "operation", "session", "policy", "request_id", "trace_id", "ueap", "at"]);
   if (Object.keys(value).some(key => !allowed.has(key))) return null;
   const user = String(value.user || "").trim(), repo = String(value.repo || "").trim();
   const ref = String(value.ref || "").trim(), taskId = codeTaskId(value.task_id);
@@ -2340,7 +2340,30 @@ function codeExecutionContextNormalize(value) {
   if (!Number.isFinite(Date.parse(at))) return null;
   const traceId = value.trace_id == null ? requestId : String(value.trace_id);
   if (traceId.length > 200) return null;
-  return { version: 1, user, repo, ref, task_id: taskId, operation, session, policy: { ok: true, scope: { ...policy.scope } }, request_id: requestId, trace_id: traceId, at };
+  const rawUeap = value.ueap == null ? {} : value.ueap;
+  if (!rawUeap || typeof rawUeap !== "object" || Array.isArray(rawUeap)) return null;
+  const ueapKeys = new Set(["actor", "tenant", "project", "parent_task_id", "agent_run_id", "deadline", "budget", "cancel", "timeout", "recovery", "approval_ref", "evidence_refs"]);
+  if (Object.keys(rawUeap).some(key => !ueapKeys.has(key))) return null;
+  const actor = String(rawUeap.actor == null ? user : rawUeap.actor).trim();
+  const tenant = String(rawUeap.tenant == null ? "" : rawUeap.tenant).trim();
+  const project = String(rawUeap.project == null ? "" : rawUeap.project).trim();
+  const parentTaskId = rawUeap.parent_task_id == null ? "" : String(rawUeap.parent_task_id).trim();
+  const agentRunId = rawUeap.agent_run_id == null ? "" : String(rawUeap.agent_run_id).trim();
+  if (!actor || actor.length > 200 || tenant.length > 200 || project.length > 200 || parentTaskId.length > 120 || agentRunId.length > 160) return null;
+  if (parentTaskId && !codeTaskId(parentTaskId)) return null;
+  const deadline = rawUeap.deadline == null ? null : Number(rawUeap.deadline);
+  if (deadline != null && (!Number.isSafeInteger(deadline) || deadline < 0)) return null;
+  const budget = rawUeap.budget == null ? null : Number(rawUeap.budget);
+  if (budget != null && (!Number.isSafeInteger(budget) || budget < 0)) return null;
+  const boolField = key => rawUeap[key] == null ? false : rawUeap[key] === true;
+  const recovery = String(rawUeap.recovery == null ? "" : rawUeap.recovery).trim();
+  if (recovery.length > 80) return null;
+  const approvalRef = String(rawUeap.approval_ref == null ? "" : rawUeap.approval_ref).trim();
+  if (approvalRef.length > 200) return null;
+  const evidenceRefs = rawUeap.evidence_refs == null ? [] : rawUeap.evidence_refs;
+  if (!Array.isArray(evidenceRefs) || evidenceRefs.length > 100 || evidenceRefs.some(ref => typeof ref !== "string" || ref.length > 200)) return null;
+  return { version: 1, user, repo, ref, task_id: taskId, operation, session, policy: { ok: true, scope: { ...policy.scope } }, request_id: requestId, trace_id: traceId,
+    ueap: { actor, tenant, project, parent_task_id: parentTaskId, agent_run_id: agentRunId, deadline, budget, cancel: boolField("cancel"), timeout: boolField("timeout"), recovery, approval_ref: approvalRef, evidence_refs: [...new Set(evidenceRefs)] }, at };
 }
 function agToolCallNormalize(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -11797,7 +11820,8 @@ function codeChannelExecutionContext(channel, principal, taskId, requestId, sess
   const repo = 'channel/' + String(channel || '').trim().toLowerCase(), ref = 'events';
   const policy = workbenchPolicyScopeResolve({ mode: 'user_task', channel: String(channel || ''), principal: user, session: String(session || ''), taskKey: id, access: 'write', repo, ref, requireTask: true, expectedPrincipal: user, expectedSession: String(session || ''), expectedTaskKey: id, expectedRepo: repo, expectedRef: ref });
   if (!policy.ok) return null;
-  return { version: 1, user, repo, ref, task_id: id, operation: 'channel.' + String(channel || '').toLowerCase() + '.event', session: String(session || ''), policy, request_id: req, trace_id: req, at: new Date().toISOString() };
+  return { version: 1, user, repo, ref, task_id: id, operation: 'channel.' + String(channel || '').toLowerCase() + '.event', session: String(session || ''), policy, request_id: req, trace_id: req,
+    ueap: { actor: user, tenant: '', project: '', parent_task_id: '', agent_run_id: id, deadline: null, budget: null, cancel: false, timeout: false, recovery: '', approval_ref: '', evidence_refs: [] }, at: new Date().toISOString() };
 }
 async function codeChannelExecutionRecord(env, context, event, fields = {}) {
   const normalized = codeExecutionContextNormalize(context);
@@ -11807,9 +11831,22 @@ async function codeChannelExecutionRecord(env, context, event, fields = {}) {
   try { old = await env.KV.get(key, 'json'); } catch { return null; }
   if (!old || typeof old !== 'object' || Array.isArray(old)) old = {};
   const events = Array.isArray(old.events) ? [...old.events] : [];
-  if (event && typeof event === 'object') events.push({ type: String(event.type || 'updated'), at: new Date().toISOString(), ...event });
+  const nextEvent = event && typeof event === 'object' ? { type: String(event.type || 'updated'), at: new Date().toISOString(), ...event } : null;
+  if (nextEvent) {
+    nextEvent.correlation_id = normalized.trace_id || normalized.request_id || normalized.task_id;
+    nextEvent.task_id = normalized.task_id;
+    nextEvent.evidence_id = (normalized.trace_id || normalized.request_id || normalized.task_id) + ':' + String(events.length + 1);
+    events.push(nextEvent);
+  }
   const next = { ...old, ...fields, task_id: normalized.task_id, execution_context: normalized, request_id: normalized.request_id, trace_id: normalized.trace_id || normalized.request_id, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), events: events.slice(-100) };
-  try { await env.KV.put(key, JSON.stringify(next), { expirationTtl: 31536000 }); return next; } catch { return null; }
+  try {
+    await env.KV.put(key, JSON.stringify(next), { expirationTtl: 31536000 });
+    if (nextEvent) {
+      const ledgerKey = 'evidence:ledger:' + normalized.repo.split('/')[1] + ':' + normalized.task_id + ':' + nextEvent.evidence_id.split(':').pop();
+      await env.KV.put(ledgerKey, JSON.stringify({ version: 1, evidence_id: nextEvent.evidence_id, correlation_id: nextEvent.correlation_id, task_id: normalized.task_id, request_id: normalized.request_id, trace_id: normalized.trace_id, execution_context: normalized, event: nextEvent, fields: { ...fields } }), { expirationTtl: 31536000 });
+    }
+    return next;
+  } catch { return null; }
 }
 
 // ================= Slack 渠道集成（Webhook 验签、@Gemini 事件监听、中文回复） =================

@@ -47,7 +47,13 @@ test('S5-SLACK-ENVELOPE-01: Slack event persists task, request/trace IDs, policy
     assert.equal(record.trace_id, reply.trace_id);
     assert.equal(record.execution_context.policy.scope.channel, 'slack');
     assert.equal(record.execution_context.policy.scope.taskKey, reply.task_id);
+    assert.equal(record.execution_context.ueap.actor, 'slack:U1');
+    assert.equal(record.execution_context.ueap.agent_run_id, reply.task_id);
     assert.deepEqual(record.events.map(event => event.type), ['event_received', 'reply_sent']);
+    assert.ok(record.events.every(event => event.correlation_id === reply.trace_id && event.evidence_id));
+    const ledger = [...rows.entries()].filter(([key]) => key.startsWith('evidence:ledger:slack:'));
+    assert.equal(ledger.length, 2, 'each lifecycle event must have an independently persisted evidence record');
+    assert.ok(ledger.every(([, value]) => JSON.parse(value).task_id === reply.task_id));
     assert.equal(record.status, 'completed');
   } finally { globalThis.fetch = original; }
 });
