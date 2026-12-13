@@ -67,3 +67,24 @@ test("S2-CTX-001: one task accepts create, save, and preview operation contexts 
   const tampered = await sandbox.record(env, "owner", "owner/repo", "task-context-0001", { execution_context: context("workbench.branch.merge", "", "attacker") });
   assert.equal(tampered, null);
 });
+
+test("S5-UEAP-VALIDATION-001: malformed parent, budget, deadline, and unknown UEAP fields fail closed", () => {
+  const sandbox = {
+    Date, String, JSON, Object, Array, Set, Map, Number, RegExp,
+    codeTaskId: value => /^task-[A-Za-z0-9][A-Za-z0-9._:-]{7,100}$/.test(String(value || "").trim()) ? String(value).trim() : "",
+    codeVerifyRef: value => /^[A-Za-z0-9._/-]{1,120}$/.test(String(value || "")) ? String(value) : "",
+    codeRepoOk: () => true
+  };
+  vm.runInNewContext(source + "\nglobalThis.normalize = codeExecutionContextNormalize;", sandbox);
+  const valid = context("workbench.branch.create", "request-1");
+  valid.ueap = { actor: "owner", parent_task_id: "task-parent-0001", deadline: 1700000000000, budget: 1000, evidence_refs: [] };
+  assert.ok(sandbox.normalize(valid));
+  for (const ueap of [
+    { parent_task_id: "not-a-task" },
+    { deadline: -1 },
+    { budget: 1.5 },
+    { unexpected: true }
+  ]) {
+    assert.equal(sandbox.normalize({ ...valid, ueap }), null, JSON.stringify(ueap));
+  }
+});

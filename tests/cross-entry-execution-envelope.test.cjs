@@ -54,6 +54,20 @@ test('S2-SCHEDULE-AUDIT-FAIL-CLOSED-01: scheduled execution stops or fails when 
   assert.doesNotMatch(scheduled, /scheduledExecution && !\(await writeScheduledAudit/);
 });
 
+test('S5-SCHEDULE-TASK-UEAP-01: due tasks inherit the cron parent and persist child lifecycle audit', () => {
+  const start = worker.indexOf('async function runDueTasks(');
+  const end = worker.indexOf('/* ===== EXP_CORE', start);
+  assert.ok(start >= 0 && end > start);
+  const due = worker.slice(start, end);
+  assert.match(due, /runDueTasks\(env, parentExecution = null\)/);
+  assert.match(due, /codeChannelExecutionContext\("schedule_task"/);
+  assert.match(due, /parent_task_id: parentExecution && parentExecution\.task_id/);
+  assert.match(due, /type: "task_execution_started"/);
+  assert.match(due, /type: status === "ok" \? "task_execution_completed" : "task_execution_failed"/);
+  assert.match(due, /定时任务执行审计不可用，已拒绝执行/);
+  assert.match(worker, /runDueTasks\(e2, scheduledExecution\)/);
+});
+
 test('S2-CHANNEL-AUDIT-FAIL-CLOSED-01: channel handlers do not ignore terminal audit failure', () => {
   assert.match(worker, /handler_completed[\s\S]*throw new Error\("execution audit unavailable"\)/);
   assert.match(worker, /reply_sent[\s\S]*throw new Error\("execution audit unavailable"\)/);

@@ -7457,7 +7457,7 @@ async function execTaskPrompt(t, env, user) {
   const sk = stripApiLinks(text);
   return { text: sk.text, status, links: sk.links };
 }
-async function runDueTasks(env) {
+async function runDueTasks(env, parentExecution = null) {
   if (!env.KV) return 0;
   let ran = 0;
   const l = await env.KV.list({ prefix: "tasks:", limit: 1000 });
@@ -7475,6 +7475,15 @@ async function runDueTasks(env) {
       if (!ct || ct.last_run_day === n.day) continue;
       ct.last_run_day = n.day; await env.KV.put(k.name, JSON.stringify(cur));
       ran++;
+      const taskExecution = codeChannelExecutionContext("schedule_task", "schedule:" + taskUser, codeNewTaskId(), "schedule-task:" + String(t.id || ran), "schedule-task:" + String(t.id || ran), {
+        parent_task_id: parentExecution && parentExecution.task_id || "", agent_run_id: parentExecution && parentExecution.ueap && parentExecution.ueap.agent_run_id || "", recovery: "retry_next_schedule"
+      });
+      const taskAudit = async (event, fields) => taskExecution && codeChannelExecutionRecord(env, taskExecution, event, fields);
+      if (!taskExecution || !(await taskAudit({ type: "task_execution_started", source_task_id: String(t.id || "") }, { status: "accepted", stage: "task_execution_started" }))) {
+        const skipped = (await env.KV.get(k.name, "json")) || [], current = skipped.find((x) => x.id === t.id);
+        if (current) { current.last_run_at = Date.now(); current.last_status = "audit_failed"; current.last_result = "定时任务执行审计不可用，已拒绝执行"; await env.KV.put(k.name, JSON.stringify(skipped)); }
+        throw new Error("scheduled task execution audit unavailable at start");
+      }
       const { text, status, links } = await execTaskPrompt(t, env, taskUser);
       const fresh = (await env.KV.get(k.name, "json")) || []; const ft = fresh.find((x) => x.id === t.id);
       if (ft) {
@@ -7482,6 +7491,11 @@ async function runDueTasks(env) {
         if (t.repeat === "once") ft.enabled = false;
         ft.next_run = nextRunOf(ft);
         await env.KV.put(k.name, JSON.stringify(fresh));
+      }
+      if (!(await taskAudit({ type: status === "ok" ? "task_execution_completed" : "task_execution_failed" }, { status: status === "ok" ? "completed" : "failed", stage: status === "ok" ? "task_execution_completed" : "task_execution_failed" }))) {
+        const failed = (await env.KV.get(k.name, "json")) || [], current = failed.find((x) => x.id === t.id);
+        if (current) { current.last_status = "audit_failed"; current.last_result = "定时任务终态审计不可用，结果不可视为完成"; await env.KV.put(k.name, JSON.stringify(failed)); }
+        throw new Error("scheduled task execution audit unavailable at terminal state");
       }
     }
   }
@@ -8756,7 +8770,7 @@ const WORKER_DEFAULT = {
       }                                           // v90：Cron 改成每分钟一次后，热榜 / 定时任务 / 糖果指数仍然只在整 5 分钟跑，额度不变
       try { const r = await refreshHotList(e2); console.log("[cron] hot done", JSON.stringify({ ok: r.ok, skipped: !!r.skipped, error: r.error || "" })); }
       catch (e) { scheduledFailed = true; console.error("[cron] hot uncaught", e && e.stack || e); }
-      try { const n = await runDueTasks(e2); console.log("[cron] tasks done", n); } catch (e) { scheduledFailed = true; console.error("[cron] tasks failed", e && e.stack || e); }
+      try { const n = await runDueTasks(e2, scheduledExecution); console.log("[cron] tasks done", n); } catch (e) { scheduledFailed = true; console.error("[cron] tasks failed", e && e.stack || e); }
       try { const r = await refreshCandy(e2); console.log("[cron] candy done", JSON.stringify({ ok: r.ok, skipped: !!r.skipped })); } catch (e) { scheduledFailed = true; console.error("[cron] candy failed", e && e.stack || e); }
       await finishScheduled();
       console.log("[cron] finish", new Date().toISOString());
@@ -11815,13 +11829,13 @@ async function feishuEvent(request, env, ctx) {
 }
 
 // 跨入口 execution envelope：非仓库 Workbench 入口也必须保留 task/trace/policy/audit 关联。
-function codeChannelExecutionContext(channel, principal, taskId, requestId, session) {
+function codeChannelExecutionContext(channel, principal, taskId, requestId, session, ueapOverrides = {}) {
   const user = String(principal || '').trim(), id = codeTaskId(taskId), req = String(requestId || '').trim();
   const repo = 'channel/' + String(channel || '').trim().toLowerCase(), ref = 'events';
   const policy = workbenchPolicyScopeResolve({ mode: 'user_task', channel: String(channel || ''), principal: user, session: String(session || ''), taskKey: id, access: 'write', repo, ref, requireTask: true, expectedPrincipal: user, expectedSession: String(session || ''), expectedTaskKey: id, expectedRepo: repo, expectedRef: ref });
   if (!policy.ok) return null;
   return { version: 1, user, repo, ref, task_id: id, operation: 'channel.' + String(channel || '').toLowerCase() + '.event', session: String(session || ''), policy, request_id: req, trace_id: req,
-    ueap: { actor: user, tenant: '', project: '', parent_task_id: '', agent_run_id: id, deadline: null, budget: null, cancel: false, timeout: false, recovery: '', approval_ref: '', evidence_refs: [] }, at: new Date().toISOString() };
+    ueap: { actor: user, tenant: '', project: '', parent_task_id: '', agent_run_id: id, deadline: null, budget: null, cancel: false, timeout: false, recovery: '', approval_ref: '', evidence_refs: [], ...ueapOverrides }, at: new Date().toISOString() };
 }
 async function codeChannelExecutionRecord(env, context, event, fields = {}) {
   const normalized = codeExecutionContextNormalize(context);

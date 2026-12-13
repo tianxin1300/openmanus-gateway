@@ -135,6 +135,7 @@ test('UCK-CTX-008: scheduled task owner is passed through to the shared memory c
 
   const contextCalls = [];
   const modelCalls = [];
+  const auditEvents = [];
   const records = new Map([
     ['tasks:alice', [{ id: 'alice-task', prompt: 'Give me a concise reminder', enabled: true, repeat: 'daily', timezone: 'UTC', last_run_day: '' }]],
     ['tasks:bob', [{ id: 'bob-task', prompt: 'Give me a concise reminder', enabled: true, repeat: 'daily', timezone: 'UTC', last_run_day: '' }]]
@@ -152,6 +153,9 @@ test('UCK-CTX-008: scheduled task owner is passed through to the shared memory c
       return { text: 'scheduled response' };
     },
     stripApiLinks: (text) => ({ text, links: [] }),
+    codeNewTaskId: () => 'generated-task-id',
+    codeChannelExecutionContext: (channel, principal, taskId, requestId, session, ueap) => ({ task_id: taskId, ueap: { agent_run_id: taskId, ...ueap } }),
+    codeChannelExecutionRecord: async (_env, execution, event, fields) => { auditEvents.push({ execution, event, fields }); return { ok: true }; },
     taskIsDue: () => true,
     validTz: (value) => value || 'UTC',
     nowIn: () => ({ day: '2026-12-03' }),
@@ -180,4 +184,6 @@ test('UCK-CTX-008: scheduled task owner is passed through to the shared memory c
   assert.doesNotMatch(modelCalls[1][0].content, /MEMORY_CONTEXT_FOR:alice/);
   assert.equal(records.get('tasks:alice')[0].last_status, 'ok');
   assert.equal(records.get('tasks:bob')[0].last_status, 'ok');
+  assert.deepEqual(auditEvents.map((item) => item.event.type), ['task_execution_started', 'task_execution_completed', 'task_execution_started', 'task_execution_completed']);
+  assert.ok(auditEvents.every((item) => item.execution.ueap.recovery === 'retry_next_schedule'));
 });
