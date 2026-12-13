@@ -37,7 +37,8 @@ test('S5-SCHEDULE-ENVELOPE-01: scheduled execution records start and terminal li
   const scheduled = worker.slice(start, end);
   assert.match(scheduled, /codeChannelExecutionContext\("schedule"/);
   assert.match(scheduled, /type: "execution_started"/);
-  assert.match(scheduled, /type: scheduledFailed \? "execution_failed" : "execution_completed"/);
+  assert.match(scheduled, /const terminalType = scheduledFailed \? "execution_failed" : "execution_completed"/);
+  assert.match(scheduled, /await finishScheduled\(\)/);
 });
 
 test('S2-SCHEDULE-AUDIT-FAIL-CLOSED-01: scheduled execution stops or fails when audit persistence is unavailable', () => {
@@ -46,8 +47,11 @@ test('S2-SCHEDULE-AUDIT-FAIL-CLOSED-01: scheduled execution stops or fails when 
   const scheduled = worker.slice(start, end);
   assert.match(scheduled, /const writeScheduledAudit = async/);
   assert.match(scheduled, /execution audit unavailable/);
-  assert.match(scheduled, /scheduledExecution && !\(await writeScheduledAudit\(\{ type: "execution_started"/);
-  assert.match(scheduled, /writeScheduledAudit\(\{ type: scheduledFailed \? "execution_failed" : "execution_completed"/);
+  assert.match(scheduled, /if \(!scheduledExecution\)/);
+  assert.match(scheduled, /if \(!\(await writeScheduledAudit\(\{ type: "execution_started"/);
+  assert.match(scheduled, /const finishScheduled = async/);
+  assert.match(scheduled, /throw new Error\("execution audit unavailable at terminal state"\)/);
+  assert.doesNotMatch(scheduled, /scheduledExecution && !\(await writeScheduledAudit/);
 });
 
 test('S2-CHANNEL-AUDIT-FAIL-CLOSED-01: channel handlers do not ignore terminal audit failure', () => {

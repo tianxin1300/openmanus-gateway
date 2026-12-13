@@ -8703,7 +8703,17 @@ const WORKER_DEFAULT = {
     if (fiveMin) console.log("[cron] start", JSON.stringify({ scheduled: true, task_id: scheduledTaskId, request_id: scheduledRequestId, has_kv: !!env.KV, has_hot_key: !!String(env.TANG_HOT_KEY || env.TGMENG_KEY || "").trim(), at: new Date().toISOString() }));
     ctx.waitUntil((async () => {
       let scheduledFailed = false;
-      if (scheduledExecution && !(await writeScheduledAudit({ type: "execution_started", scheduled_time: scheduledAt }, { status: "accepted", stage: "execution_started" }))) return;
+      if (!scheduledExecution) {
+        console.error("[cron] execution context rejected", JSON.stringify({ task_id: scheduledTaskId, request_id: scheduledRequestId }));
+        return;
+      }
+      if (!(await writeScheduledAudit({ type: "execution_started", scheduled_time: scheduledAt }, { status: "accepted", stage: "execution_started" }))) return;
+      const finishScheduled = async () => {
+        const terminalType = scheduledFailed ? "execution_failed" : "execution_completed";
+        if (!(await writeScheduledAudit({ type: terminalType }, { status: scheduledFailed ? "failed" : "completed", stage: terminalType }))) {
+          throw new Error("execution audit unavailable at terminal state");
+        }
+      };
       try { const r = await agCronReminders(e2); if (r.sent || r.msg) console.log("[cron] reminders", JSON.stringify({ sent: r.sent || 0, pending: r.pending || 0, msg: r.msg || "" })); }
       catch (e) { scheduledFailed = true; console.error("[cron] reminders failed", e && e.message || e); }
       try { const swept = await codePendingSweep(e2); if (swept.count) console.log("[cron] pending-sweep", JSON.stringify(swept)); } catch (e) { scheduledFailed = true; console.error("[cron] pending-sweep failed", e && e.message || e); }   // v108：过期待处理改动兜底清理
@@ -8718,14 +8728,14 @@ const WORKER_DEFAULT = {
       }
       catch (e) { scheduledFailed = true; console.error("[cron] morning fail", String(e && e.message || e).slice(0, 160)); }
       if (!fiveMin) {
-        if (scheduledExecution && !(await writeScheduledAudit({ type: scheduledFailed ? "execution_failed" : "execution_completed" }, { status: scheduledFailed ? "failed" : "completed", stage: scheduledFailed ? "execution_failed" : "execution_completed" }))) scheduledFailed = true;
+        await finishScheduled();
         return;
       }                                           // v90：Cron 改成每分钟一次后，热榜 / 定时任务 / 糖果指数仍然只在整 5 分钟跑，额度不变
       try { const r = await refreshHotList(e2); console.log("[cron] hot done", JSON.stringify({ ok: r.ok, skipped: !!r.skipped, error: r.error || "" })); }
       catch (e) { scheduledFailed = true; console.error("[cron] hot uncaught", e && e.stack || e); }
       try { const n = await runDueTasks(e2); console.log("[cron] tasks done", n); } catch (e) { scheduledFailed = true; console.error("[cron] tasks failed", e && e.stack || e); }
       try { const r = await refreshCandy(e2); console.log("[cron] candy done", JSON.stringify({ ok: r.ok, skipped: !!r.skipped })); } catch (e) { scheduledFailed = true; console.error("[cron] candy failed", e && e.stack || e); }
-      if (scheduledExecution && !(await writeScheduledAudit({ type: scheduledFailed ? "execution_failed" : "execution_completed" }, { status: scheduledFailed ? "failed" : "completed", stage: scheduledFailed ? "execution_failed" : "execution_completed" }))) scheduledFailed = true;
+      await finishScheduled();
       console.log("[cron] finish", new Date().toISOString());
     })());
   }   // v89：Cron 先真实刷新热榜并记录每一步，再执行其他任务
