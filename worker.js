@@ -1569,7 +1569,12 @@ function codePreferencesPrompt(value) {
 const codeMemoryKey = (user, repo) => "code:memory:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160);
 async function codeMemoryLoad(env, user, repo) {
   if (!env.KV || !codeRepoOk(env, repo)) return [];
-  return (await env.KV.get(codeMemoryKey(user, repo), "json").catch(() => null) || []);
+  let rows;
+  try { rows = await env.KV.get(codeMemoryKey(user, repo), "json"); }
+  catch { console.error("[code-memory] KV read failed; append aborted to preserve stored state"); throw new Error("代码项目记忆读取失败，为避免覆盖旧数据，本次未修改"); }
+  if (rows == null) return [];
+  if (!Array.isArray(rows)) throw new Error("代码项目记忆格式异常，为避免覆盖旧数据，本次未修改");
+  return rows;
 }
 async function codeMemorySave(env, user, repo, rows) {
   if (!env.KV || !codeRepoOk(env, repo)) throw new Error("代码记忆仓库不在 CODE_REPOS 授权名单内");
@@ -12301,7 +12306,11 @@ async function agToolChat(env, messages, tools, toolChoice) {
 //     每次对话先读出来拼成 system 放最前面，回完再把这次的 user / assistant 文本写回去。用户：登录用户，没登录（Dify 来的）用 AGENT_USER。
 const LM_TTL = 7 * 86400, LM_CHAT_MAX = 50;
 const lmDay = (ms) => { const p = agParts(ms); return p.y + "-" + agPad(p.mo) + "-" + agPad(p.d); };   // 北京时间的日期
-const lmGet = async (env, k) => { try { return await env.KV.get(k, "json"); } catch { return null; } };
+const lmGet = async (env, k) => {
+  if (!env.KV) return null;
+  try { return await env.KV.get(k, "json"); }
+  catch { console.error("[memory] KV read failed; write aborted to preserve stored state"); throw new Error("长期记忆读取失败，为避免覆盖旧数据，本次未修改"); }
+};
 async function lmUserOf(request, env, url, token) {
   let u = null; try { u = await userFromReq(request, env, url, String(token || "")); } catch {}
   if (u) return u;
