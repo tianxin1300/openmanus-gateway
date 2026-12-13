@@ -833,6 +833,8 @@ async function codeWorkbenchBranchCurrent(env, user, repo, options = {}) {
     }
     return { ok: false, active: false, repo, msg: "GitHub 临时分支状态检查失败，已保留本地分支记录：" + (ref.msg || ("HTTP " + ref.status)) };
   }
+  if (String(record.status || "").startsWith("discard_")) return { ok: false, status: 409, active: false, repo, ...record, discard_recovery: true, branch_deleted: false,
+    msg: "临时分支正在丢弃或等待恢复；请重试丢弃，不得继续编辑、预览或合并。" };
   if (record.status === "checkpoint_cleanup_required") {
     return { ok: false, active: false, repo, branch: record.branch, checkpoint_failed: true, msg: "该临时分支的任务检查点未能持久化，已禁止继续写入；请先清理该分支。" };
   }
@@ -1233,8 +1235,18 @@ async function codeWorkbenchBranchDiscardUnlocked(env, user, body = {}) {
     catch (_) { discardAuthorized = null; }
     if (!discardAuthorized) return { ok: false, status: 503, audit_failed: true, msg: "丢弃授权审计未能持久化，已拒绝删除 GitHub 分支。" };
   }
+  record.status = "discard_pending";
+  record.updated_at = new Date().toISOString();
+  try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); }
+  catch (recordError) { return { ok: false, status: 503, recovery_record_saved: false, msg: "丢弃恢复状态未能持久化，未删除 GitHub 分支：" + (recordError && recordError.message || "KV 写入失败") }; }
   const deleted = await codeDeleteBranch(env, repo, record.branch);
-  if (!deleted.ok && deleted.status !== 404) return { ok: false, msg: "GitHub 删除临时分支失败，记录保留：" + deleted.msg };
+  if (!deleted.ok && deleted.status !== 404) {
+    record.status = "discard_delete_failed";
+    record.updated_at = new Date().toISOString();
+    let recoveryRecordSaved = false;
+    try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); recoveryRecordSaved = true; } catch (_) {}
+    return { ok: false, recovery_record_saved: recoveryRecordSaved, msg: "GitHub 删除临时分支失败，恢复记录保留：" + deleted.msg };
+  }
   const auditId = "workbench-discard-" + record.branch;
   try {
     const history = await codeHistoryLoad(env, user, repo);
@@ -1249,19 +1261,27 @@ async function codeWorkbenchBranchDiscardUnlocked(env, user, body = {}) {
     try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); recoveryRecordSaved = true; } catch (_) {}
     return { ok: false, discarded: true, branch_deleted: true, audit_saved: false, recovery_record_saved: recoveryRecordSaved, msg: "临时分支已删除，但操作者审计记录写入失败；" + (recoveryRecordSaved ? "恢复状态已保留，刷新后仍可重试：" : "恢复状态也未能保存，请勿关闭页面并立即重试：") + (auditError && auditError.message || "审计写入失败") };
   }
+  if (codeTaskId(record.task_id)) {
+    let discardedTask;
+    try { discardedTask = await codeTaskRecord(env, user, repo, record.task_id, { status: "discarded", stage: "discarded", branch: record.branch, ...(typeof codeWorkbenchExecutionContext === "function" && discardPolicy ? { execution_context: codeWorkbenchExecutionContext(user, repo, record.branch, record.task_id, "workbench.branch.discard", discardPolicy) } : {}), event: { type: "discarded", branch: record.branch } }); }
+    catch (_) { discardedTask = null; }
+    if (!discardedTask) {
+      record.status = "discard_task_record_failed";
+      record.discard_audit_id = auditId;
+      record.updated_at = new Date().toISOString();
+      let recoveryRecordSaved = false;
+      try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); recoveryRecordSaved = true; } catch (_) {}
+      return { ok: false, status: 503, discarded: true, branch_deleted: true, audit_saved: true, task_event_saved: false, recovery_record_saved: recoveryRecordSaved, msg: "临时分支已删除，但任务丢弃事件未能持久化；" + (recoveryRecordSaved ? "恢复记录已保留，请重试状态收敛。" : "原 discard_pending 恢复记录仍保留，请重试状态收敛。") };
+    }
+  }
   try { await env.KV.delete(key); }
   catch (recordError) {
     record.status = "discard_record_cleanup_failed";
     record.discard_audit_id = auditId;
     record.updated_at = new Date().toISOString();
-    await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }).catch(() => null);
-    return { ok: false, discarded: true, branch_deleted: true, audit_saved: true, msg: "临时分支已删除且审计已记录，但状态记录清理失败；刷新后仍可重试清理：" + (recordError && recordError.message || "KV 删除失败") };
-  }
-  if (codeTaskId(record.task_id)) {
-    let discardedTask;
-    try { discardedTask = await codeTaskRecord(env, user, repo, record.task_id, { status: "discarded", stage: "discarded", branch: record.branch, ...(typeof codeWorkbenchExecutionContext === "function" && discardPolicy ? { execution_context: codeWorkbenchExecutionContext(user, repo, record.branch, record.task_id, "workbench.branch.discard", discardPolicy) } : {}), event: { type: "discarded", branch: record.branch } }); }
-    catch (_) { discardedTask = null; }
-    if (!discardedTask) return { ok: false, status: 503, discarded: true, branch_deleted: true, audit_saved: true, task_event_saved: false, msg: "临时分支已删除，但任务丢弃事件未能持久化；恢复记录已保留，请重试状态收敛。" };
+    let recoveryRecordSaved = false;
+    try { await env.KV.put(key, JSON.stringify(record), { expirationTtl: 2592000 }); recoveryRecordSaved = true; } catch (_) {}
+    return { ok: false, discarded: true, branch_deleted: true, audit_saved: true, task_event_saved: true, recovery_record_saved: recoveryRecordSaved, msg: "临时分支已删除且任务事件已记录，但状态记录清理失败；恢复记录" + (recoveryRecordSaved ? "已保留，可重试清理：" : "可能仅保留原 discard_pending 状态，请重试清理：") + (recordError && recordError.message || "KV 删除失败") };
   }
   return { ok: true, discarded: true, task_id: codeTaskId(record.task_id) || "", branch: record.branch, main_untouched: true, audit_saved: true };
 }
