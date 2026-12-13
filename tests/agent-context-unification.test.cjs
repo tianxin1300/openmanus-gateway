@@ -113,21 +113,23 @@ test('UCK-CTX-006: OpenAI-compatible chat uses the same context builder for tool
 
 
 test('UCK-CTX-007: scheduled tasks resolve their owner from the storage key and use shared user context', () => {
-  const promptStart = worker.indexOf('async function execTaskPrompt(t, env, user)');
+  const promptStart = worker.indexOf('async function execTaskPrompt(t, env, user, executionContext = null)');
   const promptEnd = worker.indexOf('async function runDueTasks', promptStart);
   const dueStart = promptEnd;
   const dueEnd = worker.indexOf('/* ===== EXP_CORE', dueStart);
   assert.ok(promptStart >= 0 && promptEnd > promptStart && dueEnd > dueStart);
   const prompt = worker.slice(promptStart, promptEnd);
   const due = worker.slice(dueStart, dueEnd);
-  assert.match(prompt, /agentContextBuild\(env, \{ user, channel: "schedule"/);
+  assert.match(prompt, /agentContextBuild\(env,\s*\{\s*user, channel: "schedule"/);
+  assert.match(prompt, /task_id: executionContext && executionContext\.task_id/);
+  assert.match(prompt, /request_id: executionContext && executionContext\.request_id/);
   assert.match(due, /const taskUser = String\(k\.name \|\| ""\)\.startsWith\("tasks:"\)/);
-  assert.match(due, /execTaskPrompt\(t, env, taskUser\)/);
+  assert.match(due, /execTaskPrompt\(t, env, taskUser, taskExecution\)/);
 });
 
 
 test('UCK-CTX-008: scheduled task owner is passed through to the shared memory context without cross-user mixing', async () => {
-  const promptStart = worker.indexOf('async function execTaskPrompt(t, env, user)');
+  const promptStart = worker.indexOf('async function execTaskPrompt(t, env, user, executionContext = null)');
   const promptEnd = worker.indexOf('async function runDueTasks', promptStart);
   const dueStart = promptEnd;
   const dueEnd = worker.indexOf('/* ===== EXP_CORE', dueStart);
@@ -154,7 +156,11 @@ test('UCK-CTX-008: scheduled task owner is passed through to the shared memory c
     },
     stripApiLinks: (text) => ({ text, links: [] }),
     codeNewTaskId: () => 'generated-task-id',
-    codeChannelExecutionContext: (channel, principal, taskId, requestId, session, ueap) => ({ task_id: taskId, ueap: { agent_run_id: taskId, ...ueap } }),
+    codeChannelExecutionContext: (channel, principal, taskId, requestId, session, ueap) => ({
+      task_id: taskId, request_id: requestId, trace_id: requestId,
+      policy: { ok: true, scope: { principal, channel, session, taskKey: taskId } },
+      ueap: { agent_run_id: taskId, ...ueap }
+    }),
     codeChannelExecutionRecord: async (_env, execution, event, fields) => { auditEvents.push({ execution, event, fields }); return { ok: true }; },
     taskIsDue: () => true,
     validTz: (value) => value || 'UTC',
@@ -178,6 +184,8 @@ test('UCK-CTX-008: scheduled task owner is passed through to the shared memory c
   assert.equal(ran, 2);
   assert.deepEqual(contextCalls.map((item) => item.user), ['alice', 'bob']);
   assert.ok(contextCalls.every((item) => item.channel === 'schedule' && item.includeProjectMemory === false));
+  assert.ok(contextCalls.every((item) => item.task_id === 'generated-task-id'));
+  assert.deepEqual(contextCalls.map((item) => item.request_id), ['schedule-task:alice-task', 'schedule-task:bob-task']);
   assert.match(modelCalls[0][0].content, /MEMORY_CONTEXT_FOR:alice/);
   assert.match(modelCalls[1][0].content, /MEMORY_CONTEXT_FOR:bob/);
   assert.doesNotMatch(modelCalls[0][0].content, /MEMORY_CONTEXT_FOR:bob/);

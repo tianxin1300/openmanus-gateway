@@ -7426,7 +7426,7 @@ async function procureReply(env, p) {
   return procureRender(r, p, note);
 }
 // ===== /v87 =====
-async function execTaskPrompt(t, env, user) {
+async function execTaskPrompt(t, env, user, executionContext = null) {
   // v81：和聊天一样先自动选连接器查真实资料（天气 / 新闻 / 搜索…），再让模型回答，并附“来源”。以前定时任务只问模型，查天气会编。
   let text = "", status = "ok";
   const q = String(t.prompt || t.title).slice(-12000);
@@ -7448,7 +7448,16 @@ async function execTaskPrompt(t, env, user) {
         if (cids.length) { connRes = await runConnectors(cids, q, env); msgs = mergeSys(msgs, connSystem(connRes)); }
       }
     } catch {}
-    const cognitive = await agentContextBuild(env, { user, channel: "schedule", includeProjectMemory: false, includePreferences: false });
+    const cognitive = await agentContextBuild(env, {
+      user, channel: "schedule", source: executionContext ? "scheduled_task" : "schedule",
+      task_id: executionContext && executionContext.task_id || "",
+      operation: executionContext ? "schedule.task.run" : "schedule.task.execute",
+      request_id: executionContext && executionContext.request_id || "",
+      trace_id: executionContext && executionContext.trace_id || "",
+      policy: executionContext && executionContext.policy || null,
+      checkpoint: executionContext ? { stage: "task_execution" } : null,
+      includeProjectMemory: false, includePreferences: false
+    });
     if (cognitive.systemPrompt) msgs = mergeSys(msgs, cognitive.systemPrompt);
     const r = await tryAllFree(msgs, env, async () => {}, false); text = r ? r.text : "";
     if (!text) status = "failed";
@@ -7486,7 +7495,7 @@ async function runDueTasks(env, parentExecution = null) {
         if (current) { current.last_run_at = Date.now(); current.last_status = "audit_failed"; current.last_result = "定时任务执行审计不可用，已拒绝执行"; await env.KV.put(k.name, JSON.stringify(skipped)); }
         throw new Error("scheduled task execution audit unavailable at start");
       }
-      const { text, status, links } = await execTaskPrompt(t, env, taskUser);
+      const { text, status, links } = await execTaskPrompt(t, env, taskUser, taskExecution);
       const fresh = (await env.KV.get(k.name, "json")) || []; const ft = fresh.find((x) => x.id === t.id);
       if (ft) {
         Object.assign(ft, { last_run_day: n.day, last_run_at: Date.now(), last_status: status, last_result: text.slice(0, 6000), last_links: links, updated_at: Date.now() });
@@ -13137,9 +13146,49 @@ async function handle(request, env, ctx) {
       const id = decodeURIComponent(path.split("/")[4]);
       const t0 = (await loadTasks(user)).find(x=>x.id===id);
       if (!t0) return json({ ok: false, msg: "没找到这个任务（可能已被删除）" }, 404);
-      const { text, status, links } = await execTaskPrompt(t0, env);
-      const fresh = await loadTasks(user), ft = fresh.find(x=>x.id===id);
-      if (ft) { Object.assign(ft, { last_run_at: Date.now(), last_status: status, last_result: text.slice(0, 6000), last_links: links, updated_at: Date.now() }); await env.KV.put("tasks:"+user, JSON.stringify(fresh)); }
+      const runTaskId = codeNewTaskId();
+      const requestId = String(request.headers.get("X-Request-ID") || "schedule-manual:" + runTaskId).trim().slice(0, 160);
+      const execution = codeChannelExecutionContext("schedule", user, runTaskId, requestId, "schedule-manual:" + id, {
+        agent_run_id: runTaskId, recovery: "manual_retry"
+      });
+      const taskAudit = async (event, fields) => execution && codeChannelExecutionRecord(env, execution, event, fields);
+      const markAuditFailure = async (resultNote = "计划任务执行审计不可用，已拒绝执行") => {
+        try {
+          const failed = await loadTasks(user), current = failed.find((x) => x.id === id);
+          if (current) {
+            Object.assign(current, { last_run_at: Date.now(), last_status: "audit_failed", last_result: resultNote, updated_at: Date.now() });
+            await env.KV.put("tasks:" + user, JSON.stringify(failed));
+          }
+        } catch {}
+      };
+      if (!execution ||
+          !(await taskAudit({ type: "task_execution_started", execution_mode: "manual", source_task_id: String(t0.id || "") }, { status: "accepted", stage: "task_execution_started" })) ||
+          !(await taskAudit({ type: "intent_declared", intent: "run_scheduled_task", execution_mode: "manual", source_task_id: String(t0.id || "") }, { status: "accepted", stage: "intent_declared" })) ||
+          !(await taskAudit({ type: "authorization_decided", decision: "allow", reason: "authenticated_owner_task", execution_mode: "manual", source_task_id: String(t0.id || "") }, { status: "accepted", stage: "authorization_decided" }))) {
+        await markAuditFailure();
+        return json({ ok: false, status: "audit_failed", result: "", links: [], msg: "计划任务执行审计不可用，已拒绝执行" }, 503);
+      }
+      let text = "", status = "failed", links = [];
+      try {
+        const result = await execTaskPrompt(t0, env, user, execution);
+        text = String(result.text || ""); status = result.status; links = Array.isArray(result.links) ? result.links : [];
+      } catch (error) { text = String(error && error.message || error); }
+      let persisted = false;
+      try {
+        const fresh = await loadTasks(user), ft = fresh.find(x => x.id === id);
+        if (ft) {
+          Object.assign(ft, { last_run_at: Date.now(), last_status: status, last_result: text.slice(0, 6000), last_links: links, updated_at: Date.now() });
+          await env.KV.put("tasks:" + user, JSON.stringify(fresh));
+          persisted = true;
+        }
+      } catch {}
+      const terminalStatus = status === "ok" && persisted ? "completed" : "failed";
+      const terminalType = terminalStatus === "completed" ? "task_execution_completed" : "task_execution_failed";
+      if (!(await taskAudit({ type: terminalType, execution_mode: "manual", source_task_id: String(t0.id || ""), result_status: status }, { status: terminalStatus, stage: terminalType, result_persisted: persisted }))) {
+        await markAuditFailure("计划任务终态审计不可用，结果不可视为完成");
+        return json({ ok: false, status: "audit_failed", result: text.slice(0, 6000), links, msg: "计划任务终态审计不可用，结果不可视为完成" }, 503);
+      }
+      if (!persisted) return json({ ok: false, status: "failed", result: text.slice(0, 6000), links, msg: "任务结果未能可靠保存" }, 503);
       return json({ ok: status === "ok", status, result: text.slice(0, 6000), links, msg: status === "ok" ? "" : "这次执行没拿到结果：" + text.slice(0, 200) });
     }
     if (path.match(/^\/api\/tasks\/schedules\/[^/]+$/) && request.method === "DELETE") {
