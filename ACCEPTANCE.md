@@ -2357,3 +2357,11 @@ This is local evidence for the integrated code tree. It does not close the separ
 ### 本轮全量测试结果更正
 
 上述提交前待重跑项已于当前工作树完成：`npm test` `1122/1122` 通过，0 failed、0 skipped（日志 `/tmp/p0-ledger-npm-test.log`）。该结果仍是提交前工作树证据，不可冒充最终提交 SHA 的 Actions 验证。
+
+
+### 精确 SHA Actions 结果：`cb8fd06d04417d65ae599ebfd34b95871b0c34ed`
+
+- GitHub Actions Run [49109072494](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49109072494)，workflow_dispatch，head SHA 精确匹配 `cb8fd06d…`，总体 success。L1/L2 job `151064403664`：L1 unit tests 实际执行并成功；L2 affected-module tests 未执行，workflow 记录为 `L2_NOT_REQUIRED`（不可表述为 PASS）。exact-SHA manifest 恢复及校验步骤成功。
+- L3 job `151064601492` 成功；GitHub branch/pull-request lifecycle 与 Workbench merge transaction GitHub API E2E 两步骤均实际执行并通过。
+- L4 job `151064601465` 成功；隔离 Cloudflare Pages Preview 部署及 Chromium readiness 实际通过；Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9th generation 四项目均实际执行并通过；输出 secret-canary scan 与诊断状态记录成功，Playwright artifact 上传成功。
+- Node.js 20 action 弃用提示为 warning。该结果绑定 `cb8fd06d…`；本段是对该 SHA 的精确记录。若后续文档另行提交，不能将本次 Actions 自动外推到后续 SHA。

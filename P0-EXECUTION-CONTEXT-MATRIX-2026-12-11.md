@@ -104,3 +104,6 @@ Ledger 两项真实运行时测试文件通过 `16/16`：新增滚动超过 100 
 
 
 提交前工作树全量 `npm test` 已重跑：`1122/1122` 通过，0 failed、0 skipped（日志 `/tmp/p0-ledger-npm-test.log`）。此为本地工作树结果，最终 SHA 的 Actions 尚待验证。
+
+
+精确 SHA `cb8fd06d04417d65ae599ebfd34b95871b0c34ed` 的 Run [49109072494](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49109072494) 已完成并 success：L1 实际执行通过；L2 未要求（`L2_NOT_REQUIRED`，不是 PASS）；L3 branch/PR lifecycle 与 Workbench merge transaction 均实际通过；L4 Pages Preview readiness 与四个指定设备（Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9th generation）均实际执行通过，secret scan/artifact 上传通过。job IDs：`151064403664`、`151064601492`、`151064601465`。这是 `cb8fd06d` 的证据；本段后续文档提交将产生新 SHA，不能声称本次 Actions 绑定到新 SHA。

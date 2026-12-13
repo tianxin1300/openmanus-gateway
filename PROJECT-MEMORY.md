@@ -632,3 +632,8 @@ Remote `fix/p0-agent-execution-chain` was at `21a192d8bdf73befb54193d22476b27a3b
 
 
 本轮提交前工作树全量 `npm test` 已重新执行并通过 `1122/1122`，0 failed、0 skipped，日志 `/tmp/p0-ledger-npm-test.log`。该结果不绑定最终提交 SHA；仍须依赖最终 SHA Actions 记录。
+
+
+### Actions 实测补录（绑定 `cb8fd06d04417d65ae599ebfd34b95871b0c34ed`）
+
+Run [49109072494](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49109072494) 总体 success。L1 实际执行通过；L2 未执行，workflow 明确标注 `L2_NOT_REQUIRED`；L3 两项 GitHub API E2E 实际通过；L4 Pages Preview readiness、Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9th generation 均实际执行通过，Secret Canary 扫描与 artifact 上传成功。job IDs：L1/L2 `151064403664`、L3 `151064601492`、L4 `151064601465`。Node.js 20 弃用为 warning。该 Actions 只验证上述精确 SHA；后续如产生新 SHA，须另行验证。
