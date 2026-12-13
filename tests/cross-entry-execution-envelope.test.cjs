@@ -73,6 +73,18 @@ test('S2-CHANNEL-AUDIT-FAIL-CLOSED-01: channel handlers do not ignore terminal a
   assert.match(worker, /reply_sent[\s\S]*throw new Error\("execution audit unavailable"\)/);
 });
 
+test('S2-CHANNEL-AUDIT-FAILURE-OBSERVABLE-01: handler failure audit storage errors are observable', () => {
+  const feishuStart = worker.indexOf('if (type === "im.message.receive_v1" && body.event)');
+  const slackStart = worker.indexOf('async function slackEvent', feishuStart);
+  const webChatStart = worker.indexOf('if (path === "/api/chat" && request.method === "POST")');
+  const openAiStart = worker.indexOf('if (path === "/v1/chat/completions" && request.method === "POST")');
+  assert.ok(feishuStart >= 0 && slackStart > feishuStart && webChatStart >= 0 && openAiStart > webChatStart);
+  for (const route of [worker.slice(feishuStart, slackStart), worker.slice(slackStart, webChatStart), worker.slice(webChatStart, openAiStart)]) {
+    assert.match(route, /失败审计未持久化/);
+    assert.doesNotMatch(route, /codeChannelExecutionRecord\([^\n]+\)\.catch\(\(\) => null\)/);
+  }
+});
+
 test('S5-ISSUE-AGENT-ENVELOPE-01: Issue Agent forwards and logs backend correlation IDs', () => {
   assert.match(issueAgent, /"X-OpenManus-Task-Id": taskId/);
   assert.match(issueAgent, /"X-Request-Id": requestId/);

@@ -11818,7 +11818,10 @@ async function feishuEvent(request, env, ctx) {
         await fsHandleMessage(request, { ...env, __OPENMANUS_EXECUTION_TASK_ID: taskId }, ctx, body.event);
         if (!(await codeChannelExecutionRecord(env, execution, { type: "handler_completed", event_id: eventId }, { status: "completed", stage: "handler_completed" }))) throw new Error("execution audit unavailable");
       } catch (error) {
-        await codeChannelExecutionRecord(env, execution, { type: "handler_failed", error: String(error && error.message || error).slice(0, 200) }, { status: "failed", stage: "handler_failed" }).catch(() => null);
+        let failureAuditSaved = false;
+        try { failureAuditSaved = !!(await codeChannelExecutionRecord(env, execution, { type: "handler_failed", error: String(error && error.message || error).slice(0, 200) }, { status: "failed", stage: "handler_failed" })); }
+        catch (auditError) { console.error("[feishu] 失败审计异常", auditError && auditError.message || auditError); }
+        if (!failureAuditSaved) console.error("[feishu] 失败审计未持久化");
         console.error("[feishu] 处理失败", error && error.message || error);
       }
     })();
@@ -12030,7 +12033,10 @@ async function slackEvent(request, env, ctx) {
       return json({ ok: false, error: "execution_audit_unavailable" }, 503);
     }
     const task = slackHandleEvent(env, ev, execution).catch(async (err) => {
-      await codeChannelExecutionRecord(env, execution, { type: "event_failed", error: String(err && err.message || err).slice(0, 200) }, { status: "failed", stage: "event_failed" }).catch(() => null);
+      let failureAuditSaved = false;
+      try { failureAuditSaved = !!(await codeChannelExecutionRecord(env, execution, { type: "event_failed", error: String(err && err.message || err).slice(0, 200) }, { status: "failed", stage: "event_failed" })); }
+      catch (auditError) { console.error("[slack] 失败审计异常:", auditError && auditError.message || auditError); }
+      if (!failureAuditSaved) console.error("[slack] 失败审计未持久化");
       console.error("[slack] 处理异常:", err && err.message || err);
     });
     if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(task);
@@ -13427,7 +13433,10 @@ async function handle(request, env, ctx) {
       const cx = { request, env, ctx, chat, task_id: taskId, tag: "", msg: {}, openId: boundOpenId, feishuIdentityBound: !!boundOpenId, memoryUser: user || "", repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", source: "web", operation: "chat", request_id: requestId, trace_id: traceId, ref: String(b.ref || "").slice(0, 160), toolPolicy: { version: 1, mode: "user_task", channel: "web_chat", principal: String(user || ""), session: chat, taskKey }, link: userLink, linkUrl: userLinkUrl, resourceKey, resourceRefs: user ? await fsResourceGet(env, resourceKey) : [], userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: user ? await fsTurnGet(env, tkey) : null, pend: user ? await fsPendGet(env, pkey) : null, task: user ? await fsTaskGet(env, taskKey) : null, taskKey, wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
       const history = Array.isArray(b.history) ? b.history : [];
       let r; try { r = await runWorkChat({ env, request, ctx, text, cx, history }); } catch (e) {
-        await codeChannelExecutionRecord(env, execution, { type: "handler_failed", error: String(e && e.message || e).slice(0, 200) }, { status: "failed", stage: "handler_failed" }).catch(() => null);
+        let failureAuditSaved = false;
+        try { failureAuditSaved = !!(await codeChannelExecutionRecord(env, execution, { type: "handler_failed", error: String(e && e.message || e).slice(0, 200) }, { status: "failed", stage: "handler_failed" })); }
+        catch (auditError) { console.error("[web_chat] 失败审计异常", auditError && auditError.message || auditError); }
+        if (!failureAuditSaved) console.error("[web_chat] 失败审计未持久化");
         return json({ ok: false, msg: "聊天核心出错：" + String(e && e.message || e).slice(0, 200) }, 500);
       }
       if (!(await codeChannelExecutionRecord(env, execution, { type: "response_ready", tool_count: Array.isArray(r.steps) ? r.steps.length : 0 }, { status: "completed", stage: "response_ready" }))) return json({ ok: false, status: "partial", msg: "执行完成但审计保存失败，结果不可确认", task_id: taskId, request_id: requestId, trace_id: traceId }, 503);
