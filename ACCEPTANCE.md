@@ -2365,3 +2365,23 @@ This is local evidence for the integrated code tree. It does not close the separ
 - L3 job `151064601492` 成功；GitHub branch/pull-request lifecycle 与 Workbench merge transaction GitHub API E2E 两步骤均实际执行并通过。
 - L4 job `151064601465` 成功；隔离 Cloudflare Pages Preview 部署及 Chromium readiness 实际通过；Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9th generation 四项目均实际执行并通过；输出 secret-canary scan 与诊断状态记录成功，Playwright artifact 上传成功。
 - Node.js 20 action 弃用提示为 warning。该结果绑定 `cb8fd06d…`；本段是对该 SHA 的精确记录。若后续文档另行提交，不能将本次 Actions 自动外推到后续 SHA。
+
+## 2026-12-13 手动计划任务执行链修复
+
+- 基线为 `01b4ce5966af1addfdba59ac2464625b12270bb9`，分支为 `fix/p0-agent-execution-chain`。代码提交 `9d6317aa9f4cb8fb383662960aca9bff2adad68c` 已推送至该分支；main 仍为 `1093ad5363363bce12a01ecc07522bfb2f6a9f2b`，本轮未合并 main。
+- `/api/tasks/schedules/:id/run` 现在把 `userFromReq` 得到的用户传给 `execTaskPrompt()`。任务仍从该用户的 `tasks:<user>` 记录中读取。执行前创建现有 `codeChannelExecutionContext()` envelope，并依序持久化 started、intent、owner-scope authorization 事件；事件绑定同一 task_id、request_id、trace_id 和 schedule record ID。Execution Context 同时传入共享 `agentContextBuild()`。自动计划任务路径也把已有 child envelope 传入 Context Builder。
+- 初始审计或 Ledger 写入失败时 handler 返回 503 且不调用模型。终态审计失败时 handler 返回 503、状态为 `audit_failed`，不报告成功；任务记录明确标为结果不可视为完成。正常响应字段保持既有 `ok/status/result/links/msg` 形状。
+- 新增 `tests/scheduled-task-manual-runtime.test.cjs` 的三个真实 `Worker.fetch` 用例，使用受控 AI provider fixture，验证双用户 owner/memory 隔离、execution envelope 与四阶段事件关联、开始审计失败不执行，以及终态 Ledger 失败不返回成功。更新 `tests/agent-context-unification.test.cjs` 对自动任务上下文透传的断言。
+- 在代码 SHA `9d6317aa9f4cb8fb383662960aca9bff2adad68c` 执行：定向 context/envelope/runtime 集合 `19/19`；全量 `npm test` `1125/1125`，0 failed、0 skipped；`npm run lint`、测试文件 `node --check`、`git diff --check` 均通过。
+- Actions Run [49113311976](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49113311976) 的 `head_sha` 精确匹配 `9d6317aa9f4cb8fb383662960aca9bff2adad68c`，总体 success。L1 实际执行通过；L2 标记 `L2_NOT_REQUIRED`，不是 PASS；L3 job skipped；L4 job skipped（本轮明确 `authorize_l4=no`，未部署 Pages Preview，也未运行浏览器项目）。L1/L2 job ID `151077848098`，L3 `151078012905`，L4 `151078013610`。Node.js 20 deprecation 为 warning。
+- 局部 Scheduled manual-run 缺口状态：`IMPLEMENTED_NOT_INTEGRATED`。S5 和 P0 仍未完成；未合并 main、未部署生产、未修改生产变量或读取/修改生产 KV。
+
+## 2026-12-13 GitHub MCP 与 Cloudflare Secrets 访问核查补充
+
+- 既往外部协议探测成功：未认证 `initialize` 与 `tools/list` 返回 MCP 工具；清单含 `get_file`、`update_file`。曾实际调用未认证 `get_file` 读取 `tianxin1300/openmanus-gateway` 的 `frontend/index.html`，HTTP 200。未调用 `update_file`，无任何写入证据。这是历史结果，不是本次部署状态证明。
+- 本次对 `https://my-github-mcp.tianxinyuan881.workers.dev/mcp` 的响应为 Cloudflare HTTP 1010 `browser_signature_banned`。按要求未重试；这不能定位 Server 源码、Worker 名称或部署仓库。Endpoint、`frontend/index.html` 的 `wb-devbench` 与 `tests/workbench-ui.spec.cjs` 保持原样。
+- Server 源码、部署配置、绑定 Git 仓库、构建来源/历史、`get_file`/`update_file` 服务端认证、仓库 allowlist、路径限制与写入授权均未验证。历史未认证 `get_file` 的 200 是已验证的读取边界缺口；`update_file` 暴露在工具 schema 中，但写入授权是否存在未知。最小修复需要目标 Worker 源码只读访问、部署配置/历史只读访问，以及非生产 Preview Worker 的发布验证权限；不授权真实写工具或生产部署。
+- 本次 GitHub Actions repository secrets/variables 元数据接口分别返回 HTTP 403 `Resource not accessible by integration`，因此无法确认 Repository secrets/variables 的名称和存在性。GitHub 当前列出 `workbench-preview` Environment，其 secrets 与 variables 列表均为零项。工作流源码引用 `secrets.CLOUDFLARE_API_TOKEN` 和 `secrets.CLOUDFLARE_ACCOUNT_ID`；这些是工作流依赖名称，不是本会话读取到的 Secret 值或 Settings 存在性证明。
+- Actions Run `49110212655` 在旧 SHA `01b4ce5966af1addfdba59ac2464625b12270bb9` 成功部署隔离 Cloudflare Pages PR Preview，并通过当次 L4。它证明该次 Pages Preview 工作流可用，不证明凭据具备目标 MCP Worker 的只读查询或发布权限。未发现该 Endpoint 对应 Worker 的源仓库或绑定配置，不能据此声称 Server 源码不存在。
+- 所需最小只读权限：GitHub repository Actions Secrets/Variables 元数据只读；Cloudflare 正确 Account ID 下的 Workers Scripts:Read，以及读取已部署绑定/路由所需的最小只读权限。当前 GitHub Connector 对上述 repository metadata 返回 403；`My Browser` connector 在 Session 中为 disabled。未读取、输出或记录任何 Secret 明文；未发起 Cloudflare API 写操作。
+- MCP Server 服务端安全项状态：`GAP_NOT_VERIFIED`。P0 不因本次运行时修复或 Actions 通过而完成。

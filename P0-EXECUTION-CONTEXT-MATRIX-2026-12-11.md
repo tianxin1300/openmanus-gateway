@@ -107,3 +107,14 @@ Ledger 两项真实运行时测试文件通过 `16/16`：新增滚动超过 100 
 
 
 精确 SHA `cb8fd06d04417d65ae599ebfd34b95871b0c34ed` 的 Run [49109072494](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49109072494) 已完成并 success：L1 实际执行通过；L2 未要求（`L2_NOT_REQUIRED`，不是 PASS）；L3 branch/PR lifecycle 与 Workbench merge transaction 均实际通过；L4 Pages Preview readiness 与四个指定设备（Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9th generation）均实际执行通过，secret scan/artifact 上传通过。job IDs：`151064403664`、`151064601492`、`151064601465`。这是 `cb8fd06d` 的证据；本段后续文档提交将产生新 SHA，不能声称本次 Actions 绑定到新 SHA。
+
+## 2026-12-13 Scheduled manual-run and MCP access status
+
+| P0 item | Evidence | Status |
+|---|---|---|
+| Scheduled task manual run | Commit `9d6317aa9f4cb8fb383662960aca9bff2adad68c`; authenticated owner passed to shared Context Builder; start/intent/owner-scope authorization/terminal evidence; real `Worker.fetch` coverage including start and terminal Ledger failures | `IMPLEMENTED_NOT_INTEGRATED` |
+| GitHub MCP server-side security | Historical unauthenticated `get_file` returned HTTP 200; `update_file` was listed but not called; current endpoint probe returned HTTP 1010; target Worker source and deployed authorization boundary inaccessible | `GAP_NOT_VERIFIED` |
+
+For Scheduled manual-run SHA `9d6317aa9f4cb8fb383662960aca9bff2adad68c`, `npm test` passed `1125/1125`, 0 failed/0 skipped; `npm run lint`, syntax, and diff checks passed. Actions Run [49113311976](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49113311976) matches that SHA: L1 passed; L2 `L2_NOT_REQUIRED`; L3 skipped; L4 skipped by explicit `authorize_l4=no`. This does not complete S5. Overall P0 remains open.
+
+Repository-level GitHub Actions secrets/variables names could not be listed because both metadata endpoints returned HTTP 403. The only listed Environment, `workbench-preview`, has zero Environment secrets and variables. Workflow source references `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`; no values were accessed. Run `49110212655` only proves the old SHA's isolated Pages Preview path worked, not that the credential can inspect or deploy the MCP Worker. Required next access is GitHub Actions secrets/variables metadata read and Cloudflare account-scoped Workers Scripts:Read plus minimal deployed binding/route read. `My Browser` is disabled. No production changes or MCP write calls were made.
