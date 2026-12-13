@@ -2,20 +2,20 @@
 
 日期：2026-12-11
 分支：`fix/p0-agent-execution-chain`
-代码验证 SHA：`8321d942af58e39796c861295cae4daf87daf1c3`；本矩阵随后仅追加验收记录提交。
+代码验证 SHA：`1df33bf7cc48050577519a785487c7f5aa1fddac`；本矩阵随后仅追加验收记录提交。
 
 ## 本轮已实现
 
 | 阶段 | 代码入口 | 持久化内容 | 状态 |
 |---|---|---|---|
 | S1 Feishu 安全 | Feishu OAuth、refresh、toolcheck、用户 token 存储 | 加密 token、fail-closed、保存失败传播、诊断提示 | 已实现，已提交，已定向和全量验证；MCP Connector 真实发现/认证/调用仍未完成独立核验 |
-| S2 统一执行上下文与审计 | `codeTaskRecord`、`codeWorkbenchExecutionContext`、Workbench policy | user、repo、ref、task_id、operation、session、policy decision、request_id、失败恢复记录 | Workbench 关键链路已实现、已提交、已验证；跨入口统一 envelope 尚未完成 |
+| S2 统一执行上下文与审计 | `codeTaskRecord`、`codeWorkbenchExecutionContext`、Workbench policy、channel execution envelope | user、repo、ref、task_id、operation、session、policy decision、request_id、失败恢复记录、终态审计 | Workbench 关键链路及本轮 Web/Feishu/Slack/OpenAI/Scheduled 终态审计 fail-closed 已实现、已提交、已验证；非 Workbench 入口的完整运行时覆盖仍需继续 |
 | S3 固定环境与 L4 验收 | `.github/workflows/test-project.yml`、Pages readiness、安装缓存 | 固定 digest、Chromium/WebKit 四项目、Pages Preview、外部 HTTP、资源清理 | 缓存契约和 Canary 次级失败已修复；`8321d942` 的 Pages readiness、Chromium iPhone 14 和三个 WebKit 项目均真实通过 |
 | S4 save | `/api/code/branch/save-file` | checkpoint、真实文件 SHA、操作者审计、任务事件 | 已实现，已提交，已验证 |
-| S4 verify | `/api/code/verify`、`codeVerifyStart` | verify 前授权意图、request_id、Runner lock、run record | 已实现，已提交，已定向验证；真实 Actions verify 尚未完成 |
-| S4 preview | `/api/code/branch/preview` | Pages request_id、pending 状态、任务上下文和事件 | 已实现，已提交，已验证；真实 Pages Preview 尚未完成 |
-| S4 merge | `/api/code/branch/merge` | merge 前授权、真实 commit SHA、history、delivery evidence、可恢复失败状态 | 已实现，已提交，已定向验证；真实 GitHub merge/审计故障恢复尚未完成 |
-| S4 discard | `/api/code/branch/discard` | discard 前授权、分支删除、history、任务事件、恢复记录 | 已实现，已提交，已定向验证；真实 GitHub discard/恢复验收尚未完成 |
+| S4 verify | `/api/code/verify`、`codeVerifyStart` | verify 前授权意图、request_id、Runner lock、run record | 已实现、已提交、已定向验证；当前 SHA 的真实 GitHub lifecycle E2E 已通过 |
+| S4 preview | `/api/code/branch/preview` | Pages request_id、pending 状态、任务上下文和事件 | 已实现、已提交、已验证；当前 SHA 的真实 Pages Preview readiness 已通过 |
+| S4 merge | `/api/code/branch/merge` | merge 前授权、真实 commit SHA、history、delivery evidence、可恢复失败状态 | 已实现、已提交、已定向验证；当前 SHA 的真实 Workbench merge transaction GitHub API E2E 已通过 |
+| S4 discard | `/api/code/branch/discard` | discard 前授权、分支删除、history、任务事件、恢复记录 | 已实现、已提交、已定向验证；当前 SHA 的完整 Workbench lifecycle E2E 已通过，专门真实 discard 故障恢复仍需独立证据 |
 | S5 AgentOS/UEAP/Total Agent 与入口统一 | `runWorkChat`、AgentOS context、Dify、Issue/Cron、Agent Registry/MCP、Workbench | user、channel、task_id、project/repo、Manifest、policy、budget、checkpoint、events/trace | 已完成入口盘点；统一 task envelope、策略和事件关联尚未全部接入，未达到验收完成 |
 
 ## 统一上下文约束
@@ -46,7 +46,7 @@
 | Cron/Schedule | `/api/tasks/schedules`、scheduled handler、`agentContextBuild(channel=schedule)` | schedule 入口和运行状态存在 | 与 Workbench task/Manifest/交付证据尚未统一 |
 | Agent Registry/MCP | `/api/agents/registry`、MCP provider 调用、GitHub REST 等价实现 | provider/协议能力声明存在 | MCP connector 的外部 schema 与调用证据需在 connector 侧继续核验 |
 
-本矩阵是代码盘点和当前实现状态记录，不替代真实外部验收。`8321d942` 已完成四浏览器 L4 验证；Worker Preview、S4 外部交付闭环和 S5 剩余入口统一仍未全部验收。
+本矩阵是代码盘点和当前实现状态记录，不替代真实外部验收。`1df33bf7` 已完成当前 S4 主交付链的 L3/L4 外部验收和四浏览器验证；专门的 discard 故障恢复、Worker Preview runtime 以及 S5 剩余入口统一仍未全部验收。
 
 ## 验证记录
 
@@ -73,5 +73,6 @@
 - 修复提交 `0eb3b043aee312e76595e061cd8b3810bd15b28f`：在 `frontend/index.html` 的实际移动定位覆盖中增加 `top:auto!important`，并在 `tests/workbench-studio-layout.test.cjs` 锁定底部锚定契约；静态回归 8/8、`npm run lint`、`npm run build`、`git diff --check` 均通过。该 SHA 尚未部署新 Pages Preview，新的 Chromium/WebKit L4 尚未执行。
 - 最终移动布局修复链提交 `61a59e65` 至 `8321d942`：将移动 Workbench 改为不重叠的 Grid 两行布局，明确 Chat/Code/Preview 面板显示范围，并为 390×360 短视口分配工具栏、状态链、标签、编辑区和 90px 日志区空间；同步保留布局静态契约和真实 viewport 回归证据。
 - exact-SHA `8321d942af58e39796c861295cae4daf87daf1c3` 的 Actions run `48944266590`：L1/L2 job `150536265009` success，L3 job `150536469320` success，L4 job `150536469309` success。Pages Preview readiness、Secret Canary、Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9th generation 均为 success，四项目均实际执行而非 skipped；L4 artifact `workbench-playwright-48944266590-1`，digest `sha256:1f719f48c8ca2a3b8f40c4e1322b8b53081cca33313d5a72b542a7c6466beeef`。
-- `8321d942` 当前已推送到 `origin/fix/p0-agent-execution-chain`，未合并 main、未部署生产。远端 `main` 为 `1093ad5363363bce12a01ecc07522bfb2f6a9f2b`；整改分支相对 main 为 ahead 33、behind 3，main 独有提交为 `2e26834d`（Slack 入口）、`76a519f5`（prepared tooling artifact 部署链）和 `1093ad53`（正式 Worker 名称）。这些提交与整改分支在 `worker.js`、安装 workflow、缓存测试和 `wrangler.toml` 存在重叠，需单独整合分析，不能直接以当前 L4 证据替代整合后验证。
+- exact-SHA `1df33bf7cc48050577519a785487c7f5aa1fddac` 的 Actions run `49077677866`：L1/L2 job `150965343352` success，L3 job `150965415013` success，L4 job `150965415003` success。L3 的 GitHub branch/PR lifecycle 与 Workbench merge transaction 均实际执行并通过；L4 的隔离 Pages Preview readiness、Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9th generation 均实际执行并通过，不能与 skipped 混同。该 run 验证了当前 SHA 的 S4 外部交付主链和浏览器回归；不等同于 S5 全部入口的完整真实模型/凭据/恢复验收。
+- `1df33bf7` 当前已推送到 `origin/fix/p0-agent-execution-chain`，未合并 main、未部署生产。远端 `main` 为 `1093ad5363363bce12a01ecc07522bfb2f6a9f2b`；当前整改分支相对 main 为 ahead 37、behind 3，main 独有提交为 `2e26834d`（Slack 入口）、`76a519f5`（prepared tooling artifact 部署链）和 `1093ad53`（正式 Worker 名称）。这些提交与整改分支在 `worker.js`、安装 workflow、缓存测试和 `wrangler.toml` 存在重叠，需单独整合分析，不能直接以当前 L4 证据替代整合后验证。
 - 生产部署、生产变量、生产 KV：未触碰。
