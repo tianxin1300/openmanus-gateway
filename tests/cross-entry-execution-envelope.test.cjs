@@ -17,7 +17,17 @@ test('S5-OPENAI-ENVELOPE-01: OpenAI-compatible entry exposes correlation headers
   assert.match(route, /X-OpenManus-Task-Id/);
   assert.match(route, /X-OpenManus-Request-Id/);
   assert.match(route, /X-OpenManus-Trace-Id/);
-  assert.match(route, /type: apiOutcome === "completed" \? "response_ready" : "handler_failed"/);
+  assert.match(route, /const terminalType = apiOutcome === "completed" \? "response_ready" : "handler_failed"/);
+  assert.match(route, /type: terminalType/);
+});
+
+test('S2-AUDIT-FAIL-CLOSED-01: OpenAI terminal audit failure is observable and cannot remain completed', () => {
+  const start = worker.indexOf('if (path === "/v1/chat/completions" && request.method === "POST")');
+  const end = worker.indexOf('// 不存在的 /api/ 接口要明确报错', start);
+  const route = worker.slice(start, end);
+  assert.match(route, /const terminal = await codeChannelExecutionRecord/);
+  assert.match(route, /apiOutcome = "audit_failed"/);
+  assert.doesNotMatch(route, /codeChannelExecutionRecord\([^\n]+\)\.catch\(\(\) => null\)/);
 });
 
 test('S5-SCHEDULE-ENVELOPE-01: scheduled execution records start and terminal lifecycle events', () => {
@@ -28,6 +38,21 @@ test('S5-SCHEDULE-ENVELOPE-01: scheduled execution records start and terminal li
   assert.match(scheduled, /codeChannelExecutionContext\("schedule"/);
   assert.match(scheduled, /type: "execution_started"/);
   assert.match(scheduled, /type: scheduledFailed \? "execution_failed" : "execution_completed"/);
+});
+
+test('S2-SCHEDULE-AUDIT-FAIL-CLOSED-01: scheduled execution stops or fails when audit persistence is unavailable', () => {
+  const start = worker.indexOf('async scheduled(event, env, ctx)');
+  const end = worker.indexOf('// ================= v90：Dify', start);
+  const scheduled = worker.slice(start, end);
+  assert.match(scheduled, /const writeScheduledAudit = async/);
+  assert.match(scheduled, /execution audit unavailable/);
+  assert.match(scheduled, /scheduledExecution && !\(await writeScheduledAudit\(\{ type: "execution_started"/);
+  assert.match(scheduled, /writeScheduledAudit\(\{ type: scheduledFailed \? "execution_failed" : "execution_completed"/);
+});
+
+test('S2-CHANNEL-AUDIT-FAIL-CLOSED-01: channel handlers do not ignore terminal audit failure', () => {
+  assert.match(worker, /handler_completed[\s\S]*throw new Error\("execution audit unavailable"\)/);
+  assert.match(worker, /reply_sent[\s\S]*throw new Error\("execution audit unavailable"\)/);
 });
 
 test('S5-ISSUE-AGENT-ENVELOPE-01: Issue Agent forwards and logs backend correlation IDs', () => {

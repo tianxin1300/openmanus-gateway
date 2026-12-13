@@ -8693,11 +8693,17 @@ const WORKER_DEFAULT = {
     const scheduledAt = event && event.scheduledTime || Date.now();
     const scheduledTaskId = codeNewTaskId(), scheduledRequestId = "schedule-" + String(scheduledAt);
     const scheduledExecution = codeChannelExecutionContext("schedule", "system:schedule", scheduledTaskId, scheduledRequestId, "schedule:" + scheduledAt);
+    const writeScheduledAudit = async (event, fields) => {
+      if (!scheduledExecution) return false;
+      const saved = await codeChannelExecutionRecord(e2, scheduledExecution, event, fields);
+      if (!saved) console.error("[cron] execution audit unavailable", JSON.stringify({ task_id: scheduledTaskId, stage: fields && fields.stage }));
+      return !!saved;
+    };
     const cronMin = new Date(scheduledAt).getUTCMinutes(), fiveMin = cronMin % 5 === 0;
     if (fiveMin) console.log("[cron] start", JSON.stringify({ scheduled: true, task_id: scheduledTaskId, request_id: scheduledRequestId, has_kv: !!env.KV, has_hot_key: !!String(env.TANG_HOT_KEY || env.TGMENG_KEY || "").trim(), at: new Date().toISOString() }));
     ctx.waitUntil((async () => {
       let scheduledFailed = false;
-      if (scheduledExecution) await codeChannelExecutionRecord(e2, scheduledExecution, { type: "execution_started", scheduled_time: scheduledAt }, { status: "accepted", stage: "execution_started" });
+      if (scheduledExecution && !(await writeScheduledAudit({ type: "execution_started", scheduled_time: scheduledAt }, { status: "accepted", stage: "execution_started" }))) return;
       try { const r = await agCronReminders(e2); if (r.sent || r.msg) console.log("[cron] reminders", JSON.stringify({ sent: r.sent || 0, pending: r.pending || 0, msg: r.msg || "" })); }
       catch (e) { scheduledFailed = true; console.error("[cron] reminders failed", e && e.message || e); }
       try { const swept = await codePendingSweep(e2); if (swept.count) console.log("[cron] pending-sweep", JSON.stringify(swept)); } catch (e) { scheduledFailed = true; console.error("[cron] pending-sweep failed", e && e.message || e); }   // v108：过期待处理改动兜底清理
@@ -8712,14 +8718,14 @@ const WORKER_DEFAULT = {
       }
       catch (e) { scheduledFailed = true; console.error("[cron] morning fail", String(e && e.message || e).slice(0, 160)); }
       if (!fiveMin) {
-        if (scheduledExecution) await codeChannelExecutionRecord(e2, scheduledExecution, { type: scheduledFailed ? "execution_failed" : "execution_completed" }, { status: scheduledFailed ? "failed" : "completed", stage: scheduledFailed ? "execution_failed" : "execution_completed" });
+        if (scheduledExecution && !(await writeScheduledAudit({ type: scheduledFailed ? "execution_failed" : "execution_completed" }, { status: scheduledFailed ? "failed" : "completed", stage: scheduledFailed ? "execution_failed" : "execution_completed" }))) scheduledFailed = true;
         return;
       }                                           // v90：Cron 改成每分钟一次后，热榜 / 定时任务 / 糖果指数仍然只在整 5 分钟跑，额度不变
       try { const r = await refreshHotList(e2); console.log("[cron] hot done", JSON.stringify({ ok: r.ok, skipped: !!r.skipped, error: r.error || "" })); }
       catch (e) { scheduledFailed = true; console.error("[cron] hot uncaught", e && e.stack || e); }
       try { const n = await runDueTasks(e2); console.log("[cron] tasks done", n); } catch (e) { scheduledFailed = true; console.error("[cron] tasks failed", e && e.stack || e); }
       try { const r = await refreshCandy(e2); console.log("[cron] candy done", JSON.stringify({ ok: r.ok, skipped: !!r.skipped })); } catch (e) { scheduledFailed = true; console.error("[cron] candy failed", e && e.stack || e); }
-      if (scheduledExecution) await codeChannelExecutionRecord(e2, scheduledExecution, { type: scheduledFailed ? "execution_failed" : "execution_completed" }, { status: scheduledFailed ? "failed" : "completed", stage: scheduledFailed ? "execution_failed" : "execution_completed" });
+      if (scheduledExecution && !(await writeScheduledAudit({ type: scheduledFailed ? "execution_failed" : "execution_completed" }, { status: scheduledFailed ? "failed" : "completed", stage: scheduledFailed ? "execution_failed" : "execution_completed" }))) scheduledFailed = true;
       console.log("[cron] finish", new Date().toISOString());
     })());
   }   // v89：Cron 先真实刷新热榜并记录每一步，再执行其他任务
@@ -11763,7 +11769,7 @@ async function feishuEvent(request, env, ctx) {
     const task = (async () => {
       try {
         await fsHandleMessage(request, { ...env, __OPENMANUS_EXECUTION_TASK_ID: taskId }, ctx, body.event);
-        await codeChannelExecutionRecord(env, execution, { type: "handler_completed", event_id: eventId }, { status: "completed", stage: "handler_completed" });
+        if (!(await codeChannelExecutionRecord(env, execution, { type: "handler_completed", event_id: eventId }, { status: "completed", stage: "handler_completed" }))) throw new Error("execution audit unavailable");
       } catch (error) {
         await codeChannelExecutionRecord(env, execution, { type: "handler_failed", error: String(error && error.message || error).slice(0, 200) }, { status: "failed", stage: "handler_failed" }).catch(() => null);
         console.error("[feishu] 处理失败", error && error.message || error);
@@ -11906,7 +11912,7 @@ async function slackHandleEvent(env, ev, execution) {
   const reply = res.ok ? res.reply : ("❌ 回复失败：" + (res.error || "调用 Gemini 异常"));
   const threadTs = ev.thread_ts || ev.ts;
   const posted = await slackPostMessage(env, ev.channel, reply, threadTs);
-  await codeChannelExecutionRecord(env, execution, { type: posted && posted.ok ? "reply_sent" : "reply_failed", channel: String(ev.channel || ""), event_id: String(ev.event_id || "") }, { status: posted && posted.ok ? "completed" : "failed", stage: posted && posted.ok ? "reply_sent" : "reply_failed" });
+  if (!(await codeChannelExecutionRecord(env, execution, { type: posted && posted.ok ? "reply_sent" : "reply_failed", channel: String(ev.channel || ""), event_id: String(ev.event_id || "") }, { status: posted && posted.ok ? "completed" : "failed", stage: posted && posted.ok ? "reply_sent" : "reply_failed" }))) throw new Error("execution audit unavailable");
   return posted;
 }
 
@@ -13363,7 +13369,7 @@ async function handle(request, env, ctx) {
         await codeChannelExecutionRecord(env, execution, { type: "handler_failed", error: String(e && e.message || e).slice(0, 200) }, { status: "failed", stage: "handler_failed" }).catch(() => null);
         return json({ ok: false, msg: "聊天核心出错：" + String(e && e.message || e).slice(0, 200) }, 500);
       }
-      await codeChannelExecutionRecord(env, execution, { type: "response_ready", tool_count: Array.isArray(r.steps) ? r.steps.length : 0 }, { status: "completed", stage: "response_ready" });
+      if (!(await codeChannelExecutionRecord(env, execution, { type: "response_ready", tool_count: Array.isArray(r.steps) ? r.steps.length : 0 }, { status: "completed", stage: "response_ready" }))) return json({ ok: false, status: "partial", msg: "执行完成但审计保存失败，结果不可确认", task_id: taskId, request_id: requestId, trace_id: traceId }, 503);
       if (user && r.awaiting && r.reply) await fsTurnSet(env, tkey, { user: text, reply: String(r.reply).slice(0, 400), at: Date.now() });
       const payload = { ok: true, build: FS_BUILD, task_id: taskId, request_id: requestId, trace_id: traceId, policy: execution.policy.scope, reply: r.reply || "", awaiting: !!r.awaiting, confirm: r.confirmQ || "", execution: r.execution || null, tools: (r.steps || []).map((x) => x.tool), steps: (r.steps || []).map((x) => ({ tool: x.tool, ok: !!x.ok, held: !!x.held, text: String(x.text || "").slice(0, 1200) })) };
       if (String(env.APP_ENV || "") === "preview") {
@@ -13979,7 +13985,14 @@ async function handle(request, env, ctx) {
           else await write(JSON.stringify({ choices: [{ message: { role: "assistant", content: "❌ " + e.message } }] }));
         } finally {
           clearInterval(ping); await writer.close().catch(() => {});
-          if (env.KV) await codeChannelExecutionRecord(env, apiExecution, { type: apiOutcome === "completed" ? "response_ready" : "handler_failed" }, { status: apiOutcome, stage: apiOutcome === "completed" ? "response_ready" : "handler_failed" }).catch(() => null);
+          if (env.KV) {
+            const terminalType = apiOutcome === "completed" ? "response_ready" : "handler_failed";
+            const terminal = await codeChannelExecutionRecord(env, apiExecution, { type: terminalType }, { status: apiOutcome, stage: terminalType });
+            if (!terminal) {
+              apiOutcome = "audit_failed";
+              console.error("[openai] terminal execution audit unavailable", apiTaskId);
+            }
+          }
         }
       })());
 
