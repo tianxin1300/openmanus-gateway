@@ -2,7 +2,7 @@
 
 日期：2026-12-11
 分支：`fix/p0-agent-execution-chain`
-代码验证 SHA：`1df33bf7cc48050577519a785487c7f5aa1fddac`；本矩阵随后仅追加验收记录提交。
+代码验证 SHA：`09a741b8`；本矩阵随后仅追加验收记录提交。
 
 ## 本轮已实现
 
@@ -77,3 +77,13 @@
 - 当前代码 SHA `1df33bf7cc48050577519a785487c7f5aa1fddac` 的定向回归：Slack 真实 `Worker.fetch`/执行上下文 `6/6`；Dify/Agent 工具信任边界与 provider `105/105`；Feishu S1 安全与跨入口审计 `9/9`。这些测试覆盖真实 Worker handler 和受控边界，但不替代 S5 全部入口的真实外部凭据、模型、取消/超时和恢复验收。
 - `1df33bf7` 当前已推送到 `origin/fix/p0-agent-execution-chain`，未合并 main、未部署生产。远端 `main` 为 `1093ad5363363bce12a01ecc07522bfb2f6a9f2b`；当前整改分支相对 main 为 ahead 37、behind 3，main 独有提交为 `2e26834d`（Slack 入口）、`76a519f5`（prepared tooling artifact 部署链）和 `1093ad53`（正式 Worker 名称）。这些提交与整改分支在 `worker.js`、安装 workflow、缓存测试和 `wrangler.toml` 存在重叠，需单独整合分析，不能直接以当前 L4 证据替代整合后验证。
 - 生产部署、生产变量、生产 KV：未触碰。
+
+## 2026-12-13 本轮 P0 整合与 Scheduled 审计证据
+
+- 代码提交 `09a741b8` 已推送到 `origin/fix/p0-agent-execution-chain`，未合并 main、未部署生产。
+- main 独有 `2e26834d` 的 Slack 基础功能已核对为整改提交 `b3a5b8a4` 的增强版实现（保留 Slack Worker.fetch、签名、去重及执行信封审计），未机械 cherry-pick 旧实现；`76a519f5` 的 prepared Node tooling Artifact 部署链已精准移植到 `.github/workflows/deploy-worker.yml`，并将其缓存/Artifact 契约合并至现有 L4 容器准备流程；`1093ad53` 的正式 Worker 名称已写入 `wrangler.toml`。同步新增 CI 静态契约断言。
+- Scheduled Worker 已修复为：执行信封生成失败立即停止；开始审计写入失败停止；终态审计写入失败抛出错误，不再仅记录日志后返回潜在成功。`tests/cross-entry-execution-envelope.test.cjs` 已同步回归断言。
+- 定向回归：`node --test` 54/54 通过，覆盖 Workflow cache/deploy、跨入口 envelope、Slack Worker.fetch、Issue Agent、Local Runtime、checkpoint、task lineage。
+- 完整回归：`npm test` 1098/1098 通过，0 failed、0 skipped。
+- 语法/静态：`node --check worker.js`、`node --check .github/scripts/issue-agent.mjs`、`git diff --check` 通过；本轮未运行 `npm run build`，遵循当前仓库 Build 禁用规则。
+- 本轮尚未为新代码 SHA 重新触发 L3/L4；既有 `1df33bf7` 的 Run `49077677866` 证据仍只绑定旧代码 SHA，不能外推为 `09a741b8` 的新 L3/L4 通过。
