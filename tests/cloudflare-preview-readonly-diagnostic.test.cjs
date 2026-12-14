@@ -55,6 +55,17 @@ test('CF-PREVIEW-004: KV bindings are classified without emitting namespace IDs'
   assert.doesNotMatch(previewStep, /"namespace_id":\s*namespace_id/);
 });
 
+test('CF-PREVIEW-008: existing branch Preview objects are inspected without creation or deployment', () => {
+  assert.match(previewStep, /preview_names = \(/);
+  assert.match(previewStep, /ops\/cloudflare-preview-readonly-20261214/);
+  assert.match(previewStep, /p0\/task-correlation-event-envelope-20261214/);
+  assert.match(previewStep, /ci\/relay-serialize-duplicate-dispatch-20261204/);
+  assert.match(previewStep, /\/previews\//);
+  assert.match(previewStep, /collect_preview_metadata/);
+  assert.match(previewStep, /PREVIEW_OBJECT_/);
+  assert.match(previewStep, /summarize_kv\("PREVIEW_OBJECT_"/);
+});
+
 test('CF-PREVIEW-005: Observability settings are read but request-log query is not invoked', () => {
   assert.match(previewStep, /worker_path \+ "\/script-settings"/);
   assert.match(previewStep, /PREVIEW_REQUEST_LOGS_ENABLED/);
