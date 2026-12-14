@@ -796,7 +796,7 @@ Historical statement from 2026-12-03: the former AI Team / Agent Infrastructure 
 - L1/L2 PASS；L3 GitHub 生命周期与 Worker 合并 API E2E PASS；L4 因本轮无 UI/设备路径而 SKIPPED；Build 未执行。
 - 当前分支已与最新 main 对齐。旧 Run 47368872814 对应 SHA e3e97bad，属于历史失败，不能作为当前 head 的失败结论。
 - 新增 FSP-021…023 覆盖破坏性操作审批的 principal/session/task/channel/args digest/expiry 绑定，确认时仅允许执行原始参数；篡改与过期审批 fail closed。
-- Workbench 硬约束仍为 2/10 已核销、8/10 整改中；第三项工具策略审计仍未完成。统一策略仍需覆盖全部执行面（包括 FS_TOOLS 与 code*），并补足 operation-specific evaluator、资源/网络边界、真实运行时反绕过证据及 provider ownership。PR #399 保持 Draft，不得把当前 L1-L3 成功夸大为第三项完整验收。
+- Workbench 硬约束仍为 2/10 已核销、8/10 整改中；第三项工具策略审计仍未完成。统一策略仍需覆盖全部执行面（包括 FS_TOOLS 与 code*），并补足 operation-specific evaluator、资源/网络边界、真实运行时反绕过证据及 provider ownership。PR #399 在该记录时点为 Draft；不得把当前 L1-L3 成功夸大为第三项完整验收。该状态不排除后续成果回收与整合。
 
 
 ### 2026-12-04 — PR #399 后续测试增补记录
