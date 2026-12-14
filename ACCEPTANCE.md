@@ -2400,3 +2400,12 @@ The product may later present an aggregated invoice or usage summary, but the un
 **Status: PRODUCT DIRECTION CONFIRMED / IMPLEMENTATION NOT MAPPED TO CODE / NOT IMPLEMENTED / NOT ACCEPTED.** No seller onboarding, live Agent sales, commission collection, creator payout, pooled model usage, live checkout or real funds movement is authorized by this entry.
 
 
+
+
+## 2026-12-14 — Workbench and provider branch supersession check
+
+- Current main already contains the Workbench strict task-read path (17 `strictRead: true` callsites) and executable typed FS tool schema gate (`fsToolArgsValidate` called by `fsToolPolicyCheck`). The corresponding #399 helper/test bodies match main; do not treat the Dec 7 missing-feature claims as current gaps or duplicate them.
+- This does not close Workbench acceptance item 3: complete route × principal × task/resource × failure/bypass coverage, real provider-adapter parity, and lifecycle recovery evidence remain OPEN.
+- The current main does not contain the #403 task-level correlation/Agent-run lifecycle envelope. The historical #403 run skipped L2/L3/L4; its implementation is not accepted. #399's provider-call correlation is a different scope.
+- #355's old Manifest implementation is superseded; only its three manual-path tests are candidates for adaptation.
+- ProviderAccount/AuthGrant and local-runtime vault/identity integration remain unimplemented on main. Provider branches #679/#721/#951/#952/#953/#978 are candidates only; no branch-level green subset closes the integration/security acceptance.
