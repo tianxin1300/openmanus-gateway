@@ -448,7 +448,7 @@ jobs:
           def get(label, path, params=None):
               url = base + path
               if params:
-                  url += "?" + urllib.parse.urlencode(params)
+                  url += "?" + urllib.parse.urlencode(params, doseq=True)
               request = urllib.request.Request(
                   url,
                   headers={"Authorization": "Bearer " + token, "Accept": "application/json"},
@@ -571,86 +571,129 @@ jobs:
           # The log-query API is not called here because it requires POST, outside this authorization.
           status, payload = get("PREVIEW_OBSERVABILITY_SETTINGS", worker_path + "/script-settings")
           observability_result = report("PREVIEW_OBSERVABILITY_SETTINGS", status, payload)
-          if isinstance(observability_result, dict):
-              observability = observability_result.get("observability") or {}
-              logs = observability.get("logs") or {}
-              print("PREVIEW_OBSERVABILITY_ENABLED=" + str(observability.get("enabled", "unknown")))
-              print("PREVIEW_REQUEST_LOGS_ENABLED=" + str(logs.get("enabled", "unknown")))
-              print("PREVIEW_INVOCATION_LOGS_ENABLED=" + str(logs.get("invocation_logs", "unknown")))
-              print("PREVIEW_REQUEST_LOGS_PERSIST=" + str(logs.get("persist", "unknown")))
-              print("PREVIEW_REQUEST_LOGS_SAMPLE_RATE=" + str(logs.get("head_sampling_rate", "unknown")))
-              print("PREVIEW_REQUEST_LOG_DESTINATIONS=" + json.dumps(logs.get("destinations") or []))
-          else:
-              print("PREVIEW_OBSERVABILITY_SETTINGS=UNAVAILABLE")
+          script_settings_keys = sorted(observability_result.keys()) if isinstance(observability_result, dict) else []
+          settings_observability = settings.get("observability") if isinstance(settings, dict) else None
+          script_observability = observability_result.get("observability") if isinstance(observability_result, dict) else None
+          observability = settings_observability or script_observability or {}
+          logs = observability.get("logs") or {} if isinstance(observability, dict) else {}
+          print("PREVIEW_SCRIPT_SETTINGS_KEYS=" + json.dumps(script_settings_keys))
+          print("PREVIEW_OBSERVABILITY_CONFIG_PRESENT=" + str(bool(observability)))
+          print("PREVIEW_OBSERVABILITY_KEYS=" + json.dumps(sorted(observability.keys()) if isinstance(observability, dict) else []))
+          print("PREVIEW_LOGS_CONFIG_KEYS=" + json.dumps(sorted(logs.keys()) if isinstance(logs, dict) else []))
+          print("PREVIEW_OBSERVABILITY_ENABLED=" + str(observability.get("enabled", "unknown") if isinstance(observability, dict) else "unknown"))
+          print("PREVIEW_REQUEST_LOGS_ENABLED=" + str(logs.get("enabled", "unknown") if isinstance(logs, dict) else "unknown"))
+          print("PREVIEW_INVOCATION_LOGS_ENABLED=" + str(logs.get("invocation_logs", "unknown") if isinstance(logs, dict) else "unknown"))
+          print("PREVIEW_REQUEST_LOGS_PERSIST=" + str(logs.get("persist", "unknown") if isinstance(logs, dict) else "unknown"))
+          print("PREVIEW_REQUEST_LOGS_SAMPLE_RATE=" + str(logs.get("head_sampling_rate", "unknown") if isinstance(logs, dict) else "unknown"))
+          print("PREVIEW_REQUEST_LOG_DESTINATIONS=" + json.dumps(logs.get("destinations") or [] if isinstance(logs, dict) else []))
           print("PREVIEW_REQUEST_LOG_QUERY=NOT_RUN_POST_REQUIRED_BY_LOG_QUERY_API")
 
-          # 5. Audit Logs v2 account query, bounded and cursor-paginated.
-          cursor = None
-          pages = 0
-          scanned = 0
-          matches = 0
-          audit_available = True
-          max_pages = 5
-          targets = (
-              (worker, "PREVIEW_WORKER"),
-              (production_kv, "PRODUCTION_KV"),
-              (preview_kv, "ISOLATED_PREVIEW_KV")
-          )
-          for page in range(1, max_pages + 1):
-              params = {
-                  "since": since,
-                  "before": before,
-                  "limit": 1000,
-                  "direction": "desc"
-              }
-              if cursor:
-                  params["cursor"] = cursor
-              status, payload = get("AUDIT_LOGS_V2_PAGE_" + str(page), "/logs/audit", params)
-              result = report("AUDIT_LOGS_V2_PAGE_" + str(page), status, payload)
-              if status < 200 or status >= 300 or not isinstance(result, list):
-                  audit_available = False
-                  break
-              pages += 1
-              scanned += len(result)
-              for entry in result:
-                  if not isinstance(entry, dict):
-                      continue
-                  serialized = json.dumps(entry, ensure_ascii=False, default=str)
-                  matched = [label for target, label in targets if target in serialized]
-                  if not matched:
-                      continue
-                  matches += 1
-                  action = entry.get("action") or {}
-                  resource = entry.get("resource") or {}
-                  resources = entry.get("resources") or []
-                  first_resource = resources[0] if resources and isinstance(resources[0], dict) else {}
-                  raw = entry.get("raw") or {}
-                  uri = str(raw.get("uri") or "")
-                  uri_path = urllib.parse.urlsplit(uri).path
-                  summary = {
-                      "matched_targets": matched,
-                      "time": action.get("time") or entry.get("timestamp") or "unknown",
-                      "action_type": action.get("type") or entry.get("action_type") or "unknown",
-                      "action_description": redact(action.get("description") or entry.get("action") or "unknown"),
-                      "action_result": action.get("result", "unknown"),
-                      "actor_context": (entry.get("actor") or {}).get("context", "unknown"),
-                      "resource_product": resource.get("product") or first_resource.get("resource_type") or "unknown",
-                      "resource_type": resource.get("type") or first_resource.get("resource_type") or "unknown",
-                      "http_method": raw.get("method", "unknown"),
-                      "http_status": raw.get("status_code", "unknown"),
-                      "uri_path": redact(uri_path)
+          # 5. Audit Logs v2: query Worker resources and each KV namespace by resource_id.
+          # Results are aggregated; only bounded, redacted samples are emitted.
+          def query_audit(label, filters, targets, max_pages):
+              cursor = None
+              pages = 0
+              scanned = 0
+              matches = 0
+              available = True
+              aggregates = {}
+              samples = []
+              for page in range(1, max_pages + 1):
+                  params = {
+                      "since": since,
+                      "before": before,
+                      "limit": 1000,
+                      "direction": "desc"
                   }
-                  print("AUDIT_MATCH=" + json.dumps(summary, separators=(",", ":")))
-              cursor = (payload.get("result_info") or {}).get("cursor") if isinstance(payload, dict) else None
-              if not cursor:
-                  break
-          print("AUDIT_LOGS_AVAILABLE=" + str(audit_available))
-          print("AUDIT_LOGS_PAGES_SCANNED=" + str(pages))
-          print("AUDIT_LOGS_RECORDS_SCANNED=" + str(scanned))
-          print("AUDIT_LOGS_MATCHES=" + str(matches))
-          print("AUDIT_LOGS_PAGE_LIMIT=" + str(max_pages))
-          print("AUDIT_LOGS_PAGINATION_TRUNCATED=" + str(bool(cursor and pages == max_pages)))
-          print("AUDIT_LOGS_COVERAGE_LIMITATION=GET logging may be selective and 4xx events may be absent; no matching entry does not prove no read occurred.")
+                  params.update(filters)
+                  if cursor:
+                      params["cursor"] = cursor
+                  status, payload = get(label + "_PAGE_" + str(page), "/logs/audit", params)
+                  result = report(label + "_PAGE_" + str(page), status, payload)
+                  if status < 200 or status >= 300 or not isinstance(result, list):
+                      available = False
+                      break
+                  pages += 1
+                  scanned += len(result)
+                  for entry in result:
+                      if not isinstance(entry, dict):
+                          continue
+                      serialized = json.dumps(entry, ensure_ascii=False, default=str)
+                      matched = [target_label for target, target_label in targets if target in serialized]
+                      if not matched:
+                          continue
+                      matches += 1
+                      action = entry.get("action") or {}
+                      resource = entry.get("resource") or {}
+                      raw = entry.get("raw") or {}
+                      action_type = str(action.get("type") or "unknown")
+                      description = str(action.get("description") or "unknown")
+                      resource_type = str(resource.get("type") or "unknown")
+                      method = str(raw.get("method") or "unknown")
+                      status_code = str(raw.get("status_code") or "unknown")
+                      actor_context = str((entry.get("actor") or {}).get("context") or "unknown")
+                      event_time = str(action.get("time") or entry.get("timestamp") or "unknown")
+                      day = event_time[:10]
+                      key = (day, action_type, description, resource_type, method, status_code, actor_context, "+".join(matched))
+                      aggregates[key] = aggregates.get(key, 0) + 1
+                      if len(samples) < 50 or "PRODUCTION_KV" in matched or "ISOLATED_PREVIEW_KV" in matched:
+                          uri_path = urllib.parse.urlsplit(str(raw.get("uri") or "")).path
+                          uri_path = re.sub(r"(/namespaces/[^/]+/values/)[^/]+", r"\1[REDACTED_KEY]", uri_path)
+                          samples.append({
+                              "matched_targets": matched,
+                              "time": event_time,
+                              "action_type": action_type,
+                              "action_description": redact(description),
+                              "resource_type": resource_type,
+                              "http_method": method,
+                              "http_status": status_code,
+                              "actor_context": actor_context,
+                              "uri_path": redact(uri_path)
+                          })
+                  cursor = (payload.get("result_info") or {}).get("cursor") if isinstance(payload, dict) else None
+                  if not cursor:
+                      break
+              print(label + "_AVAILABLE=" + str(available))
+              print(label + "_PAGES_SCANNED=" + str(pages))
+              print(label + "_RECORDS_SCANNED=" + str(scanned))
+              print(label + "_MATCHES=" + str(matches))
+              print(label + "_PAGE_LIMIT=" + str(max_pages))
+              print(label + "_PAGINATION_TRUNCATED=" + str(bool(cursor and pages == max_pages)))
+              for key, count in sorted(aggregates.items()):
+                  print(label + "_AGGREGATE=" + json.dumps({
+                      "day": key[0],
+                      "action_type": key[1],
+                      "action_description": key[2],
+                      "resource_type": key[3],
+                      "http_method": key[4],
+                      "http_status": key[5],
+                      "actor_context": key[6],
+                      "matched_targets": key[7].split("+"),
+                      "count": count
+                  }, separators=(",", ":")))
+              for sample in samples:
+                  print(label + "_SAMPLE=" + json.dumps(sample, separators=(",", ":")))
+              return {"available": available, "pages": pages, "records": scanned, "matches": matches, "truncated": bool(cursor and pages == max_pages)}
+
+          worker_audit = query_audit(
+              "WORKER_AUDIT",
+              {"resource_product": "workers"},
+              ((worker, "PREVIEW_WORKER"), (production_kv, "PRODUCTION_KV"), (preview_kv, "ISOLATED_PREVIEW_KV")),
+              10
+          )
+          production_kv_audit = query_audit(
+              "PRODUCTION_KV_AUDIT",
+              {"resource_id": production_kv},
+              ((production_kv, "PRODUCTION_KV"),),
+              5
+          )
+          preview_kv_audit = query_audit(
+              "ISOLATED_PREVIEW_KV_AUDIT",
+              {"resource_id": preview_kv},
+              ((preview_kv, "ISOLATED_PREVIEW_KV"),),
+              5
+          )
+          print("AUDIT_LOGS_COVERAGE_LIMITATION=Audit Logs v2 records control-plane audit events, not a complete KV data-plane access ledger; GET logging may be selective and 4xx events may be absent. No matching entry does not prove no read occurred.")
           print("NO_KV_DATA_READ_OR_WRITE_PERFORMED=true")
           print("NO_WORKER_DEPLOYMENT_OR_CLOUDFLARE_RESOURCE_MUTATION=true")
           PY
