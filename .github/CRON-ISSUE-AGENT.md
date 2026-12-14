@@ -169,3 +169,18 @@ Cron Issue Agent 是内部自动化执行客户端/团队成员候选，不等�
 - 环境阻塞、依赖冻结、外部服务不可用、workflow 解析失败、代码测试失败必须分开记录。不得将 BLOCKED/SKIPPED/NOT RUN 伪装成 PASS，也不得将某个层级的阻塞扩大成全项目停工。
 
 **对 GPT 对话的交接要求：** 新对话开始项目工作时，先读取 PROJECT-MEMORY.md 与 DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md，再核对当前 main、相关 PR、最近完整 SHA 和真实 Actions 证据；不得只依赖旧对话摘要或历史快照。执行中持续维护这两份权威文件及本文件所属专题文档中的状态。
+
+
+## 2026-12-14 — merged-branch cleanup Relay exception
+
+The only dedicated maintenance exception added for branch cleanup is the exact workflow `cleanup-merged-branches.yml`, implemented by PR #1425 and admitted by PR #1431. It is not a general relaxation of the Relay allowlist.
+
+- Target ref must be `main`.
+- Inputs are limited to `mode`, `min_age_days`, and optional `confirm`.
+- `mode` must be `preview` or `delete`; `min_age_days` must be an integer from 30 through 3650.
+- Delete requires exact `confirm=DELETE`; preview must not include the delete confirmation.
+- Always preview first and review the exact candidates. Deletion requires separate explicit user confirmation. Do not call direct delete-ref to bypass this workflow.
+- First preview: Relay Run `49265034526` succeeded with HTTP 204; cleanup Run `49265052418` scanned 276 branches / 141 closed PRs and found 0 eligible candidates; 0 refs were deleted.
+- No scheduled cleanup is enabled.
+
+See [GITHUB-CONNECTOR-OPERATING-CONTRACT.md](../GITHUB-CONNECTOR-OPERATING-CONTRACT.md), section 8, for the canonical Connector-to-Relay operating sequence.

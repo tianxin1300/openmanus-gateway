@@ -2336,3 +2336,25 @@ This is local evidence for the integrated code tree. It does not close the separ
 ## 2026-12-10 精确 SHA Actions 复验结果
 
 最终 main 文档提交 SHA `7dfb8e235052a53524494966ff2486a3e5ccbaeb` 的 [verify-project Run 48385729277](https://github.com/tianxin1300/openmanus-gateway/actions/runs/48385729277) 已成功完成。该 run 由 `workflow_dispatch` 启动，head SHA 与目标提交精确匹配；`Setup Node 22`、`Verify Node 22`、`npm test`、`npm run build` 和验证摘要步骤均为成功。定向测试输入为空，未执行 targeted rerun；完整 npm 测试和构建实际执行。该证据只覆盖项目依赖无关测试/构建工作流，不代表浏览器设备、Cloudflare、生产部署或 Workbench 第三项远程验收已完成。
+
+
+## 2026-12-14 — merged-branch cleanup workflow acceptance
+
+### Implementation and integration
+
+- PR #1425: added `.github/workflows/cleanup-merged-branches.yml`; merged main SHA `16d5fb933fc13f7a42e36313e0a25492c9d88db4`.
+- PR #1431: added the dedicated cleanup workflow Relay exception and contract regression assertions; merged main SHA `d481ef06ad332405806f63645193ab60b01a5380`.
+- Relay constraints: exact workflow allowlist exception; ref must be `main`; accepted inputs limited to `mode`, `min_age_days`, optional `confirm`; mode `preview|delete`; age 30–3650 days; delete requires exact `DELETE`; preview rejects delete confirmation.
+- Cleanup eligibility requires a same-repository PR merged into main, age threshold met, exact branch tip/head SHA match, and no protected/default/release/hotfix/environment/open-PR exclusion. Branch state is rechecked immediately before deletion.
+
+### Live execution evidence
+
+- Connector comment on PR #77: `7695481342`.
+- Relay workflow run: `49265034526`, success; dispatch API HTTP 204 confirmed in logs.
+- Cleanup preview run: `49265052418`, success; workflow_dispatch on main SHA `d481ef06ad332405806f63645193ab60b01a5380`.
+- Scan result: 276 branches and 141 closed PRs merged against main scanned; 0 eligible branches; 0 deleted. Logs confirm preview-only and no branch refs changed.
+- PR #1431 validation run: `49264688666`; L1/L2 PASS (6 checks, 0 failures), L3 PASS, L4 SKIPPED. A skipped L4 is not a pass. Pages Preview check success is not a production deployment.
+
+### Acceptance boundary
+
+The Connector → Relay → cleanup workflow path is proven for preview. Actual deletion has not yet been executed or accepted by this run. Every deletion requires a new review of the preview candidates and explicit user confirmation; the workflow additionally requires `confirm=DELETE`. No scheduled/unattended deletion is enabled. Never use direct delete-ref to bypass these controls.

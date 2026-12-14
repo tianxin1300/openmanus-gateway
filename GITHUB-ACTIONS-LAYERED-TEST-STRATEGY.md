@@ -1,6 +1,8 @@
 # GitHub Actions 分层测试执行策略
 
 > 状态：PR 实施中。此策略定义测试选择、证据复用和失败归因；实际执行状态以对应完整 SHA 的 Actions 记录为准。
+>
+> GitHub Actions 的调度入口、ChatGPT GitHub Connector 工具名称及 PR #77 Relay 操作链统一见 [GITHUB-CONNECTOR-OPERATING-CONTRACT.md](./GITHUB-CONNECTOR-OPERATING-CONTRACT.md)。不要将评论创建、Relay 接受请求和目标 workflow 通过混为同一状态。
 
 ## 1. 四层测试
 
@@ -108,3 +110,8 @@ Run 47384651827 on code/test SHA 1bb79749be402d4cab17a512ac4256078f405dce execut
 - 本次 PR Run 未执行 Build、依赖安装、隔离 Preview 或 Worker 部署。
 - 早先 workflow_dispatch Run `47384651827` 是当前 PR-event 运行前的 fallback 记录；它只证明 L1 879/879 PASS，L2 未选取，L3/L4 未运行。当前 PR-event Run `47385447871` 才是当前完整 head 的 L1/L3 证据。
 - PR #399 仍为 Draft；Workbench 第三项工具策略审计尚未完整核销。不得将当前范围测试成功等同于第三项完整验收。
+
+
+## 2026-12-14 — cleanup Relay contract validation evidence
+
+PR #1431 validation Run `49264688666` on head SHA `73239d2b16ab8b6149a7a00b8a920120f7627f3c`: L1/L2 PASS (6 checks, 0 failures), L3 PASS, L4 SKIPPED. The Pages Preview check succeeded; it is not production deployment. The later runtime dispatch proof is separate: Relay Run `49265034526` succeeded with HTTP 204 and cleanup preview Run `49265052418` succeeded with 0 eligible candidates and 0 deletions. Do not combine PR validation and runtime preview into one test result or report skipped L4 as PASS. See [GITHUB-CONNECTOR-OPERATING-CONTRACT.md](./GITHUB-CONNECTOR-OPERATING-CONTRACT.md), section 8.

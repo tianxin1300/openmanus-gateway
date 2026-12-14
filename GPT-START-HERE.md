@@ -15,12 +15,16 @@
 
 ## 2. GitHub Connector 与 Actions 调度
 
-- GitHub Connector 是 ChatGPT 连接器，不是仓库 workflow。使用当前对话已连接的 GitHub Connector 读取仓库、PR、分支、评论和 Actions；实际权限以当前连接器授权范围为准。
-- 本项目已建立受控 Workflow Relay：`.github/workflows/controlled-workflow-dispatch-relay.yml`。
-- 已验证的调度入口是 PR **#77**。助手应通过 Connector 在 PR #77 创建顶层评论，按仓库规则使用 `/dispatch {"workflow":"目标workflow.yml","ref":"目标分支","inputs":{}}`；不要求用户代发评论。
-- 必须确认目标 workflow 在 Relay 白名单中，再创建评论；记录 comment ID，核对 Relay Run、Relay 日志中的校验和 GitHub API HTTP 204，再核对目标 Run 的 event、ref、完整 head SHA。评论创建成功不等于 workflow 已启动。
-- 第一条调度评论是否已处理未查清前，不得重复发评论。失败必须读取完整 Job / Step 日志并定位根因。
-- 若当前对话没有 Connector 写操作能力，先明确指出实际工具错误或权限边界；不得凭记忆声称项目没有 Relay，也不得要求用户重复解释已写入仓库的流程。
+- **唯一的 ChatGPT 远程 GitHub 操作入口：** 当前会话中真实可用的 GitHub Connector 工具组 **mcp__GitHub__...**。读取仓库、文件、分支、提交、PR、Issue 和 Actions，以及在授权范围内执行 GitHub 写操作，均优先使用该连接器。
+- **不要混淆两个执行面：** ChatGPT GitHub Connector 是平台连接器；仓库内的 Worker/MCP 客户端、Cloudflare Worker endpoint 或 frontend/index.html 中的应用内工具调用是项目自身运行时能力，不是 GitHub Connector 的替代入口。远程 GitHub 仓库操作不得绕到自建 Worker endpoint。
+- **权威操作契约：** [GITHUB-CONNECTOR-OPERATING-CONTRACT.md](./GITHUB-CONNECTOR-OPERATING-CONTRACT.md)。新对话与执行 Agent 必须按该文件核对当前会话工具、参数、Relay 白名单和逐层验收方式。
+- **核心工具：** mcp__GitHub__fetch（仓库/PR/分支/提交/Actions 读取）、mcp__GitHub__fetch_file（指定文件及 blob SHA）、mcp__GitHub__compare_commits（分支/提交差异）、mcp__GitHub__add_comment_to_issue（PR 顶层评论）、mcp__GitHub__fetch_issue_comments（回读 PR 评论）、mcp__GitHub__fetch_commit_workflow_runs（按 SHA/event 查询运行）、mcp__GitHub__fetch_workflow_run_jobs（查询 Run Jobs）、mcp__GitHub__fetch_workflow_job_logs（读取 Job 日志）。调用前仍须确认这些工具在当前会话真实可用及其参数 schema，不得只凭文档假定。
+- **受控调度链：** GitHub Connector 的 mcp__GitHub__add_comment_to_issue → 专用中继 PR **#77** 的顶层 /dispatch 评论 → .github/workflows/controlled-workflow-dispatch-relay.yml 校验 → GitHub Actions 目标 workflow。PR #77 已合并并关闭，仍是固定的 Relay 评论入口；不要新建替代入口，也不要要求用户代发评论。
+- **调度前后核验：** 先记录目标分支和完整 head SHA，确认 workflow 存在、active 且符合当前 Relay 规则；评论创建后记录 comment ID 并回读确认；再检查 Relay 的 issue_comment Run 和 Job 日志（包括校验成功及 GitHub API HTTP 204），最后确认目标 Run 的 event、ref 和 SHA 与预期一致。评论创建成功不等于 Relay 成功，Relay 成功也不等于目标 workflow 通过。
+- **重复触发保护：** 第一条评论是否已被 Relay 处理尚未查清前，不得重复发评论；遇到 skipped、queued、in_progress、failure 或缺失 Run，按真实状态记录并继续查证，不得把它们改写为 PASS。
+- **Relay 授权边界：** Relay 只接受仓库 tianxin1300/openmanus-gateway 的约定入口及 OWNER/MEMBER/COLLABORATOR 评论作者，并按 workflow 文件中的类别、ref 和 inputs 校验。当前 Relay 对生产 workflow 仅保留 deploy-project.yml、deploy-worker.yml 的窄例外（必须使用 main 和规定的 ref/request_id 输入）；这只是技术 allowlist，不构成用户对某次生产部署的授权。生产部署、生产配置或资源变更仍须单独取得明确授权。
+- **Secret 边界：** DISPATCH_TOKEN 仅由 Relay 在 GitHub Actions 运行时读取；不得读取、请求、评论、提交或输出 Secret 明文。不要把 Secret API 不可读误判为 Secret 未配置。
+- 若当前会话缺少某项 Connector 能力，先检查实际工具和返回错误，再明确具体阻塞；不得把自建 Worker endpoint 当作替代，也不得凭记忆宣称 GitHub Connector 或 PR #77 Relay 不存在。
 
 ## 3. Cloudflare 凭据与授权
 
@@ -44,3 +48,10 @@
 ## 5. 文档维护规则
 
 本文件是所有 GPT 对话的仓库入口。改变长期执行规则、权限边界、连接器调度方式或权威文件优先级时，必须同步更新本文件及对应专题文档，并记录变更 SHA / PR。不得只在聊天里约定而不落仓库。
+
+
+### Merged-branch cleanup
+
+- The manual-only cleanup workflow is `.github/workflows/cleanup-merged-branches.yml` (PR #1425); its narrowly scoped Connector/Relay dispatch exception is in `.github/workflows/controlled-workflow-dispatch-relay.yml` (PR #1431). See [GITHUB-CONNECTOR-OPERATING-CONTRACT.md](./GITHUB-CONNECTOR-OPERATING-CONTRACT.md), section 8, for the exact guardrails and verified run evidence.
+- Always run preview first and review the exact candidate list. Actual deletion requires a separate explicit confirmation and `confirm=DELETE`; never bypass the workflow with direct ref deletion. No unattended schedule is enabled.
+- First preview evidence: Relay Run `49265034526` (HTTP 204); cleanup preview Run `49265052418`; 276 branches scanned, 0 eligible, 0 deleted. This was a preview, not a deletion.
