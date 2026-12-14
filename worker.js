@@ -7509,7 +7509,7 @@ async function runDueTasks(env, parentExecution = null) {
       if (!ct || ct.last_run_day === n.day) continue;
       ct.last_run_day = n.day; await env.KV.put(k.name, JSON.stringify(cur));
       ran++;
-      const taskExecution = codeChannelExecutionContext("schedule_task", "schedule:" + taskUser, codeNewTaskId(), "schedule-task:" + String(t.id || ran), "schedule-task:" + String(t.id || ran), {
+      const taskExecution = codeChannelExecutionContext("schedule", "schedule:" + taskUser, codeNewTaskId(), "schedule-task:" + String(t.id || ran), "schedule-task:" + String(t.id || ran), {
         parent_task_id: parentExecution && parentExecution.task_id || "", agent_run_id: parentExecution && parentExecution.ueap && parentExecution.ueap.agent_run_id || "", recovery: "retry_next_schedule"
       });
       const taskAudit = async (event, fields) => taskExecution && codeChannelExecutionRecord(env, taskExecution, event, fields);

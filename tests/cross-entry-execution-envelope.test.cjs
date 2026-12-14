@@ -73,7 +73,7 @@ test('S5-SCHEDULE-TASK-UEAP-01: due tasks inherit the cron parent and persist ch
   assert.ok(start >= 0 && end > start);
   const due = worker.slice(start, end);
   assert.match(due, /runDueTasks\(env, parentExecution = null\)/);
-  assert.match(due, /codeChannelExecutionContext\("schedule_task"/);
+  assert.match(due, /codeChannelExecutionContext\("schedule"/);
   assert.match(due, /parent_task_id: parentExecution && parentExecution\.task_id/);
   assert.match(due, /type: "task_execution_started"/);
   assert.match(due, /type: "intent_declared", intent: "run_scheduled_task"/);
