@@ -115,3 +115,10 @@ Run 47384651827 on code/test SHA 1bb79749be402d4cab17a512ac4256078f405dce execut
 ## 2026-12-14 — cleanup Relay contract validation evidence
 
 PR #1431 validation Run `49264688666` on head SHA `73239d2b16ab8b6149a7a00b8a920120f7627f3c`: L1/L2 PASS (6 checks, 0 failures), L3 PASS, L4 SKIPPED. The Pages Preview check succeeded; it is not production deployment. The later runtime dispatch proof is separate: Relay Run `49265034526` succeeded with HTTP 204 and cleanup preview Run `49265052418` succeeded with 0 eligible candidates and 0 deletions. Do not combine PR validation and runtime preview into one test result or report skipped L4 as PASS. See [GITHUB-CONNECTOR-OPERATING-CONTRACT.md](./GITHUB-CONNECTOR-OPERATING-CONTRACT.md), section 8.
+
+
+---
+
+## Mandatory branch and deliverable reconciliation gate (2026-12-14)
+
+Before creating any branch, repair, refactor, replacement PR, or duplicate test work, reconcile the current main implementation with **all** remote branches, all open and closed PRs, commit ancestry, actual file/call-path/test differences, and exact-SHA Actions evidence. A documented gap is not proof of missing code: `IMPLEMENTED_NOT_INTEGRATED` requires preserving the existing implementation and adding only the missing integration/verification; `VERIFIED_REUSABLE` must be reused; `GAP_NOT_VERIFIED` must be investigated before development. Recover unique branch/PR value before retiring duplicates. Do not repeat passing tests without a concrete code/test/environment/acceptance change. Maintain one canonical implementation/evidence record and disclose incomplete pagination or permissions. Follow [BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md](./BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md) as the mandatory repository-wide gate; this section does not replace this document's subject-specific authority.
