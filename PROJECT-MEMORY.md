@@ -620,3 +620,13 @@ Detailed lifecycle and acceptance criteria are maintained only in ARCHITECTURE-V
 整合树本地证据：`node --test tests/*.test.cjs` 为 1058/1058，通过 0 失败、0 跳过；`npm run lint` 和 `npm run build` 通过；WorkBench policy/egress 定向集为 177/177。Node runtime `/healthz` HTTP 200，前端 `/` HTTP 200，未登录 Agent Registry HTTP 401。记录文件为 `INTEGRATION-VALIDATION-2026-12-09.md`。
 
 本轮将 `.github/workflows/*.yml` 全部改名为 `.disabled`，不依赖 GitHub Actions。Cloudflare 部署尚未完成：当前沙箱没有 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID`，Wrangler 未认证；仓库工作流引用这些 Secret，但 Secret 值不能从 GitHub Actions 反向导出。不得把本地测试或历史 Preview URL 写成当前线上部署证据。
+
+
+## 2026-12-14 — merged-branch cleanup Connector path
+
+- PR #1425 added the manual-only `.github/workflows/cleanup-merged-branches.yml`; main merge SHA: `16d5fb933fc13f7a42e36313e0a25492c9d88db4`.
+- PR #1431 added the dedicated narrow Relay exception and regression contract tests; main merge SHA: `d481ef06ad332405806f63645193ab60b01a5380`.
+- Canonical operating instructions and exact safety rules live in [GITHUB-CONNECTOR-OPERATING-CONTRACT.md](./GITHUB-CONNECTOR-OPERATING-CONTRACT.md), section 8. GPT entrypoint: [GPT-START-HERE.md](./GPT-START-HERE.md).
+- On-demand flow only: Connector → PR #77 comment → controlled Relay → cleanup workflow. Preview is mandatory before deletion. Review the exact candidate branch/PR/SHA list and obtain a fresh explicit confirmation before delete mode; delete requires `confirm=DELETE`. Never use direct delete-ref to bypass the workflow.
+- Verified preview: PR #77 comment ID `7695481342`; Relay Run `49265034526` success with HTTP 204; cleanup preview Run `49265052418` success on main SHA `d481ef06ad332405806f63645193ab60b01a5380`; 276 branches and 141 closed PRs scanned, 0 eligible, 0 deleted.
+- No scheduled or unattended deletion is enabled. A preview request does not authorize deletion. The first run changed no refs.
