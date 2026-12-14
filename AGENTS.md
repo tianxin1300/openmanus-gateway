@@ -7,11 +7,13 @@ This file is the mandatory entry point for every coding, review, test, documenta
 The product goal is to build OpenManus Gateway as a reliable multi-agent work system: understand a user's goal, plan, assign work, execute through models/tools, verify, repair, obtain required approval, deliver, and retain traceable evidence.
 
 All agents share one project context and one delivery discipline. Do not behave as isolated chat sessions. Before work, read:
+0. `GPT-CONVERSATION-WORKSTREAM-PROTOCOL.md` — cross-conversation ownership, shared register and handoff contract (for GPT workstreams; it does not replace coding-agent rules);
 1. `AGENT-CONTINUITY-AND-HANDOFF.md` — current project state, active PR inventory and handoff protocol;
 2. `ACCEPTANCE.md` — authoritative acceptance status and evidence;
 3. `PROJECT-MEMORY.md` — durable constraints and decisions;
 4. the relevant architecture/constraint document for the touched module;
-5. the target PR, branch, tests and latest exact-SHA Actions evidence.
+5. the target PR, branch, tests and latest exact-SHA Actions evidence;
+6. `AGENT-ACCEPTANCE-TEST-PLAN.md` when recovering the historical 15 × 20 = 300 acceptance baseline; keep it separate from Workbench 14 and the unmerged 541-case proposal.
 
 If one of these files is absent on a legacy branch, read it from the current main/coordination PR where accessible and record the missing synchronization; do not invent its contents.
 
