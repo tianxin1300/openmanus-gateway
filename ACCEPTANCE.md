@@ -660,7 +660,7 @@ npm test
 
 **通过判定：** 87 个新增 `node:test` 用例全部执行并通过；`npm test` 总数以 Actions TAP 实际输出为准；`npm run build` 必须通过。若测试失败，保留真实失败日志，先修复测试夹具/断言，不通过弱化预期或删除用例来变绿。模拟测试结果不得标记为真实 GitHub/DO 验收通过。
 
-**本阶段安全边界：** 独立分支 `code/workbench-acceptance-phase1-20261128`；只允许改 `ACCEPTANCE.md` 与 `tests/workbench-acceptance-phase1.test.cjs`。PR #32、PR #60 不修改；不合并、不部署生产。
+**历史任务范围记录（2026-11-28）：** 当时该阶段仅在独立分支修改指定文件，PR #32、PR #60 不属于该次任务范围。此限制仅记录当时任务授权，不构成当前永久禁止修改、整合、合并 main 或部署生产的规则；后续操作按当前任务授权和对应验收门禁执行。
 
 ## 18. 第二阶段：动态项目注册表与 CODE_REPOS 唯一准入（P2-PROJECT-001～009）
 
