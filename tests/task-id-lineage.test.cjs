@@ -56,8 +56,8 @@ test('TASK-LINEAGE-05: browser creates task_id before chat request and forwards 
 });
 
 test('TASK-LINEAGE-06: parallel parent and child runs retain the same task_id', () => {
-  assert.match(worker, /const partial = \{ request_id: requestId, task_id: taskId, repo, ref, kind: "both"/);
-  assert.match(worker, /const job = \{ request_id: requestId, task_id: taskId, repo, ref, kind: "both"/);
+  assert.match(worker, /const partial = \{ request_id: requestId, task_id: taskId, correlation_id: correlationId, agent_run_id: agentRunId, repo, ref, kind: "both"/);
+  assert.match(worker, /const job = \{ request_id: requestId, task_id: taskId, correlation_id: correlationId, agent_run_id: agentRunId, repo, ref, kind: "both"/);
   assert.match(worker, /runs\.push\(\{ kind, task_id: taskId, workflow/);
   assert.match(worker, /task_id: String\(run\.task_id \|\| record\.task_id \|\| ""\), kind:/);
 });
