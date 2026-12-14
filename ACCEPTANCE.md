@@ -989,7 +989,7 @@ npm test
 ## 27. Worker Preview 的任务 API 认证与隔离检查（2026-11-30）
 
 ### 本次查缺补漏
-- 对照 PR #175（HEAD `a2996734`）与 main：#175 当前分支相对 main 已落后 107 commits，没有需要再次搬运的独有提交；PR 保持 Draft；其功能差异仍按当前 base/head 复核，发现 main 缺失且依赖完整的成果时提取整合。
+- 历史快照：PR #175（HEAD `a2996734`）相对当时 main 落后 107 commits，当时未发现需要再次搬运的独有提交，PR 处于 Draft。该结论不替代当前 base/head 复核；发现 main 缺失且依赖完整的成果时仍应提取整合。
 - 对照 PR #210（HEAD `af065a30`）：任务 ID、任务记录、工作流上下文、子任务 run 关联和任务查询 API 的核心实现已经在 main；不重复复制 Worker/frontend。PR #210 当时保持 Draft；该流程状态不构成长期冻结，后续仍按最新 base/head 逐项核对，只提取 main 缺失的独有成果。
 - 找到一处仍缺少的真实验收：main 的 `deploy-worker-preview.yml` 只检查 Worker Preview 首页 HTTP 200，没有验证 `/api/code/tasks` 的认证与用户/仓库隔离；预览配置也没有显式设置该预览唯一授权的 `CODE_REPOS`。
 - 已在 main 的独立 Worker Preview 工作流中补齐：预览配置将 `CODE_REPOS` 限定为输入仓库；在本次独立 KV namespace 内写入两个短期随机测试 token 和一个 `task-` 任务记录；部署后要求任务 API 正常用户 HTTP 200、跨用户 HTTP 404、未授权仓库 HTTP 403、匿名 HTTP 401，全部通过才会标记 Preview deployment ready。
@@ -1373,7 +1373,7 @@ npm test
 - `test-project` Run `46655462197`：Node `Execute tests` 与 `Build checks` 已 success；四设备 Playwright 与后续 E2E 步骤仍在运行，未提前记为全流程通过。
 - 独立 Pages Preview Run `46655495995`：测试、构建、临时 Pages Preview 部署、curl HTTP 200、Playwright 打开检查均 success。
 - Cloudflare Workers Builds 外部检查 Build ID `a3fd7130-5efb-43a4-a0b1-459851b03f0d` 已失败。只读诊断 run [46656761233](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46656761233)，artifact `cloudflare-build-393eea59-readonly-diagnostic`，确认 `npm run build` 成功，失败发生在 `npx wrangler preview`：缺少 `previews.kv_namespaces`。Wrangler 建议的 KV ID `b7af651ce05a42049c6da51921ccbcd7` 与 `wrangler.toml` 现有生产 `[[kv_namespaces]]` ID 相同，不能复制到 Preview；没有创建资源或修改生产配置。当前没有可确认的独立 Preview KV namespace，因此外部 Worker Preview Build 仍是已知阻塞项。
-- PR #259 保持 Open + Draft；本次未改 main、未执行生产部署、未改生产 Worker/KV/Cloudflare 配置。
+- 历史状态：PR #259 当时为 Open + Draft；该轮未改 main、未执行生产部署、未改生产 Worker/KV/Cloudflare 配置。该状态不构成后续冻结。
 
 ### 后续
 - 等待四设备 Playwright、GitHub lifecycle E2E、Workbench merge transaction E2E 和 Cloudflare Workers Builds 的最终状态。
@@ -1417,7 +1417,7 @@ npm test
 - main 的 diag-report run `46663063677` completed / success，自动生成提交 `a4ba4554ba47aed0a6ad7f1c7ae1cba1aa36a7c1` 仅修改 `diag/report.txt`（164 additions / 164 deletions），不涉及产品代码；本次未观察到该自动提交继续触发 diag-report 循环。
 - PR #111 与 #210 已在逐项去重后关闭（未合并）；其任务身份/工作流上下文功能已在 main，唯一 RUN-ISOLATION-12 覆盖差异已由 PR #262 提取并合入。不得重新合并这两个旧栈。
 - Cloudflare Workers Builds 外部 Preview check 仍因缺少独立 `previews.kv_namespaces` 而失败；禁止复用生产 KV ID。未创建 Preview KV、未修改生产配置。
-- PR #259 保持 Open + Draft；没有合并或生产部署。Worker Preview 外部配置阻塞仍未解决。
+- 历史状态：PR #259 当时为 Open + Draft，尚未合并或生产部署；Worker Preview 外部配置阻塞当时仍未解决。后续按最新证据重新评估。
 
 
 ## 第10项 — 任务状态与实时日志（main 当前实现覆盖）
@@ -1510,7 +1510,7 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 
 - PR：[ #314 — fix: preserve required repository context in Cron Issue Agent ](https://github.com/tianxin1300/openmanus-gateway/pull/314)，分支 `fix/issue-agent-large-file-context-20261202`，head `eea335d7a2a55ed3b53cf24c60cf9a5312e886d5`。
 - 仅包含三个文件：`.github/scripts/issue-agent.mjs`、`tests/code-mode-providers.test.cjs`、`tests/issue-agent-context.test.cjs`；未把只读生产诊断或临时 E2E 工作流带入 PR。
-- 截至本记录：PR 保持 Open + Draft；PR test-project run [46759702885](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46759702885) 仍 in_progress。Node Execute tests 与 Build checks 已 success；Playwright/后续 GitHub 与 Workbench E2E 尚未完成。
+- 截至该记录时点：PR 为 Open + Draft；PR test-project run [46759702885](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46759702885) 仍 in_progress。Node Execute tests 与 Build checks 已 success；Playwright/后续 GitHub 与 Workbench E2E 尚未完成。
 - 同一 PR head 的 Cloudflare Pages Preview 与 Cloudflare Workers Preview checks 均已报告 success；这是隔离 PR Preview，不是 production 部署。
 - main 未修改，PR 未合并，未执行生产部署。PR 全部必需检查通过前不得将此修复记为合并或交付完成。
 
@@ -1533,7 +1533,7 @@ GitHub Actions 的 `pull_request` 与功能分支 `workflow_dispatch` 使用不�
 - Cloudflare build 元数据明确指向临时分支 `e2e-workbench-merge-46760610394-1-base`、提交 `6e1321c9fd165b937df1d0d7175672a1d989646e`，并非 PR #314 head。
 - GitHub test-project run [46760610394](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46760610394) 的 Workbench merge transaction E2E 日志确认：该测试创建 disposable base/head refs，在验证合并与 CAS 后于 22:40:19 清理这些 refs；Cloudflare build 于 22:39:52 开始、22:40:22 被标记 cancelled。时间顺序与临时分支在 Cloudflare preview 构建完成前被清理相吻合。
 - **结论：该红叉是 Cloudflare 对 Workbench E2E 临时分支构建的取消记录，不是 PR #314 的源码构建失败，也不能视为 PR #314 的 Workers Preview 验收失败。** 这是基于 build branch/SHA、构建日志和 E2E cleanup 日志的证据判断；没有证据表明需要改 PR 代码或生产配置。
-- PR #314 当前 head 为 `9391e067911ed1d627fb9c6e0f597fe19c84b7e0`，base 为 `6924365321b0c630ca5635408c4e723c8b849743`，保持 Open + Draft、mergeable=true。针对该最新 head 的 test-project run [46762444774](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46762444774) 已通过 Node tests 与 Build checks、Pages preview 和 readiness probe；四设备 Playwright 当时仍在执行，必须等完整 run 结束后再记最终结果。
+- PR #314 当前 head 为 `9391e067911ed1d627fb9c6e0f597fe19c84b7e0`，base 为 `6924365321b0c630ca5635408c4e723c8b849743`；该记录时点为 Open + Draft、mergeable=true。针对该最新 head 的 test-project run [46762444774](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46762444774) 已通过 Node tests 与 Build checks、Pages preview 和 readiness probe；四设备 Playwright 当时仍在执行，必须等完整 run 结束后再记最终结果。
 - 本轮仅记录临时 E2E 分支 Cloudflare build 的取消行为，不以业务代码变更处理该问题；如需消除噪音，应在专门工作项中调整 E2E 临时分支与 Cloudflare Builds 的触发/清理协调。
 
 
