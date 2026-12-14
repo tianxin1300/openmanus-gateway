@@ -67,7 +67,10 @@ test('TASK-MANIFEST-02: manifest is immutable after durable creation', async () 
 
 test('TASK-MANIFEST-03: AI manifest is locked before the first model call', () => {
   const a = worker.indexOf('async function codeProject('), b = worker.indexOf('function codeSearchEvidenceKey', a), body = worker.slice(a,b);
-  assert.ok(body.indexOf('task_manifest: taskManifest') < body.indexOf('const r = await codeLLM'), 'manifest persisted before model');
+  const manifestSaved = body.indexOf('task_manifest: taskManifest');
+  const modelIntent = body.indexOf('const modelIntent = await codeTaskRecord');
+  const modelCall = body.indexOf('r = await codeLLM');
+  assert.ok(manifestSaved >= 0 && manifestSaved < modelIntent && modelIntent < modelCall, 'manifest and model-call intent persist before model');
   assert.ok(body.includes('execution_mode: "ai_code"'));
 });
 
