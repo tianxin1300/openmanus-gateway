@@ -60,6 +60,9 @@ test('CF-PREVIEW-005: Observability settings are read but request-log query is n
   assert.match(previewStep, /PREVIEW_REQUEST_LOGS_ENABLED/);
   assert.match(previewStep, /PREVIEW_REQUEST_LOGS_PERSIST/);
   assert.match(previewStep, /PREVIEW_REQUEST_LOGS_SAMPLE_RATE/);
+  assert.match(previewStep, /PREVIEW_SCRIPT_SETTINGS_KEYS/);
+  assert.match(previewStep, /PREVIEW_OBSERVABILITY_CONFIG_PRESENT/);
+  assert.match(previewStep, /PREVIEW_LOGS_CONFIG_KEYS/);
   assert.match(previewStep, /PREVIEW_REQUEST_LOG_QUERY=NOT_RUN_POST_REQUIRED_BY_LOG_QUERY_API/);
 });
 
@@ -70,9 +73,17 @@ test('CF-PREVIEW-006: Audit Logs v2 query is bounded, cursor-paginated and repor
   assert.match(previewStep, /"before": before/);
   assert.match(previewStep, /"limit": 1000/);
   assert.match(previewStep, /params\["cursor"\] = cursor/);
-  assert.match(previewStep, /max_pages = 5/);
-  assert.match(previewStep, /AUDIT_LOGS_PAGINATION_TRUNCATED/);
+  assert.match(previewStep, /def query_audit\(/);
+  assert.match(previewStep, /"resource_product": "workers"/);
+  assert.match(previewStep, /"resource_id": production_kv/);
+  assert.match(previewStep, /"resource_id": preview_kv/);
+  assert.match(previewStep, /WORKER_AUDIT_PAGINATION_TRUNCATED/);
+  assert.match(previewStep, /PRODUCTION_KV_AUDIT_PAGINATION_TRUNCATED/);
+  assert.match(previewStep, /ISOLATED_PREVIEW_KV_AUDIT_PAGINATION_TRUNCATED/);
+  assert.match(previewStep, /_AGGREGATE=/);
+  assert.match(previewStep, /_SAMPLE=/);
   assert.match(previewStep, /AUDIT_LOGS_COVERAGE_LIMITATION/);
+  assert.match(previewStep, /control-plane audit events, not a complete KV data-plane access ledger/);
   assert.match(previewStep, /no matching entry does not prove no read occurred/);
 });
 
