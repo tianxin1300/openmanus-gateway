@@ -458,3 +458,10 @@ Responsibilities are deliberately split:
 GitHub Marketplace and the Agent Store are distinct: the former lists GitHub Apps/Actions under GitHub policy; the latter distributes portable Scenario Agents that run under 聚合体 governance. Neither listing nor CI success substitutes for package security review. Do not execute repository code during import or expose user/provider secrets to build jobs. A Manifest requests capabilities; it never grants them.
 
 The detailed lifecycle and acceptance criteria are maintained only in [ARCHITECTURE-VERIFIED-GAP-REGISTER.md §12.8–§12.12](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md). This mapping does not assert implementation or acceptance and does not add P8.
+
+
+---
+
+## Mandatory branch and deliverable reconciliation gate (2026-12-14)
+
+Before creating any branch, repair, refactor, replacement PR, or duplicate test work, reconcile the current main implementation with **all** remote branches, all open and closed PRs, commit ancestry, actual file/call-path/test differences, and exact-SHA Actions evidence. A documented gap is not proof of missing code: `IMPLEMENTED_NOT_INTEGRATED` requires preserving the existing implementation and adding only the missing integration/verification; `VERIFIED_REUSABLE` must be reused; `GAP_NOT_VERIFIED` must be investigated before development. Recover unique branch/PR value before retiring duplicates. Do not repeat passing tests without a concrete code/test/environment/acceptance change. Maintain one canonical implementation/evidence record and disclose incomplete pagination or permissions. Follow [BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md](./BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md) as the mandatory repository-wide gate; this section does not replace this document's subject-specific authority.
