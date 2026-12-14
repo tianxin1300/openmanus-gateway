@@ -79,7 +79,7 @@ PR #399 是出网执行层整改分支。当前已记录的租户感知出网切
 - `rpEgressFetch()` 只负责执行边界：HTTPS/443、拒绝 IP literal、DNS 地址检查、逐跳重定向校验、敏感头过滤、GET/no body、无 EGRESS binding 默认拒绝、无 global fetch fallback。
 - A 租户访问 B 租户域名必须以 403 `TENANT_DOMAIN_DENIED` 拒绝，记录 `tenant_isolation/deny_tenant_domain_scope`；不能误报为 SSRF。
 - 日志必须带 tenantId 并可按租户查询；真实租户授权由未来 P5 Trust/Governance 决定。
-- Gateway 策略保持创建但未激活，不作为 Worker 出网安全证据；不绑定 `cf1:network`。真实 Cloudflare 资源变更与生产发布按单独授权执行。PR #399 保持 Draft，其独有成果仍按差异审计提取。
+- Gateway 策略保持创建但未激活，不作为 Worker 出网安全证据；不绑定 `cf1:network`。真实 Cloudflare 资源变更与生产发布按单独授权执行。PR #399 在该记录时点为 Draft；其独有成果仍按差异审计提取。该流程状态不构成长期冻结。
 
 PR #399 当前查询到的 head 为 `20e33d219768c9140c48728316c03975b9df2120`。PR 分支文档记录的租户出网代码/测试 SHA 为 `3bc6e42f666f965a7ee83fafb01eac794b5113d9`，Run `47544981854` 的 L1 911/911、L2 124/124、L3 PASS；该证据只证明对应分支切片的测试范围，真实 EGRESS resolver/transport 与连接时 DNS pinning 尚未完成，且此分支尚未合并 main。必须在本次执行时重新核对精确 HEAD 与 Run，不可沿用此快照冒充最新证据。
 
