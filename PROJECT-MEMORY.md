@@ -640,3 +640,12 @@ Detailed lifecycle and acceptance criteria are maintained only in ARCHITECTURE-V
 - PR #136's separate 541-case proposal is closed unmerged; its plan file is absent from current main and is not an accepted denominator.
 - The dependency-isolation policy and GPT conversation workstream protocol are restored as separate canonical documents. See `ENGINEERING-DEPENDENCY-ISOLATION.md` and `GPT-CONVERSATION-WORKSTREAM-PROTOCOL.md`.
 - This is documentation recovery, not implementation acceptance or production deployment.
+
+
+## 2026-12-14 — P0 task identity and UEAP lineage gap reconfirmed
+
+- Current main `worker.js` blob `e39e1fdaa679288e4c38cad0067898dbb80ecbf6` has no task-level `correlation_id` / `agent_run_id` contract. Existing parent-task ID checks do not prove correlation propagation or Agent-run audit.
+- PR #403 contains a distinct UEAP Workbench task-lineage implementation and UEAP-WB-01…07 tests; exact historical head Run 47351840402 succeeded but skipped browser/GitHub API E2E. It is not accepted on main.
+- PR #399's correlation fields are ProviderAccount model-call context/audit, not the same task-level correlation inheritance and lifecycle event contract. #399 and #403 are diverged; do not merge either branch wholesale.
+- PR #355's old Manifest implementation is superseded by main's server-generated immutable Manifest, strict task reads and unified policy. Do not re-port its Worker code; only consider a missing UI request-contract test.
+- Architecture disposition and source fingerprints are recorded in `ARCHITECTURE-VERIFIED-GAP-REGISTER.md` §14.2. Next implementation must adapt to current main and preserve the existing AgentOS/Workbench state machine rather than replace it.
