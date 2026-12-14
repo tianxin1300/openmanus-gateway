@@ -2559,7 +2559,14 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   if (typeof old !== "object" || Array.isArray(old)) return null;
   const { event, run_record, checkpoint, checkpoint_files, task_manifest, verification_result, delivery_evidence, correlation_id: ignoredCorrelationId, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
   const parentTaskId = codeTaskId(fields.parent_task_id) || codeTaskId(old.parent_task_id);
-  const correlationId = String(old.correlation_id || ("corr-" + (parentTaskId || taskId)));
+  let parentCorrelationId = "";
+  if (parentTaskId) {
+    try {
+      const parentRecord = await env.KV.get(codeTaskKey(user, scope, parentTaskId), "json");
+      if (parentRecord && typeof parentRecord === "object" && !Array.isArray(parentRecord)) parentCorrelationId = String(parentRecord.correlation_id || "");
+    } catch { return null; }
+  }
+  const correlationId = String(old.correlation_id || parentCorrelationId || ("corr-" + (parentTaskId || taskId)));
   let savedManifest = old.task_manifest && typeof old.task_manifest === "object" ? old.task_manifest : null;
   if (task_manifest !== undefined) {
     const incomingManifest = codeTaskManifestNormalize(task_manifest);
