@@ -59,7 +59,7 @@
 
 ## 来源 PR 的处理
 - PR #175：当前 Open + Draft。Draft/冻结只描述 PR 流程状态，不排除其代码作为功能素材。main 已有 RUN-LIFECYCLE-01～22 的部分任务阶段/取消/刷新/持久化核心与对应测试标识；不能据此推断其全部 18 个改动文件均已覆盖。必须按当前 base/head 逐文件比较，提取 main 缺失且依赖完整的功能并验证。
-- PR #210：仍保持 Draft；其对应的 task_id workflow binding/child lineage 已在 main，不重复复制。其 3 个改动文件（worker.js、task-id-workflow-context.test.cjs、workbench-acceptance.test.cjs）对应的 task_id workflow binding/child lineage 已在 main。
+- 历史记录：PR #210 当时处于 Draft；其 3 个改动文件对应的 task_id workflow binding/child lineage 已在 main，因此当时无需重复复制。Draft 状态不排除后续差异审计和独有成果回收。
 - PR #32：保持 closed + Draft；其 16 个文件已逐项对照，现有实现与测试已由 main 覆盖。其 16 个文件已逐项对照：501 个 Worker 函数名全部在 main；49 个 Workbench Node 测试、10 个 Playwright 场景均被 main 覆盖，main 分别扩展为 56 与 13 项。Cloudflare Runtime E2E workflow 保持 manual-only（commit 2b1aff9），这是为避免每个 PR 反复创建/清理 Cloudflare 资源的有意边界。\n- 冻结 PR 是功能素材，不是功能排除项；后续仍按功能差异逐个审计。
 
 ## 最新验证证据
