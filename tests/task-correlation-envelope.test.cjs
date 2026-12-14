@@ -219,6 +219,9 @@ test('P0-UEAP-008: workflow run records carry task correlation and emit run.upda
   assert.equal(event.run_id, '6001');
   assert.equal(event.result, 'success');
   assert.equal(event.correlation_id, first.correlation_id);
+  assert.equal(event.agent_run_id, 'agent-run-test-0008');
+  assert.equal(event.actor.type, 'system');
+  assert.equal(event.actor.id, 'openmanus-worker');
   const primary = updated.runs.find(run => run.request_id === 'request-6001');
   const child = updated.runs.find(run => run.request_id === 'request-6001:child:preview');
   assert.equal(primary.correlation_id, first.correlation_id);
@@ -242,6 +245,7 @@ test('P0-UEAP-009: codeProject persists task and model audit before/after model 
   assert.ok(source.indexOf('if (!modelRecorded) return') > result);
   assert.match(source.slice(task, task + 900), /action: "task\.received"/);
   assert.match(source.slice(intent, call), /action: "model\.call\.started"/);
+  assert.match(source.slice(intent, call), /result: "pending"/);
   assert.match(source.slice(result, result + 1100), /action: "model\.call\.completed"/);
   assert.match(source.slice(result, result + 1100), /providers_tried/);
 });
