@@ -60,7 +60,7 @@
 ## 来源 PR 的处理
 - PR #175：当前 Open + Draft。Draft/冻结只描述 PR 流程状态，不排除其代码作为功能素材。main 已有 RUN-LIFECYCLE-01～22 的部分任务阶段/取消/刷新/持久化核心与对应测试标识；不能据此推断其全部 18 个改动文件均已覆盖。必须按当前 base/head 逐文件比较，提取 main 缺失且依赖完整的功能并验证。
 - 历史记录：PR #210 当时处于 Draft；其 3 个改动文件对应的 task_id workflow binding/child lineage 已在 main，因此当时无需重复复制。Draft 状态不排除后续差异审计和独有成果回收。
-- PR #32：保持 closed + Draft；其 16 个文件已逐项对照，现有实现与测试已由 main 覆盖。其 16 个文件已逐项对照：501 个 Worker 函数名全部在 main；49 个 Workbench Node 测试、10 个 Playwright 场景均被 main 覆盖，main 分别扩展为 56 与 13 项。Cloudflare Runtime E2E workflow 保持 manual-only（commit 2b1aff9），这是为避免每个 PR 反复创建/清理 Cloudflare 资源的有意边界。\n- 冻结 PR 是功能素材，不是功能排除项；后续仍按功能差异逐个审计。
+- 历史记录：PR #32 当时为 closed + Draft；其 16 个文件已逐项对照，现有实现与测试已由当时 main 覆盖。其 16 个文件已逐项对照：501 个 Worker 函数名全部在 main；49 个 Workbench Node 测试、10 个 Playwright 场景均被 main 覆盖，main 分别扩展为 56 与 13 项。Cloudflare Runtime E2E workflow 保持 manual-only（commit 2b1aff9），这是为避免每个 PR 反复创建/清理 Cloudflare 资源的有意边界。\n- 冻结 PR 是功能素材，不是功能排除项；后续仍按功能差异逐个审计。
 
 ## 最新验证证据
 - Actions test-project Run: 46490827960
@@ -111,7 +111,7 @@
 - Runtime 运行前后 main SHA 保持 `01b0f83084d8f0dc696e647b26478e0146433ade`；一次性合并提交 `0600f8f5621e7986d20811031a14f1a67ba82a60` 不在 main；临时 Worker、DO、KV 与本次 refs 清理成功。
 - 修复了运行脚本漏传 `confirm_delete`/`task_id` 导致的 46 项级联失败，并将 `README.md` 测试样本替换为实际存在的 `package.json`。未放宽业务权限和 task_id 校验。
 - 中间 Cloudflare retry `46504967709` 在创建 KV namespace 时收到 HTTP 404，未部署 Worker、未创建持久资源；后续 `46505108217` 成功。
-- 从 PR #144 提取 workflow trigger contract test；PR #175 保持 Draft/冻结且未修改。#148/#153/#157/#165/#167/#170 无 main 缺失的独有提交；#132 的 SearXNG UI 不移植，main 保持 Search Pool。
+- 从 PR #144 提取 workflow trigger contract test；PR #175 在该阶段为 Draft 且未修改。该流程状态不排除后续重新审计其独有差异。#148/#153/#157/#165/#167/#170 无 main 缺失的独有提交；#132 的 SearXNG UI 不移植，main 保持 Search Pool。
 - 仍有一个历史取消运行留下的临时分支 `e2e-workbench-runtime-46208325955`（来源 run `46208325955`，无 PR 引用）；当前 connector 没有删除 ref 操作，需单独清理。当前运行没有留下新的 refs。
 - 下一步：清理历史孤儿 ref；之后继续对有独有提交的 PR 做文件树/依赖审计。Pages Preview、移动端 Playwright 与实体设备验收仍未完成；这些验证完成后继续推进成果整合与发布评估。
 
