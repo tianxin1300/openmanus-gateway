@@ -697,6 +697,12 @@ jobs:
               ((worker, "PREVIEW_WORKER"), (production_kv, "PRODUCTION_KV"), (preview_kv, "ISOLATED_PREVIEW_KV")),
               10
           )
+          worker_resource_id_audit = query_audit(
+              "WORKER_RESOURCE_ID_AUDIT",
+              {"resource_id": worker},
+              ((worker, "PREVIEW_WORKER"),),
+              5
+          )
           production_kv_audit = query_audit(
               "PRODUCTION_KV_AUDIT",
               {"resource_id": production_kv},
