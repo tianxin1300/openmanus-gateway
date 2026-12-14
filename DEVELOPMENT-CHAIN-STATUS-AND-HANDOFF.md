@@ -387,3 +387,11 @@ The following is an operational handoff procedure, not product architecture. It 
 
 ---
 
+
+## 2026-12-14 handoff — merged-branch cleanup delivery
+
+- Implemented and integrated: PR #1425 cleanup workflow, main merge SHA `16d5fb933fc13f7a42e36313e0a25492c9d88db4`; PR #1431 Relay allowlist and contract tests, main SHA `d481ef06ad332405806f63645193ab60b01a5380`.
+- End-to-end dispatch verified through the repository's existing ChatGPT GitHub Connector → PR #77 → controlled Relay → Actions path. No replacement connector, endpoint, or dispatch mechanism was introduced.
+- First runtime evidence: PR #77 comment `7695481342`; Relay Run `49265034526` succeeded and logged HTTP 204; cleanup preview Run `49265052418` succeeded. Scan: 276 branches, 141 closed PRs merged to main, 0 eligible candidates, 0 deleted.
+- Operational rule: preview first; deletion only after reviewing the precise candidate list and receiving a separate explicit confirmation. Delete mode requires `confirm=DELETE`. No scheduled unattended cleanup is active. Never claim preview as deletion or bypass the workflow using direct ref deletion.
+- Canonical tool/dispatch contract: [GITHUB-CONNECTOR-OPERATING-CONTRACT.md](./GITHUB-CONNECTOR-OPERATING-CONTRACT.md), section 8.
