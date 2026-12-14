@@ -110,6 +110,9 @@ jobs:
           elif lower in blocked or re.search(r"(?:^|[-_])(prod|production|release|publish|live)(?:[-_.]|$)", lower):
               raise SystemExit("Production/release/live workflows are never dispatchable through this relay")
           explicit_preview = lower in {"deploy-worker-preview.yml", "deploy-branch-preview.yml"}
+          # Branch cleanup is a dedicated destructive workflow, not a generic test/ops target.
+          # Admit only this exact workflow name, then enforce its narrow input contract below.
+          explicit_cleanup = lower == "cleanup-merged-branches.yml"
           category_patterns = (
               r"^test[-_].*\.ya?ml$",
               r".*[-_]tests?\.ya?ml$",
@@ -121,7 +124,7 @@ jobs:
               r"^preview[-_].*\.ya?ml$",
               r".*[-_]preview\.ya?ml$",
           )
-          if not explicit_preview and lower not in production_deploys and not any(re.fullmatch(p, lower) for p in category_patterns):
+          if not explicit_preview and not explicit_cleanup and lower not in production_deploys and not any(re.fullmatch(p, lower) for p in category_patterns):
               raise SystemExit("Workflow filename is outside the test/preview/E2E/verification allowlist")
           if lower == "deploy-worker-preview.yml":
               required = {"action", "repository", "ref", "request_id", "preview_name"}
@@ -145,6 +148,23 @@ jobs:
                   raise SystemExit("Branch Preview requires only ref/request_id and matching ref")
               if "request_id" in inputs and len(str(inputs["request_id"])) > 160:
                   raise SystemExit("Invalid Branch Preview request ID")
+          if lower == "cleanup-merged-branches.yml":
+              required = {"mode", "min_age_days"}
+              allowed = required | {"confirm"}
+              if ref != "main" or not required.issubset(inputs) or set(inputs) - allowed:
+                  raise SystemExit("Branch cleanup requires main ref and only mode/min_age_days/confirm inputs")
+              mode = str(inputs["mode"])
+              age_text = str(inputs["min_age_days"])
+              confirmation = str(inputs.get("confirm", ""))
+              if mode not in {"preview", "delete"}:
+                  raise SystemExit("Branch cleanup mode must be preview or delete")
+              if not re.fullmatch(r"[0-9]{1,4}", age_text) or not 30 <= int(age_text) <= 3650:
+                  raise SystemExit("Branch cleanup min_age_days must be an integer from 30 to 3650")
+              if mode == "delete" and confirmation != "DELETE":
+                  raise SystemExit("Branch deletion requires the exact confirmation DELETE")
+              if mode == "preview" and confirmation:
+                  raise SystemExit("Preview mode must not include a deletion confirmation")
+
           if lower == "verify-project.yml":
               if set(inputs) - {"ref", "request_id"} or inputs.get("ref") != ref:
                   raise SystemExit("verify-project requires only ref/request_id and matching ref")
