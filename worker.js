@@ -2557,7 +2557,7 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   try { old = await env.KV.get(key, "json"); } catch { return null; }
   if (old == null) old = {};
   if (typeof old !== "object" || Array.isArray(old)) return null;
-  const { event, run_record, checkpoint, checkpoint_files, task_manifest, verification_result, delivery_evidence, correlation_id: ignoredCorrelationId, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
+  const { event, run_record, checkpoint, checkpoint_files, task_manifest, verification_result, delivery_evidence, correlation_id: ignoredCorrelationId, parent_task_id: ignoredParentTaskId, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
   const parentTaskId = codeTaskId(fields.parent_task_id) || codeTaskId(old.parent_task_id);
   let parentCorrelationId = "";
   if (parentTaskId) {
@@ -2633,7 +2633,7 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
       at: new Date().toISOString()
     });
   }
-  const record = { ...old, ...fields, ...(savedCheckpoint ? { checkpoint: savedCheckpoint } : {}), ...(savedManifest ? { task_manifest: savedManifest } : {}), ...(savedVerification ? { verification_result: savedVerification } : {}), ...(savedDelivery ? { delivery_evidence: savedDelivery } : {}), task_id: taskId, correlation_id: correlationId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
+  const record = { ...old, ...fields, ...(savedCheckpoint ? { checkpoint: savedCheckpoint } : {}), ...(savedManifest ? { task_manifest: savedManifest } : {}), ...(savedVerification ? { verification_result: savedVerification } : {}), ...(savedDelivery ? { delivery_evidence: savedDelivery } : {}), task_id: taskId, parent_task_id: parentTaskId, correlation_id: correlationId, owner_user: String(user || ""), repo: scope, created_at: old.created_at || new Date().toISOString(), updated_at: new Date().toISOString(), runs: runs.slice(0, 50), events: events.slice(-100) };
   await env.KV.put(key, JSON.stringify(record), { expirationTtl: 31536000 });
   return record;
 }
