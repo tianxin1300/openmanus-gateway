@@ -589,3 +589,12 @@ Do not mark GitHub source linking, import, build isolation, provenance attestati
 7. Only then evaluate Agent Store commercial surfaces and creator payouts through separate legal, tax, seller-onboarding, dispute, accounting and payment-provider gates.
 
 The above is a P7 decomposition under the existing roadmap. P0–P6 execution/governance closure remains the prerequisite for broad third-party runtime and commerce rollout; narrowly scoped P7 contracts and source-link research may proceed in parallel where required by a concrete integration.
+
+
+## 2026-12-14 — Workbench UEAP task/Agent/run adapter evidence (PR #1454)
+
+- Exact implementation/test head: `5cce7a149a538c23536d3dddecee31d55a1d1e71`, based on main `8aec5d73bd9877ed1061175d36e06d8dc2a6e87f`; PR #1454 remains Draft and unmerged.
+- Verified slice: Workbench `task_id → parent_task_id → correlation_id → agent_run_id`; server-authored event schema and Actor; task receipt; model-call intent/outcome; pending state; task-bound workflow and child-run index lineage; fail-closed persistence.
+- Exact-head Run [49288785587](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49288785587): L1 1,040 PASS; L2 58 PASS; L3 GitHub lifecycle and Workbench merge transaction PASS; L4 SKIPPED.
+- **Do not change the overall status rows:** P0 UEAP remains `IMPLEMENTED_NOT_INTEGRATED` because other execution entrypoints and deadline/budget/cancel/approval/revocation context are not yet uniformly bound. Audit Event Core / Evidence Ledger remains `GAP_NOT_VERIFIED`; the Workbench KV event history is not a substitute for the unified cross-module audit ledger.
+- Next architecture slice: reuse this Workbench adapter contract while auditing and integrating the existing AgentOS/Feishu/Dify/Tool Hub/Model Gateway paths; do not create a second task store, correlation scheme or state machine.
