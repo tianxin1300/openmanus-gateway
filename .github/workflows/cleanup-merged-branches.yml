@@ -1,0 +1,230 @@
+name: Cleanup merged branches (manual only)
+run-name: Cleanup merged branches · ${{ inputs.mode || 'preview' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Preview candidates first, or explicitly delete eligible branches
+        required: true
+        type: choice
+        options:
+          - preview
+          - delete
+        default: preview
+      min_age_days:
+        description: Minimum days since the PR was merged (30 or more)
+        required: true
+        type: number
+        default: 30
+      confirm:
+        description: Type DELETE when mode is delete
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: cleanup-merged-branches
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Find and optionally delete safely merged branches
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Validate manual request and clean merged branches
+        uses: actions/github-script@v7
+        env:
+          CLEANUP_MODE: ${{ inputs.mode }}
+          MIN_AGE_DAYS: ${{ inputs.min_age_days }}
+          CONFIRM_DELETE: ${{ inputs.confirm }}
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const repository = `${owner}/${repo}`;
+            const defaultBranch = context.payload.repository?.default_branch;
+            const mode = process.env.CLEANUP_MODE;
+            const minAgeDays = Number(process.env.MIN_AGE_DAYS);
+            const confirmation = process.env.CONFIRM_DELETE || "";
+
+            // This workflow is deliberately manual and restricted to the canonical main ref.
+            if (repository !== "tianxin1300/openmanus-gateway") {
+              core.setFailed("Repository identity mismatch; refusing to run.");
+              return;
+            }
+            if (defaultBranch !== "main" || context.ref !== "refs/heads/main") {
+              core.setFailed("Run this workflow from the repository's main branch only.");
+              return;
+            }
+            if (!["preview", "delete"].includes(mode)) {
+              core.setFailed("Invalid mode; choose preview or delete.");
+              return;
+            }
+            if (!Number.isInteger(minAgeDays) || minAgeDays < 30 || minAgeDays > 3650) {
+              core.setFailed("min_age_days must be an integer between 30 and 3650.");
+              return;
+            }
+            if (mode === "delete" && confirmation !== "DELETE") {
+              core.setFailed('Deletion requires mode=delete and the exact confirmation text "DELETE".');
+              return;
+            }
+
+            const cutoff = Date.now() - minAgeDays * 24 * 60 * 60 * 1000;
+            const branches = await github.paginate(github.rest.repos.listBranches, {
+              owner, repo, per_page: 100
+            });
+            const closedPRs = await github.paginate(github.rest.pulls.list, {
+              owner, repo, state: "closed", base: "main", per_page: 100
+            });
+            const openPRs = await github.paginate(github.rest.pulls.list, {
+              owner, repo, state: "open", per_page: 100
+            });
+            const openHeads = new Set(
+              openPRs
+                .filter(pr => pr.head.repo?.full_name === repository)
+                .map(pr => pr.head.ref)
+            );
+
+            const protectedNames = new Set([
+              "main", "master", "develop", "development", "staging", "production"
+            ]);
+            const candidates = [];
+
+            for (const branch of branches) {
+              const name = branch.name;
+              const sha = branch.commit.sha;
+
+              // Absolute exclusions: never delete main, the default branch, protected branches,
+              // release/hotfix branches, or any branch currently used by an open PR.
+              if (
+                name === "main" ||
+                name === defaultBranch ||
+                protectedNames.has(name.toLowerCase()) ||
+                name.toLowerCase().startsWith("release/") ||
+                name.toLowerCase().startsWith("hotfix/") ||
+                branch.protected ||
+                openHeads.has(name)
+              ) continue;
+
+              // Only same-repository PRs merged into main qualify. The current branch tip
+              // must still equal the exact PR head SHA, preventing deletion after new commits.
+              const mergedPR = closedPRs.find(pr =>
+                pr.merged_at &&
+                pr.base.ref === "main" &&
+                pr.head.repo?.full_name === repository &&
+                pr.head.ref === name &&
+                pr.head.sha === sha &&
+                Date.parse(pr.merged_at) <= cutoff
+              );
+              if (!mergedPR) continue;
+
+              candidates.push({
+                name,
+                sha,
+                pr: mergedPR.number,
+                mergedAt: mergedPR.merged_at
+              });
+            }
+
+            core.info(`Scanned ${branches.length} branches and ${closedPRs.length} closed PRs merged against main.`);
+            core.info(`Eligible branches older than ${minAgeDays} days: ${candidates.length}.`);
+
+            const summary = core.summary
+              .addHeading("Merged branch cleanup")
+              .addTable([
+                [{data:"Mode",header:true},{data:"Age threshold",header:true},{data:"Candidates",header:true}],
+                [mode, `${minAgeDays} days`, String(candidates.length)]
+              ]);
+
+            if (candidates.length) {
+              summary.addTable([
+                [
+                  {data:"Branch",header:true},
+                  {data:"PR",header:true},
+                  {data:"Merged at",header:true},
+                  {data:"Tip SHA",header:true}
+                ],
+                ...candidates.map(item => [
+                  item.name,
+                  `#${item.pr}`,
+                  item.mergedAt,
+                  item.sha
+                ])
+              ]);
+            } else {
+              summary.addRaw("No branches met every deletion condition.\n");
+            }
+
+            if (mode === "preview") {
+              summary.addRaw("\nPreview only: no branch refs were changed or deleted.\n");
+              await summary.write();
+              return;
+            }
+
+            const deleted = [];
+            const skipped = [];
+            const failures = [];
+
+            for (const item of candidates) {
+              try {
+                // Re-read the branch immediately before deletion to catch concurrent updates.
+                const latest = await github.rest.repos.getBranch({
+                  owner, repo, branch: item.name
+                });
+                if (latest.data.commit.sha !== item.sha || latest.data.protected) {
+                  skipped.push(`${item.name}: branch changed or became protected`);
+                  continue;
+                }
+
+                // Recheck open PR usage immediately before deleting.
+                const stillOpen = await github.paginate(github.rest.pulls.list, {
+                  owner,
+                  repo,
+                  state: "open",
+                  head: `${owner}:${item.name}`,
+                  per_page: 100
+                });
+                if (stillOpen.length) {
+                  skipped.push(`${item.name}: now referenced by an open PR`);
+                  continue;
+                }
+
+                // Final hard guard: the main ref is never passed to deleteRef.
+                if (item.name === "main" || item.name === defaultBranch) {
+                  skipped.push(`${item.name}: protected by hard-coded default-branch guard`);
+                  continue;
+                }
+
+                await github.rest.git.deleteRef({
+                  owner,
+                  repo,
+                  ref: `heads/${item.name}`
+                });
+                deleted.push(item.name);
+                core.info(`Deleted ${item.name} (merged PR #${item.pr}).`);
+              } catch (error) {
+                failures.push(`${item.name}: ${error.message}`);
+                core.error(`Failed to delete ${item.name}: ${error.message}`);
+              }
+            }
+
+            summary.addHeading("Deletion result", 2);
+            summary.addTable([
+              [{data:"Deleted",header:true},{data:"Skipped",header:true},{data:"Failed",header:true}],
+              [String(deleted.length),String(skipped.length),String(failures.length)]
+            ]);
+            if (deleted.length) summary.addList(deleted);
+            if (skipped.length) summary.addHeading("Skipped", 3).addList(skipped);
+            if (failures.length) summary.addHeading("Failures", 3).addList(failures);
+            summary.addRaw("\nOnly stale branch refs whose unchanged tip exactly matched a PR merged into main were eligible. The main/default branch is explicitly excluded.\n");
+            await summary.write();
+
+            if (failures.length) {
+              core.setFailed(`${failures.length} branch deletion(s) failed; see the summary.`);
+            }
