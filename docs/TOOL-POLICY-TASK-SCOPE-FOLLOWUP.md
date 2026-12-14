@@ -78,7 +78,7 @@ The following changes are now present in Worker source on this branch:
 - The latest full validation run for the code changes is being rerun after the reject/preview/auto-debug path gates; only its exact final SHA may be used for acceptance.
 - Isolated Cloudflare Worker deployment Run `47111538839` was blocked before Worker provisioning by Cloudflare error `10067`: the account has reached the Workers Free limit of 100 Durable Object namespaces. The cleanup step ran; no retry or namespace deletion was attempted.
 - Local source-extracted handler tests are not a substitute for a real Cloudflare Worker deployment. The Worker-runtime bypass matrix therefore remains pending until namespace capacity is available or an existing isolated namespace can be safely reused.
-- Hard-constraint item 3 remains **整改中 / not closed**. PR #385 remains completed history; PR #399 is a distinct follow-up and must not be merged until the latest full test/preview evidence and the remaining Worker-runtime limitation are explicitly resolved or accepted.
+- Hard-constraint item 3 remains **整改中 / not closed**. PR #385 remains completed history; PR #399 is a distinct follow-up. Before integrating it into main, obtain current-head full test/preview evidence and explicitly resolve or accept the remaining Worker-runtime limitation; continue independent implementation, branch-level consolidation and verification meanwhile.
 
 
 ## 2026-12-04 implementation slice — FS_TOOLS execution-scope gate
