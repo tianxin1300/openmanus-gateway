@@ -546,7 +546,7 @@ Regression evidence:
 - Exact tested code/test SHA:  ac9f22953f54852cc142c5c62c13b5cb6021bdff.
 - L1 [Run 47460895809](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47460895809): **982/982 PASS, 0 failed, 0 skipped** on that exact SHA. TSP-055..058 are tests 860–863; TSP-050 is test 975.
 - L2: NOT_REQUIRED. L3 and L4: SKIPPED, not passed. No package/browser installation, Build, Preview, Worker deployment, Cloudflare resource mutation or production operation.
-- Current PR #399 head at the tested point: ac9f22953f54852cc142c5c62c13b5cb6021bdff; keep Draft and unmerged.
+- Historical snapshot: PR #399 head at the tested point was `ac9f22953f54852cc142c5c62c13b5cb6021bdff`; its item-3 proof gates remained open at that time. Recheck the live PR/head and outstanding L2/L3/L4 evidence before deciding its current workflow state or extracting any independently complete result.
 
 The per-user repository read ACL product decision is closed (CODE_OWNER reads all allowlisted repos; other users default deny and require an exact user+repo read grant; write remains owner-only). This does NOT close Workbench hard-constraint item 3 as a whole.
 
