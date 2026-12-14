@@ -1929,7 +1929,7 @@ Historical five-stage reference (2026-12-03; superseded): the following sequence
 
 - #367 已合并不可变 Workbench Manifest；#355 旧分支使用的 `task_manifest` 请求体与当前 main 的 `task_objective` + `allowed_paths` 契约不一致，不得原样合并。仅保留前端显式采集目标/路径的独有需求，按 main 契约重做。
 - #333 已合并 Secret Canary 基线；main 已有 scanner 脚本和隔离测试。#319 仍 Draft 且明显落后 main，历史验收有 Cloudflare 429/旧 head 限制；不整包合并，硬约束 #7 仍须按当前 head 证据核销。
-- #361 Owner-only production deploy gate 是尚未进入 main 的 Trust & Governance 候选，当前验证 pending；不得部署生产，先基于最新 main 重新审查并验证。
+- #361 Owner-only production deploy gate 在本条历史记录时尚未进入 main，验证 pending；后续处理须按当前 main、PR 差异、精确 SHA 和部署授权门禁重新核验，不得将该历史状态解释为项目永久禁止生产部署。
 - #363 是 Draft 只读健康诊断；#328/#324/#296 是明显落后的文档 PR，只提取有效新证据，不覆盖当前权威文档。
 
 
