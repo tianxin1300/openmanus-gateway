@@ -630,3 +630,13 @@ Detailed lifecycle and acceptance criteria are maintained only in ARCHITECTURE-V
 - On-demand flow only: Connector → PR #77 comment → controlled Relay → cleanup workflow. Preview is mandatory before deletion. Review the exact candidate branch/PR/SHA list and obtain a fresh explicit confirmation before delete mode; delete requires `confirm=DELETE`. Never use direct delete-ref to bypass the workflow.
 - Verified preview: PR #77 comment ID `7695481342`; Relay Run `49265034526` success with HTTP 204; cleanup preview Run `49265052418` success on main SHA `d481ef06ad332405806f63645193ab60b01a5380`; 276 branches and 141 closed PRs scanned, 0 eligible, 0 deleted.
 - No scheduled or unattended deletion is enabled. A preview request does not authorize deletion. The first run changed no refs.
+
+
+## 2026-12-14 — Historical 300-case acceptance taxonomy restored (documentation only)
+
+- Restored `AGENT-ACCEPTANCE-TEST-PLAN.md` from the evidence-led reconstruction on PR #407. The historical charter defines 15 categories × 20 cases = 300; this restores the category taxonomy and current evidence anchors only.
+- The original 300 individual case definitions (original IDs, inputs, operations, expected results and failure criteria) are **not yet recovered**. The plan explicitly keeps unknown cases `NEEDS_RECOVERY`; no new IDs or PASS claims are fabricated.
+- Keep this historical 300-case denominator separate from the Workbench 14-item acceptance track and current Node/Actions test counts.
+- PR #136's separate 541-case proposal is closed unmerged; its plan file is absent from current main and is not an accepted denominator.
+- The dependency-isolation policy and GPT conversation workstream protocol are restored as separate canonical documents. See `ENGINEERING-DEPENDENCY-ISOLATION.md` and `GPT-CONVERSATION-WORKSTREAM-PROTOCOL.md`.
+- This is documentation recovery, not implementation acceptance or production deployment.
