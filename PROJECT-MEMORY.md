@@ -630,3 +630,10 @@ Detailed lifecycle and acceptance criteria are maintained only in ARCHITECTURE-V
 - On-demand flow only: Connector → PR #77 comment → controlled Relay → cleanup workflow. Preview is mandatory before deletion. Review the exact candidate branch/PR/SHA list and obtain a fresh explicit confirmation before delete mode; delete requires `confirm=DELETE`. Never use direct delete-ref to bypass the workflow.
 - Verified preview: PR #77 comment ID `7695481342`; Relay Run `49265034526` success with HTTP 204; cleanup preview Run `49265052418` success on main SHA `d481ef06ad332405806f63645193ab60b01a5380`; 276 branches and 141 closed PRs scanned, 0 eligible, 0 deleted.
 - No scheduled or unattended deletion is enabled. A preview request does not authorize deletion. The first run changed no refs.
+
+
+---
+
+## Mandatory branch and deliverable reconciliation gate (2026-12-14)
+
+Before creating any branch, repair, refactor, replacement PR, or duplicate test work, reconcile the current main implementation with **all** remote branches, all open and closed PRs, commit ancestry, actual file/call-path/test differences, and exact-SHA Actions evidence. A documented gap is not proof of missing code: `IMPLEMENTED_NOT_INTEGRATED` requires preserving the existing implementation and adding only the missing integration/verification; `VERIFIED_REUSABLE` must be reused; `GAP_NOT_VERIFIED` must be investigated before development. Recover unique branch/PR value before retiring duplicates. Do not repeat passing tests without a concrete code/test/environment/acceptance change. Maintain one canonical implementation/evidence record and disclose incomplete pagination or permissions. Follow [BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md](./BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md) as the mandatory repository-wide gate; this section does not replace this document's subject-specific authority.
