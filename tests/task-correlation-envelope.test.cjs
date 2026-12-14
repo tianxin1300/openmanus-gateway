@@ -104,7 +104,45 @@ test('P0-UEAP-002: child task inherits its parent correlation id without sharing
   assert.equal(grandchild.events[0].correlation_id, parent.correlation_id);
 });
 
-test('P0-UEAP-003: client-supplied correlation id cannot replace the persisted task correlation', async () => {
+test('P0-UEAP-003: persisted parent lineage cannot be rewritten by later patches', async () => {
+  const recordTask = loadCodeTaskRecord();
+  const KV = memoryKV();
+  const env = { KV };
+  const parentId = 'task-parent12345678';
+  const childId = 'task-child12345678';
+  const otherParentId = 'task-otherparent1234';
+  await recordTask(env, 'user-a', 'owner/repo', parentId, { event: { type: 'task.created' } });
+  await recordTask(env, 'user-a', 'owner/repo', otherParentId, { event: { type: 'task.created' } });
+  const child = await recordTask(env, 'user-a', 'owner/repo', childId, { parent_task_id: parentId });
+  const updated = await recordTask(env, 'user-a', 'owner/repo', childId, {
+    parent_task_id: otherParentId,
+    event: { type: 'task.updated' }
+  });
+  assert.equal(child.parent_task_id, parentId);
+  assert.equal(updated.parent_task_id, parentId);
+  assert.equal(updated.events.at(-1).parent_task_id, parentId);
+  assert.equal(updated.correlation_id, child.correlation_id);
+});
+
+test('P0-UEAP-004: parent correlation lookup is isolated by user and repository scope', async () => {
+  const recordTask = loadCodeTaskRecord();
+  const KV = memoryKV();
+  const env = { KV };
+  const parentId = 'task-parent12345678';
+  await recordTask(env, 'user-a', 'owner/repo', parentId, { event: { type: 'task.created' } });
+  const parentKey = 'task:user-a:owner/repo:' + parentId;
+  KV.rows.get(parentKey).correlation_id = 'corr-user-a-private';
+  const otherUserChild = await recordTask(env, 'user-b', 'owner/repo', 'task-userbchild12345', {
+    parent_task_id: parentId
+  });
+  const otherRepoChild = await recordTask(env, 'user-a', 'other/repo', 'task-otherrepochild123', {
+    parent_task_id: parentId
+  });
+  assert.notEqual(otherUserChild.correlation_id, 'corr-user-a-private');
+  assert.notEqual(otherRepoChild.correlation_id, 'corr-user-a-private');
+});
+
+test('P0-UEAP-005: client-supplied correlation id cannot replace the persisted task correlation', async () => {
   const recordTask = loadCodeTaskRecord();
   const KV = memoryKV();
   const env = { KV };
