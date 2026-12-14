@@ -72,3 +72,18 @@
 - Cloudflare Actions 凭据与权限范围：CLOUDFLARE-ACTIONS-AUTHORIZATION.md。
 
 本文件是 Connector 身份、工具接口和 Relay 调度流程的单一操作说明。其他文档应链接到这里，不应复制出另一套工具名、endpoint 或调度规则。
+
+
+## 8. Manual merged-branch cleanup (PR #1425 + PR #1431)
+
+The repository now exposes the existing merged-branch cleanup workflow through the established Connector → PR #77 → Relay → Actions path. This is an on-demand, manual operation; no scheduled unattended deletion is enabled.
+
+- **PR #1425** added `.github/workflows/cleanup-merged-branches.yml`; merged to main as `16d5fb933fc13f7a42e36313e0a25492c9d88db4`.
+- **PR #1431** added the narrow Relay exception and contract tests; merged to main as `d481ef06ad332405806f63645193ab60b01a5380`.
+- The Relay exception admits only the exact workflow filename `cleanup-merged-branches.yml`, requires target ref `main`, permits only `mode`, `min_age_days`, and optional `confirm`; mode is `preview|delete`, age is 30–3650 days, delete requires exact `confirm=DELETE`, and preview must not carry the delete confirmation.
+- The cleanup workflow itself protects the default/main branch, protected branches, release/hotfix and environment branches, branches used by open PRs, and any branch whose current tip SHA no longer exactly matches the merged PR head SHA. It rechecks eligibility immediately before deletion.
+- **Required operating sequence:** always dispatch `mode=preview` first; inspect every candidate's branch, merged PR, merge age, and tip SHA; ask for explicit user confirmation of the displayed candidate set; only then dispatch `mode=delete` with `confirm=DELETE`. A previous authorization to run preview does not authorize later deletion. Never call a direct delete-ref action to bypass this workflow.
+- **Verified first preview:** Connector comment ID `7695481342` on PR #77; Relay run `49265034526` succeeded and logged dispatch HTTP 204; cleanup preview run `49265052418` succeeded on main SHA `d481ef06ad332405806f63645193ab60b01a5380`. It scanned 276 branches and 141 closed PRs merged against main; 0 branches met all deletion conditions; 0 branches were deleted. The log explicitly confirmed preview-only/no refs changed.
+- **No scheduled cleanup is enabled.** The assistant may run a preview on request through the Connector. Deletion remains a separate, explicitly confirmed action.
+
+Do not describe the first preview as a cleanup deletion or claim any branch was removed. The workflow implementation and Relay allowlist are separate layers; both PRs are required for the end-to-end path.
