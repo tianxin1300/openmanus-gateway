@@ -154,3 +154,94 @@ test('P0-UEAP-005: client-supplied correlation id cannot replace the persisted t
   assert.equal(record.correlation_id, 'corr-' + id);
   assert.equal(record.events[0].correlation_id, 'corr-' + id);
 });
+
+
+test('P0-UEAP-006: structured event fields are server-authored and preserve the legacy envelope', async () => {
+  const recordTask = loadCodeTaskRecord();
+  const KV = memoryKV();
+  const id = 'task-agent-envelope123';
+  const record = await recordTask({ KV }, 'user-a', 'owner/repo', id, {
+    agent_run_id: 'agent-run-test-0006',
+    event: {
+      type: 'created', action: 'task.received', schema_version: 99,
+      event_id: 'forged-event', task_id: 'task-forged', correlation_id: 'corr-forged',
+      at: '1970-01-01T00:00:00.000Z', actor: { type: 'agent', id: 'spoofed' }, result: 'forged'
+    }
+  });
+  const event = record.events[0];
+  assert.equal(event.schema_version, 1);
+  assert.notEqual(event.event_id, 'forged-event');
+  assert.equal(event.type, 'created');
+  assert.notEqual(event.at, '1970-01-01T00:00:00.000Z');
+  assert.equal(event.timestamp, event.at);
+  assert.equal(event.actor.type, 'user');
+  assert.equal(event.actor.id, 'user-a');
+  assert.equal(event.action, 'task.received');
+  assert.equal(event.project_id, 'owner/repo');
+  assert.equal(event.task_id, id);
+  assert.equal(event.correlation_id, record.correlation_id);
+  assert.equal(event.agent_run_id, 'agent-run-test-0006');
+  assert.equal(event.result, 'recorded');
+});
+
+test('P0-UEAP-007: Agent events are attributed to the persisted agent_run_id, not event actor input', async () => {
+  const recordTask = loadCodeTaskRecord();
+  const KV = memoryKV();
+  const record = await recordTask({ KV }, 'user-a', 'owner/repo', 'task-agent-audit123', {
+    actor_type: 'agent',
+    agent_run_id: 'agent-run-test-0007',
+    event: { type: 'model_call_started', action: 'model.call.started', actor: { type: 'user', id: 'spoofed' }, result: 'pending' }
+  });
+  assert.equal(record.events[0].actor.type, 'agent');
+  assert.equal(record.events[0].actor.id, 'agent-run-test-0007');
+  assert.equal(record.events[0].action, 'model.call.started');
+  assert.equal(record.events[0].result, 'pending');
+});
+
+test('P0-UEAP-008: workflow run records carry task correlation and emit run.updated', async () => {
+  const recordTask = loadCodeTaskRecord();
+  const KV = memoryKV();
+  const taskId = 'task-run-audit12345';
+  const first = await recordTask({ KV }, 'user-a', 'owner/repo', taskId, {
+    agent_run_id: 'agent-run-test-0008', event: { type: 'created', action: 'task.received' }
+  });
+  const updated = await recordTask({ KV }, 'user-a', 'owner/repo', taskId, {
+    run_record: {
+      request_id: 'request-6001', task_id: taskId, kind: 'verify',
+      workflow: 'verify-project.yml', run_id: '6001', status: 'completed',
+      conclusion: 'success', head_sha: 'a'.repeat(40),
+      runs: [{ kind: 'preview', run_id: '6002', status: 'completed', conclusion: 'success' }]
+    }
+  });
+  const event = updated.events.at(-1);
+  assert.equal(updated.correlation_id, first.correlation_id);
+  assert.equal(event.action, 'run.updated');
+  assert.equal(event.run_id, '6001');
+  assert.equal(event.result, 'success');
+  assert.equal(event.correlation_id, first.correlation_id);
+  const primary = updated.runs.find(run => run.request_id === 'request-6001');
+  const child = updated.runs.find(run => run.request_id === 'request-6001:child:preview');
+  assert.equal(primary.correlation_id, first.correlation_id);
+  assert.equal(primary.agent_run_id, 'agent-run-test-0008');
+  assert.equal(child.correlation_id, first.correlation_id);
+});
+
+test('P0-UEAP-009: codeProject persists task and model audit before/after model calls and fails closed', () => {
+  const start = worker.indexOf('async function codeProject(');
+  const end = worker.indexOf('async function codeConfirm', start);
+  assert.ok(start >= 0 && end > start, 'codeProject source exists');
+  const source = worker.slice(start, end);
+  const task = source.indexOf('const taskStarted = await codeTaskRecord');
+  const intent = source.indexOf('const modelIntent = await codeTaskRecord');
+  const call = source.indexOf('r = await codeLLM');
+  const result = source.indexOf('const modelRecorded = await codeTaskRecord');
+  assert.ok(task >= 0 && task < intent, 'task identity is persisted before model work');
+  assert.ok(intent < call && call < result, 'model intent is persisted before and result after codeLLM');
+  assert.ok(source.indexOf('if (!taskStarted) return') > task);
+  assert.ok(source.indexOf('if (!modelIntent) return') > intent && source.indexOf('if (!modelIntent) return') < call);
+  assert.ok(source.indexOf('if (!modelRecorded) return') > result);
+  assert.match(source.slice(task, task + 900), /action: "task\.received"/);
+  assert.match(source.slice(intent, call), /action: "model\.call\.started"/);
+  assert.match(source.slice(result, result + 1100), /action: "model\.call\.completed"/);
+  assert.match(source.slice(result, result + 1100), /providers_tried/);
+});
