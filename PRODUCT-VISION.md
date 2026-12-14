@@ -452,3 +452,10 @@ The boundary is explicit:
 Repository contents and build scripts are untrusted. A pinned commit/release must pass isolated build and validation; no ambient secrets are exposed; the resulting artifact is immutable and signed; runtime authorization is independently evaluated for each user/task. GitHub is the first integration, not the only publishing source. This direction is part of the existing P7 final vision, not a new phase or P8.
 
 This is an architecture decision and mapping only. It does not claim an importer, isolated builder, signer, Registry, Agent Store, GitHub App, Marketplace listing, official partnership or creator payout flow is implemented or accepted.
+
+
+---
+
+## Mandatory branch and deliverable reconciliation gate (2026-12-14)
+
+Before creating any branch, repair, refactor, replacement PR, or duplicate test work, reconcile the current main implementation with **all** remote branches, all open and closed PRs, commit ancestry, actual file/call-path/test differences, and exact-SHA Actions evidence. A documented gap is not proof of missing code: `IMPLEMENTED_NOT_INTEGRATED` requires preserving the existing implementation and adding only the missing integration/verification; `VERIFIED_REUSABLE` must be reused; `GAP_NOT_VERIFIED` must be investigated before development. Recover unique branch/PR value before retiring duplicates. Do not repeat passing tests without a concrete code/test/environment/acceptance change. Maintain one canonical implementation/evidence record and disclose incomplete pagination or permissions. Follow [BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md](./BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md) as the mandatory repository-wide gate; this section does not replace this document's subject-specific authority.
