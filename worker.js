@@ -13687,7 +13687,9 @@ async function handle(request, env, ctx) {
       const execution = codeChannelExecutionContext("web_chat", who, taskId, requestId, chat);
       if (!execution) return json({ ok: false, msg: "execution context rejected" }, 503);
       execution.trace_id = traceId;
-      if (!(await codeChannelExecutionRecord(env, execution, { type: "request_received", path: path }, { status: "accepted", stage: "request_received" }))) return json({ ok: false, msg: "execution audit unavailable" }, 503);
+      if (!(await codeChannelExecutionRecord(env, execution, { type: "request_received", path: path }, { status: "accepted", stage: "request_received" })) ||
+          !(await codeChannelExecutionRecord(env, execution, { type: "intent_declared", intent: "web_chat_completion" }, { status: "accepted", stage: "intent_declared" })) ||
+          !(await codeChannelExecutionRecord(env, execution, { type: "authorization_decided", decision: "allow", scope: "chat_request", basis: user ? "authenticated_session" : "anonymous_chat_scope" }, { status: "accepted", stage: "authorization_decided" }))) return json({ ok: false, msg: "execution audit unavailable" }, 503);
       // Never accept caller-supplied who/open_id as an authorization identity.
       const binding = user ? await fsIdentityCall(env, "lookup-user", { user_id: user }) : null;
       const boundOpenId = binding && binding.ok && binding.bound && /^ou_[A-Za-z0-9_-]{6,128}$/.test(String(binding.open_id || "")) ? String(binding.open_id) : "";
@@ -13696,6 +13698,7 @@ async function handle(request, env, ctx) {
       for (const candidate of (text.match(/https?:\/\/[^\s)）\]>"']+/g) || [])) { const parsed = feishuParse(candidate); if (parsed) { userLink = parsed; userLinkUrl = candidate; break; } }
       const cx = { request, env, ctx, chat, task_id: taskId, tag: "", msg: {}, openId: boundOpenId, feishuIdentityBound: !!boundOpenId, memoryUser: user || "", repo: user && codeRepoOk(env, selectedRepo) ? selectedRepo : "", channel: "web_chat", source: "web", operation: "chat", request_id: requestId, trace_id: traceId, ref: String(b.ref || "").slice(0, 160), toolPolicy: { version: 1, mode: "user_task", channel: "web_chat", principal: String(user || ""), session: chat, taskKey }, link: userLink, linkUrl: userLinkUrl, resourceKey, resourceRefs: user ? await fsResourceGet(env, resourceKey) : [], userText: text, T: fsTables(env), deadline: Date.now() + Math.max(20000, Math.min(120000, Number(b.budget_ms) || 45000)), materials: [], links: [], pkey, tkey, last: user ? await fsTurnGet(env, tkey) : null, pend: user ? await fsPendGet(env, pkey) : null, task: user ? await fsTaskGet(env, taskKey) : null, taskKey, wikiSpaces: [], pendNew: false, pendUsed: false, confirmQ: "", ack: null, aborted: false, steps: [], left: (reserve, cap) => Math.max(3000, Math.min(cap, cx.deadline - Date.now() - reserve)) };
       const history = Array.isArray(b.history) ? b.history : [];
+      if (!(await codeChannelExecutionRecord(env, execution, { type: "execution_started" }, { status: "running", stage: "execution_started" }))) return json({ ok: false, msg: "execution audit unavailable" }, 503);
       let r; try { r = await runWorkChat({ env, request, ctx, text, cx, history }); } catch (e) {
         let failureAuditSaved = false;
         try { failureAuditSaved = !!(await codeChannelExecutionRecord(env, execution, { type: "handler_failed", error: String(e && e.message || e).slice(0, 200) }, { status: "failed", stage: "handler_failed" })); }
