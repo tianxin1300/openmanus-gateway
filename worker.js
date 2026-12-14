@@ -11850,14 +11850,18 @@ async function feishuEvent(request, env, ctx) {
     const requestId = "feishu-" + eventId;
     const execution = codeChannelExecutionContext("feishu", "feishu:" + String(sender.open_id || sender.user_id || "anonymous").slice(0, 160), taskId, requestId, "feishu:" + String(message.chat_id || "unknown"));
     if (!execution) return json({ code: 1, msg: "execution context rejected" }, 503);
-    if (!(await codeChannelExecutionRecord(env, execution, { type: "event_received", event_id: eventId, chat_id: String(message.chat_id || "") }, { status: "accepted", stage: "event_received" }))) return json({ code: 1, msg: "execution audit unavailable" }, 503);
+    const recordFeishuEvent = (stage, event, fields) => codeChannelExecutionRecord(env, execution, { ...event, event_id: eventId, idempotency_key: eventId + ":" + stage }, fields);
+    if (!(await recordFeishuEvent("event_received", { type: "event_received", chat_id: String(message.chat_id || "") }, { status: "accepted", stage: "event_received" })) ||
+        !(await recordFeishuEvent("intent_declared", { type: "intent_declared", intent: "handle_feishu_message" }, { status: "accepted", stage: "intent_declared" })) ||
+        !(await recordFeishuEvent("authorization_decided", { type: "authorization_decided", decision: "allow", basis: "verified_feishu_event_token" }, { status: "accepted", stage: "authorization_decided" })) ||
+        !(await recordFeishuEvent("execution_started", { type: "execution_started" }, { status: "running", stage: "execution_started" }))) return json({ code: 1, msg: "execution audit unavailable" }, 503);
     const task = (async () => {
       try {
         await fsHandleMessage(request, { ...env, __OPENMANUS_EXECUTION_TASK_ID: taskId }, ctx, body.event);
-        if (!(await codeChannelExecutionRecord(env, execution, { type: "handler_completed", event_id: eventId }, { status: "completed", stage: "handler_completed" }))) throw new Error("execution audit unavailable");
+        if (!(await recordFeishuEvent("handler_completed", { type: "handler_completed" }, { status: "completed", stage: "handler_completed" }))) throw new Error("execution audit unavailable");
       } catch (error) {
         let failureAuditSaved = false;
-        try { failureAuditSaved = !!(await codeChannelExecutionRecord(env, execution, { type: "handler_failed", error: String(error && error.message || error).slice(0, 200) }, { status: "failed", stage: "handler_failed" })); }
+        try { failureAuditSaved = !!(await recordFeishuEvent("handler_failed", { type: "handler_failed", error: String(error && error.message || error).slice(0, 200) }, { status: "failed", stage: "handler_failed" })); }
         catch (auditError) { console.error("[feishu] 失败审计异常", auditError && auditError.message || auditError); }
         if (!failureAuditSaved) console.error("[feishu] 失败审计未持久化");
         console.error("[feishu] 处理失败", error && error.message || error);
