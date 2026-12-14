@@ -245,3 +245,46 @@ test('P0-UEAP-009: codeProject persists task and model audit before/after model 
   assert.match(source.slice(result, result + 1100), /action: "model\.call\.completed"/);
   assert.match(source.slice(result, result + 1100), /providers_tried/);
 });
+
+
+test('P0-UEAP-010: system lifecycle events are not misattributed to the initiating user', async () => {
+  const recordTask = loadCodeTaskRecord();
+  const KV = memoryKV();
+  const record = await recordTask({ KV }, 'user-a', 'owner/repo', 'task-system-actor123', {
+    event: { type: 'task_manifest_locked', action: 'task.manifest_locked', actor: { type: 'user', id: 'spoofed' } }
+  });
+  assert.equal(record.events[0].actor.type, 'system');
+  assert.equal(record.events[0].actor.id, 'openmanus-worker');
+  assert.equal(record.events[0].action, 'task.manifest_locked');
+});
+
+test('P0-UEAP-011: one task may contain multiple Agent runs while each event retains its own agent_run_id', async () => {
+  const recordTask = loadCodeTaskRecord();
+  const KV = memoryKV();
+  const taskId = 'task-multiple-agent-runs';
+  const first = await recordTask({ KV }, 'user-a', 'owner/repo', taskId, {
+    actor_type: 'agent', agent_run_id: 'agent-run-test-first',
+    event: { type: 'model_call_started', action: 'model.call.started' }
+  });
+  const second = await recordTask({ KV }, 'user-a', 'owner/repo', taskId, {
+    actor_type: 'agent', agent_run_id: 'agent-run-test-second',
+    event: { type: 'model_call_started', action: 'model.call.started' }
+  });
+  assert.equal(second.agent_run_id, 'agent-run-test-second');
+  assert.equal(second.events[0].agent_run_id, 'agent-run-test-first');
+  assert.equal(second.events[1].agent_run_id, 'agent-run-test-second');
+  assert.equal(second.events[0].actor.id, 'agent-run-test-first');
+  assert.equal(second.events[1].actor.id, 'agent-run-test-second');
+});
+
+test('P0-UEAP-012: task-bound workflow context and run records preserve the originating Agent run', () => {
+  const contextStart = worker.indexOf('async function codeWorkflowContext(');
+  const contextEnd = worker.indexOf('const codeTaskKey =', contextStart);
+  const contextSource = worker.slice(contextStart, contextEnd);
+  assert.match(contextSource, /taskAgentRunId = String\(task\.agent_run_id \|\| ""\)/);
+  assert.match(contextSource, /agent_run_id: taskAgentRunId/);
+  const verifyStart = worker.indexOf('async function codeVerifyStart(');
+  const verifyEnd = worker.indexOf('function codeVerifyRedact', verifyStart);
+  const verifySource = worker.slice(verifyStart, verifyEnd);
+  assert.match(verifySource, /agent_run_id: agentRunId/);
+});
