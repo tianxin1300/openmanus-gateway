@@ -315,3 +315,10 @@ Actions 总开关已启用，允许所有 Actions，未要求 SHA pinning。运�
 ## 2026-12-10 — 精确 SHA Actions 复验完成
 
 最终 main SHA `7dfb8e235052a53524494966ff2486a3e5ccbaeb` 的 [verify-project Run 48385729277](https://github.com/tianxin1300/openmanus-gateway/actions/runs/48385729277) 已 SUCCESS。该 run 由 `workflow_dispatch` 创建，精确匹配目标 head SHA；Node 22 setup/验证、`npm test` 和 `npm run build` 全部成功，空的 `test_files` 与 `test_names` 使 targeted rerun 正确跳过。远程 CI 的 Node 22 环境阻碍已解除。浏览器/设备、Cloudflare、生产部署和 Workbench 第三项远程验收仍保持未完成状态。
+
+
+---
+
+## Mandatory branch and deliverable reconciliation gate (2026-12-14)
+
+Before creating any branch, repair, refactor, replacement PR, or duplicate test work, reconcile the current main implementation with **all** remote branches, all open and closed PRs, commit ancestry, actual file/call-path/test differences, and exact-SHA Actions evidence. A documented gap is not proof of missing code: `IMPLEMENTED_NOT_INTEGRATED` requires preserving the existing implementation and adding only the missing integration/verification; `VERIFIED_REUSABLE` must be reused; `GAP_NOT_VERIFIED` must be investigated before development. Recover unique branch/PR value before retiring duplicates. Do not repeat passing tests without a concrete code/test/environment/acceptance change. Maintain one canonical implementation/evidence record and disclose incomplete pagination or permissions. Follow [BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md](./BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md) as the mandatory repository-wide gate; this section does not replace this document's subject-specific authority.
