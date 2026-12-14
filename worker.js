@@ -2101,7 +2101,7 @@ async function codeBothStart(env, user, body) {
   if (!codeProductionConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, msg: "同时启动会部署 Pages 与 Worker 到生产环境，必须由主人明确确认后执行。" };
   const context = await codeWorkflowContext(env, user, body, "workbench.workflow.both");
   if (!context.ok) return context;
-  const { repo, ref, task_id: taskId, agent_run_id: agentRunId } = context;
+  const { repo, ref, task_id: taskId, correlation_id: correlationId, agent_run_id: agentRunId } = context;
   if (ref !== "main") return { ok: false, status: 400, msg: "该入口会部署生产 Pages + Worker，只允许 main；临时分支请使用独立 Preview。" };
 
   const key = codeVerifyKey(user) + ":both";
@@ -2712,7 +2712,7 @@ async function codeVerifyStart(env, user, body) {
   if (!codeCommandConfirmation(body)) return { ok: false, status: 409, confirmation_required: true, commands: ["npm install --no-audit --no-fund", "npm test", "npm run build"], msg: "验证将执行 npm install、npm test、npm run build（包含项目脚本）；请主人明确确认后重试。" };
   const context = await codeWorkflowContext(env, user, body, "workbench.workflow.verify");
   if (!context.ok) return context;
-  const { repo, ref, task_id: taskId, agent_run_id: agentRunId } = context;
+  const { repo, ref, task_id: taskId, correlation_id: correlationId, agent_run_id: agentRunId } = context;
 
   const lock = await codeRunnerLockCall(env, user, "claim", { request_id: requestId, repo, ref, started_at: new Date().toISOString(), operation: "verify" });
   if (!lock || !lock.ok) return { ok: false, status: 409, msg: lock && lock.msg || "同一仓库分支已有任务，验证未启动", active_request_id: lock && lock.active && lock.active.request_id };
