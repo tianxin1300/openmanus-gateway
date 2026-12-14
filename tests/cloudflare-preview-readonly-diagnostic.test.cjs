@@ -85,7 +85,7 @@ test('CF-PREVIEW-006: Audit Logs v2 query is bounded, cursor-paginated and repor
   assert.match(previewStep, /_SAMPLE=/);
   assert.match(previewStep, /AUDIT_LOGS_COVERAGE_LIMITATION/);
   assert.match(previewStep, /control-plane audit events, not a complete KV data-plane access ledger/);
-  assert.match(previewStep, /no matching entry does not prove no read occurred/);
+  assert.match(previewStep, /No matching entry does not prove no read occurred/);
 });
 
 test('CF-PREVIEW-007: diagnostic output redacts credentials and excludes actor identity and raw payloads', () => {
