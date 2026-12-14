@@ -589,3 +589,100 @@ Do not mark GitHub source linking, import, build isolation, provenance attestati
 7. Only then evaluate Agent Store commercial surfaces and creator payouts through separate legal, tax, seller-onboarding, dispute, accounting and payment-provider gates.
 
 The above is a P7 decomposition under the existing roadmap. P0–P6 execution/governance closure remains the prerequisite for broad third-party runtime and commerce rollout; narrowly scoped P7 contracts and source-link research may proceed in parallel where required by a concrete integration.
+
+
+## 13. End-to-end objective → implementation → evidence → feedback traceability contract
+
+This section closes the planning/engineering traceability gap. It is a governance and indexing contract, not a new roadmap, P-stage, acceptance denominator or claim that the mapped capabilities are implemented. P0–P7 remains the only global priority sequence; the eight capability modules remain the only internal module taxonomy; existing AG, GPA, UCK, UEAP, Workbench and Audit Core denominators remain independent.
+
+### 15.1 Required traceability chain
+
+Every material product objective or architecture exit criterion must be traceable through this sequence:
+
+1. **Product objective:** user outcome and explicit non-goals, owned by GLOBAL-PRODUCT-ARCHITECTURE.md.
+2. **Architecture capability:** one or more P0–P7 stages and eight-module owners, with the normative contract and security boundary.
+3. **Verified starting point:** current-main code entrypoints, reusable merged work, relevant tests, exact SHA, and existing PR/branch material. Distinguish reusable, implemented-not-integrated, and unverified gap.
+4. **Engineering work item:** one stable work-item ID, one owning branch/PR/workstream, bounded changed paths, explicit dependencies, and a named completion/stop condition. Do not create a second work item for an already-owned gap.
+5. **Verification contract:** observable positive, negative, unauthorized, bypass, failure, concurrency/replay, recovery and side-effect assertions as applicable; state which layers are required and which are not applicable.
+6. **Delivery evidence:** exact full commit SHA, changed paths, test inventory, workflow/run/job, outcome, environment and evidence limitations. A run must actually target the stated SHA and scope.
+7. **Acceptance disposition:** update the original specialist acceptance ledger and this crosswalk without changing its denominator; keep partial work partial and skipped/blocked/not-run distinct.
+8. **Feedback:** post-merge/runtime/incident findings either close the mapped gap with evidence or create a new linked gap/decision; update roadmap dependencies only when the architecture decision itself changes.
+
+### 15.2 Minimum fields for each tracked work item
+
+| Field | Required content |
+|---|---|
+| work_item_id | Stable unique ID from the owning gap/acceptance ledger; no duplicate IDs across conversations or branches |
+| objective | User outcome and measurable acceptance result |
+| architecture_map | P-stage(s), module(s), and relevant GPA/AG/UEAP/Workbench/UCK/Audit mapping |
+| source_baseline | Current main SHA plus exact source paths/entrypoints and reusable implementation evidence |
+| owner | One active PR/branch/workstream; linked dependencies and conflict families |
+| scope | Allowed changed paths, explicit non-goals, authorization and external-side-effect boundaries |
+| verification | Required assertions and L1/L2/L3/L4 applicability; no blanket green status |
+| evidence | Full tested SHA, run/job IDs, logs/results, cleanup and post-merge evidence where applicable |
+| disposition | VERIFIED_REUSABLE, IMPLEMENTED_NOT_INTEGRATED, GAP_NOT_VERIFIED, or a precisely scoped accepted state |
+| residual_risk | Unverified routes, environments, providers, devices, policy bypasses or operational conditions |
+| feedback_action | Close, continue, split only for an independent boundary, or return to product/architecture decision |
+
+### 15.3 State and closure rules
+
+- DECIDED and PLANNED describe intent only. IMPLEMENTED requires code. UNIT_TESTED and INTEGRATION_TESTED require matching test evidence. REAL_RUN_VERIFIED requires the relevant real runtime/provider/environment evidence. MERGED, DEPLOYED and PRODUCTION_HEALTHY require their own independent GitHub/deployment/health evidence.
+- PARTIAL is never a closure state. One successful test, L1/L3 alone, a Mock, a documentation change, an open/mergeable PR, or an older SHA cannot close a broader security or architecture item.
+- Required negative tests must cover identity/owner, tenant/project, task, resource/ref/path, stale/missing Manifest, revoked grant, forged client fields, direct-route and adapter bypass, persistence failure, and pre-side-effect ordering where relevant.
+- NOT_REQUIRED must include an impact-based reason. SKIPPED, NOT_RUN, ENVIRONMENT_BLOCKED, EXTERNAL_DEPENDENCY_BLOCKED and AUTHORIZATION_BLOCKED remain separate outcomes.
+- An item closes only when its own acceptance contract is satisfied, the full-SHA evidence is current, the owning specialist ledger is updated, and residual risks are either resolved or explicitly accepted by the authorized owner.
+
+### 15.4 Planning and delivery feedback loop
+
+GLOBAL-PRODUCT-ARCHITECTURE decision → AI-TEAM-ROADMAP priority/exit criterion → this register architecture/code crosswalk → one engineering work item and owning branch → targeted verification and exact evidence → original acceptance ledger → merge/deploy/health evidence when authorized → runtime/incident feedback → refreshed gap and dependency map.
+
+A newly discovered implementation fact may update the crosswalk without changing product direction. A change to user outcome, product boundary, commercial rule, provider permission or phase priority must first be recorded in the document that owns that decision; downstream architecture, tasks and tests then follow it. No downstream PR body, historical snapshot or acceptance note may silently redefine a product decision.
+
+### 15.5 Current governance status
+
+- The document authority map and P0–P7 roadmap are defined; this does not mean every objective has complete code-level traceability or acceptance.
+- §13 remains a dated PR/dependency snapshot and must be refreshed before integration decisions.
+- §14 remains the active issue/evidence register for the existing Workbench/Provider execution line; do not duplicate it under §15.
+- Each P0–P7 exit criterion must be checked against this contract during execution. Unmapped criteria remain GAP_NOT_VERIFIED until assigned and evidenced.
+
+
+
+
+
+## 14. Current open-PR inventory and integration map (2026-12-14)
+
+**Baseline:** main `18a8c2b889e6a16610806d147be2de30607adf8d`. The 20 PRs below were the complete open-PR inventory returned by GitHub at the start of this reconciliation. Each head was compared directly with that main SHA. This is a compare/file-scope inventory, **not** a semantic code review, security acceptance or merge recommendation. Ahead/behind counts are relative to the stated main SHA and will change when either ref moves.
+
+| PR | Workstream | Head SHA | Compare | Initial disposition |
+|---:|---|---|---:|---|
+| #1346 | Studio Pages readiness / browser entry | `3ce37132d60c1c6824957094e27ce84eb465a1cf` | 9 ahead / 7 behind | Code, workflow, readiness script and tests; refresh against main and inspect exact L4/environment evidence. |
+| #1270 | Post-merge architecture and P7 commercial docs | `07850569783c31a46698816fef1f97ddd92e953c` | 85 / 59, diverged | 12 governance/architecture docs. P7 dual-ledger product direction is already in main `GLOBAL-PRODUCT-ARCHITECTURE.md`; recover only unique current-valid traceability and gap-audit content. |
+| #1095 | Billing contracts and mock adapter | `865f665640bdf7c77b9a97d50e2969af989c54ec` | 30 / 61, diverged | Billing contracts/service/mock store and tests plus shared CI test-plan files; audit independently and refresh base. |
+| #978 | Provider SIWC local auth / runtime bridge | `c94799b438ada465e68f0de69ebacf845795ea8f` | 498 / 61, diverged | Broad Worker, frontend, CLI, vault, workflow and test changes; stacked provider work, not a narrow additive patch. |
+| #953 | Provider local encrypted vault foundation | `d9abd1c8d9c153fa43372b66c401164a45376983` | 295 / 61, diverged | Vault, Worker, frontend, security tests and governance docs; compare against #951 before selecting one vault design. |
+| #952 | Owner-bound local runtime core | `ef4a4cc8d64668a3ba0c90c3ed61186e8f58bbb9` | 283 / 61, diverged | Local runtime and owner boundary; overlaps provider vault/runtime branches and requires dependency-aware extraction. |
+| #951 | Alternative encrypted Provider token vault | `27f23389582a813b230abfb73ec6417cbb3325e0` | 291 / 61, diverged | Competing vault implementation; do not merge alongside #953 without a design decision and code-level comparison. |
+| #721 | Provider gateway account binding / guards | `58598d5cd590207d41de4e34b53aa90b779dcd8a` | 432 / 61, diverged | Large Worker/UI/security-test and docs diff; audit every model entrypoint and negative/bypass path before extracting. |
+| #679 | ProviderAccount lifecycle | `53d382ba2d8d41248c16b30485a851fc62e5bd0b` | 49 / 61, diverged | Foundational account lifecycle code plus Worker/tests/docs; reconcile against #721 and local-first constraints. |
+| #430 | Disabled-build development handoff | `2e84b683a9cb0d6dce668bd6984873df9905b25a` | 1 / 71, diverged | Small handoff-only change; compare with #428 and current memory before extracting. |
+| #428 | Build-disabled and blocker-removal evidence | `1db6f50de75963cc33dddf14f7c05541108e7ea0` | 5 / 72, diverged | Acceptance, core architecture and memory docs; likely overlaps #430/#407 and requires evidence freshness review. |
+| #424 | Relay dispatch serialization / duplicate guard | `840667af49dd47c1ff94bc7af629b464bac70d26` | 4 / 59, diverged | Relay workflow and contract tests; compare its serialization/dedup logic with current main Relay after #1431; extract only missing behavior. |
+| #407 | Dependency isolation and historical acceptance docs | `1aeea2c0b8139caa3a48cca1a1b4338e90f115b6` | 135 / 85, diverged | 21 docs/governance files. PR #1436 recovers three missing canonical docs and synchronizes current ledgers; remaining unique content still requires review. |
+| #403 | UEAP Workbench pilot | `9a148b3dcebefac36cb08da79b35d0b1f63f044b` | 48 / 72, diverged | Worker, local/Cloudflare E2E workflows and protocol tests; overlaps #399/#355 and requires task-scope/security review. |
+| #399 | Workbench tool policy / persisted task scope | `9f5a317e4f81e61154e05ac2d8e3594e68e727cf` | 994 / 61, diverged | Very large Worker, test, workflow and governance diff; high-priority P0 source family, but do not merge the stacked branch wholesale. |
+| #363 | AgentOS runtime health verification | `8d10d9c28462c4cbd65d548eac1c356d04ae11fb` | 12 / 98, diverged | Health workflow, tests and handoff docs; verify current health endpoints and workflow settings before reuse. |
+| #361 | Owner-only production deploy gate | `afc33e592410fe15f178013a3720a7d07a996044` | 5 / 127, diverged | Production authorization workflow and docs; inspect current workflow ownership/permissions; no production dispatch is implied. |
+| #355 | Immutable Workbench task Manifest scope | `23b1091f845268508458262be22d54082984bb8c` | 16 / 133, diverged | Worker, frontend and task/Workbench tests; overlaps #399 and must be compared at call-site level. |
+| #324 | PR314 Cloudflare diagnosis records | `bb01795126ee26203db30131011a6ac181be42b8` | 31 / 143, diverged | Documentation and handoff only; verify whether findings are superseded by later main diagnostics. |
+| #296 | Historical 14-phase acceptance/handoff docs | `fef298649408722381a8955de82bef5369fe25dc` | 6 / 145, diverged | Acceptance/handoff docs; reconcile denominator and historical facts, do not overwrite current canonical status. |
+
+### 14.1 Conflict families and required next review
+
+1. **ProviderAccount / Local Runtime:** #679 → #721 → #953 → #978, with #951/#952 as siblings. Compare actual Worker call paths, credential storage, owner binding, AuthGrant lifecycle, UI and tests; choose one compatible vault foundation before integrating dependent runtime work.
+2. **Workbench authorization / task scope / UEAP:** #399, #403 and #355 overlap on `worker.js`, frontend, tests and governance docs. Compare route-by-route Manifest/task ownership, server-side default deny, adapters and failure/recovery behavior. A passing subset is not whole P0 closure.
+3. **Documentation / governance:** #1270, #407, #430, #428, #324 and #296 overlap canonical architecture, acceptance, memory and handoff files. PR #1436 recovers selected unique documents from #407; #1270's P7 product decision is already in main. Continue only with unique, current-valid facts.
+4. **Relay:** #424 must be diffed against the current #1431 Relay implementation and contract tests. Do not replace the current Relay wholesale.
+5. **Billing:** #1095 is a separate contracts/mock slice; verify its billing ownership, persistence boundaries and shared CI test-plan changes independently.
+6. **Studio / runtime health / deployment:** #1346, #363 and #361 are separate readiness/health/authorization surfaces. Do not treat production deploy authorization as deployment approval.
+
+**Review boundary:** This inventory identifies the 20 pre-existing open PRs and their compare/file scopes. It does not claim that every branch's implementation, test assertions, security properties or runtime behavior has been semantically reviewed. Those code-level reviews remain explicit follow-up work. PR #1436 is the separate current reconciliation workstream created after this 20-PR inventory snapshot.
