@@ -159,7 +159,7 @@ The matrix must map existing Workbench 14-item, Workbench hard-constraint, Agent
 ### Next execution steps
 
 1. Inspect PR #1095 run `47669925467` to completion; if L1 fails, read the failing test/log and fix the root cause before another run. Confirm L3 separately.
-2. Update PR #1095 body and this handoff with the current exact SHA and actual test layers; keep Draft.
+2. Historical snapshot: at the time of this handoff PR #1095 was Draft. Recheck its live base/head, mergeability, exact-head test evidence and current owner decision before changing its state; this dated note is not a permanent Draft/unmerged rule. The current PR record still reports Draft and non-mergeable, so resolve its divergence and acceptance gaps before any integration decision.
 3. Reconcile #667 / #1080 documentation overlap and branch dependencies before any merge decision.
 4. Continue payment contract closure according to GLOBAL-PRODUCT-ARCHITECTURE.md §4; do not implement a vendor adapter until the provider-neutral contract and phase-specific acceptance gates are ready.
 5. Keep Phase 1 Paddle USD card subscriptions only. Phase 2 adds Coinbase Payments USDT/USDC one-time top-ups after 2–3 weeks and Credits with Paddle Alipay one-time top-ups after 2–3 months, as defined in GLOBAL-PRODUCT-ARCHITECTURE.md §4. WeChat Pay is later; no auto-recharge.
