@@ -79,7 +79,7 @@ PR #399 是出网执行层整改分支。当前已记录的租户感知出网切
 - `rpEgressFetch()` 只负责执行边界：HTTPS/443、拒绝 IP literal、DNS 地址检查、逐跳重定向校验、敏感头过滤、GET/no body、无 EGRESS binding 默认拒绝、无 global fetch fallback。
 - A 租户访问 B 租户域名必须以 403 `TENANT_DOMAIN_DENIED` 拒绝，记录 `tenant_isolation/deny_tenant_domain_scope`；不能误报为 SSRF。
 - 日志必须带 tenantId 并可按租户查询；真实租户授权由未来 P5 Trust/Governance 决定。
-- Gateway 策略保持创建但未激活；不作为 Worker 出网安全证据。不绑定 `cf1:network`，不改 Cloudflare 资源、不部署、不合并，PR #399 保持 Draft。
+- Gateway 策略保持创建但未激活，不作为 Worker 出网安全证据；不绑定 `cf1:network`。真实 Cloudflare 资源变更与生产发布按单独授权执行。PR #399 在该记录时点为 Draft；其独有成果仍按差异审计提取。该流程状态不构成长期冻结。
 
 PR #399 当前查询到的 head 为 `20e33d219768c9140c48728316c03975b9df2120`。PR 分支文档记录的租户出网代码/测试 SHA 为 `3bc6e42f666f965a7ee83fafb01eac794b5113d9`，Run `47544981854` 的 L1 911/911、L2 124/124、L3 PASS；该证据只证明对应分支切片的测试范围，真实 EGRESS resolver/transport 与连接时 DNS pinning 尚未完成，且此分支尚未合并 main。必须在本次执行时重新核对精确 HEAD 与 Run，不可沿用此快照冒充最新证据。
 
@@ -113,14 +113,14 @@ PR #399 当前查询到的 head 为 `20e33d219768c9140c48728316c03975b9df2120`�
 - 失败先读取完整 Job/Step 日志，定位根因再集中修复；不得盲目重复旧 SHA 的 Run。
 - 每层记录完整 SHA、测试范围、Run/Job、真实 Runtime/Preview、审批和剩余风险。
 - 文档、Mock、静态分析、SKIPPED、旧 SHA 和单项 L1/L3 均不能替代整项核销。
-- 通过后按授权合并并更新 ACCEPTANCE 与本台账；未经明确授权不合并 main、不生产部署、不修改真实 Cloudflare 资源。
+- 通过后将成果整合到 main 并更新 ACCEPTANCE 与本台账；合并 main、生产部署及修改真实 Cloudflare 资源分别遵循明确授权门禁。
 
 ## 8. 当前状态
 
 - 本文完成：架构映射与缺口基线建立。
 - 代码实现：本文不代表任何新代码已实现。
 - 测试：本文不产生新测试通过结论。
-- PR #399：保持 Draft、未合并；Workbench 第三项仍未核销。
+- 历史状态：PR #399 在该记录时点为 Draft、尚未合并；Workbench 第三项仍未核销。该流程状态不构成长期冻结，当前应按最新 head、差异和验收证据决定成果整合。
 - 下一步执行应从 G0 的实现入口映射开始，优先检查已有 task/actor/Manifest/Capability/Approval/Event 代码，避免重建；先做真实缺口，不从文档直接开新框架。
 
 
@@ -251,14 +251,14 @@ The expanded PR #721 brand matrix now includes a separate terms gate for Alibaba
 
 ### Google Gemini authorization boundary — implementation evidence (2026-12-06)
 
-PR #721 now has a server-side denial for Gemini CLI Google-account OAuth and for cloud-stored user Vertex ADC. Exact code/test SHA `01ad177d764376d009bce61f8fe8329e9519a59a`, Run [47576252627](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47576252627): L1 912/912 PASS including PACC-G0-050/056/057, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED, installation freeze SUCCESS. This verifies the negative guards only; it does not implement Gemini Code Assist subscription integration or Vertex Local Runtime transport, and does not close overall G0. PR #721 remains Draft; no main merge/deployment.
+PR #721 now has a server-side denial for Gemini CLI Google-account OAuth and for cloud-stored user Vertex ADC. Exact code/test SHA `01ad177d764376d009bce61f8fe8329e9519a59a`, Run [47576252627](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47576252627): L1 912/912 PASS including PACC-G0-050/056/057, L2 NOT REQUIRED, L3 PASS, L4 SKIPPED, installation freeze SUCCESS. This verifies the negative guards only; it does not implement Gemini Code Assist subscription integration or Vertex Local Runtime transport, and does not close overall G0. PR #721 remains Draft; mainline integration and production release were outside the recorded scopement.
 
 
 ### Cerebras inference platform adapter — exact-SHA evidence (2026-12-06)
 
 PR #721 now contains a tenth API-Key adapter for Cerebras Inference. Cerebras is an inference platform, not a distinct model-owning brand. Its official API uses Bearer API Key, `GET /v1/models`, `POST /v1/chat/completions`, and `max_completion_tokens`; current Gateway support is text chat/model discovery only. Function calling, streaming and multimodal payloads are not exposed by this adapter.
 
-Exact code/test SHA `d8113260b183fe43573f3938761bff5620e5b7d0`, Run [47577424628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47577424628): L1 915/915 PASS (PACC-G0-050/056/057/058/059 and PACC-UI-010), L2 NOT REQUIRED, L3 PASS, L4 SKIPPED, installation freeze SUCCESS. L3 cleaned disposable refs and left main SHA unchanged. No live Cerebras key/model request or Google OAuth/Vertex credential was used. PR #721 remains Draft; no main merge/deployment; overall G0 remains OPEN.
+Exact code/test SHA `d8113260b183fe43573f3938761bff5620e5b7d0`, Run [47577424628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47577424628): L1 915/915 PASS (PACC-G0-050/056/057/058/059 and PACC-UI-010), L2 NOT REQUIRED, L3 PASS, L4 SKIPPED, installation freeze SUCCESS. L3 cleaned disposable refs and left main SHA unchanged. No live Cerebras key/model request or Google OAuth/Vertex credential was used. PR #721 remains Draft; mainline integration and production release were outside the recorded scopement; overall G0 remains OPEN.
 
 
 ### Z.ai / GLM Developer API — next direct model-brand candidate (2026-12-06)
@@ -293,7 +293,7 @@ PR #721 code/test SHA `2766aa5e17a151f50ee239eb91d923b15c0a1121`, Actions Run [4
 - L4: SKIPPED; no browser/device/real Cloudflare preview acceptance.
 - Installation freeze: SUCCESS; no dependencies/browsers installed.
 
-This verifies the Google Gemini CLI OAuth denial and Vertex ADC Local-Runtime boundary, along with existing OpenAI SIWC/Meta/Cerebras guards. It does not validate real Google/Cerebras accounts, SIWC Local Runtime, Meta authorization or overall G0. PR #721 remains Draft; no main merge or production deployment. Subsequent commits on PR #721 are documentation-only; the current tested Worker/frontend/test blobs are unchanged. PR #667 itself is a separate documentation-only Draft and has no separate Actions acceptance.
+This verifies the Google Gemini CLI OAuth denial and Vertex ADC Local-Runtime boundary, along with existing OpenAI SIWC/Meta/Cerebras guards. It does not validate real Google/Cerebras accounts, SIWC Local Runtime, Meta authorization or overall G0. PR #721 remains Draft; mainline integration and production release were outside the scope of this snapshot. Subsequent commits on PR #721 are documentation-only; the current tested Worker/frontend/test blobs are unchanged. PR #667 itself is a separate documentation-only Draft and has no separate Actions acceptance.
 
 
 ### Additional hosted BYOK terms findings — 2026-12-06

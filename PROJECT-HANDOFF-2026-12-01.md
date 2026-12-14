@@ -31,7 +31,7 @@
 6. 若评论已创建但 relay 尚未出现，继续查询和排查事件延迟/过滤条件；**在查清第一条评论是否被处理前，不得重复发评论**，防止重复消耗 Actions。
 7. 若 relay 或目标 Run 失败，读取 Jobs/Logs，定位原因，在隔离分支最小修复，再按同一链路重新调度。
 
-**硬性边界：** 不要求用户代发评论；不把“评论创建成功”说成“workflow 已启动”；不把旧 SHA 的成功 Run 当作新 head 的验证；不把 skipped 当作 passed；未获明确授权不合并、不改 main、不部署生产。若 Connector 动作或 relay 确实不可用，先给出具体错误证据，再说明阻塞点，不得凭记忆否认已验证能力。
+**硬性边界：** 不要求用户代发评论；不把“评论创建成功”说成“workflow 已启动”；不把旧 SHA 的成功 Run 当作新 head 的验证；不把 skipped 当作 passed；工作分支成果应主动回收并按验证结果整合；涉及合并 main、生产部署或生产配置变更时，分别取得明确授权。若 Connector 动作或 relay 确实不可用，先给出具体错误证据，再说明阻塞点，不得凭记忆否认已验证能力。
 
 **已验证的历史依据：** PR #77 的 Connector 评论曾成功触发 relay Run `46782823422`（成功，HTTP 204），随后触发 `verify-project` Run `46782835180`（成功，709/709 测试及构建通过）。这条机制是项目既定操作路径，换对话也必须继续遵守。
 
@@ -106,13 +106,13 @@
 ## 1. 不可变执行规则与固定验收门槛## 1. 不可变执行规则与固定验收门槛
 
 - 所有 PR、Draft、closed PR 和分支都可作为候选素材；状态不代表代码价值。先逐文件比较与 main 的差异，再提取唯一实现；不盲目合并整支。
-- 每个真实缺口只保留一个权威实现和一套可执行回归。验收通过后立即合并 main，不堆积已通过 PR。
+- 每个真实缺口只保留一个权威实现和一套可执行回归。验收通过后及时整合独有成果；合并 main 按当轮用户指令与仓库门禁执行，生产部署另行授权。
 - 不得把“提交已发生”说成“功能已实现”；不编造 run、测试结果、HTTP 200 或生产健康。
 - 红叉必须读取 job 日志，记录失败测试名、文件、预期/实际、根因与修复后的 run。测试夹具无效时先追生产函数与真实依赖，不连续猜测性提交。
 - 不引入新框架、不改无关 UI、不重复安装依赖、不重复造已有功能；优先复用现有代码和测试文件。
 - 允许修改 worker.js 和任何 workflow，但仅限本轮真实缺口所需的最小差异。
 - 合并门槛：Node 测试、Build、四设备 Playwright（Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9）、GitHub branch/PR lifecycle E2E、Workbench merge/CAS E2E、独立 Pages Preview HTTP 200。Worker Build/Preview 外部检查必须记录真实结论；预览不得复用生产 KV。真实设备人工验收另行标记，不从 Playwright 推断。
-- PR 完整验收通过后立即合并；合并后记录 merge SHA、main 后验收 run、Pages/Workers checks。若某外部非阻断检查因预览环境配置失败，必须查清根因并明确区分，不冒充通过。
+- PR 完整验收通过后及时整合独有成果；如获授权合并 main，再记录 merge SHA、main 后验收 run、Pages/Workers checks。若某外部非阻断检查因预览环境配置失败，必须查清根因并明确区分，不冒充通过。
 - 生产 Cloudflare 资源只在明确授权后变更。诊断工作流仅允许 GET 查询；本轮未修改 Cloudflare 生产资源。
 
 ## 2. 当前仓库基线与已完成合并
@@ -218,14 +218,14 @@
 - #255 PR head 的 Cloudflare Workers Builds 外部检查曾失败，Build ID `9477eb07-8b83-4b7b-8a88-f590560cd033`。只读诊断确认：`npm run build` success；`npx wrangler preview` 因缺少 `previews.kv_namespaces` 失败。Cloudflare Preview 需要独立 KV namespace；不能复制生产 KV ID。PR #255 仍已通过完整 GitHub test-project + Pages Preview 并合并，合并后的 main test-project success；合并 SHA 的 Workers Builds 最终状态须继续跟踪并记录。
 - Cloudflare runtime E2E 的 namespace 404 与 Wrangler preview 缺失 previews block 是两个不同问题，不得混为一谈。
 
-## 7. 下一步执行任务
+## 7. 历史执行计划（2026-12-01；不构成当前自动授权，执行前须按最新 main/PR/分支复核）
 
 1. 核对 PR #255 merge SHA `d71e282cdeff5e9f29dd0cdb87ddba74390099af` 的 Cloudflare Workers Builds 最终状态；若失败，读取该 Build 日志，确认是否仍是 Preview 配置问题。
-2. 从最新 main SHA `4ea346762bb7dae231ca6c3dea5ab8bec2f5fcb8` 建立一条干净的文档分支，提交本文件与 ACCEPTANCE 同步，跑一次 test-project + Pages Preview；通过后立即合并，关闭旧 dirty 文档 PR #245（closed/unmerged，不误标 merged）。
+2. 当时计划从 main SHA `4ea346762bb7dae231ca6c3dea5ab8bec2f5fcb8` 建立干净文档分支并验证。本计划仅是 2026-12-01 的历史快照，不授权当前创建分支或合并；如相关工作仍有缺口，先复核最新 main/PR/分支并复用已有成果。验证通过后及时整合到指定工作主线；合并 main 按当轮授权执行，生产部署另行授权。
 3. 第9项：对 #167/#170 与 main 做逐入口差异审查，定位实际权限漏洞；只提取缺失实现并用既有测试覆盖。不要盲合并整支。
-4. 然后依次推进第10、11、12、13、14项；每项完成验收即合并，更新本文和 ACCEPTANCE，再进入下一项。
+4. 然后依次推进第10、11、12、13、14项；每项完成验收后及时整合独有成果并更新本文和 ACCEPTANCE。是否合并 main 按当轮用户指令与仓库门禁执行，生产部署另行授权。
 
-## 8. 不可重复执行事项
+## 8. 历史去重记录（2026-12-01；当前执行前须按最新 main/PR/分支复核）
 
 - 不重复实现第8项 immutable task checkpoint、first-write-wins 文件原始 blob 基线、rollback terminal state、后续用户编辑保护、KV 读取异常 fail-closed；除非出现新的可复现回归/漏洞。
 - 不重复合并 #233/#240；不重复执行与同一 Worker blob 相同的 110 项真实 Worker E2E，除非 Worker blob 变化。
@@ -249,7 +249,7 @@
 | PR | 本轮核验状态 | 处理/边界 |
 |---:|---|---|
 | #257 | merged | 当前权威交接文档来源 |
-| #221 | closed, unmerged | 已评论说明由 #257 取代并关闭，不合并旧文档分支 |
+| #221 | closed, unmerged | 已评论说明由 #257 取代并关闭；旧文档分支的独有内容按差异核对并回收 |
 | #245 | closed, unmerged | 旧文档分支，不重复维护 |
 | #167 / #170 | closed, unmerged | 旧权限素材；不得整支重复合并 |
 | #175 | closed, unmerged | 第10项旧素材，逐行为核验，不整支搬运 |
@@ -310,7 +310,7 @@
 - 第9项发现的 rollback owner guard 时序漏洞已在 PR #259 修复；回归测试覆盖非主人请求在历史读取、任务状态写入、锁及 GitHub 回滚之前被拒绝。
 - PR #259 分支的 Node/Build、四设备 Playwright、GitHub lifecycle、Workbench merge transaction 和 Pages Preview 验证均通过。
 - Cloudflare Workers Builds 外部 Preview 仍是独立环境阻塞：只读诊断 run `46656761233` 确认 `npm run build` 成功，`npx wrangler preview` 因缺少独立 `previews.kv_namespaces` 而失败。Wrangler 建议 ID 与生产 KV ID 相同，绝不可复制到 Preview；没有创建资源或修改生产配置。
-- 因此不把 Cloudflare Worker Preview 外部 check 标成通过，也不宣称第9项整体生产交付完成。PR #259 保持 Draft，等待独立 Preview KV 配置由授权流程解决或明确接受该环境限制后再评估合并。
+- 因此不把 Cloudflare Worker Preview 外部 check 标成通过，也不宣称第9项整体生产交付完成。PR #259 在该记录时点保持 Draft；独立 Preview KV 配置当时仍待解决或明确接受该环境限制。此状态是历史验收结论，后续应按最新 head、环境和证据重新评估成果整合。
 
 ### 仓库与保护边界
 - 本轮仅在 PR #259 临时分支提交代码/验收文档；main 未修改、未生产部署。
@@ -320,7 +320,7 @@
 ### 下一步执行顺序
 1. Poll 文档提交触发的最新 `test-project` 与 branch Preview runs；如失败，读取失败 job 日志定位具体测试/步骤后最小修复。
 2. 核对 PR #259 最新 head 与外部 Workers Builds check；如仍为同一 Preview KV 缺失，不重复诊断、不复用生产 KV、不自行创建资源。
-3. 在 PR #259 的 Cloudflare Preview 环境阻塞有明确处理结论前，保持 Draft；不擅自合并或部署生产。
+3. 当时的处理要求是先明确 PR #259 的 Cloudflare Preview 环境阻塞；该要求仅描述当时的验收门槛，不构成长期冻结。后续按当前证据继续整合；生产发布仍走独立授权门禁。
 4. 第9项完成合并评估后，继续按14项路线推进下一项；优先核对 #111/#210 的 task_id lineage 独有增量，不整包合并旧分支，不重复第8项实现。
 
 
@@ -332,7 +332,7 @@
 - Node TAP 684/684 pass、0 fail；Playwright artifact `workbench-playwright-46659674384-1`（ID `15492888996`）。
 - 独立 branch Preview run `46659660203` completed / success，包含 curl HTTP 200 和 Playwright 打开检查。
 - Cloudflare Pages check success；Cloudflare Workers Builds check Build ID `e8c272ba-9b01-4372-8895-7c18a0716c8c` failure。根因仍是缺少独立 `previews.kv_namespaces`；只读诊断 `46656761233` 已确认不能把生产 KV ID 复制给 Preview。未创建资源、未改生产配置。
-- 结论：PR #259 的仓库 CI、四设备模拟、GitHub/Workbench E2E 和 Pages Preview 已全通过；独立 Worker Preview 外部配置仍未解决，因此 PR 保持 Draft，不擅自合并/生产部署。
+- 结论：PR #259 的仓库 CI、四设备模拟、GitHub/Workbench E2E 和 Pages Preview 已全通过；独立 Worker Preview 外部配置仍未解决，因此 PR 在该记录时点保持 Draft；该状态不构成长期冻结，后续按最新证据评估整合，生产发布另走授权门禁。
 
 ### #111 / #210 第10项素材逐项核对（与 main 当前实现比较）
 - 当前 main SHA：`1c229899977692dfaba71d65b79fabb64209d8ee`。#111 head `dd621f4f14615ba99fc90c9924d01d431270f53a`，相对 main ahead 21 / behind 519；#210 head `af065a30e5f6d6d39e172cf1a80177f526d121cc`，ahead 26 / behind 519。两者均为旧基线栈，禁止整支合并。
@@ -345,7 +345,7 @@
 - #111 / #210 当前仍 Open + Draft；本次只读核对，没有关闭、改动或合并它们。下一步先在独立测试分支补强/验证上述 run-log lineage 断言，再根据结果关闭已被 main 完全取代的旧 PR；不复制旧 Worker Preview workflow，不整文件覆盖 `worker.js`。
 
 ### 下一步执行顺序
-1. PR #259：保持 Draft；若要解除 Workers Builds 阻塞，必须先通过授权方式准备独立 Preview KV namespace 或明确接受该外部 check 限制；绝不复用生产 KV ID。
+1. PR #259 在该记录时点为 Draft。解除 Workers Builds 阻塞时应使用独立 Preview KV namespace 或明确接受该外部 check 限制，绝不复用生产 KV ID；后续按最新证据重新评估整合。
 2. 第10项：不重复实现已有 task_id、workflow context、任务查询、阶段历史、取消/重试锁；只补查缺的 run_id/log_key/run_url durable linkage 测试，并核实实际 run/log 读取链。
 3. 随后按14项路线推进下一项；每次先扫 main 和所有候选分支，按行为去重，不按 PR 数量盲合并。
 
@@ -362,7 +362,7 @@
 - 独立 branch preview run `46661211793` completed / success：测试、Build、临时 Pages deploy、curl HTTP 200、Playwright open 全部通过。
 - 0de762b 文档 head 曾因新加的验收措辞触发 ACCEPTANCE.md guard test 132；只修正文案到 `136575e`，最新完整 test-project 已 684/684 通过。不要重复引入触发 guard 的措辞。
 - Cloudflare Workers Builds 最新外部 check Build ID `0f6bca4f-d6f6-44c5-a2a8-2b1e8cdd74b3` 仍 failure。根因是 Wrangler Preview 缺少独立 `previews.kv_namespaces`；只读诊断 `46656761233` 已确认建议 ID 是生产 KV ID，禁止复制。没有创建资源或改生产配置。
-- 因外部 Worker Preview 环境阻塞仍未解决，PR #259 保持 Draft，不合并、不生产部署。
+- 因外部 Worker Preview 环境阻塞仍未解决，PR #259 在该记录时点保持 Draft；Worker Preview 隔离环境问题解决后，应重新核对当前 head 的验收证据并回收可用成果。该历史状态不构成长期冻结。
 
 ### PR #262（第10项测试覆盖提取）
 - 从旧 #111 只提取 RUN-ISOLATION-12 一条测试，未搬运 Worker、前端或 workflow 代码。
@@ -561,7 +561,7 @@
 - PR #333 的提交 `06eb99a` 完整 CI 失败于 Chromium iPhone UI E2E（run [46803050713](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46803050713)）；独立 Branch Preview [46803072865](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46803072865) success。
 - 根因：Monaco 失败后的 textarea 降级提示会保留在 `#wb-state`，编辑事件回调因此不更新“有未保存的修改”状态，导致用户无法从状态栏判断内容是否已变更。
 - 已做最小修复计划：状态栏保留 Monaco 降级诊断并追加 dirty 状态；修正测试输入换行；在验证测试中显式等待 dirty 状态。
-- 前端、测试和文档必须一个原子提交。重新跑完整四设备 CI，未绿不合并。
+- 前端、测试和文档必须一个原子提交。重新跑完整四设备 CI；通过后按授权推进 main 整合。
 
 
 ## 2026-12-02 — PR #333 合并完成与后续边界
@@ -607,13 +607,13 @@
 - 初次完整 test-project run `46930518452` 在 `0613b1c` 失败：新增上下文测试通过；失败项为旧测试 harness 未注入新 builder（`P2-OVERVIEW-008`）及旧断言仍要求 Code Mode 直接调用偏好读取（`P2-PREF-005`）。已修正两个测试 harness/断言，后续必须在最新 head 重跑完整 Node tests。
 - Pages Preview 对先前 head `70be3d4` 已成功；该结果不替代最新 head 的构建和端到端验收。
 - 真实模型跨入口记忆验收未完成；Cloudflare Worker Preview 真实记忆 fixture 曾遇 HTTP 429，不继续写生产 KV 或重复创建 Preview 资源。
-- 当前不合并、不部署生产；PR #32/#175 冻结状态不变。
+- 当前继续处理已验证缺口并回收历史成果；PR #32/#175 的流程状态不构成项目整体冻结规则。
 
 
 - 17:06 UTC 后续复核：确认 OpenAI 兼容 API（tool calling / plain text）和定时任务在该分支也已接入 `agentContextBuild()`；已修正架构文档/ACCEPTANCE 对入口覆盖的描述，避免误报为未接入。
 - 进一步收紧上下文预算：现在标题/信任边界 wrapper 也计入总字符上限；项目记忆 action 元数据和偏好提示同样脱敏。新增精确预算断言。
 - 因 PR 分支提交由 GitHub App 写入，当前可见最新 test-project 仍是旧 head `0613b1c` 的失败结果；失败项已定位并修正（测试 harness 缺少共享 builder stub、偏好测试仍要求旧的直接读取调用）。新 head 尚无 Node test run，不能声称修复后通过。
-- 当前最新代码 head：`0ca3cb2c3b967303868ecda9b25db02e3722aa86`。PR #377 mergeable 状态需以最新 GitHub 检查为准；保持不合并、不部署。
+- 当前最新代码 head：`0ca3cb2c3b967303868ecda9b25db02e3722aa86`。PR #377 mergeable 状态需以最新 GitHub 检查为准；待当前 head 的验收证据完成后，按对应授权门禁推进整合与发布。
 
 
 ## 2026-12-03 PR #377 Worker Build 阻塞复核
@@ -645,7 +645,7 @@
 - 已取回旧 Build UUID `63fbd2bd-8a85-4574-932b-0a22b637fe42` 的真实日志：`npm run build` 明确成功；失败发生在 `npx wrangler preview`，Cloudflare API 返回错误码 `10067`，账户达到 Workers Free 的 100 个 Durable Object namespace 上限。该证据只解释旧 build，不可直接当作当前 UUID 的最终根因。
 - 诊断工作流 run [46935169445](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46935169445) 虽 success，但其脚本固定查询旧 UUID，因此没有诊断当前 SHA 的失败构建。已将唯一只读诊断工作流目标更新为当前 UUID，并从 `test-project.yml` 删除重复的旧诊断步骤，避免双重入口与过期目标。
 - 当前 Build UUID `11b35f41-c50d-4f4f-8900-4fc33c023b07` 的日志仍待最新诊断 run 实际读取；在此之前根因状态为 **待确认**。不因 Pages Preview 成功或旧 build 的额度错误推断当前 Worker check 已通过。
-- 本次变更只修正只读诊断工作流与验收记录，不改 Worker 业务逻辑、不创建/删除 Cloudflare 资源、不部署生产 Worker、不写生产 KV。
+- 本次变更只修正只读诊断工作流与验收记录，不改 Worker 业务逻辑、不创建/删除 Cloudflare 资源、不触发生产 Worker 变更，也不写入生产 KV。
 
 
 ## 2026-12-03 — AgentOS 分支 CI 触发补强
@@ -662,8 +662,8 @@
 - 当前 head 的 Pages check `143655948555` success，预览 `https://b618d7ce.zhineng-et5.pages.dev`；只读诊断 Actions job `143655918126` success。该诊断 job run [46935491446](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46935491446) 并非测试 job。
 - 诊断 job 读取的 Cloudflare Build UUID `11b35f41-c50d-4f4f-8900-4fc33c023b07` 对应 commit `5ec88de9e701264a4711433c65d37f28bb94aa1d`，不是当前 PR head。该 build 日志显示 `npm run build` 成功，`npx wrangler preview` 失败，Cloudflare API code `10067`：Workers Free 账户达到 100 个 Durable Object namespaces 上限。
 - 不可混淆：旧 build 的语法构建成功和资源额度错误，不代表当前 head 的 Worker build 结果；当前 head 尚无可核验的 Node/Playwright 运行结果，也未看到独立 Worker Build check。保留为待验证。
-- 下一步：只读定位当前 head 对应的 Cloudflare Worker Build（若存在），并获取该 SHA 的 Node/Build workflow 终态；不再创建 Worker Preview/DO/KV 资源，不触碰生产环境。若账户额度限制持续存在，记录为外部环境阻塞，不能盲改业务代码。
-- 生产部署：未执行；PR 未合并；不触碰冻结 PR #32/#175。
+- 当时的下一步：只读定位该 head 对应的 Cloudflare Worker Build（若存在），并获取该 SHA 的 Node/Build workflow 终态；该轮诊断不创建 Worker Preview/DO/KV 资源，也不修改生产环境。若账户额度限制持续存在，记录为外部环境阻塞，不能盲改业务代码。
+- 历史状态：当时未执行生产部署，PR 尚未合并；PR #32/#175 的历史冻结标记仅记录当时流程状态，不限制后续按差异审计和回收成果。
 
 ## 2026-12-03 — PR #377 完整验收与后续阻塞
 
@@ -672,7 +672,7 @@
 - Workbench E2E 日志验证真实 Worker merge helper 的成功合并路径、CAS 并发冲突保护、main SHA 不变及临时分支清理。
 - 同一 SHA 的 Cloudflare Workers Build check 仍 failure，Build UUID `9ac9ea2e-2d03-4b0e-b9cb-3fc5723f8283`；当前 UUID 原始日志待读取。旧 build 的 100 Durable Object namespace 错误不可直接推定为当前失败原因。
 - 已修复只读日志诊断 workflow 的证据绑定：按当前 `github.sha` 查询 Workers Builds check，校验 SHA 后解析 Build UUID 并读日志，不再硬编码旧 build。该修改提交后需再检查一次诊断 job 输出。
-- 当前阻塞是 Cloudflare Worker Build check，不是 Node/Pages/E2E。保持 PR 不合并、不生产部署，直到当前 Worker Build 原始日志和部署策略明确；不删除 DO/KV 或变更付费计划。冻结 PR #32/#175 不触碰。
+- 当前阻塞是 Cloudflare Worker Build check，不是 Node/Pages/E2E。当时 PR 处于 Draft，原因是 Worker Build 原始日志和部署策略尚待明确。后续按最新证据回收成果并评估整合；生产发布单独走授权门禁。该记录未授权删除 DO/KV 或变更付费计划；PR #32/#175 仍应参与差异审计。
 
 ## 2026-12-03 — AgentOS 入口接入进展与测试计数
 
@@ -705,12 +705,12 @@
 所有功能项固定按以下顺序执行，禁止重复造轮子、重复验收或长期停留在已通过事项：
 1. 检查历史验收记录：先查 `ACCEPTANCE.md`、交接文档、历史 PR/Actions 结果，提取已有实现、测试证据、失败原因和未完成边界。
 2. 检查 main 实现：确认主支已有代码、入口、测试和文档，避免重复实现。
-3. 检查所有相关 PR/分支：比较文件差异与提交关系，识别可复用实现、重复实现、冲突和冻结项；不重复合并同一改动。
+3. 检查所有相关 PR/分支：比较文件差异与提交关系，识别可复用实现、重复实现、冲突和仍有效的任务级限制；不重复整合同一改动。
 4. 只补真实缺口：仅对证据证明缺失或不符合验收条件的部分做最小修改，不为了“推进”而增加重复功能。
-5. 测试通过即合并：在目标 PR 最新 head 上完成适用的测试、构建、预览和端到端验收；失败则读日志、修复后复验。验收通过后立即合并进 main，不继续围绕已完成项打转，不把已通过事项留作 Draft/待合并堆积。
-6. 更新交接文档：合并后核对 main 的合并提交和状态，将完成清单、证据链接、未完成项及下一项同步到权威文档。
+5. 验证通过后及时整合：在目标 PR 最新 head 上完成适用的测试、构建、预览和端到端验收；失败则读日志、修复后复验。验证通过的独有成果应及时整合到指定工作主线，不因历史 Draft/冻结标签而搁置；合并 main 按当轮用户指令与仓库门禁执行，生产部署另行授权。
+6. 更新交接文档：工作分支整合后记录目标工作主线和整合 SHA；如合并 main，再核对 main 合并提交和状态；如生产发布，再记录独立发布证据。将完成清单、证据链接、未完成项及下一项同步到权威文档。
 
-**记录原则：** `ACCEPTANCE.md` 是逐项完成状态与验收证据的唯一权威清单；其他 Markdown 保留本规则，并链接/引用权威清单，不另造互相冲突的进度表。历史记录不删除，但必须用最新带 SHA 的验收记录明确覆盖旧的“待验收/未合并”状态。冻结 PR 不因本规则自动解冻；合并前仍须核对范围、最新 head 和测试结果。
+**记录原则：** `ACCEPTANCE.md` 是逐项完成状态与验收证据的唯一权威清单；其他 Markdown 保留本规则，并链接/引用权威清单，不另造互相冲突的进度表。历史记录不删除，但必须用最新带 SHA 的验收记录明确覆盖旧的“待验收/未整合”状态。Draft/冻结状态不排除 PR 内容参与查重和成果回收，也不自动改变 PR 状态；应按最新 base/head 逐项核对，已覆盖内容去重，独有且验证通过的成果及时整合。合并 main 和生产部署分别遵循当轮用户指令及各自授权门禁。
 
 
 ## 2026-12-03 — 第 2 项结构化输出契约已合并 main
@@ -750,7 +750,7 @@
 - 合并后 main push run [46979098198](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46979098198) success：Node tests、Build checks、浏览器真实启动 smoke 通过；push 事件跳过 PR-only 四设备和 GitHub API E2E，这些以完整 PR run 为证据。
 - 合并后 main Workers Builds check success：Build ID `b8eb45ca-8e5f-4533-94f4-503b0f70c8ec`，Version ID `0353c54d-faaf-426b-a78c-3db1d085470b`。Cloudflare Pages 对 merge commit 的构建检查当时仍 in_progress；未取得独立 HTTP 200 探测，不把 Build success 写成线上健康。
 - PR head Workers Builds check failure（Build UUID `aaedd5cc-6af3-465a-8ca1-a49772e98fde`）；早期诊断曾发现 Free 账户 100 DO namespaces 错误码 `10067`，但本次失败 build 的完整日志未重新取得。主支 Worker Build success 与 PR Preview 失败分开记录，不因 preview 配额问题修改业务逻辑或重复创建 DO/KV。
-- 下一阶段不是重做共享 ContextBuilder：先补 Feishu open_id→稳定账号 user_id 显式映射和跨入口纠正验收；随后处理 Dify external-agent trust/capability/user mapping；最后补 Issue/Cron Agent 的结构化 task_id/checkpoint/budget/trace 生命周期。每项先查历史验收、main、相关 PR，再补真实缺口；通过后立即合并并更新文档。
+- 下一阶段不是重做共享 ContextBuilder：先补 Feishu open_id→稳定账号 user_id 显式映射和跨入口纠正验收；随后处理 Dify external-agent trust/capability/user mapping；最后补 Issue/Cron Agent 的结构化 task_id/checkpoint/budget/trace 生命周期。每项先查历史验收、main、相关 PR，再补真实缺口；验证通过后及时整合独有成果并更新文档；合并 main 按当轮授权执行，生产部署另行授权。
 - PR #346 已销项；不重跑其 PR-only E2E，除非出现新的可复现缺口或相关代码变化。
 
 

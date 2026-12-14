@@ -1,10 +1,13 @@
 # Current architecture memory — authoritative summary (2026-12-07)
 
+- Cross-conversation entrypoint: every GPT/ChatGPT session or project agent starting repository work must read [`GPT-START-HERE.md`](./GPT-START-HERE.md) first, then this memory and the linked authority documents. This is a navigation rule, not a blanket freeze on branch integration, main merge, or production release.
+
 - Product decisions: [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md).
 - Eight capability-module boundaries: [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md).
 - Only current roadmap: [AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md), P0–P7. Legacy P0.5/P0–P5 route paragraphs below are historical and superseded.
 - Architecture-to-code crosswalk: [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md).
 - Acceptance evidence: [ACCEPTANCE.md](./ACCEPTANCE.md); preserve all independent acceptance denominators.
+- Current execution and integration rule: restrictions from a historical task apply only to that task; validated work must be recovered promptly into the designated working line. Branch-level consolidation, PR integration, merging to `main`, and production release are separate actions. Merging to `main` and production release each require their own explicit user authorization; neither gate may be expanded into a general freeze on development, verification, or recovery of completed work.
 - Product layers: (1) Universal Agent Engine / Total Agent — one product; the Total Agent is its single root orchestration Agent and master gate; (2) Scenario Agents, coordinated as P1 workloads; (3) P7 Agent Developer Ecosystem / Agent Store for third-party publishing/distribution. The initial Store release is developer authoring, validation, provenance/signing, discovery, publication and package distribution only; seller onboarding, paid listings, commissions, revenue share, split payouts and creator withdrawals are later, separately accepted capabilities.
 - Total Agent is local-first by default; BYOA official account authorization and user API keys are parallel modes. AgentOS is a single-Agent cognitive kernel, not the team orchestrator.
 - First- and third-party Scenario Agents use the same versioned Manifest/Capability schemas and validation/runtime contract. Manifests request capabilities; server-side identity, account/key ownership, task/project/resource scope, policy, approval and revocation checks authorize each invocation. No implicit first-party privilege.
@@ -47,7 +50,7 @@ This summary is a navigation/continuity aid. It does not override the linked nor
 6. 若评论已创建但 relay 尚未出现，继续查询和排查事件延迟/过滤条件；**在查清第一条评论是否被处理前，不得重复发评论**，防止重复消耗 Actions。
 7. 若 relay 或目标 Run 失败，读取 Jobs/Logs，定位原因，在隔离分支最小修复，再按同一链路重新调度。
 
-**硬性边界：** 不要求用户代发评论；不把“评论创建成功”说成“workflow 已启动”；不把旧 SHA 的成功 Run 当作新 head 的验证；不把 skipped 当作 passed；未获明确授权不合并、不改 main、不部署生产。若 Connector 动作或 relay 确实不可用，先给出具体错误证据，再说明阻塞点，不得凭记忆否认已验证能力。
+**硬性边界：** 不要求用户代发评论；不把“评论创建成功”说成“workflow 已启动”；不把旧 SHA 的成功 Run 当作新 head 的验证；不把 skipped 当作 passed；工作分支成果应主动回收并按验证结果整合；涉及合并 main、生产部署或生产配置变更时，分别取得明确授权。若 Connector 动作或 relay 确实不可用，先给出具体错误证据，再说明阻塞点，不得凭记忆否认已验证能力。
 
 **已验证的历史依据：** PR #77 的 Connector 评论曾成功触发 relay Run `46782823422`（成功，HTTP 204），随后触发 `verify-project` Run `46782835180`（成功，709/709 测试及构建通过）。这条机制是项目既定操作路径，换对话也必须继续遵守。
 
@@ -63,14 +66,14 @@ This summary is a navigation/continuity aid. It does not override the linked nor
 - 主线目标：按已约定的 14 项阶段目标推进 AI 驱动的多项目开发、管理、验证与交付工作台。
 - 每个新任务/分支先读本文件和相关验收文档；先扫仓库现有实现，再决定是否补充，避免重复造轮子。
 - 所有 PR/分支（包括 Draft、关闭、冻结项）都是功能素材，必须参与全局查重和差异审计。PR 状态不等于功能价值：main 已有的去重，main 缺失且依赖完整的独有功能提取整合并验证；不得整包覆盖未经核验的历史。
-- 不部署生产，除非用户明确授权。合并 main 不等于授权生产部署。
+- 生产部署须取得用户明确授权；合并 main 与生产部署是独立决策，前者不自动授予后者权限。
 - 不擅自修改无关 UI；不重复安装浏览器；谨慎改 worker.js，尤其避免任务循环与重复 Actions 消耗。
 - SearXNG 已被用户淘汰。搜索能力方向是复用项目现有 Search Pool，不要重新引入 SearXNG。
 
 ## 本轮清理进度（2026-11-30）
 ### main 任务生命周期与 task_id 链整合（2026-11-30）
 
-- 已从 #175 / #210 的素材中核对并整合任务身份链；PR #175、#210 保持 Draft 状态，没有解冻或合并 PR。
+- 历史记录：已从 #175 / #210 的素材中核对并整合任务身份链；当时 PR #175、#210 处于 Draft，未改变其 PR 流程状态。该状态不限制后续继续审计和整合独有成果。
 - main 具备 task- 前缀任务 ID 生成/校验、对话任务身份、编辑重试新 ID、pending/确认/提交历史关联、临时分支绑定、legacy branch 补链、逐文件审核/保存/预览/合并/丢弃审计、verify/deploy/both 共享上下文、父任务与 Pages/Worker 子任务关联、run-index 与 durable task record 持久化。
 - 新增 GET /api/code/tasks，按认证用户与授权 repo 隔离读取 task record，并在查询时刷新待完成 Pages Preview 的运行元数据。
 - 修复 /api/code/both 路由此前只传 ref、丢失 repo/task_id 的问题；现在转发 repo/ref/task_id。前端同时启动请求携带当前工作台任务 ID。生产 Pages 与 Pages+Worker 入口仍只允许 main。
@@ -80,11 +83,11 @@ This summary is a navigation/continuity aid. It does not override the linked nor
 
 ### PR #32 冻结素材审计（2026-11-30）
 
-- PR #32 当前 closed + Draft，保持原状态，不重开、不合并。
+- PR #32 当前 closed + Draft；如需复用其成果，按文件与测试差异提取，不以 PR 状态抹去其功能价值。
 - 已对照其全部 16 个改动文件：501 个 Worker 函数名在 main 全部存在；PR #32 的 49 个工作台 Node 测试名称在 main 全部存在，main 扩展为 56 项；PR #32 的 10 个 Playwright 场景在 main 全部存在，main 扩展为 13 项。
 - branch preview workflow、middleware、Playwright config、Cloudflare Runtime E2E scripts、Workbench acceptance/UI tests 均已存在于 main；部分文件是 main 的增强版本。没有发现需要整支搬运的独有功能。
 - 唯一重要触发差异：workbench-cloudflare-e2e.yml 在 commit 2b1aff9 被明确改为 workflow_dispatch 手动触发，以免每个 PR 重复创建/清理 Cloudflare 资源；保留此手动触发边界，不擅自恢复 pull_request 自动触发。
-- PR #175、#210 继续保持 Draft；#175 的 RUN-LIFECYCLE-01～22 已在 main，#210 的 task_id workflow binding 已在 main。
+- 历史快照：PR #175、#210 当时处于 Draft；#175 的 RUN-LIFECYCLE-01～22 已在 main，#210 的 task_id workflow binding 已在 main。当前处理以最新差异为准。
 
 ### 已合并并验证
 - PR #59：个人资料显示当前登录令牌。合并提交 `c87ccee8e9b30f11483f20f566cd27a26857e5a1`；合并后 test-project run `46326218145` 成功。
@@ -92,7 +95,7 @@ This summary is a navigation/continuity aid. It does not override the linked nor
 - PR #58 使用现有 codeLLM() 模型轮换，不维护第二套模型列表；单次模型请求 60 秒上限，全部限流/超时后 Issue 回到 bot:ready，等待下一轮。
 - PR #105：Cron Issue Agent 队列选择修复。已将其 4 个差异文件安全移植到当时 main（移植前确认这些文件在 PR #58 base 与 main 中 blob 完全一致）；合并提交 `3f6e8b5cb6516b4c9a0c563ff1d07be122ff90a1`；合并后 test-project run `46327392127` 成功。
 - PR #58 已合并不代表长期自动化令牌功能已合并或真实 Cron 端到端已验收。
-- PR #82：就医伴侣独立 Worker Preview 工作流。合并提交 `ecfef3a7b1c7a51d9ac3c9c45601e3eb54903424`；合并后 test-project run `46327076334` 成功。Preview 使用独立 KV/DO 配置，不部署生产。
+- PR #82：就医伴侣独立 Worker Preview 工作流。合并提交 `ecfef3a7b1c7a51d9ac3c9c45601e3eb54903424`；合并后 test-project run `46327076334` 成功。Preview 使用独立 KV/DO 配置，与生产环境隔离。
 
 ### 仍待处理
 - PR #60：独立长期自动化令牌。仍为 Draft；依赖 PR #59 的旧分支作为 base。其原始 head `45a2294beb5c8601f452f583345e55c5dc69ae58` 的 test-project 曾成功。修复预览清理对 GitHub 422（Reference does not exist）的判断后，commit `ad3ff4954f12524270066e3e860bf9dbe303338a` 的隔离 Worker + Pages Preview run `46326930547` 全部通过；自动修复真实故障烟测步骤仍为 skipped。直接改 base 到当前 main 会出现冲突/额外删除；需安全重放 PR60 对 worker.js、测试、package.json 等文件的增量后再合并。
@@ -101,12 +104,12 @@ This summary is a navigation/continuity aid. It does not override the linked nor
 - PR #170：敏感文件读取边界，依赖权限/撤销保护前置 PR #165、#167。
 - PR #58/#60 的长期令牌配置与 Cron 实际联调仍需补齐。
 
-## PR 去重与冻结规则
-- #133 与 #136：工作台行为测试覆盖高度重叠，比较后只保留一套，不要同时维护两套重复测试。
-- #111 与 #114：task_id 生命周期实现重叠，比较后只保留一套。
+## PR 历史状态与成果去重规则
+- #133 与 #136：工作台行为测试覆盖高度重叠，比较后保留一套权威测试，避免维护重复测试。
+- #111 与 #114：task_id 生命周期实现重叠，比较后保留一套权威实现。
 - #106 与 #67：第二阶段验收矩阵/能力差距文档重叠，只保留一份主矩阵。
-- #175：保持 Draft 状态不影响功能整合资格。其所有代码、测试和其他文件都必须参与素材审计；RUN-LIFECYCLE-01～22 的部分任务阶段/取消/刷新/持久化核心及测试标识已在 main，已覆盖部分不重复搬运，但不得据此推断其余改动没有独有价值。逐文件比较后，main 缺失的独有功能仍应提取并验证。
-- #32：历史冻结项，不解冻/重开；其代码仍作为功能素材参与全局对比，只有确认 main 缺少且依赖完整的独有功能才移植。
+- #175：当时处于 Draft，但该状态不影响功能整合资格。其所有代码、测试和其他文件都必须参与素材审计；RUN-LIFECYCLE-01～22 的部分任务阶段/取消/刷新/持久化核心及测试标识已在 main，已覆盖部分不重复搬运，但不得据此推断其余改动没有独有价值。逐文件比较后，main 缺失的独有功能仍应提取并验证。
+- #32：历史流程状态仅作记录；其代码仍作为功能素材参与全局对比，确认 main 缺少且依赖完整的独有功能后应提取整合。
 - #82：jiuyibanlv 独立 Worker Preview，和聚合体主线分开评估，不混入主线功能清理。
 - #61：临时 Phase 1 E2E 验收 PR；确认验收机制已被稳定方案替代后再关闭。
 - #65：已由 PR #58 覆盖 60 秒模型超时及对应测试，已关闭为重复项。
@@ -117,7 +120,7 @@ This summary is a navigation/continuity aid. It does not override the linked nor
 2. 解决 #60 与当前 main 的分支历史/差异问题，保留其独立自动化令牌设计；不覆盖 main 上后续文件。
 3. 处理 #132 的公开证据隐私边界；保持 Search Pool，不引入 SearXNG。
 4. 按依赖顺序推进聊天工作模式、自动调试、手机编辑、偏好/补全和权限边界。
-5. 重复测试与文档去重后再合并；冻结项保持冻结。
+5. 先完成重复测试与文档去重，再把已验证的独有成果整合到指定工作主线；历史冻结状态不自动延续，也不排除成果回收。
 6. 最终集中整理所有 Draft PR：合并完成项、关闭确认重复/过时项、保留仍有价值的依赖项；每次操作都核对实际 GitHub 状态。
 
 ## 禁止重复劳动
@@ -143,7 +146,7 @@ This summary is a navigation/continuity aid. It does not override the linked nor
 - Cloudflare Runtime run `46505108217`：110/110 真实 L4 场景通过，0 failed、0 not attempted。真实 Worker HTTP、SQLite Durable Object、KV 与 GitHub 临时分支合并通过；main SHA 前后未变；本次临时 Worker/DO/KV/refs 清理成功。
 - 修正了 live E2E 测试输入与清理：使用实际存在的 `package.json`；discard 显式传 `confirm_delete` 和活动分支 `task_id`；没有放宽 Worker 的 task_id 或权限保护。
 - 从 PR #144 提取 workflow trigger contract test，防止 `test-project.yml` 重复声明 `workflow_dispatch`。
-- PR #175 继续保持 Draft/冻结、无提交变更；其 task lineage 核心已在 main，不再重复整支移植。#111/#114/#210 相关 task lineage 也不重复搬运。
+- 历史记录：PR #175 当时处于 Draft/冻结且无提交变更；其 task lineage 核心已在 main，不重复整支移植。该状态不构成当前冻结；#111/#114/#210 的相关成果仍按最新代码差异核验，缺失部分提取整合。
 - #148/#153/#157/#165/#167/#170 的分支 head 相对 main 无独有提交；#141/#144 的主要能力已在 main。#136 的旧 mobile preview spec 有多个当前 UI 不存在的 selector，不移植；其独立浏览器 workflow 与现有 test-project 预览链重复。#132 带 SearXNG UI 痕迹，不移植；main 使用既有 Search Pool。
 - 发现历史取消运行遗留分支 `e2e-workbench-runtime-46208325955`（run `46208325955` cancelled、无 PR 引用）。当前 connector 没有删除 ref 的写操作；需通过有权限的 GitHub ref 删除操作清理。
 - Pages Preview/Playwright 和实体 iPhone/iPad 仍未由本批 push run 验收；无生产部署。
@@ -154,7 +157,7 @@ This summary is a navigation/continuity aid. It does not override the linked nor
 ## 2026-12-01 记忆纠偏：所有分支都参与功能素材整合
 
 - 最高优先级规则：Draft、冻结、关闭状态均不构成功能排除条件。所有 PR/分支都要进入素材清单；先按当前 base/head 和逐文件 patch 对照 main，再决定已覆盖、独有可整合、依赖未满足、重复或有风险。
-- “不解冻/不重开 PR”不等于“不合并其功能”；“不整支合并”也不等于“排除其独有代码”。成熟且通过验证的功能应进入 main，重复部分不搬运。
+- PR 的冻结或关闭状态不影响其代码作为成果素材；整支迁移须经过逐项差异审查，成熟且通过验证的独有功能应进入 main，重复部分不重复搬运。
 - PR #175 当前 Open + Draft，head `a2996734d732ea1fb00b74645274ae0741444d7f`，base `code/permission-boundaries-20261129`，18 个改动文件必须参与审计。main 有任务生命周期的部分实现和 RUN-LIFECYCLE-01～22 测试标识，但不得将其概括为 PR #175 全部已覆盖。
 - 本次读取 main ref：`ea9f4f267e630bfde088df7a527c8076875c49a8`；开放 PR 共 21 个，全部 Draft。精确清单见 ACCEPTANCE.md 第30节。该状态可能随仓库变化，后续每轮先刷新 GitHub 实际状态。
 - 本次只同步 ACCEPTANCE.md、PROJECT-HANDOFF-2026-11-30.md、PROJECT-MEMORY.md 三份记录；没有改代码、没有解冻或合并 PR、没有生产部署。
@@ -210,12 +213,12 @@ This summary is a navigation/continuity aid. It does not override the linked nor
 所有功能项固定按以下顺序执行，禁止重复造轮子、重复验收或长期停留在已通过事项：
 1. 检查历史验收记录：先查 `ACCEPTANCE.md`、交接文档、历史 PR/Actions 结果，提取已有实现、测试证据、失败原因和未完成边界。
 2. 检查 main 实现：确认主支已有代码、入口、测试和文档，避免重复实现。
-3. 检查所有相关 PR/分支：比较文件差异与提交关系，识别可复用实现、重复实现、冲突和冻结项；不重复合并同一改动。
+3. 检查所有相关 PR/分支：比较文件差异与提交关系，识别可复用实现、重复实现、冲突和仍有效的任务级限制；同一改动只整合一次。
 4. 只补真实缺口：仅对证据证明缺失或不符合验收条件的部分做最小修改，不为了“推进”而增加重复功能。
-5. 测试通过即合并：在目标 PR 最新 head 上完成适用的测试、构建、预览和端到端验收；失败则读日志、修复后复验。验收通过后立即合并进 main，不继续围绕已完成项打转，不把已通过事项留作 Draft/待合并堆积。
-6. 更新交接文档：合并后核对 main 的合并提交和状态，将完成清单、证据链接、未完成项及下一项同步到权威文档。
+5. 验证通过后及时整合：在目标 PR 最新 head 上完成适用的测试、构建、预览和端到端验收；失败则读日志、修复后复验。验证通过的独有成果应及时整合到指定工作主线，不因历史 Draft/冻结标签而搁置；合并 main 按当轮用户指令与仓库门禁执行，生产部署另行授权。
+6. 更新交接文档：工作分支整合后记录目标工作主线和整合 SHA；如合并 main，再核对 main 合并提交和状态；如生产发布，再记录独立发布证据。将完成清单、证据链接、未完成项及下一项同步到权威文档。
 
-**记录原则：** `ACCEPTANCE.md` 是逐项完成状态与验收证据的唯一权威清单；其他 Markdown 保留本规则，并链接/引用权威清单，不另造互相冲突的进度表。历史记录不删除，但必须用最新带 SHA 的验收记录明确覆盖旧的“待验收/未合并”状态。冻结 PR 不因本规则自动解冻；合并前仍须核对范围、最新 head 和测试结果。
+**记录原则：** `ACCEPTANCE.md` 是逐项完成状态与验收证据的唯一权威清单；其他 Markdown 保留本规则，并链接/引用权威清单，不另造互相冲突的进度表。历史记录不删除，但必须用最新带 SHA 的验收记录明确覆盖旧的“待验收/未合并”状态。PR 流程状态不因本规则自动改变；整合前仍须核对范围、最新 head 和测试结果。
 
 
 ## 2026-12-03 — 第 2 项结构化输出契约已合并 main
@@ -328,7 +331,7 @@ Historical handoff note superseded: current product decisions belong to GLOBAL-P
 - 已确认合并并复用：#377、#385、#389、#387、#298、#314、#367、#376、#333、#208、#32；#371 被 #377 替代。不得重复搬运。
 - #355 旧分支的 Worker/UI 以 `task_manifest` 对象为请求契约，而 main 当前 API 使用 `task_objective` + `allowed_paths`；后端 Manifest 已由 #367 合并，当前真正待补是 UI 显式确认目标/路径，需按 main 契约最小实现。
 - #319 仍 Draft，77 ahead / 54 behind；secret-canary scanner 与测试已由 #333 等进入 main，但 #319 最新 head 的全链路硬约束 #7 尚未完成核销，禁止整包合并或标记通过。
-- #361 Owner-only production deploy gate 尚未进入 main，2 ahead / 36 behind，验证 pending；后续先基于最新 main 审查，不触发生产部署。
+- #361 Owner-only production deploy gate 尚未进入 main，2 ahead / 36 behind，验证 pending；后续先基于最新 main 审查，并按独立授权门禁评估其生产发布保护能力。
 - #363 是 Draft 只读健康诊断；#328/#324/#296 是明显落后的文档 PR。只提取仍有效且未记录的证据，不覆盖当前权威文档。
 - H0 初盘/去重记录见 [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md)；当前主线仍是 Total Agent Orchestration。
 
@@ -354,7 +357,7 @@ Historical handoff note superseded: current product decisions belong to GLOBAL-P
 - PR #415 仍 Open、未合并（mergeable=true）；main 未修改；无生产部署；未创建或修改 Cloudflare 生产资源。
 - 早前两次 relay 失败（47223067859 校验未过、47223143933 dispatch API 失败）属实验性调度尝试；最新 relay `47236384880` 与 `47223940662` 均成功，relay 机制本身可用。
 
-**下一步：** 待授权关闭冻结后，经 relay 调度 test-project / verify-project 复跑远程 818 项 Node 测试 + build + 四设备 Playwright，通过后再评估 PR #415 合并；在此之前不把冻结态标记为验收通过，不合并、不改 main、不部署生产。
+**历史下一步快照：** 当时计划依据仓库变量授权状态，经 relay 调度 test-project / verify-project 复跑远程 818 项 Node 测试 + build + 四设备 Playwright；该快照不构成当前任务门禁。当前继续按最新 main、PR head 和 Actions 证据推进成果回收与整合；合并 main 与生产部署分别按明确授权执行。
 
 
 
@@ -406,7 +409,7 @@ Historical handoff note superseded: current product decisions belong to GLOBAL-P
 
 PR #431 已合并至 main（736ba97b33f962ff1d9cafa81278e0626d8eb853）。零 Job Run 根因是 test-project.yml 单行 YAML plain scalar 内含冒号+空格，现已改为块标量，并加入单测防回归。最终 Run 47380737283 / SHA c8af12f2bf08a3f688b6e3a8e66e1656443dbda0：L1/L2 PASS、L3 PASS、L4 按变更范围 SKIPPED，Build 未执行。执行边界认知已通过 PR #435 合并至 main（ac7bea979fcad622737719603011524b4c313d4a）。注意：PR #435 初始 Run 47379646458 使用旧 main workflow，曾误触发 npm run build；这不是 Build 恢复授权。当前 main test-project.yml 已不包含 Build。
 
-PR #399 的历史红叉 47368872814 属于旧 SHA e3e97bad，已被后续提交覆盖。当前 head 1bb79749be402d4cab17a512ac4256078f405dce 的 Run 47384651827 已 success：L1/L2 PASS、L4 按非 UI 变更范围 SKIPPED；L3 Run 47383956951 在 SHA b2955737f4fec307bacc7ca887fe486733ea4b1f 上 PASS，之后到当前 head 的提交只调整测试、不改 worker.js，故 L3 证据仍适用。Build 未执行。PR #399 保持 Draft；第三项尚未完成，不得提前核销。PR #403 当前 head Run 47351840402 已成功；PR #418、#415 已合并，旧失败属于历史提交。
+PR #399 的历史红叉 47368872814 属于旧 SHA e3e97bad，已被后续提交覆盖。当前 head 1bb79749be402d4cab17a512ac4256078f405dce 的 Run 47384651827 已 success：L1/L2 PASS、L4 按非 UI 变更范围 SKIPPED；L3 Run 47383956951 在 SHA b2955737f4fec307bacc7ca887fe486733ea4b1f 上 PASS，之后到当前 head 的提交只调整测试、不改 worker.js，故 L3 证据仍适用。Build 未执行。在该记录时点 PR #399 为 Draft；第三项尚未完成，不得提前核销。Draft 状态不排除继续回收独有成果。PR #403 当前 head Run 47351840402 已成功；PR #418、#415 已合并，旧失败属于历史提交。
 
 
 ### Evidence precision note — PR #399 current validation
@@ -425,7 +428,7 @@ Run 47384651827 on code/test SHA 1bb79749be402d4cab17a512ac4256078f405dce execut
 
 ## 2026-12-06 — 最终架构映射与避免返工的执行基线
 
-权威跨架构台账：[ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md)。新任务先从台账核对历史已核销成果和 G0/G1/G2 缺口，不重复实现 PR #377 共享认知上下文、PR #389 Feishu 身份映射、PR #385 已合并 Capability/Dify 门禁、Workbench Manifest/task lineage、既有模型池和 Actions/Preview 验收机制。上述能力只在原证据范围内标记可复用；未接入统一 Execution Context、UEAP、Policy、Audit Core、Workflow 或 Observability 的部分必须作为集成缺口继续推进。不得把文档同步视为代码整改完成，不改变既有验收分母。PR #399 的出网执行层分支保持 Draft；Workbench 第三项仍未核销。
+权威跨架构台账：[ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md)。新任务先从台账核对历史已核销成果和 G0/G1/G2 缺口，不重复实现 PR #377 共享认知上下文、PR #389 Feishu 身份映射、PR #385 已合并 Capability/Dify 门禁、Workbench Manifest/task lineage、既有模型池和 Actions/Preview 验收机制。上述能力只在原证据范围内标记可复用；未接入统一 Execution Context、UEAP、Policy、Audit Core、Workflow 或 Observability 的部分必须作为集成缺口继续推进。不得把文档同步视为代码整改完成，不改变既有验收分母。PR #399 的出网执行层分支在该记录时点为 Draft；Workbench 第三项仍未核销。该状态不构成成果回收或后续整合禁令。
 
 
 ## 2026-12-06 产品核心认知更新：用户自有多品牌 AI 账户协作
@@ -541,7 +544,7 @@ PR #721 code/test SHA `2766aa5e17a151f50ee239eb91d923b15c0a1121`, Actions Run [4
 - L4: SKIPPED; no browser/device/real Cloudflare preview acceptance.
 - Installation freeze: SUCCESS; no dependencies/browsers installed.
 
-This verifies the Google Gemini CLI OAuth denial and Vertex ADC Local-Runtime boundary, along with existing OpenAI SIWC/Meta/Cerebras guards. It does not validate real Google/Cerebras accounts, SIWC Local Runtime, Meta authorization or overall G0. PR #721 remains Draft; no main merge or production deployment. Subsequent commits on PR #721 are documentation-only; the current tested Worker/frontend/test blobs are unchanged. PR #667 itself is a separate documentation-only Draft and has no separate Actions acceptance.
+This verifies the Google Gemini CLI OAuth denial and Vertex ADC Local-Runtime boundary, along with existing OpenAI SIWC/Meta/Cerebras guards. It does not validate real Google/Cerebras accounts, SIWC Local Runtime, Meta authorization or overall G0. PR #721 remains Draft in this snapshot; its implementation had not yet been integrated into main or released to production. Subsequent commits on PR #721 are documentation-only; the current tested Worker/frontend/test blobs are unchanged. PR #667 itself is a separate documentation-only Draft and has no separate Actions acceptance.
 
 
 ### Additional hosted BYOK terms findings — 2026-12-06
@@ -589,7 +592,7 @@ Sources: https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/s
 
 PR #978 now has a partial local execution path: encrypted Ed25519 runtime identity and pending acknowledgement in vault; CLI `pair` with explicit `--account` selection; CLI `serve` with signed claim/ack and SIWC model execution; idempotent DO acknowledgements; lease/consent expiry and revocation cancellation events. Exact code/test SHA `6c5ef57d967d41edebaa3ee3f214a1345865f746`, Run #47588693227: L1 254/254, L2 723/723, L3 PASS, L4 ENVIRONMENT_BLOCKED (prepared Wrangler/Playwright cache absent; no install attempted; secret-canary scan passed), installation freeze SUCCESS.
 
-Remaining: Workbench pairing UI; AgentOS/Model Gateway dispatch; UEAP task/project/correlation/agent-run binding; server-authoritative approvalRef/fingerprint; unified Audit Core/Evidence Ledger; lease heartbeat; process supervision/install/recovery; Google user ADC/Vertex; real Worker Preview/account/device acceptance. PR #978 remains Draft and no main merge/deploy.
+Remaining: Workbench pairing UI; AgentOS/Model Gateway dispatch; UEAP task/project/correlation/agent-run binding; server-authoritative approvalRef/fingerprint; unified Audit Core/Evidence Ledger; lease heartbeat; process supervision/install/recovery; Google user ADC/Vertex; real Worker Preview/account/device acceptance. PR #978 remains Draft in this snapshot; mainline integration and production release were outside the recorded scope.
 
 ## 2026-12-07 — GitHub developer supply chain is part of the existing P7 vision
 

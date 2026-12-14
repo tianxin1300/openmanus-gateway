@@ -185,7 +185,7 @@
 4. 再完成 Team Orchestrator 的跨品牌角色分工、handoff、上下文裁剪、互审、冲突处理和交付。
 5. 同步 AG-01/03/04/05/09/10 事件与查询；测试覆盖跨用户、伪造 account ref、撤销、过期、额度耗尽、fallback 绕过和秘密泄露。
 
-认知/文档状态不等于代码实现状态。每个整改必须记录完整 SHA、测试范围和 Run/Job；真实 Provider OAuth/额度或远程 Runtime 无法在开发环境使用时，只标记相应远程层级待验，继续推进本地 Adapter、Mock 授权、静态分析和隔离测试。保持 Draft/临时分支隔离，不合并 main、不生产部署，除非另有明确授权。
+认知/文档状态不等于代码实现状态。每个整改必须记录完整 SHA、测试范围和 Run/Job；真实 Provider OAuth/额度或远程 Runtime 无法在开发环境使用时，只标记相应远程层级待验，继续推进本地 Adapter、Mock 授权、静态分析和隔离测试。Draft/临时分支状态不阻断成果回收；具备验证证据的独有成果应整合，合并 main 与生产部署分别按明确授权执行。
 
 
 源码定位基线（PR #667 base commit 3cd5adc96314b7090d05c47539213338ee278361；worker.js blob SHA 98930ccf9d18c474d8570cf85fc7a44e64e7aa47）：codeLLM() 约第 450 行、fsLLMMsgs() 约第 8248 行、runWorkChat() 约第 9735 行、Feishu fsUSeal() 约第 9326 行。先从这些现有入口与调用关系盘点，不重建模型池/聊天循环；先解决账户身份、强制加密与 ProviderAccount 授权路由。
@@ -252,7 +252,7 @@ PR #721 code/test SHA `01ad177d764376d009bce61f8fe8329e9519a59a`, Run [475762526
 - PR #721 code/test SHA `d8113260b183fe43573f3938761bff5620e5b7d0`; Run [47577424628](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47577424628).
 - L1 915/915 PASS (PACC-G0-050/056/057/058/059 and PACC-UI-010); L2 NOT REQUIRED; L3 PASS; L4 SKIPPED; installation freeze SUCCESS.
 - Cerebras is a tenth API-Key adapter and inference platform, not a distinct model-owner brand. Current gateway support is text chat/model discovery; function calling, streaming and multimodal are not exposed. No live account/model call.
-- Current PR #721 head `ed2b2e22ec871b924023500adff181c37333d607` is docs-only relative to tested code/test SHA. No main merge or production deployment; G0 remains OPEN.
+- Current PR #721 head `ed2b2e22ec871b924023500adff181c37333d607` is docs-only relative to tested code/test SHA. Mainline integration and production release were outside the scope of this snapshot; G0 remains OPEN.
 
 
 ### Z.ai / GLM Developer API — next direct model-brand candidate (2026-12-06)
@@ -268,7 +268,7 @@ The official Standard API Quick Start documents `https://api.z.ai/api/paas/v4/ch
 
 - Tested docs HEAD: `5394f7ae1b5bc0668676d1159b769a1149593612`.
 - Run [47578222061](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47578222061): L1 831/831 PASS; L2 NOT REQUIRED; L3 PASS; L4 SKIPPED; installation freeze SUCCESS.
-- L3 cleaned temporary GitHub refs and verified main SHA unchanged. No main merge or production deployment. PR #667 remains Draft.
+- L3 cleaned temporary GitHub refs and verified main SHA unchanged. Mainline integration and production release were outside the scope of this snapshot. PR #667 remains Draft.
 
 
 ### Z.ai AgentOS terms correction — 2026-12-06
@@ -289,7 +289,7 @@ PR #721 code/test SHA `2766aa5e17a151f50ee239eb91d923b15c0a1121`, Actions Run [4
 - L4: SKIPPED; no browser/device/real Cloudflare preview acceptance.
 - Installation freeze: SUCCESS; no dependencies/browsers installed.
 
-This verifies the Google Gemini CLI OAuth denial and Vertex ADC Local-Runtime boundary, along with existing OpenAI SIWC/Meta/Cerebras guards. It does not validate real Google/Cerebras accounts, SIWC Local Runtime, Meta authorization or overall G0. PR #721 remains Draft; no main merge or production deployment. Subsequent commits on PR #721 are documentation-only; the current tested Worker/frontend/test blobs are unchanged. PR #667 itself is a separate documentation-only Draft and has no separate Actions acceptance.
+This verifies the Google Gemini CLI OAuth denial and Vertex ADC Local-Runtime boundary, along with existing OpenAI SIWC/Meta/Cerebras guards. It does not validate real Google/Cerebras accounts, SIWC Local Runtime, Meta authorization or overall G0. PR #721 remains Draft; mainline integration and production release were outside the scope of this snapshot. Subsequent commits on PR #721 are documentation-only; the current tested Worker/frontend/test blobs are unchanged. PR #667 itself is a separate documentation-only Draft and has no separate Actions acceptance.
 
 
 ### Additional hosted BYOK terms findings — 2026-12-06
@@ -342,7 +342,7 @@ Sources: https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/s
 
 The latest Local Runtime code/test tree validated at SHA `6c5ef57d967d41edebaa3ee3f214a1345865f746`, Run #47588693227: L1 254/254 PASS, L2 723/723 PASS, L3 PASS, L4 ENVIRONMENT_BLOCKED (prepared Wrangler/Playwright cache missing; no installation attempted; secret-canary scan passed), installation freeze SUCCESS. It adds encrypted Ed25519 identity/pending ack, explicit-account pairing CLI, signed polling/serve, local SIWC invocation, idempotent acknowledgements and lifecycle audit events.
 
-This is not full G0/Local Runtime acceptance. AgentOS/Model Gateway integration, UEAP task/project/correlation binding, server-authoritative approvalRef/fingerprint, unified Audit Core/Evidence Ledger, lease renewal, pairing UI, process supervision, Vertex ADC, real Preview/account/device acceptance remain open. See `ARCHITECTURE-VERIFIED-GAP-REGISTER.md` §10 for P0–P7/AG mapping. PR #978 remains Draft; no main merge/deployment.
+This is not full G0/Local Runtime acceptance. AgentOS/Model Gateway integration, UEAP task/project/correlation binding, server-authoritative approvalRef/fingerprint, unified Audit Core/Evidence Ledger, lease renewal, pairing UI, process supervision, Vertex ADC, real Preview/account/device acceptance remain open. See `ARCHITECTURE-VERIFIED-GAP-REGISTER.md` §10 for P0–P7/AG mapping. PR #978 remains Draft; mainline integration and production release were outside the recorded scopement.
 
 ## GitHub Connector → controlled Relay → Actions operating contract (moved from PRODUCT-VISION.md)
 
@@ -381,7 +381,7 @@ The following is an operational handoff procedure, not product architecture. It 
 6. 若评论已创建但 relay 尚未出现，继续查询和排查事件延迟/过滤条件；**在查清第一条评论是否被处理前，不得重复发评论**，防止重复消耗 Actions。
 7. 若 relay 或目标 Run 失败，读取 Jobs/Logs，定位原因，在隔离分支最小修复，再按同一链路重新调度。
 
-**硬性边界：** 不要求用户代发评论；不把“评论创建成功”说成“workflow 已启动”；不把旧 SHA 的成功 Run 当作新 head 的验证；不把 skipped 当作 passed；未获明确授权不合并、不改 main、不部署生产。若 Connector 动作或 relay 确实不可用，先给出具体错误证据，再说明阻塞点，不得凭记忆否认已验证能力。
+**硬性边界：** 不要求用户代发评论；不把“评论创建成功”说成“workflow 已启动”；不把旧 SHA 的成功 Run 当作新 head 的验证；不把 skipped 当作 passed；工作分支成果应主动回收并按验证结果整合；涉及合并 main、生产部署或生产配置变更时，分别取得明确授权。若 Connector 动作或 relay 确实不可用，先给出具体错误证据，再说明阻塞点，不得凭记忆否认已验证能力。
 
 **已验证的历史依据：** PR #77 的 Connector 评论曾成功触发 relay Run `46782823422`（成功，HTTP 204），随后触发 `verify-project` Run `46782835180`（成功，709/709 测试及构建通过）。这条机制是项目既定操作路径，换对话也必须继续遵守。
 

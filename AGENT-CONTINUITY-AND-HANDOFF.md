@@ -1,5 +1,12 @@
 # Agent Continuity & Project Handoff
 
+## Current integration and authorization policy (supersedes historical task snapshots)
+
+- Restrictions attached to a historical task apply only to that task and expire when it ends unless the user explicitly renews them.
+- Completed, verified branch/PR work must be recovered and consolidated into the designated working line. Draft/closed/unmerged status does not mean the underlying implementation is absent.
+- Branch consolidation, PR-level integration, merging to `main`, and production release are separate actions. Mainline merge and production release each require separate explicit user authorization; neither authorization gate blocks code recovery, branch integration, testing or PR preparation.
+
+
 **Snapshot:** 2026-12-06  
 **Repository:** tianxin1300/openmanus-gateway  
 **Main SHA checked:** 3cd5adc96314b7090d05c47539213338ee278361
@@ -23,14 +30,14 @@ Build a global, USD-first, English-first, BYOA multi-agent platform whose local-
 - PR #407 (docs/dependency-isolation-policy-20261204) is an existing documentation workstream, but it is 24 commits behind current main and diverged (126 ahead / 24 behind at the 2026-12-06 check). Do not append new work to that stale branch without first reconciling its history and conflicts.
 - The current product-architecture documentation work is isolated on docs/global-product-architecture-20261206, based on main SHA 3cd5adc96314b7090d05c47539213338ee278361.
 - The Workbench automatic-repair Manifest reverse-authorization test work was explicitly paused on 2026-12-06. It is not accepted or complete.
-- No production deployment, production configuration, Secrets, or live payment integration is authorized by this architecture decision.
+- This architecture decision covers architecture only. Production deployment, production configuration changes, Secrets changes, and live payment integration each require separate explicit authorization.
 - Do not trigger installation-dependent CI while the repository-wide installation freeze remains in force. Documentation checks and independent local/static work may continue.
 
 ## Required acceptance discipline
 
 The new GPA-01–GPA-10 gates are separate from existing Workbench, AgentOS, UEAP, and security acceptance namespaces. They begin as PLANNED / NOT YET ACCEPTED. A document update is not implementation; local/mock tests are not live vendor acceptance; live payment acceptance must never charge real users without explicit authorization.
 
-Before the next implementation slice: refresh main and open PR state, inspect the relevant code and existing tests, select one genuine gap, implement on an isolated branch, add positive/negative/security tests, inspect failures, record exact SHA and evidence, and update this handoff. Do not merge main or deploy production without explicit authorization.
+Before the next implementation slice: refresh main and open PR state, inspect the relevant code and existing tests, select one genuine gap, implement on an isolated branch, add positive/negative/security tests, inspect failures, record exact SHA and evidence, and update this handoff. Merging to main and production deployment each require explicit user authorization; validated branch work and recovery of completed成果 should continue without waiting for either gate.
 
 
 ## Payment and Credits decision pointer
@@ -58,7 +65,7 @@ Before the next implementation slice: refresh main and open PR state, inspect th
 - Root `AGENTS.md` was not found at this branch/ref (GitHub contents API returned 404). Do not invent its contents; check whether repository instructions exist at another path or on the refreshed base branch.
 - Core decision documents already synchronized on this branch: `GLOBAL-PRODUCT-ARCHITECTURE.md`, `PRODUCT-VISION.md`, `CORE-CAPABILITY-ARCHITECTURE.md`, `AGENTOS-COGNITIVE-ARCHITECTURE.md`, `PROJECT-MEMORY.md`, `ACCEPTANCE.md`, and this handoff file.
 - Exact-HEAD Actions evidence was found for run `47667271307` on this SHA: L1 unit tests **PASS**; L3 GitHub lifecycle and Workbench merge API E2E **PASS**; L2 affected-module tests **SKIPPED / not required for this docs-only change**; L4 browser/device/isolated-preview matrix **SKIPPED**. This is not full product acceptance, not payment implementation evidence, and not an architecture-mapping result.
-- No merge, production deployment, live payment integration, merchant onboarding, real charge, or funds movement is authorized by this handoff.
+- Mainline merge, production deployment, live payment integration, merchant onboarding, real charges and funds movement each require separate explicit authorization.
 
 ### 2. First priority — complete the architecture-to-implementation mapping
 
@@ -112,8 +119,8 @@ The matrix must map existing Workbench 14-item, Workbench hard-constraint, Agent
 
 ### 6. Hard boundaries
 
-- PR #1080 remains Draft and unmerged unless the product owner explicitly authorizes merge.
-- No production deployment, production configuration change, secret change, real Cloudflare resource mutation, merchant onboarding, live payment, real charge, crypto custody or funds movement without separate explicit authorization.
+- PR #1080 remains Draft in this snapshot; its current head and unique deliverables must be rechecked before any mainline integration decision.
+- Each of the following actions requires separate explicit authorization: production deployment, production configuration change, secret change, real Cloudflare resource mutation, merchant onboarding, live payment, real charge, crypto custody or funds movement.
 - Preserve the existing installation/dependency freeze and Build-disabled policy; do not run installation or Build steps in violation of repository policy.
 - Missing remote credentials or live vendor access may limit only the corresponding external acceptance layer. Continue local contracts, Mock Adapter, static checks and deterministic tests.
 - Distinguish architecture decision, code implementation, commit, test pass, acceptance, merge, deployment and production health. A document update or a passing subset is never whole-project acceptance.
@@ -129,7 +136,7 @@ The matrix must map existing Workbench 14-item, Workbench hard-constraint, Agent
 - That register already maps the original P0–P7, AG-01–AG-10, historical acceptance and ProviderAccount / Agent Team boundaries. A new GPA-01–GPA-10 crosswalk was appended there; do not create a second architecture matrix.
 - PR #667 current head after the crosswalk append: `c109b269d2a0e152f1bd3b312b4e02000866bc85`. It remains OPEN / DRAFT / UNMERGED. Its earlier exact-head run `47589080533` belongs to the prior head `43275b6...`, not the new crosswalk head; new exact-SHA evidence is not yet available.
 - The GPA crosswalk records main as password login/register only, no verified Google/Apple account linking or recovery, no product billing subsystem, no local Total Agent integration, and no established English-first localization framework. It distinguishes main evidence from implementation present only on open PR branches.
-- PR #667 and PR #1080 both target main and overlap on normative architecture documents. Reconcile their document overlap into one canonical integration path before merging either; do not treat either Draft branch as main.
+- PR #667 and PR #1080 both target main and overlap on normative architecture documents. Reconcile their document overlap into one canonical integration path, then proceed through current-head review and the explicit mainline authorization gate. Both Draft branches remain proposal branches until that process completes.
 
 ### Payment implementation: first contract + Mock Adapter slice
 
@@ -152,7 +159,7 @@ The matrix must map existing Workbench 14-item, Workbench hard-constraint, Agent
 ### Next execution steps
 
 1. Inspect PR #1095 run `47669925467` to completion; if L1 fails, read the failing test/log and fix the root cause before another run. Confirm L3 separately.
-2. Update PR #1095 body and this handoff with the current exact SHA and actual test layers; keep Draft.
+2. Historical snapshot: at the time of this handoff PR #1095 was Draft. Recheck its live base/head, mergeability, exact-head test evidence and current owner decision before changing its state; this dated note is not a permanent Draft/unmerged rule. The current PR record still reports Draft and non-mergeable, so resolve its divergence and acceptance gaps before any integration decision.
 3. Reconcile #667 / #1080 documentation overlap and branch dependencies before any merge decision.
 4. Continue payment contract closure according to GLOBAL-PRODUCT-ARCHITECTURE.md §4; do not implement a vendor adapter until the provider-neutral contract and phase-specific acceptance gates are ready.
 5. Keep Phase 1 Paddle USD card subscriptions only. Phase 2 adds Coinbase Payments USDT/USDC one-time top-ups after 2–3 weeks and Credits with Paddle Alipay one-time top-ups after 2–3 months, as defined in GLOBAL-PRODUCT-ARCHITECTURE.md §4. WeChat Pay is later; no auto-recharge.
@@ -225,7 +232,7 @@ The GitHub developer supply chain is now mapped into the existing P7 ecosystem i
 - GitHub is the first source integration, not an exclusive publishing path; local SDK/CLI and other authorized Git providers remain in the P7 design.
 - Source repositories and build scripts are untrusted. Import must pin immutable source, never execute in the user's runtime, isolate build jobs from secrets, sign immutable artifacts, and re-check user/task authorization at install and run.
 
-**Status:** architecture mapping updated on the PR branches only. This does not complete the entire implementation-to-architecture matrix and does not claim GitHub import, isolated builder, artifact signing, Registry, Agent Store or creator payouts are implemented. No merge, production deployment, GitHub App registration, new OAuth scope, Marketplace listing or payment activation is included. PR #667 and #1080 remain Draft pending separate review and explicit merge authorization.
+**Status:** architecture mapping updated on the PR branches only. This does not complete the entire implementation-to-architecture matrix and does not claim GitHub import, isolated builder, artifact signing, Registry, Agent Store or creator payouts are implemented. This architecture mapping does not include production release, GitHub App registration, new OAuth scope, Marketplace listing or payment activation. PR #667 and #1080 remain Draft pending separate review; mainline integration follows the current exact-head evidence and explicit authorization.
 
 ## Current architecture source map (2026-12-07)
 
@@ -250,7 +257,7 @@ The architecture documentation work is split across two existing Draft PRs with 
 - PR #1080 head `2358c7f74b13fcbc88c6062212483f55debbb91c`, Run [47679474888](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47679474888): L1 PASS; L2 NOT_REQUIRED; L3 PASS; L4 SKIPPED.
 - Both exact-head workflow runs completed successfully. L4 was skipped; these are documentation verification runs, not product acceptance.
 
-Always refresh each PR's live head SHA and latest exact-SHA Actions run before relying on this snapshot. PR descriptions are the current evidence pointer and must be updated after any subsequent branch commit. Both PRs remain Open + Draft and unmerged. Main remains `3cd5adc96314b7090d05c47539213338ee278361`; no production deployment, vendor onboarding, payment activation, GitHub App registration or Marketplace listing occurred.
+Always refresh each PR's live head SHA and latest exact-SHA Actions run before relying on this snapshot. PR descriptions are the current evidence pointer and must be updated after any subsequent branch commit. Both PRs remain Open + Draft; their merge status is recorded as not merged at this snapshot. Main remains `3cd5adc96314b7090d05c47539213338ee278361`. As of this snapshot, production release, vendor onboarding, payment activation, GitHub App registration and Marketplace listing had not occurred.
 
 The controlled Relay correctly detected that PR #1080's exact SHA already had an active automatic PR run and skipped the duplicate dispatch.
 
@@ -259,7 +266,7 @@ The controlled Relay correctly detected that PR #1080's exact SHA already had an
 
 - **PR #1080:** exact head `14cc3eabbfcf0f54a1d96273c2b5e337a7ea9aae`; `test-project` Run [47690548424](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47690548424) completed SUCCESS. Installation-freeze check PASS; L1/L2 impact job SUCCESS with L2 skipped as documentation-only / not required; L3 GitHub lifecycle and Workbench merge/CAS E2E PASS; L4 SKIPPED by impact policy.
 - **PR #667:** exact head `68d84654eafa38e8e3bab236fe0e93cbed720bf3`; `test-project` Run [47690148513](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47690148513) completed SUCCESS. Installation-freeze check PASS; L1/L2 impact job SUCCESS with L2 skipped as documentation-only / not required; L3 GitHub lifecycle and Workbench merge/CAS E2E PASS; L4 SKIPPED by impact policy.
-- These are exact-head workflow checks, not full product acceptance, Agent Store implementation acceptance, provider-account acceptance or P0–P7 completion. The two PRs remain Draft and unmerged; no main write or production deployment occurred.
+- These are exact-head workflow checks, not full product acceptance, Agent Store implementation acceptance, provider-account acceptance or P0–P7 completion. At this snapshot, both PRs were Draft; main had not been updated by this workstream and production state was unchanged.
 
 ## 2026-12-09 handoff：local Node runtime 已迁入 main，待本地验收
 - main 已新增 `server.js`、`.env.example`、`metadata.json`、`tests/local-runtime.test.cjs`；`package.json` 增加 ESM/Node >=22 与 dev/start/lint/build，`package-lock.json` 版本同步 1.1.0。
@@ -284,7 +291,7 @@ All GitHub Actions workflow files are disabled for this repository. Cloudflare d
 
 本轮代码变更只恢复 16 个 `.github/workflows/*.yml.disabled` 的标准 `.yml` 路径。workflow 内容未改，未 dispatch Actions。`npm test` 为 1058 passed / 0 failed / 0 skipped；`npm run build` 通过；本地 Node runtime `/healthz` 返回 HTTP 200；首页标题为 `聚合体 · AI 工作空间`；未登录 Agent Registry 返回 HTTP 401；路径穿越返回 HTTP 404。
 
-Cloudflare/线上部署、线上 HTTP 健康、浏览器/设备矩阵、Workbench 第三项远程 runtime、provider-account 互操作、P0–P7 全量验收和真实多 Agent 外部端到端调度仍未验证。本次不读取或写入 Secret，不触发远程 Actions，不执行生产部署。下一步是提交本轮 workflow 路径修复并推送 main，然后回读远程 main SHA；部署保持未完成，除非存在可用且获授权的部署凭据与运行入口。
+Cloudflare/线上部署、线上 HTTP 健康、浏览器/设备矩阵、Workbench 第三项远程 runtime、provider-account 互操作、P0–P7 全量验收和真实多 Agent 外部端到端调度仍未验证。本次只读核查未读取或写入 Secret，也未触发远程 Actions；生产发布状态仍待独立核验。下一步是提交本轮 workflow 路径修复并按授权推送，再回读远程 main SHA；如需生产发布，须具备可用凭据、运行入口和明确授权。
 
 
 ## 2026-12-09：六分支有效成果实际整合

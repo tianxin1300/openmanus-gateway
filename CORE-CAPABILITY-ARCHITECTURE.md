@@ -122,7 +122,7 @@ Trust & Governance 与 Knowledge & Observability 横切所有环节。任何模�
 4. 逐个验证现有连接器/MCP/CLI/Runtime 的授权方式、权限范围、凭据生命周期和实际调用；网页订阅不等于 API 权限。
 5. 形成带文件路径、函数名、测试名、SHA、Actions/真实运行证据的 H0 完整盘点，再提出最小实现任务。
 
-**本轮初盘不触碰 Worker、Secrets、Workflow、KV/DO 或生产资源；不合并 PR #396。**
+**本轮初盘仅执行只读审查，不修改 Worker、Secrets、Workflow、KV/DO 或生产资源；PR #396 的代码与文档成果按文件差异核验并提取，避免整包覆盖。**
 
 
 ## 10. H0 初盘补充：已合并能力与工具策略（2026-12-03）
@@ -157,7 +157,7 @@ Trust & Governance 与 Knowledge & Observability 横切所有环节。任何模�
 
 | PR | 主题 | 当前 main / 分支证据 | 处理决定 |
 |---|---|---|---|
-| #355 | 手动 Workbench 任务目标/路径采集与不可变 Manifest | main 已通过 #367 合并不可变 Manifest 生命周期；当前 main API 接收 `task_objective` + `allowed_paths`，而 #355 分支 Worker/UI 使用 `task_manifest` 对象，接口契约不一致 | 不合并旧分支；只保留 UI 显式采集目标/路径的需求，按 main 现有 API 契约重做最小补丁并补测试 |
+| #355 | 手动 Workbench 任务目标/路径采集与不可变 Manifest | main 已通过 #367 合并不可变 Manifest 生命周期；当前 main API 接收 `task_objective` + `allowed_paths`，而 #355 分支 Worker/UI 使用 `task_manifest` 对象，接口契约不一致 | 不整包迁移旧分支；只保留 UI 显式采集目标/路径的需求，按 main 现有 API 契约重做最小补丁并补测试 |
 | #319 / #333 | Workbench/Agent E2E secret isolation | #333 已合并；main 已存在 `scripts/secret-canary-scan.mjs`、`tests/secret-canary-scan.test.cjs`、`tests/workbench-secret-isolation.test.cjs`。#319 仍 Draft，77 ahead / 54 behind，历史最新验收存在 Cloudflare 429 与旧 head 检查 | 视为部分实现已进入 main；不整包合并 #319。逐项对照最新分支，只有 main 缺失且当前 head 重新验收通过的安全修复才提取。硬约束 #7 未核销前不得标完成 |
 | #361 | Owner-only production deploy gate | 新增 `authorize-production-deploy.yml`；main 尚无该文件；PR 仅 2 ahead / 36 behind，Validation pending | 属 Trust & Governance 高价值候选；先 rebase/移植到当前 main，检查 owner 身份、精确 SHA、成功 test-project 绑定和无自动部署，再做只读/模拟验证；不得触发生产部署 |
 | #363 | AgentOS 生产 Pages/Worker 只读健康检查 | Draft；新增只读 workflow；6 ahead / 7 behind | 保留为诊断素材，核实权限与只读性后单独验收，不作为 AI Team 功能实现 |
@@ -172,7 +172,7 @@ Trust & Governance 与 Knowledge & Observability 横切所有环节。任何模�
 
 - 本轮 `test-project` Run `47102016828` 实际验证 SHA `2167144d57182d7ad409705fdeb399f936411622`，不是当前分支最新 head。Node tests、Build、Pages Preview 部署和 Chromium readiness 成功；iPhone 14 Chromium E2E 为 31 passed / 2 failed，后续 WebKit、GitHub lifecycle、Workbench merge transaction 因失败而 skipped。
 - 两项失败都在 Workbench Profile Settings UI：登录弹窗 `#auth-mask` 拦截“清空当前偏好”“保存项目说明/清空项目说明”等点击，导致 60 秒超时。失败不是文档内容或构建错误。PR #385 后续已合并其 UI fixture authenticated settings mocks，但该修复不在上述旧 SHA 的测试基线上。
-- 当前 PR #396 head 已继续更新到最新文档 SHA；后续只增加/合并文档，没有应用代码变更。该最新 head 尚无对应完整 test-project 结果。PR #396 相对 main 仍落后 2 commits，GitHub 当前 `mergeable=false`；不得合并或把旧 SHA 的结果冒充最新 head 验收。
+- 当前 PR #396 head 已继续更新到最新文档 SHA；后续只增加/合并文档，没有应用代码变更。该最新 head 尚无对应完整 test-project 结果。PR #396 相对 main 仍落后 2 commits，GitHub 当前 `mergeable=false`；当前 head 的完整验收完成前，不将旧 SHA 的结果冒充最新 head 验收；达到验收条件后按授权整合。
 - 下一步需先让 PR #396 与最新 main 完整同步，再对当前精确 head 运行一次完整 test-project；复核失败日志，只有 Node/Build/Pages/四设备/生命周期/Workbench merge/secret-canary 全部 required checks 成功才合并。
 
 
@@ -186,7 +186,7 @@ P1 第一刀采用只读 Planner → Executor → Reviewer 闭环：
 - Reviewer 使用不同 model ID，独立按验收标准核验 Executor 输出，可拒绝并说明缺口。
 - Orchestrator 记录每一步角色、模型/provider、输入摘要、输出、状态、耗时、失败原因与停止原因。
 
-实施约束：复用 `codeLLM()` 已有 provider/model 列表、密钥和 60 秒单模型超时，不复制模型目录；允许受控排除已使用 model ID。可用模型少于两个不同 model ID 时明确失败，不伪造多模型协作。总调用/重试有限，超时/限流/空回复后有界停止。首期不写 KV/DO、不调用工具、不修改仓库、不部署；只读复用 `agentContextBuild()`，按用户/项目权限裁剪上下文。
+实施约束：复用 `codeLLM()` 已有 provider/model 列表、密钥和 60 秒单模型超时，不复制模型目录；允许受控排除已使用 model ID。可用模型少于两个不同 model ID 时明确失败，不伪造多模型协作。总调用/重试有限，超时/限流/空回复后有界停止。首期限定为只读上下文分析，不产生工具副作用、KV/DO 写入或仓库变更；只读复用 `agentContextBuild()`，按用户/项目权限裁剪上下文。
 
 验收需包含 schema fail-closed、模型多样性、交接完整性、Reviewer 拒绝能力、超时/限流停止、上下文隔离，以及隔离 Preview 的双模型真实请求；同时证明工具副作用数=0、KV/DO 写入数=0、生产资源访问数=0。首期通过后才规划带审批的 Workbench 执行切片。
 
