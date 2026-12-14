@@ -47,7 +47,7 @@
 
 ## 4. Recovery ledger rules
 
-For each original case, the recovered ledger must eventually include: original case ID (do not renumber); original category and one primary P0–P7/module mapping; concrete input/preconditions; exact operation/test entry point; expected result and explicit failure criterion; evidence tier (L1 isolated, L2 preview browser, L3 real GitHub API, L4 isolated runtime, L5 cross-layer, L6 physical device); exact source SHA, Actions run ID/log or manual evidence, and result; cleanup/postcondition for disposable resources.
+For each original case, the recovered ledger must eventually include: original case ID (do not renumber); original category and one primary P0–P7/module mapping; concrete input/preconditions; exact operation/test entry point; expected result and explicit failure criterion; evidence tier (L1 unit/isolated logic, L2 affected-module integration, L3 GitHub lifecycle and Workbench merge/CAS E2E, L4 browser/device/isolated-preview matrix); exact source SHA, Actions run ID/log or manual evidence, and result; cleanup/postcondition for disposable resources.
 
 Use `NEEDS_RECOVERY` when any original detail cannot be established. Do not generate substitute IDs or write plausible test cases as if they were historical originals. New tests, if later authorized, must be separately labeled as new coverage and must not silently fill historical slots.
 
