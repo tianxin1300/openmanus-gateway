@@ -959,7 +959,7 @@ npm test
 
 ### 防止重复消耗 CI 的执行约束
 
-1. 第10项保持冻结；除非出现新的、可复现的生命周期状态错误或取消/重试竞态，否则不触碰其实现与专项测试。
+1. 第10项按当前 main 实现和验收证据维护；历史阶段的冻结范围不自动延续。若出现可复现的生命周期状态错误或取消/重试竞态，继续在原实现上修复并补充专项测试。
 2. 同一安全问题的源码、测试夹具、静态断言和文档必须先整体核对，再作为一个修复批次提交；禁止逐文件拆成多次提交触发重复 CI。
 3. 失败后先读失败 Job 日志，确认具体测试名、文件、行号和实际错误；不得盲目重跑或重复提交尚未修正的文件。
 4. 本节记录的是失败事实和待修复项，不是验收通过声明。只有修复后同一代码 SHA 的验证结果全部通过，才能更新对应第8/9项状态。
@@ -990,7 +990,7 @@ npm test
 
 ### 本次查缺补漏
 - 对照 PR #175（HEAD `a2996734`）与 main：#175 当前分支相对 main 已落后 107 commits，没有需要再次搬运的独有提交；PR 保持 Draft；其功能差异仍按当前 base/head 复核，发现 main 缺失且依赖完整的成果时提取整合。
-- 对照 PR #210（HEAD `af065a30`）：任务 ID、任务记录、工作流上下文、子任务 run 关联和任务查询 API 的核心实现已经在 main；不重复复制 Worker/frontend。PR #210 保持 Draft；其对应核心实现已在 main，不重复复制 Worker/frontend。
+- 对照 PR #210（HEAD `af065a30`）：任务 ID、任务记录、工作流上下文、子任务 run 关联和任务查询 API 的核心实现已经在 main；不重复复制 Worker/frontend。PR #210 当时保持 Draft；该流程状态不构成长期冻结，后续仍按最新 base/head 逐项核对，只提取 main 缺失的独有成果。
 - 找到一处仍缺少的真实验收：main 的 `deploy-worker-preview.yml` 只检查 Worker Preview 首页 HTTP 200，没有验证 `/api/code/tasks` 的认证与用户/仓库隔离；预览配置也没有显式设置该预览唯一授权的 `CODE_REPOS`。
 - 已在 main 的独立 Worker Preview 工作流中补齐：预览配置将 `CODE_REPOS` 限定为输入仓库；在本次独立 KV namespace 内写入两个短期随机测试 token 和一个 `task-` 任务记录；部署后要求任务 API 正常用户 HTTP 200、跨用户 HTTP 404、未授权仓库 HTTP 403、匿名 HTTP 401，全部通过才会标记 Preview deployment ready。
 - 测试 token 只写入临时预览 KV，使用 GitHub Actions mask；生产 KV 与生产 Worker 均不参与该预览测试。
@@ -1208,7 +1208,7 @@ npm test
 - Cloudflare 返回 `status=stopped`、`build_outcome=cancelled`。日志证明 `npm run build` 成功，随后开始执行 `npx wrangler preview`；没有看到编译失败，也没有生产部署。
 - 该 Build 的来源分支是临时 E2E 分支 `e2e/workbench-46572099484-1-base`，对应临时 trigger `e2e/workbench-46572099484-1-base`；trigger 在 E2E cleanup 时于 `2026-12-01T04:01:44.369Z` 被删除。因此这是临时 E2E trigger 被清理导致的取消，不是 PR #230 的 Worker 代码构建失败。
 - Cloudflare Worker Preview 设置显示 PR 分支 `workbench/task-checkpoint-rollback-20261201` 已注册且 `auto_build=true`；但本次读取的最近 50 条 Worker-tag build history 中未找到该精确分支的 build 记录。因此不能声称该 PR 分支的 Worker Preview 已成功。
-- PR #230 的仓库 Node/Build、四设备 Playwright、GitHub lifecycle E2E、Workbench merge/CAS E2E 和独立 Pages Preview HTTP 200 均已通过；Cloudflare Worker Preview 仍单独标记为未验证。PR 保持 Draft；Worker Preview 仍单独标记为未验证，后续依据真实预览证据决定整合与发布步骤。
+- PR #230 的仓库 Node/Build、四设备 Playwright、GitHub lifecycle E2E、Workbench merge/CAS E2E 和独立 Pages Preview HTTP 200 均已通过；Cloudflare Worker Preview 仍单独标记为未验证。该记录中的 PR Draft 是当时流程状态；Worker Preview 仍单独标记为未验证。后续按最新 head 和真实预览证据决定成果整合及发布步骤。
 
 ### 第 8 项补充：检查点持久化失败关闭（本轮修复）
 
