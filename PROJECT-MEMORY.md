@@ -118,7 +118,7 @@ This summary is a navigation/continuity aid. It does not override the linked nor
 2. 解决 #60 与当前 main 的分支历史/差异问题，保留其独立自动化令牌设计；不覆盖 main 上后续文件。
 3. 处理 #132 的公开证据隐私边界；保持 Search Pool，不引入 SearXNG。
 4. 按依赖顺序推进聊天工作模式、自动调试、手机编辑、偏好/补全和权限边界。
-5. 重复测试与文档去重后再合并；冻结项保持冻结。
+5. 先完成重复测试与文档去重，再把已验证的独有成果整合到指定工作主线；历史冻结状态不自动延续，也不排除成果回收。
 6. 最终集中整理所有 Draft PR：合并完成项、关闭确认重复/过时项、保留仍有价值的依赖项；每次操作都核对实际 GitHub 状态。
 
 ## 禁止重复劳动
@@ -144,7 +144,7 @@ This summary is a navigation/continuity aid. It does not override the linked nor
 - Cloudflare Runtime run `46505108217`：110/110 真实 L4 场景通过，0 failed、0 not attempted。真实 Worker HTTP、SQLite Durable Object、KV 与 GitHub 临时分支合并通过；main SHA 前后未变；本次临时 Worker/DO/KV/refs 清理成功。
 - 修正了 live E2E 测试输入与清理：使用实际存在的 `package.json`；discard 显式传 `confirm_delete` 和活动分支 `task_id`；没有放宽 Worker 的 task_id 或权限保护。
 - 从 PR #144 提取 workflow trigger contract test，防止 `test-project.yml` 重复声明 `workflow_dispatch`。
-- PR #175 继续保持 Draft/冻结、无提交变更；其 task lineage 核心已在 main，不再重复整支移植。#111/#114/#210 相关 task lineage 也不重复搬运。
+- 历史记录：PR #175 当时处于 Draft/冻结且无提交变更；其 task lineage 核心已在 main，不重复整支移植。该状态不构成当前冻结；#111/#114/#210 的相关成果仍按最新代码差异核验，缺失部分提取整合。
 - #148/#153/#157/#165/#167/#170 的分支 head 相对 main 无独有提交；#141/#144 的主要能力已在 main。#136 的旧 mobile preview spec 有多个当前 UI 不存在的 selector，不移植；其独立浏览器 workflow 与现有 test-project 预览链重复。#132 带 SearXNG UI 痕迹，不移植；main 使用既有 Search Pool。
 - 发现历史取消运行遗留分支 `e2e-workbench-runtime-46208325955`（run `46208325955` cancelled、无 PR 引用）。当前 connector 没有删除 ref 的写操作；需通过有权限的 GitHub ref 删除操作清理。
 - Pages Preview/Playwright 和实体 iPhone/iPad 仍未由本批 push run 验收；无生产部署。
