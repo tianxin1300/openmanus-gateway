@@ -567,6 +567,53 @@ jobs:
           if len(active_versions) > 5:
               print("PREVIEW_ACTIVE_VERSION_LIST_TRUNCATED=true")
 
+          # 4. Inspect existing branch Preview objects without creating or deploying previews.
+          def collect_preview_metadata(value, bindings, version_ids):
+              if isinstance(value, dict):
+                  found = value.get("bindings")
+                  if isinstance(found, list):
+                      bindings.extend(item for item in found if isinstance(item, dict) and item.get("type") == "kv_namespace")
+                  for key in ("version_id", "versionId"):
+                      version_id = value.get(key)
+                      if isinstance(version_id, str) and re.fullmatch(r"[A-Fa-f0-9-]{20,}", version_id):
+                          version_ids.add(version_id)
+                  for child in value.values():
+                      collect_preview_metadata(child, bindings, version_ids)
+              elif isinstance(value, list):
+                  for child in value:
+                      collect_preview_metadata(child, bindings, version_ids)
+
+          preview_names = (
+              "ops/cloudflare-preview-readonly-20261214",
+              "p0/task-correlation-event-envelope-20261214",
+              "ci/relay-serialize-duplicate-dispatch-20261204"
+          )
+          for preview_index, preview_name in enumerate(preview_names, 1):
+              preview_path = "/workers/workers/" + urllib.parse.quote(worker, safe="") + "/previews/" + urllib.parse.quote(preview_name, safe="")
+              status, payload = get("PREVIEW_OBJECT_" + str(preview_index), preview_path)
+              preview_object = report("PREVIEW_OBJECT_" + str(preview_index), status, payload)
+              print("PREVIEW_OBJECT_" + str(preview_index) + "_NAME=" + preview_name)
+              if not isinstance(preview_object, dict):
+                  print("PREVIEW_OBJECT_" + str(preview_index) + "_STATE=UNAVAILABLE")
+                  continue
+              print("PREVIEW_OBJECT_" + str(preview_index) + "_STATE=PRESENT")
+              print("PREVIEW_OBJECT_" + str(preview_index) + "_KEYS=" + json.dumps(sorted(preview_object.keys())))
+              print("PREVIEW_OBJECT_" + str(preview_index) + "_CREATED_ON=" + redact(preview_object.get("created_on", "unknown")))
+              preview_bindings = []
+              preview_version_ids = set()
+              collect_preview_metadata(preview_object, preview_bindings, preview_version_ids)
+              summarize_kv("PREVIEW_OBJECT_" + str(preview_index), preview_bindings)
+              print("PREVIEW_OBJECT_" + str(preview_index) + "_VERSION_IDS_FOUND=" + str(len(preview_version_ids)))
+              for version_index, version_id in enumerate(sorted(preview_version_ids)[:3], 1):
+                  version_path = "/workers/workers/" + urllib.parse.quote(worker, safe="") + "/versions/" + urllib.parse.quote(version_id, safe="")
+                  status, payload = get("PREVIEW_OBJECT_" + str(preview_index) + "_VERSION_" + str(version_index), version_path)
+                  version = report("PREVIEW_OBJECT_" + str(preview_index) + "_VERSION_" + str(version_index), status, payload)
+                  if isinstance(version, dict):
+                      resources = version.get("resources") or {}
+                      summarize_kv("PREVIEW_OBJECT_" + str(preview_index) + "_VERSION_" + str(version_index), resources.get("bindings") or version.get("bindings") or [])
+              if len(preview_version_ids) > 3:
+                  print("PREVIEW_OBJECT_" + str(preview_index) + "_VERSION_LIST_TRUNCATED=true")
+
           # 4. Read legacy script settings for Workers Observability configuration only.
           # The log-query API is not called here because it requires POST, outside this authorization.
           status, payload = get("PREVIEW_OBSERVABILITY_SETTINGS", worker_path + "/script-settings")
