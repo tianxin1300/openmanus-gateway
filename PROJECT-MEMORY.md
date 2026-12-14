@@ -1,5 +1,7 @@
 # Current architecture memory — authoritative summary (2026-12-07)
 
+- Cross-conversation entrypoint: every GPT/ChatGPT session or project agent starting repository work must read [`GPT-START-HERE.md`](./GPT-START-HERE.md) first, then this memory and the linked authority documents. This is a navigation rule, not a blanket freeze on branch integration, main merge, or production release.
+
 - Product decisions: [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md).
 - Eight capability-module boundaries: [CORE-CAPABILITY-ARCHITECTURE.md](./CORE-CAPABILITY-ARCHITECTURE.md).
 - Only current roadmap: [AI-TEAM-ROADMAP.md](./AI-TEAM-ROADMAP.md), P0–P7. Legacy P0.5/P0–P5 route paragraphs below are historical and superseded.
