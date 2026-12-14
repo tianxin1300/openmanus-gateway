@@ -369,6 +369,15 @@ test('ACCEPTANCE PLAYWRIGHT-DEPS-01: browser runtime libraries are fail-closed v
   }
 });
 
+test('ACCEPTANCE L3-WORKBENCH-CAS-01: live GitHub merge E2E waits for the expected compare diff', () => {
+  const workflow = fs.readFileSync(path.join(root, '.github/workflows/test-project.yml'), 'utf8');
+  assert.match(workflow, /const waitForComparePath = async \(base, head, expectedPath\) =>/);
+  assert.match(workflow, /for \(let attempt = 1; attempt <= 12; attempt\+\+\)/);
+  assert.match(workflow, /change\.filename === expectedPath/);
+  assert.match(workflow, /await waitForComparePath\(casBaseBranch, casHeadBranch, casFilePath\)/);
+  assert.match(workflow, /did not expose expected disposable file/);
+});
+
 test('ACCEPTANCE WORKBENCH-PAGES-PREVIEW-03: Pages workflow verifies the immutable deployment URL and retains a bounded branch alias for diagnostics', () => {
   const workflow = fs.readFileSync(path.join(root, '.github/workflows/deploy-branch-preview.yml'), 'utf8');
   assert.match(workflow, /github\.event\.inputs\.request_id/);
