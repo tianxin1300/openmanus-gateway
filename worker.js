@@ -2549,7 +2549,6 @@ async function codeWorkflowContext(env, user, body = {}, operation = "workbench.
   return { ok: true, repo, ref, task_id: resolvedTaskId, policy_scope: policyDecision.scope };
 }
 const codeTaskKey = (user, repo, taskId) => "code:task:" + String(user || "").slice(0, 120) + ":" + String(repo || "").trim().toLowerCase().slice(0, 160) + ":" + String(taskId || "").slice(0, 120);
-const codeNewAgentRunId = () => "agent-run-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + rand(16));
 async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   const taskId = codeTaskId(taskIdValue), scope = String(repo || "").trim();
   if (!env.KV || !taskId || !scope || !codeRepoOk(env, scope)) return null;
@@ -2660,7 +2659,7 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
       type: eventType,
       at: timestamp,
       schema_version: 1,
-      event_id: "evt-" + Date.now().toString(36) + "-" + rand(8),
+      event_id: "evt-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10)),
       timestamp,
       actor: { type: actorType, id: actorId },
       action,
@@ -4110,7 +4109,7 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   if (!req) return { ok: false, reply: "想改什么？请说明功能，或给出文件名 / 路径（例如 studio.js、tests/example.test.js）。（你现在在代码模式里，直接说就行。）" };
   if (!env.KV || !env.CODE_CLAIMS) return { ok: false, reply: "❌ 代码推送需要 CODE_CLAIMS Durable Object 绑定，未启用 KV 模拟锁" };
   const taskId = codeTaskId(taskIdValue) || codeNewTaskId(), parentTaskId = codeTaskId(parentTaskIdValue);
-  const agentRunId = codeNewAgentRunId();
+  const agentRunId = "agent-run-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + taskId.slice(-24));
   const taskStarted = await codeTaskRecord(env, user, scopeRepo, taskId, { parent_task_id: parentTaskId || "", agent_run_id: agentRunId, project: tag, status: "running", stage: "ai_generating", event: { type: "created", action: "task.received", agent_run_id: agentRunId, project: tag, parent_task_id: parentTaskId || "" } });
   if (!taskStarted) return { ok: false, task_id: taskId, reply: "❌ 统一任务身份/审计事件未能持久化，已停止启动代码 Agent。" };
   const previous = await codePendingLoad(env, user, scopeRepo);
