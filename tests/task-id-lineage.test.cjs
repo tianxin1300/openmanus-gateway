@@ -59,7 +59,7 @@ test('TASK-LINEAGE-06: parallel parent and child runs retain the same task_id', 
   assert.match(worker, /const partial = \{ request_id: requestId, task_id: taskId, correlation_id: correlationId, agent_run_id: agentRunId, repo, ref, kind: "both"/);
   assert.match(worker, /const job = \{ request_id: requestId, task_id: taskId, correlation_id: correlationId, agent_run_id: agentRunId, repo, ref, kind: "both"/);
   assert.match(worker, /runs\.push\(\{ kind, task_id: taskId, workflow/);
-  assert.match(worker, /task_id: String\(run\.task_id \|\| record\.task_id \|\| ""\), kind:/);
+  assert.match(worker, /task_id: String\(run\.task_id \|\| record\.task_id \|\| ""\), correlation_id: String\(run\.correlation_id \|\| record\.correlation_id \|\| ""\), agent_run_id: String\(run\.agent_run_id \|\| record\.agent_run_id \|\| ""\), kind:/);
 });
 
 test('TASK-LINEAGE-07: preview and discard audit are bound to the Workbench task', () => {
