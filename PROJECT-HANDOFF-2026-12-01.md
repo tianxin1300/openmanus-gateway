@@ -218,14 +218,14 @@
 - #255 PR head 的 Cloudflare Workers Builds 外部检查曾失败，Build ID `9477eb07-8b83-4b7b-8a88-f590560cd033`。只读诊断确认：`npm run build` success；`npx wrangler preview` 因缺少 `previews.kv_namespaces` 失败。Cloudflare Preview 需要独立 KV namespace；不能复制生产 KV ID。PR #255 仍已通过完整 GitHub test-project + Pages Preview 并合并，合并后的 main test-project success；合并 SHA 的 Workers Builds 最终状态须继续跟踪并记录。
 - Cloudflare runtime E2E 的 namespace 404 与 Wrangler preview 缺失 previews block 是两个不同问题，不得混为一谈。
 
-## 7. 下一步执行任务
+## 7. 历史执行计划（2026-12-01；不构成当前自动授权，执行前须按最新 main/PR/分支复核）
 
 1. 核对 PR #255 merge SHA `d71e282cdeff5e9f29dd0cdb87ddba74390099af` 的 Cloudflare Workers Builds 最终状态；若失败，读取该 Build 日志，确认是否仍是 Preview 配置问题。
-2. 从最新 main SHA `4ea346762bb7dae231ca6c3dea5ab8bec2f5fcb8` 建立一条干净的文档分支，提交本文件与 ACCEPTANCE 同步，跑一次 test-project + Pages Preview；通过后立即合并，关闭旧 dirty 文档 PR #245（closed/unmerged，不误标 merged）。
+2. 当时计划从 main SHA `4ea346762bb7dae231ca6c3dea5ab8bec2f5fcb8` 建立干净文档分支并验证。本计划仅是 2026-12-01 的历史快照，不授权当前创建分支或合并；如相关工作仍有缺口，先复核最新 main/PR/分支并复用已有成果。验证通过后及时整合到指定工作主线；合并 main 按当轮授权执行，生产部署另行授权。
 3. 第9项：对 #167/#170 与 main 做逐入口差异审查，定位实际权限漏洞；只提取缺失实现并用既有测试覆盖。不要盲合并整支。
-4. 然后依次推进第10、11、12、13、14项；每项完成验收即合并，更新本文和 ACCEPTANCE，再进入下一项。
+4. 然后依次推进第10、11、12、13、14项；每项完成验收后及时整合独有成果并更新本文和 ACCEPTANCE。是否合并 main 按当轮用户指令与仓库门禁执行，生产部署另行授权。
 
-## 8. 不可重复执行事项
+## 8. 历史去重记录（2026-12-01；当前执行前须按最新 main/PR/分支复核）
 
 - 不重复实现第8项 immutable task checkpoint、first-write-wins 文件原始 blob 基线、rollback terminal state、后续用户编辑保护、KV 读取异常 fail-closed；除非出现新的可复现回归/漏洞。
 - 不重复合并 #233/#240；不重复执行与同一 Worker blob 相同的 110 项真实 Worker E2E，除非 Worker blob 变化。
