@@ -32,13 +32,13 @@ Updated: 2026-12-14
 
 - New tests: `tests/task-correlation-envelope.test.cjs`, cases P0-UEAP-001..005 (event integrity, nested lineage, immutable parent binding, user/repository isolation, correlation override rejection).
 - Exact-head run `49272948089` on `397b2583c9dbb37a94f4f5be913aff375333bbb3`: L1 PASS (1,069 tests), L2 PASS, L3 PASS (GitHub lifecycle and Workbench merge/CAS E2E); L4 SKIPPED.
-- Follow-up exact-head run `49273770242` on `4cdbece4bb90c1d8078a7a27f978b521bd8e1897`: L2 PASS, but L1 FAIL (2 new parent-lineage tests exposed the initial-parent-ID regression). Fixed in the subsequent commit; this failed run is retained as regression evidence and does not validate the current head.
-- Build: not run as a separate Build workflow. Cloudflare Pages PR preview check is independently observed and must be reported separately.
-- L4 browser/device/isolated preview matrix: skipped, not claimed. Real production runtime: not claimed.
+- Regression run `49273770242` on `4cdbece4bb90c1d8078a7a27f978b521bd8e1897`: L1 FAIL (two new parent-lineage tests exposed the initial-parent-ID regression), L2 PASS. Fixed by preferring the already-persisted parent ID and accepting the supplied parent ID only on initial record creation.
+- Exact-head run `49273954015` on `009dd2ce08191329949993e29a163f81b09c2e3b`: L1 PASS, L2 PASS, L3 PASS; L4 SKIPPED. L1 passed all 1,069 tests, including the five new P0-UEAP tests.
+- Cloudflare Pages PR preview deployed successfully. Cloudflare Workers Build preview was SKIPPED / not deployed. Neither check represents a production deployment.
+- No separate Build workflow was run; no Build-policy change. L4 browser/device/isolated preview matrix and real production runtime are not claimed.
 - This is a focused task-record/event-envelope increment, not a claim that cross-entry UEAP, Audit Core, durable state machine or Evidence Ledger is complete.
 
 ## Next steps
 
-- Run the new focused tests and existing task-lineage / Workbench policy suites on the latest exact branch SHA after the parent-ID fix.
-- Inspect exact diff, Cloudflare Pages preview check and latest Actions results.
-- Only then merge according to required checks. Do not modify PR #1436 or its files.
+- Before merge, recheck current main SHA, latest PR Head/diff, PR #1436 isolation and all current check runs.
+- Merge only after all applicable merge gates pass. Do not modify PR #1436 or its files.
