@@ -2358,3 +2358,10 @@ This is local evidence for the integrated code tree. It does not close the separ
 ### Acceptance boundary
 
 The Connector → Relay → cleanup workflow path is proven for preview. Actual deletion has not yet been executed or accepted by this run. Every deletion requires a new review of the preview candidates and explicit user confirmation; the workflow additionally requires `confirm=DELETE`. No scheduled/unattended deletion is enabled. Never use direct delete-ref to bypass these controls.
+
+
+---
+
+## Mandatory branch and deliverable reconciliation gate (2026-12-14)
+
+Before creating any branch, repair, refactor, replacement PR, or duplicate test work, reconcile the current main implementation with **all** remote branches, all open and closed PRs, commit ancestry, actual file/call-path/test differences, and exact-SHA Actions evidence. A documented gap is not proof of missing code: `IMPLEMENTED_NOT_INTEGRATED` requires preserving the existing implementation and adding only the missing integration/verification; `VERIFIED_REUSABLE` must be reused; `GAP_NOT_VERIFIED` must be investigated before development. Recover unique branch/PR value before retiring duplicates. Do not repeat passing tests without a concrete code/test/environment/acceptance change. Maintain one canonical implementation/evidence record and disclose incomplete pagination or permissions. Follow [BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md](./BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md) as the mandatory repository-wide gate; this section does not replace this document's subject-specific authority.
