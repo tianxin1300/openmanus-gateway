@@ -686,3 +686,25 @@ A newly discovered implementation fact may update the crosswalk without changing
 6. **Studio / runtime health / deployment:** #1346, #363 and #361 are separate readiness/health/authorization surfaces. Do not treat production deploy authorization as deployment approval.
 
 **Review boundary:** This inventory identifies the 20 pre-existing open PRs and their compare/file scopes. It does not claim that every branch's implementation, test assertions, security properties or runtime behavior has been semantically reviewed. Those code-level reviews remain explicit follow-up work. PR #1436 is the separate current reconciliation workstream created after this 20-PR inventory snapshot.
+
+
+### 14.2 Code-level overlap verification — Manifest vs UEAP task lineage (2026-12-14)
+
+This is a focused source comparison of current main and the actual Worker/test blobs from #355, #399 and #403. It does not claim that every route or every PR in the inventory has been semantically reviewed.
+
+**#355 — immutable Workbench Manifest implementation is superseded by current main; do not port its Worker implementation.**
+
+- Current main source: `worker.js` blob `e39e1fdaa679288e4c38cad0067898dbb80ecbf6`; `frontend/index.html` blob `393cccd45c458eb81eb67e4d01d9a07738b60963`; `tests/task-manifest.test.cjs` blob `d6b130ce795d916b20a0026f9b1a99ff0bb34c1d`.
+- Main's `codeWorkbenchBranchCreateUnlocked()` builds the immutable Manifest server-side from `task_objective` + `allowed_paths`, evaluates the unified Workbench policy, and persists the task/checkpoint before use. Main's merge/reject paths use strict task reads, owner/repo/task/Manifest/checkpoint checks and policy evaluation.
+- Main frontend already sends `task_objective` and `allowed_paths`. The #355 branch instead requires a client-supplied `task_manifest`, and its merge/reject paths lack the current main's strict-read/policy enforcement. Therefore #355's implementation is older/weaker and must not overwrite main.
+- Residual test-only check: current `tests/task-manifest.test.cjs` covers schema, immutability, AI locking, out-of-scope save and unified policy; current `tests/workbench-ui.spec.cjs` does not explicitly assert the manual UI request carries `task_objective` + `allowed_paths`. If needed, recover only that UI contract assertion, not the old implementation. #355 exact head `23b1091f845268508458262be22d54082984bb8c` has no exact-head Actions run returned in this scan.
+
+**#403 — UEAP task-level lineage/audit is a distinct, still-missing slice.**
+
+- Current main `worker.js` contains no `correlation_id` or `agent_run_id` fields. Current main `tests/task-id-lineage.test.cjs` only checks parent task ID lineage; it does not assert correlation identity or Agent-run propagation.
+- #403 Worker blob `2e40b790378246e92d2612af32b42de2d19f891a` adds task-record correlation validation, parent-task correlation inheritance, Agent-run identity, run-update events, and Workbench task/model-call intent/result events. Its `tests/ueap-workbench-protocol.test.cjs` defines UEAP-WB-01…07 for stable identity, event IDs, child inheritance, malformed identity rejection, model-call audit and workflow run updates.
+- #403 exact head `9a148b3dcebefac36cb08da79b35d0b1f63f044b` had historical Run `47351840402` SUCCESS, but its browser/GitHub API E2E job was SKIPPED. This is historical branch evidence, not current-main acceptance.
+- #399 also contains `correlation_id` / `agent_run_id` in its ProviderAccount model-call policy and provider audit path (54 Worker occurrences), but its `codeTaskRecord()` does not implement #403's task-level correlation inheritance and event contract. Provider-call correlation is not a substitute for task/child lineage.
+- #399 and #403 are diverged from one another (compare: 1005 ahead / 48 behind); neither is a clean stack. Do not merge either whole branch.
+
+**P0 integration gap confirmed:** main still lacks one execution identity envelope that creates `task_id`, `parent_task_id`, `correlation_id` and `agent_run_id` once, persists task/run lifecycle events, propagates the same correlation into provider model calls and workflow children, and retains audit evidence. The safe recovery target is a narrow adapter/contract into the existing Workbench task lifecycle; do not rewrite AgentOS core or its state machine. Positive, negative, child-inheritance, provider-call and failure-persistence tests must be added on the current main base before this gap can be closed.
