@@ -60,8 +60,8 @@ test('relay skips only overlapping test-project dispatches for the same source c
 
 test('dispatch relay serializes requests for the same relay thread or manual target', () => {
   const relay = fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
-  assert.match(relay, /^concurrency:\\s*$/m);
-  assert.match(relay, /group: controlled-workflow-dispatch-relay-\\$\\{\\{/);
+  assert.match(relay, /^concurrency:\s*$/m);
+  assert.match(relay, /group: controlled-workflow-dispatch-relay-\$\{\{/);
   assert.match(relay, /cancel-in-progress: false/);
-  assert.match(relay, /github\\.event\\.issue\\.number \\|\\| format\\(/);
+  assert.match(relay, /github\.event\.issue\.number \|\| format\(/);
 });
