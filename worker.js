@@ -2558,7 +2558,7 @@ async function codeTaskRecord(env, user, repo, taskIdValue, patch = {}) {
   if (old == null) old = {};
   if (typeof old !== "object" || Array.isArray(old)) return null;
   const { event, run_record, checkpoint, checkpoint_files, task_manifest, verification_result, delivery_evidence, correlation_id: ignoredCorrelationId, parent_task_id: ignoredParentTaskId, ...fields } = patch || {}, runs = Array.isArray(old.runs) ? [...old.runs] : [], events = Array.isArray(old.events) ? [...old.events] : [];
-  const parentTaskId = codeTaskId(fields.parent_task_id) || codeTaskId(old.parent_task_id);
+  const parentTaskId = codeTaskId(old.parent_task_id) || codeTaskId(ignoredParentTaskId);
   let parentCorrelationId = "";
   if (parentTaskId) {
     try {
