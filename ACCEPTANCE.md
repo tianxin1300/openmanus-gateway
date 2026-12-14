@@ -2358,3 +2358,13 @@ This is local evidence for the integrated code tree. It does not close the separ
 ### Acceptance boundary
 
 The Connector → Relay → cleanup workflow path is proven for preview. Actual deletion has not yet been executed or accepted by this run. Every deletion requires a new review of the preview candidates and explicit user confirmation; the workflow additionally requires `confirm=DELETE`. No scheduled/unattended deletion is enabled. Never use direct delete-ref to bypass these controls.
+
+
+## 2026-12-14 — Historical 300-case acceptance taxonomy restored (documentation only)
+
+- Restored `AGENT-ACCEPTANCE-TEST-PLAN.md` from the evidence-led reconstruction on PR #407. The historical charter defines 15 categories × 20 cases = 300; this restores the category taxonomy and current evidence anchors only.
+- The original 300 individual case definitions (original IDs, inputs, operations, expected results and failure criteria) are **not yet recovered**. The plan explicitly keeps unknown cases `NEEDS_RECOVERY`; no new IDs or PASS claims are fabricated.
+- Keep this historical 300-case denominator separate from the Workbench 14-item acceptance track and current Node/Actions test counts.
+- PR #136's separate 541-case proposal is closed unmerged; its plan file is absent from current main and is not an accepted denominator.
+- The dependency-isolation policy and GPT conversation workstream protocol are restored as separate canonical documents. See `ENGINEERING-DEPENDENCY-ISOLATION.md` and `GPT-CONVERSATION-WORKSTREAM-PROTOCOL.md`.
+- This is documentation recovery, not implementation acceptance or production deployment.
