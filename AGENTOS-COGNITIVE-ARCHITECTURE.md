@@ -488,3 +488,10 @@ P7 Agent Builder/Registry/Marketplace surfaces remain part of the final roadmap,
 ## 2026-12-06 — Local Total Agent and provider-secret boundary
 
 The AgentOS target is now explicitly a **local-first Total Agent**. Its default cognition, planning, memory, project context, tool orchestration, and task execution run in the user's local runtime. A cloud service may provide bounded optional coordination, identity, entitlement synchronization, and updates, but must not become the mandatory execution brain or default repository for user prompts, project files, memories, or provider credentials. Provider OAuth credentials and API keys are managed through a local secure vault by default. Official account authorization and user-supplied API keys are parallel Model Gateway adapters. See [GLOBAL-PRODUCT-ARCHITECTURE.md](./GLOBAL-PRODUCT-ARCHITECTURE.md). This is a target constraint; current runtime coverage must be measured and accepted separately.
+
+
+---
+
+## Mandatory branch and deliverable reconciliation gate (2026-12-14)
+
+Before creating any branch, repair, refactor, replacement PR, or duplicate test work, reconcile the current main implementation with **all** remote branches, all open and closed PRs, commit ancestry, actual file/call-path/test differences, and exact-SHA Actions evidence. A documented gap is not proof of missing code: `IMPLEMENTED_NOT_INTEGRATED` requires preserving the existing implementation and adding only the missing integration/verification; `VERIFIED_REUSABLE` must be reused; `GAP_NOT_VERIFIED` must be investigated before development. Recover unique branch/PR value before retiring duplicates. Do not repeat passing tests without a concrete code/test/environment/acceptance change. Maintain one canonical implementation/evidence record and disclose incomplete pagination or permissions. Follow [BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md](./BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md) as the mandatory repository-wide gate; this section does not replace this document's subject-specific authority.
