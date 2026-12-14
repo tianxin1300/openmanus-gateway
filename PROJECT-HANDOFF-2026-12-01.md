@@ -106,13 +106,13 @@
 ## 1. 不可变执行规则与固定验收门槛## 1. 不可变执行规则与固定验收门槛
 
 - 所有 PR、Draft、closed PR 和分支都可作为候选素材；状态不代表代码价值。先逐文件比较与 main 的差异，再提取唯一实现；不盲目合并整支。
-- 每个真实缺口只保留一个权威实现和一套可执行回归。验收通过后立即合并 main，不堆积已通过 PR。
+- 每个真实缺口只保留一个权威实现和一套可执行回归。验收通过后及时整合独有成果；合并 main 按当轮用户指令与仓库门禁执行，生产部署另行授权。
 - 不得把“提交已发生”说成“功能已实现”；不编造 run、测试结果、HTTP 200 或生产健康。
 - 红叉必须读取 job 日志，记录失败测试名、文件、预期/实际、根因与修复后的 run。测试夹具无效时先追生产函数与真实依赖，不连续猜测性提交。
 - 不引入新框架、不改无关 UI、不重复安装依赖、不重复造已有功能；优先复用现有代码和测试文件。
 - 允许修改 worker.js 和任何 workflow，但仅限本轮真实缺口所需的最小差异。
 - 合并门槛：Node 测试、Build、四设备 Playwright（Chromium iPhone 14、WebKit iPhone 14、WebKit iPhone 13 Pro、WebKit iPad 9）、GitHub branch/PR lifecycle E2E、Workbench merge/CAS E2E、独立 Pages Preview HTTP 200。Worker Build/Preview 外部检查必须记录真实结论；预览不得复用生产 KV。真实设备人工验收另行标记，不从 Playwright 推断。
-- PR 完整验收通过后立即合并；合并后记录 merge SHA、main 后验收 run、Pages/Workers checks。若某外部非阻断检查因预览环境配置失败，必须查清根因并明确区分，不冒充通过。
+- PR 完整验收通过后及时整合独有成果；如获授权合并 main，再记录 merge SHA、main 后验收 run、Pages/Workers checks。若某外部非阻断检查因预览环境配置失败，必须查清根因并明确区分，不冒充通过。
 - 生产 Cloudflare 资源只在明确授权后变更。诊断工作流仅允许 GET 查询；本轮未修改 Cloudflare 生产资源。
 
 ## 2. 当前仓库基线与已完成合并
@@ -705,12 +705,12 @@
 所有功能项固定按以下顺序执行，禁止重复造轮子、重复验收或长期停留在已通过事项：
 1. 检查历史验收记录：先查 `ACCEPTANCE.md`、交接文档、历史 PR/Actions 结果，提取已有实现、测试证据、失败原因和未完成边界。
 2. 检查 main 实现：确认主支已有代码、入口、测试和文档，避免重复实现。
-3. 检查所有相关 PR/分支：比较文件差异与提交关系，识别可复用实现、重复实现、冲突和冻结项；不重复合并同一改动。
+3. 检查所有相关 PR/分支：比较文件差异与提交关系，识别可复用实现、重复实现、冲突和仍有效的任务级限制；不重复整合同一改动。
 4. 只补真实缺口：仅对证据证明缺失或不符合验收条件的部分做最小修改，不为了“推进”而增加重复功能。
-5. 测试通过即合并：在目标 PR 最新 head 上完成适用的测试、构建、预览和端到端验收；失败则读日志、修复后复验。验收通过后立即合并进 main，不继续围绕已完成项打转，不把已通过事项留作 Draft/待合并堆积。
-6. 更新交接文档：合并后核对 main 的合并提交和状态，将完成清单、证据链接、未完成项及下一项同步到权威文档。
+5. 验证通过后及时整合：在目标 PR 最新 head 上完成适用的测试、构建、预览和端到端验收；失败则读日志、修复后复验。验证通过的独有成果应及时整合到指定工作主线，不因历史 Draft/冻结标签而搁置；合并 main 按当轮用户指令与仓库门禁执行，生产部署另行授权。
+6. 更新交接文档：工作分支整合后记录目标工作主线和整合 SHA；如合并 main，再核对 main 合并提交和状态；如生产发布，再记录独立发布证据。将完成清单、证据链接、未完成项及下一项同步到权威文档。
 
-**记录原则：** `ACCEPTANCE.md` 是逐项完成状态与验收证据的唯一权威清单；其他 Markdown 保留本规则，并链接/引用权威清单，不另造互相冲突的进度表。历史记录不删除，但必须用最新带 SHA 的验收记录明确覆盖旧的“待验收/未合并”状态。冻结 PR 不因本规则自动解冻；合并前仍须核对范围、最新 head 和测试结果。
+**记录原则：** `ACCEPTANCE.md` 是逐项完成状态与验收证据的唯一权威清单；其他 Markdown 保留本规则，并链接/引用权威清单，不另造互相冲突的进度表。历史记录不删除，但必须用最新带 SHA 的验收记录明确覆盖旧的“待验收/未整合”状态。Draft/冻结状态不排除 PR 内容参与查重和成果回收，也不自动改变 PR 状态；应按最新 base/head 逐项核对，已覆盖内容去重，独有且验证通过的成果及时整合。合并 main 和生产部署分别遵循当轮用户指令及各自授权门禁。
 
 
 ## 2026-12-03 — 第 2 项结构化输出契约已合并 main
@@ -750,7 +750,7 @@
 - 合并后 main push run [46979098198](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46979098198) success：Node tests、Build checks、浏览器真实启动 smoke 通过；push 事件跳过 PR-only 四设备和 GitHub API E2E，这些以完整 PR run 为证据。
 - 合并后 main Workers Builds check success：Build ID `b8eb45ca-8e5f-4533-94f4-503b0f70c8ec`，Version ID `0353c54d-faaf-426b-a78c-3db1d085470b`。Cloudflare Pages 对 merge commit 的构建检查当时仍 in_progress；未取得独立 HTTP 200 探测，不把 Build success 写成线上健康。
 - PR head Workers Builds check failure（Build UUID `aaedd5cc-6af3-465a-8ca1-a49772e98fde`）；早期诊断曾发现 Free 账户 100 DO namespaces 错误码 `10067`，但本次失败 build 的完整日志未重新取得。主支 Worker Build success 与 PR Preview 失败分开记录，不因 preview 配额问题修改业务逻辑或重复创建 DO/KV。
-- 下一阶段不是重做共享 ContextBuilder：先补 Feishu open_id→稳定账号 user_id 显式映射和跨入口纠正验收；随后处理 Dify external-agent trust/capability/user mapping；最后补 Issue/Cron Agent 的结构化 task_id/checkpoint/budget/trace 生命周期。每项先查历史验收、main、相关 PR，再补真实缺口；通过后立即合并并更新文档。
+- 下一阶段不是重做共享 ContextBuilder：先补 Feishu open_id→稳定账号 user_id 显式映射和跨入口纠正验收；随后处理 Dify external-agent trust/capability/user mapping；最后补 Issue/Cron Agent 的结构化 task_id/checkpoint/budget/trace 生命周期。每项先查历史验收、main、相关 PR，再补真实缺口；验证通过后及时整合独有成果并更新文档；合并 main 按当轮授权执行，生产部署另行授权。
 - PR #346 已销项；不重跑其 PR-only E2E，除非出现新的可复现缺口或相关代码变化。
 
 
