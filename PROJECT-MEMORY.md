@@ -649,3 +649,13 @@ Detailed lifecycle and acceptance criteria are maintained only in ARCHITECTURE-V
 - PR #399's correlation fields are ProviderAccount model-call context/audit, not the same task-level correlation inheritance and lifecycle event contract. #399 and #403 are diverged; do not merge either branch wholesale.
 - PR #355's old Manifest implementation is superseded by main's server-generated immutable Manifest, strict task reads and unified policy. Do not re-port its Worker code; only consider a missing UI request-contract test.
 - Architecture disposition and source fingerprints are recorded in `ARCHITECTURE-VERIFIED-GAP-REGISTER.md` §14.2. Next implementation must adapt to current main and preserve the existing AgentOS/Workbench state machine rather than replace it.
+
+
+## 2026-12-14 — Current-main branch reuse and P0 gap corrections
+
+- Re-audit of #399 shows its Workbench strict-read and typed-tool-schema helpers are already on main: 17 `strictRead: true` callsites; `fsToolArgsValidate` / `fsToolPolicyCheck` and the relevant test file match #399 byte-for-byte. Do not re-port or count these as missing. Workbench item 3 remains open for full route-level negative/bypass and lifecycle coverage.
+- #355's old Worker/frontend Manifest path is superseded by main's server-generated immutable Manifest, strict reads and unified policy. Its only identified unique value is three manual-path regression tests; adapt tests only if still needed.
+- #403 task-level `correlation_id` / `agent_run_id` and lifecycle event contract is not in main. #399's similarly named fields are ProviderAccount model-call context, not task/child lineage. A unified task identity envelope remains a P0 gap.
+- ProviderAccount/AuthGrant remain absent from main. #679/#721 and #951/#952/#953/#978 are competing/staged provider-local-runtime designs; no branch is accepted by ancestry or partial green runs. #978's installation-prep workflow is not authorized while the current installation freeze remains active.
+- PR #424 was narrowed to the missing Relay concurrency guard only; exact head `4e36c2f0f46c1515f01503950ed5c96c1d62c29f`, Run `49271613017`: L1/L2 and L3 PASS, L4 SKIPPED; still open Draft.
+- See `ARCHITECTURE-VERIFIED-GAP-REGISTER.md` §14.3 for code-level evidence and branch dispositions.
