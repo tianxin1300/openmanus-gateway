@@ -8,6 +8,7 @@ const vm = require('node:vm');
 const worker = fs.readFileSync(path.join(__dirname, '../worker.js'), 'utf8');
 
 function loadCodeTaskRecord() {
+  let eventCounter = 0;
   const start = worker.indexOf('async function codeTaskRecord(');
   const end = worker.indexOf('async function codeTaskCheckpointSnapshot(', start);
   assert.ok(start >= 0 && end > start, 'codeTaskRecord source exists');
@@ -21,7 +22,7 @@ function loadCodeTaskRecord() {
     codeDeliveryEvidenceNormalize: value => value && typeof value === 'object' ? value : null,
     codePathOk: value => typeof value === 'string' && !!value && !value.startsWith('/') && !value.split('/').some(part => !part || part === '.' || part === '..'),
     codePathProtected: () => false,
-    rand: () => 'abcdef123456'
+    rand: () => 'event-' + (++eventCounter)
   };
   vm.runInNewContext(worker.slice(start, end) + '\nglobalThis.__record = codeTaskRecord;', sandbox);
   return sandbox.__record;
