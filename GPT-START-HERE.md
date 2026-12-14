@@ -48,3 +48,10 @@
 ## 5. 文档维护规则
 
 本文件是所有 GPT 对话的仓库入口。改变长期执行规则、权限边界、连接器调度方式或权威文件优先级时，必须同步更新本文件及对应专题文档，并记录变更 SHA / PR。不得只在聊天里约定而不落仓库。
+
+
+### Merged-branch cleanup
+
+- The manual-only cleanup workflow is `.github/workflows/cleanup-merged-branches.yml` (PR #1425); its narrowly scoped Connector/Relay dispatch exception is in `.github/workflows/controlled-workflow-dispatch-relay.yml` (PR #1431). See [GITHUB-CONNECTOR-OPERATING-CONTRACT.md](./GITHUB-CONNECTOR-OPERATING-CONTRACT.md), section 8, for the exact guardrails and verified run evidence.
+- Always run preview first and review the exact candidate list. Actual deletion requires a separate explicit confirmation and `confirm=DELETE`; never bypass the workflow with direct ref deletion. No unattended schedule is enabled.
+- First preview evidence: Relay Run `49265034526` (HTTP 204); cleanup preview Run `49265052418`; 276 branches scanned, 0 eligible, 0 deleted. This was a preview, not a deletion.
