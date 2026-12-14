@@ -20,7 +20,9 @@
 | mcp__GitHub__search | 搜索仓库文件与代码片段 | query、可选仓库范围 |
 | mcp__GitHub__compare_commits | 比较两个 ref/commit，检查 ahead/behind 和文件差异 | repo_full_name、base、head |
 | mcp__GitHub__add_comment_to_issue | 在 PR/Issue 对话中创建顶层评论；本项目用于向 PR #77 发出 Relay 调度命令 | repo_full_name、pr_number、comment；返回 comment ID |
+| mcp__GitHub__fetch_issue_comments | 读取 PR/Issue 的评论，核对 Relay 调度评论是否真实写入 | repo_full_name、issue_number；跨页返回评论 |
 | mcp__GitHub__fetch_commit_workflow_runs | 按提交 SHA 与触发 event 查询关联的 Actions runs | repo_full_name、commit_sha、可选 event |
+| mcp__GitHub__fetch_workflow_run_jobs | 读取指定 Actions Run 的 Jobs，取得 job ID 与结论 | repo_full_name、run_id |
 | mcp__GitHub__fetch_workflow_job_logs | 读取指定 Actions Job 的日志 | repo_full_name、job_id |
 
 文件更新、分支创建、提交和 PR 创建等写操作只能在用户授权范围内执行；更新既有文件前先读取当前 blob SHA，避免覆盖并行修改。读取权限、评论权限和代码写入权限必须分别验证，不能互相推断。
@@ -32,8 +34,8 @@
 3. **创建调度评论。** 使用 mcp__GitHub__add_comment_to_issue，目标固定为 repo_full_name=tianxin1300/openmanus-gateway、pr_number=77，评论格式为：
    > /dispatch {"workflow":"test-project.yml","ref":"目标分支名","inputs":{}}
    workflow/ref/inputs 必须是本次已核实的真实值；不得把示例原样发送。PR #77 已合并并关闭，但其评论线程仍是仓库固定 Relay 入口；不要新建替代 PR。
-4. **确认评论写入。** 记录 Connector 返回的 comment ID，并重新读取 PR #77 评论，核对评论作者、时间和正文。评论写入成功只证明调度请求已提交到 GitHub 评论事件。
-5. **确认 Relay。** 查询该 comment 对应的 controlled-workflow-dispatch-relay.yml issue_comment Run；读取相关 Job 日志，确认请求通过 repository、作者身份、workflow 类别、ref 和 inputs 校验，并确认 GitHub API dispatch 请求被接受（HTTP 204）。Relay 的 skipped/failure 不能视为成功。
+4. **确认评论写入。** 记录 Connector 返回的 comment ID，并使用 mcp__GitHub__fetch_issue_comments 重新读取 PR #77 评论，核对评论作者、时间和正文。评论写入成功只证明调度请求已提交到 GitHub 评论事件。
+5. **确认 Relay。** 查询该 comment 对应的 controlled-workflow-dispatch-relay.yml issue_comment Run；使用 mcp__GitHub__fetch_workflow_run_jobs 取得 Job ID，再用 mcp__GitHub__fetch_workflow_job_logs 读取日志。正常派发应确认请求通过 repository、作者身份、workflow 类别、ref 和 inputs 校验，并确认 GitHub API dispatch 请求被接受（HTTP 204）。如果日志明确出现 SKIP_DUPLICATE_ACTIVE_DISPATCH，表示同一目标 SHA 已有 queued/in_progress 的 test-project Run，Relay 按幂等规则跳过重复派发；此时应定位并验证那条已存在的目标 Run，不得把它误判为 Relay 失败，也不得重复评论。其他 skipped/failure 不能视为成功。
 6. **确认目标 workflow。** 查询目标 workflow run，核对 event=workflow_dispatch、目标 workflow、ref/branch 和目标 SHA。若目标 ref 是 branch，需将它解析到实际 head SHA，再与调度前记录的 SHA 对比。只有目标 run 的相关检查实际通过，才可报告测试 PASS。
 7. **处理延迟和失败。** 如果评论已写入但暂未看到 Relay run，继续读取评论和 Actions 记录并排查事件延迟/过滤条件；在第一条评论是否已处理查清前禁止重复评论。若 Relay 或目标 Job 失败，读取 Job logs，按最小范围修复后重新验证。
 
@@ -55,7 +57,7 @@
 - 目标仓库、目标 workflow、目标 ref/branch、调度前完整目标 SHA；
 - PR #77 comment ID 与评论正文；
 - Relay Run ID、Job 结论、关键日志证据及 dispatch HTTP 204 是否实际出现；
-- 目标 workflow Run ID、event、head branch、head SHA、各 Job 结果；
+- 目标 workflow Run ID、event、head branch、head SHA、各 Job 结果；若 Relay 去重跳过，记录其复用的既有 Run ID；
 - 结果状态：PASS、FAIL、SKIPPED、BLOCKED、QUEUED、IN_PROGRESS、NOT_RUN 或 NOT_REQUIRED。不得将 skipped、旧 SHA 的成功记录或只创建了评论当作本次 PASS。
 
 历史成功 Run 只能作为机制曾经工作过的证据，不能替代本次目标 SHA 的验证。
