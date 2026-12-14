@@ -861,3 +861,10 @@ The item remains OPEN. Keep screenshot execution fail-closed until its proof gat
 - Final PR #399 candidate head for this audit slice: `6c1667ec3c7ff0e3aeedfdb5bea67eeea3c4fd07`.
 - Exact-head Run [47724609582](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47724609582) completed SUCCESS: L1 **1041/1041 PASS**, 0 failures, 0 skipped; L2 NOT_REQUIRED; L3 SKIPPED; L4 SKIPPED. This run includes the evidence-record updates and the Worker/test source unchanged from the preceding 1041/1041 pass.
 - L3 remains separately blocked by the earlier workflow_dispatch GitHub API 403; do not treat it as PASS or as a code assertion failure.
+
+
+---
+
+## Current repository-wide branch reconciliation rule (2026-12-14)
+
+This dated record remains historical evidence for its original scope/date; it must not be treated as proof of today's repository state. For any new work, first reconcile current main against all remote branches, all open/closed PRs, commit ancestry, actual implementation/test diffs, and exact-SHA Actions evidence. Do not equate documented gaps with missing implementations. Reuse `VERIFIED_REUSABLE`; for `IMPLEMENTED_NOT_INTEGRATED`, preserve the existing code and implement only the missing adapter/integration/verification; investigate `GAP_NOT_VERIFIED` before coding. Recover unique value before retiring duplicate branches, avoid repeat tests without a concrete reason, and keep one canonical implementation/evidence ledger. Follow [BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md](./BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md); disclose any incomplete scan. This policy does not rewrite the historical facts recorded above.
