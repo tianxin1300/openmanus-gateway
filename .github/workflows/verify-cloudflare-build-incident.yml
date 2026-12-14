@@ -676,31 +676,10 @@ jobs:
                   print(label + "_SAMPLE=" + json.dumps(sample, separators=(",", ":")))
               return {"available": available, "pages": pages, "records": scanned, "matches": matches, "truncated": bool(cursor and pages == max_pages)}
 
-          worker_audit = query_audit(
-              "WORKER_AUDIT",
-              {
-                  "resource_product": "workers",
-                  "resource_type": [
-                      "workers.previews",
-                      "workers",
-                      "scripts.deployments",
-                      "scripts.settings",
-                      "scripts.secrets",
-                      "scripts.schedules",
-                      "scripts.script-settings",
-                      "scripts.versions",
-                      "scripts.subdomain",
-                      "workers.versions",
-                      "workers.previews.deployments"
-                  ]
-              },
-              ((worker, "PREVIEW_WORKER"), (production_kv, "PRODUCTION_KV"), (preview_kv, "ISOLATED_PREVIEW_KV")),
-              10
-          )
           worker_resource_id_audit = query_audit(
               "WORKER_RESOURCE_ID_AUDIT",
               {"resource_id": worker},
-              ((worker, "PREVIEW_WORKER"),),
+              ((worker, "PREVIEW_WORKER"), (production_kv, "PRODUCTION_KV"), (preview_kv, "ISOLATED_PREVIEW_KV")),
               5
           )
           production_kv_audit = query_audit(
