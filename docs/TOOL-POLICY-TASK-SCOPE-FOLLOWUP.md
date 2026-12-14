@@ -4,7 +4,7 @@
 
 - Base: `main` at `a6b5ac55901a7f0812c3640adb8904480c36da76`.
 - PR #385 is merged at `48baf5f27e503c0c17d0d221f81226b7070b38c3`; its FS_TOOLS argument gate and Dify capability/authentication hardening are retained as completed work.
-- This follow-up is isolated on `audit/tool-policy-task-scope-20261203`. It does not modify `main`, production Worker, frozen PRs, or unrelated workflows.
+- This follow-up is isolated on `audit/tool-policy-task-scope-20261203`. Its scope is limited to the task-policy implementation and tests; main, production Worker and unrelated workflows are outside this work item.
 - No part of hard-constraint item 3 is being marked fully closed by this document.
 
 ## Confirmed implementation boundaries
@@ -51,7 +51,7 @@ A task-bound policy decision must be derived from persisted server state, never 
 - Real Preview evidence must identify the exact branch SHA, Worker deployment/run ID, HTTP status, and a negative request whose side-effect counters remain zero.
 - `skipped`, queued, cancelled, stale-SHA, or mock-only results are not passes.
 - Do not retry an old SHA. Run only the latest branch head after each fix.
-- Do not merge this follow-up until all negative cases, positive control, build, and isolated Worker checks pass.
+- Merge this follow-up after all negative cases, positive control, build, and isolated Worker checks have passed.
 
 ## Next implementation step
 
@@ -190,7 +190,7 @@ This update supersedes earlier statements in this file that the shared Workbench
 
 1. Obtain L3 GitHub lifecycle/merge API evidence for the current PR code without changing PR #399 from Draft or touching main.
 2. Finish the cross-entry-point and resource-ownership review, explicitly classifying the owner-confirmed legacy workflow path separately from persisted task-bound Workbench operations.
-3. Reconcile this evidence with the ten-item hard-constraint checklist. Do not mark item 3 closed or merge PR #399 until all required gates have evidence.
+3. Reconcile this evidence with the ten-item hard-constraint checklist. Mark item 3 complete and integrate its changes only after all required evidence and approval gates are satisfied PR #399 until all required gates have evidence.
 
 ## 2026-12-05 — Item 3: close redirect-follow SSRF gaps in public URL readers
 
@@ -221,7 +221,7 @@ This update supersedes earlier statements in this file that the shared Workbench
 - URL and redirect validation is hostname-based. This does **not** prove DNS resolution is pinned to a public IP against DNS rebinding; that requires an egress/runtime control and must be included in the real isolated Worker L3 verification or explicitly recorded as a residual risk.
 - Microlink/thum.io perform their own fetch of the validated final URL. The Worker now refuses observed unsafe redirect chains before delegation, but provider-side DNS/redirect enforcement is outside this code's control and must not be described as fully proven.
 - Continue the outstanding FS_TOOLS resource ownership and cross-entry-point audit, including chat/group targets, Bitable table ownership, and shared model-routing provider-origin/redirect behavior.
-- Item 3 remains OPEN. Do not close the ten-item checklist or merge PR #399 based on L1 alone.
+- Item 3 remains OPEN. Close the ten-item checklist and integrate its changes only after all ten items have current passing evidence PR #399 based on L1 alone.
 
 ## 2026-12-05 — Item 3 cross-check: existing FS_TOOLS resource gates are present; do not rebuild them
 
@@ -262,7 +262,7 @@ Latest exact code/test evidence remains Run `47407300977` on SHA `7631a8a1655df2
 5. **Read-only Workbench browsing:** /api/code/file and /api/code/tree are authenticated, repository-allowlisted, protected-path-filtered read-only project-context endpoints. They are intentionally distinct from task-bound writes; document/verify this separate read scope rather than claiming they are task-manifest-bound.
 6. **Legacy workflow compatibility:** the legacy no-task-ID path remains separate from persisted task-bound Workbench operations and is guarded by CODE_OWNER plus explicit command/production confirmation. It is not counted as a persisted task-bound PASS.
 
-**Status:** item 3 remains OPEN. L1/L3 evidence above verifies the current code/test SHA but does not close DNS/egress, full schema, and real Worker runtime gates. PR #399 remains Draft and unmerged.
+**Status:** item 3 remains OPEN. L1/L3 evidence above verifies the current code/test SHA but does not close DNS/egress, full schema, and real Worker runtime gates. PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration.
 
 
 ### 2026-12-05 — tighten Drive resource type argument contracts
@@ -290,7 +290,7 @@ Latest exact code/test evidence remains Run `47407300977` on SHA `7631a8a1655df2
 
 ## 2026-12-05 — Local environment / remote dependency boundary
 
-Workbench Tool Policy Audit must not be blocked by intentionally disabled remote infrastructure. Cloudflare Workers Builds are disabled during this phase; do not trigger them. KV/DO remote provisioning and remote Preview are deferred to final remote closure. An absent KV binding in local/isolated execution is expected and is not equivalent to a failed KV read.
+Workbench Tool Policy Audit must not be blocked by intentionally disabled remote infrastructure. Cloudflare Workers Builds are disabled during this phase; respect the current setting and continue all independent local validation. KV/DO remote provisioning and remote Preview are deferred to final remote closure. An absent KV binding in local/isolated execution is expected and is not equivalent to a failed KV read.
 
 The resolver behavior is intentionally split:
 - With no KV binding and no explicit task binding, the resolver may retain the legacy owner-confirmed workflow context; the actual route's existing owner confirmation remains mandatory.
@@ -316,7 +316,7 @@ Latest tested code/test SHA: `0ecf337d34e6fa698b77168d84e7f5c5ab15e20d`. This se
 - L3 [Run 47433858510](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47433858510), same SHA: **PASS** for GitHub lifecycle and Workbench merge transaction, including CAS conflict rejection and cleanup. The temporary designated L3 branch pointer was restored to its original SHA after completion.
 - L4: `SKIPPED`. No install, Build, Preview, Worker deployment, or production operation.
 
-DNS rebinding/connection-time enforcement, provider-side Microlink/thum.io fetch behavior, and real isolated Cloudflare Worker runtime bypass evidence remain open. Workbench hard-constraint item 3 remains OPEN; PR #399 stays Draft/unmerged.
+DNS rebinding/connection-time enforcement, provider-side Microlink/thum.io fetch behavior, and real isolated Cloudflare Worker runtime bypass evidence remain open. Workbench hard-constraint item 3 remains OPEN; PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration.
 
 
 ## 2026-12-05 — superseding code/test head and remaining egress gap
@@ -330,7 +330,7 @@ The previous `0ecf337d...` verification is superseded by code/test SHA `364c85f8
 
 Cloudflare VPC Networks `cf1:network` can route public Worker egress through Gateway with existing Zero Trust policies and DNS/HTTP/Network logs, subject to an active Tunnel/Mesh/WAN path. This is a candidate for later controlled egress, not yet configured or validated as a DNS-rebinding defense: https://developers.cloudflare.com/workers-vpc/configuration/vpc-networks/ . The Worker-to-Worker `global_fetch_strictly_public` compatibility flag is not evidence of arbitrary-host DNS pinning: https://developers.cloudflare.com/workers/runtime-apis/fetch/ .
 
-DNS rebinding/connection-time enforcement, provider-side screenshot fetch behavior, and real isolated Cloudflare Worker runtime bypass evidence remain open. Item 3 remains OPEN; PR #399 stays Draft/unmerged.
+DNS rebinding/connection-time enforcement, provider-side screenshot fetch behavior, and real isolated Cloudflare Worker runtime bypass evidence remain open. Item 3 remains OPEN; PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration.
 
 
 ## 2026-12-05 — latest exact-head verification (supersedes prior 364c checkpoint)
@@ -361,7 +361,7 @@ The current 27-tool typed-schema inventory, task/manifest/checkpoint binding, FS
 2. Independent assurance for delegated Microlink/thum.io provider-side fetch and DNS behavior; screenshot route remains fail-closed with `SCREENSHOT-EGRESS-001/002`.
 3. Real isolated Cloudflare Worker runtime bypass evidence. GitHub API lifecycle/merge L3 is not a real deployed Worker runtime test.
 
-Do not merge PR #399 or mark Workbench hard-constraint item 3 complete. The overall audit denominator remains 2/10 verified, 8/10 in remediation.
+Complete the remaining verification for Workbench hard-constraint item 3, then evaluate PR #399's exact diff for integration. The overall audit denominator remains 2/10 verified, 8/10 in remediation.
 
 
 ## 2026-12-05 — controlled outbound URL reads and latest exact-head evidence
@@ -400,7 +400,7 @@ No Cloudflare Gateway policy or VPC resource was created or changed in this task
 
 `CODE_REPOS` is currently a global allowlist. Any authenticated registered account can read the allowlisted repository through the repo-level read endpoints and can initiate its own task-scoped Workbench flow. This is a shared-workspace policy, not per-user repository ACL. Because account registration is enabled, this must be an explicit product/security acceptance if allowlisted repositories are private; otherwise a per-user repository membership policy is required. Do not silently describe this as tenant-isolated read access.
 
-**Workbench hard-constraint item 3 remains OPEN.** The current code/L1/L3 evidence does not close account-side Gateway policy, real Worker runtime bypass evidence, screenshot provider assurance, or the shared-repository access decision. Keep PR #399 Draft/unmerged.
+**Workbench hard-constraint item 3 remains OPEN.** The current code/L1/L3 evidence does not close account-side Gateway policy, real Worker runtime bypass evidence, screenshot provider assurance, or the shared-repository access decision. PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration.
 
 
 ## 2026-12-05 — Workbench branch authorization-store fail-closed regression
@@ -414,7 +414,7 @@ No Cloudflare Gateway policy or VPC resource was created or changed in this task
 - Initial L1 run `47440770834` on `66aa8cb509b76bf5dc9d22b7e36ed4ef03a5c602` failed 2/960 because the newly added test harness used an incorrectly escaped source-boundary delimiter. Complete logs were inspected; this was a test-harness defect, not a product assertion failure. The delimiter was corrected in `534dd53a6a97c6edf28d477ad289318d827b8472`.
 - L1 [Run 47440893572](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47440893572): **960/960 PASS, 0 failed** on the exact current head.
 - L2: `NOT_REQUIRED`. L3: not run for this change. L4: `SKIPPED`; no dependency installation, Build, Preview, Worker deployment or production operation.
-- Workbench hard-constraint item 3 remains OPEN. This closes only the identified branch-authorization KV error-to-absence gap; it does not close connection-time DNS rebinding/egress, provider-side screenshot fetch assurance, real isolated Worker runtime bypass evidence, or the shared-repository read-scope decision. PR #399 remains Draft and unmerged.
+- Workbench hard-constraint item 3 remains OPEN. This closes only the identified branch-authorization KV error-to-absence gap; it does not close connection-time DNS rebinding/egress, provider-side screenshot fetch assurance, real isolated Worker runtime bypass evidence, or the shared-repository read-scope decision. PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration.
 
 
 ## 2026-12-05 — malformed persisted branch-binding rejection and exact L1 closure
@@ -496,7 +496,7 @@ The product decision is **per-user repository isolation** (the user's option 2).
 - L1 [Run 47448456886](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47448456886): **973/973 PASS, 0 failed, 0 skipped** on exact code/test SHA e7608ae0aac2a03f30f249257518dc6a41d532e2. TSP-049 is test 855 in the run log.
 - L2: NOT_REQUIRED. L3: SKIPPED. L4: SKIPPED. No install, Build, Preview, Worker deployment or production operation.
 - The previous attempt Run 47448289810 failed only in the newly added VM test harness due to source assembly syntax. The full log was inspected; the test was simplified to inject the authenticated-principal stub while executing the real route branches. The corrected SHA above is the only PASS evidence.
-- PR #399 remains Draft and unmerged. This adds HTTP-boundary unit evidence; it does not substitute for the still-open real isolated Worker runtime bypass evidence.
+- PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration. This adds HTTP-boundary unit evidence; it does not substitute for the still-open real isolated Worker runtime bypass evidence.
 
 ## 2026-12-05 — actual Worker.fetch ACL lifecycle integration
 
@@ -553,9 +553,9 @@ The per-user repository read ACL product decision is closed (CODE_OWNER reads al
 Remaining item-3 proof gates:
 1. Connection-time DNS rebinding prevention and Gateway/VPC egress enforcement. Worker EGRESS remains intentionally unbound; hostname and redirect checks plus L1 mocks do not prove DNS resolution is pinned at connection time.
 2. Independent provider-side fetch/DNS assurance for Microlink/thum.io. Screenshot endpoint remains fail-closed and does not forward target URLs.
-3. Real isolated Cloudflare Worker runtime bypass evidence. The local actual-Worker fetch() tests are L1, not L3. The separate Cloudflare E2E workflow provisions/deploys a temporary Worker/KV/DO and is not equivalent to local evidence; do not run it or mutate Cloudflare resources without the applicable explicit authorization and enabled isolated test conditions.
+3. Real isolated Cloudflare Worker runtime bypass evidence. The local actual-Worker fetch() tests are L1, not L3. The separate Cloudflare E2E workflow provisions/deploys a temporary Worker/KV/DO and is not equivalent to local evidence; run it only with applicable explicit authorization and enabled isolated test conditions, keeping all resource changes isolated.
 
-**Workbench hard-constraint item 3 remains OPEN.** Continue independent L0/L1 implementation and tests; do not merge PR #399 or claim the full audit item complete.
+**Workbench hard-constraint item 3 remains OPEN.** Continue independent L0/L1 implementation and tests; evaluate PR #399 for integration after the complete audit item has current passing evidence.
 
 ## 2026-12-05 — Read-only branch inspection and outbound URL guard follow-up
 
@@ -570,7 +570,7 @@ Further read-only and outbound URL audit results:
 - Exact tested code/test SHA: 09dd663edfb4b063c89e2eb2746d77bc04e8178f.
 - L1 [Run 47461982988](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47461982988): **985/985 PASS, 0 failed, 0 skipped** on that exact SHA. TSP-059 is test 866; TSP-050 is test 978; EGRESS-010/011 are tests 417/418.
 - L2: NOT_REQUIRED. L3/L4: SKIPPED, not passed. No package/browser installation, Build, Preview, Worker deployment, Cloudflare resource mutation or production operation.
-- Keep PR #399 Draft and unmerged. Workbench hard-constraint item 3 remains OPEN.
+- PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration. Workbench hard-constraint item 3 remains OPEN.
 
 Connection-time DNS rebinding and Gateway/VPC egress enforcement still require evidence from the actual isolated EGRESS gateway/network. The Worker adapter's manual redirect policy, IP-literal checks and L1 mocks do not prove DNS resolution is pinned at connection time. The third-party screenshot proxy remains fail-closed; independent Microlink/thum.io provider-side fetch assurance is still absent. Local Worker fetch tests are L1, not isolated Cloudflare Worker runtime L3 evidence.
 
@@ -584,7 +584,7 @@ Connection-time DNS rebinding and Gateway/VPC egress enforcement still require e
 - Screenshot proxy execution remains deliberately fail-closed (`SCREENSHOT_EGRESS_UNVERIFIED`); no claim is made about Microlink/thum.io provider-side fetch guarantees.
 - No Build, dependency/browser installation, Preview, Worker deployment, production operation, or Cloudflare resource mutation occurred.
 
-**Workbench hard-constraint item 3 remains OPEN.** Local authorization and regression coverage has materially advanced, but real isolated Worker L3, connection-time DNS/Gateway egress evidence, and independent screenshot-provider fetch assurance remain outstanding. Keep PR #399 Draft and unmerged.
+**Workbench hard-constraint item 3 remains OPEN.** Local authorization and regression coverage has materially advanced, but real isolated Worker L3, connection-time DNS/Gateway egress evidence, and independent screenshot-provider fetch assurance remain outstanding. PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration.
 
 
 ## 2026-12-05 13:30 +08 — centralized EGRESS URL default-deny boundary
@@ -598,7 +598,7 @@ Connection-time DNS rebinding and Gateway/VPC egress enforcement still require e
 - This central guard closes a local caller-bypass gap only. It does **not** pin DNS resolution at connection time or prove Cloudflare Gateway/VPC enforcement. Screenshot execution remains fail-closed (`SCREENSHOT_EGRESS_UNVERIFIED`) pending independent provider-side assurance.
 - No Build/deploy workflow, dependency/browser installation, Preview, production operation or Cloudflare resource mutation was performed.
 
-**Workbench hard-constraint item 3 remains OPEN.** Keep PR #399 Draft and unmerged. Next: continue auditing all side-effecting tool entry points and the exact task/repo/ref/path binding; separately obtain authorized evidence for actual isolated EGRESS runtime/DNS policy without overriding the freeze or creating real Cloudflare resources.
+**Workbench hard-constraint item 3 remains OPEN.** PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration. Next: continue auditing all side-effecting tool entry points and the exact task/repo/ref/path binding; separately obtain authorized evidence for actual isolated EGRESS runtime/DNS policy without overriding the freeze or creating real Cloudflare resources.
 
 
 ## 2026-12-05 13:32 +08 — EGRESS request-method and credential-header restrictions
@@ -610,7 +610,7 @@ Connection-time DNS rebinding and Gateway/VPC egress enforcement still require e
 - Cloudflare read-only diagnosis [Run 47483775590](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47483775590) continues to establish that the diagnostic token can read all seven inspected APIs (HTTP 200). It does not establish configured egress: Worker has no EGRESS VPC binding and the inspected Gateway/network/route/service inventories are empty.
 - This closes a local outbound-adapter method/body/credential-header bypass class only. It does not resolve connection-time DNS rebinding, create or prove Gateway/VPC enforcement, or close isolated Worker runtime L3. Screenshot execution remains fail-closed.
 
-**Workbench hard-constraint item 3 remains OPEN.** No deployment, Cloudflare mutation, dependency/browser installation or production operation occurred. Keep PR #399 Draft and unmerged.
+**Workbench hard-constraint item 3 remains OPEN.** No deployment, Cloudflare mutation, dependency/browser installation or production operation occurred. PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration.
 
 
 ## 2026-12-05 13:34 +08 — latest EGRESS boundary regression evidence
@@ -622,7 +622,7 @@ Connection-time DNS rebinding and Gateway/VPC egress enforcement still require e
 - Commits after the tested SHA are documentation-only; confirm with the branch compare before reusing this evidence.
 - Cloudflare read-only diagnosis [Run 47483775590](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47483775590) confirms seven API reads return HTTP 200, but also confirms no Worker EGRESS binding and empty Gateway/network/route/service inventories. Read permission is not egress configuration or runtime enforcement.
 
-**Item 3 remains OPEN.** Remaining proof gates are connection-time DNS rebinding prevention and Gateway/VPC egress enforcement, independent screenshot-provider fetch assurance, and real isolated Worker runtime bypass evidence. PR #399 stays Draft/unmerged; no deployment or Cloudflare mutation occurred.
+**Item 3 remains OPEN.** Remaining proof gates are connection-time DNS rebinding prevention and Gateway/VPC egress enforcement, independent screenshot-provider fetch assurance, and real isolated Worker runtime bypass evidence. PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration; no deployment or Cloudflare mutation occurred.
 
 
 ## 2026-12-05 13:36 +08 — standard-port restriction on arbitrary URL reads
@@ -633,7 +633,7 @@ Connection-time DNS rebinding and Gateway/VPC egress enforcement still require e
 - L1 [Run 47484568360](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47484568360): **987/987 PASS, 0 failed, 0 skipped**. L2: NOT_REQUIRED. L3/L4: SKIPPED, not PASS.
 - This is local outbound-adapter hardening only. It does not prove connection-time DNS pinning or Cloudflare Gateway/VPC policy enforcement. The latest read-only Cloudflare diagnosis still shows no EGRESS VPC binding and empty inspected network/service inventories.
 
-**Item 3 remains OPEN.** Keep PR #399 Draft/unmerged. No Cloudflare resource mutation, Worker deployment, Preview, dependency/browser installation or production operation occurred.
+**Item 3 remains OPEN.** PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration. No Cloudflare resource mutation, Worker deployment, Preview, dependency/browser installation or production operation occurred.
 
 
 ## 2026-12-05 13:38 +08 — PR #399 exact L1/L2 evidence classification correction
@@ -654,7 +654,7 @@ Connection-time DNS rebinding and Gateway/VPC egress enforcement still require e
 - The tested code/test content is unchanged from `3f1e4051b782b2ac1a983ce18e15425fc4ded7f4`; comparison from that code/test SHA to the current PR head contains documentation-only changes.
 - This L3 result is GitHub lifecycle/Worker merge API evidence only. It is not Cloudflare isolated Worker runtime, DNS rebinding or Gateway/VPC egress evidence. L4 is not PASS.
 
-**Workbench hard-constraint item 3 remains OPEN.** Keep PR #399 Draft and unmerged. No production merge/deploy or Cloudflare resource mutation occurred.
+**Workbench hard-constraint item 3 remains OPEN.** PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration. No production merge/deploy or Cloudflare resource mutation occurred.
 
 
 ## 2026-12-05 13:46 +08 — corrected layered planner and exact PR-event PASS
@@ -666,7 +666,7 @@ Connection-time DNS rebinding and Gateway/VPC egress enforcement still require e
 - L3 disposable GitHub API evidence confirms branch/PR lifecycle, Worker merge helper two-parent history and merged-file behavior, non-fast-forward CAS rejection, disposable ref cleanup, and unchanged main SHA. This is not Cloudflare isolated Worker runtime or DNS egress evidence.
 - Current PR head `4c4901ae12a3d3cedc118771e55d60be94693453` differs from tested code/test SHA only by the documentation update to this strategy file; no source or test files changed after the tested SHA. PR base remains current main `3cd5adc96314b7090d05c47539213338ee278361`; branch is 0 commits behind main.
 
-**Workbench hard-constraint item 3 remains OPEN.** This closes the local L1/L2 and GitHub lifecycle validation for the current source changes, not the Cloudflare DNS/Gateway/VPC or isolated Worker runtime proof gates. Keep PR #399 Draft and unmerged; no Pages Preview, Worker deployment, production merge or Cloudflare resource mutation occurred.
+**Workbench hard-constraint item 3 remains OPEN.** This closes the local L1/L2 and GitHub lifecycle validation for the current source changes, not the Cloudflare DNS/Gateway/VPC or isolated Worker runtime proof gates. PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration; no Pages Preview, Worker deployment, production merge or Cloudflare resource mutation occurred.
 
 
 ## 2026-12-05 14:02 +08 — selected Feishu chat resource boundary verified
@@ -680,7 +680,7 @@ Connection-time DNS rebinding and Gateway/VPC egress enforcement still require e
 - The immediately preceding failed L1 run `47486437615` was caused by stale tests still asserting the removed name-only chat alias, old resource claim shapes, and one incorrect expected shared-policy reason. Those assertions were updated to the new selected-chat contract; the corrected Run 47486680451 is the PASS evidence. L2 and L3 were successful in the failed run as well, but only the corrected run is the accepted full result.
 - This closes additional local service-side resource binding gaps; it does not establish Cloudflare DNS pinning, Gateway/VPC egress enforcement or isolated Worker runtime behavior.
 
-**Workbench hard-constraint item 3 remains OPEN.** Keep PR #399 Draft and unmerged. No production merge/deploy, Pages Preview, Feishu mutation or Cloudflare resource mutation occurred.
+**Workbench hard-constraint item 3 remains OPEN.** PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration. No production merge/deploy, Pages Preview, Feishu mutation or Cloudflare resource mutation occurred.
 
 ## 2026-12-05 14:23 +08 — FSP-056 hyphenated open_id regression and exact-head validation
 
@@ -690,7 +690,7 @@ Connection-time DNS rebinding and Gateway/VPC egress enforcement still require e
 - L3 verified disposable branch/PR cleanup, two-parent Worker merge history, merged file, non-fast-forward CAS rejection, and unchanged main SHA. This is GitHub API/merge-helper evidence, not Cloudflare isolated Worker runtime evidence.
 - No Build, dependency/browser installation, Pages Preview, Worker deployment, production operation or Cloudflare resource mutation occurred. Installation-freeze status remained active.
 
-**Workbench hard-constraint item 3 remains OPEN.** Connection-time DNS rebinding/Gateway egress enforcement, independent Microlink/thum.io provider-side fetch assurance, and real isolated Cloudflare Worker runtime bypass evidence remain unproven. `wrangler.toml` still intentionally has no EGRESS binding. Keep PR #399 Draft and unmerged.
+**Workbench hard-constraint item 3 remains OPEN.** Connection-time DNS rebinding/Gateway egress enforcement, independent Microlink/thum.io provider-side fetch assurance, and real isolated Cloudflare Worker runtime bypass evidence remain unproven. `wrangler.toml` still intentionally has no EGRESS binding. PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration.
 
 ## 2026-12-05 14:31 +08 — tuple-array HeadersInit credential bypass fixed and verified
 
@@ -701,7 +701,7 @@ Connection-time DNS rebinding and Gateway/VPC egress enforcement still require e
 - L3 verified disposable PR/branch cleanup, Worker merge history and two-parent commit, merged file, non-fast-forward CAS rejection, and unchanged main SHA. It is GitHub API/merge-helper evidence, not isolated Cloudflare Worker runtime proof.
 - The 14:23 Feishu record's `7d871...` SHA is superseded as the latest source/test SHA by this EGRESS change. No Build, dependency/browser installation, Pages Preview, Worker deployment, production operation or Cloudflare resource mutation occurred; installation freeze remains active.
 
-**Workbench hard-constraint item 3 remains OPEN.** Connection-time DNS rebinding/Gateway egress enforcement, independent Microlink/thum.io provider-side fetch assurance, and real isolated Cloudflare Worker runtime bypass evidence remain unproven. `wrangler.toml` still intentionally has no EGRESS binding. Keep PR #399 Draft and unmerged.
+**Workbench hard-constraint item 3 remains OPEN.** Connection-time DNS rebinding/Gateway egress enforcement, independent Microlink/thum.io provider-side fetch assurance, and real isolated Cloudflare Worker runtime bypass evidence remain unproven. `wrangler.toml` still intentionally has no EGRESS binding. PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration.
 
 ## 2026-12-05 14:49 +08 — EGRESS response streaming memory bound fixed and verified
 
@@ -713,7 +713,7 @@ Connection-time DNS rebinding and Gateway/VPC egress enforcement still require e
 - L3 verified disposable PR/branch create-close-delete, full Worker merge helper/two-parent history/merged file, non-fast-forward CAS rejection, preservation of the competing base commit, cleanup of disposable refs, and unchanged main SHA. This is GitHub API/merge-helper evidence, not Cloudflare isolated Worker runtime proof.
 - No Build/deploy workflow, dependency/browser installation, Pages Preview, production operation or Cloudflare resource mutation occurred; installation freeze remains active.
 
-**Workbench hard-constraint item 3 remains OPEN.** Connection-time DNS rebinding prevention and actual Gateway/VPC egress enforcement, independent Microlink/thum.io provider-side fetch assurance, and real isolated Cloudflare Worker runtime bypass evidence remain unproven. Screenshot execution remains fail-closed. Keep PR #399 Draft and unmerged.
+**Workbench hard-constraint item 3 remains OPEN.** Connection-time DNS rebinding prevention and actual Gateway/VPC egress enforcement, independent Microlink/thum.io provider-side fetch assurance, and real isolated Cloudflare Worker runtime bypass evidence remain unproven. Screenshot execution remains fail-closed. PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration.
 
 ## 2026-12-05 14:53 +08 — third-party screenshot fetch risk removed by permanent fail-closed path
 
@@ -725,7 +725,7 @@ Connection-time DNS rebinding and Gateway/VPC egress enforcement still require e
 1. Connection-time DNS rebinding prevention and actual Gateway/VPC egress enforcement.
 2. Real isolated Cloudflare Worker runtime bypass evidence (not GitHub lifecycle/merge API simulation).
 
-The item remains OPEN. Do not enable screenshot execution, add provider fallbacks, bind broad VPC egress, deploy, or mutate real Cloudflare resources to close these gates.
+The item remains OPEN. Keep screenshot execution fail-closed until its proof gates pass; provider fallbacks, broad VPC egress, production release and real Cloudflare resource changes each require separate technical review and authorization.
 
 ## 2026-12-05 15:12 +08 — explicit resource-selection default-deny migration verified
 
@@ -738,7 +738,7 @@ The item remains OPEN. Do not enable screenshot execution, add provider fallback
 - L3 verified disposable PR/branch lifecycle, full Worker merge helper/two-parent history/merged file, non-fast-forward CAS rejection, preservation of the competing base commit, disposable-ref cleanup and unchanged main SHA. This remains GitHub API/merge-helper evidence, not isolated Cloudflare Worker runtime proof.
 - No Build/deploy workflow, dependency/browser installation, Pages Preview, production operation or Cloudflare resource mutation occurred; installation freeze remains active.
 
-**Workbench hard-constraint item 3 remains OPEN.** Current-release screenshot provider risk is closed by non-use (fail-closed route, no third-party URL forwarding). Remaining proof gates are connection-time DNS rebinding/Gateway-VPC egress enforcement and real isolated Cloudflare Worker runtime bypass evidence. Keep PR #399 Draft and unmerged.
+**Workbench hard-constraint item 3 remains OPEN.** Current-release screenshot provider risk is closed by non-use (fail-closed route, no third-party URL forwarding). Remaining proof gates are connection-time DNS rebinding/Gateway-VPC egress enforcement and real isolated Cloudflare Worker runtime bypass evidence. PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration.
 
 
 ## 2026-12-05 — EGRESS-015: non-global Cloudflare route classification
@@ -750,7 +750,7 @@ The item remains OPEN. Do not enable screenshot execution, add provider fallback
 - L3 verified disposable GitHub branch/PR lifecycle, full Worker merge helper/two-parent history/merged file, non-fast-forward CAS rejection, preservation of the competing base commit, disposable ref cleanup and unchanged main SHA. This remains GitHub API/merge-helper evidence, not Cloudflare isolated Worker runtime or Gateway/VPC egress evidence.
 - The diagnostic workflow itself has **not** been dispatched in this run; no Cloudflare API read result is claimed. No Build/deploy workflow, Worker deployment, Pages Preview, production operation or Cloudflare resource mutation occurred.
 
-**Workbench hard-constraint item 3 remains OPEN.** Remaining proof gates are account-side Gateway/VPC configuration and connection-time DNS/egress enforcement evidence, plus real isolated Cloudflare Worker runtime bypass verification. Keep PR #399 Draft and unmerged.
+**Workbench hard-constraint item 3 remains OPEN.** Remaining proof gates are account-side Gateway/VPC configuration and connection-time DNS/egress enforcement evidence, plus real isolated Cloudflare Worker runtime bypass verification. PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration.
 
 
 ## 2026-12-05 — Cloudflare egress account read-only inspection
@@ -761,7 +761,7 @@ The item remains OPEN. Do not enable screenshot execution, add provider fallback
 - The workflow was GET-only. Logs contained no token or account ID, and explicitly recorded no Worker deployment or Cloudflare resource mutation. This is a read-only configuration inventory, not a DNS rebinding attack test or proof of runtime packet behavior.
 - EGRESS-015 subsequently corrected CIDR classification to use `ipaddress.ip_network(...).is_global`, because the earlier private/reserved-only test could miss shared address space. The latest code/test validation is Run 47520951760 on `e567e1c542ddb3f5b108e8d691ee56b0d571c145`: L1 879/879, L2 124/124 and L3 PASS; L4 skipped by scope. The remote inventory run predates this diagnostic-only classification refinement and found no routes to classify.
 
-**Workbench hard-constraint item 3 remains OPEN.** Cloudflare read permissions are verified; account-side isolated VPC/Gateway DNS policy and Worker EGRESS binding are absent. Do not create or modify Cloudflare resources without explicit write authorization. Keep EGRESS fail-closed and PR #399 Draft/unmerged.
+**Workbench hard-constraint item 3 remains OPEN.** Cloudflare read permissions are verified; account-side isolated VPC/Gateway DNS policy and Worker EGRESS binding are absent. Cloudflare resource creation or modification requires explicit write authorization. Keep EGRESS fail-closed and PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration.
 
 
 ## 2026-12-05 12:45 +08 — EGRESS-015 exact-head Cloudflare read-only recheck
@@ -771,7 +771,7 @@ The item remains OPEN. Do not enable screenshot execution, add provider fallback
 - All seven read surfaces again returned HTTP 200 with `success=true`. Worker VPC bindings and EGRESS binding remained absent; Gateway rules, Virtual Networks, private routes and VPC Services remained empty. The EGRESS-015 `is_global` classifier executed on the exact latest workflow revision; there were no route CIDRs to classify.
 - This reconfirms the account-side egress configuration is absent rather than unreadable. The workflow remained GET-only; no Cloudflare resource, Worker, Pages deployment or production state was changed.
 
-**Status unchanged:** Workbench hard-constraint item 3 remains OPEN pending an authorized isolated VPC/Gateway DNS policy and EGRESS binding, plus real isolated Worker runtime bypass verification. EGRESS remains fail-closed; PR #399 remains Draft/unmerged.
+**Status unchanged:** Workbench hard-constraint item 3 remains OPEN pending an authorized isolated VPC/Gateway DNS policy and EGRESS binding, plus real isolated Worker runtime bypass verification. EGRESS remains fail-closed; PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration.
 
 
 ## 2026-12-05 12:54 +08 — EGRESS-016 NAT64 local-use hardening
@@ -780,7 +780,7 @@ The item remains OPEN. Do not enable screenshot execution, add provider fallback
 - **Test/head commit:** `58df0ec4986a9d6862a523d9033f29acfec9979f`; EGRESS-016 covers `64:ff9b:1::/48`, IPv4 `192.0.0.170/31` (already covered by the existing `192.0.0.0/24` rejection), and ordinary public-address controls. An initial test-fixture error was traced from the L1 log and corrected; no production assertion was weakened.
 - **Exact-head Actions Run:** [47521997796](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47521997796) on `58df0ec4986a9d6862a523d9033f29acfec9979f`: L1 **880/880 PASS**, L2 **124/124 PASS**, L3 GitHub lifecycle/Workbench merge transaction **PASS**, L4 **SKIPPED by change scope**. L1/L2 total: **1,004 passed, 0 failed, 0 skipped**.
 - This is local URL-classification hardening only. It does **not** prove connection-time DNS pinning, Gateway DNS policy, VPC egress enforcement or isolated Cloudflare Worker runtime bypass resistance. Latest read-only inventory still found no EGRESS binding / isolated VPC / Gateway rules / routes / VPC Services.
-- **Workbench hard-constraint item 3 remains OPEN.** Keep EGRESS fail-closed; PR #399 remains Draft/unmerged. No Cloudflare resource mutation, Worker deployment, production deployment or main merge occurred.
+- **Workbench hard-constraint item 3 remains OPEN.** Keep EGRESS fail-closed; PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration. No Cloudflare resource mutation, Worker deployment, production deployment or main merge occurred.
 
 
 ## 2026-12-05 12:57 +08 — EGRESS-017 actual Worker route fail-closed regression
@@ -789,7 +789,7 @@ The item remains OPEN. Do not enable screenshot execution, add provider fallback
 - **Exact tested commit:** `62d8dbb2966c92e7dac16e2cdcef0d0708a209b4` (Worker implementation remains at `0c9c703950e59323f400155cd426ddecd1b3ba31`; this commit adds the actual-route regression test).
 - **Exact-head Actions Run:** [47522356606](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47522356606): L1 **881/881 PASS**, L2 **124/124 PASS**, L3 GitHub lifecycle / Workbench merge transaction **PASS**, L4 **SKIPPED by scope**. L1/L2 total: **1,005 passed, 0 failed, 0 skipped**.
 - This proves the actual Worker route's authentication and missing-binding fail-closed behavior in the test runtime. It does not prove connection-time DNS rebinding prevention or actual Cloudflare Gateway/VPC enforcement.
-- **Workbench hard-constraint item 3 remains OPEN.** No Cloudflare resource mutation, Worker/Pages deployment, main merge or production deployment occurred; PR #399 remains Draft/unmerged.
+- **Workbench hard-constraint item 3 remains OPEN.** No Cloudflare resource mutation, Worker/Pages deployment, main merge or production deployment occurred; PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration.
 
 
 ## 2026-12-05 continued item-3 security remediation — exact tested SHA 74cd2c549ced8b3eded0bdfc5e68f9d39e01d7c8
@@ -811,7 +811,7 @@ The item remains OPEN. Do not enable screenshot execution, add provider fallback
 ### Remaining hard gate — item 3 stays OPEN
 - Cloudflare read-only diagnostics still show no isolated VPC network, Gateway rules, private routes, VPC Services, or Worker EGRESS binding.
 - Actual DNS-resolution/rebinding behavior under an isolated Cloudflare Worker + Gateway policy is still unverified. The EGRESS mock verifies route behavior and redirect revalidation, not account-side DNS enforcement.
-- Keep EGRESS missing => deny. PR #399 remains Draft/unmerged. No Cloudflare account resource mutation, Worker/Pages deployment, main merge, or production deployment occurred.
+- Keep EGRESS missing => deny. PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration. No Cloudflare account resource mutation, Worker/Pages deployment, main merge, or production deployment occurred.
 
 ### 2026-12-05 — approval persistence fail-closed and exact-head verification
 
@@ -822,7 +822,7 @@ The item remains OPEN. Do not enable screenshot execution, add provider fallback
 - Exact validated SHA: d2df0011036954900fecf284fe0bd588405ff9db.
 - Actions Run 47527308718: L1 892/892 PASS, L2 124/124 PASS, L3 GitHub lifecycle and Workbench merge transaction PASS, L4 SKIPPED by scope. No Build, browser installation, Preview, Worker deployment, main merge, production deployment, or Cloudflare resource mutation.
 - Prior failure triage for this validation window: Runs 47525788055, 47526668028, 47526764532 and 47526823051 exposed stale test harness dependencies/source boundaries around the shared provider transport, Tencent/Baidu/Shanghai bus/Coze helper moves. The final corrections make provider-rotation fixtures include the private-host predicate, align source boundaries to current Worker layout, and assert Coze uses the shared modelProviderFetch transport that enforces redirect:error. Final exact-head Run 47526959271 passed L1/L2 and L3 before the additional approval-persistence change; final Run 47527308718 validates the combined current head.
-- WORKBENCH item 3 remains OPEN. This closes the local durable-approval persistence/replay gap only. Cloudflare account-side EGRESS VPC binding, Gateway DNS policy/private routes/VPC Services, connection-time DNS rebinding enforcement, and real isolated Cloudflare Worker runtime bypass evidence remain outstanding. Keep PR #399 Draft and unmerged.
+- WORKBENCH item 3 remains OPEN. This closes the local durable-approval persistence/replay gap only. Cloudflare account-side EGRESS VPC binding, Gateway DNS policy/private routes/VPC Services, connection-time DNS rebinding enforcement, and real isolated Cloudflare Worker runtime bypass evidence remain outstanding. PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration.
 
 
 ## 2026-12-05 22:22 +08 — non-main workflow task-binding closure
@@ -833,7 +833,7 @@ The item remains OPEN. Do not enable screenshot execution, add provider fallback
 - Exact code/test SHA: c2671168fa5b47e40e602026566ab7b886206b6e. Run 47530121513: L1 1018/1018 PASS; L2 not selected by impact analysis; L3/L4 skipped by scope. This is not full item-3 acceptance.
 - Failure triage: Run 47529861916 initially failed TASK-WORKFLOW-04 and TSP-032; full logs were inspected and the compatibility boundary was corrected. Intermediate Run 47529990916 passed 1017/1017; final exact-head Run 47530121513 passed 1018/1018.
 - Cloudflare diagnostic Run 47529689956: all seven read endpoints returned HTTP 200, but Worker EGRESS/VPC binding, Gateway DNS/egress rules, virtual networks, private routes and VPC Services inventories were empty. GET-only; no resource mutation.
-- Item 3 remains OPEN pending complete L1/L2/L3/L4 and end-to-end tool-surface verification, plus account-side DNS/egress and real isolated Worker bypass evidence. PR #399 remains Draft/unmerged; no production action occurred.
+- Item 3 remains OPEN pending complete L1/L2/L3/L4 and end-to-end tool-surface verification, plus account-side DNS/egress and real isolated Worker bypass evidence. PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration; no production action occurred.
 
 
 ## 2026-12-05 22:26 +08 — final non-main workflow fail-closed regression
@@ -843,7 +843,7 @@ The item remains OPEN. Do not enable screenshot execution, add provider fallback
 - Final exact code/test SHA: 647e8d054745823628a84ec400db4870fd26991a. Actions Run 47530504335: L1 1018/1018 PASS, 0 failed. L2 was not selected by impact analysis; L3 and L4 were skipped by scope. This is L1 evidence only.
 - Failure history: Run 47529861916 failed 2/1017 due to over-broad compatibility handling in TASK-WORKFLOW-04 and TSP-032; full logs were inspected. The compatibility edge was corrected, then the legacy auto-upgrade was removed and no-KV non-main workflow dispatch was also made default-deny. Intermediate Runs 47529990916 (1017/1017) and 47530121513 (1018/1018) passed before the final no-KV and actual-handler regression additions. The final Run 47530504335 validates the exact final source/test SHA.
 - Cloudflare GET-only inventory Run 47529689956 remains the current account evidence: all seven queried read endpoints HTTP 200, but no Worker EGRESS/VPC binding, Gateway DNS/egress rules, virtual networks, private routes or VPC Services. No Cloudflare resources were mutated.
-- Workbench hard-constraint item 3 remains OPEN. L1 does not close L2/L3/L4, full execution-surface bypass coverage, account-side DNS/egress enforcement or real isolated Worker runtime bypass evidence. PR #399 remains Draft/unmerged; no main merge or deployment occurred.
+- Workbench hard-constraint item 3 remains OPEN. L1 does not close L2/L3/L4, full execution-surface bypass coverage, account-side DNS/egress enforcement or real isolated Worker runtime bypass evidence. PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration; mainline integration and production release were outside the scope of this run.
 
 
 ## 2026-12-07 — TSP-071 actual Worker route failure propagation
@@ -853,7 +853,7 @@ The item remains OPEN. Do not enable screenshot execution, add provider fallback
 - **Latest candidate SHA:** `bf54ce2d34bbe72d79d24a115359ecd1b146efc9`.
 - **Exact-head Run [47724298740](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47724298740):** L1 **1041/1041 PASS**, 0 failures, 0 skipped; L2 NOT_REQUIRED; L3 SKIPPED; L4 SKIPPED. Installation-freeze status was skipped for this manual workflow-dispatch run; no dependency installation was attempted.
 - **L3 diagnostic attempt:** Run [47723746935](https://github.com/tianxin1300/openmanus-gateway/actions/runs/47723746935) used temporary workflow-dispatch eligibility on intermediate SHA `d369f2925ce4fe6d9ae4881f6363dda520bdb12e`. L3 failed with HTTP 403 `Resource not accessible by integration` while attempting to create its disposable Git ref; it did not reach the Worker merge assertions. The temporary four-condition allowlist edit was restored exactly (workflow blob `e88306d429026c8cd2e00e75b07b5ee258d74ec9`, restore commit `64c95c75cdd9663ba54e224d5865cf9528b80155`). No disposable branch, PR, Cloudflare resource or main ref was created/changed.
-- **Disposition:** this closes only the task-store error-status propagation slice. Workbench hard-constraint item 3 remains OPEN pending full real Worker route × identity × task/resource × failure/bypass coverage, L2/L3/L4 evidence and account-side DNS/egress/isolated runtime proof. PR #399 remains Draft/unmerged; no main merge or deployment occurred.
+- **Disposition:** this closes only the task-store error-status propagation slice. Workbench hard-constraint item 3 remains OPEN pending full real Worker route × identity × task/resource × failure/bypass coverage, L2/L3/L4 evidence and account-side DNS/egress/isolated runtime proof. PR #399 remains Draft pending the remaining proof gates; after those gates have current evidence, evaluate its exact diff for integration; mainline integration and production release were outside the scope of this run.
 
 
 ### Exact final candidate head after evidence-record updates

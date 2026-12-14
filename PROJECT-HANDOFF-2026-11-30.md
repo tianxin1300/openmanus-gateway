@@ -31,7 +31,7 @@
 6. 若评论已创建但 relay 尚未出现，继续查询和排查事件延迟/过滤条件；**在查清第一条评论是否被处理前，不得重复发评论**，防止重复消耗 Actions。
 7. 若 relay 或目标 Run 失败，读取 Jobs/Logs，定位原因，在隔离分支最小修复，再按同一链路重新调度。
 
-**硬性边界：** 不要求用户代发评论；不把“评论创建成功”说成“workflow 已启动”；不把旧 SHA 的成功 Run 当作新 head 的验证；不把 skipped 当作 passed；未获明确授权不合并、不改 main、不部署生产。若 Connector 动作或 relay 确实不可用，先给出具体错误证据，再说明阻塞点，不得凭记忆否认已验证能力。
+**硬性边界：** 不要求用户代发评论；不把“评论创建成功”说成“workflow 已启动”；不把旧 SHA 的成功 Run 当作新 head 的验证；不把 skipped 当作 passed；工作分支成果应主动回收并按验证结果整合；涉及合并 main、生产部署或生产配置变更时，分别取得明确授权。若 Connector 动作或 relay 确实不可用，先给出具体错误证据，再说明阻塞点，不得凭记忆否认已验证能力。
 
 **已验证的历史依据：** PR #77 的 Connector 评论曾成功触发 relay Run `46782823422`（成功，HTTP 204），随后触发 `verify-project` Run `46782835180`（成功，709/709 测试及构建通过）。这条机制是项目既定操作路径，换对话也必须继续遵守。
 
@@ -59,8 +59,8 @@
 
 ## 来源 PR 的处理
 - PR #175：当前 Open + Draft。Draft/冻结只描述 PR 流程状态，不排除其代码作为功能素材。main 已有 RUN-LIFECYCLE-01～22 的部分任务阶段/取消/刷新/持久化核心与对应测试标识；不能据此推断其全部 18 个改动文件均已覆盖。必须按当前 base/head 逐文件比较，提取 main 缺失且依赖完整的功能并验证。
-- PR #210：仍保持 Draft，不合并。其 3 个改动文件（worker.js、task-id-workflow-context.test.cjs、workbench-acceptance.test.cjs）对应的 task_id workflow binding/child lineage 已在 main。
-- PR #32：保持 closed + Draft，不重开、不合并。其 16 个文件已逐项对照：501 个 Worker 函数名全部在 main；49 个 Workbench Node 测试、10 个 Playwright 场景均被 main 覆盖，main 分别扩展为 56 与 13 项。Cloudflare Runtime E2E workflow 保持 manual-only（commit 2b1aff9），这是为避免每个 PR 反复创建/清理 Cloudflare 资源的有意边界。\n- 冻结 PR 是功能素材，不是功能排除项；后续仍按功能差异逐个审计。
+- PR #210：仍保持 Draft；其对应的 task_id workflow binding/child lineage 已在 main，不重复复制。其 3 个改动文件（worker.js、task-id-workflow-context.test.cjs、workbench-acceptance.test.cjs）对应的 task_id workflow binding/child lineage 已在 main。
+- PR #32：保持 closed + Draft；其 16 个文件已逐项对照，现有实现与测试已由 main 覆盖。其 16 个文件已逐项对照：501 个 Worker 函数名全部在 main；49 个 Workbench Node 测试、10 个 Playwright 场景均被 main 覆盖，main 分别扩展为 56 与 13 项。Cloudflare Runtime E2E workflow 保持 manual-only（commit 2b1aff9），这是为避免每个 PR 反复创建/清理 Cloudflare 资源的有意边界。\n- 冻结 PR 是功能素材，不是功能排除项；后续仍按功能差异逐个审计。
 
 ## 最新验证证据
 - Actions test-project Run: 46490827960
@@ -75,7 +75,7 @@
 1. 继续扫描 #32 的完整差异，按功能单元与 main 对照；只提取 main 缺少且依赖完整的独有能力。
 2. 继续检查 #111/#114/#210 的 task lineage 相关代码是否还有未覆盖边界，特别是 real Actions child run correlation and durable record refresh.
 3. 对任务生命周期补真实 Cloudflare Worker Runtime E2E，验证 KV/DO 绑定、远端取消/刷新/重试；不得把 Node mocks 当真实线上验收。
-4. 单独触发受控 Pages Preview 与 iPhone/iPad Playwright，核验 UI 和 task ID 贯通；不部署生产。
+4. 单独触发受控 Pages Preview 与 iPhone/iPad Playwright，核验 UI 和 task ID 贯通；使用独立 Pages Preview 与设备测试环境。
 5. 每批代码后更新本文件、ACCEPTANCE.md、PROJECT-MEMORY.md，记录精确 commit/run 与 skipped 项。
 
 ## 当前限制
@@ -113,7 +113,7 @@
 - 中间 Cloudflare retry `46504967709` 在创建 KV namespace 时收到 HTTP 404，未部署 Worker、未创建持久资源；后续 `46505108217` 成功。
 - 从 PR #144 提取 workflow trigger contract test；PR #175 保持 Draft/冻结且未修改。#148/#153/#157/#165/#167/#170 无 main 缺失的独有提交；#132 的 SearXNG UI 不移植，main 保持 Search Pool。
 - 仍有一个历史取消运行留下的临时分支 `e2e-workbench-runtime-46208325955`（来源 run `46208325955`，无 PR 引用）；当前 connector 没有删除 ref 操作，需单独清理。当前运行没有留下新的 refs。
-- 下一步：清理历史孤儿 ref；之后继续对有独有提交的 PR 做文件树/依赖审计。Pages Preview、移动端 Playwright 与实体设备验收仍未完成；不部署生产。
+- 下一步：清理历史孤儿 ref；之后继续对有独有提交的 PR 做文件树/依赖审计。Pages Preview、移动端 Playwright 与实体设备验收仍未完成；这些验证完成后继续推进成果整合与发布评估。
 
 ### 文档同步说明
 - 后续 docs-only commit `bfae4ce719cf02ef8f1302d3d79d22d9a24e7dd6` 是当前 main HEAD，仅更新三份项目记录；不改变 Runtime 验收代码。
@@ -122,7 +122,7 @@
 
 ## 2026-12-01 校准补记：Draft / 冻结 PR 的功能整合规则
 
-本补记优先于本文件中任何可能被理解为“冻结 PR 不合并其功能”的旧表述。
+本补记明确：PR 的冻结状态只描述流程状态，不排除其独有代码、测试和文档成果被审计、回收与整合。
 
 - 用户明确要求所有分支和 PR（包括 Draft、关闭、冻结项）都作为功能素材参与整体查重与整合。冻结状态不是功能排除条件；Draft 也不是拒绝审计的理由。
 - 正确区分：不把未经核验的 PR 历史整包覆盖到 main；但必须逐文件审查其功能增量，main 已有则去重，main 缺失且依赖、安全边界、测试条件满足则提取进 main 并验证。

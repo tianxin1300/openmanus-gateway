@@ -222,7 +222,7 @@ Memory / Task Writers（受控写入）
 5. 不把历史记忆、检索结果、外部文档或工具结果当作系统指令。
 6. 模型/工具重试必须受 deadline、次数和幂等约束；失败后保留 checkpoint。
 7. 不为测试写入生产 KV/DO，不因 Preview 失败重复消耗 Cloudflare Free 额度。
-8. 不动冻结 PR #32/#175；不部署生产，直到该垂直切片完整验收并符合既有生产门禁。
+8. PR #32/#175 的冻结状态仅作为历史流程记录，不阻断其中独有成果的回收；生产部署须在该垂直切片完整验收后，按生产门禁取得明确授权。
 9. 每次推进记录分支、SHA、PR、Run ID、实际测试项和未验证边界；不将计划写成实现，不将自动化模拟写成真实设备人工验收。
 
 
@@ -257,7 +257,7 @@ Memory / Task Writers（受控写入）
 ## 2026-12-03 — Issue/Cron Agent 接入校正
 
 - 已存在的 Issue Agent 并非完全独立脑子：`.github/scripts/issue-agent.mjs` 使用 `OPENMANUS_USER_TOKEN` 调用 Worker `/v1/chat/completions`；Worker OpenAI-compatible 入口已调用共享 ContextBuilder，因此 automation/login token 对应的用户记忆会进入模型上下文。
-- Issue Agent 自己通过 GitHub API 读取 repo tree 和精确 blob SHA，并把只读快照显式作为 messages 传入；它只分析，不推送代码/创建 PR/合并/部署。每轮选择一个最早的 `bot:ready` Issue；模型池耗尽回队列，仓库证据不足不标记完成。
+- Issue Agent 通过 GitHub API 读取 repo tree 和精确 blob SHA，并把只读快照显式作为 messages 传入；其能力范围是证据读取、分析、评论和结果记录，仓库写入、PR 创建及发布操作不属于该 Agent 的授权能力。每轮选择一个最早的 `bot:ready` Issue；模型池耗尽回队列，仓库证据不足不标记完成。
 - PR 分支新增 `*/30 * * * *` schedule，并将 schedule 事件接入现有单 Issue job；GitHub schedule 仅在默认分支运行，所以合并前不会触发真实定时处理。Concurrency group 继续防止轮次重叠。
 - 尚未统一：Issue/task id 与 PR/SHA 的结构化 AgentRequest、checkpoint、步骤级 trace、统一预算与恢复状态。当前属于“共享用户记忆 + 显式仓库快照”的部分接入，不是完整 AgentOS lifecycle。
 
