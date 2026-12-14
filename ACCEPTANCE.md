@@ -1953,7 +1953,7 @@ Historical five-stage reference (2026-12-03; superseded): the following sequence
 
 - **新增跨模块治理门槛，不新增既有工程验收分母。** 新增/修订产品、架构、安全或工程认知后，不得止步于 MD；必须完成 main/PR/分支历史去重、代码入口映射、真实缺口清单、唯一整改任务、代码修复、正向/负向/反绕过测试、真实运行和当前完整 SHA 证据；验证通过的独有成果应及时整合到指定工作主线并回写权威记录。合并 main 与生产部署分别遵循当轮用户指令和各自授权门禁，不得把 main 合并或生产部署作为阻止工作分支整合的理由。
 - 统一状态：COGNITION_SYNCED → IMPLEMENTATION_MAPPED → REMEDIATION_IN_PROGRESS → EVIDENCE_PENDING → VERIFIED → INTEGRATED_AND_RECORDED（工作分支整合）；如需合并 main，另记录 MAIN_MERGED；如需生产发布，另记录 PRODUCTION_RELEASED。因权限/环境/依赖/证据缺失可标记 BLOCKED。SKIPPED、Mock、旧 SHA 和文档描述不构成通过。
-- 每项记录认知 ID、权威文档、main 基线 SHA、已检查 PR/分支、实现入口、测试矩阵、当前 head SHA、Actions Run/Job、真实 Preview/Runtime 证据、合并 SHA 和剩余风险。
+- 每项记录认知 ID、权威文档、main 基线 SHA、已检查 PR/分支、实现入口、测试矩阵、当前 head SHA、Actions Run/Job、真实 Preview/Runtime 证据、工作分支整合 SHA；如发生 main 合并则另记 MAIN_MERGED SHA，如发生生产发布则另记发布证据，并记录剩余风险。
 - **本次审计治理认知状态：COGNITION_SYNCED；代码审计与整改尚未核销。** PR #397 当前已知移动端文件切换测试失败必须按失败日志修复并对当前 head 完成适用验收，不能以文档同步替代。
 - 本门槛不改变 Workbench 十项硬约束、Workbench 14 项或 AgentOS UCK 的既有分母和历史核销状态。
 ## 2026-12-03 — 认知核销流程接入统一审计链路（设计补齐，代码待核）
