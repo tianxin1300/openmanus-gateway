@@ -62,6 +62,7 @@ test('CF-PREVIEW-005: Observability settings are read but request-log query is n
   assert.match(previewStep, /PREVIEW_REQUEST_LOGS_SAMPLE_RATE/);
   assert.match(previewStep, /PREVIEW_SCRIPT_SETTINGS_KEYS/);
   assert.match(previewStep, /PREVIEW_OBSERVABILITY_CONFIG_PRESENT/);
+  assert.match(previewStep, /PREVIEW_OBSERVABILITY_CONFIG_STATE/);
   assert.match(previewStep, /PREVIEW_LOGS_CONFIG_KEYS/);
   assert.match(previewStep, /PREVIEW_REQUEST_LOG_QUERY=NOT_RUN_POST_REQUIRED_BY_LOG_QUERY_API/);
 });
@@ -75,6 +76,8 @@ test('CF-PREVIEW-006: Audit Logs v2 query is bounded, cursor-paginated and repor
   assert.match(previewStep, /params\["cursor"\] = cursor/);
   assert.match(previewStep, /def query_audit\(/);
   assert.match(previewStep, /"resource_product": "workers"/);
+  assert.match(previewStep, /"resource_type": \[/);
+  assert.match(previewStep, /"workers\.previews\.deployments"/);
   assert.match(previewStep, /"resource_id": production_kv/);
   assert.match(previewStep, /"resource_id": preview_kv/);
   assert.match(previewStep, /label \+ "_PAGINATION_TRUNCATED="/);
