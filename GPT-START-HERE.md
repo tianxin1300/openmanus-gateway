@@ -10,6 +10,7 @@
 4. `ACCEPTANCE.md`：验收记录、精确 SHA、Run / Job 证据和未核销项。
 5. 本任务对应的专题文档，例如 `WORKBENCH-HARD-CONSTRAINT-AUDIT.md`、`AGENTOS-COGNITIVE-ARCHITECTURE.md`、`CORE-CAPABILITY-ARCHITECTURE.md`。
 6. 涉及 Cloudflare Actions 凭据时，必须读取 `CLOUDFLARE-ACTIONS-AUTHORIZATION.md`。
+7. `BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md`：全仓库唯一的反重复开发、分支/PR 成果回收与验收证据整合规则。
 
 如历史交接、旧摘要与当前 main / PR / 新鲜 Actions 证据冲突，以当前仓库代码和最新可验证证据为准；权威文档负责记录规则，不可替代真实运行证据。
 
@@ -62,8 +63,3 @@
 ## Mandatory branch and deliverable reconciliation gate (2026-12-14)
 
 Before creating any branch, repair, refactor, replacement PR, or duplicate test work, reconcile the current main implementation with **all** remote branches, all open and closed PRs, commit ancestry, actual file/call-path/test differences, and exact-SHA Actions evidence. A documented gap is not proof of missing code: `IMPLEMENTED_NOT_INTEGRATED` requires preserving the existing implementation and adding only the missing integration/verification; `VERIFIED_REUSABLE` must be reused; `GAP_NOT_VERIFIED` must be investigated before development. Recover unique branch/PR value before retiring duplicates. Do not repeat passing tests without a concrete code/test/environment/acceptance change. Maintain one canonical implementation/evidence record and disclose incomplete pagination or permissions. Follow [BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md](./BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md) as the mandatory repository-wide gate; this section does not replace this document's subject-specific authority.
-
-
-## Current mandatory repository-wide anti-duplication gate
-
-This document is governed by the [repository-wide Branch, PR, and Deliverable Reconciliation Policy](./BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md). Before any new implementation, repair, refactor, test expansion, integration, or cleanup, reconcile the current main SHA, every remote branch, every open and closed PR, commit ancestry, actual code/test/documentation diffs, and exact-SHA Actions evidence. **Do not repeat or recreate existing work:** reuse the canonical implementation and tests; continue an existing suitable branch/PR; create a new branch, PR, implementation, or test suite only when a concrete, documented gap and the lack of a suitable existing owner are proven. Recover unique value before retiring anything. Reuse unchanged valid evidence and do not rerun identical tests without a recorded reason. Stop once the required behavior is evidenced; do not loop through repeated audits or reimplementation without a material repository/state change. Historical snapshots in this file are not proof of current state.
