@@ -30,14 +30,14 @@ Updated: 2026-12-14
 ## Validation boundary
 
 - New tests: `tests/task-correlation-envelope.test.cjs`, cases P0-UEAP-001..003.
-- Initial exact-head run `49271884788` passed L1/L2 and L3; L4 was skipped. This evidence predates the nested-lineage follow-up commits and does not validate the current head.
-- Follow-up commits: `3a4aaf790c4f24650c872a11697dbd4f3b9aa50c` (worker) and `22ac3f0fe2244635a5ee573ffbbbc07a77bbdbd3` (test). Await a fresh exact-head Actions run before merge.
+- Latest exact-head run `49272948089` on `397b2583c9dbb37a94f4f5be913aff375333bbb3`: L1 PASS (1,069 tests), L2 PASS (affected integration suite), L3 PASS (GitHub lifecycle and Workbench merge/CAS E2E); L4 SKIPPED by workflow selection. This run does not cover subsequent parent-lineage hardening commits.
 - Build: not run; current repository policy disables Build.
-- L2/L3/L4 and real runtime: not claimed.
+- Build: not run; current repository policy disables Build.
+- L4 browser/device/isolated preview matrix: skipped, not claimed. Real production runtime: not claimed.
 - This is a focused task-record/event-envelope increment, not a claim that cross-entry UEAP, Audit Core, durable state machine or Evidence Ledger is complete.
 
 ## Next steps
 
-- Run the new focused tests and existing task-lineage / Workbench policy suites on the latest exact branch SHA.
+- Run the new focused tests and existing task-lineage / Workbench policy suites on the latest exact branch SHA after the parent-lineage hardening.
 - Inspect exact diff and latest Actions results.
-- Only then merge according to the required checks and current repository ownership. Do not modify PR #1436 or its files.
+- Only then merge according to required checks. Do not modify PR #1436 or its files.
