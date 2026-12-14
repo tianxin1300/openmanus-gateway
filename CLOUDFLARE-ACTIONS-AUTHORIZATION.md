@@ -1,6 +1,8 @@
 # Cloudflare Actions 授权与凭据登记
 
 > 本文件是聚合体仓库中 Cloudflare GitHub Actions 授权的权威说明。它登记授权事实、Secret 名称和调用边界；**不保存、不请求、不展示任何 Token 明文**。
+>
+> **连接器边界：** ChatGPT 远程 GitHub 仓库操作使用当前会话的 GitHub Connector（mcp__GitHub__...）；仓库内 Worker/MCP endpoint 属于产品运行时的另一执行面，不能替代 GitHub Connector。受控 Relay 使用的 DISPATCH_TOKEN 与本文件登记的 Cloudflare API Token 是不同凭据，权限与用途不得混淆。Connector 与 PR #77 的调度细节见 [GITHUB-CONNECTOR-OPERATING-CONTRACT.md](./GITHUB-CONNECTOR-OPERATING-CONTRACT.md)。
 
 ## 授权状态
 
