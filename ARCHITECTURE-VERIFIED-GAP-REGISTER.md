@@ -602,7 +602,7 @@ This section records the ownership boundary for this reconciliation pass; exact 
 - The eight `code/project-mwx*` refs point to commits already in main. The four `code/recover-stale-*` refs share one old SHA; historical failure does not prove cleanup safety. Temporary E2E refs are not retired based only on run completion or shared SHA.
 - P0 matrix impact: this workstream closes no P0 runtime acceptance item and changes no P0 implementation status. Task correlation/Event Envelope remains governed by its existing P0 work item; documentation cleanup and E2E branch lifecycle are not substitutes for that acceptance.
 
-The PR #1436 branch is stale relative to this base. Its useful missing entry documents and historical acceptance taxonomy were recovered into PR #1464 without merging its old tree. Its duplicate governance prose and stale open-PR snapshot are not authoritative; consult the live scan and the linked acceptance record for current dispositions.
+PR #1436 was closed as superseded after its useful missing entry documents and historical acceptance taxonomy were recovered into PR #1464. Its source branch and commits remain; its duplicate governance prose and stale open-PR snapshot are not authoritative. No branch was deleted.
 
 
 ---
