@@ -708,3 +708,35 @@ This is a focused source comparison of current main and the actual Worker/test b
 - #399 and #403 are diverged from one another (compare: 1005 ahead / 48 behind); neither is a clean stack. Do not merge either whole branch.
 
 **P0 integration gap confirmed:** main still lacks one execution identity envelope that creates `task_id`, `parent_task_id`, `correlation_id` and `agent_run_id` once, persists task/run lifecycle events, propagates the same correlation into provider model calls and workflow children, and retains audit evidence. The safe recovery target is a narrow adapter/contract into the existing Workbench task lifecycle; do not rewrite AgentOS core or its state machine. Positive, negative, child-inheritance, provider-call and failure-persistence tests must be added on the current main base before this gap can be closed.
+
+
+### 14.3 Current-main supersession audit — historical #1270 findings refreshed (2026-12-14)
+
+**Workbench #399 overlap: several Dec 7 “missing on main” claims are now superseded.**
+
+- Current main `worker.js` blob `e39e1fdaa679288e4c38cad0067898dbb80ecbf6` has `codeTaskLoad(..., { strictRead: true })` support and 17 strict-read callsites. The helper still defaults to legacy missing-record behavior when strict mode is not requested; every authorization-critical callsite still needs route-level coverage, but the historical claim that main had no strict-read path is false.
+- Main's `fsToolArgsValidate()` and `fsToolPolicyCheck()` are present. Their function bodies are byte-identical to #399's versions; `tests/agent-tool-policy.test.cjs` is also byte-identical on main and #399. The historical claim that typed tool schemas/shared policy are absent from main is false.
+- Main's `codeTaskLoad`, `codeTaskRecord`, `codeWorkbenchBranchCreateUnlocked`, `codeWorkbenchBranchMergeUnlocked`, `codeVerifyStart`, `codeTaskManifestNormalize` and `codeWorkflowContext` are also byte-identical to #399. Do not re-port these helpers from #399 or count their historical PR tests as new implementation.
+- This does **not** close Workbench item 3. Full route × principal × task/resource × failure/bypass HTTP coverage, provider adapter parity, and end-to-end cancellation/recovery evidence remain open.
+
+**#355 overlap: implementation superseded; retain only the missing regression tests if adapted.**
+
+- Current main creates the immutable Manifest server-side from `task_objective` + `allowed_paths`; the frontend sends those fields. Main's merge/reject paths use strict task reads, checkpoint/Manifest validation and unified policy. The #355 branch's manual create path accepts a client-supplied Manifest and its merge/reject paths lack the current strict-read/policy contract.
+- Main's `tests/workbench-ui.spec.cjs` and #355's version are identical. Main's `tests/task-manifest.test.cjs` has six tests; #355 has three additional manual-path tests (manual branch create, save/reject outside locked scope, and UI objective/path submission). The code is already on main; the only plausible recovery is to adapt these three tests to current main, not copy the older Worker/frontend implementation.
+
+**#403 vs #399: task-level lineage and provider-call correlation are different scopes.**
+
+- Main has no `correlation_id` or `agent_run_id` in Worker task records. #403 adds task-level correlation validation, parent-task inheritance, Agent-run identity and task/model-call/workflow lifecycle events (UEAP-WB-01…07). Its exact historical Run `47351840402` succeeded, but L2 browser, L3 GitHub API E2E and L4 were skipped; it is not current-main acceptance.
+- #399's correlation fields are in ProviderAccount model-call policy/audit, not in its `codeTaskRecord()`; they do not supply #403's task/child lineage or lifecycle events. Reuse one stable task identity and propagate it to provider calls; do not mint independent correlation IDs at each adapter.
+
+**Provider/Local Runtime branch family: several distinct designs, no accepted main implementation.**
+
+- Current main has no `ProviderAccount`, `AuthGrant`, `providerAccountRouteContext` or provider-account UI. #679 is the account-lifecycle base; #721 adds provider gateway policy/route guards (compare #679→#721: 385 ahead / 2 behind). It is not a narrow additive patch and its Workbench integration must preserve current main's strict-read/Manifest/tool-schema behavior.
+- #951 is a separate `runtime/local/provider-token-vault.mjs` design (external key provider, AES-256-GCM, owner/provider/grant-bound AAD and per-record lock). #953 uses `provider-local-runtime/vault.cjs` (scrypt-derived key, AES-256-GCM and atomic file persistence). #952 supplies a dependency-injected local-runtime core whose auth/grant/vault/transport are stubs. These are not interchangeable implementations.
+- #952/#953/#978 share the same Worker blob; #978 is near-descendant of #953 (204 ahead / 1 behind) and adds SIWC/CLI/bridge/runtime identity plus a larger vault/test surface. #978 does not include #721's `providerPolicyEvaluateModelCall()`; these branches are complementary but not composable by wholesale merge.
+- #978 exact-head Run `48873435938` failed its new installation-freeze inventory test because the test forbids `actions/setup-node@v4` in `deploy-worker.yml`, which is already present on current main; the branch and main deploy workflow both have that setup step and no package-manager install command. This is a test/baseline mismatch, not proof that the branch added an install to deploy-worker. The branch also adds a separately gated installation-preparation workflow; current main still records installation freeze active, so do not adopt or dispatch that path without explicit authorization.
+- #679/#951/#952/#953 have historical exact-head green L1/L2/L3 subsets with L4 skipped; #721 has historical L1 failures and no current exact-head validation; #978 has the failure above. None is accepted for main.
+
+**#424 Relay:** current main lacked concurrency serialization. Existing PR #424 has now been narrowed to current-main Relay content plus only the concurrency group and a contract test; its former installation-preparation exception was removed. Exact head `4e36c2f0f46c1515f01503950ed5c96c1d62c29f`, Run `49271613017`: L1/L2 PASS, L3 PASS, L4 SKIPPED. It remains an open Draft PR and is not merged.
+
+**Disposition:** the stale Dec 7 #1270 status rows must not be copied as current truth. The remaining P0 architecture gaps are the task-level execution identity/event envelope, complete route-level fail-closed matrix, and ProviderAccount/AuthGrant integration boundary. Existing AgentOS/Workbench state machine remains the authority; implement adapters/contracts, not a core rewrite.
