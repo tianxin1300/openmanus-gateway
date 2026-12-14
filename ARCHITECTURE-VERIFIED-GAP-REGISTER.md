@@ -590,9 +590,19 @@ Do not mark GitHub source linking, import, build isolation, provenance attestati
 
 The above is a P7 decomposition under the existing roadmap. P0–P6 execution/governance closure remains the prerequisite for broad third-party runtime and commerce rollout; narrowly scoped P7 contracts and source-link research may proceed in parallel where required by a concrete integration.
 
+## 13. 2026-12-14 — Branch/PR recovery and P0 scope reconciliation
+
+This section records the ownership boundary for this reconciliation pass; exact Actions evidence and historical branch dispositions are maintained in the existing [ACCEPTANCE.md ledger](./ACCEPTANCE.md). It does not create a second acceptance denominator or claim that old branch work is merged.
+
+- Refreshed base: `main=7753ea9017245a7a667f2c5b9b16068191a4327a`; its only commit beyond the scanned `3164cf9a0e499383934e936c4ae2a536c2b09bff` adds the README reconciliation/navigation entry, with no overlapping changed path.
+- Existing implementation owner: PR #1464, branch `docs/repository-wide-no-repeat-work-20261214`, pre-change head `a6428f52a54ba2720affb739529921f00bf0e778`. No new branch or PR was created.
+- PR #377's merge `90e5113ef83fc1264dfae59f3e9ce7f21c60431a` is in current main; the related #371 memory/context work and tests are already represented there.
+- PR #65's code-model timeout is present in main; #69/#73 project-registry implementation and tests are present in main. #61 E2E paths are reused and extended in the existing lifecycle workflows, not copied from the old PR tree.
+- PR #454/#453 share the same head and patch; current main owns the tool-policy path. PR #67's old Phase-2 matrix is not a second current acceptance source; use the existing charter and historical acceptance taxonomy.
+- The eight `code/project-mwx*` refs point to commits already in main. The four `code/recover-stale-*` refs share one old SHA; historical failure does not prove cleanup safety. Temporary E2E refs are not retired based only on run completion or shared SHA.
+- P0 matrix impact: this workstream closes no P0 runtime acceptance item and changes no P0 implementation status. Task correlation/Event Envelope remains governed by its existing P0 work item; documentation cleanup and E2E branch lifecycle are not substitutes for that acceptance.
+
+The PR #1436 branch is stale relative to this base. Its useful missing entry documents and historical acceptance taxonomy were recovered into PR #1464 without merging its old tree. Its duplicate governance prose and stale open-PR snapshot are not authoritative; consult the live scan and the linked acceptance record for current dispositions.
+
 
 ---
-
-## Mandatory branch and deliverable reconciliation gate (2026-12-14)
-
-Before creating any branch, repair, refactor, replacement PR, or duplicate test work, reconcile the current main implementation with **all** remote branches, all open and closed PRs, commit ancestry, actual file/call-path/test differences, and exact-SHA Actions evidence. A documented gap is not proof of missing code: `IMPLEMENTED_NOT_INTEGRATED` requires preserving the existing implementation and adding only the missing integration/verification; `VERIFIED_REUSABLE` must be reused; `GAP_NOT_VERIFIED` must be investigated before development. Recover unique branch/PR value before retiring duplicates. Do not repeat passing tests without a concrete code/test/environment/acceptance change. Maintain one canonical implementation/evidence record and disclose incomplete pagination or permissions. Follow [BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md](./BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md) as the mandatory repository-wide gate; this section does not replace this document's subject-specific authority.

@@ -24,6 +24,7 @@ on:
         default: ""
 
 permissions:
+  actions: read
   contents: write
   pull-requests: read
 
@@ -37,6 +38,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Checkout the cleanup policy helper
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
       - name: Validate manual request and clean merged branches
         uses: actions/github-script@v7
         env:
@@ -48,6 +54,11 @@ jobs:
             const owner = context.repo.owner;
             const repo = context.repo.repo;
             const repository = `${owner}/${repo}`;
+            const {
+              hasRunOwnershipEvidence,
+              parseE2ERef,
+              referencesOpenPullRequest
+            } = require("./scripts/branch-cleanup-policy.cjs");
             const defaultBranch = context.payload.repository?.default_branch;
             const mode = process.env.CLEANUP_MODE;
             const minAgeDays = Number(process.env.MIN_AGE_DAYS);
@@ -80,16 +91,120 @@ jobs:
               owner, repo, per_page: 100
             });
             const closedPRs = await github.paginate(github.rest.pulls.list, {
-              owner, repo, state: "closed", base: "main", per_page: 100
+              owner, repo, state: "closed", per_page: 100
             });
             const openPRs = await github.paginate(github.rest.pulls.list, {
               owner, repo, state: "open", per_page: 100
             });
-            const openHeads = new Set(
-              openPRs
-                .filter(pr => pr.head.repo?.full_name === repository)
-                .map(pr => pr.head.ref)
-            );
+            const mainSha = (await github.rest.git.getRef({
+              owner, repo, ref: "heads/main"
+            })).data.object.sha;
+            const runCache = new Map();
+            const sourceInMainCache = new Map();
+
+            async function e2eOwnership(name, sha, currentMainSha) {
+              const identity = parseE2ERef(name);
+              if (!identity) return null;
+
+              let run = runCache.get(identity.runId);
+              if (!run) {
+                try {
+                  const response = await github.rest.actions.getWorkflowRun({
+                    owner, repo, run_id: Number(identity.runId)
+                  });
+                  run = response.data;
+                } catch (error) {
+                  if (error.status === 404) {
+                    core.info(`Skipping ${name}: originating Actions run ${identity.runId} is unavailable.`);
+                    return null;
+                  }
+                  throw error;
+                }
+                runCache.set(identity.runId, run);
+              }
+
+              let sourceInMain = sourceInMainCache.get(identity.runId);
+              if (sourceInMain === undefined) {
+                let comparison;
+                try {
+                  comparison = await github.rest.repos.compareCommits({
+                    owner, repo, base: run.head_sha, head: currentMainSha
+                  });
+                } catch (error) {
+                  if (error.status === 404) {
+                    core.info(`Skipping ${name}: source commit ${run.head_sha} is unavailable for ancestry verification.`);
+                    return null;
+                  }
+                  throw error;
+                }
+                sourceInMain = ["ahead", "identical"].includes(comparison.data.status);
+
+                // Squash-merged PR heads are not ancestors of main, but their
+                // original implementation is already represented by the merge.
+                if (!sourceInMain) {
+                  for (const linkedPR of run.pull_requests || []) {
+                    const pr = (await github.rest.pulls.get({
+                      owner, repo, pull_number: linkedPR.number
+                    })).data;
+                    if (
+                      pr.merged_at &&
+                      pr.base.ref === "main" &&
+                      pr.base.repo?.full_name === repository
+                    ) {
+                      sourceInMain = true;
+                      break;
+                    }
+                  }
+                }
+                sourceInMainCache.set(identity.runId, sourceInMain);
+              }
+
+              let commit;
+              try {
+                commit = await github.rest.git.getCommit({ owner, repo, commit_sha: sha });
+              } catch (error) {
+                if (error.status === 404) {
+                  core.info(`Skipping ${name}: branch tip commit ${sha} is unavailable.`);
+                  return null;
+                }
+                throw error;
+              }
+              let markerContent = "";
+              try {
+                const marker = await github.rest.repos.getContent({
+                  owner, repo, path: identity.markerPath, ref: name
+                });
+                if (marker.data.encoding === "base64") {
+                  markerContent = Buffer.from(marker.data.content, "base64").toString("utf8");
+                }
+              } catch (error) {
+                if (error.status !== 404) throw error;
+              }
+
+              let ownerCommit = null;
+              if (identity.role === "test" && commit.data.parents?.length === 1) {
+                try {
+                  const ownerResponse = await github.rest.git.getCommit({
+                    owner, repo, commit_sha: commit.data.parents[0].sha
+                  });
+                  ownerCommit = ownerResponse.data;
+                } catch (error) {
+                  if (error.status !== 404) throw error;
+                }
+              }
+
+              return hasRunOwnershipEvidence({
+                name,
+                commitMessage: commit.data.message,
+                markerContent,
+                tipParents: commit.data.parents,
+                ownerCommit,
+                repository,
+                run,
+                sourceInMain,
+                cutoff
+              }) ? { runId: identity.runId, attempt: identity.attempt } : null;
+            }
 
             const protectedNames = new Set([
               "main", "master", "develop", "development", "staging", "production"
@@ -101,7 +216,7 @@ jobs:
               const sha = branch.commit.sha;
 
               // Absolute exclusions: never delete main, the default branch, protected branches,
-              // release/hotfix branches, or any branch currently used by an open PR.
+              // release/hotfix branches, or any branch used as an open PR head or base.
               if (
                 name === "main" ||
                 name === defaultBranch ||
@@ -109,7 +224,7 @@ jobs:
                 name.toLowerCase().startsWith("release/") ||
                 name.toLowerCase().startsWith("hotfix/") ||
                 branch.protected ||
-                openHeads.has(name)
+                referencesOpenPullRequest(openPRs, repository, name)
               ) continue;
 
               // Only same-repository PRs merged into main qualify. The current branch tip
@@ -122,18 +237,34 @@ jobs:
                 pr.head.sha === sha &&
                 Date.parse(pr.merged_at) <= cutoff
               );
-              if (!mergedPR) continue;
+              if (mergedPR) {
+                candidates.push({
+                  kind: "merged PR",
+                  name,
+                  sha,
+                  pr: mergedPR.number,
+                  evidence: `PR #${mergedPR.number}`,
+                  completedAt: mergedPR.merged_at
+                });
+                continue;
+              }
 
-              candidates.push({
-                name,
-                sha,
-                pr: mergedPR.number,
-                mergedAt: mergedPR.merged_at
-              });
+              const e2eRun = await e2eOwnership(name, sha, mainSha);
+              if (e2eRun) {
+                const run = runCache.get(e2eRun.runId);
+                candidates.push({
+                  kind: "E2E artifact",
+                  name,
+                  sha,
+                  runId: e2eRun.runId,
+                  evidence: `Actions run ${e2eRun.runId} attempt ${e2eRun.attempt}`,
+                  completedAt: run.completed_at || run.updated_at
+                });
+              }
             }
 
-            core.info(`Scanned ${branches.length} branches and ${closedPRs.length} closed PRs merged against main.`);
-            core.info(`Eligible branches older than ${minAgeDays} days: ${candidates.length}.`);
+            core.info(`Scanned ${branches.length} branches, ${closedPRs.length} closed PRs, and ${openPRs.length} open PRs.`);
+            core.info(`Eligible merged-PR or completed E2E artifact branches older than ${minAgeDays} days: ${candidates.length}.`);
 
             const summary = core.summary
               .addHeading("Merged branch cleanup")
@@ -145,15 +276,17 @@ jobs:
             if (candidates.length) {
               summary.addTable([
                 [
+                  {data:"Kind",header:true},
                   {data:"Branch",header:true},
-                  {data:"PR",header:true},
-                  {data:"Merged at",header:true},
+                  {data:"Evidence",header:true},
+                  {data:"Completed at",header:true},
                   {data:"Tip SHA",header:true}
                 ],
                 ...candidates.map(item => [
+                  item.kind,
                   item.name,
-                  `#${item.pr}`,
-                  item.mergedAt,
+                  item.evidence,
+                  item.completedAt,
                   item.sha
                 ])
               ]);
@@ -182,17 +315,46 @@ jobs:
                   continue;
                 }
 
-                // Recheck open PR usage immediately before deleting.
+                // Recheck both open PR head and base usage immediately before deleting.
                 const stillOpen = await github.paginate(github.rest.pulls.list, {
-                  owner,
-                  repo,
-                  state: "open",
-                  head: `${owner}:${item.name}`,
-                  per_page: 100
+                  owner, repo, state: "open", per_page: 100
                 });
-                if (stillOpen.length) {
-                  skipped.push(`${item.name}: now referenced by an open PR`);
+                if (referencesOpenPullRequest(stillOpen, repository, item.name)) {
+                  skipped.push(`${item.name}: now referenced as an open PR head or base`);
                   continue;
+                }
+
+                if (item.kind === "merged PR") {
+                  const pr = (await github.rest.pulls.get({
+                    owner, repo, pull_number: item.pr
+                  })).data;
+                  if (
+                    !pr.merged_at ||
+                    pr.base.ref !== "main" ||
+                    pr.head.repo?.full_name !== repository ||
+                    pr.head.ref !== item.name ||
+                    pr.head.sha !== item.sha ||
+                    Date.parse(pr.merged_at) > cutoff
+                  ) {
+                    skipped.push(`${item.name}: merged-PR ownership proof changed`);
+                    continue;
+                  }
+                } else {
+                  runCache.delete(item.runId);
+                  sourceInMainCache.delete(item.runId);
+                  const ownership = await e2eOwnership(
+                    item.name,
+                    latest.data.commit.sha,
+                    (await github.rest.git.getRef({ owner, repo, ref: "heads/main" })).data.object.sha
+                  );
+                  if (
+                    latest.data.commit.sha !== item.sha ||
+                    !ownership ||
+                    ownership.runId !== item.runId
+                  ) {
+                    skipped.push(`${item.name}: E2E run/commit ownership proof changed`);
+                    continue;
+                  }
                 }
 
                 // Final hard guard: the main ref is never passed to deleteRef.
@@ -207,7 +369,7 @@ jobs:
                   ref: `heads/${item.name}`
                 });
                 deleted.push(item.name);
-                core.info(`Deleted ${item.name} (merged PR #${item.pr}).`);
+                core.info(`Deleted ${item.name} (${item.evidence}; exact tip ${item.sha}).`);
               } catch (error) {
                 failures.push(`${item.name}: ${error.message}`);
                 core.error(`Failed to delete ${item.name}: ${error.message}`);
@@ -222,7 +384,7 @@ jobs:
             if (deleted.length) summary.addList(deleted);
             if (skipped.length) summary.addHeading("Skipped", 3).addList(skipped);
             if (failures.length) summary.addHeading("Failures", 3).addList(failures);
-            summary.addRaw("\nOnly stale branch refs whose unchanged tip exactly matched a PR merged into main were eligible. The main/default branch is explicitly excluded.\n");
+            summary.addRaw("\nOnly unchanged refs with exact merged-PR provenance or exact run-owned E2E provenance whose source is already in main were eligible. All open PR heads and bases were protected; identical HEAD SHAs alone were never deletion evidence.\n");
             await summary.write();
 
             if (failures.length) {

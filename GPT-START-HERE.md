@@ -5,12 +5,13 @@
 ## 1. 权威读取顺序
 
 1. `GPT-START-HERE.md`（本文件）：入口、优先级和必读清单。
-2. `PROJECT-MEMORY.md`：长期协作规则、Connector → Relay → Actions 操作链、跨对话认知与历史决策。
-3. `DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md`：当前开发边界、测试分层、安装冻结 / Build 禁用 / Preview 独立规则。
-4. `ACCEPTANCE.md`：验收记录、精确 SHA、Run / Job 证据和未核销项。
-5. 本任务对应的专题文档，例如 `WORKBENCH-HARD-CONSTRAINT-AUDIT.md`、`AGENTOS-COGNITIVE-ARCHITECTURE.md`、`CORE-CAPABILITY-ARCHITECTURE.md`。
-6. 涉及 Cloudflare Actions 凭据时，必须读取 `CLOUDFLARE-ACTIONS-AUTHORIZATION.md`。
-7. `BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md`：全仓库唯一的反重复开发、分支/PR 成果回收与验收证据整合规则。
+2. `AGENTS.md`：所有工程 Agent 共用的强制执行入口。
+3. `BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md`：必须先读的唯一治理权威；按其中步骤查重并复用现有分支、PR、提交和测试。
+4. `AGENT-CONTINUITY-AND-HANDOFF.md`：当前项目状态、活动 PR、跨对话交接。
+5. `PROJECT-MEMORY.md`：长期决策和 Connector → Relay → Actions 操作链。
+6. `ACCEPTANCE.md`：验收状态、精确 SHA、Run / Job 证据和未核销项。
+7. 当前 `main`、相关分支和 PR、相关提交/文件差异以及最新精确 SHA Actions 证据；再读本任务专题文档。
+8. 涉及 Cloudflare Actions 凭据时，读取 `CLOUDFLARE-ACTIONS-AUTHORIZATION.md`。
 
 如历史交接、旧摘要与当前 main / PR / 新鲜 Actions 证据冲突，以当前仓库代码和最新可验证证据为准；权威文档负责记录规则，不可替代真实运行证据。
 
@@ -36,7 +37,8 @@
 
 ## 4. 当前执行硬边界
 
-- 先核对当前 main、目标 PR 的 base/head、完整 SHA、历史验收记录和最新 Actions 证据；不要沿用过期摘要。
+- 必须先按 `BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md` 查当前 main、所有分支和 PR 的完整状态及相关成果差异，然后核对目标 PR 的 base/head、完整 SHA、历史验收记录和最新 Actions 证据；不要沿用过期摘要。
+- 不得要求用户重复提供仓库、PR、分支或既有验收信息；先查项目账本和 GitHub。不得把未合并分支中的成果描述为 main 已完成。
 - 安装冻结只禁止安装和新增依赖，不是全项目只读；Build 当前独立禁用，不得执行 `npm run build` 或触发会运行 Build 的流程。
 - L1 / L2 / 静态检查可推进，不得被 L3 / L4 环境阻塞；各层状态必须区分 PASS、FAIL、SKIPPED、BLOCKED、NOT RUN、NOT_REQUIRED。
 - 隔离 Preview 与生产部署分开；生产部署需要单独明确授权。
@@ -56,10 +58,4 @@
 - The manual-only cleanup workflow is `.github/workflows/cleanup-merged-branches.yml` (PR #1425); its narrowly scoped Connector/Relay dispatch exception is in `.github/workflows/controlled-workflow-dispatch-relay.yml` (PR #1431). See [GITHUB-CONNECTOR-OPERATING-CONTRACT.md](./GITHUB-CONNECTOR-OPERATING-CONTRACT.md), section 8, for the exact guardrails and verified run evidence.
 - Always run preview first and review the exact candidate list. Actual deletion requires a separate explicit confirmation and `confirm=DELETE`; never bypass the workflow with direct ref deletion. No unattended schedule is enabled.
 - First preview evidence: Relay Run `49265034526` (HTTP 204); cleanup preview Run `49265052418`; 276 branches scanned, 0 eligible, 0 deleted. This was a preview, not a deletion.
-
-
 ---
-
-## Mandatory branch and deliverable reconciliation gate (2026-12-14)
-
-Before creating any branch, repair, refactor, replacement PR, or duplicate test work, reconcile the current main implementation with **all** remote branches, all open and closed PRs, commit ancestry, actual file/call-path/test differences, and exact-SHA Actions evidence. A documented gap is not proof of missing code: `IMPLEMENTED_NOT_INTEGRATED` requires preserving the existing implementation and adding only the missing integration/verification; `VERIFIED_REUSABLE` must be reused; `GAP_NOT_VERIFIED` must be investigated before development. Recover unique branch/PR value before retiring duplicates. Do not repeat passing tests without a concrete code/test/environment/acceptance change. Maintain one canonical implementation/evidence record and disclose incomplete pagination or permissions. Follow [BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md](./BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md) as the mandatory repository-wide gate; this section does not replace this document's subject-specific authority.

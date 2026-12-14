@@ -1,84 +1,99 @@
 # Branch, PR, and Deliverable Reconciliation Policy
 
 **Effective:** 2026-12-14  
-**Authority:** Mandatory repository-wide execution gate. This policy supplements (and does not replace) the owning architecture, security, acceptance, and test contracts.
+**Authority:** The single repository-wide policy for duplicate-work prevention, branch/PR reuse, evidence reuse, and deliverable recovery. Subject documents retain their own architecture, security, acceptance, and test authority.
 
-## 1. Non-negotiable rule
+## 1. Required task-start reconciliation
 
-No agent, GPT session, Manus run, automation, or contributor may create a new branch, start a repair, refactor, duplicate test suite, or open a replacement PR for an existing architectural/work item until the prior implementation and evidence have been reconciled across the current repository. A gap written in a document is not proof that code is absent. `IMPLEMENTED_NOT_INTEGRATED` means reuse the implementation and close the integration gap; it does not authorize reimplementation.
+Every engineering agent, GPT session, automation, and contributor must read this policy before investigating or changing project work. Before implementation, testing, repair, refactoring, integration, or cleanup:
 
-## 2. Mandatory pre-work repository scan
+1. Read the current `main` ref and full SHA from GitHub; fetch it locally before comparing code.
+2. Enumerate remote branches to the last API page. Record the total, branch name, full HEAD SHA, protection state, and latest commit date/message. A partial page is not a complete scan.
+3. Enumerate open and closed PRs to the last API page. Record total counts and, for relevant PRs, head/base refs and SHAs, merge SHA/status, changed files, commits, reviews, and check runs.
+4. Search the existing task, acceptance, and handoff ledgers and identify every branch/PR that could own the same behavior. Match PRs by branch as well as by title or issue number.
+5. For each relevant candidate, compare commit ancestry and actual file-level diffs against the refreshed `main`; inspect call paths, tests, and contracts. For an old base that diverged, compare both the PR's original base-to-head patch and the current-main tree; do not treat deletions caused by staleness as useful unique work. A branch name, PR title, matching HEAD SHA, or written gap is not evidence of code equivalence or absence.
+6. Check the latest Actions run and every job for the exact candidate SHA and scope. Record PASS, FAIL, SKIPPED, CANCELLED, or ENVIRONMENT_BLOCKED separately.
+7. For branch cleanup, trace creation, ownership, consumers, PR references, workflow completion, cleanup, permissions, and audit output. Read the existing cleanup workflow and its dispatch/Relay path; do not build a parallel cleaner.
 
-Before every development, repair, refactor, test-expansion, integration, or cleanup task, refresh and record:
+Use the existing `ACCEPTANCE.md`, `PROJECT-MEMORY.md`, and `AGENT-CONTINUITY-AND-HANDOFF.md` (plus the owning workstream ledger) for records. Do not create a competing project-status document.
 
-1. Current `main` SHA and repository tree.
-2. **All** remote branches, paginated to completion; include branch name, HEAD SHA, protection state, and last commit metadata.
-3. **All** open PRs and all closed/merged PRs, paginated to completion; include head/base SHA, merge SHA, changed files, commits, status, reviews, and check runs.
-4. Commit history and ancestry/compare results for candidate branches against current `main`.
-5. Actual file-level diffs, tests, call paths, contracts, and documentation—not branch names or PR titles alone.
-6. Actions runs and test evidence tied to exact commit SHAs; distinguish PASS, FAIL, SKIPPED, CANCELLED, and ENVIRONMENT_BLOCKED.
-7. Existing branch-cleanup workflow, relay contract, branch protections, and available connector permissions before any deletion or dispatch.
+## 2. Evidence-based dispositions
 
-A scan is complete only when pagination reaches the end and counts reconcile. If permissions, API limits, or connector coverage prevent this, state exactly what was not inspected; do not describe a partial scan as full-repository review.
+Assign one disposition per relevant work item and record its evidence:
 
-## 3. Reconciliation classifications
+- `ALREADY_IN_MAIN`: current `main` contains the behavior and its owning tests; cite the paths and compare/commit evidence.
+- `VERIFIED_REUSABLE`: an existing branch/PR contains the required implementation and applicable passing evidence on the same SHA, scope, and environment; continue or reuse it.
+- `IMPLEMENTED_NOT_INTEGRATED`: the code exists but a named adapter, entry point, contract, or end-to-end proof is missing; preserve the implementation and make only that integration delta.
+- `DUPLICATE_IMPLEMENTATION`: actual code, call paths, tests, and contracts overlap; first extract any unique value, then retain one named canonical owner.
+- `UNIQUE_UNMERGED_DELIVERABLE`: a branch/PR has a specific valuable delta absent from `main`; preserve it and route it through the suitable existing integration line.
+- `GAP_NOT_VERIFIED`: evidence is insufficient to say whether the behavior exists; investigate before implementing.
+- `CONFIRMED_GAP`: the refreshed mainline and relevant history establish a concrete missing behavior or test; implement the narrowest fix in the suitable existing branch.
+- `KEEP_ACTIVE`: work is unfinished, depended on, protected, or otherwise still valuable; do not retire it.
+- `SAFE_TO_ARCHIVE_OR_DELETE`: all unique commits and evidence are recovered, no open PR or other consumer depends on it, and the repository's cleanup gates permit retirement. This classification alone is not deletion authorization.
 
-Every candidate branch/PR/work item must receive one explicit disposition:
+Matching SHAs do not establish that one branch is disposable: record ancestry, patch content, PR references, and consumers. Conversely, different branch names do not establish unique work.
 
-- `ALREADY_IN_MAIN`: implementation is present in current main; close duplicate work without rewriting it.
-- `VERIFIED_REUSABLE`: implementation and relevant tests are evidenced; reuse as-is unless a new incompatibility or threat is demonstrated.
-- `IMPLEMENTED_NOT_INTEGRATED`: code exists but lacks a specific adapter, entry-point connection, policy integration, or end-to-end verification; preserve the implementation and add only the smallest integration delta.
-- `DUPLICATE_IMPLEMENTATION`: compare actual code, call paths, data contracts, tests, and docs; select one canonical implementation and recover unique value before retiring duplicates.
-- `UNIQUE_UNMERGED_DELIVERABLE`: preserve and integrate its unique code/tests/docs through an existing suitable PR or minimal-diff path.
-- `GAP_NOT_VERIFIED`: evidence does not establish presence or absence; investigate before authorizing implementation.
-- `CONFIRMED_GAP`: current main and all relevant historical work have been inspected and a concrete missing behavior/test is demonstrated.
-- `SAFE_TO_ARCHIVE_OR_DELETE`: no unique commits, unmerged value, open PR dependency, protection, workflow reference, or other consumer remains; record evidence before removal.
-- `KEEP_ACTIVE`: branch remains the canonical active work or contains valuable unfinished work.
+## 3. Branch and PR creation gate
 
-Do not infer semantic duplication from matching branch names or infer safety from matching HEADs alone. Do not delete a branch merely because its PR is closed. Preserve unique commits, tests, documentation, and evidence first.
+Continue the existing suitable branch and PR whenever it can safely own the delta. Create a branch only if the reconciliation record shows that no active branch/PR can own it without mixing deliverables, violating an isolation/security boundary, or making integration unsafe. Record the reason, current main SHA, candidates compared, and intended integration destination before creating it.
 
-## 4. Single-owner / no-repeat implementation ledger
+Open a new PR only for a separately reviewable deliverable. Link related or superseded work, state its distinct scope, and identify any stack dependency and single integration destination. A new conversation, agent handoff, stale summary, failed attempt, or old branch is not by itself a reason to start over.
 
-For each architecture item, maintain one canonical record containing: item ID; behavior/contract; classification; canonical implementation paths; originating branch(es); related PR(s); relevant commit SHA(s); tests and exact Actions run IDs; current-main presence; unique unmerged delta; integration owner; final disposition. Update the existing authoritative ledger/handoff rather than creating competing status documents.
+## 4. Recovering unique history
 
-A new branch is permitted only when the scan proves that no suitable active branch or PR can safely own the work, or a separate isolation boundary is technically necessary. The task record must explain why reuse is not possible and link the reconciled prior work. Prefer the existing branch/PR and minimal-diff continuation.
+For each relevant branch/PR:
 
-## 5. Test evidence and anti-loop controls
+1. Identify commits not in current `main`; compare patches as well as ancestry.
+2. Inspect changed paths and tests, then map unique behavior/evidence to its owning mainline file or existing PR.
+3. Carry forward only absent, valuable deltas; preserve security checks and historical acceptance context.
+4. Record the final owner and exact commit/PR in the existing ledger.
+5. Do not close a PR, delete a branch, or discard a worktree merely because it is old, closed, unreviewed, or shares a SHA with another ref.
 
-- Do not rerun an already-passing test set unless code, test, environment, or required acceptance target changed, or a concrete reason is recorded.
-- Do not create a new test suite that duplicates existing coverage. Extend the owning tests and preserve test-to-contract traceability.
-- A test result applies only to its exact tested SHA and environment. Historical PASS does not prove current-main PASS.
-- `SKIPPED`, `ENVIRONMENT_BLOCKED`, or unrun checks are never PASS.
-- A failed run must be classified by root cause; fix the owning implementation or test harness rather than opening a parallel branch for the same defect.
-- Stop repeated work when the evidence shows the behavior is already implemented and accepted. Record the evidence and move to the next distinct gap.
+This policy does not authorize deleting historical, user-owned, or otherwise unverified branches. A run that created a temporary ref may delete only that exact run-owned ref as part of its declared lifecycle, after rechecking ownership, tip SHA, protection, and open-PR references, and must log the result. Historical retirement still requires a preview, complete provenance, and a separate explicit confirmation in addition to the manual workflow's exact confirmation gate.
 
-## 6. Integration and cleanup
+## 5. Test ownership and evidence reuse
 
-Recover unique branch value before closing or deleting anything. Integrate verified deliverables through the existing canonical PR/branch, validate the integrated SHA, and update the owning architecture, acceptance, memory, and handoff records. Branch deletion is a separate, evidence-based operation; respect branch protections and the repository's controlled cleanup workflow. Never bypass an approved relay/allowlist or confirmation gate.
+- Extend the existing test owner for a contract. Add a new suite only when existing tests cannot express the behavior and that reason is recorded.
+- Reuse a PASS only when the full commit SHA, tested paths/scope, runner/runtime, and acceptance target are unchanged. Otherwise run the smallest affected test delta.
+- A test applies only to its tested SHA and environment. A passing subset is not a passing workflow; inspect every job and its conclusion.
+- `SKIPPED`, `CANCELLED`, missing logs, an in-progress run, or unavailable external setup is never PASS.
+- For a failure, inspect the owning job/log, identify its root cause, fix the implementation or test harness, and rerun the same affected scope. Do not create a parallel repair branch.
 
-Merging code into `main` and production deployment are separate decisions. Follow the user's explicit authorization boundary for each; a lack of production-deployment authorization is not a reason to strand validated code outside the authorized integration path.
+## 6. Branch lifecycle and cleanup controls
 
-## 7. Required final accounting
+Every temporary branch creator must make ownership and retirement verifiable: use a run/task-specific name, record its owner, source/base ref and SHA, creation purpose, and consumer; avoid creating a second ref on retries; and attempt cleanup on success, failure, and cancellation. When cleanup runs in a later job, persist a run-scoped manifest containing exact ref names and SHAs. An `always()`/`finally` path must re-read each ref, protect open PR head/base use and protected refs, log exact refs attempted and final state, and fail if safe cleanup cannot be verified.
 
-Every task report must state: baseline main SHA; complete-scan counts and pagination status; branch/PR dispositions; reused historical deliverables; newly changed files and why each was necessary; branch and PR; exact commit SHA; test commands/results; Actions run IDs and exact tested SHAs; integration status; cleanup status; remaining blockers and uninspected surfaces. Never claim full completion from a plan, report, partial sample, or preview-only workflow.
+The existing cleaner must:
 
-## 8. Required reading
+- enumerate candidates from complete branch/PR/run data and report its counts and provenance;
+- protect every ref used as either the head or base of an open PR, plus protected/default, release/hotfix, and environment branches;
+- require branch-specific ownership evidence (for example the exact merged PR head SHA, or an exact test-branch name + run ID/attempt + expected test commit + owner marker + verified parent chain + completed workflow); age alone and a shared HEAD SHA are insufficient. Legacy E2E refs without the new marker/chain remain protected;
+- re-read the ref, ownership proof, protection state, and open-PR references immediately before deletion, and delete only the exact ref that was previewed;
+- retain a manual preview and separate explicit delete confirmation, least-privilege write permission, per-ref logs, and a final summary; never add a schedule or broaden the dispatch/Relay allowlist as a side effect.
 
-This policy is mandatory alongside [AGENTS.md](./AGENTS.md), [GPT-START-HERE.md](./GPT-START-HERE.md), [PROJECT-MEMORY.md](./PROJECT-MEMORY.md), [DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md](./DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md), [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md), and [ACCEPTANCE.md](./ACCEPTANCE.md). Those files retain ownership of their existing subjects; this document owns the repository-wide no-duplicate-work and reconciliation gate.
+Do not delete a branch simply because an E2E workflow completed. A branch with an open PR, a changed tip, an unexpected commit, an incomplete scan, or unverified ownership is protected from automation.
 
+## 7. Incomplete scans and execution limits
 
-## 9. Anti-loop enforcement: one canonical implementation, one owner
+If pagination, permissions, API availability, or repository coverage prevents a complete scan, record the exact missing pages/surfaces and counts. Do not label the scan complete, assert that a deliverable is absent, create a parallel branch/PR, or delete refs based on partial evidence. Continue only safe, non-duplicative discovery and work already owned by the correct existing branch; refresh the missing evidence before integration or cleanup.
 
-The following controls are mandatory for GPT, Manus, automation, and every contributor:
+An API error for one candidate does not invalidate independently verified findings, but that candidate remains `GAP_NOT_VERIFIED`/`KEEP_ACTIVE` until its evidence is available.
 
-- **One work item, one canonical owner.** Search the existing branch/PR/commit/test/evidence ledger before acting. Continue the existing suitable branch/PR; do not create a parallel branch, duplicate PR, second implementation, or competing acceptance document for the same work.
-- **No repeated work by default.** Do not restart, re-plan, reimplement, or re-test a completed or active task merely because a new conversation, agent, or handoff begins. Reopen only when the baseline materially changed, new evidence invalidates the prior result, a distinct requirement was approved, or a reproducible defect is demonstrated. Record the reason and link prior work.
-- **One canonical implementation per behavior.** Multiple implementations require a proven separate security/isolation boundary, provider/runtime adapter, compatibility contract, or independently versioned behavior, with documented rationale and parity tests.
-- **One canonical test owner per contract.** Extend the owning test suite. New test files/suites require evidence existing tests cannot express the new contract. Do not copy test cases or rerun the same SHA/scope/environment without a concrete reason.
-- **Evidence reuse is mandatory.** Reuse prior PASS only when tested SHA, scope, environment, and acceptance target remain unchanged. Otherwise run the smallest required delta. Fix failures in the owning implementation/harness, not a parallel repair branch.
-- **Branch/PR creation is an exception.** A new branch requires a recorded explanation that no existing active branch/PR can own the delta safely, its baseline SHA, prior work compared, and integration destination. A new PR must be a distinct deliverable and link related/superseded PRs. Stacked branches need explicit dependency order and one integration destination.
-- **Consolidate, then retire.** Recover every unique commit, code path, test, document, and evidence record before closing/deleting. Never delete based only on age, naming, matching HEAD, or closed PR state. Use the controlled cleanup workflow and confirmation gates.
-- **Stop the loop.** When evidence proves a requirement is implemented and accepted, mark it complete and move to the next distinct gap. Do not repeat audits or implementation without a material state change. Maintain the existing authoritative ledger, not competing status reports.
-- **Incomplete scan means no new implementation.** Mark missing surfaces precisely and limit activity to non-duplicative discovery; never claim full review or authorize duplicate work from partial evidence.
+## 8. Cross-agent and cross-conversation handoff
 
-Any plan/report proposing repeated work without these gates is non-compliant. This policy does not authorize merging main, destructive branch deletion, production deployment, or core AgentOS/state-machine changes; those retain separate authorization gates.
+The sender must provide the receiver with the repository, task/parent/correlation IDs when implemented (otherwise say not implemented), current main/base/head full SHAs, branch and PR, disposition and prior-work links, changed paths, tests and exact Actions run/job conclusions, unique value already recovered, remaining gaps, deletion/merge/deployment authorization boundary, and one next action. The receiver verifies these facts against current repository evidence before continuing.
+
+Never reimplement or rerun a completed slice merely because a new conversation or agent starts. Reopen it only when the baseline materially changed, new evidence invalidates the result, an approved distinct requirement exists, or a reproducible defect is demonstrated; record that reason and the prior result.
+
+## 9. End-of-task reconciliation
+
+Before handing off or reporting completion, update the existing PR body and authoritative ledgers with the actual current main SHA, PR head SHA, changed-file list, recovered deliverables and final owners, exact tests and Actions run/job IDs/conclusions, skipped or blocked scopes, cleanup/branch status, remaining work, and authorization needs. Recheck the full diff for accidental duplicates and compare it with current main. State separately what is committed, verified, merged, deleted, and still pending; never describe unmerged work as part of main.
+
+## 10. Repository entry points
+
+- `AGENTS.md` makes this policy mandatory for every engineering agent and records the task-start and task-end gates.
+- `.github/copilot-instructions.md` routes repository automation and Copilot agents through `AGENTS.md` and this policy.
+- `GPT-START-HERE.md` requires GPT sessions to read this policy before the current project state, PRs, branches, and exact-SHA evidence.
+- `PROJECT-MEMORY.md`, `AGENT-CONTINUITY-AND-HANDOFF.md`, and `ACCEPTANCE.md` remain the project memory, handoff, and acceptance ledgers; none is a competing governance policy.
+
+This policy does not authorize merging `main`, production deployment, or destructive branch deletion. Each retains its separate explicit authorization and repository safety gate.

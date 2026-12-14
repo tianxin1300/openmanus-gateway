@@ -57,7 +57,3 @@
 
 
 ---
-
-## Mandatory branch and deliverable reconciliation gate (2026-12-14)
-
-Before creating any branch, repair, refactor, replacement PR, or duplicate test work, reconcile current main with all remote branches, all open and closed PRs, commit ancestry, actual implementation/test diffs, and exact-SHA Actions evidence. A documented gap is not proof of missing code: reuse `VERIFIED_REUSABLE`; for `IMPLEMENTED_NOT_INTEGRATED`, preserve the existing implementation and add only the missing integration/verification; investigate `GAP_NOT_VERIFIED` before coding. Recover unique value before retiring duplicate branches, avoid repeat tests without a concrete reason, and keep one canonical implementation/evidence ledger. Disclose incomplete scans. Follow [BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md](./BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md). This does not change the authorization boundaries defined in this document.

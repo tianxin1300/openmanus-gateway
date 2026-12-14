@@ -316,9 +316,17 @@ Actions 总开关已启用，允许所有 Actions，未要求 SHA pinning。运�
 
 最终 main SHA `7dfb8e235052a53524494966ff2486a3e5ccbaeb` 的 [verify-project Run 48385729277](https://github.com/tianxin1300/openmanus-gateway/actions/runs/48385729277) 已 SUCCESS。该 run 由 `workflow_dispatch` 创建，精确匹配目标 head SHA；Node 22 setup/验证、`npm test` 和 `npm run build` 全部成功，空的 `test_files` 与 `test_names` 使 targeted rerun 正确跳过。远程 CI 的 Node 22 环境阻碍已解除。浏览器/设备、Cloudflare、生产部署和 Workbench 第三项远程验收仍保持未完成状态。
 
+## 2026-12-14 — Active workstream handoff: PR #1464
+
+- Owner: current repository engineering workstream. Objective: centralize branch/PR/deliverable reconciliation, route actual GPT/Agent entry points through it, and close the temporary E2E branch lifecycle gap without deleting historical refs.
+- Repository: `tianxin1300/openmanus-gateway`; branch `docs/repository-wide-no-repeat-work-20261214`; PR [#1464](https://github.com/tianxin1300/openmanus-gateway/pull/1464); latest base `7753ea9017245a7a667f2c5b9b16068191a4327a`; pre-change head `a6428f52a54ba2720affb739529921f00bf0e778`. Main's only newer commit adds README navigation and does not overlap this diff.
+- Task/correlation IDs: not implemented for this documentation/workflow workstream; do not fabricate them.
+- Change areas: unique policy and GPT/Agent entry points; cleanup helper/tests; existing test-project, Workbench E2E, and Auto Debug E2E lifecycle; removal of duplicate policy appendices; current acceptance/branch ledger.
+- Local verification before commit: `node --test tests/*.test.cjs` — 1,097 passed, 0 failed, 0 skipped. The exact Actions result on the final pushed SHA is pending.
+- Prior exact-head Run `49305730306` passed L1/L2 job `151709537423` and L3 job `151709951527`; L2 integration was not required and L4 job `151709954461` was skipped. Cloudflare Pages check passed; Workers Builds check `151710738466` failed (Build ID `3064ea3a-a784-4f0f-8db9-c048853f54e8`) without a root-cause message in check output.
+- Full scan snapshot: 280 remote branches and 1,459 PRs (23 open / 1,436 closed). Relevant historical reuse and exact old E2E run dispositions are recorded in `ACCEPTANCE.md`; no remote branch was deleted.
+- PR #1436 is a stale-base draft; its unique dependency-isolation and historical acceptance-plan documents were recovered into this workstream. Its duplicate governance text and stale PR inventory are not copied as new authorities.
+- Authorization boundary: no `main` merge, production deployment, or historical branch deletion. Next action: finish final diff review, commit/push this existing branch, then verify every new-head Action/job/check and update the PR description and evidence record.
+
 
 ---
-
-## Mandatory branch and deliverable reconciliation gate (2026-12-14)
-
-Before creating any branch, repair, refactor, replacement PR, or duplicate test work, reconcile the current main implementation with **all** remote branches, all open and closed PRs, commit ancestry, actual file/call-path/test differences, and exact-SHA Actions evidence. A documented gap is not proof of missing code: `IMPLEMENTED_NOT_INTEGRATED` requires preserving the existing implementation and adding only the missing integration/verification; `VERIFIED_REUSABLE` must be reused; `GAP_NOT_VERIFIED` must be investigated before development. Recover unique branch/PR value before retiring duplicates. Do not repeat passing tests without a concrete code/test/environment/acceptance change. Maintain one canonical implementation/evidence record and disclose incomplete pagination or permissions. Follow [BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md](./BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md) as the mandatory repository-wide gate; this section does not replace this document's subject-specific authority.
