@@ -235,6 +235,8 @@ test('P0-UEAP-009: codeProject persists task and model audit before/after model 
   assert.ok(start >= 0 && end > start, 'codeProject source exists');
   const source = worker.slice(start, end);
   const task = source.indexOf('const taskStarted = await codeTaskRecord');
+  const pendingCheck = source.indexOf('const previous = await codePendingLoad');
+  assert.ok(pendingCheck >= 0 && pendingCheck < task, 'active pending work is checked before a new agent_run_id is persisted');
   const intent = source.indexOf('const modelIntent = await codeTaskRecord');
   const call = source.indexOf('r = await codeLLM');
   const result = source.indexOf('const modelRecorded = await codeTaskRecord');
