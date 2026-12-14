@@ -65,3 +65,20 @@ Every task report must state: baseline main SHA; complete-scan counts and pagina
 ## 8. Required reading
 
 This policy is mandatory alongside [AGENTS.md](./AGENTS.md), [GPT-START-HERE.md](./GPT-START-HERE.md), [PROJECT-MEMORY.md](./PROJECT-MEMORY.md), [DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md](./DEVELOPMENT-CHAIN-STATUS-AND-HANDOFF.md), [ARCHITECTURE-VERIFIED-GAP-REGISTER.md](./ARCHITECTURE-VERIFIED-GAP-REGISTER.md), and [ACCEPTANCE.md](./ACCEPTANCE.md). Those files retain ownership of their existing subjects; this document owns the repository-wide no-duplicate-work and reconciliation gate.
+
+
+## 9. Anti-loop enforcement: one canonical implementation, one owner
+
+The following controls are mandatory for GPT, Manus, automation, and every contributor:
+
+- **One work item, one canonical owner.** Search the existing branch/PR/commit/test/evidence ledger before acting. Continue the existing suitable branch/PR; do not create a parallel branch, duplicate PR, second implementation, or competing acceptance document for the same work.
+- **No repeated work by default.** Do not restart, re-plan, reimplement, or re-test a completed or active task merely because a new conversation, agent, or handoff begins. Reopen only when the baseline materially changed, new evidence invalidates the prior result, a distinct requirement was approved, or a reproducible defect is demonstrated. Record the reason and link prior work.
+- **One canonical implementation per behavior.** Multiple implementations require a proven separate security/isolation boundary, provider/runtime adapter, compatibility contract, or independently versioned behavior, with documented rationale and parity tests.
+- **One canonical test owner per contract.** Extend the owning test suite. New test files/suites require evidence existing tests cannot express the new contract. Do not copy test cases or rerun the same SHA/scope/environment without a concrete reason.
+- **Evidence reuse is mandatory.** Reuse prior PASS only when tested SHA, scope, environment, and acceptance target remain unchanged. Otherwise run the smallest required delta. Fix failures in the owning implementation/harness, not a parallel repair branch.
+- **Branch/PR creation is an exception.** A new branch requires a recorded explanation that no existing active branch/PR can own the delta safely, its baseline SHA, prior work compared, and integration destination. A new PR must be a distinct deliverable and link related/superseded PRs. Stacked branches need explicit dependency order and one integration destination.
+- **Consolidate, then retire.** Recover every unique commit, code path, test, document, and evidence record before closing/deleting. Never delete based only on age, naming, matching HEAD, or closed PR state. Use the controlled cleanup workflow and confirmation gates.
+- **Stop the loop.** When evidence proves a requirement is implemented and accepted, mark it complete and move to the next distinct gap. Do not repeat audits or implementation without a material state change. Maintain the existing authoritative ledger, not competing status reports.
+- **Incomplete scan means no new implementation.** Mark missing surfaces precisely and limit activity to non-duplicative discovery; never claim full review or authorize duplicate work from partial evidence.
+
+Any plan/report proposing repeated work without these gates is non-compliant. This policy does not authorize merging main, destructive branch deletion, production deployment, or core AgentOS/state-machine changes; those retain separate authorization gates.
