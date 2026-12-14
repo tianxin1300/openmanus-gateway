@@ -1,6 +1,8 @@
 # GitHub Actions 分层测试执行策略
 
 > 状态：PR 实施中。此策略定义测试选择、证据复用和失败归因；实际执行状态以对应完整 SHA 的 Actions 记录为准。
+>
+> GitHub Actions 的调度入口、ChatGPT GitHub Connector 工具名称及 PR #77 Relay 操作链统一见 [GITHUB-CONNECTOR-OPERATING-CONTRACT.md](./GITHUB-CONNECTOR-OPERATING-CONTRACT.md)。不要将评论创建、Relay 接受请求和目标 workflow 通过混为同一状态。
 
 ## 1. 四层测试
 
