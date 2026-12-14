@@ -578,6 +578,7 @@ jobs:
           logs = observability.get("logs") or {} if isinstance(observability, dict) else {}
           print("PREVIEW_SCRIPT_SETTINGS_KEYS=" + json.dumps(script_settings_keys))
           print("PREVIEW_OBSERVABILITY_CONFIG_PRESENT=" + str(bool(observability)))
+          print("PREVIEW_OBSERVABILITY_CONFIG_STATE=" + ("PRESENT" if bool(observability) else "FIELD_NULL_OR_UNCONFIGURED"))
           print("PREVIEW_OBSERVABILITY_KEYS=" + json.dumps(sorted(observability.keys()) if isinstance(observability, dict) else []))
           print("PREVIEW_LOGS_CONFIG_KEYS=" + json.dumps(sorted(logs.keys()) if isinstance(logs, dict) else []))
           print("PREVIEW_OBSERVABILITY_ENABLED=" + str(observability.get("enabled", "unknown") if isinstance(observability, dict) else "unknown"))
@@ -677,7 +678,22 @@ jobs:
 
           worker_audit = query_audit(
               "WORKER_AUDIT",
-              {"resource_product": "workers"},
+              {
+                  "resource_product": "workers",
+                  "resource_type": [
+                      "workers.previews",
+                      "workers",
+                      "scripts.deployments",
+                      "scripts.settings",
+                      "scripts.secrets",
+                      "scripts.schedules",
+                      "scripts.script-settings",
+                      "scripts.versions",
+                      "scripts.subdomain",
+                      "workers.versions",
+                      "workers.previews.deployments"
+                  ]
+              },
               ((worker, "PREVIEW_WORKER"), (production_kv, "PRODUCTION_KV"), (preview_kv, "ISOLATED_PREVIEW_KV")),
               10
           )
