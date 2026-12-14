@@ -315,3 +315,14 @@ Actions 总开关已启用，允许所有 Actions，未要求 SHA pinning。运�
 ## 2026-12-10 — 精确 SHA Actions 复验完成
 
 最终 main SHA `7dfb8e235052a53524494966ff2486a3e5ccbaeb` 的 [verify-project Run 48385729277](https://github.com/tianxin1300/openmanus-gateway/actions/runs/48385729277) 已 SUCCESS。该 run 由 `workflow_dispatch` 创建，精确匹配目标 head SHA；Node 22 setup/验证、`npm test` 和 `npm run build` 全部成功，空的 `test_files` 与 `test_names` 使 targeted rerun 正确跳过。远程 CI 的 Node 22 环境阻碍已解除。浏览器/设备、Cloudflare、生产部署和 Workbench 第三项远程验收仍保持未完成状态。
+
+
+## 2026-12-14 — Governance and historical acceptance recovery (PR #1436)
+
+- Workstream: recover the unique, still-valid governance and acceptance material from the stale PR #407 without merging its old branch history. PR: https://github.com/tianxin1300/openmanus-gateway/pull/1436; branch: `docs/recover-governance-docs-20261214`; base main SHA: `18a8c2b889e6a16610806d147be2de30607adf8d`.
+- Restored `ENGINEERING-DEPENDENCY-ISOLATION.md`, `AGENT-ACCEPTANCE-TEST-PLAN.md` and `GPT-CONVERSATION-WORKSTREAM-PROTOCOL.md`; synchronized `AGENTS.md`, `ACCEPTANCE.md`, `PROJECT-MEMORY.md` and this handoff.
+- The 300-case plan is an evidence-led recovery of the charter's 15 × 20 taxonomy only. Original case-by-case definitions remain NEEDS_RECOVERY where source evidence is missing. PR #136's separate 541 proposal is closed unmerged and absent from current main; it is not an accepted denominator.
+- P7 paid-Agent / BYOA dual-ledger direction is already recorded in main `GLOBAL-PRODUCT-ARCHITECTURE.md`; it is not duplicated. #1270's remaining unique architecture-gap-register audit sections still require refresh against current main and current PR evidence.
+- Documentation-only scope. No Worker/frontend/runtime code, Actions workflow, repository variable, Secret, Cloudflare resource or production setting changed. Current-main installation freeze and separate Build-disabled gate remain authoritative; eligible no-install/no-Build validation may run.
+- Status: PR open Draft; exact-head Actions validation is pending. Do not mark accepted or merge until the current head and required checks are reviewed. Production deployment is not part of this workstream.
+- Next: inspect PR #1436 exact-SHA Actions; then refresh #1270's unique historical audit sections against current main and the current open-PR inventory. Close/supersede #1270/#407 only after all unique material is accounted for.
