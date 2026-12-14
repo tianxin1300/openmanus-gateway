@@ -395,3 +395,10 @@ The following is an operational handoff procedure, not product architecture. It 
 - First runtime evidence: PR #77 comment `7695481342`; Relay Run `49265034526` succeeded and logged HTTP 204; cleanup preview Run `49265052418` succeeded. Scan: 276 branches, 141 closed PRs merged to main, 0 eligible candidates, 0 deleted.
 - Operational rule: preview first; deletion only after reviewing the precise candidate list and receiving a separate explicit confirmation. Delete mode requires `confirm=DELETE`. No scheduled unattended cleanup is active. Never claim preview as deletion or bypass the workflow using direct ref deletion.
 - Canonical tool/dispatch contract: [GITHUB-CONNECTOR-OPERATING-CONTRACT.md](./GITHUB-CONNECTOR-OPERATING-CONTRACT.md), section 8.
+
+
+---
+
+## Mandatory branch and deliverable reconciliation gate (2026-12-14)
+
+Before creating any branch, repair, refactor, replacement PR, or duplicate test work, reconcile the current main implementation with **all** remote branches, all open and closed PRs, commit ancestry, actual file/call-path/test differences, and exact-SHA Actions evidence. A documented gap is not proof of missing code: `IMPLEMENTED_NOT_INTEGRATED` requires preserving the existing implementation and adding only the missing integration/verification; `VERIFIED_REUSABLE` must be reused; `GAP_NOT_VERIFIED` must be investigated before development. Recover unique branch/PR value before retiring duplicates. Do not repeat passing tests without a concrete code/test/environment/acceptance change. Maintain one canonical implementation/evidence record and disclose incomplete pagination or permissions. Follow [BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md](./BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md) as the mandatory repository-wide gate; this section does not replace this document's subject-specific authority.
