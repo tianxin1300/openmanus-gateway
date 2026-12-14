@@ -564,7 +564,7 @@
 
 - 已核对 main f833309f39f18da83753c4f3ff2a370e4605e7e2：FS_TOOLS 是静态登记表；runWorkChat 使用 FS_TOOLS.find(x => x.name === d.tool)，未登记名称会被拒绝；fsAgentExec 负责危险操作确认、写次数上限和消息所有权检查。
 - 目前未发现覆盖所有工具执行面的统一策略层，尤其缺少任务级 allowed tool / args / repo / ref / path / network host 约束；提示词中的“只能调用工具表”不能作为安全边界。
-- 本轮只针对第 3 项；先建立可测试的服务端策略入口与拒绝路径，再逐步接入副作用调用点。不得借机扩展功能或重构 Agent；不触碰冻结 workflow，不改生产配置。
+- 本轮只针对第 3 项；先建立可测试的服务端策略入口与拒绝路径，再逐步接入副作用调用点。不得借机扩展功能或重构 Agent；该轮仅限既定工作流范围，生产配置变更仍须单独授权。历史冻结标记不自动延续。
 - PR #385 `audit/tool-allowlist-hardening-20261203` 已有 FS_TOOLS 精确对象/参数字段门禁；本轮将其与最新 main 衔接，并扩展 Dify API 的 capability table、Bearer 强制认证和服务主体隔离。完整测试尚待当前 head 执行，不得提前标记通过。
 
 
