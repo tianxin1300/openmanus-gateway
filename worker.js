@@ -4112,8 +4112,6 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
   if (!env.KV || !env.CODE_CLAIMS) return { ok: false, reply: "❌ 代码推送需要 CODE_CLAIMS Durable Object 绑定，未启用 KV 模拟锁" };
   const taskId = codeTaskId(taskIdValue) || codeNewTaskId(), parentTaskId = codeTaskId(parentTaskIdValue);
   const agentRunId = "agent-run-" + (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + taskId.slice(-24));
-  const taskStarted = await codeTaskRecord(env, user, scopeRepo, taskId, { parent_task_id: parentTaskId || "", agent_run_id: agentRunId, project: tag, status: "running", stage: "ai_generating", event: { type: "created", action: "task.received", agent_run_id: agentRunId, project: tag, parent_task_id: parentTaskId || "" } });
-  if (!taskStarted) return { ok: false, task_id: taskId, reply: "❌ 统一任务身份/审计事件未能持久化，已停止启动代码 Agent。" };
   const previous = await codePendingLoad(env, user, scopeRepo);
   if (codePendingActive(previous)) {
     if (["verifying", "repairing", "rolling_back"].includes(previous.status)) {
@@ -4127,6 +4125,8 @@ async function codeProject(env, user, proj, req, history, ui, taskIdValue, paren
     if (codeTaskId(previous.task_id)) await codeTaskRecord(env, user, scopeRepo, previous.task_id, { status: "discarded", stage: "discarded", event: { type: "superseded_by_new_task", replacement_task_id: taskId } });
     console.log("[code] auto-discard on new message", JSON.stringify({ user: String(user).slice(0, 40), branch: previous.branch, branch_deleted: discarded.branch_deleted, branch_already_gone: discarded.branch_already_gone, cleared: discarded.cleared }));
   }
+  const taskStarted = await codeTaskRecord(env, user, scopeRepo, taskId, { parent_task_id: parentTaskId || "", agent_run_id: agentRunId, project: tag, status: "running", stage: "ai_generating", event: { type: "created", action: "task.received", agent_run_id: agentRunId, project: tag, parent_task_id: parentTaskId || "" } });
+  if (!taskStarted) return { ok: false, task_id: taskId, reply: "❌ 统一任务身份/审计事件未能持久化，已停止启动代码 Agent。" };
   const tree = await codeFileTree(env, proj.repo, branch, user);
   if (!tree.ok) return { ok: false, reply: "❌ 读取仓库文件列表失败：" + tree.msg };
   const overview = await codeProjectOverview(env, proj.repo, branch, tree, codeGetFile, user);
