@@ -92,6 +92,16 @@ test('P0-UEAP-002: child task inherits its parent correlation id without sharing
   assert.equal(child.events[0].task_id, childId);
   assert.equal(child.events[0].parent_task_id, parentId);
   assert.equal(child.events[0].correlation_id, parent.correlation_id);
+
+  const grandchildId = 'task-grandchild123456';
+  const grandchild = await recordTask(env, 'user-a', 'owner/repo', grandchildId, {
+    parent_task_id: childId,
+    event: { type: 'task.grandchild.created' }
+  });
+  assert.equal(grandchild.parent_task_id, childId);
+  assert.equal(grandchild.task_id, grandchildId);
+  assert.equal(grandchild.correlation_id, parent.correlation_id);
+  assert.equal(grandchild.events[0].correlation_id, parent.correlation_id);
 });
 
 test('P0-UEAP-003: client-supplied correlation id cannot replace the persisted task correlation', async () => {
