@@ -277,7 +277,7 @@ Memory / Task Writers（受控写入）
 - **PR 完整验收**：run [46976555366](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46976555366) success：Node 776/776、Build success、四组设备 E2E 每组 33/33、Secret-canary 22 个输出文件、GitHub lifecycle 和 Workbench merge transaction E2E 全通过。独立 Pages Preview run [46976594896](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46976594896) success，HTTP 200 与 Playwright readiness probe 通过。
 - **合并后主支验证**：main push run [46979098198](https://github.com/tianxin1300/openmanus-gateway/actions/runs/46979098198) success；Node tests、Build checks、Chromium/WebKit 浏览器真实启动 smoke 通过。push 事件跳过 PR-only 四设备与 GitHub API E2E，不能把 skipped 记作 passed。
 - **Cloudflare 边界**：PR head 的 Workers Builds check failure（Build UUID `aaedd5cc-6af3-465a-8ca1-a49772e98fde`）；较早 #377 诊断日志曾确认 Free 账户 100 DO namespaces 限额错误码 `10067`，但当前失败 build 的原始日志未再次取得。合并后 main Worker Builds check success，Build ID `b8eb45ca-8e5f-4533-94f4-503b0f70c8ec`，Version ID `0353c54d-faaf-426b-a78c-3db1d085470b`。merge commit 的 Cloudflare Pages 检查当时仍 in_progress；未完成独立线上 HTTP 探测前，不宣称 Pages/Worker 线上健康。
-- **下一阶段顺序**：① Feishu open_id→稳定账号 user_id 显式映射及跨入口纠正；② Dify external-agent adapter 的 trust/capability/user mapping/工具授权边界；③ Issue/Cron Agent 的结构化 task_id/checkpoint/budget/trace/有限恢复。每项先查历史验收、main、相关 PR，只补真实缺口，测试通过即合并并更新交接。
+- **下一阶段顺序**：① Feishu open_id→稳定账号 user_id 显式映射及跨入口纠正；② Dify external-agent adapter 的 trust/capability/user mapping/工具授权边界；③ Issue/Cron Agent 的结构化 task_id/checkpoint/budget/trace/有限恢复。每项先查历史验收、main、相关 PR，只补真实缺口；验证通过后及时整合独有成果并更新交接，合并 main 按当轮授权执行，生产部署另行授权。
 
 
 ## 2026-12-03 — Feishu 身份映射已合并，入口接入进度更新
