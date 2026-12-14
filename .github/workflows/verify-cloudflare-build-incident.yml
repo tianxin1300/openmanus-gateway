@@ -401,11 +401,11 @@ jobs:
         if: inputs.diagnostic_mode == 'preview'
         shell: bash
         env:
-          CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: \${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PREVIEW_WORKER_NAME: openmanus-gateway-pr60-preview
-          AUDIT_SINCE: \${{ inputs.audit_since }}
-          AUDIT_BEFORE: \${{ inputs.audit_before }}
+          AUDIT_SINCE: ${{ inputs.audit_since }}
+          AUDIT_BEFORE: ${{ inputs.audit_before }}
         run: |
           set -euo pipefail
           set +x
