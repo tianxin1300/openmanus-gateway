@@ -17,6 +17,11 @@ const previewStep = workflow.slice(start);
 test('CF-PREVIEW-001: Preview diagnostic target and Cloudflare resource identifiers are fixed', () => {
   assert.match(workflow, /^\s+- preview\s*$/m);
   assert.match(workflow, /PREVIEW_WORKER_NAME:\s*openmanus-gateway-pr60-preview/);
+  assert.match(previewStep, /CLOUDFLARE_API_TOKEN:\s*\$\{\{\s*secrets\.CLOUDFLARE_API_TOKEN\s*\}\}/);
+  assert.match(previewStep, /CLOUDFLARE_ACCOUNT_ID:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCOUNT_ID\s*\}\}/);
+  assert.match(previewStep, /AUDIT_SINCE:\s*\$\{\{\s*inputs\.audit_since\s*\}\}/);
+  assert.match(previewStep, /AUDIT_BEFORE:\s*\$\{\{\s*inputs\.audit_before\s*\}\}/);
+  assert.doesNotMatch(previewStep, /:\s*\\\$\{\{/);
   assert.match(previewStep, /worker != "openmanus-gateway-pr60-preview"/);
   assert.doesNotMatch(previewStep, /inputs\.worker_name|inputs\.script_name/);
   assert.match(previewStep, /b7af651ce05a42049c6da51921ccbcd7/);
