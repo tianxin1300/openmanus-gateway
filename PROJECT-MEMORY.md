@@ -355,7 +355,7 @@ Historical handoff note superseded: current product decisions belong to GLOBAL-P
 - PR #415 仍 Open、未合并（mergeable=true）；main 未修改；无生产部署；未创建或修改 Cloudflare 生产资源。
 - 早前两次 relay 失败（47223067859 校验未过、47223143933 dispatch API 失败）属实验性调度尝试；最新 relay `47236384880` 与 `47223940662` 均成功，relay 机制本身可用。
 
-**下一步：** 待授权关闭冻结后，经 relay 调度 test-project / verify-project 复跑远程 818 项 Node 测试 + build + 四设备 Playwright，通过后再评估 PR #415 合并；在此之前不把冻结态标记为验收通过，不合并、不改 main、不部署生产。
+**历史状态说明（2026-12-04）：** 当时记录的构建禁用/依赖冻结及 PR #415 待验收状态仅描述该日期的任务状态，不构成当前永久禁止合并 main 或部署生产的规则。当前构建、测试、整合和发布状态必须按最新用户指令、仓库配置及精确 SHA 的 Actions 证据重新核验。
 
 
 
