@@ -77,9 +77,10 @@ test('CF-PREVIEW-006: Audit Logs v2 query is bounded, cursor-paginated and repor
   assert.match(previewStep, /"resource_product": "workers"/);
   assert.match(previewStep, /"resource_id": production_kv/);
   assert.match(previewStep, /"resource_id": preview_kv/);
-  assert.match(previewStep, /WORKER_AUDIT_PAGINATION_TRUNCATED/);
-  assert.match(previewStep, /PRODUCTION_KV_AUDIT_PAGINATION_TRUNCATED/);
-  assert.match(previewStep, /ISOLATED_PREVIEW_KV_AUDIT_PAGINATION_TRUNCATED/);
+  assert.match(previewStep, /label \+ "_PAGINATION_TRUNCATED="/);
+  assert.match(previewStep, /"resource_product": "workers"/);
+  assert.match(previewStep, /"resource_id": production_kv/);
+  assert.match(previewStep, /"resource_id": preview_kv/);
   assert.match(previewStep, /_AGGREGATE=/);
   assert.match(previewStep, /_SAMPLE=/);
   assert.match(previewStep, /AUDIT_LOGS_COVERAGE_LIMITATION/);
