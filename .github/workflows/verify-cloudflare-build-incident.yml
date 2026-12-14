@@ -500,11 +500,11 @@ jobs:
                   if namespace_id == production_kv:
                       classification = "PRODUCTION_KV"
                   elif namespace_id == preview_kv:
-                      classification = "ISOLATED_PREVIEW_KV"
+                      classification = "PREVIEW_KV"
                   elif namespace_id:
-                      classification = "UNKNOWN_KV_NAMESPACE"
+                      classification = "UNKNOWN_KV"
                   else:
-                      classification = "KV_NAMESPACE_ID_MISSING"
+                      classification = "UNKNOWN_KV"
                   rows.append({"binding_name": binding.get("name", "unknown"), "classification": classification})
               print(label + "_KV_BINDINGS=" + json.dumps(rows, separators=(",", ":")))
               if not rows:
@@ -684,7 +684,7 @@ jobs:
                       day = event_time[:10]
                       key = (day, action_type, description, resource_type, method, status_code, actor_context, "+".join(matched))
                       aggregates[key] = aggregates.get(key, 0) + 1
-                      if len(samples) < 50 or "PRODUCTION_KV" in matched or "ISOLATED_PREVIEW_KV" in matched:
+                      if len(samples) < 50 or "PRODUCTION_KV" in matched or "PREVIEW_KV" in matched:
                           uri_path = urllib.parse.urlsplit(str(raw.get("uri") or "")).path
                           uri_path = re.sub(r"(/namespaces/[^/]+/values/)[^/]+", r"\1[REDACTED_KEY]", uri_path)
                           samples.append({
@@ -726,7 +726,7 @@ jobs:
           worker_resource_id_audit = query_audit(
               "WORKER_RESOURCE_ID_AUDIT",
               {"resource_id": worker},
-              ((worker, "PREVIEW_WORKER"), (production_kv, "PRODUCTION_KV"), (preview_kv, "ISOLATED_PREVIEW_KV")),
+              ((worker, "PREVIEW_WORKER"), (production_kv, "PRODUCTION_KV"), (preview_kv, "PREVIEW_KV")),
               5
           )
           production_kv_audit = query_audit(
@@ -736,9 +736,9 @@ jobs:
               5
           )
           preview_kv_audit = query_audit(
-              "ISOLATED_PREVIEW_KV_AUDIT",
+              "PREVIEW_KV_AUDIT",
               {"resource_id": preview_kv},
-              ((preview_kv, "ISOLATED_PREVIEW_KV"),),
+              ((preview_kv, "PREVIEW_KV"),),
               5
           )
           print("AUDIT_LOGS_COVERAGE_LIMITATION=Audit Logs v2 records control-plane audit events, not a complete KV data-plane access ledger; GET logging may be selective and 4xx events may be absent. No matching entry does not prove no read occurred.")

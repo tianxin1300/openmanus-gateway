@@ -48,8 +48,8 @@ test('CF-PREVIEW-003: current settings, active deployment and exact active versi
 
 test('CF-PREVIEW-004: KV bindings are classified without emitting namespace IDs', () => {
   assert.match(previewStep, /classification = "PRODUCTION_KV"/);
-  assert.match(previewStep, /classification = "ISOLATED_PREVIEW_KV"/);
-  assert.match(previewStep, /classification = "UNKNOWN_KV_NAMESPACE"/);
+  assert.match(previewStep, /classification = "PREVIEW_KV"/);
+  assert.match(previewStep, /classification = "UNKNOWN_KV"/);
   assert.match(previewStep, /CURRENT_SETTINGS_KV_BINDINGS/);
   assert.match(previewStep, /ACTIVE_VERSION_/);
   assert.doesNotMatch(previewStep, /"namespace_id":\s*namespace_id/);
@@ -89,7 +89,7 @@ test('CF-PREVIEW-006: Audit Logs v2 query is bounded, cursor-paginated and repor
   assert.match(previewStep, /"resource_id": worker/);
   assert.match(previewStep, /WORKER_RESOURCE_ID_AUDIT/);
   assert.match(previewStep, /\(production_kv, "PRODUCTION_KV"\)/);
-  assert.match(previewStep, /\(preview_kv, "ISOLATED_PREVIEW_KV"\)/);
+  assert.match(previewStep, /\(preview_kv, "PREVIEW_KV"\)/);
   assert.match(previewStep, /"resource_id": production_kv/);
   assert.match(previewStep, /"resource_id": preview_kv/);
   assert.match(previewStep, /label \+ "_PAGINATION_TRUNCATED="/);
