@@ -186,10 +186,13 @@ test('repository selection is a server-side subset of the live installation and 
     const status = await before.json();
     assert.equal(status.connected, true);
     assert.deepEqual(status.repositories.map(item => item.id), ['101', '202']);
-    const denied = await githubAppRoute(request('/api/github/app/dispatch', 'POST', { repository_id: '101' }), e, 'product-user-3');
-    assert.equal(denied.status, 403);
+    assert.deepEqual(status.selected_repository_ids, ['101', '202']);
+    const outsideInstallation = await githubAppRoute(request('/api/github/app/dispatch', 'POST', { repository_id: '999' }), e, 'product-user-3');
+    assert.equal(outsideInstallation.status, 403);
     const saved = await githubAppRoute(request('/api/github/app/repositories', 'PUT', { selected_repository_ids: ['101'] }), e, 'product-user-3');
     assert.equal(saved.status, 200);
+    const unselected = await githubAppRoute(request('/api/github/app/dispatch', 'POST', { repository_id: '202' }), e, 'product-user-3');
+    assert.equal(unselected.status, 403);
     const outside = await githubAppRoute(request('/api/github/app/repositories', 'PUT', { selected_repository_ids: ['999'] }), e, 'product-user-3');
     assert.equal(outside.status, 403);
     const dispatched = await githubAppRoute(request('/api/github/app/dispatch', 'POST', { repository_id: '101', target_ref: 'main' }), e, 'product-user-3');
