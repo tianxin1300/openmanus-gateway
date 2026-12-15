@@ -43,3 +43,38 @@ test('LIVE-TASK-004: chat frontend parses named SSE events and displays a mobile
   assert.match(frontend, /max-height:min\(42vh,340px\)/);
   assert.match(frontend, /@media\(max-width:600px\)/);
 });
+
+test('LIVE-TASK-005: long-writing provider slots stay in one task until the frontend confirms the final total', () => {
+  assert.match(worker, /apiOutcome === "completed" && b\.writing_rotation !== true/);
+  assert.match(worker, /长文模型轮换请求结束，等待前端判断是否续写/);
+  assert.match(frontend, /window\.__omTaskStatusEvent\(type, event\)/);
+  assert.match(frontend, /window\.__omTaskStatusEvent\("task_done", \{ task_id: taskId/);
+  assert.match(frontend, /window\.__omTaskStatusEvent\("task_failed", \{ task_id: taskId/);
+});
+
+test('LIVE-TASK-006: named task SSE events and OpenAI deltas are parsed from the same stream', async () => {
+  const vm = require('node:vm');
+  const start = frontend.indexOf('async function readSSE(');
+  const end = frontend.indexOf('async function requestReply(', start);
+  assert.ok(start >= 0 && end > start, 'readSSE source boundary exists');
+  const sandbox = { TextDecoder, SyntaxError, JSON, String };
+  vm.runInNewContext(frontend.slice(start, end) + '\\nglobalThis.__readSSE = readSSE;', sandbox);
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(encoder.encode('event: task_created\\ndata: {"type":"task_created","task_id":"task-live-123","server_time":"2026-12-15T14:00:00.000Z"}\\n\\n'));
+      controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"hello "}}]}\\n\\n'));
+      controller.enqueue(encoder.encode('event: token_progress\\ndata: {"type":"token_progress","task_id":"task-live-123","server_time":"2026-12-15T14:00:01.000Z","chars_written":200}\\n\\n'));
+      controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"world"}}]}\\n\\n'));
+      controller.enqueue(encoder.encode('data: [DONE]\\n\\n'));
+      controller.close();
+    }
+  });
+  const events = [], deltas = [];
+  const output = await sandbox.__readSSE(new Response(stream), value => deltas.push(value), {}, (type, event) => events.push({type, event}));
+  assert.equal(output, 'hello world');
+  assert.deepEqual(deltas, ['hello ', 'hello world']);
+  assert.deepEqual(events.map(x => x.type), ['task_created', 'token_progress']);
+  assert.equal(events[0].event.task_id, 'task-live-123');
+  assert.equal(events[1].event.chars_written, 200);
+});
