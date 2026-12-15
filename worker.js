@@ -5338,6 +5338,7 @@ async function callOAI(src, key, model, messages, wantStream, emit, options = {}
   let body = src.body(model, src.trim ? trimMsgs(messages) : messages);
   if (Number.isFinite(options.maxTokens) && options.maxTokens > 0) body = { ...body, max_tokens: options.maxTokens };
   for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt > 0 && options.onModelEvent) await options.onModelEvent("model_retry", { provider: options.provider || src.provider || "", model, attempt: attempt + 1, reason: "上游请求重试" });
     let status = 200, detail = "";
     if (wantStream) {
       const r = await streamWithContinue(src, key, body, emit, { noAutoContinue: options.noAutoContinue === true });
@@ -5351,6 +5352,14 @@ async function callOAI(src, key, model, messages, wantStream, emit, options = {}
         return t ? { text: t, err: "", streamed: false, finish_reason: choice?.finish_reason || "" } : null;
       }
       status = res.status; detail = String(await res.text().catch(() => "")).slice(0, 400);
+    }
+    if (options.onModelEvent) {
+      const timedOut = !status || /timeout|timed out|超过 .*秒|aborted/i.test(detail);
+      await options.onModelEvent(timedOut ? "model_timeout" : "model_error", {
+        provider: options.provider || src.provider || "", model, attempt: attempt + 1,
+        error_code: status || (timedOut ? "timeout" : "unknown"),
+        error: String(detail || (timedOut ? "模型请求超时" : "模型请求失败")).replace(/Bearer\s+\S+/gi, "Bearer ***").slice(0, 180)
+      });
     }
     const mt = body.max_tokens || body.max_completion_tokens || 0, next = mt > 16384 ? 16384 : mt > 8192 ? 8192 : mt > 2048 ? 2048 : 0;
     if (status === 400 && next && TOKEN_ERR.test(detail)) { body = { ...body, max_tokens: next }; delete body.max_completion_tokens; continue; }
@@ -5783,21 +5792,27 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
       const src = { ...oai[name], provider: name };
         for (const key of getKeys(src.keys === "GROQ_KEYS" ? (env.GROQ_KEYS || env.GROQ_API_KEY) : env[src.keys])) {
         for (const model of pick(name, src.models)) {
+          if (opts.onModelEvent) await opts.onModelEvent("model_start", { provider: name, model, attempt: attempts + 1 });
           const ck = cbKey(name, model, key), forced = name === requested && model === opts.model;
           if (opts.abortAt && Date.now() > opts.abortAt) return null;      // v98e：调用方给的截止时间到了，不再试后面的模型
           if (!opts.noBreaker && !forced && cbDown(ck)) { skippedCB = true; continue; }
           try {
-            const r = await callOAI(src, key, model, withCode(build()), wantStream, emit2, { maxTokens: opts.maxTokens, noAutoContinue: opts.providerOnly === true || opts.canonicalRotation === true });
+            const r = await callOAI(src, key, model, withCode(build()), wantStream, emit2, { maxTokens: opts.maxTokens, noAutoContinue: opts.providerOnly === true || opts.canonicalRotation === true, onModelEvent: opts.onModelEvent, provider: name });
             if (r) {
               lastFrom = name + ":" + model; lastFinish = r.finish_reason || ""; lastErr = r.err || ""; dbgStat(name, true);
               if (opts.canonicalRotation && r.finish_reason === "length") {
                 if (!r.streamed) { all += r.text; await emit(r.text); }
                 partial = all || r.text; hops++; attempts++;
+                if (opts.onModelEvent) await opts.onModelEvent("task_continue", { provider: name, model, chars: partial.length, reason: "模型输出达到长度上限，切换模型续写" });
                 if (name === "Groq" && model === "openai/gpt-oss-20b") continue providerLoop;
                 if (name === "Groq" && model === "openai/gpt-oss-20b") continue providerLoop;
                 continue;
               }
-              if (r.err && r.streamed && hops < (opts.canonicalRotation ? 3 : 2) && all.trim()) { hops++; partial = all; attempts++; continue; }   // 写到一半断了：换下一个模型接着写
+              if (r.err && r.streamed && hops < (opts.canonicalRotation ? 3 : 2) && all.trim()) {
+                hops++; partial = all; attempts++;
+                if (opts.onModelEvent) await opts.onModelEvent("task_continue", { provider: name, model, chars: partial.length, reason: "上游中断，保留已生成内容并切换模型续写" });
+                continue;
+              }   // 写到一半断了：换下一个模型接着写
               return { text: (opts.canonicalRotation && (all || r.text)) || r.text, from: lastFrom, streamed: r.streamed || !!(opts.canonicalRotation && wantStream && all), err: r.err, resumed: hops > 0, contRounds: r.rounds || 0, finish_reason: r.finish_reason || "" };
             }
           } catch {}
@@ -5813,6 +5828,7 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
       for (const key of getKeys(env.GEMINI_KEYS || env.GEMINI_API_KEY)) {
         for (const geminiModel of geminiModels) {
           if (opts.abortAt && Date.now() > opts.abortAt) break;
+          if (opts.onModelEvent) await opts.onModelEvent("model_start", { provider: "Gemini", model: geminiModel, attempt: attempts + 1 });
           const r = await tryGemini(withCode(build()), key, geminiModel, { details: true, modelOnly: opts.canonicalRotation || opts.modelOnly, maxTokens: opts.maxTokens });
           dbgStat("Gemini", !!r, "没返回内容（过载 / 限流 / 超时）");
           if (r && r.text) {
@@ -5822,6 +5838,10 @@ async function tryAllFree(rawMsgs, env, emit = async () => {}, wantStream = fals
             }
             if (wantStream && partial) await emit2(r.text);
             return { text: (opts.canonicalRotation && (all || r.text)) || r.text, from: "Gemini:" + (geminiModel || ""), streamed: !!(wantStream && partial), err: "", resumed: hops > 0, finish_reason: r.finish_reason || "" };
+          }
+          if (!r || !r.text) {
+            const status = r && r.status || 0, detail = r && (r.error || r.why) || "Gemini 模型请求失败";
+            if (opts.onModelEvent) await opts.onModelEvent(/timeout|超时/i.test(detail) ? "model_timeout" : "model_error", { provider: "Gemini", model: geminiModel, error_code: status || (/timeout|超时/i.test(detail) ? "timeout" : "unknown"), error: String(detail).slice(0, 160) });
           }
           attempts++;
         }
@@ -14059,6 +14079,12 @@ async function handle(request, env, ctx) {
       const enc = new TextEncoder();
       const responseBuffer = [];
       let responseFlushed = false, streamDoneRequested = false;
+      let progressChars = 0, nextProgressChars = 200;
+      const emitTaskEvent = async (type, detail = {}) => {
+        if (!wantStream) return;
+        const payload = { type, task_id: apiTaskId, server_time: new Date().toISOString(), ...detail };
+        await rawWrite("event: " + type + "\ndata: " + JSON.stringify(payload) + "\n\n");
+      };
       const rawWrite = (s) => {
         if (!wantStream && !responseFlushed) { responseBuffer.push(s); return Promise.resolve(); }
         return writer.write(enc.encode(s)).catch(() => {});
@@ -14072,11 +14098,25 @@ async function handle(request, env, ctx) {
       const cid = "chatcmpl-" + rand(8), cts = Math.floor(Date.now() / 1000);
       const chunk = (delta, fin) => "data: " + JSON.stringify({ id: cid, object: "chat.completion.chunk", created: cts, choices: [{ index: 0, delta, finish_reason: fin || null }] }) + "\n\n";
       let collected = "";
-      const emit = (t) => { if (wantStream) { const o = san.push(t); return o ? write(sse(o)) : Promise.resolve(); } collected += t; return Promise.resolve(); };
+      const emit = async (t) => {
+        const piece = String(t || "");
+        if (wantStream) {
+          progressChars += piece.length;
+          while (progressChars >= nextProgressChars) {
+            await emitTaskEvent("token_progress", { chars_written: nextProgressChars });
+            nextProgressChars += 200;
+          }
+          const o = san.push(piece); if (o) await write(sse(o));
+          return;
+        }
+        collected += piece;
+      };
 
       ctx.waitUntil((async () => {
         const ping = setInterval(() => write(wantStream ? "data: " + JSON.stringify({ choices: [{ delta: { content: "" } }] }) + "\n\n" : " "), wantStream ? 15000 : 10000);
         try {
+          await emitTaskEvent("task_created", { status: "running" });
+          await emitTaskEvent("task_queued", { status: "running", queue: "chat_completion" });
           // v91：长期记忆的用户（登录用户 > AGENT_USER）+ 原生 Function Calling。Dify 的 FunctionCalling 策略会带 tools 过来：
           // 4 种 role 原样转给 Groq，Groq 回 tool_calls 就按 OpenAI 格式（content:null）回给 Dify；Groq 全部失败才退回下面原来的纯文本流程
           const lmUser = await lmUserOf(request, env, url, b.token);
@@ -14275,7 +14315,7 @@ async function handle(request, env, ctx) {
           if (tm) msgs2 = stripLastUser(msgs2, tm[0], lastText.slice(tm[0].length).trim() ? "" : "你好");
           const which = tm && tm[1] ? (normProvider(tm[1]) || "") : "";
           const writingRotation = b.writing_rotation === true;
-          const freeFirst = tm ? { text: await runBackupTest(env, msgs2, which), from: "测试备用", streamed: false, err: "" } : (hotCtx && !writingRotation ? await hotGuard(env, msgs2, hotCtxM, requested, requestedModel, mem) : await tryAllFree(msgs2, env, emit, wantStream, requested, { model: requestedModel, memory: mem, providerOnly: writingRotation, modelOnly: writingRotation, canonicalRotation: !writingRotation, maxTokens: writingRotation ? Math.min(4096, Math.max(512, Number(b.max_tokens) || 4096)) : undefined }));
+          const freeFirst = tm ? { text: await runBackupTest(env, msgs2, which), from: "测试备用", streamed: false, err: "" } : (hotCtx && !writingRotation ? await hotGuard(env, msgs2, hotCtxM, requested, requestedModel, mem) : await tryAllFree(msgs2, env, emit, wantStream, requested, { model: requestedModel, memory: mem, providerOnly: writingRotation, modelOnly: writingRotation, canonicalRotation: !writingRotation, maxTokens: writingRotation ? Math.min(4096, Math.max(512, Number(b.max_tokens) || 4096)) : undefined, onModelEvent: emitTaskEvent }));
           let interrupted = "";
           if (freeFirst) {
             if (!freeFirst.streamed) await emit(freeFirst.text);
@@ -14308,6 +14348,8 @@ async function handle(request, env, ctx) {
             if (wantStream) await rawWrite(sse("❌ 执行审计未能完成，结果不可确认"));
             else await rawWrite(JSON.stringify({ error: "execution_audit_unavailable", choices: [{ message: { role: "assistant", content: "❌ 执行审计未能完成，结果不可确认" } }] }));
           } else if (wantStream) {
+            if (apiOutcome === "completed") await emitTaskEvent("task_done", { chars_written: progressChars, total_chars: progressChars, status: "completed" });
+            else await emitTaskEvent("task_failed", { chars_written: progressChars, status: apiOutcome, error: "执行未能完成" });
             if (streamDoneRequested) await rawWrite("data: [DONE]\n\n");
           } else {
             responseFlushed = true;
