@@ -28,7 +28,7 @@ runs:
       uses: actions/cache@v4
       with:
         path: node_modules
-        key: installation-node22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}-playwright-1.56.1-wrangler-4.135.0-${{ inputs.container_runtime == 'true' && 'container-v1' || 'host-v1' }}
+        key: installation-node22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}-playwright-1.56.1-${{ inputs.container_runtime == 'true' && 'wrangler-4.135.0-container-v1' || 'wrangler-4.169.1-tooling-v2-host-v1' }}
     - name: Require prepared Node tooling
       shell: bash
       run: |
