@@ -2385,6 +2385,15 @@ function parseFull(t) {
 async function readSSE(r, onDelta, extra = {}) {
   const reader = r.body.getReader(), dec = new TextDecoder();
   let buf = "", full = "";
+  const accept = (j) => {
+    if (j.error) throw new Error(j.error.message || j.error);
+    if (j.notice) extra.notice = String(j.notice);
+    if (j.meta) { extra.meta = j.meta; if (j.meta.finish_reason) extra.finish_reason = j.meta.finish_reason; }
+    const choice = j.choices?.[0];
+    if (choice?.finish_reason) extra.finish_reason = choice.finish_reason;
+    const piece = choice?.delta?.content ?? choice?.message?.content ?? j.text ?? "";
+    if (piece) { full += piece; onDelta(full); }
+  };
   for (;;) {
     const {value, done} = await reader.read();
     if (done) break;
@@ -2395,18 +2404,11 @@ async function readSSE(r, onDelta, extra = {}) {
       if (!line.startsWith("data:")) continue;
       const data = line.slice(5).trim();
       if (data === "[DONE]") return full;
-      try {
-        const j = JSON.parse(data);
-        if (j.error) throw new Error(j.error.message || j.error);
-        if (j.notice) extra.notice = String(j.notice);
-        if (j.meta) extra.meta = j.meta;
-        const piece = j.choices?.[0]?.delta?.content ?? j.choices?.[0]?.message?.content ?? j.text ?? "";
-        if (piece) { full += piece; onDelta(full); }
-      } catch (e) { if (e instanceof SyntaxError) continue; throw e; }
+      try { accept(JSON.parse(data)); } catch (e) { if (e instanceof SyntaxError) continue; throw e; }
     }
   }
   const tail = buf.trim();
-  if (tail.startsWith("data:") && tail.slice(5).trim() !== "[DONE]") { try { const j = JSON.parse(tail.slice(5)); const piece = j.choices?.[0]?.delta?.content ?? j.choices?.[0]?.message?.content ?? j.text ?? ""; if (piece) { full += piece; onDelta(full); } } catch (e) {} }
+  if (tail.startsWith("data:") && tail.slice(5).trim() !== "[DONE]") { try { accept(JSON.parse(tail.slice(5))); } catch (e) { if (!(e instanceof SyntaxError)) throw e; } }
   return full;
 }
 async function requestReply(c, am) {
@@ -4186,15 +4188,71 @@ async function autoContinuePartial(c, am) {
 const CONT_KINDS_AUTO = ["markdown", "text", "code", "html", "csv", "json"];
 
 /* ---------- 5. 非流式调模型（难任务的规划 / 分段写作用）---------- */
-async function llmCall(c, messages, signal) {
+async function llmCall(c, messages, signal, options = {}) {
   let requestLocation = window.__openmanusLastPlace || null;
   try { const OL = window.openmanusLocation; if (OL && OL.on && OL.on()) requestLocation = await OL.fix(); } catch (e) { requestLocation = null; }
-  const r = await authFetch(GATEWAY + "/v1/chat/completions", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(Object.assign({model: modelField(), messages, project_id: projKey(c), location_context: requestLocation}, providerField())), signal});
-  if (!r.ok) throw new Error("服务返回 " + r.status);
-  const out = String(parseFull(await r.text()) || "").trim();
-  if (!out) throw new Error("模型没有返回内容");
-  if (/^❌/.test(out)) throw new Error(out.replace(/^❌\s*/, ""));
-  return out;
+  const lastUser = [...(c.msgs || [])].reverse().find(m => m && m.role === "user" && m.task_id) || {};
+  const taskId = options.task_id || (c.hard && c.hard.task_id) || lastUser.task_id || window.__omActiveTaskId || newTaskId();
+  const parentTaskId = options.parent_task_id !== undefined ? options.parent_task_id : ((c.hard && c.hard.parent_task_id) || lastUser.parent_task_id || "");
+  const base = { project_id: projKey(c), location_context: requestLocation, task_id: taskId, parent_task_id: parentTaskId, disable_kaggle_fallback: true };
+  const request = async (provider, model, requestMessages, rotate) => {
+    const body = Object.assign({ model, messages: requestMessages, ...base, stream: true }, provider ? { provider } : providerField(), rotate ? { writing_rotation: true, max_tokens: 4096 } : {});
+    const r = await authFetch(GATEWAY + "/v1/chat/completions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
+    if (!r.ok) throw new Error("服务返回 " + r.status);
+    const ct = r.headers.get("content-type") || "";
+    if (r.body && ct.includes("text/event-stream")) {
+      const extra = {}, out = await readSSE(r, () => {}, extra);
+      if (!out.trim()) throw new Error("模型没有返回内容");
+      if (/^❌/.test(out.trim())) throw new Error(out.trim().replace(/^❌\s*/, ""));
+      return { text: out.trim(), finish_reason: extra.finish_reason || "" };
+    }
+    const raw = await r.text(), parsed = (() => { try { return JSON.parse(raw); } catch { return null; } })();
+    const out = String(parseFull(raw) || "").trim();
+    if (!out) throw new Error("模型没有返回内容");
+    if (/^❌/.test(out)) throw new Error(out.replace(/^❌\s*/, ""));
+    return { text: out, finish_reason: parsed?.choices?.[0]?.finish_reason || "" };
+  };
+  if (!options.rotate) return (await request("", modelField(), messages, false)).text;
+
+  // 长论文每次最多给一个模型约 4096 tokens；截断或不足目标长度时，按固定顺序换模型续写。
+  const slots = [
+    { provider: "Groq", model: "openai/gpt-oss-120b" },
+    { provider: "Groq", model: "openai/gpt-oss-20b" },
+    { provider: "Gemini", model: "gemini-3.5-flash-lite" },
+    { provider: "OpenRouter", model: "inclusionai/ling-3.2-flash:free" }
+  ];
+  let full = "", lastError = "";
+  for (const slot of slots) {
+    if (signal && signal.aborted) throw new DOMException("Aborted", "AbortError");
+    const requestMessages = full
+      ? [...messages, { role: "assistant", content: full }, { role: "user", content: "上一模型的输出已作为完整上下文附上。请紧接最后一个字继续本章节，不要重复开头、标题或任何已写内容；达到章节目标或完整结束时，最后一行输出 <!-- CHAPTER_COMPLETE -->。" }]
+      : messages;
+    try {
+      const result = await request(slot.provider, slot.model, requestMessages, true);
+      let piece = result.text;
+      const complete = /<!--\s*CHAPTER_COMPLETE\s*-->/i.test(piece);
+      piece = piece.replace(/\s*<!--\s*CHAPTER_COMPLETE\s*-->\s*/gi, "").trim();
+      if (full && piece) {
+        const tail = full.slice(-200), max = Math.min(tail.length, piece.length, 200);
+        let overlap = 0;
+        for (let k = max; k >= 8; k--) if (tail.endsWith(piece.slice(0, k))) { overlap = k; break; }
+        if (overlap) piece = piece.slice(overlap);
+      }
+      if (piece) full += (full && !/\s$/.test(full) && !/^\s/.test(piece) ? "\n" : "") + piece;
+      const chars = Array.from(full).length;
+      if (complete || (result.finish_reason !== "length" && chars >= 2000)) return full.trim();
+      lastError = result.finish_reason === "length" ? slot.provider + " 输出触及长度上限" : slot.provider + " 输出未达到本节目标长度";
+    } catch (e) {
+      if (signal && signal.aborted) throw e;
+      lastError = String(e && e.message || e);
+    }
+  }
+  if (full.trim()) {
+    const error = new Error("本节尚未达到 2000 字且模型轮换已用完；已保留未完成正文，可继续续写。" + (lastError ? " 最后状态：" + lastError : ""));
+    error.partial = full.trim();
+    throw error;
+  }
+  throw new Error("长论文模型轮换失败：" + (lastError || "Groq、Gemini、OpenRouter 均未返回内容"));
 }
 
 /* ---------- 6. 记忆：对话 + 路线 + 进度 + 用户点了什么，存到后端 KV，换模型时带着接着做 ---------- */
@@ -4235,7 +4293,7 @@ function hardAfterReply(c, am) {
   if (!um || um.mode !== "route" || am.failed) return;
   const routes = []; String(am.text).replace(/^[\s>*#\-]*\**\s*([ABC])\s*[.、:：)）]\**\s*(.+?)\s*$/gm, (_, k, t) => { if (!routes.some(r => r.k === k)) routes.push({k, text: t.replace(/\*+/g, "").trim()}); return ""; });
   if (routes.length < 2) return;
-  c.hard = {state: "await_route", task: um.text, routes, route: "", parts: [], idx: 0, file: "", content: "", fileAt: 0, actions: [], writing: false};
+  c.hard = {state: "await_route", task: um.text, task_id: um.task_id || window.__omActiveTaskId || newTaskId(), parent_task_id: um.parent_task_id || "", routes, route: "", parts: [], idx: 0, file: "", content: "", fileAt: 0, actions: [], writing: false};
   am.routes = routes; save(); render(); syncMemory(c, true);
 }
 async function chooseRoute(c, k) {
@@ -4250,7 +4308,7 @@ async function chooseRoute(c, k) {
     const j = JSON.parse(out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1));
     if (!Array.isArray(j.parts) || j.parts.length < 2) throw new Error("拆分结果不对");
     h.parts = j.parts.slice(0, 8).map(p => ({title: String(p.title || "").slice(0, 60) || "未命名部分", suggestion: String(p.suggestion || "").slice(0, 300), status: "pending"}));
-    h.file = String(j.filename || "交付成果.md").replace(/[\\/:*?"<>|\s]+/g, "_").replace(/(\.md)?$/i, ".md").slice(0, 60); h.state = "parts"; h.idx = 0;
+    h.file = /高中|毕业论文|学位论文|论文|thesis/i.test(h.task) ? "high_school_thesis.md" : String(j.filename || "交付成果.md").replace(/[\\/:*?"<>|\s]+/g, "_").replace(/(\.md)?$/i, ".md").slice(0, 60); h.state = "parts"; h.idx = 0;
     am.text = "已按路线 " + k + " 拆成 " + h.parts.length + " 个部分：\n" + h.parts.map((p, i) => (i + 1) + ". " + p.title).join("\n") + "\n\n每一部分我会先给建议，你同意了才写，写完追加到文件 " + h.file + " 里。";
   } catch (e) { c.hard = null; am.failed = true; am.text = "❌ 拆分失败：" + netErr(e) + "（可以重新说一遍任务）"; }
   finally { busy = false; ctrl = null; $("send").textContent = "发送"; $("send").classList.remove("is-stop"); }
@@ -4262,9 +4320,21 @@ async function writePart(c, change) {
   const h = c.hard, i = h.idx, p = h.parts[i];
   h.writing = true; await syncMemory(c, true);
   const tail = h.content.slice(-1500);
-  const out = await llmCall(c, [{role: "system", content: "你是工作交付助手。用中文写作，直接交成品。你不运行代码、不跑项目。"}, {role: "user", content: "任务：" + h.task + "\n选定路线：" + h.route + ". " + (h.routes.find(r => r.k === h.route) || {}).text + "\n全部部分：" + h.parts.map((x, k) => (k + 1) + ". " + x.title).join("；") + (tail ? "\n\n已写内容的结尾（供衔接，不要重复）：\n" + tail : "") + "\n\n现在只写第 " + (i + 1) + " 部分「" + p.title + "」。写作建议：" + p.suggestion + (change ? "\n用户要求这样改：" + change : "") + "\n只输出这一部分的正文（Markdown，带本部分标题），不要写其他部分，不要加说明，不要加代码围栏。"}], ctrl.signal);
-  h.content += (h.content ? "\n\n" : "") + out.replace(/^\s*`{3,}[^\n]*\n/, "").replace(/\n`{3,}\s*$/, "").trim();
-  p.status = "done"; h.writing = false;
+  let out;
+  try {
+    out = await llmCall(c, [{role: "system", content: "你是工作交付助手。用中文写作，直接交成品。你不运行代码、不跑项目。"}, {role: "user", content: "任务：" + h.task + "\n选定路线：" + h.route + ". " + (h.routes.find(r => r.k === h.route) || {}).text + "\n全部部分：" + h.parts.map((x, k) => (k + 1) + ". " + x.title).join("；") + (tail ? "\n\n已写内容的结尾（供衔接，不要重复）：\n" + tail : "") + "\n\n现在只写第 " + (i + 1) + " 部分「" + p.title + "」。写作建议：" + p.suggestion + (change ? "\n用户要求这样改：" + change : "") + "\n本节目标约 2000-3000 个中文字符；每次模型输出控制在约 2000-3000 字。若本节尚未完整结束，不要写结论或结束语；若已完整结束，最后一行必须输出 <!-- CHAPTER_COMPLETE -->。只输出本节 Markdown 正文，不要写其他部分、说明或代码围栏；接续已有正文时不得重复标题和开头。"}], ctrl.signal, { rotate: true, task_id: h.task_id, parent_task_id: h.parent_task_id });
+  } catch (e) {
+    if (e && e.partial) {
+      h.content += (h.content ? "\n\n" : "") + e.partial;
+      p.partial = true; h.writing = false;
+      const partialFile = hardFileMsg(c);
+      partialFile.text = "第 " + (i + 1) + " 部分尚未完成，已把当前正文保留并追加到 " + h.file + "；可再次续写。\n\n" + artFence(h.file, "markdown", h.content);
+      save(); render(); await syncMemory(c, true);
+    }
+    throw e;
+  }
+  h.content += (h.content ? "\n\n" : "") + out.replace(/^\s*\`{3,}[^\n]*\n/, "").replace(/\n\`{3,}\s*$/, "").trim();
+  p.status = "done"; p.partial = false; h.writing = false;
   const m = hardFileMsg(c); m.text = "已写完第 " + (i + 1) + "/" + h.parts.length + " 部分，已追加到 " + h.file + "（" + fmtBytes(byteLen(h.content)) + "）。\n\n" + artFence(h.file, "markdown", h.content);
 }
 function hardAction(c, action, note) { const h = c.hard; h.actions.push({part: h.idx + 1, action, note: note || "", at: Date.now()}); }
