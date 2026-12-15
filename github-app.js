@@ -130,12 +130,34 @@ async function getLiveConnection(env, user) {
   }
   const token = await installationToken(env, record.installation_id);
   const repositories = await listInstallationRepositories(token);
-  const liveIds = new Set(repositories.map(repo => repo.id));
-  const selected = record.selected_repository_ids.filter(id => liveIds.has(String(id)));
-  if (selected.length !== record.selected_repository_ids.length) {
-    record.selected_repository_ids = selected;
-    await env.KV.put(await userKey(user), JSON.stringify(record), { expirationTtl: INSTALLATION_TTL });
+  const liveRepositoryIds = repositories.map(repo => String(repo.id));
+  const liveIds = new Set(liveRepositoryIds);
+  const selected = new Set(record.selected_repository_ids.map(String).filter(id => liveIds.has(id)));
+  let previouslyAuthorizedIds = Array.isArray(record.authorized_repository_ids)
+    ? record.authorized_repository_ids.map(String)
+    : null;
+  if (!previouslyAuthorizedIds) {
+    const previousCount = Number(record.repository_count_at_connect || 0);
+    // Migrate legacy single-repository records: before this field existed, the
+    // callback selected every repository only when exactly one was installed.
+    // If selected count equals the recorded installation count, that selection
+    // is a reliable snapshot of the old authorized set.
+    previouslyAuthorizedIds = previousCount > 0 && record.selected_repository_ids.length === previousCount
+      ? record.selected_repository_ids.map(String)
+      : null;
   }
+  if (previouslyAuthorizedIds) {
+    const previouslyAuthorized = new Set(previouslyAuthorizedIds);
+    for (const id of liveRepositoryIds) if (!previouslyAuthorized.has(id)) selected.add(id);
+  }
+  const nextSelected = [...selected];
+  const changed = JSON.stringify(record.selected_repository_ids.map(String)) !== JSON.stringify(nextSelected) ||
+    JSON.stringify(record.authorized_repository_ids || []) !== JSON.stringify(liveRepositoryIds) ||
+    Number(record.repository_count_at_connect || 0) !== liveRepositoryIds.length;
+  record.selected_repository_ids = nextSelected;
+  record.authorized_repository_ids = liveRepositoryIds;
+  record.repository_count_at_connect = liveRepositoryIds.length;
+  if (changed) await env.KV.put(await userKey(user), JSON.stringify(record), { expirationTtl: INSTALLATION_TTL });
   return { record, repositories, token };
 }
 function validRef(value) {
@@ -214,7 +236,7 @@ async function callback(request, env, url) {
       version: 1, user: String(pending.user), installation_id: installationId,
       account_id: String(account.id), account_login: String(account.login),
       github_user_id: String(githubUser.data.id), github_user_login: String(githubUser.data.login),
-      selected_repository_ids: repositories.map(repo => String(repo.id)), connected_at: new Date().toISOString(),
+      selected_repository_ids: repositories.map(repo => String(repo.id)), authorized_repository_ids: repositories.map(repo => String(repo.id)), connected_at: new Date().toISOString(),
       repository_count_at_connect: repositories.length
     };
     await env.KV.put(await userKey(pending.user), JSON.stringify(record), { expirationTtl: INSTALLATION_TTL });
@@ -251,6 +273,8 @@ async function saveSelection(env, user, request) {
     const available = new Set(live.repositories.map(repo => repo.id));
     if (ids.some(id => !available.has(id))) return json({ ok: false, msg: "所选仓库不在 GitHub 当前 Installation 授权范围内" }, 403);
     live.record.selected_repository_ids = ids;
+    live.record.authorized_repository_ids = live.repositories.map(repo => String(repo.id));
+    live.record.repository_count_at_connect = live.record.authorized_repository_ids.length;
     await env.KV.put(await userKey(user), JSON.stringify(live.record), { expirationTtl: INSTALLATION_TTL });
     return json({ ok: true, selected_repository_ids: ids });
   } catch (error) {
