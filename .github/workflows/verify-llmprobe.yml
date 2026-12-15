@@ -5,6 +5,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: verify-llmprobe-main
@@ -15,8 +16,6 @@ jobs:
     name: Run live model-provider probes
     runs-on: ubuntu-latest
     timeout-minutes: 8
-    env:
-      REG_TOKEN: ${{ vars.REG_TOKEN }}
     steps:
       - name: Check out main configuration
         uses: actions/checkout@v4
@@ -27,15 +26,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -z "${REG_TOKEN:-}" ]]; then
-            echo "::error::Repository Actions variable REG_TOKEN is not configured; no probe requests were sent."
-            exit 1
-          fi
-          echo "::add-mask::${REG_TOKEN}"
           node <<'NODE'
           const fs = require('node:fs');
 
-          const token = process.env.REG_TOKEN;
           const config = fs.readFileSync('frontend/deploy-config.js', 'utf8');
           const match = config.match(/API_BASE\s*:\s*"([^"]+)"/);
           if (!match) throw new Error('Could not read API_BASE from frontend/deploy-config.js; no probe requests were sent.');
@@ -53,14 +46,12 @@ jobs:
 
           function endpoint(meta) {
             const url = new URL('/api/debug/llmprobe', base);
-            url.searchParams.set('token', token);
             if (meta) url.searchParams.set('meta', '1');
             return url;
           }
 
           function redact(value) {
             return String(value ?? '')
-              .split(token).join('[REDACTED]')
               .replace(/Bearer\s+[^\s"'<>]+/gi, 'Bearer [REDACTED]')
               .replace(/\bsk-[A-Za-z0-9._-]{8,}/g, 'sk-[REDACTED]')
               .replace(/([A-Za-z0-9_-]{40,})/g, '[REDACTED]')
@@ -69,8 +60,18 @@ jobs:
           }
 
           async function request(url, label) {
+            const oidcUrl = new URL(process.env.ACTIONS_ID_TOKEN_REQUEST_URL);
+            oidcUrl.searchParams.set('audience', 'openmanus-llmprobe');
+            const oidcResponse = await fetch(oidcUrl, {
+              headers: { Authorization: 'Bearer ' + process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN },
+              signal: AbortSignal.timeout(15000)
+            });
+            if (!oidcResponse.ok) throw new Error('GitHub Actions OIDC token request failed (HTTP ' + oidcResponse.status + ').');
+            const oidc = await oidcResponse.json();
+            if (!oidc.value) throw new Error('GitHub Actions OIDC token response did not contain a token.');
             const response = await fetch(url, {
               method: 'GET',
+              headers: { Authorization: 'Bearer ' + oidc.value },
               redirect: 'error',
               signal: AbortSignal.timeout(label === 'preflight' ? 20000 : 420000)
             });
