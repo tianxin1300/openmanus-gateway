@@ -31,10 +31,16 @@ test('inline run scalars do not contain YAML mapping indicators', () => {
 test('production deployment dispatch is restricted to the two existing main-only workflows', () => {
   const relay = fs.readFileSync(path.join(__dirname, '../.github/workflows/controlled-workflow-dispatch-relay.yml'), 'utf8');
   assert.match(relay, /production_deploys = \{"deploy-project\.yml", "deploy-worker\.yml"\}/);
-  assert.match(relay, /if ref != "main" or set\(inputs\) != \{"ref", "request_id"\} or inputs\.get\("ref"\) != "main":/);
+  assert.match(relay, /if ref != "main" or set\(inputs\) != \{"ref", "request_id", "authorize_deploy"\} or inputs\.get\("ref"\) != "main":/);
+  assert.match(relay, /inputs\.get\("authorize_deploy"\) != "yes"/);
   assert.match(relay, /agentos-main-\[a-z0-9-\]\{8,120\}/);
   assert.match(relay, /blocked = \{"apply-v105\.yml"\}/);
   assert.match(relay, /not explicit_cleanup and not explicit_installation and lower not in production_deploys and not any\(re\.fullmatch\(p, lower\) for p in category_patterns\)/);
+  for (const file of ["deploy-worker.yml", "deploy-project.yml"]) {
+    const workflow = fs.readFileSync(path.join(__dirname, "../.github/workflows", file), "utf8");
+    assert.match(workflow, /authorize_deploy:/);
+    assert.match(workflow, /inputs\.authorize_deploy == 'yes'/);
+  }
 });
 
 test('merged-branch cleanup dispatch is exact-name, main-only, and requires deletion confirmation', () => {
