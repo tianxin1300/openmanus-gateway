@@ -2,6 +2,17 @@
 
 > 本文件是聚合体仓库的统一入口。任何 GPT / ChatGPT 新对话、分支执行 Agent 或自动化协作者，在对 `tianxin1300/openmanus-gateway` 开始分析、编码、测试、审计或调度前，必须先读取本文件，再按下列顺序读取权威资料。不要要求用户重复提供仓库中已经记录的连接器、权限、工作流、令牌 Secret 名称或历史决策。
 
+
+## 仓库置顶工具与配置检查（每次任务首先执行）
+
+1. **GitHub Connector：** 使用当前会话真实可用的 `mcp__GitHub__...` 工具和 schema；先读仓库当前 main、权威文档及相关 PR/分支/Actions 证据，不得凭记忆猜测。
+2. **Actions 调度：** 首选 main 上 `.github/workflows/controlled-workflow-dispatch-relay.yml` 的直接 `workflow_dispatch`，传入 `target_workflow`、`target_ref`、`target_inputs`；核验 Relay HTTP 204、Relay Job 和目标 Run 的 event/ref/完整 SHA。PR #77 仅为 Legacy fallback，不是默认或唯一入口。
+3. **Cloudflare 配置：** 仓库 Settings → Secrets and variables → Actions → **Variables** 是用户指定的 Cloudflare 配置核对入口；检查现有变量名称、用途和 workflow 引用。并同时读取 `CLOUDFLARE-ACTIONS-AUTHORIZATION.md` 核对 Secrets 注入。Cloudflare API Token 明文必须保存在 **Secrets**，不得放入 Variables 或任何仓库文本；绝不读取、输出或索取明文。
+4. **禁止误判：** Secret 值无法通过普通仓库接口读取，不代表未配置；不得把平台 GitHub Connector、仓库自建 MCP endpoint 与 Actions Relay 混为一谈。不得拿旧 PR #77 替代当前 Relay 主路径。
+
+权威细节：[GITHUB-CONNECTOR-OPERATING-CONTRACT.md](./GITHUB-CONNECTOR-OPERATING-CONTRACT.md)、[CLOUDFLARE-ACTIONS-AUTHORIZATION.md](./CLOUDFLARE-ACTIONS-AUTHORIZATION.md) 和当前 Relay YAML。
+
+
 ## 1. 权威读取顺序
 
 1. `GPT-START-HERE.md`（本文件）：入口、优先级和必读清单。
