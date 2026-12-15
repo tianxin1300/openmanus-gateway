@@ -135,12 +135,6 @@
     }
   }
   function ghAppRefresh(quiet) {
-    if (!loggedIn()) {
-      if (ghAppPanel) ghAppPanel.hidden = false;
-      if (ghAppConnectButton) ghAppConnectButton.setAttribute("aria-expanded", "true");
-      ghAppMessage("服务端状态：无法查询（请先登录聚合体）；登录后会自动读取 GitHub App Installation。");
-      return Promise.resolve(null);
-    }
     if (ghAppPanel) ghAppPanel.hidden = false;
     if (ghAppConnectButton) ghAppConnectButton.setAttribute("aria-expanded", "true");
     ghAppMessage("服务端状态：正在查询 GitHub App Installation…");
