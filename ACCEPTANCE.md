@@ -14,7 +14,7 @@
   - `target_workflow`：目标 workflow 文件名，例如 `verify-project.yml`；
   - `target_ref`：目标 workflow 要执行的分支或 commit ref；
   - `target_inputs`：目标 workflow inputs 的 JSON 字符串，缺省为 `{}`。
-- Relay 校验仓库身份、目标 workflow 文件名/类别、ref 和具体 inputs schema，再从 Actions Secret 读取 `DISPATCH_TOKEN` 调用 GitHub workflow-dispatch API。日志必须实际确认校验通过及 HTTP 204；不能只凭触发请求已提交就报告成功。
+- Relay 校验仓库身份、目标 workflow 文件名/类别、ref 和具体 inputs schema，再从 Actions Secret 读取 `DISPATCH_TOKEN` 调用 GitHub workflow-dispatch API。日志必须实际确认校验通过及 HTTP 200（含 workflow_run_id）或历史 HTTP 204；不能只凭触发请求已提交就报告成功。
 - 仓库已有调用方证据：`.github/workflows/apply-v105.yml` 使用 GitHub API 对 `controlled-workflow-dispatch-relay.yml/dispatches` 发起请求，workflow ref 为 `main`，并传入上述三个字段。这证明仓库内 workflow 调用 Relay 的方式，不证明 ChatGPT 平台 Connector 或自建 MCP endpoint 已暴露同一动作。
 
 ### 3. PR #77 评论入口（Legacy / fallback）
@@ -29,7 +29,7 @@
 
 ### 5. Actions 调度验收
 - 先记录目标 workflow、目标 ref 与解析后的完整 head SHA，并从 main 读取 Relay 当前 allowlist/schema 和目标 workflow active 状态。
-- 直接调度时，记录 Relay Run ID、event、workflow ref、inputs；检查 Relay Job 日志中的校验结果和 HTTP 204；随后确认目标 workflow Run 的 event、ref、head SHA 与预期完全一致。
+- 直接调度时，记录 Relay Run ID、event、workflow ref、inputs；检查 Relay Job 日志中的校验结果和 HTTP 200（含 workflow_run_id）或历史 HTTP 204；随后确认目标 workflow Run 的 event、ref、head SHA 与预期完全一致。
 - 评论 fallback 时额外记录 comment ID、回读评论，并确认 Relay 的 `issue_comment` Run。不得把评论创建成功、Relay 成功或旧 SHA 的历史成功单独说成目标任务 PASS。
 - 结果必须区分 PASS、FAIL、SKIPPED、BLOCKED、QUEUED、IN_PROGRESS、NOT_RUN、NOT_REQUIRED。生产部署/生产配置变更仍须本次单独明确授权；Relay 技术 allowlist 不构成用户授权。
 - `DISPATCH_TOKEN` 只允许在 Actions 运行时从 GitHub Secret 读取；不得读取、请求、评论、提交或输出 Secret 明文。
