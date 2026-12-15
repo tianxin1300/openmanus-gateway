@@ -631,6 +631,35 @@ Detailed lifecycle and acceptance criteria are maintained only in ARCHITECTURE-V
 - Verified preview: PR #77 comment ID `7695481342`; Relay Run `49265034526` success with HTTP 204; cleanup preview Run `49265052418` success on main SHA `d481ef06ad332405806f63645193ab60b01a5380`; 276 branches and 141 closed PRs scanned, 0 eligible, 0 deleted.
 - No scheduled or unattended deletion is enabled. A preview request does not authorize deletion. The first run changed no refs.
 
+
+## 2026-12-14 — Workbench UEAP lineage recovery and PR ledger
+
+- Recovery base main SHA: `8aec5d73bd9877ed1061175d36e06d8dc2a6e87f`.
+- PR #403 historical source: head `9a148b3dcebefac36cb08da79b35d0b1f63f044b`, 48 ahead / 73 behind, 54 changed files. Do not merge it wholesale. The clean Workbench UEAP slice was recovered into PR #1454 without modifying PR #403 or PR #1436.
+- PR #1454 is Draft on `p0/task-correlation-event-envelope-20261214`, exact code/test head `5cce7a149a538c23536d3dddecee31d55a1d1e71`.
+- Implemented on the Workbench path: structured server-authored events and Actor attribution; per-run `agent_run_id`; task/model-call intent/outcome; fail-closed audit persistence; pending/workflow/run-index propagation of `correlation_id` and `agent_run_id`.
+- Exact-head Run [49288785587](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49288785587): L1 1,040/1,040 PASS; L2 58/58 PASS; L3 GitHub lifecycle and Workbench merge transaction PASS; L4 SKIPPED. PR remains unmerged; no production deployment.
+- Overall P0 UEAP remains cross-entry `IMPLEMENTED_NOT_INTEGRATED`; Audit Core/Evidence Ledger remains `GAP_NOT_VERIFIED`. Do not claim all P0 or all Workbench hard constraints complete.
+
+## 2026-12-14 — Relay concurrency branch recovery
+
+- PR #424 was already closed before this recovery. Its unique net delta was limited to the Relay workflow concurrency guard and its contract test; it was not merged into main.
+- Reused branch `ci/relay-serialize-duplicate-dispatch-20261204`, reset its identical current-main tree to base `8aec5d73bd9877ed1061175d36e06d8dc2a6e87f`, and re-applied only those two unique files. Current branch head: `efd7cc976137959727bc34b89f1b9a8b71c97a75`.
+- Exact branch validation Run `49283870407`: L1 1,092 tests PASS; L2 not required; L3 and L4 skipped on this workflow_dispatch run. Historical PR #424 Run `49271613017` had L3 PASS on the same two-file Relay behavior, but not on the new exact head.
+- No replacement PR was opened and no main merge occurred. Keep this branch as a validated, unmerged recovery candidate pending a decision to open a replacement PR.
+
+## 2026-12-14 — Repository inventory boundary
+
+- Rechecked the current main baseline and compared all 20 open PR heads against main; also reviewed the target branches #403, #424 and #1436 in depth.
+- This is a complete open-PR metadata/diff inventory, not a claim that every file in every historical branch has received a full semantic audit. Historical branch inventory was 278 refs at the scan point; any subsequent cleanup or new branch creation requires a fresh paginated scan.
+
+
+---
+
+## Mandatory branch and deliverable reconciliation gate (2026-12-14)
+
+Before creating any branch, repair, refactor, replacement PR, or duplicate test work, reconcile the current main implementation with **all** remote branches, all open and closed PRs, commit ancestry, actual file/call-path/test differences, and exact-SHA Actions evidence. A documented gap is not proof of missing code: `IMPLEMENTED_NOT_INTEGRATED` requires preserving the existing implementation and adding only the missing integration/verification; `VERIFIED_REUSABLE` must be reused; `GAP_NOT_VERIFIED` must be investigated before development. Recover unique branch/PR value before retiring duplicates. Do not repeat passing tests without a concrete code/test/environment/acceptance change. Maintain one canonical implementation/evidence record and disclose incomplete pagination or permissions. Follow [BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md](./BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md) as the mandatory repository-wide gate; this section does not replace this document's subject-specific authority.
+
 ## 2026-12-14 — Repository-wide reconciliation policy and E2E ref ownership
 
 - The single duplicate-work/branch/PR authority is `BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md`; GPT and engineering-agent entry points route through it. `ENGINEERING-DEPENDENCY-ISOLATION.md` retains only external dependency and test-tier responsibilities; its PR/evidence deduplication rule points back to the single policy.

@@ -2359,6 +2359,26 @@ This is local evidence for the integrated code tree. It does not close the separ
 
 The Connector → Relay → cleanup workflow path is proven for preview. Actual deletion has not yet been executed or accepted by this run. Every deletion requires a new review of the preview candidates and explicit user confirmation; the workflow additionally requires `confirm=DELETE`. No scheduled/unattended deletion is enabled. Never use direct delete-ref to bypass these controls.
 
+
+## 2026-12-14 — P0 UEAP Workbench task/agent/run lineage (PR #1454)
+
+**Status:** exact-head validated PR slice; pending mainline integration, not an overall P0 acceptance.
+
+- Base main SHA: `8aec5d73bd9877ed1061175d36e06d8dc2a6e87f`.
+- PR #1454 Draft head: `5cce7a149a538c23536d3dddecee31d55a1d1e71`.
+- Scope: Workbench task/correlation/Agent-run lineage, server-authored event envelope and Actor attribution, model-call intent/outcome, workflow-run and child-run lineage.
+- Exact-head Actions Run [49288785587](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49288785587): L1 1,040/1,040 PASS; L2 affected integration 58/58 PASS; L3 GitHub lifecycle and Workbench merge transaction E2E PASS; L4 SKIPPED.
+- Audit writes are fail-closed before model execution and after model outcomes. No new dependency or AgentOS state-machine rewrite.
+
+**Acceptance boundary:** this is a Workbench vertical adapter only. It does not establish cross-entry UEAP, unified Audit Core/Evidence Ledger, full deadline/budget/cancel/recovery/approvalRef propagation, or real L4 browser/device/Worker runtime acceptance. Keep the P0 UEAP and Audit Core acceptance denominators unchanged. PR #1454 is not merged; no production deployment is claimed.
+
+
+---
+
+## Mandatory branch and deliverable reconciliation gate (2026-12-14)
+
+Before creating any branch, repair, refactor, replacement PR, or duplicate test work, reconcile the current main implementation with **all** remote branches, all open and closed PRs, commit ancestry, actual file/call-path/test differences, and exact-SHA Actions evidence. A documented gap is not proof of missing code: `IMPLEMENTED_NOT_INTEGRATED` requires preserving the existing implementation and adding only the missing integration/verification; `VERIFIED_REUSABLE` must be reused; `GAP_NOT_VERIFIED` must be investigated before development. Recover unique branch/PR value before retiring duplicates. Do not repeat passing tests without a concrete code/test/environment/acceptance change. Maintain one canonical implementation/evidence record and disclose incomplete pagination or permissions. Follow [BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md](./BRANCH-PR-DELIVERABLE-RECONCILIATION-POLICY.md) as the mandatory repository-wide gate; this section does not replace this document's subject-specific authority.
+
 ## 2026-12-14 — PR #1464 governance and branch-lifecycle recovery
 
 - Refreshed baseline: `main=7753ea9017245a7a667f2c5b9b16068191a4327a`; immediately before it, scan baseline was `3164cf9a0e499383934e936c4ae2a536c2b09bff`. The new main commit only adds `README.md`; its reconciliation entry links to the same single policy, with no overlapping changed path. PR #1464 branch `docs/repository-wide-no-repeat-work-20261214`, pre-change head `a6428f52a54ba2720affb739529921f00bf0e778`. Full scan completed: 280 remote branches; 1,459 PRs (23 open, 1,436 closed). These counts are the scan snapshot, not a deletion authorization.
