@@ -10,7 +10,7 @@ const prompt = "请用中文写一篇不少于2200个汉字的完整长文，主
 const controller = new AbortController();
 const overallTimer = setTimeout(() => controller.abort(new Error("live task timed out after 240 seconds")), 240000);
 const startedAt = Date.now();
-let firstStatusAt = 0, firstTimer = null, full = "", doneEvent = null;
+let firstStatusAt = 0, firstTimer = null, full = "", doneEvent = null, failedEvent = null;
 const events = [], modelStarts = [];
 const headers = { "Content-Type": "application/json", Accept: "text/event-stream" };
 if (token) headers.Authorization = "Bearer " + token;
@@ -43,7 +43,7 @@ function consumeBlock(block) {
       process.stdout.write("MODEL " + payload.provider + " " + payload.model + "\n");
     }
     if (type === "task_done") doneEvent = payload;
-    if (type === "task_failed") throw new Error("Worker task_failed: " + String(payload.error || payload.status || "unknown").slice(0, 200));
+    if (type === "task_failed") failedEvent = payload;
     return;
   }
   const delta = payload.choices?.[0]?.delta?.content;
@@ -88,6 +88,7 @@ try {
     }
   }
   if (buffer.trim()) consumeBlock(buffer);
+  if (failedEvent) throw new Error("Worker task_failed: " + JSON.stringify({ event: failedEvent, events, output_tail: full.slice(-600) }));
   assert.ok(firstStatusAt, "at least one task status event must arrive");
   const firstStatusMs = firstStatusAt - startedAt;
   assert.ok(firstStatusMs <= 3000, "first status event must arrive within 3 seconds; got " + firstStatusMs + "ms");
@@ -107,7 +108,7 @@ try {
     task_done_chars: doneEvent.total_chars || doneEvent.chars_written
   }, null, 2) + "\n");
 } catch (error) {
-  process.stderr.write("LIVE_TASK_STATUS_E2E_FAILED: " + String(error && error.message || error).slice(0, 500) + "\n");
+  process.stderr.write("LIVE_TASK_STATUS_E2E_FAILED: " + String(error && error.message || error).slice(0, 3000) + "\n");
   process.exitCode = 1;
 } finally {
   clearTimeout(overallTimer);
