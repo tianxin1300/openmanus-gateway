@@ -124,6 +124,96 @@
     var inp = document.getElementById("inp");
     if (inp) { if (hint0 === null) hint0 = inp.getAttribute("placeholder") || ""; inp.setAttribute("placeholder", state.on ? "代码模式：说想改什么…" : hint0); }
   }
+  var ghAppPanel = null, ghAppStatus = null, ghAppRepos = [], ghAppSelected = [], ghAppConnected = false, ghAppConnectButton = null;
+  function ghAppMessage(message) { if (ghAppStatus) ghAppStatus.textContent = String(message || ""); }
+  function ghAppRefresh(quiet) {
+    return api("/api/github/app/status", { cache: "no-store" }).then(function (r) {
+      return r.json().catch(function () { return { ok: false, msg: "GitHub 状态响应无法解析" }; });
+    }).then(function (j) {
+      if (!j || !j.ok) throw new Error(j && j.msg || "GitHub 授权状态读取失败");
+      ghAppConnected = !!j.connected;
+      ghAppRepos = Array.isArray(j.repositories) ? j.repositories : [];
+      ghAppSelected = Array.isArray(j.selected_repository_ids) ? j.selected_repository_ids.map(String) : [];
+      if (ghAppConnectButton) ghAppConnectButton.textContent = ghAppConnected ? "GitHub 仓库" : "连接 GitHub";
+      if (ghAppPanel) ghAppRender(j);
+      return j;
+    }).catch(function (e) {
+      if (!quiet) ghAppMessage("GitHub 状态读取失败：" + (e && e.message || e));
+      return null;
+    });
+  }
+  function ghAppRender(data) {
+    if (!ghAppPanel) return;
+    ghAppPanel.replaceChildren();
+    ghAppMessage(data.connected && data.account ? "已连接 @" + data.account.login + " · Installation 仓库 " + ghAppRepos.length + " 个" : "尚未连接 GitHub App");
+    if (!data.connected) {
+      ghAppPanel.appendChild(el("div", "om-meta", "点击“连接 GitHub”，在 GitHub 安装页选择允许此应用访问的仓库。"));
+      return;
+    }
+    var list = el("div", "om-github-repo-list");
+    ghAppRepos.forEach(function (repo) {
+      var row = el("div", "om-github-repo-row");
+      var label = el("label", ""); label.style.cssText = "display:flex;align-items:center;gap:8px;min-width:0;flex:1";
+      var check = el("input"); check.type = "checkbox"; check.checked = ghAppSelected.indexOf(String(repo.id)) >= 0;
+      check.setAttribute("aria-label", "授权仓库 " + repo.full_name);
+      check.addEventListener("change", function () {
+        var id = String(repo.id);
+        ghAppSelected = check.checked ? ghAppSelected.concat([id]) : ghAppSelected.filter(function (x) { return x !== id; });
+        run.disabled = !check.checked || !data.selected_repository_ids.map(String).includes(id);
+      });
+      label.appendChild(check); label.appendChild(el("span", "", repo.full_name)); row.appendChild(label);
+      var run = el("button", "om-refresh", "运行验证"); run.type = "button";
+      run.disabled = ghAppSelected.indexOf(String(repo.id)) < 0;
+      run.addEventListener("click", function () {
+        if (run.disabled) return;
+        run.disabled = true; ghAppMessage("正在触发 " + repo.full_name + " 的受控 Relay…");
+        api("/api/github/app/dispatch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repository_id: String(repo.id), target_ref: repo.default_branch || "main" }) })
+          .then(function (r) { return r.json().catch(function () { return { ok: false, msg: "调度响应无法解析（HTTP " + r.status + "）" }; }); })
+          .then(function (result) { ghAppMessage(result && result.ok ? result.message : (result && result.msg || "Relay 触发失败")); run.disabled = false; })
+          .catch(function (error) { ghAppMessage("Relay 触发失败：" + (error && error.message || error)); run.disabled = false; });
+      });
+      row.appendChild(run); list.appendChild(row);
+    });
+    ghAppPanel.appendChild(list);
+    var save = el("button", "om-refresh", "保存授权仓库"); save.type = "button";
+    save.addEventListener("click", function () {
+      save.disabled = true; ghAppMessage("正在保存仓库选择…");
+      api("/api/github/app/repositories", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ selected_repository_ids: ghAppSelected }) })
+        .then(function (r) { return r.json().catch(function () { return { ok: false, msg: "保存响应无法解析" }; }); })
+        .then(function (result) {
+          if (!result || !result.ok) throw new Error(result && result.msg || "保存失败");
+          ghAppMessage("已保存 " + result.selected_repository_ids.length + " 个仓库的产品内授权选择。");
+          return ghAppRefresh(true);
+        }).catch(function (error) { ghAppMessage("保存失败：" + (error && error.message || error)); })
+        .finally(function () { save.disabled = false; });
+    });
+    ghAppPanel.appendChild(save);
+  }
+  function mountGitHubApp(toolbarBar) {
+    ghAppConnectButton = el("button", "om-refresh", "连接 GitHub"); ghAppConnectButton.type = "button";
+    ghAppPanel = el("div", "om-github-app-panel"); ghAppPanel.hidden = true;
+    ghAppStatus = el("div", "om-meta"); ghAppStatus.setAttribute("role", "status"); ghAppStatus.setAttribute("aria-live", "polite");
+    ghAppPanel.appendChild(ghAppStatus);
+    ghAppConnectButton.setAttribute("aria-label", "连接 GitHub App 并管理授权仓库");
+    ghAppConnectButton.addEventListener("click", function () {
+      if (ghAppConnected) {
+        ghAppPanel.hidden = !ghAppPanel.hidden;
+        if (!ghAppPanel.hidden) ghAppRefresh(false);
+        return;
+      }
+      ghAppConnectButton.disabled = true; ghAppMessage("正在创建 GitHub App 安装授权…");
+      api("/api/github/app/connect", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
+        .then(function (r) { return r.json().catch(function () { return { ok: false, msg: "连接响应无法解析" }; }); })
+        .then(function (j) {
+          if (!j || !j.ok || !String(j.install_url || "").startsWith("https://github.com/apps/")) throw new Error(j && j.msg || "GitHub 安装链接无效");
+          window.location.assign(j.install_url);
+        }).catch(function (error) { ghAppMessage("连接 GitHub 失败：" + (error && error.message || error)); })
+        .finally(function () { ghAppConnectButton.disabled = false; });
+    });
+    toolbarBar.appendChild(ghAppConnectButton); toolbarBar.appendChild(ghAppPanel);
+    ghAppRefresh(true);
+  }
+
   function mountToggle() {
     if (document.getElementById("om-code-toggle")) return;
     box = el("button", "om-chip"); box.id = "om-code-toggle"; box.type = "button";
@@ -145,6 +235,7 @@
     var inner = document.getElementById("composer-inner");
     if (toolbar || inner) {
       var bar = el("div"); bar.id = "om-code-bar"; bar.appendChild(box); bar.appendChild(sel); bar.appendChild(hintEl); bar.appendChild(bothBtn); bar.appendChild(historyBtn); bar.appendChild(bothStatus);
+      mountGitHubApp(bar);
       if (toolbar) toolbar.insertBefore(bar, toolbar.firstChild);
       else inner.insertBefore(bar, inner.firstChild);   // 放在输入框区域最上面；输入框收起时它也跟着收起
     } else { box.classList.add("om-float"); document.body.appendChild(box); document.body.appendChild(sel); sel.style.cssText = "position:fixed;left:130px;bottom:94px;z-index:999"; }   // 页面上没有输入框区域时的备用位置
