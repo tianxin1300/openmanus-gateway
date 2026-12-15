@@ -40,12 +40,12 @@
 
 ### 当前正在验收：线上聊天 SSE 实时任务状态
 
-- **当前主线：** `main`；本次核实 HEAD：`e52de917d702267527bea6af6fa63d639868bfec`。
+- **当前主线：** `main`；本次交接更新提交：`13adfee971c7cdb4511b3e99860cdb48fb03b6cb`（其父链包含浏览器诊断修复提交 `b6c4cfb3fef977f05165bb398eb1a1db58070521`、`a2209b6970a19821ff93d8482bc3d72fabd2dfef`）。
 - **已实现并已部署的业务代码：** SSE 任务事件与长任务流式输出，相关业务提交 `fc6daccbd71c05b76f8e3af4edce313096315dd7`。Worker 部署 Run `49580302955`；Pages 部署 Run `49580427283`。本轮仅修改浏览器测试脚本，**不得因测试脚本修改而重新部署 Worker/Pages**。
 - **已通过的真实 Worker 验证：** Run `49582463315`。长任务真实输出 4,191 字符；真实上游 404 触发 `model_error → model_retry → model_start` 并由备用模型完成。此证据不等于 `model_timeout` 专项已通过，也不等于手机浏览器端到端已通过。
 - **浏览器验收尚未通过：** Run `49628647104`（目标 Job `152843329791`）在等待首个可见 `.task-live-event` 时失败；未进入可确认的真实任务发送与完整 SSE UI 验收，且没有生成 Artifacts。不得报告浏览器验收通过。
 - **失败证据补强已提交：** `df2f08c296188314fd3925bc046bd098648aa947`，修改 `tests/live-task-status-browser-e2e.mjs`，目标是记录 POST 请求、响应、SSE 原始事件、前端回调计数、失败 DOM/截图及控制台错误。该诊断版本尚未获得新的独立浏览器 Run 结果；在重跑前先检查脚本无未定义变量，并确认 workflow 对失败场景也执行 Artifacts 上传。
-- **下一步唯一工作：** 先修复并静态检查上述测试脚本，确保失败时仍上传完整诊断 Artifacts；然后通过 GitHub MCP Connector 的 workflow-dispatch 写操作，直接触发 `.github/workflows/controlled-workflow-dispatch-relay.yml`（Relay ref=`main`），再由 Relay 派发真实目标 workflow `test-live-chat-browser.yml` 到 `main`。目标 workflow 的唯一输入为可选 `request_id`，Relay 的 `target_inputs` 应为 JSON 字符串，例如 `{"request_id":"live-sse-diagnostics-<唯一标识>"}`。读取 Relay 与目标 Run/Job 日志和 Artifacts，按证据区分请求未发出、认证失败、SSE 未到达或前端未解析。不得用 PR #77 旧评论入口替代直接 dispatch。
+- **下一步唯一工作：** 先修复并静态检查上述测试脚本，确保失败时仍上传完整诊断 Artifacts；然后通过 GitHub MCP Connector 的 workflow-dispatch 写操作，直接触发 `.github/workflows/controlled-workflow-dispatch-relay.yml`（Relay ref=`main`），再由 Relay 派发真实目标 workflow 文件 `test-mobile-chat-e2e.yml` 到 `main`（该文件的 `name`/显示名称是 `test-live-chat-browser`，不能把显示名称误当成文件名）。目标 workflow 的唯一输入为可选 `request_id`，Relay 的 `target_inputs` 应为 JSON 字符串，例如 `{"request_id":"live-sse-diagnostics-<唯一标识>"}`。读取 Relay 与目标 Run/Job 日志和 Artifacts，按证据区分请求未发出、认证失败、SSE 未到达或前端未解析。不得用 PR #77 旧评论入口替代直接 dispatch。
 - **验收边界：** 诊断脚本变更只需重跑浏览器测试，不触发 Worker/Pages 部署；只有业务代码发生变化且用户授权时才重新部署。不得把 404 重试链写成 timeout 通过；不得把 Worker 真实测试通过写成手机浏览器端到端通过。
 
 
@@ -61,14 +61,14 @@
 {
   "ref": "main",
   "inputs": {
-    "target_workflow": "test-live-chat-browser.yml",
+    "target_workflow": "test-mobile-chat-e2e.yml",
     "target_ref": "main",
     "target_inputs": "{\"request_id\":\"live-sse-diagnostics-<唯一标识>\"}"
   }
 }
 ```
 
-- 目标 workflow 文件是 `.github/workflows/test-live-chat-browser.yml`（不是 `test-mobile-chat-e2e.yml`）；它声明 `workflow_dispatch`，仅有可选输入 `request_id`。Relay 会校验目标文件名、ref 和 inputs，然后用 Actions Secret `DISPATCH_TOKEN` 调用目标 workflow。
+- 目标 workflow 文件是 `.github/workflows/test-mobile-chat-e2e.yml`；其 YAML `name` 为 `test-live-chat-browser`，声明 `workflow_dispatch`，仅有可选输入 `request_id`。Relay 的 `target_workflow` 必须填写文件名 `test-mobile-chat-e2e.yml`，不能填写显示名称。Relay 会校验目标文件名、ref 和 inputs，然后用 Actions Secret `DISPATCH_TOKEN` 调用目标 workflow。
 - 触发成功的第一层证据是 GitHub 对 Relay dispatch 请求返回 HTTP 204；第二层必须读取新建 Relay Run，确认 `event=workflow_dispatch`、`head_branch=main`，并从 Job 日志确认验证通过及向目标 workflow dispatch HTTP 204；第三层读取新建目标 Run，确认 `event=workflow_dispatch`、`head_branch=main`、head SHA 与调度前记录一致。
 - **MCP 工具能力边界必须如实核验：** 当前会话可见的 `mcp__GitHub__...` 工具清单中没有 workflow-dispatch/create-dispatch 动作；其中 `mcp__GitHub__fetch` 明确是 GET-only，不能拿它发送上述 POST。不得臆造工具名或把 fetch/rerun/comment 冒充 dispatch。执行本链需要当前会话真实暴露的 GitHub MCP workflow-dispatch 动作；若工具未暴露，状态必须记为 BLOCKED，不能声称已触发。仓库自建 MCP endpoint 是另一资产，只有其当前 `tools/list` 证明确实暴露对应动作后才能调用。
 
