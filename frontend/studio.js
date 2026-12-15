@@ -145,6 +145,7 @@
   function ghAppRender(data) {
     if (!ghAppPanel) return;
     ghAppPanel.replaceChildren();
+    if (ghAppStatus) ghAppPanel.appendChild(ghAppStatus);
     ghAppMessage(data.connected && data.account ? "已连接 @" + data.account.login + " · Installation 仓库 " + ghAppRepos.length + " 个" : "尚未连接 GitHub App");
     if (!data.connected) {
       ghAppPanel.appendChild(el("div", "om-meta", "点击“连接 GitHub”，在 GitHub 安装页选择允许此应用访问的仓库。"));
@@ -152,7 +153,7 @@
     }
     var list = el("div", "om-github-repo-list");
     ghAppRepos.forEach(function (repo) {
-      var row = el("div", "om-github-repo-row");
+      var row = el("div", "om-github-repo-row"); row.style.cssText = "display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line,#ddd)";
       var label = el("label", ""); label.style.cssText = "display:flex;align-items:center;gap:8px;min-width:0;flex:1";
       var check = el("input"); check.type = "checkbox"; check.checked = ghAppSelected.indexOf(String(repo.id)) >= 0;
       check.setAttribute("aria-label", "授权仓库 " + repo.full_name);
@@ -191,7 +192,7 @@
   }
   function mountGitHubApp(toolbarBar) {
     ghAppConnectButton = el("button", "om-refresh", "连接 GitHub"); ghAppConnectButton.type = "button";
-    ghAppPanel = el("div", "om-github-app-panel"); ghAppPanel.hidden = true;
+    ghAppPanel = el("div", "om-github-app-panel"); ghAppPanel.hidden = true; ghAppPanel.style.cssText = "width:100%;max-height:42vh;overflow:auto;padding:10px;border:1px solid var(--line,#ddd);border-radius:10px;background:var(--panel,#fff)";
     ghAppStatus = el("div", "om-meta"); ghAppStatus.setAttribute("role", "status"); ghAppStatus.setAttribute("aria-live", "polite");
     ghAppPanel.appendChild(ghAppStatus);
     ghAppConnectButton.setAttribute("aria-label", "连接 GitHub App 并管理授权仓库");
