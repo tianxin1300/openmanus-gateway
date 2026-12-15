@@ -87,11 +87,12 @@ page.on("response", async response => {
 });
 
 try {
-  await page.goto(baseUrl, { waitUntil: "domcontentloaded", timeout: 45000 });
-  await page.locator("#inp").waitFor({ state: "visible", timeout: 30000 });
+  // Seed the same-origin session before the first document script reads localStorage.
   await page.addInitScript(token => {
     localStorage.setItem("openmanus_token", token);
   }, testToken);
+  await page.goto(baseUrl, { waitUntil: "domcontentloaded", timeout: 45000 });
+  await page.locator("#inp").waitFor({ state: "visible", timeout: 30000 });
   assert.equal(await page.locator("#auth-mask").isVisible().catch(() => false), false, "existing scoped test token must authenticate the real Pages browser session");
 
   const taskLive = page.locator("#task-live");
