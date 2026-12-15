@@ -17,13 +17,17 @@
 
 ## 2. GitHub Connector 与 Actions 调度
 
-- **平台工具边界：** 当前会话的 `mcp__GitHub__...` 工具组可读写仓库资源，但当前工具清单没有原生 `workflow_dispatch` 动作。每次以真实工具 schema 为准。
-- **当前 Relay 主路径：** `.github/workflows/controlled-workflow-dispatch-relay.yml` 在 main 中为 active，并直接支持 `workflow_dispatch`。Relay workflow ref 使用 `main`，输入字段为 `target_workflow`（目标 workflow 文件名）、`target_ref`（目标分支/commit ref）、`target_inputs`（JSON 字符串，缺省 `{}`）。Relay 完成校验后使用 `DISPATCH_TOKEN` 调用 GitHub API；必须检查 Relay Run/Job 日志的 HTTP 204，再核对目标 Run 的 event、ref 和完整 SHA。
-- **仓库内调用证据：** `.github/workflows/apply-v105.yml` 已通过 GitHub API 调用 Relay 的 `workflow_dispatch`，workflow ref 为 `main`，并传入上述三个输入。这是仓库内 workflow 到 Relay 的真实调用方式，不代表当前 ChatGPT Connector 或自建 MCP 已提供直接 dispatch 工具。
-- **PR #77 仅为 Legacy fallback：** Relay 仍保留 `issue_comment` 触发器，限 PR #77 且作者关联为 OWNER/MEMBER/COLLABORATOR，评论以 `/dispatch ` 开头。它不是唯一入口，也不是默认路径；不得再写成“固定唯一 Relay 入口”。
-- **自建 MCP endpoint 是独立资产：** `https://my-github-mcp.tianxinyuan881.workers.dev/mcp`。历史记录中曾成功执行 MCP initialize/tools/list 与只读 get_file；最近一次记录为 HTTP 1010 `browser_signature_banned`。Server 源码、当前工具 schema、认证/allowlist/写入授权及是否暴露 dispatch 均未验证。不得猜测工具名，不得把它与平台 Connector 混为一谈，也不得宣称当前可用或不存在。
-- **权威操作契约：** [GITHUB-CONNECTOR-OPERATING-CONTRACT.md](./GITHUB-CONNECTOR-OPERATING-CONTRACT.md)。新对话必须先读该文件与当前 Relay YAML。
-- **安全边界：** Relay workflow allowlist 不是用户授权。生产部署、生产配置/资源变更必须另行取得本次明确授权；不得读取或输出 `DISPATCH_TOKEN` 明文。
+- **唯一的 ChatGPT 远程 GitHub 操作入口：** 当前会话中真实可用的 GitHub Connector 工具组 **mcp__GitHub__...**。读取仓库、文件、分支、提交、PR、Issue 和 Actions，以及在授权范围内执行 GitHub 写操作，均优先使用该连接器。
+- **不要混淆两个执行面：** ChatGPT GitHub Connector 是平台连接器；仓库内的 Worker/MCP 客户端、Cloudflare Worker endpoint 或 frontend/index.html 中的应用内工具调用是项目自身运行时能力，不是 GitHub Connector 的替代入口。远程 GitHub 仓库操作不得绕到自建 Worker endpoint。
+- **权威操作契约：** [GITHUB-CONNECTOR-OPERATING-CONTRACT.md](./GITHUB-CONNECTOR-OPERATING-CONTRACT.md)。新对话与执行 Agent 必须按该文件核对当前会话工具、参数、Relay 白名单和逐层验收方式。
+- **核心工具：** mcp__GitHub__fetch（仓库/PR/分支/提交/Actions 读取）、mcp__GitHub__fetch_file（指定文件及 blob SHA）、mcp__GitHub__compare_commits（分支/提交差异）、mcp__GitHub__add_comment_to_issue（PR 顶层评论）、mcp__GitHub__fetch_issue_comments（回读 PR 评论）、mcp__GitHub__fetch_commit_workflow_runs（按 SHA/event 查询运行）、mcp__GitHub__fetch_workflow_run_jobs（查询 Run Jobs）、mcp__GitHub__fetch_workflow_job_logs（读取 Job 日志）。调用前仍须确认这些工具在当前会话真实可用及其参数 schema，不得只凭文档假定。
+- **受控调度链：** GitHub Connector 的 mcp__GitHub__add_comment_to_issue → 专用中继 PR **#77** 的顶层 /dispatch 评论 → .github/workflows/controlled-workflow-dispatch-relay.yml 校验 → GitHub Actions 目标 workflow。PR #77 已合并并关闭，仍是固定的 Relay 评论入口；不要新建替代入口，也不要要求用户代发评论。
+- **调度前后核验：** 先记录目标分支和完整 head SHA，确认 workflow 存在、active 且符合当前 Relay 规则；评论创建后记录 comment ID 并回读确认；再检查 Relay 的 issue_comment Run 和 Job 日志（包括校验成功及 GitHub API HTTP 204），最后确认目标 Run 的 event、ref 和 SHA 与预期一致。评论创建成功不等于 Relay 成功，Relay 成功也不等于目标 workflow 通过。
+- **重复触发保护：** 第一条评论是否已被 Relay 处理尚未查清前，不得重复发评论；遇到 skipped、queued、in_progress、failure 或缺失 Run，按真实状态记录并继续查证，不得把它们改写为 PASS。
+- **Relay 授权边界：** Relay 只接受仓库 tianxin1300/openmanus-gateway 的约定入口及 OWNER/MEMBER/COLLABORATOR 评论作者，并按 workflow 文件中的类别、ref 和 inputs 校验。当前 Relay 对生产 workflow 仅保留 deploy-project.yml、deploy-worker.yml 的窄例外（必须使用 main 和规定的 ref/request_id 输入）；这只是技术 allowlist，不构成用户对某次生产部署的授权。生产部署、生产配置或资源变更仍须单独取得明确授权。
+- **Secret 边界：** DISPATCH_TOKEN 仅由 Relay 在 GitHub Actions 运行时读取；不得读取、请求、评论、提交或输出 Secret 明文。不要把 Secret API 不可读误判为 Secret 未配置。
+- 若当前会话缺少某项 Connector 能力，先检查实际工具和返回错误，再明确具体阻塞；不得把自建 Worker endpoint 当作替代，也不得凭记忆宣称 GitHub Connector 或 PR #77 Relay 不存在。
+
 ## 3. Cloudflare 凭据与授权
 
 - Cloudflare Actions 授权事实、Secret 名称、使用工作流、作用边界和安全要求，统一见 `CLOUDFLARE-ACTIONS-AUTHORIZATION.md`。
