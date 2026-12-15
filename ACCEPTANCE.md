@@ -2501,3 +2501,19 @@ The Connector → Relay → cleanup workflow path is proven for preview. Actual 
 - 最新完整 L1/L2+Build、Worker 部署、Pages 部署必须以本轮最终 main SHA 的 Actions Run 与 Cloudflare Version/Deployment 为准；在证据到齐前保持未完成状态。
 - 未修改 Connect 按钮触摸实现、`API_BASE`、`GITHUB_TOKEN`、Worker bindings 或 GitHub App secrets。
 - 待 iPad 只刷新页面后实测：按钮自动显示 GitHub 仓库；服务端状态显示已安装；两个授权仓库均列出并已同步；用户不需要再次点击 Connect GitHub。真实用户态 status JSON 尚未从用户浏览器取得。
+
+
+## 2026-12-16 — GitHub App 无条件 Installation 状态查询与双仓库同步（生产已部署）
+
+**实现**
+- `frontend/studio.js` 每次页面初始化/刷新无条件调用 `GET /api/github/app/status`，不依赖 `github_app=connected` query。响应成功时按钮显示“GitHub 仓库”、自动展开仓库列表，并显示服务端状态、GitHub 账号、Installation 仓库名称/数量及产品端已选数量；未安装和查询失败分别明确显示。
+- `github-app.js` callback 同步当前 Installation 全部授权仓库；旧版单仓库记录会在首次状态查询时增量纳入后来新授权仓库。产品端保存选择后记录当前授权仓库快照，未来新增授权只增量加入，用户主动取消的旧仓库不会重新选中；撤销仓库剔除。
+- L1/L2 + Build Run [49676716655](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49676716655)，SHA `8e0708a183fb95c7a066648420b8bac6d894ae0b`，success。
+- Worker Run [49677012865](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49677012865)，success；Version `4b6fea93-7509-4e38-8062-f5d1ae725a3f`（856）；Deployment `66bcff60-9cc6-488e-b7f1-19939a2d71bd`，100% traffic。
+- Pages Run [49677016956](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49677016956)，success；Pages Deployment `ee8ce85e-7a2f-4cf6-b997-4b0b899f68e2`，production deploy stage success。
+- Relay Runs [49676990109](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49676990109)（Worker）与 [49677000121](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49677000121)（Pages）均 success。
+- 用户未要求修改且本轮未修改 Connect 按钮触摸实现、`API_BASE`、`GITHUB_TOKEN`、Worker bindings 或 GitHub App secrets。
+
+**验收边界**
+- 已完成：代码提交 main、全套 `npm test`、`npm run build`、Worker/Pages 生产部署。
+- 待完成：用户在 iPad 只刷新聚合体后确认真实用户态 status 显示已安装及两个仓库列表/勾选状态。自动化测试使用隔离 mock Installation，不冒充用户线上状态。当前会话不能读取用户的登录 Token，因此不能从外部代替用户取得其私有 `/api/github/app/status` JSON；前端已显示服务端真实响应摘要。

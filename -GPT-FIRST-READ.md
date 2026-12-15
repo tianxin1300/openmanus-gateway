@@ -77,13 +77,16 @@
 将本轮真实结果同步到 `PROJECT-MEMORY.md`、`ACCEPTANCE.md` 或已有对应权威账本，并更新本节交接快照：准确 SHA、文件路径、测试结果、Actions Run/Job ID、部署状态、未完成项。不要新建重复状态文档；不要只更新本文件而不更新对应权威验收记录。
 
 
-### GitHub App 多仓库授权（2026-12-16；iPad 首次跳转实测通过；本轮状态刷新修复待生产部署）
+### GitHub App 多仓库授权（2026-12-16；状态刷新/双仓库同步已部署，待 iPad 只刷新验收）
 
 - 权威专题：[GITHUB-APP-INSTALLATION-AUTH.md](./GITHUB-APP-INSTALLATION-AUTH.md)。App `openmanus-gateway-app` 已安装；用户确认 GitHub Installation 的 Only select repositories 中授权 `tianxin1300/openmanus-gateway` 与另一个九一仓库。iPad Connect 按钮触摸与 GitHub 跳转实测通过，触摸代码冻结不再改。
-- 失败根因：前端原先只在 `github_app=connected` query marker 存在时执行回跳恢复；用户从 GitHub 安装页手动返回/重新打开 Pages 时不会带该 marker。此外页面初始化状态查询虽已发出，但成功后没有自动展开仓库面板，且旧 Installation KV 只保存了首次单仓库选择。
-- 当前修复代码：每次页面初始化/刷新无条件请求带登录态的 `GET /api/github/app/status`，以服务端结果设置按钮、自动展开仓库列表，并显示“服务端状态：已安装/未安装/查询失败”、GitHub 账号、Installation 仓库名称/数量及产品端已选数量；不依赖回跳 query。GitHub App 当前授权的仓库在新 callback 时全部同步为产品端初始选择。
-- 旧记录迁移：旧版单仓库记录可通过历史 `repository_count_at_connect` 与已选 ID 快照识别；后来在 GitHub Installation 新增授权的仓库会在首次状态查询时增量同步。保存过产品端选择后会持久化授权仓库快照，后续只增量加入 GitHub 新授权仓库，不会把用户主动取消的仓库重新勾选；撤销仓库会剔除。
-- 服务端仍按当前登录产品用户隔离 KV；每次状态/保存/dispatch 都实时校验 App Installation 和 GitHub 当前授权范围。产品端未选、Installation 未授权或已撤销的仓库均 Default Deny。
-- 本轮功能提交：`cc036b6d40f83635485f30105e67054d956e8894`、`890758b0b0083369edcc583c62373de03a11657d`、`475d3d22348774bca18ede204496e96bf7a39b07`、`798e8470014a1c4d8919e532b27874731a93bebe`、`a98ea5092f57fc164d8858272a9a4786b4e3f020`、`fabe63cee2be2ceacbbf9c9f937300a8e6cfd6e3`。自动化验证与生产部署状态须以当前 SHA 的最新 Actions Run 为准，不能沿用此前部署记录。
-- 本轮没有修改 Connect 按钮触摸代码、`GITHUB_TOKEN`、GitHub App secrets、Worker bindings 或 `API_BASE`。
-- **尚待完成：** 最新代码完整 L1/L2+Build 成功后，按用户授权部署 Worker 与 Pages；随后用户只需在 iPad 刷新聚合体，不需要再次点击 Connect GitHub。真实用户态 status JSON 需在其已登录浏览器请求后读取；外部未认证请求不能替代该用户状态。
+- 失败根因：前端曾只在 `github_app=connected` query marker 存在时执行回跳恢复；用户从 GitHub 安装页手动返回/重新打开 Pages 不带 marker。原初始化静默查询没有展开已连接仓库面板；旧 KV 还只记录首次单仓库授权。
+- 当前实现：每次页面初始化/刷新无条件请求带登录态的 `GET /api/github/app/status`，不依赖回跳 query。成功后按钮显示“GitHub 仓库”、自动展开仓库列表，并显示服务端状态（已安装/未安装/查询失败）、GitHub 账号、Installation 仓库名称/数量、产品端已选数量。未登录时也会发起请求，由服务端返回 401 并在 UI 显示查询失败，不会伪报未安装。
+- 旧记录迁移：旧版单仓库记录通过历史授权仓库数量与已选 ID 快照识别；后来在 GitHub Installation 新增授权的仓库会在首次状态查询时增量同步。产品端保存过选择后记录 Installation 授权快照，后续只增量加入 GitHub 新授权仓库，不会恢复用户主动取消的仓库；撤销仓库会剔除。
+- 安全：服务端按当前聚合体用户隔离 KV；每次状态/保存/dispatch 重新验证 App Installation 和 GitHub 当前授权范围。产品端未选、Installation 未授权或已撤销的仓库仍 Default Deny。
+- **最终代码 SHA：** `8e0708a183fb95c7a066648420b8bac6d894ae0b`。L1/L2 + Build Run [49676716655](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49676716655) success。
+- **Worker 生产部署：** Run [49677012865](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49677012865) success；Version `4b6fea93-7509-4e38-8062-f5d1ae725a3f`（856）；Deployment `66bcff60-9cc6-488e-b7f1-19939a2d71bd`，100% 流量。
+- **Pages 生产部署：** Run [49677016956](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49677016956) success；Pages Deployment `ee8ce85e-7a2f-4cf6-b997-4b0b899f68e2`，deploy stage success；[部署预览](https://ee8ce85e.zhineng-et5.pages.dev)。
+- Relay Runs：Worker [49676990109](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49676990109) success；Pages [49677000121](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49677000121) success。
+- 本轮未修改 Connect 按钮触摸代码、`GITHUB_TOKEN`、GitHub App secrets、Worker bindings 或 `API_BASE`。
+- **待验收：** 用户只需在 iPad 刷新聚合体，不需要再次点击 Connect GitHub。真实用户态 status JSON 由该用户的登录会话保护；本会话没有用户的登录 Token，不能从外部伪造/读取该私有响应。前端现在会直接显示真实服务端响应摘要，需以用户刷新后看到的“服务端状态”及两个仓库名称为准。

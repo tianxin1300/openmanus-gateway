@@ -1,6 +1,6 @@
 # GitHub App 安装授权与多仓库调度
 
-> 当前状态（2026-12-16）：GitHub App `openmanus-gateway-app` 已安装并由用户完成 iPad 实机跳转验证；回跳后状态恢复、仓库列表展示和多仓库切换仍在本轮修复与线上验收中。
+> 当前状态（2026-12-16）：GitHub App `openmanus-gateway-app` 已安装；iPad 首次按钮触摸/跳转通过。无条件 Installation 状态查询、旧记录双仓库同步与自动展开仓库列表已部署至生产；待用户只刷新页面完成第二次实机验收。
 
 ## 1. GitHub App 注册表单
 
@@ -92,3 +92,13 @@ Relay 自身使用该仓库 Actions Job 自动生成的短时 `github.token`（�
 - 触摸后立即显示“正在连接 GitHub…”并设置 `aria-busy`，失败时显示错误并恢复按钮。
 - 自动化源码契约测试：`tests/github-app-touch-target.test.cjs`。
 - **物理 iPad 录屏仍须在真实设备上完成**；自动化测试或桌面触摸模拟不能替代真实平板录屏。录屏需显示点击前、触摸按下反馈、点击后状态提示或 GitHub 跳转，并能看清没有蓝色选字控点。
+
+
+## 7. 2026-12-16 生产部署记录
+
+- 最终代码 SHA：`8e0708a183fb95c7a066648420b8bac6d894ae0b`。
+- L1/L2 + Build Run：`49676716655` success。
+- Worker deploy Run：`49677012865` success；Worker Version `4b6fea93-7509-4e38-8062-f5d1ae725a3f`（856）；Cloudflare Deployment `66bcff60-9cc6-488e-b7f1-19939a2d71bd`，100% traffic。
+- Pages deploy Run：`49677016956` success；Pages Deployment `ee8ce85e-7a2f-4cf6-b997-4b0b899f68e2`，production deploy stage success。
+- Relay Runs：Worker `49676990109`；Pages `49677000121`；均 success。
+- 仍待用户在 iPad 只刷新页面，核对真实用户态 status 显示和仓库列表。当前会话没有用户的产品登录 Token，不能代替用户读取私有 status JSON；不要把 mock 测试返回冒充用户真实 Installation 记录。

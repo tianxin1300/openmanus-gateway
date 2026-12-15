@@ -708,3 +708,16 @@ Docs-only commit `243bb1785165fed30e8e61647c940d8a7464ffab` appends the precedin
 - 代码提交：`cc036b6d40f83635485f30105e67054d956e8894`（callback 同步所有已授权仓库）、`890758b0b0083369edcc583c62373de03a11657d`（每次打开刷新状态并展开面板）、`475d3d22348774bca18ede204496e96bf7a39b07` 与 `798e8470014a1c4d8919e532b27874731a93bebe`（两仓库与 Default Deny 测试）、`a98ea5092f57fc164d8858272a9a4786b4e3f020`（旧记录增量迁移）、`fabe63cee2be2ceacbbf9c9f937300a8e6cfd6e3`（旧记录新增授权/产品端取消选择回归测试）。
 - 最新代码完整验证、部署 ID 和 Run ID 必须在 Actions/Cloudflare 实测后补记；本轮还未把最新代码宣布部署成功。
 - 真实用户态 status 响应受聚合体登录 Token 与用户隔离保护，不能由未认证外部请求冒充。前端将把真实响应摘要直接显示给用户；外部无登录请求不能判断该用户 Installation。
+
+
+## 2026-12-16 — GitHub App 无条件状态刷新与双仓库授权同步：生产部署完成
+
+- 用户第二次 iPad 验收发现：GitHub Installation 已授权两个仓库，但手动返回 Pages 不携带 `github_app=connected`，页面仍显示 Connect GitHub。修复不再依赖 query：`frontend/studio.js` 每次页面初始化/刷新无条件调用认证后的 `GET /api/github/app/status`；按钮/面板按服务端结果更新，面板自动展开，并显示服务端已安装/未安装/查询失败、账号、授权仓库名称与数量、产品已选数量。无登录会话也会发起请求并把 401 显示为查询失败，而不是误报未安装。
+- `github-app.js` callback 将当前 Installation 的所有 GitHub 授权仓库同步为初始产品选择；旧版单仓库 KV 记录首次状态读取时增量同步后来新授权的仓库。保存产品端选择时更新授权快照，后续只加入新授权仓库，不恢复用户已取消项；撤销仓库剔除。
+- 测试覆盖：双仓库 callback/状态列表/默认选中；旧版单仓库 Installation 扩展至双仓库；产品端取消已有仓库后新增第三个授权仓库只自动加入新仓库；未授权仓库和产品未选仓库 Default Deny。全套 npm test 与 build 通过。
+- 最终部署代码 SHA：`8e0708a183fb95c7a066648420b8bac6d894ae0b`。验证 Run [49676716655](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49676716655) success。
+- Worker 部署 Run [49677012865](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49677012865) success；Version `4b6fea93-7509-4e38-8062-f5d1ae725a3f`（856）；Deployment `66bcff60-9cc6-488e-b7f1-19939a2d71bd`，100% traffic。
+- Pages 部署 Run [49677016956](https://github.com/tianxin1300/openmanus-gateway/actions/runs/49677016956) success；Deployment `ee8ce85e-7a2f-4cf6-b997-4b0b899f68e2`，production deploy stage success。
+- Relay Runs：Worker `49676990109`、Pages `49677000121`，均 success。
+- 本轮未修改 Connect 按钮触摸修复、`API_BASE`、`GITHUB_TOKEN`、Worker bindings 或 GitHub App secrets。
+- 待 iPad 只刷新页面后验收。真实用户态 status 响应受聚合体用户 Token 保护，不能由外部无认证请求替代；前端现在会显示真实响应摘要。不得把自动化 mock 测试当作用户真实 Installation 结果。
