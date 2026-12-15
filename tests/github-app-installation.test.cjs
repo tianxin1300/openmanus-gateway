@@ -125,6 +125,38 @@ test('callback synchronizes all repositories explicitly selected in the GitHub A
   } finally { globalThis.fetch = originalFetch; }
 });
 
+test('legacy single-repository installation automatically syncs newly authorized repositories without overriding later product choices', async () => {
+  const { githubAppRoute } = await githubAppModule;
+  const kv = memoryKV(), e = env(kv);
+  const originalFetch = globalThis.fetch;
+  try {
+    const initial = githubMock({ repositories: [repoRows[0]] });
+    globalThis.fetch = initial.fetchMock;
+    const started = await githubAppRoute(request('/api/github/app/connect', 'POST', {}), e, 'product-user-legacy-sync');
+    const installUrl = new URL((await started.json()).install_url);
+    await githubAppRoute(new Request('https://gateway.test/api/github/app/callback?code=oauth-code-12345678&state=' + installUrl.searchParams.get('state')), e, null);
+
+    const expanded = githubMock();
+    globalThis.fetch = expanded.fetchMock;
+    const firstStatus = await githubAppRoute(request('/api/github/app/status'), e, 'product-user-legacy-sync');
+    const first = await firstStatus.json();
+    assert.deepEqual(first.selected_repository_ids, ['101', '202']);
+    assert.deepEqual(first.repositories.filter(repo => repo.selected).map(repo => repo.id), ['101', '202']);
+
+    const saved = await githubAppRoute(request('/api/github/app/repositories', 'PUT', { selected_repository_ids: ['101'] }), e, 'product-user-legacy-sync');
+    assert.equal(saved.status, 200);
+
+    const thirdRepo = { id: 303, full_name: 'alice/gamma', name: 'gamma', owner: { login: 'alice' }, private: false, default_branch: 'main' };
+    const expandedAgain = githubMock({ repositories: [...repoRows, thirdRepo] });
+    globalThis.fetch = expandedAgain.fetchMock;
+    const nextStatus = await githubAppRoute(request('/api/github/app/status'), e, 'product-user-legacy-sync');
+    const next = await nextStatus.json();
+    assert.deepEqual(next.selected_repository_ids, ['101', '303']);
+    assert.equal(next.repositories.find(repo => repo.id === '202').selected, false);
+    assert.equal(next.repositories.find(repo => repo.id === '303').selected, true);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test('callback preselects the sole repository explicitly granted during GitHub App installation', async () => {
   const { githubAppRoute } = await githubAppModule;
   const kv = memoryKV(), e = env(kv), mock = githubMock({ repositories: [repoRows[0]] });
