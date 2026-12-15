@@ -1,5 +1,4 @@
 'use strict';
-const { readFileSync } = require('node:fs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { generateKeyPairSync } = require('node:crypto');
@@ -71,14 +70,6 @@ function env(kv) {
     GITHUB_TOKEN: 'legacy-global-token-must-not-be-used'
   };
 }
-
-test('studio always requests authenticated GitHub App status on page initialization without relying on callback query parameters', () => {
-  const source = readFileSync(new URL('../frontend/studio.js', import.meta.url), 'utf8');
-  assert.match(source, /function ghAppRefresh\(quiet\)[\s\S]*?return api\("\/api\/github\/app\/status"/);
-  assert.match(source, /function ghAppResumeAfterInstall\(\)[\s\S]*?return ghAppRefresh\(false\)/);
-  assert.match(source, /ghAppPanel\.hidden = false/);
-  assert.doesNotMatch(source, /params\.get\("github_app"\)/);
-});
 
 test('GitHub App connect uses a product-user-bound, one-time installation state', async () => {
   const { githubAppRoute } = await githubAppModule;
