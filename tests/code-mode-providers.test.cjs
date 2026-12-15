@@ -827,6 +827,7 @@ const codeDefinitions = extract(workerSource, 'const CODE_OR_MODELS =', 'const c
 function loadCodeLLM(respond = () => success()) {
   const calls = [];
   const timeouts = [];
+  const geminiCalls = [];
   const context = vm.createContext({
     URL,
     getKeys,
@@ -834,19 +835,22 @@ function loadCodeLLM(respond = () => success()) {
       timeouts.push(ms);
       return undefined; // No AbortSignal timers are created.
     },
-    async tryGemini(_messages, _key, model) { globalThis.geminiCalls.push(model); return globalThis.geminiRespond(model); },
-    geminiCalls: [],
-    geminiRespond: () => null,
     async fetch(url, options) {
       const call = { url: String(url), options, body: JSON.parse(options.body) };
       calls.push(call);
       return respond(call, calls.length - 1);
     }
   });
+  context.geminiCalls = geminiCalls;
+  context.geminiRespond = () => null;
+  context.tryGemini = async (_messages, _key, model) => {
+    geminiCalls.push(model);
+    return context.geminiRespond(model);
+  };
   vm.runInContext(chatDefinitions + '\n' + modelProviderDefinitions + '\n' + codeDefinitions + '\n' +
     'globalThis.subject = { codeLLM, CODE_OR_MODELS, CODE_GROQ_MODELS, CODE_GEMINI_MODELS, CODE_NVIDIA_MODELS, EXTRA };',
     context, { filename: 'worker-code-mode.vm.js', timeout: 1000 });
-  return { context, subject: context.subject, calls, timeouts, geminiCalls: context.geminiCalls };
+  return { context, subject: context.subject, calls, timeouts, geminiCalls };
 }
 
 function success(content = '  mocked code reply  ') {
@@ -2184,7 +2188,6 @@ test('codeLLM: a model timeout is cut at 60 seconds and advances to the next exi
     CODE_OR_MODELS: ['or-model-a', 'or-model-b'],
     CODE_GROQ_MODELS: ['groq-model-a'],
     CODE_GEMINI_MODELS: [],
-    CODE_GEMINI_MODELS: [],
     CODE_NVIDIA_MODELS: ['nvidia-model-a'],
     getKeys: value => String(value || '').split(',').map(x => x.trim()).filter(Boolean),
     T: ms => { timeouts.push(ms); return { timeoutMs: ms }; },
@@ -2221,6 +2224,7 @@ test('codeLLM: exhausted model pool ends after one pass without retrying candida
     rpPrivate: () => false, // provider-rotation tests isolate transport policy from the separately tested private-IP guard
     CODE_OR_MODELS: ['or-model-a', 'or-model-b'],
     CODE_GROQ_MODELS: ['groq-model-a'],
+    CODE_GEMINI_MODELS: [],
     CODE_NVIDIA_MODELS: ['nvidia-model-a'],
     getKeys: value => String(value || '').split(',').map(x => x.trim()).filter(Boolean),
     T: ms => ({timeoutMs: ms}),
