@@ -2445,3 +2445,19 @@ The Connector → Relay → cleanup workflow path is proven for preview. Actual 
 
 
 ---
+
+## GitHub App 多仓库授权（2026-12-16）
+
+| 验收项 | 当前状态 | 证据/缺口 |
+|---|---|---|
+| GitHub App OAuth + Installation callback 代码 | 已提交到 main | `github-app.js`；`worker.js` 路由；`frontend/studio.js` 授权仓库 UI |
+| 产品用户 state 绑定、OAuth 用户身份与 Installation 归属验证 | 已实现 | 一次性 10 分钟 state；`GET /user` + `GET /user/installations`；多 Installation 不猜测，返回 409 |
+| Installation Token、动态仓库读取与服务端选择 | 已实现 | 每次请求重验 Installation、账户、仓库；KV 保存用户选择；不读取全局 Worker `GITHUB_TOKEN` |
+| Relay Default Deny | 已实现 | 固定 Relay + Git blob SHA 校验；只允许所选仓库默认分支和 `verify-project.yml` |
+| Node 测试与构建 | 一轮已通过 | Run `49649230197`，SHA `5f94194c9f8a1fc2c28f3ea041d5f426fbff8535`：1186/1186 pass，0 fail；最新增加的多 Installation 测试由 Run `49649266633`（SHA `35d29b8b33e248016955077d91c00fc80c179110`）继续验证 |
+| GitHub App 注册 | 未完成 | 用户尚未创建 App |
+| Cloudflare App Variables/Secrets | 未完成 | 尚未配置 App ID、slug、Client ID、Client Secret、Private Key |
+| Worker/Pages 生产部署 | 未执行 | 本轮未部署；没有新的 Worker Version ID |
+| 真实 OAuth 安装、两仓库切换、线上 workflow_dispatch | NOT RUN | App 和凭据配置前不可能完成真实验收；没有真实 Relay/目标 Run ID |
+
+**验收边界：** 代码实现不等于 App 已连接；GitHub API 模拟测试不等于真实 GitHub 安装；HTTP 200/204 接受 dispatch 不等于目标 workflow 已完成。必须在用户注册 App、配置 Worker 凭据并明确授权部署后，再进行真实多仓库 E2E 和目标 Run 回读。
