@@ -4204,7 +4204,7 @@ async function llmCall(c, messages, signal, options = {}) {
       const extra = {}, out = await readSSE(r, () => {}, extra);
       if (!out.trim()) throw new Error("模型没有返回内容");
       if (/^❌/.test(out.trim())) throw new Error(out.trim().replace(/^❌\s*/, ""));
-      return { text: out.trim(), finish_reason: extra.finish_reason || "" };
+      return { text: out.trim(), finish_reason: extra.finish_reason || "", err: extra.meta?.err || "" };
     }
     const raw = await r.text(), parsed = (() => { try { return JSON.parse(raw); } catch { return null; } })();
     const out = String(parseFull(raw) || "").trim();
@@ -4223,7 +4223,7 @@ async function llmCall(c, messages, signal, options = {}) {
   ];
   let full = "", lastError = "";
   for (const slot of slots) {
-    if (signal && signal.aborted) throw new DOMException("Aborted", "AbortError");
+    if (signal && signal.aborted) { const error = new DOMException("Aborted", "AbortError"); if (full.trim()) error.partial = full.trim(); throw error; }
     const requestMessages = full
       ? [...messages, { role: "assistant", content: full }, { role: "user", content: "上一模型的输出已作为完整上下文附上。请紧接最后一个字继续本章节，不要重复开头、标题或任何已写内容；达到章节目标或完整结束时，最后一行输出 <!-- CHAPTER_COMPLETE -->。" }]
       : messages;
@@ -4240,10 +4240,10 @@ async function llmCall(c, messages, signal, options = {}) {
       }
       if (piece) full += (full && !/\s$/.test(full) && !/^\s/.test(piece) ? "\n" : "") + piece;
       const chars = Array.from(full).length;
-      if (complete || (result.finish_reason !== "length" && chars >= 2000)) return full.trim();
-      lastError = result.finish_reason === "length" ? slot.provider + " 输出触及长度上限" : slot.provider + " 输出未达到本节目标长度";
+      if (complete || (!result.err && result.finish_reason !== "length" && chars >= 2000)) return full.trim();
+      lastError = result.err || (result.finish_reason === "length" ? slot.provider + " 输出触及长度上限" : slot.provider + " 输出未达到本节目标长度");
     } catch (e) {
-      if (signal && signal.aborted) throw e;
+      if (signal && signal.aborted) { if (full.trim()) e.partial = full.trim(); throw e; }
       lastError = String(e && e.message || e);
     }
   }
