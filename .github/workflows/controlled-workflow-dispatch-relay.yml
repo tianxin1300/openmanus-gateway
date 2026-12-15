@@ -20,7 +20,8 @@ on:
   issue_comment:
     types: [created]
 
-permissions: {}
+permissions:
+  actions: write
 
 jobs:
   dispatch:
@@ -199,15 +200,15 @@ jobs:
 
       - name: Dispatch through GitHub API using repository secret
         env:
-          DISPATCH_TOKEN: ${{ secrets.DISPATCH_TOKEN }}
+          RELAY_ACTIONS_TOKEN: ${{ github.token }}
           CURRENT_REPOSITORY: ${{ github.repository }}
           REQUEST_B64: ${{ steps.request.outputs.request_b64 }}
         shell: bash
         run: |
           set -euo pipefail
           set +x
-          test -n "${DISPATCH_TOKEN:-}" || {
-            echo "DISPATCH_TOKEN secret is not configured." >&2
+          test -n "${RELAY_ACTIONS_TOKEN:-}" || {
+            echo "GitHub Actions job token is unavailable." >&2
             exit 1
           }
           python3 - <<'PY'
@@ -216,7 +217,7 @@ jobs:
           repo = os.environ.get("CURRENT_REPOSITORY", "")
           if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
               raise SystemExit("Relay requires a valid GitHub repository context")
-          token = os.environ["DISPATCH_TOKEN"]
+          token = os.environ["RELAY_ACTIONS_TOKEN"]
           request = json.loads(base64.b64decode(os.environ["REQUEST_B64"]))
           headers = {
               "Accept": "application/vnd.github+json",
@@ -309,5 +310,5 @@ jobs:
             echo "- Repository: ${{ github.repository }}"
             echo "- Trigger: $EVENT_NAME"
             echo "- Result: $JOB_RESULT"
-            echo "- Token: read from DISPATCH_TOKEN at runtime; never printed"
+            echo "- Token: short-lived repository-scoped GitHub Actions job token; never printed"
           } >> "$GITHUB_STEP_SUMMARY"
